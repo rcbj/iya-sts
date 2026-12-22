@@ -50,6 +50,10 @@ const { usernameFor, passwordFor } = require("./random_username.js");
 const gnap = require("./gnap_client.js");
 const testCa = require("./outbound_test_ca.js");
 const portalSignin = require("./portal_signin.js");
+const registry = require("./sts_applications.js");
+const dns = require("dns");
+const net = require("net");
+const HttpStatus = require('../../common/http_status');
 
 // The CA section 6's push listener is certified by, made in section 0, and the
 // path the service reads its certificate at (null: no shared directory).
@@ -92,14 +96,12 @@ var realmBase = h.realmBase;
 var realmApi = h.realmApi;
 var GRANT = h.GRANT;
 var RS = h.RS;
-var FINISH = h.FINISH;
 var DEMO = h.DEMO;
 
 var OWNER = usernameFor("gnap-owner");
 var STRANGER = usernameFor("gnap-stranger");
 
 const check = h.check;
-const apiPost = h.apiPost;
 const ok = h.ok;
 const setting = h.setting;
 const refused = h.refused;
@@ -109,6 +111,39 @@ const answer = h.answer;
 const finishParams = h.finishParams;
 const readAccess = h.readAccess;
 const ensurePerson = h.ensurePerson;
+
+// Whether every address a host resolves to is loopback, private, link-local
+// or reserved — the compose stacks' `tests` container — which a product
+// realm will not push to (#1614). sts_jar_admin_client.js's check.
+async function isPrivateHost(host) {
+  log.debug("Entering isPrivateHost(). " + host);
+  let found = [];
+  try {
+    found = await dns.promises.lookup(host, { all: true });
+  } catch (e) {
+    log.debug("Caught in isPrivateHost(): " + ((e && e.message) || e));
+    log.debug("Leaving isPrivateHost(). Unresolved.");
+    return false;
+  }
+  const internal = function (address) {
+    if (net.isIPv4(address)) {
+      const o = address.split(".").map(Number);
+      return o[0] === 10 || o[0] === 127 || o[0] === 0 ||
+             (o[0] === 172 && o[1] >= 16 && o[1] <= 31) ||
+             (o[0] === 192 && o[1] === 168) ||
+             (o[0] === 169 && o[1] === 254) ||
+             (o[0] === 100 && o[1] >= 64 && o[1] <= 127);
+    }
+    const a = address.toLowerCase();
+    return a === "::1" || a.indexOf("fc") === 0 || a.indexOf("fd") === 0 ||
+           a.indexOf("fe80") === 0 || a.indexOf("::ffff:") === 0;
+  };
+  const answer = found.length > 0 && found.every(function (one) {
+    return internal(one.address);
+  });
+  log.debug("Leaving isPrivateHost(). " + answer);
+  return answer;
+}
 
 function grantBody(client, extra) {
   log.debug("Entering grantBody().");
@@ -161,7 +196,7 @@ async function test() {
   let r = await gnap.rawRequest("OPTIONS", GRANT, {});
   check("OPTIONS on the grant endpoint answers the section 9 document",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.strictEqual(r.json.grant_request_endpoint, GRANT);
     ["redirect", "app", "user_code", "user_code_uri"].forEach(function (mode) {
       assert.ok(r.json.interaction_start_modes_supported.indexOf(mode) >= 0,
@@ -175,7 +210,7 @@ async function test() {
   check("the RS-facing discovery document names the five token formats and " +
         "both RS endpoints",
         function () {
-          assert.strictEqual(r.status, 200, r.text);
+          assert.strictEqual(r.status, HttpStatus.OK, r.text);
           assert.deepStrictEqual(r.json.token_formats_supported.slice().sort(),
                                  ["biscuit", "jwt-encrypted", "jwt-signed",
                                   "macaroon", "zcap"]);
@@ -188,7 +223,7 @@ async function test() {
   check("the resource server (the test peer) answers an unauthenticated " +
         "request with the " +
         "RS-first challenge (section 9.1)", function () {
-          assert.strictEqual(r.status, 401);
+          assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED);
           assert.ok(/^GNAP /.test(r.headers["www-authenticate"]),
                     r.headers["www-authenticate"]);
           assert.ok(r.headers["www-authenticate"].indexOf(
@@ -204,7 +239,7 @@ async function test() {
   check("an unsigned grant request is invalid_client (section 7.3)",
         function () {
     refused(r, "invalid_client", "an unsigned request");
-    assert.strictEqual(r.status, 401);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED);
   });
   r = await es.send("POST", GRANT, { json: grantBody(es), mutate: function (m) {
     log.debug("Entering mutate().");
@@ -245,7 +280,7 @@ async function test() {
   const replayNonce = "replay-" + nodeCrypto.randomBytes(6).toString("hex");
   r = await es.send("POST", GRANT,
                     { json: grantBody(es), httpsig: { nonce: replayNonce } });
-  assert.strictEqual(r.status, 200, r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, r.text);
   r = await es.send("POST", GRANT,
                     { json: grantBody(es), httpsig: { nonce: replayNonce } });
   check("a nonce used twice is refused (section 7.3.1)", function () {
@@ -381,7 +416,7 @@ async function test() {
   check("the resource server accepts the bound token with an HTTP " +
         "signature",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.strictEqual(r.json.format, "jwt-signed");
     assert.strictEqual(r.json.method, "httpsig");
   });
@@ -389,18 +424,18 @@ async function test() {
   r = await thief.send("GET", RS, { token: token.value });
   check("the same token signed with another key is refused at the RS",
         function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
   r = await es.send("GET", RS, { token: token.value, sign: false });
   check("the bound token with no proof is refused at the RS (section 7.2)",
         function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
   r = await es.send("GET", RS,
                     { token: flow.released.continue.access_token.value });
   check("a CONTINUATION token is never an access token at the RS (section 5)",
         function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
   r = await es.send("POST", flow.released.continue.uri, {
     token: flow.released.continue.access_token.value,
@@ -418,7 +453,7 @@ async function test() {
   r = await gnap.rawRequest("GET", flow.pending.interact.redirect, {});
   check("the used redirect URI shows an error and never redirects to the " +
         "client (4.1.1)", function () {
-    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST);
     assert.ok(!r.headers.location);
   });
 
@@ -437,7 +472,8 @@ async function test() {
   check("the same client asking the same person for the same rights again " +
         "skips the approval page and finishes at once (remembered in the " +
         "consent register)", function () {
-          assert.strictEqual(r.status, 303, r.text.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.SEE_OTHER, r.text.slice(0,
+            300));
           assert.ok(/hash=.*interact_ref=/.test(r.location), r.location);
         });
   const denier = new gnap.Client({ key: gnap.newKey("ES256") });
@@ -510,7 +546,7 @@ async function test() {
                         { token: pending.continue.access_token.value });
   check("a poll before approval answers only a new continuation (5.2)",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.continue && !r.json.access_token);
     assert.notStrictEqual(r.json.continue.access_token.value,
                           pending.continue.access_token.value);
@@ -528,7 +564,7 @@ async function test() {
   r = await h.enterCode(b, "NOTACODE");
   check("an unknown user code is an error on the page, not a redirect (4.1.2)",
         function () {
-    assert.strictEqual(r.status, 400, r.text);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text);
     assert.ok(!r.location);
     assert.ok(r.json && r.json.ok === false && r.json.errors.length,
               r.text);
@@ -538,7 +574,7 @@ async function test() {
   r = await h.enterCode(b, typed);
   check("a user code typed in lower case with spaces and a dash is accepted " +
         "(4.1.2)", function () {
-    assert.strictEqual(r.status, 303, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.SEE_OTHER, r.text.slice(0, 300));
     assert.ok(/\/gnap\/approve\//.test(r.location));
   });
   // The browser that typed the code, its first answer the approval page
@@ -548,7 +584,7 @@ async function test() {
     log.debug("Entering go().");
     if (u === "START") {
       log.debug("Leaving go().");
-      return { status: 303, location: r.location, text: "" };
+      return { status: HttpStatus.SEE_OTHER, location: r.location, text: "" };
     }
     log.debug("Leaving go().");
     return b.go(m, u, f);
@@ -556,19 +592,19 @@ async function test() {
   r = await answer(b, approval, "allow");
   check("with no finish method the RO is told to return to the device",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.view && r.view.kind === "done" && r.view.approved === true &&
               r.view.pushed === null, r.text);
   });
   r = await poller.send("POST", cont.uri, { token: cont.access_token.value });
   check("the next poll releases the token (5.2)", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.access_token && r.json.access_token.value);
   });
   r = await gnap.rawRequest("GET", pending.interact.app, {});
   check("the app URI of a grant already approved through a code is refused " +
         "(4.1)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 200));
   });
   r = await poller.send("POST", GRANT,
                         { json: grantBody(poller,
@@ -581,7 +617,7 @@ async function test() {
                         { token: pending.continue.access_token.value });
   check("the app start mode reaches the same approval and polling releases " +
         "the token", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.access_token);
   });
 
@@ -612,7 +648,7 @@ async function test() {
       req.on("end", function () {
         pushed.push({ method: req.method, type: req.headers["content-type"],
                       body: text });
-        res.writeHead(204);
+        res.writeHead(HttpStatus.NO_CONTENT);
         res.end();
       });
     });
@@ -631,10 +667,46 @@ async function test() {
                      { interact: { start: ["redirect"],
                                    finish: { method: "push", uri: pushUri,
                                                                       nonce: "push-nonce-1" } } });
+    // A PRODUCT REALM WHOSE OUTBOUND LIST ADMITS NO INTERNAL ADDRESS
+    // PUSHES NOTHING TO A PRIVATE ONE (#1614, #2587, ASVS 5.0.0 1.3.6). The
+    // push finish URI goes through the federation outbound policy's address
+    // rules, which then resolve the name once and refuse a loopback,
+    // private, link-local or reserved address security.outboundAllowedHosts
+    // does not admit — at the grant request, so the client learns at once
+    // (STS-GNAP-0606). The compose stacks' `tests` container is such an
+    // address, so there the product half writes a list naming the host and
+    // no internal address and asserts that refusal; only a job host with a
+    // public address sees the push delivered — sts_jar_admin_client.js's
+    // arrangement for a request_uri (#1609). The default list
+    // `private,loopback` dials the private address.
+    if (await registry.isProduct(base) && await isPrivateHost(callbackHost)) {
+      await h.setting("security.outboundAllowedHosts",
+                      net.isIP(callbackHost) ? "unlisted.invalid" :
+                        callbackHost);
+      try {
+        r = await pusher.send("POST", GRANT, { json: body });
+        check("product: a push finish URI at a private address is refused " +
+              "invalid_interaction at the grant request when " +
+              "security.outboundAllowedHosts admits no internal address",
+              function () {
+          refused(r, "invalid_interaction", "a private push finish URI");
+          assert.ok(/loopback, private, link-local or reserved/.test(
+            JSON.stringify(r.json)), r.text.slice(0, 400));
+        });
+        check("and nothing reached the push listener", function () {
+          assert.strictEqual(pushed.length, 0, JSON.stringify(pushed));
+        });
+      } finally {
+        await h.ok(realmApi + "/config/reset",
+                   { key: "security.outboundAllowedHosts" },
+                   "reset security.outboundAllowedHosts");
+      }
+      listener.close();
+    } else {
     r = await pusher.send("POST", GRANT, { json: body });
     check("a push-finish grant request is answered with an interaction",
           function () {
-      assert.ok(r.status === 200 && r.json && r.json.interact,
+      assert.ok(r.status === HttpStatus.OK && r.json && r.json.interact,
                 r.text.slice(0, 300));
     });
     pending = r.json;
@@ -643,9 +715,13 @@ async function test() {
     r = await answer(b, approval, "allow");
     check("after approval the browser is shown a page, not redirected (push)",
           function () {
-      assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
       assert.ok(r.view && r.view.kind === "done" && !r.location, r.text);
     });
+    // Sent once the approval has committed (#1590), so after the page.
+    for (let i = 0; i < 100 && pushed.length === 0; i++) {
+      await new Promise(function (resolve) { setTimeout(resolve, 100); });
+    }
     check("the AS POSTed {hash, interact_ref} as JSON to the push URI with a " +
           "verifiable hash",
           function () {
@@ -665,10 +741,11 @@ async function test() {
                                                             interact_ref:
                                                               pending.pushedRef } });
     check("the pushed interaction reference releases the grant", function () {
-      assert.strictEqual(r.status, 200, r.text);
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
       assert.ok(r.json.access_token);
     });
     listener.close();
+    }
   }
 
   // =========================================================================
@@ -696,18 +773,18 @@ async function test() {
                                              tokensByLabel.carry.value });
   check("the bearer token works with the Bearer scheme and no proof (7.2)",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
   });
   r = await es.send("GET", RS, { token: tokensByLabel.carry.value });
   check("…and is refused with the GNAP scheme (7.2 names RFC 6750 for bearer " +
         "tokens)", function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
   r = await gnap.rawRequest("GET", RS,
                             { Authorization: "Bearer " +
                                              tokensByLabel.bound.value });
   check("the bound token is refused with the Bearer scheme", function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
   const subject = multi.released.subject;
   let opaque;
@@ -762,7 +839,7 @@ async function test() {
   r = await es.send("POST", GRANT, { json: grantBody(es, { user: opaque }) });
   check("the opaque identifier is usable as a user reference by the client " +
         "it was given to (2.4.1)", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
   });
   // PER CLIENT SINCE #432 PHASE 7: the identifier is the one THIS client was
   // given, so another client presenting it is told what it would be told
@@ -788,7 +865,7 @@ async function test() {
   r = await es.send("POST", cont.uri, { token: cont.access_token.value });
   check("a continuation after approval does not release the subject again " +
         "(#432)", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(!r.json.subject, JSON.stringify(r.json).slice(0, 300));
   });
   r = await es.send("PATCH", r.json.continue.uri, {
@@ -796,7 +873,7 @@ async function test() {
     json: { access_token: [{ label: "bound", access: readAccess() }] } });
   check("nor does a modification within the earlier approval (#432)",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.access_token && !r.json.subject,
               JSON.stringify(r.json).slice(0, 300));
   });
@@ -805,7 +882,7 @@ async function test() {
   r = await es.send("POST", modified.manage.uri,
                     { token: modified.manage.access_token.value });
   check("nor does a token rotation (#432)", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.access_token && !r.json.subject,
               JSON.stringify(r.json).slice(0, 300));
   });
@@ -821,7 +898,7 @@ async function test() {
     json: { access_token: { access: [{ type: DEMO, actions: ["read"] }] } } });
   check("narrowing the access issues a new token with no interaction (5.3)",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.deepStrictEqual(r.json.access_token.access,
                            [{ type: DEMO, actions: ["read"] }]);
     assert.notStrictEqual(r.json.access_token.value, firstValue);
@@ -830,12 +907,12 @@ async function test() {
   r = await es.send("GET", RS, { token: firstValue });
   check("the earlier non-durable token was revoked by the modification",
         function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
   r = await es.send("POST", RS,
                     { token: narrowed.access_token.value, json: { x: 1 } });
   check("the narrowed token no longer grants write at the RS", function () {
-    assert.strictEqual(r.status, 403, r.text);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text);
   });
   r = await es.send("PATCH", narrowed.continue.uri,
                     { token: narrowed.continue.access_token.value,
@@ -857,11 +934,11 @@ async function test() {
   r = await es.send("DELETE", cont.uri, { token: cont.access_token.value });
   check("DELETE on the continuation URI revokes the grant with 204 (5.4)",
         function () {
-    assert.strictEqual(r.status, 204, r.text);
+    assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
   });
   r = await es.send("GET", RS, { token: narrowed.access_token.value });
   check("…and the grant's tokens stop working", function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
 
   // =========================================================================
@@ -874,7 +951,7 @@ async function test() {
                     { token: current.manage.access_token.value });
   check("POST to the manage URI rotates the token, keeping its access (6.1)",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.notStrictEqual(r.json.access_token.value, current.value);
     assert.deepStrictEqual(r.json.access_token.access, current.access);
     assert.ok(r.json.access_token.manage.uri);
@@ -882,7 +959,7 @@ async function test() {
   const rotated = r.json.access_token;
   r = await es.send("GET", RS, { token: current.value });
   check("the pre-rotation value is invalidated", function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
   r = await es.send("POST", rotated.manage.uri,
                     { token: current.manage.access_token.value });
@@ -903,26 +980,26 @@ async function test() {
     json: { key: newKey.keyObject() }, rotateTo: newKey });
   check("a key rotation proved by both keys binds the token to the new key " +
         "(7.3.1.1)", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
   });
   const rekeyed = r.json.access_token;
   r = await newKey.send("GET", RS, { token: rekeyed.value });
   check("the new key presents the rotated token", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
   });
   r = await es.send("GET", RS, { token: rekeyed.value });
   check("the old key no longer does", function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
   r = await newKey.send("DELETE", rekeyed.manage.uri,
                         { token: rekeyed.manage.access_token.value });
   check("DELETE on the manage URI revokes the token with 204 (6.2)",
         function () {
-    assert.strictEqual(r.status, 204, r.text);
+    assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
   });
   r = await newKey.send("GET", RS, { token: rekeyed.value });
   check("…and it is refused at the RS", function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
   const carrying = await redirectGrant(es, OWNER,
                                        { access_token: { access: readAccess(),
@@ -957,7 +1034,7 @@ async function test() {
                           { token: done.released.access_token.value });
     check(method + ": a grant, its continuation and an RS call all prove the " +
                    "key", function () {
-      assert.strictEqual(r.status, 200, r.text);
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
       assert.strictEqual(r.json.method, method);
     });
     r = await signer.send("POST", GRANT,
@@ -975,11 +1052,11 @@ async function test() {
                                              rotateTo: next });
     check(method + ": a nested-JWS key rotation binds the new key (7.3." +
           (method === "jws" ? "4.1" : "3.1") + ")", function () {
-      assert.strictEqual(r.status, 200, r.text);
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
     });
     r = await next.send("GET", RS, { token: r.json.access_token.value });
     check(method + ": the new key presents the rotated token", function () {
-      assert.strictEqual(r.status, 200, r.text);
+      assert.strictEqual(r.status, HttpStatus.OK, r.text);
     });
   }
   const mixed = new gnap.Client({ key: gnap.newKey("ES256"), proof: "jwsd" });
@@ -1012,7 +1089,7 @@ async function test() {
   r = await hmacClient.send("POST", GRANT, { json: grantBody(hmacClient) });
   check("a key reference to a shared secret proves an HMAC HTTP signature " +
         "(7.1.1)", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
   });
   const wrongSecret = new gnap.Client({ key: gnap.secretKey(REF,
                                                             nodeCrypto.randomBytes(32), "HS256") });
@@ -1026,7 +1103,7 @@ async function test() {
                                       { client: flow.pending.instance_id }) });
   check("the dynamic instance_id is accepted by reference with the same key " +
         "(2.3.1)", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
   });
   r = await thief.send("POST", GRANT,
                        { json: grantBody(thief,
@@ -1049,7 +1126,7 @@ async function test() {
                                                          readAccess() } } });
   check("a registered trusted client gets a token with no interaction (2.3.3)",
         function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.ok(r.json.access_token && !r.json.interact);
   });
 
@@ -1131,7 +1208,7 @@ async function test() {
                     { token: isolated.released.access_token.value });
   check("a token from this realm is refused by the default realm's resource " +
         "server", function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
   const foreignCont = isolated.released.continue.uri.replace("/realm/" + REALM,
                                                              "");
@@ -1165,7 +1242,7 @@ async function test() {
   let page = await portalPage("/portal/gnap");
   check("/portal/gnap lists the person's own grant with a Revoke form, and " +
         "nobody else's, with no script", function () {
-    assert.strictEqual(page.status, 200, page.text.slice(0, 300));
+    assert.strictEqual(page.status, HttpStatus.OK, page.text.slice(0, 300));
     assert.ok(page.text.indexOf(ownerGrantId) >= 0, "own grant not listed");
     assert.ok(page.text.indexOf(strangerGrantId) < 0,
               "another person's grant is listed");
@@ -1178,21 +1255,22 @@ async function test() {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ grant: ownerGrantId }) });
   check("a revoke with no access token is refused 401", function () {
-    assert.strictEqual(anonymous.status, 401, String(anonymous.status));
+    assert.strictEqual(anonymous.status, HttpStatus.UNAUTHORIZED,
+                       String(anonymous.status));
   });
   r = await ownerPortal.act("/portal/gnap", { grant: strangerGrantId });
   check("a revoke naming another person's grant is refused 400 and changes " +
         "nothing (STS-PORTAL-0163)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 200));
   });
   r = await es.send("GET", RS,
                     { token: strangerGrant.released.access_token.value });
   check("…the other person's token still works", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
   });
   r = await ownerPortal.act("/portal/gnap", { grant: ownerGrantId });
   check("revoking their own grant answers back to the page", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
     assert.ok(r.json && r.json.ok &&
               /^\/portal\/gnap(\?|$)/.test(String(r.json.go || "")),
               r.text.slice(0, 200));
@@ -1200,7 +1278,7 @@ async function test() {
   r = await es.send("GET", RS,
                     { token: ownerGrant.released.access_token.value });
   check("…and the grant's token is refused at the RS", function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
   r = await es.send("POST", ownerGrant.released.continue.uri,
                     { token: ownerGrant.released.continue.access_token.value });
@@ -1237,17 +1315,17 @@ async function test() {
                       { grant: strangerGrantId, user: OWNER });
   check("POST /admin-api/gnap/revoke-grant naming the wrong person is " +
         "refused (STS-GNAP-0792)", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
   });
   r = await h.apiPost(realmApi + "/gnap/revoke-grant",
                       { grant: strangerGrantId, user: STRANGER });
   check("…and naming the grant's own resource owner revokes it", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   });
   r = await es.send("GET", RS,
                     { token: strangerGrant.released.access_token.value });
   check("…and its token is refused at the RS", function () {
-    assert.strictEqual(r.status, 401, r.text);
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text);
   });
   person = await h.apiGet(realmApi + "/users?user=" +
                           encodeURIComponent(STRANGER));

@@ -252,6 +252,7 @@ import capabilities = require('../cluster/cluster_capabilities');
 // for the scim namespace. Safe at the top: it requires only libraries that
 // never require this module back.
 import serverProse = require('../common/server_prose');
+import HttpStatus = require('../common/http_status');
 
 // `mtls.js` is required for its place in the require order and nothing of it
 // is called here; this reference keeps TypeScript from eliding the require.
@@ -297,6 +298,8 @@ void mtls;
 // `expiresAt` (#333): a nonce lives `scim.digestNonceSeconds` from `at`.
 const digestNonces = realms.map({
   persist: 'scim.digestNonces',
+  // #1590 P2: a nonce handed out stands, whatever the answer.
+  independent: 'a Digest nonce stands once it has been handed out',
   retain: 'age',
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (row: any): number | null {
@@ -325,8 +328,12 @@ const digestNonces = realms.map({
 // it is written back whole through the store on every accepted count, which
 // is what journals it.
 const digestCounts = realms.map({ persist: 'scim.digestCounts',
-                                  retain: 'age' });
-const MAX_COUNTS_PER_NONCE = 1024;
+                                  retain: 'age',
+                                  // #1590 P2: a count accepted is spent.
+                                  independent: 'a Digest nonce count is ' +
+                                    'spent when it is accepted' });
+import ScimProperties = require('./properties');
+const MAX_COUNTS_PER_NONCE = ScimProperties.MAX_COUNTS_PER_NONCE;
 
 // The challenges this server has issued, and the (kid, challenge, nonce)
 // triples it has already seen. Both bounded: a challenge is something anybody
@@ -372,7 +379,10 @@ const hobaChallenges = realms.map({
     return at > 0 && ttlS > 0 ? at + ttlS * 1000 : null;
   }
 });
-const hobaSeen = realms.map({ persist: 'scim.hobaSeen', retain: 'age' });
+const hobaSeen = realms.map({ persist: 'scim.hobaSeen', retain: 'age',
+                              // #1590 P2: a seen signature stays seen.
+                              independent: 'a HOBA signature is spent ' +
+                                'when it is presented' });
 
 // ---------------------------------------------------------------------------
 // THE FOUR STORES ABOVE, DESCRIBED TO `/admin/caches` (#74, rule 3ap). Every
@@ -1275,7 +1285,7 @@ class ScimAuth {
     return 'Basic realm="' + this.realm() + '", charset="UTF-8"';
   }
 
-  private hobaChallenge(req) {
+  private hobaChallenge(_req) {
     const { log } = this.deps;
     log.debug("Entering ScimAuth.hobaChallenge().");
     log.debug("Leaving ScimAuth.hobaChallenge().");
@@ -1374,7 +1384,7 @@ class ScimAuth {
       (extra && extra.headers) || {});
     log.debug("Leaving ScimAuth.unauthenticated().");
     // error-code: none — the helper itself; every caller wraps it in coded()
-    return this.refusal(401, detail, headers);
+    return this.refusal(HttpStatus.UNAUTHORIZED, detail, headers);
   }
 
   // ---------------------------------------------------------------------------
@@ -1421,7 +1431,7 @@ class ScimAuth {
   // them would leave a conforming client unable to proceed with no error to
   // point at.
   // ---------------------------------------------------------------------------
-  private attemptBearer(req, ctx?) {
+  private attemptBearer(req, _ctx?) {
     const { log, capturingResponse, capturedDescription, dpop, stats,
             errorCodes } = this.deps;
     log.debug("Entering ScimAuth.attemptBearer().");
@@ -1443,7 +1453,7 @@ class ScimAuth {
       // The shared check marks its own code on the stand-in it answered; that
       // is the specific condition, and this one is only the fallback.
       return this.coded(errorCodes.codeOf(shim.res) || 'STS-SCIM-0030',
-        this.refusal(shim.captured.status || 401,
+        this.refusal(shim.captured.status || HttpStatus.UNAUTHORIZED,
         capturedDescription(shim.captured) ||
         'This access token could not be accepted.', shim.captured.headers));
     }
@@ -1464,7 +1474,7 @@ class ScimAuth {
       log.debug("Leaving ScimAuth.attemptBearer(). The token is not one this " +
                 "service " +
                 "signed.");
-      return this.coded('STS-SCIM-0031', this.refusal(401,
+      return this.coded('STS-SCIM-0031', this.refusal(HttpStatus.UNAUTHORIZED,
         'This access token was not issued by this service, or its signature ' +
         'does not verify against the key at /oauth2/jwks. Unlike the OID4VCI ' +
         'credential endpoints, which accept a token from a separate ' +
@@ -1476,7 +1486,7 @@ class ScimAuth {
     if (claims.typ !== 'Bearer') {
       log.debug("Leaving ScimAuth.attemptBearer(). That is " +
                 "a " + claims.typ + " token.");
-      return this.coded('STS-SCIM-0032', this.refusal(401,
+      return this.coded('STS-SCIM-0032', this.refusal(HttpStatus.UNAUTHORIZED,
         'This is a "' + (claims.typ || 'unknown') + '" token, not an access ' +
         'token. Every token this service issues is signed with the same key, ' +
         'so the typ claim is the only thing that tells a refresh token or an ' +
@@ -1485,7 +1495,7 @@ class ScimAuth {
     }
     if (stats.isRevoked(claims.jti)) {
       log.debug("Leaving ScimAuth.attemptBearer(). The token was revoked.");
-      return this.coded('STS-SCIM-0033', this.refusal(401,
+      return this.coded('STS-SCIM-0033', this.refusal(HttpStatus.UNAUTHORIZED,
         'This access token was revoked — at /oauth2/revoke, from the admin ' +
         'console, or by being rotated. Introspection reports it inactive and ' +
         'these endpoints answer the same way; a revocation only some ' +
@@ -1542,7 +1552,7 @@ class ScimAuth {
   // ServiceProviderConfig rather than leaving a reader to assume a check
   // happened. In product mode the password is verified (see the call below).
   // ---------------------------------------------------------------------------
-  private attemptBasic(req, ctx?) {
+  private attemptBasic(req, _ctx?) {
     const { log, credentials, mode, errorCodes } = this.deps;
     log.debug("Entering ScimAuth.attemptBasic().");
     if (this.authorizationScheme(req) !== 'basic') {
@@ -1602,8 +1612,8 @@ class ScimAuth {
     }
     const early = req[ScimAuth.BASIC_VERDICT];
     const checked = (early && early.username === username &&
-                     early.digest === stsCrypto.digest('sha256', password,
-                                                       'hex'))
+                     stsCrypto.constantTimeEquals(early.digest,
+                       stsCrypto.digest('sha256', password, 'hex')))
       ? early.checked
       : credentials.verify(username, password, { via: 'SCIM HTTP Basic',
                                                  door: 'scim' });
@@ -1861,8 +1871,8 @@ class ScimAuth {
     return stsCrypto.httpDigestHash(row.hash, text);
   }
 
-  private attemptDigest(req, ctx?) {
-    const { log, stsCrypto, mode, config, digestNonces } = this.deps;
+  private attemptDigest(req, _ctx?) {
+    const { log, stsCrypto, mode, digestNonces } = this.deps;
     log.debug("Entering ScimAuth.attemptDigest().");
     if (this.authorizationScheme(req) !== 'digest') {
       log.debug("Leaving ScimAuth.attemptDigest(). Not a Digest credential.");
@@ -2306,7 +2316,7 @@ class ScimAuth {
     return found;
   }
 
-  private attemptHoba(req, ctx?) {
+  private attemptHoba(req, _ctx?) {
     const { log, stsCrypto, errorCodes, hobaChallenges, hobaSeen } =
       this.deps;
     log.debug("Entering ScimAuth.attemptHoba().");
@@ -2518,7 +2528,7 @@ class ScimAuth {
   // that credential, and quietly falling back to a cookie when it fails would
   // mean a client testing its bearer token error path getting a 200.
   // ---------------------------------------------------------------------------
-  private attemptCookie(req, ctx?) {
+  private attemptCookie(req, _ctx?) {
     const { log, authn } = this.deps;
     log.debug("Entering ScimAuth.attemptCookie().");
     if (this.authorizationScheme(req)) {
@@ -2574,7 +2584,7 @@ class ScimAuth {
   // tls_server.js records and the directory files a certificate under, through
   // the same function, because two spellings of one DN is two people.
   // ---------------------------------------------------------------------------
-  private attemptClientCertificate(req, ctx?) {
+  private attemptClientCertificate(req, _ctx?) {
     const { log, tlsServer, errorCodes, audit,
             loadTlsClientCertificates } = this.deps;
     log.debug("Entering ScimAuth.attemptClientCertificate().");
@@ -2782,7 +2792,8 @@ class ScimAuth {
     log.debug("Entering ScimAuth.registerHobaKey().");
     if (!this.schemeOn('scim.authHoba')) {
       log.debug("Leaving ScimAuth.registerHobaKey(). HOBA is turned off.");
-      return this.coded('STS-SCIM-0063', { ok: false, status: 501,
+      return this.coded('STS-SCIM-0063', { ok: false, status:
+                        HttpStatus.NOT_IMPLEMENTED,
         detail: 'HOBA is turned off on this service (scim.authHoba). The ' +
                 'route ' +
                 'is registered, which is why this is a 501 and not a 404.' });
@@ -2791,7 +2802,8 @@ class ScimAuth {
     const pem = String(body.pub || '').trim();
     if (!pem) {
       log.debug("Leaving ScimAuth.registerHobaKey(). There was no key.");
-      return this.coded('STS-SCIM-0064', { ok: false, status: 400,
+      return this.coded('STS-SCIM-0064', { ok: false, status:
+                        HttpStatus.BAD_REQUEST,
         detail: 'A registration carries pub=<PEM public key> (RFC 7486 ' +
                 'section 7), form-encoded. Nothing else in the body is ' +
                 'required by ' +
@@ -2807,7 +2819,8 @@ class ScimAuth {
                 ((e && e.message) || e));
       log.debug("Leaving ScimAuth.registerHobaKey(). The key could not be " +
                 "read.");
-      return this.coded('STS-SCIM-0065', { ok: false, status: 400,
+      return this.coded('STS-SCIM-0065', { ok: false, status:
+                        HttpStatus.BAD_REQUEST,
         detail: 'That public key could not be read: ' + e.message + '. It ' +
                 'should be a PEM SubjectPublicKeyInfo block — the ' +
                 '"-----BEGIN PUBLIC KEY-----" one, not a certificate and not ' +
@@ -2819,7 +2832,8 @@ class ScimAuth {
                 "a " + key.asymmetricKeyType +
           " " +
           "key.");
-      return this.coded('STS-SCIM-0066', { ok: false, status: 400,
+      return this.coded('STS-SCIM-0066', { ok: false, status:
+                        HttpStatus.BAD_REQUEST,
         detail: 'That is a ' + key.asymmetricKeyType + ' key, and RFC 7486 ' +
                 'registers two signature algorithms — 0 (RSA-SHA256) and 1 ' +
                 '(RSA-SHA1) — so there is no algorithm number for anything ' +
@@ -2829,7 +2843,7 @@ class ScimAuth {
                 'better than leaving it to be discovered.' });
     }
 
-    const der = key.export({ format: 'der', type: 'spki' });
+    const der = stsCrypto.exportSpkiDer(key);
     // The key id. RFC 7486 lets the client choose one and gives `kidtype` for
     // saying what it is; a hash of the key itself is the default here for the
     // reason the signing key's `kid` is derived from its material in helpers.js
@@ -2839,7 +2853,8 @@ class ScimAuth {
     if (/[.\s]/.test(kid)) {
       log.debug("Leaving ScimAuth.registerHobaKey(). The kid carries a " +
                 "separator.");
-      return this.coded('STS-SCIM-0067', { ok: false, status: 400,
+      return this.coded('STS-SCIM-0067', { ok: false, status:
+                        HttpStatus.BAD_REQUEST,
         detail: 'A key id cannot contain a full stop or whitespace: the ' +
                 'credential is "kid.challenge.nonce.sig" and a kid carrying ' +
                 'a ' +
@@ -2857,7 +2872,8 @@ class ScimAuth {
       ? String(session.user.username || '').trim() : '';
     if (!username) {
       log.debug("Leaving ScimAuth.registerHobaKey(). Nobody was named.");
-      return this.coded('STS-SCIM-0068', { ok: false, status: 400,
+      return this.coded('STS-SCIM-0068', { ok: false, status:
+                        HttpStatus.BAD_REQUEST,
         detail: 'This registration names nobody. RFC 7486 registers a key ' +
                 'against an already-authenticated account; there is rarely ' +
                 'one here, so send username=<who this key is for>, or ' +
@@ -2891,7 +2907,8 @@ class ScimAuth {
       log.debug("Leaving ScimAuth.registerHobaKey(). " + username +
                 " exists and the caller is " +
                 (signedInAs ? signedInAs : 'not signed in') + ".");
-      return this.coded('STS-SCIM-0069', { ok: false, status: 403,
+      return this.coded('STS-SCIM-0069', { ok: false, status:
+                        HttpStatus.FORBIDDEN,
         detail: 'A HOBA key authenticates as the account it is registered ' +
                 'to, so a key may be added to an existing account only by ' +
                 'that account\'s owner. Sign in as ' +
@@ -2903,7 +2920,8 @@ class ScimAuth {
       log.debug("Leaving ScimAuth.registerHobaKey(). No such account, and " +
                 "none is " +
                 "created.");
-      return this.coded('STS-SCIM-0070', { ok: false, status: 404,
+      return this.coded('STS-SCIM-0070', { ok: false, status:
+                        HttpStatus.NOT_FOUND,
         detail: 'There is no account named ' + username + ', and in product ' +
                 'mode a key registration does not create one (global.mode). ' +
                 'Provision the person first — the console, /admin-api/users, ' +
@@ -2926,7 +2944,8 @@ class ScimAuth {
       log.debug("Leaving ScimAuth.registerHobaKey(). The kid is registered " +
                 "to " +
                 holder.entry.dn + ".");
-      return this.coded('STS-SCIM-0071', { ok: false, status: 409,
+      return this.coded('STS-SCIM-0071', { ok: false, status:
+                        HttpStatus.CONFLICT,
         detail: 'The key id "' + kid + '" is already registered to another ' +
                 'account, and a HOBA credential names its key by id alone — ' +
                 'two accounts under one id would make which of them a ' +
@@ -2943,7 +2962,8 @@ class ScimAuth {
         log.debug("Leaving ScimAuth.registerHobaKey(). The entry could not " +
                   "be created.");
         return this.coded(errorCodes.codeOf(made) || 'STS-SCIM-0072',
-          { ok: false, status: made.existing ? 409 : 400,
+          { ok: false, status: made.existing ? HttpStatus.CONFLICT :
+            HttpStatus.BAD_REQUEST,
           detail: (made.errors || []).join(' ') });
       }
       entry = directory.readPerson(made.dn);
@@ -2952,7 +2972,8 @@ class ScimAuth {
       log.debug("Leaving ScimAuth.registerHobaKey(). The entry vanished " +
                 "between two " +
                 "reads.");
-      return this.coded('STS-SCIM-0073', { ok: false, status: 500,
+      return this.coded('STS-SCIM-0073', { ok: false, status:
+                        HttpStatus.INTERNAL_SERVER_ERROR,
         detail: 'The directory entry for ' + username +
                 ' could not be read back.' });
     }
@@ -2979,7 +3000,9 @@ class ScimAuth {
       log.debug("Leaving ScimAuth.registerHobaKey(). The write " +
                 "failed: " + written.reason);
       return this.coded(errorCodes.codeOf(written) || 'STS-SCIM-0074',
-        { ok: false, status: written.reason === 'full' ? 507 : 400,
+        { ok: false, status: written.reason === 'full' ?
+          HttpStatus.INSUFFICIENT_STORAGE :
+          HttpStatus.BAD_REQUEST,
         detail: 'The key could not be written to ' + entry.dn + ' (' +
                 written.reason + ').' });
     }
@@ -3015,7 +3038,7 @@ class ScimAuth {
     }
     log.debug("Leaving ScimAuth.registerHobaKey(). kid=" + kid);
     return {
-      ok: true, status: 201,
+      ok: true, status: HttpStatus.CREATED,
       // RFC 7486 section 7's own signal that the registration completed. The
       // body is this service's: the specification defines none, and a client
       // that has just registered a key wants to be told the id it will have to
@@ -3245,7 +3268,7 @@ class ScimAuth {
       // 500 and not 503: RFC 7644 section 3.12's list of statuses has no 503,
       // and scim.ts sends anything off it as 500 anyway (STS-SCIM-0075).
       return this.coded('STS-SCIM-0078', {
-        ok: false, status: 500, scimType: null,
+        ok: false, status: HttpStatus.INTERNAL_SERVER_ERROR, scimType: null,
         detail: 'This ' + decision.scheme +
                 ' credential could not be checked ' +
                 'against the credentials already used, because the store ' +
@@ -3387,7 +3410,7 @@ class ScimAuth {
           'the ' + required + ' scope", scope="' + required + '"';
         log.debug("Leaving ScimAuth.settleDecision().");
         return this.coded('STS-SCIM-0059', {
-          ok: false, status: 403, scimType: null,
+          ok: false, status: HttpStatus.FORBIDDEN, scimType: null,
           detail: 'This operation needs the "' + required + '" scope and the ' +
                   'access token was issued ' +
                   'with ' +
@@ -3417,7 +3440,7 @@ class ScimAuth {
           'error_description="the client does not declare ' + required +
           '", scope="' + required + '"';
         return this.coded('STS-SCIM-0079', {
-          ok: false, status: 403, scimType: null,
+          ok: false, status: HttpStatus.FORBIDDEN, scimType: null,
           detail: 'This access token carries "' + required + '", and the ' +
                   'client it was issued to, "' + (decision.clientId || '') +
                   '", does not declare that scope in its oauthAllowedScope. ' +
@@ -3449,7 +3472,7 @@ class ScimAuth {
         log.debug("Leaving ScimAuth.settleDecision(). The application " +
                   "does not declare " + needed + ".");
         return this.coded('STS-SCIM-0083', {
-          ok: false, status: 403, scimType: null,
+          ok: false, status: HttpStatus.FORBIDDEN, scimType: null,
           detail: 'This operation needs the "' + needed + '" scope, and the ' +
                   'TLS client certificate presented was issued to the ' +
                   'application "' + decision.application + '", which does ' +
@@ -3536,7 +3559,7 @@ class ScimAuth {
                (decision.principal || '(nobody)') + '. ' + answer.why);
       log.debug("Leaving ScimAuth.settleDecision().");
       return this.coded(errorCodes.codeOf(answer) || 'STS-SCIM-0060', {
-        ok: false, status: 403, scimType: null,
+        ok: false, status: HttpStatus.FORBIDDEN, scimType: null,
         detail: 'The access policy refused this request. ' + answer.why +
                 ' This is a POLICY decision rather than a missing ' +
                 'credential: the credential presented was accepted. The ' +
@@ -3770,10 +3793,10 @@ class ScimAuth {
    * Describes the authentication of this surface as data, read by `GET /scim`,
    * `/admin/scim` and `GET /admin-api/scim`.
    *
-   * @param req - the request
+   * @param _req - the request
    * @returns the description
    */
-  describe(req?) {
+  describe(_req?) {
     const { log } = this.deps;
     log.debug("Entering ScimAuth.describe() for SCIM authentication.");
     const out = {

@@ -96,6 +96,9 @@
 // OWNED HERE (local: true): `/authn/wallet` is this repository's own door.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const crypto = require("crypto");
 const { Command, Option } = require("commander");
@@ -106,6 +109,7 @@ const consentScreen = require("./consent_screen.js");
 // THE WALLET'S PAGES OVER `/authn-api/wallet` (#574): the start, the wait
 // page's view, the collection — bound as the pages bind them.
 const walletSignin = require("./wallet_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -113,7 +117,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand run without one still loads,
-  // for the reason tests/vendored/wait_for.js gives.
+  // for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -391,13 +395,6 @@ async function hop(who, method, url, opts) {
            setCookie: setCookie };
 }
 
-function unescapeHtml(text) {
-  log.debug("Entering unescapeHtml().");
-  log.debug("Leaving unescapeHtml().");
-  return String(text).replace(/&quot;/g, "\"").replace(/&#39;/g, "'")
-    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-}
-
 // Whether a response set a live session cookie.
 function setsSession(r) {
   log.debug("Entering setsSession().");
@@ -628,7 +625,7 @@ async function startSignIn(who) {
   // page's view and its act, read as the 303 the door used to answer.
   out.started = await walletSignin.start(base, who, { authn: authnId });
   out.door = out.started.door;
-  if (out.door.status !== 303) {
+  if (out.door.status !== HttpStatus.SEE_OTHER) {
     log.debug("Leaving startSignIn(). The door did not open.");
     return out;
   }
@@ -653,7 +650,7 @@ async function startSignIn(who) {
 async function finishAuthorization(who, location, pair) {
   log.debug("Entering finishAuthorization().");
   let at = location;
-  for (let n = 0; n < 6 && at && at.indexOf(base) === 0 &&
+  for (let n = 0; n < 6 && at && urls.isUnder(at, base) &&
                   !consentScreen.isConsentScreen(at); n += 1) {
     const r = await hop(who, "GET", at);
     at = r.location;
@@ -710,7 +707,8 @@ async function refused(label, format, build, expect) {
     }
     assert.strictEqual(!!(verdict && verdict.ok), expect.verified,
       "the verdict: " + JSON.stringify(verdict).slice(0, 600));
-    assert.strictEqual(page.status, 403, "the wait page's collection " +
+    assert.strictEqual(page.status, HttpStatus.FORBIDDEN,
+                       "the wait page's collection " +
       "answered " + page.status + " " + page.text.slice(0, 300));
     assert.ok(page.json && page.json.next === "refused" &&
               (page.json.errors || []).length > 0 && page.json.view &&
@@ -778,7 +776,11 @@ async function test() {
               oauthConfidential: "FALSE",
               oauthRedirectUri: [REDIRECT_URI],
               oauthResponseType: ["code"],
-              oauthScope: credentialScopes },
+              oauthScope: credentialScopes,
+              // Declared (#2169): in product a client that declares nothing
+              // is issued `openid` alone (#1589), not the realm's credential
+              // scopes.
+              oauthAllowedScope: credentialScopes },
     why: "the wallet sts_oid4vp_wallet.js collects credentials with and " +
          "signs its holder in through"
   });
@@ -791,7 +793,8 @@ async function test() {
               oauthConfidential: "FALSE",
               oauthRedirectUri: [RP_REDIRECT_URI],
               oauthResponseType: ["code"],
-              oauthScope: ["openid"] },
+              oauthScope: ["openid"],
+              oauthAllowedScope: ["openid"] },
     why: "the relying party sts_oid4vp_wallet.js signs its holder in to " +
          "with the wallet"
   });
@@ -813,7 +816,7 @@ async function test() {
   check("the holder signs in with their password and the code redeems for " +
         "an access token granted the credential scopes, naming their " +
         "urn:uuid subject", function () {
-          assert.strictEqual(tokenSet.status, 200, tokenSet.text);
+          assert.strictEqual(tokenSet.status, HttpStatus.OK, tokenSet.text);
           assert.ok(accessToken, "no access token: " + tokenSet.text);
           const granted_ = String(tokenSet.json.scope ||
                                   payloadOf(accessToken).scope || "");
@@ -831,7 +834,7 @@ async function test() {
     payloadOf(String(sd.credential).split("~")[0]) : {};
   check("a holder-bound dc+sd-jwt credential is issued for the key the " +
         "wallet proved, naming the holder's subject", function () {
-          assert.strictEqual(sd.status, 200, sd.text.slice(0, 400));
+          assert.strictEqual(sd.status, HttpStatus.OK, sd.text.slice(0, 400));
           assert.ok(typeof sd.credential === "string" &&
                     sd.credential.indexOf("~") > 0, sd.text.slice(0, 200));
           assert.strictEqual(sdPayload.sub, holderSub);
@@ -846,7 +849,8 @@ async function test() {
                                         jwtKey);
   check("a holder-bound jwt_vc_json credential is issued the same way",
         function () {
-          assert.strictEqual(jwtVc.status, 200, jwtVc.text.slice(0, 400));
+          assert.strictEqual(jwtVc.status, HttpStatus.OK, jwtVc.text.slice(0,
+            400));
           assert.ok(typeof jwtVc.credential === "string" &&
                     jwtVc.credential.split(".").length === 3,
                     jwtVc.text.slice(0, 200));
@@ -860,7 +864,8 @@ async function test() {
           "wallet and /authn/wallet refuses with 403", function () {
             assert.strictEqual(off.walletLink, "", "the screen still " +
                                "offers " + off.walletLink);
-            assert.strictEqual(off.door.status, 403, off.door.text.slice(0,
+            assert.strictEqual(off.door.status, HttpStatus.FORBIDDEN, off.door
+              .text.slice(0,
                                                                      300));
             assert.ok(!setsSession(off.door));
           });
@@ -890,7 +895,8 @@ async function test() {
   if (product) {
     check("PRODUCT: the credential endpoint refuses an access token it " +
           "cannot verify, 401 invalid_token", function () {
-            assert.strictEqual(onForged.status, 401, onForged.text);
+            assert.strictEqual(onForged.status, HttpStatus.UNAUTHORIZED,
+                               onForged.text);
             assert.strictEqual(onForged.json && onForged.json.error,
                                "invalid_token", onForged.text);
             assert.ok(!onForged.credential);
@@ -898,7 +904,7 @@ async function test() {
   } else {
     check("development: the credential endpoint issues on it, as it always " +
           "has", function () {
-            assert.strictEqual(onForged.status, 200, onForged.text);
+            assert.strictEqual(onForged.status, HttpStatus.OK, onForged.text);
             assert.ok(onForged.credential);
           });
     if (signInOn) {
@@ -941,7 +947,8 @@ async function signInSections(formats, sdKey, sd, jwtKey, jwtVc,
         });
   check("the door sends the browser to the wait page and binds the " +
         "transaction to it with an HttpOnly cookie", function () {
-          assert.strictEqual(s.door.status, 303, s.door.text.slice(0, 300));
+          assert.strictEqual(s.door.status, HttpStatus.SEE_OTHER, s.door.text
+            .slice(0, 300));
           // The step's ids are in the fragment in product (#1454,
           // `mode.hidesStepIds()`), the query in development.
           assert.ok(/\/authn\/wallet\/wait[?#]/.test(s.waitUrl), s.waitUrl);
@@ -952,7 +959,7 @@ async function signInSections(formats, sdKey, sd, jwtKey, jwtVc,
                     "no binding cookie");
           assert.ok(/HttpOnly/i.test(s.door.setCookie.join(" ")),
                     s.door.setCookie.join(" "));
-          assert.strictEqual(s.waiting.status, 200);
+          assert.strictEqual(s.waiting.status, HttpStatus.OK);
         });
   const roKey = s.requestObjectJwt ? await realmKeyFor(s.requestObjectJwt) :
     null;
@@ -961,7 +968,7 @@ async function signInSections(formats, sdKey, sd, jwtKey, jwtVc,
   check("the request is BY REFERENCE, a signed JWT that verifies against " +
         "the realm's published key", function () {
           assert.ok(s.requestUri, "the wait page names no request_uri");
-          assert.strictEqual(s.requestObjectResponse.status, 200);
+          assert.strictEqual(s.requestObjectResponse.status, HttpStatus.OK);
           assert.ok(/oauth-authz-req\+jwt/.test(String(
             s.requestObjectResponse.headers.get("content-type"))));
           assert.ok(explicitlyTyped(s.requestObjectJwt), "the Request " +
@@ -1006,7 +1013,8 @@ async function signInSections(formats, sdKey, sd, jwtKey, jwtVc,
   let r = await walletSignin.collect(base, stranger, s.started);
   check("another browser asking the wait page is refused, 403, and given " +
         "no session", function () {
-          assert.strictEqual(r.status, 403, r.text.slice(0, 200));
+          assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text.slice(0,
+            200));
           assert.ok(!setsSession(r));
         });
 
@@ -1017,7 +1025,7 @@ async function signInSections(formats, sdKey, sd, jwtKey, jwtVc,
   check("the wallet's direct_post (SD-JWT VC + Key Binding JWT) is accepted " +
         "and the wallet is sent back to the wait page with a response_code",
         function () {
-          assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+          assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
           // Query in development, fragment in product (#1454).
           assert.ok(/\/authn\/wallet\/wait[?#]/.test(redirect), redirect);
           assert.ok(/[?&#]response_code=/.test(redirect), redirect);
@@ -1033,20 +1041,22 @@ async function signInSections(formats, sdKey, sd, jwtKey, jwtVc,
                                  ro.client_id));
   check("a second direct_post to the same sign-in is refused, 400 " +
         "invalid_request", function () {
-          assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+            300));
           assert.strictEqual(r.json && r.json.error, "invalid_request");
         });
 
   r = await walletSignin.collect(base, stranger, redirect);
   check("the response_code does not let another browser collect it: 403, " +
         "no session", function () {
-          assert.strictEqual(r.status, 403, r.text.slice(0, 200));
+          assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text.slice(0,
+            200));
           assert.ok(!setsSession(r) && !(stranger.cookies.sts_session || stranger.cookies["__Host-sts_session"]),
                     JSON.stringify(r.setCookie));
         });
   r = await walletSignin.collect(base, null, redirect);
   check("nor a request carrying no cookie at all", function () {
-    assert.strictEqual(r.status, 403, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text.slice(0, 200));
     assert.ok(!setsSession(r));
   });
   r = await walletSignin.collect(base, browser, redirect,
@@ -1054,7 +1064,8 @@ async function signInSections(formats, sdKey, sd, jwtKey, jwtVc,
   const stillNobody = await sessionAnswer(browser);
   check("a wrong response_code is refused in the right browser too, 403, " +
         "and that browser is still signed in as nobody", function () {
-          assert.strictEqual(r.status, 403, r.text.slice(0, 200));
+          assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text.slice(0,
+            200));
           assert.ok(!setsSession(r), JSON.stringify(r.setCookie));
           assert.ok(nobodyIn(stillNobody), "prompt=none landed at " +
                     stillNobody);
@@ -1066,7 +1077,8 @@ async function signInSections(formats, sdKey, sd, jwtKey, jwtVc,
   r = await walletSignin.collect(base, browser, redirect);
   check("the browser that started it collects: a NEW session cookie, and " +
         "back to the authorization request that was waiting", function () {
-          assert.strictEqual(r.status, 303, r.text.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.SEE_OTHER, r.text.slice(0,
+            300));
           assert.ok(setsSession(r) && (browser.cookies.sts_session || browser.cookies["__Host-sts_session"]) &&
                     (browser.cookies.sts_session || browser.cookies["__Host-sts_session"]) !== arrival,
                     r.setCookie.join(" "));
@@ -1079,7 +1091,7 @@ async function signInSections(formats, sdKey, sd, jwtKey, jwtVc,
         "subject the credential was issued for, authenticated by proof of " +
         "possession (amr pop)", function () {
           assert.ok(finished.code, "ended at " + finished.landed);
-          assert.strictEqual(finished.tokens.status, 200,
+          assert.strictEqual(finished.tokens.status, HttpStatus.OK,
                              finished.tokens.text);
           assert.strictEqual(finished.idToken.sub, holderSub);
           assert.deepStrictEqual(finished.idToken.amr, ["pop"]);
@@ -1094,7 +1106,8 @@ async function signInSections(formats, sdKey, sd, jwtKey, jwtVc,
   r = await walletSignin.collect(base, browser, redirect);
   check("the sign-in is collected once: asked again it is refused, 400, " +
         "and starts no second session", function () {
-          assert.strictEqual(r.status, 400, r.text.slice(0, 200));
+          assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+            200));
           assert.ok(!setsSession(r));
         });
   const after = await walletSessions();
@@ -1159,7 +1172,8 @@ async function signInSections(formats, sdKey, sd, jwtKey, jwtVc,
     vp_token: "{}" } });
   check("an answer to a state this Verifier never issued is refused, 400 " +
         "invalid_request", function () {
-          assert.strictEqual(r.status, 400, r.text.slice(0, 200));
+          assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+            200));
           assert.strictEqual(r.json && r.json.error, "invalid_request");
         });
 
@@ -1180,15 +1194,15 @@ async function signInSections(formats, sdKey, sd, jwtKey, jwtVc,
   const redirect2 = (r.json && r.json.redirect_uri) || "";
   check("a VP JWT around the jwt_vc_json credential, signed by its bound " +
         "key for this nonce and audience, is accepted", function () {
-          assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+          assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
           assert.ok(/[?&]response_code=/.test(redirect2), redirect2);
         });
   r = await walletSignin.collect(base, second, redirect2);
-  const finished2 = r.status === 303 ?
+  const finished2 = r.status === HttpStatus.SEE_OTHER ?
     await finishAuthorization(second, r.location, s2.pair) : null;
   check("and the browser that started it is signed in as the same person",
         function () {
-          assert.strictEqual(r.status, 303, r.text.replace(/\s+/g, " ")
+          assert.strictEqual(r.status, HttpStatus.SEE_OTHER, r.text.replace(/\s+/g, " ")
             .slice(0, 400));
           assert.ok((second.cookies.sts_session || second.cookies["__Host-sts_session"]));
           assert.strictEqual(finished2.idToken.sub, holderSub);
@@ -1259,7 +1273,8 @@ async function barDoor(sd, sdKey, product) {
   if (product) {
     check("in product, a start naming a page the calling client has not " +
           "registered is refused (STS-VC-0123)", function () {
-            assert.strictEqual(refusedStart.started.status, 400,
+            assert.strictEqual(refusedStart.started.status,
+                               HttpStatus.BAD_REQUEST,
                                refusedStart.started.text.slice(0, 200));
           });
   }
@@ -1273,7 +1288,7 @@ async function barDoor(sd, sdKey, product) {
   check("a request by reference, started at POST " +
         "/admin-api/verifications/start, is handed to the wallet, signed by " +
         "the realm, asking for a dc+sd-jwt by direct_post", function () {
-          assert.strictEqual(one.started.status, 200,
+          assert.strictEqual(one.started.status, HttpStatus.OK,
                              one.started.text.slice(0, 200));
           assert.strictEqual((one.started.json || {}).state,
                              (one.ro || {}).state);
@@ -1290,7 +1305,7 @@ async function barDoor(sd, sdKey, product) {
         asked.join(", ") + "), is accepted, the wallet is sent to the " +
         "page the start named (or to none), and no session is started",
         function () {
-          assert.strictEqual(r.status, 200, r.text.slice(0, 500));
+          assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 500));
           if (product) {
             assert.deepStrictEqual(r.json, {}, r.text);
           } else {
@@ -1312,7 +1327,8 @@ async function barDoor(sd, sdKey, product) {
   const refusedVerdict = await verdictOf(two.ro.state);
   check("the same answer for another request's nonce is refused, 400 " +
         "invalid_request, and the verdict says so", function () {
-          assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+            300));
           assert.strictEqual(r.json && r.json.error, "invalid_request");
           assert.ok(refusedVerdict && refusedVerdict.ok === false,
                     JSON.stringify(refusedVerdict));

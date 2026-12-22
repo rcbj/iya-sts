@@ -88,9 +88,9 @@ function facets(t) {
   ];
   const f = report.facetsOfValues(values, 'someone');
   t.equal(f.kind, 'both', 'A1. an ML-DSA key and an ES256 key are both');
-  t.equal(f.counts['k|ML-DSA-65|-49|classical'], 1,
+  t.equal(f.counts['k|ML-DSA-65|-49|primary'], 1,
           'A2. the ML-DSA key counts under its algorithm, in the lane its ' +
-          'row records (none: classical)');
+          'row records (none: primary)');
   t.equal(f.counts['k|ES256|-7|pqc'], 1,
           'A3. the ES256 key counts in the pqc lane its row names — and ' +
           'still as classical: the kind is the algorithm, not the lane');
@@ -141,6 +141,17 @@ function facets(t) {
           'A17. an unreadable leaf falls through to the anchor');
   t.equal(anchor && anchor.coseAlg, -50,
           'A18. and the anchor keeps ML-DSA-87\'s COSE identifier');
+  // THE PRIMARY LANE'S OLD NAME (#2444). A baseline stored before then
+  // counts a key in `...|classical`; a change noted after it, `...|primary`.
+  // Summed, they are one key's count, on either side of the sum.
+  const sum = { 'k|ES256|-7|classical': 2, 'k|ES256|-7|primary': 1 };
+  report.PasskeyReport.addCounts(sum, { 'k|ES256|-7|classical': 1,
+                                        'k|ES256|-7|primary': 1 }, 1);
+  t.equal(JSON.stringify(sum), JSON.stringify({ 'k|ES256|-7|primary': 5 }),
+          'A19. `classical` and `primary` key counts sum as one `primary`');
+  report.PasskeyReport.addCounts(sum, { 'k|ES256|-7|classical': 5 }, -1);
+  t.equal(JSON.stringify(sum), '{}',
+          'A20. a removal under the old name takes the key away');
   log.debug("Leaving facets().");
 }
 
@@ -385,9 +396,16 @@ async function exported(t) {
   t.check(file.ok && /^username,dn,kind,passkeys,/.test(file.body),
           'H1. a CSV with its header', String(file.body).slice(0, 80));
   t.check(file.body.indexOf(nameOf('cl')) >= 0, 'H2. carrying the people');
-  const cell = report.PasskeyReport['csvCell'];
+  // The cell is the shared helper's since #2138; its table of cells is
+  // tests/csv_cell.js. Here: the export really goes through it.
+  const cell = require('../common/csv_cell').of;
   t.equal(cell('=HYPERLINK("x")'), '"\'=HYPERLINK(""x"")"',
           'H3. a formula is quoted with an apostrophe in front');
+  const csvOf = report.PasskeyReport['csvOf'];
+  t.equal(csvOf([{ username: '@evil', dn: 'uid=x', kind: 'none',
+                   passkeys: 0, keys: [] }]).split('\r\n')[1],
+          '\'@evil,uid=x,none,0,,,,',
+          'H3a. the export neutralises a formula in a username');
   const json = await report.exportAsync({ list: 'holding', format: 'json' });
   t.check(json.ok && JSON.parse(json.body).rows.length >= 3,
           'H4. and JSON with every row');

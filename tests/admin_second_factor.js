@@ -25,6 +25,8 @@
 //   E. Somebody who is not an administrator is never offered one.
 //   F. AT ELEVATED RISK (#226's console, never locked out): the offer is
 //      made, recorded as STS-RISK-0039, and Ignore reaches the console.
+//   G. A TRUST REALM (#2236): the administrator is found on the roster of
+//      the realm signed in to, not the default realm's.
 //
 // In a child process, because it loads the whole stack and changes settings
 // and policies the rest of the in-process suite must not see.
@@ -39,12 +41,16 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'admin_second_factor',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
 function childMain() {
   /* eslint-disable no-console */
   const ROOT = process.env.RD_ROOT;
+  // An address compared by parsing it (`protocol/url_match.js`),
+  // required here: this function runs in a child of its own.
+  const urls = require(ROOT + '/tests/protocol/url_match.js');
   const OUT = process.env.RD_OUT;
   const http = require('http');
   const findings = [];
@@ -92,17 +98,6 @@ function childMain() {
     };
     return { go: go, jar: jar };
   }
-  const hiddenFields = function (html) {
-    const form = {};
-    (html.match(/<input type="hidden"[^>]*>/g) || []).forEach(function (tag) {
-      const name = /name="([^"]+)"/.exec(tag);
-      const value = /value="([^"]*)"/.exec(tag);
-      if (name) {
-        form[name[1]] = value ? value[1].replace(/&amp;/g, '&') : '';
-      }
-    });
-    return form;
-  };
 
   const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ' +
     'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
@@ -160,7 +155,8 @@ function childMain() {
     // page it names, opened (`view`).
     const passwordStep = async function (b, start, username) {
       let at = await b.go('GET', start);
-      for (let i = 0; i < 4 && at.status >= 300 && at.status < 400 &&
+      for (let i = 0; i < 4 && at.status >= HttpStatus.MULTIPLE_CHOICES && at
+        .status < HttpStatus.BAD_REQUEST &&
            !/\/authn\/login\?/.test(String(at.headers.location || ''));
            i++) {
         at = await b.go('GET', pathOf(at.headers.location));
@@ -178,7 +174,8 @@ function childMain() {
     };
     const followTo = async function (b, first, pattern) {
       let at = first;
-      for (let i = 0; i < 5 && at.status >= 300 && at.status < 400 &&
+      for (let i = 0; i < 5 && at.status >= HttpStatus.MULTIPLE_CHOICES && at
+        .status < HttpStatus.BAD_REQUEST &&
            !pattern.test(String((at.headers || {}).location || '')); i++) {
         at = await b.go('GET', pathOf(at.headers.location));
       }
@@ -256,7 +253,7 @@ function childMain() {
     const b1 = browser(port, CHROME);
     const offeredPage = await passwordStep(b1, authorizeAt, 'asf-alice');
     const offerId = ignoreOf(offeredPage);
-    note(offeredPage.status === 200 && !!offerId &&
+    note(offeredPage.status === HttpStatus.OK && !!offerId &&
          offeredPage.view.setup.state === 'choose' &&
          !offeredPage.view.setup.proved,
          'C1. an administrator with no second factor is shown the set-up ' +
@@ -264,10 +261,13 @@ function childMain() {
          String(offeredPage.text).slice(0, 160));
     const ignored = await setupAct(b1, offeredPage, 'skip');
     const landed = await followTo(b1, ignored,
+                                  // The whole address: its path ends there.
                                   new RegExp('^' + REDIRECT.replace(
-                                    /[.*+?^${}()|[\]\\/]/g, '\\$&')));
-    note(String(landed.headers.location || '').indexOf(REDIRECT + '?code=') ===
-           0 && auditOf('authn.mfa.enrolment.offered', 'asf-alice').length &&
+                                    /[.*+?^${}()|[\]\\/]/g, '\\$&') +
+                                    '(?:[?#]|$)'));
+    note(urls.isAt(String(landed.headers.location || ''), REDIRECT) &&
+         /^\?code=/.test(new URL(landed.headers.location).search) &&
+         auditOf('authn.mfa.enrolment.offered', 'asf-alice').length &&
          auditOf('authn.mfa.enrolment.declined', 'asf-alice').length,
          'C2. Ignore signs them in on their password, and the offer and ' +
          'the refusal of it are both on the audit log',
@@ -280,7 +280,7 @@ function childMain() {
     const requiredId = requiredPage.view &&
       requiredPage.view.page === 'setup' ? String(requiredPage.id) : '';
     const pushed = await setupAct(b2, requiredPage, 'skip');
-    note(requiredPage.status === 200 && !!requiredId &&
+    note(requiredPage.status === HttpStatus.OK && !!requiredId &&
          !ignoreOf(requiredPage) && pushed.apiStatus === 400 &&
          /cannot be ignored/.test(pushed.errors.join(' ')),
          'D1. always: the set-up step has no Ignore button, and an Ignore ' +
@@ -291,7 +291,8 @@ function childMain() {
     // --- E. not an administrator -------------------------------------------
     const b3 = browser(port, CHROME);
     const bobAnswer = await passwordStep(b3, authorizeAt, 'asf-bob');
-    note(bobAnswer.status >= 300 && bobAnswer.status < 400 &&
+    note(bobAnswer.status >= HttpStatus.MULTIPLE_CHOICES && bobAnswer
+      .status < HttpStatus.BAD_REQUEST &&
          !auditOf('authn.mfa.enrolment.offered', 'asf-bob').length,
          'E1. somebody holding no console role signs straight in',
          bobAnswer.status + ' ' + String(bobAnswer.headers.location || ''));
@@ -333,6 +334,39 @@ function childMain() {
            at: String((riskyDone.headers || {}).location || '').slice(0, 80),
            page: String(riskyPage.text).slice(0, 120) }));
 
+    // --- G. a trust realm's own roster (#2236) ------------------------------
+    // Who is an administrator for the offer is asked of the roster of the
+    // realm signed in to. Until #2236 the default realm's was read, so a
+    // trust realm's own administrators were never offered one and a person
+    // named like a default-realm administrator (asf-alice) was.
+    const realms = require(ROOT + '/common/realms');
+    const G_RUN = require('crypto').randomBytes(3).toString('hex');
+    const trust = realms.create({ id: 'asf' + G_RUN, name: 'asf ' + G_RUN });
+    note(trust.ok, 'precondition: a trust realm',
+         JSON.stringify(trust.errors || []));
+    if (trust.ok) {
+      try {
+        await realms.run(trust.realm, async function () {
+          const RADMIN = 'asf-radmin-' + G_RUN;
+          ['asf-alice', RADMIN].forEach(function (name) {
+            ldap.createUser(name, { invent: false });
+          });
+          adminRbac.grant(RADMIN, 'write', { via: 'test', actor: 'test',
+                                             realm: trust.realm.id });
+          const twin = credentials.mfaRequirementFor('asf-alice');
+          const own = credentials.mfaRequirementFor(RADMIN);
+          note(!twin.offered && !twin.required && own.offered &&
+               !own.required,
+               'G1. in a trust realm, its own roster member is offered a ' +
+               'second factor, and a person named like a default-realm ' +
+               'administrator is not',
+               JSON.stringify({ twin: twin, own: own }));
+        });
+      } finally {
+        realms.remove(trust.realm.id);
+      }
+    }
+
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);
@@ -356,7 +390,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', RD_ROOT: ROOT, RD_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

@@ -101,14 +101,25 @@ function emailRow(path: string, page: string): Json {
 const PAGES = [
   { path: '/authn/login',
     operation: function (query: Json): string {
-      return '/authn-api/pending/' + encodeURIComponent(String(query.authn ||
-                                                               ''));
+      return query.authn
+        ? '/authn-api/pending/' + encodeURIComponent(String(query.authn))
+        : '/authn-api/pending';
     },
     render: function (view: Json, ctx: Json): string {
       return WebAuthnLogin.render(view, ctx);
     },
     title: function (view: Json, ctx: Json): string {
       return WebAuthnLogin.title(view, ctx);
+    } },
+  { path: '/authn/register',
+    operation: function (): string {
+      return '/authn-api/register/discovery';
+    },
+    render: function (view: Json, ctx: Json): string {
+      return WebAuthnLogin.registerPage(view, ctx);
+    },
+    title: function (view: Json, ctx: Json): string {
+      return WebAuthnLogin.registerTitle(view, ctx);
     } },
   { path: '/authn/select-idp',
     operation: function (query: Json): string {
@@ -205,6 +216,10 @@ const PAGES = [
   stepRow('/authn/mfa-setup', 'setup', WebAuthnMfa.setup),
   // THE POST-LOGIN ACTIVITY (#1096).
   stepRow('/authn/post-login', 'post-login', WebAuthnMfa.postLogin),
+  // THE ROLE STEP (#1072).
+  stepRow('/authn/roles', 'roles', WebAuthnMfa.roles),
+  // THE TERMS STEP (#1395).
+  stepRow('/authn/terms', 'terms', WebAuthnMfa.terms),
   emailRow('/authn/email-code', 'email-code'),
   emailRow('/authn/email-link', 'email-link'),
   emailRow('/authn/email-link/open', 'email-link-open'),

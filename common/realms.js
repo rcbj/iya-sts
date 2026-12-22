@@ -92,6 +92,11 @@ const config = require('./config');
 // (`errorCodes.mark()` on the result), so a reply serialised from it is
 // byte-for-byte what it was.
 const errorCodes = require('./error_codes');
+// A leaf (async_hooks and bunyan). The first write of a key inside a
+// request keeps the value it replaced, so a later refusal of that request
+// can put the store back (#2454). Requiring it cannot close a cycle: it
+// requires nothing of this service.
+const writeScope = require('../persistence/write_scope');
 // The names an EST label may be — the enrollment profiles — for the one path
 // position a realm shares with them (`matchPath()`, #251). A LEAF of data that
 // requires nothing: `cert_enrollment.ts`, where the profiles are decided,
@@ -128,7 +133,8 @@ const DEFAULT_ID = 'default';
 // How long an on-demand store remembers a key the store said is absent
 // (#820 part 2; see map()). Every write that could make it present forgets
 // it sooner; this is the backstop.
-const ABSENT_MS = 60 * 1000;
+const CommonProperties = require('./properties');
+const ABSENT_MS = CommonProperties.ABSENT_MS;
 
 /**
  * The default realm's record: built in, never stored, and never removed or
@@ -1292,7 +1298,9 @@ function restorableOverrides(id, overrides) {
   log.debug("Entering restorableOverrides(). id=" + id);
   const kept = {};
   Object.keys(overrides || {}).forEach(function (key) {
-    const problem = checkRealmOverride(key, overrides[key]);
+    // `true`: what the value IS, not what is beside it (run #300) — see
+    // config.js's checkStoredOverride().
+    const problem = checkRealmOverride(key, overrides[key], true);
     if (problem) {
       log.warn(errorCodes.tag('STS-CORE-0008') + 'realms: the saved ' +
                'override "' + key + '" of the realm "' + id + '" was not ' +
@@ -1303,6 +1311,169 @@ function restorableOverrides(id, overrides) {
   });
   log.debug("Leaving restorableOverrides().");
   return kept;
+}
+
+// The fields one realm row holds, each a key the persistence watcher notes
+// as `id + NUL + field` (#1590). A drop is per field, so a create or a
+// removal that names only the realm would refuse every other field's writer.
+function fieldsHeld(realm) {
+  log.debug("Entering fieldsHeld().");
+  const fields = ['name', 'description'];
+  if (realm && Number(realm.retiringSince) > 0) {
+    fields.push('retiring');
+  }
+  Object.keys((realm && realm.overrides) || {}).forEach(function (key) {
+    fields.push(key);
+  });
+  log.debug("Leaving fieldsHeld(). " + fields.length);
+  return fields;
+}
+
+// Which of those fields `update()` actually changed. A retiring mark counts
+// only when it is newly set, which is the only direction `markRetiring()`
+// and a replicated update move it.
+function listChangedFields(before, after) {
+  log.debug("Entering listChangedFields().");
+  const fields = [];
+  if (String(before.name) !== String(after.name)) {
+    fields.push('name');
+  }
+  if (String(before.description) !== String(after.description)) {
+    fields.push('description');
+  }
+  if (Number(after.retiringSince) > 0 &&
+      !(Number(before.retiringSince) > 0)) {
+    fields.push('retiring');
+  }
+  const left = (before && before.overrides) || {};
+  const right = (after && after.overrides) || {};
+  const seen = {};
+  Object.keys(left).forEach(function (key) {
+    seen[key] = true;
+  });
+  Object.keys(right).forEach(function (key) {
+    seen[key] = true;
+  });
+  Object.keys(seen).forEach(function (key) {
+    if (JSON.stringify(left[key]) !== JSON.stringify(right[key])) {
+      fields.push(key);
+    }
+  });
+  log.debug("Leaving listChangedFields(). " + fields.length);
+  return fields;
+}
+
+// The value one realm field holds now, kept before a write replaces it.
+// Hot path when a request is in progress: no Entering/Leaving pair.
+function rememberRealmField(realm, field) {
+  if (!writeScope.active() || !realm) {
+    return;
+  }
+  const key = String(field);
+  if (key === 'name') {
+    writeScope.remember('r', realm.id + '\u0000name',
+                        { field: 'name', value: realm.name });
+    return;
+  }
+  if (key === 'description') {
+    writeScope.remember('r', realm.id + '\u0000description',
+                        { field: 'description', value: realm.description });
+    return;
+  }
+  if (key === 'retiring') {
+    writeScope.remember('r', realm.id + '\u0000retiring',
+                        { field: 'retiring', value: realm.retiringSince });
+    return;
+  }
+  const had = Object.prototype.hasOwnProperty.call(realm.overrides || {},
+                                                    key);
+  writeScope.remember('r', realm.id + '\u0000' + key, had
+    ? { field: key, present: true,
+        value: snapValue(realm.overrides[key]) }
+    : { field: key, present: false });
+}
+
+// Before update() replaces anything. Only a field this call will change,
+// and only while a request owns the write.
+function rememberRealmUpdate(realm, spec) {
+  if (!writeScope.active() || !realm || !spec) {
+    return;
+  }
+  if (spec.overrides !== undefined) {
+    const next = spec.overrides || {};
+    const prev = realm.overrides || {};
+    const seen = {};
+    Object.keys(prev).forEach(function (key) {
+      seen[key] = true;
+    });
+    Object.keys(next).forEach(function (key) {
+      seen[key] = true;
+    });
+    Object.keys(seen).forEach(function (key) {
+      if (JSON.stringify(prev[key]) !== JSON.stringify(next[key])) {
+        rememberRealmField(realm, key);
+      }
+    });
+  }
+  if (spec.name !== undefined) {
+    const nextName = String(spec.name).trim() || realm.id;
+    if (String(realm.name) !== String(nextName)) {
+      rememberRealmField(realm, 'name');
+    }
+  }
+  if (spec.description !== undefined) {
+    const nextDesc = String(spec.description).trim();
+    if (String(realm.description) !== String(nextDesc)) {
+      rememberRealmField(realm, 'description');
+    }
+  }
+  if (spec.replicated && Number(spec.retiringSince) > 0 &&
+      !(Number(realm.retiringSince) > 0)) {
+    rememberRealmField(realm, 'retiring');
+  }
+}
+
+
+/**
+ * The name `create()` gives the compensation that removes a realm it
+ * created, so an operation that would remove it by hand can ask its unit
+ * to (`writeScope.undoOperation()`, #1590 P8).
+ * @param id - the realm's id
+ * @returns the compensation's tag
+ */
+function createdTag(id) {
+  log.debug("Entering createdTag().");
+  log.debug("Leaving createdTag().");
+  return 'realm-created\u0000' + String(id);
+}
+/**
+ * Puts one realm field back to the value a failed operation replaced.
+ * Does not journal: the caller decides whether the restored value is
+ * still owed to the store.
+ * @param realmId - the realm
+ * @param field - `name`, `description`, `retiring`, or an override key
+ * @param image - what `remember()` kept
+ */
+function restorePersistedField(realmId, field, image) {
+  log.debug("Entering restorePersistedField().");
+  const realm = realms.get(String(realmId || ''));
+  if (!realm || !image) {
+    log.debug("Leaving restorePersistedField(). Nothing to restore.");
+    return;
+  }
+  const which = image.field || field;
+  if (which === 'name') {
+    realm.name = image.value;
+  } else if (which === 'description') {
+    realm.description = image.value;
+  } else if (which === 'retiring') {
+    realm.retiringSince = image.value;
+  } else if (image.present) {
+    realm.overrides[which] = image.value;
+  } else {
+    delete realm.overrides[which];
+  }
+  log.debug("Leaving restorePersistedField().");
 }
 
 function create(given) {
@@ -1338,7 +1509,13 @@ function create(given) {
     return errorCodes.mark({ ok: false, errors: textErrors },
                            errorCodes.codeOf(textErrors));
   }
-  const overrideErrors = checkOverrides((spec || {}).overrides);
+  // A REALM READ BACK OR REPLICATED IS NOT RE-JUDGED AS A WHOLE (run #300):
+  // restorableOverrides() above has checked each value for what it is, and
+  // the rules between settings were the writing door's to ask. Asked again
+  // here, a pair that door took one at a time — a chosen algorithm, then a
+  // list without it — refused the REALM, so a replica or a restart lost it.
+  const overrideErrors = given && (given.restored || given.replicated)
+    ? [] : checkOverrides((spec || {}).overrides);
   if (overrideErrors.length) {
     log.debug("Leaving create(). Refused for its overrides.");
     return errorCodes.mark({ ok: false, errors: overrideErrors },
@@ -1382,10 +1559,14 @@ function create(given) {
   // carries on past a store that refused to purge, so the new realm must not
   // inherit what that store kept for the old one. Each purge empties one
   // partition and is safe to run twice.
+  // A realm another process defined (`replicated`) purges this process's
+  // partitions only, for remove()'s reason: the rows in the store under
+  // this id are the new realm's.
   if (retired.has(id)) {
+    const purgeInfo = { replicated: !!(spec && spec.replicated) };
     purges.forEach(function (purge) {
       try {
-        purge(id);
+        purge(id, purgeInfo);
       } catch (e) {
         log.warn(errorCodes.tag('STS-CORE-0020') +
                  'realms: a store refused to purge "' + id + '" before it ' +
@@ -1396,6 +1577,9 @@ function create(given) {
   realms.set(id, realm);
   // A realm removed and defined again takes rows again. See acceptsRows().
   retired.delete(id);
+  // And a realm that has arrived is no longer one to forget (#1938): the
+  // rows that came first are its own.
+  unarrived.delete(id);
   log.info('realms: "' + id + '" defined; its endpoints are under ' +
            prefixOf(realm) + '/.');
   // AFTER the row is written, because a builder may want to read the realm
@@ -1409,7 +1593,27 @@ function create(given) {
   // CREATED here from one this process only learnt about — `persistence.js`
   // restores a stored or replicated realm through this same function, and
   // `pki.js` builds a certificate branch for the first and not the second.
-  changed(realm.id, 'create', { restored: !!(spec && spec.restored) });
+  changed(realm.id, 'create', {
+    restored: !!(spec && spec.restored),
+    fields: fieldsHeld(realm)
+  });
+  // A REALM CREATED BY AN OPERATION THAT IS THEN ROLLED BACK IS REMOVED
+  // AGAIN (ASVS 5.0.0 2.3.3, #1590 P3). Its existence has no before-image:
+  // what puts it back is `remove()`, with every purge, run once the unit's
+  // frames are undone. Not for a realm restored or replicated, which no
+  // operation here made, and not for one defined again since.
+  if (!(spec && (spec.restored || spec.replicated))) {
+    writeScope.compensate(function () {
+      log.debug("Entering create()'s compensation. id=" + id);
+      if (realms.get(id) === realm) {
+        const undone = remove(id);
+        log.info('realms: "' + id + '" was removed again: the operation ' +
+                 'that defined it was rolled back' +
+                 (undone && undone.ok ? '.' : ', and the removal failed.'));
+      }
+      log.debug("Leaving create()'s compensation.");
+    }, createdTag(id));
+  }
   log.debug("Leaving create().");
   return { ok: true, errors: [], realm: realm };
 }
@@ -1461,7 +1665,19 @@ function update(id, changes) {
                            errorCodes.codeOf(textErrors));
   }
   if (spec.overrides !== undefined) {
-    const overrideErrors = checkOverrides(spec.overrides);
+    // A REPLICATED UPDATE IS NOT RE-JUDGED AS A WHOLE (2026-11-15, GitHub
+    // Actions run #300), for the reason the mode and Kerberos rules below
+    // are not asked of it: the process that took the write judged it.
+    // restorableOverrides() has checked each value for what it is. The rule
+    // between settings that cfa8ca851 made this check apply (#444's D12)
+    // judged a pair the writer had taken one setting at a time —
+    // `oauth2.accessTokenSigningAlg=ES256`, then `keys.signingAlgorithms=
+    // PS256,RS256` — refused it STS-KEYS-0192, and the replica kept its old
+    // overrides with nothing said: a client_credentials token signed RS256
+    // there, and its stale copy was later written back over the store
+    // (sts_signature_policy H, in every mode with request workers).
+    const overrideErrors = spec.replicated ? []
+      : checkOverrides(spec.overrides);
     if (overrideErrors.length) {
       log.debug("Leaving update(). Refused for its overrides.");
       return errorCodes.mark({ ok: false, errors: overrideErrors },
@@ -1491,12 +1707,33 @@ function update(id, changes) {
       log.debug("Leaving update(). Refused for its Kerberos settings.");
       return kerberos;
     }
+  }
+  // Taken before any of the writes below, so the change event can name the
+  // fields that moved (#1590). An override object is replaced whole, so its
+  // previous copy is the one the comparison reads. The same moment keeps
+  // the undo image: `beforeFields` below is built AFTER the override object
+  // has been replaced, and a rollback has to put back what was there
+  // before this call (#2454).
+  rememberRealmUpdate(realm, spec);
+  const previousOverrides = spec.overrides !== undefined
+    ? Object.assign({}, realm.overrides) : null;
+  if (spec.overrides !== undefined) {
     realm.overrides = Object.assign({}, spec.overrides);
   }
+  const beforeFields = {
+    name: realm.name,
+    description: realm.description,
+    retiringSince: realm.retiringSince,
+    overrides: previousOverrides || Object.assign({}, realm.overrides)
+  };
   // THE RETIRING MARK (#262) arrives only on a REPLICATED update — another
   // process's `retire()` — and only ever SETS it: see `markRetiring()`.
   if (spec.replicated && Number(spec.retiringSince) > 0 &&
       !(Number(realm.retiringSince) > 0)) {
+    if (writeScope.active()) {
+      writeScope.remember('r', realm.id + '\u0000retiring',
+                          { field: 'retiring', value: realm.retiringSince });
+    }
     realm.retiringSince = Number(spec.retiringSince);
     log.info('realms: "' + realm.id + '" is being removed by another ' +
              'process; new sign-ins and issuance in it are refused here too.');
@@ -1508,7 +1745,9 @@ function update(id, changes) {
     realm.description = String(spec.description).trim();
   }
   log.info('realms: "' + realm.id + '" updated.');
-  changed(realm.id, 'update');
+  changed(realm.id, 'update', {
+    fields: listChangedFields(beforeFields, realm)
+  });
   log.debug("Leaving update().");
   return { ok: true, errors: [], realm: realm };
 }
@@ -1549,7 +1788,7 @@ function update(id, changes) {
 // `isPerProcess()` and not a copy of it, for the reason this whole function
 // exists: the reading end and the writing end of one rule, written separately,
 // disagreed within the hour.
-function checkRealmOverride(key, raw) {
+function checkRealmOverride(key, raw, stored) {
   log.debug("Entering checkRealmOverride().");
   if (String(key || '').indexOf('realms.') === 0) {
     log.debug("Leaving checkRealmOverride().");
@@ -1577,8 +1816,10 @@ function checkRealmOverride(key, raw) {
   // restart-only (it derives `global.https`, and a listener's scheme is
   // settled when it is bound) is not a reason a realm cannot carry it.
   // Everything else that is restart-only is still refused here, in the same
-  // sentence as before.
-  return config.checkOverride(key, raw, true);
+  // sentence as before. `stored`: a value read back or replicated, checked
+  // without the rules between settings (restorableOverrides()).
+  return stored ? config.checkStoredOverride(key, raw, true)
+                : config.checkOverride(key, raw, true);
 }
 
 // WHICH CONDITION checkRealmOverride() REFUSED FOR, in its order: the two rules
@@ -1628,10 +1869,31 @@ function setOverride(id, key, raw) {
   // judged against the realm's own `keys.signingAlgorithms`, as the realm's
   // `/admin-api/config/set` judges it (STS-KEYS-0192). A setting the realm
   // does not carry is read at the value it inherits. checkOverrides()'s rule.
-  const batch = Object.assign({}, realm.overrides, { [key]: raw });
-  const checked = config.withWriteBatch(batch, function () {
-    return { problem: checkRealmOverride(key, raw),
-             code: checkRealmOverrideCode(key, raw) };
+  //
+  // **AND THE OTHER VALUES OF THE WRITE THIS ONE IS PART OF** (2026-11-15,
+  // GitHub Actions run #287): a caller that writes several settings of the
+  // ambient realm one by one inside `config.withWriteBatch()` — `Branding.
+  // saveSettings()`, a realm's `set-many` — had its batch REPLACED by this
+  // one for the length of the check, so the first of a pair legal only
+  // together (a dark card, then its light text) was judged against the
+  // realm's OLD value of the second and refused. The enclosing batch sits
+  // between the stored overrides and this value. It is taken only for a
+  // write into the ambient realm, which is the realm such a caller writes.
+  const ambient = current();
+  const enclosing = ambient && ambient.id === realm.id
+    ? config.currentWriteBatch()
+    : null;
+  const batch = Object.assign({}, realm.overrides, enclosing || {},
+                              { [key]: raw });
+  // IN THE REALM THE WRITE LANDS IN (#1395, round seven): a rule that
+  // reads more than the batch — whether this realm can MAIL, for native
+  // self-registration (STS-SREG-0033) — read the caller's realm, so a
+  // write from one realm into another was judged by the wrong one's mail.
+  const checked = run(realm, function () {
+    return config.withWriteBatch(batch, function () {
+      return { problem: checkRealmOverride(key, raw),
+               code: checkRealmOverrideCode(key, raw) };
+    });
   });
   const problem = checked.problem;
   if (problem) {
@@ -1655,9 +1917,10 @@ function setOverride(id, key, raw) {
     log.debug("Leaving setOverride(). Refused for its Kerberos settings.");
     return kerberos;
   }
+  rememberRealmField(realm, key);
   realm.overrides[key] = raw;
   log.info('realms: "' + realm.id + '" sets ' + key + '.');
-  changed(realm.id, 'set-override');
+  changed(realm.id, 'set-override', { fields: [key] });
   log.debug("Leaving setOverride().");
   return { ok: true, errors: [], key: key };
 }
@@ -1700,9 +1963,10 @@ function clearOverride(id, key) {
     log.debug("Leaving clearOverride(). Refused for its Kerberos settings.");
     return kerberos;
   }
+  rememberRealmField(realm, key);
   delete realm.overrides[key];
   log.info('realms: "' + realm.id + '" no longer sets ' + key + '.');
-  changed(realm.id, 'clear-override');
+  changed(realm.id, 'clear-override', { fields: [key] });
   log.debug("Leaving clearOverride().");
   return { ok: true, errors: [], key: key };
 }
@@ -2011,7 +2275,9 @@ const watchers = [];
  * The listener runs after the change; one that throws is logged and does
  * not fail it.
  * @param fn - called with `(id, what, info)`, `what` being `create`,
- *   `update`, `set-override`, `clear-override`, `retire` or `remove`
+ *   `update`, `set-override`, `clear-override`, `retire` or `remove`.
+ *   `info.fields` names the fields that moved, each a persistence key
+ *   `id + NUL + field` (#1590)
  */
 function onChange(fn) {
   log.debug("Entering onChange().");
@@ -2053,12 +2319,157 @@ const retired = new Set();
 /**
  * Registers a purge that runs when a realm is removed.
  *
- * @param fn - called with the removed realm's id
+ * @param fn - called with the removed realm's id and `{ replicated }`; a
+ *   replicated removal must delete nothing from the store
  */
 function onRemove(fn) {
   log.debug("Entering onRemove().");
   purges.push(fn);
   log.debug("Leaving onRemove().");
+}
+
+// ---------------------------------------------------------------------------
+// AND WHAT A PROCESS HOLDS FOR A REALM IT NEVER DEFINED, WHICH THE STORE NO
+// LONGER LISTS, IS FORGOTTEN (2026-11-20, #1938).
+//
+// `acceptsRows()` admits a row of a realm that has not arrived here — its
+// rows may come first — so a realm created and removed on another node
+// between two of this process's realm reads leaves rows here in partitions
+// no `remove()` will ever purge: this process never defined the realm, so
+// it never removes it. Run #569's single-node stack showed it for the
+// keystore (#1937 fixed the data keys; #1938 the signing-key set); every
+// per-realm store this file declares has the same door, because a
+// replicated minted row of that realm is written into its partition by
+// `restore()`, and the realm's removal deletes its `sts_minted` rows in one
+// statement with no change row per row. The rows stayed for the life of the
+// process, and a realm later created under the same id would have arrived
+// holding them — the one surprise `remove()`'s purges exist to prevent.
+//
+// **THE STORE IS THE JUDGE, NOT A TIMER**, as in #1937: `persistence.js`'s
+// realm applier hands `forgetUnarrived()` the ids `sts_realms` lists and the
+// ids this process held something for BEFORE it read them. An id held
+// before the read, not listed by it and still not defined here is a realm
+// that was removed before it arrived: a realm's rows reach this process only
+// after its `sts_realms` row commits (a realm is answered after its commit,
+// and everything minted in it is minted by a request after that), so a
+// realm that is merely on its way is listed by any read that began after
+// its rows were here.
+//
+// **A FORGET IS NOT A PURGE.** It touches memory only — a purge also
+// deletes store rows, counts removals and tells observers, all of which
+// belong to a realm that existed here — and it does not retire the id:
+// a realm created under it later takes rows as any new realm does.
+// ---------------------------------------------------------------------------
+const forgetters = [];
+
+// Ids a partition was built for while no realm of that id was defined here.
+// Filled by `keyed()` on the miss, which is the only place a partition is
+// made; emptied by `create()` and `remove()` and by a forget.
+const unarrived = new Set();
+
+/**
+ * Registers an in-memory drop for a realm this process never defined and the
+ * store no longer lists (#1938). A forget deletes nothing from the store.
+ *
+ * @param forget - called with the realm id
+ * @param held - optional; answers the ids of realms not defined here that
+ *   the registrant holds something for
+ */
+function onForget(forget, held) {
+  log.debug("Entering onForget().");
+  forgetters.push({ forget: forget,
+                    held: typeof held === 'function' ? held : null });
+  log.debug("Leaving onForget().");
+}
+
+// Whether `id` names a realm that could be forgotten: not the default realm,
+// not an internal scope (a leading `*`, which no realm id can carry), not
+// defined here, and not removed here (a removed realm's partitions are the
+// purge's, and it has run).
+function forgettable(id) {
+  log.debug("Entering forgettable().");
+  const key = String(id || '');
+  log.debug("Leaving forgettable().");
+  return key !== '' && key !== DEFAULT_ID && key !== 'default' &&
+         key.charAt(0) !== '*' && !realms.has(key) && !retired.has(key);
+}
+
+/**
+ * The ids of realms not defined here that this process holds something for,
+ * in a partition or in a registrant's own maps (#1938). Taken BEFORE the
+ * store's realm list is read, so `forgetUnarrived()` judges only what was
+ * here before the read began.
+ *
+ * @returns a Set of realm ids
+ */
+function heldUnarrivedIds() {
+  log.debug("Entering heldUnarrivedIds().");
+  const out = new Set();
+  unarrived.forEach(function (id) {
+    if (forgettable(id)) {
+      out.add(id);
+    }
+  });
+  forgetters.forEach(function (one) {
+    if (!one.held) {
+      return;
+    }
+    try {
+      Array.from(one.held() || []).forEach(function (id) {
+        if (forgettable(id)) {
+          out.add(String(id));
+        }
+      });
+    } catch (e) {
+      // Not fatal: what that registrant holds is judged at the next read.
+      log.debug("Caught in heldUnarrivedIds(): " + ((e && e.message) || e));
+    }
+  });
+  log.debug("Leaving heldUnarrivedIds(). " + out.size);
+  return out;
+}
+
+/**
+ * Forgets what this process holds for each id of `heldBefore` the store's
+ * realm list `listedIds` does not name and no realm here defines (#1938).
+ * Memory only: nothing is deleted from the store, and the id is not retired.
+ *
+ * @param listedIds - the ids `sts_realms` lists (a Set or an array)
+ * @param heldBefore - `heldUnarrivedIds()`, taken before that list was read
+ * @returns the ids forgotten
+ */
+function forgetUnarrived(listedIds, heldBefore) {
+  log.debug("Entering forgetUnarrived().");
+  const listed = new Set(Array.from(listedIds || []).map(String));
+  const gone = Array.from(heldBefore || []).map(String).filter(function (id) {
+    return forgettable(id) && !listed.has(id);
+  });
+  gone.forEach(function (id) {
+    let refused = false;
+    forgetters.forEach(function (one) {
+      try {
+        one.forget(id);
+      } catch (e) {
+        refused = true;
+        log.warn(errorCodes.tag('STS-CORE-0180') + 'realms: a store ' +
+                 'refused to forget what it holds for "' + id + '", a ' +
+                 'realm this process never defined and the store no longer ' +
+                 'lists: ' + ((e && e.message) || e) + '. It is asked ' +
+                 'again at the next realm read.');
+      }
+    });
+    if (!refused) {
+      unarrived.delete(id);
+    }
+  });
+  if (gone.length) {
+    log.info('realms: ' + gone.length + ' realm(s) this process never ' +
+             'defined are not in the store, so they were removed before ' +
+             'they arrived here; what this process held for them was ' +
+             'forgotten (' + gone.join(', ') + ').');
+  }
+  log.debug("Leaving forgetUnarrived(). " + gone.length);
+  return gone;
 }
 
 // ---------------------------------------------------------------------------
@@ -2225,7 +2636,7 @@ function built(realm, origin) {
 // The margin, past `realms.removalDeliveryTimeoutS`, after which a mark is
 // taken to belong to a removal that is no longer running: the final
 // `remove()` and its purges, and two nodes' clocks.
-const RETIRING_GRACE_MS = 30000;
+const RETIRING_GRACE_MS = CommonProperties.RETIRING_GRACE_MS;
 
 // The realms whose `retire()` is running in THIS process.
 const retiringHere = new Set();
@@ -2248,6 +2659,24 @@ function removalBoundMs() {
  * @returns null when it is not being removed, else `{ since, sinceIso,
  *   inProgress, interrupted, finishesBy, refusing, why, finish }`
  */
+// THE WORDS OF A RETIRING REALM'S REFUSAL, once (#2006): the catalog
+// sentence, `retiringState()`'s `why` being its English. `sentence` is
+// required here and not at load: `helpers.js` requires this file, and
+// `sentence` requires `helpers.js`.
+function retiringSentence(id, state) {
+  log.debug("Entering retiringSentence().");
+  const Sentence = require('./sentence');
+  const out = !state
+    ? Sentence.say('refusals.account.realmRetiring', { realm: id })
+    : (state.inProgress
+      ? Sentence.say('refusals.account.realmRetiringSince',
+                     { realm: id, since: state.sinceIso })
+      : Sentence.say('refusals.account.realmRetiringInterrupted',
+                     { realm: id, since: state.sinceIso }));
+  log.debug("Leaving retiringSentence().");
+  return out;
+}
+
 function retiringState(realmOrId) {
   log.debug("Entering retiringState().");
   const id = realmOrId === undefined || realmOrId === null
@@ -2275,14 +2704,9 @@ function retiringState(realmOrId) {
               'credential, certificate and SVID in this realm ' +
               '(STS-CORE-0121); sign-out, revocation, introspection, ' +
               'UserInfo, metadata and the SSF poll endpoint still answer',
-    why: inProgress
-      ? 'The trust realm "' + id + '" is being removed (the removal ' +
-        'began at ' + sinceIso + '), so nothing new is signed in or ' +
-        'issued in it.'
-      : 'The trust realm "' + id + '" was being removed from ' + sinceIso +
-        ', and that removal was interrupted before it finished — the ' +
-        'process doing it stopped. Nothing new is signed in or issued in ' +
-        'it until an administrator finishes the removal.',
+    // One copy of the words (#2006): the catalog sentence's English.
+    why: String(retiringSentence(id, { inProgress: inProgress,
+                                       sinceIso: sinceIso })),
     finish: inProgress
       ? 'Wait: the removal finishes by itself by ' +
         new Date(finishesBy).toISOString() + '.'
@@ -2335,14 +2759,19 @@ function retiringRefusal(realmOrId) {
     : (typeof realmOrId === 'object' ? String(realmOrId.id || '')
                                      : String(realmOrId));
   const state = retiringState(id);
+  // A CATALOG SENTENCE (#2006), so a sign-in page draws it in its
+  // language: `retiringSentence()`, `retiringState()`'s words too.
+  const why = retiringSentence(id, state);
   log.debug("Leaving retiringRefusal(). Refused.");
+  // `why` IS THE ENGLISH, as it always was: three issuers hand it to a
+  // protocol's own error answer; `said` is the sentence the sign-in screen
+  // draws in the page's language (#2006, `issuance_gate.js`'s `asText()`).
   return errorCodes.mark({
     realm: id,
     since: state ? state.since : 0,
     interrupted: !!(state && state.interrupted),
-    why: state ? state.why
-               : 'The trust realm "' + id + '" is being removed, so ' +
-                 'nothing new is signed in or issued in it.'
+    why: String(why),
+    said: why
   }, 'STS-CORE-0121');
 }
 
@@ -2358,7 +2787,7 @@ function markRetiring(realm) {
   log.info(errorCodes.tag('STS-CORE-0121') + 'realms: "' + realm.id +
            '" is being removed; new sign-ins and issuance in it are ' +
            'refused from now on.');
-  changed(realm.id, 'retire');
+  changed(realm.id, 'retire', { fields: ['retiring'] });
   log.debug("Leaving markRetiring().");
 }
 
@@ -2554,11 +2983,21 @@ async function retireMarked(realm, o) {
  * Removes a realm at once and purges every store of it.
  *
  * @param id - the realm id
+ * @param options - `{ replicated }`: true when another process removed the
+ *   realm (or removed it and defined it again), so the purges forget only
+ *   what this process holds and delete nothing from the store
  * @returns `{ ok: true, errors: [], realm }`, or `{ ok: false, errors }` with
  *   an error code
  */
-function remove(id) {
+function remove(id, options) {
   log.debug("Entering remove(). id=" + id);
+  // A REMOVAL ANOTHER PROCESS MADE IS ITS TO WRITE DOWN (#2403's follow-up).
+  // Every purge is handed `{ replicated }`, and the two that delete rows
+  // from the store (the keystore's and the used-assertion history's) leave
+  // the store alone for one: the node that removed the realm deleted them
+  // already, and where the id has been defined again since, the rows under
+  // it are the NEW realm's, written by the node that defined it.
+  const purgeInfo = { replicated: !!(options && options.replicated) };
   const realm = realms.get(String(id || ''));
   if (!realm) {
     log.debug("Leaving remove(). No such realm.");
@@ -2571,9 +3010,10 @@ function remove(id) {
   // Before the purges, so a replicated row arriving while they run is refused
   // rather than rebuilding a partition they just emptied. See acceptsRows().
   retired.add(realm.id);
+  unarrived.delete(realm.id);
   purges.forEach(function (purge) {
     try {
-      purge(realm.id);
+      purge(realm.id, purgeInfo);
     } catch (e) {
       // A store that cannot purge itself must not stop the others from
       // purging, and it must not leave the registry row behind either — the
@@ -2591,7 +3031,11 @@ function remove(id) {
   // `createdAt` names WHICH realm of that id went (#137): an id may be used
   // again, and a watcher that records the removal on every node needs
   // something the nodes agree on to make the copies one record.
-  changed(realm.id, 'remove', { createdAt: realm.createdAt });
+  changed(realm.id, 'remove', {
+    createdAt: realm.createdAt,
+    replicated: purgeInfo.replicated,
+    fields: fieldsHeld(realm)
+  });
   log.debug("Leaving remove(). " + purges.length + " store(s) purged.");
   return { ok: true, errors: [], realm: realm };
 }
@@ -2726,6 +3170,20 @@ function retainOf(options, handle) {
   return asked;
 }
 
+// The reason a declaration gave for its writes surviving an abort, or
+// null; see `independent` in declareHandle() (#1590 P2).
+function independentOf(options, handle) {
+  log.debug("Entering independentOf().");
+  if (options.independent === undefined) {
+    log.debug("Leaving independentOf(). Undone with its operation.");
+    return null;
+  }
+  const declared = writeScope.declareIndependent('m', handle,
+    options.independent);
+  log.debug("Leaving independentOf().");
+  return declared ? String(options.independent).trim() : null;
+}
+
 function declareHandle(options, shape, accessors) {
   log.debug("Entering declareHandle().");
   if (!options || !options.persist) {
@@ -2807,8 +3265,25 @@ function declareHandle(options, shape, accessors) {
     //              Must be pure and must converge: merging the answer with
     //              either side again gives the answer.
     // -----------------------------------------------------------------------
-    tombstone: options.tombstone === true,
+    // A function of the key, for a store where only some are never reused.
+    tombstone: typeof options.tombstone === 'function'
+      ? options.tombstone : options.tombstone === true,
     mergeRow: typeof options.mergeRow === 'function' ? options.mergeRow : null,
+    // -----------------------------------------------------------------------
+    // `mergeOnApply: true` (2026-11-17, the cells mode's
+    // `sts_jar_admin_client`): another process's row is MERGED into the copy
+    // this process holds, through `mergeRow`, rather than put over it
+    // (`persistence_minted.js`'s `applyLocally()`). A row is read when its
+    // change-log page is prepared and applied later, so the row that arrives
+    // can be older than a write this process committed meanwhile, or than
+    // one it has not flushed yet; replaced whole, that write is gone from
+    // here, and a pending one is then flushed as the older row. Only for a
+    // store whose merge never keeps an older state over a newer one — a
+    // state that only moves forward, removals as tombstones — which is what
+    // a request reading the row straight after its own write needs.
+    // -----------------------------------------------------------------------
+    mergeOnApply: options.mergeOnApply === true &&
+      typeof options.mergeRow === 'function',
     // ---------------------------------------------------------------------
     // `observation: true` (2026-09-15, #46): a write to this store is a TALLY
     // of what a request did — a decision counted — and not a thing the
@@ -2844,6 +3319,16 @@ function declareHandle(options, shape, accessors) {
     // failure of a retention policy is to keep data, not to lose it.
     // ---------------------------------------------------------------------
     retain: retainOf(options, handle),
+    // ---------------------------------------------------------------------
+    // `independent: '<why>'` (2026-12-14, #1590 P2): what this store holds
+    // is SPENT by the operation that writes it — a nonce, a `jti`, a replay
+    // cache, a rate-limit count, a revocation — and must stay spent when
+    // that operation fails and is rolled back. Every write of it is writer
+    // 0's (`persistence/write_scope.js`, *What survives an abort*). The
+    // value is the sentence saying what was spent; a bare `true` is
+    // refused, so an undo cannot be switched off by analogy.
+    // ---------------------------------------------------------------------
+    independent: independentOf(options, handle),
     // ---------------------------------------------------------------------
     // WHEN ONE ROW STOPS BEING WORTH ANYTHING (2026-09-28, #333).
     //
@@ -2952,6 +3437,8 @@ function declareHandle(options, shape, accessors) {
     // of a store too large to copy (#820's backfill). Read it, never write.
     partition: accessors.partition,
     forgetAbsent: accessors.forgetAbsent,
+    // The text an undo reads, of a row edited in place (#1590).
+    noteClean: accessors.noteClean,
     residentAdd: accessors.residentAdd,
     residentRemove: accessors.residentRemove,
     residentClear: accessors.residentClear,
@@ -3003,6 +3490,77 @@ function noteWrite(handle, key) {
   log.debug("Leaving noteWrite().");
 }
 
+// Hot path: a store write inside a request. No Entering/Leaving pair — one
+// would drown the log. A write with no record copies nothing. The image is
+// the value BEFORE the mutation, and the first write of the key in the
+// record is the one that is kept.
+//
+// NOT a structured clone. This runs on the request's own turn, and a KDC
+// exchange's turn is the front process's event loop (#2454). Walking the
+// value would copy every byte of it before the map is even updated. A map
+// write replaces the value, so the object the map held is already the
+// image. An array and a counter object are copied one level by the caller
+// (slice, Object.assign) because the next line mutates that container.
+// snapValue does the same for a realm setting: a new array or a new
+// object, and the bytes of a nested value stay shared.
+function snapValue(value) {
+  if (Array.isArray(value)) {
+    return value.slice();
+  }
+  if (value && typeof value === 'object') {
+    return Object.assign({}, value);
+  }
+  return value;
+}
+
+// ---------------------------------------------------------------------------
+// WHAT A ROW EDITED IN PLACE WAS (ASVS 5.0.0 2.3.3, #1590). The image of a
+// write is the object the map holds, uncopied, which is right while a caller
+// makes a new object. A caller that edits the held object and then `set()`s
+// it has edited the image: a rolled-back step-up kept its `acr`. A store
+// whose callers do that says so once, `editedInPlace: true`, and every row it
+// holds keeps its text as it was last set, restored or merged. The image is
+// read from that text. WHAT IT DOES NOT SEE: an edit made after the last
+// `set()` and never set is in the live row and not in the text, so it is lost
+// by a rollback.
+// ---------------------------------------------------------------------------
+const cleanRows = new WeakMap();
+
+// Hot path: every write of such a store. No Entering/Leaving pair.
+function noteClean(value) {
+  if (!value || typeof value !== 'object') {
+    return;
+  }
+  try {
+    cleanRows.set(value, JSON.stringify(value));
+  } catch (e) {
+    log.debug("Caught in noteClean(): " + ((e && e.message) || e));
+    cleanRows.delete(value);
+  }
+}
+
+// Hot path: every write inside a unit. No Entering/Leaving pair.
+function cleanOf(value) {
+  const text = value && typeof value === 'object'
+    ? cleanRows.get(value) : undefined;
+  return text === undefined ? value : JSON.parse(text);
+}
+
+// `unknown` (#1590): this process does not hold the key and the store may. An
+// undo then FORGETS it here, and never deletes the row it did not read.
+function holdMinted(handle, realmId, key, present, value, unknown,
+                    resident) {
+  if (!writeScope.active() || !handle) {
+    return;
+  }
+  const noted = key === null || key === undefined ? '' : String(key);
+  const image = present
+    ? { present: true, value: cleanOf(value) }
+    : { present: false, unknown: !!unknown, resident: !!resident };
+  writeScope.remember('m', String(handle) + '\u0000' +
+    String(realmId || '') + '\u0000' + noted, image);
+}
+
 // THE SAME, AGAINST A NAMED REALM RATHER THAN THE AMBIENT ONE. `realmMap(id)`
 // hands out a partition BY NAME, and a write through it belongs to that realm
 // however the ambient one happens to be set — a sweep walks every realm from
@@ -3010,6 +3568,17 @@ function noteWrite(handle, key) {
 // would leave the rows it removed standing in every other realm's store.
 function noteWriteIn(handle, realmId, key) {
   log.debug("Entering noteWriteIn().");
+  if (handle && !persistObserver && writeScope.active()) {
+    // NO STORE HOLDS MINTED ROWS HERE (memory, ldif), so nothing journals
+    // this write — and a unit of work still owns it (#1590 P1), or its abort
+    // would pass over the image `holdMinted()` kept. Released at once: no
+    // save will carry it, so the frame is the unit's until the unit ends.
+    const demand = String(handle) + '\u0000' +
+      String(realmId === undefined || realmId === null ? '' : realmId) +
+      '\u0000' + (key === undefined || key === null ? '' : String(key));
+    writeScope.wrote('m', demand);
+    writeScope.releaseKey('m', demand);
+  }
   if (!handle || !persistObserver) {
     log.debug("Leaving noteWriteIn().");
     return;
@@ -3134,6 +3703,8 @@ function keyed(factory, onLookup) {
   // it is on the path of every property read of `helpers.js`'s STS proxy.
   const observe = typeof onLookup === 'function' ? onLookup : null;
   onRemove(function (id) { per.delete(id); });
+  // And forgotten with a realm never defined here (#1938). See onForget().
+  onForget(function (id) { per.delete(id); });
   function forCurrent() {
     log.debug("Entering forCurrent().");
     const id = currentId();
@@ -3151,7 +3722,13 @@ function keyed(factory, onLookup) {
     log.debug("Entering of().");
     const held = per.has(id);
     if (!held) {
-      per.set(id, factory(get(id) || DEFAULT_REALM));
+      const realm = get(id);
+      // A partition for a realm not defined here (#1938): its rows came
+      // first, and `forgetUnarrived()` judges them at the next realm read.
+      if (!realm && forgettable(id)) {
+        unarrived.add(String(id));
+      }
+      per.set(id, factory(realm || DEFAULT_REALM));
     }
     if (observe) {
       observe(held);
@@ -3203,9 +3780,9 @@ class IndexedMap extends Map {
     let keys = [];
     try {
       keys = value === undefined ? [] : (this.indexBy(value, key) || []);
-    } catch (e) {
+    } catch {
       // A record the owner cannot index is filed under nothing; it is still
-      // in the Map, so a walk finds it.
+      // in the Map, so a walk finds it. A hot path (above): no logger line.
       keys = [];
     }
     return keys;
@@ -3279,6 +3856,8 @@ class IndexedMap extends Map {
  *   scan: (fn: (value: any, key: any) => void) => void,
  *   scanAsync: (fn: (value: any, key: any) => void | boolean) =>
  *     Promise<void>,
+ *   pageFrom: (after: string) =>
+ *     { rows: { key: any, value: any }[], next: string },
  *   warm: (keys: any[]) => Promise<void>, peek: (k: any) => any,
  *   lookupEntriesAsync: (indexKey: string) =>
  *     Promise<{ key: any, origin?: string, own?: boolean, value: any }[]>,
@@ -3287,6 +3866,10 @@ class IndexedMap extends Map {
  *   countAsync: () => Promise<number | null>,
  *   countEstimateAsync: () => Promise<{ count: number, exact: boolean }> }}
  */
+// The rows `pageFrom()` answers per page of a map held whole: a durable
+// job's slice, the size of an on-demand store's page.
+const PAGE_FROM_ROWS = CommonProperties.PAGE_FROM_ROWS;
+
 function map(options) {
   log.debug("Entering map().");
   const indexBy = options && typeof options.indexBy === 'function'
@@ -3306,7 +3889,46 @@ function map(options) {
   // belongs to as a last argument a shared store has no use for.
   const reconcile = (options && options.reconcile) || {};
   const handleName = String((options && options.persist) || '(undeclared)');
+  // `editedInPlace` and `beside` (#1590): see `noteClean()`. `beside(realm,
+  // key)` is for a store whose rows this process may hold outside its Map
+  // (the session window): `{ partial, present, value }`, `partial` false
+  // while the Map is the whole store.
+  const editedInPlace = !!(options && options.editedInPlace);
+  const beside = options && typeof options.beside === 'function'
+    ? options.beside : null;
+  // The value a write is about to replace, as `holdMinted()` takes it. Hot
+  // path: every write. No Entering/Leaving pair.
+  function holdBefore(realmId, target, k) {
+    if (!writeScope.active()) {
+      return;
+    }
+    if (target.has(k)) {
+      holdMinted(handle, realmId, k, true, target.get(k));
+      return;
+    }
+    const near = beside ? beside(realmId, String(k)) : null;
+    if (near && near.present) {
+      holdMinted(handle, realmId, k, true, near.value);
+      return;
+    }
+    // A key with a write not yet committed and not held is a delete, and so
+    // known to be absent.
+    const unknown = (demandOn() || !!(near && near.partial)) &&
+      !(onDemandReader &&
+        onDemandReader.journalled(handleName, realmId, k));
+    // Whether a key-resident store's keys held it, before this write.
+    const digest = unknown && keysResident ? digestOf(realmId, k) : null;
+    holdMinted(handle, realmId, k, false, undefined, unknown,
+               !!digest && residentPer.of(realmId).has(digest));
+  }
   const handle = declareHandle(options, 'map', {
+    noteClean: function (value) {
+      log.debug("Entering noteClean().");
+      if (editedInPlace) {
+        noteClean(value);
+      }
+      log.debug("Leaving noteClean().");
+    },
     // Every key in the realm's own partition. `per.of(id)` rather than `per()`
     // so that a flush does not have to be inside the realm to read it — which
     // it is anyway, but a dump that depends on ambient state is a dump that
@@ -3382,6 +4004,9 @@ function map(options) {
       const target = per.of(partitionId(realmId));
       reconciledRestore(handleName, reconcile, target, k, v,
                         partitionId(realmId));
+      if (editedInPlace) {
+        noteClean(target.get(k));
+      }
       log.debug("Leaving restore().");
     },
     // WHAT A REPLICATED DELETE REACHES. It is a fourth accessor rather than a
@@ -3425,12 +4050,14 @@ function map(options) {
   // ------------------------------------------------------------------------
   function viewOf(realmId, target) {
     log.debug("Entering viewOf().");
-    if (!handle || !persistObserver) {
+    if (!handle) {
       log.debug("Leaving viewOf().");
-      // Nothing is journalling this store, so there is nothing to wrap and the
-      // bare Map is both correct and cheaper. `realms.map()` with no `persist`
-      // is the ordinary case — the embedded directory is one — and it must not
-      // pay for a Proxy on every entry it holds.
+      // A store nothing persists, so there is nothing to wrap and the bare
+      // Map is both correct and cheaper. `realms.map()` with no `persist` is
+      // the ordinary case — the embedded directory is one — and it must not
+      // pay for a Proxy on every entry it holds. A PERSISTED store with no
+      // store open (memory, ldif) is wrapped since #1590 P1: a unit of work
+      // puts its rows back.
       return target;
     }
     const view = new Proxy(target, {
@@ -3444,7 +4071,12 @@ function map(options) {
         if (prop === 'set') {
           log.debug("Leaving get().");
           return function (k, v) {
+            // Hot path: a realmMap set. No Entering/Leaving pair.
+            holdBefore(realmId, t, k);
             t.set(k, v);
+            if (editedInPlace) {
+              noteClean(v);
+            }
             noteWriteIn(handle, realmId, k);
             return view;
           };
@@ -3452,6 +4084,7 @@ function map(options) {
         if (prop === 'delete') {
           log.debug("Leaving get().");
           return function (k) {
+            holdBefore(realmId, t, k);
             const gone = t.delete(k);
             // Reported whether or not the key was there, for `delete()`'s
             // reason on the facade above.
@@ -3462,7 +4095,10 @@ function map(options) {
         if (prop === 'clear') {
           log.debug("Leaving get().");
           return function () {
-            t.forEach(function (v, k) { noteWriteIn(handle, realmId, k); });
+            t.forEach(function (v, k) {
+              holdMinted(handle, realmId, k, true, v);
+              noteWriteIn(handle, realmId, k);
+            });
             return t.clear();
           };
         }
@@ -3861,6 +4497,59 @@ function map(options) {
       log.debug("Leaving scan(). " + seen.size + " row(s) in " + pages +
                 " page(s).");
     },
+    // ONE PAGE AFTER A CURSOR (ASVS 5.0.0 8.3.2, #2321's policy half): a
+    // walk a durable job makes a page per slice, keeping the cursor in a row
+    // of its own, so no one turn and no one run reads the whole store. On
+    // demand the page is the store's (`minted.page`, keyed by the stored
+    // key, the same on every node), each row as this process holds it where
+    // it holds it; the FIRST page also carries the held rows the store has
+    // not been written yet (journalled), which a later page could not.
+    // Held whole, the realm's keys in order, `PAGE_FROM_ROWS` at a time.
+    // A synchronous read of one page, like `scan()`'s.
+    pageFrom: function (after) {
+      log.debug("Entering pageFrom().");
+      const target = per();
+      const cursor = String(after || '');
+      const rows = [];
+      if (!demandOn() || typeof onDemandReader.page !== 'function') {
+        const keys = Array.from(target.keys()).map(String).sort();
+        let i = 0;
+        while (i < keys.length && cursor && keys[i] <= cursor) {
+          i++;
+        }
+        const slice = keys.slice(i, i + PAGE_FROM_ROWS);
+        slice.forEach(function (key) {
+          rows.push({ key: key, value: target.get(key) });
+        });
+        const next = i + PAGE_FROM_ROWS < keys.length
+          ? slice[slice.length - 1] : '';
+        log.debug("Leaving pageFrom(). Held whole: " + rows.length +
+                  " row(s).");
+        return { rows: rows, next: next };
+      }
+      const realmId = partitionId(currentId());
+      const seen = new Set();
+      if (!cursor) {
+        Array.from(target.entries()).forEach(function (entry) {
+          if (onDemandReader.journalled(handleName, realmId, entry[0])) {
+            seen.add(entry[0]);
+            rows.push({ key: entry[0], value: entry[1] });
+          }
+        });
+      }
+      const page = onDemandReader.page(handleName, realmId, cursor);
+      (page.rows || []).forEach(function (row) {
+        if (seen.has(row.key)) {
+          return;
+        }
+        seen.add(row.key);
+        rows.push({ key: row.key,
+                    value: target.has(row.key) ? target.get(row.key)
+                                               : row.value });
+      });
+      log.debug("Leaving pageFrom(). " + rows.length + " row(s).");
+      return { rows: rows, next: String(page.next || '') };
+    },
     // `scan()` that gives the event loop back between pages (#820): for a
     // walk of the whole store a request is waiting on — an administrator's
     // revoke-all through /admin-api — so the other requests the process is
@@ -4096,7 +4785,11 @@ function map(options) {
     set: function (k, v) {
       log.debug("Entering set().");
       const target = per();
+      holdBefore(partitionId(currentId()), target, k);
       target.set(k, v);
+      if (editedInPlace) {
+        noteClean(v);
+      }
       noteWrite(handle, k);
       if (absentPer) {
         absentPer().delete(k);
@@ -4130,7 +4823,9 @@ function map(options) {
     },
     delete: function (k) {
       log.debug("Entering delete().");
-      let gone = per().delete(k);
+      const target = per();
+      holdBefore(partitionId(currentId()), target, k);
+      let gone = target.delete(k);
       if (keysResident && demandOn()) {
         const digest = digestOf(partitionId(currentId()), k);
         gone = (!!digest && residentPer().delete(digest)) || gone;
@@ -4150,7 +4845,12 @@ function map(options) {
       // without saying what it held would need the flush to read a shadow this
       // design deliberately does not keep.
       if (handle) {
-        per().forEach(function (v, k) { noteWrite(handle, k); });
+        const target = per();
+        const realm = partitionId(currentId());
+        target.forEach(function (v, k) {
+          holdMinted(handle, realm, k, true, v);
+          noteWrite(handle, k);
+        });
       }
       log.debug("Leaving clear().");
       return per().clear();
@@ -4250,7 +4950,7 @@ function arr(options) {
   });
   log.debug("Leaving arr().");
   return new Proxy([], {
-    get: function (target, prop, receiver) {
+    get: function (target, prop, _receiver) {
       log.debug("Entering get().");
       const real = per();
       const v = Reflect.get(real, prop, real);
@@ -4280,6 +4980,8 @@ function arr(options) {
       }
       log.debug("Leaving get().");
       return function () {
+        holdMinted(handle, partitionId(currentId()), null, true,
+                   real.slice());
         const out = v.apply(real, arguments);
         // WHOLE-STORE, not per index. `splice` and `sort` move rows the
         // caller never names, and an array's KEY is its position — so any
@@ -4292,7 +4994,9 @@ function arr(options) {
     },
     set: function (target, prop, value) {
       log.debug("Entering set().");
-      per()[prop] = value;
+      const real = per();
+      holdMinted(handle, partitionId(currentId()), null, true, real.slice());
+      real[prop] = value;
       noteWrite(handle, null);
       log.debug("Leaving set().");
       return true;
@@ -4304,7 +5008,9 @@ function arr(options) {
     },
     deleteProperty: function (target, prop) {
       log.debug("Entering deleteProperty().");
-      delete per()[prop];
+      const real = per();
+      holdMinted(handle, partitionId(currentId()), null, true, real.slice());
+      delete real[prop];
       noteWrite(handle, null);
       log.debug("Leaving deleteProperty().");
       return true;
@@ -4379,6 +5085,12 @@ function segmentedArr(options, per, size) {
   // Partition id -> key -> { start, rows }, for restore() only.
   const restored = new Map();
   onRemove(function (id) {
+    bases.delete(id);
+    restored.delete(id);
+  });
+  // And forgotten with a realm never defined here (#1938); the partition
+  // itself is `keyed()`'s, which forgets it too.
+  onForget(function (id) {
     bases.delete(id);
     restored.delete(id);
   });
@@ -4509,22 +5221,27 @@ function segmentedArr(options, per, size) {
     log.debug("Entering mutated().");
     const real = per.of(id);
     const base = baseOf(id);
-    if (prop === 'push') {
-      journal(id, keysOver(base + before, base + real.length));
-    } else if (prop === 'shift') {
-      if (before > 0) {
-        const next = base + 1;
-        bases.set(id, next);
-        if (next % size === 0) {
-          journal(id, [String(next / size - 1)]);
+    switch (prop) {
+      case 'push':
+        journal(id, keysOver(base + before, base + real.length));
+        break;
+      case 'shift':
+        if (before > 0) {
+          const next = base + 1;
+          bases.set(id, next);
+          if (next % size === 0) {
+            journal(id, [String(next / size - 1)]);
+          }
         }
-      }
-    } else if (prop === 'pop') {
-      if (before > 0) {
-        journal(id, keysOver(base + before - 1, base + before));
-      }
-    } else {
-      journal(id, keysOver(base, base + Math.max(before, real.length)));
+        break;
+      case 'pop':
+        if (before > 0) {
+          journal(id, keysOver(base + before - 1, base + before));
+        }
+        break;
+      default:
+        journal(id, keysOver(base, base + Math.max(before, real.length)));
+        break;
     }
     log.debug("Leaving mutated().");
   }
@@ -4674,7 +5391,12 @@ function obj(factory, options) {
     },
     set: function (target, prop, value) {
       log.debug("Entering set().");
-      per()[prop] = value;
+      const real = per();
+      // The row is the whole object. The image is what this write replaces,
+      // and restore() MERGES, so the undo removes first (#2454).
+      holdMinted(handle, partitionId(currentId()), null, true,
+                 Object.assign({}, real));
+      real[prop] = value;
       // WHOLE-STORE, like the array above but for a different reason: these
       // are counters and claim sets — one small object per realm — so the row
       // IS the object and naming a field would mean a row per field.
@@ -4689,7 +5411,10 @@ function obj(factory, options) {
     },
     deleteProperty: function (target, prop) {
       log.debug("Entering deleteProperty().");
-      delete per()[prop];
+      const real = per();
+      holdMinted(handle, partitionId(currentId()), null, true,
+                 Object.assign({}, real));
+      delete real[prop];
       noteWrite(handle, null);
       log.debug("Leaving deleteProperty().");
       return true;
@@ -4898,6 +5623,9 @@ function sharedMap(options) {
     },
     set: function (k, v) {
       log.debug("Entering set().");
+      // A shared store's realm is always the empty string: the journal
+      // files the key once, whatever realm the write happened in.
+      holdMinted(handle, '', k, real.has(k), real.get(k));
       real.set(k, v);
       note(k);
       log.debug("Leaving set().");
@@ -4910,6 +5638,7 @@ function sharedMap(options) {
     },
     delete: function (k) {
       log.debug("Entering delete().");
+      holdMinted(handle, '', k, real.has(k), real.get(k));
       const gone = real.delete(k);
       note(k);
       log.debug("Leaving delete().");
@@ -4917,7 +5646,10 @@ function sharedMap(options) {
     },
     clear: function () {
       log.debug("Entering clear().");
-      real.forEach(function (v, k) { note(k); });
+      real.forEach(function (v, k) {
+        holdMinted(handle, '', k, true, v);
+        note(k);
+      });
       log.debug("Leaving clear().");
       return real.clear();
     },
@@ -5050,8 +5782,9 @@ function realmSupport() {
             'main port is https or it is not, for every realm at once, and ' +
             'GET /oauth2/rfc9700 reports which.' },
     { family: 'Authentication service', state: 'full', by: 'path',
-      cards: ['WebAuthn / CTAP', 'One-time passwords (TOTP)', 'Recovery codes',
-              'Email codes and links', 'Device Bound Session Credentials'],
+      cards: ['WebAuthn / CTAP', 'One-time passwords (TOTP)', 'Yubico OTP',
+              'Recovery codes', 'Email codes and links',
+              'Device Bound Session Credentials'],
       note: 'Its own sessions and second factors — WebAuthn credentials, ' +
             'TOTP secrets and recovery codes — so signing in to one ' +
             'realm signs you in to that realm only. That is the point of a ' +
@@ -5071,6 +5804,16 @@ function realmSupport() {
             'realm as well as the SP digest. The SERVICE PROVIDER ENTRIES ' +
             'are per realm, for the reason the OAuth clients are: they are ' +
             'applications in the realm\'s own directory.' },
+    { family: 'OpenPGP and the Web Key Directory', state: 'full',
+      by: 'path',
+      cards: ['OpenPGP'],
+      note: 'A person\'s OpenPGP key is on their entry in the realm\'s own ' +
+            'directory, its registration challenge is the realm\'s, and ' +
+            'the Web Key Directory answers for the realm\'s own mail ' +
+            'domains (openpgp.wkdDomains, or its DNS domain) with keys of ' +
+            'its own people. A WKD client knows a domain and never a realm ' +
+            'path, so a request with no realm segment is answered by the ' +
+            'realm that serves its domain, the default realm first.' },
     { family: 'WS-Trust', state: 'full', by: 'path',
       cards: ['WS-Trust'],
       note: 'Its own token issuer and signing key.' },
@@ -5400,13 +6143,19 @@ module.exports = {
   run: run,
   bind: bind,
   get: get,
+  // For `keystore.js` (2026-11-18): a key set or row of a realm this process
+  // removed is neither adopted nor written.
+  acceptsRows: acceptsRows,
   list: list,
   count: count,
   create: create,
+  createdTag: createdTag,
   update: update,
   remove: remove,
   setOverride: setOverride,
   clearOverride: clearOverride,
+  // A failed operation's realm field, put back without journalling (#2454).
+  restorePersistedField: restorePersistedField,
   validateId: validateId,
   validateDomain: validateDomain,
   normalizeDomain: normalizeDomain,
@@ -5425,6 +6174,11 @@ module.exports = {
   isEstLabel: isEstLabel,
   onCreate: onCreate,
   onRemove: onRemove,
+  // #1938: what a process holds for a realm it never defined, forgotten once
+  // the store's realm list no longer names it (`persistence.js`).
+  onForget: onForget,
+  heldUnarrivedIds: heldUnarrivedIds,
+  forgetUnarrived: forgetUnarrived,
   onRetire: onRetire,
   retire: retire,
   isRetiring: isRetiring,

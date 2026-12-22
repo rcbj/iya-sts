@@ -85,6 +85,7 @@ import xacmlRequest = require('../xacml/xacml_request');
 import catalogue = require('./authzen_catalogue');
 import rowsGrammar = require('../xacml/xacml_attribute_rows');
 import authzenModel = require('./authzen_model');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -208,7 +209,8 @@ const VALUE_CODES = Object.freeze({
 function refused(code: string, message: string): ReadResult {
   log.debug("Entering refused(). " + code);
   log.debug("Leaving refused().");
-  return { refusal: { status: 400, code: code, message: message } };
+  return { refusal: { status: HttpStatus.BAD_REQUEST, code: code, message:
+    message } };
 }
 
 /**

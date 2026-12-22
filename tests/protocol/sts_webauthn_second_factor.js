@@ -54,11 +54,13 @@
 
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const fixtures = require("./oauth_fixtures.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -66,7 +68,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -388,7 +390,8 @@ async function signInAt(b, authnId, fields) {
              text: opened.text, location: "" };
   }
   log.debug("Leaving signInAt(). " + answer.next);
-  return { status: answer.next === "redirect" ? 303 : answer.status,
+  return { status: answer.next === "redirect" ? HttpStatus.SEE_OTHER : answer
+    .status,
            location: answer.location, text: JSON.stringify(answer.json),
            view: {} };
 }
@@ -419,7 +422,8 @@ async function completeCeremony(b, page, authenticator) {
     b.cookie = answer.cookie;
   }
   log.debug("Leaving completeCeremony(). " + answer.next);
-  return { status: answer.next === "redirect" ? 303 : answer.status,
+  return { status: answer.next === "redirect" ? HttpStatus.SEE_OTHER : answer
+    .status,
            location: answer.location, text: JSON.stringify(answer.json),
            mode: armed ? armed.mode : "", allow: armed ? armed.allow : [] };
 }
@@ -434,6 +438,9 @@ async function completeCeremony(b, page, authenticator) {
 var PASSWORD = "webauthn-second-factor-Passw0rd!-" +
                String(Date.now()).slice(-6);
 
+// THE PASSWORD IS THE PERSON'S OWN (#2160): a typed one is temporary in
+// product, so the person is made with a temporary one and chooses PASSWORD
+// at the sign-in screen (`own_password.js`; in development it is set).
 async function createThePerson() {
   log.debug("Entering createThePerson().");
   const r = await post("/users/create", {
@@ -441,18 +448,23 @@ async function createThePerson() {
     attributes: { cn: "Security Key Person " + PERSON, givenName: "Security",
                   sn: PERSON, displayName: "Security Key Person " + PERSON,
                   mail: PERSON + "@webauthn-second-factor.test" },
-    credential: "password", password: PASSWORD
+    credential: "password", password: ownPassword.temporaryFor(PASSWORD)
   });
-  assert.ok(r.status === 200 && r.body && r.body.ok && r.body.passwordSet,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok && r.body
+    .passwordSet,
     "POST /admin-api/users/create should create " + PERSON + " with a " +
     "password; it answered " + r.status + " " + String(r.raw).slice(0, 300));
+  await ownPassword.ownPassword(base, PERSON, PASSWORD,
+    function (who, value) {
+      return post("/users/set-password", { user: who, password: value });
+    });
   log.debug("Leaving createThePerson().");
 }
 
 async function factorsFor(who) {
   log.debug("Entering factorsFor().");
   const r = await get("/users?user=" + encodeURIComponent(who));
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "GET /admin-api/users?user=" + who + " answered " + r.status + " " +
     String(r.raw).slice(0, 200));
   log.debug("Leaving factorsFor().");
@@ -475,7 +487,7 @@ async function enrollingAKeyAtTheSignInScreen(authenticator) {
   check("a person holding no key is offered the ENROLMENT ceremony — which " +
         "is this service's enrol-on-first-use behaviour and is unchanged",
     function () {
-      assert.strictEqual(page.status, 200,
+      assert.strictEqual(page.status, HttpStatus.OK,
         "the sign-in answered " + page.status + " " +
         String(page.text).slice(0, 300));
       assert.strictEqual(ceremonyOf(page).mode, "create",
@@ -495,7 +507,7 @@ async function enrollingAKeyAtTheSignInScreen(authenticator) {
   const noCeremony = await authnSignin.stepAct(page.step, "webauthn", {});
   check("a result with no ceremony in it is answered that the browser ran " +
         "no ceremony, and the step survives", function () {
-      assert.strictEqual(noCeremony.status, 400,
+      assert.strictEqual(noCeremony.status, HttpStatus.BAD_REQUEST,
         "it answered " + noCeremony.status);
       assert.ok(/did not run the ceremony/.test(noCeremony.errors.join(" ")),
         String(noCeremony.text).slice(0, 400));
@@ -507,7 +519,8 @@ async function enrollingAKeyAtTheSignInScreen(authenticator) {
         "SHA-256(clientDataJSON), from an implementation that shares no code " +
         "with the one checking it",
     function () {
-      assert.ok(done.status === 302 || done.status === 303,
+      assert.ok(done.status === HttpStatus.FOUND || done
+        .status === HttpStatus.SEE_OTHER,
         "the registration was refused: " + done.status + " " +
         String(done.text).slice(0, 500));
       assert.ok(/oauth2\/authorize/.test(done.location),
@@ -600,7 +613,7 @@ async function theSecondSignInDemandsItWithoutBeingAsked(authenticator) {
         "and the security-key step is demanded anyway, because the account " +
         "is CONFIGURED for two factors — which is what `mfaRequired` means " +
         "and what nothing at this door read", function () {
-    assert.strictEqual(page.status, 200,
+    assert.strictEqual(page.status, HttpStatus.OK,
       "the sign-in answered " + page.status + " — a redirect here is a " +
       "session minted on one factor, which is the bypass this asserts is " +
       "closed: " + page.location);
@@ -625,7 +638,8 @@ async function theSecondSignInDemandsItWithoutBeingAsked(authenticator) {
       JSON.stringify(done.allow));
   });
   check("and the key they actually hold completes it", function () {
-    assert.ok(done.status === 302 || done.status === 303,
+    assert.ok(done.status === HttpStatus.FOUND || done
+      .status === HttpStatus.SEE_OTHER,
       "the assertion was refused: " + done.status + " " +
       String(done.text).slice(0, 500));
   });
@@ -665,7 +679,7 @@ async function somebodyElsesAuthenticatorIsRefused() {
         "real and the challenge is right; what is wrong is that the " +
         "credential is not one of this person's — which is the check that " +
         "makes several keys per person safe", function () {
-    assert.strictEqual(done.status, 400,
+    assert.strictEqual(done.status, HttpStatus.BAD_REQUEST,
       "the stranger's authenticator was ACCEPTED (" + done.status + " " +
       done.location + ").");
     assert.ok(/could not be checked|did not verify|not one of/.test(done.text),
@@ -701,7 +715,7 @@ async function theUseYourKeyInsteadLinkWorks() {
   check("the passkey page is drawn for somebody who HOLDS a key — its own " +
         "gate asks the credential store, which answered `nobody holds one` " +
         "for everybody until the two stores became one", function () {
-    assert.ok(drawn.shellStatus === 200 && drawn.status === 200,
+    assert.ok(drawn.shellStatus === 200 && drawn.status === HttpStatus.OK,
       "it answered " + drawn.shellStatus + "/" + drawn.status + " " +
       String(drawn.text).slice(0, 300));
     assert.strictEqual(ceremonyOf(drawn).mode, "get",
@@ -727,7 +741,7 @@ async function anOperatorCanClearItAndTheDemandStops(authenticator) {
   check("POST /admin-api/users/clear-key removes a key that really exists — " +
         "the console's Clear button could only ever answer `no security key " +
         "of that id is enrolled`, because none could", function () {
-    assert.strictEqual(r.status, 200,
+    assert.strictEqual(r.status, HttpStatus.OK,
       "it answered " + r.status + " " + String(r.raw).slice(0, 300));
   });
 
@@ -747,7 +761,8 @@ async function anOperatorCanClearItAndTheDemandStops(authenticator) {
   check("SO A PASSWORD ALONE SIGNS THEM IN AGAIN, which is what makes the " +
         "clear the way back for somebody who lost their key rather than a " +
         "button that reports success and changes nothing", function () {
-    assert.ok(page.status === 302 || page.status === 303,
+    assert.ok(page.status === HttpStatus.FOUND || page
+      .status === HttpStatus.SEE_OTHER,
       "the sign-in answered " + page.status + " rather than completing: " +
       String(page.text).slice(0, 300));
   });

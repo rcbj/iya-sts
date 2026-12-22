@@ -18,6 +18,7 @@
 // ===========================================================================
 
 const assert = require("assert");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -78,7 +79,7 @@ async function main() {
   log.debug("Entering main().");
   const view = await api("GET", "/admin-api/broadcast");
   check("GET /admin-api/broadcast names the three applications", function () {
-    assert.strictEqual(view.status, 200, view.text.slice(0, 300));
+    assert.strictEqual(view.status, HttpStatus.OK, view.text.slice(0, 300));
     const ids = (view.body.surfaces || []).map(function (s) {
       return s.id;
     }).sort().join(",");
@@ -95,14 +96,15 @@ async function main() {
   const refused = await api("POST", "/admin-api/broadcast/send",
                             { message: "", surfaces: ["admin-console"] });
   check("an empty message is refused with 400", function () {
-    assert.strictEqual(refused.status, 400, refused.text.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.text
+      .slice(0, 300));
     assert.ok(/needs a message/.test((refused.body.errors || []).join(" ")),
               refused.text.slice(0, 300));
   });
 
   const first = await api("GET", "/admin-api/announcements");
   check("a tab's first ask answers `now` and no announcement", function () {
-    assert.strictEqual(first.status, 200, first.text.slice(0, 300));
+    assert.strictEqual(first.status, HttpStatus.OK, first.text.slice(0, 300));
     assert.ok(Number(first.body.now) > 0, first.text);
     assert.strictEqual((first.body.announcements || []).length, 0);
   });
@@ -112,7 +114,7 @@ async function main() {
     { message: message,
       surfaces: ["admin-console", "user-portal", "report"] });
   check("the send reaches the three receiver streams", function () {
-    assert.strictEqual(sent.status, 200, sent.text.slice(0, 400));
+    assert.strictEqual(sent.status, HttpStatus.OK, sent.text.slice(0, 400));
     assert.ok(sent.body.ok && sent.body.sent === 3 &&
               sent.body.streams === 3, sent.text.slice(0, 400));
   });

@@ -89,6 +89,7 @@ const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
 const lingeringClose = require('../common/lingering_close');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'main_port_http2',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -122,12 +123,22 @@ function childMain() {
     const app = require(ROOT_DIR + '/common/app');
     const tlsServer = require(ROOT_DIR + '/tls/tls_server');
     const own = tlsServer.serverCertificate();
-    // Asked for and not required, as the main port does; the client below
-    // presents the listener's own certificate, which binds a token as well
-    // as any (RFC 8705 section 3 permits a self-signed one).
+    // EVERY LISTENER BELOW presents the listener certificate as the main
+    // port presents it (the leaf, its chain and the Root), and EVERY CLIENT
+    // verifies it against the anchor a loopback caller of this process pins
+    // (`trustAnchorPems()`, tests/tls_trust_anchor.js): nothing here is
+    // about the server's certificate, and nothing here dials unverified.
+    const presented = tlsServer.presentedBundlePem(own);
+    const anchors = tlsServer.trustAnchorPems();
+    const verified = { ca: anchors };
+    // Asked for and not required, as the main port does
+    // (`clientAuthOptions('optional')`, the function `server.js` builds it
+    // with); the client below presents the listener's own certificate,
+    // which binds a token as well as any (RFC 8705 section 3 permits a
+    // self-signed one).
     const server = http2.createSecureServer({
-      allowHTTP1: true, cert: own.certPem, key: own.privateKeyPem,
-      requestCert: true, rejectUnauthorized: false }, app);
+      allowHTTP1: true, cert: presented, key: own.privateKeyPem,
+      ...tlsServer.clientAuthOptions('optional') }, app);
     // As server.js installs it on the main port, ahead of the application.
     server.prependListener('request',
       require(ROOT_DIR + '/common/http2_framing').markFramedBody);
@@ -136,8 +147,7 @@ function childMain() {
     tlsServer.registerHttpListener(server, 'main');
     await new Promise(function (r) { server.listen(0, '127.0.0.1', r); });
     const port = server.address().port;
-    const tls = { cert: own.certPem, key: own.privateKeyPem,
-                  rejectUnauthorized: false };
+    const tls = { cert: own.certPem, key: own.privateKeyPem, ca: anchors };
     const session = http2.connect('https://127.0.0.1:' + port, tls);
     session.on('error', function (e) {
       note(false, 'the HTTP/2 session stays up', e && e.message);
@@ -210,7 +220,7 @@ function childMain() {
     ];
     const tokens = {};
     const framed = await overHttp2('POST', '/oauth2/token', form, true);
-    note(framed.status === 200 && /access_token/.test(framed.body),
+    note(framed.status === HttpStatus.OK && /access_token/.test(framed.body),
          '1. a token request over HTTP/2 WITH a content-length is answered',
          framed.status + ' ' + framed.body.slice(0, 200));
     for (const ask of asks) {
@@ -274,7 +284,7 @@ function childMain() {
       many.push(overHttp2('GET', '/.well-known/openid-configuration'));
     }
     const answered = await Promise.all(many);
-    note(answered.every(function (r) { return r.status === 200; }),
+    note(answered.every(function (r) { return r.status === HttpStatus.OK; }),
          '3. ten requests in flight together on one HTTP/2 session are ' +
          'each answered',
          answered.map(function (r) { return r.status; }).join(','));
@@ -287,7 +297,7 @@ function childMain() {
       return new Promise(function (resolve) {
         const socket = tlsModule.connect({
           host: '127.0.0.1', port: port, ALPNProtocols: ['h2', 'http/1.1'],
-          rejectUnauthorized: false }, function () {
+          ca: anchors }, function () {
           const chosen = socket.alpnProtocol;
           socket.end();
           resolve(chosen);
@@ -314,11 +324,11 @@ function childMain() {
          offWhat);
     const stillOne = await overHttp1('GET',
                                      '/.well-known/openid-configuration');
-    note(stillOne.status === 200,
+    note(stillOne.status === HttpStatus.OK,
          '6. and HTTP/1.1 is answered on it', stillOne.status);
     const openSession = await overHttp2('GET',
                                         '/.well-known/openid-configuration');
-    note(openSession.status === 200,
+    note(openSession.status === HttpStatus.OK,
          '6. while the HTTP/2 session opened before keeps answering',
          openSession.status + ' ' + openSession.body.slice(0, 120));
     note(tlsServer.httpPolicyFor('debugger').http2 === false,
@@ -379,8 +389,8 @@ function childMain() {
       pool.proxy(entry, req, res, 0, 0);
     });
     const front = http2.createSecureServer({
-      allowHTTP1: true, cert: own.certPem, key: own.privateKeyPem,
-      requestCert: true, rejectUnauthorized: false }, frontApp);
+      allowHTTP1: true, cert: presented, key: own.privateKeyPem,
+      ...tlsServer.clientAuthOptions('optional') }, frontApp);
     front.prependListener('request',
       require(ROOT_DIR + '/common/http2_framing').markFramedBody);
     await new Promise(function (r) { front.listen(0, '127.0.0.1', r); });
@@ -407,11 +417,12 @@ function childMain() {
     let echoed = {};
     try {
       echoed = JSON.parse(proxied.text);
-    } catch (e) {
+    } catch {
+      // Not JSON: the fallback below is what is read.
       echoed = { unreadable: proxied.text.slice(0, 300) };
     }
     const names = Object.keys(echoed.headers || {});
-    note(proxied.status === 200 && echoed.method === 'POST' &&
+    note(proxied.status === HttpStatus.OK && echoed.method === 'POST' &&
          echoed.url === '/oauth2/token?x=1' && echoed.body === sent,
          '7. an HTTP/2 POST with no length reaches the worker through the ' +
          'pool: method, path and body whole',
@@ -454,7 +465,7 @@ function childMain() {
     let most = 0;
     const waiting = [];
     const slow = http2.createSecureServer({
-      allowHTTP1: true, cert: own.certPem, key: own.privateKeyPem },
+      allowHTTP1: true, cert: presented, key: own.privateKeyPem },
     function (req, res) {
       active += 1;
       most = Math.max(most, active);
@@ -471,7 +482,7 @@ function childMain() {
          JSON.stringify(tlsServer.httpPolicyFor('main')));
     config.setOverride('listenerMain.http2MaxConcurrentStreams', '2');
     settle();
-    const capped = http2.connect(slowUrl, { rejectUnauthorized: false });
+    const capped = http2.connect(slowUrl, verified);
     capped.on('error', function () {});
     await new Promise(function (r) { capped.once('remoteSettings', r); });
     note(capped.remoteSettings.maxConcurrentStreams === 2,
@@ -508,7 +519,7 @@ function childMain() {
     config.clearOverride('listenerMain.http2MaxConcurrentStreams');
     config.setOverride('listenerMain.keepAliveTimeoutS', '1');
     settle();
-    const idle = http2.connect(slowUrl, { rejectUnauthorized: false });
+    const idle = http2.connect(slowUrl, verified);
     idle.on('error', function () {});
     const idleAt = Date.now();
     const idleEnd = await new Promise(function (resolve) {
@@ -529,7 +540,7 @@ function childMain() {
     config.clearOverride('listenerMain.keepAliveTimeoutS');
     config.setOverride('listenerMain.maxRequestsPerSocket', '2');
     settle();
-    const counted = http2.connect(slowUrl, { rejectUnauthorized: false });
+    const counted = http2.connect(slowUrl, verified);
     counted.on('error', function () {});
     let goneAway = false;
     counted.on('goaway', function () { goneAway = true; });
@@ -594,16 +605,17 @@ function childMain() {
     const hosted = http2.connect('https://127.0.0.1:' + port, tls);
     hosted.on('error', function () {});
     const differs = await withHost(hosted, 'evil.example', authority);
-    note(differs.status === 400 && lastRes && lastRes[MARK] === 'STS-HTTP-0024',
+    note(differs.status === HttpStatus.BAD_REQUEST && lastRes &&
+         lastRes[MARK] === 'STS-HTTP-0024',
          '9. :authority and host naming different hosts is refused 400 ' +
          'with STS-HTTP-0024', differs.status + ' ' +
          (lastRes && lastRes[MARK]) + ' ' + differs.body.slice(0, 120));
     const same = await withHost(hosted, authority.toUpperCase(),
                               authority);
-    note(same.status === 200,
+    note(same.status === HttpStatus.OK,
          '9. the same host in another case is not a difference', same.status);
     const fromAuthority = await withHost(hosted, undefined);
-    note(fromAuthority.status === 200 && lastRes &&
+    note(fromAuthority.status === HttpStatus.OK && lastRes &&
          lastRes.req && lastRes.req.headers.host === authority,
          '9. with no host, the host is the :authority',
          fromAuthority.status + ' ' +
@@ -618,18 +630,19 @@ function childMain() {
     // And request_pool.proxy() asks it itself, on a request no adapted app
     // saw first.
     const raw = http2.createSecureServer({
-      allowHTTP1: true, cert: own.certPem, key: own.privateKeyPem },
+      allowHTTP1: true, cert: presented, key: own.privateKeyPem },
     function (req, res) {
       lastRes = res;
       pool.proxy(entry, req, res, 0, 0);
     });
     await new Promise(function (r) { raw.listen(0, '127.0.0.1', r); });
     const rawSession = http2.connect('https://127.0.0.1:' +
-      raw.address().port, { rejectUnauthorized: false });
+      raw.address().port, verified);
     rawSession.on('error', function () {});
     const proxiedBad = await withHost(rawSession, 'evil.example',
                                       '127.0.0.1:' + raw.address().port);
-    note(proxiedBad.status === 400 && lastRes[MARK] === 'STS-HTTP-0024',
+    note(proxiedBad.status === HttpStatus.BAD_REQUEST &&
+         lastRes[MARK] === 'STS-HTTP-0024',
          '9. request_pool.proxy() refuses the same request 400 with ' +
          'STS-HTTP-0024', proxiedBad.status + ' ' + lastRes[MARK]);
     rawSession.close();
@@ -677,7 +690,7 @@ function childMain() {
     // offering both protocols is given.
     const alpnOn = async function (id) {
       const probe = http2.createSecureServer({
-        allowHTTP1: true, cert: own.certPem, key: own.privateKeyPem },
+        allowHTTP1: true, cert: presented, key: own.privateKeyPem },
       function (req, res) {
         res.end('ok');
       });
@@ -686,7 +699,7 @@ function childMain() {
       const chosen = await new Promise(function (resolve) {
         const socket = tlsModule.connect({
           host: '127.0.0.1', port: probe.address().port,
-          ALPNProtocols: ['h2', 'http/1.1'], rejectUnauthorized: false },
+          ALPNProtocols: ['h2', 'http/1.1'], ca: anchors },
         function () {
           const got = socket.alpnProtocol;
           socket.end();
@@ -753,7 +766,7 @@ function childMain() {
       apiProcess[k] = stub[k];
     });
     const dbgServer = http2.createSecureServer({
-      allowHTTP1: true, cert: own.certPem, key: own.privateKeyPem }, dbg.app);
+      allowHTTP1: true, cert: presented, key: own.privateKeyPem }, dbg.app);
     dbgServer.prependListener('request',
       require(ROOT_DIR + '/common/http2_framing').markFramedBody);
     let dbgRes = null;
@@ -763,7 +776,7 @@ function childMain() {
     await new Promise(function (r) { dbgServer.listen(0, '127.0.0.1', r); });
     const dbgAuthority = '127.0.0.1:' + dbgServer.address().port;
     const dbgSession = http2.connect('https://' + dbgAuthority,
-                                     { rejectUnauthorized: false });
+                                     verified);
     dbgSession.on('error', function () {});
     // `POST /api/samlacs` is a landing: no credential, straight to the
     // forwarder (tests/debugger_server.js B).
@@ -792,7 +805,7 @@ function childMain() {
     const dbgGood = await toDebugger(dbgSession);
     const reached = apiSeen[apiSeen.length - 1] || { headers: {} };
     const reachedNames = Object.keys(reached.headers);
-    note(dbgGood.status === 200 && reached.url === '/samlacs' &&
+    note(dbgGood.status === HttpStatus.OK && reached.url === '/samlacs' &&
          reached.body === 'SAMLResponse=abc',
          '12. an HTTP/2 POST to the debugger\'s /api reaches the api process ' +
          'with the prefix stripped and its body whole',
@@ -806,14 +819,15 @@ function childMain() {
          reached.headers.host);
     const seenBefore = apiSeen.length;
     const dbgBad = await toDebugger(dbgSession, 'evil.example');
-    note(dbgBad.status === 400 && dbgRes && dbgRes[MARK] === 'STS-HTTP-0024' &&
+    note(dbgBad.status === HttpStatus.BAD_REQUEST && dbgRes &&
+         dbgRes[MARK] === 'STS-HTTP-0024' &&
          apiSeen.length === seenBefore,
          '12. :authority and host naming different hosts is refused 400 ' +
          'with STS-HTTP-0024 on the debugger listener, and never reaches ' +
          'the api', dbgBad.status + ' ' + (dbgRes && dbgRes[MARK]) + ' ' +
          (apiSeen.length - seenBefore) + ' forwarded');
     const dbgSame = await toDebugger(dbgSession, dbgAuthority.toUpperCase());
-    note(dbgSame.status === 200,
+    note(dbgSame.status === HttpStatus.OK,
          '12. the same host in another case is forwarded', dbgSame.status);
     // And the forwarder asks it ITSELF (debugger_server.ts forward()),
     // because the api believes the host it is sent: here a host that
@@ -828,12 +842,12 @@ function childMain() {
       forwarder.forward(req, res);
     });
     const changedServer = http2.createSecureServer({
-      allowHTTP1: true, cert: own.certPem, key: own.privateKeyPem }, changed);
+      allowHTTP1: true, cert: presented, key: own.privateKeyPem }, changed);
     await new Promise(function (r) {
       changedServer.listen(0, '127.0.0.1', r);
     });
     const changedSession = http2.connect('https://127.0.0.1:' +
-      changedServer.address().port, { rejectUnauthorized: false });
+      changedServer.address().port, verified);
     changedSession.on('error', function () {});
     const forwardBefore = apiSeen.length;
     const changedAnswer = await new Promise(function (resolve) {
@@ -875,7 +889,7 @@ function childMain() {
     // with no Allow over HTTP/2 and a dropped connection over HTTP/1.1.
     const ConnectRefusal = require(ROOT_DIR + '/common/connect_refusal');
     const fresh = http2.createSecureServer({
-      allowHTTP1: true, cert: own.certPem, key: own.privateKeyPem }, app);
+      allowHTTP1: true, cert: presented, key: own.privateKeyPem }, app);
     ConnectRefusal.install(fresh, 'the probe');
     let connectRes = null;
     fresh.on('connect', function (req, res) {
@@ -888,7 +902,7 @@ function childMain() {
     await new Promise(function (r) { fresh.listen(0, '127.0.0.1', r); });
     const freshPort = fresh.address().port;
     const freshSession = http2.connect('https://127.0.0.1:' + freshPort,
-                                       { rejectUnauthorized: false });
+                                       verified);
     freshSession.on('error', function () {});
     const connectTo = function (target) {
       return new Promise(function (resolve) {
@@ -914,7 +928,7 @@ function childMain() {
     };
     for (const target of ['example.com:443', '127.0.0.1:' + freshPort]) {
       const answer = await connectTo(target);
-      note(answer.status === 501 &&
+      note(answer.status === HttpStatus.NOT_IMPLEMENTED &&
            answer.headers['cache-control'] === 'no-store' &&
            /frame-ancestors 'none'/.test(
              String(answer.headers['content-security-policy'])) &&
@@ -941,7 +955,7 @@ function childMain() {
     const overOne = await new Promise(function (resolve) {
       const socket = tlsModule.connect({
         host: '127.0.0.1', port: freshPort, ALPNProtocols: ['http/1.1'],
-        rejectUnauthorized: false }, function () {
+        ca: anchors }, function () {
         socket.write('CONNECT example.com:443 HTTP/1.1\r\n' +
                      'Host: example.com:443\r\n\r\n');
       });
@@ -991,7 +1005,7 @@ function childMain() {
       });
       st.end();
     });
-    note(star.status === 204 && starUrl === '*' &&
+    note(star.status === HttpStatus.NO_CONTENT && starUrl === '*' &&
          /frame-ancestors 'none'/.test(
            String(star.headers['content-security-policy'])),
          '14. OPTIONS * over HTTP/2 reaches the application as * and is ' +
@@ -1157,7 +1171,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   AG_ROOT: ROOT, AG_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

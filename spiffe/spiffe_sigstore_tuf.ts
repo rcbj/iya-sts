@@ -60,6 +60,7 @@
 
 import fs = require('fs');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log } = helpers;
 import config = require('../common/config');
 import realms = require('../common/realms');
@@ -73,9 +74,10 @@ import outbound = require('../federation/federation_http');
  */
 const JOB = 'spiffe.sigstore-tuf-refresh';
 // The TUF reference client's bound on root rotations in one refresh.
-const MAX_ROOT_ROTATIONS = 32;
+import SpiffeProperties = require('./properties');
+const MAX_ROOT_ROTATIONS = SpiffeProperties.MAX_ROOT_ROTATIONS;
 // The largest metadata or target document read, in bytes.
-const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024;
+const MAX_DOCUMENT_BYTES = SpiffeProperties.MAX_DOCUMENT_BYTES;
 // The target this client wants.
 const TARGET = 'trusted_root.json';
 
@@ -174,8 +176,13 @@ class SigstoreTuf {
     const { log } = this.deps;
     log.debug("Entering SigstoreTuf.off().");
     let why = '';
-    if (!this.rootFile()) {
-      why = 'spiffe.dockerSigstoreTufRootFile is empty';
+    // ON while the sigstore-tuf-root use case names a root (#2152): by
+    // default the setting's file, as before.
+    const named: any = require('../common/truststores')
+      .documentsFor('sigstore-tuf-root');
+    if (!named.documents.length && !named.problems.length) {
+      why = named.assigned ? 'the sigstore-tuf-root truststores hold no ' +
+        'TUF root' : 'spiffe.dockerSigstoreTufRootFile is empty';
     } else if (!this.repository()) {
       why = 'spiffe.dockerSigstoreTufUrl is empty';
     }
@@ -191,10 +198,19 @@ class SigstoreTuf {
    *   the file's bytes
    */
   firstRoot(): { root: any; key: string } {
-    const { log, fs, stsCrypto } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering SigstoreTuf.firstRoot().");
-    require('../common/outbound_tls').assertNamedFile(this.rootFile());
-    const text = fs.readFileSync(this.rootFile());
+    // THE FIRST ROOT the sigstore-tuf-root use case names (#2152): TUF
+    // bootstraps from exactly one. Its bytes key the state, as the file's
+    // did, so a deployment that keeps the setting keeps its state.
+    const named: any = require('../common/truststores')
+      .documentsFor('sigstore-tuf-root');
+    if (named.problems.length && !named.documents.length) {
+      log.debug("Leaving SigstoreTuf.firstRoot(). Unreadable.");
+      throw new Error(String(named.problems[0].why));
+    }
+    const text = Buffer.from(String((named.documents[0] || {}).text || ''),
+                             'utf8');
     log.debug("Leaving SigstoreTuf.firstRoot().");
     return { root: JSON.parse(text.toString('utf8')),
              key: stsCrypto.sha256Hex(Buffer.concat([
@@ -258,7 +274,8 @@ class SigstoreTuf {
     const { log, fetch } = this.deps;
     log.debug("Entering SigstoreTuf.get(). " + name);
     const answer = await fetch(this.repository() + '/' + name);
-    if (answer.status === 404 || answer.status === 403) {
+    if (answer.status === HttpStatus.NOT_FOUND || answer
+      .status === HttpStatus.FORBIDDEN) {
       log.debug("Leaving SigstoreTuf.get(). Absent.");
       return null;
     }

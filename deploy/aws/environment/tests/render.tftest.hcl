@@ -256,6 +256,13 @@ run "kek_default_is_the_kms_key" {
     condition     = local.node_environment.STS_KEYS_KEK_PROVIDER == "aws-kms" && !contains(keys(local.node_environment), "STS_PREVIOUS_KEK_PROVIDER")
     error_message = "the node's environment"
   }
+  # FARGATE TAKES nofile AND NOTHING ELSE HERE (ASVS 11.7.2, #2350's review):
+  # a memlock or core ulimit is not documented for Fargate, and a refused
+  # task definition is a deploy that stops.
+  assert {
+    condition     = [for u in local.node_ulimits : u.name] == ["nofile"]
+    error_message = "the Fargate task definition names a ulimit other than nofile"
+  }
   assert {
     condition = toset(one([for st in data.aws_iam_policy_document.task.statement : st.resources if st.sid == "WrapAndUnwrapWithTheKeyEncryptionKey"])) == toset([
       "arn:aws:kms:us-west-2:111122223333:key/mrk-0123456789abcdef0123456789abcdef",
@@ -268,6 +275,29 @@ run "kek_default_is_the_kms_key" {
     condition     = !contains(one([for st in data.aws_iam_policy_document.task.statement : st.resources if st.sid == "ReadTheKeyAndTheDatabasePassword"]), aws_secretsmanager_secret.main["kek"].arn)
     error_message = "the task role may not read the kek secret with a KMS KEK"
   }
+  assert {
+    condition     = one([for st in data.aws_iam_policy_document.task.statement : st.resources if st.sid == "RotateTheKeyEncryptionKey"]) == toset(["arn:aws:kms:us-west-2:111122223333:key/mrk-0123456789abcdef0123456789abcdef"]) && one([for st in data.aws_iam_policy_document.task.statement : st.actions if st.sid == "RotateTheKeyEncryptionKey"]) == toset(["kms:RotateKeyOnDemand"])
+    error_message = "the task role may rotate the KEK, on its primary's ARN only"
+  }
+  assert {
+    condition     = one([for st in data.aws_iam_policy_document.task.statement : st.resources if st.sid == "ReadTheKeyEncryptionKeyRotations"]) == toset(["arn:aws:kms:us-west-2:111122223333:key/mrk-0123456789abcdef0123456789abcdef"]) && one([for st in data.aws_iam_policy_document.task.statement : st.actions if st.sid == "ReadTheKeyEncryptionKeyRotations"]) == toset(["kms:ListKeyRotations"])
+    error_message = "the task role may list the KEK's rotations, on its primary's ARN only"
+  }
+}
+run "kek_rotation_grant_off_withdraws_the_rotation" {
+  command = plan
+  variables {
+    environment        = "dev"
+    public_hostname    = ""
+    cells              = {}
+    jurisdictions      = {}
+    primary_cell       = ""
+    kek_rotation_grant = false
+  }
+  assert {
+    condition     = length([for st in data.aws_iam_policy_document.task.statement : st if st.sid == "RotateTheKeyEncryptionKey"]) == 0 && length([for st in data.aws_iam_policy_document.task.statement : st if st.sid == "WrapAndUnwrapWithTheKeyEncryptionKey"]) == 1 && length([for st in data.aws_iam_policy_document.task.statement : st if st.sid == "ReadTheKeyEncryptionKeyRotations"]) == 1
+    error_message = "use and the rotation read stay, rotation goes"
+  }
 }
 run "kek_in_a_cell_names_the_same_id_and_its_own_region" {
   command = plan
@@ -278,6 +308,10 @@ run "kek_in_a_cell_names_the_same_id_and_its_own_region" {
   assert {
     condition     = local.node_environment.STS_KEYS_KEK_REF == "mrk-0123456789abcdef0123456789abcdef" && local.node_environment.STS_KEYS_KEK_REGION == "eu-central-1" && local.node_environment.STS_CELL_KEK_PROVIDER == "aws"
     error_message = jsonencode(local.kek_environment)
+  }
+  assert {
+    condition     = one([for st in data.aws_iam_policy_document.task.statement : st.resources if st.sid == "RotateTheKeyEncryptionKey"]) == toset(["arn:aws:kms:us-west-2:111122223333:key/mrk-0123456789abcdef0123456789abcdef"]) && one([for st in data.aws_iam_policy_document.task.statement : st.resources if st.sid == "ReadTheKeyEncryptionKeyRotations"]) == toset(["arn:aws:kms:us-west-2:111122223333:key/mrk-0123456789abcdef0123456789abcdef"])
+    error_message = "a replica region's cell rotates, and lists rotations, through the PRIMARY in the home region"
   }
 }
 run "kek_secret_is_the_old_arrangement" {
@@ -462,6 +496,10 @@ run "testidp_behind_cloudfront" {
     condition     = strcontains(local.pki_public_url, "direct.test-idp.iyasec.io")
     error_message = "The plain-HTTP revocation listener cannot be reached through CloudFront."
   }
+  assert {
+    condition     = local.node_environment.STS_MTLS_BASE_URL == "https://direct.test-idp.iyasec.io"
+    error_message = "Mutual TLS is advertised at the direct name."
+  }
 }
 
 run "no_cloudfront_by_default" {
@@ -479,7 +517,7 @@ run "no_cloudfront_by_default" {
     } }
   }
   assert {
-    condition     = length(aws_cloudfront_distribution.main) == 0 && aws_route53_record.public[0].type == "CNAME" && local.node_environment.STS_TRUST_PROXY == "false"
+    condition     = length(aws_cloudfront_distribution.main) == 0 && aws_route53_record.public[0].type == "CNAME" && local.node_environment.STS_TRUST_PROXY == "false" && local.node_environment.STS_MTLS_BASE_URL == ""
     error_message = "Nothing changes without cloudfront_enabled."
   }
 }
@@ -570,7 +608,7 @@ run "globalidp_cell_behind_cloudfront" {
     error_message = "The pins are at the direct name."
   }
   assert {
-    condition     = length(aws_security_group.nlb_cloudfront) == 1 && local.node_environment.STS_TRUST_PROXY == "true" && local.node_environment.STS_EDGE_PROXIES == "192.0.2.0/24"
+    condition     = length(aws_security_group.nlb_cloudfront) == 1 && local.node_environment.STS_TRUST_PROXY == "true" && local.node_environment.STS_EDGE_PROXIES == "192.0.2.0/24" && local.node_environment.STS_MTLS_BASE_URL == "https://direct.global-idp.iyasec.io"
     error_message = "Every cell admits and believes the edges."
   }
   assert {

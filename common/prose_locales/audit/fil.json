@@ -95,6 +95,14 @@
     "en": "8e53272332ff4aba",
     "text": "May mensaheng na-queue, naipadala, na-capture, naging dead letter o tinanggihan (rate ceiling, opt-out, walang address), at ang sariling mga kilos ng mail channel: isang retry, isang test message, isang template na na-save. Pinangangalanan ng row ang recipient at ang kategorya, hindi kailanman ang body."
   },
+  "audit.categories.transaction.label": {
+    "en": "3e5136fd4b11c0dd",
+    "text": "Mga transaksyon"
+  },
+  "audit.categories.transaction.what": {
+    "en": "b7c5c9e0cf71b636",
+    "text": "Ang isang transaksyon ay nilikha, na-redeem, naayos, binawi, inalis, o tinanggihan. Pinangalanan ng hilera ang hash ng id at, kapag mayroon na, ang redemption id. Hindi nito dala ang id o ang hawakan ng katayuan."
+  },
   "audit.actions.authentication.label": {
     "en": "579808c825684965",
     "text": "May credential na tinanggap"
@@ -231,6 +239,54 @@
     "en": "228f7d738861aa3c",
     "text": "May pagbabago sa authenticator-app na tinanggihan dahil sa maling CSRF token"
   },
+  "audit.actions.portal.hotp.started.label": {
+    "en": "62c42316ca23b77d",
+    "text": "May pinakitaan ng bagong secret ng one-time code token"
+  },
+  "audit.actions.portal.hotp.enrolled.label": {
+    "en": "075083e107878395",
+    "text": "May nag-set up ng one-time code token sa sarili niyang account"
+  },
+  "audit.actions.portal.hotp.refused.label": {
+    "en": "5b5a058daa2dcab7",
+    "text": "Hindi nakumpirma ang pag-set up ng isang one-time code token"
+  },
+  "audit.actions.portal.hotp.removed.label": {
+    "en": "133822944d90f1bf",
+    "text": "May nag-alis ng one-time code token sa sarili niyang account"
+  },
+  "audit.actions.portal.hotp.resynced.label": {
+    "en": "912cd583f7760c65",
+    "text": "May nag-resynchronize ng kanyang one-time code token"
+  },
+  "audit.actions.portal.hotp.resync-refused.label": {
+    "en": "01c45765b9c3cd87",
+    "text": "Hindi na-resynchronize ang isang one-time code token"
+  },
+  "audit.actions.portal.yubiotp.started.label": {
+    "en": "b206def4fb8ccc3d",
+    "text": "May pinakitaan ng programming line ng YubiKey OTP"
+  },
+  "audit.actions.portal.yubiotp.enrolled.label": {
+    "en": "00886a6cb1cc407b",
+    "text": "May nag-set up ng YubiKey OTP sa sarili niyang account"
+  },
+  "audit.actions.portal.yubiotp.refused.label": {
+    "en": "bd0fa598eb880f3a",
+    "text": "Hindi nakumpirma ang pag-set up ng isang YubiKey OTP"
+  },
+  "audit.actions.portal.yubiotp.removed.label": {
+    "en": "57e0e2f87367e090",
+    "text": "May nag-alis ng YubiKey OTP sa sarili niyang account"
+  },
+  "audit.actions.portal.yubiotp.claimed.label": {
+    "en": "452306461ebd5b17",
+    "text": "May nag-claim ng na-import na YubiKey OTP"
+  },
+  "audit.actions.portal.yubiotp.claim-refused.label": {
+    "en": "2f50c910534b974e",
+    "text": "Hindi na-claim ang isang YubiKey OTP"
+  },
   "audit.actions.portal.activate.mfa.started.label": {
     "en": "df561a24375c8165",
     "text": "May authenticator-app secret na ipinakita habang ginagamit ang isang activation link"
@@ -343,6 +399,10 @@
     "en": "d17d27c22826e4ce",
     "text": "Na-rotate ang mga signing key ng isang realm dahil sa EMERGENCY: mga certificate na na-revoke dahil sa keyCompromise, mga session na tinapos"
   },
+  "audit.actions.keys.next-replaced.label": {
+    "en": "d80348434231de63",
+    "text": "Pinalitan ang susunod na signing key ng isang realm pagkatapos bawiin ang sertipiko nito"
+  },
   "audit.actions.application.secret-expiring.label": {
     "en": "cb6de4ce226bc1a6",
     "text": "Malapit nang mag-expire ang client secret ng isang application"
@@ -354,6 +414,38 @@
   "audit.actions.keys.retire.label": {
     "en": "04a39be278dba264",
     "text": "Tinanggal ang mga retiradong signing key na lampas na sa kanilang grace"
+  },
+  "audit.actions.pki.ca.renew.label": {
+    "en": "8ad540ec7802f59f",
+    "text": "Ang sertipiko ng isang certificate authority ay na-renew sa sarili nitong susi"
+  },
+  "audit.actions.pki.ca.hsm-key-destroy.label": {
+    "en": "8de878f2ccde0b37",
+    "text": "Nasira sa HSM ang isang napalitang certificate authority key"
+  },
+  "audit.actions.tls.server-certificate.renew.label": {
+    "en": "969325b4f659f810",
+    "text": "Ang sertipiko ng listener ay na-renew"
+  },
+  "audit.actions.keys.credential-signer.rotate.label": {
+    "en": "56e810fa68592d7c",
+    "text": "Ang mga susi ng nakalaang tagapirma ng credential ay na-rotate"
+  },
+  "audit.actions.keys.encryption.rotate.label": {
+    "en": "36e67b7b33154a93",
+    "text": "Ang mga susi sa pag-encrypt ng request object, KEM at kahilingan ng credential ay na-rotate"
+  },
+  "audit.actions.cluster.secret-rotated.label": {
+    "en": "9ad599b846eaffcf",
+    "text": "Ang isang ibinabahaging lihim ng cluster ay na-rotate"
+  },
+  "audit.actions.application.secret-rotated.label": {
+    "en": "e50935a17d7f9e87",
+    "text": "Ang client secret ng isang application ay awtomatikong na-rotate"
+  },
+  "audit.actions.persistence.database-password-changed.label": {
+    "en": "317d4e81e67db95f",
+    "text": "Ang password ng database ay binasa muli at nagbago"
   },
   "audit.actions.keys.data-key-rotate.label": {
     "en": "a92aef70eea08562",
@@ -487,6 +579,138 @@
     "en": "0be46b8b29aaf446",
     "text": "Hindi na pinagkakatiwalaan ang attestation ng isang security key: binabawi ng Android attestation status list ng Google ang chain nito"
   },
+  "audit.actions.hardware-token.create.label": {
+    "en": "23939dae5f4b89dc",
+    "text": "Naitala ang isang hardware token mula sa attestation nito"
+  },
+  "audit.actions.hardware-token.credential-add.label": {
+    "en": "79c33d3849e02f0c",
+    "text": "Nagdagdag ng credential sa isang hardware token"
+  },
+  "audit.actions.hardware-token.holder-change.label": {
+    "en": "06fc03f7983fd5ad",
+    "text": "Inirehistro ang isang hardware token ng ibang tao kaysa sa may hawak nito"
+  },
+  "audit.actions.hardware-token.lost.label": {
+    "en": "f7fb5461e2325e1e",
+    "text": "Iniulat na nawala ang isang hardware token at inalis ang mga credential nito"
+  },
+  "audit.actions.hardware-token.entry-removed.label": {
+    "en": "b0c30c4d2648746a",
+    "text": "Inalis ang isang hardware token sa entry ng isang tao, at umalis sa rehistro ang kanilang mga credential dito"
+  },
+  "audit.actions.hardware-token.entry-refused.label": {
+    "en": "4cbaa7f21b4532bb",
+    "text": "Tinanggihan ang isang token na isinulat sa entry ng isang tao at ibinalik ayon sa pagkakatala"
+  },
+  "audit.actions.oath-token.import.label": {
+    "en": "4da380e22dff30ec",
+    "text": "Na-import, o tinanggihan, ang PSKC seed file ng isang vendor"
+  },
+  "audit.actions.oath-token.assign.label": {
+    "en": "19b678e9bbc10747",
+    "text": "Na-assign sa isang tao, o na-claim niya, ang isang na-import na OATH token"
+  },
+  "audit.actions.oath-token.claim.label": {
+    "en": "5c54ac8752e21682",
+    "text": "Tinanggihan ang pag-claim ng isang tao sa isang na-import na OATH token"
+  },
+  "audit.actions.oath-token.remove.label": {
+    "en": "92d69a1a2d848892",
+    "text": "Inalis sa inventory ang isang hindi naka-assign na OATH token"
+  },
+  "audit.actions.oath-token.retire.label": {
+    "en": "eb17373466c15b1b",
+    "text": "Inalis sa serbisyo ang isang nakatalagang OATH token dahil inalis ito sa entry ng may hawak"
+  },
+  "audit.actions.yubiotp.import.label": {
+    "en": "6f92401fa557c5e6",
+    "text": "Na-import ang isang YubiKey OTP CSV, o tinanggihan"
+  },
+  "audit.actions.yubiotp.assign.label": {
+    "en": "c4f793ef7a16734a",
+    "text": "Na-assign ang isang imported YubiKey OTP sa isang tao"
+  },
+  "audit.actions.yubiotp.claim.label": {
+    "en": "08d55e823350bd4a",
+    "text": "May taong nag-claim ng imported YubiKey OTP, o tinanggihan ang claim"
+  },
+  "audit.actions.yubiotp.remove.label": {
+    "en": "a4a9aedd10cc2813",
+    "text": "Inalis sa inventory ang isang hindi naka-assign na YubiKey OTP"
+  },
+  "audit.actions.yubiotp.retire.label": {
+    "en": "3ec9c9ee79cdc845",
+    "text": "Inalis sa serbisyo ang isang nakatalagang YubiKey OTP dahil inalis ito sa entry ng may hawak"
+  },
+  "audit.actions.yubiotp.client-add.label": {
+    "en": "40676cb783f36097",
+    "text": "Nilikha ang isang YK-VAL client"
+  },
+  "audit.actions.yubiotp.client-remove.label": {
+    "en": "92433c797106d523",
+    "text": "Inalis ang isang YK-VAL client"
+  },
+  "audit.actions.ykval.verify.label": {
+    "en": "75090a0d0937732e",
+    "text": "Nagtanong ang isang YK-VAL client kung wasto ang isang YubiKey OTP"
+  },
+  "audit.actions.piv-escrow.recover.label": {
+    "en": "0cad829ec7cafc72",
+    "text": "Nabawi ang isang naka-escrow na PIV key-management key"
+  },
+  "audit.actions.openpgp.challenge.label": {
+    "en": "454a22b5bcd9d6a2",
+    "text": "May na-issue na challenge para sa pagrehistro ng OpenPGP key"
+  },
+  "audit.actions.openpgp.key-registered.label": {
+    "en": "1ed8de1f8777a015",
+    "text": "May OpenPGP key na nairehistro batay sa proof of possession"
+  },
+  "audit.actions.openpgp.key-refused.label": {
+    "en": "f1e7e3c6808ba33b",
+    "text": "May OpenPGP key na hindi nairehistro"
+  },
+  "audit.actions.openpgp.key-removed.label": {
+    "en": "89a284fa6508eae4",
+    "text": "May OpenPGP key na inalis"
+  },
+  "audit.actions.openpgp.publication.label": {
+    "en": "f6d12f16eca6796a",
+    "text": "May OpenPGP key na inilathala sa, o binawi mula sa, Web Key Directory"
+  },
+  "audit.actions.openpgp.mail-encryption.label": {
+    "en": "ba0fb7a4133d94e2",
+    "text": "Binago kung paano naka-encrypt ang mail para sa isang tao"
+  },
+  "audit.actions.openpgp.smime-certificate.label": {
+    "en": "663072a33ce1e178",
+    "text": "Naitakda o naalis ang S/MIME certificate ng isang tao"
+  },
+  "audit.actions.openpgp.smime-kem-challenge.label": {
+    "en": "8c98376a74285b9a",
+    "text": "Nag-issue ng ML-KEM S/MIME na challenge para sa patunay ng pag-aari"
+  },
+  "audit.actions.openpgp.smime-kem-refused.label": {
+    "en": "098701c73eee8b23",
+    "text": "Hindi na-issue ang isang ML-KEM S/MIME certificate"
+  },
+  "audit.actions.openpgp.classical-kept.label": {
+    "en": "88853e0422aaf987",
+    "text": "Isang klasikong OpenPGP key ang itinabi sa tabi ng post-quantum key na pumalit dito"
+  },
+  "audit.actions.openpgp.classical-retired.label": {
+    "en": "dd04754fc94b2d49",
+    "text": "Tinanggal ang isang itinabing klasikong OpenPGP key"
+  },
+  "audit.actions.piv.reissued.label": {
+    "en": "c91e03d452110e24",
+    "text": "Muling inisyu ang isang PIV certificate pagkatapos mag-sign in"
+  },
+  "audit.actions.piv.superseded.label": {
+    "en": "8b80ee2d97b80d29",
+    "text": "Binawi ang isang PIV certificate nang gamitin sa pag-sign in ang kapalit nito"
+  },
   "audit.actions.device.key-add.label": {
     "en": "6c1b2513c20532ef",
     "text": "May key na idinagdag sa isang device"
@@ -526,6 +750,62 @@
   "audit.actions.user.import.label": {
     "en": "9afa273a898e8879",
     "text": "May user na na-import mula sa isang LDIF file"
+  },
+  "audit.actions.registration.create.label": {
+    "en": "f1fe435531d46e5d",
+    "text": "A person registered themselves"
+  },
+  "audit.actions.registration.collision.label": {
+    "en": "63ef3aeee392ce7b",
+    "text": "A registration collided with an existing person"
+  },
+  "audit.actions.registration.refuse.label": {
+    "en": "738ea93c8dc512f6",
+    "text": "A registration was refused"
+  },
+  "audit.actions.registration.verify.label": {
+    "en": "4299d4bece520497",
+    "text": "A registration's mail proof advanced its status"
+  },
+  "audit.actions.registration.approve.label": {
+    "en": "e3141e58991f1af2",
+    "text": "An administrator approved a registration"
+  },
+  "audit.actions.registration.reject.label": {
+    "en": "97ea2c2677227b88",
+    "text": "An administrator rejected a registration"
+  },
+  "audit.actions.registration.expire.label": {
+    "en": "d986bbb23189bb45",
+    "text": "An incomplete registration expired"
+  },
+  "audit.actions.registration.delete-request.label": {
+    "en": "3608cc3f9565f665",
+    "text": "A person asked for their account to be deleted"
+  },
+  "audit.actions.registration.delete.label": {
+    "en": "69602f0405d6d512",
+    "text": "A registration was deleted after its retention"
+  },
+  "audit.actions.registration.link.label": {
+    "en": "ece785a7196752f7",
+    "text": "A registration linked a provider subject"
+  },
+  "audit.actions.registration.unlink.label": {
+    "en": "660c48e321b00fb2",
+    "text": "A registration link or mechanism was removed"
+  },
+  "audit.actions.registration.export.label": {
+    "en": "eeb4e0f9f6fb1f5b",
+    "text": "A person exported their registration record"
+  },
+  "audit.actions.registration.consent.label": {
+    "en": "aaea936a9ccad194",
+    "text": "A registration recorded consent"
+  },
+  "audit.actions.directory.value-revealed.label": {
+    "en": "29f3b9d2c11ba8ab",
+    "text": "Pinindot ang Ipakita sa isang naka-mask na halaga sa entry ng isang tao sa console"
   },
   "audit.actions.cells.rehome.label": {
     "en": "5d1b93eaa6c979c6",
@@ -578,6 +858,18 @@
   "audit.actions.directory.bind.label": {
     "en": "df3057c73cc1b56c",
     "text": "Isang bind"
+  },
+  "audit.actions.directory.unbind.label": {
+    "en": "b0ba103b2e889cd7",
+    "text": "Natapos sa isang Unbind ang isang naka-bind na koneksyon"
+  },
+  "audit.actions.directory.disconnect.label": {
+    "en": "bcd2a9278e87d9d7",
+    "text": "Nagsara nang walang Unbind ang isang naka-bind na koneksyon"
+  },
+  "audit.actions.directory.memberof-dropped.label": {
+    "en": "82d47475cb605d9e",
+    "text": "Inalis ng upgrade ng memberOf ang isang value na isinulat ng entry para sa sarili nito na hindi inililista ng grupo nito"
   },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",
@@ -663,9 +955,21 @@
     "en": "eee8659e029f0eb1",
     "text": "Binago ng isang administrator ang mga pangalan sa pag-sign in ng isang tao"
   },
+  "audit.actions.admin.localized-claims.set.label": {
+    "en": "4ee1342cbb24c709",
+    "text": "Binago ng isang administrator ang wika ng isang claim ng isang tao"
+  },
   "audit.actions.admin.mfa.totp.cleared.label": {
     "en": "478c7ee15248637f",
     "text": "May operator na nag-clear ng authenticator app ng isang tao"
+  },
+  "audit.actions.admin.mfa.hotp.cleared.label": {
+    "en": "027dab5576016e61",
+    "text": "Ni-clear ng isang operator ang one-time code token ng isang tao"
+  },
+  "audit.actions.admin.mfa.yubiotp.cleared.label": {
+    "en": "f075ff8b6c725197",
+    "text": "Inalis ng isang operator ang YubiKey OTP ng isang tao"
   },
   "audit.actions.admin.mfa.key.cleared.label": {
     "en": "d62700d9f7751e8b",
@@ -674,6 +978,10 @@
   "audit.actions.admin.mfa.key.renamed.label": {
     "en": "c179dbd3cb227763",
     "text": "May operator na nagpalit ng pangalan ng passkey ng isang tao"
+  },
+  "audit.actions.admin.mfa.key.imported.label": {
+    "en": "134b88075c58eab3",
+    "text": "Nag-import ang isang operator ng U2F security key para sa isang tao"
   },
   "audit.actions.admin.password.reset.label": {
     "en": "079b0b2fbe1a3633",
@@ -803,6 +1111,10 @@
     "en": "ab34b1a9778d5c8e",
     "text": "Binago ang signer truststore o isang paranoid na PKI setting"
   },
+  "audit.actions.admin.pki.truststore.change.label": {
+    "en": "9c51f91b9b9c407d",
+    "text": "Binago ang isang pinangalanang truststore o ang pagtatalaga ng truststore ng isang use case"
+  },
   "audit.actions.krb5.keys.derived.label": {
     "en": "048452fd758565c6",
     "text": "Kinuha mula sa password ng isang tao ang kanyang mga Kerberos key"
@@ -907,6 +1219,30 @@
     "en": "40d52233dda92cda",
     "text": "May tawag sa SPIRE Server API na tinanggihan dahil sa kung sino ang tumatawag"
   },
+  "audit.actions.conditional-access.decide.label": {
+    "en": "4465bff55448089f",
+    "text": "Nagpasya ang conditional access sa isang pag-isyu"
+  },
+  "audit.actions.conditional-access.save.label": {
+    "en": "e2906d3158b62e10",
+    "text": "Nag-save ang isang administrator ng patakaran sa conditional access"
+  },
+  "audit.actions.conditional-access.remove.label": {
+    "en": "167bf4af47210675",
+    "text": "Nag-alis ang isang administrator ng patakaran sa conditional access"
+  },
+  "audit.actions.conditional-access.import.label": {
+    "en": "d3bd691b392654cf",
+    "text": "Nag-import ang isang administrator ng mga patakaran sa conditional access"
+  },
+  "audit.actions.conditional-access.simulate.label": {
+    "en": "4dd162d1f3ffe671",
+    "text": "Nag-simulate ang isang administrator ng pasya ng conditional access"
+  },
+  "audit.actions.conditional-access.clear.label": {
+    "en": "abb3bb466b2264e2",
+    "text": "Inalis ng isang administrator ang mga restriksiyon at signal ng conditional access ng isang tao"
+  },
   "audit.actions.xacml.decision.label": {
     "en": "8930a657b99988a7",
     "text": "Nakarating ang PDP sa isang desisyon"
@@ -918,6 +1254,18 @@
   "audit.actions.authzen.decision.label": {
     "en": "9a9264e25acb9778",
     "text": "Napagpasyahan ang isang AuthZEN access evaluation"
+  },
+  "audit.actions.xacml.remote.enforcement.label": {
+    "en": "3a824d93232f38d8",
+    "text": "Nagpatupad ng desisyon ang isang remote na PEP"
+  },
+  "audit.actions.authzen.remote.decision.label": {
+    "en": "da762559d8e1e972",
+    "text": "Nagpasya ang isang remote na PEP sa isang AuthZEN access evaluation"
+  },
+  "audit.actions.xacml.remote.proxy.label": {
+    "en": "a32829555b5b2525",
+    "text": "Nagpasya sa isang kahilingan ang reverse proxy ng isang remote na PEP"
   },
   "audit.actions.authzen.search.label": {
     "en": "c7d970c13ae99f25",
@@ -979,6 +1327,46 @@
     "en": "432e877d55af1913",
     "text": "Naipadala o nabigo ang callback ng isang AuthZEN access request"
   },
+  "audit.actions.authzen.access-request.failed.label": {
+    "en": "ff702bec26fec0b2",
+    "text": "Nabigo ang isang AuthZEN access request"
+  },
+  "audit.actions.authzen.access-request.denials-full.label": {
+    "en": "d4a30614c3be855a",
+    "text": "Puno ang imbakan ng mga AuthZEN denial na maaaring hilingin"
+  },
+  "audit.actions.admin.dual-control.held.label": {
+    "en": "7cc67cb1bbf268e1",
+    "text": "Hinawakan ang isang aksyon ng administrator para sa ikalawang administrator"
+  },
+  "audit.actions.admin.dual-control.approved.label": {
+    "en": "ddb1032144ecf35e",
+    "text": "Inaprubahan at pinatakbo ang isang hinawakang aksyon ng administrator"
+  },
+  "audit.actions.admin.dual-control.refused.label": {
+    "en": "5a53ff10f9622a39",
+    "text": "Tinanggihan ang isang hinawakang aksyon ng administrator"
+  },
+  "audit.actions.admin.dual-control.withdrawn.label": {
+    "en": "9b6ed37500304f9f",
+    "text": "Binawi ng humiling ang isang hinawakang aksyon ng administrator"
+  },
+  "audit.actions.admin.dual-control.expired.label": {
+    "en": "888e41b9c4b293a3",
+    "text": "Nag-expire nang walang desisyon ang isang hinawakang aksyon ng administrator"
+  },
+  "audit.actions.admin.dual-control.failed.label": {
+    "en": "fef1ae7e35badadb",
+    "text": "Inaprubahan at hindi pinatakbo ang isang hinawakang aksyon ng administrator"
+  },
+  "audit.actions.admin.dual-control.decision-refused.label": {
+    "en": "74145b531210f993",
+    "text": "May tinanggihang magpasya sa isang hinawakang aksyon ng administrator"
+  },
+  "audit.actions.admin.dual-control.proceeded.label": {
+    "en": "8b49f4c16e88c707",
+    "text": "Tumakbo nang walang ikalawang administrator ang isang mataas-na-panganib na aksyon ng administrator"
+  },
   "audit.actions.xacml.issuance.refused.label": {
     "en": "f1b5bcbea74861a0",
     "text": "Tumanggi ang issuance PEP na hayaan ang serbisyong ito na mag-mint ng isang bagay"
@@ -998,6 +1386,18 @@
   "audit.actions.xacml.pep.certificate.label": {
     "en": "419007622035492d",
     "text": "May remote PEP na na-issue-han ng HTTPS listener certificate"
+  },
+  "audit.actions.xacml.pep.credential.label": {
+    "en": "b86f230b79b40252",
+    "text": "Na-certify ang assertion key ng isang remote PEP mula sa request nito"
+  },
+  "audit.actions.xacml.pep.binding.label": {
+    "en": "a254d6c56c6f82ac",
+    "text": "Ang isang naka-embed na remote PEP ay itinali sa application nito, o tinanggal ang pagkakatali"
+  },
+  "audit.actions.xacml.pep.scope.label": {
+    "en": "d5d114c61ca80cc2",
+    "text": "Nagsimulang kumuha ang isang remote PEP ng ibang saklaw ng patakaran"
   },
   "audit.actions.xacml.pip.query.label": {
     "en": "af3eace9dacb68c6",
@@ -1214,6 +1614,18 @@
   "audit.actions.persistence.minted-drop.label": {
     "en": "065f403ac7419f76",
     "text": "Itinapon ang isang minted na row na hindi kailanman maaaring ma-commit"
+  },
+  "audit.actions.persistence.database-certificate-changed.label": {
+    "en": "4295a073b7d58b79",
+    "text": "Ang client certificate ng database ay binasa muli at nagbago"
+  },
+  "audit.actions.persistence.unit-rolled-back.label": {
+    "en": "3cc2f73656b24225",
+    "text": "Ibinalik ang isang operasyon at binawi ang mga isinulat nito"
+  },
+  "audit.actions.persistence.remote-compensation.label": {
+    "en": "74e4d0256804800d",
+    "text": "Isang hindi naitalang pagbabago sa ibang partido ang binawi o isinuko"
   },
   "audit.actions.admin.aud-sub.set.label": {
     "en": "67489d67e805ecfd",
@@ -1467,6 +1879,10 @@
     "en": "7f9ec638380e53d7",
     "text": "Ginawa ang keytab ng isang tao mula sa password na hawak"
   },
+  "audit.actions.krb5.keytab.superseded.label": {
+    "en": "7d64509014cf6157",
+    "text": "Napalitan ng mga bagong key ang na-export na keytab ng isang tao"
+  },
   "audit.actions.logout.backchannel.retry.label": {
     "en": "48c1b798cbbd16cc",
     "text": "Inulit ang isang dead na back-channel Logout Token delivery"
@@ -1514,6 +1930,10 @@
   "audit.actions.oauth2.grant-revoked.label": {
     "en": "822d13c8d94685a0",
     "text": "May Grant Management grant na na-revoke"
+  },
+  "audit.actions.oauth2.authorization-change-revoked.label": {
+    "en": "1527a1b2ab8587e1",
+    "text": "Binawi ang mga token na nagdadala ng awtorisasyong inalis"
   },
   "audit.actions.oauth2.par.withdraw.label": {
     "en": "f3413ee65719b6eb",
@@ -1627,6 +2047,18 @@
     "en": "55c1155d5daa1c68",
     "text": "Binawi ng isang tao ang isa sa kanyang mga pares ng susi sa paglagda"
   },
+  "audit.actions.ssh-user-ca.issue.label": {
+    "en": "b0dab5b91c44213d",
+    "text": "Binigyan ang isang tao ng SSH user certificate"
+  },
+  "audit.actions.ssh-user-ca.revoke.label": {
+    "en": "45c66d3faec475a4",
+    "text": "Binawi ng isang tao ang isa sa kanyang mga SSH user certificate"
+  },
+  "audit.actions.ssh-user-ca.entry-refused.label": {
+    "en": "a3319df6d0e3cfae",
+    "text": "Tinanggihan ang isang SSH user certificate na isinulat sa entry ng isang tao: hindi ito inisyu sa kanila ng CA, o binawi o nag-expire na"
+  },
   "audit.actions.did.person.published.label": {
     "en": "36165dbbaae0269a",
     "text": "Naglathala ang isang tao ng sarili niyang did:web"
@@ -1727,6 +2159,10 @@
     "en": "91401140d4bddd06",
     "text": "May dead letter ng isang outbound SCIM client na inulit o pinurga"
   },
+  "audit.actions.scim-client.kept-out.label": {
+    "en": "83411133640b37bb",
+    "text": "Hindi isinama ng isang palabas na SCIM client ang isang administrator o isang grupo ng tungkulin, o tumigil na itong hindi isama"
+  },
   "audit.actions.secret-destination.push.label": {
     "en": "184a296748506865",
     "text": "Ipinush ang password ng isang service account sa isang secret destination"
@@ -1762,6 +2198,34 @@
   "audit.actions.roles.describe.label": {
     "en": "896007dff32a6824",
     "text": "Naitakda ang description, display name o mga member type ng isang role"
+  },
+  "audit.actions.roles.set-mode.label": {
+    "en": "b1e0f3b6e5738f21",
+    "text": "Ginawang static o dynamic na mapipili ang isang tungkulin"
+  },
+  "audit.actions.roles.set-selection.label": {
+    "en": "0fbfbe0d177c5543",
+    "text": "Itinakda kung paano pinipili ang isang dynamic na tungkulin sa pag-sign in"
+  },
+  "audit.actions.roles.eligibility.label": {
+    "en": "28d96273b40dea3f",
+    "text": "Napagpasyahan ang pagiging karapat-dapat ng isang tao sa isang dynamic na tungkulin"
+  },
+  "audit.actions.roles.selection.offered.label": {
+    "en": "dd135469babd9bdc",
+    "text": "Inialok ang mga dynamic na tungkulin sa isang pag-sign in"
+  },
+  "audit.actions.roles.selection.chosen.label": {
+    "en": "2daaeb4ea81b1012",
+    "text": "Pinili ang mga dynamic na tungkulin sa isang pag-sign in"
+  },
+  "audit.actions.roles.selection.refused.label": {
+    "en": "cbed03565474afc0",
+    "text": "Tinanggihan ang pagpili ng mga dynamic na tungkulin ng isang pag-sign in"
+  },
+  "audit.actions.roles.selection.dropped.label": {
+    "en": "042b7f95a92cd6d2",
+    "text": "Inalis sa isang token ang isang piniling dynamic na tungkulin"
   },
   "audit.actions.node-health.collect-garbage.label": {
     "en": "cb2531d8ee2f27ce",
@@ -1842,6 +2306,46 @@
   "audit.actions.xacml.pep.forget.label": {
     "en": "82df232dbe72d709",
     "text": "May remote PEP na kinalimutan"
+  },
+  "audit.actions.xacml.pep.proxy.set.label": {
+    "en": "b27a6eab052ea9fa",
+    "text": "Itinakda ang reverse-proxy configuration ng isang remote PEP"
+  },
+  "audit.actions.xacml.pep.proxy.clear.label": {
+    "en": "faee586bfee3cbf0",
+    "text": "Inalis ang reverse-proxy configuration ng isang remote PEP"
+  },
+  "audit.actions.xacml.pep.validate.label": {
+    "en": "c3a780c6921b5dd8",
+    "text": "Humiling ang proxy ng isang remote PEP na i-validate ang isang credential"
+  },
+  "audit.actions.xacml.pep.sync.label": {
+    "en": "a1e3feab83951fcf",
+    "text": "Hiniling sa isang remote PEP na kunin ngayon ang buong configuration nito"
+  },
+  "audit.actions.xacml.pep.listener.certificate.label": {
+    "en": "be45d48c8c187916",
+    "text": "Na-issue-han ng certificate ang HTTPS listener ng isang remote PEP"
+  },
+  "audit.actions.xacml.pep.cluster.create.label": {
+    "en": "6f6a985e3173c03a",
+    "text": "May ginawang remote PEP cluster"
+  },
+  "audit.actions.xacml.pep.cluster.delete.label": {
+    "en": "65ee97f601bfa789",
+    "text": "May binurang remote PEP cluster"
+  },
+  "audit.actions.xacml.pep.cluster.member.add.label": {
+    "en": "dc0f84c7fa737cee",
+    "text": "May remote PEP na idinagdag sa isang cluster"
+  },
+  "audit.actions.xacml.pep.cluster.member.set.label": {
+    "en": "f40e76a089d7b7e1",
+    "text": "Itinakda ang mga address ng isang miyembro ng remote PEP cluster"
+  },
+  "audit.actions.xacml.pep.cluster.member.remove.label": {
+    "en": "a59512e4ad700e39",
+    "text": "May remote PEP na tinanggal mula sa isang cluster"
   },
   "audit.actions.xacml.policy.write.label": {
     "en": "29b7a729b51d40c7",
@@ -1926,5 +2430,369 @@
   "audit.actions.audit.export.test.label": {
     "en": "25d9164b7269ce2d",
     "text": "Isang test event na ipinadala sa isang destinasyon ng audit export"
+  },
+  "audit.actions.certificate.stored.label": {
+    "en": "fcec1bd6f10fd5cc",
+    "text": "May certificate na inimbak sa entry ng isang tao o ng isang application"
+  },
+  "audit.actions.certificate.unstored.label": {
+    "en": "6e2d0aef72c7b82c",
+    "text": "May certificate na inalis sa entry ng isang tao o ng isang application"
+  },
+  "audit.actions.wstrust.decryption-key.issue.label": {
+    "en": "852f10d64b4ff6b8",
+    "text": "Inisyuhan ang isang application ng WS-Trust key pair na pang-decrypt"
+  },
+  "audit.actions.wstrust.decryption-key.upload.label": {
+    "en": "2ee5026151a98054",
+    "text": "Nag-upload ng WS-Trust key pair na pang-decrypt para sa isang application"
+  },
+  "audit.actions.wstrust.decryption-key.remove.label": {
+    "en": "213e9a56f6e8e48b",
+    "text": "Inalis ang WS-Trust key pair na pang-decrypt ng isang application"
+  },
+  "audit.actions.federation.link.add.label": {
+    "en": "5e6953235158adac",
+    "text": "Ini-link ng isang administrator ang isang tao sa isang subject ng partner"
+  },
+  "audit.actions.federation.link.remove.label": {
+    "en": "4a6ebcf9e0c4f69e",
+    "text": "Inalis ng isang administrator ang link ng isang tao sa isang subject ng partner"
+  },
+  "audit.actions.roles.grant.label": {
+    "en": "6e1aacb692156ad2",
+    "text": "Binigyan ng isang role ang isang tao, isang group o isang application"
+  },
+  "audit.actions.roles.revoke.label": {
+    "en": "d4772fbd49ab2048",
+    "text": "Binawi ang isang role mula sa isang tao, isang group o isang application"
+  },
+  "audit.actions.roles.authorize.label": {
+    "en": "190dc5bd1b682898",
+    "text": "Itinakda ang isang role na mag-authorize ng isang permission"
+  },
+  "audit.actions.roles.unauthorize.label": {
+    "en": "633291edd4fb6eba",
+    "text": "Hindi na nag-a-authorize ng isang permission ang isang role"
+  },
+  "audit.actions.krb5.trust.add.label": {
+    "en": "35ee62b7c98a22a0",
+    "text": "May Kerberos trust na idinagdag"
+  },
+  "audit.actions.krb5.trust.update.label": {
+    "en": "91295a7233165143",
+    "text": "May Kerberos trust na binago"
+  },
+  "audit.actions.krb5.trust.enable.label": {
+    "en": "be6b3132d857d428",
+    "text": "May Kerberos trust na pinagana"
+  },
+  "audit.actions.krb5.trust.disable.label": {
+    "en": "689c9295e8a342c1",
+    "text": "May Kerberos trust na hindi pinagana"
+  },
+  "audit.actions.krb5.trust.rotate-key.label": {
+    "en": "cea8ab994f72f176",
+    "text": "Na-rotate ang key ng isang Kerberos trust"
+  },
+  "audit.actions.krb5.trust.remove.label": {
+    "en": "c7be95e7265a0f91",
+    "text": "May Kerberos trust na inalis"
+  },
+  "audit.actions.krb5.trust.pair.label": {
+    "en": "5aaa9caed768fb99",
+    "text": "Ipinares ang isang Kerberos trust sa isa pang trust realm"
+  },
+  "audit.actions.admin.authn-policy.save-named.label": {
+    "en": "ae73731a4c9b5201",
+    "text": "May named authentication policy na ginawa o pinalitan"
+  },
+  "audit.actions.admin.authn-policy.delete-named.label": {
+    "en": "20cf17485f5112f0",
+    "text": "May named authentication policy na binura"
+  },
+  "audit.actions.admin.service-account-policy.change.label": {
+    "en": "c43377ee4ee62d65",
+    "text": "May service account policy profile na binago"
+  },
+  "audit.actions.admin.passkey-policy.change.label": {
+    "en": "d6cd0159f9f4f42f",
+    "text": "May passkey policy profile na binago"
+  },
+  "audit.actions.admin.passkey-client.clear.label": {
+    "en": "caac9fcf2aacd596",
+    "text": "Muling inalok ang ML-DSA sa isang natutunang passkey client, o sa bawat isa"
+  },
+  "audit.actions.admin.attribute-policy.change.label": {
+    "en": "def95fa5be84d974",
+    "text": "May attribute policy profile na binago"
+  },
+  "audit.actions.admin.attribute-policy.define.label": {
+    "en": "efb3c94b0f679855",
+    "text": "May custom attribute na itinakda sa isang realm"
+  },
+  "audit.actions.admin.attribute-policy.update.label": {
+    "en": "2ac2f1f56a0abb78",
+    "text": "May custom attribute ng isang realm na binago"
+  },
+  "audit.actions.admin.attribute-policy.undefine.label": {
+    "en": "f86e0a469574ebc8",
+    "text": "May custom attribute ng isang realm na inalis"
+  },
+  "audit.actions.authn.session.registration.refused.label": {
+    "en": "be4013bf84068a75",
+    "text": "Tinanggihan ang pag-bind ng isang sign-on session sa key ng browser nito"
+  },
+  "audit.actions.authn.session.refresh.refused.label": {
+    "en": "9e63e887ac8bc909",
+    "text": "Tinanggihan ang pag-renew ng cookie ng isang device-bound session"
+  },
+  "audit.actions.account.disable.label": {
+    "en": "46bd2589fcc45fc9",
+    "text": "Hindi pinagana ang account ng isang tao"
+  },
+  "audit.actions.account.enable.label": {
+    "en": "8e93f6c58f12f275",
+    "text": "Pinagana ang account ng isang tao"
+  },
+  "audit.actions.account.dormant-delete.label": {
+    "en": "8156e95890dbbd27",
+    "text": "Binura ng opsyonal na job ang mga hindi aktibo at naka-disable na account"
+  },
+  "audit.actions.identity-assurance.evidence-expired.label": {
+    "en": "1d2bd59448933531",
+    "text": "Binura ang ebidensya ng beripikasyon ng pagkakakilanlan ng isang tao pagkatapos ng pagpapanatili nito"
+  },
+  "audit.actions.identity-assurance.evidence-retention.label": {
+    "en": "7c650ddb7328b0ab",
+    "text": "Tumakbo ang job ng pagpapanatili ng ebidensya ng beripikasyon ng pagkakakilanlan"
+  },
+  "audit.actions.enrollment.hostname.add.label": {
+    "en": "d87645d47198c4be",
+    "text": "May host name na nairehistro sa isang entry para sa certificate enrollment"
+  },
+  "audit.actions.enrollment.hostname.remove.label": {
+    "en": "6741b0eed245a1e4",
+    "text": "May host name na inalis sa isang entry para sa certificate enrollment"
+  },
+  "audit.actions.device.risk.label": {
+    "en": "229ae42804651e11",
+    "text": "Itinakda ang risk level ng isang nakarehistrong device"
+  },
+  "audit.actions.device.admin-requirement-armed.label": {
+    "en": "568d20fed7775fd3",
+    "text": "Kailangan na ngayon ng mga administrator ng realm ang compliant na nakarehistrong device"
+  },
+  "audit.actions.federation.create.label": {
+    "en": "d39349db65bbbeac",
+    "text": "May federation relationship na ginawa"
+  },
+  "audit.actions.federation.update.label": {
+    "en": "e42d4ad8c054a018",
+    "text": "May federation relationship na binago"
+  },
+  "audit.actions.federation.delete.label": {
+    "en": "a2446b9385d97441",
+    "text": "May federation relationship na binura"
+  },
+  "audit.actions.federation.encryption-key.label": {
+    "en": "f1edb957b2f0924b",
+    "text": "Nagbago ang mga encryption key ng isang federation relationship"
+  },
+  "audit.actions.federation.client-certificate.label": {
+    "en": "43510962ed549172",
+    "text": "Binigyan ng client certificate ang isang federation relationship"
+  },
+  "audit.actions.federation.refused.label": {
+    "en": "ec3bda0f9fafeef9",
+    "text": "Tinanggihan ang isang federated sign-in sa pamamagitan ng isang relationship"
+  },
+  "audit.actions.krb5.krbtgt.created.label": {
+    "en": "b7cafb8b01f4edf5",
+    "text": "Ginawa ang krbtgt key ng isang realm"
+  },
+  "audit.actions.krb5.krbtgt.rotated.label": {
+    "en": "44b713e96a2117cb",
+    "text": "Na-rotate ang krbtgt key ng isang realm"
+  },
+  "audit.actions.krb5.krbtgt.invalidated.label": {
+    "en": "eb890adb9a5d4927",
+    "text": "Pinalitan ang krbtgt key ng isang realm at pinawalang-bisa ang bawat mas luma"
+  },
+  "audit.actions.admin.krb5.krbtgt.created.label": {
+    "en": "094c69cb63255f7f",
+    "text": "Ginawa ng isang operator ang krbtgt key ng isang realm"
+  },
+  "audit.actions.admin.krb5.krbtgt.rotated.label": {
+    "en": "da65e2043c944e92",
+    "text": "Ni-rotate ng isang operator ang krbtgt key ng isang realm"
+  },
+  "audit.actions.admin.krb5.krbtgt.invalidated.label": {
+    "en": "3f717cdcd547e8fa",
+    "text": "Pinalitan ng isang operator ang krbtgt key ng isang realm at pinawalang-bisa ang bawat mas luma"
+  },
+  "audit.actions.ciba.approved.label": {
+    "en": "bf1e09c296b342d8",
+    "text": "Inaprubahan ng isang tao ang isang backchannel sign-in request"
+  },
+  "audit.actions.ciba.denied.label": {
+    "en": "ef1a7cf6cc1d03c9",
+    "text": "Tinanggihan ng isang tao ang isang backchannel sign-in request"
+  },
+  "audit.actions.oidfed.subordinate-suspended.label": {
+    "en": "6675877d77c0566f",
+    "text": "Sinuspinde ang isang OpenID Federation subordinate"
+  },
+  "audit.actions.oidfed.subordinate-reinstated.label": {
+    "en": "7986bb422295e58b",
+    "text": "Ibinalik ang isang OpenID Federation subordinate"
+  },
+  "audit.actions.oidfed.collection-crawled.label": {
+    "en": "7607eb6d5f234343",
+    "text": "Na-crawl ang isang OpenID Federation Entity Collection"
+  },
+  "audit.actions.portal.device.approve.label": {
+    "en": "b3f3ad8f3bef6764",
+    "text": "Inaprubahan ng isang tao ang isang device sign-in sa portal"
+  },
+  "audit.actions.portal.device.deny.label": {
+    "en": "b6ec1ec11487f09e",
+    "text": "Tinanggihan ng isang tao ang isang device sign-in sa portal"
+  },
+  "audit.actions.portal.device.prove.label": {
+    "en": "18f9f5e553c02d46",
+    "text": "Pinatunayan ng isang tao ang key ng isang device sa portal"
+  },
+  "audit.actions.portal.device.link.label": {
+    "en": "981a3df836380a9f",
+    "text": "Ini-link ng isang tao ang isang device sa isang passkey sa portal"
+  },
+  "audit.actions.portal.vc.view.label": {
+    "en": "5bf708d5ba3e1335",
+    "text": "Tinanggihan ang pagtingin sa mga credential na maaaring ialok sa isang tao"
+  },
+  "audit.actions.risk.dataset.import.label": {
+    "en": "a6752612f66f4e39",
+    "text": "May risk dataset na na-import"
+  },
+  "audit.actions.risk.dataset.activate.label": {
+    "en": "91fef9a13928d970",
+    "text": "Ginawang aktibo ang isang bersyon ng isang risk dataset"
+  },
+  "audit.actions.risk.dataset.delete.label": {
+    "en": "160c256ebf676ac4",
+    "text": "Binura ang isang bersyon ng isang risk dataset"
+  },
+  "audit.actions.ssf.signals.replace-stream.label": {
+    "en": "34f7435fe1e7831e",
+    "text": "Pinalitan ang Shared Signals stream ng isang partner"
+  },
+  "audit.actions.ssf.signals.read-status.label": {
+    "en": "8836857266e386f3",
+    "text": "Binasa ang status ng Shared Signals stream ng isang partner"
+  },
+  "audit.actions.xacml.pep.listener.set.label": {
+    "en": "e6d3d068edd0c700",
+    "text": "Itinakda ang isang listener ng isang remote PEP"
+  },
+  "audit.actions.xacml.pep.listener.remove.label": {
+    "en": "22371f2d5a219bd9",
+    "text": "Inalis ang isang listener ng isang remote PEP"
+  },
+  "audit.actions.xacml.pep.listener.renew.label": {
+    "en": "e2fadf6c2e12e48a",
+    "text": "Hiningan ang isang remote PEP ng bagong certificate para sa isang listener"
+  },
+  "audit.actions.xacml.pep.listener.environment.label": {
+    "en": "bbc3fa7f73024a89",
+    "text": "Itinakda ang tuning ng isang environment listener ng isang remote PEP"
+  },
+  "audit.actions.xacml.pep.settings.set.label": {
+    "en": "67e23ea4e64903a9",
+    "text": "Itinakda ang mga managed setting ng isang remote PEP"
+  },
+  "audit.actions.xacml.pep.settings.clear.label": {
+    "en": "e3d844d8e92ded2e",
+    "text": "Binura ang mga managed setting ng isang remote PEP"
+  },
+  "audit.actions.xacml.pep.cluster.listener.set.label": {
+    "en": "5b7e185e98dfd54a",
+    "text": "Itinakda ang isang listener ng isang remote PEP cluster"
+  },
+  "audit.actions.xacml.pep.cluster.listener.remove.label": {
+    "en": "7b2dcfb3707fb0ab",
+    "text": "Inalis ang isang listener ng isang remote PEP cluster"
+  },
+  "audit.actions.xacml.pep.cluster.listener.renew.label": {
+    "en": "0516e0cae2b0cffd",
+    "text": "Hiningan ang isang remote PEP cluster ng bagong certificate para sa isang listener"
+  },
+  "audit.actions.xacml.pep.cluster.listener.environment.label": {
+    "en": "54c7af5c001fd2d3",
+    "text": "Itinakda ang tuning ng isang environment listener ng isang remote PEP cluster"
+  },
+  "audit.actions.xacml.pep.cluster.settings.set.label": {
+    "en": "fddab35861f79541",
+    "text": "Itinakda ang mga managed setting ng isang remote PEP cluster"
+  },
+  "audit.actions.xacml.pep.cluster.settings.clear.label": {
+    "en": "cfb6935d3e45461e",
+    "text": "Binura ang mga managed setting ng isang remote PEP cluster"
+  },
+  "audit.actions.xacml.pep.cluster.proxy.set.label": {
+    "en": "0990d52a28561ed0",
+    "text": "Itinakda ang reverse-proxy configuration ng isang remote PEP cluster"
+  },
+  "audit.actions.xacml.pep.cluster.proxy.clear.label": {
+    "en": "c2812e5d21fb6dd4",
+    "text": "Inalis ang reverse-proxy configuration ng isang remote PEP cluster"
+  },
+  "audit.actions.transaction.created.label": {
+    "en": "a6d346814f0a2379",
+    "text": "Nilikha ang isang identifikador ng transaksyon"
+  },
+  "audit.actions.transaction.redeemed.label": {
+    "en": "e2756b0111041f81",
+    "text": "Na-redeem ang isang identifikador ng transaksyon"
+  },
+  "audit.actions.transaction.completed.label": {
+    "en": "a6c39d5795ae818c",
+    "text": "Natapos ang isang na-redeem na transaksyon"
+  },
+  "audit.actions.transaction.failed.label": {
+    "en": "00bcc0360ae1bae8",
+    "text": "Nabigo ang isang na-redeem na transaksyon"
+  },
+  "audit.actions.transaction.revoked.label": {
+    "en": "d3e0aeb921902d4d",
+    "text": "Binawi ang isang identifikador ng transaksyon bago ito magamit"
+  },
+  "audit.actions.transaction.replay.label": {
+    "en": "4287ea47258cdade",
+    "text": "Iniharap muli ang isang identifikador ng transaksyon pagkatapos itong magamit"
+  },
+  "audit.actions.transaction.context.label": {
+    "en": "44450eea8676642f",
+    "text": "Iniharap ang isang identifikador ng transaksyon para sa ibang operasyon"
+  },
+  "audit.actions.transaction.unavailable.label": {
+    "en": "a65b3fe92c594971",
+    "text": "Hindi matanong ang rehistro ng mga transaksyon"
+  },
+  "audit.actions.transaction.missing.label": {
+    "en": "63f3d919cd60c5dd",
+    "text": "Tumakbo ang minarkahang operasyon nang walang identifier ng transaksyon"
+  },
+  "audit.actions.transaction.unknown.label": {
+    "en": "32410ca15f21b118",
+    "text": "Iniharap ang identifier ng transaksyon na wala sa registry"
+  },
+  "audit.actions.transaction.expired.label": {
+    "en": "24305b365fe7cdaf",
+    "text": "Lumampas sa buhay ang mga inilabas na identifikador ng transaksyon"
+  },
+  "audit.actions.transaction.retired.label": {
+    "en": "e317ed536519e341",
+    "text": "Inalis ang mga nakabinbing pag-redeem ng transaksyon"
   }
 }

@@ -157,6 +157,7 @@ import path = require('path');
 import admin = require('./admin');
 import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
+import CloudMetadata = require('../common/cloud_metadata');
 import InstanceSlot = require('../common/instance_slot');
 import nodeSnapshots = require('../cluster/node_snapshots');
 // A leaf requiring only node's `v8` and `vm` (#611): the front process's own
@@ -168,9 +169,8 @@ import HeapCollector = require('../common/heap_collector');
 import serverProse = require('../common/server_prose');
 // The page's renderer (#446): a `web_` module, loadable in a browser.
 import NodeHealthPage = require('./web_node_health');
+import HttpStatus = require('../common/http_status');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 /**
@@ -180,21 +180,22 @@ const PAGE = '/admin/node-health';
 
 // How long the page waits for the request workers, and for each request to
 // the ECS task metadata endpoint.
-const ASK_WORKERS_MS = 1000;
+import AdminUiProperties = require('./properties');
+const ASK_WORKERS_MS = AdminUiProperties.ASK_WORKERS_MS;
 // How long the debugger's api child is waited for.
-const ASK_CHILDREN_MS = 500;
+const ASK_CHILDREN_MS = AdminUiProperties.ASK_CHILDREN_MS;
 // How long a garbage collection in the worker threads is waited for (#611):
 // a full collection of a large heap takes longer than a status answer, and
 // a thread still collecting at the bound is listed as not having answered.
-const ASK_GC_MS = 10000;
+const ASK_GC_MS = AdminUiProperties.ASK_GC_MS;
 // The one action of `POST /admin-api/node-health/{action}` (#611).
 const COLLECT_ACTION = 'collect-garbage';
-const ECS_TIMEOUT_MS = 1000;
+const ECS_TIMEOUT_MS = AdminUiProperties.ECS_TIMEOUT_MS;
 // The interval between two CPU samples taken for one page, and the ages
 // between which a kept sample is used instead.
-const SAMPLE_MS = 500;
-const MIN_WINDOW_US = 250 * 1000;
-const MAX_WINDOW_US = 60 * 1000 * 1000;
+const SAMPLE_MS = AdminUiProperties.SAMPLE_MS;
+const MIN_WINDOW_US = AdminUiProperties.MIN_WINDOW_US;
+const MAX_WINDOW_US = AdminUiProperties.MAX_WINDOW_US;
 
 const MIB = 1024 * 1024;
 
@@ -494,7 +495,10 @@ class NodeHealthAdmin {
         Promise<any> {
         log.debug("Entering fetchJson().");
         log.debug("Leaving fetchJson().");
-        return fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+        // No redirect is followed (#2403): the task metadata endpoint
+        // answers itself, and a redirect would send this read elsewhere.
+        return fetch(url, { signal: AbortSignal.timeout(timeoutMs),
+                            redirect: 'error' })
           .then(function (r: any): any {
             if (!r.ok) {
               throw new Error('it answered HTTP ' + r.status);
@@ -1417,8 +1421,17 @@ class NodeHealthAdmin {
       return { available: false,
                unavailableText: say('ecsNotSet') };
     }
+    // The agent's own address and nothing else link-local (#2481,
+    // `CloudMetadata.ecsTaskEndpoint()`): a refused address is said on the
+    // page as an endpoint that did not answer, and recorded as
+    // STS-CORE-0189 rather than STS-CORE-0125.
+    const endpoint = CloudMetadata.ecsTaskEndpoint(base);
     const ask = function (suffix: string): Promise<Json> {
       log.debug("Entering ask(). " + (suffix || '/'));
+      if (!endpoint.ok) {
+        log.debug("Leaving ask(). Refused.");
+        return Promise.resolve({ body: null, why: endpoint.why });
+      }
       log.debug("Leaving ask().");
       return fetchJson(base + suffix, ECS_TIMEOUT_MS).then(
         function (body: Json): Json {
@@ -1439,7 +1452,8 @@ class NodeHealthAdmin {
       return !one.body;
     });
     if (failed.length && !self.ecsFailing) {
-      log.warn(errorCodes.tag('STS-CORE-0125') + 'The ECS task metadata ' +
+      log.warn(errorCodes.tag(endpoint.ok ? 'STS-CORE-0125' :
+                              'STS-CORE-0189') + 'The ECS task metadata ' +
                'endpoint did not answer Monitoring → Node Health: ' +
                failed.map(function (one: Json): string {
                  return one.why;
@@ -1714,7 +1728,8 @@ class NodeHealthAdmin {
     const action = String((body && body.action) || '');
     if (action !== COLLECT_ACTION) {
       log.debug("Leaving NodeHealthAdmin.collectGarbage(). Unknown action.");
-      return { ok: false, status: 400, errorCode: 'STS-CORE-0160',
+      return { ok: false, status: HttpStatus.BAD_REQUEST, errorCode:
+        'STS-CORE-0160',
                errors: ['Unknown action "' + action + '". There is one: ' +
                         COLLECT_ACTION + '.'] };
     }
@@ -1723,7 +1738,8 @@ class NodeHealthAdmin {
     const target = given || 'all';
     if (target !== 'all' && target !== 'front' && !/^\d+$/.test(target)) {
       log.debug("Leaving NodeHealthAdmin.collectGarbage(). Bad target.");
-      return { ok: false, status: 400, errorCode: 'STS-CORE-0160',
+      return { ok: false, status: HttpStatus.BAD_REQUEST, errorCode:
+        'STS-CORE-0160',
                errors: ['The target "' + target + '" is none of all, ' +
                         'front or a worker thread\'s threadId.'] };
     }
@@ -1747,7 +1763,8 @@ class NodeHealthAdmin {
     };
     if (/^\d+$/.test(target) && threadIds.indexOf(target) < 0) {
       log.debug("Leaving NodeHealthAdmin.collectGarbage(). No such thread.");
-      return { ok: false, status: 404, errorCode: 'STS-CORE-0160',
+      return { ok: false, status: HttpStatus.NOT_FOUND, errorCode:
+        'STS-CORE-0160',
                errors: ['This node has no ready worker thread ' + target +
                         '; it has ' + (threadIds.length
                           ? threadIds.join(', ') : 'none') + '.'],
@@ -1839,7 +1856,8 @@ class NodeHealthAdmin {
               collected.length + " collected.");
     return {
       ok: !frontFailedAlone,
-      status: frontFailedAlone ? 500 : 200,
+      status: frontFailedAlone ? HttpStatus.INTERNAL_SERVER_ERROR :
+        HttpStatus.OK,
       errorCode: code || undefined,
       errors: frontFailedAlone ? [String(failed[0].error)] : undefined,
       generatedAt: new Date(now()).toISOString(),
@@ -1855,21 +1873,10 @@ class NodeHealthAdmin {
     };
   }
 
-  // DRAWN BY `web_node_health.ts` (#446): this page is converted for the
-  // static console, and its renderer is a module a browser can load. Until the
-  // cutover this process still draws it, handing the renderer the view passed
-  // THROUGH JSON, so it is held to what the API's caller receives.
-  private clusterHtml(json: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering NodeHealthAdmin.clusterHtml().");
-    const drawn = NodeHealthPage.render(JSON.parse(JSON.stringify(json)));
-    log.debug("Leaving NodeHealthAdmin.clusterHtml().");
-    return drawn;
-  }
-
-  // ONE NODE'S SECTIONS, by the same renderer and through the same round
-  // trip. Kept because `tests/node_health_page.js` draws a single node's view
-  // with it; the page itself goes through `clusterHtml()` above.
+  // ONE NODE'S SECTIONS, by `web_node_health.ts`'s renderer, handed the view
+  // passed THROUGH JSON. Kept because `tests/node_health_page.js` draws a
+  // single node's view with it.
+  // oxlint-disable-next-line no-unused-private-class-members -- a test calls it
   private html(json: Json): string {
     const { log } = this.deps;
     log.debug("Entering NodeHealthAdmin.html().");
@@ -1881,10 +1888,10 @@ class NodeHealthAdmin {
   /**
    * Registers `GET /admin/node-health`.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function }): void {
-    const { log, admin, errorCodes } = this.deps;
+  registerRoutes(_app: { get: Function }): void {
+    const { log } = this.deps;
     const self = this;
     log.debug("Entering NodeHealthAdmin.registerRoutes().");
     // THIS NODE'S VIEW FOR THE OTHER NODES (#332): the job that writes it

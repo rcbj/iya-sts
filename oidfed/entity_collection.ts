@@ -53,8 +53,10 @@
 //     `oidfed.maxChainDepth` levels down, and an entity already seen is not
 //     seen again (a list that names an ancestor loops nowhere).
 //   * **EVERY FETCH IS `fetchPublished()`**: https with the certificate
-//     verified, no redirect, a body cap and a timeout, and in product mode no
-//     internal address.
+//     verified, no redirect, a body cap and a timeout. In product a private
+//     address is dialled and pinned when security.outboundAllowedHosts
+//     admits it, and a literal public IP or cloud metadata address is
+//     refused.
 //   * **NOTHING ANONYMOUS STARTS IT.** The endpoint answers from what a crawl
 //     found; a crawl is the `oidfed.collection-crawl` job or an
 //     administrator's act (Crawl now on `/admin/oidfed`,
@@ -109,6 +111,7 @@ import InstanceSlot = require('../common/instance_slot');
 import EntityStatement = require('./entity_statement');
 import OidfedStore = require('./oidfed_store');
 import PagePointer = require('./page_pointer');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type Req = any;
@@ -133,8 +136,9 @@ const DISPLAY_FALLBACK: Record<string, string> = {
   oauth_resource: 'resource_name'
 };
 // The most problems a crawl keeps, and the most marks one entity carries.
-const MAX_PROBLEMS = 50;
-const MAX_MARKS = 20;
+import OidfedProperties = require('./properties');
+const MAX_PROBLEMS = OidfedProperties.MAX_PROBLEMS;
+const MAX_MARKS = OidfedProperties.MAX_MARKS;
 
 // Local collections this process made, per realm, keyed by the Entity
 // Identifier they were made for. A CACHE: re-derivable, unpersisted.
@@ -351,14 +355,16 @@ class EntityCollection {
       });
     };
     if (node.self) {
-      const ids = idsOf(await entity.subordinateFacts(req));
+      // Identifiers only, so no realm is described (`oidfed.ts`'s
+      // `subordinateFacts()` says what describing one costs).
+      const ids = idsOf(await entity.subordinateFacts(req, false));
       log.debug("Leaving EntityCollection.childrenOf(). This realm's.");
       return { ids: ids };
     }
     const local = entity.localRealmOf(node.id, req);
     if (local) {
       const facts = await entity.inRealm(local, req, function (r: Req) {
-        return entity.subordinateFacts(r);
+        return entity.subordinateFacts(r, false);
       });
       log.debug("Leaving EntityCollection.childrenOf(). A realm's.");
       return { ids: idsOf(facts) };
@@ -584,7 +590,7 @@ class EntityCollection {
    * @returns the reason, or '' when it can run
    */
   jobOff(): string {
-    const { log, config } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering EntityCollection.jobOff().");
     // A realm whose OpenID Federation endpoints are advertised on a custom
     // listener (#99, #472) has an Entity Identifier without one.
@@ -838,13 +844,14 @@ class EntityCollection {
     if (anchors.length > 1) {
       log.debug("Leaving EntityCollection.answer(). Two anchors.");
       return this.refuse('STS-OIDFED-0060', 'trust_anchor names one Trust ' +
-                         'Anchor.', 'invalid_request', 400);
+                         'Anchor.', 'invalid_request', HttpStatus.BAD_REQUEST);
     }
     if (anchors.length && anchors[0] !== selfId) {
       log.debug("Leaving EntityCollection.answer(). Another anchor.");
       return this.refuse('STS-OIDFED-0062', 'this entity collects only the ' +
                          'entities beneath itself; trust_anchor may name ' +
-                         selfId + ' alone.', 'invalid_trust_anchor', 404);
+                         selfId + ' alone.', 'invalid_trust_anchor',
+                           HttpStatus.NOT_FOUND);
     }
     const cap = Math.max(1, Number(config.value('oidfed.listPageMax')));
     const limits = values(p.limit);
@@ -852,7 +859,7 @@ class EntityCollection {
         (limits.length && !/^[1-9][0-9]{0,8}$/.test(limits[0]))) {
       log.debug("Leaving EntityCollection.answer(). A bad limit.");
       return this.refuse('STS-OIDFED-0060', 'limit is a positive integer.',
-                         'invalid_request', 400);
+                         'invalid_request', HttpStatus.BAD_REQUEST);
     }
     const limit = limits.length ? Math.min(cap, Number(limits[0])) : cap;
     const entityClaims = values(p.entity_claims);
@@ -866,13 +873,14 @@ class EntityCollection {
       log.debug("Leaving EntityCollection.answer(). Unsupported claims.");
       return this.refuse('STS-OIDFED-0061', 'this entity does not support ' +
                          'the claim' + (unknown.length > 1 ? 's ' : ' ') +
-                         unknown.join(', ') + '.', 'unsupported_claim', 400);
+                         unknown.join(', ') + '.', 'unsupported_claim',
+                           HttpStatus.BAD_REQUEST);
     }
     const queries = values(p.query);
     if (queries.length > 1) {
       log.debug("Leaving EntityCollection.answer(). Two queries.");
       return this.refuse('STS-OIDFED-0060', 'query is given once.',
-                         'invalid_request', 400);
+                         'invalid_request', HttpStatus.BAD_REQUEST);
     }
     const types = values(p.entity_type);
     const markTypes = values(p.trust_mark_type);
@@ -903,7 +911,7 @@ class EntityCollection {
       log.debug("Leaving EntityCollection.answer(). Unknown pointer.");
       return this.refuse('STS-OIDFED-0059', 'from is not, or no longer, a ' +
                          'pointer this entity returned as next.',
-                         'page_not_found', 404);
+                         'page_not_found', HttpStatus.NOT_FOUND);
     }
     const self = this;
     const body: Json = {

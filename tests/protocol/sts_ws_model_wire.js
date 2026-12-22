@@ -50,8 +50,10 @@ const fs = require("fs");
 const path = require("path");
 const K = require("./oauth_wire_kit.js").kit("sts_ws_model_wire");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
+const wireRandom = require("./wire_random.js");
 const SNAPSHOT = process.env.WS_WIRE_SNAPSHOT ||
   path.join(__dirname, "..", "ws_model_wire.snapshot.json");
 const UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +
@@ -212,12 +214,14 @@ function usernameToken(user, pass) {
 }
 
 // ------------------------------------------------------ the error code
-async function newestSeq() {
-  log.debug("Entering newestSeq().");
+async function newestAt() {
+  log.debug("Entering newestAt().");
   const r = await K.send(K.rb(REALM) + "/admin-api/audit?per=1&action=" +
                          "protocol.call");
-  log.debug("Leaving newestSeq().");
-  return Number((r.json || {}).newestSeq || 0);
+  log.debug("Leaving newestAt().");
+  // BY TIME (#465): `seq` is not one order across processes, so a row a
+  // request worker numbered from a lower block would be missed.
+  return Number((((r.json || {}).events || [])[0] || {}).at || 0);
 }
 
 // The code of the protocol.call row a step added, '' when it added none.
@@ -229,7 +233,7 @@ async function codeSince(before, target) {
     const r = await K.send(K.rb(REALM) + "/admin-api/audit?per=5&action=" +
                            "protocol.call");
     const rows = ((r.json || {}).events || []).filter(function (one) {
-      return Number(one.seq || 0) > before &&
+      return Number(one.at || 0) > before &&
              String(one.target || one.summary || "").indexOf(pathOnly) >= 0;
     });
     if (rows.length) {
@@ -275,6 +279,11 @@ function normalise(wire) {
   const opaque = new RegExp("(<(?:[A-Za-z0-9]+:)?(?:" + OPAQUE.join("|") +
                             ")(?:\\s[^>]*)?>)[^<]*(</)", "g");
   const PATTERNS = [
+    // A PAGE'S SCRIPTS BY HASH AND NONCE (#2402): the nonce differs per
+    // response and the hash per build; tests/script_integrity.js checks
+    // both, so here each is a placeholder.
+    ["scripts", /'nonce-[A-Za-z0-9_-]+'( 'sha384-[A-Za-z0-9+/=]+')+/g],
+    ["sri", /integrity=\\"sha384-[A-Za-z0-9+/=]+\\" nonce=\\"[A-Za-z0-9_-]+\\"/g],
     ["footer", /<footer class=\\"sts-footer\\".*?<\/footer>/g],
     ["footercss", /body:has\(>\.sts-footer\).*?\.sts-footer-social\{gap:18px\}\}/g],
     ["pem", /-----BEGIN [A-Z ]+-----[\s\S]*?-----END [A-Z ]+-----(\\n)?/g],
@@ -359,6 +368,14 @@ function firstDifference(a, b, where) {
     log.debug("Leaving firstDifference(). Equal.");
     return null;
   }
+  // A RECORDED `<random>` ACCEPTS ANY RANDOM VALUE IN ITS PLACE (#2654):
+  // a value the `random` pattern missed this run is not a difference.
+  if (wireRandom.matches(a, b)) {
+    log.info("A recorded <random> at " + where + " held a value the " +
+             "`random` pattern did not mask; it wants a name in normalise().");
+    log.debug("Leaving firstDifference(). A recorded random value.");
+    return null;
+  }
   if (a && b && typeof a === "object" && typeof b === "object") {
     const keys = Array.from(new Set(Object.keys(a).concat(Object.keys(b))));
     for (let i = 0; i < keys.length; i++) {
@@ -368,6 +385,12 @@ function firstDifference(a, b, where) {
         log.debug("Leaving firstDifference().");
         return inner;
       }
+    }
+    // Every member matched, some through a recorded `<random>`: equal,
+    // unless the members are in another order, which is still reported.
+    if (JSON.stringify(Object.keys(a)) === JSON.stringify(Object.keys(b))) {
+      log.debug("Leaving firstDifference(). Equal member by member.");
+      return null;
     }
   }
   if (typeof a === "string" && typeof b === "string") {
@@ -475,7 +498,7 @@ async function secondFactor() {
                                                       null,
                                                       { password: PASSWORD });
   let r = await portal.act("/portal/mfa", { action: "start" });
-  assert.ok(r.status === 200 && r.json && r.json.ok, K.shown(r));
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok, K.shown(r));
   const page = await portal.page("/portal/mfa");
   const secret = String(((page.json && page.json.setup) || {}).grouped || "")
     .replace(/\s+/g, "");
@@ -483,13 +506,13 @@ async function secondFactor() {
   TOTP = { secret: secret, used: -1 };
   r = await portal.act("/portal/mfa", { action: "confirm",
                                         code: await freshCode() });
-  assert.ok(r.status === 200 && r.json && r.json.ok, K.shown(r));
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok, K.shown(r));
   const made = await portal.act("/portal/app-passwords", { action: "create",
     name: "ws_model_wire", door_wstrust: "on" });
   const password = (made.json && (made.json.password ||
     ((made.json.view || {}).fresh || {}).password ||
     (made.json.made || {}).password)) || "";
-  assert.ok(made.status === 200 && password, "no app password: " +
+  assert.ok(made.status === HttpStatus.OK && password, "no app password: " +
             JSON.stringify(made.json || made).slice(0, 400));
   await K.unset(REALM, "authn.allowOptionalSecondFactor");
   log.debug("Leaving secondFactor().");
@@ -545,7 +568,8 @@ async function agree() {
   const b = LAST_BROWSER;
   const r = await b.go(K.rb(REALM) + "/wsfed?" + new URLSearchParams({
     wa: "wsignin1.0", wtrealm: RP }).toString());
-  assert.ok((r.status === 302 || r.status === 303) &&
+  assert.ok((r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
             /\/oauth2\/consent/.test(r.location), "no consent asked: " +
             K.shown(r));
   await K.consent(b, new URL(r.location, K.base).toString());
@@ -559,7 +583,7 @@ async function conversation(secret) {
   const step = async function (name, method, target, cookie, body,
                                contentType) {
     log.debug("Entering step(). " + name);
-    const before = await newestSeq();
+    const before = await newestAt();
     const r = await request(method, target, cookie, body, contentType);
     const code = await codeSince(before, target);
     wire.push({ mode: MODE, step: name, method: method,

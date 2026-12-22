@@ -21,8 +21,6 @@
 
 import kit = require('../admin-ui/web_kit');
 
-type Json = any;
-
 /**
  * Draws Sessions from the answer of `GET /admin-api/sessions`: every live
  * session in every protocol family, filtered and paged, with the controls that
@@ -152,12 +150,15 @@ class SessionsPage {
 
       // A TAB PER LIST (2026-10-12): the lead, the tiles and the kinds are
       // Metadata (`WebPages.protocolTabs()`).
+      // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): each tab's
+      // heading stays at the top level, its content one frame.
       '<h2 data-tab="live">' + t.html('consoleSessions.hLive') + '</h2>' +
       // No `page` input in this form, and that is the point: changing the
       // filter or the page size sends the reader back to page 1. Carrying the
       // old page number over would land somebody on page 6 of a two-page
       // result.
-      '<form method="get" action="/admin/sessions"><div class="formrow">' +
+      kit.frame('<form method="get" action="/admin/sessions">' +
+        '<div class="formrow">' +
         '<label for="q">' + t.html('consoleSessions.search') + '</label>' +
         '<input type="text" id="q" name="q" size="28" value="' +
         kit.esc((json.filter.q || '')) +
@@ -187,7 +188,7 @@ class SessionsPage {
             first: paging.firstRow, last: paging.lastRow,
             page: paging.page, pages: paging.pages })
         : '') +
-      t.html('consoleSessions.liveInTotal', { held: json.held })) +
+      t.html('consoleSessions.liveInTotal', { held: json.held }))) +
 
       // ---------------------------------------------------------------------
       // THE UNAUTHENTICATED SESSIONS (2026-09-05).
@@ -205,7 +206,7 @@ class SessionsPage {
       '<h2 data-tab="unauthenticated">' +
       t.html('consoleSessions.hUnauthenticated') + '</h2>' +
 
-      kit.note(t.html('consoleSessions.unauthLead')) +
+      kit.frame(kit.note(t.html('consoleSessions.unauthLead')) +
 
       kit.note(t.html('consoleSessions.rolesBefore') + '<a ' +
       'href="/admin/roles">' + t.html('consoleSessions.rolesLink') + '</a>' +
@@ -240,7 +241,7 @@ class SessionsPage {
           }).join('') + '</table>' + anonNav.foot +
           kit.note(t.html('consoleSessions.unauthCount', {
             n: json.unauthenticatedHeld, held: json.held }))
-        : kit.note(t.html('consoleSessions.unauthNone'))) +
+        : kit.note(t.html('consoleSessions.unauthNone')))) +
 
       SessionsPage.accountChoicesSection(t, json.accountChoices) +
 
@@ -392,15 +393,17 @@ class SessionsPage {
     if (!choices || (!choices.enabled && !any)) {
       return '';
     }
+    // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the tab's
+    // heading stays at the top level, its content one frame.
     return '<h2 data-tab="accounts">' + t.html('consoleSessions.hAccounts') +
       '</h2>' +
-      kit.note(t.html('consoleSessions.accountsLead')) +
+      kit.frame(kit.note(t.html('consoleSessions.accountsLead')) +
       (choices.enabled ? ''
                        : kit.warn(t.html('consoleSessions.accountsOff'))) +
       '<div class="tiles">' + kinds.map(function (kind) {
         return kit.tile(Number(c[kind]) || 0, labels[kind]);
       }).join('') + '</div>' +
-      kit.note(t.html('consoleSessions.accountsNote'));
+      kit.note(t.html('consoleSessions.accountsNote')));
   }
 
   // WHAT CAME OUT OF THIS SESSION, as a link into /admin/tokens.
@@ -414,7 +417,8 @@ class SessionsPage {
   /**
    * Draws where to find what a session issued.
    *
-   * A browser session links to its tokens, a Kerberos row to the ticket
+   * A browser session links to its tokens and to every audit row
+   * recorded while it was held. A Kerberos row links to the ticket
    * table, and an LDAP connection to nothing.
    *
    * @param t - the page's translator (#539)
@@ -423,10 +427,17 @@ class SessionsPage {
    */
   static sessionCredentialsCell(t, row) {
     if (row.family === 'session') {
-      return '<td><a href="' + kit.esc('/admin/tokens' +
-        kit.queryWith({ session: row.sessionId }, {})) +
+      // THE SAME SESSION ON BOTH DOORS (#1332). Tokens already filtered
+      // by this sid; the audit log filters `detail.sessionId` the same
+      // way. The fragment keeps the filtered log on the events tab.
+      const query = kit.queryWith({ session: row.sessionId }, {});
+      return '<td><a href="' + kit.esc('/admin/tokens' + query) +
         '" title="' + kit.esc(t.text('consoleSessions.issuedOnItTitle')) +
-        '">' + t.html('consoleSessions.issuedOnIt') + '</a></td>';
+        '">' + t.html('consoleSessions.issuedOnIt') + '</a>' +
+        ' · <a href="' + kit.esc('/admin/audit' + query +
+        '#audit-tab-events') + '" title="' +
+        kit.esc(t.text('consoleSessions.auditRowsTitle')) + '">' +
+        t.html('consoleSessions.auditRows') + '</a></td>';
     }
     if (row.family === 'krb5') {
       return '<td><a href="' + kit.esc('/admin/tokens' +

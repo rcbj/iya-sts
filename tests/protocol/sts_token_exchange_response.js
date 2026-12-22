@@ -36,11 +36,16 @@
 // OWNED HERE (local: true): the response is this repository's own.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const registry = require("./sts_applications.js");
+const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -110,7 +115,7 @@ async function call(method, target, body, headers) {
 async function ok(target, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", target, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -147,7 +152,7 @@ async function aliceToken() {
     code: granted.code, redirect_uri: REDIRECT,
     code_verifier: granted.verifier, client_id: CLIENT,
     client_secret: SECRET });
-  assert.strictEqual(r.status, 200, "Alice's code redeemed: " +
+  assert.strictEqual(r.status, HttpStatus.OK, "Alice's code redeemed: " +
                      r.text.slice(0, 400));
   const claims = claimsOf(r.json.access_token);
   assert.deepStrictEqual(String(claims.scope || "").split(" ").sort(),
@@ -171,7 +176,8 @@ function exchange(subjectToken, extra) {
 // The members every answer here must have right, whatever the scope.
 function assertIssued(r, what) {
   log.debug("Entering assertIssued().");
-  assert.strictEqual(r.status, 200, what + ": " + r.text.slice(0, 400));
+  assert.strictEqual(r.status, HttpStatus.OK, what + ": " + r.text.slice(0,
+    400));
   assert.strictEqual(r.json.issued_token_type, ACCESS, r.text.slice(0, 400));
   assert.ok(r.json.access_token, r.text.slice(0, 400));
   assert.ok(/^(Bearer|DPoP)$/.test(r.json.token_type), r.text.slice(0, 400));
@@ -195,7 +201,7 @@ async function exchanges() {
     assert.ok(!r.json.id_token, "no id_token: " + r.text.slice(0, 400));
     const claims = claimsOf(r.json.access_token);
     assert.ok(!("scope" in claims), JSON.stringify(claims));
-    assert.ok([].concat(claims.aud).indexOf(API_URL) >= 0,
+    assert.ok(urls.holds(claims.aud, API_URL),
               JSON.stringify(claims.aud));
   });
 
@@ -233,13 +239,21 @@ async function test() {
              name: "Token exchange responses" }, "created the realm");
   // The realm's attribute policy (#396) requires givenName, sn and mail of
   // every person in product mode.
+  // THE PASSWORD IS ALICE'S OWN (#2160): a typed one is temporary in
+  // product, so she is made with a temporary one and chooses PASSWORD at
+  // the sign-in screen (`own_password.js`; in development it is set).
   await ok(realmApi + "/users/create",
            { username: ALICE, invent: false, credential: "password",
-             password: PASSWORD,
+             password: ownPassword.temporaryFor(PASSWORD),
              attributes: { cn: "Exchange " + ALICE, givenName: "Exchange",
                            sn: "Alice",
                            mail: ALICE + "@" + REALM + ".example.net" } },
            "created " + ALICE);
+  await ownPassword.ownPassword(realmBase, ALICE, PASSWORD,
+    function (who, value) {
+      return call("POST", realmApi + "/users/set-password",
+                  { user: who, password: value });
+    });
   await ok(realmApi + "/applications/create", { identifier: API,
     protocols: ["oauth2"],
     fields: { oauthClientId: [API], oauthClientSecret: SECRET,

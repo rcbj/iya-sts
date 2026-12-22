@@ -21,7 +21,8 @@
 //      not know.
 //   B. EVERY SIGNER NAMES A USE CASE. A scan of the source for every call that
 //      signs a JWS — `signJwt`, `signJwtAs`, `signJwtAsAsync`, `.signJws`,
-//      `.signJwsAsync`, `signPublishedDocument` — outside the primitive itself.
+//      `.signJwsAsync`, `signPublishedDocument`, and their off-the-loop
+//      twins — outside the primitive itself.
 //      Each must name one or carry `// certificate-header: none — <why>`. This
 //      is what makes "anywhere a certified key signs" a property of the build
 //      rather than of a reviewer's memory, and it is the only section that
@@ -61,6 +62,7 @@ const childProcess = require('child_process');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'jose_certificate_header',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -83,8 +85,11 @@ const SKIP_FILES = ['common/crypto.js', 'admin-ui/console.bundle.js',
                     'authn/authn-spa.js'];
 
 // `signJwtAsync` since #820 (2026-10-21): the access, refresh and ID tokens a
-// caller can wait for are signed on libuv's thread pool.
-const SIGNING_CALL = /(?:\bsignJwt|\bsignJwtAs|\bsignJwtAsync|\bsignJwtAsAsync|\.signJws|\.signJwsAsync|\bsignPublishedDocument)\(/g;
+// caller can wait for are signed on libuv's thread pool. The `…OffLoop` and
+// `signPublishedDocumentAsync` doors since #1955's P8 follow-up (2026-11-23):
+// a realm key in the HSM signs off the event loop through them, so they sign
+// what the synchronous doors signed and name a use case the same way.
+const SIGNING_CALL = /(?:\bsignJwt|\bsignJwtAs|\bsignJwtAsync|\bsignJwtAsAsync|\bsignJwtOffLoop|\bsignJwtAsOffLoop|\.signJws|\.signJwsAsync|\.signJwsOffLoop|\bsignPublishedDocument|\bsignPublishedDocumentAsync)\(/g;
 
 // A TOKEN'S SIGNING PLAN (#820, 2026-10-21): `accessTokenUnsigned()` and
 // `refreshTokenPlan()` build the payload and the signing options together,
@@ -166,6 +171,21 @@ function scanSigners() {
         continue;
       }
       const statement = statementFrom(text, match.index);
+      // A METHOD DEFINITION is not a call either (2026-11-23): a class
+      // method's head — the name at the start of its line, after nothing but
+      // modifiers, a parameter list with no call in it, an optional return
+      // type and the body's brace. Until #1993 the two
+      // `signPublishedDocument` heads passed only because the first
+      // statement of their bodies happened to name `certificateHeaderFor`;
+      // when the body moved into `publishedDocumentPlan()` they were
+      // reported as calls. The signing calls inside them are still scanned.
+      const METHOD_MODIFIERS =
+        /^\s*(?:(?:private|public|protected|static|async)\s+)*$/;
+      const METHOD_HEAD = /^\w+\([^()]*\)\s*(?::[^{};=]*)?\{/;
+      if (METHOD_MODIFIERS.test(before) &&
+          METHOD_HEAD.test(text.slice(match.index))) {
+        continue;
+      }
       const above = lines.slice(Math.max(0, lineNo - 4), lineNo).join('\n');
       if (/certificate-header: none/.test(above)) {
         if (!/certificate-header: none\s*—\s*\S/.test(above)) {
@@ -207,6 +227,9 @@ function scanSigners() {
 function childMain() {
   /* eslint-disable no-console */
   const ROOT_DIR = process.env.JCH_ROOT;
+  // An address compared by parsing it (`protocol/url_match.js`),
+  // required here: this function runs in a child of its own.
+  const urls = require(ROOT_DIR + '/tests/protocol/url_match.js');
   const OUT = process.env.JCH_OUT;
   const http = require('http');
   const nodeCrypto = require('crypto');
@@ -342,12 +365,12 @@ function childMain() {
     const access = r.json && r.json.access_token;
     const idToken = r.json && r.json.id_token;
     const aHeader = access ? headerOf(access) : {};
-    note(r.status === 200 && typeof aHeader.x5u === 'string' &&
+    note(r.status === HttpStatus.OK && typeof aHeader.x5u === 'string' &&
          aHeader.x5c === undefined,
          'C1. with nothing configured, an access token from /oauth2/token ' +
          'carries x5u and not x5c', r.status + ' ' + JSON.stringify(aHeader));
     const expectedPrefix = origin + '/pki/chain/default/';
-    note(String(aHeader.x5u).indexOf(expectedPrefix) === 0 &&
+    note(urls.isUnder(aHeader.x5u, expectedPrefix) &&
          /\/[0-9a-f]{64}\.pem$/.test(String(aHeader.x5u)),
          'C2. and it names this service\'s own origin — the one the request ' +
          'arrived at — the default realm\'s scope and a SHA-256',
@@ -359,7 +382,7 @@ function childMain() {
     const chainPath = String(aHeader.x5u).slice(origin.length);
     const fetched = await request(port, 'GET', chainPath);
     const pems = pemsIn(fetched.text);
-    note(fetched.status === 200 &&
+    note(fetched.status === HttpStatus.OK &&
          /application\/pem-certificate-chain/.test(
            fetched.headers['content-type']) &&
          fetched.headers['cache-control'] === 'no-store',
@@ -386,7 +409,8 @@ function childMain() {
     try {
       jwt.verify(access, certs[0].publicKey.export({ type: 'spki',
                                                        format: 'pem' }),
-                 { algorithms: ['RS256'] });
+                 // ES384 on a new install since #2529, RS256 before it.
+                 { algorithms: ['RS256', 'ES384'] });
       verified = true;
     } catch (e) {
       verified = 'refused: ' + e.message;
@@ -453,8 +477,12 @@ function childMain() {
     // List Token's) x5c leaves the trust anchor out; the access token's,
     // above, keeps it.
     config.setOverride('oid4vci.credentialCertificateHeader', 'x5c');
-    const credentialHeader = headerOf(helpers.signJwtAs(fixed, 'RS256', null,
-      { certificateHeader: 'vci-credential' }));
+    // Signed with the ACCESS TOKEN's algorithm, so the key, and so the chain,
+    // is the one `pems` holds: ES384 on a new install since #2529, whose
+    // chain is not the RS256 key's.
+    const accessAlg = headerOf(access).alg;
+    const credentialHeader = headerOf(helpers.signJwtAs(fixed, accessAlg,
+      null, { certificateHeader: 'vci-credential' }));
     note(Array.isArray(credentialHeader.x5c) &&
          credentialHeader.x5c.join(',') ===
            pems.map(b64Of).filter(function (one) {
@@ -469,7 +497,7 @@ function childMain() {
     // (`vc_status.ts` signs under the same use case) carry that x5c, and no
     // x5u — eudi-dev's wallet could not check a Status List Token that named
     // its chain only by x5u, which SD-JWT VC does not name.
-    const byDefault = headerOf(helpers.signJwtAs(fixed, 'RS256', null,
+    const byDefault = headerOf(helpers.signJwtAs(fixed, accessAlg, null,
       { certificateHeader: 'vci-credential' }));
     note(Array.isArray(byDefault.x5c) &&
          byDefault.x5c.join(',') === credentialHeader.x5c.join(',') &&
@@ -488,14 +516,14 @@ function childMain() {
     const realmIdHeader = inRealm.json ? headerOf(inRealm.json.id_token) : {};
     const realmLeaf = Array.isArray(realmHeader.x5c)
       ? new nodeCrypto.X509Certificate(pemOfB64(realmHeader.x5c[0])) : null;
-    note(inRealm.status === 200 && realmLeaf &&
+    note(inRealm.status === HttpStatus.OK && realmLeaf &&
          realmHeader.x5c[0] !== pems.map(b64Of)[0] &&
          realmHeader.x5c[realmHeader.x5c.length - 1] === b64Of(rootPem),
          'C14. a realm carrying x5c gets its OWN leaf inline, under the same ' +
          'Root',
          inRealm.status + ' ' + JSON.stringify(Object.keys(realmHeader)));
-    note(String(realmIdHeader.x5u).indexOf(origin + '/pki/chain/' + REALM +
-                                          '/') === 0,
+    note(urls.isUnder(realmIdHeader.x5u,
+                      origin + '/pki/chain/' + REALM + '/'),
          'C15. and its ID Token\'s x5u names the realm\'s scope',
          realmIdHeader.x5u);
     r = await issue('');
@@ -513,9 +541,11 @@ function childMain() {
     const notHex = await request(port, 'GET', '/pki/chain/default/zzz.pem');
     const unknown = await request(port, 'GET', '/pki/chain/default/' +
                                   'a'.repeat(64));
-    note(realmChain.status === 200 && pemsIn(realmChain.text).length === 4 &&
-         crossScope.status === 404 && notHex.status === 404 &&
-         unknown.status === 404,
+    note(realmChain.status === HttpStatus.OK && pemsIn(realmChain.text)
+      .length === 4 &&
+         crossScope.status === HttpStatus.NOT_FOUND && notHex
+           .status === HttpStatus.NOT_FOUND &&
+         unknown.status === HttpStatus.NOT_FOUND,
          'C17. the realm\'s chain answers in its own scope, and a 404 ' +
          'answers its certificate in another scope, a value that is not a ' +
          'SHA-256 and a SHA-256 of nothing',
@@ -721,7 +751,10 @@ function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', JCH_ROOT: ROOT, JCH_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

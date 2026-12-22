@@ -57,15 +57,20 @@
 // certificate is holding a power over everybody else in the realm. The `why`
 // of each is drawn on every protocol page and returned by every refusal.
 // ---------------------------------------------------------------------------
+// **THE FOUR PIV SLOT PROFILES (#1955 P2)** — `piv-auth` (slot 9a),
+// `piv-sign` (9c), `piv-key-management` (9d) and `piv-card-auth` (9e) — are
+// issued like the nine, but no family's default `allowedProfiles` lists
+// them, so a realm issues them only once an operator adds them.
 /**
- * The nine certificate profiles an enrollment protocol may issue.
+ * The thirteen certificate profiles an enrollment protocol may issue.
  *
  * @type {string[]}
  */
 const PROFILE_IDS = [
   'tls-server', 'tls-client', 'tls-server-client', 'digital-signature',
   'key-encipherment', 'code-signing', 'email', 'timestamping',
-  'smartcard-logon'];
+  'smartcard-logon', 'piv-auth', 'piv-sign', 'piv-key-management',
+  'piv-card-auth'];
 
 /**
  * The five profiles an enrollment protocol never issues, each with the
@@ -118,19 +123,24 @@ const DEVICE_PROFILE = 'device';
  */
 const CHALLENGE_PROFILE_IDS = PROFILE_IDS.concat([DEVICE_PROFILE]);
 
-// Every name `est/est.ts` reads as a LABEL — an issued profile, or a refused
-// one it answers 403 for rather than 404. A trust realm may not be called
-// any of these (`realms.validateId()`, STS-CORE-0107), and a realm that was
-// is never reached through the label position: the label reading wins.
+// Every name `est/est.ts` reads as a LABEL — an issued profile, the
+// device's (`/.well-known/est/device/...`, #164), or a refused one it
+// answers 403 for rather than 404. A trust realm may not be called any of
+// these (`realms.validateId()`, STS-CORE-0107), and a realm that was is
+// never reached through the label position: the label reading wins.
+// `device` was left out until #2662, so a realm could be created with that
+// name and the segment meant two things; `tests/est_handlers.js` now holds
+// this list to every name est.ts's own test accepts.
 /**
- * Every name EST reads as a label: the issued profiles and the refused
- * ones. A trust realm may not be called any of these.
+ * Every name EST reads as a label: the issued profiles, the device's and
+ * the refused ones. A trust realm may not be called any of these.
  *
  * @type {string[]}
  */
-const EST_LABELS = PROFILE_IDS.concat(REFUSED_PROFILES.map(function (one) {
-  return one.id;
-}));
+const EST_LABELS = PROFILE_IDS.concat([DEVICE_PROFILE]).concat(
+  REFUSED_PROFILES.map(function (one) {
+    return one.id;
+  }));
 
 module.exports = {
   PROFILE_IDS: PROFILE_IDS,

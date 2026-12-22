@@ -59,7 +59,6 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import credentials = require('../common/credentials');
-import validation = require('../common/validation');
 import passkeyPolicy = require('../common/passkey_policy');
 import webauthnPolicy = require('../authn/webauthn_policy');
 import totp = require('../common/totp');
@@ -72,9 +71,6 @@ type AccountOperation = import('../types/account-api').AccountOperation;
 type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
-
-const vz = validation.z;
-const vt = validation.types;
 
 // One sentence for every way an activation link can fail — see the header.
 const ACTIVATION_REFUSAL =
@@ -246,7 +242,7 @@ class AccountActivation {
       this.deps;
     log.debug("Entering AccountActivation.keyView().");
     const rpId = authn.rpIdOf(base);
-    const lane = String(pending.lane || 'classical');
+    const lane = webauthnPolicy.laneOf(pending.lane) || 'primary';
     // The name the prompt shows (#533), the post-quantum lane's naming
     // ML-DSA (#643).
     const user = credentials.laneUser(username,
@@ -576,7 +572,7 @@ class AccountActivation {
                 'and no form can do it.';
       refusedCode = 'STS-PORTAL-0102';
     } else if (rpRefusal) {
-      refused = rpRefusal;
+      refused = String(rpRefusal);
       refusedCode = 'STS-PORTAL-0102';
     } else {
       let done: Json = null;
@@ -621,7 +617,7 @@ class AccountActivation {
       credentials.abandonKeyEnrolment(username);
       const again: Json = credentials.beginKeyEnrolment(username, {
         kind: keyKind, label: waitingKey.label,
-        lane: waitingKey.lane || 'classical' });
+        lane: webauthnPolicy.laneOf(waitingKey.lane) || 'primary' });
       const fresh = again.ok ? credentials.pendingKeyEnrolmentFor(username)
                              : null;
       log.debug("Leaving AccountActivation.keyStep(). Not registered.");
@@ -811,7 +807,9 @@ class AccountActivation {
     if (password) {
       // Screened against Pwned Passwords first (#62 P6).
       await this.deps.breachedPasswords().screen(password);
-      const set: Json = credentials.setPassword(username, password);
+      // The person's own choice (#2236): what is derived from it says so.
+      const set: Json = credentials.setPassword(username, password,
+                                                { initiatingEntity: 'user' });
       if (!set.ok) {
         log.debug("Leaving AccountActivation.spend(). Password refused.");
         return setupRefused(ctx.errorCodes.codeOf(set) || 'STS-PORTAL-0008',
@@ -832,8 +830,9 @@ class AccountActivation {
     if (wantsKey) {
       const begunKey: Json = credentials.beginKeyEnrolment(username, {
         kind: String(body.kind || ''),
-        // The lane (#643), refused there where the realm does not offer it.
-        lane: String(body.lane || 'classical') });
+        // The lane (#643), refused there where the realm does not offer it;
+        // `classical`, the primary lane's name until #2444, is still taken.
+        lane: webauthnPolicy.laneOf(body.lane) || 'primary' });
       const pendingKey = begunKey.ok
         ? credentials.pendingKeyEnrolmentFor(username) : null;
       if (pendingKey) {
@@ -843,7 +842,7 @@ class AccountActivation {
           summary: username + ' started registering a passkey while ' +
                    'activating',
           detail: { kind: pendingKey.kind || 'any',
-                    lane: pendingKey.lane || 'classical',
+                    lane: pendingKey.lane || 'primary',
                     address: websecurity.addressOf(req) }
         });
         log.debug("Leaving AccountActivation.spend(). The key's ceremony.");

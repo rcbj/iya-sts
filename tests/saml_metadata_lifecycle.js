@@ -61,6 +61,9 @@
 
 delete process.env.CONFIG_FILE;
 
+// An address compared by parsing it, not searched for as text
+// (`protocol/url_match.js`).
+const urls = require('./protocol/url_match.js');
 const http = require('http');
 const zlib = require('zlib');
 const nodeCrypto = require('crypto');
@@ -69,6 +72,7 @@ const kit = require('./tools/saml_signing_kit');
 const log = require('bunyan').createLogger({
   name: 'saml_metadata_lifecycle',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const NS_SAMLP = 'urn:oasis:names:tc:SAML:2.0:protocol';
 const NS_SAMLP11 = 'urn:oasis:names:tc:SAML:1.1:protocol';
@@ -174,7 +178,7 @@ async function run(t) {
   const server = http.createServer(function (req, res) {
     const path = decodeURIComponent(String(req.url).split('?')[0]);
     hits[path] = (hits[path] || 0) + 1;
-    const answer = served[path] || { status: 404, body: 'no' };
+    const answer = served[path] || { status: HttpStatus.NOT_FOUND, body: 'no' };
     res.writeHead(answer.status, { 'content-type':
                                    'application/samlmetadata+xml' });
     res.end(answer.body);
@@ -270,7 +274,8 @@ async function run(t) {
   const toSignIn = function (res) {
     log.debug("Entering toSignIn().");
     log.debug("Leaving toSignIn().");
-    return res.statusCode === 303 && /authn/.test(res.location);
+    return res.statusCode === HttpStatus.SEE_OTHER && /authn/.test(res
+      .location);
   };
   const view = function (id) {
     log.debug("Entering view().");
@@ -298,14 +303,14 @@ async function run(t) {
     t.check(view(spX).expired === true,
             'and `expired` is true on GET /admin-api/saml2?sp=');
     const expiredSso = redirect(sso, '/saml2/sso', authnRequest(spX, '_x2'));
-    t.check(expiredSso.statusCode === 403 &&
+    t.check(expiredSso.statusCode === HttpStatus.FORBIDDEN &&
             codeOf(expiredSso) === 'STS-SAML-0074' &&
             /expired/i.test(expiredSso.body),
             'its AuthnRequest is REFUSED, STS-SAML-0074, on a page that says ' +
             'the metadata expired',
             expiredSso.statusCode + ' ' + codeOf(expiredSso));
     const expiredSlo = redirect(slo, '/saml2/slo', logoutRequest(spX, '_x3'));
-    t.check(expiredSlo.statusCode === 403 &&
+    t.check(expiredSlo.statusCode === HttpStatus.FORBIDDEN &&
             codeOf(expiredSlo) === 'STS-SAML-0074',
             'and so is its LogoutRequest, STS-SAML-0074',
             expiredSlo.statusCode + ' ' + codeOf(expiredSlo));
@@ -336,8 +341,8 @@ async function run(t) {
             'the earlier one', fieldsOf(spChain).samlSpMetadataValidUntil);
     t.equal(fieldsOf(spChain).samlSpMetadataCacheDuration, 'PT10M',
             'and the effective cacheDuration the shortest');
-    t.check([].concat(fieldsOf(spChain).samlSingleLogoutService || [])
-              .indexOf('https://sp.test/acs/slo') >= 0 &&
+    t.check(urls.holds(fieldsOf(spChain).samlSingleLogoutService,
+                       'https://sp.test/acs/slo') &&
             [].concat(fieldsOf(spChain).samlAssertionConsumerService || [])
               .length === 1,
             'and what it registered is this entity\'s alone');
@@ -353,7 +358,7 @@ async function run(t) {
     // -----------------------------------------------------------------------
     const spR = newSp('refreshed', {
       samlSpMetadataUrl: base + '/md/refreshed' });
-    served['/md/refreshed'] = { status: 200, body: entity(spR, {
+    served['/md/refreshed'] = { status: HttpStatus.OK, body: entity(spR, {
       acs: 'https://one.test/acs', cacheDuration: 'PT0S',
       validUntil: inSeconds(3600) }) };
     const first = await spMetadata.refresh(spR);
@@ -368,7 +373,7 @@ async function run(t) {
             'a stale document still WORKS');
     t.equal(hits['/md/refreshed'] || 0, hitsBefore,
             'and answering that request dialled NOTHING');
-    served['/md/refreshed'] = { status: 200, body: entity(spR, {
+    served['/md/refreshed'] = { status: HttpStatus.OK, body: entity(spR, {
       acs: 'https://two.test/acs', cacheDuration: 'PT0S',
       validUntil: inSeconds(3600) }) };
     const swept = await spMetadata.sweepOnce();
@@ -376,17 +381,18 @@ async function run(t) {
             'one sweep of the refresher REFRESHED it', JSON.stringify(swept));
     t.equal(hits['/md/refreshed'], hitsBefore + 1,
             'with one request to the local server');
-    t.check([].concat(fieldsOf(spR).samlAssertionConsumerService || [])
-              .indexOf('https://two.test/acs') >= 0 &&
-            [].concat(fieldsOf(spR).samlAssertionConsumerService || [])
-              .indexOf('https://one.test/acs') < 0,
+    t.check(urls.holds(fieldsOf(spR).samlAssertionConsumerService,
+                       'https://two.test/acs') &&
+            !urls.holds(fieldsOf(spR).samlAssertionConsumerService,
+                        'https://one.test/acs'),
             'and the entry now holds the NEW document\'s endpoint',
             JSON.stringify(fieldsOf(spR).samlAssertionConsumerService));
     t.check(spMetadata.refreshStatus(spR).ok,
             'the refresher records a success');
 
     const consumedBefore = fieldsOf(spR).samlSpMetadataConsumedAt;
-    served['/md/refreshed'] = { status: 500, body: 'down' };
+    served['/md/refreshed'] = { status: HttpStatus.INTERNAL_SERVER_ERROR, body:
+      'down' };
     const failed = await spMetadata.sweepOnce();
     t.check(failed.failed >= 1, 'a sweep whose fetch FAILS counts a failure',
             JSON.stringify(failed));
@@ -419,7 +425,7 @@ async function run(t) {
     });
     const acs11 = 'https://saml11-sp.test/SAML/Artifact';
     served['/md/refreshed-saml11'] = {
-      status: 200, body: saml11Entity(sp11, acs11)
+      status: HttpStatus.OK, body: saml11Entity(sp11, acs11)
     };
     const refreshed11 = await spMetadata.refresh(sp11);
     const endpoint11 = [].concat(fieldsOf(sp11).samlAcsEndpoint || [])
@@ -428,7 +434,7 @@ async function run(t) {
             'a SAML 1.1-only application refreshes its own metadata',
             JSON.stringify(refreshed11.errors || ''));
     t.check(endpoint11.indexOf(B_SAML11_ARTIFACT) >= 0 &&
-            endpoint11.indexOf(acs11) >= 0,
+            urls.namesAddress(endpoint11, acs11),
             'refresh consumes the SAML 1.1 artifact ACS and its binding',
             endpoint11);
     const sp2Rejects11 = newSp('saml11-metadata-refused');
@@ -444,8 +450,8 @@ async function run(t) {
       action: 'upload-metadata', sp: dual, family: 'saml11',
       document: saml11Entity(dual, dualAcs11) });
     t.check(dual11.ok &&
-            [].concat(fieldsOf(dual).samlAcsEndpoint || []).join(' ')
-              .indexOf(dualAcs11) >= 0,
+            urls.namesAddress([].concat(fieldsOf(dual).samlAcsEndpoint ||
+                                        []).join(' '), dualAcs11),
             'the SAML 1.1 sub-tab imports SAML 1.1 metadata for a dual-family ' +
             'application', JSON.stringify(dual11.errors || dual11));
     const dualAcs2 = 'https://dual-sp.test/saml2/acs';
@@ -453,8 +459,8 @@ async function run(t) {
       action: 'upload-metadata', sp: dual, family: 'saml2',
       document: entity(dual, { acs: dualAcs2 }) });
     t.check(dual2.ok &&
-            [].concat(fieldsOf(dual).samlAcsEndpoint || []).join(' ')
-              .indexOf(dualAcs2) >= 0,
+            urls.namesAddress([].concat(fieldsOf(dual).samlAcsEndpoint ||
+                                        []).join(' '), dualAcs2),
             'the SAML 2.0 sub-tab imports SAML 2.0 metadata for the same ' +
             'dual-family application', JSON.stringify(dual2.errors || dual2));
     const beforeInvalid = fieldsOf(dual);
@@ -581,7 +587,7 @@ async function run(t) {
     t.equal(spMetadata.mdqUrlFor(mdqName),
             base + '/mdq/entities/' + encodeURIComponent(mdqName),
             'the MDQ URL is <base>/entities/<percent-encoded entityID>');
-    served['/mdq/entities/' + mdqName] = { status: 200,
+    served['/mdq/entities/' + mdqName] = { status: HttpStatus.OK,
       body: entity(mdqName, { acs: 'https://mdq.test/acs' }) };
     const imported = await adminActions.saml2Action({ action: 'mdq-import',
                                                       sp: mdqName });
@@ -619,6 +625,8 @@ async function run(t) {
             JSON.stringify(prodPlain.errors));
     const prodRefused = await kit.withSettings(config,
       { 'global.mode': 'product', 'saml2.mdqImportWithoutAnchors': true,
+        // A list that admits private and not loopback (#2587).
+        'security.outboundAllowedHosts': 'private',
         'saml2.mdqBaseUrl': base.replace(/^http:/, 'https:') + '/mdq/' },
       function () {
         return spMetadata.mdqImport(prodName, { origin: 'operator' });
@@ -633,25 +641,25 @@ async function run(t) {
     // file uses is set again.
     config.setOverride('saml2.mdqBaseUrl', base + '/mdq/');
     // MDQ-sourced metadata is refreshable by the sweep.
-    served['/mdq/entities/' + mdqName] = { status: 200,
+    served['/mdq/entities/' + mdqName] = { status: HttpStatus.OK,
       body: entity(mdqName, { acs: 'https://mdq2.test/acs',
                               cacheDuration: 'PT0S' }) };
     await spMetadata.refresh(mdqName);
     t.check(spMetadata.freshness(fieldsOf(mdqName)).refreshable &&
-            [].concat(fieldsOf(mdqName).samlAssertionConsumerService || [])
-              .indexOf('https://mdq2.test/acs') >= 0,
+            urls.holds(fieldsOf(mdqName).samlAssertionConsumerService,
+                       'https://mdq2.test/acs'),
             'an entry with no URL is refreshed FROM the MDQ responder, and ' +
             'is refreshable in the background');
 
     // An SSO request from an unknown SP: answered now, looked up after.
     const lazyName = 'https://lazy-' + stamp + '.md.test/saml';
     created.push(lazyName);
-    served['/mdq/entities/' + lazyName] = { status: 200,
+    served['/mdq/entities/' + lazyName] = { status: HttpStatus.OK,
       body: entity(lazyName, { acs: 'https://lazy.test/acs' }) };
     const lazyRes = redirect(sso, '/saml2/sso',
                              authnRequest(lazyName, '_z1',
                                           'https://lazy.md.test/acs'));
-    t.check(lazyRes.statusCode === 303 && !codeOf(lazyRes),
+    t.check(lazyRes.statusCode === HttpStatus.SEE_OTHER && !codeOf(lazyRes),
             'a request from an SP with no metadata is ANSWERED NOW ' +
             '(development: on to the sign-in screen)',
             lazyRes.statusCode + ' ' + codeOf(lazyRes));
@@ -697,9 +705,10 @@ async function run(t) {
       log.debug("Entering probe.fetchMetadata().");
       asked.push(url);
       const path = decodeURIComponent(new URL(url).pathname);
-      const answer = served[path] || { status: 404, body: 'no' };
+      const answer = served[path] || { status: HttpStatus.NOT_FOUND, body:
+        'no' };
       log.debug("Leaving probe.fetchMetadata().");
-      return Promise.resolve(answer.status === 200
+      return Promise.resolve(answer.status === HttpStatus.OK
         ? { ok: true, xml: answer.body }
         : { ok: false, errorCode: 'STS-SAML-0048',
             why: 'the responder answered ' + answer.status });
@@ -747,7 +756,7 @@ async function run(t) {
       log.debug("Entering unknown().");
       const name = 'https://' + label + '-' + stamp + '.md.test/saml';
       created.push(name);
-      served['/mdq/entities/' + name] = { status: 200,
+      served['/mdq/entities/' + name] = { status: HttpStatus.OK,
         body: entity(name, { acs: 'https://' + label + '.test/acs' }) };
       log.debug("Leaving unknown().");
       return name;
@@ -758,7 +767,7 @@ async function run(t) {
       async function () {
         const res = redirect(probeHandler, '/saml2/sso',
                              authnRequest(bare, '_p1'));
-        t.check(res.statusCode === 403,
+        t.check(res.statusCode === HttpStatus.FORBIDDEN,
                 'PRODUCT: an anonymous AuthnRequest from an unknown SP is ' +
                 'refused (unsigned)', res.statusCode + ' ' + codeOf(res));
         await settle(bare, 1);
@@ -821,8 +830,8 @@ async function run(t) {
         }
         t.check(applications.get(goodName) &&
                 fieldsOf(goodName).samlSpMetadataSignature === 'verified' &&
-                [].concat(fieldsOf(goodName).samlAssertionConsumerService ||
-                          []).indexOf('https://good.test/acs') >= 0,
+                urls.holds(fieldsOf(goodName).samlAssertionConsumerService,
+                           'https://good.test/acs'),
                 'an answer that VERIFIES against the realm anchor registers ' +
                 'the service provider', JSON.stringify(fieldsOf(goodName)
                   .samlSpMetadataSignature));
@@ -842,7 +851,7 @@ async function run(t) {
 
     // An entry that EXISTS is refreshed from MDQ as before, in product too.
     const existing = newSp('prod-existing');
-    served['/mdq/entities/' + existing] = { status: 200,
+    served['/mdq/entities/' + existing] = { status: HttpStatus.OK,
       body: entity(existing, { acs: 'https://existing.test/acs' }) };
     // Unanchored, which paranoid PKI mode refuses (the door's own test holds
     // that): what this asserts is the lookup, so its row is off.
@@ -904,7 +913,7 @@ async function run(t) {
         log.debug("Entering fetchedBy().");
         const xml = entity(named, { signing: stranger.cert.b64,
                                     acs: 'https://named-new.test/acs' });
-        served['/md/named'] = { status: 200,
+        served['/md/named'] = { status: HttpStatus.OK,
           body: key ? kit.signEnveloped(stsCrypto, xml, key) : xml };
         log.debug("Leaving fetchedBy().");
         return spMetadata.refresh(named, { quiet: true });
@@ -926,8 +935,8 @@ async function run(t) {
         { signing: anchor.cert.b64, acs: 'https://named-again.test/acs' }));
       t.check(again.ok && again.signature === 'unsigned' &&
               anchorOf(named) === anchor.cert.b64 &&
-              [].concat(fieldsOf(named).samlAssertionConsumerService || [])
-                .indexOf('https://named-again.test/acs') >= 0,
+              urls.holds(fieldsOf(named).samlAssertionConsumerService,
+                         'https://named-again.test/acs'),
               'an unsigned document that keeps the held anchor is consumed, ' +
               'its other fields updated', JSON.stringify(again.errors));
       const noKey = spMetadata.upload(named, entity(named,
@@ -949,12 +958,12 @@ async function run(t) {
               JSON.stringify(quietAgain.errors));
       // Naming the anchor proves nothing unsigned: it is a public certificate,
       // and whoever answers for the URL would be choosing the addresses.
-      served['/md/named'] = { status: 200, body: entity(named,
+      served['/md/named'] = { status: HttpStatus.OK, body: entity(named,
         { signing: anchor.cert.b64, acs: 'https://named-swapped.test/acs' }) };
       const swappedAcs = await spMetadata.refresh(named, { quiet: true });
       t.check(!swappedAcs.ok &&
-              [].concat(fieldsOf(named).samlAssertionConsumerService || [])
-                .indexOf('https://named-swapped.test/acs') < 0,
+              !urls.holds(fieldsOf(named).samlAssertionConsumerService,
+                          'https://named-swapped.test/acs'),
               'nor one that merely names the anchor and changes the addresses',
               JSON.stringify(swappedAcs.errors));
 
@@ -969,13 +978,13 @@ async function run(t) {
       t.equal(signedRequest(byHand, anchor).outcome, 'verified',
               'and it verifies a request signature');
       const handXml = entity(byHand, { signing: stranger.cert.b64 });
-      served['/md/by-hand'] = { status: 200, body: handXml };
+      served['/md/by-hand'] = { status: HttpStatus.OK, body: handXml };
       const unsignedHand = await spMetadata.refresh(byHand, { quiet: true });
       t.check(!unsignedHand.ok && !anchorOf(byHand) &&
               signersOf(byHand).indexOf(stranger.cert.b64) < 0,
               'a background fetch answers to it too',
               JSON.stringify(unsignedHand.errors));
-      served['/md/by-hand'] = { status: 200,
+      served['/md/by-hand'] = { status: HttpStatus.OK,
                                 body: kit.signEnveloped(stsCrypto, handXml,
                                                         anchor) };
       const signedHand = await spMetadata.refresh(byHand, { quiet: true });
@@ -985,14 +994,15 @@ async function run(t) {
 
       // Nobody named anything.
       const quiet = newSp('nobody', { samlSpMetadataUrl: base + '/md/nobody' });
-      served['/md/nobody'] = { status: 200, body: entity(quiet,
+      served['/md/nobody'] = { status: HttpStatus.OK, body: entity(quiet,
         { signing: stranger.cert.b64 }) };
       const unasked = await spMetadata.refresh(quiet, { quiet: true });
       t.check(!unasked.ok && !anchorOf(quiet) && !signersOf(quiet).length,
               'a background fetch with no anchor names none and writes nothing',
               JSON.stringify(unasked.errors));
       const looked = newSp('looked-up');
-      served['/mdq/entities/' + looked] = { status: 200, body: entity(looked,
+      served['/mdq/entities/' + looked] = { status: HttpStatus.OK, body:
+        entity(looked,
         { signing: stranger.cert.b64 }) };
       const lookup = await spMetadata.mdqImport(looked,
         { quiet: true, origin: 'request' });
@@ -1096,23 +1106,25 @@ async function run(t) {
     // -----------------------------------------------------------------------
     t.log.info('F4. #112: per-provider paths for an unregistered name');
     // -----------------------------------------------------------------------
-    const scopedGet = function (handler, path, name, param) {
+    const scopedGet = async function (handler, path, name, param) {
       log.debug("Entering scopedGet().");
       const res = kit.fakeRes();
       const params = {};
       params[param] = name;
-      handler(kit.fakeReq('GET', path + '/' + encodeURIComponent(name), {},
-                          '', '', { params: params }), res);
+      await handler(kit.fakeReq('GET',
+                                path + '/' + encodeURIComponent(name), {},
+                                '', '', { params: params }), res);
       log.debug("Leaving scopedGet().");
       return res;
     };
-    const scopedPost = function (handler, path, name, param) {
+    const scopedPost = async function (handler, path, name, param) {
       log.debug("Entering scopedPost().");
       const res = kit.fakeRes();
       const params = {};
       params[param] = name;
-      handler(kit.fakeReq('POST', path + '/' + encodeURIComponent(name), {},
-                          '', '<x/>', { params: params }), res);
+      await handler(kit.fakeReq('POST',
+                                path + '/' + encodeURIComponent(name), {},
+                                '', '<x/>', { params: params }), res);
       log.debug("Leaving scopedPost().");
       return res;
     };
@@ -1139,60 +1151,64 @@ async function run(t) {
     const is404 = function (res, code) {
       log.debug("Entering is404().");
       log.debug("Leaving is404().");
-      return res.statusCode === 404 && codeOf(res) === code &&
+      return res.statusCode === HttpStatus.NOT_FOUND && codeOf(res) === code &&
              /text\/plain/.test(res.headers['content-type'] || '') &&
              res.headers['cache-control'] === 'no-store';
     };
     await kit.withSettings(config, { 'global.mode': 'product' },
       async function () {
-        const m = scopedGet(meta2, '/saml2/metadata', nobody, 'sp');
+        const m = await scopedGet(meta2, '/saml2/metadata', nobody, 'sp');
         t.check(is404(m, 'STS-SAML-0082') && !applications.get(nobody),
                 'PRODUCT: /saml2/metadata/{unregistered} is 404, ' +
                 'text/plain, no-store, STS-SAML-0082, and registers nothing',
                 m.statusCode + ' ' + codeOf(m) + ' ' + m.body.slice(0, 120));
-        [['sso', sso2, scopedGet], ['slo', slo2, scopedGet],
-         ['ars', ars2, scopedPost]].forEach(function (row) {
-          const r = row[2](row[1], '/saml2/' + row[0], nobody, 'sp');
+        for (const row of [['sso', sso2, scopedGet], ['slo', slo2, scopedGet],
+                           ['ars', ars2, scopedPost]]) {
+          const r = await row[2](row[1], '/saml2/' + row[0], nobody, 'sp');
           t.check(is404(r, 'STS-SAML-0082'),
                   'PRODUCT: /saml2/' + row[0] + '/{unregistered} is 404 too',
                   r.statusCode + ' ' + codeOf(r));
-        });
-        const asOauth = scopedGet(meta2, '/saml2/metadata', oauthClient,
+        }
+        const asOauth = await scopedGet(meta2, '/saml2/metadata', oauthClient,
                                   'sp');
         t.check(is404(asOauth, 'STS-SAML-0082'),
                 'an application that is NOT a SAML 2.0 service provider ' +
                 'is 404 as well', asOauth.statusCode + ' ' + codeOf(asOauth));
-        const mine = scopedGet(meta2, '/saml2/metadata', registered2, 'sp');
-        t.check(mine.statusCode === 200 && /EntityDescriptor/.test(mine.body),
+        const mine = await scopedGet(meta2, '/saml2/metadata', registered2,
+                                     'sp');
+        t.check(mine.statusCode === HttpStatus.OK &&
+                /EntityDescriptor/.test(mine.body),
                 'a REGISTERED service provider\'s document is 200',
                 mine.statusCode + ' ' + mine.body.slice(0, 160));
-        const bySlug = scopedGet(meta2, '/saml2/metadata',
+        const bySlug = await scopedGet(meta2, '/saml2/metadata',
                                  saml2sso.slugOf(registered2), 'sp');
-        t.equal(bySlug.statusCode, 200, 'and by its slug');
-        const m11 = scopedGet(meta11, '/saml11/metadata', nobody, 'rp');
+        t.equal(bySlug.statusCode, HttpStatus.OK, 'and by its slug');
+        const m11 = await scopedGet(meta11, '/saml11/metadata', nobody, 'rp');
         t.check(is404(m11, 'STS-SAML-0083'),
                 'PRODUCT: /saml11/metadata/{unregistered} is 404, ' +
                 'STS-SAML-0083', m11.statusCode + ' ' + codeOf(m11));
-        const s11 = scopedGet(sso11, '/saml11/sso', nobody, 'rp');
-        const r11 = scopedPost(responder11, '/saml11/responder', nobody,
+        const s11 = await scopedGet(sso11, '/saml11/sso', nobody, 'rp');
+        const r11 = await scopedPost(responder11, '/saml11/responder', nobody,
                                'rp');
         t.check(is404(s11, 'STS-SAML-0083') && is404(r11, 'STS-SAML-0083'),
                 'and so are /saml11/sso/{rp} and /saml11/responder/{rp}',
                 s11.statusCode + ' ' + r11.statusCode);
-        const byRp = scopedGet(meta11, '/saml11/metadata', rp11, 'rp');
-        t.check(byRp.statusCode === 200 &&
+        const byRp = await scopedGet(meta11, '/saml11/metadata', rp11, 'rp');
+        t.check(byRp.statusCode === HttpStatus.OK &&
                 /EntityDescriptor/.test(byRp.body),
                 'a REGISTERED relying party\'s document is 200',
                 byRp.statusCode + ' ' + byRp.body.slice(0, 160));
-        const saml2As11 = scopedGet(meta11, '/saml11/metadata', registered2,
-                                    'rp');
+        const saml2As11 = await scopedGet(meta11, '/saml11/metadata',
+                                          registered2, 'rp');
         t.check(is404(saml2As11, 'STS-SAML-0083'),
                 'a SAML 2.0 service provider is not a SAML 1.1 relying ' +
                 'party', saml2As11.statusCode + ' ' + codeOf(saml2As11));
       });
-    const devMeta = scopedGet(meta2, '/saml2/metadata', nobody, 'sp');
-    const devMeta11 = scopedGet(meta11, '/saml11/metadata', nobody, 'rp');
-    t.check(devMeta.statusCode === 200 && devMeta11.statusCode === 200,
+    const devMeta = await scopedGet(meta2, '/saml2/metadata', nobody, 'sp');
+    const devMeta11 = await scopedGet(meta11, '/saml11/metadata', nobody,
+                                      'rp');
+    t.check(devMeta.statusCode === HttpStatus.OK && devMeta11
+      .statusCode === HttpStatus.OK,
             'DEVELOPMENT is unchanged: both documents are minted for a ' +
             'name nobody registered', devMeta.statusCode + ' ' +
             devMeta11.statusCode);
@@ -1217,10 +1233,12 @@ async function run(t) {
         log.debug("Leaving setHeader().");
       }
     }, 'alice', [], '1', 'Test', {});
-    const issue = function (sp, id) {
+    // Awaited (#1955 P8 follow-up): the issuer signs off the event loop
+    // where the realm's keys are in the HSM, and answers a promise.
+    const issue = async function (sp, id) {
       log.debug("Entering issue().");
       const res = kit.fakeRes();
-      direct.issueSignInResponse(res, {
+      await direct.issueSignInResponse(res, {
         request: direct.readAuthnRequest(authnRequest(sp, id)),
         session: session, spEntityId: sp,
         idpEntityId: 'https://idp.test/saml2/metadata',
@@ -1234,12 +1252,13 @@ async function run(t) {
     const spNoCert = newSp('no-cert');
     await kit.withSettings(config, { 'saml2.encryptAssertion': true },
       async function () {
-        const dev = issue(spNoCert, '_e1');
+        const dev = await issue(spNoCert, '_e1');
         t.check(/<saml:Assertion\b/.test(dev.xml) &&
                 !/EncryptedAssertion/.test(dev.xml),
                 'DEVELOPMENT, encryption on, no certificate: the assertion ' +
                 'goes in CLEAR', dev.xml.slice(0, 200));
-        const prod = kit.withSettings(config, { 'global.mode': 'product' },
+        const prod = await kit.withSettings(config,
+          { 'global.mode': 'product' },
           function () {
             return issue(spNoCert, '_e2');
           });
@@ -1250,7 +1269,7 @@ async function run(t) {
                 codeOf(prod) + ' ' + prod.xml.slice(0, 300));
       });
     const encryptionKey = stsCrypto.selfSignedRsaCertificate({
-      commonName: 'sp-encryption', bits: 2048 });
+      commonName: 'sp-encryption', bits: 3072 });
     const spWants = newSp('wants-encryption');
     const wants = spMetadata.upload(spWants, entity(spWants,
       { encryption: encryptionKey.certB64 }));
@@ -1261,8 +1280,8 @@ async function run(t) {
             JSON.stringify(wants.errors || ''));
     t.equal(config.value('saml2.encryptAssertion'), false,
             'with saml2.encryptAssertion OFF');
-    ['development', 'product'].forEach(function (mode) {
-      const answered = kit.withSettings(config, { 'global.mode': mode },
+    for (const mode of ['development', 'product']) {
+      const answered = await kit.withSettings(config, { 'global.mode': mode },
         function () {
           return issue(spWants, '_w' + mode);
         });
@@ -1270,7 +1289,7 @@ async function run(t) {
               !/<saml:Assertion\b/.test(answered.xml),
               mode + ': the assertion is ENCRYPTED to the metadata\'s key',
               answered.xml.slice(0, 200));
-    });
+    }
   } finally {
     config.clearOverride('saml2.mdqBaseUrl');
     config.clearOverride('federation.outboundAllowHttp');

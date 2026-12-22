@@ -38,6 +38,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'qualys_hardening',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -112,7 +113,7 @@ function childMain() {
 
     // B. Not a page.
     const json = csp(discovery);
-    note(discovery.status === 200 &&
+    note(discovery.status === HttpStatus.OK &&
          /^application\/json/.test(String(discovery.headers['content-type'])),
          'B1. the discovery document is a JSON answer',
          discovery.status + ' ' + discovery.headers['content-type']);
@@ -138,7 +139,7 @@ function childMain() {
     // C. The static applications.
     for (const p of ['/admin', '/portal', '/report']) {
       const r = await get(p);
-      note(r.status === 200 &&
+      note(r.status === HttpStatus.OK &&
            r.headers['cross-origin-opener-policy'] ===
              'same-origin-allow-popups' &&
            r.headers['cross-origin-resource-policy'] === 'same-origin',
@@ -147,22 +148,48 @@ function childMain() {
            r.headers['cross-origin-opener-policy'] + ' ' +
            r.headers['cross-origin-resource-policy']);
     }
-    // A static surface that is not one of the three: the front door, served
-    // through the same shell writer without `isolated`, as the sign-in
-    // screens are.
+    // EVERY OTHER RESPONSE (#2181, ASVS 5.0.0 3.4.8, 3.5.8): CORP same-site
+    // everywhere, and COOP same-origin on every document a relying party
+    // does not open in a popup of its own.
     const front = await get('/');
-    note(front.status === 200 &&
+    note(front.status === HttpStatus.OK &&
          /^text\/html/.test(String(front.headers['content-type'])) &&
-         !front.headers['cross-origin-opener-policy'] &&
-         !front.headers['cross-origin-resource-policy'],
+         front.headers['cross-origin-opener-policy'] === 'same-origin' &&
+         front.headers['cross-origin-resource-policy'] === 'same-site',
          'C4. a surface not asked to be isolated (the front door) answers ' +
-         'neither', front.status + ' ' +
-         front.headers['cross-origin-opener-policy']);
+         'COOP same-origin and CORP same-site (#2181)', front.status + ' ' +
+         front.headers['cross-origin-opener-policy'] + ' ' +
+         front.headers['cross-origin-resource-policy']);
+    note(missing.headers['cross-origin-opener-policy'] === 'same-origin' &&
+         missing.headers['cross-origin-resource-policy'] === 'same-site',
+         'C5. so does an unrouted path (Express\'s 404 page)',
+         missing.headers['cross-origin-opener-policy'] + ' ' +
+         missing.headers['cross-origin-resource-policy']);
+    note(!discovery.headers['cross-origin-opener-policy'] &&
+         discovery.headers['cross-origin-resource-policy'] === 'same-site',
+         'C6. a JSON answer is no document: CORP same-site, no COOP',
+         discovery.headers['cross-origin-opener-policy'] + ' ' +
+         discovery.headers['cross-origin-resource-policy']);
+    const signIn = await get('/authn/login');
+    note(!signIn.headers['cross-origin-opener-policy'] &&
+         signIn.headers['cross-origin-resource-policy'] === 'same-site',
+         'C7. the sign-in screen, which a relying party may open in a popup, ' +
+         'carries no COOP (it would sever the popup from its opener)',
+         signIn.status + ' ' + signIn.headers['cross-origin-opener-policy']);
+    note(['/oauth2/authorize', '/authn/webauthn', '/saml2/sso',
+          '/wsfed', '/gnap/interact/x', '/federation/acs/x', '/logout',
+          '/oauth2/check_session', '/launch/x'].every(function (one) {
+      return app.opensInRelyingPartyPopup(one);
+    }) && !['/', '/admin', '/oauth2/jwks', '/oauth2/authorizex',
+            '/authnx'].some(function (one) {
+      return app.opensInRelyingPartyPopup(one);
+    }), 'C8. the popup path is the authorization and sign-in path, by ' +
+         'whole segments', '');
 
     // D. The branding preview.
     const preview = await get('/web/branding/preview');
     const forms = preview.body.match(/<form\b[^>]*>/g) || [];
-    note(preview.status === 200 && forms.length === 1 &&
+    note(preview.status === HttpStatus.OK && forms.length === 1 &&
          /method="post"/.test(forms[0]) && /autocomplete="off"/.test(forms[0]),
          'D1. the preview\'s one form is method="post" and ' +
          'autocomplete="off"', preview.status + ' ' + forms.join(' '));
@@ -239,7 +266,8 @@ function childMain() {
           config.clearOverride('global.mode');
         }
       }
-      note(r.status >= 400 && r.status < 500 &&
+      note(r.status >= HttpStatus.BAD_REQUEST && r
+        .status < HttpStatus.INTERNAL_SERVER_ERROR &&
            r.body.indexOf(one[1]) < 0 && /%3C/i.test(r.body),
            'G. ' + one[0].split('?')[0] + ' refuses without repeating the ' +
            'probe', r.status + ' ' + r.body.slice(0, 240));
@@ -252,7 +280,8 @@ function childMain() {
       return String(one.target || '').indexOf('/vc-api/issuers') >= 0 ||
              String(one.summary || '').indexOf('/vc-api/issuers') >= 0;
     })[0];
-    note(vc.status === 501 && row && row.outcome === 'refused',
+    note(vc.status === HttpStatus.NOT_IMPLEMENTED && row && row
+      .outcome === 'refused',
          'H1. the switched-off VC API\'s 501 is audited as refused',
          vc.status + ' ' + JSON.stringify(row || null).slice(0, 300));
 
@@ -285,7 +314,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   QH_ROOT: ROOT, QH_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

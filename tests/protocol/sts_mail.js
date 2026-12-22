@@ -62,9 +62,13 @@
 // and section 7 run everywhere.
 // ===========================================================================
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -146,7 +150,7 @@ async function call(method, url, body, headers, form) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -242,11 +246,16 @@ function refusalsApi(path) {
   return base + "/realm/" + REFUSALS + "/admin-api" + path;
 }
 
-async function newestSeq() {
-  log.debug("Entering newestSeq().");
+async function newestAt() {
+  log.debug("Entering newestAt().");
   const r = await call("GET", refusalsApi("/audit?per=1"));
-  log.debug("Leaving newestSeq().");
-  return (r.json && r.json.newestSeq) || 0;
+  log.debug("Leaving newestAt().");
+  // BY TIME (#465): `seq` is unique across processes and rises within
+  // each, but it is not one order across them, so a row a request worker
+  // numbered from a lower block than the newest row here would be missed.
+  // A reader resumes by `at`, as the audit API says.
+  const newest = (r.json && r.json.events && r.json.events[0]) || {};
+  return newest.at || 0;
 }
 
 async function codesSince(since, wanted) {
@@ -255,7 +264,7 @@ async function codesSince(since, wanted) {
   for (let i = 0; i < 20 && found.indexOf(wanted) < 0; i += 1) {
     const r = await call("GET", refusalsApi("/audit?per=200"));
     found = ((r.json && r.json.events) || []).filter(function (row) {
-      return row.seq > since && row.errorCode;
+      return row.at > since && row.errorCode;
     }).map(function (row) {
       return row.errorCode;
     });
@@ -276,11 +285,11 @@ async function settings(values) {
 
 async function refusedTest(code, what) {
   log.debug("Entering refusedTest().");
-  const since = await newestSeq();
+  const since = await newestAt();
   const r = await call("POST", refusalsApi("/mail/test"), { user: "mr-one" });
   const codes = await codesSince(since, code);
   check("7. " + what + " (400, " + code + " on the audit row)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(codes.indexOf(code) >= 0, "recorded: " + codes.join(","));
     assert.ok(r.text.indexOf("STS-") < 0, "a code was sent");
   });
@@ -312,8 +321,13 @@ async function deadLetter(code, what, pattern) {
 async function refusals() {
   log.debug("Entering refusals().");
   log.info("=== 7. the channel's refusals and dead letters ===");
+  // THE REALM STARTS IN DEVELOPMENT, SAID SO (run #300): the section
+  // creates a person with no address, captures messages and only at its
+  // end puts the realm in product itself; in a product process a realm made
+  // without the override would refuse the first two from the start.
   await ok(base + "/admin-api/realms/create", { id: REFUSALS,
-    domain: REFUSALS + ".example.net", name: "Mail refusals" },
+    domain: REFUSALS + ".example.net", name: "Mail refusals",
+    overrides: { "global.mode": "development" } },
     "created the realm " + REFUSALS);
   await ok(refusalsApi("/users/create"), { username: "mr-one",
     invent: false, credential: "none", attributes: { cn: "Mail One",
@@ -382,13 +396,20 @@ async function sections() {
   // =========================================================================
   await ok(base + "/admin-api/realms/create",
            { id: REALM, domain: DOMAIN, name: "mail (#63)",
-             overrides: { "global.mode": "product" } },
+             // The relay is dialled only when security.outboundAllowedHosts
+             // names it (#2481, STS-MAIL-0250), and a product realm's
+             // default list is empty: the realm names the catcher, as an
+             // operator names their relay, keeping the default's internal
+             // groups (#2587), since the relay's address is private.
+             overrides: { "global.mode": "product",
+                          "security.outboundAllowedHosts":
+                            SMTP_HOST + ",private,loopback" } },
            "created the product realm");
   let r = await call("POST", realmBase() + "/admin-api/config/set",
                      { key: "mail.transport", value: "capture" });
   check("product: the capture transport is refused on write " +
         "(STS-MAIL-0003)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.ok(/capture/.test(r.text), r.text.slice(0, 300));
   });
   // WHETHER THE STACK PINS THE BASE (2026-09-23). The single-node and cluster
@@ -423,7 +444,7 @@ async function sections() {
   check("product: the transport is the one configured (" + expected +
         "; off when nothing is), and a link is mailed only under a " +
         "pinned base", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.transport, expected);
     assert.strictEqual(r.json.linkBase, pinned
       ? pinned + "/realm/" + REALM : "",
@@ -491,7 +512,7 @@ async function sections() {
   check("2. the address an administrator created the account with is " +
         "already VERIFIED — an administrator is a trusted source (#64) — " +
         "so asking to verify it sends nothing", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.verified, true, r.text.slice(0, 300));
   });
 
@@ -501,7 +522,7 @@ async function sections() {
   r = await call("GET", realmBase() + "/account-api/forgot-password");
   check("3. the forgot-password page is offered (product, a transport)",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   const unknown = await call("POST", realmBase() +
                              "/account-api/forgot-password",
@@ -511,8 +532,8 @@ async function sections() {
                            { account: ADDRESS });
   check("3. an unknown account and a known one get the same page",
         function () {
-    assert.strictEqual(unknown.status, 200);
-    assert.strictEqual(known.status, 200);
+    assert.strictEqual(unknown.status, HttpStatus.OK);
+    assert.strictEqual(known.status, HttpStatus.OK);
     const sentence = function (answer) {
       log.debug("Entering sentence().");
       log.debug("Leaving sentence().");
@@ -529,8 +550,9 @@ async function sections() {
   const resetLink = linkIn(got.message);
   check("3. the known account's verified address was sent a reset link",
         function () {
-    assert.ok(resetLink.indexOf(base + "/realm/" + REALM +
-                                "/portal/reset-password?") === 0, resetLink);
+    assert.ok(urls.isAt(resetLink, base + "/realm/" + REALM +
+                        "/portal/reset-password") &&
+              new URL(resetLink).search !== "", resetLink);
   });
   const linkUser = linkParam(resetLink, "user");
   const linkToken = linkParam(resetLink, "token");
@@ -538,13 +560,13 @@ async function sections() {
                  new URLSearchParams({ user: linkUser }).toString(),
                  undefined, { "X-Link-Token": linkToken });
   check("3. the link opens the form", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   r = await call("POST", realmBase() + "/account-api/reset-password",
                  { user: linkUser, token: linkToken,
                    password: NEW_PASSWORD, confirm: NEW_PASSWORD });
   check("3. and sets a new password", function () {
-    assert.ok(r.status === 200 && r.json && r.json.ok &&
+    assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok &&
               r.json.view && r.json.view.done,
               r.status + " " + r.text.slice(0, 300));
   });
@@ -561,7 +583,7 @@ async function sections() {
   r = await call("POST", realmBase() + "/admin-api/users/issue-password-reset",
                  { user: PERSON, deliver: "mail" });
   check("4. with deliver: mail the reset link is NOT returned", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.mailedTo, ADDRESS);
     assert.ok(!r.json.resetUrl, "resetUrl was returned");
   });
@@ -610,7 +632,7 @@ async function sections() {
                  encodeURIComponent(PERSON));
   check("6. the outbox lists what was sent to the person, and no body",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     const rows = r.json.rows || [];
     assert.ok(rows.filter(function (row) {
       return row.state === "sent";

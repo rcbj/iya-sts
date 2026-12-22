@@ -56,6 +56,8 @@ const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
+const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -137,7 +139,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -147,7 +149,7 @@ async function ok(url, payload, what) {
 async function get(url, what) {
   log.debug("Entering get().");
   const r = await send(url, { headers: { Accept: "application/json" } });
-  assert.ok(r.status === 200 && r.body,
+  assert.ok(r.status === HttpStatus.OK && r.body,
     "GET " + url + " (" + what + ") answered " + r.status + " " +
     String(r.raw).slice(0, 300));
   log.debug("Leaving get().");
@@ -270,6 +272,24 @@ function personSpec(realm, username, password) {
                          mail: username + "@" + realm.domain } };
 }
 
+// THE PASSWORD IS THE PERSON'S OWN (#2160): a typed one is temporary in
+// product, so the person is made with a temporary one and chooses
+// `password` at the sign-in screen (`own_password.js`; in development it
+// is simply set).
+async function createPerson(realm, username, password) {
+  log.debug("Entering createPerson(). " + username + " in " + realm.domain);
+  await ok(apiOf(realm) + "/users/create",
+           personSpec(realm, username, ownPassword.temporaryFor(password)),
+           "created " + username + " in " + realm.domain);
+  await ownPassword.ownPassword(realm.base, username, password,
+    function (who, value) {
+      return send(apiOf(realm) + "/users/set-password", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user: who, password: value }) });
+    });
+  log.debug("Leaving createPerson().");
+}
+
 // The code flow, the way a browser walks it, then the token request with
 // the client's secret. Answers the token response.
 async function signIn(realm, username, password) {
@@ -286,7 +306,8 @@ async function signIn(realm, username, password) {
     body: new URLSearchParams({ grant_type: "authorization_code",
       code: got.code, redirect_uri: REDIRECT,
       code_verifier: got.verifier }).toString() });
-  assert.strictEqual(r.status, 200, "the token request at " + realm.domain +
+  assert.strictEqual(r.status, HttpStatus.OK, "the token request at " + realm
+    .domain +
                      ": " + r.raw.slice(0, 400));
   log.debug("Leaving signIn().");
   return r.body;
@@ -364,9 +385,7 @@ async function test() {
 
   log.info("=== 2. a person in each ===");
   for (const realm of REALMS) {
-    await ok(apiOf(realm) + "/users/create",
-             personSpec(realm, realm.user, realm.password),
-             "created " + realm.user + " in " + realm.domain);
+    await createPerson(realm, realm.user, realm.password);
     realm.person = await personAt(realm, realm.user);
   }
   check("each person's entry is under its own realm's dc= RDNs, with a " +
@@ -444,10 +463,11 @@ async function test() {
       REALMS.forEach(function (other) {
         const r = realm.userinfoAt[other.id];
         if (other === realm) {
-          assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+          assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
           assert.strictEqual(r.body.sub, realm.person.subject);
         } else {
-          assert.strictEqual(r.status, 401, realm.domain + "'s token at " +
+          assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, realm.domain +
+                             "'s token at " +
                              other.domain + ": " + r.status + " " +
                              r.raw.slice(0, 200));
         }
@@ -514,9 +534,7 @@ async function test() {
 
   log.info("=== 5. one name, three trees ===");
   for (const realm of REALMS) {
-    await ok(apiOf(realm) + "/users/create",
-             personSpec(realm, SHARED, realm.sharedPassword),
-             "created " + SHARED + " in " + realm.domain);
+    await createPerson(realm, SHARED, realm.sharedPassword);
     realm.shared = await personAt(realm, SHARED);
   }
   check(SHARED + " is three entries whose DNs differ only in the realm's " +

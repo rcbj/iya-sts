@@ -50,6 +50,7 @@ const consoleSignIn = require("./console_signin.js");
 var appconfig = require(process.env.CONFIG_FILE);
 
 var bunyan = require("bunyan");
+const HttpStatus = require('../../common/http_status');
 var log = bunyan.createLogger({ name: "sts_metadata",
                                 level: appconfig.LOG_LEVEL || "info" });
 log.info("Log initialized. logLevel=" + log.level());
@@ -66,7 +67,7 @@ const CONSOLE_USER = "sts-metadata-test";
 
 // ---------------------------------------------------------------------------
 // A sign-in as the console. It was three fetches, lifted from
-// tests/vendored/admin_api.js; it is `console_signin.js`'s walk now (below).
+// tests/protocol/admin_api.js; it is `console_signin.js`'s walk now (below).
 //
 // The role comes from the bootstrap window (`admin-ui/admin_rbac.ts`,
 // `rolesOf()`): until the seeded bootstrap administrator first signs in to the
@@ -107,7 +108,7 @@ async function theDocumentIsServed(consoleClient) {
   // THE PAGE'S OPERATION since the #446 cutover: `GET /admin-api/sts-metadata`
   // is what the console draws the page from, and what `?format=json` was.
   const json = await consoleClient.get("/admin/sts-metadata?format=json");
-  assert.ok(json.status === 200,
+  assert.ok(json.status === HttpStatus.OK,
             "GET /admin-api/sts-metadata, the page's operation, should " +
             "answer 200; got " + json.status + ". A 401 or a 403 here is " +
             "the API's gate on the console's token: " + CONSOLE_USER +
@@ -123,7 +124,7 @@ async function theDocumentIsServed(consoleClient) {
   // mode is asked of the service (`GET /admin-api/mode`, the console's
   // Server mode page) rather than assumed.
   const modeAnswer = await consoleClient.get("/admin/mode");
-  assert.ok(modeAnswer.status === 200 && modeAnswer.body &&
+  assert.ok(modeAnswer.status === HttpStatus.OK && modeAnswer.body &&
             typeof modeAnswer.body.isProduct === "boolean",
             "GET /admin-api/mode should answer 200 with isProduct; got " +
             modeAnswer.status);
@@ -193,7 +194,7 @@ async function theConsoleChromeIsThere(page, consoleClient) {
   // that answer — this page among the sections, with the others the move
   // was for — and the page drawn inside it carrying the download control.
   const shell = await consoleClient.api("GET", "/admin-api/console");
-  assert.strictEqual(shell.status, 200,
+  assert.strictEqual(shell.status, HttpStatus.OK,
     "GET /admin-api/console, the frame's answer, should answer 200; got " +
     shell.status);
   const sections = JSON.stringify((shell.json || {}).sections || []);
@@ -247,6 +248,10 @@ function theProtocolListIsHonest(doc, page) {
                     // paying that here is cheaper than making the rule
                     // conditional on whether a group is a protocol.
                     "User portal",
+                    // OPENPGP (#1955 P6): a person's OpenPGP key, its Web Key
+                    // Directory and the mail encrypted to it, carded after
+                    // the portal where the key is registered.
+                    "OpenPGP",
                     // NOT A PROTOCOL (#956). The reports application has a
                     // card because the page refuses an endpoint group no
                     // card claims.
@@ -285,6 +290,10 @@ function theProtocolListIsHonest(doc, page) {
                     // answer the same endpoint group — Authentication — and
                     // this list is in the page's order.
                     "One-time passwords (TOTP)",
+                    // YUBICO OTP (#1955 P5): a YubiKey's OTP slot, checked
+                    // here, and YK-VAL 2.0 — beside TOTP, another one-time
+                    // code at the same step.
+                    "Yubico OTP",
                     // THE THIRD SECOND FACTOR (2026-09-10), beside the other
                     // two for the same reason and answering the same endpoint
                     // group. It carried `notAProtocol` until #283: NIST SP
@@ -533,7 +542,7 @@ async function theMethodsShownActuallyAnswer(doc) {
       // no route is an HTML page reading "Cannot GET /path" — that one means
       // the index is advertising something that is not there. Treating them
       // alike would either fail on healthy endpoints or pass on missing ones.
-      const routeMissing = r.status === 404 &&
+      const routeMissing = r.status === HttpStatus.NOT_FOUND &&
         /^Cannot (GET|POST|PUT|DELETE)/.test(String(r.raw ||
                                              "").replace(/<[^>]*>/g, ""));
       assert.ok(!routeMissing,
@@ -542,7 +551,7 @@ async function theMethodsShownActuallyAnswer(doc) {
         "the service answered Express's own 404. The index is advertising " +
             "something that is not " +
         "there.");
-      assert.notStrictEqual(r.status, 405,
+      assert.notStrictEqual(r.status, HttpStatus.METHOD_NOT_ALLOWED,
         method + " " + path +
             " is listed but the service refuses that method.");
       checked++;
@@ -584,7 +593,7 @@ async function noDemonstrationIsLeft(doc) {
   for (const probe of probes) {
     const r = await common.httpJson(issuerBase + probe[1],
                                     { method: probe[0], redirect: "manual" });
-    const unrouted = r.status === 404 &&
+    const unrouted = r.status === HttpStatus.NOT_FOUND &&
       new RegExp("Cannot " + probe[0] + " ").test(String(r.raw || "")
         .replace(/<[^>]*>/g, ""));
     assert.ok(unrouted, probe[0] + " " + probe[1] + " should answer as an " +
@@ -633,8 +642,8 @@ async function theAdvertisedEndpointsAreAllListed(doc) {
 //
 //   * every link must resolve. A link is a promise, and the specific way to
 //     break it here is to link a path the router only answers for POST — the
-//     reader lands on Express's "Cannot GET /oauth2/token", which reads as a
-//     broken service.
+//     reader lands on a 405 whose Allow names POST, which reads as a
+//     broken service in its own way: the link promised a GET.
 //   * a path that cannot be followed must NOT be linked: no GET, or a route
 //     pattern with a :parameter or a * in it, which is not the address of
 //     anything.
@@ -682,7 +691,8 @@ async function pathsAreFollowableLinks(doc, page) {
     // service is still this service answering, and chasing it makes the check
     // depend on a host this job knows nothing about.
     const r = await common.httpJson(e.url, { redirect: "manual" });
-    const expressMiss = r.status === 404 && /^Cannot GET/.test(String(r.raw ||
+    const expressMiss = r.status === HttpStatus.NOT_FOUND &&
+      /^Cannot GET/.test(String(r.raw ||
         ""));
     assert.ok(!expressMiss,
       "the page links " + e.url + " but nothing answers a GET there: " +

@@ -108,10 +108,12 @@ import realms = require('../common/realms');
 // One signer and one verifier for the whole service since 2026-08-27.
 import stsCrypto = require('../common/crypto');
 import helpers = require('../common/helpers');
-// THE VENDORED BBS SUITE, REQUIRED AT FIRST USE (#348): it requires `jsonld`
-// at its top, and together they are resident memory in every request worker
-// that never issues or verifies a BBS credential. `common/lazy_module.ts`
-// argues it; `common/helpers.js` defers the same file by hand.
+import HttpStatus = require('../common/http_status');
+// THE BBS SUITE, THIS SERVICE'S OWN SINCE #663, REQUIRED AT FIRST USE
+// (#348): it requires `jsonld` at its top, and together they are resident
+// memory in every request worker that never issues or verifies a BBS
+// credential. `common/lazy_module.ts` argues it; `common/helpers.js` defers
+// the same file by hand.
 type Bbs2023 = typeof import('../common/crypto_impl/bbs2023.js');
 const bbs2023: Bbs2023 = stsCrypto.bbs;
 import InstanceSlot = require('../common/instance_slot');
@@ -148,6 +150,9 @@ import vcIssued = require('./vc_issued');
 // libraries over `common/`; neither requires this file.
 import vcStatus = require('./vc_status');
 import vcDataIntegrity = require('./vc_data_integrity');
+// bbs-2023, the W3C cryptosuite an ldp_vc presentation is checked with
+// (#1878).
+import vcBbs = require('./vc_bbs');
 // AN ISO mdoc (#935): the fourth format's checks, a library over `common/`,
 // the codec and `authn/webauthn.js`'s COSE_Key reader; it requires nothing
 // in this directory but the codec, and registers nothing.
@@ -254,10 +259,18 @@ const VCI_FORMATS = Array.from(new Set(
 // of request is the top-level claim and why a claim that is not in the
 // catalogue can still be asked for.
 import vpConfig = require('./vc_verifier_config');
+// A refusal as a catalog sentence (#2006): a leaf library.
+import Sentence = require('../common/sentence');
+import truststores = require('../common/truststores');
+// The leaving notice (ASVS 5.0.0 3.7.3, #2588): a library requiring
+// `helpers`, `config` and `leaving_notice` at load, none of which requires
+// this module, so it moves no route and closes no cycle.
+import RedirectNotice = require('../common/redirect_notice');
 // `oid4vp.presentationRequestTtlS` since 2026-09-12; the constant is its
 // default. Read once per request BUILT, and the transaction carries the expiry
 // it was given.
-const VP_TTL_MS = 10 * 60 * 1000;
+import Oid4vcProperties = require('./properties');
+const VP_TTL_MS = Oid4vcProperties.VP_TTL_MS;
 // WHERE A PERSON GETS A CREDENTIAL ISSUED AGAIN (#653): the portal's wallet
 // page (`portal/portal_wallet.ts`), under the realm's prefix.
 const REISSUE_PATH = '/portal/wallet';
@@ -279,10 +292,22 @@ const REISSUE_PATH = '/portal/wallet';
 //     checked — which is what the setting's own description says.
 //
 // The algorithm list is the credential header's `alg` ALONE, and it must be an
-// asymmetric, non-post-quantum JOSE algorithm: a MAC here would verify a
-// signature with a public key used as a secret, and a post-quantum one would
-// block this thread (the Verifier's checks are synchronous). Naming the one
-// algorithm is what stops a key of one family being tried under another.
+// asymmetric JOSE algorithm: a MAC here would verify a signature with a
+// public key used as a secret. Naming the one algorithm is what stops a key
+// of one family being tried under another.
+//
+// THIS LIST IS THE CLASSICAL HALF, AND THAT IS NOT A GAP (#2685). Every
+// caller enters through `verifyIssuerSignatureAsync()`, which takes ML-DSA,
+// SLH-DSA and every composite itself (on libuv's thread pool, against an AKP
+// JWK) and hands only a classical algorithm to the synchronous
+// `verifyIssuerSignature()` below — whose candidates are node KeyObjects,
+// which no post-quantum key can be. So a post-quantum credential verifies on
+// every path there is, and a post-quantum `alg` that reached the synchronous
+// method directly would be refused by name rather than tried against keys
+// that cannot verify it. `tests/jose_pq_surfaces.js` holds the two lists to
+// that split. The status-list check below uses it for a classical trusted
+// issuer's list for the same reason, and a post-quantum issuer's `alg` for
+// its own.
 // ---------------------------------------------------------------------------
 const ISSUER_ALGS = stsCrypto.JWS_ASYMMETRIC_ALGS.filter(function (alg) {
   return stsCrypto.JWS_ALGS[alg].family !== 'pq';
@@ -304,14 +329,15 @@ const ALL_ALGS = stsCrypto.JWS_ASYMMETRIC_ALGS.slice();
 // ---------------------------------------------------------------------------
 // A SIGN-IN'S CREDENTIAL QUERIES, ONE PER FORMAT (#38's follow-ups). The
 // SD-JWT query keeps the id the bar door has always used, so a wallet that
-// answers only `identity_credential` still answers it; the other two are
+// answers only `identity_credential` still answers it; the others are
 // distinct, because the response is keyed by query id and the id is how the
 // Verifier knows which format arrived.
 // ---------------------------------------------------------------------------
 const SIGN_IN_QUERY_IDS = {
   'dc+sd-jwt': 'identity_credential',
   'jwt_vc_json': 'identity_credential_jwt_vc',
-  'ldp_vc': 'identity_credential_ldp_vc'
+  'ldp_vc': 'identity_credential_ldp_vc',
+  'mso_mdoc': 'identity_credential_mdoc'
 };
 const SIGN_IN_FORMATS = Object.keys(SIGN_IN_QUERY_IDS);
 
@@ -481,8 +507,8 @@ const RESPONSE_MODES = ['direct_post', 'direct_post.jwt', 'form_post'];
 const START_MODES = ['same-device', 'cross-device'];
 const BY = ['value', 'reference'];
 
-// The formats a start may name: the issuer's and the Verifier's, since an
-// mso_mdoc is asked for and never issued here (#935).
+// The formats a start may name: the issuer's and the Verifier's. mso_mdoc
+// is both, since #1862.
 const START_FORMATS = Array.from(new Set(
   VCI_FORMATS.concat(vpConfig.FORMAT_IDS)));
 
@@ -518,6 +544,13 @@ const OID4VC_QUERY = validation.z.looseObject({
  * every presentation format.
  */
 class VcVerifier {
+  // A SELF-ATTESTATION SIGNED AHEAD (#1955 P8 follow-up): where the realm's
+  // keys are in the HSM, `buildVpRequestAsync()` signs the
+  // verifier_attestation JWT off the event loop before the synchronous build
+  // and holds it here for that one call, so `verifierAttestation()` answers
+  // it instead of signing with C_Sign. Null otherwise.
+  private heldAttestation: { jwt: string; sub: string } | null = null;
+
   /**
    * A presented claim as text, or ''. What a presentation says is the
    * presenter's until its signature is checked, and a verdict shows it either
@@ -693,9 +726,9 @@ class VcVerifier {
   }
 
   private trustedIssuerKeys() {
-    const { log, config, errorCodes } = this.deps;
+    const { log, errorCodes } = this.deps;
     log.debug("Entering VcVerifier.trustedIssuerKeys().");
-    const text = String(config.value('oid4vp.trustedIssuerCertificates') || '');
+    const text = truststores.configuredPems('vc-issuer').join('\n');
     const blocks = text.match(
       /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) || [];
     const out = [];
@@ -777,9 +810,9 @@ class VcVerifier {
   // ---------------------------------------------------------------------------
   private trustedIssuerPqKeys(): { label: string; pem: string; alg: string;
                                    publicJwk: any }[] {
-    const { log, config, errorCodes } = this.deps;
+    const { log, errorCodes } = this.deps;
     log.debug("Entering VcVerifier.trustedIssuerPqKeys().");
-    const text = String(config.value('oid4vp.trustedIssuerCertificates') || '');
+    const text = truststores.configuredPems('vc-issuer').join('\n');
     const blocks = text.match(
       /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) || [];
     const out: any[] = [];
@@ -807,7 +840,7 @@ class VcVerifier {
   }
 
   private verifyIssuerSignature(token: unknown) {
-    const { log, STS, jsonFromB64u, stsKeysFor, kidNamesKey,
+    const { log, jsonFromB64u, kidNamesKey,
             stsCrypto } = this.deps;
     log.debug("Entering VcVerifier.verifyIssuerSignature().");
     let header: any = {};
@@ -827,7 +860,11 @@ class VcVerifier {
                 "alg.");
       throw new Error('the credential is signed with "' + alg + '", and this ' +
           'Verifier accepts ' +
-                      ISSUER_ALGS.join(', ') + '.');
+                      ISSUER_ALGS.join(', ') + (stsCrypto.JWS_ALGS[alg] &&
+                        stsCrypto.JWS_ALGS[alg].family === 'pq'
+                        ? ' here; a post-quantum algorithm is verified by ' +
+                          'verifyIssuerSignatureAsync()'
+                        : '') + '.');
     }
     const candidates = [];
     const family = stsCrypto.JWS_ALGS[alg].family;
@@ -851,6 +888,18 @@ class VcVerifier {
         }
       });
     }
+    // AND THIS REALM'S CREDENTIAL SIGNERS (#1880), which sign what it
+    // issues since 1.1.0; the keys above still verify what it issued before.
+    helpers.credentialVerificationKeys().forEach((one: any) => {
+      const signs = one.kind === 'rsa' ? family !== 'pq' && /^(RS|PS)/.test(alg)
+                                       : one.alg === alg;
+      if (one.publicJwk.kty !== 'AKP' && signs &&
+          (!header.kid || kidNamesKey(header.kid, one.publicJwk.kid))) {
+        candidates.push({ label: 'this issuer\'s credential signer (' +
+                                 one.slot + ')',
+                          key: stsCrypto.publicKeyFromJwk(one.publicJwk) });
+      }
+    });
     this.trustedIssuerKeys().forEach((one) => { candidates.push(one); });
     let lastError = 'no key this Verifier trusts can verify a ' + alg + ' ' +
         'signature';
@@ -893,8 +942,7 @@ class VcVerifier {
   // Every other algorithm goes to the synchronous verifier above unchanged.
   // ---------------------------------------------------------------------------
   private async verifyIssuerSignatureAsync(token: unknown) {
-    const { log, jsonFromB64u, kidNamesKey, stsCrypto,
-            allSigningKeysAsync } = this.deps;
+    const { log, jsonFromB64u, kidNamesKey, stsCrypto } = this.deps;
     log.debug("Entering VcVerifier.verifyIssuerSignatureAsync().");
     let header: any = {};
     try {
@@ -926,7 +974,14 @@ class VcVerifier {
     }).map(function (one) {
       return { label: 'this issuer\'s ' + alg + ' key',
                publicJwk: one.publicJwk, pem: '' };
-    });
+    }).concat(helpers.credentialVerificationKeys().filter(function (one) {
+      // This realm's credential signers (#1880), as verifyIssuerSignature().
+      return one.alg === alg &&
+             (!header.kid || kidNamesKey(header.kid, one.publicJwk.kid));
+    }).map(function (one) {
+      return { label: 'this issuer\'s credential signer (' + one.slot + ')',
+               publicJwk: one.publicJwk, pem: '' };
+    }));
     // AND A TRUSTED ISSUER CERTIFICATE WITH A KEY OF THIS ALGORITHM (#657),
     // after this realm's own keys, as verifyIssuerSignature() orders them.
     this.trustedIssuerPqKeys().forEach(function (one) {
@@ -1041,13 +1096,8 @@ class VcVerifier {
       if (allowed.indexOf(asked) < 0) {
         log.debug("Leaving VcVerifier.vpWalletFor(). An unregistered wallet " +
                   "URL was refused.");
-        return { error: 'The wallet URL "' + asked + '" is neither ' +
-                        'oid4vp.walletUrl nor one listed in ' +
-                        'oid4vp.allowedWalletUrls, and this realm does not ' +
-                        'send a presentation request to an address the ' +
-                        'request named. Add it to that setting, or leave the ' +
-                        'wallet ' +
-                        'parameter off.' };
+        return { error: Sentence.say('refusals.wallet.walletUrlNotListed',
+                                     { url: asked }) };
       }
     }
     // NO WEB WALLET UNLESS ONE IS CONFIGURED OR NAMED (2026-10-12): the
@@ -1504,17 +1554,69 @@ class VcVerifier {
     return this.deps.vcMdoc || vcMdoc;
   }
 
+  // The anchors an mdoc is checked against: the configured IACAs, and
+  // this realm's own once one has been minted. `currentPem()` does not
+  // mint, so a verifier that has never issued still trusts nobody when
+  // the setting is empty (#1862).
+  private mdocAnchors(): string {
+    const { log } = this.deps;
+    log.debug("Entering VcVerifier.mdocAnchors().");
+    const configured = truststores.configuredPems('vc-issuer-mdoc')
+      .join('\n');
+    const authority = require('./mdoc_authority');
+    // Every IACA this realm minted: the P-256 one, and the ML-DSA-87 one
+    // its post-quantum document signers chain to (#2687).
+    const own = String(authority.currentPems() || '');
+    let out = configured;
+    if (own) {
+      out = configured ? configured + '\n' + own : own;
+    }
+    log.debug("Leaving VcVerifier.mdocAnchors(). " +
+              (own ? "With this realm's IACA." : "Configured only."));
+    return out;
+  }
+
+  // Whether the anchor an mdoc chained to is one of the IACAs this realm
+  // minted (#2716) — the P-256 one or the ML-DSA-87 one — compared as DER,
+  // so the PEM's line breaks do not matter. A configured anchor that is a
+  // copy of this realm's own is still this realm's.
+  private ownMdocAnchor(anchorPem: unknown): boolean {
+    const { log } = this.deps;
+    log.debug("Entering VcVerifier.ownMdocAnchor().");
+    const derOf = function derOf(pem: unknown): string {
+      log.debug("Entering derOf().");
+      const out = String(pem || '').replace(/-----[^-]+-----/g, '')
+        .replace(/\s+/g, '');
+      log.debug("Leaving derOf().");
+      return out;
+    };
+    const anchor = derOf(anchorPem);
+    if (!anchor) {
+      log.debug("Leaving VcVerifier.ownMdocAnchor(). No anchor.");
+      return false;
+    }
+    const authority = require('./mdoc_authority');
+    const own = String(authority.currentPems() || '')
+      .split(/(?=-----BEGIN CERTIFICATE-----)/)
+      .map(derOf);
+    const out = own.indexOf(anchor) >= 0;
+    log.debug("Leaving VcVerifier.ownMdocAnchor(). " + out);
+    return out;
+  }
+
   // ---------------------------------------------------------------------------
   // AN mdoc PRESENTATION (#935, OpenID4VP 1.0 Appendix B.2): `vc_mdoc.ts`
   // checks it against this request — its Client Identifier, nonce and
   // Response URI, the document type, namespace and elements frozen on the
   // transaction, and, for `direct_post.jwt`, the RFC 7638 thumbprint of the
   // key the response was encrypted to (`ctx.kid` names it), which the
-  // session transcript binds (B.2.6.1). A sign-in never asks for one.
+  // session transcript binds (B.2.6.1). A sign-in asks for one when
+  // `mso_mdoc` is among `oid4vp.signInFormats` (#1862), and only an mdoc
+  // this realm issued signs anybody in.
   // ---------------------------------------------------------------------------
   private async verifyMdoc(presentation: unknown, record: any,
                            ctx: any): Promise<any> {
-    const { log, config } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering VcVerifier.verifyMdoc().");
     const question = record.mdoc || {};
     let thumbprint: Buffer | null = null;
@@ -1534,7 +1636,7 @@ class VcVerifier {
       doctype: String(question.doctype || ''),
       namespace: String(question.namespace || ''),
       elements: [].concat(question.elements || []),
-      anchorsPem: String(config.value('oid4vp.mdocTrustAnchors') || '')
+      anchorsPem: this.mdocAnchors()
     });
     if (record.responseMode === 'direct_post.jwt' && !thumbprint) {
       this.vpCheck(verified.checks, 'Response encryption key', false,
@@ -1872,6 +1974,10 @@ class VcVerifier {
       log.debug("Leaving VcVerifier.verifierAttestation(). Configured.");
       return { jwt: configured, sub: claims.sub };
     }
+    if (this.heldAttestation) {
+      log.debug("Leaving VcVerifier.verifierAttestation(). Signed ahead.");
+      return this.heldAttestation;
+    }
     // SELF-ATTESTED: this realm vouches for its own key. A wallet that does
     // not already trust this realm has no reason to believe it, which the
     // setting's description says; it is what makes the prefix testable.
@@ -1885,6 +1991,30 @@ class VcVerifier {
                           exp: now + 3600, cnf: { jwk: ours } }, null,
                         { header: { typ: 'verifier-attestation+jwt' } });
     log.debug("Leaving VcVerifier.verifierAttestation(). Self-attested.");
+    return { jwt: jwt, sub: sub };
+  }
+
+  // `verifierAttestation()`'s self-attestation signed off the event loop
+  // (#1955 P8 follow-up): the configured one, or a refusal, is the
+  // synchronous door's own answer.
+  private async verifierAttestationAsync(req: any):
+    Promise<{ jwt: string; sub: string }> {
+    const { log, config, nowSec, baseUrlOf } = this.deps;
+    log.debug("Entering VcVerifier.verifierAttestationAsync().");
+    if (String(config.value('oid4vp.verifierAttestation') || '').trim()) {
+      log.debug("Leaving VcVerifier.verifierAttestationAsync(). " +
+                "Configured.");
+      return this.verifierAttestation(req);
+    }
+    const ours = this.requestSigningJwk();
+    const sub = String(this.vpClientId());
+    const now = nowSec();
+    // certificate-header: none — as in verifierAttestation().
+    const jwt = await helpers.signJwtOffLoop({ iss: baseUrlOf(req), sub: sub,
+                                               iat: now, exp: now + 3600,
+                                               cnf: { jwk: ours } }, null,
+      { header: { typ: 'verifier-attestation+jwt' } });
+    log.debug("Leaving VcVerifier.verifierAttestationAsync().");
     return { jwt: jwt, sub: sub };
   }
 
@@ -1902,8 +2032,8 @@ class VcVerifier {
                                    responseMode?: string;
                                    clientIdPrefix?: string;
                                    deferred?: any[] }) {
-    const { log, logArtifact, baseUrlOf, nowSec, randomId, signJwt, vpConfig,
-            stsCrypto, vpTransactions, vpRequests } = this.deps;
+    const { log, logArtifact, baseUrlOf, nowSec, randomId, vpConfig,
+            vpTransactions, vpRequests } = this.deps;
     log.debug("Entering VcVerifier.buildVpRequest(). byReference=" +
               !!opts.byReference +
               ", format=" + (opts.format || 'dc+sd-jwt') +
@@ -2039,13 +2169,21 @@ class VcVerifier {
       // AN mdoc'S QUESTION, frozen for the claims' reason (#935): the
       // document type, the namespace and the elements the DCQL query
       // named, and the Response URI its session transcript binds.
-      mdoc: wantsVp && !signIn &&
-            vpConfig.formatOf(opts.format) === 'mso_mdoc'
-        ? { doctype: vpConfig.expectedDoctype(),
-            namespace: vpConfig.mdocNamespace(),
-            elements: vpConfig.requestedClaims().map(function (name) {
-              return vpConfig.mdocElementFor(name);
-            }),
+      mdoc: wantsVp && (signIn
+            ? formats.indexOf('mso_mdoc') >= 0
+            : vpConfig.formatOf(opts.format) === 'mso_mdoc')
+        ? { doctype: signIn
+              ? String(this.deps.config.value('oid4vci.mdocDoctype') ||
+                       vpConfig.expectedDoctype())
+              : vpConfig.expectedDoctype(),
+            namespace: signIn
+              ? String(this.deps.config.value('oid4vci.mdocNamespace') ||
+                       vpConfig.mdocNamespace())
+              : vpConfig.mdocNamespace(),
+            elements: signIn ? ['issuing_authority']
+              : vpConfig.requestedClaims().map(function (name) {
+                return vpConfig.mdocElementFor(name);
+              }),
             responseUri: responseUri }
         : null,
       expires: Date.now() + ttlMs, verdict: null
@@ -2138,8 +2276,12 @@ class VcVerifier {
       'dc+sd-jwt': { 'sd-jwt_alg_values': algs,
                      'kb-jwt_alg_values': algs },
       'jwt_vc_json': { alg_values: algs },
+      // A realm on the pre-1.1 bbs-2023 format (#1878) names it by its own
+      // label beside the W3C one it still accepts — never as `bbs-2023`.
       'ldp_vc': { proof_type_values: ['DataIntegrityProof'],
                   cryptosuite_values: ['bbs-2023'].concat(
+                    config.value('oid4vc.bbs2023LegacyFormat')
+                      ? [bbs2023.LEGACY_CRYPTOSUITE] : [],
                     vcDataIntegrity.SUPPORTED_CRYPTOSUITES) },
       // Appendix B.2.2 (#935): COSE algorithm identifiers, not JOSE names,
       // for the issuer's signature and the device's.
@@ -2195,7 +2337,7 @@ class VcVerifier {
   // ---------------------------------------------------------------------------
   private dcApiRequest(record: any, origin: string, modeAsked: string,
                        signed?: any, deferred?: any[]): any {
-    const { log, logArtifact, nowSec, keystore, randomId,
+    const { log, logArtifact, nowSec, randomId,
             config } = this.deps;
     log.debug("Entering VcVerifier.dcApiRequest(). origin=" + origin);
     const configured = String(modeAsked ||
@@ -2286,10 +2428,9 @@ class VcVerifier {
       if (alg === 'ECDH-ES') {
         const pair = stsCrypto.generateKeyPairSync('ec',
                                                    { namedCurve: 'P-256' });
-        publicJwk = Object.assign(pair.publicKey.export({ format: 'jwk' }),
+        publicJwk = Object.assign(stsCrypto.exportJwk(pair.publicKey),
                                   { use: 'enc', alg: 'ECDH-ES', kid: kid });
-        secret = String(pair.privateKey.export(
-          { type: 'pkcs8', format: 'pem' }));
+        secret = String(stsCrypto.exportPkcs8Pem(pair.privateKey));
         kind = 'pem';
       } else {
         const pair = stsCrypto.generateJweKemKeyPair(alg, kid);
@@ -2298,6 +2439,19 @@ class VcVerifier {
         kind = 'jwk';
       }
       const sealed = keystore.seal(secret, label);
+      // A SEAL REFUSED FOR WANT OF ENCRYPTIONS (ASVS 5.0.0 11.3.4) IS NOT
+      // "NO KEY HERE": the private half is not kept in the clear, the
+      // request is refused (STS-KEYS-0245). Only a process with no
+      // key-encryption key at all keeps it as `plain`, as always.
+      if (!sealed && typeof keystore.sealWasRefused === 'function' &&
+          keystore.sealWasRefused()) {
+        const refused: any = new Error('the response encryption key ' +
+          'could not be sealed: its data key has no encryptions held here');
+        refused.code = 'STS-KEYS-0245';
+        errorCodes.mark(refused, 'STS-KEYS-0245');
+        log.debug("Leaving VcVerifier.responseKeys(). Seal refused.");
+        throw refused;
+      }
       publicJwks.push(publicJwk);
       keys.push({ kid: kid, alg: alg, kind: kind, sealed: sealed || '',
                   plain: sealed ? '' : secret });
@@ -2400,6 +2554,23 @@ class VcVerifier {
       kidDid: signed.kidDid || undefined,
       keyNamedElsewhere: !!signed.kidDid
     };
+    // A REALM KEY IN THE HSM (#1955 P8 follow-up) defers a classical
+    // signature too, where the caller can wait (`deferred`): the async door
+    // signs it with `helpers.signJwtOffLoop()`, the same header and key.
+    if (!stsCrypto.isPqJwsAlg(algorithm) && deferred && helpers.keysInHsm()) {
+      deferred.push({ payload: payload, apply: apply, offLoop: true,
+                      options: x509
+                        ? { algorithm: algorithm, keyNamedElsewhere: true,
+                            header: Object.assign(
+                              { typ: 'oauth-authz-req+jwt' },
+                              signed.header) }
+                        : Object.assign(
+                          { certificateHeader: 'vp-request-object' },
+                          options) });
+      log.debug("Leaving VcVerifier.signRequestObject(). Deferred " +
+                algorithm + " to the HSM.");
+      return '';
+    }
     if (!stsCrypto.isPqJwsAlg(algorithm)) {
       // `options` above names the same use case; the x509 prefixes carry
       // their own x5c (signX509Request()).
@@ -2439,8 +2610,23 @@ class VcVerifier {
     const { log, logArtifact, vpTransactions } = this.deps;
     log.debug("Entering VcVerifier.buildVpRequestAsync().");
     const deferred: any[] = [];
-    const record = this.buildVpRequest(req,
-      Object.assign({}, opts, { deferred: deferred }));
+    // THE SELF-ATTESTATION, SIGNED AHEAD where the realm's keys are in the
+    // HSM and the request will carry one (#1955 P8 follow-up): it is in the
+    // Request Object's header, so it is signed before the build.
+    const asked = opts.clientIdPrefix ||
+      (opts.signIn ? this.signInClientIdPrefix() : '');
+    const attest = helpers.keysInHsm() &&
+      (!!opts.byReference || !!opts.signIn) &&
+      this.clientIdPrefixFor(asked) === 'verifier_attestation'
+      ? await this.verifierAttestationAsync(req) : null;
+    let record;
+    this.heldAttestation = attest;
+    try {
+      record = this.buildVpRequest(req,
+        Object.assign({}, opts, { deferred: deferred }));
+    } finally {
+      this.heldAttestation = null;
+    }
     if (!deferred.length) {
       log.debug("Leaving VcVerifier.buildVpRequestAsync(). Classical.");
       return record;
@@ -2448,8 +2634,12 @@ class VcVerifier {
     const sign = this.deps.signJwtAsync || helpers.signJwtAsync;
     try {
       for (let i = 0; i < deferred.length; i++) {
-        deferred[i].apply(await sign(deferred[i].payload, REQUEST_OBJECT_KIND,
-                                     deferred[i].options));
+        // A classical one deferred for the HSM (#1955 P8 follow-up) is
+        // `signJwtOffLoop()`'s; a post-quantum one stays on libuv.
+        const signer = deferred[i].offLoop ? helpers.signJwtOffLoop : sign;
+        deferred[i].apply(await signer(deferred[i].payload,
+                                       REQUEST_OBJECT_KIND,
+                                       deferred[i].options));
       }
     } catch (e) {
       // NO TRANSACTION WITHOUT ITS SIGNED REQUEST: the record was stored by
@@ -2525,6 +2715,7 @@ class VcVerifier {
     void base;
     const wanted = formats && formats.length ? formats :
                    this.signInFormats();
+    const config = this.deps.config;
     const credentials = wanted.map(function (format) {
       const id = SIGN_IN_QUERY_IDS[format];
       if (format === 'dc+sd-jwt') {
@@ -2536,6 +2727,15 @@ class VcVerifier {
         return { id: id, format: format,
                  meta: { type_values: [VCI_JWT_TYPES] },
                  claims: [{ path: ['credentialSubject', 'id'] }] };
+      }
+      if (format === 'mso_mdoc') {
+        // The document this realm issues, and the one element it always
+        // emits, so a person with no given name still signs in (#1862).
+        const ns = String(config.value('oid4vci.mdocNamespace') || '');
+        const dt = String(config.value('oid4vci.mdocDoctype') || '');
+        return { id: id, format: format,
+                 meta: { doctype_value: dt },
+                 claims: [{ path: [ns, 'issuing_authority'] }] };
       }
       return { id: id, format: format,
                meta: { type_values: [VCI_JWT_TYPES] },
@@ -2661,7 +2861,7 @@ class VcVerifier {
     const checked = validation.checkParsed(asked || {}, where, OID4VC_QUERY);
     if (!checked.ok) {
       log.debug("Leaving VcVerifier.startVerification(). " + checked.detail);
-      return { ok: false, status: 400, code: 'STS-VC-0032',
+      return { ok: false, status: HttpStatus.BAD_REQUEST, code: 'STS-VC-0032',
                error: String(checked.detail) };
     }
     const given: any = checked.value;
@@ -2710,7 +2910,8 @@ class VcVerifier {
       const refusedAsked = !!clientIdPrefix &&
         (code === 'STS-VC-0110' || code === 'STS-VC-0111');
       log.debug("Leaving VcVerifier.startVerification(). Not built.");
-      return { ok: false, status: refusedAsked ? 400 : 500,
+      return { ok: false, status: refusedAsked ? HttpStatus.BAD_REQUEST :
+        HttpStatus.INTERNAL_SERVER_ERROR,
                code: code,
                error: String((e && e.message) || e) };
     }
@@ -2719,7 +2920,7 @@ class VcVerifier {
     if (walletChoice.error) {
       log.debug("Leaving VcVerifier.startVerification(). " +
                 walletChoice.error);
-      return { ok: false, status: 400, code: 'STS-VC-0033',
+      return { ok: false, status: HttpStatus.BAD_REQUEST, code: 'STS-VC-0033',
                error: walletChoice.error };
     }
     // A WEB WALLET where one is named or configured; otherwise the wallet
@@ -2962,43 +3163,67 @@ class VcVerifier {
   // proof IS the signature, re-randomised — so "did the issuer sign this" is
   // the derived proof's check.
   //
-  // SHAPE NOTE, a stated simplification: a full bbs-2023 presentation
-  // reconstructs a JSON-LD document from the disclosed statements. This mock is
-  // handed the statements and their indexes directly, beside the proof and the
-  // issuer's proof options. Everything cryptographic is real — the proof is
-  // verified against this service's BBS key over exactly those statements, with
-  // this request's nonce as the presentation header — but another verifier
-  // would expect a document.
+  // **THE W3C CRYPTOSUITE SINCE #1878** (Data Integrity BBS Cryptosuites
+  // v1.0, `vc_bbs.ts`): what arrives is a REVEAL DOCUMENT — the credential
+  // with only what the holder reveals — carrying an embedded bbs-2023
+  // DataIntegrityProof. This Verifier canonicalizes it, relabels its blank
+  // nodes through the proof's label map, re-hashes the mandatory statements
+  // and runs ProofVerify; the statements it reads its facts from are the
+  // ones it rebuilt, never ones a holder listed. Until #1878 it was handed
+  // the statements beside a raw BBS proof — this service's own envelope,
+  // which no other implementation makes or reads; see the legacy note below.
+  //
+  // **THE ISSUER IS ANCHORED AS BEFORE**: the proof's verificationMethod
+  // must name one of this realm's live BBS key generations — `<did>#<kid>`
+  // or `<issuer>/bbs/keys/<kid>` — and the proof is checked under THAT key
+  // (STS-VC-0184 otherwise). A third party's bbs-2023 credential is not a
+  // credential of an issuer this Verifier trusts.
+  //
+  // **THE NONCE IS THE PRESENTATION HEADER** of a bare derived proof: it is
+  // what binds the proof to this request, so it must equal the nonce. Inside
+  // a Verifiable Presentation the VP's own proof binds `challenge` = nonce
+  // and `domain` = the client (OpenID4VP 1.0 B.1.3.2.5), and the header may
+  // be the nonce or empty — never anything else (STS-VC-0185).
   //
   // ---------------------------------------------------------------------------
   // **AND THE HOLDER (#38's follow-ups).** A derived proof is not a holder
-  // binding: bbs-2023 has no holder secret, so anybody holding the base
-  // credential can derive one, and it binds the request's nonce and nothing
-  // about who derived it or for whom. OpenID4VP B.1.3.2.5 says what does: a
-  // W3C VerifiablePresentation whose Data Integrity proof carries
+  // binding: bbs-2023's baseline has no holder secret, so anybody holding the
+  // base credential can derive one, and it binds the request's nonce and
+  // nothing about who derived it or for whom. OpenID4VP B.1.3.2.5 says what
+  // does: a W3C VerifiablePresentation whose Data Integrity proof carries
   // `challenge` = the nonce and `domain` = the Client Identifier (or
   // `origin:<origin>` over the Digital Credentials API). So the presentation
   // may arrive in either of two shapes:
   //
-  //   * the bare envelope above — `{ cryptosuite, proof, disclosedStatements,
-  //     disclosedIndexes, proofOptions }` — which the bar door still accepts,
-  //     and whose query says `require_cryptographic_holder_binding: false`;
+  //   * the bare reveal document, which the bar door still accepts, and
+  //     whose query says `require_cryptographic_holder_binding: false`;
   //   * `{ @context, type: [VerifiablePresentation], holder?,
-  //     verifiableCredential: [<that envelope>], proof: <Data Integrity> }`,
-  //     whose proof `vc_data_integrity.ts` verifies — over the whole
-  //     presentation, envelope included — and whose key must be the one the
-  //     disclosed `credentialSubject` statement names as a did:jwk.
+  //     verifiableCredential: [<that reveal document>], proof: <Data
+  //     Integrity> }`, whose proof `vc_data_integrity.ts` verifies — over
+  //     the whole presentation, credential included — and whose key must be
+  //     the one the revealed `credentialSubject` names as a did:jwk.
   //
   // A sign-in (`ctx.requireHolderBinding`) accepts only the second, and also
-  // needs the credential's `issuer`, `validFrom` and `validUntil` statements
-  // disclosed: the issuer because this service's BBS key is one for every
-  // realm (so the derived proof alone does not say which realm issued it),
-  // and the window because it is what tells a presented credential apart
-  // from its siblings in the sign-in register (`vc_issued.ts`) and whether it
-  // is still valid.
+  // needs the credential's `issuer`, `validFrom` and `validUntil` revealed
+  // (mandatory by default since #1878, `oid4vci.ldpVcMandatoryPointers`):
+  // the issuer because the derived proof alone does not say which realm's
+  // identifier issued it, and the window because it is what tells a
+  // presented credential apart from its siblings in the sign-in register
+  // (`vc_issued.ts`) and whether it is still valid.
+  //
+  // ---------------------------------------------------------------------------
+  // **THE PRE-1.1 FORMAT, REFUSED UNLESS A REALM ASKS FOR IT (#1878, rcbj's
+  // decision).** `{ cryptosuite, proof, disclosedStatements,
+  // disclosedIndexes, proofOptions }` is what iya-sts 1.0 had a holder
+  // present. By default a realm accepts only W3C bbs-2023, and that envelope
+  // is refused BY NAME as the pre-W3C, non-standard format (STS-VC-0181),
+  // whatever it is labelled — a 1.0 wallet labels it `bbs-2023`. A realm
+  // with `oid4vc.bbs2023LegacyFormat` on issues that format and reads it
+  // back, whichever label the wallet put on it (the envelope's shape is
+  // unambiguous), logging each acceptance (STS-VC-0182).
   // ---------------------------------------------------------------------------
   private async verifyLdpVc(presentation: any, record: any, ctx?: any) {
-    const { log, bbsKeyPair, vcDataIntegrity, nowSec } = this.deps;
+    const { log, vcDataIntegrity, nowSec } = this.deps;
     log.debug("Entering VcVerifier.verifyLdpVc().");
     const context = ctx || {};
     const expectedAud = String(context.aud || record.clientId);
@@ -3016,9 +3241,8 @@ class VcVerifier {
       log.debug("Caught in VcVerifier.verifyLdpVc(): " +
                 ((e && e.message) || e));
       this.vpCheck(checks, 'Format', false, 'an ldp_vc presentation here is ' +
-                   'a JSON ' +
-        'object carrying the derived proof and the statements it discloses; ' +
-        'this is not JSON: ' + e.message);
+        'a bbs-2023 reveal document, or a VerifiablePresentation carrying ' +
+        'one; this is not JSON: ' + e.message);
       log.debug("Leaving VcVerifier.verifyLdpVc().");
       return result;
     }
@@ -3026,57 +3250,16 @@ class VcVerifier {
       .indexOf('VerifiablePresentation') >= 0 ? payload : null;
     const envelope = vp ? [].concat(vp.verifiableCredential || [])[0]
                         : payload;
-    if (vp && (!envelope || typeof envelope !== 'object')) {
-      this.vpCheck(checks, 'Format', false, 'the VerifiablePresentation ' +
-                   'carries no derived credential in verifiableCredential.');
-      log.debug("Leaving VcVerifier.verifyLdpVc(). An empty presentation.");
+    if (!envelope || typeof envelope !== 'object' ||
+        Array.isArray(envelope)) {
+      this.vpCheck(checks, 'Format', false, vp
+        ? 'the VerifiablePresentation carries no derived credential in ' +
+          'verifiableCredential.'
+        : 'an ldp_vc presentation here is a bbs-2023 reveal document, or ' +
+          'a VerifiablePresentation carrying one.');
+      log.debug("Leaving VcVerifier.verifyLdpVc(). Nothing to verify.");
       return result;
     }
-    const proofBytes = envelope && typeof envelope.proof === 'string' ?
-      bbs2023.b64uToBytes(envelope.proof) : null;
-    const statements = [].concat((envelope && envelope.disclosedStatements) ||
-                                 []);
-    const indexes = [].concat((envelope && envelope.disclosedIndexes) || []);
-    if (!proofBytes || !statements.length ||
-        statements.length !== indexes.length) {
-      this.vpCheck(checks, 'Format', false,
-        'expected proof, disclosedStatements and disclosedIndexes of equal ' +
-        'length; got ' +
-        statements.length + ' statement(s) and ' + indexes.length +
-        ' index(es).');
-      log.debug("Leaving VcVerifier.verifyLdpVc().");
-      return result;
-    }
-    this.vpCheck(checks, 'Format', true,
-      'a bbs-2023 derived proof disclosing ' + statements.length + ' ' +
-      'canonical statement(s)' + (vp ? ', inside a VerifiablePresentation.' :
-                                       ', with no presentation around it.'));
-
-    // EVERY LIVE GENERATION OF THE REALM'S BBS KEY (#49 P5): the one the
-    // proof options name first, then the rest — a credential issued before a
-    // rotation still verifies through its grace.
-    const generations = this.deps.bbsGenerations
-      ? await this.deps.bbsGenerations()
-      : [{ kid: '', publicKey: (await bbsKeyPair()).publicKey }];
-    const named = String((envelope.proofOptions || {}).verificationMethod ||
-                         '');
-    generations.sort(function (a: any, b: any): number {
-      return (named && named.indexOf(b.kid) >= 0 ? 1 : 0) -
-             (named && named.indexOf(a.kid) >= 0 ? 1 : 0);
-    });
-    let header;
-    try {
-      header = await bbs2023.headerFor(envelope.proofOptions || {});
-    } catch (e) {
-      log.debug("Caught in VcVerifier.verifyLdpVc(): " +
-                ((e && e.message) || e));
-      this.vpCheck(checks, 'Proof options', false,
-              'could not be canonicalized: ' + e.message);
-      log.debug("Leaving VcVerifier.verifyLdpVc().");
-      return result;
-    }
-    this.vpCheck(checks, 'Proof options', true, 'canonicalized to the ' +
-                 'header the base proof was bound to.');
 
     // bbs-2023 is a Data Integrity suite like any other (#1368), and is refused
     // before any key operation.
@@ -3087,25 +3270,33 @@ class VcVerifier {
       log.debug("Leaving VcVerifier.verifyLdpVc(). Not accepted here.");
       return result;
     }
-    let ok = false;
-    for (let g = 0; g < generations.length && !ok; g++) {
-      ok = await bbs2023.verifyDerived(generations[g].publicKey, proofBytes,
-        header, Buffer.from(String(record.nonce), 'utf8'), statements,
-        indexes);
-    }
-    this.vpCheck(checks, 'Derived proof', ok, ok
-      ? "verifies against this issuer's BBS key over exactly the statements " +
-        "disclosed, and against this request's nonce — so it was derived for " +
-        "THIS request and cannot be replayed."
-      : 'does not verify. Either it was not derived from a credential this ' +
-        'issuer signed, the statements do not match what was proved, or it ' +
-        'was derived against a different nonce.');
 
-    statements.forEach((line, i) => {
-      result.claims['statement ' + (indexes[i] + 1)] = String(line).trim();
+    // EVERY LIVE GENERATION OF THE REALM'S BBS KEY (#49 P5): a credential
+    // issued before a rotation still verifies through its grace.
+    const generations = this.deps.bbsGenerations
+      ? await this.deps.bbsGenerations()
+      : [{ kid: '', publicKey: (await this.deps.bbsKeyPair()).publicKey }];
+    const isLegacy = Array.isArray(envelope.disclosedStatements) ||
+      Array.isArray(envelope.disclosedIndexes) ||
+      typeof envelope.proof === 'string';
+    const verified = isLegacy
+      ? await this.verifyLegacyBbsEnvelope(envelope, record, generations,
+                                          checks)
+      : await this.verifyBbsRevealDocument(envelope, record, generations,
+                                          checks, !!vp);
+    if (!verified) {
+      log.debug("Leaving VcVerifier.verifyLdpVc(). Not verified.");
+      return result;
+    }
+    const statements: string[] = verified.statements;
+    const numbers: number[] = verified.numbers || statements.map((l, i) => {
+      return i + 1;
     });
-    result.disclosed = indexes.map((i) => {
-      return 'statement ' + (i + 1);
+    statements.forEach((line, i) => {
+      result.claims['statement ' + numbers[i]] = String(line).trim();
+    });
+    result.disclosed = numbers.map((n) => {
+      return 'statement ' + n;
     });
 
     // What the disclosed statements say about the credential itself.
@@ -3194,6 +3385,184 @@ class VcVerifier {
     log.debug("Leaving VcVerifier.verifyLdpVc(). " +
               (result.ok ? 'accepted' : 'REFUSED'));
     return result;
+  }
+
+  // ---------------------------------------------------------------------------
+  // A W3C bbs-2023 REVEAL DOCUMENT (#1878): the issuer key its proof names,
+  // the derived proof under that key, and the presentation header. Answers
+  // `{ statements }` — the canonical N-Quads that verified — or null, the
+  // reason in `checks`.
+  // ---------------------------------------------------------------------------
+  private async verifyBbsRevealDocument(document: any, record: any,
+                                        generations: any[], checks: any[],
+                                        inPresentation: boolean):
+    Promise<any> {
+    const { log } = this.deps;
+    log.debug("Entering VcVerifier.verifyBbsRevealDocument().");
+    const proof = document.proof && typeof document.proof === 'object'
+      ? document.proof : {};
+    if (proof.type !== 'DataIntegrityProof' ||
+        proof.cryptosuite !== vcBbs.CRYPTOSUITE) {
+      this.vpCheck(checks, 'Format', false, 'an ldp_vc presentation here ' +
+        'is a credential with an embedded bbs-2023 DataIntegrityProof; this ' +
+        'one\'s proof is ' + JSON.stringify([proof.type || null,
+                                             proof.cryptosuite || null]) +
+        '.');
+      log.debug("Leaving VcVerifier.verifyBbsRevealDocument(). Not one.");
+      return null;
+    }
+    this.vpCheck(checks, 'Format', true, 'a bbs-2023 reveal document (W3C ' +
+      'Data Integrity BBS Cryptosuites v1.0)' + (inPresentation
+        ? ', inside a VerifiablePresentation.'
+        : ', with no presentation around it.'));
+    // THE ISSUER KEY, by the kid the verification method names.
+    const method = String(proof.verificationMethod || '');
+    const key = generations.filter(function (g: any): boolean {
+      return !!g.kid && (method.endsWith('#' + g.kid) ||
+                         method.endsWith('/bbs/keys/' + g.kid));
+    })[0];
+    if (!key) {
+      log.warn(errorCodes.tag('STS-VC-0184') + 'a bbs-2023 derived proof ' +
+               'names the verification method "' + method.slice(0, 200) +
+               '", which is no BBS key this realm publishes.');
+      this.vpCheck(checks, 'Issuer key', false, 'the verificationMethod "' +
+        method + '" is none of this realm\'s BBS keys, so no issuer this ' +
+        'Verifier trusts stands behind the proof.');
+      log.debug("Leaving VcVerifier.verifyBbsRevealDocument(). No key.");
+      return null;
+    }
+    this.vpCheck(checks, 'Issuer key', true, 'the verificationMethod is ' +
+      'this realm\'s BBS key ' + key.kid + '.');
+    const verdict = await vcBbs.verifyDerivedProof(document, key.publicKey);
+    if (!verdict.ok) {
+      log.warn(errorCodes.tag('STS-VC-0186') + 'a bbs-2023 derived proof ' +
+               'did not verify: ' + verdict.detail);
+    }
+    this.vpCheck(checks, 'Derived proof', !!verdict.ok, verdict.ok
+      ? "verifies against this issuer's BBS key over the mandatory " +
+        "statements and exactly the ones revealed: " + verdict.detail
+      : 'does not verify: ' + verdict.detail);
+    if (!verdict.ok) {
+      log.debug("Leaving VcVerifier.verifyBbsRevealDocument(). Refused.");
+      return null;
+    }
+    // THE PRESENTATION HEADER, which is this request's nonce.
+    const header = Buffer.from(verdict.presentationHeader || []);
+    const nonce = Buffer.from(String(record.nonce), 'utf8');
+    const headerOk = header.equals(nonce) ||
+      (inPresentation && header.length === 0);
+    if (!headerOk) {
+      log.warn(errorCodes.tag('STS-VC-0185') + 'a bbs-2023 derived proof ' +
+               'carries a presentation header that is not this request\'s ' +
+               'nonce.');
+    }
+    this.vpCheck(checks, 'Presentation header', headerOk, headerOk
+      ? (header.length
+        ? "is this request's nonce, so the proof was derived for THIS " +
+          "request and cannot be replayed."
+        : "is empty; the presentation's own proof binds this request's " +
+          "nonce as its challenge.")
+      : (inPresentation
+        ? "is neither this request's nonce nor empty."
+        : "is not this request's nonce, which a derived proof presented " +
+          "on its own must carry: it was derived for another request."));
+    if (!headerOk) {
+      log.debug("Leaving VcVerifier.verifyBbsRevealDocument(). Header.");
+      return null;
+    }
+    log.debug("Leaving VcVerifier.verifyBbsRevealDocument(). " +
+              verdict.statements.length + " statement(s).");
+    return { statements: verdict.statements };
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE PRE-1.1 ENVELOPE (#1878; `verifyLdpVc()` argues it): refused unless
+  // this realm has `oid4vc.bbs2023LegacyFormat` on, and then checked exactly
+  // as 1.0 checked it, this request's nonce as the presentation header.
+  // Answers `{ statements, numbers }` or null.
+  // ---------------------------------------------------------------------------
+  private async verifyLegacyBbsEnvelope(envelope: any, record: any,
+                                        generations: any[], checks: any[]):
+    Promise<any> {
+    const { log } = this.deps;
+    log.debug("Entering VcVerifier.verifyLegacyBbsEnvelope().");
+    if (!config.value('oid4vc.bbs2023LegacyFormat')) {
+      log.warn(errorCodes.tag('STS-VC-0181') + 'an ldp_vc presentation in ' +
+               'the pre-W3C bbs-2023 format was refused: this realm ' +
+               'accepts only W3C bbs-2023 (oid4vc.bbs2023LegacyFormat is ' +
+               'off).');
+      this.vpCheck(checks, 'Format', false, 'this is the pre-W3C, ' +
+        'non-standard bbs-2023 format iya-sts 1.0 used (disclosed ' +
+        'statements beside a raw BBS proof, here labelled "' +
+        String(envelope.cryptosuite || '').slice(0, 40) + '"). This realm ' +
+        'accepts only W3C bbs-2023 (W3C Data Integrity BBS Cryptosuites ' +
+        'v1.0): a reveal document with an embedded proof, derived from a ' +
+        'credential issued since 1.1.0. The holder needs a new credential.');
+      log.debug("Leaving VcVerifier.verifyLegacyBbsEnvelope(). Refused.");
+      return null;
+    }
+    const proofBytes = typeof envelope.proof === 'string' ?
+      bbs2023.b64uToBytes(envelope.proof) : null;
+    const statements = [].concat(envelope.disclosedStatements || []);
+    const indexes = [].concat(envelope.disclosedIndexes || []);
+    if (!proofBytes || !statements.length ||
+        statements.length !== indexes.length) {
+      this.vpCheck(checks, 'Format', false,
+        'expected proof, disclosedStatements and disclosedIndexes of equal ' +
+        'length; got ' + statements.length + ' statement(s) and ' +
+        indexes.length + ' index(es).');
+      log.debug("Leaving VcVerifier.verifyLegacyBbsEnvelope(). Malformed.");
+      return null;
+    }
+    log.warn(errorCodes.tag('STS-VC-0182') + 'an ldp_vc presentation in ' +
+             'the pre-W3C bbs-2023 format (' + bbs2023.LEGACY_CRYPTOSUITE +
+             ') is being read because oid4vc.bbs2023LegacyFormat is on in ' +
+             'this realm.');
+    this.vpCheck(checks, 'Format', true, 'the pre-W3C bbs-2023 format (' +
+      bbs2023.LEGACY_CRYPTOSUITE + ', not the W3C cryptosuite), disclosing ' +
+      statements.length + ' canonical statement(s); read because this ' +
+      'realm has oid4vc.bbs2023LegacyFormat on.');
+    const named = String((envelope.proofOptions || {}).verificationMethod ||
+                         '');
+    const ordered = generations.slice().sort(function (a: any,
+                                                       b: any): number {
+      return (named && named.indexOf(b.kid) >= 0 ? 1 : 0) -
+             (named && named.indexOf(a.kid) >= 0 ? 1 : 0);
+    });
+    let header;
+    try {
+      header = await bbs2023.legacyHeaderFor(envelope.proofOptions || {});
+    } catch (e) {
+      log.debug("Caught in VcVerifier.verifyLegacyBbsEnvelope(): " +
+                ((e && e.message) || e));
+      this.vpCheck(checks, 'Proof options', false,
+              'could not be canonicalized: ' + e.message);
+      log.debug("Leaving VcVerifier.verifyLegacyBbsEnvelope().");
+      return null;
+    }
+    let ok = false;
+    for (let g = 0; g < ordered.length && !ok; g++) {
+      ok = await bbs2023.legacyVerifyDerived(ordered[g].publicKey,
+        proofBytes, header, Buffer.from(String(record.nonce), 'utf8'),
+        statements, indexes);
+    }
+    this.vpCheck(checks, 'Derived proof', ok, ok
+      ? "verifies against this issuer's BBS key over exactly the statements " +
+        "disclosed, and against this request's nonce."
+      : 'does not verify. Either it was not derived from a credential this ' +
+        'issuer signed, the statements do not match what was proved, or it ' +
+        'was derived against a different nonce.');
+    if (!ok) {
+      log.warn(errorCodes.tag('STS-VC-0186') + 'a pre-1.1 bbs-2023 ' +
+               'envelope did not verify.');
+      log.debug("Leaving VcVerifier.verifyLegacyBbsEnvelope(). Refused.");
+      return null;
+    }
+    log.debug("Leaving VcVerifier.verifyLegacyBbsEnvelope().");
+    return { statements: statements,
+             numbers: indexes.map(function (i: any): number {
+               return Number(i) + 1;
+             }) };
   }
 
   // ---------------------------------------------------------------------------
@@ -4020,10 +4389,14 @@ class VcVerifier {
     const { log, vcIssued, nameForSubject, subjectForName,
             stsCrypto } = this.deps;
     log.debug("Entering VcVerifier.signInOutcome().");
-    const refuse = (errorCode: string, reason: string) => {
+    // `reason` is a catalog sentence (#2006), English to every text reader;
+    // `reasonMessage` keeps its key, because the outcome is put in the
+    // transaction store, which keeps only the English.
+    const refuse = (errorCode: string, reason: string | Sentence): any => {
       log.debug("Leaving VcVerifier.signInOutcome(). " + errorCode);
       return { ok: false, errorCode: errorCode, reason: reason,
-               username: '', subject: '' };
+               reasonMessage: Sentence.stored(reason), username: '',
+               subject: '' };
     };
     // A STATUS REFUSAL IS THE ONE FAILURE THAT GOES ON (#38's follow-ups).
     // `statusCheck()` runs only after everything else verified, so a
@@ -4035,19 +4408,17 @@ class VcVerifier {
     // register is read first and this is decided at the end.
     const statusRefused = !!(verified && verified.statusRefused);
     if (!statusRefused && (!verified || !verified.ok)) {
-      return refuse('STS-VC-0061', 'The presentation did not verify, so it ' +
-                    'signs nobody in. The checks above say which rule it ' +
-                    'broke.');
-    }
-    if (verified.issuerCertificatePem) {
-      return refuse('STS-VC-0058', 'The credential verified against a ' +
-                    'certificate in oid4vp.trustedIssuerCertificates, not ' +
-                    'against this realm\'s own key. A credential another ' +
-                    'issuer signed may be presented to this Verifier, and ' +
-                    'it does not sign anybody in here: only a credential ' +
-                    'this realm issued can say who a person here is.');
+      return refuse('STS-VC-0061',
+        Sentence.say('refusals.wallet.presentationNotVerified'));
     }
     const format = String((answer && answer.format) || 'dc+sd-jwt');
+    // An mdoc always carries its document signer's certificate (#1862).
+    // That is not "another issuer": the issued register says whether
+    // this realm minted it. Every other format still refuses here.
+    if (verified.issuerCertificatePem && format !== 'mso_mdoc') {
+      return refuse('STS-VC-0058',
+        Sentence.say('refusals.wallet.anotherIssuer'));
+    }
     let presentedJkt = '';
     try {
       presentedJkt = verified.holderJwk ?
@@ -4057,16 +4428,23 @@ class VcVerifier {
                 ((e && e.message) || e));
       presentedJkt = '';
     }
-    const notIssued = 'This realm has no record of issuing this credential ' +
-      'to a person it authenticated. Only a credential this realm\'s ' +
-      'issuer minted on an access token this realm issued and verified — ' +
-      'for a person, for credential issuance, and not disowned since — may ' +
-      'sign somebody in. A credential from another realm, one issued on a ' +
-      'token this service did not issue, or one issued before a restart in ' +
-      'development mode is not one.';
+    const notIssued = Sentence.say('refusals.wallet.notIssuedHere');
     let row = null;
     let candidates = [];
-    if (format === 'ldp_vc') {
+    if (format === 'mso_mdoc') {
+      // No OIDC `sub` in a Mobile Security Object. The register is keyed
+      // by issuerAuth's payload, and the device key must be the one the
+      // credential was issued to (#1862).
+      row = vcIssued.lookup(verified.credentialJwt);
+      if (!row) {
+        return refuse('STS-VC-0059', notIssued);
+      }
+      if (!presentedJkt || presentedJkt !== row.jkt) {
+        return refuse('STS-VC-0066',
+          Sentence.say('refusals.wallet.mdocKeyMismatch'));
+      }
+      candidates = [].concat(row.credentials || []);
+    } else if (format === 'ldp_vc') {
       // A DERIVED PROOF names no credential; the holder key and the disclosed
       // validity window are what find it (vc_issued.ts's header).
       const rows = presentedJkt ? vcIssued.lookupHolder(presentedJkt) : [];
@@ -4079,10 +4457,8 @@ class VcVerifier {
         return all.indexOf(one) === i;
       });
       if (subjects.length > 1) {
-        return refuse('STS-VC-0066', 'This wallet key was issued credentials ' +
-                      'for more than one person here, and an ldp_vc ' +
-                      'presentation does not say which credential it came ' +
-                      'from, so it signs nobody in.');
+        return refuse('STS-VC-0066',
+          Sentence.say('refusals.wallet.keyForSeveralPeople'));
       }
       row = rows[0];
       candidates = vcIssued.credentialsMatching(row, {
@@ -4104,9 +4480,8 @@ class VcVerifier {
         });
       if ((sub !== row.subject && !boundDid) ||
           !presentedJkt || presentedJkt !== row.jkt) {
-        return refuse('STS-VC-0066', 'The credential does not match what ' +
-                      'this realm recorded when it issued it (its subject or ' +
-                      'the key it is bound to), so it signs nobody in.');
+        return refuse('STS-VC-0066',
+          Sentence.say('refusals.wallet.credentialMismatch'));
       }
       candidates = [].concat(row.credentials || []);
     }
@@ -4116,28 +4491,27 @@ class VcVerifier {
       // wallet page — except for a suspension, which a new credential would
       // not explain and an administrator may lift. `disowned` rides the
       // outcome so the wallet's answer and the browser's page say the same.
-      const refused: any = refuse('STS-VC-0071', 'This credential has been ' +
-        'disowned: ' + disowned.reason + '. It still verifies, and it signs ' +
-        'nobody in here any more — its status list says so too. ' +
-        (disowned.reissue
-          ? 'A credential issued to you after that will: get one issued ' +
-            'again on the Wallet page of your account.'
-          : 'An administrator of this service may reinstate it.'));
+      // The register's reason is its own record of what disowned it, and
+      // is placed as it is.
+      const refused: any = refuse('STS-VC-0071', disowned.reissue
+        ? Sentence.say('refusals.wallet.disownedReissue',
+                       { reason: String(disowned.reason) })
+        : Sentence.say('refusals.wallet.disownedReinstate',
+                       { reason: String(disowned.reason) }));
       refused.disowned = disowned;
       return refused;
     }
     if (statusRefused) {
       return refuse(verified.statusErrorCode || 'STS-VC-0072',
-                    'The credential\'s status says it is ' +
-                    'no longer good (' + (verified.statusDetail || 'revoked ' +
-                    'or suspended') + '), so it signs nobody in.');
+        verified.statusDetail
+          ? Sentence.say('refusals.wallet.statusNotGood',
+                         { detail: String(verified.statusDetail) })
+          : Sentence.say('refusals.wallet.statusRevokedOrSuspended'));
     }
     const username = nameForSubject(row.subject);
     if (!username || subjectForName(username) !== row.subject) {
-      return refuse('STS-VC-0060', 'The directory entry this credential was ' +
-                    'issued for no longer exists — it was deleted, or its ' +
-                    'name now belongs to a different entry — so the ' +
-                    'credential signs nobody in.');
+      return refuse('STS-VC-0060',
+        Sentence.say('refusals.wallet.entryGone'));
     }
     const assurance = this.assuranceOf(row, candidates);
     log.debug("Leaving VcVerifier.signInOutcome(). " + username + ".");
@@ -4399,8 +4773,7 @@ class VcVerifier {
     // signer chains to the same anchors, and its issuer is exempted by the
     // anchor it chained to — the document signer itself rotates.
     const mdoc = format === 'mso_mdoc';
-    const anchorsPem = String(this.deps.config.value(
-      'oid4vp.mdocTrustAnchors') || '');
+    const anchorsPem = mdoc ? this.mdocAnchors() : '';
     const answer = await vcStatus.checkPresented({
       own: own, format: format,
       claims: format === 'ldp_vc' || mdoc ? {} : verified.credentialClaims,
@@ -4413,7 +4786,10 @@ class VcVerifier {
       coseReference: mdoc ? verified.statusReference : null,
       cwtKeyFor: mdoc ? (cwt: Buffer): Promise<any> => {
         return this.mdoc().statusListKey(cwt, anchorsPem);
-      } : undefined
+      } : undefined,
+      // THIS REALM'S OWN mdoc IS LOOKED UP, NOT FETCHED (#2716): it chained
+      // to one of the IACAs this realm minted (`vc_status.ts`, ownCwt()).
+      ownCose: mdoc && this.ownMdocAnchor(verified.anchorCertificatePem)
     });
     // WHY THIS REALM'S OWN CREDENTIAL IS NO LONGER GOOD (#653). The list
     // says only INVALID; the issued register says what made it so — a
@@ -4532,7 +4908,7 @@ class VcVerifier {
    * @returns `{ ok, status, errorCode, why }`
    */
   async answerDcApi(record: any, response: unknown, origin: string) {
-    const { log, stsCrypto, keystore, vpTransactions } = this.deps;
+    const { log, vpTransactions } = this.deps;
     log.debug("Entering VcVerifier.answerDcApi().");
     const refuse = (status: number, errorCode: string, why: string) => {
       log.debug("Leaving VcVerifier.answerDcApi(). " + errorCode);
@@ -4574,12 +4950,16 @@ class VcVerifier {
                          checks: [], at: new Date().toISOString() };
       record.signIn.outcome = {
         ok: false, errorCode: 'STS-VC-0037', username: '', subject: '',
-        reason: 'The wallet declined to present a credential (' +
-                String(data.error) + '), so nobody was signed in.' };
+        reason: Sentence.say('refusals.wallet.declined',
+                             { error: String(data.error) }),
+        reasonMessage: Sentence.say('refusals.wallet.declined',
+                                    { error: String(data.error) })
+          .message() };
       record.signIn.via = 'dc_api';
       vpTransactions.set(String(record.state), record);
       log.debug("Leaving VcVerifier.answerDcApi(). The wallet refused.");
-      return { ok: true, status: 200, errorCode: 'STS-VC-0037', why: '' };
+      return { ok: true, status: HttpStatus.OK, errorCode: 'STS-VC-0037', why:
+        '' };
     }
     if (dc.responseMode === 'dc_api.jwt') {
       if (typeof data.response !== 'string') {
@@ -4628,7 +5008,8 @@ class VcVerifier {
     const outcome = this.recordAnswer(record, result, 'dc_api');
     log.debug("Leaving VcVerifier.answerDcApi(). " +
               (outcome.ok ? "Signs in." : outcome.errorCode));
-    return { ok: true, status: 200, errorCode: outcome.errorCode, why: '' };
+    return { ok: true, status: HttpStatus.OK, errorCode: outcome.errorCode, why:
+      '' };
   }
 
   // -------------------------------------------------------------------------
@@ -4641,7 +5022,7 @@ class VcVerifier {
   // request offered.
   // -------------------------------------------------------------------------
   private openEncryptedResponse(form: any): any {
-    const { log, keystore, stsCrypto, vpTransactions } = this.deps;
+    const { log, vpTransactions } = this.deps;
     log.debug("Entering VcVerifier.openEncryptedResponse().");
     if (!form || typeof form.response !== 'string' || form.vp_token ||
         form.error) {
@@ -4827,8 +5208,9 @@ class VcVerifier {
       if (withVp) {
         outcome = ok ? this.signInOutcome(answer.verified, answer) :
           { ok: false, errorCode: 'STS-VC-0090', username: '', subject: '',
-            reason: 'The self-issued ID Token and the presentation did not ' +
-                    'both verify for one holder, so nobody was signed in.' };
+            reason: Sentence.say('refusals.wallet.notOneHolder'),
+            reasonMessage:
+              Sentence.say('refusals.wallet.notOneHolder').message() };
       } else if (record.signIn.enrol && idv.ok) {
         // AN ENROLMENT (#129): the key is proved, and the person it is for
         // is the one the transaction was started by; whether it may be
@@ -4885,20 +5267,34 @@ class VcVerifier {
       if (!next) {
         // The starter named no page (#594): the browser that posted is
         // told, in plain text, that the answer arrived, and sent nowhere.
-        res.status(200).type('text/plain').set('Cache-Control', 'no-store')
+        res.status(HttpStatus.OK).type('text/plain').set('Cache-Control',
+                                                         'no-store')
            .send('The Verifier received your wallet\'s answer. You may ' +
                  'close this page.');
         log.debug("Leaving VcVerifier.answerSelfIssued(). form_post, no " +
                   "page named, ok=" + ok);
         return;
       }
-      res.redirect(303, next);
+      // ASVS 5.0.0 3.7.3 (#2588): a browser document navigation to a
+      // completion page outside this service stops on the leaving notice
+      // until Continue, as every other protocol hop does (#2518). A page
+      // on this service's own origin, the setting off, or a client that
+      // sends no `Sec-Fetch-*` is sent on with the 303 at once. Cancel
+      // stays on this realm's front door; the verdict is recorded either
+      // way, so Cancel only declines the visit to the starter's page.
+      if (RedirectNotice.redirect(res, HttpStatus.SEE_OTHER, next)) {
+        log.debug("Leaving VcVerifier.answerSelfIssued(). form_post, " +
+                  "held on the leaving notice, ok=" + ok);
+        return;
+      }
+      res.redirect(HttpStatus.SEE_OTHER, next);
       log.debug("Leaving VcVerifier.answerSelfIssued(). form_post, ok=" + ok);
       return;
     }
     if (!ok) {
       errorCodes.mark(res, 'STS-VC-0090');
-      res.status(400).type('application/json').send(JSON.stringify({
+      res.status(HttpStatus.BAD_REQUEST).type('application/json').send(JSON
+        .stringify({
         error: 'invalid_request',
         error_description: 'The self-issued answer was refused: ' +
           checks.filter(function (c: any) {
@@ -4910,7 +5306,7 @@ class VcVerifier {
       log.debug("Leaving VcVerifier.answerSelfIssued(). Refused.");
       return;
     }
-    res.status(200).type('application/json').send(JSON.stringify(
+    res.status(HttpStatus.OK).type('application/json').send(JSON.stringify(
       this.responseAnswer(next)));
     log.debug("Leaving VcVerifier.answerSelfIssued(). Accepted.");
   }
@@ -5003,10 +5399,16 @@ class VcVerifier {
       log.debug("Leaving VcVerifier.withdrawSignIn(). Nothing to withdraw.");
       return false;
     }
+    // The store keeps the English; the message beside it (#2006) is what
+    // `VcSignin.revived()` says again in the page's language. `why` is the
+    // caller's own fragment, placed as data.
+    const withdrawn = why
+      ? Sentence.say('refusals.wallet.signInWithdrawnBecause',
+                     { why: String(why) })
+      : Sentence.say('refusals.wallet.signInWithdrawn');
     record.signIn.outcome = {
       ok: false, errorCode: 'STS-VC-0070', username: '', subject: '',
-      reason: 'This sign-in was ended before this browser collected it: ' +
-              String(why || 'a sign-out') + '. Nobody was signed in.' };
+      reason: String(withdrawn), reasonMessage: Sentence.stored(withdrawn) };
     vpTransactions.set(String(record.state), record);
     log.debug("Leaving VcVerifier.withdrawSignIn(). Withdrawn.");
     return true;
@@ -5087,8 +5489,8 @@ class VcVerifier {
    * @param app - the shared express application
    */
   registerRoutes(app: any) {
-    const { log, logArtifact, baseUrlOf, xmlEscape, parseBody, oauthError,
-            errorCodes, stats, vpConfig, vpTransactions,
+    const { log, logArtifact, baseUrlOf, parseBody, oauthError,
+            errorCodes, stats, vpTransactions,
             vpRequests } = this.deps;
     log.debug("Entering VcVerifier.registerRoutes().");
     // The Request Object, fetched by reference (request_uri). Signed, and
@@ -5104,7 +5506,7 @@ class VcVerifier {
                           'Object.');
       }
       this.noteFetch(state, record, req);
-      res.status(200)
+      res.status(HttpStatus.OK)
          .type('application/oauth-authz-req+jwt')
          .send(record.requestObject);
       log.debug("Leaving the request object endpoint. Served a signed " +
@@ -5168,11 +5570,13 @@ class VcVerifier {
         errorCodes.mark(res, refusals[0].code);
         // error-code: none — marked on the line above with the refusal's own
         // code, STS-VC-0110 to STS-VC-0113.
-        res.status(409).type('application/json').send(JSON.stringify(out));
+        res.status(HttpStatus.CONFLICT).type('application/json').send(JSON
+          .stringify(out));
         log.debug("Leaving the verifier certificate endpoint. Neither.");
         return;
       }
-      res.status(200).type('application/json').send(JSON.stringify(out));
+      res.status(HttpStatus.OK).type('application/json').send(JSON
+        .stringify(out));
       log.debug("Leaving the verifier certificate endpoint.");
     });
 
@@ -5263,8 +5667,11 @@ class VcVerifier {
         if (record.signIn) {
           record.signIn.outcome = {
             ok: false, errorCode: 'STS-VC-0037', username: '', subject: '',
-            reason: 'The wallet declined to present a credential (' +
-                    String(body.error) + '), so nobody was signed in.' };
+            reason: Sentence.say('refusals.wallet.declined',
+                                 { error: String(body.error) }),
+            reasonMessage: Sentence.say('refusals.wallet.declined',
+                                        { error: String(body.error) })
+              .message() };
         }
         // THROUGH THE STORE, so the verdict is not a fact only this process
         // holds: `vpTransactions` is `realms.map({persist})` and its journal
@@ -5274,7 +5681,7 @@ class VcVerifier {
         // outstanding for ever.
         vpTransactions.set(state, record);
         errorCodes.mark(res, 'STS-VC-0037');
-        res.status(200).type('application/json').send(JSON.stringify(
+        res.status(HttpStatus.OK).type('application/json').send(JSON.stringify(
           this.responseAnswer(this.afterResponseUri(req, record, ''))));
         log.debug("Leaving the OID4VP response endpoint. The wallet refused: " +
                   body.error);
@@ -5309,7 +5716,8 @@ class VcVerifier {
           vpTransactions.set(state, record);  // through the store, as above
         }
         errorCodes.mark(res, 'STS-VC-0038');
-        res.status(400).type('application/json').send(JSON.stringify({
+        res.status(HttpStatus.BAD_REQUEST).type('application/json').send(JSON
+          .stringify({
           error: 'invalid_request',
           error_description: 'vp_token is not the JSON object OID4VP ' +
               'section 8.1 defines: ' + answer.why
@@ -5374,7 +5782,8 @@ class VcVerifier {
         errorCodes.mark(res, (verified.revocationRefused && failed.length === 1)
           ? 'STS-PKI-0129' : verified.statusRefused ?
           (verified.statusErrorCode || 'STS-VC-0072') : 'STS-VC-0041');
-        res.status(400).type('application/json').send(JSON.stringify({
+        res.status(HttpStatus.BAD_REQUEST).type('application/json').send(JSON
+          .stringify({
           error: 'invalid_request',
           error_description: 'The presentation was refused: ' +
             failedText +
@@ -5449,7 +5858,7 @@ class VcVerifier {
                     'in — a wallet signs in at /authn/wallet.')
         });
       }
-      res.status(200).type('application/json').send(JSON.stringify(
+      res.status(HttpStatus.OK).type('application/json').send(JSON.stringify(
         this.responseAnswer(this.afterResponseUri(req, record,
                                                   responseCode))));
       log.debug("Leaving the OID4VP response endpoint. Accepted.");
@@ -5503,6 +5912,11 @@ export = {
    */
   instanceOrigin: (): string => slot.origin(),
   verifyPresentation: slot.forward('verifyPresentation'),
+  // The issuer algorithms, the synchronous verifier's classical half and
+  // every one the asynchronous verifier takes, for tests/jose_pq_surfaces.js
+  // (#2685).
+  ISSUER_ALGORITHMS: { classical: ISSUER_ALGS.slice(),
+                       all: ALL_ALGS.slice() },
   // For tests/revocation_status.js, which asks it about a revoked certificate.
   issuerCertificateRevocation: slot.forward('issuerCertificateRevocation'),
   buildVpRequest: slot.forward('buildVpRequest'),

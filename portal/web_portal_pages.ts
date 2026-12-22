@@ -28,10 +28,13 @@ import ConsentsPages = require('./web_consents');
 import GnapPages = require('./web_gnap');
 import MailPages = require('./web_mail');
 import PseudonymPages = require('./web_pseudonyms');
+import ClaimLocalePages = require('./web_claim_locales');
+import SelfServicePages = require('./web_self_service');
 import OwnedPages = require('./web_owned');
 import SharedPages = require('./web_shared');
 import PasswordPages = require('./web_password');
 import KeysPages = require('./web_keys');
+import TokensAndKeysPages = require('./web_tokens_and_keys');
 import MfaPages = require('./web_mfa');
 import SigningKeyPages = require('./web_signing_key');
 import CertificatesPages = require('./web_certificates');
@@ -43,6 +46,7 @@ import WalletPages = require('./web_wallet');
 import DevicesPages = require('./web_devices');
 import CibaPages = require('./web_ciba');
 import AccessRequestPages = require('./web_access_requests');
+import AccessRequestFormPages = require('./web_access_request');
 import DevicePages = require('./web_device');
 import ClaimSourcesPages = require('./web_claim_sources');
 import ConnectedAccountsPages = require('./web_connected_accounts');
@@ -63,10 +67,13 @@ const PAGES: PortalPage[] = [].concat(
   GnapPages.PAGES,
   MailPages.PAGES,
   PseudonymPages.PAGES,
+  ClaimLocalePages.PAGES,
+  SelfServicePages.PAGES,
   OwnedPages.PAGES,
   SharedPages.PAGES,
   PasswordPages.PAGES,
   KeysPages.PAGES,
+  TokensAndKeysPages.PAGES,
   MfaPages.PAGES,
   SigningKeyPages.PAGES,
   CertificatesPages.PAGES,
@@ -78,6 +85,7 @@ const PAGES: PortalPage[] = [].concat(
   DevicesPages.PAGES,
   CibaPages.PAGES,
   AccessRequestPages.PAGES,
+  AccessRequestFormPages.PAGES,
   DevicePages.PAGES,
   ClaimSourcesPages.PAGES,
   ConnectedAccountsPages.PAGES,

@@ -42,6 +42,7 @@ const fs = require('fs');
 const childProcess = require('child_process');
 const log = require('bunyan').createLogger({ name: 'closed_sets',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const closedSets = require(path.join(ROOT, 'common', 'closed_sets'));
@@ -193,7 +194,7 @@ function childMain() {
     const answer = function (handler, action, body) {
       return new Promise(function (resolve) {
         const res = {
-          locals: {}, statusCode: 200,
+          locals: {}, statusCode: HttpStatus.OK,
           status: function (s) {
             this.statusCode = s;
             return this;
@@ -325,7 +326,10 @@ function loadReport() {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   CS_ROOT: ROOT, CS_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT
@@ -373,7 +377,7 @@ function wrapperAndRegister(t) {
       // Not the API's JSON refusal; the check below reports the body.
       log.debug("Caught in wrapperAndRegister(): " + ((e && e.message) || e));
     }
-    t.check(row.status === 400 &&
+    t.check(row.status === HttpStatus.BAD_REQUEST &&
             /which is not one of the \d+ values? it accepts:/.test(said) &&
             said.indexOf('"' + spelt + '"') >= 0 &&
             row.values.every(function (v) {

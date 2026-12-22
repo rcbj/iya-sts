@@ -68,10 +68,12 @@
 
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const { usernameFor } = require("./random_username.js");
 const portal = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -79,7 +81,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -337,12 +339,19 @@ async function ensurePerson(who) {
   }
   const r = await apiPost("/users/create", {
     username: who, invent: false, attributes: personAttributes(who),
-    credential: "password", password: PASSWORD
+    credential: "password", password: ownPassword.temporaryFor(PASSWORD)
   });
-  assert.ok(r.status === 200 && r.body && r.body.ok && r.body.passwordSet,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok && r.body
+    .passwordSet,
     "POST /admin-api/users/create should create " + who + " with a password " +
     "before they sign in; it answered " + r.status + " " +
     String(r.raw).slice(0, 300));
+  // THE PASSWORD IS THE PERSON'S OWN (#2160): a typed one is temporary in
+  // product, so they choose PASSWORD at the sign-in screen
+  // (`own_password.js`; in development it is simply set).
+  await ownPassword.ownPassword(base, who, PASSWORD, function (one, value) {
+    return apiPost("/users/set-password", { user: one, password: value });
+  });
   createdPeople[who] = true;
   log.debug("Leaving ensurePerson(). Created " + who + ".");
 }
@@ -409,7 +418,7 @@ async function signIn(door, who, onSecondFactor) {
   await ensurePerson(who);
   const b = browser(who);
   let r = await b.go("GET", PORTAL_DOOR);
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "the portal's shell should answer " + PORTAL_DOOR + "; it answered " +
     r.status + " -> " + r.location);
   r = await b.go("GET", portalAuthorizeUrl());
@@ -427,7 +436,7 @@ async function signIn(door, who, onSecondFactor) {
   r = await authnSignin.asFormAnswer(answer, function (m, u) {
     return b.go(m, u);
   });
-  if (r.status === 200) {
+  if (r.status === HttpStatus.OK) {
     assert.ok(onSecondFactor,
       "the sign-in screen asked for something more and this call was not " +
       "expecting it: " + String(r.text).slice(0, 300));
@@ -438,7 +447,7 @@ async function signIn(door, who, onSecondFactor) {
       "which is the defect this job exists to catch. It answered " + r.status +
       " -> " + r.location);
   }
-  assert.ok(r.status === 303 || r.status === 302,
+  assert.ok(r.status === HttpStatus.SEE_OTHER || r.status === HttpStatus.FOUND,
     "the sign-in should end in a redirect; got " + r.status + " " +
     String(r.text).slice(0, 300));
   r = await b.go("GET", r.location);   // the authorization endpoint
@@ -469,7 +478,7 @@ async function pageOf(b, path) {
   }
   const answer = await b.portal.api("GET", row.operation);
   const t = table.messages.WebTranslator.fromData(b.me && b.me.locale);
-  const text = answer.status === 200 && answer.json
+  const text = answer.status === HttpStatus.OK && answer.json
     ? row.render(answer.json, { t: t, query: {}, prefix: "", origin: base,
                                 me: b.me, locale: b.me && b.me.locale,
                                 version: b.me && b.me.version, here: path })
@@ -569,7 +578,7 @@ async function enrolling() {
   let page = await pageOf(b, "/portal/mfa");
   check("the portal offers to set one up, and reports none enrolled",
         function () {
-    assert.strictEqual(page.status, 200,
+    assert.strictEqual(page.status, HttpStatus.OK,
       "/portal/mfa answered " + page.status);
     assert.ok(/No authenticator app is set up/.test(page.text),
       "the page should say none is set up; it said " +
@@ -592,7 +601,7 @@ async function enrolling() {
         "its view again, which re-derives the one pending, so a reload " +
         "cannot mint a second secret and invalidate the one just scanned " +
         "(it was a 303 until #568)", function () {
-    assert.ok(r.status === 200 && r.json && r.json.ok === true &&
+    assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok === true &&
               !r.json.view,
       "POST start answered " + r.status + " " + String(r.text).slice(0, 200));
   });
@@ -628,7 +637,7 @@ async function enrolling() {
   check("NOTHING IS ENROLLED YET — the secret has been shown and the " +
         "directory knows nothing about it, so a person who walks away from " +
         "this page is not locked out of their own account", function () {
-    assert.strictEqual(seen.status, 200,
+    assert.strictEqual(seen.status, HttpStatus.OK,
       "GET /admin-api/mfa answered " + seen.status + " " +
       String(seen.raw).slice(0, 200));
     const row = (seen.body.people || []).filter(function (one) {
@@ -645,7 +654,8 @@ async function enrolling() {
                                           code: "000000" });
   check("a wrong code is refused and the SAME secret is redrawn — mistyping " +
         "six digits must not mean scanning again", function () {
-    assert.strictEqual(r.status, 400, "a wrong code answered " + r.status);
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST,
+                       "a wrong code answered " + r.status);
     const view = (r.json && r.json.view) || {};
     assert.strictEqual(
       String((view.setup || {}).grouped || "").replace(/\s+/g, ""), secret,
@@ -666,11 +676,11 @@ async function enrolling() {
     // generated on request instead), and both answers are still accepted.
     //
     // What is asserted here is that the confirmation SUCCEEDED, which both
-    // answers say. `tests/vendored/sts_portal_backup_codes.js` is where the
+    // answers say. `tests/protocol/sts_portal_backup_codes.js` is where the
     // recovery codes' own render is pinned, including that an enrolment
     // shows none.
     // Since #568 the answer is `{ ok: true, message }`.
-    assert.ok(r.status === 200 && r.json && r.json.ok === true,
+    assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok === true,
       "the confirmation answered " + r.status + " " +
       String(r.text).slice(0, 300));
   });
@@ -746,14 +756,34 @@ async function theSignInDemandsIt(enrolment) {
       const a = await authnSignin.stepAct(r.step, "totp", { code: code },
                                           { cookie: bb.cookieHeader() });
       keepCookies(bb, a);
-      return { status: a.next === "redirect" ? 303 : a.status,
+      return { status: a.next === "redirect" ? HttpStatus.SEE_OTHER : a.status,
                location: a.location, text: a.errors.join(" ") || a.text };
     };
 
     // RFC 6238 SECTION 5.2, END TO END. The code that CONFIRMED the enrolment
     // is a code, and a code is accepted once.
+    // ONLY WHILE ITS STEP IS CURRENT CAN IT BE TOLD FROM AN OLD CODE
+    // (GitHub run #468, mariadb). On a slow runner the sign-in reached this
+    // screen after the confirmation's thirty-second step had passed, and a
+    // code outside the window is refused as one that is not right or has
+    // expired: the service never gets as far as asking whether it was used,
+    // and saying "expired" is the truth. So the REPLAY wording is required
+    // while the step is still the current one, and after it only a refusal,
+    // with a line saying the wording was not asked. `totp.window` is 0 in
+    // product, so the current step is the one bound both modes share.
+    const sentInStep = Math.floor(Date.now() / 30000);
     let x = await send(enrolment.confirmationCode);
-    replayRefused = x.status === 400 && /already been used/.test(x.text);
+    const refused = x.status === HttpStatus.BAD_REQUEST;
+    const stillCurrent = sentInStep === enrolment.confirmationStep &&
+      Math.floor(Date.now() / 30000) === enrolment.confirmationStep;
+    if (stillCurrent) {
+      replayRefused = refused && /already been used/.test(x.text);
+    } else {
+      replayRefused = refused;
+      log.info("the confirmation's step had passed when it was replayed, " +
+               "so only a refusal is asserted, not the replay wording (" +
+               x.status + " " + String(x.text).slice(0, 120) + ")");
+    }
     assert.ok(replayRefused,
       "the code that confirmed the enrolment was accepted a second time, or " +
       "was refused with the wrong reason: " + x.status + " " +
@@ -831,7 +861,7 @@ async function oneUserCannotEnrolForAnother() {
   check("the POST is refused rather than erroring — the parameters naming " +
         "somebody are not fields the operation takes (the account is the " +
         "token's, #568)", function () {
-    assert.ok(r.status === 400, "it answered " + r.status);
+    assert.ok(r.status === HttpStatus.BAD_REQUEST, "it answered " + r.status);
   });
 
   // The same act with only the fields it takes: what a request naming
@@ -841,7 +871,7 @@ async function oneUserCannotEnrolForAnother() {
   const own = await b.portal.act("/portal/mfa", { action: "start" });
   check("the same act without the names begins the caller's own enrolment",
         function () {
-    assert.strictEqual(own.status, 200, "it answered " + own.status);
+    assert.strictEqual(own.status, HttpStatus.OK, "it answered " + own.status);
   });
 
   page = await pageOf(b, "/portal/mfa");
@@ -878,7 +908,8 @@ async function oneUserCannotEnrolForAnother() {
   check("and a confirmation naming somebody else confirms nothing of theirs " +
         "— the pending enrolment is keyed by the TOKEN'S person",
         function () {
-    assert.strictEqual(confirm.status, 400, "it answered " + confirm.status);
+    assert.strictEqual(confirm.status, HttpStatus.BAD_REQUEST, "it answered " +
+                       confirm.status);
   });
   log.debug("Leaving oneUserCannotEnrolForAnother().");
 }
@@ -907,13 +938,14 @@ async function anActivationLinkCanSetOneUp() {
   const created = await apiPost("/users/create",
     { username: NEWCOMER, invent: false, credential: "none",
       attributes: personAttributes(NEWCOMER) });
-  assert.ok(created.status === 200 || created.status === 201,
+  assert.ok(created.status === HttpStatus.OK || created
+    .status === HttpStatus.CREATED,
     "creating " + NEWCOMER + " answered " + created.status + " " +
     String(created.raw).slice(0, 300));
 
   const issued = await apiPost("/users/issue-activation",
                                { username: NEWCOMER });
-  assert.ok(issued.status === 200,
+  assert.ok(issued.status === HttpStatus.OK,
     "issuing an activation link answered " + issued.status + " " +
     String(issued.raw).slice(0, 300));
   const url = issued.body.activationUrl || issued.body.url || "";
@@ -937,7 +969,8 @@ async function anActivationLinkCanSetOneUp() {
   check("the setup form offers an authenticator app as an independent " +
         "CHECKBOX beside the password — it is a second factor, not one of " +
         "the answers to 'what signs you in'", function () {
-    assert.strictEqual(page.status, 200, "the link answered " + page.status);
+    assert.strictEqual(page.status, HttpStatus.OK, "the link answered " + page
+      .status);
     assert.ok(/name="totp" value="1"/.test(page.text),
       "no authenticator checkbox on the setup form.");
     assert.ok(/type="checkbox"[^>]*name="totp"/.test(page.text) ||
@@ -954,7 +987,7 @@ async function anActivationLinkCanSetOneUp() {
   const secret = String(enrolment.grouped || "").replace(/\s+/g, "");
   check("setting a password with the box ticked shows the secret rather than " +
         "finishing", function () {
-    assert.strictEqual(r.status, 200, "it answered " + r.status);
+    assert.strictEqual(r.status, HttpStatus.OK, "it answered " + r.status);
     assert.strictEqual((r.json.view || {}).step, "totp",
       "the answer is not the authenticator's step: " +
       String(r.text).slice(0, 400));
@@ -972,7 +1005,7 @@ async function anActivationLinkCanSetOneUp() {
   check("AND THE ACTIVATION LINK IS STILL LIVE — somebody who ticks the box " +
         "and then cannot find their phone is not stranded with a spent link " +
         "and half an account", function () {
-    assert.strictEqual(reopened.status, 200,
+    assert.strictEqual(reopened.status, HttpStatus.OK,
       "reopening the link answered " + reopened.status + ", so it was spent " +
       "before the setup finished.");
   });
@@ -983,7 +1016,7 @@ async function anActivationLinkCanSetOneUp() {
   const ready = r.json && r.json.view
     ? await drawForNobody("/portal/activate", r.json.view) : "";
   check("a code from the secret finishes the setup", function () {
-    assert.strictEqual(r.status, 200, "it answered " + r.status);
+    assert.strictEqual(r.status, HttpStatus.OK, "it answered " + r.status);
     assert.ok(/Your account is ready/.test(ready),
       "the account-ready page was not drawn: " + String(r.text).slice(0, 400));
     assert.ok(/authenticator app is set up/i.test(ready),
@@ -993,7 +1026,7 @@ async function anActivationLinkCanSetOneUp() {
   const spent = await portal.nobody(base, "GET",
     "/account-api/activation" + linkQuery, undefined, linkHeader);
   check("and NOW the link is spent", function () {
-    assert.strictEqual(spent.status, 400,
+    assert.strictEqual(spent.status, HttpStatus.BAD_REQUEST,
       "the link still works after the setup finished; it answered " +
       spent.status);
   });
@@ -1032,14 +1065,16 @@ async function enrolledPerson(who) {
   const b = await signIn("/portal/mfa", who);
   let r = await b.portal.act("/portal/mfa", { action: "start" });
   // The start answers no secret (section 1 says why); it is on the page.
-  assert.ok(r.status === 200, "starting " + who + "'s enrolment answered " +
+  assert.ok(r.status === HttpStatus.OK, "starting " + who +
+            "'s enrolment answered " +
             r.status);
   const page = await pageOf(b, "/portal/mfa");
   const secret = secretShownOn(page.text);
   assert.ok(secret, "no secret was shown when enrolling " + who);
   r = await b.portal.act("/portal/mfa", { action: "confirm",
                                           code: codeFor(secret) });
-  assert.ok(r.status < 400, "confirming " + who + "'s enrolment answered " +
+  assert.ok(r.status < HttpStatus.BAD_REQUEST, "confirming " + who +
+            "'s enrolment answered " +
             r.status);
   log.debug("Leaving enrolledPerson().");
 }
@@ -1051,7 +1086,7 @@ async function anOperatorCanClearIt() {
   const cleared = await apiPost("/mfa/clear-totp",
     { username: CLEARED, evidence: CLEAR_EVIDENCE });
   check("POST /admin-api/mfa/clear-totp accepts it", function () {
-    assert.strictEqual(cleared.status, 200,
+    assert.strictEqual(cleared.status, HttpStatus.OK,
       "it answered " + cleared.status + " " +
       String(cleared.raw).slice(0, 300));
     assert.strictEqual(cleared.body.ok, true,
@@ -1063,7 +1098,8 @@ async function anOperatorCanClearIt() {
   check("and clearing one nobody holds is a 400 rather than a silent 200 — " +
         "the caller asked to clear a specific thing and it was not there",
         function () {
-    assert.strictEqual(again.status, 400, "it answered " + again.status);
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST, "it answered " +
+                       again.status);
   });
 
   // THE TRANSITION. `signIn` with no handler ASSERTS that the password alone
@@ -1073,7 +1109,8 @@ async function anOperatorCanClearIt() {
   check("AND THE PASSWORD ALONE SIGNS THEM IN AGAIN — the transition, which " +
         "is the only shape of assertion that can tell 'the factor was " +
         "cleared' from 'the factor was never being asked for'", function () {
-    assert.strictEqual(page.status, 200, "/portal answered " + page.status);
+    assert.strictEqual(page.status, HttpStatus.OK, "/portal answered " + page
+      .status);
     const amr = (page.text.match(/<tr><th>How<\/th><td>([^<]*)/) ||
                  [])[1] || "";
     assert.ok(!/otp/.test(amr),

@@ -41,6 +41,7 @@ delete process.env.CONFIG_FILE;
 
 const config = require('../common/config');
 const realms = require('../common/realms');
+const HttpStatus = require('../common/http_status');
 require('../common/app');
 const applications = require('../common/applications');
 const dir = require('../ldap/ldap_server');
@@ -68,6 +69,23 @@ function inMode(m, fn) {
   try {
     log.debug("Leaving inMode().");
     return fn();
+  } finally {
+    config.clearOverride('global.mode');
+  }
+}
+
+// inMode() for a function that returns a promise: the mode is held until
+// it settles. WS-Federation signs its assertion and its metadata off the
+// event loop since #1955 P8's follow-up (#1993), so its answers are
+// promises, and a mode cleared on the synchronous return would be cleared
+// while the signing it was set for is still running.
+async function inModeAsync(m, fn) {
+  log.debug("Entering inModeAsync(). " + m);
+  config.setOverride('global.mode', m);
+  try {
+    const out = await fn();
+    log.debug("Leaving inModeAsync().");
+    return out;
   } finally {
     config.clearOverride('global.mode');
   }
@@ -126,7 +144,7 @@ function issued(appliesTo, tokenType) {
 // A chainable stand-in for express's response, recording what was sent.
 function fakeRes() {
   log.debug("Entering fakeRes().");
-  const res = { statusCode: 200, headers: {}, body: '', locals: {} };
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: '', locals: {} };
   res.status = function (n) { res.statusCode = n; return res; };
   res.type = function () { return res; };
   res.set = function (k, v) { res.headers[k] = v; return res; };
@@ -144,8 +162,10 @@ function fakeRes() {
 // A WS-Federation sign-in response for `realm`, the wresult the page
 // carries, and whether its assertion's signature verifies as this service's.
 // The reply address is a stand-in nothing answers at: the response is read
-// off the page, never POSTed.
-function wsfedIssued(realm, tokenType) {
+// off the page, never POSTed. AWAITED: issueSignInResponse() returns the
+// promise of its page since #1993 (the assertion is signed off the event
+// loop), and the page is empty until it settles.
+async function wsfedIssued(realm, tokenType) {
   log.debug("Entering wsfedIssued().");
   const wsfed = require('../ws-federation/wsfed');
   const instance = new wsfed.WsFederation(wsfed.WsFederation.defaultDeps());
@@ -153,9 +173,10 @@ function wsfedIssued(realm, tokenType) {
                     authTime: Math.floor(Date.now() / 1000),
                     user: { username: 'in-alice' }, events: [] };
   const res = fakeRes();
-  instance.issueSignInResponse({}, res, { wa: 'wsignin1.0', wtrealm: realm },
-                               session, realm, REPLY_URL,
-                               tokenType || wsfed.SAML2_TOKEN_TYPE);
+  await instance.issueSignInResponse({}, res,
+                                     { wa: 'wsignin1.0', wtrealm: realm },
+                                     session, realm, REPLY_URL,
+                                     tokenType || wsfed.SAML2_TOKEN_TYPE);
   const m = /name="wresult" value="([^"]*)"/.exec(res.body);
   const wresult = m ? unescapeXml(m[1]) : '';
   const s2 = /<saml:Issuer>([^<]*)<\/saml:Issuer>/.exec(wresult);
@@ -169,7 +190,8 @@ function wsfedIssued(realm, tokenType) {
            body: res.body.slice(0, 300) };
 }
 
-// The WS-Federation metadata routes, asked as express would ask them.
+// The WS-Federation metadata routes, asked as express would ask them. Each
+// answer is awaited: the routes return sendMetadata()'s promise since #1993.
 function metadataRoutes() {
   log.debug("Entering metadataRoutes().");
   const wsfed = require('../ws-federation/wsfed');
@@ -180,15 +202,16 @@ function metadataRoutes() {
     post: function () {},
     contentSecurityPolicy: function () { return ''; }
   });
-  const ask = function (path, params) {
+  const ask = async function (path, params) {
     log.debug("Entering ask(). " + path);
     const res = fakeRes();
-    routes[path]({ params: params || {}, headers: { host: 'sts.in.example' },
-                   protocol: 'https',
-                   get: function (k) {
-                     return String(k).toLowerCase() === 'host'
-                       ? 'sts.in.example' : undefined;
-                   } }, res);
+    await routes[path]({ params: params || {},
+                         headers: { host: 'sts.in.example' },
+                         protocol: 'https',
+                         get: function (k) {
+                           return String(k).toLowerCase() === 'host'
+                             ? 'sts.in.example' : undefined;
+                         } }, res);
     const m = /<(?:md:)?EntityDescriptor [^>]*\bentityID="([^"]*)"/
       .exec(res.body);
     log.debug("Leaving ask().");
@@ -267,9 +290,9 @@ function wstrustIssuers(t, expected) {
       const jwt = issued(SP_URL, JWT);
       const first = issued(UNREG_URL);
       const second = issued(UNREG_URL);
-      t.check(s2.status === 200 && s2.issuer === expected &&
-              s11.status === 200 && s11.issuer === expected &&
-              jwt.status === 200 && jwt.iss === expected,
+      t.check(s2.status === HttpStatus.OK && s2.issuer === expected &&
+              s11.status === HttpStatus.OK && s11.issuer === expected &&
+              jwt.status === HttpStatus.OK && jwt.iss === expected,
               'U3. ' + m + ': WS-Trust\'s SAML 2.0 Issuer, SAML 1.1 Issuer ' +
               'and JWT iss are one string, the OAuth issuer (' + expected +
               ')', JSON.stringify([s2, s11, jwt]));
@@ -277,10 +300,12 @@ function wstrustIssuers(t, expected) {
       // Product refuses it — and development, which runs first, has filed
       // an entry for it by then, so product's refusal is of a seen-only one.
       t.check(m === 'development'
-        ? first.status === 200 && first.issuer === expected &&
-          second.status === 200 && second.issuer === expected
-        : first.status === 500 && first.errorCode === 'STS-WSTRUST-0030' &&
-          second.status === 500 && second.errorCode === 'STS-WSTRUST-0030',
+        ? first.status === HttpStatus.OK && first.issuer === expected &&
+          second.status === HttpStatus.OK && second.issuer === expected
+        : first.status === HttpStatus.INTERNAL_SERVER_ERROR && first
+          .errorCode === 'STS-WSTRUST-0030' &&
+          second.status === HttpStatus.INTERNAL_SERVER_ERROR && second
+            .errorCode === 'STS-WSTRUST-0030',
               'U3b. ' + m + ': an AppliesTo nobody registered gets ' +
               (m === 'development'
                 ? 'the same name, before and after seen() files it'
@@ -291,60 +316,61 @@ function wstrustIssuers(t, expected) {
   log.debug("Leaving wstrustIssuers().");
 }
 
-function wsfedIssuers(t) {
+async function wsfedIssuers(t) {
   log.debug("Entering wsfedIssuers().");
   const wsfed = require('../ws-federation/wsfed');
-  ['development', 'product'].forEach(function (m) {
-    inMode(m, function () {
+  for (const m of ['development', 'product']) {
+    await inModeAsync(m, async function () {
       // No request is ambient here, so the name is the configured base's.
       const expected = IssuerNames.issuer();
-      const s2 = wsfedIssued('in-app', wsfed.SAML2_TOKEN_TYPE);
-      const s11 = wsfedIssued('in-app', wsfed.SAML11_TOKEN_TYPE);
-      const unreg = wsfedIssued(UNREG_REALM, wsfed.SAML2_TOKEN_TYPE);
-      t.check(s2.status === 200 && s2.issuer === expected &&
-              s11.status === 200 && s11.issuer === expected &&
+      const s2 = await wsfedIssued('in-app', wsfed.SAML2_TOKEN_TYPE);
+      const s11 = await wsfedIssued('in-app', wsfed.SAML11_TOKEN_TYPE);
+      const unreg = await wsfedIssued(UNREG_REALM, wsfed.SAML2_TOKEN_TYPE);
+      t.check(s2.status === HttpStatus.OK && s2.issuer === expected &&
+              s11.status === HttpStatus.OK && s11.issuer === expected &&
               s2.signed && s11.signed &&
-              unreg.status === 200 && unreg.issuer === expected &&
+              unreg.status === HttpStatus.OK && unreg.issuer === expected &&
               unreg.signed,
               'U4. ' + m + ': a WS-Federation assertion (SAML 2.0 and 1.1), ' +
               'registered wtrealm or not, carries the issuer, and its ' +
               'signature verifies as this service\'s',
               JSON.stringify([s2, s11, unreg]));
     });
-  });
+  }
   log.debug("Leaving wsfedIssuers().");
 }
 
-function wsfedMetadata(t, prefix) {
+async function wsfedMetadata(t, prefix) {
   log.debug("Entering wsfedMetadata().");
   const sso = require('../saml/saml2_sso');
   const routes = metadataRoutes();
   const expected = IssuerNames.issuer(BASE + prefix);
-  ['development', 'product'].forEach(function (m) {
-    inMode(m, function () {
-      const own = routes.of('in-app');
-      const bySlug = routes.of(sso.slugOf('in-app'));
-      const shared = routes.shared();
-      const unreg = routes.of('in-nobody');
+  for (const m of ['development', 'product']) {
+    await inModeAsync(m, async function () {
+      const own = await routes.of('in-app');
+      const bySlug = await routes.of(sso.slugOf('in-app'));
+      const shared = await routes.shared();
+      const unreg = await routes.of('in-nobody');
       // An entry that merely turned up (the wtrealm the sign-in above
       // filed) is not registered either.
-      const seenOnly = routes.of(UNREG_REALM);
-      t.check(own.status === 200 && own.entityId === expected &&
+      const seenOnly = await routes.of(UNREG_REALM);
+      t.check(own.status === HttpStatus.OK && own.entityId === expected &&
               /no-store/.test(own.cache) && bySlug.entityId === expected &&
-              shared.status === 200 && shared.entityId === expected &&
+              shared.status === HttpStatus.OK && shared.entityId === expected &&
               own.roles && shared.roles,
               'U5. ' + m + ': the shared document and /wsfed/metadata/{rp}, ' +
               'by identifier and by slug, name the issuer at the request\'s ' +
               'base (' + expected + '), and each is the WS-Federation view of ' +
               'the realm\'s one entity: its role beside the SAML roles (#524)',
               JSON.stringify([own, bySlug, shared]));
-      t.check(unreg.status === 404 && seenOnly.status === 404 &&
+      t.check(unreg.status === HttpStatus.NOT_FOUND && seenOnly
+        .status === HttpStatus.NOT_FOUND &&
               unreg.code === 'STS-WSFED-0019' &&
               /no-store/.test(unreg.cache),
               'U5b. ' + m + ': an unregistered segment is a 404 ' +
               '(STS-WSFED-0019)', JSON.stringify([unreg, seenOnly]));
     });
-  });
+  }
   log.debug("Leaving wsfedMetadata().");
 }
 
@@ -363,7 +389,7 @@ function browserProfiles(t) {
   log.debug("Leaving browserProfiles().");
 }
 
-function inRealm(t, defaultIssuer) {
+async function inRealm(t, defaultIssuer) {
   log.debug("Entering inRealm().");
   const id = 'in-' + process.pid;
   const made = realms.create({ id: id, name: id, domain: id + '.example.net',
@@ -375,7 +401,7 @@ function inRealm(t, defaultIssuer) {
     return;
   }
   try {
-    realms.run(made.realm, function () {
+    await realms.run(made.realm, async function () {
       const prefix = String(realms.currentPrefix() || '');
       const own = IssuerNames.issuer();
       t.check(prefix && own.indexOf(prefix) >= 0 && own !== defaultIssuer,
@@ -390,8 +416,8 @@ function inRealm(t, defaultIssuer) {
               JSON.stringify(app));
       // handleRst() is handed BASE itself, as a caller with no request.
       wstrustIssuers(t, IssuerNames.issuer(BASE));
-      wsfedIssuers(t);
-      wsfedMetadata(t, prefix);
+      await wsfedIssuers(t);
+      await wsfedMetadata(t, prefix);
       browserProfiles(t);
     });
   } finally {
@@ -400,11 +426,11 @@ function inRealm(t, defaultIssuer) {
   log.debug("Leaving inRealm().");
 }
 
-function run(t) {
+async function run(t) {
   log.debug("Entering run().");
   defaultRealm(t);
   browserProfiles(t);
-  inRealm(t, IssuerNames.issuer());
+  await inRealm(t, IssuerNames.issuer());
   log.debug("Leaving run().");
   return undefined;
 }

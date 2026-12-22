@@ -70,6 +70,8 @@ import ModelTables = require('../common/model_tables');
 // What a request may name and hold (#1483): a leaf that registers nothing.
 import RequestHeaders = require('../common/request_headers');
 import helpers = require('../common/helpers');
+// A refusal's sentence as a catalog message (#2006).
+import Sentence = require('../common/sentence');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import validation = require('../common/validation');
@@ -83,6 +85,7 @@ import cors = require('../common/cors');
 // file is below #8 in the require order.
 import authn = require('./authn');
 import ModelZod = require('../common/model_zod');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -116,7 +119,15 @@ const PASSWORD_CHANGE_BODY = ModelZod.body('authn', 'changePassword');
 //   * `credential` — a ceremony's result, bounded and parsed downstream.
 //   * `key` — the passkey a person chose (#534), a credential id.
 //   * `t` — a mailed link's token, as the link carried it.
+//   * `code2` — the next code of an HOTP token (#1996), on `checkCode`
+//     only: the two-code resynchronisation is a sign-in step's, so the
+//     app enrolment and the emailed code each read their own model and
+//     carry `code` alone.
 const CODE_BODY = ModelZod.body('authn', 'checkCode');
+
+const ENROLMENT_CODE_BODY = ModelZod.body('authn', 'confirmAppEnrolment');
+
+const EMAILED_CODE_BODY = ModelZod.body('authn', 'checkEmailedCode');
 
 const BACKUP_CODE_BODY = ModelZod.body('authn', 'spendRecoveryCode');
 
@@ -128,13 +139,20 @@ const CREDENTIAL_BODY = ModelZod.body('authn', 'finishPasskeyStep');
 
 const SEND_BODY = ModelZod.body('authn', 'sendEmailedFactor');
 
+const ROLES_BODY = ModelZod.body('authn', 'chooseRoles');
+
+// The terms step's answer (#1395).
+const TERMS_BODY = ModelZod.body('authn', 'answerTerms');
+
+// The post-login mail-encryption activity's acts (#2009 P2).
+const POST_LOGIN_MAIL_BODY = ModelZod.body('authn', 'answerPostLoginMail');
+
+// The post-login PIV re-issue's acts (#2009 P3).
+const POST_LOGIN_PIV_BODY = ModelZod.body('authn', 'answerPostLoginPiv');
+
 const OPEN_BODY = ModelZod.body('authn', 'spendEmailedLink');
 
-// The pages a step's view is asked for (`?page=`), and the passkey chosen.
-const MFA_PAGES = ['totp', 'webauthn', 'backup-code', 'password', 'setup',
-                   'email-code', 'email-link', 'email-link-open',
-                   'post-login'];
-
+// The page a step's view is asked for (`?page=`), and the passkey chosen.
 const MFA_QUERY = ModelZod.query('authn', 'getStep');
 
 // THE `{id}` OF EVERY PATH HERE is the model's `SignInId` (#1579): one
@@ -245,6 +263,10 @@ const SCREEN_OPERATIONS = [
     handler: 'index' },
   { method: 'GET', path: API + '/openapi.json', operationId: 'getOpenApi',
     access: 'public', handler: 'openApi' },
+  // BEFORE `/:id`: Express would treat "pending" as an id. No placement
+  // row — the arrival session is this cell's (#1342).
+  { method: 'GET', path: API + '/pending', operationId: 'getNoStep',
+    access: 'public', handler: 'noStep' },
   { method: 'GET', path: API + '/pending/:id', operationId: 'getScreen',
     access: 'pending', handler: 'screen' },
   { method: 'GET', path: API + '/pending/:id/partners',
@@ -318,7 +340,7 @@ const SCREEN_OPERATIONS = [
   { method: 'POST', path: API + '/mfa/:id/setup/confirm',
     operationId: 'confirmAppEnrolment', access: 'mfa',
     action: 'confirm-totp',
-    handler: 'mfaAct', body: CODE_BODY },
+    handler: 'mfaAct', body: ENROLMENT_CODE_BODY },
   { method: 'POST', path: API + '/mfa/:id/setup/webauthn',
     operationId: 'beginKeyEnrolment', access: 'mfa',
     action: 'webauthn',
@@ -336,6 +358,26 @@ const SCREEN_OPERATIONS = [
     operationId: 'skipPostLoginActivity', access: 'mfa',
     action: 'skip',
     handler: 'mfaAct', body: EMPTY_BODY, refusedCode: 'STS-AUTHN-0474' },
+  // --- the mail-encryption activity (#2009 P2) -----------------------------
+  { method: 'POST', path: API + '/mfa/:id/post-login/mail',
+    operationId: 'answerPostLoginMail', access: 'mfa',
+    action: 'mail',
+    handler: 'mfaAct', body: POST_LOGIN_MAIL_BODY },
+  // --- the PIV re-issue (#2009 P3) ----------------------------------------
+  { method: 'POST', path: API + '/mfa/:id/post-login/piv',
+    operationId: 'answerPostLoginPiv', access: 'mfa',
+    action: 'piv',
+    handler: 'mfaAct', body: POST_LOGIN_PIV_BODY },
+  // --- the role step (#1072) -----------------------------------------------
+  { method: 'POST', path: API + '/mfa/:id/roles',
+    operationId: 'chooseRoles', access: 'mfa',
+    action: 'choose',
+    handler: 'mfaAct', body: ROLES_BODY },
+  // --- the terms step (#1395) ----------------------------------------------
+  { method: 'POST', path: API + '/mfa/:id/terms',
+    operationId: 'answerTerms', access: 'mfa',
+    action: 'answer',
+    handler: 'mfaAct', body: TERMS_BODY },
   { method: 'POST', path: API + '/mfa/:id/email/send',
     operationId: 'sendEmailedFactor', access: 'mfa',
     action: 'send',
@@ -343,7 +385,7 @@ const SCREEN_OPERATIONS = [
   { method: 'POST', path: API + '/mfa/:id/email/code',
     operationId: 'checkEmailedCode', access: 'mfa',
     action: 'verify',
-    handler: 'mfaAct', body: CODE_BODY },
+    handler: 'mfaAct', body: EMAILED_CODE_BODY },
   { method: 'POST', path: API + '/mfa/:id/email-link/open',
     operationId: 'spendEmailedLink', access: 'mfa',
     action: 'open',
@@ -467,6 +509,13 @@ OPERATIONS.push.apply(OPERATIONS, ACCOUNT_OPERATIONS);
 // operation names as `patternProperties` with what each may hold. Nothing
 // else is taken.
 const CONSENT_BODY = ModelZod.body('authn', 'answerConsent');
+// The transaction doors (#2447). Create names the operation; status and
+// revoke name the handle. The probes take no body.
+const TXN_CREATE_BODY = ModelZod.body('authn', 'postAuthnTransactions');
+const TXN_STATUS_BODY = ModelZod.body('authn',
+  'postAuthnTransactionsStatus');
+const TXN_REVOKE_BODY = ModelZod.body('authn',
+  'postAuthnTransactionsRevoke');
 
 const CONSENT_OPERATIONS = [
   { method: 'GET', path: API + '/consent/:id', operationId: 'getConsent',
@@ -478,6 +527,33 @@ const CONSENT_OPERATIONS = [
 
 OPERATIONS.push.apply(OPERATIONS, CONSENT_OPERATIONS);
 
+// TRANSACTION REPLAY PROTECTION (#2447). The doors exist. Nothing a
+// sign-in screen calls is protected: a screen does not present an access
+// token, so create with the empty caller is 403 STS-TXN-0004 and stores
+// nothing. Redeeming happens inside `transactions()`, after `bound()` and
+// after a body is accepted, because the existing acts call `bound()`
+// themselves and none of them is decorated. A bad CSRF must not consume
+// an identifier.
+const TRANSACTION_OPERATIONS = [
+  { method: 'POST', path: API + '/transactions',
+    operationId: 'postAuthnTransactions', access: 'public',
+    handler: 'transactions', body: TXN_CREATE_BODY },
+  { method: 'POST', path: API + '/transactions/status',
+    operationId: 'postAuthnTransactionsStatus', access: 'public',
+    handler: 'transactions', body: TXN_STATUS_BODY },
+  { method: 'POST', path: API + '/transactions/revoke',
+    operationId: 'postAuthnTransactionsRevoke', access: 'public',
+    handler: 'transactions', body: TXN_REVOKE_BODY },
+  { method: 'POST', path: API + '/transactions/probe',
+    operationId: 'postAuthnTransactionsProbe', access: 'public',
+    handler: 'transactions' },
+  { method: 'POST', path: API + '/transactions/probe-navigation',
+    operationId: 'postAuthnTransactionsProbeNavigation', access: 'public',
+    handler: 'transactions' }
+] as const satisfies readonly Operation[];
+
+OPERATIONS.push.apply(OPERATIONS, TRANSACTION_OPERATIONS);
+
 // A HANDLER IS TYPED BY THE OPERATIONS WHOSE ROWS NAME IT (#1579): the
 // tables above, read as the checker reads them, say which of the model's
 // operations (`IyaApi.Authn.Operations`, `types/api.generated.d.ts`) each
@@ -486,7 +562,8 @@ OPERATIONS.push.apply(OPERATIONS, CONSENT_OPERATIONS);
 // at a literal 2xx status (`types/api-handlers.d.ts`).
 type AuthnRow = (typeof SCREEN_OPERATIONS)[number] |
   (typeof WALLET_OPERATIONS)[number] | (typeof LOGOUT_OPERATIONS)[number] |
-  (typeof ACCOUNT_OPERATIONS)[number] | (typeof CONSENT_OPERATIONS)[number];
+  (typeof ACCOUNT_OPERATIONS)[number] | (typeof CONSENT_OPERATIONS)[number] |
+  (typeof TRANSACTION_OPERATIONS)[number];
 type AuthnServed<H extends AuthnRow['handler']> =
   IyaApi.Authn.Operations[Extract<AuthnRow, { handler: H }>['operationId']];
 type AuthnRequest<H extends AuthnRow['handler']> =
@@ -522,6 +599,12 @@ interface AuthnApiDeps {
  * the OpenAPI document of the sign-in screen's API.
  */
 class AuthnApi {
+  /**
+   * The API's own version, for the document's `info.version` where the
+   * build may not be shown (#2142).
+   */
+  static readonly API_VERSION = '1';
+
   /**
    * Builds the API over its dependencies.
    *
@@ -565,12 +648,20 @@ class AuthnApi {
   // it as every API answer. The code was marked on the response by the
   // caller; it is never in the body.
   // error-code: none — the definition of this helper; every call site marks its own code first
-  private refuse(res: Json, status: number, why: string): void {
+  private refuse(res: Json, status: number, why: string | Sentence): void {
     const { log, authn } = this.deps;
     log.debug("Entering AuthnApi.refuse(). " + status);
-    authn.answerJson(res, status, { ok: false, errors: [why],
-                                    error: 'invalid_request',
-                                    error_description: why });
+    // `messages` beside `errors` where the sentence is a catalog message
+    // (#2006), which the page draws in its own language; the
+    // `error_description` stays English, as a protocol's does.
+    const body: Json = { ok: false, errors: [String(why)],
+                         error: 'invalid_request',
+                         error_description: String(why) };
+    const messages = Sentence.messagesOf([why]);
+    if (messages) {
+      body.messages = messages;
+    }
+    authn.answerJson(res, status, body);
     log.debug("Leaving AuthnApi.refuse().");
   }
 
@@ -606,8 +697,8 @@ class AuthnApi {
     const type = String((req.headers && req.headers['content-type']) || '');
     if (!/^application\/json\s*(;|$)/i.test(type)) {
       errorCodes.mark(res, 'STS-AUTHN-0325');
-      this.refuse(res, 415, 'This operation takes a JSON body ' +
-        '(Content-Type: application/json).');
+      this.refuse(res, HttpStatus.UNSUPPORTED_MEDIA_TYPE, Sentence
+        .say('refusals.authn.apiJsonOnly'));
       log.debug("Leaving AuthnApi.bound(). Not JSON.");
       return false;
     }
@@ -621,9 +712,9 @@ class AuthnApi {
     }
     if (!origin || own.indexOf(origin) < 0) {
       errorCodes.mark(res, 'STS-AUTHN-0326');
-      this.refuse(res, 403, 'This operation is sent by a page of this ' +
-        'service: the request carried ' + (origin ? 'another origin'
-                                                  : 'no Origin') + '.');
+      this.refuse(res, HttpStatus.FORBIDDEN, Sentence
+        .say('refusals.authn.apiOrigin',
+        { origin: origin ? 'other' : 'none' }));
       log.debug("Leaving AuthnApi.bound(). Not this origin.");
       return false;
     }
@@ -636,20 +727,17 @@ class AuthnApi {
     // with the status every operation already declares for this refusal.
     if (!expected && authn.realmAtSessionCap()) {
       errorCodes.mark(res, 'STS-AUTHN-0337');
-      this.refuse(res, 403, 'This realm is holding as many sign-in ' +
-        'sessions as it allows, so no new one can start in this browser ' +
-        'now. Try again later.');
+      this.refuse(res, HttpStatus.FORBIDDEN, Sentence
+        .say('refusals.authn.apiSessionCap'));
       log.debug("Leaving AuthnApi.bound(). The realm is at its session cap.");
       return false;
     }
     if (!expected || !presented ||
         !stsCrypto.constantTimeEquals(presented, expected)) {
       errorCodes.mark(res, 'STS-AUTHN-0327');
-      this.refuse(res, 403, expected
-        ? 'The ' + CSRF_HEADER + ' header is missing or is not this ' +
-          'browser\'s. Load the sign-in page again.'
-        : 'This browser holds no session for this sign-in. Load the ' +
-          'sign-in page again.');
+      this.refuse(res, HttpStatus.FORBIDDEN, expected
+        ? Sentence.say('refusals.authn.apiCsrf', { header: CSRF_HEADER })
+        : Sentence.say('refusals.authn.apiNoSession'));
       log.debug("Leaving AuthnApi.bound(). The token.");
       return false;
     }
@@ -665,7 +753,8 @@ class AuthnApi {
                                          ID_PARAMS);
     if (!asked.ok) {
       errorCodes.mark(res, 'STS-AUTHN-0001');
-      this.refuse(res, 400, 'That is not the id of a sign-in.');
+      this.refuse(res, HttpStatus.BAD_REQUEST,
+        Sentence.say('refusals.authn.apiNotSignInId'));
       log.debug("Leaving AuthnApi.idOf(). Not an id.");
       return null;
     }
@@ -686,9 +775,8 @@ class AuthnApi {
     const record = authn.pendingFor(id);
     if (!record) {
       errorCodes.mark(res, 'STS-AUTHN-0003');
-      this.refuse(res, 400, 'There is no sign-in waiting under that id, or ' +
-        'it has expired. Start the request again from the application that ' +
-        'sent you here.');
+      this.refuse(res, HttpStatus.BAD_REQUEST, Sentence
+        .say('refusals.authn.apiNoSignIn'));
       log.debug("Leaving AuthnApi.pendingOf(). Nothing pending.");
       return null;
     }
@@ -707,7 +795,8 @@ class AuthnApi {
       errorCodes.mark(res, op.refusedCode || (op.access === 'step'
         ? 'STS-AUTHN-0145'
         : (op.access === 'mfa' ? 'STS-AUTHN-0330' : 'STS-AUTHN-0002')));
-      this.refuse(res, 400, String(posted.detail || 'The body is refused.'));
+      this.refuse(res, HttpStatus.BAD_REQUEST, posted.detail ||
+        Sentence.say('refusals.authn.apiBodyRefused'));
       log.debug("Leaving AuthnApi.bodyOf(). Refused.");
       return null;
     }
@@ -736,16 +825,240 @@ class AuthnApi {
     const { log, authn } = this.deps;
     log.debug("Entering AuthnApi.index().");
     void req;
+    // Which operations redeem an identifier (#2447). A require that fails
+    // leaves every mark null, and the helper then sends today's request.
+    let tx: Json = null;
+    try {
+      tx = require('../common/transactions');
+    } catch (e) {
+      log.debug("Caught in AuthnApi.index(): " + ((e && e.message) || e));
+    }
+    // The five register POSTs live on Registration, which registers after
+    // this module. Listing them here does not register a second route.
+    const registered = [
+      { method: 'POST', path: '/authn-api/register/start',
+        operationId: 'postAuthnRegisterStart', access: 'public' },
+      { method: 'POST', path: '/authn-api/register/native',
+        operationId: 'postAuthnRegisterNative', access: 'public' },
+      { method: 'POST', path: '/authn-api/register/social/start',
+        operationId: 'postAuthnRegisterSocialStart', access: 'public' },
+      { method: 'POST', path: '/authn/register/verify',
+        operationId: 'postAuthnRegisterVerify', access: 'public' },
+      { method: 'POST', path: '/authn-api/register/resend',
+        operationId: 'postAuthnRegisterResend', access: 'public' }
+    ];
+    const listed = function (op: {
+      method: string; path: string; operationId: string; access: string;
+      mirrors?: string | null; action?: string | null;
+      summary?: string | null;
+    }): Json {
+      let transaction: Json = null;
+      if (tx) {
+        const decl = tx.declaration('authn', String(op.operationId));
+        const kind = decl && decl.type;
+        if (kind === 'api' || kind === 'navigation') {
+          transaction = { type: kind };
+        }
+      }
+      return { method: op.method,
+               path: String(op.path).replace(/:([A-Za-z]+)/g, '{$1}'),
+               operationId: op.operationId, access: op.access,
+               // Absent optionals stay absent. `null` fails the index
+               // model where the schema's type is string and not null.
+               mirrors: op.mirrors, action: op.action || null,
+               summary: op.summary, transaction: transaction };
+    };
     authn.answerJson(res, 200, { api: 'IYA STS sign-in',
       openapi: API + '/openapi.json',
-      operations: OPERATIONS.map(function (op) {
-        return { method: op.method,
-                 path: op.path.replace(/:([A-Za-z]+)/g, '{$1}'),
-                 operationId: op.operationId, access: op.access,
-                 mirrors: op.mirrors, action: op.action || null,
-                 summary: op.summary };
-      }) });
+      operations: OPERATIONS.map(listed).concat(registered.map(listed)) });
     log.debug("Leaving AuthnApi.index().");
+  }
+
+  // ---------------------------------------------------------------------------
+  // A MARKED SIGN-IN, SIGN-OUT OR CONSENT ACT REDEEMS ITS IDENTIFIER FIRST
+  // (#2491), here rather than in each of a dozen handlers. When the call
+  // carries an identifier, the CSRF binding and the body are checked BEFORE
+  // the registry is asked, as the probes always were, so a page of another
+  // origin or a malformed body cannot consume it; the handler then checks
+  // both again, which costs a comparison and changes nothing. The caller
+  // is the browser's sign-on session (`AuthnTransactions.cookieCaller()`).
+  // The transaction doors themselves are never marked; they redeem inside
+  // `transactions()`.
+  // ---------------------------------------------------------------------------
+  /**
+   * Whether the model marks this operation, so its handler waits for the
+   * identifier's redeem.
+   *
+   * @param op - the operation
+   * @returns whether it is marked
+   */
+  marked(op: Operation): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AuthnApi.marked(). " + op.operationId);
+    if (op.method === 'GET' || op.handler === 'transactions') {
+      log.debug("Leaving AuthnApi.marked(). Not an act.");
+      return false;
+    }
+    let decl: Json = null;
+    try {
+      decl = require('../common/transactions')
+        .declaration('authn', String(op.operationId));
+    } catch (e) {
+      // The registry not loading is treated as marked, so the redeem step
+      // answers 503 rather than an act running unasked.
+      log.debug("Caught in AuthnApi.marked(): " + ((e && e.message) || e));
+      decl = {};
+    }
+    log.debug("Leaving AuthnApi.marked(). " + !!decl);
+    return !!decl;
+  }
+
+  /**
+   * Redeems the identifier of a marked operation. True where the handler
+   * may run; otherwise the refusal was sent.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param op - the operation
+   * @returns whether the handler may run
+   */
+  async redeemIfMarked(req: Json, res: Json, op: Operation): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug("Entering AuthnApi.redeemIfMarked(). " + op.operationId);
+    if (op.method === 'GET' || op.handler === 'transactions') {
+      log.debug("Leaving AuthnApi.redeemIfMarked(). Not an act.");
+      return true;
+    }
+    let tx: Json = null;
+    let door: Json = null;
+    try {
+      tx = require('../common/transactions');
+      door = require('./authn_transactions');
+    } catch (e) {
+      // Without the registry no marked act runs: fail closed, as the other
+      // APIs do.
+      log.debug("Caught in AuthnApi.redeemIfMarked(): " +
+                ((e && e.message) || e));
+      tx = null;
+    }
+    if (tx && !tx.declaration('authn', String(op.operationId))) {
+      log.debug("Leaving AuthnApi.redeemIfMarked(). Not marked.");
+      return true;
+    }
+    // Only a call that carries an identifier is checked here first: one
+    // without has nothing to consume, and the registry either lets it run
+    // (`warn`, `off`) or refuses it (`on`) before the handler's own checks.
+    const carried = String((req.headers &&
+      req.headers['iya-transaction-id']) || '') !== '';
+    if (carried && !this.bound(req, res)) {
+      log.debug("Leaving AuthnApi.redeemIfMarked(). Not bound.");
+      return false;
+    }
+    if (carried && op.body && !this.bodyOf(req, res, op)) {
+      log.debug("Leaving AuthnApi.redeemIfMarked(). The body.");
+      return false;
+    }
+    if (!tx || !door) {
+      this.deps.errorCodes.mark(res, 'STS-TXN-0014');
+      this.deps.authn.answerJson(res, 503, {
+        ok: false,
+        errors: ['The transaction registry could not be reached.'],
+        error: 'transaction_unavailable',
+        error_description: 'The transaction registry could not be reached.'
+      });
+      log.debug("Leaving AuthnApi.redeemIfMarked(). No registry.");
+      return false;
+    }
+    const api = this;
+    const allowed = await tx.enforce({
+      document: 'authn', operationId: String(op.operationId),
+      method: req.method, req: req, res: res,
+      caller: door.AuthnTransactions.callerOf(req),
+      refuse: function (response: Json, status: number, code: string,
+                        errors: Json, extra: Json): void {
+        door.AuthnTransactions.refuse(api, response, status, code, errors,
+          extra);
+      }
+    });
+    log.debug("Leaving AuthnApi.redeemIfMarked(). " + allowed);
+    return !!allowed;
+  }
+
+  /**
+   * The transaction doors (#2447): create, status, revoke and the two
+   * probes. The CSRF binding is checked first, then a body the operation
+   * declares. Only the probes redeem, and only after both of those, so a
+   * bad binding or a bad body does not consume an identifier. The registry's
+   * own error token is kept; `refuse()` would replace it with
+   * `invalid_request`.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param op - the operation
+   * @returns nothing
+   */
+  async transactions(req: AuthnRequest<'transactions'>,
+                     res: AuthnAnswering<'transactions'>,
+                     op: Operation): Promise<void> {
+    const { log, authn, errorCodes } = this.deps;
+    log.debug("Entering AuthnApi.transactions(). " + op.operationId);
+    if (!this.bound(req, res)) {
+      log.debug("Leaving AuthnApi.transactions(). Not bound.");
+      return;
+    }
+    const id = String(op.operationId);
+    const creating = id === 'postAuthnTransactions';
+    const reading = id === 'postAuthnTransactionsStatus';
+    const revoking = id === 'postAuthnTransactionsRevoke';
+    let body: Json = null;
+    if (op.body) {
+      body = this.bodyOf(req, res, op);
+      if (!body) {
+        log.debug("Leaving AuthnApi.transactions(). The body.");
+        return;
+      }
+    }
+    let door: Json = null;
+    let tx: Json = null;
+    try {
+      door = require('./authn_transactions');
+      tx = require('../common/transactions');
+    } catch (e) {
+      log.debug("Caught in AuthnApi.transactions(): " +
+                ((e && e.message) || e));
+      errorCodes.mark(res, creating ? 'STS-TXN-0001' : 'STS-TXN-0014');
+      authn.answerJson(res, 503, {
+        ok: false,
+        errors: ['The transaction registry could not be reached.'],
+        error: 'transaction_unavailable',
+        error_description: 'The transaction registry could not be reached.'
+      });
+      log.debug("Leaving AuthnApi.transactions(). No registry.");
+      return;
+    }
+    if (creating) {
+      await door.AuthnTransactions.create(this, req, res, body);
+    } else if (reading) {
+      await door.AuthnTransactions.status(this, req, res, body);
+    } else if (revoking) {
+      await door.AuthnTransactions.revoke(this, req, res, body);
+    } else {
+      const api = this;
+      const allowed = await tx.enforce({
+        document: 'authn', operationId: id, method: req.method,
+        req: req, res: res,
+        caller: door.AuthnTransactions.callerOf(req),
+        refuse: function (response: Json, status: number, code: string,
+                          errors: Json, extra: Json): void {
+          door.AuthnTransactions.refuse(api, response, status, code,
+            errors, extra);
+        }
+      });
+      if (allowed) {
+        authn.answerJson(res, 200, { ok: true });
+      }
+    }
+    log.debug("Leaving AuthnApi.transactions().");
   }
 
   /**
@@ -758,10 +1071,53 @@ class AuthnApi {
   openApi(req: AuthnRequest<'openApi'>, res: AuthnAnswering<'openApi'>): void {
     const { log, authn, helpers } = this.deps;
     log.debug("Entering AuthnApi.openApi().");
+    // OpenAPI requires `info.version`; where the build may not be shown
+    // (#2142) it is this API's own, as the reports API's document says.
+    const shown = require('../common/mode').publishesBuildDetail();
     authn.answerJson(res, 200, AuthnApi.document({
       baseUrl: helpers.baseUrlOf(req),
-      version: String(version.load().version || '') }));
+      version: shown ? String(version.load().version || '') :
+        AuthnApi.API_VERSION }));
     log.debug("Leaving AuthnApi.openApi().");
+  }
+
+  /**
+   * `GET /authn-api/pending`: the sign-in shell with no pending id (#1342).
+   * An empty mutual-TLS base is the missing-id refusal. A base with the
+   * handoff off answers `{ ok, csrf, view }` and neither navigation field.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @returns nothing
+   */
+  noStep(req: AuthnRequest<'noStep'>, res: AuthnAnswering<'noStep'>): void {
+    const { log, authn, errorCodes } = this.deps;
+    log.debug("Entering AuthnApi.noStep().");
+    const base = String(require('../common/config')
+      .value('global.mtlsBaseUrl') || '').trim();
+    if (!base) {
+      errorCodes.mark(res, 'STS-AUTHN-0001');
+      this.refuse(res, HttpStatus.BAD_REQUEST, Sentence
+        .say('refusals.authn.apiNotSignInId'));
+      log.debug("Leaving AuthnApi.noStep(). No base.");
+      return;
+    }
+    const csrf = this.csrfOf(req);
+    if (!csrf) {
+      errorCodes.mark(res, 'STS-AUTHN-0327');
+      this.refuse(res, HttpStatus.FORBIDDEN, Sentence
+        .say('refusals.authn.apiNoSession'));
+      log.debug("Leaving AuthnApi.noStep(). No session.");
+      return;
+    }
+    const offered = authn.certificateNavigation(req);
+    const body: Json = { ok: true, csrf: csrf, view: offered.view };
+    if (offered.navigationToken) {
+      body.navigationToken = offered.navigationToken;
+      body.signInAction = offered.signInAction;
+    }
+    authn.answerJson(res, 200, body);
+    log.debug("Leaving AuthnApi.noStep().");
   }
 
   /**
@@ -855,6 +1211,8 @@ class AuthnApi {
       use_webauthn: AuthnApi.flagOf(body.use_webauthn),
       webauthn_only: AuthnApi.flagOf(body.webauthn_only),
       remember_browser: AuthnApi.flagOf(body.remember_browser),
+      // "Choose roles for this sign-in" (#1072), beside it.
+      choose_roles: AuthnApi.flagOf(body.choose_roles),
       device_fp: body.device_fp,
       passkey_credential: body.credential };
     await authn.screenAct(req, res, record, fields);
@@ -896,7 +1254,9 @@ class AuthnApi {
       errorCodes.mark(res, 'STS-AUTHN-0332');
       res.set('Retry-After', String(allowed.retryAfterS || 60));
       authn.answerJson(res, 429, { ok: false, next: 'refused',
-                                   errors: [String(allowed.detail)] });
+                                   errors: [String(allowed.detail)],
+                                   messages: Sentence.messagesOf(
+                                     [allowed.said || allowed.detail]) });
       log.debug("Leaving AuthnApi.passkeyOptions(). Rate limited.");
       return;
     }
@@ -904,7 +1264,9 @@ class AuthnApi {
     if (!armed.ok) {
       errorCodes.mark(res, errorCodes.codeOf(armed) || 'STS-AUTHN-0301');
       authn.answerJson(res, 400, { ok: false, next: 'refused',
-                                   errors: [String(armed.why)] });
+                                   errors: [String(armed.why)],
+                                   messages: Sentence.messagesOf(
+                                     [armed.why]) });
       log.debug("Leaving AuthnApi.passkeyOptions(). Not offered.");
       return;
     }
@@ -921,7 +1283,8 @@ class AuthnApi {
                                                    'params', ID_PARAMS);
     if (!asked.ok) {
       errorCodes.mark(res, 'STS-AUTHN-0145');
-      this.refuse(res, 400, 'That is not the id of a password change.');
+      this.refuse(res, HttpStatus.BAD_REQUEST,
+        Sentence.say('refusals.authn.apiNotPasswordChangeId'));
       log.debug("Leaving AuthnApi.stepOf(). Not an id.");
       return null;
     }
@@ -973,7 +1336,8 @@ class AuthnApi {
                                                    'params', ID_PARAMS);
     if (!asked.ok) {
       errorCodes.mark(res, 'STS-AUTHN-0145');
-      this.refuse(res, 400, 'That is not the id of a password change.');
+      this.refuse(res, HttpStatus.BAD_REQUEST,
+        Sentence.say('refusals.authn.apiNotPasswordChangeId'));
       log.debug("Leaving AuthnApi.changePassword(). Not an id.");
       return;
     }
@@ -1013,7 +1377,8 @@ class AuthnApi {
                                                    'params', ID_PARAMS);
     if (!asked.ok) {
       errorCodes.mark(res, 'STS-AUTHN-0145');
-      this.refuse(res, 400, 'That is not the id of a password change.');
+      this.refuse(res, HttpStatus.BAD_REQUEST,
+        Sentence.say('refusals.authn.apiNotPasswordChangeId'));
       log.debug("Leaving AuthnApi.passwordChangeStartOver(). Not an id.");
       return;
     }
@@ -1059,7 +1424,8 @@ class AuthnApi {
                                          MFA_QUERY);
     if (!asked.ok) {
       errorCodes.mark(res, 'STS-AUTHN-0330');
-      this.refuse(res, 400, 'That is not a page of a sign-in step.');
+      this.refuse(res, HttpStatus.BAD_REQUEST,
+        Sentence.say('refusals.authn.apiNotAStepPage'));
       log.debug("Leaving AuthnApi.mfaStep(). Not a page.");
       return;
     }
@@ -1071,9 +1437,12 @@ class AuthnApi {
         errorCodes.mark(res, seen.code);
       }
       authn.answerJson(res, seen.status, Object.assign({
-        ok: seen.status === 200, view: seen.view, csrf: csrf,
+        ok: seen.status === HttpStatus.OK, view: seen.view, csrf: csrf,
         uiLocales: seen.uiLocales },
-        seen.status === 200 ? {} : { errors: [String(seen.view.sentence)] },
+        // The end view's sentence with its catalog message (#2006).
+        seen.status === HttpStatus.OK ? {} : Object.assign(
+          { errors: [String(seen.view.sentence)] },
+          seen.view.refusal ? { messages: seen.view.refusal.messages } : {}),
         seen.preferredLanguage ? { preferredLanguage: seen.preferredLanguage }
                                : {}));
       log.debug("Leaving AuthnApi.mfaStep(). " + page);
@@ -1083,7 +1452,7 @@ class AuthnApi {
     if (seen.problem) {
       errorCodes.mark(res, seen.problem.code);
       // error-code: none — marked on the line above, stepProblem()'s code
-      this.refuse(res, 400, String(seen.problem.why));
+      this.refuse(res, HttpStatus.BAD_REQUEST, seen.problem.why);
       log.debug("Leaving AuthnApi.mfaStep(). Refused.");
       return;
     }
@@ -1103,6 +1472,8 @@ class AuthnApi {
     const factor = String((step && step.factor) || '');
     const out = factor === 'enrol' || factor === 'enrol-totp' ? 'setup'
       : factor === 'post-login' ? 'post-login'
+      : factor === 'roles' ? 'roles'
+      : factor === 'terms' ? 'terms'
       : (['totp', 'webauthn', 'password', 'email-code', 'email-link']
           .indexOf(factor) >= 0 ? factor : 'totp');
     log.debug("Leaving AuthnApi.pageOf(). " + out);
@@ -1196,6 +1567,31 @@ class AuthnApi {
         authn.postLoginAct(req,
           res as IyaApi.AuthnAnswering<'skipPostLoginActivity'>, id, 'skip');
         break;
+      case 'answerPostLoginMail':
+        // THE MAIL-ENCRYPTION ACTIVITY (#2009 P2): a challenge, a key or a
+        // certificate, each the step's to judge.
+        await authn.postLoginMailAct(req,
+          res as IyaApi.AuthnAnswering<'answerPostLoginMail'>, id, body);
+        break;
+      case 'answerPostLoginPiv':
+        // THE PIV RE-ISSUE (#2009 P3): a slot's enrolment, or going on.
+        await authn.postLoginPivAct(req,
+          res as IyaApi.AuthnAnswering<'answerPostLoginPiv'>, id, body);
+        break;
+      case 'chooseRoles':
+        // THE ROLE STEP (#1072): the names ticked, held to the step's own
+        // offer there.
+        authn.rolesAct(req, res as IyaApi.AuthnAnswering<'chooseRoles'>, id,
+                       Array.isArray(body.roles) ? body.roles.map(String)
+                                                 : []);
+        break;
+      case 'answerTerms':
+        // THE TERMS STEP (#1395): accepted or declined, recorded there
+        // against the versions the step showed.
+        await authn.termsAct(req,
+          res as IyaApi.AuthnAnswering<'answerTerms'>, id,
+          body.accept === true);
+        break;
       case 'sendEmailedFactor':
         await ef.sendAct(req,
           res as IyaApi.AuthnAnswering<'sendEmailedFactor'>,
@@ -1249,9 +1645,8 @@ class AuthnApi {
     const record = enabled ? authn.pendingForAccounts(id) : null;
     if (!record) {
       errorCodes.mark(res, enabled ? 'STS-AUTHN-0003' : 'STS-AUTHN-0343');
-      this.refuse(res, 400, 'There is no sign-in waiting on an account ' +
-        'choice under that id, or it has expired. Start the request again ' +
-        'from the application that sent you here.');
+      this.refuse(res, HttpStatus.BAD_REQUEST,
+        Sentence.say('refusals.authn.apiNoAccountChoice'));
       log.debug("Leaving AuthnApi.accountsPendingOf(). Nothing waiting.");
       return null;
     }
@@ -1362,7 +1757,8 @@ class AuthnApi {
                                          LOGOUT_QUERY);
     if (!asked.ok) {
       errorCodes.mark(res, 'STS-LOGOUT-0003');
-      this.refuse(res, 400, String(asked.detail || 'The query is refused.'));
+      this.refuse(res, HttpStatus.BAD_REQUEST, asked.detail ||
+        Sentence.say('refusals.authn.apiQueryRefused'));
       log.debug("Leaving AuthnApi.logoutView(). The query.");
       return;
     }
@@ -1393,7 +1789,8 @@ class AuthnApi {
                                          LOGOUT_QUERY);
     if (!asked.ok) {
       errorCodes.mark(res, 'STS-LOGOUT-0003');
-      this.refuse(res, 400, String(asked.detail || 'The query is refused.'));
+      this.refuse(res, HttpStatus.BAD_REQUEST, asked.detail ||
+        Sentence.say('refusals.authn.apiQueryRefused'));
       log.debug("Leaving AuthnApi.logoutAccountsView(). The query.");
       return;
     }
@@ -1416,7 +1813,7 @@ class AuthnApi {
    */
   logoutAccountsAct(req: AuthnRequest<'logoutAccountsAct'>,
                     res: AuthnAnswering<'logoutAccountsAct'>,
-                    op: Operation): void {
+                    op: Operation): void | Promise<void> {
     const { log, authn, errorCodes } = this.deps;
     log.debug("Entering AuthnApi.logoutAccountsAct().");
     if (!this.bound(req, res)) {
@@ -1428,12 +1825,17 @@ class AuthnApi {
       log.debug("Leaving AuthnApi.logoutAccountsAct(). The body.");
       return;
     }
-    const done = AuthnApi.logout().signOutAccountsAct(req, res, body);
-    if (done.code) {
-      errorCodes.mark(res, done.code);
-    }
-    authn.answerJson(res, done.status, done.json);
-    log.debug("Leaving AuthnApi.logoutAccountsAct(). " + done.status);
+    // AWAITED (#1955 P8 follow-up): what the sign-out offers the browser
+    // is signed off the event loop first where the realm's keys are in the
+    // HSM. The promise goes back to the express guard.
+    log.debug("Leaving AuthnApi.logoutAccountsAct(). Signing out.");
+    return AuthnApi.logout().signOutAccountsActAsync(req, res, body)
+      .then((done) => {
+        if (done.code) {
+          errorCodes.mark(res, done.code);
+        }
+        authn.answerJson(res, done.status, done.json);
+      });
   }
 
   /**
@@ -1446,7 +1848,7 @@ class AuthnApi {
    */
   logoutAct(req: AuthnRequest<'logoutAct'>,
             res: AuthnAnswering<'logoutAct'>,
-            op: Operation): void {
+            op: Operation): void | Promise<void> {
     const { log, authn, errorCodes } = this.deps;
     log.debug("Entering AuthnApi.logoutAct().");
     if (!this.bound(req, res)) {
@@ -1458,12 +1860,16 @@ class AuthnApi {
       log.debug("Leaving AuthnApi.logoutAct(). The body.");
       return;
     }
-    const done = AuthnApi.logout().signOutAct(req, res, body);
-    if (done.code) {
-      errorCodes.mark(res, done.code);
-    }
-    authn.answerJson(res, done.status, done.json);
-    log.debug("Leaving AuthnApi.logoutAct(). " + done.status);
+    // AWAITED (#1955 P8 follow-up): what the sign-out offers the browser
+    // is signed off the event loop first where the realm's keys are in the
+    // HSM. The promise goes back to the express guard.
+    log.debug("Leaving AuthnApi.logoutAct(). Signing out.");
+    return AuthnApi.logout().signOutActAsync(req, res, body).then((done) => {
+      if (done.code) {
+        errorCodes.mark(res, done.code);
+      }
+      authn.answerJson(res, done.status, done.json);
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -1551,7 +1957,8 @@ class AuthnApi {
                                          ID_PARAMS);
     if (!asked.ok) {
       errorCodes.mark(res, 'STS-OAUTH-0148');
-      this.refuse(res, 400, 'That is not the id of a consent.');
+      this.refuse(res, HttpStatus.BAD_REQUEST,
+        Sentence.say('refusals.authn.apiNotConsentId'));
       log.debug("Leaving AuthnApi.consent(). Not an id.");
       return;
     }
@@ -1562,7 +1969,7 @@ class AuthnApi {
       if (!found.ok) {
         errorCodes.mark(res, found.code);
         // error-code: none — marked on the line above, askedOf()'s code
-        this.refuse(res, 400, String(found.why));
+        this.refuse(res, HttpStatus.BAD_REQUEST, found.why);
         log.debug("Leaving AuthnApi.consent(). " + found.code);
         return;
       }
@@ -1597,19 +2004,19 @@ class AuthnApi {
       function (one: Json): boolean {
         return /^lim_/.test(String(one.path[0] || ''));
       })[0];
-    let problem = '';
+    let problem: string | Sentence = '';
     if (limitIssue && limitIssue.params && limitIssue.params.unrecognized) {
-      problem = 'The body has a field this operation does not take: ' +
-        String(limitIssue.path[0]) + '.';
+      problem = Sentence.say('refusals.authn.apiUnknownField',
+                             { field: String(limitIssue.path[0]) });
     } else if (limitIssue) {
-      problem = 'The limit ' + String(limitIssue.path[0]) + ' is not a ' +
-        'string or a list of strings of a reasonable size.';
+      problem = Sentence.say('refusals.authn.apiBadLimit',
+                             { limit: String(limitIssue.path[0]) });
     }
     const posted = validation.checkParsed(answer, 'body', CONSENT_BODY);
     if (problem || !posted.ok) {
       errorCodes.mark(res, 'STS-OAUTH-0148');
-      this.refuse(res, 400, problem || String(posted.detail ||
-                                              'The body is refused.'));
+      this.refuse(res, HttpStatus.BAD_REQUEST, problem || posted.detail ||
+        Sentence.say('refusals.authn.apiBodyRefused'));
       log.debug("Leaving AuthnApi.consent(). The body.");
       return;
     }
@@ -1635,6 +2042,39 @@ class AuthnApi {
     const schema = index.responses['400'].content['application/json'].schema;
     helpers.log.debug("Leaving AuthnApi.refusalSchema().");
     return schema;
+  }
+
+  /**
+   * The transaction header a protected sign-in operation declares, or
+   * null. The text matches the model's decorator, which is what the
+   * document comparison holds equal (#2447).
+   *
+   * @param operationId - the operation
+   * @returns the OpenAPI parameter, or null
+   */
+  static transactionHeader(operationId: string): Json | null {
+    helpers.log.debug("Entering AuthnApi.transactionHeader().");
+    const map = ModelTables.file('transactions.json');
+    const row = map && map.authn && map.authn[String(operationId)];
+    if (!row || row.exception === true) {
+      helpers.log.debug("Leaving AuthnApi.transactionHeader(). None.");
+      return null;
+    }
+    helpers.log.debug("Leaving AuthnApi.transactionHeader().");
+    return {
+      name: 'Iya-Transaction-ID', in: 'header', required: false,
+      schema: { type: 'string', minLength: 43, maxLength: 43,
+                pattern: '^[A-Za-z0-9_-]{43}$' },
+      description: 'The transaction identifier this operation redeems. ' +
+        'Required when transactions.enforce is on, the default in ' +
+        'product. Development defaults to warn, and a store upgraded ' +
+        'from 1.1.x stays at warn until ' +
+        'an administrator changes it: under warn a call without it ' +
+        'runs and the audit log records transaction.missing. Under off ' +
+        'it is not asked for. One use, ' +
+        'for this operation, this caller and this sign-on session. A ' +
+        'second presentation is refused.'
+    };
   }
 
   /**
@@ -1682,6 +2122,13 @@ class AuthnApi {
                  description: 'The `csrf` the page\'s view answered, bound ' +
                    'to the browser\'s `sts_session` cookie.',
                  schema: { type: 'string' } });
+    }
+    // BEFORE the implicit headers (#2447): the model adds
+    // Iya-Transaction-ID to a protected operation's own parameters, and
+    // the every-operation headers come after those.
+    const txn = AuthnApi.transactionHeader(op.operationId);
+    if (txn) {
+      out.push(txn);
     }
     out.push.apply(out, ModelTables.file('openapi.every.json').authn);
     helpers.log.debug("Leaving AuthnApi.parametersOf(). " + out.length);
@@ -1735,9 +2182,43 @@ class AuthnApi {
     }
     errorCodes.mark(res, SHAPE_CODES[String(shape.problem)]);
     // error-code: none — marked on the line above, SHAPE_CODES's by the kind
-    this.refuse(res, 400, String(shape.sentence));
+    this.refuse(res, HttpStatus.BAD_REQUEST, shape.sentence);
     log.debug("Leaving AuthnApi.shapeRefused(). " + shape.problem);
     return true;
+  }
+
+  // The operations other modules route and this one only describes: the
+  // registration GETs (#3024), one declaration each, built once.
+  private readonly foreign: Map<string, Operation> = new Map();
+
+  /**
+   * The same refusal for an `/authn-api` operation another module routes
+   * (`authn/registration.ts`'s discovery and status, #3024): the fuzzer
+   * found both answering 200 to a query name and a header nobody
+   * declares. The declaration is the model's, as it is for every
+   * operation in the table above.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param method - the operation's method
+   * @param path - its express path
+   * @param operationId - its id in `models/api/authn.tsp`
+   * @returns true when the request was answered
+   */
+  shapeRefusedFor(req: Json, res: Json, method: 'GET' | 'POST',
+                  path: string, operationId: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AuthnApi.shapeRefusedFor(). " + operationId);
+    let op = this.foreign.get(operationId);
+    if (!op) {
+      // No handler of this module's: the route is the other module's.
+      op = { method: method, path: path, access: 'public', handler: '',
+             operationId: operationId as keyof IyaApi.Authn.Operations };
+      this.foreign.set(operationId, op);
+    }
+    const refused = this.shapeRefused(req, res, op);
+    log.debug("Leaving AuthnApi.shapeRefusedFor(). " + refused);
+    return refused;
   }
 
   /**
@@ -1811,7 +2292,8 @@ class AuthnApi {
           : authn.claimStepForBrowser(req.params.id, sid, kind);
         if (!held) {
           errorCodes.mark(res, 'STS-AUTHN-0552');
-          this.refuse(res, 400, 'That sign-in was started in another browser.');
+                this.refuse(res, HttpStatus.BAD_REQUEST,
+        Sentence.say('refusals.authn.apiOtherBrowser'));
           return;
         }
         next();
@@ -1831,8 +2313,17 @@ class AuthnApi {
           log.debug('Leaving ' + op.method + ' ' + op.path + '. Its shape.');
           return;
         }
-        Promise.resolve((self as Json)[op.handler](req, res, op))
-          .catch(function (e: Json) {
+        // An operation the model does not mark runs at once, as it always
+        // did; a marked one waits for its identifier (#2491).
+        const ran = self.marked(op)
+          ? self.redeemIfMarked(req, res, op).then(function (go: boolean) {
+            if (!go) {
+              return undefined;
+            }
+            return (self as Json)[op.handler](req, res, op);
+          })
+          : Promise.resolve((self as Json)[op.handler](req, res, op));
+        ran.catch(function (e: Json) {
             log.debug("Caught in AuthnApi route: " +
                       ((e && e.message) || e));
             self.failed(res, e, op);
@@ -1857,8 +2348,11 @@ class AuthnApi {
               ((e && (e.stack || e.message)) || e));
     if (!res.headersSent) {
       errorCodes.mark(res, email ? 'STS-AUTHN-0267' : 'STS-AUTHN-0328');
-      authn.answerJson(res, 500, { ok: false,
-        errors: ['Something went wrong; this sign-in could not continue.'] });
+      // In the page's language (#2006): the merger's review found the
+      // last English sentence of the sign-in's own.
+      const said = Sentence.say('refusals.authn.apiFailed');
+      authn.answerJson(res, 500, { ok: false, errors: [String(said)],
+                                   messages: Sentence.messagesOf([said]) });
     }
     log.debug("Leaving AuthnApi.failed().");
   }
@@ -1886,5 +2380,7 @@ export = {
   instanceOrigin: (): string => slot.origin(),
   operations: AuthnApi.operations,
   document: AuthnApi.document,
-  CSRF_HEADER: CSRF_HEADER
+  CSRF_HEADER: CSRF_HEADER,
+  bound: slot.forward('bound'),
+  shapeRefusedFor: slot.forward('shapeRefusedFor')
 };

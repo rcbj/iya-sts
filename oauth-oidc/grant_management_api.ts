@@ -27,8 +27,6 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 interface GrantManagementApiDeps {

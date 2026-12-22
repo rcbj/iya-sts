@@ -412,8 +412,8 @@ model ApproveQuery {
 /**
  * `POST /gnap-api/approve/{id}` (#578): the approval form's fields as they
  * were, the CSRF field gone into a header — `action`, the ticked rights
- * `t<k>r<r>` (a string where one is ticked, an array where several), and
- * `subject` where "Who you are" stayed ticked. Closed, as `/authn-api`'s
+ * `t<k>r<r>` (a string where one is ticked, an array where several),
+ * `subject` where "Who you are" stayed ticked, and the view's `shown`. Closed, as `/authn-api`'s
  * are: a field nobody reads must not arrive under a name that looks
  * decisive. A right's limit controls (`lim_t<k>r<r>_<member>`, #432 phase
  * 5) are not these: `LimitsForm.strip()` takes them off first, and
@@ -429,6 +429,10 @@ model ApiApproveBody {
 
   @param(#{ kind: "token", cite: "this service's own (#578)" })
   right?: string[];
+
+  /** The view's `shown`: what the page drew. An approval needs it. */
+  @param(#{ kind: "token", empty: true, cite: "this service's own" })
+  shown?: string;
 }
 
 /** `POST /gnap-api/code` (#578): the user code as typed. */
@@ -846,6 +850,11 @@ model GnapApiAnswer {
   @member(#{ cite: "this service's own (#578): the finish URI or the page's address", own: true })
   location?: string;
 
+  // The finish URI leaves this service and product asks first (#2518,
+  // ASVS 5.0.0 3.7.3): the page shows the leaving notice instead of going.
+  @member(#{ cite: "this service's own (#2518): ask before leaving", own: true })
+  leaving?: boolean;
+
   @member(#{ cite: "this service's own (#578): facts the browser draws", own: true })
   view?: Record<unknown>;
 
@@ -854,6 +863,11 @@ model GnapApiAnswer {
 
   @member(#{ cite: "this service's own (#578): English sentences", own: true })
   errors?: string[];
+
+  // Each sentence of `errors` as a catalog message, `{ key, params }`, or
+  // null (#2006): the page draws it in its language.
+  @member(#{ cite: "this service's own (#2006): errors' catalog messages", own: true })
+  messages?: unknown[];
 
   // The person's own language, as `authn.preferredLanguageOf()` answers it
   // and `/authn-api` models it (`WithValuePopulated`): an object, never a
@@ -875,6 +889,58 @@ model GnapApiLanguage {
 
   @member(#{ cite: "this service's own (#539): whether the locale policy populated the value when the entry was created, which ranks it below the browser's language", own: true })
   populated?: boolean;
+}
+
+/**
+ * A transaction door's answer (#2447): create, status, revoke, a probe,
+ * or the registry's refusal. Held apart from `gnap-api-answer`, whose
+ * closed set does not include a status handle or a registry error token.
+ * `outcome`, `redeemedAt`, `finishedAt` and `redemptionId` are `unknown`
+ * so a null the registry sends still fits.
+ */
+@members(#{ id: "gnap-api-transaction", cite: "this service's own (#2447)", members: "closed" })
+model GnapApiTransaction {
+  @member(#{ cite: "this service's own (#2447)", own: true })
+  ok: boolean;
+
+  @member(#{ cite: "this service's own (#2447): English sentences", own: true })
+  errors?: string[];
+
+  @member(#{ cite: "this service's own (#2447): the registry's error token", own: true })
+  error?: string;
+
+  @member(#{ cite: "this service's own (#2447)", own: true })
+  error_description?: string;
+
+  @member(#{ cite: "this service's own (#2447)", own: true })
+  transactionId?: string;
+
+  @member(#{ cite: "this service's own (#2447)", own: true })
+  statusHandle?: string;
+
+  @member(#{ cite: "this service's own (#2447)", own: true })
+  type?: string;
+
+  @member(#{ cite: "this service's own (#2447)", own: true })
+  operation?: string;
+
+  @member(#{ cite: "this service's own (#2447)", own: true })
+  expiresAt?: string;
+
+  @member(#{ cite: "this service's own (#2447): the registry's word for the row", own: true })
+  redemption?: string;
+
+  @member(#{ cite: "this service's own (#2447): null until the call finishes", own: true })
+  outcome?: unknown;
+
+  @member(#{ cite: "this service's own (#2447): null until redeemed", own: true })
+  redeemedAt?: unknown;
+
+  @member(#{ cite: "this service's own (#2447): null until finished", own: true })
+  finishedAt?: unknown;
+
+  @member(#{ cite: "this service's own (#2447): null until a redemption is recorded", own: true })
+  redemptionId?: unknown;
 }
 
 // ---------------------------------------------------------------------------

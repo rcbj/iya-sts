@@ -46,7 +46,14 @@
 // `WS_WIRE_PRINT=1 node tests/ws_model_wire.js` prints the snapshot
 // instead of comparing it; that is how the file was written, from the image
 // of the tree before the switch, and how it is rewritten when the wire is
-// MEANT to change.
+// MEANT to change. It was rewritten once, on 2026-11-17: the record held a
+// RACE. Each realm's keys are made by its first request, `GET /sts`, and
+// certified a moment later, so `GET /sts/cert` just after it answered the
+// self-signed XML certificate the key was born with (`CN=ws-trust-sts-xml`,
+// CRLF line ends, recorded as "<pem>\r\n") rather than the one the realm's
+// XML Signing CA issued. A request now waits for its realm's new keys to be
+// certified (`helpers.js`, `certifyLater()`), so it answers the certified
+// one, every time, and the record says so ("<pem>").
 //
 // A CHILD PROCESS, as tests/saml_model_wire.js runs one: the protocol stack
 // and a listener are loaded once, fresh, and nothing leaks into the runner.
@@ -61,6 +68,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'ws_model_wire',
   level: process.env.LOG_LEVEL || 'info' });
+const wireRandom = require('./protocol/wire_random.js');
 
 const ROOT = path.join(__dirname, '..');
 const SNAPSHOT = path.join(__dirname, 'ws_model_wire.snapshot.json');
@@ -116,7 +124,8 @@ function childMain() {
           out['location.param.' + name] = value;
         });
         out['location.path'] = url.origin + url.pathname;
-      } catch (e) {
+      } catch {
+        // Not a URL: the fallback below stands for it.
         out['location.unparsed'] = location;
       }
     }
@@ -556,6 +565,11 @@ function normalise(record) {
   const opaque = new RegExp('(<(?:[A-Za-z0-9]+:)?(?:' + OPAQUE.join('|') +
                             ')(?:\\s[^>]*)?>)[^<]*(</)', 'g');
   const PATTERNS = [
+    // A PAGE'S SCRIPTS BY HASH AND NONCE (#2402): the nonce differs per
+    // response and the hash per build; tests/script_integrity.js checks
+    // both, so here each is a placeholder.
+    ['scripts', /'nonce-[A-Za-z0-9_-]+'( 'sha384-[A-Za-z0-9+/=]+')+/g],
+    ['sri', /integrity=\\"sha384-[A-Za-z0-9+/=]+\\" nonce=\\"[A-Za-z0-9_-]+\\"/g],
     // THE PAGE FOOTER (2026-11-14), on every shell and error page: its
     // version and build line differ per build, and what it holds is
     // `tests/page_footer.js`'s to check, so here it is one placeholder.
@@ -649,6 +663,14 @@ function firstDifference(a, b, where) {
     log.debug("Leaving firstDifference(). Equal.");
     return null;
   }
+  // A RECORDED `<random>` ACCEPTS ANY RANDOM VALUE IN ITS PLACE (#2654):
+  // a value the `random` pattern missed this run is not a difference.
+  if (wireRandom.matches(a, b)) {
+    log.info("A recorded <random> at " + where + " held a value the " +
+             "`random` pattern did not mask; it wants a name in normalise().");
+    log.debug("Leaving firstDifference(). A recorded random value.");
+    return null;
+  }
   if (a && b && typeof a === 'object' && typeof b === 'object') {
     const keys = Array.from(new Set(Object.keys(a).concat(Object.keys(b))));
     for (let i = 0; i < keys.length; i++) {
@@ -659,10 +681,18 @@ function firstDifference(a, b, where) {
         return inner;
       }
     }
+    // Every member matched, some through a recorded `<random>`: equal,
+    // unless the members are in another order, which is still reported.
+    if (JSON.stringify(Object.keys(a)) === JSON.stringify(Object.keys(b))) {
+      log.debug("Leaving firstDifference(). Equal member by member.");
+      return null;
+    }
   }
   log.debug("Leaving firstDifference().");
-  return where + ': ' + JSON.stringify(b).slice(0, 400) + ' where ' +
-    JSON.stringify(a).slice(0, 400) + ' was recorded';
+  // String(): JSON.stringify(undefined) is undefined, and a member present on
+  // one side only is exactly the difference this is asked to name.
+  return where + ': ' + String(JSON.stringify(b)).slice(0, 400) + ' where ' +
+    String(JSON.stringify(a)).slice(0, 400) + ' was recorded';
 }
 
 // The XML documents of every recorded step: each XML body and each posted

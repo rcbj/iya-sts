@@ -56,11 +56,15 @@
 // OWNED HERE (local: true): this repository's Verifier.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const oidf = require("./conformance_suite.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -217,9 +221,12 @@ async function prepare(plan) {
   }
   if (plan.format === "mso_mdoc") {
     const iaca = await oidf.suite("GET", IACA_PATH);
-    assert.strictEqual(iaca.status, 200, "the suite's IACA root: " +
+    assert.strictEqual(iaca.status, HttpStatus.OK, "the suite's IACA root: " +
                        String(iaca.raw || "").slice(0, 200));
     settings.push(["oid4vp.mdocTrustAnchors", String(iaca.raw)]);
+    settings.push(["oid4vp.expectedDoctype",
+                   "org.iso.18013.5.1.mDL"]);
+    settings.push(["oid4vp.mdocNamespace", "org.iso.18013.5.1"]);
   }
   // See the header: signing post-quantum off does not drop the encrypted
   // response's HPKE-10-KE key. ECDH-ES is the key HAIP requires.
@@ -235,7 +242,8 @@ async function prepare(plan) {
     // its bare DNS name (the suite adds the prefix), x509_hash by nothing
     // the suite needs told.
     const cert = await oidf.send(realm.base + "/oid4vp/verifier-certificate");
-    assert.strictEqual(cert.status, 200, "the Verifier certificate: " +
+    assert.strictEqual(cert.status, HttpStatus.OK,
+                       "the Verifier certificate: " +
                        cert.raw.slice(0, 300));
     client = { request_object_trust_anchor_pem:
                  cert.body.x509_san_dns.trust_anchor_pem };
@@ -295,7 +303,7 @@ function userFor(plan, prepared) {
           plan.haip && !product ? { redirect_uri: COMPLETION } : {}),
         "started a verification");
       const to = String(r.walletUrl || "");
-      assert.ok(to.indexOf(oidf.SUITE) === 0, "the start sent nobody to " +
+      assert.ok(urls.isUnder(to, oidf.SUITE), "the start sent nobody to " +
                 "the suite: " + JSON.stringify(r).slice(0, 300));
       const got = await oidf.suite("GET", to.slice(oidf.SUITE.length));
       log.info("  sent the End-User to the wallet: " + got.status);

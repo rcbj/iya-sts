@@ -67,6 +67,7 @@
 
 import app = require('../common/app');
 import helpers = require('../common/helpers');
+import HttpStatus = require('../common/http_status');
 const { log } = helpers;
 import config = require('../common/config');
 import errorCodes = require('../common/error_codes');
@@ -81,6 +82,7 @@ import store = require('./acme_store');
 // The atomic "once" a finalize is held to across nodes. A LIBRARY that reaches
 // `persistence.js` lazily; see the finalize handler.
 import claims = require('../cluster/cluster_claims');
+import writeScope = require('../persistence/write_scope');
 import InstanceSlot = require('../common/instance_slot');
 // WHICH CELL ANSWERS (#98 D10): the cell map, the placement helpers and the
 // channel the fan-out lookup below goes over. Libraries; each is a no-op in a
@@ -151,11 +153,24 @@ const PROFILE_DESCRIPTIONS = {
            'mail address.',
   'timestamping': 'A time-stamping authority certificate (timeStamping).',
   'smartcard-logon': 'A smartcard logon certificate carrying the person\'s ' +
-                     'user principal name (userPrincipalName, else mail).'
+                     'user principal name (userPrincipalName, else mail).',
+  // THE PIV SLOT PROFILES (#1955 P2).
+  'piv-auth': 'A PIV Authentication certificate for YubiKey slot 9a ' +
+              '(clientAuth, id-pkinit-KPClientAuth, smart-card logon) ' +
+              'naming the person\'s Kerberos principal.',
+  'piv-sign': 'A PIV Digital Signature certificate for slot 9c ' +
+              '(digitalSignature, nonRepudiation, emailProtection).',
+  'piv-key-management': 'A PIV Key Management certificate for slot 9d ' +
+                        '(keyEncipherment, emailProtection) for the ' +
+                        'person\'s mail address.',
+  'piv-card-auth': 'A PIV Card Authentication certificate for slot 9e, ' +
+                   'which works without a PIN and does not sign in by ' +
+                   'default.'
 };
 
 // Rows per page of an account's orders list (section 7.1.2.1).
-const ORDERS_PER_PAGE = 100;
+import AcmeProperties = require('./properties');
+const ORDERS_PER_PAGE = AcmeProperties.ORDERS_PER_PAGE;
 
 // A path segment this service minted: base64url, bounded. Anything else in an
 // `:id` is a 404 before a store is looked at.
@@ -181,6 +196,7 @@ interface AcmeDeps {
   jws: typeof jws;
   store: typeof store;
   claims: typeof claims;
+  writeScope: typeof writeScope;
   cells: typeof cells;
   cellPlacement: typeof cellPlacement;
   cellChannel: typeof cellChannel;
@@ -232,6 +248,7 @@ class Acme {
       jws: jws,
       store: store,
       claims: claims,
+      writeScope: writeScope,
       cells: cells,
       cellPlacement: cellPlacement,
       cellChannel: cellChannel
@@ -378,6 +395,30 @@ class Acme {
   }
 
   // ---------------------------------------------------------------------------
+  // AN ACCOUNT IS BOUND TO AN ENTRY, NOT TO A NAME (2026-11-16, rcbj's rule on
+  // #1612: a person or application deleted and made again under the same
+  // name inherits nothing). An account records the entry its External
+  // Account Binding key named by KIND AND NAME, and every order resolved that
+  // name — so the deleted holder's ACME client, still holding its account
+  // key, ordered certificates for whoever was made again under the name, and
+  // could revoke theirs. Since this date the account also records the
+  // entry's `entryUUID` (`entryUuid`), and an entry under the name with
+  // another one is not the account's: refused as the entry being gone
+  // (STS-ACME-0048), which for this account it is. An account made before
+  // carries none and is answered by the name, as it always was.
+  // ---------------------------------------------------------------------------
+  sameHolder(account, resolved) {
+    const { log } = this.deps;
+    log.debug("Entering Acme.sameHolder().");
+    const bound = String((account && account.entryUuid) || '');
+    const now = String((resolved && resolved.ok && resolved.uuid) || '');
+    const same = !!(resolved && resolved.ok) &&
+      (!bound || !now || bound === now);
+    log.debug("Leaving Acme.sameHolder(). " + same);
+    return same;
+  }
+
+  // ---------------------------------------------------------------------------
   // THE ONE ERROR RESPONSE (RFC 7807 problem document, section 6.7). The code
   // is marked on the response and never written into it; a refusal is counted
   // against the caller for the throttle except where the refusal is the
@@ -413,7 +454,8 @@ class Acme {
         return Object.assign({}, one, { type: jws.ERROR_PREFIX + one.type });
       });
     }
-    const counts = UNCOUNTED_PROBLEMS.indexOf(type) < 0 && status !== 405;
+    const counts = UNCOUNTED_PROBLEMS.indexOf(type) < 0 &&
+      status !== HttpStatus.METHOD_NOT_ALLOWED;
     if (counts && core.sharesThrottle()) {
       // WHERE THE THROTTLE IS SHARED THE COUNT DECIDES THE ANSWER (2026-09-14):
       // a refusal whose count took the caller past the limit is answered
@@ -427,7 +469,8 @@ class Acme {
           ctx.res.set('Retry-After', String(core.retryAfterOf(overLimit)));
           self.sendProblem(ctx, 429, 'STS-ENROLL-0061',
                            { type: jws.ERROR_PREFIX + 'rateLimited',
-                             detail: overLimit.why, status: 429 });
+                             detail: overLimit.why, status:
+                               HttpStatus.TOO_MANY_REQUESTS });
         });
       log.debug("Leaving Acme.acmeProblem(). Counting first.");
       return null;
@@ -496,7 +539,7 @@ class Acme {
     }
     log.debug("Leaving Acme.sendRefusal().");
     // error-code: none — forwards the refusal's own code, or the caller's
-    return this.acmeProblem(ctx, refusal.status || 400,
+    return this.acmeProblem(ctx, refusal.status || HttpStatus.BAD_REQUEST,
                             refusal.type || 'malformed',
                             code, refusal.detail || (refusal.errors || [])[0] ||
                             'The request was refused.', extra);
@@ -520,31 +563,35 @@ class Acme {
     const sentence = String((refusal.errors || [])[0] || refusal.why ||
                             'The request was refused.');
     let type = 'serverInternal';
-    let status = Number(refusal.status) || 500;
+    let status = Number(refusal.status) || HttpStatus.INTERNAL_SERVER_ERROR;
     if (/^STS-ENROLL-005[0-6]$/.test(code)) {
       type = 'rejectedIdentifier';
-      status = 400;
-    } else if (code === 'STS-ENROLL-0031' || code === 'STS-ENROLL-0032') {
+      status = HttpStatus.BAD_REQUEST;
+    } else if (code === 'STS-ENROLL-0031' || code === 'STS-ENROLL-0032' ||
+               code === 'STS-ENROLL-0099') {
       type = 'badPublicKey';
-      status = 400;
+      status = HttpStatus.BAD_REQUEST;
     } else if (/^STS-ENROLL-003\d$/.test(code)) {
       type = 'badCSR';
-      status = 400;
+      status = HttpStatus.BAD_REQUEST;
     } else if (/^STS-ENROLL-000[1-3]$/.test(code)) {
       type = 'invalidProfile';
-      status = 400;
+      status = HttpStatus.BAD_REQUEST;
     } else if (code === 'STS-ENROLL-0061') {
       type = 'rateLimited';
-      status = 429;
+      status = HttpStatus.TOO_MANY_REQUESTS;
       ctx.res.set('Retry-After', String(core.retryAfterOf(refusal)));
-    } else if (status === 401 || status === 403 || status === 404 ||
-               status === 409) {
+    } else if (status === HttpStatus.UNAUTHORIZED ||
+               status === HttpStatus.FORBIDDEN ||
+                 status === HttpStatus.NOT_FOUND ||
+               status === HttpStatus.CONFLICT) {
       type = 'unauthorized';
-      status = 403;
-    } else if (status === 400) {
+      status = HttpStatus.FORBIDDEN;
+    } else if (status === HttpStatus.BAD_REQUEST) {
       type = 'malformed';
     } else {
-      status = status >= 500 ? status : 500;
+      status = status >= HttpStatus.INTERNAL_SERVER_ERROR ? status :
+        HttpStatus.INTERNAL_SERVER_ERROR;
     }
     log.debug("Leaving Acme.coreRefusal(). type=" + type);
     // error-code: none — forwards the core's code, or the caller's fallback
@@ -586,7 +633,8 @@ class Acme {
     log.debug("Entering Acme.gateRefused().");
     if (config.value('acme.enabled') === false) {
       log.debug("Leaving Acme.gateRefused(). Turned off.");
-      this.acmeProblem(ctx, 503, 'serverInternal', 'STS-ACME-0001', 'ACME is ' +
+      this.acmeProblem(ctx, HttpStatus.SERVICE_UNAVAILABLE, 'serverInternal',
+                       'STS-ACME-0001', 'ACME is ' +
                        'turned off in this realm (acme.enabled).');
       return true;
     }
@@ -666,9 +714,37 @@ class Acme {
     const ctx = this.contextOf(req, res, 'method-not-allowed');
     res.set('Allow', row.allow);
     log.debug("Leaving Acme.methodNotAllowed(). 405.");
-    return this.acmeProblem(ctx, 405, 'malformed', 'STS-ACME-0026',
+    return this.acmeProblem(ctx, HttpStatus.METHOD_NOT_ALLOWED, 'malformed',
+                            'STS-ACME-0026',
                             'This ACME resource answers ' + row.allow +
                             ' (RFC 8555 section 6.3).');
+  }
+
+  // THE ACCOUNT AS IT IS HELD NOW, for a request that has waited since it read
+  // it (#1590): ended, or given another key, it authorizes nothing, and the
+  // request is refused as one arriving now would be.
+  private standing(ctx, account) {
+    const { log, store } = this.deps;
+    log.debug("Entering Acme.standing().");
+    const now = store.getAccount(account.id);
+    if (now && now.status === 'valid' && now.thumbprint ===
+        account.thumbprint) {
+      log.debug("Leaving Acme.standing(). It stands.");
+      return now;
+    }
+    if (now && now.status === 'valid') {
+      log.debug("Leaving Acme.standing(). Another key.");
+      this.acmeProblem(ctx, HttpStatus.BAD_REQUEST, 'malformed',
+                       'STS-ACME-0024', 'The JWS signature does not verify ' +
+                       'with the account key.');
+      return null;
+    }
+    log.debug("Leaving Acme.standing(). Ended.");
+    this.acmeProblem(ctx, HttpStatus.FORBIDDEN, 'unauthorized',
+                     'STS-ACME-0023', 'The account is ' +
+                     ((now && now.status) || 'gone') + '; a deactivated ' +
+                     'account authorizes nothing (RFC 8555 section 7.3.6).');
+    return null;
   }
 
   // ---------------------------------------------------------------------------
@@ -701,7 +777,8 @@ class Acme {
     const req = ctx.req;
     if (!jws.isJoseJson(req.headers['content-type'])) {
       log.debug("Leaving Acme.authenticate(). Wrong media type.");
-      return this.acmeProblem(ctx, 415, 'malformed', 'STS-ACME-0010',
+      return this.acmeProblem(ctx, HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                              'malformed', 'STS-ACME-0010',
                               'An ACME request body is application/jose+json ' +
                               '(RFC 8555 section 6.2).');
     }
@@ -711,7 +788,8 @@ class Acme {
                                : Buffer.byteLength(String(req.body || ''));
     if (declared > max || actual > max) {
       log.debug("Leaving Acme.authenticate(). Too large.");
-      return this.acmeProblem(ctx, 413, 'malformed', 'STS-ACME-0011',
+      return this.acmeProblem(ctx, HttpStatus.CONTENT_TOO_LARGE, 'malformed',
+                              'STS-ACME-0011',
                               'The request body is larger than ' +
                               'acme.maxRequestBytes (' +
                               max +
@@ -738,7 +816,8 @@ class Acme {
     if (hasJwk === hasKid || (spec.key === 'jwk' && !hasJwk) ||
         (spec.key === 'kid' && !hasKid)) {
       log.debug("Leaving Acme.authenticate(). jwk/kid rule.");
-      return this.acmeProblem(ctx, 400, 'malformed', 'STS-ACME-0020', 'The ' +
+      return this.acmeProblem(ctx, HttpStatus.BAD_REQUEST, 'malformed',
+                              'STS-ACME-0020', 'The ' +
                               'protected header must carry exactly one of ' +
                               '"jwk" and "kid", and this resource takes ' +
                               (spec.key === 'either' ? 'either'
@@ -748,7 +827,7 @@ class Acme {
     const nonce = jws.checkNonce(header.nonce, realms.currentId());
     if (!nonce.ok) {
       log.debug("Leaving Acme.authenticate(). Bad nonce: " + nonce.reason);
-      return this.acmeProblem(ctx, 400, 'badNonce',
+      return this.acmeProblem(ctx, HttpStatus.BAD_REQUEST, 'badNonce',
                               nonce.reason === 'expired' ? 'STS-ACME-0017'
                                                          : 'STS-ACME-0016',
                               nonce.reason === 'expired'
@@ -761,7 +840,8 @@ class Acme {
     const expectedUrl = helpers.baseUrlOf(req) + req.path;
     if (header.url !== expectedUrl) {
       log.debug("Leaving Acme.authenticate(). url mismatch.");
-      return this.acmeProblem(ctx, 403, 'unauthorized', 'STS-ACME-0019',
+      return this.acmeProblem(ctx, HttpStatus.FORBIDDEN, 'unauthorized',
+                              'STS-ACME-0019',
                               'The protected header\'s "url" is not the URL ' +
                               'this request was sent to (RFC 8555 section ' +
                               '6.4).');
@@ -777,7 +857,8 @@ class Acme {
       ctx.identity = account ? 'account:' + account.id : '';
       if (!account) {
         log.debug("Leaving Acme.authenticate(). No such account.");
-        return this.acmeProblem(ctx, 400, 'accountDoesNotExist',
+        return this.acmeProblem(ctx, HttpStatus.BAD_REQUEST,
+                                'accountDoesNotExist',
                                 'STS-ACME-0022',
                                 'The "kid" is not the URL of an account on ' +
                                 'this server in this realm.');
@@ -786,7 +867,8 @@ class Acme {
       ctx.target = account.entry ? core.entryUri(account.entry) : null;
       if (account.status !== 'valid') {
         log.debug("Leaving Acme.authenticate(). Account not valid.");
-        return this.acmeProblem(ctx, 403, 'unauthorized', 'STS-ACME-0023',
+        return this.acmeProblem(ctx, HttpStatus.FORBIDDEN, 'unauthorized',
+                                'STS-ACME-0023',
                                 'The account is ' + account.status +
                                 '; a deactivated ' +
                                 'account authorizes nothing (RFC 8555 ' +
@@ -795,7 +877,8 @@ class Acme {
       if (!jws.algorithmFitsKey(header.alg, account.jwk)) {
         log.debug("Leaving Acme.authenticate(). alg does not fit the account " +
                   "key.");
-        return this.acmeProblem(ctx, 400, 'malformed', 'STS-ACME-0021',
+        return this.acmeProblem(ctx, HttpStatus.BAD_REQUEST, 'malformed',
+                                'STS-ACME-0021',
                                 'The JWS "alg" cannot have been made with ' +
                                 'this account\'s key.');
       }
@@ -825,13 +908,15 @@ class Acme {
                 'not be proved unspent (' + spent.why + '); the request is ' +
                 'refused.');
       log.debug("Leaving Acme.authenticate(). Nonce store.");
-      return this.acmeProblem(ctx, 500, 'serverInternal', 'STS-ACME-0099',
+      return this.acmeProblem(ctx, HttpStatus.INTERNAL_SERVER_ERROR,
+                              'serverInternal', 'STS-ACME-0099',
                               'The server could not check the Replay-Nonce. ' +
                               'Retry.');
     }
     if (!spent.ok) {
       log.debug("Leaving Acme.authenticate(). Nonce replayed.");
-      return this.acmeProblem(ctx, 400, 'badNonce', 'STS-ACME-0018', 'That ' +
+      return this.acmeProblem(ctx, HttpStatus.BAD_REQUEST, 'badNonce',
+                              'STS-ACME-0018', 'That ' +
                               'Replay-Nonce has already been used. Retry ' +
                               'with the one on this response.');
     }
@@ -844,6 +929,14 @@ class Acme {
     if (!payload.ok) {
       log.debug("Leaving Acme.authenticate(). Payload unreadable.");
       return this.sendRefusal(ctx, payload, 'STS-ACME-0025');
+    }
+    // WHAT THE ACCOUNT IS NOW, not what it was before the waits above.
+    if (account) {
+      account = this.standing(ctx, account);
+      if (!account) {
+        log.debug("Leaving Acme.authenticate(). The account changed.");
+        return null;
+      }
     }
     log.debug("Leaving Acme.authenticate(). Authenticated.");
     return { header: header, parts: parts, payload: payload.value,
@@ -864,7 +957,8 @@ class Acme {
     const { log } = this.deps;
     log.debug("Entering Acme.sameAccount().");
     if (signed.account.id !== accountId) {
-      this.acmeProblem(ctx, 403, 'unauthorized', 'STS-ACME-0027',
+      this.acmeProblem(ctx, HttpStatus.FORBIDDEN, 'unauthorized',
+                       'STS-ACME-0027',
                        'The resource belongs to a different account from the ' +
                        'one that signed this request.');
       log.debug("Leaving Acme.sameAccount(). Different account.");
@@ -886,7 +980,8 @@ class Acme {
     const { log } = this.deps;
     log.debug("Entering Acme.requirePostAsGet().");
     if (signed.payload !== null) {
-      this.acmeProblem(ctx, 400, 'malformed', 'STS-ACME-0025',
+      this.acmeProblem(ctx, HttpStatus.BAD_REQUEST, 'malformed',
+                       'STS-ACME-0025',
                        'This resource is read with POST-as-GET: an empty ' +
                        'payload (RFC 8555 section 6.3).');
       log.debug("Leaving Acme.requirePostAsGet(). A payload.");
@@ -907,7 +1002,8 @@ class Acme {
     const { log } = this.deps;
     log.debug("Entering Acme.missingResource().");
     log.debug("Leaving Acme.missingResource().");
-    return this.acmeProblem(ctx, 404, 'malformed', 'STS-ACME-0028',
+    return this.acmeProblem(ctx, HttpStatus.NOT_FOUND, 'malformed',
+                            'STS-ACME-0028',
                             'There is no ' +
                             'such ' + what + ' on this server in this realm.');
   }
@@ -1132,12 +1228,16 @@ class Acme {
           'to. An account is issued certificates for its own entry only.';
     }
     const requested = { uris: [], dns: [], ips: [], emails: [], upns: [] };
-    if (identifier.type === 'dns') {
-      requested.dns.push(identifier.value);
-    } else if (identifier.type === 'ip') {
-      requested.ips.push(identifier.value);
-    } else if (identifier.type === 'email') {
-      requested.emails.push(identifier.value);
+    switch (identifier.type) {
+      case 'dns':
+        requested.dns.push(identifier.value);
+        break;
+      case 'ip':
+        requested.ips.push(identifier.value);
+        break;
+      case 'email':
+        requested.emails.push(identifier.value);
+        break;
     }
     // A DRY RUN of the core's own naming rule, so ownership has one definition.
     const names = core.namesFor(resolved, 'digital-signature', requested);
@@ -1233,7 +1333,10 @@ class Acme {
     });
     (requested.uris || []).forEach(function (one) {
       const named = core.entryFromUri(one);
-      if (named && named.kind === entry.kind) {
+      // Either spelling of a person (#1827), but `urn:sts:sa:` only of a
+      // service account.
+      if (named && named.kind === entry.kind &&
+          !core.serviceAccountUriRefusal(one)) {
         have[keyOf('permanent-identifier', named.id)] = true;
       } else {
         bad.push('URI ' + one);
@@ -1523,8 +1626,9 @@ class Acme {
       // throttled for.
       const ctx = this.contextOf(req, res, 'placement');
       res.set('Retry-After', '30');
-      this.sendProblem(ctx, 503, 'STS-CELL-0100', {
-        type: jws.ERROR_PREFIX + 'serverInternal', status: 503,
+      this.sendProblem(ctx, HttpStatus.SERVICE_UNAVAILABLE, 'STS-CELL-0100', {
+        type: jws.ERROR_PREFIX + 'serverInternal', status:
+          HttpStatus.SERVICE_UNAVAILABLE,
         detail: 'This service cannot reach every region that might hold ' +
                 'that ' + (kind === 'thumbprint' ? 'account' : 'certificate') +
                 ' just now. Retry shortly.' });
@@ -1602,7 +1706,7 @@ class Acme {
     });
     app.get(PREFIX + '/directory', this.guarded('directory', function (ctx) {
       log.debug("Entering the ACME directory.");
-      self.record(ctx, { outcome: 'answered', status: 200 });
+      self.record(ctx, { outcome: 'answered', status: HttpStatus.OK });
       self.sendJson(ctx, 200, self.directoryJson(ctx));
       log.debug("Leaving the ACME directory.");
     }));
@@ -1613,17 +1717,17 @@ class Acme {
     // -------------------------------------------------------------------------
     app.head(PREFIX + '/new-nonce', this.guarded('new-nonce', function (ctx) {
       log.debug("Entering the ACME new-nonce HEAD.");
-      self.record(ctx, { outcome: 'answered', status: 200 });
+      self.record(ctx, { outcome: 'answered', status: HttpStatus.OK });
       self.commonHeaders(ctx);
-      ctx.res.status(200).end();
+      ctx.res.status(HttpStatus.OK).end();
       log.debug("Leaving the ACME new-nonce HEAD.");
     }));
 
     app.get(PREFIX + '/new-nonce', this.guarded('new-nonce', function (ctx) {
       log.debug("Entering the ACME new-nonce GET.");
-      self.record(ctx, { outcome: 'answered', status: 204 });
+      self.record(ctx, { outcome: 'answered', status: HttpStatus.NO_CONTENT });
       self.commonHeaders(ctx);
-      ctx.res.status(204).end();
+      ctx.res.status(HttpStatus.NO_CONTENT).end();
       log.debug("Leaving the ACME new-nonce GET.");
     }));
 
@@ -1653,7 +1757,7 @@ class Acme {
       if (existing) {
         ctx.principal = 'account:' + existing.id;
         ctx.target = existing.entry ? core.entryUri(existing.entry) : null;
-        self.record(ctx, { outcome: 'answered', status: 200 });
+        self.record(ctx, { outcome: 'answered', status: HttpStatus.OK });
         log.debug("Leaving the ACME new-account. Existing account.");
         return self.sendJson(ctx, 200, self.accountJson(ctx, existing),
                              ctx.urls.account(existing.id));
@@ -1718,6 +1822,20 @@ class Acme {
                                 'was issued for no longer exists in this ' +
                                 'realm.');
       }
+      // THE BINDING IS THE ACCOUNT'S, not its first key's (#1590): once the
+      // account has another key, the first opens nothing, and nor does that
+      // key with a second binding. A binding whose account nobody holds (the
+      // request was cut off, or a store kept only for the process was started
+      // again) still opens it. Asked before the binding is spent, and again
+      // after the wait.
+      const spent = function (why) {
+        self.acmeProblem(ctx, 403, 'unauthorized', 'STS-ACME-0103', why);
+      };
+      const keySpent = 'This account key has already opened an account.';
+      if (store.accountOpenedBy(thumbprint)) {
+        log.debug("Leaving the ACME new-account. The key opened one before.");
+        return spent(keySpent);
+      }
       // ONCE ACROSS THE CLUSTER (2026-09-14, #46): the key id is claimed before
       // the binding is written, so two accounts at two nodes cannot both bind
       // it.
@@ -1731,13 +1849,31 @@ class Acme {
                                        'The External Account Binding key ' +
                                        'could not bind this account.'));
       }
+      // The same request, answered while this one waited.
+      const opened = store.accountByThumbprint(thumbprint);
+      if (opened) {
+        ctx.principal = 'account:' + opened.id;
+        self.record(ctx, { outcome: 'answered', status: HttpStatus.OK });
+        log.debug("Leaving the ACME new-account. Opened meanwhile.");
+        return self.sendJson(ctx, 200, self.accountJson(ctx, opened),
+                             ctx.urls.account(opened.id));
+      }
+      if (store.accountOfEab(eab.kid) || store.accountOpenedBy(thumbprint)) {
+        log.debug("Leaving the ACME new-account. One was opened.");
+        return spent(store.accountOpenedBy(thumbprint) ? keySpent
+          : 'That External Account Binding key has already bound another ' +
+            'account.');
+      }
       const account = store.createAccount({
         jwk: signed.accountKey.jwk,
         thumbprint: thumbprint,
         contact: contacts.contacts,
         termsOfServiceAgreed: body.termsOfServiceAgreed === true,
         eabKid: eab.kid,
-        entry: found.entry
+        entry: found.entry,
+        // The entry's own identity, beside its name (2026-11-16): see
+        // sameHolder().
+        entryUuid: resolved.uuid || ''
       });
       ctx.principal = 'account:' + account.id;
       audit.record({
@@ -1748,7 +1884,7 @@ class Acme {
                  core.entryLabel(found.entry),
         detail: { account: account.id, kid: eab.kid }
       });
-      self.record(ctx, { outcome: 'redeemed', status: 201 });
+      self.record(ctx, { outcome: 'redeemed', status: HttpStatus.CREATED });
       log.debug("Leaving the ACME new-account. Created " + account.id + ".");
       return self.sendJson(ctx, 201, self.accountJson(ctx, account),
                            ctx.urls.account(account.id));
@@ -1766,7 +1902,7 @@ class Acme {
         log.debug("Leaving the ACME account. Refused.");
         return;
       }
-      const account = signed.account;
+      let account = signed.account;
       if (signed.payload !== null) {
         const checked = jws.checkPayload(signed.payload,
                                          jws.schemas.ACCOUNT_UPDATE, 'account');
@@ -1788,11 +1924,12 @@ class Acme {
             log.debug("Leaving the ACME account. Bad contact.");
             return self.sendRefusal(ctx, contacts, 'STS-ACME-0037');
           }
-          account.contact = contacts.contacts;
+          account = store.setContact(account, contacts.contacts);
         }
         if (update.status === 'deactivated') {
-          account.status = 'deactivated';
-          account.deactivatedAt = new Date().toISOString();
+          account = store.deactivateAccount(account);
+          core.moveEabBinding(account.eabKid, 'deactivated:' +
+                              account.thumbprint);
           audit.record({
             category: 'protocol', action: 'enrollment.acme.account.deactivate',
             protocol: 'ACME', outcome: 'success',
@@ -1802,9 +1939,8 @@ class Acme {
             detail: { account: account.id }
           });
         }
-        store.saveAccount(account);
       }
-      self.record(ctx, { outcome: 'answered', status: 200 });
+      self.record(ctx, { outcome: 'answered', status: HttpStatus.OK });
       log.debug("Leaving the ACME account.");
       return self.sendJson(ctx, 200, self.accountJson(ctx, account),
                            ctx.urls.account(account.id));
@@ -1843,7 +1979,7 @@ class Acme {
         ctx.res.append('Link', '<' + ctx.urls.orders(signed.account.id) +
                        '?page=' + (page + 1) + '>;rel="next"');
       }
-      self.record(ctx, { outcome: 'answered', status: 200 });
+      self.record(ctx, { outcome: 'answered', status: HttpStatus.OK });
       log.debug("Leaving the ACME orders list. " + shown.length + " shown.");
       return self.sendJson(ctx, 200, self.held('orders', {
         orders: shown.map(function (id) {
@@ -1894,7 +2030,7 @@ class Acme {
         ctx.profile = profile.profile;
       }
       const resolved = core.resolveEntry(account.entry.kind, account.entry.id);
-      if (!resolved.ok) {
+      if (!resolved.ok || !self.sameHolder(account, resolved)) {
         log.debug("Leaving the ACME new-order. The entry is gone.");
         return self.acmeProblem(ctx, 403, 'unauthorized', 'STS-ACME-0048',
                                 'The entry this account is bound to no ' +
@@ -1916,6 +2052,13 @@ class Acme {
         }
         let value = jws.normalIdentifier(one.type, one.value);
         if (one.type === 'permanent-identifier' && value) {
+          // `urn:sts:sa:` of somebody who is not a service account (#1827).
+          const notOne = core.serviceAccountUriRefusal(value);
+          if (notOne) {
+            log.debug("Leaving the ACME new-order. Not a service account.");
+            return self.acmeProblem(ctx, 400, 'rejectedIdentifier',
+                                    'STS-ENROLL-0097', notOne.why);
+          }
           const named = core.entryFromUri(value);
           value = named && named.kind === account.entry.kind ? named.id : value;
         }
@@ -2049,7 +2192,7 @@ class Acme {
         expires: expires,
         replaces: replaces
       });
-      self.record(ctx, { outcome: 'answered', status: 201,
+      self.record(ctx, { outcome: 'answered', status: HttpStatus.CREATED,
                          profile: profile.profile });
       log.debug("Leaving the ACME new-order. Created " + order.id + ".");
       return self.sendJson(ctx, 201, self.orderJson(ctx, order),
@@ -2069,7 +2212,8 @@ class Acme {
         return;
       }
       self.record(ctx,
-                  { outcome: 'answered', status: 200, profile: order.profile });
+                  { outcome: 'answered', status: HttpStatus.OK, profile: order
+                    .profile });
       log.debug("Leaving the ACME order.");
       return self.sendJson(ctx, 200, self.orderJson(ctx, order),
                            ctx.urls.order(order.id));
@@ -2163,7 +2307,14 @@ class Acme {
                                 'The server could not finalize the order ' +
                                 'just now. Retry.');
       }
-      const account = signed.account;
+      // The last question before the certificate is made: the waits above are
+      // long enough for the account to have been ended.
+      const account = self.standing(ctx, signed.account);
+      if (!account) {
+        claims.release(finalizing.handle);
+        log.debug("Leaving the ACME finalize. The account changed.");
+        return;
+      }
       const entry = account.entry;
       const requested = {
         uris: [core.entryUri(entry)],
@@ -2192,6 +2343,10 @@ class Acme {
           keyAlg: csr.keyAlg,
           requested: requested,
           keySource: 'client',
+          // The request's id-aa-attestation values (#1955 P2): a YubiKey
+          // PIV statement there is verified at issuance, as over EST and
+          // SCEP (`common/piv_attestation.ts`).
+          attestations: csr.attestations,
           via: 'acme'
         });
       } catch (e) {
@@ -2231,7 +2386,8 @@ class Acme {
       order.status = 'valid';
       order.certificateId = cert.id;
       store.saveOrder(order);
-      self.record(ctx, { outcome: 'issued', status: 200, profile: order.profile,
+      self.record(ctx, { outcome: 'issued', status: HttpStatus.OK, profile:
+                  order.profile,
                          serialHex: cert.serialHex });
       log.debug("Leaving the ACME finalize. Issued " + cert.serialHex + ".");
       return self.sendJson(ctx, 200, self.orderJson(ctx, order),
@@ -2260,7 +2416,7 @@ class Acme {
         authz.status = 'deactivated';
         store.saveAuthorization(authz);
       }
-      self.record(ctx, { outcome: 'answered', status: 200 });
+      self.record(ctx, { outcome: 'answered', status: HttpStatus.OK });
       log.debug("Leaving the ACME authorization.");
       return self.sendJson(ctx, 200, self.authzJson(ctx, authz));
     }));
@@ -2282,7 +2438,7 @@ class Acme {
                                 'object {} (RFC 8555 section 7.5.1).');
       }
       ctx.res.append('Link', '<' + ctx.urls.authz(authz.id) + '>;rel="up"');
-      self.record(ctx, { outcome: 'answered', status: 200 });
+      self.record(ctx, { outcome: 'answered', status: HttpStatus.OK });
       log.debug("Leaving the ACME challenge.");
       return self.sendJson(ctx, 200, self.held('challenge',
                                                self.challengeJson(ctx, authz)));
@@ -2319,14 +2475,15 @@ class Acme {
         return String(pem).trim() + '\n';
       }).join('');
       self.record(ctx,
-                  { outcome: 'answered', status: 200, profile: cert.profile,
+                  { outcome: 'answered', status: HttpStatus.OK, profile: cert
+                    .profile,
                          serialHex: cert.serialHex });
       self.commonHeaders(ctx);
       // The media type exactly as RFC 8555 section 9.1 registers it: `type()`
       // on a text body would append a charset parameter the registration does
       // not have.
       ctx.res.set('Content-Type', 'application/pem-certificate-chain');
-      ctx.res.status(200).send(Buffer.from(body, 'utf8'));
+      ctx.res.status(HttpStatus.OK).send(Buffer.from(body, 'utf8'));
       log.debug("Leaving the ACME certificate.");
     }));
 
@@ -2385,7 +2542,9 @@ class Acme {
       let authorized = false;
       if (signed.account) {
         authorized = signed.account.entry.kind === found.entry.kind &&
-                     signed.account.entry.id === found.entry.id;
+                     signed.account.entry.id === found.entry.id &&
+                     self.sameHolder(signed.account,
+                       core.resolveEntry(found.entry.kind, found.entry.id));
       } else {
         const spki = jws.spkiOfJwk(signed.accountKey.jwk);
         authorized = !!spki && spki.equals(facts.spkiDer);
@@ -2411,11 +2570,11 @@ class Acme {
         log.debug("Leaving the ACME revoke-cert. The CA refused.");
         return self.coreRefusal(ctx, done, 'STS-ACME-0065');
       }
-      self.record(ctx, { outcome: 'revoked', status: 200,
+      self.record(ctx, { outcome: 'revoked', status: HttpStatus.OK,
                          serialHex: done.serialHex,
                          profile: found.record.profile });
       self.commonHeaders(ctx);
-      ctx.res.status(200).end();
+      ctx.res.status(HttpStatus.OK).end();
       log.debug("Leaving the ACME revoke-cert. Revoked " + done.serialHex +
                 ".");
     }));
@@ -2511,7 +2670,42 @@ class Acme {
                                 'The new key is already the key of another ' +
                                 'account (RFC 8555 section 7.3.5).');
       }
-      store.rekeyAccount(account, newKey.jwk, newKey.thumbprint);
+      // ONE CHANGE PER KEY, ACROSS THE CLUSTER (#1590): a node that has not
+      // heard of a change made at another would accept a second one signed by
+      // the key the first replaced.
+      const changing = await claims.claim({ scope: 'acme.key-change',
+        value: [account.id, Number(account.keyGen) || 0, account.thumbprint]
+          .join('|'), ttlMs: AcmeProperties.KEY_CHANGE_CLAIM_MS });
+      if (!changing.ok && changing.reason === 'used') {
+        log.debug("Leaving the ACME key-change. Changed elsewhere.");
+        return self.acmeProblem(ctx, 400, 'malformed', 'STS-ACME-0072',
+                                'The account\'s key is being replaced by ' +
+                                'another request.');
+      }
+      if (!changing.ok) {
+        log.error(errorCodes.tag('STS-ACME-0099') + 'acme: a key change ' +
+                  'could not be claimed (' + changing.why + '); refused.');
+        log.debug("Leaving the ACME key-change. The store.");
+        return self.acmeProblem(ctx, 500, 'serverInternal', 'STS-ACME-0099',
+                                'The server could not change the key just ' +
+                                'now. Retry.');
+      }
+      // GIVEN BACK WHEN THE CHANGE IS ROLLED BACK, so the owner can try again,
+      // and not when only its answer failed: a change that stands keeps the
+      // claim until every node has heard of it.
+      if (!writeScope.compensate(function () {
+        return claims.release(changing.handle);
+      })) {
+        claims.releaseUnlessSucceeded(ctx.res, changing.handle);
+      }
+      if (!self.standing(ctx, account)) {
+        claims.release(changing.handle);
+        log.debug("Leaving the ACME key-change. The account changed.");
+        return;
+      }
+      const rekeyed = store.rekeyAccount(account, newKey.jwk,
+                                         newKey.thumbprint);
+      core.moveEabBinding(account.eabKid, newKey.thumbprint);
       audit.record({
         category: 'protocol', action: 'enrollment.acme.account.key-change',
         protocol: 'ACME', outcome: 'success', actor: 'account:' + account.id,
@@ -2519,9 +2713,9 @@ class Acme {
         summary: 'an ACME account rolled over to a new key',
         detail: { account: account.id }
       });
-      self.record(ctx, { outcome: 'answered', status: 200 });
+      self.record(ctx, { outcome: 'answered', status: HttpStatus.OK });
       log.debug("Leaving the ACME key-change. Rekeyed.");
-      return self.sendJson(ctx, 200, self.accountJson(ctx, account),
+      return self.sendJson(ctx, 200, self.accountJson(ctx, rekeyed),
                            ctx.urls.account(account.id));
     }));
 
@@ -2556,7 +2750,7 @@ class Acme {
                    end: new Date(Date.now() - 3600000).toISOString() };
       }
       ctx.res.set('Retry-After', String(RENEWAL_RETRY_AFTER_S));
-      self.record(ctx, { outcome: 'answered', status: 200,
+      self.record(ctx, { outcome: 'answered', status: HttpStatus.OK,
                          serialHex: cert.serialHex });
       log.debug("Leaving the ACME renewal-info.");
       return self.sendJson(ctx, 200, self.held('renewal-info',
@@ -2611,7 +2805,7 @@ const ALLOWED_METHODS = EnrollmentModel.operations('acme')
 // is the last third of the validity; for a revoked certificate it is an hour
 // in the past, which RFC 9773 section 4.2 tells a client means renew now.
 // ---------------------------------------------------------------------------
-const RENEWAL_RETRY_AFTER_S = 21600;
+const RENEWAL_RETRY_AFTER_S = AcmeProperties.RENEWAL_RETRY_AFTER_S;
 
 log.info('The ACME server is registered at ' + PREFIX + '/directory (RFC ' +
          '8555, RFC 9773 renewal information, draft-ietf-acme-profiles), ' +

@@ -60,6 +60,8 @@ const assert = require("assert");
 const { usernameFor } = require("./random_username.js");
 const nodeCrypto = require("crypto");
 const portalSignin = require("./portal_signin.js");
+const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 // ---------------------------------------------------------------------------
 // THIRTY LINES OF RFC 4226 OVER RFC 6238, carried rather than required from
@@ -115,7 +117,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -235,14 +237,19 @@ async function ensurePerson(who) {
     log.debug("Leaving ensurePerson(). Already created by this run.");
     return;
   }
+  // Temporary, then the person's own (#2160, `own_password.js`).
   const r = await apiPost("/users/create", {
     username: who, invent: false, attributes: personAttributes(who),
-    credential: "password", password: PASSWORD
+    credential: "password", password: ownPassword.temporaryFor(PASSWORD)
   });
-  assert.ok(r.status === 200 && r.body && r.body.ok && r.body.passwordSet,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok && r.body
+    .passwordSet,
     "POST /admin-api/users/create should create " + who + " with a password " +
     "before they sign in; it answered " + r.status + " " +
     String(r.raw).slice(0, 300));
+  await ownPassword.ownPassword(base, who, PASSWORD, function (one, value) {
+    return apiPost("/users/set-password", { user: one, password: value });
+  });
   createdPeople[who] = true;
   log.debug("Leaving ensurePerson(). Created " + who + ".");
 }
@@ -282,7 +289,7 @@ async function signIn(who, password) {
       }
       const t = table.messages.WebTranslator.fromData(this.me &&
                                                        this.me.locale);
-      const html = answer.status === 200 && answer.json
+      const html = answer.status === HttpStatus.OK && answer.json
         ? row.render(answer.json, { t: t, query: query || {}, prefix: "",
                                     origin: base, me: this.me,
                                     locale: this.me && this.me.locale,
@@ -368,7 +375,8 @@ async function itDrawsTheDirectory() {
   const b = await signIn(OWNER);
   const before = await b.draw("/portal");
   check("the Overview draws the directory section", function () {
-    assert.strictEqual(before.status, 200, "/portal answered " + before.status);
+    assert.strictEqual(before.status, HttpStatus.OK, "/portal answered " +
+                       before.status);
     assert.ok(sectionOf(before.text),
       "there is no 'Your directory entry' section on the page: " +
       String(before.text).slice(0, 400));
@@ -448,7 +456,7 @@ async function itReadsTheEntryAndNotTheSession(b) {
 
   const found = await scim("GET",
     "/Users?filter=" + encodeURIComponent('userName eq "' + OWNER + '"'));
-  assert.strictEqual(found.status, 200,
+  assert.strictEqual(found.status, HttpStatus.OK,
     "SCIM search answered " + found.status + " " +
     String(found.raw).slice(0, 300));
   const id = ((found.body.Resources || [])[0] || {}).id;
@@ -464,7 +472,8 @@ async function itReadsTheEntryAndNotTheSession(b) {
     ]
   });
   check("SCIM writes three attributes onto the entry", function () {
-    assert.ok(patched.status === 200 || patched.status === 204,
+    assert.ok(patched.status === HttpStatus.OK || patched
+      .status === HttpStatus.NO_CONTENT,
       "the PATCH answered " + patched.status + " " +
       String(patched.raw).slice(0, 300));
   });
@@ -497,18 +506,25 @@ async function itReadsTheEntryAndNotTheSession(b) {
 // ===========================================================================
 // 3 AND 4. THE TWO KINDS THAT MAY NOT BE RENDERED.
 // ===========================================================================
-async function theRefusalsHold(b) {
+async function theRefusalsHold(_b) {
   log.debug("Entering theRefusalsHold().");
   log.info("=== 3/4. the password, and the binary attributes ===");
 
   // A PASSWORD, through the management API, so there is something in
   // `userPassword` to refuse to print.
-  const set = await fetch(api + "/users/set-password", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ user: OWNER, password: PROBE_PASSWORD })
-  });
-  assert.ok(set.status === 200,
-    "setting a password answered " + set.status);
+  // The person's OWN (#2160): a typed one is temporary in product, so a
+  // temporary one is set and the owner chooses PROBE_PASSWORD at the change
+  // step (`own_password.js`; in development it is simply set).
+  await ownPassword.ownPassword(base, OWNER, PROBE_PASSWORD,
+    async function (who, value) {
+      const r = await fetch(api + "/users/set-password", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user: who, password: value })
+      });
+      return { status: r.status, json: await r.json().catch(function () {
+        return null;
+      }) };
+    });
 
   // AN ADMINISTRATOR'S PASSWORD CHANGE ENDS THE PERSON'S PORTAL SESSIONS in
   // product (#62's signal-response), and it arrives ASYNCHRONOUSLY — so the
@@ -598,7 +614,7 @@ async function theCredentialsAreNotOnIt(b) {
   });
   check("an activation link is issued, so `stsActivationToken` is on the entry",
         function () {
-    assert.strictEqual(issued.status, 200,
+    assert.strictEqual(issued.status, HttpStatus.OK,
       "issuing one answered " + issued.status);
   });
 
@@ -645,7 +661,7 @@ async function theCredentialsAreNotOnIt(b) {
         "writes `stsTotpCredential` — a shared secret this service can read " +
         "back, and the one thing on that entry a leak would really cost",
         function () {
-    assert.ok(confirmed.status === 200 && confirmed.json &&
+    assert.ok(confirmed.status === HttpStatus.OK && confirmed.json &&
               confirmed.json.ok === true,
       "the confirmation answered " + confirmed.status + " " +
       String(confirmed.text).slice(0, 300));
@@ -664,7 +680,7 @@ async function theCredentialsAreNotOnIt(b) {
         "without this the section below passes because there was nothing to " +
         "leak, which is how its first version passed against a page that " +
         "dumped the entry", function () {
-    assert.strictEqual(held.status, 200,
+    assert.strictEqual(held.status, HttpStatus.OK,
       "/admin-api/users answered " + held.status);
     const factors = one.factors || one.mfa || one;
     assert.strictEqual(factors.totp, true,
@@ -737,7 +753,7 @@ async function oneUserCannotReadAnother() {
     const refused = await intruder.draw("/portal", asked);
     check("a signed-in person naming somebody else in `" + name + "` is " +
           "refused, and is shown nothing of theirs", function () {
-      assert.strictEqual(refused.status, 400,
+      assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
         "/portal answered " + refused.status);
       assert.deepStrictEqual(Object.keys(refused.json).sort(),
                              ["errors", "ok"],
@@ -748,7 +764,7 @@ async function oneUserCannotReadAnother() {
   }
   const theirs = await intruder.draw("/portal");
   check("and with nothing named they get THEIR OWN entry", function () {
-    assert.strictEqual(theirs.status, 200,
+    assert.strictEqual(theirs.status, HttpStatus.OK,
       "/portal answered " + theirs.status);
     assert.ok(String(theirs.text).indexOf(INTRUDER) >= 0,
       "the page does not name the person who is signed in.");

@@ -37,11 +37,16 @@
 // OWNED HERE (local: true): the policy is this repository's own.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const registry = require("./sts_applications.js");
+const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -128,7 +133,7 @@ async function call(method, target, body, headers) {
 async function ok(target, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", target, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -158,7 +163,7 @@ function delegatesIn(xml) {
 async function newestAct(type) {
   log.debug("Entering newestAct().");
   const r = await call("GET", realmApi + "/delegation?type=" + type);
-  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   log.debug("Leaving newestAct().");
   return (r.json.acts || [])[0] || null;
 }
@@ -216,7 +221,8 @@ async function tokenAbout(who, forApp, jwt) {
   log.debug("Entering tokenAbout().");
   const r = await sts(rst(usernameToken(who), url(forApp), "",
                           jwt ? JWT_TYPE : ""));
-  assert.strictEqual(r.status, 200, who + "'s token for " + forApp + ": " +
+  assert.strictEqual(r.status, HttpStatus.OK, who + "'s token for " + forApp +
+                     ": " +
                      r.text.slice(0, 400));
   const token = requestedToken(r.text);
   log.debug("Leaving tokenAbout().");
@@ -246,14 +252,15 @@ async function delegate(requester, element, assertion, appliesTo) {
 async function wsRefused(r, type, subcode) {
   log.debug("Entering wsRefused().");
   if (PRODUCT) {
-    assert.strictEqual(r.status, 500, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.INTERNAL_SERVER_ERROR, r.text
+      .slice(0, 400));
     assert.ok(new RegExp('<soap:Subcode><soap:Value xmlns:wst="[^"]+">' +
                          'wst:' + (subcode || "RequestFailed") + '<')
                 .test(r.text), "the fault's Subcode: " + r.text.slice(0, 600));
     const act = await newestAct(type);
     assert.ok(act && act.outcome === "refused", JSON.stringify(act));
   } else {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     const act = await newestAct(type);
     assert.ok(act && /WOULD HAVE BEEN REFUSED/.test(act.authorizedBy),
               JSON.stringify(act && act.authorizedBy));
@@ -273,7 +280,8 @@ async function wsRefusedUnregistered(r, type, subcode, before) {
     log.debug("Leaving wsRefusedUnregistered().");
     return;
   }
-  assert.strictEqual(r.status, 500, r.text.slice(0, 400));
+  assert.strictEqual(r.status, HttpStatus.INTERNAL_SERVER_ERROR, r.text.slice(0,
+    400));
   assert.ok(new RegExp('<soap:Subcode><soap:Value xmlns:wst="[^"]+">' +
                        'wst:' + subcode + '<').test(r.text),
             "the fault's Subcode: " + r.text.slice(0, 600));
@@ -306,7 +314,7 @@ async function wsTrust() {
   check("W2. with appAllowedToDelegateTo naming R it is issued, NAMES the " +
         "requester (SAML V2.0 Delegation Restriction), and the act says the " +
         "policy allowed a delegation", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.deepStrictEqual(delegatesIn(forBack), [ESB], forBack);
     assert.ok(/issuance policy allowed delegation/.test(act.authorizedBy),
               act.authorizedBy);
@@ -315,7 +323,7 @@ async function wsTrust() {
   r = await delegate(BACK, "ActAs", forBack, url(FINAL));
   check("W11. an ActAs of an ActAs token keeps the chain: two delegates, " +
         "least to most recent", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.deepStrictEqual(delegatesIn(requestedToken(r.text)), [ESB, BACK],
                            r.text.slice(0, 1600));
   });
@@ -329,7 +337,7 @@ async function wsTrust() {
   act = await newestAct("wstrust-onbehalfof");
   check("W4. with appDelegationSemantics allowing it, it is issued",
         function () {
-          assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
           assert.ok(/allowed impersonation/.test(act.authorizedBy),
                     act.authorizedBy);
         });
@@ -359,7 +367,8 @@ async function wsTrust() {
   r = await delegate(ESB, "both", forEsb);
   check("W9. ActAs and OnBehalfOf in one request: wst:InvalidRequest, in " +
         "every mode", function () {
-    assert.strictEqual(r.status, 500, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.INTERNAL_SERVER_ERROR, r.text
+      .slice(0, 400));
     assert.ok(/InvalidRequest/.test(r.text), r.text.slice(0, 600));
   });
   log.debug("Leaving wsTrust().");
@@ -412,11 +421,11 @@ async function exchange(client, subjectToken, extra) {
 async function oauthRefused(r, error, type) {
   log.debug("Entering oauthRefused().");
   if (PRODUCT) {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 400));
     assert.strictEqual(r.json.error, error, r.text.slice(0, 400));
     assert.ok(!r.json.access_token, "nothing was issued");
   } else {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     const act = await newestAct(type || "oauth-delegation");
     assert.ok(act && /WOULD HAVE BEEN REFUSED/.test(act.authorizedBy),
               JSON.stringify(act && act.authorizedBy));
@@ -435,7 +444,8 @@ async function tokenExchange() {
   // until #471 it did so by the bare client_id in every mode.
   const cc = await token({ grant_type: "client_credentials", client_id: MID,
                            client_secret: SECRET, scope: "api" });
-  assert.strictEqual(cc.status, 200, "a client_credentials token for " +
+  assert.strictEqual(cc.status, HttpStatus.OK,
+                     "a client_credentials token for " +
                      MID + ": " + cc.text.slice(0, 300));
   const namespaced = /^urn:sts:client:/.test(
     String(claimsOf(cc.json.access_token).sub || ""));
@@ -454,19 +464,19 @@ async function tokenExchange() {
     ? claimsOf(r.json.access_token) : {};
   check("O1. DELEGATION by S to R it delegates to: issued, `act` naming S, " +
         "for R", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(claims.act && claims.act.sub, asActor(MID),
                        JSON.stringify(claims.act));
     assert.strictEqual(claims.act.iss, claims.iss, "the act entry names " +
                        "this issuer (#471): " + JSON.stringify(claims));
-    assert.ok([].concat(claims.aud).indexOf(TARGET) >= 0,
+    assert.ok(urls.holds(claims.aud, TARGET),
               JSON.stringify(claims.aud));
   });
   r = await exchange(BACK, forMid);
   claims = r.json && r.json.access_token ? claimsOf(r.json.access_token) : {};
   check("O2. by R itself, holding the token S was handed: `act` naming R",
         function () {
-          assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
           assert.strictEqual(claims.act && claims.act.sub, asActor(BACK),
                              JSON.stringify(claims.act));
         });
@@ -474,7 +484,7 @@ async function tokenExchange() {
   r = await exchange(MID2, forMid2);
   check("O3. RESOURCE-BASED: R's appAllowedToActOnBehalfOf names S",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   const forOther = await tokenAbout(ALICE, OTHER, true);
   r = await exchange(OTHER, forOther);
@@ -489,13 +499,13 @@ async function tokenExchange() {
   claims = r.json && r.json.access_token ? claimsOf(r.json.access_token) : {};
   check("O6. by an actor allowing it, R accepting it: issued, no `act`",
         function () {
-          assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
           assert.ok(!claims.act, JSON.stringify(claims.act));
         });
   r = await exchange(MID, forMid, { exchange_semantics: "sideways" });
   check("O7. an exchange_semantics that is neither: invalid_request in " +
         "every mode", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(r.json.error, "invalid_request", r.text);
   });
   const bobForMid = await tokenAbout(BOB, MID, true);
@@ -509,14 +519,14 @@ async function tokenExchange() {
   r = await exchange(MID, forMid, { audience: NOWHERE });
   check("O9. an audience no application registers: invalid_target in " +
         "every mode (#1140)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(r.json.error, "invalid_target", r.text);
     assert.ok(!r.json.access_token, "nothing was issued");
   });
   r = await exchange(MID, forMid, { audience: [TARGET, url(FINAL)] });
   check("O10. two audiences: invalid_target in every mode (product's " +
         "policy, and RFC 9068 section 3 in development)", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(r.json.error, "invalid_target", r.text);
   });
   r = await exchange(BACK, forMid, { audience: null });
@@ -527,9 +537,9 @@ async function tokenExchange() {
   claims = r.json && r.json.access_token ? claimsOf(r.json.access_token) : {};
   check("O12. S itself with no audience: a SELF exchange, for S, no `act`",
         function () {
-          assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
           assert.ok(!claims.act, JSON.stringify(claims.act));
-          assert.ok([].concat(claims.aud).indexOf(url(MID)) >= 0,
+          assert.ok(urls.holds(claims.aud, url(MID)),
                     JSON.stringify(claims.aud));
         });
   // Authority lost since the subject token was issued. The CLIENT is R
@@ -552,7 +562,7 @@ async function tokenExchange() {
   // may_act.
   const mid2 = await call("GET", realmApi + "/applications?application=" +
                           encodeURIComponent(MID2));
-  assert.strictEqual(mid2.status, 200, mid2.text.slice(0, 300));
+  assert.strictEqual(mid2.status, HttpStatus.OK, mid2.text.slice(0, 300));
   const mid2Dn = (mid2.json.application || mid2.json).dn;
   await ok(realmApi + "/users/set-may-act", { user: ALICE, delegate: mid2Dn },
            "named " + MID2 + " as Alice's delegate");
@@ -560,13 +570,13 @@ async function tokenExchange() {
   const withMayAct = r.json && r.json.access_token;
   check("O15. stsMayAct puts may_act naming " + MID2 + " on the token issued " +
         "about her", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.deepStrictEqual(claimsOf(withMayAct).may_act, { sub: MID2 });
   });
   r = await exchange(MID, withMayAct, { subject_token_type: ACCESS });
   check("O16. an exchange of a token whose may_act names somebody else: " +
         "invalid_request in every mode", function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
     assert.strictEqual(r.json.error, "invalid_request", r.text);
     assert.ok(/may_act/.test(r.text), r.text);
   });
@@ -580,7 +590,7 @@ async function tokenExchange() {
   claims = r.json && r.json.access_token ? claimsOf(r.json.access_token) : {};
   check("O17. `act` NESTS: R's act outermost, S's beneath it (RFC 8693 " +
         "section 4.1)", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(claims.act && claims.act.sub === asActor(BACK) &&
               claims.act.act && claims.act.act.sub === asActor(MID) &&
               claims.act.iss === claims.iss &&
@@ -594,10 +604,11 @@ async function tokenExchange() {
   check("O18. a scope wider than the subject_token's is " + (PRODUCT
         ? "invalid_scope" : "issued in development"), function () {
     if (PRODUCT) {
-      assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+        300));
       assert.strictEqual(r.json.error, "invalid_scope", r.text);
     } else {
-      assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     }
   });
   log.debug("Leaving tokenExchange().");
@@ -617,7 +628,7 @@ async function actorRole(kept) {
   let r = await delegate(CAROL, "ActAs", forEsb);
   check("W10. a PERSON requester holding " + ACTOR_ROLE + " whom R accepts: " +
         "issued", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   r = await exchange(OTHER, kept.forMid, { actor_token: kept.carolsToken,
                                            actor_token_type: JWT_TYPE });
@@ -625,7 +636,7 @@ async function actorRole(kept) {
     ? claimsOf(r.json.access_token) : {};
   check("O19. and through an actor_token: issued, `act` naming her",
         function () {
-          assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+          assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
           assert.strictEqual(claims.act && claims.act.sub,
                              claimsOf(kept.carolsToken).sub,
                              JSON.stringify(claims.act));
@@ -638,7 +649,7 @@ async function policyResource() {
   log.info("=== P. GET /admin-api/delegation/policy ===");
   let r = await call("GET", realmApi + "/delegation/policy?per=1");
   check("P1. the policy is listed, paged on its own parameters", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.enforced, PRODUCT, r.text.slice(0, 300));
     assert.strictEqual(r.json.pairs.length, 1, r.text.slice(0, 300));
     assert.ok(r.json.pairsPaging.pages >= 2, r.text.slice(0, 300));
@@ -676,14 +687,20 @@ async function test() {
   // ESB and BACK are WS-Trust requesters too: a person entry of the same
   // name holds the password their UsernameToken carries. The realm's
   // attribute policy (#396) requires givenName, sn and mail of every person
-  // in product mode.
+  // in product mode. Temporary, then each one's own (#2160,
+  // `own_password.js`): a UsernameToken is refused a temporary password.
   for (const who of [ALICE, BOB, CAROL, ESB, BACK]) {
     await ok(realmApi + "/users/create",
              { username: who, invent: false, credential: "password",
-               password: PASSWORD,
+               password: ownPassword.temporaryFor(PASSWORD),
                attributes: { cn: who, givenName: who, sn: who,
                              mail: who + "@" + REALM + ".example.net" } },
              "created " + who);
+    await ownPassword.ownPassword(realmBase, who, PASSWORD,
+      function (one, value) {
+        return call("POST", realmApi + "/users/set-password",
+                    { user: one, password: value });
+      });
   }
   // Every application is a WS-Trust relying party (its URL its AppliesTo,
   // so a token about somebody can be issued FOR it) and a confidential

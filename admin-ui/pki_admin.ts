@@ -20,9 +20,9 @@
 // `script-src 'none'` (every page of it but `/admin/api-explorer`), so a page
 // of that shape is not available here at any price. What is mirrored is the
 // MODEL — the same three CA tiers, the same profiles, the same encoder, from
-// `common/crypto_impl/x509.js`, which is that project's own file byte-identical —
-// and what is different is that every choice is a form field and every
-// computation is on the server.
+// `common/crypto_impl/x509.js`, this service's own since #1280, not that
+// project's file byte-identical — and what is different is that every choice
+// is a form field and every computation is on the server.
 //
 // **THE `script-src` ARGUMENT IS MADE HERE FROM SCRATCH AND IS NOT INHERITED**,
 // because `admin-ui/CLAUDE.md`'s rule says the argument has to be made each
@@ -96,7 +96,6 @@
 // builds a default instance at load, as loading this module always did.
 // ---------------------------------------------------------------------------
 
-import app = require('../common/app');
 import admin = require('./admin');
 import pki = require('../common/pki');
 // The revocation register, the CRLs and the OCSP responders. A LIBRARY
@@ -222,13 +221,9 @@ interface PkiAdminDeps {
 // it reads is one the row already carries, so a search costs no certificate
 // parse (#352's rule).
 // ---------------------------------------------------------------------------
-const PKI_MAX_PER_PAGE = 5;
+import AdminUiProperties = require('./properties');
+const PKI_MAX_PER_PAGE = AdminUiProperties.PKI_MAX_PER_PAGE;
 const KEY_PAIR_PER_PAGE = PKI_MAX_PER_PAGE;
-const KEY_PAIR_LIST_PARAMS = ['per', 'issuedPage', 'personsPage', 'issuedq',
-                              'personsq'];
-// The longest search a link carries. A term longer than any field it could
-// match is dropped rather than echoed into every link on the page.
-const SEARCH_MAX_LENGTH = 200;
 
 // ---------------------------------------------------------------------------
 // EACH AUTHORITY'S TWO LISTS IN THE REVOCATION PANE ARE PAGED TOO (#370,
@@ -254,8 +249,6 @@ const SEARCH_MAX_LENGTH = 200;
 // for the key-pair tables' reason.
 // ---------------------------------------------------------------------------
 const REVOCATION_PER_PAGE = PKI_MAX_PER_PAGE;
-const REVOCATION_LIST_PARAM =
-  /^ca-[a-z0-9_-]{1,120}-(issued|orphans)(Page|q)$/;
 
 // The actions this page's form can post. The refusal sentence names every one
 // of them and the count comes from this list rather than being written out —
@@ -284,6 +277,10 @@ const PKI_ACTIONS = ['build', 'clear', 'issue', 'revoke',
                      // Its undoing (#263): a pinned signing key retires and
                      // the generated key signs again.
                      'unpin-key',
+                     // A CA re-keyed into the HSM (ASVS 5.0.0 13.3.3): the
+                     // re-key above, refused unless the new key will be in
+                     // the token.
+                     'rekey-ca-into-hsm',
                      // The revocation pane's, since 2026-09-11. NOT named
                      // `revoke` — that is taken, by the control that takes a
                      // key pair off an application's entry, and the two are
@@ -298,7 +295,8 @@ const PKI_ACTIONS = ['build', 'clear', 'issue', 'revoke',
 // belongs to no realm and rebuilds every branch under it on purpose.
 const SCOPED_ACTIONS = ['build-scope', 'reissue-use-case', 'recertify',
                         'import-ca', 'pin-key', 'unpin-key',
-                        'revoke-certificate', 'release-hold'];
+                        'revoke-certificate', 'release-hold',
+                        'rekey-ca-into-hsm'];
 
 // The count in the unknown-action sentence, spelt out. It used to index a
 // five-word array, which answered `undefined` the moment this list grew past
@@ -696,6 +694,171 @@ class PkiAdmin {
     return (current && current.id) ? current.id : '';
   }
 
+  // A live signing certificate revoked is a rotation (#1392), queued on
+  // `signing.rotate-now` so every node hears it through the key-set door.
+  // The CRL write has already happened. A failure to queue is recorded and
+  // the revocation stands. A pin is named and left for the operator.
+  private rotationAfterRevoke(scope: string, body: Json,
+                              crlReason?: string): string {
+    const { log, errorCodes, pkiRevocation } = this.deps;
+    log.debug("Entering PkiAdmin.rotationAfterRevoke().");
+    if (!scope || scope.charAt(0) === '*') {
+      log.debug("Leaving PkiAdmin.rotationAfterRevoke(). Not a realm.");
+      return '';
+    }
+    const rotation = require('../common/signing_rotation');
+    let slot: Json = null;
+    try {
+      slot = rotation.signingSlotForSerial(scope,
+        String((body && body.serialHex) || '').trim());
+    } catch (e) {
+      // The serial is already on the list. A lookup that throws leaves the
+      // revocation as the only change, which the sentence below still says.
+      log.debug("Caught in PkiAdmin.rotationAfterRevoke(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving PkiAdmin.rotationAfterRevoke(). No slot.");
+      return '';
+    }
+    if (!slot) {
+      log.debug("Leaving PkiAdmin.rotationAfterRevoke(). " +
+                "A credential signer, or nothing.");
+      return this.credentialRotationAfterRevoke(scope, body);
+    }
+    // A RETIRED KEY STILL VERIFIES THROUGH ITS GRACE, so a keyCompromise
+    // revoke of its certificate ends that grace now (#1392, rcbj's D4).
+    const compromised = String(crlReason || '') === 'keyCompromise';
+    const retiredCompromised = slot.role === 'retired' && compromised;
+    if (slot.role !== 'current' && slot.role !== 'next' &&
+        slot.role !== 'pinned' && !retiredCompromised) {
+      log.debug("Leaving PkiAdmin.rotationAfterRevoke(). " +
+                "Not a live signer.");
+      return '';
+    }
+    if (slot.role === 'pinned') {
+      log.debug("Leaving PkiAdmin.rotationAfterRevoke(). Pinned.");
+      return ' This certificate is pinned as the ' + slot.unit +
+        ' signer. Revoking it does not rotate the generated key, and the ' +
+        'pin goes on signing until it is unpinned on /admin/pki.';
+    }
+    // THE KEY IS NEVER CERTIFIED AGAIN (#1392's review): the entry names
+    // it, before anything is queued, so no certification between now and
+    // the run — the run's own next-key replace, a lazy unit, a restart —
+    // gives it a fresh certificate. It signs, and then verifies through
+    // its grace, under the one just revoked. Marked on the authority the
+    // revoke named only when the serial is on that authority's list.
+    pkiRevocation.markRotation(scope, slot.useCase,
+      String((body && body.serialHex) || '').trim(), String(slot.kid || ''));
+    const queued = rotation.requestRotation(scope, {
+      units: [slot.unit], reason: 'revoked', revokedRole: slot.role,
+      retireReason: slot.role === 'current' ? 'revoked' : '',
+      kid: String(slot.kid || ''),
+      crlReason: String(crlReason || ''),
+      requestedBy: String((body && body.requestedBy) || ''),
+      via: '/admin/pki', channel: 'admin'
+    });
+    if (!queued.ok) {
+      log.error(errorCodes.tag('STS-KEYS-0297') + 'The revocation of the "' +
+                scope + '" realm\'s ' + slot.role + ' ' + slot.unit +
+                ' signing certificate stands, and the rotation that should ' +
+                'have replaced it could not be queued: ' +
+                (queued.why || 'the scheduler refused'));
+      log.debug("Leaving PkiAdmin.rotationAfterRevoke(). Not queued.");
+      return ' That certificate is the realm\'s ' + slot.role + ' ' +
+        slot.unit + ' signing certificate. The rotation that should have ' +
+        'replaced it could not be queued (' + (queued.why || 'refused') +
+        '). The revocation stands, and the key goes on signing until a ' +
+        'rotation is asked for by hand.';
+    }
+    const run = queued.runId ? ' (' + queued.runId + ')' : '';
+    log.debug("Leaving PkiAdmin.rotationAfterRevoke(). Queued.");
+    if (retiredCompromised) {
+      return ' That certificate is a RETIRED ' + slot.unit + ' signing ' +
+        'key\'s, still verifying through its grace. Revoked for ' +
+        'keyCompromise, its grace ends' + run + ': it leaves the JWKS and ' +
+        'the metadata, the tokens it signed are revoked, and the sessions ' +
+        'holding them are ended.';
+    }
+    if (slot.role === 'next') {
+      return ' That certificate is the realm\'s NEXT ' + slot.unit +
+        ' signing certificate, which has signed nothing. A replacement ' +
+        'was queued' + run + ': that next key leaves publication at once ' +
+        'and a new next key is minted. The current signer is unchanged.';
+    }
+    if (compromised) {
+      return ' That certificate is the realm\'s live ' + slot.unit +
+        ' signing certificate, revoked for keyCompromise, so a rotation ' +
+        'was queued' + run + ': the published next key signs from the ' +
+        'moment that run finishes, this key leaves the JWKS and the ' +
+        'metadata at once, the tokens it signed are revoked, the sessions ' +
+        'holding them are ended, and Shared Signals receivers are told. ' +
+        'A new next key is minted.';
+    }
+    return ' That certificate is the realm\'s live ' + slot.unit +
+      ' signing certificate, so a rotation was queued' + run + ': the ' +
+      'published next key signs from the moment that run finishes, this ' +
+      'certificate stays published so the tokens of active sessions keep ' +
+      'working, for at most signing.revokedKeyGraceLimitHours, and a new ' +
+      'next key is minted. After that limit the key is withdrawn and the ' +
+      'sessions still holding its tokens are ended.';
+  }
+
+  // A CREDENTIAL SIGNER'S LIVE CERTIFICATE REVOKED (#1880, #1392's review).
+  // The credential signers are not signing units, so no run is queued: the
+  // entry names the key (`markRotation()`), and the next credential is
+  // signed by a new key of the family (`credential_signer.js`, *An
+  // administrator's revoke of the live certificate rotates*). Only the
+  // family's current generation: an older one signs nothing already.
+  private credentialRotationAfterRevoke(scope: string, body: Json): string {
+    const { log, pki, pkiRevocation } = this.deps;
+    log.debug("Entering PkiAdmin.credentialRotationAfterRevoke().");
+    if (String((body && body.ca) || '').trim() !== 'jose') {
+      log.debug("Leaving PkiAdmin.credentialRotationAfterRevoke(). " +
+                "Not the JOSE authority.");
+      return '';
+    }
+    const serial = pkiRevocation.normalSerial(
+      String((body && body.serialHex) || '').trim());
+    let found: Json = null;
+    try {
+      const signer = require('../common/credential_signer');
+      const keys = require('../common/helpers').keySetIfMade(scope);
+      if (keys) {
+        signer.membersOf(keys).forEach(function (one: Json): void {
+          if (found || one.group === 'mdoc' || !one.publicJwk) {
+            return;
+          }
+          const current = signer.currentIn(keys,
+                                           signer.familySlotOf(one.slot));
+          if (!current || current.slot !== one.slot) {
+            return;
+          }
+          const held = pki.certificateFor(scope, 'jose',
+                                          signer.pkiSlotOf(one.slot));
+          if (held && pkiRevocation.normalSerial(held.serialHex) === serial) {
+            found = one;
+          }
+        });
+      }
+    } catch (e) {
+      // The revocation stands; a lookup that fails rotates nothing.
+      log.debug("Caught in PkiAdmin.credentialRotationAfterRevoke(): " +
+                ((e && e.message) || e));
+      found = null;
+    }
+    if (!found) {
+      log.debug("Leaving PkiAdmin.credentialRotationAfterRevoke(). " +
+                "Not a live credential signer.");
+      return '';
+    }
+    pkiRevocation.markRotation(scope, 'jose', serial,
+                               String(found.publicJwk.kid));
+    log.debug("Leaving PkiAdmin.credentialRotationAfterRevoke(). Marked.");
+    return ' That certificate is the realm\'s live ' + found.slot +
+      ' credential-signing certificate, so the next credential is signed ' +
+      'by a new key of that family. The key it certified still verifies ' +
+      'what it signed, and is never certified again.';
+  }
+
   // -------------------------------------------------------------------------
   // WHAT A CHANGE TO THE HIERARCHY OWES THE PEOPLE UNDER IT (#244). Every
   // act that replaces, renews or removes an authority takes a snapshot of
@@ -730,7 +893,11 @@ class PkiAdmin {
   // re-certify what hung under each. It is here rather than in `common/pki.js`
   // because the list of realms is the console's question — that module is
   // handed scope ids and has no opinion about which exist.
-  private async rebuildEveryScope() {
+  // `keepAlgorithms` (the re-key into the HSM): each branch is rebuilt
+  // with its own Intermediate's key algorithm and alternative choice rather
+  // than the settings', so the re-key changes where the keys live and
+  // nothing else.
+  private async rebuildEveryScope(keepAlgorithms?: boolean) {
     const { log, config, pki, errorCodes } = this.deps;
     const self = this;
     log.debug('Entering PkiAdmin.rebuildEveryScope().');
@@ -742,12 +909,22 @@ class PkiAdmin {
     // left a realm with two Intermediate CAs of one name when another worker
     // repaired it first (`common/pki.js`, `repairBranch()`).
     for (let i = 0; i < scopes.length; i++) {
-      const built = await pki.repairBranch(scopes[i],
-                                           { organisation: config.value(
-                                               'pki.organisation') });
+      const held = keepAlgorithms ? pki.rawRowFor(scopes[i]) : null;
+      const inter = held && held.intermediate;
+      const built = await pki.repairBranch(scopes[i], inter
+        ? { organisation: config.value('pki.organisation'),
+            keyAlg: inter.keyAlg, altKeyAlg: inter.altKeyAlg || 'none' }
+        : { organisation: config.value('pki.organisation') });
       if (built.ok) {
         done += 1;
         await self.recertifyScope(scopes[i]);
+        // THE PROCESS BRANCH IS UNDER THE NEW ROOT NOW (#3102): this act's
+        // answer is held by the front process until its listener presents
+        // a chain under it. Only here, where the branch was rebuilt in the
+        // same act — a Root moved without its branch has no chain coming.
+        if (scopes[i] === pki.PROCESS_SCOPE) {
+          pki.listenerRootReplaced();
+        }
       } else {
         log.error(errorCodes.tag('STS-PKI-0104') + 'pki_admin: the "' +
                   scopes[i] + '" ' +
@@ -1281,8 +1458,9 @@ class PkiAdmin {
                          'key pair for. It issues ' +
                          pki.PURPOSE_IDS.join(' and ') + '.', 'STS-PKI-0011');
     }
-    const held = personAssertions.recordFor(identifier);
-    if (!held) {
+    // WHETHER THE PERSON EXISTS, and nothing else (#3038): the record is not
+    // what this door needs.
+    if (!personAssertions.entryExists(identifier)) {
       // Refused rather than creating one, which is the application branch's
       // rule and is stronger here: creating a PERSON in order to give them a
       // credential is exactly what product mode refuses, and a name typed into
@@ -1306,87 +1484,111 @@ class PkiAdmin {
       log.debug('Leaving PkiAdmin.issueToPerson(). Label refused.');
       return self.refuse(labelSaid, 'STS-PKI-0225');
     }
-    if (personAssertions.atCap(identifier, purpose)) {
-      log.debug('Leaving PkiAdmin.issueToPerson(). At the cap.');
-      return self.refuse('"' + identifier + '" already holds ' +
-                         personAssertions.maxPerPerson() + ' valid ' +
-                         (purpose === 'saml' ? 'RFC 7522' : 'RFC 7523') +
-                         ' key pairs, which is pki.personSigningKeyMax. ' +
-                         'Revoke one they no longer use and issue again.',
-                         'STS-PKI-0223');
+    // ONE ISSUANCE PER HOLDER AT A TIME, ON EVERY NODE (#2373): the count
+    // below and the write that follows it are not raced by another door —
+    // the person's own portal, a remote PEP's rotation.
+    const lock = await personAssertions.holderLock(identifier, purpose);
+    if (!lock.ok) {
+      log.debug('Leaving PkiAdmin.issueToPerson(). The lock was not taken.');
+      const refusal: Json = (lock as Json).refusal || {};
+      return self.refuse(String((refusal.errors || [])[0] || ''),
+                         refusal.errorCode || 'STS-PKI-0317');
     }
-    const days = Number(body.days);
-    const issued = await pki.issueSigningKeyPair(undefined, {
-      identifier: identifier,
-      purpose: purpose,
-      // WHAT PUTS `urn:sts:person:<name>` IN THE CERTIFICATE, which is what
-      // `assertion_grant.js` reads off a presented x5c to hold the person to
-      // asserting about themselves. A leaf issued here without it would be
-      // indistinguishable from an application's.
-      subjectKind: 'person',
-      commonName: String(body.commonName || '').trim() || identifier,
-      keyAlg: self.leafKeyAlgOf(body),
-      days: isFinite(days) && days > 0 ? Math.floor(days)
-                                       : config.value('pki.leafLifetimeDays')
-    });
-    if (!issued.ok) {
-      log.debug('Leaving PkiAdmin.issueToPerson(). The issue failed.');
-      return self.refusedBy(issued, 'STS-PKI-0105');
+    try {
+      if (personAssertions.atCap(identifier, purpose)) {
+        log.debug('Leaving PkiAdmin.issueToPerson(). At the cap.');
+        return self.refuse('"' + identifier + '" already holds ' +
+                           personAssertions.maxPerPerson() + ' unexpired ' +
+                           (purpose === 'saml' ? 'RFC 7522' : 'RFC 7523') +
+                           ' key pairs, revoked ones included, which is ' +
+                           'pki.personSigningKeyMax. A revoked key pair ' +
+                           'stops counting when it expires.',
+                           'STS-PKI-0223');
+      }
+      const days = Number(body.days);
+      // A MARKER FOR CRASH RECOVERY (#2373's review), as the portal's.
+      personAssertions.issuanceBegun(identifier, purpose);
+      const issued = await pki.issueSigningKeyPair(undefined, {
+        identifier: identifier,
+        purpose: purpose,
+        // WHAT PUTS `urn:sts:person:<name>` IN THE CERTIFICATE — or, for a
+        // service account, `urn:sts:sa:<name>`, decided by `pki.js` from the
+        // entry (#1827) — which is what
+        // `assertion_grant.js` reads off a presented x5c to hold the person to
+        // asserting about themselves. A leaf issued here without it would be
+        // indistinguishable from an application's.
+        subjectKind: 'person',
+        commonName: String(body.commonName || '').trim() || identifier,
+        keyAlg: self.leafKeyAlgOf(body),
+        days: isFinite(days) && days > 0 ? Math.floor(days)
+                                         : config.value('pki.leafLifetimeDays')
+      });
+      if (!issued.ok) {
+        personAssertions.issuanceEnded(identifier, purpose);
+        log.debug('Leaving PkiAdmin.issueToPerson(). The issue failed.');
+        return self.refusedBy(issued, 'STS-PKI-0105');
+      }
+      const record = issued.issued;
+      const declared = String(body.issuer || '').trim();
+      const written = personAssertions.write(identifier, record,
+        declared ? { issuer: declared, purpose: purpose, label: label,
+                     lock: lock }
+                 : { purpose: purpose, label: label, lock: lock });
+      personAssertions.issuanceEnded(identifier, purpose);
+      if (!written.ok) {
+        personAssertions.revokeOrphan('', record, identifier,
+          String((written.errors || [])[0] || 'the write was refused'));
+        log.debug('Leaving PkiAdmin.issueToPerson(). The write failed.');
+        return self.refusedBy(written, 'STS-PKI-0110');
+      }
+      const saml = purpose === 'saml';
+      log.debug('Leaving PkiAdmin.issueToPerson(). Issued.');
+      return {
+        ok: true,
+        target: 'person',
+        purpose: purpose,
+        person: identifier,
+        attributes: written.written.slice(),
+        label: label,
+        handle: saml ? record.certificateThumbprint : record.kid,
+        kid: record.kid,
+        thumbprint: record.certificateThumbprint,
+        serialHex: record.serialHex,
+        notAfter: record.notAfter,
+        jwsAlg: record.jwsAlg,
+        issuer: declared || identifier,
+        declared: !!declared,
+        certificatePem: record.certificatePem,
+        chainPem: record.chainPem.join(''),
+        jwks: saml ? null : record.jwks,
+        // ONCE. See the header above: this is the only door a person's private
+        // key ever comes out of.
+        privateKeyPem: record.privateKeyPem,
+        why: 'A ' + record.keyAlg + ' signing key pair was issued to "' +
+             identifier + '" — a PERSON — for ' + record.purposeLabel + ', ' +
+             'signed by this realm\'s Issuing CA, and ADDED to the key pairs ' +
+             'on their directory entry (' + written.written.join(', ') + '); ' +
+             'any they already held still work. ' +
+             (saml ? 'thumbprint=' + record.certificateThumbprint
+                   : 'kid=' + record.kid) +
+             ', valid until ' + record.notAfter + '. They can ' +
+             (saml ? 'present an RFC 7522 section 2.1 SAML 2.0 assertion ' +
+                     'with <Issuer> "' + (declared || identifier) + '" now, ' +
+                     'and its <Subject> may name ONLY themselves'
+                   : 'present an RFC 7523 section 2.1 assertion as `iss` "' +
+                     (declared || identifier) + '" now, and it may name ' +
+                     'ONLY themselves as `sub`') +
+             ': a person\'s key is their own credential rather than ' +
+             'permission to speak for anybody else, and an assertion from ' +
+             'them about a third party is refused. **The private key is in ' +
+             'this reply and this service will not hand it over again** — ' +
+             'it is sealed on the entry and there is no read door for it, ' +
+             'which is deliberate: the alternative was a console page that ' +
+             'prints somebody\'s private key on every visit.'
+      };
+    } finally {
+      await personAssertions.releaseHolderLock(lock);
     }
-    const record = issued.issued;
-    const declared = String(body.issuer || '').trim();
-    const written = personAssertions.write(identifier, record,
-      declared ? { issuer: declared, purpose: purpose, label: label }
-               : { purpose: purpose, label: label });
-    if (!written.ok) {
-      log.debug('Leaving PkiAdmin.issueToPerson(). The write failed.');
-      return self.refusedBy(written, 'STS-PKI-0110');
-    }
-    const saml = purpose === 'saml';
-    log.debug('Leaving PkiAdmin.issueToPerson(). Issued.');
-    return {
-      ok: true,
-      target: 'person',
-      purpose: purpose,
-      person: identifier,
-      attributes: written.written.slice(),
-      label: label,
-      handle: saml ? record.certificateThumbprint : record.kid,
-      kid: record.kid,
-      thumbprint: record.certificateThumbprint,
-      serialHex: record.serialHex,
-      notAfter: record.notAfter,
-      jwsAlg: record.jwsAlg,
-      issuer: declared || identifier,
-      declared: !!declared,
-      certificatePem: record.certificatePem,
-      chainPem: record.chainPem.join(''),
-      jwks: saml ? null : record.jwks,
-      // ONCE. See the header above: this is the only door a person's private
-      // key ever comes out of.
-      privateKeyPem: record.privateKeyPem,
-      why: 'A ' + record.keyAlg + ' signing key pair was issued to "' +
-           identifier + '" — a PERSON — for ' + record.purposeLabel + ', ' +
-           'signed by this realm\'s Issuing CA, and ADDED to the key pairs ' +
-           'on their directory entry (' + written.written.join(', ') + '); ' +
-           'any they already held still work. ' +
-           (saml ? 'thumbprint=' + record.certificateThumbprint
-                 : 'kid=' + record.kid) +
-           ', valid until ' + record.notAfter + '. They can ' +
-           (saml ? 'present an RFC 7522 section 2.1 SAML 2.0 assertion with ' +
-                   '<Issuer> "' + (declared || identifier) + '" now, and its ' +
-                   '<Subject> may name ONLY themselves'
-                 : 'present an RFC 7523 section 2.1 assertion as `iss` "' +
-                   (declared || identifier) + '" now, and it may name ONLY ' +
-                   'themselves as `sub`') +
-           ': a person\'s key is their own credential rather than permission ' +
-           'to speak for anybody else, and an assertion from them about a ' +
-           'third party is refused. **The private key is in this reply and ' +
-           'this service will not hand it over again** — it is sealed on the ' +
-           'entry and there is no read door for it, which is deliberate: the ' +
-           'alternative was a console page that prints somebody\'s private ' +
-           'key on every visit.'
-    };
   }
 
   // ---------------------------------------------------------------------------
@@ -1422,7 +1624,7 @@ class PkiAdmin {
       return self.refuse('This process has no directory, so nobody holds a ' +
                          'key pair to revoke.', 'STS-PKI-0107');
     }
-    if (!personAssertions.recordFor(identifier)) {
+    if (!personAssertions.entryExists(identifier)) {
       log.debug('Leaving PkiAdmin.revokePerson(). Nobody by that name.');
       return self.refuse('There is nobody called "' + identifier +
                          '" in the "' +
@@ -1485,7 +1687,7 @@ class PkiAdmin {
                          'for. There are ' +
                          pki.PURPOSE_IDS.join(' and ') + '.', 'STS-PKI-0011');
     }
-    if (!personAssertions.recordFor(identifier)) {
+    if (!personAssertions.entryExists(identifier)) {
       log.debug('Leaving PkiAdmin.uploadForPerson(). Nobody by that name.');
       return self.refuse('There is nobody called "' + identifier +
                          '" in the "' + self.realmLabel() +
@@ -1498,68 +1700,86 @@ class PkiAdmin {
       log.debug('Leaving PkiAdmin.uploadForPerson(). Label refused.');
       return self.refuse(labelSaid, 'STS-PKI-0225');
     }
-    if (personAssertions.atCap(identifier, purpose)) {
-      log.debug('Leaving PkiAdmin.uploadForPerson(). At the cap.');
-      return self.refuse('"' + identifier + '" already holds ' +
-                         personAssertions.maxPerPerson() + ' valid ' +
-                         (purpose === 'saml' ? 'RFC 7522' : 'RFC 7523') +
-                         ' key pairs, which is pki.personSigningKeyMax. ' +
-                         'Revoke one they no longer use and upload again.',
-                         'STS-PKI-0223');
+    // ONE ISSUANCE PER HOLDER AT A TIME, ON EVERY NODE (#2373): an upload
+    // adds a key pair as an issue does, so the count below and the write
+    // that follows it hold the same lock — or two uploads, or an upload and
+    // a rotation, on two nodes could each pass the cap.
+    const lock = await personAssertions.holderLock(identifier, purpose);
+    if (!lock.ok) {
+      log.debug('Leaving PkiAdmin.uploadForPerson(). The lock was not taken.');
+      const refusal: Json = (lock as Json).refusal || {};
+      return self.refuse(String((refusal.errors || [])[0] || ''),
+                         refusal.errorCode || 'STS-PKI-0317');
     }
-    const registered = await pki.registerCertificate(undefined, {
-      identifier: identifier,
-      purpose: purpose,
-      subjectKind: 'person',
-      certificatePem: body.certificate,
-      chainPem: body.chain
-    });
-    if (!registered.ok) {
-      log.debug('Leaving PkiAdmin.uploadForPerson(). The upload was refused.');
-      return self.refusedBy(registered, 'STS-PKI-0140');
+    try {
+      if (personAssertions.atCap(identifier, purpose)) {
+        log.debug('Leaving PkiAdmin.uploadForPerson(). At the cap.');
+        return self.refuse('"' + identifier + '" already holds ' +
+                           personAssertions.maxPerPerson() + ' unexpired ' +
+                           (purpose === 'saml' ? 'RFC 7522' : 'RFC 7523') +
+                           ' key pairs, revoked ones included, which is ' +
+                           'pki.personSigningKeyMax. A revoked key pair ' +
+                           'stops counting when it expires.',
+                           'STS-PKI-0223');
+      }
+      const registered = await pki.registerCertificate(undefined, {
+        identifier: identifier,
+        purpose: purpose,
+        subjectKind: 'person',
+        certificatePem: body.certificate,
+        chainPem: body.chain
+      });
+      if (!registered.ok) {
+        log.debug('Leaving PkiAdmin.uploadForPerson(). The upload was ' +
+                  'refused.');
+        return self.refusedBy(registered, 'STS-PKI-0140');
+      }
+      const record = registered.registered;
+      const written = personAssertions.write(identifier, record,
+        { purpose: purpose, label: label, lock: lock });
+      if (!written.ok) {
+        log.debug('Leaving PkiAdmin.uploadForPerson(). The write failed.');
+        return self.refusedBy(written, 'STS-PKI-0110');
+      }
+      const names = personAssertions.KEY_PAIR_ATTRIBUTES[purpose];
+      log.debug('Leaving PkiAdmin.uploadForPerson(). Uploaded.');
+      return { ok: true,
+               target: 'person',
+               person: identifier,
+               purpose: purpose,
+               source: record.source,
+               attributes: written.written.slice(),
+               label: label,
+               handle: purpose === 'saml' ? record.certificateThumbprint
+                                          : record.kid,
+               kid: record.kid,
+               thumbprint: record.certificateThumbprint,
+               subject: record.subject,
+               issuer: record.issuer,
+               chain: record.chainSubjects.slice(),
+               notAfter: record.notAfter,
+               revocation: record.revocation,
+               why: 'The certificate "' + record.subject + '", issued by "' +
+                    record.issuer + '", was ADDED to the ' +
+                    pki.purposeFor(purpose).label + ' key pairs of "' +
+                    identifier + '" — a PERSON — (' +
+                    (record.source === 'uploaded-realm-ca'
+                      ? 'this realm\'s own certificate authority issued it ' +
+                        'to them'
+                      : 'an external certificate authority issued it, and ' +
+                        'its chain of ' + record.chainSubjects.length +
+                        ' certificate(s) up to a self-signed root verified') +
+                    '). ' + names.handleLabel + '=' +
+                    (purpose === 'saml' ? record.certificateThumbprint
+                                        : record.kid) +
+                    ', valid until ' + record.notAfter +
+                    '. The person holds the private key and this service ' +
+                    'holds none; any key pair they already held still ' +
+                    'works. An ' +
+                    'assertion signed with it may name ONLY them.' };
+    } finally {
+      await personAssertions.releaseHolderLock(lock);
     }
-    const record = registered.registered;
-    const written = personAssertions.write(identifier, record,
-                                           { purpose: purpose, label: label });
-    if (!written.ok) {
-      log.debug('Leaving PkiAdmin.uploadForPerson(). The write failed.');
-      return self.refusedBy(written, 'STS-PKI-0110');
-    }
-    const names = personAssertions.KEY_PAIR_ATTRIBUTES[purpose];
-    log.debug('Leaving PkiAdmin.uploadForPerson(). Uploaded.');
-    return { ok: true,
-             target: 'person',
-             person: identifier,
-             purpose: purpose,
-             source: record.source,
-             attributes: written.written.slice(),
-             label: label,
-             handle: purpose === 'saml' ? record.certificateThumbprint
-                                        : record.kid,
-             kid: record.kid,
-             thumbprint: record.certificateThumbprint,
-             subject: record.subject,
-             issuer: record.issuer,
-             chain: record.chainSubjects.slice(),
-             notAfter: record.notAfter,
-             revocation: record.revocation,
-             why: 'The certificate "' + record.subject + '", issued by "' +
-                  record.issuer + '", was ADDED to the ' +
-                  pki.purposeFor(purpose).label + ' key pairs of "' +
-                  identifier + '" — a PERSON — (' +
-                  (record.source === 'uploaded-realm-ca'
-                    ? 'this realm\'s own certificate authority issued it to ' +
-                      'them'
-                    : 'an external certificate authority issued it, and its ' +
-                      'chain of ' + record.chainSubjects.length +
-                      ' certificate(s) up to a self-signed root verified') +
-                  '). ' + names.handleLabel + '=' +
-                  (purpose === 'saml' ? record.certificateThumbprint
-                                      : record.kid) +
-                  ', valid until ' + record.notAfter +
-                  '. The person holds the private key and this service holds ' +
-                  'none; any key pair they already held still works. An ' +
-                  'assertion signed with it may name ONLY them.' };
   }
 
   /**
@@ -2148,6 +2368,86 @@ class PkiAdmin {
                     'own.' + toldReissue };
     }
 
+    // =====================================================================
+    // RE-KEY A CA INTO THE HSM (ASVS 5.0.0 13.3.3, 2026-11-30). A key
+    // already held is never moved by `pki.caKeysInHsm` — moving one is this
+    // deliberate act. It is the EXISTING re-key of that tier, run once the
+    // setting resolves on so that the new key is made in the token: Reissue
+    // for an Issuing CA (the old one superseded at its Intermediate, its
+    // leaves re-minted), Rebuild the branch for an Intermediate, Replace
+    // the Root (every branch rebuilt under it). The checks come first
+    // (`pki.rekeyIntoHsmProblem()`), so nothing is replaced unless the new
+    // key will be in the HSM. Audited as every POST here is, and held for a
+    // second administrator under two-person approval
+    // (`admin-core/dual_control.ts`, `rekeyPkiCaIntoHsm`).
+    // =====================================================================
+    if (action === 'rekey-ca-into-hsm') {
+      const tierName = String(body.tier || '').trim();
+      const scope = tierName === 'root' ? pki.SERVICE_SCOPE
+                                        : self.scopeFrom(body);
+      const useCaseId = String(body.useCase || '').trim();
+      const problem = pki.rekeyIntoHsmProblem(scope, tierName, useCaseId);
+      if (problem) {
+        log.debug('Leaving PkiAdmin.pkiAction(). The re-key was refused.');
+        return self.refusedBy(problem, 'STS-PKI-0316');
+      }
+      // A RE-KEY CHANGES WHERE THE KEY LIVES AND NOTHING ELSE (the
+      // merger's review of #2351): each tier keeps its own key algorithm
+      // and its own alternative (hybrid) choice, `none` where it has none.
+      // Left absent, the alternative is `pki.alternativeKeyAlgorithm`'s, so
+      // a classical branch re-keyed under a hybrid default would have
+      // gained an alternative key nobody chose.
+      let done: Json;
+      if (tierName === 'issuing') {
+        const held = pki.rawRowFor(scope).issuing[useCaseId];
+        const signalled = self.signalsBefore([scope], useCaseId);
+        const reissued = await pki.reissueUseCase(scope, useCaseId,
+          { altKeyAlg: held.altKeyAlg || null });
+        done = reissued.ok
+          ? { ok: true,
+              why: reissued.recertified + ' certificate(s) under it were ' +
+                   're-minted from it.' +
+                   self.signalsAfter(signalled, 'reissue-use-case') }
+          : self.refusedBy(reissued, 'STS-PKI-0105');
+      } else if (tierName === 'intermediate') {
+        const inter = pki.rawRowFor(scope).intermediate;
+        done = await self.pkiAction({
+          action: 'build-scope', scope: scope, keyAlg: inter.keyAlg,
+          altKeyAlg: inter.altKeyAlg || 'none' });
+      } else {
+        const root = pki.serviceRoot();
+        const signalled = self.signalsBefore(self.everyRealmId());
+        const built = await pki.buildRoot({
+          keyAlg: root.keyAlg, altKeyAlg: root.altKeyAlg || 'none',
+          organisation: config.value('pki.organisation') });
+        if (built.ok) {
+          const rebuilt = await self.rebuildEveryScope(true);
+          done = { ok: true,
+                   why: rebuilt + ' branch(es) were re-issued under the new ' +
+                        'Root, each with its own algorithms. ANYTHING ' +
+                        'TRUSTING THE OLD ROOT NO LONGER TRUSTS THIS ' +
+                        'SERVICE until it is given the new one.' +
+                        self.signalsAfter(signalled, 'build-root') };
+        } else {
+          done = self.refusedBy(built, 'STS-PKI-0105');
+        }
+      }
+      if (!done || done.ok === false) {
+        log.debug('Leaving PkiAdmin.pkiAction(). The re-key failed.');
+        return done;
+      }
+      log.info('pki_admin: the ' + tierName + ' CA of "' + scope + '"' +
+               (useCaseId ? ' (' + useCaseId + ')' : '') + ' was re-keyed ' +
+               'into the HSM, ' + pki.caKeysInHsm().token + '.');
+      log.debug('Leaving PkiAdmin.pkiAction(). Re-keyed into the HSM.');
+      return { ok: true,
+               why: 'The ' + tierName + ' CA was re-keyed: its new key was ' +
+                    'made in the HSM, sensitive and not extractable, and ' +
+                    'signs there from now on. The old key is not moved or ' +
+                    'copied; the certificates it signed still verify ' +
+                    'against the old CA certificate. ' + done.why };
+    }
+
     if (action === 'recertify') {
       const scope = self.scopeFrom(body);
       const useCaseId = String(body.useCase || '').trim();
@@ -2345,18 +2645,26 @@ class PkiAdmin {
               ? ' and a RISC credential-compromise' : '') + '.';
         }
       }
+      // ASKED AGAIN WHEN IT WAS ALREADY REVOKED (#1392). A rotation that
+      // could not be queued the first time (STS-KEYS-0297) is queued by
+      // revoking again; a certificate that has already left the signing
+      // slot answers no slot, and a run still queued is the same run.
+      const rotationNote = self.rotationAfterRevoke(scope, body,
+        String((done.entry && done.entry.reason) || ''));
       log.debug('Leaving PkiAdmin.pkiAction(). Revoked.');
       return { ok: true, entry: done.entry, already: !!done.already,
                why: done.already
-                 ? done.why
+                 ? done.why + rotationNote
                  : 'Certificate ' + done.entry.serialHex + ' is on the "' +
                    caOfList +
                    '" authority\'s revocation list as "' + done.entry.reason +
-                   '". Its CRL and its OCSP responder say so from now on. ' +
-                   'NOTHING ELSE CHANGED: whoever holds that key still holds ' +
-                   'it, the certificate still chains, and this service does ' +
-                   'not consult its own lists — so what this buys is that a ' +
-                   'relying party which DOES check can now find out.' + tierNote };
+                   '". Its CRL and its OCSP responder say so from now on.' +
+                   (rotationNote ||
+                    ' NOTHING ELSE CHANGED: whoever holds that key still ' +
+                    'holds it, the certificate still chains, and this ' +
+                    'service does not consult its own lists — so what this ' +
+                    'buys is that a relying party which DOES check can now ' +
+                    'find out.') + tierNote };
     }
 
     if (action === 'release-hold') {
@@ -2410,8 +2718,12 @@ class PkiAdmin {
     }
     if (action === 'apply-profile') {
       const draft = authoring.draftFrom(body);
-      const applied = authoring.applyProfile(draft,
-                                             String(body.pki_profile || ''));
+      // The approach is applied with the profile (#3091): the Apply button
+      // beside it is this action, and it used to leave a key algorithm the
+      // approach does not offer in the draft it handed back, so the issue
+      // that followed it was refused (STS-PKI-0334) by its own form.
+      const applied = authoring.narrowToApproach(undefined,
+        authoring.applyProfile(draft, String(body.pki_profile || ''))).draft;
       log.debug('Leaving PkiAdmin.pkiAction(). The profile was applied.');
       return { ok: true, draft: applied,
                why: 'The extension boxes, the default validity and the ' +
@@ -2810,12 +3122,10 @@ class PkiAdmin {
    * Registers `/admin/pki`, its actions, the certificate view and export, and a
    * person's key-pair actions.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function; post: Function }): void {
-    const { log, parseBody, authoring, errorCodes, certificateViews,
-            certificateDialog, admin, esc } = this.deps;
-    const self = this;
+  registerRoutes(_app: { get: Function; post: Function }): void {
+    const { log } = this.deps;
     log.debug("Entering PkiAdmin.registerRoutes().");
 
 

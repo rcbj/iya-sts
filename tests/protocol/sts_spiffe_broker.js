@@ -64,6 +64,9 @@
 // OWNED HERE (local: true): no counterpart exists in the parent project.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const https = require("https");
 const net = require("net");
@@ -74,6 +77,7 @@ const grpc = require("@grpc/grpc-js");
 const protoLoader = require("@grpc/proto-loader");
 const testCa = require("./outbound_test_ca.js");
 const { declineToRun } = require("./expectation.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -144,7 +148,7 @@ async function call(method, url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200, what + ": " + r.status + " " +
+  assert.ok(r.status === HttpStatus.OK, what + ": " + r.status + " " +
             r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r;
@@ -344,6 +348,13 @@ async function oneRealm(o) {
   if (product && caFile) {
     overrides["spiffe.k8sKubeletCaFile"] = caFile;
   }
+  // Every outbound call checks security.outboundAllowedHosts (#2481), and
+  // a product realm's default list is empty: the realm names the fake
+  // kubelet's host, as an operator names theirs, and keeps the default's
+  // internal groups (#2587), since that host's address is private.
+  if (product) {
+    overrides["security.outboundAllowedHosts"] = HOST + ",private,loopback";
+  }
   if (!product) {
     overrides["spiffe.k8sSkipKubeletVerification"] = true;
   }
@@ -366,14 +377,14 @@ async function oneRealm(o) {
                  { id: "not-a-spiffe-id", referenceTypes: ["pid"] });
   check(o.mode + ": a broker that is not a SPIFFE ID is refused",
         function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
   });
   r = await call("POST", api + "/spiffe/brokers/set",
                  { id: "spiffe://" + BROKER_TD + "/broker",
                    referenceTypes: [] });
   check(o.mode + ": a broker allowed no reference type is refused",
         function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
   });
   await ok(api + "/spiffe/brokers/set",
            { id: "spiffe://" + BROKER_TD + "/broker",
@@ -439,7 +450,7 @@ async function oneRealm(o) {
   if (reportedHost && reportedHost !== "0.0.0.0" && reportedHost !== "::") {
     candidates.push(reportedHost);
   }
-  if (candidates.indexOf(url.hostname) < 0) {
+  if (!urls.holds(candidates, url.hostname)) {
     candidates.push(url.hostname);
   }
   let target = "";
@@ -619,7 +630,7 @@ async function test() {
   log.info("Driving the SPIFFE Broker API at " + base + "; the fake kubelet " +
            "is on " + HOST);
   const probe = await call("GET", base + "/admin-api/spiffe/brokers");
-  if (probe.status === 404) {
+  if (probe.status === HttpStatus.NOT_FOUND) {
     declineToRun(log, "this environment does not publish " +
                  "/admin-api/spiffe/brokers");
     return;

@@ -33,15 +33,28 @@
 
 const https = require('https');
 const http = require('http');
+const trust = require('./trust.js');
 
 // This file's own logger, for the Entering/Leaving lines and the handled
 // exceptions the code style asks for. Its level is LOG_LEVEL, which is also
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'admin-api-token',
   level: process.env.LOG_LEVEL || 'info' });
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200 };
 
-function request(url, options, body) {
+async function request(url, options, body) {
   log.debug("Entering request().");
+  // VERIFIED (2026-11-20). The certificate is regenerated on every start and
+  // the anchor is the run's own: the runner's bundle once it holds one
+  // (tools/service_trust.js, which every caller in a run has), and before
+  // that — a launcher minting the run's first token, in the service image
+  // with nothing to trust — the service Root its revocation listener
+  // publishes. tools/trust.js's anchorsFor() argues both.
+  const ca = await trust.anchorsFor(url);
   log.debug("Leaving request().");
   return new Promise(function (resolve, reject) {
     const u = new URL(url);
@@ -49,10 +62,7 @@ function request(url, options, body) {
     const opts = Object.assign({
       hostname: u.hostname, port: u.port,
       path: u.pathname + u.search, method: 'GET',
-      // The certificate is regenerated on every start and the anchor is the
-      // run's own; `tools/trust.js` hands the JOBS a real anchor, and this
-      // runs before that is established.
-      rejectUnauthorized: false
+      ca: ca
     }, options || {});
     const r = mod.request(opts, function (res) {
       let text = '';
@@ -79,7 +89,7 @@ async function secretFor(base) {
   }
   // The list and a filter below: the operation takes no `identifier` (#1476).
   const reply = await request(base + '/admin-api/applications');
-  if (reply.status !== 200) {
+  if (reply.status !== HttpStatus.OK) {
     log.debug("Leaving secretFor().");
     return '';
   }
@@ -140,7 +150,7 @@ async function mint(base, secret, options) {
         Buffer.from('sts-api-client:' + secret).toString('base64')
     }
   }, form);
-  if (reply.status !== 200) {
+  if (reply.status !== HttpStatus.OK) {
     throw new Error('the token endpoint answered ' + reply.status + ' ' +
                     reply.text.slice(0, 300));
   }

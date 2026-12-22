@@ -31,6 +31,9 @@
 // API.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
 const assert = require("assert");
@@ -38,6 +41,7 @@ const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -76,13 +80,6 @@ function check(what, fn) {
   checks += 1;
   log.info("  [ok] " + what);
   log.debug("Leaving check().");
-}
-
-function payloadOf(jwt) {
-  log.debug("Entering payloadOf().");
-  log.debug("Leaving payloadOf().");
-  return JSON.parse(Buffer.from(String(jwt).split(".")[1], "base64url")
-    .toString("utf8"));
 }
 
 // A cookie jar that keeps each cookie's Path, as a browser does: the two
@@ -173,31 +170,10 @@ async function hop(who, method, url, opts) {
            location: location ? new URL(location, url).toString() : "" };
 }
 
-function hiddenFields(html) {
-  log.debug("Entering hiddenFields().");
-  const out = {};
-  (String(html).match(/<input type="hidden"[^>]*>/g) || [])
-    .forEach(function (tag) {
-      const name = /name="([^"]+)"/.exec(tag);
-      const value = /value="([^"]*)"/.exec(tag);
-      if (name) {
-        out[name[1]] = value ? value[1].replace(/&amp;/g, "&") : "";
-      }
-    });
-  log.debug("Leaving hiddenFields().");
-  return out;
-}
-
-function csrfOf(html) {
-  log.debug("Entering csrfOf().");
-  log.debug("Leaving csrfOf().");
-  return (/name="csrf_token" value="([^"]+)"/.exec(html) || [])[1] || "";
-}
-
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await hop(null, "POST", url, { json: payload || {} });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -228,7 +204,7 @@ async function follow(who, first) {
   for (let i = 0; i < 20; i++) {
     // THE SIGN-IN SCREEN IS A STATIC PAGE OVER `/authn-api` SINCE #571:
     // signed in through the one helper where the flow is sent to it.
-    if ((r.status === 302 || r.status === 303) &&
+    if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
         /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location)) {
       r = await signInHere(who, r.location, PERSON);
       continue;
@@ -236,7 +212,7 @@ async function follow(who, first) {
     // THE CONSENT SCREEN IS A PAGE OF THE SIGN-IN SURFACE SINCE #576:
     // answered over `/authn-api/consent` through the one helper, this jar
     // kept, and read as the 303 the form was answered with.
-    if ((r.status === 302 || r.status === 303) &&
+    if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
         authnSignin.isConsent(r.location)) {
       const answer = await authnSignin.consentFor(r.location,
                                                   who.header(r.location));
@@ -246,8 +222,8 @@ async function follow(who, first) {
             location: answer.location };
       continue;
     }
-    if (!(r.status === 302 || r.status === 303) ||
-        r.location.indexOf(root + "/") !== 0) {
+    if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) ||
+        !urls.isUnder(r.location, root + "/")) {
       break;
     }
     r = await hop(who, "GET", r.location);
@@ -287,7 +263,7 @@ async function idTokenFor(browser, client) {
     grant_type: "authorization_code", code: code, redirect_uri: RP_REDIRECT,
     code_verifier: asked.verifier, client_id: client.client_id,
     client_secret: client.client_secret } });
-  assert.strictEqual(tokens.status, 200, tokens.text.slice(0, 300));
+  assert.strictEqual(tokens.status, HttpStatus.OK, tokens.text.slice(0, 300));
   log.debug("Leaving idTokenFor().");
   return tokens.json.id_token;
 }
@@ -314,7 +290,7 @@ function verifiesWith(jwt, entry) {
 async function jwks() {
   log.debug("Entering jwks().");
   const r = await hop(null, "GET", base + "/oauth2/jwks");
-  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   log.debug("Leaving jwks().");
   return r.json.keys || [];
 }
@@ -336,7 +312,7 @@ async function test() {
     redirect_uris: [RP_REDIRECT], token_endpoint_auth_method:
       "client_secret_post", grant_types: ["authorization_code"],
     response_types: ["code"], client_name: "RP " + TAG } });
-  assert.strictEqual(reg.status, 201, reg.text.slice(0, 300));
+  assert.strictEqual(reg.status, HttpStatus.CREATED, reg.text.slice(0, 300));
   const client = reg.json;
   const browser = jar();
   const before = await idTokenFor(browser, client);
@@ -348,7 +324,8 @@ async function test() {
     useCase: "jose", slot: "RS256",
     privateKeyPem: ec.privateKey.export({ type: "pkcs8", format: "pem" }) } });
   check("an EC key in the RS256 slot is refused", function () {
-    assert.strictEqual(wrong.status, 400, wrong.text.slice(0, 300));
+    assert.strictEqual(wrong.status, HttpStatus.BAD_REQUEST, wrong.text.slice(0,
+      300));
     assert.ok(wrong.json && wrong.json.ok === false, wrong.text.slice(0, 300));
   });
 
@@ -429,7 +406,8 @@ async function test() {
         "through config/set, realms/set and realms/unset, saying to unpin " +
         "first", function () {
     [offInRealm, offOnRealm, offCleared].forEach(function (r) {
-      assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+        300));
       assert.ok(/[Uu]npin first/.test(r.text), r.text.slice(0, 300));
     });
   });
@@ -457,12 +435,14 @@ async function test() {
   const nothing = await hop(null, "POST", api + "/pki/unpin-key",
     { json: { useCase: "jose", slot: "RS256" } });
   check("an unpin with nothing pinned is refused", function () {
-    assert.strictEqual(nothing.status, 400, nothing.text.slice(0, 300));
+    assert.strictEqual(nothing.status, HttpStatus.BAD_REQUEST, nothing.text
+      .slice(0, 300));
   });
   const offAfter = await hop(null, "POST", api + "/config/set",
     { json: { key: "pki.pinnedSigners", value: false } });
   check("with nothing pinned, the setting can be turned off", function () {
-    assert.strictEqual(offAfter.status, 200, offAfter.text.slice(0, 300));
+    assert.strictEqual(offAfter.status, HttpStatus.OK, offAfter.text.slice(0,
+      300));
   });
 
   assert.ok(checks >= 10, "only " + checks + " checks ran");

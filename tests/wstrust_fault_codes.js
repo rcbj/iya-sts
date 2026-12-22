@@ -46,6 +46,7 @@ delete process.env.CONFIG_FILE;
 
 const config = require('../common/config');
 const realms = require('../common/realms');
+const HttpStatus = require('../common/http_status');
 require('../common/app');
 const applications = require('../common/applications');
 const dir = require('../ldap/ldap_server');
@@ -64,6 +65,49 @@ const WST_2004_04 = 'http://schemas.xmlsoap.org/ws/2004/04/trust';
 const BACK = 'https://wf-back.example';
 const OTHER = 'https://wf-other.example';
 const DELEGATED_METHOD = 'OnBehalfOf / ActAs (delegated)';
+// The issued assertion, and the signer certificate that is a direct child
+// of wsse:Security. An assertion's own Signature is not that child, so a
+// certificate that lives only inside an assertion is not the recipient.
+const ASSERTION_XPATH = "//*[local-name()='Assertion' and " +
+  "namespace-uri()='urn:oasis:names:tc:SAML:2.0:assertion']";
+const RECIPIENT_XPATH = "//*[local-name()='Security']/*[local-name()=" +
+  "'Signature']//*[local-name()='X509Certificate' and namespace-uri()=" +
+  "'http://www.w3.org/2000/09/xmldsig#']";
+
+function writeBack(mode, attribute, value) {
+  log.debug("Entering writeBack(). " + attribute);
+  log.debug("Leaving writeBack().");
+  return applications.updateApplication('wf-back', { mode: mode,
+    attribute: attribute, value: value });
+}
+
+function armResponse(algorithm) {
+  log.debug("Entering armResponse().");
+  const wrote = [
+    writeBack('set', 'wstrustEncryptResponse', 'true'),
+    writeBack('add', 'wstrustEncryptResponseElements', ASSERTION_XPATH),
+    writeBack('set', 'wstrustResponseRecipientXPath', RECIPIENT_XPATH)
+  ];
+  if (algorithm) {
+    wrote.push(writeBack('set', 'wstrustEncryptionAlgorithm', algorithm));
+  }
+  log.debug("Leaving armResponse().");
+  return wrote;
+}
+
+function disarmResponse(algorithm) {
+  log.debug("Entering disarmResponse().");
+  const wrote = [
+    writeBack('set', 'wstrustEncryptResponse', ''),
+    writeBack('remove', 'wstrustEncryptResponseElements', ASSERTION_XPATH),
+    writeBack('set', 'wstrustResponseRecipientXPath', '')
+  ];
+  if (algorithm) {
+    wrote.push(writeBack('set', 'wstrustEncryptionAlgorithm', ''));
+  }
+  log.debug("Leaving disarmResponse().");
+  return wrote;
+}
 
 // THE IdP'S OWN NAME (#519): a token presented as the requester's
 // credential is addressed to its holder or to this IdP, and the realm's
@@ -302,23 +346,27 @@ function everyRefusal(t) {
     ['the role gate', 'development',
      { security: usernameToken('wf-alice', 'x'), appliesTo: 'wf-gated' },
      'STS-WSTRUST-0011', 'RequestFailed'],
-    ['?encrypt=1 with no recipient certificate', 'product',
+    ['response encryption with no recipient certificate', 'product',
      { security: stripCertificates(signed('wf-alice')), appliesTo: BACK },
-     'STS-WSTRUST-0012', 'InvalidRequest', { encrypt: true }],
-    // #747: only the requester's own header names who to encrypt to, so a
-    // certificate inside an assertion is nobody's to be encrypted to: in the
-    // header it is its issuer's, and in OnBehalfOf or ActAs it is a third party's.
-    ['?encrypt=1 with a certificate only inside the header\'s assertion',
+     'STS-WSTRUST-0076', 'InvalidRequest'],
+    // The recipient expression selects a Signature that is a direct child
+    // of Security. A certificate inside an assertion is not that element:
+    // in the header it is its issuer's, and in OnBehalfOf or ActAs it is a
+    // third party's. The next source is not tried.
+    ['response encryption with a certificate only inside the assertion',
      'product', { security: signed('wf-alice'), appliesTo: BACK },
-     'STS-WSTRUST-0012', 'InvalidRequest', { encrypt: true }],
-    ['?encrypt=1 with a certificate only inside the delegated assertion',
+     'STS-WSTRUST-0076', 'InvalidRequest'],
+    ['response encryption with a certificate only inside ActAs',
      'product', { security: stripCertificates(signed('wf-front')),
                   body: actAs(signed('wf-alice', 'wf-front')),
                   appliesTo: BACK },
-     'STS-WSTRUST-0012', 'InvalidRequest', { encrypt: true }],
-    ['?encrypt=1 to a certificate that is not one', 'product',
+     'STS-WSTRUST-0076', 'InvalidRequest'],
+    // rcbj on #1908: the expression may select only a certificate an
+    // accepted signature covers, and this request carries none.
+    ['response encryption to a certificate element no signature covers',
+     'product',
      { security: badCertificate + signed('wf-alice'), appliesTo: BACK },
-     'STS-WSTRUST-0013', 'RequestFailed', { encrypt: true }],
+     'STS-WSTRUST-0081', 'InvalidRequest'],
     ['a JWT about somebody the directory does not hold', 'development',
      { security: usernameToken('wf-ghost-' + process.pid, 'x'),
        tokenType: JWT },
@@ -367,6 +415,13 @@ function everyRefusal(t) {
              onBehalfOf(signed('wf-alice', 'wf-front')), appliesTo: BACK },
      'STS-WSTRUST-0025', 'InvalidRequest']
   ];
+  // The four encryption refusals read wf-back's response map. The switch
+  // stays off for the Bearer check below: a map that does not match is a
+  // fault, and that check is a success in the clear.
+  const armed = armResponse();
+  t.check(armed.every(function (one) { return one && one.ok; }),
+          'precondition: wf-back requires an encrypted assertion',
+          JSON.stringify(armed));
   CASES.forEach(function (c) {
     [true, false].forEach(function (soap11) {
       const label = c[3] + ' (' + c[0] + '), SOAP ' + (soap11 ? '1.1' : '1.2');
@@ -389,13 +444,17 @@ function everyRefusal(t) {
           config.clearOverride(key);
         });
       }
-      t.check(r.errorCode === c[3] && r.status >= 400 &&
+      t.check(r.errorCode === c[3] && r.status >= HttpStatus.BAD_REQUEST &&
               carries(r.body, soap11, c[4], ns),
               c[1] + ': ' + label + ' is wst:' + c[4],
               r.status + ' ' + r.errorCode + ' ' +
               String(r.body).slice(0, 500));
     });
   });
+  const cleared = disarmResponse();
+  t.check(cleared.every(function (one) { return one && one.ok; }),
+          'precondition: wf-back\'s response encryption is off again',
+          JSON.stringify(cleared));
   // #747: what the RSTR says was issued is what was: a bearer token, with no
   // proof key, whatever the request asked for.
   const asked = inMode('development', function () {
@@ -404,32 +463,49 @@ function everyRefusal(t) {
       body: '<wst:KeyType>' + WST + '/PublicKey</wst:KeyType>' }),
     'application/soap+xml');
   });
-  t.check(String(asked.body).indexOf(WST + '/Bearer</wst:KeyType>') > 0 &&
+  // EVERY KeyType ELEMENT'S WHOLE VALUE, whatever its prefix, compared
+  // exactly (#2744). A KeyType is a URI the specification fixes, so it is
+  // equal or it is not; `url_match.js`, required here by 6fb9f1253 and never
+  // called, would have let a query or a fragment after it pass. The text
+  // search this replaces found the right element but not a second one.
+  const keyTypes = [];
+  String(asked.body).replace(
+    /<(?:[A-Za-z_][\w.-]*:)?KeyType\b[^>]*>([^<]*)<\/(?:[A-Za-z_][\w.-]*:)?KeyType>/g,
+    function (_all, value) {
+      keyTypes.push(value.trim());
+      return '';
+    });
+  t.check(keyTypes.length === 1 && keyTypes[0] === WST + '/Bearer' &&
           String(asked.body).indexOf('/PublicKey') < 0,
-          'E. the RSTR states Bearer when PublicKey was asked for',
-          String(asked.body).slice(0, 400));
-  // #747: ?encrypt=1 reads its algorithm from the application the AppliesTo
-  // belongs to, whose identifier is not the AppliesTo, and it encrypts to the
-  // certificate in the requester's own header.
-  const certificate = (/<ds:X509Certificate>([^<]+)</.exec(signed('wf-alice')) ||
-                       [])[1] || '';
+          'E. the RSTR states Bearer, once, when PublicKey was asked for',
+          JSON.stringify(keyTypes) + ' ' + String(asked.body).slice(0, 400));
+  // The cipher is the application's wstrustEncryptionAlgorithm. The
+  // AppliesTo is not the application's identifier. The recipient is the
+  // application's wstrustEncryptionCertificate, not a SAML encryption
+  // certificate.
+  const certificate = (/<ds:X509Certificate>([^<]+)</.exec(
+    signed('wf-alice')) || [])[1] || '';
   t.check(!!certificate, 'E. precondition: a real certificate to encrypt to');
-  const perApp = applications.updateApplication('wf-back', { mode: 'set',
-    attribute: 'saml2EncryptionAlgorithm', value: 'aes128-gcm' });
+  // The recipient is the application's own certificate: an unsigned
+  // request's certificate element is no recipient (STS-WSTRUST-0081).
+  const perApp = armResponse('aes128-gcm').concat([
+    writeBack('set', 'wstrustResponseRecipientXPath', ''),
+    writeBack('set', 'wstrustEncryptionCertificate', certificate)]);
   const encrypted = inMode('development', function () {
     return wstrust.handleRst(rst({ appliesTo: BACK,
-      security: usernameToken('wf-alice', 'x') +
-        '<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">' +
-        '<ds:KeyInfo><ds:X509Data><ds:X509Certificate>' + certificate +
-        '</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature>' }),
-    'application/soap+xml', { encrypt: true });
+      security: usernameToken('wf-alice', 'x') }),
+    'application/soap+xml');
   });
-  applications.updateApplication('wf-back', { mode: 'remove',
-    attribute: 'saml2EncryptionAlgorithm', value: 'aes128-gcm' });
-  t.check(perApp.ok && /EncryptedAssertion/.test(String(encrypted.body)) &&
+  const dropped = disarmResponse('aes128-gcm').concat([
+    writeBack('set', 'wstrustEncryptionCertificate', '')]);
+  t.check(perApp.every(function (one) { return one && one.ok; }) &&
+          dropped.every(function (one) { return one && one.ok; }) &&
+          /EncryptedData/.test(String(encrypted.body)) &&
+          !/EncryptedAssertion/.test(String(encrypted.body)) &&
           /xmlenc11#aes128-gcm/.test(String(encrypted.body)),
-          'E. a per-application cipher is honoured when the AppliesTo is not ' +
-          'the application\'s identifier', String(encrypted.body).slice(0, 500));
+          'E. a per-application cipher encrypts the assertion when the ' +
+          'AppliesTo is not the application\'s identifier',
+          String(encrypted.body).slice(0, 500));
   // B. The namespace is the request's: a 2005/02 request is answered in
   // 2005/02's.
   const feb = 'http://schemas.xmlsoap.org/ws/2005/02/trust';
@@ -450,7 +526,8 @@ function everyRefusal(t) {
 // A response object enough for the endpoint.
 function fakeRes() {
   log.debug("Entering fakeRes().");
-  const res = { statusCode: 200, headers: {}, body: null, locals: {} };
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: null, locals:
+    {} };
   res.status = function (code) {
     res.statusCode = code;
     return res;
@@ -498,8 +575,10 @@ function receiverFault(t) {
       body: rst({ soap11: soap11 }),
       headers: { 'content-type': soap11 ? 'text/xml'
                                         : 'application/soap+xml' },
-      // The one thing the endpoint reads inside its try, made to throw.
-      get query() {
+      // `?encrypt=1` is retired, so the endpoint no longer reads
+      // req.query. baseUrlOf() still runs inside the try that records
+      // STS-WSTRUST-0015, and that reads req.protocol.
+      get protocol() {
         throw new Error('a failure planted by ' + __filename);
       }
     };
@@ -511,7 +590,7 @@ function receiverFault(t) {
     });
   };
   return ask(true).then(function (res) {
-    t.check(res.statusCode === 500 &&
+    t.check(res.statusCode === HttpStatus.INTERNAL_SERVER_ERROR &&
             /<faultcode>soap:Server<\/faultcode>/.test(res.body) &&
             !/wst:/.test(res.body) &&
             /^text\/xml/.test(res.headers['content-type']),
@@ -521,7 +600,7 @@ function receiverFault(t) {
             String(res.body).slice(0, 400));
     return ask(false);
   }).then(function (res) {
-    t.check(res.statusCode === 500 &&
+    t.check(res.statusCode === HttpStatus.INTERNAL_SERVER_ERROR &&
             /<soap:Value>soap:Receiver<\/soap:Value><\/soap:Code>/
               .test(res.body) && !/wst:/.test(res.body) &&
             /^application\/soap\+xml/.test(res.headers['content-type']),
@@ -567,13 +646,13 @@ function usersRow(t) {
     return String(one.name || one.key || '').toLowerCase() === 'wf-front';
   }), 'D2. and the requester, who did authenticate, is on it');
   r = ask('product', 'wf-front', actAs(signed('wf-dana', 'wf-front')));
-  t.check(r.status === 200 && seenDelegated('wf-dana'),
+  t.check(r.status === HttpStatus.OK && seenDelegated('wf-dana'),
           'D3. product: an allowed delegation records its subject, as a ' +
           'delegated subject', r.status + ' ' + r.errorCode + ' ' +
           seenDelegated('wf-dana'));
   r = ask('development', 'wf-front',
           onBehalfOf(signed('wf-erin', 'wf-front')));
-  t.check(r.status === 200 && seenDelegated('wf-erin'),
+  t.check(r.status === HttpStatus.OK && seenDelegated('wf-erin'),
           'D4. development: an act that WOULD have been refused is issued, ' +
           'and its subject recorded', r.status + ' ' + r.errorCode + ' ' +
           seenDelegated('wf-erin'));

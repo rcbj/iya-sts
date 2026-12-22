@@ -33,12 +33,16 @@
 // standing (*No job removes a realm*, `tests/CLAUDE.md`).
 // ===========================================================================
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const saml = require("./saml_xmldsig.js");
 const registry = require("./sts_applications.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -46,7 +50,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -129,7 +133,7 @@ async function call(method, target, body, form) {
 async function ok(target, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", target, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -181,7 +185,8 @@ async function exchange(client, token, type, extra) {
 // A refusal, read as the OAuth error code and never as the status alone.
 function refused(r, what) {
   log.debug("Entering refused().");
-  assert.ok(r.status === 400 && r.json && r.json.error === "invalid_request" &&
+  assert.ok(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+    .error === "invalid_request" &&
             !r.json.access_token,
             what + " should be refused invalid_request; it answered " +
             r.status + " " + r.text.slice(0, 400));
@@ -214,7 +219,7 @@ async function codeRose(code, before) {
 
 function issued(r, what) {
   log.debug("Entering issued().");
-  assert.ok(r.status === 200 && r.json && r.json.access_token,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.access_token,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving issued().");
   return claimsOf(r.json.access_token);
@@ -277,18 +282,25 @@ async function setup() {
            { role: "DELEGATION_ACTOR", kind: "user", member: DAVE },
            "gave " + DAVE + " DELEGATION_ACTOR");
 
-  // The declared JWT issuer, with a key this job made.
-  const jwtKey = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  // The declared JWT issuer, with a key this job made. 3072, because
+  // product holds a new peer RSA key to keys.peerRsaMinBits (#2479).
+  const jwtKey = crypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
   const jwk = Object.assign(jwtKey.publicKey.export({ format: "jwk" }),
                             { kid: "txa-jwt-1", alg: "RS256", use: "sig" });
   await app(JWT_IDP, { oauthAssertionIssuer: [JWT_ISS],
                        oauthAssertionJwks: JSON.stringify({ keys: [jwk] }) });
   // The declared SAML issuer, with a key pair this realm issued; and another
-  // application holding one too, which chains to the same CA.
+  // application holding one too, which chains to the same CA. rsa-3072 by
+  // name: a leaf follows its Issuing CA's algorithm, and the CA built above
+  // in a development realm is rsa-2048, which the second pass's product
+  // realm refuses for an XML signature (saml.xmlSignatureMinRsaBits, 3072,
+  // #2479) — so on a development stack A2 failed on the floor.
   await app(SAML_IDP, { oauthSamlAssertionIssuer: [SAML_ISS] });
-  await ok(realmApi + "/pki/issue", { identifier: SAML_IDP, purpose: "saml" },
+  await ok(realmApi + "/pki/issue", { identifier: SAML_IDP, purpose: "saml",
+                                      keyAlg: "rsa-3072" },
            "issued the declared issuer's RFC 7522 key pair");
-  await ok(realmApi + "/pki/issue", { identifier: OTHER, purpose: "saml" },
+  await ok(realmApi + "/pki/issue", { identifier: OTHER, purpose: "saml",
+                                      keyAlg: "rsa-3072" },
            "issued another application an RFC 7522 key pair");
   const fieldsOf = async function (identifier) {
     log.debug("Entering fieldsOf().");
@@ -364,7 +376,8 @@ async function pass() {
     return saml.b64u(saml.sign(built, keys.saml.key, keys.saml.cert,
                                { at: "end" }));
   };
-  const stranger = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  // 3072, so the refusal is for the unknown key and not the floor.
+  const stranger = crypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
 
   log.info("=== A. the three types, from declared issuers ===");
   let r = await exchange(CLIENT, jwtAbout(ALICE), T.jwt);
@@ -452,7 +465,7 @@ async function pass() {
         "for its own audience", function () {
           const claims = issued(r, "D1");
           assert.strictEqual(claims.sub, aliceSub);
-          assert.ok([].concat(claims.aud).indexOf(url(FRONT)) >= 0,
+          assert.ok(urls.holds(claims.aud, url(FRONT)),
                     JSON.stringify(claims.aud));
         });
   const acts = await call("GET", realmApi + "/delegation?per=50");

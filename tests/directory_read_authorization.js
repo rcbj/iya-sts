@@ -113,7 +113,7 @@ function product(fn) {
   log.debug("Entering product().");
   log.debug("Leaving product().");
   return withSettings({ 'global.mode': 'product',
-                        'authn.allowOptionalSecondFactor': 'true' }, fn);
+                        'authn.allowOptionalSecondFactor': 'true', 'authn.allowOptionalAttestedHardware': 'true' }, fn);
 }
 
 function search(boundDn, base, filter, scope, attributes) {
@@ -488,7 +488,7 @@ function inAChild(mode) {
   const result = childProcess.spawnSync(process.execPath, ['-e',
     'require(' + JSON.stringify(__filename) + ').overTheSocket()'], {
     env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_MODE: mode,
-                                STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true',
+                                STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true', STS_AUTHN_ALLOW_OPTIONAL_ATTESTED_HARDWARE: 'true',
                                 STS_HOST: '127.0.0.1', LDAP_PORT: '0',
                                 LDAPS_PORT: '0', READAUTH_REPORT: out }),
     encoding: 'utf8', timeout: 120000, cwd: ROOT
@@ -578,10 +578,15 @@ async function overTheSocket() {
                         cn: APP }).ok ];
     const ready = await ldap.listen().whenReady;
     const url = 'ldaps://127.0.0.1:' + ready.ldapsPort;
+    // The listener VERIFIED, against the anchors this process gives a
+    // loopback caller of its own listeners (tls_server.js's
+    // trustAnchorPems()): what every case asks is what the directory lets a
+    // bound name read, never whether its certificate could be trusted.
+    const anchors = require('../tls/tls_server').trustAnchorPems();
     const connect = function () {
       log.debug("Entering connect().");
       const client = ldapjs.createClient({ url: url, reconnect: false,
-        tlsOptions: { rejectUnauthorized: false } });
+        tlsOptions: { ca: anchors } });
       client.on('error', function (e) {
         // ldapjs emits on the client as well as calling back; the operation
         // in flight reports it.

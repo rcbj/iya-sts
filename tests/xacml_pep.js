@@ -45,6 +45,7 @@ const path = require('path');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'xacml_pep',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const PEP_DIR = path.join(ROOT, 'xacml-pep');
@@ -52,7 +53,7 @@ const PEP_DIR = path.join(ROOT, 'xacml-pep');
 const registry = require('../xacml/xacml_pep_registry');
 const pepHttp = require('../xacml/xacml_pep_http');
 const store = require('../xacml/xacml_store');
-const model = require('../xacml/xacml_model');
+require('../xacml/xacml_model');
 
 // ---------------------------------------------------------------------------
 // A THROWAWAY ou=policies AND ou=peps, held here.
@@ -190,6 +191,59 @@ async function run(t) {
   t.check(fs.existsSync(path.join(ROOT, 'rust', 'bins', 'xacml-pep',
                                   'Cargo.toml')),
           'the package the Dockerfile names exists');
+  // The inventory and the OpenSSL built in (#2220): an OS scan cannot see a
+  // crate, so the image carries cargo-cyclonedx's SBOM, and the version of
+  // OpenSSL the page publishes is the one Cargo.lock's openssl-src builds.
+  // Built from its crate, pinned by version and sha256, `--locked` and
+  // offline (#2854: only the download is retried).
+  t.check(/^ARG CYCLONEDX_VERSION=\d+\.\d+\.\d+$/m.test(dockerfile) &&
+          /^ARG CYCLONEDX_SHA256=[0-9a-f]{64}$/m.test(dockerfile) &&
+          /\/cargo-cyclonedx-\$\{CYCLONEDX_VERSION\}\.crate/
+            .test(dockerfile) &&
+          /cargo cyclonedx --manifest-path bins\/xacml-pep\/Cargo\.toml/
+            .test(dockerfile) &&
+          /^COPY --from=build \S+\/xacml-pep\.cdx\.json \.\/sbom\.cdx\.json$/m
+            .test(dockerfile),
+          'the Dockerfile writes a pinned cargo-cyclonedx SBOM of the PEP ' +
+          'and the image carries it at /usr/src/pep/sbom.cdx.json');
+  const cargoLock = fs.readFileSync(path.join(ROOT, 'rust', 'Cargo.lock'),
+                                    'utf8');
+  const opensslSrc = /\[\[package\]\]\nname = "openssl-src"\nversion = "([^"+]+)\+([^"]+)"/
+    .exec(cargoLock);
+  const risky = fs.readFileSync(path.join(ROOT, 'docs', 'v1.2.x',
+                                          'risky-components.md'), 'utf8');
+  t.check(!!opensslSrc &&
+          risky.indexOf('OpenSSL ' + opensslSrc[2] +
+                        ' built in (`openssl-src` ' + opensslSrc[1] + ')') >= 0,
+          'docs/v1.2.x/risky-components.md names the OpenSSL Cargo.lock ' +
+          'builds into the PEP (' + (opensslSrc ?
+            opensslSrc[2] + ', openssl-src ' + opensslSrc[1] : 'none') + ')');
+  t.check(/^ignore = \[/m.test(fs.readFileSync(
+    path.join(ROOT, 'rust', '.cargo', 'audit.toml'), 'utf8')),
+  'rust/.cargo/audit.toml, where a reviewed RustSec exception is recorded, ' +
+  'is there for the daily `cargo audit`');
+  // The audit is daily (dependency-windows.yml), never in the merge-gating
+  // `rust` job: an advisory published today must fail the check that
+  // watches for it, not every merge. The tool is the Dockerfile's `audit`
+  // stage since #2854 (from its prebuilt image when that is there), and
+  // the advisory database stays what `cargo audit` fetches when it runs.
+  const daily = fs.readFileSync(path.join(ROOT, '.github', 'workflows',
+                                          'dependency-windows.yml'), 'utf8');
+  t.check(/^ARG CARGO_AUDIT_VERSION=\d+\.\d+\.\d+$/m.test(dockerfile) &&
+          /^ARG CARGO_AUDIT_SHA256=[0-9a-f]{64}$/m.test(dockerfile) &&
+          /\/cargo-audit-\$\{CARGO_AUDIT_VERSION\}\.crate/
+            .test(dockerfile) &&
+          /^FROM \$\{STS_FETCH_XACML_PEP_AUDIT\} AS audit$/m
+            .test(dockerfile) &&
+          /file: xacml-pep\/Dockerfile\n\s+target: audit\n\s+tags: iya-sts-cargo-audit:scan\n/
+            .test(daily) &&
+          /-w \/src\/rust\n.*\n\s+iya-sts-cargo-audit:scan cargo audit$/m
+            .test(daily),
+          'the daily workflow audits rust/Cargo.lock with a pinned ' +
+          'cargo-audit, the Dockerfile\'s audit stage');
+  t.check(!/cargo audit/.test(fs.readFileSync(
+    path.join(ROOT, '.github', 'workflows', 'tests.yml'), 'utf8')),
+  'and no job of tests.yml, which gates the merge queue, runs it');
 
   // -------------------------------------------------------------------------
   // 2. THE TWO ENFORCEMENT IMPLEMENTATIONS AGREE — THROUGH ONE TABLE.
@@ -388,6 +442,56 @@ async function run(t) {
           'and one holding anything else is not — which is a comparison this ' +
           'service performs rather than a claim the PEP makes about itself');
 
+  // THE HOSTNAME A PEP REPORTS (#1760): stored lower-cased, kept by a
+  // heartbeat that does not carry it, dropped by a registration that does
+  // not, and junk refused with its code before anything is written.
+  const errorCodes = require('../common/error_codes');
+  const hostReg = registry.register({ name: 'pep-1', identity: identity.dn,
+    certificateSubject: identity.subject, authenticated: true,
+    notifyUrl: 'https://pep.example.com/notify', hostname: 'Xacml-Pep.' });
+  t.check(hostReg.ok, 'a registration carrying a hostname is accepted',
+          hostReg.why || '');
+  t.equal(registry.read('pep-1').hostname, 'xacml-pep',
+          'and the hostname is stored, lower-cased, its trailing dot gone');
+  registry.heartbeat('pep-1', { decisions: 1 });
+  t.equal(registry.read('pep-1').hostname, 'xacml-pep',
+          'a heartbeat without it keeps it');
+  registry.heartbeat('pep-1', { hostname: 'pep-host.internal' });
+  t.equal(registry.read('pep-1').hostname, 'pep-host.internal',
+          'a heartbeat carrying one replaces it');
+  const junk = ['10.0.0.1', '[::1]', '::1', 'a_b', 'a..b', '-a', '123',
+                '*.example', 'a b', 'a'.repeat(64) + '.test',
+                ('abc.'.repeat(64)) + 'x', 7, { x: 1 }, ['a']];
+  junk.forEach(function (bad) {
+    const viaHeartbeat = registry.heartbeat('pep-1', { hostname: bad,
+                                                       decisions: 99 });
+    const viaRegister = registry.register({ name: 'pep-1',
+      identity: identity.dn, authenticated: true, hostname: bad });
+    t.check(!viaHeartbeat.ok && viaHeartbeat
+      .status === HttpStatus.BAD_REQUEST &&
+            errorCodes.codeOf(viaHeartbeat) === 'STS-XACML-0261' &&
+            !viaRegister.ok &&
+            errorCodes.codeOf(viaRegister) === 'STS-XACML-0261',
+            'a reported hostname that is not a DNS name is refused with ' +
+            'STS-XACML-0261: ' + JSON.stringify(bad),
+            JSON.stringify({ heartbeat: viaHeartbeat.ok,
+                             register: viaRegister.ok }));
+  });
+  t.check(registry.read('pep-1').hostname === 'pep-host.internal' &&
+          registry.read('pep-1').decisions !== 99 &&
+          registry.read('pep-1').notifyUrl === 'https://pep.example.com/notify',
+          'and a refused one writes nothing: the row is as it was');
+  registry.register({ name: 'pep-1', identity: identity.dn,
+                      certificateSubject: identity.subject,
+                      authenticated: true,
+                      notifyUrl: 'https://pep.example.com/notify' });
+  t.equal(registry.read('pep-1').hostname, '',
+          'a registration without it (an older PEP, or a new process with ' +
+          'none) drops it');
+  t.check(!('xacmlpephostname' in directory.entries.get('pep-1')),
+          'and an entry that holds none is written without the attribute, ' +
+          'as an older service wrote it');
+
   // A HEARTBEAT DOES NOT CREATE A ROW.
   const orphan = registry.heartbeat('never-registered', { decisions: 1 });
   t.check(!orphan.ok, 'a heartbeat from something unregistered is refused',
@@ -396,6 +500,64 @@ async function run(t) {
           'and the refusal names the registration endpoint rather than ' +
           'leaving the caller to guess');
   t.equal(registry.all().length, 1, 'and created nothing');
+
+  // EVERY REFUSAL CARRIES THE STATUS IT IS ANSWERED WITH (#1830): register
+  // and heartbeat answer the registry's status, so each is asserted here,
+  // where each refusal can be reached.
+  t.check(orphan.status === HttpStatus.NOT_FOUND &&
+          errorCodes.codeOf(orphan) === 'STS-XACML-0021',
+          'a heartbeat from a PEP never registered is 404 (STS-XACML-0021)',
+          JSON.stringify(orphan));
+  const nameless = registry.register({ name: '   ', authenticated: false });
+  t.check(!nameless.ok && nameless.status === HttpStatus.BAD_REQUEST &&
+          errorCodes.codeOf(nameless) === 'STS-XACML-0019',
+          'a registration with no usable name is 400 (STS-XACML-0019)',
+          JSON.stringify(nameless));
+  registry.setDirectory(null);
+  const noDirRegister = registry.register({ name: 'pep-2' });
+  const noDirHeartbeat = registry.heartbeat('pep-1', { decisions: 1 });
+  registry.setDirectory(directory);
+  t.check(!noDirRegister.ok && noDirRegister
+    .status === HttpStatus.SERVICE_UNAVAILABLE &&
+          errorCodes.codeOf(noDirRegister) === 'STS-XACML-0026' &&
+          !noDirHeartbeat.ok && noDirHeartbeat
+            .status === HttpStatus.SERVICE_UNAVAILABLE &&
+          errorCodes.codeOf(noDirHeartbeat) === 'STS-XACML-0026',
+          'with no directory, register and heartbeat are 503 ' +
+          '(STS-XACML-0026): the fault is this service\'s, not the PEP\'s',
+          JSON.stringify({ register: noDirRegister,
+                           heartbeat: noDirHeartbeat }));
+  const full = Object.assign({}, directory, {
+    writePep: function () {
+      log.debug("Entering writePep(). Full.");
+      log.debug("Leaving writePep(). Full.");
+      return false;
+    }
+  });
+  registry.setDirectory(full);
+  const fullRegister = registry.register({ name: 'pep-2' });
+  // A DURABLE CHANGE, because only that writes the entry (#1882): a
+  // heartbeat that moves the counters alone writes no entry, so a full
+  // ou=peps cannot refuse it — `xacml_pep_heartbeat_writes.js` holds that.
+  const fullHeartbeat = registry.heartbeat('pep-1', { decisions: 1,
+                                                      version: 'full' });
+  const fullCounters = registry.heartbeat('pep-1', { decisions: 2 });
+  registry.setDirectory(directory);
+  t.check(!fullRegister.ok &&
+          fullRegister.status === HttpStatus.INSUFFICIENT_STORAGE &&
+          errorCodes.codeOf(fullRegister) === 'STS-XACML-0027' &&
+          !fullHeartbeat.ok &&
+          fullHeartbeat.status === HttpStatus.INSUFFICIENT_STORAGE &&
+          errorCodes.codeOf(fullHeartbeat) === 'STS-XACML-0027',
+          'when the directory refuses the write (ou=peps full), register ' +
+          'and a heartbeat that changes something durable are 507 ' +
+          '(STS-XACML-0027)',
+          JSON.stringify({ register: fullRegister,
+                           heartbeat: fullHeartbeat }));
+  t.check(fullCounters.ok && registry.read('pep-1').decisions === 2,
+          'and a heartbeat that moves only the counters is answered and ' +
+          'read, because it writes no entry (#1882)',
+          JSON.stringify(fullCounters));
 
   // A FAILED NUDGE IS RECORDED AND DOES NOT MOVE `lastSeen`. That distinction
   // is the whole value of the field: a nudge that failed is evidence the PEP
@@ -448,7 +610,7 @@ async function run(t) {
   config.setOverride('xacml.pepNotifyAllowHttp', false);
   config.setOverride('xacml.pepNotifyAllowedHosts', '');
   t.check(!!pepHttp.urlProblem('http://pep/notify'),
-          'plain http is refused while pepNotifyAllowHttp is off');
+          'plain http is refused');
   t.equal(pepHttp.urlProblem('https://pep.example.com/notify'), null,
           'and https with an empty allowlist is fine — empty means ANY, ' +
           'which is the default and the one deliberate looseness here');
@@ -463,9 +625,14 @@ async function run(t) {
           'while the allowed host is fine at ANY path — hosts rather than ' +
           'URLs, because a component legitimately moves its path and does ' +
           'not legitimately move to another host');
+  // RETIRED ON 2026-11-14: the setting is accepted and IGNORED. A nudge is
+  // https only, in every mode, so plain http stays refused with it on.
   config.setOverride('xacml.pepNotifyAllowHttp', true);
-  t.equal(pepHttp.urlProblem('http://allowed.example.com/notify'), null,
-          'and http is allowed once the setting says so');
+  t.check(!!pepHttp.urlProblem('http://allowed.example.com/notify') &&
+          pepHttp.urlVerdict('http://allowed.example.com/notify').errorCode ===
+            'STS-XACML-0259',
+          'and http stays refused with the retired pepNotifyAllowHttp on ' +
+          '(STS-XACML-0259)');
   t.check(!!pepHttp.urlProblem('ftp://allowed.example.com/notify'),
           'a scheme that is neither http nor https is refused whatever the ' +
           'settings say');

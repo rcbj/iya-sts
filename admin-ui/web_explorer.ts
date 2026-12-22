@@ -14,8 +14,8 @@
 // sent it as a Bearer token. The static console has no session to mint for
 // and a token issued to it is DPoP-bound, so nothing is embedded: the page
 // carries `data-console-fetch`, and `admin_api_explorer.js` sends every call
-// — the document included — through `window.stsConsoleFetch`, which the
-// runtime (`web_runtime.ts`) answers with its own token and a proof by its
+// — the document included — through that element's `stsConsoleFetch`, which
+// the runtime (`web_runtime.ts`) defines on it with its token and a proof by its
 // own key. That is the ticket's "the API explorer works while
 // `oauth2.accessTokenRequireDpop` is on, because it uses the console's DPoP
 // key".

@@ -103,6 +103,7 @@ import path = require('path');
 import express = require('express');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
+import HttpStatus = require('../common/http_status');
 const { log, PORT } = helpers;
 import config = require('../common/config');
 import mode = require('../common/mode');
@@ -115,8 +116,12 @@ import proxyProtocol = require('../common/proxy_protocol');
 import Http2Framing = require('../common/http2_framing');
 import Http2Express = require('../common/http2_express');
 import ConnectRefusal = require('../common/connect_refusal');
+import MethodRefusal = require('../common/method_refusal');
+import ResponseHandler = require('../common/response_handler');
 import ParserRefusal = require('../common/parser_refusal');
 import AlertClose = require('../tls/alert_close');
+import KeyExchange = require('../tls/key_exchange');
+import OcspStapling = require('../tls/ocsp_stapling');
 import audit = require('../common/audit');
 import websecurity = require('../common/websecurity');
 import oidcRp = require('../common/oidc_rp');
@@ -268,6 +273,42 @@ class DebuggerServer {
    *
    * @param instance - the installed instance
    */
+  /**
+   * A `Location` the API child answered, moved onto the debugger's own
+   * base when it names the child's ORIGIN — compared parsed, scheme, host
+   * and port (2026-11-20). It was a text prefix until then, which also
+   * rewrote `http://127.0.0.1:40001/x` for a child at
+   * `http://127.0.0.1:4000`, and `http://child.example.evil/` for one at
+   * `http://child.example`. A relative Location, one that does not parse
+   * or one naming anybody else goes through unchanged.
+   *
+   * @param value - the header's value
+   * @param childOrigin - the child's configured address (`uiUrl`)
+   * @param base - the debugger's own base, scheme and host
+   * @returns the value to send
+   */
+  static rewrittenLocation(value: any, childOrigin: string,
+                           base: string): any {
+    log.debug('Entering DebuggerServer.rewrittenLocation().');
+    let at: URL | null = null;
+    let child: URL | null = null;
+    try {
+      at = new URL(String(value));
+      child = childOrigin ? new URL(childOrigin) : null;
+    } catch (e) {
+      log.debug('Caught in DebuggerServer.rewrittenLocation(): ' +
+                ((e && (e as Error).message) || e));
+      at = null;
+    }
+    if (!at || !child || at.origin !== child.origin) {
+      log.debug('Leaving DebuggerServer.rewrittenLocation(). Unchanged.');
+      return value;
+    }
+    log.debug('Leaving DebuggerServer.rewrittenLocation(). Rewritten.');
+    return String(base).replace(/\/+$/, '') + at.pathname + at.search +
+      at.hash;
+  }
+
   static wire(instance: DebuggerServer): void {
     helpers.log.debug("Entering DebuggerServer.wire().");
     instance.registerRoutes(app);
@@ -451,7 +492,8 @@ class DebuggerServer {
       res.status(status).set('Cache-Control', 'no-store')
          .json({ error: error, error_description: why });
     } else {
-      this.sendPage(res, status, status === 403 ? 'Not permitted' : 'Refused',
+      this.sendPage(res, status, status === HttpStatus.FORBIDDEN ?
+                    'Not permitted' : 'Refused',
                     '<p>' + this.esc(why) + '</p><p><a class="btn" href="' +
                     this.esc(ACCOUNT_PATH) + '">Your debugger session</a></p>');
     }
@@ -489,7 +531,8 @@ class DebuggerServer {
     if (!answer.allowed) {
       log.debug("Leaving DebuggerServer.sessionVerdict(). Not an " +
                 "administrator.");
-      return { ok: false, status: 403, code: answer.code || 'STS-DBG-0009',
+      return { ok: false, status: HttpStatus.FORBIDDEN, code: answer.code ||
+        'STS-DBG-0009',
                error: 'access_denied', why: answer.why + '.' };
     }
     log.debug("Leaving DebuggerServer.sessionVerdict(). Allowed.");
@@ -600,33 +643,105 @@ class DebuggerServer {
    * Hop-by-hop headers and cookies are not forwarded — `Authorization` and
    * `DPoP` are, untouched, because they are the debugger's own (#1717); the
    * body is bounded by `debugger.maxRequestBytes` and the call by
-   * `debugger.proxyTimeoutS`. A child that is not ready is answered 502.
+   * `debugger.proxyTimeoutS`. A child ON ITS WAY — starting, replaced for
+   * a new trust anchor, due to restart — is waited for within that same
+   * bound, and answered 503 with Retry-After if it does not come; one that
+   * is not coming (given up, stopped) is answered 502.
    * @param req - the express request
    * @param res - the express response
    */
   forward(req, res) {
-    const { log, apiProcess, config, http, errorCodes } = this.deps;
+    const { log, apiProcess, config, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering DebuggerServer.forward(). " + req.method + " " +
               req.originalUrl);
     this.checkAnchor();
-    if (!apiProcess.ready()) {
+    const budgetMs = Number(config.value('debugger.proxyTimeoutS')) * 1000;
+    if (apiProcess.ready()) {
+      this.relay(req, res, budgetMs);
+      log.debug("Leaving DebuggerServer.forward(). Relayed.");
+      return;
+    }
+    if (!apiProcess.transient()) {
       const status = apiProcess.status();
-      this.refuse(req, res, 502, 'STS-DBG-0010', 'api_unavailable',
+      this.refuse(req, res, HttpStatus.BAD_GATEWAY, 'STS-DBG-0010',
+                  'api_unavailable',
                   'The debugger api is ' + status.state + '. ' +
                   (status.lastError ? 'Last failure: ' + status.lastError :
                    ''));
-      log.debug("Leaving DebuggerServer.forward(). Not ready.");
+      log.debug("Leaving DebuggerServer.forward(). Not running.");
       return;
     }
+    // A CHILD ON ITS WAY IS WAITED FOR, NOT ANSWERED 502 (CI run #510). Its
+    // first run of tests/protocol/sts_debugger_signin.js signed in, and the
+    // first /api call after it found the child being replaced — the anchor
+    // check had noticed, on that very call, a Root rebuilt sixteen minutes
+    // earlier — and was answered 502 while the successor was half a second
+    // from listening. The wait comes out of the call's own
+    // `debugger.proxyTimeoutS`; the request body is not read until the call
+    // is relayed, so nothing is lost while it waits.
+    const started = Date.now();
+    log.info('debugger: ' + req.method + ' ' +
+             audit.loggedPath(String(req.originalUrl || '')) + ' waits ' +
+             'for the api process, which is ' + apiProcess.status().state +
+             '.');
+    apiProcess.whenListening(budgetMs).then(function (ok) {
+      if (res.headersSent || res.writableEnded) {
+        log.debug("DebuggerServer.forward(): the caller went while waiting.");
+        return;
+      }
+      if (ok) {
+        self.relay(req, res, Math.max(1, budgetMs - (Date.now() - started)));
+        return;
+      }
+      if (apiProcess.transient()) {
+        // Still on its way at the end of the call's own bound: a handled 503
+        // that says when to ask again.
+        res.set('Retry-After', String(apiProcess.retryAfterS()));
+        self.refuse(req, res, 503, 'STS-DBG-0034', 'api_unavailable',
+                    'The debugger api is ' + apiProcess.status().state +
+                    ' and did not report listening within ' +
+                    Math.round(budgetMs / 1000) + 's ' +
+                    '(debugger.proxyTimeoutS). Try again shortly.');
+        return;
+      }
+      const status = apiProcess.status();
+      self.refuse(req, res, 502, 'STS-DBG-0010', 'api_unavailable',
+                  'The debugger api is ' + status.state + '. ' +
+                  (status.lastError ? 'Last failure: ' + status.lastError :
+                   ''));
+    }, function (err) {
+      log.error(errorCodes.tag('STS-DBG-0011') + 'debugger: waiting for the ' +
+                'api process failed: ' + ((err && err.message) || err));
+      if (!res.headersSent) {
+        self.refuse(req, res, 502, 'STS-DBG-0011', 'api_unavailable',
+                    'The debugger api did not answer.');
+      }
+    });
+    log.debug("Leaving DebuggerServer.forward(). Waiting for the api.");
+  }
+
+  /**
+   * Relays one `/api` call to a ready api child; `forward()`'s second half.
+   *
+   * @param req - the express request
+   * @param res - the express response
+   * @param timeoutMs - what is left of the call's `debugger.proxyTimeoutS`
+   */
+  relay(req, res, timeoutMs) {
+    const { log, apiProcess, config, http, errorCodes } = this.deps;
+    const self = this;
+    log.debug("Entering DebuggerServer.relay(). " + req.method + " " +
+              req.originalUrl);
     const max = Number(config.value('debugger.maxRequestBytes'));
     const declared = Number(req.headers['content-length'] || 0);
     if (declared > max) {
-      this.refuse(req, res, 413, 'STS-DBG-0012', 'request_too_large',
+      this.refuse(req, res, HttpStatus.CONTENT_TOO_LARGE, 'STS-DBG-0012',
+                  'request_too_large',
                   'That request body is ' + declared +
                   ' bytes and the debugger ' +
                   'forwards at most ' + max + ' (debugger.maxRequestBytes).');
-      log.debug("Leaving DebuggerServer.forward(). Too large.");
+      log.debug("Leaving DebuggerServer.relay(). Too large.");
       return;
     }
     // THE HOST IS THE AUTHORITY (#407; RFC 9113 section 8.3.1), asked again
@@ -634,10 +749,11 @@ class DebuggerServer {
     // process believes the `host` this one forwards.
     const asked = Object.assign({}, req.headers);
     if (Http2Express.hostProblem(asked)) {
-      this.refuse(req, res, 400, 'STS-HTTP-0024', 'invalid_request',
+      this.refuse(req, res, HttpStatus.BAD_REQUEST, 'STS-HTTP-0024',
+                  'invalid_request',
                   'The request\'s :authority and Host name different hosts ' +
                   '(RFC 9113 section 8.3.1).');
-      log.debug("Leaving DebuggerServer.forward(). Host mismatch.");
+      log.debug("Leaving DebuggerServer.relay(). Host mismatch.");
       return;
     }
     const original = String(req.originalUrl || '/');
@@ -682,18 +798,17 @@ class DebuggerServer {
           return;
         }
         let value = answer.headers[name];
-        if (lower === 'location' && childOrigin &&
-            String(value).indexOf(childOrigin) === 0) {
-          value = base + String(value).slice(childOrigin.length);
+        if (lower === 'location') {
+          value = DebuggerServer.rewrittenLocation(value, childOrigin, base);
         }
         out[name] = value;
       });
-      res.writeHead(answer.statusCode || 502, out);
+      res.writeHead(answer.statusCode || HttpStatus.BAD_GATEWAY, out);
       answer.pipe(res);
     });
-    const timeoutMs = Number(config.value('debugger.proxyTimeoutS')) * 1000;
+    const boundS = Number(config.value('debugger.proxyTimeoutS'));
     upstream.setTimeout(timeoutMs, function () {
-      upstream.destroy(new Error('timed out after ' + (timeoutMs / 1000) +
+      upstream.destroy(new Error('timed out after ' + boundS +
                                  's (debugger.proxyTimeoutS)'));
     });
     upstream.on('error', function (err) {
@@ -724,7 +839,7 @@ class DebuggerServer {
       }
     });
     req.pipe(upstream);
-    log.debug("Leaving DebuggerServer.forward().");
+    log.debug("Leaving DebuggerServer.relay().");
   }
 
   /**
@@ -772,7 +887,7 @@ class DebuggerServer {
    *   port
    */
   listen() {
-    const { log, mode, config, fs, path, apiProcess, errorCodes, https,
+    const { log, mode, config, fs, path, apiProcess, errorCodes,
             tlsServer, http, proxyProtocol, helpers } = this.deps;
     log.debug("Entering DebuggerServer.listen().");
     if (!mode.embedsProtocolDebugger()) {
@@ -835,6 +950,31 @@ class DebuggerServer {
       // does, with revocation, and `app`'s first middleware waits (#1360).
       tlsServer.holdConnectionsOn(server, 'the protocol debugger (' + port +
                                           ')');
+      // Its certificate's OCSP status stapled, as on the main port (#2254,
+      // tls/ocsp_stapling.ts).
+      OcspStapling.install(server, 'debugger',
+                           'the protocol debugger (' + port + ')');
+      // The key exchange each handshake negotiated, counted (#2220).
+      KeyExchange.install(server, 'debugger',
+                          'the protocol debugger (' + port + ')');
+      // THE API CHILD IS REPLACED WHEN THE LISTENER CERTIFICATE IS, not on the
+      // next /api call that happens to look (CI run #510): a Root rebuilt at
+      // 02:19 was noticed at 02:35, by the call that was then kept waiting
+      // for the successor. `checkAnchor()` stays on the forward as well, for
+      // a change no observer reports. The observer list is `tls_server.js`'s
+      // own, and fires in the process holding the sockets — this one.
+      // Once per process: a test that listens again must not stack them.
+      if (!anchorObserved &&
+          typeof tlsServer.onServerCertificateChange === 'function') {
+        anchorObserved = true;
+        const self = this;
+        tlsServer.onServerCertificateChange(function () {
+          log.debug("DebuggerServer.listen(): the listener certificate " +
+                    "changed; asking whether the api's anchor did.");
+          anchorCheckedAt = 0;
+          self.checkAnchor();
+        });
+      }
       // NO shared session-ticket key (tls/session_tickets.ts): this
       // listener asks for a client certificate, and a session resumed on
       // another node has no remembered chain there — server.js says why.
@@ -962,6 +1102,8 @@ class DebuggerServer {
     // An HTTP parser reads past a socket's pause, so a request waits here for
     // what `holdConnectionsOn()` is still asking of its certificate (#1360).
     app.use(function settledCertificate(req, res, next) {
+      // The listener's own app, so the shared app's bind does not cover it.
+      ResponseHandler.bind(req, res);
       require('../tls/tls_server').settledRequest(req).then(function () {
         next();
       }, next);
@@ -1024,7 +1166,7 @@ class DebuggerServer {
           log.debug("Leaving GET " + CALLBACK_PATH + ". Refused.");
           return;
         }
-        res.redirect(303, answer.returnTo || '/');
+        res.redirect(HttpStatus.SEE_OTHER, answer.returnTo || '/');
         log.debug("Leaving GET " + CALLBACK_PATH + ". Signed in.");
       }).catch(function (e) {
         log.error(errorCodes.tag('STS-DBG-0018') + 'debugger: the sign-in ' +
@@ -1040,7 +1182,8 @@ class DebuggerServer {
     app.get('/callback', function (req, res) {
       log.debug("Entering GET /callback.");
       const query = String(req.originalUrl || '').split('?')[1] || '';
-      res.redirect(303, self.landingTarget(req) + (query ? '?' + query : ''));
+      res.redirect(HttpStatus.SEE_OTHER, self.landingTarget(req) + (query ?
+        '?' + query : ''));
       log.debug("Leaving GET /callback.");
     });
 
@@ -1052,7 +1195,7 @@ class DebuggerServer {
       const fragment = Object.keys(body).map(function (key) {
         return encodeURIComponent(key) + '=' + encodeURIComponent(body[key]);
       }).join('&');
-      res.redirect(303,
+      res.redirect(HttpStatus.SEE_OTHER,
                    self.landingTarget(req) + (fragment ? '#' + fragment : ''));
       log.debug("Leaving POST /callback.");
     });
@@ -1119,7 +1262,7 @@ class DebuggerServer {
         errorCodes.mark(res, verdict.code);
         if (self.wantsJson(req)) {
           // error-code: none — marked two lines up with the verdict's code.
-          res.status(403).set('Cache-Control', 'no-store')
+          res.status(HttpStatus.FORBIDDEN).set('Cache-Control', 'no-store')
              .json({ error: 'access_denied', error_description: verdict.why });
         } else {
           // error-code: none — marked above with verdict.code.
@@ -1229,7 +1372,8 @@ class DebuggerServer {
       log.debug("Entering GET /tls/server-certificate.");
       if (!config.value('global.https')) {
         errorCodes.mark(res, 'STS-DBG-0019');
-        res.status(404).json({ error: 'This listener is not serving TLS, so ' +
+        res.status(HttpStatus.NOT_FOUND).json({ error:
+                                              'This listener is not serving TLS, so ' +
                                       'it has no certificate to publish.',
                                code: 'ENOTLS' });
         log.debug("Leaving GET /tls/server-certificate. Plain.");
@@ -1244,11 +1388,18 @@ class DebuggerServer {
 
     app.use(API_PREFIX, this.forward.bind(this));
 
+    // Before the static fall-through. That handler answers any other
+    // method itself and does not call next(), so a refusal installed
+    // after it would never run. A path no route matches still reaches
+    // it: GET and HEAD of a file, or its own 405 for the rest.
+    MethodRefusal.install(app);
+
     app.use(function staticSite(req, res) {
       log.debug("Entering staticSite(). " + req.path);
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         errorCodes.mark(res, 'STS-DBG-0022');
-        res.status(405).set('Allow', 'GET, HEAD').type('text/plain')
+        res.status(HttpStatus.METHOD_NOT_ALLOWED).set('Allow', 'GET, HEAD')
+          .type('text/plain')
            .send('The debugger\'s pages are read with GET.\n');
         log.debug("Leaving staticSite(). Method.");
         return;
@@ -1277,7 +1428,8 @@ class DebuggerServer {
       }
       if (!stat || !stat.isFile()) {
         errorCodes.mark(res, 'STS-DBG-0019');
-        res.status(404).type('text/plain').set('Cache-Control', 'no-store')
+        res.status(HttpStatus.NOT_FOUND).type('text/plain').set('Cache-Control',
+          'no-store')
            .send('The debugger has no page at ' + req.path + '.\n');
         log.debug("Leaving staticSite(). Not found.");
         return;
@@ -1347,14 +1499,18 @@ const app = Http2Express.adapt(express());
 // moved. `serverCertificate()` verifies the chain it answers about, so asking
 // on every call would put that work on the hot path for a change an operator
 // makes a few times in a deployment's life.
-const ANCHOR_CHECK_MS = 5000;
+import DebuggerProperties = require('./properties');
+const ANCHOR_CHECK_MS = DebuggerProperties.ANCHOR_CHECK_MS;
 let anchorCheckedAt = 0;
+// Whether listen() has asked `tls_server.js` to say when the listener
+// certificate changes (CI run #510).
+let anchorObserved = false;
 
 // ---------------------------------------------------------------------------
 // THE STATIC SITE.
 // ---------------------------------------------------------------------------
 const substitutedCache = new Map();
-const SUBSTITUTED_CACHE_MAX = 400;
+const SUBSTITUTED_CACHE_MAX = DebuggerProperties.SUBSTITUTED_CACHE_MAX;
 
 // Described to `/admin/caches` (#74, rule 3ap). An entry is current while the
 // file on disk still has the modification time it was read at; an older

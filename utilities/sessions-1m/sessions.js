@@ -18,11 +18,17 @@
 // behind, and they never pass the person set-passwords.js has reached.
 "use strict";
 
-const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { DatabaseSync } = require("node:sqlite");
 const c = require("./common");
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, FOUND: 302, BAD_REQUEST: 400, UNAUTHORIZED: 401,
+  TOO_MANY_REQUESTS: 429, BAD_GATEWAY: 502, SERVICE_UNAVAILABLE: 503,
+  GATEWAY_TIMEOUT: 504 };
 
 const env = process.env;
 const COUNT = c.cfg.COUNT;
@@ -230,7 +236,9 @@ async function http(url, opts, jar) {
     err.outage = true;
     throw err;
   }
-  if (res.status === 502 || res.status === 503 || res.status === 504) {
+  if (res.status === HttpStatus.BAD_GATEWAY || res
+    .status === HttpStatus.SERVICE_UNAVAILABLE || res
+      .status === HttpStatus.GATEWAY_TIMEOUT) {
     const text = await res.text().catch(() => "");
     const err = new FlowError("unavailable", res.status + " " +
                               text.slice(0, 160));
@@ -250,6 +258,22 @@ class FlowError extends Error {
     super(reason + (detail ? ": " + detail : ""));
     this.reason = reason;
   }
+}
+
+// Whether a Location is the registered redirect URI: parsed, its origin
+// and path equal, any query after. A text prefix would take
+// `https://rp.example/cbx` or `https://rp.example/cb.other.test/` for
+// `https://rp.example/cb`.
+function atRedirect(loc, redirectUri) {
+  let at = null;
+  try {
+    at = new URL(String(loc));
+  } catch (e) {
+    c.log("not a redirect URI (" + ((e && e.message) || e) + ")");
+    return false;
+  }
+  const want = new URL(String(redirectUri));
+  return at.origin === want.origin && at.pathname === want.pathname;
 }
 
 function dueFromTtl(now, ttlS) {
@@ -298,7 +322,7 @@ async function signIn(n) {
   let loc = res.headers.get("location") || "";
   await res.arrayBuffer().catch(() => null);
   const m = /[?&]authn=([^&]+)/.exec(loc);
-  if (res.status !== 302 || !m) {
+  if (res.status !== HttpStatus.FOUND || !m) {
     throw new FlowError("authorize", res.status + " " + loc.slice(0, 120));
   }
   const id = decodeURIComponent(m[1]);
@@ -307,7 +331,7 @@ async function signIn(n) {
                    encodeURIComponent(id),
                    { headers: { accept: "application/json" } }, jar);
   const pending = await res.json().catch(() => ({}));
-  if (res.status !== 200 || !pending.csrf) {
+  if (res.status !== HttpStatus.OK || !pending.csrf) {
     throw new FlowError("pending", String(res.status));
   }
 
@@ -320,8 +344,11 @@ async function signIn(n) {
     body: JSON.stringify({ username: c.uidOf(n), password: PASSWORD })
   }, jar);
   const answer = await res.json().catch(() => ({}));
-  if (res.status === 429) throw new FlowError("rate-limited");
-  if (res.status !== 200 || answer.next !== "redirect" || !answer.location) {
+  if (res.status === HttpStatus.TOO_MANY_REQUESTS) {
+    throw new FlowError("rate-limited");
+  }
+  if (res.status !== HttpStatus.OK || answer.next !== "redirect" || !answer
+    .location) {
     throw new FlowError("password",
       res.status + " next=" + (answer.next || "") + " " +
       String(answer.message || answer.error || "").slice(0, 160));
@@ -330,7 +357,7 @@ async function signIn(n) {
   res = await http(absolute(answer.location), {}, jar);
   loc = res.headers.get("location") || "";
   await res.arrayBuffer().catch(() => null);
-  if (res.status !== 302 || !loc.startsWith(c.cfg.REDIRECT_URI)) {
+  if (res.status !== HttpStatus.FOUND || !atRedirect(loc, c.cfg.REDIRECT_URI)) {
     throw new FlowError("code", res.status + " " + loc.slice(0, 160));
   }
   const back = new URL(loc).searchParams;
@@ -351,7 +378,7 @@ async function signIn(n) {
       code_verifier: verifier }).toString()
   });
   const tok = await res.json().catch(() => ({}));
-  if (res.status !== 200 || !tok.access_token) {
+  if (res.status !== HttpStatus.OK || !tok.access_token) {
     throw new FlowError("token", res.status + " " + (tok.error || "") + " " +
                         String(tok.error_description || "").slice(0, 160));
   }
@@ -372,8 +399,9 @@ async function refresh(n) {
       refresh_token: row.refresh_token }).toString()
   });
   const tok = await res.json().catch(() => ({}));
-  if (res.status !== 200 || !tok.access_token) {
-    const fatal = res.status === 400 || res.status === 401;
+  if (res.status !== HttpStatus.OK || !tok.access_token) {
+    const fatal = res.status === HttpStatus.BAD_REQUEST || res
+      .status === HttpStatus.UNAUTHORIZED;
     const e = new FlowError(fatal ? "refresh-refused" : "refresh",
       res.status + " " + (tok.error || "") + " " +
       String(tok.error_description || "").slice(0, 160));
@@ -530,7 +558,8 @@ async function doLogin(n) {
 // People whose first sign-in failed, tried again a minute later (in order,
 // at most five a second), not after the cursor is through everybody.
 const retryLater = [];
-const RETRY_AFTER_MS = 60000;
+const UtilitiesProperties = require("../properties");
+const RETRY_AFTER_MS = UtilitiesProperties.RETRY_AFTER_MS;
 // First sign-ins refused this run, per person; see the catch in login().
 const attempts = {};
 const MAX_LOGIN_ATTEMPTS = Math.max(1,
@@ -757,6 +786,6 @@ async function main() {
 
 main().catch((e) => {
   c.log("sessions FAILED: " + (e && e.stack || e));
-  try { commit(); } catch (x) { /* closing */ }
+  try { commit(); } catch { /* closing */ }
   process.exit(1);
 });

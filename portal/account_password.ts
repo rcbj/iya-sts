@@ -34,7 +34,6 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import credentials = require('../common/credentials');
-import validation = require('../common/validation');
 import ModelZod = require('../common/model_zod');
 
 type Json = any;
@@ -43,8 +42,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
 
 // The three fields, each optional here because the handler says which one
 // is missing in a sentence rather than as a schema refusal.
@@ -170,7 +167,9 @@ class AccountPassword {
              : 'Give a new password.', { view: view });
     }
     await this.deps.breachedPasswords().screen(next);
-    const set = credentials.setPassword(username, next);
+    // The person's own choice (#2236): what is derived from it says so.
+    const set = credentials.setPassword(username, next,
+                                        { initiatingEntity: 'user' });
     if (!set.ok) {
       log.debug("Leaving AccountPassword.change(). Refused by the policy.");
       return ctx.refuse(res, 400, ctx.errorCodes.codeOf(set) ||

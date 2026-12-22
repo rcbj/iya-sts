@@ -61,6 +61,7 @@ import DomainMap = require('../common/domain_map');
 import stores = require('./stores');
 import Catalog = require('./catalog');
 import Limits = require('./limits');
+import Holdings = require('./holdings');
 import Rows = require('./rows');
 import executor = require('./executor');
 // The passkey history source's projection (#1109): a library in a file of
@@ -69,11 +70,13 @@ import PasskeyHistoryRows = require('./passkey_history');
 // The passkey ceremony source's projection (#1107): a library in a file
 // of its own, which reaches the ceremony module lazily.
 import PasskeyCeremonyRows = require('./passkey_ceremonies');
+import HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'sts-report-sources' });
 
-const PAGE = 150;
-const STAMP_MS = 60000;
+import ReportProperties = require('./properties');
+const PAGE = ReportProperties.PAGE;
+const STAMP_MS = ReportProperties.STAMP_MS;
 const FENCE_GONE = 'STS-REPORT-0025';
 
 let reportReader: ((plan: any, take: (row: any) => boolean,
@@ -88,9 +91,9 @@ let reportDirectory: any = null;
 // shortest substring the trigram index is asked, how many rows a substring
 // or a mail lookup is asked for — an answer that fills it is not whole, and
 // the read falls back — and the one refusal this file adds.
-const INDEX_LOOKUP_CAP = 16;
-const NEEDLE_MIN = 3;
-const CANDIDATE_CAP = 1000;
+const INDEX_LOOKUP_CAP = ReportProperties.INDEX_LOOKUP_CAP;
+const NEEDLE_MIN = ReportProperties.NEEDLE_MIN;
+const CANDIDATE_CAP = ReportProperties.CANDIDATE_CAP;
 const UNBOUNDED_FILTER = 'STS-REPORT-0036';
 const TOO_MANY_HOLDERS = 'STS-REPORT-0039';
 
@@ -399,27 +402,6 @@ function reportDetail(job: any): any {
     fields: job.fields || [],
     job: job.id
   };
-}
-
-function reportAttr(entry: any, name: string): string {
-  log.debug("Entering reportAttr().");
-  const attrs = (entry && entry.attributes) || {};
-  const lower = name.toLowerCase();
-  const keys = Object.keys(attrs);
-  let found: any = null;
-  for (let i = 0; i < keys.length; i++) {
-    if (keys[i].toLowerCase() === lower) {
-      found = attrs[keys[i]];
-    }
-  }
-  let text = '';
-  if (Array.isArray(found)) {
-    text = found.length ? String(found[0]) : '';
-  } else if (found != null) {
-    text = String(found);
-  }
-  log.debug("Leaving reportAttr().");
-  return text;
 }
 
 function reportAttrList(entry: any, name: string): string[] {
@@ -1175,17 +1157,15 @@ async function reportCandidates(lookups: Lookup[], ldap: any,
 // The names of the groups that LIST this person, from the directory's own
 // group index (`groupsOfUser()`, what every token's groups claim reads)
 // rather than from a pass over every group: a candidate's row needs its
-// groups, not the realm's. A group the person only claims through their
-// own `memberOf` is left out, as the walk's index leaves it out.
+// groups, not the realm's. Every row it answers is a membership: since
+// #1622 a person's own `memberOf` is never believed there.
 function reportGroupNamesOf(ldap: any, username: string): string[] {
   log.debug("Entering reportGroupNamesOf().");
   const names: string[] = [];
   if (username && typeof ldap.groupsOfUser === 'function') {
     const answer = ldap.groupsOfUser(username) || {};
     (answer.groups || []).forEach(function (group: any): void {
-      const listed = Array.isArray(group.via) ? group.via.length > 0 :
-        !group.viaMemberOf;
-      if (listed && group.cn && names.indexOf(group.cn) < 0) {
+      if (group.cn && names.indexOf(group.cn) < 0) {
         names.push(group.cn);
       }
     });
@@ -1225,7 +1205,7 @@ function reportUnboundedFilter(catalog: any, sourceId?: string): any {
   };
 }
 
-function reportTooManyCandidates(catalog: any): any {
+function reportTooManyCandidates(_catalog: any): any {
   log.debug("Entering reportTooManyCandidates().");
   log.warn(errorCodes.tag('STS-REPORT-0041') +
     'report: an indexed filter matched more people than one read may take ' +
@@ -1547,10 +1527,13 @@ function reportNameForSubject(subject: string): string {
 
 // A wallet key's algorithm and lane (#1021): from the name the passkey
 // report gives a key, or from a DID that spells its key (did:jwk, did:key).
+// The lane field is one enumeration with a passkey's, whose person's own
+// lane is `primary` since #2444 (`classical` until then), so a classical
+// wallet key says `primary` too.
 function reportKeyLane(algorithm: string): string {
   log.debug("Entering reportKeyLane().");
   const lane = !algorithm ? '' :
-    (/ML-DSA|SLH-DSA|ML-KEM/i.test(algorithm) ? 'pqc' : 'classical');
+    (/ML-DSA|SLH-DSA|ML-KEM/i.test(algorithm) ? 'pqc' : 'primary');
   log.debug("Leaving reportKeyLane(). " + lane);
   return lane;
 }
@@ -1600,15 +1583,22 @@ function reportCertKeyAlg(pem: string): string {
     const details: any = key.asymmetricKeyDetails || {};
     const curves: Record<string, string> = { prime256v1: 'P-256',
       secp384r1: 'P-384', secp521r1: 'P-521', secp256k1: 'secp256k1' };
-    if (type === 'rsa' || type === 'rsa-pss') {
-      name = 'RSA-' + String(details.modulusLength || '');
-    } else if (type === 'ec') {
-      name = curves[String(details.namedCurve)] ||
-        String(details.namedCurve || 'EC');
-    } else if (type === 'ed25519' || type === 'ed448') {
-      name = type === 'ed25519' ? 'Ed25519' : 'Ed448';
-    } else {
-      name = type.toUpperCase();
+    switch (type) {
+      case 'rsa':
+      case 'rsa-pss':
+        name = 'RSA-' + String(details.modulusLength || '');
+        break;
+      case 'ec':
+        name = curves[String(details.namedCurve)] ||
+          String(details.namedCurve || 'EC');
+        break;
+      case 'ed25519':
+      case 'ed448':
+        name = type === 'ed25519' ? 'Ed25519' : 'Ed448';
+        break;
+      default:
+        name = type.toUpperCase();
+        break;
     }
   } catch (e) {
     // Not a certificate this runtime can read (a composite key, say): the
@@ -1635,7 +1625,7 @@ function reportCertIssuedAt(pem: string): string | null {
   log.debug("Leaving reportCertIssuedAt().");
   return out;
 }
-const GROUP_MEMBERS_MAX = 50000;
+const GROUP_MEMBERS_MAX = ReportProperties.GROUP_MEMBERS_MAX;
 
 function reportParsedValues(values: string[]): any[] {
   log.debug("Entering reportParsedValues().");
@@ -2170,8 +2160,8 @@ async function reportReadCredentialHolders(rows: any, control: any):
       boolean {
     return wantedIds.indexOf(m.id) >= 0;
   }) : MECHANISM_TABLE;
-  // THE PASSWORD'S CENSUS IS ITS COUNTER (#1040). `docs/reporting.md` said
-  // since #1019 that a count by mechanism reads the password's count from
+  // THE PASSWORD'S CENSUS IS ITS COUNTER (#1040). `docs/v1.2.x/reporting.md`
+  // said since #1019 that a count by mechanism reads the password's count from
   // the realm's counter, and nothing did: on 8081 `count` of `mechanism
   // equals password` counted a million holders against the cap and was
   // refused. A count grouped by mechanism alone, filtered on nothing but
@@ -2902,11 +2892,13 @@ function reportPostLogin(): any {
  * @returns the catalog row
  */
 function reportPostLoginRow(entry: any, postLogin: any,
-                            profileOf: (username: string) => any): any {
+                            profileOf: (username: string,
+                                        activity: string) => any): any {
   log.debug("Entering reportPostLoginRow().");
   const row = entry && entry.row ? entry.row : {};
   const recorded = typeof row.profile === 'string' && row.profile !== '';
-  const profile = recorded ? null : profileOf(String(entry.username));
+  const profile = recorded ? null : profileOf(String(entry.username),
+                                              String(entry.activity || ''));
   const grace = postLogin.graceOf(row, profile ? profile.graceDays : 0);
   const done = Number(row.doneAt) > 0;
   const progress = done ? 'done'
@@ -2945,25 +2937,34 @@ async function reportReadPostLogin(rows: any, control: any): Promise<void> {
   const postLogin = reportPostLogin();
   const policy = require('../common/post_login_policy');
   const profiles = new Map<string, any>();
-  const profileOf = function (username: string): any {
-    if (!profiles.has(username)) {
+  // THE ALLOTTED TIME IS THE ROW'S ACTIVITY'S (#2009 P4): each activity has
+  // its own block of rows, so a mail-encryption row with no stamp counts its
+  // deadline from `mailGraceDays`, not the passkey migration's `graceDays`.
+  // The profile is read once a person; the timing once a person and
+  // activity.
+  const profileOf = function (username: string, activity: string): any {
+    const key = username + '|' + activity;
+    if (!profiles.has(key)) {
       let found: any = { name: '', graceDays: 0 };
       try {
         // THE PERSON'S GROUPS ALONE (#1239): a progress row belongs to no
         // sign-in, so no application's profile is a candidate; the profile
         // that applied at the ask is the row's own stamp (`profile`).
         const rules = policy.forPerson(username);
+        const timing = typeof postLogin.timingOf === 'function'
+          ? postLogin.timingOf(activity, rules)
+          : { graceDays: Number(rules.graceDays) || 0 };
         found = { name: String(rules.name || ''),
-                  graceDays: Number(rules.graceDays) || 0 };
+                  graceDays: Number(timing.graceDays) || 0 };
       } catch (e) {
         // A profile that cannot be read leaves the column empty and the
         // allotted time unknown; the row is still reported.
         log.debug("Caught in reportReadPostLogin(): " +
                   ((e && e.message) || e));
       }
-      profiles.set(username, found);
+      profiles.set(key, found);
     }
-    return profiles.get(username);
+    return profiles.get(key);
   };
   let offered = 0;
   await postLogin.eachProgressAsync(function (entry: any): boolean {
@@ -2998,34 +2999,49 @@ async function reportReadSource(plan: any, rows: any, control: any):
     Promise<void> {
   log.debug("Entering reportReadSource().");
   const source = plan.source;
-  if (source === 'users') {
-    await reportReadUsers(rows, control);
-  } else if (source === 'groups') {
-    await reportReadGroups(rows, control);
-  } else if (source === 'applications') {
-    await reportReadApplications(rows, control);
-  } else if (source === 'federation') {
-    await reportReadFederation(rows, control);
-  } else if (source === 'authMechanisms') {
-    await reportReadMechanisms(rows, control);
-  } else if (source === 'auditEvents') {
-    await reportReadAudit(rows, control);
-  } else if (source === 'authActivity') {
-    await reportReadActivity(rows, control);
-  } else if (source === 'serviceMetrics') {
-    await reportReadMetrics(rows, control);
-  } else if (source === 'reportJobs') {
-    await reportReadJobRows(rows, control);
-  } else if (source === 'attributeSources') {
-    await reportReadAttributeSources(rows, control);
-  } else if (source === 'credentialHolders') {
-    await reportReadCredentialHolders(rows, control);
-  } else if (source === 'postLoginProgress') {
-    await reportReadPostLogin(rows, control);
-  } else if (source === 'passkeyHistory') {
-    await reportReadPasskeyHistory(rows, control);
-  } else if (source === 'passkeyCeremonies') {
-    await reportReadPasskeyCeremonies(rows, control);
+  switch (source) {
+    case 'users':
+      await reportReadUsers(rows, control);
+      break;
+    case 'groups':
+      await reportReadGroups(rows, control);
+      break;
+    case 'applications':
+      await reportReadApplications(rows, control);
+      break;
+    case 'federation':
+      await reportReadFederation(rows, control);
+      break;
+    case 'authMechanisms':
+      await reportReadMechanisms(rows, control);
+      break;
+    case 'auditEvents':
+      await reportReadAudit(rows, control);
+      break;
+    case 'authActivity':
+      await reportReadActivity(rows, control);
+      break;
+    case 'serviceMetrics':
+      await reportReadMetrics(rows, control);
+      break;
+    case 'reportJobs':
+      await reportReadJobRows(rows, control);
+      break;
+    case 'attributeSources':
+      await reportReadAttributeSources(rows, control);
+      break;
+    case 'credentialHolders':
+      await reportReadCredentialHolders(rows, control);
+      break;
+    case 'postLoginProgress':
+      await reportReadPostLogin(rows, control);
+      break;
+    case 'passkeyHistory':
+      await reportReadPasskeyHistory(rows, control);
+      break;
+    case 'passkeyCeremonies':
+      await reportReadPasskeyCeremonies(rows, control);
+      break;
   }
   log.debug("Leaving reportReadSource().");
 }
@@ -3180,10 +3196,11 @@ async function reportReadAuthzen(plan: any, given: Record<string, string>,
   }
   const answer = authzen.runSearch(kind, body, { name: owner },
     { checkScope: false, application: 'sts-report', where: 'report' });
-  if (!answer || answer.status !== 200) {
+  if (!answer || answer.status !== HttpStatus.OK) {
     const code = String((answer && answer.code) || 'STS-REPORT-0055');
     log.debug("Leaving reportReadAuthzen(). Refused " + code);
-    return refused(code, answer && answer.status === 501 ? 'unavailable'
+    return refused(code, answer && answer
+      .status === HttpStatus.NOT_IMPLEMENTED ? 'unavailable'
       : 'invalid_query', String((answer && answer.error &&
       answer.error.message) || 'The AuthZEN search was refused.'));
   }
@@ -3324,7 +3341,7 @@ function reportNotice(job: any, username: string): any {
 // unchanged. The group search the definition page draws its pane from
 // (`reportGroupSearch()`) reads the same resident groups, five a page.
 // ---------------------------------------------------------------------------
-const GROUP_PAGE = 5;
+const GROUP_PAGE = ReportProperties.GROUP_PAGE;
 
 function reportGroupRows(ldap: any): any[] {
   log.debug("Entering reportGroupRows().");
@@ -3626,6 +3643,14 @@ async function reportRunOne(job: any, ctx: any): Promise<void> {
     log.debug("Leaving reportRunOne(). The owner is disabled.");
     return;
   }
+  // THE OWNER'S QUOTA, BEFORE A ROW IS READ (ASVS 5.0.0 5.2.4, #2321): the
+  // results they already hold leave room for one more.
+  const full = Holdings.refusal(String(job.owner || ''), limits, 0, 0);
+  if (full) {
+    reportFailJob(job, full.error, full.code);
+    log.debug("Leaving reportRunOne(). Quota.");
+    return;
+  }
   const validated = query.validate(job.document, job.parameters || null);
   if (!validated.ok) {
     reportFailJob(job, validated.error, validated.code);
@@ -3686,6 +3711,15 @@ async function reportRunOne(job: any, ctx: any): Promise<void> {
     log.debug("Leaving reportRunOne(). Format refused.");
     return;
   }
+  // AND BEFORE THE RESULT IS STORED, with its own size (#2321).
+  const overBytes = Holdings.refusal(String(stored.owner || ''), limits, 0,
+    Number(finished.bytes) || 0);
+  if (overBytes) {
+    await finished.file.remove();
+    reportFailJob(stored, overBytes.error, overBytes.code);
+    log.debug("Leaving reportRunOne(). Quota on the result.");
+    return;
+  }
   const sha = finished.sha256;
   try {
     await stores.putArtifactFile(stored.id, finished.file, sha,
@@ -3723,6 +3757,7 @@ async function reportRunOne(job: any, ctx: any): Promise<void> {
   stored.mediaType = finished.media;
   reportFences.delete(stored.id);
   stores.putJob(stored);
+  Holdings.add(String(stored.owner || ''), stored.id, finished.bytes);
   reportAudit({
     category: 'admin',
     action: 'report.job.complete',
@@ -3844,6 +3879,7 @@ async function reportRetainWork(ctx: any): Promise<any> {
       job.status = 'expired';
       job.byteSize = null;
       stores.putJob(job);
+      Holdings.remove(String(job.owner || ''), job.id);
       expired += 1;
     }
     const ageFrom = job.completedAt || job.submittedAt || 0;
@@ -3851,9 +3887,13 @@ async function reportRetainWork(ctx: any): Promise<any> {
         now - ageFrom > jobMs) {
       await stores.deleteArtifact(job.id);
       stores.deleteJob(job.id);
+      Holdings.remove(String(job.owner || ''), job.id);
       removed += 1;
     }
   }
+  // Each owner's tally made right from the rows just walked (#2321), so a
+  // crash between a store and its tally costs one pass at most.
+  Holdings.rewriteFromJobs(stores.listJobs());
   log.debug("Leaving reportRetainWork().");
   return { expired: expired, failed: failed, removed: removed };
 }
@@ -3895,13 +3935,25 @@ async function reportScheduleWork(ctx: any): Promise<any> {
     }
     // THE OWNER'S OWN QUESTION, TO THE POLICY (#1030): the roles the owner
     // holds now, and `run` on this definition.
+    // A report over an administrators' source (#2126) is asked of the
+    // owner's roles too, and refused under STS-REPORT-0061 with the
+    // source named in the note.
     const rightsOf = rights.ownerMayRun(def);
     if (!rightsOf.ok) {
       def.lastSlot = slot;
-      reportNoteFailure(def, 'The owner can no longer run reports.');
+      reportNoteFailure(def, rightsOf.code === 'STS-REPORT-0061'
+        ? String(rightsOf.description)
+        : 'The owner can no longer run reports.');
       stores.putDefinition(def);
-      log.warn(errorCodes.tag('STS-REPORT-0028') +
-        'report: a schedule was skipped because its owner lost report:use.');
+      if (rightsOf.code === 'STS-REPORT-0061') {
+        log.warn(errorCodes.tag('STS-REPORT-0061') +
+          'report: a schedule was skipped because its owner does not hold ' +
+          'REPORT_ADMIN, which its source needs.');
+      } else {
+        log.warn(errorCodes.tag('STS-REPORT-0028') +
+          'report: a schedule was skipped because its owner lost ' +
+          'report:use.');
+      }
       continue;
     }
     if (await reportOwnerDisabled(String(def.ownerKind || 'user'),
@@ -4030,14 +4082,19 @@ function reportGateEight(kind: string, a?: any, b?: any): any {
 function reportPastTheGate(kind: string, a?: any, b?: any): any {
   log.debug("Entering reportPastTheGate().");
   let out: any;
-  if (kind === 'drain') {
-    out = reportDrainWork(a);
-  } else if (kind === 'retain') {
-    out = reportRetainWork(a);
-  } else if (kind === 'schedule') {
-    out = reportScheduleWork(a);
-  } else {
-    out = reportReadWork(a, b);
+  switch (kind) {
+    case 'drain':
+      out = reportDrainWork(a);
+      break;
+    case 'retain':
+      out = reportRetainWork(a);
+      break;
+    case 'schedule':
+      out = reportScheduleWork(a);
+      break;
+    default:
+      out = reportReadWork(a, b);
+      break;
   }
   log.debug("Leaving reportPastTheGate().");
   return out;

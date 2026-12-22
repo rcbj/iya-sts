@@ -57,6 +57,7 @@
 // ===========================================================================
 
 const assert = require("assert");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -170,11 +171,96 @@ function ownScopeOf(op) {
 // The native role that authorizes a scope of its own (#309), where one does.
 const NATIVE_ROLE_OF = { "device:compliance": "DEVICE_COMPLIANCE" };
 
+// A REMOTE PEP'S PUSH (#1827): `POST /admin-api/pep-audit` takes
+// `xacml:pep-audit` on a token whose SUBJECT holds REMOTE_PEPS, and the
+// scope is held by a delegated permission grant (#1141), never by
+// `oauthAllowedScope` — so the device-compliance recipe above is refused
+// `invalid_scope` (the first local memory run on 2026-11-16 found it). It
+// is minted the way the PEP mints its own: an entry put in `remote-peps`,
+// a key pair `/admin-api/pki/issue` gives that person, and a public
+// jwt-bearer client holding the grant, asked for the scope with the
+// person's own RFC 7523 self-assertion (tests/remote_pep_audit.js's shape).
+async function pepAuditToken() {
+  log.debug("Entering pepAuditToken().");
+  const stamp = Date.now().toString(36);
+  const who = "closed-sets-pep-" + stamp;
+  const id = "closed-sets-pep-client-" + stamp;
+  const made = await postJson(API + "/users/create", {
+    username: who, invent: false,
+    attributes: { cn: who, givenName: "Closed", sn: "Sets",
+                  mail: who + "@closed-sets.test", displayName: who } });
+  assert.ok(made.status === HttpStatus.OK, "creating " + who + ": " + made
+    .status +
+            " " + made.text.slice(0, 300));
+  const joined = await postJson(API + "/groups/add-member",
+                                { group: "remote-peps", member: who });
+  assert.ok(joined.status === HttpStatus.OK, "adding " + who +
+            " to remote-peps: " +
+            joined.status + " " + joined.text.slice(0, 300));
+  const issued = await postJson(API + "/pki/issue",
+                                { target: "person", identifier: who });
+  const key = issued.body && issued.body.privateKeyPem;
+  assert.ok(issued.status === HttpStatus.OK && key, "issuing " + who +
+            " a key " +
+            "pair: " + issued.status + " " + issued.text.slice(0, 200));
+  const client = await postJson(API + "/applications/create", {
+    identifier: id, kind: "oauth2-client", name: id, protocols: ["oauth2"],
+    fields: { oauthClientId: [id], oauthTokenEndpointAuthMethod: "none",
+              oauthGrantType: [
+                "urn:ietf:params:oauth:grant-type:jwt-bearer"],
+              oauthDelegatedPermission: [
+                "urn:sts:admin-api:xacml:pep-audit"],
+              oauthGlobalConsent: ["xacml:pep-audit"] } });
+  assert.ok(client.status === HttpStatus.OK || client
+    .status === HttpStatus.CREATED,
+            "registering " + id + ": " + client.status + " " +
+            client.text.slice(0, 300));
+  const crypto = require("crypto");
+  const b64 = function (o) {
+    log.debug("Entering b64().");
+    log.debug("Leaving b64().");
+    return Buffer.from(JSON.stringify(o)).toString("base64url");
+  };
+  const now = Math.floor(Date.now() / 1000);
+  // THE KEY'S OWN ALGORITHM: an issued key pair follows the Issuing CA,
+  // EC P-384 on a new install since #2529, RSA on an upgraded one.
+  const keyObject = crypto.createPrivateKey(key);
+  const curve = (keyObject.asymmetricKeyDetails || {}).namedCurve;
+  const signer = keyObject.asymmetricKeyType !== "ec"
+    ? { alg: "RS256", hash: "sha256" }
+    : (curve === "secp384r1" ? { alg: "ES384", hash: "sha384" }
+                             : { alg: "ES256", hash: "sha256" });
+  const head = b64({ alg: signer.alg, typ: "JWT" });
+  const claims = b64({ iss: who, sub: who, aud: base + "/oauth2/token",
+                       iat: now, exp: now + 120,
+                       jti: crypto.randomBytes(16).toString("hex") });
+  const signature = crypto.sign(signer.hash,
+    Buffer.from(head + "." + claims),
+    { key: keyObject, dsaEncoding: "ieee-p1363" }).toString("base64url");
+  const r = await call("POST", base + "/oauth2/token", {
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: head + "." + claims + "." + signature, client_id: id,
+      scope: "xacml:pep-audit", resource: API }).toString()
+  });
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.access_token,
+            "a xacml:pep-audit token for " + who + ": " + r.status + " " +
+            r.text.slice(0, 300));
+  log.debug("Leaving pepAuditToken().");
+  return r.body.access_token;
+}
+
 const scopeTokens = {};
 async function tokenForScope(scope) {
   log.debug("Entering tokenForScope(). " + scope);
   if (scopeTokens[scope]) {
     log.debug("Leaving tokenForScope(). Cached.");
+    return scopeTokens[scope];
+  }
+  if (scope === "xacml:pep-audit") {
+    scopeTokens[scope] = await pepAuditToken();
+    log.debug("Leaving tokenForScope(). A remote PEP's.");
     return scopeTokens[scope];
   }
   const id = "closed-sets-" + scope.replace(/[^a-z0-9]+/gi, "-")
@@ -186,13 +272,13 @@ async function tokenForScope(scope) {
     fields: { oauthClientId: [id], oauthAllowedScope: [scope],
               oauthClientSecret: secret,
               oauthTokenEndpointAuthMethod: "client_secret_post" } });
-  assert.ok(made.status === 200 || made.status === 201,
+  assert.ok(made.status === HttpStatus.OK || made.status === HttpStatus.CREATED,
             "registering a client that declares " + scope + ": " +
             made.status + " " + made.text.slice(0, 300));
   if (NATIVE_ROLE_OF[scope]) {
     const member = await postJson(API + "/roles/add-member", {
       role: NATIVE_ROLE_OF[scope], kind: "application", member: id });
-    assert.ok(member.status === 200,
+    assert.ok(member.status === HttpStatus.OK,
               "adding the client to " + NATIVE_ROLE_OF[scope] + ": " +
               member.status + " " + member.text.slice(0, 300));
   }
@@ -202,7 +288,7 @@ async function tokenForScope(scope) {
                                 client_id: id, client_secret: secret,
                                 scope: scope, resource: API }).toString()
   });
-  assert.ok(r.status === 200 && r.body && r.body.access_token,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.access_token,
             "a " + scope + " token: " + r.status + " " +
             r.text.slice(0, 300));
   scopeTokens[scope] = r.body.access_token;
@@ -335,7 +421,7 @@ function mirroredPages(op) {
 async function theDocument() {
   log.debug("Entering theDocument().");
   const r = await call("GET", API + "/openapi.json");
-  assert.strictEqual(r.status, 200, "GET /admin-api/openapi.json: " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET /admin-api/openapi.json: " +
                                     r.text.slice(0, 300));
   const ops = [];
   Object.keys(r.body.paths || {}).forEach(function (path) {
@@ -383,7 +469,7 @@ async function theBodies(doc) {
       const bad = await postJson(url, bodyAt(f.path, OUTSIDE), token);
       const said = errorsOf(bad);
       check(where + " refuses a value outside its set", function () {
-        assert.strictEqual(bad.status, 400, where + ": " +
+        assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, where + ": " +
                            bad.text.slice(0, 400));
         assert.ok(refusalNames(said, spelt(f.path), f.values),
                   where + ": the refusal should name the field and all " +
@@ -399,7 +485,8 @@ async function theBodies(doc) {
       const good = await postJson(url, body, token);
       const goodSaid = errorsOf(good);
       check(where + " accepts " + JSON.stringify(f.values[0]), function () {
-        assert.strictEqual(good.status, 400, where + ": the extra member " +
+        assert.strictEqual(good.status, HttpStatus.BAD_REQUEST, where +
+                           ": the extra member " +
                            "should have been refused: " +
                            good.text.slice(0, 400));
         // Named in either wording: the validator quotes it, and the narrow
@@ -445,7 +532,7 @@ async function theQueries(doc) {
                                        : await postJson(url, {});
       const said = errorsOf(bad);
       check(where + " refuses a value outside its set", function () {
-        assert.strictEqual(bad.status, 400, where + ": " +
+        assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, where + ": " +
                            bad.text.slice(0, 400));
         assert.ok(SENTENCE.test(said) &&
                   said.indexOf('"' + p.name + '"') >= 0 &&
@@ -461,7 +548,7 @@ async function theQueries(doc) {
                                 encodeURIComponent(String(v)));
         check(where + "=" + v + " is not refused as outside the set",
               function () {
-                assert.ok(!(good.status === 400 &&
+                assert.ok(!(good.status === HttpStatus.BAD_REQUEST &&
                             SENTENCE.test(errorsOf(good))),
                           where + "=" + v + ": " + good.text.slice(0, 400));
               });
@@ -512,7 +599,7 @@ async function theConsole(doc, consoleClient) {
         const said = errorsOf({ body: r.json });
         const where = "POST " + page + " action=" + action + " " + f.path[0];
         check(where + " refuses a value outside its set", function () {
-          assert.strictEqual(r.status, 400, where + ": " +
+          assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, where + ": " +
                              r.text.slice(0, 400));
           assert.ok(refusalNames(said, spelt(f.path), f.values),
                     where + ": the refusal should name the field and all " +
@@ -550,7 +637,7 @@ async function theSettings(consoleClient) {
   log.debug("Entering theSettings().");
   log.info("=== 4. every runtime setting of type enum ===");
   const listed = await call("GET", API + "/config");
-  assert.strictEqual(listed.status, 200, listed.text.slice(0, 300));
+  assert.strictEqual(listed.status, HttpStatus.OK, listed.text.slice(0, 300));
   const all = settingsOf(listed.body);
   // An `enum` row, and a `csv` row whose entries are held to `csvValues`;
   // for the second the probe is a list with one entry outside the set,
@@ -568,7 +655,8 @@ async function theSettings(consoleClient) {
     body[s.key] = s.type === "csv" ? s.csvValues[0] + "," + OUTSIDE : OUTSIDE;
     const r = await postJson(API + "/config/set-many", body);
     check("set-many refuses " + s.key + "=" + OUTSIDE, function () {
-      assert.ok(r.status >= 400 && r.status < 500, s.key + ": " +
+      assert.ok(r.status >= HttpStatus.BAD_REQUEST && r
+        .status < HttpStatus.INTERNAL_SERVER_ERROR, s.key + ": " +
                 r.text.slice(0, 300));
       assert.ok(r.text.indexOf(s.key) >= 0, s.key + ": the refusal should " +
                 "name the setting: " + r.text.slice(0, 300));

@@ -43,12 +43,16 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'software_statement',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
 function childMain() {
   /* eslint-disable no-console */
   const ROOT = process.env.SS_ROOT;
+  // An address compared by parsing it (`protocol/url_match.js`),
+  // required here: this function runs in a child of its own.
+  const urls = require(ROOT + '/tests/protocol/url_match.js');
   const OUT = process.env.SS_OUT;
   const http = require('http');
   const nodeCrypto = require('crypto');
@@ -127,8 +131,9 @@ function childMain() {
     // --- the publisher, with a key of its own -------------------------------
     const PUBLISHER = 'ss-publisher';
     const ISS = 'https://publisher.ss.example';
-    const pair = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
-    const other = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    // 3072 bits: product holds a peer RSA key to keys.peerRsaMinBits (#2479).
+    const pair = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 3072 });
+    const other = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 3072 });
     const jwk = Object.assign(pair.publicKey.export({ format: 'jwk' }),
                               { kid: 'ss-kid', use: 'sig', alg: 'RS256' });
     const created = applications.createApplication({ identifier: PUBLISHER,
@@ -158,7 +163,8 @@ function childMain() {
     // ======================================================================
     let r = await request(port, 'POST', '/oauth2/register',
       { json: { redirect_uris: ['https://control.ss.example/cb'] } });
-    note(r.status === 201, '1a. development: a registration with no ' +
+    note(r.status === HttpStatus.CREATED,
+         '1a. development: a registration with no ' +
          'statement is unchanged — the control', r.status + ' ' +
          r.text.slice(0, 120));
 
@@ -171,7 +177,7 @@ function childMain() {
                 grant_types: ['client_credentials'],
                 client_name: 'From the JSON' } });
     const fromStatement = r.json || {};
-    note(r.status === 201 &&
+    note(r.status === HttpStatus.CREATED &&
          JSON.stringify(fromStatement.redirect_uris) ===
            JSON.stringify(['https://app.ss.example/cb']) &&
          JSON.stringify(fromStatement.grant_types) ===
@@ -198,7 +204,7 @@ function childMain() {
     const read = await request(port, 'GET', '/oauth2/register/' +
       encodeURIComponent(fromStatement.client_id || 'x'), { headers: {
         authorization: 'Bearer ' + fromStatement.registration_access_token } });
-    note(read.status === 200 && read.json &&
+    note(read.status === HttpStatus.OK && read.json &&
          read.json.software_statement === trusted,
          '1f. an RFC 7592 read hands the statement back too',
          read.status + ' ' + read.text.slice(0, 120));
@@ -210,7 +216,7 @@ function childMain() {
       const answer = await request(port, 'POST', '/oauth2/register',
         { json: { software_statement: statement,
                   redirect_uris: ['https://refused.ss.example/cb'] } });
-      note(answer.status === 400 && answer.json &&
+      note(answer.status === HttpStatus.BAD_REQUEST && answer.json &&
            answer.json.error === error, label,
            answer.status + ' ' + answer.text.slice(0, 220));
       return answer;
@@ -244,7 +250,8 @@ function childMain() {
       { json: { software_statement: statementFrom(
                   { aud: BASE + '/oauth2/register' }),
                 redirect_uris: ['https://aud.ss.example/cb'] } });
-    note(r.status === 201, '2g. while one addressed to this registration ' +
+    note(r.status === HttpStatus.CREATED,
+         '2g. while one addressed to this registration ' +
          'endpoint registers', r.status + ' ' + r.text.slice(0, 160));
     await refusedAs('2h. a statement that is not a JWS at all is invalid',
                     'not-a-jwt', 'invalid_software_statement');
@@ -278,7 +285,7 @@ function childMain() {
     const untrusted = r.json || {};
     const untrustedFacts = applications.softwareStatementFactsOf(
       untrusted.client_id);
-    note(r.status === 201 &&
+    note(r.status === HttpStatus.CREATED &&
          JSON.stringify(untrusted.redirect_uris) ===
            JSON.stringify(['https://json.ss.example/cb']) &&
          untrustedFacts && untrustedFacts.trusted === false,
@@ -321,7 +328,7 @@ function childMain() {
       { json: { software_statement: realmStatement,
                 redirect_uris: ['https://elsewhere.ss.example/cb'] } });
     const realmClient = r.json || {};
-    note(r.status === 201 &&
+    note(r.status === HttpStatus.CREATED &&
          JSON.stringify(realmClient.redirect_uris) ===
            JSON.stringify(['https://realm.ss.example/cb']) &&
          (applications.softwareStatementFactsOf(realmClient.client_id) || {})
@@ -370,7 +377,8 @@ function childMain() {
     r = await request(port, 'POST', '/oauth2/register',
       { json: { redirect_uris: ['https://closed.ss.example/cb'],
                 token_endpoint_auth_method: 'client_secret_basic' } });
-    note(r.status === 403 && r.json && r.json.error === 'access_denied',
+    note(r.status === HttpStatus.FORBIDDEN && r.json && r.json
+      .error === 'access_denied',
          '5a. PRODUCT: a registration with no statement is refused',
          r.status + ' ' + r.text.slice(0, 160));
     let meta = await request(port, 'GET',
@@ -383,7 +391,7 @@ function childMain() {
       { json: { software_statement: trusted,
                 token_endpoint_auth_method: 'client_secret_basic' } });
     const admitted = r.json || {};
-    note(r.status === 201 && admitted.client_id,
+    note(r.status === HttpStatus.CREATED && admitted.client_id,
          '5c. PRODUCT: a trusted statement opens the closed endpoint',
          r.status + ' ' + r.text.slice(0, 200));
     await refusedAs('5d. PRODUCT: an invalid statement is refused with its ' +
@@ -395,7 +403,8 @@ function childMain() {
       { json: { software_statement: statementFrom(
                   { iss: 'https://nobody.ss.example' }),
                 redirect_uris: ['https://unverified.ss.example/cb'] } });
-    note(r.status === 403, '5e. PRODUCT: an UNVERIFIED statement does not ' +
+    note(r.status === HttpStatus.FORBIDDEN,
+         '5e. PRODUCT: an UNVERIFIED statement does not ' +
          'open it', r.status + ' ' + r.text.slice(0, 160));
     config.clearOverride('oauth2.softwareStatementRequireTrustedIssuer');
 
@@ -408,7 +417,7 @@ function childMain() {
       json: { redirect_uris: ['https://attacker.ss.example/cb'],
               client_id: admitted.client_id,
               token_endpoint_auth_method: 'client_secret_basic' } });
-    note(r.status === 400 && r.json &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json &&
          r.json.error === 'unapproved_software_statement',
          '5f. PRODUCT: a client let in by a statement cannot PUT its ' +
          'metadata away without one', r.status + ' ' + r.text.slice(0, 200));
@@ -416,7 +425,7 @@ function childMain() {
       json: { software_statement: realmStatement,
               client_id: admitted.client_id,
               token_endpoint_auth_method: 'client_secret_basic' } });
-    note(r.status === 400 && r.json &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json &&
          r.json.error === 'unapproved_software_statement',
          '5g. nor with a trusted statement from ANOTHER issuer',
          r.status + ' ' + r.text.slice(0, 200));
@@ -424,7 +433,8 @@ function childMain() {
       json: { software_statement: trusted, client_name: 'Renamed',
               client_id: admitted.client_id,
               token_endpoint_auth_method: 'client_secret_basic' } });
-    note(r.status === 200 && r.json && r.json.client_name === 'Renamed' &&
+    note(r.status === HttpStatus.OK && r.json && r.json
+      .client_name === 'Renamed' &&
          JSON.stringify(r.json.redirect_uris) ===
            JSON.stringify(['https://app.ss.example/cb']),
          '5h. and an update carrying the same issuer\'s statement is accepted',
@@ -436,7 +446,7 @@ function childMain() {
                 token_endpoint_auth_method: 'client_secret_basic' } });
     meta = await request(port, 'GET',
                          '/.well-known/oauth-authorization-server');
-    note(r.status === 403 && meta.json &&
+    note(r.status === HttpStatus.FORBIDDEN && meta.json &&
          !('registration_endpoint' in meta.json),
          '5i. PRODUCT with oauth2.softwareStatementOpensRegistration off: ' +
          'even a trusted statement is refused, and the endpoint is not ' +
@@ -451,13 +461,14 @@ function childMain() {
     config.setOverride('oauth2.softwareStatementRequired', true);
     r = await request(port, 'POST', '/oauth2/register',
       { json: { redirect_uris: ['https://none.ss.example/cb'] } });
-    note(r.status === 400 && r.json &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json &&
          r.json.error === 'invalid_software_statement',
          '6a. oauth2.softwareStatementRequired refuses a registration with ' +
          'none', r.status + ' ' + r.text.slice(0, 160));
     r = await request(port, 'POST', '/oauth2/register',
       { json: { software_statement: trusted } });
-    note(r.status === 201, '6b. and accepts one that carries a statement',
+    note(r.status === HttpStatus.CREATED,
+         '6b. and accepts one that carries a statement',
          r.status + ' ' + r.text.slice(0, 120));
     config.clearOverride('oauth2.softwareStatementRequired');
 
@@ -465,7 +476,7 @@ function childMain() {
     const gone = await request(port, 'DELETE', '/oauth2/register/' +
       encodeURIComponent(fromStatement.client_id || 'x'), { headers: {
         authorization: 'Bearer ' + fromStatement.registration_access_token } });
-    note(gone.status === 204 &&
+    note(gone.status === HttpStatus.NO_CONTENT &&
          applications.softwareStatementFactsOf(fromStatement.client_id) ===
            null,
          '6c. an RFC 7592 delete takes the statement facts with the ' +
@@ -478,7 +489,7 @@ function childMain() {
                       protocol: 'http' };
     const view = adminViews.applicationDetailJson(fakeReq, PUBLISHER);
     const section = view.json && view.json.softwareStatements;
-    note(section && section.declaredIssuers.indexOf(ISS) >= 0 &&
+    note(section && urls.holds(section.declaredIssuers, ISS) &&
          section.usableKeys === 1 && section.issued &&
          section.issued.verifies === true &&
          section.issued.statement === noExpiry.softwareStatement,
@@ -519,7 +530,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', SS_ROOT: ROOT, SS_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

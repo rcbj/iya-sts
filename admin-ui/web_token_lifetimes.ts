@@ -23,8 +23,6 @@
 import kit = require('./web_kit');
 import SettingsForms = require('./web_settings');
 
-type Json = any;
-
 // Which token kind each lifetime governs, so the page can put the count of what
 // is already out there beside the number that decided it. `oauth2.clockSkewS`
 // governs no kind — it is applied when a token of any kind is read back — and
@@ -74,7 +72,10 @@ class TokenLifetimesPage {
         json.lifetimes.accessTokenTtlS, json.lifetimes.refreshTokenTtlS,
         json.lifetimes.clockSkewS, t) +
 
-      '<h2>' + t.html('consoleTokenLifetimes.sixHeading') + '</h2>' +
+      // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): each section,
+      // its heading inside.
+      kit.frame('<h2>' + t.html('consoleTokenLifetimes.sixHeading') +
+      '</h2>' +
       kit.note(t.html('consoleTokenLifetimes.units')) +
       '<form method="post" action="/admin/token-lifetimes"><input ' +
       'type="hidden" name="action" ' +
@@ -116,12 +117,16 @@ class TokenLifetimesPage {
         : kit.note(t.html('consoleTokenLifetimes.noneOverridden',
           { configFile: (json.context || {}).configFile ||
               t.text('consoleTokenLifetimes.appconfigFile'),
-            defaultsFile: (json.context || {}).defaultsFile }))) +
+            defaultsFile: (json.context || {}).defaultsFile })))) +
 
-      '<h2>' + t.html('consoleTokenLifetimes.skewHeading') + '</h2>' +
-      kit.note(t.html('consoleTokenLifetimes.skewNote')) +
+      TokenLifetimesPage.otherSettings(json.otherSettings, t) +
 
-      '<h2>' + t.html('consoleTokenLifetimes.outHeading') + '</h2>' +
+      kit.frame('<h2>' + t.html('consoleTokenLifetimes.skewHeading') +
+      '</h2>' +
+      kit.note(t.html('consoleTokenLifetimes.skewNote'))) +
+
+      kit.frame('<h2>' + t.html('consoleTokenLifetimes.outHeading') +
+      '</h2>' +
       kit.note(t.html('consoleTokenLifetimes.outNote',
                       { held: String(json.tokens.held),
                         cap: String(json.tokens.cap),
@@ -150,16 +155,44 @@ class TokenLifetimesPage {
       }).join('') ||
        '<tr><td colspan="7">' + t.html('consoleTokenLifetimes.noneIssued') +
        '</td></tr>') +
-      '</table>' +
+      '</table>') +
 
-      '<h2>' + t.html('consoleTokenLifetimes.idleHeading') + '</h2>' +
+      kit.frame('<h2>' + t.html('consoleTokenLifetimes.idleHeading') +
+      '</h2>' +
       kit.note(t.html('consoleTokenLifetimes.idleNote') + '<a ' +
       'href="/admin/oauth2">' + t.html('consoleTokenLifetimes.oauthLink') +
-      '</a>.') +
+      '</a>.')) +
 
       kit.note(t.html('consoleTokenLifetimes.json'));
 
     return inner;
+  }
+
+  // THE REST OF THE GROUP (#2070): `OAuth 2.0 / OIDC per-client` is homed
+  // on this page, and the three rows that are not lifetimes — the refresh
+  // chain's cap, consent for a public client, the default max_age — were in
+  // no answer and on no page. They are the group's ordinary settings form,
+  // posting `set-many` to /admin/config like every other page's, and coming
+  // back here (`from`).
+  /**
+   * Draws the group's settings that the lifetimes table does not hold.
+   *
+   * @param block - the answer's `otherSettings`, a settings block, or null
+   * @param t - the page's translator (#539)
+   * @returns the section as HTML, or '' when there is nothing to draw
+   */
+  static otherSettings(block, t) {
+    const groups = (block && block.groups) || [];
+    if (!groups.length) {
+      return '';
+    }
+    return kit.frame('<h2>' + t.html('consoleTokenLifetimes.otherHeading') +
+      '</h2>' +
+      kit.note(t.html('consoleTokenLifetimes.otherNote')) +
+      groups.map(function (group) {
+        return SettingsForms.section(group, '/admin/token-lifetimes',
+                                     block.context || {}, t);
+      }).join(''));
   }
 
   // One row of the form. A `number` input rather than the text box

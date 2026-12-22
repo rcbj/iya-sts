@@ -29,17 +29,28 @@ import PageLocale = require('../common/page_locale');
 import errorCodes = require('../common/error_codes');
 import listenerMap = require('../common/listener_map');
 import ShellDocument = require('../common/shell_document');
+import ScriptIntegrity = require('../common/script_integrity');
 import Html = require('../common/html');
 // This application as a Shared Signals receiver (#1042). A LIBRARY: it
 // registers no route and requires only libraries, so this require moves
 // nothing and closes no cycle — the console's and the portal's arrangement.
 import signals = require('../ssf/ssf_receivers');
+import HttpStatus = require('../common/http_status');
+
+// One response's script set (`ShellDocument.scripts()`).
+type ShellScripts = ReturnType<typeof ShellDocument.scripts>;
 
 const log = bunyan.createLogger({ name: 'sts-report' });
 
 const BASE = '/report';
 
 const REPORT_STYLE = [
+  // THE BAR A SECOND AUTHORIZATION DRAWS (#2168, `SpaClient.drawStepBar()`),
+  // the console's session-ended bar: over the page, which stays under it.
+  '.reauth { position: fixed; left: 0; right: 0; top: 0; z-index: 60;',
+  '  background: #fff4e5; border-bottom: 2px solid #f0a020;',
+  '  padding: 10px 16px; display: flex; flex-wrap: wrap;',
+  '  gap: .5em 1em; align-items: center; }',
   'body { margin: 0; background: #f4f4f7; color: #1f2330;',
   '  font: 16px/1.45 system-ui, sans-serif; }',
   '.wrap { max-width: 64rem; margin: 0 auto; padding: 1rem; }',
@@ -303,14 +314,24 @@ class ReportApp {
    * @param registered - the callback registration; a refusal replaces the
    *   script
    * @param elsewhere - `serversElsewhere()`'s answer
+   * @param scripts - the response's script set, which the caller hands
+   *   the policy too; one of its own where left out
    * @returns the document
    */
-  shellDocument(registered: any, elsewhere: any): string {
+  shellDocument(registered: any, elsewhere: any,
+                scripts?: ShellScripts): string {
     log.debug("Entering shellDocument().");
     const refused = registered && registered.ok === false;
     const there = elsewhere || {};
+    // THE NOTICE IN THE REQUEST'S LANGUAGE (#2220), from the `browser`
+    // catalog; the English is the words it always had.
+    const t = ShellDocument.translator();
     const html = ShellDocument.document({
+      // The set the route sends the policy from (#2402); a
+      // caller that only reads the bytes passes none.
+      scripts: scripts || ShellDocument.scripts(),
       title: 'Reports — IYA STS',
+      leavingNotice: true,
       attributes: [
         ['data-sts-oauth', there.oauth || ''],
         ['data-sts-api', there.api || ''],
@@ -325,7 +346,9 @@ class ReportApp {
         ? '<p class="err">' + Html.esc(registered.why ||
           'Reports cannot sign in at this address.') + '</p>'
         : null,
-      noscript: '<p class="err">This page needs its script.</p>',
+      noscript: '<p class="err">' + ShellDocument.said(t,
+        'browser.noscript.report', 'This page needs its script.') + '</p>',
+      translator: t,
       loading: '<p class="sub">Loading&hellip;</p>'
     });
     log.debug("Leaving shellDocument().");
@@ -365,7 +388,7 @@ class ReportApp {
                                                      res: any): void {
       log.debug("Entering POST " + BASE + "/signals/receive.");
       const taken = signals.accept(signals.REPORT, req);
-      if (taken.status >= 400) {
+      if (taken.status >= HttpStatus.BAD_REQUEST) {
         errorCodes.mark(res, errorCodes.codeOf(taken) ||
                              String(taken.errorCode || '') ||
                              'STS-REPORT-0047');
@@ -379,6 +402,11 @@ class ReportApp {
       }
       log.debug("Leaving POST " + BASE + "/signals/receive. " + taken.status);
     });
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register(BASE + '/report.js', function () {
+      return self.bundle().raw;
+    });
     target.get(BASE + '/report.js', function (req: any, res: any): void {
       ShellDocument.sendFile(req, res, self.bundle(),
         'application/javascript');
@@ -387,11 +415,19 @@ class ReportApp {
       res.set('Cache-Control', 'no-cache').type('text/css')
         .send(REPORT_STYLE);
     });
-    const shell = function (req: any, res: any): void {
+    const shell = function (req: any, res: any, next: any): void {
       log.debug("Entering shell().");
+      // A file that is not one of the reports application's is a 404, never
+      // the shell (ASVS 5.0.0 14.2.5, `ShellDocument.isFilePath()`).
+      if ((req.method === 'GET' || req.method === 'HEAD') &&
+          ShellDocument.isFilePath(req.path)) {
+        log.debug("Leaving shell(). Not a file here.");
+        next();
+        return;
+      }
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         errorCodes.mark(res, 'STS-REPORT-0033');
-        res.status(404).type('text/plain')
+        res.status(HttpStatus.NOT_FOUND).type('text/plain')
           .set('Cache-Control', 'no-store')
           .send('The report application is a static page. Nothing is ' +
             'posted here.');
@@ -404,13 +440,13 @@ class ReportApp {
         realmChooser.decide(req, 'report');
       realmChooser.writeCookie(res, choice);
       if (choice && choice.kind === 'redirect') {
-        res.set('Cache-Control', 'no-store').redirect(303,
+        res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
           choice.location);
         log.debug("Leaving shell(). To the chosen realm.");
         return;
       }
       if (choice && choice.kind === 'page') {
-        res.status(200).set('Cache-Control', 'no-store')
+        res.status(HttpStatus.OK).set('Cache-Control', 'no-store')
           .type('text/html')
           .send(realmChooser.page(req, 'report', choice.error));
         log.debug("Leaving shell(). The realm chooser.");
@@ -418,8 +454,10 @@ class ReportApp {
       }
       const registered = oidcRp.ensureSurfaceCallback(req, 'report');
       const elsewhere = self.serversElsewhere(req);
+      const shellScripts = ShellDocument.scripts();
       ShellDocument.serve(app, req, res,
-        self.shellDocument(registered, elsewhere), {
+        self.shellDocument(registered, elsewhere, shellScripts),
+        shellScripts, {
           connect: ShellDocument.originsOf([elsewhere.oauth,
             elsewhere.authn]),
           csp: { 'style-src': "'self'" },

@@ -20,10 +20,17 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_kit');
+import WebMask = require('../common/web_mask');
+import SettingsForms = require('./web_settings');
 import ApplicationsPage = require('./web_applications');
 import GroupsPage = require('./web_groups');
 import TokensPage = require('./web_tokens');
 import AuditPage = require('./web_audit');
+// A person's token and key sub-tabs (#2052), drawn by the central pages'
+// own functions with the person fixed.
+import HardwareTokensPage = require('./web_hardware_tokens');
+import OpenPgpPage = require('./web_openpgp');
+import CertSignInEditors = require('./web_cert_sign_in');
 
 type Json = any;
 
@@ -54,6 +61,9 @@ const personKeySourceSentences = function (t: Json): Json {
     'uploaded-realm-ca': t.html('consoleUsers.keySource.uploadedRealmCa'),
     'uploaded-external-ca':
       t.html('consoleUsers.keySource.uploadedExternalCa'),
+    // A key the person generated, certified from their own request (#1827's
+    // follow-up, phase 3): a remote PEP's assertion key.
+    'issued-from-csr': t.html('consoleUsers.keySource.issuedFromCsr'),
     'unrecorded': t.html('consoleUsers.keySource.unrecorded')
   };
 };
@@ -286,6 +296,10 @@ class UsersPage {
                                            1000))),
         max: String(json.directoryCountsKeptFor) }))
       : '';
+    // TABS (#2070), the Directory pages' shape (`WebPages.PROTOCOL_TABS`):
+    // the tiles and the notes about them are Metadata, the list is a tab
+    // headed by the page's own name, and the `Profile photos` settings
+    // SETTING_HOMES homes here are the Settings tab.
     const inner = '<div class="tiles">' +
         tiles.filter(function (one) {
           return one[0] !== null && one[0] !== undefined;
@@ -346,6 +360,12 @@ class UsersPage {
       'SPIFFE</a>.') +
       kit.warn(t.html('consoleUsers.body.oneRow')) +
 
+      '<h2 data-tab="people">' + t.html('console.nav.users') + '</h2>' +
+
+      // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the list has
+      // no heading, so everything below the tiles and their notes — the
+      // filter, the door to New user, the table and its totals — is one.
+      kit.frame(
       '<form method="get" action="/admin/users"><div class="formrow">' +
         '<label for="q"' + tips.q + '>' +
         t.html('consoleUsers.body.nameContains') + '</label>' +
@@ -494,7 +514,13 @@ class UsersPage {
           limit: String(json.scanLimit),
           people: String(json.directoryPeople) }))) +
       kit.note(t.html('consoleUsers.body.inMemory',
-                      { keeps: json.registryKeeps }));
+                      { keeps: json.registryKeeps }))) +
+
+      // Its own `<h2 data-tab="settings">`, the Settings tab.
+      (json.settings
+        ? SettingsForms.forms(json.settings, '/admin/users', undefined,
+                              ctx.t)
+        : '');
 
     return inner;
   }
@@ -672,9 +698,12 @@ class UsersPage {
     // about what it does.
     let inner;
     if (!json.directory) {
-      inner = kit.warn(t.html('consoleUsers.newUserBody.noDirBefore') +
+      // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the page is
+      // this one warning, so the warning is its frame.
+      inner = kit.frame(
+        kit.warn(t.html('consoleUsers.newUserBody.noDirBefore') +
         '<a href="/admin/users">' + t.html('consoleUsers.newUserBody.users') +
-        '</a>' + t.html('consoleUsers.newUserBody.noDirAfter'));
+        '</a>' + t.html('consoleUsers.newUserBody.noDirAfter')));
     } else {
 
       inner = '<div class="tiles">' +
@@ -706,21 +735,32 @@ class UsersPage {
         t.html('consoleUsers.newUserBody.emptyAfter')) +
 
         '<form method="post" action="/admin/users/new" class="newapp"><input ' +
-        'type="hidden" name="action" value="create"><h2>' +
-        t.html('consoleUsers.newUserBody.whoHeading') + '</h2><div ' +
-        'class="formrow"><label for="new-username">' +
-        t.html('consoleUsers.newUserBody.username') + '</label><input ' +
-        'type="text" id="new-username" name="username" size="28" ' +
-        'maxlength="256" required ' +
-        'value="' + kit.esc(username) + '" placeholder="' +
-        kit.esc(t.text('consoleUsers.newUserBody.usernameHint')) +
-        '"></div>' +
+        'type="hidden" name="action" value="create">' +
+        // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): each `<h2>`
+        // of the form is a frame inside it, the buttons in the last.
+        // THE USERNAME IS CALLED OUT AS EVERY REQUIRED FIELD IS (#1132): the
+        // directory create forms' cell (`kit.createFields()`), a red rule,
+        // an asterisk and "required", where it was a bare box whose being
+        // required was said only in the note under it.
+        kit.frame('<h2>' +
+        t.html('consoleUsers.newUserBody.whoHeading') + '</h2>' +
+        // FROM THE ANSWER'S `createFields` (#1132's follow-ups), as every
+        // create page draws its required fields, rather than a row of its
+        // own that could disagree with the create.
+        kit.createFields(kit.createRows(UsersPage.createFieldsNamed(json,
+          ['username']), {
+          username: { label: t.html('consoleUsers.newUserBody.username'),
+                      placeholder: t.text(
+                        'consoleUsers.newUserBody.usernameHint'),
+                      attrs: { maxlength: 256 } } }),
+          { username: username }, t) +
         // NOT THE ONLY REQUIRED FIELD (#1066): the attribute policy requires
         // cn and sn as well, and the realm may add more, each outlined in
         // the grid below.
-        kit.note(t.html('consoleUsers.newUserBody.usernameRequired')) +
+        kit.note(t.html('consoleUsers.newUserBody.usernameRequired'))) +
 
-        '<h2>' + t.html('consoleUsers.newUserBody.howHeading') + '</h2>' +
+        kit.frame('<h2>' + t.html('consoleUsers.newUserBody.howHeading') +
+        '</h2>' +
         '<table><tr><th>' + t.html('consoleUsers.newUserBody.thChoose') +
         '</th><th>' + t.html('consoleUsers.newUserBody.thOption') +
         '</th><th>' + t.html('consoleUsers.newUserBody.thMeans') +
@@ -751,12 +791,13 @@ class UsersPage {
             t.html('consoleUsers.newUserBody.notChecked')) +
         t.html('consoleUsers.newUserBody.passwordRefused')) +
         kit.mailLinkBox(t.text('consoleUsers.newUserBody.activationLink'),
-                        json.mailAvailable, t) +
+                        json.mailAvailable, t)) +
 
         // A SERVICE ACCOUNT FROM THE START (#221): the box, its owner and its
         // push destination, checked before the person is created — so a
         // refused owner creates nobody.
-        '<h2>' + t.html('consoleUsers.newUserBody.saHeading') + '</h2>' +
+        kit.frame('<h2>' + t.html('consoleUsers.newUserBody.saHeading') +
+        '</h2>' +
         '<div class="formrow"><label><input type="checkbox" ' +
         'name="serviceAccount" value="true"' +
         (given.serviceAccount === 'true' || given.serviceAccount === true
@@ -764,27 +805,38 @@ class UsersPage {
         t.html('consoleUsers.newUserBody.saLabel') + '</label></div>' +
         // THE OWNERS (#600), one per line — a create has no person page yet
         // to search from; the person's Service account tab is where owners
-        // are found and added afterwards. The placeholder was drawn
-        // unescaped (its apostrophe as itself), so it is drawn as markup: a
-        // translation holds no quote.
-        '<div class="formrow"><label>' +
-        t.html('consoleUsers.newUserBody.owner') + ' <textarea ' +
-        'name="owners" rows="3" cols="60" placeholder="' +
-        t.html('consoleUsers.newUserBody.ownerHint') + '">' +
-        kit.esc([].concat(given.owners == null ? [] : given.owners)
-          .join('\n')) + '</textarea></label></div>' +
-        '<div class="formrow"><label>' +
-        t.html('consoleUsers.newUserBody.destination') + ' <input ' +
-        'type="text" ' +
-        'name="destination" size="40" value="' +
-        kit.esc(given.destination || '') + '"></label><label>' +
-        t.html('consoleUsers.newUserBody.secretName') + ' ' +
-        '<input type="text" name="secretName" size="28" value="' +
-        kit.esc(given.secretName || '') + '"></label></div>' +
+        // are found and added afterwards — and the push destination with
+        // the secret's name there. CELLS OF THE ANSWER'S `createFields`
+        // (#1132's follow-ups): the owners are required while the box is
+        // ticked (and the realm's policy requires one), and the destination
+        // and the secret's name each once the other holds anything, marked
+        // as the create refuses (STS-SVCACCT-0023, 0026), the mark moving
+        // with the box and the text (`wireConditionalRequirements()`).
+        kit.createFields(kit.createRows(UsersPage.createFieldsNamed(json,
+          ['owners', 'destination', 'secretName']), {
+          owners: { label: t.html('consoleUsers.newUserBody.owner'),
+                    type: 'long',
+                    placeholder: kit.unescapeText(
+                      t.html('consoleUsers.newUserBody.ownerHint')) },
+          destination: { label: t.html('consoleUsers.newUserBody.destination'),
+                         attrs: { size: 40 } },
+          secretName: { label: t.html('consoleUsers.newUserBody.secretName'),
+                        attrs: { size: 28 } } }),
+          { serviceAccount: given.serviceAccount === true ||
+                            given.serviceAccount === 'true' ? 'true' : '',
+            owners: [].concat(given.owners == null ? [] : given.owners)
+              .join('\n'),
+            destination: given.destination || '',
+            secretName: given.secretName || '' }, t) +
         kit.note(t.html('consoleUsers.newUserBody.saBefore') + '<a ' +
         'href="/admin/policies#serviceAccount">' +
         t.html('consoleUsers.newUserBody.saPolicy') + '</a>' +
         t.html('consoleUsers.newUserBody.saAfter')) +
+        // AND IT IS FOR GOOD (rcbj, 2026-11-15): the Service account tab's
+        // own sentence, in the amber box, beside the box that makes one.
+        '<div class="warn">' +
+        t.html('consoleUsers.serviceAccountSection.permanentNote') +
+        '</div>') +
 
         // THE FIELD GRID (rcbj, 2026-10-01): the same typed fields, under the
         // same group headings, as a person's Attributes tab, drawn from
@@ -794,7 +846,7 @@ class UsersPage {
         // names and contact details somebody creating a person usually has; the
         // advanced view is every field. The switch, "+" and the bin are submit
         // buttons that redraw this form with everything typed kept.
-        '<h2>' + (view === 'advanced'
+        kit.frame('<h2>' + (view === 'advanced'
           ? t.html('consoleUsers.newUserBody.everythingHeading')
           : t.html('consoleUsers.newUserBody.whatHeading')) + '</h2>' +
         kit.note(t.html('consoleUsers.newUserBody.gridBefore') +
@@ -866,7 +918,7 @@ class UsersPage {
           : kit.warn(t.html('consoleUsers.newUserBody.productBefore') +
             '<a href="/admin/config">' +
             t.html('consoleUsers.newUserBody.configuration') + '</a>' +
-            t.html('consoleUsers.newUserBody.productAfter'))) +
+            t.html('consoleUsers.newUserBody.productAfter')))) +
 
         // THE INVENTION SWITCH, AND IT IS A HIDDEN FIELD RATHER THAN A CHOICE.
         // This page's whole promise is that nothing is made up unless the
@@ -987,6 +1039,25 @@ class UsersPage {
   }
 
   /**
+   * The answer's `createFields` rows for some of New user's fields, in the
+   * order asked (#1132): a field the answer does not carry is drawn as an
+   * optional one, so an older answer still draws its form.
+   *
+   * @param json - the `/admin-api/users/new` answer
+   * @param names - the fields wanted
+   * @returns `[{ name, required, requiredWhen }]`
+   */
+  static createFieldsNamed(json, names) {
+    const served = (json && json.createFields) || [];
+    return names.map(function (name) {
+      const found = served.filter(function (one) {
+        return one && one.name === name;
+      })[0];
+      return found || { name: name, required: false };
+    });
+  }
+
+  /**
    * The fields `/admin/users/new` draws, as field grid rows: every attribute
    * a person's Attributes tab edits, and the credential catalogue's others
    * (the address), each with its group, example and tooltip.
@@ -1032,14 +1103,15 @@ class UsersPage {
     // one source for what those panels say.
     const directory = UsersPage.ldapObjectSection(t, row, json.ldap,
                                                   json.subject);
-    const mfa = UsersPage.mfaSection(t, row, key, gate, back, page.mfa);
+    const mfaParts = UsersPage.mfaSection(t, row, key, gate, back, page.mfa);
+    const mfa = mfaParts.factors;
     const sessionsNav = kit.pageNavPair('/admin/users', params,
                                          json.sessionsPaging, t);
     // A session's tokens arrive with it, paged, and the block draws that page.
     const sessionBlocks = json.sessions.map(function (session) {
-      return UsersPage.sessionBlock(t, session, { shown: session.tokens,
-                                          paging: session.tokensPaging },
-                               back, params);
+      return kit.frame(UsersPage.sessionBlock(t, session,
+        { shown: session.tokens, paging: session.tokensPaging },
+        back, params));
     }).join('');
 
     // ONE NAME PER LIST, and it is the name the reply's array carries: the
@@ -1101,7 +1173,10 @@ class UsersPage {
         '">' + t.html('consoleUsers.detail.seePicture') + '</a> ' +
       t.html('consoleUsers.detail.pictureNote')) +
 
-      '<h2>' + t.html('consoleUsers.detail.namesHeading') + '</h2>' +
+      // EVERY SECTION OF EVERY TAB IS A FRAME (`secframe`, rcbj
+      // 2026-11-16), as Key pairs' are: its heading inside, and each block
+      // under it a frame inside that.
+      kit.frame('<h2>' + t.html('consoleUsers.detail.namesHeading') + '</h2>' +
       kit.note(t.html('consoleUsers.detail.namesNote')) +
       '<table><tr><th>' + t.html('consoleUsers.detail.thPresented') +
       '</th><th class="num">' + t.html('consoleUsers.detail.thTimes') +
@@ -1113,9 +1188,10 @@ class UsersPage {
       (row.realms.length
         ? kit.note(t.html('consoleUsers.detail.kerberosRealms') +
           kit.codeList(row.realms.map(function (r) { return r.realm; })) + '.')
-        : '') +
+        : '')) +
 
-      '<h2>' + t.html('consoleUsers.detail.howHeading') + '</h2><table><tr>' +
+      kit.frame('<h2>' + t.html('consoleUsers.detail.howHeading') +
+      '</h2><table><tr>' +
       '<th>' + t.html('consoleUsers.detail.thProtocol') + '</th><th ' +
       'class="num">' + t.html('consoleUsers.detail.thTimes') + '</th><th>' +
       t.html('consoleUsers.detail.thMethods') + '</th><th>' +
@@ -1130,13 +1206,15 @@ class UsersPage {
       }).join('') || '<tr><td colspan="4">' +
         t.html('consoleUsers.detail.neverHere') + '</td></tr>') +
         '</table>' +
-      UsersPage.authenticationTable(t, row, page.maxEventsPerUser) },
+      UsersPage.authenticationTable(t, row, page.maxEventsPerUser, params,
+                                    json)) },
         { id: 'utab-authentications',
           label: t.text('consoleUsers.detail.tabAuthentications'),
-          html: UsersPage.authenticationsSection(t, params, json) },
+          html: kit.frame(UsersPage.authenticationsSection(t, params,
+                                                           json)) },
         { id: 'utab-activity', label: t.text('consoleUsers.detail.tabActivity'),
           html:
-      kit.perPageForm('/admin/users', 'user', key,
+      kit.perPageForm('/admin/users#utab-activity', 'user', key,
                        json.artifactsPaging.perPage,
                        t.html('consoleUsers.detail.blocksNote',
                               { blocks: page.blocksPerPage,
@@ -1144,37 +1222,42 @@ class UsersPage {
                        kit.filterOnly(kit.listViewOf('/admin/users',
                                                        ctx.query)), t) +
 
-      '<h2>' + t.html('consoleUsers.detail.sessionsHeading') + '</h2>' +
+      kit.frame('<h2>' + t.html('consoleUsers.detail.sessionsHeading') +
+      '</h2>' +
       kit.note(t.html('consoleUsers.detail.sessionsNote')) +
       sessionsNav.head +
       (sessionBlocks || kit.note(t.html('consoleUsers.detail.noSession'))) +
       sessionsNav.foot +
+      UsersPage.withoutActivityLine(t, json.authenticationsWithoutActivity) +
 
       (counts.ended
-        ? '<h3>' + t.html('consoleUsers.detail.endedHeading') + '</h3>' +
+        ? kit.frame('<h3>' + t.html('consoleUsers.detail.endedHeading') +
+          '</h3>' +
           kit.note(t.html('consoleUsers.detail.endedNote')) +
           endedNav.head +
           UsersPage.userTokenTable(t, json.tokensOnEndedSessions, back, '') +
-          endedNav.foot
+          endedNav.foot)
         : '') +
 
       (counts.sessionless
-        ? '<h3>' + t.html('consoleUsers.detail.sessionlessHeading') +
+        ? kit.frame('<h3>' + t.html('consoleUsers.detail.sessionlessHeading') +
           '</h3>' +
           kit.note(t.html('consoleUsers.detail.sessionlessNote')) +
           sessionlessNav.head +
           UsersPage.userTokenTable(t, json.tokensWithNoSession, back, '') +
-          sessionlessNav.foot
-        : '') +
+          sessionlessNav.foot)
+        : '')) +
 
-      '<h2>' + t.html('consoleUsers.detail.artifactsHeading') + '</h2>' +
+      kit.frame('<h2>' + t.html('consoleUsers.detail.artifactsHeading') +
+      '</h2>' +
       kit.note(t.html('consoleUsers.detail.artifactsNote')) +
       artifactNav.head + UsersPage.userArtifactTable(t, json.artifacts) +
-      artifactNav.foot },
+      artifactNav.foot) },
         { id: 'utab-attributes',
           label: t.text('consoleUsers.detail.tabAttributes'), html:
           UsersPage.personFieldsSection(t, key, json.attributeEditor, gate,
-                                   back, json.state, page.fieldGroups) },
+                                   back, json.state, page.fieldGroups,
+                                   UsersPage.claimsDocument(json)) },
         { id: 'utab-credentials',
           label: t.text('consoleUsers.detail.tabCredentials'), html:
           kit.subTabbedPanels(t.text('consoleUsers.detail.tabCredentials'), [
@@ -1200,38 +1283,44 @@ class UsersPage {
             // What they can SIGN a grant with (2026-09-13).
             { id: 'ucred-keys', label: t.text('consoleUsers.detail.tabKeys'),
               html: UsersPage.userCredentialsSection(t, key, page.keyPairs,
-                                                gate, back) },
+                                                gate, back) +
+                    mfaParts.keyCertificates },
+            // Self-issued subjects and the DIDs this realm publishes.
+            { id: 'ucred-self-issued',
+              label: t.text('consoleUsers.detail.tabSelfIssued'),
+              html: mfaParts.selfIssued },
             // Their Kerberos account, and a keytab for it (#59).
             { id: 'ucred-kerberos', label: 'Kerberos',
               html: UsersPage.userKerberosSection(t, key, json.kerberos,
                                                   gate) }
-          ]) },
+          ].concat(UsersPage.tokenSubTabs(ctx, t, key, json, mfaParts))) },
         // Which partners' subjects sign them in (#109): a link is another way
         // in, so it has a tab of its own beside Credentials.
         { id: 'utab-federation',
           label: t.text('consoleUsers.detail.tabFederation'),
-          html: UsersPage.userFederationLinksSection(t, key,
+          html: kit.frame(UsersPage.userFederationLinksSection(t, key,
             { shown: json.federationLinks, paging: json.federationLinksPaging },
-            gate, back, params, page.serviceProviders) },
+            gate, back, params, page.serviceProviders)) },
         // The GNAP grants they are the resource owner of (#432 phase 7): a
         // grant is access they gave an application, so it has a tab of its
         // own beside the links, with a Revoke per grant.
         { id: 'utab-gnap', label: t.text('consoleUsers.detail.tabGnap'),
-          html: UsersPage.userGnapGrantsSection(t, key,
+          html: kit.frame(UsersPage.userGnapGrantsSection(t, key,
             { rows: json.gnapGrants, paging: json.gnapGrantsPaging,
-              cells: json.gnapGrantsCells }, gate, params) },
+              cells: json.gnapGrantsCells }, gate, params)) },
         // Their UMA 2.0 (#1195): the GNAP tab's arrangement for the other
         // grant this realm makes over a person's resources. Read here; an
         // RPT is revoked and an application's document edited on /admin/uma,
         // and a person's own document is theirs, on /portal/shared.
         { id: 'utab-uma', label: t.text('consoleUsers.detail.tabUma'),
-          html: UsersPage.userUmaSection(t, key, json.uma) },
+          html: kit.frame(UsersPage.userUmaSection(t, key, json.uma)) },
         // Every attribute the entry holds, and the one-attribute forms the
         // Attributes tab replaced as the usual door (#228).
         { id: 'utab-entry', label: t.text('consoleUsers.detail.tabEntry'),
-          html: directory +
-            UsersPage.userAttributesSection(t, key, json.attributeEditor,
-                                       gate, back) },
+          html: kit.frame(directory) +
+            kit.frame(UsersPage.userAttributesSection(t, key,
+                                                      json.attributeEditor,
+                                                      gate, back)) },
         // The person as an LDIF file, out and back in: the application
         // page's Import / export tab (#546) on a person's page (2026-11-14).
         { id: 'utab-import-export',
@@ -1262,7 +1351,8 @@ class UsersPage {
       //
       // The global one is FIRST because it is the one the old label described.
       // ---------------------------------------------------------------------
-      '<h2>' + t.html('consoleUsers.detail.signOutHeading') + '</h2>' +
+      kit.frame('<h2>' + t.html('consoleUsers.detail.signOutHeading') +
+      '</h2>' +
       kit.note(t.html('consoleUsers.detail.signOutBefore') + '<a ' +
       'href="' + kit.esc('/admin/logout' + kit.queryWith({}, { user: key })) +
       '">' + t.html('consoleUsers.detail.signOutPage') + '</a>' +
@@ -1276,9 +1366,10 @@ class UsersPage {
         '<div class="formrow"><button class="danger"' +
         kit.tip(t.text('consoleUsers.detail.signOutTip')) + '>' +
         t.html('consoleUsers.detail.signOutButton', { name: row.name }) +
-        '</button></div></form>' +
+        '</button></div></form>') +
 
-      '<h2>' + t.html('consoleUsers.detail.revokeHeading') + '</h2>' +
+      kit.frame('<h2>' + t.html('consoleUsers.detail.revokeHeading') +
+      '</h2>' +
       kit.note(t.html('consoleUsers.detail.revokeNote')) +
       '<form method="post" action="/admin/tokens">' +
         '<input type="hidden" name="action" value="revoke-user">' +
@@ -1288,7 +1379,12 @@ class UsersPage {
         '<div class="formrow"><button class="danger"' +
         kit.tip(t.text('consoleUsers.detail.revokeTip')) + '>' +
         t.html('consoleUsers.detail.revokeButton', { name: row.name }) +
-        '</button></div></form>' }
+        '</button></div></form>') },
+        // The person deleted (rcbj, 2026-11-16): the application page's
+        // Remove tab, last, on a person's page.
+        { id: 'utab-delete', label: t.text('consoleUsers.delete.tab'),
+          html: kit.frame(UsersPage.userDeleteSection(t, key, gate,
+                                                      back)) }
       ]);
 
     return inner;
@@ -1335,8 +1431,13 @@ class UsersPage {
         ? t.html('consoleUsers.sessionBlock.deviceBoundYes',
                  { alg: binding.alg || '' })
         : t.html('consoleUsers.sessionBlock.deviceBoundNo'));
+    // The shortened sid is the audit filter for this session (#1332).
+    const sidHref = '/admin/audit' +
+      kit.queryWith({ session: session.id }, {}) + '#audit-tab-events';
     const html = '<h3>' + t.html('consoleUsers.sessionBlock.session') + ' ' +
-      kit.shortened(session.id, 12) + ' &mdash; ' +
+      '<a href="' + kit.esc(sidHref) + '" title="' +
+      kit.esc(t.text('consoleUsers.sessionBlock.auditTitle')) + '">' +
+      kit.shortened(session.id, 12) + '</a> &mdash; ' +
       '<span class="' + (session.expired ? 'state-expired' : 'state-valid') +
       '">' +
       (session.expired ? t.html('consoleUsers.sessionBlock.expired')
@@ -1480,7 +1581,10 @@ class UsersPage {
   // How they authenticated, most recent first. The whole point of the table is
   // the Method column: "sign-in screen (password)" and "AS-REQ with
   // PA-ENC-TIMESTAMP" are both authentications and only one of them checked
-  // anything.
+  // anything. Paged since #1844, ten a page: the rows are the answer's
+  // `authenticationHistory`, already sliced and most recent first, and the
+  // pager moves `authenticationHistoryPage`. An answer without it (a server
+  // older than the console) draws `row.events` whole, as before.
   /**
    * Draws how a person authenticated, most recent first, with a note when
    * older events have been forgotten past the per-user cap.
@@ -1489,10 +1593,20 @@ class UsersPage {
    * @param row - the person's record in the identity register
    * @param maxEvents - how many events the register keeps per person
    *   (`stats.MAX_EVENTS_PER_USER`)
+   * @param params - the page's query, carried on the pager
+   * @param json - the `?user=` answer
    * @returns the table as HTML
    */
-  static authenticationTable(t, row, maxEvents) {
-    const rows = row.events.slice().reverse().map(function (event) {
+  static authenticationTable(t, row, maxEvents, params?, json?) {
+    const answer = json || {};
+    const paged = Array.isArray(answer.authenticationHistory);
+    const events = paged ? answer.authenticationHistory
+                         : (row.events || []).slice().reverse();
+    const nav = paged && answer.authenticationHistoryPaging
+      ? kit.pageNavPair('/admin/users', params || {},
+                        answer.authenticationHistoryPaging, t)
+      : { head: '', foot: '' };
+    const rows = events.map(function (event) {
       return '<tr><td>' + kit.esc(kit.whenText(event.at)) + '</td>' +
         '<td>' + kit.esc(event.protocol) + '</td>' +
         '<td>' + kit.esc(event.method) + '</td>' +
@@ -1502,7 +1616,8 @@ class UsersPage {
         // one, or for an act that came over no socket.
         '<td>' + (event.address
           ? '<a href="/admin/audit?address=' +
-            encodeURIComponent(event.address) + '"><code>' +
+            encodeURIComponent(event.address) +
+            '#audit-tab-events"><code>' +
             kit.esc(event.address) + '</code></a>'
           : '<span class="state-none" title="' +
             kit.esc(t.text('consoleUsers.authenticationTable.noAddressTitle')) +
@@ -1510,10 +1625,17 @@ class UsersPage {
         '<td>' + kit.esc(event.amr || '—') + '</td>' +
         '<td>' + kit.esc(event.acr || '—') + '</td>' +
         '<td>' + kit.esc(event.client_id || '—') + '</td>' +
-        '<td>' + (event.sessionId ? kit.shortened(event.sessionId, 10) : '—') +
+        '<td>' + (event.sessionId
+          ? '<a href="' + kit.esc('/admin/audit?session=' +
+            encodeURIComponent(event.sessionId) +
+            '#audit-tab-events') + '" title="' +
+            kit.esc(t.text(
+              'consoleUsers.authenticationTable.sessionTitle')) +
+            '">' + kit.shortened(event.sessionId, 10) + '</a>'
+          : '—') +
         '</td><td>' + kit.esc(event.note || '') + '</td></tr>';
     }).join('');
-    return '<table><tr><th>' +
+    return nav.head + '<table><tr><th>' +
       t.html('consoleUsers.authenticationTable.thWhen') + '</th><th>' +
       t.html('consoleUsers.detail.thProtocol') + '</th><th>' +
       t.html('consoleUsers.authenticationTable.thMethod') + '</th><th>' +
@@ -1526,7 +1648,7 @@ class UsersPage {
       (rows || '<tr><td colspan="10">' +
                t.html('consoleUsers.authenticationTable.none') +
                '</td></tr>') +
-      '</table>' +
+      '</table>' + nav.foot +
       (row.eventsForgotten > 0
         ? kit.note(t.html('consoleUsers.authenticationTable.forgotten', {
             max: maxEvents,
@@ -1546,6 +1668,29 @@ class UsersPage {
    * @param json - the `?user=` answer
    * @returns the section as HTML
    */
+  // THE AUTHENTICATIONS THIS TAB HAS NOTHING TO SHOW FOR (rcbj,
+  // 2026-11-16): a client certificate on a request, an LDAP bind, a SCIM or
+  // SPIFFE caller's credential start no session and issue nothing, so a
+  // person who authenticated only that way had an empty tab that read as
+  // broken. One line says how many and by what; the rows are on the
+  // Authentications tab. Nothing is drawn when there are none.
+  static withoutActivityLine(t, summary): string {
+    const total = Number((summary && summary.total) || 0);
+    if (!total) {
+      return '';
+    }
+    const list = [].concat((summary && summary.methods) || [])
+      .map(function (one) {
+        return kit.esc(String(one.protocol || '') + ' ' +
+                       String(one.method || '')) + ' &times;' +
+               Number(one.count || 0);
+      }).join(', ');
+    return '<p class="sub withoutactivity">' +
+      t.html('consoleUsers.detail.withoutActivity',
+             { total: String(total) }) + ' ' + list + '. ' +
+      t.html('consoleUsers.detail.withoutActivitySee') + '</p>';
+  }
+
   static authenticationsSection(t, params, json) {
     const rows = [].concat(json.authenticationEvents || []);
     const paging = json.authenticationEventsPaging || { pages: 1, param:
@@ -1775,14 +1920,28 @@ class UsersPage {
    * @param key - the person's key
    * @param state - the gate state; `write` draws the controls
    * @param back - the list to return to after an action
-   * @returns an object of html (the section) and json (its ?format=json
-   *   object, null when no credential store is installed)
+   * @param data - `page.mfa` from the person's management API answer
+   * @returns the Credentials pieces. `factors` is this pane.
+   *   `keyCertificates` is stored certificates, message-signing and TLS
+   *   client certificates, drawn on Key pairs. `selfIssued` is self-issued
+   *   IDs and published DIDs. `hotp` and `yubi` (#2052) are the one-time
+   *   code token and the YubiKey OTP, drawn on their own sub-tabs. With no
+   *   credential store the note is on `factors` and the rest are empty.
    */
   static mfaSection(t, row, key, state, back, data) {
     const heading = '<h2 id="second-factors">' +
                     t.html('consoleUsers.mfaSection.heading') + '</h2>';
     if (!data.storable) {
-      return heading + kit.note(t.html('consoleUsers.mfaSection.noStore'));
+      // The same three pieces as the stored case, so a caller never has
+      // to tell a missing store from a drawn one by the type.
+      return {
+        factors: kit.frame(heading +
+          kit.note(t.html('consoleUsers.mfaSection.noStore'))),
+        hotp: '',
+        yubi: '',
+        keyCertificates: '',
+        selfIssued: ''
+      };
     }
 
     const mech = data.mech;
@@ -1927,6 +2086,72 @@ class UsersPage {
         : (mech.totp
             ? kit.note(t.html('consoleUsers.mfaSection.clearingNeedsWrite'))
             : ''));
+    // THE ONE-TIME CODE TOKEN (#1955 P4): how it was provisioned, when it
+    // was last used, and Clear, under the same evidence rule as the app.
+    // On the person's OATH tokens sub-tab since #2052, beside the tokens
+    // assigned to them.
+    const hotpBlock =
+      (mech.hotp
+        ? '<h3>' + t.html('consoleUsers.mfaSection.hotpHeading') + '</h3>' +
+          '<table class="kv"><tr><th>' +
+          t.html('consoleUsers.mfaSection.hotpSource') + '</th><td>' +
+          (mech.hotpDetail && mech.hotpDetail.source === 'pskc-import'
+            ? t.html('consoleUsers.mfaSection.hotpImported', {
+                serial: String(mech.hotpDetail.serial || ''),
+                vendor: String(mech.hotpDetail.vendor || '') })
+            : t.html('consoleUsers.mfaSection.hotpEnrolled')) +
+          (mech.hotpUsable ? '' : ' <strong>' +
+            t.html('consoleUsers.mfaSection.hotpUnusable') + '</strong>') +
+          '</td></tr><tr><th>' +
+          t.html('consoleUsers.mfaSection.lastCode') + '</th><td>' +
+          kit.esc(mech.hotpDetail && mech.hotpDetail.lastUsedAt
+            ? kit.whenText(mech.hotpDetail.lastUsedAt)
+            : t.text('consoleUsers.body.never')) + '</td></tr></table>' +
+          (state.write
+            ? '<form method="post" action="/admin/users">' +
+              '<input type="hidden" name="action" value="clear-hotp">' +
+              UsersPage.evidenceField(t) +
+              '<input type="hidden" name="user" value="' + kit.esc(key) +
+              '">' + carryBack +
+              '<div class="formrow"><button class="danger">' +
+              t.html('consoleUsers.mfaSection.clearHotp') +
+              '</button></div></form>'
+            : kit.note(t.html('consoleUsers.mfaSection.clearingNeedsWrite')))
+        : '');
+    // A YUBIKEY OTP (#1955 P5): the public identity and how it was
+    // provisioned. The AES key is never on this page. Clear is the same
+    // evidence rule as the one-time code token. On the person's YubiKey OTP
+    // sub-tab since #2052.
+    const yubiBlock =
+      (mech.yubi
+        ? '<h3>' + t.html('consoleUsers.mfaSection.yubiHeading') + '</h3>' +
+          '<table class="kv"><tr><th>' +
+          t.html('consoleUsers.mfaSection.yubiSource') + '</th><td>' +
+          (mech.yubiDetail && mech.yubiDetail.source === 'csv-import'
+            ? t.html('consoleUsers.mfaSection.yubiImported', {
+                serial: String(mech.yubiDetail.serial || '') })
+            : t.html('consoleUsers.mfaSection.yubiEnrolled')) +
+          (mech.yubiUsable ? '' : ' <strong>' +
+            t.html('consoleUsers.mfaSection.yubiUnusable') + '</strong>') +
+          '</td></tr><tr><th>' +
+          t.html('consoleUsers.mfaSection.yubiPublicId') + '</th><td>' +
+          kit.esc((mech.yubiDetail && mech.yubiDetail.publicId) || '—') +
+          '</td></tr><tr><th>' +
+          t.html('consoleUsers.mfaSection.lastCode') + '</th><td>' +
+          kit.esc(mech.yubiDetail && mech.yubiDetail.lastUsedAt
+            ? kit.whenText(mech.yubiDetail.lastUsedAt)
+            : t.text('consoleUsers.body.never')) + '</td></tr></table>' +
+          (state.write
+            ? '<form method="post" action="/admin/users">' +
+              '<input type="hidden" name="action" value="clear-yubi">' +
+              UsersPage.evidenceField(t) +
+              '<input type="hidden" name="user" value="' + kit.esc(key) +
+              '">' + carryBack +
+              '<div class="formrow"><button class="danger">' +
+              t.html('consoleUsers.mfaSection.clearYubi') +
+              '</button></div></form>'
+            : kit.note(t.html('consoleUsers.mfaSection.clearingNeedsWrite')))
+        : '');
 
     // --- passkeys
     // --------------------------------------------------------
@@ -1954,6 +2179,17 @@ class UsersPage {
             t.html('consoleUsers.mfaSection.serial',
                    { serial: one.deviceSerial }) +
             '</div>' : '') +
+        // A LEGACY U2F KEY (#1955 P7): imported, not registered here, and
+        // so a second factor only; and the credProtect level a key
+        // reported at registration.
+        (one.appid
+          ? '<div class="note">' +
+            t.html('consoleUsers.mfaSection.importedU2f',
+                   { appid: one.appid }) + '</div>' : '') +
+        (one.credProtect
+          ? '<div class="note">' +
+            t.html('consoleUsers.mfaSection.credProtectLevel',
+                   { level: String(one.credProtect) }) + '</div>' : '') +
         // A LATER REGISTRATION MAY HAVE REPLACED IT ON ITS AUTHENTICATOR
         // (#1101): Clear key, below, removes the row.
         (one.possiblyReplaced
@@ -2054,6 +2290,39 @@ class UsersPage {
         '">' + t.html('consoleUsers.mfaSection.enrol') +
         '</button><p class="note">' +
         t.html('consoleUsers.mfaSection.enrolTitle') + '</p></form>' : '';
+    // A LEGACY U2F CREDENTIAL IMPORTED BY VALUE (#1955 P7), drawn only where
+    // the realm permits an AppID (`webauthn.u2fAppIds`, empty by default):
+    // the four values a U2F relying party kept, and the AppID chosen from
+    // the permitted ones. `POST /admin-api/users/import-u2f-key` is the door.
+    const legacyAppIds: string[] = ((mech.policy || {}).legacyAppIds || [])
+      .map(String);
+    const u2fImport = state.write && keyLive.enabled && legacyAppIds.length
+      ? '<details><summary>' +
+        t.html('consoleUsers.mfaSection.importU2f') + '</summary>' +
+        '<form method="post" action="/admin/users">' +
+        '<input type="hidden" name="action" value="import-u2f-key">' +
+        '<input type="hidden" name="user" value="' + kit.esc(key) + '">' +
+        carryBack +
+        '<p><label>' + t.html('consoleUsers.mfaSection.importU2fAppId') +
+        ' <select name="appId">' + legacyAppIds.map(function (one) {
+          return '<option value="' + kit.esc(one) + '">' + kit.esc(one) +
+                 '</option>';
+        }).join('') + '</select></label></p>' +
+        '<p><label>' + t.html('consoleUsers.mfaSection.importU2fKeyHandle') +
+        ' <input type="text" name="keyHandle" required ' +
+        'autocomplete="off"></label></p>' +
+        '<p><label>' + t.html('consoleUsers.mfaSection.importU2fPublicKey') +
+        ' <input type="text" name="publicKey" required ' +
+        'autocomplete="off"></label></p>' +
+        '<p><label>' + t.html('consoleUsers.mfaSection.importU2fCounter') +
+        ' <input type="text" name="counter" inputmode="numeric" ' +
+        'value="0"></label></p>' +
+        '<p><label>' + t.html('consoleUsers.mfaSection.importU2fLabel') +
+        ' <input type="text" name="label" maxlength="60"></label></p>' +
+        '<button>' + t.html('consoleUsers.mfaSection.importU2fButton') +
+        '</button>' +
+        kit.note(t.html('consoleUsers.mfaSection.importU2fNote')) +
+        '</form></details>' : '';
     const keysBlock = '<h3>' + t.html('consoleUsers.mfaSection.keysHeading') +
       '</h3>' +
       (allKeys.length
@@ -2089,7 +2358,8 @@ class UsersPage {
         mfa: keyLive.mfaAllowed ? 'yes' : 'no',
         max: String(keyLive.maxKeysPerPerson) }) +
       '<a href="/admin/webauthn">WebAuthn</a>' +
-      t.html('consoleUsers.mfaSection.realmAllowsAfter')) + adminEnrol;
+      t.html('consoleUsers.mfaSection.realmAllowsAfter')) + adminEnrol +
+      u2fImport;
 
     // --- the recovery codes
     // --------------------------------------------------- **THE COUNTS AND
@@ -2503,8 +2773,65 @@ class UsersPage {
             '>' + t.html('consoleUsers.mfaSection.remove') + '</button></form>'
           : '') + '</td></tr>';
     };
-    const certificatesBlock = '<h3>' +
-      t.html('consoleUsers.mfaSection.certificatesHeading') + '</h3>' +
+    // EACH KIND OF CERTIFICATE ON KEY PAIRS IS A FRAME (.secframe), headed
+    // inside it, and the form that adds one a frame inside that, as each
+    // RFC 7523/7522 profile above them is drawn.
+    const subFrame = function (heading, body) {
+      return '<div class="secframe"><h4>' + heading + '</h4>' + body +
+             '</div>';
+    };
+    // THE PERSON'S S/MIME AND SSH USER CERTIFICATES (#2050), on the entry
+    // beside the stored ones and listed with them; neither signs anybody
+    // in, so neither has a form here. The S/MIME certificate is the
+    // person's to set on the portal; an SSH certificate is revoked on the
+    // Hardware tokens page, and its register decides what the entry holds.
+    const smimeRows = certView.smimeCertificates || [];
+    const smimeFrame = subFrame(
+      t.html('consoleUsers.mfaSection.smimeHeading'),
+      kit.note(t.html('consoleUsers.mfaSection.smimeLead')) +
+      (smimeRows.length
+        ? '<table><tr><th>' +
+          t.html('consoleUsers.mfaSection.certThSubject') + '</th><th>' +
+          t.html('consoleUsers.mfaSection.certThIssuer') + '</th><th>' +
+          t.html('consoleUsers.mfaSection.certThValidity') + '</th><th>' +
+          'SHA-256</th></tr>' +
+          smimeRows.map(function (one) {
+            return '<tr><td><code>' + kit.esc(one.subject || '—') +
+              '</code></td><td><code>' + kit.esc(one.issuer || '—') +
+              '</code></td><td>' + kit.esc(one.notBefore || '—') + ' – ' +
+              kit.esc(one.notAfter || '—') +
+              (one.expired
+                ? ' <strong>' +
+                  t.html('consoleUsers.mfaSection.certExpired') +
+                  '</strong>' : '') +
+              '</td><td><code>' + kit.esc(one.sha256 || '—') +
+              '</code></td></tr>';
+          }).join('') + '</table>'
+        : kit.note('<strong>' + t.html('consoleUsers.mfaSection.none') +
+                   '</strong>')));
+    const sshRows = certView.sshCertificates || [];
+    const sshFrame = subFrame(
+      t.html('consoleUsers.mfaSection.sshHeading'),
+      kit.note(t.html('consoleUsers.mfaSection.sshLead')) +
+      (sshRows.length
+        ? '<table><tr><th>' +
+          t.html('consoleUsers.mfaSection.sshThSerial') + '</th><th>' +
+          t.html('consoleUsers.mfaSection.sshThKey') + '</th><th>' +
+          t.html('consoleUsers.mfaSection.sshThPrincipals') + '</th><th>' +
+          t.html('consoleUsers.mfaSection.sshThExpires') + '</th><th>' +
+          t.html('consoleUsers.mfaSection.sshThAuthority') + '</th></tr>' +
+          sshRows.map(function (one) {
+            return '<tr><td><code>' + kit.esc(one.serialHex) +
+              '</code></td><td><code>' + kit.esc(one.keyType) + ' ' +
+              kit.esc(one.keyFingerprint) + '</code></td><td>' +
+              kit.esc((one.principals || []).join(', ')) + '</td><td>' +
+              kit.esc(one.notAfter || '—') + '</td><td>' +
+              kit.esc(one.authority) + '</td></tr>';
+          }).join('') + '</table>'
+        : kit.note('<strong>' + t.html('consoleUsers.mfaSection.none') +
+                   '</strong>')));
+    const certificatesBlock = '<section class="secframe"><h2>' +
+      t.html('consoleUsers.mfaSection.certificatesHeading') + '</h2>' +
       kit.note(t.html('consoleUsers.mfaSection.certificatesLead')) +
       (certView.certificates.length
         ? '<table><tr><th>' +
@@ -2516,7 +2843,8 @@ class UsersPage {
         : kit.note('<strong>' + t.html('consoleUsers.mfaSection.none') +
                    '</strong>')) +
       (state.write
-        ? '<form method="post" action="/admin/users">' +
+        ? subFrame(t.html('consoleUsers.mfaSection.certAddHeading'),
+          '<form method="post" action="/admin/users">' +
           '<input type="hidden" name="action" value="add-certificate">' +
           '<input type="hidden" name="user" value="' + kit.esc(key) + '">' +
           '<input type="hidden" name="from" value="user">' +
@@ -2528,8 +2856,11 @@ class UsersPage {
           'spellcheck="false"></textarea></label></div>' +
           '<div class="formrow"><button type="submit" title="' +
           kit.esc(t.text('consoleUsers.mfaSection.certAddTitle')) + '">' +
-          t.html('consoleUsers.mfaSection.certAdd') + '</button></div></form>'
-        : kit.note(t.html('consoleUsers.mfaSection.certNeedsWrite')));
+          t.html('consoleUsers.mfaSection.certAdd') +
+          '</button></div></form>')
+        : kit.note(t.html('consoleUsers.mfaSection.certNeedsWrite'))) +
+      smimeFrame + sshFrame +
+      '</section>';
 
     // --- message-signing certificates (#521, 2026-10-28) ---------------------
     // WHAT THE PERSON SIGNS A WS-TRUST REQUEST WITH, issued by an
@@ -2584,7 +2915,8 @@ class UsersPage {
         : (signView.active >= signView.max
           ? kit.note(t.html('consoleUsers.mfaSection.signingAtMax',
                             { n: signView.active }))
-          : '<form method="post" action="/admin/users">' +
+          : subFrame(t.html('consoleUsers.mfaSection.signingIssueHeading'),
+            '<form method="post" action="/admin/users">' +
             '<input type="hidden" name="action" ' +
             'value="issue-signing-certificate">' +
             '<input type="hidden" name="user" value="' + kit.esc(key) + '">' +
@@ -2618,9 +2950,9 @@ class UsersPage {
             t.html('consoleUsers.mfaSection.signingIssue') +
             '</button><span class="sub">' +
             t.html('consoleUsers.mfaSection.signingOnce') +
-            '</span></div></form>'));
-    const signingBlock = '<h3>' +
-      t.html('consoleUsers.mfaSection.signingHeading') + '</h3>' +
+            '</span></div></form>')));
+    const signingBlock = '<section class="secframe"><h2>' +
+      t.html('consoleUsers.mfaSection.signingHeading') + '</h2>' +
       kit.note(t.html('consoleUsers.mfaSection.signingLead',
                       { name: signView.implicitName })) +
       (signView.certificates.length
@@ -2631,7 +2963,115 @@ class UsersPage {
           signView.certificates.map(signRow).join('') + '</table>'
         : kit.note('<strong>' + t.html('consoleUsers.mfaSection.none') +
                    '</strong>')) +
-      signIssue;
+      signIssue + '</section>';
+
+    // --- TLS client certificates, issued here from this realm's CA --------
+    // THE KEY PAIR A CLIENT PRESENTS AT A HANDSHAKE, generated on this
+    // page (or by the same action on /admin-api) and mapped to the person
+    // by the register. The subject is the directory entry's. A certificate
+    // stored from an outside authority is the section above this one, and
+    // is a different credential.
+    const tlsView = data.tls && data.tls.ok
+      ? data.tls
+      : { certificates: [], active: 0, max: 0, keyAlgorithms: [],
+          revocationReasons: [], passwordMin: 8, caAvailable: false,
+          implicitName: '', subjectDn: '', entryDn: '' };
+    const tlsRow = function (one) {
+      return '<tr><td><code>' + kit.esc(one.subject || '—') + '</code>' +
+        '<div class="sub">' +
+        (one.label ? kit.esc(one.label) + ' &middot; ' : '') +
+        t.html('consoleUsers.mfaSection.signingSerial') + ' <code>' +
+        kit.esc(one.serialHex) + '</code> &middot; ' + kit.esc(one.keyAlg) +
+        ' &middot; ' + t.html('consoleUsers.mfaSection.signingUntil') +
+        ' <code>' + kit.esc(one.notAfter) + '</code></div></td><td>' +
+        '<span class="state-' + (one.state === 'valid' ? 'valid' : 'revoked') +
+        '">' + kit.esc(one.state) + '</span>' + (one.reason
+          ? '<div class="sub">' + kit.esc(one.reason) + '</div>' : '') +
+        '</td><td>' +
+        (state.write && one.state === 'valid'
+          ? '<form method="post" action="/admin/users">' +
+            '<input type="hidden" name="action" ' +
+            'value="revoke-tls-client-certificate">' +
+            '<input type="hidden" name="user" value="' + kit.esc(key) +
+            '"><input type="hidden" name="serialHex" value="' +
+            kit.esc(one.serialHex) + '">' +
+            '<input type="hidden" name="from" value="user">' +
+            '<input type="hidden" name="back" value="' + kit.esc(back) +
+            '"><select name="reason" aria-label="' +
+            kit.esc(t.text('consoleUsers.mfaSection.signingReason')) + '">' +
+            tlsView.revocationReasons.map(function (reason) {
+              return '<option value="' + kit.esc(reason) + '">' +
+                     kit.esc(reason) + '</option>';
+            }).join('') + '</select> <button class="danger" type="submit">' +
+            t.html('consoleUsers.mfaSection.signingRevoke') +
+            '</button></form>'
+          : '') + '</td></tr>';
+    };
+    const tlsIssue = !state.write
+      ? kit.note(t.html('consoleUsers.mfaSection.tlsNeedsWrite'))
+      : (!tlsView.caAvailable
+        ? kit.note(t.html('consoleUsers.mfaSection.tlsNoCa') +
+                   ' <a href="/admin/pki">/admin/pki</a>.')
+        : (tlsView.active >= tlsView.max
+          ? kit.note(t.html('consoleUsers.mfaSection.tlsAtMax',
+                            { n: tlsView.active }))
+          : subFrame(t.html('consoleUsers.mfaSection.tlsIssueHeading'),
+            '<form method="post" action="/admin/users">' +
+            '<input type="hidden" name="action" ' +
+            'value="issue-tls-client-certificate">' +
+            '<input type="hidden" name="user" value="' + kit.esc(key) + '">' +
+            '<input type="hidden" name="from" value="user">' +
+            '<input type="hidden" name="back" value="' + kit.esc(back) +
+            '">' +
+            '<div class="formrow"><label for="tls-label">' +
+            t.html('consoleUsers.mfaSection.signingLabel') + '</label>' +
+            '<input id="tls-label" name="label" maxlength="40" ' +
+            'placeholder="' +
+            kit.esc(t.text('consoleUsers.mfaSection.signingPlaceholder')) +
+            '"><label for="tls-alg">' +
+            t.html('consoleUsers.mfaSection.signingKey') + '</label>' +
+            '<select id="tls-alg" name="keyAlg">' +
+            tlsView.keyAlgorithms.map(function (alg) {
+              return '<option value="' + kit.esc(alg) + '"' +
+                     (alg === tlsView.defaultKeyAlg ? ' selected' : '') +
+                     '>' + kit.esc(alg) + '</option>';
+            }).join('') + '</select></div>' +
+            '<div class="formrow"><label for="tls-password">' +
+            t.html('consoleUsers.mfaSection.signingPassword') +
+            '</label><input type="password" id="tls-password" ' +
+            'name="password" minlength="' + tlsView.passwordMin +
+            '" required autocomplete="new-password"><label ' +
+            'for="tls-confirm">' +
+            t.html('consoleUsers.mfaSection.signingAgain') + '</label>' +
+            '<input type="password" id="tls-confirm" name="confirm" ' +
+            'minlength="' + tlsView.passwordMin + '" required ' +
+            'autocomplete="new-password"></div>' +
+            '<div class="formrow"><button type="submit">' +
+            t.html('consoleUsers.mfaSection.tlsIssue') +
+            '</button><span class="sub">' +
+            t.html('consoleUsers.mfaSection.signingOnce') +
+            '</span></div></form>')));
+    const tlsBlock = '<section class="secframe"><h2>' +
+      t.html('consoleUsers.mfaSection.tlsHeading') + '</h2>' +
+      kit.note(t.html('consoleUsers.mfaSection.tlsLead',
+                      { name: tlsView.implicitName })) +
+      (tlsView.subjectDn
+        ? kit.note(t.html('consoleUsers.mfaSection.tlsSubject') +
+                   ' <code>' + kit.esc(tlsView.subjectDn) + '</code>')
+        : '') +
+      (tlsView.entryDn
+        ? kit.note(t.html('consoleUsers.mfaSection.tlsEntry') +
+                   ' <code>' + kit.esc(tlsView.entryDn) + '</code>')
+        : '') +
+      (tlsView.certificates.length
+        ? '<table><tr><th>' +
+          t.html('consoleUsers.mfaSection.signingThCertificate') +
+          '</th><th>' + t.html('consoleUsers.mfaSection.signingThState') +
+          '</th><th></th></tr>' +
+          tlsView.certificates.map(tlsRow).join('') + '</table>'
+        : kit.note('<strong>' + t.html('consoleUsers.mfaSection.none') +
+                   '</strong>')) +
+      tlsIssue + '</section>';
 
     // --- self-issued IDs (#129, 2026-09-23) --------------------------------
     // THE WALLET KEYS WHOSE SIOPv2 ID TOKEN SIGNS THIS PERSON IN. The list
@@ -2699,7 +3139,9 @@ class UsersPage {
             '>' + t.html('consoleUsers.mfaSection.remove') + '</button></form>'
           : '') + '</td></tr>';
     };
-    const selfIssuedBlock = '<h3>' +
+    // Framed as Key pairs frames each profile (`secframe`, rcbj 2026-11-16,
+    // #1844): the list, its note and the enrol form read as one block.
+    const selfIssuedBlock = '<section class="secframe"><h3>' +
       t.html('consoleUsers.mfaSection.siopHeading') + '</h3>' +
       kit.note(t.html('consoleUsers.mfaSection.siopNote',
                       { on: siopView.signInEnabled ? 'yes' : 'no' })) +
@@ -2735,26 +3177,108 @@ class UsersPage {
           kit.esc(t.text('consoleUsers.mfaSection.enrolTitle')) + '">' +
           t.html('consoleUsers.mfaSection.enrol') + '</button>' +
           '</div></form>'
-        : kit.note(t.html('consoleUsers.mfaSection.siopNeedsWrite')));
+        : kit.note(t.html('consoleUsers.mfaSection.siopNeedsWrite'))) +
+      '</section>';
 
-    const html = heading +
+    // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the pane is one
+    // frame, and each kind of second factor a frame inside it.
+    const html = kit.frame(heading +
       kit.note(t.html('consoleUsers.mfaSection.leadBefore',
                       { name: row.name }) +
       '<a href="/admin/totp">TOTP MFA</a>' +
       t.html('consoleUsers.mfaSection.leadAnd') +
       '<a href="/admin/webauthn">WebAuthn</a>' +
       t.html('consoleUsers.mfaSection.leadAfter')) +
-      wayIn + totpBlock + UsersPage.emailFactorBlock(t, key, mech, state,
-                                                carryBack, data.mail) +
-      keysBlock + recoveryBlock + appPasswordsBlock +
-      devicesBlock + certificatesBlock + signingBlock +
-      selfIssuedBlock + UsersPage.publishedDidsBlock(t, key, state, back,
-                                                     data.publishedDids) +
-      verificationsBlock;
+      wayIn + [totpBlock, UsersPage.emailFactorBlock(t, key, mech, state,
+                                                     carryBack, data.mail),
+               keysBlock, recoveryBlock, appPasswordsBlock, devicesBlock,
+               verificationsBlock].map(kit.frame).join(''));
 
     // ONE SOURCE for what this panel says (2026-09-12): the layer builds it,
     // this draws it — and since #446 draws it from the answer's `page.mfa`.
-    return html;
+    // Stored certificates, message-signing and TLS client certificates are
+    // drawn on Key pairs. Self-issued IDs and published DIDs are their own
+    // Credentials sub-tab.
+    return {
+      factors: html,
+      hotp: hotpBlock,
+      yubi: yubiBlock,
+      keyCertificates: certificatesBlock + signingBlock + tlsBlock,
+      selfIssued: selfIssuedBlock + kit.frame(UsersPage.publishedDidsBlock(
+        t, key, state, back, data.publishedDids))
+    };
+  }
+
+  // A PERSON'S TOKENS AND KEYS (#2052, rcbj 2026-11-23: "I also want it to
+  // be a tab on individual user objects. Reuse the code for these pages.").
+  // Six Credentials sub-tabs, each drawn by its central Directory page's
+  // own functions with the person fixed — `web_hardware_tokens.ts` and
+  // `web_openpgp.ts` — from the answers the drill composes
+  // (`web_pages.ts`: `personTokens`, `personOath`, `personYubi` since
+  // #2071, `personOpenpgp`). Every
+  // form posts to the central page's path and so reaches the same
+  // `/admin-api` operation (rule 7); the runtime returns to the sub-tab it
+  // was sent from. The one-time code token and the YubiKey OTP blocks, with
+  // their Clear, moved here from Second factors. The names and order are
+  // the portal's too (#2053).
+  /**
+   * The person's token and key sub-tabs of Credentials.
+   *
+   * @param ctx - the render context
+   * @param t - the page's translator
+   * @param key - the person
+   * @param json - the drill's answer, with the composed members
+   * @param mfaParts - `mfaSection()`'s pieces (`hotp`, `yubi`)
+   * @returns the sub-tab panels
+   */
+  static tokenSubTabs(ctx, t, key, json, mfaParts) {
+    const c = ctx;
+    const tokens = json.personTokens || null;
+    return [
+      { id: 'ucred-hardware-tokens',
+        label: t.text('console.nav.hardware-tokens'),
+        html: HardwareTokensPage.personTokens(ctx.t, tokens, c, key) },
+      { id: 'ucred-oath-tokens', label: t.text('console.nav.oath-tokens'),
+        html: HardwareTokensPage.personOath(ctx.t, json.personOath || null,
+                                            c, key, mfaParts.hotp || '') },
+      { id: 'ucred-yubiotp', label: t.text('console.nav.yubiotp'),
+        html: HardwareTokensPage.personYubi(ctx.t, json.personYubi || null,
+                                            c, key, mfaParts.yubi || '') },
+      { id: 'ucred-piv', label: t.text('console.nav.piv'),
+        html: HardwareTokensPage.personPiv(ctx.t, tokens, c, key) },
+      // THE CERTIFICATE SIGN-IN BINDINGS (#2080): `stsCertificateBinding`,
+      // the values a realm's certificate sign-in profiles find this person
+      // by, derived from their certificate and written through
+      // users/add-attribute (`web_cert_sign_in.ts`).
+      { id: 'ucred-cert-binding',
+        label: t.text('consoleCertSignIn.person.tab'),
+        html: CertSignInEditors.personBindings(ctx.t, key,
+          UsersPage.attributeValues(json.attributeEditor,
+                                    'stsCertificateBinding'),
+          !!ctx.write) },
+      { id: 'ucred-ssh', label: t.text('console.nav.ssh-user-ca'),
+        html: HardwareTokensPage.personSsh(ctx.t, tokens, c, key) },
+      { id: 'ucred-openpgp',
+        label: t.text('consoleUsers.detail.tabOpenpgp'),
+        html: OpenPgpPage.personPanel(ctx.t, json.personOpenpgp || null,
+                                      !!ctx.write) }
+    ];
+  }
+
+  /**
+   * The values a person's entry holds of one attribute, from the answer's
+   * attribute editor.
+   *
+   * @param editor - `attributeEditor`, or null with no entry
+   * @param name - the attribute
+   * @returns the values, as text
+   */
+  static attributeValues(editor, name: string): string[] {
+    const row = editor && Array.isArray(editor.attributes)
+      ? editor.attributes.filter(function (one) {
+        return one.name === name;
+      })[0] : null;
+    return row && Array.isArray(row.values) ? row.values.map(String) : [];
   }
 
   // The drill-down. Returns null when the identity is not one this service
@@ -2883,31 +3407,38 @@ class UsersPage {
     const key = 'consoleUsers.mfaSection.siopLocation';
     let shown = '';
     let tip = '';
-    if (kind === 'web') {
-      let host = '';
-      try {
-        host = new URL(value).host;
-      } catch (e) {
-        // Not an address: the short label stands in, the tooltip still has
-        // what was stored.
-        host = '';
+    switch (kind) {
+      case 'web': {
+        let host = '';
+        try {
+          host = new URL(value).host;
+        } catch {
+          // Not an address: the short label stands in, the tooltip still has
+          // what was stored.
+          host = '';
+        }
+        shown = host || t.text(key + 'Web');
+        tip = t.text(key + 'WebTip', { url: value });
+        break;
       }
-      shown = host || t.text(key + 'Web');
-      tip = t.text(key + 'WebTip', { url: value });
-    } else if (kind === 'app') {
-      shown = value || t.text(key + 'AppUnnamed');
-      tip = value ? t.text(key + 'AppTip', { name: value })
-                  : t.text(key + 'AppUnnamedTip');
-    } else if (kind === 'dc_api') {
-      shown = t.text(key + 'DcApi');
-      tip = value ? t.text(key + 'DcApiOriginTip', { origin: value })
-                  : t.text(key + 'DcApiTip');
-    } else if (kind === 'admin') {
-      shown = t.text(key + 'Admin');
-      tip = t.text(key + 'AdminTip');
-    } else {
-      shown = t.text(key + 'None');
-      tip = t.text(key + 'NoneTip');
+      case 'app':
+        shown = value || t.text(key + 'AppUnnamed');
+        tip = value ? t.text(key + 'AppTip', { name: value })
+                    : t.text(key + 'AppUnnamedTip');
+        break;
+      case 'dc_api':
+        shown = t.text(key + 'DcApi');
+        tip = value ? t.text(key + 'DcApiOriginTip', { origin: value })
+                    : t.text(key + 'DcApiTip');
+        break;
+      case 'admin':
+        shown = t.text(key + 'Admin');
+        tip = t.text(key + 'AdminTip');
+        break;
+      default:
+        shown = t.text(key + 'None');
+        tip = t.text(key + 'NoneTip');
+        break;
     }
     return '<span class="oneline" title="' + kit.esc(tip) + '">' +
       kit.esc(shown) + '</span>';
@@ -3218,16 +3749,22 @@ class UsersPage {
     const heading = '<h2 id="credentials">' +
       t.html('consoleUsers.userCredentialsSection.heading') + '</h2>' +
       kit.note(t.html('consoleUsers.userCredentialsSection.lead'));
+    // THE WHOLE SECTION IS ONE FRAME, as each certificate kind drawn below it
+    // on Key pairs is: the profiles are frames inside it, and their forms
+    // frames inside those.
+    const frame = function (body) {
+      return '<section class="secframe">' + body + '</section>';
+    };
     if (!state.storable) {
-      return heading +
+      return frame(heading +
         kit.warn(t.html('consoleUsers.userCredentialsSection.noDirectory'),
                  t.text(
-                   'consoleUsers.userCredentialsSection.noDirectoryLabel'));
+                   'consoleUsers.userCredentialsSection.noDirectoryLabel')));
     }
     if (!state.found) {
-      return heading +
+      return frame(heading +
         kit.note(t.html('consoleUsers.userCredentialsSection.noEntry',
-                        { key: key }));
+                        { key: key })));
     }
     const username = state.username;
     const algOptions = state.ca.keyAlgorithms.map(function (one) {
@@ -3356,9 +3893,10 @@ class UsersPage {
       const managed = table + assertsAs;
 
       if (!gate.write) {
-        return '<h3 id="' + anchor + '">' + kit.esc(p.label) + '</h3>' +
-               managed + kit.note(
-                 t.html('consoleUsers.userCredentialsSection.needsWrite'));
+        return '<section class="secframe"><h3 id="' + anchor + '">' +
+               kit.esc(p.label) + '</h3>' + managed + kit.note(
+                 t.html('consoleUsers.userCredentialsSection.needsWrite')) +
+               '</section>';
       }
       const labelField = function (suffix) {
         return '<label for="' + anchor + '-' + suffix + '-label">' +
@@ -3368,6 +3906,13 @@ class UsersPage {
           'maxlength="40" placeholder="' +
           kit.esc(t.text('consoleUsers.userCredentialsSection.labelHint')) +
           '">';
+      };
+      // Each way to add a key pair is a frame of its own, headed, so the
+      // issue form's fields and the upload form's (both carry a Name box)
+      // cannot be read as one form.
+      const subFrame = function (heading, body) {
+        return '<div class="secframe"><h4>' + heading + '</h4>' + body +
+               '</div>';
       };
       const issueForm = state.ca.available
         ? '<form method="post" action="/admin/pki/person">' +
@@ -3430,7 +3975,10 @@ class UsersPage {
           t.html('consoleUsers.userCredentialsSection.upload') +
           '</button></div></form>';
 
-      return '<h3 id="' + anchor + '">' + kit.esc(p.label) + '</h3>' +
+      // One frame per profile: its key pairs, what it asserts as, and the
+      // forms that add one.
+      return '<section class="secframe"><h3 id="' + anchor + '">' +
+             kit.esc(p.label) + '</h3>' +
              managed + '<h4>' +
                t.html('consoleUsers.userCredentialsSection.addHeading') +
                '</h4>' +
@@ -3440,12 +3988,18 @@ class UsersPage {
                         { max: String(state.maxPerPerson) }))
                : kit.note(t.html('consoleUsers.userCredentialsSection.addNote',
                             { max: String(state.maxPerPerson) })) +
-                 issueForm + uploadForm);
+                 subFrame(t.html(
+                   'consoleUsers.userCredentialsSection.issueHeading'),
+                          issueForm) +
+                 subFrame(t.html(
+                   'consoleUsers.userCredentialsSection.uploadHeading'),
+                          uploadForm)) +
+             '</section>';
     }).join('');
-    return heading + purposeHtml +
+    return frame(heading + purposeHtml +
       (state.selfService
         ? kit.note(t.html('consoleUsers.userCredentialsSection.selfService'))
-        : '');
+        : ''));
   }
 
   // ---------------------------------------------------------------------------
@@ -3530,7 +4084,7 @@ class UsersPage {
     // The issuer's placeholder was drawn unescaped (its apostrophe as
     // itself), so it is drawn as markup: a translation holds no quote.
     const add = relationships.length
-      ? '<h3>' + t.html('consoleUsers.federationLinks.linkHeading') +
+      ? kit.frame('<h3>' + t.html('consoleUsers.federationLinks.linkHeading') +
         '</h3>' +
         form('federation-link',
           '<div class="formrow"><label>' +
@@ -3554,7 +4108,7 @@ class UsersPage {
           'name="issuer" size="42" placeholder="' +
           t.html('consoleUsers.federationLinks.issuerHint') +
           '"></label></div>',
-          t.text('consoleUsers.federationLinks.link'), false)
+          t.text('consoleUsers.federationLinks.link'), false))
       : kit.note(t.html('consoleUsers.federationLinks.noRelationship'));
     return heading + nav.head + rows + nav.foot + add;
   }
@@ -3587,12 +4141,14 @@ class UsersPage {
    */
   static userLdifSection(t, key, gate, back) {
     if (!gate.write) {
-      return '<h2>' + t.html('consoleUsers.ldif.heading') + '</h2>' +
-        kit.note(t.html('consoleUsers.ldif.needsWrite'));
+      return kit.frame('<h2>' + t.html('consoleUsers.ldif.heading') + '</h2>' +
+        kit.note(t.html('consoleUsers.ldif.needsWrite')));
     }
     const carry = '<input type="hidden" name="from" value="user">' +
       '<input type="hidden" name="back" value="' + kit.esc(back) + '">';
-    return '<h2>' + t.html('consoleUsers.ldif.exportHeading') + '</h2>' +
+    // Export and import, each a frame (`secframe`, rcbj 2026-11-16).
+    return kit.frame('<h2>' + t.html('consoleUsers.ldif.exportHeading') +
+      '</h2>' +
       kit.note(t.html('consoleUsers.ldif.exportIntro')) +
       '<form method="post" action="/admin/users">' + carry +
       '<input type="hidden" name="action" value="export-ldif">' +
@@ -3602,8 +4158,9 @@ class UsersPage {
       t.html('consoleUsers.ldif.withCredentials') + '</label></div>' +
       kit.note(t.html('consoleUsers.ldif.credentialsWarning')) +
       '<div class="formrow"><button type="submit">' +
-      t.html('consoleUsers.ldif.export') + '</button></div></form>' +
-      '<h2>' + t.html('consoleUsers.ldif.importHeading') + '</h2>' +
+      t.html('consoleUsers.ldif.export') + '</button></div></form>') +
+      kit.frame('<h2>' + t.html('consoleUsers.ldif.importHeading') +
+      '</h2>' +
       kit.note(t.html('consoleUsers.ldif.importIntro')) +
       '<form method="post" action="/admin/users" ' +
       'enctype="multipart/form-data">' + carry +
@@ -3617,7 +4174,49 @@ class UsersPage {
       '<textarea id="user-ldif-text" name="ldif" rows="8" cols="60">' +
       '</textarea></div>' +
       '<div class="formrow"><button type="submit">' +
-      t.html('consoleUsers.ldif.import') + '</button></div></form>';
+      t.html('consoleUsers.ldif.import') + '</button></div></form>');
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE DELETE TAB (rcbj, 2026-11-16), the application page's Remove tab for
+  // a person: `POST /admin-api/users/delete`, the directory's one person
+  // delete. It cannot be undone, so the button is held by a REQUIRED
+  // checkbox — the service account's Make arrangement: the browser refuses
+  // the submit until it is ticked, with no script of this page's own. The
+  // box has no name, so it is the reader's confirmation and not a member of
+  // the request. A deleted person's page is gone, so the answer lands on the
+  // list (`WebAnswers.landing()`).
+  // ---------------------------------------------------------------------------
+  /**
+   * Draws a person's Delete tab: what a delete ends, and the confirmed form.
+   *
+   * @param t - the page's translator
+   * @param key - the person, as the page names them
+   * @param gate - `{ write }`, whether the reader holds Admin Write
+   * @param back - the list view to come back to
+   * @returns the tab's HTML
+   */
+  static userDeleteSection(t, key, gate, back) {
+    const heading = '<h2>' + t.html('consoleUsers.delete.heading') + '</h2>';
+    if (!gate.write) {
+      return heading + kit.note(t.html('consoleUsers.delete.needsWrite'));
+    }
+    return heading +
+      '<div class="warn" id="user-delete-warning">' +
+      t.html('consoleUsers.delete.note', { key: key }) + '</div>' +
+      '<form method="post" action="/admin/users">' +
+      '<input type="hidden" name="action" value="delete">' +
+      '<input type="hidden" name="user" value="' + kit.esc(key) + '">' +
+      '<input type="hidden" name="from" value="user">' +
+      '<input type="hidden" name="back" value="' + kit.esc(back) + '">' +
+      '<div class="formrow"><label><input type="checkbox" ' +
+      'id="user-delete-confirm" required> ' +
+      t.html('consoleUsers.delete.confirm', { key: key }) +
+      '</label></div>' +
+      '<div class="formrow"><button type="submit" class="danger" title="' +
+      kit.esc(t.text('consoleUsers.delete.buttonTitle')) + '">' +
+      t.html('consoleUsers.delete.button') + '</button></div></form>' +
+      kit.note(t.html('consoleUsers.delete.refusals'));
   }
 
   /**
@@ -3673,13 +4272,15 @@ class UsersPage {
           '</code> · ' + permissions(row.permissions) + '</li>';
       }).join('') + '</ul>' : '<p>' + none + '</p>';
     return heading +
-      '<h3>' + t.html('consoleUsers.userUmaSection.resources') + '</h3>' +
-      resources +
-      '<h3>' + t.html('consoleUsers.userUmaSection.shares') + '</h3>' +
-      shares +
-      '<h3>' + t.html('consoleUsers.userUmaSection.held') + '</h3>' + held +
-      '<h3>' + t.html('consoleUsers.userUmaSection.pending') + '</h3>' +
-      pending + '<p class="links"><a href="/admin/uma?owner=' +
+      kit.frame('<h3>' + t.html('consoleUsers.userUmaSection.resources') +
+                '</h3>' + resources) +
+      kit.frame('<h3>' + t.html('consoleUsers.userUmaSection.shares') +
+                '</h3>' + shares) +
+      kit.frame('<h3>' + t.html('consoleUsers.userUmaSection.held') +
+                '</h3>' + held) +
+      kit.frame('<h3>' + t.html('consoleUsers.userUmaSection.pending') +
+                '</h3>' + pending) +
+      '<p class="links"><a href="/admin/uma?owner=' +
       encodeURIComponent(key) + '#uma-tab-owner">' +
       t.html('consoleUsers.userUmaSection.open') + '</a></p>';
   }
@@ -3823,15 +4424,15 @@ class UsersPage {
   static userKerberosSection(t, key, kerberos, gate) {
     const heading = '<h2 id="kerberos">Kerberos</h2>';
     if (!kerberos || !kerberos.kdc) {
-      return heading +
+      return kit.frame(heading +
         kit.note(t.html('consoleUsers.userKerberosSection.noKdc', {
           realm: (kerberos && kerberos.trustRealm) || '',
           reason: (kerberos && kerberos.reason) ||
-            t.text('consoleUsers.userKerberosSection.krb5Off') }));
+            t.text('consoleUsers.userKerberosSection.krb5Off') })));
     }
     if (!kerberos.person) {
-      return heading +
-        kit.note(t.html('consoleUsers.userKerberosSection.noEntry'));
+      return kit.frame(heading +
+        kit.note(t.html('consoleUsers.userKerberosSection.noEntry')));
     }
     const keys = kerberos.keys;
     const etypeList = function (etypes) {
@@ -3880,6 +4481,25 @@ class UsersPage {
               t.html('consoleUsers.secondFactorCell.none') + '</span>') +
           '</td></tr>'
         : '') +
+      (kerberos.keytab
+        ? '<tr id="keytab-state" data-status="' +
+          kit.esc(kerberos.keytab.status) + '"><th>' +
+          t.html('consoleUsers.userKerberosSection.keytab') + '</th><td>' +
+          (kerberos.keytab.status === 'current' ? '' :
+            '<span class="state-invalid">') +
+          t.html(kerberos.keytab.status === 'out-of-date'
+            ? 'consoleUsers.userKerberosSection.keytabOutOfDate'
+            : (kerberos.keytab.status === 'will-expire'
+              ? 'consoleUsers.userKerberosSection.keytabWillExpire'
+              : (kerberos.keytab.status === 'may-expire'
+                ? 'consoleUsers.userKerberosSection.keytabMayExpire'
+                : 'consoleUsers.userKerberosSection.keytabCurrent')), {
+            kvno: String(kerberos.keytab.exportedKvno),
+            current: String(kerberos.keytab.currentKvno),
+            at: String(kerberos.keytab.exportedAt || '') }) +
+          (kerberos.keytab.status === 'current' ? '' : '</span>') +
+          '</td></tr>'
+        : '') +
       (kerberos.disabled
         ? '<tr><th>' + t.html('consoleUsers.userKerberosSection.account') +
           '</th><td><strong class="state-expired">' +
@@ -3890,12 +4510,12 @@ class UsersPage {
       '</table>';
     const why = kit.note(t.html('consoleUsers.userKerberosSection.why'));
     if (!gate.write) {
-      return heading + state + why +
-        kit.note(t.html('consoleUsers.userKerberosSection.needsWrite'));
+      return kit.frame(heading + state + why +
+        kit.note(t.html('consoleUsers.userKerberosSection.needsWrite')));
     }
     if (kerberos.disabled) {
-      return heading + state + why +
-        kit.note(t.html('consoleUsers.userKerberosSection.enableFirst'));
+      return kit.frame(heading + state + why +
+        kit.note(t.html('consoleUsers.userKerberosSection.enableFirst')));
     }
     const form = '<h3>' +
       t.html('consoleUsers.userKerberosSection.resetHeading') +
@@ -3922,7 +4542,164 @@ class UsersPage {
       kit.esc(t.text('consoleUsers.userKerberosSection.resetTitle')) + '">' +
       t.html('consoleUsers.userKerberosSection.resetHeading') +
       '</button></div></form>';
-    return heading + state + why + form;
+    // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the tab is one
+    // frame, and the reset a frame inside it.
+    return kit.frame(heading + state + why + kit.frame(form));
+  }
+
+  /**
+   * The person's language document, parsed from the directory dump.
+   * A browser module has no logger: an unreadable document is drawn as
+   * unreadable so the page still opens.
+   *
+   * @param json - `GET /admin-api/users`'s answer for one person
+   * @returns the document, `{ unreadable: true }`, or null
+   */
+  static claimsDocument(json) {
+    const attrs = json && json.ldap && json.ldap.entry &&
+      json.ldap.entry.attributes;
+    const raw = attrs && attrs.stslocalizedclaims;
+    if (raw == null || raw === '') {
+      return null;
+    }
+    const text = Array.isArray(raw) ? raw[0] : raw;
+    if (!text) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(String(text));
+      if (parsed && typeof parsed === 'object' &&
+          !Array.isArray(parsed)) {
+        return parsed;
+      }
+      return { unreadable: true };
+    } catch {
+      // A browser module has no logger. The card draws the sentence.
+      return { unreadable: true };
+    }
+  }
+
+  /**
+   * The claim-language card on a person's Contact tab (#1328). One cell
+   * at a time. The fields are flat, so an address's six members are
+   * always shown and the note says when they apply.
+   *
+   * @param t - the page's translator
+   * @param key - the person's key
+   * @param gate - the gate state; `write` draws the forms
+   * @param back - the list to return to after an action
+   * @param localized - `claimsDocument()`'s answer
+   * @returns the card as HTML
+   */
+  static localizedClaimsCard(t, key, gate, back, localized) {
+    const names = ['name', 'given_name', 'family_name', 'middle_name',
+      'nickname', 'address', 'profile', 'website'];
+    const members = ['formatted', 'street_address', 'locality', 'region',
+      'postal_code', 'country'];
+    const hidden = '<input type="hidden" name="action" ' +
+      'value="set-localized-claims">' +
+      '<input type="hidden" name="user" value="' + kit.esc(key) + '">' +
+      '<input type="hidden" name="from" value="user">' +
+      '<input type="hidden" name="back" value="' + kit.esc(back) + '">';
+    let rows = '';
+    if (localized && localized.unreadable) {
+      rows = '<p class="sub">' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesUnreadable') +
+        '</p>';
+    } else if (localized) {
+      names.forEach(function (claim) {
+        const bag = localized[claim];
+        if (!bag || typeof bag !== 'object') {
+          return;
+        }
+        Object.keys(bag).forEach(function (tag) {
+          const value = bag[tag];
+          let shown = '';
+          if (claim === 'address' && value && typeof value === 'object') {
+            shown = members.map(function (member) {
+              return value[member]
+                ? kit.esc(member) + ': ' + kit.esc(String(value[member]))
+                : '';
+            }).filter(Boolean).join('<br>');
+          } else if (typeof value === 'string') {
+            shown = kit.esc(value);
+          }
+          if (!shown) {
+            return;
+          }
+          rows += '<tr><td><code>' + kit.esc(claim) + '</code></td>' +
+            '<td><code>' + kit.esc(tag) + '</code></td><td>' + shown +
+            '</td><td>' + (gate.write
+              ? '<form method="post" action="/admin/users">' + hidden +
+                '<input type="hidden" name="claim" value="' +
+                kit.esc(claim) + '">' +
+                '<input type="hidden" name="locale" value="' +
+                kit.esc(tag) + '">' +
+                '<input type="hidden" name="remove" value="true">' +
+                '<button type="submit">' +
+                t.html('consoleUsers.personFieldsSection.' +
+                       'claimLocalesRemove') +
+                '</button></form>'
+              : '') + '</td></tr>';
+        });
+      });
+    }
+    const options = names.map(function (claim) {
+      return '<option value="' + claim + '">' + claim + '</option>';
+    }).join('');
+    const addressLabels = {
+      formatted: 'claimLocalesFormatted',
+      street_address: 'claimLocalesStreet',
+      locality: 'claimLocalesLocality',
+      region: 'claimLocalesRegion',
+      postal_code: 'claimLocalesPostal',
+      country: 'claimLocalesCountry'
+    };
+    const address = members.map(function (member) {
+      return '<label for="clc-' + member + '">' +
+        t.html('consoleUsers.personFieldsSection.' +
+               addressLabels[member]) +
+        '</label><input type="text" id="clc-' + member + '" name="' +
+        member + '" maxlength="4000" autocomplete="off">';
+    }).join('');
+    const table = rows && rows.charAt(0) === '<' &&
+      rows.indexOf('<tr>') === 0
+      ? '<table><tr><th>' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesClaim') +
+        '</th><th>' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesLocale') +
+        '</th><th>' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesValue') +
+        '</th><th></th></tr>' + rows + '</table>'
+      : (rows || '<p class="sub">' +
+         t.html('consoleUsers.personFieldsSection.claimLocalesNone') +
+         '</p>');
+    const form = gate.write
+      ? '<form method="post" action="/admin/users">' + hidden +
+        '<div class="formrow"><label for="clc-claim">' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesClaim') +
+        '</label><select id="clc-claim" name="claim" required>' +
+        options + '</select></div>' +
+        '<div class="formrow"><label for="clc-locale">' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesLocale') +
+        '</label><input type="text" id="clc-locale" name="locale" ' +
+        'size="16" maxlength="64" required autocomplete="off"></div>' +
+        '<div class="formrow"><label for="clc-value">' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesValue') +
+        '</label><input type="text" id="clc-value" name="value" ' +
+        'size="34" maxlength="4000" autocomplete="off"></div>' +
+        '<p class="note">' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesAddressNote') +
+        '</p>' + address +
+        '<p><button type="submit">' +
+        t.html('consoleUsers.personFieldsSection.claimLocalesSave') +
+        '</button></p></form>'
+      : '';
+    return '<h3 id="claim-languages">' +
+      t.html('consoleUsers.personFieldsSection.claimLocalesHeading') +
+      '</h3><p class="sub">' +
+      t.html('consoleUsers.personFieldsSection.claimLocalesIntro') +
+      '</p>' + table + form;
   }
 
   // ---------------------------------------------------------------------------
@@ -3956,14 +4733,18 @@ class UsersPage {
    * @param state - a redraw: `draft` (the posted form) and `error`; null
    *   for none
    * @param groups - `personEditor.FIELD_GROUPS`, the sub-tabs in order
+   * @param localized - the parsed `stsLocalizedClaims` document, or
+   *   `{ unreadable: true }` when the attribute is not JSON; null when
+   *   the person has none
    * @returns the section as HTML
    */
-  static personFieldsSection(t, key, editor, gate, back, state, groups) {
+  static personFieldsSection(t, key, editor, gate, back, state, groups,
+                             localized) {
     const heading = '<h2 id="person-fields">' +
       t.html('consoleUsers.personFieldsSection.heading') + '</h2>';
     if (!editor) {
-      return heading +
-        kit.note(t.html('consoleUsers.personFieldsSection.noEntry'));
+      return kit.frame(heading +
+        kit.note(t.html('consoleUsers.personFieldsSection.noEntry')));
     }
     const draft = state && state.draft ? state.draft : null;
     const values = {};
@@ -4103,7 +4884,13 @@ class UsersPage {
           t.html('consoleUsers.personFieldsSection.pseudonymCap') +
           '</span></div></form>'
         : '');
-    const contactHead = mailForm + aliasCard;
+    const localeCard = UsersPage.localizedClaimsCard(t, key, gate, back,
+                                                     localized);
+    // EACH BLOCK A FRAME (`secframe`, rcbj 2026-11-16): the address, the
+    // sign-in names, the claim languages and each group's form, as Key
+    // pairs' blocks are.
+    const contactHead = kit.frame(mailForm) + kit.frame(aliasCard) +
+      kit.frame(localeCard);
     // The Policies tab (#1235) only where some kind a person selects has
     // declared its reference: an empty tab would offer nothing to set.
     const panels = groups.filter(function (group) {
@@ -4120,7 +4907,7 @@ class UsersPage {
       }
       if (!gate.write) {
         return { id: 'ufg-' + group.id, label: group.label,
-          html: contact + '<table><tr><th>' +
+          html: contact + kit.frame('<table><tr><th>' +
             t.html('consoleGroups.attributeTable.thName') + '</th><th>' +
             t.html('consoleUsers.personFieldsSection.thWhat') + '</th>' +
             '<th>' + t.html('consoleGroups.attributeTable.thValues') +
@@ -4128,13 +4915,15 @@ class UsersPage {
               return '<tr><td><code>' + kit.esc(row.name) + '</code></td>' +
                 '<td>' + kit.esc(row.label) + '</td><td>' +
                 (row.values.length
-                  ? row.values.map(function (one) {
-                    return '<code>' + kit.esc(one) + '</code>';
-                  }).join('<br>')
+                  // MASKED WHERE THE REALM MASKS IT (ASVS 5.0.0 14.2.6).
+                  ? WebMask.cell(row.name, row.values,
+                      row.values.map(function (one) {
+                        return '<code>' + kit.esc(one) + '</code>';
+                      }).join('<br>'), { entry: editor.dn, t: t })
                   : '<span class="state-none">' +
                     t.html('consoleUsers.secondFactorCell.none') +
                     '</span>') + '</td></tr>';
-            }).join('') + '</table>' };
+            }).join('') + '</table>') };
       }
       // THE SUB-TAB'S TWO VIEWS (#500), the application page's: the
       // simplified one unless this is a redraw of this sub-tab's own form
@@ -4155,12 +4944,14 @@ class UsersPage {
               });
             }).length, t);
       const cells = rows.map(function (row) {
+        // `entry`: a masked field's Show is recorded against this person
+        // (ASVS 5.0.0 14.2.6, `kit.fieldGridCell()`).
         return kit.fieldGridCell(row, values,
                                   { redraw: '/admin/users/edit',
-                                    views: views }, t);
+                                    views: views, entry: editor.dn }, t);
       }).join('');
       return { id: 'ufg-' + group.id, label: group.label,
-        html: contact + kit.note(kit.esc(group.what)) +
+        html: contact + kit.frame(kit.note(kit.esc(group.what)) +
           '<form method="post" action="/admin/users/edit#ufg-' +
           kit.esc(group.id) + '" class="appgrid">' +
           '<input type="hidden" name="action" value="update-fields">' +
@@ -4182,9 +4973,9 @@ class UsersPage {
           kit.tip(t.text('consoleUsers.personFieldsSection.saveTip')) + '>' +
           t.html('consoleUsers.personFieldsSection.saveGroup',
                  { group: group.label.toLowerCase() }) +
-          '</button></div></form>' };
+          '</button></div></form>') };
     });
-    return heading +
+    return kit.frame(heading +
       (state && state.error && state.error.length
         ? kit.flash('<div class="err"><strong>Not everything was saved.' +
             '</strong><ul>' + state.error.map(function (one) {
@@ -4207,7 +4998,7 @@ class UsersPage {
             '<a href="/admin/groups">' +
             t.html('consoleGroups.body.tileGroups') + '</a>).')) +
       (gate.write ? ''
-        : kit.note(t.html('consoleUsers.personFieldsSection.needsWrite'))) +
+        : kit.note(t.html('consoleUsers.personFieldsSection.needsWrite')))) +
       kit.subTabbedPanels(t.text('consoleUsers.personFieldsSection.heading'),
                           panels);
   }
@@ -4363,8 +5154,8 @@ class UsersPage {
     const heading = '<h2 id="credential-controls">' +
       t.html('consoleUsers.controls.heading') + '</h2>';
     if (!factors) {
-      return heading +
-        kit.note(t.html('consoleUsers.controls.noStore'));
+      return kit.frame(heading +
+        kit.note(t.html('consoleUsers.controls.noStore')));
     }
     const requirement = factors.mfaRequirement ||
       { required: false, byUser: false, byRealm: false };
@@ -4449,9 +5240,9 @@ class UsersPage {
     const signalsNote =
       kit.note(t.html('consoleUsers.controls.signals'));
     if (!gate.write) {
-      return heading + state + signalsNote +
+      return kit.frame(heading + state + signalsNote +
         kit.note(
-          t.html('consoleUsers.controls.needsWrite'));
+          t.html('consoleUsers.controls.needsWrite')));
     }
     // `extra` is markup for the form's own fields (#146): the reset forms'
     // "compromised" box and the disable form's RISC reason — the console half
@@ -4635,8 +5426,11 @@ class UsersPage {
                  'consoleUsers.controls.noDefault')) +
                '</option>';
            }).join('') + '</select></label></div>');
-    return heading + state + signalsNote + account + reset + passkeys + mfa +
-      delegationBlock;
+    // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the tab is one
+    // frame, and each control a frame inside it.
+    return kit.frame(heading + state + signalsNote +
+      [account, reset, passkeys, mfa, delegationBlock].map(kit.frame)
+        .join(''));
   }
 
   /**
@@ -4723,7 +5517,7 @@ class UsersPage {
                        { at: account.rotation.nextDueAt }) : '')
           : '<span class="state-none">' +
             t.html('consoleUsers.serviceAccountSection.off', {
-              where: account.rotation.enabled ? 'account' : 'realm' }) +
+              where: 'account' }) +
             '</span>') +
           (account.rotation.failures
             ? ' — <strong' + (account.rotation.alarm
@@ -4756,9 +5550,13 @@ class UsersPage {
         kind: 'service-account', name: key, back: back, write: write,
         state: pageState }) : '';
     };
+    // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the tab is one
+    // frame, and each block in it — the owners, the search, the
+    // destination, the owners' protection, the rotation — a frame inside it.
     if (!gate.write) {
-      return heading + lead + state + protection(false) +
-        kit.note(t.html('consoleUsers.serviceAccountSection.needsWrite'));
+      return kit.frame(heading + lead + state +
+        kit.frame(protection(false)) +
+        kit.note(t.html('consoleUsers.serviceAccountSection.needsWrite')));
     }
     // THE TAB AS DRAWN LAST, after a press — or what the account holds, on a
     // fresh page. TWO MODES (#602, rcbj: "The owners table should be
@@ -4870,13 +5668,13 @@ class UsersPage {
         : '') + ' ' +
       t.html('consoleUsers.serviceAccountSection.ownersMax',
              { max: String(held.maxOwners || 25) }));
-    const ownersBlock = '<h3 id="service-account-owners">' +
+    const ownersBlock = kit.frame('<h3 id="service-account-owners">' +
       t.html('consoleUsers.serviceAccountSection.ownersHeading') + '</h3>' +
       ownersLead + said('owners') + table +
       (changed
         ? '<p class="sub"><strong>' +
           t.html('consoleUsers.serviceAccountSection.unsaved') +
-          '</strong></p>' : '');
+          '</strong></p>' : ''));
     // THE PAGER under a search's results, Previous and Next round trips.
     const pager = function (attribute, found, goes) {
       return found.failed || (found.pages || 1) <= 1 ? ''
@@ -4966,7 +5764,7 @@ class UsersPage {
                 '</span>' + pick(one) + '</div>';
             }).join('')) +
         pager('owners', found, '') + '</div>';
-    const search = '<h3 id="service-account-find">' +
+    const search = kit.frame('<h3 id="service-account-find">' +
       t.html('consoleUsers.serviceAccountSection.findHeading') + '</h3>' +
       '<div class="sa-find">' +
       '<div class="fg-bool fg-kinds" role="radiogroup" aria-label="' +
@@ -4984,7 +5782,7 @@ class UsersPage {
       button('fgsearch', 'owners', t.text('consoleKit.find.find'),
              t.text('consoleUsers.serviceAccountSection.findTip',
                     { n: kit.FIND_PER_PAGE }), 'fg-findbtn') +
-      '</div>' + results + '</div>';
+      '</div>' + results + '</div>');
     // THE PUSH DESTINATION (#602): found among the realm's secret
     // destinations and nothing else (GET /admin-api/secret-destinations),
     // FIND_PER_PAGE to a page. On a service account a result's Use is
@@ -5091,7 +5889,7 @@ class UsersPage {
     // first), Enter in the search box is a Find, and a result's Use saves
     // that destination with the name in the box — both or neither.
     const destForm = !immediate ? ''
-      : destHeading +
+      : kit.frame(destHeading +
         kit.note(t.html('consoleUsers.serviceAccountSection.destLead')) +
         said('destination') +
         '<form method="post" action="' + kit.esc(destGoes) +
@@ -5127,7 +5925,7 @@ class UsersPage {
             '>' +
             t.html('consoleUsers.serviceAccountSection.clearDestination') +
             '</button></div></form>'
-          : '');
+          : ''));
     // ON AN ORDINARY PERSON, ONE FORM (#600): the owners, the searches and
     // the destination, and the button at its foot that writes them. Its own
     // route (`route`) is what the runtime answers a Remove, a search or a
@@ -5146,10 +5944,27 @@ class UsersPage {
         // a search box is a Find (the runtime reads `data-fg-find`).
         '<button type="submit" class="default-submit" tabindex="-1" ' +
         'aria-hidden="true">' + makeLabel + '</button>' +
-        ownersBlock + search + destHeading +
+        ownersBlock + search + kit.frame(destHeading +
         kit.note(t.html('consoleUsers.serviceAccountSection.destLeadDraft')) +
         hidden('destination', destination) + current + secretBox +
-        destSearch +
+        destSearch) +
+        // IT CANNOT BE UNDONE (rcbj, 2026-11-15), said where the button is
+        // and held by a REQUIRED checkbox: the browser refuses the Make (and
+        // the Enter that presses the default button) until it is ticked,
+        // with no script of this page's own — `script-src 'self'` allows
+        // none inline. Every other button here is `formnovalidate`, so a
+        // Remove, a search or a Use is never stopped by it. The box has no
+        // name: it is the reader's confirmation, not a member of the
+        // request, and `/admin-api` asks for none.
+        // The amber box UNFOLDED (`kit.warn()` folds anything longer than
+        // a line): the whole warning is the point.
+        '<div class="warn" id="service-account-warning">' +
+        t.html('consoleUsers.serviceAccountSection.irreversibleWarning',
+               { key: key }) + '</div>' +
+        '<div class="formrow"><label><input type="checkbox" ' +
+        'id="service-account-irreversible" required> ' +
+        t.html('consoleUsers.serviceAccountSection.irreversibleConfirm',
+               { key: key }) + '</label></div>' +
         '<div class="formrow"><button title="' +
         kit.esc(t.text('consoleUsers.serviceAccountSection.saveTitle')) +
         '">' + makeLabel + '</button></div></form>' +
@@ -5181,14 +5996,16 @@ class UsersPage {
              t.html('consoleUsers.serviceAccountSection.rotateNow'),
              t.text('consoleUsers.serviceAccountSection.rotateTitle'), '')
       : '';
-    const clear = account
-      ? form('set-service-account',
-             t.html('consoleUsers.serviceAccountSection.ordinaryButton'),
-             t.text('consoleUsers.serviceAccountSection.ordinaryTitle'),
-             '<input type="hidden" name="serviceAccount" value="false">', true)
+    // NO WAY BACK (rcbj, 2026-11-15): a service account is never made an
+    // ordinary person again, so the button that did it is gone and the tab
+    // says why in its place. Deleting the entry is the only end.
+    // Unfolded, as the Make's warning is (`kit.note()` folds past a line).
+    const permanent = account
+      ? '<div class="warn" id="service-account-permanent">' +
+        t.html('consoleUsers.serviceAccountSection.permanentNote') + '</div>'
       : '';
-    return heading + lead + state + set + protection(true) + rotate +
-      clear;
+    return kit.frame(heading + lead + state + set +
+      kit.frame(protection(true)) + kit.frame(rotate) + permanent);
   }
 
   // Not a 404: this service has simply never seen the name, or has forgotten
@@ -5203,14 +6020,16 @@ class UsersPage {
    */
   static unknown(ctx, json) {
     const t = kitEscaping(ctx.t);
-    return kit.note(t.html('consoleUsers.unknown.note', {
+    // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the page has no
+    // heading, so its two notes are one frame.
+    return kit.frame(kit.note(t.html('consoleUsers.unknown.note', {
       user: json.user, keeps: json.registryKeeps })) +
       // The same href the trail's section crumb carries, so the two ways
       // back off this page cannot land in different places.
       kit.note('<a href="' +
       kit.esc('/admin/users' +
               kit.queryWith(kit.listViewOf('/admin/users', ctx.query), {})) +
-      '">' + t.html('consoleUsers.unknown.back') + '</a>.');
+      '">' + t.html('consoleUsers.unknown.back') + '</a>.'));
   }
 }
 

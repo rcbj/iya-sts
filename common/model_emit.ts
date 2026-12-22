@@ -466,15 +466,16 @@ class ModelEmit {
   }
 
   /**
-   * A heading's kramdown id: lower case, spaces as hyphens, and no
-   * other punctuation. The same rule as `tests/doc_links.js`.
+   * A heading's kramdown id, as the GitHub Pages build (GFM input) makes
+   * it: lower case, spaces as hyphens, underscores KEPT, and no other
+   * punctuation. The same rule as `tests/doc_links.js`.
    *
    * @param title - the heading text
    * @returns the id
    */
   static headingId(title: string): string {
     log.debug("Entering ModelEmit.headingId().");
-    const id = String(title).toLowerCase().replace(/[^a-z0-9 -]/g, '').
+    const id = String(title).toLowerCase().replace(/[^a-z0-9 _-]/g, '').
       replace(/ /g, '-');
     log.debug("Leaving ModelEmit.headingId().");
     return id;
@@ -559,6 +560,9 @@ class ModelEmit {
       secretsDestination: 'Secrets destination',
       signerTrustAnchor: 'Signer trust anchor',
       trustAnchor: 'Trust anchor',
+      truststore: 'Named truststore',
+      truststoreAssignments: 'Truststore assignments',
+      xacmlPolicyRepository: 'XACML policy repository',
       device: 'Device',
       federationRelationship: 'Federation relationship',
       group: 'Group',
@@ -575,6 +579,7 @@ class ModelEmit {
       serviceAccount: 'Service account',
       spiffe: 'SPIFFE',
       xacmlPep: 'XACML policy enforcement point',
+      xacmlPepCluster: 'XACML policy enforcement point cluster',
       xacmlPolicy: 'XACML policy'
     };
     const title = titles[id] || ModelEmit.className(id);
@@ -792,7 +797,8 @@ class ModelEmit {
       'These are the directory models, in reading form. Each heading is',
       'one TypeSpec model. [Abstract data model](data-model.md) is the',
       'picture. [LDAP schema](ldap-schema.md) explains the names. The',
-      'directory still enforces nothing.',
+      'directory still enforces nothing of these models but the',
+      '[protected fields](#protected-fields).',
       '',
       'A value is **one**, **several**, or **not stated** when the model',
       'does not say. A name\'s origin is **RFC**, **other standard**,',
@@ -833,6 +839,7 @@ class ModelEmit {
         String((attributes || []).length) + ' |');
     });
     lines.push('');
+    ModelEmit.protectedFieldsDocs(lines);
     entries.forEach(function (entry) {
       lines.push('## ' + entry.title);
       lines.push('');
@@ -840,6 +847,45 @@ class ModelEmit {
     });
     log.debug("Leaving ModelEmit.directoryDocs().");
     return lines.join('\n');
+  }
+
+  /**
+   * THE PROTECTED FIELDS (#2971), one row per object: what the model marks
+   * `@protectedField`, read from the generated table the service enforces,
+   * so the page and the doors cannot disagree.
+   *
+   * @param lines - the page being built
+   */
+  static protectedFieldsDocs(lines: string[]): void {
+    log.debug("Entering ModelEmit.protectedFieldsDocs().");
+    const objects = ModelTables.file('directory.protected.json') || {};
+    lines.push('## Protected fields',
+      '',
+      'An update to one of these fields of an existing entry needs a',
+      'principal holding ADMIN_WRITE in the realm, or a token carrying',
+      '`admin:write` whose subject holds it, **in every mode,',
+      'development included**. Creating an entry with them, and deleting',
+      'one, stay under each door\'s own rule. The doors are LDAP (modify',
+      'and modifyDN), SCIM, `/admin-api` and `/account-api`; a write the',
+      'service makes for itself (a seed, a job, a federated sign-in) is',
+      'not asked. [LDAP](ldap.md#protected-fields) says what each door',
+      'answers. The list is the model\'s `@protectedField`.',
+      '',
+      '| Model | Container | Protected fields |',
+      '|---|---|---|');
+    Object.keys(objects).forEach(function (id: string) {
+      const object = objects[id] || {};
+      const fields = (object.fields || []).map(function (field: any) {
+        return '`' + field.name + '` (' + ModelEmit.tableCell(field.why) +
+          ')';
+      });
+      lines.push('| ' + ModelEmit.tableCell(ModelEmit.directoryTitle(id)) +
+        ' | ' + ModelEmit.tableCell(object.container ||
+          (id === 'operational' ? 'every entry' : '')) + ' | ' +
+        (fields.length ? fields.join('<br>') : 'none') + ' |');
+    });
+    lines.push('');
+    log.debug("Leaving ModelEmit.protectedFieldsDocs().");
   }
 
   /**
@@ -958,10 +1004,13 @@ class ModelEmit {
     const persistence = path.join(root, 'models', 'persistence');
     fs.mkdirSync(dir, { recursive: true });
     fs.mkdirSync(persistence, { recursive: true });
-    fs.writeFileSync(path.join(root, 'docs', 'data-model-directory.md'),
+    // The latest documentation version's folder only; a frozen release's
+    // pages are never rewritten (docs/CLAUDE.md, *The versioned site*).
+    const docs = path.join(root, 'docs', 'v1.2.x');
+    fs.writeFileSync(path.join(docs, 'data-model-directory.md'),
       ModelEmit.directoryDocs(catalog));
     fs.writeFileSync(
-      path.join(root, 'docs', 'data-model-persistence.md'),
+      path.join(docs, 'data-model-persistence.md'),
       ModelEmit.persistenceDocs(pg));
     log.debug("Leaving ModelEmit.writeReadingFiles().");
   }
@@ -1026,9 +1075,9 @@ class ModelEmit {
       problems.push('directory collect is not stable');
     }
     const pg = PostgresImport.read(root);
-    ModelEmit.expectText(root, 'docs/data-model-directory.md',
+    ModelEmit.expectText(root, 'docs/v1.2.x/data-model-directory.md',
       ModelEmit.directoryDocs(first), problems);
-    ModelEmit.expectText(root, 'docs/data-model-persistence.md',
+    ModelEmit.expectText(root, 'docs/v1.2.x/data-model-persistence.md',
       ModelEmit.persistenceDocs(pg), problems);
     log.debug("Leaving ModelEmit.check().");
     return problems;

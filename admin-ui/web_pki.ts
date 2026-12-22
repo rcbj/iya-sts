@@ -24,6 +24,7 @@ import kit = require('./web_kit');
 import CertificateDialogView = require('./web_certificate_dialog');
 import PqcBadgeView = require('./web_pqc_badge');
 import SettingsForms = require('./web_settings');
+import WebSafeDom = require('../common/web_safe_dom');
 
 type Json = any;
 
@@ -34,7 +35,9 @@ const KEY_PAIR_LIST_PARAMS = ['per', 'issuedPage', 'personsPage', 'issuedq',
                               'personsq'];
 
 // The longest search a link carries. A term longer than any field it could
-// match is dropped rather than echoed into every link on the page.
+// match is dropped rather than echoed into every link on the page. HERE and
+// not on `AdminUiProperties`, which held an unread copy until #2744: a
+// browser bundle requires nothing but other `web_*.ts`.
 const SEARCH_MAX_LENGTH = 200;
 
 const REVOCATION_LIST_PARAM =
@@ -49,6 +52,10 @@ const REVOCATION_LIST_PARAM =
  * A static utility class; it holds no state and takes no dependencies.
  */
 class PkiPage {
+  // The names each authority's lists are paged and searched by, which
+  // `GET /admin-api/pki` declares as `revocationLists` (#3025).
+  static readonly REVOCATION_LIST_PARAM: RegExp = REVOCATION_LIST_PARAM;
+
   /**
    * Draws the page's body from its view.
    *
@@ -260,6 +267,14 @@ class PkiPage {
   static selectField(draft: Json, name: Json, label: Json, title: Json,
                       options: Json, extra?: Json) {
     const current = String(draft[name] === undefined ? '' : draft[name]);
+    return '<label' + kit.tip(title) + '>' + esc(label) +
+      ' <select name="' + esc(name) + '"' + (extra || '') + '>' +
+      PkiPage.optionsHtml(options, current) + '</select></label> ';
+  }
+
+  // A select's options, grouped: what `selectField()` draws inside the
+  // select, and what `wire()` draws again when the menus narrow (#3091).
+  static optionsHtml(options: Json, current: string) {
     let html = '';
     let group = null;
     options.forEach(function (one) {
@@ -279,9 +294,321 @@ class PkiPage {
     if (group) {
       html += '</optgroup>';
     }
-    return '<label' + kit.tip(title) + '>' + esc(label) +
-      ' <select name="' + esc(name) + '"' + (extra || '') + '>' + html +
-      '</select></label> ';
+    return html;
+  }
+
+  // ---------------------------------------------------------------------
+  // THE TWO ALGORITHM MENUS, NARROWED BY THE APPROACH (#3091).
+  //
+  // Choosing Pure post-quantum left the Signature Algorithm menu offering
+  // RSA and ECDSA: the menu was the signing key's list and nothing else,
+  // and redrawing even the Key Algorithm menu took a second button that
+  // also re-applied the profile. The functions below are pure, over the
+  // view (`everyKeyAlgorithm`, `everySignatureAlgorithm`,
+  // `signaturesByKey`, the approaches, profiles and issuers), and are what
+  // the page draws the menus with AND what `wire()` redraws them with when
+  // a select changes, so the first drawing and every redrawing are one
+  // reading. The rule is `common/pki_authoring.ts`'s
+  // (`approachAllowsSignature()`, `keyAlgorithms()`): a classical
+  // algorithm where the approach admits classical ones, a post-quantum one
+  // only of the families it names. `tests/pki_approach_menus.js` holds
+  // these answers to the model's for every approach, key and issuer.
+  // ---------------------------------------------------------------------
+  static approachOf(menus: Json, modeId: string) {
+    return (menus.pqModes || []).filter(function (one) {
+      return one.id === modeId;
+    })[0] || (menus.pqModes || [])[0] || {};
+  }
+
+  static approachAllows(mode: Json, row: Json) {
+    return row.kind !== 'pqc'
+      ? !!mode.classical
+      : (mode.families || []).indexOf(row.family) >= 0;
+  }
+
+  // The key algorithms an approach offers, in the registry's order.
+  static keyRowsFor(menus: Json, modeId: string) {
+    const mode = PkiPage.approachOf(menus, modeId);
+    return (menus.everyKeyAlgorithm || []).filter(function (one) {
+      return PkiPage.approachAllows(mode, one);
+    });
+  }
+
+  // The key whose signature the certificate carries: the subject's own under
+  // a self-signed profile or with no issuer chosen, otherwise the issuer's —
+  // `signerDescriptorFor()`'s rule.
+  static signerKeyAlg(menus: Json, profileId: string, issuerId: string,
+                      keyAlg: string) {
+    const profile = (menus.profiles || []).filter(function (one) {
+      return one.id === profileId;
+    })[0] || {};
+    if (profile.selfSigned) {
+      return keyAlg;
+    }
+    const issuer = (menus.issuers || []).filter(function (one) {
+      return one.id === issuerId;
+    })[0];
+    return issuer ? String(issuer.keyAlg || '') : keyAlg;
+  }
+
+  // The signatures a key can make that the approach allows, in the
+  // encoder's order for that key.
+  static signatureRowsFor(menus: Json, modeId: string, signerKey: string) {
+    const mode = PkiPage.approachOf(menus, modeId);
+    const byId: Json = {};
+    (menus.everySignatureAlgorithm || []).forEach(function (one) {
+      byId[one.id] = one;
+    });
+    const ids = (menus.signaturesByKey || {})[signerKey] || [];
+    return ids.map(function (id) {
+      return byId[id];
+    }).filter(function (one) {
+      return !!one && PkiPage.approachAllows(mode, one);
+    });
+  }
+
+  // Whether a key can make any signature the approach allows: what the
+  // Signed By menu marks an issuer with.
+  static keySignsUnder(menus: Json, modeId: string, keyAlg: string) {
+    return PkiPage.signatureRowsFor(menus, modeId, keyAlg).length > 0;
+  }
+
+  // WHY THE SIGNATURE MENU IS NARROWER THAN THE APPROACH (#3100). Under
+  // *Any* the menu still lists only what the signing key can make, and an
+  // RSA or ECDSA issuer makes no post-quantum signature — correct, and
+  // invisible: the approach's note said "every algorithm" and only the
+  // tooltip named the key. This answers, from the same facts as the menus,
+  // whether the approach allows a post-quantum signature that the signer
+  // cannot make (none of the ones it can make is post-quantum), and with
+  // what to say: the signer, its key type and the families it is missing.
+  // Classical only and Hybrid allow no post-quantum signature, so they never
+  // have one; a classical-only shortfall (an RSA key and the ECDSA list) is
+  // the tooltip's, not this line's.
+  static signerShortfall(menus: Json, modeId: string, profileId: string,
+                         issuerId: string, keyAlg: string) {
+    const mode = PkiPage.approachOf(menus, modeId);
+    const signer = PkiPage.signerKeyAlg(menus, profileId, issuerId, keyAlg);
+    const makes = PkiPage.signatureRowsFor(menus, modeId, signer);
+    if (makes.some(function (one) { return one.kind === 'pqc'; })) {
+      return null;
+    }
+    const families: string[] = [];
+    (menus.everySignatureAlgorithm || []).forEach(function (one) {
+      if (one.kind === 'pqc' && PkiPage.approachAllows(mode, one) &&
+          families.indexOf(one.family) < 0) {
+        families.push(one.family);
+      }
+    });
+    if (!families.length) {
+      return null;
+    }
+    const profile = (menus.profiles || []).filter(function (one) {
+      return one.id === profileId;
+    })[0] || {};
+    const issuer = profile.selfSigned ? null
+      : (menus.issuers || []).filter(function (one) {
+        return one.id === issuerId;
+      })[0] || null;
+    const keyRow = (menus.everyKeyAlgorithm || []).filter(function (one) {
+      return one.id === signer;
+    })[0];
+    return { ownKey: !issuer,
+             signer: issuer ? String(issuer.label || issuer.id) : '',
+             keyType: keyRow ? String(keyRow.label || signer) : signer,
+             families: families };
+  }
+
+  // The line drawn under the Signature Algorithm menu for a shortfall, as
+  // text: the first drawing escapes it, `wire()` sets it as a text node.
+  static signerHintText(shortfall: Json, t: Json) {
+    if (!shortfall) {
+      return '';
+    }
+    const families = shortfall.families.join(' / ');
+    return shortfall.ownKey
+      ? t.text('consolePki.sigLimitedByOwnKey',
+               { keyType: shortfall.keyType, families: families })
+      : t.text('consolePki.sigLimitedByIssuer',
+               { signer: shortfall.signer, keyType: shortfall.keyType,
+                 families: families });
+  }
+
+  static workbenchKeyOptions(rows: Json, t: Json) {
+    return rows.map(function (one) {
+      return { value: one.id, group: one.family,
+               label: one.label +
+                      (one.slow ? t.text('consolePki.slowToGenerate') : '') +
+                      (one.tlsUsable === false
+                        ? t.text('consolePki.notForTls') : '') +
+                      (one.signs ? '' : t.text('consolePki.cannotSign')) };
+    });
+  }
+
+  static workbenchSignatureOptions(rows: Json, t: Json) {
+    return [{ value: '', label: t.text('consolePki.sigRightOneSigning') }]
+      .concat(rows.map(function (one) {
+        return { value: one.id,
+                 label: one.label + (one.weak
+                   ? t.text('consolePki.weakOnPurpose') : '') };
+      }));
+  }
+
+  static workbenchIssuerOptions(wb: Json, menus: Json, modeId: string,
+                                 t: Json) {
+    return [{ value: '', label: wb.issuers.length
+      ? t.text('consolePki.chooseOne') : t.text('consolePki.noCaYet') }]
+      .concat(wb.issuers.map(function (one) {
+        return { value: one.id,
+                 label: one.label +
+                   (PkiPage.keySignsUnder(menus, modeId, one.keyAlg)
+                     ? '' : t.text('consolePki.cannotSignUnderApproach')) };
+      }));
+  }
+
+  // The facts the menus are redrawn from, carried on the form as one
+  // attribute: the view's, and nothing the page did not already draw.
+  static menusOf(wb: Json) {
+    return {
+      pqModes: (wb.pqModes || []).map(function (one) {
+        return { id: one.id, classical: !!one.classical,
+                 families: one.families || [] };
+      }),
+      profiles: (wb.profiles || []).map(function (one) {
+        return { id: one.id, selfSigned: !!one.selfSigned };
+      }),
+      issuers: (wb.issuers || []).map(function (one) {
+        return { id: one.id, keyAlg: one.keyAlg || '',
+                 label: one.label || one.id };
+      }),
+      everyKeyAlgorithm: wb.everyKeyAlgorithm || [],
+      everySignatureAlgorithm: wb.everySignatureAlgorithm || [],
+      signaturesByKey: wb.signaturesByKey || {}
+    };
+  }
+
+  // A key algorithm to fall back to when the approach no longer offers the
+  // one chosen: its first that signs and is quick to generate
+  // (`narrowToApproach()`'s choice).
+  static preferredKey(rows: Json) {
+    const pick = rows.filter(function (one) {
+      return one.signs && !one.slow;
+    })[0] || rows.filter(function (one) {
+      return one.signs;
+    })[0] || rows[0];
+    return pick ? String(pick.id) : '';
+  }
+
+  /**
+   * Redraws the workbench's Key Algorithm and Signature Algorithm menus, and
+   * marks the issuers, whenever the approach, the key algorithm, the issuer
+   * or the profile changes (#3091). The server holds the same rule
+   * (`issue-certificate` refuses what the approach does not allow), so this
+   * only keeps the page from offering it.
+   *
+   * @param env - the runtime's environment
+   * @param t - the page's translator
+   * @param changed - called after a redraw, a form changed
+   * @returns nothing
+   */
+  static wire(env: Json, t: Json, changed: () => void): void {
+    const doc = env && env.document;
+    if (!doc || typeof doc.querySelectorAll !== 'function') {
+      return;
+    }
+    const forms = doc.querySelectorAll('form[data-pki-menus]');
+    for (let i = 0; i < forms.length; i++) {
+      PkiPage.wireForm(forms[i], t, changed);
+    }
+  }
+
+  static wireForm(form: Json, t: Json, changed: () => void): void {
+    let menus: Json;
+    try {
+      menus = JSON.parse(String(form.getAttribute('data-pki-menus') || ''));
+    } catch (e) {
+      // A form whose facts do not read keeps the menus the server drew; the
+      // Apply button still redraws them.
+      void e;
+      return;
+    }
+    const field = function (name: string): Json {
+      return form.elements && form.elements.namedItem
+        ? form.elements.namedItem(name) : null;
+    };
+    const mode = field('pki_pq_mode');
+    const key = field('pki_key_alg');
+    const sig = field('pki_sig_alg');
+    const issuer = field('pki_issuer');
+    const profile = field('pki_profile');
+    if (!mode || !key || !sig) {
+      return;
+    }
+    const none = form.querySelector ? form.querySelector('[data-pki-sig-none]')
+      : null;
+    const hint = form.querySelector ? form.querySelector('[data-pki-sig-hint]')
+      : null;
+    const redraw = function (): void {
+      const modeId = String(mode.value || '');
+      const keys = PkiPage.keyRowsFor(menus, modeId);
+      let keyAlg = String(key.value || '');
+      if (!keys.some(function (one) { return one.id === keyAlg; })) {
+        keyAlg = PkiPage.preferredKey(keys);
+      }
+      WebSafeDom.render(key, PkiPage.optionsHtml(
+        PkiPage.workbenchKeyOptions(keys, t), keyAlg));
+      key.value = keyAlg;
+      const signer = PkiPage.signerKeyAlg(menus,
+        String(profile ? profile.value : ''),
+        String(issuer ? issuer.value : ''), keyAlg);
+      const sigs = PkiPage.signatureRowsFor(menus, modeId, signer);
+      let sigAlg = String(sig.value || '');
+      if (!sigs.some(function (one) { return one.id === sigAlg; })) {
+        sigAlg = '';
+      }
+      WebSafeDom.render(sig, PkiPage.optionsHtml(
+        PkiPage.workbenchSignatureOptions(sigs, t), sigAlg));
+      sig.value = sigAlg;
+      if (issuer && issuer.options) {
+        for (let j = 0; j < issuer.options.length; j++) {
+          const option = issuer.options[j];
+          const row = (menus.issuers || []).filter(function (one) {
+            return one.id === option.value;
+          })[0];
+          if (!row) {
+            continue;
+          }
+          const base = String(option.getAttribute('data-label') ||
+                              option.textContent || '');
+          if (!option.getAttribute('data-label')) {
+            option.setAttribute('data-label', base);
+          }
+          WebSafeDom.text(option, base +
+            (PkiPage.keySignsUnder(menus, modeId, row.keyAlg)
+              ? '' : t.text('consolePki.cannotSignUnderApproach')));
+        }
+      }
+      // One of the two lines at most (#3100): the hint says what the empty
+      // menu's line says, more specifically, so the old line is kept only
+      // where the hint does not apply.
+      const said = hint
+        ? PkiPage.signerHintText(PkiPage.signerShortfall(menus, modeId,
+            String(profile ? profile.value : ''),
+            String(issuer ? issuer.value : ''), keyAlg), t)
+        : '';
+      if (none) {
+        none.hidden = sigs.length > 0 || !!said;
+      }
+      if (hint) {
+        WebSafeDom.text(hint, said);
+        hint.hidden = !said;
+      }
+      changed();
+    };
+    [mode, key, issuer, profile].forEach(function (control) {
+      if (control && typeof control.addEventListener === 'function') {
+        control.addEventListener('change', redraw);
+      }
+    });
   }
 
   // One extension card: the head is the extension's own checkbox and its
@@ -521,11 +848,12 @@ class PkiPage {
     const mode = wb.pqModes.filter(function (one) {
       return one.id === wb.pqMode;
     })[0] || wb.pqModes[0];
-    const issuerOptions = [{ value: '', label: wb.issuers.length
-      ? t.text('consolePki.chooseOne') : t.text('consolePki.noCaYet') }]
-      .concat(wb.issuers.map(function (one) {
-        return { value: one.id, label: one.label };
-      }));
+    const menus = self.menusOf(wb);
+    const issuerOptions = self.workbenchIssuerOptions(wb, menus, wb.pqMode,
+                                                     t);
+    const sigHint = self.signerHintText(self.signerShortfall(menus, wb.pqMode,
+      String(draft.pki_profile || ''), String(draft.pki_issuer || ''),
+      String(draft.pki_key_alg || '')), t);
     // A profile's, an issuer's and an approach's labels and the approach's
     // note are the view's, drawn as they come.
     const html =
@@ -577,14 +905,18 @@ class PkiPage {
                          ? t.text('consolePki.sigAlgTipSigner',
                                   { signer: wb.signerLabel })
                          : t.text('consolePki.sigAlgTip')),
-                       [{ value: '',
-                       label: t.text('consolePki.sigRightOneSigning') }]
-                    .concat(wb.signatureAlgorithms.map(function (one) {
-                      return { value: one.id,
-                               label: one.label + (one.weak
-                                 ? t.text('consolePki.weakOnPurpose') : '') };
-                    }))) +
+                       self.workbenchSignatureOptions(wb.signatureAlgorithms, t)) +
       '</div>' +
+      // Said under the menu, not left to the issue's refusal (#3091), and
+      // shown or hidden by `wire()` as the menus are redrawn.
+      // Hidden while the line below says the same thing more specifically.
+      '<p class="pki-approach-none" data-pki-sig-none' +
+        (wb.signatureAlgorithms.length || sigHint ? ' hidden' : '') + '>' +
+        t.html('consolePki.noSignatureUnderApproach') + '</p>' +
+      // Why the menu is narrower than the approach, when it is (#3100):
+      // drawn here and redrawn by `wire()` beside the line above.
+      '<p class="pki-sig-hint" data-pki-sig-hint' + (sigHint ? '' : ' hidden') +
+        '>' + esc(sigHint) + '</p>' +
       '<div class="pki-row">' +
       self.textField(draft, 'pki_serial', t.text('consolePki.serialHex'),
                      t.text('consolePki.serialTip'), ' size="36"') +
@@ -610,14 +942,7 @@ class PkiPage {
   static keyPairColumn(json: Json, draft: Json, t: Json) {
     const self = this;
     const wb = json.workbench;
-    const algOptions = wb.keyAlgorithms.map(function (one) {
-      return { value: one.id, group: one.family,
-               label: one.label +
-                      (one.slow ? t.text('consolePki.slowToGenerate') : '') +
-                      (one.tlsUsable === false
-                        ? t.text('consolePki.notForTls') : '') +
-                      (one.signs ? '' : t.text('consolePki.cannotSign')) };
-    });
+    const algOptions = self.workbenchKeyOptions(wb.keyAlgorithms, t);
     const slow = wb.keyAlgorithms.filter(function (one) { return one.slow; });
     const html =
       '<div class="pki-col">' +
@@ -773,7 +1098,6 @@ class PkiPage {
   // `action`.
   // ---------------------------------------------------------------------------
   static storeTable(json: Json, draft: Json, t: Json) {
-    const self = this;
     const wb = json.workbench;
     if (!wb.objects.length) {
       // **THE SELECTION IS A FIELD AND IT HAS TO SURVIVE AN EMPTY STORE.** The
@@ -871,9 +1195,12 @@ class PkiPage {
     const self = this;
     const wb = json.workbench;
     const html =
+      // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the tab's
+      // heading stays at the top level for the tab splitter, what follows
+      // it is one frame, and the store's `<h3>` block a frame inside it.
       '<h3 id="workbench" data-tab="workbench">' +
       t.html('consolePki.paneHeading') + '</h3>' +
-      kit.note(t.html('consolePki.paneIntro') + '<p>' +
+      kit.frame(kit.note(t.html('consolePki.paneIntro') + '<p>' +
                t.html('consolePki.paneWhere') + '</p><p>' +
                t.html('consolePki.paneAsserting') + '</p>',
                t.html('consolePki.paneIntroTitle')) +
@@ -882,7 +1209,8 @@ class PkiPage {
       // and the static console sends the form to the operation its action
       // names, the query of a `formaction` taking the place of the hidden
       // `issue-certificate` — so Generate cannot be sent as an issue.
-      '<form method="post" action="/admin/pki/certificate">' +
+      '<form method="post" action="/admin/pki/certificate"' +
+      ' data-pki-menus="' + esc(JSON.stringify(self.menusOf(wb))) + '">' +
       '<input type="hidden" name="action" value="issue-certificate">' +
       '<div class="pki-cols">' +
       self.certificateColumn(json, draft, t) +
@@ -899,11 +1227,11 @@ class PkiPage {
       kit.tip(t.text('consolePki.issueTip')) +
       '>' + t.html('consolePki.issue') + '</button>' +
       '</div>' +
-      '<h3>' + t.html('consolePki.keysAndCertificates') + '</h3>' +
+      kit.frame('<h3>' + t.html('consolePki.keysAndCertificates') + '</h3>' +
       kit.note(t.html('consolePki.storeNote', { n: String(wb.maxObjects) }),
                t.html('consolePki.storeNoteTitle')) +
-      self.storeTable(json, draft, t) +
-      '</form>';
+      self.storeTable(json, draft, t)) +
+      '</form>');
     return html;
   }
 
@@ -1027,6 +1355,89 @@ class PkiPage {
       '<tbody>' + rows + '</tbody></table>';
   }
 
+  // WHERE EACH CA'S KEY LIVES (ASVS 5.0.0 13.3.3): `tree.caKeys`, the
+  // setting as set and as it resolves here, and per CA `hsm` or `software`
+  // with the one control that moves a software key — a re-key whose new key
+  // is made in the token (`rekey-ca-into-hsm`), offered only where the
+  // server would do it.
+  static caKeysSection(json: Json, t: Json) {
+    const model = json.tree && json.tree.caKeys;
+    if (!model || !model.tiers) {
+      return '';
+    }
+    const place = function (where: Json) {
+      if (where === 'hsm') {
+        return t.html('consolePki.caKeyInHsm');
+      }
+      return where === 'software' ? t.html('consolePki.caKeyInSoftware')
+                                  : '&mdash;';
+    };
+    const rows = model.tiers.map(function (one: Json) {
+      const offered = model.inHsm && one.location === 'software' &&
+                      !one.imported;
+      const form = offered
+        ? '<form method="post" action="/admin/pki">' +
+          '<input type="hidden" name="action" value="rekey-ca-into-hsm">' +
+          '<input type="hidden" name="scope" value="' + esc(one.scope) +
+          '"><input type="hidden" name="tier" value="' + esc(one.tier) +
+          '">' + (one.useCase ? '<input type="hidden" name="useCase" ' +
+                  'value="' + esc(one.useCase) + '">' : '') +
+          '<button type="submit"' +
+          kit.tip(t.text('consolePki.rekeyIntoHsmTip')) + '>' +
+          t.html('consolePki.rekeyIntoHsm') + '</button></form>'
+        : '';
+      return '<tr><td><strong>' + esc(one.label) + '</strong>' +
+        (one.scope && one.tier !== 'root'
+          ? ' <span class="pki-scope">' + esc(one.scope) + '</span>' : '') +
+        '</td><td>' + place(one.location) + '</td><td>' +
+        place(one.altLocation) + '</td><td>' + form + '</td></tr>';
+    }).join('');
+    return '<h4 id="pki-ca-keys">' + t.html('consolePki.caKeysHeading') +
+      '</h4>' +
+      kit.note(t.html(model.inHsm ? 'consolePki.caKeysNewInHsm'
+                                  : 'consolePki.caKeysNewInSoftware',
+                      { setting: model.setting, why: model.why })) +
+      '<table><thead><tr><th>' + t.html('consolePki.thAuthority') +
+      '</th><th>' + t.html('consolePki.thCaKey') + '</th><th>' +
+      t.html('consolePki.thCaAltKey') + '</th><th></th></tr></thead>' +
+      '<tbody>' + rows + '</tbody></table>' +
+      PkiPage.pendingDestructionSection(model, t);
+  }
+
+  // THE SUPERSEDED KEYS STILL IN THE TOKEN (#2354): `caKeys.pendingDestruction`,
+  // each with the day `pki.hsm-key-destroy` may destroy it. Read only: the
+  // job is scheduled, and a destruction is irreversible.
+  static pendingDestructionSection(model: Json, t: Json) {
+    const pending = (model && model.pendingDestruction) || [];
+    if (!pending.length) {
+      return '';
+    }
+    const day = function (iso: Json) {
+      return iso ? esc(String(iso).slice(0, 10)) : '&mdash;';
+    };
+    const rows = pending.map(function (one: Json) {
+      return '<tr><td><strong>' + esc(one.label) + '</strong>' +
+        (one.scope && one.tier !== 'root'
+          ? ' <span class="pki-scope">' + esc(one.scope) + '</span>' : '') +
+        '</td><td><code>' + esc(one.objectLabel || '') + '</code></td><td>' +
+        day(one.supersededAt) + '</td><td>' + day(one.notAfter) +
+        '</td><td>' + day(one.destroyAfter) +
+        (one.lastError ? '<br><span class="pki-scope">' +
+          esc(one.lastError) + '</span>' : '') + '</td></tr>';
+    }).join('');
+    return '<h4 id="pki-ca-keys-pending">' +
+      t.html('consolePki.caKeysPendingHeading') + '</h4>' +
+      kit.note(t.html(Number(model.destroyGraceDays) > 0
+        ? 'consolePki.caKeysPendingNote' : 'consolePki.caKeysPendingOff',
+        { days: String(model.destroyGraceDays || 0) })) +
+      '<table><thead><tr><th>' + t.html('consolePki.thAuthority') +
+      '</th><th>' + t.html('consolePki.thObjectLabel') + '</th><th>' +
+      t.html('consolePki.thSupersededAt') + '</th><th>' +
+      t.html('consolePki.thCertifiedUntil') + '</th><th>' +
+      t.html('consolePki.thDestroyAfter') + '</th></tr></thead>' +
+      '<tbody>' + rows + '</tbody></table>';
+  }
+
   static pinnedSection(json: Json, t: Json) {
     const model = json.pinnedSigners || { on: false, keys: [] };
     const warnings = model.keys.filter(function (one: Json) {
@@ -1068,10 +1479,12 @@ class PkiPage {
           '>' + t.html('consolePki.unpin') + '</button></form>') +
         '</td></tr>';
     }).join('');
+    // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the heading
+    // stays at the top level for the tab splitter; what follows is a frame.
     return '<h3 id="pki-pinned" data-tab="pinned">' +
       t.html('consolePki.pinnedHeading') +
       '</h3>' +
-      kit.note(model.on
+      kit.frame(kit.note(model.on
         ? t.html('consolePki.pinnedOn', { n: model.leadMinutes })
         : t.html('consolePki.pinnedOff')) +
       warnings +
@@ -1082,13 +1495,12 @@ class PkiPage {
               t.html('consolePki.thCertificate') +
               '</th><th></th></tr></thead>' +
               '<tbody>' + rows + '</tbody></table>'
-            : '<p><em>' + t.html('consolePki.nothingPinned') + '</em></p>');
+            : '<p><em>' + t.html('consolePki.nothingPinned') +
+              '</em></p>'));
   }
 
   static scopeControls(json: Json, scope: Json, t: Json) {
     const self = this;
-    const label = scope.kind === 'process' ? 'the process'
-                                           : 'the ' + scope.label + ' realm';
     let html = '<h4>' + esc(scope.kind === 'process'
                               ? t.text('consolePki.processHeading')
                               : t.text('consolePki.realmHeading',
@@ -1249,7 +1661,7 @@ class PkiPage {
   // **THIS WAS A WARNING ABOUT WHAT IT DID NOT COVER UNTIL 2026-09-13**, headed
   // *What one anchor does not cover*, and its first paragraph read: *One
   // family of key material in this service is deliberately NOT a leaf of this
-  // tree: the eleven post-quantum signing keys per realm. They are generated by
+  // tree: the twelve post-quantum signing keys per realm. They are generated by
   // common/pq_jose.js — this service's OWN reading of ML-DSA, SLH-DSA and the
   // composite algorithms, which is deliberately independent of the vendored
   // implementation the certificate encoder uses. Handing a key made by one to
@@ -1260,12 +1672,12 @@ class PkiPage {
   // argued away: only the PUBLIC key crosses, the one byte-layout difference is
   // written out in `common/pki.js`'s `pqSubjectPublicKeyPem()`, and
   // `tests/pq_key_certification.js` holds a `pq_jose.js` signature verifying
-  // under the vendored reading against the certificate. `common/pki.js` argues
-  // it above `PQ_JOSE_IN_X509`. The ML-DSA listener certificate, which was
-  // self-signed beside the certified RSA one, came under the TLS Issuing CA the
-  // same day. **It is still a note rather than nothing** because two keys
-  // remain outside by their nature, and a reader deciding what to pin needs
-  // both named.
+  // under `pqc_x509.js`'s reading against the certificate. `common/pki.js`
+  // argues it above `PQ_JOSE_IN_X509`. The ML-DSA listener certificate,
+  // which was self-signed beside the certified RSA one, came under the TLS
+  // Issuing CA the same day. **It is still a note rather than nothing**
+  // because two keys remain outside by their nature, and a reader deciding
+  // what to pin needs both named.
   //
   // A page that drew a tree and let a reader conclude "everything is under it"
   // would be the most consequential untruth this console could tell about key
@@ -1464,10 +1876,13 @@ class PkiPage {
     const self = this;
     const model = json.revocation;
     if (!model.authorities.length) {
+      // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the tab's
+      // heading stays at the top level for the tab splitter, what follows
+      // it is one frame, and each authority's `<h4>` block a frame in it.
       return '<h3 data-tab="revocation">' +
         t.html('consolePki.revokingHeading') + '</h3>' +
-        kit.note(t.html('consolePki.noAuthorityToRevoke',
-                        { realm: json.realm }));
+        kit.frame(kit.note(t.html('consolePki.noAuthorityToRevoke',
+                                  { realm: json.realm })));
     }
 
     const what = kit.note(
@@ -1496,11 +1911,12 @@ class PkiPage {
       t.html('consolePki.reasonsTitle'));
 
     return '<h3 data-tab="revocation">' +
-      t.html('consolePki.revokingHeading') + '</h3>' + what +
+      t.html('consolePki.revokingHeading') + '</h3>' + kit.frame(what +
       rotation + reasons +
       model.authorities.map(function (authority) {
-        return self.authorityBlock(authority, listView, model.reasons, t);
-      }).join('');
+        return kit.frame(self.authorityBlock(authority, listView,
+                                             model.reasons, t));
+      }).join(''));
   }
 
   // THE PAGE'S BODY (#446), one method so that it can be one renderer. What
@@ -1597,7 +2013,7 @@ class PkiPage {
     const buildForm =
       '<h3 data-tab="build">' + (chain ? t.html('consolePki.rebuildHierarchy')
                       : t.html('consolePki.buildHierarchy')) + '</h3>' +
-      (chain ? kit.warn(t.html('consolePki.replacesWarn'),
+      kit.frame((chain ? kit.warn(t.html('consolePki.replacesWarn'),
                         t.html('consolePki.replacesWarnTitle')) : '') +
       '<form method="post" action="/admin/pki">' +
       '<input type="hidden" name="action" value="build">' +
@@ -1634,7 +2050,7 @@ class PkiPage {
           '<input type="hidden" name="action" value="clear">' +
           '<button type="submit">' + t.html('consolePki.removeHierarchy') +
           '</button></form>'
-        : '');
+        : ''));
 
     const purposeOptions = json.purposes.map(function (one) {
       return '<option value="' + esc(one.id) + '">' + esc(one.label) +
@@ -1647,7 +2063,7 @@ class PkiPage {
     const issueForm = chain
       ? '<h3 data-tab="applications">' +
         t.html('consolePki.issueToApplication') + '</h3>' +
-        kit.tip(t.text('consolePki.issueWritesTip'),
+        kit.frame(kit.tip(t.text('consolePki.issueWritesTip'),
           'What issuing writes, and where') +
         '<form method="post" action="/admin/pki">' +
         '<input type="hidden" name="action" value="issue">' +
@@ -1671,7 +2087,7 @@ class PkiPage {
           esc(String(json.pageDefaults.leafLifetimeDays)) + '"></label> ' +
         '<button type="submit">' + t.html('consolePki.generateAndIssue') +
         '</button>' +
-        '</form>'
+        '</form>')
       : kit.warn(t.html('consolePki.nothingToIssue'),
                  t.html('consolePki.nothingToIssueTitle'));
 
@@ -1692,7 +2108,7 @@ class PkiPage {
     const personForm = chain
       ? '<h3 data-tab="people">' + t.html('consolePki.issueToPerson') +
         '</h3>' +
-        kit.tip(t.text('consolePki.personKeyTip'),
+        kit.frame(kit.tip(t.text('consolePki.personKeyTip'),
           'What a person’s key pair is for') +
         kit.warn('<p>' + t.html('consolePki.personOnlyThemselves') +
           '</p><p>' + t.html('consolePki.personShownOnce') + '</p>',
@@ -1733,7 +2149,7 @@ class PkiPage {
           esc(String(json.pageDefaults.leafLifetimeDays)) + '"></label> ' +
         '<button type="submit">' + t.html('consolePki.generateAndIssue') +
         '</button>' +
-        '</form>'
+        '</form>')
       : '';
 
     // A ROW PER KEY PAIR (#1290): a person holds several per profile, each
@@ -1879,43 +2295,49 @@ class PkiPage {
       t.html('consolePki.twoActsSaml') + '</p>',
       t.html('consolePki.twoActsTitle'));
 
+    // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): each tab's
+    // heading stays at the top level, where `WebPages.protocolTabs()` cuts,
+    // and what follows it is one frame, each `<h4>` block a frame inside it.
     return tiles + what + limits + PqcBadgeView.legend(t) +
                   '<h3 id="pki-tree" data-tab="hierarchy">' +
                   t.html('consolePki.hierarchy') +
                   '</h3>' +
-                  kit.note(
+                  kit.frame(kit.note(
                     t.html('consolePki.treeOneRoot') + '<p>' +
                     t.html('consolePki.treeRealmShares') + '</p><p>' +
                     t.html('consolePki.treeDrawn', { realm: json.realm }) +
                     '</p><p>' + t.html('consolePki.treeAutoBuild') + '</p>',
                     t.html('consolePki.treeTitle')) +
                   self.treeSection(json, t) +
-                  self.coverageNote(json, t) +
+                  self.caKeysSection(json, t) +
+                  self.coverageNote(json, t)) +
                   self.pinnedSection(json, t) +
                   '<h3 data-tab="edit">' +
                   t.html('consolePki.editHierarchy') + '</h3>' +
-                  self.rootControls(json, t) +
+                  kit.frame(kit.frame(self.rootControls(json, t)) +
                   (json.tree.scopes || []).map(function (scope) {
-                    return self.scopeControls(json, scope, t);
-                  }).join('') +
+                    return kit.frame(self.scopeControls(json, scope, t));
+                  }).join('')) +
                   (chain ? '<h3 id="pki-chain" data-tab="hierarchy">' +
                            t.html('consolePki.threeTierView') + '</h3>' +
-                           kit.note(t.html('consolePki.threeTierNote')) +
-                           self.chainTable(chain, t) +
-                           self.pemBlocks(chain, t) : '') +
+                           kit.frame(
+                             kit.note(t.html('consolePki.threeTierNote')) +
+                             self.chainTable(chain, t) +
+                             self.pemBlocks(chain, t)) : '') +
                   buildForm + issueForm +
                   '<h3 id="pki-applications" data-tab="applications">' +
-                  t.html('consolePki.applications') + '</h3>' + twoActs +
+                  t.html('consolePki.applications') + '</h3>' +
+                  kit.frame(twoActs +
                   // NO *Rows per table* CONTROL (2026-09-30). Every size it
                   // offered is above this page's ceiling of five and would be
                   // clamped back to it, and a select whose choices all do
                   // nothing is a control that lies about the page. `?per=`
                   // still shortens every list, by hand.
-                  issuedRows +
+                  issuedRows) +
                   personForm +
                   '<h3 id="pki-people" data-tab="people">' +
                   t.html('consolePki.people') +
-                  '</h3>' + personRows +
+                  '</h3>' + kit.frame(personRows) +
                   self.revocationPane(json, listView, t) +
                   self.certificatePane(json, json.workbench.draft, t) +
                   SettingsForms.forms(json.settings, '/admin/pki', undefined,

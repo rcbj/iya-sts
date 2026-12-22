@@ -40,11 +40,13 @@
 //      no Destination still answered.
 //   B. `saml_interop_findings.js` B, back-channel logout: a LogoutRequest
 //      with no cookie naming the session's SessionIndex and another NameID
-//      ends nothing, UnknownPrincipal (STS-SAML-0090); with the NameID the
+//      ends nothing, UnknownPrincipal (STS-SAML-0090), and so does its
+//      NameID under another Format (#2744); with the NameID and Format the
 //      session gave the service provider it ends that session, Success.
 //   E. its E, the attribute authority: not an AttributeQuery (STS-SAML-0095),
 //      a subject no live session gave the service provider (UnknownPrincipal,
-//      STS-SAML-0094), the one it did (Success, the NameID's qualifiers
+//      STS-SAML-0094), its NameID under another Format (the same, #2744),
+//      the one it did (Success, the NameID's qualifiers
 //      echoed, no AuthnStatement or SubjectConfirmation), and a query
 //      naming an attribute narrowed to it.
 //   M. its F and `saml_listener_key.js` B, the metadata: the attribute
@@ -68,9 +70,13 @@
 // OWNED HERE (local: true). Its realm is removed only on a private probe.
 // ===========================================================================
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_saml_sso_rules");
 const S = require("./saml_wire_kit.js").samlKit(K);
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const MFA = "urn:oasis:names:tc:SAML:2.0:ac:classes:" +
@@ -235,7 +241,8 @@ async function forceAuthn() {
           "(STS-SAML-0117)", function () {
     assert.strictEqual(c.answer.screens, 1);
     assert.strictEqual(((c.answer.view || {}).demands || {}).key, true);
-    assert.strictEqual(c.answer.final.status, 403, K.shown(c.answer.final));
+    assert.strictEqual(c.answer.final.status, HttpStatus.FORBIDDEN, K.shown(c
+      .answer.final));
     assert.ok(c.rose >= 1);
   });
   f = await S.drive(D, b, saml11(false));
@@ -258,7 +265,8 @@ async function envelope() {
       return K.send(sso(o).url);
     });
     K.check("A. " + label + " is refused, " + code, function () {
-      assert.strictEqual(c.answer.status, 400, K.shown(c.answer));
+      assert.strictEqual(c.answer.status, HttpStatus.BAD_REQUEST, K.shown(c
+        .answer));
       assert.ok(c.rose >= 1, "no new " + code + " row");
     });
   };
@@ -280,7 +288,8 @@ async function envelope() {
   K.check("A. a fresh unsigned request goes on to the sign-in screen; the " +
           "SAME request again is a replay, STS-SAML-0088", function () {
     assert.ok(K.toSignIn(first), K.shown(first));
-    assert.strictEqual(again.answer.status, 400, K.shown(again.answer));
+    assert.strictEqual(again.answer.status, HttpStatus.BAD_REQUEST, K
+      .shown(again.answer));
     assert.ok(again.rose >= 1);
   });
   const unaddressed = await K.send(sso({ destination: "" }).url);
@@ -313,11 +322,17 @@ async function backChannel() {
   const xml = f.response ? f.response.xml : "";
   const index = (/SessionIndex="([^"]+)"/.exec(xml) || [])[1] || "";
   const nameId = nameIdOf(xml);
-  const lr = function (who) {
+  // The Format the sign-in gave, and one it did not (#2744).
+  const given = (/<saml:NameID[^>]*Format="([^"]+)"/.exec(xml) || [])[1] ||
+    "";
+  const other = "urn:oasis:names:tc:SAML:2.0:nameid-format:" +
+    (/persistent$/.test(given) ? "entity" : "persistent");
+  const lr = function (who, format) {
     return '<samlp:LogoutRequest xmlns:samlp="' + S.NS_SAMLP + '" ' +
       'xmlns:saml="' + S.NS_SAML + '" ID="_lr' + K.rand(8) + '" ' +
       'Version="2.0" IssueInstant="' + new Date().toISOString() + '">' +
-      "<saml:Issuer>" + SP + "</saml:Issuer><saml:NameID>" + who +
+      "<saml:Issuer>" + SP + "</saml:Issuer><saml:NameID" +
+      (format ? ' Format="' + format + '"' : "") + ">" + who +
       "</saml:NameID><samlp:SessionIndex>" + index +
       "</samlp:SessionIndex></samlp:LogoutRequest>";
   };
@@ -346,7 +361,23 @@ async function backChannel() {
     assert.ok(wrong.rose >= 1);
     assert.ok(stillLive >= 1, "the session ended");
   });
-  const right = await post(lr(nameId));
+  // A NameID is its value AND its Format (saml-core-2.0-os section 2.2.2;
+  // #2744): the right value under a Format the session did not give it is
+  // another principal, and ends nothing.
+  const reformatted = await codeRose("STS-SAML-0090", function () {
+    return post(lr(nameId, other));
+  });
+  const liveAfterFormat = await live();
+  K.check("B1b. the right NameID under ANOTHER Format ends nothing: " +
+          "UnknownPrincipal, STS-SAML-0090", function () {
+    const said = S.messageOf(reformatted.answer.text, "SAMLResponse") ||
+                 reformatted.answer.text;
+    assert.ok(given, "the sign-in response carried a NameID Format");
+    assert.ok(/UnknownPrincipal/.test(said), said.slice(0, 400));
+    assert.ok(reformatted.rose >= 1);
+    assert.ok(liveAfterFormat >= 1, "the session ended");
+  });
+  const right = await post(lr(nameId, given));
   const after = await live();
   K.check("B2. the NameID the session gave it: Success, and the session " +
           "it names is ended", function () {
@@ -362,14 +393,21 @@ async function attributeAuthority() {
   log.info("=== E. the SAML 2.0 attribute authority ===");
   const b = K.browser();
   const f = await S.drive(D, b, sso().url, { username: "fa-hal" });
-  const nameId = nameIdOf(f.response ? f.response.xml : "");
-  const query = function (who, attrs) {
+  const signedIn = f.response ? f.response.xml : "";
+  const nameId = nameIdOf(signedIn);
+  // The Format the sign-in gave, and one it did not (#2744).
+  const given = (/<saml:NameID[^>]*Format="([^"]+)"/.exec(signedIn) ||
+                 [])[1] || "";
+  const other = "urn:oasis:names:tc:SAML:2.0:nameid-format:" +
+    (/persistent$/.test(given) ? "entity" : "persistent");
+  const query = function (who, attrs, format) {
     return soap('<samlp:AttributeQuery xmlns:samlp="' + S.NS_SAMLP + '" ' +
       'xmlns:saml="' + S.NS_SAML + '" ID="_aq' + K.rand(8) + '" ' +
       'Version="2.0" IssueInstant="' + new Date().toISOString() + '">' +
       "<saml:Issuer>" + SP + "</saml:Issuer><saml:Subject>" +
       '<saml:NameID NameQualifier="urn:qual:idp" SPNameQualifier="' + SP +
-      '">' + who + "</saml:NameID></saml:Subject>" + (attrs || "") +
+      '"' + (format ? ' Format="' + format + '"' : "") + ">" + who +
+      "</saml:NameID></saml:Subject>" + (attrs || "") +
       "</samlp:AttributeQuery>");
   };
   const ask = function (body) {
@@ -393,7 +431,17 @@ async function attributeAuthority() {
     assert.ok(/UnknownPrincipal/.test(unknown.answer.text));
     assert.ok(unknown.rose >= 1);
   });
-  const known = await ask(query(nameId));
+  const reformatted = await codeRose("STS-SAML-0094", function () {
+    return ask(query(nameId, "", other));
+  });
+  K.check("E2b. the subject's NameID under ANOTHER Format: " +
+          "UnknownPrincipal, STS-SAML-0094 (#2744)", function () {
+    assert.ok(given, "the sign-in response carried a NameID Format");
+    assert.ok(/UnknownPrincipal/.test(reformatted.answer.text),
+              reformatted.answer.text.slice(0, 400));
+    assert.ok(reformatted.rose >= 1);
+  });
+  const known = await ask(query(nameId, "", given));
   K.check("E3. the subject a live session gave it: Success, the NameID's " +
           "qualifiers echoed, no AuthnStatement, no SubjectConfirmation",
           function () {
@@ -519,7 +567,7 @@ async function metadataWritten() {
                                encodeURIComponent(rp));
     const filed = await K.send(K.rb(D) + "/admin-api/applications?" +
                                "application=" + encodeURIComponent(rp));
-    if (filed.status !== 200) {
+    if (filed.status !== HttpStatus.OK) {
       await K.ok(api + "create", { identifier: rp, name: rp,
         protocols: ["saml11"], fields: { samlEntityId: [rp] } },
       "filed " + rp);
@@ -527,7 +575,8 @@ async function metadataWritten() {
     K.check("W0 (" + label + "). the relying party is on file before it is " +
             "registered (its metadata ask: " + asked.status + ")",
             function () {
-              assert.ok(asked.status === 200 || asked.status === 404);
+              assert.ok(asked.status === HttpStatus.OK || asked
+                .status === HttpStatus.NOT_FOUND);
             });
     const host = "https://rp-" + label + "-" + K.STAMP +
                  ".saml11.example.test";
@@ -549,7 +598,8 @@ async function metadataWritten() {
       : await K.send(api + "set", { json: { application: rp,
           attribute: "samlSpMetadata", value: doc } });
     K.check("W1 (" + label + "). the document is written", function () {
-      assert.strictEqual(written.status, 200, written.text.slice(0, 300));
+      assert.strictEqual(written.status, HttpStatus.OK, written.text.slice(0,
+        300));
     });
     const signIn = function (shire) {
       return b.go(K.rb(D) + "/saml11/sso?" + new URLSearchParams({
@@ -563,8 +613,8 @@ async function metadataWritten() {
     K.check("W2 (" + label + "). the artifact shire is answered on " +
             "Browser/Artifact: a 303 carrying TARGET and a 42-byte type " +
             "0x0001 SAMLart", function () {
-      assert.strictEqual(art.status, 303, K.shown(art));
-      assert.strictEqual(String(art.location).indexOf(artifact), 0);
+      assert.strictEqual(art.status, HttpStatus.SEE_OTHER, K.shown(art));
+      assert.ok(urls.isAt(art.location, artifact), String(art.location));
       assert.ok(/[?&]TARGET=/.test(art.location));
       assert.strictEqual(raw.length, 42);
       assert.strictEqual(raw.readUInt16BE(0), 1);
@@ -574,10 +624,10 @@ async function metadataWritten() {
     K.check("W3 (" + label + "). the POST shire is the Browser/POST form " +
             "posting to it; an unbound consumer the default (post)",
             function () {
-              assert.strictEqual(posted.status, 200, K.shown(posted));
+              assert.strictEqual(posted.status, HttpStatus.OK, K.shown(posted));
               assert.ok(/name="SAMLResponse"/.test(posted.text));
               assert.ok(posted.text.indexOf('action="' + post + '"') >= 0);
-              assert.strictEqual(plain.status, 200);
+              assert.strictEqual(plain.status, HttpStatus.OK);
               assert.ok(/name="SAMLResponse"/.test(plain.text));
             });
     return rp;
@@ -592,7 +642,8 @@ async function metadataWritten() {
                              "application=" + encodeURIComponent(rp));
   K.check("W4. a document that is refused writes nothing, STS-ADMIN-0935",
           function () {
-            assert.ok(refused.answer.status >= 400, refused.answer.text);
+            assert.ok(refused.answer.status >= HttpStatus.BAD_REQUEST, refused
+              .answer.text);
             assert.ok(refused.rose >= 1);
             assert.ok(after.text.indexOf("not-metadata") < 0);
           });
@@ -648,7 +699,7 @@ async function idpInitiatedTab() {
   K.check("Ta1. with the realm settings off, only entries whose own " +
           "override is TRUE are listed, each in its own family, by " +
           "identifier", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(keysOf(r).join(), [id("a-saml2-on") + "|saml2",
       id("c-saml11-on") + "|saml11", id("d-both-saml2-on") + "|saml2",
       id("e-saml2-no-acs") + "|saml2"].join());
@@ -689,8 +740,8 @@ async function idpInitiatedTab() {
     encodeURIComponent(id("b-saml2-plain")) + "?protocol=saml2");
   K.check("Ta4. what is listed is what the /launch door opens: a listed " +
           "row's link goes on, an unlisted entry's is refused", function () {
-    assert.ok(listedOpen.status < 400, K.shown(listedOpen));
-    assert.ok(unlisted.status >= 400, K.shown(unlisted));
+    assert.ok(listedOpen.status < HttpStatus.BAD_REQUEST, K.shown(listedOpen));
+    assert.ok(unlisted.status >= HttpStatus.BAD_REQUEST, K.shown(unlisted));
   });
   await K.set(T, "saml2.idpInitiatedSso", true);
   r = await ask();

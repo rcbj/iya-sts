@@ -94,8 +94,7 @@
   "groups": {
     "claim": true,
     "claimName": "groups",
-    "claimValue": "cn",
-    "claimFromMemberOf": true
+    "claimValue": "cn"
   },
   "audit": {
     "maxEvents": 5000,

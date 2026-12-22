@@ -17,12 +17,16 @@
 
 delete process.env.CONFIG_FILE;
 
+// An address compared by parsing it, not searched for as text
+// (`protocol/url_match.js`).
+const urls = require('./protocol/url_match.js');
 const crypto = require('crypto');
 const realms = require('../common/realms');
 const cp = require('../oauth-oidc/claims_providers');
 
 const log = require('bunyan').createLogger({ name: 'claims_aggregation',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const RUN = Date.now().toString(36);
 const ISSUER = 'https://cp-' + RUN + '.example';
@@ -119,10 +123,12 @@ async function body(t) {
   const provider = function (url, opts) {
     calls.push({ url: url, opts: opts || {} });
     const reply = function (status, body) {
-      return Promise.resolve({ ok: status < 300, status: status,
+      return Promise.resolve({ ok: status < HttpStatus.MULTIPLE_CHOICES, status:
+                             status,
         body: Buffer.from(typeof body === 'string' ? body :
                           JSON.stringify(body)), headers: {}, kind: '',
-        why: status < 300 ? '' : 'HTTP ' + status, url: url });
+        why: status < HttpStatus.MULTIPLE_CHOICES ? '' : 'HTTP ' + status, url:
+          url });
     };
     if (url === ISSUER + '/jwks') {
       return reply(200, { keys: [jwk] });
@@ -283,7 +289,7 @@ async function body(t) {
           JSON.stringify({ u: unknownIssuer.notes, b: badKey.notes,
                            s: strangeEndpoint.notes }));
   const dialled = calls.filter(function (c) {
-    return c.url.indexOf(STRANGER) === 0;
+    return urls.isUnder(c.url, STRANGER);
   }).length;
   t.equal(dialled, 0, '4b. nothing a foreign token names is dialled');
 

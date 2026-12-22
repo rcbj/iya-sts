@@ -101,6 +101,8 @@
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const bulk = require("./bulk_load.js");
+const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -108,7 +110,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -147,7 +149,7 @@ const check = checks.check;
 async function theOperationsExist() {
   log.debug("Entering theOperationsExist().");
   const doc = await http.get(http.api("/openapi.json"));
-  assert.strictEqual(doc.status, 200,
+  assert.strictEqual(doc.status, HttpStatus.OK,
     "GET /admin-api/openapi.json answered " + doc.status + ". It is " +
     "generated from the operation table this job drives.");
   const paths = Object.keys((doc.body && doc.body.paths) || {});
@@ -200,7 +202,8 @@ async function createThePeople(catalogue) {
       attributes: bulk.attributesFor(person, catalogue)
     });
     watch.lap(reply.ms);
-    if (reply.status === 200 && reply.body && reply.body.ok !== false) {
+    if (reply.status === HttpStatus.OK && reply.body && reply.body
+      .ok !== false) {
       created.push({ username: person.username,
                      dn: (reply.body.entry && reply.body.entry.dn) ||
                          reply.body.dn || "" });
@@ -274,7 +277,8 @@ async function createTheGroups() {
             STAMP.run + "."
     });
     watch.lap(reply.ms);
-    if (reply.status === 200 && reply.body && reply.body.ok !== false &&
+    if (reply.status === HttpStatus.OK && reply.body && reply.body
+      .ok !== false &&
         reply.body.dn) {
       created.push({ displayName: displayName, dn: reply.body.dn });
     } else if (failures.length < 5) {
@@ -310,7 +314,7 @@ async function createTheGroups() {
                                         encodeURIComponent(created[0].dn)));
   check("a group is created with no members at all", function () {
     const held = (first.body && first.body.group) || {};
-    assert.strictEqual(first.status, 200,
+    assert.strictEqual(first.status, HttpStatus.OK,
       "GET /admin-api/groups answered " + first.status + " for the group " +
       "just created at " + created[0].dn + ".");
     assert.strictEqual(held.memberCount, 0,
@@ -365,7 +369,8 @@ async function addTheMembers(people, groups) {
       });
       watch.lap(reply.ms);
       perGroup.push(reply.ms);
-      if (reply.status === 200 && reply.body && reply.body.ok !== false) {
+      if (reply.status === HttpStatus.OK && reply.body && reply.body
+        .ok !== false) {
         written += 1;
         expected[group.dn] = (expected[group.dn] || 0) + 1;
         if (reply.body.changed === false) {
@@ -439,6 +444,8 @@ async function itReadsBackWhatItWrote(people, groups, catalogue, expected) {
   // PASSWORD (2026-09-21): product mode verifies it, and a name nobody created
   // was refused 401 (STS-AUTHN-0052) — the SCIM job's createTheCaller()
   // arrangement. Made after everything timed, outside this run's names.
+  // Temporary, then the reader's own (#2160, `own_password.js`): SCIM Basic
+  // refuses a temporary password.
   const scimUser = "bulk-load-" + STAMP.run;
   const scimPassword = "bulk-load-api-Passw0rd!-" + STAMP.run;
   const made = await http.postJson(http.api("/users/create"), {
@@ -446,12 +453,17 @@ async function itReadsBackWhatItWrote(people, groups, catalogue, expected) {
     attributes: { cn: "Bulk Load API Reader", givenName: "Bulk",
                   sn: "API Reader", displayName: "Bulk Load API Reader",
                   mail: scimUser + "@bulk-load.test" },
-    credential: "password", password: scimPassword
+    credential: "password", password: ownPassword.temporaryFor(scimPassword)
   });
-  assert.ok(made.status === 200 && made.body && made.body.ok,
+  assert.ok(made.status === HttpStatus.OK && made.body && made.body.ok,
     "POST /admin-api/users/create should create the SCIM reader " +
     scimUser + " with a password; it answered " + made.status + " " +
     JSON.stringify(made.body).slice(0, 300));
+  await ownPassword.ownPassword(base, scimUser, scimPassword,
+    function (who, value) {
+      return http.postJson(http.api("/users/set-password"),
+                           { user: who, password: value });
+    });
   const auth = "Basic " + Buffer.from(scimUser + ":" + scimPassword)
                                 .toString("base64");
   function scimGet(path) {
@@ -476,7 +488,7 @@ async function itReadsBackWhatItWrote(people, groups, catalogue, expected) {
   const wrongValues = [];
   for (const person of sampled) {
     const reply = await scimGet("/Users/" + encodeURIComponent(person.dn));
-    if (reply.status !== 200 || !reply.body) {
+    if (reply.status !== HttpStatus.OK || !reply.body) {
       missing += 1;
       continue;
     }
@@ -501,7 +513,7 @@ async function itReadsBackWhatItWrote(people, groups, catalogue, expected) {
                                         encodeURIComponent(one.username) +
                                         "&per=5"));
   check("a person's entry carries the fields this job filled", function () {
-    assert.strictEqual(entry.status, 200,
+    assert.strictEqual(entry.status, HttpStatus.OK,
       "GET /admin-api/ldap/directory answered " + entry.status + ".");
     const rows = (entry.body && entry.body.entries) || [];
     const found = rows.filter(function (row) {
@@ -542,7 +554,8 @@ async function itReadsBackWhatItWrote(people, groups, catalogue, expected) {
     const reply = await http.get(http.api("/groups?group=" +
                                           encodeURIComponent(group.dn)));
     const held = (reply.body && reply.body.group) || {};
-    if (reply.status !== 200 || held.memberCount !== SIZES.PER_GROUP ||
+    if (reply.status !== HttpStatus.OK || held.memberCount !== SIZES
+      .PER_GROUP ||
         held.presentCount !== SIZES.PER_GROUP || held.danglingCount !== 0) {
       wrongCounts.push(group.displayName + " -> " + reply.status +
                        " memberCount=" + held.memberCount +
@@ -570,7 +583,7 @@ async function itReadsBackWhatItWrote(people, groups, catalogue, expected) {
                                        encodeURIComponent(STAMP.prefix) +
                                        "&per=" + (SIZES.GROUPS + 10)));
   check("the group list finds this run's groups", function () {
-    assert.strictEqual(list.status, 200,
+    assert.strictEqual(list.status, HttpStatus.OK,
       "GET /admin-api/groups answered " + list.status + ".");
     const shown = ((list.body && list.body.groups) || []).filter(
         function (row) {

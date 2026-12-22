@@ -22,8 +22,6 @@
 
 import kit = require('../admin-ui/web_kit');
 
-type Json = any;
-
 /**
  * Draws Kerberos principals from the answer of `GET
  * /admin-api/kerberos/principals`: this realm's KDC principals, people and
@@ -112,7 +110,16 @@ class KerberosPrincipalsPage {
                     : t.html('consoleKerberosPrincipals.clearDev');
     };
     const serviceRows = json.services.map(function (row) {
+      // #2668: an application that lists the SPN holds its key, and is
+      // named under the principal.
+      const onApplication = row.application &&
+        row.application !== row.principal
+        ? '<div class="sub">' +
+          kit.esc(t.text('consoleKerberosPrincipals.onApplication',
+                         { application: row.application })) + '</div>'
+        : '';
       return '<tr><td><code>' + kit.esc(row.principal) + '</code>' +
+        onApplication +
         (row.held ? '' : '<div class="state-invalid">' +
           kit.esc(t.text('consoleKerberosPrincipals.keyMissing')) +
           '</div>') + '</td>' +
@@ -152,9 +159,14 @@ class KerberosPrincipalsPage {
           kit.esc(t.text('consoleKerberosPrincipals.onPassword',
                          { at: row.derivedOn })) :
          '') +
-        '</td><td>' + (row.current ? t.html('consoleKerberosPrincipals.yes')
+        // #2618: keys that match the password but sit below
+        // krb5.s2kIterations are drawn as not current, with their reason.
+        '</td><td>' + (row.current && row.iterationsCurrent !== false
+          ? t.html('consoleKerberosPrincipals.yes')
           : '<span class="state-invalid" title="' +
-            kit.esc(t.text('consoleKerberosPrincipals.notCurrentTitle')) +
+            kit.esc(t.text(row.current
+              ? 'consoleKerberosPrincipals.outdatedCountTitle'
+              : 'consoleKerberosPrincipals.notCurrentTitle')) +
             '">' + t.html('consoleKerberosPrincipals.no') + '</span>') +
         '</td>' +
         '<td>' + retainedCell(row.retained) + '</td>' +
@@ -192,7 +204,9 @@ class KerberosPrincipalsPage {
       none: t.text('consoleKerberosPrincipals.srcNone'),
       unreadable: t.text('consoleKerberosPrincipals.srcUnreadable')
     };
-    const krbtgtSection = !k ? '' :
+    // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): each `<h2>`
+    // section one frame, the `<h3>` block a frame inside its own.
+    const krbtgtSection = !k ? '' : kit.frame(
       '<h2>' + t.html('consoleKerberosPrincipals.hKrbtgt') + '</h2>' +
       kit.note(t.html('consoleKerberosPrincipals.krbtgtIntro') +
         (k.source === 'password'
@@ -269,7 +283,7 @@ class KerberosPrincipalsPage {
           '<button type="submit" class="danger">' +
           t.html('consoleKerberosPrincipals.rotateInvalidate') +
           '</button></div></form>'
-        : kit.note(t.html('consoleKerberosPrincipals.needWriteKrbtgt')));
+        : kit.note(t.html('consoleKerberosPrincipals.needWriteKrbtgt'))));
 
     // The notes' sentences after each headline are the view's, drawn as
     // they come.
@@ -309,7 +323,8 @@ class KerberosPrincipalsPage {
                   ? t.html('consoleKerberosPrincipals.personKeysOn')
                   : t.html('consoleKerberosPrincipals.personKeysOff'))) +
       krbtgtSection +
-      '<h2>' + t.html('consoleKerberosPrincipals.hServices') + '</h2>' +
+      kit.frame('<h2>' + t.html('consoleKerberosPrincipals.hServices') +
+      '</h2>' +
       servicesNav.head +
       '<table><tr><th>' + t.html('consoleKerberosPrincipals.thPrincipal') +
       '</th><th>kvno</th><th>' +
@@ -320,11 +335,13 @@ class KerberosPrincipalsPage {
       serviceRows + '</table>' +
       servicesNav.foot +
       (mayChange
-        ? '<h3>' + t.html('consoleKerberosPrincipals.hCreate') + '</h3>' +
+        ? kit.frame('<h3>' + t.html('consoleKerberosPrincipals.hCreate') +
+          '</h3>' +
           kit.note(t.html('consoleKerberosPrincipals.create1') +
                     '<code>@' + kit.esc(json.realm) + '</code>' +
                     t.html('consoleKerberosPrincipals.create2',
-                           { kvno: String(json.startingKvno) })) +
+                           { kvno: String(json.startingKvno) }) + ' ' +
+                    t.html('consoleKerberosPrincipals.create3')) +
           '<form method="post" action="/admin/kerberos/principals">' +
           '<input type="hidden" name="action" value="create-service">' +
           '<input type="hidden" name="back" value="' + kit.esc(back) + '">' +
@@ -333,9 +350,10 @@ class KerberosPrincipalsPage {
           'placeholder="HTTP/web.example.com">' +
           '<button type="submit">' +
           t.html('consoleKerberosPrincipals.createShow') +
-          '</button></div></form>'
-        : kit.note(t.html('consoleKerberosPrincipals.needWriteServices'))) +
-      '<h2>' + t.html('consoleKerberosPrincipals.hPeople') + '</h2>' +
+          '</button></div></form>')
+        : kit.note(t.html('consoleKerberosPrincipals.needWriteServices')))) +
+      kit.frame('<h2>' + t.html('consoleKerberosPrincipals.hPeople') +
+      '</h2>' +
       peopleNav.head +
       '<table><tr><th>' + t.html('consoleKerberosPrincipals.thPrincipal') +
       '</th><th>kvno</th><th>' +
@@ -346,8 +364,9 @@ class KerberosPrincipalsPage {
       t.html('consoleKerberosPrincipals.thAtRest') + '</th><th></th></tr>' +
       peopleRows + '</table>' + peopleNav.foot +
       kit.perPageForm('/admin/kerberos/principals', 'peoplePage', '1',
-                       json.peoplePaging.perPage) +
-      '<h2>' + t.html('consoleKerberosPrincipals.hDatabase') + '</h2>' +
+                       json.peoplePaging.perPage)) +
+      kit.frame('<h2>' + t.html('consoleKerberosPrincipals.hDatabase') +
+      '</h2>' +
       kit.note(t.html('consoleKerberosPrincipals.database')) +
       databaseNav.head +
       '<table id="kerberos-database"><tr><th>' +
@@ -367,9 +386,9 @@ class KerberosPrincipalsPage {
             return one.name;
           }).join(', ')) + '</td><td><code>' + kit.esc(row.salt || '') +
           '</code></td><td>' + kit.esc(flags.join(', ')) + '</td></tr>';
-      }).join('') + '</table>' + databaseNav.foot +
-      '<h2>' + t.html('consoleKerberosPrincipals.hNoButton') + '</h2>' +
-      kit.note(t.html('consoleKerberosPrincipals.noButton')) +
+      }).join('') + '</table>' + databaseNav.foot) +
+      kit.frame('<h2>' + t.html('consoleKerberosPrincipals.hNoButton') +
+      '</h2>' + kit.note(t.html('consoleKerberosPrincipals.noButton'))) +
       // No "this page as JSON" link: on the tab, /admin/kerberos?format=json
       // is the whole Kerberos page's operation, not the principals', so the
       // management API's own operation below is this tab's JSON.

@@ -7,11 +7,11 @@
 // THE CERTIFICATE & KEY CONFIGURATION PANE, DRIVEN THROUGH ITS OWN DOORS.
 //
 // `/admin/pki` grew the parent project's *PKI / X.509* workflow on 2026-09-10:
-// fourteen profiles, five cryptographic approaches, forty-one key algorithms,
+// eighteen profiles, five cryptographic approaches, forty-one key algorithms,
 // a subject DN, twenty-two X.509v3 extension cards, a PKCS#10 request and four
 // keystore formats — a hundred and fifteen form fields over
-// `common/vendored/x509.js`, which is that project's own encoder byte for
-// byte.
+// `common/crypto_impl/x509.js`, this service's own encoder since #1280
+// (not a byte-identical parent copy).
 //
 // `tests/pki_authoring.js` holds the MODEL in process: the field table against
 // the page that draws it, the six line grammars and their refusals, the three
@@ -113,6 +113,7 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const signin = require("./console_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -120,7 +121,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -269,7 +270,7 @@ async function openPage() {
   // language (#539): the translator is that bundle's default from here on.
   await consoleClient.localize(consoleBundle());
   const answer = await consoleClient.page("/admin/pki", {});
-  assert.strictEqual(answer.status, 200,
+  assert.strictEqual(answer.status, HttpStatus.OK,
     "GET /admin-api/pki for the console answered " + answer.status + " " +
     String(answer.text).slice(0, 200));
   view = answer.json;
@@ -472,7 +473,7 @@ async function theFormRoundTrips(page) {
   const back = await press(before, typed, "apply-profile");
   check("pressing Apply the profile answers the next draft, and the pane is " +
         "drawn again from it", function () {
-          assert.strictEqual(back.status, 200,
+          assert.strictEqual(back.status, HttpStatus.OK,
             "POST /admin-api/pki/apply-profile answered " + back.status +
             " " + back.said);
           assert.ok(back.json && back.json.workbench,
@@ -530,7 +531,7 @@ async function theBrowserIssues(page) {
     }, "issue-certificate");
   check("the issue answers 200 and the pane is drawn again from its draft",
         function () {
-          assert.strictEqual(issued.status, 200,
+          assert.strictEqual(issued.status, HttpStatus.OK,
             "got " + issued.status + " " + issued.said);
         });
   check("the certification request is in the form afterwards, because the " +
@@ -568,7 +569,7 @@ async function aRefusalKeepsTheForm(page) {
   }, "issue-certificate");
   check("it is refused (400) and still answers the draft to draw the pane " +
         "from", function () {
-    assert.strictEqual(refused.status, 400, refused.said);
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.said);
     assert.ok(refused.json && refused.json.workbench,
       "a refusal that answered no draft would draw the form empty");
   });
@@ -592,13 +593,15 @@ async function theStoreIsReported() {
   log.info("=== 4. the store as the API reports it ===");
   const view = await get(api("/pki"));
   check("GET /admin-api/pki answers", function () {
-    assert.strictEqual(view.status, 200, view.text.slice(0, 200));
+    assert.strictEqual(view.status, HttpStatus.OK, view.text.slice(0, 200));
   });
   const wb = view.body.workbench;
   check("it publishes the pane's whole vocabulary, so a client reads it from " +
         "the service rather than from a copy of it in a document", function () {
     assert.ok(wb.fields.length >= 100, "only " + wb.fields.length + " fields");
-    assert.strictEqual(wb.profiles.length, 14);
+    // Eighteen since #1955 P2 added the four PIV slot profiles (piv-auth,
+    // piv-sign, piv-key-management, piv-card-auth) to the fourteen.
+    assert.strictEqual(wb.profiles.length, 18);
     assert.strictEqual(wb.pqModes.length, 5);
     assert.ok(wb.keyAlgorithms.length >= 7);
     assert.deepStrictEqual(wb.keystoreFormats, ["pem", "der", "jwk", "pkcs12"]);
@@ -659,7 +662,8 @@ async function theDownloadIsAFile(page, object) {
     }));
   const one = (file.json && file.json.files && file.json.files[0]) || {};
   check("it answers the file, typed as a PKCS#12", function () {
-    assert.strictEqual(file.status, 200, String(file.text).slice(0, 300));
+    assert.strictEqual(file.status, HttpStatus.OK, String(file.text).slice(0,
+      300));
     assert.ok(/application\/x-pkcs12/.test(String(one.mime || "")),
       "the media type is " + one.mime);
   });
@@ -689,7 +693,7 @@ async function theDownloadIsAFile(page, object) {
     }));
   check("a refused export is a refusal naming the password, rather than a " +
         "broken download", function () {
-          assert.strictEqual(refused.status, 400,
+          assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
             String(refused.text).slice(0, 300));
           assert.ok(/password/i.test(JSON.stringify(refused.json || {})),
             "the refusal does not mention the password");
@@ -719,7 +723,8 @@ async function theExportNeedsASession() {
     const text = await r.text();
     check("a POST to " + door + " with no credential does not hand over a " +
           "key", function () {
-            assert.ok(r.status === 401 || r.status === 404,
+            assert.ok(r.status === HttpStatus.UNAUTHORIZED || r
+              .status === HttpStatus.NOT_FOUND,
               door + " answered " + r.status + " to a caller holding nothing");
             assert.ok(String(text).indexOf("PRIVATE KEY") < 0,
               "a private key was returned to a caller with no credential");
@@ -739,7 +744,7 @@ async function theApiMirrorsThePane(object) {
   // and the refusal names what THIS address declares (STS-API-0130).
   check("the unknown-action sentence names every management action",
         function () {
-    assert.strictEqual(unknown.status, 400);
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST);
     const said = (unknown.body.errors || []).join(" ");
     ["issue-certificate", "remove-object", "clear-store",
      "export"].forEach(function (action) {
@@ -758,7 +763,8 @@ async function theApiMirrorsThePane(object) {
   const moved = await postJson(api("/pki/apply-profile"),
     { pki_profile: "tls-server", pki_pq_mode: "classical" });
   check("apply-profile is not a management operation any more", function () {
-    assert.strictEqual(moved.status, 404, moved.text.slice(0, 200));
+    assert.strictEqual(moved.status, HttpStatus.NOT_FOUND, moved.text.slice(0,
+      200));
   });
   const asked = await consoleClient.api("POST",
     "/admin-api/console/pki/apply-profile",
@@ -766,7 +772,8 @@ async function theApiMirrorsThePane(object) {
   const applied = { status: asked.status, body: asked.json || {},
                     text: String(asked.text || JSON.stringify(asked.json)) };
   check("apply-profile answers with the whole form", function () {
-    assert.strictEqual(applied.status, 200, applied.text.slice(0, 200));
+    assert.strictEqual(applied.status, HttpStatus.OK, applied.text.slice(0,
+      200));
     assert.strictEqual(applied.body.draft.pki_dn_cn, "server");
     assert.strictEqual(applied.body.draft.pki_eku_serverAuth, true);
   });
@@ -782,7 +789,8 @@ async function theApiMirrorsThePane(object) {
     }));
   check("a leaf is issued through the API from the CA the BROWSER made — " +
         "which is the two doors meeting on one store", function () {
-          assert.strictEqual(leaf.status, 200, leaf.text.slice(0, 300));
+          assert.strictEqual(leaf.status, HttpStatus.OK, leaf.text.slice(0,
+            300));
           assert.ok(leaf.body.object.subject.indexOf(LEAF_CN) >= 0);
           // A KEPT KEY IS NOT IN THE ANSWER (#1359): the object says it holds
           // one, and asking for it is `use-key` or `export-keys`.
@@ -800,7 +808,8 @@ async function theApiMirrorsThePane(object) {
   check("the API's export answers JSON with the bytes base64'd, where the " +
         "console's answers the file — one function, two shapes, because a " +
         "browser and a machine asked different questions", function () {
-          assert.strictEqual(exported.status, 200, exported.text.slice(0, 200));
+          assert.strictEqual(exported.status, HttpStatus.OK, exported.text
+            .slice(0, 200));
           assert.ok(exported.body.files.length >= 1);
           const pem = Buffer.from(exported.body.files[0].base64, "base64")
             .toString("utf8");
@@ -814,7 +823,8 @@ async function theApiMirrorsThePane(object) {
   const removed = await postJson(api("/pki/remove-object"),
     { objectId: leaf.body.object.id });
   check("remove-object removes it", function () {
-    assert.strictEqual(removed.status, 200, removed.text.slice(0, 200));
+    assert.strictEqual(removed.status, HttpStatus.OK, removed.text.slice(0,
+      200));
   });
   const after = await get(api("/pki"));
   check("and the CA it was issued FROM is untouched, because removing a leaf " +
@@ -839,7 +849,7 @@ async function theHierarchyAndTheStoreAreSeparate() {
   const built = await postJson(api("/pki/build"),
                                { organisation: "Pane Test" });
   check("the three-tier hierarchy builds in the same realm", function () {
-    assert.strictEqual(built.status, 200, built.text.slice(0, 300));
+    assert.strictEqual(built.status, HttpStatus.OK, built.text.slice(0, 300));
     assert.strictEqual(built.body.chain.tiers.length, 3);
   });
   const after = await get(api("/pki"));
@@ -861,7 +871,8 @@ async function theHierarchyAndTheStoreAreSeparate() {
 
   const cleared = await postJson(api("/pki/clear-store"), {});
   check("clear-store empties the pane's store", function () {
-    assert.strictEqual(cleared.status, 200, cleared.text.slice(0, 200));
+    assert.strictEqual(cleared.status, HttpStatus.OK, cleared.text.slice(0,
+      200));
   });
   const last = await get(api("/pki"));
   check("and LEAVES the hierarchy standing, which is the same rule read the " +
@@ -903,7 +914,7 @@ async function eachRealmSeesItsOwnAuthorities() {
 
   const mine = await get(api("/pki"));
   check("GET /admin-api/pki answers in the throwaway realm", function () {
-    assert.strictEqual(mine.status, 200, mine.text.slice(0, 300));
+    assert.strictEqual(mine.status, HttpStatus.OK, mine.text.slice(0, 300));
     assert.ok(mine.body.tree && Array.isArray(mine.body.tree.scopes),
       "no tree in the reply: " + mine.text.slice(0, 200));
   });
@@ -970,7 +981,7 @@ async function eachRealmSeesItsOwnAuthorities() {
   // ---------------------------------------------------------------------
   const theirs = await get(base + "/admin-api/pki");
   check("GET /admin-api/pki answers in the DEFAULT realm too", function () {
-    assert.strictEqual(theirs.status, 200, theirs.text.slice(0, 300));
+    assert.strictEqual(theirs.status, HttpStatus.OK, theirs.text.slice(0, 300));
   });
   const theirScopes = theirs.body.tree.scopes.map(
       function (one) { return one.scope; });
@@ -1093,7 +1104,7 @@ async function eachRealmSeesItsOwnAuthorities() {
   // ---------------------------------------------------------------------
   const page = await openPage();
   check("the console page in this realm answers", function () {
-    assert.strictEqual(page.status, 200, page.text.slice(0, 300));
+    assert.strictEqual(page.status, HttpStatus.OK, page.text.slice(0, 300));
   });
   check("and it does not name the DEFAULT realm's branch anywhere on it — " +
         "the page is drawn from the same view, so this is the claim that the " +
@@ -1120,7 +1131,8 @@ async function test() {
 
   const made = await postJson(base + "/admin-api/realms/create",
     { id: REALM, domain: REALM + ".example.net", name: "PKI pane test" });
-  assert.ok(made.status === 200 && made.body && made.body.ok !== false,
+  assert.ok(made.status === HttpStatus.OK && made.body && made.body
+    .ok !== false,
     "the realm could not be created: " + made.status + " " +
     made.text.slice(0, 300));
   log.info("Realm " + REALM + " created. IT IS LEFT BEHIND on purpose — " +

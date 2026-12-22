@@ -1183,9 +1183,10 @@ class ScimMap {
     (ctx.members || []).forEach(function (member) {
       // RFC 7643 section 4.2 defines `type` on a member as User or Group. A
       // dangling member is neither and is reported as a User rather than
-      // omitted: the group listing it IS the fact, this directory does no
-      // referential integrity on purpose, and dropping the row would hide
-      // the one thing /admin/groups exists to show.
+      // omitted: the group listing it IS the fact, and dropping the row would
+      // hide the one thing /admin/groups exists to show. The directory has
+      // refused a new one since #1612 (2026-11-10); an older store may still
+      // hold one.
       const type = member.kind === 'group' ? 'Group' : 'User';
       const one: Record<string, any> = {
         // The member's SCIM id (added by scim.ts since 2026-09-14), or its DN

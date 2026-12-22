@@ -45,7 +45,6 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
-import validation = require('../common/validation');
 import deviceAuthorization = require('../oauth-oidc/device_authorization');
 import ModelZod = require('../common/model_zod');
 // A session as the model says it means (#1579).
@@ -58,9 +57,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
 
-const vz = validation.z;
-const vt = validation.types;
-
 interface PortalDeviceDeps {
   log: { debug(message: string): void; info(message: string): void };
   config: { value(key: string): any };
@@ -69,10 +65,12 @@ interface PortalDeviceDeps {
 }
 
 // Section 5.1: five wrong codes a session, then ten minutes refused.
-const WRONG_CODE_LIMIT = 5;
-const WRONG_CODE_WINDOW_MS = 10 * 60 * 1000;
+import PortalProperties = require('./properties');
+import HttpStatus = require('../common/http_status');
+const WRONG_CODE_LIMIT = PortalProperties.WRONG_CODE_LIMIT;
+const WRONG_CODE_WINDOW_MS = PortalProperties.WRONG_CODE_WINDOW_MS;
 // The size cap on the count, checked at the insert: the oldest goes.
-const WRONG_CODE_SESSIONS = 10000;
+const WRONG_CODE_SESSIONS = PortalProperties.WRONG_CODE_SESSIONS;
 
 const FORM = ModelZod.body('account', 'answerDeviceRequest');
 
@@ -196,6 +194,8 @@ class PortalDevice {
                          clientId: String(record.clientId || ''),
                          clientName: String(record.clientName || ''),
                          scope: String(record.scope || ''),
+                         resources: Array.isArray(record.resources)
+                           ? record.resources.slice(0) : [],
                          expiresAt: record.expiresAt } : null
     };
   }
@@ -248,9 +248,10 @@ class PortalDevice {
    * @param body - the checked body
    * @returns nothing
    */
-  answer(ctx: AccountContext, res: AccountAnswering<'answerDeviceRequest'>,
-         caller: AccountCaller,
-         body: Json): unknown {
+  async answer(ctx: AccountContext,
+               res: AccountAnswering<'answerDeviceRequest'>,
+               caller: AccountCaller,
+               body: Json): Promise<unknown> {
     const { log, deviceAuthorization } = this.deps;
     log.debug("Entering PortalDevice.answer().");
     const key = this.countKey(caller);
@@ -267,12 +268,28 @@ class PortalDevice {
     // when it signed in, which the ID Token reports.
     const signOn = DomainClasses.Session.fromRecord(caller.signOn || {});
     const answered = deviceAuthorization.enabled()
-      ? deviceAuthorization.answer(body.user_code, who, approve,
+      ? await deviceAuthorization.answer(body.user_code, who, approve,
           { acr: signOn.assuranceLevel || '', amr: signOn.methods || [],
             authTime: signOn.authTime, sessionId: signOn.id || '' })
       : { ok: false, why: 'signing in a device is turned off here' };
     if (!answered.ok) {
-      this.noteWrong(key);
+      // A code already answered, here or at another node (#2845), matched
+      // a request: it is no wrong guess, and is not counted as one.
+      if (!answered.answered && !answered.errorCode) {
+        this.noteWrong(key);
+      }
+      // THE STORE COULD NOT BE ASKED (STS-OAUTH-1033, the #2927 review):
+      // not a code that matched nothing, and not the person's mistake, so
+      // not a 400. Nothing was recorded; a 503 with Retry-After says to try
+      // the same answer again.
+      if (answered.errorCode === 'STS-OAUTH-1033') {
+        res.set('Retry-After', String(PortalProperties.ANSWER_RETRY_AFTER_S));
+        log.debug("Leaving PortalDevice.answer(). The store could not be " +
+                  "asked.");
+        return ctx.refuse(res, HttpStatus.SERVICE_UNAVAILABLE,
+                          'STS-OAUTH-1033', answered.why,
+                          { view: this.view('', null) });
+      }
       log.debug("Leaving PortalDevice.answer(). Refused.");
       return ctx.refuse(res, 400, 'STS-PORTAL-0095', answered.why,
                         { view: this.view('', null) });

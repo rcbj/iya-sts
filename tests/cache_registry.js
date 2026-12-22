@@ -48,7 +48,7 @@
 delete process.env.CONFIG_FILE;
 
 const registry = require('../common/cache_registry');
-const errorCodes = require('../common/error_codes');
+require('../common/error_codes');
 // The page's module, loaded for the caches it registers; its page is drawn
 // from `GET /admin-api/caches` since #446 (see `consolePage` below).
 const cachesAdmin = require('../admin-ui/caches_admin');
@@ -59,9 +59,10 @@ const WorkerChannel = require('../common/worker_channel');
 const log = require('bunyan').createLogger({
   name: 'cache_registry',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
-// Every store `docs/caches.md` names that this process holds in memory, by
-// the module that registers it — the caches and the replay stores alike.
+// Every store `docs/v1.2.x/caches.md` names that this process holds in memory,
+// by the module that registers it — the caches and the replay stores alike.
 const OWNERS = {
   '../common/tls_client_certificates': ['tls.client-certificate-identities'],
   '../common/request_pool': ['workers.request-affinity'],
@@ -374,7 +375,7 @@ async function claimSix(t) {
   log.debug("Entering claimSix().");
   t.log.info('=== 6. the page ===');
   const list = await consolePage.draw('/admin/caches', {});
-  t.check(list.status === 200 &&
+  t.check(list.status === HttpStatus.OK &&
           list.html.indexOf('href="/admin/caches?cache=test.paged"') >= 0 &&
           list.html.indexOf('Hit ratio') >= 0 &&
           list.html.indexOf('common/secrets.js') >= 0 &&

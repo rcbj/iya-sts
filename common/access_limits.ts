@@ -82,7 +82,8 @@ const MEMBERS = ['amount', 'currency', 'count', 'receiver', 'interval',
                  'window'];
 
 // Millionths: see the header.
-const FRACTION_DIGITS = 6;
+import CommonProperties = require('./properties');
+const FRACTION_DIGITS = CommonProperties.FRACTION_DIGITS;
 const UNIT = BigInt(1000000);
 const DECIMAL_RE = /^(\d{1,18})(?:\.(\d{1,6}))?$/;
 const CURRENCY_RE = /^[A-Z]{3}$/;
@@ -94,11 +95,11 @@ const DURATION_RE = new RegExp('^P(?:(\\d{1,7})Y)?(?:(\\d{1,7})M)?' +
 const INTERVAL_RE = /^R(\d{0,7})\/([^/]{1,64})\/(P[^/]{1,64})$/;
 const CONTROL_RE = /[\x00-\x1f\x7f]/;
 // The most receivers a limit may name, and the longest one.
-const MAX_RECEIVERS = 64;
-const MAX_RECEIVER_LENGTH = 512;
+const MAX_RECEIVERS = CommonProperties.MAX_RECEIVERS;
+const MAX_RECEIVER_LENGTH = CommonProperties.MAX_RECEIVER_LENGTH;
 // A month, for ESTIMATING which period a time falls in before the exact
 // calendar arithmetic corrects it (the Gregorian average, in seconds).
-const AVERAGE_MONTH_S = 2629746;
+const AVERAGE_MONTH_S = CommonProperties.AVERAGE_MONTH_S;
 
 interface Duration {
   months: number;

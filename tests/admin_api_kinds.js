@@ -55,7 +55,12 @@ const CONSOLE_OPERATIONS = [
   'getDelegationChain', 'getFederationMap', 'getConsoleNewApplicationForm',
   'getConsoleDelegationUser', 'getConsoleDelegationApplication',
   'applyPkiProfile', 'generatePkiKeyPair', 'generatePkiAltKeyPair',
-  'usePkiStoredKey', 'generateClientSecret', 'setConsoleLanguage'
+  'usePkiStoredKey', 'generateClientSecret', 'setConsoleLanguage',
+  // #2080: certificate sign-in's editors read a certificate handed in.
+  'inspectCertificates',
+  // ASVS 5.0.0 14.2.6: the Show on a masked value, audited; it writes no
+  // directory state and returns no value.
+  'revealMaskedValue'
 ];
 
 // THE CONSOLE WRITES THAT ARE ARGUED, by operationId, each with the

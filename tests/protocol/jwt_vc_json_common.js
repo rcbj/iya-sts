@@ -31,13 +31,14 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
       // Loaded outside a configured run: info is the useful default and a
       // missing config file is not a reason to fail to load.
       return "info";
     }
   })()
 });
+const HttpStatus = require('../../common/http_status');
 
 const FORMAT = "jwt_vc_json";
 
@@ -110,6 +111,7 @@ async function httpJson(url, options) {
   try {
     body = JSON.parse(raw);
   } catch (e) {
+    log.debug("Caught in httpJson(): " + ((e && e.message) || e));
     // Not JSON — an HTML error page, or an empty body. The caller reports the
     // status and the raw text, which says more than a parse error would.
     body = raw;
@@ -134,6 +136,7 @@ async function issuerMetadata(issuerBase) {
     origin = u.origin;
     path = u.pathname.replace(/\/+$/, "");
   } catch (e) {
+    log.debug("Caught in issuerMetadata(): " + ((e && e.message) || e));
     // Not an absolute URL: fall back to appending, which is all that can be
     // done.
     log.debug("issuerMetadata(): " + base + " is not an absolute URL.");
@@ -231,6 +234,8 @@ async function preAuthorizedAccessToken(issuerBase, profileId) {
   try {
     origin = new URL(base).origin;
   } catch (e) {
+    log.debug("Caught in preAuthorizedAccessToken(): " +
+              ((e && e.message) || e));
     // Not absolute; the offer call below will fail and "" is returned.
     log.debug("preAuthorizedAccessToken(): " + base +
               " is not an absolute URL.");
@@ -241,7 +246,8 @@ async function preAuthorizedAccessToken(issuerBase, profileId) {
     body: JSON.stringify({ profileId: profileId, authMethod: "PRE_AUTHORIZED",
                          valueMode: "BY_VALUE" })
   }).catch(function () { return { ok: false, status: 0, raw: "" }; });
-  if (created.status !== 201 && created.status !== 200) {
+  if (created.status !== HttpStatus.CREATED && created
+    .status !== HttpStatus.OK) {
     log.debug("Leaving preAuthorizedAccessToken(). No offer endpoint (HTTP " +
               created.status + ").");
     return "";
@@ -253,6 +259,9 @@ async function preAuthorizedAccessToken(issuerBase, profileId) {
         "https://wallet.invalid/"))
       .searchParams.get("credential_offer") || "";
   } catch (e) {
+    // An offer that is not a URL carries no offer.
+    log.debug("Caught in preAuthorizedAccessToken(): " +
+              ((e && e.message) || e));
     offerParam = "";
   }
   if (!offerParam) {
@@ -275,6 +284,9 @@ async function preAuthorizedAccessToken(issuerBase, profileId) {
               (function () { try {
                 return new URL(base).pathname.replace(/\/+$/, "");
               } catch (e) {
+                // Not absolute: no path to keep.
+                log.debug("Caught in preAuthorizedAccessToken(): " +
+                          ((e && e.message) || e));
                 return "";
               } })();
   var as = await httpJson(asUrl);
@@ -643,7 +655,7 @@ async function holderAccessToken(issuerBase, holder) {
       grant_type: "authorization_code", code: granted.code,
       redirect_uri: redirectUri, code_verifier: granted.verifier,
       client_id: WALLET_CLIENT_ID }).toString() });
-  assert.strictEqual(tokenSet.status, 200,
+  assert.strictEqual(tokenSet.status, HttpStatus.OK,
     "the holder's code should redeem for an access token: " + tokenSet.raw);
   log.debug("Leaving holderAccessToken().");
   return tokenSet.body.access_token;

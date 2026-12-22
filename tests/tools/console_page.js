@@ -36,6 +36,11 @@ function consolePage(root) {
   const adminApi = require(root + '/mgmt-api/admin_api');
   const WebPages = require(root + '/admin-ui/web_pages');
   const WebKit = require(root + '/admin-ui/web_kit');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200 };
 
   const call = function (method, operation, query, body) {
     return new Promise(function (resolve, reject) {
@@ -75,9 +80,9 @@ function consolePage(root) {
           return headers[String(name).toLowerCase()];
         }
       };
-      const sent = { status: 200, headers: {} };
+      const sent = { status: HttpStatus.OK, headers: {} };
       const res = {
-        locals: {}, statusCode: 200,
+        locals: {}, statusCode: HttpStatus.OK,
         status: function (code) {
           this.statusCode = code;
           return this;
@@ -103,7 +108,7 @@ function consolePage(root) {
           let json = null;
           try {
             json = typeof value === 'string' ? JSON.parse(value) : value;
-          } catch (e) {
+          } catch {
             // Not JSON (a document, a drawing): answered as its text.
             json = null;
           }
@@ -155,7 +160,7 @@ function consolePage(root) {
       delete q.format;
       const answer = await call('GET', page.operation,
                                 WebPages.operationQuery(page.path, q));
-      let json = answer.status === 200 && answer.json
+      let json = answer.status === HttpStatus.OK && answer.json
         ? JSON.parse(JSON.stringify(answer.json)) : null;
       if (json && page.compose) {
         // The members as the runtime asks them (`composeRequests()`), each
@@ -165,12 +170,12 @@ function consolePage(root) {
           return call('GET', one.operation, one.params);
         }));
         answers.forEach(function (one, index) {
-          if (one.status !== 200 || !one.json ||
-              typeof one.json !== 'object') {
+          if (!WebPages.composeKept(page, asked[index].member, one)) {
             throw new Error(asked[index].operation + ' answered ' +
                             one.status);
           }
-          json[asked[index].member] = JSON.parse(JSON.stringify(one.json));
+          const body = one.json != null ? one.json : one.body;
+          json[asked[index].member] = JSON.parse(JSON.stringify(body));
         });
       }
       const html = json

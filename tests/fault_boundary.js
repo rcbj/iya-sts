@@ -37,6 +37,7 @@ const http = require('http');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'fault_boundary',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // A logger of the shape fault_boundary.ts takes, keeping every error line so
 // the child can report them.
@@ -198,14 +199,14 @@ async function run(t) {
   t.check(ex.code === 0 && !!ex.report, 'the express child ran to the end',
           'exit ' + ex.code + ' ' + ex.stderr.slice(0, 400));
   t.check(r.guarded === true, 'the guard recognised express\'s Layer');
-  t.check(r.rejects && r.rejects.status === 500,
+  t.check(r.rejects && r.rejects.status === HttpStatus.INTERNAL_SERVER_ERROR,
           'a rejected async handler is answered 500',
           JSON.stringify(r.rejects));
   t.check(r.rejects && r.rejects.body.indexOf('secret detail') < 0 &&
           r.rejects.body.indexOf('Error: ') < 0,
           'and the 500 names nothing of the error, not even its stack',
           r.rejects && r.rejects.body);
-  t.check(r.answered && r.answered.status === 200 &&
+  t.check(r.answered && r.answered.status === HttpStatus.OK &&
           r.answered.body === 'kept',
           'a handler that answered and then rejected keeps its answer',
           JSON.stringify(r.answered));
@@ -213,9 +214,10 @@ async function run(t) {
           'a handler that called next() and then rejected does not run ' +
           'the chain twice',
           JSON.stringify(r.nextThen) + ' runs=' + r.secondRuns);
-  t.check(r.throws && r.throws.status === 500,
+  t.check(r.throws && r.throws.status === HttpStatus.INTERNAL_SERVER_ERROR,
           'a thrown error still takes express\'s own road to a 500');
-  t.check(r.errorHandler && r.errorHandler.status === 500,
+  t.check(r.errorHandler && r.errorHandler
+    .status === HttpStatus.INTERNAL_SERVER_ERROR,
           'a rejected 4-argument error handler is answered 500');
   const exLines = r.lines || [];
   t.check(exLines.filter(function (l) {

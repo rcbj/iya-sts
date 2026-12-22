@@ -118,6 +118,8 @@ function childMain() {
       'oid4vp.status-lists-fetched', 'oid4vp.transactions',
       'revocation.ca-certificates', 'revocation.crl', 'revocation.failures',
       'revocation.ocsp', 'risk.standings', 'scim.digest-nonce-counts',
+      // Email-first self-registration's sign-up links (#1395).
+      'registration.signups',
       'scim.digest-nonces', 'scim.hoba-challenges', 'scim.hoba-signatures',
       // The W3C VC API's issued credentials (#194-#199, #598): a row
       // expires with the credential's validity or a default window.
@@ -145,13 +147,16 @@ function childMain() {
       'oauth2.refresh-token-bookkeeping',
       // What was last fetched about a pinned certificate (#1360), for a door
       // that cannot wait.
-      'pki.pinned-verdicts'
+      'pki.pinned-verdicts',
+      // The tickets a valid POST /xacml/pep/basic handed a remote PEP
+      // (#1760), each until TICKET_LIFETIME_S has passed.
+      'xacml.pep-tickets'
     ].sort();
     const ejecting = registry.ejecting().filter(function (n) {
       return !/^test\./.test(n);
     });
     note(JSON.stringify(ejecting) === JSON.stringify(expected),
-         'B1. exactly the forty-five stores whose entries expire eject them',
+         'B1. exactly the forty-seven stores whose entries expire eject them',
          JSON.stringify({ missing: expected.filter(function (n) {
            return ejecting.indexOf(n) < 0;
          }), extra: ejecting.filter(function (n) {

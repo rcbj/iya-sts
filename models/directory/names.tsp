@@ -107,11 +107,11 @@ namespace IyaSts.Directory;
   // group membership as Active Directory and most directories in the wild
   // implement it, and it has never been standardised —
   // draft-ietf-ldapext-memberof expired. It cannot go in this service's own
-  // list either, because this service did not invent it: a client writes it,
-  // and /admin/groups reports the disagreement when an entry's own memberOf
-  // names a group that does not list it back. NOTHING HERE MAINTAINS IT — that
-  // page says so, and the spelling being conventional must not be read as the
-  // attribute being managed.
+  // list either, because this service did not invent it. SINCE #1622 THE
+  // DIRECTORY MAINTAINS IT from the groups' own lists, as Active Directory's
+  // back-link and OpenLDAP's memberof overlay do, and no client writes it
+  // (`ldap/back_links.ts`). Until then a client wrote it and /admin/groups
+  // reported the disagreement.
   "memberOf",
 
   // SCHAC, the SCHema for ACademia (REFEDS), whose OIDs are under
@@ -299,11 +299,56 @@ namespace IyaSts.Directory;
   // `common/credentials.ts` argues all of it.
   "stsWebauthnCredential", "stsActivationToken", "stsActivationExpires",
   "stsTotpCredential",
+  // THE HOTP CREDENTIAL (#1955 P4): a shared secret like the authenticator
+  // app's, and sealed the same way, for the same reason.
+  "stsHotpCredential",
+  // THE YUBIKEY OTP CREDENTIAL (#1955 P5): a shared secret like the HOTP
+  // credential, sealed the same way. The public identity stays in the clear
+  // so a bind can see which suffix is the OTP.
+  "stsYubiOtpCredential",
   // THE ANDROID MARKER (#615): the credential ids of the keys above whose
   // trusted `android-key` attestation the recheck asks Google's status list
   // about, derived on every write of the keys (`deriveAndroidMarker()`) so
   // that the recheck reads its holders rather than everybody.
   "stsAndroidAttestedCredential",
+  // AN OUTSIDE PIV OR CAC CARD'S FIPS 201 CARD UUID (#1955 P2, D8): the
+  // value a card certificate from one of a realm's `piv.externalIssuers`
+  // names in its `urn:uuid:` subjectAltName, which maps it to this person
+  // (`common/piv_attestation.ts`, `ldap_server.js`'s `pivCardHolders()`).
+  // Not a secret: the card says it to every reader.
+  "stsPivCardUuid",
+  // A CERTIFICATE SIGN-IN BINDING (#2012): what a certificate a realm's
+  // `certSignIn.profiles` covers is bound to this person by — issuer and
+  // serial, issuer and subjectKeyIdentifier, the key's or the certificate's
+  // SHA-256, a subject DN — in the grammar
+  // `common/certificate_binding.ts`'s `bindingValueOf()` canonicalises.
+  // Not a secret: each value is read off a certificate its holder presents.
+  "stsCertificateBinding",
+  // A PERSON'S OpenPGP PUBLIC KEY (#1955 P6): the armored key they proved
+  // they hold by signing a challenge, its fingerprint, and what the page
+  // draws about it (version, algorithms, the matching user ids, whether it
+  // is published in the Web Key Directory). Public by design; never a
+  // secret key, which registration refuses. `common/openpgp_keys.ts`.
+  "stsOpenPgpKey", "stsOpenPgpFingerprint", "stsOpenPgpKeyInfo",
+  // THE CLASSICAL OpenPGP KEY KEPT BESIDE A POST-QUANTUM ONE (#2009 P2,
+  // rcbj's D3): the replaced key and what is drawn about it, until the
+  // post-login mail-encryption activity's `keepClassical` days have passed.
+  // Public, like the key it sits beside. `common/openpgp_keys.ts`.
+  "stsOpenPgpClassicalKey", "stsOpenPgpClassicalKeyInfo",
+  // HOW MAIL TO THE PERSON IS ENCRYPTED (#1955 P6): `none`, `openpgp` or
+  // `smime`, chosen on the portal. `common/openpgp_keys.ts`.
+  "stsMailEncryption",
+  // A PERSON'S LIVE SSH USER CERTIFICATES (#2050, rcbj 2026-11-23): what the
+  // realm's SSH user CA issued them, one JSON value per certificate, on the
+  // entry as `userCertificate` and `userSMIMECertificate` are. The entry is
+  // the master and the CA's register (`ssh_user_ca.issued`) its index, the
+  // KRL's source: removing a value revokes it. `common/ssh_issued.ts`.
+  "stsSshUserCertificate",
+  // A PERSON'S HARDWARE, OATH AND YUBIKEY OTP TOKENS (#2051, rcbj
+  // 2026-11-23): the master data, one JSON value per token; the register
+  // and the two inventories are indexes derived from them.
+  // `common/token_entries.ts`.
+  "stsHardwareToken", "stsOathToken", "stsYubiOtpToken",
   // THE WEBAUTHN USER HANDLE (#474): 64 random bytes, base64url, one per
   // person, that every passkey they register is created under and that a
   // discoverable credential hands back to say whose it is. Not a secret —
@@ -342,19 +387,44 @@ namespace IyaSts.Directory;
   // the pending link's hash, expiry and the address it was sent to.
   "stsMailVerified", "stsMailVerifyToken", "stsMailVerifyExpires",
   "stsMailVerifyAddress",
+  // SELF-REGISTRATION (#1395). The status, the approval time, the consent
+  // lines and the deletion request. Written only by setRegistrationFacts.
+  // Absent status means the person may authenticate. An LDAP client cannot
+  // write these; they are operational, like stsProvisionedBy.
+  "stsRegistrationStatus", "stsRegistrationApprovedAt",
+  "stsRegistrationConsent", "stsDeletionRequestedAt",
+  // THE BACK-LINKS (#1622). `memberOf`'s pair for the roles: every role entry
+  // that names this one. And on a realm's base entry, the back-link scheme
+  // its directory has been brought to. The directory writes both, from the
+  // roles and the repair; an LDAP client cannot (`ldap/back_links.ts`).
+  "stsMemberOfRole", "stsBackLinkVersion",
   // A LOGIN NAME BESIDE THE UID (#644). The live values are what
   // usernameKeysOf indexes. The pending triple is one address waiting for
   // /portal/verify-pseudonym, and it is not a name until that link is spent.
   "stsPseudonym", "stsPseudonymVerifyToken", "stsPseudonymVerifyExpires",
   "stsPseudonymVerifyAddress",
-  // AN AUTHZEN CALLER'S APPLICATION SCOPE AND CALLBACKS, ON A PERSON OR A
-  // SERVICE ACCOUNT (#563, #1180): the applications they may name in
-  // context.application at /access/v1, and the access request callback URLs
-  // registered for them. An application carries the same two as
-  // appAuthzenApplication and appAuthzenCallbackUri. Written by an
-  // administrator only, through authzen/authzen_admin.ts; an `sts*` name is
-  // refused by every other door.
-  "stsAuthzenApplication", "stsAuthzenCallbackUri",
+  // PER-LANGUAGE OIDC CLAIMS (#1328). One JSON document. Written only by
+  // the localized-claims door; the generic attribute editor withholds it.
+  "stsLocalizedClaims",
+  // AN AUTHZEN CALLER'S APPLICATION SCOPE, ON A PERSON OR A SERVICE ACCOUNT
+  // (#563): the applications they may name in context.application at
+  // /access/v1. An application carries the same list as
+  // appAuthzenApplication. Written by an administrator only, through
+  // authzen/authzen_admin.ts; an `sts*` name is refused by every other door.
+  "stsAuthzenApplication",
+  // THE PERSON'S CALLBACK URLS (#1180): the access request callback URLs
+  // registered for a person or a service account, as an application's are
+  // appAuthzenCallbackUri. Honoured, and written by set-callbacks, as in
+  // 1.1.0 (restored by the review of #1202); a per-URL retry override is an
+  // application's only. Written by an administrator only, through
+  // authzen/authzen_admin.ts; an `sts*` name is refused by every other door.
+  "stsAuthzenCallbackUri",
+  // AN EMBEDDED REMOTE PEP'S APPLICATION (#2025, part of #1206): on the
+  // service account a PEP embedded in an authentication library signs in
+  // as, the identifier of the one application it is embedded in. Written by
+  // an administrator only, through xacml/xacml_pep_binding.ts; an `sts*`
+  // name is refused by every other door.
+  "stsPepApplication",
 
   // THE CLIENT TRUSTSTORE'S DURABLE HALF (2026-09-12): one entry per anchor
   // under ou=trustAnchors in the DEFAULT realm. A CA certificate is public, so
@@ -366,6 +436,20 @@ namespace IyaSts.Directory;
   // The signer truststore's two more (#1360); the three above are reused.
   "stsSignerTrustAnchor", "stsSignerTrustAnchorKind",
   "stsSignerTrustAnchorPurpose",
+  // The named truststores (#2118): a truststore under ou=truststores, its
+  // certificates the signer class above, and one entry of assignments.
+  "stsTruststore", "stsTruststoreKind", "stsTruststoreAssignments",
+  "stsTruststoreAssignment",
+  // A key-set truststore's three (#2149): the one party it speaks for, and a
+  // pasted key set or the jwks_uri it is fetched from.
+  "stsTruststoreParty", "stsTruststoreJwks", "stsTruststoreJwksUri",
+  // An SSH CA truststore's keys (#2151).
+  "stsTruststoreSshKeys",
+  // A document truststore's document (#2152).
+  "stsTruststoreDocument",
+  // The policy repository's own revision, on ou=policies (#2352): a
+  // catalogue object, so its spellings are here.
+  "xacmlPolicyRepository", "xacmlRepositoryRevision", "xacmlRepositoryDigest",
 
   // AND A FIFTH SINCE 2026-09-10: the RECOVERY CODES. It belongs with the four
   // above and it is the SECOND of them that can be read back and used — a set
@@ -390,20 +474,21 @@ namespace IyaSts.Directory;
   // whole thing, including the one refusal it exists for: a person's key
   // signs an assertion ABOUT THAT PERSON and about nobody else.
   //
-  // **`stsAssertionPrivateKey` IS THE THIRD ATTRIBUTE IN THIS DIRECTORY THAT
-  // CAN BE READ BACK AND USED**, after the authenticator's shared secret and
-  // the recovery codes, and each of its values is sealed under the
-  // key-encryption key wherever that key outlives the process for exactly
-  // their reason. `stsAssertionKeyPair` is public by construction: a
-  // certificate, a chain, a JWK, a kid and an expiry are all things a relying
-  // party is MEANT to be given. The seven single-valued attributes it
+  // **`stsAssertionPrivateKey` IS WRITTEN BY NO VERSION SINCE #3036**: a
+  // person's private half is handed over once and not stored. A value an
+  // earlier version wrote, sealed under the key-encryption key wherever that
+  // key outlives the process, stays until its key pair is revoked, replaced
+  // or expires, and nothing opens it for use. `stsAssertionKeyPair` is
+  // public by construction: a certificate, a chain, a JWK, a kid and an
+  // expiry are all things a relying party is MEANT to be given. The seven single-valued attributes it
   // replaced (`stsAssertionJwks`, `…Certificate`, `…CertificateChain`,
   // `…Kid`, `…ExpiresAt`, `…KeySource`) are gone, with no reader left.
   "stsAssertionIssuer", "stsAssertionKeyPair", "stsAssertionPrivateKey",
 
   // AND THE PERSON'S RFC 7522 KEY PAIRS, SINCE 2026-09-13 — a second set,
   // sharing no name with the one above it for the reason the application's
-  // two share none. `stsSamlAssertionPrivateKey` is sealed like its JWT twin;
+  // two share none. `stsSamlAssertionPrivateKey`, like its JWT twin, is no
+  // longer written since #3036;
   // each record's thumbprint is the handle an XML Signature's certificate is
   // matched by, and its `source` records whether the pair was issued here or
   // a certificate was uploaded in its place.
@@ -570,6 +655,9 @@ namespace IyaSts.Directory;
   // destination's and withheld from every directory read.
   "scimclientpassword", "scimclientoauthclientsecret",
   "scimclienttlsprivatekey",
+  // An application's WS-Trust decryption key (#1668): whoever holds it
+  // reads every request encrypted to that application.
+  "wstrustdecryptionprivatekey",
   "stsassertionprivatekey", "stssamlassertionprivatekey",
   "ststotpcredential", "stsbackupcodes", "stsactivationtoken",
   // A person's app passwords (#101): scrypt hashes, a verifier like
@@ -619,6 +707,28 @@ namespace IyaSts.Directory;
   // A Kerberos trust's keys (#430): the shared password or the generated
   // inter-realm keys, either of which is every ticket the partner accepts.
   "stskrb5trustkeys"
+],
+  // MASKED IN A USER INTERFACE UNLESS SOMEBODY ASKS TO SEE IT (ASVS 5.0.0
+  // 14.2.6, 2026-11-30). Unlike `secret`, nothing here is withheld: every
+  // API answers the whole value, because a program reading it needs it.
+  // What this list decides is PRESENTATION — the console and the portal draw
+  // a value of one of these masked, with a Show control beside it
+  // (`common/sensitive_values.ts`, `common/web_mask.ts`). A realm adds its
+  // own through a custom attribute's `masked` flag. Names, usernames and
+  // email addresses are deliberately not here. Lower case, as `secret` is.
+  masked: #[
+  // Telephone numbers of every kind RFC 4519 and RFC 4524 define.
+  "telephonenumber", "mobile", "homephone", "pager",
+  "facsimiletelephonenumber", "internationalisdnnumber", "telexnumber",
+  // A home address.
+  "homepostaladdress",
+  // A date and a place of birth: what identity proofing asks for.
+  "schacdateofbirth", "placeofbirthcountry", "placeofbirthregion",
+  "placeofbirthlocality",
+  // Identity-assurance evidence (#127): document numbers, serials and
+  // issuing details. Withheld from every directory read as well (above);
+  // listed so a renderer that draws it from an answer masks it.
+  "stsidaverification"
 ]
 })
 model DirectoryNames {}

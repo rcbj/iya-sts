@@ -50,6 +50,7 @@
 const assert = require("assert");
 const http = require("http");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -128,7 +129,7 @@ function postJson(url, payload, headers) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -155,7 +156,7 @@ async function codeCount(realm, code) {
 async function realmRow(id) {
   log.debug("Entering realmRow().");
   const r = await send(base + "/admin-api/realms?per=500");
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving realmRow().");
   return { row: (r.body.realms || []).filter(function (one) {
     return one.id === id;
@@ -202,12 +203,13 @@ async function theWindow(stall) {
     "allowed a plain-HTTP push receiver in the realm");
   const minted = await token(GOING, { grant_type: "client_credentials",
     client_id: "rcv", client_secret: "dev", scope: "ssf.read ssf.manage" });
-  assert.strictEqual(minted.status, 200, minted.raw.slice(0, 300));
+  assert.strictEqual(minted.status, HttpStatus.OK, minted.raw.slice(0, 300));
   const stream = await postJson(base + "/realm/" + GOING + "/ssf/stream",
     { delivery: { method: PUSH, endpoint_url: stall.url },
       events_requested: [REVOKED] },
     { Authorization: "Bearer " + minted.body.access_token });
-  assert.strictEqual(stream.status, 201, stream.raw.slice(0, 300));
+  assert.strictEqual(stream.status, HttpStatus.CREATED, stream.raw.slice(0,
+    300));
 
   log.info("=== the removal, held open by a receiver that never answers ===");
   const started = Date.now();
@@ -240,7 +242,8 @@ async function theWindow(stall) {
   const after0121 = await codeCount(GOING, "STS-CORE-0121");
   check("2. the token endpoint answers invalid_grant there, saying the " +
         "realm is being removed", function () {
-    assert.strictEqual(refused.status, 400, refused.raw.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.raw
+      .slice(0, 300));
     assert.strictEqual(refused.body.error, "invalid_grant");
     assert.ok(/is being removed/.test(refused.body.error_description),
               refused.raw.slice(0, 300));
@@ -250,7 +253,8 @@ async function theWindow(stall) {
     assert.ok(after0121 > before0121, before0121 + " -> " + after0121);
   });
   check("2. while the control realm still issues", function () {
-    assert.strictEqual(control.status, 200, control.raw.slice(0, 300));
+    assert.strictEqual(control.status, HttpStatus.OK, control.raw.slice(0,
+      300));
   });
   const before0122 = await codeCount("", "STS-CORE-0122");
   const second = await postJson(base + "/admin-api/realms/remove",
@@ -258,7 +262,8 @@ async function theWindow(stall) {
   const after0122 = await codeCount("", "STS-CORE-0122");
   check("3. a second removal is refused while the first is running, with " +
         "its retiring state, and STS-CORE-0122 recorded", function () {
-    assert.strictEqual(second.status, 400, second.raw.slice(0, 300));
+    assert.strictEqual(second.status, HttpStatus.BAD_REQUEST, second.raw
+      .slice(0, 300));
     assert.ok(second.body.retiring && second.body.retiring.inProgress,
               second.raw.slice(0, 300));
     assert.ok(/already being removed/.test((second.body.errors || [])
@@ -278,7 +283,7 @@ async function theWindow(stall) {
                           "/.well-known/openid-configuration");
   check("4. the removal then answers 200 with its retirement report: the " +
         "bound and what went undelivered", function () {
-    assert.strictEqual(done.r.status, 200, done.r.raw.slice(0, 300));
+    assert.strictEqual(done.r.status, HttpStatus.OK, done.r.raw.slice(0, 300));
     const r = done.r.body.retirement;
     assert.strictEqual(r.boundSeconds, BOUND_S, JSON.stringify(r));
     assert.ok((r.undelivered || []).some(function (one) {
@@ -290,7 +295,7 @@ async function theWindow(stall) {
   check("4. the realm is gone, its paths answer nothing, and no realm is " +
         "retiring any more", function () {
     assert.strictEqual(gone.row, null);
-    assert.strictEqual(path.status, 404, String(path.status));
+    assert.strictEqual(path.status, HttpStatus.NOT_FOUND, String(path.status));
     assert.ok(!gone.all.some(function (one) {
       return one.retiring;
     }), JSON.stringify(gone.all.filter(function (one) {
@@ -315,7 +320,8 @@ async function test() {
   const self0563 = await codeCount(CONTROL, "STS-ADMIN-0563");
   check("a realm may not remove ITSELF (STS-ADMIN-0563): the caller would " +
         "be left on a path that no longer exists", function () {
-    assert.strictEqual(self.status, 400, self.raw.slice(0, 300));
+    assert.strictEqual(self.status, HttpStatus.BAD_REQUEST, self.raw.slice(0,
+      300));
     assert.ok(/removing it would leave the caller on a path/.test(
       (self.body.errors || []).join(" ")), self.raw.slice(0, 300));
     assert.ok(self0563 >= 1, String(self0563));

@@ -3,6 +3,7 @@
   "title.signOut": "无法完成此注销请求",
   "title.busy": "此服务正忙",
   "refusal.general": "无法答复该应用的 SAML 请求。",
+  "refusal.signingFailed": "此服务无法为其应答签名，因此没有向应用程序发送任何内容。",
   "refusal.STS-SAML-0001": "此登录请求已过期：您在登录页面时它被保留，但保留时间过长。",
   "refusal.STS-SAML-0002": "发送到此页面的 SAMLRequest 不是此服务能够读取的 AuthnRequest。",
   "refusal.STS-SAML-0003": "该 AuthnRequest 没有说明是哪个服务提供方发送的（它没有 Issuer）。",
@@ -48,10 +49,12 @@
   "refusal.STS-SAML-0120": "您选择不登录此应用程序，因此没有向它发送任何内容。",
   "refusal.STS-RISK-0017": "此登录需要第二因素或安全密钥，而此页面无法要求提供。",
   "refusal.STS-CORE-0121": "此服务的这一部分正在被移除，因此不再签发任何内容。",
+  "refusal.STS-CORE-0173": "此请求多次提供了同一个参数——在其地址中、在其表单中或两者中都有——而每个参数只能提供一次。",
   "background.saml2": "这是一个页面而不是 SAML Response，因为该请求从未指明此服务可以将响应发送到的位置。一旦知道断言消费服务，失败会以带有状态码的 Response 送达那里，这是 saml-core-2.0-os 第 3.2.2 节的要求。",
   "background.saml11": "这是一个页面而不是 SAML Response，因为 SAML 1.1 的浏览器配置文件没有请求消息：浏览器是未经请求来到这里的，因此没有可答复的内容，也没有可填写的 InResponseTo。发送给依赖方的失败将是它从未请求过的文档。",
   "background.paos": "它被拒绝，而不是悄悄地通过 HTTP POST 答复，因为请求 PAOS 却收到表单提交的服务提供方会以为 PAOS 成功了。",
   "background.authnFailed": "SAML 2.0 配置文件对此的答复是携带 AuthnFailed 的 Response，送达服务提供方。SAML 1.1 做不到：没有可答复的请求。",
   "background.noAuthnContext": "SAML 1.1 没有 RequestedAuthnContext。非标准参数 authnContextClassRef 指定了一个防网络钓鱼的类别，而此次登录没有达到。SAML 2.0 配置文件对同一情况的答复是 NoAuthnContext。",
-  "background.policy": "应用所要求的角色记录在其应用条目上。SAML 2.0 配置文件对此的答复是携带 RequestDenied 的 Response，送达服务提供方；SAML 1.1 做不到，因为没有可答复的请求。"
+  "background.policy": "应用所要求的角色记录在其应用条目上。SAML 2.0 配置文件对此的答复是携带 RequestDenied 的 Response，送达服务提供方；SAML 1.1 做不到，因为没有可答复的请求。",
+  "background.signingFailed": "这是一个页面而不是 SAML 消息，因为此服务无法签名的应答正是该配置文件要求必须签名的应答。未签名就发送会让应用程序收到它不应信任的内容，因此没有发送任何内容；管理员可以在日志中查到原因。"
 }

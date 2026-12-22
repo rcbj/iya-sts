@@ -271,6 +271,7 @@ const fs = require('fs');
 const http = require('http');
 const https = require('https');
 const net = require('net');
+const { AsyncLocalStorage } = require('async_hooks');
 const tls = require('tls');
 const { URL } = require('url');
 const asn1js = require('asn1js');
@@ -281,6 +282,7 @@ const realms = require('./realms');
 // presented-chain key, the OCSP CertID hashes and the request nonce. A leaf
 // that requires nothing here, and already loaded through `helpers.js`.
 const stsCrypto = require('./crypto');
+const HttpStatus = require('./http_status');
 // The one helper for a verified outbound connection (#201), required LAZILY
 // where a list is fetched, which kept `outbound_tls.js` out of the parent
 // project's Kerberos COPY closure that reached this module (an obligation
@@ -307,7 +309,11 @@ const pki = require('./pki');
 // Required for `isRevoked()` and the reason table, AND for its side effect:
 // it installs the Web Crypto engine pkijs verifies a CRL signature with.
 const pkiRevocation = require('./pki_revocation');
-const USER_AGENT = require('./version').userAgent('crl-fetch');
+// The outbound User-Agent's builder (a leaf). Asked per fetch since #2142:
+// product leaves the build out (`mode.publishesBuildDetail()`).
+const version = require('./version');
+// The overall deadline and the connect timeout of an outbound call (#2220).
+const OutboundLimits = require('./outbound_limits');
 
 /**
  * The values `pki.revocationCheck` may take.
@@ -552,7 +558,8 @@ function selfSigned(cert) {
 // suite run, and every client-certificate request re-parsing ~2,000
 // certificates with the event loop stopped for seconds.
 const parsed = new Map();
-const PARSE_MEMO_ENTRIES = 8192;
+const CommonProperties = require('./properties');
+const PARSE_MEMO_ENTRIES = CommonProperties.PARSE_MEMO_ENTRIES;
 // The pkijs reading of a certificate, beside the X509Certificate it was read
 // from. Keyed on the OBJECT, so it lives exactly as long as the parsed tier
 // (or the presented chain) that holds it, and needs no bound of its own.
@@ -607,11 +614,11 @@ const presentedChains = realms.sharedMap({
   scope: 'shared',
   expiresAt: realms.expiryField('until', 1)
 });
-const PRESENTED_CHAIN_ENTRIES = 1024;
+const PRESENTED_CHAIN_ENTRIES = CommonProperties.PRESENTED_CHAIN_ENTRIES;
 // The floor of a row's life: an hour, or the main port's session lifetime and
 // a minute more when that is longer. A row outliving every session it serves
 // costs a few hundred bytes; one gone early costs a refusal under hard-fail.
-const PRESENTED_CHAIN_FLOOR_MS = 3600 * 1000;
+const PRESENTED_CHAIN_FLOOR_MS = CommonProperties.PRESENTED_CHAIN_FLOOR_MS;
 
 function leafKey(raw) {
   log.debug("Entering leafKey().");
@@ -666,6 +673,10 @@ function rememberChain(raw, chain) {
   if (held && typeof held.held === 'boolean') {
     row.held = held.held;
   }
+  // And the chain guards' verdict (#3082), for the same reason.
+  if (held && typeof held.guards === 'boolean') {
+    row.guards = held.guards;
+  }
   presentedChains.set(key, row);
   log.debug("Leaving rememberChain().");
 }
@@ -714,6 +725,54 @@ function rememberedHold(raw) {
   return known ? held.held : null;
 }
 
+// WHAT THE CHAIN GUARDS SAID OF THIS LEAF (#3082): `tls_server.js`'s hash
+// guard (#3070) and curve guard (#212), which ask the whole chain at a full
+// handshake and cannot at a resumption. A field of its own beside the hold's,
+// not the hold's: paranoid PKI mode's verdict is the path rules', and a
+// session whose full handshake that mode never held must stay unknown to it
+// (`resumedProblem()`), whatever the guards concluded. The same row, so it
+// replicates with the chain and the hold's verdict, and `rememberChain()`
+// keeps it.
+/**
+ * Remembers what the chain guards said of a leaf on a full handshake.
+ *
+ * @param raw - the leaf's DER
+ * @param ok - whether both guards held
+ */
+function rememberGuardVerdict(raw, ok) {
+  log.debug("Entering rememberGuardVerdict().");
+  const key = leafKey(raw);
+  const held = presentedChains.get(key);
+  const life = presentedChainLifetimeMs();
+  const now = Date.now();
+  if (!held || held.guards !== !!ok || Number(held.until) - now <= life / 2) {
+    const row = held ? Object.assign({}, held) : { chain: [] };
+    row.until = now + life;
+    row.guards = !!ok;
+    if (!held) {
+      cacheRegistry.makeRoom(presentedChains, PRESENTED_CHAIN_ENTRIES,
+                             { counter: presentedCount });
+    }
+    presentedChains.set(key, row);
+  }
+  log.debug("Leaving rememberGuardVerdict().");
+}
+
+/**
+ * What the chain guards said of a leaf on its full handshake.
+ *
+ * @param raw - the leaf's DER
+ * @returns true, false, or null when nothing is remembered
+ */
+function rememberedGuardVerdict(raw) {
+  log.debug("Entering rememberedGuardVerdict().");
+  const held = presentedChains.get(leafKey(raw));
+  const known = held && Number(held.until) > Date.now() &&
+                typeof held.guards === 'boolean';
+  log.debug("Leaving rememberedGuardVerdict().");
+  return known ? held.guards : null;
+}
+
 // A HOT PATH: one lookup per resumed connection and per pull while waiting,
 // so no Entering/Leaving pair — one would drown the log.
 function heldChain(key) {
@@ -757,15 +816,19 @@ function rememberedChain(raw) {
 // ---------------------------------------------------------------------------
 /**
  * Waits, bounded by `tls.resumedChainWaitMs`, for the replicated chain of a
- * resumed TLS session's client certificate.
+ * resumed TLS session's client certificate, and for the verdict a marked
+ * socket is waiting for.
  *
  * @param socket - the request's TLS socket
+ * @param options - optional; `verdictOnly` for a listener that needs the
+ *   chain guards' verdict and not the chain (LDAPS and the debugger outside
+ *   paranoid PKI mode, #3082)
  * @returns a promise of true when no wait was needed or the chain arrived,
  *   false when the wait ran out
  */
-async function awaitResumedChain(socket) {
+async function awaitResumedChain(socket, options) {
   log.debug("Entering awaitResumedChain().");
-  const arrived = await waitForResumedRow(socket);
+  const arrived = await waitForResumedRow(socket, options || {});
   settleResumedHold(socket);
   log.debug("Leaving awaitResumedChain(). " + arrived);
   return arrived;
@@ -776,16 +839,25 @@ async function awaitResumedChain(socket) {
 // same row as the chain, so the hold cannot answer inside the handshake that
 // resumes. It leaves the socket marked, this settles it before any request is
 // answered, and what nothing established after the wait is demoted.
+// THE CHAIN GUARDS' VERDICT IS SETTLED THE SAME WAY (#3082): in product,
+// outside paranoid PKI mode, `tls_server.js`'s `holdChainGuardVerdict()`
+// marks a resumed session whose leaf has no record here
+// (`stsResumedGuardPending`), and the same rule applies to it.
 function settleResumedHold(socket) {
   log.debug("Entering settleResumedHold().");
-  if (!socket || !socket.stsResumedHoldPending) {
+  if (!socket || (!socket.stsResumedHoldPending &&
+                  !socket.stsResumedGuardPending)) {
     log.debug("Leaving settleResumedHold(). Nothing pending.");
     return;
   }
+  const holdPending = !!socket.stsResumedHoldPending;
   socket.stsResumedHoldPending = false;
+  socket.stsResumedGuardPending = false;
+  // The verdict the socket was marked for: the hold's, or the guards'.
   let held = null;
   try {
-    held = rememberedHold(socket.getPeerCertificate().raw);
+    const raw = socket.getPeerCertificate().raw;
+    held = holdPending ? rememberedHold(raw) : rememberedGuardVerdict(raw);
   } catch (e) {
     log.debug("Caught in settleResumedHold(): " + ((e && e.message) || e));
   }
@@ -802,8 +874,13 @@ function settleResumedHold(socket) {
   log.debug("Leaving settleResumedHold(). " + held);
 }
 
-async function waitForResumedRow(socket) {
+async function waitForResumedRow(socket, options) {
   log.debug("Entering waitForResumedRow().");
+  // What the socket is marked as waiting for: paranoid PKI mode's hold
+  // (#1360) needs the verdict AND the chain; the chain guards' verdict
+  // (#3082) the verdict, and the chain only where this wait is for it too.
+  const holdPending = !!(socket && socket.stsResumedHoldPending);
+  const guardPending = !!(socket && socket.stsResumedGuardPending);
   if (!socket || typeof socket.isSessionReused !== 'function' ||
       socket.authorized !== true || !socket.isSessionReused()) {
     log.debug("Leaving waitForResumedRow(). Nothing to wait for.");
@@ -817,19 +894,30 @@ async function waitForResumedRow(socket) {
   }
   // Node completes a leaf's issuer from the listener's own anchors, so a chain
   // here says nothing of a verdict the hold is still waiting for.
+  const chainShown = !!(peer && peer.raw && peer.issuerCertificate &&
+    peer.issuerCertificate.raw &&
+    !peer.issuerCertificate.raw.equals(peer.raw));
   if (!peer || !peer.raw || !peer.raw.length ||
-      (!socket.stsResumedHoldPending && peer.issuerCertificate &&
-       peer.issuerCertificate.raw &&
-       !peer.issuerCertificate.raw.equals(peer.raw))) {
+      (!holdPending && !guardPending && chainShown)) {
     log.debug("Leaving waitForResumedRow(). No certificate, or a chain.");
     return true;
   }
   const key = leafKey(peer.raw);
+  const needsChain = !(options && options.verdictOnly) && !chainShown;
   const here = function () {
     // A HOT PATH: one lookup per pull while waiting, so no Entering/Leaving
     // pair. The chain alone will not do while the hold's verdict is awaited.
-    return !!heldChain(key) && (!socket.stsResumedHoldPending ||
-                                rememberedHold(peer.raw) !== null);
+    if (holdPending) {
+      return !!heldChain(key) && rememberedHold(peer.raw) !== null;
+    }
+    if (guardPending) {
+      // A refusal settles it at once; a verdict that held, with the chain
+      // when the chain is what this wait is also for.
+      const verdict = rememberedGuardVerdict(peer.raw);
+      return verdict === false ||
+             (verdict === true && (!needsChain || !!heldChain(key)));
+    }
+    return !!heldChain(key);
   };
   if (here()) {
     log.debug("Leaving waitForResumedRow(). Held.");
@@ -931,6 +1019,45 @@ function parsedTier(pem) {
   return cert;
 }
 
+// ---------------------------------------------------------------------------
+// A REMOVED REALM'S AUTHORITIES LEAVE THE MEMO WITH IT (2026-11-18). The memo
+// is keyed by content and bounded at PARSE_MEMO_ENTRIES, so it never
+// forgot anything until it was full: every Intermediate and Issuing CA of
+// every realm ever held — a dozen a realm — stayed parsed, an X509Certificate
+// and its pkijs reading each, after the realm itself had gone. Measured on a
+// development node after 81 realms were removed: 664 X509Certificate objects
+// before the removals and 664 after, while every private key of those realms
+// had been released. So a realm's removal keeps only what is still HELD — a
+// rebuilt tier's old PEM goes the same way — and the next walk parses nothing
+// it did not have to. Fired after every store's purge (`realms.onChange()`),
+// in every process that applies the removal.
+// ---------------------------------------------------------------------------
+function forgetUnheldTiers() {
+  log.debug("Entering forgetUnheldTiers().");
+  const held = new Set();
+  heldAuthorities().forEach(function (one) {
+    const pem = one.tier && one.tier.certificatePem;
+    if (pem) {
+      held.add(String(pem));
+    }
+  });
+  let forgotten = 0;
+  Array.from(parsed.keys()).forEach(function (pem) {
+    if (!held.has(pem)) {
+      parsed.delete(pem);
+      forgotten += 1;
+    }
+  });
+  log.debug("Leaving forgetUnheldTiers(). " + forgotten + " forgotten.");
+  return forgotten;
+}
+
+realms.onChange(function (id, what) {
+  if (what === 'remove') {
+    forgetUnheldTiers();
+  }
+});
+
 function heldAuthorities() {
   log.debug('Entering heldAuthorities().');
   const out = [];
@@ -1022,10 +1149,10 @@ const OID = {
   AD_CA_ISSUERS: '1.3.6.1.5.5.7.48.2',
   SHA1: '1.3.14.3.2.26'
 };
-const ALL_REASONS = 0x1FE;
-const REASON_CERTIFICATE_HOLD = 6;
-const REASON_REMOVE_FROM_CRL = 8;
-const KEY_USAGE_CRL_SIGN = 6;
+const ALL_REASONS = CommonProperties.ALL_REASONS;
+const REASON_CERTIFICATE_HOLD = CommonProperties.REASON_CERTIFICATE_HOLD;
+const REASON_REMOVE_FROM_CRL = CommonProperties.REASON_REMOVE_FROM_CRL;
+const KEY_USAGE_CRL_SIGN = CommonProperties.KEY_USAGE_CRL_SIGN;
 // The CertID digests a response may be keyed by. This file ASKS with SHA-1 and
 // matches an answer keyed by any of these, because a responder may re-key.
 // The names are `crypto.js`'s `OCSP_CERT_ID_HASHES` (#453).
@@ -1378,37 +1505,304 @@ function ldapPolicy() {
          'ldaps';
 }
 
-// A certificate names these addresses, so where the operator has listed the
-// hosts this service may reach, they obey the list too (#1550, ASVS 5.0.0 1.3.6).
-function hostAllowed(text) {
-  log.debug("Entering hostAllowed().");
-  const listed = [].concat(config.value('security.outboundAllowedHosts') || [])
-    .join(',').split(',').map(function (one) {
-      return one.trim().toLowerCase();
-    }).filter(Boolean);
-  if (!listed.length) {
-    log.debug("Leaving hostAllowed(). No list.");
-    return true;
-  }
+// ---------------------------------------------------------------------------
+// THE HOSTS A VERIFIED CHAIN NAMES FOR ITS OWN REVOCATION (#3009, rcbj
+// 2026-12-19: "The default settings should allow risk scoring data to be
+// loaded and basic functionality to work without changes.").
+//
+// FIDO signs its MDS3 BLOB under GlobalSign's EV chain, whose CRLs and OCSP
+// responders are at GlobalSign's hosts; product's outbound list names
+// neither, so under hard-fail every genuine BLOB was refused as "of unknown
+// status" until an operator listed them. A caller that passes
+// `admitChainHosts: true` to `verdictFor()` for a chain that VERIFIED to
+// the anchors it was configured with admits, for that verdict alone, the
+// host names the chain's own certificates give as CRL distribution points
+// and OCSP responders. Only `risk_datasets.ts`'s MDS import passes it; it
+// is never read from a request, and the addresses come from certificates
+// that already chained to the FIDO root, not from anybody's input
+// (`federation/CLAUDE.md`, the URLs this service dials).
+//
+// A host NAME only, never an IP literal; everything else `vetHost()` asks
+// still holds — the cloud-metadata refusal, each resolved address judged in
+// product, the pin. The set rides an AsyncLocalStorage, so a concurrent
+// verdict for another chain sees none of it.
+// ---------------------------------------------------------------------------
+const chainAdmission = new AsyncLocalStorage();
+
+/**
+ * The host names a chain's own certificates give for their revocation: each
+ * CRL distribution point's and OCSP responder's http(s) address.
+ *
+ * @param input - `{ leaf, chain }`, as `verdictFor()` takes it
+ * @returns a Set of lower-case host names, IP literals left out
+ */
+function chainRevocationHosts(input) {
+  log.debug("Entering chainRevocationHosts().");
+  const hosts = new Set();
+  const certs = [input && input.leaf].concat((input && input.chain) || []);
+  certs.forEach(function (one) {
+    const read = one ? x509Of(one) : null;
+    if (!read) {
+      return;
+    }
+    let urls = [];
+    try {
+      // BOTH OF A POINT'S LISTS: `readPoint()` sorts an address this
+      // process may not dial into `other` ("<url> (<why>)"), and an
+      // unlisted CRL host is exactly what is being admitted here. Only an
+      // http(s) address is taken; an LDAP one is never admitted this way.
+      const points = distributionPointsOf(read);
+      urls = points.fetchable
+        .concat((points.other || []).map(function (one) {
+          return String(one).split(' (')[0];
+        }))
+        .concat(ocspRespondersOf(read).fetchable)
+        .filter(function (one) {
+          return /^https?:\/\//i.test(String(one));
+        });
+    } catch (e) {
+      // An extension that cannot be read admits nothing; the walk reports it.
+      log.debug("Caught in chainRevocationHosts(): " +
+                ((e && e.message) || e));
+      urls = [];
+    }
+    urls.forEach(function (url) {
+      let host = '';
+      try {
+        host = new URL(String(url)).hostname.toLowerCase()
+          .replace(/\.$/, '');
+      } catch (e) {
+        log.debug("Caught in chainRevocationHosts(): " +
+                  ((e && e.message) || e));
+        host = '';
+      }
+      if (host && net.isIP(host.replace(/^\[|\]$/g, '')) === 0) {
+        hosts.add(host);
+      }
+    });
+  });
+  log.debug("Leaving chainRevocationHosts(). " + hosts.size);
+  return hosts;
+}
+
+// admittedByChain() is asked once per address a verdict dials; no
+// Entering/Leaving pair would add anything the callers' lines do not say.
+function admittedByChain(host) {
+  const admitted = chainAdmission.getStore();
+  const name = String(host || '').toLowerCase().replace(/\.$/, '');
+  return !!admitted && !!name && net.isIP(name) === 0 && admitted.has(name);
+}
+
+// A certificate names these addresses, so they obey the same permit
+// `vetHost()` asks (#1550, #2474). A private address passes an empty list
+// in development. A public IP or a domain name does not, a risk download's
+// host included — its setting admits it for that download alone (#2619) —
+// and `*`
+// does not name a public IP. In product a host named in
+// `pki.revocationInternalHosts` passes too, so a certificate's address is
+// fetched and then pinned, and a cloud metadata address is still
+// refused. Development still asks the outbound list, whatever that
+// setting says. Required lazily: `federation_http.ts` requires
+// `helpers`, which reaches this module.
+//
+// Answers why the host is refused, '' when it is allowed: the permit's own
+// sentence for an internal address the list does not admit (#2587), so the
+// refusal names the address rule rather than saying the host is unlisted.
+function hostRefusal(text) {
+  log.debug("Entering hostRefusal().");
+  const unlisted = 'its host is not in security.outboundAllowedHosts';
   let host = '';
   try {
-    host = new URL(text).hostname.toLowerCase();
+    host = new URL(text).hostname;
   } catch (e) {
-    log.debug("Caught in hostAllowed(): " + ((e && e.message) || e));
+    log.debug("Caught in hostRefusal(): " + ((e && e.message) || e));
   }
-  log.debug("Leaving hostAllowed().");
-  return !!host && listed.some(function (one) {
-    return one.charAt(0) === '.' ? host.endsWith(one) : host === one;
+  if (!host) {
+    log.debug("Leaving hostRefusal(). No host.");
+    return unlisted;
+  }
+  if (mode.isProduct() && internalHostListed(host)) {
+    log.debug("Leaving hostRefusal(). Named for revocation.");
+    return '';
+  }
+  // Named by the verified chain this verdict is for (#3009); the dial is
+  // still vetted, resolved and pinned by `vetRevocationHost()`.
+  if (admittedByChain(host)) {
+    log.debug("Leaving hostRefusal(). Named by the verified chain.");
+    return '';
+  }
+  const permit = require('../federation/federation_http')
+    .outboundListPermits(host);
+  if (permit && permit.ok) {
+    log.debug("Leaving hostRefusal(). Allowed.");
+    return '';
+  }
+  log.debug("Leaving hostRefusal(). Refused.");
+  return (permit && permit.kind === 'internal' && permit.why) || unlisted;
+}
+
+// ---------------------------------------------------------------------------
+// THE ADDRESS A CRL, OCSP OR LDAP FETCH MAY REACH (ASVS 5.0.0 1.3.6, #2403).
+// A certificate names these addresses, so they are vetted as every other
+// outbound request is: `federation_http.ts`'s `vetHost()` holds
+// `security.outboundAllowedHosts`, refuses an unlisted public IP or domain
+// name, refuses a cloud metadata address in product, refuses a loopback,
+// private, link-local or reserved address the list does not admit in
+// product, and otherwise answers the address the connection is then PINNED
+// to. A listed public IP is dialled and pinned.
+//
+// `pki.revocationInternalHosts` exempts a host from the
+// private-address rule and from the outbound list: in product a
+// name there is dialled without an outbound-list entry
+// (`hostRefusal()`), and the connection is pinned to the address
+// that was checked. It is never exempt from the cloud metadata
+// rule (#2480): product refuses the host when it is, or resolves
+// to, a cloud metadata address (`vetExemptHost()`). A public IP
+// named only on the outbound list is fetched and pinned. One
+// named on neither is refused. Development asks the outbound list
+// whatever this setting says, and dials unpinned. Product dials a
+// private address and pins it whether or not it is listed, unless
+// the setting above is on, when only a listed host is dialled.
+// Required lazily: `federation_http.ts` requires `helpers`, which
+// reaches this module.
+// ---------------------------------------------------------------------------
+// A LEADING-DOT ENTRY OF ONE LABEL (`.com`, `.internal`) would unpin a whole
+// top-level domain, so it is refused at the write (the rule below) and
+// ignored if a value set elsewhere still holds one.
+//
+// THE RULE COUNTS LABELS AND KNOWS NO PUBLIC SUFFIX: `.co.uk` or
+// `.compute.internal` is two labels and passes. No public suffix list is in
+// this tree, and the operator writing the list is the one who would be
+// unpinning their own deployment, so the limit is documented
+// (docs/v1.2.x/pki.md) rather than a list vendored for one check.
+function wholeTopLevelDomain(entry) {
+  log.debug("Entering wholeTopLevelDomain().");
+  log.debug("Leaving wholeTopLevelDomain().");
+  return /^\.[^.]*$/.test(String(entry || ''));
+}
+
+function internalHostsWriteRule(key, parsed) {
+  log.debug("Entering internalHostsWriteRule(). " + key);
+  if (key !== 'pki.revocationInternalHosts') {
+    log.debug("Leaving internalHostsWriteRule(). Not ours.");
+    return null;
+  }
+  const bare = [].concat(parsed || []).join(',').split(',')
+    .map(function (one) {
+      return one.trim().toLowerCase();
+    }).filter(wholeTopLevelDomain);
+  log.debug("Leaving internalHostsWriteRule(). " + bare.length);
+  return bare.length
+    ? { problem: 'pki.revocationInternalHosts is refused: ' + bare[0] +
+        ' would name every host of a top-level domain. Name the hosts, or ' +
+        'a domain of at least two labels (.pki.example.internal).',
+        code: 'STS-PKI-0327' }
+    : null;
+}
+config.addWriteRule(internalHostsWriteRule);
+
+function internalHostListed(host) {
+  log.debug("Entering internalHostListed().");
+  const named = String(host || '').replace(/^\[|\]$/g, '').toLowerCase();
+  const listed = [].concat(config.value('pki.revocationInternalHosts') || [])
+    .join(',').split(',').map(function (one) {
+      return one.trim().toLowerCase();
+    }).filter(function (one) {
+      return !!one && !wholeTopLevelDomain(one);
+    });
+  log.debug("Leaving internalHostListed().");
+  return !!named && listed.some(function (one) {
+    return one.charAt(0) === '.' ? named.endsWith(one) : named === one;
   });
+}
+
+/**
+ * Vets a revocation address's host. Never rejects.
+ *
+ * @param {string} host - the host the certificate named
+ * @returns {Promise<{ ok: boolean, address: string, family: number,
+ *   why?: string }>} where to dial, or why not
+ */
+function vetRevocationHost(host) {
+  log.debug("Entering vetRevocationHost(). host=" + host);
+  // A listed host is exempt from the private-address rule, never from the
+  // cloud metadata one (#2480): `vetExemptHost()` refuses a metadata name,
+  // or a name that resolves to a metadata address, and in product pins the
+  // connection to the address it checked.
+  const listed = internalHostListed(host);
+  log.debug("Leaving vetRevocationHost(). " + (listed
+    ? "Named in pki.revocationInternalHosts; asking vetExemptHost()."
+    : "Asking vetHost()."));
+  return Promise.resolve()
+    .then(function () {
+      const outbound = require('../federation/federation_http');
+      return listed ? outbound.vetExemptHost(host)
+        : outbound.vetHost(host, admittedByChain(host)
+          ? { chainNamed: true } : undefined);
+    })
+    .then(function (vetted) {
+      noteRefusedHost(host, vetted);
+      return vetted;
+    }, function (e) {
+      // vetHost() never rejects, so a throw is a defect; it refuses the
+      // fetch rather than dialling an address nobody checked.
+      log.debug("Caught in vetRevocationHost(): " + ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-PKI-0326') + 'revocation: "' + host +
+               '" is not dialled: its address could not be checked.');
+      return { ok: false, address: '', family: 0,
+               why: 'its address could not be checked: ' +
+                    ((e && e.message) || e) };
+    });
+}
+
+// A HOST REFUSED IS SAID ONCE, AS A STATE (no per-event failure lines):
+// warned the first time, debug while it stays refused, and forgotten — so a
+// later refusal is said again — once it is dialled. Bounded; past the bound
+// the oldest is forgotten and may be said again.
+const refusedHosts = new Set();
+const REFUSED_HOSTS_HELD = CommonProperties.REFUSED_HOSTS_HELD;
+
+function noteRefusedHost(host, vetted) {
+  log.debug("Entering noteRefusedHost().");
+  const key = String(host || '').toLowerCase();
+  if (vetted && vetted.ok) {
+    refusedHosts.delete(key);
+    log.debug("Leaving noteRefusedHost(). Dialled.");
+    return;
+  }
+  if (refusedHosts.has(key)) {
+    log.debug("Leaving noteRefusedHost(). Still refused: " +
+              ((vetted && vetted.why) || ''));
+    return;
+  }
+  refusedHosts.add(key);
+  while (refusedHosts.size > REFUSED_HOSTS_HELD) {
+    refusedHosts.delete(refusedHosts.values().next().value);
+  }
+  log.warn(errorCodes.tag('STS-PKI-0326') + 'revocation: "' + host +
+           '" is not dialled: ' + ((vetted && vetted.why) || '') +
+           ' Said once while it stays refused.');
+  log.debug("Leaving noteRefusedHost(). Said.");
+}
+
+// A `lookup` answering the vetted address, or undefined when nothing was
+// pinned (development).
+function pinnedLookupFor(vetted) {
+  log.debug("Entering pinnedLookupFor().");
+  log.debug("Leaving pinnedLookupFor().");
+  return vetted && vetted.address
+    ? require('../federation/federation_http').pinnedLookup(vetted)
+    : undefined;
 }
 
 function dialability(uri) {
   log.debug("Entering dialability().");
   const text = String(uri || '');
   if (/^https?:\/\//i.test(text)) {
+    const refusedWhy = hostRefusal(text);
     log.debug("Leaving dialability().");
-    return hostAllowed(text) ? { dial: true }
-      : { dial: false, why: 'its host is not in security.outboundAllowedHosts' };
+    return refusedWhy === '' ? { dial: true }
+      : { dial: false, why: refusedWhy };
   }
   if (!/^ldaps?:\/\//i.test(text)) {
     log.debug("Leaving dialability().");
@@ -1430,8 +1824,11 @@ function dialability(uri) {
     return { dial: false, why: 'plain ldap is not dialled unless ' +
                                'pki.revocationLdap is ldaps-and-ldap' };
   }
+  // The outbound list holds for a directory too (#2403); it was asked of
+  // http and https alone.
+  const refusal = hostRefusal(text);
   log.debug("Leaving dialability().");
-  return { dial: true };
+  return refusal === '' ? { dial: true } : { dial: false, why: refusal };
 }
 
 function readPoint(pointElement) {
@@ -1442,28 +1839,34 @@ function readPoint(pointElement) {
   childrenOf(pointElement).forEach(function (field) {
     const tag = contextTagOf(field);
     try {
-      if (tag === 0) {
-        const name = pointNameOf(field);
-        point.relative = name.relative;
-        point.relativeRdn = name.rdn;
-        name.names.forEach(function (one) {
-          point.keys.push(generalNameKey(one));
-          const uri = one.type === 6 ? String(one.value || '') : '';
-          const verdict = uri ? dialability(uri) : null;
-          if (verdict && verdict.dial) {
-            point.urls.push(uri);
-          } else if (uri) {
-            point.other.push(uri + ' (' + verdict.why + ')');
-          }
-        });
-      } else if (tag === 1) {
-        point.reasons = reasonMaskOf(field.valueBlock.valueHexView);
-      } else if (tag === 2) {
-        point.crlIssuerNamed = true;
-        const dn = generalNamesOf(field).filter(function (one) {
-          return one.type === 4;
-        })[0];
-        point.crlIssuer = dn ? dn.value : null;
+      switch (tag) {
+        case 0: {
+          const name = pointNameOf(field);
+          point.relative = name.relative;
+          point.relativeRdn = name.rdn;
+          name.names.forEach(function (one) {
+            point.keys.push(generalNameKey(one));
+            const uri = one.type === 6 ? String(one.value || '') : '';
+            const verdict = uri ? dialability(uri) : null;
+            if (verdict && verdict.dial) {
+              point.urls.push(uri);
+            } else if (uri) {
+              point.other.push(uri + ' (' + verdict.why + ')');
+            }
+          });
+          break;
+        }
+        case 1:
+          point.reasons = reasonMaskOf(field.valueBlock.valueHexView);
+          break;
+        case 2: {
+          point.crlIssuerNamed = true;
+          const dn = generalNamesOf(field).filter(function (one) {
+            return one.type === 4;
+          })[0];
+          point.crlIssuer = dn ? dn.value : null;
+          break;
+        }
       }
     } catch (e) {
       // A field this file could not read. The point keeps what WAS read, and a
@@ -1557,8 +1960,38 @@ function ocspRespondersOf(cert) {
 // answer; the list's own caIssuers address is the issuer's, and both are held
 // to the same authorisation before either is believed.
 // ---------------------------------------------------------------------------
+// A revocation fetch's TLS options: its use case's truststores where it is
+// assigned (#2118); unassigned, node's store and the CA file as before. Lazy,
+// `configuredCrlIssuers()`'s reason.
+function revocationTls(useCase, settingKey) {
+  log.debug("Entering revocationTls(). " + useCase);
+  const truststores = require('./truststores');
+  if (truststores.namesFor(useCase).assigned) {
+    const assigned = outboundTls().optionsFor(useCase);
+    if (!assigned.problem) {
+      log.debug("Leaving revocationTls(). Assigned.");
+      return assigned;
+    }
+    log.warn(errorCodes.tag('STS-PKI-0125') + 'revocation: ' +
+             assigned.problem.why + '. Nothing is taken from it.');
+  }
+  log.debug("Leaving revocationTls().");
+  return outboundTls().verifiedOptions(pemFileOf(settingKey).pems);
+}
+
 function configuredCrlIssuers() {
   log.debug("Entering configuredCrlIssuers().");
+  // The truststores `revocation-signer` is assigned (#2118), required
+  // lazily because they reach this module through `pki`; unassigned, the
+  // file exactly as before.
+  const truststores = require('./truststores');
+  if (truststores.namesFor('revocation-signer').assigned) {
+    const pems = truststores.configuredPems('revocation-signer');
+    log.debug("Leaving configuredCrlIssuers(). Assigned.");
+    return pems.map(x509Of).filter(function (one) {
+      return !!one;
+    });
+  }
   log.debug("Leaving configuredCrlIssuers().");
   return pemFileOf('pki.revocationCrlIssuersFile').certs;
 }
@@ -1729,12 +2162,38 @@ function fetchBytes(url, options) {
                            Number(config.value('pki.revocationFetchTimeoutMs')));
   const headers = { 'Accept': opts.accept || 'application/pkix-crl, ' +
                                              'application/octet-stream, */*',
-                    'User-Agent': opts.userAgent || USER_AGENT };
+                    'User-Agent': opts.userAgent ||
+                      version.userAgent('crl-fetch',
+                                        mode.publishesBuildDetail()) };
   if (opts.body) {
     headers['Content-Type'] = opts.contentType;
     headers['Content-Length'] = String(opts.body.length);
   }
-  log.debug('Leaving fetchBytes(). Dialling.');
+  // THE ADDRESS IS VETTED BEFORE ANYTHING IS DIALLED, and the connection is
+  // pinned to the address vetted (#2403, `vetRevocationHost()`).
+  log.debug('Leaving fetchBytes(). Vetting the host.');
+  return vetRevocationHost(target.hostname).then(function (vetted) {
+    if (!vetted.ok) {
+      return { ok: false, why: vetted.why };
+    }
+    return dialBytes({ target: target, opts: opts, headers: headers,
+                       cap: cap, timeout: timeout, secure: secure,
+                       vetted: vetted });
+  });
+}
+
+// The request itself, to the address `vetRevocationHost()` answered. Resolves
+// { ok, der, why } and never rejects.
+function dialBytes(plan) {
+  log.debug('Entering dialBytes().');
+  const target = plan.target;
+  const opts = plan.opts;
+  const headers = plan.headers;
+  const cap = plan.cap;
+  const timeout = plan.timeout;
+  const secure = plan.secure;
+  const lookup = pinnedLookupFor(plan.vetted);
+  log.debug('Leaving dialBytes(). Dialling.');
   return new Promise(function (resolve) {
     let settled = false;
     const done = function (result) {
@@ -1749,14 +2208,15 @@ function fetchBytes(url, options) {
     };
     let request;
     try {
-      request = (secure ? https : http).request({
+      const requestOptions = {
         protocol: target.protocol,
         hostname: target.hostname,
         port: target.port || (secure ? 443 : 80),
         path: target.pathname + target.search,
         method: opts.body ? 'POST' : 'GET',
         headers: headers,
-        agent: false,
+        // Pinned in product (#2403); node's own resolver otherwise.
+        ...(lookup ? { lookup: lookup } : {}),
         // VERIFIED SINCE #201. The header's point 4 held that a CRL's or an
         // OCSP response's own signature is the whole check, and so an https
         // server's certificate went unchecked. The signature still is what
@@ -1764,14 +2224,27 @@ function fetchBytes(url, options) {
         // `pki.revocationHttpsCaFile`, RFC 9525's host check and the path
         // rules (`OutboundTls.verifiedOptions()`) — because an https address
         // is a claim about who answers, and a claim unchecked is none.
-        ...outboundTls().verifiedOptions(
-          pemFileOf('pki.revocationHttpsCaFile').pems),
+        ...revocationTls('outbound-revocation-http',
+          'pki.revocationHttpsCaFile'),
         // Not gated by `tls-server-outbound`: this fetch IS what that gate
-        // asks, and gating it would ask for its own answer (#1360).
+        // asks, and gating it would ask for its own answer (#1360). Spread
+        // through a cast because the member is this service's own and no
+        // request option type declares it.
+        // oxlint-disable-next-line unicorn/no-useless-spread -- the cast.
         ...(/** @type {any} */ ({ stsOutboundGate: false }))
-      }, function (response) {
+      };
+      // THE SHARED AGENT SINCE #2403, so the connection caps
+      // (`federation.outboundMaxSockets`, `…MaxTotalSockets`) hold here as
+      // for every other outbound call. It was `agent: false` because this
+      // fetch must not ask the outbound gate; the agent's pool key carries
+      // `stsOutboundGate` and the pinned address, so a socket made here is
+      // never lent to a request made under other checks.
+      request = (secure ? https : http).request(
+        OutboundLimits.useAgent(requestOptions, secure),
+        function (response) {
         const status = response.statusCode || 0;
-        if (status >= 300 && status < 400) {
+        if (status >= HttpStatus.MULTIPLE_CHOICES &&
+            status < HttpStatus.BAD_REQUEST) {
           response.destroy();
           return done({ ok: false,
                         why: 'it answered ' + status + ' redirecting to "' +
@@ -1780,7 +2253,7 @@ function fetchBytes(url, options) {
                              'address a certificate names is the only one ' +
                              'its issuer signed' });
         }
-        if (status < 200 || status >= 300) {
+        if (status < HttpStatus.OK || status >= HttpStatus.MULTIPLE_CHOICES) {
           response.destroy();
           return done({ ok: false, why: 'it answered HTTP ' + status });
         }
@@ -1813,6 +2286,13 @@ function fetchBytes(url, options) {
       done({ ok: false,
              why: 'it did not answer within ' + timeout + 'ms ' +
                   '(pki.revocationFetchTimeoutMs)' });
+    });
+    // The deadline and the connect timeout apply as to every other call.
+    OutboundLimits.guard(request, {
+      timeoutMs: timeout, secure: secure, where: target.origin,
+      onTimeout: function (why) {
+        done({ ok: false, why: 'it ' + why });
+      }
     });
     request.on('error', function (e) {
       done({ ok: false, why: 'the request failed: ' +
@@ -1956,7 +2436,9 @@ function pemFileOf(settingKey) {
       return held;
     }
     pemFilesCount.miss();
-    text = fs.readFileSync(file, 'utf8');
+    // Checked again and read through one descriptor (#2247): a link swapped
+    // in after the check above is refused, not followed out of the roots.
+    text = require('./outbound_tls').readNamedFile(file);
   } catch (e) {
     if (settingKey === 'pki.revocationLdapCaFile') {
       log.warn(errorCodes.tag('STS-PKI-0128') + 'revocation: ' + settingKey +
@@ -2016,10 +2498,27 @@ function fetchLdap(url, want) {
                                              'attribute ' + want.what + ' is ' +
                                                  'kept in' });
   }
+  // Vetted and pinned as the http fetch is (#2403).
+  log.debug('Leaving fetchLdap(). Vetting the host.');
+  return vetRevocationHost(parsed.host).then(function (vetted) {
+    if (!vetted.ok) {
+      return { ok: false, why: vetted.why };
+    }
+    return dialLdap(url, parsed, requested, vetted);
+  });
+}
+
+// The search itself, to the address `vetRevocationHost()` answered: the
+// connection is made to that address, and an ldaps directory's certificate
+// is still checked against the NAME the certificate named.
+function dialLdap(url, parsed, requested, vetted) {
+  log.debug('Entering dialLdap().');
   const cap = Math.max(1, Number(config.value('pki.revocationMaxCrlBytes')));
   const timeout = Math.max(1,
                            Number(config.value('pki.revocationFetchTimeoutMs')));
-  log.debug('Leaving fetchLdap(). Dialling.');
+  const dialled = vetted && vetted.address ? String(vetted.address) :
+                  parsed.host;
+  log.debug('Leaving dialLdap(). Dialling.');
   return new Promise(function (resolve) {
     let settled = false;
     let client = null;
@@ -2056,8 +2555,7 @@ function fetchLdap(url, want) {
     // `any`: the helper's type names what IT sets, and `servername` is set
     // below.
     const tlsOptions = /** @type {any} */ (Object.assign({},
-      outboundTls().verifiedOptions(
-      pemFileOf('pki.revocationLdapCaFile').pems)));
+      revocationTls('outbound-revocation-ldap', 'pki.revocationLdapCaFile')));
     // Node's store even when the file adds nothing: `ca` names the anchors.
     tlsOptions.ca = tlsOptions.ca || tls.rootCertificates.slice(0);
     // This fetch IS what the outbound gate asks (#1360).
@@ -2069,7 +2567,7 @@ function fetchLdap(url, want) {
       const ldap = require('ldapjs');
       client = ldap.createClient({
         url: parsed.scheme + '://' +
-             (net.isIPv6(parsed.host) ? '[' + parsed.host + ']' : parsed.host) +
+             (net.isIPv6(dialled) ? '[' + dialled + ']' : dialled) +
              ':' + parsed.port,
         timeout: timeout, connectTimeout: timeout, reconnect: false,
         tlsOptions: parsed.scheme === 'ldaps' ? tlsOptions : undefined
@@ -2472,21 +2970,29 @@ function readIssuingDistributionPoint(ext) {
   childrenOf(derParse(ext.extnValue.valueBlock.valueHexView)).forEach(
       function (field) {
     const tag = contextTagOf(field);
-    if (tag === 0) {
-      const name = pointNameOf(field);
-      out.relative = name.relative;
-      out.relativeRdn = name.rdn;
-      out.keys = name.names.map(generalNameKey);
-    } else if (tag === 1) {
-      out.onlyUser = booleanOf(field);
-    } else if (tag === 2) {
-      out.onlyCa = booleanOf(field);
-    } else if (tag === 3) {
-      out.reasons = reasonMaskOf(field.valueBlock.valueHexView);
-    } else if (tag === 4) {
-      out.indirect = booleanOf(field);
-    } else if (tag === 5) {
-      out.onlyAttribute = booleanOf(field);
+    switch (tag) {
+      case 0: {
+        const name = pointNameOf(field);
+        out.relative = name.relative;
+        out.relativeRdn = name.rdn;
+        out.keys = name.names.map(generalNameKey);
+        break;
+      }
+      case 1:
+        out.onlyUser = booleanOf(field);
+        break;
+      case 2:
+        out.onlyCa = booleanOf(field);
+        break;
+      case 3:
+        out.reasons = reasonMaskOf(field.valueBlock.valueHexView);
+        break;
+      case 4:
+        out.indirect = booleanOf(field);
+        break;
+      case 5:
+        out.onlyAttribute = booleanOf(field);
+        break;
     }
   });
   log.debug('Leaving readIssuingDistributionPoint(). indirect=' + out.indirect);
@@ -3884,7 +4390,7 @@ function crlRevokedResult(target, got, context, delta, entry) {
 // failure log is kept free of. Bounded, because the addresses are somebody
 // else's bytes.
 const warnedNotDialled = new Set();
-const WARNED_NOT_DIALLED_MAX = 256;
+const WARNED_NOT_DIALLED_MAX = CommonProperties.WARNED_NOT_DIALLED_MAX;
 
 function warnNotDialled(subject, addresses) {
   log.debug('Entering warnNotDialled().');
@@ -3997,7 +4503,7 @@ async function inHandDelta(inHand, context, got) {
 // (`crlSignerFromCaIssuers()` authorised it against the path).
 // '' when it may sign, otherwise why not.
 // ---------------------------------------------------------------------------
-const CRL_SIGNER_DEPTH = 3;
+const CRL_SIGNER_DEPTH = CommonProperties.CRL_SIGNER_DEPTH;
 
 async function crlSignerStatusProblem(got, context, target, inHand, depth) {
   log.debug('Entering crlSignerStatusProblem().');
@@ -4747,7 +5253,9 @@ async function crlInHandVerdict(input) {
  * The one function every door asks. A foreign certificate is looked up at
  * its OCSP responder and CRL only when the chain verified. Never rejects.
  * @param input - `{ leaf, chain, verified }`
- * @param options - optional; `external: 'not-consulted'` fetches nothing
+ * @param options - optional; `external: 'not-consulted'` fetches nothing;
+ *   `admitChainHosts: true` (#3009) lets a VERIFIED chain's own CRL and
+ *   OCSP host names be dialled for this verdict
  * @returns the decided verdict: `status`, `refused`, `policy`, `why`,
  *   `links`, `unknown` and `revoked`, marked with its refusal code when
  *   refused
@@ -4755,6 +5263,18 @@ async function crlInHandVerdict(input) {
 async function verdictFor(input, options) {
   log.debug('Entering verdictFor().');
   const opts = options || {};
+  // A VERIFIED CHAIN'S OWN REVOCATION HOSTS (#3009): admitted for this
+  // verdict alone, and only when the caller says the chain verified.
+  if (opts.admitChainHosts === true && input && input.verified === true &&
+      !chainAdmission.getStore()) {
+    const hosts = chainRevocationHosts(input);
+    log.debug('Leaving verdictFor(). Asked again with ' + hosts.size +
+              ' host(s) the chain names.');
+    return chainAdmission.run(hosts, function () {
+      return verdictFor(input, Object.assign({}, opts,
+                                             { admitChainHosts: false }));
+    });
+  }
   const pol = policy();
   if (pol.effective === 'off') {
     log.debug('Leaving verdictFor(). Off.');
@@ -5798,6 +6318,8 @@ module.exports = {
   rememberHold: rememberHold,
   rememberedHold: rememberedHold,
   awaitResumedChain: awaitResumedChain,
+  rememberGuardVerdict: rememberGuardVerdict,
+  rememberedGuardVerdict: rememberedGuardVerdict,
   resumedChainMiddleware: resumedChainMiddleware,
   // The walk itself, for `common/tls_client_certificates.js`, which asks the
   // same question about the same chain — which held authority signed each
@@ -5805,6 +6327,9 @@ module.exports = {
   // certificate this service issued was issued to be a TLS client identity.
   walk: walk,
   heldAuthorityKey: heldAuthorityKey,
+  // Every held authority's certificate, parsed through the memo; what
+  // tests/realm_removal_memory.js walks to fill it.
+  heldCertificates: heldCertificates,
   annotateRequest: annotateRequest,
   requestVerdict: requestVerdict,
   codeOf: codeOf,
@@ -5812,5 +6337,19 @@ module.exports = {
   ocspRespondersOf: ocspRespondersOf,
   describePolicy: describePolicy,
   cacheReport: cacheReport,
-  resetCache: resetCache
+  resetCache: resetCache,
+  forgetUnheldTiers: forgetUnheldTiers,
+  // The two fetches, for tests/revocation_fetch_vetting.js (#2403): which
+  // addresses they dial is invisible to every verdict built on them.
+  fetchBytes: fetchBytes,
+  fetchLdap: fetchLdap,
+  // The verified chain's own revocation hosts (#3009), for
+  // tests/revocation_fetch_vetting.js 7: what a chain names, and a fetch
+  // run as `verdictFor()`'s `admitChainHosts` runs it.
+  chainRevocationHosts: chainRevocationHosts,
+  withChainHosts: function withChainHosts(hosts, fn) {
+    log.debug("Entering withChainHosts().");
+    log.debug("Leaving withChainHosts().");
+    return chainAdmission.run(new Set([].concat(hosts || [])), fn);
+  }
 };

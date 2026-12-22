@@ -38,6 +38,8 @@
 const assert = require("assert");
 const tls = require("tls");
 const K = require("./oauth_wire_kit.js").kit("sts_pki_process_scope");
+const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const FLOOR = 3;
@@ -60,7 +62,7 @@ function presentedRoot() {
   const url = new URL(K.base);
   return new Promise(function (resolve, reject) {
     const socket = tls.connect({ host: url.hostname, port: Number(url.port),
-      servername: url.hostname, rejectUnauthorized: false }, function () {
+      servername: url.hostname, ca: serviceTrust.trustedCa() }, function () {
       let one = socket.getPeerCertificate(true);
       const seen = {};
       let last = null;
@@ -80,7 +82,7 @@ function presentedRoot() {
 function refused(what, out, code) {
   log.debug("Entering refused(). " + code);
   check(what + " (" + code + ")", function () {
-    assert.ok(out.answer.status >= 400, K.shown(out.answer));
+    assert.ok(out.answer.status >= HttpStatus.BAD_REQUEST, K.shown(out.answer));
     assert.ok(out.rose >= 1, code + " rows: " + out.rose + "; " +
               K.shown(out.answer));
   });

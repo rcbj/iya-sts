@@ -42,7 +42,7 @@ model PolicyPassword {
   @attr(#{
     kind: "single",
     what: "The shortest password this service will set, counted in characters (Unicode code points, so an emoji is one). The attribute is draft-behera-ldap-password-policy's. Twelve is the default; NIST SP 800-63B asks for at least 8, and 15 where a password is the only factor.",
-    field: #{key: "minLength", type: "int", dflt: 12, min: 1, max: 1024, label: "Minimum length", unit: "characters"}
+    field: #{key: "minLength", type: "int", dflt: 12, min: 8, max: 1024, label: "Minimum length", unit: "characters"}
   })
   pwdMinLength?: int32;
   @attr(#{

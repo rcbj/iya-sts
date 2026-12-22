@@ -544,8 +544,8 @@
     "text": "如果此客户端要求上述通知中带有 `iss` 和 `sid`，则为 TRUE——Front-Channel Logout 1.0 第 2 节的 frontchannel_logout_session_required。这很重要，因为在一个浏览器中有多个会话的 RP 没有 sid 就无法分辨是哪个会话结束了，而 RFC 7591 第 2 节规定省略的布尔值为 FALSE 而不是未知——因此这里缺少值表示客户端没有要求，这与客户端尚未注册是不同的事实。"
   },
   "applications.schema.attributes.oauthBackchannelLogoutUri.what": {
-    "en": "3b143ba0baa349f2",
-    "text": "用户注销时本服务 POST 注销令牌的位置——OpenID Connect Back-Channel Logout 1.0 第 2.2 节的 backchannel_logout_uri。凡是此客户端曾在其上获得授权响应的会话被注销，都会在注销应答之后，按出站策略（https 且验证证书；产品模式下不允许内部地址）以服务器到服务器的方式发送一个。与前端通道 URI 一样是单值的：规范为每个客户端定义一个。https 且不带片段；仅当客户端为机密客户端且出站策略允许通过 http 发送时才可用 http（federation.outboundAllowHttp，开发模式；第 2.2 节，#123）。"
+    "en": "55bd9f6c08cda10e",
+    "text": "用户注销时本服务 POST 注销令牌的位置——OpenID Connect Back-Channel Logout 1.0 第 2.2 节的 backchannel_logout_uri。凡是此客户端曾在其上获得授权响应的会话被注销，都会在注销应答之后，按出站策略（https 且验证证书；产品模式下在 security.outboundAllowedHosts 允许时拨打并固定私有地址，并拒绝字面公共 IP 与云元数据地址）以服务器到服务器的方式发送一个。与前端通道 URI 一样是单值的：规范为每个客户端定义一个。https 且不带片段；仅当客户端为机密客户端且出站策略允许通过 http 发送时才可用 http（federation.outboundAllowHttp，开发模式；第 2.2 节，#123）。"
   },
   "applications.schema.attributes.oauthBackchannelLogoutSessionRequired.what": {
     "en": "ceb948059d9c1807",
@@ -558,6 +558,10 @@
   "applications.schema.attributes.oauthResponseType.what": {
     "en": "6be9c178253c7d2c",
     "text": "此客户端可以请求的 response_type 值——RFC 7591 第 2 节的 response_types，来自注册或由管理员写入，每个值一个响应类型（\"code\"、\"code id_token\"）。授权端点在所有模式下都会拒绝其他任何值（unauthorized_client）；空列表不限制任何东西。客户端实际请求过的是 oauthResponseTypeObserved。"
+  },
+  "applications.schema.attributes.oauthResponseMode.what": {
+    "en": "2fd53ea6eede875c",
+    "text": "此客户端可以请求的 response_mode 值——query、fragment、form_post 以及 JARM 的 jwt、query.jwt、fragment.jwt 和 form_post.jwt。以响应类型注册、预置或创建的客户端会获得这些响应类型所需的模式：它们的默认模式（code 和 none 为 query，其余为 fragment）、form_post，以及每个模式对应的 JARM 模式和 jwt；管理员可以更改该列表。授权端点拒绝任何其他模式（unauthorized_client），未指定模式的请求在任何模式下都按其响应类型的默认模式处理；空列表（在该推导之前存储的每个客户端都保留空列表）在生产模式下仅限于其响应类型派生的模式（未声明任何响应类型时为 code），除非开启 oauth2.emptyResponseModesMeanAny；否则不会在服务器的 response_modes_supported 之外施加任何限制。"
   },
   "applications.schema.attributes.oauthAllowedTokenResponseTypes.what": {
     "en": "6cd0b6407f668091",
@@ -576,8 +580,8 @@
     "text": "此应用请求过的作用域，随其请求累积。是观察到的，从不是声明的：不会据此允许或拒绝任何东西。应用可以被签发什么由 oauthAllowedScope 决定。"
   },
   "applications.schema.attributes.oauthAllowedScope.what": {
-    "en": "2efedb4db176c20e",
-    "text": "此客户端可以被签发的作用域——RFC 7591 第 2 节的 `scope`，即“客户端在请求访问令牌时可以使用的列表”。每个值一个作用域令牌。三类作用域以不同方式读取它。\n\n**本服务自己的受保护作用域**——admin:read 和 admin:write（/admin-api）、report:use 和 report:admin（/report-api）、SCIM 作用域（scim.scopeRead、scim.scopeWrite）、共享信号作用域（ssf.authScopeRead、ssf.authScopeWrite，以及始终存在的 ssf.read 和 ssf.manage）以及调试器权限——只签发给列出它们的客户端，两种模式下都是如此。对共享信号而言，写入包含读取：列出写入作用域也就授权了读取作用域，而只列出读取作用域并不授权写入作用域。每个作用域背后的资源服务器在每次调用时都会再次检查，因此在这里移除一个值会切断已签发的令牌。RFC 7591 注册不能声明它们；由管理员在这里声明。\n\n**其他所有作用域**，在产品模式中，只有在此列出时才会签发——或者在未列出任何内容时，属于默认集合时才签发：openid、profile、email、address、phone、offline_access 以及本领域的 OpenID4VCI 凭据作用域。在开发模式中，任何作用域都会签发。\n\n**指明某个应用或委托权限的作用域**保留其自身的规则（受众，以及 oauthDelegatedPermission），无需列出。\n\n列表之外的作用域会在授权端点和令牌端点被以 invalid_scope 拒绝（RFC 6749 第 3.3 节），并在刷新或令牌交换时被去除。与 oauthScope 不同，后者只是客户端请求过的内容。"
+    "en": "36e4eb97a0b2e848",
+    "text": "此客户端可以被签发的作用域——RFC 7591 第 2 节的 `scope`，即“客户端在请求访问令牌时可以使用的列表”。每个值一个作用域令牌。三类作用域以不同方式读取它。\n\n**本服务自己的受保护作用域**——SCIM 作用域（scim.scopeRead、scim.scopeWrite）、共享信号作用域（ssf.authScopeRead、ssf.authScopeWrite，以及始终存在的 ssf.read 和 ssf.manage）以及调试器权限——只签发给列出它们的客户端，两种模式下都是如此。对共享信号而言，写入包含读取：列出写入作用域也就授权了读取作用域，而只列出读取作用域并不授权写入作用域。每个作用域背后的资源服务器在每次调用时都会再次检查，因此在这里移除一个值会切断已签发的令牌。RFC 7591 注册不能声明它们；由管理员在这里声明。\n\n**/admin-api、/account-api 和 /report-api 的作用域**——admin:read、admin:write、report:use、report:admin 等——是例外：客户端只能通过该 API 对象上的委托权限授予（oauthDelegatedPermission）持有它们，两种模式下都是如此；在这里列出其中某个已不再算数。\n\n**其他所有作用域**，在产品模式中，只有在此列出时才会签发——或者在未列出任何内容时，属于 oauth2.undeclaredClientScopes 所选的默认集合时才签发：自 1.2.0 起默认仅 openid（ASVS 5.0.0 10.4.11）；identity 再加上 profile、email、address 和 phone；legacy（升级后的存储所保留的）还加上 offline_access 以及本领域的 OpenID4VCI 凭据作用域。在开发模式中，任何作用域都会签发。\n\n**指明某个应用或委托权限的作用域**保留其自身的规则（受众，以及 oauthDelegatedPermission），无需列出。\n\n列表之外的作用域会在授权端点和令牌端点被以 invalid_scope 拒绝（RFC 6749 第 3.3 节），并在刷新或令牌交换时被去除。与 oauthScope 不同，后者只是客户端请求过的内容。"
   },
   "applications.schema.attributes.oauthPermissionBaseUri.what": {
     "en": "a2b16552f308a9b4",
@@ -672,8 +676,8 @@
     "text": "客户端的公钥，以 JWKS 文档形式——private_key_jwt 据以验证的依据（RFC 7591 `jwks`）。这是 RFC 9700 第 2.5 节推荐的非对称凭据，也是这里唯一一个不是机密的凭据属性：它是公钥材料，对任何读取它的人都毫无价值，这正是优先选择它而不是共享密钥的全部意义。"
   },
   "applications.schema.attributes.oauthJwksUri.what": {
-    "en": "99f551bf8039ea17",
-    "text": "RFC 7591 `jwks_uri`，https。自 #120 起在需要密钥时按 federation/federation_http.ts 的出站策略（https、不跟随重定向、大小上限、产品模式下拒绝内部地址）获取，缓存 oauth2.clientJwksCacheS，对于未知的 kid 最多每 oauth2.clientJwksRefetchS 重新获取一次。绝不与 `oauthJwks` 并存：RFC 7591 第 2 节只允许二者之一。"
+    "en": "bf273a59e1b648b2",
+    "text": "RFC 7591 `jwks_uri`，https。自 #120 起在需要密钥时按 federation/federation_http.ts 的出站策略（https、不跟随重定向、大小上限、产品模式下在 security.outboundAllowedHosts 允许时拨打并固定私有地址，并拒绝字面公共 IP 与云元数据地址）获取，缓存 oauth2.clientJwksCacheS，对于未知的 kid 最多每 oauth2.clientJwksRefetchS 重新获取一次。绝不与 `oauthJwks` 并存：RFC 7591 第 2 节只允许二者之一。"
   },
   "applications.schema.attributes.oauthIntrospectionSignedResponseAlg.what": {
     "en": "d3d0457a7d5c2198",
@@ -734,6 +738,10 @@
   "applications.schema.attributes.appAuthzenCallbackUri.what": {
     "en": "2e00248f61ba1cad",
     "text": "AuthZEN 访问请求回调（#1180）：此客户端作为 AuthZEN PEP 可指定为访问请求 callback.endpoint 的 https URL——每个值一个，须完全匹配。指定其他任何 URL 的请求都会被拒绝；本服务绝不会仅凭请求中的 URL 就向其发起回调。由管理员设置，绝不由调用方设置。"
+  },
+  "applications.schema.attributes.appAuthzenCallbackConfig.what": {
+    "en": "7f51a7867c109eda",
+    "text": "AUTHZEN 回调重试（#1202）：一条已登记的回调 URL，以及为它覆盖 authzen.callbackAttempts 和 authzen.callbackBackoffS 的尝试次数与退避。值是该 URL，然后是 attempts=N（1 到 20）、backoff=S（60 到 86400）和 subscribe，可写其中任意几项；在 authzen.accessRequestStandingCallbacks 开启时，subscribe（#2022，最多一个 URL）使该 URL 成为对该应用程序未附带回调提交的每个访问申请的常设订阅。该 URL 也必须是一个 appAuthzenCallbackUri 值。缺省时，该 URL 使用领域的设置。由管理员设置，绝不由调用方设置。"
   },
   "applications.schema.attributes.oauthStepUpAcrValues.what": {
     "en": "9255177cf4802d85",
@@ -944,8 +952,8 @@
     "text": "服务提供方的元数据文档，原样缓存。它是刷新操作所存储的内容，也是为本服务无法访问其元数据的服务提供方在 SAML 2.0 页面上传（或通过 POST /admin-api/saml2/upload-metadata 上传）元数据时所存储的内容。使用它（2026-09-17）会把其中的 AssertionConsumerService 和 SingleLogoutService 端点写为已注册的回送地址（samlAssertionConsumerService、samlAcsEndpoint、samlSingleLogoutService、samlSloEndpoint），并写入其签名证书（samlSigningCertificate）、加密证书（samlEncryptionCertificate）、NameIDFormat、AuthnRequestsSigned 和 WantAssertionsSigned，以及 validUntil 和 cacheDuration。手工设置此属性只会存储文档而不使用任何内容——请使用上传。\n\n除提取出的内容外，还会保留文档本身，以便读者看到实际使用了什么。没有文档支撑的证书是一个无人能够核查的值。"
   },
   "applications.schema.attributes.samlEncryptionCertificate.what": {
-    "en": "9105bb16521de17b",
-    "text": "断言加密所用的证书，base64 DER 或 PEM。由元数据获取根据 <md:KeyDescriptor use=\"encryption\"> 写入——若没有，则退而使用未限定的 KeyDescriptor，规范说明它同时用于两种用途——对于完全没有元数据的服务提供方，也可以手工设置。\n\n它决定发出的内容。这里没有证书时，会使用已注册的 samlSigningCertificate，然后——仅在开发模式下——使用观察到的证书；都没有时，断言以明文发送（开发模式）或被拒绝（产品模式），页面会说明这一点。"
+    "en": "56c122f433ec3260",
+    "text": "断言加密所用的证书，base64 DER 或 PEM。由元数据获取根据 <md:KeyDescriptor use=\"encryption\"> 写入——若没有，则退而使用未限定的 KeyDescriptor，规范说明它同时用于两种用途——对于完全没有元数据的服务提供方，也可以手工设置。\n\n它决定发出的内容。这里没有证书时，会使用已注册的 samlSigningCertificate，然后——仅在开发模式下——使用观察到的证书；都没有时，断言以明文发送（开发模式）或被拒绝（产品模式），页面会说明这一点。\n\n**它也是 WS-Federation 令牌加密所针对的证书**（#2981）：条目中带有它的 wtrealm 会以 EncryptedAssertion 收到其 SAML 2.0 令牌，以 xenc:EncryptedData 收到其 SAML 1.1 令牌，无论 saml2.encryptAssertion 如何设置，并且只使用此证书——绝不使用签名证书。无法使用的证书会使产品模式拒绝登录，而不是以明文发送令牌。"
   },
   "applications.schema.attributes.samlAcsEndpoint.what": {
     "en": "3bc462623206e5a8",
@@ -1103,6 +1111,14 @@
     "en": "523070281e913404",
     "text": "客户端的服务条款：OpenID Connect Registration 第 2 节的 tos_uri，从登录和同意界面链接。一个绝对 https URL。"
   },
+  "applications.schema.attributes.oauthLocalizedClientMetadata.what": {
+    "en": "73788df19a0e9286",
+    "text": "关于此客户端的一条带语言的事实，每个值一条，按页面的语言画在登录屏幕和同意屏幕上（OpenID Connect Dynamic Client Registration 第 2.1 节）。值的形式是 `member tag value`：member 是 client_name、logo_uri、policy_uri 或 tos_uri；tag 是 BCP 47 语言标签，以规范形式存储（fr-fr 存为 fr-FR）；value 是其余部分。client_name 可以包含空格，最多 256 个字符。三个 URI 各是一个不含空格的绝对 https URL，与 oauthLogoUri 同一规则（STS-REG-0365 的规则，在这里拒绝为 STS-REG-0377）。不带标签的名称、徽标、政策和条款仍是应用程序的名称以及 oauthLogoUri、oauthPolicyUri 和 oauthTosUri，页面在自己的语言里没有译文时使用它们。注册和 RFC 7592 更新替换整个集合：一份没有指名任何一条的文档会清空它。无法解析的值、在一种语言里重复同一个 member 的值、或在 client_name 里放入操作员错误代码的值会被拒绝（STS-REG-0377）。ldapmodify 不受检查，读取者会跳过无法解析的值。浏览器加载每个徽标；本服务从不去取。每个 https 徽标的来源，无论是否带标签，都在绘制外壳时写入该页面的 img-src。"
+  },
+  "applications.schema.attributes.oauthLocalizedDescription.what": {
+    "en": "0e3af41ddded73b2",
+    "text": "一条人类可读描述的译文，每个值一条，按页面的语言画在同意屏幕、门户的同意页面和 GNAP 的批准页面上。值的形式是 `kind key tag text`：kind 是 permission、scope 或 type；key 是权限的名称（与 oauthPermission 所保存的相同）、范围记号或访问类型的名称；tag 是 BCP 47 语言标签，以规范形式存储（fr-fr 存为 fr-FR）；text 是其余部分，可以包含空格。权限的译文从定义该权限的资源读取，委托权限显示的也是它。范围的译文从提出请求的客户端读取，对于六个 OpenID Connect 范围（openid、profile、email、address、phone、offline_access），它覆盖同意目录里该标签的句子。类型的译文从声明该类型的应用程序读取。无法解析的值、标签不是语言标签的值、或文本含有操作员错误代码的值在这里被拒绝（STS-REG-0376）；ldapmodify 不受检查，读取者会跳过它。不带标签的描述——oauthPermission 在 | 之后的文本，或类型定义的 description——在没有译文与页面匹配时仍然是后备。"
+  },
   "applications.schema.attributes.oauthTokenExchangeRefreshToken.what": {
     "en": "25b5b04c83819b5b",
     "text": "由此客户端执行的 RFC 8693 令牌交换，是否在交换得到的访问令牌之外还获得一个 `refresh_token`，仅对它覆盖 oauth2.tokenExchangeRefreshToken。取三个词之一：`never`、`when-requested`（全服务范围的默认值——客户端以 RFC 8693 第 2.1 节的 `requested_token_type` 请求，只有请求了才会得到）或 `always`。\n\n它在执行交换的客户端上读取，而不是在受众上读取，因为刷新令牌是交给客户端的：它是该方持有、吊销并最终兑换的凭据。在值得关注的情况下，交换所涉及的主体在此注册表中根本没有条目，因为交换的全部意义就在于来自别处的 subject_token。\n\n**它适用于 OAuth 2.0 和 OpenID Connect 族，不适用于其他任何族，而且与这里的其他所有属性不同，这一点是强制执行的。** 未声明用于这两族之一的条目会被两个控制台入口和管理 API 拒绝，并指明需要先勾选的族——因为这里的值是关于令牌端点的策略，而一个任何令牌请求都无法指向的条目若携带它，看起来就像它已生效一样。此行上方的说明块对此进行了论证。`ldapmodify` 与访问其他属性一样可以访问此属性，且不受检查。\n\n不属于这三个词之一的值在写入时不算错误，但也不会被悄悄忽略：settingFor() 会发出警告，指明条目、属性及其所持有的值，并由全服务范围的设置决定——与此条目上其他每个覆盖项一样，诚实地对待三种状态。"
@@ -1152,8 +1168,8 @@
     "text": "声明中携带每个组的名称还是完整 DN，覆盖 groups.claimValue。依赖方确实各不相同：一个按 `cn` 匹配，下一个则是针对 LDAP DN 编写的。"
   },
   "applications.schema.attributes.appGroupsClaimFromMemberOf.what": {
-    "en": "a49254d4644665d9",
-    "text": "为此应用从何处读取组，覆盖 groups.claimFromMemberOf——此人的 memberOf 属性，或对组容器的搜索。在此目录中两者一致；区分它们是值得的，因为真实目录的 memberOf 可能滞后。"
+    "en": "2b12b14d43e5c22a",
+    "text": "已停用并被忽略（#1622）。它曾覆盖 groups.claimFromMemberOf，后者也随之停用：个人自身的 memberOf 从不被信任，因此无论此处为何值，组声明都携带列出此人的组。携带它的条目仍可加载；请将其删除。"
   },
   "applications.schema.attributes.wsfedAssertionLifetimeMin.what": {
     "en": "9a4a30909e2c05ca",
@@ -1286,6 +1302,86 @@
   "applications.schema.attributes.wstrustJwtScope.what": {
     "en": "86ac83dbe366a17b",
     "text": "为此应用签发的 WS-Trust JWT 所携带的 OAuth 2.0 scope，每个值一个 scope（#485）。WS-Trust 以此应用为 AppliesTo 签发的 JWT（wst:TokenType urn:ietf:params:oauth:token-type:jwt）会在其 `scope` 声明中携带它们，以空格分隔（RFC 9068 第 2.2.3 节）；未设置时不携带 `scope`。SAML 令牌不受影响。\n\n**每个 scope 的判定方式与 OAuth 访问令牌相同**，以此应用作为客户端：`oauthAllowedScope` 声明它可以被签发什么（在产品模式下；本服务的受保护 scope 在任何模式下都是如此），并由签发策略的逐 scope 问题作出决定。被策略丢弃的值会被从令牌中去掉并记入审计（STS-OAUTH-0579），绝不会被签发。指明未声明 scope 的写入在这里会被接受，因为声明可能改变，而且开发模式会授予未声明的 scope：请同时在 oauthAllowedScope 上声明它。策略将会丢弃的值会在设置处给出警告（#488）：在此字段旁、在 Save 的回复中，以及在 /admin-api 写入回复和应用视图的 `warnings` 中。"
+  },
+  "applications.schema.attributes.wstrustEncryptRequest.what": {
+    "en": "1e6b032014941e7e",
+    "text": "TRUE 或 FALSE：要求此应用的请求映射所点名的元素以加密形式到达，覆盖 wstrust.encryptRequest。开启时，若映射为空、某个表达式匹配到以明文到达的元素，或某个表达式未匹配到任何从密文还原的内容，则 AppliesTo 为此应用的请求即为 FailedCheck。哪些密文会被打开由 wstrustAcceptEncryptedElements 决定；AppliesTo 从打开后的请求中读取，无法打开的密文在任何情况下都是 FailedCheck。"
+  },
+  "applications.schema.attributes.wstrustAcceptEncryptedElements.what": {
+    "en": "474d9ee5b02559e9",
+    "text": "TRUE 或 FALSE：接受 AppliesTo 为此应用的请求中任何位置（头或正文）的 XML 加密，而无需请求映射点名，覆盖 wstrust.acceptEncryptedElements。关闭时，仅在 wstrustEncryptRequestElements 点名之处接受密文——每个被还原的元素必须是某个表达式选中的元素或位于其中——没有映射的密文为 InvalidRequest。无论哪种情况，密文都必须能用本领域的密钥打开。"
+  },
+  "applications.schema.attributes.wstrustEncryptRequestElements.what": {
+    "en": "d28549992db71c30",
+    "text": "WS-TRUST 请求中必须以加密形式到达的元素，每个一条 XPath 1.0 表达式。子集为 `/`、`//`、`*`、元素名、`prefix:local`、用 `|` 的并集，以及谓词 `local-name()`、`namespace-uri()` 和 `@attr`，用 `and` 连接。每个表达式必须至少选中一个从密文还原的元素：类型为 Element 或 Content 的 xenc:EncryptedData，或 WS-Security 1.1 的 EncryptedHeader。超出该子集的表达式为 RequestFailed。可以点名 SOAP 头、SOAP 正文或任何元素，适用于任何令牌类型。"
+  },
+  "applications.schema.attributes.wstrustEncryptResponse.what": {
+    "en": "aafbbba9cd31d6c9",
+    "text": "TRUE 或 FALSE：将此应用的响应映射所点名的元素替换为 xenc:EncryptedData，覆盖 wstrust.encryptResponse。响应先以明文构建，然后再替换这些元素，适用于任何令牌类型。故障保持明文。开启时，若加密无法完成——没有接收方、映射什么都不匹配，或接收方证书不接受该密码——该请求在两种模式下都是故障。"
+  },
+  "applications.schema.attributes.wstrustEncryptResponseElements.what": {
+    "en": "0ee151df13c4663c",
+    "text": "被加密的 WS-Trust 响应元素，每个一条 XPath 1.0 表达式，子集与 wstrustEncryptRequestElements 相同。可以点名 SOAP 标头、SOAP 正文或任何元素。在已构建的响应中什么都不匹配的表达式是故障。"
+  },
+  "applications.schema.attributes.wstrustEncryptionAlgorithm.what": {
+    "en": "2156045953402736",
+    "text": "此应用的 WS-Trust 响应用的分组密码——aes256-gcm、aes128-gcm、aes256-cbc 或 aes128-cbc——覆盖 wstrust.encryptionAlgorithm。wst:EncryptionAlgorithm 元素可以以其短名或其 XML Encryption URI 点名此密码，仅在此应用的响应加密开启时。"
+  },
+  "applications.schema.attributes.wstrustEncryptionCertificate.what": {
+    "en": "1ccaa06830162696",
+    "text": "WS-Trust 响应加密所用的证书，base64 DER 或 PEM。设置之后它就是接收方，无法读取的证书是故障，而不会退到下一个来源。未设置时，接收方是 wstrustResponseRecipientXPath 选中的证书元素；该表达式也未设置时，则是请求的 WS-Security 签名所点名的第一个签名者证书元素。"
+  },
+  "applications.schema.attributes.wstrustKeyTransportAlgorithm.what": {
+    "en": "89c8e142baf59834",
+    "text": "此应用的 WS-Trust 响应如何封装内容密钥——rsa-oaep-mgf1p、rsa-oaep（SHA-256、MGF1-SHA-256）或 rsa-1_5——覆盖 wstrust.keyTransportAlgorithm。证书为 EC 的接收方无论此项如何设置，都通过 ECDH-ES 加密。wst:EncryptWith 元素可以以其短名或其 XML Encryption URI 点名此算法，仅在此应用的响应加密开启时。"
+  },
+  "applications.schema.attributes.wstrustResponseRecipientXPath.what": {
+    "en": "0462e40dda10b491",
+    "text": "选择 WS-Trust 响应加密所用证书元素的 XPath 表达式：一个 ds:X509Certificate，或 ValueType 以 #X509v3 结尾的 BinarySecurityToken。子集与元素映射相同。设置之后若什么都不选中，或选中的元素不是这两种之一，就没有接收方，并且不会尝试下一个来源。选中的证书元素其文本不是证书时，是一次已完成加密的故障，并且不会尝试下一个来源。未设置时，接收方是请求的 WS-Security 签名所点名的第一个签名者证书元素——该签名的引用所指向的 BinarySecurityToken，或该签名 KeyInfo 中的 ds:X509Certificate。指纹、Subject Key Identifier 或颁发者与序列号不是证书元素。"
+  },
+  "applications.schema.attributes.wstrustSignRequest.what": {
+    "en": "c6e7e2b383b3c121",
+    "text": "TRUE 或 FALSE：要求 AppliesTo 为此应用的请求携带 WS-Security 消息签名，覆盖 wstrust.signRequest。开启时，没有被接受签名的请求为 FailedCheck，且 wstrustSignRequestElements 选中的每个元素都必须被该签名覆盖。开发模式一如既往地相信签名，但仍会将映射与该签名所引用的内容进行核对。"
+  },
+  "applications.schema.attributes.wstrustSignRequestElements.what": {
+    "en": "e532921147503182",
+    "text": "WS-TRUST 请求中必须被签名的元素，每个一条 XPath 1.0 表达式，采用 wstrustEncryptRequestElements 的子集。每个表达式必须至少选中一个元素，且它选中的每个元素都必须是请求中被接受的 WS-Security 签名所引用的元素，或位于此类元素之内；否则该请求为 FailedCheck。为空时为 SOAP Body，签名总是覆盖它。仅在 wstrustSignRequest（或 wstrust.signRequest）开启时读取。"
+  },
+  "applications.schema.attributes.wstrustSignResponse.what": {
+    "en": "c3c370b774dafc63",
+    "text": "TRUE 或 FALSE：用 WS-Security 消息签名为此应用的 WS-Trust 响应签名，覆盖 wstrust.signResponse。响应在其 wsse:Security 头中携带 wsu:Timestamp 和 ds:Signature，使用此领域的 XML 签名密钥生成，并通过 BinarySecurityToken 引用其证书；签名覆盖 Timestamp 以及 wstrustSignResponseElements 的元素。故障以未签名形式发送。开启时，若无法生成签名，该请求在两种模式下都是故障。"
+  },
+  "applications.schema.attributes.wstrustSignResponseElements.what": {
+    "en": "ede8d6da5ff09808",
+    "text": "WS-TRUST 响应中其签名在 wsu:Timestamp 之外所覆盖的元素，每个一条 XPath 1.0 表达式，采用 wstrustEncryptResponseElements 的子集。为空时为 SOAP Body。没有 wsu:Id 的元素会被赋予一个。不匹配任何内容的表达式，或选中 wsse:Security 头本身的表达式，为故障。"
+  },
+  "applications.schema.attributes.wstrustResponseProtectionOrder.what": {
+    "en": "ea20b5eba3587695",
+    "text": "两者都开启时，此应用的 WS-Trust 响应签名与加密的顺序，覆盖 wstrust.responseProtectionOrder：sign-then-encrypt（签名的摘要针对明文，为 WS-SecurityPolicy 的默认）或 encrypt-then-sign（摘要针对密文）。wsse:Security 头按接收方处理它的顺序写入。"
+  },
+  "applications.schema.attributes.wstrustEncryptSignature.what": {
+    "en": "05bb26087cc96574",
+    "text": "TRUE 或 FALSE：同时加密此应用的 WS-Trust 响应的 ds:Signature（WS-SecurityPolicy 的 sp:EncryptSignature），覆盖 wstrust.encryptSignature。仅在响应既签名又加密且先签名时读取；签名加密给响应的接收方。"
+  },
+  "applications.schema.attributes.wstrustRecipientIgnoresKeyUsage.what": {
+    "en": "ee5d3e5465e289d1",
+    "text": "TRUE 或 FALSE：无论接收方证书的 keyUsage 如何，都将此应用程序的 WS-Trust 响应加密给它，覆盖 wstrust.recipientIgnoresKeyUsage。领域的消息签名证书只允许 digitalSignature，因此没有此设置时，加密给请求签名证书的响应会被拒绝。只跳过 keyUsage 检查：在偏执 PKI 模式检查的地方，仍会检查证书的有效期、路径和吊销状态。"
+  },
+  "applications.schema.attributes.wstrustDecryptionCertificate.what": {
+    "en": "b00a63a9bafc49ad",
+    "text": "发给此应用的 WS-TRUST 请求所加密到的证书，PEM。设置后，发给此应用的请求用其私钥而非领域的私钥解密，而加密到领域密钥的发给它的请求是 FailedCheck。公开：应用页面和 GET /admin-api/applications 会提供它。"
+  },
+  "applications.schema.attributes.wstrustDecryptionCertificateChain.what": {
+    "en": "618cc20d5635f6b9",
+    "text": "签发 wstrustDecryptionCertificate 的证书颁发机构的证书，PEM，签发 CA 在前，用于在此签发的密钥对。上传的密钥对为空。"
+  },
+  "applications.schema.attributes.wstrustDecryptionPrivateKey.what": {
+    "en": "96bb5bc025291cfa",
+    "text": "wstrustDecryptionCertificate 的私钥，PEM。在密钥持久保存的地方密封，不提供给任何页面、任何 /admin-api 应答和任何目录读取，且从不记录日志。"
+  },
+  "applications.schema.attributes.wstrustDecryptionKeySource.what": {
+    "en": "d4894d5258b54b7d",
+    "text": "解密密钥对的来源：issued（在此生成并由领域的 CA 认证）或 uploaded（上传）。"
   },
   "applications.schema.attributes.krb5ServicePrincipalName.what": {
     "en": "2e8e5f607172bae7",
@@ -1420,8 +1516,8 @@
     "text": "应用的 DID 文档所发布的公钥，每个值一个 JWK，每个都是一个以其 kid（未携带 kid 时为其 RFC 7638 指纹）命名的 JsonWebKey2020 验证方法，并列在 authentication 和 assertionMethod 之下。仅限公开成员：携带 d、p、q、dp、dq、qi、oth、k 或 priv 的值会被拒绝。在应用页面上生成密钥对时，私钥部分只交出一次，不会保存在这里。"
   },
   "applications.schema.attributes.didPrivateKeys.what": {
-    "en": "a302dcc5f0442754",
-    "text": "本服务生成的 DID 密钥的私钥部分，以私有 JWK 组成的 JSON 数组形式保存，静态存储时像应用的 RFC 7523 密钥对一样以密钥加密密钥密封。保留它们是为了让本服务能够按请求为应用签署 Domain Linkage Credential（DIF Well-Known DID Configuration）；手工粘贴到 didPublicKeyJwk 中的密钥在这里没有私钥部分，无法签署。仅由“生成密钥对”写入。"
+    "en": "22ba739887e79f53",
+    "text": "本服务生成的 DID 密钥的私钥部分，以私有 JWK（EC 或 OKP，或后量子密钥的 AKP，其 priv 为 ML-DSA 种子，#2714）组成的 JSON 数组形式保存，静态存储时像应用的 RFC 7523 密钥对一样以密钥加密密钥密封。保留它们是为了让本服务能够按请求为应用签署 Domain Linkage Credential（DIF Well-Known DID Configuration）；手工粘贴到 didPublicKeyJwk 中的密钥在这里没有私钥部分，无法签署。仅由“生成密钥对”写入。"
   },
   "applications.schema.attributes.didService.what": {
     "en": "e5ce72a596909938",
@@ -1799,6 +1895,10 @@
     "en": "498689e2da216b2e",
     "text": "当此 UMA 2.0 资源服务器可通过以 client_credentials 获取的保护 API 令牌注册其自身拥有的资源时为 TRUE。缺失或 FALSE（默认值）表示 PAT 必须属于某个人（授权码流程），并由该人拥有其注册的内容。"
   },
+  "applications.schema.attributes.appDynamicRoleSelection.what": {
+    "en": "b508dc418113551c",
+    "text": "TRUE 或 FALSE：登录此应用程序时是否提供可动态选择的角色（#1072），覆盖 roles.dynamicSelection。FALSE 不显示“为此次登录选择角色”复选框，不提供任何角色，此应用程序的令牌也不携带任何动态选择的角色。"
+  },
   "devices.schema.objectClasses.device.what": {
     "en": "d480f4c7cd3a1226",
     "text": "cn，以及标准的 owner 和 description。"
@@ -1947,6 +2047,22 @@
     "en": "eb941b100ed53ed4",
     "text": "所属应用被删除的时间。该策略会被保留并禁用以供审计，直到管理员将其删除。"
   },
+  "xacmlPolicies.schema.attributes.xacmlPepRoute.what": {
+    "en": "4e1dc3fa8c6c3e3c",
+    "text": "此策略为之生成的远程 PEP 和路由，形式为 PEP 的名称、一个斜杠和路由的 id；策略由反向代理路由表单上路由的授权选择（简单或公开）或 generate-pep-route-policy 操作（#1760）生成。这样的策略在保存路由时重写，随路由重命名，并随路由移除；它永远不是根策略。它可以在策略编辑器中编辑，而路由的简单或公开选择的下次保存会重新写入它——在路由上选择现有策略即可保留手写策略。"
+  },
+  "xacmlPolicies.schema.attributes.xacmlRole.what": {
+    "en": "665602e5460193b1",
+    "text": "将此策略作为其资格策略而拥有它的角色（按其在 ou=roles 中的名称，#1072）：PDP 针对一个人单独判定它，以说明登录时是否可以向此人提供该可动态选择的角色。此类策略永远不是根策略，永远不会被根策略通过 PolicyIdReference 引用，也永远不会发送给远程 PEP。"
+  },
+  "xacmlPolicies.schema.attributes.xacmlRevision.what": {
+    "en": "572f9b0c6b06c3f3",
+    "text": "此策略最后一次更改时的存储库修订号（#2352）：每当条目的文档、其启用或根标志或其所有者（应用、路由或角色）通过任何途径发生更改时，本服务从领域的单调策略计数器分配的正整数；描述和孤立标记不改变任何决策，不算更改。绝不由作者写入；对它的 ldapmodify 会在下一次协调时被覆盖。远程 PEP 会保留其持有的每个文档的最高修订号。"
+  },
+  "xacmlPolicies.schema.attributes.xacmlRevisionDigest.what": {
+    "en": "ee8229c67e473b83",
+    "text": "分配 xacmlRevision 所依据内容的摘要（#2352）：名称、文档、启用和根标志以及所有者（应用、路由、角色），不包括描述和孤立标记。使此摘要失效的更改——ldapmodify、LDIF 还原、通过存储写入——会在下一次协调时获得新的修订号。"
+  },
   "xacmlPeps.schema.objectClasses.xacmlPep.what": {
     "en": "2b063c0577e29981",
     "text": "一个已向此策略决策点注册的远程策略执行点。这一行是记录而不是许可——从不注册的 PEP 仍然可以拉取存储库并执行策略。一行所换来的是控制台上的一席之地，以及一个用于变更提醒的地址。"
@@ -1988,8 +2104,8 @@
     "text": "此 PEP 首次注册的时间。在重新注册时保留，因为每小时重启一次的组件是一个值得看到的事实，而每次重启都重置时间的条目永远无法显示这一点。"
   },
   "xacmlPeps.schema.attributes.xacmlPepLastSeen.what": {
-    "en": "eca573eaea822db7",
-    "text": "最近一次心跳或拉取。xacml.pepStaleAfterS 是自此之后多久控制台会显示“stale”——刻意地，这不会改变本服务的任何行为。"
+    "en": "2e8561030cee3201",
+    "text": "本条目最后一次写入时的最近一次心跳或拉取。不改变任何持久内容的心跳不会写入此处（#1882）：它、各计数器、信号健康状况和最近一次推送通知都保存在条目旁边，控制台显示两者中较新的一个。xacml.pepStaleAfterS 是自最近一次之后多久控制台会显示“stale”——刻意地，这不会改变本服务的任何行为。"
   },
   "xacmlPeps.schema.attributes.xacmlPepSyncToken.what": {
     "en": "44708a3c15a93cf6",
@@ -1998,6 +2114,10 @@
   "xacmlPeps.schema.attributes.xacmlPepPolicyCount.what": {
     "en": "f985e1174e1c1b66",
     "text": "PEP 声称从那次拉取中加载的策略数量。与此存储库的数量不一致，就是 PEP 拉取成功后又拒绝了某个文档的特征。"
+  },
+  "xacmlPeps.schema.attributes.xacmlPepPolicyRevision.what": {
+    "en": "873fd3d6df6b9526",
+    "text": "PEP 最近一次报告持有的策略存储库修订号（#2352），取自其安装的策略集的修订号。可选：从不报告修订号的 PEP 仅凭同步令牌即为最新；报告修订号的 PEP 只有在其同时等于存储库修订号时才为最新。"
   },
   "xacmlPeps.schema.attributes.xacmlPepDecisions.what": {
     "en": "ca35f28698ce6c91",
@@ -2019,12 +2139,88 @@
     "en": "b6078cbbbfdb9576",
     "text": "远程 PEP 声称自己是什么。自由文本。"
   },
+  "xacmlPeps.schema.attributes.xacmlPepHostname.what": {
+    "en": "127c84c46465d544",
+    "text": "远程 PEP 在注册和心跳时报告的主机名（#1760）：环境变量 HOSTNAME，否则为内核的，否则为 /etc/hostname —— 容器在其网络上的名称，也是其 HTTPS 监听器证书包含它时 PEP 派生通知 URL 所依据的名称。限定为最多 253 个字符的 DNS 名称，转为小写，绝不是 IP 地址；携带其他内容的注册或心跳会被拒绝（STS-XACML-0261）。领域的默认监听器证书在 PEP 的注册名称和通知主机旁包含它。不含它的注册会删除它，不含它的心跳会保留它。较旧的 PEP 没有此项，其证书名称与以前相同。"
+  },
   "xacmlPeps.schema.attributes.xacmlPepLastNotify.what": {
-    "en": "a4283bfe7916574e",
-    "text": "最近一次提醒的结果——状态，或拒绝的说明语句。这是记录失败提醒的唯一地方，理由与 ssf_streams.js 对被拒绝推送所述相同：根据定义，从接收端是看不到它的。"
+    "en": "a512a007219ee216",
+    "text": "本条目最后一次写入时，最近一次提醒的结果——状态，或拒绝的说明语句。提醒的结果不会写入此处（#1882）：最新的结果保存在条目旁边该 PEP 的活动记录（xacml_pep_registry.liveness）中，控制台显示两者中较新的一个。只有本服务记录失败的提醒，理由与 ssf_streams.js 对被拒绝推送所述相同：根据定义，从接收端是看不到它的。"
+  },
+  "xacmlPeps.schema.attributes.xacmlPepProxy.what": {
+    "en": "1d8edee3c551082e",
+    "text": "远程 PEP 从 GET /xacml/pep/proxy 拉取的反向代理配置（#1760）：一个 JSON 文档——enabled、上游应用程序的基本 URL、浏览器访问代理的公共基本 URL、超时以及有序的路由表，每条路由包含其路径、方法、身份验证机制、它所保护的领域注册表中的应用程序，以及 XACML 资源和操作。由控制台和管理 API 的 set-pep-proxy 操作写入，在那里整体验证，并在构建拉取时再次验证，因此 ldapmodify 写入的未通过验证的值会以 configured: false 被拉取。在注册和心跳中保留；随该行一起删除。"
+  },
+  "xacmlPeps.schema.attributes.xacmlPepSignals.what": {
+    "en": "973f5fff5b5df8e8",
+    "text": "远程 PEP 最近一次在心跳中报告的反向代理 CAEP/RISC 信号流健康状况（#1760）：一个只包含计数和时长的 JSON 文档——接收器数量、健康和过期的数量、过期阈值和轮询间隔、最旧的上次成功时长、最多连续失败次数、接受和拒绝的 SET、结束的会话，以及库会话存储的 held、max、TTL、evicted 和 expired——以及到达时间；来自报告这些内容的 PEP 时，还包括每个流一行：它所服务的 OIDC 客户端及其流标识（各自限制在一个字符集内）、是否运行和健康、何时启动、上次轮询和上次成功的时间（在此处根据 PEP 发送的时长和到达时间计算，从不采用 PEP 的时钟），以及其计数器。其他成员一律丢弃，任何不是非负整数的值都记为 0，因此从不保存 URL 或错误文本。不含它的心跳保留它，值为 null 的心跳清除它，注册则删除它，因为注册意味着一个新进程。从未报告过的 PEP 上没有此项，控制台显示为未报告。"
+  },
+  "xacmlPeps.schema.attributes.xacmlPepSettings.what": {
+    "en": "2216d5f263d38ea5",
+    "text": "管理员在此远程 PEP 的控制台页面上或通过管理 API 的 set-pep-settings 操作为其设定的设置（#1760）：一个只包含已设定设置的 JSON 文档，每项以其成员名称表示（description、resource、notifyUrl、bias、pip，轮询、心跳和退避间隔，超时和正文上限，HTTPS 重新加载间隔，日志级别，AuthZEN 开关、标识符和转发超时，以及反向代理的会话、JWKS、上游、依赖方和信号流上限），在写入时整体验证，并在 PEP 从 GET /xacml/pep/settings 拉取时再次验证。不在其中的设置取 PEP 的环境变量或其默认值。PEP 首次连接所需的最低设置从不在这里。在注册和心跳之后保留；随该行一起删除。"
+  },
+  "xacmlPeps.schema.attributes.xacmlPepSettingsInUse.what": {
+    "en": "b081386a6d832967",
+    "text": "远程 PEP 最近一次在心跳中报告的、对每项受管设置实际生效的内容（#1760）：一个形如 { token, values: { setting: { value, source } } } 的 JSON 文档，source 为 service、environment 或 default，并附有到达时间。表中未列出的设置、类型与其设置不符的值以及其他任何来源都会被丢弃。不带它的心跳会保留它，带 null 的心跳会清除它，注册会丢弃它。比这些设置更旧的 PEP 上没有它，控制台将其显示为未报告。"
+  },
+  "xacmlPeps.schema.attributes.xacmlPepListeners.what": {
+    "en": "b2e07443143061b7",
+    "text": "管理员在本远程 PEP 的控制台页面上或通过管理 API 的 set-pep-listener 操作为其定义的监听器（#1760），在其环境绑定的四个之外：一个 JSON 数组，每个监听器包含标识、协议（http 或 https）、用途（api 或 proxy）、地址和端口，对于 HTTPS 监听器还包括其证书携带的 DNS 名称和 IP 地址、密钥算法和续签计数器。写入时整体验证，PEP 从 GET /xacml/pep/settings 拉取时再次验证，并在运行中绑定和解除绑定。PEP 为每个 HTTPS 监听器生成密钥，并向 POST /xacml/pep/listener-certificate 申请证书，因此这里从不存放私钥。在注册和心跳中保留；随行一起删除。"
+  },
+  "xacmlPeps.schema.attributes.xacmlPepListenersInUse.what": {
+    "en": "b2a987046bb7d733",
+    "text": "远程 PEP 最近一次在心跳中报告的、关于其每个监听器的情况（#1760），包括其环境的四个和已定义的监听器：一个 JSON 文档 { listeners: [ { id, source, protocol, purpose, address, port, state, reason, renew, certificate } ] }，以及到达时间。状态是 listening、waiting、failed 和 off 之一，原因来自一个封闭集合，从不是操作系统的文本；证书是其所提供证书的主体、签发者、序列号、subjectAltName、有效期和指纹。其他成员一律丢弃。不含它的心跳保留它，值为 null 的心跳清除它，注册则删除它。早于监听器功能的 PEP 上没有此项，控制台显示为未报告。"
+  },
+  "xacmlPeps.schema.attributes.xacmlPepKind.what": {
+    "en": "960870930224edc8",
+    "text": "注册的远程 PEP 类型（#2026，#1206 的一部分）：container，即 xacml-pep 镜像；或 embedded，即通过 iya-pep 软件包位于身份验证库中的 PEP。未说明类型的注册视为 container，因此较旧的 PEP 仍按原样读取。嵌入式 PEP 没有反向代理、监听器或 AuthZEN 边缘。"
+  },
+  "xacmlPeps.schema.attributes.xacmlPepApplication.what": {
+    "en": "32ed1379a2ec5e49",
+    "text": "嵌入式远程 PEP 注册时声明其所嵌入的应用（#2026）。仅当它是该 PEP 条目所绑定的应用（stsPepApplication，由管理员设置）时才接受，因此它与绑定的不一致最多持续到 PEP 的下一次心跳，一旦不一致该心跳即被拒绝。容器为空。"
+  },
+  "xacmlPeps.schema.attributes.xacmlPepMode.what": {
+    "en": "a500efda86cbdfb5",
+    "text": "嵌入式远程 PEP 的模式（#2026）：central，每个决策都向本服务的 AuthZEN 评估端点询问；或 local，它拉取其应用的策略并在进程内决策。容器为空，且不得发送。"
+  },
+  "xacmlPeps.schema.attributes.xacmlPepProtocolVersion.what": {
+    "en": "b0ac6a9742a5bf2e",
+    "text": "远程 PEP 的软件包所使用的 PEP 协议版本，以其注册或最近一次心跳所述为准（#2026）。本服务支持版本 1 并拒绝其他版本，因此落后的库会被看见，而不是悄然出错。未发送版本的 PEP（容器）为空。"
+  },
+  "xacmlPeps.schema.attributes.xacmlPepPolicyEvents.what": {
+    "en": "6dc388f78e803fc6",
+    "text": "嵌入式远程 PEP 所在应用的流能否传递 pep-policies-changed 事件，以 PEP 最近一次心跳报告为准（#2026）：none（主机没有信号流，因此 PEP 轮询）、requested、excluded（应用的 ssfEvents 将其排除）或 down。在报告之前为空。"
+  },
+  "xacmlPeps.schema.attributes.xacmlPepPullScope.what": {
+    "en": "92d4dbcdbbf1467d",
+    "text": "远程 PEP 最近一次从 GET /xacml/pep/policies 拉取的内容（#2027）：repository，即除保留策略外的所有已启用策略（容器的拉取）；或 bound-application，即 local 模式嵌入式 PEP 的拉取：其应用自身的策略或领域的根策略，以及其引用闭包。重新注册时保留；变更以 xacml.pep.scope 审计。拉取之前为空。"
   },
   "xacmlPeps.schema.attributes.description.what": {
     "en": "3e047a4417e13ade",
     "text": "PEP 注册时关于自身所说的任何内容。"
+  },
+  "xacmlPepClusters.schema.objectClasses.xacmlPepCluster.what": {
+    "en": "e64d0948328eb8a1",
+    "text": "共享同一配置的远程策略执行点（PEP）的逻辑集群（#1760）：反向代理、托管设置和侦听器定义在此只保存一次，每个成员都将其作为自己的配置拉取。成员之间只有名称和地址不同。成员关系保存在此，因此 PEP 可以在注册之前就列入，且一个 PEP 最多属于一个集群。"
+  },
+  "xacmlPepClusters.schema.attributes.xacmlPepClusterProxy.what": {
+    "en": "e23df410bfb4fa42",
+    "text": "集群的每个成员从 GET /xacml/pep/proxy 拉取的反向代理配置（#1760）：与 PEP 自己的文档（xacmlPepProxy）相同，由同一语法验证，其路由生成的策略命名为 pepc-<cluster>-<route> 并标记为 @<cluster>/<route>。其 publicBaseUrl 是集群的逻辑基础 URL，简单或公开路由的默认资源由它构建，没有自己 publicBaseUrl 的成员也会收到它。由 set-pep-cluster-proxy 和 set-pep-cluster-route 操作写入。"
+  },
+  "xacmlPepClusters.schema.attributes.xacmlPepClusterSettings.what": {
+    "en": "dc3c4657f5e8a82b",
+    "text": "集群的每个成员从 GET /xacml/pep/settings 拉取的托管设置（#1760）：与 PEP 自己的文档（xacmlPepSettings）相同，由同一表格验证，但通知 URL 除外，它是成员的地址，在成员上设置。由 set-pep-cluster-settings 操作写入。"
+  },
+  "xacmlPepClusters.schema.attributes.xacmlPepClusterListeners.what": {
+    "en": "27e48be388ccf3ed",
+    "text": "为集群每个成员定义的侦听器（#1760）：与 PEP 自己的数组（xacmlPepListeners）相同，由同一语法验证。成员可以覆盖侦听器的地址和端口，并为其证书添加 DNS 名称；每个成员的证书都是自己的，为其自己的密钥签发。由 set-pep-cluster-listener 和 remove-pep-cluster-listener 操作写入。"
+  },
+  "xacmlPepClusters.schema.attributes.xacmlPepClusterMembers.what": {
+    "en": "189d31ecba7f4c6b",
+    "text": "集群的成员（#1760）：一个 JSON 数组，元素为 { pep, publicBaseUrl, notifyUrl, listeners: { <listener id>: { address, port, names } } }，每个 pep 是已注册 PEP 的名称或尚未注册的名称，其余是成员自己的地址。一个 PEP 最多是一个集群的成员。由 create-pep-cluster、add-pep-cluster-member、set-pep-cluster-member 和 remove-pep-cluster-member 操作写入。"
+  },
+  "xacmlPepClusters.schema.attributes.description.what": {
+    "en": "769286563bacdcb4",
+    "text": "管理员创建集群时对它的描述。"
   }
 }

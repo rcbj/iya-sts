@@ -30,6 +30,9 @@
 // OWNED HERE (MANIFEST.js's LOCAL_HELPERS).
 // ===========================================================================
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const http = require("http");
 const nodeCrypto = require("crypto");
@@ -38,6 +41,7 @@ const registry = require("./sts_applications.js");
 const authnSignin = require("./authn_signin");
 
 const bunyan = require("bunyan");
+const HttpStatus = require('../../common/http_status');
 
 function kit(name) {
   const log = bunyan.createLogger({ name: name,
@@ -166,14 +170,17 @@ function kit(name) {
     log.debug("Entering shown().");
     log.debug("Leaving shown().");
     return r.status + " " + (r.location || "") + " " +
-      String(r.text || "").replace(/<style[\s\S]*?<\/style>/, "")
-        .replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").slice(0, 400);
+      // Every style block in any case, every tag, then any `<` left over:
+      // what is shown carries no markup however the page was written.
+      String(r.text || "").replace(/<style\b[\s\S]*?<\/style\s*>/gi, "")
+        .replace(/<[^>]*>/g, " ").replace(/</g, " ").replace(/\s+/g, " ")
+        .slice(0, 400);
   }
 
   async function ok(url, body, what) {
     log.debug("Entering ok().");
     const r = await send(url, { json: body || {} });
-    assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+    assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
               (what || url) + ": " + r.status + " " + r.text.slice(0, 400));
     log.debug("Leaving ok().");
     return r.json;
@@ -285,7 +292,8 @@ function kit(name) {
   function toSignIn(r) {
     log.debug("Entering toSignIn().");
     log.debug("Leaving toSignIn().");
-    return (r.status === 302 || r.status === 303) &&
+    return (r.status === HttpStatus.FOUND || r
+      .status === HttpStatus.SEE_OTHER) &&
       /\/authn\/login/.test(r.location);
   }
 
@@ -313,9 +321,10 @@ function kit(name) {
       return Object.assign(r, { view: view });
     }
     let consent = "";
-    for (let hops = 0; hops < 8 && (r.status === 302 || r.status === 303) &&
+    for (let hops = 0; hops < 8 && (r.status === HttpStatus.FOUND || r
+      .status === HttpStatus.SEE_OTHER) &&
          (/^\//.test(r.location) ||
-          String(r.location).indexOf(base) === 0); hops++) {
+          urls.isUnder(r.location, base)); hops++) {
       if (authnSignin.isConsent(r.location)) {
         consent = /^https?:/.test(r.location) ? r.location
                                                : base + r.location;
@@ -334,9 +343,10 @@ function kit(name) {
     let r = await authnSignin.consentWithJar(where, decision || "allow",
                                              b.jar);
     const opened = r.opened;
-    for (let hops = 0; hops < 8 && (r.status === 302 || r.status === 303) &&
+    for (let hops = 0; hops < 8 && (r.status === HttpStatus.FOUND || r
+      .status === HttpStatus.SEE_OTHER) &&
          (/^\//.test(r.location) ||
-          String(r.location).indexOf(base) === 0); hops++) {
+          urls.isUnder(r.location, base)); hops++) {
       r = await b.go(r.location);
     }
     log.debug("Leaving consent(). " + r.status);
@@ -347,8 +357,9 @@ function kit(name) {
   function answerAt(r, target) {
     log.debug("Entering answerAt().");
     const loc = String((r && r.location) || "");
-    if (!r || (r.status !== 302 && r.status !== 303) ||
-        loc.indexOf(target) !== 0) {
+    if (!r || (r.status !== HttpStatus.FOUND && r
+      .status !== HttpStatus.SEE_OTHER) ||
+        !urls.isAt(loc, target)) {
       log.debug("Leaving answerAt(). Not there.");
       return null;
     }
@@ -386,7 +397,8 @@ function kit(name) {
     } else if (/^ES384/.test(alg)) {
       pair = nodeCrypto.generateKeyPairSync("ec", { namedCurve: "P-384" });
     } else {
-      pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+      // 3072: product holds a new peer RSA key to keys.peerRsaMinBits (#2479).
+      pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
     }
     const jwk = Object.assign(pair.publicKey.export({ format: "jwk" }),
       { kid: kid, use: "sig", alg: alg });
@@ -624,12 +636,17 @@ function kit(name) {
     const server = http.createServer(function (req, res) {
       const path = String(req.url || "").split("?")[0];
       hits.push(path);
-      const route = routes[path];
-      if (route) {
+      // Only an OWN member that is a function, looked up as each request
+      // arrives (a job adds to `routes` after the listener starts): a path
+      // is a request's text, and `routes[path]` alone would answer
+      // `/constructor` or `/__proto__` with something inherited.
+      const route = Object.prototype.hasOwnProperty.call(routes, path)
+        ? routes[path] : null;
+      if (typeof route === "function") {
         route(req, res);
         return;
       }
-      res.writeHead(404);
+      res.writeHead(HttpStatus.NOT_FOUND);
       res.end();
     });
     await new Promise(function (resolve) {

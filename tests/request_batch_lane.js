@@ -40,13 +40,14 @@ const pool = require('../common/request_pool');
 
 const log = require('bunyan').createLogger({ name: 'request_batch_lane',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // A response as the lane touches one: status, headers, a body, `finish` and
 // `close`, and the two flags it reads.
 function fakeResponse() {
   log.debug("Entering fakeResponse().");
   const res = new EventEmitter();
-  res.statusCode = 200;
+  res.statusCode = HttpStatus.OK;
   res.headers = {};
   res.body = '';
   res.headersSent = false;
@@ -173,7 +174,7 @@ async function run(t) {
     t.equal(pool.batchStats()[PROTO].waiting, 1, 'and one is waiting');
     admit('d');
     const fifth = admit('e');
-    t.equal(fifth.statusCode, 503,
+    t.equal(fifth.statusCode, HttpStatus.SERVICE_UNAVAILABLE,
             'PAST workers.batchQueueLimit A BATCH REQUEST IS A 503 AT ONCE');
     t.check(Number(fifth.headers['Retry-After']) > 0 &&
             codeOf(fifth) === 'STS-WORKER-0040',
@@ -183,7 +184,8 @@ async function run(t) {
     t.equal(started.join(','), 'a,b,c',
             'A RELEASE STARTS THE NEXT IN ORDER — and a release called twice ' +
             'counts once');
-    t.equal(third.statusCode, 200, 'the waiting request was not refused');
+    t.equal(third.statusCode, HttpStatus.OK,
+            'the waiting request was not refused');
     // `d` is waiting now; it times out.
     await wait(1300);
     t.equal(started.indexOf('d'), -1, 'a request still waiting never ran');

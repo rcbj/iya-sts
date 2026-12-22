@@ -132,13 +132,37 @@ const MTLS_EXEMPT_CLIENTS = ['sts-admin-console', 'sts-user-portal',
 //
 // **THE REPORTS APPLICATION JOINED THEM ON #956**, on those same terms: a
 // static application, a public client, every token DPoP-bound.
+//
+// **AND THE REMOTE PEP'S CLIENT, `sts-remote-pep`, JOINED THEM WITH THE
+// PEP'S TOKEN CREDENTIAL (#1827's follow-up, rcbj-approved, 2026-11-16)**:
+// a public client every PEP in the realm presents its RFC 7523
+// self-assertion through, holding no secret, so its token is bound to the
+// one key the PEP proves possession of — the key its assertion is signed
+// with. It is NOT a hosted surface, which is the one way it differs from
+// the three above. Its entry declared certificate-bound tokens through phase
+// 3 of that plan, and a DPoP binding stood for that declaration
+// (`dpopStandsForCertificate()`, at the token endpoint, `oauth2.ts`'s
+// `/admin-api` binding rule, `/admin-api`'s STS-API-0137 and, at a
+// resource, a certificate-bound token beside DPoP). PHASE 4 (rcbj,
+// 2026-11-16) RETIRED THE PEP'S CLIENT CERTIFICATE: the seed no longer
+// declares the flag, an entry an earlier build seeded has it cleared at
+// start (`applications.js`'s `fillRetiredClientFlags()`), and the exception
+// went with it. What stays is the client's own refusal code for a token
+// request with no proof (STS-OAUTH-1012, `REMOTE_PEP_CLIENT`).
 // ---------------------------------------------------------------------------
 /**
- * The hosted clients that are DPoP-bound whenever they are public clients:
- * the admin console, the user portal and the reports application.
+ * The clients that are DPoP-bound whenever they are public clients: the
+ * admin console, the user portal, the reports application and the remote
+ * PEP's client.
  */
 const DPOP_BOUND_PUBLIC_CLIENTS = ['sts-admin-console', 'sts-user-portal',
-                                   'sts-report'];
+                                   'sts-report', 'sts-remote-pep'];
+
+/**
+ * The remote PEP's client, refused under its own code (STS-OAUTH-1012) when
+ * a token request carries no DPoP proof.
+ */
+const REMOTE_PEP_CLIENT = 'sts-remote-pep';
 
 /**
  * Tells whether a client is one that must be DPoP-bound because it is the
@@ -171,6 +195,20 @@ function publicClientIssuanceRefusal(opts) {
   if (!dpopBoundPublicClient(o.clientId, o.method) || o.dpopJkt) {
     log.debug("Leaving publicClientIssuanceRefusal(). Nothing refused.");
     return null;
+  }
+  // The remote PEP's client says so in its own words and under its own
+  // code: an operator reading 0943's "admin console" would look in the
+  // wrong place.
+  if (String(o.clientId || '') === REMOTE_PEP_CLIENT) {
+    log.debug("Leaving publicClientIssuanceRefusal(). A remote PEP sent " +
+              "no proof.");
+    return refusal('STS-OAUTH-1012', 'invalid_dpop_proof',
+      'the remote PEP\'s client is a public client',
+      'sts-remote-pep is the public client every remote PEP presents its ' +
+      'RFC 7523 self-assertion through, and every token issued to it is ' +
+      'bound to the key the PEP proves possession of (RFC 9449). The ' +
+      (String(o.grant || '') || 'token') + ' request carried no DPoP ' +
+      'proof. Send a DPoP header signed with the PEP\'s assertion key.');
   }
   log.debug("Leaving publicClientIssuanceRefusal(). No proof.");
   return refusal('STS-OAUTH-0943', 'invalid_dpop_proof',
@@ -320,6 +358,20 @@ function accessTokenMtlsRequired() {
   return answer;
 }
 
+/**
+ * Tells whether every access token must be issued sender-constrained, by DPoP
+ * or a client certificate (`oauth2.accessTokenRequireSenderConstraint`,
+ * #2183).
+ *
+ * @returns true when it must
+ */
+function issuanceConstraintRequired() {
+  log.debug("Entering issuanceConstraintRequired().");
+  const answer = !!config.value('oauth2.accessTokenRequireSenderConstraint');
+  log.debug("Leaving issuanceConstraintRequired(). " + answer);
+  return answer;
+}
+
 // Is any of the four refusals on? The console page and the two reports ask
 // this to decide whether to draw the warning block at all.
 /**
@@ -330,7 +382,8 @@ function accessTokenMtlsRequired() {
 function anythingRequired() {
   log.debug("Entering anythingRequired().");
   const answer = refreshDpopRequired() || refreshMtlsRequired() ||
-                 accessTokenDpopRequired() || accessTokenMtlsRequired();
+                 accessTokenDpopRequired() || accessTokenMtlsRequired() ||
+                 issuanceConstraintRequired();
   log.debug("Leaving anythingRequired(). " + answer);
   return answer;
 }
@@ -407,6 +460,59 @@ function refreshIssuanceRefusal(opts) {
   }
   log.debug("Leaving refreshIssuanceRefusal(). Nothing refused.");
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// AN ACCESS TOKEN NOBODY CAN BIND IS NOT MINTED (#2183, ASVS 5.0.0 10.3.5,
+// 10.4.14), where `oauth2.accessTokenRequireSenderConstraint` says so: either
+// binding is enough, because the resources hold a token to whichever it
+// carries. Asked by the token endpoint for every grant, and by the
+// authorization endpoint for a token it would mint in the browser.
+// ---------------------------------------------------------------------------
+/**
+ * Refuses to mint an access token that would not be sender-constrained.
+ *
+ * @param opts - `grant`, `dpopJkt` (the proof's key, '' with none) and
+ *   `certificateBound` (the connection carries a client certificate the
+ *   token would be bound to)
+ * @returns null, or `{ ok: false, errorCode, error, setting, description }`
+ */
+function accessTokenIssuanceRefusal(opts) {
+  log.debug("Entering accessTokenIssuanceRefusal().");
+  const o = opts || {};
+  if (!issuanceConstraintRequired() || o.dpopJkt || o.certificateBound) {
+    log.debug("Leaving accessTokenIssuanceRefusal(). Nothing refused.");
+    return null;
+  }
+  log.debug("Leaving accessTokenIssuanceRefusal(). Unbound.");
+  return refusal('STS-OAUTH-1013', 'invalid_dpop_proof',
+    'oauth2.accessTokenRequireSenderConstraint',
+    'this authorization server issues only sender-constrained access ' +
+    'tokens, and the ' + (String(o.grant || '') || 'token') + ' request ' +
+    'could bind its token to nothing: send a DPoP header (RFC 9449), or ' +
+    'make the request over mutual TLS with the client\'s certificate ' +
+    '(RFC 8705).');
+}
+
+/**
+ * Refuses an access token the authorization endpoint would mint in the
+ * browser (implicit or hybrid `token`), which could never be bound.
+ *
+ * @returns null, or `{ ok: false, errorCode, error, setting, description }`
+ */
+function browserAccessTokenRefusal() {
+  log.debug("Entering browserAccessTokenRefusal().");
+  if (!issuanceConstraintRequired()) {
+    log.debug("Leaving browserAccessTokenRefusal(). Nothing refused.");
+    return null;
+  }
+  log.debug("Leaving browserAccessTokenRefusal(). Refused.");
+  return refusal('STS-OAUTH-1014', 'unsupported_response_type',
+    'oauth2.accessTokenRequireSenderConstraint',
+    'this authorization server issues only sender-constrained access ' +
+    'tokens, and a token returned from the authorization endpoint cannot ' +
+    'be bound; use response_type=code and redeem the code with a DPoP ' +
+    'proof or over mutual TLS.');
 }
 
 // ---------------------------------------------------------------------------
@@ -510,7 +616,8 @@ function refreshRedemptionRefusal(opts) {
  * @param opts - `where`, `boundJkt`, `proofOk`, `boundThumbprint`,
  *   `certificate`, `certificateMatches`, `mtlsAvailable`, and `clientBound`
  *   (true when the token was issued to a client `dpopBoundPublicClient()`
- *   names), and `dpopRequired` (`oauth2.accessTokenRequireDpop` as the
+ *   names), and `dpopRequired`
+ *   (`oauth2.accessTokenRequireDpop` as the
  *   caller read it in the realm that issued the token; the ambient realm's
  *   when absent)
  * @returns null, or `{ ok: false, errorCode, error, setting, description }`
@@ -662,6 +769,7 @@ function state() {
 module.exports = {
   MTLS_EXEMPT_CLIENTS,
   DPOP_BOUND_PUBLIC_CLIENTS,
+  REMOTE_PEP_CLIENT,
   dpopBoundPublicClient,
   publicClientIssuanceRefusal,
   mtlsExemptClient,
@@ -671,6 +779,9 @@ module.exports = {
   refreshMtlsRequired,
   accessTokenDpopRequired,
   accessTokenMtlsRequired,
+  issuanceConstraintRequired,
+  accessTokenIssuanceRefusal,
+  browserAccessTokenRefusal,
   anythingRequired,
   refreshIssuanceRefusal,
   refreshRedemptionRefusal,

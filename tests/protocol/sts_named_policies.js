@@ -70,6 +70,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -151,18 +152,23 @@ function postJson(url, payload) {
 async function ok(path, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(api + path, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + path + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
   return r.body;
 }
 
-async function newestSeq() {
-  log.debug("Entering newestSeq().");
+async function newestAt() {
+  log.debug("Entering newestAt().");
   const r = await send(api + "/audit?per=1");
-  log.debug("Leaving newestSeq().");
-  return (r.body && r.body.newestSeq) || 0;
+  log.debug("Leaving newestAt().");
+  // BY TIME (#465): `seq` is unique across processes and rises within
+  // each, but it is not one order across them, so a row a request worker
+  // numbered from a lower block than the newest row here would be missed.
+  // A reader resumes by `at`, as the audit API says.
+  const newest = (r.body && r.body.events && r.body.events[0]) || {};
+  return newest.at || 0;
 }
 
 // The codes recorded in this realm after `since`; a response carries none.
@@ -172,7 +178,7 @@ async function codesSince(since, wanted) {
   for (let i = 0; i < 20; i += 1) {
     const r = await send(api + "/audit?per=200");
     found = ((r.body && r.body.events) || []).filter(function (row) {
-      return row.seq > since && row.errorCode;
+      return row.at > since && row.errorCode;
     }).map(function (row) {
       return row.errorCode;
     });
@@ -187,11 +193,11 @@ async function codesSince(since, wanted) {
 
 async function refused(path, payload, code, what) {
   log.debug("Entering refused().");
-  const since = await newestSeq();
+  const since = await newestAt();
   const r = await postJson(api + path, payload);
   const codes = await codesSince(since, code);
   check(what + " (400, " + code + " on the audit row)", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 400));
     assert.ok(r.body && r.body.ok === false, r.raw.slice(0, 400));
     assert.ok(codes.indexOf(code) >= 0, "recorded: " + codes.join(","));
     assert.ok(r.raw.indexOf(code) < 0, "the code was sent");
@@ -203,7 +209,7 @@ async function refused(path, payload, code, what) {
 async function policies() {
   log.debug("Entering policies().");
   const r = await send(api + "/policies");
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving policies().");
   return r.body;
 }
@@ -248,13 +254,14 @@ async function signInScreen(client) {
   const location = authorize.headers.get("location") || "";
   const cookie = (authorize.headers.get("set-cookie") || "").split(";")[0];
   const id = (/[?&]authn=([^&]+)/.exec(location) || [])[1];
-  assert.ok(authorize.status === 302 && id, authorize.status + " " +
+  assert.ok(authorize.status === HttpStatus.FOUND && id, authorize.status +
+            " " +
             location + " " + authorize.raw.slice(0, 200));
   const shell = await send(new URL(location, base).toString(),
                            { headers: { Cookie: cookie } });
   const view = await send(realmBase + "/authn-api/pending/" + id,
                           { headers: { Cookie: cookie } });
-  assert.strictEqual(view.status, 200, view.raw.slice(0, 300));
+  assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 300));
   log.debug("Leaving signInScreen().");
   return { html: shell.raw, view: view.body.view };
 }
@@ -504,7 +511,7 @@ function fieldsFor(chosen) {
 async function webauthnView() {
   log.debug("Entering webauthnView().");
   const r = await send(api + "/webauthn");
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving webauthnView().");
   return r.body.status;
 }
@@ -603,7 +610,7 @@ async function test() {
   for (const id of [REALM, OTHER]) {
     const made = await postJson(base + "/admin-api/realms/create", { id: id,
       domain: id + ".example.net", name: "Named policies " + STAMP });
-    assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+    assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   }
   await localePolicy();
   await authnPolicies();

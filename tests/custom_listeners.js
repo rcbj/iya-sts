@@ -44,6 +44,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'custom_listeners',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -64,26 +65,56 @@ function childMain() {
     findings.push({ ok: !!ok, what: what,
                     detail: detail === undefined ? '' : String(detail) });
   }
-  function freePort() {
-    return new Promise(function (resolve) {
-      const s = net.createServer();
-      s.listen(0, '127.0.0.1', function () {
-        const port = s.address().port;
-        s.close(function () { resolve(port); });
+  // N ports nothing is on, DISTINCT FROM ONE ANOTHER: every probe socket is
+  // held open until the last has its port, and only then are they closed.
+  // One probe opened and closed at a time hands its port straight back to
+  // the kernel, which may give it to the next probe: three probes in a row
+  // repeat a port about once in 2,500 tries on Linux. None of these
+  // listeners is bound until D, so nothing else kept them apart, and a
+  // repeat is a port taken (STS-CORE-0147). In the unit job of PR #1926's
+  // CI (run 44614318395) the write defining `p2`, the second service
+  // listener, was refused — the one input of it that differs from run to
+  // run is its port — and the two cookie findings after it, whose mapping
+  // names `p2`, failed with it.
+  function freePorts(count) {
+    const probes = [];
+    for (let i = 0; i < count; i += 1) {
+      probes.push(new Promise(function (resolve) {
+        const s = net.createServer();
+        s.listen(0, '127.0.0.1', function () {
+          resolve(s);
+        });
+      }));
+    }
+    return Promise.all(probes).then(function (servers) {
+      const ports = servers.map(function (s) {
+        return s.address().port;
+      });
+      return Promise.all(servers.map(function (s) {
+        return new Promise(function (resolve) {
+          s.close(resolve);
+        });
+      })).then(function () {
+        return ports;
       });
     });
   }
+  // The listener VERIFIED, against the operator's certificate every custom
+  // listener here presents (`anchor`, set once it is made) under the name
+  // it carries: what each case asks is which listener answers what.
+  let anchor = '';
   function get(port, urlPath) {
     return new Promise(function (resolve) {
       const req = https.get({ host: '127.0.0.1', port: port, path: urlPath,
-                              rejectUnauthorized: false }, function (res) {
+                              ca: [anchor], servername: 'admin.example.test' },
+                            function (res) {
         let body = '';
         res.on('data', function (c) { body += c; });
         res.on('end', function () {
           let json = null;
           try {
             json = JSON.parse(body);
-          } catch (e) {
+          } catch {
             // Not JSON: a refusal is text, and the finding reads `body`.
             json = null;
           }
@@ -124,15 +155,31 @@ function childMain() {
     const json = function (v) {
       return JSON.stringify(v);
     };
+    // What a write answered, as a finding's detail: its code and, for a
+    // refusal, the sentence, so a failure in CI says which rule refused.
+    const told = function (r) {
+      return codeOf(r) + (r && r.ok === false
+        ? ' ' + json(r.errors || r).slice(0, 400) : '');
+    };
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'custom-listeners-'));
     const made = stsCrypto.selfSignedRsaCertificate({
-      commonName: 'admin.example.test' });
+      commonName: 'admin.example.test',
+      extensions: [{ name: 'subjectAltName',
+                     altNames: [{ type: 2, value: 'admin.example.test' }] }] });
+    anchor = made.certPem;
     const certFile = path.join(dir, 'cert.pem');
     const keyFile = path.join(dir, 'key.pem');
     fs.writeFileSync(certFile, made.certPem);
     fs.writeFileSync(keyFile, made.privateKeyPem);
-    const admPort = await freePort();
-    const realmPort = await freePort();
+    // Every port this file names, picked at once (`freePorts()`): the
+    // second service listener's, the port `ra` moves to in E and the one
+    // E's blocker holds, as well.
+    const picked = await freePorts(5);
+    const admPort = picked[0];
+    const realmPort = picked[1];
+    const p2Port = picked[2];
+    const port2 = picked[3];
+    const port3 = picked[4];
     const admBase = 'https://admin.example.test:' + admPort;
     const realmBase = 'https://' + A + '.example.test:' + realmPort;
     const adm = { id: 'adm', port: admPort, publicBaseUrl: admBase,
@@ -183,24 +230,27 @@ function childMain() {
       portal: { listeners: ['ra'] } }))) === 'STS-CORE-0154',
          'another realm\'s listener is refused in a realm\'s mapping');
     // The sign-on session's applications on two host names.
-    const p2Port = await freePort();
     const twoHosts = json([adm, { id: 'p2', port: p2Port,
       publicBaseUrl: 'https://portal.other.test:' + p2Port,
       certificateFile: certFile, privateKeyFile: keyFile }]);
-    note(codeOf(config.setOverride('listeners.custom', twoHosts)) ===
-         'accepted', 'a second listener is accepted while nothing is on it');
+    const second = config.setOverride('listeners.custom', twoHosts);
+    note(codeOf(second) === 'accepted',
+         'a second listener is accepted while nothing is on it',
+         told(second) + ' ports ' + json([admPort, realmPort, p2Port]));
     const split = json({ 'admin-console': { listeners: ['adm'] },
                          'management-api': { listeners: ['adm'] },
                          authn: { listeners: ['adm'] },
                          portal: { listeners: ['p2'] } });
-    note(codeOf(config.setOverride('listeners.applications', split)) ===
-         'STS-CORE-0155', 'authn and the portal on two host names with a ' +
-         'host-only cookie are refused (STS-CORE-0155)');
-    note(codeOf(config.setOverride('authn.cookieDomain', 'example.test')) ===
-         'accepted', 'a cookie domain is accepted');
-    note(codeOf(config.setOverride('listeners.applications', split)) ===
-         'STS-CORE-0155', 'a host name not under the cookie domain is ' +
-         'still refused');
+    const hostOnly = config.setOverride('listeners.applications', split);
+    note(codeOf(hostOnly) === 'STS-CORE-0155', 'authn and the portal on ' +
+         'two host names with a host-only cookie are refused (STS-CORE-0155)',
+         told(hostOnly));
+    const domain = config.setOverride('authn.cookieDomain', 'example.test');
+    note(codeOf(domain) === 'accepted', 'a cookie domain is accepted',
+         told(domain));
+    const outside = config.setOverride('listeners.applications', split);
+    note(codeOf(outside) === 'STS-CORE-0155', 'a host name not under the ' +
+         'cookie domain is still refused', told(outside));
     config.setOverride('authn.cookieDomain', '');
     config.setOverride('listeners.applications', json({
       'admin-console': { listeners: ['adm'] },
@@ -273,12 +323,14 @@ function childMain() {
          'its prefix — #99\'s realm listener', pinnedA + ' | ' + builtA);
 
     // --- D. the sockets ----------------------------------------------------
+    // Built with the client-authentication posture server.js gives a custom
+    // listener (`clientAuthOptions()`; `optional`, the main port's).
+    const tlsServer = require(ROOT_DIR + '/tls/tls_server');
     await listeners.start({
       build: function (label, certificate) {
-        return https.createServer({
-          key: certificate.key, cert: certificate.cert,
-          requestCert: true, rejectUnauthorized: false
-        }, app);
+        return https.createServer(Object.assign({
+          key: certificate.key, cert: certificate.cert
+        }, tlsServer.clientAuthOptions('optional')), app);
       }
     });
     await listeners.reconcile();
@@ -289,7 +341,7 @@ function childMain() {
     }), 'both listeners are bound with the operator\'s certificate, and no ' +
         'key is reported', json(status));
     const offHere = await get(admPort, '/.well-known/openid-configuration');
-    note(offHere.status === 404 &&
+    note(offHere.status === HttpStatus.NOT_FOUND &&
          /is not served on this listener/.test(offHere.body) &&
          offHere.body.indexOf(':' + mainPort) > 0,
          'the authorization server is refused on the console\'s listener ' +
@@ -297,7 +349,8 @@ function childMain() {
          offHere.status + ' ' + offHere.body.slice(0, 200));
     // A deep link: the console's root may ask which realm first.
     const shell = await get(admPort, '/admin/listeners');
-    note(shell.status === 200 && /data-sts-oauth="https?:/.test(shell.body) &&
+    note(shell.status === HttpStatus.OK &&
+         /data-sts-oauth="https?:/.test(shell.body) &&
          /connect-src 'self' https?:/.test(
            String(shell.headers['content-security-policy'] || '')),
          'the console\'s shell tells its runtime where the authorization ' +
@@ -306,18 +359,17 @@ function childMain() {
          String(shell.headers['content-security-policy'] || '').slice(0, 200));
     const disc = await get(realmPort, prefixA +
                            '/.well-known/openid-configuration');
-    note(disc.status === 200 && disc.json &&
+    note(disc.status === HttpStatus.OK && disc.json &&
          disc.json.issuer === realmBase + prefixA,
          'the realm\'s discovery document on its own listener names its own ' +
          'base and prefix', disc.status + ' ' +
          (disc.json ? disc.json.issuer : disc.body.slice(0, 200)));
     const dflt = await get(realmPort, '/.well-known/openid-configuration');
-    note(dflt.status === 404 && /serves realm/.test(dflt.body),
+    note(dflt.status === HttpStatus.NOT_FOUND && /serves realm/.test(dflt.body),
          'the default realm\'s path is not served on a realm\'s listener ' +
          '(STS-TLS-0041)', dflt.status + ' ' + dflt.body.slice(0, 120));
 
     // --- E. the definitions drive the sockets -----------------------------
-    const port2 = await freePort();
     const realmDef = function (over) {
       return json([Object.assign({ id: 'ra', port: realmPort,
         publicBaseUrl: realmBase, certificateFile: certFile,
@@ -330,7 +382,7 @@ function childMain() {
                            '/.well-known/openid-configuration');
     const moved = await get(port2, prefixA +
                             '/.well-known/openid-configuration');
-    note(gone.status === 0 && moved.status === 200,
+    note(gone.status === 0 && moved.status === HttpStatus.OK,
          'a new port closes the old listener and binds the new one',
          'old ' + (gone.status || gone.error) + ', new ' + moved.status);
     realms.setOverride(A, 'listeners.realm',
@@ -343,7 +395,6 @@ function childMain() {
          'a certificate file that cannot be read is a failed listener ' +
          '(STS-TLS-0040), not a stopped service', json(bad));
     const blocker = net.createServer();
-    const port3 = await freePort();
     await new Promise(function (r) { blocker.listen(port3, r); });
     realms.setOverride(A, 'listeners.realm', realmDef({ port: port3 }));
     await settle(50);
@@ -383,7 +434,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   CL_ROOT: ROOT, CL_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

@@ -527,5 +527,7 @@ module.exports = {
             'assertion, activation and reset links, an EAB key, a SCEP ' +
             'challenge, an ACME nonce and the bootstrap password are each ' +
             'spent once across nodes, and a counter never goes backwards',
-  run: run
+  run: run,
+  // For `claims_after_rollback.js`.
+  sharedStore: sharedStore
 };

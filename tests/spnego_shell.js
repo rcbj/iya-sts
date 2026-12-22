@@ -44,6 +44,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'spnego_shell',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -94,7 +95,7 @@ function childMain() {
   }
 
   function isShell(r) {
-    return r.text.indexOf('<script src="/authn/signin.js" defer></script>') >
+    return r.text.indexOf('<script src="/authn/signin.js" defer integrity="') >
         0 &&
       r.text.indexOf('<link rel="stylesheet" href="/web/card.css">') > 0 &&
       r.text.indexOf('<noscript>') > 0 && !/<table/.test(r.text);
@@ -107,6 +108,7 @@ function childMain() {
   // The `spnego` catalog of one base locale, as the page's translator.
   function spnegoIn(lang) {
     const messages = require(ROOT_DIR + '/common/web_messages');
+    const i18n = require(ROOT_DIR + '/common/i18n');
     const flat = {};
     const own = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'common',
       'locales', 'spnego', lang + '.json'), 'utf8'));
@@ -115,9 +117,12 @@ function childMain() {
     });
     const catalogs = {};
     catalogs[lang] = flat;
+    // Direction is the tag's, from Intl, so an Arabic page is not drawn
+    // left to right in this double.
+    const direction = i18n.chainFor(lang).direction;
     return messages.WebTranslator.fromData({ catalogs: catalogs,
       negotiated: { locale: lang, chain: [lang], catalog: lang,
-                    direction: 'ltr', matched: true } });
+                    direction: direction, matched: true } });
   }
 
   (async function () {
@@ -150,7 +155,7 @@ function childMain() {
     const policyOk = function (r) {
       const csp = String(r.headers['content-security-policy'] || '');
       return /frame-ancestors 'none'/.test(csp) &&
-        /script-src 'self'(;|$)/.test(csp) && !/unsafe-inline/.test(csp);
+        /script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+(;|$)/.test(csp) && !/unsafe-inline/.test(csp);
     };
     config.setOverride('krb5.spnegoAuthentication', 'true');
 
@@ -159,7 +164,7 @@ function childMain() {
     let r = await get('/authn/spnego?authn=' + encodeURIComponent(idOf(at)));
     snaps.challenge = snapshot(r);
     let state = stateOf(r.text);
-    note(r.status === 401 &&
+    note(r.status === HttpStatus.UNAUTHORIZED &&
          /^Negotiate$/.test(String(r.headers['www-authenticate'])) &&
          /no-store/.test(String(r.headers['cache-control'])) &&
          /^text\/html/.test(String(r.headers['content-type'])) &&
@@ -184,7 +189,8 @@ function childMain() {
          JSON.stringify(state));
     r = await get('/authn/spnego');
     state = stateOf(r.text);
-    note(r.status === 401 && state && state.view.pending === null,
+    note(r.status === HttpStatus.UNAUTHORIZED && state && state.view
+      .pending === null,
          '1d. reached directly, nothing is pending', JSON.stringify(state));
 
     // --- 2. a refusal of a token stays server-drawn --------------------------
@@ -192,7 +198,7 @@ function childMain() {
       { authorization: 'Negotiate ' +
           Buffer.from('this is not a SPNEGO token').toString('base64') });
     snaps.refused = snapshot(r);
-    note(r.status === 401 &&
+    note(r.status === HttpStatus.UNAUTHORIZED &&
          /^Negotiate\b/.test(String(r.headers['www-authenticate'])) &&
          !isShell(r) && /<div class="warn" role="alert">/.test(r.text) &&
          /script-src 'none'/.test(String(
@@ -214,7 +220,8 @@ function childMain() {
       { authorization: 'Negotiate ' +
           Buffer.from('this is not a SPNEGO token').toString('base64'),
         'accept-language': 'fr' });
-    note(r.status === 401 && /<html lang="fr"/.test(r.text) &&
+    note(r.status === HttpStatus.UNAUTHORIZED && /<html lang="fr"/.test(r
+      .text) &&
          /Connexion Kerberos refusée/.test(r.text) &&
          /ni un jeton SPNEGO ni un jeton Kerberos/.test(r.text),
          '2b. and in French when the browser asks for French',
@@ -226,7 +233,8 @@ function childMain() {
     r = await get('/authn/spnego?authn=' + encodeURIComponent(idOf(at)));
     snaps.off = snapshot(r);
     state = stateOf(r.text);
-    note(r.status === 403 && r.headers['www-authenticate'] === undefined &&
+    note(r.status === HttpStatus.FORBIDDEN && r
+      .headers['www-authenticate'] === undefined &&
          /no-store/.test(String(r.headers['cache-control'])) &&
          /^text\/html/.test(String(r.headers['content-type'])) &&
          !(r.headers['set-cookie'] || []).length,
@@ -247,7 +255,7 @@ function childMain() {
     const realNegotiate = exchange.negotiate;
     const user = 'ss-kerb-' + String(Date.now()).slice(-6);
     exchange.negotiate = async function () {
-      return { ok: true, status: 200, code: 'accepted',
+      return { ok: true, status: HttpStatus.OK, code: 'accepted',
                wwwAuthenticate: 'Negotiate oRQwEqADCgEAoQsGCSqGSIb3EgECAg==',
                client: user + '@' + principals.REALM,
                ticketFlags: ['forwardable', 'pre-authent'],
@@ -261,7 +269,7 @@ function childMain() {
       'Chrome/140.0.0.0 Safari/537.36' });
     snaps.signedIn = snapshot(r);
     state = stateOf(r.text);
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          r.headers['www-authenticate'] ===
            'Negotiate oRQwEqADCgEAoQsGCSqGSIb3EgECAg==' &&
          /no-store/.test(String(r.headers['cache-control'])) &&
@@ -287,7 +295,8 @@ function childMain() {
                     'AppleWebKit/537.36 (KHTML, like Gecko) ' +
                     'Chrome/140.0.0.0 Safari/537.36' });
     snaps.returned = snapshot(r);
-    note(r.status === 303 && r.headers.location === '/ss/after?x=1' &&
+    note(r.status === HttpStatus.SEE_OTHER && r.headers
+      .location === '/ss/after?x=1' &&
          r.headers['www-authenticate'] ===
            'Negotiate oRQwEqADCgEAoQsGCSqGSIb3EgECAg==' && !isShell(r),
          '5. for a waiting request it is the 303 to returnTo, as it was',
@@ -304,7 +313,7 @@ function childMain() {
     exchange.negotiate = async function (req, opts) {
       saw = opts;
       const off = !!(opts && opts.mutualOff);
-      return { ok: true, status: 200, code: 'accepted',
+      return { ok: true, status: HttpStatus.OK, code: 'accepted',
                wwwAuthenticate: 'Negotiate oRQwEqADCgEAoQsGCSqGSIb3EgECAg==',
                client: user + '@' + principals.REALM,
                ticketFlags: ['forwardable', 'pre-authent'],
@@ -314,7 +323,7 @@ function childMain() {
     };
     r = await get('/authn/spnego?mutual=off');
     state = stateOf(r.text);
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          r.headers['www-authenticate'] ===
            'Negotiate oRQwEqADCgEAoQsGCSqGSIb3EgECAg==' &&
          saw && saw.mutualOff === true &&
@@ -334,7 +343,7 @@ function childMain() {
     r = await get('/authn/spnego?mutual=off',
                   { authorization: 'Negotiate dGVzdA==' });
     state = stateOf(r.text);
-    note(r.status === 403 && saw === null &&
+    note(r.status === HttpStatus.FORBIDDEN && saw === null &&
          r.headers['www-authenticate'] === undefined &&
          !(r.headers['set-cookie'] || []).some(function (c) {
            return /^sts_session=/.test(c);
@@ -380,9 +389,16 @@ function childMain() {
          '6d. the closed state says the ticket was not accepted',
          closedPage.slice(0, 300));
     // 6e (#896's review): both pages are in the page's language. Every
-    // base catalog: the heading, the sentence and the title are its own,
-    // no English sentence is left, and the principal is escaped.
-    ['es', 'fil', 'fr', 'sv', 'zh-Hans', 'zh-Hant'].forEach(function (lang) {
+    // base catalog but English (checked above): the heading, the sentence
+    // and the title are its own, no English sentence is left, and the
+    // principal is escaped. The list is catalogs.json, so a language
+    // added there is checked here.
+    const index = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'common',
+      'locales', 'catalogs.json'), 'utf8'));
+    index.catalogs.filter(function (c) {
+      return c.tag !== 'en' && !c.base;
+    }).forEach(function (c) {
+      const lang = c.tag;
       const own = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'common',
         'locales', 'spnego', lang + '.json'), 'utf8'));
       const tl = spnegoIn(lang);
@@ -556,7 +572,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       // THE OLD DEFAULT, SET EXPLICITLY (#751): part 5 holds the 303 to
       // returnTo with no account ticket on it, a browser with one session.
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',

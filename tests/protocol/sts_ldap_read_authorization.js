@@ -26,7 +26,7 @@
 // roster, a group the reader is in and one they are not, and an application.
 // The realms are left behind, as every job's throwaway realm is.
 //
-// A LOCAL JOB (tests/vendored/MANIFEST.js): this repository's own directory
+// A LOCAL JOB (tests/protocol/MANIFEST.js): this repository's own directory
 // and its own sockets. It needs LDAPS reachable — STS_LDAPS_URL where the
 // launcher sets it, otherwise the service's host on 636.
 // ---------------------------------------------------------------------------
@@ -35,6 +35,8 @@ const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
+const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -122,7 +124,7 @@ async function call(method, url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -305,14 +307,22 @@ async function setUp(realm, mode) {
   for (const who of [READER, OTHER, ADMIN]) {
     const made = await ok(api + "/users/create", {
       username: who, invent: false, credential: "password",
-      password: PASSWORD,
+      password: ownPassword.temporaryFor(PASSWORD),
       attributes: { cn: "LDR " + who, givenName: "LDR", sn: who,
                     mail: who + "@ldr.test", telephoneNumber: PHONE } },
       "created " + who + " in " + realm);
     dns[who] = String(made.dn);
+    // Temporary, then the person's own (#2160, `own_password.js`): an
+    // LDAP bind refuses a temporary password.
+    await ownPassword.ownPassword(realmBase(realm), who, PASSWORD,
+      function (one, value) {
+        return call("POST", api + "/users/set-password",
+                    { user: one, password: value });
+      });
   }
   const where = await call("GET", api + "/groups");
-  assert.ok(where.status === 200 && where.json && where.json.usersDn &&
+  assert.ok(where.status === HttpStatus.OK && where.json && where.json
+    .usersDn &&
             where.json.baseDn,
             "GET " + api + "/groups should name the containers: " +
             where.status + " " + where.text.slice(0, 300));

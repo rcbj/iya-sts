@@ -26,6 +26,16 @@
 // MIT's `kinit` refused the reply ("ASN.1 length doesn't match expected
 // value"); the module's reading is what it accepts. The reader takes both.
 //
+// POST-QUANTUM (draft-ietf-kitten-pkinit-pqc, editor's copy). kemInfo is
+// EXPLICIT [2] KEMRepInfo, so the padata value is A2 / 30 / 80 around the
+// CMS ContentInfo. KDCKEMInfo's fields are explicit. PkinitKEMSuppPubInfo
+// is implicit and is HKDF info only; it is not transmitted. supportedKDFs
+// is still KDFAlgorithmId for a Diffie-Hellman client. A KEM client sends
+// AlgorithmIdentifier with parameters absent; the reader accepts both, and
+// the writer emits that form only when kdfEncoding is
+// 'algorithm-identifier', so the Diffie-Hellman bytes do not move. The
+// content-type OID lives in common/crypto.js.
+//
 // A STATIC UTILITY CLASS (#50's rule for helpers): no state, no dependencies
 // but the codec and the logger. A LIBRARY (rule 3): it registers nothing and
 // is reachable from none of `krb5_kdc.js`, `krb5_service.js` and `spnego.js`
@@ -39,11 +49,12 @@ import fastCodec = require('./krb5_fast_codec');
 
 const log = helpers.log;
 
-// A decoded structure: plain objects of the vendored codec's shapes.
+// A decoded structure: plain objects of the codec's shapes.
 type Json = any;
 
-const OID_TAG = 0x06;
-const BIT_STRING_TAG = 0x03;
+import KerberosProperties = require('./properties');
+const OID_TAG = KerberosProperties.OID_TAG;
+const BIT_STRING_TAG = KerberosProperties.BIT_STRING_TAG;
 
 /**
  * The wire format of PKINIT (RFC 4556 with RFC 8070's freshness token, RFC
@@ -106,7 +117,7 @@ class Krb5PkinitCodec {
   static readonly KEY_USAGE_PA_PKINIT_KX = 44;
 
   // -------------------------------------------------------------------------
-  // PRIMITIVES the vendored codec lacks: an OBJECT IDENTIFIER and a BIT
+  // PRIMITIVES the codec lacks: an OBJECT IDENTIFIER and a BIT
   // STRING of whole octets.
   // -------------------------------------------------------------------------
   /**
@@ -307,7 +318,21 @@ class Krb5PkinitCodec {
   // (RFC 8636) }, and PKAuthenticator ::= SEQUENCE { cusec [0] INTEGER, ctime
   // [1] KerberosTime, nonce [2] INTEGER (0..4294967295), paChecksum [3] OCTET
   // STRING OPTIONAL, ..., freshnessToken [4] OCTET STRING OPTIONAL (RFC
-  // 8070) }. KDFAlgorithmId ::= SEQUENCE { kdf-id [0] OBJECT IDENTIFIER }.
+  // 8070), paChecksum2 [5] PAChecksum2 OPTIONAL (MS-PKCA) }. KDFAlgorithmId
+  // ::= SEQUENCE { kdf-id [0] OBJECT IDENTIFIER }. The editor's copy of
+  // draft-ietf-kitten-pkinit-pqc puts AlgorithmIdentifier in the same
+  // field for a KEM client (parameters absent). The two are told apart by
+  // the first child's tag.
+  //
+  // PAChecksum2 (#2125) is MS-PKCA section 2.2.3's: PAChecksum2 ::= SEQUENCE
+  // { checksum [0] OCTET STRING, algorithmIdentifier [1] AlgorithmIdentifier
+  // }, the KDC-REQ-BODY's digest under SHA-1, SHA-256, SHA-384 or SHA-512.
+  // The section gives the type but not the field's tag, saying only that it
+  // "follows the freshness token specified in [RFC8070] section 4", so it is
+  // the next tag, [5] — the number Heimdal's pkinit.asn1 gives it and the one
+  // Windows sends. AlgorithmIdentifier is RFC 5280 section 4.1.1.2's; the
+  // SHA-2 OIDs take absent parameters (RFC 5754 section 2), and a NULL is
+  // read and ignored, as RFC 5754 asks of a receiver.
   //
   // THE NONCE IS ECHOED AS IT WAS READ. MIT's client encodes it as a signed
   // 32-bit INTEGER, so a value with the top bit set arrives negative; the
@@ -318,7 +343,8 @@ class Krb5PkinitCodec {
    * Encodes an AuthPack, for a client (the suite's own).
    *
    * @param pack - `{ cusec, ctime, nonce, paChecksum, freshnessToken,
-   *   clientPublicValue, supportedKdfs, clientDhNonce }`
+   *   paChecksum2: { checksum, algorithm }, clientPublicValue,
+   *   supportedKdfs, clientDhNonce }`
    * @returns the DER
    */
   static encAuthPack(pack: Json): Uint8Array {
@@ -330,7 +356,10 @@ class Krb5PkinitCodec {
       pack.paChecksum
         ? { tag: 3, value: asn1.encOctetString(pack.paChecksum) } : null,
       pack.freshnessToken
-        ? { tag: 4, value: asn1.encOctetString(pack.freshnessToken) } : null
+        ? { tag: 4, value: asn1.encOctetString(pack.freshnessToken) } : null,
+      pack.paChecksum2
+        ? { tag: 5, value: Krb5PkinitCodec.encPaChecksum2(pack.paChecksum2) }
+        : null
     ].filter(Boolean));
     const fields: Json[] = [{ tag: 0, value: authenticator }];
     if (pack.clientPublicValue) {
@@ -340,8 +369,11 @@ class Krb5PkinitCodec {
       fields.push({ tag: 3, value: asn1.encOctetString(pack.clientDhNonce) });
     }
     if (pack.supportedKdfs) {
+      const encode = pack.kdfEncoding === 'algorithm-identifier'
+        ? Krb5PkinitCodec.encAlgorithmIdentifier
+        : Krb5PkinitCodec.encKdfAlgorithmId;
       fields.push({ tag: 4, value: asn1.encSequenceOf(
-        pack.supportedKdfs.map(Krb5PkinitCodec.encKdfAlgorithmId)) });
+        pack.supportedKdfs.map(encode)) });
     }
     log.debug('Leaving Krb5PkinitCodec.encAuthPack().');
     return asn1.encTaggedSequence(fields);
@@ -352,8 +384,9 @@ class Krb5PkinitCodec {
    *
    * @param bytes - the SignedData's eContent
    * @returns `{ cusec, ctime, nonce, paChecksum, freshnessToken,
-   *   clientPublicValue, supportedKdfs, clientDhNonce, supportedCmsTypes }`;
-   *   `supportedKdfs` is null when the field is absent
+   *   paChecksum2, clientPublicValue, supportedKdfs, clientDhNonce,
+   *   supportedCmsTypes }`; `supportedKdfs` and `paChecksum2` are null when
+   *   the field is absent, and `paChecksum2` is `{ checksum, algorithm }`
    * @throws Error when it does not decode
    */
   static readAuthPack(bytes: Uint8Array): Json {
@@ -368,14 +401,57 @@ class Krb5PkinitCodec {
       nonce: asn1.decInteger(fastCodec.required(a, 2, 'PKAuthenticator')),
       paChecksum: a[3] ? asn1.decOctetString(a[3]) : null,
       freshnessToken: a[4] ? asn1.decOctetString(a[4]) : null,
+      paChecksum2: a[5] ? Krb5PkinitCodec.readPaChecksum2(a[5]) : null,
       clientPublicValue: f[1] ? f[1].raw : null,
       supportedCmsTypes: f[2] ? asn1.decSequenceOf(f[2]).length : 0,
       clientDhNonce: f[3] ? asn1.decOctetString(f[3]) : null,
       supportedKdfs: f[4]
-        ? asn1.decSequenceOf(f[4]).map(Krb5PkinitCodec.readKdfAlgorithmId)
+        ? asn1.decSequenceOf(f[4]).map(Krb5PkinitCodec.readSupportedKdf)
         : null
     };
     log.debug('Leaving Krb5PkinitCodec.readAuthPack().');
+    return out;
+  }
+
+  /**
+   * Encodes MS-PKCA section 2.2.3's PAChecksum2.
+   *
+   * @param c - `{ checksum, algorithm }`, the digest and its OID, dotted
+   * @returns the DER
+   */
+  static encPaChecksum2(c: Json): Uint8Array {
+    log.debug('Entering Krb5PkinitCodec.encPaChecksum2().');
+    log.debug('Leaving Krb5PkinitCodec.encPaChecksum2().');
+    return asn1.encTaggedSequence([
+      { tag: 0, value: asn1.encOctetString(c.checksum) },
+      { tag: 1, value: asn1.encSequence([
+        Krb5PkinitCodec.encOid(c.algorithm)]) }]);
+  }
+
+  /**
+   * Decodes MS-PKCA section 2.2.3's PAChecksum2. The AlgorithmIdentifier's
+   * parameters are not returned: none of the four digests it names has any.
+   *
+   * @param t - the SEQUENCE's TLV
+   * @returns `{ checksum, algorithm }`, the OID dotted
+   * @throws Error when it does not decode
+   */
+  static readPaChecksum2(t: Json): Json {
+    log.debug('Entering Krb5PkinitCodec.readPaChecksum2().');
+    const f = fastCodec.fieldsOf(t, 'PAChecksum2');
+    const algorithmId = asn1.decSequenceOf(
+      fastCodec.required(f, 1, 'PAChecksum2'));
+    if (!algorithmId.length) {
+      log.debug('Leaving Krb5PkinitCodec.readPaChecksum2(). Empty.');
+      // error-code: none — a decoder; the caller refuses what does not decode
+      throw new Error('krb5-pkinit: PAChecksum2 has an empty ' +
+                      'AlgorithmIdentifier');
+    }
+    const out = {
+      checksum: asn1.decOctetString(fastCodec.required(f, 0, 'PAChecksum2')),
+      algorithm: Krb5PkinitCodec.decOid(algorithmId[0])
+    };
+    log.debug('Leaving Krb5PkinitCodec.readPaChecksum2().');
     return out;
   }
 
@@ -404,6 +480,49 @@ class Krb5PkinitCodec {
     const f = fastCodec.fieldsOf(t, 'KDFAlgorithmId');
     log.debug('Leaving Krb5PkinitCodec.readKdfAlgorithmId().');
     return Krb5PkinitCodec.decOid(fastCodec.required(f, 0, 'KDFAlgorithmId'));
+  }
+
+  /**
+   * Encodes an AlgorithmIdentifier with parameters absent.
+   *
+   * @param oid - the algorithm's OID
+   * @returns the DER
+   */
+  static encAlgorithmIdentifier(oid: string): Uint8Array {
+    log.debug('Entering Krb5PkinitCodec.encAlgorithmIdentifier().');
+    log.debug('Leaving Krb5PkinitCodec.encAlgorithmIdentifier().');
+    return asn1.encSequence([Krb5PkinitCodec.encOid(oid)]);
+  }
+
+  /**
+   * Decodes one supportedKDF. A context-tagged first child is RFC 8636's
+   * KDFAlgorithmId. A universal OBJECT IDENTIFIER is the editor's copy's
+   * AlgorithmIdentifier, parameters absent.
+   *
+   * @param t - the SEQUENCE's TLV
+   * @returns the KDF's OID
+   * @throws Error when it does not decode
+   */
+  static readSupportedKdf(t: Json): string {
+    log.debug('Entering Krb5PkinitCodec.readSupportedKdf().');
+    const kids = asn1.readChildren(t.value);
+    const first = kids[0];
+    if (first && (first.tag & 0xc0) === 0x80) {
+      const oid = Krb5PkinitCodec.readKdfAlgorithmId(t);
+      log.debug('Leaving Krb5PkinitCodec.readSupportedKdf(). ' +
+                'KDFAlgorithmId.');
+      return oid;
+    }
+    if (!first || first.tag !== OID_TAG) {
+      log.debug('Leaving Krb5PkinitCodec.readSupportedKdf(). Not an OID.');
+      // error-code: none — a decoder; the caller refuses what does not decode
+      throw new Error('krb5-pkinit: a supportedKDF is neither a ' +
+                      'KDFAlgorithmId nor an AlgorithmIdentifier');
+    }
+    const oid = Krb5PkinitCodec.decOid(first);
+    log.debug('Leaving Krb5PkinitCodec.readSupportedKdf(). ' +
+              'AlgorithmIdentifier.');
+    return oid;
   }
 
   // -------------------------------------------------------------------------
@@ -505,6 +624,123 @@ class Krb5PkinitCodec {
     };
     log.debug('Leaving Krb5PkinitCodec.readPaPkAsRep().');
     return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // draft-ietf-kitten-pkinit-pqc, editor's copy. KDCKEMInfo's tags are
+  // EXPLICIT. KEMRepInfo's kemSignedData is IMPLICIT, and kemInfo [2] wraps
+  // that SEQUENCE explicitly: A2 / 30 / 80. serverNonce is not written for
+  // pure ML-KEM. PkinitKEMSuppPubInfo is IMPLICIT and is not a padata
+  // value; it is the HKDF info.
+  // -------------------------------------------------------------------------
+  /**
+   * Encodes a KDCKEMInfo. serverNonce is absent.
+   *
+   * @param info - `{ algorithm, ciphertext, kdf, nonce }`; `nonce` is
+   *   echoed and may be the signed 32-bit value a client sent
+   * @returns the DER
+   */
+  static encKdcKemInfo(info: Json): Uint8Array {
+    log.debug('Entering Krb5PkinitCodec.encKdcKemInfo().');
+    log.debug('Leaving Krb5PkinitCodec.encKdcKemInfo().');
+    return asn1.encTaggedSequence([
+      { tag: 0, value: Krb5PkinitCodec.encAlgorithmIdentifier(
+        info.algorithm) },
+      { tag: 1, value: asn1.encOctetString(info.ciphertext) },
+      { tag: 2, value: Krb5PkinitCodec.encAlgorithmIdentifier(info.kdf) },
+      info.nonce === null || info.nonce === undefined ? null
+        : { tag: 3, value: asn1.encInteger(info.nonce) }
+    ]);
+  }
+
+  /**
+   * Decodes a KDCKEMInfo.
+   *
+   * @param bytes - the DER
+   * @returns `{ algorithm, ciphertext, kdf, nonce }`
+   * @throws Error when it does not decode
+   */
+  static readKdcKemInfo(bytes: Uint8Array): Json {
+    log.debug('Entering Krb5PkinitCodec.readKdcKemInfo().');
+    const f = fastCodec.fieldsOf(asn1.readTlv(bytes, 0), 'KDCKEMInfo');
+    const algorithm = asn1.readChildren(fastCodec.required(f, 0,
+      'KDCKEMInfo').value)[0];
+    const kdf = asn1.readChildren(fastCodec.required(f, 2,
+      'KDCKEMInfo').value)[0];
+    const out = {
+      algorithm: Krb5PkinitCodec.decOid(algorithm),
+      ciphertext: asn1.decOctetString(fastCodec.required(f, 1,
+                                                         'KDCKEMInfo')),
+      kdf: Krb5PkinitCodec.decOid(kdf),
+      nonce: f[3] ? asn1.decInteger(f[3]) : null
+    };
+    log.debug('Leaving Krb5PkinitCodec.readKdcKemInfo().');
+    return out;
+  }
+
+  /**
+   * Encodes a PA-PK-AS-REP carrying kemInfo, the CHOICE's [2] explicit.
+   *
+   * @param rep - `{ kemSignedData }`, the CMS ContentInfo
+   * @returns the DER
+   */
+  static encPaPkAsRepKem(rep: Json): Uint8Array {
+    log.debug('Entering Krb5PkinitCodec.encPaPkAsRepKem().');
+    log.debug('Leaving Krb5PkinitCodec.encPaPkAsRepKem().');
+    return asn1.encContext(2, fastCodec.implicitSequence([
+      fastCodec.iOctets(0, rep.kemSignedData)]));
+  }
+
+  /**
+   * Decodes a PA-PK-AS-REP's kemInfo.
+   *
+   * @param bytes - the padata value
+   * @returns `{ kemSignedData }`
+   * @throws Error when it does not decode
+   */
+  static readPaPkAsRepKem(bytes: Uint8Array): Json {
+    log.debug('Entering Krb5PkinitCodec.readPaPkAsRepKem().');
+    const outer = asn1.readTlv(bytes, 0);
+    if (outer.tag !== asn1.contextTag(2)) {
+      log.debug('Leaving Krb5PkinitCodec.readPaPkAsRepKem(). Not kemInfo.');
+      // error-code: none — a decoder; the caller refuses what does not decode
+      throw new Error('krb5-pkinit: PA-PK-AS-REP is not kemInfo');
+    }
+    const seq = asn1.readChildren(outer.value);
+    if (seq.length !== 1 || seq[0].tag !== asn1.TAG.SEQUENCE) {
+      log.debug('Leaving Krb5PkinitCodec.readPaPkAsRepKem(). Not explicit.');
+      // error-code: none — a decoder; the caller refuses what does not decode
+      throw new Error('krb5-pkinit: kemInfo is not an explicit KEMRepInfo');
+    }
+    const fields = asn1.readChildren(seq[0].value);
+    const signed = fields.filter(function (one: Json) {
+      return (one.tag & 0x1f) === 0;
+    })[0];
+    if (!signed || (signed.tag & 0xc0) !== 0x80) {
+      log.debug('Leaving Krb5PkinitCodec.readPaPkAsRepKem(). ' +
+                'No signed data.');
+      // error-code: none — a decoder; the caller refuses what does not decode
+      throw new Error('krb5-pkinit: KEMRepInfo has no kemSignedData');
+    }
+    log.debug('Leaving Krb5PkinitCodec.readPaPkAsRepKem().');
+    return { kemSignedData: signed.value };
+  }
+
+  /**
+   * Encodes PkinitKEMSuppPubInfo, the HKDF info. Not transmitted.
+   *
+   * @param opts - `etype`, `asReq` (the AS-REQ as received) and
+   *   `kemSignedData` (the CMS ContentInfo bytes only)
+   * @returns the DER
+   */
+  static encPkinitKemSuppPubInfo(opts: Json): Uint8Array {
+    log.debug('Entering Krb5PkinitCodec.encPkinitKemSuppPubInfo().');
+    log.debug('Leaving Krb5PkinitCodec.encPkinitKemSuppPubInfo().');
+    return fastCodec.implicitSequence([
+      fastCodec.iInt(0, opts.etype),
+      fastCodec.iOctets(1, opts.asReq),
+      fastCodec.iOctets(2, opts.kemSignedData)
+    ]);
   }
 
   // -------------------------------------------------------------------------

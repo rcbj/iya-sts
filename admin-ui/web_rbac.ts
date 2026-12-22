@@ -22,8 +22,6 @@
 import kit = require('./web_kit');
 import SettingsForms = require('./web_settings');
 
-type Json = any;
-
 /**
  * Draws `/admin/rbac` from the answer of `GET /admin-api/rbac`: who may use
  * this console, the grants of its two roles, the person chooser and the forms
@@ -65,18 +63,13 @@ class RbacPage {
 
     const rows = shown.map(function (row) {
       return '<tr><td>' + RbacPage.rbacMemberCell(t, row, knownKeys) +
-             RbacPage.rbacClaimedMark(t, row) +
         '</td><td>' + kit.esc(row.roleLabel) + '</td><td><a ' +
         'href="' + kit.esc('/admin/groups?group=' +
                             encodeURIComponent(row.dn)) + '"><code>' +
           kit.esc(row.dn) + '</code></a></td>' +
         '<td><code>' + kit.esc(row.attribute) + '</code>: <code>' + kit.esc(
             row.value) + '</code></td><td>' +
-          (row.kind === 'claimed'
-            ? '<span class="state-expired" title="' +
-              t.html('consoleRbac.body.claimedTitle') + '">' +
-              t.html('consoleRbac.body.notFromHere') + '</span>'
-            : mayWrite
+          (mayWrite
             ? '<form class="inline" method="post" action="/admin/rbac">' +
               '<input type="hidden" name="action" value="revoke">' +
               '<input type="hidden" name="username" value="' +
@@ -204,7 +197,7 @@ class RbacPage {
     const forms = mayWrite && info.available
       ? '<h2 id="grant" data-tab="grant">' +
         t.html('consoleRbac.body.grantHeading') +
-        '</h2>' + kit.note(t.html('consoleRbac.body.grantNote')) +
+        '</h2>' + kit.frame(kit.note(t.html('consoleRbac.body.grantNote')) +
         personPane + gapNotes +
         (picked
           ? '<form method="post" action="/admin/rbac" id="grant-picked">' +
@@ -234,7 +227,8 @@ class RbacPage {
                 'Directory, People first: a console role is granted only to ' +
                 'somebody in this realm\'s directory.</div>'
               : '')) +
-        '<h3>' + t.html('consoleRbac.body.typedHeading') + '</h3>' +
+        kit.frame('<h3>' + t.html('consoleRbac.body.typedHeading') +
+        '</h3>' +
         '<form method="post" action="/admin/rbac"><div class="formrow">' +
         '<input type="hidden" name="action" value="grant">' + carryBack +
         '<label for="typed">' + t.html('consoleRbac.body.name') +
@@ -247,7 +241,7 @@ class RbacPage {
         '<button type="submit" class="secondary">' +
         t.html('consoleRbac.body.grant') + '</button>' +
         '</div></form>' +
-        kit.note(t.html('consoleRbac.body.typedNote'))
+        kit.note(t.html('consoleRbac.body.typedNote'))))
       : (info.available && info.enforced && !mayWrite
           ? kit.note(t.html('consoleRbac.body.readOnlyNote'))
           : '');
@@ -265,9 +259,15 @@ class RbacPage {
     }).join('');
     // WHO HOLDS A ROLE IS A TAB (2026-10-12), headed by the page's own
     // name; the status, the tiles and the notes are Metadata.
+    // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): each tab's
+    // heading stays at the top level, its content one frame; the roles
+    // follow the tabs and `metadataFrame()` keeps them on Metadata.
     const inner = noDirectory + status + tiles +
       '<h2 data-tab="holders">' + t.html('console.nav.rbac') + '</h2>' +
-      '<form method="get" action="/admin/rbac"><div class="formrow">' +
+      // The fragment is the holders tab. A GET with none reloads onto
+      // Metadata, and the filtered table stays on this panel.
+      kit.frame('<form method="get" action="/admin/rbac#rbac-tab-holders">' +
+      '<div class="formrow">' +
       personCarry +
       '<label for="q">' + t.html('consoleRbac.body.person') + '</label>' +
       '<input type="text" id="q" name="q" value="' + kit.esc(wantedText) +
@@ -287,7 +287,8 @@ class RbacPage {
       '</select><button ' +
       'type="submit">' + t.html('consoleRbac.body.filter') + '</button>' +
       (wantedText || wantedRole
-        ? ' <a href="/admin/rbac">' + t.html('consoleRbac.body.clear') +
+        ? ' <a href="/admin/rbac#rbac-tab-holders">' +
+          t.html('consoleRbac.body.clear') +
           '</a>'
         : '') +
       '</div></form>' +
@@ -303,11 +304,8 @@ class RbacPage {
           : t.html('consoleRbac.body.nobodyHolds') +
             (info.openToAnyone ? t.html('consoleRbac.body.whyOpen') : '')) +
         '</td></tr>') +
-      '</table>' + nav.foot +
-      (info.roles.some(function (r) { return r.claimedCount; })
-        ? kit.note(t.html('consoleRbac.body.claimedNote'))
-        : '') + forms +
-      '<h2>' + t.html('consoleRbac.body.rolesHeading') +
+      '</table>' + nav.foot) + forms +
+      kit.metadataFrame('<h2>' + t.html('consoleRbac.body.rolesHeading') +
       '</h2><table><tr><th>' + t.html('consoleRbac.body.thRole') +
       '</th><th>' + t.html('consoleRbac.body.thGroup') + '</th><th>' +
       t.html('consoleRbac.body.thAllows') + '</th><th class="num">' +
@@ -321,17 +319,11 @@ class RbacPage {
             '</td><td>' +
             kit.esc(role.what) +
           '</td><td ' +
-          'class="num">' + role.memberCount +
-          (role.claimedCount
-            ? ' <span class="state-expired" title="' +
-              t.html('consoleRbac.body.claimedCountTitle',
-                     { count: role.claimedCount }) + '">(' +
-              role.claimedCount + ')</span>'
-            : '') + '</td></tr>';
+          'class="num">' + role.memberCount + '</td></tr>';
       }).join('') + '</table>' +
       kit.note(t.html('consoleRbac.body.writeImpliesRead', {
         write: info.roles[1] ? info.roles[1].cn : '',
-        read: info.roles[0] ? info.roles[0].cn : '' })) +
+        read: info.roles[0] ? info.roles[0].cn : '' }))) +
       // THE FOUR SETTINGS THEMSELVES, AND NOT A TABLE OF READINGS BESIDE THEM.
       // This page carried its own four-row table saying what each one was set
       // to and what it did, above a link to /admin/config; the descriptions in
@@ -376,29 +368,6 @@ class RbacPage {
     return name + ' <span class="state-none" title="' +
            t.html('consoleRbac.rbacMemberCell.neverHereTitle') + '">' +
            t.html('consoleRbac.rbacMemberCell.neverHere') + '</span>';
-  }
-
-  // The mark on a row whose membership is on the PERSON'S entry rather than in
-  // the group. It really grants the role — `groupsOfUser()` reads both
-  // directions, so admin_rbac.js merges these in — which is why it is on this
-  // list at all; and it cannot be taken away from here, so the row says that
-  // too rather than offering a button that would report success and change
-  // nothing.
-  /**
-   * Draws the mark on a grant held through the person's own memberOf rather
-   * than the group's member list.
-   *
-   * @param t - the page's translator
-   * @param row - the grant row
-   * @returns the "via their own memberOf" mark as HTML, or an empty string
-   */
-  static rbacClaimedMark(t, row) {
-    if (row.kind !== 'claimed') {
-      return '';
-    }
-    return ' <span class="state-expired" title="' +
-           t.html('consoleRbac.rbacClaimedMark.title') + '">' +
-           t.html('consoleRbac.rbacClaimedMark.mark') + '</span>';
   }
 
   /**

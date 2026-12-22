@@ -43,12 +43,14 @@
 
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password");
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const outboundCa = require("./outbound_test_ca.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -72,6 +74,17 @@ var base = String(process.env.OID4VCI_ISSUER_URL ||
                   stsUrl.replace(/\/sts\/?$/, "")).replace(/\/+$/, "");
 const DB_URL = String(process.env.STS_TEST_ATTRIBUTE_DB_URL || "");
 const MYSQL_URL = String(process.env.STS_TEST_ATTRIBUTE_MYSQL_URL || "");
+// THE STACK'S POSTGRES CERTIFICATE, which its generate-tls.sh shares in
+// `sts-db-ca` and the runner container mounts for sts_persistence_postgres.js
+// (a file, or a directory of `.crt`/`.pem` files): the anchor this job's own
+// PostgreSQL connections verify against, chain and host name. Without it the
+// PostgreSQL half is skipped, saying why, never dialled unverified.
+const PG_CA = String(process.env.STS_TEST_PERSISTENCE_DB_CA || "");
+// THE STACK'S MARIADB CERTIFICATE (2026-11-20), which the `mariadb-tls`
+// one-shot copies, without its key, into `sts-mariadb-ca` for the runner:
+// the anchor this job's own MariaDB connections verify against, chain and
+// host name. Without it the MariaDB half is skipped, saying why.
+const MY_CA = String(process.env.STS_TEST_ATTRIBUTE_MYSQL_CA || "");
 const STAMP = names.runStamp();
 const SAFE = STAMP.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20);
 const REALM = ("attrsrc-" + SAFE).slice(0, 31);
@@ -144,7 +157,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -211,7 +224,7 @@ async function authorize(b, state) {
     code_challenge: nodeCrypto.createHash("sha256").update(verifier)
       .digest("base64url"), code_challenge_method: "S256" };
   let r = await b.go("GET", R + "/oauth2/authorize?" + form(params));
-  if ((r.status === 302 || r.status === 303) &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
       /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location)) {
     // THE SCREEN OVER `/authn-api` (#571), with this browser's jar and
     // User-Agent; the answer is read as the form's 303 was.
@@ -246,7 +259,7 @@ async function redeem(r) {
     body: form({ grant_type: "authorization_code", code: code,
                  redirect_uri: REDIRECT, client_id: CLIENT,
                  client_secret: SECRET, code_verifier: r.verifier }) });
-  assert.strictEqual(token.status, 200, token.raw.slice(0, 300));
+  assert.strictEqual(token.status, HttpStatus.OK, token.raw.slice(0, 300));
   log.debug("Leaving redeem().");
   return decode(token.body.access_token);
 }
@@ -284,6 +297,25 @@ function sqlText(value) {
   return "'" + String(value) + "'";
 }
 
+// The PEM of PG_CA: the file, or every `.crt`/`.pem` in the directory
+// (sts_persistence_postgres.js's caPem()).
+function pgCaPem() {
+  log.debug("Entering pgCaPem().");
+  const stat = fs.statSync(PG_CA);
+  const files = stat.isDirectory()
+    ? fs.readdirSync(PG_CA).filter(function (name) {
+      return /\.(crt|pem)$/.test(name);
+    }).map(function (name) {
+      return path.join(PG_CA, name);
+    })
+    : [PG_CA];
+  const pem = files.map(function (file) {
+    return fs.readFileSync(file, "utf8");
+  }).join("\n");
+  log.debug("Leaving pgCaPem(). " + files.length + " file(s).");
+  return pem;
+}
+
 function pgClient(urlText, database) {
   log.debug("Entering pgClient(). " + (database || "(the URL's)"));
   const knexStore = require("../../persistence/knex_store");
@@ -291,12 +323,13 @@ function pgClient(urlText, database) {
   if (database) {
     url.pathname = "/" + database;
   }
-  // Encrypted, and deliberately NOT verified: this is the job setting up,
-  // and the certificate it reads off this handshake is the one the SERVICE
-  // is then made to verify against.
+  // Encrypted AND VERIFIED (2026-11-20; unverified until then) against the
+  // certificate the stack's postgres shares (PG_CA): the job is setting up,
+  // and the certificate it then reads off this handshake — the one the
+  // SERVICE is made to verify against — is one this client verified first.
   log.debug("Leaving pgClient().");
   return knexStore.openConnection({ connectionString: url.toString(),
-                                    ssl: { rejectUnauthorized: false } });
+    ssl: { ca: pgCaPem(), servername: url.hostname } });
 }
 
 async function mysqlAdmin(spec, database) {
@@ -323,7 +356,11 @@ async function mysqlAdmin(spec, database) {
     user: decodeURIComponent(url.username),
     password: decodeURIComponent(url.password),
     database: named || undefined,
-    ssl: { rejectUnauthorized: false }
+    // Encrypted AND VERIFIED (2026-11-20; unverified until then) against
+    // the certificate the `mariadb-tls` one-shot published (MY_CA), chain
+    // and host name. The certificate read off this handshake is then the
+    // one the SERVICE is made to verify against (4.).
+    ssl: { ca: fs.readFileSync(MY_CA, "utf8"), servername: url.hostname }
   });
   log.debug("Leaving mysqlAdmin().");
   return conn;
@@ -547,7 +584,7 @@ async function exerciseSource(spec, pem) {
                                 { id: spec.sourceId, username: ALICE });
   check("1. " + tag + ": test-source connects over verified TLS with the " +
         "password from the file, and reads the row", function () {
-    assert.strictEqual(tested.status, 200, tested.raw.slice(0, 400));
+    assert.strictEqual(tested.status, HttpStatus.OK, tested.raw.slice(0, 400));
     assert.ok(tested.body.found &&
               tested.body.row.cost_center[0] === "CC-42",
               JSON.stringify(tested.body));
@@ -590,7 +627,7 @@ async function exerciseSource(spec, pem) {
     })[0];
   check("3. " + tag + ": refresh-person writes the new value, and the " +
         "claims preview carries it", function () {
-    assert.ok(refreshed.status === 200 && refreshed.body.ok,
+    assert.ok(refreshed.status === HttpStatus.OK && refreshed.body.ok,
               refreshed.raw.slice(0, 400));
     assert.ok(row && row.value === "CC-43", JSON.stringify(row));
   });
@@ -604,7 +641,8 @@ async function exerciseSource(spec, pem) {
                                  { id: spec.sourceId, username: ALICE });
   check("4. " + tag + ": the connection is refused: the certificate is " +
         "verified against the source's chain alone", function () {
-    assert.strictEqual(refused.status, 400, refused.raw.slice(0, 400));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.raw
+      .slice(0, 400));
     assert.ok(/certificate|self.signed|verify/i.test(
                 (refused.body.errors || []).join(" ")),
               JSON.stringify(refused.body));
@@ -645,13 +683,23 @@ async function runSource(spec) {
 function dialectsOf(shared) {
   log.debug("Entering dialectsOf().");
   const specs = [];
-  if (DB_URL) {
+  if (DB_URL && !PG_CA) {
+    log.info("PostgreSQL half skipped: STS_TEST_PERSISTENCE_DB_CA does not " +
+             "name the stack's postgres certificate, and this job never " +
+             "dials it unverified.");
+  }
+  if (DB_URL && PG_CA) {
     specs.push({ dialect: "postgres", label: "PostgreSQL", sourceId: "hr",
       state: "pg", url: DB_URL, port: 5432, database: PG_DATABASE,
       reader: PG_READER, readerPassword: PG_PASSWORD,
       passwordFile: path.join(shared.dir, "attrsrc-" + SAFE + ".pw") });
   }
-  if (MYSQL_URL) {
+  if (MYSQL_URL && !MY_CA) {
+    log.info("MariaDB half skipped: STS_TEST_ATTRIBUTE_MYSQL_CA does not " +
+             "name the stack's MariaDB certificate, and this job never " +
+             "dials it unverified.");
+  }
+  if (MYSQL_URL && MY_CA) {
     specs.push({ dialect: "mysql", label: "MariaDB", sourceId: "hr-mysql",
       state: "my", url: MYSQL_URL, port: 3306, database: MY_DATABASE,
       reader: MY_READER, readerPassword: MY_PASSWORD,
@@ -699,12 +747,18 @@ async function test() {
              { client: CLIENT, scope: one }, "consented " + one);
   }
   // The realm's attribute policy (#396) requires givenName, sn and mail of
-  // every person in product mode.
+  // every person in product mode. Temporary, then the person's own
+  // (#2160, `own_password.js`): the sign-ins below use PASSWORD.
   await ok(realmApi + "/users/create", { username: ALICE, invent: false,
-    credential: "password", password: PASSWORD,
+    credential: "password", password: ownPassword.temporaryFor(PASSWORD),
     attributes: { cn: "Attr " + ALICE, givenName: "Attr", sn: "Source",
                   mail: ALICE + "@attr-source.test" } },
     "created " + ALICE);
+  await ownPassword.ownPassword(realmBase, ALICE, PASSWORD,
+    function (who, value) {
+      return postJson(realmApi + "/users/set-password",
+                      { user: who, password: value });
+    });
   await ok(realmApi + "/claims/add-attribute-claim", { set: "access_token",
     name: "cost_center", attribute: "costCenter" },
     "added the cost_center attribute claim");

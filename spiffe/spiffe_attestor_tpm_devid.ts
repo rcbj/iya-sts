@@ -20,9 +20,12 @@
 //      must be the EK public area's; the EK certificate must chain to
 //      `spiffe.tpmEndorsementCaBundle` (a critical subjectAltName is not a
 //      reason to refuse it — EK certificates carry one, in directoryName
-//      form); and `CertifiedDevID` — a TPM2_Certify of the DevID key by
-//      the AK — must be signed by the AK and must name the DevID public
-//      area. That proves the DevID key and the AK are in ONE TPM.
+//      form); the AK must be an attestation key (sign, restricted,
+//      fixedTPM, fixedParent); `CertifiedDevID` — a TPM2_Certify of the
+//      DevID key by the AK — must be signed by the AK and must name the
+//      DevID public area; and that public area's key must be the DevID
+//      certificate's. That proves the certificate's key and the AK are in
+//      ONE TPM.
 //   4. THE CHALLENGE, two in one: 32 random bytes the DevID key must sign
 //      (RSA PKCS#1 v1.5 or ECDSA, over SHA-256), and a credential only the
 //      TPM holding the EK can activate for this AK
@@ -48,13 +51,15 @@ import CertificateTrust = require('../common/certificate_trust');
 import pki = require('../common/pki');
 import stsCrypto = require('../common/crypto');
 import tpm = require('./spiffe_tpm');
+import truststores = require('../common/truststores');
 
 type NodeAttestationContext =
   import('../types/spiffe-attestation').NodeAttestationContext;
 type NodeAttestationResult =
   import('../types/spiffe-attestation').NodeAttestationResult;
 
-const DEVID_NONCE_LENGTH = 32;
+import SpiffeProperties = require('./properties');
+const DEVID_NONCE_LENGTH = SpiffeProperties.DEVID_NONCE_LENGTH;
 
 interface TpmDevidDeps {
   log: typeof log;
@@ -198,16 +203,17 @@ class TpmDevidAttestor {
    */
   async attest(context: NodeAttestationContext):
       Promise<NodeAttestationResult> {
-    const { log, config, spiffeId, rpc, pki, stsCrypto,
+    const { log, spiffeId, rpc, pki, stsCrypto,
             tpm } = this.deps;
     const self = this;
     log.debug("Entering TpmDevidAttestor.attest().");
     const call = context.call;
     const status = rpc.status;
-    const devidRoots = pki.certificateBundle(String(
-      config.value('spiffe.tpmDevidCaBundle') || '')).certificates;
-    const ekRoots = pki.certificateBundle(String(
-      config.value('spiffe.tpmEndorsementCaBundle') || '')).certificates;
+    const devidRoots = pki.certificateBundle(truststores
+      .configuredPems('spiffe-attestation-tpm-devid').join('\n'))
+      .certificates;
+    const ekRoots = pki.certificateBundle(truststores
+      .configuredPems('spiffe-attestation-tpm-ek').join('\n')).certificates;
     if (!CertificateTrust.anchorsAvailable('spiffe-attestation', devidRoots) ||
         !CertificateTrust.anchorsAvailable('spiffe-attestation', ekRoots)) {
       log.debug("Leaving TpmDevidAttestor.attest(). Not configured.");
@@ -285,8 +291,8 @@ class TpmDevidAttestor {
     // The EK certificate's key IS the EK.
     let ekMatches = false;
     try {
-      const fromCert: any = ekCert.x509.publicKey.export({ format: 'jwk' });
-      const fromTpm: any = tpm.keyOf(ekPub).export({ format: 'jwk' });
+      const fromCert: any = stsCrypto.exportJwk(ekCert.x509.publicKey);
+      const fromTpm: any = stsCrypto.exportJwk(tpm.keyOf(ekPub));
       ekMatches = fromCert.kty === 'RSA' && fromTpm.kty === 'RSA' &&
                   fromCert.n === fromTpm.n && fromCert.e === fromTpm.e;
     } catch (e) {
@@ -310,6 +316,16 @@ class TpmDevidAttestor {
         'cannot verify EK signature: endorsement certificate verification ' +
         'failed: ' + ekPath.reason);
     }
+    // The AK is an attestation key: sign, restricted, fixedTPM and
+    // fixedParent. A restricted key signs only structures the TPM itself
+    // made, and a fixed one never left the TPM, so its certification below
+    // is the TPM's word and not the agent's.
+    const akProblem = tpm.attestationKeyProblem(akPub);
+    if (akProblem) {
+      log.debug("Leaving TpmDevidAttestor.attest(). Not an AK.");
+      throw this.refuse(call, 'STS-SPIFFE-0158', status.INVALID_ARGUMENT,
+        'cannot verify that DevID is in the same TPM than AK: ' + akProblem);
+    }
     // The AK certified the DevID key.
     const certified = this.bytesOf(data.CertifiedDevID);
     const signatureProblem = await tpm.checkSignature(akPub, certified,
@@ -332,6 +348,30 @@ class TpmDevidAttestor {
       throw this.refuse(call, 'STS-SPIFFE-0097', status.INVALID_ARGUMENT,
         'cannot verify that DevID is in the same TPM than AK: ' +
         certifyProblem);
+    }
+    // The DevID public area the AK certified IS the DevID certificate's key.
+    // The certification names `DevIDPub`, and the challenge below is checked
+    // against the certificate's key, so without this the two proofs could be
+    // about two different keys; SPIRE's `verifyDevIDResidency()` ties them
+    // the same way, before any challenge is sent.
+    let devidBound = false;
+    try {
+      const fromCert: any = stsCrypto.exportJwk(devidLeaf.x509.publicKey);
+      const fromTpm: any = stsCrypto.exportJwk(tpm.keyOf(devidPub));
+      devidBound = fromCert.kty === fromTpm.kty &&
+        (fromCert.kty === 'RSA'
+          ? fromCert.n === fromTpm.n && fromCert.e === fromTpm.e
+          : fromCert.kty === 'EC' && fromCert.crv === fromTpm.crv &&
+            fromCert.x === fromTpm.x && fromCert.y === fromTpm.y);
+    } catch (e) {
+      log.debug("Caught in TpmDevidAttestor.attest(): " +
+                ((e && e.message) || e));
+    }
+    if (!devidBound) {
+      log.debug("Leaving TpmDevidAttestor.attest(). DevID key mismatch.");
+      throw this.refuse(call, 'STS-SPIFFE-0157', status.INVALID_ARGUMENT,
+        'public key in DevID certificate differs from the DevID key ' +
+        'public blob');
     }
     // 4. THE CHALLENGES.
     const devidNonce = stsCrypto.randomBytes(DEVID_NONCE_LENGTH);

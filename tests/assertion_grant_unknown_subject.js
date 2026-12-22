@@ -35,6 +35,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'assertion_grant_unknown_subject',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -66,7 +67,7 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(text);
-          } catch (e) {
+          } catch {
             // Not JSON; the finding reports the text.
             json = null;
           }
@@ -101,15 +102,16 @@ function childMain() {
     const SAML_ISS = 'urn:test:ug-saml-' + stamp;
     const KNOWN = 'ug-known-' + stamp;
 
-    // The RFC 7523 key: the application's own, in its JWKS.
+    // The RFC 7523 key: the application's own, in its JWKS. 3072 bits:
+    // product holds a peer RSA key to keys.peerRsaMinBits (#2479).
     const pair = nodeCrypto.generateKeyPairSync('rsa',
-                                                { modulusLength: 2048 });
+                                                { modulusLength: 3072 });
     const jwk = Object.assign(pair.publicKey.export({ format: 'jwk' }),
                               { kid: 'ug-' + stamp, alg: 'RS256',
                                 use: 'sig' });
     // The RFC 7522 certificate: self-signed, pinned on the application.
     const samlCert = stsCrypto.selfSignedRsaCertificate({
-      commonName: 'ug saml issuer ' + stamp });
+      commonName: 'ug saml issuer ' + stamp, bits: 3072 });
 
     applications.createApplication({ identifier: 'ug-client-' + stamp,
       protocols: ['oauth2'],
@@ -153,7 +155,7 @@ function childMain() {
       for (const g of GRANTS) {
         const ok = await post(port, { grant_type: g.type,
                                       assertion: g.build(KNOWN) });
-        note(ok.status === 200 && ok.json && ok.json.access_token,
+        note(ok.status === HttpStatus.OK && ok.json && ok.json.access_token,
              '1. PRODUCT, ' + g.name + ': an assertion naming a person the ' +
              'directory holds is issued a token (the control)',
              ok.status + ' ' + ok.text.slice(0, 200));
@@ -170,7 +172,7 @@ function childMain() {
         const rowsBefore = coded();
         const refused = await post(port, { grant_type: g.type,
                                            assertion: g.build(nobody) });
-        note(refused.status === 400 && refused.json &&
+        note(refused.status === HttpStatus.BAD_REQUEST && refused.json &&
              refused.json.error === 'invalid_grant' &&
              /no directory entry/i.test(String(
                refused.json.error_description)),
@@ -211,7 +213,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   UG_ROOT: ROOT, UG_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

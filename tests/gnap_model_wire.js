@@ -45,6 +45,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'gnap_model_wire',
   level: process.env.LOG_LEVEL || 'info' });
+const wireRandom = require('./protocol/wire_random.js');
 
 const ROOT = path.join(__dirname, '..');
 const SNAPSHOT = path.join(__dirname, 'gnap_model_wire.snapshot.json');
@@ -77,7 +78,8 @@ function childMain() {
     if (/json/.test(String(type || '')) && text) {
       try {
         return JSON.parse(text);
-      } catch (e) {
+      } catch {
+        // Not JSON: the fallback below is what is read.
         return { unparsed: text };
       }
     }
@@ -571,6 +573,11 @@ function normalise(record) {
   // only where it names a GNAP error (a short word); a user code is
   // replaced below by its shape.
   const PATTERNS = [
+    // A PAGE'S SCRIPTS BY HASH AND NONCE (#2402): the nonce differs per
+    // response and the hash per build; tests/script_integrity.js checks
+    // both, so here each is a placeholder.
+    ['scripts', /'nonce-[A-Za-z0-9_-]+'( 'sha384-[A-Za-z0-9+/=]+')+/g],
+    ['sri', /integrity=\\"sha384-[A-Za-z0-9+/=]+\\" nonce=\\"[A-Za-z0-9_-]+\\"/g],
     // THE PAGE FOOTER (2026-11-14), on every shell and error page: its
     // version and build line differ per build, and what it holds is
     // `tests/page_footer.js`'s to check, so here it is one placeholder.
@@ -624,10 +631,13 @@ function capture() {
       clean[key] = process.env[key];
     }
   });
+  // THE OLD DEFAULT, SET EXPLICITLY (#2491): transactions.enforce is on
+  // in product, which this child runs; it drives marked operations bare.
   const result = childProcess.spawnSync(process.execPath,
     ['-e', '(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
-                         { LOG_LEVEL: 'fatal', GW_ROOT: ROOT, GW_OUT: out }),
+                         { STS_TRANSACTIONS_ENFORCE: 'warn',
+                           LOG_LEVEL: 'fatal', GW_ROOT: ROOT, GW_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT
     });
   let record = null;
@@ -651,6 +661,14 @@ function firstDifference(a, b, where) {
     log.debug("Leaving firstDifference(). Equal.");
     return null;
   }
+  // A RECORDED `<random>` ACCEPTS ANY RANDOM VALUE IN ITS PLACE (#2654):
+  // a value the `random` pattern missed this run is not a difference.
+  if (wireRandom.matches(a, b)) {
+    log.info("A recorded <random> at " + where + " held a value the " +
+             "`random` pattern did not mask; it wants a name in normalise().");
+    log.debug("Leaving firstDifference(). A recorded random value.");
+    return null;
+  }
   if (a && b && typeof a === 'object' && typeof b === 'object') {
     const keys = Array.from(new Set(Object.keys(a).concat(Object.keys(b))));
     for (let i = 0; i < keys.length; i++) {
@@ -661,10 +679,18 @@ function firstDifference(a, b, where) {
         return inner;
       }
     }
+    // Every member matched, some through a recorded `<random>`: equal,
+    // unless the members are in another order, which is still reported.
+    if (JSON.stringify(Object.keys(a)) === JSON.stringify(Object.keys(b))) {
+      log.debug("Leaving firstDifference(). Equal member by member.");
+      return null;
+    }
   }
   log.debug("Leaving firstDifference().");
-  return where + ': ' + JSON.stringify(b).slice(0, 300) + ' where ' +
-    JSON.stringify(a).slice(0, 300) + ' was recorded';
+  // `String()`: a member on one side only is `undefined` on the other,
+  // which `JSON.stringify()` answers with no string at all.
+  return where + ': ' + String(JSON.stringify(b)).slice(0, 300) +
+    ' where ' + String(JSON.stringify(a)).slice(0, 300) + ' was recorded';
 }
 
 function run(t) {

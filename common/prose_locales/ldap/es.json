@@ -544,8 +544,8 @@
     "text": "TRUE si este cliente exige `iss` y `sid` en la notificación anterior — el frontchannel_logout_session_required de Front-Channel Logout 1.0 sección 2. Importa porque una RP con varias sesiones en un navegador no puede saber cuál terminó sin el sid, y RFC 7591 sección 2 hace que un booleano omitido sea FALSE y no desconocido — así que un valor ausente aquí significa que el cliente no lo pidió, que es un hecho distinto de que el cliente no se haya registrado."
   },
   "applications.schema.attributes.oauthBackchannelLogoutUri.what": {
-    "en": "3b143ba0baa349f2",
-    "text": "DÓNDE ENVÍA ESTE SERVICIO CON POST UN LOGOUT TOKEN CUANDO EL USUARIO CIERRA SESIÓN — el backchannel_logout_uri de OpenID Connect Back-Channel Logout 1.0 sección 2.2. Cada cierre de una sesión en la que se emitió a este cliente una respuesta de autorización envía uno, de servidor a servidor, después de que el cierre de sesión haya respondido, bajo la política saliente (https con el certificado verificado; ninguna dirección interna en modo producto). De VALOR ÚNICO, como el URI de canal frontal: la especificación define uno por cliente. https sin fragmento; http solo para un cliente confidencial y solo donde la política saliente envía por http (federation.outboundAllowHttp, modo de desarrollo; sección 2.2, #123)."
+    "en": "55bd9f6c08cda10e",
+    "text": "DÓNDE ENVÍA ESTE SERVICIO CON POST UN LOGOUT TOKEN CUANDO EL USUARIO CIERRA SESIÓN — el backchannel_logout_uri de OpenID Connect Back-Channel Logout 1.0 sección 2.2. Cada cierre de una sesión en la que se emitió a este cliente una respuesta de autorización envía uno, de servidor a servidor, después de que el cierre de sesión haya respondido, bajo la política saliente (https con el certificado verificado; una dirección privada marcada y fijada en modo producto cuando security.outboundAllowedHosts la admite, y una IP pública literal o una dirección de metadatos de nube rechazada). De VALOR ÚNICO, como el URI de canal frontal: la especificación define uno por cliente. https sin fragmento; http solo para un cliente confidencial y solo donde la política saliente envía por http (federation.outboundAllowHttp, modo de desarrollo; sección 2.2, #123)."
   },
   "applications.schema.attributes.oauthBackchannelLogoutSessionRequired.what": {
     "en": "ceb948059d9c1807",
@@ -558,6 +558,10 @@
   "applications.schema.attributes.oauthResponseType.what": {
     "en": "6be9c178253c7d2c",
     "text": "Los valores de response_type que puede pedir este cliente — el response_types de RFC 7591 sección 2, de un registro o escrito por un administrador, cada valor un tipo de respuesta (\"code\", \"code id_token\"). El endpoint de autorización rechaza cualquier otro (unauthorized_client), en todos los modos; una lista vacía no restringe nada. Lo que el cliente ha pedido realmente es oauthResponseTypeObserved."
+  },
+  "applications.schema.attributes.oauthResponseMode.what": {
+    "en": "2fd53ea6eede875c",
+    "text": "Los valores de response_mode que este cliente puede pedir — query, fragment, form_post y los jwt, query.jwt, fragment.jwt y form_post.jwt de JARM. Un cliente registrado, sembrado o creado con tipos de respuesta recibe los modos que estos necesitan: su modo predeterminado (query para code y none, fragment para el resto), form_post y el modo JARM de cada uno con jwt; un administrador puede cambiar la lista. El punto final de autorización rechaza cualquier otro (unauthorized_client), y una solicitud que no nombra ninguno se sujeta al modo predeterminado de su tipo de respuesta, en todos los modos; una lista vacía, que conserva todo cliente almacenado antes de esa derivación, queda limitada en modo de producción a los modos que derivan sus tipos de respuesta (code si no declara ninguno) salvo que oauth2.emptyResponseModesMeanAny esté activado, y si no, no restringe nada más allá del response_modes_supported del servidor."
   },
   "applications.schema.attributes.oauthAllowedTokenResponseTypes.what": {
     "en": "6cd0b6407f668091",
@@ -576,8 +580,8 @@
     "text": "Ámbitos que esta aplicación ha PEDIDO, acumulados a medida que los pide. AVISTADOS, nunca declarados: nada se permite ni se rechaza por ellos. Lo que se le puede emitir a la aplicación es oauthAllowedScope."
   },
   "applications.schema.attributes.oauthAllowedScope.what": {
-    "en": "2efedb4db176c20e",
-    "text": "LOS SCOPES QUE PUEDEN EMITIRSE A ESTE CLIENTE — el `scope` de RFC 7591 sección 2, \"la lista que el cliente puede usar al solicitar tokens de acceso\". Un token de scope por valor. Tres clases de scope lo leen de forma distinta.\n\n**Los scopes protegidos propios de este servicio** — admin:read y admin:write (/admin-api), report:use y report:admin (/report-api), los scopes de SCIM (scim.scopeRead, scim.scopeWrite), los scopes de Shared Signals (ssf.authScopeRead, ssf.authScopeWrite y siempre ssf.read y ssf.manage) y el permiso del depurador — se emiten SOLO a un cliente que los enumera, EN AMBOS MODOS. Para Shared Signals, escribir incluye leer: enumerar un scope de escritura autoriza también el de lectura, y enumerar solo uno de lectura no autoriza uno de escritura. El servidor de recursos que hay detrás de cada uno vuelve a preguntar en cada llamada, de modo que quitar un valor aquí corta los tokens ya emitidos. Un registro de RFC 7591 no puede declararlos; un administrador sí, aquí.\n\n**Cualquier otro scope**, en modo de producción, se emite solo cuando figura aquí — o, cuando no hay ninguno, cuando está en el conjunto predeterminado: openid, profile, email, address, phone, offline_access y los scopes de credenciales de OpenID4VCI de este dominio. En desarrollo se emite cualquier scope.\n\n**Un scope que nombra una aplicación o un permiso delegado** conserva sus propias reglas (la audiencia y oauthDelegatedPermission) y no necesita figurar.\n\nUn scope fuera de la lista se rechaza con invalid_scope en los endpoints de autorización y de token (RFC 6749 sección 3.3), y se quita de una renovación o de un intercambio de tokens. Es distinto de oauthScope, que es solo lo que el cliente ha pedido."
+    "en": "36e4eb97a0b2e848",
+    "text": "LOS SCOPES QUE PUEDEN EMITIRSE A ESTE CLIENTE — el `scope` de RFC 7591 sección 2, \"la lista que el cliente puede usar al solicitar tokens de acceso\". Un token de scope por valor. Tres clases de scope lo leen de forma distinta.\n\n**Los scopes protegidos propios de este servicio** — los scopes de SCIM (scim.scopeRead, scim.scopeWrite), los scopes de Shared Signals (ssf.authScopeRead, ssf.authScopeWrite y siempre ssf.read y ssf.manage) y el permiso del depurador — se emiten SOLO a un cliente que los enumera, EN AMBOS MODOS. Para Shared Signals, escribir incluye leer: enumerar un scope de escritura autoriza también el de lectura, y enumerar solo uno de lectura no autoriza uno de escritura. El servidor de recursos que hay detrás de cada uno vuelve a preguntar en cada llamada, de modo que quitar un valor aquí corta los tokens ya emitidos. Un registro de RFC 7591 no puede declararlos; un administrador sí, aquí.\n\n**Los scopes de /admin-api, /account-api y /report-api** — admin:read, admin:write, report:use, report:admin y los demás — son la excepción: un cliente los tiene SOLO mediante una concesión de permiso delegado sobre el objeto de esa API (oauthDelegatedPermission), EN AMBOS MODOS, y enumerar uno aquí ya no cuenta.\n\n**Cualquier otro scope**, en modo de producción, se emite solo cuando figura aquí — o, cuando no hay ninguno, cuando está en el conjunto predeterminado que elige oauth2.undeclaredClientScopes: solo openid por defecto desde 1.2.0 (ASVS 5.0.0 10.4.11); identity añade profile, email, address y phone; legacy, lo que conserva un almacén actualizado, añade además offline_access y los scopes de credenciales de OpenID4VCI de este dominio. En desarrollo se emite cualquier scope.\n\n**Un scope que nombra una aplicación o un permiso delegado** conserva sus propias reglas (la audiencia y oauthDelegatedPermission) y no necesita figurar.\n\nUn scope fuera de la lista se rechaza con invalid_scope en los endpoints de autorización y de token (RFC 6749 sección 3.3), y se quita de una renovación o de un intercambio de tokens. Es distinto de oauthScope, que es solo lo que el cliente ha pedido."
   },
   "applications.schema.attributes.oauthPermissionBaseUri.what": {
     "en": "a2b16552f308a9b4",
@@ -672,8 +676,8 @@
     "text": "LAS CLAVES PÚBLICAS DEL CLIENTE, como documento JWKS — contra lo que se verifica private_key_jwt (`jwks` de RFC 7591). Es la credencial asimétrica que RFC 9700 sección 2.5 RECOMIENDA, y es el único atributo de credencial de aquí que NO es un secreto: es material de clave pública, sin valor para quien lo lea, que es justamente la razón de preferirlo a un secreto compartido."
   },
   "applications.schema.attributes.oauthJwksUri.what": {
-    "en": "99f551bf8039ea17",
-    "text": "`jwks_uri` de RFC 7591, https. SE OBTIENE desde #120, cuando se necesita una clave, bajo la política saliente de federation/federation_http.ts (https, sin redirección, un límite de tamaño, direcciones internas rechazadas en modo producto), se almacena en caché durante oauth2.clientJwksCacheS y se vuelve a obtener para un kid desconocido como máximo cada oauth2.clientJwksRefetchS. Nunca junto a `oauthJwks`: RFC 7591 sección 2 permite uno u otro."
+    "en": "bf273a59e1b648b2",
+    "text": "`jwks_uri` de RFC 7591, https. SE OBTIENE desde #120, cuando se necesita una clave, bajo la política saliente de federation/federation_http.ts (https, sin redirección, un límite de tamaño, una dirección privada marcada y fijada en modo producto cuando security.outboundAllowedHosts la admite, y una IP pública literal o una dirección de metadatos de nube rechazada), se almacena en caché durante oauth2.clientJwksCacheS y se vuelve a obtener para un kid desconocido como máximo cada oauth2.clientJwksRefetchS. Nunca junto a `oauthJwks`: RFC 7591 sección 2 permite uno u otro."
   },
   "applications.schema.attributes.oauthIntrospectionSignedResponseAlg.what": {
     "en": "d3d0457a7d5c2198",
@@ -734,6 +738,10 @@
   "applications.schema.attributes.appAuthzenCallbackUri.what": {
     "en": "2e00248f61ba1cad",
     "text": "CALLBACK DE SOLICITUD DE ACCESO AUTHZEN (#1180): una URL https que este cliente, como PEP de AuthZEN, puede nombrar como callback.endpoint de una solicitud de acceso — una por valor, comparada exactamente. Una solicitud que nombre cualquier otra se rechaza; este servicio nunca llama a una URL de callback tomada solo de una solicitud. La define un administrador, nunca el llamador."
+  },
+  "applications.schema.attributes.appAuthzenCallbackConfig.what": {
+    "en": "7f51a7867c109eda",
+    "text": "REINTENTO DEL CALLBACK AUTHZEN (#1202): una URL de callback registrada y los intentos y la espera que sustituyen authzen.callbackAttempts y authzen.callbackBackoffS para ella. El valor es la URL, luego attempts=N (1 a 20), backoff=S (60 a 86400) y subscribe, cualquiera de ellos; subscribe (#2022, como máximo una URL) convierte la URL en una suscripción permanente a cada solicitud de acceso que la aplicación envía sin callback, mientras authzen.accessRequestStandingCallbacks está activado. La URL debe ser también un valor de appAuthzenCallbackUri. Si falta, esa URL usa la configuración del dominio de confianza. Lo define un administrador, nunca el llamador."
   },
   "applications.schema.attributes.oauthStepUpAcrValues.what": {
     "en": "9255177cf4802d85",
@@ -944,8 +952,8 @@
     "text": "EL DOCUMENTO DE METADATOS DEL PROVEEDOR DE SERVICIOS, en caché literalmente. Es lo que guarda la acción de actualizar, y lo que guarda la carga de uno en la página de SAML 2.0 (o POST /admin-api/saml2/upload-metadata) para un proveedor de servicios cuyos metadatos este servicio no puede alcanzar. CONSUMIRLO (2026-09-17) escribe sus endpoints AssertionConsumerService y SingleLogoutService como direcciones de retorno REGISTRADAS (samlAssertionConsumerService, samlAcsEndpoint, samlSingleLogoutService, samlSloEndpoint), sus certificados de firma (samlSigningCertificate), su certificado de cifrado (samlEncryptionCertificate), sus NameIDFormats, AuthnRequestsSigned y WantAssertionsSigned, y su validUntil y cacheDuration. Definir este atributo a mano guarda el documento y no consume NADA — use la carga.\n\nSE CONSERVA ADEMÁS DEL EXTRACTO para que un lector pueda ver lo que realmente se consumió. Un certificado sin documento detrás es un valor que nadie puede comprobar."
   },
   "applications.schema.attributes.samlEncryptionCertificate.what": {
-    "en": "9105bb16521de17b",
-    "text": "EL CERTIFICADO PARA EL QUE SE CIFRA UNA ASERCIÓN, en DER base64 o PEM. Lo escribe la obtención de metadatos a partir del <md:KeyDescriptor use=\"encryption\"> — con respaldo en un KeyDescriptor sin calificar, que según la especificación sirve para ambos usos — y puede definirse a mano para un proveedor de servicios sin metadatos.\n\nDecide lo que sale. Sin ninguno aquí se usa un samlSigningCertificate registrado y luego — solo en desarrollo — el observado, y sin ninguno de ellos la aserción se envía en claro (desarrollo) o se rechaza (producto), y la página lo indica."
+    "en": "56c122f433ec3260",
+    "text": "EL CERTIFICADO PARA EL QUE SE CIFRA UNA ASERCIÓN, en DER base64 o PEM. Lo escribe la obtención de metadatos a partir del <md:KeyDescriptor use=\"encryption\"> — con respaldo en un KeyDescriptor sin calificar, que según la especificación sirve para ambos usos — y puede definirse a mano para un proveedor de servicios sin metadatos.\n\nDecide lo que sale. Sin ninguno aquí se usa un samlSigningCertificate registrado y luego — solo en desarrollo — el observado, y sin ninguno de ellos la aserción se envía en claro (desarrollo) o se rechaza (producto), y la página lo indica.\n\n**TAMBIÉN ES EL CERTIFICADO AL QUE SE CIFRA UN TOKEN DE WS-FEDERATION** (#2981): un wtrealm cuya entrada lo lleva recibe su token SAML 2.0 como EncryptedAssertion y su token SAML 1.1 como xenc:EncryptedData, diga lo que diga saml2.encryptAssertion, y solo se usa este certificado — nunca uno de firma. Un certificado que no puede usarse hace que se rechace el inicio de sesión en producto en lugar de enviar el token en claro."
   },
   "applications.schema.attributes.samlAcsEndpoint.what": {
     "en": "3bc462623206e5a8",
@@ -1103,6 +1111,14 @@
     "en": "523070281e913404",
     "text": "LAS CONDICIONES DEL SERVICIO DEL CLIENTE: el tos_uri de la sección 2 de OpenID Connect Registration, enlazado desde las pantallas de inicio de sesión y de consentimiento. Una URL https absoluta."
   },
+  "applications.schema.attributes.oauthLocalizedClientMetadata.what": {
+    "en": "73788df19a0e9286",
+    "text": "UN DATO DE ESTE CLIENTE CON UN IDIOMA, un valor cada uno, dibujado en las pantallas de inicio de sesión y de consentimiento en el idioma de la página (OpenID Connect Dynamic Client Registration sección 2.1). El valor es `member tag value`: member es client_name, logo_uri, policy_uri o tos_uri; tag es una etiqueta BCP 47, guardada en forma canónica (fr-fr se conserva como fr-FR); value es el resto. client_name puede contener espacios y tiene como máximo 256 caracteres. Los tres URI son una URL https absoluta sin espacios, la misma regla que oauthLogoUri (la regla de STS-REG-0365, rechazada aquí como STS-REG-0377). El nombre, el logotipo, la política y las condiciones sin etiqueta siguen siendo el nombre de la aplicación y oauthLogoUri, oauthPolicyUri y oauthTosUri, y una página sin traducción en su idioma usa esos. Un registro y una actualización RFC 7592 sustituyen todo el conjunto: un documento que no nombra ninguno lo borra. Un valor que no se analiza, que repite un member en un idioma, o que pone un código de error de operador en un client_name se rechaza (STS-REG-0377). Un ldapmodify no se comprueba, y un lector omite un valor que no puede analizar. El navegador carga cada logotipo; este servicio nunca obtiene uno. El origen de cada logotipo https, con etiqueta o sin ella, se nombra en el img-src de esa página cuando se dibuja la envoltura."
+  },
+  "applications.schema.attributes.oauthLocalizedDescription.what": {
+    "en": "0e3af41ddded73b2",
+    "text": "UNA TRADUCCIÓN DE UNA DESCRIPCIÓN LEGIBLE, un valor cada uno, dibujada en la pantalla de consentimiento, la página de consentimientos del portal y la página de aprobación de GNAP en el idioma de la página. El valor es `kind key tag text`: kind es permission, scope o type; key es el NOMBRE del permiso (como lo guarda oauthPermission), el token de ámbito, o el nombre del tipo de acceso; tag es una etiqueta BCP 47, guardada canónica (fr-fr se conserva como fr-FR); text es el resto y puede contener espacios. La traducción de un permiso se lee en el recurso que lo define, y es también lo que muestra un permiso delegado. La traducción de un ámbito se lee en el cliente que lo pidió, y para los seis ámbitos de OpenID Connect (openid, profile, email, address, phone, offline_access) sustituye la frase del catálogo de consentimiento para esa etiqueta. La traducción de un tipo se lee en la aplicación que declara el tipo. Un valor que no se analiza, cuya etiqueta no es un idioma, o cuyo texto contiene un código de error de operador se rechaza aquí (STS-REG-0376); un ldapmodify no se comprueba y un lector lo omite. La descripción sin etiqueta — el texto de oauthPermission después de |, o la descripción de la definición del tipo — sigue siendo el recurso cuando ninguna traducción coincide con la página."
+  },
   "applications.schema.attributes.oauthTokenExchangeRefreshToken.what": {
     "en": "25b5b04c83819b5b",
     "text": "SI UN INTERCAMBIO DE TOKENS RFC 8693 REALIZADO POR ESTE CLIENTE RECIBE UN `refresh_token` JUNTO AL TOKEN DE ACCESO INTERCAMBIADO, prevaleciendo sobre oauth2.tokenExchangeRefreshToken solo para él. Una de tres palabras: `never`, `when-requested` (el valor predeterminado de todo el servicio — el cliente lo pide con el `requested_token_type` de RFC 8693 sección 2.1 y solo lo recibe si lo pidió) o `always`.\n\nSE LEE EN EL CLIENTE QUE REALIZA EL INTERCAMBIO y no en la audiencia, porque el token de actualización se entrega al cliente: es la credencial de esa parte para guardar, revocar y finalmente canjear. El sujeto SOBRE el que trata el intercambio no tiene ninguna entrada en este registro en el caso interesante, ya que todo el sentido de un intercambio es un subject_token de otra parte.\n\n**SE APLICA A LAS FAMILIAS OAUTH 2.0 Y OPENID CONNECT Y A NINGUNA OTRA, y a diferencia de todos los demás atributos de aquí, eso SE HACE CUMPLIR.** Una entrada declarada para ninguna de las dos es rechazada por ambas puertas de la consola y por la API de administración, que nombran la familia que hay que marcar primero — porque un valor aquí es una política sobre el endpoint de token, y una entrada que ninguna solicitud de token puede nombrar la llevaría como si estuviera en vigor. El bloque de encima de esta fila lo argumenta. `ldapmodify` llega a este atributo como a cualquier otro y no se comprueba.\n\nUN VALOR QUE NO SEA UNA DE LAS TRES PALABRAS NO ES UN ERROR EN EL MOMENTO DE LA ESCRITURA NI PASA EN SILENCIO: settingFor() emite una advertencia que nombra la entrada, el atributo y lo que contiene, y decide el ajuste de todo el servicio — la misma honestidad de tres estados que recibe cualquier otra anulación de esta entrada."
@@ -1152,8 +1168,8 @@
     "text": "Si el claim lleva el nombre de cada grupo o su DN completo, prevaleciendo sobre groups.claimValue. Las partes que confían realmente difieren: una compara por `cn` y la siguiente se escribió contra un DN de LDAP."
   },
   "applications.schema.attributes.appGroupsClaimFromMemberOf.what": {
-    "en": "a49254d4644665d9",
-    "text": "De dónde se leen los grupos para esta aplicación, prevaleciendo sobre groups.claimFromMemberOf — el atributo memberOf de la persona, o una búsqueda en el contenedor de grupos. Los dos coinciden en este directorio; vale la pena distinguirlos porque el memberOf de un directorio real puede ir con retraso."
+    "en": "2b12b14d43e5c22a",
+    "text": "Retirado y se ignora (#1622). Sustituía a groups.claimFromMemberOf, retirado con él: nunca se cree el propio memberOf de una persona, así que el claim de grupos lleva los grupos que la incluyen, contenga esto lo que contenga. Una entrada que lo lleve se sigue cargando; elimínelo."
   },
   "applications.schema.attributes.wsfedAssertionLifetimeMin.what": {
     "en": "9a4a30909e2c05ca",
@@ -1286,6 +1302,86 @@
   "applications.schema.attributes.wstrustJwtScope.what": {
     "en": "86ac83dbe366a17b",
     "text": "LOS ÁMBITOS DE OAUTH 2.0 QUE LLEVA UN JWT DE WS-TRUST PARA ESTA APLICACIÓN, un valor de ámbito por entrada (#485). Un JWT que WS-Trust emite con esta aplicación como AppliesTo (wst:TokenType urn:ietf:params:oauth:token-type:jwt) los lleva en su claim `scope`, delimitados por espacios (RFC 9068 sección 2.2.3); sin ninguno definido no lleva `scope`. Un token SAML no se ve afectado.\n\n**CADA UNO SE JUZGA COMO LOS DE UN TOKEN DE ACCESO OAUTH**, con esta aplicación como cliente: `oauthAllowedScope` declara lo que se le puede emitir (en producto; los ámbitos protegidos de este servicio en todos los modos), y decide la pregunta por ámbito de la política de emisión. Un valor que la política descarta se DEJA FUERA del token y se audita (STS-OAUTH-0579), nunca se emite. Una escritura que nombra un ámbito no declarado se acepta aquí, porque la declaración puede cambiar y el modo desarrollo concede ámbitos no declarados: declárelo también en oauthAllowedScope. Sobre un valor que la política descartará se ADVIERTE donde se define (#488): junto a este campo, en la respuesta de Guardar, y como `warnings` en las respuestas de escritura de /admin-api y en la vista de la aplicación."
+  },
+  "applications.schema.attributes.wstrustEncryptRequest.what": {
+    "en": "1e6b032014941e7e",
+    "text": "TRUE o FALSE: exigir que los elementos que nombra el mapa de solicitud de esta aplicación lleguen cifrados, reemplazando wstrust.encryptRequest. Activado, una solicitud cuyo AppliesTo es esta aplicación es un FailedCheck si el mapa está vacío, una expresión coincide con un elemento que llegó en claro, o una expresión no coincide con nada restaurado de un texto cifrado. Qué texto cifrado se abre lo decide wstrustAcceptEncryptedElements; el AppliesTo se lee de la solicitud abierta, y un texto cifrado que no se abre es un FailedCheck en cualquier caso."
+  },
+  "applications.schema.attributes.wstrustAcceptEncryptedElements.what": {
+    "en": "474d9ee5b02559e9",
+    "text": "TRUE o FALSE: aceptar cifrado XML en cualquier lugar de una solicitud cuyo AppliesTo es esta aplicación, en una cabecera o en el cuerpo, sin que un mapa de solicitud lo nombre, reemplazando wstrust.acceptEncryptedElements. Desactivado, el texto cifrado solo se acepta donde lo nombra wstrustEncryptRequestElements —cada elemento restaurado debe ser uno que selecciona una expresión, o estar dentro de uno— y un texto cifrado sin mapa es un InvalidRequest. En cualquier caso, un texto cifrado debe abrirse con las claves de este dominio."
+  },
+  "applications.schema.attributes.wstrustEncryptRequestElements.what": {
+    "en": "d28549992db71c30",
+    "text": "LOS ELEMENTOS DE UNA SOLICITUD WS-TRUST QUE DEBEN LLEGAR CIFRADOS, una expresión XPath 1.0 cada uno. El subconjunto es `/`, `//`, `*`, un nombre de elemento, `prefix:local`, una unión con `|`, y los predicados `local-name()`, `namespace-uri()` y `@attr`, unidos por `and`. Cada expresión debe seleccionar al menos un elemento restaurado de un texto cifrado: un xenc:EncryptedData de tipo Element o Content, o un EncryptedHeader de WS-Security 1.1. Una expresión fuera de ese subconjunto es un RequestFailed. Se puede nombrar una cabecera SOAP, el cuerpo SOAP o cualquier elemento, para cualquier tipo de token."
+  },
+  "applications.schema.attributes.wstrustEncryptResponse.what": {
+    "en": "aafbbba9cd31d6c9",
+    "text": "VERDADERO o FALSO: sustituir los elementos que nombra el mapa de respuesta de esta aplicación por xenc:EncryptedData, prevaleciendo sobre wstrust.encryptResponse. La respuesta se construye en claro y después esos elementos se sustituyen, para cualquier tipo de token. Una falta permanece en claro. Activado, y si el cifrado no puede completarse — no hay destinatario, un mapa que no coincide con nada, o un cifrado que el certificado del destinatario no admite — la solicitud es una falta en ambos modos."
+  },
+  "applications.schema.attributes.wstrustEncryptResponseElements.what": {
+    "en": "0ee151df13c4663c",
+    "text": "LOS ELEMENTOS DE UNA RESPUESTA WS-TRUST QUE SE CIFRAN, una expresión XPath 1.0 cada uno, el mismo subconjunto que wstrustEncryptRequestElements. Se puede nombrar un encabezado SOAP, el cuerpo SOAP o cualquier elemento. Una expresión que no coincide con nada en la respuesta construida es una falta."
+  },
+  "applications.schema.attributes.wstrustEncryptionAlgorithm.what": {
+    "en": "2156045953402736",
+    "text": "El cifrado por bloques usado para las respuestas WS-Trust de esta aplicación — aes256-gcm, aes128-gcm, aes256-cbc o aes128-cbc — prevaleciendo sobre wstrust.encryptionAlgorithm. Un elemento wst:EncryptionAlgorithm puede nombrar este cifrado, por su nombre corto o su URI de XML Encryption, solo mientras el cifrado de la respuesta está activado para esta aplicación."
+  },
+  "applications.schema.attributes.wstrustEncryptionCertificate.what": {
+    "en": "1ccaa06830162696",
+    "text": "EL CERTIFICADO PARA EL QUE SE CIFRA UNA RESPUESTA WS-TRUST, en DER base64 o PEM. Cuando está definido es el destinatario, y un certificado que no se puede leer es una falta en lugar de bajar a la fuente siguiente. Cuando no está definido, el destinatario es el elemento de certificado que selecciona wstrustResponseRecipientXPath o, cuando esa expresión tampoco está definida, el primer elemento de certificado del firmante que nombra la firma WS-Security de la solicitud."
+  },
+  "applications.schema.attributes.wstrustKeyTransportAlgorithm.what": {
+    "en": "89c8e142baf59834",
+    "text": "Cómo se envuelve la clave de contenido para las respuestas WS-Trust de esta aplicación — rsa-oaep-mgf1p, rsa-oaep (SHA-256, MGF1-SHA-256) o rsa-1_5 — prevaleciendo sobre wstrust.keyTransportAlgorithm. Un destinatario cuyo certificado es EC se cifra mediante ECDH-ES diga lo que diga este ajuste. Un elemento wst:EncryptWith puede nombrar este algoritmo, por su nombre corto o su URI de XML Encryption, solo mientras el cifrado de la respuesta está activado para esta aplicación."
+  },
+  "applications.schema.attributes.wstrustResponseRecipientXPath.what": {
+    "en": "0462e40dda10b491",
+    "text": "UNA EXPRESIÓN XPATH QUE SELECCIONA EL ELEMENTO DE CERTIFICADO PARA EL QUE SE CIFRA UNA RESPUESTA WS-TRUST: un ds:X509Certificate o un BinarySecurityToken cuyo ValueType termina en #X509v3. El mismo subconjunto que los mapas de elementos. Cuando está definida y no selecciona nada, o selecciona un elemento que no es uno de esos dos, no hay destinatario y no se prueba la fuente siguiente. Un elemento de certificado seleccionado cuyo texto no es un certificado es una falta de cifrado completado, y no se prueba la fuente siguiente. Cuando no está definida, el destinatario es el primer elemento de certificado del firmante que nombra la firma WS-Security de la solicitud — el BinarySecurityToken al que apunta la referencia de esa firma, o un ds:X509Certificate en el KeyInfo de esa firma. Una huella, un Subject Key Identifier o un emisor y un número de serie no es un elemento de certificado."
+  },
+  "applications.schema.attributes.wstrustSignRequest.what": {
+    "en": "c6e7e2b383b3c121",
+    "text": "TRUE o FALSE: exigir que una solicitud cuyo AppliesTo es esta aplicación lleve una firma de mensaje WS-Security, reemplazando wstrust.signRequest. Activado, una solicitud sin una firma aceptada es un FailedCheck, y cada elemento que selecciona wstrustSignRequestElements debe estar cubierto por esa firma. El modo de desarrollo cree una firma, como siempre ha hecho, y aun así contrasta el mapa con lo que esa firma referencia."
+  },
+  "applications.schema.attributes.wstrustSignRequestElements.what": {
+    "en": "e532921147503182",
+    "text": "LOS ELEMENTOS DE UNA SOLICITUD WS-TRUST QUE DEBEN ESTAR FIRMADOS, una expresión XPath 1.0 cada uno, en el subconjunto de wstrustEncryptRequestElements. Cada expresión debe seleccionar al menos un elemento, y cada elemento que selecciona debe ser uno que la firma WS-Security aceptada de la solicitud referencia, o estar dentro de uno; si no, la solicitud es un FailedCheck. Vacío, el SOAP Body, que una firma siempre cubre. Solo se lee mientras wstrustSignRequest (o wstrust.signRequest) está activado."
+  },
+  "applications.schema.attributes.wstrustSignResponse.what": {
+    "en": "c3c370b774dafc63",
+    "text": "TRUE o FALSE: firmar una respuesta WS-Trust para esta aplicación con una firma de mensaje WS-Security, prevaleciendo sobre wstrust.signResponse. La respuesta lleva un wsu:Timestamp y una ds:Signature en su cabecera wsse:Security, hecha con la clave de firma XML de este dominio y que referencia su certificado mediante un BinarySecurityToken; la firma cubre el Timestamp y los elementos de wstrustSignResponseElements. Una falta se envía sin firmar. Activado, y si la firma no puede hacerse, la solicitud es una falta en ambos modos."
+  },
+  "applications.schema.attributes.wstrustSignResponseElements.what": {
+    "en": "ede8d6da5ff09808",
+    "text": "LOS ELEMENTOS DE UNA RESPUESTA WS-TRUST QUE CUBRE SU FIRMA además del wsu:Timestamp, una expresión XPath 1.0 cada uno, en el subconjunto de wstrustEncryptResponseElements. Vacío, el SOAP Body. A un elemento sin wsu:Id se le asigna uno. Una expresión que no coincide con nada, o una que selecciona la propia cabecera wsse:Security, es una falta."
+  },
+  "applications.schema.attributes.wstrustResponseProtectionOrder.what": {
+    "en": "ea20b5eba3587695",
+    "text": "El orden en que se firma y se cifra una respuesta WS-Trust para esta aplicación cuando ambos están activados, prevaleciendo sobre wstrust.responseProtectionOrder: sign-then-encrypt (los resúmenes de la firma son del texto en claro, el valor predeterminado de WS-SecurityPolicy) o encrypt-then-sign (son del texto cifrado). La cabecera wsse:Security se escribe en el orden en que un receptor la procesa."
+  },
+  "applications.schema.attributes.wstrustEncryptSignature.what": {
+    "en": "05bb26087cc96574",
+    "text": "TRUE o FALSE: cifrar también la ds:Signature de una respuesta WS-Trust para esta aplicación (sp:EncryptSignature de WS-SecurityPolicy), prevaleciendo sobre wstrust.encryptSignature. Solo se lee mientras la respuesta está firmada y cifrada a la vez, firmada primero; la firma se cifra para el destinatario de la respuesta."
+  },
+  "applications.schema.attributes.wstrustRecipientIgnoresKeyUsage.what": {
+    "en": "ee5d3e5465e289d1",
+    "text": "TRUE o FALSE: cifrar las respuestas WS-Trust de esta aplicación para su certificado destinatario sea cual sea su keyUsage, sustituyendo a wstrust.recipientIgnoresKeyUsage. Los certificados de firma de mensajes del dominio solo permiten digitalSignature, así que sin esto se rechaza una respuesta cifrada para el certificado de firma de la solicitud. Solo se omite la comprobación de keyUsage: la validez, la ruta y la revocación del certificado se siguen comprobando donde el modo PKI paranoico las comprueba."
+  },
+  "applications.schema.attributes.wstrustDecryptionCertificate.what": {
+    "en": "b00a63a9bafc49ad",
+    "text": "EL CERTIFICADO AL QUE SE CIFRA UNA SOLICITUD WS-TRUST PARA ESTA APLICACIÓN, PEM. Mientras está definido, una solicitud para esta aplicación se descifra con su clave privada y no con la del dominio, y una solicitud para ella cifrada a la clave del dominio es un FailedCheck. Público: la página de la aplicación y GET /admin-api/applications lo entregan."
+  },
+  "applications.schema.attributes.wstrustDecryptionCertificateChain.what": {
+    "en": "618cc20d5635f6b9",
+    "text": "Los certificados de la autoridad de certificación que emitió wstrustDecryptionCertificate, PEM, la CA emisora primero, para un par de claves emitido aquí. Vacío para uno subido."
+  },
+  "applications.schema.attributes.wstrustDecryptionPrivateKey.what": {
+    "en": "96bb5bc025291cfa",
+    "text": "La clave privada de wstrustDecryptionCertificate, PEM. Sellada donde las claves persisten, retenida de toda página, toda respuesta de /admin-api y toda lectura del directorio, y nunca registrada."
+  },
+  "applications.schema.attributes.wstrustDecryptionKeySource.what": {
+    "en": "d4894d5258b54b7d",
+    "text": "De dónde viene el par de claves de descifrado: issued (generado aquí y certificado por la CA del dominio) o uploaded (subido)."
   },
   "applications.schema.attributes.krb5ServicePrincipalName.what": {
     "en": "2e8e5f607172bae7",
@@ -1420,8 +1516,8 @@
     "text": "UNA CLAVE PÚBLICA QUE PUBLICA EL DOCUMENTO DID DE LA APLICACIÓN, un JWK por valor, cada uno un método de verificación JsonWebKey2020 nombrado por su kid (su huella RFC 7638 cuando no lleva ninguno) y listado bajo authentication y assertionMethod. Solo miembros públicos: un valor que lleve d, p, q, dp, dq, qi, oth, k o priv se rechaza. Genere un par de claves en la página de la aplicación y la mitad privada se entrega una vez y no se guarda aquí."
   },
   "applications.schema.attributes.didPrivateKeys.what": {
-    "en": "a302dcc5f0442754",
-    "text": "LAS MITADES PRIVADAS DE LAS CLAVES DID QUE GENERÓ ESTE SERVICIO, como un array JSON de JWK privados, SELLADAS en reposo bajo la clave de cifrado de claves como el par de claves RFC 7523 de una aplicación. Se guardan para que este servicio pueda firmar bajo demanda las Domain Linkage Credentials de la aplicación (la DIF Well-Known DID Configuration); una clave pegada a mano en didPublicKeyJwk no tiene mitad privada aquí y no puede firmar ninguna. Solo lo escribe Generar un par de claves."
+    "en": "22ba739887e79f53",
+    "text": "LAS MITADES PRIVADAS DE LAS CLAVES DID QUE GENERÓ ESTE SERVICIO, como un array JSON de JWK privados (EC u OKP, o AKP con la semilla ML-DSA en priv para una clave poscuántica, #2714), SELLADAS en reposo bajo la clave de cifrado de claves como el par de claves RFC 7523 de una aplicación. Se guardan para que este servicio pueda firmar bajo demanda las Domain Linkage Credentials de la aplicación (la DIF Well-Known DID Configuration); una clave pegada a mano en didPublicKeyJwk no tiene mitad privada aquí y no puede firmar ninguna. Solo lo escribe Generar un par de claves."
   },
   "applications.schema.attributes.didService.what": {
     "en": "e5ce72a596909938",
@@ -1799,6 +1895,10 @@
     "en": "498689e2da216b2e",
     "text": "TRUE cuando este servidor de recursos UMA 2.0 puede registrar recursos de los que ES PROPIETARIO ÉL MISMO, mediante un token de la API de protección obtenido con client_credentials. Ausente o FALSE, el valor predeterminado, significa que un PAT debe ser de una persona (el flujo de código) y que esa persona es propietaria de lo que registra."
   },
+  "applications.schema.attributes.appDynamicRoleSelection.what": {
+    "en": "b508dc418113551c",
+    "text": "TRUE o FALSE: si se ofrecen roles dinámicos seleccionables en los inicios de sesión en esta aplicación (#1072), en lugar de roles.dynamicSelection. FALSE no muestra la casilla «Elegir roles para este inicio de sesión», no ofrece ningún rol, y un token para esta aplicación no lleva ningún rol seleccionado dinámicamente."
+  },
   "devices.schema.objectClasses.device.what": {
     "en": "d480f4c7cd3a1226",
     "text": "cn, y los estándar owner y description."
@@ -1947,6 +2047,22 @@
     "en": "eb941b100ed53ed4",
     "text": "Cuándo se eliminó la aplicación propietaria. La política se conserva, deshabilitada, para la auditoría, hasta que un administrador la elimine."
   },
+  "xacmlPolicies.schema.attributes.xacmlPepRoute.what": {
+    "en": "4e1dc3fa8c6c3e3c",
+    "text": "El PEP remoto y la ruta, como el nombre del PEP, una barra y el id de la ruta, para los que se GENERÓ esta política mediante la elección de autorización de la ruta (simple o pública) en los formularios de rutas del proxy inverso o mediante la acción generate-pep-route-policy (#1760). Una política así se reescribe cuando se guarda la ruta, se renombra con la ruta y se quita con ella; nunca es la raíz. Puede editarse en el editor de políticas, y el siguiente guardado de la elección simple o pública de la ruta la vuelve a escribir: elige una política existente en la ruta para conservar una escrita a mano."
+  },
+  "xacmlPolicies.schema.attributes.xacmlRole.what": {
+    "en": "665602e5460193b1",
+    "text": "El rol (por su nombre en ou=roles) que POSEE esta política como su política de elegibilidad (#1072): el PDP la decide sola, para una persona, para indicar si se le puede ofrecer ese rol dinámico seleccionable al iniciar sesión. Una política así nunca es la raíz, nunca se alcanza mediante un PolicyIdReference desde la raíz y nunca se envía a un PEP remoto."
+  },
+  "xacmlPolicies.schema.attributes.xacmlRevision.what": {
+    "en": "572f9b0c6b06c3f3",
+    "text": "La revisión del repositorio en la que esta política cambió por última vez (#2352): un entero positivo que este servicio asigna a partir del contador monótono de políticas del dominio cada vez que cambian el documento de la entrada, su marca de habilitada o de raíz, o su propietario (aplicación, ruta o rol), por cualquier puerta; la descripción y la marca de huérfana no cambian ninguna decisión y no son cambios. Nunca la escribe un autor; un ldapmodify de ella se sobrescribe en la siguiente conciliación. Un PEP remoto conserva la revisión más alta de cada documento que tiene."
+  },
+  "xacmlPolicies.schema.attributes.xacmlRevisionDigest.what": {
+    "en": "ee8229c67e473b83",
+    "text": "El resumen de aquello para lo que se asignó xacmlRevision (#2352): el nombre, el documento, las marcas de habilitada y de raíz y el propietario (aplicación, ruta, rol), no la descripción ni la marca de huérfana. Un cambio que deja atrás este resumen — un ldapmodify, una restauración LDIF, una escritura a través del almacén — recibe una revisión nueva en la siguiente conciliación."
+  },
   "xacmlPeps.schema.objectClasses.xacmlPep.what": {
     "en": "2b063c0577e29981",
     "text": "Un Policy Enforcement Point remoto que se ha registrado en este Policy Decision Point. LA FILA ES UN REGISTRO Y NO UN PERMISO — un PEP que nunca se registra puede igualmente obtener el repositorio y aplicarlo. Lo que aporta una fila es un lugar en la consola y una dirección para el aviso de cambios."
@@ -1988,8 +2104,8 @@
     "text": "Cuándo se registró este PEP por primera vez. Se conserva entre registros sucesivos, porque un componente que se reinicia cada hora es un hecho que vale la pena ver y una entrada cuya antigüedad se reiniciara en cada reinicio nunca podría mostrarlo."
   },
   "xacmlPeps.schema.attributes.xacmlPepLastSeen.what": {
-    "en": "eca573eaea822db7",
-    "text": "El último latido u obtención. xacml.pepStaleAfterS es cuánto tiempo desde esto antes de que la consola diga \"obsoleto\" — lo cual no cambia nada de lo que hace este servicio, deliberadamente."
+    "en": "2e8561030cee3201",
+    "text": "El último latido u obtención cuando se escribió esta entrada por última vez. Un latido que no cambia nada duradero no se escribe aquí (#1882): él, los contadores, el estado de las señales y el último aviso se guardan junto a la entrada, y la consola muestra el más reciente de los dos. xacml.pepStaleAfterS es cuánto tiempo desde el último antes de que la consola diga \"obsoleto\" — lo cual no cambia nada de lo que hace este servicio, deliberadamente."
   },
   "xacmlPeps.schema.attributes.xacmlPepSyncToken.what": {
     "en": "44708a3c15a93cf6",
@@ -1998,6 +2114,10 @@
   "xacmlPeps.schema.attributes.xacmlPepPolicyCount.what": {
     "en": "f985e1174e1c1b66",
     "text": "Cuántas políticas dice el PEP que cargó en esa obtención. Un recuento que discrepa del de este repositorio es la firma de un PEP que obtuvo correctamente y luego rechazó un documento."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepPolicyRevision.what": {
+    "en": "873fd3d6df6b9526",
+    "text": "La revisión del repositorio de políticas que el PEP informó tener por última vez (#2352), tomada de la revisión del conjunto que instaló. Opcional: un PEP que nunca informa una está al día solo por su token de sincronización; uno que la informa está al día solo mientras además coincida con la revisión del repositorio."
   },
   "xacmlPeps.schema.attributes.xacmlPepDecisions.what": {
     "en": "ca35f28698ce6c91",
@@ -2019,12 +2139,88 @@
     "en": "b6078cbbbfdb9576",
     "text": "Lo que el PEP remoto dice que es. Texto libre."
   },
+  "xacmlPeps.schema.attributes.xacmlPepHostname.what": {
+    "en": "127c84c46465d544",
+    "text": "El nombre de host que el PEP remoto comunica al registrarse y en su latido (#1760): la variable de entorno HOSTNAME, si no la del kernel, si no /etc/hostname — el nombre con el que se conoce al contenedor en su red, y del que deriva su URL de notificación cuando el certificado de su escucha HTTPS lo incluye. Limitado a un nombre DNS de 253 caracteres como máximo, en minúsculas, nunca una dirección IP; un registro o latido que lleve otra cosa se rechaza (STS-XACML-0261). El certificado de escucha predeterminado del dominio lo incluye junto al nombre registrado del PEP y su host de notificación. Un registro sin él lo elimina, un latido sin él lo conserva. Ausente en un PEP más antiguo, cuyos nombres de certificado son los de antes."
+  },
   "xacmlPeps.schema.attributes.xacmlPepLastNotify.what": {
-    "en": "a4283bfe7916574e",
-    "text": "Qué le ocurrió al último aviso — el estado, o la frase de rechazo. EL ÚNICO LUGAR DONDE SE REGISTRA UN AVISO FALLIDO, por la razón que da ssf_streams.js sobre un envío rechazado: por definición es invisible desde el extremo receptor."
+    "en": "a512a007219ee216",
+    "text": "Qué le ocurrió al último aviso — el estado, o la frase de rechazo — cuando se escribió esta entrada por última vez. El resultado de un aviso no se escribe aquí (#1882): el más reciente se guarda en el registro de actividad del PEP junto a la entrada (xacml_pep_registry.liveness), y la consola muestra el más reciente de los dos. Este servicio es el único que registra un aviso fallido, por la razón que da ssf_streams.js sobre un envío rechazado: por definición es invisible desde el extremo receptor."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepProxy.what": {
+    "en": "1d8edee3c551082e",
+    "text": "La configuración de proxy inverso que el PEP remoto obtiene de GET /xacml/pep/proxy (#1760): un documento JSON — enabled, la URL base de la aplicación de destino, la URL base pública por la que un navegador llega al proxy, los tiempos de espera y la tabla ordenada de rutas, cada ruta con su ruta de acceso, sus métodos, sus mecanismos de autenticación, la aplicación del registro del reino que protege, y el recurso y la acción XACML. Lo escribe la acción set-pep-proxy de la consola y de la API de gestión, se valida entero allí y de nuevo al construir la obtención, de modo que un valor escrito con ldapmodify que no es válido se obtiene como configured: false. Se conserva en un registro y un latido; se elimina con la fila."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepSignals.what": {
+    "en": "973f5fff5b5df8e8",
+    "text": "La salud de los flujos de señales CAEP/RISC del proxy inverso tal como el PEP remoto la informó por última vez en un latido (#1760): un documento JSON solo de recuentos y antigüedades — los receptores, cuántos están sanos y obsoletos, el umbral de obsolescencia y el intervalo de consulta, la antigüedad del éxito más antiguo, el mayor número de fallos seguidos, los SET aceptados y rechazados, las sesiones terminadas, y los valores held, max, TTL, evicted y expired de los almacenes de sesiones de la biblioteca — con cuándo llegó y, de un PEP que las informa, una fila por flujo: el cliente OIDC al que sirve y su identificador de flujo, cada uno limitado a un juego de caracteres, si está en marcha y sano, cuándo se inició, cuándo consultó por última vez y cuándo tuvo éxito por última vez (calculado aquí a partir de las antigüedades que envió el PEP y de la llegada, nunca de un reloj del PEP), y sus contadores. Cualquier otro miembro se descarta y todo valor que no sea un entero no negativo es 0, así que nunca se guarda una URL ni un texto de error. Un latido sin él lo conserva, uno con null lo borra y un registro lo elimina, ya que un registro es un proceso nuevo. Ausente en un PEP que nunca lo informó, lo que la consola muestra como no informado."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepSettings.what": {
+    "en": "2216d5f263d38ea5",
+    "text": "Los ajustes que un administrador fijó para este PEP remoto en su página de la consola o con la acción set-pep-settings de la API de gestión (#1760): un documento JSON que contiene solo los ajustes que se fijaron, cada uno por su nombre de miembro (description, resource, notifyUrl, bias, pip, los intervalos de sondeo, de latido y de espera de reintento, el tiempo de espera y el límite del cuerpo, el intervalo de recarga HTTPS, el nivel de registro, el interruptor, el identificador y el tiempo de espera del reenvío de AuthZEN, y los límites de sesión, JWKS, destino, usuario de confianza y flujo de señales del proxy inverso), validado entero al escribirse y de nuevo cuando el PEP los obtiene de GET /xacml/pep/settings. Un ajuste que no está en él es la variable de entorno del PEP, o su valor predeterminado. Lo mínimo que el PEP necesita para conectarse la primera vez nunca está aquí. Se conserva tras un registro y un latido; se elimina con la fila."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepSettingsInUse.what": {
+    "en": "b081386a6d832967",
+    "text": "Lo que el PEP remoto informó por última vez, en un latido, tener en vigor para cada ajuste gestionado (#1760): un documento JSON de { token, values: { setting: { value, source } } }, con source service, environment o default, junto con cuándo llegó. Se descarta todo ajuste que la tabla no nombre, todo valor que no sea del tipo de su ajuste y cualquier otro origen. Un latido sin él lo conserva, uno con null lo borra, y un registro lo descarta. Ausente en un PEP anterior a los ajustes, que la consola muestra como no informado."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepListeners.what": {
+    "en": "b2e07443143061b7",
+    "text": "Las escuchas que un administrador definió para este PEP remoto en su página de la consola o con la acción set-pep-listener de la API de gestión (#1760), además de las cuatro que enlaza su entorno: un array JSON, cada escucha con su identificador, su protocolo (http o https), su función (api o proxy), su dirección y su puerto, y para una HTTPS los nombres DNS y las direcciones IP que lleva su certificado, su algoritmo de clave y un contador de renovación. Se valida completo al escribirse y de nuevo cuando el PEP las obtiene de GET /xacml/pep/settings, que las enlaza y desenlaza mientras funciona. El PEP genera la clave de cada escucha HTTPS y pide su certificado a POST /xacml/pep/listener-certificate, así que nunca hay aquí una clave privada. Se conserva en un registro y en un latido; se elimina con la fila."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepListenersInUse.what": {
+    "en": "b2a987046bb7d733",
+    "text": "Lo que el PEP remoto informó por última vez, en un latido, sobre cada una de sus escuchas (#1760), las cuatro de su entorno y las definidas: un documento JSON { listeners: [ { id, source, protocol, purpose, address, port, state, reason, renew, certificate } ] }, con cuándo llegó. El estado es uno de listening, waiting, failed y off y el motivo uno de un conjunto cerrado, nunca el texto del sistema operativo; el certificado es el sujeto, el emisor, el número de serie, el subjectAltName, la validez y la huella del que sirve. Cualquier otro miembro se descarta. Un latido sin él lo conserva, uno con null lo borra y un registro lo elimina. Ausente en un PEP anterior a las escuchas, lo que la consola muestra como no informado."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepKind.what": {
+    "en": "960870930224edc8",
+    "text": "Qué tipo de PEP remoto se registró (#2026, parte de #1206): container, la imagen xacml-pep, o embedded, un PEP dentro de una biblioteca de autenticación mediante un paquete iya-pep. Un registro que no indica ninguno es container, así que un PEP más antiguo se lee como siempre. Un PEP integrado no tiene proxy inverso, ni escuchas, ni borde AuthZEN."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepApplication.what": {
+    "en": "32ed1379a2ec5e49",
+    "text": "La aplicación en la que un PEP remoto integrado dijo estar integrado al registrarse (#2026). Se acepta solo si es la aplicación a la que está vinculada su entrada (stsPepApplication, fijada por un administrador), así que solo puede diferir de la vinculación hasta el siguiente latido del PEP, que se rechaza en cuanto no coinciden. Vacío para un contenedor."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepMode.what": {
+    "en": "a500efda86cbdfb5",
+    "text": "El modo de un PEP remoto integrado (#2026): central, en el que cada decisión se consulta al punto de evaluación AuthZEN de este servicio, o local, en el que descarga las políticas de su aplicación y decide en el proceso. Vacío para un contenedor, que no puede enviarlo."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepProtocolVersion.what": {
+    "en": "b0ac6a9742a5bf2e",
+    "text": "La versión del protocolo PEP que habla el paquete del PEP remoto, según lo indicó en su registro o en su último latido (#2026). Este servicio admite la versión 1 y rechaza cualquier otra, de modo que una biblioteca rezagada se ve en lugar de fallar en silencio. Vacío para un PEP que no envía ninguna (el contenedor)."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepPolicyEvents.what": {
+    "en": "6dc388f78e803fc6",
+    "text": "Si el flujo de la aplicación en la que está integrado un PEP remoto puede transportar el evento pep-policies-changed, según lo informó el PEP en su último latido (#2026): none (el host no tiene flujo de señales, así que el PEP consulta periódicamente), requested, excluded (el ssfEvents de la aplicación lo excluye) o down. Vacío hasta que se informe."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepPullScope.what": {
+    "en": "92d4dbcdbbf1467d",
+    "text": "Lo que el PEP remoto descargó por última vez de GET /xacml/pep/policies (#2027): repository, todas las políticas habilitadas salvo las retenidas (la descarga del contenedor), o bound-application, la de un PEP integrado en modo local: la política propia de su aplicación, o la raíz del dominio, y el cierre de sus referencias. Se conserva al volver a registrarse; un cambio se audita como xacml.pep.scope. Vacío hasta que descarga."
   },
   "xacmlPeps.schema.attributes.description.what": {
     "en": "3e047a4417e13ade",
     "text": "Lo que el PEP dijo de sí mismo cuando se registró."
+  },
+  "xacmlPepClusters.schema.objectClasses.xacmlPepCluster.what": {
+    "en": "e64d0948328eb8a1",
+    "text": "Un clúster lógico de puntos de aplicación de políticas (PEP) remotos que comparten una configuración (#1760): el proxy inverso, los ajustes gestionados y las definiciones de escuchas se guardan aquí una sola vez, y cada miembro las obtiene como propias. Un miembro solo se diferencia por su nombre y sus direcciones. La pertenencia se guarda aquí, así que un PEP puede figurar antes de registrarse, y un PEP pertenece como mucho a un clúster."
+  },
+  "xacmlPepClusters.schema.attributes.xacmlPepClusterProxy.what": {
+    "en": "e23df410bfb4fa42",
+    "text": "La configuración del proxy inverso que cada miembro del clúster obtiene de GET /xacml/pep/proxy (#1760): el mismo documento que el del PEP (xacmlPepProxy), validado con la misma gramática, con las políticas generadas de sus rutas llamadas pepc-<cluster>-<route> y marcadas @<cluster>/<route>. Su publicBaseUrl es la URL base lógica del clúster, a partir de la cual se construye el recurso predeterminado de una ruta simple o pública y que se envía a un miembro sin publicBaseUrl propio. La escriben las acciones set-pep-cluster-proxy y set-pep-cluster-route."
+  },
+  "xacmlPepClusters.schema.attributes.xacmlPepClusterSettings.what": {
+    "en": "dc3c4657f5e8a82b",
+    "text": "Los ajustes gestionados que cada miembro del clúster obtiene de GET /xacml/pep/settings (#1760): el mismo documento que el del PEP (xacmlPepSettings), validado con la misma tabla, salvo la URL de notificación, que es una dirección del miembro y se establece en el miembro. La escribe la acción set-pep-cluster-settings."
+  },
+  "xacmlPepClusters.schema.attributes.xacmlPepClusterListeners.what": {
+    "en": "27e48be388ccf3ed",
+    "text": "Las escuchas definidas para cada miembro del clúster (#1760): el mismo arreglo que el del PEP (xacmlPepListeners), validado con la misma gramática. Un miembro puede sustituir la dirección y el puerto de una escucha y añadir nombres DNS a su certificado; el certificado de cada miembro es el suyo, emitido para su propia clave. La escriben las acciones set-pep-cluster-listener y remove-pep-cluster-listener."
+  },
+  "xacmlPepClusters.schema.attributes.xacmlPepClusterMembers.what": {
+    "en": "189d31ecba7f4c6b",
+    "text": "Los miembros del clúster (#1760): un arreglo JSON de { pep, publicBaseUrl, notifyUrl, listeners: { <listener id>: { address, port, names } } }, cada pep el nombre de un PEP registrado o de uno aún no registrado, y el resto las direcciones propias del miembro. Un PEP es miembro de un clúster como mucho. La escriben las acciones create-pep-cluster, add-pep-cluster-member, set-pep-cluster-member y remove-pep-cluster-member."
+  },
+  "xacmlPepClusters.schema.attributes.description.what": {
+    "en": "769286563bacdcb4",
+    "text": "Lo que un administrador dijo del clúster al crearlo."
   }
 }

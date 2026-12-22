@@ -2,7 +2,7 @@
 
 **Enrollment over Secure Transport** (RFC 7030, with RFC 8951's clarifications),
 added 2026-09-13 as one of the three certificate-enrollment families beside
-`acme/` and `scep/`. `docs/est.md` is the user-facing half; this is why it is
+`acme/` and `scep/`. `docs/v1.2.x/est.md` is the user-facing half; this is why it is
 built the way it is.
 
 **EVERYTHING THAT IS NOT A WIRE FORMAT IS `common/cert_enrollment.ts`'s.** Who
@@ -247,7 +247,8 @@ records `appPassword` when one was used. `authn/CLAUDE.md` owns the rule.
 `Est.placeRequest()` runs first in `enrollmentRequest()` — before the
 throttle, the credential and the body — and relays the request WHOLE to the
 home cell of the person its credential names: an HTTP Basic username, or,
-with no Authorization header, the `urn:sts:person:` of the TLS client
+with no Authorization header, the `urn:sts:person:` (or a service account's
+`urn:sts:sa:`, #1827, `common/CLAUDE.md` 3df) of the TLS client
 certificate (read, not verified; the channel forwards the certificate, so
 the home cell checks it as its own). An application's client_id is served
 where it arrives: its entry is the global tier's. The certificate is then
@@ -285,6 +286,7 @@ and `/admin-api`, `0034`–`0036` for `/nonce` (#257), `0037` for a nonce answer
 | File | What it holds |
 |---|---|
 | `tests/est_codec.js` | the strict body decoder (the non-canonical case included), OID encoding, a certs-only message read back by pkijs with each certificate BYTE FOR BYTE (EC and ML-DSA), csrattrs structure, multipart framing |
+| `tests/est_wire_headers.js` | over a raw socket, as libest asks (#2236): each answer's Content-Length is the bytes sent, and it carries at most 13 header lines, no `Reporting-Endpoints` and no `ETag`. **libest's estclient reads at most SIXTEEN header lines** (`MAX_HEADERS` in `est_client_http.c`) and takes the rest for the body, so a seventeenth — #2164's `Reporting-Endpoints` and #2181's CORP, then HSTS and a dispatching pool's pin cookie — failed every dispatched product `/cacerts` with "Content Length and body length mismatch". The budget leaves room for HSTS, the pin cookie and one more; a header added to every response trips it here first. EST answers go out through `Est.sendBytes()` (no ETag) |
 | `tests/est_handlers.js` | in a child process: every refusal's STATUS AND CODE, plain HTTP answered in development and refused in a product-mode realm, product-mode passwords, a DecryptKeyIdentifier template (501), re-enrollment by client certificate and the supersede, the realm boundary of the certificate listing and the monitor, the Basic header's malformed shapes, the view model's refusals and that no view carries a private key, and `/nonce` (#257): authenticated, the media type and the JSON, the cookie (a handle, scoped, HttpOnly, Secure), the binding to principal and cookie spent once, every refusal's code, the empty nonce, the 405's Allow |
 | `tests/protocol/sts_est_libest.js` | **Cisco's libest estclient, the reference client** (#209), in the DEFAULT realm and — since #251 — in a throwaway realm reached by `--path-seg <realm>` (the label form), whose own people, CA and CRL are asserted to be that realm's: `-g` bootstrapped from the Root and the answer used as the trust anchors after it, `-a` under a label, `-e` by Basic and by a certificate, `-e` with an `openssl` CSR for a registered host (CN the host, UID the entry), `-z`, `-r` and the superseded certificate then refused, `-q` with the key matching the certificate, and the refusals — none, a wrong password (product only), an unknown label, `root-ca`, an unregistered host, a self-signed certificate, `--auth-token`, `--srp` |
 | `tests/protocol/sts_est_enrollment.js` | over HTTPS with `est_client.js` (nothing from `est/`): every profile labelled, the application for itself, an administrator for another person, both `/serverkeygen` templates, re-enrollment and the CRL, revocation through `/admin-api`, and the negatives — cross-realm credentials and certificates, a non-enrolled certificate, refused and disallowed profiles, unregistered names, bad PoP, KEM keys, 413/415/400/404/405/501/503, throttling, product-mode wrong password and secret |
@@ -334,3 +336,14 @@ removed, and the KEM-profile check removed from the console (handlers); the
   The EST view carries no private key either.
 * **node's `X509Certificate` cannot read an ML-KEM key**, so the protocol job
   reads the SubjectPublicKeyInfo OID out of the DER itself.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`EstProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

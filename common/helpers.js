@@ -60,7 +60,7 @@ const config = require('./config');
 const bunyan = require("bunyan");
 // ---------------------------------------------------------------------------
 // THE ONE PLACE THIS SERVICE SIGNS, VERIFIES, ENCRYPTS AND DECRYPTS, since
-// 2026-08-27. It is a LEAF — it requires npm packages, the vendored XML signer
+// 2026-08-27. It is a LEAF — it requires npm packages, `xmldsig.js`
 // and `config.js`, which requires nothing here — so this require is downward
 // and cannot close a cycle. **IT MUST STAY THAT WAY**: `crypto.js` may never
 // require this file back, which is why every function over there takes the key
@@ -76,7 +76,8 @@ const signaturePolicy = require('./signature_policy');
 // development mode, so requiring it changes nothing about how a development
 // service starts.
 const keystore = require('./keystore');
-const pqJose = require('./pq_jose');
+// A leaf (bunyan only): the hybrid names the federation key list carries.
+const algorithmRegistry = require('./crypto_impl/algorithm_registry');
 const signerGroups = require('./signer_groups');
 // TRUST REALMS. Two things in this file are per realm and both are here rather
 // than in twenty modules for the same reason: this is where every one of them
@@ -96,6 +97,11 @@ const mode = require('./mode');
 // which requires this file: a failure logged here leads with
 // `errorCodes.tag()` rather than writing a row.
 const errorCodes = require('./error_codes');
+// THE CREDENTIAL SIGNERS (#1880): the dedicated per-realm key that signs
+// credentials and their status lists, and its certificate. A LEAF below this
+// file (it requires none of it), wired by the functions near
+// `credentialSignerForAsync()`.
+const credentialSigner = require('./credential_signer');
 const cacheRegistry = require('./cache_registry');
 // WHICH `x5c` OR `x5u` A SIGNED TOKEN CARRIES, per use case and per realm
 // (2026-09-13). It requires `config`, `realms` and `error_codes` and reaches
@@ -120,7 +126,7 @@ const log = bunyan.createLogger({ name: 'sts',
                                 level: config.value('global.logLevel') });
 
 /**
- * Returns the vendored BBS suite, requiring it the first time (#348).
+ * Returns the BBS suite, requiring it the first time (#348).
  *
  * @returns {typeof import('./crypto_impl/bbs2023.js')} the suite
  */
@@ -135,7 +141,8 @@ function bbs2023Suite() {
 // /admin/config could change the setting and every line after it would still be
 // written at the level the process started with. This is the logger every
 // protocol module destructures, so it is nearly all of them; see the note in
-// config.js for the eight vendored krb5_* modules that cannot be registered.
+// config.js for the eight krb5_* codec modules, this service's own since
+// #1280 and not re-synced, which still do not register a logger.
 config.registerLogger(log);
 log.info("Log initialized. logLevel=" + log.level());
 
@@ -192,10 +199,10 @@ function logArtifact(what, stage, value) {
   log.debug("Leaving logArtifact().");
 }
 
-// Headers with nothing removed: this mock issues test credentials only, and the
-// point of the log is to be able to see exactly what was exchanged.
+// Headers whole in development, where the point of the log is to see exactly
+// what was exchanged; in product without credentials (below).
 /**
- * Copies a request's headers for the log, with nothing removed.
+ * Copies a request's headers for the log; in product without credentials.
  *
  * @param source - the headers
  * @returns the copy
@@ -207,13 +214,72 @@ function headersOf(source) {
   // 16.2.5), so product mode leaves these out at any level.
   const redact = require('./mode').redactsRequestLog();
   Object.keys(source || {}).forEach(function (k) {
-    if (!redact || !/^(?:authorization|cookie|set-cookie|dpop|x-api-key)$/i
-      .test(k)) {
+    if (/^iya-(?:transaction|redemption)-id$/i.test(k)) {
+      // A transaction id redeems one call, and the redemption id names
+      // which attempt won (#2447). Both are left out in every mode,
+      // including development: a debug log of the call that redeemed one
+      // would otherwise keep the secret.
+      return;
+    }
+    if (redact && /^(?:location|content-location|referer)$/i.test(k)) {
+      // A redirect (or the page a request came from) carries a code, a
+      // token or an assertion in its query or fragment (#2403): the URL is
+      // kept, those values are not. Lazily: audit.js requires this module.
+      out[k] = require('./audit').loggedPath(String(source[k] || ''));
+    } else if (!redact ||
+               !/^(?:authorization|cookie|set-cookie|dpop|x-api-key)$/i
+                 .test(k)) {
       out[k] = source[k];
     }
   });
   log.debug("Leaving headersOf().");
   return out;
+}
+
+/**
+ * Drops transactionId and statusHandle from a JSON object or a string that
+ * parses as one. Other text is left as it is. The caller's object is not
+ * changed.
+ *
+ * @param value - a body
+ * @returns the body without those two fields
+ */
+function withoutTransactionSecrets(value) {
+  log.debug("Entering withoutTransactionSecrets().");
+  if (value === undefined || value === null || typeof value !== 'object' &&
+      typeof value !== 'string') {
+    log.debug("Leaving withoutTransactionSecrets().");
+    return value;
+  }
+  if (typeof value === 'object') {
+    if (Array.isArray(value)) {
+      log.debug("Leaving withoutTransactionSecrets(). An array.");
+      return value;
+    }
+    const copy = Object.assign({}, value);
+    delete copy.transactionId;
+    delete copy.statusHandle;
+    log.debug("Leaving withoutTransactionSecrets().");
+    return copy;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(value);
+  } catch (err) {
+    // Not JSON. A free-text body is not scanned for those names.
+    log.debug("Caught in withoutTransactionSecrets(): " +
+              ((err && err.message) || err));
+    log.debug("Leaving withoutTransactionSecrets(). Not JSON.");
+    return value;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    log.debug("Leaving withoutTransactionSecrets().");
+    return value;
+  }
+  delete parsed.transactionId;
+  delete parsed.statusHandle;
+  log.debug("Leaving withoutTransactionSecrets().");
+  return JSON.stringify(parsed);
 }
 
 // Bodies arrive (and leave) as strings or objects; either way they go in whole.
@@ -225,16 +291,19 @@ function headersOf(source) {
  */
 function bodyOf(value) {
   log.debug("Entering bodyOf().");
+  // Before the product withhold, in every mode: a development log that
+  // prints the body would otherwise keep the two secrets (#2447).
+  const stripped = withoutTransactionSecrets(value);
   if (require('./mode').redactsRequestLog()) {
     log.debug("Leaving bodyOf(). Withheld.");
-    return value === undefined || value === null ? '' : '[withheld]';
+    return stripped === undefined || stripped === null ? '' : '[withheld]';
   }
-  if (value === undefined || value === null) {
+  if (stripped === undefined || stripped === null) {
     log.debug("Leaving bodyOf().");
     return '';
   }
   log.debug("Leaving bodyOf().");
-  return (typeof value === 'string') ? value : JSON.stringify(value);
+  return (typeof stripped === 'string') ? stripped : JSON.stringify(stripped);
 }
 
 // ---------------------------------------------------------------------------
@@ -597,6 +666,26 @@ async function inParallel(items, limit, fn) {
   }
 }
 
+// The answers `namesForSubjectsAsync()` gave from its synchronous fallback
+// after the asynchronous door threw (#1952): right as far as they go, but
+// given while the store was failing, so a caller that keeps answers
+// (`admin_stats.js`'s memo, #790) must not keep these.
+const FALLBACK_NAME_ANSWERS = new WeakSet();
+
+/**
+ * Whether a Map `namesForSubjectsAsync()` answered came from its fallback
+ * after the asynchronous door threw.
+ *
+ * @param answer - the Map
+ * @returns true when it is a fallback answer
+ */
+function namesFellBack(answer) {
+  log.debug("Entering namesFellBack().");
+  log.debug("Leaving namesFellBack().");
+  return !!answer && typeof answer === 'object' &&
+    FALLBACK_NAME_ANSWERS.has(answer);
+}
+
 /**
  * `namesForSubjects()`, asking the directory asynchronously where it can.
  *
@@ -643,8 +732,10 @@ async function namesForSubjectsAsync(subjects) {
               'helpers: the subject resolver threw looking up ' +
               uuids.length + ' subjects asynchronously, so they are asked ' +
               'synchronously: ' + ((e && e.message) || e));
+    const fallback = namesForSubjects(subjects);
+    FALLBACK_NAME_ANSWERS.add(fallback);
     log.debug("Leaving namesForSubjectsAsync(). Asked synchronously.");
-    return namesForSubjects(subjects);
+    return fallback;
   }
 }
 
@@ -858,7 +949,9 @@ function makeRequestEncryptionKey(made) {
 // `oauth2.refreshTokenEncryptionCurve`, read in the realm the keys are made
 // for; a change reaches key sets made after it and never keys that exist.
 // ---------------------------------------------------------------------------
-const REFRESH_TOKEN_SECRET_BYTES = 64;
+const CommonProperties = require('./properties');
+const REFRESH_TOKEN_SECRET_BYTES = CommonProperties.REFRESH_TOKEN_SECRET_BYTES;
+const KEY_GENERATION_RETRIES = CommonProperties.KEY_GENERATION_RETRIES;
 
 const REFRESH_TOKEN_CURVES = { 'P-256': 'prime256v1', 'P-384': 'secp384r1',
                                'P-521': 'secp521r1' };
@@ -889,9 +982,9 @@ function makeRefreshTokenEncryptionKeys(madeRsa, madeEc) {
   log.debug("Entering makeRefreshTokenEncryptionKeys().");
   const bits = rsaBitsFor('oauth2.refreshTokenEncryptionKeyBits');
   const curveName = String(config.value('oauth2.refreshTokenEncryptionCurve') ||
-                           'P-256');
+                           'P-384');
   const curve = REFRESH_TOKEN_CURVES[curveName] ||
-                REFRESH_TOKEN_CURVES['P-256'];
+                REFRESH_TOKEN_CURVES['P-384'];
   const rsa = madeRsa ||
               stsCrypto.generateKeyPairSync('rsa', { modulusLength: bits });
   const ec = madeEc ||
@@ -933,10 +1026,10 @@ async function makeRefreshTokenEncryptionKeysAsync(realmId) {
                 realms.get(realms.DEFAULT_ID);
   const sizes = realms.run(realm, function () {
     const curveName = String(
-      config.value('oauth2.refreshTokenEncryptionCurve') || 'P-256');
+      config.value('oauth2.refreshTokenEncryptionCurve') || 'P-384');
     return { bits: rsaBitsFor('oauth2.refreshTokenEncryptionKeyBits'),
              curve: REFRESH_TOKEN_CURVES[curveName] ||
-                    REFRESH_TOKEN_CURVES['P-256'] };
+                    REFRESH_TOKEN_CURVES['P-384'] };
   });
   const pairs = await Promise.all([
     generateRsaPairAsync(sizes.bits),
@@ -1144,17 +1237,275 @@ const RSA_SIGNING_UNITS = {
   xml: { commonName: 'ws-trust-sts-xml', serialPrefix: '04' }
 };
 
-function makeRsaSigningKey(useCaseId, privateKeyPem) {
+// ---------------------------------------------------------------------------
+// A REALM'S SIGNING KEYS IN THE HSM (#1955 P8, rcbj's D6: "both"), where its
+// `keys.signingKeyStore` is `pkcs11`: the RS256 key, the XML key and the
+// curve keys the module can make are made IN THE TOKEN, non-extractable, by
+// the same recipes as ever — the key set's shape does not change, its
+// private keys are HSM key objects (`crypto.js` section 19) whose "PEM" is a
+// reference, so the set is sealed, shared with the request workers, restored
+// and rotated exactly as a software set is. What the module cannot make
+// (Ed448 on most, anything on a module with no EC) and every post-quantum
+// key are made in software, as before, and `hsmKeyReport()` says which.
+//
+// IT IS REFUSED, NEVER QUIETLY SOFTWARE, where it cannot hold: a keystore
+// that does not persist (development mode — every start would leave a new
+// set of objects in the token) or no token open in this process
+// (keys.signingKeyToken), STS-KEYS-0206. An operator who asked for keys in
+// the HSM did not ask for keys in this process.
+// ---------------------------------------------------------------------------
+/**
+ * The signing keys' token where the AMBIENT realm keeps its signing keys in
+ * the HSM, or null where it keeps them in software.
+ *
+ * @returns `{ token, uri }`, or null
+ * @throws STS-KEYS-0206 where the realm asks for the HSM and it cannot be had
+ */
+function hsmSigning() {
+  log.debug("Entering hsmSigning().");
+  if (String(config.value('keys.signingKeyStore') || 'software') !==
+      'pkcs11') {
+    log.debug("Leaving hsmSigning(). Software.");
+    return null;
+  }
+  if (!keystore.persists()) {
+    throw errorCodes.mark(new Error('the "' + realms.currentId() + '" ' +
+      'realm keeps its signing keys in the HSM (keys.signingKeyStore ' +
+      'pkcs11) and the keystore does not persist, so every start would ' +
+      'leave a new set of keys in the token. It needs product mode (or ' +
+      'keys.source persisted).'), 'STS-KEYS-0206');
+  }
+  const held = require('./secrets').heldSigningToken();
+  if (!held) {
+    throw errorCodes.mark(new Error('the "' + realms.currentId() + '" ' +
+      'realm keeps its signing keys in the HSM (keys.signingKeyStore ' +
+      'pkcs11) and this process holds no signing token: set ' +
+      'keys.signingKeyToken, and restart.'), 'STS-KEYS-0206');
+  }
+  log.debug("Leaving hsmSigning(). " + held.uri);
+  return held;
+}
+
+// The same, for a realm named rather than ambient.
+function hsmSigningFor(realmId) {
+  log.debug("Entering hsmSigningFor(). " + realmId);
+  log.debug("Leaving hsmSigningFor().");
+  return realms.run(realmForKeys(realmId), hsmSigning);
+}
+
+// The CKA_LABEL a key is made under: the realm and what it is, so an operator
+// listing the token (yubihsm-shell, pkcs11-tool) can tell the keys apart.
+function hsmLabel(what) {
+  log.debug("Entering hsmLabel().");
+  log.debug("Leaving hsmLabel().");
+  return ('sts-' + realms.currentId() + '-' + what).slice(0, 64);
+}
+
+// The engine's description of a curve recipe, or null for one no HSM key is
+// made for.
+function hsmCurveSpec(spec) {
+  log.debug("Entering hsmCurveSpec().");
+  const named = { prime256v1: 'P-256', secp384r1: 'P-384',
+                  secp521r1: 'P-521', secp256k1: 'secp256k1' };
+  let out = null;
+  if (spec.gen[0] === 'ec' && named[spec.gen[1].namedCurve]) {
+    out = { kty: 'EC', crv: named[spec.gen[1].namedCurve] };
+  } else if (spec.gen[0] === 'ed25519') {
+    out = { kty: 'OKP', crv: 'Ed25519' };
+  } else if (spec.gen[0] === 'ed448') {
+    out = { kty: 'OKP', crv: 'Ed448' };
+  }
+  log.debug("Leaving hsmCurveSpec().");
+  return out;
+}
+
+// A curve key pair: in the HSM where the realm asks and the module can, in
+// software otherwise. Synchronous (`makeStsKeys()`'s door).
+// A CURVE THE MODULE OFFERS THE MECHANISM FOR AND STILL DOES NOT MAKE
+// (Ed448 on SoftHSM2; a curve a YubiHSM's firmware lacks) is STS-KEYS-0207,
+// and that one key is made in software — logged, and `hsmKeyReport()` lists
+// it there. Anything else the HSM answers (it is away, the PIN is refused)
+// is not a reason to make a key here, and is thrown.
+function curveInSoftware(spec, e) {
+  log.debug("Entering curveInSoftware(). " + spec.alg);
+  if (errorCodes.codeOf(e) !== 'STS-KEYS-0207') {
+    throw e;
+  }
+  log.warn(errorCodes.tag('STS-KEYS-0207') + 'helpers: the HSM does not ' +
+           'make a ' + (spec.curve || spec.alg) + ' key (' +
+           ((e && e.message) || e) + '); the "' + realms.currentId() +
+           '" realm\'s ' + (spec.curve || spec.alg) + ' key is made in ' +
+           'software.');
+  log.debug("Leaving curveInSoftware().");
+}
+
+function curvePairFor(spec, hsm) {
+  log.debug("Entering curvePairFor(). " + spec.alg);
+  const hsmSpec = hsm ? hsmCurveSpec(spec) : null;
+  if (hsmSpec && hsm.token.canGenerate(hsmSpec)) {
+    try {
+      const pair = stsCrypto.generatePkcs11KeyPair(hsm.token, hsm.uri,
+        hsmSpec, hsmLabel((spec.curve || spec.alg).toLowerCase()));
+      log.debug("Leaving curvePairFor(). In the HSM.");
+      return pair;
+    } catch (e) {
+      log.debug("Caught in curvePairFor(): " + ((e && e.message) || e));
+      curveInSoftware(spec, e);
+    }
+  }
+  log.debug("Leaving curvePairFor(). Software.");
+  return stsCrypto.generateKeyPairSync(spec.gen[0], spec.gen[1]);
+}
+
+// The same off the event loop: the HSM's async generation, or libuv's.
+function curvePairForAsync(spec, hsm) {
+  log.debug("Entering curvePairForAsync(). " + spec.alg);
+  const hsmSpec = hsm ? hsmCurveSpec(spec) : null;
+  if (hsmSpec && hsm.token.canGenerate(hsmSpec)) {
+    const realm = realms.current();
+    log.debug("Leaving curvePairForAsync(). In the HSM.");
+    return stsCrypto.generatePkcs11KeyPairAsync(hsm.token, hsm.uri, hsmSpec,
+      hsmLabel((spec.curve || spec.alg).toLowerCase()))
+      .catch(function (e) {
+        log.debug("Caught in curvePairForAsync(): " + ((e && e.message) ||
+                                                      e));
+        return realms.run(realm, function () {
+          curveInSoftware(spec, e);
+          return stsCrypto.generateKeyPairAsync(spec.gen[0], spec.gen[1]);
+        });
+      });
+  }
+  log.debug("Leaving curvePairForAsync(). Software.");
+  return stsCrypto.generateKeyPairAsync(spec.gen[0], spec.gen[1]);
+}
+
+// An RSA signing key's reference, made in the HSM off the event loop.
+async function hsmRsaKeyAsync(hsm, useCaseId) {
+  log.debug("Entering hsmRsaKeyAsync(). " + useCaseId);
+  const pair = await stsCrypto.generatePkcs11KeyPairAsync(hsm.token, hsm.uri,
+    { kty: 'RSA', bits: require('./mode').defaultRsaBits() },
+    hsmLabel('rsa-' + useCaseId));
+  log.debug("Leaving hsmRsaKeyAsync().");
+  return pair.privateKey.ref;
+}
+
+// ---------------------------------------------------------------------------
+// DOES THE AMBIENT REALM SIGN OR DECRYPT WITH A KEY IN THE HSM? (#1955 P8
+// follow-up.) For a door whose SYNCHRONOUS answer callers and tests read —
+// `wstrust.handleRst()` is the one — the off-the-loop road is taken only
+// where it is needed, so a realm with software keys answers exactly as it
+// always did, not one microtask later. True where the realm keeps its keys
+// in the HSM or any key of its set is there (one made before the setting
+// changed is still used); a false yes only costs an await.
+// ---------------------------------------------------------------------------
+/**
+ * Answers whether the ambient realm's signing keys are, or may be, in the
+ * HSM.
+ *
+ * @returns true when a door should take its off-the-loop road
+ */
+function keysInHsm() {
+  log.debug("Entering keysInHsm().");
+  if (String(config.value('keys.signingKeyStore') || 'software') ===
+      'pkcs11') {
+    log.debug("Leaving keysInHsm(). The realm's store.");
+    return true;
+  }
+  const keys = stsKeysFor();
+  const any = stsCrypto.isHsmKey(keys.privateKeyPem) ||
+    !!(keys.xmlKey && stsCrypto.isHsmKey(keys.xmlKey.privateKeyPem)) ||
+    (keys.extraKeys || []).some(function (one) {
+      return stsCrypto.isHsmKey(one.privateKey);
+    });
+  log.debug("Leaving keysInHsm(). " + any);
+  return any;
+}
+
+/**
+ * Says which of the ambient realm's signing keys are in the HSM and which in
+ * software — for `/admin-api` and the console, which say so per realm.
+ *
+ * @returns `{ store, token, inHsm: [alg…], inSoftware: [alg…] }`
+ */
+function hsmKeyReport() {
+  log.debug("Entering hsmKeyReport().");
+  const keys = stsKeysFor();
+  const inHsm = [];
+  const inSoftware = [];
+  const place = function (name, key) {
+    (stsCrypto.isHsmKey(key) ? inHsm : inSoftware).push(name);
+  };
+  place('RS256', keys.privateKeyPem);
+  place('XML', keys.xmlKey && keys.xmlKey.privateKeyPem);
+  (keys.extraKeys || []).forEach(function (one) {
+    place(one.publicJwk && one.publicJwk.crv && one.alg === 'EdDSA'
+      ? 'EdDSA (' + one.publicJwk.crv + ')' : one.alg, one.privateKey);
+  });
+  // The published post-quantum set (#2220): each key where it was made —
+  // the ML-DSA and SLH-DSA keys in the token where it offers CKM_ML_DSA or
+  // CKM_SLH_DSA, the composites in software but for ML-DSA-87-ES384 and
+  // ML-DSA-65-ES384 where keys.pkcs11CompositeKeys put them there (#2637).
+  (keys.pqKeys || []).forEach(function (one) {
+    place(one.alg, one.privateKey);
+  });
+  const held = require('./secrets').heldSigningToken();
+  log.debug("Leaving hsmKeyReport().");
+  return { store: String(config.value('keys.signingKeyStore') || 'software'),
+           token: held ? held.uri : '', inHsm: inHsm,
+           inSoftware: inSoftware };
+}
+
+function makeRsaSigningKey(useCaseId, privateKeyPem, premade) {
   log.debug("Entering makeRsaSigningKey(). use=" + useCaseId);
+  // A CERTIFICATE ALREADY MADE OFF THE EVENT LOOP over this key
+  // (`makeRsaSigningKeyAsync()`), for an HSM key: its signature was
+  // C_SignAsync, and this door would otherwise make it with C_Sign.
+  if (premade && premade.privateKeyPem === privateKeyPem) {
+    log.debug("Leaving makeRsaSigningKey(). Made off the loop.");
+    return premade;
+  }
   const unit = RSA_SIGNING_UNITS[useCaseId] || RSA_SIGNING_UNITS.jose;
+  // IN THE HSM where the realm asks and no key was handed in (#1955 P8): a
+  // key handed in is one `prepareKeySet()` or a rotation already made — in
+  // the HSM where it asked, as a reference.
+  let keyPem = privateKeyPem;
+  if (!keyPem) {
+    const hsm = hsmSigning();
+    if (hsm) {
+      keyPem = stsCrypto.generatePkcs11KeyPair(hsm.token, hsm.uri,
+        { kty: 'RSA', bits: require('./mode').defaultRsaBits() },
+        hsmLabel('rsa-' + useCaseId)).privateKey.ref;
+    }
+  }
   const made = stsCrypto.selfSignedRsaCertificate({
+    bits: require('./mode').defaultRsaBits(),
+    rsaPrivateKeyPem: keyPem,
+    commonName: unit.commonName,
+    serialPrefix: unit.serialPrefix,
+    years: 5
+  });
+  log.debug("Leaving makeRsaSigningKey().");
+  return made;
+}
+
+// The same for a key already made (#1955 P8 follow-up): for an HSM key, the
+// certificate's signature is C_SignAsync, off the event loop; a software
+// key's certificate is `makeRsaSigningKey()`'s, made in place as before.
+async function makeRsaSigningKeyAsync(useCaseId, privateKeyPem) {
+  log.debug("Entering makeRsaSigningKeyAsync(). use=" + useCaseId);
+  if (!stsCrypto.isHsmKey(privateKeyPem)) {
+    log.debug("Leaving makeRsaSigningKeyAsync(). In place.");
+    return makeRsaSigningKey(useCaseId, privateKeyPem);
+  }
+  const unit = RSA_SIGNING_UNITS[useCaseId] || RSA_SIGNING_UNITS.jose;
+  const made = await stsCrypto.selfSignedRsaCertificateOffLoop({
     bits: require('./mode').defaultRsaBits(),
     rsaPrivateKeyPem: privateKeyPem,
     commonName: unit.commonName,
     serialPrefix: unit.serialPrefix,
     years: 5
   });
-  log.debug("Leaving makeRsaSigningKey().");
+  log.debug("Leaving makeRsaSigningKeyAsync(). In the HSM.");
   return made;
 }
 
@@ -1220,7 +1571,7 @@ function pqKeyFrom(alg, pair) {
   return {
     alg: alg,
     privateKey: pair.priv,
-    publicJwk: pqJose.akpPublicJwk(alg, pair.pub,
+    publicJwk: stsCrypto.akpPublicJwk(alg, pair.pub,
       'sts-' + alg.toLowerCase() + '-' +
       stsCrypto.sha256Hex(Buffer.from(material)).slice(0, 8))
   };
@@ -1237,7 +1588,7 @@ function pqKeyFrom(alg, pair) {
 function makeStsKeys(made) {
   log.debug("Entering makeStsKeys().");
   const pre = made || {};
-  const keys = makeRsaSigningKey('jose', pre.signingPem);
+  const keys = makeRsaSigningKey('jose', pre.signingPem, pre.signingCert);
   // -------------------------------------------------------------------------
   // THE OTHER SIGNING KEYS, AND WHY THEY ARE GENERATED UNCONDITIONALLY.
   //
@@ -1261,8 +1612,12 @@ function makeStsKeys(made) {
   // Each gets a `kid` of its own derived from its own public key, so the
   // reasoning about kid collisions above holds per key rather than per service.
   // -------------------------------------------------------------------------
-  const extraKeys = CURVE_KEY_SPECS.map(function (spec) {
-    const pair = stsCrypto.generateKeyPairSync(spec.gen[0], spec.gen[1]);
+  // In the HSM where the realm asks (#1955 P8): pairs `prepareKeySet()` made
+  // there off the event loop, or made here.
+  const hsm = hsmSigning();
+  const extraKeys = CURVE_KEY_SPECS.map(function (spec, i) {
+    const pair = (pre.curvePairs && pre.curvePairs[i]) ||
+                 curvePairFor(spec, hsm);
     return curveKeyFrom(spec, pair);
   });
 
@@ -1298,7 +1653,7 @@ function makeStsKeys(made) {
     // the reason the others are: the set is what the key channel agrees and
     // the keystore seals. See makeRsaSigningKey(). Its view — the certificate
     // `pki.js` issued over it, and its kid — is installed by xmlKeyView().
-    xmlKey: makeRsaSigningKey('xml', pre.xmlPem),
+    xmlKey: makeRsaSigningKey('xml', pre.xmlPem, pre.xmlCert),
     // A `kid` names a KEY, so it is derived from the key material rather than
     // hard-coded. This key is regenerated on every start, and the kid was
     // previously a constant — so two instances of this mock (a stale container
@@ -1345,7 +1700,6 @@ function plainKeySet(realmId, stored) {
   const set = {
     realm: realmId,
     createdAt: stored.createdAt || 0,
-    privateKeyPem: stored.privateKeyPem,
     // Already KeyObjects — `keystore.deserialise()` parsed them on the way in.
     extraKeys: stored.extraKeys || []
   };
@@ -1358,8 +1712,13 @@ function plainKeySet(realmId, stored) {
   // the defect `sharedFor()`'s header records in its worst form.
   certifiedView(set, realmId, stored);
   // The parsed RSA key, for makeStsKeys()'s measured reason: parsing the PEM
-  // per signature was 21% of non-idle CPU.
-  set.privateKey = stsCrypto.privateKeyFrom(set.privateKeyPem);
+  // per signature was 21% of non-idle CPU. `deserialise()` parsed it already.
+  // **AND NO PEM TEXT KEPT (#2361, ASVS 11.7.2)**: `privateKeyPem` is made
+  // from the KeyObject at each read (`keystore.pemOnRead()`), for the XML
+  // signer and `serialise()`, the readers that take only a PEM.
+  const pem = stored.privateKeyPem;
+  set.privateKey = stored.privateKey || stsCrypto.privateKeyFrom(pem);
+  keystore.pemOnRead(set, pem);
   // The post-quantum half, where the sibling had already made it. Absent means
   // "not warmed yet"; this process will make and republish them.
   if (stored.pqKeys) {
@@ -1420,6 +1779,12 @@ function plainKeySet(realmId, stored) {
   if ((stored.signerGroups || []).length) {
     set.signerGroups = stored.signerGroups;
   }
+  // AND THE CREDENTIAL SIGNERS (#1880), already parsed, for the same reason:
+  // dropped here, this process would make its own and sign credentials with
+  // keys its siblings do not publish.
+  if ((stored.credentialSigners || []).length) {
+    set.credentialSigners = stored.credentialSigners;
+  }
   set.generations = generationsView(realmId, stored.generations, null);
   log.debug("Leaving plainKeySet(). kid=" + set.kid);
   return set;
@@ -1466,8 +1831,109 @@ function plainKeySet(realmId, stored) {
 // a function of its own so that the `require` stays lazy — see
 // `certifiedView()` — and so that the fire-and-forget is written down once
 // rather than at each of the three places a key set is built.
-function certifyLater(realmId, keys) {
+//
+// **AND IT LEAVES A PROMISE BEHIND, WHICH A REQUEST WAITS ON (2026-11-17).**
+// The factory that calls this is a property read and cannot wait, so the
+// first signature under a new key went out before the certification landed
+// and carried no `x5c` or `x5u` — and the NEXT one, a few milliseconds
+// later, usually did. The same document, signed by the same key, fetched
+// twice, with two different headers: `tests/authzen_model_wire.js` had
+// recorded that race as the AuthZEN metadata's wire (the first fetch without
+// `x5u`, the second with it) and failed on GitHub the one time the
+// certification lost it (PR run 44173065871). A PEP refetching the document
+// would have seen the same flip. So the certification in flight is kept here
+// per realm, and `prepareKeySet()` — the request middleware every request
+// passes before a handler reads a key — waits for it, bounded by
+// `CERTIFICATE_WAIT_MS`. A read that cannot wait still signs at once, as
+// before; it is the requests that no longer do.
+const certifying = new Map();   // realm id -> promise of the certification
+// One mint of a realm's next keys at a time (#1392). Two callers that both
+// see "no next" would each append one, and the second write would keep both.
+// The chain lives on the call every caller makes, so a test's own mint and
+// the one `certifyLater()` starts cannot pass each other. A drop of a pinned
+// unit's next key and a rotation of the request-decryption keys take the
+// same chain: each replaces the generation, and the one that copied the set
+// first would be refused as not newer. The body never calls back into the
+// chain: `replaceGenerationAgreed()` certifies with `mintNext: false`,
+// which is what keeps a mint from waiting on itself.
+const nextMinting = new Map();  // realm id -> promise of the latest mint
+
+// An empty id and `default` are the same realm (`realms.get`). Filing a
+// mint under '' writes a second keystore row and waits on a queue the
+// realm's own mint is not on (#1392).
+function realmKeyId(realmId) {
+  log.debug("Entering realmKeyId().");
+  const raw = String(realmId || '');
+  if (!raw || raw === realms.DEFAULT_ID) {
+    log.debug("Leaving realmKeyId().");
+    return realms.DEFAULT_ID;
+  }
+  log.debug("Leaving realmKeyId().");
+  return raw;
+}
+
+// Runs `fn` after every mint, drop and encryption-key rotation already
+// queued for this realm, and holds the queue until `fn` settles. A previous
+// failure still runs `fn`: the chain is a queue, not a fuse. The map entry
+// is removed when this run settles, and only while nothing newer has
+// chained behind it.
+function afterNextMint(realmId, fn) {
+  log.debug("Entering afterNextMint().");
+  const id = realmKeyId(realmId);
+  const prev = nextMinting.get(id) || Promise.resolve();
+  const run = prev.then(function () {
+    return fn();
+  }, function (e) {
+    log.debug("Caught in afterNextMint(): " +
+              ((e && e.message) || e));
+    return fn();
+  });
+  nextMinting.set(id, run);
+  // Released either way, and the rejection handled HERE: `run.finally()`
+  // made a second promise that rejected with nobody to catch it, so a
+  // rotation that threw (a key that could not be made, #2781) was an
+  // unhandled rejection although its caller caught the throw.
+  const release = function () {
+    log.debug("Entering release().");
+    if (nextMinting.get(id) === run) {
+      nextMinting.delete(id);
+    }
+    log.debug("Leaving release().");
+  };
+  run.then(release, function (e) {
+    log.debug("Caught in afterNextMint(): " + ((e && e.message) || e));
+    release();
+  });
+  log.debug("Leaving afterNextMint().");
+  return run;
+}
+
+function certifyLater(realmId, keys, options) {
   log.debug("Entering certifyLater().");
+  const id = String(realmId || '');
+  // A follow-up from `replaceGenerationAgreed()` certifies the keys just
+  // stored, including a next key this call minted, and must not mint again.
+  const mintNext = !options || options.mintNext !== false;
+  /** @type {{ resolve: (() => void) | null }} */
+  const deferred = { resolve: null };
+  const done = new Promise(function (resolve) {
+    deferred.resolve = function () {
+      resolve(undefined);
+    };
+  });
+  certifying.set(id, done);
+  // Settled whichever way the certification ends; a later set's promise for
+  // the same realm is left in place.
+  const finish = function () {
+    log.debug("Entering finish().");
+    if (certifying.get(id) === done) {
+      certifying.delete(id);
+    }
+    if (deferred.resolve) {
+      deferred.resolve();
+    }
+    log.debug("Leaving finish().");
+  };
   setImmediate(function () {
     let pki = null;
     try {
@@ -1477,8 +1943,9 @@ function certifyLater(realmId, keys) {
                 ((e && e.message) || e));
       // No certificate authority in this process. The key set keeps the
       // self-signed certificate it was born with, which is what this service
-      // did before the hierarchy existed.
-      return;
+      // did before the hierarchy existed. A next key is still minted below:
+      // publication does not wait on a hierarchy (#1392).
+      pki = null;
     }
     // **NOT `certifyKeySet()` DIRECTLY (2026-11-04).** A realm created at
     // runtime makes its keys on first use, and in a cluster that is often
@@ -1501,21 +1968,52 @@ function certifyLater(realmId, keys) {
       }
       return !now || now === keys || now.kid === keys.kid;
     };
-    Promise.resolve(pki.certifyKeySetWhenBranched(realmId, keys, current))
-      .then(function (done) {
-        if (done && !done.ok && (done.errors || []).length) {
-          log.debug('The "' + realmId + '" realm\'s keys were not ' +
-                    'certified: ' + done.errors.join(' '));
-        }
-      }).catch(function (e) {
-        log.error(errorCodes.tag('STS-CORE-0024') +
-                  'The "' + realmId + '" realm\'s signing keys could not be ' +
-                  'certified under its Issuing CAs: ' + e.message + '. They ' +
-                  'still SIGN — what they lack is a certificate chaining to ' +
-                  'this service\'s Root.');
-      });
+    const certify = pki
+      ? Promise.resolve(pki.certifyKeySetWhenBranched(realmId, keys,
+                                                      current))
+        .then(function (result) {
+          if (result && !result.ok && (result.errors || []).length) {
+            log.debug('The "' + realmId + '" realm\'s keys were not ' +
+                      'certified: ' + result.errors.join(' '));
+          }
+        }).catch(function (e) {
+          log.error(errorCodes.tag('STS-CORE-0024') +
+                    'The "' + realmId + '" realm\'s signing keys could not ' +
+                    'be certified under its Issuing CAs: ' + e.message +
+                    '. They still SIGN — what they lack is a certificate ' +
+                    'chaining to this service\'s Root.');
+        })
+      : Promise.resolve();
+    // AFTER the certificates, whether or not they landed. `prepareKeySet()`
+    // waits on this promise, so the first request sees a next key for every
+    // unit the set already holds (#1392). The follow-up certification of
+    // those next keys is `replaceGenerationAgreed()`'s, with minting off,
+    // so this wait cannot include a second mint of the same realm.
+    certify.then(function () {
+      if (!mintNext) {
+        return null;
+      }
+      return scheduleNextGenerations(id);
+    }).then(finish, function (e) {
+      log.debug("Caught in a callback in certifyLater(): " +
+                ((e && e.message) || e));
+      // The promise is what a request waits on. Leaving it pending would
+      // hold that request until CERTIFICATE_WAIT_MS for a mint that has
+      // already failed.
+      finish();
+    });
   });
   log.debug("Leaving certifyLater().");
+  return done;
+}
+
+// The certification `certifyLater()` has in flight for a realm's key set, or
+// null. A map lookup: `prepareKeySet()` asks it on every request made while
+// any realm's certification is in flight.
+function certificationInFlight(realmId) {
+  log.debug("Entering certificationInFlight().");
+  log.debug("Leaving certificationInFlight().");
+  return certifying.get(String(realmId || '')) || null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1740,9 +2238,11 @@ function xmlKeyView(realmId, stored, privateOf) {
       });
     });
   } else {
-    view.privateKeyPem = stored.privateKeyPem;
-    view.privateKey = stored.privateKey ||
-                      stsCrypto.privateKeyFrom(stored.privateKeyPem);
+    // A generated or a sibling's key, held as a KeyObject with its PEM made
+    // at each read and never kept (#2361, ASVS 11.7.2).
+    const pem = stored.privateKeyPem;
+    view.privateKey = stored.privateKey || stsCrypto.privateKeyFrom(pem);
+    keystore.pemOnRead(view, pem);
   }
   log.debug("Leaving xmlKeyView(). kid=" + kid);
   return view;
@@ -1804,8 +2304,10 @@ function generationsView(realmId, stored, privateOf) {
       });
     } else {
       entry.privateKey = one.privateKey;
-      if (one.privateKeyPem) {
-        entry.privateKeyPem = one.privateKeyPem;
+      // An RSA standby key's PEM made at each read, never kept (#2361).
+      const pem = one.privateKeyPem;
+      if (pem) {
+        keystore.pemOnRead(entry, pem);
       }
     }
     return entry;
@@ -1838,6 +2340,33 @@ function generationsView(realmId, stored, privateOf) {
     }
     return entry;
   });
+  // The retired request-decryption keys (#2220): the same rule again.
+  const retiredEnc = (stored.retiredEnc || []).map(function (one) {
+    const entry = /** @type {any} */ ({ kind: one.kind, kid: one.kid,
+                                        retiredAt: one.retiredAt,
+                                        retiredUntil: one.retiredUntil });
+    const kid = one.kid;
+    if (typeof privateOf === 'function') {
+      Object.defineProperty(entry, 'keys', {
+        enumerable: true, configurable: true,
+        get: function () {
+          log.debug("Entering get().");
+          const held = privateOf();
+          const own = held && held.retiredEnc && held.retiredEnc.get(kid);
+          if (!own) {
+            throw new Error('the "' + realmId + '" realm\'s retired ' +
+              'request-decryption key ' + kid + ' is held encrypted and ' +
+              'could not be decrypted; see the keystore errors above.');
+          }
+          log.debug("Leaving get().");
+          return own;
+        }
+      });
+    } else {
+      entry.keys = one.keys;
+    }
+    return entry;
+  });
   const parentCerts = (stored.parentCerts || []).filter(function (one) {
     return typeof one === 'string' && one.length > 0;
   });
@@ -1845,7 +2374,8 @@ function generationsView(realmId, stored, privateOf) {
   return { generation: Number(stored.generation) || 0,
            rotated: Object.assign({}, stored.rotated || {}),
            parentCerts: parentCerts,
-           standby: standby, retiredRefresh: retiredRefresh };
+           standby: standby, retiredRefresh: retiredRefresh,
+           retiredEnc: retiredEnc };
 }
 
 // ---------------------------------------------------------------------------
@@ -2754,15 +3284,20 @@ const stsKeysFor = realms.keyed(function (realm) {
   //
   // It lives ON the key set rather than beside it because every module that
   // signs already destructures `STS` from this file, so the eight call sites
-  // needed nothing new imported. `privateKeyPem` is KEPT and is still what the
-  // XML signer uses — `crypto.js`'s `signXml()` hands a PEM to the vendored
-  // signer (it was three xml-crypto signers when this was written) — so
-  // nothing that read it before had to change.
+  // needed nothing new imported. `privateKeyPem` is still what the XML
+  // signer reads (made at each read since #2361, below) — `crypto.js`'s
+  // `signXml()` hands a PEM to `xmldsig.js` (it was three xml-crypto
+  // signers when this was written) — so nothing that read it before
+  // had to change.
   //
   // It is derived rather than stored: there is exactly one private key per
   // realm and this is the same one, so the two cannot drift apart.
   // ---------------------------------------------------------------------
   keys.privateKey = stsCrypto.privateKeyFrom(keys.privateKeyPem);
+  // **AND THE TEXT IS NOT KEPT (#2361, ASVS 11.7.2)**: from here
+  // `privateKeyPem` is made from that KeyObject at each read
+  // (`keystore.pemOnRead()`), so the XML signer still gets its PEM.
+  keystore.pemOnRead(keys, keys.privateKeyPem);
   keys.realm = realm.id;
   // **AND THE CERTIFICATE VIEW, WHICH THIS PATH NEEDS MOST.** The two branches
   // above build their sets through `lazyKeySet()` and `plainKeySet()` and get
@@ -2774,8 +3309,11 @@ const stsKeysFor = realms.keyed(function (realm) {
   // being defined on would recurse.
   certifiedView(keys, realm.id,
                 { certPem: keys.certPem, certB64: keys.certB64 });
-  // The XML signing key's view, over the pair makeStsKeys() just made; a new
-  // set has no standby generations until a rotation mints one (#42).
+  // The XML signing key's view, over the pair makeStsKeys() just made. The
+  // next key of every unit this set already holds is minted by
+  // `certifyLater()` once the certificates are asked for (#1392), in every
+  // mode: a relying party must be able to fetch current and next before the
+  // hourly job, which does not run in development.
   keys.xmlKey = xmlKeyView(realm.id, keys.xmlKey, null);
   keys.generations = null;
   // ---------------------------------------------------------------------
@@ -2915,6 +3453,46 @@ function keySetNeedsMaking(realmId) {
   return true;
 }
 
+// ---------------------------------------------------------------------------
+// A REALM'S HSM KEYS, FOUND OFF THE EVENT LOOP BEFORE A HANDLER READS ITS SET
+// (#1955 P8 follow-up). The keystore's start resolves every realm it held
+// then; a realm whose stored set this thread first meets later — created on
+// another node, adopted since — has its references resolved here, through
+// the token's control thread (`stsCrypto.resolveHsmKeysAsync()`), once per
+// realm per thread. The request middleware is the road (`app.js`). A
+// reference adopted after that — a rotation another node made — is resolved
+// in place at its first use, once.
+// ---------------------------------------------------------------------------
+const hsmResolvedRealms = new Set();
+
+// A promise that settles once the realm's stored HSM keys are held, or null
+// when there is nothing to find (or it was done). Never rejects.
+function hsmKeysAhead(realmId) {
+  log.debug("Entering hsmKeysAhead().");
+  if (hsmResolvedRealms.has(realmId) ||
+      !String(config.value('keys.signingKeyToken') || '').trim()) {
+    log.debug("Leaving hsmKeysAhead(). Nothing to do.");
+    return null;
+  }
+  const realm = realmForKeys(realmId);
+  const stored = keystore.storedFor(realm.id);
+  if (!stored) {
+    // Asked again next time: a set may be stored for it later.
+    log.debug("Leaving hsmKeysAhead(). Nothing stored.");
+    return null;
+  }
+  hsmResolvedRealms.add(realmId);
+  const refs = stsCrypto.hsmRefsIn(stored);
+  if (!refs.length) {
+    log.debug("Leaving hsmKeysAhead(). No HSM key.");
+    return null;
+  }
+  log.debug("Leaving hsmKeysAhead(). " + refs.length + " reference(s).");
+  return stsCrypto.resolveHsmKeysAsync(refs).then(function () {
+    return undefined;
+  });
+}
+
 // On libuv's thread pool, through `crypto.js`'s generateKeyPairAsync() (#453).
 function generateRsaPairAsync(bits, asPem) {
   log.debug("Entering generateRsaPairAsync(). bits=" + bits);
@@ -2934,25 +3512,64 @@ function generateRsaPairAsync(bits, asPem) {
  * Makes a realm's key set in the background where it does not exist yet, so the
  * read that follows does not generate synchronously. Never rejects.
  *
+ * Where the set was made here, the promise also waits — bounded by
+ * `CERTIFICATE_WAIT_MS` — for its certification, so the request that follows
+ * signs with a certified key; `options.awaitCertificate` false skips that,
+ * for a caller that reads the set and signs nothing.
+ *
  * @param realmId - the realm
+ * @param options - optionally `{ awaitCertificate }`, true unless false
  * @returns a promise resolving once the set is held (false when there was
  * nothing to prepare)
  */
-function prepareKeySet(realmId) {
+function prepareKeySet(realmId, options) {
   log.debug("Entering prepareKeySet(). realm=" + realmId);
   const id = String(realmId || '');
+  const ahead = hsmKeysAhead(id);
+  if (ahead) {
+    log.debug("Leaving prepareKeySet(). Its HSM keys are found first.");
+    return ahead.then(function () {
+      return prepareKeySet(realmId, options);
+    });
+  }
+  const awaitCertificate = !(options && options.awaitCertificate === false);
   if (!keySetNeedsMaking(id)) {
+    // HELD — BUT PERHAPS NOT YET CERTIFIED (2026-11-17): a set a read made
+    // a moment ago, by whatever road, whose certification `certifyLater()`
+    // has in flight. A request signing now would carry no `x5c` or `x5u`
+    // where the next one does; see that function's header.
+    if (awaitCertificate && certifying.size) {
+      log.debug("Leaving prepareKeySet(). Held; any certification in " +
+                "flight is awaited.");
+      return thenCertified(id, Promise.resolve(false));
+    }
     log.debug("Leaving prepareKeySet(). Nothing to make.");
     return Promise.resolve(false);
   }
   if (preparing.has(id)) {
     log.debug("Leaving prepareKeySet(). Already under way.");
-    return preparing.get(id);
+    return awaitCertificate ? thenCertified(id, preparing.get(id))
+                            : preparing.get(id);
   }
   const realm = realmForKeys(id);
   const started = Date.now();
   // The sizes are read IN THE REALM, synchronously, before anything is
   // awaited — `makeStsKeys()` reads the same three settings the same way.
+  // THE HSM, where the realm keeps its signing keys there (#1955 P8): its
+  // RS256 key, XML key and curve keys are made in the token, off the event
+  // loop, instead of the two software RSA pairs. Asked in the realm; a
+  // refusal is the same warning a failed generation gives, and the read
+  // that follows refuses again with its code.
+  let hsm = null;
+  try {
+    hsm = realms.run(realm, hsmSigning);
+  } catch (e) {
+    log.debug("Caught in prepareKeySet(): " + ((e && e.message) || e));
+    log.warn(errorCodes.tag(errorCodes.codeOf(e) || 'STS-KEYS-0206') +
+             'helpers: ' + ((e && e.message) || e));
+    log.debug("Leaving prepareKeySet(). The HSM was refused.");
+    return Promise.resolve(false);
+  }
   const bits = realms.run(realm, function () {
     return {
       signing: require('./mode').defaultRsaBits(),
@@ -2961,21 +3578,55 @@ function prepareKeySet(realmId) {
       requestObject: rsaBitsFor('oauth2.requestObjectEncryptionKeyBits')
     };
   });
+  const inRealm = function (fn) {
+    return realms.run(realm, fn);
+  };
   const work = Promise.all([
-    generateRsaPairAsync(bits.signing, true),
+    hsm ? inRealm(function () {
+      return hsmRsaKeyAsync(hsm, 'jose');
+    }).then(function (ref) {
+      // Its certificate too, signed off the loop (#1955 P8 follow-up).
+      return inRealm(function () {
+        return makeRsaSigningKeyAsync('jose', ref);
+      }).then(function (cert) {
+        return { privateKey: ref, cert: cert };
+      });
+    }) : generateRsaPairAsync(bits.signing, true),
     generateRsaPairAsync(bits.vci),
     generateRsaPairAsync(bits.refresh),
     generateRsaPairAsync(bits.requestObject),
     // The XML signing key (#42, D2), a fifth pair.
-    generateRsaPairAsync(bits.signing, true)
+    hsm ? inRealm(function () {
+      return hsmRsaKeyAsync(hsm, 'xml');
+    }).then(function (ref) {
+      return inRealm(function () {
+        return makeRsaSigningKeyAsync('xml', ref);
+      }).then(function (cert) {
+        return { privateKey: ref, cert: cert };
+      });
+    }) : generateRsaPairAsync(bits.signing, true),
+    // And the curve keys, in the HSM only: in software they are a few
+    // milliseconds on the loop, as they always were.
+    hsm ? Promise.all(CURVE_KEY_SPECS.map(function (spec) {
+      return inRealm(function () {
+        const hsmSpec = hsmCurveSpec(spec);
+        return hsmSpec && hsm.token.canGenerate(hsmSpec)
+          ? curvePairForAsync(spec, hsm) : null;
+      });
+    })) : Promise.resolve(null)
   ]).then(function (pairs) {
     // Somebody may have made or adopted the set while the threads worked; the
     // factory's order decides, and a prepared set it does not use is dropped.
+    // (A prepared HSM key that is dropped stays in the token, unreferenced:
+    // listed by its sts-<realm>- label for an operator to delete.)
     if (keySetNeedsMaking(id)) {
       preparedSets.set(realm.id, { signingPem: pairs[0].privateKey,
+                                   signingCert: pairs[0].cert,
                                    vci: pairs[1], refresh: pairs[2],
                                    requestObject: pairs[3],
-                                   xmlPem: pairs[4].privateKey });
+                                   xmlPem: pairs[4].privateKey,
+                                   xmlCert: pairs[4].cert,
+                                   curvePairs: pairs[5] });
       stsKeysFor.of(id);
       preparedSets.delete(realm.id);
     }
@@ -2997,7 +3648,56 @@ function prepareKeySet(realmId) {
   });
   preparing.set(id, work);
   log.debug("Leaving prepareKeySet(). Generating.");
-  return work;
+  return awaitCertificate ? thenCertified(id, work) : work;
+}
+
+// `answer` once the certification `certifyLater()` has in flight for the
+// realm's set, if any, has landed or `CERTIFICATE_WAIT_MS` has passed — so
+// the request `prepareKeySet()` lets through signs with a certified key
+// (2026-11-17, `certifyLater()`'s header). Asked AFTER `answer` settles,
+// because that is when a set made by it has scheduled its certification.
+// Nothing is in flight where the factory took a stored or a sibling's set.
+function thenCertified(realmId, answer) {
+  log.debug("Entering thenCertified().");
+  log.debug("Leaving thenCertified().");
+  return answer.then(function (made) {
+    const pending = certificationInFlight(realmForKeys(realmId).id);
+    if (!pending) {
+      return made;
+    }
+    return withinCertificateWait(pending).then(function () {
+      return made;
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// A HANDLER THAT ENTERS A REALM THE PATH NAMES AFTER THE PREFIX (2026-11-17).
+//
+// The RFC 8414 inserted forms — `/.well-known/<document>/realm/<id>` —
+// arrive at the host root, so `app.js`'s key-set middleware prepared the
+// DEFAULT realm's keys and the handler enters the named one itself. Its keys,
+// on a realm's first request, were then generated inside the handler and the
+// document signed before `certifyLater()` had certified them: no `x5u`, where
+// the appended form a moment later carried one (`tests/authzen_model_wire.js`
+// recorded exactly that). This runs `fn` in the realm once its key set is
+// prepared and certified, as the middleware does for a realm in the prefix.
+// ---------------------------------------------------------------------------
+/**
+ * Runs `fn` in `realm` once that realm's key set is held and any certification
+ * of it in flight has landed (bounded), as `app.js`'s middleware does for the
+ * realm a path's prefix names. Never rejects on the preparation.
+ *
+ * @param realm - the realm, as `realms.get()` answers it
+ * @param fn - what to run in it
+ * @returns a promise of what `fn` returns
+ */
+function runInPreparedRealm(realm, fn) {
+  log.debug("Entering runInPreparedRealm().");
+  log.debug("Leaving runInPreparedRealm().");
+  return prepareKeySet(realm.id).then(function () {
+    return realms.run(realm, fn);
+  });
 }
 
 // Several realms ONE AFTER ANOTHER, yielding to the event loop between them —
@@ -3016,8 +3716,10 @@ function prepareKeySets(realmIds) {
   const ids = (realmIds || []).slice();
   let chain = Promise.resolve();
   ids.forEach(function (id) {
+    // A list reads each set's `kid` and signs nothing, so it does not wait
+    // for a certification in flight; a request in the realm still does.
     chain = chain.then(function () {
-      return prepareKeySet(id);
+      return prepareKeySet(id, { awaitCertificate: false });
     }).then(function () {
       return new Promise(function (resolve) {
         setImmediate(resolve);
@@ -4034,6 +4736,98 @@ function vcApiKeyFor(curve) {
 }
 
 // ---------------------------------------------------------------------------
+// THE VC-API'S HYBRID KEYS (#2635): an ML-DSA-87-ES384 and an ML-DSA-65-ES384
+// key, what the VC API's two hybrid `vc+cose` issuers sign with, and only
+// where an administrator lists the algorithm in `cose.algorithms`. SINCE
+// #2686 A KEY FOR EVERY POST-QUANTUM `vc+cose` ISSUER: the three other
+// composites with a COSE identifier, and RFC 9964's ML-DSA three, made the
+// same way (`pq_jose.js`'s generateFromSeed() reads an ML-DSA key from the
+// first 32 bytes, its seed). The info string names the algorithm, so the
+// two keys made before #2686 are the bytes they were.
+//
+// **DERIVED, NOT MADE.** Each is the output of HKDF-SHA-384 over the VC API's
+// own P-384 private key, with an `info` naming the algorithm and this
+// purpose, turned into a key pair by `pq_jose.js`'s generateFromSeed(). So
+// it has every property of the VC-API keys above for free, and nothing new
+// to arbitrate: sealed and stored because its input is, the SAME in every
+// worker and every node because its input is agreed there (a set made twice
+// loses at `keystore.js`'s `decideKeys()`, and the adopt listener drops the
+// loser's cache, which is keyed on the very KeyObject a derivation reads),
+// never rotated because a did is its key (`makeVcApiKeys()`), and never in a
+// JWKS: a verifier finds it in its did:jwk. A worker racing another to the
+// first hybrid credential computes the same bytes and needs no lock, claim
+// or compare-and-set; the per-process cache below is only a saving, and two
+// requests filling it at once fill it with one value.
+//
+// **NOT THE P-384 KEY ITSELF.** draft-ietf-jose-pq-composite-sigs-07 asks
+// that a composite's component keys not be reused outside it, and the ES384
+// issuer signs with that key. HKDF's output is independent of its input for
+// anyone who does not hold the input, so the composite's ECDSA half is
+// another key.
+// ---------------------------------------------------------------------------
+// AND, SINCE #2685, A KEY FOR EVERY OTHER JOSE COMPOSITE AND EACH ML-DSA SET,
+// derived the same way, for the VC API's post-quantum `vc+jwt` and
+// `vc+sd-jwt` issuers — each named by its caller, none in the issuer list
+// while `keys.postQuantumSigning` is off. The `info` of the two hybrids is
+// unchanged, so their keys are the keys they were. SLH-DSA has none: its key
+// cannot be derived (`pq_jose.generateFromSeed()`), and a key made and
+// stored for it would be a member of the key set of its own, which this
+// does not add.
+/**
+ * The post-quantum algorithms the VC API has a key of: every JOSE composite
+ * (a superset of the five with a COSE identifier its `vc+cose` issuers use,
+ * #2686) and each ML-DSA set.
+ */
+const VC_API_COMPOSITES = ['ML-DSA-87-ES384', 'ML-DSA-65-ES384']
+  .concat(algorithmRegistry.compositeJoseNames().filter(function (alg) {
+    return alg !== 'ML-DSA-87-ES384' && alg !== 'ML-DSA-65-ES384';
+  }))
+  .concat(['ML-DSA-87', 'ML-DSA-65', 'ML-DSA-44']);
+// The P-384 private KeyObject a derivation read -> alg -> the derived key.
+// Weak, so a set replaced by an adoption takes its derivations with it.
+const vcApiCompositeCache = new WeakMap();
+
+/**
+ * Returns the realm's VC-API key for a post-quantum algorithm (#2635,
+ * #2685, #2686), derived from its VC-API P-384 key.
+ *
+ * @param alg - one of `VC_API_COMPOSITES`: a JOSE composite or an ML-DSA set
+ * @returns `{ alg, privateKey, publicJwk }`, the private key the raw bytes
+ *   `pq_jose.js` signs with and the public key an AKP JWK
+ * @throws Error for any other algorithm
+ */
+function vcApiCompositeKeyFor(alg) {
+  log.debug("Entering vcApiCompositeKeyFor(). " + alg);
+  if (VC_API_COMPOSITES.indexOf(String(alg)) < 0) {
+    log.debug("Leaving vcApiCompositeKeyFor(). Not one.");
+    // error-code: none — a programming error; vc_api.ts names one of these
+    throw new Error('the VC-API has no ' + alg + ' key; its post-quantum ' +
+                    'keys are ' + VC_API_COMPOSITES.join(', ') + '.');
+  }
+  const base = vcApiKeysFor().p384.privateKey;
+  let byAlg = vcApiCompositeCache.get(base);
+  if (!byAlg) {
+    byAlg = new Map();
+    vcApiCompositeCache.set(base, byAlg);
+  }
+  let out = byAlg.get(alg);
+  if (!out) {
+    const material = stsCrypto.hkdf('sha384',
+      Buffer.from(base.export({ format: 'jwk' }).d, 'base64url'),
+      Buffer.alloc(0), 'iya-sts vc-api composite key v1 ' + alg, 96);
+    const pair = stsCrypto.generatePqJoseKeyFromSeed(alg, material);
+    material.fill(0);
+    const publicJwk = stsCrypto.akpPublicJwk(alg, pair.pub);
+    publicJwk.kid = 'sts-vcapi-' + alg.toLowerCase() + '-' +
+      stsCrypto.jwkThumbprint(publicJwk, { truncate: 16 });
+    out = { alg: alg, privateKey: pair.priv, publicJwk: publicJwk };
+    byAlg.set(alg, out);
+  }
+  log.debug("Leaving vcApiCompositeKeyFor().");
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // THE BROWSER DEVICE KEYS FOR A KEY SET, BACKFILLED WHERE THE SET WAS WRITTEN
 // BEFORE THEY EXISTED (#265) — `requestObjectKeysFor()` step for step.
 // ---------------------------------------------------------------------------
@@ -4278,6 +5072,201 @@ function xmlViewOf(keys, member) {
 // signature under the wrong key is refused by every verifier, a signature
 // under the default algorithm by none.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// A REALM'S COMPOSITE XML SIGNING KEYS (#2696): ML-DSA-65-ES384 and
+// ML-DSA-87-ES384, what an XML surface signs with where its
+// `<surface>.signatureAlgorithm` names one and its `xmlComposites` lists it.
+//
+// **DERIVED, NOT MADE**, as the VC API's hybrid keys are (#2635,
+// `vcApiCompositeKeyFor()`, whose argument holds here word for word): HKDF-
+// SHA-384 over the realm's XML signing key, with an `info` naming the
+// algorithm and this purpose, made a key pair by `pq_jose.js`'s
+// generateFromSeed(). So it is sealed, stored and agreed where its input is,
+// the SAME in every worker and every node without a lock, claim or
+// compare-and-set, and replaced when that key rotates (the cache below is
+// keyed on the very view a rotation replaces, and the kid changes, so the
+// certificate is asked for again). A key held in an HSM cannot be read to
+// derive from, and such a realm has no composite XML key: its surfaces sign
+// with `saml.signatureAlgorithm` and say so once.
+//
+// **ITS CERTIFICATE IS MADE WHEN FIRST ASKED**, by `pki.js`'s
+// `certifyXmlComposite()`, and until it exists the surface signs with the
+// realm-wide algorithm: a signature whose KeyInfo carried no certificate
+// could be checked by nobody. Each process certifies a key at most once at a
+// time; two processes certifying at once make two certificates over one key,
+// both valid, the later one held.
+// ---------------------------------------------------------------------------
+// The XML key view a derivation read -> alg -> the derived key.
+const xmlCompositeCache = new WeakMap();
+// `realm|alg|kid` -> the certification in flight, so that one process asks
+// once at a time.
+const xmlCompositeCertifying = new Map();
+// What a surface said it could not sign with, once per process.
+const xmlCompositeSaid = new Set();
+
+/**
+ * Returns a key set's derived composite XML signing key (#2696).
+ *
+ * @param keys - the realm's key set
+ * @param alg - `ML-DSA-65-ES384` or `ML-DSA-87-ES384`
+ * @returns `{ alg, privateKey, publicJwk }`, or null where the realm's XML
+ *   key cannot be read to derive from (an HSM key)
+ */
+function xmlCompositeKeyFor(keys, alg) {
+  log.debug("Entering xmlCompositeKeyFor(). " + alg);
+  const base = xmlKeyFor(keys);
+  let byAlg = xmlCompositeCache.get(base);
+  if (!byAlg) {
+    byAlg = new Map();
+    xmlCompositeCache.set(base, byAlg);
+  }
+  let out = byAlg.get(alg) || null;
+  if (!out) {
+    let secret;
+    try {
+      secret = Buffer.from(String(base.privateKey.export({ format: 'jwk' }).d),
+                           'base64url');
+    } catch (e) {
+      log.debug("Caught in xmlCompositeKeyFor(): " + ((e && e.message) || e));
+      log.debug("Leaving xmlCompositeKeyFor(). The XML key is not readable.");
+      return null;
+    }
+    const material = stsCrypto.hkdf('sha384', secret, Buffer.alloc(0),
+      'iya-sts xml composite key v1 ' + alg, 96);
+    secret.fill(0);
+    const pair = stsCrypto.generatePqJoseKeyFromSeed(alg, material);
+    material.fill(0);
+    const publicJwk = stsCrypto.akpPublicJwk(alg, pair.pub);
+    publicJwk.kid = 'sts-xml-' + alg.toLowerCase() + '-' +
+      stsCrypto.jwkThumbprint(publicJwk, { truncate: 16 });
+    out = { alg: alg, privateKey: pair.priv, publicJwk: publicJwk };
+    byAlg.set(alg, out);
+  }
+  log.debug("Leaving xmlCompositeKeyFor().");
+  return out;
+}
+
+/**
+ * Certifies a key set's composite XML signing key, once at a time per
+ * process (#2696).
+ *
+ * @param keys - the realm's key set; the ambient realm's when absent
+ * @param alg - `ML-DSA-65-ES384` or `ML-DSA-87-ES384`
+ * @returns a promise of `pki.js`'s answer, or a refusal where no key can be
+ *   derived
+ */
+function certifyXmlCompositeKey(keys, alg) {
+  log.debug("Entering certifyXmlCompositeKey(). " + alg);
+  const keySet = keys || stsKeysFor();
+  const derived = xmlCompositeKeyFor(keySet, alg);
+  if (!derived) {
+    log.debug("Leaving certifyXmlCompositeKey(). No key.");
+    return Promise.resolve(errorCodes.mark({ ok: false,
+      errors: ['The realm\'s XML signing key cannot be read to derive a ' +
+               alg + ' key from.'] }, 'STS-PKI-0330'));
+  }
+  const handle = keySet.realm + '|' + alg + '|' + derived.publicJwk.kid;
+  let pending = xmlCompositeCertifying.get(handle);
+  if (!pending) {
+    pending = require('./pki').certifyXmlComposite(keySet.realm, alg,
+                                                    derived.publicJwk)
+      .then(function (done) {
+        xmlCompositeCertifying.delete(handle);
+        return done;
+      }, function (e) {
+        log.debug("Caught in certifyXmlCompositeKey(): " +
+                  ((e && e.message) || e));
+        xmlCompositeCertifying.delete(handle);
+        log.error(errorCodes.tag('STS-PKI-0330') + 'helpers: the ' + alg +
+                  ' XML signing key could not be certified: ' +
+                  ((e && e.message) || e));
+        return { ok: false, errors: [String((e && e.message) || e)] };
+      });
+    xmlCompositeCertifying.set(handle, pending);
+  }
+  log.debug("Leaving certifyXmlCompositeKey().");
+  return pending;
+}
+
+/**
+ * The signer view of a composite XML key, or null — and the reason said once
+ * — where the surface may not sign with it, it cannot be derived, or it is
+ * not certified yet (when it asks for the certificate).
+ *
+ * @param keys - the realm's key set
+ * @param surface - the ambient XML surface
+ * @param alg - the composite's JOSE name
+ * @param reading - true for a report: nothing is said, no XML key is made
+ *   and no certificate is asked for
+ * @returns the view, or null
+ */
+function xmlCompositeView(keys, surface, alg, reading) {
+  log.debug("Entering xmlCompositeView(). " + surface + " " + alg);
+  const say = function (reason) {
+    if (reading) {
+      return;
+    }
+    const said = keys.realm + '|' + surface + '|' + alg + '|' + reason;
+    if (!xmlCompositeSaid.has(said)) {
+      xmlCompositeSaid.add(said);
+      log.warn(errorCodes.tag('STS-CORE-0190') + 'helpers: ' + surface +
+               '.signatureAlgorithm is ' + alg + ' in the "' + keys.realm +
+               '" realm, and ' + reason + '; ' + surface + ' signs with ' +
+               'saml.signatureAlgorithm instead.');
+    }
+  };
+  const refused = signaturePolicy.xmlCompositeCause(alg);
+  if (refused) {
+    say(surface + '.xmlComposites does not list it');
+    log.debug("Leaving xmlCompositeView(). Not enabled here.");
+    return null;
+  }
+  // `xmlKeyFor()` MAKES the XML key of a set written before it existed, and
+  // certifies it; a report does neither.
+  const derived = reading && !keys.xmlKey ? null
+    : xmlCompositeKeyFor(keys, alg);
+  if (!derived) {
+    say('its XML signing key cannot be read to derive one from');
+    log.debug("Leaving xmlCompositeView(). No key.");
+    return null;
+  }
+  let held = null;
+  try {
+    held = require('./pki').publishedCertificateFor(keys.realm, 'xml',
+      'xml/' + alg, derived.publicJwk.kid);
+  } catch (e) {
+    log.debug("Caught in xmlCompositeView(): " + ((e && e.message) || e));
+    held = null;
+  }
+  if (!held) {
+    if (!reading) {
+      certifyXmlCompositeKey(keys, alg);
+    }
+    say('its certificate is being made');
+    log.debug("Leaving xmlCompositeView(). Not certified yet.");
+    return null;
+  }
+  const view = {
+    kid: derived.publicJwk.kid, group: 'xml', alg: alg, kind: 'pq',
+    composite: true,
+    certPem: held.certificatePem,
+    certB64: stsCrypto.stripPem(held.certificatePem),
+    certChainPem: held.chainPem.slice(),
+    selfSignedCertPem: held.certificatePem,
+    selfSignedCertB64: stsCrypto.stripPem(held.certificatePem)
+  };
+  Object.defineProperty(view, 'privateKey', {
+    enumerable: false, configurable: true,
+    get: function () {
+      log.debug("Entering get().");
+      log.debug("Leaving get().");
+      return derived.privateKey;
+    }
+  });
+  log.debug("Leaving xmlCompositeView(). kid=" + view.kid);
+  return view;
+}
+
 const xmlFallbackSaid = new Set();
 
 /**
@@ -4287,7 +5276,14 @@ const xmlFallbackSaid = new Set();
  * An algorithm the realm holds no certified XML group key for falls back to
  * rsa-sha256, said once.
  *
- * @returns `{ name, view }`, with `fellBack: true` on a fallback
+ * `options.read` asks the same question for a REPORT (#2767): the same
+ * decision, with nothing made, certified or said by it. Its answer carries no
+ * key, and `wanted` names the algorithm the surface is set to sign with and
+ * holds no certified key for, or ''.
+ *
+ * @param [options] - `read`, true for a report
+ * @returns `{ name, view }`, with `fellBack: true` on a fallback; for a
+ *   report `{ name, view: null, wanted }`
  */
 // The chosen XML algorithm, or the first listed one where a list leaves it out
 // and it reached the store anyway. A hot path: no Entering/Leaving pair.
@@ -4300,10 +5296,33 @@ function xmlAlgorithmWithinList(asked) {
   return first ? String(first).split('#')[1] : asked;
 }
 
-function xmlSignatureChoice() {
+function xmlSignatureChoice(options) {
   log.debug("Entering xmlSignatureChoice().");
+  const reading = !!(options && options.read);
+  let wanted = '';
   const keys = stsKeysFor();
+  // THE SURFACE'S OWN ALGORITHM FIRST (#2696): `<surface>.signatureAlgorithm`
+  // on the ambient XML surface, empty meaning `saml.signatureAlgorithm`. A
+  // composite is signed with only where the surface lists it and its key is
+  // certified; otherwise the realm-wide algorithm signs, said once.
+  const surface = signaturePolicy.xmlSurface();
+  const own = surface
+    ? String(mode.valueInForce(surface + '.signatureAlgorithm') || '') : '';
+  const ownRow = own ? signaturePolicy.xmlRowNamed(own) : null;
+  if (ownRow && ownRow.pqc === 'composite') {
+    const compositeView = xmlCompositeView(keys, surface, ownRow.id,
+                                           reading);
+    if (compositeView) {
+      log.debug("Leaving xmlSignatureChoice(). " + own + " on " + surface +
+                ".");
+      return { name: own, view: reading ? null : compositeView, wanted: '' };
+    }
+    // Enabled here, and no certified key for it: not a choice the surface
+    // was refused.
+    wanted = signaturePolicy.xmlCompositeCause(ownRow.id) ? '' : own;
+  }
   const asked = xmlAlgorithmWithinList(String(
+    (own && !(ownRow && ownRow.pqc === 'composite') ? own : '') ||
     mode.valueInForce('saml.signatureAlgorithm') || 'rsa-sha256'));
   const rsaView = function () {
     log.debug("Entering rsaView().");
@@ -4313,11 +5332,20 @@ function xmlSignatureChoice() {
   };
   if (signerGroups.isRsaXmlAlgorithm(asked)) {
     log.debug("Leaving xmlSignatureChoice(). " + asked + ".");
-    return { name: asked, view: rsaView() };
+    // `rsaView()` may make a hybrid-groups realm's keys, so a report does
+    // not ask for it.
+    return { name: asked, view: reading ? null : rsaView(),
+             wanted: wanted };
   }
   const member = signerGroups.hybridGroupsOn()
     ? groupXmlMember(keys, signerGroups.xmlSlotFor(asked)) : null;
   const view = member ? xmlViewOf(keys, member) : null;
+  if (!view && reading) {
+    log.debug("Leaving xmlSignatureChoice(). Would fall back.");
+    return { name: 'rsa-sha256', view: null, fellBack: true,
+             wanted: wanted ||
+               (signerGroups.hybridGroupsOn() ? asked : '') };
+  }
   if (!view) {
     const said = keys.realm + '|' + asked;
     if (!xmlFallbackSaid.has(said)) {
@@ -4334,7 +5362,7 @@ function xmlSignatureChoice() {
     return { name: 'rsa-sha256', view: rsaView(), fellBack: true };
   }
   log.debug("Leaving xmlSignatureChoice(). " + asked + ".");
-  return { name: asked, view: view };
+  return { name: asked, view: reading ? null : view, wanted: wanted };
 }
 
 // FORGET THE BUILT KEY SETS so the factory runs again, which is as close to a
@@ -4353,6 +5381,7 @@ function xmlSignatureChoice() {
  */
 function resetStsKeys() {
   log.debug("Entering resetStsKeys().");
+  hsmResolvedRealms.clear();
   const held = stsKeysFor.existing();
   if (held && typeof held.clear === 'function') {
     held.clear();
@@ -4689,6 +5718,20 @@ function ownXmlSigningCertificates(keySet) {
       seen.add(one.kid);
       extra.push({ kid: one.kid, certPem: held.certificatePem,
                    role: one.role, chainPem: held.chainPem.slice() });
+    }
+  });
+  // THE COMPOSITE XML KEYS (#2696) the ambient XML surface enables and the
+  // realm has certified: what this service signed with them is its own too.
+  signaturePolicy.xmlComposites().filter(function (name) {
+    return /^ML-DSA-/.test(name);
+  }).forEach(function (alg) {
+    const derived = xmlCompositeKeyFor(keys, alg);
+    const held = derived ? pki.publishedCertificateFor(keys.realm, 'xml',
+      'xml/' + alg, derived.publicJwk.kid) : null;
+    if (held && !seen.has(derived.publicJwk.kid)) {
+      seen.add(derived.publicJwk.kid);
+      extra.push({ kid: derived.publicJwk.kid, certPem: held.certificatePem,
+                   role: 'composite', chainPem: held.chainPem.slice() });
     }
   });
   const choice = xmlSignatureChoice();
@@ -5388,11 +6431,25 @@ function ownCandidatesFor(alg) {
   // come back as an `id_token_hint`. Only keys already made: a token cannot be
   // signed by a key that does not exist yet, so this never generates one.
   if (spec.family === 'pq') {
-    const made = (stsKeysFor().pqKeys || []).filter(function (one) {
+    const pqSet = stsKeysFor();
+    const made = (pqSet.pqKeys || []).filter(function (one) {
       return one.alg === alg;
     }).map(function (one) {
       return { kid: one.publicJwk.kid, certPem: one.publicJwk,
                role: 'current' };
+    });
+    // AND ITS `next` AND RETIRED KEYS STILL IN THEIR GRACE (#3025's gap, the
+    // post-quantum half). `stagePromotion()` keeps a retired AKP key's
+    // `publicJwk` under the unit `jose:<alg>`, and this branch offered only
+    // the current key, so a rotation of a post-quantum unit refused every
+    // token signed before it while the JWKS still published the key. The
+    // JWK is the candidate, as the current key's is above: `crypto.js`
+    // verifies an AKP key from its JWK.
+    const pqNow = Date.now();
+    standbyOf(pqSet, 'jose:' + alg).filter(function (sb) {
+      return standbyLive(sb, pqNow) && sb.publicJwk;
+    }).forEach(function (sb) {
+      made.push({ kid: sb.kid, certPem: sb.publicJwk, role: sb.role });
     });
     log.debug("Leaving ownCandidatesFor(). " + made.length + " post-quantum.");
     return made;
@@ -5415,10 +6472,20 @@ function ownCandidatesFor(alg) {
     const pem = stsCrypto.publicKeyFromJwk(one.publicJwk)
       .export({ type: 'spki', format: 'pem' });
     out.push({ kid: one.publicJwk.kid, certPem: pem, role: 'current' });
+    // A RETIRED CURVE KEY HAS NO `certPem` (#3025): `stagePromotion()`
+    // keeps its `publicJwk`, and only an RSA unit carries a self-signed
+    // certificate. Requiring one here dropped every retired curve key, so
+    // a rotation of `jose:ES384:P-384` — the access token's unit by
+    // default (#2529), and the unit a revoked live certificate rotates
+    // (#1392) — refused every token signed before it while the JWKS still
+    // published the key. The public key comes from the JWK, as the
+    // current key's does above.
     standbyOf(keys, 'jose:' + certificateSlotOf(one)).filter(function (sb) {
-      return standbyLive(sb, now) && sb.certPem;
+      return standbyLive(sb, now) && (sb.certPem || sb.publicJwk);
     }).forEach(function (sb) {
-      out.push({ kid: sb.kid, certPem: sb.certPem, role: sb.role });
+      out.push({ kid: sb.kid, role: sb.role,
+                 certPem: sb.certPem || stsCrypto.publicKeyFromJwk(
+                   sb.publicJwk).export({ type: 'spki', format: 'pem' }) });
     });
   });
   groupCandidates.forEach(function (one) {
@@ -5443,9 +6510,17 @@ function ownCandidatesFor(alg) {
 function ownVerifyOptions(header, opts) {
   log.debug("Entering ownVerifyOptions().");
   const out = Object.assign({}, opts || {});
-  if (out.algorithms === undefined && header && header.alg &&
-      ownCandidatesFor(String(header.alg)).length) {
-    out.algorithms = [String(header.alg)];
+  // THE LIST COMES FROM THE KEYS THIS REALM HOLDS, never from the token
+  // (RFC 8725 section 3.1): the header's `alg` is named only when this realm
+  // holds a key of that algorithm, which is what decides the candidates. A
+  // token naming any other is tried against the realm's RSA certificates,
+  // under RS256 — the list `verifyJws()` used to supply itself when given
+  // none, and which it now refuses to supply (STS-KEYS-0258).
+  if (out.algorithms === undefined) {
+    out.algorithms = header && header.alg &&
+        ownCandidatesFor(String(header.alg)).length
+      ? [String(header.alg)]
+      : ['RS256'];
   }
   log.debug("Leaving ownVerifyOptions().");
   return out;
@@ -5477,7 +6552,12 @@ function verifyOwnJws(token, opts) {
   const candidates = candidatesForKid(byAlg.length ? byAlg
                                         : ownRsaCertificates('jose'),
                                       header.kid);
-  const options = ownVerifyOptions(header, opts);
+  // Every candidate is this realm's own key, so an RSA one is held to
+  // 2048 rather than keys.peerRsaMinBits (#2479, `crypto.js` by
+  // `peerRsaFloorBits()`). RS256 goes through jsonwebtoken, whose own
+  // floor is 2048; the flag reaches the shared verifier for the rest.
+  const options = Object.assign(ownVerifyOptions(header, opts),
+                                { rfcRsaFloor: true });
   let first = null;
   for (let i = 0; i < candidates.length; i++) {
     try {
@@ -5520,8 +6600,9 @@ function verifyOwnCompactJws(token, opts) {
   let first = null;
   for (let i = 0; i < candidates.length; i++) {
     try {
+      // This realm's own key: 2048, not the peer floor (#2479).
       const out = stsCrypto.verifyCompactJws(token, candidates[i].certPem,
-                                             opts);
+        Object.assign({}, opts, { rfcRsaFloor: true }));
       log.debug("Leaving verifyOwnCompactJws().");
       return out;
     } catch (e) {
@@ -5557,8 +6638,9 @@ function verifyOwnXml(xml, opts) {
   const candidates = ownXmlSigningCertificates();
   let first = null;
   for (let i = 0; i < candidates.length; i++) {
+    // This realm's own key: 2048, not the XML floor (#2479).
     const answer = stsCrypto.verifyXmlSignature(xml, Object.assign({}, opts,
-      { certPem: candidates[i].certPem }));
+      { certPem: candidates[i].certPem, rfcRsaFloor: true }));
     if (answer && answer.ok) {
       log.debug("Leaving verifyOwnXml(). The " + candidates[i].role +
                 " key verified it.");
@@ -5570,6 +6652,62 @@ function verifyOwnXml(xml, opts) {
   }
   log.debug("Leaving verifyOwnXml(). None verified it.");
   return first;
+}
+
+// ---------------------------------------------------------------------------
+// IS THIS PUBLIC KEY ONE OF THIS PROCESS'S OWN SIGNING KEYS, IN ANY REALM?
+// (#2479). keys.peerRsaMinBits is for a key a PARTNER chose; a key this
+// process holds is held to 2048 instead (`rfcRsaFloor`, `crypto.js`). Two
+// callers ask it, each only after the peer floor already refused a key: the
+// trust door for a certificate (`certificate_trust.ts`), and federation's
+// `verifyForeignJwt()` for a JWK fetched from a partner that is this same
+// process's own OpenID Provider in another realm (a development realm minted
+// its key at 2048 and a product realm verifies it). Reads only the key sets
+// already made — `stsKeysFor()` would make one — and compares SPKI digests,
+// so it is synchronous and reads no shared store: it needs no lock.
+// ---------------------------------------------------------------------------
+/**
+ * Answers whether a public key is a signing key this process already holds,
+ * in any realm.
+ *
+ * @param publicKey - a public KeyObject, a PEM key or a PEM certificate
+ * @returns true when one of the held signing certificates carries that key
+ */
+function holdsSigningKey(publicKey) {
+  log.debug("Entering holdsSigningKey().");
+  let fingerprint = '';
+  try {
+    fingerprint = stsCrypto.publicKeySpkiThumbprint(
+      stsCrypto.publicKeyOf(publicKey));
+  } catch (e) {
+    log.debug("Caught in holdsSigningKey(): " + ((e && e.message) || e));
+  }
+  const held = fingerprint ? stsKeysFor.existing() : null;
+  if (!held) {
+    log.debug("Leaving holdsSigningKey(). None.");
+    return false;
+  }
+  let match = false;
+  held.forEach(function (keys) {
+    if (match || !keys) {
+      return;
+    }
+    const xml = keys.xmlKey || {};
+    [keys.certPem, keys.selfSignedCertPem, xml.certPem,
+     xml.selfSignedCertPem].forEach(function (pem) {
+      if (match || typeof pem !== 'string' || !pem) {
+        return;
+      }
+      try {
+        match = stsCrypto.publicKeySpkiThumbprint(
+          stsCrypto.publicKeyOf(pem)) === fingerprint;
+      } catch (e) {
+        log.debug("Caught in holdsSigningKey(): " + ((e && e.message) || e));
+      }
+    });
+  });
+  log.debug("Leaving holdsSigningKey(). " + match);
+  return match;
 }
 
 // ---------------------------------------------------------------------------
@@ -5769,6 +6907,37 @@ function decryptOwnElement(xml, opts) {
   return first;
 }
 
+/**
+ * `decryptOwnElement()`, with a key in the HSM decrypting off the event loop
+ * (`stsCrypto.decryptElementOffLoop()`, #1955 P8 follow-up): the same keys,
+ * in the same order, and the same answer. A software key's answer is
+ * `decryptElement()`'s, as it was.
+ *
+ * @param xml - the document holding the encrypted element
+ * @param opts - `stsCrypto.decryptElement()`'s options
+ * @returns a promise of `decryptOwnElement()`'s answer
+ */
+async function decryptOwnElementOffLoop(xml, opts) {
+  log.debug("Entering decryptOwnElementOffLoop().");
+  const keys = ownRsaDecryptionKeys('xml');
+  let first = null;
+  for (let i = 0; i < keys.length; i++) {
+    const opened = await stsCrypto.decryptElementOffLoop(String(xml),
+      keys[i].privateKeyPem, opts);
+    if (opened && opened.ok) {
+      log.debug("Leaving decryptOwnElementOffLoop(). Opened by " +
+                keys[i].kid + ".");
+      return opened;
+    }
+    if (!first) {
+      first = opened;
+    }
+  }
+  log.debug("Leaving decryptOwnElementOffLoop(). None of " + keys.length +
+            " opened it.");
+  return first;
+}
+
 // Every PUBLIC signing key of this realm a verifier may find by `kid`: the
 // current curve and post-quantum keys and every live standby one of any unit.
 // For the verifiers that look their own keys up in a list —
@@ -5904,6 +7073,80 @@ function groupJwkEntries(keys) {
 }
 
 // ---------------------------------------------------------------------------
+// THE CREDENTIAL SIGNERS (#1880) — `common/credential_signer.js` argues them.
+//
+// `credentialSignerForAsync()` is what `oid4vc/vc_status.ts`'s `signerAsync()`
+// asks, which is the one answer to "which key signs a credential and its
+// status list". The keys are PUBLISHED in `/oauth2/jwks` (which JWT VC Issuer
+// Metadata's `jwks_uri` names) and in the DID document, each with its own
+// chain in `x5c`; they are found by kid for `publishedKidFor()` and the
+// certificate header. They are NOT among `allVerificationKeys()`: a realm's
+// own access tokens, ID Tokens and Security Event Tokens are never accepted
+// on a credential key, and only the OpenID4VP Verifier's issuer check
+// (`credentialVerificationKeys()`) takes them.
+// ---------------------------------------------------------------------------
+/**
+ * The key the ambient realm signs a credential of `alg` with: its dedicated
+ * credential signer, made and certified where it needs to be (#1880).
+ *
+ * @param alg - the JWS algorithm
+ * @param opts - optionally `issuer`, the credential's `iss`, which is checked
+ *   against what the certificate names
+ * @returns a promise of `{ alg, key, kid, slot, pkiSlot, uris, named }`
+ */
+function credentialSignerForAsync(alg, opts) {
+  log.debug("Entering credentialSignerForAsync(). alg=" + alg);
+  const refused = pqSignatureRefusal(alg);
+  if (refused) {
+    log.debug("Leaving credentialSignerForAsync(). Post-quantum is off.");
+    return Promise.reject(refused);
+  }
+  log.debug("Leaving credentialSignerForAsync().");
+  return credentialSigner.signerForAsync(stsKeysFor(), alg, {
+    curveSpecs: CURVE_KEY_SPECS, issuer: (opts && opts.issuer) || '' });
+}
+
+/**
+ * The ambient realm's credential signers as published JWKs, each with its own
+ * certificate chain in `x5c` where it has one (#1880).
+ *
+ * @param keys - the realm's key set
+ * @returns the JWKs
+ */
+function credentialPublishedJwks(keys) {
+  log.debug("Entering credentialPublishedJwks().");
+  const set = keys || stsKeysFor();
+  // Not a key a revocation distrusts (credential_signer.js, trustOf()).
+  const out = credentialSigner.trustedMembersOf(set)
+    .map(function (one) {
+      const jwk = Object.assign({}, one.publicJwk);
+      // Never a REVOKED certificate (#1880's follow-up, run #478): see
+      // credential_signer.js's publishableCertificate().
+      const held = credentialSigner.publishableCertificate(
+        String(set.realm || ''), one);
+      if (held) {
+        jwk.x5c = x5cOf(held.certificatePem, held.chainPem || []);
+      }
+      return jwk;
+    });
+  log.debug("Leaving credentialPublishedJwks(). " + out.length + ".");
+  return out;
+}
+
+/**
+ * The ambient realm's credential signers as `{ alg, publicJwk, role }` rows,
+ * for the OpenID4VP Verifier's issuer check and nothing else (#1880).
+ *
+ * @returns the rows
+ */
+function credentialVerificationKeys() {
+  log.debug("Entering credentialVerificationKeys().");
+  const out = credentialSigner.verificationRows(stsKeysFor());
+  log.debug("Leaving credentialVerificationKeys(). " + out.length + ".");
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // MINTING ONE UNIT'S NEXT KEY — off the event loop where there is an async
 // door (RSA, the curves and the post-quantum keys all on libuv's thread
 // pool), with the builders the current keys were made by.
@@ -5930,17 +7173,41 @@ function generateCurvePairAsync(spec) {
   return stsCrypto.generateKeyPairAsync(spec.gen[0], spec.gen[1]);
 }
 
-async function mintStandbyKey(unitRow, role) {
+async function mintStandbyKey(unitRow, role, realmId) {
   log.debug("Entering mintStandbyKey(). unit=" + unitRow.unit);
+  // A ROTATION IN THE HSM (#1955 P8): the next key of a realm that keeps its
+  // keys there is made there, by the recipes the current one was.
+  const hsm = hsmSigningFor(realmId === undefined ? realms.currentId()
+                                                  : realmId);
+  const inRealm = function (fn) {
+    return realms.run(realmForKeys(realmId === undefined ?
+      realms.currentId() : realmId), fn);
+  };
   const base = { unit: unitRow.unit, role: role || 'next', alg: unitRow.alg,
                  crv: unitRow.crv || '', kind: unitRow.kind,
                  useCase: unitRow.useCase, slot: unitRow.slot,
                  createdAt: Date.now(), retiredAt: 0, retiredUntil: 0,
                  reason: '' };
   if (unitRow.kind === 'rsa') {
-    const pair = await generateRsaPairAsync(
-      require('./mode').defaultRsaBits(), true);
-    const made = makeRsaSigningKey(unitRow.useCase, pair.privateKey);
+    const pair = hsm
+      ? { privateKey: await inRealm(function () {
+          return hsmRsaKeyAsync(hsm, unitRow.useCase);
+        }) }
+      : await generateRsaPairAsync(require('./mode').defaultRsaBits(), true);
+    // Its certificate's signature off the loop for an HSM key (#1955 P8
+    // follow-up); made in place for a software key, as before.
+    const made = hsm
+      ? await inRealm(function () {
+        return makeRsaSigningKeyAsync(unitRow.useCase, pair.privateKey);
+      })
+      : makeRsaSigningKey(unitRow.useCase, pair.privateKey);
+    if (hsm) {
+      // The reference is a string until it is resolved. Doing that here,
+      // off the event loop, fills the cache `privateKeyFrom` reads.
+      // Resolving on this thread would be C_FindObjects and
+      // C_GetAttributeValue on the event loop (#1955 P8).
+      await stsCrypto.resolveHsmKeysAsync([made.privateKeyPem]);
+    }
     const kid = kidOf(made.certB64);
     log.debug("Leaving mintStandbyKey(). RSA " + kid);
     return Object.assign(base, {
@@ -5958,7 +7225,11 @@ async function mintStandbyKey(unitRow, role) {
       log.debug("Leaving mintStandbyKey(). No curve spec.");
       throw new Error('no curve key recipe for ' + unitRow.unit);
     }
-    const entry = curveKeyFrom(spec, await generateCurvePairAsync(spec));
+    const entry = curveKeyFrom(spec, hsm
+      ? await inRealm(function () {
+          return curvePairForAsync(spec, hsm);
+        })
+      : await generateCurvePairAsync(spec));
     log.debug("Leaving mintStandbyKey(). Curve " + entry.publicJwk.kid);
     return Object.assign(base, { kid: entry.publicJwk.kid,
                                  privateKey: entry.privateKey,
@@ -5987,7 +7258,7 @@ async function mintStandbyKey(unitRow, role) {
         })[0]));
     } else {
       primary = pqGroupMember(unitRow.group, pairSpec.slot, pairSpec.slot,
-        null, await pqJose.generateAsync(pairSpec.slot));
+        null, await stsCrypto.generatePqJoseKeyAsync(pairSpec.slot));
     }
     const asEntry = function (member) {
       return Object.assign({}, base, {
@@ -6000,7 +7271,7 @@ async function mintStandbyKey(unitRow, role) {
     if (pairSpec.pq) {
       entry.partner = asEntry(pqGroupMember(unitRow.group, pairSpec.pq.slot,
         pairSpec.pq.alg, unitRow.slot,
-        await pqJose.generateAsync(pairSpec.pq.alg)));
+        await stsCrypto.generatePqJoseKeyAsync(pairSpec.pq.alg)));
     }
     log.debug("Leaving mintStandbyKey(). Group " + entry.kid);
     return entry;
@@ -6013,7 +7284,10 @@ async function mintStandbyKey(unitRow, role) {
       kid: kid, privateKey: Buffer.from(pair.secretKey),
       publicKeyB64: Buffer.from(pair.publicKey).toString('base64') });
   }
-  const pq = pqKeyFrom(unitRow.alg, await pqJose.generateAsync(unitRow.alg));
+  // In the token where it offers the algorithm, as the current key was
+  // (#2220); a composite, and a token without the mechanism, in software.
+  const pq = pqKeyFrom(unitRow.alg, await pqPairForAsync(unitRow.alg, hsm,
+    realmId === undefined ? realms.currentId() : realmId));
   log.debug("Leaving mintStandbyKey(). Post-quantum " + pq.publicJwk.kid);
   return Object.assign(base, { kid: pq.publicJwk.kid,
                                privateKey: pq.privateKey,
@@ -6032,15 +7306,22 @@ async function mintStandbyKey(unitRow, role) {
 // Entity Keys SHOULD NOT be used in other protocols"). RSA is not offered:
 // a Federation Entity Key is new, so there is no installed base to be
 // compatible with, and the curve and post-quantum keys are the stronger
-// choices at their sizes.
+// choices at their sizes. The hybrids ML-DSA-87-ES384 and ML-DSA-65-ES384 were
+// offered since #2634, and every JOSE composite since #2685
+// (`compositeJoseNames()`): `pq_jose.js` makes and signs them as it does
+// ML-DSA, and a Federation Entity Key published as an AKP JWK names its one
+// alg, so a member that verifies only ML-DSA refuses the statement rather
+// than misreading it. A statement is SENT with one only when an
+// administrator chooses it in `oidfed.signingAlg`, whose default is ES384.
 // ---------------------------------------------------------------------------
 /**
- * The algorithms an OpenID Federation Entity Key is made for: the curve and
- * ML-DSA ones, never RSA.
+ * The algorithms an OpenID Federation Entity Key is made for: the curve,
+ * ML-DSA and hybrid ones, never RSA.
  */
 const FEDERATION_KEY_ALGS = Object.freeze(['ES256', 'ES384', 'ES512', 'EdDSA',
                                            'ML-DSA-44', 'ML-DSA-65',
-                                           'ML-DSA-87']);
+                                           'ML-DSA-87']
+  .concat(algorithmRegistry.compositeJoseNames()));
 
 /**
  * Makes an OpenID Federation Entity Key, whose `kid` is its RFC 7638
@@ -6060,7 +7341,7 @@ async function makeFederationKey(alg) {
   }
   let entry;
   if (/^ML-DSA-/.test(alg)) {
-    entry = pqKeyFrom(alg, await pqJose.generateAsync(alg));
+    entry = pqKeyFrom(alg, await stsCrypto.generatePqJoseKeyAsync(alg));
   } else {
     const spec = curveSpecFor({ alg: alg, crv: alg === 'EdDSA' ? 'Ed25519'
                                                                 : '' });
@@ -6116,6 +7397,21 @@ function plainCopyOf(keys, overrides) {
                kind: one.kind, pairedSlot: one.pairedSlot || null,
                privateKey: one.privateKey, publicJwk: one.publicJwk };
     }),
+    // The credential signers (#1880) carry over a rotation unchanged, as the
+    // VC-API keys do: a credential outlives the realm's token keys, and the
+    // key that signed it is the one its certificate names.
+    credentialSigners: credentialSigner.membersOf(keys).map(function (one) {
+      const copy = { group: one.group, slot: one.slot, alg: one.alg,
+                     kind: one.kind, pairedSlot: null,
+                     privateKey: one.privateKey, publicJwk: one.publicJwk };
+      // An mdoc row's certificate (#1862). A next-key replace that
+      // dropped it minted a second IACA, and a status list signed
+      // under the first no longer chained (#1392).
+      if (one.certPem) {
+        copy.certPem = one.certPem;
+      }
+      return copy;
+    }),
     generations: {
       generation: Number(keys.generations && keys.generations.generation) || 0,
       parentCerts: ((keys.generations && keys.generations.parentCerts) ||
@@ -6136,21 +7432,42 @@ function plainCopyOf(keys, overrides) {
         return copy;
       }),
       retiredRefresh: ((keys.generations && keys.generations.retiredRefresh) ||
-                       []).slice()
+                       []).slice(),
+      // The retired request-decryption keys (#2220), each read once.
+      retiredEnc: ((keys.generations && keys.generations.retiredEnc) || [])
+        .map(function (one) {
+          return { kind: one.kind, kid: one.kid, retiredAt: one.retiredAt,
+                   retiredUntil: one.retiredUntil, keys: one.keys };
+        })
     }
   };
   log.debug("Leaving plainCopyOf().");
   return Object.assign(out, overrides || {});
 }
 
-// Hand a new generation to every copy, then certify its new keys.
-function replaceGeneration(realmId, next, why) {
-  log.debug("Entering replaceGeneration(). realm=" + realmId);
-  // THE CERTIFICATE THIS GENERATION REPLACES. Read from the set still in
-  // use: a promotion has already swapped the copy's birth certificate, and
-  // an emergency rotation does not leave the old key on standby. Without
-  // this name, `supersedes()` would refuse the rotation and put the old
-  // set back.
+// A generation offered and not taken because another process's was first
+// (#1392's review): `lost`, where the store or the front process chose the
+// other one and this process adopted it, and `not-newer`, where this process
+// had already adopted a later one before it offered. Either way the caller
+// builds its change again on the set now held and offers that; anything else
+// (`store`, `serialise`) is a refusal to report.
+function lostTheOffer(answer) {
+  log.debug("Entering lostTheOffer().");
+  const lost = !!answer && !answer.ok &&
+               (answer.reason === 'lost' || answer.reason === 'not-newer');
+  log.debug("Leaving lostTheOffer(). " + lost);
+  return lost;
+}
+
+// HAND A NEW GENERATION TO EVERY COPY, then certify its new keys — agreed
+// with the store BEFORE this process uses it (#1392): the
+// next-key mint runs wherever a set or a lazy unit is made, so two nodes can
+// mint one realm's next keys at once. `keystore.proposeKeySet()` lets the
+// store choose; the keys are certified only when this generation is the one
+// it took. A loser has adopted the winner's set and certifies nothing: its
+// keys were never published, so no certificate is left over a dropped key.
+async function replaceGenerationAgreed(realmId, next, why) {
+  log.debug("Entering replaceGenerationAgreed(). realm=" + realmId);
   const current = stsKeysFor.of(realmId);
   const birth = (current &&
                  (current.selfSignedCertB64 || current.certB64)) || '';
@@ -6162,11 +7479,12 @@ function replaceGeneration(realmId, next, why) {
   next.generations.parentCerts = parents;
   next.generations.generation =
     (Number(next.generations.generation) || 0) + 1;
-  const answer = keystore.replaceKeySet(realmId, next, why);
+  const answer = await keystore.proposeKeySet(realmId, next, why);
   if (answer.ok) {
-    certifyLater(realmId, stsKeysFor.of(realmId));
+    answer.certification = certifyLater(realmId, stsKeysFor.of(realmId),
+                                        { mintNext: false });
   }
-  log.debug("Leaving replaceGeneration(). " + JSON.stringify(answer));
+  log.debug("Leaving replaceGenerationAgreed(). " + JSON.stringify(answer));
   return answer;
 }
 
@@ -6206,44 +7524,323 @@ function unitsWanted(keys, units) {
  * Makes sure every wanted signing unit of a realm has a `next` key, minting the
  * ones that lack one and storing the set once. Idempotent.
  *
+ * Calls for one realm run one at a time. Two that both saw no `next` key
+ * would each append one (#1392).
+ *
  * @param realmId - the realm
  * @param options - `units`, the units to consider; every unit when absent
  * @returns `{ ok, minted, generation }`
  */
 async function ensureNextGenerations(realmId, options) {
   log.debug("Entering ensureNextGenerations(). realm=" + realmId);
+  const id = realmKeyId(realmId);
+  try {
+    const answer = await afterNextMint(id, function () {
+      return ensureNextGenerationsNow(id, options);
+    });
+    log.debug("Leaving ensureNextGenerations().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in ensureNextGenerations(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving ensureNextGenerations(). Failed.");
+    throw e;
+  }
+}
+
+// The mint itself. Never calls `ensureNextGenerations()`: that call would
+// queue behind this one and wait for it.
+// Units whose signer is a pin that is still pending or active. A generated
+// next key of one of these is not published: the pin is the signer, and a
+// promotion under it would announce a rotation of a key the realm is not
+// signing with (#263, #1392). Empty when the setting is off, and empty when
+// the certificate authority cannot be read — the mint then proceeds, and
+// `signing.rotate` drops the next key once the pins can be read.
+function pinnedSigningUnits(realmId) {
+  log.debug("Entering pinnedSigningUnits().");
+  const pki = pkiForPins();
+  if (!pki || !pki.pinnedSignersOn(realmId)) {
+    log.debug("Leaving pinnedSigningUnits(). Off.");
+    return [];
+  }
+  let rows = [];
+  try {
+    rows = pki.pinnedSignersFor(realmId) || [];
+  } catch (e) {
+    log.debug("Caught in pinnedSigningUnits(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving pinnedSigningUnits(). Unreadable.");
+    return [];
+  }
+  const out = rows.filter(function (one) {
+    return one && one.role !== 'retired' && one.unit;
+  }).map(function (one) {
+    return one.unit;
+  });
+  log.debug("Leaving pinnedSigningUnits(). " + out.length + ".");
+  return out;
+}
+
+async function ensureNextGenerationsNow(realmId, options) {
+  log.debug("Entering ensureNextGenerationsNow(). realm=" + realmId);
   const o = options || {};
-  const id = String(realmId || '');
+  const id = realmKeyId(realmId);
   const keys = stsKeysFor.of(id);
+  const pinned = pinnedSigningUnits(id);
+  // THE NEXT KEYS THIS GENERATION REPLACES (#1392's review), by kid: they
+  // leave in the SAME generation that adds their replacements, so no
+  // process ever holds the set with the unit's next key gone and none in
+  // its place. A kid already gone (another node replaced it first) is
+  // nothing to drop.
+  const replacing = (o.replace || []).map(String);
+  const isReplaced = function (one) {
+    return one.role === 'next' && replacing.indexOf(String(one.kid)) >= 0;
+  };
   const lacking = unitsWanted(keys, o.units).filter(function (row) {
+    // A pinned unit keeps no generated next key (#1392). One minted
+    // before the pin is dropped by the pin and again by signing.rotate.
+    if (pinned.indexOf(row.unit) >= 0) {
+      return false;
+    }
     return !standbyOf(keys, row.unit).some(function (one) {
-      return one.role === 'next';
+      return one.role === 'next' && !isReplaced(one);
     });
   });
-  if (!lacking.length) {
-    log.debug("Leaving ensureNextGenerations(). Nothing to mint.");
+  const dropping = (keys.generations && keys.generations.standby || [])
+    .filter(isReplaced);
+  if (!lacking.length && !dropping.length) {
+    log.debug("Leaving ensureNextGenerationsNow(). Nothing to mint.");
     return { ok: true, minted: [],
              generation: Number(keys.generations &&
                                 keys.generations.generation) || 0 };
   }
   const made = [];
   for (let i = 0; i < lacking.length; i++) {
-    made.push(await mintStandbyKey(lacking[i], 'next'));
+    made.push(await mintStandbyKey(lacking[i], 'next', id));
   }
   const current = stsKeysFor.of(id);
   const copy = plainCopyOf(current);
+  copy.generations.standby = copy.generations.standby.filter(function (one) {
+    return !isReplaced(one);
+  });
   made.forEach(function (one) {
     copy.generations.standby = copy.generations.standby
       .concat(standbyEntriesOf(one));
   });
-  const answer = replaceGeneration(id, copy, 'a next key minted for ' +
-    made.map(function (one) {
+  const answer = await replaceGenerationAgreed(id, copy,
+    (dropping.length ? 'the next key replaced after its certificate was ' +
+                       'revoked: ' : 'a next key minted for ') +
+    (made.length ? made : dropping).map(function (one) {
       return one.unit;
     }).join(', '));
-  log.debug("Leaving ensureNextGenerations(). " + made.length + " minted.");
+  if (answer.certification) {
+    await answer.certification;
+  }
+  // ANOTHER NODE'S MINT WAS FIRST (#1392). This process has adopted its set,
+  // and the keys made here were never used. Asked again of the adopted set:
+  // a unit the winner did not mint still lacks a next key. Twice at most, as
+  // the store is asked once per try.
+  if (!answer.ok && answer.reason === 'lost' &&
+      (Number(o.attempt) || 0) < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving ensureNextGenerationsNow(). Lost; asking again.");
+    return ensureNextGenerationsNow(id, Object.assign({}, o, {
+      attempt: (Number(o.attempt) || 0) + 1 }));
+  }
+  log.debug("Leaving ensureNextGenerationsNow(). " + made.length +
+            " minted.");
   return { ok: answer.ok, minted: made.map(function (one) {
     return one.unit;
   }), generation: answer.generation, why: answer.reason };
+}
+
+// Mint, and record the failure without throwing it at a caller that has
+// already published the current keys. `certifyLater()` awaits this so a
+// request waits for the next keys; a lazy unit fires it and goes on.
+function scheduleNextGenerations(realmId, options) {
+  log.debug("Entering scheduleNextGenerations().");
+  const pending = ensureNextGenerations(realmId, options)
+    .catch(function (e) {
+      // The current keys still sign. The next mint — the hourly job in
+      // product, or the next act that asks — tries again.
+      const units = options && options.units
+        ? [].concat(options.units).join(', ') : 'every unit';
+      log.error(errorCodes.tag('STS-KEYS-0298') + 'The "' + realmId +
+                '" realm\'s next signing key could not be minted (' +
+                units + '): ' + ((e && e.message) || e) + '. The current ' +
+                'keys still sign.');
+    });
+  log.debug("Leaving scheduleNextGenerations().");
+  return pending;
+}
+
+// ---------------------------------------------------------------------------
+// REPLACE A REVOKED `next` KEY (#1392). It has signed nothing, so it leaves
+// publication at once — retiring it would keep a revoked key in every
+// document until a grace that nothing it signed needs. A new `next` is
+// minted. The current key is not touched: promoting here would install the
+// key whose certificate was just revoked.
+// ---------------------------------------------------------------------------
+/**
+ * Drops the named units' `next` keys and mints a replacement for each.
+ * The current key is left as it is.
+ *
+ * @param realmId - the realm
+ * @param options - `units`, the units to replace; every unit when absent
+ * @returns `{ ok, replaced, minted, generation }`
+ */
+async function replaceNextGenerations(realmId, options) {
+  log.debug("Entering replaceNextGenerations(). realm=" + realmId);
+  const id = realmKeyId(realmId);
+  // On the mint's queue (#1392): it reads the set, writes a generation and
+  // mints, and a mint or a promotion of the same realm in between would
+  // write a generation from the same copy.
+  try {
+    const answer = await afterNextMint(id, function () {
+      return replaceNextGenerationsNow(id, options);
+    });
+    log.debug("Leaving replaceNextGenerations().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in replaceNextGenerations(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving replaceNextGenerations(). Failed.");
+    throw e;
+  }
+}
+
+async function replaceNextGenerationsNow(realmId, options) {
+  log.debug("Entering replaceNextGenerationsNow(). realm=" + realmId);
+  const o = options || {};
+  const id = realmKeyId(realmId);
+  const keys = stsKeysFor.of(id);
+  const rows = unitsWanted(keys, o.units);
+  const wanted = {};
+  rows.forEach(function (row) {
+    wanted[row.unit] = true;
+  });
+  // ONLY THE KEYS NAMED, when the caller names them (#1392, rcbj's
+  // decision on #2750): a replacement asked for because one next key was
+  // revoked replaces THAT key. A second caller that saw the same revoked
+  // key — a concurrent revoke of the same compromise — finds it already
+  // gone and replaces nothing, rather than discarding the fresh next key
+  // the first one published.
+  const only = Array.isArray(o.onlyKids) ? o.onlyKids.map(String) : null;
+  const replaced = [];
+  ((keys.generations && keys.generations.standby) || [])
+    .forEach(function (one) {
+      if (one.role === 'next' && wanted[one.unit] &&
+          (!only || only.indexOf(one.kid) >= 0)) {
+        replaced.push({ unit: one.unit, kid: one.kid, role: 'next' });
+      }
+    });
+  const generation = Number(keys.generations &&
+                            keys.generations.generation) || 0;
+  if (only && !replaced.length) {
+    log.debug("Leaving replaceNextGenerationsNow(). The keys named are " +
+              "already gone.");
+    return { ok: true, replaced: [], minted: [], generation: generation };
+  }
+  // THE DROP AND THE MINT ARE ONE GENERATION (#1392's review): the revoked
+  // next key leaves in the generation that adds its replacement, agreed
+  // with the store (or the front process) first, so there is no moment
+  // with no next key and no generation a second writer could take apart.
+  // The mint itself, not `ensureNextGenerations()`: this runs inside the
+  // queue that call would wait on.
+  const again = await ensureNextGenerationsNow(id, {
+    units: rows.map(function (row) {
+      return row.unit;
+    }),
+    replace: replaced.map(function (one) {
+      return one.kid;
+    })
+  });
+  if (!again.ok) {
+    log.debug("Leaving replaceNextGenerationsNow(). Refused.");
+    return { ok: false, why: again.why, replaced: [], minted: [] };
+  }
+  log.debug("Leaving replaceNextGenerationsNow(). " + replaced.length +
+            " replaced.");
+  return { ok: !!again.ok, replaced: replaced,
+           minted: again.minted || [],
+           generation: again.generation || generation, why: again.why };
+}
+
+// ---------------------------------------------------------------------------
+// DROP A PINNED UNIT'S GENERATED `next` KEY (#1392). The pin is the signer.
+// The generated next key was minted with the set, before anybody pinned, and
+// publishing it would offer a key the rotation will not promote. It leaves
+// at once — it has signed nothing. No new next is minted while the pin
+// stands. On the same queue as the mint, so a mint that had already passed
+// the pin check still writes first, and this drop removes what it wrote.
+// ---------------------------------------------------------------------------
+/**
+ * Drops the named units' `next` keys and does not mint a replacement.
+ *
+ * @param realmId - the realm
+ * @param options - `units`, the units to drop; every unit when absent
+ * @returns `{ ok, dropped, generation }`
+ */
+async function dropNextGenerations(realmId, options) {
+  log.debug("Entering dropNextGenerations(). realm=" + realmId);
+  const id = realmKeyId(realmId);
+  try {
+    const answer = await afterNextMint(id, function () {
+      return dropNextGenerationsNow(id, options);
+    });
+    log.debug("Leaving dropNextGenerations().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in dropNextGenerations(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving dropNextGenerations(). Failed.");
+    throw e;
+  }
+}
+
+async function dropNextGenerationsNow(realmId, options) {
+  log.debug("Entering dropNextGenerationsNow(). realm=" + realmId);
+  const o = options || {};
+  const id = realmKeyId(realmId);
+  const keys = stsKeysFor.of(id);
+  const wanted = {};
+  unitsWanted(keys, o.units).forEach(function (row) {
+    wanted[row.unit] = true;
+  });
+  const copy = plainCopyOf(keys);
+  const dropped = [];
+  copy.generations.standby = copy.generations.standby.filter(function (one) {
+    if (one.role === 'next' && wanted[one.unit]) {
+      if (dropped.indexOf(one.unit) < 0) {
+        dropped.push(one.unit);
+      }
+      return false;
+    }
+    return true;
+  });
+  if (!dropped.length) {
+    log.debug("Leaving dropNextGenerationsNow(). Nothing to drop.");
+    return { ok: true, dropped: [],
+             generation: Number(keys.generations &&
+                                keys.generations.generation) || 0 };
+  }
+  // AGREED, NOT INSTALLED AND PUBLISHED (#1392's review): in a request
+  // worker another worker's mint may already be the generation the front
+  // process holds, and a set published over it is refused there.
+  const answer = await replaceGenerationAgreed(id, copy,
+    'a pinned unit\'s next key dropped: ' + dropped.join(', '));
+  if (answer.certification) {
+    await answer.certification;
+  }
+  if (lostTheOffer(answer) &&
+      (Number(o.attempt) || 0) < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving dropNextGenerationsNow(). Lost; asking again.");
+    return dropNextGenerationsNow(id, Object.assign({}, o, {
+      attempt: (Number(o.attempt) || 0) + 1 }));
+  }
+  log.debug("Leaving dropNextGenerationsNow(). " + dropped.length +
+            " dropped.");
+  return { ok: answer.ok, dropped: answer.ok ? dropped : [],
+           generation: answer.generation, why: answer.reason };
 }
 
 // ---------------------------------------------------------------------------
@@ -6270,38 +7867,309 @@ async function ensureNextGenerations(realmId, options) {
  * of retired, and the caller revokes their certificates.
  *
  * @param realmId - the realm
- * @param options - `units`, `graceMs` and `emergency`
+ * @param options - `units`, `graceMs`, `emergency` and `retireReason`
  * @returns `{ ok, rotated, dropped, generation }`
  */
 async function promoteGenerations(realmId, options) {
   log.debug("Entering promoteGenerations(). realm=" + realmId);
+  // On the mint's queue (#1392). A promotion copies the set after minting
+  // and writes a generation; a next-key mint of the same realm finishing in
+  // between wrote one from the same copy, and the store keeps only one.
+  try {
+    const answer = await afterNextMint(realmKeyId(realmId), function () {
+      return promoteGenerationsNow(realmId, options);
+    });
+    log.debug("Leaving promoteGenerations().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in promoteGenerations(): " + ((e && e.message) || e));
+    log.debug("Leaving promoteGenerations(). Failed.");
+    throw e;
+  }
+}
+
+async function promoteGenerationsNow(realmId, options) {
+  log.debug("Entering promoteGenerationsNow(). realm=" + realmId);
   const o = options || {};
-  const id = String(realmId || '');
-  const now = Date.now();
-  const graceMs = Math.max(0, Number(o.graceMs) || 0);
+  // ONE GENERATION, BUILT WHOLE (#2781): `rotateKeySetNow()` with the units
+  // as one group and no refresh-token keys.
+  const done = await rotateKeySetNow(realmKeyId(realmId), {
+    groups: [{ units: o.units, graceMs: o.graceMs,
+               retireReason: o.retireReason }],
+    emergency: !!o.emergency, fromKids: o.fromKids }, null);
+  log.debug("Leaving promoteGenerationsNow(). " +
+            (done.ok ? done.rotated.length + " rotated." : "Refused."));
+  return { ok: done.ok, why: done.why, rotated: done.rotated,
+           dropped: done.dropped, generation: done.generation };
+}
+
+// ---------------------------------------------------------------------------
+// ONE ROTATION IS ONE GENERATION (#2781, found in the review of #2766).
+//
+// A signing rotation used to move a realm's keys in several steps — the
+// refresh-token encryption keys, then one promotion per distinct grace, then
+// a revoked next key's replacement before either — and each step was a
+// generation of its own, offered through `replaceGenerationAgreed()` and put
+// in use, published and queued for the store at once. A step refused after
+// another had been taken left the earlier keys moved: the rotation answered
+// refused, and some keys had rotated. Nothing was lost, but nothing was all
+// or nothing either.
+//
+// **NOW EVERY STEP IS MADE ON ONE COPY, AND THE COPY IS OFFERED ONCE.** The
+// keys are made first (the fresh next keys, the refresh-token set), off the
+// loop; then the set is read once, and each step is applied to the same
+// `plainCopyOf()` — the refresh-token keys retired and replaced, each grace
+// group's units promoted (`stagePromotion()`), a revoked next key dropped and
+// a fresh one promoted in its place. The copy is one generation, agreed with
+// the store or the front process before anything uses it. A refusal at ANY
+// step — a key that could not be made, a store that did not answer — leaves
+// the realm with the set it had, on this node and on every other, because
+// nothing was offered.
+//
+// **ANOTHER PROCESS MAY REPLACE THE SET WHILE THE COPY IS MADE.** The offer
+// is then `lost` (or `not-newer`): this process has adopted the winner's
+// set, and the rotation is built again on it — but only for what has not
+// moved: the keys it moves on FROM are fixed at the first attempt
+// (`fromKids`, `refreshFrom`), so a unit or a refresh-token set the winner
+// already rotated is not rotated twice. Each piece rotates once, and the set
+// this rotation installs is still whole.
+//
+// **WHAT COMES AFTER IS NOT THE ROTATION.** Once the generation is taken a
+// fresh `next` is minted for every unit rotated, a generation of its own: it
+// keeps the published keys one rotation ahead. Its failure is logged
+// (STS-KEYS-0298) and does not make the rotation refused — the keys have
+// moved — and the next scheduled run mints what is missing.
+//
+// `plan`: `refresh` (`{ graceMs, madeKeys }`, or absent), `groups` (`[{
+// units, graceMs, retireReason }]`, one per distinct grace), `emergency`,
+// `fromKids` (unit -> the kid it moves on from), `refreshFrom` (the
+// refresh-token set's kid it moves on from), `replaceNext` (kids of next
+// keys to drop rather than promote, a fresh key promoted instead) and `why`.
+// Resolves `{ ok, why, rotated, dropped, replaced, refresh, generation }`;
+// `refresh` is `{ from, to }`, `{ from, to, skipped: true }` when the set
+// that won had already rotated it, or null.
+// ---------------------------------------------------------------------------
+/**
+ * Rotates a realm's refresh-token keys and any number of signing units in
+ * ONE generation: every step is made on one copy of the set, which is
+ * offered once, so a refusal at any step leaves the set as it was.
+ *
+ * @param realmId - the realm
+ * @param plan - `{ refresh, groups, emergency, fromKids, refreshFrom,
+ *   replaceNext, why }`
+ * @returns a promise of `{ ok, why, rotated, dropped, replaced, refresh,
+ *   generation }`
+ */
+async function rotateKeySet(realmId, plan) {
+  log.debug("Entering rotateKeySet(). realm=" + realmId);
+  // On the mint's queue, as every act that writes a generation is (#1392).
+  try {
+    const answer = await afterNextMint(realmKeyId(realmId), function () {
+      return rotateKeySetNow(realmId, plan, null);
+    });
+    log.debug("Leaving rotateKeySet().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in rotateKeySet(): " + ((e && e.message) || e));
+    log.debug("Leaving rotateKeySet(). Failed.");
+    throw e;
+  }
+}
+
+// The unit rows of a rotation, read off `keys`: those its groups name, and
+// of them only the ones still on the key the rotation moves on from.
+function rotationRows(keys, groups, fromKids) {
+  log.debug("Entering rotationRows().");
+  const out = [];
+  groups.forEach(function (group, at) {
+    unitsWanted(keys, group.units).forEach(function (row) {
+      const taken = out.some(function (one) {
+        return one.row.unit === row.unit;
+      });
+      if (!taken && fromKids[row.unit] === row.kid) {
+        out.push({ row: row, group: at });
+      }
+    });
+  });
+  log.debug("Leaving rotationRows(). " + out.length + ".");
+  return out;
+}
+
+// `retry` is this function's own: the attempt, and the keys fixed at the
+// first one (`fromKids`, `refreshFrom`, the refresh-token set made then).
+async function rotateKeySetNow(realmId, plan, retry) {
+  log.debug("Entering rotateKeySetNow(). realm=" + realmId);
+  const p = plan || {};
+  const id = realmKeyId(realmId);
+  const attempt = (retry && Number(retry.attempt)) || 0;
+  const groups = (p.groups || []).map(function (one) {
+    return { units: one.units, retireReason: one.retireReason || '',
+             graceMs: Math.max(0, Number(one.graceMs) || 0) };
+  });
+  const replaceNext = (p.replaceNext || []).map(String);
   let keys = stsKeysFor.of(id);
-  const rows = unitsWanted(keys, o.units);
-  // A unit must have a `next` to promote. An emergency never promotes the one
-  // it has — it was stored beside the compromised key — so it mints fresh.
+  // THE KEYS THIS ROTATION MOVES ON FROM, fixed at the first attempt: the
+  // caller's, or the current ones of every unit its groups name.
+  const fromKids = retry ? retry.fromKids
+    : Object.assign({}, p.fromKids || {});
+  if (!retry && !p.fromKids) {
+    groups.forEach(function (group) {
+      unitsWanted(keys, group.units).forEach(function (row) {
+        if (fromKids[row.unit] === undefined) {
+          fromKids[row.unit] = row.kid;
+        }
+      });
+    });
+  }
+  let refreshFrom = retry ? retry.refreshFrom : String(p.refreshFrom || '');
+  if (p.refresh && !refreshFrom) {
+    refreshFrom = refreshTokenKeysFor(keys).secretKid;
+  }
+  // EVERY KEY IS MADE BEFORE THE SET IS COPIED: a unit with no `next`, an
+  // emergency (whose `next` was stored beside the key presumed
+  // compromised), and a unit whose `next` is named in `replaceNext` gets a
+  // fresh one; the refresh-token set is made once and kept across a retry.
+  // A key that cannot be made throws here, before anything is offered.
   const fresh = {};
-  for (let i = 0; i < rows.length; i++) {
-    const hasNext = standbyOf(keys, rows[i].unit).some(function (one) {
+  const replaced = [];
+  const wanted = rotationRows(keys, groups, fromKids);
+  for (let i = 0; i < wanted.length; i++) {
+    const row = wanted[i].row;
+    const nexts = standbyOf(keys, row.unit).filter(function (one) {
       return one.role === 'next';
     });
-    if (o.emergency || !hasNext) {
-      fresh[rows[i].unit] = await mintStandbyKey(rows[i], 'next');
+    const revoked = nexts.filter(function (one) {
+      return replaceNext.indexOf(String(one.kid)) >= 0;
+    });
+    if (p.emergency || !nexts.length || revoked.length) {
+      fresh[row.unit] = await mintStandbyKey(row, 'next', id);
+    }
+    if (!p.emergency) {
+      revoked.forEach(function (one) {
+        replaced.push({ unit: row.unit, kid: one.kid, role: 'next' });
+      });
     }
   }
+  let made = null;
+  if (p.refresh) {
+    const realm = realms.get(id) || realms.get(realms.DEFAULT_ID);
+    made = (retry && retry.madeRefresh) || p.refresh.madeKeys ||
+           realms.run(realm, function () {
+             return makeRefreshTokenEncryptionKeys();
+           });
+  }
+  // THE ONE READ the copy is built from. Another process may have moved the
+  // set while the keys above were made; what it moved is not moved again.
   keys = stsKeysFor.of(id);
-  const copy = plainCopyOf(keys);
+  const now = Date.now();
+  const old = p.refresh ? refreshTokenKeysFor(keys) : null;
+  const refreshing = !!(old && old.secretKid === refreshFrom);
+  const copy = plainCopyOf(keys, refreshing ? { refreshTokenEncKeys: made }
+                                            : undefined);
+  if (refreshing) {
+    copy.generations.retiredRefresh = copy.generations.retiredRefresh.concat([
+      { kid: old.secretKid, retiredAt: now,
+        retiredUntil: now + Math.max(0, Number(p.refresh.graceMs) || 0),
+        keys: old }]);
+    copy.generations.rotated['refresh:enc'] = now;
+  }
+  const rows = rotationRows(keys, groups, fromKids);
+  let rotated = [];
+  let dropped = [];
+  groups.forEach(function (group, at) {
+    const mine = rows.filter(function (one) {
+      return one.group === at;
+    }).map(function (one) {
+      return one.row;
+    });
+    if (!mine.length) {
+      return;
+    }
+    const staged = stagePromotion(copy, mine, fresh, {
+      emergency: !!p.emergency, retireReason: group.retireReason,
+      graceMs: group.graceMs, now: now });
+    rotated = rotated.concat(staged.rotated);
+    dropped = dropped.concat(staged.dropped);
+  });
+  const stillReplaced = replaced.filter(function (one) {
+    return rotated.some(function (r) {
+      return r.unit === one.unit;
+    });
+  });
+  const held = Number(keys.generations && keys.generations.generation) || 0;
+  if (!rotated.length && !refreshing) {
+    log.debug("Leaving rotateKeySetNow(). Nothing to rotate.");
+    return { ok: true, why: '', rotated: [], dropped: [], replaced: [],
+             refresh: p.refresh && old ? { from: refreshFrom,
+                                           to: old.secretKid,
+                                           skipped: true } : null,
+             generation: held };
+  }
+  const answer = await replaceGenerationAgreed(id, copy, p.why ||
+    ((p.emergency ? 'an EMERGENCY rotation' : 'a rotation') + ' of ' +
+     (refreshing ? ['the refresh-token keys'] : []).concat(
+       rotated.map(function (one) {
+         return one.unit;
+       })).join(', ')));
+  if (lostTheOffer(answer) && attempt < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving rotateKeySetNow(). Lost; asking again.");
+    // The refresh-token set made for the lost offer was never installed,
+    // so the same one is offered again.
+    return rotateKeySetNow(id, p, { attempt: attempt + 1,
+                                    fromKids: fromKids,
+                                    refreshFrom: refreshFrom,
+                                    madeRefresh: made });
+  }
+  if (!answer.ok) {
+    log.debug("Leaving rotateKeySetNow(). Refused: " + answer.reason);
+    return { ok: false, why: answer.reason, rotated: [], dropped: [],
+             replaced: [], refresh: null, generation: held };
+  }
+  // AND ONE ROTATION AHEAD AGAIN: a `next` for every unit just rotated, a
+  // generation of its own. The mint itself: this runs inside the queue
+  // `ensureNextGenerations()` would wait on.
+  let generation = answer.generation;
+  if (rotated.length) {
+    try {
+      const again = await ensureNextGenerationsNow(id, {
+        units: rotated.map(function (one) {
+          return one.unit;
+        }) });
+      generation = again.generation || generation;
+    } catch (e) {
+      log.error(errorCodes.tag('STS-KEYS-0298') + 'The "' + id + '" ' +
+                'realm\'s next signing key could not be minted after a ' +
+                'rotation (' + rotated.map(function (one) {
+                  return one.unit;
+                }).join(', ') + '): ' + ((e && e.message) || e) + '. The ' +
+                'rotation stands; the next scheduled run mints it.');
+    }
+  }
+  log.debug("Leaving rotateKeySetNow(). " + rotated.length + " rotated" +
+            (refreshing ? ", and the refresh-token keys." : "."));
+  return { ok: true, why: '', rotated: rotated, dropped: dropped,
+           replaced: stillReplaced,
+           refresh: refreshing ? { from: old.secretKid, to: made.secretKid }
+                               : (p.refresh && old
+                                 ? { from: refreshFrom, to: old.secretKid,
+                                     skipped: true } : null),
+           generation: generation };
+}
+
+// One grace group's promotions, applied to `copy` (#2781): for each row,
+// its `next` (or the fresh key minted for it) becomes current, and the key
+// that was current is retired for `graceMs` — or, with `emergency`,
+// dropped, and every other key of the unit with it (#48). Answers `{
+// rotated, dropped }`; the caller offers the copy.
+function stagePromotion(copy, rows, fresh, opts) {
+  log.debug("Entering stagePromotion(). " + rows.length + " unit(s).");
+  const o = opts || {};
+  const now = Number(o.now) || Date.now();
+  const graceMs = Math.max(0, Number(o.graceMs) || 0);
   const rotated = [];
   const dropped = [];
   let standby = copy.generations.standby;
-  signingUnitsOf(keys).filter(function (row) {
-    return rows.some(function (want) {
-      return want.unit === row.unit;
-    });
-  }).forEach(function (row) {
+  rows.forEach(function (row) {
     const minted = fresh[row.unit] ? standbyEntriesOf(fresh[row.unit]) : [];
     const nextEntry = minted[0] || standby.filter(function (one) {
       return one.unit === row.unit && one.role === 'next' &&
@@ -6343,7 +8211,8 @@ async function promoteGenerations(realmId, options) {
                           useCase: row.useCase, slot: row.slot,
                           kid: row.kid, createdAt: 0, retiredAt: now,
                           retiredUntil: now + graceMs,
-                          reason: o.emergency ? 'emergency' : 'rotated' };
+                          reason: o.emergency ? 'emergency'
+                            : (o.retireReason || 'rotated') };
     if (row.unit === 'jose:RS256') {
       Object.assign(retiredFrom, {
         privateKeyPem: copy.privateKeyPem,
@@ -6428,28 +8297,8 @@ async function promoteGenerations(realmId, options) {
     rotated.push({ unit: row.unit, from: row.kid, to: nextEntry.kid });
   });
   copy.generations.standby = standby;
-  if (!rotated.length) {
-    log.debug("Leaving promoteGenerations(). Nothing rotated.");
-    return { ok: true, rotated: [], dropped: [],
-             generation: Number(keys.generations &&
-                                keys.generations.generation) || 0 };
-  }
-  const answer = replaceGeneration(id, copy, (o.emergency ? 'an EMERGENCY ' +
-    'rotation' : 'a rotation') + ' of ' + rotated.map(function (one) {
-    return one.unit;
-  }).join(', '));
-  if (!answer.ok) {
-    log.debug("Leaving promoteGenerations(). Refused: " + answer.reason);
-    return { ok: false, why: answer.reason, rotated: [], dropped: [] };
-  }
-  // AND ONE ROTATION AHEAD AGAIN: a `next` for every unit just rotated.
-  const again = await ensureNextGenerations(id, { units: rotated.map(
-    function (one) {
-      return one.unit;
-    }) });
-  log.debug("Leaving promoteGenerations(). " + rotated.length + " rotated.");
-  return { ok: true, rotated: rotated, dropped: dropped,
-           generation: again.generation || answer.generation };
+  log.debug("Leaving stagePromotion(). " + rotated.length + " rotated.");
+  return { rotated: rotated, dropped: dropped };
 }
 
 // ---------------------------------------------------------------------------
@@ -6514,9 +8363,34 @@ function keySetIfMade(realmId) {
   return stsKeysFor.of(id);
 }
 
-function retireExpiredGenerations(realmId, nowMs) {
+async function retireExpiredGenerations(realmId, nowMs) {
   log.debug("Entering retireExpiredGenerations(). realm=" + realmId);
-  const id = String(realmId || '');
+  // On the mint's queue, as a promotion is: a retirement copies the set and
+  // writes a generation, and a mint finishing in between wrote one from the
+  // same copy (#1392's review).
+  try {
+    const answer = await afterNextMint(realmKeyId(realmId), function () {
+      return retireExpiredGenerationsNow(realmId, nowMs, 0);
+    });
+    log.debug("Leaving retireExpiredGenerations().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in retireExpiredGenerations(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving retireExpiredGenerations(). Failed.");
+    throw e;
+  }
+}
+
+// AGREED, NOT INSTALLED AND PUBLISHED (#1392's review): in a request worker
+// another worker's mint may already be the generation the front process
+// holds, and a set published over it is refused there while this run had
+// already reported its keys dropped and superseded their certificates. A
+// retirement that lost is worked out again on the set the winner made (what
+// is past its grace there), and `dropped` names only what was taken.
+async function retireExpiredGenerationsNow(realmId, nowMs, attempt) {
+  log.debug("Entering retireExpiredGenerationsNow(). realm=" + realmId);
+  const id = realmKeyId(realmId);
   const now = nowMs || Date.now();
   const keys = stsKeysFor.of(id);
   const expired = standbyOf(keys).filter(function (one) {
@@ -6528,8 +8402,13 @@ function retireExpiredGenerations(realmId, nowMs) {
     .filter(function (one) {
       return Number(one.retiredUntil) > 0 && Number(one.retiredUntil) <= now;
     });
-  if (!expired.length && !refreshGone.length) {
-    log.debug("Leaving retireExpiredGenerations(). Nothing due.");
+  // And the retired request-decryption keys past theirs (#2220).
+  const encGone = ((keys.generations && keys.generations.retiredEnc) || [])
+    .filter(function (one) {
+      return Number(one.retiredUntil) > 0 && Number(one.retiredUntil) <= now;
+    });
+  if (!expired.length && !refreshGone.length && !encGone.length) {
+    log.debug("Leaving retireExpiredGenerationsNow(). Nothing due.");
     return { ok: true, dropped: [],
              generation: Number(keys.generations &&
                                 keys.generations.generation) || 0 };
@@ -6548,18 +8427,107 @@ function retireExpiredGenerations(realmId, nowMs) {
     .filter(function (one) {
       return refreshKids.indexOf(one.kid) < 0;
     });
-  const answer = replaceGeneration(id, copy, (gone.length +
-    refreshKids.length) + ' retired key(s) past their grace dropped');
-  log.debug("Leaving retireExpiredGenerations(). " + gone.length +
+  const encKids = encGone.map(function (one) {
+    return one.kid;
+  });
+  copy.generations.retiredEnc = copy.generations.retiredEnc
+    .filter(function (one) {
+      return encKids.indexOf(one.kid) < 0;
+    });
+  const answer = await replaceGenerationAgreed(id, copy, (gone.length +
+    refreshKids.length + encKids.length) +
+    ' retired key(s) past their grace dropped');
+  if (lostTheOffer(answer) &&
+      (Number(attempt) || 0) < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving retireExpiredGenerationsNow(). Lost; asking again.");
+    return retireExpiredGenerationsNow(id, nowMs, (Number(attempt) || 0) + 1);
+  }
+  log.debug("Leaving retireExpiredGenerationsNow(). " + gone.length +
             " signing and " + refreshKids.length + " refresh set(s) dropped.");
   return { ok: answer.ok, generation: answer.generation, why: answer.reason,
            dropped: answer.ok ? expired.map(function (one) {
+             // `reason` says why it was retired: `revoked` and `compromised`
+             // are a revoked signer, whose tokens' sessions are ended when
+             // it is dropped (#1392, rcbj's D4).
              return { unit: one.unit, kid: one.kid, useCase: one.useCase,
-                      slot: one.slot, role: 'retired' };
+                      slot: one.slot, role: 'retired',
+                      reason: String(one.reason || '') };
            }).concat(refreshGone.map(function (one) {
              return { unit: 'refresh:enc', kid: one.kid, useCase: 'refresh',
                       slot: '', role: 'retired' };
+           })).concat(encGone.map(function (one) {
+             return { unit: 'request:enc', kid: one.kid, useCase: one.kind,
+                      slot: '', role: 'retired' };
            })) : [] };
+}
+
+// ---------------------------------------------------------------------------
+// END A RETIRED KEY'S GRACE NOW (#1392, rcbj's D4). An administrator revoked
+// the certificate of a key already retired, for keyCompromise: it goes on
+// verifying nothing from this moment. `retiredUntil` becomes now, so every
+// reader that asks `standbyLive()` — the JWKS, the metadata, every verifier
+// here — drops it at once, and `signing.retire` drops the key itself.
+// Agreed like every generation a run writes, on the mint's queue.
+// ---------------------------------------------------------------------------
+/**
+ * Ends a retired signing key's grace now, recording why.
+ *
+ * @param realmId - the realm
+ * @param kid - the retired key's id
+ * @param reason - why, recorded on the retired entry (`compromised`)
+ * @returns a promise of `{ ok, ended, generation, why }`; `ended` is false
+ *   when no retired key of that id is held
+ */
+async function endRetiredGrace(realmId, kid, reason) {
+  log.debug("Entering endRetiredGrace(). realm=" + realmId + " " + kid);
+  try {
+    const answer = await afterNextMint(realmKeyId(realmId), function () {
+      return endRetiredGraceNow(realmId, kid, reason, 0);
+    });
+    log.debug("Leaving endRetiredGrace().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in endRetiredGrace(): " + ((e && e.message) || e));
+    log.debug("Leaving endRetiredGrace(). Failed.");
+    throw e;
+  }
+}
+
+async function endRetiredGraceNow(realmId, kid, reason, attempt) {
+  log.debug("Entering endRetiredGraceNow(). realm=" + realmId);
+  const id = realmKeyId(realmId);
+  const now = Date.now();
+  const keys = stsKeysFor.of(id);
+  const wanted = String(kid || '');
+  const held = standbyOf(keys).filter(function (one) {
+    return one.role === 'retired' && one.kid === wanted &&
+           standbyLive(one, now);
+  });
+  if (!held.length) {
+    log.debug("Leaving endRetiredGraceNow(). Not a retired key in grace.");
+    return { ok: true, ended: false,
+             generation: Number(keys.generations &&
+                                keys.generations.generation) || 0 };
+  }
+  const copy = plainCopyOf(keys);
+  copy.generations.standby.forEach(function (one) {
+    if (one.role === 'retired' && one.kid === wanted) {
+      one.retiredUntil = now;
+      one.reason = String(reason || 'compromised');
+    }
+  });
+  const answer = await replaceGenerationAgreed(id, copy, 'the grace of ' +
+    'retired key ' + wanted + ' ended (' + String(reason || 'compromised') +
+    ')');
+  if (lostTheOffer(answer) &&
+      (Number(attempt) || 0) < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving endRetiredGraceNow(). Lost; asking again.");
+    return endRetiredGraceNow(id, kid, reason, (Number(attempt) || 0) + 1);
+  }
+  log.debug("Leaving endRetiredGraceNow(). " + (answer.ok ? 'Ended.'
+                                                         : 'Refused.'));
+  return { ok: answer.ok, ended: !!answer.ok, generation: answer.generation,
+           why: answer.reason };
 }
 
 // ---------------------------------------------------------------------------
@@ -6578,30 +8546,49 @@ function retireExpiredGenerations(realmId, nowMs) {
  * @param why - the reason, for the log
  * @param madeKeys - a set already made off the event loop, to install in
  *   place of making one here
- * @returns what storing the new generation answered
+ * @returns a promise of what storing the new generation answered, with
+ *   `skipped` when a set another process offered first had already rotated
+ *   them
  */
-function rotateRefreshTokenKeys(realmId, graceMs, why, madeKeys) {
+async function rotateRefreshTokenKeys(realmId, graceMs, why, madeKeys) {
   log.debug("Entering rotateRefreshTokenKeys(). realm=" + realmId);
-  const id = String(realmId || '');
-  const keys = stsKeysFor.of(id);
-  const old = refreshTokenKeysFor(keys);
-  const realm = realms.get(id) || realms.get(realms.DEFAULT_ID);
-  // `madeKeys`, when given, is the set `makeRefreshTokenEncryptionKeysAsync()`
-  // made off the event loop (#704); a caller that has none gets one made here.
-  const made = madeKeys || realms.run(realm, function () {
-    return makeRefreshTokenEncryptionKeys();
-  });
-  const now = Date.now();
-  const copy = plainCopyOf(keys, { refreshTokenEncKeys: made });
-  copy.generations.retiredRefresh = copy.generations.retiredRefresh.concat([
-    { kid: old.secretKid, retiredAt: now,
-      retiredUntil: now + Math.max(0, Number(graceMs) || 0), keys: old }]);
-  copy.generations.rotated['refresh:enc'] = now;
-  const answer = replaceGeneration(id, copy, why ||
-                                   'a rotation of the refresh-token keys');
-  log.debug("Leaving rotateRefreshTokenKeys(). " + JSON.stringify(answer));
-  return { ok: answer.ok, why: answer.reason, generation: answer.generation,
-           from: old.secretKid, to: made.secretKid };
+  // On the mint's queue, as a promotion is (#1392's review).
+  try {
+    const answer = await afterNextMint(realmKeyId(realmId), function () {
+      return rotateRefreshTokenKeysNow(realmId, graceMs, why, madeKeys);
+    });
+    log.debug("Leaving rotateRefreshTokenKeys().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in rotateRefreshTokenKeys(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving rotateRefreshTokenKeys(). Failed.");
+    throw e;
+  }
+}
+
+// One generation (#2781): `rotateKeySetNow()` with the refresh-token keys
+// and no unit. Agreed before it is used, as a promotion is (#1392's review);
+// a rotation that lost is built again on the set the winner made, unless
+// that set has already moved on from the kid this one started from — then
+// nothing is rotated here (`skipped`), and the caller says nothing rotated.
+async function rotateRefreshTokenKeysNow(realmId, graceMs, why, madeKeys) {
+  log.debug("Entering rotateRefreshTokenKeysNow(). realm=" + realmId);
+  const done = await rotateKeySetNow(realmKeyId(realmId), {
+    refresh: { graceMs: graceMs, madeKeys: madeKeys }, groups: [],
+    why: why || 'a rotation of the refresh-token keys' }, null);
+  /** @type {{ from?: string, to?: string, skipped?: boolean }} */
+  const r = done.refresh || {};
+  if (r.skipped) {
+    log.debug("Leaving rotateRefreshTokenKeysNow(). Already rotated by " +
+              "the set that won.");
+    return { ok: true, skipped: true, generation: done.generation,
+             from: r.from, to: r.to };
+  }
+  log.debug("Leaving rotateRefreshTokenKeysNow(). " +
+            (done.ok ? "Rotated." : "Refused: " + done.why));
+  return { ok: done.ok, why: done.why, generation: done.generation,
+           from: r.from, to: r.to };
 }
 
 // The retired refresh-token key sets still within their grace, newest first.
@@ -6626,6 +8613,252 @@ function retiredRefreshTokenKeysFor(keySet) {
       return one.keys;
     });
   log.debug("Leaving retiredRefreshTokenKeysFor(). " + out.length + ".");
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// THE REQUEST-DECRYPTION KEYS, REPLACED ON A SCHEDULE (#2220, ASVS 5.0.0 L3;
+// key-management.md's Known gaps).
+//
+// The request object encryption keys (RFC 9101), the OpenID4VCI
+// request-encryption key and the KEM decryption keys (#82) were carried over
+// every signing rotation (`plainCopyOf()`) and never replaced, so one of them
+// leaked opened every request a client ever encrypted to it. They are now
+// replaced by `rotateEncryptionKeys()` — what the `keys.encryption-key-rotate`
+// job in `common/key_renewal.ts` calls — and the key replaced is RETIRED, as
+// a refresh-token set is (D7): kept in `generations.retiredEnc` only to
+// DECRYPT what a client encrypted to it before it read the new one, until
+// `retiredUntil`, and published nowhere. `signing.retire`'s
+// `retireExpiredGenerations()` drops it then.
+//
+// **THE NEW KEY IS PUBLISHED FIRST.** It is in `/oauth2/jwks` and the
+// credential issuer metadata from the moment of the rotation, before the key
+// it replaces stops opening anything: a client that refreshes its copy within
+// the overlap (`keys.encryptionKeyOverlapDays`) never encrypts to a key this
+// service cannot open. Only the kinds a set already holds are replaced; a
+// member a set lacks is still made lazily, as before.
+// ---------------------------------------------------------------------------
+/** The kinds of request-decryption key `rotateEncryptionKeys()` replaces. */
+const ENCRYPTION_KEY_KINDS = Object.freeze(['ro', 'vci', 'kem']);
+
+// One KEM decryption key pair for `alg`, as `kemEncryptionKeysFor()` makes
+// one: the kid from the public key's thumbprint.
+function makeKemKey(alg) {
+  log.debug("Entering makeKemKey(). " + alg);
+  const pair = stsCrypto.generateJweKemKeyPair(alg);
+  const kid = 'sts-kem-' + alg.toLowerCase().replace(/[^a-z0-9]+/g, '') +
+              '-' + stsCrypto.jwkThumbprint(
+                stsCrypto.publicJweKemJwk(pair.publicJwk), { truncate: 16 });
+  pair.publicJwk.kid = kid;
+  pair.privateJwk.kid = kid;
+  log.debug("Leaving makeKemKey(). " + kid);
+  return { alg: alg, publicJwk: pair.publicJwk, privateJwk: pair.privateJwk };
+}
+
+/**
+ * The current request-decryption keys of a set, one row per key, as the
+ * rotation and its clock read them: `{ kind, kid, keys }`.
+ *
+ * @param keySet - the key set; the ambient realm's when absent
+ * @returns the rows
+ */
+function encryptionKeysHeld(keySet) {
+  log.debug("Entering encryptionKeysHeld().");
+  const keys = keySet || stsKeysFor();
+  const out = [];
+  const ro = keys.requestObjectEncKeys;
+  if (ro && ro.rsa && ro.rsa.publicJwk) {
+    out.push({ kind: 'ro', kid: ro.rsa.publicJwk.kid, keys: ro });
+  }
+  const vci = keys.vciRequestEncKey;
+  if (vci && vci.publicJwk) {
+    out.push({ kind: 'vci', kid: vci.publicJwk.kid, keys: vci });
+  }
+  (keys.kemEncKeys || []).forEach(function (one) {
+    if (one && one.publicJwk) {
+      out.push({ kind: 'kem', kid: one.publicJwk.kid, keys: one });
+    }
+  });
+  log.debug("Leaving encryptionKeysHeld(). " + out.length + ".");
+  return out;
+}
+
+/**
+ * Replaces a realm's request-decryption keys of the kinds named, the new
+ * ones made off the event loop; each key replaced is retired, kept only to
+ * decrypt until `overlapMs` has passed.
+ *
+ * @param realmId - the realm
+ * @param kinds - a subset of `ENCRYPTION_KEY_KINDS`
+ * @param overlapMs - how long a replaced key still decrypts
+ * @param why - the reason, for the log
+ * @returns a promise of `{ ok, why, generation, rotated: [{ kind, from,
+ *   to }] }`
+ */
+async function rotateEncryptionKeys(realmId, kinds, overlapMs, why) {
+  log.debug("Entering rotateEncryptionKeys(). realm=" + realmId + " " +
+            (kinds || []).join(','));
+  const id = realmKeyId(realmId);
+  // THE KEYS IT MOVES ON FROM, read when it is asked (#2781): two rotations
+  // asked of the same keys at once replace them once — the second, behind
+  // the first on the queue, finds them already replaced and replaces
+  // nothing.
+  const fromKids = encryptionKidsOf(stsKeysFor.of(id));
+  // On the mint's queue, and the set is read inside it. A next-key mint
+  // and this rotation both replace the generation; the one that copied
+  // the set first is refused as not newer (#1392).
+  let answer;
+  try {
+    answer = await afterNextMint(id, async function () {
+      return rotateEncryptionKeysNow(id, kinds, overlapMs, why,
+                                     { attempt: 0, fromKids: fromKids });
+    });
+  } catch (e) {
+    log.debug("Caught in rotateEncryptionKeys(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving rotateEncryptionKeys(). Failed.");
+    throw e;
+  }
+  log.debug("Leaving rotateEncryptionKeys(). " + JSON.stringify(answer));
+  return answer;
+}
+
+// The request-decryption keys of a set by kind: kind -> every kid it holds.
+function encryptionKidsOf(keys) {
+  log.debug("Entering encryptionKidsOf().");
+  const out = {};
+  encryptionKeysHeld(keys).forEach(function (one) {
+    (out[one.kind] = out[one.kind] || []).push(String(one.kid));
+  });
+  log.debug("Leaving encryptionKidsOf().");
+  return out;
+}
+
+// `retry` is this function's own, when a rotation that lost is built again
+// on the set another process offered first (#1392's review): the attempt,
+// and the key each kind was moving on from at the first one. A kind whose
+// key that set has already replaced is not rotated a second time.
+async function rotateEncryptionKeysNow(realmId, kinds, overlapMs, why,
+                                       retry) {
+  log.debug("Entering rotateEncryptionKeysNow(). realm=" + realmId);
+  const id = realmKeyId(realmId);
+  const realm = realms.get(id) || realms.get(realms.DEFAULT_ID);
+  const wanted = (kinds || []).filter(function (one) {
+    return ENCRYPTION_KEY_KINDS.indexOf(one) >= 0;
+  });
+  const keys = stsKeysFor.of(id);
+  // BY KIND, EVERY KID: the KEM keys are one per algorithm, and a map of
+  // one kid per kind matched only one of them, so the others were replaced
+  // without being retired (#2781).
+  const fromKids = (retry && retry.fromKids) || encryptionKidsOf(keys);
+  const held = encryptionKeysHeld(keys).filter(function (one) {
+    return wanted.indexOf(one.kind) >= 0 &&
+           (fromKids[one.kind] || []).indexOf(one.kid) >= 0;
+  });
+  if (!held.length) {
+    log.debug("Leaving rotateEncryptionKeysNow(). Nothing held to replace.");
+    return { ok: true, rotated: [], generation: 0, why: 'none held' };
+  }
+  const bits = realms.run(realm, function () {
+    return { ro: rsaBitsFor('oauth2.requestObjectEncryptionKeyBits'),
+             vci: rsaBitsFor('oid4vci.requestEncryptionKeyBits') };
+  });
+  const overrides = {};
+  const rotated = [];
+  const has = function (kind) {
+    log.debug("Entering has().");
+    log.debug("Leaving has().");
+    return held.some(function (one) {
+      return one.kind === kind;
+    });
+  };
+  if (has('ro')) {
+    const pair = await generateRsaPairAsync(bits.ro);
+    overrides.requestObjectEncKeys = realms.run(realm, function () {
+      return makeRequestObjectEncryptionKeys(pair);
+    });
+  }
+  if (has('vci')) {
+    const pair = await generateRsaPairAsync(bits.vci);
+    overrides.vciRequestEncKey = realms.run(realm, function () {
+      return makeRequestEncryptionKey(pair);
+    });
+  }
+  if (has('kem')) {
+    overrides.kemEncKeys = (keys.kemEncKeys || []).map(function (one) {
+      return makeKemKey(one.alg);
+    });
+  }
+  const now = Date.now();
+  const until = now + Math.max(0, Number(overlapMs) || 0);
+  const retired = held.map(function (one) {
+    let to = '';
+    if (one.kind === 'ro') {
+      to = overrides.requestObjectEncKeys.rsa.publicJwk.kid;
+    } else if (one.kind === 'vci') {
+      to = overrides.vciRequestEncKey.publicJwk.kid;
+    } else {
+      to = (overrides.kemEncKeys.filter(function (fresh) {
+        return fresh.alg === one.keys.alg;
+      })[0] || { publicJwk: {} }).publicJwk.kid || '';
+    }
+    rotated.push({ kind: one.kind, from: one.kid, to: to });
+    // Read ONCE, here, on the leader: the copy below is written sealed.
+    const material = one.kind === 'ro'
+      ? { rsa: { privateKey: one.keys.rsa.privateKey,
+                 publicJwk: one.keys.rsa.publicJwk },
+          ec: { privateKey: one.keys.ec.privateKey,
+                publicJwk: one.keys.ec.publicJwk } }
+      : one.kind === 'vci'
+        ? { privateKey: one.keys.privateKey, publicJwk: one.keys.publicJwk }
+        : { alg: one.keys.alg, publicJwk: one.keys.publicJwk,
+            privateJwk: one.keys.privateJwk };
+    return { kind: one.kind, kid: one.kid, retiredAt: now,
+             retiredUntil: until, keys: material };
+  });
+  const copy = plainCopyOf(keys, overrides);
+  copy.generations.retiredEnc = (copy.generations.retiredEnc || [])
+    .concat(retired);
+  wanted.forEach(function (kind) {
+    copy.generations.rotated['enc:' + kind] = now;
+  });
+  // Agreed before it is used, as a promotion is (#1392's review).
+  const answer = await replaceGenerationAgreed(id, copy, why ||
+    'a rotation of the request-decryption keys');
+  const attempt = (retry && Number(retry.attempt)) || 0;
+  if (lostTheOffer(answer) && attempt < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving rotateEncryptionKeysNow(). Lost; asking again.");
+    return rotateEncryptionKeysNow(id, kinds, overlapMs, why, {
+      attempt: attempt + 1, fromKids: fromKids });
+  }
+  log.debug("Leaving rotateEncryptionKeysNow(). " + JSON.stringify(answer));
+  return { ok: answer.ok, why: answer.reason, generation: answer.generation,
+           rotated: answer.ok ? rotated : [] };
+}
+
+/**
+ * The retired request-decryption keys of one kind still inside their
+ * overlap, newest first — what a decrypt site tries after the current key.
+ *
+ * @param kind - 'ro', 'vci' or 'kem'
+ * @param keySet - the key set; the ambient realm's when absent
+ * @returns the keys, each in its kind's own shape
+ */
+function retiredEncryptionKeysFor(kind, keySet) {
+  log.debug("Entering retiredEncryptionKeysFor(). " + kind);
+  const keys = keySet || stsKeysFor();
+  const now = Date.now();
+  const out = ((keys.generations && keys.generations.retiredEnc) || [])
+    .filter(function (one) {
+      return one.kind === kind &&
+             !(Number(one.retiredUntil) > 0 &&
+               Number(one.retiredUntil) <= now);
+    }).sort(function (a, b) {
+      return (Number(b.retiredAt) || 0) - (Number(a.retiredAt) || 0);
+    }).map(function (one) {
+      return one.keys;
+    }).filter(Boolean);
+  log.debug("Leaving retiredEncryptionKeysFor(). " + out.length + ".");
   return out;
 }
 
@@ -6839,15 +9072,20 @@ function bbsKeyFor(keys) {
   if (held) {
     held.source = 'the keystore (another process made it)';
     keys.bbsKey = held;
+    // This set had no BBS key. A next key is owed in every mode (#1392).
     log.debug("Leaving bbsKeyFor(). Already made by this service.");
-    return Promise.resolve(keys.bbsKey);
+    return scheduleNextGenerations(realmId).then(function () {
+      return keys.bbsKey;
+    });
   }
   if (keys.bbsKeyPromise) {
     log.debug("Leaving bbsKeyFor(). One is already in flight.");
     return keys.bbsKeyPromise;
   }
   keys.bbsKeyPromise = bbs2023Suite().generateKeyPair().then(function (made) {
+    let mintedHere = false;
     if (!keys.bbsKey) {
+      mintedHere = true;
       keys.bbsKey = { secretKey: Uint8Array.from(made.secretKey),
                       publicKey: Uint8Array.from(made.publicKey),
                       source: 'generated by this process' };
@@ -6886,7 +9124,13 @@ function bbsKeyFor(keys) {
       }
     }
     keys.bbsKeyPromise = null;
-    return keys.bbsKey;
+    if (!mintedHere) {
+      return keys.bbsKey;
+    }
+    // The caller's promise waits for the next key (#1392).
+    return scheduleNextGenerations(realmId).then(function () {
+      return keys.bbsKey;
+    });
   }, function (e) {
     keys.bbsKeyPromise = null;
     throw e;
@@ -7046,7 +9290,7 @@ function parseBody(req) {
 // read under the body parser's own size limit. A body with no boundary, or a
 // part with no name, yields nothing for that part rather than a guess.
 // ---------------------------------------------------------------------------
-const MULTIPART_MAX_PARTS = 200;
+const MULTIPART_MAX_PARTS = CommonProperties.MULTIPART_MAX_PARTS;
 
 /**
  * Splits a multipart/form-data body (RFC 7578) into its parts, read off the raw
@@ -7241,6 +9485,183 @@ function oauthError(res, status, error, description) {
 // be far worse — a client that cached it would be missing the key it needs —
 // which is why the JWKS triggers the whole set rather than one at a time.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// THE PUBLISHED SET IN THE HSM, WHERE THE TOKEN OFFERS IT (#2220).
+//
+// A realm that keeps its signing keys in the HSM (`keys.signingKeyStore`
+// `pkcs11`) made its RSA and curve keys there and these eleven in software
+// until #2220. Now each of the five pure keys — ML-DSA-44, -65 and -87 and
+// SLH-DSA-SHA2-128s and -SHAKE-128s — is made in the token when it lists
+// PKCS#11 3.2's generation mechanism and CKM_ML_DSA or CKM_SLH_DSA with
+// CKF_SIGN (`Pkcs11Token.canGenerate()`), and in software only when it does
+// not. The composites stay in software, because no PKCS#11 mechanism signs
+// one — except ML-DSA-87-ES384 and ML-DSA-65-ES384 since #2637, which are
+// made in the token as TWO token keys under one reference where the realm
+// turns `keys.pkcs11CompositeKeys` on (off by default) and the token can
+// hold them (`crypto.js`, *Composite keys in the HSM*: CKM_ML_DSA with a
+// context string, which pkcs11js 2.1.7 cannot pass, so with the shipped
+// binding they are still made in software and STS-KEYS-0291 says why).
+// `hsmKeyReport()` says which went where, per key.
+//
+// The private key of a key made in the token is its REFERENCE (a string,
+// `pkcs11-key:v1:…`), which every signing door asks `isHsmKey()` of; the
+// keystore stores it as the reference (`keystore.js`'s `pqKeys`). A
+// generation the token refuses for want of the mechanism (STS-KEYS-0207) is
+// made in software, logged, as a curve key is (`curveInSoftware()`).
+// Anything else the HSM answers is thrown, as it is for every other key.
+// ---------------------------------------------------------------------------
+// The realm's token where its keys are in the HSM; null in software, or
+// where the realm's store cannot be had (the classical keys refused that
+// already, with STS-KEYS-0206, so the published set is not where it shows).
+function pqHsmFor(keys) {
+  log.debug("Entering pqHsmFor().");
+  let hsm = null;
+  try {
+    hsm = hsmSigningFor(keys.realm);
+  } catch (e) {
+    log.debug("Caught in pqHsmFor(): " + ((e && e.message) || e));
+    hsm = null;
+  }
+  log.debug("Leaving pqHsmFor(). " + (hsm ? hsm.uri : 'software'));
+  return hsm;
+}
+
+// What `pq_jose.js` makes, from a key pair made in the token: the raw
+// public key and the private key's reference.
+function pqPairFromHsm(made) {
+  log.debug("Entering pqPairFromHsm().");
+  log.debug("Leaving pqPairFromHsm().");
+  return { pub: Buffer.from(made.publicKey.raw),
+           priv: made.privateKey.ref };
+}
+
+// A COMPOSITE OF THE PUBLISHED SET IN THE HSM (#2637): only where the
+// realm asks (`keys.pkcs11CompositeKeys`, off by default) and only the two
+// algorithms an HSM can hold as two token keys. A token that cannot hold
+// one (STS-KEYS-0291) leaves the key in software, logged with the reason;
+// asked and not had is said, never silent.
+function pqCompositeInHsm(alg, hsm, realmId) {
+  log.debug("Entering pqCompositeInHsm(). " + alg);
+  if (!hsm || !stsCrypto.isHsmCompositeAlg(alg)) {
+    log.debug("Leaving pqCompositeInHsm(). Not one.");
+    return false;
+  }
+  const realm = realmForKeys(realmId);
+  const asked = realms.run(realm, function () {
+    return config.value('keys.pkcs11CompositeKeys') === true;
+  });
+  if (!asked) {
+    log.debug("Leaving pqCompositeInHsm(). Not asked.");
+    return false;
+  }
+  const problem = stsCrypto.hsmCompositeProblem(hsm.token, alg);
+  if (problem) {
+    realms.run(realm, function () {
+      compositeInSoftware(alg, problem);
+    });
+    log.debug("Leaving pqCompositeInHsm(). The token cannot.");
+    return false;
+  }
+  log.debug("Leaving pqCompositeInHsm(). In the HSM.");
+  return true;
+}
+
+// A composite asked of the HSM and made in software: the token cannot hold
+// one (STS-KEYS-0291), or a half could not be made and the other went with
+// it (STS-KEYS-0294). Anything else is thrown, as for every other key.
+function compositeInSoftware(alg, e) {
+  log.debug("Entering compositeInSoftware(). " + alg);
+  const code = errorCodes.codeOf(e);
+  if (code !== 'STS-KEYS-0291' && code !== 'STS-KEYS-0294' &&
+      code !== 'STS-KEYS-0207') {
+    throw e;
+  }
+  log.warn(errorCodes.tag(code) + 'helpers: keys.pkcs11CompositeKeys is on ' +
+           'and the "' + realms.currentId() + '" realm\'s ' + alg + ' key is ' +
+           'made in software: ' + ((e && e.message) || e));
+  log.debug("Leaving compositeInSoftware().");
+}
+
+// One key of the published set: in the token where it offers the
+// algorithm, in software otherwise. Synchronous (`pqKeysFor()`'s door).
+function pqPairFor(alg, hsm, realmId) {
+  log.debug("Entering pqPairFor(). " + alg);
+  if (pqCompositeInHsm(alg, hsm, realmId)) {
+    try {
+      const made = realms.run(realmForKeys(realmId), function () {
+        return stsCrypto.generatePkcs11CompositeKeyPair(hsm.token, hsm.uri,
+          alg, hsmLabel(alg.toLowerCase()));
+      });
+      log.debug("Leaving pqPairFor(). A composite in the HSM.");
+      return pqPairFromHsm(made);
+    } catch (e) {
+      log.debug("Caught in pqPairFor(): " + ((e && e.message) || e));
+      realms.run(realmForKeys(realmId), function () {
+        compositeInSoftware(alg, e);
+      });
+    }
+    log.debug("Leaving pqPairFor(). The composite in software.");
+    return stsCrypto.generatePqJoseKey(alg);
+  }
+  const spec = { kty: 'AKP', alg: alg };
+  if (hsm && hsm.token.canGenerate(spec)) {
+    try {
+      const made = realms.run(realmForKeys(realmId), function () {
+        return stsCrypto.generatePkcs11KeyPair(hsm.token, hsm.uri, spec,
+                                               hsmLabel(alg.toLowerCase()));
+      });
+      log.debug("Leaving pqPairFor(). In the HSM.");
+      return pqPairFromHsm(made);
+    } catch (e) {
+      log.debug("Caught in pqPairFor(): " + ((e && e.message) || e));
+      realms.run(realmForKeys(realmId), function () {
+        curveInSoftware({ alg: alg }, e);
+      });
+    }
+  }
+  log.debug("Leaving pqPairFor(). Software.");
+  return stsCrypto.generatePqJoseKey(alg);
+}
+
+// The same off the event loop: the token's async generation, or the
+// child processes `pq_jose.js` makes the rest in.
+function pqPairForAsync(alg, hsm, realmId) {
+  log.debug("Entering pqPairForAsync(). " + alg);
+  if (pqCompositeInHsm(alg, hsm, realmId)) {
+    const label = realms.run(realmForKeys(realmId), function () {
+      return hsmLabel(alg.toLowerCase());
+    });
+    log.debug("Leaving pqPairForAsync(). A composite in the HSM.");
+    return stsCrypto.generatePkcs11CompositeKeyPairAsync(hsm.token, hsm.uri,
+                                                         alg, label)
+      .then(pqPairFromHsm, function (e) {
+        log.debug("Caught in pqPairForAsync(): " + ((e && e.message) || e));
+        realms.run(realmForKeys(realmId), function () {
+          compositeInSoftware(alg, e);
+        });
+        return stsCrypto.generatePqJoseKeyAsync(alg);
+      });
+  }
+  const spec = { kty: 'AKP', alg: alg };
+  if (hsm && hsm.token.canGenerate(spec)) {
+    const label = realms.run(realmForKeys(realmId), function () {
+      return hsmLabel(alg.toLowerCase());
+    });
+    log.debug("Leaving pqPairForAsync(). In the HSM.");
+    return stsCrypto.generatePkcs11KeyPairAsync(hsm.token, hsm.uri, spec,
+                                                label)
+      .then(pqPairFromHsm, function (e) {
+        log.debug("Caught in pqPairForAsync(): " + ((e && e.message) || e));
+        realms.run(realmForKeys(realmId), function () {
+          curveInSoftware({ alg: alg }, e);
+        });
+        return stsCrypto.generatePqJoseKeyAsync(alg);
+      });
+  }
+  log.debug("Leaving pqPairForAsync(). Software.");
+  return stsCrypto.generatePqJoseKeyAsync(alg);
+}
+
 function pqKeysFor(keys) {
   log.debug("Entering pqKeysFor().");
   if (keys.pqKeys) {
@@ -7248,8 +9669,9 @@ function pqKeysFor(keys) {
   } else {
     pqKeysCount.miss();
     const started = Date.now();
-    keys.pqKeys = pqJose.PQ_ALGS.map(function (alg) {
-      return pqKeyFrom(alg, pqJose.generate(alg));
+    const hsm = pqHsmFor(keys);
+    keys.pqKeys = stsCrypto.PQ_JOSE_ALGS.map(function (alg) {
+      return pqKeyFrom(alg, pqPairFor(alg, hsm, keys.realm));
     });
     log.info('The post-quantum signing keys were generated for the "' +
              keys.realm + '" realm: ' + keys.pqKeys.length + ' key(s) in ' +
@@ -7257,6 +9679,9 @@ function pqKeysFor(keys) {
     // And issued from this realm's JOSE Issuing CA, as every other key it
     // signs with is. Not awaited: this is a synchronous caller.
     certifyPqLater(keys.realm, keys.pqKeys);
+    // A next key for each algorithm just made, in every mode (#1392). The
+    // set's earlier units already have one; this mint skips those.
+    scheduleNextGenerations(keys.realm);
   }
   log.debug("Leaving pqKeysFor(). " + keys.pqKeys.length + " key(s).");
   return keys.pqKeys;
@@ -7348,8 +9773,9 @@ function pqKeysForAsync(keys) {
     pqKeysCount.hit();
   } else {
     pqKeysCount.miss();
-    generation = Promise.all(pqJose.PQ_ALGS.map(function (alg) {
-      return pqJose.generateAsync(alg).then(function (pair) {
+    const hsm = pqHsmFor(keys);
+    generation = Promise.all(stsCrypto.PQ_JOSE_ALGS.map(function (alg) {
+      return pqPairForAsync(alg, hsm, keys.realm).then(function (pair) {
         return pqKeyFrom(alg, pair);
       });
     }));
@@ -7433,6 +9859,18 @@ function pqKeysForAsync(keys) {
                'service went on answering throughout.' +
                (target !== keys ? ' The set that asked for them had been ' +
                 'replaced meanwhile; they are on the one held now.' : ''));
+      // The caller's promise waits for the next keys, so a JWKS fetched
+      // from this generation publishes current and next together (#1392).
+      // A process that lost the race adopts the winner's keys, which
+      // already carry theirs.
+      if (took !== false) {
+        if (!keys.pqKeys) {
+          keys.pqKeys = target.pqKeys;
+        }
+        return scheduleNextGenerations(keys.realm).then(function () {
+          return target.pqKeys;
+        });
+      }
     }
     // The set that asked answers with the realm's keys too, so a caller
     // still holding it cannot publish a different post-quantum half.
@@ -7549,7 +9987,7 @@ function pqGroupMember(groupId, slot, alg, pairedSlot, raw) {
   return {
     group: groupId, slot: signerGroups.slotOf(groupId, slot), alg: alg,
     kind: 'pq', pairedSlot: pairedSlot, privateKey: raw.priv,
-    publicJwk: pqJose.akpPublicJwk(alg, raw.pub, kid)
+    publicJwk: stsCrypto.akpPublicJwk(alg, raw.pub, kid)
   };
 }
 
@@ -7574,16 +10012,18 @@ function makeSignerGroupsAsync() {
             return classicalGroupMember(grp.id, pair, made);
           }));
       } else {
-        jobs.push(pqJose.generateAsync(pair.slot).then(function (raw) {
-          return pqGroupMember(grp.id, pair.slot, pair.slot, null, raw);
-        }));
+        jobs.push(stsCrypto.generatePqJoseKeyAsync(pair.slot)
+          .then(function (raw) {
+            return pqGroupMember(grp.id, pair.slot, pair.slot, null, raw);
+          }));
       }
       if (pair.pq) {
         const pq = pair.pq;
-        jobs.push(pqJose.generateAsync(pq.alg).then(function (raw) {
-          return pqGroupMember(grp.id, pq.slot, pq.alg,
-                               signerGroups.slotOf(grp.id, pair.slot), raw);
-        }));
+        jobs.push(stsCrypto.generatePqJoseKeyAsync(pq.alg)
+          .then(function (raw) {
+            return pqGroupMember(grp.id, pq.slot, pq.alg,
+                                 signerGroups.slotOf(grp.id, pair.slot), raw);
+          }));
       }
     });
   });
@@ -7653,8 +10093,8 @@ function certifySignerGroupsLater(realmId, members) {
 // without them, makes them here, as before.
 // ---------------------------------------------------------------------------
 const SIGNER_GROUPS_MINT_SCOPE = 'keys.signer-groups-mint';
-const SIGNER_GROUPS_WAIT_MS = 15000;
-const SIGNER_GROUPS_POLL_MS = 100;
+const SIGNER_GROUPS_WAIT_MS = CommonProperties.SIGNER_GROUPS_WAIT_MS;
+const SIGNER_GROUPS_POLL_MS = CommonProperties.SIGNER_GROUPS_POLL_MS;
 
 /**
  * Makes a key set's signer groups, or waits for another process's.
@@ -7699,6 +10139,47 @@ async function mintOrAwaitSignerGroups(keys) {
   return made;
 }
 
+// Puts groups on the set the realm holds NOW. A mint already in flight
+// adopts that set out from under the caller, so assigning onto the object
+// this call started from leaves the live set without groups (#1392).
+// Never calls `afterNextMint` or `scheduleNextGenerations`: the caller is
+// already inside the mint queue, and scheduling from here would wait on
+// itself.
+function installSignerGroups(keys, made, started) {
+  log.debug("Entering installSignerGroups().");
+  const id = realmKeyId(keys.realm);
+  let live = keys;
+  try {
+    live = stsKeysFor.of(id);
+  } catch (e) {
+    log.debug("Caught in installSignerGroups(): " +
+              ((e && e.message) || e));
+    live = keys;
+  }
+  if (!(live.signerGroups || []).length) {
+    live.signerGroups = made;
+  }
+  if (live !== keys) {
+    keys.signerGroups = live.signerGroups;
+  }
+  // Shared, written down and certified under the rules
+  // pqKeysForAsync() gives at length, and only by the winner.
+  // JOINED to the held set rather than published as this process's
+  // whole view of it — see keystore.joinSignerGroups() for the failure
+  // that made the difference.
+  const took = keystore.joinSignerGroups(id, live);
+  if (took !== false) {
+    certifySignerGroupsLater(keys.realm, made);
+    log.info('The signer-group keys were generated for the "' +
+             keys.realm + '" realm: ' + made.length + ' key(s) in ' +
+             signerGroups.GROUPS.length + ' group(s), in ' +
+             (Date.now() - started) + 'ms (keys.signerModel=' +
+             signerGroups.HYBRID_MODEL + ').');
+  }
+  log.debug("Leaving installSignerGroups(). took=" + took);
+  return took;
+}
+
 /**
  * Returns a key set's signer-group keys, making them on libuv's thread pool
  * where they do not exist yet; concurrent callers share one generation.
@@ -7723,27 +10204,35 @@ function signerGroupsForAsync(keys) {
       // Another node or worker minted them, and they are held now.
       return keys.signerGroups;
     }
-    if (!(keys.signerGroups || []).length) {
+    if ((keys.signerGroups || []).length) {
+      return keys.signerGroups;
+    }
+    // A set with no realm is not filed under `default`: that id is a
+    // realm, and this object is not its key set (#1392).
+    if (keys.realm === undefined) {
       keys.signerGroups = made;
-      // Shared, written down and certified under the rules
-      // pqKeysForAsync() gives at length, and only by the winner.
-      // JOINED to the held set rather than published as this process's
-      // whole view of it — see keystore.joinSignerGroups() for the failure
-      // that made the difference.
-      let took;
-      if (keys.realm !== undefined) {
-        took = keystore.joinSignerGroups(keys.realm, keys);
-      }
-      if (took !== false) {
-        certifySignerGroupsLater(keys.realm, made);
-      }
+      certifySignerGroupsLater(keys.realm, made);
       log.info('The signer-group keys were generated for the "' +
                keys.realm + '" realm: ' + made.length + ' key(s) in ' +
                signerGroups.GROUPS.length + ' group(s), in ' +
                (Date.now() - started) + 'ms (keys.signerModel=' +
                signerGroups.HYBRID_MODEL + ').');
+      return keys.signerGroups;
     }
-    return keys.signerGroups;
+    const id = realmKeyId(keys.realm);
+    // After any mint already replacing this realm's set. The next mint
+    // of the new units is scheduled once this join has returned, never
+    // from inside it: that call would wait on itself (#1392).
+    return afterNextMint(id, function () {
+      return installSignerGroups(keys, made, started);
+    }).then(function (took) {
+      if (took === false) {
+        return keys.signerGroups;
+      }
+      return scheduleNextGenerations(id).then(function () {
+        return keys.signerGroups;
+      });
+    });
   }).catch(function (err) {
     keys.signerGroupsPromise = null;
     throw err;
@@ -8050,6 +10539,23 @@ function certificateSignerFor(alg, kid) {
         return pinnedSpki;
       }
     };
+  } else if (credentialSigner.isCredentialKid(kid)) {
+    // A CREDENTIAL SIGNER (#1880): its certificate is its own slot's,
+    // `vc-issuer:<key family>`, and its subjectPublicKeyInfo is this key.
+    const own = credentialSigner.membersOf(keys).filter(function (one) {
+      return one.publicJwk && one.publicJwk.kid === kid;
+    })[0];
+    if (own) {
+      signer = {
+        realm: keys.realm, slot: credentialSigner.pkiSlotOf(own.slot),
+        kid: kid,
+        spkiPem: function () {
+          log.debug("Entering spkiPem().");
+          log.debug("Leaving spkiPem(). A credential signer.");
+          return credentialSigner.spkiPemOf(own);
+        }
+      };
+    }
   } else if (kid === keys.kid) {
     signer = {
       realm: keys.realm, slot: 'RS256', kid: kid,
@@ -8123,7 +10629,7 @@ function certificateSignerFor(alg, kid) {
 // section 3.5 finds an issuer's key by `x5c`, and a wallet that verifies a
 // stored credential offline has no other way (`sts_eudi_wallet_portal`).
 // ---------------------------------------------------------------------------
-const CERTIFICATE_WAIT_MS = 5000;
+const CERTIFICATE_WAIT_MS = CommonProperties.CERTIFICATE_WAIT_MS;
 const warnedUncertified = new Set();
 
 function withinCertificateWait(promise) {
@@ -8258,6 +10764,9 @@ function publicJwkOfKid(kid) {
     .concat(standbyOf(keys)).concat(groupMembersOf(keys))
     .concat(kid && String(kid).indexOf('sts-pinned-') === 0
       ? pinnedSignersOf(keys) : [])
+    // A credential signer (#1880), asked only for a kid that names one.
+    .concat(credentialSigner.isCredentialKid(kid)
+      ? credentialSigner.membersOf(keys) : [])
     .filter(function (one) {
       return one && one.publicJwk && one.publicJwk.kid === kid;
     })[0];
@@ -8519,6 +11028,58 @@ function signJwtAs(payload, alg, secret, opts) {
 }
 
 // ---------------------------------------------------------------------------
+// `signJwtAs()` AND `signJwt()` OFF THE EVENT LOOP FOR A KEY IN THE HSM
+// (#1955 P8 follow-up, 2026-11-23; rcbj: "I do not want this activity to
+// block the main event loop"). The same refusals, the same key, the same
+// header and the same recording, in the same order; the signature is
+// `stsCrypto.signJwsOffLoop()`'s, which for a software key IS `signJws()` —
+// so a caller moved here from the synchronous door signs the same bytes —
+// and for a realm key in the HSM is C_SignAsync. Every service caller of the
+// synchronous two with a realm key is on these (the list is
+// `common/CLAUDE.md`'s, *Keys in a hardware security module*). They are not
+// `signJwtAsync()` / `signJwtAsAsync()`, which sign a software RSA or curve
+// key on libuv: a different road their own callers chose.
+// ---------------------------------------------------------------------------
+/**
+ * `signJwtAs()`, with an HSM key's signature made off the event loop.
+ *
+ * @param payload - the claims
+ * @param alg - the JWS algorithm
+ * @param secret - the client secret, for HS*
+ * @param opts - as `signJwtAs()`
+ * @returns a promise of the compact JWS
+ */
+function signJwtAsOffLoop(payload, alg, secret, opts) {
+  log.debug("Entering signJwtAsOffLoop(). alg=" + alg);
+  const options = opts || {};
+  const spec = stsCrypto.JWS_ALGS[alg];
+  let signer;
+  try {
+    const refused = signatureRefusal(alg, options);
+    if (refused || (spec && spec.family === 'hmac')) {
+      // A refusal, or an HMAC signature, which no HSM key makes: the
+      // synchronous door's own answer.
+      // certificate-header: none — `opts` is the caller's, use case and
+      // all, handed on whole.
+      const own = signJwtAs(payload, alg, secret, opts);
+      log.debug("Leaving signJwtAsOffLoop(). signJwtAs().");
+      return Promise.resolve(own);
+    }
+    signer = signingKeyFor(alg, options.certificateHeader);
+  } catch (e) {
+    log.debug("Caught in signJwtAsOffLoop(): " + ((e && e.message) || e));
+    log.debug("Leaving signJwtAsOffLoop(). Refused.");
+    return Promise.reject(e);
+  }
+  log.debug("Leaving signJwtAsOffLoop(). " + alg + ".");
+  return stsCrypto.signJwsOffLoop(payload, signer.key,
+    { algorithm: alg, keyid: publishedKidFor(signer.kid),
+      header: withCertificateHeader(options.header,
+                                    options.certificateHeader, alg,
+                                    signer.kid) });
+}
+
+// ---------------------------------------------------------------------------
 // THE SAME SIGNATURE, OFF THIS PROCESS'S THREAD, and the two call sites that
 // use it are the two a CLIENT can point at a post-quantum algorithm: the ID
 // Token (`id_token_signed_response_alg`) and the signed UserInfo response
@@ -8618,13 +11179,55 @@ function signJwtAsAsync(payload, alg, secret, opts) {
  */
 function signJwt(payload, context, opts) {
   log.debug("Entering signJwt(). typ=" + (payload.typ || '(none)'));
+  const plan = signJwtPlan(payload, opts);
+  // certificate-header: none — the header is the plan's, which
+  // signJwtPlan() built from the caller's own certificateHeader.
+  const signed = stsCrypto.signJws(payload, plan.key, plan.options);
+  signJwtRecorded(payload, context, signed);
+  log.debug("Leaving signJwt().");
+  return signed;
+}
+
+/**
+ * `signJwt()`, with an HSM key's signature made off the event loop
+ * (`signJwtAsOffLoop()`'s note): the same plan and the same recording.
+ *
+ * @param payload - the claims
+ * @param context - as `signJwt()`'s, for the token registry
+ * @param opts - as `signJwt()`'s
+ * @returns a promise of the compact JWS
+ */
+function signJwtOffLoop(payload, context, opts) {
+  log.debug("Entering signJwtOffLoop(). typ=" + (payload.typ || '(none)'));
+  let plan;
+  try {
+    plan = signJwtPlan(payload, opts);
+  } catch (e) {
+    log.debug("Caught in signJwtOffLoop(): " + ((e && e.message) || e));
+    log.debug("Leaving signJwtOffLoop(). Refused.");
+    return Promise.reject(e);
+  }
+  log.debug("Leaving signJwtOffLoop().");
+  // certificate-header: none — the header is the plan's, which
+  // signJwtPlan() built from the caller's own certificateHeader.
+  return stsCrypto.signJwsOffLoop(payload, plan.key, plan.options)
+    .then(function (signed) {
+      signJwtRecorded(payload, context, signed);
+      return signed;
+    });
+}
+
+// `signJwt()` up to the signature: the refusal, the signer, the header, and
+// the artifact logged before signing. Throws what `signJwt()` threw.
+function signJwtPlan(payload, opts) {
+  log.debug("Entering signJwtPlan().");
   const alg = String((opts && opts.algorithm) ||
                      signaturePolicy.defaultJoseAlg());
   // Held to the same answer as signJwtAs() since #1368: a signature this realm
   // publishes no key for helps nobody.
   const refused = signatureRefusal(alg, opts);
   if (refused) {
-    log.debug("Leaving signJwt(). Refused by the policy.");
+    log.debug("Leaving signJwtPlan(). Refused by the policy.");
     throw refused;
   }
   // The use case's signer-group key where the realm is in that model (#68),
@@ -8646,9 +11249,16 @@ function signJwt(payload, context, opts) {
               { header: Object.assign({ alg: alg, kid: kid },
                                       certificateHeaderMembers || {}),
                 payload: payload });
-  const signed = stsCrypto.signJws(payload, signer.key,
-                                   { algorithm: alg, keyid: kid,
-                                     header: certificateHeaderMembers });
+  log.debug("Leaving signJwtPlan().");
+  return { key: signer.key,
+           options: { algorithm: alg, keyid: kid,
+                      header: certificateHeaderMembers } };
+}
+
+// `signJwt()` after the signature: the artifact logged, and the token
+// handed to the recorder.
+function signJwtRecorded(payload, context, signed) {
+  log.debug("Entering signJwtRecorded().");
   logArtifact('OAuth token (' + (payload.typ || 'unknown') + ')', 'after ' +
       'signing', signed);
   // Every token this service issues passes through here, which is what makes
@@ -8664,8 +11274,7 @@ function signJwt(payload, context, opts) {
                 'unaffected: ' + e.message);
     }
   }
-  log.debug("Leaving signJwt().");
-  return signed;
+  log.debug("Leaving signJwtRecorded().");
 }
 
 // ---------------------------------------------------------------------------
@@ -9030,6 +11639,86 @@ function urlOf(req, path) {
                    : pinnedBaseUrl(app) + realms.currentPrefix();
   log.debug("Leaving urlOf().");
   return base + String(path || '');
+}
+
+/**
+ * The absolute URL of a fixed path on the pinned public issuer (#1342).
+ * `Host`, `X-Forwarded-Host`, a request parameter and any URL stored on a
+ * handoff row are not inputs. The pin is the `publicBaseUrl` of the
+ * listener the path's application is advertised on (#2478), else
+ * `global.publicBaseUrl`, else `oauth2.issuer`. Empty when none is a URL,
+ * so a caller fails closed rather than building a Location from the
+ * request.
+ *
+ * @param path - a root-relative path, a query included when there is one,
+ *   without the realm prefix
+ * @param fragment - a server-minted fragment without the leading '#', or ''
+ * @returns the URL, the realm prefix included, or '' when nothing is pinned
+ */
+function pinnedPublicUrl(path, fragment) {
+  log.debug("Entering pinnedPublicUrl().");
+  // THE LISTENER THE PATH'S APPLICATION IS ADVERTISED ON FIRST (#2478), as
+  // `pinnedBaseUrl()` has it for every other URL this service builds
+  // (#472): a sign-in screen moved to a custom listener is answered THERE,
+  // so a redirect to the main port's pin would land the browser on a name
+  // whose cookie is not the screen's. A listener's `publicBaseUrl` is an
+  // operator's setting, not a request's, so it is a pin like the other
+  // two; one that is not a URL is passed over rather than trusted.
+  const pathOnly = String(path || '/').split(/[?#]/)[0] || '/';
+  const found = hostedApplications.classify(pathOnly);
+  let listenerBase = '';
+  try {
+    listenerBase = String(listenerMap.advertisedBase(
+      found === hostedApplications.EVERYWHERE ? null : found) || '').trim();
+  } catch (e) {
+    // A map that cannot be read is no listener; the global pins follow.
+    log.debug("Caught in pinnedPublicUrl(): " + ((e && e.message) || e));
+    listenerBase = '';
+  }
+  let origin = '';
+  if (listenerBase) {
+    try {
+      origin = new URL(listenerBase).origin;
+    } catch (e) {
+      log.debug("Caught in pinnedPublicUrl(): " + ((e && e.message) || e));
+      origin = '';
+    }
+    if (origin === 'null') {
+      origin = '';
+    }
+  }
+  const pub = origin ? '' : String(config.value('global.publicBaseUrl') ||
+                                   '').trim().replace(/\/+$/, '');
+  if (pub) {
+    try {
+      origin = new URL(pub).origin;
+    } catch (e) {
+      // A pin that is not a URL is not a Location. The write rule refuses
+      // storing the mutual-TLS base beside one; a value already in force
+      // still must not be replaced by the request's Host.
+      log.debug("Caught in pinnedPublicUrl(): " + ((e && e.message) || e));
+      origin = '';
+    }
+  }
+  if (!origin) {
+    const issuer = String(config.value('oauth2.issuer') || '').trim();
+    if (issuer) {
+      try {
+        origin = new URL(issuer).origin;
+      } catch (e) {
+        log.debug("Caught in pinnedPublicUrl(): " +
+                  ((e && e.message) || e));
+        origin = '';
+      }
+    }
+  }
+  if (!origin) {
+    log.debug("Leaving pinnedPublicUrl(). Nothing pinned.");
+    return '';
+  }
+  const frag = fragment ? '#' + String(fragment) : '';
+  log.debug("Leaving pinnedPublicUrl().");
+  return origin + realms.currentPrefix() + String(path || '') + frag;
 }
 
 // ---------------------------------------------------------------------------
@@ -9458,18 +12147,30 @@ module.exports = {
   pinnedJoseSigner: pinnedJoseSigner,
   joseSlotForAlg: joseSlotForAlg,
   standbyOf: standbyOf,
+  realmKeyId: realmKeyId,
   ownRsaCertificates: ownRsaCertificates,
+  ownCandidatesFor: ownCandidatesFor,
   verifyOwnJws: verifyOwnJws,
   verifyOwnCompactJws: verifyOwnCompactJws,
   verifyOwnXml: verifyOwnXml,
+  holdsSigningKey: holdsSigningKey,
   ownRsaDecryptionKeys: ownRsaDecryptionKeys,
   decryptOwnElement: decryptOwnElement,
+  keysInHsm: keysInHsm,
+  decryptOwnElementOffLoop: decryptOwnElementOffLoop,
   allVerificationKeys: allVerificationKeys,
   allVerificationKeysAsync: allVerificationKeysAsync,
   xmlKeyFor: xmlKeyFor,
   ensureNextGenerations: ensureNextGenerations,
+  replaceNextGenerations: replaceNextGenerations,
+  dropNextGenerations: dropNextGenerations,
+  // A realm's signing keys in the HSM (#1955 P8): which are, and which not.
+  hsmKeyReport: hsmKeyReport,
   promoteGenerations: promoteGenerations,
+  // One rotation, one generation (#2781).
+  rotateKeySet: rotateKeySet,
   retireExpiredGenerations: retireExpiredGenerations,
+  endRetiredGrace: endRetiredGrace,
   keySetIfMade: keySetIfMade,
   signingKeyFor: signingKeyFor,
   signingKeyForAsync: signingKeyForAsync,
@@ -9477,6 +12178,7 @@ module.exports = {
   allSigningKeysAsync: allSigningKeysAsync,
   curveSigningKeys: curveSigningKeys,
   signJwtAs: signJwtAs,
+  signJwtAsOffLoop: signJwtAsOffLoop,
   signJwtAsAsync: signJwtAsAsync,
   certificateHeaderFor: certificateHeaderFor,
   certificateHeaderForAsync: certificateHeaderForAsync,
@@ -9488,7 +12190,12 @@ module.exports = {
   groupSignerFor: groupSignerFor,
   groupJwkEntries: groupJwkEntries,
   groupPublishedJwks: groupPublishedJwks,
+  credentialSignerForAsync: credentialSignerForAsync,
+  credentialPublishedJwks: credentialPublishedJwks,
+  credentialVerificationKeys: credentialVerificationKeys,
   xmlSignatureChoice: xmlSignatureChoice,
+  xmlCompositeKeyFor: xmlCompositeKeyFor,
+  certifyXmlCompositeKey: certifyXmlCompositeKey,
   ownXmlSigningCertificates: ownXmlSigningCertificates,
   ownXmlEncryptionCertificates: ownXmlEncryptionCertificates,
   // For tests/signer_groups.js (#68): a token's header, and the public JWK
@@ -9497,6 +12204,7 @@ module.exports = {
   publicJwkOfKid: publicJwkOfKid,
   prepareKeySet: prepareKeySet,
   prepareKeySets: prepareKeySets,
+  runInPreparedRealm: runInPreparedRealm,
   log: log,
   logArtifact: logArtifact,
   headersOf: headersOf,
@@ -9514,6 +12222,7 @@ module.exports = {
   pinnedBaseUrl: pinnedBaseUrl,
   applicationOf: applicationOf,
   urlOf: urlOf,
+  pinnedPublicUrl: pinnedPublicUrl,
   rebaseTo: rebaseTo,
   // The sign-on session's cookie Domain (#472, `authn.cookieDomain`), as a
   // Set-Cookie attribute: `common/listener_map.js`'s.
@@ -9544,6 +12253,7 @@ module.exports = {
   oauthError: oauthError,
   vciError: vciError,
   signJwt: signJwt,
+  signJwtOffLoop: signJwtOffLoop,
   signJwtAsync: signJwtAsync,
   ownPublicJwkFor: ownPublicJwkFor,
   ownPublicJwkForAsync: ownPublicJwkForAsync,
@@ -9558,6 +12268,7 @@ module.exports = {
   warmPeopleAsync: warmPeopleAsync,
   namesForSubjects: namesForSubjects,
   namesForSubjectsAsync: namesForSubjectsAsync,
+  namesFellBack: namesFellBack,
   subjectsForNamesAsync: subjectsForNamesAsync,
   LEGACY_SUBJECT_PREFIX: LEGACY_SUBJECT_PREFIX,
   hasScope: hasScope,
@@ -9577,6 +12288,13 @@ module.exports = {
   refreshTokenKeysFor: refreshTokenKeysFor,
   rotateRefreshTokenKeys: rotateRefreshTokenKeys,
   retiredRefreshTokenKeysFor: retiredRefreshTokenKeysFor,
+  // The request-decryption keys on a schedule (#2220).
+  ENCRYPTION_KEY_KINDS: ENCRYPTION_KEY_KINDS,
+  encryptionKeysHeld: encryptionKeysHeld,
+  rotateEncryptionKeys: rotateEncryptionKeys,
+  retiredEncryptionKeysFor: retiredEncryptionKeysFor,
+  // The curve keys' table, for the credential signers' rotation (#2220).
+  CURVE_KEY_SPECS: CURVE_KEY_SPECS,
   requestObjectKeysFor: requestObjectKeysFor,
   kemEncryptionKeysFor: kemEncryptionKeysFor,
   kemDecryptionKeyFor: kemDecryptionKeyFor,
@@ -9597,6 +12315,10 @@ module.exports = {
   kidOf: kidOf,
   groupKidOf: groupKidOf,
   pqKeyFrom: pqKeyFrom,
+  // One key of the published post-quantum set, in the token where it offers
+  // the algorithm (#2220) — for the test that plays a token.
+  pqPairFor: pqPairFor,
+  pqPairForAsync: pqPairForAsync,
   curveKeyFrom: curveKeyFrom,
   listedSigningAlgs: listedSigningAlgs,
   withoutUnlistedSigningAlgs: withoutUnlistedSigningAlgs,
@@ -9607,6 +12329,8 @@ module.exports = {
   browserDeviceKeysFor: browserDeviceKeysFor,
   vcApiKeysFor: vcApiKeysFor,
   vcApiKeyFor: vcApiKeyFor,
+  vcApiCompositeKeyFor: vcApiCompositeKeyFor,
+  VC_API_COMPOSITES: VC_API_COMPOSITES,
   browserDeviceSigner: browserDeviceSigner,
   browserDeviceVerifiers: browserDeviceVerifiers,
   makeRefreshTokenEncryptionKeys: makeRefreshTokenEncryptionKeys,

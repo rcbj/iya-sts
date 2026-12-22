@@ -39,6 +39,14 @@
 //      carries its report.
 //   F. A KEY ROW WHOSE WRITE FAILED fails the commit a response waits for,
 //      and is written again by the retry with what it held.
+//   G. AND ONE OF A REALM THAT HAS SINCE BEEN REMOVED is dropped with it
+//      rather than retried (2026-11-18); its key set published afterwards
+//      is not adopted, and its data-key row read back is not either; and
+//      the data keys of a realm this process never defined are not
+//      reported, and are dropped once their row is gone (run #569); its
+//      signing-key set is kept for its arrival and never written back,
+//      and goes once its row, or its realm in the store's list, is gone,
+//      with every per-realm store's partition of it (#1938).
 //
 // IN A CHILD PROCESS, for `cluster_barrier_throughput.js`'s reason: the store
 // modules are one per process, and this file installs stubs on them.
@@ -54,6 +62,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'answer_after_commit',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const CHILD_FLAG = 'STS_ANSWER_AFTER_COMMIT_CHILD';
 
@@ -283,6 +292,206 @@ async function keyRows(t, dir) {
             'F: the retry writes the row it failed with, and nothing is left ' +
             'waiting', JSON.stringify({ rows: store.rows.size,
                                         failing: keystore.failing() }));
+
+    // G (2026-11-18): A REMOVED REALM'S FAILED KEY ROW IS DROPPED, NOT
+    // RETRIED. The removal destroys the realm's data keys, so its row can
+    // never be written again; kept, it failed every commit a writing request
+    // waited for — on a product node every write answered 503
+    // (STS-STORE-0066) for minutes after a batch of realms was removed.
+    t.log.info('=== G. a removed realm\'s failed key row is dropped ===');
+    const realms = require('../common/realms');
+    store.fail = true;
+    realms.create({ id: 'aac-gone', name: 'aac-gone' });
+    realms.run(realms.get('aac-gone'), function () {
+      return helpers.stsKeysFor();
+    });
+    await keystore.settleAll();
+    const failingBefore = keystore.failing();
+    realms.remove('aac-gone');
+    const afterRemoval = await persistence.commitThrough();
+    const stillFailed = (afterRemoval || []).filter(function (one) {
+      return one && one.error;
+    });
+    t.check(failingBefore === true && keystore.failing() === false &&
+            stillFailed.length === 0,
+            'G: a removed realm\'s failed key row is dropped with the realm, ' +
+            'and the next commit does not wait for it',
+            JSON.stringify({ failingBefore: failingBefore,
+                             failing: keystore.failing(),
+                             answers: afterRemoval }));
+    // G2: and a key set of that realm published by another process after
+    // the removal — a rotation that finished after the purge — is not
+    // adopted, so nothing is held or written for it again.
+    t.check(keystore.adoptShared('aac-gone', { certB64: 'x' }) === false &&
+            keystore.failing() === false && !keystore.pendingWrites(),
+            'G: a key set of the removed realm published afterwards is not ' +
+            'adopted, held or written', JSON.stringify({
+              failing: keystore.failing(),
+              pending: keystore.pendingWrites() }));
+    store.fail = false;
+
+    // G3 (run #493): a removed realm's data-key row still in the store —
+    // the purge deletes it after the removal has answered — is not adopted
+    // back by a re-read of the data-key rows, so the encryption report does
+    // not list keys nothing uses and no count will reach.
+    realms.create({ id: 'aac-gone2', name: 'aac-gone2' });
+    realms.run(realms.get('aac-gone2'), function () {
+      return helpers.stsKeysFor();
+    });
+    await keystore.settleAll();
+    const dekRows = Array.from(store.rows.keys()).filter(function (key) {
+      return /^dek:[^:]+:aac-gone2$/.test(key);
+    });
+    realms.remove('aac-gone2');
+    store.loadDekRows = function () {
+      log.debug("Entering loadDekRows().");
+      log.debug("Leaving loadDekRows().");
+      return Promise.resolve(dekRows.map(function (key) {
+        return { realm: key, material: store.rows.get(key) };
+      }));
+    };
+    await keystore.refreshDekRows({ fresh: true });
+    delete store.loadDekRows;
+    const listed = keystore.dataKeys().filter(function (d) {
+      return d.realm === 'aac-gone2';
+    });
+    t.check(dekRows.length === 1 && listed.length === 0,
+            'G: a removed realm\'s data-key row read back from the store is ' +
+            'not adopted, and the report lists none of its keys',
+            JSON.stringify({ rows: dekRows, listed: listed.length }));
+
+    // G4 (run #569): the data keys of a realm this process never defined —
+    // created and removed elsewhere between two of its realm loads, so it
+    // never ran the purge — are not reported, and are dropped once their
+    // row is gone from the store; a realm that has not arrived yet, whose
+    // row is still there, keeps its keys for when it does.
+    keystore.ensureDek('directory', 'service', { realm: 'aac-early' });
+    keystore.ensureDek('directory', 'service', { realm: 'aac-never' });
+    await keystore.settleAll();
+    const idsOf = function (realmId) {
+      log.debug("Entering idsOf().");
+      const text = store.rows.get('dek:service:' + realmId);
+      log.debug("Leaving idsOf().");
+      return text ? JSON.parse(text).deks.map(function (d) {
+        return d.id;
+      }) : [];
+    };
+    const earlyIds = idsOf('aac-early');
+    const neverIds = idsOf('aac-never');
+    const hidden = keystore.dataKeys().filter(function (d) {
+      return d.realm === 'aac-early' || d.realm === 'aac-never';
+    });
+    store.loadDekRows = function () {
+      log.debug("Entering loadDekRows().");
+      log.debug("Leaving loadDekRows().");
+      return Promise.resolve([{ realm: 'dek:service:aac-early',
+                                material: store.rows.get(
+                                  'dek:service:aac-early') }]);
+    };
+    await keystore.refreshDekRows({ fresh: true });
+    delete store.loadDekRows;
+    realms.create({ id: 'aac-early', name: 'aac-early' });
+    realms.create({ id: 'aac-never', name: 'aac-never' });
+    const reported = keystore.dataKeys().map(function (d) {
+      return d.id;
+    });
+    t.check(earlyIds.length === 1 && neverIds.length === 1 &&
+            hidden.length === 0,
+            'G: the data keys of a realm not defined in this process are ' +
+            'not reported — none of them could ever be counted here',
+            JSON.stringify({ early: earlyIds, never: neverIds,
+                             hidden: hidden }));
+    t.check(reported.indexOf(earlyIds[0]) >= 0 &&
+            reported.indexOf(neverIds[0]) < 0,
+            'G: and once their row is gone from the store they are dropped, ' +
+            'while a realm whose row is still there keeps its keys for when ' +
+            'it arrives', JSON.stringify({ early: earlyIds, never: neverIds,
+                                          reported: reported }));
+
+    // G5 (#1938): the signing-key set of a realm this process never defined,
+    // offered on the key channel, is KEPT for the realm's arrival — the
+    // guard against a second set being generated for a realm on its way —
+    // and is never held or written from here. In run #569 the process that
+    // never defined `cbc-mwoe2uxmho123` adopted its set after every other
+    // process had removed the realm, and wrote it back.
+    realms.create({ id: 'aac-src', name: 'aac-src' });
+    realms.run(realms.get('aac-src'), function () {
+      return helpers.stsKeysFor();
+    });
+    await keystore.settleAll();
+    const blob = keystore.sharedBlobFor('aac-src');
+    const adopted = keystore.adoptShared('aac-unarrived', blob);
+    const pendingAfterAdopt = keystore.pendingWrites();
+    await keystore.settleAll();
+    t.check(!!blob && adopted === true &&
+            keystore.sharedBlobFor('aac-unarrived') === blob &&
+            !pendingAfterAdopt && !store.rows.has('aac-unarrived') &&
+            keystore.failing() === false,
+            'G: a key set of a realm not defined here is kept for its ' +
+            'arrival, and is neither held nor written back',
+            JSON.stringify({ blob: !!blob, adopted: adopted,
+                             pending: pendingAfterAdopt,
+                             written: store.rows.has('aac-unarrived') }));
+
+    // G6: and it goes once its row is gone from the store, while a set
+    // whose row the store still lists is kept. The store here does not
+    // arbitrate (no `mergeKeys`), which is the single-node stack of run #569:
+    // `applyStoredChange()` used to keep any set it held no material for.
+    keystore.adoptShared('aac-listed', blob);
+    store.rows.set('aac-listed', store.rows.get('aac-src'));
+    store.loadKey = function (key) {
+      log.debug("Entering loadKey().");
+      log.debug("Leaving loadKey().");
+      return Promise.resolve(store.rows.get(key) || null);
+    };
+    const listedAnswer = await keystore.applyStoredChange('aac-listed');
+    const goneAnswer = await keystore.applyStoredChange('aac-unarrived');
+    delete store.loadKey;
+    store.rows.delete('aac-listed');
+    t.check(keystore.sharedBlobFor('aac-listed') === blob &&
+            keystore.sharedBlobFor('aac-unarrived') === null &&
+            !!goneAnswer && goneAnswer.removed === true,
+            'G: a never-defined realm\'s key set is dropped once its row is ' +
+            'gone from the store, and kept while the row is listed',
+            JSON.stringify({ listed: listedAnswer, gone: goneAnswer }));
+
+    // G7: and once the store's REALM LIST no longer names such a realm,
+    // what this process held for it from before that read is forgotten —
+    // its key set (adopted after the row's delete, so no change of the row
+    // will come again) and every per-realm store's partition of it — while
+    // a realm the list names, a defined realm, and anything adopted after
+    // the read began are kept. Nothing is retired: the id takes rows again.
+    const partitions = realms.keyed(function () {
+      return { rows: 1 };
+    });
+    keystore.adoptShared('aac-vanished', blob);
+    partitions.of('aac-vanished');
+    partitions.of('aac-arriving');
+    keystore.adoptShared('aac-arriving', blob);
+    partitions.of('aac-src');
+    const heldBefore = realms.heldUnarrivedIds();
+    keystore.adoptShared('aac-late', blob);
+    const forgotten = realms.forgetUnarrived(['aac-arriving', 'aac-src'],
+                                             heldBefore);
+    const held = partitions.existing();
+    t.check(heldBefore.has('aac-vanished') && heldBefore.has('aac-arriving') &&
+            heldBefore.has('aac-listed') && !heldBefore.has('aac-src') &&
+            forgotten.indexOf('aac-vanished') >= 0 &&
+            forgotten.indexOf('aac-arriving') < 0 &&
+            keystore.sharedBlobFor('aac-vanished') === null &&
+            !held.has('aac-vanished') &&
+            keystore.sharedBlobFor('aac-arriving') === blob &&
+            held.has('aac-arriving') && held.has('aac-src') &&
+            keystore.sharedBlobFor('aac-late') === blob &&
+            realms.acceptsRows('aac-vanished') &&
+            !store.rows.has('aac-vanished') && !keystore.pendingWrites(),
+            'G: a realm never defined here that the store\'s realm list ' +
+            'no longer names loses its key set and its partitions; a realm ' +
+            'on its way, a defined realm and a set adopted after the read ' +
+            'keep theirs, and nothing is written or retired',
+            JSON.stringify({ heldBefore: Array.from(heldBefore),
+                             forgotten: forgotten,
+                             partitions: Array.from(held.keys()) }));
   } finally {
     delete process.env.STS_KEYS_SOURCE;
     delete process.env.STS_KEYS_KEK_PROVIDER;
@@ -375,7 +584,7 @@ async function theApp(t, state) {
     state.directory += 1;
     res.cookie('aac', 'a-session-the-store-does-not-hold');
     log.debug("Leaving the test write route.");
-    res.redirect(302, '/somewhere/that/assumes/the/write');
+    res.redirect(HttpStatus.FOUND, '/somewhere/that/assumes/the/write');
   });
   app.get('/test/aac/read', function (req, res) {
     log.debug("Entering the test read route.");
@@ -397,13 +606,22 @@ async function theApp(t, state) {
   const port = server.address().port;
   try {
     // 1. A WRITE WHOSE COMMIT LANDS: nothing is answered before it does.
+    // The commit is asked only after the route runs, and this server's
+    // first request prepares the realm's key set before that
+    // (common/app.js). On the unit runner that preparation was still going
+    // at 600ms (run 49239933173): no commit had been asked and the client
+    // had nothing, the same shape as a handler that never reached the
+    // barrier. Wait for the ask. A unit parked on another unit is refused
+    // at persistence.unitDependencyWaitMs (5s) without one, so this bound
+    // still fails that case.
     let answered = null;
     const pending = request(port, 'POST', '/test/aac/write')
       .then(function (r) {
         answered = r;
         return r;
       });
-    for (let i = 0; i < 50 && !state.commits.length; i += 1) {
+    const askBy = Date.now() + 15000;
+    while (!state.commits.length && Date.now() < askBy) {
       await sleep(10);
     }
     await sleep(100);
@@ -415,7 +633,7 @@ async function theApp(t, state) {
     const releasedAt = Date.now();
     state.commits[0].resolve([{ written: true }, { written: false }]);
     const landed = await pending;
-    t.check(landed.status === 302 &&
+    t.check(landed.status === HttpStatus.FOUND &&
             /assumes\/the\/write/.test(String(landed.headers.location)) &&
             landed.at >= releasedAt,
             'B: and once it lands the handler\'s own answer goes out',
@@ -438,7 +656,7 @@ async function theApp(t, state) {
     } catch (e) {
       log.debug("Caught in theApp(): " + ((e && e.message) || e));
     }
-    t.check(refused.status === 503,
+    t.check(refused.status === HttpStatus.SERVICE_UNAVAILABLE,
             'B: A WRITE WHOSE COMMIT FAILED IS ANSWERED 503, not the 302 its ' +
             'handler wrote (testidp: 204s whose deletes were lost)',
             String(refused.status));
@@ -460,7 +678,7 @@ async function theApp(t, state) {
     // 3. A READ: answered at once, no commit asked for.
     state.commits.length = 0;
     const read = await request(port, 'GET', '/test/aac/read');
-    t.check(read.status === 200 && state.commits.length === 0,
+    t.check(read.status === HttpStatus.OK && state.commits.length === 0,
             'B: a request that wrote nothing is answered at once',
             JSON.stringify({ status: read.status,
                              commits: state.commits.length }));
@@ -469,7 +687,7 @@ async function theApp(t, state) {
     // first the control: with nothing waiting, the same request is answered
     // at once.
     const control = await request(port, 'POST', '/test/aac/noop');
-    t.check(control.status === 200 && state.commits.length === 0,
+    t.check(control.status === HttpStatus.OK && state.commits.length === 0,
             'B: THE CONTROL — a writing method that changed nothing, with no ' +
             'refused write waiting, is answered at once',
             JSON.stringify({ status: control.status,
@@ -477,19 +695,44 @@ async function theApp(t, state) {
     state.backlog = true;
     state.autoAnswer = [{ written: false, error: 'still refusing' }];
     const noop = await request(port, 'POST', '/test/aac/noop');
-    t.check(state.commits.length === 1 && noop.status === 503,
+    t.check(state.commits.length === 1 && noop
+      .status === HttpStatus.SERVICE_UNAVAILABLE,
             'B: while a refused write waits for its retry, a writing request ' +
             'that changed nothing itself is held for it too — the retry of a ' +
             'DELETE answered 503 must not be told 404 "done" before the ' +
             'store holds the delete', JSON.stringify({
               commits: state.commits.length, status: noop.status }));
     const readDuring = await request(port, 'GET', '/test/aac/read');
-    t.check(readDuring.status === 200 && state.commits.length === 1,
+    t.check(readDuring.status === HttpStatus.OK && state.commits.length === 1,
             'B: and a read is still answered from memory at once',
             JSON.stringify({ status: readDuring.status,
                              commits: state.commits.length }));
     state.backlog = false;
     state.autoAnswer = null;
+
+    // 5. A WRITE THE STORE COMMITTED WITHOUT ONE OF ITS VALUES (#1590's
+    // smaller option): the isolation dropped what can never be stored, so
+    // the request is answered as failed, not as its success.
+    state.commits.length = 0;
+    const lostP = request(port, 'POST', '/test/aac/write');
+    for (let i = 0; i < 50 && !state.commits.length; i += 1) {
+      await sleep(10);
+    }
+    state.commits[0].resolve([{ written: true }, { written: true },
+                              { written: true,
+                                lost: ['the setting "b"'] }]);
+    const lostAnswer = await lostP;
+    t.check(lostAnswer.status === HttpStatus.INTERNAL_SERVER_ERROR &&
+            !lostAnswer.headers.location &&
+            !lostAnswer.headers['set-cookie'] &&
+            !lostAnswer.headers['retry-after'] &&
+            /server_error/.test(lostAnswer.text) &&
+            !/STS-/.test(lostAnswer.text),
+            'B: A WRITE WHOSE VALUE THE STORE DROPPED IS A PERMANENT FAILURE ' +
+            '(500 server_error, no Retry-After, no redirect, no cookie, no ' +
+            'code), not its success and not a 503 a client would resend',
+            JSON.stringify({ status: lostAnswer.status,
+                             headers: lostAnswer.headers }));
   } finally {
     server.close();
   }
@@ -599,6 +842,45 @@ async function theDirectory(t, state) {
             'C: and a failed commit is sent as unavailable (52) through ' +
             'next(), never the success', JSON.stringify({
               ended: out.ended, code: out.failure && out.failure.code }));
+
+    state.commits.length = 0;
+    const outLost = { ended: 0, failure: null, nexts: 0 };
+    const resLost = {
+      messageId: 10,
+      end: function () {
+        log.debug("Entering the lost end().");
+        outLost.ended += 1;
+        log.debug("Leaving the lost end().");
+      },
+      send: function () {
+        log.debug("Entering the lost send().");
+        log.debug("Leaving the lost send().");
+      }
+    };
+    handler(socketRequest('uid=aac-lost,' + USERS, person('aac-lost')),
+            resLost, function (err) {
+      outLost.nexts += 1;
+      if (err) {
+        outLost.failure = err;
+      }
+    });
+    for (let i = 0; i < 50 && !state.commits.length; i += 1) {
+      await settle();
+    }
+    if (state.commits[0]) {
+      state.commits[0].resolve([{ written: true, lost: ['x'] }]);
+    }
+    for (let i = 0; i < 20; i += 1) {
+      await settle();
+    }
+    t.check(outLost.ended === 0 && !!outLost.failure &&
+            outLost.failure.code === 53,
+            'C: a dropped value is unwillingToPerform (53) through next(), ' +
+            'not a success and not a retryable unavailable',
+            JSON.stringify({
+              ended: outLost.ended,
+              name: outLost.failure && outLost.failure.name,
+              code: outLost.failure && outLost.failure.code }));
   } finally {
     persistence.directoryChanged = directoryChanged;
     state.autoAnswer = null;

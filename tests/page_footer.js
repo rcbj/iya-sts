@@ -35,6 +35,11 @@
 //   E. French: the shell drawn for `Accept-Language: fr`, and the runtime's
 //      redraw with the French catalog, carry the translated words;
 //      `WebFooter.drawnIn()` draws nothing where the shell drew none.
+//   F. A realm with `branding.hideProduct` on (#3010) draws no footer
+//      and links no footer stylesheet on its shells and its error page,
+//      its `/` is a blank page with 200, and the front door's script,
+//      stylesheet, API and logo answer the router's own 404 there; the
+//      default realm, which set nothing, keeps its footer and front door.
 // ===========================================================================
 
 const fs = require('fs');
@@ -42,6 +47,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'page_footer',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -65,7 +71,7 @@ function childMain() {
   }
 
   const LINKS = [
-    'https://rcbj.github.io/iya-sts/',
+    'https://rcbj.github.io/iya-sts/v1.2.x/',
     'https://github.com/rcbj/iya-sts/issues',
     'https://github.com/rcbj/iya-sts',
     'https://www.linkedin.com/company/18811689/',
@@ -159,7 +165,7 @@ function childMain() {
     for (const p of SHELLS) {
       const r = await get(p, { accept: 'text/html' });
       const problems = footerProblems(r.text, v);
-      note(r.status === 200 && problems.length === 0,
+      note(r.status === HttpStatus.OK && problems.length === 0,
            'A. ' + p + ' answers its shell with exactly one footer, the ' +
            'five links exact, the two icons, this year and the version',
            r.status + ' ' + problems.join('; '));
@@ -171,7 +177,7 @@ function childMain() {
            'base-uri', csp);
     }
     const css = await get('/web/footer.css');
-    note(css.status === 200 &&
+    note(css.status === HttpStatus.OK &&
          /^text\/css/.test(String(css.headers['content-type'])) &&
          css.text === WebFooter.CSS &&
          /max-width:500px/.test(css.text),
@@ -181,7 +187,7 @@ function childMain() {
     // C. A specification's document: the OP iframe.
     config.setOverride('oauth2.sessionManagement', 'true');
     const iframe = await get('/oauth2/check_session');
-    note(iframe.status === 200 && /<html/i.test(iframe.text) &&
+    note(iframe.status === HttpStatus.OK && /<html/i.test(iframe.text) &&
          footersIn(iframe.text).length === 0 &&
          iframe.text.indexOf('footer.css') < 0,
          'C. the OP iframe at /oauth2/check_session carries no footer',
@@ -190,7 +196,8 @@ function childMain() {
 
     // D. The error page.
     const tEn = PageLocale.translatorFor({ headers: {} }, {});
-    const page = ErrorPage.document({ t: tEn, chooser: '', status: 400,
+    const page = ErrorPage.document({ t: tEn, chooser: '', status:
+                                    HttpStatus.BAD_REQUEST,
       title: 'Refused', error: 'invalid_request', message: 'No.',
       diagnostics: [] }, 7, new Date());
     note(footerProblems(page, v).length === 0 &&
@@ -200,7 +207,8 @@ function childMain() {
          'rules in its own <style>', footerProblems(page, v).join('; '));
     const tFr = PageLocale.translatorFor({ headers:
       { 'accept-language': 'fr' } }, {});
-    const pageFr = ErrorPage.document({ t: tFr, chooser: '', status: 400,
+    const pageFr = ErrorPage.document({ t: tFr, chooser: '', status:
+                                      HttpStatus.BAD_REQUEST,
       title: 'Refusé', message: 'Non.', diagnostics: [] }, 0, new Date());
     note(/À propos<\/a>/.test(footersIn(pageFr)[0] || '') &&
          /Tous droits réservés/.test(pageFr),
@@ -254,6 +262,71 @@ function childMain() {
       return null;
     } }, t) === '',
     'E. a runtime draws no footer where its shell drew none');
+
+    // F. A realm that leaves the product out of the footer (#3010): no
+    // footer and no footer stylesheet on its shells or its error page,
+    // set through the appearance save; the default realm keeps its own.
+    const realms = require(ROOT_DIR + '/common/realms');
+    const Branding = require(ROOT_DIR + '/common/branding');
+    const PageFooter = require(ROOT_DIR + '/common/page_footer');
+    const HIDDEN = 'footer-hidden';
+    const made = realms.create({ id: HIDDEN, name: HIDDEN,
+                                 description: 'Created by page_footer' });
+    note(made.ok, '(the test realm is created)',
+         JSON.stringify(made.errors || []));
+    const saved = realms.run(made.realm, function () {
+      return Branding.saveSettings({ 'branding.hideProduct': 'true' });
+    });
+    note(saved.ok, 'F. the flag is saved through the realm\'s appearance',
+         JSON.stringify(saved));
+    for (const p of ['/admin', '/portal']) {
+      const r = await get('/realm/' + HIDDEN + p, { accept: 'text/html' });
+      note(r.status === HttpStatus.OK && /<html/i.test(r.text) &&
+           r.text.indexOf('<footer') < 0 &&
+           r.text.indexOf('footer.css') < 0 &&
+           r.text.indexOf('Iya CyberSecurity') < 0,
+           'F. ' + p + ' in a realm that hides the footer draws none and ' +
+           'links no footer stylesheet', r.status + ' ' +
+           (footersIn(r.text)[0] || '').slice(0, 200));
+    }
+    // ... and its front page is a blank white page with 200, its other
+    // pieces not there at all: the router's own 404 (#3010).
+    const blank = await get('/realm/' + HIDDEN + '/', { accept: 'text/html' });
+    const body = /<body>([\s\S]*)<\/body>/.exec(blank.text);
+    note(blank.status === HttpStatus.OK &&
+         /^text\/html/.test(String(blank.headers['content-type'])) &&
+         body && body[1] === '' && /<title><\/title>/.test(blank.text) &&
+         !/<script|<link|<style|<img/i.test(blank.text) &&
+         !/iya|sts/i.test(blank.text),
+         'F. / in a realm that hides the product is a blank page with 200',
+         blank.status + ' ' + blank.text.slice(0, 300));
+    for (const p of ['/home-api/front', '/home-api', '/home.js',
+                     '/home.css', '/logo.png']) {
+      const r = await get('/realm/' + HIDDEN + p);
+      note(r.status === HttpStatus.NOT_FOUND &&
+           /Cannot GET/.test(r.text) && !/iya/i.test(r.text),
+           'F. ' + p + ' is not there in that realm: the router\'s own 404',
+           r.status + ' ' + String(r.text).slice(0, 120));
+    }
+    const shownView = await get('/home-api/front');
+    note(shownView.status === HttpStatus.OK && shownView.json &&
+         shownView.json.ok === true,
+         'F. the default realm\'s front page view is still there',
+         shownView.status);
+    const hiddenPage = realms.run(made.realm, function () {
+      return ErrorPage.document({ t: tEn, chooser: '', status:
+                                  HttpStatus.BAD_REQUEST,
+        title: 'Refused', message: 'No.', diagnostics: [] }, 0, new Date());
+    });
+    note(hiddenPage.indexOf('<footer') < 0 &&
+         hiddenPage.indexOf('.sts-footer{') < 0 &&
+         hiddenPage.indexOf('Iya CyberSecurity') < 0,
+         'F. its error page carries neither the footer nor its rules');
+    const plain = await get('/', { accept: 'text/html' });
+    note(footerProblems(plain.text, v).length === 0 &&
+         realms.run(realms.get(realms.DEFAULT_ID), PageFooter.shown) === true,
+         'F. the default realm, which set nothing, keeps its footer',
+         footerProblems(plain.text, v).join('; '));
 
     server.close();
     fs.writeFileSync(OUT, JSON.stringify(findings));
@@ -349,7 +422,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   PF_ROOT: ROOT, PF_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

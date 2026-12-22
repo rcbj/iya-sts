@@ -2,29 +2,32 @@
 // SPDX-License-Identifier: BUSL-1.1
 // File: xmldsig.js
 //
-// Shared in-browser XML security primitives used by the WS-Trust workflow
-// (and available to any other page that needs XML-DSIG / XML-Encryption without
-// a server round-trip). The implementations here are lifted from the proven
-// SAML code in saml_request.js — the same exclusive Canonical XML 1.0, RSA-SHA*
-// signing, and W3C XML-Encryption (xmlenc / xmlenc11) — but factored into a
-// reusable module whose functions take explicit arguments/options instead of
-// reading specific DOM element ids, so they are not tied to the SAML page.
+// XML Signature and XML Encryption for this service. This file is this
+// service's own since #363, previously a copy of the parent project's, and
+// it is not re-synced. The copy into the parent debugger's browser bundle
+// ended at #1280. The implementations were lifted from the SAML page — the
+// same exclusive Canonical XML 1.0, RSA-SHA* signing, and W3C XML Encryption
+// — and factored into functions that take explicit arguments instead of
+// reading specific DOM element ids.
 //
-// node-forge parses keys and runs the block ciphers. RSA signatures are
-// checked by node, and the content key, IV and RSA key transport are node's
-// too (#65). DOMParser and XMLSerializer are the browser APIs beside those.
+// Every cryptographic primitive is node's OpenSSL: RSA signatures made and
+// checked, digests, HMAC and HKDF, the content ciphers, the content key, IV
+// and RSA key transport (#65, #1615). node-forge is left for what is not
+// cryptography — parsing PEM and certificates, base64 and UTF-8 — and
+// DOMParser and XMLSerializer are the browser APIs beside those.
 
 
 var bunyan = require("bunyan");
-// The log level comes from the same configuration the pages use. A consumer
-// outside the browser bundles (the node-based tests load this module directly)
-// may not have one, so fall back to info rather than failing to load.
+// The log level comes from CONFIG_FILE when one is set. A load with none
+// falls back to info rather than failing to load. This logger is not
+// registered with config.js, so a later change of global.logLevel misses it.
 var log = bunyan.createLogger({
   name: "xmldsig",
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
+      // No logger yet: this is its level. No CONFIG_FILE is info.
       return "info";
     }
   })()
@@ -34,9 +37,10 @@ var forge = require("node-forge");
 // RSA SIGNATURES ARE VERIFIED BY NODE'S OWN CRYPTO, NOT BY FORGE (2026-10-03).
 // node-forge up to 1.4.0, the latest release, accepts a PKCS#1 v1.5 signature
 // whose DigestInfo carries extra nested elements (GHSA, Dependabot alert 32),
-// and no fixed release exists. Forge still parses keys and certificates and
-// still signs; `nativeRsaVerify()` below is the one place an RSA signature is
-// checked, through OpenSSL, which parses the DigestInfo strictly.
+// and no fixed release exists. Forge still parses keys and certificates;
+// `nativeRsaVerify()` below is the one place an RSA signature is checked,
+// through OpenSSL, which parses the DigestInfo strictly. Since #1615 node
+// SIGNS as well (`rsaSign()`).
 var nodeCrypto = require("crypto");
 
 // --- namespace / algorithm URIs --------------------------------------------
@@ -110,23 +114,22 @@ function sigAlgSpec(uri) {
   switch (uri) {
     case 'http://www.w3.org/2000/09/xmldsig#rsa-sha1':
       log.debug("Leaving sigAlgSpec().");
-      return { md: forge.md.sha1.create,
+      return { md: NODE_MD.sha1.create,
               digestUri: 'http://www.w3.org/2000/09/xmldsig#sha1' };
     case 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha384':
       log.debug("Leaving sigAlgSpec().");
-      return { md: forge.md.sha384.create,
+      return { md: NODE_MD.sha384.create,
               digestUri: 'http://www.w3.org/2001/04/xmldsig-more#sha384' };
     case 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha512':
       log.debug("Leaving sigAlgSpec().");
-      return { md: forge.md.sha512.create,
+      return { md: NODE_MD.sha512.create,
               digestUri: 'http://www.w3.org/2001/04/xmlenc#sha512' };
     case 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256':
     default:
       log.debug("Leaving sigAlgSpec().");
-      return { md: forge.md.sha256.create,
+      return { md: NODE_MD.sha256.create,
               digestUri: 'http://www.w3.org/2001/04/xmlenc#sha256' };
   }
-  log.debug("Leaving sigAlgSpec().");
 }
 
 // --- Canonical XML 1.0 over a DOM element ----------------------------------
@@ -400,26 +403,25 @@ function dataAlgSpec(uri) {
       return { cipher: '3DES-CBC', keyBytes: 24, ivBytes: 8, gcm: false };
     default: throw new Error('Unsupported data encryption algorithm: ' + uri);
   }
-  log.debug("Leaving dataAlgSpec().");
 }
 function forgeMdFor(uri) {
   log.debug("Entering forgeMdFor().");
   switch (uri) {
     case 'http://www.w3.org/2000/09/xmldsig#sha1':
       log.debug("Leaving forgeMdFor().");
-      return forge.md.sha1.create();
+      return NODE_MD.sha1.create();
     case XENC_NS + 'sha256':
       log.debug("Leaving forgeMdFor().");
-      return forge.md.sha256.create();
+      return NODE_MD.sha256.create();
     case 'http://www.w3.org/2001/04/xmldsig-more#sha384':
       log.debug("Leaving forgeMdFor().");
-      return forge.md.sha384.create();
+      return NODE_MD.sha384.create();
     case XENC_NS + 'sha512':
       log.debug("Leaving forgeMdFor().");
-      return forge.md.sha512.create();
+      return NODE_MD.sha512.create();
     default:
       log.debug("Leaving forgeMdFor().");
-      return forge.md.sha256.create();
+      return NODE_MD.sha256.create();
   }
 }
 function mgfMdFor(uri) {
@@ -427,19 +429,19 @@ function mgfMdFor(uri) {
   switch (uri) {
     case XENC11_NS + 'mgf1sha1':
       log.debug("Leaving mgfMdFor().");
-      return forge.md.sha1.create();
+      return NODE_MD.sha1.create();
     case XENC11_NS + 'mgf1sha256':
       log.debug("Leaving mgfMdFor().");
-      return forge.md.sha256.create();
+      return NODE_MD.sha256.create();
     case XENC11_NS + 'mgf1sha384':
       log.debug("Leaving mgfMdFor().");
-      return forge.md.sha384.create();
+      return NODE_MD.sha384.create();
     case XENC11_NS + 'mgf1sha512':
       log.debug("Leaving mgfMdFor().");
-      return forge.md.sha512.create();
+      return NODE_MD.sha512.create();
     default:
       log.debug("Leaving mgfMdFor().");
-      return forge.md.sha1.create();
+      return NODE_MD.sha1.create();
   }
 }
 
@@ -476,6 +478,156 @@ function randomBinary(n) {
   log.debug("Entering randomBinary().");
   log.debug("Leaving randomBinary().");
   return nodeCrypto.randomBytes(n).toString('binary');
+}
+
+// ---------------------------------------------------------------------------
+// EVERY PRIMITIVE IN THIS FILE IS NODE'S OPENSSL (#1615, ASVS 5.0.0 11.2.1:
+// cryptography on an industry-validated implementation). Until this date
+// forge's JavaScript signed every RSA XML Signature, digested every
+// Reference, ran AES for XML Encryption and computed HKDF; verification and
+// key transport had already moved (2026-10-03, #65). forge is left for what
+// is not cryptography: parsing PEM and certificates, base64, UTF-8 and its
+// binary strings, which are still what this file speaks.
+//
+// **THE OCTETS DO NOT CHANGE.** Each helper takes the bytes the forge call
+// took — a binary string, or forge's `update(s, 'utf8')` encoding of a JS
+// string — and answers a binary string, so a PKCS#1 v1.5 signature (which
+// is deterministic) is the same signature byte for byte, and a digest the
+// same digest. `tests/xmldsig_native.js` holds every RSA method and every
+// digest method to forge's own output.
+// ---------------------------------------------------------------------------
+
+// A message digest with the members of a forge one this file calls —
+// `create()`, `algorithm`, `digestLength`, and on an instance `update(s[,
+// 'utf8'])` and `digest().getBytes()` — computed by node. `hash` is node's
+// name for it. The instance's methods are a HOT PATH, called for every
+// Reference over every document, so they carry no Entering/Leaving pair,
+// which would drown the log; the factory that builds them does.
+function nodeMd(hash) {
+  log.debug("Entering nodeMd(). " + hash);
+  var length = nodeCrypto.createHash(hash).digest().length;
+  var factory = {
+    algorithm: hash,
+    digestLength: length,
+    create: function () {
+      var h = nodeCrypto.createHash(hash);
+      var md = {
+        algorithm: hash,
+        digestLength: length,
+        update: function (msg, encoding) {
+          h.update(Buffer.from(String(msg), encoding === 'utf8' ? 'utf8'
+                                                              : 'binary'));
+          return md;
+        },
+        digest: function () {
+          var out = h.digest('binary');
+          return { getBytes: function () { return out; } };
+        }
+      };
+      return md;
+    }
+  };
+  log.debug("Leaving nodeMd().");
+  return factory;
+}
+
+var NODE_MD = { sha1: nodeMd('sha1'), sha256: nodeMd('sha256'),
+                sha384: nodeMd('sha384'), sha512: nodeMd('sha512') };
+
+// An RSA signature over `octets` (a Buffer), PKCS#1 v1.5 or, with `pss`,
+// RSASSA-PSS with MGF1 over the same hash and a salt as long as the digest —
+// the parameters forge's `pss.create()` was given here and RFC 9231 names.
+// Answers forge's binary string. `privateKeyPem` is PKCS#1 or PKCS#8.
+function rsaSign(privateKeyPem, hash, octets, pss) {
+  log.debug("Entering rsaSign(). " + hash + (pss ? ' PSS' : ''));
+  var key = pss
+    ? { key: privateKeyPem,
+        padding: nodeCrypto.constants.RSA_PKCS1_PSS_PADDING,
+        saltLength: nodeCrypto.constants.RSA_PSS_SALTLEN_DIGEST }
+    : { key: privateKeyPem,
+        padding: nodeCrypto.constants.RSA_PKCS1_PADDING };
+  var signature = nodeCrypto.sign(hash, octets, key);
+  log.debug("Leaving rsaSign().");
+  return signature.toString('binary');
+}
+
+// node's name for one of `dataAlgSpec()`'s content ciphers.
+function nodeCipherName(spec) {
+  log.debug("Entering nodeCipherName(). " + spec.cipher);
+  var name = spec.cipher === '3DES-CBC' ? 'des-ede3-cbc'
+    : 'aes-' + (spec.keyBytes * 8) + (spec.gcm ? '-gcm' : '-cbc');
+  log.debug("Leaving nodeCipherName(). " + name);
+  return name;
+}
+
+// XML Encryption's CipherValue for `plaintext` (a binary string, already
+// UTF-8): the IV, the ciphertext and, for GCM, the 128-bit tag, as forge
+// made it. CBC pads as PKCS#7, which forge wrote and section 5.2's rule
+// (the last octet counts the padding) accepts.
+function contentEncrypt(spec, sessionKey, iv, plaintext) {
+  log.debug("Entering contentEncrypt(). " + spec.cipher);
+  var opts = spec.gcm ? { authTagLength: 16 } : undefined;
+  var cipher = nodeCrypto.createCipheriv(nodeCipherName(spec),
+      Buffer.from(sessionKey, 'binary'), Buffer.from(iv, 'binary'), opts);
+  var body = Buffer.concat([cipher.update(Buffer.from(plaintext, 'binary')),
+                            cipher.final()]);
+  var tag = spec.gcm ? cipher.getAuthTag() : Buffer.alloc(0);
+  log.debug("Leaving contentEncrypt().");
+  return iv + body.toString('binary') + tag.toString('binary');
+}
+
+// The plaintext of a CipherValue (a binary string: IV, ciphertext and, for
+// GCM, the tag), as a binary string, or null when it does not decrypt — the
+// GCM tag, a length that is not whole blocks, or padding forge would refuse.
+// **CBC IS UNPADDED AS FORGE DID, BY THE LAST OCTET ALONE**, not as PKCS#7:
+// XML Encryption section 5.2 lets a sender fill the padding with ARBITRARY
+// octets (ISO 10126, which xmlsec and Apache Santuario write), and node's
+// own unpadding would refuse every such document. A body that is not whole
+// blocks is refused by node's final(), as forge's finish() refused it.
+function contentDecrypt(spec, sessionKey, cipherRaw) {
+  log.debug("Entering contentDecrypt(). " + spec.cipher);
+  var raw = Buffer.from(cipherRaw, 'binary');
+  var key = Buffer.from(sessionKey, 'binary');
+  var iv = raw.subarray(0, spec.ivBytes);
+  try {
+    if (spec.gcm) {
+      if (raw.length < spec.ivBytes + 16) {
+        log.debug("Leaving contentDecrypt(). Too short.");
+        return null;
+      }
+      var gcm = nodeCrypto.createDecipheriv(nodeCipherName(spec), key, iv,
+                                            { authTagLength: 16 });
+      gcm.setAuthTag(raw.subarray(raw.length - 16));
+      var plain = Buffer.concat([
+        gcm.update(raw.subarray(spec.ivBytes, raw.length - 16)), gcm.final()]);
+      log.debug("Leaving contentDecrypt(). GCM.");
+      return plain.toString('binary');
+    }
+    var cbc = nodeCrypto.createDecipheriv(nodeCipherName(spec), key, iv);
+    cbc.setAutoPadding(false);
+    var padded = Buffer.concat([cbc.update(raw.subarray(spec.ivBytes)),
+                                cbc.final()]);
+    // forge's `cbc.unpad()`, exactly: nothing decrypted is an empty
+    // plaintext; otherwise the count is the last octet, refused when it is 0,
+    // more than a block or more than there is, and the octets before it are
+    // not read.
+    if (!padded.length) {
+      log.debug("Leaving contentDecrypt(). CBC, empty.");
+      return '';
+    }
+    var block = spec.cipher === '3DES-CBC' ? 8 : 16;
+    var count = padded[padded.length - 1];
+    if (count === 0 || count > block || count > padded.length) {
+      log.debug("Leaving contentDecrypt(). Bad padding.");
+      return null;
+    }
+    log.debug("Leaving contentDecrypt(). CBC.");
+    return padded.subarray(0, padded.length - count).toString('binary');
+  } catch (e) {
+    log.debug("Caught in contentDecrypt(): " + ((e && e.message) || e));
+    log.debug("Leaving contentDecrypt(). Refused.");
+    return null;
+  }
 }
 
 // RSA key transport through node's OpenSSL. Forge's JavaScript RSA drew
@@ -626,15 +778,9 @@ function encapsulateXml(xml, opts, ctx) {
   var plaintext = encPlaintext(xml, ctx.c14nMode, ctx.type);
   var ptBytes = forge.util.encodeUtf8(plaintext);
   var iv = randomBinary(ctx.spec.ivBytes);
-  var cipher = forge.cipher.createCipher(ctx.spec.cipher, sessionKey);
-  cipher.start(ctx.spec.gcm ? { iv: iv, tagLength: 128 } : { iv: iv });
-  cipher.update(forge.util.createBuffer(ptBytes));
-  if (!cipher.finish()) {
-    log.debug("Leaving encapsulateXml(). Data encryption failed.");
-    throw new Error('Data encryption failed.');
-  }
-  var cipherValue = iv + cipher.output.getBytes() +
-      (ctx.spec.gcm ? cipher.mode.tag.getBytes() : '');
+  // node's cipher (#1615): the IV, the ciphertext and the GCM tag, as forge
+  // wrote them.
+  var cipherValue = contentEncrypt(ctx.spec, sessionKey, iv, ptBytes);
 
   log.debug("Leaving encapsulateXml(). " + ctx.kem.alg + ".");
   return '<xenc:EncryptedData xmlns:xenc="' + XENC_NS + '" Type="' + ctx.type +
@@ -656,8 +802,9 @@ function encapsulateXml(xml, opts, ctx) {
     '</xenc:EncryptedData>';
 }
 
-// Bytes to the forge binary string the rest of this file speaks. One character
-// per byte — see client/src/xmldsig_pqc.js on why this is not a TextEncoder.
+// Bytes to the forge binary string the rest of this file speaks. One
+// character per byte: a TextEncoder writes UTF-8, so a byte above 127
+// would not stay one character.
 function toBinaryString(value) {
   log.debug("Entering toBinaryString().");
   if (typeof value === 'string') {
@@ -702,12 +849,9 @@ function encryptXml(xml, opts) {
   var ptBytes = forge.util.encodeUtf8(plaintext);
   var sessionKey = randomBinary(spec.keyBytes);
   var iv = randomBinary(spec.ivBytes);
-  var cipher = forge.cipher.createCipher(spec.cipher, sessionKey);
-  cipher.start(spec.gcm ? { iv: iv, tagLength: 128 } : { iv: iv });
-  cipher.update(forge.util.createBuffer(ptBytes));
-  if (!cipher.finish()) throw new Error('Data encryption failed.');
-  var cipherValue = iv + cipher.output.getBytes() + (spec.gcm ?
-      cipher.mode.tag.getBytes() : '');
+  // node's cipher (#1615): the IV, the ciphertext and the GCM tag, as forge
+  // wrote them.
+  var cipherValue = contentEncrypt(spec, sessionKey, iv, ptBytes);
   var cipherB64 = forge.util.encode64(cipherValue);
 
   var wrapped, keyMethodInner = '';
@@ -771,7 +915,7 @@ function encryptXml(xml, opts) {
 // element ids): the caller passes the SOAP string and the signing material, so
 // this is unit-testable against an external verifier (xml-crypto).
 //
-// opts: { privateKeyPem, certPem, sigAlg, signTimestamp }
+// opts: { privateKeyPem, certPem, sigAlg, signTimestamp, signIds }
 var WSU_NS = 'http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd';
 function firstByLocal(root, name) {
   log.debug("Entering firstByLocal().");
@@ -820,6 +964,19 @@ function signWsSecurity(soapXml, opts) {
     var ts = firstByLocal(doc, 'Timestamp');
     if (ts) targets.push(ts);
   }
+  // #1668: further parts by wsu:Id, as a WS-SecurityPolicy sender signs
+  // every header (an empty sp:SignedParts). Each id names one element.
+  (opts.signIds || []).forEach(function (wanted) {
+    var all = doc.getElementsByTagNameNS('*', '*');
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].getAttributeNS(WSU_NS, 'Id') === wanted) {
+        targets.push(all[i]);
+        return;
+      }
+    }
+    throw new Error('signWsSecurity: no element carries wsu:Id "' +
+                    wanted + '".');
+  });
 
   var refs = targets.map(function (t) {
     var id = t.getAttributeNS(WSU_NS, 'Id') || t.getAttribute('wsu:Id') || '';
@@ -843,9 +1000,10 @@ function signWsSecurity(soapXml, opts) {
     sigVal = typeof rawSig === 'string' ? forge.util.encode64(rawSig)
       : forge.util.encode64(forge.util.binary.raw.encode(rawSig));
   } else {
-    var pk = forge.pki.privateKeyFromPem(opts.privateKeyPem);
-    var md = spec.md(); md.update(siCanon, 'utf8');
-    sigVal = forge.util.encode64(pk.sign(md));
+    // NODE SIGNS (#1615): the same octets forge's `update(s, 'utf8')`
+    // hashed, the UTF-8 of the canonical SignedInfo.
+    sigVal = forge.util.encode64(rsaSign(opts.privateKeyPem,
+        spec.md().algorithm, Buffer.from(siCanon, 'utf8')));
   }
   // A post-quantum signer has no certificate — the draft defines no X.509
   // profile — so its KeyInfo is the caller's DEREncodedKeyValue. WS-Security's
@@ -874,7 +1032,8 @@ function signWsSecurity(soapXml, opts) {
 // The generic form of saml_request.js's signPostEnveloped(): digest the
 // document element, build a <ds:SignedInfo> referencing it, insert the
 // <ds:Signature> into the document, then sign the canonicalized SignedInfo in
-// place. Same primitives (exclusive C14N + RSA-SHA*, node-forge) — only the
+// place. Same primitives (exclusive C14N + RSA-SHA*, on node's OpenSSL
+// since #1615) — only the
 // reference URI and the placement of the <ds:Signature> are parameterized,
 // because the SAML schemas disagree about both:
 //
@@ -1007,10 +1166,12 @@ function signEnveloped(xml, opts) {
     sigB64 = typeof rawSig === 'string' ? forge.util.encode64(rawSig)
       : forge.util.encode64(forge.util.binary.raw.encode(rawSig));
   } else {
-    var pk = forge.pki.privateKeyFromPem(opts.privateKeyPem);
-    var md = spec.md();
-    md.update(c14nFn(siNode), 'utf8');
-    sigB64 = forge.util.encode64(pk.sign(md));
+    // NODE SIGNS (#1615), over the octets the comment above names: the
+    // UTF-8 of the canonical SignedInfo, which forge's `update(s, 'utf8')`
+    // hashed. Every RSA-signed SAML 2.0 and SAML 1.1 message, WS-Federation
+    // and WS-Trust token and signed metadata document is made here.
+    sigB64 = forge.util.encode64(rsaSign(opts.privateKeyPem,
+        spec.md().algorithm, Buffer.from(c14nFn(siNode), 'utf8')));
   }
   directChildByLocal(sigNode, 'SignatureValue')
     .appendChild(doc.createTextNode(sigB64));
@@ -1081,6 +1242,7 @@ function certSubjectCN(cert) {
     log.debug("Leaving certSubjectCN().");
     return f ? f.value : '';
   } catch (e) {
+    log.debug("Caught in certSubjectCN(): " + ((e && e.message) || e));
     log.debug("Leaving certSubjectCN().");
     return '';
   }
@@ -1344,23 +1506,13 @@ function decryptXml(xml, opts) {
 
   var dataB64 = cipherValueOf(ed);
   if (!dataB64) throw new Error('EncryptedData has no CipherValue.');
-  var cipherRaw = forge.util.decode64(dataB64);
-  var iv = cipherRaw.substring(0, spec.ivBytes);
-  var decipher = forge.cipher.createDecipher(spec.cipher, sessionKey);
-  if (spec.gcm) {
-    var tag = cipherRaw.substring(cipherRaw.length - 16);
-    var body = cipherRaw.substring(spec.ivBytes, cipherRaw.length - 16);
-    decipher.start({ iv: iv, tag: forge.util.createBuffer(tag),
-                   tagLength: 128 });
-    decipher.update(forge.util.createBuffer(body));
-  } else {
-    decipher.start({ iv: iv });
-    decipher.update(forge.util.createBuffer(cipherRaw.substring(spec.ivBytes)));
-  }
-  if (!decipher.finish()) throw new Error('data decryption failed (wrong key ' +
+  // node's cipher (#1615); the UTF-8 is still forge's decoder, which throws
+  // on a malformed sequence where node's would substitute.
+  var opened = contentDecrypt(spec, sessionKey, forge.util.decode64(dataB64));
+  if (opened === null) throw new Error('data decryption failed (wrong key ' +
       'or corrupted ciphertext).');
   log.debug("Leaving decryptXml().");
-  return forge.util.decodeUtf8(decipher.output.getBytes());
+  return forge.util.decodeUtf8(opened);
 }
 
 // ---------------------------------------------------------------------------
@@ -1421,21 +1573,10 @@ function decapsulateXml(doc, ed, ek, kmEl, ciphertextB64, opts, ctx) {
     log.debug("Leaving decapsulateXml(). No data.");
     throw new Error('EncryptedData has no CipherValue.');
   }
-  var cipherRaw = forge.util.decode64(dataB64);
-  var iv = cipherRaw.substring(0, ctx.spec.ivBytes);
-  var decipher = forge.cipher.createDecipher(ctx.spec.cipher, sessionKey);
-  if (ctx.spec.gcm) {
-    var tag = cipherRaw.substring(cipherRaw.length - 16);
-    var body = cipherRaw.substring(ctx.spec.ivBytes, cipherRaw.length - 16);
-    decipher.start({ iv: iv, tag: forge.util.createBuffer(tag),
-                     tagLength: 128 });
-    decipher.update(forge.util.createBuffer(body));
-  } else {
-    decipher.start({ iv: iv });
-    decipher.update(forge.util.createBuffer(
-        cipherRaw.substring(ctx.spec.ivBytes)));
-  }
-  if (!decipher.finish()) {
+  // node's cipher (#1615).
+  var opened = contentDecrypt(ctx.spec, sessionKey,
+                              forge.util.decode64(dataB64));
+  if (opened === null) {
     log.debug("Leaving decapsulateXml(). The tag did not check out.");
     throw new Error('The content did not decrypt. With a KEM this is USUALLY ' +
         'THE WRONG DECAPSULATION KEY rather than a corrupted document: ' +
@@ -1444,7 +1585,7 @@ function decapsulateXml(doc, ed, ek, kmEl, ciphertextB64, opts, ctx) {
         'different one, and the first thing that notices is this AEAD tag.');
   }
   log.debug("Leaving decapsulateXml(). Decrypted.");
-  return forge.util.decodeUtf8(decipher.output.getBytes());
+  return forge.util.decodeUtf8(opened);
 }
 
 // Generate an RSA key pair + self-signed certificate (for a fresh signing key).
@@ -1471,16 +1612,30 @@ function selfSignedCertFor(privatePem, publicPem, cn) {
   var attrs = [{ name: 'commonName', value: cn || 'ws-trust-debugger' }];
   cert.setSubject(attrs);
   cert.setIssuer(attrs);
-  cert.sign(forge.pki.privateKeyFromPem(privatePem), forge.md.sha256.create());
+  // SIGNED BY NODE (#1615): forge's own `cert.sign()` step for step — the
+  // same algorithm OID on both members and the same TBSCertificate — with
+  // only the signature made by OpenSSL, `common/crypto.js`'s
+  // `signCertificateNatively()` arrangement.
+  cert.md = NODE_MD.sha256.create();
+  cert.signatureOid = cert.siginfo.algorithmOid =
+    forge.pki.oids.sha256WithRSAEncryption;
+  cert.tbsCertificate = forge.pki.getTBSCertificate(cert);
+  cert.signature = rsaSign(privatePem, 'sha256',
+      Buffer.from(forge.asn1.toDer(cert.tbsCertificate).getBytes(), 'binary'));
   log.debug("Leaving selfSignedCertFor().");
   return forge.pki.certificateToPem(cert).trim() + '\n';
 }
 
 function generateKeyPair(bits, cn) {
   log.debug("Entering generateKeyPair().");
-  var kp = forge.pki.rsa.generateKeyPair({ bits: bits || 2048, e: 0x10001 });
-  var privateKeyPem = forge.pki.privateKeyToPem(kp.privateKey).trim() + '\n';
-  var publicKeyPem = forge.pki.publicKeyToPem(kp.publicKey).trim() + '\n';
+  // node's generator (#1615), in the two PEM forms forge wrote: PKCS#1 for
+  // the private key, SubjectPublicKeyInfo for the public one.
+  var kp = nodeCrypto.generateKeyPairSync('rsa', {
+    modulusLength: bits || 2048, publicExponent: 0x10001,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs1', format: 'pem' } });
+  var privateKeyPem = kp.privateKey.trim() + '\n';
+  var publicKeyPem = kp.publicKey.trim() + '\n';
   log.debug("Leaving generateKeyPair().");
   return {
     privateKeyPem: privateKeyPem,
@@ -1504,11 +1659,11 @@ function signQueryString(queryString, opts) {
   if (!opts.privateKeyPem) throw new Error('signQueryString: privateKeyPem ' +
       'is required.');
   var sigAlg = opts.sigAlg || SIG_ALG_RSA_SHA256;
-  var pk = forge.pki.privateKeyFromPem(opts.privateKeyPem);
-  var md = sigAlgSpec(sigAlg).md();
-  md.update(queryString, 'utf8'); // the query string is ASCII
+  // The query string is ASCII; its UTF-8 is what forge hashed (#1615).
+  var signature = rsaSign(opts.privateKeyPem, sigAlgSpec(sigAlg).md().algorithm,
+                          Buffer.from(String(queryString), 'utf8'));
   log.debug("Leaving signQueryString().");
-  return forge.util.encode64(pk.sign(md));
+  return forge.util.encode64(signature);
 }
 
 // ===========================================================================
@@ -1583,13 +1738,13 @@ function c14nMethod(uri) {
 // says one thing and whose DigestValue is another.
 var DIGEST_METHODS = {};
 DIGEST_METHODS['http://www.w3.org/2000/09/xmldsig#sha1'] =
-  { md: forge.md.sha1, label: 'SHA-1 (insecure)' };
+  { md: NODE_MD.sha1, label: 'SHA-1 (insecure)' };
 DIGEST_METHODS['http://www.w3.org/2001/04/xmlenc#sha256'] =
-  { md: forge.md.sha256, label: 'SHA-256' };
+  { md: NODE_MD.sha256, label: 'SHA-256' };
 DIGEST_METHODS['http://www.w3.org/2001/04/xmldsig-more#sha384'] =
-  { md: forge.md.sha384, label: 'SHA-384' };
+  { md: NODE_MD.sha384, label: 'SHA-384' };
 DIGEST_METHODS['http://www.w3.org/2001/04/xmlenc#sha512'] =
-  { md: forge.md.sha512, label: 'SHA-512' };
+  { md: NODE_MD.sha512, label: 'SHA-512' };
 
 function digestSpec(uri) {
   log.debug("Entering digestSpec().");
@@ -1599,8 +1754,9 @@ function digestSpec(uri) {
   return d;
 }
 
-var FORGE_MD = { sha1: forge.md.sha1, sha256: forge.md.sha256,
-                 sha384: forge.md.sha384, sha512: forge.md.sha512 };
+// The digests by node's name, for HKDF and the built-in RSA signer (#1615:
+// node's, where they were forge's).
+var FORGE_MD = NODE_MD;
 
 // SignatureMethod URIs. `family` decides who signs: `rsa` is built in here,
 // `ecdsa` and `hmac` require the caller's signer. `digestUri` is only the
@@ -1722,10 +1878,13 @@ SIG_METHODS['http://www.w3.org/2001/04/xmldsig-more#hmac-sha512'] =
 // WHAT IS NOT HERE, AND WHY. The draft's HashML-DSA pre-hashed variants have no
 // identifiers in it — section 3.3.15 says the PURE variant is what these URIs
 // name — so there is nothing to add. The composite ML-DSA + traditional
-// algorithms of draft-ietf-jose-pq-composite-sigs have no XML identifiers
-// anywhere, so they are absent rather than invented: an identifier this project
-// made up would be a signature nothing else on earth can verify, which is the
-// opposite of what a debugger is for.
+// algorithms (RFC 10073) and the composite ML-KEMs have no XML identifiers
+// in any standard, so THIS TABLE does not hold them: since iya-sts #2696
+// (rcbj, 2026-12-12) they are this service's own PROVISIONAL identifiers in
+// this namespace, kept in ONE constant (`algorithm_registry.js`,
+// PROVISIONAL_XML) and registered into SIG_METHODS and KEM_METHODS by
+// `common/crypto.js`, marked `provisional`, to be changed there when the
+// standards catch up.
 //
 // THE CRYPTOGRAPHY IS INJECTED, exactly as it is for ECDSA and HMAC — see the
 // section header above. `opts.signer` / `opts.verifier` do the work;
@@ -1804,10 +1963,10 @@ var PQ_SIGS = [
 // material to forge a third message. Nothing else in this table is like that,
 // and nothing in XML Signature expresses it — the URI says HSS/LMS and says
 // nothing about which leaf was spent, so a document signed with a reused index
-// verifies perfectly and is worthless. `client/src/hbs.js` is the
-// implementation and its pane keeps the index in the key; this registry exists
-// so that a SignatureMethod can name it, not so that this file can manage that
-// state.
+// verifies perfectly and is worthless. This registry names the method
+// and does not keep a spent-leaf index (the parent's `client/src/hbs.js`
+// did). It exists so a SignatureMethod can name HSS/LMS, not so this
+// file can manage that state.
 //
 // One URI for the whole scheme, per the draft: there is no per-parameter-set
 // identifier, so the sizes below are unknown until a key is chosen.
@@ -1885,10 +2044,11 @@ var KEM_METHODS = {};
 });
 
 // ---------------------------------------------------------------------------
-// FrodoKEM AND eFrodoKEM — draft section 3.6.10, and the only algorithm in
-// this project with no library behind it. `client/src/frodokem.js` is written
-// from the specification and held to the reference implementation's own Known
-// Answer Tests for all twelve, which caught a real defect on its first run.
+// FrodoKEM AND eFrodoKEM — draft section 3.6.10. The parent's
+// `client/src/frodokem.js` was written from the specification, with no
+// library behind it, and held to the reference implementation's Known
+// Answer Tests. This file names the methods and does not carry that
+// code.
 //
 // **eFrodoKEM IS NOT "FrodoKEM WITHOUT THE SALT".** It is the original,
 // pre-2023 scheme: the salt was added to the standard variant along with a
@@ -1942,7 +2102,7 @@ function kemMethod(uri) {
 }
 
 // ---------------------------------------------------------------------------
-// HKDF, RFC 5869, on forge's HMAC. Extract then expand, written out because
+// HKDF, RFC 5869, on node's HMAC (forge's until #1615). Extract then expand, written out because
 // this is the step a recipient has to reproduce EXACTLY and because a KDF that
 // two implementations read differently produces a key that decrypts nothing
 // and names no reason.
@@ -1960,13 +2120,15 @@ function hkdf(prfUri, ikm, salt, info, lengthBytes) {
         'RFC 9231 names the HMAC family; hmac-sha256 is what section 3.8.1 ' +
         'RECOMMENDS.');
   }
-  var hashLen = md.create().digestLength;
+  var hashLen = md.digestLength;
   var actualSalt = salt && salt.length ? salt
     : new Array(hashLen + 1).join('\x00');
-  var extract = forge.hmac.create();
-  extract.start(md.create(), actualSalt);
-  extract.update(ikm);
-  var prk = extract.digest().getBytes();
+  // node's HMAC (#1615); every value is still a binary string.
+  var hmac = function (key, data) {
+    return nodeCrypto.createHmac(md.algorithm, Buffer.from(key, 'binary'))
+      .update(Buffer.from(data, 'binary')).digest('binary');
+  };
+  var prk = hmac(actualSalt, ikm);
   // Expand. T(0) is empty; T(n) = HMAC(PRK, T(n-1) || info || n).
   var out = '';
   var previous = '';
@@ -1977,10 +2139,8 @@ function hkdf(prfUri, ikm, salt, info, lengthBytes) {
       throw new Error('HKDF: RFC 5869 section 2.3 allows at most 255 ' +
           'blocks of output.');
     }
-    var expand = forge.hmac.create();
-    expand.start(md.create(), prk);
-    expand.update(previous + (info || '') + String.fromCharCode(counter));
-    previous = expand.digest().getBytes();
+    previous = hmac(prk, previous + (info || '') +
+                         String.fromCharCode(counter));
     out += previous;
     counter++;
   }
@@ -2180,16 +2340,21 @@ function filter2Includer(doc, filters) {
       return false;
     };
     var op = (f.filter || 'intersect').toLowerCase();
-    if (op === 'subtract') {
-      predicate = andPredicate(predicate, function (n) { return !closure(n); });
-    } else if (op === 'intersect') {
-      predicate = andPredicate(predicate, closure);
-    } else if (op === 'union') {
-      var prior = predicate;
-      predicate = function (n) { return closure(n) || (!prior || prior(n)); };
-    } else {
-      throw new Error('XPath Filter 2.0: unknown Filter "' + f.filter +
-          '" — it must be intersect, subtract or union.');
+    switch (op) {
+      case 'subtract':
+        predicate = andPredicate(predicate,
+          function (n) { return !closure(n); });
+        break;
+      case 'intersect':
+        predicate = andPredicate(predicate, closure);
+        break;
+      case 'union':
+        var prior = predicate;
+        predicate = function (n) { return closure(n) || (!prior || prior(n)); };
+        break;
+      default:
+        throw new Error('XPath Filter 2.0: unknown Filter "' + f.filter +
+            '" — it must be intersect, subtract or union.');
     }
   });
   log.debug("Leaving filter2Includer().");
@@ -2431,15 +2596,6 @@ function buildKeyInfo(opts) {
 }
 
 // --- The built-in RSA signer / verifier ------------------------------------
-function pssFor(hash) {
-  log.debug("Entering pssFor().");
-  var md = FORGE_MD[hash];
-  log.debug("Leaving pssFor().");
-  return forge.pss.create({ md: md.create(),
-      mgf: forge.mgf.mgf1.create(md.create()),
-      saltLength: md.create().digestLength });
-}
-
 function defaultSign(octets, spec, opts) {
   log.debug("Entering defaultSign().");
   if (spec.family !== 'rsa') {
@@ -2454,11 +2610,13 @@ function defaultSign(octets, spec, opts) {
   if (!opts.privateKeyPem) {
     throw new Error('signXml: privateKeyPem is required.');
   }
-  var pk = forge.pki.privateKeyFromPem(opts.privateKeyPem);
-  var md = FORGE_MD[spec.hash].create();
-  md.update(octets);
+  // NODE SIGNS (#1615): `octets` is a binary string, the bytes forge's
+  // `update()` hashed; PSS is MGF1 over the same hash with a digest-length
+  // salt, the parameters forge was given. Any hash node knows, so a method
+  // `common/crypto.js` registers beyond the four here is signed too.
   log.debug("Leaving defaultSign().");
-  return spec.pad === 'pss' ? pk.sign(md, pssFor(spec.hash)) : pk.sign(md);
+  return rsaSign(opts.privateKeyPem, spec.hash, Buffer.from(octets, 'binary'),
+                 spec.pad === 'pss');
 }
 
 // An RSA signature over `octets` (a binary string) checked by OpenSSL:
@@ -2583,41 +2741,47 @@ function signXml(xml, opts) {
   }
 
   var sigDoc, target, refUri, objectNode = null;
-  if (mode === 'enveloping') {
-    var objectId = o.objectId || ('obj-' + genId().slice(2));
-    sigDoc = new DOMParser().parseFromString(
-      '<ds:Signature xmlns:ds="' + DS_NS + '"><ds:Object Id="' +
-      xmlEscape(objectId) + '"/></ds:Signature>', 'application/xml');
-    objectNode = directChildByLocal(sigDoc.documentElement, 'Object');
-    objectNode.appendChild(sigDoc.importNode(doc.documentElement, true));
-    target = objectNode;
-    refUri = '#' + objectId;
-  } else if (mode === 'detached') {
-    var rootId = idOf(doc.documentElement);
-    if (!rootId) {
-      // A detached Reference names what it covers, and "" means "the document
-      // containing the signature" — which, for a standalone <ds:Signature>, is
-      // the signature itself. So the referenced document gets an Id, and the
-      // caller is told, because the document that verifies is now this one and
-      // not the one they typed.
-      rootId = genId();
-      doc.documentElement.setAttribute('ID', rootId);
-      notes.push('The referenced document had no ID attribute, so ID="' +
-          rootId + '" was added to its root element. A detached Reference ' +
-          'has to name what it covers, and the document that verifies is the ' +
-          'one returned below.');
-    }
-    sigDoc = new DOMParser().parseFromString(
-      '<ds:Signature xmlns:ds="' + DS_NS + '"/>', 'application/xml');
-    target = doc.documentElement;
-    refUri = '#' + rootId;
-  } else if (mode === 'enveloped') {
-    sigDoc = doc;
-    target = doc.documentElement;
-    var id = idOf(doc.documentElement);
-    refUri = id ? ('#' + id) : '';
-  } else {
-    throw new Error('Unknown signature type: ' + mode);
+  switch (mode) {
+    case 'enveloping':
+      var objectId = o.objectId || ('obj-' + genId().slice(2));
+      sigDoc = new DOMParser().parseFromString(
+        '<ds:Signature xmlns:ds="' + DS_NS + '"><ds:Object Id="' +
+        xmlEscape(objectId) + '"/></ds:Signature>', 'application/xml');
+      objectNode = directChildByLocal(sigDoc.documentElement, 'Object');
+      objectNode.appendChild(sigDoc.importNode(doc.documentElement, true));
+      target = objectNode;
+      refUri = '#' + objectId;
+      break;
+    case 'detached':
+      var rootId = idOf(doc.documentElement);
+      if (!rootId) {
+        // A detached Reference names what it covers, and "" means "the document
+        // containing the signature" — which, for a standalone <ds:Signature>,
+        // is
+        // the signature itself. So the referenced document gets an Id, and the
+        // caller is told, because the document that verifies is now this one
+        // and
+        // not the one they typed.
+        rootId = genId();
+        doc.documentElement.setAttribute('ID', rootId);
+        notes.push('The referenced document had no ID attribute, so ID="' +
+            rootId + '" was added to its root element. A detached Reference ' +
+            'has to name what it covers, and the document that verifies is the ' +
+            'one returned below.');
+      }
+      sigDoc = new DOMParser().parseFromString(
+        '<ds:Signature xmlns:ds="' + DS_NS + '"/>', 'application/xml');
+      target = doc.documentElement;
+      refUri = '#' + rootId;
+      break;
+    case 'enveloped':
+      sigDoc = doc;
+      target = doc.documentElement;
+      var id = idOf(doc.documentElement);
+      refUri = id ? ('#' + id) : '';
+      break;
+    default:
+      throw new Error('Unknown signature type: ' + mode);
   }
   if (o.refUri != null && o.refUri !== '') refUri = o.refUri;
 
@@ -2726,15 +2890,44 @@ function signXml(xml, opts) {
 }
 
 // --- Reading a Signature back -----------------------------------------------
+// THE TRANSFORMS A REFERENCE RUNS ARE ITS ds:Transforms' ds:Transform
+// CHILDREN, AND NOTHING ELSE. The allow list in verifyXml() reads ds:Transform
+// in the XML Signature namespace, so this reads exactly those: a Transforms or
+// Transform under any other namespace, a second Transforms, or anything but a
+// ds:Transform inside one is not quietly run or quietly skipped — it throws,
+// and the reference is reported as not verified (XMLDSIG 1.1 section 4.4.3.4
+// admits only ds:Transform there).
 function readTransforms(ref) {
   log.debug("Entering readTransforms().");
   var out = [];
-  var container = firstByLocal(ref, 'Transforms');
+  var container = null;
+  for (var c = ref.firstChild; c; c = c.nextSibling) {
+    if (c.nodeType !== 1 || c.localName !== 'Transforms') continue;
+    if (c.namespaceURI !== DS_NS) {
+      log.debug("Leaving readTransforms(). A foreign Transforms.");
+      throw new Error('The Reference carries a <Transforms> outside the XML ' +
+                      'Signature namespace.');
+    }
+    if (container) {
+      log.debug("Leaving readTransforms(). Two Transforms.");
+      throw new Error('The Reference carries more than one <Transforms>.');
+    }
+    container = c;
+  }
   if (!container) {
     log.debug("Leaving readTransforms(). None.");
     return out;
   }
-  var nodes = container.getElementsByTagNameNS('*', 'Transform');
+  var nodes = [];
+  for (var k = container.firstChild; k; k = k.nextSibling) {
+    if (k.nodeType !== 1) continue;
+    if (k.localName !== 'Transform' || k.namespaceURI !== DS_NS) {
+      log.debug("Leaving readTransforms(). Not a ds:Transform.");
+      throw new Error('The <Transforms> holds an element that is not a ' +
+                      'ds:Transform in the XML Signature namespace.');
+    }
+    nodes.push(k);
+  }
   for (var i = 0; i < nodes.length; i++) {
     var el = nodes[i];
     var t = { algorithm: el.getAttribute('Algorithm') || '' };
@@ -2783,6 +2976,43 @@ function rsaKeyFromKeyValue(sig) {
   return forge.pki.setRsaPublicKey(toBig(mod), toBig(exp));
 }
 
+// THE ONE ds:SignedInfo AND THE ONE ds:SignatureValue OF A SIGNATURE: direct
+// children of the ds:Signature, in the XML Signature namespace. A second one,
+// or an element of either local name in another namespace, is refused rather
+// than chosen between — whichever one a reader picks, a verifier that picks
+// differently checks one SignedInfo while the policy above it read another.
+// `common/crypto.js` selects with this too, so the element whose algorithms
+// it judges is the element verified here.
+//
+// Answers `{ signedInfo, signatureValue, problem }`; `problem` is '' when
+// both are there, once each.
+function signatureParts(sig) {
+  log.debug("Entering signatureParts().");
+  var found = { SignedInfo: [], SignatureValue: [] };
+  for (var c = sig ? sig.firstChild : null; c; c = c.nextSibling) {
+    if (c.nodeType !== 1 || !found[c.localName]) continue;
+    if (c.namespaceURI !== DS_NS) {
+      log.debug("Leaving signatureParts(). A foreign " + c.localName + ".");
+      return { signedInfo: null, signatureValue: null,
+               problem: 'The Signature carries a <' + c.localName + '> ' +
+                 'outside the XML Signature namespace.' };
+    }
+    found[c.localName].push(c);
+  }
+  var problem = '';
+  if (found.SignedInfo.length > 1 || found.SignatureValue.length > 1) {
+    problem = 'The Signature carries more than one ' +
+      (found.SignedInfo.length > 1 ? '<SignedInfo>' : '<SignatureValue>') +
+      '.';
+  } else if (!found.SignedInfo.length || !found.SignatureValue.length) {
+    problem = 'The Signature has no SignedInfo or no SignatureValue.';
+  }
+  log.debug("Leaving signatureParts(). " + (problem || 'One of each.'));
+  return { signedInfo: problem ? null : found.SignedInfo[0],
+           signatureValue: problem ? null : found.SignatureValue[0],
+           problem: problem };
+}
+
 // The generic verifier. `opts.referencedXml` is what makes a DETACHED
 // signature checkable: the references resolve into that document rather than
 // into the one carrying the Signature.
@@ -2815,19 +3045,22 @@ function verifyXml(xml, opts) {
       return { valid: false, error: e.message };
     }
   }
-  var sig = doc.documentElement.localName === 'Signature'
-    ? doc.documentElement : firstByLocal(doc, 'Signature');
+  // The ds:Signature, in the XML Signature namespace: the root when it is
+  // one, else the first in document order.
+  var root = doc.documentElement;
+  var sig = root.localName === 'Signature' && root.namespaceURI === DS_NS
+    ? root : (doc.getElementsByTagNameNS(DS_NS, 'Signature')[0] || null);
   if (!sig) {
     log.debug("Leaving verifyXml(). No signature.");
     return { valid: false, error: 'No <ds:Signature> element found.' };
   }
-  var si = directChildByLocal(sig, 'SignedInfo');
-  var svEl = directChildByLocal(sig, 'SignatureValue');
-  if (!si || !svEl) {
-    log.debug("Leaving verifyXml(). Incomplete signature.");
-    return { valid: false,
-             error: 'The Signature has no SignedInfo or no SignatureValue.' };
+  var parts = signatureParts(sig);
+  if (parts.problem) {
+    log.debug("Leaving verifyXml(). Signature structure: " + parts.problem);
+    return { valid: false, structureRefused: true, error: parts.problem };
   }
+  var si = parts.signedInfo;
+  var svEl = parts.signatureValue;
   var smEl = firstByLocal(si, 'SignatureMethod');
   var sigAlg = smEl ? smEl.getAttribute('Algorithm') : '';
   var cmEl = firstByLocal(si, 'CanonicalizationMethod');
@@ -2843,6 +3076,25 @@ function verifyXml(xml, opts) {
   }
   var cmIncl = cmEl ? firstByLocal(cmEl, 'InclusiveNamespaces') : null;
   var cmPrefixes = cmIncl ? prefixSet(cmIncl.getAttribute('PrefixList')) : null;
+  // A Transforms or Transform outside the XML Signature namespace is
+  // refused whether or not there is an allow list: the list below reads the
+  // ds: ones, and readTransforms() runs only those, so a foreign one would
+  // otherwise be neither checked nor run.
+  var looksLike = [].concat(
+    Array.prototype.slice.call(si.getElementsByTagNameNS('*', 'Transforms')),
+    Array.prototype.slice.call(si.getElementsByTagNameNS('*', 'Transform')));
+  for (var f = 0; f < looksLike.length; f++) {
+    if (looksLike[f].namespaceURI !== DS_NS) {
+      log.debug("Leaving verifyXml(). A transform outside the namespace.");
+      var foreignAlg = looksLike[f].getAttribute('Algorithm') || '';
+      return { valid: false, foreignTransform: true,
+               transformRefused: String(foreignAlg),
+               error: 'A Reference carries a <' + looksLike[f].localName +
+                 '> outside the XML Signature namespace (' +
+                 (looksLike[f].namespaceURI || 'no namespace') + ').',
+               signatureMethod: sigAlg, canonicalization: c14nAlg };
+    }
+  }
   if (Array.isArray(o.allowedTransforms)) {
     var named = si.getElementsByTagNameNS(DS_NS, 'Transform');
     for (var n = 0; n < named.length; n++) {
@@ -2876,6 +3128,7 @@ function verifyXml(xml, opts) {
     try {
       publicKey = forge.pki.publicKeyFromPem(o.publicKeyPem);
     } catch (e) {
+      log.debug("Caught in verifyXml(): " + ((e && e.message) || e));
       // Not an RSA SubjectPublicKeyInfo — an EC or HMAC verification does not
       // need one, and an RSA one with no key is reported by defaultVerify().
       publicKey = null;
@@ -3100,9 +3353,8 @@ module.exports = {
   HSS_LMS_URI: HSS_LMS_URI,
   PQ_SIG_URIS: PQ_SIG_URIS,
   // The key-encapsulation half, and the derivation that turns a KEM's shared
-  // secret into a content encryption key. `hkdf` is exported because it is
-  // held to RFC 5869's own vectors in tests/xmldsig_pqc.js — a KDF is where
-  // two implementations diverge silently.
+  // secret into a content encryption key. `hkdf` is exported because a
+  // KDF is where two implementations diverge silently.
   KEM_METHODS: KEM_METHODS,
   KEM_URIS: KEM_URIS,
   kemMethod: kemMethod,
@@ -3113,6 +3365,7 @@ module.exports = {
   readHkdfParams: readHkdfParams,
   signXml: signXml,
   verifyXml: verifyXml,
+  signatureParts: signatureParts,
   signQueryString: signQueryString,
   verifyQueryString: verifyQueryString,
   signWsSecurity: signWsSecurity,

@@ -40,12 +40,14 @@
 // ---------------------------------------------------------------------------
 
 const assert = require("assert");
+const ownPassword = require("./own_password");
 const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const facts = require("./service_facts.js");
 const wire = require("./krb5_wire.js");
 const { declineToRun } = require("./expectation.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -137,7 +139,7 @@ async function call(method, where, body) {
 async function ok(where, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", where, body);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
             what + ": " + r.status + " " + String(r.text).slice(0, 400));
   log.debug("Leaving ok().");
   return r.body;
@@ -297,7 +299,8 @@ async function setUp() {
   for (const role of ["front", "back", "other"]) {
     const made = await call("POST", "/kerberos/principals/create-service",
                             { spn: "HTTP/" + host(role) });
-    assert.ok(made.status === 200 && made.body.keytab, "create-service " +
+    assert.ok(made.status === HttpStatus.OK && made.body.keytab,
+              "create-service " +
               role + ": " + String(made.text).slice(0, 300));
     keys[role] = keysOf(made.body.keytab);
   }
@@ -309,7 +312,7 @@ async function setUp() {
   // A 400 here is an entry that already exists, which is used; the reason
   // is logged so that any other refusal says what it was.
   log.info("the service SPN's entry: HTTP " + sts.status +
-           (sts.status === 200 ? "" : " — " +
+           (sts.status === HttpStatus.OK ? "" : " — " +
             String((sts.body && sts.body.errors) || sts.text || "")
               .slice(0, 200)));
   const set = async function (application, attribute, mode, value) {
@@ -335,15 +338,21 @@ async function setUp() {
   // serves an application only the protocols it is declared for
   // (appAllowedProtocol): the front end is an OAuth client too.
   await set(idOf("front"), "appAllowedProtocol", "add", "oauth2");
+  // Temporary, then the person's own (#2160, `own_password.js`): a keytab
+  // reset is refused while a change is owed, in product.
   await ok("/users/create", { username: PERSON, invent: false,
-                              credential: "password", password: PASSWORD,
+                              credential: "password",
+                              password: ownPassword.temporaryFor(PASSWORD),
                               attributes: { cn: PERSON, givenName: "KT",
                                             sn: PERSON,
                                             mail: PERSON + "@kt.test" } },
            "created " + PERSON);
+  await ownPassword.ownPassword(base, PERSON, PASSWORD, function (one, value) {
+    return call("POST", "/users/set-password", { user: one, password: value });
+  });
   const keytab = await call("POST", "/kerberos/principals/reset-person-keytab",
     { username: PERSON, password: KEYTAB_PASSWORD });
-  assert.ok(keytab.status === 200 && keytab.body.keytab,
+  assert.ok(keytab.status === HttpStatus.OK && keytab.body.keytab,
             "a keytab for the person: " + String(keytab.text).slice(0, 300));
   const tgts = {
     front: await tgtWith("HTTP/" + host("front"), keys.front),
@@ -362,14 +371,15 @@ async function requesterSection(w) {
   let r = await postRst(rst(bst(built.token)));
   check("1a. a person's AP-REQ for " + K.spn + " is an assertion about them " +
         "with the Kerberos class", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 600));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 600));
     assert.strictEqual(textOf(r.text, "NameID"), PERSON);
     assert.strictEqual(textOf(r.text, "AuthnContextClassRef"),
                        "urn:oasis:names:tc:SAML:2.0:ac:classes:Kerberos");
   });
   r = await postRst(rst(bst(built.token)));
   check("1b. the same AP-REQ again is refused: a replay", function () {
-    assert.strictEqual(r.status, 500, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.INTERNAL_SERVER_ERROR, r.text
+      .slice(0, 300));
     assert.ok(/FailedAuthentication/.test(r.text), r.text.slice(0, 300));
   });
   log.debug("Leaving requesterSection().");
@@ -391,7 +401,7 @@ async function delegatedSection(w) {
   check("2a. an S4U2Proxy ticket inside ActAs, from the front end that " +
         "obtained it, is an assertion about the person naming the front " +
         "end as a delegate", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 600));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 600));
     assert.strictEqual(textOf(r.text, "NameID"), PERSON);
     assert.strictEqual(delegateOf(r.text), idOf("front"));
   });
@@ -399,7 +409,8 @@ async function delegatedSection(w) {
     "<wst14:ActAs xmlns:wst14=\"" + WST14 + "\">" +
     bst((await wire.apRequest(proxy)).token) + "</wst14:ActAs>"));
   check("2b. the same ticket from another service is refused", function () {
-    assert.strictEqual(r.status, 500, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.INTERNAL_SERVER_ERROR, r.text
+      .slice(0, 300));
     assert.ok(/InvalidRequest/.test(r.text), r.text.slice(0, 300));
   });
   log.debug("Leaving delegatedSection().");
@@ -415,7 +426,7 @@ async function issuedSection(w) {
       "</wsse:Username><wsse:Password>" + KEYTAB_PASSWORD +
       "</wsse:Password></wsse:UsernameToken>";
     const r = await postRst(rst(ut, "", GSS));
-    assert.strictEqual(r.status, 200, r.text.slice(0, 600));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 600));
     const opened = await openToken(textOf(r.text, "BinarySecurityToken"),
                                    w.keys.back);
     check("3a. wst:TokenType GSS: the back end's key opens the ticket, " +
@@ -461,7 +472,7 @@ async function exchangeSection(w) {
     subject_token_type: GSS });
   check("4a. an S4U2Proxy subject_token is exchanged for an access token " +
         "with the front end in act", function () {
-    assert.strictEqual(x.status, 200, JSON.stringify(x.json));
+    assert.strictEqual(x.status, HttpStatus.OK, JSON.stringify(x.json));
     const claims = JSON.parse(Buffer.from(String(x.json.access_token)
       .split(".")[1], "base64url").toString("utf8"));
     assert.ok(claims.act &&
@@ -477,7 +488,7 @@ async function exchangeSection(w) {
       subject_token: Buffer.from((await wire.apRequest(proxy)).token)
         .toString("base64url"),
       subject_token_type: GSS, requested_token_type: GSS });
-    assert.strictEqual(x.status, 200, JSON.stringify(x.json));
+    assert.strictEqual(x.status, HttpStatus.OK, JSON.stringify(x.json));
     const opened = await openToken(x.json.access_token, w.keys.back);
     check("4b. requested_token_type GSS: a Kerberos token for the back end, " +
           "issued_token_type the URI, token_type N_A, and a session key",

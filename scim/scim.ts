@@ -218,9 +218,9 @@
 // `any` for the type checker (#50): scimmy's declared types are stricter than
 // the loose shapes its own documentation passes, which is what this file does.
 import scimmyModule = require('scimmy');
+import HttpStatus = require('../common/http_status');
 const SCIMMY: any = scimmyModule;
 
-import app = require('../common/app');
 import helpers = require('../common/helpers');
 import Classes = require('../common/domain_classes');
 import InstanceSlot = require('../common/instance_slot');
@@ -260,6 +260,8 @@ import fedLinks = require('../federation/federation_links');
 // Every SCIM error this module sends carries an STS-SCIM-* code on the
 // response — see common/error_codes.js. A leaf.
 import errorCodes = require('../common/error_codes');
+// The unit a refused create is rolled back by (#1590 P8).
+import writeScope = require('../persistence/write_scope');
 // The mode (common/mode.js): which of the two warnings `GET /scim` draws is
 // true in this realm (#543 round 2).
 import mode = require('../common/mode');
@@ -280,6 +282,9 @@ import realms = require('../common/realms');
 // roster or an application that is a member of SECURITY_ADMIN.
 import adminRbac = require('../admin-ui/admin_rbac');
 import roles = require('../common/roles');
+import ProtectedFields = require('../common/protected_fields');
+// The last Security Administrator's claim across nodes (#3072). A leaf.
+import SecurityRoster = require('../common/security_roster');
 import SecurityOperations = require('../common/security_operations');
 import cells = require('../common/cells');
 // THE CONSOLE PROSE IN THE READER'S LANGUAGE (#543): `fill()` makes the
@@ -380,7 +385,14 @@ const REFUSED_USERNAME = 'invalid';
 // RFC 7644 section 3.4.2.2 sets no length on a filter, so this is this
 // service's own bound. A real filter over a dozen attributes is a few hundred
 // characters; 4096 leaves room for one nobody would write by hand.
-const SCIM_QUERY_MAX = 4096;
+import ScimProperties = require('./properties');
+const SCIM_QUERY_MAX = ScimProperties.SCIM_QUERY_MAX;
+
+// THE MOST ESCAPE CHARACTERS ONE TEXT scimmy TOKENISES MAY HOLD (#2916;
+// 1.1.x #2915): backslashes and line feeds together. scimmy 1.3.5's filter
+// tokeniser is slow on them, and a crafted text could hold a request for
+// seconds. A real filter holds none.
+const SCIM_FILTER_ESCAPES_MAX = ScimProperties.SCIM_FILTER_ESCAPES_MAX;
 
 // The URN a SearchRequest body must carry (section 3.4.3), written once.
 const SEARCH_REQUEST_URN =
@@ -942,6 +954,149 @@ class Scim {
     return !!wanted && String(name || '').trim().toLowerCase() === wanted;
   }
 
+  // ---------------------------------------------------------------------------
+  // ADMINISTRATORS ARE NOT WRITTEN OVER SCIM, BY DEFAULT (#2733, rcbj
+  // 2026-12-14). A SCIM client of this realm — another realm's outbound
+  // client, a provisioning product — must not be able to make somebody an
+  // administrator here, change one or remove one: a PATCH adding a member to
+  // `admin.writeGroup` was a console grant (`admin-ui/CLAUDE.md` 8a's fourth
+  // door), and a PUT of an administrator's User could disable them or take
+  // their name. So, while `scim.protectAdministrators` is on (the default,
+  // per realm), every write of a console role GROUP — create, PUT, PATCH,
+  // delete, and a create or rename whose displayName is a role group's cn —
+  // and every update or delete of the USER of a person who holds a console
+  // role here or is the realm's bootstrap administrator is refused 403,
+  // `STS-SCIM-0091`, from EVERY caller, a Security Administrator included:
+  // the console, `/admin-api` and LDAP are where administrators are made.
+  // Inside a Bulk each operation reaches the same handlers. Reads are
+  // unchanged. Not knowing whether an entry holds a role treats it as
+  // holding it (#645's rule). Off, the writes are #645's again.
+  // ---------------------------------------------------------------------------
+  private protectsAdministrators(): boolean {
+    const { log, config } = this.deps;
+    log.debug("Entering Scim.protectsAdministrators().");
+    log.debug("Leaving Scim.protectsAdministrators().");
+    return config.value('scim.protectAdministrators') !== false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE PROTECTED FIELDS OVER SCIM (#2971, rcbj's option (c), 2026-12-19). A
+  // change to a field the model marks `@protectedField` — a Group's members
+  // or displayName, a User's userName or name — needs a caller holding
+  // ADMIN_WRITE: a provisioning APPLICATION holds it as a member of the
+  // realm's ADMIN_WRITE role (#2733's arrangement for SECURITY_ADMIN), a
+  // person on the realm's roster. Creating a resource and changing its
+  // ordinary fields stay under `scim:write`. Development's unauthenticated
+  // SCIM may create and change ordinary fields, and is refused a protected
+  // one: nobody is asking, so nobody holds the role. Asked at the write
+  // (`ProtectedFields.holds()`), so a membership taken away while a request
+  // waits is taken away for its write.
+  // ---------------------------------------------------------------------------
+  private writePrincipal(req: ScimRequest): any {
+    const { log } = this.deps;
+    log.debug("Entering Scim.writePrincipal().");
+    const decision: any = (req && (req as any).scimAuth) || null;
+    const anonymous = !decision || decision.anonymous || !decision.principal;
+    const name = anonymous ? '' : String(decision.principal);
+    const isClient = !anonymous && !!decision.isClient;
+    const realm = realms.currentId();
+    log.debug("Leaving Scim.writePrincipal().");
+    return {
+      door: 'scim',
+      who: name,
+      holdsAdminWrite: function (): boolean {
+        if (anonymous) {
+          return false;
+        }
+        if (isClient) {
+          return roles.rolesOf({ kind: 'application', name: name,
+                                 authenticated: true })
+            .indexOf('ADMIN_WRITE') >= 0;
+        }
+        const held = adminRbac.rolesOf(name, realm);
+        return !!held && held.write === true && held.open !== true;
+      }
+    };
+  }
+
+  // The 403 for a write the directory refused because it changed a
+  // protected field (#2971): see writePrincipal().
+  private protectedRefusal(req: ScimRequest, written: any): any {
+    const { log, SCIMMY } = this.deps;
+    const { coded } = this;
+    log.debug("Entering Scim.protectedRefusal().");
+    const decision: any = (req && (req as any).scimAuth) || null;
+    const who = decision && !decision.anonymous && decision.principal
+      ? String(decision.principal) : '';
+    log.debug("Leaving Scim.protectedRefusal().");
+    return coded('STS-SCIM-0093', new SCIMMY.Types.Error(403, null,
+      ((written && written.errors && written.errors[0]) ||
+       'This change reaches a protected field.') + ' ' +
+      (who ? 'Make "' + who + '" a member of ADMIN_WRITE on /admin/roles ' +
+             '(POST /admin-api/roles/add-member), or leave the field out.'
+           : 'An unauthenticated caller holds no role: authenticate as a ' +
+             'provisioning application that is a member of ADMIN_WRITE.')));
+  }
+
+  // The 403 for a write of an administrator or a role group (#2733).
+  private administratorRefusal(req: ScimRequest, what: string): any {
+    const { log, errorCodes, SCIMMY } = this.deps;
+    const { coded } = this;
+    log.debug("Entering Scim.administratorRefusal().");
+    const decision: any = (req && (req as any).scimAuth) || null;
+    log.info(errorCodes.tag('STS-SCIM-0091') + 'scim: refusing ' +
+             String((decision && decision.principal) || 'a caller') + ': ' +
+             what + ' (scim.protectAdministrators).');
+    log.debug("Leaving Scim.administratorRefusal().");
+    return coded('STS-SCIM-0091', new SCIMMY.Types.Error(403, null,
+      'This realm does not let SCIM ' + what + ': administrators and the ' +
+      'groups that confer this service\'s roles are managed on the ' +
+      'console, /admin-api or LDAP, never over SCIM ' +
+      '(scim.protectAdministrators).'));
+  }
+
+  // Whether a person's entry administers the realm being served: a console
+  // role by membership, or its bootstrap administrator (#2733).
+  private entryAdministers(entry: any): boolean {
+    const { log, directory } = this.deps;
+    log.debug("Entering Scim.entryAdministers().");
+    let holds = false;
+    try {
+      holds = !!entry && adminRbac.administers(
+        String(directory.usernameOfEntry(entry) || entry.dn || ''),
+        realms.currentId()).length > 0;
+    } catch (e) {
+      // Not knowing treats them as holding (#645's rule): the refusal is
+      // the safe answer about somebody's account.
+      log.debug("Caught in Scim.entryAdministers(): " +
+                ((e && e.message) || e));
+      holds = !!entry;
+    }
+    log.debug("Leaving Scim.entryAdministers(). " + holds);
+    return holds;
+  }
+
+  // Whether any of the names given is a group that confers one of this
+  // service's own roles in the realm — the console's three, and every
+  // other built-in or native role's (`roles.roleGroupOf()`, #2733); a name
+  // that cannot be asked about is treated as one.
+  private isRoleGroup(names: unknown[]): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Scim.isRoleGroup().");
+    let answer = false;
+    try {
+      answer = names.some(function (name) {
+        return !!String(name == null ? '' : name).trim() &&
+          !!roles.roleGroupOf(String(name));
+      });
+    } catch (e) {
+      log.debug("Caught in Scim.isRoleGroup(): " + ((e && e.message) || e));
+      answer = true;
+    }
+    log.debug("Leaving Scim.isRoleGroup(). " + answer);
+    return answer;
+  }
+
   // The cn of a group entry, or the first RDN's value.
   private groupCnOf(entry: any, dn: string): string {
     const { log } = this.deps;
@@ -1012,7 +1167,8 @@ class Scim {
     // The code the throw site named. A Types.Error with none was raised inside
     // scimmy itself — its own schema coercion, filter parser or Bulk limits.
     errorCodes.mark(res, errorCodes.codeOf(error) ||
-      (error.status >= 500 ? 'STS-SCIM-0022' : 'STS-SCIM-0021'));
+      (error.status >= HttpStatus.INTERNAL_SERVER_ERROR ? 'STS-SCIM-0022' :
+       'STS-SCIM-0021'));
     // end() rather than send() — see the note on sendScim().
     res.status(error.status)
        .type('application/scim+json')
@@ -1260,7 +1416,20 @@ class Scim {
             log.debug("The SCIM handler refused an If-Match.");
             return undefined;
           }
-          return fn(req, res);
+          // BEFORE scimmy TOKENISES ANYTHING (#2916; 1.1.x #2915):
+          // see scimmyTextRefusal().
+          const unbounded = this.scimmyTextRefusal(req);
+          if (unbounded) {
+            this.sendScimError(req, res, info, unbounded);
+            log.debug("The SCIM handler refused a text scimmy would parse.");
+            return undefined;
+          }
+          // WHO IS WRITING (#2971), for the directory's protected-field
+          // question at every write this request makes: see
+          // writePrincipal().
+          return ProtectedFields.as(this.writePrincipal(req), () => {
+            return fn(req, res);
+          });
         })
         .catch((ex) => {
           log.debug("Caught in Scim.handle(): " + ((ex && ex.message) || ex));
@@ -1484,6 +1653,155 @@ class Scim {
     log.debug("Leaving Scim.queryParams(). " + Object.keys(params).length +
               " parameter(s).");
     return params;
+  }
+
+  // ---------------------------------------------------------------------------
+  // EVERY TEXT scimmy TOKENISES AS A FILTER, BOUNDED BEFORE IT DOES (#2916;
+  // 1.1.x #2915).
+  //
+  // A crafted SCIM filter, path or id can make scimmy's filter tokeniser
+  // backtrack for seconds per request. It is the library's code, so it
+  // cannot be rewritten here; what reaches it can be bounded. scimmy
+  // tokenises, and so this asks about:
+  //
+  //   * `filter`, `attributes` and `excludedAttributes`, on a query string
+  //     or in a SearchRequest body (`attributes` becomes a filter too);
+  //   * the resource id in the path, which scimmy turns into a filter;
+  //   * a PATCH operation's `path`, whose `[...]` is a value filter;
+  //   * the values of a PATCH `remove`, which scimmy builds a filter from;
+  //   * all of these inside a BulkRequest, which scimmy applies itself and
+  //     so never passes through the handlers below.
+  //
+  // Each text may hold at most SCIM_FILTER_ESCAPES_MAX escape characters
+  // (STS-SCIM-0092) and be at most SCIM_QUERY_MAX characters (STS-SCIM-0004,
+  // queryParams()'s bound, which a SearchRequest body, an id and a PATCH
+  // path did not have; a remove's values are bounded one string at a time,
+  // since a group's members are removed in one value). Asked after the
+  // credential, in handle(), so an anonymous caller learns nothing new. A
+  // body that is not JSON is left to the handler to refuse.
+  // ---------------------------------------------------------------------------
+  private scimmyTextRefusal(req: ScimRequest): any {
+    const { log, SCIMMY } = this.deps;
+    const { coded } = this;
+    log.debug("Entering Scim.scimmyTextRefusal().");
+    const texts: Array<{ name: string; text: string; long: boolean }> = [];
+    const add = function (name: string, value: unknown,
+                          longAllowed?: boolean): void {
+      if (value === undefined || value === null) {
+        return;
+      }
+      texts.push({ name: name, long: !!longAllowed,
+                   text: Array.isArray(value) ? value.map(String).join(',')
+                     : String(value) });
+    };
+    // A remove's values: every key and every string, walked rather than
+    // recursed (a body is up to the service's 5 MB), each string bounded
+    // alone and the escapes counted over all of them, since scimmy reads
+    // them as one filter.
+    const removeValues = function (name: string, value: unknown): void {
+      const pending: unknown[] = [value];
+      const strings: string[] = [];
+      while (pending.length) {
+        const one = pending.pop();
+        if (typeof one === 'string') {
+          strings.push(one);
+        } else if (one && typeof one === 'object') {
+          Object.keys(one).forEach(function (key) {
+            if (!Array.isArray(one)) {
+              strings.push(key);
+            }
+            pending.push((one as any)[key]);
+          });
+        }
+      }
+      strings.forEach(function (one) {
+        add(name, one);
+      });
+      add(name, strings.join(' '), true);
+    };
+    const query = req.query || {};
+    // A query parameter's length is queryParams()'s to refuse, with the
+    // detail it always gave; only its escapes are asked here.
+    ['filter', 'attributes', 'excludedAttributes'].forEach(function (name) {
+      const raw = query[name];
+      // EVERY ELEMENT OF A REPEATED PARAMETER, not only the one
+      // queryParams() hands on today (the first): what reaches scimmy
+      // must not depend on which copy a later reader picks.
+      (Array.isArray(raw) ? raw : [raw]).forEach(function (one: unknown) {
+        add('the ' + name + ' parameter', one, true);
+      });
+    });
+    if (req.params && req.params.id !== undefined) {
+      add('the resource id', req.params.id);
+    }
+    let body: any = null;
+    const raw = typeof req.body === 'string' ? req.body : '';
+    if (raw.trim()) {
+      try {
+        body = JSON.parse(raw);
+      } catch (e) {
+        log.debug("Caught in Scim.scimmyTextRefusal(): " +
+                  ((e && e.message) || e));
+        // Not JSON: scimBody() refuses it in the handler, with its own code.
+        body = null;
+      }
+    }
+    // A request body, and the `data` of each Bulk operation one level down
+    // (a Bulk operation carries no Bulk of its own).
+    const document = function (where: string, doc: any,
+                               depth: number): void {
+      if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+        return;
+      }
+      ['filter', 'attributes', 'excludedAttributes'].forEach(function (name) {
+        add(where + name, doc[name]);
+      });
+      const operations = Array.isArray(doc.Operations) ? doc.Operations : [];
+      operations.forEach(function (op: any, i: number) {
+        if (!op || typeof op !== 'object') {
+          return;
+        }
+        const at = where + 'Operations[' + i + '].';
+        add(at + 'path', op.path);
+        if (String(op.op || '').toLowerCase() === 'remove' &&
+            op.value !== undefined) {
+          removeValues(at + 'value', op.value);
+        }
+        if (depth === 0) {
+          document(at + 'data.', op.data, depth + 1);
+        }
+      });
+    };
+    document('the body\'s ', body, 0);
+    for (const one of texts) {
+      if (!one.long && one.text.length > SCIM_QUERY_MAX) {
+        log.debug("Leaving Scim.scimmyTextRefusal(). Too long.");
+        return coded('STS-SCIM-0004', new SCIMMY.Types.Error(400,
+          'invalidFilter', 'The ' + one.name.replace(/^the /, '') +
+          ' is ' + one.text.length + ' characters and the limit is ' +
+          SCIM_QUERY_MAX + '. It is parsed as a filter expression, so its ' +
+          'cost is a property of its length.'));
+      }
+      let escapes = 0;
+      for (let i = 0; i < one.text.length; i++) {
+        const c = one.text.charCodeAt(i);
+        if (c === 0x5c || c === 0x0a) {
+          escapes++;
+        }
+      }
+      if (escapes > SCIM_FILTER_ESCAPES_MAX) {
+        log.debug("Leaving Scim.scimmyTextRefusal(). Too many escapes.");
+        return coded('STS-SCIM-0092', new SCIMMY.Types.Error(400,
+          'invalidFilter', 'The ' + one.name.replace(/^the /, '') +
+          ' holds ' + escapes + ' escape characters (backslashes and ' +
+          'line feeds), and the limit is ' + SCIM_FILTER_ESCAPES_MAX +
+          '. It is parsed as a filter expression, and the parser is slow ' +
+          'on them.'));
+      }
+    }
+    log.debug("Leaving Scim.scimmyTextRefusal(). " + texts.length +
+              " text(s) within the bounds.");
+    return null;
   }
 
   // A SearchRequest body (section 3.4.3) carries the same members in JSON. Same
@@ -2009,10 +2327,56 @@ class Scim {
   // status. Inert anywhere a create cannot race.
   // ---------------------------------------------------------------------------
   private claimingIngress(type: string, handler: Fn): Fn {
-    const { log, directory, createClaims, SCIMMY } = this.deps;
+    const { log, SCIMMY } = this.deps;
     const { coded } = this;
     log.debug("Entering Scim.claimingIngress(). " + type);
     log.debug("Leaving Scim.claimingIngress().");
+    // A DEFECT IS A 500, NOT THE 404 SCIMMY MAKES OF IT (#1590 P1). scimmy
+    // rethrows a Types.Error untouched and flattens anything else a write
+    // handler throws into "Resource undefined not found", a 404 — and a 4xx
+    // is a refusal the operation chose, which keeps what it wrote (rcbj's
+    // Q1). An exception half-way through a create is not that: answered
+    // 500, its unit of work is rolled back.
+    const claimed = this.claimedIngress(type, handler);
+    // EACH WRITE IS A SAVEPOINT OF THE REQUEST'S UNIT (#1590 P8, the review
+    // of #2933). A Bulk's operations are answered one by one (RFC 7644
+    // section 3.7), so one refused after it wrote must take back only its
+    // own writes: `undoCreate()`'s `undoOperation()` dooms `current()`,
+    // which is this savepoint. A single write is one too since #2934, which
+    // gave a consequence run after the savepoint ended (an
+    // `account_review.activity` filing) to the request's unit; before it,
+    // that write outlived the request's rollback (`unit_atomicity.js` B).
+    // Outside a unit, or with units off, it runs as it always did.
+    const inSavepoint = (resource, data, ctx) => {
+      if (!writeScope.current()) {
+        return claimed(resource, data, ctx);
+      }
+      return writeScope.unit('a SCIM ' + type + ' write', () => {
+        return claimed(resource, data, ctx);
+      });
+    };
+    return async (resource, data, ctx) => {
+      try {
+        return await inSavepoint(resource, data, ctx);
+      } catch (e) {
+        log.debug("Caught in the SCIM " + type + " ingress: " +
+                  ((e && e.message) || e));
+        if (e instanceof SCIMMY.Types.Error) {
+          throw e;
+        }
+        throw coded('STS-SCIM-0020', new SCIMMY.Types.Error(500, null,
+          String((e && e.message) || e)));
+      }
+    };
+  }
+
+  // The ingress `claimingIngress()` guards: the cell, the name claim, and
+  // the handler.
+  private claimedIngress(type: string, handler: Fn): Fn {
+    const { log, directory, createClaims, SCIMMY } = this.deps;
+    const { coded } = this;
+    log.debug("Entering Scim.claimedIngress(). " + type);
+    log.debug("Leaving Scim.claimedIngress().");
     return async (resource, data, ctx) => {
       const req = (ctx || {}).req;
       // THE PERSON'S CELL (#98), before either claim below and before
@@ -2053,7 +2417,7 @@ class Scim {
       try {
         written = await handler(resource, data, ctx);
       } catch (e) {
-        log.debug("Caught in Scim.claimingIngress(): " +
+        log.debug("Caught in Scim.claimedIngress(): " +
                   ((e && e.message) || e));
         held.settle(false);
         throw e;
@@ -2351,6 +2715,14 @@ class Scim {
             'There is no entry at ' + resource.id + ' under ' +
             directory.usersDn() + '.'));
         }
+        // AN ADMINISTRATOR'S ACCOUNT (#2733): see administratorRefusal().
+        // A PUT, a PATCH and a 409-adoption PUT by userName all arrive here
+        // with the id of the entry they would change.
+        if (existing && this.protectsAdministrators() &&
+            this.entryAdministers(existing)) {
+          throw this.administratorRefusal(req, 'change the User of an ' +
+            'administrator of this realm');
+        }
         // A HOLDER'S ACCOUNT (#645): see securityRefusal().
         if (existing && this.entryHoldsSecurity(existing)) {
           const refusedHere = this.securityRefusal(req,
@@ -2415,9 +2787,21 @@ class Scim {
         // through undoCreate(), which deletes what this request made.
         let createdHere = '';
         const undoCreate = (err: any): any => {
+          // THE UNIT FIRST (#1590 P8): where it holds the entry's image it
+          // undoes everything this request wrote, the entry with the rest;
+          // the delete below is for where it cannot (memory mode, units
+          // off).
+          if (createdHere && writeScope.undoOperation(
+            'a SCIM create that was refused', [['d', createdHere]])) {
+            createdHere = '';
+          }
           if (createdHere) {
+            // `undo`: a person who never stood is told nothing, and no
+            // observer hears of an account removed (#1590 P1, as a service
+            // account's compensation does): the mail it queued outlived
+            // the unit of work that rolled the create back.
             const undone = directory.deletePerson(createdHere,
-              { door: 'a SCIM create that was refused' });
+              { door: 'a SCIM create that was refused', undo: true });
             if (!undone.ok) {
               log.warn(errorCodes.tag('STS-SCIM-0090') + 'scim: a refused ' +
                        'create left ' + createdHere + ' behind: ' +
@@ -2553,7 +2937,8 @@ class Scim {
         // A `cn` FROM THE NAMES where the resource gives no displayName
         // (#396), as every other door does; and on an update, no required
         // value taken away — a PATCH reaches here as the whole resource too.
-        attributePolicy.deriveCommonName(converted.attributes);
+        const cnDerived =
+          attributePolicy.deriveCommonName(converted.attributes);
         if (existing && before) {
           // WHOSE PROFILE (#1241): the person as the write leaves them —
           // their own stsAttributePolicy (SCIM maps none, so the entry's)
@@ -2599,8 +2984,33 @@ class Scim {
         }
         // `scim` (#64): an address a provisioning client sends is verified —
         // SCIM is one of the trusted sources rcbj named.
-        const written = directory.writePerson(dn, converted.attributes,
-                                              { mailSource: 'scim' });
+        // THE SECOND HALF OF A CREATE (#2971): createUser() made the entry
+        // and this write puts SCIM's values over it, so it is the create,
+        // and the create's rule is scim:write's. An update is asked.
+        // A `cn` derived above where the entry held none is the service's
+        // filling of an empty name, not the caller's change of one
+        // (`ProtectedFields.filling()`).
+        // `completesCreate` (#3093): on a create this write is the create's
+        // second half, so the entry keeps ONE instant for createTimestamp
+        // and modifyTimestamp — RFC 7643 section 3.1's `lastModified` equal
+        // to `created` on a resource nobody has modified. They were two
+        // readings of the clock, a few milliseconds and sometimes a second
+        // boundary apart (`stampWritten()` in ldap_server.js argues it).
+        const completesCreate = !!createdHere;
+        const writePersonNow = (): any => {
+          const write = (): any => {
+            return directory.writePerson(dn, converted.attributes,
+                                         { mailSource: 'scim',
+                                           completesCreate });
+          };
+          return cnDerived ? ProtectedFields.filling(['cn'], write) : write();
+        };
+        const written = createdHere
+          ? ProtectedFields.asDirectory(writePersonNow)
+          : writePersonNow();
+        if (!written.ok && written.reason === 'protected-field') {
+          throw undoCreate(this.protectedRefusal(req, written));
+        }
         if (!written.ok) {
           // 500 and not 507 for a full directory: RFC 7644 section 3.12 lists
           // no 507, and scimmy refuses to build an error it does not list.
@@ -2637,7 +3047,9 @@ class Scim {
         // sweep is still right for the two callers that mean every entry and
         // wrong for every caller that means one.
         if (!existing && this.inventOnCreate()) {
-          directory.populateVcAttributesAt(dn);
+          // Still the create (#3093): what it fills does not move
+          // `meta.lastModified` off `meta.created`.
+          directory.populateVcAttributesAt(dn, { completesCreate: true });
         }
 
         // ONLY THE UPDATE IS RECORDED HERE. createUser() writes its own
@@ -2657,6 +3069,12 @@ class Scim {
       }))
       .degress(async (resource, ctx) => {
         log.debug("Entering the SCIM User degress handler. id=" + resource.id);
+        // AN ADMINISTRATOR'S ACCOUNT (#2733): see administratorRefusal().
+        if (this.protectsAdministrators() &&
+            this.entryAdministers(directory.readPerson(resource.id))) {
+          throw this.administratorRefusal((ctx || {}).req, 'delete the User ' +
+            'of an administrator of this realm');
+        }
         // A HOLDER'S ACCOUNT (#645): see securityRefusal().
         if (this.entryHoldsSecurity(directory.readPerson(resource.id))) {
           const refusedHere = this.securityRefusal((ctx || {}).req,
@@ -2667,6 +3085,12 @@ class Scim {
           }
         }
         const removed = directory.deletePerson(resource.id);
+        // THE LAST SECURITY ADMINISTRATOR (#3072): RFC 7644 section 3.12's
+        // 400, the request valid and the state it would leave refused.
+        if (!removed.ok && removed.reason === 'last-security-administrator') {
+          throw coded('STS-ADMIN-1135',
+            new SCIMMY.Types.Error(400, 'mutability', removed.errors[0]));
+        }
         if (!removed.ok && removed.reason === 'protected') {
           // THE DEFAULT REALM'S BOOTSTRAP ADMINISTRATOR (2026-09-13), which no
           // door may delete — see ldap_server.js's
@@ -2690,11 +3114,10 @@ class Scim {
               : 'There is no entry at ' + resource.id + ' under ' +
                 directory.usersDn() + '.'));
         }
-        // The dangling memberships a delete leaves are logged by the
-        // directory for the batch, in one walk (#351): referential integrity
-        // is a directory feature and not a protocol rule, and /admin/groups
-        // exists to report exactly this. A SCIM client that means to remove
-        // somebody from their groups has to say so.
+        // The directory takes the person out of every group that lists them
+        // (forgetGroupMemberships(), #1612) and logs it for the batch, in one
+        // walk (#351); a SCIM client need not remove them from their groups
+        // first.
         this.auditScim('user.delete', resource.id, {}, (ctx || {}).req);
         // INSIDE A BULK (#351), every so many deletes: the batch's gathered
         // sign-outs are handed over and the event loop turns once, so a
@@ -2731,7 +3154,7 @@ class Scim {
                   " of " + all.length + " group(s).");
         return matched.map(scimMap.prune);
       })
-      .ingress(claimingIngress('Group', (resource, data, ctx) => {
+      .ingress(claimingIngress('Group', async (resource, data, ctx) => {
         log.debug("Entering the SCIM Group ingress handler. id=" +
                   (resource.id || '(a create)'));
         const req = (ctx || {}).req;
@@ -2749,6 +3172,18 @@ class Scim {
             new SCIMMY.Types.Error(404, null,
                                    'There is no group at ' + resource.id +
                                    '.'));
+        }
+        // A CONSOLE ROLE GROUP (#2733): see administratorRefusal(). Its
+        // name now, by cn and by DN, and the name the write would give it,
+        // so neither a create under a role group's cn nor a rename onto one
+        // passes.
+        if (this.protectsAdministrators() && this.isRoleGroup(existing
+              ? [this.groupCnOf(existing, resource.id), existing.dn,
+                 data.displayName === undefined ? '' : displayName]
+              : [displayName])) {
+          throw this.administratorRefusal(req, existing
+            ? 'change a group that confers one of this service\'s roles'
+            : 'create a group that confers one of this service\'s roles');
         }
         // THE ROLE'S GROUP (#645): see securityRefusal().
         if (this.isSecurityGroup(existing
@@ -2812,7 +3247,23 @@ class Scim {
               return directory.dnForResourceId(value);
             });
         }
-        const written = directory.writeGroupEntry(dn, converted.attributes);
+        // THE SECURITY ADMINISTRATOR ROSTER'S CLAIM (#3072,
+        // `common/security_roster.ts`): asked for by the directory, taken,
+        // and the same write made again inside it.
+        const written: any = await SecurityRoster.writeWithClaim(() => {
+          return directory.writeGroupEntry(dn, converted.attributes);
+        }, (sentence) => {
+          return errorCodes.mark({ ok: false, reason: 'security-roster',
+                                   errors: [sentence] }, 'STS-ADMIN-1136');
+        });
+        if (!written.ok && written.reason === 'protected-field') {
+          throw this.protectedRefusal(req, written);
+        }
+        if (!written.ok && (written.reason === 'last-security-administrator' ||
+                            written.reason === 'security-roster')) {
+          throw coded(errorCodes.codeOf(written) || 'STS-ADMIN-1135',
+            new SCIMMY.Types.Error(400, 'mutability', written.errors[0]));
+        }
         if (!written.ok) {
           // 500 and not 507 for a full directory: RFC 7644 section 3.12 lists
           // no 507, and scimmy refuses to build an error it does not list.
@@ -2843,8 +3294,15 @@ class Scim {
       }))
       .degress((resource, ctx) => {
         log.debug("Entering the SCIM Group degress handler. id=" + resource.id);
-        // THE ROLE'S GROUP (#645): see securityRefusal().
         const doomed = directory.readGroupEntry(resource.id);
+        // A CONSOLE ROLE GROUP (#2733): see administratorRefusal().
+        if (doomed && this.protectsAdministrators() &&
+            this.isRoleGroup([this.groupCnOf(doomed, resource.id),
+                              doomed.dn])) {
+          throw this.administratorRefusal((ctx || {}).req,
+            'delete a group that confers one of this service\'s roles');
+        }
+        // THE ROLE'S GROUP (#645): see securityRefusal().
         if (doomed && this.isSecurityGroup(this.groupCnOf(doomed,
                                                           resource.id))) {
           const refusedHere = this.securityRefusal((ctx || {}).req,
@@ -2854,6 +3312,10 @@ class Scim {
           }
         }
         const removed = directory.deleteGroupEntry(resource.id);
+        if (!removed.ok && removed.reason === 'last-security-administrator') {
+          throw coded('STS-ADMIN-1135',
+            new SCIMMY.Types.Error(400, 'mutability', removed.errors[0]));
+        }
         if (!removed.ok) {
           throw coded(errorCodes.codeOf(removed) || 'STS-SCIM-0012',
             new SCIMMY.Types.Error(removed.reason === 'notLeaf' ? 400 : 404,
@@ -2989,7 +3451,8 @@ class Scim {
     return async (req, res) => {
       const list = await new Resource(this.queryParams(req))
         .read({ req: req });
-      this.sendScim(req, res, { operation: 'list', resourceType: type }, 200,
+      this.sendScim(req, res, { operation: 'list', resourceType: type },
+                    HttpStatus.OK,
                     list);
     };
   }
@@ -3015,7 +3478,8 @@ class Scim {
       }
       const list = await new Resource(this.searchParams(body))
         .read({ req: req });
-      this.sendScim(req, res, { operation: 'search', resourceType: type }, 200,
+      this.sendScim(req, res, { operation: 'search', resourceType: type },
+                    HttpStatus.OK,
                     list);
     };
   }
@@ -3027,7 +3491,8 @@ class Scim {
     return async (req, res) => {
       const one = await new Resource(String(req.params.id),
                                      this.queryParams(req)).read({ req: req });
-      this.sendScim(req, res, { operation: 'read', resourceType: type }, 200,
+      this.sendScim(req, res, { operation: 'read', resourceType: type },
+                    HttpStatus.OK,
                     one);
     };
   }
@@ -3079,7 +3544,8 @@ class Scim {
         throw e;
       }
       held.settle(true);
-      this.sendScim(req, res, { operation: 'create', resourceType: type }, 201,
+      this.sendScim(req, res, { operation: 'create', resourceType: type },
+                    HttpStatus.CREATED,
                     created,
                     this.locationPrefix(req, type + 's') +
                       encodeURIComponent(created.id));
@@ -3095,7 +3561,8 @@ class Scim {
       const updated = await new Resource(String(req.params.id),
                                          this.queryParams(req))
         .write(body, { req: req });
-      this.sendScim(req, res, { operation: 'replace', resourceType: type }, 200,
+      this.sendScim(req, res, { operation: 'replace', resourceType: type },
+                    HttpStatus.OK,
                     updated);
     };
   }
@@ -3201,10 +3668,11 @@ class Scim {
         .patch(body, { req: req });
       if (patched === undefined) {
         this.sendScim(req, res, { operation: 'modify', resourceType: type },
-                      204, undefined);
+                      HttpStatus.NO_CONTENT, undefined);
         return;
       }
-      this.sendScim(req, res, { operation: 'modify', resourceType: type }, 200,
+      this.sendScim(req, res, { operation: 'modify', resourceType: type },
+                    HttpStatus.OK,
                     patched);
     };
   }
@@ -3215,7 +3683,8 @@ class Scim {
     log.debug("Leaving Scim.deleteHandler().");
     return async (req, res) => {
       await new Resource(String(req.params.id)).dispose({ req: req });
-      this.sendScim(req, res, { operation: 'delete', resourceType: type }, 204,
+      this.sendScim(req, res, { operation: 'delete', resourceType: type },
+                    HttpStatus.NO_CONTENT,
                     undefined);
     };
   }
@@ -3356,7 +3825,7 @@ class Scim {
    * @param app - the shared express application
    */
   registerRoutes(app: any): void {
-    const { log, xmlEscape, baseUrlOf, audit, directory, scimAuth, errorCodes,
+    const { log, baseUrlOf, audit, directory, scimAuth, errorCodes,
             SCIMMY } = this.deps;
     const { coded } = this;
     log.debug("Entering Scim.registerRoutes().");
@@ -3430,7 +3899,7 @@ class Scim {
         this.sendScim(req, res,
                       { operation: 'discovery',
                         resourceType: 'ServiceProviderConfig' },
-                      200, body);
+                      HttpStatus.OK, body);
       }));
 
     app.get(BASE + '/ResourceTypes', this.handle(
@@ -3442,7 +3911,8 @@ class Scim {
         // one of its attributes (#699).
         this.sendScim(req, res,
                       { operation: 'discovery', resourceType: 'ResourceType' },
-                      200, this.deps.realmSchema.publishResourceTypes(list));
+                      HttpStatus.OK, this.deps.realmSchema
+                        .publishResourceTypes(list));
       }));
 
     app.get(BASE + '/ResourceTypes/:id', this.handle(
@@ -3452,7 +3922,8 @@ class Scim {
             String(req.params.id)).read();
         this.sendScim(req, res,
                       { operation: 'discovery', resourceType: 'ResourceType' },
-                      200, this.deps.realmSchema.publishResourceTypes(one));
+                      HttpStatus.OK, this.deps.realmSchema
+                        .publishResourceTypes(one));
       }));
 
     app.get(BASE + '/Schemas', this.handle(
@@ -3464,7 +3935,8 @@ class Scim {
         // section 7), on a copy of what scimmy drew: its definitions are the
         // process's, and it would enforce a `required` on the way out too.
         this.sendScim(req, res,
-                      { operation: 'discovery', resourceType: 'Schema' }, 200,
+                      { operation: 'discovery', resourceType: 'Schema' },
+                        HttpStatus.OK,
                       this.deps.realmSchema.publishSchemas(list));
       }));
 
@@ -3474,7 +3946,8 @@ class Scim {
         const one =
           await new SCIMMY.Resources.Schema(String(req.params.id)).read();
         this.sendScim(req, res,
-                      { operation: 'discovery', resourceType: 'Schema' }, 200,
+                      { operation: 'discovery', resourceType: 'Schema' },
+                        HttpStatus.OK,
                       this.deps.realmSchema.publishSchemas(one));
       }));
 
@@ -3485,7 +3958,7 @@ class Scim {
                                                     this.queryParams(req))
           .read({ req: req });
         this.sendScim(req, res, { operation: 'read', resourceType: 'Self' },
-                      200, one);
+                      HttpStatus.OK, one);
       }));
 
     app.put(BASE + '/Me', this.handle(
@@ -3495,7 +3968,7 @@ class Scim {
                                                         this.queryParams(req))
           .write(this.scimBody(req), { req: req });
         this.sendScim(req, res, { operation: 'replace', resourceType: 'Self' },
-                      200, updated);
+                      HttpStatus.OK, updated);
       }));
 
     app.patch(BASE + '/Me', this.handle(
@@ -3506,11 +3979,11 @@ class Scim {
           .patch(this.scimBody(req), { req: req });
         if (patched === undefined) {
           this.sendScim(req, res, { operation: 'modify', resourceType: 'Self' },
-                        204, undefined);
+                        HttpStatus.NO_CONTENT, undefined);
           return;
         }
         this.sendScim(req, res, { operation: 'modify', resourceType: 'Self' },
-                      200, patched);
+                      HttpStatus.OK, patched);
       }));
 
     app.delete(BASE + '/Me', this.handle(
@@ -3526,7 +3999,7 @@ class Scim {
         await new SCIMMY.Resources.User(this.meSubject(req))
           .dispose({ req: req });
         this.sendScim(req, res, { operation: 'delete', resourceType: 'Self' },
-                      204, undefined);
+                      HttpStatus.NO_CONTENT, undefined);
       }));
 
     app.post(BASE + '/Me', this.handle(
@@ -3554,7 +4027,7 @@ class Scim {
       const hoba = auth.schemes.filter((row) => {
         return row.id === 'hoba';
       })[0] || {};
-      res.status(200)
+      res.status(HttpStatus.OK)
          .type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify({
@@ -3641,7 +4114,7 @@ class Scim {
       log.debug("Entering POST " + HOBA_REGISTER_PATH + ".");
       if (!this.enabled()) {
         errorCodes.mark(res, 'STS-SCIM-0001');
-        res.status(501).type('application/json')
+        res.status(HttpStatus.NOT_IMPLEMENTED).type('application/json')
            .set('Cache-Control', 'no-store')
            .send(JSON.stringify({ error: 'SCIM is turned off on this service ' +
                                          '(scim.enabled), and HOBA ' +
@@ -3760,7 +4233,7 @@ class Scim {
         const list = await new SCIMMY.Messages.SearchRequest(request)
           .apply([SCIMMY.Resources.User, SCIMMY.Resources.Group], { req: req });
         this.sendScim(req, res, { operation: 'search', resourceType: 'User' },
-                      200, list);
+                      HttpStatus.OK, list);
       }));
 
     // --- bulk (section 3.7) --------------------------------------------------
@@ -3796,6 +4269,11 @@ class Scim {
         // read and ended for the batch together, not one person at a time.
         const bulk = new SCIMMY.Messages.BulkRequest(body,
                                                      this.bulkMaxOperations());
+        // SEVERAL OPERATIONS IN ONE UNIT (#1590 P8): never doomed whole by
+        // one operation's undo; each write is a savepoint of it.
+        writeScope.carriesSeveral('a SCIM Bulk of ' +
+          (Array.isArray(body && body.Operations) ? body.Operations.length
+            : 0) + ' operation(s)');
         const result = await directory.inPersonBatch(() => {
           return bulk.apply([SCIMMY.Resources.User, SCIMMY.Resources.Group],
                             { req: req });
@@ -3808,7 +4286,7 @@ class Scim {
         // stated on /admin/scim, because a reader adding the column up will
         // otherwise find it does not tally.
         this.sendScim(req, res, { operation: 'bulk', resourceType: 'Bulk' },
-                      200, result);
+                      HttpStatus.OK, result);
       }));
 
     // --- everything else under the base (section 3.12) -----------------------
@@ -3846,7 +4324,7 @@ class Scim {
       const info = this.description(req);
       if (DescriptionPages.asksForJson(req,
             String(req.query.format || '').toLowerCase() === 'json')) {
-        res.status(200).set('Cache-Control', 'no-store').json(info);
+        res.status(HttpStatus.OK).set('Cache-Control', 'no-store').json(info);
         log.debug("Leaving GET /scim. JSON.");
         return;
       }

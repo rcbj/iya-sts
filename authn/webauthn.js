@@ -58,7 +58,8 @@ const algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 // than coping. Maps come back as a Map because COSE keys are integers, several
 // of them negative.
 
-const MAX_DEPTH = 24;
+const AuthnProperties = require('./properties');
+const MAX_DEPTH = AuthnProperties.MAX_DEPTH;
 
 function cborRead(buf, offset, depth) {
   log.debug('Entering cborRead().');
@@ -215,14 +216,14 @@ const INSECURE_COSE_ALGS = algorithmRegistry.insecureCoseIds();
 /**
  * The COSE key type AKP (RFC 9964), which an ML-DSA key has.
  */
-const COSE_KTY_AKP = 7;
+const COSE_KTY_AKP = AuthnProperties.COSE_KTY_AKP;
 // WebAuthn Level 3 section 7.1: a credential id longer than this SHOULD fail
 // the registration, and here it does.
 /**
  * The longest credential id a registration accepts (WebAuthn Level 3,
  * section 7.1).
  */
-const MAX_CREDENTIAL_ID_BYTES = 1023;
+const MAX_CREDENTIAL_ID_BYTES = AuthnProperties.MAX_CREDENTIAL_ID_BYTES;
 
 // base64url, from common/crypto.js — see the note beside helpers.js's. This
 // was the third copy of the same three lines in this service.
@@ -264,12 +265,18 @@ function coseKeyToJwk(coseKey) {
     jwk = { kty: 'OKP', crv: crv, x: b64u(coseKey.get(-2)) };
   } else if (kty === COSE_KTY_AKP) {
     // RFC 9964: the algorithm is part of an AKP key, not beside it, so a key
-    // whose `alg` is not an ML-DSA identifier is not one this reads.
+    // whose `alg` is not an ML-DSA identifier is not one this reads. A
+    // hybrid composite (#2630; all five of draft -07 since #2686) is an AKP
+    // key too, by draft-ietf-jose-pq-composite-sigs-07 section 4.1: its
+    // `pub` is the ML-DSA key followed by the classical one (the
+    // uncompressed P-384 or P-256 point, or the raw Ed25519 key), and
+    // `crypto.js`'s `verifyCoseSignature()` hands it to `pq_jose.js`, which
+    // needs BOTH halves of the signature to verify.
     if (!/^ML-DSA-/.test(String(COSE_ALGS[String(alg)] || '')) ||
         !Buffer.isBuffer(coseKey.get(-1))) {
       log.debug('Leaving coseKeyToJwk(). Threw.');
-      throw new Error('an AKP COSE key needs an ML-DSA alg and a pub; this ' +
-                      'one has alg ' + alg);
+      throw new Error('an AKP COSE key needs an ML-DSA or composite ' +
+                      'ML-DSA alg and a pub; this one has alg ' + alg);
     }
     jwk = { kty: 'AKP', pub: b64u(coseKey.get(-1)) };
   } else {
@@ -603,7 +610,9 @@ function verifyRegistration(input) {
  * @param input - `authenticatorData`, `clientDataJSON` and `signature`
  * (base64url), `publicKeyJwk`, `expectedChallenge`, `expectedOrigin`,
  * `expectedRpId`, and optionally `requireUserVerification`,
- * `previousSignCount` and `allowInsecure` (accept RS1)
+ * `previousSignCount`, `allowInsecure` (accept RS1), and `expectedAppId`
+ * with `appidUsed` (#1955 P7: the rpIdHash is SHA-256 of the AppID only
+ * when both are given and `appidUsed` is true)
  * @returns `ok`, every check with its result, whether the signature is
  * valid, the signature counter, the flags, and the algorithm checked with
  * (`coseAlg`, `algorithm`)
@@ -624,10 +633,29 @@ function verifyAssertion(input) {
         'got ' + cd.json.challenge);
   c.add('origin matches', cd.json.origin === input.expectedOrigin,
         'got ' + cd.json.origin + ', expected ' + input.expectedOrigin);
-  c.add('rpIdHash is SHA-256 of the RP ID',
-        authData.rpIdHash.equals(sha256(Buffer.from(input.expectedRpId,
-                                                    'utf8'))),
-        'rpId=' + input.expectedRpId);
+  // THE RP ID HASH, OR A LEGACY U2F APPID'S (#1955 P7). WebAuthn Level 3
+  // section 10.1.1: a client that used the `appid` extension reports
+  // `appid: true` in its extension outputs, and the authenticator data's
+  // rpIdHash is then SHA-256 of the AppID, not of the RP ID. ONLY THEN: the
+  // AppID is hashed only where the caller names one (`expectedAppId`, the
+  // AppID the credential was imported under, and only where the realm still
+  // permits it) AND the client said it used it (`appidUsed`). A credential
+  // registered here never has an AppID, so a client claiming `appid: true`
+  // for it is still held to the RP ID; an imported credential whose client
+  // did not say so is held to the RP ID too, which its U2F signature cannot
+  // satisfy.
+  const appIdHashed = !!input.expectedAppId && input.appidUsed === true;
+  if (appIdHashed) {
+    c.add('rpIdHash is SHA-256 of the AppID (the appid extension)',
+          authData.rpIdHash.equals(sha256(Buffer.from(input.expectedAppId,
+                                                      'utf8'))),
+          'appid=' + input.expectedAppId);
+  } else {
+    c.add('rpIdHash is SHA-256 of the RP ID',
+          authData.rpIdHash.equals(sha256(Buffer.from(input.expectedRpId,
+                                                      'utf8'))),
+          'rpId=' + input.expectedRpId);
+  }
   c.add('user presence', authData.flags.up, 'UP=' + authData.flags.up);
   if (input.requireUserVerification) {
     // Its own check, never folded into the signature: a UV-clear assertion is
@@ -687,6 +715,8 @@ function verifyAssertion(input) {
     // The algorithm the signature was checked with: COSE identifier and name.
     coseAlg: coseAlg,
     algorithm: COSE_ALGS[String(coseAlg)] || null,
+    // Whether the rpIdHash was checked against a U2F AppID (#1955 P7).
+    appIdHashed: appIdHashed,
   };
   log.debug('Leaving verifyAssertion(). ok=' + result.ok);
   return result;

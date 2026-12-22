@@ -424,7 +424,12 @@ const ROLE_IDS = ROLES.map(function (one) { return one.role; });
 // unchanged and every one of them is now realm-correct. In the default realm,
 // and in a service with no realms defined, there is exactly one partition and
 // this behaves as the plain array it replaced. See common/realms.js.
-const acts = realms.arr({ persist: 'delegation.acts', merge: 'own' });
+// `independent` (#1590): the one ring every delegation of the realm is
+// recorded in, so inside the request's unit one that failed rolled back the
+// others. It records what was done, as the audit log does.
+const acts = realms.arr({ persist: 'delegation.acts', merge: 'own',
+                          independent: 'a delegation recorded was made, ' +
+                            'whatever became of the request' });
 
 let seq = 0;
 
@@ -1008,7 +1013,7 @@ function applicationNameOf(name) {
   try {
     const applications = require('./applications');
     found = applications.get(wanted) || applications.forAudience(wanted) ||
-      applications.forClientId(wanted) || null;
+      applications.forClientId(wanted) || kerberosApplicationOf(wanted);
   } catch (e) {
     log.debug("Caught in applicationNameOf(): " + ((e && e.message) || e));
     found = null;
@@ -1049,6 +1054,38 @@ function applicationNameOf(name) {
 //
 // `applications.js` is required lazily, for `applicationNameOf()`'s reasons.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// A KERBEROS SERVICE IS ITS APPLICATION'S BOX TOO (#2668). An application
+// listing an SPN on `krb5ServicePrincipalName` IS that service, so the
+// principal a KDC act presents (`HTTP/webapp1.example.com@EXAMPLE.COM`) and
+// the application a token exchange reaches (`webapp1`) are one box — the
+// rule above, for the Kerberos spelling of a client acting as itself. Only
+// an application that LISTS it: an entry named after the principal is keyed
+// by that name already. The registry's one resolution, required lazily.
+// ---------------------------------------------------------------------------
+/**
+ * Returns the application that lists a Kerberos service principal, or null.
+ *
+ * @param name - a name that may be `service/host@REALM`
+ * @returns the application view, or null
+ */
+function kerberosApplicationOf(name) {
+  log.debug("Entering kerberosApplicationOf().");
+  const value = String(name == null ? '' : name).trim();
+  if (value.indexOf('/') < 0) {
+    log.debug("Leaving kerberosApplicationOf(). Not a service principal.");
+    return null;
+  }
+  const applications = require('./applications');
+  if (typeof applications.kerberosServiceOf !== 'function') {
+    log.debug("Leaving kerberosApplicationOf(). No resolver.");
+    return null;
+  }
+  const resolved = applications.kerberosServiceOf(value);
+  log.debug("Leaving kerberosApplicationOf(). " + resolved.via);
+  return resolved.via === 'listed' ? resolved.application : null;
+}
+
 /**
  * Returns the application a presented identity names when it is a client's
  * own subject, or '' when it is not one.
@@ -1071,7 +1108,8 @@ function clientApplicationOf(presented) {
   }
   let found = null;
   try {
-    found = require('./applications').forClientId(value) || null;
+    found = require('./applications').forClientId(value) ||
+      kerberosApplicationOf(value);
   } catch (e) {
     log.debug("Caught in clientApplicationOf(): " +
               ((e && e.message) || e));
@@ -1133,7 +1171,8 @@ function presentParties(row) {
 // because the picture quotes one or two beside a line and the list beneath it
 // quotes them all — and a jti is 22 characters, so an edge carrying forty of
 // them would be a label wider than the diagram.
-const MAX_IDENTIFIERS_PER_KIND = 6;
+const CommonProperties = require('./properties');
+const MAX_IDENTIFIERS_PER_KIND = CommonProperties.MAX_IDENTIFIERS_PER_KIND;
 
 function foldCredentials(into, list) {
   log.debug("Entering foldCredentials().");
@@ -1181,7 +1220,7 @@ function credentialList(folded) {
 // what a reader loses when it bites is the individual identifiers of the oldest
 // credentials. What was left off is COUNTED, for the reason the store counts
 // what it dropped: a truncated list must say it was truncated.
-const MAX_TOKEN_ROWS = 250;
+const MAX_TOKEN_ROWS = CommonProperties.MAX_TOKEN_ROWS;
 
 /**
  * Builds the picture of these acts as a model: nodes (one per identity, and

@@ -351,6 +351,22 @@
     "en": "1d89a0731fc525e7",
     "text": "en signatur som redan setts, så begäran nekades"
   },
+  "caches.store.hardware_tokens.register.title": {
+    "en": "f1c8d3f653154823",
+    "text": "Register över maskinvarutokens"
+  },
+  "caches.store.hardware_tokens.register.description": {
+    "en": "5efc16810cb7f48e",
+    "text": "En rad per fysisk maskinvarutoken (en YubiKey, ett smart kort) i den här sfären, nycklad på tillverkare och serienummer: vem som innehar den, dess modell och inloggningsuppgifterna på den. Ett serienummer registreras bara utifrån attestering. Aldrig en hemlighet."
+  },
+  "caches.store.hardware_tokens.register.bound": {
+    "en": "b2eadcf654a8cb28",
+    "text": "Upprätthållen: raderna en process håller är en cache på 5 000 per sfär; de äldsta släpps och läses från lagret igen när de efterfrågas nästa gång; registret självt begränsas av de inloggningsuppgifter det listar (webauthn.maxKeysPerPerson för FIDO)."
+  },
+  "caches.store.hardware_tokens.register.lifetime": {
+    "en": "c18bfda6fa452b2b",
+    "text": "Tills token tas bort; en förlorad token behålls, markerad som förlorad."
+  },
   "caches.store.jose.kid-thumbprint-uris.title": {
     "en": "336e569778455530",
     "text": "Nyckelidentifierare enligt RFC 9278"
@@ -591,22 +607,6 @@
     "en": "b12dd09efefaa6bd",
     "text": "Tills katalogen skrivs på ett sätt som indexet inte kan ta in; nästa uppslagning bygger då om det. Ett index per sfär."
   },
-  "caches.store.ldap.memberof-claims.title": {
-    "en": "e11214f5dcb2df7b",
-    "text": "memberOf-anspråk, per grupp"
-  },
-  "caches.store.ldap.memberof-claims.description": {
-    "en": "a8b814b367bde432",
-    "text": "För varje grupp, de poster vars egen memberOf anger den, så att grupp- och förteckningssidorna inte går igenom sfären en gång per grupp (#352)."
-  },
-  "caches.store.ldap.memberof-claims.bound": {
-    "en": "1c452f55ba1fa07a",
-    "text": "Strukturell: ett index per sfär, en rad per memberOf-värde."
-  },
-  "caches.store.ldap.memberof-claims.lifetime": {
-    "en": "f929877e04baf8dc",
-    "text": "Tills katalogen nästa gång skrivs, var som helst."
-  },
   "caches.store.ldap.person-keys.title": {
     "en": "3ebad5ed26bc69ee",
     "text": "Personer, som sorterade nycklar"
@@ -702,6 +702,22 @@
   "caches.store.mail.outbox.hitMeaning": {
     "en": "cdfb417042891812",
     "text": "ett meddelande som undertrycktes som dubblett av ett som redan köats för samma handling inom mail.dedupWindowS"
+  },
+  "caches.store.oath_tokens.inventory.title": {
+    "en": "52f9d22caf2dc03d",
+    "text": "Inventarie över OATH-tokens"
+  },
+  "caches.store.oath_tokens.inventory.description": {
+    "en": "7e1f6a1cdbd27667",
+    "text": "En rad per HOTP- eller TOTP-nyckel som en administratör importerade från en leverantörs PSKC-fröfil (RFC 6030), med leverantör, serienummer och nyckel-id som nyckel: ej tilldelad (hemligheten förseglad), tilldelad en person (hemligheten borttagen, nu på personens post) eller avvecklad."
+  },
+  "caches.store.oath_tokens.inventory.bound": {
+    "en": "c93f702fb2bd8e60",
+    "text": "Upprätthållen: raderna en process håller är en cache på 5 000 per sfär; de äldsta släpps och läses från lagret igen när de efterfrågas nästa gång; inventariet begränsas av vad administratörer importerar, högst 2 000 nycklar per fil."
+  },
+  "caches.store.oath_tokens.inventory.lifetime": {
+    "en": "4f13467dac65d62f",
+    "text": "Tills en ej tilldelad token tas bort; en tilldelad eller avvecklad token behålls."
   },
   "caches.store.oauth2.access-token-status.title": {
     "en": "510d919c0bffd0a8",
@@ -1020,8 +1036,8 @@
     "text": "Register för plånboksinloggning"
   },
   "caches.store.oid4vp.sign-in-register.description": {
-    "en": "91808833ee8c6a0c",
-    "text": "De verifierbara intyg som den här sfären utfärdade för en person på en åtkomsttoken som den verifierade, vilka är de enda en plånbok får logga in med — med en sammanfattning av den utfärdarsignerade JWT:n som nyckel, eller för ldp_vc innehavarnyckeln och personen."
+    "en": "979c99c562007a1c",
+    "text": "De verifierbara intyg som den här sfären utfärdade för en person på en åtkomsttoken som den verifierade, vilka är de enda en plånbok får logga in med — med en sammanfattning av den utfärdarsignerade JWT:n (för ett mdoc, av issuerAuth:s nyttolast) som nyckel, eller för ldp_vc innehavarnyckeln och personen."
   },
   "caches.store.oid4vp.sign-in-register.bound": {
     "en": "89a00ee69a340570",
@@ -1106,6 +1122,34 @@
   "caches.store.oidfed.resolutions.lifetime": {
     "en": "ce6f4a649ea6af77",
     "text": "Tills kedjan går ut (dess minsta exp, 10.4), och högst oidfed.resolveCacheS."
+  },
+  "caches.store.openpgp.challenges.title": {
+    "en": "c0c95c44e5f3835e",
+    "text": "Utmaningar för OpenPGP-registrering"
+  },
+  "caches.store.openpgp.challenges.description": {
+    "en": "be9e39edb5fb9e44",
+    "text": "En utmaning per person som registrerar en OpenPGP-nyckel: texten personen signerar med gpg --clearsign, dess nonce och när den upphör. Förbrukas en gång, genom ett klusteranspråk på nonce-värdet."
+  },
+  "caches.store.openpgp.challenges.bound": {
+    "en": "bcb019b421b3e33e",
+    "text": "Upprätthållen: utmaningarna en process håller är en cache på 5 000 per sfär; de äldsta släpps och läses från lagret igen när de efterfrågas nästa gång; lagret håller en per person (nycklad på entryUUID), var och en i openpgp.challengeLifetimeS."
+  },
+  "caches.store.openpgp.wkd.title": {
+    "en": "dc47d455d5283de5",
+    "text": "Publiceringar i Web Key Directory"
+  },
+  "caches.store.openpgp.wkd.description": {
+    "en": "f79c85531015261b",
+    "text": "Vilken OpenPGP-nyckel Web Key Directory svarar med för varje hashad adress: innehavaren (ett entryUUID) och fingeravtrycket som personen publicerade. En pekare: själva nyckeln läses från posten. Aldrig en hemlighet."
+  },
+  "caches.store.openpgp.wkd.bound": {
+    "en": "67c6603e0b96fd95",
+    "text": "Upprätthållen: raderna en process håller är en cache på 5 000 per sfär; de äldsta släpps och läses från lagret igen när de efterfrågas nästa gång; registret håller en rad per person som valt det."
+  },
+  "caches.store.openpgp.wkd.lifetime": {
+    "en": "06861887c7e6c8f1",
+    "text": "Tills personen slutar publicera eller tar bort nyckeln."
   },
   "caches.store.passwords.breach-ranges.title": {
     "en": "5746db291bee19b3",
@@ -1194,6 +1238,22 @@
   "caches.store.pki.pinned-verdicts.lifetime": {
     "en": "3170543ce47c2f0b",
     "text": "5 minuter"
+  },
+  "caches.store.registration.signups.title": {
+    "en": "6011b93ba551798a",
+    "text": "Pending self-registration sign-ups"
+  },
+  "caches.store.registration.signups.description": {
+    "en": "c5e7a9adefd3b887",
+    "text": "The links step 1 of a native self-registration mailed to an address nobody holds, each kept as its token's digest, the address and an expiry until step 2 creates the account."
+  },
+  "caches.store.registration.signups.bound": {
+    "en": "b51aa4a1069218d1",
+    "text": "Tillämpas: selfService.maxSignupsPerHour per sfär och selfService.maxSignupsPerHourPerClient per klient under varje timme, alltså timgränsen för varje timme en länk lever; avvisas vid infogning därutöver; tre per adress."
+  },
+  "caches.store.registration.signups.hitMeaning": {
+    "en": "eef6d82e0b0d7afd",
+    "text": "a sign-up link this realm mailed, so step 2 may go on"
   },
   "caches.store.revocation.ca-certificates.title": {
     "en": "c65adefa5d027d1a",
@@ -1503,6 +1563,22 @@
     "en": "33e19c1540ed3a70",
     "text": "Ingen utgång: räknas om vid varje genomgång av döda brev, en post per ström."
   },
+  "caches.store.ssh_user_ca.issued.title": {
+    "en": "d075b5ec478b0ed7",
+    "text": "Utfärdade SSH-användarcertifikat"
+  },
+  "caches.store.ssh_user_ca.issued.description": {
+    "en": "75dbc5d0d0bd9054",
+    "text": "En rad per OpenSSH-användarcertifikat som denna sfärs SSH-användar-CA utfärdat, efter serienummer: vems det är (urn:uuid), nyckelns fingeravtryck, dess principaler, dess livslängd och om det återkallats. Aldrig en nyckel."
+  },
+  "caches.store.ssh_user_ca.issued.bound": {
+    "en": "e9eaf8f07040a227",
+    "text": "Upprätthålls: raderna en process håller är ett fönster på 5 000 per realm som fylls vid behov; en rad lämnar lagret när dess certifikat går ut."
+  },
+  "caches.store.ssh_user_ca.issued.lifetime": {
+    "en": "fdcbaa82a4ac533d",
+    "text": "Tills certifikatet går ut."
+  },
   "caches.store.tls.client-certificate-identities.title": {
     "en": "6621d01bf0591364",
     "text": "Identiteter för klientcertifikat"
@@ -1606,6 +1682,38 @@
   "caches.store.xacml.parsed-policies.lifetime": {
     "en": "6ba64c6240c222a0",
     "text": "Ingen utgång: nyckeln är innehållet, så en redigerad policy är en ny post och dess gamla tolkning försvinner när den är den minst nyligen använda."
+  },
+  "caches.store.xacml.pep-tickets.title": {
+    "en": "d8dab9277ae943e0",
+    "text": "Basic-biljetter för fjärr-PEP"
+  },
+  "caches.store.xacml.pep-tickets.description": {
+    "en": "1cdd4ca49053b643",
+    "text": "Biljetterna som ett giltigt POST /xacml/pep/basic gav en fjärr-PEP, lagrade under SHA-256 för var och en; själva biljetten lagras inte."
+  },
+  "caches.store.xacml.pep-tickets.bound": {
+    "en": "4dead9c8be3539ac",
+    "text": "Tillämpas: 10000 per realm, den äldsta tas bort; PEP:en validerar Basic-uppgifterna igen."
+  },
+  "caches.store.xacml.pep-tickets.hitMeaning": {
+    "en": "484401484f6f539d",
+    "text": "en biljett hittades via sitt kontrollvärde"
+  },
+  "caches.store.yubiotp.inventory.title": {
+    "en": "f2915b8ab9e4a37c",
+    "text": "Yubico-OTP-inventarie"
+  },
+  "caches.store.yubiotp.inventory.description": {
+    "en": "c58db5407fb1dcbe",
+    "text": "En rad per YubiKey-OTP som en administratör importerade från en CSV, med serienummer som nyckel: ej tilldelad (AES-nyckeln förseglad), tilldelad en person (hemligheten borttagen, nu på personens post) eller avvecklad."
+  },
+  "caches.store.yubiotp.inventory.bound": {
+    "en": "1b2409611ca2ae53",
+    "text": "Upprätthållen: raderna en process håller är en cache på 5 000 per sfär; de äldsta släpps och läses från lagret igen när de efterfrågas nästa gång."
+  },
+  "caches.store.yubiotp.inventory.lifetime": {
+    "en": "4f13467dac65d62f",
+    "text": "Tills en ej tilldelad token tas bort; en tilldelad eller avvecklad token behålls."
   },
   "caches.lru.default.description": {
     "en": "777e71be96460478",

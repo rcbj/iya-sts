@@ -82,8 +82,12 @@
 
 "use strict";
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -95,6 +99,7 @@ const { DOMParser } = require("@xmldom/xmldom");
 const { SignedXml } = require("xml-crypto");
 const forge = require("node-forge");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -102,7 +107,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -340,7 +345,8 @@ async function prepareDriver() {
   log.debug("Entering prepareDriver().");
   const own = await fetch(base + "/crypto/metadata.xsd");
   const ownText = await own.text();
-  must(own.status === 200 && /targetNamespace="urn:iya:sts:crypto-metadata:1"/
+  must(own.status === HttpStatus.OK &&
+       /targetNamespace="urn:iya:sts:crypto-metadata:1"/
          .test(ownText),
        "GET /crypto/metadata.xsd answered " + own.status);
   fs.writeFileSync(path.join(workDir, "crypto-metadata.xsd"), ownText);
@@ -459,7 +465,8 @@ async function hop(cookies, url, options) {
   if (cookies) {
     cookies.take(r);
   }
-  const body = r.status >= 300 && r.status < 400 ? "" : await r.text();
+  const body = r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST ? "" : await r.text();
   log.debug("Leaving hop(). " + r.status);
   return { status: r.status, headers: r.headers, body: body, url: url,
            location: r.headers.get("location") || "" };
@@ -597,7 +604,8 @@ async function browse(cookies, startUrl, username, stopAt) {
     messagesIn(r).forEach(function (m) {
       captured.push(m);
     });
-    if (r.status >= 300 && r.status < 400 && r.location) {
+    if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+      .status < HttpStatus.BAD_REQUEST && r.location) {
       const next = new URL(r.location, r.url).toString();
       if (stops(next)) {
         log.debug("Leaving browse(). A redirect out.");
@@ -615,7 +623,8 @@ async function browse(cookies, startUrl, username, stopAt) {
         if (cookies) {
           cookies.take({ headers: answer.headers });
         }
-        r = { status: answer.next === "redirect" ? 303 : answer.status,
+        r = { status: answer.next === "redirect" ? HttpStatus.SEE_OTHER : answer
+          .status,
               headers: answer.headers,
               body: answer.next === "redirect" ? ""
                 : JSON.stringify(answer.json),
@@ -639,7 +648,7 @@ async function browse(cookies, startUrl, username, stopAt) {
       r = await hop(cookies, next);
       continue;
     }
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       break;
     }
     const forms = formsIn(r.body);
@@ -705,13 +714,17 @@ async function ensureRealm(id, mode) {
                          { id: id, domain: id + ".example.net",
                            name: "#188 " + mode,
                            overrides: { "global.mode": mode } });
-  must(made.status === 200 ||
+  must(made.status === HttpStatus.OK ||
        /already/i.test(JSON.stringify(made.body || made.text)),
        "creating the realm " + id + " answered " + made.status + " " +
        made.text.slice(0, 300));
   log.debug("Leaving ensureRealm().");
 }
 
+// THE PASSWORD IS THE PERSON'S OWN (#2160): a typed one is temporary in a
+// product realm, so the person is made with a temporary one and chooses
+// PASSWORD at the sign-in screen (`own_password.js`; in a development realm
+// it is simply set).
 async function createPerson(realm, username) {
   log.debug("Entering createPerson(). " + realm + " " + username);
   const r = await api(realm, "POST", "/users/create", {
@@ -719,10 +732,15 @@ async function createPerson(realm, username) {
     attributes: { cn: "Schema " + username, givenName: "Schema",
                   sn: username, displayName: "Schema " + username,
                   mail: username + "@" + realm + ".example.net" },
-    credential: "password", password: PASSWORD });
-  must(r.status === 200 && r.body && r.body.ok,
+    credential: "password", password: ownPassword.temporaryFor(PASSWORD) });
+  must(r.status === HttpStatus.OK && r.body && r.body.ok,
        "creating " + username + " in " + realm + " answered " + r.status +
        " " + r.text.slice(0, 300));
+  await ownPassword.ownPassword(realmBase(realm), username, PASSWORD,
+    function (who, value) {
+      return api(realm, "POST", "/users/set-password",
+                 { user: who, password: value });
+    });
   log.debug("Leaving createPerson().");
 }
 
@@ -754,7 +772,7 @@ async function createApplication(realm, identifier, protocols, fields) {
   const r = await api(realm, "POST", "/applications/create",
     { identifier: identifier, name: "schema " + identifier,
       protocols: protocols, fields: fields });
-  must(r.status === 200 && r.body && r.body.ok,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok,
        "creating the application " + identifier + " in " + realm +
        " answered " + r.status + " " + r.text.slice(0, 300));
   log.debug("Leaving createApplication().");
@@ -767,7 +785,9 @@ async function createApplication(realm, identifier, protocols, fields) {
 // ---------------------------------------------------------------------------
 function selfSignedPair(cn) {
   log.debug("Entering selfSignedPair(). " + cn);
-  const pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  // 3072: product holds a key that signs XML to
+  // saml.xmlSignatureMinRsaBits (#2479).
+  const pair = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
   const privateKeyPem = pair.privateKey.export({ type: "pkcs8",
                                                  format: "pem" });
   const cert = forge.pki.createCertificate();
@@ -930,7 +950,7 @@ async function metadata(w) {
   for (const [what, p] of docs) {
     const r = await hop(null, w.rb + p);
     await validate(w.mode + " " + what + " (HTTP " + r.status + ")",
-                   r.status === 200 ? r.body : "", p);
+                   r.status === HttpStatus.OK ? r.body : "", p);
     // The Algorithm Support profile's elements (#1368): every view carries
     // them, so the validation above always has something of theirs to check.
     await check(w.mode + " " + what + " carries the Algorithm Support elements",
@@ -1262,13 +1282,7 @@ function rst(o) {
   const security = o.username
     ? "<wsse:Security xmlns:wsse=\"" + NS.wsse + "\"><wsse:UsernameToken>" +
       "<wsse:Username>" + o.username + "</wsse:Username><wsse:Password>" +
-      o.password + "</wsse:Password></wsse:UsernameToken>" +
-      // The certificate `?encrypt=1` encrypts to: the endpoint takes one from
-      // the requester's own Security header, outside any assertion (a
-      // WS-Security signature's KeyInfo in a real client, #747).
-      (o.recipientCertB64 ? "<ds:X509Data xmlns:ds=\"http://www.w3.org/" +
-        "2000/09/xmldsig#\"><ds:X509Certificate>" + o.recipientCertB64 +
-        "</ds:X509Certificate></ds:X509Data>" : "") + "</wsse:Security>"
+      o.password + "</wsse:Password></wsse:UsernameToken></wsse:Security>"
     : "";
   const body = "<wst:RequestSecurityToken xmlns:wst=\"" + ns + "\">" +
     (o.tokenType ? "<wst:TokenType>" + o.tokenType + "</wst:TokenType>" : "") +
@@ -1327,15 +1341,46 @@ async function wsTrust(w) {
   await sts(w, "1.3 Validate with no token (status invalid)", {
     trustNs: NS.wst13, soap: "1.2", op: "Validate", username: w.person,
     password: PASSWORD, inner: "<wst:ValidateTarget/>" });
-  // An assertion encrypted to the relying party's registered certificate —
-  // `?encrypt=1`, the non-spec control this endpoint has for it.
-  const enc = await sts(w, "1.3 Issue, encrypted to the AppliesTo", {
+  // The issued assertion, encrypted to the application's own certificate.
+  // A recipient expression may select only a certificate an accepted
+  // WS-Security signature covers (#1908, STS-WSTRUST-0081), and this request
+  // is a UsernameToken. The answer carries the EncryptedKey in its security
+  // header, validated with the rest. It is removed before ActAs, which must
+  // stay in the clear.
+  const assertionXPath = "//*[local-name()='Assertion' and " +
+    "namespace-uri()='urn:oasis:names:tc:SAML:2.0:assertion']";
+  const wrote = await api(w.realm, "POST", "/applications/set", {
+    application: w.wsRp, attribute: "wstrustEncryptResponse",
+    value: "true" });
+  const added = await api(w.realm, "POST", "/applications/add", {
+    application: w.wsRp, attribute: "wstrustEncryptResponseElements",
+    value: assertionXPath });
+  const named = await api(w.realm, "POST", "/applications/set", {
+    application: w.wsRp, attribute: "wstrustEncryptionCertificate",
+    value: ENCRYPTER.certB64 });
+  const enc = await sts(w, "1.3 Issue, the assertion encrypted", {
     trustNs: NS.wst13, soap: "1.2", op: "Issue", username: w.person,
-    password: PASSWORD, appliesTo: w.wsRp,
-    recipientCertB64: ENCRYPTER.certB64 }, "?encrypt=1");
-  await check(w.mode + " the encrypted Issue carries an EncryptedAssertion",
+    password: PASSWORD, appliesTo: w.wsRp });
+  await api(w.realm, "POST", "/applications/set", {
+    application: w.wsRp, attribute: "wstrustEncryptResponse", value: "" });
+  await api(w.realm, "POST", "/applications/remove", {
+    application: w.wsRp, attribute: "wstrustEncryptResponseElements",
+    value: assertionXPath });
+  await api(w.realm, "POST", "/applications/set", {
+    application: w.wsRp, attribute: "wstrustEncryptionCertificate",
+    value: "" });
+  await check(w.mode + " the encrypted Issue carries EncryptedData, " +
+              "announced in its security header",
               async function () {
-    if (!/EncryptedAssertion/.test(enc.body)) {
+    if (wrote.status !== HttpStatus.OK || added.status !== HttpStatus.OK ||
+        named.status !== HttpStatus.OK) {
+      throw new Error("the application was not configured: " +
+        wrote.status + " " + added.status + " " + named.status);
+    }
+    if (enc.status !== HttpStatus.OK || !/EncryptedData/.test(enc.body) ||
+        /EncryptedAssertion/.test(enc.body) ||
+        !/<wsse:Security[^>]*><xenc:EncryptedKey[^>]*Id="iya-ek-1"/
+          .test(enc.body)) {
       throw new Error("HTTP " + enc.status + " " + enc.body.slice(0, 400));
     }
   });
@@ -1435,7 +1480,8 @@ async function federation(idp) {
     log.debug("Entering setRel(). " + id + " " + field);
     const set = await api(sp, "POST", "/federation/set",
                           { id: id, field: field, value: value });
-    must(set.status === 200 && set.body && set.body.ok, "setting " + field +
+    must(set.status === HttpStatus.OK && set.body && set.body.ok, "setting " +
+         field +
          " on " + id + " answered " + set.status + " " + set.text.slice(0,
                                                                         300));
     log.debug("Leaving setRel().");
@@ -1444,7 +1490,8 @@ async function federation(idp) {
   for (const [id, binding] of rels) {
     const made = await api(sp, "POST", "/federation/create",
       { id: id, role: "service-provider", protocol: "saml2" });
-    must(made.status === 200 && made.body && made.body.ok, "creating " + id +
+    must(made.status === HttpStatus.OK && made.body && made.body.ok,
+         "creating " + id +
          " answered " + made.status + " " + made.text.slice(0, 300));
     const view = (await api(sp, "GET", "/federation?relationship=" + id))
       .body || {};
@@ -1491,12 +1538,14 @@ async function federation(idp) {
       await setRel(id, field, value);
     }
     const on = await api(sp, "POST", "/federation/enable", { id: id });
-    must(on.status === 200 && on.body && on.body.ok, "enabling " + id +
+    must(on.status === HttpStatus.OK && on.body && on.body.ok, "enabling " +
+         id +
          " answered " + on.status + " " + on.text.slice(0, 300));
     const linked = await api(sp, "POST", "/users/federation-link",
                              { user: idp.person, relationship: id,
                                subject: idp.person });
-    must(linked.status === 200, "linking answered " + linked.status + " " +
+    must(linked.status === HttpStatus.OK, "linking answered " + linked.status +
+         " " +
          linked.text.slice(0, 300));
 
     const cookies = jar();
@@ -1524,7 +1573,8 @@ async function federation(idp) {
       : await hop(cookies, walked.stop.url);
     await check("federation " + binding + ": the partner's answer signed " +
                 "the person in", async function () {
-      if (!(back.status >= 200 && back.status < 400)) {
+      if (!(back.status >= HttpStatus.OK && back
+        .status < HttpStatus.BAD_REQUEST)) {
         throw new Error("HTTP " + back.status + " " + squash(back.body));
       }
     });
@@ -1536,7 +1586,7 @@ async function federation(idp) {
       .map(function (x) {
         return htmlDecode(x[1]);
       }).filter(function (u) {
-        return u.indexOf(idpSlo + "?") === 0;
+        return urls.isAt(u, idpSlo) && new URL(u).search !== "";
       })[0] || "";
     await check("federation " + binding + ": signing out offers the partner " +
                 "a LogoutRequest", async function () {
@@ -1566,7 +1616,8 @@ async function federation(idp) {
   const s11 = await api(sp, "POST", "/federation/create",
     { id: "xsd-saml11", role: "service-provider", protocol: "saml11",
       peer: "urn:xsd:saml11-partner:" + STAMP });
-  must(s11.status === 200 && s11.body && s11.body.ok, "creating the SAML " +
+  must(s11.status === HttpStatus.OK && s11.body && s11.body.ok,
+       "creating the SAML " +
        "1.1 relationship answered " + s11.status + " " +
        s11.text.slice(0, 300));
   const s11Meta = await hop(null, realmBase(sp) +
@@ -1577,7 +1628,7 @@ async function federation(idp) {
   const ws = await api(sp, "POST", "/federation/create",
     { id: "xsd-wsfed", role: "service-provider", protocol: "wsfed",
       peer: "urn:xsd:wsfed-partner:" + STAMP });
-  must(ws.status === 200 && ws.body && ws.body.ok, "creating the " +
+  must(ws.status === HttpStatus.OK && ws.body && ws.body.ok, "creating the " +
        "WS-Federation relationship answered " + ws.status + " " +
        ws.text.slice(0, 300));
   const wsMeta = await hop(null, realmBase(sp) +

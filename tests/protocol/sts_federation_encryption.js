@@ -60,14 +60,19 @@
 
 "use strict";
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+require("./url_match.js");
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
 const xmldsig = require("./saml_xmldsig.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -75,7 +80,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -270,7 +275,8 @@ async function hop(cookies, url, options) {
   if (cookies) {
     cookies.take(r);
   }
-  const body = r.status >= 300 && r.status < 400 ? "" : await r.text();
+  const body = r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST ? "" : await r.text();
   const setCookies = r.headers.getSetCookie ? r.headers.getSetCookie() : [];
   log.debug("Leaving hop(). " + r.status);
   return { status: r.status, headers: r.headers, body: body, url: url,
@@ -387,7 +393,8 @@ async function toTheDoor(cookies, startUrl, username) {
   trail.first = r;
   for (let step = 0; step < 24; step += 1) {
     trail.hops.push(r.status + " " + r.url);
-    if (r.status >= 300 && r.status < 400 && r.location) {
+    if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+      .status < HttpStatus.BAD_REQUEST && r.location) {
       const next = new URL(r.location, r.url).toString();
       if (isAcs(next)) {
         log.debug("Leaving toTheDoor(). A redirect to the ACS.");
@@ -408,7 +415,7 @@ async function toTheDoor(cookies, startUrl, username) {
       r = await hop(cookies, next);
       continue;
     }
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       break;
     }
     const forms = formsIn(r.body);
@@ -467,7 +474,7 @@ async function ensureRealm(id) {
   log.debug("Entering ensureRealm(). " + id);
   const made = await api(null, "POST", "/realms/create",
                          { id: id, domain: id + ".example.net", name: id });
-  must(made.status === 200 ||
+  must(made.status === HttpStatus.OK ||
        /already/i.test(JSON.stringify(made.body || made.text)),
        "creating the realm " + id + " answered " + made.status + " " +
        made.text.slice(0, 300));
@@ -482,13 +489,24 @@ async function createPerson(realm, username, mailDomain, withPassword) {
                   sn: username, displayName: "Federation " + username,
                   mail: username + "@" + mailDomain },
     credential: withPassword ? "password" : "none" };
+  // THE PASSWORD IS THE PERSON'S OWN (#2160): a typed one is temporary in
+  // product and the sign-in at the identity provider would stop at the
+  // change step, so a temporary one is set and the person chooses PASSWORD
+  // (`own_password.js`; in development it is simply set).
   if (withPassword) {
-    payload.password = PASSWORD;
+    payload.password = ownPassword.temporaryFor(PASSWORD);
   }
   const r = await api(realm, "POST", "/users/create", payload);
-  must(r.status === 200 && r.body && r.body.ok,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok,
        "creating " + username + " in " + realm + " answered " + r.status +
        " " + r.text.slice(0, 300));
+  if (withPassword) {
+    await ownPassword.ownPassword(realmBase(realm), username, PASSWORD,
+      function (who, value) {
+        return api(realm, "POST", "/users/set-password",
+                   { user: who, password: value });
+      });
+  }
   log.debug("Leaving createPerson().");
 }
 
@@ -497,7 +515,7 @@ async function createApplication(realm, identifier, protocols, fields) {
   const r = await api(realm, "POST", "/applications/create",
     { identifier: identifier, name: "federation " + identifier,
       protocols: protocols, fields: fields });
-  must(r.status === 200 && r.body && r.body.ok,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok,
        "creating the application " + identifier + " in " + realm +
        " answered " + r.status + " " + r.text.slice(0, 300));
   log.debug("Leaving createApplication().");
@@ -515,7 +533,7 @@ async function sessionsOf(username) {
   log.debug("Entering sessionsOf(). " + username);
   const r = await api(SP, "GET", "/users?user=" +
                                   encodeURIComponent(username));
-  must(r.status === 200 && r.body,
+  must(r.status === HttpStatus.OK && r.body,
        "GET /realm/" + SP + "/admin-api/users answered " + r.status);
   const ldap = r.body.ldap || {};
   const paging = r.body.sessionsPaging || {};
@@ -530,7 +548,7 @@ async function relationship(id) {
   log.debug("Entering relationship(). " + id);
   const r = await api(SP, "GET", "/federation?relationship=" +
                                  encodeURIComponent(id));
-  must(r.status === 200 && r.body && r.body.found,
+  must(r.status === HttpStatus.OK && r.body && r.body.found,
        "the relationship " + id + " should be registered in " + SP +
        "; GET answered " + r.status + " " + r.text.slice(0, 200));
   log.debug("Leaving relationship().");
@@ -551,17 +569,17 @@ async function createRelationship(id, protocol, peer, settings) {
   log.debug("Entering createRelationship(). " + id);
   const made = await api(SP, "POST", "/federation/create",
     { id: id, role: "service-provider", protocol: protocol, peer: peer });
-  must(made.status === 200 && made.body && made.body.ok,
+  must(made.status === HttpStatus.OK && made.body && made.body.ok,
        "creating " + id + " answered " + made.status + " " +
        made.text.slice(0, 300));
   for (const field of Object.keys(settings)) {
     const set = await setRel(id, field, settings[field]);
-    must(set.status === 200 && set.body && set.body.ok,
+    must(set.status === HttpStatus.OK && set.body && set.body.ok,
          "setting " + field + " on " + id + " answered " + set.status + " " +
          set.text.slice(0, 300));
   }
   const enabled = await api(SP, "POST", "/federation/enable", { id: id });
-  must(enabled.status === 200 && enabled.body && enabled.body.ok,
+  must(enabled.status === HttpStatus.OK && enabled.body && enabled.body.ok,
        "enabling " + id + " answered " + enabled.status + " " +
        enabled.text.slice(0, 300));
   log.debug("Leaving createRelationship().");
@@ -573,7 +591,7 @@ async function link(rel, subject) {
   const linked = await api(SP, "POST", "/users/federation-link",
                            { user: PERSON, relationship: rel,
                              subject: subject });
-  must(linked.status === 200 && linked.body && linked.body.ok,
+  must(linked.status === HttpStatus.OK && linked.body && linked.body.ok,
        "linking " + PERSON + " through " + rel + " answered " +
        linked.status + " " + linked.text.slice(0, 300));
   log.debug("Leaving link().");
@@ -792,10 +810,26 @@ function jweTo(jwk, plaintext, headerExtra) {
     .join(".");
 }
 
+// An RSA-3072 key pair as node-forge objects. 3072 because product holds a
+// key that signs XML, and a new peer certificate, to 3072
+// (saml.xmlSignatureMinRsaBits, keys.peerRsaMinBits; #2479); made by node
+// rather than by forge, whose pure-JavaScript generation takes seconds at
+// that size.
+function forgeRsaPair(forge) {
+  log.debug("Entering forgeRsaPair().");
+  const pair = require("crypto").generateKeyPairSync("rsa", {
+    modulusLength: 3072,
+    publicKeyEncoding: { type: "spki", format: "pem" },
+    privateKeyEncoding: { type: "pkcs1", format: "pem" } });
+  log.debug("Leaving forgeRsaPair().");
+  return { privateKey: forge.pki.privateKeyFromPem(pair.privateKey),
+           publicKey: forge.pki.publicKeyFromPem(pair.publicKey) };
+}
+
 function selfSigner() {
   log.debug("Entering selfSigner().");
   const forge = require("node-forge");
-  const keys = forge.pki.rsa.generateKeyPair(2048);
+  const keys = forgeRsaPair(forge);
   const cert = forge.pki.createCertificate();
   cert.publicKey = keys.publicKey;
   cert.serialNumber = "01" + nodeCrypto.randomBytes(8).toString("hex");
@@ -832,7 +866,7 @@ async function setUp() {
   // --- the SAML relationship the IdP realm encrypts to ---------------------
   const samlMade = await api(SP, "POST", "/federation/create",
     { id: REL.saml, role: "service-provider", protocol: "saml2" });
-  must(samlMade.status === 200 && samlMade.body && samlMade.body.ok,
+  must(samlMade.status === HttpStatus.OK && samlMade.body && samlMade.body.ok,
        "creating " + REL.saml + " answered " + samlMade.status + " " +
        samlMade.text.slice(0, 300));
   const samlView = await relationship(REL.saml);
@@ -868,11 +902,13 @@ async function setUp() {
                                 ["fedBinding", "HTTP-POST"],
                                 ["fedSignRequest", "TRUE"]]) {
     const set = await setRel(REL.saml, field, value);
-    must(set.status === 200 && set.body.ok, "setting " + field + " on " +
+    must(set.status === HttpStatus.OK && set.body.ok, "setting " + field +
+         " on " +
          REL.saml + " answered " + set.status + " " + set.text.slice(0, 200));
   }
   const on = await api(SP, "POST", "/federation/enable", { id: REL.saml });
-  must(on.status === 200 && on.body.ok, "enabling " + REL.saml + " answered " +
+  must(on.status === HttpStatus.OK && on.body.ok, "enabling " + REL.saml +
+       " answered " +
        on.status + " " + on.text.slice(0, 200));
   await link(REL.saml, PERSON);
 
@@ -883,7 +919,8 @@ async function setUp() {
   await createRelationship(REL.self, "saml2", SELF_ISSUER, selfSettings);
   await createRelationship(REL.selfEc, "saml2", SELF_ISSUER, selfSettings);
   const typed = await setRel(REL.selfEc, "fedEncryptionKeyType", "ec-p256");
-  must(typed.status === 200 && typed.body.ok, "setting the EC key type " +
+  must(typed.status === HttpStatus.OK && typed.body.ok,
+       "setting the EC key type " +
        "answered " + typed.status + " " + typed.text.slice(0, 200));
   await createRelationship(REL.wsfed, "wsfed", SELF_ISSUER, {
     fedSsoUrl: "https://fe-partner.invalid/wsfed",
@@ -957,12 +994,13 @@ async function setUp() {
     const regBody = await reg.json().catch(function () {
       return {};
     });
-    must(reg.status === 201 && regBody.client_id, "registering the " +
+    must(reg.status === HttpStatus.CREATED && regBody.client_id,
+         "registering the " +
          "partner's client answered " + reg.status + " " +
          JSON.stringify(regBody).slice(0, 300));
     const setClient = await setRel(REL.oidc, "fedClientId",
                                    regBody.client_id);
-    must(setClient.status === 200, "setting fedClientId answered " +
+    must(setClient.status === HttpStatus.OK, "setting fedClientId answered " +
                                    setClient.status);
     const partnerView = await api(IDP, "GET", "/users?user=" +
                                                 encodeURIComponent(PERSON));
@@ -1029,7 +1067,7 @@ async function publication(world) {
               "fed:ApplicationServiceType RoleDescriptor with its endpoint " +
               "and its encryption key", async function () {
     const m = await metadataOf(REL.wsfed);
-    assert.strictEqual(m.status, 200, m.xml.slice(0, 200));
+    assert.strictEqual(m.status, HttpStatus.OK, m.xml.slice(0, 200));
     assert.ok(/fed:ApplicationServiceType/.test(m.xml) &&
               /PassiveRequestorEndpoint/.test(m.xml) &&
               m.certificate, m.xml.slice(0, 600));
@@ -1049,7 +1087,8 @@ async function publication(world) {
     const a = await hop(null, realmBase(SP) + "/federation/jwks/" + REL.self);
     const b = await hop(null, realmBase(SP) + "/federation/metadata/" +
                               REL.oidc);
-    assert.ok(a.status === 404 && b.status === 404, a.status + " " +
+    assert.ok(a.status === HttpStatus.NOT_FOUND && b
+      .status === HttpStatus.NOT_FOUND, a.status + " " +
               b.status);
   });
   await check("the API view names the key and never a private one",
@@ -1076,7 +1115,7 @@ async function publication(world) {
 // ---------------------------------------------------------------------------
 // 2. SAML 2.0, THE IdP REALM ENCRYPTING
 // ---------------------------------------------------------------------------
-async function samlFromPartner(world) {
+async function samlFromPartner(_world) {
   log.debug("Entering samlFromPartner().");
   log.info("=== 2. SAML 2.0: the IdP realm's encrypted assertion ===");
   const cookies = jar();
@@ -1087,7 +1126,7 @@ async function samlFromPartner(world) {
   await check("the IdP realm sent an EncryptedAssertion under rsa-oaep and " +
               "no assertion in clear", async function () {
     assert.ok(/EncryptedAssertion/.test(xml) &&
-              xml.indexOf(XENC11 + "rsa-oaep") >= 0 &&
+              xml.indexOf('Algorithm="' + XENC11 + 'rsa-oaep"') >= 0 &&
               !/<saml2?:Assertion[ >]/.test(xml), xml.slice(0, 600));
   });
   await signedIn("and it signs the person in", await deliver(cookies, door));
@@ -1155,7 +1194,7 @@ async function samlFromSelf(world) {
     await refused(cipherName + " under " + transport,
       await post(encryptXml(signed(), cert, { cipher: cipherName,
         transport: transport, wrapper: "saml:EncryptedAssertion",
-        declare: true })), 401,
+        declare: true })), HttpStatus.UNAUTHORIZED,
       /algorithm this relationship (?:does not accept|refuses)/);
   }
   const other = await (async function () {
@@ -1168,7 +1207,7 @@ async function samlFromSelf(world) {
     transport: "rsa-oaep", wrapper: "saml:EncryptedAssertion",
     declare: true }));
   await refused("an assertion encrypted to ANOTHER relationship's key",
-                wrong, 401, /could not be decrypted/);
+                wrong, HttpStatus.UNAUTHORIZED, /could not be decrypted/);
   const sealed = encryptXml(signed(), cert, { cipher: "aes256-gcm",
     transport: "rsa-oaep", wrapper: "saml:EncryptedAssertion",
     declare: true });
@@ -1178,7 +1217,7 @@ async function samlFromSelf(world) {
       return a + (b === "A" ? "B" : "A");
     });
   const tampered = await post(altered);
-  await refused("an altered ciphertext", tampered, 401,
+  await refused("an altered ciphertext", tampered, HttpStatus.UNAUTHORIZED,
                 /could not be decrypted/);
   await check("a wrong key and an altered ciphertext read THE SAME (no " +
               "oracle)", async function () {
@@ -1216,14 +1255,17 @@ async function samlFromSelf(world) {
               "an error code is on the page");
   });
   await refused("an encrypted and a plaintext assertion together",
-    await post(sealed + signed()), 400, /more than one assertion/);
+    await post(sealed + signed()), HttpStatus.BAD_REQUEST,
+      /more than one assertion/);
 
   const plain = await post(signed());
   if (isProduct) {
-    await refused("PRODUCT: a plaintext assertion", plain, 401,
+    await refused("PRODUCT: a plaintext assertion", plain,
+                  HttpStatus.UNAUTHORIZED,
                   /not encrypted/);
     const allow = await setRel(REL.self, "fedAllowUnencrypted", "TRUE");
-    must(allow.status === 200 && allow.body.ok, "fedAllowUnencrypted " +
+    must(allow.status === HttpStatus.OK && allow.body.ok,
+         "fedAllowUnencrypted " +
          "answered " + allow.status);
     await signedIn("PRODUCT: with fedAllowUnencrypted the same plaintext " +
                    "assertion signs in", await post(signed()));
@@ -1260,11 +1302,13 @@ async function wsfed(world) {
       { cipher: "aes256-gcm", transport: "rsa-oaep" })));
   await refused("aes256-cbc in the RSTR",
     await post(encryptXml(selfAssertion(world.signer, acs), cert,
-      { cipher: "aes256-cbc", transport: "rsa-oaep" })), 401,
+      { cipher: "aes256-cbc", transport: "rsa-oaep" })),
+        HttpStatus.UNAUTHORIZED,
     /algorithm this relationship (?:does not accept|refuses)/);
   const plain = await post(selfAssertion(world.signer, acs));
   if (isProduct) {
-    await refused("PRODUCT: a plaintext token", plain, 401, /not encrypted/);
+    await refused("PRODUCT: a plaintext token", plain, HttpStatus.UNAUTHORIZED,
+                  /not encrypted/);
   } else {
     await signedIn("DEVELOPMENT: a plaintext token is accepted", plain);
   }
@@ -1335,27 +1379,29 @@ async function oidc(world) {
                  await answer(begun, jweTo(jwk, begun.signed)));
   begun = await begin();
   await refused("enc A128CBC-HS256", await answer(begun,
-    jweTo(jwk, begun.signed, { enc: "A128CBC-HS256" })), 401,
+    jweTo(jwk, begun.signed, { enc: "A128CBC-HS256" })),
+      HttpStatus.UNAUTHORIZED,
     /algorithm this relationship (?:does not accept|refuses)/);
   begun = await begin();
   await refused("alg RSA1_5", await answer(begun,
-    jweTo(jwk, begun.signed, { alg: "RSA1_5" })), 401,
+    jweTo(jwk, begun.signed, { alg: "RSA1_5" })), HttpStatus.UNAUTHORIZED,
     /algorithm this relationship (?:does not accept|refuses)/);
   const stranger = nodeCrypto.generateKeyPairSync("ec",
     { namedCurve: "prime256v1" }).publicKey.export({ format: "jwk" });
   begun = await begin();
   await refused("a JWE to another key under our kid", await answer(begun,
-    jweTo(Object.assign(stranger, { kid: jwk.kid }), begun.signed)), 401,
+    jweTo(Object.assign(stranger, { kid: jwk.kid }), begun.signed)),
+      HttpStatus.UNAUTHORIZED,
     /could not be decrypted/);
   begun = await begin();
   await refused("a JWE with nothing signed inside", await answer(begun,
-    jweTo(jwk, "{\"sub\":\"" + SELF_SUBJECT + "\"}")), 401,
+    jweTo(jwk, "{\"sub\":\"" + SELF_SUBJECT + "\"}")), HttpStatus.UNAUTHORIZED,
     /not signed/);
   begun = await begin();
   const signedOnly = await answer(begun, begun.signed);
   if (isProduct) {
     await refused("PRODUCT: a signed-only ID Token by form_post", signedOnly,
-                  401, /not encrypted/);
+                  HttpStatus.UNAUTHORIZED, /not encrypted/);
   } else {
     await signedIn("DEVELOPMENT: a signed-only ID Token is accepted",
                    signedOnly);
@@ -1381,7 +1427,8 @@ async function rotation(world) {
   };
   const rotated = await api(SP, "POST", "/federation/rotate-key",
                             { id: REL.self });
-  must(rotated.status === 200 && rotated.body.ok, "rotate-key answered " +
+  must(rotated.status === HttpStatus.OK && rotated.body.ok,
+       "rotate-key answered " +
        rotated.status + " " + rotated.text.slice(0, 300));
   const second = pemOf((await metadataOf(REL.self)).certificate);
   await check("the metadata publishes the NEW key", async function () {
@@ -1393,20 +1440,23 @@ async function rotation(world) {
   // A SHORT GRACE, in this realm only, then a second rotation.
   const grace = await api(SP, "POST", "/config/set",
     { key: "federation.encryptionKeyGraceS", value: 2 });
-  must(grace.status === 200, "setting the grace answered " + grace.status +
+  must(grace.status === HttpStatus.OK, "setting the grace answered " + grace
+    .status +
        " " + grace.text.slice(0, 200));
   await api(SP, "POST", "/federation/rotate-key", { id: REL.self });
   await refused("a key two rotations old decrypts nothing",
-                await toKey(first), 401, /could not be decrypted/);
+                await toKey(first), HttpStatus.UNAUTHORIZED,
+                  /could not be decrypted/);
   await sleep(3000);
   await refused("past its grace the replaced key decrypts nothing, before " +
-                "any job has run", await toKey(second), 401,
+                "any job has run", await toKey(second), HttpStatus.UNAUTHORIZED,
                 /could not be decrypted/);
   const queued = await api(SP, "POST", "/scheduler/run",
     { job: "federation.encryption-key-retire", realm: SP });
   await check("the retirement job removes it from the entry",
               async function () {
-    assert.ok((queued.status === 200 || queued.status === 202) &&
+    assert.ok((queued.status === HttpStatus.OK || queued
+      .status === HttpStatus.ACCEPTED) &&
               queued.body.ok, queued.text);
     let keys = [];
     const until = Date.now() + 45000;
@@ -1438,7 +1488,8 @@ async function fields() {
     await check(field + "=" + value + " is refused at the API in every mode",
                 async function () {
       const r = await setRel(rel, field, value);
-      assert.strictEqual(r.status, 400, r.text.slice(0, 200));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+        200));
       assert.ok(/refused in every mode/.test(r.text), r.text.slice(0, 300));
     });
   }

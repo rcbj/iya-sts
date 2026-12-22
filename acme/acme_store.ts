@@ -62,7 +62,17 @@ import InstanceSlot = require('../common/instance_slot');
 import cellLocator = require('../common/cell_locator');
 import cacheRegistry = require('../common/cache_registry');
 
-const accounts = realms.map({ persist: 'acme.accounts' });
+// SEVERAL NODES CHANGE ONE ACCOUNT (#1590): its orders, its key, its contacts
+// and its status. Their copies are merged by `mergeAccounts()`, at the save
+// and at the apply.
+const accounts = realms.map({
+  persist: 'acme.accounts',
+  // Hot paths (every row a flush or an apply touches): no debug pair.
+  mergeRow: function (mine: any, theirs: any): any {
+    return AcmeStore.mergeAccounts(mine, theirs);
+  },
+  mergeOnApply: true
+});
 // thumbprint -> account id. An account IS its key (section 7.3.1), and a key
 // bound to one account may not be bound to a second (section 7.3.5).
 const accountKeys = realms.map({ persist: 'acme.accountKeys' });
@@ -92,6 +102,9 @@ const renewals = realms.map({ persist: 'acme.renewalInfo' });
 // every one-time value, applied here although a Replay-Nonce is public and
 // MAC-bound and grants nothing on its own.
 const usedNonces = realms.map({ persist: 'acme.usedNonces', retain: 'age',
+                                // #1590 P2: a spent nonce stays spent.
+                                independent: 'a Replay-Nonce is spent by ' +
+                                  'the request that carried it',
                                 // #333: the value IS the expiry, seconds.
                                 expiresAt: realms.expiryField(null, 1000) });
 
@@ -159,7 +172,8 @@ const usedNoncesCount = cacheRegistry.register({
 
 // Orders kept per account once they are finished. A client that loops on
 // newOrder must not grow a store without bound.
-const MAX_ORDERS_PER_ACCOUNT = 1000;
+import AcmeProperties = require('./properties');
+const MAX_ORDERS_PER_ACCOUNT = AcmeProperties.MAX_ORDERS_PER_ACCOUNT;
 
 // What `AcmeStore` needs from the rest of the service: the modules this file
 // used to reach for itself, passed in so that the composition root can build
@@ -246,6 +260,31 @@ class AcmeStore {
   // ---------------------------------------------------------------------------
   // ACCOUNTS.
   // ---------------------------------------------------------------------------
+  // ONE ACCOUNT KEY OPENS ONE ACCOUNT, so the account it opens has one
+  // identifier, the same at every node: a retry of newAccount that reaches a
+  // node before the account does is the same row, merged.
+  private accountId(thumbprint) {
+    const { log, stsCrypto, cellLocator } = this.deps;
+    log.debug("Entering AcmeStore.accountId().");
+    log.debug("Leaving AcmeStore.accountId().");
+    return cellLocator.stamp(stsCrypto.digest('sha256', 'acme-account|' +
+      String(thumbprint), 'base64url').slice(0, 16));
+  }
+
+  /**
+   * Finds the account an account key opened, whatever key that account has
+   * now and whether or not it is deactivated.
+   *
+   * @param thumbprint - the key's JWK thumbprint
+   * @returns the account, or null
+   */
+  accountOpenedBy(thumbprint) {
+    const { log } = this.deps;
+    log.debug("Entering AcmeStore.accountOpenedBy().");
+    log.debug("Leaving AcmeStore.accountOpenedBy().");
+    return this.getAccount(this.accountId(thumbprint));
+  }
+
   /**
    * Creates an account and binds its key's thumbprint to it.
    *
@@ -256,7 +295,7 @@ class AcmeStore {
     const { log } = this.deps;
     log.debug("Entering AcmeStore.createAccount().");
     const account = Object.assign({
-      id: this.newId(12),
+      id: this.accountId(fields.thumbprint),
       status: 'valid',
       contact: [],
       termsOfServiceAgreed: false,
@@ -285,6 +324,26 @@ class AcmeStore {
   }
 
   /**
+   * Finds the account an External Account Binding key opened, whatever key
+   * that account has now and whether or not it is deactivated.
+   *
+   * @param kid - the External Account Binding key's id
+   * @returns the account, or null
+   */
+  accountOfEab(kid) {
+    const { log } = this.deps;
+    log.debug("Entering AcmeStore.accountOfEab().");
+    let found = null;
+    accounts.forEach(function (account) {
+      if (kid && account.eabKid === kid) {
+        found = account;
+      }
+    });
+    log.debug("Leaving AcmeStore.accountOfEab(). found=" + !!found);
+    return found;
+  }
+
+  /**
    * Finds the account a key is bound to.
    *
    * @param thumbprint - the key's JWK thumbprint
@@ -295,22 +354,162 @@ class AcmeStore {
     log.debug("Entering AcmeStore.accountByThumbprint().");
     const id = thumbprint && accountKeys.has(thumbprint)
       ? accountKeys.get(thumbprint) : null;
+    const account = id ? this.getAccount(id) : null;
+    // THE ACCOUNT SAYS WHICH KEY IS ITS OWN, never the index (#1590): they
+    // are two rows, and the index can name a key the account has left.
+    const own = account && account.thumbprint === thumbprint ? account : null;
     log.debug("Leaving AcmeStore.accountByThumbprint().");
-    return id ? this.getAccount(id) : null;
+    return own;
   }
 
   /**
-   * Writes an account back after a change.
+   * Merges two nodes' copies of one account. A deactivation is final, whoever
+   * made it; the key and the contacts are each the later change's; the orders
+   * are both copies'. Pure, and the same whichever copy is given first.
+   *
+   * @param mine - one copy
+   * @param theirs - the other
+   * @returns the account both nodes end with, a new object
+   */
+  // A hot path (every account row a flush or an apply touches): no
+  // Entering/Leaving pair.
+  static mergeAccounts(mine: any, theirs: any): any {
+    if (!mine || !theirs) {
+      return mine || theirs;
+    }
+    // The copy with the greater of the first of these the two differ in. A
+    // COUNT comes first, never a clock: nodes' clocks differ, and a change
+    // made knowing of another is the later one whatever they say.
+    const later = function (ranks: ((one: any) => any)[]): any {
+      for (const rank of ranks) {
+        const a = rank(mine);
+        const b = rank(theirs);
+        if (a !== b) {
+          return a > b ? mine : theirs;
+        }
+      }
+      return mine;
+    };
+    const keyed = later([
+      function (one: any): number { return Number(one.keyGen) || 0; },
+      // A build that counts no change writes the time of one.
+      function (one: any): string { return String(one.rekeyedAt || ''); },
+      function (one: any): string { return String(one.thumbprint || ''); }]);
+    const contacted = later([
+      function (one: any): number { return Number(one.contactGen) || 0; },
+      function (one: any): string { return JSON.stringify(one.contact || []); }
+    ]);
+    // What was fixed when the account was made is the earlier copy's: one key
+    // can open it at two nodes at once, with two binding keys.
+    const made = function (one: any): string {
+      return String(one.createdAt || '') + '|' + String(one.eabKid || '');
+    };
+    const first = made(mine) <= made(theirs) ? mine : theirs;
+    const out = Object.assign({}, first === mine ? theirs : mine, first, {
+      termsOfServiceAgreed: !!(mine.termsOfServiceAgreed ||
+                               theirs.termsOfServiceAgreed),
+      jwk: keyed.jwk, thumbprint: keyed.thumbprint,
+      contact: contacted.contact,
+      orderIds: AcmeStore.mergeOrderIds(mine.orderIds || [],
+                                        theirs.orderIds || [])
+    });
+    [[keyed, 'keyGen'], [keyed, 'rekeyedAt'], [contacted, 'contactGen']]
+      .forEach(function (pair: any): void {
+        delete out[pair[1]];
+        if (pair[0][pair[1]] !== undefined) {
+          out[pair[1]] = pair[0][pair[1]];
+        }
+      });
+    const ended = [mine, theirs].filter(function (one: any): boolean {
+      return one.status !== 'valid';
+    }).sort(function (a: any, b: any): number {
+      return String(a.deactivatedAt || '') <= String(b.deactivatedAt || '')
+        ? -1 : 1;
+    })[0];
+    if (ended) {
+      out.status = ended.status;
+      out.deactivatedAt = ended.deactivatedAt;
+    }
+    return out;
+  }
+
+  // Both lists' orders, oldest first as each list is: the shorter list's own
+  // ids go in front where they precede everything the two share (they are the
+  // older ones the longer list already dropped), and behind it otherwise.
+  // A hot path, as `mergeAccounts()` is.
+  private static mergeOrderIds(a: string[], b: string[]): string[] {
+    const aFirst = a.length !== b.length ? a.length > b.length
+      : a.join() >= b.join();
+    const long = aFirst ? a : b;
+    const short = aFirst ? b : a;
+    const held = new Set(long);
+    const shared = short.findIndex(function (id) {
+      return held.has(id);
+    });
+    const own = function (id: string): boolean {
+      return !held.has(id);
+    };
+    return (shared > 0 ? short.slice(0, shared) : [])
+      .concat(long, short.slice(Math.max(shared, 0)).filter(own))
+      .slice(-MAX_ORDERS_PER_ACCOUNT);
+  }
+
+  /**
+   * Changes members of an account: written over the row as this process holds
+   * it NOW, never over the copy a request read before it waited, and as a new
+   * object, so a rollback puts the earlier one back (#1590).
+   *
+   * @param account - the account, as the caller read it
+   * @param changes - the members that change
+   * @returns the account as it is now
+   */
+  changeAccount(account, changes) {
+    const { log } = this.deps;
+    log.debug("Entering AcmeStore.changeAccount().");
+    const next = Object.assign({}, accounts.get(account.id) || account,
+                               changes);
+    accounts.set(account.id, next);
+    log.debug("Leaving AcmeStore.changeAccount().");
+    return next;
+  }
+
+  /**
+   * Deactivates an account (RFC 8555 section 7.3.6). Nothing here undoes it.
    *
    * @param account - the account
-   * @returns the account
+   * @returns the account as it is now
    */
-  saveAccount(account) {
+  deactivateAccount(account) {
     const { log } = this.deps;
-    log.debug("Entering AcmeStore.saveAccount().");
-    accounts.set(account.id, account);
-    log.debug("Leaving AcmeStore.saveAccount().");
-    return account;
+    log.debug("Entering AcmeStore.deactivateAccount().");
+    log.debug("Leaving AcmeStore.deactivateAccount().");
+    return this.changeAccount(account, {
+      status: 'deactivated',
+      deactivatedAt: new Date(this.nowMs()).toISOString() });
+  }
+
+  /**
+   * Replaces an account's contacts (RFC 8555 section 7.3.2).
+   *
+   * @param account - the account
+   * @param contact - the contacts
+   * @returns the account as it is now
+   */
+  setContact(account, contact) {
+    const { log } = this.deps;
+    log.debug("Entering AcmeStore.setContact().");
+    log.debug("Leaving AcmeStore.setContact().");
+    return this.changeAccount(account, {
+      contact: contact, contactGen: this.nextGen(account, 'contactGen') });
+  }
+
+  // One more than the count of such changes the row holds now.
+  private nextGen(account, member) {
+    const { log } = this.deps;
+    log.debug("Entering AcmeStore.nextGen().");
+    const held = accounts.get(account.id) || account;
+    log.debug("Leaving AcmeStore.nextGen().");
+    return (Number(held[member]) || 0) + 1;
   }
 
   // Section 7.3.5: the account's key is replaced, the old thumbprint freed.
@@ -330,13 +529,13 @@ class AcmeStore {
         accountKeys.get(account.thumbprint) === account.id) {
       accountKeys.delete(account.thumbprint);
     }
-    account.jwk = jwk;
-    account.thumbprint = thumbprint;
-    account.rekeyedAt = new Date(this.nowMs()).toISOString();
-    accounts.set(account.id, account);
+    const next = this.changeAccount(account, {
+      jwk: jwk, thumbprint: thumbprint,
+      keyGen: this.nextGen(account, 'keyGen'),
+      rekeyedAt: new Date(this.nowMs()).toISOString() });
     accountKeys.set(thumbprint, account.id);
     log.debug("Leaving AcmeStore.rekeyAccount().");
-    return account;
+    return next;
   }
 
   /**
@@ -423,9 +622,10 @@ class AcmeStore {
                                     .toISOString() },
                                 fields || {});
     orders.set(order.id, order);
-    account.orderIds = (account.orderIds || []).concat([order.id])
-      .slice(-MAX_ORDERS_PER_ACCOUNT);
-    accounts.set(account.id, account);
+    const held = accounts.get(account.id) || account;
+    this.changeAccount(account, {
+      orderIds: (held.orderIds || []).concat([order.id])
+        .slice(-MAX_ORDERS_PER_ACCOUNT) });
     log.debug("Leaving AcmeStore.createOrder(). id=" + order.id);
     return order;
   }
@@ -712,7 +912,11 @@ export = {
   createAccount: slot.forward('createAccount'),
   getAccount: slot.forward('getAccount'),
   accountByThumbprint: slot.forward('accountByThumbprint'),
-  saveAccount: slot.forward('saveAccount'),
+  accountOfEab: slot.forward('accountOfEab'),
+  accountOpenedBy: slot.forward('accountOpenedBy'),
+  deactivateAccount: slot.forward('deactivateAccount'),
+  setContact: slot.forward('setContact'),
+  mergeAccounts: AcmeStore.mergeAccounts,
   rekeyAccount: slot.forward('rekeyAccount'),
   listAccounts: slot.forward('listAccounts'),
   createAuthorization: slot.forward('createAuthorization'),

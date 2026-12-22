@@ -78,12 +78,16 @@
 //     person (see existingUserEntry()), and a directory that let an `ldapadd`
 //     undo that in one operation would be keeping the rule nowhere.
 //
-// And one that is NOT enforced, stated here rather than discovered: deleting a
-// user does not remove it from the groups that list it as a `member`.
-// Referential integrity is a feature of some directories and not of the
-// protocol; OpenLDAP needs an overlay for it and Active Directory does it in
-// the DSA. Leaving the dangling member is the honest default and is what a
-// `member`-based group search will then show.
+// And REFERENTIAL INTEGRITY ON GROUP MEMBERSHIP, in both directions since
+// 2026-11-10 (#1612, rcbj): deleting an entry takes its DN out of every group
+// that lists it (forgetGroupMemberships()), and a write may not add a member
+// that names nothing (membersNamingNothing()). Until then neither was
+// enforced — it is a feature of some directories and not of the protocol;
+// OpenLDAP needs an overlay for it and Active Directory does it in the DSA —
+// and a group could list a DN nobody was at. A DN-valued attribute of a
+// person (`manager`, `seeAlso`, `secretary`) is still checked for its shape
+// only. `GET /admin/ldap/service` publishes it as `referentialIntegrity`
+// (#1671: it said `false` for a month after it stopped being true).
 //
 // ---------------------------------------------------------------------------
 // AN LDAP OBJECT FOR EVERY USER WHO AUTHENTICATES.
@@ -142,13 +146,13 @@ const ModelTables = require('../common/model_tables');
 const DirectorySecrets = require('./directory_secrets');
 const stsCrypto = require('../common/crypto');
 const ldap = require('ldapjs');
-const app = require('../common/app');
+require('../common/app');
 // Rule 2 of the barrier for an operation (#351): its result is sent once its
 // writes commit, and `unavailable` when they do not. A library that
 // registers nothing and requires config, the error codes and the capability
 // table; `common/app.js` has already loaded it.
 const clusterBarrier = require('../cluster/cluster_barrier');
-const { log, xmlEscape, dnRfc4514 } = require('../common/helpers');
+const { log, dnRfc4514 } = require('../common/helpers');
 // The subject resolver slot this module fills (2026-09-14). Named apart from
 // the destructure above because it is a FILLING, not a use.
 const helpers = require('../common/helpers');
@@ -200,15 +204,28 @@ const readPolicy = require('./directory_read_policy');
 // 2026-10-14): `(uid=ALICE)` finds `uid=alice`, as RFC 4519's caseIgnoreMatch
 // says. A static utility class that requires nothing, asked once per entry.
 const ldapMatching = require('./ldap_matching');
+// The largest message a client may send, read from its header (#2220).
+const LdapMessageGuard = require('./ldap_message_guard');
 // WHAT AN ADMINISTRATOR MAY CHANGE ON A PERSON (#228, 2026-09-26): the rule
 // table and the edit, a LIBRARY that cannot require this file (it is loaded
 // by the console long before this one) and so is handed the two functions it
 // needs through its setDirectory(), filled below.
 const personEditor = require('./person_editor');
+// EVERY MEMBER'S `memberOf` AND `stsMemberOfRole` (#1622): a LIBRARY, handed
+// the directory functions it needs at construction (`backLinks`, below).
+const BackLinks = require('./back_links');
+// THE PROTECTED FIELDS (#2971): which attributes of an existing entry only a
+// principal holding ADMIN_WRITE may update, read from the model, and the
+// principal a door states. A leaf over the model's generated tables.
+const ProtectedFields = require('../common/protected_fields');
+// The claim that keeps two removals of the last Security Administrators
+// apart (#3072). A leaf.
+const SecurityRoster = require('../common/security_roster');
 // THE AUTHZEN TAB'S DIRECTORY (#563), the same arrangement: a library the
 // management API loads at 19, handed what it needs through setDirectory(),
 // filled below. It requires only the engine's model and the helpers.
 const authzenAdmin = require('../authzen/authzen_admin');
+const pepBinding = require('../xacml/xacml_pep_binding');
 // The revocation register, for the CRL container below. A LEAF (rule 3): it
 // registers no route, so requiring it here moves nothing.
 const pkiRevocation = require('../common/pki_revocation');
@@ -265,6 +282,8 @@ const spiffeRegistry = require('../spiffe/spiffe_registry');
 // whatever point those files were first loaded.
 const xacmlStore = require('../xacml/xacml_store');
 const xacmlPepRegistry = require('../xacml/xacml_pep_registry');
+// Remote PEP clusters (#1760): `ou=pepClusters`, filled below.
+const xacmlPepClusters = require('../xacml/xacml_pep_clusters');
 const xacmlPip = require('../xacml/xacml_pip');
 // The audit log. A plain require and it cannot become anything else: audit.js
 // requires helpers.js and config.js only, so it can be reached from the deepest
@@ -376,6 +395,7 @@ const passkeyReport = require('../common/passkey_report');
 // The signer truststore (#1360), whose directory slot this module fills. A
 // library over `pki`, `realms` and `config`: a require moves no route.
 const signerTruststore = require('../common/signer_truststore');
+const truststores = require('../common/truststores');
 // The device register (#164), for `/admin/ldap/devices`: its schema and what
 // its entries mean. A library built before this module and loaded by it
 // already through `credentials`' neighbours — a cache hit, which moves no
@@ -450,7 +470,7 @@ const serverProse = require('../common/server_prose');
 const krb5PersonKeys = require('../kerberos/krb5_person_keys');
 // THE KERBEROS TRUST REGISTER (#430), `ou=kerberosTrusts`, for the policies'
 // reason: a LIBRARY whose store this directory is. It requires `common/`
-// leaves and the vendored codec only, and is built by the composition root
+// leaves and the Kerberos codec only, and is built by the composition root
 // beside the KDC (14c) — so this require is a cache hit that moves no route
 // and closes no cycle. What crosses is the three functions its slot below
 // installs, and the seed entries `seed()` writes.
@@ -937,6 +957,17 @@ function pepsDn() {
   return 'ou=peps,' + baseDn();
 }
 
+// ou=pepClusters (#1760, Remote PEP clusters): one entry per logical
+// cluster of remote PEPs sharing one configuration. A container of its own
+// rather than entries in ou=peps, because a cluster is not a party that
+// registers: ou=peps is named from certificates, and a cluster is named by
+// an administrator. `xacml/xacml_pep_clusters.ts` owns the schema.
+function pepClustersDn() {
+  log.debug("Entering pepClustersDn().");
+  log.debug("Leaving pepClustersDn().");
+  return 'ou=pepClusters,' + baseDn();
+}
+
 // ou=trustAnchors is the DURABLE half of the client-certificate truststore
 // (2026-09-12) — one entry per anchor somebody added at runtime, through
 // /admin/tls/trust or POST /admin-api/tls/trust/add (and, until #597
@@ -974,6 +1005,15 @@ function signerTrustAnchorsDn() {
   log.debug("Entering signerTrustAnchorsDn().");
   log.debug("Leaving signerTrustAnchorsDn().");
   return 'ou=signerTrustAnchors,' + baseDn();
+}
+
+// THE NAMED TRUSTSTORES (#2118): one entry per truststore under
+// `ou=truststores,<realm base>`, its certificates beneath it, and one entry
+// holding the realm's assignments. `common/truststores.ts` owns what each is.
+function truststoresDn() {
+  log.debug("Entering truststoresDn().");
+  log.debug("Leaving truststoresDn().");
+  return 'ou=truststores,' + baseDn();
 }
 
 // ou=passwordPolicies is the PASSWORD POLICY register (2026-09-12). A container
@@ -1382,6 +1422,74 @@ function storedFromRow(realmId, row) {
   return stored;
 }
 
+// A frozen directory entry as its own object. The image stays the undo
+// record, and the live entry must not share its attribute arrays: a later
+// push, or storedFromRow() filling entryuuid, would change the image. One
+// level, the same copy freezeEntry() made on the write. The bytes of a
+// value stay shared. A failed save puts the DN back, not the request's
+// turn, so the log lines stay.
+// The attributes `keep` names take the live entry's value in the image
+// being restored (#1590 P2); one the live entry lacks leaves the image.
+// Names are matched without case, as LDAP's are. Answers whether the image
+// changed.
+function keepIndependentAttributes(row, live, keep) {
+  log.debug("Entering keepIndependentAttributes().");
+  const into = row.attributes && typeof row.attributes === 'object'
+    ? row.attributes : (row.attributes = {});
+  const from = live.attributes || {};
+  let changed = false;
+  const fromNames = Object.keys(from);
+  Object.keys(into).concat(fromNames).forEach(function (name) {
+    const lower = name.toLowerCase();
+    if (!keep.has(lower)) {
+      return;
+    }
+    const liveName = fromNames.find(function (n) {
+      return n.toLowerCase() === lower;
+    });
+    const imageNames = Object.keys(into).filter(function (n) {
+      return n.toLowerCase() === lower;
+    });
+    const want = liveName === undefined ? undefined
+      : (Array.isArray(from[liveName]) ? from[liveName].slice()
+        : from[liveName]);
+    const had = imageNames.length ? into[imageNames[0]] : undefined;
+    if (JSON.stringify(had) === JSON.stringify(want)) {
+      return;
+    }
+    imageNames.forEach(function (n) {
+      delete into[n];
+    });
+    if (want !== undefined) {
+      into[liveName] = want;
+    }
+    changed = true;
+  });
+  log.debug("Leaving keepIndependentAttributes(). " + changed);
+  return changed;
+}
+
+function detachDirectoryImage(entry) {
+  log.debug("Entering detachDirectoryImage().");
+  const copy = {};
+  Object.keys(entry).forEach(function (key) {
+    const value = entry[key];
+    if (key === 'attributes' && value && typeof value === 'object' &&
+        !Array.isArray(value)) {
+      const attrs = {};
+      Object.keys(value).forEach(function (name) {
+        const held = value[name];
+        attrs[name] = Array.isArray(held) ? held.slice() : held;
+      });
+      copy.attributes = attrs;
+      return;
+    }
+    copy[key] = Array.isArray(value) ? value.slice() : value;
+  });
+  log.debug("Leaving detachDirectoryImage().");
+  return copy;
+}
+
 // EVERY REALM'S STORE, ADDED UP. The one number that is still about the process
 // rather than about a realm, and it exists for exactly one purpose: the
 // `ldap.maxEntries` ceiling. See the block above — the cap is on what this
@@ -1636,6 +1744,15 @@ function touchDirectory(dn, after, how) {
   // listing. **Never make this argument required** — about thirty callers here
   // are held to touchDirectory() by prose rather than by the compiler, and the
   // safe answer has to stay the one they get for free.
+  //
+  // **A WRITER OF ONE ENTRY NAMES IT (#2376).** The credential and person
+  // writers a sign-in makes (`writeStoredPassword()`, `writeTotp()`,
+  // `writeHotp()`, `writeBackupCodes()` and the other in-place attribute
+  // writers of one `stored` entry) pass `stored.dn`, so a burst of
+  // sign-ins leaves every other container's clock alone — the policy
+  // repository's revision cache (`xacml_store.ts`'s `policyGeneration()`)
+  // among them. What still says nothing — the seed, an LDAP modify, the
+  // deletes of an admin's acts — is rare and moves every clock: never stale.
   if (dn === undefined || dn === null || dn === '') {
     noteWriteAnywhere();
     // A writer that does not say where may have moved a UUID (#351; see the
@@ -1681,6 +1798,47 @@ function touchDirectory(dn, after, how) {
   persistence.directoryChanged(dn ? normalizeDn(dn) : undefined,
     (how && how.observation) ? { observation: true } : undefined);
   log.debug("Leaving touchDirectory().");
+}
+
+// ---------------------------------------------------------------------------
+// A WRITE WHOSE COMPARE THE STORE DECIDES (#2503, 2026-12-08).
+//
+// A door that reads an entry, compares, and writes in one synchronous turn is
+// atomic in THIS process only. Request workers and nodes share nothing but the
+// store, so two of them could each pass their own compare and the flush's
+// merge kept the later write. A caller that compared calls this right after
+// its write, IN THE SAME TURN (no await between the write and this call, or
+// the write may already be in a flush that cannot carry the guard), naming
+// what it compared and what it wrote. The answer settles once the flush
+// carrying the write has committed: `{ held: true }`, or `{ held: false,
+// conflicts }` when another process had changed a compared attribute — and
+// then the compared and written attributes have already taken the stored
+// values, here and in the store. `persistence.js`, *A guarded directory
+// write*, argues it; a write that calls nothing stays last-writer-wins.
+//
+// `key` is what `locateEntry()` takes: a username, a DN or a subject.
+// ---------------------------------------------------------------------------
+/**
+ * Has the store decide the compare a write just made, in the same turn as
+ * the write (#2503).
+ *
+ * @param key - the entry: a username, a DN or a `urn:uuid:` subject
+ * @param compared - the attribute names compared before the write
+ * @param written - the attribute names written, if others than `compared`
+ * @returns a promise of `{ held, conflicts, error }`; it never rejects
+ */
+function guardDirectoryWrite(key, compared, written) {
+  log.debug('Entering guardDirectoryWrite(). key=' + key);
+  const located = locateEntry(String(key || ''));
+  const dn = located.stored ? located.stored.dn : located.dn;
+  if (!dn) {
+    log.debug('Leaving guardDirectoryWrite(). No entry.');
+    return Promise.resolve({ held: false, conflicts: [],
+                             error: 'no entry' });
+  }
+  log.debug('Leaving guardDirectoryWrite(). ' + dn);
+  return persistence.guardDirectoryWrite(normalizeDn(dn), compared,
+                                         written);
 }
 
 // ---------------------------------------------------------------------------
@@ -1810,7 +1968,8 @@ function windowedFind(name, args, predicate, info) {
 // added from memory, and the window adds what this process changed and has
 // not written (`findWindowed()`).
 const EQUALITY_INDEXED = { uid: 'name', mail: 'mail' };
-const NARROWED_SEARCH_CAP = 1000;
+const LdapProperties = require('./properties');
+const NARROWED_SEARCH_CAP = LdapProperties.NARROWED_SEARCH_CAP;
 
 // The index lookups whose union holds every match of `filter`, or null when
 // none can be named (#320): an indexed equality is one lookup; an AND is the
@@ -1819,7 +1978,7 @@ const NARROWED_SEARCH_CAP = 1000;
 // a NOT, a presence, a substring, a non-indexed attribute — names nothing.
 // Bounded in depth and in lookups, so no filter turns one search into an
 // unbounded number of questions.
-const MAX_NARROWING_LOOKUPS = 16;
+const MAX_NARROWING_LOOKUPS = LdapProperties.MAX_NARROWING_LOOKUPS;
 
 /**
  * The `{ kind, value }` index lookups whose union is a superset of a
@@ -2031,7 +2190,7 @@ async function eachHolderOfAnyAsync(attributes, fn) {
 // they mean is the caller's (`credentials.ts`, `devices.ts`), the census's
 // division of labour — and never the whole entry.
 // ---------------------------------------------------------------------------
-const HOLDER_SCAN_SLICE = 2000;
+const HOLDER_SCAN_SLICE = LdapProperties.HOLDER_SCAN_SLICE;
 
 /**
  * The people or devices of the ambient realm holding an attribute, with the
@@ -2247,7 +2406,7 @@ async function holderCountAsync(kind, attribute, upTo) {
 // as `credentialTallies()` says it: the in-memory directory keeps no index
 // per attribute.
 // ---------------------------------------------------------------------------
-const PASSKEY_SCAN_PAGE = 500;
+const PASSKEY_SCAN_PAGE = LdapProperties.PASSKEY_SCAN_PAGE;
 
 // One person as the report is handed them. Called once per entry a scan
 // reads, which is every holder of a realm on a recount: no Entering/Leaving
@@ -2268,7 +2427,7 @@ function passkeyRowOf(stored) {
 // `POLICY_HOLDER_READ` holders and saying so where it stopped first. A kind
 // hands it to its policy module in its `setDirectory()` hooks.
 // ---------------------------------------------------------------------------
-const POLICY_HOLDER_READ = 10000;
+const POLICY_HOLDER_READ = LdapProperties.POLICY_HOLDER_READ;
 
 // One holder as the walk hands it over: the name and the reference's value.
 // Called once per holder read: no Entering/Leaving pair, the hot-path
@@ -2761,7 +2920,7 @@ const usernameIndexes = realms.keyed(function () {
 const userNameAnswers = realms.keyed(function () {
   return { version: -1, usersDn: '', generation: 0, answers: null };
 });
-const USER_NAME_ANSWERS_MAX = 64;
+const USER_NAME_ANSWERS_MAX = LdapProperties.USER_NAME_ANSWERS_MAX;
 // How deep the gate's synchronous checks are (`withRememberedUserNames()`).
 // Zero everywhere else, so no other read sees a remembered answer.
 let rememberedNameReads = 0;
@@ -2808,14 +2967,171 @@ function usernameKeysOf(entry) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// THE SAME NAMES, FOLDED (#1395's review, round three). Self-registration
+// refuses a name that folds to an existing person's name — `Al.ice` beside
+// `alice` — and the fold is lower case with `.`, `-` and `_` dropped
+// (`RegistrationPolicy.usernameFold()`; this file folds the same way and
+// keeps no dependency on it). Asking that by walking every name made each
+// registration a function of the directory's size, the cost the index above
+// exists to remove. So the username index counts its names by fold as it
+// changes: every `set()` of a new name and every `delete()` goes through
+// this Map, which keeps `folds` in step, whichever of the sites above
+// (build, put, refresh, delete) made the change. A lookup is one Map read.
+//
+// THE SET AND DELETE HERE HAVE NO Entering/Leaving PAIR, deliberately: a
+// rebuild calls set() once per name in the realm, the hot path the style
+// rule's exception names, and a pair would be two debug lines per person.
+// ---------------------------------------------------------------------------
+function separatorFold(name) {
+  // Hot path: once per name at a rebuild. No Entering/Leaving pair.
+  return String(name == null ? '' : name).toLowerCase().replace(/[._-]/g, '');
+}
+
+// The statuses of a registration nobody has activated, the codec's list.
+const UNACTIVATED_REGISTRATION =
+  require('../persistence/directory_codec').UNACTIVATED_STATUSES;
+
+class FoldCountedIndex extends Map {
+  constructor() {
+    super();
+    log.debug('Entering FoldCountedIndex.constructor().');
+    this.folds = new Map();
+    // The keys of the entries under `ou=users` that are registrations
+    // nobody has activated (#1395's review, round four): the quota's count,
+    // kept in step by the same three sites that keep the names
+    // (buildUsernameIndex(), noteUsernameIndexPut(), noteIndexesDelete()),
+    // so a write nobody hooked costs a rebuild and never a wrong count.
+    this.unactivated = new Set();
+    log.debug('Leaving FoldCountedIndex.constructor().');
+  }
+
+  set(name, key) {
+    // Hot path: no Entering/Leaving pair (the block above).
+    if (this.folds && !super.has(name)) {
+      const fold = separatorFold(name);
+      this.folds.set(fold, (this.folds.get(fold) || 0) + 1);
+    }
+    return super.set(name, key);
+  }
+
+  delete(name) {
+    // Hot path: no Entering/Leaving pair (the block above).
+    if (this.folds && super.has(name)) {
+      const fold = separatorFold(name);
+      const left = (this.folds.get(fold) || 0) - 1;
+      if (left > 0) {
+        this.folds.set(fold, left);
+      } else {
+        this.folds.delete(fold);
+      }
+    }
+    return super.delete(name);
+  }
+}
+
+/**
+ * Whether a name in this realm's `ou=users` folds as this one does, asked
+ * of the username index (one Map read once the index is current).
+ *
+ * @param {string} name - the username
+ * @returns {boolean|null} whether one does; null when it is not known: a
+ *   windowed process whose store has not finished keying the folds of the
+ *   people written before #1395 (the caller refuses, round seven)
+ */
+function personFoldTaken(name) {
+  log.debug('Entering personFoldTaken().');
+  const fold = separatorFold(String(name == null ? '' : name).trim());
+  if (!fold) {
+    log.debug('Leaving personFoldTaken(). Nothing to fold.');
+    return false;
+  }
+  // A WINDOWED PROCESS ASKS THE STORE (#1395's review, round four): on a
+  // postgres store `ldap.workerDirectory=auto` windows every process, so
+  // without this the fold was never checked in production. The codec keys
+  // `usernamefold` from every `uid` (`directory_codec.js`), and the
+  // predicate holds the answer to a person under `ou=users` whose name
+  // really folds so. The window adds the resident entries and what this
+  // process wrote and has not flushed.
+  const users = normalizeDn(usersDn());
+  const asked = windowedFind('byAttribute', ['usernamefold', fold, 2],
+    function (entry) {
+      return normalizeDn(parentDn(entry.dn)) === users &&
+        usernameKeysOf(entry).some(function (one) {
+          return separatorFold(one) === fold;
+        });
+    });
+  if (asked) {
+    // A person written before #1395 carries the key only once the one-time
+    // walk has reached its row (`persistence/fold_index_backfill.js`); until
+    // its mark is seen, a miss may be one of those, and the log says so.
+    // Required here, not at load: it is a persistence library.
+    // FAIL CLOSED (round seven): a miss before the mark is seen is not a
+    // "no", so it is answered null — not known — and the caller refuses
+    // and says to try again. A hit is a hit whenever it is found.
+    if (asked.length === 0 &&
+        !require('../persistence/fold_index_backfill').keysComplete()) {
+      log.debug('Leaving personFoldTaken(). The fold key backfill has not ' +
+                'finished; a miss is not known.');
+      return null;
+    }
+    log.debug('Leaving personFoldTaken(). Asked the store: ' + asked.length);
+    return asked.length > 0;
+  }
+  const index = usernameIndexNow();
+  const found = !!(index && index.folds && index.folds.get(fold));
+  log.debug('Leaving personFoldTaken(). ' + found);
+  return found;
+}
+
+// Whether a stored entry is a registration nobody has activated: its
+// `stsRegistrationStatus` is one of the codec's UNACTIVATED_STATUSES.
+function isUnactivatedRegistration(entry) {
+  // Hot path: once per person at a rebuild. No Entering/Leaving pair.
+  const values = (entry && entry.attributes &&
+                  entry.attributes.stsregistrationstatus) || [];
+  return UNACTIVATED_REGISTRATION.indexOf(String(values[0] || '').trim()) >= 0;
+}
+
+/**
+ * How many entries under this realm's `ou=users` are registrations nobody
+ * has activated, counted no further than `limit` (#1395's review, round
+ * four: the quota). From the username index's set outside a window; from
+ * the store's `registrationpending` key inside one, at most `limit` rows.
+ *
+ * @param {number} limit - stop counting here
+ * @returns {number} the count, at most `limit`
+ */
+function unactivatedRegistrationCount(limit) {
+  log.debug('Entering unactivatedRegistrationCount().');
+  const cap = Math.max(1, Math.floor(Number(limit) || 1));
+  const users = normalizeDn(usersDn());
+  const asked = windowedFind('byAttribute', ['registrationpending', '1', cap],
+    function (entry) {
+      return normalizeDn(parentDn(entry.dn)) === users &&
+        isUnactivatedRegistration(entry);
+    });
+  if (asked) {
+    log.debug('Leaving unactivatedRegistrationCount(). Asked the store.');
+    return Math.min(cap, asked.length);
+  }
+  const index = usernameIndexNow();
+  const n = index && index.unactivated ? index.unactivated.size : 0;
+  log.debug('Leaving unactivatedRegistrationCount(). ' + n);
+  return Math.min(cap, n);
+}
+
 function buildUsernameIndex() {
   log.debug('Entering buildUsernameIndex().');
   const parent = normalizeDn(usersDn());
-  const index = new Map();
+  const index = new FoldCountedIndex();
   let collisions = 0;
   eachEntryInRealm(function (entry) {
     if (normalizeDn(parentDn(entry.dn)) !== parent) {
       return;
+    }
+    if (isUnactivatedRegistration(entry)) {
+      index.unactivated.add(normalizeDn(entry.dn));
     }
     usernameKeysOf(entry).forEach(function (key) {
       if (index.has(key) && index.get(key) !== normalizeDn(entry.dn)) {
@@ -2879,6 +3195,11 @@ function noteUsernameIndexPut(stored, hadNames, wasCurrent) {
   if (normalizeDn(parentDn(stored.dn)) === cache.usersDn) {
     const key = normalizeDn(stored.dn);
     const now = usernameKeysOf(stored);
+    if (isUnactivatedRegistration(stored)) {
+      cache.index.unactivated.add(key);
+    } else {
+      cache.index.unactivated.delete(key);
+    }
     // ---------------------------------------------------------------------
     // AN OVERWRITE IS FOLLOWED PRECISELY RATHER THAN DECLINED, and the first
     // implementation declined it — which was safe, and cost the whole benefit
@@ -3015,7 +3336,7 @@ function subtreeVersion(containerDn) {
 // handful of fixed ones (applications, policies, roles, password policies),
 // so this is met only if something starts listing arbitrary containers; the
 // oldest listing then goes and is walked again when next asked for.
-const MAX_SUBTREE_LISTINGS = 64;
+const MAX_SUBTREE_LISTINGS = LdapProperties.MAX_SUBTREE_LISTINGS;
 // (Declared here, beside the listings, because `entriesUnder()` runs while
 // this file is still loading.)
 
@@ -3154,6 +3475,9 @@ function noteUsernameIndexRefresh(stored, wasCurrent) {
   }
   if (normalizeDn(parentDn(stored.dn)) === cache.usersDn) {
     const key = normalizeDn(stored.dn);
+    if (isUnactivatedRegistration(stored)) {
+      cache.index.unactivated.add(key);
+    }
     usernameKeysOf(stored).forEach(function (name) {
       if (!cache.index.has(name)) {
         cache.index.set(name, key);
@@ -3220,6 +3544,208 @@ let serviceAccountsCount = { hit: function () {}, miss: function () {} };
 // `ssf.ts`, long after), so the note waits for the flag set at the end of
 // this file.
 let moduleLoaded = false;
+
+// ---------------------------------------------------------------------------
+// THE BACK-LINKS (#1622): every member's `memberOf` and `stsMemberOfRole`,
+// kept by `ldap/back_links.ts` beside the three notes every membership write
+// already passes — `putEntry()` (`place()`), `noteMembershipChange()`
+// (`groupWritten()`) and `noteRoleChange()` (`roleWritten()`) — and repaired
+// by the scheduler job `ldap.back-link-repair`. That file's header is the
+// design. Built HERE, before the seed, because `putEntry()` asks it on every
+// write; it derives nothing until `moduleLoaded` (the seed's links are
+// derived once at the foot of this file).
+// ---------------------------------------------------------------------------
+// The wrappers it is handed where a directory function does not already
+// take what it asks; the rest are the functions themselves.
+function backLinkMemberKeys(attributes) {
+  log.debug('Entering backLinkMemberKeys().');
+  log.debug('Leaving backLinkMemberKeys().');
+  return memberKeysOf({ attributes: attributes || {} });
+}
+
+function backLinkIsGroup(stored) {
+  log.debug('Entering backLinkIsGroup().');
+  log.debug('Leaving backLinkIsGroup().');
+  return !!groupRuleFor(stored);
+}
+
+function backLinkApplicationId(stored) {
+  log.debug('Entering backLinkApplicationId().');
+  const under = isUnder(stored.dn, applicationsDn()) &&
+                normalizeDn(stored.dn) !== normalizeDn(applicationsDn());
+  log.debug('Leaving backLinkApplicationId(). ' + under);
+  return under ? applicationIdentifierOf(stored) : '';
+}
+
+function backLinkRoleEntries() {
+  log.debug('Entering backLinkRoleEntries().');
+  log.debug('Leaving backLinkRoleEntries().');
+  return entriesUnder(rolesDn());
+}
+
+function backLinkRolesVersion() {
+  log.debug('Entering backLinkRolesVersion().');
+  log.debug('Leaving backLinkRolesVersion().');
+  return subtreeVersion(rolesDn());
+}
+
+function backLinkRealmId() {
+  log.debug('Entering backLinkRealmId().');
+  log.debug('Leaving backLinkRealmId().');
+  return realms.currentId();
+}
+
+function backLinkLocate(name) {
+  log.debug('Entering backLinkLocate().');
+  const located = locateEntry(name);
+  log.debug('Leaving backLinkLocate().');
+  return (located && located.stored) || null;
+}
+
+// `memberOf` IS SPELT AS A LITERAL HERE ON PURPOSE: it is in
+// `persistence/directory_queries.js`'s ASKED_ATTRIBUTES (the store indexes
+// who holds it), and `tests/directory_asked_names.js` reads the
+// `eachHolderOfAny([...])` literals to hold that every indexed name is still
+// asked. The repair and #1622's upgrade drop are what ask it now, since the
+// claims index that used to was removed; passed through a variable, the
+// question would be invisible to that test.
+function backLinkHolders(attribute, fn) {
+  log.debug('Entering backLinkHolders(). ' + attribute);
+  if (String(attribute).toLowerCase() === 'memberof') {
+    eachHolderOfAny(['memberof'], fn);
+  } else {
+    eachHolderOfAny([attribute], fn);
+  }
+  log.debug('Leaving backLinkHolders().');
+}
+
+function backLinkBase() {
+  log.debug('Entering backLinkBase().');
+  log.debug('Leaving backLinkBase().');
+  return getEntry(baseDn());
+}
+
+// What the upgrade dropped (`BackLinks.repair()`, rcbj's decision of
+// 2026-12-19): one audit row per `memberOf` value no group backed, naming the
+// entry and the group, so an administrator can add back a membership that
+// was real. The directory is the actor: nobody asked for it.
+function backLinkRecordDropped(entryDn, groupDn) {
+  log.debug('Entering backLinkRecordDropped(). ' + entryDn);
+  audit.recordDirectory({
+    action: 'directory.memberof-dropped',
+    actor: 'directory',
+    target: entryDn,
+    protocol: '',
+    channel: 'internal',
+    summary: entryDn + ' named ' + groupDn + ' in its own memberOf and ' +
+             'the group did not list it; the value was dropped (#1622)',
+    detail: { entry: entryDn, group: groupDn }
+  });
+  log.debug('Leaving backLinkRecordDropped().');
+}
+
+function backLinkTag(code) {
+  log.debug('Entering backLinkTag().');
+  log.debug('Leaving backLinkTag().');
+  return errorCodes.tag(code);
+}
+
+const backLinks = new BackLinks({
+  getEntry: getEntry,
+  normalizeDn: normalizeDn,
+  // The one entry it changed: the flush and every listing outside its
+  // container are spared, as addValues() does (#754).
+  touch: touchDirectory,
+  memberKeysOf: backLinkMemberKeys,
+  isGroup: backLinkIsGroup,
+  isPerson: isPersonEntry,
+  nameKeysOf: usernameKeysOf,
+  applicationIdOf: backLinkApplicationId,
+  groupIndex: groupIndexNow,
+  groupIndexCurrent: groupIndexIsCurrent,
+  roleEntries: backLinkRoleEntries,
+  rolesVersion: backLinkRolesVersion,
+  realmId: backLinkRealmId,
+  locateName: backLinkLocate,
+  applicationEntry: applicationEntry,
+  holdersOf: backLinkHolders,
+  baseEntry: backLinkBase,
+  recordDropped: backLinkRecordDropped,
+  errorTag: backLinkTag
+});
+
+// ---------------------------------------------------------------------------
+// THE REPAIR, A SCHEDULER JOB (#1622; root CLAUDE.md, *Anything periodic is a
+// scheduler job*). One run a realm a day, on one node, and Run now on
+// `/admin/scheduler`. It does two things `BackLinks.repair()` describes:
+// the realm's first run after the upgrade drops every `memberOf` value no
+// group backs, records each as an audit row, and brings the realm to
+// `stsBackLinkVersion` 1; every run sets
+// each link to what the groups and roles say, which takes out what a race
+// between nodes or a failed write left (a link to a group deleted on one
+// node while another added the member). It reads every holder of a link, so
+// it is daily and not more often.
+//
+// Registered at this file's load, so every process lists it (cluster/CLAUDE.md,
+// *Every process must register the same jobs*); the scheduler is required here
+// rather than at the top for `ldap_cluster_connections.ts`'s reason.
+// ---------------------------------------------------------------------------
+const BACK_LINK_JOB = 'ldap.back-link-repair';
+
+// The groups and roles `putEntry()` wrote while this file was loading (the
+// default realm's seed), followed onto their members at its foot.
+const seededBeforeLoad = [];
+
+function registerBackLinkRepair() {
+  log.debug('Entering registerBackLinkRepair().');
+  const scheduler = require('../cluster/scheduler');
+  if (scheduler.job(BACK_LINK_JOB)) {
+    log.debug('Leaving registerBackLinkRepair(). Registered.');
+    return;
+  }
+  scheduler.register({
+    id: BACK_LINK_JOB,
+    title: 'Directory back-link repair',
+    describe: 'Sets every entry\'s memberOf and stsMemberOfRole to the ' +
+              'groups that list it and the roles that name it, taking out ' +
+              'what a failed write or two nodes at once left behind. A ' +
+              'realm\'s first run after #1622 drops every memberOf value ' +
+              'an entry wrote for itself that its group does not list, and ' +
+              'records each in the audit log so a real membership can be ' +
+              'added back.',
+    owner: 'ldap/ldap_server.js',
+    scope: 'realm',
+    manual: true,
+    everyMs: function backLinkRepairEvery() {
+      log.debug('Entering backLinkRepairEvery().');
+      log.debug('Leaving backLinkRepairEvery().');
+      return LdapProperties.BACK_LINK_REPAIR_EVERY_MS;
+    },
+    run: function backLinkRepairRun() {
+      log.debug('Entering backLinkRepairRun().');
+      return Promise.resolve().then(function () {
+        const report = backLinks.repair();
+        log.debug('Leaving backLinkRepairRun().');
+        return { summary: report.dropped + ' unbacked memberOf value(s) ' +
+                          'dropped, ' + report.entriesChanged +
+                          ' entry/entries changed' +
+                          (report.upgraded ? ', the realm upgraded' : ''),
+                 dropped: report.dropped,
+                 entriesChanged: report.entriesChanged,
+                 version: report.version };
+      }).catch(function (err) {
+        // Recorded with its code, then handed to the scheduler, which marks
+        // the run failed: nothing is swallowed.
+        log.error(errorCodes.tag('STS-LDAP-0306') + 'ldap: the back-link ' +
+                  'repair failed in the "' + realms.currentId() + '" realm: ' +
+                  ((err && err.message) || err));
+        log.debug('Leaving backLinkRepairRun(). Failed.');
+        throw err;
+      });
+    }
+  });
+  log.debug('Leaving registerBackLinkRepair().');
+}
 
 function groupIndexIsCurrent() {
   log.debug("Entering groupIndexIsCurrent().");
@@ -3356,7 +3882,7 @@ function noteServiceAccountsTouched(dn, after) {
 // The DNs a watch may record are bounded (`HELD_NAMES_TOUCH_LIMIT`); past
 // that it records "everything", the conservative answer.
 // ---------------------------------------------------------------------------
-const HELD_NAMES_TOUCH_LIMIT = 4096;
+const HELD_NAMES_TOUCH_LIMIT = LdapProperties.HELD_NAMES_TOUCH_LIMIT;
 
 // Hot path (every write): no Entering/Leaving pair, the exception the code
 // style allows, stated as it requires — with no add between its question
@@ -3693,6 +4219,9 @@ xacmlStore.SCHEMA.attributes.forEach(function (row) {
 xacmlPepRegistry.SCHEMA.attributes.forEach(function (row) {
   learnName(row.name, 'the XACML PEP registry schema');
 });
+xacmlPepClusters.SCHEMA.attributes.forEach(function (row) {
+  learnName(row.name, 'the XACML PEP cluster schema');
+});
 
 // The SCIM mapping's invention, `scimExternalId`, was a FIFTH list learnt
 // here until #1579; it is in the model's own names (`models/directory/
@@ -3858,6 +4387,80 @@ function generalizedTime(when) {
 }
 
 // ---------------------------------------------------------------------------
+// ONE INSTANT FOR A CREATE (#3093, 2026-12-20).
+//
+// RFC 7643 section 3.1: a resource that has never been modified since its
+// creation has a `lastModified` equal to its `created`, and over SCIM those
+// are this entry's modifyTimestamp and createTimestamp (`scim_map.ts`). Both
+// are whole seconds, so two readings of the clock for one create differ only
+// when they fall either side of a second boundary — which is why
+// scim2/test-suite's created_equals_lastModified failed one run in many.
+// There were two such readings in every create, and each is answered here:
+//
+//   * A WRITER THAT READ THE CLOCK TWICE. writePerson(), writeGroupEntry()
+//     and eighteen writers of the same shape took `created` before
+//     putEntry() and the modifyTimestamp after it. A new entry now gets the
+//     one instant for both (`stampWritten()`); a replace of an entry that is
+//     there still stamps the moment of the replace.
+//   * A CREATE MADE OF SEVERAL WRITES. A SCIM create is createUser(), which
+//     may fill the persona's values, then writePerson() merging the
+//     resource over it, then the credential claim fill; a sign-in's create
+//     is putEntry() and three fills. Each of those is the creation's own
+//     second half, not a modification of what was created, so a caller that
+//     says so (`completesCreate`) keeps the modifyTimestamp at the
+//     createTimestamp (`stampModified()`) — only while the entry still says
+//     it was never modified. All of it is synchronous, so nothing else can
+//     write in between in this process; a write replicated from another
+//     node arrives on a later turn and has moved the stamp, which turns the
+//     exception off and leaves the clock's reading, as it should.
+//
+// `modifiedAt`, the row's own record of its last write, is left as it was:
+// the cluster's merge orders two copies by it (`directory_merge.js`), and the
+// later write IS the later one.
+// ---------------------------------------------------------------------------
+
+// Whether an entry's attributes say it was never modified since its
+// creation: both stamps there, and equal.
+function neverModified(attributes) {
+  log.debug('Entering neverModified().');
+  const created = ((attributes || {}).createtimestamp || [])[0];
+  const modified = ((attributes || {}).modifytimestamp || [])[0];
+  const answer = !!created && modified === created;
+  log.debug('Leaving neverModified(). ' + answer);
+  return answer;
+}
+
+// The two stamps of a whole-entry write: `created` is the entry's creation
+// instant (the existing entry's, or this write's for a new one), and
+// `keepCreated` says the write is a creation, so the modifyTimestamp is that
+// same instant rather than a second reading of the clock.
+function stampWritten(stored, created, keepCreated) {
+  log.debug('Entering stampWritten(). dn=' + (stored && stored.dn));
+  stored.createdAt = created;
+  stored.attributes.createtimestamp = [created];
+  stored.attributes.modifytimestamp = [keepCreated && created
+    ? created : generalizedTime()];
+  log.debug('Leaving stampWritten().');
+}
+
+// The modifyTimestamp of a fill or a merge onto an entry that is there:
+// now, unless the caller says this write completes the entry's own creation
+// and the entry has not been modified since. `now` is the caller's reading
+// where it has one, so a fill that stamps another attribute with it keeps
+// the two equal.
+function stampModified(stored, completesCreate, now) {
+  log.debug('Entering stampModified(). dn=' + (stored && stored.dn));
+  if (completesCreate && neverModified(stored.attributes)) {
+    stored.attributes.modifytimestamp =
+      [stored.attributes.createtimestamp[0]];
+    log.debug('Leaving stampModified(). Part of the create.');
+    return;
+  }
+  stored.attributes.modifytimestamp = [now || generalizedTime()];
+  log.debug('Leaving stampModified().');
+}
+
+// ---------------------------------------------------------------------------
 // Reading and writing entries.
 // ---------------------------------------------------------------------------
 
@@ -3936,9 +4539,10 @@ function hasChildren(dn) {
 //     over the realm and the DN — and every other entry's is random (version
 //     4). The seed runs on every start, so a random value would give alice a
 //     new `sub` on every restart of a development service; nothing created by
-//     a door is treated that way (bar a sign-in's entry where two processes
-//     can race — see putEntry()), because a deterministic value is exactly
-//     what makes a re-created person the same subject again (rcbj's choice).
+//     a door is treated that way — a sign-in's entry on a clustered node was
+//     until 2026-11-16, see putEntry() — because a deterministic value is
+//     exactly what makes a re-created person the same subject again (rcbj's
+//     choice).
 //   * **A RESTORED OR REPLICATED ROW WITHOUT ONE IS BACKFILLED THE SAME WAY**
 //     (version 5 over the realm and the stored key), so every process that
 //     reads a row written before this change computes the SAME value without
@@ -3953,23 +4557,6 @@ const ENTRY_UUID_NAMESPACE = Buffer.from('3b2f8c4e6d1a4e9f8a7c5d2e1f0b9a86',
 
 const UUID_SHAPED =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-// Whether another process can create the same entry at the same moment: this
-// process is a node of a cluster (asked of `cluster/cluster.js` LAZILY — a leaf
-// this file needs only at this one decision), or one of several request
-// workers answering one port (`workers.requestCount` with something in
-// `workers.dispatch`, the question `persistence_minted.js` asks the same way).
-// See putEntry()'s note on a sign-in's entry.
-function clusteredNode() {
-  log.debug("Entering clusteredNode().");
-  const cluster = require('../cluster/cluster');
-  // The #364 rule: the default of one worker is none on a store that
-  // cannot coordinate.
-  const workers = require('../common/process_memory').requestWorkers() > 0 &&
-    String(config.value('workers.dispatch') || '').trim() !== '';
-  log.debug("Leaving clusteredNode().");
-  return cluster.mode() !== 'off' || workers;
-}
 
 // RFC 9562 section 5.5: SHA-1 over the namespace and the name, the version and
 // variant bits set. Node has a v4 generator and no v5 one.
@@ -4036,7 +4623,7 @@ function entryUuidOf(stored) {
 // `mergeCreateRace()` and `applyEntry()` below are the whole of it.
 // ---------------------------------------------------------------------------
 const ENTRY_UUID_ALIAS = 'stsentryuuidalias';
-const CREATE_RACE_WINDOW_S = 60;
+const CREATE_RACE_WINDOW_S = LdapProperties.CREATE_RACE_WINDOW_S;
 
 // ---------------------------------------------------------------------------
 // `stsProvisionedBy`: WHO CREATED THIS ENTRY, WHEN IT WAS NOT THIS SERVICE'S
@@ -4415,11 +5002,11 @@ function rebuildUuidIndex(cache) {
 // (`findWindowed()`'s `readOnly`) — the same answers as one `entryByUuid()`
 // per value, a primary value before an alias.
 // ---------------------------------------------------------------------------
-const UUID_BATCH = 500;
+const UUID_BATCH = LdapProperties.UUID_BATCH;
 // How many of a long list's store questions are asked at once (2026-10-21):
 // enough to overlap their round trips, few enough to leave the read pool to
 // the sign-ins beside them.
-const STORE_BATCHES_AT_ONCE = 4;
+const STORE_BATCHES_AT_ONCE = LdapProperties.STORE_BATCHES_AT_ONCE;
 
 /**
  * Finds the entries of the ambient realm holding each of a list of
@@ -4686,6 +5273,141 @@ function operatorCodeRefusal(dn) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// `stsPivCardUuid` ON EVERY WRITE (#1955 P2, D8). The value maps an outside
+// PIV or CAC card to its holder (`pivCardHolders()` below), so a value that is
+// not a card UUID, or one another entry already holds, would make that
+// mapping wrong or ambiguous. Every door that writes the attribute asks this
+// before it commits: `putEntry()` (every create and replace, SCIM's and the
+// LDIF import's included), `writePersonAttribute()` (the console and
+// /admin-api's attribute editor) and the LDAP modify, which commits onto the
+// entry itself. Each value is NORMALISED in place — trimmed, a `urn:uuid:`
+// prefix taken off, lower-cased, repeats dropped — then held to RFC 9562's
+// string form (the nil UUID names no card) and refused (STS-PIV-0034), and
+// one another entry of the realm holds is refused (STS-PIV-0035): the
+// mapping refuses two holders too, but a write that makes them is the
+// mistake, and refusing it says so where it is made.
+// ---------------------------------------------------------------------------
+const CARD_UUID_FORM =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * Normalises the stsPivCardUuid values of an attribute set in place and
+ * refuses a malformed one or one another entry holds.
+ *
+ * @param dn - the entry being written
+ * @param attributes - its attributes, lower-cased names
+ * @returns null, or `{ code, why }`
+ */
+function pivCardUuidRefusal(dn, attributes) {
+  log.debug('Entering pivCardUuidRefusal().');
+  const raw = attributes && attributes.stspivcarduuid;
+  if (!raw || !valuesOf(raw).length) {
+    log.debug('Leaving pivCardUuidRefusal(). None written.');
+    return null;
+  }
+  const out = [];
+  const values = valuesOf(raw);
+  for (let i = 0; i < values.length; i++) {
+    const one = String(values[i]).trim().replace(/^urn:uuid:/i, '')
+      .toLowerCase();
+    if (!CARD_UUID_FORM.test(one) || /^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(one)) {
+      log.debug('Leaving pivCardUuidRefusal(). Malformed.');
+      return { code: 'STS-PIV-0034',
+               why: 'stsPivCardUuid holds a card UUID in RFC 9562 form ' +
+                    '(8-4-4-4-12 hexadecimal digits, optionally after ' +
+                    'urn:uuid:), and "' + String(values[i]).slice(0, 64) +
+                    '" is not one.' };
+    }
+    if (out.indexOf(one) < 0) {
+      out.push(one);
+    }
+  }
+  const self = normalizeDn(dn);
+  for (let i = 0; i < out.length; i++) {
+    const other = pivCardHolders(out[i]).filter(function (h) {
+      return normalizeDn(h.dn) !== self;
+    })[0];
+    if (other) {
+      log.debug('Leaving pivCardUuidRefusal(). Held elsewhere.');
+      return { code: 'STS-PIV-0035',
+               why: 'The card UUID ' + out[i] + ' is already in ' +
+                    'stsPivCardUuid on another entry of this realm; a card ' +
+                    'names one person.' };
+    }
+  }
+  attributes.stspivcarduuid = out;
+  log.debug('Leaving pivCardUuidRefusal(). ' + out.length + ' value(s).');
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// `stsCertificateBinding` ON EVERY WRITE (#2012), for `stsPivCardUuid`'s
+// reason and at the same three doors (`putEntry()`, `writePersonAttribute()`
+// and the LDAP modify): a value is what binds a covered certificate to its
+// holder, so one that is not in the grammar would bind nothing and say
+// nothing, and one another entry holds would make the certificate name two
+// people. Each value is CANONICALISED in place
+// (`certificate_binding.bindingValueOf()`: the method lower-cased, hex
+// lower-cased without colons, a serial without leading zeros, a DN
+// trimmed and lower-cased), repeats dropped; a malformed one is refused
+// (STS-TLS-0069) and one another entry of the realm holds is refused
+// (STS-TLS-0070).
+// ---------------------------------------------------------------------------
+/**
+ * Canonicalises the stsCertificateBinding values of an attribute set in
+ * place and refuses a malformed one or one another entry holds.
+ *
+ * @param dn - the entry being written
+ * @param attributes - its attributes, lower-cased names
+ * @returns null, or `{ code, why }`
+ */
+function certificateBindingRefusal(dn, attributes) {
+  log.debug('Entering certificateBindingRefusal().');
+  const raw = attributes && attributes.stscertificatebinding;
+  if (!raw || !valuesOf(raw).length) {
+    log.debug('Leaving certificateBindingRefusal(). None written.');
+    return null;
+  }
+  const binding = require('../common/certificate_binding');
+  const out = [];
+  const values = valuesOf(raw);
+  for (let i = 0; i < values.length; i++) {
+    const one = binding.bindingValueOf(values[i]);
+    if (!one) {
+      log.debug('Leaving certificateBindingRefusal(). Malformed.');
+      return { code: 'STS-TLS-0069',
+               why: 'stsCertificateBinding holds one certificate sign-in ' +
+                    'binding per value — certificate-sha256:, ' +
+                    'issuer-serial:, issuer-ski:, spki-sha256:, ' +
+                    'issuer-subject: or subject:, each with its issuer\'s ' +
+                    'SubjectPublicKeyInfo SHA-256 where it names one — and "' +
+                    String(values[i]).slice(0, 96) + '" is not one.' };
+    }
+    if (out.indexOf(one) < 0) {
+      out.push(one);
+    }
+  }
+  const self = normalizeDn(dn);
+  for (let i = 0; i < out.length; i++) {
+    const other = certificateBindingHolders('binding', out[i])
+      .filter(function (h) {
+        return normalizeDn(h.dn) !== self;
+      })[0];
+    if (other) {
+      log.debug('Leaving certificateBindingRefusal(). Held elsewhere.');
+      return { code: 'STS-TLS-0070',
+               why: 'The certificate sign-in binding ' + out[i] + ' is ' +
+                    'already in stsCertificateBinding on another entry of ' +
+                    'this realm; a binding names one person.' };
+    }
+  }
+  attributes.stscertificatebinding = out;
+  log.debug('Leaving certificateBindingRefusal(). ' + out.length +
+            ' value(s).');
+  return null;
+}
+
 // putEntry() answers `{ ok: false }` when it writes nothing, and that
 // object is truthy. A writer that then stamps timestamps and audits a
 // create has recorded a write that did not happen (#1416, the same trap
@@ -4698,6 +5420,68 @@ function leaveIfRefused(stored) {
   }
   log.debug('Leaving leaveIfRefused().');
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// A FEDERATION RELATIONSHIP'S CLIENT CERTIFICATE CHANGED BY ANOTHER WRITER
+// (#2615). `fedClientCertificate` has one writer,
+// `federation.writeClientCertificate()`, which says so in `opts`. The FAPI
+// client plan `fapi1adv-mtls-cl` saw the attribute replaced, seconds after
+// it was issued, by a certificate no logged issuance had made, and the
+// writer was not found by reading. So an OVERWRITE of an entry under
+// `ou=federations` that changes the attribute and is not that writer's is
+// named here, with both certificates and the frames that called: a stale
+// copy of the entry written back, an LDAP add over it, or something not yet
+// imagined. A create (a restore, an import) is not an overwrite and is
+// silent; so is another process's write applied by `applyEntry()`, which
+// does not come through putEntry(). It decides nothing — the write stands.
+//
+// Called on every putEntry(): no Entering/Leaving pair, which would double
+// the lines of every directory write. The two values are compared first,
+// which costs two property reads on an entry that holds neither.
+// ---------------------------------------------------------------------------
+function noteFederationCertificateOverwrite(dn, previous, stored, opts) {
+  if (!previous || (opts && opts.clientCertificateWrite)) {
+    return;
+  }
+  const before = String(((previous.attributes || {}).fedclientcertificate ||
+                         [])[0] || '');
+  const after = String(((stored.attributes || {}).fedclientcertificate ||
+                        [])[0] || '');
+  if (before === after || !isUnder(String(dn), federationsDn())) {
+    return;
+  }
+  const describe = function (raw) {
+    log.debug('Entering describe().');
+    if (!raw) {
+      log.debug('Leaving describe(). None.');
+      return 'none';
+    }
+    try {
+      const row = JSON.parse(raw);
+      const at = (row && row.issuedIn) || {};
+      log.debug('Leaving describe().');
+      return 'serial ' + String(row.serialHex || '?') + ', x5t#S256 ' +
+        String(row.x5tS256 || '?') + ', notBefore ' +
+        String(row.notBefore || '?') + ', issued in "' +
+        String(at.realm === undefined ? '?' : (at.realm || 'default')) +
+        '" for ' + String(at.relationship || '?') + ' by ' +
+        String(at.caller || '?');
+    } catch (e) {
+      log.debug('Caught in describe(): ' + ((e && e.message) || e));
+      // Not JSON: said as such, and the line is still worth having.
+      return 'a value that is not JSON (' + raw.length + ' characters)';
+    }
+  };
+  const frames = String(new Error('caller').stack || '').split('\n')
+    .slice(2, 10).map(function (line) {
+      return line.trim().replace(/^at /, '');
+    }).join(' < ');
+  log.warn(errorCodes.tag('STS-LDAP-0305') + 'ldap: ' + dn + '\'s ' +
+           'fedClientCertificate was ' + (after ? 'replaced' : 'removed') +
+           ' by a write that is not federation.writeClientCertificate(), ' +
+           'its one writer. It held ' + describe(before) + '; it holds ' +
+           describe(after) + '. Written from ' + frames + '.');
 }
 
 // Put an entry in the store. `attributes` is a plain object whose values may be
@@ -4715,6 +5499,150 @@ function leaveIfRefused(stored) {
 // the same entry would send the code back. Refusing here, and writing
 // nothing, is what every library door shares; the LDAP socket refuses the
 // same value before it calls this function.
+// The refusal a write door hands back when the directory refused a change to
+// a protected field (#2971): putEntry()'s shape for a refusal, so every caller
+// that already returns a NUL refusal returns this one the same way.
+function protectedFieldRefusal(dn, refused) {
+  log.debug('Entering protectedFieldRefusal(). dn=' + dn);
+  log.debug('Leaving protectedFieldRefusal().');
+  return coded('STS-LDAP-0308', {
+    ok: false,
+    reason: 'protected-field',
+    dn: String(dn),
+    attributes: {},
+    fields: refused.fields,
+    errors: [refused.sentence]
+  });
+}
+
+// ---------------------------------------------------------------------------
+// THE LAST SECURITY ADMINISTRATOR OF A REALM IS NEVER REMOVED (rcbj,
+// 2026-12-19, #3072), BY ANY DOOR: `common/security_roster.ts` argues it.
+// `securityRosterRefusal()` is asked wherever the realm's Security
+// Administrator group (`admin.securityGroup` under this realm's ou=groups)
+// is written or deleted — putEntry(), the LDAP modify, the LDAP delete and
+// deleteGroupEntry() — whoever writes, the service's own writes included.
+// A present person is a member value naming a person entry that is here; a
+// consequence of a person's delete runs after the entry is gone, so it
+// takes away nobody present and is not refused.
+// ---------------------------------------------------------------------------
+function securityRosterDn() {
+  log.debug('Entering securityRosterDn().');
+  const cn = String(config.value('admin.securityGroup') || '').trim();
+  log.debug('Leaving securityRosterDn().');
+  return cn ? 'cn=' + escapeDnValue(cn) + ',' + groupsDn() : '';
+}
+
+// The present people a group's attributes name, lower-cased and sorted.
+function securityRosterHoldersIn(attributes) {
+  log.debug('Entering securityRosterHoldersIn().');
+  const out = [];
+  Object.keys(attributes || {}).forEach(function (key) {
+    const rule = MEMBER_ATTRIBUTES.filter(function (one) {
+      return one.name === key.toLowerCase();
+    })[0];
+    if (!rule) {
+      return;
+    }
+    [].concat(attributes[key] || []).forEach(function (value) {
+      const dn = rule.holds === 'uid'
+        ? 'uid=' + escapeDnValue(String(value)) + ',' + usersDn()
+        : String(value);
+      const key2 = normalizeDn(dn);
+      const found = entries.get(key2);
+      if (found && isPersonEntry(found) && out.indexOf(key2) < 0) {
+        out.push(key2);
+      }
+    });
+  });
+  out.sort();
+  log.debug('Leaving securityRosterHoldersIn(). ' + out.length);
+  return out;
+}
+
+/**
+ * The refusal of a write of the realm's Security Administrator group that
+ * would leave it naming no present person, or that takes one away outside
+ * the roster's claim (`common/security_roster.ts`). Null when it may be
+ * made.
+ *
+ * @param dn - the entry written
+ * @param before - its attributes before the write
+ * @param after - its attributes after it; `{}` for a delete
+ * @returns a coded refusal (`STS-ADMIN-1135` or `STS-ADMIN-1136`), or null
+ */
+function securityRosterRefusal(dn, before, after) {
+  log.debug('Entering securityRosterRefusal().');
+  const roster = securityRosterDn();
+  if (!moduleLoaded || !roster || !before ||
+      normalizeDn(String(dn)) !== normalizeDn(roster)) {
+    log.debug('Leaving securityRosterRefusal(). Not the roster.');
+    return null;
+  }
+  const was = securityRosterHoldersIn(before);
+  const now = securityRosterHoldersIn(after || {});
+  const taken = was.filter(function (one) {
+    return now.indexOf(one) < 0;
+  });
+  if (!taken.length) {
+    log.debug('Leaving securityRosterRefusal(). Nobody present taken.');
+    return null;
+  }
+  if (!now.length) {
+    log.info('ldap: refusing a write of ' + dn + ' that would leave no ' +
+             'Security Administrator in this realm.');
+    log.debug('Leaving securityRosterRefusal(). The last one.');
+    return coded('STS-ADMIN-1135', { ok: false,
+      reason: 'last-security-administrator', dn: String(dn), attributes: {},
+      errors: ['This would remove the last Security Administrator of the ' +
+               'realm, and the last one is never removed: nobody else ' +
+               'could grant the role again. Grant it to somebody else ' +
+               'first.'] });
+  }
+  const key = SecurityRoster.stateKey(realms.currentId(), was);
+  if (SecurityRoster.isClaimed(key)) {
+    log.debug('Leaving securityRosterRefusal(). Claimed.');
+    return null;
+  }
+  log.debug('Leaving securityRosterRefusal(). The roster\'s claim first.');
+  return coded('STS-ADMIN-1136', { ok: false,
+    reason: 'security-roster-claim', claimKey: key, dn: String(dn),
+    attributes: {},
+    errors: ['This removal of a Security Administrator needs the roster\'s ' +
+             'claim, which keeps two removals of the last two apart; it ' +
+             'was not made.'] });
+}
+
+/**
+ * The refusal of a person's delete when they are the last present person
+ * the realm's Security Administrator group names (#3072): the delete would
+ * take the last one away as surely as a revoke. Null otherwise.
+ *
+ * @param personDn - the person's DN
+ * @returns a coded refusal (`STS-ADMIN-1135`), or null
+ */
+function securityRosterPersonRefusal(personDn) {
+  log.debug('Entering securityRosterPersonRefusal().');
+  const roster = securityRosterDn();
+  const stored = roster ? entries.get(normalizeDn(roster)) : null;
+  if (!moduleLoaded || !stored) {
+    log.debug('Leaving securityRosterPersonRefusal(). No roster.');
+    return null;
+  }
+  const holders = securityRosterHoldersIn(stored.attributes);
+  if (holders.length !== 1 || holders[0] !== normalizeDn(String(personDn))) {
+    log.debug('Leaving securityRosterPersonRefusal(). Not the last one.');
+    return null;
+  }
+  log.debug('Leaving securityRosterPersonRefusal(). The last one.');
+  return coded('STS-ADMIN-1135', { ok: false,
+    reason: 'last-security-administrator', dn: String(personDn),
+    attributes: {},
+    errors: [String(personDn) + ' is the last Security Administrator of ' +
+             'the realm, and the last one is never removed: grant the ' +
+             'role to somebody else first.'] });
+}
+
 function putEntry(dn, attributes, options) {
   log.debug('Entering putEntry(). dn=' + dn);
   const nulType = nulBearingType(attributes);
@@ -4747,6 +5675,28 @@ function putEntry(dn, attributes, options) {
   Object.keys(attributes || {}).forEach(function (name) {
     stored.attributes[String(name).toLowerCase()] = valuesOf(attributes[name]);
   });
+  // A PIV CARD UUID, normalised and held unique (#1955 P2): before anything
+  // is written.
+  const cardRefusal = pivCardUuidRefusal(dn, stored.attributes);
+  if (cardRefusal) {
+    log.warn(errorCodes.tag(cardRefusal.code) + 'ldap: refused to store ' +
+             dn + ': ' + cardRefusal.why);
+    log.debug('Leaving putEntry(). Refused a card UUID.');
+    return coded(cardRefusal.code, { ok: false, reason: 'piv-card-uuid',
+                                     dn: String(dn), attributes: {},
+                                     errors: [cardRefusal.why] });
+  }
+  // A CERTIFICATE SIGN-IN BINDING (#2012), canonicalised and held unique.
+  const bindingRefusal = certificateBindingRefusal(dn, stored.attributes);
+  if (bindingRefusal) {
+    log.warn(errorCodes.tag(bindingRefusal.code) + 'ldap: refused to store ' +
+             dn + ': ' + bindingRefusal.why);
+    log.debug('Leaving putEntry(). Refused a certificate binding.');
+    return coded(bindingRefusal.code, { ok: false,
+                                        reason: 'certificate-binding',
+                                        dn: String(dn), attributes: {},
+                                        errors: [bindingRefusal.why] });
+  }
   stored.attributes.createtimestamp = [now];
   stored.attributes.modifytimestamp = [now];
   if (opts.origin) stored.origin = String(opts.origin);
@@ -4766,22 +5716,24 @@ function putEntry(dn, attributes, options) {
   // writer that rebuilt the attribute set from a copy of the entry may well be
   // handing one back, and one that did not is handing none; neither decides.
   //
-  // **AND AN ENTRY A SIGN-IN CREATED ON A CLUSTERED NODE (2026-09-14, #46)**
-  // takes the seed's deterministic value too — rcbj's choice, narrowed to the
-  // one case that needs it. `autoCreateUser()` runs synchronously inside every
-  // protocol's credential check, so two nodes seeing a name's first sign-in at
-  // once both create `uid=<name>,ou=users` and cannot claim it first; with a
-  // random value each, the directory merge keeps one entry and the other
-  // node's tokens carry a `sub` naming nobody. With the value derived from the
-  // realm and the DN both nodes create the SAME entry, and the merge makes them
-  // one. The cost is the one the rule above was written against — a person
-  // deleted and signing in again under the same name gets the same subject —
-  // and it is taken only where two processes can race (a cluster, or a
-  // dispatched pool): auto-create is development mode's (`mode.autoCreates()`),
-  // and a single process keeps random values.
+  // **AN ENTRY A SIGN-IN CREATED ON A CLUSTERED NODE IS RANDOM TOO
+  // (2026-11-16, #1612's rule; it was name-derived from 2026-09-14, #46).**
+  // Two nodes seeing one name's first sign-in at once each create
+  // `uid=<name>,ou=users`, and from #46 that entry took the seed's version 5
+  // value over the realm and the DN so that both created the same entry. The
+  // cost was the one the rule above was written against: on a cluster or a
+  // dispatched pool, a person deleted and signing in again under the name
+  // got the deleted person's `entryUUID`, so their subject and every store
+  // keyed by it. rcbj's rule since #1612 is that a namesake inherits nothing.
+  // The race does not need the derived value: the flush keeps the first
+  // committed entry (`STS-STORE-0052`), `applyEntry()` hands the losing node
+  // the winner's row, and `mergeCreateRace()` keeps the loser's value as an
+  // alias (`stsEntryUuidAlias`), so the tokens it already issued still name
+  // the entry. Only the SEED is name-derived now, and an entry that already
+  // carries a value keeps it — so every entry created under #46's rule keeps
+  // the subject it has (`tests/cluster_autocreate_subject.js`).
   stored.attributes.entryuuid = [entryUuidOf(previous) ||
-    (stored.origin === 'seed' || (stored.origin === 'authentication' &&
-                                  clusteredNode())
+    (stored.origin === 'seed'
       ? backfilledEntryUuid(realms.currentId(), normalizeDn(dn))
       : stsCrypto.randomUuid())];
   // And its aliases, the same way: the entry's, never the caller's.
@@ -4801,6 +5753,37 @@ function putEntry(dn, attributes, options) {
   } else if (!previous && opts.provisionedBy) {
     stored.attributes[PROVISIONED_BY] = [String(opts.provisionedBy)];
   }
+  // AND ITS BACK-LINKS (#1622), the same way once more: an overwrite keeps
+  // the entry's `memberOf` and `stsMemberOfRole` whatever the caller handed
+  // in, so a door that read the entry, awaited, and wrote it back cannot undo
+  // a membership written meanwhile; a create starts with the roles already
+  // naming it. `ldap/back_links.ts`.
+  backLinks.place(stored, previous || null, moduleLoaded);
+  // A PROTECTED FIELD OF AN EXISTING ENTRY (#2971), asked after the entry's
+  // own back-links and identifiers are carried, so only what the caller
+  // changed is compared, and before anything is stored. A create is the
+  // door's own rule; a write with no principal is the service's own.
+  const protectedRefusal = previous
+    ? ProtectedFields.refusal(String(dn), previous.attributes,
+                              stored.attributes)
+    : null;
+  if (protectedRefusal) {
+    log.debug('Leaving putEntry(). Refused a protected field.');
+    return protectedFieldRefusal(dn, protectedRefusal);
+  }
+  // THE LAST SECURITY ADMINISTRATOR (#3072), for every writer.
+  const rosterRefusal = previous
+    ? securityRosterRefusal(dn, previous.attributes, stored.attributes)
+    : null;
+  if (rosterRefusal) {
+    log.debug('Leaving putEntry(). Refused the Security Administrator ' +
+              'roster.');
+    return rosterRefusal;
+  }
+  if (!moduleLoaded && (isUnder(dn, groupsDn()) || isUnder(dn, rolesDn()))) {
+    seededBeforeLoad.push({ realm: realms.currentId(), dn: String(dn) });
+  }
+  noteFederationCertificateOverwrite(dn, previous, stored, opts);
   entries.set(normalizeDn(dn), stored);
   // A counter sighting of an entry that already existed (#878). A create is
   // never one: the next request reads the new entry.
@@ -4822,6 +5805,21 @@ function putEntry(dn, attributes, options) {
       (isRoleEntry(stored) || (previous && isRoleEntry(previous)))) {
     noteRoleChange(stored.dn, previous ? previous.attributes : {},
                    stored.attributes);
+  }
+  // A role names a person, an application or a group by a NAME (#1622): an
+  // overwrite that moved one (an application's new identifier) moves the
+  // entry's role links. A group's own were followed by the note above.
+  if (moduleLoaded && previous && !groupRuleFor(stored) &&
+      !isRoleEntry(stored) &&
+      backLinkNamesMoved(previous.attributes, stored.attributes)) {
+    backLinks.refresh(stored.dn);
+  }
+  // A policy's document or its owner changed (#2321): the live tokens it
+  // governs are decided again. `xacml_store.ts`, a stamp and an `ldapadd`
+  // all arrive here.
+  if (moduleLoaded && isPolicyEntryDn(stored.dn)) {
+    notePolicyWrite(stored.dn, previous ? previous.attributes : {},
+                    stored.attributes);
   }
   log.debug('Leaving putEntry(). The directory now holds ' + entries.size +
             ' entry/entries.');
@@ -4977,8 +5975,8 @@ function toSearchEntry(stored, requested, messageId, rule) {
 // demonstrable — two containers, three people, two groups, and one account that
 // looks like the one a client would bind as.
 // ---------------------------------------------------------------------------
-function seed() {
-  log.debug('Entering seed().');
+function seedTree() {
+  log.debug('Entering seedTree().');
   const dcValue = baseDn().split(',')[0].split('=')[1] || 'example';
   putEntry(baseDn(), {
     objectClass: ['top', 'domain', 'dcObject'],
@@ -4991,7 +5989,12 @@ function seed() {
       ? 'The STS directory. A simple bind is verified against the entry\'s ' +
         'userPassword.'
       : 'IYA STS directory. Every bind succeeds; nothing here ' +
-        'is a real account.'
+        'is a real account.',
+    // A directory seeded since #1622 has never held a memberOf a client
+    // wrote, so there is nothing for the back-link upgrade to make a
+    // membership of; a store restored from before #1622 replaces this entry
+    // with one that does not say so, and is upgraded (`ldap/back_links.ts`).
+    stsBackLinkVersion: BackLinks.VERSION
   }, { origin: 'seed' });
   putEntry(usersDn(), {
     objectClass: ['top', 'organizationalUnit'],
@@ -5227,6 +6230,7 @@ function seed() {
       'place on /admin/xacml/peps and an address for the change nudge. ' +
       'xacml/xacml_pep_registry.ts holds the schema.'
   }, { origin: 'seed' });
+  putPepClustersContainer();
   // STRUCTURAL, so not behind `mode.seedsDemoData()` below — and in the DEFAULT
   // realm only, because the truststore is the process's. See trustAnchorsDn().
   if (realms.currentId() === realms.DEFAULT_ID) {
@@ -5541,6 +6545,24 @@ function seed() {
   let seeded = 0;
   eachEntryInRealm(function () { seeded++; });
   log.info('ldap: seeded ' + seeded + ' entries under ' + baseDn() + '.');
+  log.debug('Leaving seedTree().');
+}
+
+// THE SEED, MARKED WHILE IT RUNS (#1760): a membership write made by the seed
+// is not handed to the remote-PEP designation (designateJoinedRemotePeps()),
+// because the realm's administrators who are to own the identity are seeded
+// after it; the designation runs for the seed once they exist. A counter, not
+// a flag, so a nested call cannot clear it early.
+let seeding = 0;
+
+function seed() {
+  log.debug('Entering seed().');
+  seeding += 1;
+  try {
+    seedTree();
+  } finally {
+    seeding -= 1;
+  }
   log.debug('Leaving seed().');
 }
 
@@ -5830,8 +6852,26 @@ const directoryHooks = {
     // a new entry and is left to rebuild after a replacement (#351).
     // A WINDOWED WORKER (#349) asks what it holds, not the store, and ADOPTS
     // the row: what the store holds, not a write of this process's.
-    const replaced = directoryWindow
-      ? !!directoryWindow.peekIn(realmId, key) : store.has(key);
+    const previous = directoryWindow
+      ? directoryWindow.peekIn(realmId, key) : local;
+    const replaced = !!previous;
+    // ---------------------------------------------------------------------
+    // THE NAMES THE REPLACED ENTRY ANSWERED TO, read before the write, so
+    // the username index can take out the ones the row no longer carries
+    // (CI run #532, the `mariadb` mode). This called
+    // noteUsernameIndexRefresh(), which only ADDS names and is sound only
+    // for a mutation that removes none (applyVcAttributes()'s). A row from
+    // another process can remove one — a pseudonym taken off, a `uid`
+    // changed — and the old name stayed in the index pointing at this
+    // entry, with the index stamped current, so this worker signed the
+    // address in as its former owner until something else made it rebuild.
+    // `commitPseudonymChange()` already folds a local removal in with
+    // noteUsernameIndexPut(); a replicated one is the same write. It showed
+    // on MariaDB only because a process there holds the directory whole
+    // (no bridge, so no window) and resolves a name through this index,
+    // where a windowed PostgreSQL worker asks the store (`byName`).
+    // ---------------------------------------------------------------------
+    const hadNames = previous ? usernameKeysOf(previous) : [];
     if (directoryWindow) {
       directoryWindow.adopt(realmId, key, stored);
     } else {
@@ -5852,13 +6892,17 @@ const directoryHooks = {
     realms.run(realms.get(realmId) || realms.DEFAULT_REALM, function () {
       touchDirectory(stored.dn);
     });
-    noteUsernameIndexRefresh(stored, usernameWasCurrent);
+    noteUsernameIndexPut(stored, hadNames, usernameWasCurrent);
     noteUuidIndexPut(stored, uuidWasCurrent && !replaced);
+    noteLocalizedClaimsApplied(realmId, key, previous, stored);
     // AN ANCHOR ANOTHER PROCESS ADDED reaches this process's listeners here:
     // the entry is in the store now, and the truststore array is what a
     // handshake reads. See `tls_server.js`'s `reloadStoredAnchors()`.
     if (isTrustAnchorKey(realmId, key)) {
       reloadTrustAnchorsQuietly();
+    }
+    if (isNamedTruststoreKey(realmId, key)) {
+      reapplyTlsTruststoresQuietly();
     }
     // NOT THE IDENTITY REGISTER (#618 phase 2, 2026-10-14). Until then a
     // person another process made through a door was noted here as
@@ -5903,8 +6947,12 @@ const directoryHooks = {
         noteIndexesDelete(was, current);
       });
     }
+    noteLocalizedClaimsApplied(realmId, key, was, null);
     if (gone && isTrustAnchorKey(realmId, key)) {
       reloadTrustAnchorsQuietly();
+    }
+    if (gone && isNamedTruststoreKey(realmId, key)) {
+      reapplyTlsTruststoresQuietly();
     }
     log.debug('Leaving removeEntry(). ' + (gone ? 'Removed.' : 'It was not ' +
         'here.'));
@@ -5955,6 +7003,102 @@ const directoryHooks = {
     return entries.realmMap(realmId).get(key) || null;
   },
 
+  // ONE DN PUT BACK AFTER A REQUEST'S SAVE FAILED (ASVS 5.0.0 2.3.3,
+  // #2454). `json` is the entry the request replaced: a JSON string when
+  // that image is the shadow the flush already made, a frozen entry when
+  // a later write of the same DN took it, or null when the DN was absent.
+  // Adopting a frozen entry copies its attribute arrays again, so the
+  // live entry does not share them with the image. Parsing the string
+  // happens here, on the failure, not on the write. This is not a
+  // replicated write and not a local one: no create-race merge.
+  // The indexes follow the map, in the row's realm, the way
+  // `removeEntry()` keeps them, and so does everything `touchDirectory()`
+  // keeps (#2483): the directory version, the group reverse index, the
+  // subtree clocks the listings are cached on, the service-account, user
+  // handle and certificate indexes and the console gate's remembered
+  // names. Without it a put-back member stayed out of the group's claim
+  // until something else moved the directory. The caller
+  // (`persistence.js`'s `applyDirectoryUndo()`) holds its journal off
+  // around this call, as the change-log applier does, so the undo is not
+  // journalled as a new write.
+  //
+  // `keep` (#1590 P2) is the set of lower-cased attribute names whose
+  // writes survive an abort (`write_scope.independentAttributes()`): a
+  // failure count kept on the person. Where both the image and the live
+  // entry exist, those attributes keep the value the live entry holds and
+  // the rest go back. Answers whether keeping one made the restored entry
+  // differ from the image, so the caller can owe it to the store.
+  restoreLocal: function (realmId, key, json, keep) {
+    log.debug('Entering restoreLocal(). realmId=' + realmId +
+              ', key=' + key);
+    let kept = false;
+    let row = null;
+    if (typeof json === 'string') {
+      try {
+        row = JSON.parse(json);
+      } catch (e) {
+        log.debug('Caught in restoreLocal(): ' +
+                  ((e && e.message) || e));
+        log.debug('Leaving restoreLocal(). The image could not be read.');
+        return;
+      }
+    } else if (json && typeof json === 'object') {
+      row = detachDirectoryImage(json);
+    } else if (json !== null && json !== undefined) {
+      log.debug('Leaving restoreLocal(). The image is not an entry.');
+      return;
+    }
+    const store = entries.realmMap(realmId);
+    const previous = directoryWindow
+      ? directoryWindow.peekIn(realmId, key)
+      : (store.get(key) || null);
+    if (row && previous && keep && keep.size) {
+      kept = keepIndependentAttributes(row, previous, keep);
+    }
+    const current = indexesCurrent();
+    const usernameWasCurrent = usernameIndexIsCurrent();
+    realms.run(realms.get(realmId) || realms.DEFAULT_REALM, function () {
+      if (row) {
+        const stored = storedFromRow(realmId, row);
+        const hadNames = previous ? usernameKeysOf(previous) : [];
+        const replaced = !!previous;
+        if (directoryWindow) {
+          // `undo()`, not `adopt()`: the image is not what the store holds,
+          // and the operation's own value, still waiting for the flush, is
+          // what it replaces (#1590).
+          directoryWindow.undo(realmId, key, stored);
+        } else {
+          store.set(key, stored);
+        }
+        touchDirectory(stored.dn);
+        noteUsernameIndexPut(stored, hadNames, usernameWasCurrent);
+        noteUuidIndexPut(stored, current.uuid && !replaced);
+      } else {
+        // No image at all (`undefined`) is a windowed key nothing was held
+        // about: forgotten, and read again from the store.
+        const gone = !directoryWindow ? store.delete(key)
+          : json === undefined ? directoryWindow.forget(realmId, key)
+            : directoryWindow.undo(realmId, key, null);
+        if (directoryWindow) {
+          directoryWindow.dropCountsAbove(realmId, key);
+        }
+        if (gone && previous) {
+          touchDirectory(previous.dn);
+          noteIndexesDelete(previous, current);
+        }
+      }
+    });
+    noteLocalizedClaimsApplied(realmId, key, previous, row);
+    if (isTrustAnchorKey(realmId, key)) {
+      reloadTrustAnchorsQuietly();
+    }
+    if (isNamedTruststoreKey(realmId, key)) {
+      reapplyTlsTruststoresQuietly();
+    }
+    log.debug('Leaving restoreLocal().');
+    return kept;
+  },
+
   // THE WINDOW ITSELF (#349), for the flush and the change log; null in every
   // process that holds the whole directory.
   window: directoryWindow,
@@ -5980,6 +7124,10 @@ const directoryHooks = {
     // otherwise have to treat every person another process made as a group
     // it could not see.
     const after = row && row.dn ? row : null;
+    // Before the held copy is forgotten: it is the "before" this process
+    // can see (#2596).
+    noteLocalizedClaimsApplied(realmId, key,
+      directoryWindow ? directoryWindow.peekIn(realmId, key) : null, after);
     if (directoryWindow) {
       // Its container's held count is stale now (dropCountsAbove()).
       directoryWindow.dropCountsAbove(realmId, key);
@@ -6037,6 +7185,14 @@ const directoryHooks = {
     // write to be persisted — persistence.js ignores it, because it is
     // restoring — and it is still required, for the index.
     touchDirectory();
+    // And the stored claim language tags (#2596), read again when asked.
+    try {
+      require('../common/claim_locales').realmReplaced(String(realmId));
+    } catch (e) {
+      log.error(errorCodes.tag('STS-LDAP-0304') + 'ldap: the stored ' +
+                'language tags could not be told that the realm was ' +
+                'replaced: ' + ((e && e.message) || e));
+    }
 
     // -------------------------------------------------------------------
     // AND THE IDENTITY REGISTER IS NOT FILLED HERE ANY MORE (#613,
@@ -6822,7 +7978,7 @@ function existingUserEntry(name) {
 // time, so a page of registry names with no entry is a handful of round
 // trips of the driver's read pool rather than one after another.
 // ---------------------------------------------------------------------------
-const BY_NAME_AT_ONCE = 8;
+const BY_NAME_AT_ONCE = LdapProperties.BY_NAME_AT_ONCE;
 
 /**
  * Finds each name's entry as `existingUserEntry()` does, asking the store
@@ -7615,7 +8771,9 @@ function applyFederatedAttributes(stored, info, how) {
               'this.');
     return false;
   }
-  stored.attributes.modifytimestamp = [now];
+  // The partner's values on a person this sign-in created are the create's
+  // own (#3093): see stampModified().
+  stampModified(stored, !!(how && how.created), now);
   log.info('ldap: ' + stored.dn + ' records a federated sign-in through ' +
            federated.id + (federated.peer ? ' (' + federated.peer + ')' : '') +
            '. ' +
@@ -7643,7 +8801,7 @@ function applyFederatedAttributes(stored, info, how) {
   return true;
 }
 
-function applyAuthenticationFactors(stored, info) {
+function applyAuthenticationFactors(stored, info, how) {
   log.debug('Entering applyAuthenticationFactors(). dn=' +
             (stored && stored.dn));
   if (!stored) {
@@ -7683,7 +8841,9 @@ function applyAuthenticationFactors(stored, info) {
     log.debug('Leaving applyAuthenticationFactors(). It already said this.');
     return false;
   }
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  // `how.created`: the factors of the sign-in that created this person are
+  // the create's own (#3093), as the partner's values are.
+  stampModified(stored, !!(how && how.created));
   log.info('ldap: ' + stored.dn + ' records authentication with ' +
            (amr.length ? amr.join(', ') : acr) + '; mfaAuthenticated is ' +
            flag + '.');
@@ -7789,7 +8949,7 @@ function applySpiffeCertificate(stored, certificate) {
       'revoked, so it is being issued credentials again');
   }
   stored.attributes.modifytimestamp = [now];
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.info('ldap: ' + stored.dn + ' holds X509-SVID serial ' +
            (certificate.serialNumber || '(unreadable)') + '; ' + issued +
            ' issued to this identity so far.');
@@ -7878,7 +9038,7 @@ function applySpiffeCredentialStatus(stored, status, reason) {
     return false;
   }
   stored.attributes.modifytimestamp = [generalizedTime()];
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.info('ldap: ' + stored.dn + ' is now ' + wanted +
            ' as far as being issued a SPIFFE credential goes' +
            (text ? ' (' + text + ')' : '') + '. No certificate was revoked; ' +
@@ -8378,12 +9538,12 @@ function autoCreateUser(detail) {
   // It runs after putEntry() rather than being folded into the attributes above
   // because it fills only what is ABSENT, and the plan's own attributes — uid,
   // cn, sn, the certificate's RDNs — are the ones that must win.
-  applyVcAttributes(created, personaName);
+  applyVcAttributes(created, personaName, { completesCreate: true });
   // Before the audit row below, so that the attributes it lists are the ones
   // the entry actually has. On a PASSWORDLESS WebAuthn sign-in this is what
   // says the single factor was a key rather than a password, on an entry that
   // exists because that sign-in was an authentication in its own right.
-  applyAuthenticationFactors(created, info);
+  applyAuthenticationFactors(created, info, { created: true });
   // Last, for applyVcAttributes()'s sake: see the note on the returning-person
   // branch above. What a foreign identity provider asserted about somebody
   // beats what this service invented for them.
@@ -8804,7 +9964,11 @@ function createUser(name, options) {
   }
   const created = putEntry(plan.dn, attributes,
                            { origin: opts.origin || 'console',
-                             application: String(opts.application || '') });
+                             application: String(opts.application || ''),
+                             // Empty for every caller that does not say.
+                             // putEntry stamps stsProvisionedBy only from
+                             // this, and only on a create (#1395).
+                             provisionedBy: opts.provisionedBy || '' });
   // `putEntry()` writes nothing when a value carries a NUL (#1391) or a
   // description carries an operator code (#1416), and hands back the
   // refusal. Checked before any of the fills below, which read
@@ -8827,7 +9991,7 @@ function createUser(name, options) {
   // overwrite what was typed — but it would fill in every field the operator
   // deliberately left blank, which is the same lie by a slower route.
   if (invent) {
-    applyVcAttributes(created, wanted);
+    applyVcAttributes(created, wanted, { completesCreate: true });
   }
   // AN ADDRESS THE CALLER SUPPLIED (#64) — typed on the console, sent to
   // /admin-api or over SCIM — is verified; one `namePlan()` invented is not.
@@ -8889,7 +10053,9 @@ function createUser(name, options) {
               typed: Object.keys(supplied.attributes).join(', '),
               invented: invent,
               entriesNow: totalEntries(),
-              note: 'created by hand through the console or the management ' +
+              note: opts.origin === 'self-registration' ?
+                'self-registered; not created by hand on the console' :
+                'created by hand through the console or the management ' +
                     'API, not by an LDAP client and not by an authentication' }
   });
   log.debug('Leaving createUser(). ' + created.dn + ' was created.');
@@ -8926,7 +10092,7 @@ function createUser(name, options) {
 //     the row that carries the username is skipped for those. Everything else
 //     is invented from the DN string quite happily; it is only a seed.
 // ---------------------------------------------------------------------------
-function applyVcAttributes(stored, key) {
+function applyVcAttributes(stored, key, how) {
   log.debug('Entering applyVcAttributes(). dn=' + (stored && stored.dn));
   if (!stored) {
     log.debug('Leaving applyVcAttributes(). There is no entry.');
@@ -8970,7 +10136,9 @@ function applyVcAttributes(stored, key) {
               'credential claim set asks for.');
     return false;
   }
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  // `how.completesCreate`: a fill the create of this entry runs is the
+  // create's own, not a modification of it (#3093, stampModified()).
+  stampModified(stored, !!(how && how.completesCreate));
   // ---------------------------------------------------------------------
   // ONE `touchDirectory()` FOR ONE LOGICAL CHANGE, and it used to be one PER
   // ATTRIBUTE — nine of them for a person who arrived with nothing.
@@ -9163,9 +10331,11 @@ function populateVcAttributes() {
  * sweep would.
  *
  * @param dn - the entry's DN
+ * @param how - `completesCreate` where the fill is the last write of the
+ * request that created the entry (a SCIM create, #3093)
  * @returns `{ examined, changed, values }`
  */
-function populateVcAttributesAt(dn) {
+function populateVcAttributesAt(dn, how) {
   log.debug('Entering populateVcAttributesAt(). dn=' + dn);
   const stored = getEntry(dn);
   if (!stored) {
@@ -9180,7 +10350,7 @@ function populateVcAttributesAt(dn) {
     return { examined: 0, changed: 0, values: 0 };
   }
   const before = Object.keys(stored.attributes).length;
-  const changed = applyVcAttributes(stored, personaKeyOf(stored));
+  const changed = applyVcAttributes(stored, personaKeyOf(stored), how);
   const values = Object.keys(stored.attributes).length - before;
   log.debug('Leaving populateVcAttributesAt(). ' + (changed ? 1 : 0) +
             ' entry changed, ' + values + ' value(s).');
@@ -9980,130 +11150,6 @@ function memberPresenceOf(stored) {
            danglingCount: keys.length - present };
 }
 
-// ---------------------------------------------------------------------------
-// WHO CLAIMS EACH GROUP THROUGH THEIR OWN `memberOf`, ONE WALK FOR ALL OF THEM
-// (#352, 2026-09-29).
-//
-// `claimedMembersOf()` walked the whole realm to answer about ONE group, and
-// `/admin/groups` asked it once per group (for the count) and `/admin/rbac`
-// once per role — on testidp a walk of 29,267 entries, normalising every
-// `memberOf` value on each, per group on the page. The question has an
-// inverse that one walk answers for every group at once: for each group DN,
-// the entries whose `memberOf` names it, in the order the walk met them.
-//
-// **KEPT UNTIL THE DIRECTORY NEXT CHANGES**, on `directoryVersion`, which
-// every write moves — a replicated one included, since the appliers go
-// through `touchDirectory()` — and which is the right clock rather than a
-// subtree's because a `memberOf` can be on any entry in the realm, the base
-// entry itself included, which no container's clock covers. The rows hold the
-// live stored entries, which is safe for the same reason: nothing can change
-// one without moving the clock that throws the index away.
-//
-// **IN #349's WINDOW** it visits the holders of a `memberof` only
-// (`eachHolderOfAny()`, the store's `withAttribute` question, paged), and
-// holds those — never every person.
-// ---------------------------------------------------------------------------
-const claimsIndexes = realms.keyed(function () {
-  return { version: -1, byGroup: null };
-});
-const claimsIndexCount = cacheRegistry.counter('ldap.memberof-claims');
-
-function memberOfClaims() {
-  log.debug('Entering memberOfClaims().');
-  const held = claimsIndexes();
-  if (held.byGroup && held.version === directoryVersion) {
-    claimsIndexCount.hit();
-    log.debug('Leaving memberOfClaims(). Kept.');
-    return held.byGroup;
-  }
-  claimsIndexCount.miss();
-  const byGroup = new Map();
-  // Only the entries holding a `memberof`, which in a windowed worker are
-  // asked of the store (#349); elsewhere the walk it always was.
-  eachHolderOfAny(['memberof'], function (entry) {
-    const values = entry.attributes.memberof || [];
-    if (!values.length) {
-      return;
-    }
-    const key = normalizeDn(entry.dn);
-    const named = new Set();
-    values.forEach(function (value) {
-      const groupKey = normalizeDn(value);
-      if (named.has(groupKey)) {
-        return;
-      }
-      named.add(groupKey);
-      if (!byGroup.has(groupKey)) {
-        byGroup.set(groupKey, []);
-      }
-      byGroup.get(groupKey).push({ key: key, entry: entry });
-    });
-  });
-  held.byGroup = byGroup;
-  held.version = directoryVersion;
-  log.debug('Leaving memberOfClaims(). ' + byGroup.size + ' group(s) ' +
-            'claimed.');
-  return byGroup;
-}
-
-// The claimants of one group that the group does not list back, as index rows.
-function unlistedClaimsOf(groupDn) {
-  log.debug('Entering unlistedClaimsOf().');
-  const key = normalizeDn(groupDn);
-  const claims = memberOfClaims().get(key) || [];
-  if (!claims.length) {
-    log.debug('Leaving unlistedClaimsOf(). None.');
-    return [];
-  }
-  const listed = new Set();
-  const stored = getEntry(groupDn);
-  if (stored) {
-    memberKeysOf(stored).forEach(function (one) {
-      listed.add(one);
-    });
-  }
-  const out = claims.filter(function (row) {
-    return !listed.has(row.key);
-  });
-  log.debug('Leaving unlistedClaimsOf(). ' + out.length + '.');
-  return out;
-}
-
-// The OTHER answer to "who is in this group": entries elsewhere in the tree
-// whose own `memberOf` names it and which the group's member attributes do NOT
-// list back.
-//
-// This is not a nicety. `memberOf` is maintained by the SERVER in every
-// directory that has it (it is not even a standard attribute — it is
-// Microsoft's and OpenLDAP's, through an overlay), and this one maintains
-// nothing: a client that writes `memberOf: cn=developers,...` onto a user
-// creates exactly this disagreement, and it is one of the two or three things a
-// person would come to a mock directory to try. Listing them separately, under
-// their own heading, says which side of the disagreement each name came from —
-// merging them into the member list would manufacture a consistency this
-// directory never claimed.
-//
-// Read off `memberOfClaims()` since #352 rather than by a walk of its own.
-function claimedMembersOf(groupDn) {
-  log.debug('Entering claimedMembersOf().');
-  const rows = unlistedClaimsOf(groupDn).slice(0);
-  // The walk's order, then the same comparison on keys computed once.
-  rows.sort(function (a, b) {
-    return a.key < b.key ? -1 : 1;
-  });
-  const out = rows.map(function (row) {
-    const entry = row.entry;
-    return {
-      dn: entry.dn,
-      userKey: consoleKeyFor(entry.dn, entry),
-      cn: (entry.attributes.cn || [])[0] || '',
-      mail: (entry.attributes.mail || [])[0] || ''
-    };
-  });
-  log.debug('Leaving claimedMembersOf().');
-  return out;
-}
-
 // The directory-level facts every one of the console's LDAP sections needs. The
 // same six objectFor() reports, out of one function so that the two pages
 // cannot come to disagree about whether a socket is up.
@@ -10175,8 +11221,6 @@ function groupsFor(dn) {
       // members" with nothing wrong.
       presentCount: presence.presentCount,
       danglingCount: presence.danglingCount,
-      // Off the one claims index (#352), not a walk of the realm per group.
-      claimedCount: unlistedClaimsOf(entry.dn).length,
       // How many `owner` values it names (#603); who they are is the
       // drill-down's.
       ownerCount: (entry.attributes.owner || []).length,
@@ -10250,7 +11294,6 @@ function groupsFor(dn) {
     memberCount: members.length,
     presentCount: members.filter(function (m) { return m.present; }).length,
     danglingCount: members.filter(function (m) { return !m.present; }).length,
-    claimed: claimedMembersOf(stored.dn),
     // Its owners (#603), each resolved, and the most it may name.
     owners: groupOwnersOf(stored),
     maxOwners: MAX_GROUP_OWNERS
@@ -10294,15 +11337,22 @@ function groupsFor(dn) {
 // and a token is minted in the same breath. Requiring the entry would make the
 // claim depend on the order of two things that happen together.
 //
-// **BOTH ANSWERS COME BACK AND NEITHER IS APPLIED HERE.** A group can name this
-// person, or this person's own `memberOf` can name the group, and this
-// directory maintains neither from the other — that disagreement is a thing
-// /admin/groups exists to display and not a defect to paper over. So each row
-// says HOW it was found, `via` for the group's own member attributes and
-// `viaMemberOf` for the person's claim, and group_claims.js applies
-// groups.claimFromMemberOf to decide which of them a token believes. A memberOf
+// **THE GROUP IS THE ONLY AUTHORITY (#1622, rcbj's decision of
+// 2026-12-19).** A person's own `memberOf` is never believed: until then a
+// value naming a group that did not list them back came back here as a row of
+// its own (`viaMemberOf`) and `admin_rbac.ts` granted that group's console
+// role on it. Membership is what the group's member attributes say, written
+// only by a session holding admin:write / ADMIN_WRITE, and `memberOf` is the
+// back-link this directory derives from it (`ldap/back_links.ts`).
+//
+// **THE ONE EXCEPTION IS A PROJECTION** (origin `projection:<home>`,
+// `common/cell_sessions.ts`): a person homed in another cell, whose
+// `memberOf` is the groups their HOME directory listed them in, written by
+// home's `projectionOf()` and by nobody else (no client may write it, and a
+// write to a projection is sent home with `memberof` stripped). Here those
+// values are the membership, each row's `via` saying `memberOf`. A value
 // naming something that is not a group here is dropped: it would otherwise
-// invent a group out of a string somebody typed.
+// invent a group out of a string.
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // THE MEMBERSHIP, INVERTED — and why this is the one thing here with an index.
@@ -10329,16 +11379,14 @@ function groupsFor(dn) {
 // moved clock rebuilds on the next read, before it answers. What was rejected was a cache with a TTL, which would have bought
 // the same speed and broken exactly that.
 //
-// Two maps, because the membership is asserted from two ends and this service
-// deliberately does not reconcile them (see claimedMembersOf()):
+// Two maps:
 //
 //   byMember  a normalised member DN -> the groups whose OWN member attributes
 //             name it, each with the attribute names that did the naming.
 //   byDn      a normalised group DN -> enough of the group to build a row.
-//             This is what answers the other direction: a person's `memberOf`
-//             is looked up here, and a value naming an entry that is not a
-//             group finds nothing and is skipped — which is what the old walk
-//             did by returning early on an empty rule.
+//             A projection's home-written `memberOf` is looked up here, and a
+//             value naming an entry that is not a group finds nothing and is
+//             skipped.
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // THE INDEX IS PER REALM, AND IT HAS TO BE.
@@ -10721,10 +11769,8 @@ function groupsOfUser(key) {
   const personDn = normalizeDn(located.dn);
 
   const index = groupIndexNow();
-  // Keyed on the normalised group DN so that the two directions below meet on
-  // the same row: a group that both lists the person AND is named by their own
-  // memberOf is one group with both facts on it, which is what the old walk
-  // produced by computing `via` and `viaMemberOf` on a single pass.
+  // Keyed on the normalised group DN, so a projection's group that a group
+  // here also lists is one row.
   const hits = new Map();
 
   (index.byMember.get(personDn) || NO_GROUPS).forEach(function (via, groupKey) {
@@ -10736,32 +11782,26 @@ function groupsOfUser(key) {
       // COPIED, not handed out: this array lives in the index and a caller that
       // sorted or spliced it would be editing the directory's own answer for
       // every token after it.
-      via: via.slice(0),
-      viaMemberOf: false
+      via: via.slice(0)
     });
   });
 
-  // The other end of the disagreement: what the PERSON's entry claims. A value
-  // naming something that is not a group finds nothing in byDn and is skipped,
-  // which is what the old walk's empty rule did.
-  if (located.stored) {
+  // A PROJECTION's groups, which its home cell wrote (see the header). Any
+  // other entry's `memberOf` is the back-link of the rows above and adds
+  // nothing; a value it holds that no group backs grants nothing.
+  if (located.stored &&
+      String(located.stored.origin || '').indexOf('projection') === 0) {
     (located.stored.attributes.memberof || []).forEach(function (value) {
       const groupKey = normalizeDn(value);
       const group = index.byDn.get(groupKey);
-      if (!group) {
-        return;
-      }
-      const already = hits.get(groupKey);
-      if (already) {
-        already.viaMemberOf = true;
+      if (!group || hits.has(groupKey)) {
         return;
       }
       hits.set(groupKey, {
         dn: group.dn,
         cn: group.cn,
         rule: group.rule,
-        via: [],
-        viaMemberOf: true
+        via: ['memberOf']
       });
     });
   }
@@ -10927,16 +11967,36 @@ personEditor.setDirectory({
              naming: rdnPairs(splitRdns(stored.dn)[0] || '')
                .map(function (pair) { return pair.attribute; }) };
   },
-  write: writePersonAttribute
+  write: writePersonAttribute,
+  // #2503: a compare the store decides, for a door that compared (#2484's
+  // `seen` token). Optional in the slot.
+  guard: guardDirectoryWrite
 });
+
+// LANGUAGE-TAGGED CLAIMS (#1328). claim_locales.ts is a library built
+// before this module, so the require is a cache hit and registers nothing.
+// Empty, discovery publishes the configured offer and a write is refused.
+const claimLocales = require('../common/claim_locales');
+if (typeof claimLocales.setDirectory === 'function') {
+  claimLocales.setDirectory({
+    read: readLocalizedClaims,
+    write: writeLocalizedClaims,
+    eachRaw: eachLocalizedClaimsRaw
+  });
+} else {
+  log.warn(errorCodes.tag('STS-LDAP-0302') +
+           'ldap: claim_locales offers no setDirectory(), so no claim is ' +
+           'returned in another language.');
+}
 
 // AN AUTHZEN CALLER'S APPLICATION SCOPE (#563), the same shape as the editor
 // above: `authzen/authzen_admin.ts` lists the members of the group granting
-// AUTHZEN_PEPS and replaces a person's `stsAuthzenApplication` — and, since
-// #1180, `stsAuthzenCallbackUri`, the access request callback URLs
-// registered for the caller — the two attributes it writes, which no other
-// door here offers (an `sts*` name is refused by the person editor, SCIM,
-// federation and attribute sources) — and, since #1210, adds a member to a
+// AUTHZEN_PEPS and replaces a person's `stsAuthzenApplication`. Since
+// #1202 a callback is registered only on an application
+// (`appAuthzenCallbackUri`, `appAuthzenCallbackConfig`); the person
+// attribute `stsAuthzenCallbackUri` stays readable and a submission does
+// not honour it. An `sts*` name is still refused by the person editor,
+// SCIM, federation and attribute sources. Since #1210, adds a member to a
 // group.
 authzenAdmin.setDirectory({
   locate: function locate(key) {
@@ -10979,6 +12039,53 @@ authzenAdmin.setDirectory({
     log.debug('Entering the AuthZEN addMember(). group=' + group);
     log.debug('Leaving the AuthZEN addMember().');
     return addGroupMember(group, member, options);
+  }
+});
+
+// AN EMBEDDED REMOTE PEP'S BINDING (#2025), authzen's shape above:
+// `xacml/xacml_pep_binding.ts` locates a PEP's entry with the binding read
+// here, as the store reads it, writes `stsPepApplication` and nothing else,
+// and lists its holders. An `sts*` name is refused by every other door.
+pepBinding.setDirectory({
+  locate: function locate(name) {
+    log.debug('Entering the PEP binding locate(). name=' + name);
+    const stored = locateEntry(String(name || '')).stored;
+    if (!stored) {
+      log.debug('Leaving the PEP binding locate(). Nobody.');
+      return null;
+    }
+    const a = stored.attributes;
+    log.debug('Leaving the PEP binding locate(). ' + stored.dn);
+    return { dn: stored.dn, name: personNameOf(stored),
+             person: isPersonEntry(stored),
+             serviceAccount: (a.stsserviceaccount || []).length > 0,
+             application: String((a.stspepapplication || [])[0] || '') };
+  },
+  write: function write(dn, application) {
+    log.debug('Entering the PEP binding write(). dn=' + dn);
+    const value = String(application || '');
+    log.debug('Leaving the PEP binding write().');
+    return writePersonAttribute(dn, pepBinding.ATTRIBUTE,
+                                value ? [value] : []) === true;
+  },
+  // Asked of the SERVICE ACCOUNTS, not of `stspepapplication`: a binding is
+  // only ever written on a service account (`eligible()`), nothing un-makes
+  // one (#1760), and `stsserviceaccount` is already an asked name, so this
+  // needs no new index expression and no schema version
+  // (`persistence/directory_queries.js`'s ASKED_ATTRIBUTES).
+  holders: function holders() {
+    log.debug('Entering the PEP binding holders().');
+    const out = [];
+    eachHolderOfAny(['stsserviceaccount'], function (stored) {
+      const value = String((stored.attributes.stspepapplication || [])[0] ||
+                           '');
+      if (value && isPersonEntry(stored)) {
+        out.push({ dn: stored.dn, name: personNameOf(stored),
+                   application: value });
+      }
+    });
+    log.debug('Leaving the PEP binding holders(). ' + out.length);
+    return out;
   }
 });
 
@@ -11289,7 +12396,9 @@ if (typeof serviceAccounts.setDirectory === 'function') {
     writeServiceAccount: writeServiceAccount,
     serviceAccountNames: serviceAccountNames,
     serviceAccountNamesAsync: serviceAccountNamesAsync,
-    resolveOwner: resolveServiceAccountOwner
+    resolveOwner: resolveServiceAccountOwner,
+    // A remote PEP's identity is a service account (#1760).
+    remotePepMembers: remotePepMemberDns
   });
 } else {
   log.warn('ldap: common/service_accounts.ts offers no setDirectory(), so no ' +
@@ -11299,7 +12408,12 @@ if (typeof serviceAccounts.setDirectory === 'function') {
 if (typeof xacmlStore.setDirectory === 'function') {
   xacmlStore.setDirectory({ allPolicies: allPolicies,
                             writePolicy: writePolicy,
-                            deletePolicy: deletePolicy });
+                            deletePolicy: deletePolicy,
+                            // #2352: the revision stamps.
+                            stampPolicy: stampPolicy,
+                            policyRepository: policyRepository,
+                            stampPolicyRepository: stampPolicyRepository,
+                            policyGeneration: policyGeneration });
   // THE SEEDED POLICY IS WRITTEN HERE AND NOT IN seed() ABOVE, and the reason
   // is an ordering that cost a boot: `seed()` runs at require time, and the
   // slot it needs is filled by the line above it — so a seed written up there
@@ -11399,6 +12513,16 @@ if (typeof xacmlPepRegistry.setDirectory === 'function') {
            'what is lost is the register and the nudge, not the mechanism.');
 }
 
+// ou=pepClusters (#1760): the container and nothing else. A cluster is named
+// by an administrator, so no certificate naming crosses here.
+if (typeof xacmlPepClusters.setDirectory === 'function') {
+  xacmlPepClusters.setDirectory({
+    allPepClusters: allPepClusters,
+    writePepCluster: writePepCluster,
+    deletePepCluster: deletePepCluster
+  });
+}
+
 // `locateEntry` and nothing else. It is the function that already resolves all
 // three shapes of identity this service files a person under — a bare name, a
 // DN, and a TLS client certificate's subject — so the PIP gets that behaviour
@@ -11439,6 +12563,25 @@ if (typeof tlsServer.setTrustAnchorStore === 'function') {
 // inside an applier that must not fail because a LISTENER could not take a new
 // context: the entry is stored either way, and `applyAnchors()` logs its own
 // failure.
+// The listeners' truststores re-applied after a change under
+// `ou=truststores` (#2118), with `reloadTrustAnchorsQuietly()`'s reason for
+// swallowing a failure.
+function reapplyTlsTruststoresQuietly() {
+  log.debug("Entering reapplyTlsTruststoresQuietly().");
+  if (typeof tlsServer.applyTruststores !== 'function') {
+    log.debug("Leaving reapplyTlsTruststoresQuietly().");
+    return;
+  }
+  try {
+    tlsServer.applyTruststores();
+  } catch (e) {
+    log.error(errorCodes.tag('STS-LDAP-0051') +
+              'ldap: the listeners\' truststores could not be re-applied ' +
+              'after a change to ou=truststores: ' + e.message);
+  }
+  log.debug("Leaving reapplyTlsTruststoresQuietly().");
+}
+
 function reloadTrustAnchorsQuietly() {
   log.debug("Entering reloadTrustAnchorsQuietly().");
   if (typeof tlsServer.reloadStoredAnchors !== 'function') {
@@ -11588,7 +12731,7 @@ function removeConsentValues(key, values, attribute) {
     delete stored.attributes[lower];
   }
   stored.attributes.modifytimestamp = [generalizedTime()];
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving removeConsentValues(). ' + (have.length - left.length) +
       ' ' +
       'removed.');
@@ -11940,7 +13083,7 @@ function passwordWriteRefusal(dn, attributes, previous, touched, written,
 //
 // **THE ALLOWLIST IS AN ALLOWLIST** because this directory is schemaless — a
 // client can write any attribute name at all — and the names that matter look
-// ordinary: `memberOf` grants the console roles, `employeeType` is what the
+// ordinary: `memberOf` is the membership back-link, `employeeType` is what the
 // seeded XACML policy decides on, `mail` and `cn` are asserted in every token
 // as facts this service vouches for, and every `sts*` attribute is a
 // credential. A list of what is refused would be complete on the day it was
@@ -12053,18 +13196,20 @@ function boundDnHoldsRealmRole(boundDn, role) {
 //   * a policy REFERENCE attribute (an application's, a group's or a
 //     person's) on an add or a modify — an LDAP modify is an explicit change,
 //     so the console grids' "posted but unchanged" case does not arise;
-//   * a `memberOf` value naming that group, on any entry: `admin_rbac.ts`
-//     honours both directions of membership, so this is a grant;
 //   * the entry of a person who HOLDS the role, unless it is the bound DN's
 //     own (which the self-write rule below already narrows).
 //
 // A bound DN holding the role passes — Admin Write or not — and one that
 // does not is refused (STS-LDAP-0203), whatever else it holds. Product mode
 // only, as everything here: development binds any DN with any password.
-// `changedValues` is the add's or modify's attribute values by lower-cased
-// type; a delete and a rename have none.
+// `_changedValues` is the add's or modify's attribute values by lower-cased
+// type; a delete and a rename have none. Nothing reads them since #1622: the
+// one value they were read for, a `memberOf` naming the role's group, is a
+// back-link no client may write (ALWAYS_PROTECTED_OPERATIONAL), and a
+// self-written one grants nothing anywhere.
 // ---------------------------------------------------------------------------
-function securityNeedOf(operation, dn, changedTypes, changedValues, boundDn) {
+function securityNeedOf(operation, dn, changedTypes, _changedValues,
+                        boundDn) {
   log.debug('Entering securityNeedOf(). ' + operation + ' ' + dn);
   const target = normalizeDn(dn);
   const rdns = target.split(',');
@@ -12095,17 +13240,6 @@ function securityNeedOf(operation, dn, changedTypes, changedValues, boundDn) {
     log.debug('Leaving securityNeedOf(). A policy reference.');
     return 'it writes ' + named.join(', ') + ', which names a policy';
   }
-  const memberOf = ((changedValues || {}).memberof || []).some(
-    function (value) {
-      const text = String(value || '').trim();
-      return !!securityDn && (normalizeDn(text) === securityDn ||
-                              text.toLowerCase() === securityCn.toLowerCase());
-    });
-  if (memberOf) {
-    log.debug('Leaving securityNeedOf(). memberOf names the role\'s group.');
-    return 'it writes a memberOf naming ' + securityCn + ', which grants ' +
-           'the Security Administrator\'s role';
-  }
   if (operation !== 'add' && boundDn && normalizeDn(boundDn) !== target) {
     const stored = getEntry(dn);
     if (stored && isPersonEntry(stored) &&
@@ -12118,6 +13252,46 @@ function securityNeedOf(operation, dn, changedTypes, changedValues, boundDn) {
   }
   log.debug('Leaving securityNeedOf(). Not one.');
   return '';
+}
+
+// ---------------------------------------------------------------------------
+// THE PROTECTED FIELDS OVER THE SOCKET (#2971, rcbj 2026-12-19), IN EVERY
+// MODE. An update to a field the model marks `@protectedField` — a group's
+// members, a role's, a person's uid, cn and sn, the name of an entry —
+// needs the bound DN to hold ADMIN_WRITE, in the default realm or in the
+// realm the operation is in, as `directoryWriteRefusal()` asks it. It is the
+// one write development mode authorizes here, and it is the root CLAUDE.md's
+// named exception to "does not authorize an LDAP write in development mode".
+// Development checks no bind's password, so there a bind as an administrator
+// is as good as one: the same thing the console's development sign-in is.
+// What it does stop, in development too, is an anonymous connection, or a
+// bind as somebody who is not an administrator, adding a member to a group.
+// An add is a create and is the door's own rule.
+// ---------------------------------------------------------------------------
+function protectedLdapRefusal(req, operation, dn, before, after) {
+  log.debug('Entering protectedLdapRefusal(). ' + operation + ' ' + dn);
+  const fields = ProtectedFields.changed(dn, before, after);
+  if (!fields.length) {
+    log.debug('Leaving protectedLdapRefusal(). No protected field changes.');
+    return null;
+  }
+  const boundDn = boundDnOf(req);
+  if (boundDn && (boundDnHoldsRole(boundDn, 'write') ||
+                  boundDnHoldsRealmRole(boundDn, 'write'))) {
+    log.debug('Leaving protectedLdapRefusal(). An administrator.');
+    return null;
+  }
+  log.info('ldap: refusing a ' + operation + ' of ' + dn + ' by ' +
+           (boundDn || 'an anonymous connection') + ': it changes the ' +
+           'protected field(s) ' + fields.join(', ') + '.');
+  log.debug('Leaving protectedLdapRefusal(). Refused.');
+  return ldapRefusal(req, 'STS-LDAP-0309', (boundDn || 'an anonymous ' +
+    'connection') + ' asked for a ' + operation + ' of ' + dn + ' changing ' +
+    'the protected field(s) ' + fields.join(', ') + ' without holding ' +
+    'Admin Write',
+    new ldap.InsufficientAccessRightsError(
+      'only an administrator may change ' + fields.join(', ') + ' on ' + dn +
+      ': protected fields, in every mode'), dn);
 }
 
 function directoryWriteRefusal(req, operation, dn, changedTypes,
@@ -12261,7 +13435,12 @@ const SECRET_ATTRIBUTES = DirectorySecrets.SECRET_ATTRIBUTES;
 
 const CLIENT_WRITTEN_OPERATIONAL = ['createtimestamp', 'modifytimestamp',
                                     'entrydn', 'entryuuid', ENTRY_UUID_ALIAS,
-                                    PROVISIONED_BY];
+                                    PROVISIONED_BY,
+                                    'stsregistrationstatus',
+                                    'stsregistrationapprovedat',
+                                    'stsregistrationconsent',
+                                    'stsdeletionrequestedat']
+  .concat(BackLinks.MAINTAINED);
 
 // The operational attributes refused in EVERY mode (2026-09-14). `entryUUID`
 // is a person's `sub`; a client that could write one could make their entry
@@ -12270,8 +13449,20 @@ const CLIENT_WRITTEN_OPERATIONAL = ['createtimestamp', 'modifytimestamp',
 // (2026-10-20) for the same kind of reason: whoever could write or remove it
 // could make a partner's person native here, or a native one a partner's —
 // and the native ones are who a person may find on /portal/delegate.
+// The four registration attributes (#1395) are the same kind of fact:
+// setRegistrationFacts is their door, and an LDAP add or modify is not.
+// And since #1622 the back-links, `memberOf` and `stsMemberOfRole`, with the
+// realm's `stsBackLinkVersion`: the directory keeps them from the groups and
+// roles (`ldap/back_links.ts`), so a value a client wrote would be a
+// membership no group records — and `memberOf: cn=admin-write,…` on one's
+// own entry was a console role until 2026-09-12.
 const ALWAYS_PROTECTED_OPERATIONAL = ['entryuuid', ENTRY_UUID_ALIAS,
-                                      PROVISIONED_BY];
+                                      PROVISIONED_BY,
+                                      'stsregistrationstatus',
+                                      'stsregistrationapprovedat',
+                                      'stsregistrationconsent',
+                                      'stsdeletionrequestedat']
+  .concat(BackLinks.MAINTAINED);
 
 function isSecretAttribute(name) {
   log.debug("Entering isSecretAttribute().");
@@ -12651,6 +13842,12 @@ const CREDENTIAL_ATTRIBUTE_DOORS = {
   stswebauthnpqcuserhandle: 'the first post-quantum passkey registered at ' +
     '/portal/keys or the sign-in screen, which mints it',
   ststotpcredential: '/portal/mfa, or /admin/users (clear)',
+  // #1955 P4: an HOTP token's secret and counter, written only by its
+  // enrolment, an imported token's assignment and the verifier.
+  stshotpcredential: '/portal/mfa, the OATH tab of ' +
+    '/portal/tokens-and-keys, or /admin/hardware-tokens (assign)',
+  // #1955 P5: a YubiKey OTP's public identity and sealed AES key.
+  stsyubiotpcredential: '/portal/mfa, or /admin/hardware-tokens (assign)',
   stsbackupcodes: '/portal/mfa, or /admin/users (clear)',
   stsapppassword: '/portal/app-passwords, or /admin/users',
   hobapublickey: 'the SCIM HOBA registration (/scim/v2 with Hobareg)',
@@ -12817,7 +14014,7 @@ function writeStoredPassword(key, hashed, options) {
   // ONE touch for the password and its history together: one logical change,
   // one version bump, one scheduled persistence write — the rule
   // `applyVcAttributes()` learnt the expensive way.
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeStoredPassword(). Written to ' + stored.dn + '.');
   return true;
 }
@@ -12847,7 +14044,7 @@ function clearStoredPassword(key, options) {
     }
   }
   stored.attributes.pwdchangedtime = [generalizedTime()];
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving clearStoredPassword(). Removed from ' + stored.dn + '.');
   return true;
 }
@@ -13149,7 +14346,7 @@ function webauthnUserHandleHolder(handle) {
       if (!isPersonEntry(stored)) {
         return;
       }
-      ['classical', 'pqc'].forEach(function (lane) {
+      ['primary', 'pqc'].forEach(function (lane) {
         const value = String((stored.attributes[userHandleAttribute(lane)] ||
                               [])[0] || '');
         if (value && !index.has(value)) {
@@ -13234,6 +14431,20 @@ function storesCertificate(stored) {
   return CERTIFICATE_ATTRIBUTES.some(function (name) {
     return (attrs[name] || []).length > 0;
   });
+}
+
+// How many certificates the entry holds, under either spelling. The cap
+// (`ldap.maxCertificatesPerEntry`) refuses the next add; a digest already
+// stored is not a new one.
+function storedCertificateCount(stored) {
+  log.debug("Entering storedCertificateCount().");
+  const attrs = (stored && stored.attributes) || {};
+  let count = 0;
+  CERTIFICATE_ATTRIBUTES.forEach(function (name) {
+    count += (attrs[name] || []).length;
+  });
+  log.debug("Leaving storedCertificateCount(). " + count + ".");
+  return count;
 }
 
 // Whether a write may have changed who stores a certificate. Hot path (every
@@ -13376,6 +14587,167 @@ function certificateHolders(sha256) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// THE PEOPLE AN OUTSIDE PIV OR CAC CARD'S UUID NAMES (#1955 P2, D8).
+//
+// `common/piv_attestation.ts`'s `cardIdentityOf()` maps a card certificate
+// from one of the realm's `piv.externalIssuers` to the person whose
+// `stsPivCardUuid` holds the card UUID its subjectAltName names, and never by
+// a name on the certificate. It asks this, through certificate enrollment's
+// slot (`pivCardHolders`), for `certificateHolders()`'s reason: that slot is
+// already the one that answers "which entry is this certificate", and a
+// second would be a second answer to it.
+//
+// FOUND AS A DID IS (`entryByDidSubject()`): a windowed process asks the
+// store's index (`stspivcarduuid` is in the codec's VALUE_INDEXED, a key the
+// service writes, so no schema moves), and the resident entries (every
+// entry, outside a window) are walked. The question is asked only for a
+// certificate from a configured outside PIV issuer that is stored on nobody,
+// so it is not on every handshake. At most three are answered: the caller
+// asks whether there is exactly one person.
+// ---------------------------------------------------------------------------
+/**
+ * The entries of the ambient realm whose stsPivCardUuid holds a card UUID,
+ * each `{ kind, id, dn }`.
+ *
+ * @param uuid - the card UUID, lower case, no `urn:uuid:` prefix
+ * @returns at most three holders, each once
+ */
+function pivCardHolders(uuid) {
+  log.debug('Entering pivCardHolders().');
+  const wanted = String(uuid || '').toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+    .test(wanted)) {
+    log.debug('Leaving pivCardHolders(). Not a card UUID.');
+    return [];
+  }
+  const holds = function (stored) {
+    return !!stored && (stored.attributes.stspivcarduuid || [])
+      .some(function (one) {
+        return String(one).trim().toLowerCase() === wanted;
+      });
+  };
+  const found = new Map();
+  const add = function (stored) {
+    const key = normalizeDn(stored.dn);
+    if (!found.has(key) && found.size < 3) {
+      found.set(key, certificateHolderOf(stored));
+    }
+  };
+  const asked = windowedFind('byAttribute', ['stspivcarduuid', wanted, 3],
+                             holds);
+  (asked || []).forEach(add);
+  (asked ? eachResidentEntry : eachEntryInRealm)(function (entry) {
+    if (holds(entry)) {
+      add(entry);
+    }
+  });
+  const out = Array.from(found.values());
+  log.debug('Leaving pivCardHolders(). ' + out.length + '.');
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// THE PEOPLE A CERTIFICATE SIGN-IN BINDING NAMES (#2012).
+//
+// `common/certificate_binding.ts` resolves a client certificate a realm's
+// `certSignIn.profiles` covers through the methods its profile enables, and
+// asks this, through certificate enrollment's slot for `certificateHolders()`'s
+// reason, who holds each value:
+//
+//   * `binding` — a canonical `stsCertificateBinding` value (issuer and
+//     serial, issuer and SKI, a key's or a certificate's SHA-256, a subject);
+//   * `upn` — a `userPrincipalName`, compared ignoring case;
+//   * `mail` — an address, `peopleByMail()`'s lookup.
+//
+// A windowed process asks the store's `certificatebinding` index alone (a
+// key the codec derives, so no schema moves; a person is always windowed,
+// #349). A process with no window holds its directory as a Map in memory and
+// reads only the HOLDERS of the attribute asked about (`eachHolderOfAny()`,
+// the barrier `tests/no_full_directory_walk_in_jobs.js` names), never every
+// entry: this is asked on every write that carries a binding (the
+// uniqueness check of `certificateBindingRefusal()`), so a scheduler job
+// writing a CRL or a federation entry must not reach a walk (run
+// 45236493306). People only — a binding signs a person in. At most three are
+// answered: the caller asks whether there is exactly one.
+// ---------------------------------------------------------------------------
+/**
+ * The people of the ambient realm a certificate sign-in binding names, each
+ * `{ kind, id, dn }`.
+ *
+ * @param kind - `binding`, `upn` or `mail`
+ * @param value - the canonical value
+ * @returns at most three holders, each once
+ */
+function certificateBindingHolders(kind, value) {
+  log.debug('Entering certificateBindingHolders(). ' + kind);
+  const wanted = String(value || '').trim().toLowerCase();
+  if (!wanted || ['binding', 'upn', 'mail'].indexOf(String(kind)) < 0) {
+    log.debug('Leaving certificateBindingHolders(). Nothing to ask.');
+    return [];
+  }
+  const found = new Map();
+  const add = function (stored) {
+    const key = normalizeDn(stored.dn);
+    if (!found.has(key) && found.size < 3 && isPersonEntry(stored)) {
+      found.set(key, certificateHolderOf(stored));
+    }
+  };
+  if (kind === 'mail') {
+    peopleByMail(wanted).forEach(function (one) {
+      const located = locateEntry(String(one.username || ''));
+      if (located.stored) {
+        add(located.stored);
+      }
+    });
+    const mailed = Array.from(found.values());
+    log.debug('Leaving certificateBindingHolders(). ' + mailed.length +
+              ', by mail.');
+    return mailed;
+  }
+  const key = kind === 'upn' ? 'upn:' + wanted : wanted;
+  const holds = function (stored) {
+    if (!stored) {
+      return false;
+    }
+    const attributes = stored.attributes || {};
+    return kind === 'upn'
+      ? (attributes.userprincipalname || []).some(function (one) {
+        return String(one).trim().toLowerCase() === wanted;
+      })
+      : (attributes.stscertificatebinding || []).some(function (one) {
+        return String(one).trim().toLowerCase() === wanted;
+      });
+  };
+  const asked = windowedFind('byAttribute', ['certificatebinding', key, 3],
+                             holds);
+  if (asked) {
+    // A PERSON IS ALWAYS WINDOWED (#349, `peopleByMail()`'s rule), so the
+    // store's index is the whole answer and nothing is walked on a sign-in
+    // (the #2012 review: no full scans).
+    asked.forEach(add);
+    const indexed = Array.from(found.values());
+    log.debug('Leaving certificateBindingHolders(). ' + indexed.length +
+              ', asked.');
+    return indexed;
+  }
+  // NO WINDOW: the directory is a Map in this process, and the walk reads
+  // memory, never the store — `peopleByMail()`'s arrangement, and a BARRIER
+  // of `tests/no_full_directory_walk_in_jobs.js` for that reason. It was
+  // `eachHolderOfAny()` for a day (run 45236493306), which is the same walk
+  // without a window, but whose names must each be in the store's asked
+  // index (`tests/directory_asked_names.js`); the windowed question here is
+  // the `certificatebinding` index above, so neither name belongs there.
+  eachEntryInRealm(function (entry) {
+    if (holds(entry)) {
+      add(entry);
+    }
+  });
+  const out = Array.from(found.values());
+  log.debug('Leaving certificateBindingHolders(). ' + out.length + '.');
+  return out;
+}
+
 // What the stored-certificate index has done in the ambient realm, for the
 // tests: `userHandleIndexState()`'s shape.
 function certificateIndexState() {
@@ -13424,8 +14796,20 @@ function storedCertificatesOf(kind, id) {
       }
     });
   });
+  // AND A PERSON'S OTHER TWO KINDS OF CERTIFICATE (#2050), which identify
+  // nobody at a sign-in and are listed beside these: the S/MIME
+  // certificates mail to them is encrypted to (either RFC 4522 spelling),
+  // and the live SSH user certificates the realm's SSH user CA issued them,
+  // as stored. Read here, by name, because this is the store.
+  const answer = { dn: String(stored.dn), certificates: out };
+  if (kind === 'person') {
+    answer.smime = [].concat(stored.attributes['usersmimecertificate;binary'] ||
+                             [], stored.attributes.usersmimecertificate || [])
+      .map(String);
+    answer.ssh = (stored.attributes.stssshusercertificate || []).map(String);
+  }
   log.debug("Leaving storedCertificatesOf(). " + out.length + ".");
-  return { dn: String(stored.dn), certificates: out };
+  return answer;
 }
 
 /**
@@ -13436,7 +14820,9 @@ function storedCertificatesOf(kind, id) {
  * @param kind - 'person' or 'application'
  * @param id - the username or the application's identifier
  * @param change - `{ add: <DER Buffer> }` or `{ remove: <sha256 hex> }`
- * @returns `{ ok, dn, changed }`, or `{ ok: false }` for no such entry
+ * @returns `{ ok, dn, changed }`, `{ ok: false }` for no such entry, or
+ *   `{ ok: false, code: 'STS-LDAP-0228' }` when the entry is already at
+ *   `ldap.maxCertificatesPerEntry`
  */
 function changeStoredCertificate(kind, id, change) {
   log.debug("Entering changeStoredCertificate(). " + kind + " " + id);
@@ -13451,6 +14837,7 @@ function changeStoredCertificate(kind, id, change) {
     return der ? require('../common/crypto').digest('sha256', der, 'hex') : '';
   };
   let changed = false;
+  const before = kind === 'person' ? attributeSnapshot(stored) : null;
   if (change && change.add) {
     const base64 = Buffer.from(change.add).toString('base64');
     const wanted = digestOf(base64);
@@ -13461,6 +14848,13 @@ function changeStoredCertificate(kind, id, change) {
       });
     });
     if (!already) {
+      const cap = Number(require('../common/config')
+        .value('ldap.maxCertificatesPerEntry'));
+      if (storedCertificateCount(stored) >= cap) {
+        log.debug("Leaving changeStoredCertificate(). At the cap.");
+        return { ok: false, code: 'STS-LDAP-0228',
+          error: 'the entry already holds ' + cap + ' certificates' };
+      }
       stored.attributes['usercertificate;binary'] = have.concat([base64]);
       changed = true;
     }
@@ -13483,6 +14877,9 @@ function changeStoredCertificate(kind, id, change) {
   }
   if (changed) {
     touchDirectory(stored.dn);
+    if (before) {
+      tellCredentialWatchers(stored, before, 'a stored certificate');
+    }
   }
   log.debug("Leaving changeStoredCertificate(). changed=" + changed);
   return { ok: true, dn: String(stored.dn), changed: changed };
@@ -13545,9 +14942,78 @@ function writeTotp(key, value) {
     // secrets and a code that names neither.
     stored.attributes.ststotpcredential = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeTotp(). ' +
             (value ? 'Written to ' : 'Removed from ') + stored.dn + '.');
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// A PERSON'S HOTP CREDENTIAL (#1955 P4): single-valued and ASSIGNED, for
+// `writeTotp()`'s reason above (a code names nothing, so a second secret of
+// the kind would be a guess tried twice). Sealed by `credentials.ts` in
+// product mode, never here; `null` deletes. Not created for a name with no
+// entry, for the same reason.
+// ---------------------------------------------------------------------------
+function readHotp(key) {
+  log.debug('Entering readHotp(). key=' + key);
+  const stored = locateEntry(String(key || '')).stored;
+  const value = stored ? (stored.attributes.stshotpcredential || [])[0] : '';
+  log.debug('Leaving readHotp(). ' + (value ? 'Enrolled.' : 'None.'));
+  return value ? String(value) : '';
+}
+
+function writeHotp(key, value) {
+  log.debug('Entering writeHotp(). key=' + key);
+  const stored = locateEntry(String(key || '')).stored;
+  if (!stored) {
+    log.warn(errorCodes.tag('STS-LDAP-0040') +
+             'ldap: "' + key + '" has no entry in this realm, so no HOTP ' +
+             'credential was recorded.');
+    log.debug('Leaving writeHotp(). No entry.');
+    return false;
+  }
+  if (value === null || value === undefined || value === '') {
+    delete stored.attributes.stshotpcredential;
+  } else {
+    stored.attributes.stshotpcredential = [String(value)];
+  }
+  touchDirectory(stored.dn);
+  log.debug('Leaving writeHotp(). ' + stored.dn + '.');
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// A PERSON'S YUBIKEY OTP CREDENTIAL (#1955 P5): single-valued, for
+// writeHotp()'s reason. The public identity is in the clear inside the JSON;
+// the AES key is sealed by credentials.ts. null deletes.
+// ---------------------------------------------------------------------------
+function readYubi(key) {
+  log.debug('Entering readYubi(). key=' + key);
+  const stored = locateEntry(String(key || '')).stored;
+  const value = stored
+    ? (stored.attributes.stsyubiotpcredential || [])[0] : '';
+  log.debug('Leaving readYubi(). ' + (value ? 'Enrolled.' : 'None.'));
+  return value ? String(value) : '';
+}
+
+function writeYubi(key, value) {
+  log.debug('Entering writeYubi(). key=' + key);
+  const stored = locateEntry(String(key || '')).stored;
+  if (!stored) {
+    log.warn(errorCodes.tag('STS-LDAP-0040') +
+             'ldap: "' + key + '" has no entry in this realm, so no ' +
+             'YubiKey OTP credential was recorded.');
+    log.debug('Leaving writeYubi(). No entry.');
+    return false;
+  }
+  if (value === null || value === undefined || value === '') {
+    delete stored.attributes.stsyubiotpcredential;
+  } else {
+    stored.attributes.stsyubiotpcredential = [String(value)];
+  }
+  touchDirectory(stored.dn);
+  log.debug('Leaving writeYubi(). ' + stored.dn + '.');
   return true;
 }
 
@@ -13612,7 +15078,7 @@ function writeBackupCodes(key, value) {
     // sets and no way to say which one a person is holding.
     stored.attributes.stsbackupcodes = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeBackupCodes(). ' +
             (value ? 'Written to ' : 'Removed from ') + stored.dn + '.');
   return true;
@@ -13653,7 +15119,7 @@ function writeAppPasswords(key, value) {
   } else {
     stored.attributes.stsapppassword = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeAppPasswords(). ' +
             (value ? 'Written to ' : 'Removed from ') + stored.dn + '.');
   return true;
@@ -13691,7 +15157,7 @@ function writeIdaVerifications(key, value) {
   } else {
     stored.attributes.stsidaverification = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeIdaVerifications(). ' +
             (value ? 'Written to ' : 'Removed from ') + stored.dn + '.');
   return true;
@@ -13730,7 +15196,7 @@ function writeClaimSourceTokens(key, value) {
   } else {
     stored.attributes.stsclaimsourcetokens = [String(value)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeClaimSourceTokens(). ' +
             (value ? 'Written to ' : 'Removed from ') + stored.dn + '.');
   return true;
@@ -13797,9 +15263,7 @@ function writeKerberosTrustEntry(cn, attributes) {
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin :
                                                 'kerberos trusts' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   log.debug('Leaving writeKerberosTrustEntry(). ' +
             (existing ? 'Replaced.' : 'Created.'));
   return true;
@@ -13856,9 +15320,7 @@ function writeClaimProviderEntry(cn, attributes) {
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin :
                                                 'claimproviders' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   log.debug('Leaving writeClaimProviderEntry(). ' +
             (existing ? 'Replaced.' : 'Created.'));
   return true;
@@ -13918,9 +15380,7 @@ function writeAttributeSourceEntry(cn, attributes) {
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin :
                                                 'attributesources' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   log.debug('Leaving writeAttributeSourceEntry(). ' +
             (existing ? 'Replaced.' : 'Created.'));
   return true;
@@ -14211,9 +15671,97 @@ function writeAudSubs(key, values) {
   } else {
     stored.attributes.stsaudsub = values.map(String);
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeAudSubs().');
   return true;
+}
+
+// A PERSON'S LANGUAGE-TAGGED CLAIMS (#1328). The JSON document is
+// stsLocalizedClaims; claim_locales.ts owns its shape. read returns null
+// when there is no person, '' when the attribute is absent, and the raw
+// string otherwise. write(null) deletes it. The change is noted, so the
+// discovery cache hears it.
+function readLocalizedClaims(key) {
+  log.debug('Entering readLocalizedClaims().');
+  const located = locateEntry(String(key || ''));
+  const stored = located.stored;
+  if (!stored || !isPersonEntry(stored)) {
+    log.debug('Leaving readLocalizedClaims(). Nobody.');
+    return null;
+  }
+  const values = stored.attributes.stslocalizedclaims || [];
+  log.debug('Leaving readLocalizedClaims().');
+  return values.length ? String(values[0]) : '';
+}
+
+function writeLocalizedClaims(key, json) {
+  log.debug('Entering writeLocalizedClaims().');
+  const located = locateEntry(String(key || ''));
+  const stored = located.stored;
+  if (!stored || !isPersonEntry(stored)) {
+    log.warn(errorCodes.tag('STS-LDAP-0301') +
+             'ldap: "' + key + '" has no entry in this realm, so no ' +
+             'localized claims were stored.');
+    log.debug('Leaving writeLocalizedClaims(). Nobody.');
+    return false;
+  }
+  const before = attributeSnapshot(stored);
+  const text = json == null ? '' : String(json);
+  if (!text || text === '{}') {
+    delete stored.attributes.stslocalizedclaims;
+  } else {
+    stored.attributes.stslocalizedclaims = [text];
+  }
+  touchDirectory(stored.dn);
+  noteAccountChange('updated', stored.dn, before,
+                    attributeSnapshot(stored),
+                    { door: 'localized claims' });
+  log.debug('Leaving writeLocalizedClaims().');
+  return true;
+}
+
+function eachLocalizedClaimsRaw(fn) {
+  log.debug('Entering eachLocalizedClaimsRaw().');
+  eachHolderOfAny(['stslocalizedclaims'], function (stored) {
+    if (!stored || !isPersonEntry(stored)) {
+      return;
+    }
+    const values = stored.attributes.stslocalizedclaims || [];
+    if (values.length) {
+      fn(String(values[0]), normalizeDn(stored.dn));
+    }
+  });
+  log.debug('Leaving eachLocalizedClaimsRaw().');
+}
+
+// AN ENTRY ANOTHER PROCESS CHANGED, APPLIED HERE (#2596). The persistence
+// hooks (`applyEntry`, `removeEntry`, `restoreLocal`, `forgetEntry`) are
+// how a request worker or another node takes a change pulled from the
+// store, and none of them goes through noteAccountChange(), so
+// claim_locales.ts's entry-observer watcher never hears them. Without
+// this, a worker that had answered discovery once published its first
+// scan of the stored language tags for good. `before` and `after` are what
+// this process can see of the entry (either may be null); claim_locales.ts
+// also remembers the holders its last scan read, for an entry this process
+// does not hold.
+function noteLocalizedClaimsApplied(realmId, key, before, after) {
+  log.debug('Entering noteLocalizedClaimsApplied().');
+  const holds = function (stored) {
+    return !!(stored && stored.attributes &&
+              (stored.attributes.stslocalizedclaims || []).length);
+  };
+  try {
+    require('../common/claim_locales').appliedElsewhere(
+      String(realmId || ''), String(key || ''),
+      holds(before) || holds(after));
+  } catch (e) {
+    // A cache that cannot be told is a stale discovery list, never a
+    // failed apply: the change itself is already in place.
+    log.error(errorCodes.tag('STS-LDAP-0304') + 'ldap: the stored ' +
+              'language tags could not be told of a change to ' + key +
+              ' made elsewhere: ' + ((e && e.message) || e));
+  }
+  log.debug('Leaving noteLocalizedClaimsApplied().');
 }
 
 // A PERSON'S ENROLLED SELF-ISSUED SUBJECTS (#129): every value, as stored.
@@ -14248,7 +15796,7 @@ function writeSelfIssuedSubjects(key, values) {
   } else {
     stored.attributes.stsselfissuedsubject = list;
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeSelfIssuedSubjects(). ' + list.length +
             ' on ' + stored.dn + '.');
   return true;
@@ -14287,7 +15835,7 @@ function writePublishedDids(key, values) {
   } else {
     stored.attributes.stspublisheddid = list;
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writePublishedDids(). ' + list.length +
             ' on ' + stored.dn + '.');
   return true;
@@ -14328,7 +15876,7 @@ function writeProfilePhoto(key, record, pictureUrl) {
   } else {
     delete stored.attributes.pictureurl;
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeProfilePhoto(). ' + stored.dn);
   return true;
 }
@@ -14411,9 +15959,7 @@ function writeDeviceEntry(id, attributes) {
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin : 'device' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   noteDeviceIndexWrite(stored, indexWasCurrent);
   log.debug('Leaving writeDeviceEntry(). ' + (existing ? 'Replaced.' :
                                                          'Created.'));
@@ -14429,6 +15975,9 @@ function deleteDeviceEntry(id) {
   }
   entries.delete(normalizeDn(stored.dn));
   touchDirectory();
+  // Any entry may be a group's member, a device included, so its DN goes
+  // too (#2767): left there, /admin/groups reports a member naming nothing.
+  forgetGroupMemberships(stored.dn, 'a device delete');
   log.debug('Leaving deleteDeviceEntry().');
   return true;
 }
@@ -14547,7 +16096,7 @@ function noteDeviceIndexWrite(stored, wasCurrent) {
 // One synchronous round trip per lookup, whatever the directory holds; the
 // lookups are synchronous because `common/devices.ts`' are.
 // ---------------------------------------------------------------------------
-const DEVICE_OWNER_LIMIT = 1000;
+const DEVICE_OWNER_LIMIT = LdapProperties.DEVICE_OWNER_LIMIT;
 
 // The entries directly under `ou=devices` holding `wanted` in `name`, asked
 // of the store, at most `limit` (a windowed process only).
@@ -14765,9 +16314,7 @@ function writeOidfedEntry(cn, attributes) {
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin : 'oidfed' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   log.debug('Leaving writeOidfedEntry(). ' + (existing ? 'Replaced.' :
                                                          'Created.'));
   return true;
@@ -14793,6 +16340,32 @@ function personDnOf(username) {
   const stored = existingUserEntry(String(username || ''));
   log.debug('Leaving personDnOf().');
   return stored ? stored.dn : '';
+}
+
+// THE IDENTIFIERS A PERSON'S SEALED SECRETS ARE BOUND TO (2026-12-02):
+// the entryUUID of the entry `readTotp()` and its siblings locate, then any
+// alias a create race left (`ENTRY_UUID_ALIAS`), lower-cased; [] where there
+// is no entry. `common/credentials.ts` binds a secret to the first and opens
+// one bound to any of them, so a rename (which keeps the entryUUID) or a
+// create race settled afterwards does not orphan a second factor.
+function entryUuidsOf(key) {
+  log.debug('Entering entryUuidsOf().');
+  const stored = locateEntry(String(key || '')).stored;
+  if (!stored) {
+    log.debug('Leaving entryUuidsOf(). No entry.');
+    return [];
+  }
+  const out = [];
+  [entryUuidOf(stored)].concat((stored.attributes[ENTRY_UUID_ALIAS] || [])
+    .map(function (one) {
+      return String(one).toLowerCase();
+    })).forEach(function (one) {
+    if (one && out.indexOf(one) < 0) {
+      out.push(one);
+    }
+  });
+  log.debug('Leaving entryUuidsOf(). ' + out.length);
+  return out;
 }
 
 // WHO OWNS A DN (#164): { kind: 'person' | 'application', name, dn } for a
@@ -14864,7 +16437,7 @@ function writeCibaUserCode(key, value) {
   } else {
     delete stored.attributes.stscibausercode;
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving writeCibaUserCode().');
   return true;
 }
@@ -14907,7 +16480,7 @@ function writeActivation(key, hash, expires) {
     stored.attributes.stsactivationtoken = [String(hash)];
     stored.attributes.stsactivationexpires = [String(expires)];
   }
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug("Leaving writeActivation().");
   return true;
 }
@@ -14942,10 +16515,26 @@ signerTruststore.setDirectory({
   remove: inRealmNamed(deleteSignerAnchor)
 });
 
+// THE NAMED TRUSTSTORES' SLOT (#2118, rule 3e): the signer truststore's
+// reason, one container along. Validated whole there.
+truststores.setDirectory({
+  listStores: inTruststoreRealm(truststoreRows, []),
+  putStore: inTruststoreRealm(writeTruststore, false),
+  removeStore: inTruststoreRealm(deleteTruststore, false),
+  listCerts: inTruststoreRealm(truststoreCertificateRows, []),
+  putCert: inTruststoreRealm(writeTruststoreCertificate, false),
+  removeCert: inTruststoreRealm(deleteTruststoreCertificate, false),
+  readAssignments: inTruststoreRealm(readTruststoreAssignments, {}),
+  writeAssignments: inTruststoreRealm(writeTruststoreAssignments, false)
+});
+
 if (typeof credentials.setDirectory === 'function') {
   credentials.setDirectory({
     readPassword: readStoredPassword,
     writePassword: writeStoredPassword,
+    // #2503: the store decides a compare this process made (the hash
+    // upgrade's). Checked where it is used.
+    guardWrite: guardDirectoryWrite,
     // The password history (2026-09-12). Checked where it is used, like the
     // pairs below: an older `common/credentials.ts` still gets a working
     // password write, and simply keeps no history.
@@ -14971,6 +16560,16 @@ if (typeof credentials.setDirectory === 'function') {
     // knows nothing about them still gets a working password sign-in.
     readTotp: readTotp,
     writeTotp: writeTotp,
+    // What a person's sealed secrets are bound to (2026-12-02), checked where
+    // it is used: without it a secret is sealed bound to nothing but its
+    // data key, as before.
+    entryUuidsOf: entryUuidsOf,
+    // #1955 P4: the HOTP credential, beside the authenticator app's.
+    readHotp: readHotp,
+    writeHotp: writeHotp,
+    // #1955 P5: the YubiKey OTP credential, beside the HOTP one.
+    readYubi: readYubi,
+    writeYubi: writeYubi,
     // The recovery codes (2026-09-10). Checked WHERE THEY ARE USED for the
     // reason the pair above is: an older `common/credentials.ts` that knows
     // nothing about them still gets a working password sign-in, and
@@ -15308,6 +16907,37 @@ if (typeof portal.setDirectory === 'function') {
            'an error; the page says which it is showing.');
 }
 
+// A PERSON OF THE AMBIENT REALM BY THEIR ADDRESS: their username, or ''. The
+// mail channel's forgot-password lookup (#63) and the Web Key Directory's
+// `l` parameter (#1955 P6) both ask it, so it is one named function.
+function personNameByMail(address) {
+  log.debug('Entering personNameByMail().');
+  const wanted = String(address || '').trim().toLowerCase();
+  let found = '';
+  if (wanted && directoryWindow) {
+    // ASKED OF THE STORE'S MAIL INDEX IN A WINDOWED PROCESS (#616): this
+    // is the portal's unauthenticated forgot-password form, and
+    // `allPersons()` paged and copied every person in the realm to
+    // answer it. `peopleByMail()` is the `mail_keys` lookup, in key
+    // order; the first is the answer, as the first in `allPersons()`'
+    // order was.
+    const hits = peopleByMail(wanted);
+    found = hits.length ? hits[0].username || '' : '';
+  } else if (wanted) {
+    allPersons().some(function (entry) {
+      const values = (entry.attributes && entry.attributes.mail) || [];
+      if (values.some(function (v) {
+        return String(v).trim().toLowerCase() === wanted;
+      })) {
+        found = usernameOfEntry(entry) || '';
+      }
+      return !!found;
+    });
+  }
+  log.debug('Leaving personNameByMail(). ' + (found ? 'Found.' : 'None.'));
+  return found;
+}
+
 // ---------------------------------------------------------------------------
 // THE MAIL CHANNEL'S SLOT (#63, 2026-09-22), for the portal's reason and in
 // the portal's shape: `common/mail.ts` is a library loaded long before this
@@ -15355,33 +16985,7 @@ if (typeof mailChannel.setDirectory === 'function') {
       return { dn: stored.dn,
                attributes: Object.assign({}, stored.attributes) };
     },
-    personByMail: function (address) {
-      log.debug('Entering personByMail().');
-      const wanted = String(address || '').trim().toLowerCase();
-      let found = '';
-      if (wanted && directoryWindow) {
-        // ASKED OF THE STORE'S MAIL INDEX IN A WINDOWED PROCESS (#616): this
-        // is the portal's unauthenticated forgot-password form, and
-        // `allPersons()` paged and copied every person in the realm to
-        // answer it. `peopleByMail()` is the `mail_keys` lookup, in key
-        // order; the first is the answer, as the first in `allPersons()`'
-        // order was.
-        const hits = peopleByMail(wanted);
-        found = hits.length ? hits[0].username || '' : '';
-      } else if (wanted) {
-        allPersons().some(function (entry) {
-          const values = (entry.attributes && entry.attributes.mail) || [];
-          if (values.some(function (v) {
-            return String(v).trim().toLowerCase() === wanted;
-          })) {
-            found = usernameOfEntry(entry) || '';
-          }
-          return !!found;
-        });
-      }
-      log.debug('Leaving personByMail(). ' + (found ? 'Found.' : 'None.'));
-      return found;
-    },
+    personByMail: personNameByMail,
     // THE ADDRESS ITSELF (#64): written by an administrator's set-mail, or
     // by a person completing the verification of a NEW address (D5 — the
     // address is not `mail` until its link is clicked). `source` is
@@ -15485,6 +17089,153 @@ if (typeof mailChannel.setDirectory === 'function') {
            'channel has no recipients: every message is refused as having ' +
            'nobody to go to.');
 }
+
+// A PERSON'S OpenPGP KEY, MAIL ENCRYPTION AND S/MIME CERTIFICATE (#1955 P6),
+// the AuthZEN slot's shape: `common/openpgp_keys.ts` reads one person, writes
+// the five attributes it owns — `stsOpenPgpKey`, `stsOpenPgpFingerprint`,
+// `stsOpenPgpKeyInfo`, `stsMailEncryption` and `userSMIMECertificate` (under
+// either spelling) — and asks who holds an address for the Web Key
+// Directory's `l` parameter. It is required by `common/mail.ts` at 8a, long
+// before this module, so it cannot require this one (rule 3e). The S/MIME
+// values are read HERE, by name, under both RFC 4522 spellings, because this
+// is the store and a certificate written by an LDAP client arrives as
+// `userSMIMECertificate;binary`.
+// And since #2009 P2 the CLASSICAL key kept beside a post-quantum one
+// (rcbj's D3): `stsOpenPgpClassicalKey` and `stsOpenPgpClassicalKeyInfo`.
+const OPENPGP_WRITABLE = ['stsopenpgpkey', 'stsopenpgpfingerprint',
+                          'stsopenpgpkeyinfo', 'stsmailencryption',
+                          'stsopenpgpclassicalkey',
+                          'stsopenpgpclassicalkeyinfo',
+                          'usersmimecertificate;binary',
+                          'usersmimecertificate'];
+const openpgpKeys = require('../common/openpgp_keys');
+openpgpKeys.setDirectory({
+  locate: function locate(username) {
+    log.debug('Entering the OpenPGP locate().');
+    const located = locateEntry(String(username || ''));
+    const stored = located.stored;
+    if (!stored || !isPersonEntry(stored) || !usernameOfEntry(stored)) {
+      log.debug('Leaving the OpenPGP locate(). Nobody.');
+      return null;
+    }
+    const smime = [].concat(stored.attributes['usersmimecertificate;binary'] ||
+                            [], stored.attributes.usersmimecertificate || [])
+      .map(String);
+    log.debug('Leaving the OpenPGP locate(). ' + stored.dn);
+    return { dn: stored.dn, username: usernameOfEntry(stored),
+             attributes: attributeSnapshot(stored), smime: smime };
+  },
+  write: function write(dn, name, values) {
+    log.debug('Entering the OpenPGP write(). ' + name);
+    const allowed = OPENPGP_WRITABLE.indexOf(String(name).toLowerCase()) >= 0;
+    log.debug('Leaving the OpenPGP write(). ' + allowed);
+    return allowed && writePersonAttribute(dn, name, values) === true;
+  },
+  personByMail: personNameByMail
+});
+
+// A PERSON'S LIVE SSH USER CERTIFICATES (#2050), the OpenPGP slot's shape:
+// `common/ssh_issued.ts`, the register of what the realm's SSH user CA
+// issued, finds one person by subject off the event loop and replaces the
+// one attribute it owns, `stsSshUserCertificate`, in place. It is built at
+// the composition root's credential libraries and reached by `pki.js`, long
+// before this module, so it cannot require this one (rule 3e; its header
+// argues both ways round). The register is authoritative and the attribute
+// its projection, so this hands over nothing else of the entry.
+const sshIssued = require('../common/ssh_issued');
+sshIssued.setDirectory({
+  locate: async function locate(subject) {
+    log.debug('Entering the SSH certificate locate().');
+    await warmSubjectsAsync([String(subject || '')]);
+    const stored = entryByUuid(String(subject || ''));
+    if (!stored || !isPersonEntry(stored)) {
+      log.debug('Leaving the SSH certificate locate(). Nobody.');
+      return null;
+    }
+    const values = (stored.attributes.stssshusercertificate || [])
+      .map(String);
+    log.debug('Leaving the SSH certificate locate(). ' + stored.dn);
+    return { dn: stored.dn, values: values };
+  },
+  write: function write(dn, values) {
+    log.debug('Entering the SSH certificate write().');
+    const written = writePersonAttribute(dn, 'stsSshUserCertificate',
+                                         values) === true;
+    log.debug('Leaving the SSH certificate write(). ' + written);
+    return written;
+  }
+});
+
+// A PERSON'S HARDWARE, OATH AND YUBIKEY OTP TOKENS (#2051), the SSH
+// certificate slot's shape: `common/token_entries.ts` finds one person by
+// subject or username — synchronously for a request's write, whose person
+// is held by then, or off the event loop for a background job — replaces
+// one of the three attributes it owns in place, and asks who holds one,
+// which only the manual index rebuild does. The entry is the master and the
+// three stores its indexes; the module is built beside the credential
+// libraries, long before this one, so it cannot require this one (rule 3e).
+const TOKEN_ATTRIBUTES = ['stshardwaretoken', 'stsoathtoken',
+                          'stsyubiotptoken'];
+function tokenEntryOf(stored) {
+  log.debug('Entering tokenEntryOf().');
+  if (!stored || !isPersonEntry(stored)) {
+    log.debug('Leaving tokenEntryOf(). Nobody.');
+    return null;
+  }
+  const values = {};
+  TOKEN_ATTRIBUTES.forEach(function (name) {
+    values[name] = (stored.attributes[name] || []).map(String);
+  });
+  log.debug('Leaving tokenEntryOf(). ' + stored.dn);
+  return { dn: stored.dn, username: usernameOfEntry(stored), values: values };
+}
+const tokenEntries = require('../common/token_entries');
+tokenEntries.setDirectory({
+  locate: function locate(who) {
+    log.debug('Entering the token entries locate().');
+    const key = String(who || '');
+    const stored = /^urn:uuid:/i.test(key) ? entryByUuid(key)
+      : locateEntry(key).stored;
+    log.debug('Leaving the token entries locate().');
+    return tokenEntryOf(stored);
+  },
+  locateAsync: async function locateAsync(who) {
+    log.debug('Entering the token entries locateAsync().');
+    const key = String(who || '');
+    if (/^urn:uuid:/i.test(key)) {
+      await warmSubjectsAsync([key]);
+    } else {
+      await warmNamesAsync([key]);
+    }
+    const stored = /^urn:uuid:/i.test(key) ? entryByUuid(key)
+      : locateEntry(key).stored;
+    log.debug('Leaving the token entries locateAsync().');
+    return tokenEntryOf(stored);
+  },
+  write: function write(dn, attribute, values) {
+    log.debug('Entering the token entries write(). ' + attribute);
+    const allowed = TOKEN_ATTRIBUTES.indexOf(String(attribute)
+      .toLowerCase()) >= 0;
+    const written = allowed &&
+      writePersonAttribute(dn, attribute, values) === true;
+    log.debug('Leaving the token entries write(). ' + written);
+    return written;
+  },
+  holdersAsync: async function tokenHoldersAsync(attribute) {
+    log.debug('Entering the token entries holdersAsync().');
+    const name = String(attribute || '').toLowerCase();
+    if (TOKEN_ATTRIBUTES.indexOf(name) < 0) {
+      log.debug('Leaving the token entries holdersAsync(). Not ours.');
+      return [];
+    }
+    const rows = await holdersAsync('person', name, [name]);
+    log.debug('Leaving the token entries holdersAsync(). ' + rows.length);
+    return rows.map(function (row) {
+      return { username: row.id, dn: row.dn,
+               values: (row.attributes[name] || []).map(String) };
+    });
+  }
+});
 
 // ---------------------------------------------------------------------------
 // THE PERSON-ASSERTION SLOT (2026-09-11), and it is the one that lets somebody
@@ -15630,7 +17381,7 @@ if (typeof personAssertions.setDirectory === 'function') {
         // half is gone when the register says so.
         stored.attributes[attribute] = values;
       }
-      touchDirectory();
+      touchDirectory(stored.dn);
       log.debug('Leaving write(). ' +
                 (values.length ? 'Written to ' : 'Removed from ') +
                 stored.dn + '.');
@@ -16270,6 +18021,13 @@ function censusOfEntry(stored) {
     webauthn: (a.stswebauthncredential || []).slice(0),
     totp: (a.ststotpcredential || [])[0]
       ? String(a.ststotpcredential[0]) : '',
+    // #1955 P4: read off an entry already in hand; no holder question asks
+    // it (that would be an index expression, so a schema version).
+    hotp: (a.stshotpcredential || [])[0]
+      ? String(a.stshotpcredential[0]) : '',
+    // #1955 P5: read off the entry already in hand. Not an index expression.
+    yubi: (a.stsyubiotpcredential || [])[0]
+      ? String(a.stsyubiotpcredential[0]) : '',
     // The mail channel's `personEntry()` reads only an entry with a name
     // (`usernameOfEntry()`), so the census hands the four over on the same
     // condition — otherwise an entry that channel refuses would be counted
@@ -16329,7 +18087,7 @@ function censusOfEntry(stored) {
 // memory, where there is no other process to lag behind), and the page draws
 // both.
 // ---------------------------------------------------------------------------
-const CREDENTIAL_TALLIES_KEPT_MS = 10000;
+const CREDENTIAL_TALLIES_KEPT_MS = LdapProperties.CREDENTIAL_TALLIES_KEPT_MS;
 const credentialTalliesMemo = realms.keyed(function () {
   return { version: -1, at: 0, spec: '', value: null };
 });
@@ -16795,12 +18553,16 @@ if (typeof certEnrollment.setDirectory === 'function') {
       const list = (values || []).map(function (one) {
         return String(one);
       });
+      const before = kind === 'person' ? attributeSnapshot(stored) : null;
       if (!list.length) {
         delete stored.attributes[attribute];
       } else {
         stored.attributes[attribute] = list;
       }
       touchDirectory(stored.dn);
+      if (before) {
+        tellCredentialWatchers(stored, before, 'certificate enrollment');
+      }
       log.debug('Leaving write(). ' + list.length + ' value(s) on ' +
                 stored.dn + '.');
       return true;
@@ -16841,6 +18603,12 @@ if (typeof certEnrollment.setDirectory === 'function') {
     // same reason this one did (a require from there to here drags every
     // `/admin/ldap/*` route forward) and add nothing but an indirection.
     certificateHolders: certificateHolders,
+    // THE PEOPLE A PIV CARD UUID NAMES (#1955 P2, D8), on this slot for
+    // `certificateHolders`' reason (see `pivCardHolders()`).
+    pivCardHolders: pivCardHolders,
+    // THE PEOPLE A CERTIFICATE SIGN-IN BINDING NAMES (#2012), on this slot
+    // for the same reason (see `certificateBindingHolders()`).
+    certificateBindingHolders: certificateBindingHolders,
     // `holders()` WITH THE VALUES, in the same walk and the same order
     // (#352, 2026-09-29): `[{ id, values }]`. The enrollment listings asked
     // `holders()` for the ids and then `read()` for each — a second lookup
@@ -17024,7 +18792,15 @@ if (typeof krb5PersonKeys.setDirectory === 'function') {
                // A DISABLED ACCOUNT (2026-09-17) is refused an AS-REQ —
                // `krb5_person_keys.ts` answers `disabled` and the KDC
                // KDC_ERR_CLIENT_REVOKED (18).
-               disabled: !!firstValue(stored, 'pwdaccountlockedtime') };
+               disabled: !!firstValue(stored, 'pwdaccountlockedtime'),
+               // The entry's entryUUID and its aliases (2026-11-16): the
+               // KDC binds a person's RID to the entry, so a namesake gets
+               // a SID of its own (`krb5_principals.js`).
+               entryUuids: [entryUuidOf(stored)]
+                 .concat(entryUuidAliasesOf(stored))
+                 .filter(function (one) {
+                   return !!one;
+                 }) };
     },
     writePerson: function (username, keysValue, infoValue) {
       log.debug('Entering writePerson(). username=' + username);
@@ -17045,6 +18821,40 @@ if (typeof krb5PersonKeys.setDirectory === 'function') {
       log.debug('Leaving writePerson(). ' + located.stored.dn);
       return true;
     },
+    // #2503: the store decides a compare this process made (the keys'
+    // "is it still the password I derived from"). Checked where it is used.
+    guardWrite: guardDirectoryWrite,
+    // WHO HOLDS A NAME (#2705): the people an NT-ENTERPRISE Kerberos name
+    // could be, by `userPrincipalName` or `mail` —
+    // `certificateBindingHolders()`, the lookup a certificate's UPN and
+    // address are matched by, so the KDC and the certificate sign-in agree
+    // on who a name is. A UPN is not asked until the index backfill has
+    // given every entry its `upn:` key (`common/certificate_binding.ts`'s
+    // reason: a duplicate an old entry hides would make a name look
+    // unique), and null says so.
+    peopleNamed: function (kind, value) {
+      log.debug('Entering peopleNamed(). ' + kind);
+      if (kind !== 'upn' && kind !== 'mail') {
+        log.debug('Leaving peopleNamed(). Not a kind asked here.');
+        return [];
+      }
+      if (kind === 'upn' &&
+          require('../persistence/granting_index_backfill')
+            .keysComplete() !== true) {
+        log.info('ldap: a userPrincipalName is not asked until the ' +
+                 'directory index backfill has finished.');
+        log.debug('Leaving peopleNamed(). The UPN index is not complete.');
+        return null;
+      }
+      const out = certificateBindingHolders(kind, value)
+        .filter(function (holder) {
+          return holder.kind === 'person';
+        }).map(function (holder) {
+          return String(holder.id);
+        });
+      log.debug('Leaving peopleNamed(). ' + out.length);
+      return out;
+    },
     personKeyInfos: function () {
       log.debug('Entering personKeyInfos().');
       const out = [];
@@ -17055,9 +18865,12 @@ if (typeof krb5PersonKeys.setDirectory === 'function') {
       eachHolderOfAny(['stskrb5keyinfo', 'stskrb5keys'], function (stored) {
         if ((stored.attributes.stskrb5keyinfo ||
              stored.attributes.stskrb5keys) && isPersonEntry(stored)) {
+          // `hasKeys` (#2606): a clear leaves a tombstone info and no keys,
+          // which the register leaves off its list.
           out.push({ username: usernameOfEntry(stored) || stored.dn,
                      info: firstValue(stored, 'stskrb5keyinfo'),
-                     passwordHash: firstValue(stored, 'userpassword') });
+                     passwordHash: firstValue(stored, 'userpassword'),
+                     hasKeys: !!firstValue(stored, 'stskrb5keys') });
         }
       });
       log.debug('Leaving personKeyInfos(). ' + out.length + ' person(s).');
@@ -17473,6 +19286,50 @@ function writePersonAttribute(dn, name, values) {
     log.debug('Leaving writePersonAttribute(). Refused an operator code.');
     return refused;
   }
+  // A PIV CARD UUID (#1955 P2), for putEntry()'s reason: this writer does
+  // not go through it.
+  if (key === 'stspivcarduuid' && kept.length) {
+    const held = { stspivcarduuid: kept };
+    const cardRefusal = pivCardUuidRefusal(dn, held);
+    if (cardRefusal) {
+      log.warn(errorCodes.tag(cardRefusal.code) + 'ldap: refused to write ' +
+               'stsPivCardUuid on ' + dn + ': ' + cardRefusal.why);
+      log.debug('Leaving writePersonAttribute(). Refused a card UUID.');
+      return coded(cardRefusal.code, { ok: false, reason: 'piv-card-uuid',
+                                       dn: String(dn), attributes: {},
+                                       errors: [cardRefusal.why] });
+    }
+    kept.splice(0, kept.length, ...held.stspivcarduuid);
+  }
+  // A CERTIFICATE SIGN-IN BINDING (#2012), for the card UUID's reason.
+  if (key === 'stscertificatebinding' && kept.length) {
+    const held = { stscertificatebinding: kept };
+    const bindingRefusal = certificateBindingRefusal(dn, held);
+    if (bindingRefusal) {
+      log.warn(errorCodes.tag(bindingRefusal.code) + 'ldap: refused to ' +
+               'write stsCertificateBinding on ' + dn + ': ' +
+               bindingRefusal.why);
+      log.debug('Leaving writePersonAttribute(). Refused a certificate ' +
+                'binding.');
+      return coded(bindingRefusal.code, { ok: false,
+                                          reason: 'certificate-binding',
+                                          dn: String(dn), attributes: {},
+                                          errors: [bindingRefusal.why] });
+    }
+    kept.splice(0, kept.length, ...held.stscertificatebinding);
+  }
+  // A PROTECTED FIELD (#2971): this writer does not go through putEntry()
+  // either, so the question is asked here, of the one attribute it writes.
+  const after = {};
+  after[key] = kept;
+  const beforeOne = {};
+  beforeOne[key] = stored.attributes[key] || [];
+  const protectedRefusal = ProtectedFields.refusal(String(stored.dn),
+                                                   beforeOne, after);
+  if (protectedRefusal) {
+    log.debug('Leaving writePersonAttribute(). Refused a protected field.');
+    return protectedFieldRefusal(stored.dn, protectedRefusal);
+  }
   if (kept.length) {
     stored.attributes[key] = kept;
   } else {
@@ -17486,6 +19343,127 @@ function writePersonAttribute(dn, name, values) {
   noteAccountChange('updated', stored.dn, before, attributeSnapshot(stored));
   log.debug('Leaving writePersonAttribute(). ' + kept.length + ' value(s).');
   return true;
+}
+
+// Statuses setRegistrationFacts will store. Anything else is refused here
+// and is not STS-SREG-0028, which is the admin approve/reject door.
+const REGISTRATION_STATUSES = {
+  'pending': true,
+  'pending-verification': true,
+  'pending-approval': true,
+  'inactive': true,
+  'active': true,
+  'rejected': true
+};
+
+// ---------------------------------------------------------------------------
+// THE REGISTRATION FACTS ON A PERSON (#1395).
+//
+// The only writer of stsRegistrationStatus, stsRegistrationApprovedAt,
+// stsRegistrationConsent and stsDeletionRequestedAt. It also stamps
+// stsMailVerified when a provider already proved the address, because that
+// write is part of the same ceremony and must not notify the mail watcher:
+// EntryObserver.entryChanged from here would recurse if the watcher called
+// back. Callers record their own codes. A missing person, or a status
+// outside the enum, is { ok: false } and nothing is written.
+// ---------------------------------------------------------------------------
+/**
+ * Writes registration facts onto an existing person.
+ *
+ * @param username - the person's username
+ * @param facts - status, approvedAt, consent lines to append,
+ *   deletionRequestedAt, mailVerified, clearDeletionRequested, and
+ *   expectStatus (the status or statuses the caller read)
+ * @returns `{ ok: true, cleared }`, or `{ ok: false }` when nothing was
+ *   written (`changed: true` when expectStatus no longer held)
+ */
+function setRegistrationFacts(username, facts) {
+  log.debug('Entering setRegistrationFacts().');
+  const given = facts || {};
+  const stored = existingUserEntry(username);
+  if (!stored || !isPersonEntry(stored)) {
+    log.debug('Leaving setRegistrationFacts(). Not a person.');
+    return { ok: false };
+  }
+  if (given.status !== undefined && given.status !== null &&
+      REGISTRATION_STATUSES[String(given.status)] !== true) {
+    log.debug('Leaving setRegistrationFacts(). Status is not in the enum.');
+    return { ok: false };
+  }
+  // COMPARE AND SET (#1395's review, blocker 6): `expectStatus` names the
+  // status (or statuses) the caller read, and nothing is written when the
+  // entry holds another one now. In this process nothing yields between
+  // this read and the write below; across nodes the caller holds
+  // common/registration_lock.ts's claim and caught up first.
+  if (given.expectStatus !== undefined) {
+    const statuses = stored.attributes.stsregistrationstatus || [];
+    const held = String(statuses[0] || '');
+    const allowed = (Array.isArray(given.expectStatus)
+      ? given.expectStatus : [given.expectStatus]).map(String);
+    if (allowed.indexOf(held) < 0) {
+      log.debug('Leaving setRegistrationFacts(). The status changed.');
+      return { ok: false, changed: true, status: held };
+    }
+  }
+  const attrs = stored.attributes;
+  // A DELETION REQUEST CANCELLED (#1395's review, blocker 7): an account
+  // enabled again keeps nothing that would have the retention job delete
+  // it. Asked alone, an entry with no request is left untouched.
+  const clearing = given.clearDeletionRequested === true &&
+    Array.isArray(attrs.stsdeletionrequestedat) &&
+    attrs.stsdeletionrequestedat.length > 0;
+  const writes = clearing || (given.status !== undefined &&
+    given.status !== null) || !!given.approvedAt ||
+    !!given.deletionRequestedAt || !!given.mailVerified ||
+    (Array.isArray(given.consent) && given.consent.length > 0);
+  if (!writes) {
+    log.debug('Leaving setRegistrationFacts(). Nothing to write.');
+    return { ok: true, cleared: false };
+  }
+  const before = attributeSnapshot(stored);
+  if (clearing) {
+    delete attrs.stsdeletionrequestedat;
+  }
+  if (given.status !== undefined && given.status !== null) {
+    attrs.stsregistrationstatus = [String(given.status)];
+  }
+  if (given.approvedAt) {
+    attrs.stsregistrationapprovedat = [String(given.approvedAt)];
+  }
+  if (given.deletionRequestedAt) {
+    attrs.stsdeletionrequestedat = [String(given.deletionRequestedAt)];
+  }
+  if (given.mailVerified) {
+    attrs.stsmailverified = [String(given.mailVerified)];
+  }
+  const lines = Array.isArray(given.consent) ? given.consent : [];
+  if (lines.length) {
+    const held = attrs.stsregistrationconsent ?
+      attrs.stsregistrationconsent.slice() : [];
+    lines.forEach(function (line) {
+      if (line) {
+        held.push(String(line));
+      }
+    });
+    attrs.stsregistrationconsent = held;
+  }
+  stored.modifiedAt = generalizedTime();
+  attrs.modifytimestamp = [stored.modifiedAt];
+  touchDirectory(stored.dn);
+  // A provider-proved address is written here with the status the ceremony
+  // already chose. The mail watcher must not see that address as newly
+  // verified, or it would advance the status a second time.
+  // The snapshot is a plain map. Naming one attribute on the copy is
+  // what keeps the mail watcher from seeing a proved address as new.
+  /** @type {Record<string, string[]>} */
+  const toldBefore = Object.assign({}, before);
+  if (given.mailVerified) {
+    toldBefore.stsmailverified = [String(given.mailVerified)];
+  }
+  noteAccountChange('updated', stored.dn, toldBefore,
+                    attributeSnapshot(stored));
+  log.debug('Leaving setRegistrationFacts().');
+  return { ok: true, cleared: clearing };
 }
 
 // ---------------------------------------------------------------------------
@@ -17598,14 +19576,6 @@ function rosterViewFor(realm) {
     allPersons: inRealm(allPersons),
     // DNs only (#352), for the candidates list: no entry is copied.
     personDns: inRealm(personDns),
-    // THE OTHER DIRECTION OF MEMBERSHIP. `readGroupEntry()` answers what the
-    // GROUP lists; this answers who CLAIMS the group through their own
-    // `memberOf` while the group does not list them back. `groupsOfUser()`
-    // already honours both directions, so somebody added that way really holds
-    // the role — and without this the roster page would have shown a console
-    // they could use and a list they were not on, which is the one thing a
-    // permissions page must never do.
-    claimedMembersOf: inRealm(claimedMembersOf),
     // THE BOOTSTRAP ADMINISTRATOR (2026-09-13): its entry made if absent, and
     // its flags read and written — see readPersonFlags(). Optional members,
     // checked where they are used, so an older admin_rbac.js still installs.
@@ -17711,7 +19681,7 @@ const SASL_MECHANISMS = ['EXTERNAL'];
 // about once in sixty probes under a full run's load (memory and
 // single-node modes, run 21), and 5 of 8 loaded runs of it by hand; with the
 // delay, none of 18. The fork's fifth change; asked of each server below.
-const ERROR_CLOSE_MS = 2000;
+const ERROR_CLOSE_MS = LdapProperties.ERROR_CLOSE_MS;
 
 // ---------------------------------------------------------------------------
 // `saslMechanisms` and `bindDnFromHandler` (#1047): SASL EXTERNAL reaches
@@ -17780,12 +19750,15 @@ function rekeyLdaps(why) {
   try {
     const current = tlsServer.serverCertificate();
     Object.assign(serverCertificate, current);
+    // EVERY listener certificate, as the main port presents them (#2220):
+    // `clientTruststoreOptions()` answers parallel `key` and `cert` arrays,
+    // one bundle per `tls.certificateAlgorithms` entry, and OpenSSL picks
+    // the one the client's signature algorithms allow.
+    const context = tlsServer.clientTruststoreOptions(ldapsPolicy());
     secureServer.server.setSecureContext(Object.assign({
-      // The leaf, its chain and the Root (#1064), as every listener presents
-      // them — tls_server.js's presentedBundlePem().
-      cert: tlsServer.presentedBundlePem(current),
-      key: current.privateKeyPem,
-      ca: tlsServer.clientTruststoreOptions(ldapsPolicy()).ca
+      cert: context.cert,
+      key: context.key,
+      ca: context.ca
     }, tlsProtocolOptions()));
   } catch (e) {
     // The listener still has the context it had, so this is a certificate
@@ -17842,10 +19815,24 @@ if (serverCertificate && serverCertificate.certPem &&
     ca: tlsServer.clientTruststoreOptions(ldapsPolicy()).ca
   }, tlsProtocolOptions(),
   tlsServer.clientAuthOptions(ldapsPolicy().clientAuth)));
+  // ---------------------------------------------------------------------
+  // EVERY CERTIFICATE ON 636, NOT THE FIRST (#2220). The constructor above
+  // takes ONE certificate, because the ldapjs fork refuses anything but a
+  // string or a Buffer for `certificate` (lib/server.js) and this repository
+  // changes the fork only in the fork. So the context is replaced at once
+  // with the main port's: `clientTruststoreOptions()` answers PARALLEL
+  // `key` and `cert` arrays, one per `tls.certificateAlgorithms` entry, and
+  // OpenSSL serves the one that matches the signature algorithms the client
+  // offered — RSA to an ordinary client, ML-DSA to a post-quantum one, on
+  // the same port. Until #2220 the callback below answered the first
+  // certificate alone, so `applyAnchors()` put RSA back on every truststore
+  // change. It answers both arrays now; with one certificate configured
+  // that is the same single bundle it always was.
+  // ---------------------------------------------------------------------
   tlsServer.trustClientCertificatesOn(secureServer.server,
     'LDAPS (' + LDAPS_PORT + ')', function () {
-      return { key: serverCertificate.privateKeyPem,
-               cert: tlsServer.presentedBundlePem(serverCertificate) };
+      const context = tlsServer.clientTruststoreOptions(ldapsPolicy());
+      return { key: context.key, cert: context.cert };
     }, { kind: 'ldaps' });
   // Under paranoid PKI mode LDAPS holds a client certificate as the main port
   // does, with revocation, and the stream waits for the verdict (#1360).
@@ -17854,6 +19841,15 @@ if (serverCertificate && serverCertificate.certPem &&
   // A ticket another node issued resumes here too, in an active-active
   // cluster (tls/session_tickets.ts); outside one this changes nothing.
   sessionTickets.track(secureServer.server, 'LDAPS (' + LDAPS_PORT + ')');
+  // The key exchange each handshake negotiated, counted per group (#2220,
+  // tls/key_exchange.ts), as on the main port.
+  require('../tls/key_exchange').install(secureServer.server, 'ldaps',
+                                         'LDAPS (' + LDAPS_PORT + ')');
+  // Its certificate's OCSP status stapled, as on the main port (#2254,
+  // tls/ocsp_stapling.ts): 636 presents the main port's certificates, so
+  // the two share one staple.
+  require('../tls/ocsp_stapling').install(secureServer.server, 'ldaps',
+                                          'LDAPS (' + LDAPS_PORT + ')');
 } else {
   tlsListenError = 'there was no server certificate at startup';
   log.warn(errorCodes.tag('STS-LDAP-0029') +
@@ -18208,6 +20204,85 @@ function peerAddressOf(req) {
   return String((req && req.connection && req.connection.remoteAddress) || '');
 }
 
+// ---------------------------------------------------------------------------
+// AN OPERATION IS ANSWERED AFTER THIS NODE HAS APPLIED WHAT THE OTHERS
+// COMMITTED BEFORE IT ARRIVED (2026-11-18, GitHub run #510, cluster mode).
+//
+// `tests/protocol/sts_second_factor_doors.js` required a second factor of
+// Alice through `/admin-api` — answered on node A at 03:17:50.496, after its
+// commit — and its next step, an LDAPS simple bind with her password alone,
+// was balanced to node B at 50.522 and ACCEPTED (`ldap 0`): B's copy of her
+// entry did not carry `stsMfaRequired` yet. The same second-factor rule held
+// on every HTTP door in the same run, because `app.js` puts each HTTP
+// request behind `cluster_barrier.js`'s rule 1 and nothing put an LDAP
+// operation behind it — a socket is not an HTTP request (root `CLAUDE.md`,
+// *One front process, and what a socket cannot share*). SPIFFE's gRPC
+// listener had the same gap and closed it the same way
+// (`spiffe/spiffe_grpc.ts`, `fromCaller()`).
+//
+// Every operation but unbind waits, wherever the barrier is active
+// (active-active), for a change-log pull that STARTED after it arrived:
+// `clusterBarrier.catchUp()`, the one the HTTP side shares among every
+// request that arrived before it began. A bind decides on a password, a
+// disabled account, a second-factor requirement, an app password; a search
+// answers what was just written; a write checks a parent and a name — each
+// is a decision another node's commit can change. Outside active-active it
+// runs in the same tick, as before, and nothing is pulled.
+//
+// **A HANDLER THAT THROWS AFTER THE WAIT CAN NO LONGER REACH THE SOCKET'S
+// OWN HANDLING**, so it is answered here, exactly once: `unavailable` (52)
+// for a directory this process could not read — `performOperation()`'s
+// reading of the same three codes — and `operationsError` (1) under
+// STS-LDAP-0223 for anything else, rather than an operation left open.
+// ---------------------------------------------------------------------------
+const UNREADABLE_DIRECTORY_CODES = ['STS-LDAP-0130', 'STS-LDAP-0131',
+                                    'STS-LDAP-0175'];
+function afterClusterCatchUp(operation, handler) {
+  log.debug("Entering afterClusterCatchUp(). " + operation);
+  log.debug("Leaving afterClusterCatchUp().");
+  return function caughtUpFirst(req, res, next) {
+    log.debug("Entering caughtUpFirst(). " + operation);
+    if (!clusterBarrier.isActive()) {
+      log.debug("Leaving caughtUpFirst(). Not active-active.");
+      return handler(req, res, next);
+    }
+    req.stsAsyncOperation = true;
+    let answered = false;
+    const answerOnce = function (err) {
+      log.debug("Entering answerOnce().");
+      answered = true;
+      log.debug("Leaving answerOnce().");
+      return next(err);
+    };
+    clusterBarrier.catchUp('an LDAP ' + operation)
+      .then(function () {
+        return handler(req, res, answerOnce);
+      })
+      .catch(function (e) {
+        log.debug("Caught in caughtUpFirst(): " + ((e && e.message) || e));
+        if (answered) {
+          log.error(errorCodes.tag('STS-LDAP-0223') + 'ldap: the ' +
+                    operation + ' handler threw after it had answered: ' +
+                    ((e && e.stack) || e));
+          return undefined;
+        }
+        const code = errorCodes.codeOf(e);
+        if (UNREADABLE_DIRECTORY_CODES.indexOf(code) >= 0) {
+          // error-code: none — `code` is the thrown one, one of the three
+          return answerOnce(coded(code, new ldap.UnavailableError(
+            'the directory could not be read')));
+        }
+        log.error(errorCodes.tag('STS-LDAP-0223') + 'ldap: the ' + operation +
+                  ' handler threw after the cluster read barrier: ' +
+                  ((e && e.stack) || e));
+        return answerOnce(coded('STS-LDAP-0223', new ldap.OperationsError(
+          'the ' + operation + ' could not be completed')));
+      });
+    log.debug("Leaving caughtUpFirst(). Catching up first.");
+    return undefined;
+  };
+}
+
 const server = {};
 OPERATIONS.forEach(function (operation) {
   server[operation] = function () {
@@ -18218,9 +20293,18 @@ OPERATIONS.forEach(function (operation) {
     // unbind has no result to hold. cluster/cluster_barrier.js argues it.
     if (operation !== 'unbind') {
       args[args.length - 1] = clusterBarrier.answerAfterCommit(
-        operation, args[args.length - 1], function (message) {
-          // Logged by the barrier as STS-STORE-0067 before this is sent.
-          return new ldap.UnavailableError(message);
+        operation, args[args.length - 1], function (message, lost, code) {
+          // Logged by the barrier before this is sent: a commit that
+          // failed is unavailable (52, STS-STORE-0067), which a client
+          // retries; a value the store dropped (#1590's smaller option)
+          // is unwillingToPerform (53, STS-STORE-0183), which it does not.
+          // An operation rolled back with another one it wrote on top of
+          // is unavailable too, under the barrier's code for why (#1590).
+          return lost
+            ? coded('STS-STORE-0183',
+                    new ldap.UnwillingToPerformError(message))
+            : coded(code || 'STS-STORE-0067',
+                    new ldap.UnavailableError(message));
         });
     }
     if (REALMLESS_OPERATIONS.indexOf(operation) < 0) {
@@ -18228,6 +20312,17 @@ OPERATIONS.forEach(function (operation) {
       // handler) — and only it is wrapped, so a route registered with
       // middleware would keep its shape.
       args[args.length - 1] = inRealmOfRequest(args[args.length - 1]);
+    }
+    // AND CAUGHT UP WITH THE OTHER NODES FIRST (2026-11-18, run #510):
+    // `cluster_barrier.js`'s rule 1, which `app.js` gives every HTTP request
+    // and nothing gave an LDAP operation. OUTSIDE the realm wrapper, so a
+    // realm another node created a moment ago is known when the DN is
+    // placed; INSIDE what `LOCAL_HANDLERS` holds, so it runs in whichever
+    // process runs the operation — a worker's copy is the one that answers
+    // a dispatched bind. See `afterClusterCatchUp()`.
+    if (operation !== 'unbind') {
+      args[args.length - 1] = afterClusterCatchUp(operation,
+                                                  args[args.length - 1]);
     }
     // ---------------------------------------------------------------------
     // AND THE SECOND WRAPPER: THE REQUEST-WORKER POOL (2026-09-12).
@@ -18438,9 +20533,83 @@ servers.forEach(function (one) {
   ['connection', 'secureConnection'].forEach(function (event) {
     one.server.on(event, function (socket) {
       holdSocket(socket);
+      // THE MESSAGE SIZE GUARD (#2220), on the socket ldapjs reads: the
+      // plain one, or the TLS one once its handshake is done (the raw socket
+      // under a TLS server carries no parser, and is skipped). ldapjs's
+      // connection handler ran first — it was registered when the server
+      // was built — so its `data` listener is the one put behind the guard.
+      if (socket.parser) {
+        guardMessages(socket);
+      }
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// THE LARGEST MESSAGE A CLIENT MAY SEND (#2220): `ldap_message_guard.ts`
+// argues it. The limits are read at each message's header, from the
+// default realm — the listeners are the process's, and a socket has no realm
+// until a bind names one — so a change applies to the next message.
+// ---------------------------------------------------------------------------
+// When a refusal was last logged, and how many have gone unlogged since, so
+// a flood of oversized messages is one line a minute rather than one each.
+let messageRefusalLoggedAt = 0;
+let messageRefusalsUnlogged = 0;
+
+/**
+ * Puts the message size guard between a connection and ldapjs's parser.
+ *
+ * @param socket - the connection, after ldapjs's connection handler ran
+ */
+function guardMessages(socket) {
+  log.debug("Entering guardMessages().");
+  // No Entering/Leaving pair in `limits` or `isBound`: the guard asks them
+  // at every message's header, and a pair per message would drown the log
+  // (the hot-path exception). `refused` runs once per closed connection.
+  LdapMessageGuard.install(socket, {
+    log: log,
+    limits: function () {
+      return {
+        bound: Number(config.value('ldap.maxMessageBytes')),
+        unbound: Number(config.value('ldap.maxMessageBytesBeforeBind'))
+      };
+    },
+    isBound: function (one) {
+      const dn = one.ldap && one.ldap.bindDN ? String(one.ldap.bindDN) : '';
+      return !!dn && dn.toLowerCase() !== 'cn=anonymous';
+    },
+    refused: function (one, refusal) {
+      log.debug("Entering refused().");
+      // Before the guard's destroy(), whose `close` writes the row (#2603).
+      noteConnectionEnding(one, 'message-too-large');
+      const now = Date.now();
+      if (now - messageRefusalLoggedAt < 60000) {
+        messageRefusalsUnlogged += 1;
+        log.debug("Leaving refused(). Counted, not logged.");
+        return;
+      }
+      const peer = (one.ldap && one.ldap.id) ||
+        ((one.remoteAddress || '?') + ':' + (one.remotePort || '?'));
+      log.warn(errorCodes.tag('STS-LDAP-0227') + 'ldap: closed the ' +
+               'connection from ' + peer + ': ' +
+               (refusal.reason === 'indefinite'
+                 ? 'a message used BER\'s indefinite length, which LDAP ' +
+                   'does not allow'
+                 : 'a message declared ' + refusal.declared + ' bytes, ' +
+                   'over the ' + refusal.limit + ' allowed ' +
+                   (refusal.bound ? '(ldap.maxMessageBytes)'
+                     : 'before a bind (ldap.maxMessageBytesBeforeBind)')) +
+               '. None of it was read.' +
+               (messageRefusalsUnlogged
+                 ? ' ' + messageRefusalsUnlogged + ' more connection(s) ' +
+                   'were closed for this in the last minute.' : ''));
+      messageRefusalLoggedAt = now;
+      messageRefusalsUnlogged = 0;
+      log.debug("Leaving refused().");
+    }
+  });
+  log.debug("Leaving guardMessages().");
+}
 
 // A socket this process now holds, until it closes. A function of its own so
 // that `tests/cluster_signout_signals.js` can hand it a socket without a
@@ -18454,11 +20623,222 @@ function holdSocket(socket) {
   log.debug("Entering holdSocket().");
   liveConnections.add(socket);
   publishConnectionsSoon();
-  socket.on('close', function () {
+  // A CONNECTION ERROR IS NOTED FOR THE END ROW (#2603): ldapjs destroys a
+  // socket that errs with no error of its own, so `close`'s `hadError` is
+  // false for a TLS failure it handled, and only this listener knows. It
+  // changes nothing else — ldapjs's own `error` listener is already there,
+  // so no error becomes unhandled or handled because of this one.
+  socket.on('error', function (err) {
+    noteConnectionEnding(socket, 'error', (err && err.message) || err);
+  });
+  socket.on('close', function (hadError) {
     liveConnections.delete(socket);
     publishConnectionsSoon();
+    recordConnectionEnd(socket, socket.stsEndReason ||
+      (hadError ? 'error' : 'client-closed'));
   });
   log.debug("Leaving holdSocket().");
+}
+
+// ---------------------------------------------------------------------------
+// THE END OF A BOUND CONNECTION IS AUDITED (#2603, rcbj 2026-12-10).
+//
+// A bound connection IS the LDAP session (RFC 4511 section 4.2; *The
+// connection IS the session* in ldap/CLAUDE.md). Its start has had a
+// `directory.bind` row since the beginning and its end had none: an
+// Unbind, a client that dropped the connection, a sign-out that destroyed
+// it — nothing was recorded, where a browser session's end is
+// `session.end`. Two actions, in the protocol's own vocabulary, as
+// `directory.bind` is:
+//
+//   * `directory.unbind` — the client sent an UnbindRequest (section 4.3),
+//     the one orderly end the protocol has.
+//   * `directory.disconnect` — the connection ended WITHOUT one, and
+//     `detail.reason` says how: `client-closed` (the client closed or
+//     reset it), `sign-out` (this service destroyed it in
+//     `dropConnectionsFor()`: `/logout`, a worker's header, another node's
+//     instruction), `message-too-large` (the message size guard,
+//     `STS-LDAP-0227`, the row `refused` and coded), or `error` (a
+//     connection or TLS error). One action with a reason rather than four,
+//     because the question a reader filters on is "did the client say
+//     goodbye", and `session.end` keeps its reason in the detail too.
+//
+// ONLY A CONNECTION BOUND AS SOMEBODY IS RECORDED. An anonymous or never-
+// bound connection is nobody's session — /logout lists only connections
+// with a key, and `localBoundConnections()` reports `cn=anonymous` as no
+// bind — and on a directory that a load balancer's health check opens and
+// drops every few seconds, a row for each would bury the rows that mean
+// something. A connection whose last bind was anonymous (a re-bind to
+// nobody) ends as nobody's for the same reason; that re-bind has its own
+// `directory.bind` row, which is where the earlier session ended.
+//
+// THE IDENTITY IS THE ONE BOUND AT THE END. `socket.ldap.bindDN` is read at
+// that moment and never copied at the bind (the rule above
+// `liveConnections`): a connection bound as A and then as B ends as B's,
+// and B's own bind row says when it became B's. The mechanism is the one
+// the LAST successful bind stamped (`stampBound()`), for the same reason.
+//
+// EXACTLY ONE ROW PER CONNECTION. An Unbind is followed by the socket's
+// `close`, and both reach here; the first writes the row and marks the
+// SOCKET (`stsEndRecorded`), and the second finds the mark. ldapjs resets
+// the bound DN to `cn=anonymous` after an Unbind as well, so the close
+// would find nobody anyway — the mark is what keeps the rule from resting
+// on that. No shared state: every fact read or written is the socket's
+// own, and node runs a socket's events one at a time, so two connections
+// ending together cannot see each other's marks.
+//
+// WRITTEN IN THE PROCESS THAT HOLDS THE SOCKET, ALWAYS. Neither an Unbind
+// nor a `close` is dispatched to a request worker (*Four things
+// deliberately do not cross*), so with `workers.dispatch` naming `ldap`
+// the row is still the front process's, which writes the audit store like
+// any other process. What a worker decides about a bind reaches the socket
+// through `applyOperationResult()`, the mechanism with it.
+//
+// IN THE REALM OF THE BOUND ENTRY (`inRealmOf()`), the realm whose
+// `directory.bind` row this one closes: a socket carries no realm, and the
+// DN names one, as it does for every handler here.
+//
+// NOT RECORDED: a process that exits. A shutdown ends the process without
+// closing its sockets one by one, no `close` runs, and the audit ring could
+// not be written down after the store closes anyway. Nor the number of
+// operations a connection ran: nothing counts them today, and a counter on
+// every operation is a cost on the hot path this row does not justify.
+//
+// Per connection, not per message, so the Entering and Leaving lines stay.
+// ---------------------------------------------------------------------------
+const CONNECTION_END_SENTENCES = {
+  'client-closed': 'was closed by the client without an Unbind',
+  'sign-out': 'was closed by this service on a sign-out',
+  'message-too-large': 'was closed by this service: a message was over ' +
+                       'the size limit',
+  'error': 'ended on a connection error'
+};
+
+// The first reason this service learns wins: a guard's refusal or a
+// sign-out comes before the `error` and `close` its own destroy() causes.
+/**
+ * Notes why a connection is about to end, unless a reason is noted already.
+ *
+ * @param socket - the connection
+ * @param reason - a key of CONNECTION_END_SENTENCES
+ * @param message - the error's message, for `error`
+ */
+function noteConnectionEnding(socket, reason, message) {
+  log.debug("Entering noteConnectionEnding(). reason=" + reason);
+  if (socket && !socket.stsEndReason) {
+    socket.stsEndReason = reason;
+    if (message) {
+      socket.stsEndError = String(message);
+    }
+  }
+  log.debug("Leaving noteConnectionEnding().");
+}
+
+// What a successful bind leaves on the connection: when, and how. Called on
+// every successful bind (a re-bind is a new session on the same socket) and
+// by `applyOperationResult()` for one a worker decided. `res` carries the
+// mechanism back from a worker, whose `req.connection` is a stub.
+/**
+ * Stamps the connection with the instant and the mechanism of its bind.
+ *
+ * @param req - the bind request
+ * @param res - the bind response
+ * @param mechanism - `simple`, `simple (app password)`, `anonymous` or
+ *   `SASL EXTERNAL`
+ */
+function stampBound(req, res, mechanism) {
+  log.debug("Entering stampBound(). mechanism=" + mechanism);
+  if (req && req.connection) {
+    req.connection.stsBoundAt = Date.now();
+    req.connection.stsBindMechanism = mechanism;
+  }
+  if (res) {
+    res.stsBindMechanism = mechanism;
+  }
+  log.debug("Leaving stampBound().");
+}
+
+/**
+ * Writes the one audit row for the end of a connection bound as somebody:
+ * `directory.unbind` for an Unbind, `directory.disconnect` otherwise.
+ *
+ * @param socket - the connection
+ * @param reason - `unbind`, or a key of CONNECTION_END_SENTENCES
+ * @returns the row written, or null
+ */
+function recordConnectionEnd(socket, reason) {
+  log.debug("Entering recordConnectionEnd(). reason=" + reason);
+  if (!socket || socket.stsEndRecorded) {
+    log.debug("Leaving recordConnectionEnd(). Recorded already.");
+    return null;
+  }
+  const raw = socket.ldap && socket.ldap.bindDN ?
+    String(socket.ldap.bindDN) : '';
+  const dn = raw.toLowerCase() === 'cn=anonymous' ? '' : raw;
+  if (!dn) {
+    log.debug("Leaving recordConnectionEnd(). Nobody was bound.");
+    return null;
+  }
+  socket.stsEndRecorded = true;
+  const unbind = reason === 'unbind';
+  const why = unbind ? 'unbind'
+    : (CONNECTION_END_SENTENCES[reason] ? reason : 'client-closed');
+  const refused = why === 'message-too-large';
+  const secure = !!socket.encrypted;
+  const protocol = secure ? 'LDAPS' : 'LDAP';
+  const mechanism = String(socket.stsBindMechanism || '');
+  const boundAt = Number(socket.stsBoundAt) || 0;
+  const boundForMs = boundAt ? Math.max(0, Date.now() - boundAt) : 0;
+  // The peer's address: node keeps it once read, and ldapjs read it to name
+  // the connection, so it is still there after the close. `ldap.id`
+  // (`address:port`) is the fallback for a socket that never had it read.
+  const address = String(socket.remoteAddress ||
+    String((socket.ldap && socket.ldap.id) || '').replace(/:[^:]*$/, ''));
+  const tail = ' (' + (mechanism || 'mechanism not recorded') +
+    (boundAt ? ', bound ' + Math.round(boundForMs / 1000) + 's' : '') + ')';
+  let row = null;
+  try {
+    row = inRealmOf(dn, function () {
+      return audit.recordDirectory({
+        action: unbind ? 'directory.unbind' : 'directory.disconnect',
+        outcome: refused ? 'refused' : 'success',
+        errorCode: refused ? 'STS-LDAP-0227' : '',
+        actor: consoleKeyFor(dn, getEntry(dn)),
+        actorForm: dn,
+        target: dn,
+        protocol: protocol,
+        channel: secure ? 'ldaps' : 'ldap',
+        address: address,
+        summary: unbind
+          ? 'an Unbind ended the ' + protocol + ' connection bound as ' +
+            dn + tail
+          : 'the ' + protocol + ' connection bound as ' + dn + ' ' +
+            CONNECTION_END_SENTENCES[why] + tail,
+        detail: {
+          reason: why,
+          mechanism: mechanism || undefined,
+          secure: secure,
+          port: secure ? boundTlsPort : boundPort,
+          connection: (socket.ldap && socket.ldap.id) || undefined,
+          boundAt: boundAt ? new Date(boundAt).toISOString() : undefined,
+          boundForMs: boundAt ? boundForMs : undefined,
+          error: why === 'error' && socket.stsEndError
+            ? socket.stsEndError : undefined
+        }
+      });
+    });
+  } catch (e) {
+    // Logged rather than thrown: this runs in a socket's `close` handler,
+    // where a throw is an uncaught exception, and the connection has ended
+    // whether or not its row was written.
+    log.error(errorCodes.tag('STS-LDAP-0230') + 'ldap: the end of the ' +
+              protocol + ' connection bound as ' + dn + ' could not be ' +
+              'audited: ' + ((e && e.message) || e));
+  }
+  log.info('ldap: the ' + protocol + ' connection bound as ' + dn + ' ' +
+           (unbind ? 'ended with an Unbind' : 'ended: ' + why) + '.');
+  log.debug("Leaving recordConnectionEnd().");
+  return row;
 }
 
 // ---------------------------------------------------------------------------
@@ -18676,6 +21056,9 @@ function dropConnectionsFor(key, options) {
     if (!row.key || row.key !== wanted) return;
     dropped.push({ id: row.id, dn: row.dn, secure: row.secure,
                    port: row.port });
+    // The reason the row for this connection's end gives (#2603): the
+    // `close` this destroy() causes reads it.
+    noteConnectionEnding(row.socket, 'sign-out');
     try {
       row.socket.destroy();
     } catch (e) {
@@ -18838,6 +21221,51 @@ function notePasswordChangeRequired(req, dn, username) {
   log.debug('Leaving notePasswordChangeRequired().');
 }
 
+// A PASSWORD SOMEBODY ELSE WROTE OVER THE SOCKET IS TEMPORARY (#2160, ASVS
+// 5.0.0 6.4.6; rcbj, 2026-11-24): `admin-core/admin_actions.ts`'s
+// `typedPasswordIsTemporary()` asked at this door. An administrator's
+// `ldapmodify` or `ldapadd` of a person's `userPassword` knows the password
+// it wrote, so `pwdReset` goes on in the SAME write and the person chooses
+// their own at the next sign-in. Not:
+//
+//   * where passwords are not verified (`mode.verifiesCredentials()`): in
+//     development no door checks one;
+//   * a person writing their OWN entry: the bound DN is the entry, and a
+//     person's own change is never temporary;
+//   * a service account (common/CLAUDE.md 3cd): a program's password, which
+//     a program has no sign-in screen to change;
+//   * a pre-hashed value: the writer sent a hash, not a password it knows,
+//     and product refuses one anyway (STS-LDAP-0011). Only a value this
+//     door hashed (`written.password`) is asked about.
+/**
+ * Says whether a password written over LDAP must be changed at the person's
+ * next sign-in: product mode, somebody else's entry, not a service account.
+ *
+ * @param req - the LDAP request
+ * @param dn - the entry written
+ * @param attributes - the entry's attributes as they will be stored
+ * @returns true when `pwdReset` must be set with the password
+ */
+function adminWrittenPasswordIsTemporary(req, dn, attributes) {
+  log.debug('Entering adminWrittenPasswordIsTemporary(). ' + dn);
+  if (!mode.verifiesCredentials()) {
+    log.debug('Leaving adminWrittenPasswordIsTemporary(). Development.');
+    return false;
+  }
+  const bound = boundDnOf(req);
+  if (bound && normalizeDn(bound) === normalizeDn(dn)) {
+    log.debug('Leaving adminWrittenPasswordIsTemporary(). Their own.');
+    return false;
+  }
+  if (serviceAccounts.isServiceAccount(attributes)) {
+    log.debug('Leaving adminWrittenPasswordIsTemporary(). A service ' +
+              'account.');
+    return false;
+  }
+  log.debug('Leaving adminWrittenPasswordIsTemporary(). Temporary.');
+  return true;
+}
+
 function boundDnOf(req) {
   log.debug("Entering boundDnOf().");
   const bound = req.connection && req.connection.ldap &&
@@ -18869,8 +21297,19 @@ function boundDnOf(req) {
  * @param dn - the person's DN
  * @returns how many groups were rewritten
  */
+// A CONSEQUENCE OF A DOOR'S ACT (#2971), so the directory's own write: run
+// with no principal, for `ProtectedFields.asDirectory()`'s reason.
 function dropMemberships(dn) {
-  log.debug('Entering dropMemberships(). dn=' + dn);
+  log.debug('Entering dropMemberships().');
+  const answer = ProtectedFields.asDirectory(function () {
+    return dropMembershipsNow(dn);
+  });
+  log.debug('Leaving dropMemberships().');
+  return answer;
+}
+
+function dropMembershipsNow(dn) {
+  log.debug('Entering dropMembershipsNow(). dn=' + dn);
   const key = normalizeDn(dn);
   const uid = (splitRdns(dn)[0] || '').toLowerCase().indexOf('uid=') === 0
     ? unescapeDnValue(rdnPairs(splitRdns(dn)[0])[0].value).toLowerCase() : '';
@@ -18903,7 +21342,8 @@ function dropMemberships(dn) {
   rewrites.forEach(function (one) {
     putEntry(one.dn, one.attributes, {});
   });
-  log.debug('Leaving dropMemberships(). ' + rewrites.length + ' group(s).');
+  log.debug('Leaving dropMembershipsNow(). ' + rewrites.length +
+            ' group(s).');
   return rewrites.length;
 }
 
@@ -18917,6 +21357,27 @@ function auditLdap(req, fields) {
     actor: boundDn ? consoleKeyFor(boundDn, getEntry(boundDn)) : '',
     actorForm: boundDn
   }, fields));
+  // A REFUSED BIND IS THE NAMED PERSON'S REFUSED ATTEMPT (rcbj,
+  // 2026-11-16): the `directory.bind` row above is the directory's, and
+  // the person's Authentications tab lists `authentication.refused`, so a
+  // bind refused for somebody now writes that too — once, here, wherever
+  // the refusal was decided. Nothing is counted and nobody is created.
+  const f = fields || {};
+  if (f.action === 'directory.bind' && f.outcome &&
+      f.outcome !== 'success' && f.actor) {
+    try {
+      stats.recordRefusedAuthentication({ presented: String(f.actor),
+        // `ldap`, as the accepted bind's row names it.
+        protocol: 'ldap',
+        method: 'simple bind', errorCode: String(f.errorCode || ''),
+        codedElsewhere: true,
+        channel: ldapChannelOf(req), address: peerAddressOf(req),
+        note: String((f.detail && f.detail.reason) || 'refused') });
+    } catch (e) {
+      log.debug("Caught in auditLdap(): " + ((e && e.message) || e));
+      // Bookkeeping: the bind's answer is decided already.
+    }
+  }
   log.debug("Leaving auditLdap().");
 }
 
@@ -19107,48 +21568,56 @@ function operationRequest(operation, req) {
     remoteAddress: String((req.connection &&
                            req.connection.remoteAddress) || '')
   };
-  if (operation === 'bind') {
-    shape.credentials = req.credentials === undefined ? '' :
-                        String(req.credentials);
-    // A SASL BIND'S MECHANISM, ITS CREDENTIALS AND THE CONNECTION'S
-    // CERTIFICATE (#1047): the certificate is a fact about a socket only
-    // this process holds, read by `withConnectionCertificate()`, so it
-    // travels as the bound DN does.
-    if (req.authentication === 'sasl') {
-      shape.sasl = {
-        mechanism: String(req.mechanism || ''),
-        credentials: Buffer.isBuffer(req.saslCredentials)
-          ? req.saslCredentials.toString('base64') : null,
-        external: externalShape(req.stsExternal)
-      };
-    }
-  } else if (operation === 'add') {
-    shape.attributes = plainAttributes(req.attributes);
-  } else if (operation === 'modify') {
-    shape.changes = plainChanges(req.changes);
-  } else if (operation === 'modifyDN') {
-    shape.newRdn = req.newRdn ? req.newRdn.toString() : '';
-    shape.newSuperior = req.newSuperior ? req.newSuperior.toString() : '';
-    // Carried since 2026-09-14, when the handler started honouring it: a rename
-    // answered by a worker would otherwise leave the old name resolving.
-    shape.deleteOldRdn = !!req.deleteOldRdn;
-  } else if (operation === 'compare') {
-    shape.attribute = String(req.attribute || '');
-    shape.value = String(req.value === undefined ? '' : req.value);
-  } else if (operation === 'search') {
-    // THE SCOPE TRAVELS AS THE NUMBER ldapjs PUT ON THE REQUEST, because
-    // `scopeOf()` reads `req.scope` and defaults a non-number to 2 (sub).
-    // Sending the word and re-deriving the number at the far end would be a
-    // second spelling of the same three values.
-    shape.scope = typeof req.scope === 'number' ? req.scope : 2;
-    shape.filter = req.filter ? req.filter.toString() : '(objectclass=*)';
-    shape.attributes = (req.attributes || []).map(function (a) {
-      return String(a);
-    });
-    shape.sizeLimit = parseInt(req.sizeLimit, 10) || 0;
-    // THE CLIENT'S TIME LIMIT TRAVELS TOO (#616): a windowed search stops
-    // paging at the shorter of it and `ldap.timeLimit`.
-    shape.timeLimit = parseInt(req.timeLimit, 10) || 0;
+  switch (operation) {
+    case 'bind':
+      shape.credentials = req.credentials === undefined ? '' :
+                          String(req.credentials);
+      // A SASL BIND'S MECHANISM, ITS CREDENTIALS AND THE CONNECTION'S
+      // CERTIFICATE (#1047): the certificate is a fact about a socket only
+      // this process holds, read by `withConnectionCertificate()`, so it
+      // travels as the bound DN does.
+      if (req.authentication === 'sasl') {
+        shape.sasl = {
+          mechanism: String(req.mechanism || ''),
+          credentials: Buffer.isBuffer(req.saslCredentials)
+            ? req.saslCredentials.toString('base64') : null,
+          external: externalShape(req.stsExternal)
+        };
+      }
+      break;
+    case 'add':
+      shape.attributes = plainAttributes(req.attributes);
+      break;
+    case 'modify':
+      shape.changes = plainChanges(req.changes);
+      break;
+    case 'modifyDN':
+      shape.newRdn = req.newRdn ? req.newRdn.toString() : '';
+      shape.newSuperior = req.newSuperior ? req.newSuperior.toString() : '';
+      // Carried since 2026-09-14, when the handler started honouring it: a
+      // rename
+      // answered by a worker would otherwise leave the old name resolving.
+      shape.deleteOldRdn = !!req.deleteOldRdn;
+      break;
+    case 'compare':
+      shape.attribute = String(req.attribute || '');
+      shape.value = String(req.value === undefined ? '' : req.value);
+      break;
+    case 'search':
+      // THE SCOPE TRAVELS AS THE NUMBER ldapjs PUT ON THE REQUEST, because
+      // `scopeOf()` reads `req.scope` and defaults a non-number to 2 (sub).
+      // Sending the word and re-deriving the number at the far end would be a
+      // second spelling of the same three values.
+      shape.scope = typeof req.scope === 'number' ? req.scope : 2;
+      shape.filter = req.filter ? req.filter.toString() : '(objectclass=*)';
+      shape.attributes = (req.attributes || []).map(function (a) {
+        return String(a);
+      });
+      shape.sizeLimit = parseInt(req.sizeLimit, 10) || 0;
+      // THE CLIENT'S TIME LIMIT TRAVELS TOO (#616): a windowed search stops
+      // paging at the shorter of it and `ldap.timeLimit`.
+      shape.timeLimit = parseInt(req.timeLimit, 10) || 0;
+      break;
   }
   log.debug('Leaving operationRequest().');
   return shape;
@@ -19181,32 +21650,39 @@ function operationContext(operation, shape) {
                   remoteAddress: shape.remoteAddress || '',
                   ldap: { bindDN: shape.boundDn || 'cn=anonymous' } }
   };
-  if (operation === 'bind') {
-    req.credentials = shape.credentials || '';
-    if (shape.sasl) {
-      req.authentication = 'sasl';
-      req.mechanism = String(shape.sasl.mechanism || '');
-      req.saslCredentials = typeof shape.sasl.credentials === 'string'
-        ? Buffer.from(shape.sasl.credentials, 'base64') : null;
-      req.stsExternal = externalFromShape(shape.sasl.external);
-    }
-  } else if (operation === 'add') {
-    req.attributes = shape.attributes || [];
-  } else if (operation === 'modify') {
-    req.changes = shape.changes || [];
-  } else if (operation === 'modifyDN') {
-    req.newRdn = shape.newRdn || '';
-    req.newSuperior = shape.newSuperior || '';
-    req.deleteOldRdn = !!shape.deleteOldRdn;
-  } else if (operation === 'compare') {
-    req.attribute = shape.attribute || '';
-    req.value = shape.value || '';
-  } else if (operation === 'search') {
-    req.scope = typeof shape.scope === 'number' ? shape.scope : 2;
-    req.filter = ldap.parseFilter(shape.filter || '(objectclass=*)');
-    req.attributes = shape.attributes || [];
-    req.sizeLimit = shape.sizeLimit || 0;
-    req.timeLimit = shape.timeLimit || 0;
+  switch (operation) {
+    case 'bind':
+      req.credentials = shape.credentials || '';
+      if (shape.sasl) {
+        req.authentication = 'sasl';
+        req.mechanism = String(shape.sasl.mechanism || '');
+        req.saslCredentials = typeof shape.sasl.credentials === 'string'
+          ? Buffer.from(shape.sasl.credentials, 'base64') : null;
+        req.stsExternal = externalFromShape(shape.sasl.external);
+      }
+      break;
+    case 'add':
+      req.attributes = shape.attributes || [];
+      break;
+    case 'modify':
+      req.changes = shape.changes || [];
+      break;
+    case 'modifyDN':
+      req.newRdn = shape.newRdn || '';
+      req.newSuperior = shape.newSuperior || '';
+      req.deleteOldRdn = !!shape.deleteOldRdn;
+      break;
+    case 'compare':
+      req.attribute = shape.attribute || '';
+      req.value = shape.value || '';
+      break;
+    case 'search':
+      req.scope = typeof shape.scope === 'number' ? shape.scope : 2;
+      req.filter = ldap.parseFilter(shape.filter || '(objectclass=*)');
+      req.attributes = shape.attributes || [];
+      req.sizeLimit = shape.sizeLimit || 0;
+      req.timeLimit = shape.timeLimit || 0;
+      break;
   }
   log.debug('Leaving operationContext().');
   return req;
@@ -19472,8 +21948,12 @@ function operationOutcome(operation, req, res, failure) {
   // THE DN A CERTIFICATE BIND NAMED (#1047): set by the handler on the
   // response, and set by `applyOperationResult()` on the real one, where
   // node-ldapjs reads it.
+  // AND THE MECHANISM A BIND STAMPED (#2603), which the front process puts
+  // on the socket for the row its end writes: `stampBound()`.
   return { ok: true, entries: rest, endArg: res.collected.endArg,
-           bindDN: typeof res.bindDN === 'string' ? res.bindDN : undefined };
+           bindDN: typeof res.bindDN === 'string' ? res.bindDN : undefined,
+           mechanism: typeof res.stsBindMechanism === 'string'
+             ? res.stsBindMechanism : undefined };
 }
 
 // SEARCH ENTRIES A WORKER COLLECTED, WRITTEN TO THE REAL RESPONSE: at the end
@@ -19534,9 +22014,7 @@ function applyOperationResult(operation, req, res, next, result) {
     // handler does on its own success path, and they are ordered the same way:
     // stamp the socket, then publish a TICK LATER, because ldapjs sets the
     // bound DN only once the handler chain has returned.
-    if (req.connection) {
-      req.connection.stsBoundAt = Date.now();
-    }
+    stampBound(req, null, String(result.mechanism || ''));
     if (typeof result.bindDN === 'string') {
       res.bindDN = result.bindDN;
     }
@@ -19833,8 +22311,10 @@ require('../common/cell_channel').registerOp('ldap-bind', answerCellBind);
 // ONE MAPPING, NOT A SECOND (#520's rule): the certificate is an entry only
 // where `common/tls_client_certificates.js` says it is an identity in THIS
 // realm (`checkSocket()`, which is `identityOf()` under the ambient realm),
-// issued to a PERSON — `urn:sts:person:<name>` in its subjectAltName, which
-// is the same name a simple bind's entry has — whose record still lists it
+// issued to a PERSON — `urn:sts:person:<name>` in its subjectAltName, or a
+// service account's `urn:sts:sa:<name>` (#1827, refused where the entry is
+// not one), which is the same name a simple bind's entry has — whose record
+// still lists it
 // (`stillHeld()`) and whose entry EXISTS. Nothing is read off a CN or a
 // subject, and no entry is ever created from a certificate. Three things a
 // verified certificate can be that are NOT that, each refused with its own
@@ -20151,12 +22631,42 @@ function externalBind(req, res, next) {
       '", whose account is disabled',
       new ldap.InvalidCredentialsError('this account is disabled'), entryDn);
   }
+  // A REGISTRATION STATUS (#1395), beside the disability test. A simple
+  // bind already asks this inside credentials.verify(). A certificate
+  // bind does not, and a pending person must not get in through it. The
+  // client sees an empty invalidCredentials. The code is the audit row's.
+  let registrationBlocked = false;
+  try {
+    registrationBlocked = !!require('../common/registration_gate')
+      .blocks(identity.username);
+  } catch (e) {
+    // The gate could not be asked. This is an authentication, so it
+    // fails closed rather than binding the certificate.
+    log.debug("Caught in externalBind(): " + ((e && e.message) || e));
+    registrationBlocked = true;
+  }
+  if (registrationBlocked) {
+    log.debug("Leaving externalBind(). Registration status.");
+    return refuse('STS-SREG-0014', 'it names "' + identity.username +
+      '", whose registration status blocks authentication',
+      new ldap.InvalidCredentialsError(), entryDn);
+  }
   if (name && normalizeDn(name) !== normalizeDn(entryDn)) {
     log.debug("Leaving externalBind(). The name is somebody else.");
     return refuse('STS-LDAP-0190', 'the bind name "' + name + '" is not ' +
       'the entry the certificate names (' + entryDn + ')',
       new ldap.InvalidCredentialsError('the bind name is not the entry this ' +
         'client certificate was issued to; send an empty name'));
+  }
+  // A REQUIRED DYNAMIC ROLE (#1072), as at a simple bind.
+  const roleRefusal = require('../authn/role_selection').noBrowserRefusal({
+    username: usernameOfEntry(entry), application: '',
+    protocol: 'LDAP' });
+  if (roleRefusal) {
+    log.debug("Leaving externalBind(). A required dynamic role.");
+    return refuse('STS-XACML-0332', 'a required dynamic role cannot be ' +
+      'chosen over LDAP', new ldap.UnwillingToPerformError(roleRefusal.why),
+      entryDn);
   }
   const authz = authzIdOf(req);
   if (authz.kind !== 'none') {
@@ -20209,9 +22719,7 @@ function externalBind(req, res, next) {
         identity.username
       : 'a TLS client certificate issued to ' + identity.username
   });
-  if (req.connection) {
-    req.connection.stsBoundAt = Date.now();
-  }
+  stampBound(req, res, 'SASL EXTERNAL');
   publishConnectionsSoon();
   res.bindDN = entryDn;
   res.end();
@@ -20455,6 +22963,12 @@ server.bind('', function (req, res, next) {
   // right password was refused while the session was held here, and a home
   // that could not be asked read as a wrong password rather than
   // STS-CELL-0147.
+  // #1955 P5: a credential that ends in this person's YubiKey public
+  // identity is a password plus that OTP. The password is checked first.
+  // A matched public identity is never tried again as the whole password.
+  const yubiParts = dn
+    ? credentials.yubiPasswordSplit(dn, credentials_value) : null;
+  const passwordForBind = yubiParts ? yubiParts.password : credentials_value;
   const localEntry = dn ? getEntry(dn) : null;
   const projected = !!localEntry && String(localEntry.origin || '')
     .indexOf('projection') === 0;
@@ -20469,7 +22983,7 @@ server.bind('', function (req, res, next) {
       return answerOnce(err);
     };
     log.debug("Leaving finishBind(). Asking the person's home cell.");
-    return verifyInHomeCell(dn, credentials_value).then(settleBind,
+    return verifyInHomeCell(dn, passwordForBind).then(afterPassword,
       function (e) {
         log.error(errorCodes.tag('STS-CELL-0147') + 'ldap: a bind as ' + dn +
                   ' could not be verified in its home cell: ' +
@@ -20492,16 +23006,45 @@ server.bind('', function (req, res, next) {
     // `door: 'ldap'` (#101): a password-only door, so in product a person
     // with a second factor is refused their password here and an app password
     // scoped to `ldap` is accepted instead (`common/credentials.ts`).
+    // A matched YubiKey suffix is the exception: the password half is told
+    // the second factor is asked next, and the OTP is required after it.
+    const verifyOpts = { via: 'an LDAP simple bind', door: 'ldap' };
+    if (yubiParts) {
+      verifyOpts.secondFactor = 'asked-next';
+    }
     log.debug("Leaving finishBind(). Settling a local verdict.");
-    return settleBind(credentials.verify(dn, credentials_value,
-                                         { via: 'an LDAP simple bind',
-                                           door: 'ldap' }));
+    return afterPassword(credentials.verify(dn, passwordForBind, verifyOpts));
   }
   log.debug("Leaving finishBind(). Accepted.");
   return bindAccepted();
 
   // THE VERDICT, WHEREVER IT WAS REACHED — here, or in the person's home
   // cell. Everything below is what followed the verification before #98.
+  // A matched YubiKey OTP is checked after the password, and the handler
+  // is marked asynchronous before this returns that promise.
+  function afterPassword(checked) {
+    log.debug("Entering afterPassword().");
+    if (!yubiParts || !checked || !checked.ok) {
+      log.debug("Leaving afterPassword(). The password's answer.");
+      return settleBind(checked);
+    }
+    req.stsAsyncOperation = true;
+    log.debug("Leaving afterPassword(). Checking the YubiKey OTP.");
+    return credentials.verifyYubiOtpAsync(dn, yubiParts.otp).then(
+      function (otp) {
+        return settleBind(otp && otp.ok ? checked : otp);
+      },
+      function (e) {
+        log.error(errorCodes.tag('STS-YUBIOTP-0027') +
+                  'ldap: a bind as ' + dn + ' could not check its YubiKey ' +
+                  'OTP: ' + ((e && e.message) || e));
+        return settleBind(errorCodes.mark({
+          ok: false, reason: 'store',
+          detail: 'the one-time password could not be checked'
+        }, 'STS-YUBIOTP-0027'));
+      });
+  }
+
   function settleBind(checked) {
     log.debug("Entering settleBind().");
     // FAIL-CLOSED (#98 D6): a home cell that cannot be asked is not a wrong
@@ -20574,6 +23117,22 @@ server.bind('', function (req, res, next) {
   // THE ACCEPTED BIND, split out so the shared limiter's answer can come first.
   function bindAccepted() {
   log.debug("Entering bindAccepted().");
+  // A REQUIRED DYNAMIC ROLE (#1072, rcbj's decision 5): a bind has no
+  // sign-in screen to choose one on and names no application, so a person
+  // a realm-wide required role would ask is refused, unwillingToPerform.
+  const boundEntry = dn ? getEntry(dn) : null;
+  const roleRefusal = boundEntry && isPersonEntry(boundEntry)
+    ? require('../authn/role_selection').noBrowserRefusal({
+      username: usernameOfEntry(boundEntry), application: '',
+      protocol: 'LDAP' })
+    : null;
+  if (roleRefusal) {
+    log.debug("Leaving bindAccepted(). A required dynamic role.");
+    return next(ldapRefusal(req, 'STS-XACML-0332', 'a bind as ' + dn +
+      ' was refused: a required dynamic role cannot be chosen over LDAP',
+      coded('STS-XACML-0332', new ldap.UnwillingToPerformError(
+        roleRefusal.why)), dn, 'refused'));
+  }
   // A successful bind writes TWO audit rows and they are not duplicates: this
   // one says an LDAP bind happened on this socket, and the `authentication` row
   // recordAuthentication() writes below says a credential was accepted — the
@@ -20627,9 +23186,11 @@ server.bind('', function (req, res, next) {
   // It is set on every successful bind, including a re-bind on a connection
   // that was already bound as somebody else — that is a new session on the same
   // socket, and dating it from the first bind would age it wrongly.
-  if (req.connection) {
-    req.connection.stsBoundAt = Date.now();
-  }
+  //
+  // And HOW it was bound (#2603), which the row for the connection's end
+  // names: `stampBound()`.
+  stampBound(req, res, !dn ? 'anonymous'
+    : appPassword ? 'simple (app password)' : 'simple');
   // AND TELL THE REQUEST WORKERS, because this is the event that matters to
   // them: an unbound socket is nobody's session and a bound one is, so a
   // snapshot taken before this line is a snapshot in which this person is not
@@ -21058,6 +23619,15 @@ function ldapAddNow(req, res, next) {
                                       via: 'an LDAP add' });
   }
   if (addedPassword.password) {
+    // A person added with a password by somebody else must choose their own
+    // at the first sign-in (#2160): see adminWrittenPasswordIsTemporary().
+    if (addedEntry.ok !== false && isPersonEntry(addedEntry) &&
+        adminWrittenPasswordIsTemporary(req, addedEntry.dn,
+                                        addedEntry.attributes)) {
+      addedEntry.attributes.pwdreset = ['TRUE'];
+      touchDirectory(addedEntry.dn);
+      notePasswordChangeRequired(req, addedEntry.dn, addedPassword.name);
+    }
     credentials.passwordWritten(addedPassword.name, addedPassword.password);
     notePasswordWritten(req, addedEntry.dn, addedPassword.name, 'create');
   } else if (isPersonEntry(addedEntry) &&
@@ -21072,7 +23642,8 @@ function ldapAddNow(req, res, next) {
     const addSource = ldapMailSource(req, addedEntry.dn);
     verifyWrittenMail(addedEntry, {}, addSource);
     noteAccountChange('created', addedEntry.dn, {},
-                      attributeSnapshot(addedEntry));
+                      attributeSnapshot(addedEntry),
+                      { actor: 'ldap:' + boundDnOf(req), door: 'ldap add' });
   }
   // Hot (#627): once per add, and the count is a list built to be logged.
   if (log.debug()) {
@@ -21517,11 +24088,33 @@ server.del('', function (req, res, next) {
       'administrator, which cannot be deleted',
       new ldap.UnwillingToPerformError(dn), dn));
   }
+  // A seeded application of this service (#1393). Recognised by its
+  // appIdentifier and, if that was already taken off, by the DN the
+  // registry files it under — a rename is the same removal, and so is a
+  // delete of an entry whose identifier attribute is gone. The container
+  // itself is not an application.
+  if (isProtectedApplicationEntry(stored)) {
+    log.debug('Leaving the LDAP delete handler. A seeded application.');
+    return next(refuseProtectedApplication(req, dn, stored));
+  }
   if (hasChildren(dn)) {
     log.debug('Leaving the LDAP delete handler. It is not a leaf.');
     return next(ldapRefusal(req, 'STS-LDAP-0014', 'a delete of ' + dn +
       ' was refused because it has entries beneath it',
       new ldap.NotAllowedOnNonLeafError(dn), dn));
+  }
+  // THE LAST SECURITY ADMINISTRATOR (#3072): the roster group deleted, or
+  // the last person it names. 19, constraintViolation (RFC 4511 A.2).
+  const lastRefusal = isPersonEntry(stored)
+    ? securityRosterPersonRefusal(stored.dn)
+    : securityRosterRefusal(stored.dn, stored.attributes, {});
+  if (lastRefusal) {
+    log.debug('Leaving the LDAP delete handler. The last Security ' +
+              'Administrator.');
+    return next(ldapRefusal(req, 'STS-ADMIN-1135', 'a delete of ' + dn +
+      ' would have removed the last Security Administrator of the realm',
+      coded('STS-ADMIN-1135', new ldap.ConstraintViolationError(
+        lastRefusal.errors[0])), dn));
   }
   const deletedPerson = isPersonEntry(stored);
   const deletedGroup = !!groupRuleFor(stored);
@@ -21530,7 +24123,8 @@ server.del('', function (req, res, next) {
     // The one path every door's person delete takes (#351): by its DN, and
     // what they held read and ended as a batch — of one, here, since an LDAP
     // DelRequest names one entry (RFC 4511 section 4.8).
-    removePersonEntry(stored, 'an LDAP delete');
+    removePersonEntry(stored, 'an LDAP delete',
+                      { actor: 'ldap:' + boundDnOf(req) });
   } else {
     entries.delete(normalizeDn(dn));
     // By its DN (#351): a leaf, so nothing else moved, and a DN-less touch
@@ -21548,6 +24142,9 @@ server.del('', function (req, res, next) {
     forgetOwnerReferences(stored.dn, 'an LDAP delete');
   } else if (!deletedPerson && isRoleEntry(stored)) {
     noteRoleChange(stored.dn, deletedAttributes, {});
+  } else if (!deletedPerson && isPolicyEntryDn(stored.dn)) {
+    notePolicyWrite(stored.dn, deletedAttributes, {},
+                    { actor: 'ldap:' + boundDnOf(req) });
   } else if (!deletedPerson && isUnder(stored.dn, applicationsDn()) &&
              normalizeDn(stored.dn) !== normalizeDn(applicationsDn())) {
     noteApplicationRemoved(stored, 'an LDAP delete');
@@ -21581,6 +24178,24 @@ server.del('', function (req, res, next) {
   log.debug('Leaving the LDAP delete handler. The entry was deleted.');
   return next();
 });
+
+// Whether a modify moved a name a role holds an entry by (#1622): a
+// person's `uid` or `stsPseudonym`, an application's `appIdentifier`, a
+// `cn`. Compared as sets of lower-cased values.
+function backLinkNamesMoved(before, after) {
+  log.debug('Entering backLinkNamesMoved().');
+  const moved = ['uid', 'stspseudonym', 'appidentifier', 'cn'].some(
+    function (name) {
+      const lower = function (map) {
+        return ((map || {})[name] || []).map(function (value) {
+          return String(value).trim().toLowerCase();
+        }).sort().join('\n');
+      };
+      return lower(before) !== lower(after);
+    });
+  log.debug('Leaving backLinkNamesMoved(). ' + moved);
+  return moved;
+}
 
 // --- modify ----------------------------------------------------------------
 function ldapModifyNow(req, res, next) {
@@ -21638,6 +24253,16 @@ function ldapModifyNow(req, res, next) {
       ' carried no changes',
       new ldap.ProtocolError('a modify must carry at least one change'), dn));
   }
+  // Deleting or replacing appIdentifier on a seeded application is how a
+  // later delete would stop recognising it (#1393). An add of another
+  // value leaves the identity on the entry and is not this refusal. A
+  // modify of cn does not move the entry. Asked before any change is
+  // applied, so a mixed modify changes nothing.
+  if (protectedApplicationIdentifierChange(stored, req.changes)) {
+    log.debug('Leaving the LDAP modify handler. The identifier of a ' +
+              'seeded application.');
+    return next(refuseProtectedApplication(req, dn, stored));
+  }
   // RFC 4511 section 4.6: the changes are applied in order and the whole
   // operation is atomic — either all of them or none. So they are applied to a
   // COPY, which replaces the stored attributes only once every change has been
@@ -21684,45 +24309,130 @@ function ldapModifyNow(req, res, next) {
     }
     log.debug('ldap: change ' + (i + 1) + ' is ' + operation + ' ' + type +
               ' with ' + values.length + ' value(s).');
-    if (operation === 'add') {
-      const before = working[type] || [];
-      const added = values.filter(function (v) {
-        return before.indexOf(v) === -1;
-      });
-      working[type] = before.concat(added);
-    } else if (operation === 'replace') {
-      if (values.length === 0) {
-        delete working[type];
-      } else {
-        working[type] = values;
-      }
-    } else if (operation === 'delete') {
-      if (!working[type]) {
-        log.debug('Leaving the LDAP modify handler. ' + type +
-                  ' is not there.');
-        return next(ldapRefusal(req, 'STS-LDAP-0017', 'a modify of ' + dn +
-          ' deleted the attribute ' + type + ', which the entry does not hold',
-          new ldap.NoSuchAttributeError(type), dn));
-      }
-      if (values.length === 0) {
-        delete working[type];
-      } else {
-        working[type] = working[type].filter(function (v) {
-          return values.indexOf(v) === -1;
+    switch (operation) {
+      case 'add': {
+        const before = working[type] || [];
+        const added = values.filter(function (v) {
+          return before.indexOf(v) === -1;
         });
-        // An attribute with no values does not exist. RFC 4511 section 4.1.7:
-        // an attribute always has at least one value, so deleting the last one
-        // deletes the attribute — which is why a subsequent delete of the same
-        // attribute is a 16 rather than a no-op.
-        if (working[type].length === 0) delete working[type];
+        working[type] = before.concat(added);
+        break;
       }
-    } else {
-      log.debug('Leaving the LDAP modify handler. Unknown operation.');
-      return next(ldapRefusal(req, 'STS-LDAP-0016', 'a modify of ' + dn +
-        ' named an unknown change operation',
-        new ldap.ProtocolError('unknown modify operation "' + operation + '"'),
-        dn));
+      case 'replace':
+        if (values.length === 0) {
+          delete working[type];
+        } else {
+          working[type] = values;
+        }
+        break;
+      case 'delete':
+        if (!working[type]) {
+          log.debug('Leaving the LDAP modify handler. ' + type +
+                    ' is not there.');
+          return next(ldapRefusal(req, 'STS-LDAP-0017', 'a modify of ' + dn +
+            ' deleted the attribute ' + type +
+              ', which the entry does not hold',
+            new ldap.NoSuchAttributeError(type), dn));
+        }
+        if (values.length === 0) {
+          delete working[type];
+        } else {
+          working[type] = working[type].filter(function (v) {
+            return values.indexOf(v) === -1;
+          });
+          // An attribute with no values does not exist. RFC 4511 section 4.1.7:
+          // an attribute always has at least one value, so deleting the last
+          // one
+          // deletes the attribute — which is why a subsequent delete of the
+          // same
+          // attribute is a 16 rather than a no-op.
+          if (working[type].length === 0) delete working[type];
+        }
+        break;
+      default:
+        log.debug('Leaving the LDAP modify handler. Unknown operation.');
+        return next(ldapRefusal(req, 'STS-LDAP-0016', 'a modify of ' + dn +
+          ' named an unknown change operation',
+          new ldap.ProtocolError('unknown modify operation "' + operation +
+            '"'),
+          dn));
     }
+  }
+  // A PIV CARD UUID THIS MODIFY WRITES (#1955 P2), normalised in the working
+  // copy and held unique, before anything is committed: putEntry()'s check
+  // does not see a modify.
+  // A PROTECTED FIELD (#2971), on the changes as applied, before anything is
+  // committed: an add of a value already held, or a replace with the same
+  // values, changes nothing and is not refused.
+  const modifyProtectedRefusal = protectedLdapRefusal(req, 'modify',
+    stored.dn, stored.attributes, working);
+  if (modifyProtectedRefusal) {
+    log.debug('Leaving the LDAP modify handler. A protected field.');
+    return next(modifyProtectedRefusal);
+  }
+  // THE LAST SECURITY ADMINISTRATOR (#3072), and the roster's claim across
+  // nodes (`common/security_roster.ts`): claimed, and the whole modify made
+  // again inside the claim, once — nothing above has changed anything.
+  const rosterRefusal = securityRosterRefusal(stored.dn, stored.attributes,
+                                              working);
+  if (rosterRefusal && rosterRefusal.reason === 'security-roster-claim' &&
+      !req.stsRosterClaimed) {
+    const claimKey = rosterRefusal.claimKey;
+    // Said, so `performOperation()` waits for `next` (the bind's way).
+    req.stsAsyncOperation = true;
+    log.debug('Leaving the LDAP modify handler. Claiming the Security ' +
+              'Administrator roster.');
+    return SecurityRoster.claim(claimKey).then(function (claimed) {
+      if (!claimed || !claimed.ok) {
+        const reason = (claimed && claimed.reason) || 'store';
+        return next(ldapRefusal(req, 'STS-ADMIN-1136', 'a modify of ' + dn +
+          ' was refused the Security Administrator roster\'s claim (' +
+          reason + ')',
+          coded('STS-ADMIN-1136', new ldap.ConstraintViolationError(
+            SecurityRoster.claimSentence(reason))), dn));
+      }
+      req.stsRosterClaimed = true;
+      return SecurityRoster.withClaim(claimKey, function () {
+        return ldapModifyNow(req, res, next);
+      });
+    }, function (e) {
+      log.debug('Caught in the LDAP modify handler: ' +
+                ((e && e.message) || e));
+      return next(ldapRefusal(req, 'STS-ADMIN-1136', 'a modify of ' + dn +
+        ' could not claim the Security Administrator roster',
+        coded('STS-ADMIN-1136', new ldap.ConstraintViolationError(
+          SecurityRoster.claimSentence('store'))), dn));
+    });
+  }
+  if (rosterRefusal) {
+    log.debug('Leaving the LDAP modify handler. The Security ' +
+              'Administrator roster.');
+    // error-code: none — the refusal's own code, STS-ADMIN-1135 or -1136
+    return next(ldapRefusal(req, errorCodes.codeOf(rosterRefusal),
+      'a modify of ' + dn + ' was refused: ' + rosterRefusal.errors[0],
+      coded(errorCodes.codeOf(rosterRefusal),
+            new ldap.ConstraintViolationError(rosterRefusal.errors[0])), dn));
+  }
+  const cardRefusal = pivCardUuidRefusal(stored.dn, working);
+  if (cardRefusal) {
+    log.debug('Leaving the LDAP modify handler. A card UUID was refused.');
+    // error-code: none — the refusal's own code, STS-PIV-0034 or -0035
+    return next(ldapRefusal(req, cardRefusal.code, 'a modify of ' + dn +
+      ' was refused: ' + cardRefusal.why,
+      coded(cardRefusal.code, new ldap.ConstraintViolationError(
+        cardRefusal.why)), dn));
+  }
+  // A CERTIFICATE SIGN-IN BINDING THIS MODIFY WRITES (#2012), the card
+  // UUID's way.
+  const bindingRefusal = certificateBindingRefusal(stored.dn, working);
+  if (bindingRefusal) {
+    log.debug('Leaving the LDAP modify handler. A certificate binding was ' +
+              'refused.');
+    // error-code: none — the refusal's own code, STS-TLS-0069 or -0070
+    return next(ldapRefusal(req, bindingRefusal.code, 'a modify of ' + dn +
+      ' was refused: ' + bindingRefusal.why,
+      coded(bindingRefusal.code, new ldap.ConstraintViolationError(
+        bindingRefusal.why)), dn));
   }
   // AND A PASSWORD THIS MODIFY SETS meets the password policy against the
   // entry as it was BEFORE the modify — its current password and its history —
@@ -21744,7 +24454,7 @@ function ldapModifyNow(req, res, next) {
     const accountRefusal = serviceAccountWriteRefusal(working,
       req.changes.map(function (change) {
         return String(change.modification.type || '').toLowerCase();
-      }));
+      }), stored.attributes, boundDnOf(req));
     if (accountRefusal) {
       log.debug('Leaving the LDAP modify handler. The service account was ' +
                 'refused.');
@@ -21805,6 +24515,18 @@ function ldapModifyNow(req, res, next) {
         new ldap.ConstraintViolationError('a group lists only entries that ' +
           'exist; nothing is stored at ' + nothing.join(', ')), dn));
     }
+  }
+  // Somebody else's password is a temporary one (#2160): see
+  // adminWrittenPasswordIsTemporary(). In the same write, so the RISC
+  // notice below sees `pwdReset` go on.
+  if (modifiedPassword.password &&
+      adminWrittenPasswordIsTemporary(req, stored.dn, working)) {
+    Object.keys(working).forEach(function (key) {
+      if (key !== 'pwdreset' && key.toLowerCase() === 'pwdreset') {
+        delete working[key];
+      }
+    });
+    working.pwdreset = ['TRUE'];
   }
   working.modifytimestamp = [generalizedTime()];
   stored.attributes = working;
@@ -21867,12 +24589,24 @@ function ldapModifyNow(req, res, next) {
         modifySource === 'ldap-self') {
       startSelfVerification(stored, beforeModify);
     }
+    // The bound DN is the writer the credential observer audits (#2050).
     noteAccountChange('updated', stored.dn, beforeModify,
-                      attributeSnapshot(stored));
+                      attributeSnapshot(stored),
+                      { actor: 'ldap:' + boundDnOf(req), door: 'ldap modify' });
   } else if (groupRuleFor(stored)) {
     noteMembershipChange(stored.dn, beforeModify, stored.attributes);
   } else if (isRoleEntry(stored)) {
     noteRoleChange(stored.dn, beforeModify, stored.attributes);
+  } else if (isPolicyEntryDn(stored.dn)) {
+    notePolicyWrite(stored.dn, beforeModify, stored.attributes,
+                    { actor: 'ldap:' + boundDnOf(req) });
+  }
+  // A ROLE NAMES A PERSON, AN APPLICATION OR A GROUP BY A NAME (#1622): a
+  // modify that moved one of those names moves the entry's role links. A
+  // group's own were followed by noteMembershipChange() above.
+  if (!groupRuleFor(stored) && !isRoleEntry(stored) &&
+      backLinkNamesMoved(beforeModify, stored.attributes)) {
+    backLinks.refresh(stored.dn);
   }
   log.info('ldap: modified ' + dn + '.');
   // Recorded AFTER the working copy has replaced the stored one, and that is
@@ -21931,6 +24665,26 @@ server.modifyDN('', function (req, res, next) {
     log.debug('Leaving the LDAP modifyDN handler. Not authorized.');
     return next(renameRefusal);
   }
+  // A RENAME CHANGES THE NAMING ATTRIBUTE (#2971): where the entry's RDN
+  // attribute is a protected field, the rename is an update of it, asked as
+  // the modify's is. A move to another container is one too.
+  const renameRdnOf = function (text) {
+    const pair = rdnPairs(splitRdns(text)[0] || '')[0] || null;
+    const out = {};
+    if (pair) {
+      out[pair.attribute] = [unescapeDnValue(pair.value)];
+    }
+    return out;
+  };
+  const renameBefore = renameRdnOf(dn);
+  const renameAfter = normalizeDn(newSuperior) === normalizeDn(parentDn(dn))
+    ? renameRdnOf(target) : {};
+  const renameProtectedRefusal = protectedLdapRefusal(req, 'rename', dn,
+    renameBefore, renameAfter);
+  if (renameProtectedRefusal) {
+    log.debug('Leaving the LDAP modifyDN handler. A protected field.');
+    return next(renameProtectedRefusal);
+  }
   // The NEW DN the store cannot hold (#677), as the add refuses one.
   const renameKeyRefusal = persistence.dnKeyRefusal(realms.currentId(),
                                                     normalizeDn(target));
@@ -21953,6 +24707,12 @@ server.modifyDN('', function (req, res, next) {
       'administrator, and a rename would delete that account under another ' +
       'name',
       new ldap.UnwillingToPerformError(dn), dn));
+  }
+  // A rename of a seeded application is a delete under another name, and
+  // it can also move the entry out of ou=applications (#1393).
+  if (isProtectedApplicationEntry(stored)) {
+    log.debug('Leaving the LDAP modifyDN handler. A seeded application.');
+    return next(refuseProtectedApplication(req, dn, stored));
   }
   if (hasChildren(dn)) {
     // Moving a subtree means rewriting every DN below it, which this mock does
@@ -22068,16 +24828,26 @@ server.modifyDN('', function (req, res, next) {
     if (nameBefore && nameAfter && nameBefore !== nameAfter) {
       stats.renameIdentity(nameBefore, nameAfter);
     }
-    noteAccountChange('updated', stored.dn, before, attributeSnapshot(stored));
+    // `renamed`: the person is told their sign-in name moved (ASVS 5.0.0
+    // 6.3.7, `noteCredentialAttributes()`), at the entry's address after
+    // the rename, even where the old `uid` was kept beside the new one.
+    noteAccountChange('updated', stored.dn, before, attributeSnapshot(stored),
+                      { renamed: true, oldDn: dn, door: 'ldap modify DN',
+                        actor: boundDnOf(req) ? 'ldap:' + boundDnOf(req)
+                                              : '' });
   } else if (groupRuleFor(stored)) {
     // A group renamed: every member's claim names it by the name that moved.
     noteMembershipChange(stored.dn, before, stored.attributes,
-                         { everyMember: true });
+                         { everyMember: true, renamedFrom: dn });
   } else if (isRoleEntry(stored) || isRoleEntry({ dn: dn })) {
     // A role renamed (#238): every holder's claim names it by the new name.
     noteRoleChange(stored.dn, before, stored.attributes,
-                   { everyMember: true });
+                   { everyMember: true, renamedFrom: dn });
   }
+  // AND ITS OWN BACK-LINKS (#1622): the groups listing it were moved above,
+  // and a role names a person, an application or a group by a name the
+  // rename may have changed, so they are worked out again at the new DN.
+  backLinks.refresh(stored.dn);
   // The kind is taken from the NEW DN, because that is what the entry is now —
   // and a rename can move an entry between containers, which is exactly the
   // case where the two DNs would disagree. Both are on the row, so a rename out
@@ -22199,7 +24969,14 @@ server.search('', function (req, res, next) {
           // exactly what it always held.
           namingcontexts: namingContexts(),
           supportedldapversion: ['3'],
-          vendorname: ['IYA STS (ldapjs, unmodified, pinned as a submodule)'],
+          // THE LIBRARY IS NAMED ONLY WHERE THE BUILD IS (ASVS 5.0.0 13.4.6,
+          // 2026-11-30). Anybody may read the root DSE before a bind, and
+          // naming the component behind the listener tells a caller what to
+          // look up; `mode.publishesBuildDetail()` is the one question every
+          // other surface asks before it says what it is built from.
+          vendorname: [mode.publishesBuildDetail()
+            ? 'IYA STS (ldapjs, unmodified, pinned as a submodule)'
+            : 'IYA STS'],
           // supportedControl and supportedExtension are absent rather than
           // empty, and the difference is the point: an LDAP attribute always
           // has at least one value (RFC 4511 section 4.1.7), so "this server
@@ -22257,6 +25034,25 @@ server.search('', function (req, res, next) {
   if (readRefusal) {
     log.debug('Leaving the LDAP search handler. Not bound.');
     return next(readRefusal);
+  }
+  // A SUBSTRING ASSERTION WIDER THAN THE CAP IS REFUSED BEFORE ANY ENTRY IS
+  // READ (#2137, ASVS 5.0.0 1.3.12). `ldap_matching.ts` matches a substring
+  // in one linear pass, so a wide one is no longer a backtracking bomb, but
+  // its cost is still components x value length for every value in scope,
+  // and nothing legitimate needs more than a handful; the constant is argued
+  // there. adminLimitExceeded (11) is RFC 4511's "a server-defined
+  // administrative limit", which this is, and the client is told the limit.
+  const widest = ldapMatching.widestSubstring(req.filter);
+  if (widest > ldapMatching.MAX_SUBSTRING_COMPONENTS) {
+    log.debug('Leaving the LDAP search handler. A substring assertion is ' +
+              'too wide.');
+    return next(ldapRefusal(req, 'STS-LDAP-0226', 'a search of ' + base +
+      ' was refused: a substring assertion held ' + widest +
+      ' components, over the limit of ' +
+      ldapMatching.MAX_SUBSTRING_COMPONENTS,
+      new ldap.AdminLimitExceededError('a substring assertion may hold at ' +
+        'most ' + ldapMatching.MAX_SUBSTRING_COMPONENTS + ' components'),
+      base));
   }
   if (!inNamingContext(base)) {
     log.debug('Leaving the LDAP search handler. Outside the naming context.');
@@ -22722,6 +25518,11 @@ async function* windowedSearchCandidates(base, filter) {
 server.unbind(function (req, res, next) {
   log.debug('Entering the LDAP unbind handler.');
   log.info('ldap: UNBIND');
+  // THE END OF THE SESSION (#2603), written here rather than at the `close`
+  // that follows: ldapjs puts `cn=anonymous` back on the connection once
+  // this handler returns, so this is the last moment the bound DN is there
+  // to read. The close then finds the row written. `recordConnectionEnd()`.
+  recordConnectionEnd(req.connection, 'unbind');
   res.end();
   log.debug('Leaving the LDAP unbind handler.');
   return next();
@@ -22999,7 +25800,14 @@ function description(req) {
       : SERVICE_PROSE.bindPolicy,
     refusedPassword: REFUSED_PASSWORD,
     schema: SERVICE_PROSE.schema,
-    referentialIntegrity: false,
+    // TRUE SINCE #1612 (2026-11-10) AND PUBLISHED SO SINCE #1671: a group's
+    // members are kept to entries that exist, on delete and on add (the
+    // header of this file). It said `false` for a month after that stopped
+    // being true, and a client reading it expected a deleted member to stay
+    // listed. It is about group membership; a person's `manager`, `seeAlso`
+    // and `secretary` are DNs checked for their shape only, and the console's
+    // note beside it says so.
+    referentialIntegrity: true,
     // ---------------------------------------------------------------------
     // WHETHER THIS DIRECTORY SURVIVES A RESTART, AND IT DID NOT UNTIL
     // 2026-08-27.
@@ -23321,14 +26129,14 @@ function directoryEntryMatches(stored, needle) {
 // How many entries a windowed page's `q` looks inside, at most: ten pages of
 // the window's own page size. A bound on one request's reading, not a
 // setting — the answer says when it was reached.
-const DIRECTORY_SEARCH_SCAN = 5000;
-const DIRECTORY_SEARCH_PAGE = 500;
+const DIRECTORY_SEARCH_SCAN = LdapProperties.DIRECTORY_SEARCH_SCAN;
+const DIRECTORY_SEARCH_PAGE = LdapProperties.DIRECTORY_SEARCH_PAGE;
 // How far `persistence/directory_queries.js`'s `rdnPage` and
 // `containerPage` walk: their offset and their walk are capped here, so a
 // deep page cannot become a walk of the container. Kept equal to theirs.
 // It is also the cap a needle search's COUNT stops at (#1308,
 // `rdnCount`'s `RDN_COUNT_CAP`): a match past it could never be paged to.
-const WINDOWED_PAGE_CAP = 100000;
+const WINDOWED_PAGE_CAP = LdapProperties.WINDOWED_PAGE_CAP;
 
 /**
  * `/admin/ldap/directory` in a windowed process: counted, filtered by origin
@@ -23816,9 +26624,7 @@ function writeApplication(identifier, attributes, options) {
     // request reads, and losing it is a client the token endpoint cannot find.
     observation: !!(existing && options && options.observation)
   });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditDirectory(existing ? 'entry.update' : 'entry.create', dn, attributes,
                  !existing);
   log.debug('Leaving writeApplication(). The entry was ' +
@@ -23831,8 +26637,22 @@ function writeApplication(identifier, attributes, options) {
 // does not touch anything else in the tree: an application entry has no
 // children and nothing in this directory references one, so there is no
 // dangling member to leave behind the way deleting a user does.
-function deleteApplicationEntry(identifier) {
+function deleteApplicationEntry(identifier, options) {
   log.debug('Entering deleteApplicationEntry(). identifier=' + identifier);
+  const opts = options || {};
+  // The registry refuses these before it calls here. This is the slot
+  // itself, so a caller that reaches it directly meets the same rule
+  // (#1393). absentForReseed() is the one caller that may pass, and it
+  // stands in for an entry a restored directory never had. A refusal
+  // returns false and does not note the application removed.
+  if (applications.isInternalIdentifier(identifier) &&
+      !opts.absentFromStore) {
+    log.warn(errorCodes.tag('STS-REG-0380') + 'ldap: "' + identifier +
+      '" is one of this service\'s own applications and was not ' +
+      'deleted.');
+    log.debug('Leaving deleteApplicationEntry(). A seeded application.');
+    return false;
+  }
   const stored = applicationEntry(identifier);
   if (!stored) {
     log.debug('Leaving deleteApplicationEntry(). It was not here.');
@@ -23882,6 +26702,12 @@ applications.setDirectory({
   allApplications: allApplications,
   countApplications: applicationCount,
   deleteApplication: deleteApplicationEntry,
+  // Where an application's entry is, for the unit that would undo its
+  // create (#1590 P8, `importApplicationLdif()`).
+  applicationDnOf: applicationDnOf,
+  // The store's compare-and-swap on an entry under the container (#2714),
+  // for a door that reads, merges and sets one value (`didPrivateKeys`).
+  guardWrite: guardDirectoryWrite,
   // An application's owners (#604) are resolved as a service account's are.
   resolveOwner: resolveServiceAccountOwner,
   // Two facts about the container itself, for the pages that report where these
@@ -23993,8 +26819,13 @@ function allFederations() {
 // moment ago and changed, so merging would make it impossible ever to REMOVE a
 // value — and the value somebody most wants to be able to remove from one of
 // these entries is a signing certificate that should no longer be trusted.
-function writeFederation(id, attributes) {
+//
+// `options.clientCertificateWrite` marks the write of the one writer of
+// `fedClientCertificate`, `federation.writeClientCertificate()` (#2615);
+// putEntry() names any other write that changes that attribute.
+function writeFederation(id, attributes, options) {
   log.debug('Entering writeFederation(). id=' + id);
+  const writeOptions = options || {};
   const existing = federationEntry(id);
   const dn = existing ? existing.dn : federationDn(id);
   if (!existing && federationCount() >= maxFederations()) {
@@ -24016,10 +26847,10 @@ function writeFederation(id, attributes) {
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin :
-                                    'federation' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+                                    'federation',
+                            clientCertificateWrite:
+                              !!writeOptions.clientCertificateWrite });
+  stampWritten(stored, created, !existing);
   auditFederationDirectory(existing ? 'entry.update' : 'entry.create', dn,
                            attributes, !existing);
   log.debug('Leaving writeFederation(). The entry was ' +
@@ -24162,14 +26993,115 @@ function writePolicy(name, attributes) {
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, Object.assign({ cn: String(name) }, attributes),
                           { origin: existing ? existing.origin : 'xacml' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writePolicy(). The entry was ' +
             (existing ? 'updated.' : 'created.'));
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// THE REVISION STAMPS (#2352). `xacml_store.ts` assigns a policy its
+// revision, and the repository its own, AFTER the change they describe —
+// the number comes from a counter every node shares, which is asynchronous,
+// and the write that made the change is not. So the stamp is a write of its
+// own: the entry as it is held, with the revision attributes set over it.
+//
+// **NOT `writePolicy()`**, for two reasons. That door is the author's: it
+// audits an `entry.update` and the store's own write path tells the change
+// observer, and a stamp is neither — it is the service writing down which
+// change it saw, and a row per stamp would double the audit trail of every
+// policy edit. And it REPLACES the entry from what the caller hands it,
+// where a stamp must keep everything an author put there. The timestamps are
+// kept too: `modifyTimestamp` says when somebody changed the policy, which a
+// stamp does not.
+// ---------------------------------------------------------------------------
+function stampEntry(stored, extra) {
+  log.debug('Entering stampEntry(). dn=' + stored.dn);
+  const attributes = {};
+  Object.keys(stored.attributes).forEach(function (name) {
+    attributes[name] = stored.attributes[name].slice(0);
+  });
+  Object.keys(extra || {}).forEach(function (name) {
+    const key = String(name).toLowerCase();
+    if (extra[name] === null || extra[name] === undefined) {
+      delete attributes[key];
+    } else {
+      attributes[key] = valuesOf(extra[name]);
+    }
+  });
+  const createdAt = stored.createdAt;
+  const created = attributes.createtimestamp;
+  const modified = attributes.modifytimestamp;
+  const put = putEntry(stored.dn, attributes, { origin: stored.origin });
+  if (!put || put.ok === false) {
+    log.debug('Leaving stampEntry(). Refused.');
+    return false;
+  }
+  put.createdAt = createdAt;
+  if (created) {
+    put.attributes.createtimestamp = created;
+  }
+  if (modified) {
+    put.attributes.modifytimestamp = modified;
+  }
+  log.debug('Leaving stampEntry(). Stamped.');
+  return true;
+}
+
+// A policy entry's revision and the digest it was assigned for.
+function stampPolicy(name, extra) {
+  log.debug('Entering stampPolicy(). name=' + name);
+  const stored = policyEntry(name);
+  if (!stored) {
+    log.debug('Leaving stampPolicy(). It is not here.');
+    return false;
+  }
+  const done = stampEntry(stored, extra);
+  log.debug('Leaving stampPolicy(). ' + done);
+  return done;
+}
+
+// The ou=policies container, which carries the repository's own revision.
+function policyRepository() {
+  log.debug('Entering policyRepository().');
+  const stored = getEntry(policiesDn());
+  log.debug('Leaving policyRepository(). ' + (stored ? 'Held.' : 'None.'));
+  return stored ? entryObject(stored) : null;
+}
+
+// The clock of ou=policies (#2352): `subtreeVersion()`, which every write
+// UNDER the container moves — the one `entriesUnder()` keys the policy
+// listing on. `xacml_store.ts` caches its revision state on it, with the
+// container's own two attributes beside it, so a poll that changed nothing
+// reads this and nothing else.
+function policyGeneration() {
+  log.debug('Entering policyGeneration().');
+  const version = subtreeVersion(policiesDn());
+  log.debug('Leaving policyGeneration(). ' + version);
+  return version;
+}
+
+function stampPolicyRepository(extra) {
+  log.debug('Entering stampPolicyRepository().');
+  const stored = getEntry(policiesDn());
+  if (!stored) {
+    log.debug('Leaving stampPolicyRepository(). No container.');
+    return false;
+  }
+  // The auxiliary class that says what the two attributes are, added the
+  // first time; every container seeded before #2352 lacks it.
+  const classes = (stored.attributes.objectclass || []).slice(0);
+  if (!classes.some(function (one) {
+    return String(one).toLowerCase() === 'xacmlpolicyrepository';
+  })) {
+    classes.push('xacmlPolicyRepository');
+  }
+  const done = stampEntry(stored, Object.assign({ objectClass: classes },
+                                                extra));
+  log.debug('Leaving stampPolicyRepository(). ' + done);
+  return done;
 }
 
 function deletePolicy(name) {
@@ -24182,6 +27114,8 @@ function deletePolicy(name) {
   entries.delete(normalizeDn(stored.dn));
   touchDirectory();
   auditPolicyDirectory('entry.delete', stored.dn, stored.attributes, false);
+  // A policy deleted decides nothing any more (#2321).
+  notePolicyWrite(stored.dn, stored.attributes, {});
   log.debug('Leaving deletePolicy(). ' + entries.size + ' entry/entries left.');
   return true;
 }
@@ -24274,9 +27208,7 @@ function writeRole(name, attributes) {
     log.debug('Leaving writeRole(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writeRole(). The entry was ' +
@@ -24358,9 +27290,7 @@ function writePasswordPolicy(name, attributes) {
     log.debug('Leaving writePasswordPolicy(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writePasswordPolicy(). The entry was ' +
@@ -24432,9 +27362,7 @@ function writeAuthnPolicy(name, attributes) {
     log.debug('Leaving writeAuthnPolicy(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writeAuthnPolicy(). The entry was ' +
@@ -24507,9 +27435,7 @@ function writeServiceAccountPolicy(name, attributes) {
     log.debug('Leaving writeServiceAccountPolicy(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writeServiceAccountPolicy(). The entry was ' +
@@ -24580,9 +27506,7 @@ function writePasskeyPolicy(name, attributes) {
     log.debug('Leaving writePasskeyPolicy(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writePasskeyPolicy(). The entry was ' +
@@ -24653,9 +27577,7 @@ function writeLocalePolicy(name, attributes) {
     log.debug('Leaving writeLocalePolicy(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writeLocalePolicy(). The entry was ' +
@@ -24720,9 +27642,7 @@ function writePolicyEntryIn(containerDn, ou, name, attributes, origin) {
     log.debug('Leaving writePolicyEntryIn(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writePolicyEntryIn(). The entry was ' +
@@ -25088,14 +28008,21 @@ function resolveServiceAccountOwner(value) {
 //     name come together;
 //   * `stsServiceAccountPolicy` (#1240) is held by a service account only,
 //     and names `default` or a named profile of this realm — whose
-//     `requireOwner` is then the one asked above.
+//     `requireOwner` is then the one asked above;
+//   * and, on a modify (`before` is the entry as it was), rcbj's rules of
+//     2026-11-15: a service account is never made a person again
+//     (STS-SVCACCT-0064), its owners are never all taken away (-0065,
+//     asked before `requireOwner`'s -0023), and the bound DN does not take
+//     itself off, nor the group that was its only way of owning the
+//     account (-0066, -0067) — `service_accounts.ownerChangeRefusal()`,
+//     the rules `set()` holds with the management API's codes.
 //
 // Answers null or the ldapjs error, recorded by the caller.
 const SERVICE_ACCOUNT_MAINTAINED = ['stspasswordrotatedat',
   'stspreviouspassword', 'stspreviouspasswordexpires',
   'stsrotationfailures', 'stsrotationlasterror', 'stsrotationlastattempt'];
 
-function serviceAccountWriteRefusal(working, touched) {
+function serviceAccountWriteRefusal(working, touched, before, boundDn) {
   log.debug('Entering serviceAccountWriteRefusal().');
   const changed = (touched || []).filter(function (type) {
     return SERVICE_ACCOUNT_ATTRIBUTES.indexOf(type) >= 0;
@@ -25103,6 +28030,16 @@ function serviceAccountWriteRefusal(working, touched) {
   if (!changed.length) {
     log.debug('Leaving serviceAccountWriteRefusal(). Not one of them.');
     return null;
+  }
+  // ONCE A SERVICE ACCOUNT, ALWAYS ONE: a delete or a replace of the flag on
+  // an entry that carries it. Deleting the whole entry is still allowed.
+  const wasOne = !!before && serviceAccounts.isServiceAccount(before);
+  if (wasOne && !serviceAccounts.isServiceAccount(working)) {
+    log.debug('Leaving serviceAccountWriteRefusal(). The flag was cleared.');
+    return coded('STS-SVCACCT-0064', new ldap.ConstraintViolationError(
+      'a service account cannot be made an ordinary person again: ' +
+      'stsServiceAccount may not be removed or changed; delete the entry ' +
+      'to end the account'));
   }
   const maintained = changed.filter(function (type) {
     return SERVICE_ACCOUNT_MAINTAINED.indexOf(type) >= 0;
@@ -25139,6 +28076,19 @@ function serviceAccountWriteRefusal(working, touched) {
   }).filter(function (one) {
     return !!one;
   });
+  if (wasOne) {
+    // THE OWNERS AS THEY WERE, against the owners as they will be, and who
+    // is bound: the rules every other door holds.
+    const ownerRefusal = serviceAccounts.ownerChangeRefusal(
+      (before.stsserviceaccountowner || []).map(String), owners,
+      String(boundDn || ''), 'ldap');
+    if (ownerRefusal) {
+      log.debug('Leaving serviceAccountWriteRefusal(). The owner rules.');
+      // STS-SVCACCT-0065, -0066 or -0067: `OWNER_RULE_CODES.ldap`.
+      return coded(ownerRefusal.code,
+                   new ldap.ConstraintViolationError(ownerRefusal.message));
+    }
+  }
   if (!owners.length && serviceAccountPolicy.requiresOwner(
     serviceAccountPolicy.profileForReference(
       first('stsserviceaccountpolicy'), first('uid')))) {
@@ -25249,14 +28199,101 @@ function writePep(name, attributes) {
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, Object.assign({ cn: String(name) }, attributes),
                           { origin: existing ? existing.origin : 'xacml' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writePep(). The entry was ' +
             (existing ? 'updated.' : 'created.'));
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// ou=pepClusters AS A STORE (#1760, Remote PEP clusters).
+//
+// ou=peps' three functions again, for entries an administrator names. The
+// container is seeded with a realm's tree, and a realm built before it has
+// none, so a first write makes it too (the signer truststore's rule).
+// ---------------------------------------------------------------------------
+function putPepClustersContainer() {
+  log.debug("Entering putPepClustersContainer().");
+  putEntry(pepClustersDn(), {
+    objectClass: ['top', 'organizationalUnit'],
+    ou: 'pepClusters',
+    description: 'Logical clusters of remote XACML Policy Enforcement ' +
+      'Points that share one configuration: the reverse proxy, the managed ' +
+      'settings and the listener definitions are held on the cluster once, ' +
+      'and every member pulls them as its own, differing only in its name ' +
+      'and its addresses. xacml/xacml_pep_clusters.ts holds the schema.'
+  }, { origin: 'seed' });
+  log.debug("Leaving putPepClustersContainer().");
+}
+
+function pepClusterDn(name) {
+  log.debug("Entering pepClusterDn().");
+  log.debug("Leaving pepClusterDn().");
+  return 'cn=' + escapeDnValue(String(name)) + ',' + pepClustersDn();
+}
+
+function allPepClusters() {
+  log.debug('Entering allPepClusters().');
+  const rows = [];
+  const base = normalizeDn(pepClustersDn());
+  eachResidentEntry(function (stored) {
+    if (isUnder(stored.dn, pepClustersDn()) &&
+        normalizeDn(stored.dn) !== base) {
+      const object = entryObject(stored);
+      object.name = (stored.attributes.cn || [])[0] ||
+                    stored.dn.split(',')[0].replace(/^cn=/i, '');
+      rows.push(object);
+    }
+  });
+  log.debug('Leaving allPepClusters(). ' + rows.length + ' cluster(s).');
+  return rows;
+}
+
+// Create or REPLACE, writePep()'s rule: the attributes were read from this
+// entry a moment ago and changed, and a document cleared must go.
+function writePepCluster(name, attributes) {
+  log.debug('Entering writePepCluster(). name=' + name);
+  const dn = pepClusterDn(name);
+  const existing = entries.get(normalizeDn(dn));
+  if (!existing && cappedEntries() >= maxEntries()) {
+    log.warn(errorCodes.tag('STS-LDAP-0007') +
+             'ldap: not creating ' + dn + '; the directory holds its ' +
+             'maximum of ' + maxEntries() + ' entries.');
+    log.debug('Leaving writePepCluster(). The directory is full.');
+    return false;
+  }
+  if (!entries.get(normalizeDn(pepClustersDn()))) {
+    putPepClustersContainer();
+  }
+  const created = existing ? existing.createdAt : generalizedTime();
+  const stored = putEntry(dn, Object.assign({ cn: String(name) }, attributes),
+                          { origin: existing ? existing.origin : 'xacml' });
+  if (!stored || stored.ok === false) {
+    log.debug('Leaving writePepCluster(). Refused.');
+    return false;
+  }
+  stampWritten(stored, created, !existing);
+  auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
+                       stored.attributes, !existing);
+  log.debug('Leaving writePepCluster(). The entry was ' +
+            (existing ? 'updated.' : 'created.'));
+  return true;
+}
+
+function deletePepCluster(name) {
+  log.debug('Entering deletePepCluster(). name=' + name);
+  const dn = pepClusterDn(name);
+  const existing = entries.get(normalizeDn(dn));
+  const gone = entries.delete(normalizeDn(dn));
+  if (gone) {
+    touchDirectory(dn);
+    auditPolicyDirectory('entry.delete', dn,
+                         existing ? existing.attributes : {}, false);
+  }
+  log.debug('Leaving deletePepCluster(). ' + gone);
+  return gone;
 }
 
 // ---------------------------------------------------------------------------
@@ -25408,6 +28445,269 @@ function deleteSignerAnchor(fingerprint) {
   return gone;
 }
 
+// ----- The named truststores (#2118) ---------------------------------------
+
+// The container, seeded on the first write: a realm built before #2118 has
+// none, and an empty one is nothing worth seeding into every realm.
+function putTruststoresContainer() {
+  log.debug("Entering putTruststoresContainer().");
+  putEntry(truststoresDn(), {
+    objectClass: ['top', 'organizationalUnit'],
+    ou: 'truststores',
+    description: 'NAMED TRUSTSTORES (#2118): one stsTruststore entry per ' +
+      'truststore an administrator created, its certificates beneath it as ' +
+      'stsSignerTrustAnchor entries, and cn=assignments, which says which ' +
+      'truststores each use case of this realm trusts. The default ' +
+      'realm\'s are service-wide. Writing here decides whose certificates ' +
+      'this service believes, so it is an administrative act. ' +
+      'common/truststores.ts owns what an entry is.'
+  }, { origin: 'seed' });
+  log.debug("Leaving putTruststoresContainer().");
+}
+
+function truststoreDn(name) {
+  log.debug("Entering truststoreDn().");
+  log.debug("Leaving truststoreDn().");
+  return 'cn=' + escapeDnValue(String(name)) + ',' + truststoresDn();
+}
+
+function hasClass(stored, wanted) {
+  log.debug("Entering hasClass().");
+  const found = (stored.attributes.objectclass || []).some(function (one) {
+    return String(one).toLowerCase() === wanted.toLowerCase();
+  });
+  log.debug("Leaving hasClass(). " + found);
+  return found;
+}
+
+function truststoreRows() {
+  log.debug("Entering truststoreRows().");
+  const container = normalizeDn(truststoresDn());
+  const rows = entriesUnder(truststoresDn()).filter(function (stored) {
+    return hasClass(stored, 'stsTruststore') &&
+      normalizeDn(stored.dn).endsWith(',' + container) &&
+      normalizeDn(stored.dn).split(',').length ===
+        container.split(',').length + 1;
+  }).map(function (stored) {
+    const a = stored.attributes;
+    return {
+      name: (a.cn || [])[0] || '',
+      description: (a.description || [])[0] || '',
+      kind: (a.ststruststorekind || [])[0] || 'x509',
+      // A key-set truststore's (#2149): its party and its keys.
+      party: (a.ststruststoreparty || [])[0] || '',
+      jwks: (a.ststruststorejwks || [])[0] || '',
+      jwksUri: (a.ststruststorejwksuri || [])[0] || '',
+      // An SSH CA truststore's (#2151): its keys, one per line.
+      sshKeys: (a.ststruststoresshkeys || [])[0] || '',
+      // A document truststore's (#2152): the document as text.
+      document: (a.ststruststoredocument || [])[0] || '',
+      addedBy: (a.ststrustanchoraddedby || [])[0] || '',
+      addedAt: stored.createdAt || ''
+    };
+  }).filter(function (row) {
+    return !!row.name;
+  });
+  log.debug("Leaving truststoreRows(). " + rows.length + ".");
+  return rows;
+}
+
+function writeTruststore(row) {
+  log.debug("Entering writeTruststore().");
+  const dn = truststoreDn(row.name);
+  if (!entries.get(normalizeDn(dn)) && cappedEntries() >= maxEntries()) {
+    log.debug("Leaving writeTruststore(). The directory is full.");
+    return false;
+  }
+  if (!entries.get(normalizeDn(truststoresDn()))) {
+    putTruststoresContainer();
+  }
+  const attributes = {
+    objectClass: ['top', 'stsTruststore'],
+    cn: String(row.name),
+    stsTruststoreKind: String(row.kind || 'x509'),
+    stsTrustAnchorAddedBy: String(row.addedBy || '')
+  };
+  if (row.description) {
+    attributes.description = String(row.description);
+  }
+  // A key-set truststore (#2149): written whole each time, so a changed key
+  // set or jwks_uri replaces the old one rather than accumulating beside it.
+  ['party', 'jwks', 'jwksUri', 'sshKeys', 'document'].forEach(
+    function (name) {
+      if (row[name]) {
+        attributes['stsTruststore' + name.charAt(0).toUpperCase() +
+                   name.slice(1)] = String(row[name]);
+      }
+    });
+  putEntry(dn, attributes, { origin: 'truststore' });
+  log.debug("Leaving writeTruststore().");
+  return true;
+}
+
+function deleteTruststore(name) {
+  log.debug("Entering deleteTruststore().");
+  const dn = truststoreDn(name);
+  const gone = entries.delete(normalizeDn(dn));
+  if (gone) {
+    touchDirectory(dn);
+  }
+  log.debug("Leaving deleteTruststore(). " + gone);
+  return gone;
+}
+
+function truststoreCertificateRows(name) {
+  log.debug("Entering truststoreCertificateRows().");
+  const parent = truststoreDn(name);
+  if (!entries.get(normalizeDn(parent))) {
+    log.debug("Leaving truststoreCertificateRows(). No such truststore.");
+    return [];
+  }
+  const rows = entriesUnder(parent).filter(function (stored) {
+    return hasClass(stored, 'stsSignerTrustAnchor');
+  }).map(function (stored) {
+    const a = stored.attributes;
+    return {
+      fingerprint: (a.ststrustanchorfingerprint || [])[0] || '',
+      pem: (a.ststrustanchorcertificate || [])[0] || '',
+      kind: (a.stssignertrustanchorkind || [])[0] || 'anchor',
+      addedBy: (a.ststrustanchoraddedby || [])[0] || '',
+      addedAt: stored.createdAt || ''
+    };
+  }).filter(function (row) {
+    return !!row.pem;
+  });
+  log.debug("Leaving truststoreCertificateRows(). " + rows.length + ".");
+  return rows;
+}
+
+function writeTruststoreCertificate(name, row) {
+  log.debug("Entering writeTruststoreCertificate().");
+  const parent = truststoreDn(name);
+  if (!entries.get(normalizeDn(parent))) {
+    log.debug("Leaving writeTruststoreCertificate(). No such truststore.");
+    return false;
+  }
+  const dn = 'cn=' + escapeDnValue(String(row.fingerprint)) + ',' + parent;
+  if (!entries.get(normalizeDn(dn)) && cappedEntries() >= maxEntries()) {
+    log.debug("Leaving writeTruststoreCertificate(). The directory is full.");
+    return false;
+  }
+  putEntry(dn, {
+    objectClass: ['top', 'stsSignerTrustAnchor'],
+    cn: String(row.fingerprint),
+    stsTrustAnchorFingerprint: String(row.fingerprint),
+    stsTrustAnchorCertificate: String(row.pem),
+    stsTrustAnchorAddedBy: String(row.addedBy || ''),
+    stsSignerTrustAnchorKind: String(row.kind)
+  }, { origin: 'truststore' });
+  if (realms.currentId() === realms.DEFAULT_ID) {
+    reapplyTlsTruststoresQuietly();
+  }
+  log.debug("Leaving writeTruststoreCertificate().");
+  return true;
+}
+
+function deleteTruststoreCertificate(name, fingerprint) {
+  log.debug("Entering deleteTruststoreCertificate().");
+  const dn = 'cn=' + escapeDnValue(String(fingerprint)) + ',' +
+             truststoreDn(name);
+  const gone = entries.delete(normalizeDn(dn));
+  if (gone) {
+    touchDirectory(dn);
+  }
+  if (gone && realms.currentId() === realms.DEFAULT_ID) {
+    reapplyTlsTruststoresQuietly();
+  }
+  log.debug("Leaving deleteTruststoreCertificate(). " + gone);
+  return gone;
+}
+
+function truststoreAssignmentsDn() {
+  log.debug("Entering truststoreAssignmentsDn().");
+  log.debug("Leaving truststoreAssignmentsDn().");
+  return 'cn=assignments,' + truststoresDn();
+}
+
+// `{ <use case>: [names] }` from values `<use case> <name>,<name>`: a use
+// case id has no space and a truststore name no comma, so one attribute
+// holds the whole map with no grammar beyond that.
+function readTruststoreAssignments() {
+  log.debug("Entering readTruststoreAssignments().");
+  const stored = entries.get(normalizeDn(truststoreAssignmentsDn()));
+  const out = {};
+  ((stored && stored.attributes.ststruststoreassignment) || [])
+    .forEach(function (value) {
+      const text = String(value);
+      const space = text.indexOf(' ');
+      if (space <= 0) {
+        return;
+      }
+      const names = text.slice(space + 1).split(',').map(function (one) {
+        return one.trim();
+      }).filter(Boolean);
+      if (names.length) {
+        out[text.slice(0, space)] = names;
+      }
+    });
+  log.debug("Leaving readTruststoreAssignments(). " +
+            Object.keys(out).length + ".");
+  return out;
+}
+
+function writeTruststoreAssignments(map) {
+  log.debug("Entering writeTruststoreAssignments().");
+  const dn = truststoreAssignmentsDn();
+  const values = Object.keys(map || {}).sort().filter(function (useCase) {
+    return (map[useCase] || []).length > 0;
+  }).map(function (useCase) {
+    return useCase + ' ' + map[useCase].join(',');
+  });
+  if (!values.length) {
+    const gone = entries.delete(normalizeDn(dn));
+    if (gone) {
+      touchDirectory(dn);
+    }
+    if (realms.currentId() === realms.DEFAULT_ID) {
+      reapplyTlsTruststoresQuietly();
+    }
+    log.debug("Leaving writeTruststoreAssignments(). Cleared.");
+    return true;
+  }
+  if (!entries.get(normalizeDn(dn)) && cappedEntries() >= maxEntries()) {
+    log.debug("Leaving writeTruststoreAssignments(). The directory is full.");
+    return false;
+  }
+  if (!entries.get(normalizeDn(truststoresDn()))) {
+    putTruststoresContainer();
+  }
+  putEntry(dn, {
+    objectClass: ['top', 'stsTruststoreAssignments'],
+    cn: 'assignments',
+    stsTruststoreAssignment: values
+  }, { origin: 'truststore' });
+  if (realms.currentId() === realms.DEFAULT_ID) {
+    reapplyTlsTruststoresQuietly();
+  }
+  log.debug("Leaving writeTruststoreAssignments(). " + values.length + ".");
+  return true;
+}
+
+// One of the functions above, in the realm named: the registry's slot takes
+// a realm id because a service-wide use case resolves in the default realm
+// whatever realm the request is in. An unknown realm answers `none`.
+function inTruststoreRealm(fn, none) {
+  log.debug("Entering inTruststoreRealm().");
+  log.debug("Leaving inTruststoreRealm().");
+  return function (realmId) {
+    const realm = realms.get(realmId);
+    const args = Array.prototype.slice.call(arguments, 1);
+    return realm ? realms.run(realm, function () {
+      return fn.apply(null, args);
+    }) : none;
+  };
+}
+
 // One of the three above, in the realm named: the store's slot takes a realm
 // id because the door's caller may be in a different one.
 function inRealmNamed(fn) {
@@ -25436,6 +28736,24 @@ function isTrustAnchorKey(realmId, key) {
   });
   const k = String(key || '');
   log.debug("Leaving isTrustAnchorKey().");
+  return k !== container &&
+         k.slice(-(container.length + 1)) === ',' + container;
+}
+
+// The same test for `ou=truststores` (#2118): a named truststore, its
+// certificates or the assignments, in the DEFAULT realm, whose truststores
+// are the service-wide ones a listener's `tls-client` may be assigned.
+function isNamedTruststoreKey(realmId, key) {
+  log.debug("Entering isNamedTruststoreKey().");
+  if (String(realmId || realms.DEFAULT_ID) !== realms.DEFAULT_ID) {
+    log.debug("Leaving isNamedTruststoreKey().");
+    return false;
+  }
+  const container = realms.run(realms.DEFAULT_REALM, function () {
+    return normalizeDn(truststoresDn());
+  });
+  const k = String(key || '');
+  log.debug("Leaving isNamedTruststoreKey().");
   return k !== container &&
          k.slice(-(container.length + 1)) === ',' + container;
 }
@@ -26212,9 +29530,7 @@ function spiffeWrite(containerDn, attributeName, identifier, attributes,
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin : originLabel });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   spiffeAuditDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        attributes, !existing);
   log.debug('Leaving spiffeWrite(). The entry was ' +
@@ -26232,6 +29548,10 @@ function spiffeDelete(containerDn, attributeName, identifier) {
   entries.delete(normalizeDn(stored.dn));
   touchDirectory();
   spiffeAuditDirectory('entry.delete', stored.dn, stored.attributes, false);
+  // A REGISTRATION DELETED AND MADE AGAIN UNDER ITS ID INHERITS NO GROUP
+  // (#2767, #1612's rule): its id is the last RDN of its DN, and a caller may
+  // choose it.
+  forgetGroupMemberships(stored.dn, 'a SPIFFE registry delete');
   log.debug('Leaving spiffeDelete(). ' + entries.size + ' entry/entries left.');
   return true;
 }
@@ -26911,9 +30231,10 @@ async function residentsPageAsync(after, limit) {
 //     this would have shown. In memory the realm's people are held already
 //     (`personRows()`) and the match is exact.
 // ---------------------------------------------------------------------------
-const DELEGATE_CANDIDATE_CAP = 10;
-const DELEGATE_CANDIDATE_OVERFETCH = 5;
-const DELEGATE_CANDIDATE_MIN = 3;
+const DELEGATE_CANDIDATE_CAP = LdapProperties.DELEGATE_CANDIDATE_CAP;
+const DELEGATE_CANDIDATE_OVERFETCH =
+  LdapProperties.DELEGATE_CANDIDATE_OVERFETCH;
+const DELEGATE_CANDIDATE_MIN = LdapProperties.DELEGATE_CANDIDATE_MIN;
 
 /**
  * Why an entry is not one a person may find as a delegate, or '' when it is.
@@ -27377,6 +30698,41 @@ function tellAccountObservers(event) {
 // handler is about to rewrite in place, so every "before" would equal its
 // "after" and nothing would ever look changed — which is a feature that is
 // silently off rather than one that fails.
+// ---------------------------------------------------------------------------
+// THE TWO WRITERS THAT CHANGE A PERSON'S CERTIFICATES IN PLACE (#2247): the
+// enrollment slot's `write()` (`stsEnrolledCertificate`, every certificate
+// ACME, EST and SCEP issue, a PIV slot's among them) and
+// `changeStoredCertificate()` (`userCertificate`, a certificate sign-in's).
+// Neither goes through noteAccountChange() — they are not account changes,
+// and its account observers and credential notices have callers of their
+// own — so the entry observer's WATCHERS (`common/entry_observer.ts`) are
+// told here instead, with the entry before and after: the credential expiry
+// index (`common/credential_expiry.ts`) is the one that reads these two.
+// The owners of the other credential attributes are asked too and find
+// nothing of theirs changed. In the entry's realm; a cache hit.
+// ---------------------------------------------------------------------------
+function tellCredentialWatchers(stored, before, door) {
+  log.debug('Entering tellCredentialWatchers(). ' + door);
+  try {
+    const dn = String(stored.dn);
+    const credentialRealm = realmFor(dn);
+    const uuid = String((stored.attributes.entryuuid || [])[0] || '');
+    const after = attributeSnapshot(stored);
+    realms.run(credentialRealm, function () {
+      require('../common/entry_observer').entryChanged({
+        kind: 'updated', dn: dn, username: canonicalUsernameOfDn(dn),
+        realm: credentialRealm.id,
+        subject: uuid ? 'urn:uuid:' + uuid.replace(/^urn:uuid:/i, '') : '',
+        actor: '', door: door, before: before, after: after });
+    });
+  } catch (e) {
+    log.error(errorCodes.tag('STS-LDAP-0225') + 'ldap: the certificates ' +
+              'of ' + String(stored && stored.dn) + ' could not be handed ' +
+              'to their watchers: ' + ((e && e.message) || e));
+  }
+  log.debug('Leaving tellCredentialWatchers().');
+}
+
 function attributeSnapshot(stored) {
   log.debug('Entering attributeSnapshot().');
   const out = {};
@@ -27490,6 +30846,154 @@ function startSelfVerification(stored, before) {
   log.debug('Leaving startSelfVerification().');
 }
 
+// ---------------------------------------------------------------------------
+// A CREDENTIAL HELD AS AN ATTRIBUTE, ADDED OR REMOVED (#2163, ASVS 5.0.0
+// 6.3.7). The person is mailed (`common/mail_uses.ts`'s
+// `credentialChanged()`) when an UPDATE of their entry adds or removes a
+// value of one of these. A created entry is told nothing — the account is
+// new — and a deleted one has nobody to tell. Who wrote it decides the
+// line's "by": the person themselves, or anybody else, who is an
+// administrator or a program acting for one; a write by the service's own
+// jobs (an actor of `system`) is not told. Several values in one write are
+// one notice (`batch()`). No CAEP event: a binding is not a certificate a
+// receiver could name, and a mail-encryption key signs nobody in. Lazily
+// required, for account_state's reason; never throws into the write.
+// ---------------------------------------------------------------------------
+const CREDENTIAL_ATTRIBUTES = [
+  { kind: 'certificate-binding',
+    names: ['stscertificatebinding', 'stspivcarduuid'] },
+  { kind: 'smime',
+    names: ['usersmimecertificate', 'usersmimecertificate;binary'] },
+  { kind: 'openpgp', names: ['stsopenpgpfingerprint'], replaces: true },
+  // THE NAMES A PERSON SIGNS IN WITH (ASVS 5.0.0 6.3.7, 2026-11-30): a
+  // username changed — a rename (modifyDN) or a `uid` replaced — and the
+  // other sign-in names (`stsPseudonym`, #644, which the portal and
+  // `set-pseudonyms` write through `writePseudonyms()`). Not credentials,
+  // and the same notice, because a person whose sign-in name moved without
+  // them must hear of it as they would of a key. A `uid` only ADDED is no
+  // rename (a sign-in folding a name onto a certificate's entry adds one),
+  // so it is told only where a value went (`needsRemoval`) or the write was
+  // a rename (`options.renamed`). The username line names the old and the
+  // new names, which the person knows; a sign-in name is never named, since
+  // the line goes to whatever address the entry holds.
+  { kind: 'username', names: ['uid'], replaces: true, needsRemoval: true,
+    labelled: true },
+  { kind: 'sign-in-names', names: ['stspseudonym'] }
+];
+
+/**
+ * Tells the person of every credential attribute value an update added or
+ * removed.
+ *
+ * @param dn - the entry
+ * @param before - its attributes before, lower-cased names
+ * @param after - and after
+ * @param options - the write's `{ actor }`, if it names one
+ * @returns how many lines were told
+ */
+function noteCredentialAttributes(dn, before, after, options) {
+  log.debug('Entering noteCredentialAttributes().');
+  const valuesAt = function (attributes, names) {
+    log.debug('Entering valuesAt().');
+    const out = [];
+    names.forEach(function (name) {
+      valuesOf((attributes || {})[name]).forEach(function (one) {
+        const value = String(one);
+        if (value && out.indexOf(value) < 0) {
+          out.push(value);
+        }
+      });
+    });
+    log.debug('Leaving valuesAt().');
+    return out;
+  };
+  const lines = [];
+  CREDENTIAL_ATTRIBUTES.forEach(function (held) {
+    const was = valuesAt(before, held.names);
+    const now = valuesAt(after, held.names);
+    const added = now.filter(function (v) {
+      return was.indexOf(v) < 0;
+    });
+    const removed = was.filter(function (v) {
+      return now.indexOf(v) < 0;
+    });
+    if (held.needsRemoval && !removed.length &&
+        !(options && options.renamed && added.length)) {
+      return;
+    }
+    // `old → new` for a rename; a name only added or only removed is
+    // itself, and the catalog's `added` or `removed` says which.
+    const label = !held.labelled ? ''
+      : (removed.length && added.length
+        ? removed.join(', ') + ' \u2192 ' + added.join(', ')
+        : (removed.length ? removed : added).join(', '));
+    if (held.replaces && added.length && removed.length) {
+      lines.push({ kind: held.kind, change: 'changed', label: label });
+      return;
+    }
+    added.forEach(function () {
+      lines.push({ kind: held.kind, change: 'added', label: label });
+    });
+    removed.forEach(function () {
+      lines.push({ kind: held.kind, change: 'removed', label: label });
+    });
+  });
+  if (!lines.length) {
+    log.debug('Leaving noteCredentialAttributes(). Nothing moved.');
+    return 0;
+  }
+  const username = canonicalUsernameOfDn(dn);
+  let actor = String((options && options.actor) || '');
+  try {
+    if (!actor) {
+      actor = String(require('../common/audit').currentActor() || '');
+    }
+    if (/^system\b/i.test(actor)) {
+      log.debug('Leaving noteCredentialAttributes(). The service\'s own.');
+      return 0;
+    }
+    // The person by name, by DN (an LDAP bind) or by subject (a token's
+    // `urn:uuid:` of their entryUUID). AFTER A RENAME the actor still
+    // carries the name and DN they had when the write began, so those are
+    // asked too: the entry's former `uid` values and the DN it had
+    // (`options.oldDn`, the modifyDN handler's), or a person who renamed
+    // themselves is told an administrator did.
+    const uuid = String(valuesOf((after || {}).entryuuid)[0] || '')
+      .toLowerCase();
+    // An LDAP write names its writer `ldap:<bound DN>` (the modify and
+    // modifyDN handlers); the DN is what is compared.
+    const named = actor.replace(/^ldap:/i, '');
+    const lowered = named.toLowerCase();
+    const names = [String(username)].concat(valuesOf((before || {}).uid))
+      .map(function (one) {
+        return String(one).toLowerCase();
+      });
+    const dns = [dn].concat(options && options.oldDn ? [options.oldDn] : []);
+    const self = names.indexOf(lowered) >= 0 ||
+      (named.indexOf('=') > 0 && dns.some(function (one) {
+        return normalizeDn(named) === normalizeDn(one);
+      })) ||
+      (!!uuid && lowered.replace(/^urn:uuid:/, '') === uuid);
+    const uses = require('../common/mail_uses');
+    realms.run(realmFor(dn), function () {
+      uses.batch(function () {
+        lines.forEach(function (line) {
+          uses.credentialChanged({ username: username, kind: line.kind,
+                                   change: line.change,
+                                   label: line.label || '',
+                                   by: self ? 'user' : 'admin' });
+        });
+      });
+    });
+  } catch (e) {
+    log.warn(errorCodes.tag('STS-MAIL-0031') + 'ldap: a credential of ' + dn +
+             ' changed and the person could not be told: ' +
+             ((e && e.message) || e));
+  }
+  log.debug('Leaving noteCredentialAttributes(). ' + lines.length);
+  return lines.length;
+}
+
 function noteAccountChange(kind, dn, before, after, options) {
   log.debug('Entering noteAccountChange(). ' + kind + ' ' + dn);
   // A DELETED PERSON'S PHOTO GOES WITH THEM (#719). Its address has answered
@@ -27598,9 +31102,70 @@ function noteAccountChange(kind, dn, before, after, options) {
                ' changed and its former address could not be told: ' +
                ((e && e.message) || e));
     }
+    // AND WHAT WAS BOUND TO THE FORMER ADDRESS IS RETIRED (#1955 P6): an
+    // OpenPGP key no valid user id of which names the new address, and an
+    // S/MIME choice whose certificate does not name it
+    // (`common/openpgp_keys.ts`, `addressChanged()`). After the notice
+    // above, which is still encrypted to the key that names the former
+    // address; and in a promise job, so its own writes come after this
+    // one rather than inside it. Required here rather than named: the
+    // module is already loaded (it takes its directory slot from this
+    // one), so the require is a cache hit.
+    const changedName = canonicalUsernameOfDn(dn);
+    const changedRealm = realmFor(dn);
+    realms.run(changedRealm, function () {
+      Promise.resolve().then(function () {
+        return require('../common/openpgp_keys').addressChanged(
+          changedName, mailBefore, mailAfter);
+      }).catch(function (e) {
+        log.error(errorCodes.tag('STS-OPENPGP-0030') + 'ldap: the address ' +
+                  'of ' + dn + ' changed and what was bound to the former ' +
+                  'one could not be retired: ' + ((e && e.message) || e));
+      });
+    });
+  }
+  // THE PERSON'S CREDENTIAL ATTRIBUTES (#2050, #2051): the entry is the
+  // master of their S/MIME and SSH user certificates and their tokens, and
+  // `common/entry_observer.ts` hands each changed one to the module whose
+  // index it is, for this one entry — the only thing that keeps those
+  // indexes right day to day. Asked before the observer check, because it
+  // is no account observer's business; in the entry's realm. A cache hit:
+  // every owner requires it long before this module loads.
+  try {
+    const credentialRealm = realmFor(dn);
+    const uuid = String((((after && after.entryuuid) || []).length
+      ? after.entryuuid : ((before && before.entryuuid) || []))[0] || '');
+    realms.run(credentialRealm, function () {
+      require('../common/entry_observer').entryChanged({
+        kind: String(kind), dn: String(dn),
+        username: canonicalUsernameOfDn(dn), realm: credentialRealm.id,
+        subject: uuid ? 'urn:uuid:' + uuid.replace(/^urn:uuid:/i, '') : '',
+        actor: String((options && options.actor) || ''),
+        door: String((options && options.door) || 'a directory write'),
+        before: before || {}, after: after || {} });
+    });
+  } catch (e) {
+    log.error(errorCodes.tag('STS-LDAP-0225') + 'ldap: the credential ' +
+              'attributes of ' + dn + ' could not be handed to their ' +
+              'owners: ' + ((e && e.message) || e));
+  }
+  // THE CREDENTIALS HELD ONLY AS ATTRIBUTES, TOLD TO THE PERSON (#2163):
+  // certificate sign-in bindings, an S/MIME certificate, an OpenPGP key.
+  // Every door writes them here — the console, `/admin-api`, the portal,
+  // SCIM, an LDAP modify — so this is where they are told.
+  if (String(kind) === 'updated') {
+    noteCredentialAttributes(dn, before, after, options);
+    // AN ATTRIBUTE A POLICY READS (#2321): the person's live tokens are
+    // decided again against the policies as they stand. The module asks
+    // whether the realm revokes and which attributes its policies read.
+    notePersonAttributesWrite(dn, before, after, options);
   }
   if (!accountObserver && !accountListeners.length) {
     log.debug('Leaving noteAccountChange(). Nobody is observing.');
+    return;
+  }
+  if (options && options.quiet) {
+    log.debug('Leaving noteAccountChange(). An undone create; nobody told.');
     return;
   }
   tellAccountObservers({ kind: String(kind), dn: String(dn),
@@ -27638,8 +31203,351 @@ function memberDnsOf(attributes) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// A REMOTE PEP'S IDENTITY IS A SERVICE ACCOUNT (#1760). THE CHOKEPOINT: every
+// write of a group's members comes through noteMembershipChange() below — a
+// putEntry() (the console's and the API's add-member, roles, a bulk import),
+// an LDAP add, modify, delete or modifyDN — so a PERSON who JOINS the group
+// that grants REMOTE_PEPS (`roles.remotePepGroup`, the name it has AFTER the
+// write, so a group renamed to it counts every member) is handed to
+// `service_accounts.designateRemotePep()` here, in the group's realm.
+// Asked before the observer check, because it is no observer's business.
+//
+// A SEED IS NOT TOLD (`seeding`, set by seed()): the seed runs before the
+// realm's bootstrap administrator exists, so the owner would be missing and the
+// identity deferred; `designateRemotePeps()` runs for the seed right after
+// that administrator is (server.js, admin_actions.ts's realm create).
+// ---------------------------------------------------------------------------
+function remotePepGroupKey() {
+  log.debug('Entering remotePepGroupKey().');
+  log.debug('Leaving remotePepGroupKey().');
+  return String(config.value('roles.remotePepGroup') || '').trim()
+    .toLowerCase();
+}
+
+function designateJoinedRemotePeps(groupDn, before, after, _options) {
+  log.debug('Entering designateJoinedRemotePeps(). ' + groupDn);
+  const wanted = remotePepGroupKey();
+  const named = function (attributes) {
+    return ((attributes && attributes.cn) || []).some(function (one) {
+      return String(one).trim().toLowerCase() === wanted;
+    });
+  };
+  if (!wanted || seeding > 0 || !named(after)) {
+    log.debug('Leaving designateJoinedRemotePeps(). Not the PEP group.');
+    return;
+  }
+  const was = new Set(named(before) ? memberDnsOf(before) : []);
+  const joined = memberDnsOf(after).filter(function (dn) {
+    return !was.has(dn);
+  });
+  if (!joined.length) {
+    log.debug('Leaving designateJoinedRemotePeps(). Nobody joined.');
+    return;
+  }
+  // A failure here never undoes the membership write it follows.
+  try {
+    realms.run(realmFor(groupDn), function () {
+      joined.forEach(function (dn) {
+        const stored = getEntry(dn);
+        if (stored && isPersonEntry(stored)) {
+          serviceAccounts.designateRemotePep(stored.dn,
+            'joined ' + String(groupDn));
+        }
+      });
+    });
+  } catch (e) {
+    log.warn(errorCodes.tag('STS-SVCACCT-0052') + 'ldap: a member who ' +
+             'joined ' + groupDn + ' could not be made a service account: ' +
+             ((e && e.message) || e));
+  }
+  log.debug('Leaving designateJoinedRemotePeps(). ' + joined.length +
+            ' joined.');
+}
+
+// The persons in the ambient realm's REMOTE_PEPS group, by DN: the hook
+// `service_accounts.designateRemotePeps()` walks (#1760). Direct members
+// only, as REMOTE_PEPS itself reads the group.
+function remotePepMemberDns() {
+  log.debug('Entering remotePepMemberDns().');
+  const name = String(config.value('roles.remotePepGroup') || '').trim();
+  const group = name && nameUsableInDn(name)
+    ? readGroupEntry(groupDnFor(name)) : null;
+  const out = group ? group.members.map(function (one) {
+    return getEntry(String(one.dn || one.value || ''));
+  }).filter(function (stored) {
+    return !!stored && isPersonEntry(stored);
+  }).map(function (stored) {
+    return String(stored.dn);
+  }) : [];
+  log.debug('Leaving remotePepMemberDns(). ' + out.length);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// AN AUTHORIZATION TAKEN AWAY REVOKES THE TOKENS CARRYING IT (ASVS 5.0.0
+// 8.3.2, 2026-11-30). The two choke points above and below — every write of a
+// group's members, every write of a role — hand WHO LOST something to
+// `oauth-oidc/authorization_revocation.ts`, which decides whether the realm
+// revokes (`oauth2.revokeOnAuthorizationChange`) and revokes the affected
+// tokens through the token register's index. Asked before the observer check,
+// because it is no observer's business, and only for a NARROWING: somebody
+// who joined a group or was given a role holds tokens that carry less than
+// they may have, never more. A seed narrows nobody. LAZILY required, as
+// `noteApplicationRoleChange()` requires SSF's signals, and never into the
+// write: a failure is logged and the write stands.
+//
+// **THE REALM IS ASKED FIRST (#2372's review)**: `revocationWanted()` before
+// anybody's entry is read or a role's groups resolved, so a realm that does
+// not revoke (development by default, or `off`) pays nothing for the
+// narrowing. And the notice says WHAT was taken — role names, group names,
+// permissions (`carried`) — so only the tokens that carry it are revoked.
+// ---------------------------------------------------------------------------
+function revocationWanted(dn) {
+  log.debug('Entering revocationWanted().');
+  let wanted = false;
+  try {
+    wanted = !!require('../oauth-oidc/authorization_revocation')
+      .enabledIn(realmFor(dn));
+  } catch (e) {
+    log.debug('Caught in revocationWanted(): ' + ((e && e.message) || e));
+    log.error(errorCodes.tag('STS-OAUTH-1022') + 'ldap: whether the realm ' +
+              'of ' + dn + ' revokes tokens on an authorization taken away ' +
+              'could not be asked; nothing is revoked: ' +
+              ((e && e.message) || e));
+  }
+  log.debug('Leaving revocationWanted(). ' + wanted);
+  return wanted;
+}
+
+// The roles whose `roleMemberGroup` names one of these group names (a
+// group's `cn` before and after), each as `{ name, permissions }`: what a
+// member who left the group stopped carrying in the roles claim and the
+// scope. Read from the roles container (`entriesUnder()`, its own clock).
+function rolesNamingGroup(lists) {
+  log.debug('Entering rolesNamingGroup().');
+  const wanted = new Set();
+  (lists || []).forEach(function (list) {
+    (list || []).forEach(function (value) {
+      wanted.add(String(value).trim().toLowerCase());
+    });
+  });
+  const out = [];
+  if (wanted.size) {
+    entriesUnder(rolesDn()).forEach(function (role) {
+      const names = role.attributes.rolemembergroup || [];
+      if (names.some(function (value) {
+        return wanted.has(String(value).trim().toLowerCase());
+      })) {
+        out.push({ name: String((role.attributes.cn || [])[0] || ''),
+                   permissions: (role.attributes.rolepermission || [])
+                     .map(String) });
+      }
+    });
+  }
+  log.debug('Leaving rolesNamingGroup(). ' + out.length);
+  return out;
+}
+
+function tellAuthorizationNarrowed(notice) {
+  log.debug('Entering tellAuthorizationNarrowed(). ' + notice.change);
+  try {
+    require('../oauth-oidc/authorization_revocation')
+      .authorizationNarrowed(notice);
+  } catch (e) {
+    log.debug('Caught in tellAuthorizationNarrowed(): ' +
+              ((e && e.message) || e));
+    log.error(errorCodes.tag('STS-OAUTH-1022') + 'ldap: the tokens ' +
+              'carrying an authorization taken away (' + notice.change +
+              ' ' + notice.target + ') could not be revoked; the write ' +
+              'stands: ' + ((e && e.message) || e));
+  }
+  log.debug('Leaving tellAuthorizationNarrowed().');
+}
+
+// ---------------------------------------------------------------------------
+// A POLICY THAT CHANGED, AND A PERSON'S ATTRIBUTE A POLICY READS (ASVS 5.0.0
+// 8.3.2, #2321's policy half). Every write under `ou=policies` — the XACML
+// store's, a revision stamp's, an `ldapmodify`, a delete — passes
+// `putEntry()`, the LDAP modify handler or one of the two deletes, and each
+// hands its before and after here. Only a write that changed what a policy
+// DECIDES is passed on: the document, its enabled and root flags, the
+// application or role it belongs to. A revision stamp (#2352) changes none
+// of them and is dropped here, so a stamp cannot start a re-decision.
+// `oauth-oidc/token_redecision.ts` decides whether the realm revokes and
+// which tokens the policy governs, LAZILY required for
+// `tellAuthorizationNarrowed()`'s reason; a failure is logged and the write
+// stands.
+// ---------------------------------------------------------------------------
+// `token_redecision.ts` as the composition root built it, or null while the
+// stack is still loading: it is built at 23b-vi-c, long after this file
+// seeds `ou=policies` and its people, and a require from here would build
+// its default instance (and `authorization_revocation.ts`'s) before the root
+// could install its own. A write made before then narrows nobody — it is the
+// seed — so nothing is lost by asking `require.cache` instead.
+function redecisionModule() {
+  log.debug('Entering redecisionModule().');
+  let held = null;
+  try {
+    const cached = require.cache[require.resolve(
+      '../oauth-oidc/token_redecision')];
+    held = cached && cached.loaded ? cached.exports : null;
+  } catch (e) {
+    log.debug('Caught in redecisionModule(): ' + ((e && e.message) || e));
+    // Not resolvable in this process (a copy without the module): there is
+    // nothing to tell.
+    held = null;
+  }
+  log.debug('Leaving redecisionModule(). ' + (held ? 'Loaded.' : 'None.'));
+  return held;
+}
+
+const POLICY_DECIDING_ATTRIBUTES = ['xacmlpolicydocument', 'xacmlenabled',
+                                    'xacmlisroot', 'xacmlapplication',
+                                    'xacmlrole'];
+
+function isPolicyEntryDn(dn) {
+  log.debug('Entering isPolicyEntryDn().');
+  const yes = isUnder(dn, policiesDn()) &&
+    normalizeDn(dn) !== normalizeDn(policiesDn());
+  log.debug('Leaving isPolicyEntryDn(). ' + yes);
+  return yes;
+}
+
+function notePolicyWrite(dn, before, after, options) {
+  log.debug('Entering notePolicyWrite(). ' + dn);
+  const was = before || {};
+  const now = after || {};
+  const read = function (attributes, name) {
+    const value = attributes[name] === undefined
+      ? attributes[Object.keys(attributes).filter(function (one) {
+        return one.toLowerCase() === name;
+      })[0]] : attributes[name];
+    return JSON.stringify((Array.isArray(value) ? value
+      : (value === undefined || value === null ? [] : [value])).map(String));
+  };
+  const changed = POLICY_DECIDING_ATTRIBUTES.some(function (name) {
+    return read(was, name) !== read(now, name);
+  });
+  if (!changed) {
+    log.debug('Leaving notePolicyWrite(). Nothing a policy decides moved.');
+    return;
+  }
+  const first = function (name) {
+    const values = JSON.parse(read(now, name)).concat(
+      JSON.parse(read(was, name)));
+    return String(values[0] || '');
+  };
+  const redecision = redecisionModule();
+  if (!redecision) {
+    log.debug('Leaving notePolicyWrite(). The stack is still loading.');
+    return;
+  }
+  try {
+    redecision.policyChanged({
+      realm: realmFor(dn), dn: String(dn), at: Date.now(),
+      name: first('cn') || String(dn),
+      application: first('xacmlapplication'), role: first('xacmlrole'),
+      pepRoute: first('xacmlpeproute'),
+      actor: String((options && options.actor) || '') });
+  } catch (e) {
+    log.debug('Caught in notePolicyWrite(): ' + ((e && e.message) || e));
+    log.error(errorCodes.tag('STS-OAUTH-1028') + 'ldap: the policy ' + dn +
+              ' changed and the live tokens it governs could not be ' +
+              'decided again; the write stands: ' + ((e && e.message) || e));
+  }
+  log.debug('Leaving notePolicyWrite().');
+}
+
+function notePersonAttributesWrite(dn, before, after, options) {
+  log.debug('Entering notePersonAttributesWrite(). ' + dn);
+  const redecision = redecisionModule();
+  if (!redecision) {
+    log.debug('Leaving notePersonAttributesWrite(). The stack is still ' +
+              'loading.');
+    return;
+  }
+  try {
+    redecision.personAttributesChanged({
+      realm: realmFor(dn), username: canonicalUsernameOfDn(dn),
+      before: before || {}, after: after || {}, at: Date.now(),
+      actor: String((options && options.actor) || '') });
+  } catch (e) {
+    log.debug('Caught in notePersonAttributesWrite(): ' +
+              ((e && e.message) || e));
+    log.error(errorCodes.tag('STS-OAUTH-1028') + 'ldap: an attribute of ' +
+              dn + ' changed and the person\'s live tokens could not be ' +
+              'decided again; the write stands: ' + ((e && e.message) || e));
+  }
+  log.debug('Leaving notePersonAttributesWrite().');
+}
+
+// The persons who LEFT a group: in it before and not after, or every member
+// it had when it was deleted or renamed (a rename takes the old name out of
+// every member's groups claim). What they lost is the group's names — its
+// `cn` and its DN, as the groups claim may carry either — and every role
+// that named the group, with that role's permissions.
+function noteMembershipNarrowed(groupDn, before, after, options) {
+  log.debug('Entering noteMembershipNarrowed(). ' + groupDn);
+  if (seeding > 0 || !before || !Object.keys(before).length) {
+    log.debug('Leaving noteMembershipNarrowed(). A seed or a new group.');
+    return;
+  }
+  if (!revocationWanted(groupDn)) {
+    log.debug('Leaving noteMembershipNarrowed(). The realm does not ' +
+              'revoke.');
+    return;
+  }
+  const whole = !!(options && options.everyMember) ||
+                !after || !Object.keys(after).length;
+  const now = new Set(whole ? [] : memberDnsOf(after));
+  const left = memberDnsOf(before).filter(function (dn) {
+    return !now.has(dn);
+  });
+  const people = [];
+  left.forEach(function (dn) {
+    const stored = getEntry(dn);
+    if (stored && isPersonEntry(stored)) {
+      people.push({ dn: String(stored.dn),
+                    username: usernameOfEntry(stored) });
+    }
+  });
+  if (!people.length) {
+    log.debug('Leaving noteMembershipNarrowed(). Nobody left.');
+    return;
+  }
+  const roles = rolesNamingGroup([(before && before.cn) || [],
+                                  (after && after.cn) || []]);
+  const groups = ((before && before.cn) || []).map(String)
+    .concat([String(groupDn), normalizeDn(groupDn)]);
+  const scopes = [];
+  roles.forEach(function (role) {
+    role.permissions.forEach(function (one) {
+      scopes.push(one);
+    });
+  });
+  tellAuthorizationNarrowed({
+    change: 'group', target: String(groupDn), realm: realmFor(groupDn),
+    at: Date.now(), people: people,
+    carried: { groups: groups, roles: roles.map(function (role) {
+      return role.name;
+    }).filter(Boolean), scopes: scopes },
+    why: people.length + ' member(s) left the group ' + groupDn });
+  log.debug('Leaving noteMembershipNarrowed(). ' + people.length +
+            ' left.');
+}
+
 function noteMembershipChange(groupDn, before, after, options) {
   log.debug('Entering noteMembershipChange(). ' + groupDn);
+  // THE MEMBERS' `memberOf` FIRST (#1622), in this turn, so it is in the
+  // write's unit of work; `renamedFrom` is a modifyDN's old DN. An entry that
+  // stopped being a group lists nobody now.
+  const stillGroup = !!after && Object.keys(after).length > 0 &&
+    !!groupRuleFor({ dn: String(groupDn), attributes: after });
+  backLinks.groupWritten((options && options.renamedFrom) || groupDn,
+                         groupDn, before, stillGroup ? after : {});
+  designateJoinedRemotePeps(groupDn, before, after, options);
+  noteMembershipNarrowed(groupDn, before, after, options);
   if (!accountObserver && !accountListeners.length) {
     log.debug('Leaving noteMembershipChange(). Nobody is observing.');
     return;
@@ -27748,8 +31656,116 @@ function personsInGroupNamed(name, into) {
   log.debug('Leaving personsInGroupNamed().');
 }
 
+// WHO LOST SOMETHING WHEN A ROLE WAS WRITTEN (ASVS 5.0.0 8.3.2), and WHAT,
+// for `tellAuthorizationNarrowed()` above. A role created narrows nobody.
+//
+//   * A role DELETED or RENAMED takes its old name out of every holder's
+//     roles claim, so everybody it named loses the role (its name, and the
+//     permissions it authorized). A rename is a deletion for every token
+//     carrying the old name; the next token carries the new one.
+//   * A PERMISSION taken off a role takes that permission from every
+//     holder — and only that: the role is still theirs, so a token carrying
+//     the role and not the permission is left.
+//   * Otherwise only the values taken off: a person, a group's members, an
+//     application (its own tokens), a client that conferred the role (the
+//     tokens of whoever signed in through it), each losing the role.
+//
+// Values are compared as `noteRoleChange()` compares them, and a client's
+// identifier is handed on as written, because the token register files a
+// client by its exact client_id.
+function noteRoleNarrowed(dn, before, after, options) {
+  log.debug('Entering noteRoleNarrowed(). ' + dn);
+  const was = before || {};
+  const now = after || {};
+  if (seeding > 0 || !Object.keys(was).length) {
+    log.debug('Leaving noteRoleNarrowed(). A seed or a new role.');
+    return;
+  }
+  if (!revocationWanted(dn)) {
+    log.debug('Leaving noteRoleNarrowed(). The realm does not revoke.');
+    return;
+  }
+  const valuesOf = function (map, name) {
+    return (map[name] || []).map(function (value) {
+      return String(value).trim();
+    }).filter(Boolean);
+  };
+  const lowered = function (list) {
+    return new Set(list.map(function (value) {
+      return value.toLowerCase();
+    }));
+  };
+  const oldName = String(((was.cn || [])[0]) || '');
+  const newName = String(((now.cn || [])[0]) || '');
+  const gone = !!(options && options.everyMember) ||
+               !Object.keys(now).length ||
+               oldName.toLowerCase() !== newName.toLowerCase();
+  const keptPermissions = lowered(valuesOf(now, 'rolepermission'));
+  const takenPermissions = gone ? []
+    : valuesOf(was, 'rolepermission').filter(function (value) {
+      return !keptPermissions.has(value.toLowerCase());
+    });
+  const wide = gone || takenPermissions.length > 0;
+  const lost = function (name) {
+    const to = lowered(valuesOf(now, name));
+    const out = [];
+    const seen = new Set();
+    valuesOf(was, name).concat(wide ? valuesOf(now, name) : [])
+      .forEach(function (value) {
+        const key = value.toLowerCase();
+        if (seen.has(key) || (!wide && to.has(key))) {
+          return;
+        }
+        seen.add(key);
+        out.push(value);
+      });
+    return out;
+  };
+  const held = new Map();
+  lost('rolememberuser').forEach(function (name) {
+    const located = locateEntry(name);
+    if (located.stored && isPersonEntry(located.stored)) {
+      held.set(normalizeDn(located.stored.dn), located.stored);
+    }
+  });
+  lost('rolemembergroup').forEach(function (name) {
+    personsInGroupNamed(name, held);
+  });
+  const people = Array.from(held.values()).map(function (stored) {
+    return { dn: String(stored.dn), username: usernameOfEntry(stored) };
+  });
+  const applications = lost('rolememberapplication');
+  const conferrers = lost('roleconferredby');
+  if (!people.length && !applications.length && !conferrers.length) {
+    log.debug('Leaving noteRoleNarrowed(). Nothing was taken away.');
+    return;
+  }
+  const role = oldName || newName || String(dn);
+  // A permission taken: that permission alone. The role lost (or its old
+  // name gone): the role's name and what it authorized.
+  const carried = (!gone && takenPermissions.length)
+    ? { scopes: takenPermissions }
+    : { roles: [role], scopes: valuesOf(was, 'rolepermission') };
+  tellAuthorizationNarrowed({
+    change: 'role', target: role, realm: realmFor(dn), at: Date.now(),
+    people: people, applications: applications, conferrers: conferrers,
+    carried: carried,
+    why: 'the role "' + role + '" ' +
+         (gone ? 'was deleted or renamed'
+               : (takenPermissions.length ? 'lost a permission'
+                                          : 'lost members')) });
+  log.debug('Leaving noteRoleNarrowed(). ' + people.length + ' person(s), ' +
+            applications.length + ' application(s), ' + conferrers.length +
+            ' client(s).');
+}
+
 function noteRoleChange(dn, before, after, options) {
   log.debug('Entering noteRoleChange(). ' + dn);
+  // THE HOLDERS' `stsMemberOfRole` FIRST (#1622), as noteMembershipChange()
+  // does for a group's members.
+  backLinks.roleWritten((options && options.renamedFrom) || dn, dn, before,
+                        isRoleEntry({ dn: String(dn) }) ? after : {});
+  noteRoleNarrowed(dn, before, after, options);
   if (!accountObserver && !accountListeners.length) {
     log.debug('Leaving noteRoleChange(). Nobody is observing.');
     return;
@@ -27893,6 +31909,14 @@ function noteApplicationRemoved(stored, via) {
                   detail: '"' + identifier + '" no longer confers the role "' +
                           role + '": the application was deleted by ' + via });
   });
+  // AND ITS CERTIFICATES ARE REVOKED AND LEAVE ITS IDENTIFIER (2026-11-16):
+  // an application's TLS client certificates are recorded under it, so one
+  // registered again under it was listed them (forgetHolderCertificates()).
+  forgetHolderCertificates('application', identifier, '', a,
+                           String(stored.dn), via);
+  // AND ITS EMBEDDED PEPS ARE UNBOUND (#2025): an application registered
+  // later under the same identifier must not inherit them.
+  pepBinding.shared().applicationRemoved(identifier, via);
   try {
     require('../ssf/account_signals').applicationPurged({
       application: identifier, dn: String(stored.dn), via: via,
@@ -27993,7 +32017,9 @@ function sameAttributesApartFromTimestamps(a, b) {
  *
  * @param dn - the entry's DN
  * @param attributes - the whole entry's attributes
- * @param options - `mailSource`, saying who vouches for the address
+ * @param options - `mailSource`, saying who vouches for the address;
+ * `completesCreate`, saying this write is the second half of the create that
+ * made the entry (a SCIM create), so it keeps the creation's instant (#3093)
  * @returns `{ ok: true, created, dn, ... }`, or `{ ok: false, reason }`
  * (`notAPerson`, `full`, `noParent`, `nul` or `operator-code`) marked with
  * its error code
@@ -28045,9 +32071,10 @@ function writePerson(dn, attributes, options) {
       dn: dn
     }, held);
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  // A NEW PERSON'S TWO STAMPS ARE ONE INSTANT (#3093), and so are those of
+  // a person this request is still creating: see stampWritten().
+  stampWritten(stored, created, !existing ||
+    (!!(options && options.completesCreate) && neverModified(before)));
   // Who wrote the address (#64): SCIM says `scim`; see verifyWrittenMail().
   verifyWrittenMail(stored, before, (options && options.mailSource) || '');
   // A REWRITE THAT CHANGED NOTHING IS NOT A MODIFICATION (2026-09-26). SCIM
@@ -28102,6 +32129,91 @@ function writePerson(dn, attributes, options) {
 // process, so comparing with `admin.bootstrapUsername` alone left the seeded
 // account unprotected. Both names are recognised: the generated one is the
 // account seeded now, the configured one an account seeded before #1447.
+// A seeded application of this service (#1393). The identifier on the
+// entry is the name deleteApplication refuses. The DN is the other key:
+// applicationDn() files these short identifiers as cn=<identifier>, so an
+// entry whose appIdentifier was already stripped is still that application
+// and a delete of it is still the removal. The container ou=applications
+// is not one. An entry that is neither — both the DN and the identifier
+// were already changed — cannot be recognised; a restart seeds a new one
+// beside that orphan, and nothing here tries to heal it.
+function applicationIdentifierOf(stored) {
+  log.debug('Entering applicationIdentifierOf().');
+  const values = stored && stored.attributes
+    ? stored.attributes.appidentifier : null;
+  const identifier = values && values.length ? String(values[0]) : '';
+  log.debug('Leaving applicationIdentifierOf().');
+  return identifier;
+}
+
+function protectedApplicationName(stored) {
+  log.debug('Entering protectedApplicationName().');
+  const identifier = applicationIdentifierOf(stored);
+  if (identifier) {
+    log.debug('Leaving protectedApplicationName().');
+    return identifier;
+  }
+  log.debug('Leaving protectedApplicationName(). The DN.');
+  return stored.dn;
+}
+
+function isProtectedApplicationEntry(stored) {
+  log.debug('Entering isProtectedApplicationEntry().');
+  if (!stored || !stored.dn || !isUnder(stored.dn, applicationsDn()) ||
+      normalizeDn(stored.dn) === normalizeDn(applicationsDn())) {
+    log.debug('Leaving isProtectedApplicationEntry(). Not an application.');
+    return false;
+  }
+  const identifier = applicationIdentifierOf(stored);
+  if (identifier && applications.isInternalIdentifier(identifier)) {
+    log.debug('Leaving isProtectedApplicationEntry(). By its identifier.');
+    return true;
+  }
+  const dn = normalizeDn(stored.dn);
+  const ids = applications.internalIdentifiers();
+  for (let i = 0; i < ids.length; i++) {
+    if (normalizeDn(applicationDn(ids[i])) === dn) {
+      log.debug('Leaving isProtectedApplicationEntry(). By its DN.');
+      return true;
+    }
+  }
+  log.debug('Leaving isProtectedApplicationEntry().');
+  return false;
+}
+
+// A delete or a replace of appIdentifier, including a replace with the
+// same value. An add of another value leaves the identity on the entry.
+function protectedApplicationIdentifierChange(stored, changes) {
+  log.debug('Entering protectedApplicationIdentifierChange().');
+  if (!isProtectedApplicationEntry(stored)) {
+    log.debug('Leaving protectedApplicationIdentifierChange(). Not one.');
+    return false;
+  }
+  const list = changes || [];
+  for (let i = 0; i < list.length; i++) {
+    const change = list[i] || {};
+    const operation = String(change.operation || '').toLowerCase();
+    const modification = change.modification || {};
+    const type = String(modification.type || '').toLowerCase();
+    if (type === 'appidentifier' &&
+        (operation === 'delete' || operation === 'replace')) {
+      log.debug('Leaving protectedApplicationIdentifierChange(). Refused.');
+      return true;
+    }
+  }
+  log.debug('Leaving protectedApplicationIdentifierChange().');
+  return false;
+}
+
+function refuseProtectedApplication(req, dn, stored) {
+  log.debug('Entering refuseProtectedApplication().');
+  const sentence = applications.protectedApplicationSentence(
+    protectedApplicationName(stored));
+  log.debug('Leaving refuseProtectedApplication().');
+  return ldapRefusal(req, 'STS-REG-0380', sentence,
+    new ldap.UnwillingToPerformError(sentence), dn);
+}
+
 function isBootstrapAdministratorEntry(stored) {
   log.debug('Entering isBootstrapAdministratorEntry().');
   const wanted = [String(config.value('admin.bootstrapUsername') || ''),
@@ -28166,7 +32278,7 @@ function bootstrapAdministratorOwner() {
 // ---------------------------------------------------------------------------
 const { AsyncLocalStorage } = require('async_hooks');
 const personBatches = new AsyncLocalStorage();
-const PERSON_BATCH_CHUNK = 500;
+const PERSON_BATCH_CHUNK = LdapProperties.PERSON_BATCH_CHUNK;
 
 /**
  * Runs `fn` as one batch of person deletes: what each deleted person held is
@@ -28326,6 +32438,9 @@ function noteIndexesDelete(stored, current) {
         names.index.delete(name);
       }
     });
+    if (names.index.unactivated) {
+      names.index.unactivated.delete(key);
+    }
     names.version = directoryVersion;
   }
   const uuids = uuidIndexes();
@@ -28404,8 +32519,12 @@ function batchForgetEntry(batch, key, before) {
 // group holds. So a delete takes the DN out of each group that lists it, by
 // `member`, `uniqueMember` or (for a person) `memberUid`. This REVERSES the
 // decision that stood here until today (a dangling member left for
-// /admin/groups to report); a member ADDED that names nothing is still
-// accepted, so that state can still be produced and is still reported.
+// /admin/groups to report). A member ADDED that names nothing is refused
+// since the same day (membersNamingNothing(), STS-LDAP-0212), so a delete
+// that does not call this is what is left that can make one: a device's and
+// a SPIFFE registration's or agent's did until #2767. The deletes of this
+// service's own bookkeeping entries (a policy, a role, a truststore) still
+// do not call it.
 //
 // Through the group index (`byMember`), not a walk of the directory: the
 // groups that list a DN are a lookup, and only those are rewritten, each
@@ -28419,12 +32538,23 @@ function batchForgetEntry(batch, key, before) {
  * @param origin - who deleted it, for the group writes
  * @returns how many groups were rewritten
  */
+// A CONSEQUENCE OF A DOOR'S ACT (#2971), so the directory's own write: run
+// with no principal, for `ProtectedFields.asDirectory()`'s reason.
 function forgetGroupMemberships(dn, origin) {
   log.debug('Entering forgetGroupMemberships().');
+  const answer = ProtectedFields.asDirectory(function () {
+    return forgetGroupMembershipsNow(dn, origin);
+  });
+  log.debug('Leaving forgetGroupMemberships().');
+  return answer;
+}
+
+function forgetGroupMembershipsNow(dn, origin) {
+  log.debug('Entering forgetGroupMembershipsNow().');
   const key = normalizeDn(dn);
   const listed = groupIndexNow().byMember.get(key);
   if (!listed || !listed.size) {
-    log.debug('Leaving forgetGroupMemberships(). In no group.');
+    log.debug('Leaving forgetGroupMembershipsNow(). In no group.');
     return 0;
   }
   let changed = 0;
@@ -28478,7 +32608,7 @@ function forgetGroupMemberships(dn, origin) {
     log.info('ldap: the deleted ' + dn + ' was taken out of ' + changed +
              ' group(s).');
   }
-  log.debug('Leaving forgetGroupMemberships(). ' + changed + '.');
+  log.debug('Leaving forgetGroupMembershipsNow(). ' + changed + '.');
   return changed;
 }
 
@@ -28500,12 +32630,23 @@ function forgetGroupMemberships(dn, origin) {
  * @param newName - their username after, or ''
  * @returns how many groups were rewritten
  */
+// A CONSEQUENCE OF A DOOR'S ACT (#2971), so the directory's own write: run
+// with no principal, for `ProtectedFields.asDirectory()`'s reason.
 function moveGroupMemberships(oldDn, newDn, oldName, newName) {
   log.debug('Entering moveGroupMemberships().');
+  const answer = ProtectedFields.asDirectory(function () {
+    return moveGroupMembershipsNow(oldDn, newDn, oldName, newName);
+  });
+  log.debug('Leaving moveGroupMemberships().');
+  return answer;
+}
+
+function moveGroupMembershipsNow(oldDn, newDn, oldName, newName) {
+  log.debug('Entering moveGroupMembershipsNow().');
   const key = normalizeDn(oldDn);
   const listed = groupIndexNow().byMember.get(key);
   if (!listed || !listed.size) {
-    log.debug('Leaving moveGroupMemberships(). In no group.');
+    log.debug('Leaving moveGroupMembershipsNow(). In no group.');
     return 0;
   }
   let changed = 0;
@@ -28558,7 +32699,7 @@ function moveGroupMemberships(oldDn, newDn, oldName, newName) {
                 ' (' + written.reason + ').');
     }
   });
-  log.debug('Leaving moveGroupMemberships(). ' + changed + '.');
+  log.debug('Leaving moveGroupMembershipsNow(). ' + changed + '.');
   return changed;
 }
 
@@ -28586,11 +32727,28 @@ function moveGroupMemberships(oldDn, newDn, oldName, newName) {
 // which is how a service account under `ou=users` is found without paging
 // the people. A device's `owner` is its holder, not an authority, and is the
 // device register's (`common/devices.ts`); it is left alone.
+//
+// A SERVICE ACCOUNT WHOSE LAST OWNER IS DELETED IS GIVEN THE REALM'S
+// ADMINISTRATOR (2026-11-15, rcbj: "if the last owner is deleted, then the
+// realm admin account should be added as the owner"). #1813 made "once an
+// account has an owner, it always has one" true at every door that WRITES
+// the owners; a delete of the owner's own entry was the one way left to
+// strand an account. So where taking the deleted DN off would empty
+// `stsServiceAccountOwner`, the same write names realmAdministratorOwner()
+// instead — the realm's Admin Write group, else its bootstrap administrator,
+// the choice #1760 makes for a remote PEP's identity, so the two agree —
+// and an `admin.service-account.owner-added` row (actor `system`) names
+// both DNs. With neither the account is left with none, as before, and
+// STS-SVCACCT-0068 says so; an administrator's add-owner (the Service
+// account tab, `add-service-account-owner`, `set-service-account` with
+// `owners`, an LDAP modify adding a value) is what repairs it, and nothing
+// refuses that write. An account that named no owner before (requireOwner
+// off) names nothing to take off, so it is never visited here.
 // ---------------------------------------------------------------------------
 const OWNER_REFERENCE_ATTRIBUTES = ['owner', 'stsserviceaccountowner'];
 // The most entries one store question may answer; past it the line says some
 // may still name the DN (STS-ADMIN-0923). An owner is named on few objects.
-const OWNER_REFERENCE_LIMIT = 1000;
+const OWNER_REFERENCE_LIMIT = LdapProperties.OWNER_REFERENCE_LIMIT;
 
 // Whether owner values name `key` (a normalised DN). Called for every
 // resident entry's owner attributes from entriesNamingOwner(): no
@@ -28616,6 +32774,33 @@ function ownerValuesReplaced(values, key, to) {
   });
   log.debug('Leaving ownerValuesReplaced(). ' + out.length + '.');
   return out;
+}
+
+// Who a service account is given when its last owner is deleted: the
+// ambient realm's Admin Write group (`admin.writeGroup`, resolved in this
+// realm's directory, so its own roster), else its bootstrap administrator —
+// #1760's remotePepOwnerCandidates() order, so the two agree. Neither may be
+// one of `excluded` (normalised DNs: the deleted entry and the account
+// itself). Returns `{ kind, dn, name }`, or null where nothing qualifies.
+function realmAdministratorOwner(excluded) {
+  log.debug('Entering realmAdministratorOwner().');
+  const candidates = [String(config.value('admin.writeGroup') || ''),
+                      String(require('../common/bootstrap_name').current() ||
+                             '')];
+  for (const one of candidates) {
+    const text = one.trim();
+    if (!text) {
+      continue;
+    }
+    const owner = resolveServiceAccountOwner(text);
+    if ((owner.kind === 'group' || owner.kind === 'person') &&
+        (excluded || []).indexOf(normalizeDn(owner.dn)) < 0) {
+      log.debug('Leaving realmAdministratorOwner(). ' + owner.dn);
+      return owner;
+    }
+  }
+  log.debug('Leaving realmAdministratorOwner(). None.');
+  return null;
 }
 
 // The groups and service accounts of the ambient realm naming `key` (a
@@ -28716,6 +32901,12 @@ function rewriteOwnerReferences(oldDn, newDn, origin) {
     if (isPersonEntry(stored) &&
         ownerValuesName(at.stsserviceaccountowner, key)) {
       const owners = ownerValuesReplaced(at.stsserviceaccountowner, key, to);
+      // THE LAST OWNER DELETED: the realm's administrator, in this write.
+      const heir = owners.length ? null
+        : realmAdministratorOwner([key, normalizeDn(stored.dn)]);
+      if (heir) {
+        owners.push(heir.dn);
+      }
       if (writeServiceAccount(stored.dn,
                               { stsServiceAccountOwner: owners })) {
         changed += 1;
@@ -28726,6 +32917,28 @@ function rewriteOwnerReferences(oldDn, newDn, origin) {
                                 'the service account ' + stored.dn + why +
                                 (owners.length ? ''
                                   : '; it names no owner now') });
+        }
+        if (heir) {
+          audit.audit({ action: 'admin.service-account.owner-added',
+                        actor: 'system', target: stored.dn,
+                        channel: 'internal', outcome: 'success',
+                        summary: 'added ' + heir.dn + ', the realm\'s ' +
+                                 'administrator, to the owners of the ' +
+                                 'service account ' + stored.dn + ': its ' +
+                                 'last owner, ' + oldDn + ', was deleted' +
+                                 why,
+                        detail: { owner: heir.dn, deletedOwner: oldDn,
+                                  reason: 'last owner deleted' } });
+          log.info('ldap: the service account ' + stored.dn + ' lost its ' +
+                   'last owner, ' + oldDn + why + ', and is owned by ' +
+                   heir.dn + ' now.');
+        } else if (!to && !owners.length) {
+          log.warn(errorCodes.tag('STS-SVCACCT-0068') + 'ldap: the ' +
+                   'service account ' + stored.dn + ' lost its last ' +
+                   'owner, ' + oldDn + why + ', and names none now: this ' +
+                   'realm has neither an Admin Write group nor a bootstrap ' +
+                   'administrator to own it. An administrator adding an ' +
+                   'owner repairs it.');
         }
       } else {
         log.error(errorCodes.tag('STS-ADMIN-0922') + 'ldap: could not ' +
@@ -28781,10 +32994,13 @@ function moveOwnerReferences(oldDn, newDn) {
 // marked BY ITS DN (a DN-less touch invalidates every cached listing and makes
 // the next flush diff the whole store), and the consequences are noted: the
 // observers at once, what the person held through the ambient batch.
-function removePersonEntry(stored, door) {
+// `options.moved` is a re-homing (`common/cell_rehome.ts`): the person goes
+// on in another cell, so what they hold outside the entry is not ended here.
+function removePersonEntry(stored, door, options) {
   log.debug('Entering removePersonEntry(). dn=' + stored.dn);
   const goneAttributes = attributeSnapshot(stored);
   const goneName = usernameOfEntry(stored);
+  const goneUuid = entryUuidOf(stored);
   // The passkeys the person held leave the report with them (#942).
   const gonePasskeys = (stored.attributes.stswebauthncredential || [])
     .slice(0);
@@ -28805,8 +33021,15 @@ function removePersonEntry(stored, door) {
   // AFTER the entry is gone, so a RISC account-purged reports a purge that
   // actually happened; and with the name carried, because
   // canonicalUsernameOfDn() can no longer read an entry that is not there.
+  // AN UNDONE CREATE (#1590's smaller option, `options.undo`) tells nobody
+  // outside: the person never stood, so no RISC account-purged, no outbound
+  // SCIM delete and no account observer, and nothing to end
+  // (`consequences: false`). The entry observer's indexes are still told.
   noteAccountChange('deleted:' + goneName, stored.dn, goneAttributes, {},
-                    { door: door });
+                    Object.assign({ door: door }, options && options.actor
+                      ? { actor: String(options.actor) } : {},
+                    options && options.undo
+                      ? { consequences: false, quiet: true } : {}));
   // AND OUT OF EVERY GROUP AND ROLE THAT NAMED THEM (2026-11-10, #1612):
   // somebody made again under the username would otherwise be in the same
   // groups and hold the same roles (forgetGroupMemberships(),
@@ -28817,7 +33040,151 @@ function removePersonEntry(stored, door) {
   // (#607), and somebody made again at this DN would own it all again
   // (forgetOwnerReferences()).
   forgetOwnerReferences(stored.dn, door);
+  // AND EVERY CERTIFICATE THEY HAD IS REVOKED AND LEAVES THEIR NAME
+  // (2026-11-16, #1612's rule): the TLS client and message-signing register
+  // finds a holder by name, so somebody made again under the username was
+  // listed every certificate this person had (forgetHolderCertificates()).
+  if (!(options && options.moved)) {
+    forgetHolderCertificates('person', goneName,
+                             goneUuid ? 'urn:uuid:' + goneUuid : '',
+                             goneAttributes, stored.dn, door);
+    // AND EVERYTHING ELSE KEPT UNDER THEIR NAME OR DN (2026-11-16, rcbj:
+    // "address all those things a recreated user inherits")
+    // — forgetPersonHoldings().
+    forgetPersonHoldings(goneName, stored.dn, door,
+                         { uuid: goneUuid,
+                           mail: goneAttributes.mail || [] });
+  }
   log.debug('Leaving removePersonEntry().');
+}
+
+// A deleted person's or application's certificates, revoked and detached from
+// its name by `common/tls_client_certificates.js`'s `forgetDeletedHolder()`,
+// which argues it. In the entry's realm, after the entry is gone; nothing it
+// does may stop the delete, which has happened.
+function forgetHolderCertificates(kind, id, subject, attributes, dn, door) {
+  log.debug('Entering forgetHolderCertificates(). ' + kind + ' ' + id);
+  try {
+    require('../common/tls_client_certificates').forgetDeletedHolder({
+      kind: kind, id: id, subject: subject, attributes: attributes,
+      realm: realmFor(dn).id, door: door });
+  } catch (e) {
+    log.error(errorCodes.tag('STS-PKI-0280') + 'ldap: the certificates of ' +
+              'the deleted ' + kind + ' ' + dn + ' could not be revoked and ' +
+              'detached from its name: ' + ((e && e.message) || e));
+  }
+  log.debug('Leaving forgetHolderCertificates().');
+}
+
+// ---------------------------------------------------------------------------
+// WHAT A DELETED PERSON HELD OUTSIDE THEIR ENTRY, UNDER THEIR NAME OR DN
+// (2026-11-16, rcbj: "address all those things a recreated user inherits";
+// the rule is #1612's, a deleted object made again under the same name
+// inherits nothing). A person made again under the username has the same name
+// and the same DN and a NEW `entryUUID`, so every store keyed by either found
+// the deleted person's rows and handed them over. Each store's own door
+// forgets them, in the entry's realm, synchronously — before this delete is
+// answered, so nothing made under the name afterwards can be what is
+// forgotten (the deferred step `account_state.ts` takes for sessions has to
+// read its ids first for the same reason):
+//
+//   * the devices they owned, removed and their certificates revoked
+//     (`devices.forgetOwner()`, found by the owner index);
+//   * their post-login progress (`post_login.forgetPerson()`, a key per
+//     activity);
+//   * the mail they declined (`mail.forgetPerson()`, one key);
+//   * a partner's stop on them through each federation relationship
+//     (`federation_blocks.forgetPerson()`, a key per relationship);
+//   * their name on every GNAP application's approvers
+//     (`gnap_signals.forgetApprover()`, a list per application);
+//   * their `/admin/users` row and token-holder row
+//     (`admin_stats.forgetIdentity()`, a key each);
+//   * the enrolments pending for them — the authenticator app, a security
+//     key, an administrator's ceremony (`credentials.forgetPending()`) —
+//     and the rich authorization Allows they gave
+//     (`authorization_details.forgetPerson()`), both minutes-long;
+//   * the risk standing this process holds for them
+//     (`risk_engine.forgetStanding()`, one key);
+//   * their Kerberos principal record, RETIRED rather than removed — it
+//     keeps the sign-out stamp that refuses their tickets — so the next
+//     person under the name gets a RID, a SID, of their own
+//     (`krb5_principals.retirePerson()`, one key);
+//   * the AuthZEN access requests naming them as the subject — by the
+//     username, the `urn:uuid:` subject or a mail address, as a PEP sent
+//     it: a pending one cancelled, an approval revoked
+//     (`authzen_access_request.forgetSubject()`, through its subject
+//     index, a key per identifier).
+//
+// The RISC register's `purged` row is not forgotten here: it is the evidence
+// that the purge went out, and `ssf/risc.ts` moves it out of the name when
+// the name is given to a new entry (`retireNamesake()`). Group and role
+// memberships, owner lists, certificates, the photo and what the person held
+// live are each forgotten above, by their own doors. Nothing here may stop
+// the delete, which has happened: a step that throws is logged under
+// STS-LDAP-0222 and the rest go on. A re-homing (`moved`) never comes here.
+// ---------------------------------------------------------------------------
+function forgetPersonHoldings(name, dn, door, also) {
+  log.debug('Entering forgetPersonHoldings(). ' + dn);
+  const via = String(door || 'a directory delete');
+  const more = also || {};
+  // Every name a PEP may have given AuthZEN for this person: the username,
+  // the `urn:uuid:` subject and the mail addresses.
+  const subjectIds = [name]
+    .concat(more.uuid ? ['urn:uuid:' + more.uuid] : [])
+    .concat(more.mail || []);
+  const steps = [
+    { what: 'devices', act: function () {
+      require('../common/devices').forgetOwner(dn, via);
+    } },
+    { what: 'post-login progress', act: function () {
+      require('../common/post_login').forgetPerson(name);
+    } },
+    { what: 'mail preferences', act: function () {
+      require('../common/mail').forgetPerson(name);
+    } },
+    { what: 'federation blocks', act: function () {
+      const federations = require('../federation/federation').list()
+        .map(function (one) {
+          return String(one.fedId || '');
+        });
+      require('../federation/federation_blocks').forgetPerson(name,
+                                                              federations);
+    } },
+    { what: 'GNAP approvals', act: function () {
+      require('../gnap/gnap_signals').forgetApprover(name);
+    } },
+    { what: 'identity register', act: function () {
+      require('../common/admin_stats').forgetIdentity(name);
+    } },
+    { what: 'pending enrolments', act: function () {
+      require('../common/credentials').forgetPending(name);
+    } },
+    { what: 'authorization details allowed', act: function () {
+      require('../oauth-oidc/authorization_details').forgetPerson(name);
+    } },
+    { what: 'risk standing', act: function () {
+      require('../risk/risk_engine').forgetStanding(realmFor(dn).id, name);
+    } },
+    { what: 'Kerberos principal', act: function () {
+      require('../kerberos/krb5_principals').retirePerson(name);
+    } },
+    { what: 'AuthZEN access requests', act: function () {
+      require('../authzen/authzen_access_request').forgetSubject(subjectIds);
+    } }
+  ];
+  realms.run(realmFor(dn), function () {
+    steps.forEach(function (step) {
+      try {
+        step.act();
+      } catch (e) {
+        log.error(errorCodes.tag('STS-LDAP-0222') + 'ldap: the ' + step.what +
+                  ' of the deleted person ' + dn + ' could not be forgotten ' +
+                  '(' + via + '), so a person made again under the name may ' +
+                  'inherit them: ' + ((e && e.message) || e));
+      }
+    });
+  });
+  log.debug('Leaving forgetPersonHoldings().');
 }
 
 // Delete a person's entry. Since 2026-11-10 (#1612, rcbj) it takes that DN out
@@ -28833,7 +33200,8 @@ function removePersonEntry(stored, door) {
  * outside one, as a batch of one.
  *
  * @param dn - the SCIM id or DN
- * @param options - `door`, the words the sign-out names (a SCIM DELETE)
+ * @param options - `door`, the words the sign-out names (a SCIM DELETE);
+ *   `moved`, a re-homing to another cell, which keeps the certificates
  * @returns `{ ok: true, dn }`, or a refusal marked with its error code
  */
 function deletePerson(dn, options) {
@@ -28860,8 +33228,18 @@ function deletePerson(dn, options) {
     return coded('STS-LDAP-0014',
                  { ok: false, reason: 'notLeaf', dn: stored.dn });
   }
+  // THE LAST SECURITY ADMINISTRATOR (#3072), whichever door deletes them.
+  // A move between cells and an undone create take nobody away.
+  const lastRefusal = (options && (options.moved || options.undo)) ? null
+    : securityRosterPersonRefusal(stored.dn);
+  if (lastRefusal) {
+    log.debug('Leaving deletePerson(). The last Security Administrator.');
+    return lastRefusal;
+  }
   removePersonEntry(stored,
-                    String((options && options.door) || 'a SCIM DELETE'));
+                    String((options && options.door) || 'a SCIM DELETE'),
+                    { moved: !!(options && options.moved),
+                      undo: !!(options && options.undo) });
   log.debug('Leaving deletePerson(). ' + entries.size + ' entry/entries left.');
   return { ok: true, dn: stored.dn };
 }
@@ -29132,9 +33510,7 @@ function writeGroupEntry(dn, attributes, origin) {
     log.debug('Leaving writeGroupEntry(). A value carries a NUL.');
     return stored;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   log.debug('Leaving writeGroupEntry(). The entry was ' +
             (existing ? 'updated.' : 'created.'));
   return { ok: true, created: !existing, dn: stored.dn,
@@ -29161,6 +33537,15 @@ function deleteGroupEntry(dn) {
     log.debug('Leaving deleteGroupEntry(). It has children.');
     return coded('STS-LDAP-0014',
                  { ok: false, reason: 'notLeaf', dn: stored.dn });
+  }
+  // THE LAST SECURITY ADMINISTRATOR (#3072): deleting the group takes
+  // every one of them.
+  const rosterRefusal = securityRosterRefusal(stored.dn, stored.attributes,
+                                              {});
+  if (rosterRefusal) {
+    log.debug('Leaving deleteGroupEntry(). The Security Administrator ' +
+              'roster.');
+    return rosterRefusal;
   }
   entries.delete(normalizeDn(stored.dn));
   touchDirectory();
@@ -29366,9 +33751,9 @@ function createGroup(displayName, options) {
     detail: { reason: note,
               members: members.join(', '),
               memberCount: members.length,
-              // ON THE ROW BECAUSE NOTHING ELSE RECORDS THE MOMENT. This
-              // directory does no referential integrity, so a member that names
-              // nothing is a state /admin/groups reports and cannot date.
+              // ON THE ROW BECAUSE NOTHING ELSE RECORDS THE MOMENT. Until
+              // 2026-11-10 a member could name nothing, a state /admin/groups
+              // reports and cannot date; an older store may still hold one.
               entriesNow: totalEntries() }
   });
   log.debug('Leaving createGroup(). ' + written.dn + ' was created.');
@@ -29450,11 +33835,10 @@ function memberDnFor(nameOrDn) {
 //   * (IT REFUSES A MEMBER THAT NAMES NOTHING since 2026-11-10, rcbj: a group
 //     lists only what is there, as membersNamingNothing() argues. Until then
 //     it accepted one, so the state /admin/groups reports could be produced.)
-//   * **IT DOES NOT WRITE `memberOf` ONTO THE PERSON.** Nothing in this service
-//     maintains that attribute — it is not even standard — and `admin_rbac.js`
-//     refuses a revoke of a membership held that way for exactly this reason.
-//     Writing it here would make this the one door that creates a fact no other
-//     door can undo.
+//   * **IT DOES NOT WRITE `memberOf` ONTO THE PERSON ITSELF.** Since #1622 the
+//     group's write does, through `putEntry()`'s membership note and
+//     `ldap/back_links.ts`, for every door alike; a door that wrote it as well
+//     would be a second definition of the same fact.
 //   * **IT DOES NOT NEST-EXPAND.** A member that is itself a group is stored as
 //     one value and nobody inside it is counted; /admin/groups says so on the
 //     page. Nothing here walks a group tree, and a function that flattened on
@@ -29596,16 +33980,9 @@ function addGroupMember(group, member, options) {
            present: target.present, attribute: key,
            memberCount: (attributes[key] || []).length,
            entry: written.entry,
-           message: target.dn + ' is now a member of ' + existing.dn + '.' +
-                    (target.present ? ''
-                                    : ' NOTHING IS AT THAT DN — they have ' +
-                                      'not authenticated here and nobody has ' +
-                                      'created them, so the membership ' +
-                                      'DANGLES until one of those happens. ' +
-                                      'It is written rather than refused ' +
-                                      'because this directory does no ' +
-                                      'referential integrity in either ' +
-                                      'direction.') };
+           // A member that names nothing was refused above (STS-LDAP-0212),
+           // so the old sentence for one that DANGLES is gone with it (#1671).
+           message: target.dn + ' is now a member of ' + existing.dn + '.' };
 }
 
 // ---------------------------------------------------------------------------
@@ -29732,7 +34109,7 @@ function setGroupMail(group, mail, options) {
 // nothing in this service reads `owner` to decide anything.
 // ---------------------------------------------------------------------------
 /** The most owners a group may name; for more, name a group. */
-const MAX_GROUP_OWNERS = 25;
+const MAX_GROUP_OWNERS = LdapProperties.MAX_GROUP_OWNERS;
 
 /**
  * Describes a group's `owner` values: each resolved to a person or a group
@@ -30131,10 +34508,6 @@ function ldapSpiffeView(req) {
                     entriesPage: req.query.entriesPage || '',
                     agentsPage: req.query.agentsPage || '',
                     per: perOf(req, pagedEntries.paging) };
-  const entriesNav = admin.pageNavPair('/admin/ldap/spiffe', carried,
-                                       pagedEntries.paging);
-  const agentsNav = admin.pageNavPair('/admin/ldap/spiffe', carried,
-                                      pagedAgents.paging);
 
   const payload = {
     baseDn: baseDn(),
@@ -30217,9 +34590,6 @@ function ldapApplicationsView(req) {
   });
   const paged = directoryPaging(req, filtered, 'applications');
   const paging = paged.paging;
-  const filterParams = { q: wantedText || '', per: perOf(req, paging) };
-  const nav = admin.pageNavPair('/admin/ldap/applications', filterParams,
-                                paging);
 
   const payload = {
     baseDn: baseDn(),
@@ -30274,9 +34644,6 @@ function ldapFederationsView(req) {
   });
   const paged = directoryPaging(req, filtered, 'relationships');
   const paging = paged.paging;
-  const filterParams = { q: wantedText || '', per: perOf(req, paging) };
-  const nav = admin.pageNavPair('/admin/ldap/federations', filterParams,
-                                paging);
 
   const payload = {
     baseDn: baseDn(),
@@ -30495,8 +34862,6 @@ function ldapDevicesView(req) {
   });
   const paged = directoryPaging(req, filtered, 'devices');
   const paging = paged.paging;
-  const filterParams = { q: wantedText || '', per: perOf(req, paging) };
-  const nav = admin.pageNavPair('/admin/ldap/devices', filterParams, paging);
   const shownAttributes = function (entry) {
     const out = {};
     Object.keys(entry.attributes).sort().forEach(function (name) {
@@ -30587,8 +34952,6 @@ function ldapRolesView(req) {
   });
   const paged = directoryPaging(req, filtered, 'roles');
   const paging = paged.paging;
-  const filterParams = { q: wantedText || '', per: perOf(req, paging) };
-  const nav = admin.pageNavPair('/admin/ldap/roles', filterParams, paging);
 
   const payload = {
     baseDn: baseDn(),
@@ -30663,8 +35026,6 @@ function ldapPoliciesView(req) {
   });
   const paged = directoryPaging(req, filtered, 'policies');
   const paging = paged.paging;
-  const filterParams = { q: wantedText || '', per: perOf(req, paging) };
-  const nav = admin.pageNavPair('/admin/ldap/policies', filterParams, paging);
 
   const first = function (row, name) {
     log.debug("Entering first().");
@@ -30734,9 +35095,66 @@ function ldapPoliciesView(req) {
 // registering is what buys it the nudge and a row on the console. So policy
 // distribution can be working perfectly with nothing in here.
 // ---------------------------------------------------------------------------
+// THE HEARTBEAT'S RECORD ON THIS PAGE (#1882). A heartbeat that changes
+// nothing durable no longer rewrites the entry: its last-seen time, its
+// counters, its signal health and its in-use reports are kept in
+// `xacml_pep_registry.ts`'s liveness store. This page draws ENTRIES, so the
+// newer values are put over the entry's own here, through the register's
+// `all()`, which joins the two exactly as every other page of PEPs does —
+// otherwise this page alone would show a PEP last seen at its last durable
+// change. `ldapsearch` on 389 reads the entry as stored, and that is what
+// the schema's `xacmlPepLastSeen` says.
+function withPepLiveness(rows) {
+  log.debug('Entering withPepLiveness().');
+  let live = [];
+  try {
+    live = typeof xacmlPepRegistry.all === 'function'
+      ? xacmlPepRegistry.all() : [];
+  } catch (e) {
+    // The page draws the entries as stored rather than failing over the
+    // overlay; nothing is written here.
+    log.debug('Caught in withPepLiveness(): ' + ((e && e.message) || e));
+    live = [];
+  }
+  const byName = new Map();
+  live.forEach(function (one) {
+    byName.set(one.name, one);
+  });
+  rows.forEach(function (row) {
+    const one = byName.get(row.name);
+    if (!one || !one.lastSeen || !row.attributes) {
+      return;
+    }
+    const attributes = row.attributes;
+    attributes[canonicalName('xacmlpeplastseen')] = [one.lastSeen];
+    attributes[canonicalName('xacmlpepdecisions')] = [String(one.decisions)];
+    attributes[canonicalName('xacmlpepallowed')] = [String(one.allowed)];
+    attributes[canonicalName('xacmlpeprefused')] = [String(one.refused)];
+    attributes[canonicalName('xacmlpepundischargeable')] =
+      [String(one.undischargeable)];
+    if (one.lastNotify) {
+      attributes[canonicalName('xacmlpeplastnotify')] = [one.lastNotify];
+    }
+    if (one.signals) {
+      attributes[canonicalName('xacmlpepsignals')] =
+        [JSON.stringify(one.signals)];
+    }
+    if (one.settingsInUse) {
+      attributes[canonicalName('xacmlpepsettingsinuse')] =
+        [JSON.stringify(one.settingsInUse)];
+    }
+    if (one.listenersInUse) {
+      attributes[canonicalName('xacmlpeplistenersinuse')] =
+        [JSON.stringify(one.listenersInUse)];
+    }
+  });
+  log.debug('Leaving withPepLiveness(). ' + byName.size + ' record(s).');
+  return rows;
+}
+
 function ldapPepsView(req) {
   log.debug('Entering ldapPepsView().');
-  const all = allPeps();
+  const all = withPepLiveness(allPeps());
   const wantedText = String(req.query.q || '').trim();
   const needle = wantedText.toLowerCase();
   const filtered = all.filter(function (row) {
@@ -30757,8 +35175,6 @@ function ldapPepsView(req) {
   });
   const paged = directoryPaging(req, filtered, 'peps');
   const paging = paged.paging;
-  const filterParams = { q: wantedText || '', per: perOf(req, paging) };
-  const nav = admin.pageNavPair('/admin/ldap/peps', filterParams, paging);
 
   const first = function (row, name) {
     log.debug("Entering first().");
@@ -31430,38 +35846,6 @@ function describeDirectoryCaches() {
       return out;
     }
   });
-  cacheRegistry.register({
-    name: 'ldap.memberof-claims',
-    title: 'memberOf claims, by group',
-    description: 'For each group, the entries whose own memberOf names it, ' +
-      'so the groups and roster pages do not walk the realm once per group ' +
-      '(#352).',
-    owner: 'ldap/ldap_server.js',
-    scope: 'realm',
-    maxEntries: function () {
-      return 1;
-    },
-    bound: 'Structural: one index per realm, one row per memberOf value.',
-    lifetime: function () {
-      return 'Until the directory is next written, anywhere.';
-    },
-    entries: function () {
-      const out = [];
-      claimsIndexes.existing().forEach(function (held, id) {
-        if (!held.byGroup) {
-          return;
-        }
-        out.push({
-          realm: id,
-          key: held.byGroup.size + ' group(s) claimed',
-          validUntil: null,
-          valid: held.version === directoryVersion,
-          basis: 'directory version'
-        });
-      });
-      return out;
-    }
-  });
   log.debug("Leaving describeDirectoryCaches().");
 }
 
@@ -31546,6 +35930,11 @@ module.exports = {
   // The search narrowing's filter analysis (#320), for
   // tests/ldap_search_narrowing.js.
   indexedLookupsOf: indexedLookupsOf,
+  // The credential and sign-in name notices (ASVS 5.0.0 6.3.7), for
+  // tests/account_name_change_mail.js: a writer that names its actor by a
+  // bare username (an HTTP door) is reached by no LDAP operation, whose
+  // audit source names the connection.
+  noteCredentialAttributes: noteCredentialAttributes,
   // THE CONSOLE'S PROSE (#543 phase 2b): the routes whose answers carry
   // this module's sentences, and the sentences by key.
   PROSE_ROUTES: PROSE_ROUTES,
@@ -31556,6 +35945,9 @@ module.exports = {
   // and the group membership put back at the receiving cell.
   adoptEntry: adoptEntry,
   dropMemberships: dropMemberships,
+  // #3072: the last Security Administrator, asked by the doors that do not
+  // reach putEntry().
+  securityRosterPersonRefusal: securityRosterPersonRefusal,
   // WHAT A CREATE TAKES, CLAIMED ACROSS NODES (#46 section 3), for the SCIM
   // and management-API doors. See `directory_create_claims.js`.
   claimCreate: claimCreate,
@@ -31604,6 +35996,12 @@ module.exports = {
   // loaded; the portal and set-pseudonyms ask the second.
   personNameOf: personNameOf,
   writePseudonyms: writePseudonyms,
+  // The only writer of the registration operational attributes (#1395).
+  setRegistrationFacts: setRegistrationFacts,
+  // The people holding an address, case folded (#1395's review): the
+  // registration door asks it before it creates, and was calling a name
+  // this module did not export, so every address read as taken.
+  peopleByMail: peopleByMail,
   // The census's asynchronous resolution and the census itself (#621), for
   // tests/credential_census_async.js, which compares each with its
   // synchronous twin and counts what the store was asked.
@@ -31633,6 +36031,8 @@ module.exports = {
   // stores, the one writer the console and /admin-api go through, and the
   // index's state for the tests.
   certificateHolders: certificateHolders,
+  pivCardHolders: pivCardHolders,
+  certificateBindingHolders: certificateBindingHolders,
   storedCertificatesOf: storedCertificatesOf,
   changeStoredCertificate: changeStoredCertificate,
   certificateIndexState: certificateIndexState,
@@ -31670,6 +36070,8 @@ module.exports = {
   // instead of listing everybody (SCIM's `userName eq`).
   directoryIsWindowed: directoryIsWindowed,
   personNames: personNames,
+  personFoldTaken: personFoldTaken,
+  unactivatedRegistrationCount: unactivatedRegistrationCount,
   personDns: personDns,
   residentsPage: residentsPage,
   residentsPageAsync: residentsPageAsync,
@@ -31689,7 +36091,17 @@ module.exports = {
   ldapDevicesView: ldapDevicesView,
   readPerson: readPerson,
   writePerson: writePerson,
+  // A write whose compare the store decides (#2503).
+  guardDirectoryWrite: guardDirectoryWrite,
   deletePerson: deletePerson,
+  // Whether an entry is its realm's bootstrap administrator, which no door
+  // deletes: the management API's person delete asks it before its own
+  // refusals (2026-11-16), so the account meets STS-LDAP-0077 first.
+  isBootstrapAdministratorEntry: isBootstrapAdministratorEntry,
+  // Whether an entry is a seeded application of this service, which no
+  // door removes (#1393). The test hands it an entry whose identifier
+  // attribute is already gone, so the DN comparison is what answers.
+  isProtectedApplicationEntry: isProtectedApplicationEntry,
   inPersonBatch: inPersonBatch,
   personBatchStep: personBatchStep,
   groupDnFor: groupDnFor,
@@ -31735,6 +36147,9 @@ module.exports = {
     log.debug("Leaving localHandler().");
     return LOCAL_HANDLERS[operation];
   },
+  // For `tests/ldap_cluster_barrier.js`, which drives it with a stub
+  // barrier so the ORDER is what is asserted (run #510).
+  afterClusterCatchUp: afterClusterCatchUp,
   operationRequest: operationRequest,
   operationContext: operationContext,
   performOperation: performOperation,
@@ -31868,9 +36283,44 @@ module.exports = {
     log.debug('Entering openHeldNameWatches().');
     log.debug('Leaving openHeldNameWatches().');
     return heldNameWatches.size;
-  }
+  },
+  // THE BACK-LINKS (#1622): the repair the scheduler job runs, in the
+  // ambient realm (`{ upgrade: true | false | 'auto' }`), and one entry's
+  // links worked out again. `ldap/back_links.ts`.
+  repairBackLinks: function repairBackLinks(options) {
+    log.debug('Entering repairBackLinks().');
+    const report = backLinks.repair(options);
+    log.debug('Leaving repairBackLinks().');
+    return report;
+  },
+  refreshBackLinks: function refreshBackLinks(dn) {
+    log.debug('Entering refreshBackLinks(). ' + dn);
+    const changed = backLinks.refresh(dn);
+    log.debug('Leaving refreshBackLinks(). ' + changed);
+    return changed;
+  },
+  BACK_LINK_JOB: BACK_LINK_JOB
 };
 
 // Loaded: from here on a membership note can read what it needs (see
 // `moduleLoaded` above).
 moduleLoaded = true;
+
+// THE SEED'S BACK-LINKS (#1622). The default realm's seed ran while this file
+// was loading, when no membership note could run, so the groups and roles it
+// wrote are followed onto their members here, once; a realm created later is
+// seeded with the notes running. Only those entries: a walk of the store is
+// not something a process does while it loads, and a restore replaces all
+// of it in a persistent mode anyway.
+seededBeforeLoad.forEach(function (seeded) {
+  realms.run(realms.get(seeded.realm) || realms.DEFAULT_REALM, function () {
+    const stored = getEntry(seeded.dn);
+    if (stored && groupRuleFor(stored)) {
+      backLinks.groupWritten(seeded.dn, seeded.dn, {}, stored.attributes);
+    } else if (stored && isRoleEntry(stored)) {
+      backLinks.roleWritten(seeded.dn, seeded.dn, {}, stored.attributes);
+    }
+  });
+});
+seededBeforeLoad.length = 0;
+registerBackLinkRepair();

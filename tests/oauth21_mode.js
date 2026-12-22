@@ -23,6 +23,9 @@
 
 delete process.env.CONFIG_FILE;
 
+// An address compared by parsing it, not searched for as text
+// (`protocol/url_match.js`).
+const urls = require('./protocol/url_match.js');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 
@@ -31,6 +34,7 @@ const realms = require('../common/realms');
 
 const log = require('bunyan').createLogger({ name: 'oauth21_mode',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // THE REALMS ARE CREATED, not merely handed to realms.run(): the realm layer
 // reads a realm's overrides out of the REGISTRY, so a record nobody created
@@ -110,7 +114,7 @@ function withEnv(name, value, fn) {
 function fakeRequest() {
   log.debug("Entering fakeRequest().");
   const res = new EventEmitter();
-  res.statusCode = 200;
+  res.statusCode = HttpStatus.OK;
   log.debug("Leaving fakeRequest().");
   return { res: res };
 }
@@ -409,7 +413,7 @@ function redirects(t) {
     t.check(!withheld.ok && withheld.errorCode === 'STS-OAUTH-0272' &&
             /only redirect URIs this service observed/
               .test(withheld.description) &&
-            withheld.description.indexOf(LISTED) < 0,
+            !urls.namesAddress(withheld.description, LISTED),
             'and one holding only unconfirmed addresses is told so, without ' +
             'naming them (#1331)', withheld);
   });

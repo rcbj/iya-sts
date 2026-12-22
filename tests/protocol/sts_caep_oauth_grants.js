@@ -34,14 +34,19 @@
 // OWNED HERE (local: true): this repository's own transmitter.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const ssfRoles = require("./ssf_roles.js");
 const facts = require("./service_facts.js");
 const portal = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -137,7 +142,7 @@ function postForm(url, fields) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -161,15 +166,6 @@ function keepCookies(b, answer) {
     b.cookie = b.cookieHeader();
   }
   log.debug("Leaving keepCookies().");
-}
-
-// A browser's jar as one Cookie header (#571).
-function jarHeader(b) {
-  log.debug("Entering jarHeader().");
-  log.debug("Leaving jarHeader().");
-  return Object.keys(b.jar).map(function (k) {
-    return k + "=" + b.jar[k];
-  }).join("; ");
 }
 
 // One browser, with a cookie jar.
@@ -236,12 +232,12 @@ async function follow(b, path, stopAt) {
   let at = path;
   let r = await b.go("GET", path);
   for (let n = 0; n < 16; n += 1) {
-    if (stopAt && r.location.indexOf(stopAt) === 0) {
+    if (stopAt && urls.isAt(r.location, stopAt)) {
       break;
     }
     // THE SIGN-IN SCREEN'S SHELL (#571): signed in over `/authn-api`
     // through the one helper, its answer read as the form's POST was.
-    if (r.status === 200 && /\/authn\/signin\.js/.test(r.text)) {
+    if (r.status === HttpStatus.OK && /\/authn\/signin\.js/.test(r.text)) {
       const answer = await authnSignin.submit(base, at,
         { action: "login", username: ALICE, password: PASSWORD },
         { cookie: b.cookieHeader(), headers: { "User-Agent": AGENT } });
@@ -251,7 +247,7 @@ async function follow(b, path, stopAt) {
       });
       continue;
     }
-    if (r.status !== 302 && r.status !== 303) {
+    if (r.status !== HttpStatus.FOUND && r.status !== HttpStatus.SEE_OTHER) {
       break;
     }
     at = r.location;
@@ -272,14 +268,15 @@ async function codeGrant(b) {
       .digest("base64url"), code_challenge_method: "S256" };
   const r = await follow(b, R + "/oauth2/authorize?" + form(params),
                          REDIRECT);
-  const code = r.location.indexOf(REDIRECT) === 0
+  const code = urls.isAt(r.location, REDIRECT)
     ? new URL(r.location).searchParams.get("code") : "";
   assert.ok(code, "the code flow reaches the client: " + r.status + " " +
             r.location + " " + r.text.slice(0, 300));
   const redeemed = await postForm(base + "/oauth2/token", {
     grant_type: "authorization_code", code: code, redirect_uri: REDIRECT,
     client_id: CLIENT, client_secret: SECRET, code_verifier: verifier });
-  assert.strictEqual(redeemed.status, 200, redeemed.raw.slice(0, 300));
+  assert.strictEqual(redeemed.status, HttpStatus.OK, redeemed.raw.slice(0,
+    300));
   assert.ok(redeemed.body.refresh_token, "a refresh token: " +
             redeemed.raw.slice(0, 300));
   log.debug("Leaving codeGrant().");
@@ -320,7 +317,7 @@ async function drain(token, streamId) {
   const r = await send(base + "/ssf/poll", { method: "POST", headers: auth,
     body: JSON.stringify({ stream_id: streamId, returnImmediately: true,
                            maxEvents: 100 }) });
-  assert.strictEqual(r.status, 200, "poll: " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.raw.slice(0, 300));
   const sets = r.body.sets || {};
   const jtis = Object.keys(sets);
   if (jtis.length) {
@@ -426,10 +423,17 @@ async function test() {
     await ok(api + "/consent/grant-global-consent",
              { client: CLIENT, scope: one }, "consented " + one);
   }
+  // Temporary, then the person's own (#2160, `own_password.js`), before
+  // the stream exists: the sign-ins below use PASSWORD.
   await ok(api + "/users/create", { username: ALICE, invent: false,
-    credential: "password", password: PASSWORD,
+    credential: "password", password: ownPassword.temporaryFor(PASSWORD),
     attributes: { cn: "CAEP " + ALICE, givenName: "CAEP", sn: "Grants",
                   mail: ALICE + "@caep239.test" } }, "created " + ALICE);
+  await ownPassword.ownPassword(base, ALICE, PASSWORD,
+    function (who, value) {
+      return postJson(api + "/users/set-password",
+                      { user: who, password: value });
+    });
   const token = await tokenFor("ssf.read ssf.manage");
   const created = await send(base + "/ssf/stream", { method: "POST",
     headers: { "Content-Type": "application/json",
@@ -440,7 +444,8 @@ async function test() {
                          CAEP + "risk-level-change"] }) });
   check("a poll stream takes session-revoked, session-presented and " +
         "risk-level-change", function () {
-    assert.strictEqual(created.status, 201, created.raw.slice(0, 400));
+    assert.strictEqual(created.status, HttpStatus.CREATED, created.raw.slice(0,
+      400));
     const delivered = created.body.events_delivered || [];
     [CAEP + "session-revoked", CAEP + "session-presented",
      CAEP + "risk-level-change"].forEach(function (one) {
@@ -458,7 +463,8 @@ async function test() {
     token: first.refresh_token, token_type_hint: "refresh_token",
     client_id: CLIENT, client_secret: SECRET });
   check("the refresh token is revoked", function () {
-    assert.strictEqual(revoked.status, 200, revoked.raw.slice(0, 300));
+    assert.strictEqual(revoked.status, HttpStatus.OK, revoked.raw.slice(0,
+      300));
   });
   let hits = await waitFor(token, streamId, "the grant revoked",
                            [grantRevoked("user")], mark);
@@ -487,14 +493,16 @@ async function test() {
   const second = await codeGrant(b);
   const rotated = await refresh(second.refresh_token);
   check("the refresh rotates the token", function () {
-    assert.strictEqual(rotated.status, 200, rotated.raw.slice(0, 300));
+    assert.strictEqual(rotated.status, HttpStatus.OK, rotated.raw.slice(0,
+      300));
     assert.ok(rotated.body.refresh_token &&
               rotated.body.refresh_token !== second.refresh_token);
   });
   mark = SEEN.length;
   const replayed = await refresh(second.refresh_token);
   check("the replay is refused", function () {
-    assert.strictEqual(replayed.status, 400, replayed.raw.slice(0, 300));
+    assert.strictEqual(replayed.status, HttpStatus.BAD_REQUEST, replayed.raw
+      .slice(0, 300));
     assert.strictEqual(replayed.body.error, "invalid_grant");
   });
   hits = await waitFor(token, streamId, "the replay", [
@@ -539,7 +547,7 @@ async function test() {
     login_hint: ALICE });
   const reqId = asked.body && asked.body.auth_req_id;
   check("the backchannel request is acknowledged", function () {
-    assert.strictEqual(asked.status, 200, asked.raw.slice(0, 300));
+    assert.strictEqual(asked.status, HttpStatus.OK, asked.raw.slice(0, 300));
   });
   // THE PORTAL IS A STATIC APPLICATION SINCE #568: the person's browser
   // signs in to it through single sign-on — the sign-on session `b` holds
@@ -563,7 +571,8 @@ async function test() {
   const approved = await portalClient.act("/portal/ciba",
                                           { action: "approve", id: reqId });
   check("the person approves on /portal/ciba", function () {
-    assert.ok(approved.status === 200 && approved.json && approved.json.ok,
+    assert.ok(approved.status === HttpStatus.OK && approved.json && approved
+      .json.ok,
               approved.status + " " + approved.text.slice(0, 300));
   });
   hits = await waitFor(token, streamId, "the CIBA presentation",
@@ -575,7 +584,8 @@ async function test() {
     grant_type: CIBA, auth_req_id: reqId, client_id: CLIENT,
     client_secret: SECRET });
   check("the CIBA tokens are issued, with a refresh token", function () {
-    assert.strictEqual(cibaTokens.status, 200, cibaTokens.raw.slice(0, 300));
+    assert.strictEqual(cibaTokens.status, HttpStatus.OK, cibaTokens.raw.slice(0,
+      300));
     assert.ok(cibaTokens.body.refresh_token, cibaTokens.raw.slice(0, 300));
   });
   const sessions = await send(api + "/sessions?q=" +
@@ -588,12 +598,31 @@ async function test() {
   check("the person's sign-on session is listed", function () {
     assert.ok(rows.length >= 1, sessions.raw.slice(0, 800));
   });
-  const sessionId = String(rows[0].sessionId ||
-                           String(rows[0].id).slice("session:".length));
-  const under = await send(api + "/tokens?session=" +
-                           encodeURIComponent(sessionId));
+  // ALICE HAS TWO SIGN-ON SESSIONS SINCE #2238: the one `own_password.js`
+  // left when she chose her own password at the screen, and `b`'s. The
+  // first row was the former in the cells and mariadb runs of 2026-11-25,
+  // with no tokens under it. So each listed session is asked, and the one
+  // whose tokens are the CIBA ones is the session the approval rested on —
+  // which `b` holds and nothing else could, the code-grant tokens of a. and
+  // b. being under it too.
+  let approving = null;
+  let under = null;
+  for (const row of rows) {
+    const sid = String(row.sessionId ||
+                       String(row.id).slice("session:".length));
+    const listed = await send(api + "/tokens?session=" +
+                              encodeURIComponent(sid));
+    if (!under || (listed.status === HttpStatus.OK && /ciba/i.test(listed
+      .raw))) {
+      under = listed;
+      approving = row;
+    }
+    if (listed.status === HttpStatus.OK && /ciba/i.test(listed.raw)) {
+      break;
+    }
+  }
   check("the CIBA tokens are listed UNDER that sign-on session", function () {
-    assert.strictEqual(under.status, 200, under.raw.slice(0, 300));
+    assert.strictEqual(under.status, HttpStatus.OK, under.raw.slice(0, 300));
     assert.ok(/ciba/i.test(under.raw), under.raw.slice(0, 1200));
   });
 
@@ -609,7 +638,8 @@ async function test() {
     { configuration: "IdentityCredential", mode: "cross-device" });
   check("the cross-device offer is made for the signed-in person",
         function () {
-    assert.ok(offered.status === 200 && offered.json && offered.json.ok &&
+    assert.ok(offered.status === HttpStatus.OK && offered.json && offered.json
+      .ok &&
               offered.json.offer && offered.json.offer.txCode,
               offered.status + " " + offered.text.slice(0, 300));
   });
@@ -620,14 +650,14 @@ async function test() {
   });
 
   log.info("=== d, continued. the approving session ends ===");
-  await ok(api + "/sessions/revoke", { key: rows[0].key,
-    select: rows[0].id }, "ended the sign-on session");
+  await ok(api + "/sessions/revoke", { key: approving.key,
+    select: approving.id }, "ended the sign-on session");
   const introspected = await postForm(base + "/oauth2/introspect", {
     token: cibaTokens.body.refresh_token, client_id: CLIENT,
     client_secret: SECRET });
   check("the CIBA refresh token is inactive once the session it was " +
         "approved on has ended", function () {
-    assert.strictEqual(introspected.status, 200,
+    assert.strictEqual(introspected.status, HttpStatus.OK,
                        introspected.raw.slice(0, 300));
     assert.strictEqual(introspected.body.active, false,
                        introspected.raw.slice(0, 300));

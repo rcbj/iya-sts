@@ -42,6 +42,7 @@ import InstanceSlot = require('../common/instance_slot');
 import core = require('../common/cert_enrollment');
 import monitor = require('../common/enrollment_monitor');
 import ModelZod = require('../common/model_zod');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -154,8 +155,10 @@ class PortalCertificates {
   enabled(ctx: AccountContext, family: string): boolean {
     const { log } = this.deps;
     log.debug("Entering PortalCertificates.enabled(). family=" + family);
-    log.debug("Leaving PortalCertificates.enabled().");
-    return ctx.config.value(family + '.enabled') !== false;
+    const on = ctx.config.value(family + '.enabled') !== false &&
+      (family !== 'scep' || require('../common/mode').answersScep());
+    log.debug("Leaving PortalCertificates.enabled(). " + on);
+    return on;
   }
 
   // THE PAGE'S VIEW: everything the server-drawn page read while it drew —
@@ -254,9 +257,10 @@ class PortalCertificates {
                       core.FAMILY_LABELS[family] +
                       ' is turned off in this realm.');
       }
-      // One budget for the cluster (#46): `attemptShared()`.
+      // One budget for the cluster (#46): `attemptShared()`; per realm
+      // (#2093): account-api/ssh_user_ca.ts argues it.
       const allowed = await ctx.websecurity.attemptShared(
-        'portal-enrollment', req, entry.id, {
+        'portal-enrollment@' + caller.realm, req, entry.id, {
           identity: ctx.config.value('pki.personSelfServicePerIdentity'),
           address: ctx.config.value('pki.personSelfServicePerAddress')
         });
@@ -266,7 +270,7 @@ class PortalCertificates {
                       'STS-PORTAL-0020', allowed.detail);
       }
       const made = family === 'acme'
-        ? core.createEab({ target: entry, createdBy: entry.id })
+        ? await core.createEabHeld({ target: entry, createdBy: entry.id })
         : core.createScepChallenge({ target: entry, createdBy: entry.id,
                                      profile: body.profile });
       if (!made.ok) {
@@ -279,7 +283,7 @@ class PortalCertificates {
                       (made.errors || ['Not made.'])[0]);
       }
       monitor.record(family, { operation: 'portal.' + action,
-                               outcome: 'credential', status: 200,
+                               outcome: 'credential', status: HttpStatus.OK,
                                principal: entry.id,
                                profile: made.profile || null });
       log.info('portal: ' + entry.id + ' made themselves a ' +
@@ -343,7 +347,8 @@ class PortalCertificates {
                              : (revoked.errors || ['Not revoked.'])[0]);
       }
       monitor.record(revoked.family, { operation: 'portal.revoke',
-                                       outcome: 'revoked', status: 200,
+                                       outcome: 'revoked', status:
+                                         HttpStatus.OK,
                                        principal: entry.id,
                                        serialHex: revoked.serialHex });
       log.debug("Leaving PortalCertificates.act(). Revoked.");

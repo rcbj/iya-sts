@@ -11,7 +11,7 @@ relationship (#373); see *A PARTNER'S SHARED SIGNALS* below.
 | `federation_map.ts` | What a foreign identity provider SAID, turned into directory attributes. The default mapping table and the username rule. A library. **Not to be confused with `../admin-ui/federation_diagram.ts`**, which draws the picture — the near-collision is why that file is not called `federation_map.ts` too. |
 | `federation_graph.ts` | **This realm's register as a GRAPH**, for `/admin/federation/map`. Three bands, and the bands are a claim about direction. A library: it registers nothing, and nothing here requires it back. |
 | `federation_http.ts` | **The first and strongest of this repository's outbound requests.** A library, and the narrowest one here. Since 2026-09-17 also `deliverForm()` (the back-channel Logout Token's POST), `fetchPublished()` (a trusted issuer's status list) and the product-mode internal-address check every outbound requester shares; since #930 `fetchDiscovery()` (a partner's discovery document, from the address `fedPeer` derives). |
-| `federation_sp.ts` | The five endpoints. The service-provider half — the one place this service CONSUMES what somebody else issued — and `subjectDecision()`, which says which local person a verified subject may become (#109). |
+| `federation_sp.ts` | The five endpoints. The service-provider half — the one place this service CONSUMES what somebody else issued — and `subjectDecision()`, which says which local person a verified subject may become (#109). Self-registration (#1395) starts at `beginRegistration` (`purpose` and the submitted username on the connect object) and `completeSignIn` returns before `finishConnect` when that purpose is `registration`. |
 | `federation_slo.ts` | **A partner's sign-out, in both directions** (#167): `/federation/slo/{id}`, `/federation/backchannel-logout/{id}` and `/federation/frontchannel-logout/{id}`, and what `logout/logout.ts` draws to tell a partner of a sign-out here. See *A PARTNER'S SIGN-OUT* below. |
 | `federation_links.ts` | **The link between a partner's subject and a person** (#109): the `federationLink` format, the stable subject a verified response carries, the one check a requested link goes through (console, `/admin-api`, SCIM), and what removing one ends. A static utility class. |
 | `federation_blocks.ts` | **A partner's stop on one person** (#373): the (relationship, person) pairs a verified `account-disabled` from the partner's own Shared Signals put there, which `federation_sp.ts`'s `subjectDecision()` refuses (`STS-FED-0156`). A leaf store; `ssf/ssf_transmitters.ts` writes it. |
@@ -84,6 +84,13 @@ everything below it is believed because it is signed. `fedPeer` is still
 required, and it is still the issuer an ID Token must name. `fedTokenUrl` and
 `fedJwksUri` are still the only attributes dialled. They now carry values the
 verified chain supplied, never values a request supplied.
+
+**A relationship's keys are also a truststore use case (#2149)**:
+`keysFor()` asks `federation-jwt` which sources count, and with nothing
+assigned it is `registeredKeysFor()`, the pre-#2149 read, unchanged. A key
+set bound to `federation:<fedId>` adds keys; a bound `jwks_uri` is fetched
+under that relationship's own outbound policy. `common/CLAUDE.md`, *Named
+truststores*, argues the binding.
 
 ---
 
@@ -298,10 +305,32 @@ line each that matters:
    `takeContext()` hashes what it is handed and answers the record with that
    handle put back on, and `heldContext()` does the same, unspent, for the two
    OpenID Connect paths that build an authorization request (`state`) from a
-   context just stored. What stays whole in the row, and why: the `nonce`
-   and `pkceVerifier` are sent to the partner later, and a linking
-   `result.idToken` becomes the session's `id_token_hint`. The cell stamp is
-   read from the presented handle, never from the store.
+   context just stored. What stays whole in the row, and why: the
+   `pkceVerifier` is sent to the partner's token endpoint later (RFC 7636
+   section 4.5), and a linking `result.idToken` becomes the session's
+   `id_token_hint`. The cell stamp is read from the presented handle, never
+   from the store.
+
+   **The nonce is a DIGEST too (#2866, 2026-12-17; rcbj's standing rule that
+   no one-time value is stored raw unless a specification requires it).** It
+   used to be minted with the context and kept whole. It is minted now where
+   the request that carries it is built — `issueNonce()`, from
+   `authorizationParams()` and the Discourse adapter — sent once, and the row
+   keeps `nonceDigest`, written back with `contexts.set()` so a persisted map
+   records it. The ID Token's and DiscourseConnect's echoes are compared by
+   digest in constant time (`nonceMatches()`), and neither nonce is quoted in
+   a refusal. OpenID Connect Core 1.0 section 3.1.3.7 step 11 asks only for
+   equality, and section 15.5.2 suggests the derived value itself. A context
+   that is not held throws rather than send a nonce nothing could check; one
+   written by an older build carries `nonce` raw and is checked by its
+   digest. **An older node in a rolling upgrade refuses this build's
+   contexts**: the build before checks the nonce only when `nonce` is set, so
+   every context carries `NONCE_DIGEST_ONLY` there, a value no request sends
+   and this build ignores in favour of the digest; an older node compares the
+   partner's nonce with it and refuses (`tests/federation_oidc_rp.js` 1a4).
+   **The one raw copy left is required**: a Request Object by
+   reference (RFC 9101 section 5.2) is a signed JWT of every parameter, the
+   nonce among them, held until the partner fetches it.
 
 4. **The return is always a path on this service**, checked the way
    `beginAuthentication()` checks its own AND stored server-side. Both, because
@@ -344,6 +373,15 @@ two call sites is what produced that bug.**
 spelling from the document, so `verifyXmlSignature()` here takes the ELEMENT to
 check and no id argument at all, and the three call sites that used to thread
 one around no longer compute a partner's SAML version in advance.
+
+**THE ASSERTION VERIFIED IS THE ASSERTION READ (2026-11-30, ASVS 5.0.0
+1.5.3).** The assertion's signature is checked on the very `<Assertion>`
+node `openToken()` hands back (`stsCrypto.verifyXmlElementSignature()`),
+never on "the first signed <Assertion> in the Response": with that rule, an
+unsigned assertion ahead of a genuinely signed one was read while the other
+verified. The shared verifier's default is the document's root since the
+same day (`common/crypto.js`); a caller that reads an element verifies that
+element.
 
 **WHAT DID NOT MOVE IS THE POLICY, AND THAT IS THE PART TO GUARD.** Two rules
 stay in this file because they are facts about a RELATIONSHIP rather than about
@@ -810,7 +848,10 @@ end up half-written.
 **IT IS THE FIRST OF THIS REPOSITORY'S OUTBOUND REQUESTS**, in a module of its
 own that will not take a URL from anywhere but a relationship entry. It is the
 STRONGEST of them and the others each argue their own case rather than citing
-it — SSF's is `ssf/ssf_http.ts`, XACML's nudge is `xacml/xacml_pep_http.ts`,
+it — SSF's is `ssf/ssf_http.ts`, XACML's nudge is `xacml/xacml_pep_http.ts`
+(a URL the registering PEP names, so the caller's kind; since 2026-11-14 https
+only in every mode, verified against the registering realm's `pep-tls` Issuing
+CA with the leaf pinned to it, and never dialled for an `http://` URL),
 and the embedded debugger's api, the RFC 9728 import, a registered RFC 9101
 `request_uri` and the rest are listed under *The URLs this service dials that
 a caller's kind of URL could name*, below.
@@ -829,7 +870,7 @@ drained to the cap and discarded — and what goes out is a signed statement tha
 one of that client's own sessions ended.
 
 What is left is the request-forwarder risk, and it is bounded as the RFC 9728
-import bounds it: **in product mode (`mode.dialsInternalAddresses()` false) the
+import bounds it: **in product mode (`mode.listsInternalAddresses()`) the
 name is resolved once, every address is checked against the loopback, private,
 link-local and reserved ranges, and the connection is pinned to the address
 that was checked.** That check and that resolution MOVED HERE on the same day
@@ -837,17 +878,185 @@ that was checked.** That check and that resolution MOVED HERE on the same day
 them made this module — the owner of the outbound policy — the place for one
 copy; `oauth-oidc/protected_resource_metadata.ts` now asks for them and keeps
 its own refusal codes. **`vetHost()` also holds the operator's list of hosts,
-`security.outboundAllowedHosts` (#1526, ASVS 5.0.0 13.2.4)**: set, a host on
-neither an exact name nor a leading-dot suffix is refused BEFORE it is resolved,
-**in either mode since #1577** — until then it sat after the development
-return, so a list an operator set was ignored in development, while the
-setting's own description says it binds. Development still skips the
-internal-address check and the pin after the list, so a listed internal host is
-dialled. The refusal keeps `kind: 'internal'`, so each caller marks it with its
-internal-address code, as product always did.
+`security.outboundAllowedHosts` (#1526, #2474, ASVS 5.0.0 13.2.4)**: a public
+IP address or a domain name is refused unless the list names it, in either
+mode, before it is resolved. `*` allows any host name and does not name a
+public IP; the address itself has to be an entry, and a listed public IP is
+then dialled and pinned in product (`kind: 'public-ip'` is the miss); a CIDR
+holding it does the same. Development skips the address check and the pin
+after the list, so a permitted address is dialled unpinned, and dials an
+internal address whatever the list says. Product dials a private address and
+pins it when `security.outboundAllowedHosts` admits it, refuses a cloud
+metadata address before the list (`kind: 'metadata'`, so an empty default
+does not turn that refusal into a list miss), and pins a host name the list
+allowed that resolves to a public address. A list miss for a name keeps
+`kind: 'internal'`. Product defaults the list to `private,loopback`;
+development defaults it to `*`.
+
+**EACH RISK DOWNLOAD'S URL SETTING ADMITS ITS OWN HOST, FOR THAT DOWNLOAD
+ONLY (#2619, ASVS 5.0.0 13.2.4, 13.2.5; rcbj's option A, 2026-12-11).**
+Until then `ownedRiskHost()` let the hosts of `devices.androidStatusUrl`,
+`risk.mdsUrl` and `risk.breachApiUrl` through for EVERY caller whatever the
+list said, a private or public IP included, and skipped the internal-address
+judgement after the lookup. It is deleted, with its per-value cache. Now
+the caller names its purpose — `fetchPublished()`'s `ownDownload`, set only
+by `refreshAndroidStatus()`, `refreshMds()`, `reloadVersion()` (the same
+download from the same setting's URL) and the breach `screen()`, and never
+worked out from the URL — and `vetHost()` admits the host that setting
+names, in the ambient realm, read at the call, for that call only.
+Everything else still applies: the kill switch, https, the metadata
+refusal, every resolved address judged against the list in product, the
+pin. A host name only: a URL naming an IP literal admits nothing.
+
+**Why not the product default, which #2619 tried first and rcbj rejected:**
+an install that had WRITTEN a product list — pre-release develop, an ldif,
+an appconfig file — would lose the three downloads on upgrade, since a
+written list replaces the default. **Why not a host-wide exemption, which
+was the bug:** a client's `jwks_uri` or a GNAP push naming
+`android.googleapis.com` would be dialled unlisted. `OWN_DOWNLOAD_SETTINGS`
+is the whole set; a fourth row is a new exemption and needs its argument
+here first. Clearing a URL turns its download off, which is how its
+admission is removed. There is no page that lists the list's entries, so
+the visibility is the setting's own description and `communications.md`'s
+*The risk downloads*. A refusal is each caller's code — `STS-RISK-0046`
+and `STS-RISK-0027` fail their scheduler runs, and `STS-AUTHN-0224` sets
+the password unscreened, which fails open as an unanswered API always did.
+
+**THE LIST NAMES THE INTERNAL ADDRESSES TOO (#2587, rcbj 2026-12-10: the list
+replaces the private-address switch, and "it still needs to default to
+allowing private IPs and loopback interface access").** An entry is `*`, a name, a leading-dot domain, an IP, a CIDR, or
+one of four group words — `private` (RFC 1918, RFC 6598, fc00::/7),
+`loopback`, `link-local`, `reserved` — which are `INTERNAL`'s ranges filed
+by kind (`GROUP_RANGES`), so the union is unchanged. `parseEntry()` reads
+one; `writeRule()` refuses a malformed one at every door (`STS-FED-0257`)
+and a stored one is not re-judged; `hostList()` builds a list once per
+value (bounded, keyed by the value, `listsByValue`); `admitsAddress()` is the
+one matcher — an exact address or a CIDR for any address, and `*` or a group
+for an internal one — over node's `BlockList`, the structure `INTERNAL`
+already was, rather than a second CIDR matcher. In product
+(`mode.listsInternalAddresses()`) a literal internal address is a permit
+miss (`kind: 'internal'`) unless admitted, and `judge()` holds EVERY
+address a name resolves to: one unadmitted internal address refuses the
+name, so the pinned address was always admitted. An address an administrator
+configured is judged like any other: the list is the whole policy, and the
+`private,loopback` default is what keeps an administrator's relay, database
+or PEP on a private network diallable. Development judges no internal
+address, as before. Link-local and reserved are admissible by word and are
+NOT in the default (rcbj named private and loopback; nothing a default
+install dials needs them — the metadata addresses are refused anyway and the
+platform endpoints are not held to the list).
+
+**THE SWITCH IT REPLACED IS DELETED, NOT DEPRECATED (rcbj, 2026-12-10).**
+The product switch that refused internal addresses arrived with #2449 during
+1.2.0 and never shipped in a release, so #2587 removed it outright rather
+than keep an alias; its warning code `STS-FED-0256` is retired. So is `vetHost()`'s
+`internalAllowed`, which mattered only while that switch was on.
+
+**An install upgraded from 1.1.x carries `security.outboundEmptyMeansAny`
+(#2481, 2026-12-08; widened by #2587)**, stored by the upgrade scripts,
+under which `allowedHostEntries()` reads the EFFECTIVE list as 1.1.x read
+it and warns once per realm (`STS-FED-0254`): a list naming no host (empty,
+or only the default's groups) is `*`, and a list naming hosts but no
+internal destination gains every group, since 1.1.x dialled an
+administrator's internal destinations unasked. A list naming both is used
+as written. It is a marker rather than a stored list because a stored list
+is a runtime override and would replace a narrower list from the
+environment or a file.
+
+**EVERY OUTBOUND CALL ASKS THE LIST (#2481, rcbj, 2026-12-08).** Until then
+`dial()` (`fetchJson()`, `fetchDiscovery()`) and `requestConfigured()` did
+nothing about addresses, and five dialers outside this module asked nothing
+of the list. Each now calls `vetHost(host)` and pins the connection to the
+answer. Each of these destinations was configured by an administrator and
+usually lives on a private network — a Kubernetes API server, a relay, a
+directory — so since #2587 the list's internal half judges them too, and the
+product default `private,loopback` is what keeps them diallable. The list,
+the product metadata refusal and the pin are what is new. `docs/v1.2.x/communications.md`,
+*Every outbound call asks the list*, is the user's copy of both tables.
+
+| Dialer | Where it is vetted | Code |
+|---|---|---|
+| `dial()`: a relationship's token, UserInfo, JWKS, discovery | here, before the request | `STS-FED-0255` |
+| `requestConfigured()`: SPIFFE attestors and Sigstore, claims providers, the AuthZEN external PDP, the CSP report forwarder | here, before `exchange()` | the caller's own |
+| `scim/scim_client.ts` `exchange()` | before `send()`; the vetted address as `lookup` | `STS-SCIMC-0036` |
+| `xacml/xacml_pep_http.ts` `nudge()`, and `urlVerdict()` without resolving | after the signature, before the dial | `STS-XACML-0066` |
+| `common/audit_export.ts` `screenHost()` | the list through `outboundList`; its own private and metadata rules kept | `STS-AUDIT-0005` |
+| `common/mail_transports.ts` `smtp()` | when the transport is built; `host` the vetted address, `servername` the name | `STS-MAIL-0250` |
+| `common/malware_scan.ts` `converse()` | before the socket; connected to the vetted address | `STS-CORE-0187` |
+| `common/secrets.js` `vaultRequest()` | before the request, except this service's own Vault origin | `STS-SECDEST-0019` |
+| `attribute-sources/attribute_source_drivers.ts` `pool()` | when the pool is built; `host` the vetted address | `STS-ATTR-0016` |
+| the cloud SDKs that take an agent (`common/cloud_agent.ts`): AWS KMS, Secrets Manager, SES, the SPIFFE IID attestor and target reconcile; Azure Key Vault, Communication Services, Resource Manager, a destination's client-secret sign-in; Gmail | the agent's `createConnection()`, before the socket; pinned. The provider's own domains (`CloudAgent.SUFFIXES`) pass unlisted for that provider's SDK only, through `vetHost()`'s `implicitSuffixes` | `STS-CORE-0188` |
+
+**A cloud provider's own domains are implicit, and only for its own SDK**
+(rcbj on #2515, "do what can be done reasonably"): an agent is made per
+provider at the call that uses the provider an operator configured, so
+`.amazonaws.com` passes for the AWS clients and nothing else, and an
+endpoint override (`AWS_ENDPOINT_URL`, `spiffe.awsIidEndpoint`) must be
+listed. China regions and Azure's national clouds are not implied. Two
+narrower rules replace the list where it cannot apply:
+`CloudMetadata.ecsTaskEndpoint()` lets the three ECS readers dial only an
+http IP literal that is the agent's `169.254.170.2` or not link-local
+(`STS-CORE-0189`), and `CellChannel.peerAddressProblem()` refuses, in
+product, a peer cell that is or resolves to a metadata address or did not
+resolve here (`STS-CELL-0070`); every address a cell dials was resolved here.
+
+| Not held to the list | Why |
+|---|---|
+| the persistence database, and the secret store holding the key-encryption key and the database password (and a Vault destination on that origin) | opened before any setting is read; the list is itself in the database, and the database login's push returns to the store it reads |
+| Google Cloud's gRPC clients: Secret Manager, KMS (and the SPIFFE GCP attestor's Compute client) | `@grpc/grpc-js` and google-gax's REST fallback take no node agent; the endpoint is the SDK's own `*.googleapis.com`, which no setting changes |
+| the credential providers: the AWS default chain, `DefaultAzureCredential`, Google's application default credentials | they reach the platform's identity endpoint, a metadata address by design |
+| ECS task metadata (`common/process_memory.ts`, `cluster/spiffe_targets.js`, `admin-ui/node_health_admin.ts`) | an address the platform hands the process; held to `ecsTaskEndpoint()` instead |
+| `common/cell_channel.ts` | the cells of one deployment are one service over mutual TLS; a list edit must not split it. Held to `peerAddressProblem()` and pinned instead |
+| unix sockets (`common/request_pool.js`, `requestLocalSocket()`), the PKCS#11 library | nothing leaves the host, or the library dials |
+| `debugger/` | its own guard, `debugger.allowedDestinations` |
+| `risk/risk_install.ts`, `spiffe/workload_agent.ts`, `common/healthcheck_probe.js` | separate processes, or loopback only |
+
+None of the last five takes the metadata refusal: the database and the
+startup secret store are opened before the stored settings are read, the
+module and the socket never leave the host, the debugger has its own guard,
+and the processes are not this service.
+
+Callers that classify
+`public-ip` and `metadata` with `internal` mark them with the same code.
 `common/revocation_status.js` reads the same list for the CRL and OCSP addresses
-a certificate names (#1550), in either mode, because those fetches never pass
-through `vetHost()`. Everything else above holds for `deliverForm()` too:
+a certificate names (#1550), in either mode, and since #2403 its fetches pass
+through `vetHost()` as well — vetted, and pinned through `pinnedLookup()` — so
+product dials a private address there too and pins it, when
+`security.outboundAllowedHosts` admits it, except a host the operator names in
+`pki.revocationInternalHosts`, which is dialled and pinned. A public IP
+named only on the outbound list is dialled and pinned; one named on the
+revocation list is dialled and pinned too, and is exempt from the
+private-address rule and from the outbound list; one named on neither is
+refused. **A listed host is never exempt from the metadata rule (#2480)**:
+`vetExemptHost()` refuses it in product when it is, or resolves to, a
+cloud metadata address, and pins the connection to the address it
+checked. Until #2480 a listed host skipped `vetHost()` entirely,
+unchecked and unpinned.
+
+**The FIDO MDS3 import admits its own chain's revocation hosts (#3009,
+2026-12-19).** rcbj: "The default settings should allow risk scoring data
+to be loaded and basic functionality to work without changes." FIDO's BLOB
+is signed under GlobalSign's EV chain, and product's outbound list names
+neither `ocsp.globalsign.com` nor `crl.globalsign.com`, so under hard-fail
+every genuine BLOB was refused until an operator listed them. `verdictFor()`'s
+`admitChainHosts: true`, passed by `risk/risk_datasets.ts`'s MDS import
+alone and only for a chain that verified to the FIDO root, admits the host
+NAMES that chain's own certificates give as CRL distribution points and
+OCSP responders, for that one verdict (an AsyncLocalStorage, so a
+concurrent verdict sees none of it). It is `vetHost()`'s `chainNamed`, the
+same shape as `ownDownload` (#2619): never an IP literal, never from a
+request, and the metadata refusal, the resolved-address judgement in
+product and the pin all still apply.
+
+**The cloud metadata list is `common/cloud_metadata.ts` (#2480;
+`common/CLAUDE.md` argues it).** From #2449 until #2587 product dialled
+link-local addresses by default, so that list was all that stood between a
+caller's URL and 169.254.170.2, the ECS task credentials `deploy/aws` runs
+with; the default list now leaves `link-local` out, and the metadata list
+still holds whatever the list says.
+`judge()` asks it of every RESOLVED address before the connection is pinned
+to the first, which is what defeats a name that answers differently at
+connect time. Everything else above holds for `deliverForm()` too:
 the kill switch, the transport policy, no redirect,
 the cap, a timeout (the caller's, `oauth2.backchannelLogoutTimeoutMs`). **Its
 URL comes off a record by an attribute name from its OWN list, `SENDABLE`**
@@ -917,23 +1126,23 @@ why, url }`.
 
 **Moved here verbatim from the root `CLAUDE.md`'s *Things this service
 deliberately does not do* on 2026-10-13**, where it was one row of an index
-that had grown eighteen exceptions (nineteen since #693, twenty since #1180, twenty-one since #641, twenty-two since #930, twenty-three since #719, twenty-four since #746, twenty-five and twenty-six since #1358 — the dials of #147 and #552, each one older than its row and found undocumented by the #1299 fuzz gate); the row is one
+that had grown eighteen exceptions (nineteen since #693, twenty since #1180, twenty-one since #641, twenty-two since #930, twenty-three since #719, twenty-four since #746, twenty-five and twenty-six since #1358 — the dials of #147 and #552, each one older than its row and found undocumented by the #1299 fuzz gate, twenty-seven since #1200, twenty-eight since #1614, twenty-nine since #1590); the row is one
 line now and points here.
 The rule is the row's: this service does not dial a URL a CALLER supplied to
 fetch something FROM (`wreqptr`, above) — the URLs it does dial are
 addresses somebody asked to be SENT something at. Each exception below is
-argued in its own file — `common/CLAUDE.md` (3cf), `common/CLAUDE.md` (3ce), `gnap/CLAUDE.md`, `oidfed/CLAUDE.md`, `oid4vc/CLAUDE.md`, `federation/CLAUDE.md`, `ssf/CLAUDE.md`, `xacml/CLAUDE.md`, `oauth-oidc/CLAUDE.md`, `debugger/CLAUDE.md`, `admin-ui/CLAUDE.md`, `saml/CLAUDE.md`, `spiffe/CLAUDE.md`, `risk/CLAUDE.md`, `common/CLAUDE.md` (3da), `scim/CLAUDE.md`.
+argued in its own file — `common/CLAUDE.md` (3cf), `common/CLAUDE.md` (3ce), `gnap/CLAUDE.md`, `oidfed/CLAUDE.md`, `oid4vc/CLAUDE.md`, `federation/CLAUDE.md`, `ssf/CLAUDE.md`, `xacml/CLAUDE.md`, `oauth-oidc/CLAUDE.md`, `debugger/CLAUDE.md`, `admin-ui/CLAUDE.md`, `saml/CLAUDE.md`, `spiffe/CLAUDE.md`, `risk/CLAUDE.md`, `common/CLAUDE.md` (3da), `scim/CLAUDE.md`, `authzen/CLAUDE.md`.
 
 * **The one exception is the embedded debugger's api (2026-09-13)**, a separate child process that dials what a console administrator names, allow-listed to this service's own addresses in product mode.
-* **The second is the RFC 9728 import on `/admin/applications/new` (2026-09-13)**, an Admin Write act under the federation outbound policy that refuses internal addresses in product mode.
-* **The third is an RFC 9101 `request_uri` (2026-09-13)** — fetched only when the client REGISTERED that exact address, so a request cannot choose it. **Since ASVS 5.0.0 1.3.6 (2026-11-10) it is also dialled under this module's address rules**, because dynamic registration takes one from whoever registers: `federation.outbound` off fetches nothing, `security.outboundAllowedHosts` applies, and product refuses a name resolving to an internal address and pins the connection to the address it checked (`STS-OAUTH-1004`).
+* **The second is the RFC 9728 import on `/admin/applications/new` (2026-09-13)**, an Admin Write act under the federation outbound policy: in product a private address is dialled and pinned when `security.outboundAllowedHosts` admits it, and a literal public IP or cloud metadata address is refused.
+* **The third is an RFC 9101 `request_uri` (2026-09-13)** — fetched only when the client REGISTERED that exact address, so a request cannot choose it. **Since ASVS 5.0.0 1.3.6 (2026-11-10) it is also dialled under this module's address rules**, because dynamic registration takes one from whoever registers: `federation.outbound` off fetches nothing, `security.outboundAllowedHosts` applies, and product dials a private address and pins the connection to the address it checked when `security.outboundAllowedHosts` admits it, and refuses an unlisted public IP or domain name, or a cloud metadata address (`STS-OAUTH-1004`).
 * **The fourth is a STATUS LIST (2026-09-17)** — an address inside a credential, which is a caller's kind of URL; what makes it the administrator's is where it sits, under a signature that verified against a certificate in `oid4vp.trustedIssuerCertificates`, and it is never fetched for a credential this realm signed (whose list is in its own store).
 * **The fifth is a SAML MDQ lookup (2026-09-17)** — the operator's `saml2.mdqBaseUrl`, with only a request's entityID as its path, never awaited.
-* **The sixth is SPIFFE's `http_challenge` (2026-09-21, #40)** — a host name the attesting agent names, fetched only after it matched the realm's `spiffe.httpChallengeAllowedDnsPatterns` (empty refuses all), internal addresses refused in product mode, no redirect, 64 bytes.
+* **The sixth is SPIFFE's `http_challenge` (2026-09-21, #40)** — a host name the attesting agent names, fetched only after it matched the realm's `spiffe.httpChallengeAllowedDnsPatterns` (empty refuses all), private addresses dialled and pinned in product when `security.outboundAllowedHosts` admits it, and a literal public IP or cloud metadata address refused, no redirect, 64 bytes.
 * **The seventh is an OpenID Connect `sector_identifier_uri` (2026-09-22, #118)** — fetched once, when a client REGISTERS it, through `federation_http.fetchPublished()`, never while issuing.
 * **The eighth is a client's registered `jwks_uri` (2026-09-22, #120)** — which the root `CLAUDE.md`'s index named as a refusal until then: fetched when a key is needed, through the same `fetchPublished()`, cached by `oauth-oidc/client_jwks.js`, and never beside an inline `jwks`.
-* **The ninth is the Pwned Passwords range API (2026-09-22, #62 P6)** — the operator's `risk.breachApiUrl` with a five-character SHA-1 prefix computed here as its path, product mode only, through `fetchPublished()`; off in every suite stack.
-* **The tenth is the FIDO MDS3 BLOB (2026-09-23, #105)** — the operator's `risk.mdsUrl`, which no request can name, downloaded by the `risk.mds-refresh` scheduler job through `fetchPublished()` with a cap of its own, and imported only after #62's full verification. Since #1157 an administrator's Reload of a removed BLOB dials the same configured address, never another, and only when the version's record names it.
+* **The ninth is the Pwned Passwords range API (2026-09-22, #62 P6)** — the operator's `risk.breachApiUrl` with a five-character SHA-1 prefix computed here as its path, product mode only, through `fetchPublished()`; off in every suite stack. Its host is admitted by `risk.breachApiUrl` for this request alone (#2619, `ownDownload`).
+* **The tenth is the FIDO MDS3 BLOB (2026-09-23, #105)** — the operator's `risk.mdsUrl`, which no request can name, downloaded by the `risk.mds-refresh` scheduler job through `fetchPublished()` with a cap of its own, its host admitted by `risk.mdsUrl` for this download alone (#2619, `ownDownload`), and imported only after #62's full verification. Since #1157 an administrator's Reload of a removed BLOB dials the same configured address, never another, and only when the version's record names it.
 * **The eleventh is a container image's REGISTRY (2026-09-23, #170)** — named by the image a workload runs, so the caller's kind; the docker attestor fetches the image's cosign signature from it only when `spiffe.dockerSigstoreAllowedRegistries` names it (and the token realm, and any blob redirect), https only, every blob checked against its digest.
 * **The twelfth is a SIOPv2 `did:web` subject (2026-09-23, #129)** — the presenter's kind of URL, fetched only after it is found ENROLLED on a person's entry (by them, proving the key, or by an administrator), through `fetchPublished()`; an unenrolled one is refused unfetched. Since #693 only for a token whose other checks passed, and its key is held to the one pinned at enrolment (the nineteenth row).
 * **The thirteenth is an OpenID Federation Trust Chain (2026-09-23, #132)** — an entity's configuration and each superior its `authority_hints` name, the caller's kind of URL, walked only TOWARDS a Trust Anchor the realm configured, bounded by `oidfed.maxAuthorityHints`, `maxChainDepth` and `maxFetchesPerResolution` with loops refused, through `fetchPublished()`; started by an administrator's act and never by the unauthenticated resolve endpoint.
@@ -941,15 +1150,18 @@ argued in its own file — `common/CLAUDE.md` (3cf), `common/CLAUDE.md` (3ce), `
 * **The fifteenth is a FEDERATION PARTNER'S SHARED SIGNALS (2026-09-26, #153; on the relationship since #373)** — the SSF issuer an administrator configured on a federation relationship (`fedSignalsIssuer`, else `fedPeer`); the configuration document is fetched from that issuer's well-known address and must name it, and every endpoint dialled after (stream management, status, subjects, verification, poll, the jwks_uri) is one that document named, through `fetchPublished()`; a request can name none of them.
 * **The sixteenth is a GNAP resource server's owner lookup (2026-10-03, #432)** — the administrator's `gnapOwnerLookupUri` template on the resource server's entry, the client choosing only the identifier percent-encoded into its one path segment, through `fetchPublished()`.
 * **The seventeenth is a SECRET PUSH DESTINATION (2026-10-06, #221 P3)** — a secrets manager a service account's rotated password is written to: the provider, region, vault URL and address are attributes of a destination's application entry an administrator writes (Admin Write), and no request names one; https only, verified (Vault's request through `outbound_tls.ts` with the destination's own CA), with the destination's own write credential, and never creating a secret. On the no-egress fuzz stack a test push (`POST /admin-api/secret-destinations/test-push`) fails closed at the network, so the refusal carries a DNS marker the `no_outbound_fetch` check allows for that action alone (#1430). The address is the destination's stored endpoint. No other action on that route dials.
-* **The eighteenth is GOOGLE'S ANDROID ATTESTATION STATUS LIST (2026-10-06, #256)** — the operator's `devices.androidStatusUrl` (Google's address by default, empty in the suite), which no request can name, downloaded by the `devices.android-status-refresh` scheduler job through `fetchPublished()` with a cap of its own, and believed only as a list of serials to distrust. Since #1157 an administrator's Reload of a removed list dials the same configured address, never another, and only when the version's record names it.
-* **The nineteenth is a SIOPv2 `did:web` BEING ENROLLED (2026-10-20, #693)** — the twelfth's URL, before anybody enrolled it, at two doors only. (1) A person's OWN ENROLMENT TRANSACTION: started from a sign-on session they already hold (`/authn/wallet?siop=1&enrol=1`, refused with no session), answered with an ID Token whose nonce, `aud`, `exp`, `iat`, `iss === sub` and DID syntax have ALL passed before anything is dialled — so the token must answer that transaction, which an unauthenticated caller cannot start — and fetched at most ONCE per transaction (the mark written through the store before the fetch; a second is `STS-VC-0128`). (2) An administrator's by-value enrolment (Admin Write), which fetches the document to pin its `authentication` keys and refuses one it cannot fetch (`STS-ADMIN-0871`) — the checks that need no fetch run first. Both through `fetchPublished()`: the kill switch, https, internal addresses refused in product mode, no redirect, the body cap and timeout. What it buys is the PIN: the key the proof used is recorded, and the twelfth row's later fetches can no longer hand the sign-in to whoever holds the host next (`oid4vc/CLAUDE.md`, 3ba).
-* **The twentieth is an AuthZEN access request's CALLBACK (2026-10-30, #1180)** — the companion profile's `callback.endpoint`, which the request names, so the caller's kind of URL; what makes it an administrator's is that it must EQUAL one of the URLs registered for the requesting PEP (`appAuthzenCallbackUri` on an application, `stsAuthzenCallbackUri` on a person's or service account's entry, written only by the AuthZEN tab's `set-callbacks`, https, no credentials or fragment), checked at the submission, and never one taken from the request alone (rcbj's decision 4). It is SENT to, never fetched from: `federation_http.deliverJson()` under the SENDABLE attribute `authzenCallbackEndpoint` — the kill switch, https verified, no redirect, the internal-address refusal with the connection pinned, the cap — once per finished task, with a 300-second JWT the realm signs as the Bearer, carrying no `result`. A failure is recorded (`STS-AUTHZEN-0091`) and not retried, because the task status endpoint is the record (`authzen/CLAUDE.md`).
+* **The eighteenth is GOOGLE'S ANDROID ATTESTATION STATUS LIST (2026-10-06, #256)** — the operator's `devices.androidStatusUrl` (Google's address by default, empty in the suite), which no request can name, downloaded by the `devices.android-status-refresh` scheduler job through `fetchPublished()` with a cap of its own, its host admitted by `devices.androidStatusUrl` for this download alone (#2619, `ownDownload`), and believed only as a list of serials to distrust. Since #1157 an administrator's Reload of a removed list dials the same configured address, never another, and only when the version's record names it.
+* **The nineteenth is a SIOPv2 `did:web` BEING ENROLLED (2026-10-20, #693)** — the twelfth's URL, before anybody enrolled it, at two doors only. (1) A person's OWN ENROLMENT TRANSACTION: started from a sign-on session they already hold (`/authn/wallet?siop=1&enrol=1`, refused with no session), answered with an ID Token whose nonce, `aud`, `exp`, `iat`, `iss === sub` and DID syntax have ALL passed before anything is dialled — so the token must answer that transaction, which an unauthenticated caller cannot start — and fetched at most ONCE per transaction (the mark written through the store before the fetch; a second is `STS-VC-0128`). (2) An administrator's by-value enrolment (Admin Write), which fetches the document to pin its `authentication` keys and refuses one it cannot fetch (`STS-ADMIN-0871`) — the checks that need no fetch run first. Both through `fetchPublished()`: the kill switch, https, private addresses dialled and pinned in product when `security.outboundAllowedHosts` admits it, and a literal public IP or cloud metadata address refused, no redirect, the body cap and timeout. What it buys is the PIN: the key the proof used is recorded, and the twelfth row's later fetches can no longer hand the sign-in to whoever holds the host next (`oid4vc/CLAUDE.md`, 3ba).
+* **The twentieth is an AuthZEN access request's CALLBACK (2026-10-30, #1180; retried since #1202)** — the companion profile's `callback.endpoint`, which the request names, so the caller's kind of URL; what makes it an administrator's is that it must EQUAL one of the URLs registered for the caller (an application's `appAuthzenCallbackUri`, a person's or service account's `stsAuthzenCallbackUri`, written only by the AuthZEN tab's `set-callbacks`, https, no credentials or fragment), checked at the submission, and never one taken from the request alone (rcbj's decision 4). It is SENT to, never fetched from: `federation_http.deliverJson()` under the SENDABLE attribute `authzenCallbackEndpoint` — the kill switch, https verified, no redirect, a private address dialled and pinned when `security.outboundAllowedHosts` admits it, a literal public IP and a cloud metadata address refused, the cap — with a 300-second JWT the realm signs as the Bearer, carrying no `result`. A network error, a timeout or an HTTP 5xx is tried again by the `authzen.access-requests` job, up to `authzen.callbackAttempts`, the wait starting at `authzen.callbackBackoffS` and doubling up to a day (`appAuthzenCallbackConfig` may set either for one of an application's URLs). Each failed try is `STS-AUTHZEN-0091`. A 4xx or a URL the outbound policy refuses is not tried again. When the delivery will not succeed the task's own status is unchanged and the give-up is `STS-AUTHZEN-0135`, because the status endpoint is the record (`authzen/CLAUDE.md`).
 * **The twenty-first is an AUDIT EXPORT DESTINATION an administrator names (2026-11-01, #641)** — a webhook URL, a Splunk HEC URL, or a syslog TLS host, SENT to, never a caller-supplied fetch. `https` by default (`common/outbound_tls.ts`); product mode refuses plain `http`; skip-TLS is development-only and ignored in product mode; a CA file sits beside node's store; no userinfo. Loopback, link-local and private addresses, including RFC 6598 `100.64.0.0/10`, are refused in product mode unless `auditExport.allowPrivateDestinations` is on. Cloud metadata addresses are refused in every mode, and while that setting is on. Development mode still allows a loopback host whose every resolved address is loopback. The name is resolved before connect, a private answer is refused, a lookup failure at send pauses the destination, and a redirect is left unfollowed (`common/audit_export.ts`, `common/CLAUDE.md` 3da).
-* **The twenty-second is a PERSON'S WEBFINGER (2026-11-03, #930, rcbj's decision)** — `/federation/webfinger/{id}`, where a person types an identifier and this service asks the host it names who their OpenID Provider is (OpenID Connect Discovery 1.0 section 2). The host is the caller's to choose, which is why it is an exception: OFF by default per relationship (`fedWebFinger`, with `fedDiscovery`), through `fetchPublished()` (https only, verified; internal addresses refused in product mode with the connection pinned; no redirect; the cap and timeout); the issuer it names must lie WITHIN `fedPeer` — parsed, never a string prefix: the same scheme, host and effective port, no userinfo, query or fragment, and `fedPeer`'s path or one below it at a `/` boundary (`FederationSp.issuerWithin()`) — so it selects only within the partner an administrator configured; its discovery document must name it exactly; and nothing continues until the person follows the link the answer shows. The registration endpoint and the discovery document after it are the administrator's kind (named by a document of an issuer bounded by `fedPeer`). A FAPI 2 profile's pushed authorization request endpoint is the same kind (#931): that document names it, `fetchPublished()` dials it, and it is not a directory attribute and not in `DIALLABLE`. So are the `mtls_endpoint_aliases` a `1-advanced` relationship dials instead of the token and UserInfo endpoints (#931, RFC 8705 section 5): the issuer's own document names them, and they are dialled as the attributes they replace.
-* **The twenty-third is a PARTNER'S PROFILE PHOTO (2026-11-05, #719, rcbj's ticket)** — the `pictureUrl` a configured partner's signed assertion or verified token mapped onto a person, so a URL an administrator's partner names and not a request. Dialled only after that sign-in has a session, never awaited (`federation_sp.ts` `copyPartnerPhoto()`, `common/profile_photo.ts` `noteFederated()`), through `fetchPublished()`: the kill switch, the transport policy, internal addresses refused in product mode with the connection pinned, no redirect, `profilePhoto.maxStoredBytes` as the cap, ten seconds. What comes back is an image or it is dropped, the bytes deciding (`STS-FED-0221`), and it is rewritten without its metadata before it is kept. Off with `profilePhoto.cacheFederated`; not asked again of the same address within a week. Failing leaves the partner's address on the claim, as before #719.
+* **The twenty-second is a PERSON'S WEBFINGER (2026-11-03, #930, rcbj's decision)** — `/federation/webfinger/{id}`, where a person types an identifier and this service asks the host it names who their OpenID Provider is (OpenID Connect Discovery 1.0 section 2). The host is the caller's to choose, which is why it is an exception: OFF by default per relationship (`fedWebFinger`, with `fedDiscovery`), through `fetchPublished()` (https only, verified; private addresses dialled and pinned in product when `security.outboundAllowedHosts` admits it, and a literal public IP or cloud metadata address refused with the connection pinned; no redirect; the cap and timeout); the issuer it names must lie WITHIN `fedPeer` — parsed, never a string prefix: the same scheme, host and effective port, no userinfo, query or fragment, and `fedPeer`'s path or one below it at a `/` boundary (`FederationSp.issuerWithin()`) — so it selects only within the partner an administrator configured; its discovery document must name it exactly; and nothing continues until the person follows the link the answer shows. The registration endpoint and the discovery document after it are the administrator's kind (named by a document of an issuer bounded by `fedPeer`). A FAPI 2 profile's pushed authorization request endpoint is the same kind (#931): that document names it, `fetchPublished()` dials it, and it is not a directory attribute and not in `DIALLABLE`. So are the `mtls_endpoint_aliases` a `1-advanced` relationship dials instead of the token and UserInfo endpoints (#931, RFC 8705 section 5): the issuer's own document names them, and they are dialled as the attributes they replace.
+* **The twenty-third is a PARTNER'S PROFILE PHOTO (2026-11-05, #719, rcbj's ticket)** — the `pictureUrl` a configured partner's signed assertion or verified token mapped onto a person, so a URL an administrator's partner names and not a request. Dialled only after that sign-in has a session, never awaited (`federation_sp.ts` `copyPartnerPhoto()`, `common/profile_photo.ts` `noteFederated()`), through `fetchPublished()`: the kill switch, the transport policy, private addresses dialled and pinned in product when `security.outboundAllowedHosts` admits it, and a literal public IP or cloud metadata address refused with the connection pinned, no redirect, `profilePhoto.maxStoredBytes` as the cap, ten seconds. What comes back is an image or it is dropped, the bytes deciding (`STS-FED-0221`), and it is rewritten without its metadata before it is kept. Off with `profilePhoto.cacheFederated`; not asked again of the same address within a week. Failing leaves the partner's address on the claim, as before #719.
 * **The twenty-fourth is a BLUESKY ACCOUNT'S DATA SERVER (2026-11-05, #746)** — named by a DID's document, so the caller's kind of URL; what bounds it is that it is reached only with a DID the relationship's own issuer answered, a did:plc read from the operator's `federation.atprotoPlcDirectory`, through `fetchPublished()`, and only to ask whether that server names this issuer. `atproto_client.ts`. A did:web is refused rather than dialled.
 * **The twenty-fifth is an OpenID CONNECT CLAIMS PROVIDER (#147, 2026-09-24; named here #1358)** — OpenID Connect Claims Aggregation (`oauth-oidc/CLAUDE.md` 3bh). When an administrator registers or updates a provider on `/admin/claim-providers` (`POST /admin-api/claim-providers/add-provider`, `update-provider`), and when a claim is later aggregated, `oauth-oidc/claims_providers.ts` dials the PROVIDER'S own addresses — its `.well-known/openid-configuration`, `jwksUri`, `tokenEndpoint` and `claimsEndpoint`, all configured by the administrator, none named by a request — through `federation_http.requestConfigured()` (the outbound kill switch, https only in product, the outbound TLS policy). On the no-egress fuzz stack the dial fails closed at the network, so the refusal carries a `getaddrinfo`/`ENOTFOUND` the `no_outbound_fetch` check now allows for this route alone.
 * **The twenty-sixth is an OUTBOUND SCIM SERVICE (#552, 2026-10; named here #1358)** — `scim/scim_client.ts`, this service PROVISIONING INTO somebody else's directory. A reconcile (`POST /admin-api/scim/clients/reconcile`, and the `scim-client.reconcile` job), a connection test (`POST /admin-api/scim/clients/test-connection`, #1405) and every queued change dial the SCIM endpoint an administrator configured on the client's entry (its base and `/Users`, `/Groups`, `/ResourceTypes`), SENT to with the client's own bearer, never a request-named URL, through `common/outbound_tls.ts` and `oauth-oidc/outbound_delivery.ts`. `scim/CLAUDE.md` argues it. As above, the no-egress refusal carries a DNS marker the check allows for the reconcile and the connection test, and for no other action on this route.
+* **The twenty-eighth is a GNAP PUSH FINISH URI (#171; named here #1614, 2026-11-24)** — RFC 9635 section 4.2.2, where the client asks to be told by POST that interaction has finished, so the caller's kind of URL, and SENT to, never fetched from. Registered on the client's entry in product (`gnapFinishUri`), held to GNAP's own transport policy, and since ASVS 5.0.0 1.3.6 dialled under this module's address rules too: `federation.outbound` off sends nothing, `security.outboundAllowedHosts` applies, and product dials a private address and pins the connection at the push when `security.outboundAllowedHosts` admits it, and refuses an unlisted public IP or domain name, or a cloud metadata address, at the grant request and again at the push (`STS-GNAP-0606`, `gnap/CLAUDE.md`).
+* **The twenty-ninth is a PARTNER'S `registration_client_uri` (#1590, 2026-12-16)** — RFC 7592's client configuration endpoint, named by the registration answer of the partner an administrator configured, so the partner's kind of URL and never a request's. Dialled once at most per attempt, with DELETE, only to remove a client this service registered and could not record, with the registration token kept sealed until then, through `fetchPublished()` and every rule it applies.
+* **The twenty-seventh is an EXTERNAL AUTHZEN PDP (#1200)** — `authzen.externalPdpUrl`, the `POST /access/v1/evaluations` an administrator configured, never a request. This authorization server dials it through `federation_http.requestConfigured` before it issues an OAuth access token for an RFC 8693 exchange, and only while `authzen.externalPdp` is on. Mutual TLS, absolute https only (plain http is refused even when `federation.outboundAllowHttp` is on), no userinfo, query or fragment. No answer means no token. `authzen/CLAUDE.md` argues it.
 
 ---
 
@@ -993,6 +1205,10 @@ relationship, written only when a name is new, its reason changed or an hour
 has passed. It is drawn under `fedAttributeMap` as *Sent and not written*, each
 row with a Map form holding `<name>=`, and returned as `unmappedAttributes` by
 `GET /admin-api/federation?id=`.
+
+Two nodes recording names for one relationship each wrote the list they
+read, so the store MERGES (`mergeUnmapped()`, #2903): the union of the
+names, each as seen last, the earlier `first`, the cap applied by `last`.
 
 ### A mapping may not target what this service keeps (#94)
 
@@ -1211,6 +1427,18 @@ carrying a `TARGET`, the handle rides on that, and `fedAllowUnsolicited` is
 forced ON at creation — written onto the entry rather than special-cased at the
 endpoint, because a reader of the entry should not have to know that.
 
+**THE `shire` IS THE PLAIN ACS URL, AND THE HANDLE RIDES ONLY IN `TARGET`
+(#2979).** Until #2979 the shire carried `?fedctx=<handle>` too, so that a
+partner ignoring TARGET still returned it on the query; a product-mode partner
+compares the shire EXACTLY against the address it registered (this service's
+own SAML 1.1 IdP does), no registration holds a per-flow handle, and realm-to-
+realm SAML 1.1 was refused. `TARGET` stays a URL — this relationship's ACS
+address with `?fedctx=` — and `saml11HandleOf()` reads the handle from the
+posted TARGET only when its PATH is that address, for both the cell relay and
+`consumeSamlResponse()`; any other TARGET (a partner-initiated sign-in's
+resource) names no flow and is served unsolicited. `fedctx` on the query is
+still read after it, for a flow started before the upgrade.
+
 **WS-Federation** wraps a SAML 1.1 **or** SAML 2.0 assertion in an RSTR, and
 which one decides the id attribute the signature reference resolves through. See
 the trap above.
@@ -1235,6 +1463,61 @@ Neither of its two shapes is authentication in the sense OIDC means: an access
 token says a client was AUTHORIZED, not that a person signed in just now. It is
 supported because real deployments do it, and **it warns on every sign-in**,
 because doing it silently would be this repository teaching the mistake.
+
+### A PARTNER'S JWT ACCESS TOKEN IS HELD TO RFC 9068 (#2980, 2026-12-19)
+
+**Where the relationship reads the person off a JWT access token, it is that
+token's RESOURCE SERVER, and RFC 9068 section 4 is what a resource server
+must check.** `finishOauth2()` did steps 2, 3 and 5 through
+`verifyForeignJwt()` (issuer, signature, expiry) and not steps 1 and 4, so a
+token the partner minted for ANY of its APIs — or an ID Token signed by the
+same key — signed a person in here. `FederationSp.accessTokenRefusal()` now
+does both, after the signature, in every mode (oauth-oidc/CLAUDE.md 3ah's
+reasoning: the profile is what the token IS, and this service's own resource
+servers check it in every mode too):
+
+| Step | Refusal |
+|---|---|
+| 1, the header `typ` is `at+jwt`, read and compared through `jwt_access_token.ts` (RFC 7515 4.1.9's case and `application/` rules) | `STS-FED-0272` |
+| 4, `aud` contains `fedAccessTokenAudience`, compared WHOLE (an array is any-of) | `STS-FED-0273` |
+| 4 with nothing to compare — the field cleared while a sign-in was at the partner | `STS-FED-0274` |
+
+**`fedAccessTokenAudience` HAS NO DEFAULT, AND THE KEYS WITHOUT IT ARE NOT
+READY.** Nothing here can be derived: section 3's default audience is the
+authorization server's choice and unknown to the client, and `fedClientId`
+names the client, not a resource — a token addressed to its own client is
+exactly the confusion step 4 exists to stop. So `readinessOf()` names the
+field once `fedJwks` or `fedJwksUri` is set on an `oauth2` relationship (the
+keys are what select the JWT path; without them the token goes to
+`fedUserinfoUrl` and is never read, and nothing changes there). That turned
+existing relationships of this kind not-ready on upgrade, and was meant to:
+the alternative was a default that let the gap stay open.
+
+**ONE VALUE, NOT A LIST.** A relationship is one resource server with one
+identifier, and the identifier is also what is ASKED for (below); a list
+would widen what is accepted to tokens addressed to several APIs, which is
+the thing being closed.
+
+**THE AUDIENCE IS ASKED FOR AS WELL AS CHECKED, WHERE THE SPECIFICATION
+ALLOWS IT.** An absolute URI with no fragment is sent as RFC 8707's
+`resource` in the authorization request (`authorizationParams()`) and the
+token request (`redeemCode()`), through `FederationSp.resourceIndicatorOf()`
+— the standard way to have a token minted for a resource. A partner that does
+not implement RFC 8707 ignores it (RFC 6749 section 3.1), and one that does
+and does not know the resource answers `invalid_target`, which is right: the
+token it would otherwise mint could not pass step 4. **A value that is not an
+absolute URI is checked and NOT sent**, because RFC 8707 section 2 takes
+nothing else and sending it would be an invalid request; partners address
+tokens by an API's name too — this service's own authorization server does,
+when a scope names another application's client id (oauth-oidc/CLAUDE.md,
+*A SCOPE THAT NAMES ANOTHER APPLICATION IS AN AUDIENCE TOO*), so a
+relationship to an iya-sts realm whose `fedScope` names `hrcloud-api` sets
+the audience to `hrcloud-api`. `resource` is not added to
+`RESERVED_AUTHORIZE_PARAMS`: an administrator's `fedAuthorizeParams`
+`resource=` is still sent where this service sends none, and never beside
+the one it does (`authorizationParams()` sets its own first).
+
+Tests: `tests/federation_jit.js` 7c-7j.
 
 ---
 
@@ -1336,10 +1619,10 @@ should have held. The ACS's refusal page escapes them as it always did.
 
 | `kind` | Page | Words |
 |---|---|---|
-| `index` | `GET /federation` | the `federationPages` catalogs, in seven languages |
+| `index` | `GET /federation` | the `federationPages` catalogs, in every base catalog |
 | `signedIn` | `/federation/link/{handle}`'s outcome where nothing asked to be returned to | the `handoff` catalogs' `federation.signedIn.*` — the same keys `signedInPage()` still draws for the ACS |
-| `refused` | every refusal of the two endpoints: `what`, `why`, the relationship | English, every word (#539's decision 6) |
-| `off`, `noRelationship` | the two 404s | English |
+| `refused` | every refusal of the surface's endpoints: `what`, `why`, the relationship | the `refusals` catalogs' `federation.*` since #2006 (English, #539's decision 6, until then): `refuse()` takes `Sentence`s and the view carries `whatMessage` and `whyMessage`; a partner's or a library's words (`got.why`, an exception's message) are drawn as sent |
+| `off`, `noRelationship` | the two 404s | the `refusals` catalogs (#2006) |
 
 The renderers are `web_federation_views.ts`, the table
 `web_federation_pages.ts` (every row `embedded`) and the runtime
@@ -1698,6 +1981,15 @@ are refused in every mode, on the write (`STS-FED-0139`) and on a document
 (`STS-FED-0139`, before any key operation); a value the key cannot do is
 `STS-FED-0143`. Setting a new key type issues a key of that type at once, as a
 rotation.
+
+**EC P-384 (`ec-p384`, #2660, rcbj 2026-12-12)** is a key type beside the two
+defaults, for a partner held to CNSA 1.0. A key is matched to a document by
+the model's `keyManagementForKeyType` pairing (`keyTypeFits()`), never by one
+key type per algorithm: until #2660 ECDH meant `ec-p256` by name, which would
+have left a P-384 key nothing to open. So an EC key on either curve decrypts
+an ECDH-ES document, a P-256 key replaced by a P-384 one keeps decrypting
+through its grace, and a change between the curves keeps a key management
+the new key can do (`ECDH-ES+A256KW` stays) instead of resetting it.
 
 **DECRYPTING** is `common/crypto.js`'s `decryptElement()` and
 `decryptJweCompact()` under the relationship's allow-list. The SAML path opens
@@ -2067,7 +2359,8 @@ OASIS schemas (`tests/CLAUDE.md`, *The published XML Schemas*).
 `^fed-[A-Za-z0-9_-]{1,64}$` pattern the three readers hold and SAML's 80-byte
 RelayState). So `/federation/link/{handle}` is an `artifact` row the edge
 places by its path segment, and the ACS (`consume()`) relays a partner's
-answer whose RelayState, fedctx, wctx or state names another cell, before the
+answer whose RelayState, fedctx (on SAML 1.1's TARGET since #2979), wctx or
+state names another cell, before the
 response is verified or anything in it spent. A browser pinned elsewhere was
 placed at the edge already.
 
@@ -2199,7 +2492,7 @@ partner. Unchanged with the setting off. Federation's own Single Logout and
 
 ## WHAT ASVS 5.0.0 LEVEL 2 ADDED TO THE SERVICE-PROVIDER HALF (#1497-#1499, #1523, #1541, #1542, #1554)
 
-`docs/federation.md` says what each refuses; this is why each is shaped so.
+`docs/v1.2.x/federation.md` says what each refuses; this is why each is shaped so.
 
 * **The browser that started the flow (#1497, product only,
   `bindsSignInSteps()`).** The context was found by its handle alone, so a flow
@@ -2209,6 +2502,18 @@ partner. Unchanged with the setting off. Federation's own Single Logout and
   It is `SameSite=None` because a SAML or `form_post` answer arrives as a
   cross-site POST that a Lax cookie would not ride. A context with no binding
   is one the mode did not bind, and passes (`STS-FED-0237`).
+  **Cleared with the answer, and at most eight (#2139).** None was ever
+  cleared, so repeated starts grew the Cookie header to node's 16 KiB and the
+  browser got 431. `consume()` puts the clear on whatever the ACS answers
+  for the flow its parameters name (`releaseFlowCookieAtAnswer()`), once,
+  rather than at each of the protocols' exits — AT THE FLUSH, because a
+  successful sign-in ends in `authn.ts`'s `setCookieHeader()`, which replaces
+  every Set-Cookie before it. A start that finds `MAX_LIVE_FLOW_COOKIES` (8)
+  live clears the oldest (the name carries the start time, base 36); refusing
+  the start instead would lock out a person whose cookies are abandoned
+  flows, which is the very failure. Not cleared: an answer refused before
+  the flow handle is read (federation off, the relationship unusable), which
+  the cookie's own Max-Age ends.
 * **The partner the flow was started for (#1498, every mode).** The state's
   relationship is compared with the one whose endpoint received the answer, and
   RFC 9207's `iss` with the partner's issuers wherever one is sent — it was
@@ -2389,7 +2694,7 @@ The adapters (what a source and a path cannot say) are a CLOSED set named in
 the profile. `github-verified-email` is the first. Apple's client-secret JWT
 and `user` field, the Microsoft tenant issuer and TikTok's `client_key` are
 the next. Which platforms can be supported is
-`../docs/federation-consumer-providers.md`.
+`../docs/v1.2.x/federation-consumer-providers.md`.
 
 ### Steam is the one provider that is not OAuth (#746, 2026-11-05)
 
@@ -2556,7 +2861,7 @@ dial a URL a caller supplies.
 **The OpenID Foundation's suite plays the OpenID Provider, and this service
 is its relying party through an inbound OpenID Connect relationship** — the
 one way this service is somebody's relying party (`common/oidc_rp.ts`, the
-embedded debugger's client, is not the target). `docs/conformance.md` said
+embedded debugger's client, is not the target). `docs/v1.2.x/conformance.md` said
 the relying-party plans were not run because "this service is no one's
 relying party but its own"; federation made that untrue, and
 `tests/protocol/sts_oidcc_rp_conformance.js` runs eleven of them
@@ -2737,13 +3042,44 @@ an OpenID Connect relationship, **off by default**, and each needs
   administrator's `register-partner` (console and `/admin-api`, rule 7). What
   is registered is the relationship: its ACS, response type and grant types,
   `fedTokenAuth`, the algorithms it pins, its sign-out and login-initiation
-  addresses, and for signed Request Objects ONE public key — the realm key
+  addresses, its `fedScope` as RFC 7591's `scope` (#2169: that member is the
+  client's declaration, and an OP that issues a client only what it
+  declared — this service's own in product, `openid` alone for a client
+  declaring none, #1589 — refused everything else; a FAPI profile's
+  `openid` included, nothing sent when `fedScope` is empty), and for signed
+  Request Objects ONE public key — the realm key
   that signs them, as `jwks` by value, so nothing else of the realm's key set
   (its post-quantum keys among them) is handed over. The answer's
   `client_id` and secret are written through `federation.update()`, so the
   secret is sealed as any `set` seals it. A failure refuses the sign-in
   (`STS-FED-0212`, `0213`). No RFC 7592 management: to register again,
   clear `fedClientId` or press register-partner.
+  **THE POST IS MADE BETWEEN TWO UNITS (#1590)**, through
+  `persistence/remote_intents.js`: an intent is committed, the partner is
+  called with no unit open, and `settleRegistration()` writes the client in
+  a unit of its own, every field or none. A settle that fails, or a
+  process that stops before it, has `recoverRegistration()` DELETE the
+  client at the partner (RFC 7592 section 2.3) with the registration token,
+  which is sealed in the intent's row (`sealPartnerToken()`) and kept no
+  longer than that row. A partner that answers no configuration endpoint
+  leaves a client nobody can delete from here, and the audit row names it
+  (STS-STORE-0213). Two registrations of one relationship are one:
+  register-partner beside a sign-in waits for the other's client.
+  **Registering again still leaves the replaced client at the partner**, as
+  it always has.
+  **AND AGAIN WHEN WHAT THE CLIENT SIGNS WITH CHANGES (#2737)**: until then
+  a changed `fedFapiSigningAlg` or `fedRequestObjectSigningAlg` (or the
+  key under it, or `keys.postQuantumSigning` flipping a post-quantum
+  choice) was never registered, and every sign-in failed at the partner.
+  The registration records what it registered that the signing depends on
+  in `federation_sp.registrations` (keyed by relationship, with the
+  client_id and issuer it describes), and a sign-in that would register
+  something else registers again — fresh, there being no RFC 7592. A client
+  with no row (registered before #2737, or by hand) is ADOPTED, not
+  registered again. Two sign-ins at once register once: a
+  `cluster_claims` claim, the loser waiting for the winner's client
+  (`STS-FED-0271` when it does not appear). `ensureRegistered()`'s comment
+  argues all three, and why the record is a store and not an attribute.
 * **`fedRequestObject` — REQUEST OBJECTS** (Core section 6, RFC 9101): the
   authorization request's parameters as the claims of a JWT, `iss` the
   client and `aud` the partner's issuer, five minutes, a `jti`, signed with
@@ -3050,3 +3386,14 @@ with the accepted path beside each (10v–10ab), and (10am, 10an) a partner
 demanding nonces at the push, the token request, the refresh and UserInfo
 with no assertion or request object jti sent twice and the two servers'
 nonces kept apart. 1h and 1i hold `STS-FED-0253`.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`FederationProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

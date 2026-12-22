@@ -64,6 +64,7 @@
 import https = require('https');
 import tls = require('tls');
 import dns = require('dns');
+import net = require('net');
 import bunyan = require('bunyan');
 import config = require('./config');
 import errorCodes = require('./error_codes');
@@ -71,6 +72,11 @@ import cells = require('./cells');
 // This service's one cryptographic module (#453), for the inter-cell leaf's
 // key pair. A leaf that requires nothing here.
 import stsCrypto = require('./crypto');
+// The names a leaf gives its holder, defined once (#1827).
+import SubjectUrn = require('./subject_urn');
+import CloudMetadata = require('./cloud_metadata');
+import HttpStatus = require('./http_status');
+import ResponseHandler = require('./response_handler');
 
 const log = bunyan.createLogger({ name: 'sts-cell-channel' });
 
@@ -79,14 +85,15 @@ const log = bunyan.createLogger({ name: 'sts-cell-channel' });
 // answered 404 like any other unrouted path.
 const OP_PREFIX = '/_cell/v1/';
 // The URI subjectAltName every inter-cell leaf carries.
-const CELL_URN_PREFIX = 'urn:sts:cell:';
+const CELL_URN_PREFIX = SubjectUrn.CELL;
 // How long a leaf lives, and when a process re-mints its own: at half-life,
 // asked by the scheduler job below every CHECK_MS.
-const LEAF_LIFETIME_MS = 24 * 60 * 60 * 1000;
-const CHECK_MS = 60 * 60 * 1000;
+import CommonProperties = require('./properties');
+const LEAF_LIFETIME_MS = CommonProperties.LEAF_LIFETIME_MS;
+const CHECK_MS = CommonProperties.CHECK_MS;
 // The largest JSON body an operation takes or returns. Operations carry a
 // session, a subject's state, a page of directory entries — never a bulk.
-const MAX_OP_BYTES = 1024 * 1024;
+const MAX_OP_BYTES = CommonProperties.MAX_OP_BYTES;
 
 // The internal headers of a relayed request. The sending side removes every
 // one of them from what the client sent before adding its own.
@@ -193,10 +200,8 @@ class CellChannel {
     }
     const pair = stsCrypto.generateKeyPairSync('ec',
                                                { namedCurve: 'P-256' });
-    const publicKeyPem = pair.publicKey.export({ type: 'spki',
-                                                 format: 'pem' }).toString();
-    const keyPem = pair.privateKey.export({ type: 'pkcs8',
-                                            format: 'pem' }).toString();
+    const publicKeyPem = stsCrypto.exportSpkiPem(pair.publicKey).toString();
+    const keyPem = stsCrypto.exportPkcs8Pem(pair.privateKey).toString();
     const id = cells.id();
     const host = cells.hostname() || require('os').hostname().toLowerCase();
     const now = Date.now();
@@ -477,10 +482,9 @@ class CellChannel {
       return refuse('its certificate was not issued by the inter-cell ' +
                     'Issuing CA');
     }
-    const names = String((cert && cert.subjectaltname) || '')
-      .split(',').map((one: string) => one.trim())
-      .filter((one: string) => one.indexOf('URI:' + CELL_URN_PREFIX) === 0)
-      .map((one: string) => one.slice(('URI:' + CELL_URN_PREFIX).length));
+    const names = SubjectUrn.namesIn(
+      String((cert && cert.subjectaltname) || ''), ['cell'])
+      .map((one) => one.name);
     if (names.length !== 1) {
       log.debug("Leaving CellChannel.peerCellOf(). No single cell.");
       return refuse('its certificate names ' + names.length + ' cells');
@@ -653,10 +657,13 @@ class CellChannel {
   // -------------------------------------------------------------------------
   private handle(app: any, req: any, res: any): void {
     log.debug("Entering CellChannel.handle().");
+    // A refusal written here never reaches the app. A relayed request is
+    // bound again there, which does nothing.
+    ResponseHandler.bind(req, res);
     const peer = this.peerCellOf(req.socket, '');
     if (!peer) {
       errorCodes.mark(res, 'STS-CELL-0032');
-      res.writeHead(403, { 'content-type': 'text/plain' });
+      res.writeHead(HttpStatus.FORBIDDEN, { 'content-type': 'text/plain' });
       res.end('not a cell of this service\n');
       log.debug("Leaving CellChannel.handle(). Refused.");
       return;
@@ -671,7 +678,7 @@ class CellChannel {
     if (String(req.headers[H_FROM] || '') !== peer ||
         Number(req.headers[H_HOPS] || 0) !== 1) {
       errorCodes.mark(res, 'STS-CELL-0034');
-      res.writeHead(400, { 'content-type': 'text/plain' });
+      res.writeHead(HttpStatus.BAD_REQUEST, { 'content-type': 'text/plain' });
       res.end('a relayed request must carry its sending cell and one hop\n');
       log.debug("Leaving CellChannel.handle(). Malformed relay.");
       return;
@@ -857,6 +864,39 @@ class CellChannel {
     });
   }
 
+  // WHAT A PEER'S ADDRESSES MAY BE, IN PRODUCT (#2481). A peer cell is not
+  // held to `security.outboundAllowedHosts` — `cells.peers` is the list of
+  // the cells there are, and each is authenticated by its leaf — but no
+  // peer is dialled at a cloud metadata address, and none by a name that
+  // did not resolve here: the connection would resolve it again itself, at
+  // an address nobody checked. Every address dialled is one resolved and
+  // checked here (the pin).
+  /**
+   * Says why a peer's addresses may not be dialled in product, or ''.
+   *
+   * @param host - the peer's host name
+   * @param addresses - what `addressesOf()` answered
+   * @returns the problem, or ''
+   */
+  static peerAddressProblem(host: string, addresses: string[]): string {
+    log.debug("Entering CellChannel.peerAddressProblem().");
+    if (addresses.some(function (one: string): boolean {
+      return net.isIP(one) === 0;
+    })) {
+      log.debug("Leaving CellChannel.peerAddressProblem(). Unresolved.");
+      return '"' + host + '" could not be resolved';
+    }
+    if (CloudMetadata.isMetadata(host) ||
+        addresses.some(function (one: string): boolean {
+          return CloudMetadata.isMetadata(one);
+        })) {
+      log.debug("Leaving CellChannel.peerAddressProblem(). Metadata.");
+      return '"' + host + '" is or resolves to a cloud metadata address';
+    }
+    log.debug("Leaving CellChannel.peerAddressProblem().");
+    return '';
+  }
+
   // One request to a peer, over the first of its addresses that connects.
   // `send(request)` writes the body; the answer is the response, unread.
   private dial(cellId: string, method: string, path: string,
@@ -879,6 +919,15 @@ class CellChannel {
       .then(function (both) {
         const leaf = both[0];
         const addresses = both[1];
+        if (require('./mode').blocksPublicIpEndpoints()) {
+          const problem = CellChannel.peerAddressProblem(target.hostname,
+                                                         addresses);
+          if (problem) {
+            throw new Error(errorCodes.tag('STS-CELL-0070') + 'cells: the ' +
+              'peer cell "' + cellId + '" was not dialled: ' + problem +
+              ', and this service is running as a product.');
+          }
+        }
         const attempt = function (i: number): Promise<any> {
           return new Promise(function (resolve, reject) {
             const request = https.request({
@@ -957,10 +1006,41 @@ class CellChannel {
     }).then(function (response) {
       return new Promise(function (resolve, reject) {
         const chunks: Buffer[] = [];
+        // A CAP ON THE ANSWER (#2220, ASVS 5.0.0 13.1.2): another cell is a
+        // peer this one trusts over mutual TLS, but an answer is read into
+        // memory whole, so a cell that answered without end would be this
+        // process's memory. `cells.maxAnswerBytes` (16 MiB by default) is
+        // far above any operation's answer; past it the connection is
+        // closed and the call fails (STS-CELL-0212), as a cell that answered
+        // an error does.
+        const cap = Math.max(65536,
+                             Number(config.value('cells.maxAnswerBytes')) ||
+                             16777216);
+        let bytes = 0;
+        let over = false;
         response.on('data', function (chunk: Buffer) {
+          if (over) {
+            return;
+          }
+          bytes += chunk.length;
+          if (bytes > cap) {
+            over = true;
+            chunks.length = 0;
+            self.counters.failures += 1;
+            response.destroy();
+            reject(new Error(errorCodes.tag('STS-CELL-0212') + 'cells: "' +
+                             name + '" at cell "' + cellId + '" answered ' +
+                             'more than ' + cap + ' bytes ' +
+                             '(cells.maxAnswerBytes); the answer was not ' +
+                             'read.'));
+            return;
+          }
           chunks.push(chunk);
         });
         response.on('end', function () {
+          if (over) {
+            return;
+          }
           let parsed: any = {};
           try {
             parsed = JSON.parse(Buffer.concat(chunks).toString('utf8') ||
@@ -970,7 +1050,7 @@ class CellChannel {
                       ((e && e.message) || e));
             parsed = { error: 'an answer that is not JSON' };
           }
-          if (response.statusCode !== 200) {
+          if (response.statusCode !== HttpStatus.OK) {
             self.counters.failures += 1;
             reject(new Error(errorCodes.tag('STS-CELL-0036') + 'cells: "' +
                              name + '" at cell "' + cellId + '" answered ' +
@@ -1006,13 +1086,12 @@ class CellChannel {
   relay(req: any, res: any, cellId: string,
         opts?: { reason?: string; body?: Buffer | string }): Promise<void> {
     log.debug("Entering CellChannel.relay(). to " + cellId);
-    const self = this;
     const o = opts || {};
     if (req.stsCellRelay) {
       // ONE HOP — see the header. The caller should never reach here with a
       // relayed request; this is the backstop.
       errorCodes.mark(res, 'STS-CELL-0034');
-      res.status(508).type('text/plain')
+      res.status(HttpStatus.LOOP_DETECTED).type('text/plain')
         .send('this request was already relayed once\n');
       log.debug("Leaving CellChannel.relay(). Already relayed.");
       return Promise.resolve();
@@ -1120,7 +1199,8 @@ class CellChannel {
                 'fail-closed (cells.homeUnreachable).');
       if (!res.headersSent) {
         errorCodes.mark(res, 'STS-CELL-0030');
-        res.status(503).set('retry-after', '30').type('text/plain')
+        res.status(HttpStatus.SERVICE_UNAVAILABLE).set('retry-after', '30')
+          .type('text/plain')
           .send('This service cannot reach the region that holds this ' +
                 'request just now. Please try again shortly.\n');
       }

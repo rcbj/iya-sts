@@ -583,3 +583,45 @@ pub fn matching(
     }
     None
 }
+
+/// An operation of the model whose logic is not ported here yet: its
+/// method, its Express path and its name.
+#[derive(Debug, Clone, Copy)]
+pub struct Unported {
+    pub method: &'static str,
+    pub path: &'static str,
+    pub id: &'static str,
+}
+
+const fn not_ported(
+    method: &'static str,
+    path: &'static str,
+    id: &'static str,
+) -> Unported {
+    Unported { method, path, id }
+}
+
+/// THE OPERATIONS NOT YET PORTED, by name, as `sts-mgmt-api`'s
+/// `not_yet_ported.rs` names its own. No route answers one. `build.rs`
+/// refuses an operation of the model that is neither routed above nor named
+/// here, and one that is both, so porting one is moving its row up.
+#[rustfmt::skip]
+pub static NOT_YET_PORTED: &[Unported] = &[
+    not_ported("GET", "/authn-api/pending", "getNoStep"),
+    not_ported("POST", "/authn-api/mfa/:id/post-login/mail", "answerPostLoginMail"),
+    not_ported("POST", "/authn-api/mfa/:id/post-login/piv", "answerPostLoginPiv"),
+    not_ported("POST", "/authn-api/mfa/:id/roles", "chooseRoles"),
+    not_ported("POST", "/authn-api/mfa/:id/terms", "answerTerms"),
+    not_ported("POST", "/authn-api/transactions", "postAuthnTransactions"),
+    not_ported("POST", "/authn-api/transactions/status", "postAuthnTransactionsStatus"),
+    not_ported("POST", "/authn-api/transactions/revoke", "postAuthnTransactionsRevoke"),
+    not_ported("POST", "/authn-api/transactions/probe", "postAuthnTransactionsProbe"),
+    not_ported("POST", "/authn-api/transactions/probe-navigation", "postAuthnTransactionsProbeNavigation"),
+    not_ported("GET", "/authn-api/register/discovery", "getAuthnRegisterDiscovery"),
+    not_ported("GET", "/authn-api/register/status", "getAuthnRegisterStatus"),
+    not_ported("POST", "/authn-api/register/start", "postAuthnRegisterStart"),
+    not_ported("POST", "/authn-api/register/native", "postAuthnRegisterNative"),
+    not_ported("POST", "/authn-api/register/social/start", "postAuthnRegisterSocialStart"),
+    not_ported("POST", "/authn/register/verify", "postAuthnRegisterVerify"),
+    not_ported("POST", "/authn-api/register/resend", "postAuthnRegisterResend"),
+];

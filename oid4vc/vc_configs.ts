@@ -36,6 +36,10 @@ import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
 // The wallet compatibility mode (#657).
 import VcAlgorithms = require('./vc_algorithms');
+// The registry (an mdoc's post-quantum COSE identifiers, #2687) and the
+// post-quantum switch: two leaves, so this module still closes no cycle.
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
+import stsCrypto = require('../common/crypto');
 
 // One credential configuration.
 interface VciConfig {
@@ -146,6 +150,16 @@ VCI_CONFIGS[VCI_LDP_DID_CONFIG_ID] =
   { format: 'ldp_vc', scope: VCI_LDP_DID_SCOPE, issuerDid: true,
     basedOn: VCI_LDP_CONFIG_ID };
 
+// An ISO mdoc (#1862). No `basedOn`: it is not a clone of a JOSE
+// configuration, and a DID binding would replace the cose_key the
+// format requires. Holder binding stays `key` even if this id is named
+// in oid4vci.didHolderBinding.
+const VCI_MDOC_CONFIG_ID = 'IdentityCredentialMdoc';
+
+const VCI_MDOC_SCOPE = 'identity_credential_mdoc';
+VCI_CONFIGS[VCI_MDOC_CONFIG_ID] =
+  { format: 'mso_mdoc', scope: VCI_MDOC_SCOPE };
+
 /**
  * Every credential this issuer offers, by `credential_configuration_id`: the
  * one list the credential endpoint, `authorization_details`, the offer builder,
@@ -207,6 +221,14 @@ class VcConfigs {
    * The scope that requests the `did:web` `ldp_vc` credential.
    */
   static readonly VCI_LDP_DID_SCOPE = VCI_LDP_DID_SCOPE;
+  /**
+   * The `mso_mdoc` configuration's id (#1862).
+   */
+  static readonly VCI_MDOC_CONFIG_ID = VCI_MDOC_CONFIG_ID;
+  /**
+   * The scope that requests the `mso_mdoc` credential.
+   */
+  static readonly VCI_MDOC_SCOPE = VCI_MDOC_SCOPE;
   /**
    * The W3C Verifiable Credentials v1 `@context`.
    */
@@ -348,9 +370,17 @@ class VcConfigs {
   vciHolderBindingOf(configId: string): string {
     const { log, config } = this.deps;
     log.debug("Entering VcConfigs.vciHolderBindingOf().");
+    const c = VCI_CONFIGS[configId];
+    // An mdoc is bound to the COSE key in the Mobile Security Object
+    // (#1862). Naming the configuration in oid4vci.didHolderBinding
+    // does not replace that with a DID.
+    if (c && c.format === 'mso_mdoc') {
+      log.debug("Leaving VcConfigs.vciHolderBindingOf(). key (mdoc).");
+      return HOLDER_BINDING_KEY;
+    }
     const named = [].concat(config.value('oid4vci.didHolderBinding') || [])
       .map(String);
-    const out = VCI_CONFIGS[configId] && named.indexOf(configId) >= 0
+    const out = c && named.indexOf(configId) >= 0
       ? HOLDER_BINDING_DID : HOLDER_BINDING_KEY;
     log.debug("Leaving VcConfigs.vciHolderBindingOf(). " + out);
     return out;
@@ -372,7 +402,8 @@ class VcConfigs {
   //     (`vc_did.ts`) and a credential signed with another would name a key
   //     its issuer's DID cannot resolve.
   //   * ldp_vc: bbs-2023, the one cryptosuite its issuance builds — the
-  //     unlinkable derived proof a wallet sign-in rests on.
+  //     unlinkable derived proof a wallet sign-in rests on — or, in a realm
+  //     on the pre-1.1 format, `iya-bbs-2023-legacy` (#1878).
   // ---------------------------------------------------------------------------
   /**
    * Returns the algorithms a configuration's credentials may be signed with,
@@ -389,9 +420,38 @@ class VcConfigs {
       log.debug("Leaving VcConfigs.vciSigningAlgsFor(). Unknown.");
       return [];
     }
+    if (c.format === 'mso_mdoc') {
+      // COSE algorithm identifiers, as strings (#1862). The metadata
+      // publishes them as numbers. Proof of the holder stays a JWT.
+      //
+      // A POST-QUANTUM MSO ALGORITHM ONLY WHERE `oid4vci.mdocSigningAlgorithm`
+      // NAMES ONE (#2687, "offer off"), first, so an issuance no offer chose
+      // for is signed in it; -7 and -9 stay after it, so a portal offer can
+      // still give a stock ISO/IEC 18013-5 wallet an mdoc it verifies. Not
+      // listed while `keys.postQuantumSigning` is off or the wallet
+      // compatibility mode is on (#657), as a JOSE configuration's is not;
+      // an issuance under the setting is then refused rather than signed
+      // classically in its place (`vc_mdoc_issue.ts`, `signingRefusal()`).
+      const chosen = String(this.deps.config.value(
+        'oid4vci.mdocSigningAlgorithm') || 'ES256');
+      const row = algorithmRegistry.byId(chosen);
+      const pq = row && row.pqc !== null &&
+        algorithmRegistry.coseIds('cose.mdoc').indexOf(row.cose) >= 0
+        ? row.cose : undefined;
+      const offered = pq !== undefined && stsCrypto.postQuantumSigningOn() &&
+        !VcAlgorithms.walletCompatibility();
+      log.debug("Leaving VcConfigs.vciSigningAlgsFor(). COSE " +
+                (offered ? pq + ', ' : '') + "-7 and -9.");
+      return (offered ? [String(pq)] : []).concat(['-7', '-9']);
+    }
     if (c.format === 'ldp_vc') {
-      log.debug("Leaving VcConfigs.vciSigningAlgsFor(). bbs-2023.");
-      return ['bbs-2023'];
+      // A realm on the pre-1.1 format (`oid4vc.bbs2023LegacyFormat`, #1878)
+      // names it by its own label: the old format is never advertised as
+      // `bbs-2023`, which is the W3C cryptosuite's name.
+      const legacy = !!this.deps.config.value('oid4vc.bbs2023LegacyFormat');
+      log.debug("Leaving VcConfigs.vciSigningAlgsFor(). " +
+                (legacy ? "The pre-1.1 format." : "bbs-2023."));
+      return [legacy ? 'iya-bbs-2023-legacy' : 'bbs-2023'];
     }
     const configured = String(this.deps.config.value(
       'oid4vci.credentialSigningAlgorithm') || 'RS256');
@@ -409,12 +469,16 @@ class VcConfigs {
     // off (#1292): the credential's key is found at `/oauth2/jwks`, which
     // then publishes no OKP key. The CONFIGURED algorithm stays, being the
     // operator's choice; the setting's row says not to make it EdDSA.
+    // NOR ONE `keys.signingAlgorithms` LEAVES OUT (#2771), the configured one
+    // included: the credential endpoint refuses it (STS-KEYS-0166).
     const eddsaOn = helpers.eddsaSigningOn();
     const out = VcAlgorithms.offered([configured].concat(
       allowed.filter(function (alg) {
         return alg !== configured;
       }))).filter(function (alg: string): boolean {
-        return alg === configured || eddsaOn || !helpers.isEddsaJwsAlg(alg);
+        return (alg === configured || eddsaOn ||
+                !helpers.isEddsaJwsAlg(alg)) &&
+          !VcAlgorithms.unlistedCause(alg);
       });
     log.debug("Leaving VcConfigs.vciSigningAlgsFor(). " + out.length + ".");
     return out;
@@ -491,6 +555,8 @@ export = {
   VCI_DID_SCOPE: VcConfigs.VCI_DID_SCOPE,
   VCI_LDP_DID_CONFIG_ID: VcConfigs.VCI_LDP_DID_CONFIG_ID,
   VCI_LDP_DID_SCOPE: VcConfigs.VCI_LDP_DID_SCOPE,
+  VCI_MDOC_CONFIG_ID: VcConfigs.VCI_MDOC_CONFIG_ID,
+  VCI_MDOC_SCOPE: VcConfigs.VCI_MDOC_SCOPE,
   VC_CONTEXT: VcConfigs.VC_CONTEXT,
   VCI_CONFIGS: VcConfigs.VCI_CONFIGS,
   vciConfigIds: slot.forward('vciConfigIds'),

@@ -38,6 +38,7 @@ const adminViews = require('../admin-core/admin_views');
 
 const log = require('bunyan').createLogger({ name: 'ssf_streams_paging',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const STREAMS = 23;
 const SESSIONS = 17;
@@ -85,7 +86,8 @@ function deadLetterReport() {
   const letters = [];
   for (let i = 0; i < 9; i++) {
     letters.push({ jti: 'jti-' + i, stream_id: 'stream-01', reason: 'x',
-                   errorCode: '', status: 500, cause: 'push-failed',
+                   errorCode: '', status: HttpStatus.INTERNAL_SERVER_ERROR,
+                     cause: 'push-failed',
                    event: { name: '', types: [], subject: '' } });
   }
   log.debug("Leaving deadLetterReport().");

@@ -54,10 +54,14 @@
 
 delete process.env.CONFIG_FILE;
 
+// An address compared by parsing it, not searched for as text
+// (`protocol/url_match.js`).
+const urls = require('./protocol/url_match.js');
 const zlib = require('zlib');
 
 const log = require('bunyan').createLogger({ name: 'saml_request_signatures',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const NS_SAMLP = 'urn:oasis:names:tc:SAML:2.0:protocol';
 const NS_SAML = 'urn:oasis:names:tc:SAML:2.0:assertion';
@@ -92,7 +96,8 @@ function fakeReq(method, path, query, rawQuery, body) {
 
 function fakeRes() {
   log.debug("Entering fakeRes().");
-  const res = { statusCode: 200, headers: {}, body: '', location: '' };
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: '', location:
+    '' };
   res.status = function (code) {
     log.debug("Entering status().");
     res.statusCode = code;
@@ -284,12 +289,12 @@ function spMetadataDocument(entityId, opts) {
     '</md:SPSSODescriptor></md:EntityDescriptor>';
 }
 
-function run(t) {
+async function run(t) {
   log.debug("Entering run().");
   const config = require('../common/config');
   const errorCodes = require('../common/error_codes');
   const stsCrypto = require('../common/crypto');
-  const helpers = require('../common/helpers');
+  require('../common/helpers');
   const app = require('../common/app');
   // The registry's store is the directory; requiring it fills the slot. It
   // binds no port.
@@ -308,11 +313,11 @@ function run(t) {
 
   const stamp = String(Date.now());
   const keyA = stsCrypto.selfSignedRsaCertificate({ commonName: 'sp-a',
-                                                    bits: 2048 });
+                                                    bits: 3072 });
   const keyB = stsCrypto.selfSignedRsaCertificate({ commonName: 'sp-b',
-                                                    bits: 2048 });
+                                                    bits: 3072 });
   const keyC = stsCrypto.selfSignedRsaCertificate({ commonName: 'sp-c',
-                                                    bits: 2048 });
+                                                    bits: 3072 });
 
   const newSp = function (name, certs) {
     log.debug("Entering newSp().");
@@ -352,7 +357,8 @@ function run(t) {
                     'SAMLRequest=' + encodeURIComponent(b64)), res);
     // A POST-binding request is held and turned into a GET; follow it, which
     // is where the sighting is recorded.
-    if (res.statusCode === 303 && /\?rid=/.test(res.location)) {
+    if (res.statusCode === HttpStatus.SEE_OTHER && /\?rid=/.test(res
+      .location)) {
       const rid = res.location.split('?rid=')[1];
       const next = fakeRes();
       sso(fakeReq('GET', '/saml2/sso', { rid: decodeURIComponent(rid) },
@@ -372,7 +378,8 @@ function run(t) {
   const toSignIn = function (res) {
     log.debug("Entering toSignIn().");
     log.debug("Leaving toSignIn().");
-    return res.statusCode === 303 && /authn/.test(res.location);
+    return res.statusCode === HttpStatus.SEE_OTHER && /authn/.test(res
+      .location);
   };
   const signPost = function (xml, key, extra) {
     log.debug("Entering signPost().");
@@ -435,19 +442,20 @@ function run(t) {
   const tamperedRelay = signedRaw.replace('RelayState=state-1',
                                           'RelayState=state-2');
   const badRelay = getSso(tamperedRelay);
-  t.check(badRelay.statusCode === 403 && codeOf(badRelay) === 'STS-SAML-0061',
+  t.check(badRelay.statusCode === HttpStatus.FORBIDDEN &&
+          codeOf(badRelay) === 'STS-SAML-0061',
           'RelayState changed after signing is REFUSED, STS-SAML-0061',
           badRelay.statusCode + ' ' + codeOf(badRelay));
   // A second RelayState APPENDED to a validly signed URL: the octets are
   // built from the first occurrence, and express hands the handler both.
   const repeatedRelay = getSso(signedRaw + '&RelayState=evil');
-  t.check(repeatedRelay.statusCode === 403 &&
+  t.check(repeatedRelay.statusCode === HttpStatus.FORBIDDEN &&
           codeOf(repeatedRelay) === 'STS-SAML-0062',
           'a signed parameter repeated after signing (a second RelayState) ' +
           'is REFUSED, STS-SAML-0062',
           repeatedRelay.statusCode + ' ' + codeOf(repeatedRelay));
   const repeatedRequest = getSso(signedRaw + '&SAMLRequest=x');
-  t.check(repeatedRequest.statusCode === 403 &&
+  t.check(repeatedRequest.statusCode === HttpStatus.FORBIDDEN &&
           codeOf(repeatedRequest) === 'STS-SAML-0062',
           'and so is a repeated SAMLRequest, STS-SAML-0062',
           repeatedRequest.statusCode + ' ' + codeOf(repeatedRequest));
@@ -456,12 +464,13 @@ function run(t) {
     'SigAlg=' + encodeURIComponent(RSA_SHA512));
   t.check(tamperedAlg !== signedRaw, 'the SigAlg was substituted');
   const badAlg = getSso(tamperedAlg);
-  t.check(badAlg.statusCode === 403 && codeOf(badAlg) === 'STS-SAML-0061',
+  t.check(badAlg.statusCode === HttpStatus.FORBIDDEN &&
+          codeOf(badAlg) === 'STS-SAML-0061',
           'SigAlg changed after signing is REFUSED, STS-SAML-0061',
           badAlg.statusCode + ' ' + codeOf(badAlg));
   const wrongKey = getSso(redirectQuery(stsCrypto,
     authnRequest({ issuer: spA, id: '_rB2' }), 'state-3', keyB.privateKeyPem));
-  t.check(wrongKey.statusCode === 403 &&
+  t.check(wrongKey.statusCode === HttpStatus.FORBIDDEN &&
           codeOf(wrongKey) === 'STS-SAML-0061',
           'a signature by a key that is not registered is REFUSED',
           wrongKey.statusCode + ' ' + codeOf(wrongKey));
@@ -472,7 +481,8 @@ function run(t) {
     'SigAlg=' + encodeURIComponent(RSA_SHA256),
     'SigAlg=' + encodeURIComponent(
       'http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256')));
-  t.check(ecAlg.statusCode === 403 && codeOf(ecAlg) === 'STS-SAML-0061',
+  t.check(ecAlg.statusCode === HttpStatus.FORBIDDEN &&
+          codeOf(ecAlg) === 'STS-SAML-0061',
           'a SigAlg swapped for ECDSA after signing does not verify against ' +
           'the registered RSA key and is REFUSED, STS-SAML-0061 — ECDSA is ' +
           'verified now (#37 follow-up), so this is a wrong signature',
@@ -481,12 +491,14 @@ function run(t) {
     'SigAlg=' + encodeURIComponent(RSA_SHA256),
     'SigAlg=' + encodeURIComponent(
       'http://www.w3.org/2001/04/xmldsig-more#rsa-md5')));
-  t.check(md5Alg.statusCode === 403 && codeOf(md5Alg) === 'STS-SAML-0062',
+  t.check(md5Alg.statusCode === HttpStatus.FORBIDDEN &&
+          codeOf(md5Alg) === 'STS-SAML-0062',
           'a SigAlg this service does not verify (RSA-MD5) cannot be ' +
           'checked and is REFUSED, STS-SAML-0062 — not reported as a wrong ' +
           'signature', md5Alg.statusCode + ' ' + codeOf(md5Alg));
   const noAlg = getSso(signedRaw.replace(/&SigAlg=[^&]*/, ''));
-  t.check(noAlg.statusCode === 403 && codeOf(noAlg) === 'STS-SAML-0062',
+  t.check(noAlg.statusCode === HttpStatus.FORBIDDEN &&
+          codeOf(noAlg) === 'STS-SAML-0062',
           'a Signature with no SigAlg cannot be checked and is REFUSED, ' +
           'STS-SAML-0062', noAlg.statusCode + ' ' + codeOf(noAlg));
   // Lower-case percent-encoding is still the octets that were signed.
@@ -503,7 +515,8 @@ function run(t) {
   const sha1 = getSso(redirectQuery(stsCrypto,
     authnRequest({ issuer: spA, id: '_rB4' }), undefined, keyA.privateKeyPem,
     RSA_SHA1));
-  t.check(sha1.statusCode === 403 && codeOf(sha1) === 'STS-SAML-0073',
+  t.check(sha1.statusCode === HttpStatus.FORBIDDEN &&
+          codeOf(sha1) === 'STS-SAML-0073',
           'SHA-1 is REFUSED by default (saml.allowSha1Signatures is off), ' +
           'STS-SAML-0073', sha1.statusCode + ' ' + codeOf(sha1));
   const sha1On = withSettings(config, { 'saml.allowSha1Signatures': true },
@@ -525,7 +538,7 @@ function run(t) {
   const signedPost = signPost(authnRequest({ issuer: spP, id: '_pC1',
     acs: 'https://' + stamp + '.acs.test/one' }), keyA);
   const okPost = postSso(signedPost);
-  t.check(toSignIn(okPost) && okPost.held.statusCode === 303,
+  t.check(toSignIn(okPost) && okPost.held.statusCode === HttpStatus.SEE_OTHER,
           'an enveloped signature by the registered key verifies — held, ' +
           'turned into a GET, and on to the sign-in screen',
           okPost.statusCode + ' ' + okPost.location + ' ' +
@@ -537,7 +550,8 @@ function run(t) {
   const altered = signedPost.replace('https://' + stamp + '.acs.test/one',
                                      'https://evil.test/acs');
   const badPost = postSso(altered);
-  t.check(badPost.statusCode === 403 && codeOf(badPost) === 'STS-SAML-0061',
+  t.check(badPost.statusCode === HttpStatus.FORBIDDEN &&
+          codeOf(badPost) === 'STS-SAML-0061',
           'an AuthnRequest altered after signing is REFUSED, STS-SAML-0061',
           badPost.statusCode + ' ' + codeOf(badPost));
   // WRAPPING: the signed original tucked inside an unsigned root whose own
@@ -554,7 +568,8 @@ function run(t) {
     '<samlp:Extensions>' + signedPost + '</samlp:Extensions>' +
     '</samlp:AuthnRequest>';
   const badWrap = postSso(wrapped);
-  t.check(badWrap.statusCode === 403 && codeOf(badWrap) === 'STS-SAML-0062',
+  t.check(badWrap.statusCode === HttpStatus.FORBIDDEN &&
+          codeOf(badWrap) === 'STS-SAML-0062',
           'a SIGNATURE-WRAPPING attempt — the root carries a signature ' +
           'referencing the nested original — is REFUSED, STS-SAML-0062',
           badWrap.statusCode + ' ' + codeOf(badWrap));
@@ -562,7 +577,7 @@ function run(t) {
   const wrapRequired = withSettings(config,
     { 'saml2.requireSignedAuthnRequests': 'on' },
     function () { return postSso(unsignedWrap); });
-  t.check(wrapRequired.statusCode === 403 &&
+  t.check(wrapRequired.statusCode === HttpStatus.FORBIDDEN &&
           codeOf(wrapRequired) === 'STS-SAML-0063',
           'a root with NO signature of its own around a signed original is ' +
           'UNSIGNED — refused where signatures are required',
@@ -584,7 +599,7 @@ function run(t) {
             String(fieldsOf(spP).samlAuthnRequestVerification));
     const badInclusive = postSso(inclusive.replace('Version="2.0"',
       'Version="2.0" ForceAuthn="false"'));
-    t.check(badInclusive.statusCode === 403 &&
+    t.check(badInclusive.statusCode === HttpStatus.FORBIDDEN &&
             codeOf(badInclusive) === 'STS-SAML-0061',
             'and one altered after signing is refused, STS-SAML-0061',
             badInclusive.statusCode + ' ' + codeOf(badInclusive));
@@ -617,7 +632,7 @@ function run(t) {
       return postSso(signPost(authnRequest({ issuer: spK, id: '_kD2' }),
                               keyC));
     });
-  t.check(observedRequired.statusCode === 403 &&
+  t.check(observedRequired.statusCode === HttpStatus.FORBIDDEN &&
           codeOf(observedRequired) === 'STS-SAML-0063',
           'where signatures are required, a signature only its own KeyInfo ' +
           'vouches for is refused as unsigned',
@@ -651,7 +666,7 @@ function run(t) {
           'and product encrypts to it once it is registered');
   const againObserved = postSso(signPost(authnRequest({ issuer: spK,
                                                         id: '_kD4' }), keyB));
-  t.check(againObserved.statusCode === 403 &&
+  t.check(againObserved.statusCode === HttpStatus.FORBIDDEN &&
           codeOf(againObserved) === 'STS-SAML-0061',
           'with a certificate registered, a request signed by ANOTHER key ' +
           'carrying its own KeyInfo is refused, not observed',
@@ -685,13 +700,13 @@ function run(t) {
   const unsignedOn = withSettings(config,
     { 'saml2.requireSignedAuthnRequests': 'on' },
     function () { return getSso(unsignedRaw); });
-  t.check(unsignedOn.statusCode === 403 &&
+  t.check(unsignedOn.statusCode === HttpStatus.FORBIDDEN &&
           codeOf(unsignedOn) === 'STS-SAML-0063',
           'setting ON: an unsigned request is REFUSED, STS-SAML-0063',
           unsignedOn.statusCode + ' ' + codeOf(unsignedOn));
   const unsignedProd = withSettings(config, { 'global.mode': 'product' },
     function () { return getSso(unsignedRaw); });
-  t.check(unsignedProd.statusCode === 403 &&
+  t.check(unsignedProd.statusCode === HttpStatus.FORBIDDEN &&
           codeOf(unsignedProd) === 'STS-SAML-0063',
           'PRODUCT, by default: an unsigned request is REFUSED',
           unsignedProd.statusCode + ' ' + codeOf(unsignedProd));
@@ -754,7 +769,7 @@ function run(t) {
           'as `<index> <isDefault> <binding> <location>`',
           JSON.stringify(fm.samlAcsEndpoint));
   t.check([base + '/acs0', base + '/acs1', base + '/ecp'].every(function (u) {
-    return [].concat(fm.samlAssertionConsumerService || []).indexOf(u) >= 0;
+    return urls.holds(fm.samlAssertionConsumerService, u);
   }), 'and their locations are REGISTERED return addresses',
           JSON.stringify(fm.samlAssertionConsumerService));
   t.check(applications.returnAddressesOf(fm, 'samlAssertionConsumerService')
@@ -764,11 +779,10 @@ function run(t) {
               fieldsOf(spM), 'samlAssertionConsumerService').unconfirmed;
           }).length === 0,
           'which product believes: none is marked observed');
-  t.check([].concat(fm.samlSloEndpoint || [])
-            .indexOf(B_REDIRECT + ' ' + base + '/slo ' + base +
-                     '/slo-response') >= 0 &&
-          [].concat(fm.samlSingleLogoutService || [])
-            .indexOf(base + '/slo-post') >= 0,
+  t.check(urls.holds(fm.samlSloEndpoint,
+                     B_REDIRECT + ' ' + base + '/slo ' + base +
+                     '/slo-response') &&
+          urls.holds(fm.samlSingleLogoutService, base + '/slo-post'),
           'the SingleLogoutService endpoints, with their ResponseLocation',
           JSON.stringify(fm.samlSloEndpoint));
   t.equal([].concat(fm.samlSpNameIdFormat || []).join(' '),
@@ -864,8 +878,8 @@ function run(t) {
   spMetadata.upload(spR, spMetadataDocument(spR, { acs: [
     { binding: B_POST, location: base + '/new', index: 0 }] }));
   const acsR = [].concat(fieldsOf(spR).samlAssertionConsumerService || []);
-  t.check(acsR.indexOf(base + '/old') < 0 && acsR.indexOf(base + '/new') >= 0 &&
-          acsR.indexOf(base + '/by-hand') >= 0,
+  t.check(!urls.holds(acsR, base + '/old') && urls.holds(acsR, base + '/new') &&
+          urls.holds(acsR, base + '/by-hand'),
           'a later document RETIRES the endpoint the earlier one registered, ' +
           'adds its own, and keeps the one added by hand',
           JSON.stringify(acsR));
@@ -875,17 +889,21 @@ function run(t) {
   // -------------------------------------------------------------------------
   // A NameIDPolicy the metadata does not declare is answered with a Response
   // — which is also where the chosen endpoint is visible.
-  const probe = function (opts) {
+  // Awaited (#1955 P8 follow-up): a Response is answered once its signature
+  // settles, so the handler's promise is what says the answer is written.
+  const probe = async function (opts) {
     log.debug("Entering probe().");
     const raw = redirectQuery(stsCrypto, authnRequest(Object.assign(
       { issuer: spM, format: F_TRANSIENT, acs: null }, opts)), 'p',
       keyA.privateKeyPem);
+    const res = fakeRes();
+    await sso(fakeReq('GET', '/saml2/sso', queryObject(raw), raw), res);
     log.debug("Leaving probe().");
-    return getSso(raw);
+    return res;
   };
-  const byDefault = probe({ id: '_h1' });
-  t.check(byDefault.statusCode === 303 &&
-          byDefault.location.indexOf(base + '/acs1?') === 0,
+  const byDefault = await probe({ id: '_h1' });
+  t.check(byDefault.statusCode === HttpStatus.SEE_OTHER &&
+          urls.isAt(byDefault.location, base + '/acs1'),
           'no ACS named: the DEFAULT endpoint (isDefault="true"), on its own ' +
           'Redirect binding', byDefault.statusCode + ' ' + byDefault.location);
   t.equal(codeOf(byDefault), 'STS-SAML-0071',
@@ -897,38 +915,39 @@ function run(t) {
             'as a Response carrying Requester / InvalidNameIDPolicy',
             answered.slice(0, 400));
   }
-  const byIndex = probe({ id: '_h2', index: 0 });
-  t.check(byIndex.statusCode === 200 &&
+  const byIndex = await probe({ id: '_h2', index: 0 });
+  t.check(byIndex.statusCode === HttpStatus.OK &&
           byIndex.body.indexOf('action="' + base + '/acs0"') >= 0,
           'AssertionConsumerServiceIndex="0": that endpoint, on ITS binding ' +
           '(a form POST)', byIndex.statusCode + ' ' +
           byIndex.body.slice(0, 200));
-  const byUrl = probe({ id: '_h3', acs: base + '/acs0' });
-  t.check(byUrl.statusCode === 200 &&
+  const byUrl = await probe({ id: '_h3', acs: base + '/acs0' });
+  t.check(byUrl.statusCode === HttpStatus.OK &&
           byUrl.body.indexOf('action="' + base + '/acs0"') >= 0,
           'a registered AssertionConsumerServiceURL is answered there',
           byUrl.statusCode);
-  const badIndex = probe({ id: '_h4', index: 7 });
-  t.check(badIndex.statusCode === 400 &&
+  const badIndex = await probe({ id: '_h4', index: 7 });
+  t.check(badIndex.statusCode === HttpStatus.BAD_REQUEST &&
           codeOf(badIndex) === 'STS-SAML-0069',
           'an unknown AssertionConsumerServiceIndex is REFUSED, STS-SAML-0069',
           badIndex.statusCode + ' ' + codeOf(badIndex));
-  const paosIndex = probe({ id: '_h5', index: 2 });
-  t.check(paosIndex.statusCode === 400 &&
+  const paosIndex = await probe({ id: '_h5', index: 2 });
+  t.check(paosIndex.statusCode === HttpStatus.BAD_REQUEST &&
           codeOf(paosIndex) === 'STS-SAML-0069',
           'an index whose endpoint is PAOS is refused too',
           paosIndex.statusCode + ' ' + codeOf(paosIndex));
-  const badUrl = probe({ id: '_h6', acs: 'https://evil.test/acs' });
-  t.check(badUrl.statusCode === 400 && codeOf(badUrl) === 'STS-SAML-0070',
+  const badUrl = await probe({ id: '_h6', acs: 'https://evil.test/acs' });
+  t.check(badUrl.statusCode === HttpStatus.BAD_REQUEST &&
+          codeOf(badUrl) === 'STS-SAML-0070',
           'IN DEVELOPMENT, an ACS URL not in the consumed metadata is ' +
           'REFUSED, STS-SAML-0070', badUrl.statusCode + ' ' + codeOf(badUrl));
-  const goodFormat = probe({ id: '_h7', format: F_EMAIL });
+  const goodFormat = await probe({ id: '_h7', format: F_EMAIL });
   t.check(toSignIn(goodFormat),
           'a declared NameIDPolicy Format goes on to the sign-in screen',
           goodFormat.statusCode + ' ' + codeOf(goodFormat));
   const unsignedM = getSso(redirectQuery(stsCrypto,
     authnRequest({ issuer: spM, id: '_h8', acs: null }), 'x'));
-  t.check(unsignedM.statusCode === 403 &&
+  t.check(unsignedM.statusCode === HttpStatus.FORBIDDEN &&
           codeOf(unsignedM) === 'STS-SAML-0063',
           'IN DEVELOPMENT, an unsigned request from a service provider whose ' +
           'metadata says AuthnRequestsSigned is REFUSED',
@@ -956,18 +975,18 @@ function run(t) {
   // -------------------------------------------------------------------------
   t.log.info('I. Single Logout');
   // -------------------------------------------------------------------------
-  const getSlo = function (raw) {
+  const getSlo = async function (raw) {
     log.debug("Entering getSlo().");
     const res = fakeRes();
-    slo(fakeReq('GET', '/saml2/slo', queryObject(raw), raw), res);
+    await slo(fakeReq('GET', '/saml2/slo', queryObject(raw), raw), res);
     log.debug("Leaving getSlo().");
     return res;
   };
   const signedLogout = redirectQuery(stsCrypto, logoutRequest(spM, '_i1'),
                                      'lo', keyA.privateKeyPem);
-  const okLogout = getSlo(signedLogout);
-  t.check(okLogout.statusCode === 303 &&
-          okLogout.location.indexOf(base + '/slo-response?') === 0,
+  const okLogout = await getSlo(signedLogout);
+  t.check(okLogout.statusCode === HttpStatus.SEE_OTHER &&
+          urls.isAt(okLogout.location, base + '/slo-response'),
           'a signed LogoutRequest is verified and answered at the consumed ' +
           'SingleLogoutService ResponseLocation, on the Redirect binding it ' +
           'arrived on', okLogout.statusCode + ' ' + okLogout.location);
@@ -976,24 +995,24 @@ function run(t) {
               inflateParam(okLogout.location, 'SAMLResponse')),
             'and what goes there is a LogoutResponse');
   }
-  const tamperedLogout = getSlo(signedLogout.replace('RelayState=lo',
+  const tamperedLogout = await getSlo(signedLogout.replace('RelayState=lo',
                                                      'RelayState=LO'));
-  t.check(tamperedLogout.statusCode === 403 &&
+  t.check(tamperedLogout.statusCode === HttpStatus.FORBIDDEN &&
           codeOf(tamperedLogout) === 'STS-SAML-0061' &&
           /NOT ended/.test(tamperedLogout.body),
           'a LogoutRequest tampered with after signing is REFUSED and ends ' +
           'no session', tamperedLogout.statusCode + ' ' +
           codeOf(tamperedLogout));
-  const unsignedLogout = getSlo(redirectQuery(stsCrypto,
+  const unsignedLogout = await getSlo(redirectQuery(stsCrypto,
     logoutRequest(spM, '_i2'), 'lo'));
-  t.check(unsignedLogout.statusCode === 403 &&
+  t.check(unsignedLogout.statusCode === HttpStatus.FORBIDDEN &&
           codeOf(unsignedLogout) === 'STS-SAML-0063',
           'an UNSIGNED LogoutRequest from a service provider that must sign ' +
           'is refused', unsignedLogout.statusCode + ' ' +
           codeOf(unsignedLogout));
-  const unsignedLogoutDev = getSlo(redirectQuery(stsCrypto,
+  const unsignedLogoutDev = await getSlo(redirectQuery(stsCrypto,
     logoutRequest(spU, '_i3'), 'lo'));
-  t.check(unsignedLogoutDev.statusCode !== 403,
+  t.check(unsignedLogoutDev.statusCode !== HttpStatus.FORBIDDEN,
           'development: an unsigned LogoutRequest from a service provider ' +
           'that need not sign is still answered',
           String(unsignedLogoutDev.statusCode));
@@ -1005,8 +1024,8 @@ function run(t) {
     'Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>' +
     '</samlp:LogoutResponse>', 'r', keyB.privateKeyPem, RSA_SHA256,
     'SAMLResponse');
-  const badResponse = getSlo(signedResponse);
-  t.check(badResponse.statusCode === 403 &&
+  const badResponse = await getSlo(signedResponse);
+  t.check(badResponse.statusCode === HttpStatus.FORBIDDEN &&
           codeOf(badResponse) === 'STS-SAML-0061',
           'a LogoutResponse signed by the wrong key is refused too',
           badResponse.statusCode + ' ' + codeOf(badResponse));

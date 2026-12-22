@@ -993,6 +993,411 @@ pub mod revoke_grant {
     }
 }
 
+/// This realm's mdoc Issuing Authority CA
+pub mod get_mdoc_iaca {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/admin-api/mdoc-iaca";
+    pub const OPERATION_ID: &str = "getMdocIaca";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        #[serde(rename = "certificatePem")]
+        pub certificate_pem: String,
+        pub subject: String,
+        #[serde(rename = "notBefore")]
+        pub not_before: String,
+        #[serde(rename = "notAfter")]
+        pub not_after: String,
+    }
+}
+
+/// Who holds a second factor, and how RFC 6238 is configured here
+pub mod get_multi_factor {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/admin-api/mfa";
+    pub const OPERATION_ID: &str = "getMultiFactor";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum QueryFactor {
+        #[serde(rename = "any")]
+        Any,
+        #[serde(rename = "totp")]
+        Totp,
+        #[serde(rename = "key")]
+        Key,
+        #[serde(rename = "none")]
+        None,
+        #[serde(rename = "unreadable")]
+        Unreadable,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub q: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub factor: Option<QueryFactor>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub page: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub per: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Counts {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub people: Option<f64>,
+        #[serde(rename = "withSecond", default, skip_serializing_if = "Option::is_none")]
+        pub with_second: Option<f64>,
+        #[serde(rename = "withTotp", default, skip_serializing_if = "Option::is_none")]
+        pub with_totp: Option<f64>,
+        #[serde(rename = "withKeys", default, skip_serializing_if = "Option::is_none")]
+        pub with_keys: Option<f64>,
+        #[serde(rename = "primaryKeys", default, skip_serializing_if = "Option::is_none")]
+        pub primary_keys: Option<f64>,
+        #[serde(rename = "passwordOnly", default, skip_serializing_if = "Option::is_none")]
+        pub password_only: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub unreadable: Option<f64>,
+        #[serde(rename = "noCredential", default, skip_serializing_if = "Option::is_none")]
+        pub no_credential: Option<f64>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200DirectoryCounts {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub people: Option<f64>,
+        #[serde(rename = "withSecond", default, skip_serializing_if = "Option::is_none")]
+        pub with_second: Option<f64>,
+        #[serde(rename = "withTotp", default, skip_serializing_if = "Option::is_none")]
+        pub with_totp: Option<f64>,
+        #[serde(rename = "withKeys", default, skip_serializing_if = "Option::is_none")]
+        pub with_keys: Option<f64>,
+        #[serde(rename = "primaryKeys", default, skip_serializing_if = "Option::is_none")]
+        pub primary_keys: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub unreadable: Option<f64>,
+        #[serde(rename = "withPassword", default, skip_serializing_if = "Option::is_none")]
+        pub with_password: Option<f64>,
+        #[serde(rename = "passwordOnly", default, skip_serializing_if = "Option::is_none")]
+        pub password_only: Option<f64>,
+        #[serde(rename = "noWayIn", default, skip_serializing_if = "Option::is_none")]
+        pub no_way_in: Option<f64>,
+        #[serde(rename = "signedInHere", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub signed_in_here: Option<Option<f64>>,
+        #[serde(rename = "neverSignedInHere", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub never_signed_in_here: Option<Option<f64>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Filter {
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub q: Option<Option<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub protocol: Option<Option<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub factor: Option<Option<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub kind: Option<Option<String>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200PeopleItemTotpDetail {
+        #[serde(rename = "enrolledAt", default, skip_serializing_if = "Option::is_none")]
+        pub enrolled_at: Option<f64>,
+        #[serde(rename = "lastUsedAt", default, skip_serializing_if = "Option::is_none")]
+        pub last_used_at: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub algorithm: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub digits: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub period: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub sealed: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub unusable: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub why: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200PeopleItemBackupCodes {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub present: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub usable: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub total: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub remaining: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub used: Option<f64>,
+        #[serde(rename = "generatedAt", default, skip_serializing_if = "Option::is_none")]
+        pub generated_at: Option<f64>,
+        #[serde(rename = "lastUsedAt", default, skip_serializing_if = "Option::is_none")]
+        pub last_used_at: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub sealed: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub hashed: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub legacy: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub why: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200PeopleItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub username: Option<String>,
+        #[serde(rename = "inDirectory", default, skip_serializing_if = "Option::is_none")]
+        pub in_directory: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub known: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub password: Option<bool>,
+        #[serde(rename = "primaryKeys", default, skip_serializing_if = "Option::is_none")]
+        pub primary_keys: Option<f64>,
+        #[serde(rename = "mfaKeys", default, skip_serializing_if = "Option::is_none")]
+        pub mfa_keys: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub totp: Option<bool>,
+        #[serde(rename = "totpUsable", default, skip_serializing_if = "Option::is_none")]
+        pub totp_usable: Option<bool>,
+        #[serde(rename = "totpDetail", default, skip_serializing_if = "Option::is_none")]
+        pub totp_detail: Option<Answer200PeopleItemTotpDetail>,
+        #[serde(rename = "backupCodes", default, skip_serializing_if = "Option::is_none")]
+        pub backup_codes: Option<Answer200PeopleItemBackupCodes>,
+        #[serde(rename = "recoveryAdvised", default, skip_serializing_if = "Option::is_none")]
+        pub recovery_advised: Option<bool>,
+        #[serde(rename = "mfaRequired", default, skip_serializing_if = "Option::is_none")]
+        pub mfa_required: Option<bool>,
+        #[serde(rename = "secondFactor", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub second_factor: Option<Option<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub usable: Option<bool>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub offered: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub totp: Option<sts_model_management_components_4::WithOfferedDigitsSecretBits>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub webauthn: Option<sts_model_management_components_4::WithOfferedRpNameRpId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub counts: Option<Answer200Counts>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub store: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub scanned: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub capped: Option<bool>,
+        #[serde(rename = "scanLimit", default, skip_serializing_if = "Option::is_none")]
+        pub scan_limit: Option<f64>,
+        #[serde(rename = "directoryPeople", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub directory_people: Option<Option<f64>>,
+        #[serde(rename = "directoryCounts", default, skip_serializing_if = "Option::is_none")]
+        pub directory_counts: Option<Answer200DirectoryCounts>,
+        #[serde(rename = "directoryCountedAt", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub directory_counted_at: Option<Option<String>>,
+        #[serde(rename = "directoryCountsKeptFor", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub directory_counts_kept_for: Option<Option<f64>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub filter: Option<Answer200Filter>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub page: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub pages: Option<i64>,
+        #[serde(rename = "perPage", default, skip_serializing_if = "Option::is_none")]
+        pub per_page: Option<i64>,
+        #[serde(rename = "firstRow", default, skip_serializing_if = "Option::is_none")]
+        pub first_row: Option<i64>,
+        #[serde(rename = "lastRow", default, skip_serializing_if = "Option::is_none")]
+        pub last_row: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub matched: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub shown: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub people: Option<Vec<Answer200PeopleItem>>,
+    }
+}
+
+/// Turn off somebody's emailed second factor
+pub mod clear_email_factor {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/mfa/clear-email-factor";
+    pub const OPERATION_ID: &str = "clearEmailFactor";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// How the person's identity was verified, in at least 8 characters.
+        /// Product mode requires it, and it is recorded in the audit log.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub evidence: Option<String>,
+        /// The name they sign in as.
+        pub username: String,
+        /// Accepted for `username`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub user: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors21;
+}
+
+/// Clear somebody's one-time code token (HOTP) (#1955)
+pub mod clear_hotp_token {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/mfa/clear-hotp";
+    pub const OPERATION_ID: &str = "clearHotpToken";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// How the person's identity was verified, in at least 8 characters.
+        /// Product mode requires it, and it is recorded in the audit log.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub evidence: Option<String>,
+        /// The name they sign in as.
+        pub username: String,
+        /// Accepted for `username`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub user: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors20;
+}
+
+/// Remove one of somebody's security keys
+pub mod clear_security_key {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/mfa/clear-key";
+    pub const OPERATION_ID: &str = "clearSecurityKey";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// How the person's identity was verified, in at least 8 characters.
+        /// Product mode requires it, and it is recorded in the audit log. The text
+        /// is trimmed first, so 8 characters of white space do not count; a longer
+        /// text is cut to 500 characters in the audit row.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub evidence: Option<String>,
+        pub username: String,
+        /// Accepted for `username`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub user: Option<String>,
+        /// base64url, as WebAuthn produced it.
+        #[serde(rename = "credentialId")]
+        pub credential_id: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors20;
+}
+
+/// Clear somebody's authenticator app enrolment
+pub mod clear_authenticator_app {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/mfa/clear-totp";
+    pub const OPERATION_ID: &str = "clearAuthenticatorApp";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// How the person's identity was verified, in at least 8 characters.
+        /// Product mode requires it, and it is recorded in the audit log.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub evidence: Option<String>,
+        /// The name they sign in as.
+        pub username: String,
+        /// Accepted for `username`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub user: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors20;
+}
+
+/// Clear somebody's YubiKey OTP (#1955)
+pub mod clear_yubi_otp {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/mfa/clear-yubi";
+    pub const OPERATION_ID: &str = "clearYubiOtp";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// How the person's identity was verified, in at least 8 characters.
+        /// Product mode requires it, and it is recorded in the audit log.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub evidence: Option<String>,
+        /// The name they sign in as.
+        pub username: String,
+        /// Accepted for `username`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub user: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors20;
+}
+
 /// The authorization server's own settings
 pub mod get_oauth2_settings {
     pub const METHOD: &str = "GET";
@@ -1721,7 +2126,7 @@ pub mod get_oidfed {
         #[serde(rename = "formerSubordinates", default, skip_serializing_if = "Option::is_none")]
         pub former_subordinates: Option<Vec<Answer200FormerSubordinatesItem>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub collection: Option<sts_model_management_components_4::WithCrawlCrawlEverySJobOff>,
+        pub collection: Option<sts_model_management_components_3::WithCrawlCrawlEverySJobOff>,
         #[serde(rename = "trustAnchors", default, skip_serializing_if = "Option::is_none")]
         pub trust_anchors: Option<Vec<Answer200TrustAnchorsItem>>,
         #[serde(rename = "markTypes", default, skip_serializing_if = "Option::is_none")]
@@ -1805,7 +2210,9 @@ pub mod add_oidfed_mark_type {
         pub logo_uri: Option<String>,
         #[serde(rename = "ref", default, skip_serializing_if = "Option::is_none")]
         pub ref_: Option<String>,
-        /// A trust-mark-delegation+jwt.
+        /// A trust-mark-delegation+jwt. When given it is a
+        /// trust-mark-delegation+jwt whose `trust_mark_type` is `type` and whose
+        /// `sub` is this realm's Entity Identifier (7.2.1).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub delegation: Option<String>,
     }
@@ -1826,6 +2233,9 @@ pub mod add_oidfed_subordinate {
     pub const PATH: &str = "/admin-api/oidfed/add-subordinate";
     pub const OPERATION_ID: &str = "addOidfedSubordinate";
 
+    /// Give `jwks` (a JWK Set with at least one key, each with a unique `kid`,
+    /// public keys only) or set `fetchJwks` to true; with `fetchJwks` true `jwks`
+    /// is ignored.
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
@@ -1883,6 +2293,9 @@ pub mod add_oidfed_trust_anchor {
     pub const PATH: &str = "/admin-api/oidfed/add-trust-anchor";
     pub const OPERATION_ID: &str = "addOidfedTrustAnchor";
 
+    /// Give `jwks` (a JWK Set with at least one key, each with a unique `kid`,
+    /// public keys only) or set `fetchJwks` to true; with `fetchJwks` true `jwks`
+    /// is ignored.
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
@@ -2276,6 +2689,7 @@ pub mod rotate_oidfed_key {
     pub const PATH: &str = "/admin-api/oidfed/rotate-key";
     pub const OPERATION_ID: &str = "rotateOidfedKey";
 
+    /// `emergency: true` requires `confirm: "compromised"`.
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
@@ -2311,6 +2725,9 @@ pub mod set_oidfed_mark_policy {
     pub const PATH: &str = "/admin-api/oidfed/set-mark-policy";
     pub const OPERATION_ID: &str = "setOidfedMarkPolicy";
 
+    /// `ownerSub` and `ownerJwks` go together: when either is given, `ownerSub` is
+    /// an Entity Identifier and `ownerJwks` a JWK Set with at least one key (unique
+    /// `kid`, public keys only).
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
@@ -2375,6 +2792,22 @@ pub mod suspend_oidfed_subordinate {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
     }
+}
+
+/// The OpenPGP settings
+pub mod get_open_pgp_settings {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/admin-api/openpgp-settings";
+    pub const OPERATION_ID: &str = "getOpenPgpSettings";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithPageTitleWhat2;
 }
 
 /// Who owns an object, and whether its owners may administer it
@@ -2466,22 +2899,6 @@ pub mod set_owner_protected {
     pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors141;
 }
 
-/// What survives a restart, where it is written, and whether that is working
-pub mod get_persistence_settings {
-    pub const METHOD: &str = "GET";
-    pub const PATH: &str = "/admin-api/persistence";
-    pub const OPERATION_ID: &str = "getPersistenceSettings";
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_2::PageSettings;
-}
-
 /// The certificate authority this trust realm holds, and what has been issued
 /// from it
 pub mod get_pki {
@@ -2512,6 +2929,8 @@ pub mod get_pki {
         pub rows: Option<QueryRows>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub personsq: Option<String>,
+        #[serde(rename = "revocationLists", default, skip_serializing_if = "Option::is_none")]
+        pub revocation_lists: Option<serde_json::Map<String, serde_json::Value>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub cell: Option<String>,
     }
@@ -2527,6 +2946,8 @@ pub mod get_pki {
         pub weak: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
         pub kind: Option<Option<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub family: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2917,6 +3338,99 @@ pub mod get_pki {
         pub issuing: Option<Vec<Answer200TreeScopesItemIssuingItem>>,
     }
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200TreeCaKeysSetting {
+        #[serde(rename = "auto")]
+        Auto,
+        #[serde(rename = "on")]
+        On,
+        #[serde(rename = "off")]
+        Off,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200TreeCaKeysTiersItemLocation {
+        #[serde(rename = "hsm")]
+        Hsm,
+        #[serde(rename = "software")]
+        Software,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200TreeCaKeysTiersItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub scope: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tier: Option<String>,
+        #[serde(rename = "useCase", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub use_case: Option<Option<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub location: Option<Answer200TreeCaKeysTiersItemLocation>,
+        #[serde(rename = "altLocation", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub alt_location: Option<Option<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub imported: Option<bool>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200TreeCaKeysPendingDestructionItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub scope: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tier: Option<String>,
+        #[serde(rename = "useCase", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub use_case: Option<Option<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub label: Option<String>,
+        #[serde(rename = "objectLabel", default, skip_serializing_if = "Option::is_none")]
+        pub object_label: Option<String>,
+        #[serde(rename = "supersededAt", default, skip_serializing_if = "Option::is_none")]
+        pub superseded_at: Option<String>,
+        #[serde(rename = "notAfter", default, skip_serializing_if = "Option::is_none")]
+        pub not_after: Option<String>,
+        #[serde(rename = "destroyAfter", default, skip_serializing_if = "Option::is_none")]
+        pub destroy_after: Option<String>,
+        #[serde(rename = "lastError", default, skip_serializing_if = "Option::is_none")]
+        pub last_error: Option<String>,
+    }
+
+    /// Where each certificate authority's key lives (ASVS 5.0.0 13.3.3):
+    /// `pki.caKeysInHsm` as set (`setting`) and as it resolves in this process
+    /// (`inHsm`, with the token and why), and each CA's key `hsm` or `software`,
+    /// its alternative (post-quantum) key's too.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200TreeCaKeys {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub setting: Option<Answer200TreeCaKeysSetting>,
+        #[serde(rename = "inHsm", default, skip_serializing_if = "Option::is_none")]
+        pub in_hsm: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub token: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub why: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tiers: Option<Vec<Answer200TreeCaKeysTiersItem>>,
+        /// `pki.hsmKeyDestroyGraceDays` (#2354): how long a CA key in the HSM that
+        /// no CA holds any more waits before the daily `pki.hsm-key-destroy` job
+        /// destroys it in the token; 0 destroys nothing.
+        #[serde(rename = "destroyGraceDays", default, skip_serializing_if = "Option::is_none")]
+        pub destroy_grace_days: Option<i64>,
+        /// The CA keys in the HSM that no CA holds any more and that are still in
+        /// the token (#2354), each with when the job first found it superseded
+        /// (`supersededAt`), the expiry of the last certificate over it
+        /// (`notAfter`), when it may be destroyed (`destroyAfter`, the later of the
+        /// grace's end and `notAfter`), its object label in the token, and the last
+        /// error a destruction met. The Root's and the scopes asked for; a removed
+        /// realm's only where every realm was asked for.
+        #[serde(rename = "pendingDestruction", default, skip_serializing_if = "Option::is_none")]
+        pub pending_destruction: Option<Vec<Answer200TreeCaKeysPendingDestructionItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200Tree {
@@ -2932,6 +3446,12 @@ pub mod get_pki {
         pub use_cases: Option<Vec<Answer200TreeUseCasesItem>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub scopes: Option<Vec<Answer200TreeScopesItem>>,
+        /// Where each certificate authority's key lives (ASVS 5.0.0 13.3.3):
+        /// `pki.caKeysInHsm` as set (`setting`) and as it resolves in this process
+        /// (`inHsm`, with the token and why), and each CA's key `hsm` or
+        /// `software`, its alternative (post-quantum) key's too.
+        #[serde(rename = "caKeys", default, skip_serializing_if = "Option::is_none")]
+        pub ca_keys: Option<Answer200TreeCaKeys>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3105,10 +3625,14 @@ pub mod build_pki_chain {
         Mldsa65EcdsaP256Sha512,
         #[serde(rename = "mldsa65-ecdsa-p384-sha512")]
         Mldsa65EcdsaP384Sha512,
+        #[serde(rename = "mldsa65-ecdsa-brainpoolp256r1-sha512")]
+        Mldsa65EcdsaBrainpoolp256r1Sha512,
         #[serde(rename = "mldsa65-ed25519-sha512")]
         Mldsa65Ed25519Sha512,
         #[serde(rename = "mldsa87-ecdsa-p384-sha512")]
         Mldsa87EcdsaP384Sha512,
+        #[serde(rename = "mldsa87-ecdsa-brainpoolp384r1-sha512")]
+        Mldsa87EcdsaBrainpoolp384r1Sha512,
         #[serde(rename = "mldsa87-ed448-shake256")]
         Mldsa87Ed448Shake256,
         #[serde(rename = "mldsa87-rsa3072-pss-sha512")]
@@ -3123,6 +3647,12 @@ pub mod build_pki_chain {
         MlKem768,
         #[serde(rename = "ml-kem-1024")]
         MlKem1024,
+        #[serde(rename = "ml-kem-768-x25519")]
+        MlKem768X25519,
+        #[serde(rename = "ml-kem-768-p256")]
+        MlKem768P256,
+        #[serde(rename = "ml-kem-1024-p384")]
+        MlKem1024P384,
     }
 
     /// The post-quantum key every authority built here holds beside its classical
@@ -3246,10 +3776,14 @@ pub mod build_pki_chain {
         Mldsa65EcdsaP256Sha512,
         #[serde(rename = "mldsa65-ecdsa-p384-sha512")]
         Mldsa65EcdsaP384Sha512,
+        #[serde(rename = "mldsa65-ecdsa-brainpoolp256r1-sha512")]
+        Mldsa65EcdsaBrainpoolp256r1Sha512,
         #[serde(rename = "mldsa65-ed25519-sha512")]
         Mldsa65Ed25519Sha512,
         #[serde(rename = "mldsa87-ecdsa-p384-sha512")]
         Mldsa87EcdsaP384Sha512,
+        #[serde(rename = "mldsa87-ecdsa-brainpoolp384r1-sha512")]
+        Mldsa87EcdsaBrainpoolp384r1Sha512,
         #[serde(rename = "mldsa87-ed448-shake256")]
         Mldsa87Ed448Shake256,
         #[serde(rename = "mldsa87-rsa3072-pss-sha512")]
@@ -3901,10 +4435,14 @@ pub mod build_pki_root {
         Mldsa65EcdsaP256Sha512,
         #[serde(rename = "mldsa65-ecdsa-p384-sha512")]
         Mldsa65EcdsaP384Sha512,
+        #[serde(rename = "mldsa65-ecdsa-brainpoolp256r1-sha512")]
+        Mldsa65EcdsaBrainpoolp256r1Sha512,
         #[serde(rename = "mldsa65-ed25519-sha512")]
         Mldsa65Ed25519Sha512,
         #[serde(rename = "mldsa87-ecdsa-p384-sha512")]
         Mldsa87EcdsaP384Sha512,
+        #[serde(rename = "mldsa87-ecdsa-brainpoolp384r1-sha512")]
+        Mldsa87EcdsaBrainpoolp384r1Sha512,
         #[serde(rename = "mldsa87-ed448-shake256")]
         Mldsa87Ed448Shake256,
         #[serde(rename = "mldsa87-rsa3072-pss-sha512")]
@@ -3919,6 +4457,12 @@ pub mod build_pki_root {
         MlKem768,
         #[serde(rename = "ml-kem-1024")]
         MlKem1024,
+        #[serde(rename = "ml-kem-768-x25519")]
+        MlKem768X25519,
+        #[serde(rename = "ml-kem-768-p256")]
+        MlKem768P256,
+        #[serde(rename = "ml-kem-1024-p384")]
+        MlKem1024P384,
     }
 
     /// The post-quantum key every authority built here holds beside its classical
@@ -3990,6 +4534,8 @@ pub mod build_pki_root {
     }
 
     pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors122;
+
+    pub type Answer202 = sts_model_management_components_2::DualControlHeld;
 }
 
 /// Build or rebuild one scope’s branch — its Intermediate and every Issuing CA
@@ -4066,10 +4612,14 @@ pub mod build_pki_scope {
         Mldsa65EcdsaP256Sha512,
         #[serde(rename = "mldsa65-ecdsa-p384-sha512")]
         Mldsa65EcdsaP384Sha512,
+        #[serde(rename = "mldsa65-ecdsa-brainpoolp256r1-sha512")]
+        Mldsa65EcdsaBrainpoolp256r1Sha512,
         #[serde(rename = "mldsa65-ed25519-sha512")]
         Mldsa65Ed25519Sha512,
         #[serde(rename = "mldsa87-ecdsa-p384-sha512")]
         Mldsa87EcdsaP384Sha512,
+        #[serde(rename = "mldsa87-ecdsa-brainpoolp384r1-sha512")]
+        Mldsa87EcdsaBrainpoolp384r1Sha512,
         #[serde(rename = "mldsa87-ed448-shake256")]
         Mldsa87Ed448Shake256,
         #[serde(rename = "mldsa87-rsa3072-pss-sha512")]
@@ -4084,6 +4634,12 @@ pub mod build_pki_scope {
         MlKem768,
         #[serde(rename = "ml-kem-1024")]
         MlKem1024,
+        #[serde(rename = "ml-kem-768-x25519")]
+        MlKem768X25519,
+        #[serde(rename = "ml-kem-768-p256")]
+        MlKem768P256,
+        #[serde(rename = "ml-kem-1024-p384")]
+        MlKem1024P384,
     }
 
     /// The post-quantum key every authority built here holds beside its classical
@@ -4130,7 +4686,11 @@ pub mod build_pki_scope {
     #[serde(deny_unknown_fields)]
     pub struct Body {
         /// A realm id, `*process`, or omitted for the realm this request arrived
-        /// in.
+        /// in. **Only this realm's own id is accepted** (empty or `default` also
+        /// means this realm): another realm's branch is refused, because this
+        /// realm's console does not draw it and a change to it there could not be
+        /// seen. Change it through that realm's own API, under `/realm/{id}`.
+        /// `*service` and `*process` belong to no realm and are accepted from any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub scope: Option<String>,
         /// The key algorithm every CA in this branch is generated with.
@@ -4155,6 +4715,8 @@ pub mod build_pki_scope {
     }
 
     pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors119;
+
+    pub type Answer202 = sts_model_management_components_2::DualControlHeld;
 }
 
 /// Remove this realm's certificate authority entirely
@@ -4272,13 +4834,19 @@ pub mod import_pki_ca {
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
-        /// `*service` for the Root, otherwise a realm id or `*process`.
+        /// `*service` for the Root, otherwise a realm id or `*process`. **Only this
+        /// realm's own id is accepted** (empty or `default` also means this realm):
+        /// another realm's branch is refused, because this realm's console does not
+        /// draw it and a change to it there could not be seen. Change it through
+        /// that realm's own API, under `/realm/{id}`. `*service` and `*process`
+        /// belong to no realm and are accepted from any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub scope: Option<String>,
         /// `root`, or one of the use cases.
         #[serde(rename = "useCase")]
         pub use_case: BodyUseCase,
-        /// The CA certificate.
+        /// The CA certificate. A PEM CA certificate whose private key is
+        /// `privateKeyPem`; unparseable text is refused.
         #[serde(rename = "certificatePem")]
         pub certificate_pem: String,
         /// Its private key.
@@ -4294,6 +4862,8 @@ pub mod import_pki_ca {
     }
 
     pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors119;
+
+    pub type Answer202 = sts_model_management_components_2::DualControlHeld;
 }
 
 /// Issue a signing key pair to an application — or, with target=person, to
@@ -4398,10 +4968,14 @@ pub mod issue_pki_key_pair {
         Mldsa65EcdsaP256Sha512,
         #[serde(rename = "mldsa65-ecdsa-p384-sha512")]
         Mldsa65EcdsaP384Sha512,
+        #[serde(rename = "mldsa65-ecdsa-brainpoolp256r1-sha512")]
+        Mldsa65EcdsaBrainpoolp256r1Sha512,
         #[serde(rename = "mldsa65-ed25519-sha512")]
         Mldsa65Ed25519Sha512,
         #[serde(rename = "mldsa87-ecdsa-p384-sha512")]
         Mldsa87EcdsaP384Sha512,
+        #[serde(rename = "mldsa87-ecdsa-brainpoolp384r1-sha512")]
+        Mldsa87EcdsaBrainpoolp384r1Sha512,
         #[serde(rename = "mldsa87-ed448-shake256")]
         Mldsa87Ed448Shake256,
         #[serde(rename = "mldsa87-rsa3072-pss-sha512")]
@@ -4416,6 +4990,12 @@ pub mod issue_pki_key_pair {
         MlKem768,
         #[serde(rename = "ml-kem-1024")]
         MlKem1024,
+        #[serde(rename = "ml-kem-768-x25519")]
+        MlKem768X25519,
+        #[serde(rename = "ml-kem-768-p256")]
+        MlKem768P256,
+        #[serde(rename = "ml-kem-1024-p384")]
+        MlKem1024P384,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -4483,6 +5063,10 @@ pub mod issue_pki_certificate {
     pub const PATH: &str = "/admin-api/pki/issue-certificate";
     pub const OPERATION_ID: &str = "issuePkiCertificate";
 
+    /// At least one subject attribute is required: a `pki_dn_cn` (or another
+    /// `pki_dn_*` field: `pki_dn_o`, `pki_dn_ou`, `pki_dn_l`, `pki_dn_st`,
+    /// `pki_dn_c`, `pki_dn_email`, `pki_dn_dc`, `pki_dn_uid`,
+    /// `pki_dn_serialnumber`) or a `pki_dn_extra` line.
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     pub struct Body {
         /// The members the schema does not name, which it allows.
@@ -4542,7 +5126,12 @@ pub mod pin_pki_key_pair {
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
-        /// A realm id or `*process`.
+        /// A realm id or `*process`. **Only this realm's own id is accepted**
+        /// (empty or `default` also means this realm): another realm's branch is
+        /// refused, because this realm's console does not draw it and a change to
+        /// it there could not be seen. Change it through that realm's own API,
+        /// under `/realm/{id}`. `*service` and `*process` belong to no realm and
+        /// are accepted from any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub scope: Option<String>,
         /// The use case.
@@ -4572,6 +5161,8 @@ pub mod pin_pki_key_pair {
     }
 
     pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors123;
+
+    pub type Answer202 = sts_model_management_components_2::DualControlHeld;
 }
 
 /// Renew the certificates under one Issuing CA, keeping the keys
@@ -4616,7 +5207,12 @@ pub mod recertify_pki_use_case {
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
-        /// A realm id or `*process`.
+        /// A realm id or `*process`. **Only this realm's own id is accepted**
+        /// (empty or `default` also means this realm): another realm's branch is
+        /// refused, because this realm's console does not draw it and a change to
+        /// it there could not be seen. Change it through that realm's own API,
+        /// under `/realm/{id}`. `*service` and `*process` belong to no realm and
+        /// are accepted from any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub scope: Option<String>,
         /// The use case to renew.
@@ -4678,7 +5274,12 @@ pub mod reissue_pki_use_case {
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
-        /// A realm id or `*process`.
+        /// A realm id or `*process`. **Only this realm's own id is accepted**
+        /// (empty or `default` also means this realm): another realm's branch is
+        /// refused, because this realm's console does not draw it and a change to
+        /// it there could not be seen. Change it through that realm's own API,
+        /// under `/realm/{id}`. `*service` and `*process` belong to no realm and
+        /// are accepted from any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub scope: Option<String>,
         /// One of `jose`, `xml`, `assertions`, `spiffe`, `pep-tls` (a realm) or
@@ -4696,6 +5297,90 @@ pub mod reissue_pki_use_case {
     }
 
     pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors119;
+
+    pub type Answer202 = sts_model_management_components_2::DualControlHeld;
+}
+
+/// Re-key one certificate authority so its new key is in the HSM
+pub mod rekey_pki_ca_into_hsm {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/pki/rekey-ca-into-hsm";
+    pub const OPERATION_ID: &str = "rekeyPkiCaIntoHsm";
+
+    /// Which certificate authority: the service Root, the scope's Intermediate, or
+    /// one of its Issuing CAs.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyTier {
+        #[serde(rename = "root")]
+        Root,
+        #[serde(rename = "intermediate")]
+        Intermediate,
+        #[serde(rename = "issuing")]
+        Issuing,
+    }
+
+    /// The Issuing CA's use case, for `issuing`.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyUseCase {
+        #[serde(rename = "jose")]
+        Jose,
+        #[serde(rename = "xml")]
+        Xml,
+        #[serde(rename = "assertions")]
+        Assertions,
+        #[serde(rename = "tls")]
+        Tls,
+        #[serde(rename = "cell")]
+        Cell,
+        #[serde(rename = "spiffe")]
+        Spiffe,
+        #[serde(rename = "pep-tls")]
+        PepTls,
+        #[serde(rename = "realm-tls")]
+        RealmTls,
+        #[serde(rename = "kdc")]
+        Kdc,
+        #[serde(rename = "acme")]
+        Acme,
+        #[serde(rename = "est")]
+        Est,
+        #[serde(rename = "scep")]
+        Scep,
+        #[serde(rename = "tls-client")]
+        TlsClient,
+        #[serde(rename = "message-signing")]
+        MessageSigning,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// A realm id or `*process`; empty for this realm. Ignored for the Root.
+        /// **Only this realm's own id is accepted** (empty or `default` also means
+        /// this realm): another realm's branch is refused, because this realm's
+        /// console does not draw it and a change to it there could not be seen.
+        /// Change it through that realm's own API, under `/realm/{id}`. `*service`
+        /// and `*process` belong to no realm and are accepted from any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub scope: Option<String>,
+        /// Which certificate authority: the service Root, the scope's Intermediate,
+        /// or one of its Issuing CAs.
+        pub tier: BodyTier,
+        /// The Issuing CA's use case, for `issuing`.
+        #[serde(rename = "useCase", default, skip_serializing_if = "Option::is_none")]
+        pub use_case: Option<BodyUseCase>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors119;
+
+    pub type Answer202 = sts_model_management_components_2::DualControlHeld;
 }
 
 /// Lift a `certificateHold` — the one revocation RFC 5280 lets you undo
@@ -4708,7 +5393,12 @@ pub mod release_pki_certificate_hold {
     #[serde(deny_unknown_fields)]
     pub struct Body {
         /// As on `revoke-certificate`: a realm id, `*service`, `*process`, or
-        /// omitted for the realm this request arrived in.
+        /// omitted for the realm this request arrived in. **Only this realm's own
+        /// id is accepted** (empty or `default` also means this realm): another
+        /// realm's branch is refused, because this realm's console does not draw it
+        /// and a change to it there could not be seen. Change it through that
+        /// realm's own API, under `/realm/{id}`. `*service` and `*process` belong
+        /// to no realm and are accepted from any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub scope: Option<String>,
         /// The issuing authority the hold is on. It has to be the same one that
@@ -4868,7 +5558,11 @@ pub mod revoke_pki_certificate {
     pub struct Body {
         /// Which branch the issuer is in: a realm id, `*service` for the one Root,
         /// `*process` for the process branch, or omitted for the realm this request
-        /// arrived in.
+        /// arrived in. **Only this realm's own id is accepted** (empty or `default`
+        /// also means this realm): another realm's branch is refused, because this
+        /// realm's console does not draw it and a change to it there could not be
+        /// seen. Change it through that realm's own API, under `/realm/{id}`.
+        /// `*service` and `*process` belong to no realm and are accepted from any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub scope: Option<String>,
         /// The issuing authority, as `GET /admin-api/pki` names it in `revocation`:
@@ -4906,6 +5600,8 @@ pub mod revoke_pki_certificate {
     }
 
     pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors125;
+
+    pub type Answer202 = sts_model_management_components_2::DualControlHeld;
 }
 
 /// Paranoid PKI mode, the signer truststore and what is pinned
@@ -5133,7 +5829,8 @@ pub mod add_signer_trust_anchors {
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
-        /// One or more PEM blocks, as one string or a list.
+        /// Each PEM block must hold a parseable X.509 certificate; a block that
+        /// does not is refused by name (STS-PKI-0238) and the rest are still tried.
         pub certificates: BodyCertificates,
         /// Omitted: a self-issued certificate is an anchor, any other an
         /// intermediate. `accepted`: one leaf a server presents, trusted as itself
@@ -5153,6 +5850,8 @@ pub mod add_signer_trust_anchors {
     }
 
     pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors113;
+
+    pub type Answer202 = sts_model_management_components_2::DualControlHeld;
 }
 
 /// Audit what this realm pins, now
@@ -5204,6 +5903,8 @@ pub mod remove_signer_trust_anchor {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
     }
+
+    pub type Answer202 = sts_model_management_components_2::DualControlHeld;
 }
 
 /// Set paranoid PKI mode, or one use case's row
@@ -5216,6 +5917,9 @@ pub mod set_paranoid_pki_row {
     #[serde(deny_unknown_fields)]
     pub struct Body {
         pub setting: String,
+        /// For `pki.paranoid` the value is `auto`, `on` or `off`; for a
+        /// `pki.paranoid<UseCase>` row it is a boolean, or one of the strings true,
+        /// false, yes, no, on, off, 1, 0 (case-insensitive).
         pub value: sts_model_base::unions::BoolOrString,
     }
 
@@ -5281,7 +5985,12 @@ pub mod unpin_pki_key_pair {
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
-        /// A realm id; empty for this realm.
+        /// A realm id; empty for this realm. **Only this realm's own id is
+        /// accepted** (empty or `default` also means this realm): another realm's
+        /// branch is refused, because this realm's console does not draw it and a
+        /// change to it there could not be seen. Change it through that realm's own
+        /// API, under `/realm/{id}`. `*service` and `*process` belong to no realm
+        /// and are accepted from any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub scope: Option<String>,
         /// The use case.
@@ -5299,6 +6008,8 @@ pub mod unpin_pki_key_pair {
     }
 
     pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors124;
+
+    pub type Answer202 = sts_model_management_components_2::DualControlHeld;
 }
 
 /// Replace an application's or a person's key pair with a certificate it
@@ -5369,6 +6080,654 @@ pub mod upload_pki_certificate {
     pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors118;
 }
 
+/// Named truststores and the use cases that trust them (#2118)
+pub mod get_truststores {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/admin-api/truststores";
+    pub const OPERATION_ID: &str = "getTruststores";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200StoresItemCertificatesItem {
+        /// `anchor` or `intermediate`.
+        pub kind: String,
+        pub subject: String,
+        pub issuer: String,
+        /// Milliseconds since the epoch.
+        #[serde(rename = "notBefore")]
+        pub not_before: f64,
+        /// Milliseconds since the epoch.
+        #[serde(rename = "notAfter")]
+        pub not_after: f64,
+        /// SHA-256, upper-case hex without colons: what
+        /// `removeTruststoreCertificate` names.
+        pub fingerprint256: String,
+        /// The certificate as PEM; left out where the caller asked for none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub pem: Option<String>,
+        /// Why a block is no certificate, in English.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub unadmittable: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200StoresItem {
+        /// Unique in its realm. A built-in (`system`, `service-root`, …), a view
+        /// (`signers`, `client-certificates`), a legacy setting (`setting:<key>`),
+        /// a SPIFFE bundle (`spiffe:<trust domain>`) or a named truststore.
+        pub name: String,
+        /// `built-in`, `view`, `setting`, `spiffe` or `named`.
+        pub kind: String,
+        /// `service` (the default realm's, nameable by a handshake or outbound use
+        /// case) or `realm`.
+        pub scope: String,
+        /// Whether this realm may change it here: built-ins, views and settings are
+        /// changed where they are kept, and a service-wide named truststore only
+        /// from the default realm.
+        #[serde(rename = "readOnly")]
+        pub read_only: bool,
+        pub description: String,
+        /// The self-issued certificates it holds.
+        pub anchors: i64,
+        /// The certificates it holds that are steps on a path, not anchors.
+        pub intermediates: i64,
+        /// Why what it names could not be read (an unreadable legacy file), in
+        /// English; empty where nothing is wrong.
+        pub problem: String,
+        /// Who created a named truststore, by name.
+        #[serde(rename = "addedBy", default, skip_serializing_if = "Option::is_none")]
+        pub added_by: Option<String>,
+        /// A SPIFFE bundle truststore's trust domain.
+        #[serde(rename = "trustDomain", default, skip_serializing_if = "Option::is_none")]
+        pub trust_domain: Option<String>,
+        /// A SPIFFE bundle truststore's JWT-SVID keys, counted.
+        #[serde(rename = "jwtKeys", default, skip_serializing_if = "Option::is_none")]
+        pub jwt_keys: Option<i64>,
+        /// What it holds where that is not certificates: `jwks`, a key set (#2149),
+        /// `ssh`, SSH certificate authority keys (#2151), or `cosign`,
+        /// `sigstore-root` or `tuf-root`, Sigstore trust material held as a
+        /// document (#2152).
+        #[serde(rename = "storeKind", default, skip_serializing_if = "Option::is_none")]
+        pub store_kind: Option<String>,
+        /// A key-set truststore's party, the one whose JSON Web Tokens its keys may
+        /// verify: `client:<client_id>`, `federation:<relationship id>`,
+        /// `claims-provider:<provider id>`, `oidfed-anchor:<entity id>` or
+        /// `actor-issuer:<iss>`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub party: Option<String>,
+        /// A key-set truststore's pasted keys, counted, 0 for one that is fetched;
+        /// an SSH CA truststore's keys, counted; or a document truststore's
+        /// documents (a setting's files), counted.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub keys: Option<i64>,
+        /// A key-set truststore's jwks_uri, where its keys are fetched rather than
+        /// pasted.
+        #[serde(rename = "jwksUri", default, skip_serializing_if = "Option::is_none")]
+        pub jwks_uri: Option<String>,
+        /// The use cases that trust it in this realm, assigned or by default.
+        #[serde(rename = "usedBy")]
+        pub used_by: Vec<String>,
+        /// A named truststore's certificates, without PEM; absent for any other
+        /// kind (`showTruststore` answers any truststore whole).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub certificates: Option<Vec<Answer200StoresItemCertificatesItem>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200UseCasesItem {
+        pub id: String,
+        pub title: String,
+        /// `service` (decided with no realm in hand, so it names only the default
+        /// realm's truststores) or `realm`.
+        pub scope: String,
+        /// `x509`, `spiffe` (names SPIFFE bundles only), `pins` (trusts what each
+        /// entry registers), `fixed` (this service's own hierarchy) or `admission`.
+        pub kind: String,
+        /// `inbound` (a certificate presented to this service) or `outbound` (the
+        /// server this service dials).
+        pub direction: String,
+        /// What it trusts now, in order: its assignment, or its default.
+        pub names: Vec<String>,
+        pub defaults: Vec<String>,
+        /// What it falls back to when its default list yields no anchor; never used
+        /// for an assignment.
+        pub fallback: Vec<String>,
+        /// Whether `names` is an assignment rather than the default.
+        pub assigned: bool,
+        /// Whether it may be assigned truststores at all.
+        pub assignable: bool,
+        /// Whether a realm other than the default may give it a list of its own,
+        /// for that realm's own outbound connections (#2148).
+        pub overridable: bool,
+        /// Whether this realm has given it a list of its own; false in the default
+        /// realm.
+        #[serde(rename = "realmOverride")]
+        pub realm_override: bool,
+        /// Where it is decided, by source file.
+        pub sites: Vec<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Limits {
+        /// Named truststores per realm.
+        #[serde(rename = "maxStores")]
+        pub max_stores: i64,
+        /// Anchors per named truststore.
+        #[serde(rename = "maxAnchors")]
+        pub max_anchors: i64,
+        /// Intermediates per named truststore.
+        #[serde(rename = "maxIntermediates")]
+        pub max_intermediates: i64,
+        /// Whether the directory that keeps named truststores is installed in this
+        /// process.
+        pub installed: bool,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200SystemCertificatesItem {
+        /// `anchor` or `intermediate`.
+        pub kind: String,
+        pub subject: String,
+        pub issuer: String,
+        /// Milliseconds since the epoch.
+        #[serde(rename = "notBefore")]
+        pub not_before: f64,
+        /// Milliseconds since the epoch.
+        #[serde(rename = "notAfter")]
+        pub not_after: f64,
+        /// SHA-256, upper-case hex without colons: what
+        /// `removeTruststoreCertificate` names.
+        pub fingerprint256: String,
+        /// The certificate as PEM; left out where the caller asked for none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub pem: Option<String>,
+        /// Why a block is no certificate, in English.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub unadmittable: Option<String>,
+    }
+
+    /// Node's default store, what the built-in `system` holds: the roots bundled
+    /// with node plus NODE_EXTRA_CA_CERTS, sorted by subject, without PEM.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200System {
+        pub count: i64,
+        pub certificates: Vec<Answer200SystemCertificatesItem>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub realm: String,
+        pub stores: Vec<Answer200StoresItem>,
+        #[serde(rename = "useCases")]
+        pub use_cases: Vec<Answer200UseCasesItem>,
+        pub limits: Answer200Limits,
+        /// Node's default store, what the built-in `system` holds: the roots
+        /// bundled with node plus NODE_EXTRA_CA_CERTS, sorted by subject, without
+        /// PEM.
+        pub system: Answer200System,
+        pub actions: Vec<String>,
+    }
+}
+
+/// Add certificates to a named truststore (#2118)
+pub mod add_truststore_certificates {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/truststores/add";
+    pub const OPERATION_ID: &str = "addTruststoreCertificates";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(untagged)]
+    pub enum BodyCertificates {
+        V1(Vec<String>),
+        String(String),
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The truststore's name.
+        pub name: String,
+        /// One or more PEM blocks, as one string or a list.
+        pub certificates: BodyCertificates,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200AddedItem {
+        /// `anchor` or `intermediate`.
+        pub kind: String,
+        pub subject: String,
+        pub issuer: String,
+        /// Milliseconds since the epoch.
+        #[serde(rename = "notBefore")]
+        pub not_before: f64,
+        /// Milliseconds since the epoch.
+        #[serde(rename = "notAfter")]
+        pub not_after: f64,
+        /// SHA-256, upper-case hex without colons: what
+        /// `removeTruststoreCertificate` names.
+        pub fingerprint256: String,
+        /// The certificate as PEM; left out where the caller asked for none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub pem: Option<String>,
+        /// Why a block is no certificate, in English.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub unadmittable: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200RefusedItem {
+        pub subject: String,
+        pub why: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        pub name: String,
+        pub added: Vec<Answer200AddedItem>,
+        pub duplicates: i64,
+        pub refused: Vec<Answer200RefusedItem>,
+    }
+}
+
+/// Assign a use case its truststores (#2118)
+pub mod assign_truststores {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/truststores/assign";
+    pub const OPERATION_ID: &str = "assignTruststores";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(untagged)]
+    pub enum BodyTruststores {
+        V1(Vec<String>),
+        String(String),
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The use case, by id.
+        #[serde(rename = "useCase")]
+        pub use_case: String,
+        /// The truststores, in order: a list, or one string separated by commas or
+        /// spaces.
+        pub truststores: BodyTruststores,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        #[serde(rename = "useCase")]
+        pub use_case: String,
+        pub names: Vec<String>,
+    }
+}
+
+/// Create a named truststore (#2118)
+pub mod create_truststore {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/truststores/create";
+    pub const OPERATION_ID: &str = "createTruststore";
+
+    /// `x509` (the default: certificates), `jwks`: a key set bound to one party
+    /// (#2149), `ssh`: SSH certificate authority keys (#2151), or `cosign`,
+    /// `sigstore-root` or `tuf-root`: a document of Sigstore trust material
+    /// (#2152).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyKind {
+        #[serde(rename = "x509")]
+        X509,
+        #[serde(rename = "jwks")]
+        Jwks,
+        #[serde(rename = "ssh")]
+        Ssh,
+        #[serde(rename = "cosign")]
+        Cosign,
+        #[serde(rename = "sigstore-root")]
+        SigstoreRoot,
+        #[serde(rename = "tuf-root")]
+        TufRoot,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The truststore's name: once trimmed, 1 to 63 lower-case letters, digits
+        /// and hyphens, starting with a letter or digit, and not one of the
+        /// built-in names. A name this realm already holds is refused.
+        pub name: String,
+        /// What it is for, for a reader.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub description: Option<String>,
+        /// `x509` (the default: certificates), `jwks`: a key set bound to one party
+        /// (#2149), `ssh`: SSH certificate authority keys (#2151), or `cosign`,
+        /// `sigstore-root` or `tuf-root`: a document of Sigstore trust material
+        /// (#2152).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub kind: Option<BodyKind>,
+        /// A key set's party: `client:<client_id>`, `federation:<relationship id>`,
+        /// `claims-provider:<provider id>`, `oidfed-anchor:<entity id>` or
+        /// `actor-issuer:<iss>`. Fixed once created.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub party: Option<String>,
+        /// A key set's public keys, as a JSON Web Key Set (JSON text or the
+        /// object); not with `jwksUri`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub jwks: Option<sts_model_base::unions::StringOrObject>,
+        /// A key set's jwks_uri, fetched under the outbound policy; not with
+        /// `jwks`.
+        #[serde(rename = "jwksUri", default, skip_serializing_if = "Option::is_none")]
+        pub jwks_uri: Option<String>,
+        /// An `ssh` truststore's SSH CA public keys, in authorized_keys form, one
+        /// per line (#2151).
+        #[serde(rename = "sshKeys", default, skip_serializing_if = "Option::is_none")]
+        pub ssh_keys: Option<String>,
+        /// A document truststore's document: PEM public keys (`cosign`), a
+        /// trusted_root.json (`sigstore-root`) or a TUF root.json (`tuf-root`), as
+        /// text (#2152).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub document: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        pub name: String,
+    }
+}
+
+/// Delete a named truststore (#2118)
+pub mod delete_truststore {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/truststores/delete";
+    pub const OPERATION_ID: &str = "deleteTruststore";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The truststore's name.
+        pub name: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        pub name: String,
+    }
+}
+
+/// Remove a certificate from a named truststore (#2118)
+pub mod remove_truststore_certificate {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/truststores/remove";
+    pub const OPERATION_ID: &str = "removeTruststoreCertificate";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The truststore's name.
+        pub name: String,
+        /// The SHA-256 fingerprint, with or without colons.
+        pub fingerprint: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        pub name: String,
+        pub fingerprint: String,
+    }
+}
+
+/// Replace a key-set truststore's keys (#2149)
+pub mod set_truststore_keys {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/truststores/set-keys";
+    pub const OPERATION_ID: &str = "setTruststoreKeys";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The key-set truststore's name.
+        pub name: String,
+        /// The public keys, as a JSON Web Key Set (JSON text or the object); not
+        /// with `jwksUri`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub jwks: Option<sts_model_base::unions::StringOrObject>,
+        /// A jwks_uri, fetched under the outbound policy; not with `jwks`.
+        #[serde(rename = "jwksUri", default, skip_serializing_if = "Option::is_none")]
+        pub jwks_uri: Option<String>,
+        /// For an `ssh` truststore: its SSH CA public keys, in authorized_keys
+        /// form, one per line (#2151).
+        #[serde(rename = "sshKeys", default, skip_serializing_if = "Option::is_none")]
+        pub ssh_keys: Option<String>,
+        /// For a document truststore: its new document, as text (#2152).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub document: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        pub name: String,
+    }
+}
+
+/// One truststore, with what it holds (#2118)
+pub mod show_truststore {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/truststores/show";
+    pub const OPERATION_ID: &str = "showTruststore";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The truststore's name.
+        pub name: String,
+        /// False leaves each certificate's PEM out, for a large store such as
+        /// `system`.
+        #[serde(rename = "withPem", default, skip_serializing_if = "Option::is_none")]
+        pub with_pem: Option<bool>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200TruststoreCertificatesItem {
+        /// `anchor` or `intermediate`.
+        pub kind: String,
+        pub subject: String,
+        pub issuer: String,
+        /// Milliseconds since the epoch.
+        #[serde(rename = "notBefore")]
+        pub not_before: f64,
+        /// Milliseconds since the epoch.
+        #[serde(rename = "notAfter")]
+        pub not_after: f64,
+        /// SHA-256, upper-case hex without colons: what
+        /// `removeTruststoreCertificate` names.
+        pub fingerprint256: String,
+        /// The certificate as PEM; left out where the caller asked for none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub pem: Option<String>,
+        /// Why a block is no certificate, in English.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub unadmittable: Option<String>,
+    }
+
+    /// One JWT-SVID key of a SPIFFE bundle, as a JWK (RFC 7517): its public members
+    /// only.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200TruststoreJwksItem {
+        pub kty: String,
+        #[serde(rename = "use", default, skip_serializing_if = "Option::is_none")]
+        pub use_: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub kid: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub alg: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub crv: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub x: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub y: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub n: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub e: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub x5c: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub x5t: Option<String>,
+        #[serde(rename = "x5t#S256", default, skip_serializing_if = "Option::is_none")]
+        pub x5t_s256: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Truststore {
+        pub name: String,
+        pub kind: String,
+        pub scope: String,
+        #[serde(rename = "readOnly")]
+        pub read_only: bool,
+        pub description: String,
+        pub anchors: i64,
+        pub intermediates: i64,
+        pub problem: String,
+        #[serde(rename = "addedBy", default, skip_serializing_if = "Option::is_none")]
+        pub added_by: Option<String>,
+        #[serde(rename = "trustDomain", default, skip_serializing_if = "Option::is_none")]
+        pub trust_domain: Option<String>,
+        #[serde(rename = "jwtKeys", default, skip_serializing_if = "Option::is_none")]
+        pub jwt_keys: Option<i64>,
+        #[serde(rename = "usedBy")]
+        pub used_by: Vec<String>,
+        pub certificates: Vec<Answer200TruststoreCertificatesItem>,
+        /// A SPIFFE bundle truststore's JWT-SVID keys, as JWKs; empty for any
+        /// other.
+        pub jwks: Vec<Answer200TruststoreJwksItem>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub message: Option<String>,
+        pub truststore: Answer200Truststore,
+    }
+}
+
+/// Return a use case to its default truststores (#2118)
+pub mod unassign_truststores {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/truststores/unassign";
+    pub const OPERATION_ID: &str = "unassignTruststores";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The use case, by id.
+        #[serde(rename = "useCase")]
+        pub use_case: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        #[serde(rename = "useCase")]
+        pub use_case: String,
+        pub names: Vec<String>,
+    }
+}
+
 /// Reads `value` as the JSON body of `operation_id`; `None` when the
 /// operation takes no JSON body.
 pub fn read_body(operation_id: &str, value: &serde_json::Value)
@@ -5382,6 +6741,11 @@ pub fn read_body(operation_id: &str, value: &serde_json::Value)
         "sendAccountCommand" => Some(serde_json::from_value::<send_account_command::Body>(value.clone()).map(|_| ())),
         "sendTenantCommand" => Some(serde_json::from_value::<send_tenant_command::Body>(value.clone()).map(|_| ())),
         "revokeGrant" => Some(serde_json::from_value::<revoke_grant::Body>(value.clone()).map(|_| ())),
+        "clearEmailFactor" => Some(serde_json::from_value::<clear_email_factor::Body>(value.clone()).map(|_| ())),
+        "clearHotpToken" => Some(serde_json::from_value::<clear_hotp_token::Body>(value.clone()).map(|_| ())),
+        "clearSecurityKey" => Some(serde_json::from_value::<clear_security_key::Body>(value.clone()).map(|_| ())),
+        "clearAuthenticatorApp" => Some(serde_json::from_value::<clear_authenticator_app::Body>(value.clone()).map(|_| ())),
+        "clearYubiOtp" => Some(serde_json::from_value::<clear_yubi_otp::Body>(value.clone()).map(|_| ())),
         "deletePushedRequest" => Some(serde_json::from_value::<delete_pushed_request::Body>(value.clone()).map(|_| ())),
         "addOidfedHeldMark" => Some(serde_json::from_value::<add_oidfed_held_mark::Body>(value.clone()).map(|_| ())),
         "addOidfedMarkType" => Some(serde_json::from_value::<add_oidfed_mark_type::Body>(value.clone()).map(|_| ())),
@@ -5414,6 +6778,7 @@ pub fn read_body(operation_id: &str, value: &serde_json::Value)
         "pinPkiKeyPair" => Some(serde_json::from_value::<pin_pki_key_pair::Body>(value.clone()).map(|_| ())),
         "recertifyPkiUseCase" => Some(serde_json::from_value::<recertify_pki_use_case::Body>(value.clone()).map(|_| ())),
         "reissuePkiUseCase" => Some(serde_json::from_value::<reissue_pki_use_case::Body>(value.clone()).map(|_| ())),
+        "rekeyPkiCaIntoHsm" => Some(serde_json::from_value::<rekey_pki_ca_into_hsm::Body>(value.clone()).map(|_| ())),
         "releasePkiCertificateHold" => Some(serde_json::from_value::<release_pki_certificate_hold::Body>(value.clone()).map(|_| ())),
         "removePkiObject" => Some(serde_json::from_value::<remove_pki_object::Body>(value.clone()).map(|_| ())),
         "revokePkiKeyPair" => Some(serde_json::from_value::<revoke_pki_key_pair::Body>(value.clone()).map(|_| ())),
@@ -5424,6 +6789,14 @@ pub fn read_body(operation_id: &str, value: &serde_json::Value)
         "setParanoidPkiRow" => Some(serde_json::from_value::<set_paranoid_pki_row::Body>(value.clone()).map(|_| ())),
         "unpinPkiKeyPair" => Some(serde_json::from_value::<unpin_pki_key_pair::Body>(value.clone()).map(|_| ())),
         "uploadPkiCertificate" => Some(serde_json::from_value::<upload_pki_certificate::Body>(value.clone()).map(|_| ())),
+        "addTruststoreCertificates" => Some(serde_json::from_value::<add_truststore_certificates::Body>(value.clone()).map(|_| ())),
+        "assignTruststores" => Some(serde_json::from_value::<assign_truststores::Body>(value.clone()).map(|_| ())),
+        "createTruststore" => Some(serde_json::from_value::<create_truststore::Body>(value.clone()).map(|_| ())),
+        "deleteTruststore" => Some(serde_json::from_value::<delete_truststore::Body>(value.clone()).map(|_| ())),
+        "removeTruststoreCertificate" => Some(serde_json::from_value::<remove_truststore_certificate::Body>(value.clone()).map(|_| ())),
+        "setTruststoreKeys" => Some(serde_json::from_value::<set_truststore_keys::Body>(value.clone()).map(|_| ())),
+        "showTruststore" => Some(serde_json::from_value::<show_truststore::Body>(value.clone()).map(|_| ())),
+        "unassignTruststores" => Some(serde_json::from_value::<unassign_truststores::Body>(value.clone()).map(|_| ())),
         _ => None,
     }
 }
@@ -5445,6 +6818,13 @@ pub fn read_answer(operation_id: &str, status: u16, value: &serde_json::Value)
         ("sendTenantCommand", 200) => Some(serde_json::from_value::<send_tenant_command::Answer200>(value.clone()).map(|_| ())),
         ("getGrants", 200) => Some(serde_json::from_value::<get_grants::Answer200>(value.clone()).map(|_| ())),
         ("revokeGrant", 200) => Some(serde_json::from_value::<revoke_grant::Answer200>(value.clone()).map(|_| ())),
+        ("getMdocIaca", 200) => Some(serde_json::from_value::<get_mdoc_iaca::Answer200>(value.clone()).map(|_| ())),
+        ("getMultiFactor", 200) => Some(serde_json::from_value::<get_multi_factor::Answer200>(value.clone()).map(|_| ())),
+        ("clearEmailFactor", 200) => Some(serde_json::from_value::<clear_email_factor::Answer200>(value.clone()).map(|_| ())),
+        ("clearHotpToken", 200) => Some(serde_json::from_value::<clear_hotp_token::Answer200>(value.clone()).map(|_| ())),
+        ("clearSecurityKey", 200) => Some(serde_json::from_value::<clear_security_key::Answer200>(value.clone()).map(|_| ())),
+        ("clearAuthenticatorApp", 200) => Some(serde_json::from_value::<clear_authenticator_app::Answer200>(value.clone()).map(|_| ())),
+        ("clearYubiOtp", 200) => Some(serde_json::from_value::<clear_yubi_otp::Answer200>(value.clone()).map(|_| ())),
         ("getOauth2Settings", 200) => Some(serde_json::from_value::<get_oauth2_settings::Answer200>(value.clone()).map(|_| ())),
         ("getOauth2Monitor", 200) => Some(serde_json::from_value::<get_oauth2_monitor::Answer200>(value.clone()).map(|_| ())),
         ("deletePushedRequest", 200) => Some(serde_json::from_value::<delete_pushed_request::Answer200>(value.clone()).map(|_| ())),
@@ -5471,33 +6851,53 @@ pub fn read_answer(operation_id: &str, status: u16, value: &serde_json::Value)
         ("rotateOidfedKey", 200) => Some(serde_json::from_value::<rotate_oidfed_key::Answer200>(value.clone()).map(|_| ())),
         ("setOidfedMarkPolicy", 200) => Some(serde_json::from_value::<set_oidfed_mark_policy::Answer200>(value.clone()).map(|_| ())),
         ("suspendOidfedSubordinate", 200) => Some(serde_json::from_value::<suspend_oidfed_subordinate::Answer200>(value.clone()).map(|_| ())),
+        ("getOpenPgpSettings", 200) => Some(serde_json::from_value::<get_open_pgp_settings::Answer200>(value.clone()).map(|_| ())),
         ("getOwnership", 200) => Some(serde_json::from_value::<get_ownership::Answer200>(value.clone()).map(|_| ())),
         ("setOwnerProtected", 200) => Some(serde_json::from_value::<set_owner_protected::Answer200>(value.clone()).map(|_| ())),
-        ("getPersistenceSettings", 200) => Some(serde_json::from_value::<get_persistence_settings::Answer200>(value.clone()).map(|_| ())),
         ("getPki", 200) => Some(serde_json::from_value::<get_pki::Answer200>(value.clone()).map(|_| ())),
         ("buildPkiChain", 200) => Some(serde_json::from_value::<build_pki_chain::Answer200>(value.clone()).map(|_| ())),
         ("buildPkiRoot", 200) => Some(serde_json::from_value::<build_pki_root::Answer200>(value.clone()).map(|_| ())),
+        ("buildPkiRoot", 202) => Some(serde_json::from_value::<build_pki_root::Answer202>(value.clone()).map(|_| ())),
         ("buildPkiScope", 200) => Some(serde_json::from_value::<build_pki_scope::Answer200>(value.clone()).map(|_| ())),
+        ("buildPkiScope", 202) => Some(serde_json::from_value::<build_pki_scope::Answer202>(value.clone()).map(|_| ())),
         ("clearPkiChain", 200) => Some(serde_json::from_value::<clear_pki_chain::Answer200>(value.clone()).map(|_| ())),
         ("clearPkiObjects", 200) => Some(serde_json::from_value::<clear_pki_objects::Answer200>(value.clone()).map(|_| ())),
         ("exportPkiKeyPair", 200) => Some(serde_json::from_value::<export_pki_key_pair::Answer200>(value.clone()).map(|_| ())),
         ("importPkiCa", 200) => Some(serde_json::from_value::<import_pki_ca::Answer200>(value.clone()).map(|_| ())),
+        ("importPkiCa", 202) => Some(serde_json::from_value::<import_pki_ca::Answer202>(value.clone()).map(|_| ())),
         ("issuePkiKeyPair", 200) => Some(serde_json::from_value::<issue_pki_key_pair::Answer200>(value.clone()).map(|_| ())),
         ("issuePkiCertificate", 200) => Some(serde_json::from_value::<issue_pki_certificate::Answer200>(value.clone()).map(|_| ())),
         ("pinPkiKeyPair", 200) => Some(serde_json::from_value::<pin_pki_key_pair::Answer200>(value.clone()).map(|_| ())),
+        ("pinPkiKeyPair", 202) => Some(serde_json::from_value::<pin_pki_key_pair::Answer202>(value.clone()).map(|_| ())),
         ("recertifyPkiUseCase", 200) => Some(serde_json::from_value::<recertify_pki_use_case::Answer200>(value.clone()).map(|_| ())),
         ("reissuePkiUseCase", 200) => Some(serde_json::from_value::<reissue_pki_use_case::Answer200>(value.clone()).map(|_| ())),
+        ("reissuePkiUseCase", 202) => Some(serde_json::from_value::<reissue_pki_use_case::Answer202>(value.clone()).map(|_| ())),
+        ("rekeyPkiCaIntoHsm", 200) => Some(serde_json::from_value::<rekey_pki_ca_into_hsm::Answer200>(value.clone()).map(|_| ())),
+        ("rekeyPkiCaIntoHsm", 202) => Some(serde_json::from_value::<rekey_pki_ca_into_hsm::Answer202>(value.clone()).map(|_| ())),
         ("releasePkiCertificateHold", 200) => Some(serde_json::from_value::<release_pki_certificate_hold::Answer200>(value.clone()).map(|_| ())),
         ("removePkiObject", 200) => Some(serde_json::from_value::<remove_pki_object::Answer200>(value.clone()).map(|_| ())),
         ("revokePkiKeyPair", 200) => Some(serde_json::from_value::<revoke_pki_key_pair::Answer200>(value.clone()).map(|_| ())),
         ("revokePkiCertificate", 200) => Some(serde_json::from_value::<revoke_pki_certificate::Answer200>(value.clone()).map(|_| ())),
+        ("revokePkiCertificate", 202) => Some(serde_json::from_value::<revoke_pki_certificate::Answer202>(value.clone()).map(|_| ())),
         ("getPkiTrust", 200) => Some(serde_json::from_value::<get_pki_trust::Answer200>(value.clone()).map(|_| ())),
         ("addSignerTrustAnchors", 200) => Some(serde_json::from_value::<add_signer_trust_anchors::Answer200>(value.clone()).map(|_| ())),
+        ("addSignerTrustAnchors", 202) => Some(serde_json::from_value::<add_signer_trust_anchors::Answer202>(value.clone()).map(|_| ())),
         ("recheckPinnedCertificates", 200) => Some(serde_json::from_value::<recheck_pinned_certificates::Answer200>(value.clone()).map(|_| ())),
         ("removeSignerTrustAnchor", 200) => Some(serde_json::from_value::<remove_signer_trust_anchor::Answer200>(value.clone()).map(|_| ())),
+        ("removeSignerTrustAnchor", 202) => Some(serde_json::from_value::<remove_signer_trust_anchor::Answer202>(value.clone()).map(|_| ())),
         ("setParanoidPkiRow", 200) => Some(serde_json::from_value::<set_paranoid_pki_row::Answer200>(value.clone()).map(|_| ())),
         ("unpinPkiKeyPair", 200) => Some(serde_json::from_value::<unpin_pki_key_pair::Answer200>(value.clone()).map(|_| ())),
+        ("unpinPkiKeyPair", 202) => Some(serde_json::from_value::<unpin_pki_key_pair::Answer202>(value.clone()).map(|_| ())),
         ("uploadPkiCertificate", 200) => Some(serde_json::from_value::<upload_pki_certificate::Answer200>(value.clone()).map(|_| ())),
+        ("getTruststores", 200) => Some(serde_json::from_value::<get_truststores::Answer200>(value.clone()).map(|_| ())),
+        ("addTruststoreCertificates", 200) => Some(serde_json::from_value::<add_truststore_certificates::Answer200>(value.clone()).map(|_| ())),
+        ("assignTruststores", 200) => Some(serde_json::from_value::<assign_truststores::Answer200>(value.clone()).map(|_| ())),
+        ("createTruststore", 200) => Some(serde_json::from_value::<create_truststore::Answer200>(value.clone()).map(|_| ())),
+        ("deleteTruststore", 200) => Some(serde_json::from_value::<delete_truststore::Answer200>(value.clone()).map(|_| ())),
+        ("removeTruststoreCertificate", 200) => Some(serde_json::from_value::<remove_truststore_certificate::Answer200>(value.clone()).map(|_| ())),
+        ("setTruststoreKeys", 200) => Some(serde_json::from_value::<set_truststore_keys::Answer200>(value.clone()).map(|_| ())),
+        ("showTruststore", 200) => Some(serde_json::from_value::<show_truststore::Answer200>(value.clone()).map(|_| ())),
+        ("unassignTruststores", 200) => Some(serde_json::from_value::<unassign_truststores::Answer200>(value.clone()).map(|_| ())),
         _ => None,
     }
 }

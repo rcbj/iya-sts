@@ -57,10 +57,10 @@
 
 const assert = require("assert");
 const path = require("path");
-const nodeCrypto = require("crypto");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
 const signer = require("./saml_xmldsig.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -148,7 +148,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -157,11 +157,16 @@ async function ok(url, payload, what) {
 
 // The newest audit sequence number in this realm, so a refusal's row is the
 // one recorded after it.
-async function newestSeq() {
-  log.debug("Entering newestSeq().");
+async function newestAt() {
+  log.debug("Entering newestAt().");
   const r = await send(api + "/audit?per=1");
-  log.debug("Leaving newestSeq().");
-  return (r.body && r.body.newestSeq) || 0;
+  log.debug("Leaving newestAt().");
+  // BY TIME (#465): `seq` is unique across processes and rises within
+  // each, but it is not one order across them, so a row a request worker
+  // numbered from a lower block than the newest row here would be missed.
+  // A reader resumes by `at`, as the audit API says.
+  const newest = (r.body && r.body.events && r.body.events[0]) || {};
+  return newest.at || 0;
 }
 
 // The codes recorded in this realm after `since` — never read off a
@@ -172,7 +177,7 @@ async function codesSince(since, wanted) {
   for (let i = 0; i < 20; i += 1) {
     const r = await send(api + "/audit?per=200");
     found = ((r.body && r.body.events) || []).filter(function (row) {
-      return row.seq > since && row.errorCode;
+      return row.at > since && row.errorCode;
     }).map(function (row) {
       return row.errorCode;
     });
@@ -188,11 +193,11 @@ async function codesSince(since, wanted) {
 // POST an act that must be refused 400, and the code it records.
 async function refused(url, payload, code, what) {
   log.debug("Entering refused().");
-  const since = await newestSeq();
+  const since = await newestAt();
   const r = await postJson(url, payload);
   const codes = await codesSince(since, code);
   check(what + " (400, " + code + " on the audit row)", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 400));
     assert.ok(r.body && r.body.ok === false, r.raw.slice(0, 400));
     assert.ok(codes.indexOf(code) >= 0, "recorded: " + codes.join(","));
     assert.ok(r.raw.indexOf(code) < 0, "the code was sent: " +
@@ -205,7 +210,7 @@ async function refused(url, payload, code, what) {
 async function view(user) {
   log.debug("Entering view().");
   const r = await send(api + "/users?user=" + encodeURIComponent(user));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving view().");
   return r.body;
 }
@@ -417,7 +422,7 @@ async function fieldGrid() {
   const fresh = await send(api + "/users/new");
   check("GET /admin-api/users/new publishes every editable attribute in " +
         "exactly one known group, each with an example", function () {
-    assert.strictEqual(fresh.status, 200, fresh.raw.slice(0, 300));
+    assert.strictEqual(fresh.status, HttpStatus.OK, fresh.raw.slice(0, 300));
     const groups = (fresh.body.fieldGroups || []).map(function (g) {
       return g.id;
     });
@@ -487,7 +492,8 @@ async function fieldGrid() {
   const single = await postJson(update, { user: "pf-alice",
     fields: { displayName: ["One", "Two"] } });
   check("two values for a single-valued attribute are refused", function () {
-    assert.strictEqual(single.status, 400, single.raw.slice(0, 300));
+    assert.strictEqual(single.status, HttpStatus.BAD_REQUEST, single.raw
+      .slice(0, 300));
     assert.ok(/holds one value/.test((single.body.errors || []).join(" ")),
               single.raw.slice(0, 300));
   });
@@ -532,7 +538,8 @@ async function fieldGrid() {
     "refuses");
   const carol = await send(api + "/users?user=pf-carol");
   check("and nobody was created", function () {
-    assert.ok(carol.status === 404 || (carol.body && carol.body.known ===
+    assert.ok(carol.status === HttpStatus.NOT_FOUND || (carol.body && carol.body
+      .known ===
               false), carol.status + " " + carol.raw.slice(0, 200));
   });
   log.debug("Leaving fieldGrid().");
@@ -602,15 +609,16 @@ async function keyPairs() {
   const self = await samlGrant(ALICE, ALICE, issued.privateKeyPem,
                                issued.certificatePem);
   check("an assertion Alice signed about herself is accepted", function () {
-    assert.strictEqual(self.status, 200, self.raw.slice(0, 300));
+    assert.strictEqual(self.status, HttpStatus.OK, self.raw.slice(0, 300));
   });
-  const since = await newestSeq();
+  const since = await newestAt();
   const other = await samlGrant(ALICE, BOB, issued.privateKeyPem,
                                 issued.certificatePem);
   const otherCodes = await codesSince(since, "STS-OAUTH-0242");
   check("the same key naming Bob is refused, STS-OAUTH-0242 on the audit " +
         "row", function () {
-    assert.strictEqual(other.status, 400, other.raw.slice(0, 300));
+    assert.strictEqual(other.status, HttpStatus.BAD_REQUEST, other.raw.slice(0,
+      300));
     assert.strictEqual((other.body || {}).error, "invalid_grant");
     assert.ok(otherCodes.indexOf("STS-OAUTH-0242") >= 0,
               otherCodes.join(","));
@@ -702,7 +710,8 @@ async function addressSources() {
   const unchanged = await verifiedOf("mas-invented");
   check("set-mail refuses a non-address and keeps the one held",
         function () {
-    assert.strictEqual(bad.status, 400, bad.raw.slice(0, 200));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.raw.slice(0,
+      200));
     assert.deepStrictEqual(unchanged.mail, ["set@example.com"]);
   });
 
@@ -722,7 +731,7 @@ async function addressSources() {
       client_id: CLIENT, client_secret: SECRET,
       scope: "scim:read scim:write",
       resource: realmBase + "/resource" }).toString() });
-  assert.strictEqual(token.status, 200, token.raw.slice(0, 300));
+  assert.strictEqual(token.status, HttpStatus.OK, token.raw.slice(0, 300));
   const scim = await send(realmBase + "/scim/v2/Users", { method: "POST",
     headers: { "Content-Type": "application/scim+json",
                Authorization: "Bearer " + token.body.access_token },
@@ -730,7 +739,7 @@ async function addressSources() {
       schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
       userName: "mas-scim", name: { givenName: "S", familyName: "Cim" },
       emails: [{ value: "scim@example.com", primary: true }] }) });
-  assert.strictEqual(scim.status, 201, scim.raw.slice(0, 300));
+  assert.strictEqual(scim.status, HttpStatus.CREATED, scim.raw.slice(0, 300));
   const scimHeld = await verifiedOf("mas-scim");
   check("an address a SCIM client provisions is verified", function () {
     assert.deepStrictEqual(scimHeld, { mail: ["scim@example.com"],

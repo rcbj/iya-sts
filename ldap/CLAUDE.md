@@ -335,14 +335,13 @@ from `listen()`* is the rule this is an instance of.
    `writeGroupEntry()`. They agree about the store because they are the same
    three calls, not because anybody remembered to keep them in step.
 
-   **THREE THINGS `addGroupMember()` DELIBERATELY DOES NOT DO**, and each is a
-   rule stated elsewhere in this service that doing it would contradict. It
-   does not refuse a member that names nothing — the SCIM ingress gives that
-   argument in full and it is the same one: refusing would make the dangling
-   state `/admin/groups` exists to report impossible to produce from this door.
-   It does not write `memberOf` onto the person — nothing here maintains that
-   attribute and `admin_rbac.js` refuses a revoke of a membership held that
-   way, so this would be the one door creating a fact no other door can undo.
+   **TWO THINGS `addGroupMember()` DELIBERATELY DOES NOT DO**, and each is a
+   rule stated elsewhere in this service that doing it would contradict. (A
+   third, not refusing a member that names nothing, ended on 2026-11-10: see
+   `membersNamingNothing()` below.)
+   It does not write `memberOf` onto the person ITSELF — since #1622 the
+   group's write does, for every door alike (*The back-links*, below), and a
+   door writing it as well would be a second definition of one fact.
    And it does not nest-expand, because nothing in this service walks a group
    tree and a function that flattened on the way in would claim a feature that
    is not here. **It is idempotent**, which is `admin_rbac.js`'s `grant()`
@@ -371,9 +370,11 @@ from `listen()`* is the rule this is an instance of.
    do referential integrity before 2026-11-10, so an older store may hold one;
    since then a write may not add one and a delete takes its DN out of every
    group), a member that is
-   itself a **group** (nesting is shown, never expanded — nothing here walks it),
-   and an entry whose own `memberOf` names a group that does not list it back
-   (nothing here maintains `memberOf`; it is not even a standard attribute). Note
+   and a member that is
+   itself a **group** (nesting is shown, never expanded — nothing here walks it).
+   The third, an entry whose own `memberOf` named a group that did not list it
+   back (the *Claimed* column), went with #1622: such a value is no
+   membership and grants nothing (rcbj, 2026-12-19). Note
    also that `memberUid` holds a bare name where `member` and `uniqueMember` hold a
    DN — resolving the three alike is how every `posixGroup` member gets reported as
    dangling.
@@ -644,6 +645,11 @@ ldif or multi-cell service is unchanged.
   OUT since the last flush (an in-place edit with no `touchDirectory()` DN is
   still found), what the journal names, and — for a write that named nothing —
   everything held plus every EVICTED entry a caller still holds (a WeakRef).
+  A handed-out entry is a proxy, so that in-place edit also notes the DN on
+  the request's write record (#1590); a nested `attributes.cn.push` does
+  not, and is invisible to the record unless `touchDirectory(dn)` or
+  `write()` ran as well. A value the store dropped is kept out of the base,
+  so an identical retry is sent again.
   A digest could say "changed" and could not be that base, which is why #343's
   digest is not used here.
 * **The journal's keys are LOOKED UP, never scanned for (#612, 2026-10-13).**
@@ -685,6 +691,8 @@ ldif or multi-cell service is unchanged.
   `tests/change_rows_per_add.js` counts the rows.
 * **The hooks** use `adopt()` (a row the store holds, not a write) in
   `applyEntry()` and `replaceRealm()`, `forget()` in `removeEntry()`;
+  `undo()` in `restoreLocal()`, which replaces a change waiting for the
+  flush where `adopt()` keeps it (#1590, `persistence/CLAUDE.md`);
   `realmEntries()` and `entryAt()` answer the RESIDENT half only, so the write
   shadow never holds a windowed key; `storedFromRow()` is the one construction
   of a stored entry from a row.
@@ -710,7 +718,7 @@ ldif or multi-cell service is unchanged.
     lookups, the group index, the listings and a search answer as a whole
     directory does (rcbj, 2026-09-29; `tests/directory_window.js` section J
     compares the two modes).
-  - `memberOfClaims()` (#352's claims index), `holdingAny()` and
+  - `holdingAny()` and
     `holdersWithValues()` visit the holders only (`eachHolderOfAny()`);
     `personRows()` pages `ou=users` read-only; `batchHasChildren()` asks
     `hasChildren()`; `countDeviceEntries()` and `personCount()` are
@@ -754,7 +762,7 @@ ldif or multi-cell service is unchanged.
     watchdog in the postgres modes (`tests/subjects_resolved_together.js`).
   - `eachHolderOfAny()` for a walk that acts only on holders of an attribute
     (`withAttribute`, paged): consent, claim-source tokens, self-issued
-    subjects, federation links, claimed memberships, delegation flags, a
+    subjects, federation links, the back-link repair, delegation flags, a
     person attribute's holders, Kerberos key infos; `anybodyHoldsACredential()`
     asks `anyWithAttribute`.
   - **`holdersAsync(kind, attribute, names)` — the holders for a SCHEDULER
@@ -1469,6 +1477,178 @@ were kept OR the store filled the over-fetch, so a page of excluded rows can
 never answer "that is everybody" (`delegateCandidatesOfPage()`). In memory
 the realm's people are already held (`personRows()`), and the match is exact.
 
+## The back-links: `memberOf` AND `stsMemberOfRole` (#1622, 2026-12-18)
+
+**THE DIRECTORY KEEPS BOTH ENDS OF A MEMBERSHIP.** Until #1622 nothing
+maintained `memberOf`: it was whatever a client wrote, `groupsOfUser()` and
+`admin_rbac.ts` honoured it as a CLAIM, and `/admin/groups` reported the
+disagreement. Since then, as Active Directory's back-link and OpenLDAP's
+`memberof` overlay do, every entry carries:
+
+* **`memberOf`**: the DN of every group whose `member`, `uniqueMember` or
+  `memberUid` lists it, DIRECTLY. Nesting is not expanded — a group in a
+  group carries the outer group itself, and its members do not.
+* **`stsMemberOfRole`** (this service's, OID arc 1623): the DN of every role
+  under `ou=roles` that names it — a person by `roleMemberUser`, an
+  application by `roleMemberApplication`, a group by its `cn` in
+  `roleMemberGroup`. Direct only: holding a role THROUGH a group puts the link
+  on the group.
+* **`stsBackLinkVersion`** on the realm's base entry (OID arc 1622): `1` once
+  the realm's directory has been brought to the scheme. Seeded at `1`; a store
+  from before #1622 has none.
+
+`ldap/back_links.ts` is the library and its header the design. The rules
+that are not obvious from it:
+
+1. **IT IS DERIVED AT THE THREE NOTES EVERY MEMBERSHIP WRITE ALREADY PASSES,
+   NEVER IN `touchDirectory()`.** `putEntry()` calls `place()` (an overwrite
+   carries the entry's own links whatever the caller handed in, the
+   `entryUUID` arrangement; a create starts with the roles already naming
+   it), and `noteMembershipChange()` / `noteRoleChange()` call
+   `groupWritten()` / `roleWritten()` with the before and after. Every door
+   reaches one of those — the console, `/admin-api`, SCIM, roles.js, an LDAP
+   add, modify, delete or modifyDN (a rename passes `renamedFrom`), the typed
+   deletes, and #1613's clean-up on a member's delete. `touchDirectory()` is
+   ALSO the change-log applier's only call, and a replicated row must not be
+   derived again: the node that changed the membership wrote the links in
+   the same flush.
+2. **THE EDITS ARE IN THE WRITE'S UNIT.** Each member is edited in place and
+   named to `touchDirectory(dn)` in the same synchronous turn as the write
+   that caused it, so `persistence.atomicUnits` takes its before-image with
+   the membership's and a rollback takes both back.
+3. **SEVERAL NODES: MERGED BY VALUE, THEN REPAIRED.** `memberof` and
+   `stsmemberofrole` are in `persistence/directory_merge.js`'s `MULTI`, so
+   two nodes adding one entry to two groups keep both. What a race can still
+   leave — a link to a group one node deleted while another added the member
+   — is taken out by the scheduler job **`ldap.back-link-repair`** (cluster,
+   per realm, daily, Run now), which sets every link to what the groups and
+   roles say. A member's rename is followed by `refresh()` (its role links
+   name it by a name the rename may have moved), and so is an overwrite or
+   LDAP modify that moved a `uid`, `stsPseudonym`, `appIdentifier` or `cn`.
+4. **CELLS: A PROJECTION IS NEVER WRITTEN.** Its `memberOf` is the home
+   cell's answer (`common/cell_sessions.ts`), and a projection write strips
+   `memberof` and `stsmemberofrole` both. A group's person members are its
+   cell half (`persistence/tiers.js`, `splitGroup()`), so a resident's link
+   is written in the cell that holds both the resident and that half. A group
+   deleted in another cell leaves this cell's residents linked until this
+   cell's repair runs, as it leaves the cell half until the next load.
+5. **NO CLIENT WRITES THEM, IN EVERY MODE.** All three are in
+   `ALWAYS_PROTECTED_OPERATIONAL`: an LDAP add or modify naming one is
+   `constraintViolation` (STS-LDAP-0076). The bulk import already refused
+   `memberOf` (STS-LDAP-0156). An INTERNAL create keeps a value it is handed
+   (that is how a test stands up a store from before #1622); no door passes
+   one.
+6. **THE UPGRADE DROPS, IT NEVER PROMOTES (rcbj's decision, 2026-12-19:
+   "a client application should never write its own memberOf entry. Group
+   membership information held in the group and user objects should be
+   protected fields that only properly authenticated sessions with the
+   admin:write (scope) / ADMIN_WRITE role should be able to update").** A
+   store from before #1622 holds client-written `memberOf` values that
+   granted their group until then. The realm's first repair (no
+   `stsBackLinkVersion` on the base entry) drops every value no group's
+   member list backs — never `addGroupMember()` — and writes one audit row
+   per dropped value, `directory.memberof-dropped` (target the entry,
+   `detail.entry` and `detail.group`), so an administrator can add back a
+   membership that was real; it logs the count once (STS-LDAP-0307) and sets
+   the version. Nothing can refuse a drop, so the realm is always upgraded by
+   that run. A repair after it records nothing: a disagreement then is a race
+   and the group is the authority. Not a SQL upgrade script: the rows are a
+   directory's, and the job runs on every store mode alike.
+7. **A PERSON'S OWN `memberOf` IS BELIEVED NOWHERE (the same decision).**
+   `groupsOfUser()` answers only the groups that list the person — its
+   `viaMemberOf` rows are gone, so `admin_rbac.ts` grants no console role
+   and a groups claim carries no group on one — with ONE exception: a cell
+   **projection** (origin `projection:<home>`), whose `memberOf` is the
+   groups its home listed it in, written by home's `projectionOf()` and by no
+   client; its rows carry `via: ['memberOf']`. Retired with it:
+   `groups.claimFromMemberOf` and `appGroupsClaimFromMemberOf` (rows kept,
+   ignored, STS-REG-0381 once per process, so an older `env/` still starts),
+   `memberOfClaims()` and `claimedMembersOf()`, the roster's claimed members
+   and `STS-ADMIN-0586`, and `/admin/groups`' *Claimed* column with
+   `claimedCount`, `claimed` and `claimedPaging` (`claimedPage` is still
+   accepted, and ignored). `securityNeedOf()` no longer reads `memberOf`: no
+   client can write it. `tests/directory_back_links.js` section G holds a
+   self-written `memberOf` naming the console role groups to granting nothing,
+   in development and in product mode.
+
+**Cost.** A group write edits each member whose membership changed, and
+nothing else; a role write each holder. A create asks the role-name index
+(rebuilt on `ou=roles`' clock) and, only while the group index is current,
+the index's `byMember`. The repair walks the holders of `memberof` (an asked
+name, indexed on postgres) and of `stsmemberofrole`, which is NOT in
+`persistence/directory_queries.js`'s `ASKED_ATTRIBUTES` — adding it is a new
+index expression and a schema version, owed if the daily walk shows up.
+
+`tests/directory_back_links.js` holds every write, the refusals, the upgrade
+(the drops and their audit rows) and the repair, forty interleaved changes,
+two nodes merged, the library against stubs (each edit inside the write's
+turn, a projection untouched), and a self-written `memberOf` granting nothing
+in either mode.
+
+## THE PROTECTED FIELDS (#2971, rcbj 2026-12-19): AN UPDATE NEEDS ADMIN_WRITE, IN EVERY MODE
+
+rcbj, on #1622: group membership "should be protected fields that only
+properly authenticated sessions with the admin:write (scope) / ADMIN_WRITE
+role should be able to update", and each directory object type's protected
+fields established and documented. **This is the one write development mode
+authorizes**, and the root `CLAUDE.md`'s "does not authorize an LDAP write in
+development" row names it as the exception.
+
+* **The list is the model's.** `@protectedField(#{why})` on a property in
+  `models/directory/*.tsp` (`lib/model_lib.tsp`), generated into
+  `models/generated/directory.protected.json` with each object's container,
+  read by `common/protected_fields.ts`. It starts from each object's naming
+  and required fields and the memberships: a person's `uid`, `cn`, `sn`; a
+  group's `cn`, `member`, `uniqueMember`, `memberUid`; a role's name and its
+  three member lists; an application's identifier and `cn`; the naming `cn`
+  of a device, a SPIFFE registration, a federation relationship and an
+  attribute source; the back-links. An entry takes the lists of the objects
+  filed under its parent's RDN (people and service accounts share
+  `ou=users`); the operational object's (`memberOf`, `stsMemberOfRole`) are
+  on every entry. `data-model-directory.md` draws the table.
+* **An update, not a create or a delete.** Each door's create and delete
+  rules are unchanged. A write that changes no value set (an add of a value
+  held, a replace with the same values in another order or case) is not an
+  update of the field.
+* **Two halves.** A door states its principal with `ProtectedFields.as()`
+  (SCIM's `writePrincipal()`, `/admin-api`'s `writePrincipalFor()`,
+  `/account-api`'s), and the directory asks `ProtectedFields.refusal()` where
+  an existing entry is replaced (`putEntry()`, after the back-links and
+  identifiers are carried) and where one person attribute is written
+  (`writePersonAttribute()`), answering `STS-LDAP-0308` in putEntry's refusal
+  shape. **The LDAP socket asks it itself** (`protectedLdapRefusal()`, on the
+  modify's working copy and on a modifyDN's RDN, `STS-LDAP-0309`): the bound
+  DN must hold Admin Write in the default realm or this one. A write with no
+  principal is the service's own and is not asked.
+* **The service's own writes are not asked, by decision** (rcbj,
+  2026-12-19): federated sign-in provisioning, registration's default
+  groups, seeds and scheduler jobs write with no principal, because the
+  rule governs a CALLER's update and these are not one.
+* **One narrower grant, at one door**: a principal may state `mayChange(dn,
+  fields)`, asked only when `holdsAdminWrite()` says no. `/admin-api` states
+  it for a Security Administrator's `admin:security` token, covering only
+  who holds SECURITY_ADMIN — the role entry's member lists and the roster's
+  Security Administrator group's `member` (rcbj, 2026-12-19) — and for an
+  owner's `owner:write` token, covering only the three member lists of a
+  role its subject owns and that is open to its owners, SECURITY_ADMIN
+  never, and the three member lists of a group it owns, a console roster
+  group never (rcbj, 2026-12-19, after #2978; `mgmt-api/CLAUDE.md`).
+* **Asked at the write.** A principal's `holdsAdminWrite()` reads the roster
+  or the role register when the directory asks, not when the request arrived:
+  a role revoked while a request waits is revoked for its write
+  (`tests/protected_fields.js` holds it).
+* **A consequence is the directory's own write.** `dropMemberships()`,
+  `forgetGroupMemberships()`, `moveGroupMemberships()` and `roles.js`'s
+  `forgetMember()`, `renameMember()` and `forgetApplicationRoles()` run under
+  `ProtectedFields.asDirectory()`: a delete or a rename a door was allowed to
+  make takes its DN out of, or follows it through, every group and role.
+  **So does SCIM's second write of a create** (`createUser()` made the entry,
+  `writePerson()` puts SCIM's values over it): it is the create.
+* **In development a bind checks no password**, so a bind as an
+  administrator's DN is one, as the console's development sign-in is. What it
+  stops there is the anonymous connection, or a non-administrator's bind,
+  changing a membership or a name.
+
 ## `entryUUID`: THE ONE THING ABOUT AN ENTRY THAT NEVER CHANGES, AND A PERSON'S `sub` (2026-09-14)
 
 **A person's `sub` is `urn:uuid:<entryUUID>` in both modes**, and a SCIM resource's `id`
@@ -1508,7 +1688,10 @@ would be a second person answering to somebody else's subject. `locateEntry()` l
 **`deleteOldRdn` IS HONOURED SINCE THE SAME DAY** (RFC 4511 section 4.9), on the socket
 and through a dispatched operation (`operationRequest()` carries it). It was ignored, so
 renaming `uid=alice` to `uid=alicia` left `uid: alice` resolving to the renamed person. A
-rename of a person also calls `noteAccountChange('updated', …)` now.
+rename of a person also calls `noteAccountChange('updated', …)` now, with
+`{ renamed: true }` since 2026-11-30, so the person is mailed the
+`credential-changed` notice (`common/CLAUDE.md`, the mail uses; ASVS 5.0.0
+6.3.7).
 
 **SCIM's four entry points take either an id or a DN**: `readPerson()`,
 `readGroupEntry()`, `deletePerson()` and `deleteGroupEntry()` begin with
@@ -1658,6 +1841,17 @@ written by the SAME operation — a create asks it, is told no, and then adds to
 it — so a rebuild-on-write cache would rebuild once per create and leave the
 quadratic exactly where it was.
 
+**A WRITER OF ONE ENTRY NAMES IT (#2376).** `touchDirectory(dn)` moves only
+that entry's ancestors' clocks (`subtreeClocks()`) and journals only that
+DN; `touchDirectory()` with none moves every container's clock and makes the
+flush diff everything. The in-place credential and person writers a sign-in
+makes (`writeStoredPassword()`, `writeTotp()`, `writeHotp()`,
+`writeBackupCodes()`, `writeAppPasswords()` and their siblings, each writing
+one `stored` entry) passed none until #2376, so every sign-in invalidated the
+policy listing and the XACML revision cache (`xacml/CLAUDE.md`). A new
+writer of one entry passes its DN; a writer that touches several, or cannot
+say, passes none, which is slower and never stale.
+
 **AND A STALE ANSWER IS STILL IMPOSSIBLE, BY THE MECHANISM THAT WAS ALREADY
 THERE.** The cache carries the `directoryVersion` it is current for, and the
 section below is the reason that is enough: every writer in this service is
@@ -1704,6 +1898,18 @@ removes none**, which is a precondition rather than a caution — this function
 fills attributes that are ABSENT and never replaces one, and `uid` is among the
 attributes it can fill. Any other shape of write must still leave the version
 behind. Flat at 0.05ms after.
+
+**`applyEntry()` broke that precondition until CI run #532 (2026-11-19).** It
+called `noteUsernameIndexRefresh()` for a row from another process, and such
+a row can REMOVE a name — a pseudonym taken off, a `uid` changed. The old name
+stayed in the index pointing at the entry, the index was stamped current, and
+that worker signed the address in as its former owner for as long as nothing
+else made it rebuild (`sts_pseudonyms` step 9, product mode). It shows only
+where a process holds the directory whole and resolves names through this
+index — every MariaDB process, since a window needs PostgreSQL's bridge; a
+windowed worker asks the store (`byName`). `applyEntry()` now reads the names
+of the entry it replaces and calls `noteUsernameIndexPut()`, as a local
+overwrite and `commitPseudonymChange()` do. `tests/pseudonym_index.js` 6.
 
 ### And under it was a third one, in the GROUP index, on the same door
 
@@ -1944,12 +2150,10 @@ one statement; the function's own comment names the statement.
   `rdnPage` of the direct children of `ou=users` and drops projections and
   entries with no `uid`. The order is the RDN's, which for `uid=<name>` is
   that name, and the cursor answered in `next` is that RDN.
-* **`memberOfClaims()`**: who claims each group through their own `memberOf`,
-  one walk for every group, kept on `directoryVersion` (a `memberOf` can be on
-  any entry, the base included, which no container clock covers).
-  `claimedMembersOf()` was a walk of the realm per group, and `/admin/groups`
-  and the roster asked it once per group and per role. The list's member
-  counts are a Map lookup per value (`memberPresenceOf()`), not a resolution.
+* **The list's member counts** are a Map lookup per value
+  (`memberPresenceOf()`), not a resolution. (`memberOfClaims()`, the one
+  walk that answered who claimed each group through their own `memberOf`,
+  went with that column in #1622.)
 * **`/admin/ldap/directory`** sorts `{ dn, origin }` with one collator and
   copies the attributes of the shown rows only (`directoryRowOf()`); a `q`
   that the DN does not decide is the one thing that still looks inside an
@@ -2007,10 +2211,9 @@ by a read.
 a membership write touches exactly one group entry, so its contributions to
 `byMember` and `byDn` could be withdrawn and re-added rather than the whole
 thing rebuilt. That is a real piece of work rather than a stamp, because the
-membership is asserted from BOTH ends and this service deliberately does not
-reconcile them (see `claimedMembersOf()`), so an incremental update has to
-handle a group that names a person and a person who names a group as two
-separate edits. It was not attempted on 2026-09-07; the three fixes above were,
+membership's back-links (`memberOf`, `stsMemberOfRole`, #1622) are edited
+in the same turn, so an incremental update has to withdraw and re-add a
+group's contributions without disturbing the links `back_links.ts` writes. It was not attempted on 2026-09-07; the three fixes above were,
 and this is the measurement that says where the next one would go.
 
 ## THE CONSOLE GATE'S REMEMBERED USERNAMES (#880; its review, 2026-11-13)
@@ -2393,6 +2596,22 @@ the index. `tests/ldap_filter_matching.js` holds the matcher and both modes;
 reverting the handler to `req.filter.matches()` turns 22 of its assertions
 red.
 
+**A substring is never the library's, in either case (#2137, 2026-11-24).**
+Both this class and `@ldapjs/filter` matched one with
+`^initial.*any1.*...final$`, and a chain of `.*` backtracks: `(cn=*a*a*…*b)`
+against a long value was O(n^k) on the event loop (ASVS 5.0.0 1.3.12). Every
+substring assertion, exact-rule ones included, is now `substringMatches()`'s
+left-to-right `indexOf` scan, which answers as RFC 4517 section 4.2.29 does
+(the one difference from the regular expression: `.` did not cross a line
+break, and the scan does). The search handler refuses an assertion of more
+than `MAX_SUBSTRING_COMPONENTS` (32, a constant argued in the module) with
+adminLimitExceeded and `STS-LDAP-0226`, before any entry is read.
+`tests/ldap_substring_matching.js` holds the equivalence, the timing and the
+cap. **Not fixed, and the library's:** `parseFilter()` of a filter STRING
+keeps a substring's escaped characters escaped (`(cn=é*)` holds `\c3\a9`),
+so a search re-parsed in a request worker does not match a non-ASCII
+substring that the same search decoded from BER does.
+
 ### node-ldapjs is a SUBMODULE, it is nested, and it is changed only in the fork
 
 **The fork is `rcbj/node-ldapjs` and it is ours to change (2026-09-18)** —
@@ -2546,7 +2765,12 @@ mode.
   person's `memberUid` follows their username, and `roles.renameMember()` moves the
   username or group name on every role. So no group or role can be left naming
   something that is not there. Until then a rename left the old DN in the groups
-  that listed it.
+  that listed it. **Two deletes were missed until #2767 (2026-12-16)**:
+  `deleteDeviceEntry()` and `spiffeDelete()` left the DN of a device or of a
+  SPIFFE registration or agent in the groups that listed it, and a
+  registration made again under its id (which a caller may choose) was in them.
+  Both call `forgetGroupMemberships()` now; the deletes of this service's own
+  bookkeeping entries (policies, roles, truststores) still do not.
 
   **AND NO OWNER LIST OR CONFERRING CLIENT EITHER (2026-11-13, the review of
   #1613).** Two kinds of reference were left behind by the first pass.
@@ -2574,7 +2798,8 @@ mode.
   owner attributes by its DN (#1306) — that is how a service account under
   `ou=users` is found without paging the people. Past 1,000 answers it says so
   (`STS-ADMIN-0923`). A device's `owner` is its holder, not an authority, and
-  is left to the device register. `tests/deleted_references.js` holds both.
+  is left to the device register (whose `forgetOwner()` removes a deleted
+  person's devices, below). `tests/deleted_references.js` holds both.
 
   **AND AN APPLICATION'S OWN ROLES GO WITH IT (rcbj's decision of 2026-11-13
   on #1612).** A role made for one application (#310: `<role>@<app>`,
@@ -2595,6 +2820,57 @@ mode.
   REQUIRE the role (`appRequiredRole`), because finding them would read every
   application's view. Only `roleApplication` decides: a realm-wide role whose
   NAME merely ends in `@<id>` (writable only over the socket) is kept.
+
+  **AND EVERY CERTIFICATE IT HAD IS REVOKED AND LEAVES ITS NAME (2026-11-16).**
+  The TLS client and message-signing register finds a holder by the name in
+  its slot, so a person or application made again under the name was listed
+  the deleted one's certificates. `removePersonEntry()` and
+  `noteApplicationRemoved()` call `forgetHolderCertificates()`, which hands the
+  holder, its `urn:uuid:` and the deleted entry's attributes to
+  `common/tls_client_certificates.js`'s `forgetDeletedHolder()`
+  (`common/CLAUDE.md` 3ag argues it). `deletePerson()`'s `moved` — a
+  re-homing to another cell — skips it.
+
+  **AND EVERYTHING ELSE KEPT UNDER THE NAME OR THE DN (2026-11-16, rcbj:
+  "address all those things a recreated user inherits").** A person made
+  again under the username has the same name and DN and a new `entryUUID`,
+  so every store keyed by either handed the deleted person's rows over.
+  `removePersonEntry()` (not on `moved`) calls `forgetPersonHoldings()`,
+  which runs each store's own door in the entry's realm, SYNCHRONOUSLY —
+  before the delete is answered, so nothing made under the name afterwards
+  is what gets forgotten: `devices.forgetOwner()` (the devices the person
+  owned are REMOVED and their certificates revoked, found by the owner index;
+  `common/CLAUDE.md`, the device register), `post_login.forgetPerson()`,
+  `mail.forgetPerson()`, `federation_blocks.forgetPerson()` (a key per
+  relationship), `gnap_signals.forgetApprover()` (a list per application),
+  `admin_stats.forgetIdentity()`, `credentials.forgetPending()`,
+  `authorization_details.forgetPerson()`, `risk_engine.forgetStanding()`
+  (this process's copy) and `krb5_principals.retirePerson()` — the Kerberos
+  record is RETIRED, not removed, so it keeps the sign-out stamp and the next
+  person under the name gets a RID, a SID, of their own; a product record is
+  also bound to its entry's `entryUUID`, the lazy migration keeping every
+  existing RID (`kerberos/CLAUDE.md`). An ACME account is bound to the
+  entry's `entryUUID` as well as its name, so a deleted holder's account orders nothing for a
+  namesake (`acme/CLAUDE.md`). Each one's cost is the person's
+  rows, or configuration (relationships, applications), or a store of
+  minutes-long rows its own writes already walk — never the directory. A
+  step that throws is logged `STS-LDAP-0222` and the rest go on. **The RISC
+  register is the exception, on purpose**: its `purged` row is the evidence
+  `account-purged` went out, so it is not forgotten here; `ssf/risc.ts`'s
+  `retireNamesake()` moves it out of the name when a write names a new entry
+  under it (`ssf/CLAUDE.md`). **What is left**, each needing a decision of
+  its own: another process's own row of `admin_stats.users` (`merge: 'own'`,
+  display only) and its risk standing (ages out). The outbound SCIM client no
+  longer adopts a deactivated remote User found by `userName` when its
+  `externalId` is another entry's (`STS-SCIMC-0035`, `scim/CLAUDE.md`), and
+  `authzen_access_request.forgetSubject()` ends the AuthZEN tasks naming the
+  person — by username, `urn:uuid:` subject or mail — through its subject
+  index (`authzen/CLAUDE.md`). SAML's NameID is left as it is (rcbj,
+  2026-11-16). The development seed's entries keep their name-derived
+  `entryUUID`, so a realm deleted and made again under its id seeds alice
+  with her old subject; every entry a door creates is random
+  (`tests/cluster_autocreate_subject.js`).
+  `tests/deleted_person_inherits_nothing.js` holds it.
 
 ---
 
@@ -2809,12 +3085,16 @@ parser at both ends" argument, transposed.
   is a file descriptor the front process holds. There is nothing in it for a
   worker to do, and it is named in `DISPATCHABLE_OPERATIONS`'s absence rather
   than left to be inferred — `tests/ldap_operations.js` asserts it is not
-  registered.
+  registered. **Its audit row is the front process's too** (#2603, *THE END
+  OF A BOUND CONNECTION IS AUDITED* below), and so is the row for a
+  connection closing without one: neither event crosses.
 * **The bind's effect on the SOCKET.** The DECISION crosses — the refused
   password, the credential check, both audit rows — and
   `req.connection.stsBoundAt` and `publishConnectionsSoon()` stay in the front
   process, applied by `applyOperationResult()` when the worker says the bind
-  succeeded. **This is the mirror of the bug the section above documents,
+  succeeded. Since #2603 the outcome also carries the MECHANISM the bind
+  stamped (`stampBound()`), which the front process puts on the socket as
+  `stsBindMechanism` for the row the connection's end writes. **This is the mirror of the bug the section above documents,
   pointing the other way**: a worker stamping its own copy of a socket it does
   not hold would leave `/admin/sessions` unable to date the session and every
   other worker's mirror showing the socket as unbound — so a global sign-out
@@ -2975,6 +3255,26 @@ the store about keys nothing stale is held for. `common/CLAUDE.md` (#626) has
 the mechanism and the argument; `tests/request_write_barrier.js` section B
 shows each hazard with nothing applied and the barrier's answer once the keys
 are.
+
+### And caught up with the OTHER NODES first (2026-11-18, run #510)
+
+**The pool's read barrier is one container's.** What another NODE committed
+reached an LDAP operation only at this node's next change pull, because
+`cluster_barrier.js`'s rule 1 is HTTP middleware and a socket never passes
+`app.js`. GitHub run #510, cluster mode: a second factor required of a person
+through `/admin-api` on node A (answered after its commit, 03:17:50.496), and
+the LDAPS simple bind that followed, balanced to node B (50.522), ACCEPTED
+her password alone. Every operation but unbind is now wrapped in
+`afterClusterCatchUp()` at registration — outside the realm wrapper, so a
+realm just created elsewhere is known, and inside what `LOCAL_HANDLERS`
+holds, so it runs in whichever process runs the operation — and waits, where
+the barrier is active (active-active), for `clusterBarrier.catchUp()`: a pull
+that started after it arrived, shared as the HTTP side shares it. A pull that
+cannot catch up is STS-CLUSTER-0018 and the operation goes on, the
+middleware's rule; a handler that throws after the wait is answered
+`operationsError` (STS-LDAP-0223) or, for an unreadable directory,
+`unavailable`. SPIFFE's gRPC listener closed the same gap the same way
+(`spiffe/spiffe_grpc.ts`, `fromCaller()`). `tests/ldap_cluster_barrier.js`.
 
 ### What is asserted, and what is not
 
@@ -3392,6 +3692,9 @@ hashed, `stsBackupCodes` could be and deliberately is not, and
 key wherever that key outlives the process, in the clear in development where it
 would not survive the restart the entry does, and `/admin/ldap/directory` prints
 whichever of the two it was handed — this module holds no key and never has.
+**Since #3036 nothing writes a new value into it** (a person's private half is
+handed over and not stored); what an earlier version stored stays until its key
+pair is revoked, and the attribute stays in the schema for it.
 The other six are PUBLIC by construction: a certificate, a chain, a JWKS, a kid
 and an expiry are all things a relying party is meant to be given, and the
 declaration is a name.
@@ -3424,7 +3727,9 @@ A person's Kerberos long-term keys, derived from their password by
 every enctype's key) and `stsKrb5KeyInfo` (the public half). A service principal's
 random keys are the same pair under `ou=applications`, `krb5ServiceKeys` and
 `krb5ServiceKeyInfo`, which are rows in `applications.js`'s schema.
-`kerberos/CLAUDE.md` argues the design; three things are this file's.
+`kerberos/CLAUDE.md` argues the design; three things are this file's. (Since #2606 a
+cleared person keeps a TOMBSTONE `stsKrb5KeyInfo` and no `stsKrb5Keys`, so
+`personKeyInfos()` answers `hasKeys` for the register to leave it off its list.)
 
 * **THE SLOT FOLLOWS THE AMBIENT REALM SINCE 2026-09-15**, where all six functions
   were wrapped in `inDefaultRealm()` before it. The reason for the pin — *the KDC's
@@ -3528,6 +3833,43 @@ bind — unverified in both modes, which is the specification rather than a perm
 that would have been verified into a refusal, never the reverse, and `common/credentials.ts`
 refuses the same literal first at every door.
 
+## THE END OF A BOUND CONNECTION IS AUDITED (#2603, rcbj 2026-12-10)
+
+A bind wrote `directory.bind` and `authentication`, and the end of the
+session it started wrote nothing — not an Unbind, not a client dropping the
+socket, not `/logout`'s `dropConnectionsFor()`. Now it is ONE row per
+connection, from `recordConnectionEnd()`:
+
+* **`directory.unbind`** for the client's UnbindRequest, written IN the
+  unbind handler, because ldapjs puts `cn=anonymous` back on the connection
+  as soon as the handler chain returns — the `close` that follows would find
+  nobody;
+* **`directory.disconnect`** for every other end, written on the socket's
+  `close` with `detail.reason`: `sign-out` (noted by `dropConnectionsFor()`
+  before its `destroy()`, so a worker's header and another node's
+  instruction say it too), `message-too-large` (noted by the size guard's
+  `refused`; the row is `refused` and coded `STS-LDAP-0227`), `error` (the
+  socket's `error` event, because ldapjs destroys an erring socket with no
+  error and `close`'s `hadError` is then false), or `client-closed`. The
+  first reason noted wins (`noteConnectionEnding()`).
+
+**One row**: the first writer marks the SOCKET (`stsEndRecorded`), so an
+Unbind and its close are one row; every fact is the socket's own, so
+concurrent connections share nothing. **Only a connection bound as
+somebody**: anonymous and never-bound ones are nobody's session, as on
+/logout, and a health-checked directory would otherwise be all rows. **The
+identity is read at the end** (`socket.ldap.bindDN`, never copied), so A then
+B ends as B's; the mechanism is the last successful bind's `stampBound()`.
+The row is written in `inRealmOf(the bound DN)` — the realm of the bind it
+closes. **Not recorded**: a process exit (no `close` runs, and the store is
+closed), and the number of operations a connection ran (nothing counts
+them, and a per-operation counter was not worth its place on the hot path).
+A failure to write is logged `STS-LDAP-0230`. `tests/ldap_connection_end_audit.js`
+holds it over the plain listener (Unbind, client close, sign-out, anonymous,
+re-bind, two at once, the guard, a worker's mechanism);
+`tests/ldap_sasl_external.js` A1 and `sts_ldap_sasl_external` the SASL
+EXTERNAL mechanism over LDAPS.
+
 ## THE SOCKETS
 
 Both bind `global.host` (the literal `'0.0.0.0'` until 2026-09-12 — wrong in every mode).
@@ -3566,6 +3908,22 @@ is still attached after a successful bind, so the first ldapjs `error` the LDAPS
 server emits later — a client's malformed BindRequest is enough — is logged as
 `STS-LDAP-0028` "could not bind" and sets `tlsListening` false on a listener that
 is still answering.
+
+**THE MESSAGE SIZE GUARD (#2220, ASVS L3).** ldapjs's parser buffers a
+connection's bytes until the length a message's BER header declares has
+arrived, so one unauthenticated connection could make the process hold
+whatever it declared. `ldap/ldap_message_guard.ts` reads each message's tag
+and length from the stream and closes the connection (`STS-LDAP-0227`, one
+line a minute) when it is over `ldap.maxMessageBytesBeforeBind` (128 KiB)
+before a bind or `ldap.maxMessageBytes` (5 MiB) after, or uses the indefinite
+length. **It is done here, not in the fork, and patches nothing**: the
+`connection`/`secureConnection` handler that holds the socket runs after
+ldapjs's own (registered when `createServer()` ran), finds the `data` listener
+ldapjs added, and moves it behind the guard (`guardMessages()`). The raw
+socket under the TLS server has no `parser` and is skipped; the TLS socket
+gets the guard after the handshake. A PROXY header is read before ldapjs's
+handler runs, so it is not counted. The numbers are argued on the two rows in
+`common/config.js`; `tests/ldap_message_guard.js` holds it.
 
 ## `ou=kerberosTrusts`, THE KERBEROS TRUST REGISTER (#430, 2026-10-19)
 
@@ -3622,17 +3980,33 @@ an unchanged hash written back, are handled before any of that. A refusal is
 **LDAP_CONSTRAINT_VIOLATION (19)**, what a ppolicy server answers.
 `tests/password_policy.js` drives both handlers in process.
 
+## THE LAST SECURITY ADMINISTRATOR, AT THE FUNNEL (#3072, rcbj 2026-12-19)
+
+**"Never the last one", with no door excepted.** `securityRosterRefusal()`
+is asked by `putEntry()`, `deleteGroupEntry()` and the LDAP modify and
+delete of the realm's `admin.securityGroup` group, and
+`securityRosterPersonRefusal()` by `deletePerson()` and the LDAP delete of a
+person: leaving the group naming no present person, or deleting its last
+one, is `STS-ADMIN-1135` (`constraintViolation` over the socket), whoever
+writes. A write that takes somebody off and leaves somebody needs the
+roster state's claim (`common/security_roster.ts`); without it the directory
+answers `reason: 'security-roster-claim'` with the key and writes nothing,
+and the door claims it and writes again. The LDAP modify does that itself
+(`req.stsAsyncOperation`), `STS-ADMIN-1136` when the claim is held.
+`admin-ui/CLAUDE.md` 8a-ii carries the rest; `tests/protected_fields.js`
+D25–D28.
+
 ## THE SECURITY ADMINISTRATOR'S WRITES OVER THE SOCKET (#645, 2026-11-02)
 
 `securityNeedOf()`, asked by `directoryWriteRefusal()` before the Admin
 Write rule: an entry under a Directory → Policies container, the role's
 group (`admin.securityGroup`), a policy reference attribute on an add or a
-modify, a `memberOf` naming that group (a grant, since `admin_rbac.ts`
-honours both directions), and a holder's entry other than the bound DN's
+modify, and a holder's entry other than the bound DN's
 own need the Security Administrator's role (`rolesGrant(roles,
 'security')`), held through the default realm's roster or the operation's
 realm's — Admin Write or not; anybody else is refused `STS-LDAP-0203`.
-Product mode only, as the rest of this rule. The add and the modify pass
+Product mode only, as the rest of this rule. (A `memberOf` naming that group
+was on the list until #1622; no client may write one now, and none grants.) The add and the modify pass
 their values by type (`ldapValuesByType()`); a modify's value DELETE is left
 out, since taking a value away grants nothing. `admin-ui/CLAUDE.md` 8a-ii.
 
@@ -3738,6 +4112,18 @@ early return in `passwordWriteRefusal()` used to hide.
 tool forces a change; setting it (not already TRUE) now sends RISC
 `account-credential-change-required`, as the console's reset does
 (`notePasswordChangeRequired()`). `ssf/CLAUDE.md` has the whole #237 table.
+
+**SINCE #2160 (ASVS 5.0.0 6.4.6, rcbj 2026-11-24) A PASSWORD SOMEBODY ELSE
+WRITES IS TEMPORARY.** An LDAP modify of another person's `userPassword`, or
+an add of a person carrying one, also sets `pwdReset` in the SAME write
+(`adminWrittenPasswordIsTemporary()`), so the modify's RISC notice above goes
+out with it. It does not apply in four cases. In development, no door checks
+a password. A person writing their OWN entry is making their own change. A
+service account's password is a program's. A pre-hashed value is a hash the
+writer sent, not a password it knows, and product refuses one anyway. This
+is the socket's half of `admin-core/admin_actions.ts`'s
+`typedPasswordIsTemporary()`, which `set-password` and `create` ask.
+`tests/admin_typed_password_temporary.js` holds both halves.
 
 ## A REFUSAL'S TEXT REACHES THE CLIENT (#261, 2026-09-26)
 
@@ -4184,13 +4570,16 @@ the handler), a SCIM create of a User or a Group, and `POST
   `autoCreateUser()` is `recordAuthentication()`'s SYNCHRONOUS observer inside
   every protocol's credential check, and because it is development mode only
   (`mode.autoCreates()`), reachable with several processes in a development
-  dispatch run or cluster. **Resolved 2026-09-14 by rcbj's choice**: where
-  another process can race, `putEntry()` gives a sign-in's entry a name-derived
-  (v5) `entryUUID`, so both nodes create the same entry and the merge makes them
-  one — at the cost of a name deleted and signed in again getting the same
-  subject there; a single process keeps random values.
-  `directory_create_claims.ts`'s header has it, and
-  `tests/cluster_autocreate_subject.js` holds both halves.
+  dispatch run or cluster. **From 2026-09-14 (rcbj's choice) until 2026-11-16**
+  `putEntry()` gave a sign-in's entry a name-derived (v5) `entryUUID` where
+  another process could race, so both nodes created the same entry — at the
+  cost of a name deleted and signed in again getting the deleted person's
+  subject, and every store keyed by it. **Since 2026-11-16 (#1612's rule, a
+  namesake inherits nothing) it is random on every node**: the losing node's
+  value survives as an alias through `mergeCreateRace()` (above), which is all
+  the race needs. An entry created under the old rule carries its value
+  through every overwrite, so no existing subject changed.
+  `tests/cluster_autocreate_subject.js` holds it.
 
 ## SASL EXTERNAL: A PERSON BOUND BY THE CERTIFICATE THIS SERVICE ISSUED (#1047, 2026-10-27)
 
@@ -4215,7 +4604,9 @@ changing it; the block headed *THE CERTIFICATE BIND* above `server.bind` in
 * **ONLY A CERTIFICATE THIS SERVICE ISSUED, TO A PERSON WHO HAS AN ENTRY.**
   `common/tls_client_certificates.js`'s `checkSocket()` (its `identityOf()`
   under the bind's realm) decides; the name is the `urn:sts:person:`
-  subjectAltName; `stillHeld()` and revocation are asked; a disabled account
+  subjectAltName (a service account's `urn:sts:sa:` since #1827, the same
+  person entry; one naming an entry that is not a service account is not an
+  identity, `0183`, logged STS-TLS-0063 — `common/CLAUDE.md` 3df); `stillHeld()` and revocation are asked; a disabled account
   is refused; nothing is read off a CN or subject and no entry is created.
   An APPLICATION's certificate is refused (`0185`) by #106's rule that only a
   person binds. **A certificate from an outside authority trusted through
@@ -4275,6 +4666,26 @@ hooks to `credentials.setDirectory()` — `readAppPasswords`, `writeAppPasswords
 `OWN_NAMES`, `SECRET_ATTRIBUTES` (withheld from every read, a verifier like
 `userPassword`) and `persistence/directory_merge.js`'s `SINGLE`.
 
+## `guardDirectoryWrite()`: A COMPARE THE STORE DECIDES (#2503, 2026-12-08)
+
+`ldap_server.js` exports `guardDirectoryWrite(dn, compared, written)` and
+hands it to the slots that need it: `person_editor`'s `guard`, and
+`guardWrite` for `credentials.ts` and `krb5_person_keys.ts`. **Call it in the
+same synchronous turn as the write it guards, after the write**: it locates
+the entry, names its normalised DN to `persistence.guardDirectoryWrite()`,
+and answers a promise of `{ held, conflicts }` once the flush carrying the
+write has been decided against the stored row. `held: false` means another
+request worker or node changed a compared attribute first; the stored
+values are already back in this process's memory, and the door refuses or
+drops its write. An entry that cannot be located answers `held: false`.
+`persistence/CLAUDE.md`, *A guarded directory write*, has the mechanism and
+its limits. **`replaceValues()`'s `seen` token (#2484) uses it**:
+`write()`, then `guard(person.dn, [attribute])` in the same turn, then
+`STS-LDAP-0303` with `conflict: true` on `held: false`, with the audit row
+after the answer. So a write with `seen` answers a PROMISE, which
+`portal/account_overview.ts`'s `setDirectoryAttribute()` awaits; a write
+without it is answered at once, last-writer-wins, as in 1.1.
+
 ## `person_editor.ts`: WHAT AN ADMINISTRATOR MAY CHANGE ON A PERSON (#228, 2026-09-26)
 
 The user page's attribute editor (Set, Add to, Remove from), and `POST
@@ -4303,8 +4714,9 @@ Three things here are this directory's.
   One value or several is each RFC's `SINGLE-VALUE`. `cn` and `sn` are never
   emptied (RFC 4519 3.12's MUST). A country, a date, a language range, an
   http(s) `labeledURI` and a DN are checked for their shape. A DN's shape
-  only: a manager elsewhere is ordinary, and this directory keeps no
-  referential integrity.
+  only: a manager elsewhere is ordinary, and the directory's referential
+  integrity covers group membership, not a person's DN-valued attributes
+  (#1671).
 * **THE WRITE IS `writePersonAttribute()`, IN PLACE, AND NOT `writePerson()`.**
   `writePerson()` REPLACES the entry through `putEntry()`, which runs every
   value through `valuesOf()` and so turns it into a string. An edit of a
@@ -4475,6 +4887,43 @@ this directory's:
   holds a policy reference set at a create to its closed set (STS-LDAP-0106),
   as `update()` does an edit.
 
+## `stsCertificateBinding`: A CERTIFICATE SIGN-IN BINDING (#2012, 2026-11-23)
+
+The rule is `common/CLAUDE.md` 3dh. A person attribute (OID 950, `own`
+names), multi-valued, one canonical binding per value —
+`certificate-sha256:`, `issuer-serial:`, `issuer-ski:`, `spki-sha256:`,
+`issuer-subject:` or `subject:`, issuer-scoped values naming the issuing CA by
+its SubjectPublicKeyInfo's SHA-256. This file owns:
+
+* **THE WRITE GUARD, AT `stsPivCardUuid`'S THREE DOORS** (`putEntry()`,
+  `writePersonAttribute()`, the LDAP modify): `certificateBindingRefusal()`
+  canonicalises each value through `certificate_binding.bindingValueOf()` and
+  refuses one outside the grammar (STS-TLS-0069) or one another entry of the
+  realm holds (STS-TLS-0070) — the resolution refuses two holders anyway, but
+  the write that makes them is the mistake. On the person page beside the card
+  UUIDs (`person_editor.ts`), never the portal's: a person writing one would
+  choose whose certificate signs them in.
+* **FOUND BY THE `certificatebinding` INDEX** (`certificateBindingHolders()`,
+  on certificate enrollment's slot, people only, at most three):
+  `directory_codec.js` derives one key per stored value, lower-cased, and one
+  `upn:<lower-cased>` per `userPrincipalName`, so the `upn` method is the
+  same probe; the `email` method is `peopleByMail()`. A windowed process asks
+  the store's index alone (a person is always windowed); a process with no
+  window holds the directory as a Map and walks it, reading memory and never
+  the store — `peopleByMail()`'s arrangement, and a BARRIER of
+  `tests/no_full_directory_walk_in_jobs.js` for that reason. The uniqueness
+  check that calls it returns before any lookup when the entry written
+  carries no binding, so the CRL and federation jobs' writes never reach it
+  (run 45236493306's walk guards found that they did). It is NOT
+  `eachHolderOfAny()`: without a window that is the same walk, and every
+  name it is given must be in the store's asked index
+  (`tests/directory_asked_names.js`, run 45269202825), which the windowed
+  question here does not use. No schema moves. Recording a binding is a write, so it is keyed; a
+  `userPrincipalName` stored before #2012 is keyed by
+  `persistence/granting_index_backfill.js`'s second walk, which re-keys every
+  entry naming one of `directory_codec.BACKFILL_ATTRIBUTES` once
+  (`persistence/CLAUDE.md`).
+
 ## `userCertificate`: WHAT AN OUTSIDE CERTIFICATE IS STORED IN, AND HOW IT IS FOUND (#1061, 2026-10-27)
 
 The rule is `common/CLAUDE.md` 3ag. This file owns where the certificate is
@@ -4485,7 +4934,9 @@ and how a presented one finds it:
   `ldapsearch` reads back as a certificate. The bare type is read too (base64
   or PEM), so a hand-written entry is not silently unlike one written here.
   `changeStoredCertificate()` is the one writer the console and `/admin-api`
-  use (never creates an entry, touches the DN it wrote);
+  use (never creates an entry, touches the DN it wrote, and refuses the
+  next certificate once the entry holds `ldap.maxCertificatesPerEntry`,
+  STS-LDAP-0228, without dropping one already stored);
   `storedCertificatesOf()` reads; an LDAP modify writes the same attribute
   under product mode's write authorization. **It is deliberately NOT in
   `CREDENTIAL_ATTRIBUTE_DOORS`** — rcbj named LDAP as a door for it, and
@@ -4535,6 +4986,28 @@ and how a presented one finds it:
   `sts_certificate_holder_rename` 2b.
 
 
+
+**`stsPivCardUuid` (#1955 P2, D8, rcbj 2026-11-20)** is the second thing an
+outside certificate may be found by: an outside PIV or CAC card's FIPS 201
+card UUID, lower case, no `urn:uuid:` prefix, one value per card (multi).
+`pivCardHolders(uuid)` answers who holds one, on the same certificate
+enrollment slot as `certificateHolders` and for the same reason. It is found
+the way a DID is (`entryByDidSubject()`): the store's `byAttribute` index in a
+windowed process (`stspivcarduuid` is in the codec's `VALUE_INDEXED`, a key
+the service writes, so no schema moves; an entry written before carries no key
+until it is next written, and recording the UUID is that write), and the
+resident entries walked. It is asked only for a certificate from a configured
+outside PIV issuer that no entry stores, so not on every handshake. The value
+is compared lower-cased, and EVERY WRITE NORMALISES AND CHECKS IT
+(`pivCardUuidRefusal()`): `putEntry()` (creates, replaces, SCIM, the import),
+`writePersonAttribute()` (the console's editor, where `ldap/person_editor.ts`
+offers it to administrators and never to the portal) and the LDAP modify,
+which commits onto the entry itself. A `urn:uuid:` prefix comes off, the value
+is lower-cased, and one that is not RFC 9562's form, the nil UUID
+(STS-PIV-0034) or one another entry holds (STS-PIV-0035) is refused before
+anything is written, so the windowed index, which compares as written, always
+holds the lower-case form. OID 790 under
+the register's attribute arc. `common/CLAUDE.md` 3ag argues the mapping.
 ## A GROUP OR A PERSON NAMES ITS POLICY (#1235, 2026-10-30; `common/CLAUDE.md` 3cx)
 
 rcbj on #1234: what a named policy covers names it, and the policy lists
@@ -4591,3 +5064,29 @@ only through `writeProfilePhoto()`, which sets `pictureUrl` in the same act so a
 claim never names a photo the record does not. `noteAccountChange()` removes the
 row when the entry is deleted. `common/CLAUDE.md` (3db) argues the rest.
 
+
+## `stsOpenPgpKey` AND `userSMIMECertificate`: WHAT MAIL IS ENCRYPTED TO (#1955 P6, 2026-11-20)
+
+`common/openpgp_keys.ts`'s slot (`openpgpKeys.setDirectory()`, beside the
+mail channel's): `locate` hands one person's entry and the values of
+`userSMIMECertificate` under BOTH RFC 4522 spellings (an LDAP client writes
+`;binary`), read here by name because this is the store; `write` replaces in
+place (`writePersonAttribute()`) only `stsOpenPgpKey`,
+`stsOpenPgpFingerprint`, `stsOpenPgpKeyInfo`, `stsMailEncryption` and
+`userSMIMECertificate`, so the account observer is told as for any edit;
+`personByMail` is `personNameByMail()`, the forgot-password lookup made a
+named function so the Web Key Directory's `l` parameter asks the same index.
+In a whole-directory process that lookup walks the people, as the
+forgot-password one always has; it is reached only when the publication
+register misses and `l` hashes to the asked name.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`LdapProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

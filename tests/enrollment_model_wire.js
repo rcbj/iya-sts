@@ -48,6 +48,8 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'enrollment_model_wire',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
+const wireRandom = require('./protocol/wire_random.js');
 
 const ROOT = path.join(__dirname, '..');
 const SNAPSHOT = path.join(__dirname, 'enrollment_model_wire.snapshot.json');
@@ -116,7 +118,8 @@ function childMain() {
       const text = bytes.toString('utf8');
       try {
         return JSON.parse(text);
-      } catch (e) {
+      } catch {
+        // Not JSON: the fallback below is what is read.
         return { unparsed: text };
       }
     }
@@ -131,7 +134,7 @@ function childMain() {
     const bytes = Buffer.from(await r.arrayBuffer());
     const type = String(r.headers.get('content-type') || '');
     let body = bodyOf(type, bytes);
-    if (family === 'est' && r.status === 200) {
+    if (family === 'est' && r.status === HttpStatus.OK) {
       body = estBody(type, bytes);
     }
     const one = { family: family, mode: mode, step: name, method: method,
@@ -180,10 +183,11 @@ function childMain() {
       let json = null;
       try {
         json = JSON.parse(text);
-      } catch (e) {
+      } catch {
+        // Not JSON: the fallback below is what is read.
         json = { raw: text.slice(0, 300) };
       }
-      if (r.status !== 200) {
+      if (r.status !== HttpStatus.OK) {
         record.problems.push(op + ' answered ' + r.status + ': ' +
                              text.slice(0, 300));
       }
@@ -848,7 +852,10 @@ function capture() {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   ADMIN_API_AUTH_REQUIRED: 'false',
                                   EW_ROOT: ROOT, EW_OUT: out }),
@@ -875,6 +882,14 @@ function firstDifference(a, b, where) {
     log.debug("Leaving firstDifference(). Equal.");
     return null;
   }
+  // A RECORDED `<random>` ACCEPTS ANY RANDOM VALUE IN ITS PLACE (#2654):
+  // a value the `random` pattern missed this run is not a difference.
+  if (wireRandom.matches(a, b)) {
+    log.info("A recorded <random> at " + where + " held a value the " +
+             "`random` pattern did not mask; it wants a name in normalise().");
+    log.debug("Leaving firstDifference(). A recorded random value.");
+    return null;
+  }
   if (a && b && typeof a === 'object' && typeof b === 'object') {
     const keys = Array.from(new Set(Object.keys(a).concat(Object.keys(b))));
     for (let i = 0; i < keys.length; i++) {
@@ -885,10 +900,18 @@ function firstDifference(a, b, where) {
         return inner;
       }
     }
+    // Every member matched, some through a recorded `<random>`: equal,
+    // unless the members are in another order, which is still reported.
+    if (JSON.stringify(Object.keys(a)) === JSON.stringify(Object.keys(b))) {
+      log.debug("Leaving firstDifference(). Equal member by member.");
+      return null;
+    }
   }
   log.debug("Leaving firstDifference().");
-  return where + ': ' + JSON.stringify(b).slice(0, 300) + ' where ' +
-    JSON.stringify(a).slice(0, 300) + ' was recorded';
+  // String(): JSON.stringify(undefined) is undefined, and a member present on
+  // one side only is exactly the difference this is asked to name.
+  return where + ': ' + String(JSON.stringify(b)).slice(0, 300) + ' where ' +
+    String(JSON.stringify(a)).slice(0, 300) + ' was recorded';
 }
 
 // The recorded conversation, for `tests/model_enrollment.js` to hold every

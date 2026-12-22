@@ -53,6 +53,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'oidc_code_attempts',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -60,6 +61,9 @@ function childMain() {
   const http = require('http');
   const crypto = require('crypto');
   const ROOT = process.env.RD_ROOT;
+  // An address compared by parsing it (`protocol/url_match.js`),
+  // required here: this function runs in a child of its own.
+  const urls = require(ROOT + '/tests/protocol/url_match.js');
   const OUT = process.env.RD_OUT;
   const log = require('bunyan').createLogger({
     name: 'oidc_code_attempts_child',
@@ -181,7 +185,8 @@ function childMain() {
       code_challenge: challenge, code_challenge_method: 'S256'
     }).toString();
     let at = await get(port, jar, userAgent, start);
-    for (let i = 0; i < 4 && at.status >= 300 && at.status < 400 &&
+    for (let i = 0; i < 4 && at.status >= HttpStatus.MULTIPLE_CHOICES && at
+      .status < HttpStatus.BAD_REQUEST &&
          !/\/authn\/login\?/.test(String(at.headers.location || '')); i++) {
       at = await get(port, jar, userAgent, at.headers.location);
     }
@@ -207,7 +212,8 @@ function childMain() {
       }
       const next = await get(port, jar, userAgent, loc);
       loc = String((next.headers && next.headers.location) || '');
-      if (!(next.status >= 300 && next.status < 400)) {
+      if (!(next.status >= HttpStatus.MULTIPLE_CHOICES && next
+        .status < HttpStatus.BAD_REQUEST)) {
         break;
       }
     }
@@ -257,7 +263,8 @@ function childMain() {
       }
       const next = await get(port, jar, userAgent, loc);
       loc = String((next.headers && next.headers.location) || '');
-      if (!(next.status >= 300 && next.status < 400)) {
+      if (!(next.status >= HttpStatus.MULTIPLE_CHOICES && next
+        .status < HttpStatus.BAD_REQUEST)) {
         break;
       }
     }
@@ -354,7 +361,7 @@ function childMain() {
     const signed = await signIn(port, screen, CHROME, APP, REDIRECT, USER,
                                  PASSWORD);
     const coded = /[?&]code=/.test(signed.location) &&
-      signed.location.indexOf(REDIRECT) === 0;
+      urls.isAt(signed.location, REDIRECT);
     note(coded, '2. the user finishes the authorization-code sign-in',
          safe(signed.status + ' ' + signed.next + ' ' +
               (signed.errors || []).join('; ') + ' ' + signed.location,
@@ -566,7 +573,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', RD_ROOT: ROOT,
                                   RD_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

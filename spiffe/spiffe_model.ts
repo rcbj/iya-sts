@@ -71,7 +71,8 @@ MODEL.members.forEach(function (set: Json) {
 });
 
 // The most gaps `gaps()` keeps, newest last: what a test reads back.
-const GAPS_KEPT = 100;
+import SpiffeProperties = require('./properties');
+const GAPS_KEPT = SpiffeProperties.GAPS_KEPT;
 
 const GAPS: string[] = [];
 

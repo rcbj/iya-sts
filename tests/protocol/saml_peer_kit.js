@@ -26,16 +26,18 @@
 //     file this job was told to trust (NODE_EXTRA_CA_CERTS), or the service's
 //     own `/tls/server-certificate` for a run without one.
 //
-// OWNED HERE (a LOCAL helper, tests/vendored/MANIFEST.js).
+// OWNED HERE (a LOCAL helper, tests/protocol/MANIFEST.js).
 // ===========================================================================
 
 "use strict";
 
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password");
 const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -43,7 +45,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -170,7 +172,7 @@ function create(name) {
       id: id, domain: id + ".example.net", name: name + " " + realmMode,
       overrides: Object.assign({ "global.mode": realmMode },
                                overrides || {}) });
-    kit.must(made.status === 200 ||
+    kit.must(made.status === HttpStatus.OK ||
              /already/i.test(JSON.stringify(made.body || made.text)),
              "creating the realm " + id + " answered " + made.status + " " +
              made.text.slice(0, 300));
@@ -180,7 +182,7 @@ function create(name) {
     log.debug("Entering setting(). " + key);
     const r = await kit.api(realm, "POST", "/config/set",
                             { key: key, value: value });
-    kit.must(r.status === 200, "setting " + key + " in " + realm +
+    kit.must(r.status === HttpStatus.OK, "setting " + key + " in " + realm +
              " answered " + r.status + " " + r.text.slice(0, 300));
     log.debug("Leaving setting().");
   };
@@ -192,10 +194,16 @@ function create(name) {
         cn: "Peer " + username, givenName: "Peer", sn: username,
         displayName: "Peer " + username,
         mail: username + "@" + realm + ".example.net" }, attrs || {}),
-      credential: "password", password: password });
-    kit.must(r.status === 200 && r.body && r.body.ok,
+      // Temporary, then the person's own (#2160, `own_password.js`).
+      credential: "password", password: ownPassword.temporaryFor(password) });
+    kit.must(r.status === HttpStatus.OK && r.body && r.body.ok,
              "creating " + username + " in " + realm + " answered " +
              r.status + " " + r.text.slice(0, 300));
+    await ownPassword.ownPassword(realm ? kit.realmBase(realm) : base,
+      username, password, function (who, value) {
+        return kit.api(realm, "POST", "/users/set-password",
+                       { user: who, password: value });
+      });
     log.debug("Leaving createPerson().");
   };
   kit.createApplication = async function (realm, identifier, protocols,
@@ -204,7 +212,7 @@ function create(name) {
     const r = await kit.api(realm, "POST", "/applications/create",
       { identifier: identifier, name: name + " " + identifier,
         protocols: protocols, fields: fields || {} });
-    kit.must(r.status === 200 && r.body && r.body.ok,
+    kit.must(r.status === HttpStatus.OK && r.body && r.body.ok,
              "creating the application " + identifier + " in " + realm +
              " answered " + r.status + " " + r.text.slice(0, 300));
     log.debug("Leaving createApplication().");
@@ -215,7 +223,7 @@ function create(name) {
     log.debug("Entering consumeMetadata(). " + entityId);
     const r = await kit.api(realm, "POST", "/saml2/upload-metadata",
                             { sp: entityId, document: documentXml });
-    kit.must(r.status === 200 && r.body && r.body.ok,
+    kit.must(r.status === HttpStatus.OK && r.body && r.body.ok,
              "consuming the metadata of " + entityId + " in " + realm +
              " answered " + r.status + " " + r.text.slice(0, 600));
     log.debug("Leaving consumeMetadata().");
@@ -240,7 +248,7 @@ function create(name) {
     }
     const r = await fetch(base + "/tls/server-certificate");
     const pem = await r.text();
-    kit.must(r.status === 200 && /BEGIN CERTIFICATE/.test(pem),
+    kit.must(r.status === HttpStatus.OK && /BEGIN CERTIFICATE/.test(pem),
              "the service's TLS certificate could not be read (" + r.status +
              ")");
     log.debug("Leaving stsAnchor(). From the service.");
@@ -415,7 +423,8 @@ function create(name) {
       }
       const r = await fetch(url, o);
       b.take(url, r);
-      const body = r.status >= 300 && r.status < 400 ? "" : await r.text();
+      const body = r.status >= HttpStatus.MULTIPLE_CHOICES && r
+        .status < HttpStatus.BAD_REQUEST ? "" : await r.text();
       log.debug("Leaving hop(). " + r.status);
       return { status: r.status, headers: r.headers, body: body, url: url,
                location: r.headers.get("location") || "" };
@@ -567,7 +576,8 @@ function create(name) {
       if (o.stopAt && o.stopAt(r.url, r)) {
         break;
       }
-      if (r.status >= 300 && r.status < 400 && r.location) {
+      if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+        .status < HttpStatus.BAD_REQUEST && r.location) {
         const next = new URL(r.location, r.url).toString();
         if (o.stopBefore && o.stopBefore(next)) {
           trail.push("(stopped before) " + next);
@@ -588,7 +598,7 @@ function create(name) {
         r = await b.hop(next);
         continue;
       }
-      if (r.status !== 200) {
+      if (r.status !== HttpStatus.OK) {
         break;
       }
       const forms = kit.formsIn(r.body);

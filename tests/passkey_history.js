@@ -50,6 +50,7 @@ const nodeCrypto = require('crypto');
 
 const log = require('bunyan').createLogger({ name: 'passkey_history',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const DAY = 24 * 60 * 60 * 1000;
@@ -207,7 +208,7 @@ async function theRow(t) {
     'both, two with none of six');
   t.equal(row.keys.total, 5, 'A5. five passkeys');
   t.equal(row.keys.postQuantum, 2, 'A6. two of them ML-DSA');
-  t.equal(JSON.stringify(row.keys.byLane), JSON.stringify({ classical: 3,
+  t.equal(JSON.stringify(row.keys.byLane), JSON.stringify({ primary: 3,
     pqc: 2 }), 'A7. by lane');
   const es256 = row.keys.byAlgorithm.filter(function (a) {
     return a.algorithm === 'ES256';
@@ -495,7 +496,7 @@ function childMain() {
           let json = null;
           try {
             json = JSON.parse(raw);
-          } catch (e) {
+          } catch {
             // Not JSON; the finding reports the text.
             json = null;
           }
@@ -560,12 +561,12 @@ function childMain() {
                        reporter);
     const presets = r.json && r.json.source ? r.json.source.presets || []
                                             : [];
-    note(r.status === 200 && presets.length === 3 &&
+    note(r.status === HttpStatus.OK && presets.length === 3 &&
          presets[0].id === 'post-quantum-adoption-by-day',
          'E2. /report-api publishes the source and its three presets',
          brief(r));
     r = await call(port, 'GET', '/report-api/openapi.json', reporter);
-    note(r.status === 200 && r.json && JSON.stringify(r.json)
+    note(r.status === HttpStatus.OK && r.json && JSON.stringify(r.json)
            .indexOf('passkeyHistory') >= 0,
          'E3. the OpenAPI document names the source', r.status);
     if (presets.length) {
@@ -573,7 +574,7 @@ function childMain() {
         Object.assign({}, presets[0].document, { mode: 'sync' }));
       const rows = r.json && Array.isArray(r.json.rows) ? r.json.rows : [];
       const today = new Date().toISOString().slice(0, 10);
-      note(r.status === 200 && rows.length >= 1 &&
+      note(r.status === HttpStatus.OK && rows.length >= 1 &&
            rows[rows.length - 1].day === today &&
            typeof rows[rows.length - 1].holding === 'number',
            'E4. the adoption preset runs over the API and answers today',
@@ -605,7 +606,10 @@ async function overHttp(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   PKH_ROOT: ROOT, PKH_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT
@@ -635,11 +639,41 @@ async function overHttp(t) {
   log.debug("Leaving overHttp().");
 }
 
+// THE PRIMARY LANE'S OLD NAME (#2444). A day stored before then counts
+// the person's own lane as `classical`; a day stored on the day of the
+// upgrade may hold both names. Either way the source answers one `primary`
+// row, and an algorithm row's lane reads `primary`.
+function oldLaneName(t) {
+  log.debug("Entering oldLaneName().");
+  t.log.info('=== E. a day stored with the lane\'s old name ===');
+  const rows = require('../report/passkey_history').rowsOf([
+    { day: '2026-11-01', countedAt: '2026-11-01T03:00:00.000Z',
+      people: {}, profiles: [],
+      keys: { total: 7, byLane: { classical: 2, primary: 1, pqc: 4 },
+              byAlgorithm: [{ algorithm: 'ES256', coseAlg: -7,
+                              lane: 'classical', postQuantum: false,
+                              count: 3 }] } }]);
+  const lanes = rows.filter(function (r) {
+    return r.scope === 'lane';
+  }).map(function (r) {
+    return r.name + '=' + r.count;
+  }).join(',');
+  const es256 = rows.filter(function (r) {
+    return r.scope === 'algorithm';
+  })[0] || {};
+  t.equal(lanes, 'pqc=4,primary=3',
+          'E1. `classical` and `primary` are one `primary` row');
+  t.equal(es256.lane, 'primary',
+          'E2. an algorithm row stored as `classical` reads `primary`');
+  log.debug("Leaving oldLaneName().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   await theRow(t);
   await retention(t);
   catalogChecks(t);
+  oldLaneName(t);
   await theSource(t);
   await overHttp(t);
   log.debug("Leaving run().");

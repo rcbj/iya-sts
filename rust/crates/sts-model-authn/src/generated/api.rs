@@ -25,6 +25,24 @@ pub mod get_index {
         Post,
     }
 
+    /// api names the caller. navigation also names the sign-on session.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200OperationsItemTransactionType {
+        #[serde(rename = "api")]
+        Api,
+        #[serde(rename = "navigation")]
+        Navigation,
+    }
+
+    /// How a protected operation redeems a transaction identifier.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200OperationsItemTransaction {
+        /// api names the caller. navigation also names the sign-on session.
+        #[serde(rename = "type")]
+        pub type_: Answer200OperationsItemTransactionType,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200OperationsItem {
@@ -42,6 +60,9 @@ pub mod get_index {
         pub action: Option<Option<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub summary: Option<String>,
+        /// The transaction this operation redeems, or null when it redeems none.
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub transaction: Option<Option<Answer200OperationsItemTransaction>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -137,6 +158,42 @@ pub mod get_consent {
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewClientDisplayNamesItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tag: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub text: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewClientDisplayLogosItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tag: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub uri: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewClientDisplayPoliciesItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tag: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub uri: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewClientDisplayTermsItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tag: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub uri: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
     pub struct Answer200ViewClientDisplay {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub name: Option<String>,
@@ -148,6 +205,23 @@ pub mod get_consent {
         pub policy: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub tos: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub names: Option<Vec<Answer200ViewClientDisplayNamesItem>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub logos: Option<Vec<Answer200ViewClientDisplayLogosItem>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub policies: Option<Vec<Answer200ViewClientDisplayPoliciesItem>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub terms: Option<Vec<Answer200ViewClientDisplayTermsItem>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewScopesItemPermissionDescriptionsItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tag: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub text: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -161,6 +235,17 @@ pub mod get_consent {
         pub identifier: Option<String>,
         #[serde(rename = "baseUri", default, skip_serializing_if = "Option::is_none")]
         pub base_uri: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub descriptions: Option<Vec<Answer200ViewScopesItemPermissionDescriptionsItem>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewScopesItemDescriptionsItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tag: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub text: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -174,6 +259,17 @@ pub mod get_consent {
         pub releases_did: Option<bool>,
         #[serde(rename = "signsIn", default, skip_serializing_if = "Option::is_none")]
         pub signs_in: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub descriptions: Option<Vec<Answer200ViewScopesItemDescriptionsItem>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewAuthorizationDetailsItemDescriptionsItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tag: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub text: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -192,6 +288,8 @@ pub mod get_consent {
         pub type_: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub description: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub descriptions: Option<Vec<Answer200ViewAuthorizationDetailsItemDescriptionsItem>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub resource: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -319,6 +417,18 @@ pub mod answer_consent {
         pub action: BodyAction,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "redirect")]
@@ -355,11 +465,36 @@ pub mod answer_consent {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -383,6 +518,10 @@ pub mod answer_consent {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -556,6 +695,18 @@ pub mod get_sign_out {
         pub verifies_credentials: Option<bool>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200 {
@@ -571,6 +722,10 @@ pub mod get_sign_out {
         pub view: Option<Answer200View>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -610,6 +765,18 @@ pub mod sign_out {
         pub username: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub account: Option<String>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -670,6 +837,16 @@ pub mod sign_out {
         Selected,
     }
 
+    /// Where `message` is a catalog sentence (#2006): its key and parameters, which
+    /// the page draws in its language.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewTerminatedItemSaid {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200ViewTerminatedItem {
@@ -679,6 +856,20 @@ pub mod sign_out {
         pub label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub message: Option<String>,
+        /// Where `message` is a catalog sentence (#2006): its key and parameters,
+        /// which the page draws in its language.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub said: Option<Answer200ViewTerminatedItemSaid>,
+    }
+
+    /// Where `message` is a catalog sentence (#2006): its key and parameters, which
+    /// the page draws in its language.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewSkippedItemSaid {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -690,6 +881,10 @@ pub mod sign_out {
         pub label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub message: Option<String>,
+        /// Where `message` is a catalog sentence (#2006): its key and parameters,
+        /// which the page draws in its language.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub said: Option<Answer200ViewSkippedItemSaid>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -720,9 +915,7 @@ pub mod sign_out {
     pub struct Answer200View {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub state: Option<Answer200ViewState>,
-        /// With `state` reauthenticate: where to sign in again before ending
-        /// another session, a path on this service that comes back to the sign-out
-        /// page.
+        /// Not sent. A sign-out never asks the person to sign in again.
         #[serde(rename = "signIn", default, skip_serializing_if = "Option::is_none")]
         pub sign_in: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -754,6 +947,10 @@ pub mod sign_out {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -839,6 +1036,18 @@ pub mod get_sign_out_accounts {
         pub naming: Option<Answer200ViewNaming>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200 {
@@ -854,6 +1063,10 @@ pub mod get_sign_out_accounts {
         pub view: Option<Answer200View>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -871,6 +1084,18 @@ pub mod choose_sign_out_account {
     #[serde(deny_unknown_fields)]
     pub struct Body {
         pub account: String,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -931,6 +1156,16 @@ pub mod choose_sign_out_account {
         Selected,
     }
 
+    /// Where `message` is a catalog sentence (#2006): its key and parameters, which
+    /// the page draws in its language.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewTerminatedItemSaid {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200ViewTerminatedItem {
@@ -940,6 +1175,20 @@ pub mod choose_sign_out_account {
         pub label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub message: Option<String>,
+        /// Where `message` is a catalog sentence (#2006): its key and parameters,
+        /// which the page draws in its language.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub said: Option<Answer200ViewTerminatedItemSaid>,
+    }
+
+    /// Where `message` is a catalog sentence (#2006): its key and parameters, which
+    /// the page draws in its language.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewSkippedItemSaid {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -951,6 +1200,10 @@ pub mod choose_sign_out_account {
         pub label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub message: Option<String>,
+        /// Where `message` is a catalog sentence (#2006): its key and parameters,
+        /// which the page draws in its language.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub said: Option<Answer200ViewSkippedItemSaid>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -981,9 +1234,7 @@ pub mod choose_sign_out_account {
     pub struct Answer200View {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub state: Option<Answer200ViewState>,
-        /// With `state` reauthenticate: where to sign in again before ending
-        /// another session, a path on this service that comes back to the sign-out
-        /// page.
+        /// Not sent. A sign-out never asks the person to sign in again.
         #[serde(rename = "signIn", default, skip_serializing_if = "Option::is_none")]
         pub sign_in: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1015,6 +1266,10 @@ pub mod choose_sign_out_account {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1064,6 +1319,10 @@ pub mod get_step {
         EmailLinkOpen,
         #[serde(rename = "post-login")]
         PostLogin,
+        #[serde(rename = "roles")]
+        Roles,
+        #[serde(rename = "terms")]
+        Terms,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1110,6 +1369,42 @@ pub mod get_step {
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewClientDisplayNamesItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tag: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub text: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewClientDisplayLogosItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tag: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub uri: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewClientDisplayPoliciesItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tag: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub uri: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewClientDisplayTermsItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tag: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub uri: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
     pub struct Answer200ViewClientDisplay {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub name: Option<String>,
@@ -1121,6 +1416,14 @@ pub mod get_step {
         pub policy: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub tos: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub names: Option<Vec<Answer200ViewClientDisplayNamesItem>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub logos: Option<Vec<Answer200ViewClientDisplayLogosItem>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub policies: Option<Vec<Answer200ViewClientDisplayPoliciesItem>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub terms: Option<Vec<Answer200ViewClientDisplayTermsItem>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1130,6 +1433,10 @@ pub mod get_step {
         pub digits: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub period: Option<f64>,
+        /// An HOTP token is held, so the page offers the two-code resynchronisation
+        /// (RFC 4226 section 7.4).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub hotp: Option<bool>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -1183,6 +1490,29 @@ pub mod get_step {
         pub id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub name: Option<String>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewWebauthnProblemRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewWebauthnProblemRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200ViewWebauthnProblemRefusalMessagesItem>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1260,6 +1590,8 @@ pub mod get_step {
         pub chosen: Option<Answer200ViewWebauthnChosen>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub problem: Option<String>,
+        #[serde(rename = "problemRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub problem_refusal: Option<Option<Answer200ViewWebauthnProblemRefusal>>,
         #[serde(rename = "postQuantumRefused", default, skip_serializing_if = "Option::is_none")]
         pub post_quantum_refused: Option<Answer200ViewWebauthnPostQuantumRefused>,
         #[serde(rename = "hardwareRefused", default, skip_serializing_if = "Option::is_none")]
@@ -1343,6 +1675,86 @@ pub mod get_step {
         pub totp: Option<Answer200ViewSetupTotp>,
     }
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200ViewPostLoginMailOffersItem {
+        #[serde(rename = "openpgp")]
+        Openpgp,
+        #[serde(rename = "smime")]
+        Smime,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPostLoginMailCurrent {
+        pub kind: String,
+        pub algorithm: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPostLoginMailChallenge {
+        pub text: String,
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+
+    /// The mail-encryption activity's step (#2009): what it offers (`openpgp`,
+    /// `smime`), what the person's mail is encrypted to now, the OpenPGP challenge
+    /// it issued (null until asked), and how many days a replaced classical OpenPGP
+    /// key is kept.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPostLoginMail {
+        pub offers: Vec<Answer200ViewPostLoginMailOffersItem>,
+        pub current: Answer200ViewPostLoginMailCurrent,
+        pub challenge: Option<Answer200ViewPostLoginMailChallenge>,
+        #[serde(rename = "keepClassicalDays")]
+        pub keep_classical_days: f64,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200ViewPostLoginPivSlotsItemReason {
+        #[serde(rename = "classical-issuer")]
+        ClassicalIssuer,
+        #[serde(rename = "expiring")]
+        Expiring,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPostLoginPivSlotsItem {
+        pub slot: String,
+        pub profile: String,
+        #[serde(rename = "serialHex")]
+        pub serial_hex: String,
+        #[serde(rename = "notAfter")]
+        pub not_after: String,
+        pub reason: Answer200ViewPostLoginPivSlotsItemReason,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPostLoginPivIssuedItem {
+        pub slot: String,
+        pub profile: String,
+        #[serde(rename = "serialHex")]
+        pub serial_hex: String,
+        #[serde(rename = "certificatePem")]
+        pub certificate_pem: String,
+        #[serde(rename = "chainPem")]
+        pub chain_pem: Vec<String>,
+        pub command: String,
+    }
+
+    /// The PIV re-issue's step (#2009): each due slot with its certificate and why,
+    /// and what the step has issued, with the command that writes it to the card.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPostLoginPiv {
+        pub slots: Vec<Answer200ViewPostLoginPivSlotsItem>,
+        pub issued: Vec<Answer200ViewPostLoginPivIssuedItem>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200ViewPostLogin {
@@ -1364,6 +1776,68 @@ pub mod get_step {
         pub snooze_days: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub deadline: Option<String>,
+        /// The mail-encryption activity's step (#2009): what it offers (`openpgp`,
+        /// `smime`), what the person's mail is encrypted to now, the OpenPGP
+        /// challenge it issued (null until asked), and how many days a replaced
+        /// classical OpenPGP key is kept.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub mail: Option<Answer200ViewPostLoginMail>,
+        /// The PIV re-issue's step (#2009): each due slot with its certificate and
+        /// why, and what the step has issued, with the command that writes it to
+        /// the card.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub piv: Option<Answer200ViewPostLoginPiv>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewRolesOfferedItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub description: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub required: Option<bool>,
+        #[serde(rename = "exclusiveGroup", default, skip_serializing_if = "Option::is_none")]
+        pub exclusive_group: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewRoles {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub required: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub offered: Option<Vec<Answer200ViewRolesOfferedItem>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewTermsTerms {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub version: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub url: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewTermsPrivacy {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub version: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub url: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewTerms {
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub terms: Option<Option<Answer200ViewTermsTerms>>,
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub privacy: Option<Option<Answer200ViewTermsPrivacy>>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -1403,6 +1877,52 @@ pub mod get_step {
         pub backup: Option<bool>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200ViewRefusalMessagesItem>>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200ViewTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200View {
@@ -1431,6 +1951,10 @@ pub mod get_step {
         #[serde(rename = "postLogin", default, skip_serializing_if = "Option::is_none")]
         pub post_login: Option<Answer200ViewPostLogin>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub roles: Option<Answer200ViewRoles>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub terms: Option<Answer200ViewTerms>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         pub state: Option<Answer200ViewState>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub kind: Option<Answer200ViewKind>,
@@ -1450,6 +1974,22 @@ pub mod get_step {
         pub title: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub sentence: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub refusal: Option<Option<Answer200ViewRefusal>>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200ViewTitleRefusal>>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1467,6 +2007,10 @@ pub mod get_step {
         pub view: Option<Answer200View>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1485,6 +2029,18 @@ pub mod spend_recovery_code {
     pub struct Body {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub code: Option<String>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -1523,11 +2079,36 @@ pub mod spend_recovery_code {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1551,6 +2132,10 @@ pub mod spend_recovery_code {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1587,6 +2172,18 @@ pub mod spend_emailed_link {
         pub t: Option<String>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "redirect")]
@@ -1623,11 +2220,36 @@ pub mod spend_emailed_link {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1651,6 +2273,10 @@ pub mod spend_emailed_link {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1687,6 +2313,18 @@ pub mod check_emailed_code {
         pub code: Option<String>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "redirect")]
@@ -1723,11 +2361,36 @@ pub mod check_emailed_code {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1751,6 +2414,10 @@ pub mod check_emailed_code {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1794,6 +2461,18 @@ pub mod send_emailed_factor {
         pub kind: BodyKind,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "redirect")]
@@ -1830,11 +2509,36 @@ pub mod send_emailed_factor {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1858,6 +2562,10 @@ pub mod send_emailed_factor {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1894,6 +2602,18 @@ pub mod check_factor_password {
         pub password: Option<String>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "redirect")]
@@ -1930,11 +2650,36 @@ pub mod check_factor_password {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1958,6 +2703,351 @@ pub mod check_factor_password {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub error: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub error_description: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub next: Option<Answer200Next>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub location: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub step: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub form: Option<Answer200Form>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub notice: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub end: Option<Answer200End>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub passkey: Option<Answer200Passkey>,
+    }
+}
+
+/// Moves the person's mail encryption to a post-quantum key, as a post-login
+/// activity asks
+pub mod answer_post_login_mail {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/authn-api/mfa/{id}/post-login/mail";
+    pub const OPERATION_ID: &str = "answerPostLoginMail";
+
+    /// What the person does: ask for the OpenPGP challenge, register an OpenPGP
+    /// key, or upload an S/MIME certificate.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyAct {
+        #[serde(rename = "openpgp-challenge")]
+        OpenpgpChallenge,
+        #[serde(rename = "openpgp-register")]
+        OpenpgpRegister,
+        #[serde(rename = "smime-register")]
+        SmimeRegister,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// What the person does: ask for the OpenPGP challenge, register an OpenPGP
+        /// key, or upload an S/MIME certificate.
+        pub act: BodyAct,
+        /// `openpgp-register`: the public key, ASCII-armored.
+        #[serde(rename = "publicKey", default, skip_serializing_if = "Option::is_none")]
+        pub public_key: Option<String>,
+        /// `openpgp-register`: the challenge as `gpg --clearsign` signed it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub signed: Option<String>,
+        /// `smime-register`: the ML-KEM certificate, PEM or base64 DER.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub certificate: Option<String>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200Next {
+        #[serde(rename = "redirect")]
+        Redirect,
+        #[serde(rename = "mfa")]
+        Mfa,
+        #[serde(rename = "password-change")]
+        PasswordChange,
+        #[serde(rename = "home-cell")]
+        HomeCell,
+        #[serde(rename = "stay")]
+        Stay,
+        #[serde(rename = "refused")]
+        Refused,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200FormMethod {
+        #[serde(rename = "GET")]
+        Get,
+        #[serde(rename = "POST")]
+        Post,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Form {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub method: Option<Answer200FormMethod>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub action: Option<String>,
+        /// A request's own parameters, by name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub fields: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200End {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Passkey {
+        #[serde(rename = "unknownCredential", default, skip_serializing_if = "Option::is_none")]
+        pub unknown_credential: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub autofill: Option<bool>,
+    }
+
+    /// What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the
+    /// second-factor step `step`, whose page is `location`. `password-change`: the
+    /// forced change, at `location`. `home-cell`: send `form` as it is. `stay`:
+    /// draw the page again. `refused`: `errors` says why, in English; with
+    /// `location` the sign-in screen says it, and with `end` the page ends.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub ok: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub error: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub error_description: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub next: Option<Answer200Next>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub location: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub step: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub form: Option<Answer200Form>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub notice: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub end: Option<Answer200End>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub passkey: Option<Answer200Passkey>,
+    }
+}
+
+/// Enrols new PIV slot certificates, as a post-login activity asks
+pub mod answer_post_login_piv {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/authn-api/mfa/{id}/post-login/piv";
+    pub const OPERATION_ID: &str = "answerPostLoginPiv";
+
+    /// What the person does: enrol one slot's certificate, or go on once every slot
+    /// has one.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyAct {
+        #[serde(rename = "piv-enrol")]
+        PivEnrol,
+        #[serde(rename = "piv-continue")]
+        PivContinue,
+    }
+
+    /// `piv-enrol`: the slot, 9a, 9c, 9d or 9e.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodySlot {
+        #[serde(rename = "9a")]
+        V9a,
+        #[serde(rename = "9c")]
+        V9c,
+        #[serde(rename = "9d")]
+        V9d,
+        #[serde(rename = "9e")]
+        V9e,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// What the person does: enrol one slot's certificate, or go on once every
+        /// slot has one.
+        pub act: BodyAct,
+        /// `piv-enrol`: the slot, 9a, 9c, 9d or 9e.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub slot: Option<BodySlot>,
+        /// `piv-enrol`: the certificate request the card signed, PEM.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub csr: Option<String>,
+        /// `piv-enrol`: the slot's attestation certificate, PEM.
+        #[serde(rename = "slotPem", default, skip_serializing_if = "Option::is_none")]
+        pub slot_pem: Option<String>,
+        /// `piv-enrol`: the f9 attestation certificate, PEM.
+        #[serde(rename = "attestationPem", default, skip_serializing_if = "Option::is_none")]
+        pub attestation_pem: Option<String>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200Next {
+        #[serde(rename = "redirect")]
+        Redirect,
+        #[serde(rename = "mfa")]
+        Mfa,
+        #[serde(rename = "password-change")]
+        PasswordChange,
+        #[serde(rename = "home-cell")]
+        HomeCell,
+        #[serde(rename = "stay")]
+        Stay,
+        #[serde(rename = "refused")]
+        Refused,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200FormMethod {
+        #[serde(rename = "GET")]
+        Get,
+        #[serde(rename = "POST")]
+        Post,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Form {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub method: Option<Answer200FormMethod>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub action: Option<String>,
+        /// A request's own parameters, by name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub fields: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200End {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Passkey {
+        #[serde(rename = "unknownCredential", default, skip_serializing_if = "Option::is_none")]
+        pub unknown_credential: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub autofill: Option<bool>,
+    }
+
+    /// What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the
+    /// second-factor step `step`, whose page is `location`. `password-change`: the
+    /// forced change, at `location`. `home-cell`: send `form` as it is. `stay`:
+    /// draw the page again. `refused`: `errors` says why, in English; with
+    /// `location` the sign-in screen says it, and with `end` the page ends.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub ok: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1992,6 +3082,18 @@ pub mod register_post_login_passkey {
     pub struct Body {
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "redirect")]
@@ -2028,11 +3130,36 @@ pub mod register_post_login_passkey {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2056,6 +3183,10 @@ pub mod register_post_login_passkey {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2090,6 +3221,18 @@ pub mod skip_post_login_activity {
     pub struct Body {
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "redirect")]
@@ -2126,11 +3269,36 @@ pub mod skip_post_login_activity {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2154,6 +3322,151 @@ pub mod skip_post_login_activity {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub error: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub error_description: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub next: Option<Answer200Next>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub location: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub step: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub form: Option<Answer200Form>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub notice: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub end: Option<Answer200End>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub passkey: Option<Answer200Passkey>,
+    }
+}
+
+/// Chooses the dynamic roles to use for this sign-in
+pub mod choose_roles {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/authn-api/mfa/{id}/roles";
+    pub const OPERATION_ID: &str = "chooseRoles";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub roles: Option<Vec<String>>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200Next {
+        #[serde(rename = "redirect")]
+        Redirect,
+        #[serde(rename = "mfa")]
+        Mfa,
+        #[serde(rename = "password-change")]
+        PasswordChange,
+        #[serde(rename = "home-cell")]
+        HomeCell,
+        #[serde(rename = "stay")]
+        Stay,
+        #[serde(rename = "refused")]
+        Refused,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200FormMethod {
+        #[serde(rename = "GET")]
+        Get,
+        #[serde(rename = "POST")]
+        Post,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Form {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub method: Option<Answer200FormMethod>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub action: Option<String>,
+        /// A request's own parameters, by name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub fields: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200End {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Passkey {
+        #[serde(rename = "unknownCredential", default, skip_serializing_if = "Option::is_none")]
+        pub unknown_credential: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub autofill: Option<bool>,
+    }
+
+    /// What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the
+    /// second-factor step `step`, whose page is `location`. `password-change`: the
+    /// forced change, at `location`. `home-cell`: send `form` as it is. `stay`:
+    /// draw the page again. `refused`: `errors` says why, in English; with
+    /// `location` the sign-in screen says it, and with `end` the page ends.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub ok: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2190,6 +3503,18 @@ pub mod confirm_app_enrolment {
         pub code: Option<String>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "redirect")]
@@ -2226,11 +3551,36 @@ pub mod confirm_app_enrolment {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2254,6 +3604,10 @@ pub mod confirm_app_enrolment {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2288,6 +3642,18 @@ pub mod begin_app_enrolment {
     pub struct Body {
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "redirect")]
@@ -2324,11 +3690,36 @@ pub mod begin_app_enrolment {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2352,6 +3743,10 @@ pub mod begin_app_enrolment {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2386,6 +3781,18 @@ pub mod begin_key_enrolment {
     pub struct Body {
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "redirect")]
@@ -2422,11 +3829,36 @@ pub mod begin_key_enrolment {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2450,6 +3882,10 @@ pub mod begin_key_enrolment {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2484,6 +3920,18 @@ pub mod ignore_offer {
     pub struct Body {
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "redirect")]
@@ -2520,11 +3968,36 @@ pub mod ignore_offer {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2548,6 +4021,10 @@ pub mod ignore_offer {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2582,6 +4059,18 @@ pub mod start_over {
     pub struct Body {
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "redirect")]
@@ -2618,11 +4107,36 @@ pub mod start_over {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2646,6 +4160,151 @@ pub mod start_over {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub error: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub error_description: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub next: Option<Answer200Next>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub location: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub step: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub form: Option<Answer200Form>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub notice: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub end: Option<Answer200End>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub passkey: Option<Answer200Passkey>,
+    }
+}
+
+/// Accepts or declines new terms after signing in
+pub mod answer_terms {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/authn-api/mfa/{id}/terms";
+    pub const OPERATION_ID: &str = "answerTerms";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// Whether the person accepts the versions the step showed.
+        pub accept: bool,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200Next {
+        #[serde(rename = "redirect")]
+        Redirect,
+        #[serde(rename = "mfa")]
+        Mfa,
+        #[serde(rename = "password-change")]
+        PasswordChange,
+        #[serde(rename = "home-cell")]
+        HomeCell,
+        #[serde(rename = "stay")]
+        Stay,
+        #[serde(rename = "refused")]
+        Refused,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200FormMethod {
+        #[serde(rename = "GET")]
+        Get,
+        #[serde(rename = "POST")]
+        Post,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Form {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub method: Option<Answer200FormMethod>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub action: Option<String>,
+        /// A request's own parameters, by name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub fields: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200End {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Passkey {
+        #[serde(rename = "unknownCredential", default, skip_serializing_if = "Option::is_none")]
+        pub unknown_credential: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub autofill: Option<bool>,
+    }
+
+    /// What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the
+    /// second-factor step `step`, whose page is `location`. `password-change`: the
+    /// forced change, at `location`. `home-cell`: send `form` as it is. `stay`:
+    /// draw the page again. `refused`: `errors` says why, in English; with
+    /// `location` the sign-in screen says it, and with `end` the page ends.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub ok: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2680,6 +4339,22 @@ pub mod check_code {
     pub struct Body {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub code: Option<String>,
+        /// The code the HOTP token showed next. With it, `code` and `code2`
+        /// resynchronise the token (RFC 4226 section 7.4) and finish the step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub code2: Option<String>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -2718,11 +4393,36 @@ pub mod check_code {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2746,6 +4446,10 @@ pub mod check_code {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2782,6 +4486,18 @@ pub mod finish_passkey_step {
         pub credential: Option<String>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "redirect")]
@@ -2818,11 +4534,36 @@ pub mod finish_passkey_step {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2846,6 +4587,10 @@ pub mod finish_passkey_step {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2877,10 +4622,12 @@ pub mod passkey_step_options {
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum BodyLaneV1 {
-        #[serde(rename = "classical")]
-        Classical,
+        #[serde(rename = "primary")]
+        Primary,
         #[serde(rename = "pqc")]
         Pqc,
+        #[serde(rename = "classical")]
+        Classical,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2895,10 +4642,25 @@ pub mod passkey_step_options {
     pub struct Body {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub key: Option<String>,
+        /// The lane (#643): `primary` (the person's own user handle) or `pqc` (the
+        /// second handle). `classical` is the deprecated name of `primary` (#2444):
+        /// still accepted, read as `primary`, and never answered.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub lane: Option<BodyLane>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub algorithms: Option<String>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -2944,6 +4706,15 @@ pub mod passkey_step_options {
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
+    pub struct Answer200OptionsCredProtect {
+        #[serde(rename = "credentialProtectionPolicy", default, skip_serializing_if = "Option::is_none")]
+        pub credential_protection_policy: Option<String>,
+        #[serde(rename = "enforceCredentialProtectionPolicy", default, skip_serializing_if = "Option::is_none")]
+        pub enforce_credential_protection_policy: Option<bool>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
     pub struct Answer200Options {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub rp: Option<Answer200OptionsRp>,
@@ -2959,12 +4730,18 @@ pub mod passkey_step_options {
         pub cred_props: Option<bool>,
         #[serde(rename = "minPinLength", default, skip_serializing_if = "Option::is_none")]
         pub min_pin_length: Option<bool>,
+        #[serde(rename = "credProtect", default, skip_serializing_if = "Option::is_none")]
+        pub cred_protect: Option<Answer200OptionsCredProtect>,
+        #[serde(rename = "appidExclude", default, skip_serializing_if = "Option::is_none")]
+        pub appid_exclude: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub hints: Option<Vec<String>>,
         #[serde(rename = "rpId", default, skip_serializing_if = "Option::is_none")]
         pub rp_id: Option<String>,
         #[serde(rename = "userVerification", default, skip_serializing_if = "Option::is_none")]
         pub user_verification: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub appid: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2987,6 +4764,10 @@ pub mod passkey_step_options {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3082,6 +4863,29 @@ pub mod get_password_change {
         pub populated: Option<bool>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewNoticeRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewNoticeRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200ViewNoticeRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200View {
@@ -3091,6 +4895,8 @@ pub mod get_password_change {
         pub username: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub notice: Option<String>,
+        #[serde(rename = "noticeRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub notice_refusal: Option<Option<Answer200ViewNoticeRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3122,6 +4928,18 @@ pub mod change_password {
         pub new_password: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub confirm_password: Option<String>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -3160,11 +4978,36 @@ pub mod change_password {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3188,6 +5031,10 @@ pub mod change_password {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3222,6 +5069,18 @@ pub mod start_over_from_password_change {
     pub struct Body {
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "redirect")]
@@ -3258,11 +5117,36 @@ pub mod start_over_from_password_change {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3286,6 +5170,10 @@ pub mod start_over_from_password_change {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3309,6 +5197,67 @@ pub mod start_over_from_password_change {
     }
 }
 
+/// The sign-in shell when no pending sign-in is named
+pub mod get_no_step {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/authn-api/pending";
+    pub const OPERATION_ID: &str = "getNoStep";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewCertificate {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub name: Option<String>,
+        #[serde(rename = "mfaNote", default, skip_serializing_if = "Option::is_none")]
+        pub mfa_note: Option<bool>,
+        /// Where `certSignIn.handoff` is on and no certificate has arrived yet
+        /// (#2012): the link to the listener that asks for a smart card or
+        /// certificate, `/authn/certificate/continue?h=…`, with `name` empty.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub handoff: Option<String>,
+        /// Where the certificate listener is another host (#1342): the POST action
+        /// on that host. The proof is the body, not the URL.
+        #[serde(rename = "handoffAction", default, skip_serializing_if = "Option::is_none")]
+        pub handoff_action: Option<String>,
+        /// The cross-host handoff proof, posted to `handoffAction` (#1342). Absent
+        /// on the same-host link.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub proof: Option<String>,
+        /// Where the sign-in shell has no pending id and `certSignIn.handoff` is on
+        /// (#1342): the direct name's `POST /tls/sign-in`. The navigation token is
+        /// not a member of this object.
+        #[serde(rename = "signInAction", default, skip_serializing_if = "Option::is_none")]
+        pub sign_in_action: Option<String>,
+        /// What that listener refused last, in English, or empty (#2012).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub refused: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200View {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub screen: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub certificate: Option<Answer200ViewCertificate>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub ok: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub csrf: Option<String>,
+        #[serde(rename = "navigationToken", default, skip_serializing_if = "Option::is_none")]
+        pub navigation_token: Option<String>,
+        #[serde(rename = "signInAction", default, skip_serializing_if = "Option::is_none")]
+        pub sign_in_action: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub view: Option<Answer200View>,
+    }
+}
+
 /// What the sign-in screen offers for a pending sign-in
 pub mod get_screen {
     pub const METHOD: &str = "GET";
@@ -3322,6 +5271,29 @@ pub mod get_screen {
         pub value: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub populated: Option<bool>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200ViewRefusalMessagesItem>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3359,6 +5331,42 @@ pub mod get_screen {
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewClientDisplayNamesItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tag: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub text: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewClientDisplayLogosItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tag: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub uri: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewClientDisplayPoliciesItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tag: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub uri: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewClientDisplayTermsItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tag: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub uri: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
     pub struct Answer200ViewClientDisplay {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub name: Option<String>,
@@ -3370,6 +5378,14 @@ pub mod get_screen {
         pub policy: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub tos: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub names: Option<Vec<Answer200ViewClientDisplayNamesItem>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub logos: Option<Vec<Answer200ViewClientDisplayLogosItem>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub policies: Option<Vec<Answer200ViewClientDisplayPoliciesItem>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub terms: Option<Vec<Answer200ViewClientDisplayTermsItem>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3379,6 +5395,27 @@ pub mod get_screen {
         pub name: Option<String>,
         #[serde(rename = "mfaNote", default, skip_serializing_if = "Option::is_none")]
         pub mfa_note: Option<bool>,
+        /// Where `certSignIn.handoff` is on and no certificate has arrived yet
+        /// (#2012): the link to the listener that asks for a smart card or
+        /// certificate, `/authn/certificate/continue?h=…`, with `name` empty.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub handoff: Option<String>,
+        /// Where the certificate listener is another host (#1342): the POST action
+        /// on that host. The proof is the body, not the URL.
+        #[serde(rename = "handoffAction", default, skip_serializing_if = "Option::is_none")]
+        pub handoff_action: Option<String>,
+        /// The cross-host handoff proof, posted to `handoffAction` (#1342). Absent
+        /// on the same-host link.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub proof: Option<String>,
+        /// Where the sign-in shell has no pending id and `certSignIn.handoff` is on
+        /// (#1342): the direct name's `POST /tls/sign-in`. The navigation token is
+        /// not a member of this object.
+        #[serde(rename = "signInAction", default, skip_serializing_if = "Option::is_none")]
+        pub sign_in_action: Option<String>,
+        /// What that listener refused last, in English, or empty (#2012).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub refused: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3490,6 +5527,8 @@ pub mod get_screen {
         pub application: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub refusal: Option<Option<Answer200ViewRefusal>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub locked: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3504,6 +5543,8 @@ pub mod get_screen {
         pub demands: Option<Answer200ViewDemands>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub remember: Option<bool>,
+        #[serde(rename = "chooseRoles", default, skip_serializing_if = "Option::is_none")]
+        pub choose_roles: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub anonymous: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3666,6 +5707,18 @@ pub mod use_another_account {
     pub struct Body {
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "redirect")]
@@ -3702,11 +5755,36 @@ pub mod use_another_account {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3730,6 +5808,10 @@ pub mod use_another_account {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3765,6 +5847,18 @@ pub mod forget_account {
         pub account: String,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "redirect")]
@@ -3801,11 +5895,36 @@ pub mod forget_account {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3829,6 +5948,10 @@ pub mod forget_account {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3864,6 +5987,18 @@ pub mod select_account {
         pub account: String,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "redirect")]
@@ -3900,11 +6035,36 @@ pub mod select_account {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3928,6 +6088,10 @@ pub mod select_account {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3984,13 +6148,54 @@ pub mod continue_anonymously {
         String(String),
     }
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyChooseRolesV1 {
+        #[serde(rename = "0")]
+        V0,
+        #[serde(rename = "1")]
+        V1,
+        #[serde(rename = "true")]
+        True,
+        #[serde(rename = "false")]
+        False,
+        #[serde(rename = "on")]
+        On,
+        #[serde(rename = "off")]
+        Off,
+        #[serde(rename = "yes")]
+        Yes,
+        #[serde(rename = "no")]
+        No,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(untagged)]
+    pub enum BodyChooseRoles {
+        V1(BodyChooseRolesV1),
+        String(String),
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub remember_browser: Option<BodyRememberBrowser>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub choose_roles: Option<BodyChooseRoles>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         pub device_fp: Option<String>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -4029,11 +6234,36 @@ pub mod continue_anonymously {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -4057,6 +6287,10 @@ pub mod continue_anonymously {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4091,6 +6325,18 @@ pub mod cancel_sign_in {
     pub struct Body {
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "redirect")]
@@ -4127,11 +6373,36 @@ pub mod cancel_sign_in {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -4155,6 +6426,10 @@ pub mod cancel_sign_in {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4211,13 +6486,54 @@ pub mod continue_with_certificate {
         String(String),
     }
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyChooseRolesV1 {
+        #[serde(rename = "0")]
+        V0,
+        #[serde(rename = "1")]
+        V1,
+        #[serde(rename = "true")]
+        True,
+        #[serde(rename = "false")]
+        False,
+        #[serde(rename = "on")]
+        On,
+        #[serde(rename = "off")]
+        Off,
+        #[serde(rename = "yes")]
+        Yes,
+        #[serde(rename = "no")]
+        No,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(untagged)]
+    pub enum BodyChooseRoles {
+        V1(BodyChooseRolesV1),
+        String(String),
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub remember_browser: Option<BodyRememberBrowser>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub choose_roles: Option<BodyChooseRoles>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         pub device_fp: Option<String>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -4256,11 +6572,36 @@ pub mod continue_with_certificate {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -4284,6 +6625,10 @@ pub mod continue_with_certificate {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4348,6 +6693,33 @@ pub mod sign_in_by_email {
         String(String),
     }
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyChooseRolesV1 {
+        #[serde(rename = "0")]
+        V0,
+        #[serde(rename = "1")]
+        V1,
+        #[serde(rename = "true")]
+        True,
+        #[serde(rename = "false")]
+        False,
+        #[serde(rename = "on")]
+        On,
+        #[serde(rename = "off")]
+        Off,
+        #[serde(rename = "yes")]
+        Yes,
+        #[serde(rename = "no")]
+        No,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(untagged)]
+    pub enum BodyChooseRoles {
+        V1(BodyChooseRolesV1),
+        String(String),
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
@@ -4357,7 +6729,21 @@ pub mod sign_in_by_email {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub remember_browser: Option<BodyRememberBrowser>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub choose_roles: Option<BodyChooseRoles>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         pub device_fp: Option<String>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -4396,11 +6782,36 @@ pub mod sign_in_by_email {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -4424,6 +6835,10 @@ pub mod sign_in_by_email {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4562,6 +6977,33 @@ pub mod sign_in_with_passkey {
         String(String),
     }
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyChooseRolesV1 {
+        #[serde(rename = "0")]
+        V0,
+        #[serde(rename = "1")]
+        V1,
+        #[serde(rename = "true")]
+        True,
+        #[serde(rename = "false")]
+        False,
+        #[serde(rename = "on")]
+        On,
+        #[serde(rename = "off")]
+        Off,
+        #[serde(rename = "yes")]
+        Yes,
+        #[serde(rename = "no")]
+        No,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(untagged)]
+    pub enum BodyChooseRoles {
+        V1(BodyChooseRolesV1),
+        String(String),
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
@@ -4570,7 +7012,21 @@ pub mod sign_in_with_passkey {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub remember_browser: Option<BodyRememberBrowser>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub choose_roles: Option<BodyChooseRoles>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         pub device_fp: Option<String>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -4609,11 +7065,36 @@ pub mod sign_in_with_passkey {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -4637,6 +7118,10 @@ pub mod sign_in_with_passkey {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4671,6 +7156,18 @@ pub mod passkey_options {
     pub struct Body {
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200Options {
@@ -4682,6 +7179,8 @@ pub mod passkey_options {
         pub timeout: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub hints: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub appid: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -4691,6 +7190,10 @@ pub mod passkey_options {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4793,6 +7296,33 @@ pub mod sign_in_with_password {
         String(String),
     }
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyChooseRolesV1 {
+        #[serde(rename = "0")]
+        V0,
+        #[serde(rename = "1")]
+        V1,
+        #[serde(rename = "true")]
+        True,
+        #[serde(rename = "false")]
+        False,
+        #[serde(rename = "on")]
+        On,
+        #[serde(rename = "off")]
+        Off,
+        #[serde(rename = "yes")]
+        Yes,
+        #[serde(rename = "no")]
+        No,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(untagged)]
+    pub enum BodyChooseRoles {
+        V1(BodyChooseRolesV1),
+        String(String),
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
@@ -4807,7 +7337,21 @@ pub mod sign_in_with_password {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub remember_browser: Option<BodyRememberBrowser>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub choose_roles: Option<BodyChooseRoles>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         pub device_fp: Option<String>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -4846,11 +7390,36 @@ pub mod sign_in_with_password {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -4874,6 +7443,10 @@ pub mod sign_in_with_password {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4894,6 +7467,396 @@ pub mod sign_in_with_password {
         pub end: Option<Answer200End>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub passkey: Option<Answer200Passkey>,
+    }
+}
+
+/// What self-registration offers
+pub mod get_authn_register_discovery {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/authn-api/register/discovery";
+    pub const OPERATION_ID: &str = "getAuthnRegisterDiscovery";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Terms {
+        pub required: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub version: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub url: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Privacy {
+        pub required: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub version: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub url: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ProvidersItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub protocol: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub enabled: bool,
+        #[serde(rename = "nativeRegistration")]
+        pub native_registration: bool,
+        #[serde(rename = "socialRegistration")]
+        pub social_registration: bool,
+        #[serde(rename = "identityLinking")]
+        pub identity_linking: bool,
+        #[serde(rename = "emailVerificationRequired")]
+        pub email_verification_required: bool,
+        #[serde(rename = "additionalSteps")]
+        pub additional_steps: bool,
+        pub terms: Answer200Terms,
+        pub privacy: Answer200Privacy,
+        #[serde(rename = "marketingOffered")]
+        pub marketing_offered: bool,
+        #[serde(rename = "requiredAttributes")]
+        pub required_attributes: Vec<String>,
+        #[serde(rename = "allowedEmailDomains")]
+        pub allowed_email_domains: Vec<String>,
+        pub providers: Vec<Answer200ProvidersItem>,
+    }
+}
+
+/// Register with a password
+pub mod post_authn_register_native {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/authn-api/register/native";
+    pub const OPERATION_ID: &str = "postAuthnRegisterNative";
+
+    /// Ceremony fields plus the person attributes this realm accepts.
+    /// Administrative names are refused and are not stored.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    pub struct Body {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub username: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub password: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub user: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub sn: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cn: Option<String>,
+        #[serde(rename = "givenName", default, skip_serializing_if = "Option::is_none")]
+        pub given_name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub mail: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub email: Option<String>,
+        #[serde(rename = "termsVersion", default, skip_serializing_if = "Option::is_none")]
+        pub terms_version: Option<String>,
+        #[serde(rename = "privacyVersion", default, skip_serializing_if = "Option::is_none")]
+        pub privacy_version: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub marketing: Option<serde_json::Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub attributes: Option<serde_json::Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub provider: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub binding: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub token: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub subject: Option<String>,
+        #[serde(rename = "emailVerified", default, skip_serializing_if = "Option::is_none")]
+        pub email_verified: Option<bool>,
+        #[serde(rename = "email_verified", default, skip_serializing_if = "Option::is_none")]
+        pub email_verified_2: Option<bool>,
+        /// The members the schema does not name, which it allows.
+        #[serde(flatten)]
+        pub extra: serde_json::Map<String, serde_json::Value>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer201Verification {
+        #[serde(rename = "mailed")]
+        Mailed,
+        #[serde(rename = "satisfied")]
+        Satisfied,
+        #[serde(rename = "not-required")]
+        NotRequired,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer201 {
+        pub ok: bool,
+        pub status: String,
+        pub verification: Answer201Verification,
+    }
+}
+
+/// Ask for a new registration verification link
+pub mod post_authn_register_resend {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/authn-api/register/resend";
+    pub const OPERATION_ID: &str = "postAuthnRegisterResend";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub mail: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer202 {
+        pub ok: bool,
+        pub message: String,
+    }
+}
+
+/// Start registration at a provider
+pub mod post_authn_register_social_start {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/authn-api/register/social/start";
+    pub const OPERATION_ID: &str = "postAuthnRegisterSocialStart";
+
+    /// Ceremony fields plus the person attributes this realm accepts.
+    /// Administrative names are refused and are not stored.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    pub struct Body {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub username: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub password: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub user: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub sn: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cn: Option<String>,
+        #[serde(rename = "givenName", default, skip_serializing_if = "Option::is_none")]
+        pub given_name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub mail: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub email: Option<String>,
+        #[serde(rename = "termsVersion", default, skip_serializing_if = "Option::is_none")]
+        pub terms_version: Option<String>,
+        #[serde(rename = "privacyVersion", default, skip_serializing_if = "Option::is_none")]
+        pub privacy_version: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub marketing: Option<serde_json::Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub attributes: Option<serde_json::Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub provider: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub binding: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub token: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub subject: Option<String>,
+        #[serde(rename = "emailVerified", default, skip_serializing_if = "Option::is_none")]
+        pub email_verified: Option<bool>,
+        #[serde(rename = "email_verified", default, skip_serializing_if = "Option::is_none")]
+        pub email_verified_2: Option<bool>,
+        /// The members the schema does not name, which it allows.
+        #[serde(flatten)]
+        pub extra: serde_json::Map<String, serde_json::Value>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub location: String,
+        pub binding: String,
+    }
+}
+
+/// Start a native registration with an address
+pub mod post_authn_register_start {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/authn-api/register/start";
+    pub const OPERATION_ID: &str = "postAuthnRegisterStart";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub mail: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer202 {
+        pub ok: bool,
+        pub message: String,
+    }
+}
+
+/// The registration status of this ceremony
+pub mod get_authn_register_status {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/authn-api/register/status";
+    pub const OPERATION_ID: &str = "getAuthnRegisterStatus";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub status: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub csrf: Option<String>,
+    }
+}
+
+/// Creates a transaction identifier
+pub mod post_authn_transactions {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/authn-api/transactions";
+    pub const OPERATION_ID: &str = "postAuthnTransactions";
+
+    /// The kind the operation declares.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyType {
+        #[serde(rename = "api")]
+        Api,
+        #[serde(rename = "navigation")]
+        Navigation,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The protected operation the identifier is for.
+        pub operation: String,
+        /// The kind the operation declares.
+        #[serde(rename = "type")]
+        pub type_: BodyType,
+        /// Named only when that operation binds a resource.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub resource: Option<String>,
+        /// How long the identifier stays usable, in seconds. A short ask is raised
+        /// and a long ask is cut.
+        #[serde(rename = "ttlSeconds", default, skip_serializing_if = "Option::is_none")]
+        pub ttl_seconds: Option<i64>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200Type {
+        #[serde(rename = "api")]
+        Api,
+        #[serde(rename = "navigation")]
+        Navigation,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        #[serde(rename = "transactionId")]
+        pub transaction_id: String,
+        #[serde(rename = "statusHandle")]
+        pub status_handle: String,
+        #[serde(rename = "type")]
+        pub type_: Answer200Type,
+        pub operation: String,
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+}
+
+/// Redeems a transaction identifier
+pub mod post_authn_transactions_probe {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/authn-api/transactions/probe";
+    pub const OPERATION_ID: &str = "postAuthnTransactionsProbe";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+    }
+}
+
+/// Redeems a transaction identifier bound to the sign-on session
+pub mod post_authn_transactions_probe_navigation {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/authn-api/transactions/probe-navigation";
+    pub const OPERATION_ID: &str = "postAuthnTransactionsProbeNavigation";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+    }
+}
+
+/// Revokes a transaction identifier before it is used
+pub mod post_authn_transactions_revoke {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/authn-api/transactions/revoke";
+    pub const OPERATION_ID: &str = "postAuthnTransactionsRevoke";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The status handle returned when the identifier was created.
+        #[serde(rename = "statusHandle")]
+        pub status_handle: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+    }
+}
+
+/// Reads a transaction by its status handle
+pub mod post_authn_transactions_status {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/authn-api/transactions/status";
+    pub const OPERATION_ID: &str = "postAuthnTransactionsStatus";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The status handle returned when the identifier was created.
+        #[serde(rename = "statusHandle")]
+        pub status_handle: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub redemption: String,
+        pub outcome: Option<String>,
+        #[serde(rename = "type")]
+        pub type_: String,
+        pub operation: String,
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+        #[serde(rename = "redeemedAt")]
+        pub redeemed_at: Option<String>,
+        #[serde(rename = "finishedAt")]
+        pub finished_at: Option<String>,
+        #[serde(rename = "redemptionId")]
+        pub redemption_id: Option<String>,
     }
 }
 
@@ -4937,6 +7900,18 @@ pub mod get_wallet_start {
         Refused,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewHeadingMessage {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200ViewChecksItem {
@@ -4969,6 +7944,12 @@ pub mod get_wallet_start {
         pub second_factor: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub heading: Option<String>,
+        /// A refusal's sentence as a catalog message (#2006): its key in the
+        /// `refusals` catalogs and its parameters, a parameter that is words
+        /// carried the same way. The page draws it in its own language and falls
+        /// back to the English in `errors`.
+        #[serde(rename = "headingMessage", default, skip_serializing_if = "Option::is_none")]
+        pub heading_message: Option<Answer200ViewHeadingMessage>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub retry: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4981,6 +7962,18 @@ pub mod get_wallet_start {
         pub back_kind: Option<Answer200ViewBackKind>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub reissue: Option<String>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -5000,6 +7993,10 @@ pub mod get_wallet_start {
         pub next: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5030,6 +8027,18 @@ pub mod start_wallet_sign_in {
         pub login_hint: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub did_act: Option<String>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -5070,11 +8079,36 @@ pub mod start_wallet_sign_in {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -5084,6 +8118,18 @@ pub mod start_wallet_sign_in {
         pub unknown_credential: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub autofill: Option<bool>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewHeadingMessage {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -5114,6 +8160,12 @@ pub mod start_wallet_sign_in {
         pub wallet: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub heading: Option<String>,
+        /// A refusal's sentence as a catalog message (#2006): its key in the
+        /// `refusals` catalogs and its parameters, a parameter that is words
+        /// carried the same way. The page draws it in its own language and falls
+        /// back to the English in `errors`.
+        #[serde(rename = "headingMessage", default, skip_serializing_if = "Option::is_none")]
+        pub heading_message: Option<Answer200ViewHeadingMessage>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub retry: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5135,6 +8187,10 @@ pub mod start_wallet_sign_in {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5215,6 +8271,18 @@ pub mod get_wallet_wait {
         None,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewHeadingMessage {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200ViewChecksItem {
@@ -5265,6 +8333,12 @@ pub mod get_wallet_wait {
         pub back_kind: Option<Answer200ViewBackKind>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub heading: Option<String>,
+        /// A refusal's sentence as a catalog message (#2006): its key in the
+        /// `refusals` catalogs and its parameters, a parameter that is words
+        /// carried the same way. The page draws it in its own language and falls
+        /// back to the English in `errors`.
+        #[serde(rename = "headingMessage", default, skip_serializing_if = "Option::is_none")]
+        pub heading_message: Option<Answer200ViewHeadingMessage>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub retry: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5273,6 +8347,18 @@ pub mod get_wallet_wait {
         pub verdict: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub reissue: Option<String>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -5292,6 +8378,10 @@ pub mod get_wallet_wait {
         pub next: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5332,6 +8422,18 @@ pub mod answer_wallet_dc_api {
         pub response: Option<BodyResponse>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "wait")]
@@ -5370,11 +8472,36 @@ pub mod answer_wallet_dc_api {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -5384,6 +8511,18 @@ pub mod answer_wallet_dc_api {
         pub unknown_credential: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub autofill: Option<bool>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewHeadingMessage {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -5414,6 +8553,12 @@ pub mod answer_wallet_dc_api {
         pub wallet: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub heading: Option<String>,
+        /// A refusal's sentence as a catalog message (#2006): its key in the
+        /// `refusals` catalogs and its parameters, a parameter that is words
+        /// carried the same way. The page draws it in its own language and falls
+        /// back to the English in `errors`.
+        #[serde(rename = "headingMessage", default, skip_serializing_if = "Option::is_none")]
+        pub heading_message: Option<Answer200ViewHeadingMessage>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub retry: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5435,6 +8580,10 @@ pub mod answer_wallet_dc_api {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5485,6 +8634,18 @@ pub mod wallet_status {
         pub response_code: Option<String>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200MessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum Answer200Next {
         #[serde(rename = "wait")]
@@ -5523,11 +8684,36 @@ pub mod wallet_status {
         pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusalMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
+    /// The screen's refusal as an answer carries it (#2006): `errors` and their
+    /// `messages`, where the last act's refusal left a catalog message.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EndTitleRefusal {
+        pub errors: Vec<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        pub messages: Vec<Option<Answer200EndTitleRefusalMessagesItem>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200End {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        #[serde(rename = "titleRefusal", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub title_refusal: Option<Option<Answer200EndTitleRefusal>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -5537,6 +8723,18 @@ pub mod wallet_status {
         pub unknown_credential: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub autofill: Option<bool>,
+    }
+
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewHeadingMessage {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -5567,6 +8765,12 @@ pub mod wallet_status {
         pub wallet: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub heading: Option<String>,
+        /// A refusal's sentence as a catalog message (#2006): its key in the
+        /// `refusals` catalogs and its parameters, a parameter that is words
+        /// carried the same way. The page draws it in its own language and falls
+        /// back to the English in `errors`.
+        #[serde(rename = "headingMessage", default, skip_serializing_if = "Option::is_none")]
+        pub heading_message: Option<Answer200ViewHeadingMessage>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub retry: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5588,6 +8792,10 @@ pub mod wallet_status {
         pub ok: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub errors: Option<Vec<String>>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<Answer200MessagesItem>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5619,6 +8827,69 @@ pub mod wallet_status {
     }
 }
 
+/// Follow a registration verification link
+pub mod post_authn_register_verify {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/authn/register/verify";
+    pub const OPERATION_ID: &str = "postAuthnRegisterVerify";
+
+    /// Ceremony fields plus the person attributes this realm accepts.
+    /// Administrative names are refused and are not stored.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    pub struct Body {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub username: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub password: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub user: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub sn: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cn: Option<String>,
+        #[serde(rename = "givenName", default, skip_serializing_if = "Option::is_none")]
+        pub given_name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub mail: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub email: Option<String>,
+        #[serde(rename = "termsVersion", default, skip_serializing_if = "Option::is_none")]
+        pub terms_version: Option<String>,
+        #[serde(rename = "privacyVersion", default, skip_serializing_if = "Option::is_none")]
+        pub privacy_version: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub marketing: Option<serde_json::Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub attributes: Option<serde_json::Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub provider: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub binding: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub token: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub subject: Option<String>,
+        #[serde(rename = "emailVerified", default, skip_serializing_if = "Option::is_none")]
+        pub email_verified: Option<bool>,
+        #[serde(rename = "email_verified", default, skip_serializing_if = "Option::is_none")]
+        pub email_verified_2: Option<bool>,
+        /// The members the schema does not name, which it allows.
+        #[serde(flatten)]
+        pub extra: serde_json::Map<String, serde_json::Value>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub status: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub csrf: Option<String>,
+    }
+}
+
 /// Reads `value` as the JSON body of `operation_id`; `None` when the
 /// operation takes no JSON body.
 pub fn read_body(operation_id: &str, value: &serde_json::Value)
@@ -5632,13 +8903,17 @@ pub fn read_body(operation_id: &str, value: &serde_json::Value)
         "checkEmailedCode" => Some(serde_json::from_value::<check_emailed_code::Body>(value.clone()).map(|_| ())),
         "sendEmailedFactor" => Some(serde_json::from_value::<send_emailed_factor::Body>(value.clone()).map(|_| ())),
         "checkFactorPassword" => Some(serde_json::from_value::<check_factor_password::Body>(value.clone()).map(|_| ())),
+        "answerPostLoginMail" => Some(serde_json::from_value::<answer_post_login_mail::Body>(value.clone()).map(|_| ())),
+        "answerPostLoginPiv" => Some(serde_json::from_value::<answer_post_login_piv::Body>(value.clone()).map(|_| ())),
         "registerPostLoginPasskey" => Some(serde_json::from_value::<register_post_login_passkey::Body>(value.clone()).map(|_| ())),
         "skipPostLoginActivity" => Some(serde_json::from_value::<skip_post_login_activity::Body>(value.clone()).map(|_| ())),
+        "chooseRoles" => Some(serde_json::from_value::<choose_roles::Body>(value.clone()).map(|_| ())),
         "confirmAppEnrolment" => Some(serde_json::from_value::<confirm_app_enrolment::Body>(value.clone()).map(|_| ())),
         "beginAppEnrolment" => Some(serde_json::from_value::<begin_app_enrolment::Body>(value.clone()).map(|_| ())),
         "beginKeyEnrolment" => Some(serde_json::from_value::<begin_key_enrolment::Body>(value.clone()).map(|_| ())),
         "ignoreOffer" => Some(serde_json::from_value::<ignore_offer::Body>(value.clone()).map(|_| ())),
         "startOver" => Some(serde_json::from_value::<start_over::Body>(value.clone()).map(|_| ())),
+        "answerTerms" => Some(serde_json::from_value::<answer_terms::Body>(value.clone()).map(|_| ())),
         "checkCode" => Some(serde_json::from_value::<check_code::Body>(value.clone()).map(|_| ())),
         "finishPasskeyStep" => Some(serde_json::from_value::<finish_passkey_step::Body>(value.clone()).map(|_| ())),
         "passkeyStepOptions" => Some(serde_json::from_value::<passkey_step_options::Body>(value.clone()).map(|_| ())),
@@ -5654,9 +8929,17 @@ pub fn read_body(operation_id: &str, value: &serde_json::Value)
         "signInWithPasskey" => Some(serde_json::from_value::<sign_in_with_passkey::Body>(value.clone()).map(|_| ())),
         "passkeyOptions" => Some(serde_json::from_value::<passkey_options::Body>(value.clone()).map(|_| ())),
         "signInWithPassword" => Some(serde_json::from_value::<sign_in_with_password::Body>(value.clone()).map(|_| ())),
+        "postAuthnRegisterNative" => Some(serde_json::from_value::<post_authn_register_native::Body>(value.clone()).map(|_| ())),
+        "postAuthnRegisterResend" => Some(serde_json::from_value::<post_authn_register_resend::Body>(value.clone()).map(|_| ())),
+        "postAuthnRegisterSocialStart" => Some(serde_json::from_value::<post_authn_register_social_start::Body>(value.clone()).map(|_| ())),
+        "postAuthnRegisterStart" => Some(serde_json::from_value::<post_authn_register_start::Body>(value.clone()).map(|_| ())),
+        "postAuthnTransactions" => Some(serde_json::from_value::<post_authn_transactions::Body>(value.clone()).map(|_| ())),
+        "postAuthnTransactionsRevoke" => Some(serde_json::from_value::<post_authn_transactions_revoke::Body>(value.clone()).map(|_| ())),
+        "postAuthnTransactionsStatus" => Some(serde_json::from_value::<post_authn_transactions_status::Body>(value.clone()).map(|_| ())),
         "startWalletSignIn" => Some(serde_json::from_value::<start_wallet_sign_in::Body>(value.clone()).map(|_| ())),
         "answerWalletDcApi" => Some(serde_json::from_value::<answer_wallet_dc_api::Body>(value.clone()).map(|_| ())),
         "walletStatus" => Some(serde_json::from_value::<wallet_status::Body>(value.clone()).map(|_| ())),
+        "postAuthnRegisterVerify" => Some(serde_json::from_value::<post_authn_register_verify::Body>(value.clone()).map(|_| ())),
         _ => None,
     }
 }
@@ -5680,13 +8963,17 @@ pub fn read_answer(operation_id: &str, status: u16, value: &serde_json::Value)
         ("checkEmailedCode", 200) => Some(serde_json::from_value::<check_emailed_code::Answer200>(value.clone()).map(|_| ())),
         ("sendEmailedFactor", 200) => Some(serde_json::from_value::<send_emailed_factor::Answer200>(value.clone()).map(|_| ())),
         ("checkFactorPassword", 200) => Some(serde_json::from_value::<check_factor_password::Answer200>(value.clone()).map(|_| ())),
+        ("answerPostLoginMail", 200) => Some(serde_json::from_value::<answer_post_login_mail::Answer200>(value.clone()).map(|_| ())),
+        ("answerPostLoginPiv", 200) => Some(serde_json::from_value::<answer_post_login_piv::Answer200>(value.clone()).map(|_| ())),
         ("registerPostLoginPasskey", 200) => Some(serde_json::from_value::<register_post_login_passkey::Answer200>(value.clone()).map(|_| ())),
         ("skipPostLoginActivity", 200) => Some(serde_json::from_value::<skip_post_login_activity::Answer200>(value.clone()).map(|_| ())),
+        ("chooseRoles", 200) => Some(serde_json::from_value::<choose_roles::Answer200>(value.clone()).map(|_| ())),
         ("confirmAppEnrolment", 200) => Some(serde_json::from_value::<confirm_app_enrolment::Answer200>(value.clone()).map(|_| ())),
         ("beginAppEnrolment", 200) => Some(serde_json::from_value::<begin_app_enrolment::Answer200>(value.clone()).map(|_| ())),
         ("beginKeyEnrolment", 200) => Some(serde_json::from_value::<begin_key_enrolment::Answer200>(value.clone()).map(|_| ())),
         ("ignoreOffer", 200) => Some(serde_json::from_value::<ignore_offer::Answer200>(value.clone()).map(|_| ())),
         ("startOver", 200) => Some(serde_json::from_value::<start_over::Answer200>(value.clone()).map(|_| ())),
+        ("answerTerms", 200) => Some(serde_json::from_value::<answer_terms::Answer200>(value.clone()).map(|_| ())),
         ("checkCode", 200) => Some(serde_json::from_value::<check_code::Answer200>(value.clone()).map(|_| ())),
         ("finishPasskeyStep", 200) => Some(serde_json::from_value::<finish_passkey_step::Answer200>(value.clone()).map(|_| ())),
         ("passkeyStepOptions", 200) => Some(serde_json::from_value::<passkey_step_options::Answer200>(value.clone()).map(|_| ())),
@@ -5694,6 +8981,7 @@ pub fn read_answer(operation_id: &str, status: u16, value: &serde_json::Value)
         ("getPasswordChange", 200) => Some(serde_json::from_value::<get_password_change::Answer200>(value.clone()).map(|_| ())),
         ("changePassword", 200) => Some(serde_json::from_value::<change_password::Answer200>(value.clone()).map(|_| ())),
         ("startOverFromPasswordChange", 200) => Some(serde_json::from_value::<start_over_from_password_change::Answer200>(value.clone()).map(|_| ())),
+        ("getNoStep", 200) => Some(serde_json::from_value::<get_no_step::Answer200>(value.clone()).map(|_| ())),
         ("getScreen", 200) => Some(serde_json::from_value::<get_screen::Answer200>(value.clone()).map(|_| ())),
         ("getAccountChoice", 200) => Some(serde_json::from_value::<get_account_choice::Answer200>(value.clone()).map(|_| ())),
         ("useAnotherAccount", 200) => Some(serde_json::from_value::<use_another_account::Answer200>(value.clone()).map(|_| ())),
@@ -5707,11 +8995,23 @@ pub fn read_answer(operation_id: &str, status: u16, value: &serde_json::Value)
         ("signInWithPasskey", 200) => Some(serde_json::from_value::<sign_in_with_passkey::Answer200>(value.clone()).map(|_| ())),
         ("passkeyOptions", 200) => Some(serde_json::from_value::<passkey_options::Answer200>(value.clone()).map(|_| ())),
         ("signInWithPassword", 200) => Some(serde_json::from_value::<sign_in_with_password::Answer200>(value.clone()).map(|_| ())),
+        ("getAuthnRegisterDiscovery", 200) => Some(serde_json::from_value::<get_authn_register_discovery::Answer200>(value.clone()).map(|_| ())),
+        ("postAuthnRegisterNative", 201) => Some(serde_json::from_value::<post_authn_register_native::Answer201>(value.clone()).map(|_| ())),
+        ("postAuthnRegisterResend", 202) => Some(serde_json::from_value::<post_authn_register_resend::Answer202>(value.clone()).map(|_| ())),
+        ("postAuthnRegisterSocialStart", 200) => Some(serde_json::from_value::<post_authn_register_social_start::Answer200>(value.clone()).map(|_| ())),
+        ("postAuthnRegisterStart", 202) => Some(serde_json::from_value::<post_authn_register_start::Answer202>(value.clone()).map(|_| ())),
+        ("getAuthnRegisterStatus", 200) => Some(serde_json::from_value::<get_authn_register_status::Answer200>(value.clone()).map(|_| ())),
+        ("postAuthnTransactions", 200) => Some(serde_json::from_value::<post_authn_transactions::Answer200>(value.clone()).map(|_| ())),
+        ("postAuthnTransactionsProbe", 200) => Some(serde_json::from_value::<post_authn_transactions_probe::Answer200>(value.clone()).map(|_| ())),
+        ("postAuthnTransactionsProbeNavigation", 200) => Some(serde_json::from_value::<post_authn_transactions_probe_navigation::Answer200>(value.clone()).map(|_| ())),
+        ("postAuthnTransactionsRevoke", 200) => Some(serde_json::from_value::<post_authn_transactions_revoke::Answer200>(value.clone()).map(|_| ())),
+        ("postAuthnTransactionsStatus", 200) => Some(serde_json::from_value::<post_authn_transactions_status::Answer200>(value.clone()).map(|_| ())),
         ("getWalletStart", 200) => Some(serde_json::from_value::<get_wallet_start::Answer200>(value.clone()).map(|_| ())),
         ("startWalletSignIn", 200) => Some(serde_json::from_value::<start_wallet_sign_in::Answer200>(value.clone()).map(|_| ())),
         ("getWalletWait", 200) => Some(serde_json::from_value::<get_wallet_wait::Answer200>(value.clone()).map(|_| ())),
         ("answerWalletDcApi", 200) => Some(serde_json::from_value::<answer_wallet_dc_api::Answer200>(value.clone()).map(|_| ())),
         ("walletStatus", 200) => Some(serde_json::from_value::<wallet_status::Answer200>(value.clone()).map(|_| ())),
+        ("postAuthnRegisterVerify", 200) => Some(serde_json::from_value::<post_authn_register_verify::Answer200>(value.clone()).map(|_| ())),
         _ => None,
     }
 }

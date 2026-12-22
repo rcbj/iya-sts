@@ -78,7 +78,7 @@
 // TOKEN this prints on every run (`STS_BAO_PRINT_CREDENTIALS`, on by default
 // and off on the test stacks): read on `secret/sts-admin` and nothing else,
 // for `STS_BAO_OPERATOR_TTL` — the way a person gets the management API secret
-// for the first token on a stack they own (`docs/management-api.md`).
+// for the first token on a stack they own (`docs/v1.2.x/management-api.md`).
 //
 // ---------------------------------------------------------------------------
 // THE START-UP SECRETS, AND WHY THE SERVICE'S OWN IDENTITY CANNOT READ THEM.
@@ -155,13 +155,23 @@ const stsCrypto = require('../common/crypto');
 // This script's own logger. Its level is LOG_LEVEL, and info without one.
 const log = require('bunyan').createLogger({ name: 'sts-bao-seed',
   level: process.env.LOG_LEVEL || 'info' });
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, NO_CONTENT: 204, BAD_REQUEST: 400, FORBIDDEN: 403,
+  NOT_FOUND: 404 };
 
 const ADDR = process.env.STS_BAO_ADDR || 'https://openbao:8200';
 const CA_FILE = process.env.STS_BAO_CA_FILE || '/openbao/file/tls/server.crt';
 const SEED_DIR = process.env.STS_BAO_SEED_DIR || '/openbao/file/seed';
 const CLIENT_DIR = process.env.STS_BAO_CLIENT_DIR || '/openbao/client';
 const SECRET_PATH = process.env.STS_BAO_SECRET || 'sts';
-const DB_PASSWORD = process.env.STS_DB_APP_PASSWORD || 'sts_app';
+// No fallback (#2403): it was the well-known 'sts_app' when the variable
+// was unset, and the seeder wrote that into the store as the database
+// password. Every stack sets it (seed-start.sh generates one, the test
+// stacks name theirs), so an unset one is refused in main().
+const DB_PASSWORD = String(process.env.STS_DB_APP_PASSWORD || '');
 const COMMON_NAME = process.env.STS_BAO_CLIENT_CN || 'sts';
 const POLICY_FILE = process.env.STS_BAO_POLICY_FILE ||
                     '/openbao/config/read-only.hcl';
@@ -198,6 +208,29 @@ const SEEDER_POLICY_NAME = 'sts-seeder';
 const SEEDER_POLICY_FILE = process.env.STS_BAO_SEEDER_POLICY_FILE ||
                            path.join(__dirname, 'seeder.hcl');
 const SEEDER_PERIOD = process.env.STS_BAO_SEEDER_PERIOD || '768h';
+// THE DATABASE LOGIN'S ROTATION (#2412, ASVS 5.0.0 13.3.4): the narrow
+// policy (read and update on the database password's own KV secret,
+// secret/<DATABASE_SECRET_PATH>), the token role its token comes from, and
+// the start-up field the token is delivered in. A periodic token: kept while
+// it answers, renewed by every run, by the service before each push and by
+// its hourly job, minted again
+// only when it is gone. STS_BAO_DATABASE_ROTATION=false leaves it out, and
+// the service's database password then does not rotate.
+const DATABASE_POLICY_NAME = 'sts-database-password';
+const DATABASE_POLICY_FILE = process.env.STS_BAO_DATABASE_POLICY_FILE ||
+                             path.join(__dirname, 'database-password.hcl');
+const DATABASE_ROLE = 'sts-database-password';
+const DATABASE_PERIOD = process.env.STS_BAO_DATABASE_PERIOD || '768h';
+const DATABASE_FIELD = 'databasePasswordWriteCredential';
+const DATABASE_ROTATION =
+  String(process.env.STS_BAO_DATABASE_ROTATION || 'true') !== 'false';
+// THE PASSWORD'S OWN SECRET (#2412, the review): the rotation's token may
+// write this path and nothing else, so the password is moved out of
+// secret/<SECRET_PATH>, where the KV `kek` is, and a pointer to it is left
+// there (`databasePasswordRef`), which the service follows.
+const DATABASE_SECRET_PATH = process.env.STS_BAO_DATABASE_SECRET ||
+                             'sts-database';
+const DATABASE_POINTER = 'databasePasswordRef';
 // The start-up tokens: one per node named here, wrapped for this long, each
 // living this long once unwrapped.
 const STARTUP_DIR = process.env.STS_BAO_STARTUP_DIR || '/openbao/startup';
@@ -242,7 +275,8 @@ const ADMIN_FIELDS = [
 // operator's settings, only `env/defaults.js`, so the setting would only ever
 // be its default here. base64url's `-` and `_` are unreserved, so the value
 // needs no escaping in a Basic header or a form.
-const GENERATED_SECRET_BYTES = 48;
+const OpenbaoProperties = require('./properties');
+const GENERATED_SECRET_BYTES = OpenbaoProperties.GENERATED_SECRET_BYTES;
 
 /**
  * Mints the management API secret this seeder stores when nobody pins one.
@@ -332,7 +366,7 @@ async function waitForListener() {
   while (Date.now() < until) {
     try {
       const answer = await call('GET', '/v1/sys/seal-status');
-      if (answer.status === 200 && answer.body) {
+      if (answer.status === HttpStatus.OK && answer.body) {
         log.debug("Leaving waitForListener().");
         return answer.body;
       }
@@ -359,7 +393,7 @@ async function waitForActive() {
   let sealed = null;
   while (Date.now() < until) {
     const health = await call('GET', '/v1/sys/health');
-    if (health.status === 200) {
+    if (health.status === HttpStatus.OK) {
       log.debug("Leaving waitForActive().");
       return;
     }
@@ -438,7 +472,7 @@ async function rootToken() {
   // ceremony with nothing on the other end of it.
   const made = await call('PUT', '/v1/sys/init',
                           { recovery_shares: 1, recovery_threshold: 1 });
-  if (made.status !== 200 || !made.body || !made.body.root_token) {
+  if (made.status !== HttpStatus.OK || !made.body || !made.body.root_token) {
     // **ANOTHER SEEDER MAY HAVE INITIALISED IT A MOMENT AGO** — two stacks
     // started together both read "not initialised". Initialisation is the
     // store's own check-and-set: exactly one of them gets a root token. The
@@ -483,13 +517,14 @@ async function rootToken() {
 async function ensureMount(token, mount, type, options) {
   log.debug("Entering ensureMount().");
   const mounts = await call('GET', '/v1/sys/mounts', undefined, token);
-  if (mounts.status === 200 && mounts.body && mounts.body[mount + '/']) {
+  if (mounts.status === HttpStatus.OK && mounts.body && mounts.body[mount +
+      '/']) {
     log.debug("Leaving ensureMount().");
     return false;
   }
   const made = await call('POST', '/v1/sys/mounts/' + mount,
                           Object.assign({ type: type }, options || {}), token);
-  if (made.status !== 204 && made.status !== 200) {
+  if (made.status !== HttpStatus.NO_CONTENT && made.status !== HttpStatus.OK) {
     refuse(made, 'the "' + mount + '" engine could not be enabled');
   }
   say('enabled the ' + type + ' engine at ' + mount + '/.');
@@ -502,7 +537,7 @@ async function ensureMount(token, mount, type, options) {
 // words that cannot be anything else.
 function upgrading(answer) {
   log.debug("Entering upgrading().");
-  if (!answer || answer.status !== 400) {
+  if (!answer || answer.status !== HttpStatus.BAD_REQUEST) {
     log.debug("Leaving upgrading().");
     return false;
   }
@@ -517,7 +552,8 @@ function casRefused(answer) {
   log.debug("Entering casRefused().");
   const said = JSON.stringify((answer && answer.body) || '');
   log.debug("Leaving casRefused().");
-  return !!answer && answer.status === 400 && /check-and-set/i.test(said);
+  return !!answer && answer.status === HttpStatus.BAD_REQUEST &&
+    /check-and-set/i.test(said);
 }
 
 // The secret as it stands: its data, its version, and whether its latest
@@ -532,7 +568,7 @@ async function readSecrets(token, at) {
   log.debug("Leaving readSecrets().");
   return {
     status: held.status,
-    data: (held.status === 200 && body.data && body.data.data) || {},
+    data: (held.status === HttpStatus.OK && body.data && body.data.data) || {},
     version: Number(metadata.version) || 0,
     deleted: !!(metadata.deletion_time || metadata.destroyed)
   };
@@ -600,6 +636,17 @@ async function ensureSecrets(token) {
       // THE KEK IS KEPT. The database password is refreshed from the
       // environment when it differs — pinned to the version just read, so a
       // concurrent writer's change is re-read rather than overwritten.
+      // **NOT ONCE THE SERVICE HAS ROTATED IT (#2412)**: the database's role
+      // then has the rotated password, and the environment's would lock the
+      // service out at its next start.
+      if (held.data.databasePasswordRotatedAt) {
+        say('the key-encryption key was already in the store and was left ' +
+            'alone; the database password was rotated by the service (' +
+            held.data.databasePasswordRotatedAt + ') and is not reset from ' +
+            'the environment.');
+        log.debug("Leaving ensureSecrets(). Rotated by the service.");
+        return;
+      }
       if (held.data.databasePassword === DB_PASSWORD) {
         say('the key-encryption key was already in the store (version ' +
             held.version + ') and was left alone; the database password ' +
@@ -615,7 +662,8 @@ async function ensureSecrets(token) {
             'updating it; reading it again.');
         continue;
       }
-      if (updated.status !== 200 && updated.status !== 204) {
+      if (updated.status !== HttpStatus.OK && updated
+        .status !== HttpStatus.NO_CONTENT) {
         refuse(updated, 'the secrets could not be written');
       }
       say('the key-encryption key was already in the store and was left ' +
@@ -636,7 +684,8 @@ async function ensureSecrets(token) {
           'node will use.');
       continue;
     }
-    if (created.status !== 200 && created.status !== 204) {
+    if (created.status !== HttpStatus.OK && created
+      .status !== HttpStatus.NO_CONTENT) {
       refuse(created, 'the secrets could not be written');
     }
     const confirmed = await readSecrets(token);
@@ -659,6 +708,100 @@ async function ensureSecrets(token) {
                   'writing it continuously.');
 }
 
+// THE DATABASE PASSWORD MOVED TO ITS OWN SECRET (#2412), on a run holding a
+// root token (the seeder token may not write either path). Created once, with
+// check-and-set 0, from the password secret/<SECRET_PATH> holds — the value
+// the database accepts — and refreshed from the environment only until the
+// service has rotated it, as `ensureSecrets()` does. Then the pointer is
+// left in secret/<SECRET_PATH>, so every node, restarted or not, reads the
+// password where the rotation writes it. STS_BAO_DATABASE_ROTATION=false
+// moves nothing: the password stays where it is, and does not rotate.
+async function ensureDatabaseSecret(token) {
+  log.debug("Entering ensureDatabaseSecret().");
+  if (!DATABASE_ROTATION) {
+    log.debug("Leaving ensureDatabaseSecret(). Off.");
+    return;
+  }
+  const own = 'secret/data/' + DATABASE_SECRET_PATH;
+  let done = false;
+  for (let round = 0; round < 10 && !done; round++) {
+    const there = await readSecrets(token, DATABASE_SECRET_PATH);
+    if (there.version && there.deleted && !there.data.databasePassword) {
+      throw new Error('the latest version (' + there.version + ') of secret/' +
+                      DATABASE_SECRET_PATH + ' is deleted or destroyed. ' +
+                      'This seeder will not write a password over it: the ' +
+                      'database may hold a rotated one. Undelete it (`bao ' +
+                      'kv undelete -versions=' + there.version + ' secret/' +
+                      DATABASE_SECRET_PATH + '`).');
+    }
+    if (!there.version) {
+      const from = await readSecrets(token);
+      const value = String(from.data.databasePassword || DB_PASSWORD);
+      const created = await writeSecrets(token, { databasePassword: value },
+                                         0, DATABASE_SECRET_PATH);
+      if (casRefused(created)) {
+        continue;
+      }
+      if (created.status !== HttpStatus.OK && created
+        .status !== HttpStatus.NO_CONTENT) {
+        refuse(created, 'secret/' + DATABASE_SECRET_PATH + ' could not be ' +
+                        'written');
+      }
+      say('moved the database password to secret/' + DATABASE_SECRET_PATH +
+          ', a secret of its own, which its rotation may write.');
+      done = true;
+      continue;
+    }
+    if (!there.data.databasePasswordRotatedAt &&
+        there.data.databasePassword !== DB_PASSWORD) {
+      const updated = await writeSecrets(token,
+        Object.assign({}, there.data, { databasePassword: DB_PASSWORD }),
+        there.version, DATABASE_SECRET_PATH);
+      if (casRefused(updated)) {
+        continue;
+      }
+      if (updated.status !== HttpStatus.OK && updated
+        .status !== HttpStatus.NO_CONTENT) {
+        refuse(updated, 'secret/' + DATABASE_SECRET_PATH + ' could not be ' +
+                        'written');
+      }
+      say('the database password in secret/' + DATABASE_SECRET_PATH +
+          ' was refreshed from the environment (the service has not ' +
+          'rotated it).');
+    }
+    done = true;
+  }
+  if (!done) {
+    throw new Error('secret/' + DATABASE_SECRET_PATH + ' kept changing ' +
+                    'under this seeder\'s check-and-set for ten rounds.');
+  }
+  for (let round = 0; round < 10; round++) {
+    const held = await readSecrets(token);
+    if (held.data[DATABASE_POINTER] === own) {
+      log.debug("Leaving ensureDatabaseSecret(). Pointer in place.");
+      return;
+    }
+    const wrote = await writeSecrets(token,
+      Object.assign({}, held.data, { [DATABASE_POINTER]: own }),
+      held.version);
+    if (casRefused(wrote)) {
+      continue;
+    }
+    if (wrote.status !== HttpStatus.OK && wrote
+      .status !== HttpStatus.NO_CONTENT) {
+      refuse(wrote, 'the pointer to secret/' + DATABASE_SECRET_PATH +
+                    ' could not be written');
+    }
+    say('secret/' + SECRET_PATH + ' now points the service at ' + own +
+        ' (' + DATABASE_POINTER + ').');
+    log.debug("Leaving ensureDatabaseSecret(). Pointer written.");
+    return;
+  }
+  log.debug("Leaving ensureDatabaseSecret(). Gave up.");
+  throw new Error('secret/' + SECRET_PATH + ' kept changing under this ' +
+                  'seeder\'s check-and-set for ten rounds.');
+}
+
 async function ensurePki(token) {
   log.debug("Entering ensurePki().");
   await ensureMount(token, 'pki', 'pki',
@@ -670,14 +813,14 @@ async function ensurePki(token) {
              { max_lease_ttl: '87600h' }, token);
   const caFile = path.join(SEED_DIR, 'pki-ca.crt');
   const held = await call('GET', '/v1/pki/cert/ca');
-  let caPem = (held.status === 200 && held.body && held.body.data &&
+  let caPem = (held.status === HttpStatus.OK && held.body && held.body.data &&
                held.body.data.certificate) || '';
   if (!caPem) {
     const made = await call('POST', '/v1/pki/root/generate/internal',
                             { common_name: 'iya-sts secret store CA',
                               ttl: '87600h', key_type: 'rsa',
-                              key_bits: 2048 }, token);
-    if (made.status !== 200 || !made.body || !made.body.data) {
+                              key_bits: 3072 }, token);
+    if (made.status !== HttpStatus.OK || !made.body || !made.body.data) {
       refuse(made, 'the store\'s certificate authority could not be built');
     }
     caPem = made.body.data.certificate;
@@ -688,15 +831,20 @@ async function ensurePki(token) {
   }
   fs.mkdirSync(SEED_DIR, { recursive: true });
   fs.writeFileSync(caFile, caPem, { mode: 0o644 });
+  // RSA-3072 for the CA and the role (#2597, rcbj 2026-12-10): every key
+  // this stack mints for its secret store and databases meets the strictest
+  // default floor, `keys.peerRsaMinBits` in product. The role is written on
+  // every seed, so a store seeded by an earlier release issues 3072-bit
+  // client certificates from its next seed on; its CA, made once, is kept.
   // client_flag and NOT server_flag: this role issues CLIENT certificates.
   // One that could also be a server certificate would be a credential usable
   // to impersonate a listener, minted by a role whose name says otherwise.
   const role = await call('POST', '/v1/pki/roles/sts-client',
                           { allow_any_name: true, client_flag: true,
                             server_flag: false, key_type: 'rsa',
-                            key_bits: 2048, max_ttl: '8760h',
+                            key_bits: 3072, max_ttl: '8760h',
                             ttl: '8760h' }, token);
-  if (role.status !== 204 && role.status !== 200) {
+  if (role.status !== HttpStatus.NO_CONTENT && role.status !== HttpStatus.OK) {
     refuse(role, 'the client certificate role could not be written');
   }
   log.debug("Leaving ensurePki().");
@@ -720,9 +868,10 @@ async function ensureTransitKey(token) {
   await ensureMount(token, 'transit', 'transit');
   const route = '/v1/transit/keys/' + TRANSIT_KEY;
   let held = await call('GET', route, undefined, token);
-  if (held.status === 404) {
+  if (held.status === HttpStatus.NOT_FOUND) {
     const made = await call('POST', route, { type: 'aes256-gcm96' }, token);
-    if (made.status !== 204 && made.status !== 200) {
+    if (made.status !== HttpStatus.NO_CONTENT && made
+      .status !== HttpStatus.OK) {
       refuse(made, 'the Transit key "' + TRANSIT_KEY + '" could not be made');
     }
     say('made the Transit key ' + TRANSIT_KEY + ' (aes256-gcm96), the ' +
@@ -730,7 +879,8 @@ async function ensureTransitKey(token) {
     held = await call('GET', route, undefined, token);
   }
   const d = (held.body && held.body.data) || {};
-  if (held.status !== 200 || d.type !== 'aes256-gcm96' || d.exportable ||
+  if (held.status !== HttpStatus.OK || d.type !== 'aes256-gcm96' || d
+    .exportable ||
       d.deletion_allowed) {
     throw new Error('the Transit key "' + TRANSIT_KEY + '" is not an ' +
                     'aes256-gcm96 key that can neither be exported nor ' +
@@ -746,14 +896,19 @@ async function ensureTransitKey(token) {
 async function ensurePolicy(token) {
   log.debug("Entering ensurePolicy().");
   await writePolicy(token, POLICY_NAME, POLICY_FILE,
-                    'read on two paths and no write anywhere');
+                    'read on the secrets\' paths and no write anywhere');
   // #254: the start-up secrets' read, and the seeder's two acts.
   await writePolicy(token, ADMIN_POLICY_NAME, ADMIN_POLICY_FILE,
                     'read on secret/' + ADMIN_SECRET_PATH + ' and nothing ' +
                     'else');
   await writePolicy(token, SEEDER_POLICY_NAME, SEEDER_POLICY_FILE,
                     'issue the client certificate and mint ' +
-                    ADMIN_POLICY_NAME + ' tokens, and nothing else');
+                    ADMIN_POLICY_NAME + ' and ' + DATABASE_ROLE +
+                    ' tokens, and nothing else');
+  // #2412: the database login's write, on the password's own secret.
+  await writePolicy(token, DATABASE_POLICY_NAME, DATABASE_POLICY_FILE,
+                    'read and update on secret/' + DATABASE_SECRET_PATH +
+                    ', and nothing else');
   log.debug("Leaving ensurePolicy().");
 }
 
@@ -762,7 +917,8 @@ async function writePolicy(token, name, file, what) {
   const policy = fs.readFileSync(file, 'utf8');
   const wrote = await call('PUT', '/v1/sys/policies/acl/' + name,
                            { policy: policy }, token);
-  if (wrote.status !== 204 && wrote.status !== 200) {
+  if (wrote.status !== HttpStatus.NO_CONTENT && wrote
+    .status !== HttpStatus.OK) {
     refuse(wrote, 'the ' + name + ' policy could not be written');
   }
   say('wrote the ' + name + ' policy from ' + file + ' — ' + what + '.');
@@ -809,7 +965,8 @@ async function ensureAdminSecrets(token) {
           'writing it; reading it again.');
       continue;
     }
-    if (wrote.status !== 200 && wrote.status !== 204) {
+    if (wrote.status !== HttpStatus.OK && wrote
+      .status !== HttpStatus.NO_CONTENT) {
       refuse(wrote, 'the start-up secrets could not be written');
     }
     // WHICH FIELDS, AND NEVER WHAT.
@@ -832,12 +989,149 @@ async function ensureTokenRole(token) {
                              orphan: true, renewable: false,
                              token_type: 'service',
                              token_explicit_max_ttl: '168h' }, token);
-  if (wrote.status !== 204 && wrote.status !== 200) {
+  if (wrote.status !== HttpStatus.NO_CONTENT && wrote
+    .status !== HttpStatus.OK) {
     refuse(wrote, 'the ' + ADMIN_ROLE + ' token role could not be written');
   }
   say('wrote the ' + ADMIN_ROLE + ' token role — ' + ADMIN_POLICY_NAME +
       ' only, orphan, not renewable, seven days at most.');
   log.debug("Leaving ensureTokenRole().");
+}
+
+// THE DATABASE PASSWORD'S TOKEN ROLE (#2412): its one policy, orphans (the
+// seeder token's revocation must not take the rotation with it), periodic and
+// renewable, so a token the service renews before each push lives as long as
+// the rotation runs.
+async function ensureDatabaseRole(token) {
+  log.debug("Entering ensureDatabaseRole().");
+  const wrote = await call('POST', '/v1/auth/token/roles/' + DATABASE_ROLE,
+                           { allowed_policies: [DATABASE_POLICY_NAME],
+                             orphan: true, renewable: true,
+                             token_type: 'service',
+                             token_period: DATABASE_PERIOD }, token);
+  if (wrote.status !== HttpStatus.NO_CONTENT && wrote
+    .status !== HttpStatus.OK) {
+    refuse(wrote, 'the ' + DATABASE_ROLE + ' token role could not be ' +
+                  'written');
+  }
+  say('wrote the ' + DATABASE_ROLE + ' token role — ' + DATABASE_POLICY_NAME +
+      ' only, orphan, periodic ' + DATABASE_PERIOD + '.');
+  log.debug("Leaving ensureDatabaseRole().");
+}
+
+// ===========================================================================
+// THE DATABASE PASSWORD'S WRITE TOKEN (#2412), in secret/sts-admin's
+// `databasePasswordWriteCredential`, which the start-up secrets deliver as
+// STS_DATABASE_PASSWORD_WRITE_CREDENTIAL_FILE. A token stored and still
+// answering is RENEWED and kept, so every run does not leave a live token
+// behind; one the store no longer knows is replaced. A store seeded before
+// this has no role and the seeder token no grant: that is said, not
+// refused, and the service's database password then does not rotate (the
+// console says why) until an operator declares them with a root token.
+// Each token is PROVED before it is kept: it may read and update
+// secret/sts-database and reach nothing else this seeder can ask about.
+// ===========================================================================
+async function ensureDatabaseToken(token) {
+  log.debug("Entering ensureDatabaseToken().");
+  if (!DATABASE_ROTATION) {
+    say('STS_BAO_DATABASE_ROTATION is false: no write token for the ' +
+        'database password, which therefore does not rotate.');
+    log.debug("Leaving ensureDatabaseToken(). Off.");
+    return;
+  }
+  for (let round = 0; round < 10; round++) {
+    const held = await readSecrets(token, ADMIN_SECRET_PATH);
+    const kept = String(held.data[DATABASE_FIELD] || '');
+    if (kept) {
+      const renewed = await call('POST', '/v1/auth/token/renew-self', {},
+                                 kept);
+      if (renewed.status === HttpStatus.OK) {
+        await proveDatabaseToken(kept);
+        say('the database password\'s write token is still valid; renewed ' +
+            'and kept.');
+        log.debug("Leaving ensureDatabaseToken(). Kept.");
+        return;
+      }
+    }
+    const made = await call('POST', '/v1/auth/token/create/' + DATABASE_ROLE,
+                            { display_name: 'sts-database-password' }, token);
+    const issued = made.body && made.body.auth && made.body.auth.client_token;
+    if (made.status !== HttpStatus.OK || !issued) {
+      log.warn('no write token for the database password could be made (' +
+               made.status + '): this store\'s policies predate the ' +
+               DATABASE_ROLE + ' role. The service\'s database password ' +
+               'does not rotate until a run holding a root token ' +
+               '(STS_BAO_TOKEN, from bao operator generate-root) declares ' +
+               'it.');
+      log.debug("Leaving ensureDatabaseToken(). No role.");
+      return;
+    }
+    await proveDatabaseToken(issued);
+    const data = Object.assign({}, held.data, { [DATABASE_FIELD]: issued });
+    const wrote = await writeSecrets(token, data, held.version,
+                                     ADMIN_SECRET_PATH);
+    if (casRefused(wrote)) {
+      // Another seeder stored one first: this one is revoked and theirs read
+      // again.
+      await call('POST', '/v1/auth/token/revoke-self', {}, issued);
+      say('secret/' + ADMIN_SECRET_PATH + ' changed while this seeder was ' +
+          'writing it; reading it again.');
+      continue;
+    }
+    if (wrote.status !== HttpStatus.OK && wrote
+      .status !== HttpStatus.NO_CONTENT) {
+      refuse(wrote, 'the database password\'s write token could not be ' +
+                    'stored');
+    }
+    say('made the database password\'s write token (' + DATABASE_ROLE +
+        ', periodic ' + DATABASE_PERIOD + ') and stored it in secret/' +
+        ADMIN_SECRET_PATH + ' for the start-up secrets.');
+    log.debug("Leaving ensureDatabaseToken(). Made.");
+    return;
+  }
+  log.debug("Leaving ensureDatabaseToken(). Gave up.");
+  throw new Error('secret/' + ADMIN_SECRET_PATH + ' kept changing under this ' +
+                  'seeder\'s check-and-set for ten rounds.');
+}
+
+// THE WRITE TOKEN IS AS NARROW AS IT SAYS (#2412): read and update on
+// secret/<DATABASE_SECRET_PATH>, the password's own secret, and nothing on
+// secret/<SECRET_PATH> (where the KV `kek` is), the start-up secrets,
+// another path or the Transit key's configuration. Asked of the store
+// (`sys/capabilities-self`), so nothing is written to prove it; a wider
+// token stops the stack.
+async function proveDatabaseToken(writeToken) {
+  log.debug("Entering proveDatabaseToken().");
+  const own = 'secret/data/' + DATABASE_SECRET_PATH;
+  const others = ['secret/data/' + SECRET_PATH,
+                  'secret/metadata/' + SECRET_PATH,
+                  'secret/data/' + ADMIN_SECRET_PATH,
+                  'secret/metadata/' + ADMIN_SECRET_PATH,
+                  'transit/keys/' + TRANSIT_KEY + '/config',
+                  'secret/data/somebody-else'];
+  const asked = await call('POST', '/v1/sys/capabilities-self',
+                           { paths: [own].concat(others) }, writeToken);
+  const caps = function (one) {
+    log.debug("Entering proveDatabaseToken()'s caps().");
+    log.debug("Leaving proveDatabaseToken()'s caps().");
+    return ((asked.body && asked.body[one]) || []).slice().sort();
+  };
+  const mine = caps(own);
+  const wrong = asked.status !== HttpStatus.OK ||
+    mine.join(',') !== 'read,update' ||
+    others.some(function (one) {
+      return caps(one).join(',') !== 'deny';
+    });
+  if (wrong) {
+    throw new Error('the database password\'s write token is not as narrow ' +
+                    'as ' + DATABASE_POLICY_FILE + ' says (' + asked.status +
+                    '; ' + own + ': [' + mine.join(', ') + ']). It must ' +
+                    'read and update ' + own + ' and reach nothing else.');
+  }
+  say('proved the database password\'s write token: read and update on ' +
+      own + ', and nothing on secret/' + SECRET_PATH + ', the start-up ' +
+      'secrets or the Transit key.');
+  log.debug("Leaving proveDatabaseToken().");
 }
 
 // THE SEEDER TOKEN (#254): made once, by a run holding root, and kept as
@@ -850,7 +1144,7 @@ async function ensureSeederToken(token) {
     const held = String(fs.readFileSync(file, 'utf8')).trim();
     const looked = await call('GET', '/v1/auth/token/lookup-self', undefined,
                               held);
-    if (looked.status === 200) {
+    if (looked.status === HttpStatus.OK) {
       say('the seeder token in the store\'s volume is still valid; kept.');
       log.debug("Leaving ensureSeederToken(). Kept.");
       return;
@@ -861,7 +1155,7 @@ async function ensureSeederToken(token) {
                             period: SEEDER_PERIOD, renewable: true,
                             display_name: 'sts-seeder' }, token);
   const issued = made.body && made.body.auth && made.body.auth.client_token;
-  if (made.status !== 200 || !issued) {
+  if (made.status !== HttpStatus.OK || !issued) {
     refuse(made, 'the seeder token could not be made');
   }
   fs.mkdirSync(SEED_DIR, { recursive: true });
@@ -879,7 +1173,7 @@ async function renewSeederToken(token) {
   log.debug("Entering renewSeederToken().");
   const renewed = await call('POST', '/v1/auth/token/renew-self', {}, token);
   log.debug("Leaving renewSeederToken(). status=" + renewed.status);
-  return renewed.status === 200;
+  return renewed.status === HttpStatus.OK;
 }
 
 // AND THE ROOT TOKEN, REVOKED (#254) — this run's last act when it held one it
@@ -889,7 +1183,8 @@ async function revokeRoot(held) {
   log.debug("Entering revokeRoot().");
   const revoked = await call('POST', '/v1/auth/token/revoke-self', {},
                              held.token);
-  if (revoked.status !== 204 && revoked.status !== 200) {
+  if (revoked.status !== HttpStatus.NO_CONTENT && revoked
+    .status !== HttpStatus.OK) {
     refuse(revoked, 'the root token could not be revoked');
   }
   if (held.file) {
@@ -926,7 +1221,7 @@ async function issueStartupTokens(token) {
                             token, { 'X-Vault-Wrap-TTL': STARTUP_WRAP_TTL });
     const wrapping = made.body && made.body.wrap_info &&
                      made.body.wrap_info.token;
-    if (made.status !== 200 || !wrapping) {
+    if (made.status !== HttpStatus.OK || !wrapping) {
       refuse(made, 'a start-up token for ' + node + ' could not be made');
     }
     const file = path.join(STARTUP_DIR, node + '.wrap');
@@ -952,22 +1247,23 @@ async function issueOperatorToken(token) {
                           { ttl: OPERATOR_TTL, display_name: 'operator' },
                           token);
   const issued = made.body && made.body.auth && made.body.auth.client_token;
-  if (made.status !== 200 || !issued) {
+  if (made.status !== HttpStatus.OK || !issued) {
     refuse(made, 'the operator token could not be made');
   }
   say('an OPERATOR TOKEN for the first /admin-api token on this stack — read ' +
       'on secret/' + ADMIN_SECRET_PATH + ' and nothing else, for ' +
-      OPERATOR_TTL + ' (docs/management-api.md): ' + issued);
+      OPERATOR_TTL + ' (docs/v1.2.x/management-api.md): ' + issued);
   log.debug("Leaving issueOperatorToken().");
 }
 
 async function ensureCertAuth(token, caPem) {
   log.debug("Entering ensureCertAuth().");
   const auths = await call('GET', '/v1/sys/auth', undefined, token);
-  if (!(auths.status === 200 && auths.body && auths.body['cert/'])) {
+  if (!(auths.status === HttpStatus.OK && auths.body && auths.body['cert/'])) {
     const made = await call('POST', '/v1/sys/auth/cert', { type: 'cert' },
                             token);
-    if (made.status !== 204 && made.status !== 200) {
+    if (made.status !== HttpStatus.NO_CONTENT && made
+      .status !== HttpStatus.OK) {
       refuse(made, 'the certificate auth method could not be enabled');
     }
     say('enabled the certificate auth method.');
@@ -982,7 +1278,8 @@ async function ensureCertAuth(token, caPem) {
                              token_policies: POLICY_NAME,
                              token_ttl: '1h',
                              token_max_ttl: '24h' }, token);
-  if (bound.status !== 204 && bound.status !== 200) {
+  if (bound.status !== HttpStatus.NO_CONTENT && bound
+    .status !== HttpStatus.OK) {
     refuse(bound, 'the client certificate could not be bound to the policy');
   }
   say('bound CN=' + COMMON_NAME + ' certificates from that CA to ' +
@@ -1014,7 +1311,7 @@ function daysLeft(certFile) {
   }
 }
 
-async function ensureClientCertificate(token, caPem) {
+async function ensureClientCertificate(token, _caPem) {
   log.debug("Entering ensureClientCertificate().");
   fs.mkdirSync(CLIENT_DIR, { recursive: true });
   const certFile = path.join(CLIENT_DIR, 'client.crt');
@@ -1048,7 +1345,7 @@ async function ensureClientCertificate(token, caPem) {
   const issued = await call('POST', '/v1/pki/issue/sts-client',
                             { common_name: COMMON_NAME, ttl: CLIENT_TTL },
                             token);
-  if (issued.status !== 200 || !issued.body || !issued.body.data) {
+  if (issued.status !== HttpStatus.OK || !issued.body || !issued.body.data) {
     refuse(issued, 'a client certificate could not be issued');
   }
   const data = issued.body.data;
@@ -1112,7 +1409,7 @@ async function proveReadOnly() {
     req.on('error', reject);
     req.end(payload);
   });
-  if (login.status !== 200 || !login.body.auth ||
+  if (login.status !== HttpStatus.OK || !login.body.auth ||
       !login.body.auth.client_token) {
     refuse(login, 'the client certificate this seeder just issued cannot log ' +
                   'in to the store it was issued by');
@@ -1123,7 +1420,7 @@ async function proveReadOnly() {
   const read = await call('GET', '/v1/secret/data/' + SECRET_PATH, undefined,
                           asService);
   const data = (read.body && read.body.data && read.body.data.data) || {};
-  if (read.status !== 200 || !data.kek || !data.databasePassword) {
+  if (read.status !== HttpStatus.OK || !data.kek || !data.databasePassword) {
     refuse(read, 'the service\'s own identity cannot read the two secrets it ' +
                  'is there to read');
   }
@@ -1131,7 +1428,7 @@ async function proveReadOnly() {
   // THE ONE THAT MATTERS. A 403 is the pass.
   const wrote = await call('POST', '/v1/secret/data/' + SECRET_PATH,
                            { data: { databasePassword: 'proof' } }, asService);
-  if (wrote.status !== 403) {
+  if (wrote.status !== HttpStatus.FORBIDDEN) {
     throw new Error('the service\'s identity was allowed to WRITE its own ' +
                     'secrets — OpenBao answered ' + wrote.status + ' where ' +
                     '403 was ' +
@@ -1140,11 +1437,34 @@ async function proveReadOnly() {
                     'with an identity that can rotate the key its own data ' +
                     'is sealed under.');
   }
+  // THE DATABASE PASSWORD'S OWN SECRET (#2412): where the pointer leads, the
+  // identity reads it and cannot write it. Asked only where it exists (a
+  // store never migrated has none, and its identity still reads secret/sts).
+  if (data[DATABASE_POINTER]) {
+    const dbRead = await call('GET', '/v1/secret/data/' +
+                              DATABASE_SECRET_PATH, undefined, asService);
+    if (dbRead.status !== HttpStatus.OK) {
+      refuse(dbRead, 'the service\'s own identity cannot read secret/' +
+                     DATABASE_SECRET_PATH + ', where secret/' + SECRET_PATH +
+                     ' points it for the database password; a store seeded ' +
+                     'before #2412 needs ' + POLICY_FILE + ' declared again ' +
+                     'by a run holding a root token');
+    }
+    const dbWrote = await call('POST', '/v1/secret/data/' +
+                               DATABASE_SECRET_PATH,
+                               { data: { databasePassword: 'proof' } },
+                               asService);
+    if (dbWrote.status !== HttpStatus.FORBIDDEN) {
+      throw new Error('the service\'s identity was allowed to WRITE secret/' +
+                      DATABASE_SECRET_PATH + ' (' + dbWrote.status + '); ' +
+                      POLICY_FILE + ' grants it read only.');
+    }
+  }
   // AND THAT THE POLICY IS NARROW AS WELL AS READ-ONLY: a read of somebody
   // else's path must be refused too, or "read" would mean the whole store.
   const elsewhere = await call('GET', '/v1/secret/data/somebody-else',
                                undefined, asService);
-  if (elsewhere.status !== 403) {
+  if (elsewhere.status !== HttpStatus.FORBIDDEN) {
     throw new Error('the service\'s identity could reach ' +
                     'secret/data/somebody-else (' + elsewhere.status + '). ' +
                     'The policy is meant to name two paths, not a prefix.');
@@ -1153,15 +1473,15 @@ async function proveReadOnly() {
   // running service holds must not open `/admin-api` as well.
   const startup = await call('GET', '/v1/secret/data/' + ADMIN_SECRET_PATH,
                              undefined, asService);
-  if (startup.status !== 403) {
+  if (startup.status !== HttpStatus.FORBIDDEN) {
     throw new Error('the service\'s identity could read secret/' +
                     ADMIN_SECRET_PATH + ' (' + startup.status + '), the ' +
                     'start-up secrets it must read only through a start-up ' +
                     'token. ' + POLICY_FILE + ' names a path it must not.');
   }
-  // THE TRANSIT KEY: used, and not changed (#391). A wrap and an unwrap with
-  // associated data must work; a rotation, a configuration change and a read
-  // of another key must be refused.
+  // THE TRANSIT KEY: used and rotated, and never reconfigured (#391,
+  // 2026-11-30). A wrap and an unwrap with associated data must work, and a
+  // configuration change must be refused.
   const ad = Buffer.from('sts seed proof', 'utf8').toString('base64');
   const sealed = await call('POST', '/v1/transit/encrypt/' + TRANSIT_KEY,
     { plaintext: stsCrypto.randomBytes(32).toString('base64'),
@@ -1169,31 +1489,67 @@ async function proveReadOnly() {
   const ct = sealed.body && sealed.body.data && sealed.body.data.ciphertext;
   const opened = ct ? await call('POST', '/v1/transit/decrypt/' + TRANSIT_KEY,
     { ciphertext: ct, associated_data: ad }, asService) : null;
-  if (sealed.status !== 200 || !opened || opened.status !== 200) {
+  if (sealed.status !== HttpStatus.OK || !opened || opened
+    .status !== HttpStatus.OK) {
     refuse(opened || sealed, 'the service\'s identity cannot wrap and ' +
                              'unwrap with the Transit key ' + TRANSIT_KEY);
   }
-  const rotated = await call('POST', '/v1/transit/keys/' + TRANSIT_KEY +
-                             '/rotate', {}, asService);
+  // THE ONE THAT MATTERS FOR THE KEY. `…/config` is what could retire a
+  // version (min_decryption_version), make the key exportable or let it be
+  // deleted; a 403 is the pass, and anything else stops the stack.
   const configured = await call('POST', '/v1/transit/keys/' + TRANSIT_KEY +
                                 '/config', { exportable: true }, asService);
-  if (rotated.status !== 403 || configured.status !== 403) {
-    throw new Error('the service\'s identity was allowed to rotate (' +
-                    rotated.status + ') or reconfigure (' +
+  if (configured.status !== HttpStatus.FORBIDDEN) {
+    throw new Error('the service\'s identity was allowed to reconfigure (' +
                     configured.status + ') the Transit key its data keys ' +
-                    'are wrapped under, where 403 was expected for both. ' +
-                    POLICY_FILE + ' grants its use and nothing else.');
+                    'are wrapped under, where 403 was expected. ' +
+                    POLICY_FILE + ' grants its use and its rotation, and ' +
+                    'nothing else.');
+  }
+  // ROTATION IS ASKED, NOT DONE. The policy grants `update` on
+  // `…/rotate` so the service's keys.kek-age job can rotate the key; doing
+  // it here would add a version on every `docker compose up`. So the store
+  // is asked what the identity MAY do there. A store whose policy was
+  // declared before the grant answers without `update`: that is not a
+  // refusal — the policy is declared only by a run holding a root token
+  // (the first, or `STS_BAO_TOKEN`), and until one re-declares it the
+  // service cannot rotate and keys.kek-age logs STS-KEYS-0219 once the key
+  // is due. Said, and the stack still starts.
+  const asked = await call('POST', '/v1/sys/capabilities-self',
+    { paths: ['transit/keys/' + TRANSIT_KEY + '/rotate'] }, asService);
+  const rotateCaps = (asked.body &&
+    (asked.body['transit/keys/' + TRANSIT_KEY + '/rotate'] ||
+     asked.body.capabilities)) || [];
+  const canRotate = asked.status === HttpStatus.OK &&
+                    rotateCaps.indexOf('update') >= 0;
+  if (!canRotate) {
+    log.warn('the service\'s identity may not rotate the Transit key ' +
+             TRANSIT_KEY + ' (' + asked.status + ', [' +
+             rotateCaps.join(', ') + ']): this store\'s policy predates ' +
+             'the grant in ' + POLICY_FILE + '. Run the seeder once with ' +
+             'STS_BAO_TOKEN set to a root token made for the purpose ' +
+             '(bao operator generate-root) to declare it again, ' +
+             'or the keys.kek-age job logs STS-KEYS-0219 once the key is ' +
+             'keys.kekMaxAgeDays old.');
   }
   say('proved it with the certificate itself: policies [' + policies + '], ' +
       'the two secrets readable, a write to them refused 403, no other ' +
       'path reachable (secret/' + ADMIN_SECRET_PATH + ' among them), and ' +
-      'the Transit key ' + TRANSIT_KEY + ' usable but neither rotatable nor ' +
-      'reconfigurable.');
+      'the Transit key ' + TRANSIT_KEY + ' usable, ' +
+      (canRotate ? 'rotatable' : 'NOT rotatable (see above)') +
+      ' and not reconfigurable.');
   log.debug("Leaving proveReadOnly().");
 }
 
 async function main() {
   log.debug("Entering main().");
+  if (!DB_PASSWORD) {
+    log.debug("Leaving main(). No database password.");
+    throw new Error('STS_DB_APP_PASSWORD is not set, so there is no database ' +
+                    'password to keep in the store. openbao/seed-start.sh ' +
+                    'generates one on the sts-db-secrets volume; a seeder ' +
+                    'run some other way must be given it.');
+  }
   if (fs.existsSync(CA_FILE)) {
     ca = fs.readFileSync(CA_FILE);
   } else {
@@ -1260,6 +1616,7 @@ async function main() {
     // as pinned, renews the certificate when due, proves the identity, and
     // hands out the start-up tokens.
     await ensureAdminSecrets(token);
+    await ensureDatabaseToken(token);
     await ensureClientCertificate(token);
     await proveReadOnly();
     await issueStartupTokens(token);
@@ -1272,12 +1629,15 @@ async function main() {
   }
   await ensureMount(token, 'secret', 'kv', { options: { version: '2' } });
   await ensureSecrets(token);
+  await ensureDatabaseSecret(token);
   await ensureAdminSecrets(token);
   await ensureTransitKey(token);
   const caPem = await ensurePki(token);
   await ensurePolicy(token);
   await ensureCertAuth(token, caPem);
   await ensureTokenRole(token);
+  await ensureDatabaseRole(token);
+  await ensureDatabaseToken(token);
   await ensureClientCertificate(token, caPem);
   await proveReadOnly();
   await issueStartupTokens(token);

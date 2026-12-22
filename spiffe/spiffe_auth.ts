@@ -132,7 +132,6 @@ const { log, nowSec } = helpers;
 import config = require('../common/config');
 // The mode. A LEAF (rule 3): registers nothing, requires only `config`.
 import mode = require('../common/mode');
-import audit = require('../common/audit');
 // THE ERROR CODES. A LEAF. Every refusal descriptor below carries the condition
 // as `errorCode`, and `spiffe_grpc.ts` puts it on the one audit row the refusal
 // gets; the descriptor itself never reaches a client.
@@ -1188,6 +1187,12 @@ class SpiffeAuth {
       if (foreign.trustDomain === ca.trustDomain()) {
         return;
       }
+      // Only the bundles `spiffe-svid` is assigned, where it is (#2118).
+      const truststores = require('../common/truststores');
+      if (!truststores.trustsSpiffeDomain('spiffe-svid',
+                                          foreign.trustDomain)) {
+        return;
+      }
       ((foreign.document || {}).keys || []).forEach(function (key) {
         if (key.use !== 'x509-svid') return;
         (key.x5c || []).forEach(function (b64) {
@@ -1270,6 +1275,27 @@ class SpiffeAuth {
                reason: 'The presented certificate would not parse: ' +
                                   e.message,
                errorCode: 'STS-SPIFFE-0019' };
+    }
+    // A SIGNATURE OVER A 224-BIT HASH IS NOT RELIED ON IN PRODUCT (#3070,
+    // ASVS 5.0.0 11.4.3), as on every other listener that takes a client
+    // certificate (`tls/tls_server.js`, `demoteWeakHashChain()`). The
+    // authority below checks the signature with node's `verify()`, which
+    // accepts sha224WithRSAEncryption and ecdsa-with-SHA224, and OpenSSL's
+    // handshake allowed it too. Only the leaf: this check walks no chain, and
+    // the authority it is matched against is an anchor. Development is
+    // unchanged.
+    // `tls.acceptSha224ClientCertificates` (#3081) admits it, with a
+    // warning, as at every other door.
+    const weakHash = this.deps.mode.usesBrokenAlgorithms() ? ''
+      : crypto.certificate224BitSignature(leaf);
+    if (weakHash && !crypto.admit224BitClientSignature(leaf, weakHash,
+                                                       'the SPIFFE APIs')) {
+      log.debug('Leaving SpiffeAuth.verifyPresentedCertificate(). Signed ' +
+                'over ' + weakHash + '.');
+      return { ok: false,
+               reason: 'The presented SVID is signed over ' + weakHash +
+                 ', a 224-bit hash, which this service does not rely on.',
+               errorCode: 'STS-SPIFFE-0160' };
     }
     // The clock, with this service's configured skew. An SVID's lifetime is
     // short — an hour by default — so a client whose clock is a few minutes out

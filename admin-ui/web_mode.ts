@@ -144,11 +144,13 @@ class ModePage {
         (inForce ? '</strong>' : '') + '</td>';
     };
     // THE THREE TABLES ARE TABS (2026-10-12); the tiles, what the mode is
-    // and the warning about ignored values are Metadata.
+    // and the warning about ignored values are Metadata. FRAMED AS KEY
+    // PAIRS IS (`secframe`, rcbj 2026-11-16): each tab's content after its
+    // heading.
     const requirements = '<h2 data-tab="requirements">' +
       t.html('consoleMode.changesHeading') +
       '</h2>' +
-      '<table class="grid"><thead><tr><th>' +
+      WebKit.frame('<table class="grid"><thead><tr><th>' +
       t.html('consoleMode.thRequirement') + '</th>' +
       '<th>' + t.html('consoleMode.thDevelopment') + '</th><th>' +
       t.html('consoleMode.thProduct') + '</th><th>' +
@@ -160,10 +162,10 @@ class ModePage {
           cell(row.product, product) + '<td><small>' +
           WebKit.esc(row.where || '') + '</small></td></tr>' +
           ModePage.waived(row, t);
-      }).join('') + '</tbody></table>';
+      }).join('') + '</tbody></table>');
     const settings = '<h2 data-tab="development">' +
       t.html('consoleMode.devOnlyHeading') + '</h2>' +
-      '<p>' + t.html('consoleMode.devOnlyLead') + '</p>' +
+      WebKit.frame('<p>' + t.html('consoleMode.devOnlyLead') + '</p>' +
       '<table class="grid"><thead><tr><th>' +
       t.html('consoleMode.thSetting') + '</th><th>' +
       t.html('consoleMode.thDevOnlyValues') + '</th><th>' +
@@ -186,14 +188,51 @@ class ModePage {
                          '</strong>' + t.html('consoleMode.ignoredMark')
             : ModePage.shown(row.inForce, t)) +
           '</td><td><small>' + WebKit.esc(row.why) + '</small></td></tr>';
-      }).join('') + '</tbody></table>';
+      }).join('') + '</tbody></table>');
     const notYet = '<h2 data-tab="notyet">' +
       t.html('consoleMode.notYetHeading') + '</h2>' +
-      '<ul>' + json.notYet.map(function (row: Json): string {
+      WebKit.frame('<ul>' + json.notYet.map(function (row: Json): string {
         return '<li id="not-yet-' + WebKit.esc(row.id) + '">' +
           WebKit.esc(row.what) + '</li>';
-      }).join('') + '</ul>';
-    return tiles + about + warning + requirements + settings + notYet;
+      }).join('') + '</ul>');
+    // TWO-PERSON APPROVAL (#2166): on or off, in force or not, and the
+    // single-administrator rule's answer, beside what the mode changes.
+    const dc = json.dualControl;
+    const dual = dc ? '<h2 data-tab="dualcontrol">' +
+      t.html('consoleMode.dualHeading') + '</h2>' +
+      WebKit.frame('<p>' + t.html('consoleMode.dualLead') + '</p>' +
+      '<p><strong>' + t.html(dc.inForce ? 'consoleMode.dualInForce'
+        : (dc.on ? 'consoleMode.dualOnNotInForce'
+                 : 'consoleMode.dualOff')) + '</strong></p>' +
+      '<p>' + WebKit.esc(dc.why || '') + '</p>' +
+      '<table class="grid"><thead><tr><th>' +
+      t.html('consoleMode.dualThAuthority') + '</th><th>' +
+      t.html('consoleMode.dualThHolders') + '</th><th>' +
+      t.html('consoleMode.dualThInForce') + '</th></tr></thead><tbody>' +
+      (dc.authorities || []).map(function (row: Json): string {
+        return '<tr><th><code>' + WebKit.esc(row.authority) +
+          '</code></th><td>' + WebKit.esc(String(row.holders)) +
+          '</td><td>' + t.html(row.inForce ? 'consoleMode.dualYes'
+                                           : 'consoleMode.dualNo') +
+          '</td></tr>';
+      }).join('') + '</tbody></table><p><a href="/admin/approvals">' +
+      t.html('consoleMode.dualLink', { n: String(dc.pending || 0) }) +
+      '</a></p>') : '';
+    // THE DATABASE CREDENTIAL (#2254): how this service proves itself to
+    // its database — a client certificate, a password, or both. Nothing
+    // where the store is not a database.
+    const db = json.databaseCredential;
+    const credential = db && db.database ? '<h2 data-tab="database">' +
+      t.html('consoleMode.dbHeading') + '</h2>' +
+      WebKit.frame('<p>' + t.html('consoleMode.dbLead') + '</p>' +
+      '<p><strong>' + t.html(db.certificate
+        ? (db.password ? 'consoleMode.dbCertificateAndPassword'
+                       : 'consoleMode.dbCertificate')
+        : (db.password ? 'consoleMode.dbPassword'
+                       : 'consoleMode.dbNeither')) +
+      '</strong></p>') : '';
+    return tiles + about + warning + requirements + settings + notYet + dual +
+      credential;
   }
 }
 

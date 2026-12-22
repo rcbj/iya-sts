@@ -49,6 +49,7 @@
 // here may require.
 import webMessages = require('../common/web_messages');
 import DocLinks = require('../common/web_doc_links');
+import WebMask = require('../common/web_mask');
 
 // About one rendered line of `.note` text in this console's content column.
 // The column is 62rem at `.note`'s .78em, so a line is nearer 130 characters
@@ -664,6 +665,41 @@ class WebKit {
     return { summary: WebKit.teaserOf(WebKit.plainTextOf(html)), body: html };
   }
 
+  // A FRAME (`.secframe`, rcbj 2026-11-16): a bordered, tinted box around one
+  // block of a page, its heading inside it, as each section of a person's Key
+  // pairs tab is drawn. Frames nest, the tint alternating (admin.ts's
+  // stylesheet). An empty block draws no frame, so a caller can frame a
+  // block that is drawn only sometimes without asking first.
+  /**
+   * Draws a block inside a section frame.
+   *
+   * @param html - the block as HTML, its heading first
+   * @returns the framed block, or '' for an empty one
+   */
+  static frame(html) {
+    html = String(html == null ? '' : html);
+    return html ? '<section class="secframe">' + html + '</section>' : '';
+  }
+
+  // A FRAME THAT STAYS ON METADATA (rcbj 2026-11-16). `WebPages.
+  // protocolTabs()` cuts a page into tabs only at a heading at its top
+  // level, so a section framed after a tab's heading would join that tab;
+  // `data-metadata` is the splitter's marker that returns a block to
+  // Metadata. A `data-tab` heading itself is never framed: it has to stay
+  // at the top level to become the tab's label.
+  /**
+   * Draws a block inside a section frame that the tab splitter keeps on
+   * Metadata.
+   *
+   * @param html - the block as HTML, its heading first
+   * @returns the framed block, or '' for an empty one
+   */
+  static metadataFrame(html) {
+    return WebKit.frame(html).replace('<section class="secframe">',
+                                      '<section class="secframe" ' +
+                                      'data-metadata>');
+  }
+
   // A paragraph of explanation. Short ones are the paragraph they always were;
   // long ones fold. `label` overrides the derived summary and forces the fold,
   // because a caller that bothered to name a block wanted the block.
@@ -833,6 +869,27 @@ class WebKit {
     return '<span class="vals">' + list.map(function (one) {
       return self.clipped(one, keep, t);
     }).join('<br>') + '</span>';
+  }
+
+  // ONE ATTRIBUTE'S VALUES, MASKED WHERE THE REALM MASKS IT (ASVS 5.0.0
+  // 14.2.6): `clippedValues()`'s drawing, behind a masked text and a Show
+  // button for an attribute `common/web_mask.ts`'s policy names, with the
+  // entry's DN for the console's audited Show. Every other attribute is
+  // drawn exactly as `clippedValues()` draws it.
+  /**
+   * Draws one attribute's values, masked where the realm masks it.
+   *
+   * @param name - the attribute
+   * @param values - its value, or its values
+   * @param entry - the DN of the entry they are on
+   * @param t - the page's translator
+   * @returns the HTML
+   */
+  static maskedValues(name, values, entry,
+                      t = webMessages.WebTranslator.fallback()) {
+    const list = Array.isArray(values) ? values : [values];
+    return WebMask.cell(name, list, WebKit.clippedValues(values, undefined, t),
+                        { entry: String(entry || ''), t: t });
   }
 
   // The paging control. Drawn above and below the table both, because the
@@ -1018,7 +1075,9 @@ class WebKit {
   /**
    * Draws a stand-alone rows-per-table form for a drill-down page.
    *
-   * Submitting it resets every table's page to the first.
+   * Submitting it resets every table's page to the first. A path may end
+   * in a fragment: `esc` leaves `#` alone, and a GET on a later tab of a
+   * tabbed page needs one, or the reload shows the first panel.
    *
    * @param path - the page the form submits to
    * @param key - the name of the hidden parameter that selects the drill-down,
@@ -1073,10 +1132,19 @@ class WebKit {
    *
    * @param value - the text the button copies
    * @param t - optional; the translator (#539), the default when left out
+   * @param opts - optional; `id`, the button's id, and `select`, the id of
+   *   a field the runtime selects when the browser refuses to copy, so the
+   *   reader can copy it by hand
    * @returns the markup
    */
-  static copyButton(value, t = webMessages.WebTranslator.fallback()) {
-    return ' <button type="button" class="copybtn" hidden data-copy="' +
+  static copyButton(value, t = webMessages.WebTranslator.fallback(),
+                    opts = null) {
+    const o = opts || {};
+    return ' <button type="button" class="copybtn" hidden' +
+      (o.id ? ' id="' + WebKit.esc(String(o.id)) + '"' : '') +
+      (o.select ? ' data-copy-select="' + WebKit.esc(String(o.select)) +
+        '"' : '') +
+      ' data-copy="' +
       WebKit.esc(String(value == null ? '' : value)) + '" title="' +
       WebKit.esc(t.text('consoleKit.copy.title')) + '">' +
       t.html('consoleKit.copy') + '</button>';
@@ -1102,29 +1170,72 @@ class WebKit {
   // page, a printout and a browser without `:has()` (which shows them all)
   // see everything. A panel with nothing in it gets no tab.
   // ---------------------------------------------------------------------------
+  // A DRILL-DOWN DRAWN INSIDE ITS PARENT'S TABS (rcbj, 2026-11-14): a page
+  // at a path of its own — a remote PEP route's — keeps the tabs of the
+  // page it was opened from. Every tab but its own is `href`, a link to
+  // that tab on the parent page, with no panel here, so its own is the one
+  // panel drawn and the `first`: shown and marked current with no fragment.
+  // Without `href`, nothing changes.
+  //
+  // AND ITS OWN TAB IS A LINK BACK AS WELL (rcbj, 2026-11-15: "clicking on
+  // that leaves you trapped on the route detail sub-subtab"). The tab of
+  // the one panel drawn was `#<its id>`, a fragment of the DRILL-DOWN's
+  // page: Configured Routes on a route's page pointed at the route's page,
+  // so pressing it changed nothing, and no tab of the three rows led back
+  // to the list it was opened from. On a drill-down none of the tabs is
+  // the page itself, so the drawn panel takes an `href` too: a panel with
+  // `html` is drawn here whatever its `href`, and its tab links to the
+  // `href` when it has one, else to its fragment. It is still the `first`,
+  // so it is shown and marked current with no fragment, by the stylesheet
+  // and by the runtime's `markOpenTabs()`, which falls back to the `first`
+  // link when no link's fragment holds the target.
   /**
    * Draws panels as tabs: a bar of links, then each panel with something in
    * it, the first shown when no fragment picks one.
    *
    * @param cls - an extra class for the container
-   * @param panels - `{ id, label, html }` in tab order
+   * @param panels - `{ id, label, html }` in tab order; optionally `href`
+   *   (the tab is a link there; with no `html`, no panel is drawn)
    * @returns the tabs as HTML
    */
   static tabbedPanels(cls, panels) {
-    const shown = panels.filter(function (one) {
-      return String(one.html || '').trim() !== '';
-    });
+    const shown = WebKit.panelsShown(panels);
     return '<div class="tabs ' + WebKit.esc(cls) + '">' +
       '<nav class="tabbar" aria-label="Sections of this page">' +
-      shown.map(function (one, n) {
-        return '<a' + (n === 0 ? ' class="first"' : '') + ' href="#' +
-          WebKit.esc(one.id) + '">' + WebKit.esc(one.label) + '</a>';
+      shown.map(function (one) {
+        return WebKit.tabLink(one);
       }).join('') + '</nav>' +
-      shown.map(function (one, n) {
-        return '<section class="tabpanel' + (n === 0 ? ' first' : '') +
+      shown.filter(WebKit.drawsPanel).map(function (one) {
+        return '<section class="tabpanel' + (one.first ? ' first' : '') +
           '" id="' + WebKit.esc(one.id) + '">' +
           WebKit.withDocLink(one) + '</section>';
       }).join('') + '</div>';
+  }
+
+  // The panels that get a tab, the first one drawn here marked `first`:
+  // the one shown with no fragment.
+  static panelsShown(panels) {
+    const shown = panels.filter(function (one) {
+      return !!one.href || String(one.html || '').trim() !== '';
+    });
+    const first = shown.filter(WebKit.drawsPanel)[0];
+    return shown.map(function (one) {
+      return Object.assign({}, one, { first: one === first });
+    });
+  }
+
+  // A panel drawn on this page: one with something in it. A tab with an
+  // `href` and nothing in it only links elsewhere; one with both is a
+  // drill-down's own panel, drawn here and linking back to its parent.
+  static drawsPanel(one) {
+    return String(one.html || '').trim() !== '';
+  }
+
+  // One tab of a bar: to its panel's fragment, or where `href` says.
+  static tabLink(one) {
+    return '<a' + (one.first ? ' class="first"' : '') + ' href="' +
+      WebKit.esc(one.href ? String(one.href) : '#' + one.id) + '">' +
+      WebKit.esc(one.label) + '</a>';
   }
 
   // THE DOCUMENTATION LINK (#895) sits at the top of a leaf panel. A panel
@@ -1585,7 +1696,7 @@ class WebKit {
     let params = null;
     try {
       params = new URLSearchParams(String(raw || '').replace(/^\?/, ''));
-    } catch (e) {
+    } catch {
       // Unparseable; the bare list is the right answer and is what a form
       // carrying no `back` at all gets anyway.
       return {};
@@ -1716,6 +1827,84 @@ class WebKit {
     }
   };
 
+  // WHAT A RETURN ADDRESS IS USED FOR (#1649).
+  //
+  // The schema `what` says how the value is stored and which request it is
+  // matched against. It does not say what the address is FOR, and on this
+  // grid that sentence is only a truncated `title`. A title is unreachable
+  // from a keyboard, invisible on a touch screen and unread by most screen
+  // readers (`tip()`, above). A setting's description may live only in a
+  // tooltip, because the same text is on the config JSON, the management
+  // API and the configuration page. These sentences have no such door, so
+  // the cell draws them.
+  //
+  // English on purpose, the way `row.what` is drawn (#539). The words around
+  // a field are translated; the attribute's own sentence is not. A catalog
+  // key here would have to be copied into every locale for eight lines of
+  // operator prose.
+  //
+  // The four `redirectAttribute` values, then the two other browser returns
+  // and the two logout endpoints. A family with an empty redirect attribute
+  // is absent: inventing a redirect URI for it would invent a fact.
+  static readonly FIELD_USE_NOTES: Record<string, string> = {
+    oauthRedirectUri:
+      'Where the browser is sent back after authorization, with the ' +
+      'code, the tokens, or the error. OAuth 2.0 and OpenID Connect ' +
+      'call it redirect_uri. OpenID4VCI uses the same list.',
+    samlAssertionConsumerService:
+      'Where the browser is sent back with the SAML response. SAML ' +
+      '2.0\'s assertion consumer service. SAML 1.1 posts the assertion ' +
+      'to the same address.',
+    wsfedReplyUrl:
+      'Where the browser is sent back with the sign-in response. ' +
+      'WS-Federation calls it wreply.',
+    gnapFinishUri:
+      'Where the browser is sent, or a finish push is delivered, when ' +
+      'the person finishes approving a grant. GNAP\'s interaction ' +
+      'finish URI.',
+    oauthPostLogoutRedirectUri:
+      'Where the browser is sent after sign-out, when the client ' +
+      'asked. OpenID Connect\'s post_logout_redirect_uri. Once the ' +
+      'client lists any, the address must be one of them, in every ' +
+      'mode. While it lists none, only development mode outside ' +
+      'OAuth 2.1 follows the address asked for.',
+    oauthClaimsRedirectUri:
+      'Where the browser is sent after claims are gathered for a UMA ' +
+      'permission ticket. UMA\'s claims_redirect_uri. Not an OAuth ' +
+      'redirect_uri unless it is also listed on oauthRedirectUri.',
+    samlSingleLogoutService:
+      'Where a SAML logout request or response is sent. The single ' +
+      'logout service, not the assertion consumer service.',
+    wsfedSignOutUri:
+      'Where a WS-Federation sign-out cleanup is sent ' +
+      '(wsignoutcleanup1.0). Not wreply.'
+  };
+
+  /**
+   * The sentence that says what a return address is used for, or '' when
+   * the attribute is not one.
+   *
+   * @param attribute - the attribute name
+   * @returns the sentence, or ''
+   */
+  static fieldUseNote(attribute): string {
+    return WebKit.FIELD_USE_NOTES[String(attribute || '')] || '';
+  }
+
+  /**
+   * That sentence as a visible line under the field's name, escaped, or ''
+   * when the attribute is not a return address.
+   *
+   * @param attribute - the attribute name
+   * @returns the line as HTML, or ''
+   */
+  static fieldUseHtml(attribute): string {
+    const text = WebKit.fieldUseNote(attribute);
+    return text
+      ? '<div class="fg-use">' + WebKit.esc(text) + '</div>'
+      : '';
+  }
+
   /**
    * The label a choice is drawn with: a URN's last two sections, any other
    * value as it is.
@@ -1820,8 +2009,60 @@ class WebKit {
     return 'pf ' + list.map(function (id) { return 'pf-' + id; }).join(' ');
   }
 
+  // A LIST OF FREE TEXT, one box per value with its bin and a "+" (the
+  // field grid's array cell). A function of its own since #1917, so the
+  // WS-Trust message-protection boxes can draw a map's list again in the
+  // browser, after rewriting its values, exactly as the grid draws it.
   /**
-   * Draws one field of the grid: its name (with its sentence as a tooltip),
+   * Draws a free-text list field's boxes, bins and "+".
+   *
+   * @param row - the field, typed (`attribute`, `what`, `example`)
+   * @param held - its values
+   * @param options - `fieldGridCell()`'s options (`redraw`, `derived`)
+   * @param t - optional; the translator (#539), the default when left out
+   * @returns the list as HTML
+   */
+  static fieldListOf(row, held, options,
+                     t = webMessages.WebTranslator.fallback()) {
+    const opts = options || {};
+    const name = 'field.' + row.attribute;
+    const id = 'fg-' + row.attribute;
+    const hint = WebKit.tip(row.what || row.attribute);
+    const eg = t.text('consoleKit.grid.example');
+    return '<div class="fg-list">' + held.map(function (value, n) {
+      return '<div class="fg-item"><input type="text" id="' +
+        WebKit.esc(id + '-' + n) + '" name="' + WebKit.esc(name + '.' + n) +
+        '" value="' + WebKit.esc(value) + '"' + hint +
+        (row.example
+          ? ' placeholder="' + WebKit.esc(eg + row.example) +
+            '"' : '') + ' aria-label="' +
+        WebKit.esc(t.text('consoleKit.grid.valueN',
+                          { attribute: row.attribute, n: n + 1 })) + '">' +
+        '<button type="submit" class="secondary fg-drop" name="drop" ' +
+        'value="' + WebKit.esc(row.attribute + '.' + n) + '" formaction="' +
+        WebKit.esc(opts.redraw + '#fgc-' + row.attribute) +
+          '" formnovalidate ' +
+        'title="' + WebKit.esc(t.text('consoleKit.grid.delete')) +
+        '" aria-label="' + WebKit.esc(t.text('consoleKit.grid.deleteN',
+          { n: n + 1, attribute: row.attribute })) + '">' +
+        WebKit.trashIcon() +
+        '</button></div>';
+    }).join('') +
+    WebKit.derivedListItems((opts.derived || {})[row.attribute], t) +
+    (held.length || ((opts.derived || {})[row.attribute] || []).length
+      ? '' : '<span class="state-none">' +
+      t.html('consoleKit.grid.noValues') + '</span>') +
+    '<button type="submit" class="secondary fg-grow" name="grow" value="' +
+    WebKit.esc(row.attribute) + '" formaction="' +
+    WebKit.esc(opts.redraw + '#fgc-' + row.attribute) +
+    '" formnovalidate title="' + WebKit.esc(t.text('consoleKit.grid.add')) +
+    '" aria-label="' + WebKit.esc(t.text('consoleKit.grid.addTo',
+      { attribute: row.attribute })) + '">+</button></div>';
+  }
+
+  /**
+   * Draws one field of the grid: its name (with its storage sentence as a
+   * tooltip), what a return address is used for when it is one (#1649),
    * the families it belongs to, and the control its type needs.
    *
    * @param row - the field's row, typed by `gridFieldTyped()`
@@ -1894,35 +2135,7 @@ class WebKit {
             outside(row.choices, value) + '</label>';
         }).join('') + '</div>';
     } else if (row.type === 'array') {
-      control = '<div class="fg-list">' + held.map(function (value, n) {
-        return '<div class="fg-item"><input type="text" id="' +
-          WebKit.esc(id + '-' + n) + '" name="' + WebKit.esc(name + '.' + n) +
-          '" value="' + WebKit.esc(value) + '"' + hint +
-          (row.example
-            ? ' placeholder="' + WebKit.esc(eg + row.example) +
-              '"' : '') + ' aria-label="' +
-          WebKit.esc(t.text('consoleKit.grid.valueN',
-                            { attribute: row.attribute, n: n + 1 })) + '">' +
-          '<button type="submit" class="secondary fg-drop" name="drop" ' +
-          'value="' + WebKit.esc(row.attribute + '.' + n) + '" formaction="' +
-          WebKit.esc(opts.redraw + '#fgc-' + row.attribute) +
-            '" formnovalidate ' +
-          'title="' + WebKit.esc(t.text('consoleKit.grid.delete')) +
-          '" aria-label="' + WebKit.esc(t.text('consoleKit.grid.deleteN',
-            { n: n + 1, attribute: row.attribute })) + '">' +
-          WebKit.trashIcon() +
-          '</button></div>';
-      }).join('') +
-      WebKit.derivedListItems((opts.derived || {})[row.attribute], t) +
-      (held.length || ((opts.derived || {})[row.attribute] || []).length
-        ? '' : '<span class="state-none">' +
-        t.html('consoleKit.grid.noValues') + '</span>') +
-      '<button type="submit" class="secondary fg-grow" name="grow" value="' +
-      WebKit.esc(row.attribute) + '" formaction="' +
-      WebKit.esc(opts.redraw + '#fgc-' + row.attribute) +
-      '" formnovalidate title="' + WebKit.esc(t.text('consoleKit.grid.add')) +
-      '" aria-label="' + WebKit.esc(t.text('consoleKit.grid.addTo',
-        { attribute: row.attribute })) + '">+</button></div>';
+      control = WebKit.fieldListOf(row, held, opts, t);
     } else if (row.type === 'boolean') {
       const upper = first.toUpperCase();
       const radio = function (value, label) {
@@ -1975,6 +2188,13 @@ class WebKit {
             (opts.secretLifetime || '')
           : '');
     }
+    // A MASKED FIELD (ASVS 5.0.0 14.2.6): the control the cell would draw,
+    // behind a masked text and a Show button, for an attribute the realm
+    // masks and that holds a value. Hidden, it is still in the form, so a
+    // Save posts it unchanged. `opts.entry` names whose value it is, for
+    // the console's audited Show.
+    control = WebMask.cell(row.attribute, held, control,
+                           { entry: String(opts.entry || ''), t: t });
     const labels = row.forText !== undefined ? String(row.forText)
       : row.everyFamily ? t.text('consoleKit.grid.everyProtocol')
       : row.families.map(function (family) {
@@ -2036,6 +2256,9 @@ class WebKit {
       // A FIELD A CREATE MUST FILL (#396): the realm's attribute policy.
       (row.required ? t.html('consoleKit.grid.required') : '') +
       '</span>' +
+      // #1649: what the address is FOR, on the page. The tooltip above is
+      // the storage sentence, and a title is not a place this can live.
+      WebKit.fieldUseHtml(row.attribute) +
       control +
       // #488: a value the service will not use as written, said beside the
       // field that holds it — the page data's `fieldWarnings`, one line each.
@@ -2365,6 +2588,388 @@ class WebKit {
     }).join('');
   }
 
+  // A DIRECTORY OBJECT'S CREATE FORM (#1132): every create page under
+  // Directory calls out its required fields the way New user does — the
+  // field grid's `fg-required` (a red rule down the cell's left, a red
+  // asterisk after its name, and "required" in words, so the colour is
+  // never the only sign) — and the browser refuses an empty one as the
+  // server would. WHICH fields are required is the server's: each page's
+  // `GET /admin-api/<object>/new` answers its `fields`, each with
+  // `required`, so a page cannot outline a field its create accepts
+  // without, nor miss one it refuses without. The page supplies only the
+  // words (`label`, `hint`) and the control's shape.
+  //
+  // A field the create needs only for some choices (`requiredWhen`, a
+  // secret destination's region) is marked the same way while that choice
+  // is selected — the outline, the asterisk, the word "required", the
+  // browser's `required` and the note above the form — and says which
+  // choices need it while it is not. Changing the choice moves the mark.
+
+  // What each field is drawn as holding. An empty select, or a value it
+  // does not offer, follows its first choice: that is the option the
+  // browser shows before anyone changes it, and the mark has to agree.
+  /**
+   * The value each field is drawn as holding, selects included.
+   *
+   * @param rows - the form's fields, as `createFields()` takes them
+   * @param held - what a refused create posted, by name
+   * @returns each field's value, by name
+   */
+  static chosenOf(rows, held) {
+    const values = held || {};
+    const chosen = {};
+    (rows || []).forEach(function (row) {
+      const raw = values[row.name] !== undefined ? values[row.name]
+                                                  : row.value;
+      let value = Array.isArray(raw) ? (raw.length ? String(raw[0]) : '')
+        : raw === undefined || raw === null ? '' : String(raw);
+      if (row.type === 'select') {
+        const choices = row.choices || [];
+        const known = choices.some(function (one) {
+          return String(one.value) === value;
+        });
+        if ((value === '' || !known) && choices.length &&
+            String(choices[0].value) !== '') {
+          value = String(choices[0].value);
+        }
+      }
+      chosen[row.name] = value;
+    });
+    // A FIELD ANOTHER ROW'S REQUIREMENT NAMES, DRAWN OUTSIDE THE GRID
+    // (#1132's follow-ups: New user's service-account box), read from what
+    // the form holds, so the outline agrees with the box as drawn.
+    (rows || []).forEach(function (row) {
+      const field = row.requiredWhen ? String(row.requiredWhen.field) : '';
+      if (field && chosen[field] === undefined) {
+        const raw = values[field];
+        chosen[field] = Array.isArray(raw) ? (raw.length ? String(raw[0]) : '')
+          : raw === undefined || raw === null || raw === false ? ''
+          : String(raw);
+      }
+    });
+    return chosen;
+  }
+
+  /**
+   * Whether a choice meets a `requiredWhen`'s values: one of them, or, for
+   * `*`, anything at all (two fields that go together).
+   *
+   * @param values - `requiredWhen.values`
+   * @param current - what the named field holds
+   * @returns true when the field is required for it
+   */
+  static whenMet(values, current) {
+    const list = (values || []).map(String);
+    const now = String(current == null ? '' : current);
+    return list.indexOf('*') >= 0 ? now.trim() !== ''
+                                  : list.indexOf(now) >= 0;
+  }
+
+  /**
+   * Whether a field is required for the values the form holds.
+   *
+   * A yes/no pair is never required: No is checked when the answer is no.
+   * A field that is always required stays required. A field required for
+   * some choices is required only while the choice it names is selected.
+   *
+   * @param row - one field, as `createFields()` takes it
+   * @param chosen - each field's value, as `chosenOf()` returns it
+   * @returns true when the field is required for those values
+   */
+  static requiredNow(row, chosen) {
+    if (!row || row.type === 'checkbox' || row.type === 'checks') {
+      return false;
+    }
+    if (row.required) {
+      return true;
+    }
+    const when = row.requiredWhen;
+    if (!when) {
+      return false;
+    }
+    const current = String((chosen && chosen[when.field]) || '');
+    return WebKit.whenMet(when.values, current);
+  }
+
+  /**
+   * The words under a field's name: "required", or which choices need it.
+   *
+   * Both are drawn for a conditional field, and the one that does not
+   * apply is hidden, so changing the choice shows the other without
+   * rebuilding the form. The classes are not `fg-required`: that class is
+   * the cell's outline.
+   *
+   * @param active - the field is required for the choice selected now
+   * @param when - `requiredWhen`, or nothing when the field is not
+   *   conditional
+   * @param t - the translator
+   * @returns the words as HTML
+   */
+  static requirementWords(active, when, t) {
+    if (!when) {
+      return active ? t.html('consoleKit.grid.required') : '';
+    }
+    return '<span class="fg-req-word"' + (active ? '' : ' hidden') + '>' +
+      t.html('consoleKit.grid.required') + '</span>' +
+      '<span class="fg-req-when"' + (active ? ' hidden' : '') + '>' +
+      ((when.values || []).map(String).indexOf('*') >= 0
+        ? t.html('consoleKit.create.requiredWhenFilled',
+                 { field: String(when.field) })
+        : t.html('consoleKit.create.requiredWhen', {
+          field: String(when.field),
+          values: (when.values || []).join(', ')
+        })) + '</span>';
+  }
+
+  /**
+   * Draws the fields of a directory object's create form as a field grid.
+   *
+   * @param rows - each field: `name` (the posted name), `label` (HTML),
+   *   `hint` (HTML, optional), `type` (`text`, `email`, `number`,
+   *   `password`, `long` for a text area, `select`, `checkbox` for a
+   *   yes/no pair, `checks` for a box per choice), `choices` for a select
+   *   or boxes (`value`, `label`), `checkedValue`, `uncheckedValue`,
+   *   `boxLabel` and `uncheckedLabel` for the pair,
+   *   `value` (what it starts with), `required`, `placeholder`, and `attrs`
+   *   (more attributes of the control, by name: `maxlength`, `pattern`, …)
+   * @param values - optional; what each field holds, by name (a refused
+   *   create's own fields)
+   * @param t - optional; the translator (#539), the default when left out
+   * @returns the grid as HTML
+   */
+  static createFields(rows, values?,
+                      t = webMessages.WebTranslator.fallback()) {
+    const held = values || {};
+    const chosen = WebKit.chosenOf(rows, held);
+    return '<div class="fg">' + rows.map(function (row) {
+      const id = 'new-' + String(row.name).replace(/[^A-Za-z0-9_-]/g, '-');
+      const active = WebKit.requiredNow(row, chosen);
+      // What a refused create posted, else the field's own starting value
+      // (`value`, the create's default where it has one to show). A select
+      // shows the choice `chosenOf()` settled on, so the outline and the
+      // selected option are the same choice.
+      const raw = held[row.name] !== undefined ? held[row.name] : row.value;
+      const value = Array.isArray(raw) ? raw.join('\n')
+        : raw === undefined || raw === null ? '' : String(raw);
+      const shown = row.type === 'select' ? String(chosen[row.name] || '')
+                                           : value;
+      const ticked = [].concat(raw === undefined || raw === null ? [] : raw)
+        .map(String);
+      const attrs = Object.keys(row.attrs || {}).map(function (name) {
+        return ' ' + WebKit.esc(name) + '="' +
+          WebKit.esc(String(row.attrs[name])) + '"';
+      }).join('') +
+        (row.placeholder
+          ? ' placeholder="' + WebKit.esc(row.placeholder) + '"' : '') +
+        (active ? ' required aria-required="true"' : '');
+      let control;
+      switch (row.type) {
+        case 'checkbox': {
+          // A YES AND A NO (#1132). One checkbox whose unticked state meant
+          // "no" reads as nothing chosen. No is checked unless the field
+          // holds the yes value, so the pair always posts an answer and is
+          // not marked required.
+          const yesValue = String(row.checkedValue || 'true');
+          const noValue = row.uncheckedValue === undefined ? 'false'
+            : String(row.uncheckedValue);
+          const yesLabel = row.boxLabel || t.text('consoleKit.create.yes');
+          const noLabel = row.uncheckedLabel ||
+            t.text('consoleKit.create.no');
+          const yes = ticked.indexOf(yesValue) >= 0;
+          const radio = function (value, label, checked) {
+            return '<label class="fg-radio"><input type="radio" name="' +
+              WebKit.esc(row.name) + '" value="' + WebKit.esc(value) + '"' +
+              (checked ? ' checked' : '') + '> ' + WebKit.esc(label) +
+              '</label>';
+          };
+          control = '<div class="fg-checks" role="radiogroup" ' +
+            'aria-labelledby="' + WebKit.esc(id) + '-name">' +
+            radio(yesValue, yesLabel, yes) +
+            radio(noValue, noLabel, !yes) + '</div>';
+          break;
+        }
+        case 'checks': {
+          // A BOX PER CHOICE: a ticked box posts its value and an unticked
+          // one posts nothing, so the group is never marked required.
+          const boxes = row.choices || [];
+          control = '<div class="fg-checks" role="group" aria-labelledby="' +
+            WebKit.esc(id) + '-name">' + boxes.map(function (one) {
+              return '<label class="fg-radio"><input type="checkbox" name="' +
+                WebKit.esc(row.name) + '" value="' + WebKit.esc(one.value) +
+                '"' + (ticked.indexOf(String(one.value)) >= 0 ? ' checked'
+                                                              : '') + '>' +
+                WebKit.esc(one.label) + '</label>';
+            }).join('') + '</div>';
+          break;
+        }
+        case 'select':
+          control = '<select id="' + WebKit.esc(id) + '" name="' +
+            WebKit.esc(row.name) + '"' + attrs + '>' +
+            (row.choices || []).map(function (one) {
+              return '<option value="' + WebKit.esc(one.value) + '"' +
+                (String(one.value) === shown ? ' selected' : '') + '>' +
+                WebKit.esc(one.label) + '</option>';
+            }).join('') + '</select>';
+          break;
+        case 'long':
+          control = '<textarea id="' + WebKit.esc(id) + '" name="' +
+            WebKit.esc(row.name) + '" rows="3"' + attrs + '>' +
+            WebKit.esc(value) + '</textarea>';
+          break;
+        default: {
+          const type = ['email', 'number', 'password'].indexOf(row.type) >= 0
+            ? row.type : 'text';
+          // A password is never drawn back into its box.
+          control = '<input type="' + type + '" id="' + WebKit.esc(id) +
+            '" name="' + WebKit.esc(row.name) + '"' +
+            (type === 'password' ? '' : ' value="' + WebKit.esc(value) + '"') +
+            attrs + '>';
+          break;
+        }
+      }
+      // A box list's name heads the cell; a label names one control.
+      const grouped = row.type === 'checkbox' || row.type === 'checks';
+      const when = row.type === 'checkbox' || row.type === 'checks'
+        ? null : row.requiredWhen;
+      const whenAttrs = when
+        ? ' data-required-when-field="' +
+          WebKit.esc(String(when.field)) +
+          '" data-required-when-values="' +
+          WebKit.esc((when.values || []).join(' ')) + '"'
+        : '';
+      const labelText = WebKit.unescapeText(WebKit.plainTextOf(row.label));
+      return '<div id="fgc-' + WebKit.esc(id) + '" class="fg-cell' +
+        (active ? ' fg-required' : '') + '" data-label="' +
+        WebKit.esc(labelText) + '"' + whenAttrs + '>' +
+        (grouped
+          ? '<span class="fg-name" id="' + WebKit.esc(id) + '-name">' +
+            row.label + '</span>'
+          : '<label class="fg-name" for="' + WebKit.esc(id) + '">' +
+            row.label + '</label>') +
+        '<span class="fg-for">' + (row.hint || '') +
+        WebKit.requirementWords(active, when, t) +
+        '</span>' + control + '</div>';
+    }).join('') + '</div>';
+  }
+
+  /**
+   * The note above a create form naming the fields it requires (#1132).
+   *
+   * @param rows - the form's fields, as `createFields()` takes them
+   * @param t - optional; the translator (#539), the default when left out
+   * @param values - optional; what the form holds, as `createFields()`
+   *   takes it, so a field required for the selected choice is named too
+   * @returns the note as HTML
+   */
+  static requiredNote(rows, t = webMessages.WebTranslator.fallback(),
+                      values?) {
+    const chosen = WebKit.chosenOf(rows, values || {});
+    const named = (rows || []).filter(function (row) {
+      return WebKit.requiredNow(row, chosen);
+    }).map(function (row) {
+      // A parameter is text, escaped by the translator: the label's words.
+      return WebKit.unescapeText(WebKit.plainTextOf(row.label));
+    });
+    if (!named.length) {
+      return WebKit.note(t.html('consoleKit.create.nothingRequired'));
+    }
+    // A private-use token, so the list can be wrapped after translation.
+    // The translator escapes `'` as `&#39;` and `WebKit.esc` as `&apos;`,
+    // and finding the list by escaping it again would miss a label that
+    // contains one. No catalog holds this token.
+    const token = '\uE000';
+    const formatted = t.html('consoleKit.create.requiredFields',
+                             { list: token });
+    const list = named.join(', ');
+    const html = formatted.indexOf(token) >= 0
+      ? formatted.split(token).join('<span data-required-list>' +
+          webMessages.WebMessages.esc(list) + '</span>')
+      : t.html('consoleKit.create.requiredFields', { list: list });
+    const conditional = (rows || []).some(function (row) {
+      return row.requiredWhen;
+    });
+    // A folded note lifts its opening sentence into the summary as text,
+    // and the list would stop being a node the browser can rewrite when
+    // the choice changes. A form with such a field keeps the paragraph.
+    return conditional ? '<p class="note">' + html + '</p>'
+                       : WebKit.note(html);
+  }
+
+  /**
+   * Joins a create page's words to the server's field list (#1132): the
+   * server says which fields there are and which are required, the page
+   * what each is called and what control it is.
+   *
+   * @param served - `createFields` from the page's `/new` answer: `name`,
+   *   `required`
+   * @param words - the page's own rows by name, as `createFields()` takes
+   *   them, without `required`
+   * @returns the rows to draw, in the server's order; a field the page has
+   *   no words for is drawn as a text box under its own name
+   */
+  static createRows(served, words) {
+    return (served || []).map(function (one) {
+      const own = words[one.name] || { label: WebKit.esc(one.name),
+                                       type: 'text' };
+      return Object.assign({}, own, { name: one.name,
+                                      required: !!one.required,
+                                      requiredWhen: one.requiredWhen ||
+                                                    null });
+    });
+  }
+
+  // THE CREATE FORM EVERY DIRECTORY CREATE PAGE DRAWS (#1132), in New
+  // user's order: a refusal floating over the form (`refusalBanner()`),
+  // the note naming what is required, the fields as a grid, and the button.
+  // A refused create comes back with every box as it was typed: the answer
+  // carries the posted fields as `state.draft` (`WebAnswers.redraw()`).
+  /**
+   * Draws a directory object's create form.
+   *
+   * @param json - the page's `/new` answer, with `createFields` and, after
+   *   a refusal, `state` (`draft`, `error`)
+   * @param spec - `post` (the path the form posts to), `action` (the
+   *   hidden action), `words` (each field's words by name, as
+   *   `createRows()` takes them), `heading` and `button` (HTML), and
+   *   optionally `hidden` (more hidden fields by name), `before` (HTML
+   *   drawn above the fields) and `after` (HTML below the button)
+   * @param t - optional; the translator (#539), the default when left out
+   * @returns the form as HTML
+   */
+  static createForm(json, spec, t = webMessages.WebTranslator.fallback()) {
+    const state = json.state || {};
+    const rows = WebKit.createRows(json.createFields, spec.words || {});
+    const hidden = Object.assign({ action: spec.action }, spec.hidden || {});
+    return WebKit.refusalBanner(state.error) +
+      '<form method="post" action="' + WebKit.esc(spec.post) +
+      '" class="newapp">' +
+      Object.keys(hidden).map(function (name) {
+        return '<input type="hidden" name="' + WebKit.esc(name) +
+          '" value="' + WebKit.esc(String(hidden[name])) + '">';
+      }).join('') +
+      WebKit.frame('<h2>' + spec.heading + '</h2>' +
+        WebKit.requiredNote(rows, t, state.draft) + (spec.before || '') +
+        WebKit.createFields(rows, state.draft, t) +
+        '<div class="formrow"><button type="submit">' + spec.button +
+        '</button></div>' + (spec.after || '')) +
+      '</form>';
+  }
+
+  /**
+   * The way from a list page to its create page (#1132): a link that looks
+   * like the next action, which is what it is — nothing is written by
+   * pressing it. `/admin/applications`' New application is the model.
+   *
+   * @param href - the create page
+   * @param label - the button's words (HTML)
+   * @param note - optional; a note under it (HTML)
+   * @returns the link as HTML
+   */
+  static createLink(href, label, note?) {
+    return '<p><a class="btn" href="' + WebKit.esc(href) + '">' + label +
+      '</a></p>' + (note ? WebKit.note(note) : '');
+  }
+
   /**
    * Reads the grid's values out of a posted form, keeping every list box —
    * an empty one included — in box order, and applies a "+" or a delete.
@@ -2654,23 +3259,54 @@ class WebKit {
    * mechanism one level down.
    *
    * @param label - what the bar is, for a screen reader
-   * @param panels - `{ id, label, html }` in tab order
+   * @param panels - `{ id, label, html }` in tab order; `href` as
+   *   `tabbedPanels()` takes it
    * @returns the sub-tabs as HTML
    */
   static subTabbedPanels(label, panels) {
-    const shown = panels.filter(function (one) {
-      return String(one.html || '').trim() !== '';
-    });
+    const shown = WebKit.panelsShown(panels);
     return '<div class="subtabs"><nav class="tabbar subbar" aria-label="' +
       WebKit.esc(label) + '">' +
-      shown.map(function (one, n) {
-        return '<a' + (n === 0 ? ' class="first"' : '') + ' href="#' +
-          WebKit.esc(one.id) + '">' + WebKit.esc(one.label) + '</a>';
+      shown.map(function (one) {
+        return WebKit.tabLink(one);
       }).join('') + '</nav>' +
-      shown.map(function (one, n) {
-        return '<div class="subpanel' + (n === 0 ? ' first' : '') + '" id="' +
-          WebKit.esc(one.id) + '">' + WebKit.withDocLink(one) + '</div>';
+      shown.filter(WebKit.drawsPanel).map(function (one) {
+        return '<div class="subpanel' + (one.first ? ' first' : '') +
+          '" id="' + WebKit.esc(one.id) + '">' + WebKit.withDocLink(one) +
+          '</div>';
       }).join('') + '</div>';
+  }
+
+  // A DRILL-DOWN'S TITLE INSIDE ITS PARENT'S TABS (rcbj, 2026-11-15: "There
+  // needs to be a title on this section specifying that you are now on the
+  // xyz route detail sub-subtab. There needs to be a clear / obvious way to
+  // get back"). The tab rows say where the page was opened from and mark
+  // that tab current, which on its own reads as if the reader were still
+  // ON it. So the panel opens with this: an indented heading, the level
+  // below the innermost tab row (`.drilltitle`'s rule and left bar), what
+  // it is about beside it, and a back link to the tab it was opened from.
+  // A heading rather than a fourth row of tabs: a bar with one tab would
+  // offer nothing to press but the page itself. THE BACK LINK COMES FIRST
+  // (rcbj, 2026-11-15: "just below the 'Configured Routes' tab marker"),
+  // directly under the innermost tab row, and the heading after it.
+  /**
+   * Draws a drill-down's head: a back link to the tab it was opened from,
+   * then its title with a note beside it.
+   *
+   * @param titleHtml - the title, as HTML
+   * @param asideHtml - beside the title (such as the route's path), as
+   *   HTML; '' for none
+   * @param backHref - the parent tab's address, page and fragment
+   * @param backHtml - the back link's text, as HTML
+   * @returns the heading row as HTML
+   */
+  static drillTitle(titleHtml: string, asideHtml: string, backHref: string,
+                    backHtml: string): string {
+    return '<p class="drillback"><a href="' + WebKit.esc(backHref) + '">' +
+      backHtml + '</a></p><div class="drilltitle"><h2>' + titleHtml +
+      '</h2>' +
+      (asideHtml ? '<span class="drillaside">' + asideHtml + '</span>'
+                 : '') + '</div>';
   }
 
   // A list of names, each in its own <code>. Written as a function because the

@@ -64,6 +64,23 @@ fn rows(source: &str) -> Vec<(String, String, String)> {
     out
 }
 
+/// The rows of `NOT_YET_PORTED`, one line each.
+fn unported(source: &str) -> Vec<(String, String, String)> {
+    source
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("not_ported(\""))
+        .filter_map(|inner| {
+            let parts: Vec<&str> = inner.split('"').collect();
+            match parts.as_slice() {
+                [method, _, path, _, id, ..] => {
+                    Some((method.to_string(), path.to_string(), id.to_string()))
+                }
+                _ => None,
+            }
+        })
+        .collect()
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let doc_file = "src/generated/openapi.authn.json";
     let rows_file = "src/operations.rs";
@@ -85,18 +102,32 @@ fn main() -> Result<(), Box<dyn Error>> {
             model.insert(format!("{} {} {}", id, method.to_uppercase(), path));
         }
     }
-    let mut routed = BTreeSet::new();
-    for (method, path, id) in rows(&fs::read_to_string(rows_file)?) {
-        let documented = path
-            .split('/')
-            .map(|p| match p.strip_prefix(':') {
-                Some(name) => format!("{{{}}}", name),
-                None => p.to_string(),
+    let source = fs::read_to_string(rows_file)?;
+    let named = |list: Vec<(String, String, String)>| -> BTreeSet<String> {
+        list.into_iter()
+            .map(|(method, path, id)| {
+                let documented = path
+                    .split('/')
+                    .map(|p| match p.strip_prefix(':') {
+                        Some(name) => format!("{{{}}}", name),
+                        None => p.to_string(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join("/");
+                format!("{} {} {}", id, method, documented)
             })
-            .collect::<Vec<_>>()
-            .join("/");
-        routed.insert(format!("{} {} {}", id, method, documented));
+            .collect()
+    };
+    let mut routed = named(rows(&source));
+    let waiting = named(unported(&source));
+    if let Some(both) = routed.intersection(&waiting).next() {
+        return Err(format!(
+            "src/operations.rs routes {:?} and names it NOT_YET_PORTED.",
+            both
+        )
+        .into());
     }
+    routed.extend(waiting);
     let only_model: Vec<_> = model.difference(&routed).collect();
     let only_rows: Vec<_> = routed.difference(&model).collect();
     if !only_model.is_empty() || !only_rows.is_empty() {

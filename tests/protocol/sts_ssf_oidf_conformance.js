@@ -44,6 +44,7 @@ const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const oidf = require("./conformance_suite.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -118,7 +119,14 @@ async function prepare(plan) {
   const id = ("ssf-" + plan.key + "-" + TAG).slice(0, 31).replace(/-+$/, "");
   const realm = await oidf.makeRealm(root, id, "Conformance " + plan.name, [
     ["oauth2.openRegistration", true],
-    ["ssf.pushCaFile", oidf.suiteCaFile()]]);
+    ["ssf.pushCaFile", oidf.suiteCaFile()],
+    // EVERY PERSON'S EVENTS, AS BEFORE #2234: the plans' subject-control
+    // modules add and expect events about subjects of their own choosing,
+    // nobody signed in to the receiver, which an application's stream now
+    // refuses by default (`ssf.applicationStreamScope`, a 403 SSF 1.0
+    // section 8.1.3.2 permits). The scope itself is
+    // `sts_ssf_application_sessions.js`'s.
+    ["ssf.applicationStreamScope", "all"]]);
   const person = names.usernameFor("conf-" + plan.key);
   await oidf.makePerson(realm.api, person, PASSWORD);
   const registered = await oidf.send(realm.base + "/oauth2/register", {
@@ -129,7 +137,8 @@ async function prepare(plan) {
       response_types: ["code"],
       redirect_uris: ["https://receiver.invalid/callback"],
       token_endpoint_auth_method: "client_secret_post" }) });
-  assert.strictEqual(registered.status, 201, plan.key + " receiver: " +
+  assert.strictEqual(registered.status, HttpStatus.CREATED, plan.key +
+                     " receiver: " +
                      registered.raw.slice(0, 400));
   // ssf.read and ssf.manage are this service's protected scopes (#110): a
   // registration may not grant them to itself, and an administrator
@@ -226,7 +235,8 @@ async function runPlan(plan, prepared) {
     encodeURIComponent(plan.name) + "&variant=" +
     encodeURIComponent(JSON.stringify(plan.variant)),
     prepared.configuration);
-  assert.ok(created.status === 201 || created.status === 200,
+  assert.ok(created.status === HttpStatus.CREATED || created
+    .status === HttpStatus.OK,
             "creating " + plan.name + ": " + created.raw.slice(0, 400));
   const results = [];
   const modules = created.body.modules || [];

@@ -149,7 +149,8 @@
     "/admin-api/applications/new",
     "/admin-api/ldap/devices",
     "/admin-api/ldap/policies",
-    "/admin-api/ldap/peps"
+    "/admin-api/ldap/peps",
+    "/admin-api/xacml/pep-clusters"
    ]
   },
   "listeners": {

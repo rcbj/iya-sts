@@ -123,6 +123,7 @@ import DomainMap = require('../common/domain_map');
 // #221: the one predicate every door asks (a leaf).
 import serviceAccounts = require('../common/service_accounts');
 import events = require('./ssf_events');
+import SsfProperties = require('./properties');
 import subjects = require('./ssf_subjects');
 
 // One register row. See `blankRow()`.
@@ -158,6 +159,17 @@ interface RiscRow {
   // When the account entered opt-out-initiated (#146), for the job that makes
   // it effective after risc.optOutDelayHours. '' in any other state.
   optOutInitiatedAt?: string;
+  // How many opt moves the account holder made (and the job that makes an
+  // opt-out effective), #1590: what `mergeRows()` reads the opt state by.
+  optGen?: number;
+  // 'job' when the last counted move was the job's opt-out-effective (#1590):
+  // of two moves that make the same count, the holder's stands.
+  optBy?: string;
+  // When the opt state last moved, and the state it moved to then (#1590).
+  // A node of an older build changes `optOut` and not these, so a row whose
+  // state is not its mark was moved at `updatedAt`.
+  optAt?: string;
+  optMark?: string;
   credentialStanding: string;
   credentialChangeRequired: boolean;
   recoveryActivated: boolean;
@@ -175,6 +187,10 @@ interface RiscRow {
   // service's own receivers tell a person's own report from somebody else's
   // (`ownAct()`). Absent on a row from before it.
   ownActs?: Array<{ txn: string; at: string }>;
+  // When the row was dropped (#2841): a MARKER, kept so a merge can read what
+  // another node holds. Opted in, it is no row to any reader here; carrying
+  // an opt-out, it is the blank row with the holder's choice.
+  dropped?: string;
   [member: string]: any;
 }
 
@@ -354,7 +370,143 @@ const IDENTIFIER_KINDS = [
 // `ldap_server.js` wraps every socket operation in `realms.run(realmFor(dn))`
 // at registration — the directory's own `entries` are read ambiently, so a
 // write outside its realm would not have found the entry to observe.
-const register = realms.map({ persist: 'risc.register' });
+//
+// SEVERAL NODES WRITE ONE ROW (#1590). Every event about an account rewrites
+// the whole row from the copy a node holds, so an account event at one node
+// and the holder's opt-out at another, a moment apart, kept only one of the
+// two: an opt-out answered 200 came undone. The rows are merged at the save
+// and at the apply (`mergeRows()`): the opt state from the copy with more opt
+// moves, so only the holder's own later move undoes an opt-out, and the rest
+// from the copy changed last.
+//
+// EDITED IN PLACE (#1590): every write edits the held row and `touch()`es
+// it, so without `editedInPlace` a unit's undo image was the edited row
+// itself and a rolled-back act kept its counted opt move and its counts.
+const registerRows = realms.map({
+  persist: 'risc.register',
+  editedInPlace: true,
+  mergeRow: function (mine: RiscRow, theirs: RiscRow): RiscRow {
+    return RiscRegister.mergeRows(mine, theirs);
+  },
+  mergeOnApply: true
+});
+
+// A DROPPED ROW IS A MARKER, NOT A DELETE (#2841). A delete removed the row
+// in the store whatever another node had written there, so a reset, the
+// cap, a rename or a namesake's move at one node removed an opt-out another
+// node had just recorded, and the holder was sent events they opted out of.
+// So a drop writes a marker (`RiscRegister.dropRow()`), and the merge above
+// decides its opt state against the stored row as it decides every other:
+// a stronger opt-out stays on it. Every reader here goes through `register`,
+// which hides a marker that is opted in and shows one that carries an
+// opt-out as the blank row with the holder's choice, which is what a reset
+// always kept. Writing a row that was a marker makes it a row again. An
+// opted-in marker is deleted for good a day after it was made (`trim()`).
+// A hot path (every read of the register): no debug pair.
+function shown(row: RiscRow | undefined): boolean {
+  return !!row && !(row.dropped && (!row.optOut || row.optOut === 'opt-in'));
+}
+
+// A row as a reader gets it. A marker that carries an opt-out is read as
+// the row it stands for, so its mark is taken off the held copy: a caller
+// that moves it to opt-in in place has a row, not a marker that hides
+// itself. The store keeps the marker until the row is next written, and
+// reads the same there. A hot path: no debug pair.
+function held(row: RiscRow | undefined): RiscRow | undefined {
+  if (!shown(row)) {
+    return undefined;
+  }
+  if (row && row.dropped) {
+    delete row.dropped;
+  }
+  return row;
+}
+
+const register = {
+  // Hot paths, each read of the register: no debug pairs.
+  get: function (id: string): RiscRow | undefined {
+    return held(registerRows.get(id));
+  },
+  has: function (id: string): boolean {
+    return shown(registerRows.get(id));
+  },
+  forEach: function (fn: (row: RiscRow, id: string) => void): void {
+    registerRows.forEach(function (row: RiscRow, id: string): void {
+      const one = held(row);
+      if (one) {
+        fn(one, id);
+      }
+    });
+  },
+  get size(): number {
+    let n = 0;
+    registerRows.forEach(function (row: RiscRow): void {
+      if (shown(row)) {
+        n += 1;
+      }
+    });
+    return n;
+  },
+  values: function (): RiscRow[] {
+    const out: RiscRow[] = [];
+    register.forEach(function (row: RiscRow): void {
+      out.push(row);
+    });
+    return out;
+  },
+  set: function (id: string, row: RiscRow): unknown {
+    if (row && row.dropped) {
+      delete row.dropped;
+    }
+    return registerRows.set(id, row);
+  }
+};
+
+// When a copy's opt state last moved: its own stamp, or, when a node of an
+// older build moved it without one, the time it wrote the row. A hot path:
+// no debug pair.
+function optTime(row: RiscRow): string {
+  return String((row.optAt && row.optMark === row.optOut ? row.optAt
+                                                          : row.updatedAt) ||
+                '');
+}
+
+// Which of two copies' opt states stands: more counted moves; at the same
+// count the holder's move over the job's (a cancel the holder was told had
+// worked is not lost to the job's opt-out-effective from the same state);
+// then an opt-out the job has already taken (`optOutsDue()`), so it is not
+// made effective twice; then the later move. Neither state is preferred.
+// A hot path: no debug pair.
+function optRank(row: RiscRow): string {
+  const taken = row.optOut === 'opt-out-initiated' &&
+    !row.optOutInitiatedAt ? 1 : 0;
+  return [Number(row.optGen) || 0, row.optBy === 'job' ? 0 : 1, taken]
+    .map(function (n: number): string {
+      return String(n).padStart(12, '0');
+    }).join('') + optTime(row);
+}
+
+// One value's JSON with every object's keys sorted, so that two copies equal
+// in content compare equal whatever order their members were written in.
+// A hot path: no debug pair.
+function canonical(value: unknown): string {
+  return JSON.stringify(value, function (_key: string, v: unknown): unknown {
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const sorted: Record<string, unknown> = {};
+      Object.keys(v as Record<string, unknown>).sort()
+        .forEach(function (name: string): void {
+          sorted[name] = (v as Record<string, unknown>)[name];
+        });
+      return sorted;
+    }
+    return v;
+  });
+}
+
+// The members that are the opt state, read and written together by
+// `mergeRows()`.
+const OPT_MEMBERS = ['optOut', 'optOutInitiatedAt', 'optGen', 'optBy',
+                     'optAt', 'optMark'];
 
 /**
  * The RISC account register: what state RISC holds each account in (its
@@ -374,7 +526,76 @@ const register = realms.map({ persist: 'risc.register' });
 // Typed `any`: a symbol may not index the `Record<string, any>` payloads.
 const COMMON_SOURCE: any = Symbol.for('sts.ssf.commonSource');
 
+// THE ACT'S OPT MOVE WAS COUNTED BEFORE ITS SETS WERE BUILT (#1590), marked
+// on the payload under a symbol so it rides along in this process, on every
+// stream's copy (`Object.assign` copies it) and never in a SET.
+// `noteTransmitted()` then leaves the opt state alone: applying it again per
+// stream, after signing, would re-date a move the merge had already decided
+// against — a holder's cancel at another node lost to the job's own SET.
+const OPT_MOVE_COUNTED: any = Symbol.for('sts.risc.optMoveCounted');
+
 class RiscRegister {
+  /**
+   * Merges two nodes' copies of one account's row (#1590): the opt state
+   * from the copy with more of the holder's opt moves, everything else from
+   * the copy changed last. The same answer whichever side is `mine`.
+   *
+   * @param mine - this process's copy
+   * @param theirs - the other copy
+   * @returns the row that stands
+   */
+  static mergeRows(mine: RiscRow, theirs: RiscRow): RiscRow {
+    helpers.log.debug("Entering RiscRegister.mergeRows().");
+    if (!mine || !theirs) {
+      helpers.log.debug("Leaving RiscRegister.mergeRows().");
+      return mine || theirs;
+    }
+    // Each half by its own order, and a tie by that half's own content in a
+    // key-sorted form, so the answer is the same in any order of merging.
+    const later = function (a: RiscRow, b: RiscRow, rank: (r: RiscRow) =>
+      string, half: (r: RiscRow) => string): RiscRow {
+      const x = rank(a) + half(a);
+      const y = rank(b) + half(b);
+      return x >= y ? a : b;
+    };
+    // A copy's opt state as it stands, its time made explicit: what the
+    // merged row carries, so it ranks as the copy it came from.
+    const optOf = function (r: RiscRow): Record<string, unknown> {
+      const own: Record<string, unknown> = {
+        optOut: r.optOut, optOutInitiatedAt: r.optOutInitiatedAt || '',
+        optAt: optTime(r), optMark: r.optOut };
+      if (Number(r.optGen)) {
+        own.optGen = Number(r.optGen);
+      }
+      if (r.optBy) {
+        own.optBy = r.optBy;
+      }
+      return own;
+    };
+    const restOf = function (r: RiscRow): Record<string, unknown> {
+      const own: Record<string, unknown> = Object.assign({}, r);
+      OPT_MEMBERS.forEach(function (name: string): void {
+        delete own[name];
+      });
+      return own;
+    };
+    const rest = later(mine, theirs, function (r: RiscRow): string {
+      return String(r.updatedAt || '');
+    }, function (r: RiscRow): string {
+      return canonical(restOf(r));
+    });
+    const opt = later(mine, theirs, optRank, function (r: RiscRow): string {
+      return canonical(optOf(r));
+    });
+    const out = Object.assign(restOf(rest), optOf(opt)) as RiscRow;
+    if (canonical(out) === canonical(rest)) {
+      helpers.log.debug("Leaving RiscRegister.mergeRows(). One copy.");
+      return rest;
+    }
+    helpers.log.debug("Leaving RiscRegister.mergeRows(). Opt state kept.");
+    return out;
+  }
+
   /**
    * The acts this service can observe, each mapped to the short name of the
    * RISC event type it emits.
@@ -744,20 +965,27 @@ class RiscRegister {
     }
     const format = String(body.format || body.subject_type || '');
     let candidate = '';
-    if (format === 'iss_sub') {
-      candidate = String(body.sub || '');
-    } else if (format === 'email') {
-      candidate = String(body.email || '');
-    } else if (format === 'phone_number') {
-      // A phone subject was never read back until #146, so a transmitted
-      // identifier-changed about a number matched no account at all.
-      candidate = String(body.phone_number || '');
-    } else if (format === 'opaque') {
-      candidate = String(body.id || '');
-    } else if (format === 'account') {
-      candidate = String(body.uri || '').replace(/^acct:/, '');
-    } else if (format === 'uri') {
-      candidate = String(body.uri || '').split('/').pop();
+    switch (format) {
+      case 'iss_sub':
+        candidate = String(body.sub || '');
+        break;
+      case 'email':
+        candidate = String(body.email || '');
+        break;
+      case 'phone_number':
+        // A phone subject was never read back until #146, so a transmitted
+        // identifier-changed about a number matched no account at all.
+        candidate = String(body.phone_number || '');
+        break;
+      case 'opaque':
+        candidate = String(body.id || '');
+        break;
+      case 'account':
+        candidate = String(body.uri || '').replace(/^acct:/, '');
+        break;
+      case 'uri':
+        candidate = String(body.uri || '').split('/').pop();
+        break;
     }
     const found = this.matchAccount(candidate);
     log.debug("Leaving RiscRegister.accountIdOf(). " + (found || '(none)'));
@@ -856,6 +1084,53 @@ class RiscRegister {
     return row;
   }
 
+  // A DROP IS A MARKER (#2841): see `shown()` at the register. The marker is
+  // the row's identity and, when `keepChoice` is set, the opt state this
+  // node holds; the merge then keeps whichever opt state the stored row's
+  // moves rank above it, so a drop here never takes away an opt-out another
+  // node recorded meanwhile.
+  /**
+   * Drops a row of the register by writing a marker over it.
+   *
+   * @param id - the row's key
+   * @param keepChoice - true to carry this node's opt state on the marker
+   * @param note - the note the marker keeps when it carries an opt-out
+   */
+  private dropRow(id: string, keepChoice: boolean, note?: string): void {
+    const { log, iso } = this.deps;
+    log.debug("Entering RiscRegister.dropRow().");
+    const row = registerRows.get(id);
+    if (!row) {
+      log.debug("Leaving RiscRegister.dropRow(). Nothing held.");
+      return;
+    }
+    const marker = this.blankRow({
+      accountId: id, sub: row.sub, username: row.username, iss: row.iss,
+      dn: row.dn, realm: row.realm, email: row.email, phone: row.phone
+    });
+    if (keepChoice) {
+      if (row.subject) {
+        marker.subject = row.subject;
+      }
+      marker.optOut = row.optOut || 'opt-in';
+      marker.optOutInitiatedAt = String(row.optOutInitiatedAt || '');
+      marker.optGen = Number(row.optGen) || 0;
+      if (row.optBy) {
+        marker.optBy = row.optBy;
+      }
+      if (row.optAt) {
+        marker.optAt = row.optAt;
+        marker.optMark = row.optMark;
+      }
+      if (note) {
+        marker.notes = [note];
+      }
+    }
+    marker.dropped = iso();
+    registerRows.set(id, marker);
+    log.debug("Leaving RiscRegister.dropRow().");
+  }
+
   // THE CAP NEVER FORGETS AN OPT-OUT (#260). A row whose holder opted out
   // (`opt-out-initiated` or `opt-out-effective`) is the only record of a
   // choice RISC 1.0 section 2.8 makes theirs, and the gate that withholds
@@ -864,42 +1139,98 @@ class RiscRegister {
   // OPTED-IN row goes first (never the one just added), and when nothing
   // else is left to drop the register stays over its cap and says so
   // (STS-SSF-0130) rather than choosing whose choice to lose.
+  //
+  // MARKERS COUNT (#2841): the cap is on what the store holds, markers
+  // included, read in O(1) (`registerRows.size`). Over it, an opted-in
+  // marker past `RISC_MARKER_SETTLE_MS` goes first, oldest first: every
+  // other node's copy has long been merged into it. Then the oldest opted-in
+  // rows become markers, which leave at the next trim past that window, so
+  // the store holds the cap and at most the markers of the last few minutes.
   private trim(): number {
     const { log, config, errorCodes } = this.deps;
     log.debug("Entering RiscRegister.trim().");
     const cap = Number(config.value('risc.maxAccountsTracked')) || 200;
-    let dropped = 0;
-    if (register.size > cap) {
-      // Never the NEWEST row either: every caller has just put it there and
-      // goes on writing to it, so evicting it would hand back a row the
-      // register no longer holds (the old trim, oldest first, never did).
-      const ids: string[] = [];
-      const evictable: string[] = [];
-      register.forEach(function (row: RiscRow, id: string) {
+    if (registerRows.size <= cap) {
+      log.debug("Leaving RiscRegister.trim(). Under the cap.");
+      return 0;
+    }
+    const settled = Date.now() - SsfProperties.RISC_MARKER_SETTLE_MS;
+    const markers: Array<[string, number]> = [];
+    const ids: string[] = [];
+    const evictable: string[] = [];
+    registerRows.forEach(function (row: RiscRow, id: string): void {
+      if (row && row.dropped && !shown(row)) {
+        const at = Date.parse(String(row.dropped));
+        if (at < settled) {
+          markers.push([id, at]);
+        }
+        return;
+      }
+      if (shown(row)) {
         ids.push(id);
         if (!row.optOut || row.optOut === 'opt-in') {
           evictable.push(id);
         }
-      });
-      const newest = ids[ids.length - 1];
-      if (evictable[evictable.length - 1] === newest) {
-        evictable.pop();
       }
-      while (register.size > cap && dropped < evictable.length) {
-        register.delete(evictable[dropped]);
-        dropped += 1;
-      }
-      if (register.size > cap) {
-        log.warn(errorCodes.tag('STS-SSF-0130') + 'risc: the account ' +
-                 'register holds ' + register.size + ' rows over its cap ' +
-                 'of ' + cap + ' (risc.maxAccountsTracked), and every row ' +
-                 'left is an account holder\'s opt-out, which is never ' +
-                 'dropped. Raise the cap.');
-      }
+    });
+    markers.sort(function (a: [string, number], b: [string, number]) {
+      return a[1] - b[1] || (a[0] < b[0] ? -1 : 1);
+    });
+    let purged = 0;
+    while (registerRows.size > cap && purged < markers.length) {
+      registerRows.delete(markers[purged][0]);
+      purged += 1;
     }
-    log.debug("Leaving RiscRegister.trim(). " + dropped + ' dropped.');
+    // Never the NEWEST row either: every caller has just put it there and
+    // goes on writing to it, so evicting it would hand back a row the
+    // register no longer holds (the old trim, oldest first, never did).
+    const newest = ids[ids.length - 1];
+    if (evictable[evictable.length - 1] === newest) {
+      evictable.pop();
+    }
+    let dropped = 0;
+    let rows = ids.length;
+    while (rows > cap && dropped < evictable.length) {
+      this.dropRow(evictable[dropped], true);
+      dropped += 1;
+      rows -= 1;
+    }
+    if (rows > cap) {
+      log.warn(errorCodes.tag('STS-SSF-0130') + 'risc: the account ' +
+               'register holds ' + rows + ' rows over its cap ' +
+               'of ' + cap + ' (risc.maxAccountsTracked), and every row ' +
+               'left is an account holder\'s opt-out, which is never ' +
+               'dropped. Raise the cap.');
+    }
+    log.debug("Leaving RiscRegister.trim(). " + dropped + ' dropped, ' +
+              purged + ' marker(s) gone.');
     return dropped;
   }
+
+  /**
+   * Deletes for good every opted-in marker a day old (#2841): every other
+   * node's copy has been merged into it long since. The scheduler job's.
+   *
+   * @returns how many went
+   */
+  purgeMarkers(): number {
+    const { log } = this.deps;
+    log.debug("Entering RiscRegister.purgeMarkers().");
+    const before = Date.now() - SsfProperties.RISC_MARKER_KEEP_MS;
+    const old: string[] = [];
+    registerRows.forEach(function (row: RiscRow, id: string): void {
+      if (row && row.dropped && !shown(row) &&
+          Date.parse(String(row.dropped)) < before) {
+        old.push(id);
+      }
+    });
+    old.forEach(function (id: string): void {
+      registerRows.delete(id);
+    });
+    log.debug("Leaving RiscRegister.purgeMarkers(). " + old.length);
+    return old.length;
+  }
+
 
   // Find the row, or make one. A RISC event emitted by hand about an account
   // this service never held is legitimate — a debugger pointing at this
@@ -1317,8 +1648,6 @@ class RiscRegister {
     const { log, iso } = this.deps;
     log.debug("Entering RiscRegister.applyToState(). " + uri);
     const body = (payload && typeof payload === 'object') ? payload : {};
-    const phoneSubject = !!(subject &&
-      (subject.format || subject.subject_type) === 'phone_number');
     const errors = [];
     const warnings = [];
     const short = this.shortNameOf(uri);
@@ -1437,7 +1766,7 @@ class RiscRegister {
                     'CAEP\'s session-revoked whose subject names ONE of ' +
                     'them. The two names differ by one letter.');
     } else if (OPT_OUT_EVENTS[short]) {
-      this.applyOptOut(row, short, warnings);
+      this.applyOptOut(row, short, warnings, body);
     }
 
     row.notes = row.notes.slice(-5);
@@ -1455,10 +1784,22 @@ class RiscRegister {
   // receiver will believe, and a register that refused to follow would be
   // reporting something the far end does not think.
   private applyOptOut(row: RiscRow, short: string,
-                      warnings: string[]): void {
+                      warnings: string[], payload?: any): void {
     const { log } = this.deps;
     log.debug("Entering RiscRegister.applyOptOut(). " + short);
+    if (payload && payload[OPT_MOVE_COUNTED]) {
+      // The act's own SET: its move was counted at the act
+      // (`countOptMove()`), and the merge has the last word on it.
+      log.debug("Leaving RiscRegister.applyOptOut(). Counted at the act.");
+      return;
+    }
     const from = row.optOut;
+    if (from === OPT_OUT_EVENTS[short]) {
+      // The state it reports is the state held: nothing moves, and nothing
+      // is re-dated (a SET goes out once per stream).
+      log.debug("Leaving RiscRegister.applyOptOut(). Already there.");
+      return;
+    }
     const legal = {
       'opt-out-initiated': ['opt-in'],
       'opt-out-cancelled': ['opt-out-initiated'],
@@ -1481,8 +1822,32 @@ class RiscRegister {
     row.optOut = OPT_OUT_EVENTS[short];
     row.optOutInitiatedAt = row.optOut === 'opt-out-initiated'
       ? this.deps.iso() : '';
+    // A SET that went out, or one an administrator sent by hand, moves the
+    // state and is not counted (#1590): only the holder's moves and the job
+    // are, so an opt-in sent by hand does not undo at another node an
+    // opt-out the holder made there.
+    this.stampOpt(row, false, false);
     log.debug("Leaving RiscRegister.applyOptOut(). " + from + ' -> ' +
               row.optOut);
+  }
+
+  // Records an opt move on its row (#1590): when, and to what, and whether it
+  // counts — the holder's moves and the job's do, and the job's is marked so
+  // the holder's stands at the same count (`optRank()`).
+  private stampOpt(row: RiscRow, counted: boolean, byJob: boolean): void {
+    const { log } = this.deps;
+    log.debug("Entering RiscRegister.stampOpt().");
+    row.optAt = this.deps.iso();
+    row.optMark = row.optOut;
+    if (counted) {
+      row.optGen = (Number(row.optGen) || 0) + 1;
+      if (byJob) {
+        row.optBy = 'job';
+      } else {
+        delete row.optBy;
+      }
+    }
+    log.debug("Leaving RiscRegister.stampOpt().");
   }
 
   // ---------------------------------------------------------------------------
@@ -1651,6 +2016,7 @@ class RiscRegister {
     const after = asked.after || {};
     const accountId = deleted ? kind.slice('deleted:'.length)
       : String(asked.username || '');
+    this.retireNamesake(asked);
     if (!this.enabled() || !accountId) {
       log.debug("Leaving RiscRegister.observe(). Off, or nothing named.");
       return [];
@@ -1675,7 +2041,7 @@ class RiscRegister {
       });
       if (formerId) {
         row = register.get(formerId);
-        register.delete(formerId);
+        this.dropRow(formerId, false);
         row.formerIdentifiers = (row.formerIdentifiers || [])
           .filter((one) => {
             return one !== formerId;
@@ -1784,6 +2150,69 @@ class RiscRegister {
     log.debug("Leaving RiscRegister.observe(). " + due.length + ' event(s) ' +
               'due.');
     return due;
+  }
+
+  // ---------------------------------------------------------------------------
+  // A NAME TAKEN AGAIN STARTS FRESH (2026-11-16, rcbj's rule on #1612: a
+  // person deleted and made again under the same name inherits nothing).
+  //
+  // The register is keyed by the NAME and its `purged` row is kept on
+  // purpose — it is the evidence that `account-purged` went out, which
+  // /admin/risc-accounts exists to show. But a person made again under the
+  // name found that row: its opt-out (RISC section 2.8, the holder's choice,
+  // which gate() honours by suppressing every event about the account), its
+  // credential standing, its counts and its identifiers, all the deleted
+  // account's. So when a write names an entry whose `urn:uuid:` is NOT the
+  // one the row recorded, the row is about another account, and it is MOVED
+  // out of the name — refiled under the subject it recorded (the deleted
+  // entry's, which nobody else can hold), and still matched by it
+  // (`matchAccount()` tries the account id first) — and the name starts
+  // with no row, as any new account does. A row with no recorded subject (one
+  // written before 2026-09-14) is moved when it is `purged`, under the name
+  // and the time it was last written. A rename keeps the subject and its row;
+  // a re-homing deletes and adopts the same entry and never meets this.
+  // Asked on every person's write, RISC and SSF on or off (`ssf.ts`'s
+  // riscAutoEmit() asks before it looks at either), and again by observe().
+  // ---------------------------------------------------------------------------
+  /**
+   * Moves a register row out of a name a new entry now holds, so the new
+   * account starts without it.
+   *
+   * @param notice - the directory's account observer notice
+   */
+  retireNamesake(notice?: Record<string, any> | null): void {
+    const { log, iso } = this.deps;
+    log.debug("Entering RiscRegister.retireNamesake().");
+    const asked = notice || {};
+    const kind = String(asked.kind || '');
+    const accountId = kind.indexOf('deleted') === 0 ? ''
+      : String(asked.username || '');
+    const entryUuid = DomainMap.fieldOf('DirectoryEntry', 'entryUuid',
+                                        asked.after || {});
+    const row = accountId ? register.get(accountId) : null;
+    const subject = entryUuid ? 'urn:uuid:' + String(entryUuid).toLowerCase()
+                              : '';
+    const other = !!row && (row.subject
+      ? !!subject && row.subject !== subject
+      : row.lifecycle === 'purged');
+    if (!row || !other) {
+      log.debug("Leaving RiscRegister.retireNamesake(). The same account.");
+      return;
+    }
+    const key = row.subject && !register.has(row.subject) ? row.subject
+      : accountId + '#' + String(row.updatedAt || iso());
+    this.dropRow(accountId, false);
+    row.accountId = key;
+    row.notes.push('The name ' + accountId + ' was given to a new account ' +
+                   'on ' + iso() + ', so this row is filed under ' + key +
+                   ' and the new account starts without it.');
+    row.notes = row.notes.slice(-5);
+    register.set(key, row);
+    log.info('risc: the register\'s row for ' + accountId + ' was about an ' +
+             'account that no longer has the name (' + row.lifecycle + '); ' +
+             'it is filed under ' + key + ' and the new account starts ' +
+             'fresh.');
+    log.debug("Leaving RiscRegister.retireNamesake(). Moved.");
   }
 
   // ---------------------------------------------------------------------------
@@ -1959,6 +2388,34 @@ class RiscRegister {
    *
    * @param due - a descriptor `observe()` or `observeAct()` returned
    */
+  // An act's opt move, counted once before any SET of it is built (#1590):
+  // the ordinary path applies an act's state on the way back through
+  // `noteTransmitted()`, once per stream and after signing, which is no place
+  // to count a move or date it.
+  /**
+   * Applies and counts the opt move a due event reports, and marks its
+   * payload so the SETs built from it leave the opt state alone.
+   *
+   * @param due - a descriptor `observeAct()` returned
+   */
+  countOptMove(due?: Partial<DueEvent> | null): void {
+    const { log, iso } = this.deps;
+    log.debug("Entering RiscRegister.countOptMove().");
+    if (!due || !due.row || !due.act || !OPT_OUT_ACTS[due.act] ||
+        !due.payload) {
+      log.debug("Leaving RiscRegister.countOptMove(). Not an opt move.");
+      return;
+    }
+    const row = due.row;
+    row.optOut = OPT_OUT_ACTS[due.act];
+    row.optOutInitiatedAt = row.optOut === 'opt-out-initiated' ? iso() : '';
+    this.stampOpt(row, true, due.act === 'optOutEffective');
+    row.updatedAt = iso();
+    due.payload[OPT_MOVE_COUNTED] = true;
+    this.touch(row);
+    log.debug("Leaving RiscRegister.countOptMove(). " + row.optOut);
+  }
+
   applyDue(due?: Partial<DueEvent> | null): void {
     const { log } = this.deps;
     log.debug("Entering RiscRegister.applyDue().");
@@ -2020,6 +2477,8 @@ class RiscRegister {
     } else if (OPT_OUT_ACTS[act.act]) {
       row.optOut = OPT_OUT_ACTS[act.act];
       row.optOutInitiatedAt = row.optOut === 'opt-out-initiated' ? iso() : '';
+      // The holder's move, or the job's opt-out-effective: counted.
+      this.stampOpt(row, true, act.act === 'optOutEffective');
     } else if (act.act === 'credentialChangeRequired') {
       row.credentialChangeRequired = true;
     } else if (act.act === 'recoveryChanged') {
@@ -2679,37 +3138,34 @@ class RiscRegister {
   clear(): number {
     const { log, audit } = this.deps;
     log.debug("Entering RiscRegister.clear().");
+    // Every row is DROPPED, not deleted (#2841): the marker carries the
+    // choice this node holds, and the merge keeps an opt-out another node
+    // recorded meanwhile, which a delete removed with the rest.
     const kept: RiscRow[] = [];
-    register.forEach((row) => {
+    const ids: string[] = [];
+    register.forEach((row, id) => {
+      ids.push(id);
       if (row && row.optOut && row.optOut !== 'opt-in') {
-        const fresh = this.blankRow({
-          accountId: row.accountId, sub: row.sub, username: row.username,
-          iss: row.iss, dn: row.dn, realm: row.realm, email: row.email,
-          phone: row.phone
-        });
-        if (row.subject) {
-          fresh.subject = row.subject;
-        }
-        fresh.optOut = row.optOut;
-        fresh.optOutInitiatedAt = String(row.optOutInitiatedAt || '');
-        fresh.notes = ['Cleared from the console; the holder\'s ' +
-                       row.optOut + ' choice was kept.'];
-        kept.push(fresh);
+        kept.push(row);
       }
     });
-    const gone = register.size - kept.length;
-    register.clear();
-    kept.forEach((row) => {
-      register.set(row.accountId, row);
+    const keptIds = kept.map((row) => {
+      return row.accountId;
     });
+    ids.forEach((id) => {
+      const row = register.get(id);
+      const choice = row && row.optOut && row.optOut !== 'opt-in' ?
+        row.optOut : '';
+      this.dropRow(id, true, choice ? 'Cleared from the console; the ' +
+                   'holder\'s ' + choice + ' choice was kept.' : undefined);
+    });
+    const gone = ids.length - kept.length;
     audit.audit({ action: 'risc.account.clear', category: 'signals',
       protocol: 'RISC', channel: 'http', target: 'risc',
       summary: gone + ' RISC account row(s) were dropped' +
                (kept.length ? '; ' + kept.length + ' opted-out row(s) kept ' +
                               'their holder\'s choice' : ''),
-      detail: { kept: kept.map((row) => {
-        return row.accountId;
-      }) } });
+      detail: { kept: keptIds } });
     log.debug("Leaving RiscRegister.clear(). " + gone + ' dropped, ' +
               kept.length + ' kept.');
     return gone;
@@ -2890,7 +3346,10 @@ export = {
   buildPayload: slot.forward('buildPayload'),
   gate: slot.forward('gate'),
   applyToState: slot.forward('applyToState'),
+  retireNamesake: slot.forward('retireNamesake'),
+  purgeMarkers: slot.forward('purgeMarkers'),
   applyDue: slot.forward('applyDue'),
+  countOptMove: slot.forward('countOptMove'),
   refusals: slot.forward('refusals'),
   noteTransmitted: slot.forward('noteTransmitted'),
   // The account holder's own acts, by `txn` (2026-11-03).

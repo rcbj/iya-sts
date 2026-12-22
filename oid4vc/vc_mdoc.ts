@@ -17,11 +17,12 @@
 //
 //   * THE ISSUER. `issuerAuth` is a COSE_Sign1 by the document signer (DS)
 //     whose certificate travels in its `x5chain` header (33). The chain is
-//     built and checked to one of `oid4vp.mdocTrustAnchors` — the Issuing
-//     Authority CA certificates (IACA, Annex B) an operator trusts — by
-//     `common/pki.js`'s `verifyPathToAnchors()`, RFC 5280 section 6 and
-//     nothing looser; this realm issues no mdoc, so there is no "our own"
-//     case and an empty setting trusts nobody. Then the signature, by the
+//     built and checked to one of the anchors it is GIVEN — the Issuing
+//     Authority CA certificates (IACA, Annex B) — by `common/pki.js`'s
+//     `verifyPathToAnchors()`, RFC 5280 section 6 and nothing looser.
+//     `verify()` itself does not mint and does not add this realm's own
+//     IACA: the caller does, once one has been minted (`mdoc_authority.ts`).
+//     An empty anchor list trusts nobody. Then the signature, by the
 //     DS key, in an algorithm `issuerauth_alg_values` offers.
 //   * THE MOBILE SECURITY OBJECT, the payload: `#6.24(bstr .cbor MSO)`, its
 //     `docType` the Document's and the request's, its `validityInfo`
@@ -58,10 +59,14 @@
 // **POST-QUANTUM.** The signatures go through `common/crypto.js`'s
 // `verifyCoseSignature()`, whose table carries ML-DSA-44/65/87 (RFC 9964)
 // beside ECDSA (raw r||s here, RFC 9053 section 2.1) and EdDSA, and RFC
-// 9864's fully specified ESP256/384/512 and Ed25519/Ed448. While
-// `keys.postQuantumSigning` is off, or the wallet compatibility mode
-// (`oid4vc.walletCompatibility`, #657) is on, the ML-DSA identifiers are
-// neither offered nor accepted.
+// 9864's fully specified ESP256/384/512 and Ed25519/Ed448 — and since #2687
+// the five composites of draft-ietf-jose-pq-composite-sigs-07 at their
+// provisional identifiers (-54 to -58), on `issuerAuth` and `DeviceAuth`
+// both, with a document signer's certificate or a device key of that kind
+// (an AKP COSE_Key, `webauthn.js`'s reader). While `keys.postQuantumSigning`
+// is off, or the wallet compatibility mode (`oid4vc.walletCompatibility`,
+// #657) is on, none of them is offered or accepted. ISO/IEC 18013-5 lists
+// none of them, so they are this realm's acceptance, not a reader's.
 //
 // A LIBRARY (rule 3): it registers no route. It requires `common/` leaves,
 // the codec, and `authn/webauthn.js` for its COSE_Key reader (a library
@@ -86,7 +91,8 @@ const { Tagged } = codec;
 // forms), EdDSA (RFC 9053, RFC 9864) and ML-DSA (RFC 9964), strongest
 // classical first within each family.
 const COSE_SIGNATURE_IDS: number[] = algorithmRegistry.coseIds('cose.mdoc');
-// The post-quantum ones, offered only while `keys.postQuantumSigning` is on.
+// The post-quantum ones, ML-DSA and the composites, offered only while
+// `keys.postQuantumSigning` is on.
 const PQ_IDS: number[] = COSE_SIGNATURE_IDS.filter(function (id: number) {
   return algorithmRegistry.bySpelling('cose', id).pqc !== null;
 });
@@ -95,11 +101,12 @@ const DIGEST_ALGS: Record<string, string> = {
   'SHA-256': 'sha256', 'SHA-384': 'sha384', 'SHA-512': 'sha512'
 };
 // The COSE header carrying the certificate chain (RFC 9360).
-const X5CHAIN = 33;
+import Oid4vcProperties = require('./properties');
+const X5CHAIN = Oid4vcProperties.X5CHAIN;
 // CBOR tags: a tdate (RFC 8949 section 3.4.1) and encoded CBOR (3.4.5.1).
 const TAG_TDATE = 0;
-const TAG_ENCODED_CBOR = 24;
-const TAG_COSE_SIGN1 = 18;
+const TAG_ENCODED_CBOR = Oid4vcProperties.TAG_ENCODED_CBOR;
+const TAG_COSE_SIGN1 = Oid4vcProperties.TAG_COSE_SIGN1;
 
 interface VcMdocDeps {
   log: typeof helpers.log;
@@ -317,6 +324,16 @@ class VcMdoc {
       return 'it is signed with COSE algorithm ' + parts.alg + ', and this ' +
              'Verifier accepts ' + this.coseAlgs().join(', ');
     }
+    // AN AKP KEY NAMES ITS ALGORITHM (RFC 9964 section 4; #2687): an ML-DSA
+    // or composite device key signs only in the algorithm it was issued
+    // for, whatever the signature's header says.
+    const row = algorithmRegistry.bySpelling('cose', Number(parts.alg));
+    if (key && key.kty === 'AKP' && key.alg !== undefined &&
+        (!row || String(key.alg) !== row.id)) {
+      log.debug("Leaving VcMdoc.coseVerifies(). Key for another alg.");
+      return 'it is signed with COSE algorithm ' + parts.alg + ' by a ' +
+             String(key.alg) + ' key';
+    }
     let ok = false;
     try {
       ok = stsCrypto.coseSign1Verify(Number(parts.alg), key,
@@ -440,7 +457,12 @@ class VcMdoc {
    * @param token - the presentation from the `vp_token`
    * @param ctx - the request's values (see `MdocContext`)
    * @returns `{ ok, checks, claims, disclosed, extraDisclosed, doctype,
-   *   issuerCertificatePem, anchorCertificatePem, statusReference }`
+   *   issuerCertificatePem, anchorCertificatePem, statusReference,
+   *   credentialJwt, holderJwk }`. `credentialJwt` is the base64url of
+   *   `issuerAuth`'s payload once that signature verifies, which is how
+   *   the issued register keys an mdoc. `holderJwk` is the device key
+   *   once the device signature verifies, and is left unset when it
+   *   does not.
    */
   async verify(token: unknown, ctx: MdocContext): Promise<any> {
     const { log, codec, errorCodes } = this.deps;
@@ -540,7 +562,7 @@ class VcMdoc {
     result.issuerCertificateSource = 'an mdoc document signer certificate ' +
       'chaining to oid4vp.mdocTrustAnchors';
     const issuerProblem = this.coseVerifies(issuerAuth, issuerAuth.payload,
-                                            chained.leaf.x509.publicKey);
+                                            this.leafKey(chained.leaf));
     this.check(checks, 'Issuer signature', !issuerProblem,
                issuerProblem ? issuerProblem + '.'
                  : 'issuerAuth verifies against the document signer\'s key ' +
@@ -548,6 +570,11 @@ class VcMdoc {
     if (issuerProblem) {
       return done('Issuer signature.');
     }
+    // The issued register keys an mdoc by this payload (#1862): the
+    // base64url of `issuerAuth`'s `#6.24` bytes, which is what issuance
+    // records. The wallet is handed the whole IssuerSigned.
+    result.credentialJwt = Buffer.from(issuerAuth.payload)
+      .toString('base64url');
 
     // --- the Mobile Security Object -----------------------------------------
     let mso: any = null;
@@ -692,6 +719,11 @@ class VcMdoc {
         deviceProblem += ' over this request\'s session transcript (its ' +
           'client_id, nonce, response URI and encryption key) under the ' +
           'Mobile Security Object\'s device key';
+      } else {
+        // Set before keyAuthorizations, which throws: a signature that
+        // verified has a holder whether or not a later element is
+        // authorized (#1862). A failed signature leaves it unset.
+        result.holderJwk = deviceKey;
       }
       // Device-signed elements, only as the issuer authorized them.
       const authorized = keyInfo instanceof Map &&
@@ -787,7 +819,26 @@ class VcMdoc {
         /^its /, ''));
     }
     log.debug("Leaving VcMdoc.statusListKey().");
-    return chained.leaf.x509.publicKey;
+    return this.leafKey(chained.leaf);
+  }
+
+  // A document signer's key as `verifyCoseSignature()` reads it. node reads
+  // no composite key out of a certificate (its `publicKey` getter throws),
+  // and an ML-DSA one only as a KeyObject the COSE table does not take, so a
+  // post-quantum certificate's key is `publicKeyFromSpki()`'s answer, whose
+  // algorithm the check compares with the signature's (#2687); a classical
+  // one is node's, as it always was.
+  private leafKey(leaf: any): any {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering VcMdoc.leafKey().");
+    const read = stsCrypto.publicKeyFromSpki(
+      stsCrypto.certificateSpkiDer(leaf.pem));
+    if (read && read.kind === 'pq') {
+      log.debug("Leaving VcMdoc.leafKey(). Post-quantum.");
+      return read;
+    }
+    log.debug("Leaving VcMdoc.leafKey(). Classical.");
+    return leaf.x509.publicKey;
   }
 }
 

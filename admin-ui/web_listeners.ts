@@ -22,6 +22,7 @@
 
 import kit = require('./web_kit');
 import SettingsForms = require('./web_settings');
+import CertSignInEditors = require('./web_cert_sign_in');
 import DocLinks = require('../common/web_doc_links');
 
 type Json = any;
@@ -123,32 +124,41 @@ class ListenersPage {
     const pretty = function (text: string): string {
       try {
         return text ? JSON.stringify(JSON.parse(text), null, 2) : '';
-      } catch (e) {
+      } catch {
         // A value that is not JSON — set in the environment by hand — is
         // shown as it was written, for the person to correct; the page's
         // problem box says what is wrong with it.
         return text;
       }
     };
-    return '<h2>' + (isDefault ? t.html('consoleListeners.headServiceCustom')
-                               : t.html('consoleListeners.headRealmOwn')) +
+    // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): each section,
+    // its heading inside.
+    return kit.frame('<h2>' +
+      (isDefault ? t.html('consoleListeners.headServiceCustom')
+                 : t.html('consoleListeners.headRealmOwn')) +
       '</h2>' +
       kit.note('<p>' + t.html('consoleListeners.defArray') +
         ' <code>{ "id", "port", "publicBaseUrl", ' +
-        '"hostnames", "certificateFile", "privateKeyFile", "clientAuth", ' +
-        '"tls" }</code>. ' + t.html('consoleListeners.defClientAuth') + ' ' +
+        '"hostnames", "certificateFile", "privateKeyFile", ' +
+        '"certificateAlgorithms", "clientAuth", "tls" }</code>. ' +
+        t.html('consoleListeners.defClientAuth') + ' ' +
         t.html('consoleListeners.defFiles', { whose: whose }) + ' ' +
         t.html('consoleListeners.defTls') + ' ' +
         t.html('consoleListeners.defAnswers', { whose: whose }) + '</p>',
         t.text('consoleListeners.defLabel')) +
-      '<form method="post" action="/admin/listeners"><div class="formrow">' +
+      // AS FORM FIELDS (#2080): an editor over the box, which still carries
+      // the value the Save posts (`web_cert_sign_in.ts`).
+      '<form method="post" action="/admin/listeners">' +
+      CertSignInEditors.place('listeners', 'listeners-definitions', t, true) +
+      '<div class="formrow">' +
       '<input type="hidden" name="action" value="set-listeners">' +
-      '<textarea name="value" rows="10" cols="90" spellcheck="false">' +
+      '<textarea name="value" id="listeners-definitions" rows="10" ' +
+      'cols="90" spellcheck="false">' +
       kit.esc(pretty(d.listeners || '')) + '</textarea></div>' +
       '<div class="formrow"><button>' +
       t.html('consoleListeners.saveListeners') + '</button></div>' +
-      '</form>' +
-      '<h2>' + (isDefault ? t.html('consoleListeners.headWhichOn')
+      '</form>') +
+      kit.frame('<h2>' + (isDefault ? t.html('consoleListeners.headWhichOn')
                           : t.html('consoleListeners.headRealmMapping')) +
       '</h2>' +
       kit.note('<p>' + t.html('consoleListeners.mapObject') +
@@ -160,15 +170,81 @@ class ListenersPage {
             kit.esc(d.serviceApplications || '{}') + '</code>. ') +
         t.html('consoleListeners.mapIssuer') + '</p>',
         t.text('consoleListeners.mapLabel')) +
-      '<form method="post" action="/admin/listeners"><div class="formrow">' +
+      '<form method="post" action="/admin/listeners">' +
+      CertSignInEditors.place('applications', 'listeners-applications', t,
+                              true) +
+      '<div class="formrow">' +
       '<input type="hidden" name="action" value="set-applications">' +
-      '<textarea name="value" rows="10" cols="90" spellcheck="false">' +
+      '<textarea name="value" id="listeners-applications" rows="10" ' +
+      'cols="90" spellcheck="false">' +
       kit.esc(pretty(d.applications || '')) + '</textarea></div>' +
       '<div class="formrow"><label><input type="checkbox" name="confirm" ' +
       'value="true"> ' + t.html('consoleListeners.confirmOff') +
       '</label></div>' +
       '<div class="formrow"><button>' +
-      t.html('consoleListeners.saveMapping') + '</button></div></form>';
+      t.html('consoleListeners.saveMapping') + '</button></div></form>');
+  }
+
+  // THE OUTBOUND TLS TAB (ASVS 5.0.0 12.1.2): every profile as it is in
+  // force — the built-in two and the configured ones — the rules in the
+  // order they are written, and the default; the three settings follow.
+  static outboundPanel(json: Json, t: Json): string {
+    const o = json.outboundTls;
+    if (!o) {
+      return '';
+    }
+    const list = function (items: string[]): string {
+      return items && items.length ? kit.esc(items.join(', ')) : '—';
+    };
+    const profiles = '<table class="grid"><thead><tr><th>' +
+      t.html('consoleListeners.thProfile') + '</th><th>' +
+      t.html('consoleListeners.thVersions') + '</th><th>' +
+      t.html('consoleListeners.thSuites') + '</th><th>' +
+      t.html('consoleListeners.rowTls12Ciphers') + '</th><th>' +
+      t.html('consoleListeners.thGroups') + '</th><th>' +
+      t.html('consoleListeners.thProfileMore') + '</th></tr></thead><tbody>' +
+      (o.profiles || []).map(function (p: Json): string {
+        const nodeOwn = t.text('consoleListeners.nodeOwn');
+        const more = [
+          p.sessionResumption ? '' : t.text('consoleListeners.noResumption'),
+          p.renegotiation ? '' : t.text('consoleListeners.noRenegotiation'),
+          p.servername ? 'SNI ' + p.servername : '',
+          p.alpn && p.alpn.length ? 'ALPN ' + p.alpn.join(', ') : '',
+          p.truststore ? t.text('consoleListeners.plusTruststore',
+                                { name: String(p.truststore) }) : '',
+          p.clientCertificate ? t.text('consoleListeners.clientCertificate')
+                              : ''
+        ].filter(Boolean).join('; ');
+        return '<tr id="outbound-' + kit.esc(p.id) + '"><th><code>' +
+          kit.esc(p.id) + '</code>' + (p.builtIn ? ' <small>(' +
+          t.html('consoleListeners.builtIn') + ')</small>' : '') +
+          (p.label ? '<br><small>' + kit.esc(p.label) + '</small>' : '') +
+          '</th><td>' + kit.esc((p.minVersion || nodeOwn) + ' – ' +
+                                (p.maxVersion || 'TLSv1.3')) +
+          '</td><td><small>' + (p.nodeDefault && !p.tls13CipherSuites.length
+            ? kit.esc(nodeOwn) : list(p.tls13CipherSuites)) +
+          '</small></td><td><small>' + (p.nodeDefault &&
+            !p.tls12Ciphers.length ? kit.esc(nodeOwn)
+            : list(p.tls12Ciphers)) + '</small></td><td><small><code>' +
+          kit.esc(p.groups || nodeOwn) + '</code></small></td><td><small>' +
+          kit.esc(more || '—') + '</small></td></tr>';
+      }).join('') + '</tbody></table>';
+    const rules = (o.rules || []).length ? '<table class="grid"><thead><tr>' +
+      '<th>' + t.html('consoleListeners.thTarget') + '</th><th>' +
+      t.html('consoleListeners.thKind') + '</th><th>' +
+      t.html('consoleListeners.thProfile') + '</th></tr></thead><tbody>' +
+      o.rules.map(function (r: Json): string {
+        return '<tr><td><code>' + kit.esc(r.target) + '</code></td><td>' +
+          kit.esc(r.kind) + '</td><td><code>' + kit.esc(r.profile) +
+          '</code></td></tr>';
+      }).join('') + '</tbody></table>'
+      : '<p><em>' + t.html('consoleListeners.noRules') + '</em></p>';
+    return kit.note('<p>' + t.html('consoleListeners.outboundNote') + '</p>',
+                    t.text('consoleListeners.tabOutbound')) +
+      kit.frame('<p>' + t.html('consoleListeners.outboundDefault',
+        { setting: String(o.defaultProfile),
+          profile: String(o.defaultInForce) }) + '</p>' + profiles +
+        '<h2>' + t.html('consoleListeners.headRules') + '</h2>' + rules);
   }
 
   // The page's words are its translator's (#539 phase 6); what the view
@@ -209,20 +285,24 @@ class ListenersPage {
         t.html('consoleListeners.clientCertAfter') +
         ' <a href="/admin/tls">TLS / mutual TLS</a>. ' +
         t.html('consoleListeners.appliedNext') + '</p>',
-        t.text('consoleListeners.builtInLabel')) + head +
+        t.text('consoleListeners.builtInLabel')) +
+      // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): each tab's
+      // content after its lead note.
+      kit.frame(head +
       json.listeners.map(function (row: Json): string {
         return '<tr id="listener-' + kit.esc(row.id) + '"><th>' +
           kit.esc(row.name) + '<br><small>' + kit.esc(row.what) +
           '</small></th><td>' + kit.esc(String(row.port)) +
           '<br><small><code>' + kit.esc(row.setting) + '</code></small>' +
           '</td>' + self.policyCells(row.policy, t) + '</tr>';
-      }).join('') + '</tbody></table>';
+      }).join('') + '</tbody></table>');
     const customPanel = kit.note('<p>' +
         t.html('consoleListeners.customText') + '</p>',
         t.text('consoleListeners.customLabel')) +
-      (custom.length ? head + custom.map(function (one: Json): string {
-        return self.customRow(one, t);
-      }).join('') + '</tbody></table>'
+      kit.frame(custom.length ? head + custom.map(
+        function (one: Json): string {
+          return self.customRow(one, t);
+        }).join('') + '</tbody></table>'
         : '<p><em>' + t.html('consoleListeners.customNone') + '</em></p>') +
       self.forms(json, t);
     const onOff = function (on: boolean): string {
@@ -300,13 +380,13 @@ class ListenersPage {
           : t.text('consoleListeners.no')],
         [t.text('consoleListeners.rowHttp2Streams'),
          String(pooling.http2MaxConcurrentStreams)]] : []);
-      return '<h2>' + t.html('consoleListeners.headInForce') +
+      return kit.frame('<h2>' + t.html('consoleListeners.headInForce') +
         '</h2><table class="grid"><tbody>' +
         tlsRows.concat(httpRows).map(function (row) {
           return '<tr><th>' + kit.esc(row[0]) + '</th><td><code>' +
             kit.esc(String(row[1])) + '</code></td></tr>';
         }).join('') + '</tbody></table>' +
-        kit.note(t.html('consoleListeners.inForceNote'));
+        kit.note(t.html('consoleListeners.inForceNote')));
     };
     // METADATA FIRST (2026-10-12): the tiles and what is wrong or worth
     // knowing, ahead of the listeners, as on every page drawn as tabs.
@@ -322,11 +402,23 @@ class ListenersPage {
         label: t.text('consoleListeners.tabApplications'),
         html: kit.note('<p>' + t.html('consoleListeners.applicationsText') +
           '</p>', t.text('consoleListeners.headWhichOn')) +
-          self.mappingTable(json.applications || [], t) +
+          kit.frame(self.mappingTable(json.applications || [], t)) +
           settings(['Custom listeners']) },
+      // CERTIFICATE SIGN-IN (#2080), a group of its own: the profiles, the
+      // handoff to a custom listener and the proxy in front of one. Also
+      // drawn on Protocols → PIV.
+      { id: 'tab-cert-sign-in',
+        label: t.text('consoleListeners.tabCertSignIn'),
+        html: kit.note(t.html('consoleListeners.certSignInNote')) +
+              settings(['Certificate sign-in']) },
       { id: 'tab-defaults', label: t.text('consoleListeners.tabDefaults'),
         html: kit.note(t.html('consoleListeners.defaultsNote')) +
-              settings(['Listeners', 'HTTP connections', 'TLS']) }
+              settings(['Listeners', 'HTTP connections', 'TLS']) },
+      // OUTBOUND TLS (ASVS 5.0.0 12.1.2): what this service offers when it
+      // dials, in the listeners' own names, beside them.
+      { id: 'tab-outbound-tls',
+        label: t.text('consoleListeners.tabOutbound'),
+        html: self.outboundPanel(json, t) + settings(['Outbound TLS']) }
     ];
     // Every built-in listener with settings of its own: the TLS ones, and
     // the plain-HTTP revocation listener for its connection pooling (#429).

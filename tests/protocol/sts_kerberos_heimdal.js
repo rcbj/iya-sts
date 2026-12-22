@@ -63,7 +63,9 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
 const registry = require("./sts_applications.js");
+const ownPassword = require("./own_password");
 const { declineToRun } = require("./expectation.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -173,7 +175,7 @@ async function call(method, url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -559,7 +561,8 @@ function spnegoState(body) {
 
 function signedIn(status, body, who, what) {
   log.debug("Entering signedIn().");
-  assert.strictEqual(status, 200, what + " answered " + status + ": " +
+  assert.strictEqual(status, HttpStatus.OK, what + " answered " + status +
+                     ": " +
                      String(body).replace(/<[^>]+>/g, " ")
                        .replace(/\s+/g, " ").slice(0, 400));
   const view = spnegoState(body);
@@ -599,13 +602,20 @@ async function spnego() {
                                                    : "development" } },
            "created the realm " + SRID + " whose acceptor is " + spn);
   const sapi = base + "/realm/" + SRID + "/admin-api";
+  // Temporary, then the person's own (#2160, `own_password.js`): kinit
+  // with a password that must be changed is refused (STS-KRB-0257).
   await ok(sapi + "/users/create",
            { username: who, invent: false, credential: "password",
-             password: PASSWORD,
+             password: ownPassword.temporaryFor(PASSWORD),
              attributes: { cn: "Heimdal " + who, givenName: "Heimdal",
                            sn: who, displayName: "Heimdal " + who,
                            mail: who + "@" + SDOMAIN } },
            "created " + who + " in " + SRID);
+  await ownPassword.ownPassword(base + "/realm/" + SRID, who, PASSWORD,
+    function (one, value) {
+      return call("POST", sapi + "/users/set-password",
+                  { user: one, password: value });
+    });
   if (K.product) {
     await ok(sapi + "/kerberos/principals/create-service", { spn: spn },
              "keyed " + spn + " in " + SRID + " for its acceptor");

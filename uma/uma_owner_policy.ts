@@ -198,14 +198,19 @@ class UmaOwnerPolicy {
     };
     const parts: Json[] = [];
     const r = spec.recipient;
-    if (r.kind === 'person') {
-      parts.push(isIn(r.value, model.ATTRIBUTE.SUBJECT_ID));
-    } else if (r.kind === 'group') {
-      parts.push(isIn(r.value, V.UMA_REQUESTING_PARTY_GROUP));
-    } else if (r.kind === 'claim') {
-      parts.push(isIn(r.value, V.UMA_CLAIM_PREFIX + String(r.claim || '')));
-    } else {
-      parts.push(B.holdsTrue(S, V.UMA_REQUESTING_PARTY_KNOWN));
+    switch (r.kind) {
+      case 'person':
+        parts.push(isIn(r.value, model.ATTRIBUTE.SUBJECT_ID));
+        break;
+      case 'group':
+        parts.push(isIn(r.value, V.UMA_REQUESTING_PARTY_GROUP));
+        break;
+      case 'claim':
+        parts.push(isIn(r.value, V.UMA_CLAIM_PREFIX + String(r.claim || '')));
+        break;
+      default:
+        parts.push(B.holdsTrue(S, V.UMA_REQUESTING_PARTY_KNOWN));
+        break;
     }
     if (spec.expires) {
       parts.push(B.apply(F1 + 'dateTime-less-than', [
@@ -582,35 +587,42 @@ class UmaOwnerPolicy {
       log.debug("Leaving UmaOwnerPolicy.readShare(). No recipient kind.");
       return refuse('STS-UMA-0302', 'Choose who the share is with.');
     }
-    if (kind === 'person') {
-      const subject = value ? self.deps.subjectForName(value) : '';
-      if (!subject || subject === owner) {
-        log.debug("Leaving UmaOwnerPolicy.readShare(). Unknown person.");
-        return refuse('STS-UMA-0302', subject === owner && subject
-          ? 'You already reach your own resources.'
-          : 'There is nobody of that username in this realm.');
+    switch (kind) {
+      case 'person': {
+        const subject = value ? self.deps.subjectForName(value) : '';
+        if (!subject || subject === owner) {
+          log.debug("Leaving UmaOwnerPolicy.readShare(). Unknown person.");
+          return refuse('STS-UMA-0302', subject === owner && subject
+            ? 'You already reach your own resources.'
+            : 'There is nobody of that username in this realm.');
+        }
+        recipient.value = subject;
+        break;
       }
-      recipient.value = subject;
-    } else if (kind === 'group') {
-      const directory = self.deps.loadDirectory();
-      const dn = value ? String(directory.groupDnFor(value)) : '';
-      const located = dn ? directory.locateEntry(dn) : null;
-      if (!dn || !located || !located.stored) {
-        log.debug("Leaving UmaOwnerPolicy.readShare(). Unknown group.");
-        return refuse('STS-UMA-0303', 'There is no group of that name in ' +
-                      'this realm.');
+      case 'group': {
+        const directory = self.deps.loadDirectory();
+        const dn = value ? String(directory.groupDnFor(value)) : '';
+        const located = dn ? directory.locateEntry(dn) : null;
+        if (!dn || !located || !located.stored) {
+          log.debug("Leaving UmaOwnerPolicy.readShare(). Unknown group.");
+          return refuse('STS-UMA-0303', 'There is no group of that name in ' +
+                        'this realm.');
+        }
+        recipient.value = String(directory.normalizeDn(dn));
+        break;
       }
-      recipient.value = String(directory.normalizeDn(dn));
-    } else if (kind === 'claim') {
-      const claim = String(g.claim || '').trim();
-      if (!CLAIM_NAME.test(claim) || !PRINTABLE.test(value)) {
-        log.debug("Leaving UmaOwnerPolicy.readShare(). A bad claim.");
-        return refuse('STS-UMA-0304', 'A share by claim names the claim ' +
-                      '(letters, digits, _ . : -) and the value it must ' +
-                      'have.');
+      case 'claim': {
+        const claim = String(g.claim || '').trim();
+        if (!CLAIM_NAME.test(claim) || !PRINTABLE.test(value)) {
+          log.debug("Leaving UmaOwnerPolicy.readShare(). A bad claim.");
+          return refuse('STS-UMA-0304', 'A share by claim names the claim ' +
+                        '(letters, digits, _ . : -) and the value it must ' +
+                        'have.');
+        }
+        recipient.claim = claim;
+        recipient.value = value;
+        break;
       }
-      recipient.claim = claim;
-      recipient.value = value;
     }
     let expires = '';
     if (g.expires) {

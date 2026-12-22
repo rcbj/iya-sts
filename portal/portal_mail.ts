@@ -47,7 +47,6 @@ import InstanceSlot = require('../common/instance_slot');
 import realms = require('../common/realms');
 import mail = require('../common/mail');
 import mailUses = require('../common/mail_uses');
-import validation = require('../common/validation');
 import ModelZod = require('../common/model_zod');
 
 type Json = any;
@@ -56,9 +55,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 interface PortalMailDeps {
   log: { debug(message: string): void };
@@ -70,7 +66,8 @@ interface PortalMailDeps {
 // WHAT WAS SENT, A PAGE AT A TIME (#313's sweep): the outbox keeps every
 // message to this person until its retention, and the page drew the newest
 // twenty and silently stopped there. It pages on `sentPage`, twenty a page.
-const SENT_PER_PAGE = 20;
+import PortalProperties = require('./properties');
+const SENT_PER_PAGE = PortalProperties.SENT_PER_PAGE;
 
 const EMAIL_QUERY = ModelZod.query('account', 'getEmail');
 
@@ -206,26 +203,32 @@ class PortalMail {
     const t = ctx.translatorFor(username);
     const minutes = Number(ctx.config.value('mail.verificationTtlMinutes'));
     let out = '';
-    if (body.action === 'verify') {
-      const person = mail.recipient(username) || { address: '' };
-      out = result.verified
-        ? t.text('portalMail.done.alreadyVerified',
-                 { address: person.address })
-        : t.text('portalMail.done.verifySent',
-                 { address: person.address, minutes: minutes });
-    } else if (body.action === 'change') {
-      const person = mail.recipient(username) || { address: '' };
-      const wanted = String(body.address || '').trim();
-      out = person.address
-        ? t.text('portalMail.done.changeSent',
-                 { address: wanted, minutes: minutes,
-                   current: person.address })
-        : t.text('portalMail.done.changeSentUnset',
-                 { address: wanted, minutes: minutes });
-    } else if (body.action === 'preferences') {
-      out = saysYes(body.notification)
-        ? t.text('portalMail.done.notificationsOn')
-        : t.text('portalMail.done.notificationsOff');
+    switch (body.action) {
+      case 'verify': {
+        const person = mail.recipient(username) || { address: '' };
+        out = result.verified
+          ? t.text('portalMail.done.alreadyVerified',
+                   { address: person.address })
+          : t.text('portalMail.done.verifySent',
+                   { address: person.address, minutes: minutes });
+        break;
+      }
+      case 'change': {
+        const person = mail.recipient(username) || { address: '' };
+        const wanted = String(body.address || '').trim();
+        out = person.address
+          ? t.text('portalMail.done.changeSent',
+                   { address: wanted, minutes: minutes,
+                     current: person.address })
+          : t.text('portalMail.done.changeSentUnset',
+                   { address: wanted, minutes: minutes });
+        break;
+      }
+      case 'preferences':
+        out = saysYes(body.notification)
+          ? t.text('portalMail.done.notificationsOn')
+          : t.text('portalMail.done.notificationsOff');
+        break;
     }
     log.debug("Leaving PortalMail.doneText().");
     return out || result.message || t.text('portalMail.done.done');
@@ -322,7 +325,11 @@ class PortalMail {
     if (!checked.ok) {
       log.debug("Leaving PortalMail.verify(). Refused.");
       const sentence = (checked.errors || [''])[0];
-      return ctx.refuse(res, 400, 'STS-MAIL-0024', sentence,
+      // A link not spent because the person's registration lock was held
+      // keeps its own code (#1395); the answer is the same 400 page.
+      const code = checked.locked === true ? 'STS-MAIL-0251' :
+        'STS-MAIL-0024';
+      return ctx.refuse(res, 400, code, sentence,
                         { view: { refused: sentence } });
     }
     if (spend) {

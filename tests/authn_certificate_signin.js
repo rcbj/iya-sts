@@ -19,8 +19,9 @@
 // protocol (here the OIDC authorization endpoint) answers its relying party.
 //
 // Over a REAL HANDSHAKE, on a listener the child builds with the main port's
-// posture (`requestCert: true, rejectUnauthorized: false` over `common/app`
-// and the client truststore), as `tests/tls_client_certificates.js` does:
+// posture (`tls_server.clientAuthOptions('optional')`, the call server.js
+// makes, over `common/app` and the client truststore), as
+// `tests/tls_client_certificates.js` does:
 //
 //   A. THE OFFER AND THE SIGN-IN: no offer on a connection that presents
 //      nothing; the offer naming the holder on one that presents their
@@ -39,9 +40,13 @@
 
 delete process.env.CONFIG_FILE;
 
+// An address compared by parsing it, not searched for as text
+// (`protocol/url_match.js`).
+const urls = require('./protocol/url_match.js');
 const childProcess = require('child_process');
 const https = require('https');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_AUTHN_CERT_SIGNIN_CHILD';
@@ -234,9 +239,8 @@ async function childBody() {
   CA_PEM.value = caPem;
   const listener = https.createServer(Object.assign({
     cert: serverLeaf.cert, key: serverLeaf.key,
-    ca: tls.clientTruststoreOptions().ca,
-    requestCert: true, rejectUnauthorized: false
-  }, tls.protocolOptions()), app);
+    ca: tls.clientTruststoreOptions().ca
+  }, tls.clientAuthOptions('optional'), tls.protocolOptions()), app);
   // Its own key and certificate kept when the truststore is applied (#472's
   // door for a listener that presents a certificate of its own).
   tls.trustClientCertificatesOn(listener,
@@ -287,7 +291,7 @@ async function childBody() {
   // A. THE OFFER AND THE SIGN-IN
   // -------------------------------------------------------------------------
   const bare = await start(CLIENT);
-  t.check(bare.opened.status === 200 && bare.opened.view &&
+  t.check(bare.opened.status === HttpStatus.OK && bare.opened.view &&
           !bare.opened.view.certificate,
           'A1: a connection presenting no certificate is offered none',
           JSON.stringify(bare.opened.json).slice(0, 300));
@@ -301,7 +305,7 @@ async function childBody() {
     cert: pem(mine),
     key: mine.issued.privateKeyPem, method: 'GET',
     path: '/realm/' + REALM + '/authn-api' });
-  t.check(index.status === 200 && JSON.stringify(index.json)
+  t.check(index.status === HttpStatus.OK && JSON.stringify(index.json)
             .indexOf('/authn-api/pending/{id}/certificate') >= 0 &&
           JSON.stringify(index.json).indexOf('"action":"certificate"') >= 0,
           'A3: the index names the act, the screen\'s `certificate` button',
@@ -332,14 +336,15 @@ async function childBody() {
   const owed = await get(port, {}, '/realm/' + REALM + '/tls/sign-in', pem(mine),
                          mine.issued.privateKeyPem);
   config.clearOverride('global.mode');
-  t.check(owed.status === 200 && sessionsOf(PERSON).length === countBefore,
+  t.check(owed.status === HttpStatus.OK && sessionsOf(PERSON)
+    .length === countBefore,
           'A6: in product GET /tls/sign-in starts no one-factor session for ' +
           'a person who needs a second factor',
           JSON.stringify(owed).slice(0, 300));
   const back = await get(port, b.jar, done.location, pem(mine),
                          mine.issued.privateKeyPem);
   const landed = String(back.headers.location || '');
-  t.check(landed.indexOf(REDIRECT) === 0 && /[?&]code=/.test(landed),
+  t.check(urls.isAt(landed, REDIRECT) && /[?&]code=/.test(landed),
           'A6: and the authorization endpoint answers the relying party ' +
           'with a code — the protocol endpoint itself is unchanged',
           back.status + ' ' + landed);
@@ -375,7 +380,7 @@ async function childBody() {
   const again = await screen.open({ port: port, ca: caPem, jar: noCert.jar,
     userAgent: UA, cert: pem(mine), key: mine.issued.privateKeyPem,
     at: noCert.at });
-  t.check(again.status === 200 && again.view &&
+  t.check(again.status === HttpStatus.OK && again.view &&
           again.view.id === noCert.opened.id,
           'B2: the pending sign-in is kept, and the screen drawn again');
   const asApp = await start(CLIENT, pem(appCert),

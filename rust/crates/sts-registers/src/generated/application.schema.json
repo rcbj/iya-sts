@@ -262,7 +262,7 @@
     "name": "oauthBackchannelLogoutUri",
     "kind": "single",
     "from": "POST /oauth2/register, the console, or by hand",
-    "what": "WHERE THIS SERVICE POSTS A LOGOUT TOKEN WHEN THE USER SIGNS OUT — OpenID Connect Back-Channel Logout 1.0 section 2.2's backchannel_logout_uri. Every sign-out of a session this client was issued an authorization response on sends one, server-to-server, after the sign-out has answered, through the outbound policy (https with the certificate verified; no internal address in product mode). SINGLE-valued, like the front-channel URI: the specification defines one per client. https with no fragment; http only for a confidential client and only where the outbound policy sends over http (federation.outboundAllowHttp, development mode; section 2.2, #123).",
+    "what": "WHERE THIS SERVICE POSTS A LOGOUT TOKEN WHEN THE USER SIGNS OUT — OpenID Connect Back-Channel Logout 1.0 section 2.2's backchannel_logout_uri. Every sign-out of a session this client was issued an authorization response on sends one, server-to-server, after the sign-out has answered, through the outbound policy (https with the certificate verified; a private address dialled and pinned in product when security.outboundAllowedHosts admits it, and a literal public IP or cloud metadata address refused). SINGLE-valued, like the front-channel URI: the specification defines one per client. https with no fragment; http only for a confidential client and only where the outbound policy sends over http (federation.outboundAllowHttp, development mode; section 2.2, #123).",
     "editable": "set"
    },
    {
@@ -284,6 +284,13 @@
     "kind": "multi",
     "from": "OAuth 2.0 / OIDC",
     "what": "The response_type values this client may ask for — RFC 7591 section 2's response_types, from a registration or written by an administrator, each value one response type (\"code\", \"code id_token\"). The authorization endpoint refuses any other (unauthorized_client), in every mode; an empty list restricts nothing. What the client has actually asked for is oauthResponseTypeObserved.",
+    "editable": "multi"
+   },
+   {
+    "name": "oauthResponseMode",
+    "kind": "multi",
+    "from": "OAuth 2.0 / OIDC",
+    "what": "The response_mode values this client may ask for — query, fragment, form_post and JARM's jwt, query.jwt, fragment.jwt and form_post.jwt. A client registered, seeded or created with response types is given the modes they need: their default mode (query for code and none, fragment for the rest), form_post, and the JARM mode of each with jwt; an administrator may change the list. The authorization endpoint refuses any other (unauthorized_client), and a request that names none is held to its response type's default mode, in every mode; an empty list, which every client stored before that derivation keeps, is held in product mode to the modes its response types derive (code where it declares none) unless oauth2.emptyResponseModesMeanAny is on, and otherwise restricts nothing beyond the server's response_modes_supported.",
     "editable": "multi"
    },
    {
@@ -318,7 +325,7 @@
     "name": "oauthAllowedScope",
     "kind": "multi",
     "from": "POST /oauth2/register (its `scope`), the console, the management API, or by hand",
-    "what": "THE SCOPES THIS CLIENT MAY BE ISSUED — RFC 7591 section 2's `scope`, \"the list that the client can use when requesting access tokens\". One scope token per value. Three kinds of scope read it differently.\n\n**This service's own protected scopes** — admin:read and admin:write (/admin-api), report:use and report:admin (/report-api), the SCIM scopes (scim.scopeRead, scim.scopeWrite), the Shared Signals scopes (ssf.authScopeRead, ssf.authScopeWrite, and always ssf.read and ssf.manage) and the debugger permission — are issued ONLY to a client that lists them, IN BOTH MODES. For Shared Signals, write includes read: listing a write scope authorizes the read scope too, and listing only a read scope does not authorize a write scope. The resource server behind each asks again on every call, so removing a value here cuts off tokens already issued. An RFC 7591 registration may not declare them; an administrator does, here.\n\n**Every other scope**, in product mode, is issued only when listed here — or, when nothing is listed, when it is in the default set: openid, profile, email, address, phone, offline_access and this realm's OpenID4VCI credential scopes. In development any scope is issued.\n\n**A scope naming an application or a delegated permission** keeps its own rules (the audience, and oauthDelegatedPermission) and need not be listed.\n\nA scope outside the list is refused invalid_scope at the authorization and token endpoints (RFC 6749 section 3.3), and taken off a refresh or a token exchange. Distinct from oauthScope, which is only what the client has asked for.",
+    "what": "THE SCOPES THIS CLIENT MAY BE ISSUED — RFC 7591 section 2's `scope`, \"the list that the client can use when requesting access tokens\". One scope token per value. Three kinds of scope read it differently.\n\n**This service's own protected scopes** — the SCIM scopes (scim.scopeRead, scim.scopeWrite), the Shared Signals scopes (ssf.authScopeRead, ssf.authScopeWrite, and always ssf.read and ssf.manage) and the debugger permission — are issued ONLY to a client that lists them, IN BOTH MODES. For Shared Signals, write includes read: listing a write scope authorizes the read scope too, and listing only a read scope does not authorize a write scope. The resource server behind each asks again on every call, so removing a value here cuts off tokens already issued. An RFC 7591 registration may not declare them; an administrator does, here.\n\n**The scopes of /admin-api, /account-api and /report-api** — admin:read, admin:write, report:use, report:admin and the rest — are the exception: a client holds them ONLY through a delegated permission grant on that API's object (oauthDelegatedPermission), IN BOTH MODES, and listing one here no longer counts.\n\n**Every other scope**, in product mode, is issued only when listed here — or, when nothing is listed, when it is in the default set oauth2.undeclaredClientScopes chooses: openid alone by default since 1.2.0 (ASVS 5.0.0 10.4.11); identity adds profile, email, address and phone; legacy, what an upgraded store keeps, adds offline_access and this realm's OpenID4VCI credential scopes too. In development any scope is issued.\n\n**A scope naming an application or a delegated permission** keeps its own rules (the audience, and oauthDelegatedPermission) and need not be listed.\n\nA scope outside the list is refused invalid_scope at the authorization and token endpoints (RFC 6749 section 3.3), and taken off a refresh or a token exchange. Distinct from oauthScope, which is only what the client has asked for.",
     "editable": "multi"
    },
    {
@@ -531,7 +538,7 @@
     "name": "oauthJwksUri",
     "kind": "single",
     "from": "POST /oauth2/register",
-    "what": "RFC 7591 `jwks_uri`, https. FETCHED since #120, when a key is needed, under federation/federation_http.ts's outbound policy (https, no redirect, a size cap, internal addresses refused in product mode), cached for oauth2.clientJwksCacheS and fetched again for an unknown kid at most every oauth2.clientJwksRefetchS. Never beside `oauthJwks`: RFC 7591 section 2 allows one or the other.",
+    "what": "RFC 7591 `jwks_uri`, https. FETCHED since #120, when a key is needed, under federation/federation_http.ts's outbound policy (https, no redirect, a size cap, a private address dialled and pinned in product when security.outboundAllowedHosts admits it, and a literal public IP or cloud metadata address refused), cached for oauth2.clientJwksCacheS and fetched again for an unknown kid at most every oauth2.clientJwksRefetchS. Never beside `oauthJwks`: RFC 7591 section 2 allows one or the other.",
     "editable": "set"
    },
    {
@@ -713,6 +720,18 @@
     ],
     "familyWhy": "It is where /access/v1 tells this client an access request finished, and that API is an OAuth 2.0 resource; on an entry declared for no OAuth family it would read like a delivery in service.",
     "what": "AUTHZEN ACCESS REQUEST CALLBACK (#1180): an https URL this client, as an AuthZEN PEP, may name as an access request's callback.endpoint — one per value, matched exactly. A request naming any other is refused; this service never dials a callback URL taken from a request alone. Set by an administrator, never by the caller.",
+    "editable": "multi"
+   },
+   {
+    "name": "appAuthzenCallbackConfig",
+    "kind": "multi",
+    "from": "the console (the AuthZEN tab), the management API, or by hand",
+    "families": [
+     "oauth2",
+     "oidc"
+    ],
+    "familyWhy": "It is the retry bound of a callback URL registered for this client at /access/v1, and that API is an OAuth 2.0 resource; on an entry declared for no OAuth family it would read like a delivery in service.",
+    "what": "AUTHZEN CALLBACK RETRY (#1202): one registered callback URL and the attempts and backoff that override authzen.callbackAttempts and authzen.callbackBackoffS for it. The value is the URL, then attempts=N (1 to 20), backoff=S (60 to 86400) and subscribe, any of them; subscribe (#2022, at most one URL) makes the URL a standing subscription to every access request the application submits without a callback, while authzen.accessRequestStandingCallbacks is on. The URL must also be an appAuthzenCallbackUri value. Absent, that URL uses the realm's settings. Set by an administrator, never by the caller.",
     "editable": "multi"
    },
    {
@@ -1152,7 +1171,7 @@
     "name": "samlEncryptionCertificate",
     "kind": "single",
     "from": "metadata, or by hand",
-    "what": "THE CERTIFICATE AN ASSERTION IS ENCRYPTED TO, base64 DER or PEM. Written by the metadata fetch from the <md:KeyDescriptor use=\"encryption\"> — falling back to an unqualified KeyDescriptor, which the specification says serves both uses — and settable by hand for a service provider with no metadata at all.\n\nIt decides what goes out. With none here a registered samlSigningCertificate is used, then — in development only — the observed one, and with none of them the assertion is sent in clear (development) or refused (product), and the page says so.",
+    "what": "THE CERTIFICATE AN ASSERTION IS ENCRYPTED TO, base64 DER or PEM. Written by the metadata fetch from the <md:KeyDescriptor use=\"encryption\"> — falling back to an unqualified KeyDescriptor, which the specification says serves both uses — and settable by hand for a service provider with no metadata at all.\n\nIt decides what goes out. With none here a registered samlSigningCertificate is used, then — in development only — the observed one, and with none of them the assertion is sent in clear (development) or refused (product), and the page says so.\n\n**IT IS ALSO WHAT A WS-FEDERATION TOKEN IS ENCRYPTED TO** (#2981): a wtrealm whose entry carries it receives its SAML 2.0 token as an EncryptedAssertion and its SAML 1.1 token as an xenc:EncryptedData, whatever saml2.encryptAssertion says, and only this certificate is used — never a signing one. A certificate that cannot be used refuses the sign-in in product rather than sending the token in clear.",
     "editable": "set"
    },
    {
@@ -1465,6 +1484,29 @@
     "editable": "set"
    },
    {
+    "name": "oauthLocalizedClientMetadata",
+    "kind": "multi",
+    "from": "RFC 7591 client metadata with a language tag, the console, the management API, or by hand",
+    "families": [
+     "oauth2",
+     "oidc"
+    ],
+    "what": "A LANGUAGE-TAGGED FACT ABOUT THIS CLIENT, one value each, drawn on the sign-in and consent screens in the page's language (OpenID Connect Dynamic Client Registration section 2.1). The value is `member tag value`: member is client_name, logo_uri, policy_uri or tos_uri; tag is a BCP 47 language tag, stored in canonical form (fr-fr is kept as fr-FR); value is the rest. client_name may contain spaces and is at most 256 characters. The three URIs are one absolute https URL with no spaces, the same rule as oauthLogoUri (STS-REG-0365's rule, refused here as STS-REG-0377). The untagged name, logo, policy and terms stay the application's name and oauthLogoUri, oauthPolicyUri and oauthTosUri, and a page with no translation in its language uses those. Registration and an RFC 7592 update replace the whole set: a document that names none clears it. A value that does not parse, repeats one member in one language, or puts an operator error code in a client_name is refused (STS-REG-0377). An ldapmodify is not checked, and a reader skips a value it cannot parse. The browser loads each logo; this service never fetches one. Every https logo's origin, tagged and not, is named in that page's img-src when the shell is drawn.",
+    "editable": "multi"
+   },
+   {
+    "name": "oauthLocalizedDescription",
+    "kind": "multi",
+    "from": "the console, the management API, or by hand",
+    "families": [
+     "oauth2",
+     "oidc",
+     "gnap"
+    ],
+    "what": "A TRANSLATION OF A HUMAN-READABLE DESCRIPTION, one value each, drawn on the consent screen, the portal's consents page and GNAP's approval page in the page's language. The value is `kind key tag text`: kind is permission, scope or type; key is the permission's NAME (as oauthPermission holds it), the scope token, or the access type's name; tag is a BCP 47 language tag, stored canonical (fr-fr is kept as fr-FR); text is the remainder and may contain spaces. A permission's translation is read from the resource that defines it, and it is what a delegated permission shows too. A scope's translation is read from the client that asked, and for the six OpenID Connect scopes (openid, profile, email, address, phone, offline_access) it overrides the consent catalog's sentence for that tag. A type's translation is read from the application that declares the type. A value that does not parse, whose tag is not a language tag, or whose text contains an operator error code is refused here (STS-REG-0376); an ldapmodify is not checked and a reader skips it. The untagged description — oauthPermission's text after |, or the type definition's description — stays the fallback when no translation matches the page.",
+    "editable": "multi"
+   },
+   {
     "name": "oauthTokenExchangeRefreshToken",
     "kind": "single",
     "from": "the console, the management API, or by hand",
@@ -1561,7 +1603,7 @@
     "kind": "single",
     "from": "by hand",
     "overrides": "groups.claimFromMemberOf",
-    "what": "Where the groups are read from for this application, overriding groups.claimFromMemberOf — the person's memberOf attribute, or a search of the groups container. The two agree in this directory; they are worth telling apart because a real directory's memberOf can lag.",
+    "what": "Retired and ignored (#1622). It overrode groups.claimFromMemberOf, retired with it: a person's own memberOf is never believed, so the groups claim carries the groups that list them whatever this holds. An entry carrying it still loads; remove it.",
     "editable": "set"
    },
    {
@@ -1824,6 +1866,217 @@
     ],
     "what": "THE OAUTH 2.0 SCOPES A WS-TRUST JWT FOR THIS APPLICATION CARRIES, one scope value each (#485). A JWT WS-Trust issues with this application as the AppliesTo (wst:TokenType urn:ietf:params:oauth:token-type:jwt) carries them in its `scope` claim, space-delimited (RFC 9068 section 2.2.3); with none set it carries no `scope`. A SAML token is unaffected.\n\n**EACH IS JUDGED AS AN OAUTH ACCESS TOKEN'S IS**, with this application as the client: `oauthAllowedScope` declares what it may be issued (in product; this service's protected scopes in every mode), and the issuance policy's per-scope question decides. A value the policy drops is LEFT OFF the token and audited (STS-OAUTH-0579), never issued. A write naming an undeclared scope is accepted here, because the declaration may change and development grants undeclared scopes: declare it on oauthAllowedScope too. A value the policy will drop is WARNED about where it is set (#488): beside this field, in the Save reply, and as `warnings` on the /admin-api write replies and the application's view.",
     "editable": "multi"
+   },
+   {
+    "name": "wstrustEncryptRequest",
+    "kind": "single",
+    "from": "by hand",
+    "families": [
+     "wstrust"
+    ],
+    "overrides": "wstrust.encryptRequest",
+    "what": "TRUE or FALSE: require the elements this application's request map names to arrive encrypted, overriding wstrust.encryptRequest. On, a request whose AppliesTo is this application is a FailedCheck when the map is empty, an expression matches an element that arrived in the clear, or an expression matches nothing that was restored from ciphertext. Which ciphertext is opened at all is wstrustAcceptEncryptedElements; the AppliesTo is read from the opened request, and a ciphertext that will not open is a FailedCheck either way.",
+    "editable": "set"
+   },
+   {
+    "name": "wstrustAcceptEncryptedElements",
+    "kind": "single",
+    "from": "by hand",
+    "families": [
+     "wstrust"
+    ],
+    "overrides": "wstrust.acceptEncryptedElements",
+    "what": "TRUE or FALSE: accept XML Encryption anywhere in a request whose AppliesTo is this application, a header or the body, with no request map naming it, overriding wstrust.acceptEncryptedElements. Off, ciphertext is accepted only where wstrustEncryptRequestElements names it — each element restored from it must be one an expression selects, or inside one — and ciphertext with no map is an InvalidRequest. Either way a ciphertext must open with this realm's keys.",
+    "editable": "set"
+   },
+   {
+    "name": "wstrustEncryptRequestElements",
+    "kind": "multi",
+    "from": "by hand",
+    "families": [
+     "wstrust"
+    ],
+    "what": "THE ELEMENTS OF A WS-TRUST REQUEST THAT MUST ARRIVE ENCRYPTED, one XPath 1.0 expression each. The subset is `/`, `//`, `*`, an element name, `prefix:local`, a union with `|`, and predicates `local-name()`, `namespace-uri()` and `@attr`, joined by `and`. Each expression must select at least one element that was restored from ciphertext: an xenc:EncryptedData of type Element or Content, or a WS-Security 1.1 EncryptedHeader. An expression outside that subset is a RequestFailed. A SOAP header, the SOAP body, or any element may be named, for any token type.",
+    "editable": "multi"
+   },
+   {
+    "name": "wstrustEncryptResponse",
+    "kind": "single",
+    "from": "by hand",
+    "families": [
+     "wstrust"
+    ],
+    "overrides": "wstrust.encryptResponse",
+    "what": "TRUE or FALSE: replace the elements this application's response map names with xenc:EncryptedData, overriding wstrust.encryptResponse. The response is built in the clear and then those elements are replaced, for any token type. A fault stays in the clear. On, and the encryption cannot be completed — no recipient, a map that matches nothing, or a cipher the recipient's certificate will not take — the request is a fault in both modes.",
+    "editable": "set"
+   },
+   {
+    "name": "wstrustEncryptResponseElements",
+    "kind": "multi",
+    "from": "by hand",
+    "families": [
+     "wstrust"
+    ],
+    "what": "THE ELEMENTS OF A WS-TRUST RESPONSE THAT ARE ENCRYPTED, one XPath 1.0 expression each, the same subset as wstrustEncryptRequestElements. A SOAP header, the SOAP body, or any element may be named. An expression that matches nothing in the response that was built is a fault.",
+    "editable": "multi"
+   },
+   {
+    "name": "wstrustEncryptionAlgorithm",
+    "kind": "single",
+    "from": "by hand",
+    "families": [
+     "wstrust"
+    ],
+    "overrides": "wstrust.encryptionAlgorithm",
+    "what": "The block cipher used for this application's WS-Trust responses — aes256-gcm, aes128-gcm, aes256-cbc or aes128-cbc — overriding wstrust.encryptionAlgorithm. A wst:EncryptionAlgorithm element may name this cipher, by its short name or its XML Encryption URI, only while response encryption is on for this application.",
+    "editable": "set"
+   },
+   {
+    "name": "wstrustEncryptionCertificate",
+    "kind": "single",
+    "from": "by hand",
+    "families": [
+     "wstrust"
+    ],
+    "what": "THE CERTIFICATE A WS-TRUST RESPONSE IS ENCRYPTED TO, base64 DER or PEM. When it is set it is the recipient, and a certificate that cannot be read is a fault rather than a step down to the next source. When it is unset the recipient is the certificate element wstrustResponseRecipientXPath selects, or, when that expression is also unset, the first signer certificate element the request's WS-Security signature names.",
+    "editable": "set"
+   },
+   {
+    "name": "wstrustKeyTransportAlgorithm",
+    "kind": "single",
+    "from": "by hand",
+    "families": [
+     "wstrust"
+    ],
+    "overrides": "wstrust.keyTransportAlgorithm",
+    "what": "How the content key is wrapped for this application's WS-Trust responses — rsa-oaep-mgf1p, rsa-oaep (SHA-256, MGF1-SHA-256) or rsa-1_5 — overriding wstrust.keyTransportAlgorithm. A recipient whose certificate is EC is encrypted to by ECDH-ES whatever this says. A wst:EncryptWith element may name this algorithm, by its short name or its XML Encryption URI, only while response encryption is on for this application.",
+    "editable": "set"
+   },
+   {
+    "name": "wstrustResponseRecipientXPath",
+    "kind": "single",
+    "from": "by hand",
+    "families": [
+     "wstrust"
+    ],
+    "what": "AN XPATH EXPRESSION SELECTING THE CERTIFICATE ELEMENT A WS-TRUST RESPONSE IS ENCRYPTED TO: a ds:X509Certificate or a BinarySecurityToken whose ValueType ends in #X509v3. The same subset as the element maps. When it is set and it selects nothing, or it selects an element that is not one of those two, there is no recipient and the next source is not tried. A selected certificate element whose text is not a certificate is a completed-encryption fault, and the next source is not tried. When it is unset the recipient is the first signer certificate element the request's WS-Security signature names — the BinarySecurityToken that signature's reference points at, or a ds:X509Certificate in that signature's KeyInfo. A thumbprint, a Subject Key Identifier or an issuer and serial is not a certificate element.",
+    "editable": "set"
+   },
+   {
+    "name": "wstrustSignRequest",
+    "kind": "single",
+    "from": "by hand",
+    "families": [
+     "wstrust"
+    ],
+    "overrides": "wstrust.signRequest",
+    "what": "TRUE or FALSE: require a request whose AppliesTo is this application to carry a WS-Security message signature, overriding wstrust.signRequest. On, a request with no accepted signature is a FailedCheck, and every element wstrustSignRequestElements selects must be covered by that signature. Development believes a signature, as it always has, and still holds the map to what that signature references.",
+    "editable": "set"
+   },
+   {
+    "name": "wstrustSignRequestElements",
+    "kind": "multi",
+    "from": "by hand",
+    "families": [
+     "wstrust"
+    ],
+    "what": "THE ELEMENTS OF A WS-TRUST REQUEST THAT MUST BE SIGNED, one XPath 1.0 expression each, in the subset of wstrustEncryptRequestElements. Each expression must select at least one element, and every element it selects must be one the request's accepted WS-Security signature references, or inside one; otherwise the request is a FailedCheck. Empty, the SOAP Body, which a signature always covers. Read only while wstrustSignRequest (or wstrust.signRequest) is on.",
+    "editable": "multi"
+   },
+   {
+    "name": "wstrustSignResponse",
+    "kind": "single",
+    "from": "by hand",
+    "families": [
+     "wstrust"
+    ],
+    "overrides": "wstrust.signResponse",
+    "what": "TRUE or FALSE: sign a WS-Trust response for this application with a WS-Security message signature, overriding wstrust.signResponse. The response carries a wsu:Timestamp and a ds:Signature in its wsse:Security header, made with this realm's XML signing key and referencing its certificate through a BinarySecurityToken; the signature covers the Timestamp and the elements of wstrustSignResponseElements. A fault is sent unsigned. On, and the signature cannot be made, the request is a fault in both modes.",
+    "editable": "set"
+   },
+   {
+    "name": "wstrustSignResponseElements",
+    "kind": "multi",
+    "from": "by hand",
+    "families": [
+     "wstrust"
+    ],
+    "what": "THE ELEMENTS OF A WS-TRUST RESPONSE ITS SIGNATURE COVERS beside the wsu:Timestamp, one XPath 1.0 expression each, in the subset of wstrustEncryptResponseElements. Empty, the SOAP Body. An element with no wsu:Id is given one. An expression that matches nothing, or one that selects the wsse:Security header itself, is a fault.",
+    "editable": "multi"
+   },
+   {
+    "name": "wstrustResponseProtectionOrder",
+    "kind": "single",
+    "from": "by hand",
+    "families": [
+     "wstrust"
+    ],
+    "overrides": "wstrust.responseProtectionOrder",
+    "what": "The order a WS-Trust response for this application is signed and encrypted in while both are on, overriding wstrust.responseProtectionOrder: sign-then-encrypt (the signature's digests are of the plaintext, WS-SecurityPolicy's default) or encrypt-then-sign (they are of the ciphertext). The wsse:Security header is written in the order a receiver processes it.",
+    "editable": "set"
+   },
+   {
+    "name": "wstrustEncryptSignature",
+    "kind": "single",
+    "from": "by hand",
+    "families": [
+     "wstrust"
+    ],
+    "overrides": "wstrust.encryptSignature",
+    "what": "TRUE or FALSE: encrypt the ds:Signature of a WS-Trust response for this application as well (WS-SecurityPolicy's sp:EncryptSignature), overriding wstrust.encryptSignature. Read only while the response is both signed and encrypted, signed first; the signature is encrypted to the response's recipient.",
+    "editable": "set"
+   },
+   {
+    "name": "wstrustRecipientIgnoresKeyUsage",
+    "kind": "single",
+    "from": "by hand",
+    "families": [
+     "wstrust"
+    ],
+    "overrides": "wstrust.recipientIgnoresKeyUsage",
+    "what": "TRUE or FALSE: encrypt this application's WS-Trust responses to their recipient certificate whatever its keyUsage says, overriding wstrust.recipientIgnoresKeyUsage. The realm's message-signing certificates permit digitalSignature only, so an answer encrypted to the request's signing certificate is refused without it. Only the keyUsage check is waived: the certificate's validity, its path and its revocation are still checked where paranoid PKI mode checks them.",
+    "editable": "set"
+   },
+   {
+    "name": "wstrustDecryptionCertificate",
+    "kind": "single",
+    "from": "Directory → Applications → the application → Credentials, or POST /admin-api/applications/issue-wstrust-decryption-key and upload-wstrust-decryption-key",
+    "families": [
+     "wstrust"
+    ],
+    "what": "THE CERTIFICATE A WS-TRUST REQUEST FOR THIS APPLICATION IS ENCRYPTED TO, PEM. While it is set, a request for this application is decrypted with its private key and not the realm's, and a request for it encrypted to the realm's key is a FailedCheck. Public: the application page and GET /admin-api/applications give it out.",
+    "editable": false
+   },
+   {
+    "name": "wstrustDecryptionCertificateChain",
+    "kind": "single",
+    "from": "Directory → Applications → the application → Credentials",
+    "families": [
+     "wstrust"
+    ],
+    "what": "The certificates of the certificate authority that issued wstrustDecryptionCertificate, PEM, the Issuing CA first, for a key pair issued here. Empty for an uploaded one.",
+    "editable": false
+   },
+   {
+    "name": "wstrustDecryptionPrivateKey",
+    "kind": "single",
+    "from": "Directory → Applications → the application → Credentials",
+    "families": [
+     "wstrust"
+    ],
+    "secret": true,
+    "what": "The private key of wstrustDecryptionCertificate, PEM. Sealed where keys persist, withheld from every page, every /admin-api answer and every directory read, and never logged.",
+    "editable": false
+   },
+   {
+    "name": "wstrustDecryptionKeySource",
+    "kind": "single",
+    "from": "Directory → Applications → the application → Credentials",
+    "families": [
+     "wstrust"
+    ],
+    "what": "Where the decryption key pair came from: issued (generated here and certified by the realm's CA) or uploaded.",
+    "editable": false
    },
    {
     "name": "krb5ServicePrincipalName",
@@ -2091,7 +2344,7 @@
     "kind": "single",
     "sensitive": true,
     "from": "the console's Generate a key pair",
-    "what": "THE PRIVATE HALVES OF THE DID KEYS THIS SERVICE GENERATED, as a JSON array of private JWKs, SEALED at rest under the key-encryption key like an application's RFC 7523 key pair. Kept so this service can sign the application's Domain Linkage Credentials (the DIF Well-Known DID Configuration) on request; a key pasted into didPublicKeyJwk by hand has no private half here and cannot sign one. Written by Generate a key pair only.",
+    "what": "THE PRIVATE HALVES OF THE DID KEYS THIS SERVICE GENERATED, as a JSON array of private JWKs (EC or OKP, or AKP with the ML-DSA seed in priv for a post-quantum key, #2714), SEALED at rest under the key-encryption key like an application's RFC 7523 key pair. Kept so this service can sign the application's Domain Linkage Credentials (the DIF Well-Known DID Configuration) on request; a key pasted into didPublicKeyJwk by hand has no private half here and cannot sign one. Written by Generate a key pair only.",
     "editable": "set"
    },
    {
@@ -2992,6 +3245,14 @@
     "kind": "single",
     "from": "the console, the management API, or by hand",
     "what": "TRUE when this UMA 2.0 resource server may register resources it OWNS ITSELF, through a protection API token obtained with client_credentials. Absent or FALSE, the default, means a PAT must be a person's (the code flow) and that person owns what it registers.",
+    "editable": "set"
+   },
+   {
+    "name": "appDynamicRoleSelection",
+    "kind": "single",
+    "from": "the console, the management API, or by hand",
+    "overrides": "roles.dynamicSelection",
+    "what": "TRUE or FALSE: are dynamic selectable roles offered on sign-ins to this application (#1072), overriding roles.dynamicSelection. FALSE draws no \"Choose roles for this sign-in\" box, offers no role, and a token for this application carries no dynamically selected role.",
     "editable": "set"
    }
   ]

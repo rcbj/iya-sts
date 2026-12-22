@@ -130,6 +130,10 @@ const Http2Express = require('./http2_express');
 // budget, which fork() hands each worker, and the container's OOM-kill count,
 // which reap() reads for a worker that was SIGKILLed (#341).
 const processMemory = require('./process_memory');
+// A LEAF (worker_threads, perf_hooks, bunyan): a worker's name for the
+// scheduler's run lines (#2614).
+const threadActivity = require('./thread_activity');
+const HttpStatus = require('./http_status');
 // THE JA4 READER (#62 P0) IS REQUIRED LAZILY, in `clientHelloModule()`
 // below: this file is loaded by `app.js` before the composition root defers
 // instance building, and a load here would build `tls/client_hello`'s
@@ -476,8 +480,8 @@ function dropSettledWaiter() {
 // * **WHAT THE FRONT PROCESS WRITES ITSELF IS EVERYBODY'S** (frontGeneration):
 //   those writes carry no ticket and so no key, and they are rare.
 //
-// What is given up, and `docs/configuration.md` says so: a request does not
-// wait for ANOTHER BROWSER's write; a console page reads another session's
+// What is given up, and `docs/v1.2.x/configuration.md` says so: a request does
+// not wait for ANOTHER BROWSER's write; a console page reads another session's
 // writes only once the workers converge, half a second to a second. A
 // request that carried no key — a back channel, SCIM, an API call, a
 // dispatched LDAP operation — is everybody's write (SHARED_KEY, below), so
@@ -492,7 +496,8 @@ function dropSettledWaiter() {
 // generation become every keyed request's (spilledTickets,
 // spilledGeneration), so an eviction costs waiting, never a stale read.
 // ---------------------------------------------------------------------------
-const CLIENT_KEYS_MAX = 20000;
+const CommonProperties = require('./properties');
+const CLIENT_KEYS_MAX = CommonProperties.CLIENT_KEYS_MAX;
 // THE WRITES NO BROWSER MADE (2026-10-22, the full run). A request with no
 // client key — a relying party's server, an API caller — writes what a
 // browser's request then reads: a GNAP grant before its interaction start
@@ -509,7 +514,8 @@ const CLIENT_KEYS_MAX = 20000;
 // browser nor the next refresh of a different token waits for it.
 const SHARED_KEY = '*';
 // How many of the oldest keys each dispatch looks at to drop.
-const CLIENT_KEYS_PRUNED_PER_DISPATCH = 4;
+const CLIENT_KEYS_PRUNED_PER_DISPATCH =
+  CommonProperties.CLIENT_KEYS_PRUNED_PER_DISPATCH;
 // key -> { tickets: Set<ticket>, writes: Map<worker pid, generation> }, in
 // least-recently-used order.
 const clientStates = new Map();
@@ -571,7 +577,7 @@ let globalDispatches = 0;
 // The largest token request body read before the barrier. A code exchange
 // is a few hundred bytes; a client assertion or an attestation makes it a
 // few kilobytes.
-const CODE_BODY_MAX = 16 * 1024;
+const CODE_BODY_MAX = CommonProperties.CODE_BODY_MAX;
 // The token endpoint: the default authorization server's, a named one's
 // (`/<as>/oauth2/token`), and either under a realm. The pool reads
 // `originalUrl`, which keeps the `/realm/<id>` prefix app.js strips.
@@ -638,10 +644,10 @@ let codeKeysLearnt = 0;
 // The largest token RESPONSE buffered to read `refresh_token` out of it.
 // The grant's own body stays at CODE_BODY_MAX; a token response also
 // carries the access token and the ID token.
-const REFRESH_LEARN_MAX = 64 * 1024;
+const REFRESH_LEARN_MAX = CommonProperties.REFRESH_LEARN_MAX;
 // The longest refresh token used as a key. A longer one stays the global
 // wait: the form that carries it is then past CODE_BODY_MAX anyway.
-const REFRESH_TOKEN_MAX = 12 * 1024;
+const REFRESH_TOKEN_MAX = CommonProperties.REFRESH_TOKEN_MAX;
 let refreshKeyedDispatches = 0;
 let refreshKeysLearnt = 0;
 
@@ -698,6 +704,86 @@ const REVOKE_KEY = '!revoke';
 // `request_worker.ts` and in `common/revoking_writes.ts`;
 // `tests/revoking_writes.js` compares the three.
 const REVOKING_HEADER = 'x-sts-pool-revoking';
+// ---------------------------------------------------------------------------
+// AN ANSWER THAT WROTE A SETTING IS HELD UNTIL THIS PROCESS HAS IT (found in
+// #2019; rcbj, 2026-11-23: "catch up on change").
+//
+// This process decides some things BEFORE dispatch, on its own copy of the
+// realm — `common/forwarded_client_certificate.ts`'s proxy pins and ranges
+// above all — and a setting a worker wrote reached that copy only at the
+// next change-log pull. A worker marks an answer during which a realm row or
+// a setting changed (`x-sts-pool-settings`, `request_worker.ts`'s
+// `markSettingsAnswer()`); the answer goes out after its commit on every
+// database store, so `persistence.syncSettingsNow()` (the cell's log and the
+// global tier's) here pulls it, and only then is a byte forwarded
+// (`holdForSettings()`). Coalesced: one catch-up in flight and at most one
+// queued behind it, which every answer that arrived meanwhile shares — the
+// queued one starts after they arrived, so it covers them (the minted
+// flush's arrangement). Never a timer, never a per-request store round trip:
+// only a marked answer waits. A catch-up that runs out (syncNow()'s own
+// deadline) or fails forwards the answer anyway, logged under
+// STS-WORKER-0058: the settings arrive at the next pull, as before.
+// persistence.js, THE SETTINGS GENERATION, carries the whole argument and
+// what it does not cover (another node's write).
+// ---------------------------------------------------------------------------
+const SETTINGS_HEADER = 'x-sts-pool-settings';
+// ---------------------------------------------------------------------------
+// AN ANSWER THAT SAVED THE LISTENER'S HIERARCHY IS HELD UNTIL THIS PROCESS'S
+// LISTENER CHAINS TO IT (#3102, 2026-12-20).
+//
+// `POST /admin-api/pki/build-root` lands on a worker, which replaces the
+// Root and rebuilds every branch in the same act (`pki.md`: "Every branch is
+// re-issued under the new Root in the same act"). The main port is THIS
+// process's socket, and its certificate is re-issued here only once the
+// process branch under the new Root reaches this process. Where the store
+// merges a certificate authority's row the worker's broadcast is a nudge to
+// read the row (`keystore.adoptPki()`), and it is sent when the worker
+// HOLDS the row, before the row commits — so the read found the old branch,
+// and the new one arrived with this process's change-log pull. In the
+// MariaDB run 50660909304 that was nine seconds after `build-root` had
+// answered 200, and for those nine seconds the revocation listener published
+// the new Root while the main port presented a chain under the old one:
+// `sts_console_after_root` fetched the anchor the moment the answer came
+// and could verify nothing.
+//
+// So a worker marks THE ANSWER OF THE ACT THAT REPLACED THE SERVICE ROOT AND
+// REBUILT THE PROCESS BRANCH UNDER IT (`request_worker.ts`,
+// `markListenerAnswer()`; a request merely in flight beside it, an act that
+// moves the Root without its branch, a rollback and an error answer are
+// not marked), with the fingerprint of that Root, and this
+// process forwards it only once its listener presents a chain under THAT
+// Root (`tls.listenerChainsTo()`): it reads both rows as the store holds
+// them now, runs one listener pass, and looks again after a pause until the
+// budget (`LISTENER_HOLD_MS`) runs out. Every answer held for one Root
+// shares ONE such wait (`sharedListenerWait()`), and every step of a look
+// is bounded by the time left, so a store that stalls cannot keep an answer
+// past the budget. A pause or a step's timeout inside one held answer is a
+// retry within one operation, not periodic work. **There is no early exit
+// for "the Root is here and its branch is not"**: only the act that rebuilt
+// the branch is marked, so a branch is always coming, and that state is the
+// very window being waited out (the third review of #3103). **A wait whose
+// Root has since been replaced AGAIN** — two build-roots, or a build-root
+// and an HSM re-key, answered by two workers — ends as superseded, at
+// debug, once the listener chains to the newer Root this process holds now
+// (neither the one asked for nor the one held when the wait began), so it
+// never goes out while the port is on a stale chain. A hold that runs out
+// forwards the answer anyway, logged under STS-WORKER-0060: the listener is
+// re-issued when the branch arrives, as
+// before. **What it does not cover is another NODE's listener**: each node
+// re-issues its own when the rows reach it, and no answer of this node
+// passes through another node's front (`tls/CLAUDE.md`).
+// ---------------------------------------------------------------------------
+const LISTENER_ROOT_HEADER = 'x-sts-pool-listener-root';
+const LISTENER_HOLD_MS = CommonProperties.LISTENER_HOLD_MS;
+const LISTENER_HOLD_RETRY_MS = CommonProperties.LISTENER_HOLD_RETRY_MS;
+let listenerHolds = 0;
+let listenerHoldsRunOut = 0;
+let listenerWaitsStarted = 0;
+let listenerHoldsSuperseded = 0;
+let settingsCatchUp = null;
+let settingsCatchUpQueued = null;
+let settingsHolds = 0;
+let settingsNudges = 0;
 // A path whose every request may end a session: a sign-out door.
 const SIGN_OUT_PATH = /(?:^|\/)(?:logout|slo|signout|sign-out)(?:\/|$)/i;
 // WS-Federation's sign-out is a query on `/wsfed`.
@@ -1042,7 +1128,7 @@ function noteUnlearntRefresh(ticket) {
 // before the client is sent it. Runs on every proxied answer, so no
 // Entering/Leaving pair, for the reason route() has none.
 function refreshAnswerCandidate(req, answer) {
-  if (!answer || !answer.headers || answer.statusCode !== 200) {
+  if (!answer || !answer.headers || answer.statusCode !== HttpStatus.OK) {
     return false;
   }
   if (req.method !== 'POST') {
@@ -1632,12 +1718,12 @@ function ticketAbandoned(entry, ticket) {
 // slow flush, it is a lost announcement, and the log line says which one so
 // that the next leak is reported rather than inferred from the latency.
 // ---------------------------------------------------------------------------
-const REAP_AFTER_MS = 30000;
+const REAP_AFTER_MS = CommonProperties.REAP_AFTER_MS;
 let reaped = 0;
 // How many dropped tickets one STS-WORKER-0008 line describes; the rest are
 // counted. Enough to show a pattern, few enough that a backlog of thousands
 // is still one readable line.
-const REAP_DESCRIBED = 5;
+const REAP_DESCRIBED = CommonProperties.REAP_DESCRIBED;
 
 // `at` is the clock, and it is a parameter for one reason: the threshold is
 // thirty seconds and a test that waited thirty seconds to assert one `if` is a
@@ -1737,7 +1823,7 @@ function reapStuckTickets(need, clock) {
 // Nothing else reads these lines: the counts an operator can rely on are
 // `stats().tickets`, and no audit row was ever written for either code.
 // ---------------------------------------------------------------------------
-const WARN_WINDOW_MS = 1000;
+const WARN_WINDOW_MS = CommonProperties.WARN_WINDOW_MS;
 const sparedWarnings = new Map();
 
 function warnSparingly(code, message) {
@@ -1976,6 +2062,14 @@ const LISTENER_HEADER = 'x-sts-listener';
  */
 const PROTOCOL_WORKER_HEADER = 'x-sts-pool-protocol-worker';
 
+// The cookie names' translation, loaded on first use for the JA4 reader's
+// reason: a leaf this module needs only once a request is proxied.
+function cookieWireModule() {
+  log.debug("Entering cookieWireModule().");
+  log.debug("Leaving cookieWireModule().");
+  return require('./cookie_wire');
+}
+
 // The JA4 reader, loaded on first use — see the note at the requires.
 function clientHelloModule() {
   log.debug("Entering clientHelloModule().");
@@ -2148,13 +2242,13 @@ function sessionCookieName(bit) {
 
 // A worker that exits within this long of being forked, having served no
 // request, did not fail — it never started.
-const QUICK_EXIT_MS = 5000;
-const QUICK_EXIT_LIMIT = 3;
+const QUICK_EXIT_MS = CommonProperties.QUICK_EXIT_MS;
+const QUICK_EXIT_LIMIT = CommonProperties.QUICK_EXIT_LIMIT;
 
 // How many sessions the affinity map remembers, and the same argument
 // worker_pool.js makes for its cap: forgetting an entry re-routes the next
 // request and loses nothing, because correctness was never in the routing.
-const AFFINITY_MAX = 5000;
+const AFFINITY_MAX = CommonProperties.AFFINITY_MAX;
 
 // ---------------------------------------------------------------------------
 // TWO POOLS, ONE TABLE OF WORKERS (2026-09-13).
@@ -2281,10 +2375,10 @@ giveUpState[SURFACE_POOL] = { attempt: 0, at: 0, delay: 0, timer: null,
 // The longest a cool-down grows to. An hour is long enough that a broken
 // configuration is not forking, and short enough that a node which recovers
 // is not left on one thread until somebody restarts it.
-const GIVE_UP_RETRY_CAP_MS = 60 * 60 * 1000;
+const GIVE_UP_RETRY_CAP_MS = CommonProperties.GIVE_UP_RETRY_CAP_MS;
 // `workers.giveUpRetryMs`'s default, which the row in config.js also
 // carries: five minutes. Used where the setting cannot be read.
-const GIVE_UP_RETRY_DEFAULT_MS = 300000;
+const GIVE_UP_RETRY_DEFAULT_MS = CommonProperties.GIVE_UP_RETRY_DEFAULT_MS;
 
 // How long the pool waits before trying again. `attempt` 0 is the setting;
 // each failed attempt doubles it, and the cap above is the ceiling. 0 — the
@@ -2364,7 +2458,7 @@ replaced[SURFACE_POOL] = 0;
 // the process whose whole job is request/response I/O; it keeps no list and
 // nothing grows. That is below the cost of the headers proxy() already copies.
 // ---------------------------------------------------------------------------
-const RECENT_WEIGHT = 0.1;
+const RECENT_WEIGHT = CommonProperties.RECENT_WEIGHT;
 function freshHistory() {
   log.debug("Entering freshHistory().");
   log.debug("Leaving freshHistory().");
@@ -2771,7 +2865,7 @@ function refuseBatch(res, code, why) {
   }
   errorCodes.mark(res, code);
   // error-code: none — the caller names STS-WORKER-0040 or -0041, marked above
-  res.status(503);
+  res.status(HttpStatus.SERVICE_UNAVAILABLE);
   res.set('Retry-After', '5');
   res.type('text/plain');
   res.send('This service is busy with batch traffic (' + why + '). Try ' +
@@ -3115,7 +3209,15 @@ const NEVER_DISPATCHED = ['/tls', '/admin/tls/trust', '/admin-api/tls/trust',
                           '/admin/worker-pools', '/admin-api/worker-pools',
                           '/admin/node-health', '/admin-api/node-health',
                           '/admin/listeners', '/admin-api/listeners',
-                          '/admin/scheduler', '/admin-api/scheduler'];
+                          '/admin/scheduler', '/admin-api/scheduler',
+                          // #2164: the counts and the per-address limit are
+                          // the front's, so a report and the read of them
+                          // land in this process (`common/csp_reports.ts`).
+                          '/web/csp-report', '/admin-api/csp-reports',
+                          // #2220: every listener's socket is the front's,
+                          // and so are the key-exchange counts
+                          // (`tls/key_exchange.ts`).
+                          '/admin-api/tls/key-exchange'];
 
 // ---------------------------------------------------------------------------
 // THE LIVENESS PROBE IS ANSWERED HERE, AT ONCE, AND WAITS FOR NOTHING (#624,
@@ -3133,11 +3235,11 @@ const NEVER_DISPATCHED = ['/tls', '/admin/tls/trust', '/admin-api/tls/trust',
 // own block on that says what it then cost.
 //
 // **WHAT THE PATH IS DOCUMENTED TO MEAN DECIDES WHERE IT IS ANSWERED.**
-// `sts_metadata.ts` and `docs/docker-compose.md` both say *liveness only*: it
-// answers 200 with a JSON message and reads no state. A question that reads no
-// state has nothing to be stale about, so it needs neither barrier, and the
-// process that answers it should be the one a restart would replace — the
-// one holding the listener. That is this process. So it is never dispatched
+// `sts_metadata.ts` and `docs/v1.2.x/docker-compose.md` both say *liveness
+// only*: it answers 200 with a JSON message and reads no state. A question that
+// reads no state has nothing to be stale about, so it needs neither barrier,
+// and the process that answers it should be the one a restart would replace —
+// the one holding the listener. That is this process. So it is never dispatched
 // (dispatched() below) and, kept here, it skips the catch-up every other kept
 // request runs (middleware()). What it still proves is that this process
 // accepts a connection and its event loop turns, which is what liveness is.
@@ -3286,6 +3388,276 @@ function ensureSocketDir() {
  * @param entry - the announcing worker's table entry
  * @param committed - the worker's announcement
  */
+/**
+ * A worker's realm or settings save committed: this process's change-log
+ * pulls are woken now (SETTINGS_HEADER's block). Coalesced by the pull.
+ */
+function receiveSettingsCommitted() {
+  log.debug("Entering receiveSettingsCommitted().");
+  settingsNudges++;
+  try {
+    require('../persistence/persistence').nudgeSettingsPull();
+  } catch (e) {
+    // The pull runs at its next nudge or poll, as before.
+    log.debug("Caught in receiveSettingsCommitted(): " +
+              ((e && e.message) || e));
+  }
+  log.debug("Leaving receiveSettingsCommitted().");
+}
+
+/**
+ * One catch-up on the realm and settings logs that starts no earlier than
+ * this call, shared. A catch-up already in flight may have begun before the
+ * caller's write committed, so a caller arriving while one runs is handed
+ * the one queued behind it, made when none is (SETTINGS_HEADER's block).
+ *
+ * @returns a promise of whether this process caught up; never rejected
+ */
+function catchUpOnSettings() {
+  log.debug("Entering catchUpOnSettings().");
+  const run = function () {
+    return Promise.resolve().then(function () {
+      return require('../persistence/persistence').syncSettingsNow();
+    }).then(function (state) {
+      return !state || state.caughtUp !== false;
+    }, function (e) {
+      log.debug("Caught in catchUpOnSettings(): " + ((e && e.message) || e));
+      return false;
+    });
+  };
+  if (!settingsCatchUp) {
+    settingsCatchUp = run().then(function (caught) {
+      settingsCatchUp = null;
+      return caught;
+    });
+    log.debug("Leaving catchUpOnSettings(). Started.");
+    return settingsCatchUp;
+  }
+  if (!settingsCatchUpQueued) {
+    settingsCatchUpQueued = settingsCatchUp.then(function () {
+      settingsCatchUpQueued = null;
+      return catchUpOnSettings();
+    });
+  }
+  log.debug("Leaving catchUpOnSettings(). Queued.");
+  return settingsCatchUpQueued;
+}
+
+/**
+ * Hands a worker's answer on at once, or — where it is marked
+ * SETTINGS_HEADER — once this process has caught up on the realm and
+ * settings logs, so nothing of it reaches the client first.
+ *
+ * @param answer - the worker's answer
+ * @param onAnswer - what forwards it
+ * @param path - the request's path, for the log
+ */
+function holdForSettings(answer, onAnswer, path) {
+  log.debug("Entering holdForSettings().");
+  if (!answer || !answer.headers || !answer.headers[SETTINGS_HEADER]) {
+    log.debug("Leaving holdForSettings(). Not a settings answer.");
+    onAnswer(answer);
+    return;
+  }
+  settingsHolds++;
+  catchUpOnSettings().then(function (caught) {
+    if (!caught) {
+      warnSparingly('STS-WORKER-0058', 'request_pool: the front process ' +
+                    'could not catch up on the settings an answer to ' +
+                    path + ' wrote before forwarding it; it is forwarded, ' +
+                    'and a check this process makes before dispatch meets ' +
+                    'the new value at its next change-log pull.');
+    }
+    onAnswer(answer);
+  });
+  log.debug("Leaving holdForSettings(). Held.");
+}
+
+// One look's step, or `false` once `ms` have passed, whichever is first: a
+// timeout within one held answer, cleared when the step settles. A step that
+// throws answers false. The step left running is not waited for; what it
+// adopts is adopted, as any late read is (keystore.js, applyStoredChange()).
+function withinMs(step, ms) {
+  log.debug("Entering withinMs().");
+  let timer = null;
+  const late = new Promise(function (resolve) {
+    timer = setTimeout(function () {
+      resolve(false);
+    }, Math.max(0, ms));
+  });
+  const done = Promise.resolve().then(step).then(function () {
+    return true;
+  }, function (e) {
+    log.debug("Caught in withinMs(): " + ((e && e.message) || e));
+    return false;
+  });
+  log.debug("Leaving withinMs().");
+  return Promise.race([done, late]).then(function (finished) {
+    clearTimeout(timer);
+    return finished;
+  });
+}
+
+/**
+ * Waits until this process's listener presents a chain under the Root whose
+ * SHA-256 fingerprint is `fingerprint`, reading the service and process rows
+ * from the store and running a listener pass between looks
+ * (LISTENER_ROOT_HEADER's block). Every step of a look is bounded by the time
+ * left, so it answers by the deadline whatever the store does.
+ *
+ * SUPERSEDED (#3103's third review): when, after a look, the Root this
+ * process holds is neither `fingerprint` nor the Root it held when the wait
+ * began, and the listener chains to it, a later act has replaced the Root
+ * this answer was for and the port has converged on that one: the wait
+ * ends without a warning. The starting Root is excluded because it is the
+ * one being replaced, and the listener chaining to it says nothing.
+ *
+ * @param fingerprint - the Root's fingerprint, as node spells it
+ * @param budgetMs - how long to wait at most
+ * @returns a promise of `'chains'`, `'superseded'` or `'ran-out'`; never
+ *   rejected
+ */
+async function awaitListenerUnder(fingerprint, budgetMs) {
+  log.debug("Entering awaitListenerUnder().");
+  // Lazily, for runListenerPass()'s reason (rule 1): tls_server.js registers
+  // routes when it is required.
+  const tls = require('../tls/tls_server');
+  const pki = require('./pki');
+  const deadline = Date.now() + budgetMs;
+  const wanted = String(fingerprint).toUpperCase();
+  // PER WAIT, not per answer: the wait is shared by fingerprint, and the Root
+  // held when it began is what a later Root is told apart from.
+  const startRoot = tls.heldRootFingerprint();
+  const left = function () {
+    return deadline - Date.now();
+  };
+  // THE ROWS AS THE STORE HOLDS THEM NOW: the worker's broadcast was read
+  // before its write committed, and this answer goes out after it. Reading
+  // the current row is what makes a late or repeated read safe (keystore.js,
+  // applyStoredChange()).
+  const steps = [
+    function () {
+      return keystore.applyStoredChange('pki:' + pki.SERVICE_SCOPE);
+    },
+    function () {
+      return keystore.applyStoredChange('pki:' + pki.PROCESS_SCOPE);
+    },
+    function () {
+      return reconcileTheListener();
+    }
+  ];
+  try {
+    for (;;) {
+      for (const step of steps) {
+        if (!(await withinMs(step, left())) && left() <= 0) {
+          log.debug("Leaving awaitListenerUnder(). Ran out inside a look.");
+          return tls.listenerChainsTo(fingerprint) ? 'chains' : 'ran-out';
+        }
+      }
+      if (tls.listenerChainsTo(fingerprint)) {
+        log.debug("Leaving awaitListenerUnder(). It does.");
+        return 'chains';
+      }
+      const heldNow = tls.heldRootFingerprint();
+      if (heldNow && heldNow !== wanted && heldNow !== startRoot &&
+          tls.listenerChainsTo(heldNow)) {
+        log.debug("Leaving awaitListenerUnder(). Superseded: the listener " +
+                  "chains to a later Root.");
+        return 'superseded';
+      }
+      if (left() < LISTENER_HOLD_RETRY_MS) {
+        log.debug("Leaving awaitListenerUnder(). Ran out.");
+        return 'ran-out';
+      }
+      await new Promise(function (resolve) {
+        setTimeout(resolve, LISTENER_HOLD_RETRY_MS);
+      });
+    }
+  } catch (e) {
+    log.debug("Caught in awaitListenerUnder(): " + ((e && e.message) || e));
+    log.debug("Leaving awaitListenerUnder(). Failed.");
+    return 'ran-out';
+  }
+}
+
+// ONE WAIT PER ROOT, SHARED (the review of #3103): fingerprint -> the
+// awaitListenerUnder() promise every answer held for that Root awaits, as
+// catchUpOnSettings() shares one catch-up. An answer joining a wait in
+// flight shares its deadline: the looks read the store afresh, so a wait
+// begun before its write committed still sees it at the next look.
+const listenerWaits = new Map();
+
+/**
+ * The shared wait for the listener to chain to the Root `fingerprint`: the
+ * one in flight, or a new one.
+ *
+ * @param fingerprint - the Root's fingerprint
+ * @param budgetMs - the budget of a new wait
+ * @returns a promise of the wait's outcome (awaitListenerUnder()); never
+ *   rejected
+ */
+function sharedListenerWait(fingerprint, budgetMs) {
+  log.debug("Entering sharedListenerWait().");
+  const held = listenerWaits.get(fingerprint);
+  if (held) {
+    log.debug("Leaving sharedListenerWait(). Joined the wait in flight.");
+    return held;
+  }
+  listenerWaitsStarted++;
+  const wait = awaitListenerUnder(fingerprint, budgetMs)
+    .then(function (outcome) {
+      listenerWaits.delete(fingerprint);
+      return outcome;
+    });
+  listenerWaits.set(fingerprint, wait);
+  log.debug("Leaving sharedListenerWait(). Started.");
+  return wait;
+}
+
+/**
+ * Hands a worker's answer on at once, or — where it is marked
+ * LISTENER_ROOT_HEADER — once this process's listener presents a chain under
+ * the Root the answer names, or the budget runs out, so a client that reads
+ * the new Root after the answer can verify the main port.
+ *
+ * @param answer - the worker's answer
+ * @param onAnswer - what forwards it
+ * @param path - the request's path, for the log
+ * @param testing - optional, for a test: `{ budgetMs }` in place of
+ *   LISTENER_HOLD_MS
+ */
+function holdForListener(answer, onAnswer, path, testing) {
+  log.debug("Entering holdForListener().");
+  const fingerprint = answer && answer.headers &&
+    answer.headers[LISTENER_ROOT_HEADER];
+  if (!fingerprint) {
+    log.debug("Leaving holdForListener(). Not a hierarchy answer.");
+    onAnswer(answer);
+    return;
+  }
+  listenerHolds++;
+  const budget = testing && Number(testing.budgetMs) > 0
+    ? Number(testing.budgetMs) : LISTENER_HOLD_MS;
+  sharedListenerWait(String(fingerprint), budget).then(function (outcome) {
+    if (outcome === 'superseded') {
+      listenerHoldsSuperseded++;
+      log.debug('holdForListener(): the Root the answer to ' + path +
+                ' named has been replaced again, and the listener chains ' +
+                'to the later one; it is forwarded.');
+    } else if (outcome !== 'chains') {
+      listenerHoldsRunOut++;
+      warnSparingly('STS-WORKER-0060', 'request_pool: the answer to ' +
+                    path + ' replaced the service Root, and this ' +
+                    'process\'s listener did not present a chain under ' +
+                    'that Root within ' + (budget / 1000) + 's; it is ' +
+                    'forwarded, and the listener is re-issued when the ' +
+                    'branch arrives.');
+    }
+    onAnswer(answer);
+  });
+  log.debug("Leaving holdForListener(). Held.");
+}
+
 function receiveCommitted(entry, committed) {
   log.debug("Entering receiveCommitted().");
   if (!readYourWrite()) {
@@ -3420,14 +3792,35 @@ function receivePublishedKeys(entry, published) {
     log.debug("Leaving receivePublishedKeys().");
     return;
   }
+  // NEVER BACKWARDS, WHERE THIS PROCESS IS THE ONLY ARBITER (#1392's
+  // review): a worker's confirmed generation that is not above the one held
+  // here, and is not it, came from an older copy. The worker is told the
+  // set this process holds.
+  if (published.confirmed && keystore.rollsBack(heldBlob, published.blob)) {
+    sendKeys(entry, realmId);
+    log.warn('request_pool: worker ' + (entry && entry.pid) + ' published ' +
+             'generation ' + keystore.generationOf(published.blob) + ' of ' +
+             'the "' + realmId + '" realm\'s key set over generation ' +
+             keystore.generationOf(heldBlob) + '; this process kept the set ' +
+             'it holds and told the worker.');
+    log.debug("Leaving receivePublishedKeys(). Rolled back: refused.");
+    return;
+  }
   if (published.confirmed || newer) {
     // What this set has gained since the worker read the row stays in it, and
     // the worker is told, because a broadcast skips the publisher.
     const kept = keystore.withHeldMembers(published.blob, heldBlob);
     keystore.adoptShared(realmId, kept);
+    // THE GENERATION, AND WHETHER IT IS A ROTATION (2026-11-23): the line
+    // used to say neither, so an hourly `signing.rotate` minting a `next`
+    // key read the same as a store's arbitration (GitHub Actions run
+    // 45189343764 had both and could not tell them apart).
     log.info('request_pool: the "' + realmId + '" realm\'s key set was ' +
              'confirmed by the store through worker ' + (entry && entry.pid) +
-             '; every process here now uses it.');
+             ' (generation ' + keystore.generationOf(heldBlob) + ' -> ' +
+             keystore.generationOf(published.blob) +
+             (newer ? ', a new generation of the set held' : '') +
+             '); every process here now uses it.');
     broadcastKeys(realmId, kept, entry);
     if (kept !== published.blob) {
       sendKeys(entry, realmId);
@@ -3478,6 +3871,52 @@ function receivePublishedKeys(entry, published) {
   }
   sendKeys(entry, realmId);
   log.debug("Leaving receivePublishedKeys().");
+}
+
+// A WORKER'S NEW KEY GENERATION, DECIDED HERE BEFORE ANY PROCESS USES IT
+// (#1392's review). Where no store arbitrates, this process is the one
+// arbiter of this node's key sets, and a worker minting a set's next key
+// asks first (`keystore.proposeKeySet()`): the first offer of a generation
+// is taken, and the second — another worker's next key for the same set —
+// is told the first. The winner goes to every other worker before the
+// answer goes back, so no process is left holding the loser's key, and the
+// loser never publishes or certifies its own.
+function receiveProposedKeys(entry, proposal) {
+  log.debug("Entering receiveProposedKeys().");
+  if (!proposal || proposal.realm === undefined || !entry || !entry.child) {
+    log.debug("Leaving receiveProposedKeys(). Nothing to decide.");
+    return;
+  }
+  const realmId = String(proposal.realm);
+  let decided = null;
+  try {
+    decided = keystore.arbitrateProposal(realmId, proposal.blob);
+  } catch (e) {
+    log.error(errorCodes.tag('STS-KEYS-0035') + 'request_pool: worker ' +
+              entry.pid + '\'s new key generation for "' + realmId +
+              '" could not be decided: ' + ((e && e.message) || e));
+    decided = { won: false, blob: null, why: (e && e.message) || String(e) };
+  }
+  if (decided.won) {
+    broadcastKeys(realmId, decided.blob, entry);
+  }
+  try {
+    if (entry.child.connected) {
+      // The realm too: a worker that stopped waiting adopts the set from
+      // this answer alone (`RequestWorker.settleKeysDecision()`).
+      entry.child.send({ keysDecision: { id: proposal.id,
+                                         realm: realmId,
+                                         won: !!decided.won,
+                                         blob: decided.blob || null,
+                                         why: decided.why || '' } });
+    }
+  } catch (e) {
+    log.warn(errorCodes.tag('STS-WORKER-0013') + 'request_pool: could not ' +
+             'answer worker ' + entry.pid + '\'s key proposal for "' +
+             realmId + '": ' + e.message);
+  }
+  log.debug("Leaving receiveProposedKeys(). " +
+            (decided.won ? 'Taken.' : 'Refused.'));
 }
 
 // Signer groups carried by a publish this process is not adopting. Null
@@ -3680,6 +4119,8 @@ function receivePublishedPki(entry, published) {
   // A COPY FROM BEFORE A REBUILD is refused (keystore.js, adoptPki()), and is
   // not passed on: this process has asserted what it holds instead.
   if (!keystore.adoptPki(realmId, published.chain || null)) {
+    // The tier keys came as bytes (#2361's follow-up): zeroed, not kept.
+    keystore.wipePkiPlain(published.chain || null);
     log.debug("Leaving receivePublishedPki(). A stale copy, not forwarded.");
     return;
   }
@@ -3688,6 +4129,9 @@ function receivePublishedPki(entry, published) {
            ' by worker ' + (entry && entry.pid) + '; every process here now ' +
            'agrees.');
   broadcastPki(realmId, published.chain || null, entry);
+  // Held here and cloned into every message: the bytes the worker sent are
+  // nobody's now, and are zeroed (#2361's follow-up).
+  keystore.wipePkiPlain(published.chain || null);
   // -------------------------------------------------------------------------
   // **AND THE SOCKET (2026-09-12). AGREEING ABOUT THE HIERARCHY IS NOT THE
   // SAME AS SERVING A CERTIFICATE THAT CHAINS TO IT.**
@@ -3748,7 +4192,7 @@ function receivePublishedPki(entry, published) {
 // ---------------------------------------------------------------------------
 // Long enough for a worker to build a branch under the slowest key algorithm
 // `/admin/pki` offers, and short next to leaving a listener stale for good.
-const LISTENER_BRANCH_GRACE_MS = 30000;
+const LISTENER_BRANCH_GRACE_MS = CommonProperties.LISTENER_BRANCH_GRACE_MS;
 let listenerPass = null;          // the pass running now, or null
 let listenerPassAgain = null;     // null, or { repair } for the pass after it
 let listenerRepairTimer = null;
@@ -3765,16 +4209,24 @@ let listenerRepairTimer = null;
 function reconcileTheListener(options) {
   log.debug("Entering reconcileTheListener().");
   const repair = !!(options && options.repair);
+  // THE RENEWAL JOB'S PASS (#2220): the same one pass at a time, so a
+  // renewal and a hierarchy reconcile never put two leaves on the socket out
+  // of order, and a renewed certificate reaches every worker the same way.
+  const renew = !!(options && options.renew);
   if (listenerPass) {
-    // A pass is running; one more after it, and a repair if either asked.
+    // A pass is running; one more after it, and a repair or a renewal if
+    // either asked.
     listenerPassAgain = { repair: repair ||
                                   !!(listenerPassAgain &&
-                                     listenerPassAgain.repair) };
+                                     listenerPassAgain.repair),
+                          renew: renew ||
+                                 !!(listenerPassAgain &&
+                                    listenerPassAgain.renew) };
     log.debug("Leaving reconcileTheListener(). Queued behind the running " +
               "pass.");
     return listenerPass;
   }
-  listenerPass = runListenerPass(repair).then(function () {
+  listenerPass = runListenerPass(repair, renew).then(function () {
     listenerPass = null;
     const next = listenerPassAgain;
     listenerPassAgain = null;
@@ -3827,8 +4279,9 @@ function listenerRepairArmed() {
   return !!listenerRepairTimer;
 }
 
-function runListenerPass(repair) {
-  log.debug("Entering runListenerPass(). repair=" + repair);
+function runListenerPass(repair, renew) {
+  log.debug("Entering runListenerPass(). repair=" + repair + " renew=" +
+            !!renew);
   // **LAZILY, AND THAT IS RULE 1 RATHER THAN TASTE.** `server.js` requires this
   // module well before the protocol stack — `tls/tls_server.js` with it — so a
   // require at the top of this file would register `/tls`'s views from HERE,
@@ -3839,6 +4292,14 @@ function runListenerPass(repair) {
   return Promise.resolve()
     .then(function () {
       return tls.reconcileWithHierarchy({ buildBranch: repair });
+    })
+    .then(function (changed) {
+      if (!renew || changed) {
+        return changed;
+      }
+      return tls.renewListenerCertificate().then(function (done) {
+        return !!(done && done.renewed);
+      });
     })
     .then(function (changed) {
       armListenerRepair(!repair && tls.listenerAwaitsBranch());
@@ -3863,8 +4324,9 @@ function runListenerPass(repair) {
                    'replaced.');
         }
       });
-      log.info('request_pool: the listener certificate was re-issued under ' +
-               'the rebuilt hierarchy and handed to ' + told + ' worker(s), ' +
+      log.info('request_pool: the listener certificate was re-issued (' +
+               (renew ? 'renewed, or ' : '') + 'under the rebuilt ' +
+               'hierarchy) and handed to ' + told + ' worker(s), ' +
                'so every process pins what the socket presents.');
     })
     .catch(function (e) {
@@ -4061,6 +4523,51 @@ function startThread(file, socket, options) {
 // worker in that position had before a restart (2026-09-18, `adoptOrigin()` in
 // persistence/persistence_postgres.js).
 /**
+ * The environment a request worker thread starts with: a copy of this
+ * process's, the secrets delivered as files, this start of the node, and
+ * the worker's own markers.
+ *
+ * AND THIS START OF THE NODE (#1590), clustered or not: `cluster.js`'s
+ * `startId()` is the front's, so a worker answers the same one, and a
+ * record of who is running something reads as alive in every thread of
+ * this start. `gate()` puts the node id into `process.env` only when
+ * clustered, so this is the one place the start id is handed on.
+ *
+ * @param which - the pool
+ * @param slot - the worker's position in its pool
+ * @returns the environment
+ */
+function threadEnvironment(which, slot, run) {
+  log.debug('Entering threadEnvironment(). ' + which);
+  // THE MARKER THAT STOPS A WORKER PROXYING TO ITSELF. See the constant at
+  // the top of this file for what happens without it. A thread's
+  // `process.env` is a COPY of this one taken here, exactly as a forked
+  // child's was, so these three are the thread's own.
+  //
+  // AND WHICH POOL IT IS IN. One thing in a worker reads it: the OpenID
+  // Connect back channel in `common/oidc_rp.ts`, which names the worker that
+  // should redeem a code and has to know whether that can be itself — see
+  // PROTOCOL_WORKER_HEADER.
+  //
+  // AND THE SECRETS THIS PROCESS WAS DELIVERED AS FILES (#254), which it
+  // holds at config.js's environment layer and never in `process.env`: the
+  // thread's copy is the one place they become variables, inside this
+  // process, where no `/proc/<pid>/environ` shows them.
+  const out = Object.assign({}, process.env,
+    require('./delivered_secrets').workerEnvironment(),
+    require('../cluster/cluster').startEnvironment(),
+    // ITS OWN RUN (#2825), which reap() reports when the thread is gone.
+    require('../cluster/cluster').threadRunEnvironment(run), {
+      STS_REQUEST_WORKER: '1',
+      STS_REQUEST_WORKER_POOL: which,
+      STS_REQUEST_WORKER_SLOT: typeof slot === 'number'
+        ? which + '-' + slot : ''
+    });
+  log.debug('Leaving threadEnvironment().');
+  return out;
+}
+
+/**
  * Forks one request worker into a pool and adds it to the worker table.
  *
  * @param pool - the pool name; the protocol pool unless `SURFACE_POOL`
@@ -4080,28 +4587,12 @@ function fork(pool, slot) {
   // startThread() gives it the shape the child had — send(), on(), kill(),
   // connected, exitCode — so everything below that speaks to `entry.child`
   // is unchanged.
+  // ITS OWN RUN (#2825): a start outlives a thread, so an act a thread was
+  // running is known to have stopped only by the thread's own id.
+  const threadRun = stsCrypto.randomUuid();
   const child = startThread(workerModule, socket, {
-    // THE MARKER THAT STOPS A WORKER PROXYING TO ITSELF. See the constant at
-    // the top of this file for what happens without it. A thread's
-    // `process.env` is a COPY of this one taken here, exactly as a forked
-    // child's was, so these three are the thread's own.
-    //
-    // AND WHICH POOL IT IS IN. One thing in a worker reads it: the OpenID
-    // Connect back channel in `common/oidc_rp.ts`, which names the worker that
-    // should redeem a code and has to know whether that can be itself — see
-    // PROTOCOL_WORKER_HEADER.
-    //
-    // AND THE SECRETS THIS PROCESS WAS DELIVERED AS FILES (#254), which it
-    // holds at config.js's environment layer and never in `process.env`: the
-    // thread's copy is the one place they become variables, inside this
-    // process, where no `/proc/<pid>/environ` shows them.
-    env: Object.assign({}, process.env,
-                       require('./delivered_secrets').workerEnvironment(), {
-      STS_REQUEST_WORKER: '1',
-      STS_REQUEST_WORKER_POOL: which,
-      STS_REQUEST_WORKER_SLOT: typeof slot === 'number'
-        ? which + '-' + slot : ''
-    }),
+    // Its environment, this start of the node and its run included (#1590).
+    env: threadEnvironment(which, slot, threadRun),
     // -------------------------------------------------------------------
     // ITS HEAP LIMIT (#341, #364): every isolate has an old space of its
     // own, so a thread is given the same share of the node's budget a
@@ -4119,7 +4610,7 @@ function fork(pool, slot) {
             undefined }
   });
   const entry = { child: child, pid: child.pid, pool: which, socket: socket,
-                  ready: false,
+                  ready: false, threadRun: threadRun,
                   // Its position in the pool, which a replacement takes over
                   // — and with it the persistence origin (see fork()'s
                   // header and replacementFor()).
@@ -4187,6 +4678,10 @@ function fork(pool, slot) {
   // TELL IT WHAT IT IS. Nothing is loaded in the child until this arrives —
   // see request_worker.ts for why the certificate travels here rather than in
   // the fork's environment.
+  // The plain copies (#2361): a held tier's keys are not enumerable, and a
+  // message carries only what is — as bytes, zeroed once the message is
+  // cloned into the thread's queue (#2361's follow-up).
+  const seedPki = keystore.pkiAll({ plain: true, bytes: true });
   try {
     // THE SIGNING KEYS TRAVEL WITH THE CERTIFICATE, for the same reason and on
     // the same channel — see keystore.js's shared-key block. Every realm this
@@ -4198,7 +4693,7 @@ function fork(pool, slot) {
                  // for the same reason: a worker forked after a hierarchy was
                  // built would otherwise have none, and would refuse the
                  // assertions its siblings accept.
-                 pki: keystore.pkiAll(),
+                 pki: seedPki,
                  kek: keystore.ephemeralKek(),
                  // WHAT IS BOUND ON THE DIRECTORY RIGHT NOW. A worker that
                  // started with an empty list and was never told otherwise
@@ -4212,6 +4707,10 @@ function fork(pool, slot) {
     log.error(errorCodes.tag('STS-WORKER-0016') +
               'request_pool: could not start worker ' + child.pid + ': ' +
               e.message);
+  } finally {
+    seedPki.forEach(function (one) {
+      keystore.wipePkiPlain(one.chain);
+    });
   }
 
   const settled = new Promise(function (resolve) {
@@ -4297,6 +4796,10 @@ function fork(pool, slot) {
         receivePublishedKeys(entry, message.publishKeys);
         return;
       }
+      if (message && message.proposeKeys) {
+        receiveProposedKeys(entry, message.proposeKeys);
+        return;
+      }
       if (message && message.publishPki) {
         receivePublishedPki(entry, message.publishPki);
         return;
@@ -4317,6 +4820,18 @@ function fork(pool, slot) {
       }
       if (message && message.poolStatus) {
         receivePoolStatus(entry, message);
+        return;
+      }
+      // A WORKER'S REALM OR SETTINGS SAVE COMMITTED: this process's pull
+      // runs now (SETTINGS_HEADER's block).
+      if (message && message.settingsCommitted) {
+        receiveSettingsCommitted();
+        return;
+      }
+      // A WORKER WHOSE CHANGE-LOG PULL WAITED OUT ITS OWN FLUSH (#1934):
+      // see receiveReplaceWorker().
+      if (message && message.replaceWorker) {
+        receiveReplaceWorker(entry, message);
         return;
       }
       if (message && message.collectGarbage) {
@@ -4583,6 +5098,23 @@ function reap(entry, code, reason) {
   // back itself, and a name it held would otherwise wait out the claim's
   // lifetime.
   createArbiter().workerExited(entry);
+  // AN ADMINISTRATOR ACT IT WAS RUNNING IS KNOWN TO HAVE STOPPED (#2825):
+  // its start lives on in this process, so without this the dual-control
+  // job read it as running for up to a day. Reached lazily: the module is
+  // built by the composition root long before any worker can exit.
+  if (entry.threadRun) {
+    try {
+      require('../admin-core/dual_control').noteThreadGone(entry.threadRun);
+    } catch (e) {
+      // SAID OUT LOUD: nothing fails, but an act this worker was running
+      // falls back to the job's one-day limit, held approved and unaskable
+      // until then.
+      log.warn(errorCodes.tag('STS-WORKER-0059') + 'request_pool: worker ' +
+               entry.pid + ' was reaped but its thread could not be ' +
+               'recorded as gone, so a held act it was running is ended ' +
+               'only at the one-day limit: ' + ((e && e.message) || e));
+    }
+  }
   // ITS AGENT GOES WITH IT. The agent holds sockets to a socket PATH that has
   // just stopped being served, and a worker replaced often enough — a crash
   // loop is the case — would otherwise leave one agent per dead worker for
@@ -4746,7 +5278,7 @@ function reap(entry, code, reason) {
 // Each line carries the worker's last memory report, when it sent one, and
 // the latest exits are in `stats().memory.exits`.
 // ---------------------------------------------------------------------------
-const EXITS_KEPT = 20;
+const EXITS_KEPT = CommonProperties.EXITS_KEPT;
 let recentExits = [];
 // The container's OOM-kill count when last read; null until it is read.
 let oomSeen = null;
@@ -5048,8 +5580,8 @@ let startsInFlight = 0;
 // in the air at once, which is #342's failure, and the room is measured
 // rather than assumed. A positive setting is a fixed width, as before.
 // ---------------------------------------------------------------------------
-const MIN_START_BYTES = 128 * 1024 * 1024;
-const START_WIDTH_MAX = 64;
+const MIN_START_BYTES = CommonProperties.MIN_START_BYTES;
+const START_WIDTH_MAX = CommonProperties.START_WIDTH_MAX;
 const MIB = 1024 * 1024;
 // What the first start under the automatic width cost, once measured.
 let measuredStartBytes = 0;
@@ -6554,9 +7086,9 @@ function localWriteCount() {
 const BARRIER_FREE_WRITES = { 'ldap.add': true, 'ldap.modify': true,
                               'ldap.del': true, 'ldap.modifyDN': true };
 // The keys kept, at most; past it the oldest records go and the floor rises.
-const KEY_LOG_LIMIT = 4096;
+const KEY_LOG_LIMIT = CommonProperties.KEY_LOG_LIMIT;
 // The keys one write may be handed; past it the pull is the cheaper catch-up.
-const OPERATION_KEYS_LIMIT = 512;
+const OPERATION_KEYS_LIMIT = CommonProperties.OPERATION_KEYS_LIMIT;
 // The generation of the latest announced write that was not only windowed
 // directory rows.
 let lastSharedGeneration = 0;
@@ -6776,14 +7308,15 @@ function mayWrite(method) {
 // `persistence_replication.js`'s 4,600 ms SYNC_DEADLINE_MS so a worker that
 // can answer answers inside it.
 // ---------------------------------------------------------------------------
-const BARRIER_ROUND_MS = 5000;
+const BARRIER_ROUND_MS = CommonProperties.BARRIER_ROUND_MS;
 // The least time between two rounds one reader starts, so that a worker whose
 // store answers "not caught up" at once (a read that failed) is not asked in
 // a tight loop for thirty seconds.
-const BARRIER_ROUND_SPACING_MS = 250;
+const BARRIER_ROUND_SPACING_MS = CommonProperties.BARRIER_ROUND_SPACING_MS;
 // The row's default, for a process with no configuration at all (an
 // in-process job that loaded this module on its own).
-const READ_BARRIER_TIMEOUT_DEFAULT_MS = 30000;
+const READ_BARRIER_TIMEOUT_DEFAULT_MS =
+  CommonProperties.READ_BARRIER_TIMEOUT_DEFAULT_MS;
 
 // Readers a run-out barrier refused (STS-WORKER-0053, STS-WORKER-0054) and
 // rounds that came back without the worker caught up, for stats().
@@ -6975,7 +7508,7 @@ function refuseBehind(entry, req, res, ticket, waitedMs) {
                 'worker\'s own STS-STORE-0039 line says where its pull\'s ' +
                 'time is going.');
   errorCodes.mark(res, 'STS-WORKER-0053');
-  res.status(503);
+  res.status(HttpStatus.SERVICE_UNAVAILABLE);
   res.set('Retry-After', '5');
   res.type('text/plain');
   res.send('The request worker that must answer this request has not yet ' +
@@ -7203,7 +7736,7 @@ function refuseBehindHere(req, res, waitedMs) {
                 'copy could answer wrongly. Its STS-STORE-0039 line says ' +
                 'where the pull\'s time is going.');
   errorCodes.mark(res, 'STS-WORKER-0054');
-  res.status(503);
+  res.status(HttpStatus.SERVICE_UNAVAILABLE);
   res.set('Retry-After', '5');
   res.type('text/plain');
   res.send('This service has not yet caught up with writes answered before ' +
@@ -7386,7 +7919,7 @@ function middleware(options) {
           'process happened to be available, out of two that do not share ' +
           'state.');
         errorCodes.mark(res, 'STS-WORKER-0028');
-        res.status(503);
+        res.status(HttpStatus.SERVICE_UNAVAILABLE);
         res.set('Retry-After', '5');
         res.type('text/plain');
         res.send('No request worker is available. This path is dispatched to ' +
@@ -7448,7 +7981,8 @@ function middleware(options) {
           if (!body) {
             // The client went away, or its request failed, before the body
             // was in. Nothing was dispatched and no ticket was taken.
-            log.debug('request_pool: ' + req.method + ' ' + req.url +
+            log.debug('request_pool: ' + req.method + ' ' +
+                      String(req.url || '').split('?')[0] +
                       ' was not sent to a worker: its body did not arrive.');
             if (!res.destroyed && !res.writableEnded) {
               res.destroy();
@@ -7541,13 +8075,13 @@ function middleware(options) {
 // worker at once; see the block above the body's `data` handler in proxy(). The
 // body parsers' own limit (`common/app.js`), which is the size past which a
 // body is either refused on its headers or streamed.
-const PROMPT_HEADERS_BYTES = 5 * 1024 * 1024;
+const PROMPT_HEADERS_BYTES = CommonProperties.PROMPT_HEADERS_BYTES;
 
 // The largest body proxy() keeps a copy of, so that a request none of whose
 // bytes reached its worker can be sent again (#77). Every body the service
 // accepts in JSON, a form or a SCIM call is far below it; a dataset upload is
 // above it and is simply never repeated.
-const REPLAY_BODY_BYTES = 1024 * 1024;
+const REPLAY_BODY_BYTES = CommonProperties.REPLAY_BODY_BYTES;
 
 // The largest header block proxy() reads back from a worker's ANSWER (#1225).
 // Node's HTTP parser refuses a block past 16 KiB by default, and on this hop
@@ -7561,7 +8095,8 @@ const REPLAY_BODY_BYTES = 1024 * 1024;
 // anything a client sends (the listener's own limit on REQUEST headers is
 // unchanged), and nothing this service builds comes near it — a Redirect
 // message is warned about from saml2.redirectWarnLength (8000) on.
-const WORKER_ANSWER_MAX_HEADER_BYTES = 1024 * 1024;
+const WORKER_ANSWER_MAX_HEADER_BYTES =
+  CommonProperties.WORKER_ANSWER_MAX_HEADER_BYTES;
 
 // How many requests were sent again that way, for stats().
 let replayCount = 0;
@@ -7646,13 +8181,13 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
     if (ticket) {
       ticketAbandoned(entry, ticket);
     }
-    log.debug('request_pool: ' + req.method + ' ' + req.url + ' was not ' +
+    log.debug('request_pool: ' + req.method + ' ' +
+              String(req.url || '').split('?')[0] + ' was not ' +
               'sent to worker ' + entry.pid + ': its client went away while ' +
               'it waited for the read barrier.');
     log.debug('Leaving proxy(). The client had gone.');
     return;
   }
-  const wrote = mayWrite(req.method);
   entry.inFlight++;
   // For the pool's response time (#327); see noteAnswered().
   const dispatchedAt = Date.now();
@@ -7819,6 +8354,35 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
   // Nothing a client says about whose directory connections should close may be
   // believed. See LDAP_DROP_HEADER.
   delete headers[LDAP_DROP_HEADER];
+  // THE THREE ANSWER MARKS A WORKER SETS FOR THIS PROCESS (REVOKING_HEADER,
+  // SETTINGS_HEADER, LISTENER_ROOT_HEADER) are read only off a worker's
+  // answer, never off a request, so a caller's copy decides nothing today.
+  // It is deleted anyway, as every other `x-sts-` name is: a handler that
+  // ever reflected a request header onto its answer would otherwise let a
+  // client make this process hold an answer for a settings catch-up or a
+  // listener, or read it as revoking.
+  delete headers[REVOKING_HEADER];
+  delete headers[SETTINGS_HEADER];
+  delete headers[LISTENER_ROOT_HEADER];
+  // THE COOKIE HEADER AS THE BROWSER SENT IT, AND THAT IT CAME OVER TLS, so
+  // that the worker translates the names by ITS view of the realm's mode
+  // (`common/cookie_wire.ts`, A REQUEST A WORKER ANSWERS; GitHub Actions run
+  // 43884417831). This process translated by its own view, which lags a
+  // worker's `config/set global.mode` by up to a second. Both headers are
+  // stripped from what the client sent first, as the certificate's are: a
+  // client that could set the flag could have a cleartext request read as
+  // TLS. A relayed request carries neither, and goes as translated.
+  const wire = cookieWireModule();
+  delete headers[wire.TLS_HEADER];
+  delete headers[wire.PREFIX_HEADER];
+  if (req.stsWireTls) {
+    headers[wire.TLS_HEADER] = '1';
+    if (req.stsWireCookie) {
+      headers.cookie = req.stsWireCookie;
+    } else {
+      delete headers.cookie;
+    }
+  }
   // THE POOL'S OWN COOKIE IS THE POOL'S. Removed from what the worker sees so
   // that no handler can come to depend on a routing detail, and so that it
   // cannot be confused with an application cookie by anything that enumerates
@@ -7828,7 +8392,8 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
   // worker has no more business seeing the protocol pool's pin than its own.
   if (headers.cookie) {
     const kept = String(headers.cookie).split(';').filter(function (bit) {
-      const trimmed = bit.trim();
+      // Under its wire name too, now that the header may be the raw one.
+      const trimmed = bit.trim().replace(/^__(?:Host|Secure)-/, '');
       return trimmed.indexOf(POOL_COOKIE + '=') !== 0 &&
              trimmed.indexOf(SURFACE_POOL_COOKIE + '=') !== 0;
     });
@@ -8110,12 +8675,20 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
     for (let i = 0; i + 1 < raw.length; i += 2) {
       spelled[String(raw[i]).toLowerCase()] = String(raw[i]);
     }
+    // WHETHER THE WORKER'S COOKIES TAKE THE PREFIX, which the worker decided
+    // by its view of the realm's mode; `common/cookie_wire.ts` wraps them at
+    // the flush as told. Believed only where this process asked.
+    const wirePrefix = answer.headers[wire.PREFIX_HEADER];
+    if (req.stsWireTls && (wirePrefix === '1' || wirePrefix === '0')) {
+      res.stsWirePrefix = wirePrefix === '1';
+    }
     Object.keys(answer.headers).forEach(function (name) {
       // The worker's instruction to this process, and no business of the
       // client's — for the reason the hop-by-hop headers below are dropped, and
       // because a header naming an identity key has no place on a page.
       if (name === LDAP_DROP_HEADER || name === requestPhases.PHASES_HEADER ||
-          name === REVOKING_HEADER) {
+          name === REVOKING_HEADER || name === wire.PREFIX_HEADER ||
+          name === SETTINGS_HEADER || name === LISTENER_ROOT_HEADER) {
         return;
       }
       // Hop-by-hop headers belong to the connection this process made and not
@@ -8210,7 +8783,13 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
       // A worker's answer may carry headers past node's 16 KiB default
       // (#1225); see WORKER_ANSWER_MAX_HEADER_BYTES.
       maxHeaderSize: WORKER_ANSWER_MAX_HEADER_BYTES
-    }, onAnswer);
+    }, function (answer) {
+      // The settings catch-up first, then the listener (#3102): a
+      // build-root answer is held for both, an ordinary one for neither.
+      holdForSettings(answer, function (settled) {
+        holdForListener(settled, onAnswer, req.originalUrl || req.url);
+      }, req.originalUrl || req.url);
+    });
     // The `socket` event is when the agent hands one over. Measured on
     // node 22, it is not emitted inside `http.request()`, so the listener
     // sees it; `one.socket` covers a node that emits it during construction.
@@ -8317,7 +8896,8 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
       // THIS PROCESS DESTROYED IT, because the client had already gone — see
       // the `close` handler below. Nobody is waiting for a 502 and the worker
       // did nothing wrong, so it is not an error line.
-      log.debug('request_pool: ' + req.method + ' ' + req.url + ' was ' +
+      log.debug('request_pool: ' + req.method + ' ' +
+                String(req.url || '').split('?')[0] + ' was ' +
                 'abandoned on worker ' + entry.pid + ' after its client ' +
                 'went away: ' + err.message);
       log.debug("Leaving gaveUp(). The client had gone.");
@@ -8334,7 +8914,7 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
       return;
     }
     errorCodes.mark(res, 'STS-WORKER-0030');
-    res.status(502);
+    res.status(HttpStatus.BAD_GATEWAY);
     res.type('text/plain');
     res.send('The request worker handling this request went away' +
              (require('./mode').hidesFailureDetail() ? '' :
@@ -9054,7 +9634,7 @@ function removeSocketDir() {
 // seconds); a report older than three windows is no report.
 // ---------------------------------------------------------------------------
 const schedulerRuns = new Map();
-const LOOP_LAG_FRESH_MS = 30 * 1000;
+const LOOP_LAG_FRESH_MS = CommonProperties.LOOP_LAG_FRESH_MS;
 
 /**
  * What the scheduler's leader hands a cluster job's body to (#408).
@@ -9096,7 +9676,11 @@ function schedulerWorkers() {
       ? one.loopLag.p99Ms : null;
     return { id: one.pid,
              inFlight: (Number(one.inFlight) || 0) + (running.get(one) || 0),
-             lagMs: lag };
+             lagMs: lag,
+             // The name the scheduler's run lines give it (#2614), the one
+             // the worker gives itself (`thread_activity.ts`'s label()).
+             name: threadActivity.workerLabel(PROTOCOL_POOL, one.slot,
+                                              one.pid) };
   });
   log.debug("Leaving schedulerWorkers(). " + out.length + ".");
   return out;
@@ -9220,6 +9804,134 @@ function failSchedulerRunsOf(entry, code, reason) {
                              (reason || code) + ') before it answered' });
   });
   log.debug("Leaving failSchedulerRunsOf().");
+}
+
+// ---------------------------------------------------------------------------
+// A WORKER THAT ASKS TO BE REPLACED IS RETIRED AND REPLACED (#1934).
+//
+// A request worker whose change-log pull has waited on its OWN flush past
+// `workers.readBarrierTimeoutMs` (`persistence.js`, `waitForOwnFlush()`)
+// has refused every read-your-write request for that long and will go on
+// refusing them for as long as the flush stays out: in run #551 that was 44
+// minutes, until a restart. It says so once, `{ replaceWorker: { code,
+// reason } }`, and this retires it the way a drain does — `retiring`, so no
+// request, session pin or scheduler run is routed to it from here
+// (`readyWorkers()`), then `stop` — and `reap()` forks the replacement into
+// its slot when it exits, as for any worker that goes (`replaceIfWanted()`).
+// Nothing it could not apply is lost: those are committed rows, and the
+// replacement restores from the store and follows the log from there. What
+// may be lost is what its wedged flush never wrote, and `reap()` already
+// says that out loud (STS-WORKER-0021).
+//
+// **BOUNDED LIKE A SHUTDOWN'S DRAIN**: a wedged worker's requests in flight
+// may be waiting on the very commit that never comes, so its drain may never
+// finish on its own. Past RETIRE_DRAIN_MS — `stop()`'s default bound, 8000
+// ms — it is ended (STS-WORKER-0056). A one-shot timer within one
+// retirement.
+//
+// **BUT NOT WHILE ITS OWN FLUSH IS OUT** (#1934's follow-up). The worker
+// asks only once that flush has been out four bounds of
+// `workers.readBarrierTimeoutMs` (`persistence.js`, `ownFlushWedged()`),
+// and its ask carries `flushing: { since, giveUpAt }`. Ending it 8 s later
+// ended a statement that may only have been slow, and with it the worker's
+// unflushed writes — a revocation among them, which rcbj's rule says is
+// never lost. So the kill waits until RETIRE_DRAIN_MS past `giveUpAt` (ten
+// bounds after the flush began, 5 minutes by default): the worker's own
+// drain waits for the flush to land or fail first (`request_worker.ts`,
+// `releaseThenExit()`), and exits itself as soon as it has, which clears
+// this timer. Ended past that, it is STS-WORKER-0057 and not 0056: the
+// flush was given up on, and the writes in it may not have reached the
+// store. STS-WORKER-0021 at `reap()` still counts the answered requests it
+// held, as for any worker that dies.
+//
+// NOT when the pool is stopping or has given up, or for a worker already
+// retiring: `replacementFor()` decides as it does for a death, and a worker
+// it would not replace is left serving, wedged, with the line saying why.
+// ---------------------------------------------------------------------------
+const RETIRE_DRAIN_MS = CommonProperties.RETIRE_DRAIN_MS;
+
+/**
+ * Retires a worker that reported its change-log pull wedged on its own
+ * flush, so that `reap()` replaces it. See the block above.
+ *
+ * @param entry - the worker's entry
+ * @param message - `{ replaceWorker: { code, reason } }`
+ */
+function receiveReplaceWorker(entry, message) {
+  log.debug("Entering receiveReplaceWorker(). pid=" + entry.pid);
+  const ask = message.replaceWorker || {};
+  const pool = entry.pool || PROTOCOL_POOL;
+  if (entry.retiring) {
+    log.debug("Leaving receiveReplaceWorker(). Already retiring.");
+    return;
+  }
+  const plan = replacementFor(entry, workers.concat(queuedForks()));
+  log.error(errorCodes.tag('STS-WORKER-0055') +
+            'request_pool: ' + pool + ' worker ' + entry.pid + ' reported ' +
+            'that its change-log pull is wedged on its own flush (' +
+            String(ask.code || 'no code') + ': ' +
+            String(ask.reason || 'no reason given') + ')' +
+            (plan.replace
+              ? ', so it is retired and replaced: nothing more is routed to ' +
+                'it, it is drained, and a replacement is forked into slot ' +
+                plan.slot + ' once it exits.'
+              : '; it is NOT replaced, because ' + plan.why + ', and it ' +
+                'goes on serving with the pull failing a bound at a time.'));
+  if (!plan.replace) {
+    log.debug("Leaving receiveReplaceWorker(). Not replaced.");
+    return;
+  }
+  entry.retiring = true;
+  const flushing = ask.flushing || null;
+  const giveUpAt = flushing ? Number(flushing.giveUpAt) : NaN;
+  const waitMs = giveUpAt > 0
+    ? Math.max(RETIRE_DRAIN_MS, giveUpAt + RETIRE_DRAIN_MS - Date.now())
+    : RETIRE_DRAIN_MS;
+  if (giveUpAt > 0) {
+    log.info('request_pool: retired ' + pool + ' worker ' + entry.pid +
+             ' has its own flush out since ' +
+             new Date(Number(flushing.since) || giveUpAt).toISOString() +
+             '; its drain waits for it to settle, and it is ended only if ' +
+             'it has not exited ' + waitMs + ' ms from now.');
+  }
+  const timer = setTimeout(function () {
+    if (entry.child.exitCode === null && entry.child.signalCode === null) {
+      if (giveUpAt > 0) {
+        log.error(errorCodes.tag('STS-WORKER-0057') +
+                  'request_pool: retired ' + pool + ' worker ' + entry.pid +
+                  ' still had not exited ' + waitMs + ' ms after it asked, ' +
+                  'its own flush given up on at ' +
+                  new Date(giveUpAt).toISOString() + ', and was ended; ' +
+                  'the writes in that flush may not have reached the ' +
+                  'store. Its replacement follows.');
+      } else {
+        log.warn(errorCodes.tag('STS-WORKER-0056') +
+                 'request_pool: retired ' + pool + ' worker ' + entry.pid +
+                 ' did not finish draining within ' + RETIRE_DRAIN_MS +
+                 ' ms and was ended; its replacement follows.');
+      }
+      try {
+        entry.child.kill();
+      } catch (e) {
+        log.debug("Caught in receiveReplaceWorker(): " +
+                  ((e && e.message) || e));
+      }
+    }
+  }, waitMs);
+  if (timer && typeof timer.unref === 'function') {
+    timer.unref();
+  }
+  entry.child.on('exit', function () {
+    clearTimeout(timer);
+  });
+  try {
+    entry.child.send({ stop: true });
+  } catch (e) {
+    // The channel has already gone; the exit is reap()'s, and the timer
+    // above is cleared by it.
+    log.debug("Caught in receiveReplaceWorker(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving receiveReplaceWorker().");
 }
 
 let nextPoolStatusId = 1;
@@ -9639,6 +10351,8 @@ function reset() {
  * @namespace
  */
 module.exports = {
+  // The environment a worker thread starts with (#1590's start id).
+  threadEnvironment: threadEnvironment,
   // Where the scheduler's leader runs a cluster job's body (#408).
   schedulerRunner: schedulerRunner,
   size: size,
@@ -9708,6 +10422,28 @@ module.exports = {
   // And the revoking answer's (the review of #879), for
   // tests/revoking_writes.js.
   REVOKING_HEADER: REVOKING_HEADER,
+  // And the settings answer's, for tests/front_settings_catch_up.js, with
+  // the two halves of the front's catch-up and its counts.
+  SETTINGS_HEADER: SETTINGS_HEADER,
+  holdForSettings: holdForSettings,
+  catchUpOnSettings: catchUpOnSettings,
+  receiveSettingsCommitted: receiveSettingsCommitted,
+  // And the listener's hold (#3102), for tests/front_listener_hold.js.
+  LISTENER_ROOT_HEADER: LISTENER_ROOT_HEADER,
+  holdForListener: holdForListener,
+  awaitListenerUnder: awaitListenerUnder,
+  listenerHoldCounts: function () {
+    log.debug("Entering listenerHoldCounts().");
+    log.debug("Leaving listenerHoldCounts().");
+    return { holds: listenerHolds, runOut: listenerHoldsRunOut,
+             waits: listenerWaitsStarted,
+             superseded: listenerHoldsSuperseded };
+  },
+  settingsCatchUpCounts: function () {
+    log.debug("Entering settingsCatchUpCounts().");
+    log.debug("Leaving settingsCatchUpCounts().");
+    return { holds: settingsHolds, nudges: settingsNudges };
+  },
   WORKER_DECIDES: WORKER_DECIDES,
   // THIS PROCESS'S OWN WRITES MOVING THE GENERATION, exported so that
   // tests/front_process_writes.js can drive it without a store, a fork or a

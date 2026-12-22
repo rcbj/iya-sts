@@ -171,9 +171,9 @@ import credentials = require('../common/credentials');
 import applications = require('../common/applications');
 import audit = require('../common/audit');
 import errorCodes = require('../common/error_codes');
+import RegistrationGate = require('../common/registration_gate');
 import mode = require('../common/mode');
-import kcrypto = require('./krb5_crypto');
-import prim = require('./krb5_primitives');
+import kbytes = require('./krb5_bytes');
 import principals = require('./krb5_principals');
 import keytab = require('./krb5_keytab');
 // FAST, OTP PRE-AUTHENTICATION AND AUTHENTICATION INDICATORS (#173). Built
@@ -196,7 +196,26 @@ interface DirectoryHooks {
   writeService(identifier: string, keys: string | null,
                info: string | null): boolean;
   serviceKeyInfos(): Json[];
+  // A COMPARE THE STORE DECIDES (#2503), called in the same turn as a
+  // `writePerson()` or `writeService()` that compared first: settles
+  // `{ held }` once that write has committed. `name` is a username or an
+  // entry's DN (a service's, from `readService()`). Optional: without it
+  // every compare is this process's.
+  guardWrite?(name: string, compared: string[],
+              written?: string[]): Promise<{ held: boolean;
+                                            conflicts?: string[] }>;
+  // WHO HOLDS A NAME (#2705): the usernames of the people whose
+  // `userPrincipalName` (`upn`) or `mail` is `value`, at most three, or null
+  // when the directory cannot answer yet. Optional: without it an
+  // NT-ENTERPRISE name resolves by its implicit UPN only.
+  peopleNamed?(kind: string, value: string): string[] | null;
 }
+
+// THE ATTRIBUTES A KEY WRITE COMPARES (#2503): the password the keys come
+// from, and the record it replaces (an operator's "drop previous versions",
+// or another process's derivation, must not be written back over).
+const KEY_ATTRIBUTES = ['stsKrb5Keys', 'stsKrb5KeyInfo'];
+const KEY_COMPARED = ['userPassword'].concat(KEY_ATTRIBUTES);
 
 // What this file reads of the (JavaScript) principal database.
 interface PrincipalDatabase {
@@ -219,8 +238,11 @@ interface PrincipalDatabase {
     krbtgtKeys?(): Json;
     acceptorKeyMissing?(spn: string): boolean;
     personDisabled?(name: string): boolean;
+    peopleNamed?(kind: string, value: string): string[] | null;
     personSecondFactor?(name: string): Json;
     decideSignIn?(name: string, detail: Json): Promise<Json>;
+    outdatedKeyRefusal?(name: string, etype: number,
+                        had: number | null): Json;
     fast?: Krb5Fast;
     pkinit?: Krb5Pkinit;
   }): unknown;
@@ -247,6 +269,13 @@ interface ActContext {
   via?: unknown;
 }
 
+// The password act a derivation follows (#2236): CAEP's word for who made
+// it, and its instant in epoch milliseconds.
+interface KeyCause {
+  initiatingEntity?: string;
+  atMs?: number;
+}
+
 interface Krb5PersonKeysDeps {
   log: typeof helpers.log;
   config: typeof config;
@@ -257,8 +286,7 @@ interface Krb5PersonKeysDeps {
   audit: typeof audit;
   errorCodes: typeof errorCodes;
   mode: typeof mode;
-  kcrypto: Json;
-  prim: Json;
+  kbytes: Json;
   principals: PrincipalDatabase;
   keytab: typeof keytab;
   stsCrypto: typeof stsCrypto;
@@ -269,7 +297,20 @@ interface Krb5PersonKeysDeps {
   // the composition root, and neither is wanted by a process with no store.
   claims: () => Json;
   persistence: () => Json;
+  // LAZILY too (#2404): the cluster's membership, for the version gate on a
+  // raised iteration count. `cluster/cluster.js` loads before this module,
+  // but nothing here needs it in a process with no cluster.
+  cluster: () => Json;
+  // LAZILY (#2618): when the realm's grace for old-count keys began
+  // (`krb5_s2k_grace.js`), which requires this module lazily in turn.
+  s2kGrace: () => Json;
 }
+
+// The first release whose KDC reads a stored `iterations` and advertises
+// it (#2404). A cluster node older than this derives at the default count
+// and writes a record without the field, so no node raises a count until
+// every live member reports at least this version.
+const ITERATIONS_MIN_VERSION = [1, 2, 0];
 
 // What `keystore.seal()` counts these under, for `/admin/encryption`.
 const SEAL_LABEL = 'kerberos-keys';
@@ -298,6 +339,13 @@ const RECORD_VERSION = 1;
 // ---------------------------------------------------------------------------
 const inFlight: Map<string, Promise<unknown>> = new Map();
 
+// What the password observer saw of a person's keys at the act (#2606):
+// `Krb5PersonKeys.clearedSince()` compares the entry against it.
+interface ObservedKeys {
+  generation: number;
+  hadKeys: boolean;
+}
+
 // THE KRBTGT CREATIONS IN FLIGHT, per trust realm (#169) — see
 // `ensureKrbtgtKey()`. Bounded by the realms, like the queue above.
 const krbtgtInFlight: Map<string, Promise<Json>> = new Map();
@@ -314,6 +362,16 @@ const KRBTGT_CREATE_CLAIM_MS = 60000;
 // said, so an acceptor asking on every request reports it ONCE per process.
 // Both bounded by the realms.
 const acceptorInFlight: Map<string, Promise<Json>> = new Map();
+
+// THE PEOPLE SEEN USING AN OLD-COUNT KEY INSIDE THE GRACE (#2618), by realm
+// and name, on the UTC day `graceSeenDay`: a person is logged at
+// most once a day per process, not on every AS-REQ (the rule against
+// per-event logs). Emptied when the day changes and bounded by
+// GRACE_SEEN_MAX, past which it is emptied too and the day starts over.
+// Read and written with no await between.
+const graceSeen: Set<string> = new Set();
+let graceSeenDay = '';
+const GRACE_SEEN_MAX = 10000;
 const acceptorFailureSaid: Set<string> = new Set();
 
 // What `info.generated` says on the application entry of a key this service
@@ -396,8 +454,7 @@ class Krb5PersonKeys {
       audit: audit,
       errorCodes: errorCodes,
       mode: mode,
-      kcrypto: kcrypto,
-      prim: prim,
+      kbytes: kbytes,
       principals: principals as unknown as PrincipalDatabase,
       keytab: keytab,
       stsCrypto: stsCrypto,
@@ -408,6 +465,12 @@ class Krb5PersonKeys {
       },
       persistence: function (): Json {
         return require('../persistence/persistence');
+      },
+      cluster: function (): Json {
+        return require('../cluster/cluster');
+      },
+      s2kGrace: function (): Json {
+        return require('./krb5_s2k_grace');
       }
     };
   }
@@ -559,7 +622,7 @@ class Krb5PersonKeys {
       log.debug("Leaving Krb5PersonKeys.personNameProblem().");
       return 'no name';
     }
-    if (text.length > 255 || /[\s\/@=,\\\x00-\x1f]/.test(text)) {
+    if (text.length > 255 || /[\s/@=,\\\x00-\x1f]/.test(text)) {
       log.debug("Leaving Krb5PersonKeys.personNameProblem().");
       return 'not a single-component principal name';
     }
@@ -649,6 +712,90 @@ class Krb5PersonKeys {
   }
 
   // -------------------------------------------------------------------------
+  // A CLEAR SUPERSEDES EVERY DERIVATION THAT STARTED BEFORE IT (#2606).
+  //
+  // The superseded checks in `derive()` asked only whether the password hash
+  // was still the one the derivation started beside, and a clear does not
+  // change the hash: a PBKDF2 in flight when an administrator cleared the
+  // keys passed every check and wrote a new kvno after the clear (CI,
+  // cluster: cleared at .190, kvno 4 written at .421). A derivation QUEUED
+  // behind another when the clear landed was worse off still: it read the
+  // entry only after the clear, so it had nothing to compare against.
+  //
+  // **THE CLEAR GENERATION.** A clear that finds keys no longer empties the
+  // public info: it writes a TOMBSTONE, `{ clearGeneration, clearedAt }` and
+  // no keys, the generation one above the one the info carried (0 when it
+  // carried none, as every record written before this does). Every write of
+  // keys carries the generation on: `derive()` from the entry as it is at
+  // the write, and a re-stamp, a drop and a keytab mark by `Object.assign`
+  // of the info they read. The password observer reads the generation IN
+  // THE SAME TURN AS THE PASSWORD ACT, before anything is queued, and
+  // `derive()` abandons itself (`why: 'superseded'`) when the entry's
+  // generation is not that one, at its start and again at its write, with
+  // no await between that read and the write. Keys present at the act and
+  // gone at the write are a clear too, whoever made it (a node older than
+  // this one, which writes no tombstone; an `ldapmodify` deleting them).
+  //
+  // **ACROSS PROCESSES** the write is guarded on `stsKrb5KeyInfo` (#2503), so
+  // a tombstone another worker or node committed and this process has not
+  // applied yet fails the guard, and the tombstone stands. A clear that
+  // FINDS NOTHING changes nothing, as before: it writes no tombstone, so a
+  // derivation it raced still lands (`sts_admin_api_operations` relies on
+  // that while it waits for a new person's first keys).
+  //
+  // A tombstone is not a key: `personKerberosState()`, the people list and a
+  // keytab mark read it as none, and a clear finding only a tombstone
+  // answers `cleared: false`. Having no `kvno`, it keeps the next first key
+  // at `krb5.kvno` with a `create` signal, exactly as an emptied info did.
+  // -------------------------------------------------------------------------
+  private infoIsTombstone(info: Json): boolean {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.infoIsTombstone().');
+    const tombstone = !!info && typeof info === 'object' &&
+      info.kvno == null && info.clearGeneration != null;
+    log.debug('Leaving Krb5PersonKeys.infoIsTombstone(). ' + tombstone);
+    return tombstone;
+  }
+
+  private clearGenerationOf(entry: Json): number {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.clearGenerationOf().');
+    const info = entry ? this.parseInfo(entry.info) : null;
+    const generation = info ? Number(info.clearGeneration) : 0;
+    log.debug('Leaving Krb5PersonKeys.clearGenerationOf().');
+    return Number.isFinite(generation) && generation > 0 ? generation : 0;
+  }
+
+  // What the password observer saw of the keys at the act: the generation,
+  // and whether keys were held. Read in the act's own turn.
+  private observedKeys(name: string): ObservedKeys {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.observedKeys(). name=' + name);
+    const seen = this.directory ? this.directory.readPerson(name) : null;
+    const observed = { generation: this.clearGenerationOf(seen),
+                       hadKeys: !!(seen && seen.keys) };
+    log.debug('Leaving Krb5PersonKeys.observedKeys(). generation ' +
+              observed.generation + ', keys ' + observed.hadKeys + '.');
+    return observed;
+  }
+
+  // Whether a clear landed on `entry` after the act `observed` describes.
+  private clearedSince(observed: ObservedKeys | null | undefined,
+                       entry: Json): boolean {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.clearedSince().');
+    if (!observed) {
+      log.debug('Leaving Krb5PersonKeys.clearedSince(). Nothing observed.');
+      return false;
+    }
+    const cleared = !entry ||
+      this.clearGenerationOf(entry) !== observed.generation ||
+      (observed.hadKeys && !entry.keys);
+    log.debug('Leaving Krb5PersonKeys.clearedSince(). ' + cleared);
+    return cleared;
+  }
+
+  // -------------------------------------------------------------------------
   // STRING-TO-KEY, the one path every derivation here takes. `s2kparams` is
   // null for everything this file stores — the enctype's own default
   // iteration count, which is what `krb5_principals.js`'s `longTermKey()` uses
@@ -668,12 +815,384 @@ class Krb5PersonKeys {
    */
   async deriveKey(etype: number, password: unknown, salt: unknown,
                   s2kparams?: unknown): Promise<Uint8Array> {
-    const { log, kcrypto, prim } = this.deps;
+    const { log, stsCrypto, kbytes } = this.deps;
     log.debug("Entering Krb5PersonKeys.deriveKey().");
-    const profile = kcrypto.etypeById(etype);
     log.debug("Leaving Krb5PersonKeys.deriveKey().");
-    return profile.stringToKey(String(password), prim.utf8(String(salt)),
-                               s2kparams || null);
+    return stsCrypto.krb5StringToKey(etype, String(password),
+                                     kbytes.utf8(String(salt)),
+                                     s2kparams || null);
+  }
+
+  // -------------------------------------------------------------------------
+  // THE ITERATION COUNT A NEW KEY IS DERIVED WITH (ASVS 5.0.0 11.4.2 and
+  // 11.4.4). RFC 8009's default is 32,768 PBKDF2 iterations.
+  // `krb5.s2kIterations` sets the count for the two RFC 8009 enctypes
+  // (19, 20): 600,000 in product, OWASP's PBKDF2-HMAC-SHA256 figure, which
+  // enctype 19 uses; enctype 20 uses the same count. 0 is the RFC's own
+  // 32,768, the development default. The KDC advertises the count in
+  // ETYPE-INFO2's
+  // s2kparams (RFC 8009 section 4: the four-octet big-endian iteration count)
+  // whenever it is not the enctype's default, so a client derives the same
+  // key; `krb5_principals.js`'s `etypeInfo2For()` reads it off the record.
+  //
+  // **THE RFC 3962 ENCTYPES (17, 18) KEEP 4,096.** They exist, and only in
+  // development or behind `krb5.allowSha1Enctypes`, for clients that speak
+  // nothing newer — and the oldest of those (Windows among them) take RFC
+  // 3962's default whatever s2kparams says, so a raised count there would be
+  // a key such a client can never derive. rc4-hmac has no iteration count.
+  //
+  // Every record written since carries `iterations`, the count each enctype's
+  // key was made with; one written before carries none and reads as each
+  // enctype's default, which is what it was made with.
+  // -------------------------------------------------------------------------
+  /**
+   * Answers the PBKDF2 iteration count a new key of this enctype is derived
+   * with, under `krb5.s2kIterations`.
+   *
+   * @param etype - the enctype
+   * @returns the count, or null for an enctype with none (rc4-hmac)
+   */
+  wantedIterations(etype: number): number | null {
+    const { log, stsCrypto, config } = this.deps;
+    log.debug("Entering Krb5PersonKeys.wantedIterations(). etype=" + etype);
+    const profile = stsCrypto.krb5Etype(etype) as Json;
+    if (!profile || !profile.defaultIterations) {
+      log.debug("Leaving Krb5PersonKeys.wantedIterations(). No count.");
+      return null;
+    }
+    const setting = Math.floor(Number(config.value('krb5.s2kIterations')));
+    const raised = profile.rfc === 'RFC 8009' && setting > 0 &&
+      setting !== Number(profile.defaultIterations);
+    // A RAISED COUNT WAITS FOR EVERY NODE (#2404): an older KDC node would
+    // advertise the default count for the key and drop `iterations` when it
+    // wrote the record, so the person's right password would fail there.
+    const count = raised && this.clusterReadsIterations()
+      ? setting : Number(profile.defaultIterations);
+    log.debug("Leaving Krb5PersonKeys.wantedIterations(). " + count);
+    return count;
+  }
+
+  /**
+   * Says whether every live member of the cluster runs a release that reads
+   * and advertises a stored iteration count. No cluster is yes; a cluster
+   * whose membership has not been read, or any live member whose version
+   * is older or unknown, is no, so a key is derived at the default count
+   * and derived again later, once the last old node has gone.
+   *
+   * @returns true when a raised count may be used
+   */
+  clusterReadsIterations(): boolean {
+    const { log, cluster } = this.deps;
+    log.debug("Entering Krb5PersonKeys.clusterReadsIterations().");
+    let membership: Json = null;
+    try {
+      membership = cluster();
+    } catch (e) {
+      log.debug("Caught in Krb5PersonKeys.clusterReadsIterations(): " +
+                ((e && e.message) || e));
+    }
+    if (!membership || typeof membership.mode !== 'function' ||
+        membership.mode() === 'off') {
+      log.debug("Leaving Krb5PersonKeys.clusterReadsIterations(). No " +
+                "cluster.");
+      return true;
+    }
+    const snap = typeof membership.snapshot === 'function'
+      ? membership.snapshot() : null;
+    const state = snap && snap.state;
+    const nodes = state && Array.isArray(state.nodes) ? state.nodes : null;
+    if (!nodes) {
+      log.debug("Leaving Krb5PersonKeys.clusterReadsIterations(). " +
+                "Membership not read.");
+      return false;
+    }
+    const now = Number(state.now) || Date.now();
+    const live = nodes.filter(function (node) {
+      return node && !node.leftAt && Number(node.expiresAt) > now;
+    });
+    const old = live.filter(function (node) {
+      return !Krb5PersonKeys.versionAtLeast(String(node.version || ''),
+                                            ITERATIONS_MIN_VERSION);
+    });
+    log.debug("Leaving Krb5PersonKeys.clusterReadsIterations(). live=" +
+              live.length + " old=" + old.length);
+    return live.length > 0 && old.length === 0;
+  }
+
+  /**
+   * Says whether a version string `M.N.O[.build]` is at least `[M, N, O]`;
+   * an empty or unreadable one is not.
+   *
+   * @param version - the version a node reported
+   * @param least - the release it must be at least
+   * @returns true when it is
+   */
+  static versionAtLeast(version: string, least: number[]): boolean {
+    helpers.log.debug("Entering Krb5PersonKeys.versionAtLeast(). " +
+                      version);
+    const parts = String(version || '').split('.');
+    if (parts.length < 3) {
+      helpers.log.debug("Leaving Krb5PersonKeys.versionAtLeast(). Unread.");
+      return false;
+    }
+    for (let i = 0; i < 3; i++) {
+      const n = Number(parts[i]);
+      if (!/^[0-9]+$/.test(parts[i])) {
+        helpers.log.debug("Leaving Krb5PersonKeys.versionAtLeast(). Unread.");
+        return false;
+      }
+      if (n !== least[i]) {
+        helpers.log.debug("Leaving Krb5PersonKeys.versionAtLeast(). " +
+                          (n > least[i]));
+        return n > least[i];
+      }
+    }
+    helpers.log.debug("Leaving Krb5PersonKeys.versionAtLeast(). Equal.");
+    return true;
+  }
+
+  /**
+   * Answers the iteration count a stored record's key of this enctype was
+   * derived with: the record's own, or the enctype's default for a record
+   * from before counts were stored.
+   *
+   * @param record - the opened record
+   * @param etype - the enctype
+   * @returns the count, or null for an enctype with none
+   */
+  recordIterations(record: Json, etype: number): number | null {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering Krb5PersonKeys.recordIterations(). etype=" + etype);
+    const profile = stsCrypto.krb5Etype(etype) as Json;
+    if (!profile || !profile.defaultIterations) {
+      log.debug("Leaving Krb5PersonKeys.recordIterations(). No count.");
+      return null;
+    }
+    const stored = record && record.iterations
+      ? Number(record.iterations[etype]) : NaN;
+    const count = stored > 0 ? stored : Number(profile.defaultIterations);
+    log.debug("Leaving Krb5PersonKeys.recordIterations(). " + count);
+    return count;
+  }
+
+  /**
+   * Encodes an iteration count as RFC 3962 / RFC 8009 s2kparams: four octets,
+   * big-endian; null for no count.
+   *
+   * @param count - the iteration count
+   * @returns the octets, or null
+   */
+  s2kparamsOf(count: number | null): Uint8Array | null {
+    const { log } = this.deps;
+    log.debug("Entering Krb5PersonKeys.s2kparamsOf(). " + count);
+    if (!(Number(count) > 0)) {
+      log.debug("Leaving Krb5PersonKeys.s2kparamsOf(). None.");
+      return null;
+    }
+    const n = Number(count) >>> 0;
+    log.debug("Leaving Krb5PersonKeys.s2kparamsOf().");
+    return new Uint8Array([(n >>> 24) & 255, (n >>> 16) & 255,
+                           (n >>> 8) & 255, n & 255]);
+  }
+
+  /**
+   * Says whether a key derived with `had` iterations is current for its
+   * enctype: what a new key would get, or MORE while the cluster gate holds
+   * the count down (the review of #2408, S1). A key at the raised count is
+   * never derived back down because a membership read came back empty for a
+   * moment, or because a request worker asked before it attached: the gate
+   * stops a key going UP, and a lowered count is an operator's change, which
+   * still derives down with the gate open.
+   *
+   * @param had - the count the key was derived with, or null
+   * @param etype - the enctype
+   * @returns true when nothing is derived again for the count
+   */
+  countIsCurrent(had: number | null, etype: number): boolean {
+    const { log, stsCrypto, config } = this.deps;
+    log.debug("Entering Krb5PersonKeys.countIsCurrent(). etype=" + etype);
+    const wanted = this.wantedIterations(etype);
+    if (had === wanted) {
+      log.debug("Leaving Krb5PersonKeys.countIsCurrent(). Equal.");
+      return true;
+    }
+    const profile = stsCrypto.krb5Etype(etype) as Json;
+    const setting = Math.floor(Number(config.value('krb5.s2kIterations')));
+    const held = !!profile && profile.rfc === 'RFC 8009' && setting > 0 &&
+      had != null && wanted != null &&
+      wanted === Number(profile.defaultIterations) && had > wanted &&
+      !this.clusterReadsIterations();
+    log.debug("Leaving Krb5PersonKeys.countIsCurrent(). held=" + held);
+    return held;
+  }
+
+  // Whether every wanted enctype's key in a record was made with the count a
+  // new one would be (or more, while the cluster gate is closed).
+  private iterationsCurrent(record: Json, wanted: number[]): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Krb5PersonKeys.iterationsCurrent().");
+    const self = this;
+    const current = wanted.every(function (etype) {
+      return self.countIsCurrent(self.recordIterations(record, etype), etype);
+    });
+    log.debug("Leaving Krb5PersonKeys.iterationsCurrent(). " + current);
+    return current;
+  }
+
+  // -------------------------------------------------------------------------
+  // A KEY BELOW THE COUNT, REFUSED AFTER THE GRACE (#2618, rcbj's decision 1;
+  // ASVS 5.0.0 11.4.2 and 11.4.4). A person's RFC 8009 key made before 1.2.0
+  // is at 32,768 iterations, and only a password in hand here derives it
+  // again — which a person who signs in only with Kerberos never brings. So
+  // in product (`mode.refusesOutdatedKerberosKeys()`), once the realm's grace
+  // has passed (`krb5_s2k_grace.js`: krb5.s2kIterationsGraceDays from the
+  // instant the realm first ran this release), the KDC refuses an AS-REQ
+  // that would be answered with such a key, KDC_ERR_KEY_EXPIRED (23) under
+  // STS-KRB-0268, and the e-text tells the person to sign in on the web
+  // once. That sign-in verifies the password, the observer above derives the
+  // keys again at the wanted count (`derive()`: a record whose counts are not
+  // current is not "already current"), and the next AS-REQ is answered.
+  //
+  // **WHAT IS NOT REFUSED**: an RFC 3962 key (17, 18), which keeps its 4,096
+  // under krb5.allowSha1Enctypes by design (the clients it is kept for apply
+  // RFC 3962's default whatever s2kparams says); a key ABOVE the wanted count,
+  // or held at the raised count while the cluster gate is closed
+  // (`countIsCurrent()`), since a sign-in could not raise it either; a
+  // service principal's and the krbtgt's keys, which are random and derived
+  // from no password; PKINIT, whose reply key is agreed by Diffie-Hellman;
+  // and anything before the grace has begun — a store where the instant is
+  // not durable never begins it. A development KDC refuses none.
+  // -------------------------------------------------------------------------
+  /**
+   * Says whether a person's key of this enctype, derived with `had`
+   * iterations, is below the count a new key would get: an RFC 8009 key
+   * whose count is lower than wanted and not held current by the cluster
+   * gate. Never an RFC 3962 key, which keeps its 4096.
+   *
+   * @param had - the count the key was derived with; null for the
+   *   enctype's default (a record from before counts were stored)
+   * @param etype - the enctype
+   * @returns true when it is below
+   */
+  belowCount(had: number | null, etype: number): boolean {
+    const { log, stsCrypto } = this.deps;
+    log.debug('Entering Krb5PersonKeys.belowCount(). etype=' + etype);
+    const profile = stsCrypto.krb5Etype(etype) as Json;
+    if (!profile || profile.rfc !== 'RFC 8009') {
+      log.debug('Leaving Krb5PersonKeys.belowCount(). Not RFC 8009.');
+      return false;
+    }
+    const count = had == null ? Number(profile.defaultIterations)
+      : Number(had);
+    const wanted = this.wantedIterations(etype);
+    const below = wanted != null && count < wanted &&
+      !this.countIsCurrent(count, etype);
+    log.debug('Leaving Krb5PersonKeys.belowCount(). ' + below);
+    return below;
+  }
+
+  /**
+   * Says whether a person's public key information names any RFC 8009 key
+   * below the count a new key would get (`belowCount()`); what the console
+   * and the grace job's daily count read. Nothing is opened.
+   *
+   * @param info - the public key information, as stored or parsed
+   * @returns true when a key is below
+   */
+  infoBelowCount(info: unknown): boolean {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.infoBelowCount().');
+    const parsed: Json = typeof info === 'string' ? this.parseInfo(info)
+      : info;
+    if (!parsed || typeof parsed !== 'object' || parsed.kvno == null ||
+        this.infoIsTombstone(parsed)) {
+      log.debug('Leaving Krb5PersonKeys.infoBelowCount(). No keys.');
+      return false;
+    }
+    const self = this;
+    const recorded = parsed.iterations || {};
+    const below = (parsed.etypes || []).some(function (etype: unknown) {
+      const held = recorded[String(etype)];
+      return self.belowCount(held == null ? null : Number(held),
+                             Number(etype));
+    });
+    log.debug('Leaving Krb5PersonKeys.infoBelowCount(). ' + below);
+    return below;
+  }
+
+  /**
+   * The KDC's question before it answers an AS-REQ with a person's
+   * long-term key: null to answer, or `{ errorCode, eText }` when the key
+   * of the enctype the reply uses is below the count and the realm's grace
+   * has passed. Inside the grace the person is logged, at most once a day.
+   *
+   * @param name - the username
+   * @param etype - the enctype the reply would be encrypted in
+   * @param had - the count that key was derived with, or null for the
+   *   enctype's default
+   * @returns the refusal, or null
+   */
+  outdatedKeyRefusal(name: string, etype: number,
+                     had: number | null): Json {
+    const { log, mode } = this.deps;
+    log.debug('Entering Krb5PersonKeys.outdatedKeyRefusal(). name=' + name +
+              ' etype=' + etype);
+    if (!mode.refusesOutdatedKerberosKeys() || !this.productKdc() ||
+        !this.belowCount(had, etype)) {
+      log.debug('Leaving Krb5PersonKeys.outdatedKeyRefusal(). Current, or ' +
+                'not asked.');
+      return null;
+    }
+    let grace: Json = null;
+    try {
+      grace = this.deps.s2kGrace().state();
+    } catch (e) {
+      // No record can be read, so no grace has visibly begun: answered as
+      // before this change rather than refuse on a question not asked.
+      log.error(this.deps.errorCodes.tag('STS-KRB-0269') + 'krb5-keys: ' +
+                'the grace for old-count Kerberos keys could not be read (' +
+                ((e && e.message) || e) + '); ' + name + '\'s key is used.');
+      grace = null;
+    }
+    if (!grace || !grace.startedAt) {
+      log.debug('Leaving Krb5PersonKeys.outdatedKeyRefusal(). The grace has ' +
+                'not begun.');
+      return null;
+    }
+    if (!grace.passed) {
+      this.noteInGrace(name, grace);
+      log.debug('Leaving Krb5PersonKeys.outdatedKeyRefusal(). Inside the ' +
+                'grace.');
+      return null;
+    }
+    log.debug('Leaving Krb5PersonKeys.outdatedKeyRefusal(). Refused.');
+    // ASCII only, as every e-text is (KerberosString is a GeneralString).
+    return { errorCode: 'STS-KRB-0268',
+             eText: 'your Kerberos key was made with fewer PBKDF2 ' +
+                    'iterations than this realm requires since ' +
+                    String(grace.endsAt).slice(0, 10) + '. Sign in once ' +
+                    'on the web with your password, which makes a new ' +
+                    'key, then run kinit again' };
+  }
+
+  // A person seen using an old-count key inside the grace: logged once a day
+  // per process (see `graceSeen`).
+  private noteInGrace(name: string, grace: Json): void {
+    const { log, realms } = this.deps;
+    log.debug('Entering Krb5PersonKeys.noteInGrace().');
+    const day = new Date().toISOString().slice(0, 10);
+    if (day !== graceSeenDay || graceSeen.size >= GRACE_SEEN_MAX) {
+      graceSeen.clear();
+      graceSeenDay = day;
+    }
+    const key = realms.currentId() + '|' + name;
+    if (!graceSeen.has(key)) {
+      graceSeen.add(key);
+      log.info('krb5-keys: ' + name + ' signed in to Kerberos with a key ' +
+               'derived below krb5.s2kIterations; it is refused from ' +
+               grace.endsAt + ' unless they sign in on the web before then.');
+    }
+    log.debug('Leaving Krb5PersonKeys.noteInGrace().');
   }
 
   // -------------------------------------------------------------------------
@@ -862,7 +1381,7 @@ class Krb5PersonKeys {
   private retainedRows(infoRetained: unknown, nowMs: number,
                        ttlS?: number): Json[] {
     const self = this;
-    const { log, kcrypto } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering Krb5PersonKeys.retainedRows().");
     log.debug("Leaving Krb5PersonKeys.retainedRows().");
     return this.withinBounds(infoRetained, nowMs, ttlS).map(function (entry) {
@@ -871,7 +1390,7 @@ class Krb5PersonKeys {
         etypes: (Array.isArray(entry.etypes) ? entry.etypes : []).map(
             function (etype) {
           return { etype: Number(etype),
-                   name: kcrypto.etypeName(Number(etype)) };
+                   name: stsCrypto.krb5EtypeName(Number(etype)) };
         }),
         retiredAt: String(entry.retiredAt || ''),
         expiresAt: new Date(self.retainedUntilMs(entry, ttlS)).toISOString()
@@ -945,15 +1464,23 @@ class Krb5PersonKeys {
       log.debug('Leaving Krb5PersonKeys.personKeys(). Nobody by that name.');
       return { state: 'unknown' };
     }
+    // THE ENTRY'S entryUUID AND ITS ALIASES (2026-11-16, #1612's rule), on
+    // every answer about a person who is there: the KDC binds the principal
+    // record, and the RID in it, to the entry, so a person made again under
+    // the name is not handed the deleted one's SID (`krb5_principals.js`,
+    // *A PERSON'S RID IS THE ENTRY'S*).
+    const entryUuids = Array.isArray(current.entryUuids)
+      ? current.entryUuids.map(String) : [];
     if (!current.keys) {
       log.debug('Leaving Krb5PersonKeys.personKeys(). No keys yet.');
-      return { state: 'none' };
+      return { state: 'none', entryUuids: entryUuids };
     }
     const opened = this.openRecord(current.keys);
     if (!opened.ok) {
       log.debug('Leaving Krb5PersonKeys.personKeys(). Unreadable: ' +
                 opened.why);
-      return { state: 'unreadable', detail: opened.why };
+      return { state: 'unreadable', detail: opened.why,
+               entryUuids: entryUuids };
     }
     const record = opened.record;
     if (record.name !== name || record.realm !== principals.REALM) {
@@ -979,13 +1506,13 @@ class Krb5PersonKeys {
         record.stamp !== this.stampOf(current.passwordHash)) {
       log.debug('Leaving Krb5PersonKeys.personKeys(). Derived from an older ' +
                 'password.');
-      return { state: 'stale' };
+      return { state: 'stale', entryUuids: entryUuids };
     }
     const keys = this.keyPairs(record.keys);
     if (!keys.length) {
       log.debug('Leaving Krb5PersonKeys.personKeys(). No key for any enctype ' +
                 'this KDC offers.');
-      return { state: 'none' };
+      return { state: 'none', entryUuids: entryUuids };
     }
     // THE PREVIOUS VERSIONS RIDE BESIDE THE CURRENT KEYS AND NEVER AMONG THEM:
     // `krb5_principals.js` keeps them apart, so pre-authentication can only
@@ -994,31 +1521,117 @@ class Krb5PersonKeys {
     log.debug('Leaving Krb5PersonKeys.personKeys(). kvno ' + record.kvno +
               ', ' + keys.length + ' key(s), ' + retained.length +
               ' previous version(s).');
+    const iterations: Record<string, number> = {};
+    for (const pair of keys) {
+      const count = this.recordIterations(record, pair[0]);
+      if (count) {
+        iterations[pair[0]] = count;
+      }
+    }
     return { state: 'ok', kvno: record.kvno, salt: record.salt, keys: keys,
-             retained: retained };
+             iterations: iterations, retained: retained,
+             entryUuids: entryUuids };
+  }
+
+  // WHO A NAME IS (#2705): the people an NT-ENTERPRISE name could be, for
+  // `krb5_principals.js`'s `resolveEnterpriseName()`. `username` is the
+  // implicit UPN's question — is there a person under this name, and what
+  // is the entry's own spelling of it; `upn` and `mail` go to the
+  // directory's hook. Null is "cannot be asked", never "nobody".
+  /**
+   * The usernames of the people a name could be: by username, by
+   * `userPrincipalName` (`upn`) or by `mail`.
+   *
+   * @param kind - `username`, `upn` or `mail`
+   * @param value - the name
+   * @returns at most three usernames, or null when the directory cannot
+   *   answer
+   */
+  peopleNamed(kind: string, value: string): string[] | null {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug('Entering Krb5PersonKeys.peopleNamed(). ' + kind);
+    if (!directory) {
+      log.debug('Leaving Krb5PersonKeys.peopleNamed(). No directory.');
+      return null;
+    }
+    if (kind === 'username') {
+      if (this.personNameProblem(value)) {
+        log.debug('Leaving Krb5PersonKeys.peopleNamed(). Not a name.');
+        return [];
+      }
+      const current = directory.readPerson(value);
+      log.debug('Leaving Krb5PersonKeys.peopleNamed(). ' +
+                (current ? 'A person.' : 'Nobody.'));
+      return current ? [String(current.username || value)] : [];
+    }
+    if (typeof directory.peopleNamed !== 'function') {
+      log.debug('Leaving Krb5PersonKeys.peopleNamed(). No hook.');
+      return null;
+    }
+    const found = directory.peopleNamed(kind, value);
+    log.debug('Leaving Krb5PersonKeys.peopleNamed(). ' +
+              (found ? found.length : 'not asked'));
+    return found;
   }
 
   // A DISABLED ACCOUNT (2026-09-17): `pwdAccountLockedTime` on the person's
   // entry, which the KDC refuses with KDC_ERR_CLIENT_REVOKED (18) in EVERY
   // mode — so it is asked whether or not this directory holds the person's
   // keys, and before a development-mode KDC would create the principal.
+  //
+  // A DIRECTORY THAT CANNOT BE READ ANSWERS DISABLED (#2865): the throw went
+  // up to `krb5_principals.js`, which answered false, so while the read
+  // failed a disabled person was answered as if enabled. The KDC refuses
+  // whom it cannot tell about, logged under STS-KRB-0272 and never sent.
   /**
    * Says whether a person's account is disabled, in every mode.
    *
    * @param name - the username
-   * @returns whether it is
+   * @returns whether it is, or true when the directory could not be read
    */
   personDisabled(name: string): boolean {
-    const { log } = this.deps;
+    const { log, audit, errorCodes } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.personDisabled(). name=' + name);
     if (!directory || this.personNameProblem(name)) {
       log.debug('Leaving Krb5PersonKeys.personDisabled(). Nothing to ask.');
       return false;
     }
-    const current = directory.readPerson(name);
+    let current = null;
+    try {
+      current = directory.readPerson(name);
+    } catch (e) {
+      log.debug('Caught in Krb5PersonKeys.personDisabled(): ' +
+                ((e && e.message) || e));
+      log.error(errorCodes.tag('STS-KRB-0272') + 'krb5: whether ' + name +
+                '\'s account is disabled could not be read from the ' +
+                'directory (' + ((e && e.message) || e) + '); refused as ' +
+                'a revoked client until the directory answers.');
+      log.debug('Leaving Krb5PersonKeys.personDisabled(). Unknown.');
+      return true;
+    }
     if (current && current.disabled) {
       log.debug('Leaving Krb5PersonKeys.personDisabled(). Disabled.');
+      return true;
+    }
+    // A REGISTRATION STATUS (#1395), after the disabled attribute and
+    // before the service-account test. The KDC still answers
+    // KDC_ERR_CLIENT_REVOKED. The audit row is this code, not
+    // STS-SVCACCT-0012 and not a bare disabled bit.
+    if (RegistrationGate.blocks(name)) {
+      log.info(errorCodes.tag('STS-SREG-0014') + 'krb5: ' +
+               name + ' has a registration status that blocks ' +
+               'authentication; refused as a revoked client.');
+      audit.audit({
+        action: 'authentication.refused', actor: name,
+        errorCode: 'STS-SREG-0014', protocol: 'Kerberos',
+        channel: 'internal', target: name,
+        summary: 'a Kerberos request for ' + name + ' was refused: the ' +
+                 'registration status blocks authentication',
+        detail: { door: 'kerberos' }
+      });
+      log.debug('Leaving Krb5PersonKeys.personDisabled(). Registration.');
       return true;
     }
     // A SERVICE ACCOUNT WHOSE POLICY CLOSES THE KERBEROS DOOR (#221) is
@@ -1109,8 +1722,12 @@ class Krb5PersonKeys {
     const indicators = Array.isArray(d.indicators) ? d.indicators.map(String)
                                                    : [];
     const otp = indicators.indexOf('otp') >= 0;
-    const amr = d.pkinit ? (d.hardware ? ['hwk'] : ['swk'])
-                         : (otp ? ['pwd', 'otp'] : ['pwd']);
+    // `sc` beside `hwk` where the evidence said the key is on a smart card
+    // (#1955 P1, the KDC's `pkinit-smartcard` indicator).
+    const amr = d.pkinit ? (d.hardware
+      ? (indicators.indexOf('pkinit-smartcard') >= 0 ? ['hwk', 'sc']
+                                                      : ['hwk'])
+      : ['swk']) : (otp ? ['pwd', 'otp'] : ['pwd']);
     const acr = otp ? 'mfa' : '1';
     let assessment: Json = null;
     let engine: Json = null;
@@ -1195,8 +1812,9 @@ class Krb5PersonKeys {
       return null;
     }
     log.debug('Entering Krb5PersonKeys.serviceKeys(). spn=' + spn);
-    const current = directory.readService(String(spn) + '@' +
-                                          principals.REALM);
+    // ON THE ENTRY THAT IS THE SERVICE (#2668): an application listing the
+    // SPN, else the `SPN@REALM` entry — `serviceEntryOf()`.
+    const current = this.serviceEntryOf(String(spn));
     if (!current || !current.keys) {
       log.debug('Leaving Krb5PersonKeys.serviceKeys(). None stored.');
       return null;
@@ -1211,6 +1829,16 @@ class Krb5PersonKeys {
       return null;
     }
     const opened = this.openRecord(current.keys);
+    if (opened.ok && current.via === 'listed' &&
+        opened.record.realm === principals.REALM &&
+        opened.record.spn !== String(spn)) {
+      // AN APPLICATION KEYED FOR ANOTHER OF ITS SPNs (#2668): no key of this
+      // one's, and nothing an operator has to be told about — one entry
+      // holds one service key.
+      log.debug('Leaving Krb5PersonKeys.serviceKeys(). The application ' +
+                'holds ' + opened.record.spn + '\'s key.');
+      return null;
+    }
     if (!opened.ok || opened.record.spn !== String(spn) ||
         opened.record.realm !== principals.REALM) {
       // Treated as NO stored key — the configured account, if there is one,
@@ -1281,6 +1909,9 @@ class Krb5PersonKeys {
                   : 'this trust realm has no KDC') + ').');
       return;
     }
+    // WHAT THE KEYS WERE AT THE ACT (#2606), read now, before the queue: a
+    // clear landing while this waits or derives supersedes it.
+    const observed = this.observedKeys(name);
     const queue = this.inFlightKey(name);
     const previous = inFlight.get(queue) || Promise.resolve();
     const next = previous.then(function () {
@@ -1291,7 +1922,12 @@ class Krb5PersonKeys {
                          Number(info && info.retainPreviousMs) || 0,
                          // #820: the hash a rehash replaced.
                          (info && typeof info.previousHash === 'string' &&
-                          info.previousHash) || null);
+                          info.previousHash) || null,
+                         // #2236: who made the password act, and when.
+                         { initiatingEntity: String((info &&
+                             info.initiatingEntity) || ''),
+                           atMs: Number(info && info.atMs) || 0 },
+                         observed);
     }).catch(function (e) {
       log.error(errorCodes.tag('STS-KRB-0107') + 'krb5-keys: deriving the ' +
                 'Kerberos keys for ' + name + ' failed: ' +
@@ -1350,8 +1986,45 @@ class Krb5PersonKeys {
   // Same keys, same kvno, nothing retired, no `update` signal: to a KDC and to
   // a keytab nothing changed.
   // ---------------------------------------------------------------------------
-  private restamp(name: string, record: Json, info: Json,
-                  stamp: string): Json {
+  // -------------------------------------------------------------------------
+  // A KEY WRITE'S COMPARE, FINISHED BY THE STORE (#2503). Every write of a
+  // person's keys here reads the entry, checks it is still the password and
+  // the record the keys were built against, and writes, with no await
+  // between: atomic in this process. Another request worker or node may
+  // have set a password or derived keys that this process has not applied
+  // yet, so the write is guarded and the store says whether it stood. Called
+  // in the same turn as the write; a directory without `guardWrite` decides
+  // in this process, as before.
+  // -------------------------------------------------------------------------
+  private keyWriteHeld(name: string, compared: string[],
+                       written: string[] = KEY_ATTRIBUTES): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.keyWriteHeld(). name=' + name);
+    const directory = this.directory;
+    if (!directory || typeof directory.guardWrite !== 'function') {
+      log.debug('Leaving Krb5PersonKeys.keyWriteHeld(). In this process.');
+      return Promise.resolve(true);
+    }
+    log.debug('Leaving Krb5PersonKeys.keyWriteHeld(). The store decides.');
+    return directory.guardWrite(name, compared, written)
+      .then(function (verdict) {
+        if (verdict && verdict.held) {
+          return true;
+        }
+        log.info('krb5-keys: the Kerberos key write for ' + name + ' did ' +
+                 'not hold: another process changed ' +
+                 ((verdict && verdict.conflicts) || []).join(', ') +
+                 ' first, and what it wrote stands (#2503).');
+        return false;
+      }, function (e) {
+        log.debug('Caught in Krb5PersonKeys.keyWriteHeld(): ' +
+                  ((e && e.message) || e));
+        return false;
+      });
+  }
+
+  private async restamp(name: string, record: Json, info: Json,
+                        stamp: string): Promise<Json> {
     const { log, errorCodes } = this.deps;
     log.debug('Entering Krb5PersonKeys.restamp(). name=' + name);
     const sealed = this.sealRecord(Object.assign({}, record,
@@ -1374,6 +2047,10 @@ class Krb5PersonKeys {
       log.debug('Leaving Krb5PersonKeys.restamp(). Not written.');
       return { derived: false, why: 'write' };
     }
+    if (!(await this.keyWriteHeld(name, KEY_COMPARED))) {
+      log.debug('Leaving Krb5PersonKeys.restamp(). Superseded at the store.');
+      return { derived: false, why: 'superseded' };
+    }
     log.info('krb5-keys: ' + name + '\'s Kerberos keys (kvno ' +
              record.kvno + ') were re-stamped for its upgraded password ' +
              'hash; the password did not change, so neither did the keys.');
@@ -1384,9 +2061,11 @@ class Krb5PersonKeys {
   private async derive(name: string, password: string,
                        event: string, hash: string | null,
                        holdMs?: number,
-                       previousHash?: string | null): Promise<Json> {
+                       previousHash?: string | null,
+                       cause?: KeyCause,
+                       observed?: ObservedKeys): Promise<Json> {
     const { log, principals, config, errorCodes, audit,
-            kcrypto } = this.deps;
+            stsCrypto } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.derive(). name=' + name + ' event=' +
               event);
@@ -1413,6 +2092,15 @@ class Krb5PersonKeys {
       log.debug('Leaving Krb5PersonKeys.derive(). Superseded before it ran.');
       return { derived: false, why: 'superseded' };
     }
+    // CLEARED SINCE THE ACT (#2606): an administrator's clear landed while
+    // this waited in the queue. See `clearedSince()`.
+    if (this.clearedSince(observed, current)) {
+      log.info('krb5-keys: ' + name + '\'s Kerberos keys were cleared after ' +
+               'the password was ' + event + ' and before its queued ' +
+               'derivation started, so none was made from it.');
+      log.debug('Leaving Krb5PersonKeys.derive(). Cleared before it ran.');
+      return { derived: false, why: 'superseded' };
+    }
     const stamp = this.stampOf(current.passwordHash);
     const wanted = principals.KDC_ETYPES.slice();
     const opened: Opened = current.keys ? this.openRecord(current.keys)
@@ -1422,6 +2110,7 @@ class Krb5PersonKeys {
     if (event === 'rehash' && previousHash && record &&
         record.name === name && record.stamp === this.stampOf(previousHash) &&
         record.salt === this.saltFor(name) &&
+        this.iterationsCurrent(record, wanted) &&
         wanted.every(function (etype) {
           return typeof record.keys[etype] === 'string';
         })) {
@@ -1436,7 +2125,7 @@ class Krb5PersonKeys {
     // rather than leave an RC4 key sealed on the entry. (It is never handed
     // to the KDC meanwhile: `keyPairs()` reads only the enctypes offered.)
     if (event !== 'set' && record && record.name === name &&
-        record.stamp === stamp &&
+        record.stamp === stamp && this.iterationsCurrent(record, wanted) &&
         wanted.every(function (etype) {
           return typeof record.keys[etype] === 'string';
         }) &&
@@ -1450,10 +2139,15 @@ class Krb5PersonKeys {
     // THE KVNO. The same password adding enctypes keeps its version — those
     // keys did not change. A different password is a new key and a new
     // version, and a first key starts at `krb5.kvno`.
+    // A KEY RE-DERIVED AT ANOTHER ITERATION COUNT IS ANOTHER KEY (ASVS 5.0.0
+    // 11.4.2): the same password under a raised `krb5.s2kIterations` takes
+    // the next version, and the old one is retired with its tickets.
+    const sameKeys = !!record && this.iterationsCurrent(record, wanted);
     let kvno: number;
-    if (record && record.stamp === stamp) {
+    if (record && record.stamp === stamp && sameKeys) {
       kvno = Number(record.kvno);
-    } else if (event === 'rehash' && record && record.name === name) {
+    } else if (event === 'rehash' && record && record.name === name &&
+               sameKeys) {
       // A REHASH (#847): the stored hash was replaced by another hash of the
       // SAME password (`credentials.ts`'s upgrade on sign-in), so every key
       // is the one it was. Same kvno; only the stamp moves to the new hash,
@@ -1466,9 +2160,15 @@ class Krb5PersonKeys {
     }
     const salt = this.saltFor(name);
     const keys: Record<string, string> = {};
+    const iterations: Record<string, number> = {};
     for (const etype of wanted) {
-      const key = await this.deriveKey(etype, password, salt, null);
+      const count = this.wantedIterations(etype);
+      const key = await this.deriveKey(etype, password, salt,
+                                       this.s2kparamsOf(count));
       keys[etype] = Buffer.from(key).toString('base64');
+      if (count) {
+        iterations[etype] = count;
+      }
     }
     // SUPERSEDED? A newer password landed while this one was being derived.
     const again = directory.readPerson(name);
@@ -1477,6 +2177,16 @@ class Krb5PersonKeys {
                'Kerberos keys were being derived, so these were thrown away; ' +
                'the newer password\'s derivation writes its own.');
       log.debug('Leaving Krb5PersonKeys.derive(). Superseded.');
+      return { derived: false, why: 'superseded' };
+    }
+    // CLEARED WHILE IT RAN (#2606): the clear does not change the password
+    // hash, so the check above passes it. `again` is read and the write below
+    // is made with no await between them.
+    if (this.clearedSince(observed, again)) {
+      log.info('krb5-keys: ' + name + '\'s Kerberos keys were cleared while ' +
+               'they were being derived, so these were thrown away; the ' +
+               'next password set or verified sign-in derives new ones.');
+      log.debug('Leaving Krb5PersonKeys.derive(). Cleared while it ran.');
       return { derived: false, why: 'superseded' };
     }
     const nowMs = Date.now();
@@ -1495,6 +2205,7 @@ class Krb5PersonKeys {
                                      realm: principals.REALM, kvno: kvno,
                                      salt: salt, stamp: stamp,
                                      derivedAt: derivedAt, keys: keys,
+                                     iterations: iterations,
                                      previous: previous });
     if (!sealed) {
       log.error(errorCodes.tag('STS-KRB-0108') + 'krb5-keys: the Kerberos ' +
@@ -1510,11 +2221,23 @@ class Krb5PersonKeys {
       log.debug('Leaving Krb5PersonKeys.derive(). Not sealed.');
       return { derived: false, why: 'seal' };
     }
-    const infoValue = JSON.stringify({
+    // AN EXPORTED KEYTAB'S MARK IS CARRIED OVER (#2404, rcbj's option B on
+    // the review of #2408): it is on the public info and this write replaces
+    // the info whole. It is read off the entry NOW, `again`, for the same
+    // reason the outgoing record is.
+    const againInfo = this.parseInfo(again.info);
+    const exported = againInfo && againInfo.keytab &&
+      againInfo.keytab.kvno != null ? againInfo.keytab : null;
+    // THE CLEAR GENERATION IS CARRIED ON (#2606), from the entry as it is
+    // now, which `clearedSince()` has just found to be the act's.
+    const generation = this.clearGenerationOf(again);
+    const infoValue = JSON.stringify(Object.assign({
       kvno: kvno, etypes: wanted, derivedAt: derivedAt,
+      iterations: iterations,
       sealed: sealed.sealed, event: event, stamp: stamp,
       retained: this.retainedInfo(previous, nowMs)
-    });
+    }, exported ? { keytab: exported } : {},
+    generation ? { clearGeneration: generation } : {}));
     if (!directory.writePerson(name, sealed.value, infoValue)) {
       log.error(errorCodes.tag('STS-KRB-0109') + 'krb5-keys: the Kerberos ' +
                 'keys for ' + name + ' could not be written to their entry.');
@@ -1527,6 +2250,33 @@ class Krb5PersonKeys {
       log.debug('Leaving Krb5PersonKeys.derive(). Not written.');
       return { derived: false, why: 'write' };
     }
+    // WHETHER IT STOOD (#2503): `again` above is this process's copy, and a
+    // password set or keys derived in another process may not be in it yet.
+    if (!(await this.keyWriteHeld(name, KEY_COMPARED))) {
+      log.debug('Leaving Krb5PersonKeys.derive(). Superseded at the store.');
+      return { derived: false, why: 'superseded' };
+    }
+    // THE EXPORTED KEYTAB IS SUPERSEDED NOW, AND ONLY NOW: the version it
+    // holds was the current one until this write (#2404). Said once, here,
+    // because this is the state change; the pages say it from the mark.
+    if (exported && outgoing &&
+        Number(exported.kvno) === Number(outgoing.kvno) &&
+        Number(exported.kvno) < kvno) {
+      log.warn(errorCodes.tag('STS-KRB-0265') + 'krb5-keys: ' + name +
+               '\'s Kerberos keys moved to kvno ' + kvno + ', so the keytab ' +
+               'they exported at kvno ' + exported.kvno + ' no longer signs ' +
+               'in. They export a new one from /portal/kerberos.');
+      audit.audit({
+        action: 'krb5.keytab.superseded', actor: name, protocol: 'Kerberos',
+        channel: 'internal', target: name + '@' + principals.REALM,
+        outcome: 'success', errorCode: 'STS-KRB-0265',
+        summary: 'The keytab ' + name + ' exported at kvno ' +
+                 exported.kvno + ' was superseded by kvno ' + kvno +
+                 '; it no longer signs in',
+        detail: { exportedKvno: Number(exported.kvno), kvno: kvno,
+                  event: event }
+      });
+    }
     audit.audit({
       action: 'krb5.keys.derived', actor: name, protocol: 'Kerberos',
       channel: 'internal', target: name + '@' + principals.REALM,
@@ -1534,7 +2284,7 @@ class Krb5PersonKeys {
                'password just ' +
                (event === 'set' ? 'set' : event === 'rehash'
                  ? 'rehashed' : 'verified') + ' (kvno ' + kvno +
-               ', ' + wanted.map(kcrypto.etypeName).join(', ') + ')',
+               ', ' + wanted.map(stsCrypto.krb5EtypeName).join(', ') + ')',
       // No key, no salt beyond what ETYPE-INFO2 publishes anyway, no
       // password.
       detail: { kvno: kvno, etypes: wanted, event: event,
@@ -1559,11 +2309,11 @@ class Krb5PersonKeys {
     // housekeeping rather than a new credential: nothing is sent for it.
     if (!(record || (info && info.kvno))) {
       this.signalKeys(name, 'create', null, 'derived from the password ' +
-                      'just ' + event + ' (kvno ' + kvno + ')');
+                      'just ' + event + ' (kvno ' + kvno + ')', cause);
     } else if (!(record && record.stamp === stamp) && event !== 'rehash') {
       // A REHASH (#847) is the same password re-stamped: no new credential.
       this.signalKeys(name, 'update', null, 'derived from a new password ' +
-                      '(kvno ' + kvno + ')');
+                      '(kvno ' + kvno + ')', cause);
     }
     log.debug('Leaving Krb5PersonKeys.derive(). kvno ' + kvno + '.');
     return { derived: true, kvno: kvno };
@@ -1580,18 +2330,34 @@ class Krb5PersonKeys {
   // `revoke` — tickets under them stop being accepted — and clearing is a
   // `delete`. The initiating entity is the administrator where an act names
   // one, and this service otherwise. Required LAZILY.
+  //
+  // A DERIVATION IS ITS PASSWORD ACT'S CONSEQUENCE (#2236): `cause` is that
+  // act's initiating entity and instant, as `credentials.ts` stated them,
+  // and the event carries both. Without them the keys of a password the
+  // person had just chosen at the sign-in screen went out as a `system`
+  // change dated after the sign-in, and the console, acting on every change
+  // that is not the person's own, revoked the token it had just been issued
+  // (STS-API-0122, then its refresh STS-OAUTH-0214 — the single-node,
+  // mariadb and cluster runs). Where the act's initiator is not known, the
+  // rule above stands.
   // -------------------------------------------------------------------------
   private signalKeys(name: string, change: string,
                      context: ActContext | null | undefined,
-                     why: string): void {
+                     why: string, cause?: KeyCause): void {
     const { log, principals } = this.deps;
     log.debug('Entering Krb5PersonKeys.signalKeys(). ' + change);
     const actor = String((context || {}).actor || '');
-    const initiating = !context ? 'system'
+    const stated = String((cause && cause.initiatingEntity) || '');
+    const initiating = !context
+      ? (['user', 'admin', 'policy', 'system'].indexOf(stated) >= 0
+          ? stated : 'system')
       : (actor && actor === name ? 'user' : 'admin');
+    const atMs = Number(cause && cause.atMs) || 0;
     try {
       const signals = require('../ssf/account_signals');
       signals.credentialChanged({ username: name,
+        eventTimestamp: !context && atMs > 0 ? Math.floor(atMs / 1000)
+                                             : undefined,
         credentialType: signals.KERBEROS_KEY_CREDENTIAL_TYPE,
         changeType: change, initiatingEntity: initiating,
         friendlyName: name + '@' + principals.REALM,
@@ -1714,20 +2480,34 @@ class Krb5PersonKeys {
   // keytab, and what a service needs so that a ticket issued under the old
   // kvno a moment before the rotation is still accepted once the new keytab is
   // installed.
+  //
+  // `holder` is the entry the keys go on (#2668): the application the SPN
+  // resolves to, `spn.identifier` when it is the service's own entry.
+  // `guarded` asks the store to decide the write (#2503) before the keytab
+  // is handed over — an operator's create or rotate, which another request
+  // worker or node may be making at the same moment: where the store is
+  // shared the answer is then a promise, and a write another process beat
+  // is refused with NO keytab, because a keytab whose key the store did not
+  // keep opens nothing. Where it is not shared this process is the only
+  // writer, the read-check-write above has no await in it, and the answer
+  // stays synchronous.
   private mintServiceKeys(spn: Json, kvno: number, act: string,
                           context: ActContext | null | undefined,
-                          outgoing?: Json, generated?: string): Json {
+                          outgoing?: Json, generated?: string,
+                          holder?: string,
+                          guarded?: boolean): Json | Promise<Json> {
     const self = this;
-    const { log, principals, kcrypto, keytab, errorCodes, audit } = this.deps;
+    const { log, principals, stsCrypto, keytab, errorCodes } = this.deps;
     const directory = this.directory;
+    const holderId = String(holder || spn.identifier);
     log.debug('Entering Krb5PersonKeys.mintServiceKeys(). spn=' + spn.spn +
-              ' kvno=' + kvno);
+              ' kvno=' + kvno + ' entry=' + holderId);
     const etypes = principals.KDC_ETYPES.slice();
     const now = new Date();
     const keys: Record<string, string> = {};
     const entries = [];
     etypes.forEach(function (etype) {
-      const key = kcrypto.randomBytes(kcrypto.etypeById(etype).keyBytes);
+      const key = stsCrypto.krb5RandomKey(etype);
       keys[etype] = Buffer.from(key).toString('base64');
       entries.push({ realm: principals.REALM, components: spn.components,
                      nameType: keytab.NAME_TYPE_PRINCIPAL, timestamp: now,
@@ -1745,8 +2525,8 @@ class Krb5PersonKeys {
                        key: pair[1] });
       });
     });
-    const previous = this.parseInfo((directory.readService(spn.identifier) ||
-                                     {}).info);
+    const current = directory.readService(holderId);
+    const previous = this.parseInfo((current || {}).info);
     const sealed = this.sealRecord({ v: RECORD_VERSION, spn: spn.spn,
                                      realm: principals.REALM,
                                      kvno: kvno,
@@ -1767,7 +2547,10 @@ class Krb5PersonKeys {
     // key, and an operator's own krb5.servicePassword wins over it.
     const generatedAs = String(generated ||
                                (previous && previous.generated) || '');
-    const info: Json = { kvno: kvno, etypes: etypes, sealed: sealed.sealed,
+    // `spn` (#2668): the principal these keys are, which an entry named
+    // otherwise — an application listing it — does not say by its name.
+    const info: Json = { spn: spn.spn,
+                         kvno: kvno, etypes: etypes, sealed: sealed.sealed,
                          createdAt: previous && previous.createdAt
                            ? previous.createdAt : now.toISOString(),
                          rotatedAt: act === 'rotated' ? now.toISOString() : '',
@@ -1775,29 +2558,73 @@ class Krb5PersonKeys {
     if (generatedAs) {
       info.generated = generatedAs;
     }
-    if (!directory.writeService(spn.identifier, sealed.value,
-                                JSON.stringify(info))) {
+    const write = guarded && this.sharedStore()
+      ? this.guardedServiceWrite(current, function (keysValue, infoValue) {
+        return directory.writeService(holderId, keysValue, infoValue);
+      })
+      : null;
+    const written = write
+      ? write.write(sealed.value, JSON.stringify(info))
+      : directory.writeService(holderId, sealed.value, JSON.stringify(info));
+    if (!written) {
       log.debug('Leaving Krb5PersonKeys.mintServiceKeys(). Not written.');
       return this.refusal('STS-ADMIN-0607', 'The key for ' + spn.spn +
-                          ' could not be written to its application entry, ' +
-                          'so no keytab was made.');
+                          ' could not be written to its application entry ' +
+                          holderId + ', so no keytab was made.');
     }
+    const finish = function (): Json {
+      log.debug('Entering finish().');
+      log.debug('Leaving finish().');
+      return self.mintedService(spn, kvno, act, context, generated,
+                                holderId, entries, kept, etypes, sealed, now);
+    };
+    if (write) {
+      log.debug('Leaving Krb5PersonKeys.mintServiceKeys(). Decided by the ' +
+                'store.');
+      return write.settle().then(function (held) {
+        if (!held) {
+          return self.refusal('STS-ADMIN-1105', 'The Kerberos key of ' +
+            spn.identifier + ' on ' + holderId + ' was ' + act + ' by ' +
+            'another request at the same moment, and the store kept that ' +
+            'one, so NO keytab is handed over here: it would hold a key ' +
+            'nothing accepts. Look at the principal again; rotate it for a ' +
+            'keytab of the key that stands.');
+        }
+        return finish();
+      });
+    }
+    log.debug('Leaving Krb5PersonKeys.mintServiceKeys(). Written.');
+    return finish();
+  }
+
+  // A service key that was written (and, guarded, held): the keytab, the
+  // audit row, the log line and the answer.
+  private mintedService(spn: Json, kvno: number, act: string,
+                        context: ActContext | null | undefined,
+                        generated: string | undefined, holderId: string,
+                        entries: Json[], kept: Json[], etypes: number[],
+                        sealed: Json, now: Date): Json {
+    const { log, keytab, audit } = this.deps;
+    log.debug('Entering Krb5PersonKeys.mintedService(). spn=' + spn.spn);
+    const onEntry = holderId === spn.identifier ? ''
+      : ' on the application ' + holderId;
     const bytes = keytab.writeKeytab(entries);
     audit.audit({
       action: 'admin.krb5.service.' + act,
       actor: String((context || {}).actor || ''),
       protocol: 'Kerberos', channel: 'internal', target: spn.identifier,
       summary: 'The Kerberos service principal ' + spn.identifier + ' was ' +
-               act +
+               act + onEntry +
                ' with a random key (kvno ' + kvno + ') through the ' +
                String((context || {}).via || 'console'),
-      detail: { kvno: kvno, etypes: etypes,
+      detail: { kvno: kvno, etypes: etypes, application: holderId,
                 via: String((context || {}).via || 'console'),
                 retainedKvnos: kept.map(function (one) {
                   return one.kvno;
                 }) }
     });
-    log.info('krb5-keys: ' + spn.identifier + ' ' + act + ' at kvno ' + kvno +
+    log.info('krb5-keys: ' + spn.identifier + onEntry + ' ' + act +
+             ' at kvno ' + kvno +
              (kept.length ? ', keeping previous kvno ' +
                kept.map(function (one) {
                  return one.kvno;
@@ -1806,13 +2633,13 @@ class Krb5PersonKeys {
                ? ' for this service\'s own acceptor; no keytab was handed ' +
                  'out (rotate it at /admin/kerberos/principals for one).'
                : '; its keytab was handed to the caller and is not kept.'));
-    log.debug('Leaving Krb5PersonKeys.mintServiceKeys().');
     const retained = this.retainedRows(this.retainedInfo(kept,
                                                          now.getTime()),
                                        now.getTime());
-    log.debug("Leaving Krb5PersonKeys.mintServiceKeys().");
+    log.debug("Leaving Krb5PersonKeys.mintedService().");
     return {
       ok: true, act: act, spn: spn.spn, principal: spn.identifier,
+      application: holderId,
       kvno: kvno, etypes: etypes, sealed: sealed.sealed, retained: retained,
       keytabKvnos: [kvno].concat(kept.map(function (one) {
         return Number(one.kvno);
@@ -1821,7 +2648,7 @@ class Krb5PersonKeys {
                       kvno + '.keytab',
       keytab: bytes.toString('base64'),
       message: 'The Kerberos service principal ' + spn.identifier + ' was ' +
-               act +
+               act + onEntry +
                ' at kvno ' + kvno + '. Its keytab is in this answer and is ' +
                'not kept: it cannot be downloaded again, only replaced by ' +
                'rotating.' +
@@ -1839,6 +2666,122 @@ class Krb5PersonKeys {
     };
   }
 
+  // -------------------------------------------------------------------------
+  // THE ENTRY THAT HOLDS A SERVICE'S KEYS (#2668, rcbj 2026-12-12): ONE
+  // APPLICATION ENTRY IS THE WHOLE APPLICATION ACROSS PROTOCOLS. An
+  // application that lists the SPN on `krb5ServicePrincipalName` IS that
+  // Kerberos service, so its keys go on THAT entry, and the KDC finds them
+  // there; without one, the `SPN@REALM` entry holds them, as before. The
+  // registry's one resolution (`applications.kerberosServiceOf()`) decides,
+  // the same answer the KDC's delegation side and the map read.
+  //
+  // THE SPN IS THE WHOLE QUESTION; THERE IS NO `application` PARAMETER. The
+  // principal is what a keytab and a ticket name, and the application that
+  // lists it is found by the one resolution the KDC uses — so the door that
+  // stores a key and the KDC that reads it cannot disagree about where it
+  // is. A second, explicit name for the entry could only ever repeat that
+  // answer or contradict it; to put a key on an application, list the SPN
+  // on it (`POST /admin-api/applications/add`) and create the SPN.
+  //
+  // A CLAIM TWO ENTRIES MAKE IS REFUSED (STS-ADMIN-1103) at every one of
+  // these doors: an `SPN@REALM` entry and an application listing the SPN,
+  // or two applications listing it. The KDC still answers by the
+  // precedence `kerberosServiceOf()` states (the `SPN@REALM` entry first,
+  // and nobody when two applications claim it), so nothing that worked
+  // stops; what is refused is putting a key on either side of a conflict.
+  // -------------------------------------------------------------------------
+  private serviceHolder(spn: Json): Json {
+    const { log, applications, principals } = this.deps;
+    log.debug('Entering Krb5PersonKeys.serviceHolder(). ' + spn.identifier);
+    const resolved: Json = applications.kerberosServiceOf(spn.identifier,
+                                                          principals.REALM);
+    const conflicting: string[] = (resolved && resolved.conflicting) || [];
+    if (conflicting.length) {
+      const claimants = (resolved.via === 'entry' ? [spn.identifier] : [])
+        .concat(conflicting);
+      log.debug('Leaving Krb5PersonKeys.serviceHolder(). Claimed twice.');
+      return { ok: false, refusal: this.refusal('STS-ADMIN-1103',
+        spn.identifier + ' is claimed by ' + claimants.length +
+        ' entries (' + claimants.join(', ') + '): ' +
+        (resolved.via === 'entry'
+          ? 'an entry of its own, and ' + conflicting.join(', ') +
+            ' listing it on krb5ServicePrincipalName'
+          : 'applications that each list it on krb5ServicePrincipalName') +
+        '. One principal is one service, so its key is not changed until ' +
+        'one entry remains: delete the entry ' + spn.identifier +
+        ' (once nothing needs the key it holds) or remove the SPN from ' +
+        'all but one application.') };
+    }
+    log.debug('Leaving Krb5PersonKeys.serviceHolder(). ' +
+              resolved.identifier + ' (' + resolved.via + ')');
+    return { ok: true, identifier: String(resolved.identifier),
+             via: String(resolved.via) };
+  }
+
+  // The SPN a stored service key is for: the public info's `spn` (#2668),
+  // else the sealed record's own; '' when neither says.
+  private heldSpnOf(existing: Json): string {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.heldSpnOf().');
+    const info = this.parseInfo(existing && existing.info);
+    if (info && info.spn) {
+      log.debug('Leaving Krb5PersonKeys.heldSpnOf(). From the info.');
+      return String(info.spn);
+    }
+    const opened = existing && existing.keys
+      ? this.openRecord(existing.keys) : null;
+    log.debug('Leaving Krb5PersonKeys.heldSpnOf().');
+    return opened && opened.ok ? String(opened.record.spn || '') : '';
+  }
+
+  // A holder that is keyed for ANOTHER of the SPNs it lists: one entry
+  // holds one service key (the record's `spn` is what the KDC checks),
+  // so it is no key of this SPN's.
+  private keyedForAnother(spn: Json, holder: Json, existing: Json): string {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.keyedForAnother().');
+    const held = existing && existing.keys ? this.heldSpnOf(existing) : '';
+    const out = held && held !== spn.spn && holder.via === 'listed'
+      ? held : '';
+    log.debug('Leaving Krb5PersonKeys.keyedForAnother(). ' + (out || '-'));
+    return out;
+  }
+
+  // The stored key of a service, read from the entry that holds it (#2668).
+  /**
+   * Reads a service principal's stored key from the entry that holds it:
+   * the application listing the SPN, else the `SPN@REALM` entry.
+   *
+   * @param spnText - the SPN, without the realm
+   * @returns the directory row with `via` (how the entry was found), or
+   *   null
+   */
+  serviceEntryOf(spnText: string): Json {
+    const { log, applications, principals } = this.deps;
+    log.debug('Entering Krb5PersonKeys.serviceEntryOf(). ' + spnText);
+    if (!this.directory) {
+      log.debug('Leaving Krb5PersonKeys.serviceEntryOf(). No directory.');
+      return null;
+    }
+    const identifier = String(spnText) + '@' + principals.REALM;
+    let holder = identifier;
+    let via = 'none';
+    try {
+      const resolved = applications.kerberosServiceOf(identifier,
+                                                      principals.REALM);
+      holder = String(resolved.identifier || identifier);
+      via = String(resolved.via || 'none');
+    } catch (e) {
+      log.debug('Caught in Krb5PersonKeys.serviceEntryOf(): ' +
+                ((e && e.message) || e));
+      // A registry that cannot answer: the principal's own entry, as before.
+      holder = identifier;
+    }
+    const row = this.directory.readService(holder);
+    log.debug('Leaving Krb5PersonKeys.serviceEntryOf(). ' + holder);
+    return row ? Object.assign({}, row, { via: via }) : null;
+  }
+
   /**
    * Creates a service principal with a random key and hands its keytab over
    * once; the key is stored sealed and never read back out.
@@ -1848,10 +2791,13 @@ class Krb5PersonKeys {
    * @returns `{ ok: true, spn, principal, kvno, etypes, keytab (base64),
    *   keytabFilename, message, ... }`, or a refusal with its code marked
    */
-  createServicePrincipal(raw: unknown, context?: ActContext): Json {
+  createServicePrincipal(raw: unknown,
+                         context?: ActContext): Json | Promise<Json> {
     const { log } = this.deps;
     log.debug('Entering Krb5PersonKeys.createServicePrincipal().');
-    const result = this.createService(raw, context, '');
+    // GUARDED (#2668): an operator's create may race another request
+    // worker's or node's create of the same service, and the store decides.
+    const result = this.createService(raw, context, '', true);
     log.debug('Leaving Krb5PersonKeys.createServicePrincipal().');
     return result;
   }
@@ -1860,7 +2806,8 @@ class Krb5PersonKeys {
   // own acceptor (`generated` = ACCEPTOR_GENERATED): one path, so they cannot
   // disagree about what a stored service key is.
   private createService(raw: unknown, context: ActContext | null | undefined,
-                        generated: string): Json {
+                        generated: string,
+                        guarded?: boolean): Json | Promise<Json> {
     const { log, applications, config } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.createService().');
@@ -1883,14 +2830,44 @@ class Krb5PersonKeys {
                           'process, so there is nowhere to store a service ' +
                           'principal\'s key.');
     }
-    const existing = directory.readService(spn.identifier);
+    const holder = this.serviceHolder(spn);
+    if (!holder.ok) {
+      log.debug('Leaving Krb5PersonKeys.createService(). Claimed twice.');
+      return holder.refusal;
+    }
+    // READ, CHECKED AND WRITTEN WITH NO AWAIT BETWEEN: two creates in this
+    // process are sequential, and the second finds the first's key.
+    const existing = directory.readService(holder.identifier);
+    const other = this.keyedForAnother(spn, holder, existing);
+    if (other) {
+      log.debug('Leaving Krb5PersonKeys.createService(). The entry holds ' +
+                'another SPN\'s key.');
+      return this.refusal('STS-ADMIN-1104', 'The application ' +
+        holder.identifier + ' lists ' + spn.identifier + ' and already ' +
+        'holds the key of ' + other + '@' + principals.REALM + '. One ' +
+        'entry holds one service key, so ' + spn.spn + ' cannot get one ' +
+        'of its own there: delete that key first, or list ' + spn.spn +
+        ' on an application of its own.');
+    }
     if (existing && existing.keys) {
       log.debug('Leaving Krb5PersonKeys.createService(). Already ' +
                 'keyed.');
       return this.refusal('STS-ADMIN-0604', spn.identifier + ' already ' +
-                          'holds a stored key. Rotate it to get a new ' +
+                          'holds a stored key' +
+                          (holder.identifier === spn.identifier ? ''
+                            : ' on the application ' + holder.identifier) +
+                          '. Rotate it to get a new ' +
                           'keytab; creating it again would silently strand ' +
                           'every service holding the current one.');
+    }
+    if (!existing && holder.via === 'listed') {
+      // The application that lists it is gone between the resolution and
+      // the read; nothing is made in its place.
+      log.debug('Leaving Krb5PersonKeys.createService(). The application ' +
+                'is gone.');
+      return this.refusal('STS-ADMIN-0606', 'The application ' +
+                          holder.identifier + ', which lists ' +
+                          spn.identifier + ', has no entry any more.');
     }
     if (!existing) {
       // THE APPLICATION ENTRY, in the AMBIENT trust realm since 2026-09-15 —
@@ -1916,7 +2893,8 @@ class Krb5PersonKeys {
     }
     const result = this.mintServiceKeys(spn,
                                         Number(config.value('krb5.kvno')),
-                                        'created', context, null, generated);
+                                        'created', context, null, generated,
+                                        holder.identifier, !!guarded);
     log.debug('Leaving Krb5PersonKeys.createService().');
     return result;
   }
@@ -1929,7 +2907,8 @@ class Krb5PersonKeys {
    * @param context - who acted and through which door
    * @returns the same answer as `createServicePrincipal()`, or a refusal
    */
-  rotateServicePrincipal(raw: unknown, context?: ActContext): Json {
+  rotateServicePrincipal(raw: unknown,
+                         context?: ActContext): Json | Promise<Json> {
     const { log, config } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.rotateServicePrincipal().');
@@ -1951,12 +2930,22 @@ class Krb5PersonKeys {
       return this.refusal('STS-ADMIN-0609', 'There is no directory in this ' +
                           'process.');
     }
-    const existing = directory.readService(spn.identifier);
-    if (!existing || !existing.keys) {
+    const holder = this.serviceHolder(spn);
+    if (!holder.ok) {
+      log.debug('Leaving Krb5PersonKeys.rotateServicePrincipal(). Claimed ' +
+                'twice.');
+      return holder.refusal;
+    }
+    const existing = directory.readService(holder.identifier);
+    const other = this.keyedForAnother(spn, holder, existing);
+    if (!existing || !existing.keys || other) {
       log.debug('Leaving Krb5PersonKeys.rotateServicePrincipal(). Nothing ' +
                 'stored.');
       return this.refusal('STS-ADMIN-0605', spn.identifier + ' holds no ' +
-                          'stored key to rotate. Create it first.');
+                          'stored key to rotate' +
+                          (other ? ' (its application ' + holder.identifier +
+                                   ' holds the key of ' + other + ')' : '') +
+                          '. Create it first.');
     }
     const opened = this.openRecord(existing.keys);
     const info = this.parseInfo(existing.info);
@@ -1967,8 +2956,11 @@ class Krb5PersonKeys {
     // key that cannot be read is no key a ticket could be opened with.
     const outgoing = opened.ok && opened.record.spn === spn.spn
       ? opened.record : null;
+    // GUARDED (#2668), as a create is: a rotation racing another
+    // process's create or rotation of the same key hands out no keytab.
     const result = this.mintServiceKeys(spn, was + 1, 'rotated', context,
-                                        outgoing);
+                                        outgoing, undefined,
+                                        holder.identifier, true);
     log.debug('Leaving Krb5PersonKeys.rotateServicePrincipal().');
     return result;
   }
@@ -2002,15 +2994,25 @@ class Krb5PersonKeys {
       return this.refusal('STS-ADMIN-0609', 'There is no directory in this ' +
                           'process.');
     }
-    const existing = directory.readService(spn.identifier);
-    if (!existing || !existing.keys) {
+    const holder = this.serviceHolder(spn);
+    if (!holder.ok) {
+      log.debug('Leaving Krb5PersonKeys.deleteServicePrincipal(). Claimed ' +
+                'twice.');
+      return holder.refusal;
+    }
+    const existing = directory.readService(holder.identifier);
+    const other = this.keyedForAnother(spn, holder, existing);
+    if (!existing || !existing.keys || other) {
       log.debug('Leaving Krb5PersonKeys.deleteServicePrincipal(). Nothing ' +
                 'stored.');
       return this.refusal('STS-ADMIN-0605', spn.identifier + ' holds no ' +
-                          'stored key.');
+                          'stored key' +
+                          (other ? ' (its application ' + holder.identifier +
+                                   ' holds the key of ' + other + ')' : '') +
+                          '.');
     }
     const info = this.parseInfo(existing.info);
-    if (!directory.writeService(spn.identifier, null, null)) {
+    if (!directory.writeService(holder.identifier, null, null)) {
       log.debug('Leaving Krb5PersonKeys.deleteServicePrincipal(). Not ' +
                 'written.');
       return this.refusal('STS-ADMIN-0607', 'The stored key for ' +
@@ -2023,13 +3025,17 @@ class Krb5PersonKeys {
       protocol: 'Kerberos', channel: 'internal', target: spn.identifier,
       summary: 'The stored key for the Kerberos service principal ' +
                spn.identifier +
+               (holder.identifier === spn.identifier ? ''
+                 : ' on the application ' + holder.identifier) +
                ' was deleted through the ' +
                String((context || {}).via || 'console'),
       detail: { kvno: info ? info.kvno : null,
+                application: holder.identifier,
                 via: String((context || {}).via || 'console') }
     });
     log.debug('Leaving Krb5PersonKeys.deleteServicePrincipal().');
     return { ok: true, spn: spn.spn, principal: spn.identifier,
+             application: holder.identifier,
              message: 'The stored key for ' + spn.identifier + ' is gone. ' +
                       'The application entry stays, as every entry this ' +
                       'registry records does; a ticket for that SPN is now ' +
@@ -2075,13 +3081,22 @@ class Krb5PersonKeys {
                           '" in this trust realm\'s directory, which is the ' +
                           'one its KDC reads.');
     }
-    if (!current.keys && !current.info) {
+    // A TOMBSTONE IS NOTHING HELD (#2606): only keys, or an info that
+    // describes some, are something to clear.
+    const heldInfo = this.parseInfo(current.info);
+    if (!current.keys &&
+        (!current.info || this.infoIsTombstone(heldInfo))) {
       log.debug('Leaving Krb5PersonKeys.clearPersonKeys(). Nothing held.');
       return { ok: true, cleared: false, username: who,
                message: who + ' holds no Kerberos keys, so there was ' +
                         'nothing to clear.' };
     }
-    if (!directory.writePerson(who, null, null)) {
+    // THE TOMBSTONE, one generation up (#2606): every derivation that read
+    // the generation before this write abandons itself when it next looks.
+    const generation = this.clearGenerationOf(current) + 1;
+    const tombstone = JSON.stringify({ clearGeneration: generation,
+                                       clearedAt: new Date().toISOString() });
+    if (!directory.writePerson(who, null, tombstone)) {
       log.debug('Leaving Krb5PersonKeys.clearPersonKeys(). Not written.');
       return this.refusal('STS-ADMIN-0607', 'The Kerberos keys on ' + who +
                           '\'s entry could not be removed.');
@@ -2125,8 +3140,9 @@ class Krb5PersonKeys {
                        context: ActContext | null | undefined,
                        write: (keysValue: string,
                                infoValue: string) => boolean,
-                       ttlS?: number): Json {
-    const { log, audit } = this.deps;
+                       ttlS?: number,
+                       settle?: () => Promise<boolean>): Json | Promise<Json> {
+    const { log } = this.deps;
     log.debug('Entering Krb5PersonKeys.dropPrevious(). ' + kind + '=' +
               label);
     if (!current || !current.keys) {
@@ -2167,6 +3183,81 @@ class Krb5PersonKeys {
     const kvnos = live.map(function (one) {
       return Number(one.kvno);
     });
+    if (settle) {
+      // A GUARDED WRITE (#2503): the store decides whether the keys this
+      // read are still the stored ones, and the drop is audited and
+      // answered only once it has. A derivation or another drop elsewhere
+      // first, and nothing here is dropped: the act is refused, and the
+      // keys the other process wrote stand.
+      const self = this;
+      log.debug('Leaving Krb5PersonKeys.dropPrevious(). Decided by the ' +
+                'store.');
+      return settle().then(function (held) {
+        if (!held) {
+          return self.refusal('STS-ADMIN-0999', 'The Kerberos keys of ' +
+                              label + ' were changed by another request ' +
+                              'while their previous versions were being ' +
+                              'dropped, so nothing was dropped. Look at ' +
+                              'them again and retry.');
+        }
+        return self.droppedPrevious(kind, label, context, kvnos,
+                                    opened.record);
+      });
+    }
+    log.debug('Leaving Krb5PersonKeys.dropPrevious(). Written.');
+    return this.droppedPrevious(kind, label, context, kvnos, opened.record);
+  }
+
+  // A SERVICE'S (OR THE KRBTGT'S) KEY WRITE, GUARDED (#2503): the write
+  // made through `write`, then in the same turn the store asked to decide it
+  // against the keys `current` was read with, by the entry's DN. `settle`
+  // answers false for a write that was never made.
+  private guardedServiceWrite(current: Json,
+                              write: (keysValue: string,
+                                      infoValue: string) => boolean): {
+    current: Json;
+    write: (keysValue: string, infoValue: string) => boolean;
+    settle: () => Promise<boolean>;
+  } {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.guardedServiceWrite().');
+    const self = this;
+    const attributes = [SERVICE_KEYS_ATTRIBUTE, SERVICE_INFO_ATTRIBUTE];
+    let held: Promise<boolean> | null = null;
+    log.debug('Leaving Krb5PersonKeys.guardedServiceWrite().');
+    return {
+      current: current,
+      write: function (keysValue, infoValue) {
+        const written = write(keysValue, infoValue);
+        if (written && current && current.dn) {
+          held = self.keyWriteHeld(String(current.dn), attributes,
+                                   attributes);
+        }
+        return written;
+      },
+      settle: function () {
+        return held || Promise.resolve(false);
+      }
+    };
+  }
+
+  // An answer that may be a promise (a guarded write's), finished by `fn`
+  // now or once it settles.
+  private static whenAnswered(result: Json | Promise<Json>,
+                              fn: (one: Json) => Json): Json | Promise<Json> {
+    if (result && typeof (result as any).then === 'function') {
+      return (result as Promise<Json>).then(fn);
+    }
+    return fn(result as Json);
+  }
+
+  // A drop that was written (and, guarded, held): audited, logged, answered.
+  private droppedPrevious(kind: string, label: string,
+                          context: ActContext | null | undefined,
+                          kvnos: number[], record: Json): Json {
+    const { log, audit } = this.deps;
+    log.debug('Entering Krb5PersonKeys.droppedPrevious(). ' + kind + '=' +
+              label);
     audit.audit({
       action: 'admin.krb5.previous.dropped',
       actor: String((context || {}).actor || ''),
@@ -2183,10 +3274,10 @@ class Krb5PersonKeys {
              ' (' + (kvnos.join(', ') || 'only expired ones were left') +
              '); a ticket under any of them is now refused ' +
              'KRB_AP_ERR_BADKEYVER.');
-    log.debug('Leaving Krb5PersonKeys.dropPrevious(). ' + kvnos.length +
+    log.debug('Leaving Krb5PersonKeys.droppedPrevious(). ' + kvnos.length +
               ' dropped.');
     return { ok: true, dropped: kvnos.length, kvnos: kvnos, principal: label,
-             currentKvno: Number(opened.record.kvno),
+             currentKvno: Number(record.kvno),
              message: kvnos.length
                ? 'Dropped previous kvno ' + kvnos.join(', ') + ' of ' +
                  label + '. ' +
@@ -2194,7 +3285,7 @@ class Krb5PersonKeys {
                  'under ' + (kvnos.length === 1 ? 'it' : 'any of ' +
                      'them') +
                  ' is now refused KRB_AP_ERR_BADKEYVER; kvno ' +
-                 opened.record.kvno +
+                 record.kvno +
                  ' is untouched.'
                : label + ' kept only previous versions already past their ' +
                  'window; they are removed from storage now.' };
@@ -2205,9 +3296,11 @@ class Krb5PersonKeys {
    *
    * @param name - the username
    * @param context - who acted and through which door
-   * @returns the directory write's result, or a refusal
+   * @returns the directory write's result, or a refusal; a PROMISE of it
+   *   once the write is made, because the store decides it (#2503)
    */
-  dropPreviousPersonKeys(name: unknown, context?: ActContext): Json {
+  dropPreviousPersonKeys(name: unknown,
+                         context?: ActContext): Json | Promise<Json> {
     const { log, principals } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.dropPreviousPersonKeys(). name=' +
@@ -2239,21 +3332,33 @@ class Krb5PersonKeys {
                           '" in this trust realm\'s directory, which is the ' +
                           'one its KDC reads.');
     }
+    // GUARDED (#2503): the write is the read's previous versions taken out,
+    // so it holds only while the stored keys are the ones read here.
+    const self = this;
+    let held: Promise<boolean> | null = null;
     const result = this.dropPrevious('person', who + '@' + principals.REALM,
       current, context,
       function (keysValue, infoValue) {
-        return directory.writePerson(who, keysValue, infoValue);
+        const written = directory.writePerson(who, keysValue, infoValue);
+        if (written) {
+          held = self.keyWriteHeld(who, KEY_ATTRIBUTES);
+        }
+        return written;
+      }, undefined, function () {
+        return held || Promise.resolve(false);
       });
-    if (result.ok) {
-      result.username = who;
-      if (result.dropped) {
-        this.signalKeys(who, 'revoke', context || {}, 'previous kvno ' +
-                        result.kvnos.join(', ') + ' dropped');
+    const answered = function (one: Json): Json {
+      if (one.ok) {
+        one.username = who;
+        if (one.dropped) {
+          self.signalKeys(who, 'revoke', context || {}, 'previous kvno ' +
+                          one.kvnos.join(', ') + ' dropped');
+        }
       }
-    }
-    log.debug('Leaving Krb5PersonKeys.dropPreviousPersonKeys(). ok=' +
-              result.ok);
-    return result;
+      return one;
+    };
+    log.debug('Leaving Krb5PersonKeys.dropPreviousPersonKeys().');
+    return Krb5PersonKeys.whenAnswered(result, answered);
   }
 
   /**
@@ -2264,7 +3369,8 @@ class Krb5PersonKeys {
    * @param context - who acted and through which door
    * @returns the directory write's result, or a refusal
    */
-  dropPreviousServiceKeys(raw: unknown, context?: ActContext): Json {
+  dropPreviousServiceKeys(raw: unknown,
+                          context?: ActContext): Json | Promise<Json> {
     const { log } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.dropPreviousServiceKeys().');
@@ -2293,17 +3399,37 @@ class Krb5PersonKeys {
       return this.refusal('STS-ADMIN-0609', 'There is no directory in this ' +
                           'process.');
     }
-    const result = this.dropPrevious('service', spn.identifier,
-      directory.readService(spn.identifier), context,
-      function (keysValue, infoValue) {
-        return directory.writeService(spn.identifier, keysValue, infoValue);
-      });
-    if (result.ok) {
-      result.spn = spn.spn;
+    const holder = this.serviceHolder(spn);
+    if (!holder.ok) {
+      log.debug('Leaving Krb5PersonKeys.dropPreviousServiceKeys(). Claimed ' +
+                'twice.');
+      return holder.refusal;
     }
-    log.debug('Leaving Krb5PersonKeys.dropPreviousServiceKeys(). ok=' +
-              result.ok);
-    return result;
+    const held = directory.readService(holder.identifier);
+    if (this.keyedForAnother(spn, holder, held)) {
+      log.debug('Leaving Krb5PersonKeys.dropPreviousServiceKeys(). Another ' +
+                'SPN\'s key.');
+      return this.refusal('STS-ADMIN-0605', spn.identifier + ' holds no ' +
+                          'stored key: its application ' + holder.identifier +
+                          ' holds another SPN\'s.');
+    }
+    // GUARDED (#2503), as a person's drop is: on the entry holding the
+    // service's keys (#2668).
+    const guarded = this.guardedServiceWrite(
+      held, function (keysValue, infoValue) {
+        return directory.writeService(holder.identifier, keysValue,
+                                      infoValue);
+      });
+    const result = this.dropPrevious('service', spn.identifier,
+      guarded.current, context, guarded.write, undefined, guarded.settle);
+    log.debug('Leaving Krb5PersonKeys.dropPreviousServiceKeys().');
+    return Krb5PersonKeys.whenAnswered(result, function (one) {
+      if (one.ok) {
+        one.spn = spn.spn;
+        one.application = holder.identifier;
+      }
+      return one;
+    });
   }
 
   // =========================================================================
@@ -2513,12 +3639,15 @@ class Krb5PersonKeys {
       log.debug("Leaving Krb5PersonKeys.createAcceptorKey(). Not wanted.");
       return { ok: true, made: false, why: 'not wanted here' };
     }
-    const existing = this.directory.readService(spn + '@' + principals.REALM);
+    const existing = this.serviceEntryOf(spn);
     if (existing && existing.keys) {
       log.debug("Leaving Krb5PersonKeys.createAcceptorKey(). One is there.");
       return { ok: true, made: false, existing: true, spn: spn };
     }
-    const result = this.createService(spn, context, ACCEPTOR_GENERATED);
+    // UNGUARDED: this create runs under the acceptor's own claim when the
+    // store is shared (`ensureAcceptorKey()`), and answers synchronously.
+    const result = this.createService(spn, context,
+                                      ACCEPTOR_GENERATED) as Json;
     const realmId = realms.currentId();
     if (!result.ok) {
       if (!acceptorFailureSaid.has(realmId)) {
@@ -2602,7 +3731,7 @@ class Krb5PersonKeys {
         return { ok: true, made: false, why: 'not wanted here' };
       }
       const identifier = spn + '@' + principals.REALM;
-      const before = self.directory.readService(identifier);
+      const before = self.serviceEntryOf(spn);
       if (before && before.keys) {
         return { ok: true, made: false, existing: true, spn: spn };
       }
@@ -2619,7 +3748,7 @@ class Krb5PersonKeys {
                     "Krb5PersonKeys.ensureAcceptorKey(): " +
                     ((e && e.message) || e));
         });
-        const after = self.directory.readService(identifier);
+        const after = self.serviceEntryOf(spn);
         if (!(after && after.keys)) {
           log.warn(errorCodes.tag('STS-KRB-0211') + 'krb5-keys: another ' +
                    'node is making the acceptor key of ' + identifier +
@@ -2990,7 +4119,7 @@ class Krb5PersonKeys {
                       context: ActContext | null | undefined, priorInfo: Json,
                       invalidated: boolean, previousKvno?: number | null,
                       reason?: string, atMs?: number): Json {
-    const { log, principals, kcrypto, applications, audit,
+    const { log, principals, stsCrypto, applications, audit,
             errorCodes } = this.deps;
     const directory = this.directory;
     const identifier = this.krbtgtIdentifier();
@@ -3001,8 +4130,8 @@ class Krb5PersonKeys {
     const etypes = principals.KDC_ETYPES.slice();
     const keys: Record<string, string> = {};
     etypes.forEach(function (etype) {
-      keys[etype] = Buffer.from(kcrypto.randomBytes(
-        kcrypto.etypeById(etype).keyBytes)).toString('base64');
+      keys[etype] = Buffer.from(stsCrypto.krb5RandomKey(etype))
+        .toString('base64');
     });
     if (!directory.readService(identifier)) {
       // THE ENTRY, through the registry's own door: `krbtgt/<REALM>@<REALM>`
@@ -3115,7 +4244,7 @@ class Krb5PersonKeys {
    * @returns the state
    */
   krbtgtState(): Json {
-    const { log, principals, kcrypto } = this.deps;
+    const { log, principals, stsCrypto } = this.deps;
     log.debug("Entering Krb5PersonKeys.krbtgtState().");
     const kerberos = principals.kerberosRealmOf();
     const ttlS = this.krbtgtTtlSeconds();
@@ -3141,7 +4270,7 @@ class Krb5PersonKeys {
       kvno: got.record ? Number(got.record.kvno)
         : source === 'password' ? Number(principals.KVNO) : null,
       etypes: etypes.map(function (etype: number) {
-        return { etype: etype, name: kcrypto.etypeName(etype) };
+        return { etype: etype, name: stsCrypto.krb5EtypeName(etype) };
       }),
       sealed: got.record ? !!info.sealed : false,
       createdAt: got.record ? String(info.createdAt || '') : '',
@@ -3165,7 +4294,7 @@ class Krb5PersonKeys {
    * @param context - who acted and through which door
    * @returns the directory write's result, or a refusal
    */
-  dropPreviousKrbtgtKeys(context?: ActContext): Json {
+  dropPreviousKrbtgtKeys(context?: ActContext): Json | Promise<Json> {
     const { log } = this.deps;
     const directory = this.directory;
     const identifier = this.krbtgtIdentifier();
@@ -3181,17 +4310,20 @@ class Krb5PersonKeys {
       return this.refusal('STS-ADMIN-0609', 'There is no directory in this ' +
                           'process.');
     }
-    const result = this.dropPrevious('krbtgt', identifier,
-      directory.readService(identifier), context,
-      function (keysValue, infoValue) {
+    // GUARDED (#2503): the krbtgt's entry, as a service's is.
+    const guarded = this.guardedServiceWrite(
+      directory.readService(identifier), function (keysValue, infoValue) {
         return directory.writeService(identifier, keysValue, infoValue);
-      }, this.krbtgtTtlSeconds());
-    if (result.ok) {
-      result.spn = identifier.replace(/@[^@]*$/, '');
-    }
-    log.debug("Leaving Krb5PersonKeys.dropPreviousKrbtgtKeys(). ok=" +
-              result.ok);
-    return result;
+      });
+    const result = this.dropPrevious('krbtgt', identifier, guarded.current,
+      context, guarded.write, this.krbtgtTtlSeconds(), guarded.settle);
+    log.debug("Leaving Krb5PersonKeys.dropPreviousKrbtgtKeys().");
+    return Krb5PersonKeys.whenAnswered(result, function (one) {
+      if (one.ok) {
+        one.spn = identifier.replace(/@[^@]*$/, '');
+      }
+      return one;
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -3315,7 +4447,7 @@ class Krb5PersonKeys {
    */
   async personKeytab(name: unknown, password: unknown,
                      context?: ActContext): Promise<Json> {
-    const { log, principals, kcrypto, keytab, audit, stsCrypto,
+    const { log, principals, keytab, audit, stsCrypto,
             realms } = this.deps;
     log.debug('Entering Krb5PersonKeys.personKeytab(). name=' + name);
     const refused = this.personKeytabRefusal(name);
@@ -3353,7 +4485,8 @@ class Krb5PersonKeys {
       actor: String((context || {}).actor || who),
       protocol: 'Kerberos', channel: 'internal', target: principal,
       summary: 'A keytab for ' + principal + ' (kvno ' + made.kvno + ', ' +
-               etypes.map(kcrypto.etypeName).join(', ') + ') was made from ' +
+               etypes.map(stsCrypto.krb5EtypeName).join(', ') +
+               ') was made from ' +
                (made.source === 'password'
                  ? 'a password in hand'
                  : 'the development KDC\'s password for the principal') +
@@ -3367,6 +4500,9 @@ class Krb5PersonKeys {
     log.info('krb5-keys: a keytab for ' + principal + ' at kvno ' +
              made.kvno + ' was made through the ' + via + ' and handed to ' +
              'the caller; it is not kept.');
+    if (made.source === 'password') {
+      await this.recordKeytabExport(who, Number(made.kvno), now);
+    }
     log.debug('Leaving Krb5PersonKeys.personKeytab(). kvno ' + made.kvno +
               '.');
     return {
@@ -3441,10 +4577,10 @@ class Krb5PersonKeys {
     const keys: Array<[number, Uint8Array]> = [];
     for (const pair of pairs) {
       const derived = await self.deriveKey(pair[0], password, record.salt,
-                                           null);
+        self.s2kparamsOf(self.recordIterations(record, pair[0])));
       const a = Buffer.from(derived);
       const b = Buffer.from(pair[1]);
-      if (a.length !== b.length || !stsCrypto.bytesEqualConstantTime(a, b)) {
+      if (!stsCrypto.bytesEqualConstantTime(a, b)) {
         log.debug('Leaving Krb5PersonKeys.productPersonKeys(). The password ' +
                   'does not give the stored key.');
         return this.refusal('STS-KRB-0132', 'That password does not give ' +
@@ -3494,6 +4630,208 @@ class Krb5PersonKeys {
              source: 'development' };
   }
 
+  /**
+   * Notes on a person's public key info that they exported a keytab at a
+   * key version (#2404), so the pages can warn them when a derivation is
+   * about to supersede it and after it has. Caught up with the cluster
+   * first and queued behind this person's derivations, then written by
+   * `writeKeytabMark()`. Also the backfill's door (`options.backfill`).
+   *
+   * @param name - the username
+   * @param kvno - the key version the keytab holds
+   * @param at - when it was made
+   * @param options - `{ backfill }`
+   * @returns a promise of true when the mark was written
+   */
+  async recordKeytabExport(name: string, kvno: number, at: Date,
+                           options?: Json): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.recordKeytabExport(). name=' + name);
+    const self = this;
+    // CAUGHT UP FIRST (the review of #2408, S2): another node may have
+    // derived new keys a moment ago, and this process's copy of the entry
+    // is then older than the store's. The write below carries the keys it
+    // reads, so it must read the current ones.
+    try {
+      const barrier = require('../cluster/cluster_barrier');
+      if (barrier && typeof barrier.catchUp === 'function') {
+        await barrier.catchUp('a keytab export mark');
+      }
+    } catch (e) {
+      log.debug('Caught in Krb5PersonKeys.recordKeytabExport(): ' +
+                ((e && e.message) || e));
+    }
+    // IN THE PERSON'S QUEUE, behind any derivation of theirs already queued
+    // here, so this process never writes a mark beside keys it is replacing.
+    const queue = this.inFlightKey(name);
+    const previous = inFlight.get(queue) || Promise.resolve();
+    const next = previous.then(function () {
+      return self.writeKeytabMark(name, kvno, at, options || {});
+    });
+    inFlight.set(queue, next.catch(function (e) {
+      log.debug('Caught in Krb5PersonKeys.recordKeytabExport(): ' +
+                ((e && e.message) || e));
+    }));
+    let written = false;
+    try {
+      written = !!(await next);
+    } catch (e) {
+      log.debug('Caught in Krb5PersonKeys.recordKeytabExport(): ' +
+                ((e && e.message) || e));
+      written = false;
+    }
+    const settled = inFlight.get(queue);
+    Promise.resolve(settled).then(function () {
+      if (inFlight.get(queue) === settled) {
+        inFlight.delete(queue);
+      }
+    });
+    log.debug('Leaving Krb5PersonKeys.recordKeytabExport(). ' + written);
+    return written;
+  }
+
+  /**
+   * Writes the export mark onto a person's key information as the entry is
+   * NOW, read and written with no await between (a compare-and-set within
+   * this process): the keys go back exactly as they are read, so a mark
+   * never carries an older key generation back over a newer one. A mark at
+   * a lower kvno than the one held is never written over it. The store
+   * finishes the compare across processes (#2503).
+   *
+   * @param name - the username
+   * @param kvno - the version the keytab holds
+   * @param at - when it was made
+   * @param options - `{ backfill }`: only where nothing is marked yet
+   * @returns true (or a promise of it) when the mark was written and stood
+   */
+  private writeKeytabMark(name: string, kvno: number, at: Date,
+                          options: Json): Promise<boolean> | boolean {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug('Entering Krb5PersonKeys.writeKeytabMark(). name=' + name);
+    const current = directory ? directory.readPerson(name) : null;
+    const info = current ? this.parseInfo(current.info) : null;
+    // No keys, a clear's tombstone (#2606) included: nothing to mark.
+    if (!current || !info || !current.keys || this.infoIsTombstone(info)) {
+      log.debug('Leaving Krb5PersonKeys.writeKeytabMark(). No keys.');
+      return false;
+    }
+    if (info.keytab && (options.backfill ||
+                        Number(info.keytab.kvno) > kvno)) {
+      log.debug('Leaving Krb5PersonKeys.writeKeytabMark(). Marked already.');
+      return false;
+    }
+    info.keytab = { kvno: kvno, exportedAt: at.toISOString() };
+    const written = directory.writePerson(name, current.keys || null,
+                                          JSON.stringify(info));
+    log.debug('Leaving Krb5PersonKeys.writeKeytabMark(). ' + written);
+    // AND WHETHER IT STOOD (#2503): the keys go back as this process read
+    // them, so a derivation in another process meanwhile must win.
+    return written ? this.keyWriteHeld(name, KEY_ATTRIBUTES) : false;
+  }
+
+  /**
+   * Whether every enctype of a key info was derived at the count a new key
+   * would get now: when not, the next verified sign-in derives the keys
+   * again at the next kvno.
+   *
+   * @param info - the public key info
+   * @returns true when nothing would be derived again for the count
+   */
+  private infoCountsCurrent(info: Json): boolean {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.infoCountsCurrent().');
+    const self = this;
+    const recorded = (info && info.iterations) || {};
+    const current = (info.etypes || []).every(function (etype: unknown) {
+      const wanted = self.wantedIterations(Number(etype));
+      if (wanted == null) {
+        return true;
+      }
+      const had = recorded[String(etype)] != null
+        ? Number(recorded[String(etype)])
+        : self.recordIterations({}, Number(etype));
+      return self.countIsCurrent(had, Number(etype));
+    });
+    log.debug('Leaving Krb5PersonKeys.infoCountsCurrent(). ' + current);
+    return current;
+  }
+
+  /**
+   * The state of the keytab a person exported, for the portal and the
+   * console: null when they never exported one here; otherwise the
+   * version it holds, when, the current version and `current`,
+   * `will-expire` (the next verified sign-in derives the keys again) or
+   * `out-of-date` (already superseded).
+   *
+   * @param info - the public key info
+   * @returns the state, or null
+   */
+  /**
+   * Says whether a person with no export mark may still hold a keytab that
+   * their next sign-in will supersede (the review of #2408, B1). Exports
+   * made before 1.2.0 left no mark, only a `krb5.keytab.person` audit row;
+   * `krb5_keytab_backfill.js` turns those into marks. THE RULE: the keys are
+   * below the wanted count (so the next verified sign-in derives again),
+   * and either the backfill has not been made in this realm yet, or the
+   * keys were derived BEFORE the earliest audit row the realm still holds —
+   * an export after that derivation could then have been pruned from the
+   * log, so whether one was made cannot be known, and the person is warned.
+   * A derivation at or after the earliest retained row has every export
+   * since it in the log, so a missing mark there means none was made.
+   *
+   * @param info - the public key info
+   * @returns true when the person is warned that a keytab may expire
+   */
+  mayHaveExported(info: Json): boolean {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.mayHaveExported().');
+    if (!info || info.kvno == null || this.infoCountsCurrent(info)) {
+      log.debug('Leaving Krb5PersonKeys.mayHaveExported(). Current keys.');
+      return false;
+    }
+    let backfill: Json = null;
+    try {
+      backfill = require('./krb5_keytab_backfill').state();
+    } catch (e) {
+      log.debug('Caught in Krb5PersonKeys.mayHaveExported(): ' +
+                ((e && e.message) || e));
+      backfill = null;
+    }
+    if (!backfill || !backfill.complete) {
+      log.debug('Leaving Krb5PersonKeys.mayHaveExported(). Not backfilled.');
+      return true;
+    }
+    const derived = Date.parse(String(info.derivedAt || ''));
+    const horizon = Date.parse(String(backfill.horizon || ''));
+    const unknown = !(derived >= horizon);
+    log.debug('Leaving Krb5PersonKeys.mayHaveExported(). ' + unknown);
+    return unknown;
+  }
+
+  keytabExportState(info: Json): Json {
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.keytabExportState().');
+    const mark = info && info.keytab;
+    if (!mark || mark.kvno == null) {
+      const unknown = this.mayHaveExported(info);
+      log.debug('Leaving Krb5PersonKeys.keytabExportState(). ' +
+                (unknown ? 'May have exported.' : 'None.'));
+      return unknown ? { exportedKvno: null, exportedAt: '',
+                         currentKvno: info.kvno == null ? null
+                           : Number(info.kvno),
+                         status: 'may-expire' } : null;
+    }
+    const exported = Number(mark.kvno);
+    const current = info.kvno == null ? null : Number(info.kvno);
+    const status = current != null && exported < current ? 'out-of-date'
+      : (this.infoCountsCurrent(info) ? 'current' : 'will-expire');
+    log.debug('Leaving Krb5PersonKeys.keytabExportState(). ' + status);
+    return { exportedKvno: exported,
+             exportedAt: String(mark.exportedAt || ''),
+             currentKvno: current, status: status };
+  }
+
   // What one person's Kerberos account IS, for their page on the console and
   // their own in the portal: the principal, whether this realm has a KDC,
   // which kind, and the PUBLIC half of their keys. Nothing is opened.
@@ -3505,7 +4843,7 @@ class Krb5PersonKeys {
    * @returns the description
    */
   personKerberosState(name: unknown): Json {
-    const { log, principals, kcrypto } = this.deps;
+    const { log, principals, stsCrypto } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.personKerberosState(). name=' + name);
     const who = String(name == null ? '' : name).trim();
@@ -3519,7 +4857,7 @@ class Krb5PersonKeys {
       personKeys: this.personKeysEnabled(),
       principal: kdc && who ? who + '@' + principals.REALM : '',
       nameUsable: !!who && !this.personNameProblem(who),
-      person: false, disabled: false, keys: null
+      person: false, disabled: false, keys: null, keytab: null
     };
     if (!directory || !out.nameUsable) {
       log.debug('Leaving Krb5PersonKeys.personKerberosState(). No directory ' +
@@ -3530,12 +4868,13 @@ class Krb5PersonKeys {
     out.person = !!current;
     out.disabled = !!(current && current.disabled);
     const info = current ? this.parseInfo(current.info) : null;
-    if (kdc && info) {
+    // A clear's tombstone describes no keys (#2606).
+    if (kdc && info && !this.infoIsTombstone(info)) {
       out.keys = {
         kvno: info.kvno == null ? null : Number(info.kvno),
         etypes: (info.etypes || []).map(function (etype) {
           return { etype: Number(etype),
-                   name: kcrypto.etypeName(Number(etype)) };
+                   name: stsCrypto.krb5EtypeName(Number(etype)) };
         }),
         derivedAt: info.derivedAt || '', derivedOn: info.event || '',
         sealed: !!info.sealed,
@@ -3543,6 +4882,7 @@ class Krb5PersonKeys {
                  info.stamp === this.stampOf(current.passwordHash),
         retained: this.retainedRows(info.retained, Date.now())
       };
+      out.keytab = this.productKdc() ? this.keytabExportState(info) : null;
     }
     log.debug('Leaving Krb5PersonKeys.personKerberosState().');
     return out;
@@ -3575,7 +4915,13 @@ class Krb5PersonKeys {
       return [];
     }
     const collator = new Intl.Collator();
-    const rows = this.directory.personKeyInfos().slice(0);
+    // A CLEAR'S TOMBSTONE IS NOT A ROW (#2606). Only a row the directory says
+    // holds no keys is parsed, so a holder's row still costs nothing here.
+    const self = this;
+    const rows = this.directory.personKeyInfos().filter(function (one) {
+      return one.hasKeys !== false ||
+             !self.infoIsTombstone(self.parseInfo(one.info));
+    });
     // `a.username.localeCompare(b.username)`, which this collator's compare
     // is by definition, built once rather than per comparison.
     rows.sort(function (a, b) {
@@ -3595,7 +4941,7 @@ class Krb5PersonKeys {
    */
   describePeople(keyRows: Json[]): Json[] {
     const self = this;
-    const { log, principals, kcrypto } = this.deps;
+    const { log, principals, stsCrypto } = this.deps;
     log.debug('Entering Krb5PersonKeys.describePeople().');
     const nowMs = Date.now();
     const rows = (keyRows || []).map(function (one) {
@@ -3610,7 +4956,7 @@ class Krb5PersonKeys {
         kvno: info.kvno == null ? null : Number(info.kvno),
         etypes: (info.etypes || []).map(function (etype) {
           return { etype: Number(etype),
-                   name: kcrypto.etypeName(Number(etype)) };
+                   name: stsCrypto.krb5EtypeName(Number(etype)) };
         }),
         derivedAt: info.derivedAt || '',
         derivedOn: info.event || '',
@@ -3619,7 +4965,10 @@ class Krb5PersonKeys {
         // public stamp, which is a hint for this page and nothing more — the
         // KDC judges the stamp inside the seal.
         current: !!one.passwordHash &&
-                 info.stamp === self.stampOf(one.passwordHash)
+                 info.stamp === self.stampOf(one.passwordHash),
+        // #2618: false when a key is below krb5.s2kIterations, which a
+        // product KDC refuses once the realm's grace has passed.
+        iterationsCurrent: !self.infoBelowCount(info)
       };
     });
     log.debug('Leaving Krb5PersonKeys.describePeople(). ' + rows.length +
@@ -3650,7 +4999,7 @@ class Krb5PersonKeys {
    */
   listServices(): Json[] {
     const self = this;
-    const { log, kcrypto } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug('Entering Krb5PersonKeys.listServices().');
     if (!this.directory) {
       log.debug('Leaving Krb5PersonKeys.listServices(). No directory.');
@@ -3664,15 +5013,21 @@ class Krb5PersonKeys {
       return !/^krbtgt\//i.test(String(one.identifier));
     }).map(function (one) {
       const info = self.parseInfo(one.info) || {};
-      const principal = String(one.identifier);
+      // THE PRINCIPAL IS THE KEY'S, THE APPLICATION THE ENTRY'S (#2668): an
+      // application listing the SPN holds the key under its own identifier,
+      // and the info's `spn` says which principal it is.
+      const application = String(one.identifier);
+      const principal = info.spn
+        ? String(info.spn) + '@' + principals.REALM : application;
       return {
         retained: self.retainedRows(info.retained, nowMs),
         principal: principal,
+        application: application,
         spn: principal.replace(/@[^@]*$/, ''),
         kvno: info.kvno == null ? null : Number(info.kvno),
         etypes: (info.etypes || []).map(function (etype) {
           return { etype: Number(etype),
-                   name: kcrypto.etypeName(Number(etype)) };
+                   name: stsCrypto.krb5EtypeName(Number(etype)) };
         }),
         createdAt: info.createdAt || '',
         rotatedAt: info.rotatedAt || '',
@@ -3687,6 +5042,38 @@ class Krb5PersonKeys {
               ' service principal(s).');
     return rows;
   }
+  /**
+   * The stored service principals as the scheduled service-key rotation
+   * reads them (#2220): `listServices()`'s rows, each with `ownAcceptor`,
+   * whether its key is one this service made for its own acceptor and handed
+   * to nobody. Not an answer of any API: the console's rows stay as they
+   * are.
+   *
+   * @returns the rows
+   */
+  servicesForRotation(): Json[] {
+    const self = this;
+    const { log } = this.deps;
+    log.debug('Entering Krb5PersonKeys.servicesForRotation().');
+    if (!this.directory) {
+      log.debug('Leaving Krb5PersonKeys.servicesForRotation(). No ' +
+                'directory.');
+      return [];
+    }
+    const own: Record<string, boolean> = {};
+    this.directory.serviceKeyInfos().forEach(function (one) {
+      const info = self.parseInfo(one.info) || {};
+      own[String(one.identifier)] = info.generated === ACCEPTOR_GENERATED;
+    });
+    const rows = this.listServices().map(function (row) {
+      return Object.assign({}, row, {
+        ownAcceptor: !!own[row.application] });
+    });
+    log.debug('Leaving Krb5PersonKeys.servicesForRotation(). ' +
+              rows.length + '.');
+    return rows;
+  }
+
 
   // Replace the value of a withheld attribute for display. `ldap_server.js`
   // calls it with the LOWER-CASED names the store uses.
@@ -3755,10 +5142,15 @@ class Krb5PersonKeys {
                                   this.acceptorKeyMissing.bind(this),
                                 personDisabled:
                                   this.personDisabled.bind(this),
+                                // #2705: who an enterprise name is.
+                                peopleNamed: this.peopleNamed.bind(this),
                                 personSecondFactor:
                                   this.personSecondFactor.bind(this),
                                 // #499: the AS-REQ's risk, at the door.
                                 decideSignIn: this.decideSignIn.bind(this),
+                                // #2618: an old-count key after the grace.
+                                outdatedKeyRefusal:
+                                  this.outdatedKeyRefusal.bind(this),
                                 fast: this.deps.fast,
                                 pkinit: this.deps.pkinit });
     } else {
@@ -3825,6 +5217,10 @@ export = {
   personKeysEnabled: slot.forward('personKeysEnabled'),
   stampOf: slot.forward('stampOf'),
   deriveKey: slot.forward('deriveKey'),
+  wantedIterations: slot.forward('wantedIterations'),
+  belowCount: slot.forward('belowCount'),
+  infoBelowCount: slot.forward('infoBelowCount'),
+  outdatedKeyRefusal: slot.forward('outdatedKeyRefusal'),
   personKeys: slot.forward('personKeys'),
   personDisabled: slot.forward('personDisabled'),
   personSecondFactor: slot.forward('personSecondFactor'),
@@ -3842,12 +5238,18 @@ export = {
   personKeytabRefusal: slot.forward('personKeytabRefusal'),
   personKeytab: slot.forward('personKeytab'),
   personKerberosState: slot.forward('personKerberosState'),
+  recordKeytabExport: slot.forward('recordKeytabExport'),
   retainedVersionsLimit: slot.forward('retainedVersionsLimit'),
   retainedTtlSeconds: slot.forward('retainedTtlSeconds'),
   listPeople: slot.forward('listPeople'),
   listPeopleKeys: slot.forward('listPeopleKeys'),
   describePeople: slot.forward('describePeople'),
   listServices: slot.forward('listServices'),
+  /**
+   * Forwards to `Krb5PersonKeys.servicesForRotation()` on the installed
+   * instance.
+   */
+  servicesForRotation: slot.forward('servicesForRotation'),
   withheldValues: slot.forward('withheldValues'),
   // THE KRBTGT KEY (#169).
   krbtgtIdentifier: slot.forward('krbtgtIdentifier'),

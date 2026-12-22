@@ -44,7 +44,34 @@
 // wire is MEANT to change. It was rewritten once, for #936 (2026-11-13):
 // a member AuthZEN 1.0 does not define is ignored (section 10.1.1), so the
 // stray-member steps answer as the same request without the member does,
-// and STS-AUTHZEN-0009 is gone from it.
+// and STS-AUTHZEN-0009 is gone from it. And again for #1827 and its
+// follow-up (2026-11-16): the realm seeds `sts-remote-pep` and
+// `sts-xacml-pep-api`, so a search over applications finds two more. And
+// again on 2026-11-17: the record held a RACE. Each realm's keys are made by
+// its first request, the inserted-form metadata, and certified a moment
+// later, so that fetch was signed without `x5u` and the appended one after it
+// usually with — until GitHub's run 44173065871 fetched the second before the
+// certification landed too. A request now waits for its realm's keys to be
+// certified (`helpers.js`, `certifyLater()` and `runInPreparedRealm()`), so
+// both forms carry `x5u` every time, and the record says so. And again for
+// #1202: a callback is registered only for an application, so the
+// unregistered callback, the accepted submission and that task's status,
+// re-evaluation and cancellation are the application's certificate, and
+// the application search finds `azapp`. And again for #1204: a requestable
+// denial is also a record, so an evaluation_id this realm did not issue
+// (`eval_never`) is the 0073 this step records; a real id with no echoed
+// expires_at would be 0074 and would not consume the denial. Issued tokens
+// carry binding_hash, and an approved task's result carries approval.state.
+// Echoing that state against another resource is approval_unverifiable,
+// because the state names the approved tuple. Naming the approval by id
+// is still out_of_scope. And again for #1204's forms: a requestable
+// denial carries request_schema_url, the same origin's submission
+// schema. No form_url. And again for the review of #1202 (2026-11-23): a
+// person's or service account's callback is registered and honoured as in
+// 1.1.0, so the unregistered callback's sentence names the caller again and
+// the person's events-a-string step is the events refusal. And a state
+// that verifies, echoed against another resource, is out_of_scope with
+// next_action request (#1204's review), as the id alone is.
 //
 // A CHILD PROCESS, as tests/oauth_model_wire.js runs one: the protocol stack
 // and a listener are loaded once, fresh, and nothing leaks into the runner.
@@ -57,6 +84,8 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'authzen_model_wire',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
+const wireRandom = require('./protocol/wire_random.js');
 
 const ROOT = path.join(__dirname, '..');
 const SNAPSHOT = path.join(__dirname, 'authzen_model_wire.snapshot.json');
@@ -169,7 +198,8 @@ function childMain() {
           if (/json/.test(String(res.headers['content-type'] || '')) && raw) {
             try {
               parsed = JSON.parse(raw);
-            } catch (e) {
+            } catch {
+              // Not JSON: the fallback below is what is read.
               parsed = { unparsed: raw };
             }
           }
@@ -216,7 +246,7 @@ function childMain() {
       delivered.push({ attribute: attribute,
                        endpoint: target[attribute], payload: payload,
                        headers: headers });
-      return Promise.resolve({ ok: true, status: 204 });
+      return Promise.resolve({ ok: true, status: HttpStatus.NO_CONTENT });
     };
 
     const MODES = [
@@ -251,11 +281,12 @@ function childMain() {
       const id = MODES[m].id;
       creds[id] = { pep: await mint('CN=' + id + 'pep,O=Outside'),
                     other: await mint('CN=' + id + 'other,O=Outside'),
-                    stray: await mint('CN=' + id + 'stray,O=Outside') };
+                    stray: await mint('CN=' + id + 'stray,O=Outside'),
+                    app: await mint('CN=' + id + 'app,O=Outside') };
     }
     const anchors = [];
     Object.keys(creds).forEach(function (id) {
-      ['pep', 'other', 'stray'].forEach(function (k) {
+      ['pep', 'other', 'stray', 'app'].forEach(function (k) {
         anchors.push(creds[id][k].anchorPem);
       });
     });
@@ -282,6 +313,33 @@ function childMain() {
           ['todo-app'];
         ldap.locateEntry('azother').stored.attributes
           .stsauthzenapplication = ['todo-app', 'wiki'];
+        // A callback is an application's (#1202). Created before the
+        // product-mode switch, as the people are: product mode decides
+        // how a person is created, which is not what is recorded.
+        const made = applications.createApplication({
+          identifier: 'azapp', protocols: ['oauth2'],
+          fields: { oauthClientId: 'azapp' } });
+        if (!made.ok) {
+          record.problems.push(mode.name + ': azapp: ' +
+                               JSON.stringify(made));
+        } else {
+          ldap.changeStoredCertificate('application', 'azapp',
+                                       { add: derOf(creds[mode.id].app) });
+          const appDn = applications.get('azapp').dn;
+          const joined = adminActions.groupsAction({
+            action: 'add-member', group: group, member: appDn });
+          if (!joined.ok) {
+            record.problems.push(mode.name + ': azapp group: ' +
+                                 JSON.stringify(joined));
+          }
+          const scoped = authzenAdmin.act({
+            action: 'set-scope', caller: 'azapp',
+            applications: ['todo-app'] }, { actor: 'azbob', via: 'api' });
+          if (!scoped.ok) {
+            record.problems.push(mode.name + ': azapp scope: ' +
+                                 JSON.stringify(scoped));
+          }
+        }
         ldap.createGroup('azwapprovers', { members: [] });
         adminActions.groupsAction({ action: 'add-member',
                                     group: 'azwapprovers', member: 'azbob' });
@@ -325,7 +383,11 @@ function childMain() {
     const listener = https.createServer(Object.assign({
       cert: serverLeaf.cert, key: serverLeaf.key,
       ca: tls.clientTruststoreOptions().ca,
-      requestCert: true, rejectUnauthorized: false
+      // The main port's own posture, from the function server.js builds it
+      // with: a certificate asked for and not required at the handshake,
+      // and verified against the truststore by trustClientCertificatesOn()
+      // (tls/tls_server.js argues why the handshake cannot do it).
+      ...tls.clientAuthOptions('optional')
     }, tls.protocolOptions()), app);
     tls.trustClientCertificatesOn(listener, 'the authzen_model_wire listener',
       function () {
@@ -342,6 +404,7 @@ function childMain() {
       const pep = creds[mode.id].pep;
       const other = creds[mode.id].other;
       const stray = creds[mode.id].stray;
+      const appCred = creds[mode.id].app;
       const inRealm = function (fn) {
         return realms.run(realms.get(mode.id), fn);
       };
@@ -738,8 +801,10 @@ function childMain() {
         ['resource a string', submission(denied, { resource: 'x' })],
         ['no denial', submission(denied, { denial: undefined })],
         ['denial a string', submission(denied, { denial: 'x' })],
+        // A real id with no echoed expires_at is 0074 and does not consume
+        // the denial (#1204). This step records an id the realm never issued.
         ['an evaluation_id alone', submission(denied, { denial: {
-          evaluation_id: denied.context.evaluation_id } })],
+          evaluation_id: 'eval_never' } })],
         ['a binding token that does not verify', submission(denied, {
           denial: { binding_token: 'a.b.c',
                     expires_at: denied.context.access_request.expires_at } })],
@@ -756,16 +821,28 @@ function childMain() {
           requested_access: { requested_until: 5 } })],
         ['emergency unjustified', submission(denied, { requested_access: {
           emergency: true } })],
-        ['callback a string', submission(denied, { callback: 'x' })],
-        ['callback unregistered', submission(denied, { callback: {
-          endpoint: 'https://pep.example.com/cb' } })]
+        ['callback a string', submission(denied, { callback: 'x' })]
       ];
       for (let i = 0; i < SUBMISSIONS.length; i++) {
         await step('submission: ' + SUBMISSIONS[i][0], 'POST', SUBMIT, pep,
                    SUBMISSIONS[i][1]);
       }
       const CALLBACK = 'https://127.0.0.1:9/azwire-callback';
+      // A person naming a callback is a different refusal (#1202). The
+      // unregistered URL is the application's, and that denial is not
+      // consumed, so the accepted submission below reuses it.
+      const appDenied = await step(
+        'a requestable denial for the application', 'POST', EVAL, appCred,
+        ok({ resource: { type: 'document', id: 'doc-2' } }));
+      await step('submission: callback unregistered', 'POST', SUBMIT,
+                 appCred, submission(appDenied.body, { callback: {
+                   endpoint: 'https://pep.example.com/cb' } }));
       inRealm(function () {
+        authzenAdmin.act({ action: 'set-callbacks', caller: 'azapp',
+                           callbacks: CALLBACK },
+                         { actor: 'azbob', via: 'api' });
+        // A person's callback is honoured again (the review of #1202), so
+        // the person's events-a-string step is that refusal, as in 1.1.0.
         authzenAdmin.act({ action: 'set-callbacks', caller: 'azpep',
                            callbacks: CALLBACK },
                          { actor: 'azbob', via: 'api' });
@@ -773,19 +850,22 @@ function childMain() {
       r = await step('submission: callback events a string', 'POST', SUBMIT,
                      pep, submission(denied, { callback: {
                        endpoint: CALLBACK, events: 'approved' } }));
-      r = await step('submission accepted', 'POST', SUBMIT, pep,
-                     submission(denied, { callback: { endpoint: CALLBACK,
-                       state: 's-1', events: ['approved', 'cancelled',
-                                              'nonsense'] } }),
+      r = await step('submission accepted', 'POST', SUBMIT, appCred,
+                     submission(appDenied.body, { callback: {
+                       endpoint: CALLBACK, state: 's-1',
+                       events: ['approved', 'cancelled', 'nonsense'] } }),
                      { 'idempotency-key': 'wire-key-1' });
       const task = (r.body && r.body.task) || {};
-      await step('submission again', 'POST', SUBMIT, pep, submission(denied, {
-        callback: { endpoint: CALLBACK, state: 's-1',
-                    events: ['approved', 'cancelled', 'nonsense'] } }),
+      await step('submission again', 'POST', SUBMIT, appCred,
+                 submission(appDenied.body, { callback: {
+                   endpoint: CALLBACK, state: 's-1',
+                   events: ['approved', 'cancelled', 'nonsense'] } }),
                  { 'idempotency-key': 'wire-key-1' });
-      await step('submission, the key reused', 'POST', SUBMIT, pep,
-                 submission(denied), { 'idempotency-key': 'wire-key-1' });
-      await step('status, pending', 'GET', pathOf(task.status_endpoint), pep);
+      await step('submission, the key reused', 'POST', SUBMIT, appCred,
+                 submission(appDenied.body),
+                 { 'idempotency-key': 'wire-key-1' });
+      await step('status, pending', 'GET', pathOf(task.status_endpoint),
+                 appCred);
       await step('status, another caller', 'GET',
                  pathOf(task.status_endpoint), other);
       await step('status, unknown', 'GET', SUBMIT + '/arq_none', pep);
@@ -793,24 +873,26 @@ function childMain() {
         requests.decide(task.id, 'approve',
                         { username: 'azbob', door: 'portal' });
       });
-      r = await step('status, approved', 'GET', pathOf(task.status_endpoint),
-                     pep);
+      r = await step('status, approved', 'GET',
+                     pathOf(task.status_endpoint), appCred);
       const approval = (r.body && r.body.result &&
                         r.body.result.approval) || {};
-      await step('re-evaluation with the approval', 'POST', EVAL, pep,
+      await step('re-evaluation with the approval', 'POST', EVAL, appCred,
                  ok({ resource: { type: 'document', id: 'doc-2' },
                       context: { application: 'todo-app',
                                  approval: approval } }));
-      await step('re-evaluation, out of scope', 'POST', EVAL, pep,
-                 ok({ resource: { type: 'document', id: 'doc-9' },
-                      context: { application: 'todo-app',
-                                 approval: approval } }));
-      await step('re-evaluation, a forged approval', 'POST', EVAL, pep,
+      // The result's approval carries state, which names doc-2. Another
+      // resource is out_of_scope, as the id alone is (#1204's review).
+      await step('re-evaluation, state for another resource', 'POST', EVAL,
+                 appCred, ok({ resource: { type: 'document', id: 'doc-9' },
+                               context: { application: 'todo-app',
+                                          approval: approval } }));
+      await step('re-evaluation, a forged approval', 'POST', EVAL, appCred,
                  ok({ resource: { type: 'document', id: 'doc-2' },
                       context: { application: 'todo-app',
                                  approval: { id: 'apr_forged' } } }));
       await step('cancel, finished', 'POST',
-                 pathOf(task.status_endpoint) + '/cancel', pep, {});
+                 pathOf(task.status_endpoint) + '/cancel', appCred, {});
       r = await step('a second submission', 'POST', SUBMIT, pep,
                      submission(await fresh('another requestable denial')));
       const second = (r.body && r.body.task) || {};
@@ -975,7 +1057,10 @@ function capture() {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', AW_ROOT: ROOT, AW_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT,
@@ -1002,6 +1087,14 @@ function firstDifference(a, b, where) {
     log.debug("Leaving firstDifference(). Equal.");
     return null;
   }
+  // A RECORDED `<random>` ACCEPTS ANY RANDOM VALUE IN ITS PLACE (#2654):
+  // a value the `random` pattern missed this run is not a difference.
+  if (wireRandom.matches(a, b)) {
+    log.info("A recorded <random> at " + where + " held a value the " +
+             "`random` pattern did not mask; it wants a name in normalise().");
+    log.debug("Leaving firstDifference(). A recorded random value.");
+    return null;
+  }
   if (a && b && typeof a === 'object' && typeof b === 'object') {
     const keys = Array.from(new Set(Object.keys(a).concat(Object.keys(b))));
     for (let i = 0; i < keys.length; i++) {
@@ -1012,6 +1105,25 @@ function firstDifference(a, b, where) {
         return inner;
       }
     }
+    // Every member matched, some through a recorded `<random>`: equal,
+    // unless the members are in another order, which is still reported.
+    if (JSON.stringify(Object.keys(a)) === JSON.stringify(Object.keys(b))) {
+      log.debug("Leaving firstDifference(). Equal member by member.");
+      return null;
+    }
+  }
+  // A member present on one side only: JSON.stringify(undefined) is
+  // undefined, not a string, so it is named rather than sliced — the run
+  // of 2026-11-15 threw here and hid the difference it had found.
+  if (a === undefined) {
+    log.debug("Leaving firstDifference(). Absent from the record.");
+    return where + ': absent on the record, ' +
+      JSON.stringify(b).slice(0, 300) + ' now';
+  }
+  if (b === undefined) {
+    log.debug("Leaving firstDifference(). Absent now.");
+    return where + ': absent now, ' + JSON.stringify(a).slice(0, 300) +
+      ' was recorded';
   }
   log.debug("Leaving firstDifference().");
   return where + ': ' + JSON.stringify(b).slice(0, 300) + ' where ' +
@@ -1042,10 +1154,10 @@ function run(t) {
           'the conversation has as many steps as recorded',
           now.wire.length + ' vs ' + recorded.wire.length);
   recorded.wire.forEach(function (one, i) {
-    t.check(firstDifference(one, now.wire[i], 'wire') === null,
+    t.check(firstDifference(one, now.wire[i], 'wire[' + i + ']') === null,
             one.mode + ', ' + one.step + ': ' + one.method +
             ' answers as recorded (' + one.status + ')',
-            firstDifference(one, now.wire[i], 'wire'));
+            firstDifference(one, now.wire[i], 'wire[' + i + ']'));
   });
   log.debug("Leaving run().");
 }

@@ -359,6 +359,12 @@ pub fn role_of_entry(at: &Value) -> Role {
         role_allowed_member_type: nonempty(f("roleAllowedMemberType")),
         owner: nonempty(f("owner")),
         sts_owner_protected: typed_bool(&f("stsOwnerProtected")),
+        role_membership_mode: f("roleMembershipMode").into_iter().next(),
+        role_eligibility_policy: f("roleEligibilityPolicy").into_iter().next(),
+        role_selection: f("roleSelection").into_iter().next(),
+        role_selection_exclusive: f("roleSelectionExclusive")
+            .into_iter()
+            .next(),
     }
 }
 

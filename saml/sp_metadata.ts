@@ -125,6 +125,10 @@ import audit = require('../common/audit');
 // (2026-09-17). A leaf, so this require closes no cycle.
 import stsCrypto = require('../common/crypto');
 import applications = require('../common/applications');
+import HttpStatus = require('../common/http_status');
+// The trust anchors already said to be unusable in this process, by the end
+// of their DER: a state, logged once (`noteDroppedAnchor()`), bounded.
+const droppedAnchors = new Map<string, boolean>();
 // WHAT A METADATA QUERY MAY REGISTER, by mode (#112): `mode.js` is a leaf of
 // `common/` that requires nothing reaching back here.
 import mode = require('../common/mode');
@@ -139,11 +143,14 @@ import clusterClaims = require('../cluster/cluster_claims');
 // cycle and moves no route.
 import fedHttp = require('../federation/federation_http');
 // Which build is calling, in RFC 9110 product form — the rule every outbound
-// requester in this service follows. Built once: the version cannot change.
+// requester in this service follows. Asked per fetch since #2142: product
+// leaves the build out (`mode.publishesBuildDetail()`).
 import version = require('../common/version');
 // SAML's vocabularies (#1579). A leaf.
 import SamlModel = require('./saml_model');
-const USER_AGENT = version.userAgent('saml-sp-metadata');
+import truststores = require('../common/truststores');
+// The shared agent, deadline and connect timeout (#2220).
+import OutboundLimits = require('../common/outbound_limits');
 
 // What parse() answers. It answers rather than throws; see that method.
 interface ParsedMetadata {
@@ -219,7 +226,8 @@ interface Freshness {
  * SPSSODescriptor onto the application entry.
  */
 // A thousand years.
-const MAX_CACHE_DURATION_MS = 1000 * 365 * 24 * 3600 * 1000;
+import SamlProperties = require('./properties');
+const MAX_CACHE_DURATION_MS = SamlProperties.MAX_CACHE_DURATION_MS;
 
 class SpMetadata {
   // True only while a background consumption runs — `consume()` is
@@ -715,11 +723,20 @@ class SpMetadata {
       return 'it is empty';
     }
     try {
-      const key = stsCrypto.parseCertificate(pem).publicKey;
-      if (!key || key.asymmetricKeyType !== 'rsa') {
+      // RSA, or ML-KEM (#2601), which `crypto.encryptElement()`
+      // encapsulates to: an ML-KEM certificate is an encryption certificate
+      // and nothing else, so one in a signing slot is not a case. A composite
+      // ML-KEM (#2696) too, read by crypto.js where node cannot; whether the
+      // surface encrypting uses it is asked when it does.
+      const key = stsCrypto.recipientPublicKey(pem);
+      const type = String((key && key.asymmetricKeyType) || '');
+      if (type !== 'rsa' &&
+          !/^ml-kem-(512|768|1024|768-x25519|768-p256|1024-p384)$/
+            .test(type)) {
         log.debug("Leaving SpMetadata.certificateProblem().");
-        return 'its public key is not an RSA key, and XML Encryption key ' +
-               'transport here wraps to RSA';
+        return 'its public key is not an RSA, ML-KEM or composite ML-KEM ' +
+               'key, and XML Encryption here wraps to RSA or encapsulates ' +
+               'to ML-KEM';
       }
       log.debug("Leaving SpMetadata.certificateProblem().");
       return '';
@@ -778,7 +795,7 @@ class SpMetadata {
    * @returns a promise of `{ ok, xml, why, status }`
    */
   fetchMetadata(url: string): Promise<FetchAnswer> {
-    const { fedHttp, http, https } = this.deps;
+    const { fedHttp } = this.deps;
     const { log } = this.deps.helpers;
     const { URL } = this.deps.url;
     const self = this;
@@ -875,7 +892,8 @@ class SpMetadata {
     const options: any = {
       headers: { accept: 'application/samlmetadata+xml, application/xml, ' +
                          'text/xml',
-                 'user-agent': USER_AGENT },
+                 'user-agent': version.userAgent('saml-sp-metadata',
+                   mode.publishesBuildDetail()) },
       rejectUnauthorized: !policy || policy.rejectUnauthorized
     };
     if (policy && policy.ca) {
@@ -898,12 +916,16 @@ class SpMetadata {
         }
         callback(null, vetted.address, vetted.family);
       };
+      // The address it answers, for the shared agent's pool key (#2220).
+      options.lookup.stsPinned = String(vetted.address);
     }
+    OutboundLimits.useAgent(options, parsed.protocol === 'https:');
     const request = agent.get(url, options, function (res) {
       // NO REDIRECT FOLLOWING, deliberately: a redirect is how a URL somebody
       // vetted becomes a URL nobody vetted, and this is one of two places in
       // this service that dials anything at all.
-      if (res.statusCode >= 300 && res.statusCode < 400) {
+      if (res.statusCode >= HttpStatus.MULTIPLE_CHOICES && res
+        .statusCode < HttpStatus.BAD_REQUEST) {
         res.resume();
         done({ ok: false, status: res.statusCode, errorCode: 'STS-SAML-0047',
                why: 'it answered ' + res.statusCode + ' with a redirect to ' +
@@ -914,7 +936,7 @@ class SpMetadata {
                     'on the entry' });
         return;
       }
-      if (res.statusCode !== 200) {
+      if (res.statusCode !== HttpStatus.OK) {
         res.resume();
         done({ ok: false, status: res.statusCode, errorCode: 'STS-SAML-0048',
                why: 'it answered ' + res.statusCode + ' rather than 200' });
@@ -939,7 +961,7 @@ class SpMetadata {
         body += chunk;
       });
       res.on('end', function () {
-        done({ ok: true, xml: body, status: 200 });
+        done({ ok: true, xml: body, status: HttpStatus.OK });
       });
     });
     request.setTimeout(self.timeoutMs(), function () {
@@ -948,6 +970,13 @@ class SpMetadata {
                                                          'answer ' +
           'within ' + self.timeoutMs() +
              'ms (federation.outboundTimeoutMs)' });
+    });
+    OutboundLimits.guard(request, {
+      timeoutMs: self.timeoutMs(), secure: parsed.protocol === 'https:',
+      where: parsed.origin,
+      onTimeout: function (why: string) {
+        done({ ok: false, errorCode: 'STS-SAML-0050', why: 'it ' + why });
+      }
     });
     request.on('error', function (e) {
       // The message is the node error's, because "self-signed certificate",
@@ -1175,7 +1204,7 @@ class SpMetadata {
    * @returns `ok` with what was written, or a refusal carrying its error code
    */
   consume(identifier, xml, how, actor?, family?): Record<string, any> {
-    const { applications, stsCrypto } = this.deps;
+    const { applications } = this.deps;
     const { log } = this.deps.helpers;
     log.debug("Entering SpMetadata.consume(). identifier=" + identifier +
               ", how=" + how);
@@ -1302,8 +1331,8 @@ class SpMetadata {
 
     // The encryption certificate. One marked use="encryption" that cannot be
     // encrypted to refuses the document, as it always did; an UNQUALIFIED key
-    // that is not RSA is a signing key (EC, EdDSA, post-quantum) and is simply
-    // not used for encryption.
+    // that is neither RSA nor ML-KEM is a signing key (EC, EdDSA, ML-DSA) and
+    // is simply not used for encryption.
     const skipped = (parsed.skipped || []).slice(0);
     if (parsed.certificate) {
       const bad = this.certificateProblem(parsed.certificate);
@@ -1529,6 +1558,30 @@ class SpMetadata {
     return held;
   }
 
+  /**
+   * Says once per anchor and process why a configured trust anchor is not
+   * used (STS-SAML-0124).
+   *
+   * @param der - the anchor, base64 DER
+   * @param problem - why
+   * @param log - the logger
+   */
+  static noteDroppedAnchor(der: string, problem: string, log: any): void {
+    log.debug("Entering SpMetadata.noteDroppedAnchor().");
+    const key = der.slice(-48);
+    if (!droppedAnchors.has(key)) {
+      if (droppedAnchors.size >= 256) {
+        droppedAnchors.delete(droppedAnchors.keys().next().value);
+      }
+      droppedAnchors.set(key, true);
+      log.warn(errorCodes.tag('STS-SAML-0124') + 'saml: a metadata trust ' +
+               'anchor (saml2.metadataTrustAnchors or the ' +
+               'saml-metadata-signer truststore) is not used: ' + problem +
+               '. Logged once per anchor.');
+    }
+    log.debug("Leaving SpMetadata.noteDroppedAnchor().");
+  }
+
   trustAnchorsFor(fields?) {
     const { stsCrypto } = this.deps;
     const { log } = this.deps.helpers;
@@ -1538,9 +1591,17 @@ class SpMetadata {
       log.debug("Entering add().");
       const der = String(value || '').replace(/-----[^-]+-----/g, '')
         .replace(/\s+/g, '');
-      if (der && out.indexOf(der) < 0 &&
-          !stsCrypto.xmlSignatureKeyProblem(der)) {
+      // HELD TO VERIFY WITH NOW, so the floor admits what a signature
+      // would: the exempt list and the grandfather record (#2404, the review
+      // of #2408's B2). An anchor dropped is said once per key, never
+      // silently: it is a federation operator's key every document then
+      // fails against.
+      const problem = der && out.indexOf(der) < 0
+        ? stsCrypto.xmlSignatureKeyProblem(der, { verifying: true }) : 'held';
+      if (!problem) {
         out.push(der);
+      } else if (problem !== 'held') {
+        SpMetadata.noteDroppedAnchor(der, problem, log);
       }
       log.debug("Leaving add().");
     };
@@ -1560,7 +1621,13 @@ class SpMetadata {
     const { config } = this.deps;
     const { log } = this.deps.helpers;
     log.debug("Entering SpMetadata.realmAnchorValues().");
-    const raw = config.value('saml2.metadataTrustAnchors');
+    // Assigned truststores (#2118) answer as base64 DER, the setting's own
+    // form; unassigned, the setting is read exactly as before.
+    const assigned = truststores.namesFor('saml-metadata-signer').assigned;
+    const raw = assigned ? truststores.configuredPems('saml-metadata-signer')
+      .map(function (pem: string) {
+        return pem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+      }) : config.value('saml2.metadataTrustAnchors');
     const list = (Array.isArray(raw) ? raw : String(raw || '').split(','))
       .map(function (one) {
         return String(one).trim();
@@ -1584,7 +1651,8 @@ class SpMetadata {
     const out = [];
     this.realmAnchorValues().forEach(function (value, i) {
       const problem = stsCrypto.xmlSignatureKeyProblem(
-        value.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''));
+        value.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''),
+        { verifying: true });
       if (problem) {
         out.push('saml2.metadataTrustAnchors entry ' + (i + 1) + ' is not ' +
                  'used: ' + problem);
@@ -1596,6 +1664,32 @@ class SpMetadata {
 
   // Verify a document's signature against any of `anchors`: the aggregate's
   // own signature where it has one, else this entity's. `{ ok, why }`.
+  // THE SAME CHECK, FOR A WS-FEDERATION RELYING PARTY'S DOCUMENT (#2993).
+  // `ws-federation/rp_metadata.ts` reads a different role out of the same
+  // SAML metadata container, and its signature is the container's: an
+  // enveloped ds:Signature on the EntityDescriptor, or on an aggregate's
+  // root. So it asks this verifier rather than holding a second one, and
+  // hands it the members `parse()` would have: `signed`, `rootSigned`,
+  // `aggregate`, `rootElement` and `entityXml`.
+  /**
+   * Verifies a metadata document's own signature against trust anchors, for a
+   * caller that parsed the document itself.
+   *
+   * @param xml - the document as given
+   * @param parsed - `signed`, `rootSigned`, `aggregate`, `rootElement` and
+   *   `entityXml`, as `parse()` answers them
+   * @param anchors - base64 DER certificates, `trustAnchorsFor()`'s answer
+   * @returns `{ ok, why, anchor }`
+   */
+  verifyMetadataSignature(xml: string, parsed: any,
+                          anchors: string[]): Record<string, any> {
+    const { log } = this.deps.helpers;
+    log.debug("Entering SpMetadata.verifyMetadataSignature().");
+    const verdict = this.verifyAgainst(String(xml), parsed, anchors || []);
+    log.debug("Leaving SpMetadata.verifyMetadataSignature(). " + verdict.ok);
+    return verdict;
+  }
+
   private verifyAgainst(xml, parsed, anchors) {
     const { stsCrypto } = this.deps;
     const { log } = this.deps.helpers;
@@ -1899,6 +1993,38 @@ class SpMetadata {
   // would otherwise be a stream of log lines. One audit row per entityID the
   // first time it is refused, carrying the code.
   // ---------------------------------------------------------------------------
+  /**
+   * Two nodes' copies of one entityID's refusal row, merged (#2903): the
+   * store's `mergeRow`. Pure, and the same whichever side is `mine`.
+   *
+   * @param mine - this node's copy, or null
+   * @param theirs - the stored copy, or null
+   * @returns the merged row
+   */
+  static mergeRefusal(mine, theirs) {
+    helpers.log.debug("Entering SpMetadata.mergeRefusal().");
+    if (!mine || !theirs) {
+      helpers.log.debug("Leaving SpMetadata.mergeRefusal(). One side.");
+      return mine || theirs;
+    }
+    const lastOf = function (row) {
+      return String(row.lastAt || '');
+    };
+    const later = lastOf(mine) > lastOf(theirs) ||
+      (lastOf(mine) === lastOf(theirs) &&
+       JSON.stringify(mine) >= JSON.stringify(theirs)) ? mine : theirs;
+    const firsts = [String(mine.firstAt || ''), String(theirs.firstAt || '')]
+      .filter(function (at) {
+        return !!at;
+      }).sort();
+    const out = Object.assign({}, later, {
+      firstAt: firsts.length ? firsts[0] : later.firstAt,
+      count: Math.max(Number(mine.count) || 0, Number(theirs.count) || 0)
+    });
+    helpers.log.debug("Leaving SpMetadata.mergeRefusal().");
+    return out;
+  }
+
   private recordMdqRefusal(entityId, code, why) {
     const { audit, realms } = this.deps;
     const { log } = this.deps.helpers;
@@ -2398,8 +2524,18 @@ const mdqLookups = new Map<string, any>();
 // place, so the journal sees each change. Which realms have been logged as
 // refusing, and the hourly summary's count, stay per process: they decide
 // log lines, and each process logs its own.
-const MDQ_REFUSALS_MAX = 500;
-const mdqRefusals = realms.map({ persist: 'saml2.mdqRefusals' });
+const MDQ_REFUSALS_MAX = SamlProperties.MDQ_REFUSALS_MAX;
+// TWO NODES refusing one entityID each wrote the row they read plus one,
+// so a refusal could vanish from the count and an older `why` stand
+// (#2903). The rows merge: the larger count (a count each node advanced
+// from what it read, so the larger is the nearer, never a double count),
+// the earlier first and the later last refusal, and the code and reason of
+// the later. Display only; nothing decides on it.
+const mdqRefusals = realms.map({ persist: 'saml2.mdqRefusals',
+  mergeRow: function (mine, theirs) {
+    return SpMetadata.mergeRefusal(mine, theirs);
+  },
+  mergeOnApply: true });
 const refusingRealms = new Set<string>();
 const refusalSummary: { at: number, since: number } = { at: 0, since: 0 };
 
@@ -2445,6 +2581,8 @@ export = {
   freshness: slot.forward('freshness'),
   durationMs: slot.forward('durationMs'),
   trustAnchorsFor: slot.forward('trustAnchorsFor'),
+  verifyMetadataSignature: slot.forward('verifyMetadataSignature'),
+  realmAnchorValues: slot.forward('realmAnchorValues'),
   anchorProblems: slot.forward('anchorProblems'),
   mdqUrlFor: slot.forward('mdqUrlFor'),
   mdqImport: slot.forward('mdqImport'),

@@ -44,6 +44,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'signing_algorithm_allowlist',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -239,7 +240,8 @@ function childMain() {
     }),
     'D1. the default realm still publishes its EC signing keys',
     allJwks.status);
-    note(oneJwks.status === 200 && signing(oneJwks.json.keys).length > 0 &&
+    note(oneJwks.status === HttpStatus.OK && signing(oneJwks.json.keys)
+      .length > 0 &&
          signing(oneJwks.json.keys).every(function (k) {
            return k.kty === 'RSA';
          }),
@@ -358,7 +360,7 @@ function childMain() {
         return part.replace(/-----BEGIN CERTIFICATE-----/g, '')
           .replace(/\s+/g, '');
       }).filter(Boolean);
-    note(chainText.status === 200 &&
+    note(chainText.status === HttpStatus.OK &&
          JSON.stringify(served) === JSON.stringify(original.x5c),
          'E5. the address answers the same chain the x5c carried',
          chainText.status + ' ' + served.length);
@@ -506,12 +508,13 @@ function childMain() {
         return k.use !== 'enc' && (k.alg === 'ES256K' || k.crv === 'secp256k1');
       });
     };
-    note(k1Jwks.status === 200 && !hasK1(k1Jwks.json) && hasK1(devJwks.json),
+    note(k1Jwks.status === HttpStatus.OK && !hasK1(k1Jwks.json) && hasK1(devJwks
+      .json),
          'F8. over HTTP, a realm in product mode publishes no secp256k1 ' +
          'signing key and the default realm still does',
          k1Jwks.status + ' ' + hasK1(k1Jwks.json) + ' ' +
          hasK1(devJwks.json));
-    note(k1Disc.status === 200 &&
+    note(k1Disc.status === HttpStatus.OK &&
          ['id_token', 'userinfo', 'introspection', 'authorization']
            .every(function (what) {
              const list = k1Disc.json[what + '_signing_alg_values_supported'];
@@ -521,7 +524,7 @@ function childMain() {
          k1Disc.status + ' ' + JSON.stringify(
            (k1Disc.json || {}).id_token_signing_alg_values_supported));
     // ==== ES256K ACCEPTED IN PRODUCT ONLY WHERE A LIST NAMES IT (11.6.1) ===
-    note(k1Disc.status === 200 &&
+    note(k1Disc.status === HttpStatus.OK &&
          ['dpop', 'token_endpoint_auth', 'request_object']
            .every(function (what) {
              const list = k1Disc.json[what + '_signing_alg_values_supported'];
@@ -628,7 +631,7 @@ function childMain() {
       return one[0] + ': ' + JSON.stringify(reported[one[0]]) + ' vs ' +
         JSON.stringify((one[1] || {})[one[2]]);
     });
-    note(k1As.status === 200 && drift.length === 0 &&
+    note(k1As.status === HttpStatus.OK && drift.length === 0 &&
          (reported['Request object signature (RFC 9101)'] || [])
            .indexOf('ES256K') < 0,
          'F14. in product the crypto report lists what discovery publishes, ' +
@@ -658,7 +661,10 @@ function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', SAA_ROOT: ROOT, SAA_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

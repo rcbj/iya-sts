@@ -47,7 +47,9 @@ const path = require("path");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
+const ownPassword = require("./own_password");
 const wire = require("./krb5_wire.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -137,7 +139,7 @@ async function call(method, url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -240,10 +242,17 @@ async function test() {
              "password!");
   await ok(realmApi + "/users/create",
            { username: USER, invent: false, credential: "password",
-             password: PASSWORD,
+             password: ownPassword.temporaryFor(PASSWORD),
              attributes: { cn: "pac " + USER, givenName: "pac", sn: USER,
                            displayName: "pac " + USER, mail: MAIL } },
            "created " + USER + " in " + RID);
+  // Temporary, then the person's own (#2160, `own_password.js`): the KDC
+  // refuses a password that has to be changed first (STS-KRB-0257).
+  await ownPassword.ownPassword(base + "/realm/" + RID, USER, PASSWORD,
+    function (one, value) {
+      return call("POST", realmApi + "/users/set-password",
+                  { user: one, password: value });
+    });
   // A multi-valued `ou` and a `title` on the entry, for the ticked
   // catalogue (#498).
   await ok(realmApi + "/users/set-attribute",
@@ -283,7 +292,7 @@ async function test() {
   check("GET /admin-api/kerberos/claims answers the set with a claim id " +
         "per row, ad://ext/<name>:<16 hex>, and says the realm has it on",
         function () {
-    assert.strictEqual(view.status, 200, view.text.slice(0, 300));
+    assert.strictEqual(view.status, HttpStatus.OK, view.text.slice(0, 300));
     assert.strictEqual(view.json.enabled, true);
     view.json.sets[0].claims.forEach(function (row) {
       ids[row.name] = row.claimId;

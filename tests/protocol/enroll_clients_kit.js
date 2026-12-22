@@ -40,6 +40,8 @@ const nodeCrypto = require("crypto");
 const os = require("os");
 const path = require("path");
 const facts = require("./service_facts.js");
+const ownPassword = require("./own_password.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -47,7 +49,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -120,7 +122,7 @@ async function post(url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await post(url, body);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + JSON.stringify((r.body && (r.body.errors || r.body.why)) || r.body)
       .slice(0, 500));
@@ -155,10 +157,18 @@ async function makeRealm(realm, name) {
 async function makePerson(realm, who, mail) {
   log.debug("Entering makePerson(). who=" + who);
   const password = "Kit-" + nodeCrypto.randomBytes(18).toString("base64url");
+  // A typed password is temporary in product since #2160, so a temporary
+  // one is set and the person chooses this one (`own_password.js`).
   await ok(realmApi(realm) + "/users/create",
-    { username: who, invent: false, credential: "password", password: password,
+    { username: who, invent: false, credential: "password",
+      password: ownPassword.temporaryFor(password),
       attributes: { cn: who, givenName: who, sn: who, mail: mail } },
     "created " + who);
+  await ownPassword.ownPassword(realmApi(realm).replace(/\/admin-api$/, ""),
+    who, password, function (one, value) {
+      return post(realmApi(realm) + "/users/set-password",
+                  { user: one, password: value });
+    });
   log.debug("Leaving makePerson().");
   return password;
 }
@@ -183,7 +193,7 @@ async function isProduct(realm) {
 async function trustBundle(dir) {
   log.debug("Entering trustBundle().");
   const r = await fetch(base + "/pki/ca/service/root.cer");
-  assert.strictEqual(r.status, 200, "the service Root is published");
+  assert.strictEqual(r.status, HttpStatus.OK, "the service Root is published");
   const root = new nodeCrypto.X509Certificate(
     Buffer.from(await r.arrayBuffer()));
   let extra = "";
@@ -366,7 +376,8 @@ function chainsTo(chain, root) {
 async function realmIntermediate(realm) {
   log.debug("Entering realmIntermediate().");
   const r = await fetch(base + "/pki/ca/" + realm + "/intermediate.cer");
-  assert.strictEqual(r.status, 200, "the realm Intermediate is published");
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "the realm Intermediate is published");
   const x = new nodeCrypto.X509Certificate(Buffer.from(await r.arrayBuffer()));
   log.debug("Leaving realmIntermediate().");
   return x;
@@ -376,7 +387,8 @@ async function crlSerials(realm, ca) {
   log.debug("Entering crlSerials(). ca=" + ca);
   const r = await fetch(base + "/pki/crl/" + realm + "/" + ca + ".crl");
   const bytes = Buffer.from(await r.arrayBuffer());
-  assert.strictEqual(r.status, 200, "the " + ca + " CRL is published");
+  assert.strictEqual(r.status, HttpStatus.OK, "the " + ca +
+                     " CRL is published");
   const crl = new pkijs.CertificateRevocationList({ schema: asn1js.fromBER(
     bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
     .result });
@@ -407,7 +419,7 @@ async function opensslRequest(dir, name, spec) {
     lines.push("challengePassword=" + spec.challenge);
   }
   fs.writeFileSync(conf, lines.join("\n") + "\n");
-  const args = ["req", "-new", "-newkey", spec.newkey || "rsa:2048", "-nodes",
+  const args = ["req", "-new", "-newkey", spec.newkey || "rsa:3072", "-nodes",
                 "-keyout", keyFile, "-out", csrFile, "-config", conf];
   if (spec.sans) {
     args.push("-addext", "subjectAltName=" + spec.sans);

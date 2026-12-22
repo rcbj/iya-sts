@@ -11,7 +11,11 @@
 // .ts`); the people the policy's advice named — holding its approver role,
 // in its approver group, or owning the application — approve or deny it
 // here, beside the other approvals a person makes in the portal (a CIBA
-// sign-in, a GNAP grant, on `/portal/ciba`). A page of its own rather than
+// sign-in, a GNAP grant, on `/portal/ciba`). The same page revokes an
+// approval that person gave (#1203), through the same `decide()` door,
+// which on this door refuses a revocation of anybody else's approval
+// (`STS-AUTHZEN-0141`) and asks the policy `revoke-access-request`.
+// A page of its own rather than
 // a section of that one: those are requests about the PERSON, answered as
 // their resource owner; this is a request about somebody else, answered as
 // its approver, and the two must never be mistaken for each other.
@@ -31,7 +35,6 @@
 
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
-import validation = require('../common/validation');
 import ModelZod = require('../common/model_zod');
 
 type Json = any;
@@ -40,9 +43,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 interface PortalAccessRequestsDeps {
   log: { debug(message: string): void };
@@ -87,10 +87,11 @@ class PortalAccessRequests {
   }
 
   /**
-   * The page's view: the requests waiting for this person.
+   * The page's view: the requests waiting for this person, and the live
+   * approvals they gave.
    *
    * @param username - the signed-in person
-   * @returns `{ enabled, rows }`
+   * @returns `{ enabled, rows, granted }`
    */
   view(username: string): Json {
     const { log } = this.deps;
@@ -98,13 +99,15 @@ class PortalAccessRequests {
     const requests = this.deps.accessRequests();
     // THE PERSON IS THE TOKEN'S, and nothing else names them.
     const out = { enabled: requests.enabled(),
-                  rows: requests.awaiting(String(username)) };
-    log.debug("Leaving PortalAccessRequests.view(). " + out.rows.length);
+                  rows: requests.awaiting(String(username)),
+                  granted: requests.grantedBy(String(username)) };
+    log.debug("Leaving PortalAccessRequests.view(). " + out.rows.length +
+              " waiting, " + out.granted.length + " granted.");
     return out;
   }
 
   /**
-   * Approves or denies one request, as the signed-in person.
+   * Approves, denies or revokes one request, as the signed-in person.
    *
    * @param ctx - the account API's helpers
    * @param res - the response
@@ -112,15 +115,23 @@ class PortalAccessRequests {
    * @param body - the checked body
    * @returns nothing
    */
-  decide(ctx: AccountContext, res: AccountAnswering<'decideAccessRequest'>,
-         caller: AccountCaller,
-         body: Json): unknown {
+  async decide(ctx: AccountContext,
+               res: AccountAnswering<'decideAccessRequest'>,
+               caller: AccountCaller, body: Json): Promise<unknown> {
     const { log } = this.deps;
     log.debug("Entering PortalAccessRequests.decide().");
     const who = caller.username;
-    const result = this.deps.accessRequests().decide(
+    // Through the task's one decision claim (#1590).
+    const result = await this.deps.accessRequests().decideOnce(
       String(body.request), String(body.action),
       { username: who, door: 'portal' });
+    if (ctx.errorCodes.codeOf(result) === 'STS-AUTHZEN-0161') {
+      // NOTHING WAS DECIDED and the person may try again: unavailable, as
+      // `/admin-api` and a PEP's cancellation answer it (#1590).
+      log.debug("Leaving PortalAccessRequests.decide(). No claim store.");
+      return ctx.refuse(res, 503, 'STS-AUTHZEN-0161',
+        result.errors[0], {});
+    }
     if (!result || !result.ok) {
       log.debug("Leaving PortalAccessRequests.decide(). Refused.");
       return ctx.refuse(res, 400,
@@ -129,12 +140,17 @@ class PortalAccessRequests {
         'That access request cannot be decided.',
         { view: this.view(who) });
     }
+    const revoked = String(body.action) === 'revoke';
+    const words = ctx.translatorFor(who);
+    // Revoke leaves the task `approved`. `done` has no revoked arm.
+    const message = revoked
+      ? words.text('portalAccessRequests.revoked')
+      : words.text('portalAccessRequests.done',
+                   { status: result.task.status });
     log.debug("Leaving PortalAccessRequests.decide(). " +
               result.task.status);
     return ctx.json(res, 200, { ok: true,
-      go: ctx.PORTAL + '/access-requests',
-      message: ctx.translatorFor(who).text(
-        'portalAccessRequests.done', { status: result.task.status }) });
+      go: ctx.PORTAL + '/access-requests', message: message });
   }
 
   /**

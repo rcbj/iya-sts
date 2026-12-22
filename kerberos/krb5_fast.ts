@@ -101,8 +101,7 @@ import mode = require('../common/mode');
 import errorCodes = require('../common/error_codes');
 import credentials = require('../common/credentials');
 import claims = require('../cluster/cluster_claims');
-import kcrypto = require('./krb5_crypto');
-import prim = require('./krb5_primitives');
+import kbytes = require('./krb5_bytes');
 import asn1 = require('./krb5_asn1');
 import msgs = require('./krb5_messages');
 import principals = require('./krb5_principals');
@@ -145,8 +144,7 @@ interface Krb5FastDeps {
   errorCodes: typeof errorCodes;
   credentials: Json;
   claims: Json;
-  kcrypto: Json;
-  prim: Json;
+  kbytes: Json;
   asn1: Json;
   msgs: Json;
   principals: Json;
@@ -160,7 +158,8 @@ const COOKIE_MAGIC = 'STS1';
 
 // How long a cookie, and so a PA-OTP-CHALLENGE's nonce, may be answered.
 // MIT's KDC allows ten minutes; so does this one.
-const COOKIE_LIFETIME_MS = 10 * 60 * 1000;
+import KerberosProperties = require('./properties');
+const COOKIE_LIFETIME_MS = KerberosProperties.COOKIE_LIFETIME_MS;
 
 // The indicator an OTP pre-authentication puts in a ticket. RFC 8129 section
 // 3 allows a site-defined string without a colon; `otp` is what MIT's KDC
@@ -230,8 +229,7 @@ class Krb5Fast {
       errorCodes: errorCodes,
       credentials: credentials,
       claims: claims,
-      kcrypto: kcrypto,
-      prim: prim,
+      kbytes: kbytes,
       asn1: asn1,
       msgs: msgs,
       principals: principals,
@@ -390,7 +388,7 @@ class Krb5Fast {
    *   `{ ok: false, code, errorCode, eText }`
    */
   async openAsRequest(request: Json, pa: Json): Promise<Json> {
-    const { log, codec, msgs, kcrypto, principals } = this.deps;
+    const { log, codec } = this.deps;
     log.debug('Entering Krb5Fast.openAsRequest().');
     let armored;
     try {
@@ -433,7 +431,7 @@ class Krb5Fast {
   // gained FAST (#204), where a client MAY send the same explicit armor.
   // -------------------------------------------------------------------------
   private async armorFromApReq(armorValue: Uint8Array): Promise<Json> {
-    const { log, msgs, kcrypto, principals } = this.deps;
+    const { log, msgs, cryptoLib, principals } = this.deps;
     log.debug('Entering Krb5Fast.armorFromApReq().');
     let apReq;
     try {
@@ -495,8 +493,9 @@ class Krb5Fast {
       const key = keptKey || await principals.longTermKey(krbtgt,
                                                apReq.ticket.encPart.etype);
       ticketPart = msgs.readEncTicketPart(
-        await kcrypto.etypeById(apReq.ticket.encPart.etype).decrypt(
-          key, kcrypto.KEY_USAGE.KDC_REP_TICKET, apReq.ticket.encPart.cipher));
+        await cryptoLib.krb5Decrypt(apReq.ticket.encPart.etype, key,
+          cryptoLib.KRB5_KEY_USAGE.KDC_REP_TICKET,
+          apReq.ticket.encPart.cipher));
     } catch (e) {
       log.debug('Caught in Krb5Fast.armorFromApReq(): ' +
                 ((e && e.message) || e));
@@ -520,8 +519,8 @@ class Krb5Fast {
     let authenticator;
     try {
       authenticator = msgs.readAuthenticator(
-        await kcrypto.etypeById(apReq.authenticator.etype).decrypt(
-          ticketPart.key.key, kcrypto.KEY_USAGE.AP_REQ_AUTH,
+        await cryptoLib.krb5Decrypt(apReq.authenticator.etype,
+          ticketPart.key.key, cryptoLib.KRB5_KEY_USAGE.AP_REQ_AUTH,
           apReq.authenticator.cipher));
     } catch (e) {
       log.debug('Caught in Krb5Fast.armorFromApReq(): ' +
@@ -569,9 +568,9 @@ class Krb5Fast {
       return this.refuse(14, 'STS-KRB-0159', 'the FAST armor ' +
                          (withheldArmor === authenticator.subkey.etype ?
                            'subkey' : 'ticket\'s session key') + ' is ' +
-                         kcrypto.etypeName(withheldArmor) + ', which this ' +
-                         'KDC does not use in product mode (RFC 8429 ' +
-                         'deprecates it)');
+                         cryptoLib.krb5EtypeName(withheldArmor) +
+                         ', which this KDC does not use in product mode ' +
+                         '(RFC 8429 deprecates it)');
     }
     let armorKey: Key;
     try {
@@ -585,7 +584,8 @@ class Krb5Fast {
                 ((e && e.message) || e));
       log.debug('Leaving Krb5Fast.armorFromApReq(). No armor key.');
       return this.refuse(24, 'STS-KRB-0138', 'no armor key can be made from ' +
-                         'a ' + kcrypto.etypeName(authenticator.subkey.etype) +
+                         'a ' +
+                         cryptoLib.krb5EtypeName(authenticator.subkey.etype) +
                          ' subkey');
     }
     log.debug('Leaving Krb5Fast.armorFromApReq().');
@@ -605,16 +605,16 @@ class Krb5Fast {
                             checksumBytes: Uint8Array, armorRealm: string,
                             armorClient: string, what: string):
       Promise<Json> {
-    const { log, codec, kcrypto } = this.deps;
+    const { log, codec, cryptoLib } = this.deps;
     log.debug('Entering Krb5Fast.openFastReq(). ' + what);
-    const armorProfile = kcrypto.etypeById(armorKey.etype);
+    const armorProfile = cryptoLib.krb5Etype(armorKey.etype);
     // THE req-checksum BINDS THE ARMOR TO THE OUTER REQUEST: over the outer
     // KDC-REQ-BODY's own bytes, under the armor key, at key usage 50, and of
     // the checksum type the armor key's enctype requires.
     let bound = false;
     try {
       bound = armored.reqChecksum.type === armorProfile.checksumType &&
-              await armorProfile.verifyChecksum(armorKey.key,
+              await cryptoLib.krb5VerifyChecksum(armorProfile.id, armorKey.key,
                 codec.KEY_USAGE.FAST_REQ_CHKSUM, checksumBytes,
                 armored.reqChecksum.checksum);
     } catch (e) {
@@ -634,12 +634,12 @@ class Krb5Fast {
       if (armored.encFastReq.etype !== armorKey.etype) {
         // error-code: none — caught below and refused under STS-KRB-0140
         throw new Error('the enc-fast-req is ' +
-                        kcrypto.etypeName(armored.encFastReq.etype) +
+                        cryptoLib.krb5EtypeName(armored.encFastReq.etype) +
                         ' and the armor key ' +
-                        kcrypto.etypeName(armorKey.etype));
+                        cryptoLib.krb5EtypeName(armorKey.etype));
       }
-      inner = codec.readFastReq(await armorProfile.decrypt(armorKey.key,
-        codec.KEY_USAGE.FAST_ENC, armored.encFastReq.cipher));
+      inner = codec.readFastReq(await cryptoLib.krb5Decrypt(armorProfile.id,
+        armorKey.key, codec.KEY_USAGE.FAST_ENC, armored.encFastReq.cipher));
     } catch (e) {
       log.debug('Caught in Krb5Fast.openFastReq(): ' +
                 ((e && e.message) || e));
@@ -682,7 +682,7 @@ class Krb5Fast {
     };
     log.info('krb5-fast: ' + what + ' armored by a TGT for ' +
              fast.armorClient +
-             ' (' + kcrypto.etypeName(armorKey.etype) + ' armor key)');
+             ' (' + cryptoLib.krb5EtypeName(armorKey.etype) + ' armor key)');
     log.debug('Leaving Krb5Fast.openFastReq(). Opened.');
     return { ok: true, fast: fast, padata: inner.padata,
              reqBody: inner.reqBody };
@@ -721,7 +721,7 @@ class Krb5Fast {
    * @returns a promise of the inner request, or a refusal
    */
   async openTgsRequest(pa: Json, ctx: Json): Promise<Json> {
-    const { log, codec, kcrypto, principals } = this.deps;
+    const { log, codec, cryptoLib, principals } = this.deps;
     log.debug('Entering Krb5Fast.openTgsRequest().');
     let armored;
     try {
@@ -767,7 +767,7 @@ class Krb5Fast {
       if (withheld !== null) {
         log.debug('Leaving Krb5Fast.openTgsRequest(). Withheld enctype.');
         return this.refuse(14, 'STS-KRB-0159', 'the implicit FAST armor ' +
-                           'would be ' + kcrypto.etypeName(withheld) +
+                           'would be ' + cryptoLib.krb5EtypeName(withheld) +
                            ', which this KDC does not use in product mode ' +
                            '(RFC 8429 deprecates it)');
       }
@@ -781,7 +781,8 @@ class Krb5Fast {
                   ((e && e.message) || e));
         log.debug('Leaving Krb5Fast.openTgsRequest(). No armor key.');
         return this.refuse(24, 'STS-KRB-0165', 'no armor key can be made ' +
-                           'from a ' + kcrypto.etypeName(ctx.subkey.etype) +
+                           'from a ' +
+                           cryptoLib.krb5EtypeName(ctx.subkey.etype) +
                            ' subkey');
       }
     }
@@ -807,7 +808,7 @@ class Krb5Fast {
    */
   async wrapError(errorBytes: Uint8Array, fast: FastState):
       Promise<Uint8Array> {
-    const { log, msgs, asn1, codec, kcrypto } = this.deps;
+    const { log, msgs, asn1, codec, cryptoLib } = this.deps;
     log.debug('Entering Krb5Fast.wrapError().');
     const e = msgs.readKrbError(errorBytes);
     const fields = {
@@ -821,7 +822,7 @@ class Krb5Fast {
         .concat(e.eDataPaData || []),
       nonce: fast.nonce
     });
-    const cipher = await kcrypto.etypeById(fast.armorKey.etype).encrypt(
+    const cipher = await cryptoLib.krb5Encrypt(fast.armorKey.etype,
       fast.armorKey.key, codec.KEY_USAGE.FAST_REP, response);
     // The outer error names the anonymous principal under hide-client-names
     // (hidesClientNames()); a KRB-ERROR's cname and crealm are OPTIONAL, so
@@ -910,7 +911,7 @@ class Krb5Fast {
   private async sealCookie(client: Json, fast: FastState,
                            nonce: Uint8Array | null): Promise<Uint8Array |
                                                               null> {
-    const { log, kcrypto, msgs, codec } = this.deps;
+    const { log, cryptoLib, msgs, codec } = this.deps;
     log.debug('Entering Krb5Fast.sealCookie().');
     const key = await this.tgsKey(fast.realm);
     if (!key) {
@@ -923,8 +924,8 @@ class Krb5Fast {
       t: Date.now(),
       n: nonce ? Buffer.from(nonce).toString('hex') : ''
     }), 'utf8');
-    const cipher = await kcrypto.etypeById(key.etype).encrypt(
-      key.key, codec.KEY_USAGE.FX_COOKIE, body);
+    const cipher = await cryptoLib.krb5Encrypt(key.etype, key.key,
+      codec.KEY_USAGE.FX_COOKIE, body);
     log.debug('Leaving Krb5Fast.sealCookie().');
     // The krbtgt kvno rides in the EncryptedData (#169), so the cookie can
     // be opened after a rotation under the version it was sealed with.
@@ -939,7 +940,7 @@ class Krb5Fast {
   // The cookie a request echoed, opened and checked, or null: not ours, not
   // intact, expired, or for somebody else.
   private async openCookie(client: Json, fast: FastState): Promise<Json> {
-    const { log, kcrypto, msgs, asn1, codec } = this.deps;
+    const { log, cryptoLib, msgs, asn1, codec } = this.deps;
     log.debug('Entering Krb5Fast.openCookie().');
     const pa = fast.cookie;
     const bytes = pa ? Buffer.from(pa.value) : Buffer.alloc(0);
@@ -957,8 +958,8 @@ class Krb5Fast {
         log.debug('Leaving Krb5Fast.openCookie(). No krbtgt key for it.');
         return null;
       }
-      body = JSON.parse(Buffer.from(await kcrypto.etypeById(sealed.etype)
-        .decrypt(key.key, codec.KEY_USAGE.FX_COOKIE, sealed.cipher))
+      body = JSON.parse(Buffer.from(await cryptoLib.krb5Decrypt(sealed.etype,
+        key.key, codec.KEY_USAGE.FX_COOKIE, sealed.cipher))
         .toString('utf8'));
     } catch (e) {
       log.debug('Caught in Krb5Fast.openCookie(): ' + ((e && e.message) || e));
@@ -993,7 +994,7 @@ class Krb5Fast {
    */
   async checkEncryptedChallenge(client: Json, etype: number, pa: Json,
                                 fast: FastState): Promise<Json> {
-    const { log, msgs, asn1, kcrypto, principals, codec, claims } = this.deps;
+    const { log, msgs, asn1, cryptoLib, principals, codec, claims } = this.deps;
     log.debug('Entering Krb5Fast.checkEncryptedChallenge().');
     let encrypted;
     try {
@@ -1025,9 +1026,8 @@ class Krb5Fast {
           continue;
         }
         opened = msgs.readPaEncTsEnc(
-          await kcrypto.etypeById(challengeKey.etype).decrypt(
-            challengeKey.key, codec.KEY_USAGE.ENC_CHALLENGE_CLIENT,
-            encrypted.cipher));
+          await cryptoLib.krb5Decrypt(challengeKey.etype, challengeKey.key,
+            codec.KEY_USAGE.ENC_CHALLENGE_CLIENT, encrypted.cipher));
         longTerm = key;
         break;
       } catch (e) {
@@ -1074,14 +1074,14 @@ class Krb5Fast {
     const stime = this.now();
     const answer = msgs.encEncryptedData({
       etype: kdcKey.etype,
-      cipher: await kcrypto.etypeById(kdcKey.etype).encrypt(kdcKey.key,
+      cipher: await cryptoLib.krb5Encrypt(kdcKey.etype, kdcKey.key,
         codec.KEY_USAGE.ENC_CHALLENGE_KDC,
         msgs.encPaEncTsEnc(stime, (stime.getMilliseconds() * 1000) %
                                   1000000))
     });
     log.info('krb5-fast: the encrypted challenge verified for ' +
-             client.name.join('/') + ' (' + kcrypto.etypeName(longTerm.etype) +
-             ' long-term key)');
+             client.name.join('/') + ' (' +
+             cryptoLib.krb5EtypeName(longTerm.etype) + ' long-term key)');
     log.debug('Leaving Krb5Fast.checkEncryptedChallenge(). Verified.');
     return { ok: true, etype: longTerm.etype,
              kdcPadata: [{ type: codec.PA.ENCRYPTED_CHALLENGE,
@@ -1094,6 +1094,25 @@ class Krb5Fast {
   // refusal. The order is the one the header argues: the nonce, the PIN (the
   // password), then the code.
   // -------------------------------------------------------------------------
+  // The shape of a one-time code, read before the PIN (#2488): six to ten
+  // digits once spaces and hyphens are taken out, or a YubiKey OTP (32 to
+  // 48 modhex characters, an even count). The verifiers judge the value
+  // itself. Hot path for a guesser; no Entering/Leaving pair.
+  /**
+   * Says whether a value has the shape of a one-time code.
+   *
+   * @param value - the otp-value as decoded
+   * @returns true when it could be a code
+   */
+  static codeShaped(value: unknown): boolean {
+    const s = String(value == null ? '' : value).replace(/[\s-]+/g, '');
+    if (/^[0-9]{6,10}$/.test(s)) {
+      return true;
+    }
+    return s.length >= 32 && s.length <= 48 && s.length % 2 === 0 &&
+           /^[cbdefghijklnrtuv]+$/i.test(s);
+  }
+
   /**
    * Checks an OTP request: the nonce, then the PIN (the person's password, by
    * the Kerberos key it derives), then the authenticator app code, spent once
@@ -1107,7 +1126,8 @@ class Krb5Fast {
    */
   async checkOtpRequest(client: Json, etype: number, pa: Json,
                         fast: FastState): Promise<Json> {
-    const { log, codec, kcrypto, prim, principals, credentials } = this.deps;
+    const { log, codec, cryptoLib, kbytes, principals,
+            credentials } = this.deps;
     log.debug('Entering Krb5Fast.checkOtpRequest().');
     let req;
     try {
@@ -1125,14 +1145,13 @@ class Krb5Fast {
       // KDC_ERR_ETYPE_NOSUPP. The Client Key IS the armor key here.
       return this.refuse(14, 'STS-KRB-0146', 'the PA-OTP-REQUEST encData ' +
                          'must be under the armor key (' +
-                         kcrypto.etypeName(fast.armorKey.etype) + ')');
+                         cryptoLib.krb5EtypeName(fast.armorKey.etype) + ')');
     }
     let encData;
     try {
       encData = codec.readOtpEncData(
-        await kcrypto.etypeById(fast.armorKey.etype).decrypt(
-          fast.armorKey.key, codec.KEY_USAGE.OTP_REQUEST,
-          req.encData.cipher));
+        await cryptoLib.krb5Decrypt(fast.armorKey.etype, fast.armorKey.key,
+          codec.KEY_USAGE.OTP_REQUEST, req.encData.cipher));
     } catch (e) {
       log.debug('Caught in Krb5Fast.checkOtpRequest(): ' +
                 ((e && e.message) || e));
@@ -1173,14 +1192,46 @@ class Krb5Fast {
       return this.refuse(97, 'STS-KRB-0147', 'this KDC requires the ' +
                          'password as the otp-pin (separate-pin-required)');
     }
+    // CHEAP REFUSALS BEFORE THE PIN (#2488). Deriving the PIN costs a full
+    // PBKDF2 at `krb5.s2kIterations` (600,000 in product), so a request
+    // that cannot succeed is refused before it is spent: a principal that
+    // holds no one-time code (the KDC offers OTP only to one that does, so
+    // the answer is already public), and a value that cannot be a code (six
+    // to ten digits, spaces and hyphens allowed, or a YubiKey OTP's 32 to 48
+    // modhex characters; RFC 6560's format). Neither depends on the
+    // password, so no timing tells a guesser anything about it. The CODE
+    // itself is still checked last: checking it spends the step. Both
+    // count as a failure at the `krb5-preauth` limit (code 24).
+    const otpName = client.name.length === 1 ? String(client.name[0]) : '';
+    let holdsCode = false;
+    try {
+      holdsCode = !!otpName &&
+                  typeof credentials.secondFactorDemand === 'function' &&
+                  !!(credentials.secondFactorDemand(otpName) || {}).totp;
+    } catch (e) {
+      log.debug('Caught in Krb5Fast.checkOtpRequest(): ' +
+                ((e && e.message) || e));
+      holdsCode = false;
+    }
+    if (!holdsCode) {
+      log.debug('Leaving Krb5Fast.checkOtpRequest(). No code held.');
+      return this.refuse(24, 'STS-KRB-0149', 'PREAUTH_FAILED');
+    }
+    if (!Krb5Fast.codeShaped(req.value)) {
+      log.debug('Leaving Krb5Fast.checkOtpRequest(). Not a code.');
+      return this.refuse(24, 'STS-KRB-0267', 'PREAUTH_FAILED');
+    }
     // THE PIN IS THE PASSWORD, checked as the KEY it derives: string-to-key
-    // with this principal's own salt, against the key the KDC holds. An app
-    // password derives no Kerberos key, so it fails here like any other.
+    // with this principal's own salt AND THE ITERATION COUNT THE HELD KEY WAS
+    // MADE WITH (`krb5.s2kIterations`, `keyS2kparams()`), against the key the
+    // KDC holds. At the default count a person whose keys were made at a
+    // raised one would be refused with the right password. An app password
+    // derives no Kerberos key, so it fails here like any other.
     let pinOk = false;
     try {
       const held = await principals.longTermKey(client, etype);
-      const derived = await kcrypto.etypeById(etype).stringToKey(
-        req.pin, prim.utf8(client.salt || ''), null);
+      const derived = await cryptoLib.krb5StringToKey(etype, req.pin,
+        kbytes.utf8(client.salt || ''), principals.keyS2kparams(client, etype));
       pinOk = held.length === derived.length &&
               cryptoLib.bytesEqualConstantTime(held, derived);
     } catch (e) {
@@ -1193,8 +1244,10 @@ class Krb5Fast {
       return this.refuse(24, 'STS-KRB-0148', 'PREAUTH_FAILED');
     }
     // THE CODE, through the sign-in screen's own verifier and its once-only
-    // step (`verifyTotpAsync()`, the cluster counter `authn.totp-step`).
-    const name = client.name.length === 1 ? String(client.name[0]) : '';
+    // step (`verifyTotpAsync()`, the cluster counter `authn.totp-step`) —
+    // or, since #1955 P4, an HOTP token's code and its counter
+    // (`authn.hotp-counter`), which the same door takes by kind.
+    const name = otpName;
     let verdict: Json;
     try {
       verdict = name ? await credentials.verifyTotpAsync(name, req.value)
@@ -1244,17 +1297,17 @@ class Krb5Fast {
    *   the key its enc-part is sealed under
    */
   async finishAsReply(opts: Json): Promise<Json> {
-    const { log, msgs, kcrypto, codec } = this.deps;
+    const { log, msgs, cryptoLib, codec } = this.deps;
     log.debug('Entering Krb5Fast.finishAsReply().');
     const fast: FastState = opts.fast;
     const replyKey: Key = opts.replyKey;
     const strengthen: Key = {
       etype: replyKey.etype,
-      key: kcrypto.randomBytes(kcrypto.etypeById(replyKey.etype).keyBytes)
+      key: cryptoLib.krb5RandomKey(replyKey.etype)
     };
     const finalKey = this.cf2(strengthen, replyKey, 'strengthenkey',
                               'replykey');
-    const armorProfile = kcrypto.etypeById(fast.armorKey.etype);
+    const armorProfile = cryptoLib.krb5Etype(fast.armorKey.etype);
     const at = this.now();
     const finished = {
       timestamp: at,
@@ -1263,8 +1316,9 @@ class Krb5Fast {
       cname: opts.cname,
       ticketChecksum: {
         type: armorProfile.checksumType,
-        checksum: await armorProfile.checksum(fast.armorKey.key,
-          codec.KEY_USAGE.FAST_FINISHED, msgs.encTicket(opts.ticket))
+        checksum: await cryptoLib.krb5Checksum(armorProfile.id,
+          fast.armorKey.key, codec.KEY_USAGE.FAST_FINISHED,
+          msgs.encTicket(opts.ticket))
       }
     };
     const response = codec.encFastResponse({
@@ -1273,8 +1327,8 @@ class Krb5Fast {
       finished: finished,
       nonce: fast.nonce
     });
-    const cipher = await armorProfile.encrypt(fast.armorKey.key,
-      codec.KEY_USAGE.FAST_REP, response);
+    const cipher = await cryptoLib.krb5Encrypt(armorProfile.id,
+      fast.armorKey.key, codec.KEY_USAGE.FAST_REP, response);
     log.debug('Leaving Krb5Fast.finishAsReply().');
     return {
       padata: [{ type: codec.PA.FX_FAST,
@@ -1311,7 +1365,7 @@ class Krb5Fast {
    * @returns a promise of the AD entries, or [] for no indicators
    */
   async indicatorAuthData(opts: Json): Promise<Json[]> {
-    const { log, msgs, kcrypto, codec } = this.deps;
+    const { log, msgs, cryptoLib, codec } = this.deps;
     log.debug('Entering Krb5Fast.indicatorAuthData().');
     const indicators: string[] = (opts.indicators || []).filter(Boolean);
     if (!indicators.length) {
@@ -1321,21 +1375,22 @@ class Krb5Fast {
     const elements = [{ type: codec.AD.AUTHENTICATION_INDICATOR,
                         data: codec.encIndicators(indicators) }];
     const elementsBytes = msgs.encAuthorizationData(elements);
-    const kdcProfile = kcrypto.etypeById(opts.kdcKey.etype);
-    const svcProfile = kcrypto.etypeById(opts.serviceKey.etype);
+    const kdcProfile = cryptoLib.krb5Etype(opts.kdcKey.etype);
+    const svcProfile = cryptoLib.krb5Etype(opts.serviceKey.etype);
     const cammac = codec.encCammac({
       elementsBytes: elementsBytes,
       kdcVerifier: {
         enctype: opts.kdcKey.etype,
         mac: { type: kdcProfile.checksumType,
-               checksum: await kdcProfile.checksum(opts.kdcKey.key,
-                 codec.KEY_USAGE.CAMMAC, opts.encodeTicketPart(elements)) }
+               checksum: await cryptoLib.krb5Checksum(kdcProfile.id,
+                 opts.kdcKey.key, codec.KEY_USAGE.CAMMAC,
+                 opts.encodeTicketPart(elements)) }
       },
       svcVerifier: {
         enctype: opts.serviceKey.etype,
         mac: { type: svcProfile.checksumType,
-               checksum: await svcProfile.checksum(opts.serviceKey.key,
-                 codec.KEY_USAGE.CAMMAC, elementsBytes) }
+               checksum: await cryptoLib.krb5Checksum(svcProfile.id,
+                 opts.serviceKey.key, codec.KEY_USAGE.CAMMAC, elementsBytes) }
       }
     });
     log.debug('Leaving Krb5Fast.indicatorAuthData(). ' +
@@ -1363,7 +1418,7 @@ class Krb5Fast {
    */
   async ticketIndicators(authorizationData: Json[], ticketKey: Key):
       Promise<Json> {
-    const { log, msgs, asn1, kcrypto, codec } = this.deps;
+    const { log, msgs, asn1, cryptoLib, codec } = this.deps;
     log.debug('Entering Krb5Fast.ticketIndicators().');
     const found: string[] = [];
     let problem: string | null = null;
@@ -1390,12 +1445,13 @@ class Krb5Fast {
       let verified = false;
       try {
         parsed = codec.readCammac(bytes);
-        const profile = kcrypto.etypeById(ticketKey.etype);
+        const profile = cryptoLib.krb5Etype(ticketKey.etype);
         verified = !!parsed.svcVerifier &&
           parsed.svcVerifier.mac.type === profile.checksumType &&
-          await profile.verifyChecksum(ticketKey.key, codec.KEY_USAGE.CAMMAC,
-                                       parsed.elementsBytes,
-                                       parsed.svcVerifier.mac.checksum);
+          await cryptoLib.krb5VerifyChecksum(profile.id, ticketKey.key,
+                                             codec.KEY_USAGE.CAMMAC,
+                                             parsed.elementsBytes,
+                                             parsed.svcVerifier.mac.checksum);
       } catch (e) {
         log.debug('Caught in Krb5Fast.ticketIndicators(): ' +
                   ((e && e.message) || e));

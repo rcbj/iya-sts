@@ -575,6 +575,47 @@ model TlsCertificateChangedEvent {
 }
 
 @event(#{
+  uri: "urn:iya:sts:secevent:event-type:pep-policies-changed",
+  family: "sts",
+  name: "PEP Policies Changed",
+  subject: "required",
+  what: "NON-SPEC, this service's own (#2028, part of #1206). What a remote PEP embedded in the application named by the subject pulls has changed: the policies of its bound-application scope, the realm's AuthZEN attribute catalogue, or both. It carries NO policy: the PEP pulls again with its own credential, and a PEP in central mode clears any Permits it cached. Sent to the streams the application owns, one SET per PEP bound to it, while the application's ssfAllowedEvents allows it. A hint only: a PEP that misses it converges on its fallback poll.",
+  cite: "this service's own (#1206, #2028)"
+})
+model PepPoliciesChangedEvent {
+  @eventMember(#{ what: "The remote PEP the change is for: the username of its service account. A PEP ignores an event naming another PEP." })
+  pep: string;
+
+  @eventMember(#{ what: "What moved: \"policies\" (its bound-application scope's token) and/or \"catalogue\" (the AuthZEN attribute catalogue's token)." })
+  changed: string[];
+
+  @eventMember(#{ what: "The new token of what moved: the scope's, or the catalogue's when only the catalogue moved. Never trusted in place of a pull." })
+  sync_token: string;
+}
+
+@event(#{
+  uri: "urn:iya:sts:secevent:event-type:access-request-finished",
+  family: "sts",
+  name: "Access Request Finished",
+  subject: "required",
+  what: "NON-SPEC, this service's own (#2022), pending the AuthZEN drafts: the CALLBACK companion permits deployment-level event subscriptions and leaves them to companion specifications, none of which exists. An AuthZEN access request the application named by the subject submitted finished: approved, denied, expired, cancelled or failed. It carries NO result and no approval: the PEP reads the task's status endpoint, with its own credential, before it enforces anything. Sent once per status across the cluster, to the streams the application owns, while authzen.accessRequestSignals is on and the application's ssfAllowedEvents allows it.",
+  cite: "this service's own (#2022)"
+})
+model AccessRequestFinishedEvent {
+  @eventMember(#{ what: "The access request's task id, as its Task Handle names it." })
+  task_id: string;
+
+  @eventMember(#{ what: "How it finished." })
+  status: "approved" | "denied" | "expired" | "cancelled" | "failed";
+
+  @eventMember(#{ what: "The task's status endpoint, which the PEP reads with its own credential for the result." })
+  status_endpoint: string;
+
+  @eventMember(#{ what: "When it finished, in seconds since the epoch." })
+  event_timestamp?: numeric;
+}
+
+@event(#{
   uri: "urn:iya:sts:secevent:event-type:announcement",
   family: "sts",
   name: "Announcement",

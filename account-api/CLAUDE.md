@@ -21,6 +21,7 @@ Two files:
 | File | What it is |
 |---|---|
 | `account_api.ts` | The gate, the route wrapper, the operation table gathered from `PROVIDERS`, the cell placement, and four operations of its own: the index, the document, `GET /account-api/me` and `GET /account-api/locale`. |
+| `account_transactions.ts` | Create, status and revoke on the transaction registry, and the two probes (#2447). |
 | `account_api_spec.ts` | The OpenAPI 3.1 document: a pure function over the table, on `mgmt-api/admin_api_spec.ts`'s rule. |
 
 The shapes the two halves agree on are `types/account-api.d.ts`
@@ -78,8 +79,32 @@ and DN only, and says `more` instead of paging. It is audited
 (`portal.delegation.search`) and has a rate limit of its own:
 `websecurity.attemptShared()`, thirty a person and 120 an address in each
 `security.rateLimitWindowS` window, across the cluster (`STS-PORTAL-0621`).
-This API has no limit of its own apart from that. The other limits are
-per door: the reset, the TOTP code, an app password. It answers nothing a
+The other limits are per door: the reset, the TOTP code, an app password.
+
+**EVERY WRITE COUNTS AGAINST ITS PERSON'S BUDGET (#2167, ASVS 5.0.0
+2.4.2).** `run()` counts each `person` operation that is not a `GET`, after
+the gate and the recent-sign-in step-up and before the request's shape is
+checked, in `websecurity.subjectActShared('account-write', …)`, keyed by
+the realm and the token's `sub` — never the address, so an office behind
+one NAT shares nothing — at `account.writesPerSubject` in
+`account.writeWindowS` (300 in 600 s in product, 0 = off, the development
+default, as the per-address ceiling is). Past it: 429, `Retry-After`,
+`STS-ACCOUNT-0024`, `{ ok: false, errors, messages }` with
+`refusals.limits.tooManyActs`, which the portal draws in its own language:
+`localeData()` ships the `refusals.limits.*` keys beside the portal's
+catalogs (not the whole namespace), and the runtime's generic refusal flash
+reads `messages` through `WebSaid`. Reads are not counted. A POST marked `readsOnly` is not counted
+either (#2447): `POST /account-api/transactions/status` is a read of the
+registry. Create, revoke and the two probes still count, and a create
+that fails the scope check has already been counted, because the budget
+is asked before the handler. Every write
+counts, refused or not, because what is bounded is work, not guesses. A
+door with its own tighter limit (the delegate search, the signing key)
+keeps it; this budget is beside it. **And a burst bound beside the
+window** (ASVS 2.4.2's human timing): `account.burstWritesPerSubject` (20
+in product, 0 in development) in `account.burstWindowS` (10 s), through
+`subjectActShared()`'s `burst`, the same refusal, asked only while the
+window budget is on. `tests/subject_act_budgets.js`. It answers nothing a
 person could not already name by typing a DN. `portal/CLAUDE.md` has the
 rest.
 
@@ -106,8 +131,16 @@ but not for this:
    wants one (`0011`); and `sender_constraints.js`'s rule that the portal's
    client, public, is DPoP-bound always, beside #34's two settings;
 6. a PERSON's token, never a client's own (`0012`); carrying `account:manage`
-   (`0013`); issued to a client that STILL declares it (`0014`, #110's rule
-   asked on every call);
+   — or, on a GET or HEAD only, `account:read` (#2168: what the portal signs
+   in with; it changes nothing, and `account:manage` still reaches every
+   operation, so an old token or client is answered as before) — (`0013`,
+   whose `insufficient_scope` challenge names what this method takes, which
+   is how the portal knows to ask a second authorization for
+   `account:manage`). The one POST that also accepts `account:read` is
+   create (`acceptsReadScope`, #2447): the handler then challenges the
+   target operation's own scope, which for an account operation is
+   `account:manage`. Issued to a client that STILL declares it (`0014`,
+   #110's rule asked on every call);
 7. the access policy, as the portal's pages asked it: `user-portal`, `read` for
    a GET and `manage-own` otherwise, the owner the subject (`0015`).
 
@@ -181,7 +214,8 @@ POST's answer by these members, and every provider keeps to them:
 | `go` | Another portal page, with the message. |
 | `errors` (with `ok: false`) | The page asked again, with the refusal. |
 | `stepUp` | A sign-in again with `prompt=login` and the `acr_values` or `maxAge` it names, back to the page (CIBA, GNAP, and the recent sign-in above). A GET's view may answer it too. |
-| `location` | Another site (a Claims Provider's sign-in). |
+| `location` | Another site (a Claims Provider's sign-in, a connected account's provider). |
+| `leaving` (with `location`) | The leaving notice's dialog instead of going (#2588, ASVS 5.0.0 3.7.3): set by a provider whose `location` is outside this service while `security.protocolLeavingNotice` holds — `RedirectNotice.enabled()` and `leaves()`, as GNAP's `/gnap-api` does. A new provider that answers an outside `location` sets it too. |
 | `files` | Each saved, `{ name, mime, base64 }`. |
 
 ## WHO CONTRIBUTES OPERATIONS
@@ -217,6 +251,42 @@ difference from the management API's explorer: every operation here acts on
 the signed-in person's own account, with their token, and a console token is
 not one.
 
+## TRANSACTION REPLAY PROTECTION (#2447)
+
+`account_transactions.ts` is the last provider. Create, status and revoke
+are the registry's doors. Besides the two probes, the sensitive account
+writes are marked since #2491 (`account.tsp`; `tests/transaction_protection.js`
+holds the list), and `redeemIfProtected` redeems for each. `GET /account-api` adds `transaction` on every
+row: `{ type }` when the map marks the operation, `null` otherwise, so an
+existing operation's row gains a member and nothing else.
+
+Every identifier is bound to the sign-on session of the token that
+created it. Create resolves that session from the token's `jti` and
+refuses when the lookup is empty (`STS-TXN-0004`). Redeem requires the
+presenting token's `jti` to resolve to the same session
+(`STS-TXN-0012`). A later token of that session matches. The access
+token itself is not stored.
+
+Every identifier is also bound to the one operation named at create.
+Redeem on any other operation is refused and leaves the identifier
+issued: `STS-TXN-0012` when the kind matches, `STS-TXN-0013` when it
+does not. The operation it was created for can still redeem it, once,
+on that session.
+
+`run()` calls `enforce()` after the body has been validated and before the
+handler. A schema refusal does not redeem the identifier. A missing header
+on a marked operation is `STS-TXN-0007` from the registry, not the
+undeclared-header refusal: the header is declared on those operations. On
+every other operation the header is still undeclared (`STS-ACCOUNT-0022`).
+
+The sentences are this module's `refuse()`, in English, with `error` on
+the body. They are not catalog keys. A refusal the registry already coded
+is passed through; the handler's own unexpected throw is `STS-TXN-0001`
+on create and `STS-TXN-0014` on status and revoke. The registry is
+required at the request. The module not loading refuses that operation,
+whether or not the map marks it, because the module is how the mark is
+known.
+
 ## TESTS
 
 `tests/protocol/portal_signin.js` signs in as the portal (PKCE, DPoP) and is a
@@ -234,3 +304,26 @@ token from the same sign-in (`owner:read`, `owner:write`; `portal/CLAUDE.md`,
 `mgmt-api/CLAUDE.md` *OWNERS*). This API's gate and `account:manage` are
 unchanged; the portal's sign-in names this API and `/admin-api` as its two
 resources, and the code is redeemed for this one.
+
+## A protected field is changed only by an administrator (#2971)
+
+Every operation runs under `writePrincipalFor()`'s principal: the signed-in
+person, holding ADMIN_WRITE only while the roster says so (never the open
+development console). A person's `uid`, `cn` and `sn` are protected
+(`ldap/CLAUDE.md`, *THE PROTECTED FIELDS*), so the profile form refuses a
+change to one before writing (`portal/portal_registration.ts`,
+`STS-SREG-0048`, 403), and the directory refuses any other door's. **So a
+person does not change their own name** (rcbj, 2026-12-19, on #2978): an
+administrator does, on the console or `/admin-api`, or a provisioning
+application holding ADMIN_WRITE over SCIM.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`AccountApiProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

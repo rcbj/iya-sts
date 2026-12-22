@@ -73,6 +73,12 @@ const ssf = require("./peer_ssf.js");
 const commands = require("./peer_commands.js");
 const bcl = require("./peer_bcl.js");
 const did = require("./peer_did.js");
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, FOUND: 302, SEE_OTHER: 303, BAD_REQUEST: 400,
+  NOT_FOUND: 404, BAD_GATEWAY: 502 };
 
 const log = util.logger("sts-test-peer");
 
@@ -157,7 +163,8 @@ function configureTenant(state, id, asked) {
   log.debug("Entering configureTenant(). " + id);
   if (!/^[A-Za-z0-9._-]{1,80}$/.test(id)) {
     log.debug("Leaving configureTenant(). Bad id.");
-    return { status: 400, body: { ok: false, error: "a tenant id is 1 to " +
+    return { status: HttpStatus.BAD_REQUEST, body: { ok: false, error:
+      "a tenant id is 1 to " +
       "80 of A-Z a-z 0-9 . _ -" } };
   }
   const body = asked || {};
@@ -171,7 +178,8 @@ function configureTenant(state, id, asked) {
   }
   if (!base || !/^https?:$/.test(base.protocol)) {
     log.debug("Leaving configureTenant(). No realm.");
-    return { status: 400, body: { ok: false, error: "realmBase must be the " +
+    return { status: HttpStatus.BAD_REQUEST, body: { ok: false, error:
+      "realmBase must be the " +
       "realm's absolute http(s) base URL" } };
   }
   const tenant = state.tenants.get(id) || makeTenant(state, id);
@@ -210,7 +218,7 @@ function configureTenant(state, id, asked) {
   tenant.metadataCache = {};
   log.info("peer: tenant " + id + " configured for " + tenant.realmBase);
   log.debug("Leaving configureTenant().");
-  return { status: 200, body: Object.assign({ ok: true },
+  return { status: HttpStatus.OK, body: Object.assign({ ok: true },
                                             viewOf(state, tenant)) };
 }
 
@@ -223,7 +231,7 @@ function received(tenant, query) {
     return row.seq > since && (!role || row.role === role);
   });
   log.debug("Leaving received(). " + events.length);
-  return { status: 200, body: { tenant: tenant.id, last: tenant.seq,
+  return { status: HttpStatus.OK, body: { tenant: tenant.id, last: tenant.seq,
                                 events: events } };
 }
 
@@ -236,12 +244,13 @@ async function route(state, request) {
   const p = request.path;
   if (p === "/health" && request.method === "GET") {
     log.debug("Leaving route(). Health.");
-    return { status: 200, body: { ok: true,
+    return { status: HttpStatus.OK, body: { ok: true,
                                   tenants: state.tenants.size } };
   }
   if (p === "/peer/info" && request.method === "GET") {
     log.debug("Leaving route(). Info.");
-    return { status: 200, body: { ok: true, plainBase: state.plainBase,
+    return { status: HttpStatus.OK, body: { ok: true, plainBase: state
+      .plainBase,
                                   secureBase: state.secureBase,
                                   caPem: state.ca.certPem,
                                   caFile: state.caFile, roles: ROLES } };
@@ -257,7 +266,8 @@ async function route(state, request) {
         log.debug("Caught in route(): " + ((e && e.message) || e));
         // Said to the job, which sent it.
         log.debug("Leaving route(). Bad JSON.");
-        return { status: 400, body: { ok: false, error: "the body is not " +
+        return { status: HttpStatus.BAD_REQUEST, body: { ok: false, error:
+          "the body is not " +
                                       "JSON: " + e.message } };
       }
       log.debug("Leaving route(). Configure.");
@@ -266,12 +276,13 @@ async function route(state, request) {
     const tenant = state.tenants.get(id);
     if (!tenant) {
       log.debug("Leaving route(). No tenant.");
-      return { status: 404, body: { ok: false, error: "no tenant " + id } };
+      return { status: HttpStatus.NOT_FOUND, body: { ok: false, error:
+        "no tenant " + id } };
     }
     if (request.method === "GET") {
       log.debug("Leaving route(). Tenant read.");
       return m[2] ? received(tenant, request.query)
-                  : { status: 200, body: viewOf(state, tenant) };
+                  : { status: HttpStatus.OK, body: viewOf(state, tenant) };
     }
   }
   m = /^\/t\/([^/]+)\/(.+)$/.exec(p);
@@ -279,7 +290,8 @@ async function route(state, request) {
     const tenant = state.tenants.get(decodeURIComponent(m[1]));
     if (!tenant) {
       log.debug("Leaving route(). No tenant.");
-      return { status: 404, body: { ok: false, error: "no tenant " +
+      return { status: HttpStatus.NOT_FOUND, body: { ok: false, error:
+        "no tenant " +
                                     decodeURIComponent(m[1]) } };
     }
     const rest = m[2];
@@ -344,7 +356,7 @@ async function route(state, request) {
     }
   }
   log.debug("Leaving route(). Not found.");
-  return { status: 404, body: { ok: false, error: "no route " +
+  return { status: HttpStatus.NOT_FOUND, body: { ok: false, error: "no route " +
                                 request.method + " " + p } };
 }
 
@@ -391,10 +403,12 @@ function handler(state) {
         }
         log.warn("peer: " + req.method + " " + url.pathname + " failed: " +
                  e.message);
-        return { status: 502, body: { ok: false, error: e.message } };
+        return { status: HttpStatus.BAD_GATEWAY, body: { ok: false, error: e
+          .message } };
       });
     }).then(function (answer) {
-      if (answer.status === 302 || answer.status === 303) {
+      if (answer.status === HttpStatus.FOUND || answer
+        .status === HttpStatus.SEE_OTHER) {
         util.send(res, answer.status, null, { Location: answer.location });
         return;
       }
@@ -447,6 +461,18 @@ function start(options) {
     }
   }
   const plain = http.createServer(handler(state));
+  // THE CLIENT CERTIFICATE IS ASKED FOR AND NEVER REQUIRED, AND IS CHECKED
+  // BY THE ROLE THAT READS IT (2026-11-20, said for CodeQL's count): the one
+  // reader is the GNAP resource server's mutual-TLS proof (RFC 9635 section
+  // 7.3.2), which binds a token to a KEY, not to an issuer — the jobs'
+  // certificates are self-signed — and peer_gnap.js's mtlsProblem() compares
+  // the certificate the handshake proved possession of with the token's.
+  // A connection with no certificate, or another one, must reach that
+  // handler and be answered 401 (sts_gnap_rs.js asserts both), so the
+  // handshake cannot refuse it. This is the service's own `optional` posture
+  // (tls/tls_server.js clientAuthOptions()), which this image cannot load.
+  // What the peer PRESENTS is a server certificate under its own CA, and
+  // every job dialling it verifies that.
   const secure = https.createServer({ key: listener.key,
                                       cert: listener.cert,
                                       requestCert: true,

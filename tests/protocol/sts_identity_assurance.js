@@ -48,10 +48,14 @@
 // OWNED HERE (local: true): this repository's own authorization server.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const authnSignin = require("./authn_signin");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -100,14 +104,6 @@ function check(what, fn) {
   log.debug("Leaving check().");
 }
 
-function sleep(ms) {
-  log.debug("Entering sleep().");
-  log.debug("Leaving sleep().");
-  return new Promise(function (resolve) {
-    setTimeout(resolve, ms);
-  });
-}
-
 function form(o) {
   log.debug("Entering form().");
   log.debug("Leaving form().");
@@ -150,49 +146,11 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
   return r.body;
-}
-
-// A refusal: a 400 whose answer names no code.
-async function refused(url, payload, what) {
-  log.debug("Entering refused().");
-  const r = await postJson(url, payload);
-  assert.ok(r.status === 400 && r.body && r.body.ok === false,
-    "POST " + url + " should have refused " + what + "; it answered " +
-    r.status + " " + String(r.raw).slice(0, 400));
-  assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), "no code is sent: " + r.raw);
-  log.debug("Leaving refused().");
-  return r.body;
-}
-
-async function codeCount(api, code) {
-  log.debug("Entering codeCount(). " + code);
-  const r = await send(api + "/audit?per=500&code=" +
-                       encodeURIComponent(code));
-  log.debug("Leaving codeCount().");
-  return Number((r.body && r.body.matched) || 0);
-}
-
-async function codesSettle(api, code, atLeast) {
-  log.debug("Entering codesSettle(). " + code);
-  let n = await codeCount(api, code);
-  for (let i = 0; i < 20 && n < atLeast; i += 1) {
-    await sleep(150);
-    n = await codeCount(api, code);
-  }
-  log.debug("Leaving codesSettle(). " + n);
-  return n;
-}
-
-function decode(token) {
-  log.debug("Entering decode().");
-  const parts = String(token).split(".");
-  log.debug("Leaving decode().");
-  return JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
 }
 
 // One browser, with a cookie jar, signed in once and kept.
@@ -278,12 +236,12 @@ async function tokensFor(client, scope, who, extra) {
       .digest("base64url"), code_challenge_method: "S256" }, extra || {});
   delete params.realmPath;
   let r = await b.go("GET", rp + "/oauth2/authorize?" + form(params));
-  if ((r.status === 302 || r.status === 303) &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
       /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location)) {
     const signed = await signIn(b, r.location, who);
     r = await b.go("GET", signed.location);
   }
-  const code = r.location && r.location.indexOf(REDIRECT) === 0
+  const code = r.location && urls.isAt(r.location, REDIRECT)
     ? new URL(r.location).searchParams.get("code") : "";
   assert.ok(code, "a code for " + client + " (" + scope + "): " + r.status +
             " " + r.location + " " + String(r.text).slice(0, 300));
@@ -296,24 +254,10 @@ async function tokensFor(client, scope, who, extra) {
   const t = await send(base + rp + "/oauth2/token", { method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: form(body) });
-  assert.strictEqual(t.status, 200, "the code redeemed: " +
+  assert.strictEqual(t.status, HttpStatus.OK, "the code redeemed: " +
                      t.raw.slice(0, 400));
   log.debug("Leaving tokensFor().");
   return t.body;
-}
-
-async function accessFor(client, scope, who, extra) {
-  log.debug("Entering accessFor().");
-  const t = await tokensFor(client, scope, who || ALICE, extra);
-  log.debug("Leaving accessFor().");
-  return decode(t.access_token);
-}
-
-async function idFor(client, scope, who) {
-  log.debug("Entering idFor().");
-  const t = await tokensFor(client, scope, who || ALICE);
-  log.debug("Leaving idFor().");
-  return decode(t.id_token);
 }
 
 
@@ -373,7 +317,8 @@ async function answer(userinfo, who, realmPath) {
     realmPath: realmPath || R });
   const r = await send(base + (realmPath || R) + "/oauth2/userinfo", {
     headers: { Authorization: "Bearer " + t.access_token } });
-  assert.strictEqual(r.status, 200, "UserInfo: " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "UserInfo: " + r.raw.slice(0,
+    300));
   log.debug("Leaving answer().");
   return r.body;
 }
@@ -392,7 +337,7 @@ async function errorFor(claims) {
     response_type: "code", client_id: CLIENT, redirect_uri: REDIRECT,
     scope: "openid", state: "st", nonce: "n",
     claims: JSON.stringify(claims) }));
-  const at = r.location.indexOf(REDIRECT) === 0
+  const at = urls.isAt(r.location, REDIRECT)
     ? new URL(r.location).searchParams : new URLSearchParams();
   log.debug("Leaving errorFor().");
   return at.get("error") || (at.get("code") ? "" : "none: " + r.status +
@@ -467,7 +412,7 @@ async function recording() {
     const r = await postJson(API + "/users/record-verification", {
       user: ALICE, verification: c[0], claims: c[1] });
     check("2b. " + c[2] + " is refused 400", function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       assert.ok(!/STS-[A-Z]+-\d{4}/.test(r.raw), r.raw);
     });
   }
@@ -607,8 +552,9 @@ async function removal(ids) {
                              encodeURIComponent(ALICE))).body || {};
   check("2d. a record is removed by id, and an unknown id is refused",
         function () {
-    assert.strictEqual(gone.status, 200, gone.raw.slice(0, 300));
-    assert.strictEqual(unknown.status, 400, unknown.raw.slice(0, 300));
+    assert.strictEqual(gone.status, HttpStatus.OK, gone.raw.slice(0, 300));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.raw
+      .slice(0, 300));
     assert.deepStrictEqual((listed.verifications || []).map(function (o) {
       return o.id;
     }), [ids.passport]);

@@ -56,6 +56,7 @@ const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const oidf = require("./conformance_suite.js");
 const conformanceBrowser = require("./conformance_browser.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -214,7 +215,7 @@ const EXPECTED = {
   // framed from the suite's origin is refused, and with the OP's origin
   // added it loads, runs the iframe's script and answers. The module never
   // gets its `session_result`; the iframe's answers are checked in
-  // tests/session_management.js and tests/vendored/sts_session_management.js.
+  // tests/session_management.js and tests/protocol/sts_session_management.js.
   "session/oidcc-session-management-rp-initiated-logout": "HtmlUnit " +
     "checks frame-ancestors against the framed document's own origin, so " +
     "the suite's browser never loads the OP iframe (3bp)"
@@ -325,7 +326,8 @@ async function staticClients(plan, base, api, alias) {
     const registered = await oidf.send(base + "/oauth2/register", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(metadata) });
-    assert.strictEqual(registered.status, 201, plan.key + " client " + n +
+    assert.strictEqual(registered.status, HttpStatus.CREATED, plan.key +
+                       " client " + n +
                        ": " + registered.raw.slice(0, 400));
     const client = { client_id: registered.body.client_id };
     if (registered.body.client_secret) {

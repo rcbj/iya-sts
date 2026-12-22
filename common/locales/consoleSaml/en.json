@@ -205,5 +205,8 @@
   "idpInitiated.endpoint": "The protocol’s own endpoint:",
   "idpInitiated.missing": "It cannot work yet: the application has no registered <code>{attributes}</code>, so a sign-in started here has nowhere to go.",
   "idpInitiated.opensTitle": "Opens in a new tab and starts the sign-in",
-  "idpInitiated.unnamed": "no name"
+  "idpInitiated.unnamed": "no name",
+  "saml2.grandfatheredIntro": "These RSA keys are under 2048 bits and were registered before 1.2.0 (recorded {at}). They keep verifying XML signatures through 1.2.x and are refused from 1.3.0. Ask the partner for a key of 2048 bits or more, or keep one by adding the value shown to <code>saml.xmlSignatureRsaExemptKeys</code>.",
+  "saml2.grandfatheredRow": "<strong>{partners}</strong>: a {bits}-bit RSA key. Add <code>{value}</code> to <code>saml.xmlSignatureRsaExemptKeys</code> to keep it after 1.2.x.",
+  "saml2.grandfatheredOff": "<code>saml.xmlSignatureRsaHonourGrandfathered</code> is off, so these keys are refused now."
 }

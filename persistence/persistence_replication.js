@@ -108,6 +108,7 @@ const realms = require('../common/realms');
 const errorCodes = require('../common/error_codes');
 // The table active-active mode is held to. A LEAF.
 const capabilities = require('../cluster/cluster_capabilities');
+const PersistenceProperties = require('./properties');
 
 // ---------------------------------------------------------------------------
 // ONE INSTANCE PER CHANGE LOG (#98, 2026-09-28).
@@ -137,6 +138,11 @@ function createReplication(label) {
   const tierLabel = String(label || '');
   const log = bunyan.createLogger({ name: 'sts-persistence-replication' +
                                           (tierLabel ? '-' + tierLabel : '') });
+  // REGISTERED SINCE #2101 (2026-12-19), so `global.logLevel` reaches it:
+  // it kept the level bunyan gave it (info) whatever the setting said, and
+  // the per-row "applied seq" line below, which a stale read across nodes
+  // is told by, could never be written.
+  config.registerLogger(log);
   log.debug("Entering createReplication(). " + (tierLabel || 'main'));
 
   // The driver, and the appliers `persistence.js` hands over — one per kind.
@@ -249,6 +255,10 @@ function createReplication(label) {
   // its target.
   let pullsStarted = 0;
   let lastCompletedStartNo = 0;
+  // WHEN THAT NEWEST FINISHED PULL STARTED (#2101), for the barrier's line:
+  // a request whose barrier was met by a pull that started before the
+  // request arrived was met too early, and only the instant can show it.
+  let lastCompletedStartedAt = 0;
 
   // Holes older than HOLE_EXPIRE_MS, and the oldest beyond MAX_HOLES, are given
   // up on. ONE log line per pass however many went, with the count, because a
@@ -372,6 +382,11 @@ function createReplication(label) {
   // be
   // a multi-second stall on the event loop that owns every socket here.
   const PAGE = 500;
+  // The most rows a page is extended by to reach the end of one transaction
+  // (#1590 P6, page()'s extendToGroupEnd()): ten pages.
+  const GROUP_EXTEND_LIMIT = PAGE * 10;
+  // How many pages were extended so (status()).
+  let groupsExtended = 0;
 
   function enabled() {
     log.debug("Entering enabled().");
@@ -701,6 +716,15 @@ function createReplication(label) {
     // proves nothing either, so the loop below starts another, up to a bound.
     // -------------------------------------------------------------------------
     const needNo = pullsStarted;
+    // WHICH PULL ANSWERED, said on the answer for the cluster barrier's
+    // line (#2101): the pull this call needed to be passed (`needPull`;
+    // any pull numbered above it will do), the one that did (`byPull`) and
+    // when that one started. Read by nothing that decides.
+    const askedAt = Date.now();
+    function which() {
+      return { needPull: needNo, byPull: lastCompletedStartNo,
+               byPullStartedAt: lastCompletedStartedAt, askedAt: askedAt };
+    }
 
     // THE PULL IN FLIGHT, OR THE DEADLINE, WHICHEVER COMES FIRST
     // (2026-10-07). This waited for the pull alone, and the deadline was read
@@ -750,8 +774,11 @@ function createReplication(label) {
       log.debug("Entering step().");
       if (lastCompletedStartNo > needNo) {
         log.debug("Leaving step(). Caught up.");
-        return Promise.resolve({ caughtUp: true, applied: applied,
-                                 target: highest, coordinating: true });
+        return Promise.resolve(Object.assign({ caughtUp: true,
+                                               applied: applied,
+                                               target: highest,
+                                               coordinating: true },
+                                             which()));
       }
       if (Date.now() >= deadline) {
         // A BOUND rather than a spin. Reaching it means something is wrong with
@@ -766,8 +793,11 @@ function createReplication(label) {
                  'workers.readBarrierTimeoutMs has passed).' +
                  pullCostText());
         log.debug("Leaving step(). Gave up.");
-        return Promise.resolve({ caughtUp: false, applied: applied,
-                                 target: highest, coordinating: true });
+        return Promise.resolve(Object.assign({ caughtUp: false,
+                                               applied: applied,
+                                               target: highest,
+                                               coordinating: true },
+                                             which()));
       }
       log.debug("Leaving step().");
       // WAITED OUT RATHER THAN POLLED. This slept 5ms per turn while a pull
@@ -846,6 +876,17 @@ function createReplication(label) {
     const applyMs = c.applyMs + (c.applyingSince ? now - c.applyingSince : 0);
     const otherMs = Math.max(0, applyMs - rowsMs - preparedMs - turnMs);
     const holesMs = (c.holesMs || 0) + (c.holing ? now - c.holing : 0);
+    // AND WHETHER THE APPLY IN FLIGHT IS WAITING ON THIS PROCESS'S OWN FLUSH
+    // (#1934): in run #551 the line named the directory row being applied
+    // for 44 minutes and not that what held it was a flush in this very
+    // process. An applier that can say so carries `ownFlushWait()`.
+    let own = null;
+    Object.keys(appliers || {}).forEach(function (kind) {
+      const applier = appliers[kind];
+      if (!own && applier && typeof applier.ownFlushWait === 'function') {
+        own = applier.ownFlushWait();
+      }
+    });
     log.debug("Leaving pullCostText().");
     return ' The ' + (runningPull ? 'pull in flight' : 'latest pull') +
            ' began ' + (now - c.startedAt) + ' ms ago: ' +
@@ -865,7 +906,19 @@ function createReplication(label) {
            (preparing ? '; preparing "' + preparing.kind + '" rows for ' +
             (now - preparing.since) + ' ms' : '') +
            (c.turning ? '; waiting for a turn of the event loop for ' +
-            (now - c.turning) + ' ms' : '') + '.';
+            (now - c.turning) + ' ms' : '') +
+           (own && own.active ? '; WAITING ON THIS PROCESS\'S OWN FLUSH ' +
+            'of "' + String(own.key).slice(0, 80) + '" in realm "' +
+            (own.realm || 'default') + '" for ' + own.waitedMs + ' ms (' +
+            own.count + ' apply(ies) waiting; bounded at ' + own.limitMs +
+            ' ms, workers.readBarrierTimeoutMs, past which STS-STORE-0176)'
+             : '') +
+           (own && !own.active ? '; the latest apply WAITED ON THIS ' +
+            'PROCESS\'S OWN FLUSH of "' + String(own.key).slice(0, 80) +
+            '" in realm "' + (own.realm || 'default') + '" past its bound ' +
+            'of ' + own.limitMs + ' ms (workers.readBarrierTimeoutMs, ' +
+            'STS-STORE-0176), and that flush is still out ' + own.waitedMs +
+            ' ms after the wait began' : '') + '.';
   }
 
   function pull() {
@@ -895,8 +948,9 @@ function createReplication(label) {
     // accounted for 508 ms of it by kind, and the line could not say where
     // the other eighteen seconds went; pullCostText() now says, and what is
     // still unaccounted is named as such.
-    const cost = { startedAt: Date.now(), queryMs: 0, applyMs: 0, rows: 0,
-                   kinds: {}, kindMs: {}, applyingSince: 0, current: null,
+    const cost = { startNo: startNo, startedAt: Date.now(), queryMs: 0,
+                   applyMs: 0, rows: 0, kinds: {}, kindMs: {},
+                   applyingSince: 0, current: null,
                    prepareMs: {}, preparing: null, turns: 0, turnMs: 0,
                    turnMaxMs: 0, turning: 0, holesMs: 0, holing: 0 };
     pullCost = cost;
@@ -927,7 +981,11 @@ function createReplication(label) {
       // HOLE_EXPIRE_MS — ten minutes, not four seconds.
       // -----------------------------------------------------------------------
       const asked = Date.now();
-      return driver.changesSince(highest, PAGE).then(function (rows) {
+      let full = false;
+      return driver.changesSince(highest, PAGE).then(function (read) {
+        full = read.length === PAGE;
+        return extendToGroupEnd(read);
+      }).then(function (rows) {
         cost.queryMs += Date.now() - asked;
         if (!rows.length) {
           return 0;
@@ -962,8 +1020,99 @@ function createReplication(label) {
           // writes a whole value read from the store — and skipping one is not.
           highest = rows[rows.length - 1].seq;
           rowsApplied += rows.length;
-          return rows.length === PAGE ? page() : rows.length;
+          return full ? page() : rows.length;
         });
+      });
+    }
+
+    // -----------------------------------------------------------------------
+    // A PAGE ENDS WHERE ITS TRANSACTIONS END (#1590 P6, ASVS 5.0.0 2.3.3).
+    //
+    // A unit's rows reach the store in one transaction (P4a), and all of
+    // them become visible at its COMMIT. A full page could still stop
+    // inside them: this process then applied part of a unit, answered
+    // requests, and applied the rest a page later. So a FULL page is
+    // extended to the last row of every transaction it holds rows of
+    // (`txn`, P5). The rows between belong to other transactions and are
+    // taken in seq order, as the next page would take them. Concurrent
+    // transactions draw interleaved sequence numbers, so the extension may
+    // bring in rows of a transaction that goes further still: it is asked
+    // again for those, until no new one appears.
+    //
+    // A page that was not full read everything visible, and a transaction is
+    // visible whole or not at all, so it cannot have stopped inside one. A
+    // row without a number (before schema version 35, or the minted flush's
+    // single statement) is no group. A driver without
+    // `changesThroughGroups()` pages as before, as does an extension past
+    // GROUP_EXTEND_LIMIT rows (said at debug), and one that fails.
+    //
+    // What this does NOT do yet: each applier still reads its own row from
+    // the store, so other work can run between two rows of one page. Every
+    // row of a transaction now arrives in the same page and is applied in
+    // one pass of it.
+    // -----------------------------------------------------------------------
+    function extendToGroupEnd(read) {
+      log.debug("Entering extendToGroupEnd().");
+      if (read.length < PAGE ||
+          typeof driver.changesThroughGroups !== 'function') {
+        log.debug("Leaving extendToGroupEnd(). Nothing to extend.");
+        return Promise.resolve(read);
+      }
+      const asked = new Set();
+      const groupsOf = function (rows) {
+        log.debug("Entering groupsOf().");
+        const fresh = [];
+        rows.forEach(function (row) {
+          if (row.txn === null || row.txn === undefined) {
+            return;
+          }
+          const id = row.origin + '\u0000' + row.txn;
+          if (!asked.has(id)) {
+            asked.add(id);
+            fresh.push({ origin: row.origin, txn: row.txn });
+          }
+        });
+        log.debug("Leaving groupsOf().");
+        return fresh;
+      };
+      let rows = read;
+      const step = function (groups) {
+        log.debug("Entering step().");
+        if (!groups.length) {
+          log.debug("Leaving step(). Every transaction ends here.");
+          return Promise.resolve(rows);
+        }
+        if (rows.length - read.length >= GROUP_EXTEND_LIMIT) {
+          log.debug('replication: a page\'s transactions run past ' +
+                    GROUP_EXTEND_LIMIT + ' more rows; the rest are ' +
+                    'applied in the next page.');
+          log.debug("Leaving step(). At the limit.");
+          return Promise.resolve(rows);
+        }
+        const last = rows[rows.length - 1].seq;
+        log.debug("Leaving step().");
+        return Promise.resolve(driver.changesThroughGroups(last, groups,
+          GROUP_EXTEND_LIMIT - (rows.length - read.length)))
+          .then(function (more) {
+            const tail = more || [];
+            if (!tail.length) {
+              return rows;
+            }
+            rows = rows.concat(tail);
+            return step(groupsOf(tail));
+          });
+      };
+      log.debug("Leaving extendToGroupEnd().");
+      return step(groupsOf(read)).then(function (out) {
+        if (out.length > read.length) {
+          groupsExtended += 1;
+        }
+        return out;
+      }, function (err) {
+        // The page as read: transactions split as before, not a pull lost.
+        log.debug("Caught in extendToGroupEnd(): " +
+                  ((err && err.message) || err));
+        return read;
       });
     }
 
@@ -1061,7 +1210,10 @@ function createReplication(label) {
       });
     }).then(function () {
       pulls++;
-      lastCompletedStartNo = Math.max(lastCompletedStartNo, startNo);
+      if (startNo > lastCompletedStartNo) {
+        lastCompletedStartNo = startNo;
+        lastCompletedStartedAt = cost.startedAt;
+      }
       lastPullAt = new Date().toISOString();
       lastError = '';
       running = false;
@@ -1083,6 +1235,16 @@ function createReplication(label) {
       // path is swallowed: a database that blinked must not take down a service
       // that is answering perfectly well out of memory. The high-water mark was
       // not advanced, so the next pull retries exactly the same rows.
+      // A PULL THAT WAITED OUT THIS PROCESS'S OWN FLUSH (#1934) was said
+      // by STS-STORE-0176, once for that flush; a line here for each such
+      // pull would be one every workers.readBarrierTimeoutMs while the
+      // flush stays out.
+      if (errorCodes.codeOf(err) === 'STS-STORE-0176') {
+        log.debug('persistence: a pull failed on STS-STORE-0176; the next ' +
+                  'one reads the same rows.');
+        log.debug('Leaving pull(). It waited out its own flush.');
+        return { applied: applied, error: err.message };
+      }
       log.error(errorCodes.tag('STS-STORE-0038') +
                 'persistence: could not apply another process\'s changes: ' +
                 err.message + '. This process is serving its own copy and ' +
@@ -1159,6 +1321,15 @@ function createReplication(label) {
         deferredRows.delete(id);
         chain = chain.then(function () {
           return applyOne(row);
+        }).catch(function (err) {
+          // HELD AGAIN when the apply waited out this process's own flush
+          // (#1934, STS-STORE-0176): the page it came from has moved on, so
+          // this map is the only place the row still is.
+          if (errorCodes.codeOf(err) === 'STS-STORE-0176' &&
+              !deferredRows.has(id)) {
+            deferredRows.set(id, held);
+          }
+          throw err;
         });
         return;
       }
@@ -1286,6 +1457,22 @@ function createReplication(label) {
             (Date.now() - began);
           cost.current = null;
         }
+        // EACH ROW, BESIDE THE CLUSTER BARRIER'S PASSES (#2101): under
+        // STS_LOG_LEVEL=debug a request's pass and the rows its pull
+        // applied are in one stream, so a stale read can be told from a
+        // row that never arrived. The key is a digest, never the key: a
+        // minted change's key can name a credential's stored name.
+        // A minted change's key leads with its store's handle
+        // (`authn.sessions`), which is said; any other key is only digested.
+        if (log.debug()) {
+          const parts = String(row.key || '').split('\u0000');
+          log.debug('replication: applied seq ' + row.seq + ' ' + row.kind +
+                    ' "' + (parts.length > 1 ? parts[0] : '') +
+                    '" realm "' + (row.realm || '') + '" key ' +
+                    require('../cluster/cluster_barrier')
+                      .keyTag(row.key) + ' from ' + row.origin +
+                    ' in pull ' + (cost ? cost.startNo : '?') + '.');
+        }
         return out;
       };
       const applier = appliers[row.kind];
@@ -1324,6 +1511,19 @@ function createReplication(label) {
         // -----------------------------------------------------------------
         function failed(err) {
           log.debug("Entering failed().");
+          // A WAIT ON THIS PROCESS'S OWN FLUSH THAT RAN OUT (#1934) IS THE
+          // PAGE'S FAILURE, NOT THE ROW'S: a row failed here is never applied
+          // again, and this one is a committed row this process has merely
+          // not been able to look at yet. Rethrown, it fails the pull before
+          // `highest` moves, and the next pull reads the same rows.
+          // `persistence.js`, `waitForOwnFlush()`, argues the bound.
+          if (errorCodes.codeOf(err) === 'STS-STORE-0176') {
+            if (cost && cost.kindMs) {
+              cost.current = null;
+            }
+            log.debug("Leaving failed(). The page fails, the row is kept.");
+            throw err;
+          }
           log.error(errorCodes.tag('STS-STORE-0042') +
                     'persistence: a "' + row.kind + '" change for "' +
                     row.key + '" in realm "' + (row.realm || 'default') +
@@ -2157,7 +2357,13 @@ function createReplication(label) {
     log.debug("Entering retentionMs().");
     const seconds = Number(config.value('persistence.changeLogRetentionS'));
     log.debug("Leaving retentionMs().");
-    return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
+    // A set retention is never shorter than the floor (#1590 P5): a COMMIT
+    // whose answer was lost is resolved by finding its row in the log, and
+    // a trim that had already removed it would read "rolled back".
+    return Number.isFinite(seconds) && seconds > 0
+      ? Math.max(seconds * 1000,
+                 PersistenceProperties.CHANGE_LOG_RETENTION_FLOOR_MS)
+      : 0;
   }
 
   function readerTtlMs() {
@@ -2462,6 +2668,8 @@ function createReplication(label) {
     holesAbandoned = 0;
     pullsStarted = 0;
     lastCompletedStartNo = 0;
+    lastCompletedStartedAt = 0;
+    groupsExtended = 0;
     stopped = false;
     running = false;
     runningPull = null;
@@ -2505,6 +2713,13 @@ function createReplication(label) {
     // The STS-STORE-0039 breakdown, for tests/read_barrier_slow_apply.js
     // (2026-11-14).
     pullCostText: pullCostText,
+    // Pages extended to a transaction's end (#1590 P6); not in status(),
+    // whose answer is a closed model.
+    groupsExtended: function () {
+      log.debug("Entering groupsExtended().");
+      log.debug("Leaving groupsExtended().");
+      return groupsExtended;
+    },
     forgetDeferred: forgetDeferred,
     heldRealmIds: heldRealmIds,
     supports: supports,

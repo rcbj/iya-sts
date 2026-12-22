@@ -26,8 +26,6 @@ import oidfed = require('./oidfed');
 
 type Json = any;
 
-const esc = admin.esc;
-
 interface OidfedAdminDeps {
   log: typeof helpers.log;
   parseBody: typeof helpers.parseBody;
@@ -192,11 +190,10 @@ class OidfedAdmin {
   /**
    * Registers `GET` and `POST /admin/oidfed`.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: Json): void {
-    const { log, parseBody, admin, oidfed, errorCodes } = this.deps;
-    const self = this;
+  registerRoutes(_app: Json): void {
+    const { log } = this.deps;
     log.debug("Entering OidfedAdmin.registerRoutes().");
     log.debug("Leaving OidfedAdmin.registerRoutes().");
   }

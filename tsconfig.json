@@ -23,6 +23,7 @@
     "authzen/*.js", "authzen/*.ts",
     "cluster/*.js", "cluster/*.ts",
     "common/*.js", "common/*.ts",
+    "conditional-access/*.js", "conditional-access/*.ts",
     "debugger/*.js", "debugger/*.ts",
     "est/*.js", "est/*.ts",
     "federation/*.js", "federation/*.ts",
@@ -55,6 +56,6 @@
   ],
   "exclude": [
     "node_modules", "tests/node_modules", "node-ldapjs",
-    "common/crypto_impl", "debugger/embedded"
+    "common/crypto_impl", "debugger/embedded", "wt-iya-sts-*"
   ]
 }

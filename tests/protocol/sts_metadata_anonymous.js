@@ -145,6 +145,7 @@ const { Command, Option } = require("commander");
 
 var appconfig = require(process.env.CONFIG_FILE);
 var bunyan = require("bunyan");
+const HttpStatus = require('../../common/http_status');
 var log = bunyan.createLogger({ name: "sts_metadata_anonymous",
                                 level: appconfig.LOG_LEVEL || "info" });
 log.info("Log initialized. logLevel=" + log.level());
@@ -155,7 +156,7 @@ var stsUrl = process.env.WSTRUST_STS_URL || "https://localhost:8081/sts";
 var base = (process.env.OID4VCI_ISSUER_URL ||
             stsUrl.replace(/\/sts\/?$/, "")).replace(/\/+$/, "");
 
-// The repository root, from this file. `tests/vendored/` -> `../..`.
+// The repository root, from this file. `tests/protocol/` -> `../..`.
 const ROOT = path.resolve(__dirname, "..", "..");
 
 // The authorization-server profile section 4 names. See the header for why
@@ -248,6 +249,30 @@ const SCIM_TYPE = /^application\/scim\+json\b/;
 const DID_TYPE = /^application\/did\+json\b/;
 const SAML_TYPE = /^application\/samlmetadata\+xml\b/;
 const XML_TYPE = /^application\/xml\b/;
+
+// Whether a publicKeyMultibase is a bls12_381-g2-pub Multikey (vc-di-bbs
+// 2.1.1): `z`, then base58btc of 0xeb 0x01 and a 96-byte key (#1878).
+function bbsMultikey(value) {
+  log.debug("Entering bbsMultikey().");
+  const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  if (value.charAt(0) !== "z") {
+    log.debug("Leaving bbsMultikey(). Not base58btc.");
+    return false;
+  }
+  let n = BigInt(0);
+  for (const ch of value.slice(1)) {
+    const v = B58.indexOf(ch);
+    if (v < 0) {
+      log.debug("Leaving bbsMultikey(). Not base58.");
+      return false;
+    }
+    n = n * BigInt(58) + BigInt(v);
+  }
+  const hex = n.toString(16);
+  const ok = hex.length === 196 && hex.slice(0, 4) === "eb01";
+  log.debug("Leaving bbsMultikey(). " + ok);
+  return ok;
+}
 const TEXT_TYPE = /^text\/plain\b/;
 // WSDL 1.1 names no media type. application/wsdl+xml is the conventional one
 // GET /sts/metadata sends (#958).
@@ -552,6 +577,12 @@ const DOCUMENTS = [
       const bad = [];
       if (d.type !== "Multikey") { bad.push("type is " + d.type); }
       if (!d.publicKeyMultibase) { bad.push("no publicKeyMultibase"); }
+      // vc-di-bbs 2.1.1 (#1878): base58btc of 0xeb01 and the 96-byte key,
+      // decoded here rather than matched by prefix — it begins zUC6 or
+      // zUC7, depending on the key's first bytes (run #478).
+      if (!bbsMultikey(String(d.publicKeyMultibase || ""))) {
+        bad.push("publicKeyMultibase is not a bls12_381-g2-pub Multikey");
+      }
       if (d.secretKeyMultibase) {
         bad.push("CARRIES secretKeyMultibase, and this endpoint needs no " +
                  "credential to read");
@@ -584,7 +615,7 @@ const DOCUMENTS = [
   // introspection or registration — both of which it must then proof with its
   // own key, which is exactly the bootstrap order this file exists to protect.
   // The grant endpoint's own discovery is OPTIONS /gnap, which is not a GET and
-  // is driven by tests/vendored/sts_gnap_core.js.
+  // is driven by tests/protocol/sts_gnap_core.js.
   { family: "GNAP", spec: "RFC 9767", path: "/.well-known/gnap-as-rs",
     type: JSON_TYPE, json: true, badCredential: "ignored",
     must: function (d) {
@@ -737,9 +768,14 @@ const DOCUMENTS = [
   { family: "WS-Trust", spec: "WS-Trust 1.3", path: "/sts/metadata",
     type: WSDL_TYPE, json: false, badCredential: "ignored",
     // THE WSDL (#958): a port type per trust version. WS-MetadataExchange
-    // is POST /sts/mex, a SOAP request rather than a document. The
-    // certificate stays at /sts/cert; this document names that address and
-    // does not carry the key.
+    // is POST /sts/mex, a SOAP request rather than a document. The signing
+    // certificate stays at /sts/cert. Since #1668 (rcbj on #1908) the
+    // message signature is an AsymmetricBinding under sp:Basic256Sha256 on
+    // eight ports and the IYA-STS suite on eight more. The encryption
+    // certificate as each port's endpoint identity is
+    // wstrust.advertiseEndpointIdentity, OFF BY DEFAULT (rcbj, 2026-11-19:
+    // WS-AddressingIdentity was never standardised), so by default no port
+    // carries one; sts_wstrust_metadata.js V5 turns it on.
     must: function (text) {
       log.debug("Entering must().");
       const bad = [];
@@ -763,8 +799,22 @@ const DOCUMENTS = [
       if (/WssSamlV12|AQ-RES/.test(text)) {
         bad.push("advertises SAML 1.2 or AQ-RES");
       }
-      if (/AlgorithmSuite|Basic256/.test(text)) {
-        bad.push("names an algorithm suite");
+      if (!/<sp:Basic256Sha256\/>/.test(text) ||
+          !/iyasp:Basic256GcmRsaOaepSha256 xmlns:iyasp="urn:iya-sts:ws-securitypolicy:algorithm-suite:1"/
+            .test(text)) {
+        bad.push("does not name both algorithm suites");
+      }
+      if (/IncludeTimestamp/.test(text)) {
+        bad.push("binds the answer to a signed Timestamp");
+      }
+      if ((text.match(/<wsdl:port name="/g) || []).length !== 16 ||
+          (text.match(/<wsdl:port name="[^"]*IyaSuite"/g) || []).length !==
+            8) {
+        bad.push("not eight ports under each suite");
+      }
+      if (/addressingidentity|<wsid:Identity[\s>]|EndpointReference/
+        .test(text)) {
+        bad.push("a port names an endpoint identity by default");
       }
       if (!/location="[^"]*\/sts"/.test(text)) {
         bad.push("the RST address is not /sts");
@@ -1150,6 +1200,25 @@ const CONTROLS = [
 // read, and it is in DOCUMENTS.
 // ---------------------------------------------------------------------------
 const NO_PUBLIC_METADATA = {
+  // #1955 P6: NOT IN DOCUMENTS for UMA's reason. The Web Key Directory is
+  // off by default (`openpgp.wkd`), answered only for a domain a realm's
+  // `openpgp.wkdDomains` names, and holds a key only for a person who chose
+  // to publish one, so the stack this job meets has nothing there to fetch.
+  // `tests/protocol/sts_openpgp.js` turns it on in a realm of its own and
+  // reads the policy file and a published key.
+  "OpenPGP":
+    "off by default (openpgp.wkd): the Web Key Directory, the one thing a " +
+    "stranger reads, answers only once a realm turns it on and names its " +
+    "domain, and holds only the keys people chose to publish; " +
+    "sts_openpgp.js reads it in a realm where it is on.",
+  // #1955 P5. YK-VAL 2.0 is a verify call with an HMAC under a client key;
+  // the protocol defines no document a client reads first.
+  "Yubico OTP":
+    "neither the YubiKey OTP format nor the Validation Protocol 2.0 defines " +
+    "a discovery document. A validation client is configured with the " +
+    "server's URL and its own id and HMAC key; GET /wsapi/2.0/verify " +
+    "answers OPERATION_NOT_ALLOWED until yubiotp.ykval is on, and needs " +
+    "that key when it is.",
   // NOT IN DOCUMENTS because the stack this job meets has it off:
   // uma.enabled defaults to false, and while it is off the discovery
   // document answers 501 like the rest of the family (uma/uma.ts). Its
@@ -1244,7 +1313,26 @@ const WELL_KNOWN_ELSEWHERE = {
   "/.well-known/uma2-configuration":
     "off by default (uma.enabled); the discovery document answers 501 until " +
     "UMA is turned on, and sts_uma.js reads it in a realm where it is on. " +
-    "NO_PUBLIC_METADATA's UMA 2.0 row is the same fact."
+    "NO_PUBLIC_METADATA's UMA 2.0 row is the same fact.",
+  // #1955 P6: the Web Key Directory, two methods and each one's policy file.
+  // Off by default (openpgp.wkd), and on it answers a key only for a person
+  // who opted in on the portal, so a stranger here gets 404 from all four.
+  "/.well-known/openpgpkey/:domain/hu/:hash":
+    "the Web Key Directory's advanced method (draft-koch-openpgp-webkey-" +
+    "service), off by default (openpgp.wkd) and answering only an opted-in " +
+    "person's key; sts_openpgp.js's section c fetches it anonymously off, " +
+    "on before the opt-in, published and withdrawn.",
+  "/.well-known/openpgpkey/:domain/policy":
+    "the advanced method's policy file, off by default (openpgp.wkd); " +
+    "sts_openpgp.js's section c fetches it anonymously.",
+  "/.well-known/openpgpkey/hu/:hash":
+    "the Web Key Directory's direct method, the domain the Host asked; off " +
+    "by default (openpgp.wkd), and sts_openpgp.js's section c fetches it " +
+    "anonymously.",
+  "/.well-known/openpgpkey/policy":
+    "the direct method's policy file, off by default (openpgp.wkd); the " +
+    "route is the advanced method's handler with the domain from the Host, " +
+    "which sts_openpgp.js's section c drives."
 };
 
 // ---------------------------------------------------------------------------
@@ -1291,7 +1379,7 @@ async function everyDocumentAnswersAStranger() {
     const where = doc.path + " (" + doc.spec + ")";
 
     check(where + " answers 200", function () {
-      assert.strictEqual(r.status, 200,
+      assert.strictEqual(r.status, HttpStatus.OK,
         where + " answered " + r.status +
         (r.location ? " -> " + r.location : "") + " to a caller with no " +
         "cookie, no Authorization header and no client certificate. This is " +
@@ -1361,7 +1449,7 @@ async function aBadCredentialIsNotTheAbsenceOfOne() {
 
     if (doc.badCredential === "refused") {
       check(where + " refuses a presented credential that failed", function () {
-        assert.strictEqual(r.status, 401,
+        assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED,
           where + " answered " + r.status + " to a caller presenting a token " +
           "that does not verify, and this row expects 401. That is SCIM's " +
           "documented order (scim/scim_auth.ts's authenticate()): a " +
@@ -1372,7 +1460,7 @@ async function aBadCredentialIsNotTheAbsenceOfOne() {
       });
     } else {
       check(where + " ignores a credential it does not need", function () {
-        assert.strictEqual(r.status, 200,
+        assert.strictEqual(r.status, HttpStatus.OK,
           where + " answered " + r.status + " to a caller presenting a token " +
           "that does not verify, having answered 200 to a caller presenting " +
           "nothing. A public document does not become private because the " +
@@ -1454,7 +1542,7 @@ async function theSuitesTokenShimIsNarrow() {
 
   if (launcherRun) {
     check("the preload reaches /admin-api", function () {
-      assert.strictEqual(plain.status, 200,
+      assert.strictEqual(plain.status, HttpStatus.OK,
         "STS_ADMIN_API_TOKEN is in this job's environment, so " +
         "tests/tools/attach-admin-token.js should have attached it to a " +
         "request that carried no Authorization header — and " +
@@ -1467,7 +1555,7 @@ async function theSuitesTokenShimIsNarrow() {
     });
   } else {
     check("nothing is attached on a hand run", function () {
-      assert.strictEqual(plain.status, 401,
+      assert.strictEqual(plain.status, HttpStatus.UNAUTHORIZED,
         "no STS_ADMIN_API_TOKEN in this job's environment, so nothing should " +
         "be adding one — and /admin-api/status answered " + plain.status +
         " to a request carrying nothing.");
@@ -1475,7 +1563,7 @@ async function theSuitesTokenShimIsNarrow() {
   }
 
   check("`Authorization: none` reaches the API unauthenticated", function () {
-    assert.strictEqual(refused.status, 401,
+    assert.strictEqual(refused.status, HttpStatus.UNAUTHORIZED,
       "/admin-api/status answered " + refused.status + " to a caller " +
       "presenting `Authorization: none`, which this service cannot parse as " +
       "a credential. That is the shim's own documented way for a job to " +
@@ -1513,7 +1601,7 @@ async function theIssuerPathFormsAnswerToo() {
   for (const form of forms) {
     const r = await fetchDocument(form.path);
     check(form.path + " answers a stranger", function () {
-      assert.strictEqual(r.status, 200,
+      assert.strictEqual(r.status, HttpStatus.OK,
         form.what + " answered " + r.status + ". A named authorization " +
         "server is reached by clients that have been given nothing but its " +
         "issuer, exactly as the default one is.");
@@ -1537,7 +1625,7 @@ async function theIssuerPathFormsAnswerToo() {
   // (`/:as/oauth2/jwks`) and therefore a separate thing to leave gated.
   const jwks = await fetchDocument("/" + PROBE_PROFILE + "/oauth2/jwks");
   check("a named authorization server's JWKS answers a stranger", function () {
-    assert.strictEqual(jwks.status, 200,
+    assert.strictEqual(jwks.status, HttpStatus.OK,
       "/" + PROBE_PROFILE + "/oauth2/jwks answered " + jwks.status +
       ". The document above points every client at it.");
   });
@@ -1580,7 +1668,7 @@ async function thePerPartnerDocuments() {
     // below is: the reader was let in and there is nothing there. This job
     // sends no credential, so it tells the modes apart by the answer — a
     // handler-sent text/plain 404 saying why — rather than by asking.
-    if (r.status === 404) {
+    if (r.status === HttpStatus.NOT_FOUND) {
       check(one.path + " is, in product mode, an honest 404 for a name " +
             "nobody registered", function () {
         assert.ok(/text\/plain/.test(r.type), r.type);
@@ -1591,7 +1679,7 @@ async function thePerPartnerDocuments() {
       continue;
     }
     check(one.path + " answers a stranger", function () {
-      assert.strictEqual(r.status, 200,
+      assert.strictEqual(r.status, HttpStatus.OK,
         one.family + "'s per-partner metadata answered " + r.status +
         ". A service provider fetches this before it has any relationship " +
         "with this service at all.");
@@ -1612,7 +1700,7 @@ async function thePerPartnerDocuments() {
 
   const fed = await fetchDocument("/federation/metadata/no-such-relationship");
   check("federation metadata for an unknown relationship is 404", function () {
-    assert.strictEqual(fed.status, 404,
+    assert.strictEqual(fed.status, HttpStatus.NOT_FOUND,
       "/federation/metadata/<unknown> answered " + fed.status +
       (fed.location ? " -> " + fed.location : "") + ", and it must answer " +
       "404. The difference matters: 404 means the reader was admitted and " +
@@ -1631,7 +1719,8 @@ async function thePerPartnerDocuments() {
   const wsfed = await fetchDocument("/wsfed/metadata/anon-probe-rp");
   check("WS-Federation metadata for an unregistered relying party is an " +
         "honest 404", function () {
-    assert.strictEqual(wsfed.status, 404, "/wsfed/metadata/<unregistered> " +
+    assert.strictEqual(wsfed.status, HttpStatus.NOT_FOUND,
+                       "/wsfed/metadata/<unregistered> " +
       "answered " + wsfed.status +
       (wsfed.location ? " -> " + wsfed.location : ""));
     assert.ok(/text\/plain/.test(wsfed.type), wsfed.type);
@@ -1859,7 +1948,7 @@ async function whatTheyPointAtIsReadableToo() {
       return null;
     });
     check(uri + " answers a stranger", function () {
-      assert.strictEqual(key.status, 200,
+      assert.strictEqual(key.status, HttpStatus.OK,
         source + " points every client at " + uri + ", which answered " +
         key.status + " to the same caller that read the document naming it.");
     });

@@ -44,6 +44,8 @@ const https = require("https");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_fga_grant_codes");
 const credentials = require("../tools/pep-credential.js");
+const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -52,7 +54,8 @@ const LOCATION = "https://fgg-docs.example.net/api";
 const EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
 // At issuance the question is `grant-authorization-detail` with the
 // detail's action beside it; at access time the action itself
-// (`sts_fga.js`'s NO_DELETE, docs/fga.md's two examples in one document).
+// (`sts_fga.js`'s NO_DELETE, docs/v1.2.x/fga.md's two examples in one
+// document).
 const DENY_DELETE = [
   "namespace fggdeny {",
   "    attribute act { category = actionCat",
@@ -116,7 +119,7 @@ function pep(path, payload) {
     const data = JSON.stringify(payload);
     const request = https.request({
       host: target.hostname, port: target.port || 443,
-      path: target.pathname, method: "POST", rejectUnauthorized: false,
+      path: target.pathname, method: "POST", ca: serviceTrust.trustedCa(),
       cert: holder.certPem, key: holder.keyPem,
       headers: { "Content-Type": "application/json",
                  "Content-Length": Buffer.byteLength(data) }
@@ -189,7 +192,7 @@ async function coded(code, what, act, verdict) {
 async function callerIn(name) {
   log.debug("Entering callerIn(). " + name);
   const r = await K.send(api("/xacml/authzen"));
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   log.debug("Leaving callerIn().");
   return ((r.json || {}).callers || []).filter(function (one) {
     return one.name === name;
@@ -266,7 +269,7 @@ async function grant() {
   const held = await callerIn("fgg-pep");
   check("G2. a second enable finds it held: the scope neither doubled nor " +
         "narrowed", function () {
-    assert.strictEqual(again.status, 200, K.shown(again));
+    assert.strictEqual(again.status, HttpStatus.OK, K.shown(again));
     assert.deepStrictEqual(held.applications, granted.applications);
   });
   await K.ok(api("/applications/fga-disable"), { application: DOCS },
@@ -298,7 +301,7 @@ async function exchangeBound() {
   log.debug("Entering exchangeBound().");
   log.info("=== X. the exchange's bound ===");
   const r = await clientCredentials(["read"]);
-  assert.strictEqual(r.status, 200, K.shown(r));
+  assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
   const exchange = function (actions) {
     return token({ grant_type: EXCHANGE,
       subject_token: r.json.access_token,
@@ -308,13 +311,13 @@ async function exchangeBound() {
   const same = await exchange(["read"]);
   check("X1. an exchange for the detail the subject token carries is " +
         "granted", function () {
-    assert.strictEqual(same.status, 200, K.shown(same));
+    assert.strictEqual(same.status, HttpStatus.OK, K.shown(same));
   });
   await coded("STS-FGA-0017", "X2. one asking beyond the subject token's " +
               "detail is refused", function () {
     return exchange(["read", "delete"]);
   }, function (one) {
-    assert.ok(one.status >= 400, K.shown(one));
+    assert.ok(one.status >= HttpStatus.BAD_REQUEST, K.shown(one));
   });
   log.debug("Leaving exchangeBound().");
 }
@@ -344,11 +347,11 @@ async function denyingDelete(policy) {
               function () {
     return clientCredentials(["delete"]);
   }, function (one) {
-    assert.ok(one.status >= 400, K.shown(one));
+    assert.ok(one.status >= HttpStatus.BAD_REQUEST, K.shown(one));
   });
   const read = await clientCredentials(["read"]);
   check("D2. and grants read", function () {
-    assert.strictEqual(read.status, 200, K.shown(read));
+    assert.strictEqual(read.status, HttpStatus.OK, K.shown(read));
   });
   log.debug("Leaving denyingDelete().");
 }
@@ -368,7 +371,8 @@ async function atAccessTime(policy) {
               "about the application is 500, never false", function () {
     return evaluate("read");
   }, function (one) {
-    assert.strictEqual(one.status, 500, one.status + " " + one.text);
+    assert.strictEqual(one.status, HttpStatus.INTERNAL_SERVER_ERROR, one
+      .status + " " + one.text);
   });
   await K.ok(api("/xacml/enable"), { name: policy }, "enabled the policy");
   log.debug("Leaving atAccessTime().");

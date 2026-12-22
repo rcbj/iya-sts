@@ -18,10 +18,6 @@
 // do not define which repository owns or may edit them.
 // ===========================================================================
 
-const bunyan = require('bunyan');
-const log = bunyan.createLogger({ name: 'MANIFEST',
-  level: process.env.LOG_LEVEL || 'info' });
-
 // ---------------------------------------------------------------------------
 // THE JOBS. Each is spawned as its own process by `tools/run-report.js`, with
 // this directory as its cwd — which is what makes `CONFIG_FILE=./env/local.js`
@@ -107,6 +103,13 @@ const log = bunyan.createLogger({ name: 'MANIFEST',
 //                      every other protocol job (STS_TEST_BULK_LAST,
 //                      tools/modes.sh, 2026-09-27): two nodes on one store
 //                      could not carry both loads within the sign-ins' bounds.
+//                      SINCE 2026-11-18 IT IS ALSO THE HEAVY LANE: a job that
+//                      loads the RUNNER rather than the service (it starts
+//                      service processes of its own) runs there too, so it
+//                      and the bulk loads are staggered — one at a time —
+//                      and never beside each other; see
+//                      sts_persistence_postgres.js's entry for the evidence
+//                      and why that is a lane and not `exclusive`.
 //                      `conformance`, `conformance-fapi` and
 //                      `conformance-b` hold the OpenID conformance plans
 //                      (about two and a quarter hours one after another, the
@@ -228,6 +231,38 @@ const JOBS = [
   // claims a realm's console. Its realm is left standing; in the default realm
   // it only signs a certificate holder in, which in product claims nothing.
   { file: 'sts_console_bootstrap_product.js', browser: false },
+  // THE EMBEDDED DEBUGGER'S SIGN-IN, OVER THE WIRE (#1717, 2026-11-18): a
+  // default-realm console administrator signs in through the listener's
+  // code flow and loads the UI and the real api child; with no session the
+  // administrator's own Bearer and DPoP tokens open nothing; with it, a junk
+  // Authorization breaks nothing, the header reaches the api intact (its
+  // UserInfo relay answers that person), and a DPoP proof passed through is
+  // not a replay at its target. SKIPPED where the debugger is not embedded
+  // (every product mode). `local: true`: the listener and its gate are ours.
+  // Its client and person are deleted on a pass.
+  { file: 'sts_debugger_signin.js',      browser: false, local: true },
+  // REALM SELF-REGISTRATION (#1395). Discovery, a native create, a
+  // collision, a poisoned body and a social start that names no
+  // provider; the security review's wire cases (no JSON social finish,
+  // one answer for a held address, a reserved name, a claim source), and
+  // a pending person refused at the sign-in screen, a passwordless start,
+  // the password grant, a management API token and an LDAP bind, then
+  // approved as the control. `local: true`: the routes and the switches
+  // are ours. The people and the client it creates are deleted, and the
+  // settings are put back.
+  { file: 'registration.js',             browser: false, local: true },
+  // A direct name for mutual TLS beside a CDN (#1342). `local: true`: the
+  // alias, the handoff and the edge certificate view are ours.
+  // Exclusive (#2478): global.mtlsBaseUrl is the service's, so the job sets
+  // it on the process, and while it does every realm's mtls_endpoint_aliases
+  // and AuthZEN evaluation endpoints name a host no other job dials.
+  { file: 'sts_mtls_direct_name.js',     browser: false, local: true,
+    exclusive: true },
+  // LANGUAGE-TAGGED CLAIMS (#1328): claims_locales on an authorization
+  // request and on UserInfo, in a realm of its own so the default realm's
+  // discovery snapshots stay en-US. `local: true`: the attribute, the
+  // portal page and the admin action are ours.
+  { file: 'sts_claims_locales.js',       browser: false, local: true },
   { file: 'sts_consent.js',              browser: false },
   // WITHDRAWN MEANS WITHDRAWN (#172, 2026-09-23): a consent withdrawn through
   // /admin-api, globally and on /portal/consents ends the grant it covered,
@@ -319,6 +354,12 @@ const JOBS = [
   // true`: the scenario is ours. Their entries are left standing.
   { file: 'sts_kerberos_chain_impersonation.js', browser: false },
   { file: 'sts_kerberos_chain_delegation.js', browser: false },
+  // THE SAME CHAIN WITH ORDINARY APPLICATIONS AS ITS TIERS (#2668): each
+  // tier an application listing its SPN on `krb5ServicePrincipalName`, the
+  // keys on that entry, every act and box named by the application.
+  // `local: true`: the rule is ours. Entries are left standing.
+  { file: 'sts_kerberos_chain_applications.js', browser: false,
+    local: true },
   // AND IN GNAP (#497): the same four tiers as GNAP parties. Impersonation
   // is a trusted client presenting the person's ID Token (issued to it) as
   // a user assertion, then two RFC 9767 derivations; delegation is the
@@ -396,6 +437,9 @@ const JOBS = [
   // approval by an absent owner on /portal/ciba while the client polls. A
   // throwaway realm left behind.
   { file: 'sts_gnap_interaction.js',     browser: false },
+  // A grant modified while its owner is being asked, on the approval page
+  // and on the portal: what is approved is what was shown.
+  { file: 'sts_gnap_modified_while_asked.js', browser: false },
   // CERTIFICATE ENROLLMENT (2026-09-13): ACME, EST and SCEP, each driven by an
   // independent client written from its RFC with no code from acme/, est/ or
   // scep/, each in a throwaway realm it leaves behind.
@@ -560,6 +604,27 @@ const JOBS = [
   // stream holds session-revoked (initiated by admin) and account-purged.
   // `local: true`: this repository's directory, sessions and transmitter.
   { file: 'sts_account_delete_sessions.js', browser: false },
+  // AN APPLICATION'S STREAM IS ABOUT THE PEOPLE SIGNED IN TO IT (#2234):
+  // two applications, two people each signed in to one, Add Subject's 403,
+  // a sign-out's and a disable's ending events reaching only the
+  // application whose session they ended, `all` in its own realm, and an
+  // application's own credential change unfiltered. `local: true`: this
+  // repository's sessions and transmitter.
+  { file: 'sts_ssf_application_sessions.js', browser: false, local: true },
+  // A PERSON'S PAGE SHOWS EVERY WAY THEY AUTHENTICATED (rcbj, 2026-11-16):
+  // one fresh person per mechanism — the code flow and its refresh,
+  // GET /tls/sign-in, the password grant, an RFC 7523 self-assertion,
+  // WS-Trust, SAML 2.0, SAML 1.1, WS-Federation; in product the code flow
+  // and RFC 7523 — and GET /admin-api/users?user= holds the sign-in on the
+  // Authentications tab and what it produced under Sessions & tokens.
+  // `local: true`: this repository's console model of a person.
+  { file: 'sts_user_activity_every_mechanism.js', browser: false },
+  // The same for GNAP (rcbj, 2026-11-16): a person approves a redirect
+  // interaction, and their page holds the sign-in, the session with the
+  // GNAP token under it, and the grant. A job of its own because its access
+  // type is the test peer's resource server, so `testPeer: true` skips it
+  // where there is no peer without skipping the other mechanisms.
+  { file: 'sts_user_activity_gnap.js', browser: false, testPeer: true },
   // AN OAUTH GRANT REVOKED IS CAEP's session-revoked, AND CIBA AND THE
   // PRE-AUTHORIZED OFFER ARE SESSION-PRESENTED (#239, #240, 2026-09-26):
   // /oauth2/revoke (user), a refresh replay (risk-level-change and policy),
@@ -665,6 +730,28 @@ const JOBS = [
   // profile a group names (#1239), not deleted while named. `local: true`: this repository's own /authn
   // and /admin-api.
   { file: 'sts_post_login_activity.js', browser: false },
+  // THE MAIL-ENCRYPTION ACTIVITY (#2009 P2): in a throwaway realm, a person
+  // whose mail is S/MIME to an RSA certificate (made here with openssl)
+  // held at /authn/post-login once the policy's mail block is on; the
+  // passkey act and an RSA certificate refused at that step, an OpenPGP
+  // challenge drawn on it, and an ML-KEM certificate finishing it, the code
+  // reaching the client and the next sign-in not asked. `local: true`: this
+  // repository's own /authn and /admin-api.
+  { file: 'sts_post_login_mail.js', browser: false, local: true },
+  // THE POST-LOGIN PIV RE-ISSUE (#2009 P3): the PIV block off then on, the
+  // sign-in held for a piv-auth certificate due for renewal, the step's
+  // refusals, a new 9a certificate enrolled with its import command, and
+  // Continue starting the held session. `local: true`: this repository's
+  // own /authn and /admin-api.
+  { file: 'sts_post_login_piv.js', browser: false, local: true },
+  // DYNAMIC SELECTABLE ROLES (#1072): a dynamic role made and given its
+  // ALFA eligibility policy over /admin-api, the administrator's test, the
+  // sign-in screen's box, the role step (a fabricated role refused, the
+  // offered one chosen), the ID Token's roles claim carrying it only when
+  // chosen, a person the policy does not permit offered nothing, and the
+  // box turned off by appDynamicRoleSelection. `local: true`: this
+  // repository's own /authn, /oauth2 and /admin-api.
+  { file: 'sts_dynamic_roles.js', browser: false, local: true },
   // GOOGLE'S ANDROID ATTESTATION STATUS LIST (#256): a synthetic list
   // uploaded through POST /admin-api/risk/upload with no terms to accept,
   // active with a row per REVOKED or SUSPENDED entry, named by
@@ -866,8 +953,23 @@ const JOBS = [
   // it left standing, so its time grows with the suite — 125 s with 44
   // realms, 250 s with 64 and over 300 s with 68 in the cluster mode, where
   // it was killed in section F with nothing wrong.
+  //
+  // **25 MINUTES SINCE RUN #300 (2026-11-15)**, where the cluster mode killed
+  // it at 900 s in section G with every check before it passed. It was not
+  // waiting on anything: G had followed 1244 of 1361 authorities at a steady
+  // 4.8 a second, about 25 s from the end. Run #250 took 521 s over 1291
+  // authorities in 92 realms, run #300 had 1361 in 97 (+5 %), and every
+  // section ran 1.5-2.1x slower (B 174 s -> 335 s, F 130 s -> 227 s, G
+  // 7.3 -> 4.8 authorities a second) — the band the whole cluster mode moved
+  // in on that runner (sts_directory_bulk_load_scim 1.8x, sts_scim_conformance
+  // 1.9x), with node B at 97.5 % CPU. Its cost is LINEAR in the authorities:
+  // each CRL, OCSP answer and caIssuers certificate is found by (scope, ca)
+  // and built for that authority alone (common/pki_revocation.js
+  // authorityFor()), with no read barrier refused (no STS-STORE-0039 on
+  // either node while it ran). So the leash grows with the suite's realms,
+  // not the service.
   { file: 'sts_pki_distribution_points.js', browser: false,
-    reuseConnections: true, timeoutMs: 900000 },
+    reuseConnections: true, timeoutMs: 1500000 },
   // THE POSTGRESQL METRICS PAGE (2026-09-11). `local: true` on the first of
   // `tests/CLAUDE.md`'s two questions — it drives `/admin/database` and
   // `/admin-api/database`, and the tree that adds a page to that console is
@@ -1122,6 +1224,47 @@ const JOBS = [
   { file: 'sts_uma.js',                  browser: false },
   { file: 'sts_xacml_remote_pep.js',     browser: false,
     docker: true },
+  // A REMOTE PEP REVERSE-PROXY CLUSTER BEHIND A LOAD BALANCER (2026-11-16,
+  // rcbj: "add the reverse proxy cluster test. Model it after the two node
+  // remote pep cluster we have on 8081"): two members on their own RFC 7523
+  // keys, one cluster's routes in front of the companion's /pep-app, an
+  // HAProxy sticky by source on 9543 and round robin on 9443 — public, a
+  // role holder, an administrator and a person without the role, one route
+  // edit and the audit, asserted by the SAME functions first against one
+  // standalone PEP holding the document as its own and then against the
+  // cluster through the balancer and on each member. The LAUNCHER provides the
+  // topology (the `pep-cluster` profile, STS_TEST_PEP_CLUSTER_MODES), so it
+  // runs in CI; with none it declines to run, saying why. Not `docker`: it
+  // starts nothing. A realm of its own, left standing. `local: true`: the
+  // remote PEP, its cluster and the proxy are ours. ITS OWN WATCHDOG
+  // (2026-11-16): the listener table changes and observes about a hundred
+  // settings at some ten seconds each, so the shared 300 s killed it two
+  // listeners in, every row passing, on the first local memory run.
+  { file: 'sts_xacml_pep_proxy_cluster.js', browser: false, local: true,
+    timeoutMs: 2400000 },
+  // #2026: an embedded remote PEP (#1206) on its own DPoP-bound tokens, as
+  // the iya-pep package sends them: registration refused unbound, bound
+  // elsewhere, with an unsupported protocol version and with mode on a
+  // container (each code on the audit log), then accepted with kind,
+  // application, mode and protocol version on /admin-api/xacml/peps; a
+  // heartbeat's policyEvents, and the next heartbeat refused once the
+  // binding moves; AuthZEN in central mode scoped to the bound application
+  // (xacml_pep_embedded in process). In a realm of its own.
+  { file: 'sts_xacml_pep_embedded.js', browser: false, local: true },
+  // #2027: the policy pull scoped to a bound application, pulled as the
+  // iya-pep package pulls it: an enforcing application's own policy to its
+  // local PEP and nobody else, the root and its closure for one that
+  // enforces nothing, the scope's own token (304, unmoved by a change
+  // outside it), the refusals with their codes, and the row's pullScope
+  // and audit (xacml_pep_scope in process). In a realm of its own.
+  { file: 'sts_xacml_pep_scope.js', browser: false, local: true },
+  // #2028: a policy change heard over Shared Signals. A deploy to the root
+  // an application is decided by puts one pep-policies-changed SET on the
+  // bound application's poll stream and none on another application's, and
+  // ssfAllowedEvents naming only caep withholds it and lists the PEP in the
+  // application's pepEventsExcluded (pep_policies_changed in process). In a
+  // realm of its own.
+  { file: 'sts_pep_policies_changed.js', browser: false, local: true },
   // THE SOCKETS AND DOORS A DEPLOYED CLUSTER IS MOST LIKELY TO BREAK
   // (2026-09-18): every one of these families was covered in process and by
   // nothing driven over the network, so a stack behind a load balancer said
@@ -1287,6 +1430,16 @@ const JOBS = [
   // name that is not the Response URI's host. `local: true`: this
   // repository's Verifier.
   { file: 'sts_oid4vp_x509.js',          browser: false },
+  // A POST-QUANTUM mdoc OVER THE WIRE (#2716, after #2687): a throwaway
+  // development realm's oid4vci.mdocSigningAlgorithm set to ML-DSA-65 and
+  // then ML-DSA-87-ES384; an mso_mdoc issued through OpenID4VCI to a device
+  // key of the same algorithm, its MSO and its x5chain to the ML-DSA-87
+  // IACA checked independently, presented by OpenID4VP with a DeviceAuth in
+  // that algorithm and accepted; refused under the wallet compatibility mode
+  // and with keys.postQuantumSigning off; the ES256 default before and
+  // after. The wallet is mdoc_wallet_kit.js (LOCAL_HELPERS). `local: true`:
+  // this repository's issuer and Verifier.
+  { file: 'sts_oid4vp_mdoc_pq.js',       browser: false, local: true },
   // OPENID CONNECT NATIVE SSO AND THE DEVICE REGISTER (#130, 2026-09-23):
   // the device secret and its ou=devices entry, the section 4 exchange and
   // its refusals, RFC 8693's token types, a session ending, revocation.
@@ -1298,6 +1451,13 @@ const JOBS = [
   // Devices, Device registration and /admin/ldap/devices. `local: true`:
   // this repository's register and API.
   { file: 'sts_devices.js',              browser: false },
+  // THE ADMINISTRATIVE SURFACE NEEDS A COMPLIANT REGISTERED DEVICE (#2179):
+  // the one job that turns devices.requireCompliantDeviceForAdmin on (every
+  // suite stack runs with it off), in a throwaway realm it removes when it
+  // passes — unarmed admission, arming, the armed refusals, refresh,
+  // programs and a program's recovery, over the HTTP console helper.
+  // `local: true`: the policy, the console and the API are ours.
+  { file: 'sts_admin_device_requirement.js', browser: false, local: true },
   // MONITORING → TLS CONNECTION (#597, 2026-10-12): `/tls`,
   // `/tls/forwarded` and the two open truststore acts unrouted; the console
   // page and its operation, `GET /admin-api/tls-connection`, describing a
@@ -1317,12 +1477,14 @@ const JOBS = [
   // console. The settings job writes the default realm's master for a moment
   // to prove the one row a request can reach at the client truststore, which
   // every listener reads, so it is `exclusive`.
-  { file: 'sts_paranoid_pki_settings.js', browser: false, exclusive: true },
-  { file: 'sts_paranoid_pki_console.js', browser: true },
-  { file: 'sts_paranoid_pki_tls.js', browser: false, exclusive: true },
-  { file: 'sts_paranoid_pki_outbound.js', browser: false },
-  { file: 'sts_paranoid_pki_signers.js', browser: false },
-  { file: 'sts_paranoid_pki_attestation.js', browser: false },
+  { file: 'sts_paranoid_pki_settings.js', browser: false, local: true,
+    exclusive: true },
+  { file: 'sts_paranoid_pki_console.js', browser: true, local: true },
+  { file: 'sts_paranoid_pki_tls.js', browser: false, local: true,
+    exclusive: true },
+  { file: 'sts_paranoid_pki_outbound.js', browser: false, local: true },
+  { file: 'sts_paranoid_pki_signers.js', browser: false, local: true },
+  { file: 'sts_paranoid_pki_attestation.js', browser: false, local: true },
   // DIRECTORY → POST-LOGIN ACTIVITIES (#1111, 2026-10-28; #1123): the
   // console page's shell, the five operations in the document and the gate,
   // the view and its group chooser, the refusals (a missing group 0530),
@@ -1330,6 +1492,125 @@ const JOBS = [
   // paused, resumed and ended. `local: true`: this repository's console and
   // management API.
   { file: 'sts_post_login_activities.js', browser: false },
+  // EVERY POST-LOGIN ACTIVITY STARTED OVER /admin-api (#2009 P4): in a
+  // realm of its own, the view offering all three, `pqc-mail-encryption`
+  // and `piv-reissue` started for a group made here, refused twice for the
+  // same people (0492), paused, resumed and ended; the passkey migration
+  // beside them for the same group; an activity outside the three refused
+  // by the schema. What each reminder says is in process
+  // (`tests/post_login_started_kinds.js`).
+  { file: 'sts_post_login_started_kinds.js', browser: false, local: true },
+  // DIRECTORY → HARDWARE TOKENS (#1955 P1): the console page's shell, the
+  // two operations in the document and the gate, the view's paging and
+  // filters, and the lost-key act's refusals. The register's behaviour
+  // with real tokens is tests/hardware_tokens.js, in process: nothing over
+  // HTTP can make a token, which is recorded only from attestation.
+  { file: 'sts_hardware_tokens.js', browser: false, local: true },
+  // IMPORTED OATH TOKENS OVER HTTP (#1955 P4): a PSKC seed file made in the
+  // run imported under its pre-shared key (the wrong key refused), listed,
+  // assigned to a person, refused twice, retired by the lost-key act and
+  // removed; no answer carries the secret, the key or an error code. What a
+  // code does at a sign-in is tests/hotp.js and tests/oath_tokens.js.
+  { file: 'sts_oath_tokens.js', browser: false, local: true },
+  // IMPORTED OATH TOKENS WITH oathtool (#2062, umbrella #2055): a PSKC
+  // file made in the run imported by the administrator, each token claimed
+  // on the portal and used at /authn with codes OATH Toolkit's oathtool
+  // computes from its seed — HOTP's counter moved and a reused code
+  // refused, TOTP's spent step refused and the next one accepted — the
+  // tokens on the entries (ldapsearch), and refused once reported lost.
+  // `clientLab: true`: skipped where there is no lab.
+  { file: 'sts_oath_oathtool.js', browser: false, local: true,
+    clientLab: true },
+  // YUBIKEY OTP AND YK-VAL 2.0 OVER HTTP (#1955 P5): a CSV and a client
+  // made in the run, the verify endpoint's statuses and HMAC, and the
+  // three settings put back on the realm this job created. The policy
+  // row is tests/yubiotp.js, in process.
+  { file: 'sts_yubiotp.js', browser: false, local: true },
+  // YUBIKEY OTP THROUGH pam_yubico (#2061, umbrella #2055): Yubico's PAM
+  // module in the client lab, driven by pamtester, asks /wsapi/2.0/verify
+  // about OTPs Yubico's reference generator (ykgenerate) makes for a token
+  // imported from a CSV made at run time: signed in, a replay, a forged
+  // OTP and a wrong client key refused, the token on the entry (ldapsearch)
+  // and, reported lost on the portal, refused and off it. `clientLab: true`.
+  { file: 'sts_yubiotp_pam.js', browser: false, local: true,
+    clientLab: true },
+  // A YUBIKEY PIV KEY ATTESTATION OVER EST (#1955 P2), in a throwaway realm:
+  // an attested request recorded as a hardware token, an attestation of
+  // another key and of another slot refused, enrol-piv on /admin-api, and
+  // escrow refused off, issued (or 503 without a key-encryption key) on,
+  // and not recovered without PIV_KEY_RECOVERY. Its Yubico-shaped chain is
+  // made at run time; the verifier's refusals in full are
+  // tests/piv_attestation.js, in process.
+  { file: 'sts_piv_attestation.js', browser: false, local: true },
+  // PIV ON A CARD WITH THE CLIENTS A PERSON USES (#2059): a key generated
+  // on the client lab's PIV card (PivApplet attesting as a YubiKey 5) and
+  // attested, enrolled through the portal and EST, signing in over mutual
+  // TLS (curl's PKCS#11 engine) and PKINIT (MIT kinit over OpenSC), the card
+  // reported lost and both refused, a stock PivApplet card refused.
+  // `clientLab: true`: skipped without CLIENT_LAB_URL (tests/CLAUDE.md,
+  // *THE CLIENT LAB*).
+  { file: 'sts_piv_card.js', browser: false, local: true, clientLab: true },
+  // S/MIME MAIL DECRYPTED WITH THE KEY ON A PIV CARD (#2058): a 9d key on
+  // the client lab's card, its attested certificate registered on the
+  // portal as the person's S/MIME certificate, the service's mail delivered
+  // to the lab's postfix over STARTTLS and opened by openssl cms through
+  // OpenSC; without the card's key it cannot be. `clientLab: true`.
+  { file: 'sts_piv_smime.js', browser: false, local: true, clientLab: true },
+  // CERTIFICATE SIGN-IN PROFILES AND RFC 9440 OVER REAL HANDSHAKES (#2012):
+  // an outside chain bound by issuer and serial through a realm's
+  // certSignIn.profiles, outside the profile, a name binding refused without
+  // lowAffinity, and a forwarded Client-Cert believed from the named proxy
+  // only. Posts two test Roots to the client truststore and removes them;
+  // every setting is the throwaway realm's. The logic in full is
+  // tests/certificate_binding.js, in process. Since #2081 also every
+  // stored binding method and email, each with the account disabled,
+  // renewal under the same key and a new one, and an expired leaf; the
+  // values worked out by openssl as docs/v1.2.x/configure-tls.md says.
+  // Since #2089 revocation end to end (a leaf its CA's CRL lists, one whose
+  // CRL is never published) in development and in a product-mode realm.
+  { file: 'sts_cert_sign_in_profiles.js', browser: false, local: true },
+  // THE CERTIFICATE SIGN-IN HANDOFF OVER A REAL SECOND LISTENER (#2081): a
+  // throwaway realm's own listener on STS_TEST_REALM_LISTENER_PORT asking
+  // for a certificate, certificate-sign-in mapped to it; the screen's link,
+  // the listener's 303 back, the act on the main port, and the refusals
+  // (used, another browser, a certificate bound to nobody, the option off);
+  // and (#2089) with tls.mainPortDisableOptionalClientCertificate on, no
+  // certificate arriving on the main port, a password sign-in completing
+  // and the card still signing in through the listener. Exclusive: that
+  // port is the one sts_realm_listener.js binds too, and section D changes
+  // the main port for every connection.
+  { file: 'sts_cert_handoff.js', browser: false, local: true,
+    exclusive: true },
+  // OpenPGP KEYS AND THE WEB KEY DIRECTORY OVER HTTP (#1955 P6): a key made
+  // here registered through /admin-api/openpgp on its proof, and the
+  // directory answering it on a domain only this job uses; the depth is
+  // tests/openpgp_keys.js, in process.
+  { file: 'sts_openpgp.js', browser: false, local: true },
+  // OpenPGP MAIL BETWEEN TWO PEOPLE, THE KEY ON THE CARD (#2057, umbrella
+  // #2055): the recipient's key generated on the client lab's OpenPGP card
+  // (gpg --card-edit), the portal's challenge clear-signed on it,
+  // registered and published; a sender finds it by name through the Web
+  // Key Directory (gpg --auto-key-locate wkd, openpgpkey.<domain> on a
+  // custom listener the job adds and takes away), encrypts and sends with
+  // sendmail to the lab's postfix; decrypted on the card, and not with the
+  // card out; this service's emailed code arriving PGP/MIME and decrypted
+  // on the card; withdrawn, 404. `clientLab: true`. Holds port 443.
+  { file: 'sts_openpgp_card_mail.js', browser: false, local: true,
+    clientLab: true },
+  // SSH USER CERTIFICATES OVER HTTP (#1955 P3): a key made here, issued
+  // and revoked through /account-api, checked as an OpenSSH certificate
+  // and a KRL without this service's own parser. The issuer's decisions
+  // are tests/ssh_user_ca.js, in process. This job is not opt-in.
+  { file: 'sts_ssh_user_ca.js', browser: false, local: true },
+  // SSH USER CERTIFICATES AGAINST A REAL sshd (#2060, umbrella #2055):
+  // OpenSSH in the client lab trusting the realm's CA and KRL, a key in
+  // ssh-agent and one on the virtual PIV card (ssh -I) certified through
+  // the device grant, the certificate on the person's entry read and
+  // REMOVED with a real ldapmodify over LDAPS (a revocation), a write-back
+  // taken off again, the person's own revoke, and ssh refused after each
+  // KRL refresh. `clientLab: true`: skipped where there is no lab.
+  { file: 'sts_ssh_client_lab.js', browser: false, local: true,
+    clientLab: true },
   // LINKING A WEBAUTHN PLATFORM CREDENTIAL ON /portal/devices, IN A REAL
   // BROWSER (#258, 2026-10-06): Chrome's virtual authenticators enrol a
   // roaming key and a platform key on /portal/keys; the roaming one is
@@ -1625,6 +1906,36 @@ const JOBS = [
   // (RSA-OAEP and ECDH-ES), WS-Federation, a JWE ID Token, every refused
   // algorithm, plaintext in product, rotation and its grace period.
   { file: 'sts_federation_encryption.js', browser: false },
+  // AN APPLICATION'S OWN WS-TRUST DECRYPTION KEY PAIR (#1668, rcbj's
+  // request of 2026-11-19): issued from the realm's CA through /admin-api,
+  // the certificate downloaded, a wholly encrypted RST to it answered and
+  // one to the realm's key refused (STS-WSTRUST-0083), a client-made pair
+  // uploaded and used, and the pair removed. `local: true`: ours.
+  { file: 'sts_wstrust_decryption_key.js', browser: false, local: true },
+  // THE WS-TRUST XPATH BUILDER (#2046). `local: true`: this repository's
+  // console, in Chrome — each of the five fields' builder, the exact
+  // expression it writes, the exact values in the field's card and its
+  // switch, and the application `/admin-api` answers after Save. Its own
+  // application and console user, removed in a `finally`.
+  { file: 'sts_wstrust_xpath_builder.js', browser: true, local: true },
+  // CERTIFICATE SIGN-IN'S SETTINGS EDITORS (#2096, rcbj 2026-11-24, for
+  // #2080's editors). `local: true`: this repository's console, in Chrome,
+  // in a throwaway realm reached through the switcher — `wire()` driven
+  // where `tests/cert_sign_in_editor.js` holds only the pure functions: a
+  // certSignIn.profiles profile written with the editor (an issuer picked
+  // from the client truststore, presets, the low-affinity lock), reordered,
+  // saved and read back exactly; a hand-written value saved byte for byte;
+  // piv.attestationAnchors' PEM list; listeners.applications; and a
+  // person's binding values derived from an uploaded certificate, added
+  // and removed. Its truststore Root is removed and every setting reset.
+  { file: 'sts_cert_sign_in_editors.js', browser: true, local: true },
+  // FORMS DRAWN AFTER THE PAGE, IN A TRUST REALM (#2098). `local: true`:
+  // this repository's console and portal, in Chrome, in a throwaway realm:
+  // the WS-Trust protection list redrawn by a ticked box posts its + and
+  // trash into the realm, the + is claimed and the save read back; the
+  // delegate search's Choose posts into the realm and names the delegate.
+  // Its default-realm console user is removed in a `finally`.
+  { file: 'sts_realm_late_forms.js', browser: true, local: true },
   // EVERY SAML 2.0, SAML 1.1, WS-TRUST AND WS-FEDERATION DOCUMENT THIS
   // SERVICE EMITS, AGAINST THE PUBLISHED OASIS AND W3C XML SCHEMAS (#188,
   // 2026-09-24): metadata, Responses on every binding, the ArtifactResponse,
@@ -1640,6 +1951,22 @@ const JOBS = [
   // modes (a skip ignored in product, a CA file honoured), the RFC 9728
   // import under federation's policy, and XACML's in-force view.
   { file: 'sts_outbound_tls.js',         browser: false },
+  // #2474, #2481: security.outboundAllowedHosts written through a
+  // development realm's own config/set, observed at oidc_partner_kit.js's
+  // stand-in OpenID Provider (OUTBOUND_TEST_HOST): another host listed,
+  // check-partner refused before the dial; the partner's host listed, its
+  // key set read; another spelling of it still naming it. The realm is
+  // removed on a pass.
+  { file: 'sts_outbound_allowed_hosts.js', browser: false, local: true },
+  // #2715 (follow-up of #2694): fedFapiSigningAlg and fedDpopAlg as the
+  // partner sees them — oidc_partner_kit.js's stand-in as a FAPI 2.0
+  // authorization server and, on the same listener, a Bluesky server,
+  // directory and data server (OUTBOUND_TEST_HOST). Under the default,
+  // ML-DSA-65 and ML-DSA-65-ES256, the client assertion, request object and
+  // every DPoP proof verified by the job's own code (node crypto, noble);
+  // STS-FED-0270 for a Bluesky server not listing the choice. The realm is
+  // removed on a pass.
+  { file: 'sts_federation_signing_algs.js', browser: false, local: true },
   // #104 (2026-09-23): the deliberate defects and the loosening SPIFFE
   // switches — refused on write in a product realm, and ignored where they
   // are read once a realm holding them is switched to product (the ID
@@ -1771,6 +2098,16 @@ const JOBS = [
   // base twice (the balancer in cluster mode).
   { file: 'sts_cluster_single_use.js', browser: false, local: true,
     optIn: '444' },
+  // #1590: a Shared Signals stream paused, enabled, patched or deleted at
+  // one node while the other is polled for it: what was asked is what both
+  // answer afterwards. The nodes are STS_TEST_NODE_URLS, as above.
+  { file: 'sts_ssf_cluster_streams.js', browser: false, local: true },
+  // #1590 P6: a realm created at node A becomes whole at node B — a
+  // LIVENESS check: partial sightings are counted, not failed, until #2931
+  // applies a page in one turn — and a refused field-grid save writes
+  // nothing at either (its modifyTimestamp held). STS_TEST_NODE_URLS names
+  // the nodes.
+  { file: 'sts_unit_atomicity.js', browser: false, local: true },
   // D12 (#444): the directory's socket rules in a product and a
   // development realm — binds and reads (directory_read_security,
   // directory_read_authorization), writes (directory_write_authorization),
@@ -1841,6 +2178,9 @@ const JOBS = [
   // (OUTBOUND_TEST_HOST), its acts and refusals; the client address on rows.
   { file: 'sts_audit_export.js', browser: false, local: true,
     optIn: '444' },
+  // One session's audit rows (#1332). Not a #444 job: it runs with the
+  // suite, without STS_TEST_444.
+  { file: 'sts_audit_session.js', browser: false, local: true },
   // D12 (#444): a person's attribute editor and field grid through
   // /admin-api, the codes behind a person's key-pair refusals, and who
   // wrote an address deciding whether it is verified (console, SCIM, LDAP).
@@ -2026,6 +2366,12 @@ const JOBS = [
   // change (tests/refresh_token_encryption.js).
   { file: 'sts_refresh_token_encryption.js', browser: false, local: true,
     optIn: '444' },
+  // #2712: a named authorization server's own refresh_token_signing_alg,
+  // refresh_token_encryption_alg and _enc (ML-DSA-65 in ML-KEM-768, the
+  // composite ML-DSA-65-ES384 in HPKE-10-KE) at its own token and
+  // introspection endpoints, their refusals by code, and the realm's
+  // CNSA 1.0 default beside them. Not a #444 job, so it runs by default.
+  { file: 'sts_named_server_refresh_tokens.js', browser: false, local: true },
   // D12 (#444): /admin-api/keys/history through a rotation and an emergency
   // rotation — retired, dropped with the certificate kept, no private
   // material (tests/signing_history.js).
@@ -2073,6 +2419,9 @@ const JOBS = [
   // Needs OUTBOUND_TEST_HOST.
   { file: 'sts_oidc_registration.js', browser: false, local: true,
     optIn: '444' },
+  // #1329: language-tagged client metadata and the consent catalog's scope
+  // sentences, on the sign-in and consent views. No listener of its own.
+  { file: 'sts_localized_metadata.js', browser: false, local: true },
   // D12 (#444): authorization_code_once.js — a code presented once whatever
   // the outcome (STS-OAUTH-0789), its 30-second floor waited out, the replay
   // revoking what the first redemption and its refresh bought, two at once,
@@ -2240,10 +2589,14 @@ const JOBS = [
   { file: 'sts_account_disable.js', browser: false, local: true,
     optIn: '444',
     testPeer: true },
-  // D12 (#444): /account-api's table, its gate's three codes and its body
-  // rules (account_api).
+  // D12 (#444): /account-api's table and body rules; SSH certificate
+  // issuance, ownership, revocation and RFC 8628 device-grant CLI use.
   { file: 'sts_account_api.js', browser: false, local: true,
     optIn: '444' },
+  // #2447: one-time transaction identifiers on /account-api, in a
+  // throwaway realm. Not a #444 job, so every suite schedules it.
+  // Removed only when STS_TEST_REMOVE_REALMS=1.
+  { file: 'transaction_protection.js', browser: false, local: true },
   // D12 (#444): an application's allowed sign-in mechanisms and second
   // factors as a named authentication policy, at the screen, OAuth and
   // WS-Federation (authn_mechanism_enforcement, mfa_mechanism_enforcement).
@@ -2377,6 +2730,11 @@ const JOBS = [
   // (passkey_policy, passkey_pin_length, passkey_require_usernameless).
   { file: 'sts_passkey_policy_profile.js', browser: false, local: true,
     optIn: '444' },
+  // #1955 P7: legacy U2F credentials imported and used with the appid
+  // extension (the AppID's hash only with appid true), appidExclude on a
+  // registration, and credProtect asked and enforced. Throwaway realms of
+  // its own; every key made when it runs.
+  { file: 'sts_webauthn_u2f_import.js', browser: false, local: true },
   // D12 (#444): appPasskeyPolicy and a group's stsPasskeyPolicy, their
   // refusals, which profile a sign-in gets by client_id and by group
   // precedence, the application read's card data, the delete refused while
@@ -2474,6 +2832,10 @@ const JOBS = [
   // signers (signer_truststore, pinned_signers).
   { file: 'sts_signer_trust.js', browser: false, local: true,
     optIn: '444' },
+  // #2118 phase 4: named truststores and their use cases through
+  // /admin-api/truststores, in throwaway realms; the default realm's
+  // service-wide half is tests/truststores_api.js's, in process.
+  { file: 'sts_truststores.js', browser: false, local: true },
   // D12 (#444): the main port's chain ends with the service Root, byte for
   // byte (tls_presented_root).
   { file: 'sts_tls_presented_root.js', browser: false, local: true,
@@ -2805,6 +3167,12 @@ const JOBS = [
   // refusals through the editor's API (xacml_pap).
   { file: 'sts_xacml_pap.js', browser: false, local: true,
     optIn: '444' },
+  // #2025: an embedded remote PEP bound to its application through
+  // /admin-api/xacml (set-pep-application, clear-pep-application,
+  // issue-pep-credential with an application), the application's page, the
+  // clean-up when the application is deleted, and the audit rows
+  // (xacml_pep_binding in process). In a realm of its own.
+  { file: 'sts_xacml_pep_binding.js', browser: false, local: true },
   // D12 (#444): the AuthZEN binding for OAuth 2.0 token exchange over
   // /access/v1/evaluation(s), in both modes (authzen_token_exchange).
   // Posts an outside test Root to the client truststore and removes it.
@@ -2870,7 +3238,8 @@ const JOBS = [
   { file: 'sts_jar_admin_client.js',     browser: false },
   // #293 WP3 (2026-10-13): OpenID Connect Back-Channel Logout delivered to
   // the test peer's `bcl` role (tests/peer/peer_bcl.js), which verifies each
-  // Logout Token as a relying party must; a product realm refusing the
+  // Logout Token as a relying party must; a product realm whose
+  // security.outboundAllowedHosts admits no internal address refusing the
   // peer's private address (STS-OAUTH-0534). Needs the peer (`testPeer`).
   { file: 'sts_backchannel_logout.js',   browser: false,
     testPeer: true },
@@ -2933,7 +3302,30 @@ const JOBS = [
   // connection is TLS as postgres reports it, that the database's certificate
   // is verified, and that a missing database stops the start. Skips where no
   // database is supplied (an AWS target, ./run-coverage.sh).
-  { file: 'sts_persistence_postgres.js', browser: false },
+  //
+  // IN THE `bulk` LANE SINCE 2026-11-18: it is the one job that loads the
+  // RUNNER (two iya-sts processes of its own at once, each with a request
+  // worker: the runner container went from ~0.2-0.6 GB to 1.6 GB in it), and
+  // in every mode but cluster it ran beside the bulk loads, which start with
+  // the last segment. GitHub run #468's resources.log: single-node, beside
+  // sts_directory_bulk_load_scim and _ldap, the mode's lowest available
+  // memory (2.5 GB) and the CPU saturated in 14 % of its samples; cells, the
+  // run queue at 7.0 against the mode's 4.0. In the lane it runs before the
+  // three loads, one at a time with them, and beside the `main` lane's one
+  // job; it touches nothing another job reads (its own database, its own
+  // processes), which is what a lane asks. Measured cost, from the same
+  // logs: about +3.5 minutes in single-node, mariadb and cells (the lane,
+  // ~15-18 minutes, is the last segment's long pole), -0.5 in memory, none
+  // in cluster. `exclusive: true` would separate it from the loads too, but
+  // it would push the whole lane past it and cost ~+10.5 minutes there —
+  // single-node's 175 minutes of jobs against its 190-minute bound.
+  //
+  // WHAT THIS DOES NOT FIX: the cluster mode's watchdog kill (#468, 300 s,
+  // one second after "Test completed successfully", its teardown dropping
+  // the database). There the lane is already deferred and the job ran with
+  // nothing beside it; the pressure was the stack itself — both nodes at
+  // 5.1-5.2 GB resident, 6 GB of swap in use, 0.7-0.8 GB available.
+  { file: 'sts_persistence_postgres.js', browser: false, lane: 'bulk' },
   // OAuth 2.0 Attestation-Based Client Authentication (#229): a client
   // attester made at run time, the challenge endpoint, PAR, the code and
   // refresh token bound to the client instance, the DPoP combined mode and
@@ -3071,9 +3463,10 @@ const JOBS = [
 // THE HELPERS, and `env/local.js`. None of these is a job; every one of them is
 // reached by a `require` from at least one job above, which is the whole reason
 // it is here. The set was computed as the transitive local-require closure of
-// the copied jobs, not chosen — so a job that grows a new
-// `require('./x.js')` over there arrives here as a MISSING MODULE at load time,
-// which is a failed job with a name in it rather than a silent gap.
+// the jobs, not chosen. Nothing copies a new require in from the parent
+// (#430, 2026-10-23): a `require('./x.js')` that names nothing in this
+// directory fails at load as MODULE_NOT_FOUND, a failed job with a name in
+// it rather than a silent gap.
 // ---------------------------------------------------------------------------
 const HELPERS = [
   'browser_flags.js',
@@ -3091,18 +3484,15 @@ const HELPERS = [
 ];
 
 // ---------------------------------------------------------------------------
-// THE HELPERS THAT ARE OURS (2026-09-06). Same idea as a job's `local: true`
-// and it needed a list of its own for the same reason: `HELPERS` above is
-// vendored FROM the parent, and a file of ours listed there is reported GONE
-// UPSTREAM by `--vendor-check` for ever — which is a permanent red line about
-// a file that is exactly where it should be.
+// THE HELPERS THAT ARE OURS (2026-09-06). Same idea as a job's `local: true`.
+// `HELPERS` above began as the parent's require closure. `--vendor-check` is
+// gone with the sync (#430, 2026-10-23): a file in either list is maintained
+// here, and neither list says which repository may edit it. See the header.
 //
-// They are still listed rather than merely present, because the reason HELPERS
-// exists at all is the other half of that check: the set was computed as the
-// transitive local-require closure of the jobs, so a job that grows a
-// `require('./x.js')` arrives as a MISSING MODULE at load time rather than as
-// a silent gap. A local helper that nothing lists gets that guarantee from
-// nothing.
+// They stay listed rather than merely present so that closure is written
+// down. A helper that nothing lists is still loaded by the `require` that
+// names it; the list is the record, not a gate that reports it GONE
+// upstream.
 const LOCAL_HELPERS = [
   // D12 (#444, phase 5): the plumbing of the six OAuth wire jobs above —
   // throwaway realms, applications and a person through /admin-api, a
@@ -3136,20 +3526,48 @@ const LOCAL_HELPERS = [
   // A GET sent as a browser's top-level navigation (#1443), which Node's
   // fetch cannot send: sts_backchannel_logout.js, sts_multi_account.js.
   'navigation.js',
+  // Whether a page, an answer or a token names an address, by parsing
+  // every URL in it rather than searching for a substring (CodeQL
+  // js/incomplete-url-substring-sanitization, 2026-11-20).
+  'url_match.js',
+  // #2654: a recorded `<random>` accepting any random value in its place,
+  // for every `*_model_wire` test's firstDifference().
+  'wire_random.js',
   // The sign-in screen over `/authn-api` (#571): the shell, the view and
   // the act, with the CSRF binding — what every job that signs somebody in
   // at /authn/login goes through since the screen became a static surface.
   'authn_signin.js',
+  // #2716: an ISO/IEC 18013-5 mdoc holder — CBOR, enough DER for a
+  // certificate chain, ES256, ML-DSA and composite device keys through
+  // pqc.js, the OpenID4VP session transcript and the DeviceResponse — for
+  // sts_oid4vp_mdoc_pq.js. Requires nothing of the service.
+  'mdoc_wallet_kit.js',
   // The wallet's pages over `/authn-api/wallet` (#574): the start, the wait
   // page's view, the collection and the Digital Credentials API's answer,
   // with the same binding — what `sts_oid4vp_wallet.js` and `sts_siop.js`
   // drive since the wallet's pages became routes of the sign-in surface.
   'wallet_signin.js',
+  // A second opinion on a bbs-2023 credential (#1878): a proof derived from
+  // it and verified by Digital Bazaar's bbs-2023-cryptosuite, from the tests
+  // image's /opt/vc-suites — ldp_vc_issuance.js, ldp_vc_refresh.js and
+  // vc_did.js check the issuer with it.
+  'bbs_w3c.js',
   // The console's sign-in and a client of the operations its pages are
   // drawn from (#446). Copied from the parent on 2026-09-06 and written here
   // since; the static console (#446) made it a different helper from the
   // parent's, which signs in to a cookie-holding console.
   'console_signin.js',
+  // A person whose password is their own in every mode (#2160): a
+  // temporary password set by the job's administrator door, then the
+  // person's own change at the sign-in screen, since a typed password is
+  // temporary in product.
+  'own_password.js',
+  // What the static console asks for after a press, completed in the
+  // browser as an administrator would (#2196): the write scope's popup
+  // (#2189), its Continue, and a sign-in again (#2173), in the popup or on
+  // the page, never a refusal swallowed. The browser console jobs press
+  // their forms through it.
+  'console_steps.js',
   // The portal's sign-in and a client of the operations its pages are drawn
   // from (#568): the static portal signs in as the public client
   // `sts-user-portal` and draws every page from `/account-api`.
@@ -3194,12 +3612,16 @@ const LOCAL_HELPERS = [
   'gnap_flow.js',
   // ACME's independent client (RFC 8555 flattened JWS, RFC 7638, the External
   // Account Binding MAC, RFC 9773's certificate identifier). Node's crypto, the
-  // vendored PKI encoder for CSRs and pkijs; nothing from acme/.
+  // common/crypto_impl for CSRs (its own since #1280) and pkijs; nothing
+  // from acme/.
   'acme_client.js',
   // EST's independent client (RFC 7030, RFC 8951): a DER reader, the
   // certs-only, csrattrs and multipart parsers, and a KEM template CSR.
   // Node built-ins only; nothing from est/ or common/cert_enrollment.js.
   'est_client.js',
+  // The client lab's agent (#2056): its clients and virtual cards driven by
+  // a job, files in and out.
+  'client_lab.js',
   // SCEP's independent client (RFC 8894): node-forge for the PKCS#10, the
   // self-signed signer and the envelope, forge.asn1 and node's crypto for the
   // SignedData and the CertRep. Nothing from scep/ or cert_enrollment.js.
@@ -3214,6 +3636,10 @@ const LOCAL_HELPERS = [
   // tests/tlsfuzzer/sts_adapter.py; shared by sts_tlsfuzzer.js and the
   // in-process tests/tlsfuzzer_debugger.js. Nothing from the service.
   'tlsfuzzer_kit.js',
+  // The remote XACML PEP's half of the Schemathesis PLAN (2026-11-16): its
+  // surfaces, their auth and checks, and the provisioning of the PEP lane;
+  // required by schemathesis_kit.js, which sts_schemathesis.js runs.
+  'schemathesis_pep.js',
   // A registered OAuth client and a PKCE pair, for the jobs that start an
   // authorization request: product mode refuses an unknown client_id and a
   // public client without PKCE (2026-09-18).
@@ -3225,7 +3651,8 @@ const LOCAL_HELPERS = [
   // told to trust through a `…CaFile` setting, for the jobs that run a push
   // or notify listener of their own — product mode ignores every skip of
   // verification — and the directory shared with the service its certificate
-  // is written to. The vendored PKI encoder; no key material is committed.
+  // is written to. common/crypto_impl's encoder (its own since #1280); no
+  // key material is committed.
   'outbound_test_ca.js',
   // A CRL DISTRIBUTION POINT FOR A CA A TEST MADE (#174): an empty list
   // signed by that CA, served from the job's own process on the address the
@@ -3299,10 +3726,10 @@ const LOCAL_HELPERS = [
 // here as MODULE_NOT_FOUND at load, which is a failed job with a name in it.
 //
 // The modules the jobs reach in THIS repository — `bbs2023.js` in
-// common/vendored/, `client_auth.js` in oauth-oidc/ — are NOT vendored and
-// must not be: they are the code under test. `run-report.js` points
-// MOCK_STS_DIR at the repository root so `module_paths.js` finds them where
-// they actually live.
+// common/crypto_impl/ (this service's own since #663; the other engines
+// since #1280), `client_auth.js` in oauth-oidc/ — are the code under test,
+// not copies of the client's. `run-report.js` points MOCK_STS_DIR at the
+// repository root so `module_paths.js` finds them where they actually live.
 // ---------------------------------------------------------------------------
 const CLIENT_MODULES = [
   // named directly by a job

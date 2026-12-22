@@ -85,6 +85,9 @@
 // ---------------------------------------------------------------------------
 
 import helpers = require('./helpers');
+// A rate limit's refusal as a catalog sentence (#2006), so the page that
+// draws it does so in its own language.
+import Sentence = require('./sentence');
 import config = require('./config');
 import mode = require('./mode');
 import stsCrypto = require('./crypto');
@@ -134,9 +137,10 @@ const CSRF_FIELD = 'csrf_token';
 
 // The growing wait on a password door (#1448): doubling from a quarter of a
 // second to four, and forgotten after a quarter of an hour's quiet.
-const FAILURE_DELAY_BASE_MS = 250;
-const FAILURE_DELAY_CAP_MS = 4000;
-const FAILURE_QUIET_MS = 900000;
+import CommonProperties = require('./properties');
+const FAILURE_DELAY_BASE_MS = CommonProperties.FAILURE_DELAY_BASE_MS;
+const FAILURE_DELAY_CAP_MS = CommonProperties.FAILURE_DELAY_CAP_MS;
+const FAILURE_QUIET_MS = CommonProperties.FAILURE_QUIET_MS;
 // A door with no request behind it counts by identity alone: a Kerberos
 // datagram's address can be forged, and a shared bucket would refuse everybody.
 const NO_ADDRESS = { headers: {}, socket: {} };
@@ -153,7 +157,8 @@ interface WebSecurityDeps {
   config: { value(key: string): any };
   crypto: { constantTimeEquals(a: string, b: string): boolean };
   errorCodes: typeof errorCodes;
-  clusterSecrets: { get(name: string): Buffer };
+  clusterSecrets: { get(name: string): Buffer;
+                   keys?: (name: string) => Buffer[] };
   clusterCounters: typeof clusterCounters;
   clientAddress: { clientAddressOf(req: any): string };
   // The rate-limit buckets, the module-scope store below.
@@ -192,8 +197,20 @@ interface BucketCheck {
   on: boolean;
 }
 
-// A caller's ceiling: a bare number for both buckets, or each named.
-type NamedLimit = number | { identity?: number; address?: number } | null;
+// A caller's ceiling: a bare number for both buckets, or each named. The
+// object form may also name its own window and the code and sentence its
+// identity bucket refuses with (#2167, `subjectActShared()`), and say that
+// no address bucket is counted at all (`identityOnly`, ASVS 5.0.0 2.4.2's
+// follow-up: a signed-in subject's buckets are never refused by address,
+// so counting one was a store round trip that could decide nothing).
+type NamedLimit = number | {
+  identity?: number;
+  address?: number;
+  identityOnly?: boolean;
+  windowS?: number;
+  code?: string;
+  sentence?: string;
+} | null;
 
 // The answer every limiter function gives. `ok: false` carries the refusal.
 interface LimitAnswer {
@@ -203,6 +220,9 @@ interface LimitAnswer {
   retryAfterS?: number;
   shared?: boolean;
   detail?: string;
+  // The refusal's sentence (#2006), for a page that draws it in its own
+  // language; `detail` is its English.
+  said?: Sentence;
 }
 
 // ---------------------------------------------------------------------------
@@ -227,15 +247,25 @@ interface LimitAnswer {
 // limiter is for.
 const buckets = realms.sharedMap({ persist: 'security.rateLimitBuckets',
                                    retain: 'age',
+                                   // #1590 P2: an attempt is counted
+                                   // whether or not it then succeeds.
+                                   independent: 'an attempt counts ' +
+                                     'against its window when it is made',
                                    scope: 'shared',
                                    // #333: the window's `until`, ms.
                                    expiresAt: realms.expiryField('until',
                                                                  1) });
-const MAX_BUCKETS = 20000;
+const MAX_BUCKETS = CommonProperties.MAX_BUCKETS;
 
 // The scope the shared windows are counted under — see the block above
 // `WebSecurity.bucketChecks()`.
 const SHARED_SCOPE = 'security.rate-limit';
+// `attemptAndShare()`'s counts in flight, by bucket, and how many it
+// skipped for want of room: this process's, bounded at the insert by
+// SHARED_COUNTS_IN_FLIGHT (#2935).
+const sharedInFlight: Map<string, { owed: boolean }> = new Map();
+const SHARED_COUNTS_IN_FLIGHT = CommonProperties.SHARED_COUNTS_IN_FLIGHT;
+let sharedCountsSkipped = 0;
 
 /**
  * The two controls every browser-facing form needs: a CSRF token derived
@@ -363,7 +393,16 @@ class WebSecurity {
                        'service drew.' },
                              'STS-HTTP-0015');
     }
-    const same = crypto.constantTimeEquals(presented, this.tokenFor(id));
+    // UNDER ANY KEY A VERIFIER ACCEPTS (#2220): the current CSRF key, a
+    // published next one, and the previous one while its overlap lasts, so
+    // a form drawn before a rotation still posts after it.
+    const { clusterSecrets } = this.deps;
+    const candidates = typeof clusterSecrets.keys === 'function'
+      ? clusterSecrets.keys('csrf') : [clusterSecrets.get('csrf')];
+    const same = candidates.some(function (key) {
+      return crypto.constantTimeEquals(presented,
+        String(stsCrypto.hmac('sha256', key, id, 'base64url')));
+    });
     log.debug("Leaving WebSecurity.checkCsrf().");
     return same
       ? { ok: true, reason: 'verified' }
@@ -374,13 +413,35 @@ class WebSecurity {
                         'STS-HTTP-0016');
   }
 
-  private windowMs(): number {
+  // The window a call counts in: the caller's own where its limit names one
+  // (#2167), `security.rateLimitWindowS` otherwise.
+  private windowMs(limit?: NamedLimit): number {
     const { log, config } = this.deps;
     log.debug("Entering WebSecurity.windowMs().");
+    const own = (limit && typeof limit === 'object')
+      ? Math.floor(Number(limit.windowS) || 0) : 0;
     log.debug("Leaving WebSecurity.windowMs().");
-    return Math.max(1,
-                    Number(config.value('security.rateLimitWindowS') || 60)) *
-           1000;
+    return own > 0 ? own * 1000
+      : Math.max(1, Number(config.value('security.rateLimitWindowS') || 60)) *
+        1000;
+  }
+
+  // The code and the catalog sentence a refusal by `kind` goes out with:
+  // the identity bucket's may be the caller's own (#2167); otherwise the
+  // two the limiter always used.
+  private refusalTerms(limit: NamedLimit | undefined, kind: string,
+                       failed: boolean): { code: string; key: string } {
+    const { log } = this.deps;
+    log.debug("Entering WebSecurity.refusalTerms().");
+    const own = (limit && typeof limit === 'object' && kind === 'identity')
+      ? limit : null;
+    const code = (own && own.code) ||
+      (kind === 'address' ? 'STS-HTTP-0018' : 'STS-HTTP-0017');
+    const key = (own && own.sentence) || (failed
+      ? 'refusals.authn.tooManyFailedAttempts'
+      : 'refusals.authn.tooManyAttempts');
+    log.debug("Leaving WebSecurity.refusalTerms().");
+    return { code: code, key: key };
   }
 
   private limitFor(kind: string): number {
@@ -418,27 +479,43 @@ class WebSecurity {
     return address;
   }
 
-  private prune(now: number): void {
+  private prune(_now: number): void {
     const { log, buckets } = this.deps;
     log.debug("Entering WebSecurity.prune().");
     if (buckets.size < MAX_BUCKETS) {
       log.debug("Leaving WebSecurity.prune().");
       return;
     }
-    // Oldest first — Map iterates in insertion order — which is the same rule
-    // admin_stats.js's caps follow. A limiter that grew without bound would be
-    // a denial of service of its own.
+    // A limiter that grew without bound would be a denial of service of its
+    // own. WHICH ONES GO (#1590): the finished first, then those that counted
+    // least, then those ending soonest. It was the oldest, and the table is
+    // one replicated map, so a spray of fresh names at any node evicted the
+    // bucket of the one name being guessed at every node; a sprayed name
+    // counts one, and the name under attack counts many, so it stays.
     const cutoff = Math.floor(MAX_BUCKETS / 4);
-    let dropped = 0;
+    const now = Date.now();
+    const rows: Array<{ key: string; count: number; until: number }> = [];
     for (const key of buckets.keys()) {
-      if (dropped >= cutoff) {
-        break;
-      }
-      buckets.delete(key);
-      dropped += 1;
+      const row = buckets.get(key);
+      rows.push({ key: key, count: row ? Number(row.count) || 0 : 0,
+                  until: row ? Number(row.until) || 0 : 0 });
     }
+    rows.sort(function (a, b) {
+      const aDone = a.until <= now ? 0 : 1;
+      const bDone = b.until <= now ? 0 : 1;
+      return aDone - bDone || a.count - b.count || a.until - b.until ||
+        (a.key < b.key ? -1 : (a.key > b.key ? 1 : 0));
+    });
+    let dropped = 0;
+    rows.forEach(function (row): void {
+      if (dropped < cutoff || row.until <= now) {
+        buckets.delete(row.key);
+        dropped += 1;
+      }
+    });
     log.warn('websecurity: the rate-limit table reached ' + MAX_BUCKETS +
-             ' entries and the oldest ' + dropped + ' were dropped. That is ' +
+             ' entries and ' + dropped + ' (the finished, then the least ' +
+             'counted) were dropped. That is ' +
              'a cap on memory rather than a decision about any one caller.');
     log.debug("Leaving WebSecurity.prune().");
   }
@@ -516,8 +593,52 @@ class WebSecurity {
     if (!row || row.until <= Date.now() || row.count < 1) {
       return 0;
     }
-    return Math.min(FAILURE_DELAY_CAP_MS,
-                    FAILURE_DELAY_BASE_MS * Math.pow(2, row.count - 1));
+    return WebSecurity.delayFor(row.count);
+  }
+
+  /**
+   * The wait after a number of recent failures.
+   *
+   * @param count - the failures
+   * @returns milliseconds
+   */
+  static delayFor(count: number): number {
+    // A HOT PATH (every password attempt): no Entering/Leaving pair.
+    return count < 1 ? 0 : Math.min(FAILURE_DELAY_CAP_MS,
+      FAILURE_DELAY_BASE_MS * Math.pow(2, count - 1));
+  }
+
+  // THE FAILURES EVERY NODE COUNTED (#1590). This process's bucket is a
+  // replicated row written read-add-write, so two nodes, or two workers,
+  // refused at once both wrote the same count, and a later write could
+  // carry an older one: the wait grew about once per round of concurrent
+  // guesses. Where the windows are shared (postgres) each failure is also
+  // one atomic increment there, and the wait is the longer of the two.
+  // The shared window is a fixed quarter of an hour from the first failure
+  // rather than one that every failure extends, so the bucket, which is,
+  // keeps slowing a guesser that never pauses on this node.
+  // Null when the shared store could not be asked (#1590 review): the wait
+  // is then the cap, never this node's count alone.
+  private sharedFailures(identity: unknown, count: boolean)
+    : Promise<number | null> {
+    const { log, clusterCounters } = this.deps;
+    log.debug("Entering WebSecurity.sharedFailures().");
+    if (!clusterCounters.sharesWindows()) {
+      log.debug("Leaving WebSecurity.sharedFailures(). Not shared.");
+      return Promise.resolve(0);
+    }
+    const args = { scope: SHARED_SCOPE, key: this.failureKey(identity),
+                   realm: '', windowMs: FAILURE_QUIET_MS };
+    const asked: Promise<any> = count ? clusterCounters.countInWindow(args)
+      : clusterCounters.peekWindow(args);
+    log.debug("Leaving WebSecurity.sharedFailures().");
+    return asked.then(function (answer: any): number | null {
+      if (!answer || !answer.ok) {
+        // STS-CLUSTER-0023 is logged by the counters themselves.
+        return null;
+      }
+      return answer.remainingMs > 0 ? Number(answer.count) || 0 : 0;
+    });
   }
 
   /**
@@ -527,9 +648,26 @@ class WebSecurity {
    * @returns a promise settled when the attempt may go on
    */
   async waitAfterFailures(identity: unknown): Promise<void> {
-    const { log, mode } = this.deps;
+    const { log, mode, errorCodes } = this.deps;
     log.debug("Entering WebSecurity.waitAfterFailures().");
-    const wait = mode.verifiesCredentials() ? this.failureDelayMs(identity) : 0;
+    let wait = 0;
+    if (mode.verifiesCredentials()) {
+      const shared = await this.sharedFailures(identity, false);
+      if (shared === null) {
+        // FAIL CLOSED (#1590): a count every node keeps that cannot be
+        // read is not this node's alone, so the attempt waits the longest
+        // wait. It slows a sign-in while the store is out, and locks
+        // nobody out.
+        log.warn(errorCodes.tag('STS-HTTP-0038') + 'websecurity: the ' +
+                 'shared count of refused passwords could not be read; ' +
+                 'this attempt waits the longest wait, ' +
+                 FAILURE_DELAY_CAP_MS + ' ms.');
+        wait = FAILURE_DELAY_CAP_MS;
+      } else {
+        wait = Math.max(this.failureDelayMs(identity),
+                        WebSecurity.delayFor(shared));
+      }
+    }
     if (wait > 0) {
       await new Promise(function (resolve) {
         setTimeout(resolve, wait);
@@ -673,7 +811,7 @@ class WebSecurity {
    * @param identity - the identity attempted
    * @returns nothing
    */
-  noteFailure(identity: unknown): void {
+  noteFailure(identity: unknown): Promise<void> {
     const { log, buckets } = this.deps;
     log.debug("Entering WebSecurity.noteFailure().");
     const key = this.failureKey(identity);
@@ -682,6 +820,11 @@ class WebSecurity {
     const count = row && row.until > now ? row.count + 1 : 1;
     buckets.set(key, { count: count, until: now + FAILURE_QUIET_MS });
     log.debug("Leaving WebSecurity.noteFailure().");
+    // Counted in the shared window too (#1590); awaited by the sign-in, so
+    // the next attempt anywhere reads it.
+    return this.sharedFailures(identity, true).then(function (): void {
+      return undefined;
+    });
   }
 
   /**
@@ -690,11 +833,22 @@ class WebSecurity {
    * @param identity - the identity that signed in
    * @returns nothing
    */
-  forgetFailures(identity: unknown): void {
-    const { log, buckets } = this.deps;
+  forgetFailures(identity: unknown): Promise<void> {
+    const { log, buckets, clusterCounters } = this.deps;
     log.debug("Entering WebSecurity.forgetFailures().");
     buckets.delete(this.failureKey(identity));
-    log.debug("Leaving WebSecurity.forgetFailures().");
+    if (!clusterCounters.sharesWindows()) {
+      log.debug("Leaving WebSecurity.forgetFailures().");
+      return Promise.resolve();
+    }
+    log.debug("Leaving WebSecurity.forgetFailures(). And the shared one.");
+    return clusterCounters.clearWindow({ scope: SHARED_SCOPE,
+      key: this.failureKey(identity), realm: '' })
+      .then(function (): void {
+        // A window that could not be cleared ends on its own; a success is
+        // never refused for it (STS-CLUSTER-0023 is logged).
+        return undefined;
+      });
   }
 
   /**
@@ -717,7 +871,7 @@ class WebSecurity {
     const { log, buckets, errorCodes } = this.deps;
     log.debug('Entering WebSecurity.attempt(). what=' + what);
     const now = Date.now();
-    const span = this.windowMs();
+    const span = this.windowMs(limit);
     const checks: BucketCheck[] = [
       { kind: 'identity',
         key: what + '|id|' + String(identity || '').toLowerCase(),
@@ -725,7 +879,7 @@ class WebSecurity {
         on: !!identity },
       { kind: 'address', key: what + '|ip|' + this.addressOf(req),
         limit: this.namedLimit(limit, 'address') || this.limitFor('address'),
-        on: true }
+        on: !WebSecurity.identityOnly(limit) }
     ];
     this.prune(now);
     let refusal: Refusal | null = null;
@@ -757,8 +911,8 @@ class WebSecurity {
     });
     if (refusal) {
       const found: Refusal = refusal;
-      const code = found.kind === 'address' ? 'STS-HTTP-0018'
-                                            : 'STS-HTTP-0017';
+      const terms = this.refusalTerms(limit, found.kind, false);
+      const code = terms.code;
       log.warn(errorCodes.tag(code) + 'websecurity: too many "' + what + '" ' +
           'attempts (' +
                found.kind + ' bucket, limit ' + found.limit + ' per ' +
@@ -768,8 +922,10 @@ class WebSecurity {
       return errorCodes.mark({ ok: false, kind: found.kind,
                limit: found.limit,
                retryAfterS: found.retryAfterS,
-               detail: 'Too many attempts. Wait ' + found.retryAfterS +
-                       ' seconds and try again.' }, code);
+               // error-code: none — the code is `refusalTerms()`'s, above.
+               ...this.said(Sentence.say(terms.key,
+                 { seconds: found.retryAfterS })) },
+                             code);
     }
     log.debug('Leaving WebSecurity.attempt(). Allowed.');
     return { ok: true };
@@ -837,13 +993,14 @@ class WebSecurity {
       return null;
     }
     const found: Refusal = refusal;
-    const code = found.kind === 'address' ? 'STS-HTTP-0018' : 'STS-HTTP-0017';
+    const terms = this.refusalTerms(limit, found.kind, true);
     log.debug('Leaving WebSecurity.blocked(). Blocked by the ' + found.kind +
               ' bucket.');
+    // error-code: none — the code is `refusalTerms()`'s.
     return errorCodes.mark({ ok: false, kind: found.kind, limit: found.limit,
              retryAfterS: found.retryAfterS,
-             detail: 'Too many failed attempts. Wait ' + found.retryAfterS +
-                     ' seconds and try again.' }, code);
+             ...this.said(Sentence.say(terms.key,
+               { seconds: found.retryAfterS })) }, terms.code);
   }
 
   // Forget the counters for one identity — what a SUCCESSFUL sign-in does, so
@@ -972,23 +1129,53 @@ class WebSecurity {
         on: !!identity },
       { kind: 'address', key: what + '|ip|' + this.addressOf(req),
         limit: this.namedLimit(limit, 'address') || this.limitFor('address'),
-        on: true }
+        on: !WebSecurity.identityOnly(limit) }
     ].filter(function (check) {
       return check.on;
     });
   }
 
-  private sharedRefusal(refusal: Refusal, detailLead: string): LimitAnswer {
+  // Whether a limit asks for no address bucket at all (`identityOnly`).
+  // A HOT PATH, asked on every rate-limited request: no Entering/Leaving
+  // pair, which would drown the log for a read of the caller's own object.
+  private static identityOnly(limit: NamedLimit | undefined): boolean {
+    return !!(limit && typeof limit === 'object' && limit.identityOnly);
+  }
+
+  // `detailLead` is `failed` for the failed-attempts bucket and anything
+  // else for the attempts one: a choice of catalog sentence (#2006).
+  private sharedRefusal(refusal: Refusal, detailLead: string,
+                        limit?: NamedLimit): LimitAnswer {
     const { log, errorCodes } = this.deps;
     log.debug("Entering WebSecurity.sharedRefusal().");
-    const code = refusal.kind === 'address' ? 'STS-HTTP-0018'
-                                            : 'STS-HTTP-0017';
+    const terms = this.refusalTerms(limit, refusal.kind,
+                                    detailLead === 'failed');
     log.debug("Leaving WebSecurity.sharedRefusal().");
+    // error-code: none — the code is `refusalTerms()`'s.
     return errorCodes.mark({ ok: false, kind: refusal.kind,
              limit: refusal.limit, retryAfterS: refusal.retryAfterS,
              shared: true,
-             detail: detailLead + ' Wait ' + refusal.retryAfterS +
-                     ' seconds and try again.' }, code);
+             ...this.said(Sentence.say(terms.key,
+               { seconds: refusal.retryAfterS })) }, terms.code);
+  }
+
+  // A REFUSAL'S `detail` IS ITS ENGLISH, as it always was (#2006): every
+  // door that rate-limits — the token endpoint, LDAP, the portal — hands it
+  // to an answer of its own, some to a protocol's error text, so it stays a
+  // string, and the sentence the sign-in screen draws in the page's language
+  // rides beside it as `said` (the issuance gate's `asText()`, the same
+  // rule).
+  /**
+   * A refusal's `detail` and `said` members.
+   *
+   * @param sentence - the refusal's sentence
+   * @returns `{ detail, said }`
+   */
+  private said(sentence: Sentence): { detail: string; said: Sentence } {
+    const { log } = this.deps;
+    log.debug('Entering WebSecurity.said().');
+    log.debug('Leaving WebSecurity.said().');
+    return { detail: String(sentence), said: sentence };
   }
 
   private secondsLeft(remainingMs: unknown): number {
@@ -996,6 +1183,145 @@ class WebSecurity {
     log.debug("Entering WebSecurity.secondsLeft().");
     log.debug("Leaving WebSecurity.secondsLeft().");
     return Math.max(1, Math.ceil((Number(remainingMs) || 0) / 1000));
+  }
+
+  /**
+   * `attempt()`, answered now, and the same attempt counted in the window
+   * every node shares (#2935, rcbj 2026-12-18), for a door that cannot
+   * wait: `presentedAccessToken()` is synchronous and has some eighty
+   * callers. The answer is this process's bucket, as before. The shared
+   * count runs beside it, and when it comes back past the limit it RAISES
+   * this process's bucket to the cluster's count, until the later of the
+   * two windows' ends, so the next attempt here is refused.
+   *
+   * **THE BOUND, PER PROCESS AND NOT PER NODE**: each request worker has
+   * its own gap until the replicated bucket reaches it, so K is the number
+   * of processes. Against a guesser one attempt at a time it is about the
+   * limit N plus K. Against a burst it is N plus K times min(N, the
+   * attempts each process answers before its first count past the limit
+   * comes back): a burst sent to every process at once can still get K
+   * times N, which is where it was before. Exactness would need an await
+   * at every call site.
+   *
+   * **WHAT IT ASKS OF THE STORE IS BOUNDED**, because the shared count goes
+   * through the few connections every other cluster-wide limit uses, and an
+   * unauthenticated flood of cheap attempts must not starve them:
+   *
+   *   * an attempt this process already refuses is not counted there (the
+   *     bucket is past the limit, raised or not);
+   *   * at most ONE count per bucket is in flight; the attempts made
+   *     meanwhile are counted here, and at most one further count is sent
+   *     for all of them when it returns under the limit (so a burst is
+   *     under-counted there, never over-counted);
+   *   * at most `SHARED_COUNTS_IN_FLIGHT` buckets are in flight at once;
+   *     past it an attempt is counted here only.
+   *
+   * With no shared store it is `attempt()`; a store that cannot be asked
+   * leaves the local count, logged `STS-CLUSTER-0023` as `attemptShared()`
+   * logs it.
+   *
+   * @param what - the door being limited
+   * @param req - the express request, for the address
+   * @param identity - optional; the identity attempted
+   * @param limit - optional; the ceiling, as for attempt()
+   * @returns the answer, as attempt() gives it
+   */
+  attemptAndShare(what: string, req: any, identity?: unknown,
+                  limit?: NamedLimit): LimitAnswer {
+    const { log, clusterCounters } = this.deps;
+    log.debug('Entering WebSecurity.attemptAndShare(). what=' + what);
+    const answer = this.attempt(what, req, identity, limit);
+    if (!clusterCounters.sharesWindows()) {
+      log.debug('Leaving WebSecurity.attemptAndShare(). No shared store.');
+      return answer;
+    }
+    if (answer && answer.ok === false) {
+      log.debug('Leaving WebSecurity.attemptAndShare(). Refused here; not ' +
+                'counted in the store.');
+      return answer;
+    }
+    const span = this.windowMs(limit);
+    this.bucketChecks(what, req, identity, limit).forEach((check) => {
+      this.shareCount(what, check, span);
+    });
+    log.debug('Leaving WebSecurity.attemptAndShare(). Counted here.');
+    return answer;
+  }
+
+  /**
+   * One bucket's shared count for `attemptAndShare()`: sent when none is in
+   * flight for it and there is room, otherwise noted as owed.
+   *
+   * @param what - the door, for the log
+   * @param check - the bucket
+   * @param span - the window, in ms
+   */
+  private shareCount(what: string, check: BucketCheck, span: number): void {
+    const { log, clusterCounters, errorCodes, buckets } = this.deps;
+    log.debug('Entering WebSecurity.shareCount().');
+    const held = sharedInFlight.get(check.key);
+    if (held) {
+      held.owed = true;
+      log.debug('Leaving WebSecurity.shareCount(). One in flight.');
+      return;
+    }
+    if (sharedInFlight.size >= SHARED_COUNTS_IN_FLIGHT) {
+      sharedCountsSkipped += 1;
+      log.debug('Leaving WebSecurity.shareCount(). Too many in flight.');
+      return;
+    }
+    const slot = { owed: false };
+    sharedInFlight.set(check.key, slot);
+    clusterCounters.countInWindow({ scope: SHARED_SCOPE, key: check.key,
+                                    realm: '', windowMs: span })
+      .then((counted: any) => {
+        sharedInFlight.delete(check.key);
+        if (!counted || !counted.ok) {
+          log.warn(errorCodes.tag('STS-CLUSTER-0023') + 'websecurity: the ' +
+                   '"' + what + '" attempt could not be counted in the ' +
+                   'shared store; it is counted in this process\'s ' +
+                   'buckets, so for now the budget is per node.');
+          return;
+        }
+        if (Number(counted.count) > check.limit) {
+          // RAISED, NEVER LOWERED, AND NEVER SHORTENED: a local count or
+          // window already larger stays.
+          const now = Date.now();
+          const row = buckets.get(check.key);
+          const live = !!row && row.until > now;
+          const count = live ? Number(row.count) || 0 : 0;
+          const until = now + Math.max(1000, Number(counted.remainingMs) || 0);
+          if (Number(counted.count) > count) {
+            buckets.set(check.key, {
+              count: Number(counted.count),
+              until: live ? Math.max(row.until, until) : until });
+          }
+          return;
+        }
+        if (slot.owed) {
+          this.shareCount(what, check, span);
+        }
+      }, (e: any) => {
+        sharedInFlight.delete(check.key);
+        log.warn(errorCodes.tag('STS-CLUSTER-0023') + 'websecurity: the "' +
+                 what + '" attempt could not be counted in the shared ' +
+                 'store (' + ((e && e.message) || e) + '); the budget is ' +
+                 'per node for now.');
+      });
+    log.debug('Leaving WebSecurity.shareCount(). Sent.');
+  }
+
+  /**
+   * FOR TESTS: how many shared counts `attemptAndShare()` has in flight,
+   * and how many it skipped for want of room (#2935).
+   *
+   * @returns `{ inFlight, skipped }`
+   */
+  sharedCountsHeld(): { inFlight: number; skipped: number } {
+    const { log } = this.deps;
+    log.debug('Entering WebSecurity.sharedCountsHeld().');
+    log.debug('Leaving WebSecurity.sharedCountsHeld().');
+    return { inFlight: sharedInFlight.size, skipped: sharedCountsSkipped };
   }
 
   /**
@@ -1021,7 +1347,7 @@ class WebSecurity {
       return Promise.resolve(this.attempt(what, req, identity, limit));
     }
     const checks = this.bucketChecks(what, req, identity, limit);
-    const span = this.windowMs();
+    const span = this.windowMs(limit);
     log.debug('Leaving WebSecurity.attemptShared(). Counting in the store.');
     return Promise.all(checks.map(function (check) {
       return clusterCounters.countInWindow({ scope: SHARED_SCOPE,
@@ -1046,13 +1372,13 @@ class WebSecurity {
         return { ok: true, shared: true };
       }
       const found: Refusal = refusal;
-      log.warn(errorCodes.tag(found.kind === 'address' ? 'STS-HTTP-0018'
-                                                       : 'STS-HTTP-0017') +
+      log.warn(errorCodes.tag(self.refusalTerms(limit, found.kind,
+                                                false).code) +
                'websecurity: too many "' + what + '" attempts across the ' +
                'cluster (' + found.kind + ' bucket, limit ' + found.limit +
                ' per ' + Math.round(span / 1000) + 's). Refusing for ' +
                'another ' + found.retryAfterS + 's.');
-      return self.sharedRefusal(found, 'Too many attempts.');
+      return self.sharedRefusal(found, 'any', limit);
     });
   }
 
@@ -1119,7 +1445,7 @@ class WebSecurity {
         }
       });
       return { answer: refusal
-        ? self.sharedRefusal(refusal, 'Too many failed attempts.') : null,
+        ? self.sharedRefusal(refusal, 'failed', limit) : null,
                counts: counts };
     });
   }
@@ -1151,6 +1477,139 @@ class WebSecurity {
                               limit).then(function (counted) {
       return counted && counted.ok === false ? counted : null;
     });
+  }
+
+  // -------------------------------------------------------------------------
+  // A SIGNED-IN SUBJECT'S OWN BUDGET (#2167, ASVS 5.0.0 2.4.2).
+  //
+  // The doors above limit GUESSES: a person not yet signed in, an identity
+  // somebody is trying. Once a token has proved who is calling, the only
+  // bound on what it does was the per-address ceiling
+  // (`common/request_budget.ts`, 6000 a minute in product) — which one
+  // person behind their own address, or a script holding their token, could
+  // spend entirely on writes to their account or on report runs. So the
+  // account API's writes and the report API's expensive acts each count in
+  // a bucket of their own keyed by the TOKEN'S SUBJECT, never by address: a
+  // household or an office behind one NAT shares nothing, and a token moved
+  // to another address brings its count with it.
+  //
+  // It is `attemptShared()` with the identity bucket named and the address
+  // bucket out of reach (`IDENTITY_ONLY`'s rule), in a window of the
+  // caller's own setting rather than `security.rateLimitWindowS`, and
+  // refused with the caller's own code and sentence: an operator searching
+  // for a person locked out of a sign-in must not find somebody who merely
+  // saved their profile three hundred times. Every act COUNTS, success or
+  // not, because what is bounded is work done, not guesses. Across N nodes
+  // with no shared store each node counts its own, so the budget can be
+  // passed by N - 1 times over; with one it is the cluster's.
+  //
+  // AND A BURST BOUND BESIDE IT (ASVS 5.0.0 2.4.2, "realistic human
+  // timing"). A budget counted in one fixed window of minutes can be spent
+  // in one burst — three hundred writes in the window's first two seconds —
+  // and nothing above bounds that. So a caller may name a SECOND, short
+  // window (`burst`: a few acts in a few seconds), counted the same way in a
+  // bucket of its own (`<what>-burst`); an act is refused when EITHER count
+  // is past its ceiling. Two fixed windows rather than a token bucket,
+  // deliberately: the shared store's one primitive is an atomic count in a
+  // fixed window (`clusterCounters.countInWindow()`), constant cost and
+  // shared across processes, where a refill would be a read-modify-write of
+  // a stored level that every node races on. The price is the fixed
+  // window's edge — at most twice the burst ceiling across one boundary —
+  // which is still a bound measured in seconds rather than in minutes. The
+  // burst is asked only while the window budget is on (0 there turns the
+  // whole budget off, as it always did), and it refuses with the same code
+  // and sentence: what was exceeded is the same budget, read closer. Both
+  // buckets count every act, as the window always has — a REFUSED act too,
+  // so a client that keeps retrying through a burst refusal spends its long
+  // budget as well. That is intended: what is bounded is attempted work.
+  //
+  // Two details from the review (ASVS 2.4.2's follow-up). The burst window
+  // is CAPPED at the long one: a "burst" longer than its window would make
+  // the long window the shorter bound, and a setting is no place to have to
+  // know that. And no address bucket is counted (`identityOnly`): both
+  // were set out of reach, so counting them was a store round trip each that
+  // could never refuse anything.
+  // -------------------------------------------------------------------------
+  /**
+   * Counts one act of a signed-in subject in its own bucket.
+   *
+   * @param what - the bucket's name, part of its key
+   * @param req - the express request
+   * @param subject - who the token names (realm and `sub`), the key
+   * @param perWindow - the most acts per window; 0 or less counts nothing
+   * @param windowS - the window, in seconds
+   * @param code - the error code a refusal carries
+   * @param burst - optional; `{ most, windowS }`, the most acts in a short
+   *   window beside the long one (ASVS 5.0.0 2.4.2); a `most` of 0 or less
+   *   asks none, and a `windowS` longer than `windowS` is capped at it
+   * @returns a promise of `{ ok: true }`, or of the refusal with
+   *   `retryAfterS`, `detail` and `said`
+   */
+  subjectActShared(what: string, req: any, subject: string,
+                   perWindow: number, windowS: number,
+                   code: string,
+                   burst?: { most: number; windowS: number } | null):
+      Promise<LimitAnswer> {
+    const { log } = this.deps;
+    log.debug('Entering WebSecurity.subjectActShared(). what=' + what);
+    const most = Math.floor(Number(perWindow) || 0);
+    if (!subject || most <= 0) {
+      log.debug('Leaving WebSecurity.subjectActShared(). Not limited.');
+      return Promise.resolve({ ok: true });
+    }
+    const counted = this.attemptShared(what, req, subject,
+      this.subjectLimit(most, windowS, code));
+    const quickMost = burst ? Math.floor(Number(burst.most) || 0) : 0;
+    if (!burst || quickMost <= 0) {
+      log.debug('Leaving WebSecurity.subjectActShared(). Counting.');
+      return counted;
+    }
+    const longS = WebSecurity.windowSeconds(windowS);
+    const quickS = Math.min(WebSecurity.windowSeconds(burst.windowS), longS);
+    const quick = this.attemptShared(what + '-burst', req, subject,
+      this.subjectLimit(quickMost, quickS, code));
+    log.debug('Leaving WebSecurity.subjectActShared(). Counting, with a ' +
+              'burst bound of ' + quickMost + '.');
+    return Promise.all([counted, quick]).then(function (answers) {
+      const refused = answers.filter(function (answer) {
+        return answer && answer.ok === false;
+      });
+      if (refused.length === 0) {
+        return { ok: true };
+      }
+      // The later of two refusals: a person refused by both is not told to
+      // come back when only the shorter window has passed.
+      return refused.reduce(function (a, b) {
+        return (Number(b.retryAfterS) || 0) > (Number(a.retryAfterS) || 0)
+          ? b : a;
+      });
+    });
+  }
+
+  // The named limit a subject's bucket is counted under: the identity
+  // bucket at `most`, no address bucket counted at all (`identityOnly`;
+  // `address` stays out of reach as well, for a reader of the limit), and
+  // the caller's window, code and sentence.
+  private subjectLimit(most: number, windowS: unknown,
+                       code: string): NamedLimit {
+    const { log } = this.deps;
+    log.debug('Entering WebSecurity.subjectLimit().');
+    log.debug('Leaving WebSecurity.subjectLimit().');
+    return {
+      identity: most,
+      address: Number.MAX_SAFE_INTEGER,
+      identityOnly: true,
+      windowS: WebSecurity.windowSeconds(windowS),
+      code: code,
+      sentence: 'refusals.limits.tooManyActs'
+    };
+  }
+
+  // A window setting as whole seconds, at least one. Pure arithmetic on a
+  // number the caller holds, asked twice per counted act: no
+  // Entering/Leaving pair, a hot path whose lines would drown the log.
+  private static windowSeconds(windowS: unknown): number {
+    return Math.max(1, Math.floor(Number(windowS) || 0));
   }
 
   // Whether the shared functions above count in a store every process shares
@@ -1285,6 +1744,7 @@ class WebSecurity {
     const { log, buckets } = this.deps;
     log.debug("Entering WebSecurity.reset().");
     buckets.clear();
+    sharedInFlight.clear();
     log.debug("Leaving WebSecurity.reset().");
   }
 }
@@ -1343,9 +1803,12 @@ export = {
   blocked: slot.forward('blocked'),
   succeeded: slot.forward('succeeded'),
   attemptShared: slot.forward('attemptShared'),
+  attemptAndShare: slot.forward('attemptAndShare'),
+  sharedCountsHeld: slot.forward('sharedCountsHeld'),
   blockedShared: slot.forward('blockedShared'),
   succeededShared: slot.forward('succeededShared'),
   failedShared: slot.forward('failedShared'),
+  subjectActShared: slot.forward('subjectActShared'),
   sharesLimits: slot.forward('sharesLimits'),
   addressOf: slot.forward('addressOf'),
   report: slot.forward('report'),

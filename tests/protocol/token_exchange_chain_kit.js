@@ -86,6 +86,9 @@
 // are apart.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
 const assert = require("assert");
@@ -99,12 +102,13 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).LOG_LEVEL || "info";
-    } catch (e) {
+    } catch {
       // A hand run without CONFIG_FILE still loads; the level falls back.
       return "info";
     }
   })()
 });
+const HttpStatus = require('../../common/http_status');
 
 const EXCHANGE_GRANT = "urn:ietf:params:oauth:grant-type:token-exchange";
 const ACCESS_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:access_token";
@@ -254,7 +258,8 @@ async function call(method, target, body, headers) {
 async function adminJson(base, path) {
   log.debug("Entering adminJson(). " + path);
   const r = await call("GET", base + "/admin-api" + path);
-  assert.strictEqual(r.status, 200, "GET /admin-api" + path + " answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET /admin-api" + path +
+                     " answered " +
     r.status + ": " + r.text.slice(0, 300) + ". A 401 is the management " +
     "API without its access token — STS_ADMIN_API_TOKEN, which " +
     "tools/attach-admin-token.js presents.");
@@ -265,7 +270,7 @@ async function adminJson(base, path) {
 async function adminOk(base, path, body, what) {
   log.debug("Entering adminOk(). " + path);
   const r = await call("POST", base + "/admin-api" + path, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving adminOk().");
   return r.json;
@@ -279,14 +284,14 @@ async function adminOk(base, path, body, what) {
 async function isProduct(base) {
   log.debug("Entering isProduct().");
   const r = await call("GET", base + "/admin-api/mode");
-  if (r.status === 404) {
+  if (r.status === HttpStatus.NOT_FOUND) {
     const product = await registry.isProduct(base);
     capture.set({ service: base,
                   mode: product ? "product" : "development" });
     log.debug("Leaving isProduct(). From global.mode: " + product);
     return product;
   }
-  assert.ok(r.status === 200 && r.json &&
+  assert.ok(r.status === HttpStatus.OK && r.json &&
             typeof r.json.isProduct === "boolean",
     "GET /admin-api/mode should answer 200 with `isProduct` and answered " +
     r.status + ": " + r.text.slice(0, 300));
@@ -454,7 +459,7 @@ async function provisionCast(base, cast, semantics) {
     const scopes = registry.valuesOf(entry.fields &&
                                      entry.fields.oauthAllowedScope);
     if (tier.audience) {
-      assert.ok(audiences.indexOf(tier.audience) >= 0, tier.identifier +
+      assert.ok(urls.holds(audiences, tier.audience), tier.identifier +
         " should register " + tier.audience + " and holds " +
         JSON.stringify(audiences));
     } else {
@@ -481,7 +486,7 @@ async function provisionGroupAndRole(base, cast) {
   const tolerant = async function (path, body) {
     log.debug("Entering tolerant(). " + path);
     const r = await call("POST", base + "/admin-api" + path, body);
-    assert.ok(r.status === 200 || /already|exists/i.test(r.text),
+    assert.ok(r.status === HttpStatus.OK || /already|exists/i.test(r.text),
               path + ": " + r.status + " " + r.text.slice(0, 300));
     log.debug("Leaving tolerant().");
   };
@@ -639,26 +644,12 @@ function claimsOf(token, what) {
 // came back "Authentication failed" with the right password — the parent
 // test met the same refusal from headless Chrome and gives the browser a
 // desktop agent for it (`browser_flags.addDesktopUserAgent()`).
-// `sts_applications.js` is vendored from the parent and is not edited here,
-// and its walk takes no headers, so the walk is repeated rather than the
-// helper changed.
+// `sts_applications.js` is maintained here (#571, #430), not a vendored
+// copy left unedited. Its walk takes no User-Agent, so this walk is
+// repeated rather than the helper's.
 // ---------------------------------------------------------------------------
 const DESKTOP_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) " +
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
-
-function setCookieHeader(response) {
-  log.debug("Entering setCookieHeader().");
-  const lines = typeof response.headers.getSetCookie === "function"
-    ? response.headers.getSetCookie()
-    : [String(response.headers.get("set-cookie") || "")];
-  const cookie = lines.map(function (line) {
-    return String(line).split(";")[0];
-  }).filter(function (pair) {
-    return /=./.test(pair);
-  }).join("; ");
-  log.debug("Leaving setCookieHeader().");
-  return cookie;
-}
 
 async function authorizationCode(base, opts) {
   log.debug("Entering authorizationCode(). " + opts.clientId);
@@ -814,7 +805,8 @@ async function signIn(base, cast) {
     grant_type: "authorization_code", code: granted.code,
     redirect_uri: cast.redirectUri, code_verifier: granted.verifier,
     client_id: cast.webapp.identifier, resource: resource });
-  assert.strictEqual(r.status, 200, cast.webapp.identifier + "'s code " +
+  assert.strictEqual(r.status, HttpStatus.OK, cast.webapp.identifier +
+                     "'s code " +
                      "redeemed: " + r.text.slice(0, 400));
   assert.ok(r.json.access_token, r.text.slice(0, 400));
   log.info("[sign-in] " + cast.user + " signed in to " +
@@ -834,7 +826,7 @@ async function clientCredentials(base, cast, tier) {
   const r = await tokenRequest(base, {
     grant_type: "client_credentials", scope: COMMON_SCOPE },
     basicAuth(tier.identifier, secretOf(cast, tier.identifier)));
-  assert.strictEqual(r.status, 200, tier.identifier + "'s client_" +
+  assert.strictEqual(r.status, HttpStatus.OK, tier.identifier + "'s client_" +
                      "credentials grant: " + r.text.slice(0, 400));
   captureJwt({
     hop: capture.hop(stemOf(cast, tier.identifier), "authorization server"),
@@ -867,7 +859,8 @@ async function exchange(base, cast, tier, subjectToken, actorToken,
     actor_token_type: actorToken ? ACCESS_TOKEN_TYPE : "",
     audience: next.audience, scope: scope },
     basicAuth(tier.identifier, secretOf(cast, tier.identifier)));
-  assert.strictEqual(r.status, 200, tier.identifier + "'s exchange for " +
+  assert.strictEqual(r.status, HttpStatus.OK, tier.identifier +
+                     "'s exchange for " +
                      next.audience + ": " + r.text.slice(0, 500));
   assert.strictEqual(r.json.issued_token_type, ACCESS_TOKEN_TYPE,
                      r.text.slice(0, 400));
@@ -894,7 +887,8 @@ async function introspect(base, cast, token, asTier) {
     { "Content-Type": "application/x-www-form-urlencoded",
       Authorization: basicAuth(caller.identifier,
                                secretOf(cast, caller.identifier)) });
-  assert.strictEqual(r.status, 200, "introspection: " + r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "introspection: " + r.text
+    .slice(0, 300));
   log.debug("Leaving introspect(). active=" + r.json.active);
   return r.json;
 }
@@ -1067,7 +1061,7 @@ function assertAct(cast, act, expect) {
     expect.target + ", whose registered audience " + expect.audience +
     " the exchange asked for. Naming the URI is the registry lookup " +
     "(applications.forAudience()) not happening.");
-  assert.ok(String(act.target.what || "").indexOf(expect.audience) >= 0,
+  assert.ok(urls.namesAddress(String(act.target.what || ""), expect.audience),
     "the act's target does not say which audience resolved: \"" +
     act.target.what + "\"");
   // WHAT ALLOWED IT. Every part of the policy is provisioned, so the policy

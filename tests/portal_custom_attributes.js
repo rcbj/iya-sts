@@ -41,6 +41,7 @@
 delete process.env.CONFIG_FILE;
 
 const realms = require('../common/realms');
+const config = require('../common/config');
 const errorCodes = require('../common/error_codes');
 const attributePolicy = require('../common/attribute_policy');
 const ldap = require('../ldap/ldap_server');
@@ -51,6 +52,7 @@ const accountOverview = require('../portal/account_overview');
 
 const log = require('bunyan').createLogger({ name: 'portal_custom_attributes',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function codeOf(result) {
   log.debug('Entering codeOf().');
@@ -127,7 +129,21 @@ async function run(t) {
             JSON.stringify(product.errors));
     realms.run(product.realm, function () {
       log.debug('Entering run() in the product realm.');
-      checks(t, tag);
+      // Both Overview update switches ship off since #2484, and neither
+      // reaches a custom attribute any more; this file still pins them
+      // off, so a changed default cannot change what it holds.
+      const pinned = ['portalPages.overview.updateCore',
+                      'portalPages.overview.updateExtended'];
+      try {
+        pinned.forEach(function (key) {
+          config.setOverride(key, false);
+        });
+        checks(t, tag);
+      } finally {
+        pinned.forEach(function (key) {
+          config.clearOverride(key);
+        });
+      }
       log.debug('Leaving run() in the product realm.');
     });
   } finally {
@@ -263,7 +279,7 @@ function checks(t, tag) {
     return overview.setCustomAttribute(ctx, {}, callerFor(person), body);
   };
   const first = post({ attribute: 'nickName', values: ['Ada', 'Countess'] });
-  t.check(first.status === 200 && first.body.ok === true &&
+  t.check(first.status === HttpStatus.OK && first.body.ok === true &&
           JSON.stringify(attributeOf(person, 'nickName')) ===
             JSON.stringify(['Ada', 'Countess']),
           'D. a self-edit of an editable multi-valued attribute writes ' +
@@ -272,7 +288,7 @@ function checks(t, tag) {
                                                           'nickName')]));
   const second = post({ attribute: 'NICKNAME',
                         values: ['Countess', 'Enchantress', ''] });
-  t.check(second.status === 200 &&
+  t.check(second.status === HttpStatus.OK &&
           JSON.stringify(attributeOf(person, 'nickName')) ===
             JSON.stringify(['Countess', 'Enchantress']),
           'D. a second edit replaces the set: one kept, one added, one ' +
@@ -281,9 +297,12 @@ function checks(t, tag) {
   const read = post({ attribute: 'badgeColour', values: ['red'] });
   const hiddenEdit = post({ attribute: 'deskNumber', values: ['12B'] });
   const unknown = post({ attribute: 'favouriteColour', values: ['red'] });
-  t.check(read.status === 403 && read.code === 'STS-PORTAL-0628' &&
-          hiddenEdit.status === 403 && hiddenEdit.code === 'STS-PORTAL-0627' &&
-          unknown.status === 400 && unknown.code === 'STS-PORTAL-0626' &&
+  t.check(read.status === HttpStatus.FORBIDDEN && read
+    .code === 'STS-PORTAL-0628' &&
+          hiddenEdit.status === HttpStatus.FORBIDDEN && hiddenEdit
+            .code === 'STS-PORTAL-0627' &&
+          unknown.status === HttpStatus.BAD_REQUEST && unknown
+            .code === 'STS-PORTAL-0626' &&
           JSON.stringify(attributeOf(person, 'badgeColour')) === '["blue"]' &&
           attributeOf(person, 'deskNumber').length === 0,
           'D. one visible but not editable, one hidden and one undefined ' +
@@ -293,8 +312,9 @@ function checks(t, tag) {
   const single = post({ attribute: 'deskNumber', values: ['12B'] });
   const moved = post({ attribute: 'deskNumber', values: '12C' });
   const two = post({ attribute: 'deskNumber', values: ['1', '2'] });
-  t.check(single.status === 200 && moved.status === 200 &&
-          two.status === 400 && two.code === 'STS-PORTAL-0629' &&
+  t.check(single.status === HttpStatus.OK && moved.status === HttpStatus.OK &&
+          two.status === HttpStatus.BAD_REQUEST && two
+            .code === 'STS-PORTAL-0629' &&
           JSON.stringify(attributeOf(person, 'deskNumber')) === '["12C"]',
           'D. a single-valued attribute is set to the one value sent, and ' +
           'two values are refused as 0629',
@@ -304,7 +324,7 @@ function checks(t, tag) {
   const required = attributePolicy.save('default', { requiredAttributes:
     ['givenName', 'sn', 'mail', 'nickName'] });
   const emptied = post({ attribute: 'nickName', values: [] });
-  t.check(required.ok === true && emptied.status === 400 &&
+  t.check(required.ok === true && emptied.status === HttpStatus.BAD_REQUEST &&
           emptied.code === 'STS-LDAP-0164' &&
           JSON.stringify(attributeOf(person, 'nickName')) ===
             JSON.stringify(['Countess', 'Enchantress']),
@@ -312,7 +332,7 @@ function checks(t, tag) {
           'nothing is written', JSON.stringify([required.errors,
                                                emptied.body]));
   const replaced = post({ attribute: 'nickName', values: ['Lady'] });
-  t.check(replaced.status === 200 &&
+  t.check(replaced.status === HttpStatus.OK &&
           JSON.stringify(attributeOf(person, 'nickName')) === '["Lady"]',
           'E. a required multi-valued attribute is replaced outright: the ' +
           'new value is added before the old ones are removed',

@@ -37,6 +37,7 @@ const dockerAttestor = require('../spiffe/spiffe_workload_attestor_docker');
 const log = require('bunyan').createLogger({
   name: 'spiffe_attestor_systemd_podman',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-systemd-podman-'));
 const CONTAINER = 'c'.repeat(64);
@@ -214,11 +215,13 @@ async function podman(t) {
     requestLocalSocket: function (socketPath, requestPath) {
       asked.push(socketPath + ' ' + requestPath);
       if (requestPath.indexOf('/containers/' + CONTAINER + '/json') >= 0) {
-        return Promise.resolve({ ok: true, status: 200, body: Buffer.from(
+        return Promise.resolve({ ok: true, status: HttpStatus.OK, body: Buffer
+          .from(
           JSON.stringify({ Config: { Labels: { app: 'pod' }, Env: [],
                                      Image: '' } })) });
       }
-      return Promise.resolve({ ok: false, status: 404, why: 'HTTP 404' });
+      return Promise.resolve({ ok: false, status: HttpStatus.NOT_FOUND, why:
+                             'HTTP 404' });
     }
   };
   const attestor = new dockerAttestor.DockerWorkloadAttestor(Object.assign(

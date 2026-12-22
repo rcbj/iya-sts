@@ -76,6 +76,9 @@
 
 "use strict";
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const childProcess = require("child_process");
 const fs = require("fs");
@@ -88,6 +91,8 @@ const chrome = require("selenium-webdriver/chrome");
 const browserFlags = require("./browser_flags.js");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
+const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -179,7 +184,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && (!r.json || r.json.ok !== false),
+  assert.ok(r.status === HttpStatus.OK && (!r.json || r.json.ok !== false),
             what + ": POST " + url + " answered " + r.status + " " +
             r.text.slice(0, 400));
   log.info("  " + what);
@@ -205,7 +210,8 @@ async function codeCount(code) {
 async function sessionRows(before) {
   log.debug("Entering sessionRows().");
   const r = await send(api + "/audit?per=500");
-  assert.strictEqual(r.status, 200, "GET " + api + "/audit answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + api +
+                     "/audit answered " +
                      r.status + " " + r.text.slice(0, 300));
   const body = r.json && typeof r.json === "object" ? r.json : {};
   const seen = new Set((before || []).map(function (row) {
@@ -245,7 +251,8 @@ async function statusesAt(uri, indices) {
   log.debug("Entering statusesAt(). " + uri);
   const r = await send(uri, { headers: {
     Accept: "application/statuslist+jwt" } });
-  assert.strictEqual(r.status, 200, "GET " + uri + " answered " + r.status +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + uri + " answered " + r
+    .status +
                      " " + r.text.slice(0, 300));
   const parts = r.text.trim().split(".");
   assert.strictEqual(parts.length, 3, "the status list is not a compact " +
@@ -381,7 +388,7 @@ async function startWallet() {
     }
     try {
       const r = await fetch(url + "/healthz");
-      if (r.status === 200) {
+      if (r.status === HttpStatus.OK) {
         break;
       }
     } catch (e) {
@@ -428,7 +435,8 @@ async function startWallet() {
 async function walletListing(wallet) {
   log.debug("Entering walletListing().");
   const r = await send(wallet.url + "/api/credentials");
-  assert.strictEqual(r.status, 200, "the wallet's GET /api/credentials " +
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "the wallet's GET /api/credentials " +
                      "answered " + r.status + " " + r.text.slice(0, 300));
   const listed = Array.isArray(r.json) ? r.json
     : ((r.json && (r.json.credentials || r.json.items)) || []);
@@ -606,9 +614,30 @@ async function walletConsent(driver, what) {
     "document.querySelector('#consent-approve') && " +
     "!document.querySelector('#consent-approve').disabled",
     "the wallet's consent dialog (" + what + ")");
-  const text = String(await driver.executeScript(
-    "var d = document.querySelector('#consent-dialog');" +
-    "return d ? d.innerText : '';") || "");
+  // THE DIALOG IS DRAWN TWICE. The wallet draws a presentation request's
+  // candidates from the request's summary first — the bare `vct`, "No
+  // status" — and draws them again once its own `api/credentials/{id}` read
+  // of each one answers (eudi-dev's loadCandidateDetails()). Run #325 read
+  // the first drawing. So the text is read until it holds still: three
+  // equal reads 200 ms apart, within ten seconds.
+  const read = async function () {
+    log.debug("Entering read().");
+    const shown = String(await driver.executeScript(
+      "var d = document.querySelector('#consent-dialog');" +
+      "return d ? d.innerText : '';") || "");
+    log.debug("Leaving read().");
+    return shown;
+  };
+  let text = await read();
+  let steady = 0;
+  for (let i = 0; i < 50 && steady < 2; i += 1) {
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 200);
+    });
+    const again = await read();
+    steady = again === text ? steady + 1 : 0;
+    text = again;
+  }
   log.info("  the wallet asks (" + what + "): " +
            text.replace(/\s+/g, " ").slice(0, 400));
   log.debug("Leaving walletConsent().");
@@ -648,7 +677,8 @@ async function walletSignIn(driver, wallet, id) {
   const web = await hrefOf(driver, "#wallet-web");
   check("the wait page hands the request to this realm's web wallet (" +
         id + ")", function () {
-    assert.ok(web.indexOf(wallet.url + WALLET_REQUEST_PATH + "?") === 0,
+    assert.ok(urls.isAt(web, wallet.url + WALLET_REQUEST_PATH) &&
+              new URL(web).search !== "",
               web);
   });
   await driver.get(web);
@@ -682,13 +712,22 @@ async function prepare(wallet) {
              "set " + one[0]);
   }
   // A PASSWORD THIS JOB CHOOSES: one the service generates must be changed at
-  // first use in product (#1446), and this job signs in with it.
+  // first use in product (#1446), and this job signs in with it. A typed
+  // one is temporary there too (#2160), so the holder is made with a
+  // temporary one and chooses this one (`own_password.js`).
   const password = "Eudi-" +
     require("crypto").randomBytes(18).toString("base64url");
   await ok(api + "/users/create", { username: HOLDER,
-    invent: false, credential: "password", password: password,
+    invent: false, credential: "password",
+    password: ownPassword.temporaryFor(password),
     attributes: { cn: "eudi " + HOLDER, givenName: "Eudi", sn: "Holder",
                   mail: HOLDER + "@eudi668.test" } }, "created " + HOLDER);
+  await ownPassword.ownPassword(base, HOLDER, password,
+    function (who, value) {
+      return send(api + "/users/set-password", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user: who, password: value }) });
+    });
   const batch = Number(await facts.setting(api, "oid4vci.batchSize")) || 1;
   log.debug("Leaving prepare(). batch=" + batch);
   return { password: password, batch: batch };
@@ -728,7 +767,8 @@ async function addCredential(driver, wallet, state) {
   const web = await hrefOf(driver, "#open_in_web_wallet");
   check("the offer is handed to this realm's web wallet, with a " +
         "Transaction Code", function () {
-    assert.ok(web.indexOf(wallet.url + WALLET_OFFER_PATH + "?") === 0, web);
+    assert.ok(urls.isAt(web, wallet.url + WALLET_OFFER_PATH) &&
+              new URL(web).search !== "", web);
     assert.ok(/^\d{4,12}$/.test(txCode), txCode);
   });
   await driver.get(web);
@@ -810,7 +850,7 @@ async function addCredential(driver, wallet, state) {
         function () {
     copies.forEach(function (c) {
       assert.ok(Number.isInteger(c.idx) && c.idx >= 0, JSON.stringify(c));
-      assert.ok(c.uri.indexOf(base + "/") === 0, c.uri);
+      assert.ok(urls.isUnder(c.uri, base + "/"), c.uri);
       assert.strictEqual(c.uri, copies[0].uri);
     });
     const distinct = new Set(copies.map(function (c) {
@@ -990,7 +1030,8 @@ async function revokedInTheList(driver, wallet, issued) {
                        encodeURIComponent(issued.walletId),
                        { method: "DELETE" });
   check("the wallet deletes the removed credential", function () {
-    assert.ok(r.status >= 200 && r.status < 300, "DELETE " +
+    assert.ok(r.status >= HttpStatus.OK && r
+      .status < HttpStatus.MULTIPLE_CHOICES, "DELETE " +
               issued.walletId + " answered " + r.status + " " +
               r.text.slice(0, 200));
   });

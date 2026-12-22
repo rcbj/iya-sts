@@ -106,12 +106,22 @@
 
 "use strict";
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const { Builder, By } = require("selenium-webdriver");
 const chrome = require("selenium-webdriver/chrome");
 const browserFlags = require("./browser_flags.js");
 const names = require("./random_username.js");
+// What the console asks for after a Save — a recent sign-in (#2173), the
+// write scope by a popup (#2189) — completed as an administrator would
+// (#2196).
+const consoleSteps = require("./console_steps.js");
+// A password the person holds as their own (#2160).
+const ownPassword = require("./own_password.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -119,7 +129,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, the arrangement tests/vendored/wait_for.js has.
+  // load, the arrangement tests/protocol/wait_for.js has.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -239,6 +249,7 @@ const credentials = require("../tools/pep-credential.js");
 // does not take the anchor with it. tests/CLAUDE.md.
 const addedAnchors = [];
 const https = require("https");
+const serviceTrust = require("../tools/service_trust.js");
 
 var xacmlUser = null;
 
@@ -268,7 +279,7 @@ function certJson(url) {
     const request = https.request({
       host: target.hostname, port: target.port || 443,
       path: target.pathname + target.search, method: "GET",
-      rejectUnauthorized: false,
+      ca: serviceTrust.trustedCa(),
       cert: xacmlUser ? xacmlUser.certPem : undefined,
       key: xacmlUser ? xacmlUser.keyPem : undefined
     }, function (response) {
@@ -322,7 +333,7 @@ async function editorJson(policy) {
   const r = await json(api("/xacml/editor" +
                            (policy ? "?policy=" + encodeURIComponent(policy) :
                             "")));
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "GET /admin-api/xacml/editor answered " + r.status + " " +
     String(r.text).slice(0, 200));
   log.debug("Leaving editorJson().");
@@ -409,11 +420,12 @@ async function enforcementFor(subject, action) {
   const r = await json(api("/xacml/decide?subject=" +
                            encodeURIComponent(subject) + "&action=" +
                            encodeURIComponent(action)));
-  assert.ok(r.status === 200 && r.body && r.body.enforcement,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.enforcement,
     "GET /admin-api/xacml/decide answered " + r.status + " " +
     String(r.text).slice(0, 300));
   log.debug("Leaving enforcementFor().");
-  return { status: r.body.enforcement.allowed ? 200 : 403,
+  return { status: r.body.enforcement.allowed ? HttpStatus.OK :
+    HttpStatus.FORBIDDEN,
            body: { decision: r.body.decision,
                    allowed: r.body.enforcement.allowed,
                    why: r.body.enforcement.why },
@@ -423,12 +435,6 @@ async function enforcementFor(subject, action) {
 // ---------------------------------------------------------------------------
 // THE BROWSER.
 // ---------------------------------------------------------------------------
-function pause(ms) {
-  log.debug("Entering pause().");
-  log.debug("Leaving pause().");
-  return new Promise(function (resolve) { setTimeout(resolve, ms); });
-}
-
 async function open(driver, url) {
   log.debug("Entering open(). url=" + url);
   // THE CONSOLE IS A STATIC APPLICATION SINCE #446: every /admin path answers
@@ -439,8 +445,7 @@ async function open(driver, url) {
   // no sign-on session; it reaches the realm's console the way the console
   // offers it, through the realm switcher, which keeps its token.
   const inRealm = base + "/realm/" + REALM + "/admin";
-  if (url === inRealm || url.indexOf(inRealm + "/") === 0 ||
-      url.indexOf(inRealm + "?") === 0) {
+  if (urls.isUnder(url, inRealm)) {
     await throughTheSwitcher(driver, url.slice((base + "/realm/" +
                                                  REALM).length));
     log.debug("Leaving open(). Through the switcher.");
@@ -1015,13 +1020,22 @@ async function afterThePress(driver, token, what, wantSurvey) {
   return answered.page;
 }
 
+// THE STEPS AFTER A PRESS (#2196), completed by `console_steps.js`; set in
+// test() once there is a driver.
+let steps = null;
+
 // Fill named fields in one form and press its submit button, in one script
 // (PRESS), then wait for the console to draw the answer and return that page.
 // `expectPath` is the hidden `path` the form must carry — null for a form
 // with none, the policy chooser.
-async function submitForm(driver, index, values, expectPath) {
+//
+// WHAT THE CONSOLE ASKS FOR FIRST (#2196) — a popup, a Continue, a sign-in
+// again — is done in between as the person does it, and a page that left to
+// sign in, which sent nothing, is pressed again.
+async function submitForm(driver, index, values, expectPath, pressedAgain) {
   log.debug("Entering submitForm(). index=" + index);
   const token = pressToken();
+  const start = await steps.before();
   const pressed = await driver.executeScript(PRESS, index, values || {},
       expectPath === undefined ? null : expectPath, token, PRESS_MARK);
   if (pressed && pressed.error === "not offered") {
@@ -1031,6 +1045,24 @@ async function submitForm(driver, index, values, expectPath) {
   }
   assert.ok(pressed && pressed.error === "",
     "pressing form " + index + ": " + JSON.stringify(pressed));
+  const stepped = await steps.after(start, {
+    settled: async function () {
+      const now = await driver.executeScript(AFTER_PRESS, token, PRESS_MARK,
+                                             false).catch(function (e) {
+        log.debug("Caught in submitForm(): " + ((e && e.message) || e));
+        return null;
+      });
+      return !!(now && now.done);
+    }
+  });
+  if (stepped.leftToSignIn && !pressedAgain) {
+    await waitForDrawn(driver, "the page the console signed in again on");
+    log.info("form " + index + " was not sent: the console signed in " +
+             "again on the page. Pressed again.");
+    const again = await submitForm(driver, index, values, expectPath, true);
+    log.debug("Leaving submitForm(). Pressed again.");
+    return again;
+  }
   const page = await afterThePress(driver, token, "form " + index, true);
   log.debug("Leaving submitForm().");
   return page;
@@ -1665,7 +1697,7 @@ async function aRuleBuiltOnThePageDecides(driver) {
 
   const before = await enforcementFor(SUBJECT, "DELETE");
   check(SUBJECT + " is refused DELETE before the rule exists", function () {
-    assert.strictEqual(before.status, 403,
+    assert.strictEqual(before.status, HttpStatus.FORBIDDEN,
       SUBJECT + " is staff, and the template permits staff GET and HEAD only " +
       "— so DELETE must be refused before this section builds anything. The " +
       "PEP answered " + before.status + " " +
@@ -1800,7 +1832,7 @@ async function aRuleBuiltOnThePageDecides(driver) {
   const after = await enforcementFor(SUBJECT, "DELETE");
   check("the PDP now PERMITS what it refused before the rule was built",
         function () {
-    assert.strictEqual(after.status, 200,
+    assert.strictEqual(after.status, HttpStatus.OK,
       "FOUR BUTTONS ON A CONSOLE PAGE JUST CHANGED AN AUTHORIZATION " +
       "DECISION, and this is the assertion that says so. " + SUBJECT +
       " was refused DELETE before this section and the PEP now answers " +
@@ -1811,7 +1843,7 @@ async function aRuleBuiltOnThePageDecides(driver) {
 
   const others = await enforcementFor(OTHER_STAFF, "DELETE");
   check("and it changed nothing for anybody else", function () {
-    assert.strictEqual(others.status, 403,
+    assert.strictEqual(others.status, HttpStatus.FORBIDDEN,
       "the rule matches subject-id = " + SUBJECT + " and nobody else, so " +
       OTHER_STAFF + " must still be refused DELETE. A rule that permitted " +
       "everybody would pass the check above and be entirely wrong. The PEP " +
@@ -1834,7 +1866,7 @@ async function aRuleBuiltOnThePageDecides(driver) {
   await pressOn(driver, newAnyOf, "add-allof", {});
   const withAlternative = await enforcementFor(SUBJECT, "DELETE");
   check("a second ALTERNATIVE is an OR, so it takes nothing away", function () {
-    assert.strictEqual(withAlternative.status, 200,
+    assert.strictEqual(withAlternative.status, HttpStatus.OK,
       "the new alternative matches nobody, and alternatives are ORed — so " +
       "the one that matches " + SUBJECT + " still satisfies the clause. The " +
       "PEP answered " + withAlternative.status + ", which is what an editor " +
@@ -1846,7 +1878,7 @@ async function aRuleBuiltOnThePageDecides(driver) {
   const withMatch = await enforcementFor(SUBJECT, "DELETE");
   check("a second MATCH in one alternative is an AND, so it takes it away",
         function () {
-    assert.strictEqual(withMatch.status, 403,
+    assert.strictEqual(withMatch.status, HttpStatus.FORBIDDEN,
       "the new match matches nobody, and matches within an alternative are " +
       "ANDed — so the alternative that matched " + SUBJECT + " no longer " +
       "does. The PEP answered " + withMatch.status + ", which is what an " +
@@ -1856,7 +1888,7 @@ async function aRuleBuiltOnThePageDecides(driver) {
   await pressOn(driver, extraMatch, "remove", {});
   const removed = await enforcementFor(SUBJECT, "DELETE");
   check("and removing it gives the permission back", function () {
-    assert.strictEqual(removed.status, 200,
+    assert.strictEqual(removed.status, HttpStatus.OK,
       "with the empty match removed the alternative matches " + SUBJECT +
       " again; the PEP answered " + removed.status);
   });
@@ -1956,7 +1988,7 @@ async function removingTheRuleTakesTheDecisionWithIt(driver, rulePath) {
 
   const enforcement = await enforcementFor(SUBJECT, "DELETE");
   check("the PDP refuses " + SUBJECT + " again", function () {
-    assert.strictEqual(enforcement.status, 403,
+    assert.strictEqual(enforcement.status, HttpStatus.FORBIDDEN,
       "with the rule removed the PEP should be back to refusing; it answered " +
       enforcement.status + " " +
       JSON.stringify(enforcement.body).slice(0, 200));
@@ -2077,7 +2109,7 @@ async function createTheRealm() {
     // the realm stays as it was so the job's other assumptions do.
     overrides: { "global.mode": "development" }
   });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "creating the throwaway realm " + REALM + " answered " + r.status + " " +
     String(r.text).slice(0, 300));
   log.info("Created the throwaway realm " + REALM + ".");
@@ -2090,17 +2122,28 @@ async function createTheRealm() {
 // this run's realm where the PIP will look them up.
 async function createThePeople() {
   log.debug("Entering createThePeople().");
+  // THE PASSWORD IS THE PERSON'S OWN (#2160): typed by an administrator it
+  // is temporary in product, so it is a temporary one, and the person
+  // chooses CONSOLE_PASSWORD (`own_password.js`).
+  const temporary = ownPassword.temporaryFor(CONSOLE_PASSWORD);
   const consoleAccount = await apiPost("/admin-api/users/create", {
     username: CONSOLE_USER, invent: false,
     attributes: { cn: "XACML Editor Operator", givenName: "XACML",
                   sn: "Editor Operator", displayName: "XACML Editor Operator",
                   mail: CONSOLE_USER + "@xacml-editor.test" },
-    credential: "password", password: CONSOLE_PASSWORD
+    credential: "password", password: temporary
   });
-  assert.ok(consoleAccount.status === 200 && consoleAccount.body &&
+  assert.ok(consoleAccount.status === HttpStatus.OK && consoleAccount.body &&
             consoleAccount.body.ok,
     "creating the console account " + CONSOLE_USER + " answered " +
     consoleAccount.status + " " + String(consoleAccount.text).slice(0, 300));
+  await ownPassword.chooseOwn(base, CONSOLE_USER, temporary,
+    CONSOLE_PASSWORD, function (who, value) {
+      log.debug("Entering setPassword().");
+      log.debug("Leaving setPassword().");
+      return apiPost("/admin-api/users/set-password",
+                     { user: who, password: value });
+    });
   // ADMIN WRITE, WHERE THE CONSOLE IS NOT OPEN TO ANYONE (2026-09-23). This
   // account holds no console role, and product mode never opens the window an
   // unclaimed bootstrap administrator leaves (#103) — so there it was refused
@@ -2112,7 +2155,7 @@ async function createThePeople() {
   if (!(rbac.body && rbac.body.openToAnyone)) {
     const granted = await apiPost("/admin-api/rbac/grant",
                                   { username: CONSOLE_USER, role: "write" });
-    assert.ok(granted.status === 200,
+    assert.ok(granted.status === HttpStatus.OK,
       "granting " + CONSOLE_USER + " Admin Write answered " + granted.status +
       " " + String(granted.text).slice(0, 300));
   }
@@ -2123,7 +2166,7 @@ async function createThePeople() {
                     displayName: "XACML Editor " + who,
                     mail: who + "@xacml-editor.test", employeeType: "staff" }
     });
-    assert.ok(r.status === 200 && r.body && r.body.ok,
+    assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
       "creating " + who + " (employeeType=staff) in " + REALM + " answered " +
       r.status + " " + String(r.text).slice(0, 300));
   }
@@ -2140,7 +2183,7 @@ async function createThePolicies() {
     const r = await apiPost("/realm/" + REALM +
                             "/admin-api/xacml/create-from-template",
                             { template: "rbac", name: name });
-    assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+    assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
       "creating the policy " + name + " answered " + r.status + " " +
       String(r.text).slice(0, 300));
   }
@@ -2201,7 +2244,7 @@ async function admitTheCertificate() {
   const joined = await apiPost("/realm/" + REALM +
                                "/admin-api/groups/add-member",
                                { group: "xacml-users", member: member });
-  assert.ok(joined.status === 200 && joined.body && joined.body.ok,
+  assert.ok(joined.status === HttpStatus.OK && joined.body && joined.body.ok,
     "adding " + member + " to xacml-users answered " + joined.status + " " +
     String(joined.text).slice(0, 300));
   log.debug("Leaving admitTheCertificate().");
@@ -2213,7 +2256,7 @@ async function test() {
            "/admin/xacml/editor");
 
   const status = await json(base + "/admin-api/status");
-  assert.strictEqual(status.status, 200,
+  assert.strictEqual(status.status, HttpStatus.OK,
     "GET /admin-api/status answered " + status.status + " at " + base +
     ". This job needs the mock and a browser, and a service that is not " +
     "there is a failure rather than a skip.");
@@ -2224,6 +2267,12 @@ async function test() {
   browserFlags.addBrowserAccessFlags(options, base);
   const driver = await new Builder().forBrowser("chrome")
       .setChromeOptions(options).build();
+  steps = consoleSteps.forDriver(driver, {
+    credentials: function () {
+      return { username: CONSOLE_USER, password: CONSOLE_PASSWORD };
+    },
+    log: log
+  });
   await recordFetches(driver);
 
   try {

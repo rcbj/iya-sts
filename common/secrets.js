@@ -103,6 +103,27 @@
 // A LIBRARY (rule 3): it registers no route. It requires only `config` and
 // `error_codes` from this repository (and makes its own logger — see below),
 // plus node's `fs` and `crypto` and, lazily, the provider SDKs.
+//
+// ---------------------------------------------------------------------------
+// THE KEY SERVICES ARE REACHED THROUGH `crypto.js` (#2647 P4, 2026-12-11).
+//
+// rcbj: "Everything passes through the crypto module." The four key
+// management services and the PKCS#11 token PERFORM cryptography for this
+// file — they wrap and unwrap every data key — so the packages that reach
+// them (`@aws-sdk/client-kms`, `@google-cloud/kms`, `@azure/keyvault-keys`,
+// node-vault and `pkcs11js`) are loaded, and every call on them made, by
+// `crypto.js`'s key-encryption-key door, `crypto_impl/door_kek.js`, whose
+// header argues the split. This file asks `crypto.kekSdk(<provider>)` for a
+// package where it used to `loadSdk()` it — at the same moment, through the
+// same test loader (`setSdkLoader()` forwards it) — still turns a missing
+// one into the sentence naming the package to install, keeps every client
+// it is handed as a handle it passes back, and keeps all it kept before:
+// the providers, the configuration, the credentials, the timeouts and
+// retries, the KV store and the login, the checks of every answer with
+// their codes, the stored form, the versions, the token cache and the PIN.
+// The secret managers' SDKs (Secrets Manager, Secret Manager, Key Vault
+// secrets, `@azure/identity`) read and write secrets and compute nothing,
+// and are still loaded here.
 // ---------------------------------------------------------------------------
 
 const fs = require('fs');
@@ -136,6 +157,7 @@ const mode = require('./mode');
 // front of the message only once the ledger has the untagged one — what leaves
 // `read()` is a startup refusal, and its message is the fatal log line.
 const errorCodes = require('./error_codes');
+const HttpStatus = require('./http_status');
 
 const log = bunyan.createLogger({
   name: 'secrets',
@@ -163,7 +185,196 @@ function loadSdk(name) {
 function setSdkLoader(fn) {
   log.debug("Entering setSdkLoader().");
   sdkLoader = typeof fn === 'function' ? fn : null;
+  // The key services' packages and the PKCS#11 binding are loaded by
+  // `crypto.js`'s key-encryption-key door since #2647 P4; a test's loader
+  // reaches them through it.
+  crypto.setKekSdkLoader(sdkLoader);
   log.debug("Leaving setSdkLoader().");
+}
+
+// ---------------------------------------------------------------------------
+// A TIMEOUT AND A BOUNDED RETRY FOR EVERY SECRET STORE (#2220, ASVS 5.0.0
+// 13.1.3). Until #2220 the Vault client was given no timeout at all, and the
+// AWS, Google Cloud and Azure clients ran on their SDKs' defaults, which
+// this service did not state. Each now gets its OWN SDK's options, from two
+// settings:
+//
+//   * `keys.storeTimeoutMs` (30 s) — how long one attempt may wait: AWS's
+//     `requestHandler` `requestTimeout` (and a connect timeout of at most
+//     10 s), Google Cloud's per-call `timeout`, Azure's per-try request
+//     `timeout` (a pipeline policy, `perRetry`), and node-vault's `timeout`
+//     (its axios instance's);
+//   * `keys.storeAttempts` (3) — how many attempts in all: AWS's
+//     `maxAttempts`, Google Cloud's `maxRetries` (attempts less one), Azure's
+//     `retryOptions.maxRetries`, and for node-vault, which retries nothing,
+//     `vaultLimits()` below: a call that got NO answer (a timeout, a lost
+//     connection) or a 5xx or 429 is made again, after 250 ms doubling, up
+//     to the bound. A 4xx is an answer and is never repeated.
+//
+// THE DEFAULTS CHANGE NOTHING A STORE THAT ANSWERS SEES: three attempts is
+// what the AWS and Azure SDKs already make, and thirty seconds is far longer
+// than a secret read takes. What changes is a store that does not answer:
+// the start that waits on it now fails, with its code, rather than hanging.
+// The pause between Vault attempts is a retry delay inside one operation,
+// which the scheduler directive leaves where it is (root CLAUDE.md).
+// ---------------------------------------------------------------------------
+function storeTimeoutMs() {
+  log.debug("Entering storeTimeoutMs().");
+  log.debug("Leaving storeTimeoutMs().");
+  return Math.max(1000, Number(config.value('keys.storeTimeoutMs')) || 30000);
+}
+
+function storeAttempts() {
+  log.debug("Entering storeAttempts().");
+  log.debug("Leaving storeAttempts().");
+  return Math.max(1, Math.min(10,
+    Number(config.value('keys.storeAttempts')) || 3));
+}
+
+/**
+ * An AWS SDK v3 client's configuration with this service's timeout and
+ * attempt bound.
+ *
+ * @param base - the client's own configuration
+ * @returns the configuration to construct it with
+ */
+function awsLimits(base) {
+  log.debug("Entering awsLimits().");
+  const ms = storeTimeoutMs();
+  // The connection the client opens asks the outbound list first (#2481,
+  // `common/cloud_agent.ts`): `.amazonaws.com` without an entry, an
+  // endpoint override (`AWS_ENDPOINT_URL`) only when it is listed, and in
+  // product no cloud metadata address. The credential chain keeps its own.
+  const agents = require('./cloud_agent').forProvider('aws');
+  log.debug("Leaving awsLimits().");
+  return Object.assign({}, base || {}, {
+    maxAttempts: storeAttempts(),
+    requestHandler: { requestTimeout: ms,
+                      connectionTimeout: Math.min(ms, 10000),
+                      httpAgent: agents.http,
+                      httpsAgent: agents.https }
+  });
+}
+
+/**
+ * A Google Cloud client whose every call carries this service's timeout and
+ * retry bound as its call options (a GAPIC method's second argument), unless
+ * the caller gave some. Only a call with one plain-object argument — a
+ * request — is given them; path helpers and `close()` are left alone.
+ *
+ * @param client - the SDK's client
+ * @returns the client, bounded
+ */
+function gcpLimits(client) {
+  log.debug("Entering gcpLimits().");
+  if (!client || typeof client !== 'object') {
+    log.debug("Leaving gcpLimits(). Not a client.");
+    return client;
+  }
+  log.debug("Leaving gcpLimits().");
+  return new Proxy(client, {
+    get: function (target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      if (typeof value !== 'function' || typeof prop !== 'string' ||
+          prop.charAt(0) === '_') {
+        return value;
+      }
+      return function (...args) {
+        if (args.length === 1 && args[0] && typeof args[0] === 'object' &&
+            !Array.isArray(args[0])) {
+          args.push({ timeout: storeTimeoutMs(),
+                      maxRetries: storeAttempts() - 1 });
+        }
+        return value.apply(target, args);
+      };
+    }
+  });
+}
+
+/**
+ * An Azure SDK client's options with this service's per-try timeout and
+ * retry bound.
+ *
+ * @param [base] - the client's own options
+ * @returns the options to construct it with
+ */
+function azureLimits(base) {
+  log.debug("Entering azureLimits().");
+  const ms = storeTimeoutMs();
+  log.debug("Leaving azureLimits().");
+  return Object.assign({}, base || {}, {
+    // The pipeline's agent (#2481, `common/cloud_agent.ts`): a vault, a
+    // Communication Services resource and Entra ID's sign-in host without an
+    // entry, any other host only when listed, in product no metadata.
+    agent: require('./cloud_agent').forProvider('azure').https,
+    retryOptions: { maxRetries: storeAttempts() - 1 },
+    additionalPolicies: [{
+      position: 'perRetry',
+      policy: {
+        name: 'stsStoreTimeout',
+        sendRequest: function (request, next) {
+          request.timeout = ms;
+          return next(request);
+        }
+      }
+    }]
+  });
+}
+
+// Whether a node-vault failure is worth another attempt: no answer at all,
+// or a 5xx or 429. No Entering/Leaving pair: a predicate per failure.
+function vaultRetryable(err) {
+  const status = Number(err && err.response &&
+                        (err.response.statusCode || err.response.status)) ||
+    0;
+  if (!status) {
+    return true;
+  }
+  return status >= HttpStatus.INTERNAL_SERVER_ERROR ||
+    status === HttpStatus.TOO_MANY_REQUESTS;
+}
+
+/**
+ * A node-vault client whose `request()` — which every one of its methods
+ * goes through — is attempted up to `keys.storeAttempts` times (see above).
+ *
+ * @param client - node-vault's client
+ * @returns the same client
+ */
+function vaultLimits(client) {
+  log.debug("Entering vaultLimits().");
+  if (!client || typeof client.request !== 'function' ||
+      client.stsBounded) {
+    log.debug("Leaving vaultLimits(). Nothing to bound.");
+    return client;
+  }
+  const original = client.request.bind(client);
+  client.request = async function (options) {
+    const attempts = storeAttempts();
+    for (let n = 1; ; n++) {
+      try {
+        return await original(Object.assign({}, options));
+      } catch (err) {
+        log.debug("Caught in a Vault request: " +
+                  ((err && err.message) || err));
+        if (n >= attempts || !vaultRetryable(err)) {
+          if (n > 1) {
+            log.warn(errorCodes.tag('STS-KEYS-0214') + 'secrets: a call ' +
+                     'to the secret store failed ' + n + ' time(s) ' +
+                     '(keys.storeAttempts): ' + ((err && err.message) || err));
+          }
+          throw err;
+        }
+        const pause = 250 * Math.pow(2, n - 1);
+        await new Promise(function (resolve) {
+          setTimeout(resolve, pause);
+        });
+      }
+    }
+  };
+  client.stsBounded = true;
+  log.debug("Leaving vaultLimits().");
+  return client;
 }
 
 // One sentence for a missing SDK, so all four say the same thing the same way.
@@ -306,6 +517,31 @@ const CELL_KEK = {
 };
 
 // ---------------------------------------------------------------------------
+// THE PREVIOUS CELL KEY (#2220): the cell key rotated the way the service key
+// is — the new key in `keys.cellKek*`, the old one here, one start, and every
+// data key of this cell's scope that unwraps only under the old key is
+// re-wrapped under the new one. No fallback, for the cell key's reason: a
+// fallback would read some other key under this one's name.
+// ---------------------------------------------------------------------------
+/**
+ * The previous cell key-encryption key's descriptor (#2220): its own
+ * provider, location, field, region and vault, and no fallback.
+ */
+const PREVIOUS_CELL_KEK = {
+  id: 'previous-cell-kek',
+  label: 'the previous cell key-encryption key',
+  provider: 'keys.previousCellKekProvider',
+  file: 'keys.previousCellKekRef',
+  ref: 'keys.previousCellKekRef',
+  field: 'keys.previousCellKekField',
+  defaultField: '',
+  fallbackRef: null,
+  vault: 'keys.previousCellKekVault',
+  region: 'keys.previousCellKekRegion',
+  token: null
+};
+
+// ---------------------------------------------------------------------------
 // THE PREVIOUS KEY-ENCRYPTION KEY (#391 P2). Rotating the key-encryption key
 // re-wraps the data encryption keys rather than re-encrypting the store, and a
 // DEK can only be re-wrapped by a process that can unwrap it — so for one
@@ -377,6 +613,19 @@ const MAIL_SMTP_PASSWORD = mailSecret('mail-smtp-password',
  */
 const MAIL_DKIM_KEY = mailSecret('mail-dkim-key',
   'the DKIM private key', 'mail.dkimKey', 'dkimKey');
+/**
+ * The NEXT DKIM private key's descriptor (#2220): the same secret as the DKIM
+ * key — its provider and location — under a field of its own, so one secret
+ * holds both while a selector is switched. Not a separate row of the store
+ * report, which is about where secrets are, and this one is where the DKIM
+ * key is.
+ */
+const MAIL_DKIM_NEXT_KEY = Object.assign({}, MAIL_DKIM_KEY, {
+  id: 'mail-dkim-next-key',
+  label: 'the next DKIM private key',
+  field: 'mail.dkimNextKeyField',
+  defaultField: 'dkimNextKey'
+});
 /**
  * The Azure Communication Services connection string's descriptor (#63).
  */
@@ -663,8 +912,8 @@ const awsProvider = {
                             'STS-KEYS-0046');
     }
     const region = reachOf(secret, 'region');
-    const client = new sdk.SecretsManagerClient(region ? { region: region } :
-                                                {});
+    const client = new sdk.SecretsManagerClient(awsLimits(region
+      ? { region: region } : {}));
     const answer = await client.send(
       new sdk.GetSecretValueCommand({ SecretId: secretId }));
     // A secret may be a string or binary, and both are legitimate here: a
@@ -721,7 +970,7 @@ const gcpProvider = {
     if (name.indexOf('/versions/') < 0) {
       name = name.replace(/\/+$/, '') + '/versions/latest';
     }
-    const client = new sdk.SecretManagerServiceClient();
+    const client = gcpLimits(new sdk.SecretManagerServiceClient());
     const [answer] = await client.accessSecretVersion({ name: name });
     const payload = answer && answer.payload && answer.payload.data;
     // noBytes(), not `!payload`: the payload is a Buffer and an empty one is
@@ -786,7 +1035,7 @@ const azureProvider = {
                       secret.ref + ' (the secret name).'), 'STS-KEYS-0046');
     }
     const client = new secretsSdk.SecretClient(
-      vault, new identitySdk.DefaultAzureCredential());
+      vault, new identitySdk.DefaultAzureCredential(), azureLimits());
     const answer = await client.getSecret(name);
     if (!answer || !answer.value) {
       throw errorCodes.mark(new Error('the secret "' + name + '" in ' + vault +
@@ -868,6 +1117,27 @@ function vaultTls() {
            where: { cert: certPath, key: keyPath, ca: caPath } };
 }
 
+// A push destination's TLS options: `outbound-secret-push`'s truststores where
+// it is assigned (#2118), the destination's own CAs beside them; unassigned,
+// node's store and those CAs as before. The registry is required lazily: this
+// module is loaded long before it.
+function secretPushTls(OutboundTls, target) {
+  log.debug("Entering secretPushTls().");
+  const truststores = require('./truststores');
+  if (truststores.namesFor('outbound-secret-push').assigned) {
+    const own = String(target.caCertificates || '').match(
+      /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) || [];
+    const assigned = OutboundTls.optionsFor('outbound-secret-push',
+                                            { extraPems: own });
+    if (!assigned.problem) {
+      log.debug("Leaving secretPushTls(). Assigned.");
+      return assigned;
+    }
+  }
+  log.debug("Leaving secretPushTls().");
+  return OutboundTls.verifiedOptions(target.caCertificates || null);
+}
+
 // Where the `cert` auth method is mounted, as a path segment. Leading and
 // trailing slashes are forgiven because `-path=cert/` is how the CLI prints
 // one; anything outside a path's own alphabet — `..`, a query, a space — is
@@ -884,7 +1154,7 @@ function certAuthMount() {
   log.debug("Entering certAuthMount().");
   const raw = String(config.value('keys.vaultCertAuthMount') || 'cert').trim()
     .replace(/^\/+|\/+$/g, '');
-  if (!raw || !/^[A-Za-z0-9._\-\/]+$/.test(raw) ||
+  if (!raw || !/^[A-Za-z0-9._\-/]+$/.test(raw) ||
       /(^|\/)\.\.?(\/|$)/.test(raw)) {
     throw errorCodes.mark(new Error('keys.vaultCertAuthMount is "' + raw +
                     '", ' +
@@ -914,18 +1184,21 @@ function certAuthMount() {
 // ---------------------------------------------------------------------------
 async function vaultConnect(spec) {
   log.debug('Entering vaultConnect().');
+  // node-vault is LOADED AND BUILT by `crypto.js`'s door (#2647 P4): the
+  // one client serves the KV read here, the login below and the Transit
+  // engine, whose calls are the door's. This file keeps the client.
   let sdk;
   try {
-    sdk = loadSdk('node-vault');
+    sdk = crypto.kekSdk('vault');
   } catch (e) {
-    throw missingModule('node-vault', 'vault', e);
+    throw missingModule(crypto.kekSdkPackage('vault'), 'vault', e);
   }
   // THE SECRET BEING READ decides the endpoint and the token — the key's by
   // default, a secret's own where it names one. See `reachOf()`.
   const endpoint = reachOf(spec, 'vault');
   const token = reachOf(spec, 'token');
   const tls = vaultTls();
-  const client = sdk(Object.assign(
+  const client = crypto.kekVaultClient(sdk, Object.assign(
     { apiVersion: 'v1' },
     endpoint ? { endpoint: endpoint } : {},
     // The token falls back to the SDK's own VAULT_TOKEN handling, which is
@@ -933,7 +1206,11 @@ async function vaultConnect(spec) {
     // A certificate identity needs none of it and overrides it below.
     token ? { token: token } : {},
     Object.keys(tls.options).length
-      ? { requestOptions: tls.options, rpDefaults: tls.options } : {}));
+      ? { requestOptions: tls.options } : {},
+    // node-vault's own timeout (its axios instance's), #2220.
+    { rpDefaults: Object.assign({}, tls.options,
+                                { timeout: storeTimeoutMs() }) }));
+  vaultLimits(client);
   const role = String(config.value('keys.vaultCertRole') || '').trim();
   if (!tls.authenticates) {
     log.debug('Leaving vaultConnect(). No client certificate; a token, or ' +
@@ -1040,6 +1317,12 @@ const vaultProvider = {
     // KV v2 nests: { data: { data: { value: ... } } }. KV v1 does not.
     const holder = (data.data && typeof data.data === 'object') ? data.data :
                     data;
+    // THE WHOLE MAP, for the database password's pointer and members (#2412,
+    // `followDatabasePointer()`): asked by this module alone, never logged.
+    if (secret.wholeMap) {
+      log.debug('Leaving vaultProvider.read(). The whole map.');
+      return JSON.stringify(holder);
+    }
     const value = holder[field];
     if (value === undefined || value === null || value === '') {
       throw errorCodes.mark(new Error('the Vault path "' + path + '" has no "' +
@@ -1179,6 +1462,85 @@ function transitMount() {
 // ---------------------------------------------------------------------------
 const TRANSIT_AEAD = ['aes256-gcm96', 'aes128-gcm96', 'chacha20-poly1305'];
 
+// ---------------------------------------------------------------------------
+// WHEN A KEY WAS LAST ROTATED, AS EVERY KMS SPELLS IT (2026-11-30). Each
+// handle's `lastRotated()` answers when its key's CURRENT material was made —
+// by this service, another node or cell, the KMS's own schedule or an
+// operator — so the `keys.kek-age` job can restart its clock from that rather
+// than rotate a second time (`common/data_key_rotation.ts`). The four answer
+// in four shapes: a Date (AWS, Azure), a protobuf Timestamp of `seconds`
+// (a number, a string or a Long) and `nanos` (Cloud KMS), an RFC 3339 string
+// (Transit since Vault 1.x) or a number of Unix seconds (older Transit).
+// Anything else is null, which the job reads as "not known" and rotates.
+// ---------------------------------------------------------------------------
+/**
+ * Milliseconds since the epoch of a KMS's timestamp, or null.
+ *
+ * @param value - a Date, an RFC 3339 string, Unix seconds, or a
+ *   `{ seconds, nanos }` Timestamp
+ * @returns the instant in milliseconds, or null when it cannot be read
+ */
+function instantOf(value) {
+  log.debug("Entering instantOf().");
+  let ms = NaN;
+  if (value instanceof Date) {
+    ms = value.getTime();
+  } else if (typeof value === 'number') {
+    ms = value < 1e11 ? value * 1000 : value;
+  } else if (typeof value === 'string') {
+    ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value);
+  } else if (value && typeof value === 'object' &&
+             value.seconds !== undefined && value.seconds !== null) {
+    ms = Number(String(value.seconds)) * 1000 +
+         Math.floor((Number(value.nanos) || 0) / 1e6);
+  }
+  log.debug("Leaving instantOf().");
+  return Number.isFinite(ms) && ms > 0 ? ms : null;
+}
+
+// HOW OFTEN A KEY MANAGEMENT SERVICE ROTATES A KEY ON ITS OWN, IN DAYS
+// (2026-11-30, the review of #2347). Four spellings again: AWS's
+// `RotationPeriodInDays` (a number of days), Cloud KMS's `rotationPeriod`
+// (a protobuf Duration of `seconds`), Key Vault's ISO 8601 `P1Y` / `P90D`
+// (a year read as 365 days and a month as 30, which is how Key Vault counts
+// them), and Transit's `auto_rotate_period` (seconds, or a Go duration such
+// as `8760h0m0s`). Null is "no schedule, or one that cannot be read".
+/**
+ * Days in a KMS's rotation period, or null.
+ *
+ * @param value - days (with `unit: 'days'`), seconds, a Duration, an ISO
+ *   8601 duration or a Go duration
+ * @param unit - 'days' when a bare number counts days, else seconds
+ * @returns the period in days, or null when there is none
+ */
+function periodDaysOf(value, unit) {
+  log.debug("Entering periodDaysOf().");
+  let seconds = NaN;
+  if (typeof value === 'number') {
+    seconds = unit === 'days' ? value * 86400 : value;
+  } else if (value && typeof value === 'object' &&
+             value.seconds !== undefined && value.seconds !== null) {
+    seconds = Number(String(value.seconds));
+  } else if (typeof value === 'string') {
+    const iso = /^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/
+      .exec(value);
+    const go = /^(?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+)s)?$/.exec(value);
+    if (iso && value !== 'P' && value !== 'PT') {
+      seconds = (Number(iso[1] || 0) * 365 + Number(iso[2] || 0) * 30 +
+                 Number(iso[3] || 0) * 7 + Number(iso[4] || 0)) * 86400 +
+                Number(iso[5] || 0) * 3600 + Number(iso[6] || 0) * 60 +
+                Number(iso[7] || 0);
+    } else if (/^\d+$/.test(value)) {
+      seconds = unit === 'days' ? Number(value) * 86400 : Number(value);
+    } else if (go && value !== '') {
+      seconds = Number(go[1] || 0) * 3600 + Number(go[2] || 0) * 60 +
+                Number(go[3] || 0);
+    }
+  }
+  log.debug("Leaving periodDaysOf().");
+  return Number.isFinite(seconds) && seconds > 0 ? seconds / 86400 : null;
+}
+
 const transitProvider = {
   id: 'vault-transit',
   label: 'Vault or OpenBao Transit (the key never leaves it)',
@@ -1203,12 +1565,13 @@ const transitProvider = {
     }
     const mount = transitMount();
     let connected = await vaultConnect(secret);
-    async function call(path, method, json) {
-      log.debug('Entering transitProvider.call(). ' + path);
+    // EVERY TRANSIT CALL IS `crypto.js`'S (#2647 P4): `op` is one of the
+    // door's functions over the client this file logged in. The re-login
+    // on a 403 stays here, because the login is this file's.
+    async function call(what, op) {
+      log.debug('Entering transitProvider.call(). ' + what);
       const ask = function () {
-        return connected.client.request(Object.assign(
-          { path: '/' + mount + path, method: method },
-          json ? { json: json } : {}));
+        return op(connected.client);
       };
       try {
         const answer = await ask();
@@ -1227,7 +1590,9 @@ const transitProvider = {
         return answer;
       }
     }
-    const info = await call('/keys/' + encodeURIComponent(name), 'GET', null);
+    const info = await call('key', function (client) {
+      return crypto.kekTransitKey(client, mount, name);
+    });
     const data = (info && info.data) || {};
     if (TRANSIT_AEAD.indexOf(String(data.type || '')) < 0) {
       throw errorCodes.mark(new Error('the Transit key "' + name + '" is ' +
@@ -1241,10 +1606,9 @@ const transitProvider = {
       label: 'Transit key ' + mount + '/' + name,
       wrap: async function (dek, aad) {
         log.debug('Entering transit wrap().');
-        const answer = await call('/encrypt/' + encodeURIComponent(name),
-          'POST', { plaintext: Buffer.from(dek).toString('base64'),
-                    associated_data: Buffer.from(String(aad), 'utf8')
-                      .toString('base64') });
+        const answer = await call('encrypt', function (client) {
+          return crypto.kekTransitEncrypt(client, mount, name, dek, aad);
+        });
         const ct = answer && answer.data && answer.data.ciphertext;
         if (!ct || String(ct).indexOf('$') >= 0) {
           throw errorCodes.mark(new Error('Transit answered no ciphertext'),
@@ -1265,10 +1629,10 @@ const transitProvider = {
           throw errorCodes.mark(new Error('the wrapped data key is not ' +
             'under the Transit key "' + name + '"'), 'STS-KEYS-0103');
         }
-        const answer = await call('/decrypt/' + encodeURIComponent(name),
-          'POST', { ciphertext: parts.ciphertext,
-                    associated_data: Buffer.from(String(aad), 'utf8')
-                      .toString('base64') });
+        const answer = await call('decrypt', function (client) {
+          return crypto.kekTransitDecrypt(client, mount, name,
+                                          parts.ciphertext, aad);
+        });
         const plain = answer && answer.data && answer.data.plaintext;
         if (!plain) {
           throw errorCodes.mark(new Error('Transit answered no plaintext'),
@@ -1296,14 +1660,48 @@ const transitProvider = {
       // A new version, made in Transit (#391 P5); the caller re-wraps.
       rotate: async function () {
         log.debug('Entering transit rotate().');
-        await call('/keys/' + encodeURIComponent(name) + '/rotate', 'POST',
-                   null);
-        const now = await call('/keys/' + encodeURIComponent(name), 'GET',
-                               null);
+        await call('rotate', function (client) {
+          return crypto.kekTransitRotate(client, mount, name);
+        });
+        const now = await call('key', function (client) {
+          return crypto.kekTransitKey(client, mount, name);
+        });
         latest = Math.max(latest, Number(now && now.data &&
                                          now.data.latest_version) || 0);
         log.debug('Leaving transit rotate(). v' + latest);
         return { version: 'v' + latest };
+      },
+      // When the latest version was made: `keys.<latest_version>` of the
+      // key's read, the one call the policy's `read` already allows.
+      lastRotated: async function () {
+        log.debug('Entering transit lastRotated().');
+        const now = await call('key', function (client) {
+          return crypto.kekTransitKey(client, mount, name);
+        });
+        const d = (now && now.data) || {};
+        const v = Number(d.latest_version) || 0;
+        const at = v && d.keys ? instantOf(d.keys[String(v)]) : null;
+        log.debug('Leaving transit lastRotated(). v' + v);
+        return at;
+      },
+      // The last rotation and Transit's own schedule, `auto_rotate_period`
+      // (0 or absent: none), from the one read. Transit rotates in place,
+      // so nothing is ever in progress.
+      rotationFacts: async function () {
+        log.debug('Entering transit rotationFacts().');
+        const now = await call('key', function (client) {
+          return crypto.kekTransitKey(client, mount, name);
+        });
+        const d = (now && now.data) || {};
+        const v = Number(d.latest_version) || 0;
+        const facts = {
+          last: v && d.keys ? instantOf(d.keys[String(v)]) : null,
+          inProgressSince: null,
+          scheduleDays: periodDaysOf(d.auto_rotate_period, 'seconds'),
+          scheduleError: ''
+        };
+        log.debug('Leaving transit rotationFacts().');
+        return facts;
       }
     };
     log.info('secrets: ' + secret.label + ' is the Transit key "' + mount +
@@ -1343,16 +1741,18 @@ const awsKmsProvider = {
         secret.ref + ' names no key. Set it to the KMS key\'s id, ARN or ' +
         'alias.'), 'STS-KEYS-0046');
     }
+    // The SDK, the client and every command are `crypto.js`'s door's
+    // (#2647 P4); `kms` is its connection, handed back to it.
     let sdk;
     try {
-      sdk = loadSdk('@aws-sdk/client-kms');
+      sdk = crypto.kekSdk('aws-kms');
     } catch (e) {
-      throw missingModule('@aws-sdk/client-kms', 'aws-kms', e);
+      throw missingModule(crypto.kekSdkPackage('aws-kms'), 'aws-kms', e);
     }
     const region = reachOf(secret, 'region');
-    const client = new sdk.KMSClient(region ? { region: region } : {});
-    const described = await client.send(new sdk.DescribeKeyCommand(
-      { KeyId: keyId }));
+    const kms = crypto.kekAwsKmsConnect(sdk, awsLimits(region
+      ? { region: region } : {}));
+    const described = await crypto.kekAwsKmsDescribeKey(kms, keyId);
     const meta = (described && described.KeyMetadata) || {};
     if (meta.KeyUsage !== 'ENCRYPT_DECRYPT' ||
         (meta.KeySpec || meta.CustomerMasterKeySpec) !== 'SYMMETRIC_DEFAULT' ||
@@ -1371,9 +1771,8 @@ const awsKmsProvider = {
       label: 'AWS KMS key ' + (meta.Arn || keyId),
       wrap: async function (dek, aad) {
         log.debug('Entering aws-kms wrap().');
-        const answer = await client.send(new sdk.EncryptCommand({
-          KeyId: keyId, Plaintext: Buffer.from(dek),
-          EncryptionContext: context(aad) }));
+        const answer = await crypto.kekAwsKmsEncrypt(kms, keyId, dek,
+                                                     context(aad));
         if (!answer || noBytes(answer.CiphertextBlob)) {
           throw errorCodes.mark(new Error('AWS KMS answered no ciphertext'),
                                 'STS-KEYS-0103');
@@ -1389,10 +1788,8 @@ const awsKmsProvider = {
           throw errorCodes.mark(new Error('the wrapped data key is not ' +
             'under the KMS key "' + keyId + '"'), 'STS-KEYS-0103');
         }
-        const answer = await client.send(new sdk.DecryptCommand({
-          KeyId: keyId,
-          CiphertextBlob: Buffer.from(parts.ciphertext, 'base64'),
-          EncryptionContext: context(aad) }));
+        const answer = await crypto.kekAwsKmsDecrypt(kms, keyId,
+          Buffer.from(parts.ciphertext, 'base64'), context(aad));
         if (!answer || noBytes(answer.Plaintext)) {
           throw errorCodes.mark(new Error('AWS KMS answered no plaintext'),
                                 'STS-KEYS-0103');
@@ -1414,15 +1811,152 @@ const awsKmsProvider = {
       },
       // An on-demand rotation (#391 P5): AWS keeps the earlier key material
       // behind the same key id and decrypts with it, so nothing is re-wrapped.
+      // A MULTI-REGION REPLICA cannot be rotated (2026-11-30): KMS rotates
+      // the primary and copies the material to every replica, so a node
+      // whose region holds a replica rotates through the primary's ARN with
+      // a client for the primary's region (`primaryOf()`).
+      // AN ON-DEMAND ROTATION IS ASYNCHRONOUS (the review of #2347): one
+      // already under way — another cell's, started minutes ago — is
+      // answered ConflictException. That is the rotation this call asked
+      // for, so it is reported as one in progress (`inProgress`), never as
+      // a failure: the caller restarts its clock, logs no STS-KEYS-0219 and
+      // spends none of the key's capped on-demand rotations.
       rotate: async function () {
         log.debug('Entering aws-kms rotate().');
-        await client.send(new sdk.RotateKeyOnDemandCommand({ KeyId: keyId }));
-        log.debug('Leaving aws-kms rotate().');
+        const target = await primaryOf();
+        try {
+          await crypto.kekAwsKmsRotateOnDemand(target.kms, target.keyId);
+        } catch (e) {
+          if (!e || e.name !== 'ConflictException') {
+            throw e;
+          }
+          log.debug('Caught in aws-kms rotate(): ConflictException; a ' +
+                    'rotation is already in progress.');
+          log.debug('Leaving aws-kms rotate(). Already rotating.');
+          return { version: '', inProgress: true,
+                   note: 'AWS KMS is already rotating this key ' +
+                         '(ConflictException); no second rotation was ' +
+                         'started.' };
+        }
+        log.debug('Leaving aws-kms rotate().' +
+                  (target.replica ? ' Through the primary.' : ''));
         return { version: '',
                  note: 'AWS KMS keeps the earlier key material behind the ' +
-                       'same key id, so no data key needs re-wrapping.' };
+                       'same key id, so no data key needs re-wrapping.' +
+                       (target.replica ? ' Rotated through the primary ' +
+                         'key in ' + target.region + '.' : '') };
+      },
+      // When the key's current material was made: the newest RotationDate
+      // ListKeyRotations answers (automatic or on demand, by anybody), asked
+      // of the primary for a replica, or the key's CreationDate when it was
+      // never rotated.
+      lastRotated: async function () {
+        log.debug('Entering aws-kms lastRotated().');
+        const target = await primaryOf();
+        const out = await lastOf(target);
+        log.debug('Leaving aws-kms lastRotated().');
+        return out;
+      },
+      // The last rotation, and GetKeyRotationStatus (asked of the primary):
+      // an on-demand rotation in progress (`OnDemandRotationStartDate`,
+      // present only while one runs — ListKeyRotations lists only finished
+      // ones), and AWS's own schedule (`KeyRotationEnabled`,
+      // `RotationPeriodInDays`). A status that cannot be read is reported,
+      // not thrown: the last rotation still answers.
+      rotationFacts: async function () {
+        log.debug('Entering aws-kms rotationFacts().');
+        const target = await primaryOf();
+        const facts = { last: await lastOf(target), inProgressSince: null,
+                        scheduleDays: null, scheduleError: '' };
+        try {
+          const st = await crypto.kekAwsKmsRotationStatus(target.kms,
+                                                          target.keyId);
+          facts.inProgressSince = instantOf(st &&
+                                            st.OnDemandRotationStartDate);
+          if (st && st.KeyRotationEnabled === true) {
+            facts.scheduleDays = periodDaysOf(
+              st.RotationPeriodInDays === undefined ? 365 :
+                Number(st.RotationPeriodInDays), 'days');
+          }
+        } catch (e) {
+          log.debug('Caught in aws-kms rotationFacts(): ' +
+                    ((e && e.message) || e));
+          facts.scheduleError = 'GetKeyRotationStatus: ' +
+                                ((e && (e.name || e.message)) || String(e));
+        }
+        log.debug('Leaving aws-kms rotationFacts().');
+        return facts;
       }
     };
+    // The newest rotation of the key a target names, or its creation.
+    async function lastOf(target) {
+      log.debug('Entering aws-kms lastOf().');
+      let created = target.created;
+      if (target.replica) {
+        // A replica's CreationDate is the replica's, younger than the
+        // material it carries; the primary's is the material's.
+        const p = await crypto.kekAwsKmsDescribeKey(target.kms,
+                                                    target.keyId);
+        created = p && p.KeyMetadata && p.KeyMetadata.CreationDate;
+      }
+      let newest = instantOf(created);
+      let marker;
+      let pages = 0;
+      do {
+        const page = await crypto.kekAwsKmsListRotations(target.kms,
+                                                         target.keyId,
+                                                         marker);
+        ((page && page.Rotations) || []).forEach(function (one) {
+          const at = instantOf(one && one.RotationDate);
+          if (at !== null && (newest === null || at > newest)) {
+            newest = at;
+          }
+        });
+        marker = page && page.Truncated ? page.NextMarker : undefined;
+        pages += 1;
+      } while (marker && pages < 100);
+      log.debug('Leaving aws-kms lastOf().');
+      return newest;
+    }
+    // Where a rotation goes: this key, or — for a multi-region REPLICA — its
+    // primary, by ARN and with a client for the primary's region. Described
+    // again each time, because the primary can move (UpdatePrimaryRegion).
+    const primaryClients = new Map();
+    async function primaryOf() {
+      log.debug('Entering aws-kms primaryOf().');
+      const now = await crypto.kekAwsKmsDescribeKey(kms, keyId);
+      const m = (now && now.KeyMetadata) || {};
+      const mr = m.MultiRegionConfiguration || {};
+      const primary = mr.PrimaryKey || {};
+      if (m.MultiRegion !== true || mr.MultiRegionKeyType !== 'REPLICA') {
+        log.debug('Leaving aws-kms primaryOf(). This key.');
+        return { kms: kms, keyId: keyId, replica: false,
+                 region: region || '', created: m.CreationDate };
+      }
+      if (!primary.Arn || !primary.Region) {
+        // Logged here under its own code (the review of #2347): the caller
+        // logs the failure it ends in (STS-KEYS-0219, 0221 or 0105), which
+        // would otherwise be the only code that reaches a log.
+        log.error(errorCodes.tag('STS-KEYS-0220') + 'secrets: the KMS key "' +
+                  keyId + '" is a multi-region replica whose primary ' +
+                  'DescribeKey does not name; it is neither rotated nor ' +
+                  'asked about its rotations.');
+        log.debug('Leaving aws-kms primaryOf(). No primary named.');
+        throw errorCodes.mark(new Error('the KMS key "' + keyId + '" is a ' +
+          'multi-region replica whose primary KMS does not name ' +
+          '(MultiRegionConfiguration.PrimaryKey).'), 'STS-KEYS-0220');
+      }
+      let other = primaryClients.get(primary.Region);
+      if (!other) {
+        other = crypto.kekAwsKmsConnect(sdk,
+                                        awsLimits({ region: primary.Region }));
+        primaryClients.set(primary.Region, other);
+      }
+      log.debug('Leaving aws-kms primaryOf(). The primary in ' +
+                primary.Region + '.');
+      return { kms: other, keyId: primary.Arn, replica: true,
+               region: primary.Region, created: m.CreationDate };
+    }
     log.info('secrets: ' + secret.label + ' is the AWS KMS key "' +
              (meta.Arn || keyId) + '"; it never leaves the KMS, which wraps ' +
              'each data key.');
@@ -1483,14 +2017,16 @@ const gcpKmsProvider = {
         'of its versions: projects/<project>/locations/<location>/' +
         'keyRings/<ring>/cryptoKeys/<key>.'), 'STS-KEYS-0102');
     }
+    // The SDK, the client and every call are `crypto.js`'s door's (#2647
+    // P4); `client` is its, bounded by `gcpLimits()` and handed back to it.
     let sdk;
     try {
-      sdk = loadSdk('@google-cloud/kms');
+      sdk = crypto.kekSdk('gcp-kms');
     } catch (e) {
-      throw missingModule('@google-cloud/kms', 'gcp-kms', e);
+      throw missingModule(crypto.kekSdkPackage('gcp-kms'), 'gcp-kms', e);
     }
-    const client = new sdk.KeyManagementServiceClient();
-    const [key] = await client.getCryptoKey({ name: name });
+    const client = crypto.kekGcpKmsClient(sdk, gcpLimits);
+    const [key] = await crypto.kekGcpKmsGetKey(client, name);
     const algorithm = key && key.versionTemplate &&
                       key.versionTemplate.algorithm;
     const primary = (key && key.primary) || {};
@@ -1509,9 +2045,8 @@ const gcpKmsProvider = {
       label: 'Cloud KMS key ' + name,
       wrap: async function (dek, aad) {
         log.debug('Entering gcp-kms wrap().');
-        const [answer] = await client.encrypt({
-          name: name, plaintext: Buffer.from(dek),
-          additionalAuthenticatedData: Buffer.from(String(aad), 'utf8') });
+        const [answer] = await crypto.kekGcpKmsEncrypt(client, name, dek,
+                                                       aad);
         const version = gcpVersionOf(answer && answer.name);
         if (!answer || noBytes(answer.ciphertext) || !version) {
           throw errorCodes.mark(new Error('Cloud KMS answered no ciphertext ' +
@@ -1532,9 +2067,8 @@ const gcpKmsProvider = {
           throw errorCodes.mark(new Error('the wrapped data key is not ' +
             'under the Cloud KMS key "' + name + '"'), 'STS-KEYS-0103');
         }
-        const [answer] = await client.decrypt({
-          name: name, ciphertext: Buffer.from(body[2], 'base64'),
-          additionalAuthenticatedData: Buffer.from(String(aad), 'utf8') });
+        const [answer] = await crypto.kekGcpKmsDecrypt(client, name,
+          Buffer.from(body[2], 'base64'), aad);
         if (!answer || noBytes(answer.plaintext)) {
           throw errorCodes.mark(new Error('Cloud KMS answered no plaintext'),
                                 'STS-KEYS-0103');
@@ -1563,18 +2097,42 @@ const gcpKmsProvider = {
       // earlier version stays enabled for the nodes that have not.
       rotate: async function () {
         log.debug('Entering gcp-kms rotate().');
-        const [made] = await client.createCryptoKeyVersion({
-          parent: name, cryptoKeyVersion: {} });
+        const [made] = await crypto.kekGcpKmsNewVersion(client, name);
         const version = gcpVersionOf(made && made.name);
         if (!version) {
           throw errorCodes.mark(new Error('Cloud KMS made no new version'),
                                 'STS-KEYS-0103');
         }
-        await client.updateCryptoKeyPrimaryVersion({
-          name: name, cryptoKeyVersionId: version });
+        await crypto.kekGcpKmsSetPrimary(client, name, version);
         latest = version;
         log.debug('Leaving gcp-kms rotate(). ' + version);
         return { version: version };
+      },
+      // When the primary version was made: its createTime, from the
+      // getCryptoKey read cloudkms.viewer already allows.
+      lastRotated: async function () {
+        log.debug('Entering gcp-kms lastRotated().');
+        const [now] = await crypto.kekGcpKmsGetKey(client, name);
+        const at = instantOf(now && now.primary && now.primary.createTime);
+        log.debug('Leaving gcp-kms lastRotated().');
+        return at;
+      },
+      // The last rotation and Cloud KMS's own schedule, from the same read:
+      // `rotationPeriod` while a `nextRotationTime` is set (a period with no
+      // next time rotates nothing). A new version is made primary at once,
+      // so nothing is ever in progress.
+      rotationFacts: async function () {
+        log.debug('Entering gcp-kms rotationFacts().');
+        const [now] = await crypto.kekGcpKmsGetKey(client, name);
+        const facts = {
+          last: instantOf(now && now.primary && now.primary.createTime),
+          inProgressSince: null,
+          scheduleDays: now && instantOf(now.nextRotationTime) !== null ?
+            periodDaysOf(now.rotationPeriod, 'seconds') : null,
+          scheduleError: ''
+        };
+        log.debug('Leaving gcp-kms rotationFacts().');
+        return facts;
       }
     };
     log.info('secrets: ' + secret.label + ' is the Cloud KMS key "' + name +
@@ -1609,7 +2167,8 @@ const gcpKmsProvider = {
 // <ct>` for A256GCM), because Key Vault decrypts under the version named;
 // a data key wrapped under an older version is stale and re-wrapped at start.
 // ---------------------------------------------------------------------------
-const AZURE_RSA_MIN_BITS = 3072;
+const CommonProperties = require('./properties');
+const AZURE_RSA_MIN_BITS = CommonProperties.AZURE_RSA_MIN_BITS;
 // A key version as the stored form carries it and unwrap() reads it back
 // (Key Vault's are 32 hex digits).
 const AZURE_VERSION = /^[A-Za-z0-9]+$/;
@@ -1643,12 +2202,16 @@ const azureKeysProvider = {
         'which is not a Key Vault key name (letters, digits and "-").'),
         'STS-KEYS-0102');
     }
+    // The keys SDK, its clients and every call are `crypto.js`'s door's
+    // (#2647 P4); the credential stays here (`@azure/identity` carries no
+    // cryptography), and `vaultKeys` is the door's connection.
     let keysSdk;
     let identitySdk;
     try {
-      keysSdk = loadSdk('@azure/keyvault-keys');
+      keysSdk = crypto.kekSdk('azure-keys');
     } catch (e) {
-      throw missingModule('@azure/keyvault-keys', 'azure-keys', e);
+      throw missingModule(crypto.kekSdkPackage('azure-keys'), 'azure-keys',
+                          e);
     }
     try {
       identitySdk = loadSdk('@azure/identity');
@@ -1656,8 +2219,9 @@ const azureKeysProvider = {
       throw missingModule('@azure/identity', 'azure-keys', e);
     }
     const credential = new identitySdk.DefaultAzureCredential();
-    const keyClient = new keysSdk.KeyClient(vault, credential);
-    const key = await keyClient.getKey(name);
+    const vaultKeys = crypto.kekAzureConnect(keysSdk, vault, credential,
+                                             azureLimits());
+    const key = await crypto.kekAzureGetKey(vaultKeys, name);
     const props = (key && key.properties) || {};
     const ops = (key && key.keyOperations) || [];
     const type = String((key && key.keyType) || '');
@@ -1698,8 +2262,8 @@ const azureKeysProvider = {
       log.debug('Entering azureKeysProvider.cryptoFor().');
       let one = clients.get(version);
       if (!one) {
-        one = new keysSdk.CryptographyClient(keyRef + '/' + version,
-                                             credential);
+        one = crypto.kekAzureCryptoClient(vaultKeys, keyRef + '/' + version,
+                                          credential, azureLimits());
         clients.set(version, one);
       }
       log.debug('Leaving azureKeysProvider.cryptoFor().');
@@ -1725,9 +2289,7 @@ const azureKeysProvider = {
         const client = cryptoFor(latest);
         let body;
         if (symmetric) {
-          const answer = await client.encrypt({
-            algorithm: 'A256GCM', plaintext: Buffer.from(dek),
-            additionalAuthenticatedData: Buffer.from(String(aad), 'utf8') });
+          const answer = await crypto.kekAzureEncrypt(client, dek, aad);
           if (!answer || noBytes(answer.result) || noBytes(answer.iv) ||
               noBytes(answer.authenticationTag)) {
             throw errorCodes.mark(new Error('Key Vault answered no ' +
@@ -1737,7 +2299,7 @@ const azureKeysProvider = {
             .map(function (b) { return Buffer.from(b).toString('base64'); })
             .join('.');
         } else {
-          const answer = await client.wrapKey('RSA-OAEP-256',
+          const answer = await crypto.kekAzureWrapKey(client,
             Buffer.concat([Buffer.from(dek), aadDigest(aad)]));
           if (!answer || noBytes(answer.result)) {
             throw errorCodes.mark(new Error('Key Vault answered no ' +
@@ -1765,12 +2327,10 @@ const azureKeysProvider = {
                                             'A256GCM ciphertext'),
                                   'STS-KEYS-0103');
           }
-          const answer = await client.decrypt({
-            algorithm: 'A256GCM',
-            iv: Buffer.from(pieces[0], 'base64'),
-            authenticationTag: Buffer.from(pieces[1], 'base64'),
-            ciphertext: Buffer.from(pieces[2], 'base64'),
-            additionalAuthenticatedData: Buffer.from(String(aad), 'utf8') });
+          const answer = await crypto.kekAzureDecrypt(client,
+            Buffer.from(pieces[0], 'base64'),
+            Buffer.from(pieces[1], 'base64'),
+            Buffer.from(pieces[2], 'base64'), aad);
           if (!answer || noBytes(answer.result)) {
             throw errorCodes.mark(new Error('Key Vault answered no ' +
                                             'plaintext'), 'STS-KEYS-0103');
@@ -1778,8 +2338,9 @@ const azureKeysProvider = {
           log.debug('Leaving azure-keys unwrap(). A256GCM.');
           return Buffer.from(answer.result);
         }
-        const answer = await client.unwrapKey('RSA-OAEP-256',
-                                              Buffer.from(m[2], 'base64'));
+        const answer = await crypto.kekAzureUnwrapKey(client,
+                                                      Buffer.from(m[2],
+                                                                  'base64'));
         // Refused before the digest check, which would refuse it too but
         // call a vault that answered nothing a row moved from another.
         if (!answer || noBytes(answer.result)) {
@@ -1821,7 +2382,7 @@ const azureKeysProvider = {
       // and the earlier version stays enabled.
       rotate: async function () {
         log.debug('Entering azure-keys rotate().');
-        const made = await keyClient.rotateKey(name);
+        const made = await crypto.kekAzureRotateKey(vaultKeys, name);
         const version = String((made && made.properties &&
                                 made.properties.version) || '');
         if (!AZURE_VERSION.test(version)) {
@@ -1831,6 +2392,56 @@ const azureKeysProvider = {
         latest = version;
         log.debug('Leaving azure-keys rotate(). ' + version);
         return { version: version };
+      },
+      // When the current version was made: its createdOn, from the getKey
+      // read (keys/read) the node already makes at start.
+      lastRotated: async function () {
+        log.debug('Entering azure-keys lastRotated().');
+        const now = await crypto.kekAzureGetKey(vaultKeys, name);
+        const at = instantOf(now && now.properties &&
+                             now.properties.createdOn);
+        log.debug('Leaving azure-keys lastRotated().');
+        return at;
+      },
+      // The last rotation, and the key's rotation policy: a `Rotate`
+      // lifetime action after `timeAfterCreate`, or `timeBeforeExpiry`
+      // before the policy's `expiresIn`, is Key Vault's own schedule. The
+      // policy needs `keyrotationpolicies/read`, which Crypto User lacks; a
+      // policy that cannot be read is reported, not thrown.
+      rotationFacts: async function () {
+        log.debug('Entering azure-keys rotationFacts().');
+        const now = await crypto.kekAzureGetKey(vaultKeys, name);
+        const facts = {
+          last: instantOf(now && now.properties && now.properties.createdOn),
+          inProgressSince: null, scheduleDays: null, scheduleError: ''
+        };
+        try {
+          const policy = await crypto.kekAzureRotationPolicy(vaultKeys,
+                                                             name);
+          (policy && policy.lifetimeActions || []).forEach(function (one) {
+            if (!one || String(one.action || '').toLowerCase() !== 'rotate') {
+              return;
+            }
+            let d = periodDaysOf(one.timeAfterCreate, 'seconds');
+            if (d === null && one.timeBeforeExpiry && policy.expiresIn) {
+              const life = periodDaysOf(policy.expiresIn, 'seconds');
+              const before = periodDaysOf(one.timeBeforeExpiry, 'seconds');
+              d = life !== null && before !== null && life > before ?
+                life - before : null;
+            }
+            if (d !== null &&
+                (facts.scheduleDays === null || d < facts.scheduleDays)) {
+              facts.scheduleDays = d;
+            }
+          });
+        } catch (e) {
+          log.debug('Caught in azure-keys rotationFacts(): ' +
+                    ((e && e.message) || e));
+          facts.scheduleError = 'getKeyRotationPolicy: ' +
+                                ((e && (e.code || e.message)) || String(e));
+        }
+        log.debug('Leaving azure-keys rotationFacts().');
+        return facts;
       }
     };
     log.info('secrets: ' + secret.label + ' is the Key Vault key "' + keyRef +
@@ -1842,15 +2453,551 @@ const azureKeysProvider = {
   }
 };
 
+// ---------------------------------------------------------------------------
+// pkcs11 — A KEY-ENCRYPTION KEY IN A HARDWARE SECURITY MODULE (#1955 P8,
+// 2026-11-20): a YubiHSM 2 through `yubihsm_pkcs11.so` and
+// `yubihsm-connector`, SoftHSM2, or any PKCS#11 v2.40 module, through the
+// `pkcs11js` binding (an optional peer, loaded lazily like the cloud SDKs).
+//
+// It is a key management service in every sense the four above are: the key
+// is a NON-EXTRACTABLE AES-256 object inside the token, it wraps and unwraps
+// each data key there, and `read()` answers a HANDLE, never bytes. The
+// wrapped form is `$dekkms$1$pkcs11$<b64url key reference>$<tag>.<…>`, the
+// tag naming the mechanism and its own version (`common/crypto_impl/
+// pkcs11.js`): `g1` CKM_AES_GCM with the data key's AAD, `k1`
+// CKM_AES_KEY_WRAP_PAD, `y1` the YubiHSM's CKM_YUBICO_AES_CCM_WRAP — the two
+// that take no AAD carry SHA-256 of it inside what they wrap, the Azure RSA
+// rule.
+//
+// WHERE IT IS. The location row of the position (`keys.kekRef`,
+// `keys.cellKekRef`, `keys.previousKekRef`) is an RFC 7512 PKCS#11 URI naming
+// the token and the key: `pkcs11:token=sts;object=sts-kek`, or with
+// `id=%01%02`, `serial=`, `slot-id=`. Its `module-path` query attribute
+// overrides `keys.pkcs11Module` for that position alone — which is what
+// moving a key-encryption key from one HSM to another needs, the previous key
+// on the old module and the new on the new. `pin-value` and `pin-source` are
+// REFUSED: a PIN in a URI is a PIN in a configuration value.
+//
+// THE PIN is a secret like any other here: `keys.pkcs11PinProvider` (file,
+// vault, aws, gcp or azure) and `keys.pkcs11PinRef`, never a setting's value.
+// What is stored is the PIN — for a YubiHSM 2 the authentication key's id in
+// four hex digits followed by its password, `0001password` — or a JSON object
+// of PINs by token label (`{"sts": "1234", "old-hsm": "…"}`) when the
+// positions are on different tokens. `none` logs in to nothing, for a module
+// that needs no login.
+//
+// THE KEY IS FOUND, AND MADE ONLY WHEN ASKED. A key that is not there is
+// refused (STS-KEYS-0203) unless `keys.pkcs11GenerateKey` is on, and then
+// only by the FRONT process (a request worker never makes one: two threads
+// starting at once would make two keys under one name, and a second node at
+// once the same — which is why the setting is for a first start and the
+// documentation says to make the key with the HSM's own tool for a cluster).
+// A key that is extractable, or not AES-256, is refused as well.
+//
+// SESSIONS ARE PER THREAD (the engine's header): every process and worker
+// that unwraps opens its own, and a connector restart is met by the next
+// operation, which reconnects once. Nothing here starts a timer.
+//
+// NO ROTATE(). A PKCS#11 key has no versions; a new key-encryption key is a
+// new object, and moving to it is `keys.previousKek*` with the old one there
+// (`keystore.rotateKek()` says so). `isStale()` is therefore always false.
+// ---------------------------------------------------------------------------
+/**
+ * The PKCS#11 token PIN's descriptor (#1955): its own provider, location and
+ * field, and the key-encryption key's way of reaching a store.
+ */
+const PKCS11_PIN = {
+  id: 'pkcs11-pin',
+  label: 'the PKCS#11 token PIN',
+  provider: 'keys.pkcs11PinProvider',
+  file: 'keys.pkcs11PinRef',
+  ref: 'keys.pkcs11PinRef',
+  field: 'keys.pkcs11PinField',
+  defaultField: '',
+  // NO FALLBACK LOCATION: a PIN borrowed from the key-encryption key's place
+  // would be the key itself, or nothing.
+  fallbackRef: null,
+  vault: 'keys.kekVault',
+  region: 'keys.kekRegion',
+  token: 'keys.kekToken',
+  failureCode: 'STS-KEYS-0205',
+  emptyCode: 'STS-KEYS-0205'
+};
+
+// THE ATTRIBUTES OF A PKCS#11 URI THIS SERVICE READS (RFC 7512 section 2.3).
+// Anything else in the path is ignored, as the RFC asks of an attribute a
+// consumer does not know; the two PIN attributes are refused.
+const PKCS11_PATH_ATTRS = ['token', 'object', 'id', 'serial', 'slot-id',
+                           'type', 'manufacturer', 'model',
+                           'library-manufacturer', 'library-description',
+                           'library-version', 'slot-description',
+                           'slot-manufacturer'];
+
+/**
+ * Reads an RFC 7512 PKCS#11 URI naming a token and an object.
+ *
+ * @param text - the URI
+ * @param tokenOnly - true where the URI names a token and no object (the
+ *   signing keys' token, keys.signingKeyToken)
+ * @returns `{ token, object, id (Buffer|null), serial, slotId, modulePath }`
+ * @throws STS-KEYS-0205 when it is not one, or names a PIN
+ */
+function parsePkcs11Uri(text, tokenOnly) {
+  log.debug('Entering parsePkcs11Uri().');
+  const raw = String(text || '').trim();
+  if (raw.toLowerCase().indexOf('pkcs11:') !== 0) {
+    throw errorCodes.mark(new Error('"' + raw.slice(0, 80) + '" is not a ' +
+      'PKCS#11 URI (RFC 7512). Name the key as ' +
+      'pkcs11:token=<token label>;object=<key label>.'), 'STS-KEYS-0205');
+  }
+  const rest = raw.slice('pkcs11:'.length);
+  const q = rest.indexOf('?');
+  const pathPart = q < 0 ? rest : rest.slice(0, q);
+  const queryPart = q < 0 ? '' : rest.slice(q + 1);
+  const decode = function (v) {
+    try {
+      return decodeURIComponent(v);
+    } catch (e) {
+      throw errorCodes.mark(new Error('a PKCS#11 URI value is not ' +
+        'percent-encoded properly: ' + ((e && e.message) || e)),
+        'STS-KEYS-0205');
+    }
+  };
+  const out = { token: '', object: '', id: null, serial: '', slotId: '',
+                modulePath: '' };
+  pathPart.split(';').filter(Boolean).forEach(function (pair) {
+    const eq = pair.indexOf('=');
+    const name = (eq < 0 ? pair : pair.slice(0, eq)).toLowerCase();
+    const value = eq < 0 ? '' : pair.slice(eq + 1);
+    if (name === 'pin-value' || name === 'pin-source') {
+      throw errorCodes.mark(new Error('a PKCS#11 URI here may not carry ' +
+        name + ': a PIN in a URI is a PIN in a setting. Deliver it with ' +
+        'keys.pkcs11PinProvider.'), 'STS-KEYS-0205');
+    }
+    if (PKCS11_PATH_ATTRS.indexOf(name) < 0) {
+      return;
+    }
+    switch (name) {
+      case 'id': {
+        // The id is bytes: every octet percent-encoded (`%01%02`), which is
+        // how RFC 7512 writes it, so the percent-encoding is decoded as bytes.
+        const bytes = [];
+        for (let i = 0; i < value.length; i++) {
+          if (value[i] === '%' && /^[0-9a-fA-F]{2}$/.test(value.substr(i + 1,
+                                                                      2))) {
+            bytes.push(parseInt(value.substr(i + 1, 2), 16));
+            i += 2;
+          } else {
+            bytes.push(value.charCodeAt(i) & 0xff);
+          }
+        }
+        out.id = Buffer.from(bytes);
+        break;
+      }
+      case 'slot-id':
+        out.slotId = decode(value);
+        break;
+      case 'token':
+      case 'object':
+      case 'serial':
+        out[name] = decode(value);
+        break;
+    }
+  });
+  queryPart.split('&').filter(Boolean).forEach(function (pair) {
+    const eq = pair.indexOf('=');
+    const name = (eq < 0 ? pair : pair.slice(0, eq)).toLowerCase();
+    const value = eq < 0 ? '' : decode(pair.slice(eq + 1));
+    if (name === 'pin-value' || name === 'pin-source') {
+      throw errorCodes.mark(new Error('a PKCS#11 URI here may not carry ' +
+        name + ': a PIN in a URI is a PIN in a setting. Deliver it with ' +
+        'keys.pkcs11PinProvider.'), 'STS-KEYS-0205');
+    }
+    if (name === 'module-path') {
+      out.modulePath = value;
+    }
+  });
+  if (!tokenOnly && !out.object && !out.id) {
+    throw errorCodes.mark(new Error('the PKCS#11 URI "' + raw.slice(0, 80) +
+      '" names no object: give object=<key label> or id=<%xx bytes>.'),
+      'STS-KEYS-0205');
+  }
+  log.debug('Leaving parsePkcs11Uri().');
+  return out;
+}
+
+// The PIN for a token: the stored value, or its member for the token label
+// where what is stored is a JSON object of PINs. Read once per call (the
+// tokens it opens are held, so that is once per token per thread).
+async function pkcs11PinFor(tokenLabel) {
+  log.debug('Entering pkcs11PinFor().');
+  if (!configuredFor(PKCS11_PIN)) {
+    log.debug('Leaving pkcs11PinFor(). No PIN configured.');
+    return null;
+  }
+  const raw = await read(PKCS11_PIN);
+  const text = (Buffer.isBuffer(raw) ? raw.toString('utf8') :
+                String(raw == null ? '' : raw)).trim();
+  let parsed = null;
+  try {
+    parsed = text.charAt(0) === '{' ? JSON.parse(text) : null;
+  } catch (e) {
+    // Not JSON: the whole text is the PIN, which is the ordinary case.
+    log.debug('Caught in pkcs11PinFor(): ' + ((e && e.message) || e));
+    parsed = null;
+  }
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const pin = parsed[tokenLabel] !== undefined ? parsed[tokenLabel]
+                                                 : parsed['*'];
+    if (pin === undefined || pin === null || String(pin) === '') {
+      throw errorCodes.mark(new Error('the PKCS#11 PIN secret is a JSON ' +
+        'object with no PIN for the token "' + tokenLabel + '" (and no ' +
+        '"*"). It holds PINs for: ' + Object.keys(parsed).join(', ') + '.'),
+        'STS-KEYS-0205');
+    }
+    log.debug('Leaving pkcs11PinFor(). By token label.');
+    return String(pin);
+  }
+  if (!text) {
+    throw errorCodes.mark(new Error('the PKCS#11 PIN secret is empty.'),
+                          'STS-KEYS-0205');
+  }
+  log.debug('Leaving pkcs11PinFor().');
+  return text;
+}
+
+// THE TOKENS THIS THREAD HAS OPENED, by module, token, serial and slot: the
+// key-encryption key, the previous one, the cell key and the realms' signing
+// keys share one token's sessions where they are on one token.
+const pkcs11Tokens = new Map();
+
+// The binding, or the package to install. Loaded by `crypto.js`'s door
+// (#2647 P4), through the loader `setSdkLoader()` hands it, so a test hands
+// in a fake; this file holds it only to hand it to `crypto.openPkcs11Token()`
+// and never calls it.
+function pkcs11Binding() {
+  log.debug('Entering pkcs11Binding().');
+  try {
+    const binding = crypto.kekSdk('pkcs11');
+    log.debug('Leaving pkcs11Binding().');
+    return binding;
+  } catch (e) {
+    log.debug('Leaving pkcs11Binding(). Not installed.');
+    throw missingModule(crypto.kekSdkPackage('pkcs11'), 'pkcs11', e);
+  }
+}
+
+// Which open token a URI names: its module, label, serial and slot.
+function tokenKeyOf(uri) {
+  log.debug('Entering tokenKeyOf().');
+  const modulePath = String(uri.modulePath ||
+                            config.value('keys.pkcs11Module') || '').trim();
+  log.debug('Leaving tokenKeyOf().');
+  return [modulePath, uri.token, uri.serial, uri.slotId].join('|');
+}
+
+// ---------------------------------------------------------------------------
+// THE SIGNING KEYS' TOKEN (#1955 P8, D6: "both"). `keys.signingKeyToken` is
+// the PKCS#11 URI of the token a realm with `keys.signingKeyStore=pkcs11`
+// makes its classical signing keys on. It is opened in EVERY process and
+// request worker at `keystore.start()`, before a key set is read, because a
+// key set is read synchronously (a property read) and a key's reference is
+// resolved through a token already held — `crypto.js`'s resolver, filled
+// below. Only where the keystore persists: a key that is not written down
+// would be a new object in the token at every start.
+// ---------------------------------------------------------------------------
+/**
+ * Opens the signing keys' token in this thread, where keys.signingKeyToken
+ * names one.
+ *
+ * @returns a promise of the token, or null where none is configured
+ */
+async function openSigningToken() {
+  log.debug('Entering openSigningToken().');
+  const text = String(config.value('keys.signingKeyToken') || '').trim();
+  if (!text) {
+    log.debug('Leaving openSigningToken(). None configured.');
+    return null;
+  }
+  const token = await openHsmToken(parsePkcs11Uri(text, true));
+  log.info('secrets: the signing keys\' PKCS#11 token is open: ' +
+           token.describe() + '.');
+  if (frontThread()) {
+    threadPoolCheck();
+  }
+  log.debug('Leaving openSigningToken().');
+  return token;
+}
+
+// ---------------------------------------------------------------------------
+// THE HSM'S CALLS AND LIBUV'S THREAD POOL (#1955 P8 follow-up, 2026-11-23).
+// Every signature, decryption and agreement with a realm key in the HSM is
+// an asynchronous pkcs11js call, which runs on LIBUV'S THREAD POOL — one pool
+// per PROCESS, shared by the front thread and every request worker, and by
+// scrypt (password hashing), post-quantum signing (`pq_native.js`), node's
+// asynchronous crypto, file and DNS work. A call holds its pool thread for as
+// long as the token takes, and a session for as long as the call: so at most
+// `keys.pkcs11Sessions` of them run per thread, and
+// `keys.pkcs11Sessions` × (1 + workers.requestCount + workers.surfaceCount)
+// per process. Where that reaches `UV_THREADPOOL_SIZE` (node's default 4,
+// the compose stack's 32) a slow token — a YubiHSM 2's RSA signature is
+// hundreds of milliseconds — can hold every pool thread, and a sign-in's
+// scrypt waits behind it. Nothing blocks the event loop either way; this is
+// a warning at start (STS-KEYS-0210), in the front process only, with the
+// size that leaves room.
+// ---------------------------------------------------------------------------
+function threadPoolCheck() {
+  log.debug('Entering threadPoolCheck().');
+  const threads = 1 + (Number(config.value('workers.requestCount')) || 0) +
+                  (Number(config.value('workers.surfaceCount')) || 0);
+  const sessions = Number(config.value('keys.pkcs11Sessions')) || 4;
+  const pool = Number(process.env.UV_THREADPOOL_SIZE) || 4;
+  const busy = sessions * threads;
+  if (busy >= pool) {
+    log.warn(errorCodes.tag('STS-KEYS-0210') + 'secrets: up to ' + busy +
+             ' PKCS#11 calls (keys.pkcs11Sessions ' + sessions + ' x ' +
+             threads + ' threads) can run at once on libuv\'s thread ' +
+             'pool, which has ' + pool + ' threads (UV_THREADPOOL_SIZE); ' +
+             'a slow token could hold all of them while password hashing ' +
+             'and post-quantum signing wait. Set UV_THREADPOOL_SIZE to at ' +
+             'least ' + (busy + 8) + ', or lower keys.pkcs11Sessions.');
+  }
+  log.debug('Leaving threadPoolCheck(). ' + busy + ' of ' + pool + '.');
+}
+
+/**
+ * The signing keys' token this thread holds, and its URI.
+ *
+ * @returns `{ token, uri }`, or null where it is not configured or not open
+ */
+function heldSigningToken() {
+  log.debug('Entering heldSigningToken().');
+  const text = String(config.value('keys.signingKeyToken') || '').trim();
+  if (!text) {
+    log.debug('Leaving heldSigningToken(). None configured.');
+    return null;
+  }
+  let uri;
+  try {
+    uri = parsePkcs11Uri(text, true);
+  } catch (e) {
+    log.debug('Caught in heldSigningToken(): ' + ((e && e.message) || e));
+    log.debug('Leaving heldSigningToken(). Malformed.');
+    return null;
+  }
+  const token = pkcs11Tokens.get(tokenKeyOf(uri)) || null;
+  log.debug('Leaving heldSigningToken(). ' + (token ? 'Held.' : 'Not open.'));
+  return token ? { token: token, uri: text.split('?')[0] } : null;
+}
+
+// THE RESOLVER `crypto.js` ASKS for a signing key's reference: the token the
+// reference names, held by this thread, and the key on it by CKA_ID.
+crypto.setPkcs11KeyResolver(function (ref, how) {
+  log.debug('Entering the PKCS#11 key resolver.');
+  const uri = parsePkcs11Uri(String(ref.token || ''), true);
+  const token = pkcs11Tokens.get(tokenKeyOf(uri));
+  if (!token) {
+    throw errorCodes.mark(new Error('the signing key ' + String(ref.id) +
+      ' is on the PKCS#11 token "' + String(ref.token).split('?')[0] +
+      '", which this process has not opened. keys.signingKeyToken must name ' +
+      'it (and the keystore persist) in every process.'), 'STS-KEYS-0206');
+  }
+  // THE TOKEN ALONE (#2354): a key destroyed by `crypto.js`'s
+  // `destroyHsmKeyAsync()` is looked for by its CKA_ID there, so one already
+  // gone is no failure to find it.
+  if (how && how.tokenOnly) {
+    log.debug('Leaving the PKCS#11 key resolver. The token.');
+    return { token: token };
+  }
+  log.debug('Leaving the PKCS#11 key resolver.');
+  // Off the event loop where the caller can wait (#1955 P8 follow-up,
+  // `crypto.resolveHsmKeysAsync()`).
+  return how && how.async ? crypto.findPkcs11KeyPairAsync(token, ref)
+                          : crypto.findPkcs11KeyPair(token, ref);
+});
+
+/**
+ * Opens (or finds open) the token a PKCS#11 URI names, logged in with its
+ * PIN, for this thread.
+ *
+ * @param uri - what `parsePkcs11Uri()` answered
+ * @returns a promise of the engine's token (`crypto.openPkcs11Token()`)
+ */
+async function openHsmToken(uri) {
+  log.debug('Entering openHsmToken().');
+  const modulePath = String(uri.modulePath ||
+                            config.value('keys.pkcs11Module') || '').trim();
+  if (!modulePath) {
+    throw errorCodes.mark(new Error('no PKCS#11 module is configured: set ' +
+      'keys.pkcs11Module to the module\'s path (yubihsm_pkcs11.so, ' +
+      'libsofthsm2.so), or name it in the URI\'s module-path.'),
+      'STS-KEYS-0202');
+  }
+  const key = tokenKeyOf(uri);
+  const held = pkcs11Tokens.get(key);
+  if (held) {
+    log.debug('Leaving openHsmToken(). Held.');
+    return held;
+  }
+  const binding = pkcs11Binding();
+  const pin = await pkcs11PinFor(uri.token);
+  // Another caller may have opened it while the PIN was read.
+  if (pkcs11Tokens.has(key)) {
+    log.debug('Leaving openHsmToken(). Opened meanwhile.');
+    return pkcs11Tokens.get(key);
+  }
+  const token = crypto.openPkcs11Token(binding, {
+    modulePath: modulePath, tokenLabel: uri.token, serial: uri.serial,
+    slotId: uri.slotId, pin: pin,
+    maxSessions: Number(config.value('keys.pkcs11Sessions')) || 4,
+    // #2220: the wait for, and on, an HSM operation, and the queue for a
+    // session.
+    timeoutMs: Number(config.value('keys.pkcs11TimeoutMs')),
+    queueLimit: Number(config.value('keys.pkcs11QueueLimit')) });
+  pkcs11Tokens.set(key, token);
+  log.debug('Leaving openHsmToken(). Opened.');
+  return token;
+}
+
+/**
+ * Forgets this thread's open tokens, for a test. Nothing in the service
+ * calls it.
+ */
+function forgetHsmTokens() {
+  log.debug('Entering forgetHsmTokens().');
+  pkcs11Tokens.forEach(function (token) {
+    crypto.closePkcs11Token(token);
+  });
+  pkcs11Tokens.clear();
+  crypto.forgetPkcs11Libraries();
+  log.debug('Leaving forgetHsmTokens().');
+}
+
+// Whether this is the front process: a request worker never makes a key.
+function frontThread() {
+  log.debug('Entering frontThread().');
+  log.debug('Leaving frontThread().');
+  return require('worker_threads').isMainThread;
+}
+
+const pkcs11Provider = {
+  id: 'pkcs11',
+  label: 'A PKCS#11 hardware security module (the key never leaves it)',
+  remote: true,
+  // The one key management service that also serves the CELL key: a cell's
+  // HSM is in the cell, so the residency the cell key exists for holds.
+  servesCellKek: true,
+  describe: function (spec) {
+    log.debug('Entering pkcs11Provider.describe().');
+    const at = locationOf(spec || KEK, 'ref');
+    let module = String(config.value('keys.pkcs11Module') || '');
+    let from = at.where || SOURCE_PROSE.noKey;
+    try {
+      if (at.where) {
+        const uri = parsePkcs11Uri(at.where);
+        module = uri.modulePath || module;
+        // The URI without its query: the module is its own member.
+        from = at.where.split('?')[0];
+      }
+    } catch (e) {
+      // A malformed URI is reported by the read; a description still
+      // draws what is configured.
+      log.debug('Caught in pkcs11Provider.describe(): ' +
+                ((e && e.message) || e));
+    }
+    log.debug('Leaving pkcs11Provider.describe().');
+    return { from: from, module: module || SOURCE_PROSE.notConfigured,
+             wraps: SOURCE_PROSE.wrapsInKms };
+  },
+  read: async function (spec) {
+    log.debug('Entering pkcs11Provider.read().');
+    const secret = spec || KEK;
+    const where = locationOf(secret, 'ref').where;
+    if (!where) {
+      throw errorCodes.mark(new Error(secret.provider + ' is "pkcs11" and ' +
+        secret.ref + ' names no key. Set it to a PKCS#11 URI, ' +
+        'pkcs11:token=<token label>;object=<key label>.'), 'STS-KEYS-0046');
+    }
+    const uri = parsePkcs11Uri(where);
+    const token = await openHsmToken(uri);
+    const generate = !!config.value('keys.pkcs11GenerateKey') &&
+                     frontThread();
+    // The key's search, the mechanism, the wrap and the unwrap are
+    // `crypto.js`'s door's (#2647 P4), each a call of the engine's token.
+    const found = crypto.kekPkcs11Key(token, { label: uri.object, id: uri.id,
+                                               generate: generate });
+    const tag = crypto.kekPkcs11Mechanism(token,
+      String(config.value('keys.pkcs11Mechanism') || 'auto'), found.keyType);
+    // THE REFERENCE IN EVERY WRAPPED KEY: the token and the key, never the
+    // module path (which differs between nodes and images) and never the
+    // PIN. `owns()` compares it, so every node must name the key alike.
+    const keyRef = 'token=' + uri.token + ';' +
+      (uri.object ? 'object=' + uri.object : '') +
+      (uri.id ? (uri.object ? ';' : '') + 'id=' +
+                uri.id.toString('hex') : '');
+    const handle = {
+      remote: true, provider: 'pkcs11', keyRef: keyRef,
+      label: 'PKCS#11 key ' + keyRef,
+      mechanism: tag,
+      wrap: async function (dek, aad) {
+        log.debug('Entering pkcs11 wrap().');
+        const text = await crypto.kekPkcs11Wrap(token, found.key, tag, dek,
+                                                aad);
+        if (!text || text.indexOf('$') >= 0) {
+          throw errorCodes.mark(new Error('the HSM answered no wrapped key'),
+                                'STS-KEYS-0103');
+        }
+        log.debug('Leaving pkcs11 wrap().');
+        return kmsText('pkcs11', keyRef, text);
+      },
+      unwrap: async function (text, aad) {
+        log.debug('Entering pkcs11 unwrap().');
+        const parts = kmsParts(text);
+        if (!parts || parts.provider !== 'pkcs11' || parts.keyRef !== keyRef) {
+          throw errorCodes.mark(new Error('the wrapped data key is not ' +
+            'under the PKCS#11 key "' + keyRef + '"'), 'STS-KEYS-0103');
+        }
+        const key = await crypto.kekPkcs11Unwrap(token, found.key,
+                                                 parts.ciphertext, aad);
+        if (noBytes(key)) {
+          throw errorCodes.mark(new Error('the HSM unwrapped nothing'),
+                                'STS-KEYS-0103');
+        }
+        log.debug('Leaving pkcs11 unwrap().');
+        return key;
+      },
+      owns: function (text) {
+        log.debug('Entering pkcs11 owns().');
+        const parts = kmsParts(text);
+        log.debug('Leaving pkcs11 owns().');
+        return !!parts && parts.provider === 'pkcs11' &&
+               parts.keyRef === keyRef;
+      },
+      isStale: function () {
+        log.debug('Entering pkcs11 isStale().');
+        log.debug('Leaving pkcs11 isStale(). Never: a key has no versions.');
+        return false;
+      }
+    };
+    log.info('secrets: ' + secret.label + ' is the PKCS#11 key "' + keyRef +
+             '" on ' + token.describe() + (found.generated ? ', generated ' +
+             'now' : '') + '; it never leaves the HSM, which wraps each data ' +
+             'key (' + tag + ').');
+    log.debug('Leaving pkcs11Provider.read().');
+    return handle;
+  }
+};
+
 const PROVIDERS = [fileProvider, awsProvider, gcpProvider, azureProvider,
                    vaultProvider, transitProvider, awsKmsProvider,
-                   gcpKmsProvider, azureKeysProvider];
+                   gcpKmsProvider, azureKeysProvider, pkcs11Provider];
 // THE TWO SECRETS A KMS PROVIDER MAY SERVE: a handle is a key-encryption key
 // and nothing else.
 const KMS_CAPABLE = ['kek', 'previous-kek'];
 /**
- * The ids of the nine providers: file, aws, gcp, azure, vault, and the four
- * key management services vault-transit, aws-kms, gcp-kms and azure-keys.
+ * The ids of the ten providers: file, aws, gcp, azure, vault, and the five
+ * key management services vault-transit, aws-kms, gcp-kms, azure-keys and
+ * pkcs11.
  */
 const PROVIDER_IDS = PROVIDERS.map(function (one) { return one.id; });
 
@@ -1919,11 +3066,18 @@ async function read(spec) {
     recordRead(spec, null, 0, bad);
     throw tagReadFailure(spec, bad);
   }
-  if (provider.remote && KMS_CAPABLE.indexOf(spec.id) < 0) {
+  // THE CELL KEY MAY BE A HANDLE TOO, where the provider says it serves one
+  // (#1955: `pkcs11`, whose HSM is in the cell). The four cloud KMS keys
+  // still may not: nothing has asked for one and `keystore.js`'s cell path
+  // was held to bytes until then.
+  if (provider.remote && KMS_CAPABLE.indexOf(spec.id) < 0 &&
+      !((spec.id === 'cell-kek' || spec.id === 'previous-cell-kek') &&
+        provider.servesCellKek)) {
     const bad = errorCodes.mark(new Error(spec.provider + ' is "' +
       provider.id + '", a key management service that wraps keys and holds ' +
       'no secret to read; only keys.kekProvider and ' +
-      'keys.previousKekProvider may name it.'), 'STS-KEYS-0101');
+      'keys.previousKekProvider may name it (and keys.cellKekProvider ' +
+      'pkcs11).'), 'STS-KEYS-0101');
     recordRead(spec, provider, 0, bad);
     throw tagReadFailure(spec, bad);
   }
@@ -1991,7 +3145,8 @@ function refuseFileKek(setting) {
                     '"file", and product mode takes a key-encryption key ' +
                     'from a secret store or a key management service ' +
                     '(vault, vault-transit, aws, aws-kms, gcp, gcp-kms, ' +
-                    'azure or azure-keys). Configure one, or turn on ' +
+                    'azure, azure-keys or pkcs11). Configure one, or turn ' +
+                    'on ' +
                     'secrets.allowLocalSecrets to accept the file.');
   }
   log.debug('Leaving refuseFileKek().');
@@ -2025,13 +3180,86 @@ async function readKek() {
  *   password is then in `persistence.databaseUrl`)
  * @throws an Error when the read fails or finds an empty value
  */
+// ---------------------------------------------------------------------------
+// THE DATABASE PASSWORD'S OWN SECRET (#2412, the review). A rotation writes
+// the password, and the token that writes it must reach nothing else — so
+// the password cannot share a secret with the key-encryption key. The
+// OpenBao seeder's root-token run copies it into `secret/sts-database` and
+// leaves a POINTER in the secret it was read from, `databasePasswordRef`;
+// this reader follows it. A pointer in the store, not a setting: a
+// container restarted without a seeder run (which delivers nothing) still
+// reads where the rotation writes, and a store never migrated reads where
+// it always did. What else the secret read holds is noted too, because a
+// secret holding more than the password's own members is not one a
+// rotation may write (`database_login.ts`).
+// ---------------------------------------------------------------------------
+let databaseRedirect = '';
+let databaseSecretMembers = null;
+const DATABASE_POINTER = 'databasePasswordRef';
+const DATABASE_POINTER_SHAPE = /^[A-Za-z0-9_-]+\/data\/[A-Za-z0-9_./-]+$/;
+
+// The database password's descriptor, following the pointer when one was
+// found: its location replaced, nothing borrowed.
+function databasePasswordSpec() {
+  log.debug('Entering databasePasswordSpec().');
+  if (!databaseRedirect) {
+    log.debug('Leaving databasePasswordSpec(). Its own.');
+    return DATABASE_PASSWORD;
+  }
+  log.debug('Leaving databasePasswordSpec(). Followed.');
+  return Object.assign({}, DATABASE_PASSWORD, {
+    values: Object.assign({}, DATABASE_PASSWORD.values || {},
+                          { ref: databaseRedirect, file: databaseRedirect }) });
+}
+
+// Reads the secret the database password is configured at whole (Vault
+// only), and follows its pointer. Never throws: a store that cannot be read
+// here is read again, and reported, by the read that follows.
+async function followDatabasePointer(provider) {
+  log.debug('Entering followDatabasePointer().');
+  let whole = null;
+  try {
+    const raw = await provider.read(Object.assign({}, DATABASE_PASSWORD,
+                                                  { wholeMap: true }));
+    const text = Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw);
+    whole = JSON.parse(text);
+  } catch (e) {
+    log.debug('Caught in followDatabasePointer(): ' +
+              ((e && e.message) || e));
+    whole = null;
+  }
+  if (!whole || typeof whole !== 'object' || Array.isArray(whole)) {
+    log.debug('Leaving followDatabasePointer(). Nothing to read.');
+    return;
+  }
+  const pointer = String(whole[DATABASE_POINTER] || '').trim();
+  const here = locationOf(DATABASE_PASSWORD, 'ref').where;
+  if (pointer && DATABASE_POINTER_SHAPE.test(pointer) && pointer !== here) {
+    if (databaseRedirect !== pointer) {
+      log.info('secrets: the database password is read from ' + pointer +
+               ', which ' + here + ' points to (' + DATABASE_POINTER + ').');
+    }
+    databaseRedirect = pointer;
+    databaseSecretMembers = null;
+    log.debug('Leaving followDatabasePointer(). Followed.');
+    return;
+  }
+  databaseRedirect = '';
+  databaseSecretMembers = Object.keys(whole);
+  log.debug('Leaving followDatabasePointer(). Its own.');
+}
+
 async function readDatabasePassword() {
   log.debug('Entering readDatabasePassword().');
   if (!configuredFor(DATABASE_PASSWORD)) {
     log.debug('Leaving readDatabasePassword(). Not configured.');
     return null;
   }
-  const value = await read(DATABASE_PASSWORD);
+  const provider = current(DATABASE_PASSWORD);
+  if (provider && provider.id === 'vault') {
+    await followDatabasePointer(provider);
+  }
+  const value = await read(databasePasswordSpec());
   const text = (Buffer.isBuffer(value) ? value.toString('utf8')
                                        : String(value == null ? '' :
                                                 value)).trim();
@@ -2163,6 +3391,41 @@ async function readPreviousKek() {
 }
 
 // ---------------------------------------------------------------------------
+// THE PREVIOUS CELL KEY (#2220): null where it is not configured, refused
+// when its location is empty (it has no fallback), and read as the cell key
+// is otherwise — a handle where the provider serves one (`pkcs11`).
+// ---------------------------------------------------------------------------
+/**
+ * Reads the previous cell key-encryption key, for re-wrapping this cell's
+ * data encryption keys after the cell key was rotated.
+ *
+ * @returns the key as the provider returned it, or null when
+ *   `keys.previousCellKekProvider` is `none`
+ * @throws an Error (STS-CELL-0213) when its location is empty, or the
+ *   provider's error when the read fails
+ */
+async function readPreviousCellKek() {
+  log.debug('Entering readPreviousCellKek().');
+  if (!configuredFor(PREVIOUS_CELL_KEK)) {
+    log.debug('Leaving readPreviousCellKek(). Not configured.');
+    return null;
+  }
+  refuseFileKek(PREVIOUS_CELL_KEK.provider);
+  const provider = String(config.value(PREVIOUS_CELL_KEK.provider) || '');
+  const own = locationOf(PREVIOUS_CELL_KEK,
+                         provider === 'file' ? 'file' : 'ref');
+  if (!own.where) {
+    throw new Error(errorCodes.tag('STS-CELL-0213') +
+                    PREVIOUS_CELL_KEK.provider + ' is "' + provider +
+                    '" and keys.previousCellKekRef is empty. The previous ' +
+                    'cell key has no fallback location.');
+  }
+  const value = await read(PREVIOUS_CELL_KEK);
+  log.debug('Leaving readPreviousCellKek().');
+  return value;
+}
+
+// ---------------------------------------------------------------------------
 // ONE OF THE MAIL SECRETS AS TEXT (#63): `null` when its provider is `none`,
 // and otherwise what is stored, decoded and trimmed — the database
 // password's rule, and for its reason. A read that finds nothing is refused
@@ -2180,7 +3443,7 @@ async function readPreviousKek() {
  */
 async function readSecretText(spec) {
   log.debug('Entering readSecretText(). secret=' + (spec && spec.id));
-  if (MAIL_SECRETS.indexOf(spec) < 0) {
+  if (MAIL_SECRETS.indexOf(spec) < 0 && spec !== MAIL_DKIM_NEXT_KEY) {
     log.debug('Leaving readSecretText(). Not a mail secret.');
     throw new Error('readSecretText() reads the mail secrets only');
   }
@@ -2718,6 +3981,9 @@ const PROBE_WHAT = Object.freeze({
   'azure-keys/vault-key':
     'What the vault says about the key that wraps the data keys: its type, ' +
     'size, operations, version and rotation.',
+  'pkcs11/hsm-key':
+    'What the HSM token says about the key that wraps the data keys: ' +
+    'whether it is there, its type, and whether it may ever leave the HSM.',
   'gcp/secret':
     'The secret\'s own metadata: replication, labels, rotation and expiry.',
   'gcp/version':
@@ -3287,19 +4553,24 @@ function connectUnauthenticated(session, spec) {
 // `sys/seal-status` exists to report.
 async function vaultConnectUnauthenticated(spec) {
   log.debug('Entering vaultConnectUnauthenticated().');
+  // `direct`: loaded with `require` whatever a test handed in, as this
+  // client always was (#2647 P4 moved the load, not the choice).
   let sdk;
   try {
-    sdk = require('node-vault');
+    sdk = crypto.kekSdk('vault', { direct: true });
   } catch (e) {
-    throw missingModule('node-vault', 'vault', e);
+    throw missingModule(crypto.kekSdkPackage('vault'), 'vault', e);
   }
   const endpoint = reachOf(spec, 'vault');
   const tls = vaultTls();
-  const client = sdk(Object.assign(
+  const client = crypto.kekVaultClient(sdk, Object.assign(
     { apiVersion: 'v1' },
     endpoint ? { endpoint: endpoint } : {},
     Object.keys(tls.options).length
-      ? { requestOptions: tls.options, rpDefaults: tls.options } : {}));
+      ? { requestOptions: tls.options } : {},
+    { rpDefaults: Object.assign({}, tls.options,
+                                { timeout: storeTimeoutMs() }) }));
+  vaultLimits(client);
   log.debug('Leaving vaultConnectUnauthenticated().');
   return { client: client };
 }
@@ -3345,7 +4616,7 @@ PROBES.aws = {
         }
         const region = reachOf(spec, 'region');
         const client = new sdk.SecretsManagerClient(
-          region ? { region: region } : {});
+          awsLimits(region ? { region: region } : {}));
         const answer = await client.send(
           new sdk.DescribeSecretCommand({ SecretId: at.where }));
         return {
@@ -3405,9 +4676,8 @@ PROBES['vault-transit'] = {
           throw new Error('no Transit key is configured');
         }
         const connected = await connect(session, spec);
-        const answer = await connected.client.request({
-          path: '/' + transitMount() + '/keys/' + encodeURIComponent(name),
-          method: 'GET' });
+        const answer = await crypto.kekTransitKey(connected.client,
+                                                  transitMount(), name);
         const d = (answer && answer.data) || {};
         return { name: d.name, type: d.type,
                  latestVersion: d.latest_version,
@@ -3440,24 +4710,24 @@ PROBES['aws-kms'] = {
     return [
       runProbe('kms-key', PROBE_WHAT['aws-kms/kms-key'],
                async function () {
+        // Through `crypto.js`'s door, as the provider's read (#2647 P4).
         let sdk;
         try {
-          sdk = loadSdk('@aws-sdk/client-kms');
+          sdk = crypto.kekSdk('aws-kms');
         } catch (e) {
-          throw missingModule('@aws-sdk/client-kms', 'aws-kms', e);
+          throw missingModule(crypto.kekSdkPackage('aws-kms'), 'aws-kms', e);
         }
         if (!keyId) {
           throw new Error('no KMS key is configured');
         }
         const region = reachOf(spec, 'region');
-        const client = new sdk.KMSClient(region ? { region: region } : {});
-        const described = await client.send(
-          new sdk.DescribeKeyCommand({ KeyId: keyId }));
+        const kms = crypto.kekAwsKmsConnect(sdk, awsLimits(region
+          ? { region: region } : {}));
+        const described = await crypto.kekAwsKmsDescribeKey(kms, keyId);
         const m = (described && described.KeyMetadata) || {};
         let rotation = null;
         try {
-          const r = await client.send(
-            new sdk.GetKeyRotationStatusCommand({ KeyId: keyId }));
+          const r = await crypto.kekAwsKmsRotationStatus(kms, keyId);
           rotation = { enabled: !!r.KeyRotationEnabled,
                        periodDays: r.RotationPeriodInDays,
                        next: r.NextRotationDate };
@@ -3470,6 +4740,60 @@ PROBES['aws-kms'] = {
                  usage: m.KeyUsage, spec: m.KeySpec, origin: m.Origin,
                  manager: m.KeyManager, multiRegion: !!m.MultiRegion,
                  created: m.CreationDate, rotation: rotation };
+      })
+    ];
+  }
+};
+
+// ---------------------------------------------------------------------------
+// pkcs11 (#1955 P8) — asked of a token THIS PROCESS ALREADY HOLDS, never by
+// opening one: opening needs the PIN, and no probe here reads a secret's
+// value. A key-encryption key read at start left its token open, so the row
+// is there whenever the key is in use.
+// ---------------------------------------------------------------------------
+PROBES.pkcs11 = {
+  scope: function (spec) {
+    log.debug("Entering scope().");
+    log.debug("Leaving scope().");
+    return locationOf(spec, 'ref').where;
+  },
+  store: function () {
+    log.debug("Entering store().");
+    log.debug("Leaving store().");
+    return [];
+  },
+  secret: function (spec) {
+    log.debug("Entering secret().");
+    const where = locationOf(spec, 'ref').where;
+    log.debug("Leaving secret().");
+    return [
+      runProbe('hsm-key', PROBE_WHAT['pkcs11/hsm-key'], async function () {
+        if (!where) {
+          throw new Error('no PKCS#11 URI is configured');
+        }
+        const uri = parsePkcs11Uri(where);
+        const token = pkcs11Tokens.get(tokenKeyOf(uri));
+        if (!token) {
+          return { open: false, token: uri.token, object: uri.object };
+        }
+        // A probe that ANSWERS: an absent key is a finding, not a failure.
+        // Off the event loop (#1955 P8 follow-up): the search and the
+        // attribute reads are the token's control thread's, asked through
+        // `crypto.js`'s door (#2647 P4).
+        const asked = await crypto.kekPkcs11KeyFacts(token, uri.object,
+                                                     uri.id);
+        const facts = asked.facts;
+        const flag = function (t) {
+          return facts.has(t) ? facts.get(t)[0] !== 0 : null;
+        };
+        return { open: true, token: token.describe(),
+                 module: token.modulePath, matches: asked.matches,
+                 keyType: facts.has(0x100) ? facts.get(0x100)
+                   .readUInt32LE(0) : null,
+                 valueLen: facts.has(0x161) ? facts.get(0x161)
+                   .readUInt32LE(0) : null,
+                 extractable: flag(0x162), sensitive: flag(0x103),
+                 sessionsOpen: token.open, reconnects: token.reconnects };
       })
     ];
   }
@@ -3492,17 +4816,18 @@ PROBES['gcp-kms'] = {
     log.debug("Leaving secret().");
     return [
       runProbe('kms-key', PROBE_WHAT['gcp-kms/kms-key'], async function () {
+        // Through `crypto.js`'s door, as the provider's read (#2647 P4).
         let sdk;
         try {
-          sdk = loadSdk('@google-cloud/kms');
+          sdk = crypto.kekSdk('gcp-kms');
         } catch (e) {
-          throw missingModule('@google-cloud/kms', 'gcp-kms', e);
+          throw missingModule(crypto.kekSdkPackage('gcp-kms'), 'gcp-kms', e);
         }
         if (!name) {
           throw new Error('no Cloud KMS key is configured');
         }
-        const client = new sdk.KeyManagementServiceClient();
-        const [k] = await client.getCryptoKey({ name: name });
+        const client = crypto.kekGcpKmsClient(sdk, gcpLimits);
+        const [k] = await crypto.kekGcpKmsGetKey(client, name);
         const primary = (k && k.primary) || {};
         return { name: k && k.name, purpose: k && k.purpose,
                  algorithm: k && k.versionTemplate &&
@@ -3537,10 +4862,11 @@ PROBES['azure-keys'] = {
     return [
       runProbe('vault-key', PROBE_WHAT['azure-keys/vault-key'],
                async function () {
+        // Through `crypto.js`'s door, as the provider's read (#2647 P4).
         let keysSdk;
         let identitySdk;
         try {
-          keysSdk = loadSdk('@azure/keyvault-keys');
+          keysSdk = crypto.kekSdk('azure-keys');
           identitySdk = loadSdk('@azure/identity');
         } catch (e) {
           throw missingModule('@azure/keyvault-keys @azure/identity',
@@ -3549,13 +4875,14 @@ PROBES['azure-keys'] = {
         if (!name || !vault) {
           throw new Error('no Key Vault key is configured');
         }
-        const client = new keysSdk.KeyClient(
-          vault, new identitySdk.DefaultAzureCredential());
-        const k = await client.getKey(name);
+        const vaultKeys = crypto.kekAzureConnect(keysSdk, vault,
+          new identitySdk.DefaultAzureCredential(), azureLimits());
+        const k = await crypto.kekAzureGetKey(vaultKeys, name);
         const p = (k && k.properties) || {};
         let rotation = null;
         try {
-          const policy = await client.getKeyRotationPolicy(name);
+          const policy = await crypto.kekAzureRotationPolicy(vaultKeys,
+                                                             name);
           rotation = { expiresIn: policy && policy.expiresIn,
                        actions: ((policy && policy.lifetimeActions) || [])
                          .map(function (a) {
@@ -3656,7 +4983,7 @@ function gcpClient() {
     throw missingModule('@google-cloud/secret-manager', 'gcp', e);
   }
   log.debug("Leaving gcpClient().");
-  return new sdk.SecretManagerServiceClient();
+  return gcpLimits(new sdk.SecretManagerServiceClient());
 }
 
 // ---------------------------------------------------------------------------
@@ -3681,7 +5008,7 @@ PROBES.azure = {
     log.debug("Leaving store().");
     return [];
   },
-  secret: function (spec, session) {
+  secret: function (spec, _session) {
     log.debug("Entering secret().");
     const at = locationOf(spec, 'ref');
     log.debug("Leaving secret().");
@@ -3708,7 +5035,7 @@ PROBES.azure = {
                           'secret name');
         }
         const client = new secretsSdk.SecretClient(
-          vault, new identitySdk.DefaultAzureCredential());
+          vault, new identitySdk.DefaultAzureCredential(), azureLimits());
         const versions = [];
         for await (const one of
                    client.listPropertiesOfSecretVersions(at.where)) {
@@ -3756,7 +5083,7 @@ const MAIL_SECRETS = [MAIL_SMTP_PASSWORD, MAIL_DKIM_KEY,
  * password and the four mail secrets.
  */
 const SECRETS = [KEK, DATABASE_PASSWORD, GLOBAL_DATABASE_PASSWORD, CELL_KEK,
-                 PREVIOUS_KEK].concat(MAIL_SECRETS);
+                 PREVIOUS_KEK, PREVIOUS_CELL_KEK].concat(MAIL_SECRETS);
 
 // Which store a secret lives in, as a key that is equal for two secrets in the
 // same place. The location is part of it for `file` — two mounted files are
@@ -4041,15 +5368,18 @@ function payloadOf(target) {
   const value = target.value || {};
   if (target.payload === 'json') {
     log.debug("Leaving payloadOf(). The object.");
-    return { text: JSON.stringify({ username: String(value.username || ''),
-                                    password: String(value.password || ''),
-                                    realm: String(value.realm || ''),
-                                    rotatedAt: String(value.rotatedAt ||
-                                                      '') }),
-             object: { username: String(value.username || ''),
-                       password: String(value.password || ''),
-                       realm: String(value.realm || ''),
-                       rotatedAt: String(value.rotatedAt || '') } };
+    /** @type {Record<string, string>} */
+    const object = { username: String(value.username || ''),
+                     password: String(value.password || ''),
+                     realm: String(value.realm || ''),
+                     rotatedAt: String(value.rotatedAt || '') };
+    // The database login's previous password (#2412), where a push carries
+    // one: what the service falls back to after a crash between the push
+    // and the role's change.
+    if (value.previous) {
+      object.passwordPrevious = String(value.previous);
+    }
+    return { text: JSON.stringify(object), object: object };
   }
   log.debug("Leaving payloadOf(). The password.");
   return { text: String(value.password || ''), object: null };
@@ -4102,13 +5432,13 @@ async function pushAws(target) {
   } catch (e) {
     throw missingDestinationSdk('@aws-sdk/client-secrets-manager', 'aws', e);
   }
-  const client = new sdk.SecretsManagerClient({
+  const client = new sdk.SecretsManagerClient(awsLimits({
     region: target.region,
     credentials: { accessKeyId: String(credential.accessKeyId),
                    secretAccessKey: String(credential.secretAccessKey),
                    sessionToken: credential.sessionToken
                      ? String(credential.sessionToken) : undefined }
-  });
+  }));
   let answer;
   try {
     answer = await client.send(new sdk.PutSecretValueCommand({
@@ -4154,10 +5484,10 @@ async function pushGcp(target) {
   } catch (e) {
     throw missingDestinationSdk('@google-cloud/secret-manager', 'gcp', e);
   }
-  const client = new sdk.SecretManagerServiceClient({
+  const client = gcpLimits(new sdk.SecretManagerServiceClient({
     credentials: { client_email: String(credential.client_email),
                    private_key: String(credential.private_key) },
-    projectId: target.project || credential.project_id || undefined });
+    projectId: target.project || credential.project_id || undefined }));
   let answer;
   try {
     [answer] = await client.addSecretVersion({
@@ -4201,9 +5531,14 @@ async function pushAzure(target) {
     throw missingDestinationSdk('@azure/identity', 'azure', e);
   }
   const client = new secretsSdk.SecretClient(target.endpoint,
+    // The client-secret credential signs in at Entra ID through the same
+    // agent (#2481); `DefaultAzureCredential` elsewhere keeps its own,
+    // because a managed identity is answered at a metadata address.
     new identitySdk.ClientSecretCredential(String(credential.tenantId),
                                            String(credential.clientId),
-                                           String(credential.clientSecret)));
+                                           String(credential.clientSecret),
+                                           azureLimits()),
+    azureLimits());
   let exists = false;
   try {
     const versions = client.listPropertiesOfSecretVersions(target.secretName);
@@ -4212,7 +5547,8 @@ async function pushAzure(target) {
       break;
     }
   } catch (e) {
-    if (!(e && (e.statusCode === 404 || e.code === 'SecretNotFound'))) {
+    if (!(e && (e.statusCode === HttpStatus.NOT_FOUND || e
+      .code === 'SecretNotFound'))) {
       throw pushRefusal('Azure Key Vault ' + target.endpoint + ' would not ' +
         'say whether "' + target.secretName + '" exists: ' + storeSaid(e) +
         '. The destination\'s credential needs list (metadata) and set on ' +
@@ -4246,7 +5582,7 @@ async function pushAzure(target) {
 function vaultSegment(text, what, code) {
   log.debug("Entering vaultSegment(). " + what);
   const raw = String(text || '').trim().replace(/^\/+|\/+$/g, '');
-  if (!raw || !/^[A-Za-z0-9._\-\/]+$/.test(raw) ||
+  if (!raw || !/^[A-Za-z0-9._\-/]+$/.test(raw) ||
       /(^|\/)\.\.?(\/|$)/.test(raw)) {
     throw pushRefusal(what + ' "' + raw + '" is not a path this service ' +
       'will put into a request. Use letters, digits, "-", "_", "." and "/" ' +
@@ -4273,8 +5609,68 @@ function vaultRequest(target, method, path, body) {
       text ? { 'Content-Type': 'application/json',
                'Content-Length': Buffer.byteLength(text) } : {}),
     timeout: 10000
-  }, OutboundTls.verifiedOptions(target.caCertificates || null));
-  log.debug("Leaving vaultRequest(). Sent.");
+  }, secretPushTls(OutboundTls, target));
+  log.debug("Leaving vaultRequest(). Vetting the host.");
+  // HELD TO `security.outboundAllowedHosts` (#2481, rcbj: every outbound
+  // call checks the list), with the product metadata refusal, and the
+  // connection pinned to the vetted address. An administrator named this
+  // destination; a private address is diallable when the list admits it
+  // (#2587). Lazily, for the cycle above.
+  //
+  // EXCEPT THE STORE THIS SERVICE ALREADY READS ITS OWN SECRETS FROM (the
+  // key-encryption key's and the database password's Vault): those reads
+  // happen before any setting is loaded, so the list cannot govern them,
+  // and the database login's push (#2412) goes back to the same place. A
+  // list that refused the push while the read went through would stop the
+  // rotation and protect nothing.
+  if (isOwnVault(url)) {
+    log.debug("Leaving vaultRequest(). This service's own secret store.");
+    return vaultSend(https, url, options, text);
+  }
+  const fedHttp = require('../federation/federation_http');
+  return Promise.resolve(fedHttp.vetHost(url.hostname))
+    .then(function (vetted) {
+      if (!vetted || !vetted.ok) {
+        throw pushRefusal('The destination ' + url.hostname + ' cannot be ' +
+          'dialled: ' + ((vetted && vetted.why) || 'its host was refused'),
+          'STS-SECDEST-0019');
+      }
+      if (vetted.address) {
+        options.lookup = fedHttp.pinnedLookup(vetted);
+      }
+      return vaultSend(https, url, options, text);
+    });
+}
+
+// Whether a URL is on the Vault this service reads its own key-encryption
+// key or database password from (#2481): the same origin as either.
+function isOwnVault(url) {
+  log.debug("Entering isOwnVault().");
+  const own = [reachOf(KEK, 'vault')];
+  try {
+    own.push(String(databasePasswordLocation().vault || ''));
+  } catch (e) {
+    log.debug("Caught in isOwnVault(): " + ((e && e.message) || e));
+  }
+  const found = own.some(function (one) {
+    if (!one) {
+      return false;
+    }
+    try {
+      return new URL(one).origin === url.origin;
+    } catch (e) {
+      log.debug("Caught in isOwnVault(): " + ((e && e.message) || e));
+      return false;
+    }
+  });
+  log.debug("Leaving isOwnVault(). " + found);
+  return found;
+}
+
+// `vaultRequest()`'s request, once the host is vetted.
+function vaultSend(https, url, options, text) {
+  log.debug("Entering vaultSend().");
+  log.debug("Leaving vaultSend().");
   return new Promise(function (resolve, reject) {
     const req = https.request(url, options, function (res) {
       const chunks = [];
@@ -4322,30 +5718,88 @@ async function pushVault(target) {
                              'STS-SECDEST-0002');
   const name = vaultSegment(target.secretName, 'The secret name',
                             'STS-SECDEST-0014');
+  // THE DATABASE LOGIN'S TOKEN IS PERIODIC (#2412, `openbao/seed.js`): it is
+  // renewed before each push of the password's own secret (and by the
+  // hourly job, `renewDestinationToken()`), so it lives as long as the
+  // rotation runs. A renewal refused is said at warn: the push below says
+  // whether the token still works.
+  if (target.ownSecret) {
+    await renewVaultToken(target);
+  }
   let meta;
   try {
     meta = await vaultRequest(target, 'GET', 'v1/' + mount + '/metadata/' +
                               name);
   } catch (e) {
+    // The outbound policy's refusal (#2481) keeps its own code: nothing was
+    // dialled, which is not the same as a Vault that did not answer.
+    if (errorCodes.codeOf(e) === 'STS-SECDEST-0019') {
+      throw e;
+    }
     throw pushRefusal('the Vault at ' + target.endpoint + ' could not be ' +
       'reached: ' + storeSaid(e), 'STS-SECDEST-0005');
   }
-  if (meta.status === 404) {
+  if (meta.status === HttpStatus.NOT_FOUND) {
     throw pushRefusal('the Vault at ' + target.endpoint + ' has no secret "' +
       mount + '/' + name + '": a push writes a version of a secret that ' +
       'exists and never creates one.', 'STS-SECDEST-0003');
   }
-  if (meta.status !== 200 || !meta.json || !meta.json.data) {
+  if (meta.status !== HttpStatus.OK || !meta.json || !meta.json.data) {
     throw pushRefusal('the Vault at ' + target.endpoint + ' would not give ' +
       'the metadata of "' + mount + '/' + name + '": ' + vaultSaid(meta) +
       '. The destination\'s token needs read on ' + mount + '/metadata/' +
       name + ' and create or update on ' + mount + '/data/' + name + '.',
       'STS-SECDEST-0005');
   }
-  const current = Number(meta.json.data.current_version || 0);
+  let current = Number(meta.json.data.current_version || 0);
   const payload = payloadOf(target);
-  const data = payload.object ||
+  let data = payload.object ||
     { [String(target.field || 'value')]: payload.text };
+  // THE PASSWORD'S OWN SECRET (#2412): the database login's push. Its
+  // secret holds the password, the one it replaces (`<field>Previous`,
+  // which the service falls back to when the database refuses the new one
+  // — a crash between this push and the role's change) and when
+  // (`<field>RotatedAt`), and NOTHING ELSE: a member beside them (a KV
+  // `kek`) is refused, never carried, because the token that may write
+  // here should not be able to rewrite anything but the password. The
+  // version the metadata names is read (the destination's policy grants
+  // `read` on this one path) and replaced under its check-and-set.
+  if (target.ownSecret && !payload.object) {
+    let held;
+    try {
+      held = await vaultRequest(target, 'GET', 'v1/' + mount + '/data/' +
+                                name + '?version=' + current);
+    } catch (e) {
+      throw pushRefusal('the Vault at ' + target.endpoint + ' could not be ' +
+        'reached: ' + storeSaid(e), 'STS-SECDEST-0005');
+    }
+    const heldData = held.json && held.json.data && held.json.data.data;
+    const field = String(target.field || 'value');
+    const own = [field, field + 'Previous', field + 'RotatedAt'];
+    const others = heldData && typeof heldData === 'object'
+      ? Object.keys(heldData).filter(function (k) {
+        return own.indexOf(k) < 0;
+      }) : [];
+    if (held.status !== HttpStatus.OK || !heldData ||
+        typeof heldData !== 'object' ||
+        others.length) {
+      throw pushRefusal('the Vault at ' + target.endpoint + ' holds "' +
+        mount + '/' + name + '" ' + (others.length
+          ? 'with members other than the password\'s own (' +
+            others.join(', ') + '), so it is not the password\'s own ' +
+            'secret and is not written'
+          : 'with no readable current version (' + vaultSaid(held) + ')') +
+        '.', 'STS-SECDEST-0017');
+    }
+    data = {
+      [field]: payload.text,
+      [field + 'Previous']: String((target.value && target.value.previous) ||
+                                   ''),
+      [field + 'RotatedAt']: String((target.value &&
+                                     target.value.rotatedAt) || '') };
+    current = Number((held.json.data.metadata &&
+                      held.json.data.metadata.version) || current);
+  }
   let written;
   try {
     written = await vaultRequest(target, 'POST', 'v1/' + mount + '/data/' +
@@ -4356,13 +5810,13 @@ async function pushVault(target) {
       'reached: ' + storeSaid(e), 'STS-SECDEST-0005');
   }
   const said = vaultSaid(written);
-  if (written.status !== 200 && /check-and-set/i.test(said)) {
+  if (written.status !== HttpStatus.OK && /check-and-set/i.test(said)) {
     throw pushRefusal('the Vault at ' + target.endpoint + ' holds a newer ' +
       'version of "' + mount + '/' + name + '" than the ' + current +
       ' this push read, so it was not overwritten: ' + said + '. Nothing ' +
       'changed; the next push reads the version again.', 'STS-SECDEST-0004');
   }
-  if (written.status !== 200 || !written.json || !written.json.data) {
+  if (written.status !== HttpStatus.OK || !written.json || !written.json.data) {
     throw pushRefusal('the Vault at ' + target.endpoint + ' refused the new ' +
       'version of "' + mount + '/' + name + '": ' + said,
       'STS-SECDEST-0005');
@@ -4427,6 +5881,135 @@ function pushFile(target) {
   return String(fs.statSync(file).mtimeMs);
 }
 
+// A Vault token renewed (#2412): the database login's periodic write token,
+// before each push and from the hourly job. Never throws; a refusal is
+// said at warn, because a token left to lapse stops the rotation.
+async function renewVaultToken(target) {
+  log.debug("Entering renewVaultToken().");
+  let answer = null;
+  try {
+    answer = await vaultRequest(target, 'POST', 'v1/auth/token/renew-self',
+                                {});
+  } catch (e) {
+    log.debug("Caught in renewVaultToken(): " + ((e && e.message) || e));
+    answer = null;
+  }
+  const ok = !!answer && answer.status === HttpStatus.OK;
+  if (!ok) {
+    log.warn(errorCodes.tag('STS-SECDEST-0018') + 'secrets: the write ' +
+             'token of secret destination "' + target.label + '" could not ' +
+             'be renewed (' + vaultSaid(answer) + '). It lapses at the end ' +
+             'of its period, and the database password then stops rotating.');
+  }
+  log.debug("Leaving renewVaultToken(). " + ok);
+  return { ok: ok };
+}
+
+/**
+ * Renews a destination's write token where its provider has one to renew
+ * (Vault), for the database login's hourly job (#2412). Never throws.
+ *
+ * @param target - the destination's location, `provider`, `label` and its
+ *   `credential`
+ * @returns `{ ok, renewed }`: `renewed` false where there is nothing to renew
+ */
+async function renewDestinationToken(target) {
+  log.debug("Entering renewDestinationToken().");
+  const t = target || {};
+  if (t.provider !== 'vault' || !t.credential ||
+      !/^https:\/\//i.test(String(t.endpoint || ''))) {
+    log.debug("Leaving renewDestinationToken(). Nothing to renew.");
+    return { ok: true, renewed: false };
+  }
+  const out = await renewVaultToken(t);
+  log.debug("Leaving renewDestinationToken().");
+  return { ok: out.ok, renewed: out.ok };
+}
+
+/**
+ * Reads the database password's PREVIOUS value (#2412) — `<field>Previous`
+ * beside the password, which a rotation writes in the same version — or ''
+ * where there is none. Never throws: a store that cannot be read, a secret
+ * with no such member and one that is not JSON are all "none".
+ *
+ * @returns a promise of the previous password, or ''
+ */
+async function readDatabasePasswordPrevious() {
+  log.debug('Entering readDatabasePasswordPrevious().');
+  const own = databasePasswordSpec();
+  const field = fieldOf(own);
+  const provider = configuredFor(DATABASE_PASSWORD)
+    ? current(DATABASE_PASSWORD) : null;
+  if (!provider || !field || provider.remote) {
+    log.debug('Leaving readDatabasePasswordPrevious(). None.');
+    return '';
+  }
+  const spec = Object.assign({}, own, {
+    values: Object.assign({}, own.values || {},
+                          { field: field + 'Previous' }) });
+  let out = '';
+  try {
+    const value = await provider.read(spec);
+    out = (Buffer.isBuffer(value) ? value.toString('utf8')
+                                  : String(value == null ? '' : value))
+      .trim();
+  } catch (e) {
+    log.debug('Caught in readDatabasePasswordPrevious(): ' +
+              ((e && e.message) || e));
+    out = '';
+  }
+  // A value that is not JSON is taken whole, which is the password itself:
+  // that is no previous value.
+  if (out && out.charAt(0) === '{') {
+    out = '';
+  }
+  log.debug('Leaving readDatabasePasswordPrevious(). ' + !!out);
+  return out;
+}
+
+/**
+ * Says where the database password is read from, the fallbacks resolved: the
+ * location the database login's rotation (#2412) pushes to, so the push and
+ * every node's read name one place.
+ *
+ * @returns `{ provider, where, borrowed, field, vault, region, caPath }`
+ */
+function databasePasswordLocation() {
+  log.debug("Entering databasePasswordLocation().");
+  const spec = databasePasswordSpec();
+  const provider = String(specValue(spec, 'provider') || 'none').trim() ||
+                   'none';
+  const location = locationOf(spec, provider === 'file' ? 'file' : 'ref');
+  const out = {
+    provider: provider,
+    where: location.where,
+    borrowed: location.borrowed,
+    field: fieldOf(spec),
+    vault: reachOf(spec, 'vault'),
+    region: reachOf(spec, 'region'),
+    caPath: String(config.value('keys.vaultCaCert') || '').trim(),
+    // THE KEY-ENCRYPTION KEY'S AND THE GLOBAL TIER'S (#2412): a rotation
+    // refuses a location either shares.
+    kekWhere: lendsNothing(KEK) ? ''
+      : String(specValue(KEK, 'ref') || specValue(KEK, 'file') || '').trim(),
+    globalProvider: String(specValue(GLOBAL_DATABASE_PASSWORD, 'provider') ||
+                           'none').trim() || 'none',
+    globalWhere: locationOf(GLOBAL_DATABASE_PASSWORD, 'ref').where,
+    previousKekWhere: String(specValue(PREVIOUS_KEK, 'ref') || '').trim(),
+    // WHAT ELSE THE SECRET HOLDS (#2412), as the last read found it: a
+    // member that is not the password's own (a KV `kek`) makes it a secret
+    // a rotation may not write. Null until read, and for a followed pointer.
+    others: databaseSecretMembers ? databaseSecretMembers.filter(function (k) {
+      const f = fieldOf(spec);
+      return [f, f + 'Previous', f + 'RotatedAt', DATABASE_POINTER]
+        .indexOf(k) < 0;
+    }) : null,
+    followed: !!databaseRedirect
+  };
+  log.debug("Leaving databasePasswordLocation(). " + provider);
+  return out;
+}
+
 /**
  * Pushes a new version of one secret to a secrets manager: the write path a
  * service account's rotation stands on (#221). Never creates a secret.
@@ -4435,7 +6018,10 @@ function pushFile(target) {
  *   `secretName`, `payload` ('password' or 'json'), `value` ({ username,
  *   password, realm, rotatedAt }), `credential`, and the provider's own
  *   `region`, `project`, `endpoint`, `mount`, `field`, `directory`,
- *   `caCertificates`
+ *   `caCertificates`, and `ownSecret` (#2412: the database password's
+ *   push — for `vault`, the password, `<field>Previous` (`value.previous`)
+ *   and `<field>RotatedAt`, refused when the secret holds anything else;
+ *   the other providers write the JSON payload with `passwordPrevious`)
  * @returns the version the store answered, as text
  * @throws an Error carrying an STS-SECDEST code; its message never holds
  *   the value written or the credential
@@ -4444,6 +6030,14 @@ async function pushSecret(target) {
   log.debug("Entering pushSecret(). provider=" +
             (target && target.provider));
   const t = target || {};
+  const open = t.provider === 'file' ? ''
+    : require('../persistence/write_scope').insideUnit(
+        'a secret for a secret destination');
+  if (open) {
+    log.debug("Leaving pushSecret(). Inside a unit.");
+    throw pushRefusal('The secret was not pushed: ' + open + '.',
+                      'STS-STORE-0212');
+  }
   if (DESTINATION_PROVIDERS.indexOf(t.provider) < 0) {
     throw pushRefusal('"' + t.provider + '" is not a secret destination ' +
       'provider. It is one of ' + DESTINATION_PROVIDERS.join(', ') + '.',
@@ -4467,7 +6061,7 @@ async function pushSecret(target) {
       'credential.', 'STS-SECDEST-0002');
   }
   if ((t.provider === 'azure' || t.provider === 'vault') &&
-      !/^https:\/\/[^\s\/?#]+/i.test(String(t.endpoint || ''))) {
+      !/^https:\/\/[^\s/?#]+/i.test(String(t.endpoint || ''))) {
     // An endpoint that is absent is said to be absent, not quoted as "".
     throw pushRefusal('secret destination "' + t.label + '" ' +
       (t.endpoint ? 'is reached at "' + t.endpoint + '", which is not an ' +
@@ -4481,16 +6075,22 @@ async function pushSecret(target) {
       'region.', 'STS-SECDEST-0002');
   }
   let version = '';
-  if (t.provider === 'aws') {
-    version = await pushAws(t);
-  } else if (t.provider === 'gcp') {
-    version = await pushGcp(t);
-  } else if (t.provider === 'azure') {
-    version = await pushAzure(t);
-  } else if (t.provider === 'vault') {
-    version = await pushVault(t);
-  } else {
-    version = pushFile(t);
+  switch (t.provider) {
+    case 'aws':
+      version = await pushAws(t);
+      break;
+    case 'gcp':
+      version = await pushGcp(t);
+      break;
+    case 'azure':
+      version = await pushAzure(t);
+      break;
+    case 'vault':
+      version = await pushVault(t);
+      break;
+    default:
+      version = pushFile(t);
+      break;
   }
   log.info('secrets: a new version of "' + t.secretName + '" was pushed to ' +
            'secret destination "' + t.label + '" (' + t.provider + ')' +
@@ -4506,6 +6106,10 @@ module.exports = {
   prose: prose,
   passwordFromText: passwordFromText,
   PROVIDER_IDS: PROVIDER_IDS,
+  // A KMS timestamp in milliseconds (lastRotated(), 2026-11-30).
+  instantOf: instantOf,
+  // A KMS's own rotation period in days (rotationFacts(), 2026-11-30).
+  periodDaysOf: periodDaysOf,
   // The write path (#221 P3): a service account's rotated password pushed
   // to a secrets manager, and the two closed sets a destination names.
   DESTINATION_PROVIDERS: DESTINATION_PROVIDERS,
@@ -4517,7 +6121,19 @@ module.exports = {
   describe: describe,
   // #391 P3: the stored form of a KMS-wrapped data key, and the test seam.
   kmsParts: kmsParts,
+  // #1955 P8: the PKCS#11 provider's URI, PIN and tokens — read by
+  // `common/helpers.js` for a realm's signing keys in the HSM, and by
+  // `tests/pkcs11_kek.js`.
+  PKCS11_PIN: PKCS11_PIN,
+  parsePkcs11Uri: parsePkcs11Uri,
+  openHsmToken: openHsmToken,
+  forgetHsmTokens: forgetHsmTokens,
+  openSigningToken: openSigningToken,
+  heldSigningToken: heldSigningToken,
   setSdkLoader: setSdkLoader,
+  // Each SDK's timeout and attempt bound (#2220), for a test.
+  sdkLimits: { aws: awsLimits, gcp: gcpLimits, azure: azureLimits,
+               vault: vaultLimits },
   // The second secret (2026-09-12). The descriptors are exported for
   // `tests/database_password.js`, which asserts the fallback and the field
   // rules directly — they are the part of this file with no other way in.
@@ -4527,9 +6143,12 @@ module.exports = {
   GLOBAL_DATABASE_PASSWORD: GLOBAL_DATABASE_PASSWORD,
   CELL_KEK: CELL_KEK,
   PREVIOUS_KEK: PREVIOUS_KEK,
+  PREVIOUS_CELL_KEK: PREVIOUS_CELL_KEK,
+  MAIL_DKIM_NEXT_KEY: MAIL_DKIM_NEXT_KEY,
   readPreviousKek: readPreviousKek,
   readGlobalDatabasePassword: readGlobalDatabasePassword,
   readCellKek: readCellKek,
+  readPreviousCellKek: readPreviousCellKek,
   // The mail channel's four (#63), and the one reader they share.
   MAIL_SMTP_PASSWORD: MAIL_SMTP_PASSWORD,
   MAIL_DKIM_KEY: MAIL_DKIM_KEY,
@@ -4540,6 +6159,9 @@ module.exports = {
   readSourceSecret: readSourceSecret,
   readDatabasePassword: readDatabasePassword,
   describeDatabasePassword: describeDatabasePassword,
+  databasePasswordLocation: databasePasswordLocation,
+  readDatabasePasswordPrevious: readDatabasePasswordPrevious,
+  renewDestinationToken: renewDestinationToken,
   configuredFor: configuredFor,
   // How a secret reaches its store, and where the cert auth method is mounted
   // (both 2026-09-12). Exported for `tests/database_password.js`: they decide

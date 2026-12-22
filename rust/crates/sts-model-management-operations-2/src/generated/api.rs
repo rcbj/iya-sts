@@ -6,6 +6,105 @@
 // tests/tools/regenerate-model-docs.sh. tests/model_domain.js fails when
 // this differs.
 
+/// The realm's dormant or disabled accounts, a page at a time
+pub mod get_account_review {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/admin-api/account-review";
+    pub const OPERATION_ID: &str = "getAccountReview";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum QueryList {
+        #[serde(rename = "dormant")]
+        Dormant,
+        #[serde(rename = "disabled")]
+        Disabled,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub list: Option<QueryList>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub per: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub after: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200List {
+        #[serde(rename = "dormant")]
+        Dormant,
+        #[serde(rename = "disabled")]
+        Disabled,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200RowsItemBasis {
+        #[serde(rename = "sign-in")]
+        SignIn,
+        #[serde(rename = "mfa")]
+        Mfa,
+        #[serde(rename = "created")]
+        Created,
+        #[serde(rename = "backfill")]
+        Backfill,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200RowsItem {
+        pub username: String,
+        pub subject: String,
+        pub day: String,
+        #[serde(rename = "lastSignIn")]
+        pub last_sign_in: Option<String>,
+        pub basis: Answer200RowsItemBasis,
+        pub tracked: Option<String>,
+        #[serde(rename = "disabledAt")]
+        pub disabled_at: Option<String>,
+        #[serde(rename = "idleDays")]
+        pub idle_days: i64,
+        pub service: bool,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200DeleteIncludesItem {
+        #[serde(rename = "administrators")]
+        Administrators,
+        #[serde(rename = "scim")]
+        Scim,
+        #[serde(rename = "federated")]
+        Federated,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub list: Answer200List,
+        pub days: i64,
+        pub cutoff: String,
+        pub per: i64,
+        pub rows: Vec<Answer200RowsItem>,
+        pub next: String,
+        pub complete: bool,
+        pub lookups: i64,
+        #[serde(rename = "dormantAfterDays")]
+        pub dormant_after_days: i64,
+        #[serde(rename = "disabledReviewAfterDays")]
+        pub disabled_review_after_days: i64,
+        #[serde(rename = "deleteDormantAfterDays")]
+        pub delete_dormant_after_days: i64,
+        #[serde(rename = "deleteIncludes")]
+        pub delete_includes: Vec<Answer200DeleteIncludesItem>,
+        pub deleting: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub settings: Option<sts_model_management_components_3::SettingsPageDrawsDescribedSame>,
+    }
+}
+
 /// The SQL databases this realm reads people's attributes from (#94)
 pub mod get_attribute_sources {
     pub const METHOD: &str = "GET";
@@ -181,7 +280,8 @@ pub mod add_attribute_source {
     pub const PATH: &str = "/admin-api/attribute-sources/add-source";
     pub const OPERATION_ID: &str = "addAttributeSource";
 
-    /// PostgreSQL, or MySQL / MariaDB.
+    /// PostgreSQL, or MySQL / MariaDB: `postgres` when absent. Sent empty, it is
+    /// refused.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum BodyDialect {
         #[serde(rename = "postgres")]
@@ -235,8 +335,10 @@ pub mod add_attribute_source {
     pub struct Body {
         /// The source's id in this realm.
         pub id: String,
-        /// PostgreSQL, or MySQL / MariaDB.
-        pub dialect: BodyDialect,
+        /// PostgreSQL, or MySQL / MariaDB: `postgres` when absent. Sent empty, it
+        /// is refused.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub dialect: Option<BodyDialect>,
         /// The database host; attributeSources.hostPatterns may narrow it.
         pub host: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -306,6 +408,22 @@ pub mod add_attribute_source {
     }
 
     pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors176;
+}
+
+/// What an attribute source may be added with, and which of it is required
+pub mod get_new_attribute_source_form {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/admin-api/attribute-sources/new";
+    pub const OPERATION_ID: &str = "getNewAttributeSourceForm";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_2::NewAttributeSourceForm;
 }
 
 /// Read one person from the sources now
@@ -1139,242 +1257,6 @@ pub mod revoke_global_consent {
     }
 
     pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors152;
-}
-
-/// Which claims an issued Verifiable Credential carries
-pub mod get_credential_claims {
-    pub const METHOD: &str = "GET";
-    pub const PATH: &str = "/admin-api/credential-claims";
-    pub const OPERATION_ID: &str = "getCredentialClaims";
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub user: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(untagged)]
-    pub enum Answer200AttributesItemExampleValue {
-        V1(Vec<sts_model_base::unions::BoolOrNumberOrString>),
-        Bool(bool),
-        Number(f64),
-        String(String),
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200AttributesItemExample {
-        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub value: Option<Option<Answer200AttributesItemExampleValue>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub source: Option<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200AttributesItem {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub ldap: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub claim: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub label: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub schema: Option<String>,
-        #[serde(rename = "ldpTerm", default, skip_serializing_if = "Option::is_none")]
-        pub ldp_term: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub selected: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub example: Option<Answer200AttributesItemExample>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(untagged)]
-    pub enum Answer200PreviewClaimsReportItemValue {
-        V1(Vec<sts_model_base::unions::BoolOrNumberOrString>),
-        Bool(bool),
-        Number(f64),
-        String(String),
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200PreviewClaimsReportItem {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub ldap: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub claim: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub value: Option<Option<Answer200PreviewClaimsReportItemValue>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub source: Option<String>,
-        #[serde(rename = "ldpTerm", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub ldp_term: Option<Option<String>>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200PreviewClaims {
-        /// The credential subject's claims.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub claims: Option<serde_json::Map<String, serde_json::Value>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub report: Option<Vec<Answer200PreviewClaimsReportItem>>,
-        #[serde(rename = "entryFound", default, skip_serializing_if = "Option::is_none")]
-        pub entry_found: Option<bool>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200Preview {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub user: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub claims: Option<Answer200PreviewClaims>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200 {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub selected: Option<Vec<String>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub defaults: Option<Vec<String>>,
-        #[serde(rename = "ldpOmitted", default, skip_serializing_if = "Option::is_none")]
-        pub ldp_omitted: Option<Vec<String>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub attributes: Option<Vec<Answer200AttributesItem>>,
-        #[serde(rename = "protocolEndpoints", default, skip_serializing_if = "Option::is_none")]
-        pub protocol_endpoints: Option<sts_model_management_components_4::WithParamsDescriptionParams>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub preview: Option<Answer200Preview>,
-    }
-}
-
-/// Add one attribute to the credential claim set
-pub mod add_credential_claim {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/credential-claims/add";
-    pub const OPERATION_ID: &str = "addCredentialClaim";
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub attribute: Option<String>,
-        /// An alias for `attribute`; `vcAction()` reads `body.attribute ||
-        /// body.name`, so both spellings have always worked and only one was
-        /// published.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub name: Option<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors75;
-}
-
-/// Back to the default selection
-pub mod reset_credential_claims {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/credential-claims/defaults";
-    pub const OPERATION_ID: &str = "resetCredentialClaims";
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors75;
-}
-
-/// Sweep the directory without changing the selection
-pub mod populate_directory {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/credential-claims/populate";
-    pub const OPERATION_ID: &str = "populateDirectory";
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors75;
-}
-
-/// Remove one attribute from the credential claim set
-pub mod remove_credential_claim {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/credential-claims/remove";
-    pub const OPERATION_ID: &str = "removeCredentialClaim";
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub attribute: Option<String>,
-        /// An alias for `attribute`; `vcAction()` reads `body.attribute ||
-        /// body.name`, so both spellings have always worked and only one was
-        /// published.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub name: Option<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors75;
-}
-
-/// Set the whole credential claim set
-pub mod select_credential_claims {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/credential-claims/select";
-    pub const OPERATION_ID: &str = "selectCredentialClaims";
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        /// LDAP attribute type names, from the catalogue.
-        pub attributes: Vec<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors75;
 }
 
 /// Who acted on whose behalf, through what, to reach what
@@ -2365,6 +2247,31 @@ pub mod get_device_registration {
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
+    pub struct Answer200DecisionsAdminDevice {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub setting: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub value: Option<String>,
+        #[serde(rename = "inForce", default, skip_serializing_if = "Option::is_none")]
+        pub in_force: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub armed: Option<bool>,
+        #[serde(rename = "armedAt", default, skip_serializing_if = "Option::is_none")]
+        pub armed_at: Option<String>,
+        #[serde(rename = "windowSetting", default, skip_serializing_if = "Option::is_none")]
+        pub window_setting: Option<String>,
+        #[serde(rename = "armAfterDays", default, skip_serializing_if = "Option::is_none")]
+        pub arm_after_days: Option<f64>,
+        #[serde(rename = "windowStartedAt", default, skip_serializing_if = "Option::is_none")]
+        pub window_started_at: Option<String>,
+        #[serde(rename = "armsAt", default, skip_serializing_if = "Option::is_none")]
+        pub arms_at: Option<String>,
+        #[serde(rename = "armsInSeconds", default, skip_serializing_if = "Option::is_none")]
+        pub arms_in_seconds: Option<f64>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
     pub struct Answer200Decisions {
         #[serde(rename = "riskSignals", default, skip_serializing_if = "Option::is_none")]
         pub risk_signals: Option<Vec<String>>,
@@ -2376,6 +2283,8 @@ pub mod get_device_registration {
         pub require_compliant_device: Option<bool>,
         #[serde(rename = "compliantDeviceAttested", default, skip_serializing_if = "Option::is_none")]
         pub compliant_device_attested: Option<bool>,
+        #[serde(rename = "adminDevice", default, skip_serializing_if = "Option::is_none")]
+        pub admin_device: Option<Answer200DecisionsAdminDevice>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub policy: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2839,6 +2748,7 @@ pub mod create_device {
         Application,
     }
 
+    /// Required in each key: a key with no kind is refused (STS-DEVICE-0004).
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum BodyKeysItemKind {
         #[serde(rename = "x509")]
@@ -2852,9 +2762,11 @@ pub mod create_device {
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct BodyKeysItem {
+        /// Required in each key: a key with no kind is refused (STS-DEVICE-0004).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub kind: Option<BodyKeysItemKind>,
-        /// PEM, JWK (object or JSON) or credential id.
+        /// PEM, JWK (object or JSON) or credential id. Required in each key: a key
+        /// with nothing readable is refused (STS-DEVICE-0004).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub value: Option<serde_json::Value>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3043,6 +2955,22 @@ pub mod get_devices_monitor {
     }
 }
 
+/// What a device may be registered with, and which of it is required
+pub mod get_new_device_form {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/admin-api/devices/new";
+    pub const OPERATION_ID: &str = "getNewDeviceForm";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_2::NewDeviceForm;
+}
+
 /// Remove a device
 pub mod remove_device {
     pub const METHOD: &str = "POST";
@@ -3207,234 +3135,214 @@ pub mod update_device {
     pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors10;
 }
 
-/// The EST server: endpoints, Issuing CA, profiles, host names, enrolled
-/// certificates, settings
-pub mod get_est {
+/// The realm's hardware tokens (#1955)
+pub mod get_hardware_tokens {
     pub const METHOD: &str = "GET";
-    pub const PATH: &str = "/admin-api/est";
-    pub const OPERATION_ID: &str = "getEst";
+    pub const PATH: &str = "/admin-api/hardware-tokens";
+    pub const OPERATION_ID: &str = "getHardwareTokens";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum QueryStatus {
+        #[serde(rename = "")]
+        Empty,
+        #[serde(rename = "active")]
+        Active,
+        #[serde(rename = "lost")]
+        Lost,
+    }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Query {
-        #[serde(rename = "certificatesPage", default, skip_serializing_if = "Option::is_none")]
-        pub certificates_page: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub q: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub status: Option<QueryStatus>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub page: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub per: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub cell: Option<String>,
     }
 
+    /// What the PIV enrolment form may issue here (#1955 P2).
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
-    pub struct Answer200EndpointsItem {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub operation: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub method: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub section: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub what: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub url: Option<String>,
-        #[serde(rename = "labelFormUrl", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub label_form_url: Option<Option<String>>,
+    pub struct Answer200Piv {
+        /// The PIV slot profiles this realm's EST may issue (est.allowedProfiles).
+        pub profiles: Vec<String>,
+        /// Whether a PIV profile needs a YubiKey PIV attestation
+        /// (piv.requireAttestation).
+        #[serde(rename = "requireAttestation")]
+        pub require_attestation: bool,
+        /// Whether piv-key-management keys may be escrowed (piv.keyEscrow).
+        #[serde(rename = "keyEscrow")]
+        pub key_escrow: bool,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
-    pub struct Answer200LabelForm {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub base: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub note: Option<String>,
+    pub struct Answer200EscrowedItem {
+        /// The certificate's serial, lower-case hex: what `recoverEscrowedPivKey`
+        /// names.
+        #[serde(rename = "serialHex")]
+        pub serial_hex: String,
+        pub profile: String,
+        pub subject: String,
+        #[serde(rename = "notAfter")]
+        pub not_after: String,
+        #[serde(rename = "issuedAt")]
+        pub issued_at: String,
+        /// Whether the certificate was revoked; its escrowed key is still
+        /// recoverable.
+        pub revoked: bool,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
-    pub struct Answer200HierarchyAuthority {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub subject: Option<String>,
-        #[serde(rename = "serialHex", default, skip_serializing_if = "Option::is_none")]
-        pub serial_hex: Option<String>,
-        #[serde(rename = "keyAlg", default, skip_serializing_if = "Option::is_none")]
-        pub key_alg: Option<String>,
-        #[serde(rename = "notBefore", default, skip_serializing_if = "Option::is_none")]
-        pub not_before: Option<String>,
-        #[serde(rename = "notAfter", default, skip_serializing_if = "Option::is_none")]
-        pub not_after: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub thumbprint: Option<String>,
-        #[serde(rename = "certificatePem", default, skip_serializing_if = "Option::is_none")]
-        pub certificate_pem: Option<String>,
+    pub struct Answer200SshCertificatesItem {
+        /// The serial, lower-case hex: what `revokeUserSshCertificate` names.
+        #[serde(rename = "serialHex")]
+        pub serial_hex: String,
+        /// The certified key's OpenSSH type.
+        #[serde(rename = "keyType")]
+        pub key_type: String,
+        /// The certified key's SHA256 fingerprint.
+        #[serde(rename = "keyFingerprint")]
+        pub key_fingerprint: String,
+        pub principals: Vec<String>,
+        #[serde(rename = "issuedAt")]
+        pub issued_at: String,
+        #[serde(rename = "notAfter")]
+        pub not_after: String,
+        /// Whether verified hardware evidence covered the key.
+        #[serde(rename = "hardwareBound")]
+        pub hardware_bound: bool,
+        /// `classical`, or `ssh-mldsa-65` for a certificate the ML-DSA authority
+        /// signed.
+        pub authority: String,
+        pub revoked: bool,
+        /// When it was revoked; empty for one that was not.
+        #[serde(rename = "revokedAt")]
+        pub revoked_at: String,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
-    pub struct Answer200Hierarchy {
+    pub struct Answer200TokensItemCredentialsItem {
+        /// `fido`, `x509`, or since #1955 P4 `hotp` or `totp` (an imported OATH
+        /// token), and since P5 `yubico-otp` (later `ssh`, `openpgp`).
+        pub kind: String,
+        /// The credential id, the certificate's serial in lower-case hex, or an
+        /// imported OATH token's inventory key.
+        #[serde(rename = "ref")]
+        pub ref_: String,
+        pub label: String,
+        /// Who registered it, by username.
+        pub holder: String,
+        #[serde(rename = "addedAt")]
+        pub added_at: String,
+        /// The evidence source it was recorded from.
+        pub source: String,
+        /// Whether the evidence says its key is on a smart card.
+        #[serde(rename = "smartCard")]
+        pub smart_card: bool,
+        /// Whether the lost-key act retired it.
+        pub retired: bool,
+        /// The signature algorithm recorded for it, when the door that wrote it
+        /// named one (an ML-DSA passkey's COSE algorithm). Absent where the
+        /// credential has none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub built: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub note: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub authority: Option<Answer200HierarchyAuthority>,
-        #[serde(rename = "chainPem", default, skip_serializing_if = "Option::is_none")]
-        pub chain_pem: Option<Vec<String>>,
+        pub algorithm: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
-    pub struct Answer200AuthenticationCredentialsItem {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub kind: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub what: Option<String>,
-        #[serde(rename = "managedAt", default, skip_serializing_if = "Option::is_none")]
-        pub managed_at: Option<String>,
+    pub struct Answer200TokensItem {
+        /// `<vendor>/<serial>`, what `reportHardwareTokenLost` names.
+        pub key: String,
+        pub vendor: String,
+        pub serial: String,
+        pub model: String,
+        pub firmware: String,
+        #[serde(rename = "formFactor")]
+        pub form_factor: String,
+        /// Who holds it, by username; empty for an entry since deleted.
+        pub holder: String,
+        pub attested: bool,
+        /// Where its serial came from: `fido-enterprise-attestation`,
+        /// `piv-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`,
+        /// `ssh-security-key-attestation`.
+        #[serde(rename = "evidenceSources")]
+        pub evidence_sources: Vec<String>,
+        /// `active` or `lost`.
+        pub status: String,
+        #[serde(rename = "lostAt")]
+        pub lost_at: String,
+        #[serde(rename = "lostBy")]
+        pub lost_by: String,
+        #[serde(rename = "registeredAt")]
+        pub registered_at: String,
+        #[serde(rename = "updatedAt")]
+        pub updated_at: String,
+        pub credentials: Vec<Answer200TokensItemCredentialsItem>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
-    pub struct Answer200Authentication {
+    pub struct Answer200Paging {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub basic: Option<bool>,
+        pub page: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub certificate: Option<bool>,
-        #[serde(rename = "serverKeyGeneration", default, skip_serializing_if = "Option::is_none")]
-        pub server_key_generation: Option<bool>,
+        pub pages: Option<i64>,
+        #[serde(rename = "perPage", default, skip_serializing_if = "Option::is_none")]
+        pub per_page: Option<i64>,
+        #[serde(rename = "firstRow", default, skip_serializing_if = "Option::is_none")]
+        pub first_row: Option<i64>,
+        #[serde(rename = "lastRow", default, skip_serializing_if = "Option::is_none")]
+        pub last_row: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub credentials: Option<Vec<Answer200AuthenticationCredentialsItem>>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200ProfilesItem {
+        pub total: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub needs: Option<Option<String>>,
+        pub param: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub allowed: Option<bool>,
-        #[serde(rename = "isDefault", default, skip_serializing_if = "Option::is_none")]
-        pub is_default: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub urls: Option<serde_json::Map<String, serde_json::Value>>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200RefusedProfilesItem {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub why: Option<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200CsrAttributesSignatureAlgorithmsItem {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub oid: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub name: Option<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200CsrAttributes {
-        #[serde(rename = "signatureAlgorithms", default, skip_serializing_if = "Option::is_none")]
-        pub signature_algorithms: Option<Vec<Answer200CsrAttributesSignatureAlgorithmsItem>>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200Mode {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub current: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub development: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub product: Option<String>,
-        #[serde(rename = "where", default, skip_serializing_if = "Option::is_none")]
-        pub where_: Option<String>,
+        pub noun: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200 {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub page: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub title: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub enabled: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub specifications: Option<Vec<String>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub endpoints: Option<Vec<Answer200EndpointsItem>>,
-        #[serde(rename = "labelForm", default, skip_serializing_if = "Option::is_none")]
-        pub label_form: Option<Answer200LabelForm>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub hierarchy: Option<Answer200Hierarchy>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub authentication: Option<Answer200Authentication>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub profiles: Option<Vec<Answer200ProfilesItem>>,
-        #[serde(rename = "defaultProfile", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub default_profile: Option<Option<String>>,
-        #[serde(rename = "refusedProfiles", default, skip_serializing_if = "Option::is_none")]
-        pub refused_profiles: Option<Vec<Answer200RefusedProfilesItem>>,
-        #[serde(rename = "hostNames", default, skip_serializing_if = "Option::is_none")]
-        pub host_names: Option<sts_model_management_components_4::WithAtOperationOutcome>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub certificates: Option<sts_model_management_components_4::WithPagingRowsEntry2>,
-        #[serde(rename = "keyAlgorithms", default, skip_serializing_if = "Option::is_none")]
-        pub key_algorithms: Option<Vec<String>>,
-        #[serde(rename = "revocationReasons", default, skip_serializing_if = "Option::is_none")]
-        pub revocation_reasons: Option<Vec<String>>,
-        #[serde(rename = "csrAttributes", default, skip_serializing_if = "Option::is_none")]
-        pub csr_attributes: Option<Answer200CsrAttributes>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub mode: Option<Answer200Mode>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub actions: Option<Vec<String>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub settings: Option<sts_model_management_components_3::SettingsValue2>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub monitor: Option<String>,
-        #[serde(rename = "protocolEndpoints", default, skip_serializing_if = "Option::is_none")]
-        pub protocol_endpoints: Option<sts_model_management_components_4::WithParamsDescriptionParams>,
+        /// What the PIV enrolment form may issue here (#1955 P2).
+        pub piv: Answer200Piv,
+        /// The escrowed piv-key-management certificates of the person `q` names;
+        /// empty for a serial, nobody, or no search.
+        pub escrowed: Vec<Answer200EscrowedItem>,
+        /// The SSH user certificates of the person `q` names that have not expired,
+        /// revoked ones marked; empty for a serial, nobody, or no search.
+        #[serde(rename = "sshCertificates")]
+        pub ssh_certificates: Vec<Answer200SshCertificatesItem>,
+        pub tokens: Vec<Answer200TokensItem>,
+        pub paging: Answer200Paging,
+        pub capped: bool,
+        pub q: String,
+        pub status: String,
     }
 }
 
-/// Register a certificate host name on an entry
-pub mod add_est_host_name {
+/// Assign an imported OATH token to a person (#1955)
+pub mod assign_oath_token {
     pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/est/add-host-name";
-    pub const OPERATION_ID: &str = "addEstHostName";
-
-    /// Whether `identifier` names a person (a username) or an application (its
-    /// identifier).
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodyKind {
-        #[serde(rename = "person")]
-        Person,
-        #[serde(rename = "application")]
-        Application,
-    }
+    pub const PATH: &str = "/admin-api/hardware-tokens/assign-oath";
+    pub const OPERATION_ID: &str = "assignOathToken";
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
-        /// Whether `identifier` names a person (a username) or an application (its
-        /// identifier).
-        pub kind: BodyKind,
-        /// The username or application identifier.
-        pub identifier: String,
-        /// A DNS name or an IP address.
-        #[serde(rename = "hostName")]
-        pub host_name: String,
+        /// The token, `<vendor>/<serial>/<key id>`.
+        pub key: String,
+        /// The person it is given to.
+        pub username: String,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3444,151 +3352,137 @@ pub mod add_est_host_name {
         pub cell: Option<String>,
     }
 
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors164;
-}
-
-/// Issue a certificate with a key pair this service generates
-pub mod issue_est_server_key {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/est/issue-server-key";
-    pub const OPERATION_ID: &str = "issueEstServerKey";
-
-    /// Whether `identifier` names a person (a username) or an application (its
-    /// identifier).
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodyKind {
-        #[serde(rename = "person")]
-        Person,
-        #[serde(rename = "application")]
-        Application,
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Token {
+        /// `<vendor>/<serial>/<key id>`, what `assignOathToken` and
+        /// `removeOathToken` name.
+        pub key: String,
+        /// `hotp` or `totp`.
+        pub kind: String,
+        pub vendor: String,
+        /// The device serial the seed file's DeviceInfo names: what is printed on
+        /// the token, and what a person claims it by.
+        pub serial: String,
+        pub model: String,
+        /// The key's Id in the seed file.
+        #[serde(rename = "keyId")]
+        pub key_id: String,
+        pub issuer: String,
+        pub digits: i64,
+        /// The HMAC: `SHA1`, `SHA256` or `SHA512`.
+        pub algorithm: String,
+        /// A TOTP token's time step in seconds; 0 for HOTP.
+        pub period: i64,
+        /// `unassigned`, `assigned` or `retired` (its hardware token was reported
+        /// lost).
+        pub status: String,
+        /// Who it is assigned to, by username; empty while unassigned.
+        pub holder: String,
+        #[serde(rename = "importedAt")]
+        pub imported_at: String,
+        #[serde(rename = "importedBy")]
+        pub imported_by: String,
+        /// How the seed file protected it: `none`, `pre-shared` or `pbe`.
+        pub protection: String,
+        #[serde(rename = "assignedAt")]
+        pub assigned_at: String,
+        /// `api`, `console` or `claim` (the person took it on the portal).
+        #[serde(rename = "assignedVia")]
+        pub assigned_via: String,
+        #[serde(rename = "retiredAt")]
+        pub retired_at: String,
     }
 
-    /// One of the nine profiles; `est.defaultProfile` when omitted.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        pub token: Answer200Token,
+    }
+}
+
+/// Assign an imported YubiKey OTP to a person (#1955)
+pub mod assign_yubi_otp {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/hardware-tokens/assign-yubiotp";
+    pub const OPERATION_ID: &str = "assignYubiOtp";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The token's serial.
+        pub serial: String,
+        /// The person it is given to.
+        pub username: String,
+        /// One OTP the key types, which is spent.
+        pub otp: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Token {
+        pub serial: String,
+        #[serde(rename = "publicId")]
+        pub public_id: String,
+        pub holder: String,
+        pub status: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        pub token: Answer200Token,
+    }
+}
+
+/// Issue a PIV slot certificate to a person (#1955)
+pub mod enrol_piv_certificate {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/hardware-tokens/enrol-piv";
+    pub const OPERATION_ID: &str = "enrolPivCertificate";
+
+    /// piv-auth, piv-sign, piv-key-management or piv-card-auth.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub enum BodyProfile {
-        #[serde(rename = "tls-server")]
-        TlsServer,
-        #[serde(rename = "tls-client")]
-        TlsClient,
-        #[serde(rename = "tls-server-client")]
-        TlsServerClient,
-        #[serde(rename = "digital-signature")]
-        DigitalSignature,
-        #[serde(rename = "key-encipherment")]
-        KeyEncipherment,
-        #[serde(rename = "code-signing")]
-        CodeSigning,
-        #[serde(rename = "email")]
-        Email,
-        #[serde(rename = "timestamping")]
-        Timestamping,
-        #[serde(rename = "smartcard-logon")]
-        SmartcardLogon,
-    }
-
-    /// A key algorithm id from GET /admin-api/est `keyAlgorithms`; ec-p256 when
-    /// omitted.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodyKeyAlg {
-        #[serde(rename = "rsa-2048")]
-        Rsa2048,
-        #[serde(rename = "rsa-3072")]
-        Rsa3072,
-        #[serde(rename = "rsa-4096")]
-        Rsa4096,
-        #[serde(rename = "ec-p256")]
-        EcP256,
-        #[serde(rename = "ec-p384")]
-        EcP384,
-        #[serde(rename = "ec-p521")]
-        EcP521,
-        #[serde(rename = "ed25519")]
-        Ed25519,
-        #[serde(rename = "ml-dsa-44")]
-        MlDsa44,
-        #[serde(rename = "ml-dsa-65")]
-        MlDsa65,
-        #[serde(rename = "ml-dsa-87")]
-        MlDsa87,
-        #[serde(rename = "slh-dsa-sha2-128s")]
-        SlhDsaSha2128s,
-        #[serde(rename = "slh-dsa-sha2-128f")]
-        SlhDsaSha2128f,
-        #[serde(rename = "slh-dsa-sha2-192s")]
-        SlhDsaSha2192s,
-        #[serde(rename = "slh-dsa-sha2-192f")]
-        SlhDsaSha2192f,
-        #[serde(rename = "slh-dsa-sha2-256s")]
-        SlhDsaSha2256s,
-        #[serde(rename = "slh-dsa-sha2-256f")]
-        SlhDsaSha2256f,
-        #[serde(rename = "slh-dsa-shake-128s")]
-        SlhDsaShake128s,
-        #[serde(rename = "slh-dsa-shake-128f")]
-        SlhDsaShake128f,
-        #[serde(rename = "slh-dsa-shake-192s")]
-        SlhDsaShake192s,
-        #[serde(rename = "slh-dsa-shake-192f")]
-        SlhDsaShake192f,
-        #[serde(rename = "slh-dsa-shake-256s")]
-        SlhDsaShake256s,
-        #[serde(rename = "slh-dsa-shake-256f")]
-        SlhDsaShake256f,
-        #[serde(rename = "mldsa44-rsa2048-pss-sha256")]
-        Mldsa44Rsa2048PssSha256,
-        #[serde(rename = "mldsa44-rsa2048-pkcs15-sha256")]
-        Mldsa44Rsa2048Pkcs15Sha256,
-        #[serde(rename = "mldsa44-ed25519-sha512")]
-        Mldsa44Ed25519Sha512,
-        #[serde(rename = "mldsa44-ecdsa-p256-sha256")]
-        Mldsa44EcdsaP256Sha256,
-        #[serde(rename = "mldsa65-rsa3072-pss-sha512")]
-        Mldsa65Rsa3072PssSha512,
-        #[serde(rename = "mldsa65-rsa3072-pkcs15-sha512")]
-        Mldsa65Rsa3072Pkcs15Sha512,
-        #[serde(rename = "mldsa65-rsa4096-pss-sha512")]
-        Mldsa65Rsa4096PssSha512,
-        #[serde(rename = "mldsa65-rsa4096-pkcs15-sha512")]
-        Mldsa65Rsa4096Pkcs15Sha512,
-        #[serde(rename = "mldsa65-ecdsa-p256-sha512")]
-        Mldsa65EcdsaP256Sha512,
-        #[serde(rename = "mldsa65-ecdsa-p384-sha512")]
-        Mldsa65EcdsaP384Sha512,
-        #[serde(rename = "mldsa65-ed25519-sha512")]
-        Mldsa65Ed25519Sha512,
-        #[serde(rename = "mldsa87-ecdsa-p384-sha512")]
-        Mldsa87EcdsaP384Sha512,
-        #[serde(rename = "mldsa87-ed448-shake256")]
-        Mldsa87Ed448Shake256,
-        #[serde(rename = "mldsa87-rsa3072-pss-sha512")]
-        Mldsa87Rsa3072PssSha512,
-        #[serde(rename = "mldsa87-rsa4096-pss-sha512")]
-        Mldsa87Rsa4096PssSha512,
-        #[serde(rename = "mldsa87-ecdsa-p521-sha512")]
-        Mldsa87EcdsaP521Sha512,
-        #[serde(rename = "ml-kem-512")]
-        MlKem512,
-        #[serde(rename = "ml-kem-768")]
-        MlKem768,
-        #[serde(rename = "ml-kem-1024")]
-        MlKem1024,
+        #[serde(rename = "piv-auth")]
+        PivAuth,
+        #[serde(rename = "piv-sign")]
+        PivSign,
+        #[serde(rename = "piv-key-management")]
+        PivKeyManagement,
+        #[serde(rename = "piv-card-auth")]
+        PivCardAuth,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
-        /// Whether `identifier` names a person (a username) or an application (its
-        /// identifier).
-        pub kind: BodyKind,
-        /// The username or application identifier.
-        pub identifier: String,
-        /// One of the nine profiles; `est.defaultProfile` when omitted.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub profile: Option<BodyProfile>,
-        /// A key algorithm id from GET /admin-api/est `keyAlgorithms`; ec-p256 when
-        /// omitted.
-        #[serde(rename = "keyAlg", default, skip_serializing_if = "Option::is_none")]
-        pub key_alg: Option<BodyKeyAlg>,
+        /// The person the certificate is for.
+        pub username: String,
+        /// piv-auth, piv-sign, piv-key-management or piv-card-auth.
+        pub profile: BodyProfile,
+        /// The PKCS#10 certificate request, PEM. A PEM `CERTIFICATE REQUEST` block
+        /// (or base64 DER) holding a readable PKCS#10 request, as `ykman piv
+        /// certificates request` writes it.
+        pub csr: String,
+        /// The slot's attestation certificate, PEM (ykman piv keys attest).
+        #[serde(rename = "attestationCertificate", default, skip_serializing_if = "Option::is_none")]
+        pub attestation_certificate: Option<String>,
+        /// The f9 attestation certificate, PEM (ykman piv certificates export f9),
+        /// and any intermediate after it.
+        #[serde(rename = "attestationIssuer", default, skip_serializing_if = "Option::is_none")]
+        pub attestation_issuer: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3598,18 +3492,441 @@ pub mod issue_est_server_key {
         pub cell: Option<String>,
     }
 
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors162;
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        /// The issued certificate's serial, lower-case hex.
+        #[serde(rename = "serialHex")]
+        pub serial_hex: String,
+        pub profile: String,
+        #[serde(rename = "certificatePem")]
+        pub certificate_pem: String,
+        #[serde(rename = "chainPem")]
+        pub chain_pem: Vec<String>,
+        /// Whether a YubiKey PIV attestation of the key verified.
+        pub attested: bool,
+        /// The hardware token the certificate was recorded on, or empty.
+        pub token: String,
+    }
 }
 
-/// What the EST server has done: requests, issuances, refusals
-pub mod get_est_monitor {
+/// A person's escrowed PIV key-management certificates (#1955)
+pub mod get_escrowed_piv_keys {
     pub const METHOD: &str = "GET";
-    pub const PATH: &str = "/admin-api/est/monitor";
-    pub const OPERATION_ID: &str = "getEstMonitor";
+    pub const PATH: &str = "/admin-api/hardware-tokens/escrowed";
+    pub const OPERATION_ID: &str = "getEscrowedPivKeys";
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Query {
+        pub username: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200EscrowedItem {
+        /// The certificate's serial, lower-case hex: what `recoverEscrowedPivKey`
+        /// names.
+        #[serde(rename = "serialHex")]
+        pub serial_hex: String,
+        pub profile: String,
+        pub subject: String,
+        #[serde(rename = "notAfter")]
+        pub not_after: String,
+        #[serde(rename = "issuedAt")]
+        pub issued_at: String,
+        /// Whether the certificate was revoked; its escrowed key is still
+        /// recoverable.
+        pub revoked: bool,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub username: String,
+        pub escrowed: Vec<Answer200EscrowedItem>,
+    }
+}
+
+/// Import a vendor's PSKC seed file (#1955)
+pub mod import_pskc_seed_file {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/hardware-tokens/import-pskc";
+    pub const OPERATION_ID: &str = "importPskcSeedFile";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The seed file's XML text. Well-formed XML with no DOCTYPE or entity
+        /// declarations: an RFC 6030 `KeyContainer` (version 1.0, namespace
+        /// urn:ietf:params:xml:ns:keyprov:pskc) holding from 1 to 2000 `KeyPackage`
+        /// elements.
+        pub pskc: String,
+        /// The pre-shared key (16, 24 or 32 octets), in hexadecimal or base64, for
+        /// a file encrypted under one.
+        #[serde(rename = "preSharedKey", default, skip_serializing_if = "Option::is_none")]
+        pub pre_shared_key: Option<String>,
+        /// The password, for a file protected by one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub password: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ImportedItem {
+        /// `<vendor>/<serial>/<key id>`, what `assignOathToken` and
+        /// `removeOathToken` name.
+        pub key: String,
+        /// `hotp` or `totp`.
+        pub kind: String,
+        pub vendor: String,
+        /// The device serial the seed file's DeviceInfo names: what is printed on
+        /// the token, and what a person claims it by.
+        pub serial: String,
+        pub model: String,
+        /// The key's Id in the seed file.
+        #[serde(rename = "keyId")]
+        pub key_id: String,
+        pub issuer: String,
+        pub digits: i64,
+        /// The HMAC: `SHA1`, `SHA256` or `SHA512`.
+        pub algorithm: String,
+        /// A TOTP token's time step in seconds; 0 for HOTP.
+        pub period: i64,
+        /// `unassigned`, `assigned` or `retired` (its hardware token was reported
+        /// lost).
+        pub status: String,
+        /// Who it is assigned to, by username; empty while unassigned.
+        pub holder: String,
+        #[serde(rename = "importedAt")]
+        pub imported_at: String,
+        #[serde(rename = "importedBy")]
+        pub imported_by: String,
+        /// How the seed file protected it: `none`, `pre-shared` or `pbe`.
+        pub protection: String,
+        #[serde(rename = "assignedAt")]
+        pub assigned_at: String,
+        /// `api`, `console` or `claim` (the person took it on the portal).
+        #[serde(rename = "assignedVia")]
+        pub assigned_via: String,
+        #[serde(rename = "retiredAt")]
+        pub retired_at: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200SkippedItem {
+        /// The key package's place in the file, from 0.
+        pub index: i64,
+        pub serial: String,
+        #[serde(rename = "keyId")]
+        pub key_id: String,
+        /// Why it was not imported, in English.
+        pub why: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        /// `none`, `pre-shared` or `pbe`.
+        pub protection: String,
+        pub imported: Vec<Answer200ImportedItem>,
+        pub skipped: Vec<Answer200SkippedItem>,
+    }
+}
+
+/// Import a YubiKey OTP CSV (#1955)
+pub mod import_yubi_otp_csv {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/hardware-tokens/import-yubiotp";
+    pub const OPERATION_ID: &str = "importYubiOtpCsv";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The CSV text. Columns are serial, modhex public id, hexadecimal private
+        /// id and hexadecimal AES key.
+        pub csv: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ImportedItem {
+        pub serial: String,
+        #[serde(rename = "publicId")]
+        pub public_id: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200SkippedItem {
+        pub serial: String,
+        pub why: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        pub imported: Vec<Answer200ImportedItem>,
+        pub skipped: Vec<Answer200SkippedItem>,
+    }
+}
+
+/// Issue an SSH user certificate to a person (#2071)
+pub mod issue_user_ssh_certificate {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/hardware-tokens/issue-ssh";
+    pub const OPERATION_ID: &str = "issueUserSshCertificate";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(untagged)]
+    pub enum BodyPrincipals {
+        V1(Vec<String>),
+        String(String),
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The person the certificate is issued to.
+        pub username: String,
+        /// One OpenSSH public key line; certificate keys and authorized-key options
+        /// are not accepted. Exactly one line of an OpenSSH public key of a
+        /// supported type (`<type> <base64> [comment]`, the first word matching the
+        /// key's own type); an OpenSSH certificate, or a key with authorized-keys
+        /// options, is refused.
+        #[serde(rename = "publicKey")]
+        pub public_key: String,
+        /// The principals: a list, or the console's text separated by commas. Each
+        /// must be the person's uid or a group of theirs that
+        /// pki.sshGroupPrincipals names; none is their uid.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub principals: Option<BodyPrincipals>,
+        /// Certificate lifetime in seconds, or the console's text of one; empty or
+        /// absent is pki.sshSoftwareLifetimeSeconds. At most that for an ordinary
+        /// key, and pki.sshHardwareLifetimeSeconds with verified hardware evidence.
+        #[serde(rename = "lifetimeS", default, skip_serializing_if = "Option::is_none")]
+        pub lifetime_s: Option<sts_model_base::unions::IntegerOrString>,
+        /// Base64 of the OpenSSH security-key attestation file (`ssh-keygen -O
+        /// write-attestation=`), for an `sk-*` key.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub attestation: Option<String>,
+        /// Base64 of the challenge ssh-keygen was given (`-O challenge=`), which
+        /// the attestation signed; required with `attestation`.
+        #[serde(rename = "attestationChallenge", default, skip_serializing_if = "Option::is_none")]
+        pub attestation_challenge: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        /// Who it was issued to.
+        pub username: String,
+        /// The OpenSSH user certificate, in authorized-key format.
+        pub certificate: String,
+        /// The serial, lower-case hex: what `revokeUserSshCertificate` names.
+        #[serde(rename = "serialHex")]
+        pub serial_hex: String,
+        /// Seconds since the epoch.
+        #[serde(rename = "validAfter")]
+        pub valid_after: i64,
+        /// Seconds since the epoch.
+        #[serde(rename = "validBefore")]
+        pub valid_before: i64,
+        /// Whether verified hardware evidence covered the key.
+        #[serde(rename = "hardwareBound")]
+        pub hardware_bound: bool,
+        /// The ML-DSA certificate issued beside the classical one, where
+        /// pki.sshUserCaPqcAlongsideClassical is on.
+        #[serde(rename = "pqcCertificate", default, skip_serializing_if = "Option::is_none")]
+        pub pqc_certificate: Option<String>,
+        #[serde(rename = "pqcSerialHex", default, skip_serializing_if = "Option::is_none")]
+        pub pqc_serial_hex: Option<String>,
+    }
+}
+
+/// Report a hardware token lost (#1955)
+pub mod report_hardware_token_lost {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/hardware-tokens/lost";
+    pub const OPERATION_ID: &str = "reportHardwareTokenLost";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The token: its `<vendor>/<serial>`, or the `key` the PSKC import
+        /// answered for an OATH token on it (`<vendor>/<serial>/<key id>`).
+        pub key: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200TokenCredentialsItem {
+        /// `fido`, `x509`, or since #1955 P4 `hotp` or `totp` (an imported OATH
+        /// token), and since P5 `yubico-otp` (later `ssh`, `openpgp`).
+        pub kind: String,
+        /// The credential id, the certificate's serial in lower-case hex, or an
+        /// imported OATH token's inventory key.
+        #[serde(rename = "ref")]
+        pub ref_: String,
+        pub label: String,
+        /// Who registered it, by username.
+        pub holder: String,
+        #[serde(rename = "addedAt")]
+        pub added_at: String,
+        /// The evidence source it was recorded from.
+        pub source: String,
+        /// Whether the evidence says its key is on a smart card.
+        #[serde(rename = "smartCard")]
+        pub smart_card: bool,
+        /// Whether the lost-key act retired it.
+        pub retired: bool,
+        /// The signature algorithm recorded for it, when the door that wrote it
+        /// named one (an ML-DSA passkey's COSE algorithm). Absent where the
+        /// credential has none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub algorithm: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Token {
+        /// `<vendor>/<serial>`, what `reportHardwareTokenLost` names.
+        pub key: String,
+        pub vendor: String,
+        pub serial: String,
+        pub model: String,
+        pub firmware: String,
+        #[serde(rename = "formFactor")]
+        pub form_factor: String,
+        /// Who holds it, by username; empty for an entry since deleted.
+        pub holder: String,
+        pub attested: bool,
+        /// Where its serial came from: `fido-enterprise-attestation`,
+        /// `piv-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`,
+        /// `ssh-security-key-attestation`.
+        #[serde(rename = "evidenceSources")]
+        pub evidence_sources: Vec<String>,
+        /// `active` or `lost`.
+        pub status: String,
+        #[serde(rename = "lostAt")]
+        pub lost_at: String,
+        #[serde(rename = "lostBy")]
+        pub lost_by: String,
+        #[serde(rename = "registeredAt")]
+        pub registered_at: String,
+        #[serde(rename = "updatedAt")]
+        pub updated_at: String,
+        pub credentials: Vec<Answer200TokenCredentialsItem>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200RetiredItem {
+        pub kind: String,
+        #[serde(rename = "ref")]
+        pub ref_: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub ok: Option<bool>,
+        /// Why it was not retired, in English; empty where it was.
+        pub why: String,
+        #[serde(rename = "sessionsEnded", default, skip_serializing_if = "Option::is_none")]
+        pub sessions_ended: Option<i64>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200NotRetiredItem {
+        pub kind: String,
+        #[serde(rename = "ref")]
+        pub ref_: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub ok: Option<bool>,
+        /// Why it was not retired, in English; empty where it was.
+        pub why: String,
+        #[serde(rename = "sessionsEnded", default, skip_serializing_if = "Option::is_none")]
+        pub sessions_ended: Option<i64>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        pub token: Answer200Token,
+        pub retired: Vec<Answer200RetiredItem>,
+        #[serde(rename = "notRetired")]
+        pub not_retired: Vec<Answer200NotRetiredItem>,
+    }
+}
+
+/// The realm's imported OATH tokens (#1955)
+pub mod get_oath_tokens {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/admin-api/hardware-tokens/oath";
+    pub const OPERATION_ID: &str = "getOathTokens";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum QueryStatus {
+        #[serde(rename = "")]
+        Empty,
+        #[serde(rename = "unassigned")]
+        Unassigned,
+        #[serde(rename = "assigned")]
+        Assigned,
+        #[serde(rename = "retired")]
+        Retired,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub q: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub status: Option<QueryStatus>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub page: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3620,185 +3937,91 @@ pub mod get_est_monitor {
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
-    pub struct Answer200Totals {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub requests: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub issued: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub refused: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub revoked: Option<i64>,
+    pub struct Answer200TokensItem {
+        /// `<vendor>/<serial>/<key id>`, what `assignOathToken` and
+        /// `removeOathToken` name.
+        pub key: String,
+        /// `hotp` or `totp`.
+        pub kind: String,
+        pub vendor: String,
+        /// The device serial the seed file's DeviceInfo names: what is printed on
+        /// the token, and what a person claims it by.
+        pub serial: String,
+        pub model: String,
+        /// The key's Id in the seed file.
+        #[serde(rename = "keyId")]
+        pub key_id: String,
+        pub issuer: String,
+        pub digits: i64,
+        /// The HMAC: `SHA1`, `SHA256` or `SHA512`.
+        pub algorithm: String,
+        /// A TOTP token's time step in seconds; 0 for HOTP.
+        pub period: i64,
+        /// `unassigned`, `assigned` or `retired` (its hardware token was reported
+        /// lost).
+        pub status: String,
+        /// Who it is assigned to, by username; empty while unassigned.
+        pub holder: String,
+        #[serde(rename = "importedAt")]
+        pub imported_at: String,
+        #[serde(rename = "importedBy")]
+        pub imported_by: String,
+        /// How the seed file protected it: `none`, `pre-shared` or `pbe`.
+        pub protection: String,
+        #[serde(rename = "assignedAt")]
+        pub assigned_at: String,
+        /// `api`, `console` or `claim` (the person took it on the portal).
+        #[serde(rename = "assignedVia")]
+        pub assigned_via: String,
+        #[serde(rename = "retiredAt")]
+        pub retired_at: String,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
-    pub struct Answer200Certificates {
+    pub struct Answer200Paging {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub held: Option<i64>,
+        pub page: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub valid: Option<i64>,
+        pub pages: Option<i64>,
+        #[serde(rename = "perPage", default, skip_serializing_if = "Option::is_none")]
+        pub per_page: Option<i64>,
+        #[serde(rename = "firstRow", default, skip_serializing_if = "Option::is_none")]
+        pub first_row: Option<i64>,
+        #[serde(rename = "lastRow", default, skip_serializing_if = "Option::is_none")]
+        pub last_row: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub revoked: Option<i64>,
+        pub total: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub expired: Option<i64>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200OperationsItem {
+        pub param: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub name: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub count: Option<f64>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200ProfilesItem {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub name: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub count: Option<f64>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200PrincipalsItem {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub name: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub count: Option<f64>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200ErrorCodesItem {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub name: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub count: Option<f64>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200StatusesItem {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub name: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub count: Option<f64>,
+        pub noun: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200 {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub page: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub title: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub since: Option<Option<sts_model_base::unions::NumberOrString>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub processes: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub totals: Option<Answer200Totals>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub certificates: Option<Answer200Certificates>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub operations: Option<Vec<Answer200OperationsItem>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub profiles: Option<Vec<Answer200ProfilesItem>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub principals: Option<Vec<Answer200PrincipalsItem>>,
-        #[serde(rename = "errorCodes", default, skip_serializing_if = "Option::is_none")]
-        pub error_codes: Option<Vec<Answer200ErrorCodesItem>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub statuses: Option<Vec<Answer200StatusesItem>>,
-        #[serde(rename = "lastAt", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub last_at: Option<Option<sts_model_base::unions::NumberOrString>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub paging: Option<sts_model_management_components_4::WithPagePagesPerPage>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub recent: Option<sts_model_management_components_4::WithOkMessageErrors157>,
+        pub tokens: Vec<Answer200TokensItem>,
+        pub paging: Answer200Paging,
+        pub capped: bool,
+        pub q: String,
+        pub status: String,
     }
 }
 
-/// Remove a certificate host name from an entry
-pub mod remove_est_host_name {
+/// Recover a person's escrowed PIV key-management key (#1955)
+pub mod recover_escrowed_piv_key {
     pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/est/remove-host-name";
-    pub const OPERATION_ID: &str = "removeEstHostName";
-
-    /// Whether `identifier` names a person (a username) or an application (its
-    /// identifier).
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodyKind {
-        #[serde(rename = "person")]
-        Person,
-        #[serde(rename = "application")]
-        Application,
-    }
+    pub const PATH: &str = "/admin-api/hardware-tokens/recover-key";
+    pub const OPERATION_ID: &str = "recoverEscrowedPivKey";
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
-        /// Whether `identifier` names a person (a username) or an application (its
-        /// identifier).
-        pub kind: BodyKind,
-        /// The username or application identifier.
-        pub identifier: String,
-        /// The name to remove.
-        #[serde(rename = "hostName")]
-        pub host_name: String,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors164;
-}
-
-/// Revoke a certificate enrolled over EST
-pub mod revoke_est_certificate {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/est/revoke-certificate";
-    pub const OPERATION_ID: &str = "revokeEstCertificate";
-
-    /// The RFC 5280 section 5.3.1 reason; unspecified when omitted.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodyReason {
-        #[serde(rename = "unspecified")]
-        Unspecified,
-        #[serde(rename = "keyCompromise")]
-        KeyCompromise,
-        #[serde(rename = "cACompromise")]
-        CACompromise,
-        #[serde(rename = "affiliationChanged")]
-        AffiliationChanged,
-        #[serde(rename = "superseded")]
-        Superseded,
-        #[serde(rename = "cessationOfOperation")]
-        CessationOfOperation,
-        #[serde(rename = "certificateHold")]
-        CertificateHold,
-        #[serde(rename = "privilegeWithdrawn")]
-        PrivilegeWithdrawn,
-        #[serde(rename = "aACompromise")]
-        AACompromise,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        /// The serial, from GET /admin-api/est.
+        /// The person whose key it is.
+        pub username: String,
+        /// The escrowed certificate's serial, hex.
         pub serial: String,
-        /// The RFC 5280 section 5.3.1 reason; unspecified when omitted.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub reason: Option<BodyReason>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3808,7 +4031,1763 @@ pub mod revoke_est_certificate {
         pub cell: Option<String>,
     }
 
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors163;
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        #[serde(rename = "serialHex")]
+        pub serial_hex: String,
+        /// The escrowed private key, PEM.
+        #[serde(rename = "privateKeyPem")]
+        pub private_key_pem: String,
+        #[serde(rename = "certificatePem")]
+        pub certificate_pem: String,
+        #[serde(rename = "chainPem")]
+        pub chain_pem: Vec<String>,
+    }
+}
+
+/// Remove an unassigned OATH token from the inventory (#1955)
+pub mod remove_oath_token {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/hardware-tokens/remove-oath";
+    pub const OPERATION_ID: &str = "removeOathToken";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The token, `<vendor>/<serial>/<key id>`.
+        pub key: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        pub key: String,
+    }
+}
+
+/// Remove an unassigned YubiKey OTP from the inventory (#1955)
+pub mod remove_yubi_otp {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/hardware-tokens/remove-yubiotp";
+    pub const OPERATION_ID: &str = "removeYubiOtp";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The token's serial.
+        pub serial: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        pub serial: String,
+    }
+}
+
+/// Revoke a person's SSH user certificate
+pub mod revoke_user_ssh_certificate {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/hardware-tokens/revoke-ssh";
+    pub const OPERATION_ID: &str = "revokeUserSshCertificate";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The person whose certificate it is.
+        pub username: String,
+        /// The certificate's serial, hex.
+        pub serial: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        #[serde(rename = "serialHex")]
+        pub serial_hex: String,
+    }
+}
+
+/// A person's SSH user certificates
+pub mod get_user_ssh_certificates {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/admin-api/hardware-tokens/ssh-certificates";
+    pub const OPERATION_ID: &str = "getUserSshCertificates";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        pub username: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200CertificatesItem {
+        /// The serial, lower-case hex: what `revokeUserSshCertificate` names.
+        #[serde(rename = "serialHex")]
+        pub serial_hex: String,
+        /// The certified key's OpenSSH type.
+        #[serde(rename = "keyType")]
+        pub key_type: String,
+        /// The certified key's SHA256 fingerprint.
+        #[serde(rename = "keyFingerprint")]
+        pub key_fingerprint: String,
+        pub principals: Vec<String>,
+        #[serde(rename = "issuedAt")]
+        pub issued_at: String,
+        #[serde(rename = "notAfter")]
+        pub not_after: String,
+        /// Whether verified hardware evidence covered the key.
+        #[serde(rename = "hardwareBound")]
+        pub hardware_bound: bool,
+        /// `classical`, or `ssh-mldsa-65` for a certificate the ML-DSA authority
+        /// signed.
+        pub authority: String,
+        pub revoked: bool,
+        /// When it was revoked; empty for one that was not.
+        #[serde(rename = "revokedAt")]
+        pub revoked_at: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub username: String,
+        pub certificates: Vec<Answer200CertificatesItem>,
+    }
+}
+
+/// Create a YK-VAL client (#1955)
+pub mod add_ykval_client {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/hardware-tokens/ykval-client-add";
+    pub const OPERATION_ID: &str = "addYkvalClient";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The client id, 1 to 16 digits.
+        pub id: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        pub id: String,
+        /// The HMAC-SHA1 key, base64, shown once.
+        pub key: String,
+    }
+}
+
+/// Remove a YK-VAL client (#1955)
+pub mod remove_ykval_client {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/hardware-tokens/ykval-client-remove";
+    pub const OPERATION_ID: &str = "removeYkvalClient";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The client id.
+        pub id: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        pub id: String,
+    }
+}
+
+/// The realm's imported YubiKey OTPs (#2071)
+pub mod get_yubi_otp_tokens {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/admin-api/hardware-tokens/yubiotp";
+    pub const OPERATION_ID: &str = "getYubiOtpTokens";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum QueryStatus {
+        #[serde(rename = "")]
+        Empty,
+        #[serde(rename = "unassigned")]
+        Unassigned,
+        #[serde(rename = "assigned")]
+        Assigned,
+        #[serde(rename = "retired")]
+        Retired,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub q: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub status: Option<QueryStatus>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub page: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub per: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200TokensItem {
+        /// The serial printed on the YubiKey: what `assignYubiOtp` and
+        /// `removeYubiOtp` name.
+        pub serial: String,
+        /// The modhex public identity the key types first.
+        #[serde(rename = "publicId")]
+        pub public_id: String,
+        /// `unassigned`, `assigned` or `retired` (its hardware token was reported
+        /// lost, or its holder gave it up).
+        pub status: String,
+        /// Who it is assigned to, by username; empty while unassigned.
+        pub holder: String,
+        #[serde(rename = "importedAt")]
+        pub imported_at: String,
+        #[serde(rename = "assignedAt")]
+        pub assigned_at: String,
+        #[serde(rename = "retiredAt")]
+        pub retired_at: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Paging {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub page: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub pages: Option<i64>,
+        #[serde(rename = "perPage", default, skip_serializing_if = "Option::is_none")]
+        pub per_page: Option<i64>,
+        #[serde(rename = "firstRow", default, skip_serializing_if = "Option::is_none")]
+        pub first_row: Option<i64>,
+        #[serde(rename = "lastRow", default, skip_serializing_if = "Option::is_none")]
+        pub last_row: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub total: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub param: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub noun: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub tokens: Vec<Answer200TokensItem>,
+        pub paging: Answer200Paging,
+        pub capped: bool,
+        pub q: String,
+        pub status: String,
+    }
+}
+
+/// One person's OpenPGP key and mail encryption (#1955)
+pub mod get_open_pgp_keys {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/admin-api/openpgp";
+    pub const OPERATION_ID: &str = "getOpenPgpKeys";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub user: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    /// The person's registered OpenPGP public key (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200PersonKey {
+        /// The fingerprint, lower-case hex: 40 characters for a v4 key, 64 for a v6
+        /// one.
+        pub fingerprint: String,
+        /// The key version, 4 or 6.
+        pub version: i64,
+        /// The primary key's algorithm, as openpgp.js names it (`ed25519`,
+        /// `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`).
+        pub algorithm: String,
+        /// The encryption key's algorithm; empty for a key with none valid when
+        /// registered.
+        pub encryption: String,
+        /// The user ids that carried the entry's address when it was registered.
+        #[serde(rename = "userIds")]
+        pub user_ids: Vec<String>,
+        /// When the key was made, ISO 8601.
+        pub created: String,
+        /// When it expires, ISO 8601; empty for never.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+        /// When it was registered, ISO 8601.
+        #[serde(rename = "registeredAt")]
+        pub registered_at: String,
+        /// Where: `portal` or `api`.
+        #[serde(rename = "registeredVia")]
+        pub registered_via: String,
+        /// The public key, ASCII-armored.
+        pub armored: String,
+        /// Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0
+        /// 11.3.5): true when this service writes a version 2 SEIPD packet to it
+        /// (RFC 9580), which a key that advertises SEIPD version 2 in its
+        /// self-signature's Features, and every post-quantum (RFC 9980) key, gets;
+        /// false for a key that does not advertise it, which gets a version 1 SEIPD
+        /// (CFB with a modification detection code). A newer OpenPGP key can enable
+        /// it.
+        pub aead: bool,
+    }
+
+    /// The person's outstanding registration challenge (#1955): the text to sign
+    /// with `gpg --clearsign`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200PersonChallenge {
+        pub text: String,
+        /// When it lapses, ISO 8601.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+
+    /// The person's Web Key Directory publication (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200PersonWkd {
+        /// Whether the realm answers the Web Key Directory (`openpgp.wkd`).
+        pub enabled: bool,
+        /// Whether the person chose to publish their key.
+        #[serde(rename = "optedIn")]
+        pub opted_in: bool,
+        /// Whether it is answered now: a key, the choice, the realm's switch and a
+        /// domain the realm serves.
+        pub published: bool,
+        /// Whether the domain of the person's address is one the realm's directory
+        /// serves.
+        #[serde(rename = "domainServed")]
+        pub domain_served: bool,
+        /// The hashed local part of the person's address, z-base-32.
+        pub hash: String,
+        /// The advanced method's URL for the address; empty without one.
+        pub url: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200PersonMailEncryptionSmimeCertificate {
+        pub subject: String,
+        pub serial: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub pem: Option<String>,
+    }
+
+    /// How mail to the person is encrypted (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200PersonMailEncryption {
+        /// `none`, `openpgp` or `smime`.
+        pub choice: String,
+        /// Whether the registered OpenPGP key has an encryption key valid now.
+        #[serde(rename = "openpgpUsable")]
+        pub openpgp_usable: bool,
+        /// Whether the person's userSMIMECertificate holds a certificate that can
+        /// receive now.
+        #[serde(rename = "smimeUsable")]
+        pub smime_usable: bool,
+        /// That certificate's subject and serial, or null. `pem` is the certificate
+        /// the portal's download saves.
+        #[serde(rename = "smimeCertificate")]
+        pub smime_certificate: Option<Answer200PersonMailEncryptionSmimeCertificate>,
+        /// Why no S/MIME certificate on the entry can receive, in English; empty
+        /// otherwise.
+        #[serde(rename = "smimeProblem")]
+        pub smime_problem: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Person {
+        pub username: String,
+        /// The address on the person's entry.
+        pub mail: String,
+        pub key: Option<Answer200PersonKey>,
+        pub challenge: Option<Answer200PersonChallenge>,
+        /// The person's Web Key Directory publication (#1955).
+        pub wkd: Answer200PersonWkd,
+        /// How mail to the person is encrypted (#1955).
+        #[serde(rename = "mailEncryption")]
+        pub mail_encryption: Answer200PersonMailEncryption,
+    }
+
+    /// The realm's Web Key Directory: its switch and the domains it serves.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Wkd {
+        pub enabled: bool,
+        pub domains: Vec<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        /// The person asked about; empty for none.
+        pub user: String,
+        /// Whether `user` names a person of this realm.
+        pub found: bool,
+        pub person: Option<Answer200Person>,
+        /// The realm's Web Key Directory: its switch and the domains it serves.
+        pub wkd: Answer200Wkd,
+    }
+}
+
+/// Issue a person an OpenPGP registration challenge (#1955)
+pub mod issue_open_pgp_challenge {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/openpgp/challenge";
+    pub const OPERATION_ID: &str = "issueOpenPgpChallenge";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The person, by username.
+        pub user: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    /// The person's outstanding registration challenge (#1955): the text to sign
+    /// with `gpg --clearsign`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Challenge {
+        pub text: String,
+        /// When it lapses, ISO 8601.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+
+    /// The person's registered OpenPGP public key (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKey {
+        /// The fingerprint, lower-case hex: 40 characters for a v4 key, 64 for a v6
+        /// one.
+        pub fingerprint: String,
+        /// The key version, 4 or 6.
+        pub version: i64,
+        /// The primary key's algorithm, as openpgp.js names it (`ed25519`,
+        /// `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`).
+        pub algorithm: String,
+        /// The encryption key's algorithm; empty for a key with none valid when
+        /// registered.
+        pub encryption: String,
+        /// The user ids that carried the entry's address when it was registered.
+        #[serde(rename = "userIds")]
+        pub user_ids: Vec<String>,
+        /// When the key was made, ISO 8601.
+        pub created: String,
+        /// When it expires, ISO 8601; empty for never.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+        /// When it was registered, ISO 8601.
+        #[serde(rename = "registeredAt")]
+        pub registered_at: String,
+        /// Where: `portal` or `api`.
+        #[serde(rename = "registeredVia")]
+        pub registered_via: String,
+        /// The public key, ASCII-armored.
+        pub armored: String,
+        /// Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0
+        /// 11.3.5): true when this service writes a version 2 SEIPD packet to it
+        /// (RFC 9580), which a key that advertises SEIPD version 2 in its
+        /// self-signature's Features, and every post-quantum (RFC 9980) key, gets;
+        /// false for a key that does not advertise it, which gets a version 1 SEIPD
+        /// (CFB with a modification detection code). A newer OpenPGP key can enable
+        /// it.
+        pub aead: bool,
+    }
+
+    /// The person's outstanding registration challenge (#1955): the text to sign
+    /// with `gpg --clearsign`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonChallenge {
+        pub text: String,
+        /// When it lapses, ISO 8601.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+
+    /// The person's Web Key Directory publication (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonWkd {
+        /// Whether the realm answers the Web Key Directory (`openpgp.wkd`).
+        pub enabled: bool,
+        /// Whether the person chose to publish their key.
+        #[serde(rename = "optedIn")]
+        pub opted_in: bool,
+        /// Whether it is answered now: a key, the choice, the realm's switch and a
+        /// domain the realm serves.
+        pub published: bool,
+        /// Whether the domain of the person's address is one the realm's directory
+        /// serves.
+        #[serde(rename = "domainServed")]
+        pub domain_served: bool,
+        /// The hashed local part of the person's address, z-base-32.
+        pub hash: String,
+        /// The advanced method's URL for the address; empty without one.
+        pub url: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonMailEncryptionSmimeCertificate {
+        pub subject: String,
+        pub serial: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub pem: Option<String>,
+    }
+
+    /// How mail to the person is encrypted (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonMailEncryption {
+        /// `none`, `openpgp` or `smime`.
+        pub choice: String,
+        /// Whether the registered OpenPGP key has an encryption key valid now.
+        #[serde(rename = "openpgpUsable")]
+        pub openpgp_usable: bool,
+        /// Whether the person's userSMIMECertificate holds a certificate that can
+        /// receive now.
+        #[serde(rename = "smimeUsable")]
+        pub smime_usable: bool,
+        /// That certificate's subject and serial, or null. `pem` is the certificate
+        /// the portal's download saves.
+        #[serde(rename = "smimeCertificate")]
+        pub smime_certificate: Option<Answer200ViewPersonMailEncryptionSmimeCertificate>,
+        /// Why no S/MIME certificate on the entry can receive, in English; empty
+        /// otherwise.
+        #[serde(rename = "smimeProblem")]
+        pub smime_problem: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPerson {
+        pub username: String,
+        /// The address on the person's entry.
+        pub mail: String,
+        pub key: Option<Answer200ViewPersonKey>,
+        pub challenge: Option<Answer200ViewPersonChallenge>,
+        /// The person's Web Key Directory publication (#1955).
+        pub wkd: Answer200ViewPersonWkd,
+        /// How mail to the person is encrypted (#1955).
+        #[serde(rename = "mailEncryption")]
+        pub mail_encryption: Answer200ViewPersonMailEncryption,
+    }
+
+    /// The realm's Web Key Directory: its switch and the domains it serves.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewWkd {
+        pub enabled: bool,
+        pub domains: Vec<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200View {
+        /// The person asked about; empty for none.
+        pub user: String,
+        /// Whether `user` names a person of this realm.
+        pub found: bool,
+        pub person: Option<Answer200ViewPerson>,
+        /// The realm's Web Key Directory: its switch and the domains it serves.
+        pub wkd: Answer200ViewWkd,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        /// `challenge`: the text the person signs, and when it lapses; null for
+        /// every other act.
+        pub challenge: Option<Answer200Challenge>,
+        pub view: Answer200View,
+    }
+}
+
+/// Set how mail to a person is encrypted (#1955)
+pub mod set_mail_encryption {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/openpgp/mail-encryption";
+    pub const OPERATION_ID: &str = "setMailEncryption";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The person, by username.
+        pub user: String,
+        /// `none`, `openpgp` or `smime`.
+        pub choice: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    /// The person's outstanding registration challenge (#1955): the text to sign
+    /// with `gpg --clearsign`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Challenge {
+        pub text: String,
+        /// When it lapses, ISO 8601.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+
+    /// The person's registered OpenPGP public key (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKey {
+        /// The fingerprint, lower-case hex: 40 characters for a v4 key, 64 for a v6
+        /// one.
+        pub fingerprint: String,
+        /// The key version, 4 or 6.
+        pub version: i64,
+        /// The primary key's algorithm, as openpgp.js names it (`ed25519`,
+        /// `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`).
+        pub algorithm: String,
+        /// The encryption key's algorithm; empty for a key with none valid when
+        /// registered.
+        pub encryption: String,
+        /// The user ids that carried the entry's address when it was registered.
+        #[serde(rename = "userIds")]
+        pub user_ids: Vec<String>,
+        /// When the key was made, ISO 8601.
+        pub created: String,
+        /// When it expires, ISO 8601; empty for never.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+        /// When it was registered, ISO 8601.
+        #[serde(rename = "registeredAt")]
+        pub registered_at: String,
+        /// Where: `portal` or `api`.
+        #[serde(rename = "registeredVia")]
+        pub registered_via: String,
+        /// The public key, ASCII-armored.
+        pub armored: String,
+        /// Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0
+        /// 11.3.5): true when this service writes a version 2 SEIPD packet to it
+        /// (RFC 9580), which a key that advertises SEIPD version 2 in its
+        /// self-signature's Features, and every post-quantum (RFC 9980) key, gets;
+        /// false for a key that does not advertise it, which gets a version 1 SEIPD
+        /// (CFB with a modification detection code). A newer OpenPGP key can enable
+        /// it.
+        pub aead: bool,
+    }
+
+    /// The person's outstanding registration challenge (#1955): the text to sign
+    /// with `gpg --clearsign`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonChallenge {
+        pub text: String,
+        /// When it lapses, ISO 8601.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+
+    /// The person's Web Key Directory publication (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonWkd {
+        /// Whether the realm answers the Web Key Directory (`openpgp.wkd`).
+        pub enabled: bool,
+        /// Whether the person chose to publish their key.
+        #[serde(rename = "optedIn")]
+        pub opted_in: bool,
+        /// Whether it is answered now: a key, the choice, the realm's switch and a
+        /// domain the realm serves.
+        pub published: bool,
+        /// Whether the domain of the person's address is one the realm's directory
+        /// serves.
+        #[serde(rename = "domainServed")]
+        pub domain_served: bool,
+        /// The hashed local part of the person's address, z-base-32.
+        pub hash: String,
+        /// The advanced method's URL for the address; empty without one.
+        pub url: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonMailEncryptionSmimeCertificate {
+        pub subject: String,
+        pub serial: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub pem: Option<String>,
+    }
+
+    /// How mail to the person is encrypted (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonMailEncryption {
+        /// `none`, `openpgp` or `smime`.
+        pub choice: String,
+        /// Whether the registered OpenPGP key has an encryption key valid now.
+        #[serde(rename = "openpgpUsable")]
+        pub openpgp_usable: bool,
+        /// Whether the person's userSMIMECertificate holds a certificate that can
+        /// receive now.
+        #[serde(rename = "smimeUsable")]
+        pub smime_usable: bool,
+        /// That certificate's subject and serial, or null. `pem` is the certificate
+        /// the portal's download saves.
+        #[serde(rename = "smimeCertificate")]
+        pub smime_certificate: Option<Answer200ViewPersonMailEncryptionSmimeCertificate>,
+        /// Why no S/MIME certificate on the entry can receive, in English; empty
+        /// otherwise.
+        #[serde(rename = "smimeProblem")]
+        pub smime_problem: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPerson {
+        pub username: String,
+        /// The address on the person's entry.
+        pub mail: String,
+        pub key: Option<Answer200ViewPersonKey>,
+        pub challenge: Option<Answer200ViewPersonChallenge>,
+        /// The person's Web Key Directory publication (#1955).
+        pub wkd: Answer200ViewPersonWkd,
+        /// How mail to the person is encrypted (#1955).
+        #[serde(rename = "mailEncryption")]
+        pub mail_encryption: Answer200ViewPersonMailEncryption,
+    }
+
+    /// The realm's Web Key Directory: its switch and the domains it serves.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewWkd {
+        pub enabled: bool,
+        pub domains: Vec<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200View {
+        /// The person asked about; empty for none.
+        pub user: String,
+        /// Whether `user` names a person of this realm.
+        pub found: bool,
+        pub person: Option<Answer200ViewPerson>,
+        /// The realm's Web Key Directory: its switch and the domains it serves.
+        pub wkd: Answer200ViewWkd,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        /// `challenge`: the text the person signs, and when it lapses; null for
+        /// every other act.
+        pub challenge: Option<Answer200Challenge>,
+        pub view: Answer200View,
+    }
+}
+
+/// Publish a person's OpenPGP key in the Web Key Directory (#1955)
+pub mod publish_open_pgp_key {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/openpgp/publish";
+    pub const OPERATION_ID: &str = "publishOpenPgpKey";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The person, by username.
+        pub user: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    /// The person's outstanding registration challenge (#1955): the text to sign
+    /// with `gpg --clearsign`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Challenge {
+        pub text: String,
+        /// When it lapses, ISO 8601.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+
+    /// The person's registered OpenPGP public key (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKey {
+        /// The fingerprint, lower-case hex: 40 characters for a v4 key, 64 for a v6
+        /// one.
+        pub fingerprint: String,
+        /// The key version, 4 or 6.
+        pub version: i64,
+        /// The primary key's algorithm, as openpgp.js names it (`ed25519`,
+        /// `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`).
+        pub algorithm: String,
+        /// The encryption key's algorithm; empty for a key with none valid when
+        /// registered.
+        pub encryption: String,
+        /// The user ids that carried the entry's address when it was registered.
+        #[serde(rename = "userIds")]
+        pub user_ids: Vec<String>,
+        /// When the key was made, ISO 8601.
+        pub created: String,
+        /// When it expires, ISO 8601; empty for never.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+        /// When it was registered, ISO 8601.
+        #[serde(rename = "registeredAt")]
+        pub registered_at: String,
+        /// Where: `portal` or `api`.
+        #[serde(rename = "registeredVia")]
+        pub registered_via: String,
+        /// The public key, ASCII-armored.
+        pub armored: String,
+        /// Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0
+        /// 11.3.5): true when this service writes a version 2 SEIPD packet to it
+        /// (RFC 9580), which a key that advertises SEIPD version 2 in its
+        /// self-signature's Features, and every post-quantum (RFC 9980) key, gets;
+        /// false for a key that does not advertise it, which gets a version 1 SEIPD
+        /// (CFB with a modification detection code). A newer OpenPGP key can enable
+        /// it.
+        pub aead: bool,
+    }
+
+    /// The person's outstanding registration challenge (#1955): the text to sign
+    /// with `gpg --clearsign`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonChallenge {
+        pub text: String,
+        /// When it lapses, ISO 8601.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+
+    /// The person's Web Key Directory publication (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonWkd {
+        /// Whether the realm answers the Web Key Directory (`openpgp.wkd`).
+        pub enabled: bool,
+        /// Whether the person chose to publish their key.
+        #[serde(rename = "optedIn")]
+        pub opted_in: bool,
+        /// Whether it is answered now: a key, the choice, the realm's switch and a
+        /// domain the realm serves.
+        pub published: bool,
+        /// Whether the domain of the person's address is one the realm's directory
+        /// serves.
+        #[serde(rename = "domainServed")]
+        pub domain_served: bool,
+        /// The hashed local part of the person's address, z-base-32.
+        pub hash: String,
+        /// The advanced method's URL for the address; empty without one.
+        pub url: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonMailEncryptionSmimeCertificate {
+        pub subject: String,
+        pub serial: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub pem: Option<String>,
+    }
+
+    /// How mail to the person is encrypted (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonMailEncryption {
+        /// `none`, `openpgp` or `smime`.
+        pub choice: String,
+        /// Whether the registered OpenPGP key has an encryption key valid now.
+        #[serde(rename = "openpgpUsable")]
+        pub openpgp_usable: bool,
+        /// Whether the person's userSMIMECertificate holds a certificate that can
+        /// receive now.
+        #[serde(rename = "smimeUsable")]
+        pub smime_usable: bool,
+        /// That certificate's subject and serial, or null. `pem` is the certificate
+        /// the portal's download saves.
+        #[serde(rename = "smimeCertificate")]
+        pub smime_certificate: Option<Answer200ViewPersonMailEncryptionSmimeCertificate>,
+        /// Why no S/MIME certificate on the entry can receive, in English; empty
+        /// otherwise.
+        #[serde(rename = "smimeProblem")]
+        pub smime_problem: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPerson {
+        pub username: String,
+        /// The address on the person's entry.
+        pub mail: String,
+        pub key: Option<Answer200ViewPersonKey>,
+        pub challenge: Option<Answer200ViewPersonChallenge>,
+        /// The person's Web Key Directory publication (#1955).
+        pub wkd: Answer200ViewPersonWkd,
+        /// How mail to the person is encrypted (#1955).
+        #[serde(rename = "mailEncryption")]
+        pub mail_encryption: Answer200ViewPersonMailEncryption,
+    }
+
+    /// The realm's Web Key Directory: its switch and the domains it serves.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewWkd {
+        pub enabled: bool,
+        pub domains: Vec<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200View {
+        /// The person asked about; empty for none.
+        pub user: String,
+        /// Whether `user` names a person of this realm.
+        pub found: bool,
+        pub person: Option<Answer200ViewPerson>,
+        /// The realm's Web Key Directory: its switch and the domains it serves.
+        pub wkd: Answer200ViewWkd,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        /// `challenge`: the text the person signs, and when it lapses; null for
+        /// every other act.
+        pub challenge: Option<Answer200Challenge>,
+        pub view: Answer200View,
+    }
+}
+
+/// Register a person's OpenPGP key on their proof (#1955)
+pub mod register_open_pgp_key {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/openpgp/register";
+    pub const OPERATION_ID: &str = "registerOpenPgpKey";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The person, by username.
+        pub user: String,
+        /// The armored OpenPGP public key.
+        #[serde(rename = "publicKey")]
+        pub public_key: String,
+        /// The person's challenge, signed with gpg --clearsign.
+        pub signed: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    /// The person's outstanding registration challenge (#1955): the text to sign
+    /// with `gpg --clearsign`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Challenge {
+        pub text: String,
+        /// When it lapses, ISO 8601.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+
+    /// The person's registered OpenPGP public key (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKey {
+        /// The fingerprint, lower-case hex: 40 characters for a v4 key, 64 for a v6
+        /// one.
+        pub fingerprint: String,
+        /// The key version, 4 or 6.
+        pub version: i64,
+        /// The primary key's algorithm, as openpgp.js names it (`ed25519`,
+        /// `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`).
+        pub algorithm: String,
+        /// The encryption key's algorithm; empty for a key with none valid when
+        /// registered.
+        pub encryption: String,
+        /// The user ids that carried the entry's address when it was registered.
+        #[serde(rename = "userIds")]
+        pub user_ids: Vec<String>,
+        /// When the key was made, ISO 8601.
+        pub created: String,
+        /// When it expires, ISO 8601; empty for never.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+        /// When it was registered, ISO 8601.
+        #[serde(rename = "registeredAt")]
+        pub registered_at: String,
+        /// Where: `portal` or `api`.
+        #[serde(rename = "registeredVia")]
+        pub registered_via: String,
+        /// The public key, ASCII-armored.
+        pub armored: String,
+        /// Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0
+        /// 11.3.5): true when this service writes a version 2 SEIPD packet to it
+        /// (RFC 9580), which a key that advertises SEIPD version 2 in its
+        /// self-signature's Features, and every post-quantum (RFC 9980) key, gets;
+        /// false for a key that does not advertise it, which gets a version 1 SEIPD
+        /// (CFB with a modification detection code). A newer OpenPGP key can enable
+        /// it.
+        pub aead: bool,
+    }
+
+    /// The person's outstanding registration challenge (#1955): the text to sign
+    /// with `gpg --clearsign`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonChallenge {
+        pub text: String,
+        /// When it lapses, ISO 8601.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+
+    /// The person's Web Key Directory publication (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonWkd {
+        /// Whether the realm answers the Web Key Directory (`openpgp.wkd`).
+        pub enabled: bool,
+        /// Whether the person chose to publish their key.
+        #[serde(rename = "optedIn")]
+        pub opted_in: bool,
+        /// Whether it is answered now: a key, the choice, the realm's switch and a
+        /// domain the realm serves.
+        pub published: bool,
+        /// Whether the domain of the person's address is one the realm's directory
+        /// serves.
+        #[serde(rename = "domainServed")]
+        pub domain_served: bool,
+        /// The hashed local part of the person's address, z-base-32.
+        pub hash: String,
+        /// The advanced method's URL for the address; empty without one.
+        pub url: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonMailEncryptionSmimeCertificate {
+        pub subject: String,
+        pub serial: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub pem: Option<String>,
+    }
+
+    /// How mail to the person is encrypted (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonMailEncryption {
+        /// `none`, `openpgp` or `smime`.
+        pub choice: String,
+        /// Whether the registered OpenPGP key has an encryption key valid now.
+        #[serde(rename = "openpgpUsable")]
+        pub openpgp_usable: bool,
+        /// Whether the person's userSMIMECertificate holds a certificate that can
+        /// receive now.
+        #[serde(rename = "smimeUsable")]
+        pub smime_usable: bool,
+        /// That certificate's subject and serial, or null. `pem` is the certificate
+        /// the portal's download saves.
+        #[serde(rename = "smimeCertificate")]
+        pub smime_certificate: Option<Answer200ViewPersonMailEncryptionSmimeCertificate>,
+        /// Why no S/MIME certificate on the entry can receive, in English; empty
+        /// otherwise.
+        #[serde(rename = "smimeProblem")]
+        pub smime_problem: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPerson {
+        pub username: String,
+        /// The address on the person's entry.
+        pub mail: String,
+        pub key: Option<Answer200ViewPersonKey>,
+        pub challenge: Option<Answer200ViewPersonChallenge>,
+        /// The person's Web Key Directory publication (#1955).
+        pub wkd: Answer200ViewPersonWkd,
+        /// How mail to the person is encrypted (#1955).
+        #[serde(rename = "mailEncryption")]
+        pub mail_encryption: Answer200ViewPersonMailEncryption,
+    }
+
+    /// The realm's Web Key Directory: its switch and the domains it serves.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewWkd {
+        pub enabled: bool,
+        pub domains: Vec<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200View {
+        /// The person asked about; empty for none.
+        pub user: String,
+        /// Whether `user` names a person of this realm.
+        pub found: bool,
+        pub person: Option<Answer200ViewPerson>,
+        /// The realm's Web Key Directory: its switch and the domains it serves.
+        pub wkd: Answer200ViewWkd,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        /// `challenge`: the text the person signs, and when it lapses; null for
+        /// every other act.
+        pub challenge: Option<Answer200Challenge>,
+        pub view: Answer200View,
+    }
+}
+
+/// Remove a person's OpenPGP key (#1955)
+pub mod remove_open_pgp_key {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/openpgp/remove";
+    pub const OPERATION_ID: &str = "removeOpenPgpKey";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The person, by username.
+        pub user: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    /// The person's outstanding registration challenge (#1955): the text to sign
+    /// with `gpg --clearsign`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Challenge {
+        pub text: String,
+        /// When it lapses, ISO 8601.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+
+    /// The person's registered OpenPGP public key (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKey {
+        /// The fingerprint, lower-case hex: 40 characters for a v4 key, 64 for a v6
+        /// one.
+        pub fingerprint: String,
+        /// The key version, 4 or 6.
+        pub version: i64,
+        /// The primary key's algorithm, as openpgp.js names it (`ed25519`,
+        /// `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`).
+        pub algorithm: String,
+        /// The encryption key's algorithm; empty for a key with none valid when
+        /// registered.
+        pub encryption: String,
+        /// The user ids that carried the entry's address when it was registered.
+        #[serde(rename = "userIds")]
+        pub user_ids: Vec<String>,
+        /// When the key was made, ISO 8601.
+        pub created: String,
+        /// When it expires, ISO 8601; empty for never.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+        /// When it was registered, ISO 8601.
+        #[serde(rename = "registeredAt")]
+        pub registered_at: String,
+        /// Where: `portal` or `api`.
+        #[serde(rename = "registeredVia")]
+        pub registered_via: String,
+        /// The public key, ASCII-armored.
+        pub armored: String,
+        /// Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0
+        /// 11.3.5): true when this service writes a version 2 SEIPD packet to it
+        /// (RFC 9580), which a key that advertises SEIPD version 2 in its
+        /// self-signature's Features, and every post-quantum (RFC 9980) key, gets;
+        /// false for a key that does not advertise it, which gets a version 1 SEIPD
+        /// (CFB with a modification detection code). A newer OpenPGP key can enable
+        /// it.
+        pub aead: bool,
+    }
+
+    /// The person's outstanding registration challenge (#1955): the text to sign
+    /// with `gpg --clearsign`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonChallenge {
+        pub text: String,
+        /// When it lapses, ISO 8601.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+
+    /// The person's Web Key Directory publication (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonWkd {
+        /// Whether the realm answers the Web Key Directory (`openpgp.wkd`).
+        pub enabled: bool,
+        /// Whether the person chose to publish their key.
+        #[serde(rename = "optedIn")]
+        pub opted_in: bool,
+        /// Whether it is answered now: a key, the choice, the realm's switch and a
+        /// domain the realm serves.
+        pub published: bool,
+        /// Whether the domain of the person's address is one the realm's directory
+        /// serves.
+        #[serde(rename = "domainServed")]
+        pub domain_served: bool,
+        /// The hashed local part of the person's address, z-base-32.
+        pub hash: String,
+        /// The advanced method's URL for the address; empty without one.
+        pub url: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonMailEncryptionSmimeCertificate {
+        pub subject: String,
+        pub serial: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub pem: Option<String>,
+    }
+
+    /// How mail to the person is encrypted (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonMailEncryption {
+        /// `none`, `openpgp` or `smime`.
+        pub choice: String,
+        /// Whether the registered OpenPGP key has an encryption key valid now.
+        #[serde(rename = "openpgpUsable")]
+        pub openpgp_usable: bool,
+        /// Whether the person's userSMIMECertificate holds a certificate that can
+        /// receive now.
+        #[serde(rename = "smimeUsable")]
+        pub smime_usable: bool,
+        /// That certificate's subject and serial, or null. `pem` is the certificate
+        /// the portal's download saves.
+        #[serde(rename = "smimeCertificate")]
+        pub smime_certificate: Option<Answer200ViewPersonMailEncryptionSmimeCertificate>,
+        /// Why no S/MIME certificate on the entry can receive, in English; empty
+        /// otherwise.
+        #[serde(rename = "smimeProblem")]
+        pub smime_problem: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPerson {
+        pub username: String,
+        /// The address on the person's entry.
+        pub mail: String,
+        pub key: Option<Answer200ViewPersonKey>,
+        pub challenge: Option<Answer200ViewPersonChallenge>,
+        /// The person's Web Key Directory publication (#1955).
+        pub wkd: Answer200ViewPersonWkd,
+        /// How mail to the person is encrypted (#1955).
+        #[serde(rename = "mailEncryption")]
+        pub mail_encryption: Answer200ViewPersonMailEncryption,
+    }
+
+    /// The realm's Web Key Directory: its switch and the domains it serves.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewWkd {
+        pub enabled: bool,
+        pub domains: Vec<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200View {
+        /// The person asked about; empty for none.
+        pub user: String,
+        /// Whether `user` names a person of this realm.
+        pub found: bool,
+        pub person: Option<Answer200ViewPerson>,
+        /// The realm's Web Key Directory: its switch and the domains it serves.
+        pub wkd: Answer200ViewWkd,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        /// `challenge`: the text the person signs, and when it lapses; null for
+        /// every other act.
+        pub challenge: Option<Answer200Challenge>,
+        pub view: Answer200View,
+    }
+}
+
+/// Set a person's S/MIME certificate (#1955)
+pub mod set_smime_certificate {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/openpgp/smime";
+    pub const OPERATION_ID: &str = "setSmimeCertificate";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The person, by username.
+        pub user: String,
+        /// The certificate; empty removes it.
+        pub certificate: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    /// The person's outstanding registration challenge (#1955): the text to sign
+    /// with `gpg --clearsign`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Challenge {
+        pub text: String,
+        /// When it lapses, ISO 8601.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+
+    /// The person's registered OpenPGP public key (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKey {
+        /// The fingerprint, lower-case hex: 40 characters for a v4 key, 64 for a v6
+        /// one.
+        pub fingerprint: String,
+        /// The key version, 4 or 6.
+        pub version: i64,
+        /// The primary key's algorithm, as openpgp.js names it (`ed25519`,
+        /// `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`).
+        pub algorithm: String,
+        /// The encryption key's algorithm; empty for a key with none valid when
+        /// registered.
+        pub encryption: String,
+        /// The user ids that carried the entry's address when it was registered.
+        #[serde(rename = "userIds")]
+        pub user_ids: Vec<String>,
+        /// When the key was made, ISO 8601.
+        pub created: String,
+        /// When it expires, ISO 8601; empty for never.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+        /// When it was registered, ISO 8601.
+        #[serde(rename = "registeredAt")]
+        pub registered_at: String,
+        /// Where: `portal` or `api`.
+        #[serde(rename = "registeredVia")]
+        pub registered_via: String,
+        /// The public key, ASCII-armored.
+        pub armored: String,
+        /// Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0
+        /// 11.3.5): true when this service writes a version 2 SEIPD packet to it
+        /// (RFC 9580), which a key that advertises SEIPD version 2 in its
+        /// self-signature's Features, and every post-quantum (RFC 9980) key, gets;
+        /// false for a key that does not advertise it, which gets a version 1 SEIPD
+        /// (CFB with a modification detection code). A newer OpenPGP key can enable
+        /// it.
+        pub aead: bool,
+    }
+
+    /// The person's outstanding registration challenge (#1955): the text to sign
+    /// with `gpg --clearsign`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonChallenge {
+        pub text: String,
+        /// When it lapses, ISO 8601.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+
+    /// The person's Web Key Directory publication (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonWkd {
+        /// Whether the realm answers the Web Key Directory (`openpgp.wkd`).
+        pub enabled: bool,
+        /// Whether the person chose to publish their key.
+        #[serde(rename = "optedIn")]
+        pub opted_in: bool,
+        /// Whether it is answered now: a key, the choice, the realm's switch and a
+        /// domain the realm serves.
+        pub published: bool,
+        /// Whether the domain of the person's address is one the realm's directory
+        /// serves.
+        #[serde(rename = "domainServed")]
+        pub domain_served: bool,
+        /// The hashed local part of the person's address, z-base-32.
+        pub hash: String,
+        /// The advanced method's URL for the address; empty without one.
+        pub url: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonMailEncryptionSmimeCertificate {
+        pub subject: String,
+        pub serial: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub pem: Option<String>,
+    }
+
+    /// How mail to the person is encrypted (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonMailEncryption {
+        /// `none`, `openpgp` or `smime`.
+        pub choice: String,
+        /// Whether the registered OpenPGP key has an encryption key valid now.
+        #[serde(rename = "openpgpUsable")]
+        pub openpgp_usable: bool,
+        /// Whether the person's userSMIMECertificate holds a certificate that can
+        /// receive now.
+        #[serde(rename = "smimeUsable")]
+        pub smime_usable: bool,
+        /// That certificate's subject and serial, or null. `pem` is the certificate
+        /// the portal's download saves.
+        #[serde(rename = "smimeCertificate")]
+        pub smime_certificate: Option<Answer200ViewPersonMailEncryptionSmimeCertificate>,
+        /// Why no S/MIME certificate on the entry can receive, in English; empty
+        /// otherwise.
+        #[serde(rename = "smimeProblem")]
+        pub smime_problem: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPerson {
+        pub username: String,
+        /// The address on the person's entry.
+        pub mail: String,
+        pub key: Option<Answer200ViewPersonKey>,
+        pub challenge: Option<Answer200ViewPersonChallenge>,
+        /// The person's Web Key Directory publication (#1955).
+        pub wkd: Answer200ViewPersonWkd,
+        /// How mail to the person is encrypted (#1955).
+        #[serde(rename = "mailEncryption")]
+        pub mail_encryption: Answer200ViewPersonMailEncryption,
+    }
+
+    /// The realm's Web Key Directory: its switch and the domains it serves.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewWkd {
+        pub enabled: bool,
+        pub domains: Vec<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200View {
+        /// The person asked about; empty for none.
+        pub user: String,
+        /// Whether `user` names a person of this realm.
+        pub found: bool,
+        pub person: Option<Answer200ViewPerson>,
+        /// The realm's Web Key Directory: its switch and the domains it serves.
+        pub wkd: Answer200ViewWkd,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        /// `challenge`: the text the person signs, and when it lapses; null for
+        /// every other act.
+        pub challenge: Option<Answer200Challenge>,
+        pub view: Answer200View,
+    }
+}
+
+/// Stop publishing a person's OpenPGP key (#1955)
+pub mod withdraw_open_pgp_key {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/openpgp/withdraw";
+    pub const OPERATION_ID: &str = "withdrawOpenPgpKey";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The person, by username.
+        pub user: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    /// The person's outstanding registration challenge (#1955): the text to sign
+    /// with `gpg --clearsign`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Challenge {
+        pub text: String,
+        /// When it lapses, ISO 8601.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+
+    /// The person's registered OpenPGP public key (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonKey {
+        /// The fingerprint, lower-case hex: 40 characters for a v4 key, 64 for a v6
+        /// one.
+        pub fingerprint: String,
+        /// The key version, 4 or 6.
+        pub version: i64,
+        /// The primary key's algorithm, as openpgp.js names it (`ed25519`,
+        /// `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`).
+        pub algorithm: String,
+        /// The encryption key's algorithm; empty for a key with none valid when
+        /// registered.
+        pub encryption: String,
+        /// The user ids that carried the entry's address when it was registered.
+        #[serde(rename = "userIds")]
+        pub user_ids: Vec<String>,
+        /// When the key was made, ISO 8601.
+        pub created: String,
+        /// When it expires, ISO 8601; empty for never.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+        /// When it was registered, ISO 8601.
+        #[serde(rename = "registeredAt")]
+        pub registered_at: String,
+        /// Where: `portal` or `api`.
+        #[serde(rename = "registeredVia")]
+        pub registered_via: String,
+        /// The public key, ASCII-armored.
+        pub armored: String,
+        /// Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0
+        /// 11.3.5): true when this service writes a version 2 SEIPD packet to it
+        /// (RFC 9580), which a key that advertises SEIPD version 2 in its
+        /// self-signature's Features, and every post-quantum (RFC 9980) key, gets;
+        /// false for a key that does not advertise it, which gets a version 1 SEIPD
+        /// (CFB with a modification detection code). A newer OpenPGP key can enable
+        /// it.
+        pub aead: bool,
+    }
+
+    /// The person's outstanding registration challenge (#1955): the text to sign
+    /// with `gpg --clearsign`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonChallenge {
+        pub text: String,
+        /// When it lapses, ISO 8601.
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+
+    /// The person's Web Key Directory publication (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonWkd {
+        /// Whether the realm answers the Web Key Directory (`openpgp.wkd`).
+        pub enabled: bool,
+        /// Whether the person chose to publish their key.
+        #[serde(rename = "optedIn")]
+        pub opted_in: bool,
+        /// Whether it is answered now: a key, the choice, the realm's switch and a
+        /// domain the realm serves.
+        pub published: bool,
+        /// Whether the domain of the person's address is one the realm's directory
+        /// serves.
+        #[serde(rename = "domainServed")]
+        pub domain_served: bool,
+        /// The hashed local part of the person's address, z-base-32.
+        pub hash: String,
+        /// The advanced method's URL for the address; empty without one.
+        pub url: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonMailEncryptionSmimeCertificate {
+        pub subject: String,
+        pub serial: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub pem: Option<String>,
+    }
+
+    /// How mail to the person is encrypted (#1955).
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPersonMailEncryption {
+        /// `none`, `openpgp` or `smime`.
+        pub choice: String,
+        /// Whether the registered OpenPGP key has an encryption key valid now.
+        #[serde(rename = "openpgpUsable")]
+        pub openpgp_usable: bool,
+        /// Whether the person's userSMIMECertificate holds a certificate that can
+        /// receive now.
+        #[serde(rename = "smimeUsable")]
+        pub smime_usable: bool,
+        /// That certificate's subject and serial, or null. `pem` is the certificate
+        /// the portal's download saves.
+        #[serde(rename = "smimeCertificate")]
+        pub smime_certificate: Option<Answer200ViewPersonMailEncryptionSmimeCertificate>,
+        /// Why no S/MIME certificate on the entry can receive, in English; empty
+        /// otherwise.
+        #[serde(rename = "smimeProblem")]
+        pub smime_problem: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewPerson {
+        pub username: String,
+        /// The address on the person's entry.
+        pub mail: String,
+        pub key: Option<Answer200ViewPersonKey>,
+        pub challenge: Option<Answer200ViewPersonChallenge>,
+        /// The person's Web Key Directory publication (#1955).
+        pub wkd: Answer200ViewPersonWkd,
+        /// How mail to the person is encrypted (#1955).
+        #[serde(rename = "mailEncryption")]
+        pub mail_encryption: Answer200ViewPersonMailEncryption,
+    }
+
+    /// The realm's Web Key Directory: its switch and the domains it serves.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200ViewWkd {
+        pub enabled: bool,
+        pub domains: Vec<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200View {
+        /// The person asked about; empty for none.
+        pub user: String,
+        /// Whether `user` names a person of this realm.
+        pub found: bool,
+        pub person: Option<Answer200ViewPerson>,
+        /// The realm's Web Key Directory: its switch and the domains it serves.
+        pub wkd: Answer200ViewWkd,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+        /// `challenge`: the text the person signs, and when it lapses; null for
+        /// every other act.
+        pub challenge: Option<Answer200Challenge>,
+        pub view: Answer200View,
+    }
 }
 
 /// Which applications may reach which, decided in advance
@@ -3894,9 +5873,9 @@ pub mod get_permissions {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub resources: Option<Vec<Answer200ResourcesItem>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub permissions: Option<sts_model_management_components_4::WithClientClientNamePermissionId>,
+        pub permissions: Option<sts_model_management_components_3::WithClientClientNamePermissionId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub grants: Option<sts_model_management_components_4::WithApplicationsGrantsLines>,
+        pub grants: Option<sts_model_management_components_3::WithApplicationsGrantsLines>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub counts: Option<Answer200Counts>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4004,7 +5983,7 @@ pub mod get_permission_groups {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub members: Option<Vec<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub counts: Option<sts_model_management_components_4::WithApplicationsGrantsLines2>,
+        pub counts: Option<sts_model_management_components_3::WithApplicationsGrantsLines2>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -4015,7 +5994,7 @@ pub mod get_permission_groups {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub members: Option<Vec<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub counts: Option<sts_model_management_components_4::WithApplicationsGrantsLines2>,
+        pub counts: Option<sts_model_management_components_3::WithApplicationsGrantsLines2>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -4032,11 +6011,11 @@ pub mod get_permission_groups {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub group: Option<Answer200Group>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub grants: Option<sts_model_management_components_4::WithApplicationsGrantsLines>,
+        pub grants: Option<sts_model_management_components_3::WithApplicationsGrantsLines>,
         #[serde(rename = "grantsPaging", default, skip_serializing_if = "Option::is_none")]
         pub grants_paging: Option<sts_model_management_components_4::WithPagePagesPerPage2>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub permissions: Option<sts_model_management_components_4::WithClientClientNamePermissionId>,
+        pub permissions: Option<sts_model_management_components_3::WithClientClientNamePermissionId>,
         #[serde(rename = "permissionsPaging", default, skip_serializing_if = "Option::is_none")]
         pub permissions_paging: Option<sts_model_management_components_4::WithPagePagesPerPage2>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4310,6 +6289,8 @@ pub mod get_post_login_activities {
         pub mail_available: Option<bool>,
         #[serde(rename = "activityEnabled", default, skip_serializing_if = "Option::is_none")]
         pub activity_enabled: Option<bool>,
+        #[serde(rename = "enabledActivities", default, skip_serializing_if = "Option::is_none")]
+        pub enabled_activities: Option<Vec<String>>,
         #[serde(rename = "groupChooser", default, skip_serializing_if = "Option::is_none")]
         pub group_chooser: Option<Answer200GroupChooser>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4392,12 +6373,28 @@ pub mod start_post_login_activity {
     pub const PATH: &str = "/admin-api/post-login-activities/start";
     pub const OPERATION_ID: &str = "startPostLoginActivity";
 
+    /// The post-login activity: `pqc-passkey-migration` (a post-quantum passkey,
+    /// the default), `pqc-mail-encryption` (a post-quantum mail-encryption key:
+    /// OpenPGP or S/MIME) or `piv-reissue` (a new PIV slot certificate, #2009).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyActivity {
+        #[serde(rename = "pqc-passkey-migration")]
+        PqcPasskeyMigration,
+        #[serde(rename = "pqc-mail-encryption")]
+        PqcMailEncryption,
+        #[serde(rename = "piv-reissue")]
+        PivReissue,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Body {
-        /// The post-login activity.
+        /// The post-login activity: `pqc-passkey-migration` (a post-quantum
+        /// passkey, the default), `pqc-mail-encryption` (a post-quantum
+        /// mail-encryption key: OpenPGP or S/MIME) or `piv-reissue` (a new PIV slot
+        /// certificate, #2009).
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub activity: Option<String>,
+        pub activity: Option<BodyActivity>,
         /// Groups' cns or DNs, the people being the union of their members; empty
         /// or absent for everybody in the realm.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4421,6 +6418,162 @@ pub mod start_post_login_activity {
     }
 
     pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors187;
+}
+
+/// Approve a self-registration
+pub mod post_registration_approve {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/registration/approve";
+    pub const OPERATION_ID: &str = "postRegistrationApprove";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub username: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+    }
+}
+
+/// Federation links on directory entries
+pub mod get_registration_links {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/admin-api/registration/links";
+    pub const OPERATION_ID: &str = "getRegistrationLinks";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200RowsItem {
+        pub username: String,
+        pub relationship: String,
+        pub subject: String,
+        pub value: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub rows: Vec<Answer200RowsItem>,
+    }
+}
+
+/// Revoke one federation link
+pub mod post_registration_links_revoke {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/registration/links/revoke";
+    pub const OPERATION_ID: &str = "postRegistrationLinksRevoke";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub username: String,
+        pub value: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+    }
+}
+
+/// Pending and inactive self-registrations
+pub mod get_registration_pending {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/admin-api/registration/pending";
+    pub const OPERATION_ID: &str = "getRegistrationPending";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200PeopleItem {
+        pub username: String,
+        pub status: String,
+        pub mail: String,
+        pub origin: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200Counts {
+        pub pending: i64,
+        #[serde(rename = "pending-verification")]
+        pub pending_verification: i64,
+        #[serde(rename = "pending-approval")]
+        pub pending_approval: i64,
+        pub inactive: i64,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub people: Vec<Answer200PeopleItem>,
+        pub counts: Answer200Counts,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub settings: Option<serde_json::Value>,
+    }
+}
+
+/// Reject a self-registration
+pub mod post_registration_reject {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/registration/reject";
+    pub const OPERATION_ID: &str = "postRegistrationReject";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        pub username: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub message: String,
+    }
 }
 
 /// The custom attributes every new SAML assertion will carry
@@ -4506,8 +6659,6 @@ pub mod get_saml_attributes {
         pub rule: Option<Option<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub via: Option<Vec<String>>,
-        #[serde(rename = "viaMemberOf", default, skip_serializing_if = "Option::is_none")]
-        pub via_member_of: Option<bool>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -4527,8 +6678,6 @@ pub mod get_saml_attributes {
         pub claim: Option<Option<String>>,
         #[serde(rename = "valueForm", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
         pub value_form: Option<Option<String>>,
-        #[serde(rename = "memberOfCounts", default, skip_serializing_if = "Option::is_none")]
-        pub member_of_counts: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub reason: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
@@ -4552,8 +6701,8 @@ pub mod get_saml_attributes {
         pub claim: Option<Option<String>>,
         #[serde(rename = "valueForm", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
         pub value_form: Option<Option<String>>,
-        #[serde(rename = "memberOfCounts", default, skip_serializing_if = "Option::is_none")]
-        pub member_of_counts: Option<bool>,
+        #[serde(rename = "maxBytes", default, skip_serializing_if = "Option::is_none")]
+        pub max_bytes: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub sets: Option<Vec<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4587,7 +6736,7 @@ pub mod get_saml_attributes {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub placeholders: Option<Vec<String>>,
         #[serde(rename = "attributeCatalogue", default, skip_serializing_if = "Option::is_none")]
-        pub attribute_catalogue: Option<sts_model_management_components_4::WithDescriptionLdapClaim>,
+        pub attribute_catalogue: Option<sts_model_management_components_3::WithDescriptionLdapClaim>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub precedence: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4695,7 +6844,10 @@ pub mod add_saml_directory_attribute_claim {
     pub struct Body {
         pub set: BodySet,
         pub name: String,
-        /// The directory attribute.
+        /// The directory attribute. A directory attribute name: a letter, then
+        /// letters, digits or hyphens. Names starting with sts, app, pwd or hoba
+        /// (any case), and userPassword, audio, jpegPhoto, photo, userCertificate,
+        /// userPKCS12 and userSMIMECertificate, are refused.
         pub attribute: String,
         /// Every value rather than the first.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5023,13 +7175,14 @@ pub mod add_secret_destination {
         /// rotatedAt}).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub payload: Option<BodyPayload>,
-        /// aws: the region.
+        /// aws: the region. Required for aws.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub region: Option<String>,
         /// gcp: the project a short secret name is in.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub project: Option<String>,
-        /// azure: the vault URL; vault: its address. https only.
+        /// azure: the vault URL; vault: its address. https only. Required for azure
+        /// and vault.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub endpoint: Option<String>,
         /// vault: the KV version 2 mount; secret when empty.
@@ -5038,7 +7191,8 @@ pub mod add_secret_destination {
         /// vault, password payload: the field written; value when empty.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub field: Option<String>,
-        /// file: the absolute directory a secret name is a file in.
+        /// file: the absolute directory a secret name is a file in. Required for
+        /// file.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub directory: Option<String>,
         /// vault: PEM certificates of the CA its listener chains to.
@@ -5047,7 +7201,8 @@ pub mod add_secret_destination {
         /// The WRITE credential, write-only: never returned, drawn or logged. aws:
         /// JSON {accessKeyId, secretAccessKey[, sessionToken]}; gcp: a service
         /// account key's JSON; azure: JSON {tenantId, clientId, clientSecret};
-        /// vault: a token. On a change, empty keeps the one set.
+        /// vault: a token. Required for every provider but file. On a change, empty
+        /// keeps the one set. vault: one word, with no white space.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub credential: Option<String>,
     }
@@ -5060,6 +7215,22 @@ pub mod add_secret_destination {
     }
 
     pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors177;
+}
+
+/// What a secret destination may be added with, and which of it is required
+pub mod get_new_secret_destination_form {
+    pub const METHOD: &str = "GET";
+    pub const PATH: &str = "/admin-api/secret-destinations/new";
+    pub const OPERATION_ID: &str = "getNewSecretDestinationForm";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_management_components_2::NewSecretDestinationForm;
 }
 
 /// Remove a secret push destination
@@ -5199,217 +7370,6 @@ pub mod update_secret_destination {
     pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors177;
 }
 
-/// This realm's credential status lists
-pub mod get_credential_status {
-    pub const METHOD: &str = "GET";
-    pub const PATH: &str = "/admin-api/vc-status";
-    pub const OPERATION_ID: &str = "getCredentialStatus";
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub page: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub per: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200RowsItem {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub idx: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub format: Option<String>,
-        #[serde(rename = "configId", default, skip_serializing_if = "Option::is_none")]
-        pub config_id: Option<String>,
-        #[serde(rename = "artifactKey", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub artifact_key: Option<Option<String>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub status: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub explicit: Option<String>,
-        #[serde(rename = "expiresAt", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub expires_at: Option<Option<f64>>,
-        #[serde(rename = "allocatedAt", default, skip_serializing_if = "Option::is_none")]
-        pub allocated_at: Option<f64>,
-        #[serde(rename = "changedAt", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub changed_at: Option<Option<f64>>,
-        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-        pub via: Option<Option<String>>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200 {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub size: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub bits: Option<i64>,
-        #[serde(rename = "tokenStatusList", default, skip_serializing_if = "Option::is_none")]
-        pub token_status_list: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub aggregation: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub bitstring: Option<Vec<String>>,
-        #[serde(rename = "ttlS", default, skip_serializing_if = "Option::is_none")]
-        pub ttl_s: Option<f64>,
-        #[serde(rename = "lifetimeS", default, skip_serializing_if = "Option::is_none")]
-        pub lifetime_s: Option<f64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub allocated: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub valid: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub invalid: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub suspended: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub rows: Option<Vec<Answer200RowsItem>>,
-        #[serde(rename = "rowsPaging", default, skip_serializing_if = "Option::is_none")]
-        pub rows_paging: Option<sts_model_management_components_4::WithPagePagesPerPage>,
-    }
-}
-
-/// Publish one Bitstring Status List
-pub mod publish_status_list {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/vc-status/publish";
-    pub const OPERATION_ID: &str = "publishStatusList";
-
-    /// Which list.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-    pub enum BodyPurpose {
-        #[serde(rename = "revocation")]
-        Revocation,
-        #[serde(rename = "suspension")]
-        Suspension,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        /// Which list.
-        pub purpose: BodyPurpose,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    pub type Answer200 = sts_model_management_components_4::WithOkMessageErrors7;
-}
-
-/// Reinstate a suspended credential (VALID)
-pub mod reinstate_credential {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/vc-status/reinstate";
-    pub const OPERATION_ID: &str = "reinstateCredential";
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        /// The index, as GET /admin-api/vc-status lists it.
-        pub idx: i64,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200 {
-        pub ok: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub message: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub errors: Option<Vec<String>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub idx: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub status: Option<String>,
-    }
-}
-
-/// Revoke one issued credential (INVALID, final)
-pub mod revoke_credential {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/vc-status/revoke";
-    pub const OPERATION_ID: &str = "revokeCredential";
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        /// The index, as GET /admin-api/vc-status lists it.
-        pub idx: i64,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200 {
-        pub ok: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub message: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub errors: Option<Vec<String>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub idx: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub status: Option<String>,
-    }
-}
-
-/// Suspend one issued credential (SUSPENDED)
-pub mod suspend_credential {
-    pub const METHOD: &str = "POST";
-    pub const PATH: &str = "/admin-api/vc-status/suspend";
-    pub const OPERATION_ID: &str = "suspendCredential";
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Body {
-        /// The index, as GET /admin-api/vc-status lists it.
-        pub idx: i64,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Query {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub cell: Option<String>,
-    }
-
-    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub struct Answer200 {
-        pub ok: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub message: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub errors: Option<Vec<String>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub idx: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub status: Option<String>,
-    }
-}
-
 /// Reads `value` as the JSON body of `operation_id`; `None` when the
 /// operation takes no JSON body.
 pub fn read_body(operation_id: &str, value: &serde_json::Value)
@@ -5434,11 +7394,6 @@ pub fn read_body(operation_id: &str, value: &serde_json::Value)
         "revokeApplicationConsent" => Some(serde_json::from_value::<revoke_application_consent::Body>(value.clone()).map(|_| ())),
         "revokeConsent" => Some(serde_json::from_value::<revoke_consent::Body>(value.clone()).map(|_| ())),
         "revokeGlobalConsent" => Some(serde_json::from_value::<revoke_global_consent::Body>(value.clone()).map(|_| ())),
-        "addCredentialClaim" => Some(serde_json::from_value::<add_credential_claim::Body>(value.clone()).map(|_| ())),
-        "resetCredentialClaims" => Some(serde_json::from_value::<reset_credential_claims::Body>(value.clone()).map(|_| ())),
-        "populateDirectory" => Some(serde_json::from_value::<populate_directory::Body>(value.clone()).map(|_| ())),
-        "removeCredentialClaim" => Some(serde_json::from_value::<remove_credential_claim::Body>(value.clone()).map(|_| ())),
-        "selectCredentialClaims" => Some(serde_json::from_value::<select_credential_claims::Body>(value.clone()).map(|_| ())),
         "reportDeviceCompliance" => Some(serde_json::from_value::<report_device_compliance::Body>(value.clone()).map(|_| ())),
         "addDeviceKey" => Some(serde_json::from_value::<add_device_key::Body>(value.clone()).map(|_| ())),
         "createDevice" => Some(serde_json::from_value::<create_device::Body>(value.clone()).map(|_| ())),
@@ -5447,10 +7402,26 @@ pub fn read_body(operation_id: &str, value: &serde_json::Value)
         "setDeviceCompliance" => Some(serde_json::from_value::<set_device_compliance::Body>(value.clone()).map(|_| ())),
         "setDeviceStatus" => Some(serde_json::from_value::<set_device_status::Body>(value.clone()).map(|_| ())),
         "updateDevice" => Some(serde_json::from_value::<update_device::Body>(value.clone()).map(|_| ())),
-        "addEstHostName" => Some(serde_json::from_value::<add_est_host_name::Body>(value.clone()).map(|_| ())),
-        "issueEstServerKey" => Some(serde_json::from_value::<issue_est_server_key::Body>(value.clone()).map(|_| ())),
-        "removeEstHostName" => Some(serde_json::from_value::<remove_est_host_name::Body>(value.clone()).map(|_| ())),
-        "revokeEstCertificate" => Some(serde_json::from_value::<revoke_est_certificate::Body>(value.clone()).map(|_| ())),
+        "assignOathToken" => Some(serde_json::from_value::<assign_oath_token::Body>(value.clone()).map(|_| ())),
+        "assignYubiOtp" => Some(serde_json::from_value::<assign_yubi_otp::Body>(value.clone()).map(|_| ())),
+        "enrolPivCertificate" => Some(serde_json::from_value::<enrol_piv_certificate::Body>(value.clone()).map(|_| ())),
+        "importPskcSeedFile" => Some(serde_json::from_value::<import_pskc_seed_file::Body>(value.clone()).map(|_| ())),
+        "importYubiOtpCsv" => Some(serde_json::from_value::<import_yubi_otp_csv::Body>(value.clone()).map(|_| ())),
+        "issueUserSshCertificate" => Some(serde_json::from_value::<issue_user_ssh_certificate::Body>(value.clone()).map(|_| ())),
+        "reportHardwareTokenLost" => Some(serde_json::from_value::<report_hardware_token_lost::Body>(value.clone()).map(|_| ())),
+        "recoverEscrowedPivKey" => Some(serde_json::from_value::<recover_escrowed_piv_key::Body>(value.clone()).map(|_| ())),
+        "removeOathToken" => Some(serde_json::from_value::<remove_oath_token::Body>(value.clone()).map(|_| ())),
+        "removeYubiOtp" => Some(serde_json::from_value::<remove_yubi_otp::Body>(value.clone()).map(|_| ())),
+        "revokeUserSshCertificate" => Some(serde_json::from_value::<revoke_user_ssh_certificate::Body>(value.clone()).map(|_| ())),
+        "addYkvalClient" => Some(serde_json::from_value::<add_ykval_client::Body>(value.clone()).map(|_| ())),
+        "removeYkvalClient" => Some(serde_json::from_value::<remove_ykval_client::Body>(value.clone()).map(|_| ())),
+        "issueOpenPgpChallenge" => Some(serde_json::from_value::<issue_open_pgp_challenge::Body>(value.clone()).map(|_| ())),
+        "setMailEncryption" => Some(serde_json::from_value::<set_mail_encryption::Body>(value.clone()).map(|_| ())),
+        "publishOpenPgpKey" => Some(serde_json::from_value::<publish_open_pgp_key::Body>(value.clone()).map(|_| ())),
+        "registerOpenPgpKey" => Some(serde_json::from_value::<register_open_pgp_key::Body>(value.clone()).map(|_| ())),
+        "removeOpenPgpKey" => Some(serde_json::from_value::<remove_open_pgp_key::Body>(value.clone()).map(|_| ())),
+        "setSmimeCertificate" => Some(serde_json::from_value::<set_smime_certificate::Body>(value.clone()).map(|_| ())),
+        "withdrawOpenPgpKey" => Some(serde_json::from_value::<withdraw_open_pgp_key::Body>(value.clone()).map(|_| ())),
         "definePermission" => Some(serde_json::from_value::<define_permission::Body>(value.clone()).map(|_| ())),
         "grantPermission" => Some(serde_json::from_value::<grant_permission::Body>(value.clone()).map(|_| ())),
         "removePermission" => Some(serde_json::from_value::<remove_permission::Body>(value.clone()).map(|_| ())),
@@ -5460,6 +7431,9 @@ pub fn read_body(operation_id: &str, value: &serde_json::Value)
         "pausePostLoginActivity" => Some(serde_json::from_value::<pause_post_login_activity::Body>(value.clone()).map(|_| ())),
         "resumePostLoginActivity" => Some(serde_json::from_value::<resume_post_login_activity::Body>(value.clone()).map(|_| ())),
         "startPostLoginActivity" => Some(serde_json::from_value::<start_post_login_activity::Body>(value.clone()).map(|_| ())),
+        "postRegistrationApprove" => Some(serde_json::from_value::<post_registration_approve::Body>(value.clone()).map(|_| ())),
+        "postRegistrationLinksRevoke" => Some(serde_json::from_value::<post_registration_links_revoke::Body>(value.clone()).map(|_| ())),
+        "postRegistrationReject" => Some(serde_json::from_value::<post_registration_reject::Body>(value.clone()).map(|_| ())),
         "addSamlAttribute" => Some(serde_json::from_value::<add_saml_attribute::Body>(value.clone()).map(|_| ())),
         "addSamlDirectoryAttributeClaim" => Some(serde_json::from_value::<add_saml_directory_attribute_claim::Body>(value.clone()).map(|_| ())),
         "setSamlDirectoryAttributes" => Some(serde_json::from_value::<set_saml_directory_attributes::Body>(value.clone()).map(|_| ())),
@@ -5472,10 +7446,6 @@ pub fn read_body(operation_id: &str, value: &serde_json::Value)
         "removeSecretDestination" => Some(serde_json::from_value::<remove_secret_destination::Body>(value.clone()).map(|_| ())),
         "testSecretDestination" => Some(serde_json::from_value::<test_secret_destination::Body>(value.clone()).map(|_| ())),
         "updateSecretDestination" => Some(serde_json::from_value::<update_secret_destination::Body>(value.clone()).map(|_| ())),
-        "publishStatusList" => Some(serde_json::from_value::<publish_status_list::Body>(value.clone()).map(|_| ())),
-        "reinstateCredential" => Some(serde_json::from_value::<reinstate_credential::Body>(value.clone()).map(|_| ())),
-        "revokeCredential" => Some(serde_json::from_value::<revoke_credential::Body>(value.clone()).map(|_| ())),
-        "suspendCredential" => Some(serde_json::from_value::<suspend_credential::Body>(value.clone()).map(|_| ())),
         _ => None,
     }
 }
@@ -5485,8 +7455,10 @@ pub fn read_body(operation_id: &str, value: &serde_json::Value)
 pub fn read_answer(operation_id: &str, status: u16, value: &serde_json::Value)
     -> Option<Result<(), serde_json::Error>> {
     match (operation_id, status) {
+        ("getAccountReview", 200) => Some(serde_json::from_value::<get_account_review::Answer200>(value.clone()).map(|_| ())),
         ("getAttributeSources", 200) => Some(serde_json::from_value::<get_attribute_sources::Answer200>(value.clone()).map(|_| ())),
         ("addAttributeSource", 200) => Some(serde_json::from_value::<add_attribute_source::Answer200>(value.clone()).map(|_| ())),
+        ("getNewAttributeSourceForm", 200) => Some(serde_json::from_value::<get_new_attribute_source_form::Answer200>(value.clone()).map(|_| ())),
         ("refreshAttributeSourcePerson", 200) => Some(serde_json::from_value::<refresh_attribute_source_person::Answer200>(value.clone()).map(|_| ())),
         ("refreshAttributeSource", 200) => Some(serde_json::from_value::<refresh_attribute_source::Answer200>(value.clone()).map(|_| ())),
         ("removeAttributeSource", 200) => Some(serde_json::from_value::<remove_attribute_source::Answer200>(value.clone()).map(|_| ())),
@@ -5507,12 +7479,6 @@ pub fn read_answer(operation_id: &str, status: u16, value: &serde_json::Value)
         ("revokeApplicationConsent", 200) => Some(serde_json::from_value::<revoke_application_consent::Answer200>(value.clone()).map(|_| ())),
         ("revokeConsent", 200) => Some(serde_json::from_value::<revoke_consent::Answer200>(value.clone()).map(|_| ())),
         ("revokeGlobalConsent", 200) => Some(serde_json::from_value::<revoke_global_consent::Answer200>(value.clone()).map(|_| ())),
-        ("getCredentialClaims", 200) => Some(serde_json::from_value::<get_credential_claims::Answer200>(value.clone()).map(|_| ())),
-        ("addCredentialClaim", 200) => Some(serde_json::from_value::<add_credential_claim::Answer200>(value.clone()).map(|_| ())),
-        ("resetCredentialClaims", 200) => Some(serde_json::from_value::<reset_credential_claims::Answer200>(value.clone()).map(|_| ())),
-        ("populateDirectory", 200) => Some(serde_json::from_value::<populate_directory::Answer200>(value.clone()).map(|_| ())),
-        ("removeCredentialClaim", 200) => Some(serde_json::from_value::<remove_credential_claim::Answer200>(value.clone()).map(|_| ())),
-        ("selectCredentialClaims", 200) => Some(serde_json::from_value::<select_credential_claims::Answer200>(value.clone()).map(|_| ())),
         ("getDelegation", 200) => Some(serde_json::from_value::<get_delegation::Answer200>(value.clone()).map(|_| ())),
         ("getDelegationApplication", 200) => Some(serde_json::from_value::<get_delegation_application::Answer200>(value.clone()).map(|_| ())),
         ("getDelegationPolicy", 200) => Some(serde_json::from_value::<get_delegation_policy::Answer200>(value.clone()).map(|_| ())),
@@ -5523,17 +7489,38 @@ pub fn read_answer(operation_id: &str, status: u16, value: &serde_json::Value)
         ("addDeviceKey", 200) => Some(serde_json::from_value::<add_device_key::Answer200>(value.clone()).map(|_| ())),
         ("createDevice", 200) => Some(serde_json::from_value::<create_device::Answer200>(value.clone()).map(|_| ())),
         ("getDevicesMonitor", 200) => Some(serde_json::from_value::<get_devices_monitor::Answer200>(value.clone()).map(|_| ())),
+        ("getNewDeviceForm", 200) => Some(serde_json::from_value::<get_new_device_form::Answer200>(value.clone()).map(|_| ())),
         ("removeDevice", 200) => Some(serde_json::from_value::<remove_device::Answer200>(value.clone()).map(|_| ())),
         ("removeDeviceKey", 200) => Some(serde_json::from_value::<remove_device_key::Answer200>(value.clone()).map(|_| ())),
         ("setDeviceCompliance", 200) => Some(serde_json::from_value::<set_device_compliance::Answer200>(value.clone()).map(|_| ())),
         ("setDeviceStatus", 200) => Some(serde_json::from_value::<set_device_status::Answer200>(value.clone()).map(|_| ())),
         ("updateDevice", 200) => Some(serde_json::from_value::<update_device::Answer200>(value.clone()).map(|_| ())),
-        ("getEst", 200) => Some(serde_json::from_value::<get_est::Answer200>(value.clone()).map(|_| ())),
-        ("addEstHostName", 200) => Some(serde_json::from_value::<add_est_host_name::Answer200>(value.clone()).map(|_| ())),
-        ("issueEstServerKey", 200) => Some(serde_json::from_value::<issue_est_server_key::Answer200>(value.clone()).map(|_| ())),
-        ("getEstMonitor", 200) => Some(serde_json::from_value::<get_est_monitor::Answer200>(value.clone()).map(|_| ())),
-        ("removeEstHostName", 200) => Some(serde_json::from_value::<remove_est_host_name::Answer200>(value.clone()).map(|_| ())),
-        ("revokeEstCertificate", 200) => Some(serde_json::from_value::<revoke_est_certificate::Answer200>(value.clone()).map(|_| ())),
+        ("getHardwareTokens", 200) => Some(serde_json::from_value::<get_hardware_tokens::Answer200>(value.clone()).map(|_| ())),
+        ("assignOathToken", 200) => Some(serde_json::from_value::<assign_oath_token::Answer200>(value.clone()).map(|_| ())),
+        ("assignYubiOtp", 200) => Some(serde_json::from_value::<assign_yubi_otp::Answer200>(value.clone()).map(|_| ())),
+        ("enrolPivCertificate", 200) => Some(serde_json::from_value::<enrol_piv_certificate::Answer200>(value.clone()).map(|_| ())),
+        ("getEscrowedPivKeys", 200) => Some(serde_json::from_value::<get_escrowed_piv_keys::Answer200>(value.clone()).map(|_| ())),
+        ("importPskcSeedFile", 200) => Some(serde_json::from_value::<import_pskc_seed_file::Answer200>(value.clone()).map(|_| ())),
+        ("importYubiOtpCsv", 200) => Some(serde_json::from_value::<import_yubi_otp_csv::Answer200>(value.clone()).map(|_| ())),
+        ("issueUserSshCertificate", 200) => Some(serde_json::from_value::<issue_user_ssh_certificate::Answer200>(value.clone()).map(|_| ())),
+        ("reportHardwareTokenLost", 200) => Some(serde_json::from_value::<report_hardware_token_lost::Answer200>(value.clone()).map(|_| ())),
+        ("getOathTokens", 200) => Some(serde_json::from_value::<get_oath_tokens::Answer200>(value.clone()).map(|_| ())),
+        ("recoverEscrowedPivKey", 200) => Some(serde_json::from_value::<recover_escrowed_piv_key::Answer200>(value.clone()).map(|_| ())),
+        ("removeOathToken", 200) => Some(serde_json::from_value::<remove_oath_token::Answer200>(value.clone()).map(|_| ())),
+        ("removeYubiOtp", 200) => Some(serde_json::from_value::<remove_yubi_otp::Answer200>(value.clone()).map(|_| ())),
+        ("revokeUserSshCertificate", 200) => Some(serde_json::from_value::<revoke_user_ssh_certificate::Answer200>(value.clone()).map(|_| ())),
+        ("getUserSshCertificates", 200) => Some(serde_json::from_value::<get_user_ssh_certificates::Answer200>(value.clone()).map(|_| ())),
+        ("addYkvalClient", 200) => Some(serde_json::from_value::<add_ykval_client::Answer200>(value.clone()).map(|_| ())),
+        ("removeYkvalClient", 200) => Some(serde_json::from_value::<remove_ykval_client::Answer200>(value.clone()).map(|_| ())),
+        ("getYubiOtpTokens", 200) => Some(serde_json::from_value::<get_yubi_otp_tokens::Answer200>(value.clone()).map(|_| ())),
+        ("getOpenPgpKeys", 200) => Some(serde_json::from_value::<get_open_pgp_keys::Answer200>(value.clone()).map(|_| ())),
+        ("issueOpenPgpChallenge", 200) => Some(serde_json::from_value::<issue_open_pgp_challenge::Answer200>(value.clone()).map(|_| ())),
+        ("setMailEncryption", 200) => Some(serde_json::from_value::<set_mail_encryption::Answer200>(value.clone()).map(|_| ())),
+        ("publishOpenPgpKey", 200) => Some(serde_json::from_value::<publish_open_pgp_key::Answer200>(value.clone()).map(|_| ())),
+        ("registerOpenPgpKey", 200) => Some(serde_json::from_value::<register_open_pgp_key::Answer200>(value.clone()).map(|_| ())),
+        ("removeOpenPgpKey", 200) => Some(serde_json::from_value::<remove_open_pgp_key::Answer200>(value.clone()).map(|_| ())),
+        ("setSmimeCertificate", 200) => Some(serde_json::from_value::<set_smime_certificate::Answer200>(value.clone()).map(|_| ())),
+        ("withdrawOpenPgpKey", 200) => Some(serde_json::from_value::<withdraw_open_pgp_key::Answer200>(value.clone()).map(|_| ())),
         ("getPermissions", 200) => Some(serde_json::from_value::<get_permissions::Answer200>(value.clone()).map(|_| ())),
         ("definePermission", 200) => Some(serde_json::from_value::<define_permission::Answer200>(value.clone()).map(|_| ())),
         ("grantPermission", 200) => Some(serde_json::from_value::<grant_permission::Answer200>(value.clone()).map(|_| ())),
@@ -5546,6 +7533,11 @@ pub fn read_answer(operation_id: &str, status: u16, value: &serde_json::Value)
         ("pausePostLoginActivity", 200) => Some(serde_json::from_value::<pause_post_login_activity::Answer200>(value.clone()).map(|_| ())),
         ("resumePostLoginActivity", 200) => Some(serde_json::from_value::<resume_post_login_activity::Answer200>(value.clone()).map(|_| ())),
         ("startPostLoginActivity", 200) => Some(serde_json::from_value::<start_post_login_activity::Answer200>(value.clone()).map(|_| ())),
+        ("postRegistrationApprove", 200) => Some(serde_json::from_value::<post_registration_approve::Answer200>(value.clone()).map(|_| ())),
+        ("getRegistrationLinks", 200) => Some(serde_json::from_value::<get_registration_links::Answer200>(value.clone()).map(|_| ())),
+        ("postRegistrationLinksRevoke", 200) => Some(serde_json::from_value::<post_registration_links_revoke::Answer200>(value.clone()).map(|_| ())),
+        ("getRegistrationPending", 200) => Some(serde_json::from_value::<get_registration_pending::Answer200>(value.clone()).map(|_| ())),
+        ("postRegistrationReject", 200) => Some(serde_json::from_value::<post_registration_reject::Answer200>(value.clone()).map(|_| ())),
         ("getSamlAttributes", 200) => Some(serde_json::from_value::<get_saml_attributes::Answer200>(value.clone()).map(|_| ())),
         ("addSamlAttribute", 200) => Some(serde_json::from_value::<add_saml_attribute::Answer200>(value.clone()).map(|_| ())),
         ("addSamlDirectoryAttributeClaim", 200) => Some(serde_json::from_value::<add_saml_directory_attribute_claim::Answer200>(value.clone()).map(|_| ())),
@@ -5557,14 +7549,10 @@ pub fn read_answer(operation_id: &str, status: u16, value: &serde_json::Value)
         ("replaceSamlAttributes", 200) => Some(serde_json::from_value::<replace_saml_attributes::Answer200>(value.clone()).map(|_| ())),
         ("getSecretDestinations", 200) => Some(serde_json::from_value::<get_secret_destinations::Answer200>(value.clone()).map(|_| ())),
         ("addSecretDestination", 200) => Some(serde_json::from_value::<add_secret_destination::Answer200>(value.clone()).map(|_| ())),
+        ("getNewSecretDestinationForm", 200) => Some(serde_json::from_value::<get_new_secret_destination_form::Answer200>(value.clone()).map(|_| ())),
         ("removeSecretDestination", 200) => Some(serde_json::from_value::<remove_secret_destination::Answer200>(value.clone()).map(|_| ())),
         ("testSecretDestination", 200) => Some(serde_json::from_value::<test_secret_destination::Answer200>(value.clone()).map(|_| ())),
         ("updateSecretDestination", 200) => Some(serde_json::from_value::<update_secret_destination::Answer200>(value.clone()).map(|_| ())),
-        ("getCredentialStatus", 200) => Some(serde_json::from_value::<get_credential_status::Answer200>(value.clone()).map(|_| ())),
-        ("publishStatusList", 200) => Some(serde_json::from_value::<publish_status_list::Answer200>(value.clone()).map(|_| ())),
-        ("reinstateCredential", 200) => Some(serde_json::from_value::<reinstate_credential::Answer200>(value.clone()).map(|_| ())),
-        ("revokeCredential", 200) => Some(serde_json::from_value::<revoke_credential::Answer200>(value.clone()).map(|_| ())),
-        ("suspendCredential", 200) => Some(serde_json::from_value::<suspend_credential::Answer200>(value.clone()).map(|_| ())),
         _ => None,
     }
 }

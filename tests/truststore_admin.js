@@ -32,7 +32,7 @@
 //      its three functions refuses, and the layers go on reporting "not
 //      installed" rather than listing a truststore they cannot change.
 //   3. **THE ACTIONS AND THE VIEW, THROUGH THAT SLOT.** Add, the house refusal
-//      sentence both vendored jobs read, remove, paging, and the audit row.
+//      sentence both protocol jobs read, remove, paging, and the audit row.
 //   4. **THE ROUTING PIN.** Both doors are answered by the process holding the
 //      listeners; `/admin/tls` beside them and `/admin-api/tlsx` are not
 //      caught by the pin.
@@ -80,9 +80,14 @@ const path = require('path');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'truststore_admin',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_TRUSTSTORE_ADMIN_CHILD';
+
+// The CA the child's listener presents a certificate under, which every
+// handshake below verifies the listener against; set when it is built.
+const LISTENER_CA = { pem: '' };
 
 // A bundle OpenSSL will not read, shaped exactly like one it would: the regex
 // that finds PEM blocks accepts it, which is the case the strict check exists
@@ -115,6 +120,8 @@ async function mintAnchors() {
 // mutant deleting the apply survived it. So: a listener registered the way
 // `server.js` registers the main port, asked-for-never-required like that port,
 // reporting `socket.authorized` back to a client presenting a real chain.
+// The client verifies the LISTENER (LISTENER_CA): the verdict under test is
+// the server's on the client, and nothing here dials unverified.
 function listenerVerifies(server, client) {
   log.debug("Entering listenerVerifies().");
   log.debug("Leaving listenerVerifies().");
@@ -122,7 +129,7 @@ function listenerVerifies(server, client) {
     const https = require('https');
     const req = https.request({
       host: '127.0.0.1', port: server.address().port, path: '/', method: 'GET',
-      cert: client.cert, key: client.key, rejectUnauthorized: false,
+      cert: client.cert, key: client.key, ca: [LISTENER_CA.pem],
       agent: false
     }, function (res) {
       let text = '';
@@ -187,8 +194,11 @@ async function thePrimitives(t) {
     // it is counted beside the truststore rather than in it.
     const issuedRoot = function () {
       log.debug("Entering issuedRoot().");
-      const held = require('../common/tls_client_certificates')
-        .trustAnchorPem() ? 1 : 0;
+      // The Root and, since #2292, the Intermediates and client Issuing
+      // CAs beneath it.
+      const issued = require('../common/tls_client_certificates');
+      const held = issued.trustAnchorPem()
+        ? 1 + issued.issuerPems().length : 0;
       log.debug("Leaving issuedRoot().");
       return held;
     };
@@ -277,16 +287,32 @@ async function childBody() {
   report.installedAfterFull = view().installed;
   report.countBefore = view().total;
 
-  // A LISTENER OF THIS PROCESS'S OWN, registered like the main port.
+  // A LISTENER OF THIS PROCESS'S OWN, registered like the main port:
+  // `clientAuthOptions('optional')`, the function `server.js` builds it
+  // with. It presents a certificate under a CA of this child's own — handed
+  // to `trustClientCertificatesOn()` too, so every truststore change below
+  // re-applies it rather than the service's uncertified one (no
+  // `pki.start()` ran here).
   const https = require('https');
+  const testCa = require('./protocol/outbound_test_ca');
+  const listenerCa = await testCa.makeCa();
+  const listenerLeaf = await testCa.listenerCertificate(listenerCa,
+                                                        '127.0.0.1');
+  LISTENER_CA.pem = listenerCa.certPem;
   const listener = https.createServer(
-    Object.assign({ requestCert: true, rejectUnauthorized: false },
-                  tls.clientTruststoreOptions()),
+    Object.assign(tls.clientAuthOptions('optional'),
+                  tls.clientTruststoreOptions(),
+                  { key: listenerLeaf.key, cert: listenerLeaf.cert }),
     function (req, res) {
       res.end(req.socket.authorized ? 'verified' : 'unverified');
     });
   await new Promise(function (ok) { listener.listen(0, '127.0.0.1', ok); });
-  tls.trustClientCertificatesOn(listener, 'the truststore_admin test listener');
+  tls.trustClientCertificatesOn(listener, 'the truststore_admin test listener',
+    function () {
+      log.debug("Entering the listener's certificateOf().");
+      log.debug("Leaving the listener's certificateOf().");
+      return { key: listenerLeaf.key, cert: listenerLeaf.cert };
+    });
   report.handshakeBefore = await listenerVerifies(listener, anchors.clientA);
 
   report.unknown = adminActions.truststoreAction({ action: 'clear' }, {});
@@ -527,7 +553,7 @@ function theProductRefusal(t) {
   // path nothing is registered on, Express's own 404. The gated doors (the
   // console page and /admin-api/tls/trust) are the only ones, and sections
   // 1 to 4 drive them.
-  t.check(!!report && report.status === 404 &&
+  t.check(!!report && report.status === HttpStatus.NOT_FOUND &&
           /Cannot POST \/tls\/trust/.test(String(report.body || '')),
           'a development service has no POST /tls/trust: it answers as an ' +
           'unrouted path',

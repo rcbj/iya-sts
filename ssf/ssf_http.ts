@@ -114,7 +114,12 @@ import InstanceSlot = require('../common/instance_slot');
 // directory: it requires nothing here.
 import realms = require('../common/realms');
 import version = require('../common/version');
+// Whether the User-Agent may name the build (#2142). A leaf of this module.
+import mode = require('../common/mode');
 import OutboundTls = require('../common/outbound_tls');
+// The shared agent, deadline and connect timeout (#2220).
+import OutboundLimits = require('../common/outbound_limits');
+import HttpStatus = require('../common/http_status');
 
 const { URL } = nodeUrl;
 
@@ -122,9 +127,8 @@ const { URL } = nodeUrl;
 // receiver unasked — that is what RFC 8935 push IS — so the receiver's log is
 // the only place its operator can find out what has been talking to them. RFC
 // 9110 product form; common/version.js owns the one copy of the product token.
-// Built once at require time: the version cannot change while the process
-// runs.
-const USER_AGENT = version.userAgent('ssf-transmitter');
+// Built per push since #2142 (`defaultDeps()`'s `userAgent` getter): product
+// leaves the build out, and the mode is per realm.
 
 // THE OUTBOUND TRANSPORT POLICY, as `common/outbound_tls.ts` takes it (#171).
 // No plain http in product at all: RFC 8935 names no loopback exception, and
@@ -157,7 +161,9 @@ const PUSH_TRANSPORT = {
 // object; 64 KiB is three orders of magnitude of headroom and still a bound.
 // `ssf.pushMaxResponseBytes` since 2026-09-12, read per push; this constant is
 // its default and is kept as an export for what printed it.
-const MAX_BODY_BYTES = 64 * 1024;
+import SsfProperties = require('./properties');
+import writeScope = require('../persistence/write_scope');
+const MAX_BODY_BYTES = SsfProperties.MAX_BODY_BYTES;
 
 // The media type of a SET on the wire (RFC 8417 section 2.3). It is not
 // `application/jwt` and a receiver that dispatches on the type — several do —
@@ -617,6 +623,12 @@ class SsfHttp {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering SsfHttp.pushSet().");
+    const open = writeScope.insideUnit('a Security Event Token');
+    if (open) {
+      log.debug("Leaving SsfHttp.pushSet(). Inside a unit.");
+      return Promise.resolve({ ok: false, status: 0, err: '', description: '',
+        errorCode: 'STS-STORE-0212', why: open });
+    }
     // THE ADDRESS IS VETTED AS EVERY OTHER OUTBOUND DIAL'S IS (#1492, ASVS 5.0.0
     // 1.3.6): a stream client names this URL. This service's own receivers are
     // the one exception, already pinned by certificate below.
@@ -844,11 +856,13 @@ class SsfHttp {
           requestOptions.lookup = require('../federation/federation_http')
             .pinnedLookup(vetted);
         }
+        OutboundLimits.useAgent(requestOptions, secure);
         request = (secure ? https : http).request(requestOptions,
                                                   function (response) {
           const status = response.statusCode || 0;
           const location = response.headers.location;
-          if (status >= 300 && status < 400 && location) {
+          if (status >= HttpStatus.MULTIPLE_CHOICES &&
+              status < HttpStatus.BAD_REQUEST && location) {
             response.destroy();
             return done({ ok: false, status: status, err: '',
               description: '',
@@ -883,7 +897,8 @@ class SsfHttp {
                      'success an EMPTY 202 and a failure a small JSON ' +
                      'object, so this is not a push endpoint answering.' });
             }
-            if (status === 202 || status === 200 || status === 204) {
+            if (status === HttpStatus.ACCEPTED || status === HttpStatus.OK ||
+                status === HttpStatus.NO_CONTENT) {
               // 202 is what RFC 8935 section 2.3 specifies. 200 and 204 are
               // accepted as well and NOT silently: a receiver answering one of
               // those is very slightly wrong, the event did arrive, and a mock
@@ -892,7 +907,8 @@ class SsfHttp {
               // was.
               return done({ ok: true, status: status, err: '',
                 description: '',
-                why: status === 202 ? '' : 'it answered ' + status +
+                why: status === HttpStatus.ACCEPTED ? '' : 'it answered ' +
+                  status +
                      ' rather than the 202 RFC 8935 section 2.3 specifies. ' +
                      'The event was accepted; a stricter transmitter might ' +
                      'not have treated it as delivered.' });
@@ -908,7 +924,7 @@ class SsfHttp {
               // diagnosis — so it is carried rather than discarded.
               json = null;
             }
-            if (status === 400 && json && json.err) {
+            if (status === HttpStatus.BAD_REQUEST && json && json.err) {
               return done({ ok: false, status: status, err: String(json.err),
                 description: String(json.description || ''),
                 errorCode: 'STS-SSF-0038',
@@ -922,7 +938,8 @@ class SsfHttp {
               // A 5xx or a 429 is the receiver not coping rather than
               // refusing, which is the one kind of answer `ssf.pushRetries`
               // may try again.
-              retryable: status >= 500 || status === 429,
+              retryable: status >= HttpStatus.INTERNAL_SERVER_ERROR ||
+                status === HttpStatus.TOO_MANY_REQUESTS,
               why: 'it answered ' + status + (text
                 ? ': ' + text.slice(0, 200) : ' with no body') });
           });
@@ -950,6 +967,13 @@ class SsfHttp {
           errorCode: 'STS-SSF-0042',
           why: 'it did not answer within ' + timeoutMs() +
                'ms (ssf.pushTimeoutMs)' });
+      });
+      OutboundLimits.guard(request, {
+        timeoutMs: timeoutMs(), secure: secure, where: target.origin,
+        onTimeout: function (why: string) {
+          done({ ok: false, status: 0, err: '', description: '',
+            retryable: true, errorCode: 'STS-SSF-0042', why: 'it ' + why });
+        }
       });
       request.on('error', function (e) {
         log.debug("Caught in a callback in pushSet(): " +
@@ -1081,6 +1105,7 @@ class SsfHttp {
         };
       }
       let request = null;
+      OutboundLimits.useAgent(requestOptions, secure);
       try {
         request = (secure ? https : http).request(requestOptions,
                                                   function (response) {
@@ -1114,7 +1139,7 @@ class SsfHttp {
                         ((e && e.message) || e));
               json = null;
             }
-            if (status === 200 && json && typeof json === 'object') {
+            if (status === HttpStatus.OK && json && typeof json === 'object') {
               return done({ ok: true, status: status, json: json, why: '' });
             }
             return done({ ok: false, status: status, json: json,
@@ -1143,6 +1168,13 @@ class SsfHttp {
         done({ ok: false, status: 0, json: null, errorCode: 'STS-SSF-0042',
           why: 'it did not answer within ' + timeoutMs +
                'ms (ssf.pushTimeoutMs)' });
+      });
+      OutboundLimits.guard(request, {
+        timeoutMs: timeoutMs, secure: secure, where: target.origin,
+        onTimeout: function (why: string) {
+          done({ ok: false, status: 0, json: null, errorCode: 'STS-SSF-0042',
+            why: 'it ' + why });
+        }
       });
       request.on('error', function (e) {
         log.debug("Caught in a callback in pollOwn(): " +
@@ -1397,7 +1429,15 @@ class SsfHttp {
       hostForUrl: helpers.hostForUrl,
       pinnedBaseUrl: helpers.pinnedBaseUrl,
       baseUrlOf: helpers.baseUrlOf,
-      userAgent: USER_AGENT,
+      // ASKED PER REQUEST (#2142): product leaves the build out, and the
+      // mode is per realm and may change while the process runs.
+      get userAgent(): string {
+        helpers.log.debug("Entering SsfHttp.defaultDeps().userAgent.");
+        const out = version.userAgent('ssf-transmitter',
+          mode.publishesBuildDetail());
+        helpers.log.debug("Leaving SsfHttp.defaultDeps().userAgent.");
+        return out;
+      },
       loadTlsServer: function () {
         return require('../tls/tls_server');
       }

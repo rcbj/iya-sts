@@ -59,6 +59,11 @@ const REGISTRATION = '/admin/device-registration';
 const MONITOR = '/admin/devices/monitor';
 
 /**
+ * Directory → Devices → Register a device (#1132): the one create form.
+ */
+const NEW = '/admin/devices/new';
+
+/**
  * Draws the device register's three pages: Directory → Devices (the list, or
  * one device) from `GET /admin-api/devices`, Device registration from `GET
  * /admin-api/device-registration` and Monitoring → Devices from `GET
@@ -77,6 +82,57 @@ class DevicesPage {
    */
   static render(view: Json, ctx: Json): string {
     return DevicesPage.listBody(ctx, view);
+  }
+
+  /**
+   * Draws Directory → Devices → Register a device (#1132) from the answer of
+   * `GET /admin-api/devices/new`: the one create form, its required field
+   * called out as New user's are.
+   *
+   * @param view - the answer, with `state` after a refused create
+   * @param ctx - the render context (`WebKit.context()`)
+   * @returns the body as HTML
+   */
+  static newBody(view: Json, ctx: Json): string {
+    const t = kitEscaping(ctx.t);
+    const choices = function (list: string[], blank: string | null): Json[] {
+      return (blank === null ? [] : [{ value: '', label: blank }])
+        .concat((list || []).map(function (one) {
+          return { value: one, label: one };
+        }));
+    };
+    return kit.createForm(view, {
+      post: NEW, action: 'create',
+      heading: t.html('consoleDevices.listHtml.registerHeading'),
+      button: t.html('consoleDevices.listHtml.register'),
+      before: kit.note(t.html('consoleDevices.listHtml.registerNote')),
+      words: {
+        owner: { label: t.html('consoleDevices.listHtml.owner') },
+        ownerKind: { label: t.html('consoleDevices.listHtml.ownerKind'),
+                     type: 'select',
+                     choices: choices(view.ownerKinds, null) },
+        label: { label: t.html('consoleDevices.listHtml.label'),
+                 attrs: { maxlength: 128 } },
+        platform: { label: t.html('consoleDevices.listHtml.platform'),
+                    type: 'select',
+                    choices: choices(view.platforms,
+                      t.text('consoleDevices.listHtml.unstated')) },
+        model: { label: t.html('consoleDevices.listHtml.model'),
+                 attrs: { maxlength: 128 } },
+        os: { label: t.html('consoleDevices.listHtml.os'),
+              attrs: { maxlength: 128 } },
+        applications: {
+          label: t.html('consoleDevices.listHtml.applications'),
+          placeholder: t.text('consoleDevices.listHtml.appsHint') },
+        keyKind: { label: t.html('consoleDevices.listHtml.firstKey'),
+                   type: 'select',
+                   choices: choices(view.keyKinds,
+                     t.text('consoleDevices.listHtml.none')) },
+        key: { label: t.html('consoleDevices.newDevice.key'), type: 'long',
+               hint: t.html('consoleDevices.newDevice.keyHint'),
+               placeholder: t.text('consoleDevices.listHtml.keyHint') }
+      }
+    }, t);
   }
 
   // -------------------------------------------------------------------------
@@ -112,7 +168,10 @@ class DevicesPage {
     const esc = kit.esc.bind(kit);
     const f = json.filter;
     const v = json.vocabulary;
-    const filters = '<form method="get" action="' + LIST + '"><div ' +
+    // The fragment is the Devices tab. A GET with none reloads onto
+    // Metadata, and the filtered list stays on this panel.
+    const filters = '<form method="get" action="' + LIST +
+      '#devices-tab-devices"><div ' +
       'class="formrow"><label for="dev-q">' +
       t.html('consoleDevices.listHtml.search') + '</label><input ' +
       'type="text" id="dev-q" name="q" size="24" value="' + esc(f.q || '') +
@@ -146,7 +205,8 @@ class DevicesPage {
       '<button type="submit">' + t.html('consoleDevices.listHtml.filter') +
       '</button>' +
       (Object.keys(f).length
-        ? ' <a href="' + LIST + '">' + t.html('consoleDevices.listHtml.clear') +
+        ? ' <a href="' + LIST + '#devices-tab-devices">' +
+          t.html('consoleDevices.listHtml.clear') +
           '</a>'
         : '') +
       '</div></form>';
@@ -175,48 +235,11 @@ class DevicesPage {
     const create = canWrite
       ? '<h2 data-tab="register">' +
       t.html('consoleDevices.listHtml.registerHeading') + '</h2>' +
-      kit.note(t.html('consoleDevices.listHtml.registerNote')) +
-      '<form method="post" action="' + LIST + '">' +
-      '<input type="hidden" name="action" value="create">' +
-      '<div class="formrow"><label for="dev-n-label">' +
-      t.html('consoleDevices.listHtml.label') + '</label>' +
-      '<input type="text" id="dev-n-label" name="label" size="30" ' +
-      'maxlength="128"></div>' +
-      '<div class="formrow"><label for="dev-n-ok">' +
-      t.html('consoleDevices.listHtml.ownerKind') + '</label>' +
-      '<select id="dev-n-ok" name="ownerKind">' +
-      this.options(v.ownerKinds, 'person', null) + '</select>' +
-      '<label for="dev-n-owner">' + t.html('consoleDevices.listHtml.owner') +
-      '</label><input type="text" ' +
-      'id="dev-n-owner" name="owner" size="24" required></div>' +
-      '<div class="formrow"><label for="dev-n-p">' +
-      t.html('consoleDevices.listHtml.platform') + '</label>' +
-      '<select id="dev-n-p" name="platform">' +
-      this.options(v.platforms, '',
-                   t.text('consoleDevices.listHtml.unstated')) +
-      '</select>' +
-      '<label for="dev-n-m">' + t.html('consoleDevices.listHtml.model') +
-      '</label><input type="text" id="dev-n-m" ' +
-      'name="model" size="20" maxlength="128"><label for="dev-n-os">' +
-      t.html('consoleDevices.listHtml.os') +
-      '</label><input type="text" id="dev-n-os" name="os" size="16" ' +
-      'maxlength="128"></div>' +
-      '<div class="formrow"><label for="dev-n-apps">' +
-      t.html('consoleDevices.listHtml.applications') + '</label>' +
-      '<input type="text" id="dev-n-apps" name="applications" size="40" ' +
-      'placeholder="' + esc(t.text('consoleDevices.listHtml.appsHint')) +
-      '"></div>' +
-      '<div class="formrow"><label for="dev-n-kk">' +
-      t.html('consoleDevices.listHtml.firstKey') + '</label>' +
-      '<select id="dev-n-kk" name="keyKind">' +
-      this.options(['x509', 'jwk', 'webauthn'], '',
-                   t.text('consoleDevices.listHtml.none')) + '</select>' +
-      '<textarea id="dev-n-key" name="key" rows="3" cols="60" ' +
-      'placeholder="' + esc(t.text('consoleDevices.listHtml.keyHint')) +
-      '"></textarea></div>' +
-      '<div class="formrow"><button type="submit">' +
-      t.html('consoleDevices.listHtml.register') + '</button></div>' +
-      '</form>'
+      // THE REGISTER TAB IS THE WAY TO THE CREATE PAGE (#1132): Register a
+      // device draws the one create form, its required field called out as
+      // New user's are.
+      kit.frame(kit.note(t.html('consoleDevices.listHtml.registerNote')) +
+        kit.createLink(NEW, t.html('consoleDevices.newDevice.button')))
       : kit.note(t.html('consoleDevices.listHtml.readOnly'));
     // The note's three links carry hrefs, which a message may not: the
     // words between them are messages and the anchors are code.
@@ -239,7 +262,9 @@ class DevicesPage {
       // THE LIST IS A TAB (2026-10-12), headed by the page's own name; the
       // tiles and the lead are Metadata.
       '<h2 data-tab="devices">' + t.html('console.nav.devices') + '</h2>' +
-      filters + nav.head + '<table class="grid"><thead><tr><th>' +
+      // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): each tab's
+      // content is one frame, its heading being the tab's label.
+      kit.frame(filters + nav.head + '<table class="grid"><thead><tr><th>' +
       t.html('consoleDevices.listHtml.thDevice') + '</th>' +
       '<th>' + t.html('consoleDevices.listHtml.thOwner') + '</th><th>' +
       t.html('consoleDevices.listHtml.thKeys') + '</th><th>' +
@@ -251,7 +276,7 @@ class DevicesPage {
       (rows || '<tr><td colspan="7">' + (Object.keys(f).length
         ? t.html('consoleDevices.listHtml.noMatch')
         : t.html('consoleDevices.listHtml.noneYet')) + '</td></tr>') +
-      '</tbody></table>' + nav.foot +
+      '</tbody></table>' + nav.foot) +
       create;
   }
 
@@ -294,7 +319,9 @@ class DevicesPage {
         (c.reason ? ': ' + esc(c.reason) : '')
         : t.html('consoleDevices.deviceHtml.neverChanged');
     };
-    const facts = '<table class="grid"><tbody>' +
+    // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the facts and
+    // each section below are a frame each.
+    const facts = kit.frame('<table class="grid"><tbody>' +
       '<tr><th>' + t.html('consoleDevices.deviceHtml.thId') +
       '</th><td><code>' + esc(d.id) + '</code><br><small><code>' +
       esc(d.dn) + '</code></small></td></tr>' +
@@ -342,9 +369,9 @@ class DevicesPage {
       '</td></tr>' +
       '<tr><th>' + t.html('consoleDevices.deviceHtml.thLastUsed') +
       '</th><td>' + esc(d.lastUsed || '—') + '</td></tr>' +
-      '</tbody></table>';
-    const apps = '<h2>' + t.html('consoleDevices.deviceHtml.appsHeading') +
-      '</h2>' +
+      '</tbody></table>');
+    const apps = kit.frame('<h2>' +
+      t.html('consoleDevices.deviceHtml.appsHeading') + '</h2>' +
       (d.applications.length ? '<ul>' + d.applications.map(
         function (dn: string, i: number): string {
           const name = d.applicationNames[i];
@@ -352,7 +379,7 @@ class DevicesPage {
             'application=' + encodeURIComponent(name) + '">' + esc(name) +
             '</a> ' : '') + '<small><code>' + esc(dn) + '</code></small></li>';
         }).join('') + '</ul>'
-        : kit.note(t.html('consoleDevices.deviceHtml.none')));
+        : kit.note(t.html('consoleDevices.deviceHtml.none'))));
     const keyRows = d.keys.map(function (k: Json): string {
       return '<tr><td>' + esc(k.label) + '<br><small><code>' + esc(k.id) +
         '</code></small></td><td>' + esc(k.kind) + '</td><td><small><code>' +
@@ -375,8 +402,9 @@ class DevicesPage {
             t.html('consoleDevices.deviceHtml.remove') + '</button></form>'
           : '') + '</td></tr>';
     }).join('');
-    const keys = '<h2>' + t.html('consoleDevices.deviceHtml.keysHeading') +
-      '</h2>' + kit.note(t.html('consoleDevices.deviceHtml.keysNote')) +
+    const keys = kit.frame('<h2>' +
+      t.html('consoleDevices.deviceHtml.keysHeading') + '</h2>' +
+      kit.note(t.html('consoleDevices.deviceHtml.keysNote')) +
       (keyRows
         ? '<table class="grid"><thead><tr><th>' +
           t.html('consoleDevices.deviceHtml.thKey') + '</th><th>' +
@@ -386,9 +414,9 @@ class DevicesPage {
           '</th><th>' + t.html('consoleDevices.deviceHtml.thAttestation') +
           '</th><th>' + t.html('consoleDevices.deviceHtml.thAdded') +
           '</th><th></th></tr></thead><tbody>' + keyRows + '</tbody></table>'
-        : kit.note(t.html('consoleDevices.deviceHtml.none')));
+        : kit.note(t.html('consoleDevices.deviceHtml.none'))));
     const v = { platforms: vocabulary.platforms };
-    const compliance = '<h2>' +
+    const compliance = kit.frame('<h2>' +
       t.html('consoleDevices.deviceHtml.complianceHeading') + '</h2>' +
       kit.note(t.html('consoleDevices.deviceHtml.complianceNote')) +
       '<form method="post" action="' + LIST + '">' +
@@ -403,8 +431,8 @@ class DevicesPage {
       'id="dev-c-reason" name="reason" size="40" maxlength="500"></div>' +
       '<div class="formrow"><button type="submit">' +
       t.html('consoleDevices.deviceHtml.setCompliance') + '</button>' +
-      '</div></form>';
-    const status = '<h2>' +
+      '</div></form>');
+    const status = kit.frame('<h2>' +
       t.html('consoleDevices.deviceHtml.compromiseHeading') + '</h2>' +
       (d.status === 'compromised'
       ? kit.note(t.html('consoleDevices.deviceHtml.compromisedNote')) +
@@ -425,10 +453,10 @@ class DevicesPage {
         'id="dev-s-reason" name="reason" size="40" maxlength="500">' +
         '<button type="submit" class="danger">' +
         t.html('consoleDevices.deviceHtml.markCompromised') + '</button>' +
-        '</div></form>');
+        '</div></form>'));
     const forms = canWrite
       ? compliance + status +
-        '<h2>' + t.html('consoleDevices.deviceHtml.addKeyHeading') +
+        kit.frame('<h2>' + t.html('consoleDevices.deviceHtml.addKeyHeading') +
         '</h2>' + kit.note(t.html('consoleDevices.deviceHtml.addKeyNote')) +
         '<form method="post" action="' + LIST + '">' +
         hidden('action', 'add-key') + hidden('id', d.id) +
@@ -445,8 +473,9 @@ class DevicesPage {
         '"></textarea></div>' +
         '<div class="formrow"><button type="submit">' +
         t.html('consoleDevices.deviceHtml.addKey') + '</button>' +
-        '</div></form>' +
-        '<h2>' + t.html('consoleDevices.deviceHtml.editHeading') + '</h2>' +
+        '</div></form>') +
+        kit.frame('<h2>' + t.html('consoleDevices.deviceHtml.editHeading') +
+        '</h2>' +
         kit.note(t.html('consoleDevices.deviceHtml.editNote')) +
         '<form method="post" action="' + LIST + '">' +
         hidden('action', 'update') + hidden('id', d.id) +
@@ -482,14 +511,15 @@ class DevicesPage {
         'value="' + esc(d.applicationNames.filter(Boolean).join(', ')) +
         '"></div><div class="formrow"><button type="submit">' +
         t.html('consoleDevices.deviceHtml.save') + '</button>' +
-        '</div></form>' +
-        '<h2>' + t.html('consoleDevices.deviceHtml.remove') + '</h2>' +
+        '</div></form>') +
+        kit.frame('<h2>' + t.html('consoleDevices.deviceHtml.remove') +
+        '</h2>' +
         kit.note(t.html('consoleDevices.deviceHtml.removeNote')) +
         '<form method="post" action="' + LIST + '">' +
         hidden('action', 'remove') + hidden('id', d.id) +
         '<button type="submit" class="danger">' +
         t.html('consoleDevices.deviceHtml.removeDevice') + '</button>' +
-        '</form>'
+        '</form>')
       : kit.note(t.html('consoleDevices.deviceHtml.readOnly'));
     return facts + apps + keys + forms;
   }
@@ -554,7 +584,7 @@ class DevicesPage {
           t.html('consoleDevices.registrationHtml.notBuilt') + '</span>';
     };
     return kit.note(t.html('consoleDevices.registrationHtml.leadBefore') +
-        '<a href="' + LIST + '">' +
+        '<a href="' + LIST + '#devices-tab-devices">' +
         t.html('consoleDevices.registrationHtml.devices') + '</a>' +
         t.html('consoleDevices.registrationHtml.leadAfter'),
         t.text('consoleDevices.listHtml.whatThisIs')) +
@@ -643,7 +673,7 @@ class DevicesPage {
       '<tr><td>' + t.html('consoleDevices.registrationHtml.doorAdmin') +
       '</td><td>' + state(true) + '</td><td>' +
       t.html('consoleDevices.registrationHtml.adminBefore') +
-      '<a href="' + LIST + '">' +
+      '<a href="' + LIST + '#devices-tab-devices">' +
       t.html('consoleDevices.registrationHtml.devices') + '</a>' +
       t.html('consoleDevices.registrationHtml.adminAfter') + '</td></tr>' +
       '<tr><td>' + t.html('consoleDevices.registrationHtml.doorMdm') +
@@ -682,9 +712,49 @@ class DevicesPage {
           ? (json.decisions.compliantDeviceAttested ? 'attested' : 'yes')
           : 'no',
         acr: json.decisions.acr, claim: json.decisions.claim })) +
+      DevicesPage.adminDeviceHtml(json.decisions.adminDevice, t) +
       '<h2 data-tab="settings">' +
       t.html('consoleDevices.registrationHtml.settings') + '</h2>' +
       SettingsForms.forms(json.settings, REGISTRATION, undefined, t);
+  }
+
+  // THE ADMINISTRATIVE SURFACE'S REQUIREMENT (#2179): required and armed,
+  // in force and NOT YET armed — a warning, because until an administrator
+  // signs in from a compliant device every administrator is admitted — or
+  // off. An answer from a server older than #2179 carries none.
+  /**
+   * Draws the administrative surface's device requirement for this realm.
+   *
+   * @param state - `decisions.adminDevice`, or undefined
+   * @param t - the escaping translator
+   * @returns the note as HTML, or '' when the answer carries none
+   */
+  static adminDeviceHtml(state: Json, t: Json): string {
+    if (!state) {
+      return '';
+    }
+    const which = !state.inForce ? 'off' : (state.armed ? 'armed'
+                                                         : 'pending');
+    const html = t.html('consoleDevices.registrationHtml.adminDeviceNote', {
+      state: which, armedAt: String(state.armedAt || '') });
+    // THE AUTO-ARM WINDOW (ASVS 5.0.0 8.4.2), off unless
+    // `armAfterDays` is above 0: while the requirement is pending, a second
+    // warning says when it arms by itself, with the time left, or that the
+    // next administrator's sign-in starts the clock. An older server's
+    // answer carries no `armAfterDays`, and draws nothing more.
+    const days = Number(state.armAfterDays) || 0;
+    if (which !== 'pending' || days <= 0) {
+      return which === 'pending' ? kit.warn(html) : kit.note(html);
+    }
+    const left = Math.max(0, Number(state.armsInSeconds) || 0);
+    const windowHtml = t.html(
+      'consoleDevices.registrationHtml.adminDeviceWindow',
+      { started: state.armsAt ? 'yes' : 'no', days: days,
+        armsAt: String(state.armsAt || ''),
+        leftDays: Math.floor(left / 86400),
+        leftHours: Math.floor((left % 86400) / 3600),
+        setting: String(state.windowSetting || '') });
+    return kit.warn(html) + kit.warn(windowHtml);
   }
 
   // Called by `web_pages.ts` like registrationHtml(), and for the same

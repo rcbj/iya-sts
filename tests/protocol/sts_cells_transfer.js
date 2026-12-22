@@ -45,6 +45,7 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const expectation = require("./expectation.js");
 const kit = require("./cells_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -97,7 +98,7 @@ function authorizeUrl(realmBase, pair, state) {
 async function reportAt(realmBase) {
   log.debug("Entering reportAt().");
   const view = await kit.api(realmBase, "GET", "/cells");
-  assert.strictEqual(view.status, 200, view.raw.slice(0, 300));
+  assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 300));
   const body = view.body || {};
   log.debug("Leaving reportAt().");
   return {
@@ -152,12 +153,13 @@ async function setUp(cells) {
                     const got = await kit.api(realm.b, "GET",
                       "/applications?application=" +
                       encodeURIComponent(CLIENT));
-                    return got.status === 200 && got.body && got.body.found;
+                    return got.status === HttpStatus.OK && got.body && got.body
+                      .found;
                   });
   const made = await kit.createPerson(realm.a, PERSON, PASSWORD,
                                       cells.ids.b);
   check("the traveller is created, homed in " + cells.ids.b, function () {
-    assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+    assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   });
   await kit.homed(realm.a, REALM, cells.ids.b, 1);
   log.debug("Leaving setUp().");
@@ -176,7 +178,8 @@ async function signInThroughA(realm) {
   const posted = await kit.postScreen(jar, first.location, PERSON, PASSWORD);
   const homePin = jar.get("sts_cell");
   check("the login at cell A restarts the flow at home, pinned", function () {
-    assert.strictEqual(posted.status, 303, posted.status + " " +
+    assert.strictEqual(posted.status, HttpStatus.SEE_OTHER, posted.status +
+                       " " +
       kit.said(posted.text));
     assert.ok(homePin, "no pin: " + JSON.stringify(posted.set));
   });
@@ -184,7 +187,8 @@ async function signInThroughA(realm) {
   const signedIn = await kit.postScreen(jar, again.location, PERSON,
                                         PASSWORD);
   check("and the person signs in at home through cell A", function () {
-    assert.ok(signedIn.status >= 300 && signedIn.status < 400,
+    assert.ok(signedIn.status >= HttpStatus.MULTIPLE_CHOICES && signedIn
+      .status < HttpStatus.BAD_REQUEST,
       signedIn.status + " " + kit.said(signedIn.text));
   });
   const flow = await kit.drive(jar, signedIn.location, REDIRECT);
@@ -243,7 +247,7 @@ async function test() {
     redirect_uri: REDIRECT, client_id: CLIENT,
     code_verifier: signed.verifier });
   check("the code of the flow redeems at cell A", function () {
-    assert.strictEqual(firstTokens.status, 200,
+    assert.strictEqual(firstTokens.status, HttpStatus.OK,
                        firstTokens.raw.slice(0, 300));
   });
   const pair = kit.pkce();
@@ -262,7 +266,7 @@ async function test() {
     redirect_uri: REDIRECT, client_id: CLIENT, code_verifier: pair.verifier });
   const still = await reportAt(realm.a);
   check("and its code redeems at cell A", function () {
-    assert.strictEqual(tokens.status, 200, tokens.raw.slice(0, 300));
+    assert.strictEqual(tokens.status, HttpStatus.OK, tokens.raw.slice(0, 300));
   });
   check("with nothing relayed: the session is served where it is held",
         function () {
@@ -281,7 +285,8 @@ async function test() {
   const disabled = await kit.api(realm.b, "POST", "/users/disable",
                                  { user: PERSON });
   check("the person is disabled at cell B", function () {
-    assert.strictEqual(disabled.status, 200, disabled.raw.slice(0, 300));
+    assert.strictEqual(disabled.status, HttpStatus.OK, disabled.raw.slice(0,
+      300));
   });
   const ended = await kit.until("cell A drops the projection",
     REVOCATION_BOUND_MS, async function () {
@@ -299,7 +304,8 @@ async function test() {
       grant_type: "refresh_token", refresh_token: refreshToken,
       client_id: CLIENT });
     check("a refresh at cell A is refused", function () {
-      assert.strictEqual(refreshed.status, 400, refreshed.raw.slice(0, 300));
+      assert.strictEqual(refreshed.status, HttpStatus.BAD_REQUEST, refreshed.raw
+        .slice(0, 300));
       assert.strictEqual(refreshed.body && refreshed.body.error,
                          "invalid_grant", refreshed.raw.slice(0, 300));
     });

@@ -21,8 +21,6 @@
 
 import kit = require('./web_kit');
 
-type Json = any;
-
 /**
  * Draws Policies from the answer of `GET /admin-api/policies`: every kind of
  * policy a realm holds — password, authentication and the others — each
@@ -68,26 +66,35 @@ class PoliciesPage {
     // its own. The profile list is reference, so it is the last tab.
     const panels = view.kinds.map(function (kind) {
       let html;
-      if (kind.id === 'password') {
-        html = PoliciesPage.passwordPolicySection(view, t, view.state);
-      } else if (kind.id === 'authn') {
-        html = PoliciesPage.authnPolicySection(view, t);
-      } else if (kind.id === 'attributes') {
-        html = PoliciesPage.attributePolicySection(view, t, view.state);
-      } else {
-        html = PoliciesPage.genericPolicySection(view, kind, t, view.state);
+      switch (kind.id) {
+        case 'password':
+          html = PoliciesPage.passwordPolicySection(view, t, view.state);
+          break;
+        case 'authn':
+          html = PoliciesPage.authnPolicySection(view, t, view.state);
+          break;
+        case 'attributes':
+          html = PoliciesPage.attributePolicySection(view, t, view.state);
+          break;
+        default:
+          html = PoliciesPage.genericPolicySection(view, kind, t, view.state);
+          break;
       }
-      return { id: 'tab-' + kind.id, label: kind.label, html: html };
+      // EVERY SECTION OF EVERY TAB IS A FRAME (`secframe`, rcbj
+      // 2026-11-16), as Key pairs' are: the kind's `<h2>` section here, and
+      // each block under it a frame inside that, drawn by its section.
+      return { id: 'tab-' + kind.id, label: kind.label,
+               html: kit.frame(html) };
     });
     // EXPORT AND IMPORT (#1713): a tab of its own, beside the profile list,
     // since both act on every kind at once.
     panels.push({ id: 'tab-transfer',
       label: t.text('consolePolicies.transfer.tab'),
-      html: PoliciesPage.transferSection(view, t) });
+      html: kit.frame(PoliciesPage.transferSection(view, t)) });
     panels.push({ id: 'tab-profiles',
       label: t.text('consolePolicies.profiles.tab'),
-      html: '<h2 id="profiles">' + t.html('consolePolicies.profiles.heading') +
-      '</h2>' +
+      html: kit.frame('<h2 id="profiles">' +
+      t.html('consolePolicies.profiles.heading') + '</h2>' +
       kit.note(t.html('consolePolicies.profiles.note')) +
       listedNav.head +
       '<table><tr><th>' + t.html('consolePolicies.profiles.kind') +
@@ -116,7 +123,7 @@ class PoliciesPage {
       view.actions.map(function (action) {
         return '<code>POST /admin-api/policies/' + kit.esc(action) +
                '</code>';
-      }).join(', ') + '.') });
+      }).join(', ') + '.')) });
 
     // The links are markup a message cannot carry (#539): the words around
     // them are messages, spaces and punctuation included.
@@ -125,7 +132,7 @@ class PoliciesPage {
     // as tabs.
     const metadata = tiles +
 
-      kit.note(t.html('consolePolicies.lead') +
+      kit.frame(kit.note(t.html('consolePolicies.lead') +
       view.kinds.map(function (kind) {
         return '<a href="#' + kit.esc(kind.id) + '">' +
           kit.esc(kind.label) + '</a> (<code>' +
@@ -133,7 +140,7 @@ class PoliciesPage {
       }).join(', ') + t.html('consolePolicies.notXacml') +
       '<a href="/admin/xacml/policies">' +
       t.html('consolePolicies.notXacmlLink') + '</a>' +
-      t.html('consolePolicies.notXacmlEnd'));
+      t.html('consolePolicies.notXacmlEnd')));
 
     // NOT A SECURITY ADMINISTRATOR (#645): every policy is still drawn, and
     // the page says above every tab that a Save will be refused — the
@@ -180,7 +187,9 @@ class PoliciesPage {
       hidden('action', 'export') + exportList +
       '<p><button>' + t.html('consolePolicies.transfer.export') +
       '</button></p></form>';
-    const importForm = '<h3 id="transfer-import">' +
+    // EACH BLOCK UNDER THE TAB'S `<h2>` IS A FRAME (`secframe`, rcbj
+    // 2026-11-16); `body()` frames the section itself.
+    const importForm = kit.frame('<h3 id="transfer-import">' +
       t.html('consolePolicies.transfer.importHeading') + '</h3>' +
       kit.note(t.html('consolePolicies.transfer.importNote')) +
       '<form method="post" action="/admin/policies">' +
@@ -191,7 +200,7 @@ class PoliciesPage {
       'cols="80" spellcheck="false">' + kit.esc(pasted) + '</textarea></p>' +
       '<p><button>' + t.html('consolePolicies.transfer.inspect') +
       '</button> <button name="action" value="import" class="secondary">' +
-      t.html('consolePolicies.transfer.import') + '</button></p></form>';
+      t.html('consolePolicies.transfer.import') + '</button></p></form>');
     let result = '';
     if (seen && seen.chain) {
       const origin = String(seen.origin || '');
@@ -235,10 +244,10 @@ class PoliciesPage {
       // one leaves it out; with none ticked the whole document is written.
       const carried = Array.isArray(seen.profiles) ? seen.profiles : [];
       const checklist = carried.length
-        ? '<h4 id="transfer-profiles">' +
+        ? kit.frame('<h4 id="transfer-profiles">' +
           t.html('consolePolicies.transfer.profilesHeading') + '</h4>' +
           '<p>' + t.html('consolePolicies.transfer.importSelectNote') +
-          '</p>' + PoliciesPage.policyChecklist(carried, true, t)
+          '</p>' + PoliciesPage.policyChecklist(carried, true, t))
         : '';
       const answer = !verdict.ok ? ''
         : origin === 'foreign'
@@ -256,11 +265,11 @@ class PoliciesPage {
             checklist +
             '<p><button>' + t.html('consolePolicies.transfer.importTrusted') +
             '</button></p></form>';
-      result = '<h3 id="transfer-signer">' +
+      result = kit.frame('<h3 id="transfer-signer">' +
         t.html('consolePolicies.transfer.resultHeading') + '</h3>' +
         '<p>' + lead + '</p>' + facts +
-        '<h4>' + t.html('consolePolicies.transfer.chain') + '</h4>' + chain +
-        judged + answer;
+        kit.frame('<h4>' + t.html('consolePolicies.transfer.chain') +
+                  '</h4>' + chain + judged) + answer);
     }
     return '<h2 id="transfer">' + t.html('consolePolicies.transfer.heading') +
       '</h2>' + kit.note(t.html('consolePolicies.transfer.lead')) +
@@ -378,7 +387,7 @@ class PoliciesPage {
             kit.esc(one.addedBy || '') + '</td></tr>';
         }).join('') + '</table>'
       : kit.note(t.html('consolePolicies.transfer.view.noneTrusted'));
-    return '<h3 id="transfer-signer-own">' +
+    return kit.frame('<h3 id="transfer-signer-own">' +
       t.html('consolePolicies.transfer.view.signerHeading') + '</h3>' +
       '<table>' +
       '<tr><th>' + t.html('consolePolicies.transfer.view.algorithm') +
@@ -386,11 +395,11 @@ class PoliciesPage {
       '<tr><th>' + t.html('consolePolicies.transfer.view.paranoid') +
       '</th><td>' + yesNo(transfer.paranoidPolicySigner) + '</td></tr>' +
       '</table>' +
-      '<h4>' + t.html('consolePolicies.transfer.view.issuingCa') + '</h4>' +
-      caTable +
-      '<h3 id="transfer-trusted">' +
+      kit.frame('<h4>' + t.html('consolePolicies.transfer.view.issuingCa') +
+      '</h4>' + caTable)) +
+      kit.frame('<h3 id="transfer-trusted">' +
       t.html('consolePolicies.transfer.view.trustedHeading') + '</h3>' +
-      trustedTable;
+      trustedTable);
   }
 
   /**
@@ -402,7 +411,7 @@ class PoliciesPage {
    * @param t - the page's translator (#539)
    * @returns the section as HTML
    */
-  static authnPolicySection(view, t) {
+  static authnPolicySection(view, t, state?) {
     const kind = view.kinds.filter(function (k) {
       return k.id === 'authn';
     })[0];
@@ -429,7 +438,7 @@ class PoliciesPage {
     // (the realm's own policy, its forms and what it accepts now), Named
     // policies (each one an application may name, #1148) and New policy.
     // The schema is reference for all three, so it stays under them.
-    const named = PoliciesPage.namedAuthnPoliciesSection(ap, t);
+    const named = PoliciesPage.namedAuthnPoliciesSection(ap, t, state);
     const byDefault =
       PoliciesPage.policyProblems(profile, t) +
 
@@ -443,7 +452,10 @@ class PoliciesPage {
       PoliciesPage.policyForms(kind, ap, 'ap-',
         kit.note(t.html('consolePolicies.authn.checked')), t) +
 
-      '<h3 id="authn-now">' + t.html('consolePolicies.authn.now') + '</h3>' +
+      // A FRAME EACH (`secframe`, rcbj 2026-11-16): a sub-tab's content,
+      // and each `<h3>` block; `body()` frames the kind's section.
+      kit.frame('<h3 id="authn-now">' + t.html('consolePolicies.authn.now') +
+      '</h3>' +
       '<ul>' + ap.rules.map(function (rule) {
         return '<li>' + kit.esc(rule) + '</li>';
       }).join('') + '</ul>' +
@@ -455,17 +467,23 @@ class PoliciesPage {
           yesNo(m.primary, m.active) + '</td><td>' +
           yesNo(m.secondFactor, m.active) + '</td></tr>';
       }).join('') + '</table>' +
-      kit.note(t.html('consolePolicies.authn.dash'));
+      kit.note(t.html('consolePolicies.authn.dash')));
     return out + kit.subTabbedPanels(kind.label, [
       { id: 'authn-sub-default',
-        label: t.text('consolePolicies.sub.default'), html: byDefault },
+        label: t.text('consolePolicies.sub.default'),
+        html: kit.frame(byDefault) },
       { id: 'authn-sub-named',
-        label: t.text('consolePolicies.sub.named'), html: named.list },
+        label: t.text('consolePolicies.sub.named'),
+        html: kit.frame(named.list) },
       { id: 'authn-sub-new',
-        label: t.text('consolePolicies.sub.new'), html: named.add }
+        label: t.text('consolePolicies.sub.new'),
+        html: kit.frame('<h3 id="authn-new">' +
+          t.html('consolePolicies.authnNamed.newHeading') + '</h3>' +
+          PoliciesPage.newPolicyLink('authn', t)) }
     ]) +
-      '<h3 id="authn-schema">' + t.html('consolePolicies.schema') + '</h3>' +
-      PoliciesPage.policySchemaTables(ap.schema, t);
+      kit.frame('<h3 id="authn-schema">' + t.html('consolePolicies.schema') +
+      '</h3>' +
+      PoliciesPage.policySchemaTables(ap.schema, t));
   }
 
   // ---------------------------------------------------------------------------
@@ -492,10 +510,27 @@ class PoliciesPage {
    * @param t - the page's translator (#539)
    * @returns `{ list, add }`, each as HTML
    */
-  static namedAuthnPoliciesSection(ap, t) {
+  static namedAuthnPoliciesSection(ap, t, state?) {
     const vocabulary = ap.vocabulary || { mechanisms: [], secondFactors: [] };
     const named = ap.named || [];
     const references = ap.references || {};
+    const draft = (((state && state.policyDrafts) || {})['authn-new']) || null;
+    const refused = (((state && state.policySaveErrors) || {})['authn-new']) ||
+      [];
+    const draftValue = function (key, fallback) {
+      if (!draft || draft[key] === undefined) {
+        return fallback;
+      }
+      const value = draft[key];
+      return Array.isArray(value) ? String(value[0] || '') : String(value);
+    };
+    const draftValues = function (key) {
+      if (!draft || draft[key] === undefined) {
+        return [];
+      }
+      const value = draft[key];
+      return (Array.isArray(value) ? value : [value]).map(String);
+    };
     // What names a policy (#1237): `{ applications, groups, people }`, or
     // a list of applications from a view before groups could name one.
     const holdersOf = function (policy) {
@@ -544,31 +579,34 @@ class PoliciesPage {
         (policy
           ? '<input type="hidden" name="name" value="' +
             kit.esc(policy.name) + '">'
-          : '<div class="formrow"><label for="' + prefix + 'name">' +
-            t.html('consolePolicies.authnNamed.name') + '</label> ' +
-            '<input type="text" id="' + prefix + 'name" name="name" ' +
-            'required pattern="[a-z0-9][a-z0-9-]{0,62}" ' +
-            'placeholder="passkeys-only"></div>') +
+          : '<input type="hidden" name="newProfile" value="1">' +
+            PoliciesPage.nameCell(prefix + 'name', 'name',
+              t.html('consolePolicies.authnNamed.name'),
+              draftValue('name', ''), 'passkeys-only', 62, t)) +
         '<div class="formrow"><label for="' + prefix + 'description">' +
         t.html('consolePolicies.form.description') + '</label> ' +
         '<input type="text" id="' + prefix + 'description" ' +
         'name="description" size="60" maxlength="1024" value="' +
-        kit.esc(policy ? policy.description : '') + '"></div>' +
+        kit.esc(policy ? policy.description
+                       : draftValue('description', '')) + '"></div>' +
         '<div class="formrow"><label for="' + prefix + 'precedence">' +
         t.html('consolePolicies.named.precedence') + '</label> ' +
         '<input type="number" id="' + prefix + 'precedence" ' +
         'name="precedence" min="1" max="1000" value="' +
-        kit.esc(String((policy && policy.precedence) || 100)) + '"> ' +
+        kit.esc(policy ? String(policy.precedence || 100)
+                       : draftValue('precedence', '100')) + '"> ' +
         '<span class="sub">' + t.html('consolePolicies.named.lowestApplies') +
         '</span></div>' +
         '<div class="formrow"><span>' +
         t.html('consolePolicies.authnNamed.first') + '</span> ' +
         boxes('mechanisms', vocabulary.mechanisms,
-              policy ? policy.mechanisms : [], prefix) + '</div>' +
+              policy ? policy.mechanisms : draftValues('mechanisms'),
+              prefix) + '</div>' +
         '<div class="formrow"><span>' +
         t.html('consolePolicies.authnNamed.second') + '</span> ' +
         boxes('secondFactors', vocabulary.secondFactors,
-              policy ? policy.secondFactors : [], prefix) + '</div>' +
+              policy ? policy.secondFactors : draftValues('secondFactors'),
+              prefix) + '</div>' +
         '<div class="formrow"><button>' +
         t.html('consolePolicies.authnNamed.save') + '</button></div></form>';
     };
@@ -613,6 +651,11 @@ class PoliciesPage {
         '</table>',
       add: '<h3 id="authn-new">' +
         t.html('consolePolicies.authnNamed.newHeading') + '</h3>' +
+        (refused.length
+          ? kit.warn(refused.map(function (one) {
+            return kit.esc(one);
+          }).join(' '), 'That was refused')
+          : '') +
         form(null)
     };
   }
@@ -647,7 +690,7 @@ class PoliciesPage {
    * @param t - the page's translator (#539)
    * @returns the section as HTML
    */
-  static attributePolicySection(view, t, state?) {
+  static attributePolicySection(view, t, state?, onlyAdd?) {
     const kind = view.kinds.filter(function (k) {
       return k.id === 'attributes';
     })[0];
@@ -758,6 +801,17 @@ class PoliciesPage {
         '</label><div class="sub">' +
         t.html('consolePolicies.attributes.portalNote') + '</div></td></tr>';
     };
+    // THE MASKED BOX (ASVS 5.0.0 14.2.6): whether the console and the
+    // portal draw this attribute's values masked, with a Show control.
+    const maskedBox = function (prefix, masked) {
+      return '<tr><td>' + t.html('consolePolicies.attributes.masked') +
+        '</td><td><input type="checkbox" id="' + kit.esc(prefix) +
+        'masked" name="masked" value="true"' +
+        (masked ? ' checked' : '') + '> <label for="' + kit.esc(prefix) +
+        'masked">' + t.html('consolePolicies.attributes.maskedBox') +
+        '</label><div class="sub">' +
+        t.html('consolePolicies.attributes.maskedNote') + '</div></td></tr>';
+    };
     const portalState = function (one) {
       return one.portalEditable
         ? t.html('consolePolicies.attributes.portalStateEditable')
@@ -784,6 +838,7 @@ class PoliciesPage {
         'description" name="description" maxlength="1024" size="60" ' +
         'value="' + kit.esc(one.description) + '"></td></tr>' +
         portalBoxes(prefix, one.portalVisible, one.portalEditable) +
+        maskedBox(prefix, one.masked) +
         '</table><p class="sub">' +
         t.html('consolePolicies.attributes.changeFixed') + '</p><p><button>' +
         t.html('consolePolicies.attributes.saveChange') +
@@ -804,6 +859,10 @@ class PoliciesPage {
               ? t.html('consolePolicies.attributes.several')
               : t.html('consolePolicies.attributes.one')) + '</td><td>' +
             kit.esc(one.description) + '</td><td>' + portalState(one) +
+            (one.masked
+              ? '<div class="sub">' +
+                t.html('consolePolicies.attributes.maskedState') + '</div>'
+              : '') +
             '</td><td>' + changeForm(one) +
             '<form method="post" action="/admin/policies" class="inline">' +
             '<input type="hidden" name="action" value="' +
@@ -843,7 +902,8 @@ class PoliciesPage {
       t.html('consolePolicies.attributes.description') + '</label></td><td>' +
       '<input type="text" id="ap-new-description" name="description" ' +
       'maxlength="1024" size="60"></td></tr>' +
-      portalBoxes('ap-new-', false, false) + '</table>' +
+      portalBoxes('ap-new-', false, false) + maskedBox('ap-new-', false) +
+      '</table>' +
       '<p><button>' + t.html('consolePolicies.attributes.define') +
       '</button></p></form>';
     // THE NAMED PROFILES (#1241): each with its precedence, what names it
@@ -860,7 +920,11 @@ class PoliciesPage {
       const value = (one.fields || []).filter(function (field) {
         return field.key === 'requiredAttributes';
       })[0];
-      return '<h4 id="attributes-profile-' + kit.esc(one.name) + '">' +
+      // A FRAME EACH (`secframe`, rcbj 2026-11-16): a named profile here,
+      // a sub-tab's content and each `<h3>` below; `body()` frames the
+      // kind's section.
+      return kit.frame('<h4 id="attributes-profile-' + kit.esc(one.name) +
+        '">' +
         kit.esc(one.name) + t.html('consolePolicies.named.precedenceOf',
                                    { n: String(one.precedence) }) +
         '</h4><p class="sub">' +
@@ -886,7 +950,7 @@ class PoliciesPage {
         t.html('consolePolicies.named.remove') + '</button></form>' +
         '<ul>' + (one.rules || []).map(function (rule) {
           return '<li>' + kit.esc(rule) + '</li>';
-        }).join('') + '</ul>';
+        }).join('') + '</ul>');
     }).join('');
     // THE NEW POLICY FORM, with a refused create's own fields kept (#841).
     const draftKey = PoliciesPage.draftKeyOf(kind.id);
@@ -909,10 +973,9 @@ class PoliciesPage {
       '<form method="post" action="/admin/policies">' +
       '<input type="hidden" name="action" value="' + kit.esc(saveAction) +
       '"><input type="hidden" name="newProfile" value="1">' +
-      '<p><label for="ap-new-profile">' + t.html('consolePolicies.named.name') +
-      '</label> <input type="text" id="ap-new-profile" name="profile" ' +
-      'pattern="[a-z0-9][a-z0-9-]{0,63}" required value="' +
-      kit.esc(firstOf('profile')) + '" placeholder="contractors"></p>' +
+      PoliciesPage.nameCell('ap-new-profile', 'profile',
+        t.html('consolePolicies.named.name'), firstOf('profile'),
+        'contractors', 63, t) +
       precedenceRow('ap-new-precedence', firstOf('precedence') || 100) +
       requiredTable(draft ? listOf(posted('requiredAttributes'))
                           : listOf(profile.requiredAttributes),
@@ -920,6 +983,10 @@ class PoliciesPage {
       descriptionRow('ap-new-description', firstOf('description')) +
       '<p><button>' + t.html('consolePolicies.named.add') +
       '</button></p></form>';
+    // NEW POLICY'S OWN PAGE (#1132) draws this form and nothing else.
+    if (onlyAdd) {
+      return addForm;
+    }
     // FOUR SUB-TABS (#1241), the passkey policy's three and the realm's
     // custom attributes, which every profile may require and none owns.
     return '<h2 id="attributes">' + kit.esc(kind.label) + '</h2>' +
@@ -933,8 +1000,8 @@ class PoliciesPage {
       kit.subTabbedPanels(kind.label, [
         { id: 'attributes-sub-default',
           label: t.text('consolePolicies.sub.default'),
-          html: '<h3>' + t.html('consolePolicies.attributes.heading') +
-            '</h3>' +
+          html: kit.frame('<h3>' +
+            t.html('consolePolicies.attributes.heading') + '</h3>' +
             PoliciesPage.policyProblems(profile, t) +
             kit.note(profile.from === 'realm'
               ? t.html('consolePolicies.attributes.fromRealm',
@@ -947,31 +1014,33 @@ class PoliciesPage {
             '<ul>' + ap.rules.map(function (rule) {
               return '<li>' + kit.esc(rule) + '</li>';
             }).join('') + '</ul>' +
-            kit.note(missing) },
+            kit.note(missing)) },
         { id: 'attributes-sub-named',
           label: t.text('consolePolicies.sub.named'),
-          html: '<h3 id="attributes-named">' +
+          html: kit.frame('<h3 id="attributes-named">' +
             t.html('consolePolicies.named.heading') + '</h3>' +
             kit.note(t.html('consolePolicies.attributes.namedLead')) +
             (named || '<p>' + t.html('consolePolicies.named.none') +
-                      '</p>') },
+                      '</p>')) },
         { id: 'attributes-sub-new',
           label: t.text('consolePolicies.sub.new'),
-          html: '<h3>' + t.html('consolePolicies.named.addHeading') +
-            '</h3>' + addForm },
+          html: kit.frame('<h3>' +
+            t.html('consolePolicies.named.addHeading') +
+            '</h3>' + PoliciesPage.newPolicyLink('attributes', t)) },
         { id: 'attributes-sub-custom',
           label: t.text('consolePolicies.attributes.customHeading'),
-          html: '<h3 id="attributes-custom">' +
+          html: kit.frame('<h3 id="attributes-custom">' +
             t.html('consolePolicies.attributes.customHeading') + '</h3>' +
             kit.note(t.html('consolePolicies.attributes.customLead',
                             { max: String(ap.maxCustom) })) +
             custom +
-            '<h4>' + t.html('consolePolicies.attributes.defineHeading') +
-            '</h4>' + defineForm }
+            kit.frame('<h4>' +
+              t.html('consolePolicies.attributes.defineHeading') +
+              '</h4>' + defineForm)) }
       ]) +
-      '<h3 id="attributes-schema">' + t.html('consolePolicies.schema') +
-      '</h3>' +
-      PoliciesPage.policySchemaTables(ap.schema, t);
+      kit.frame('<h3 id="attributes-schema">' +
+      t.html('consolePolicies.schema') + '</h3>' +
+      PoliciesPage.policySchemaTables(ap.schema, t));
   }
 
   // A kind this console has nothing particular to say about: its fields,
@@ -1006,28 +1075,32 @@ class PoliciesPage {
     if (PoliciesPage.isTabbedKind(kind, member)) {
       const named = PoliciesPage.namedProfileParts(kind, member, t,
                                                    state || {});
+      // A FRAME EACH (`secframe`, rcbj 2026-11-16): a sub-tab's content;
+      // `body()` frames the kind's section.
       return head + kit.subTabbedPanels(kind.label, [
         { id: kind.id + '-sub-default',
           label: t.text('consolePolicies.sub.default'),
-          html: PoliciesPage.policyProblems(member.profile, t) +
+          html: kit.frame(PoliciesPage.policyProblems(member.profile, t) +
             PoliciesPage.policyForms(kind, member, kind.id + '-', '', t) +
             '<ul>' + member.rules.map(function (rule) {
               return '<li>' + kit.esc(rule) + '</li>';
-            }).join('') + '</ul>' },
+            }).join('') + '</ul>') },
         { id: kind.id + '-sub-named',
           label: t.text('consolePolicies.sub.named'),
-          html: '<h3 id="' + kit.esc(kind.id) + '-named">' +
-            t.html('consolePolicies.named.heading') + '</h3>' + named.list },
+          html: kit.frame('<h3 id="' + kit.esc(kind.id) + '-named">' +
+            t.html('consolePolicies.named.heading') + '</h3>' +
+            named.list) },
         { id: kind.id + '-sub-new',
           label: t.text('consolePolicies.sub.new'),
-          html: '<h3>' + t.html('consolePolicies.named.addHeading') +
-            '</h3>' + named.add }
+          html: kit.frame('<h3>' + t.html('consolePolicies.named.addHeading') +
+            '</h3>' + PoliciesPage.newPolicyLink(kind.id, t)) }
       ].concat(member.clients ? [
         // THE LEARNED CLIENTS (#1112), the realm's register, beside the
         // profiles whose `clientRules` row is the configured half.
         { id: kind.id + '-sub-clients',
           label: t.text('consolePolicies.sub.clients'),
-          html: PoliciesPage.passkeyClientsSection(member.clients, t) }
+          html: kit.frame(PoliciesPage.passkeyClientsSection(member.clients,
+                                                             t)) }
       ] : [])) + PoliciesPage.policySchemaTables(member.schema, t);
     }
     const out = head +
@@ -1123,10 +1196,12 @@ class PoliciesPage {
    */
   static namedProfilesSection(kind, member, t) {
     const parts = PoliciesPage.namedProfileParts(kind, member, t, {});
-    return '<h3 id="' + kit.esc(kind.id) + '-named">' +
+    // A FRAME, and the add form one inside it (`secframe`, rcbj
+    // 2026-11-16).
+    return kit.frame('<h3 id="' + kit.esc(kind.id) + '-named">' +
       t.html('consolePolicies.named.heading') + '</h3>' + parts.list +
-      '<h4>' + t.html('consolePolicies.named.addHeading') + '</h4>' +
-      parts.add;
+      kit.frame('<h4>' + t.html('consolePolicies.named.addHeading') +
+      '</h4>' + parts.add));
   }
 
   /**
@@ -1168,7 +1243,8 @@ class PoliciesPage {
       fields: (named.fields || []).map(function (field) {
         const posted = one(field.key);
         if (field.type === 'bool') {
-          // An unticked box posts nothing, so its absence is "no".
+          // The pair posts TRUE or FALSE. A pair that posts nothing (a
+          // disabled control) is "no".
           return Object.assign({}, field, {
             value: /^(true|on|1|yes)$/i.test(String(posted || '')) });
         }
@@ -1258,12 +1334,9 @@ class PoliciesPage {
           ? '<input type="hidden" name="newProfile" value="1">'
           : '') +
         (adding
-          ? '<p><label for="' + kit.esc(prefix) + 'name">' +
-            t.html('consolePolicies.named.name') + '</label> ' +
-            '<input type="text" id="' + kit.esc(prefix) + 'name" ' +
-            'name="profile" pattern="[a-z0-9][a-z0-9-]{0,63}" required ' +
-            'value="' + kit.esc(named.name || '') + '" ' +
-            'placeholder="administrators"></p>'
+          ? PoliciesPage.nameCell(prefix + 'name', 'profile',
+              t.html('consolePolicies.named.name'), named.name || '',
+              'administrators', 63, t)
           : '<input type="hidden" name="profile" value="' +
             kit.esc(named.name) + '">') +
         PoliciesPage.fieldHeader(t) +
@@ -1333,8 +1406,9 @@ class PoliciesPage {
           : t.html('consolePolicies.named.noteUnranked')) +
       (member.named.length ? member.named.map(function (named) {
         // The heading's id is where an application's Passkey policy card
-        // links to (#609): `<kind>-profile-<name>`.
-        return '<h4 id="' + kit.esc(kind.id) + '-profile-' +
+        // links to (#609): `<kind>-profile-<name>`. A frame each
+        // (`secframe`, rcbj 2026-11-16).
+        return kit.frame('<h4 id="' + kit.esc(kind.id) + '-profile-' +
           kit.esc(named.name) + '">' + kit.esc(named.name) +
           (has('precedence')
           ? t.html('consolePolicies.named.precedenceOf',
@@ -1343,7 +1417,7 @@ class PoliciesPage {
           form(named, kind.id + '-' + named.name + '-', false) +
           '<ul>' + named.rules.map(function (rule) {
             return '<li>' + kit.esc(rule) + '</li>';
-          }).join('') + '</ul>';
+          }).join('') + '</ul>');
       }).join('') : '<p>' + t.html('consolePolicies.named.none') + '</p>');
     return { list: list, add: form(blank, kind.id + '-new-', true) };
   }
@@ -1377,15 +1451,17 @@ class PoliciesPage {
       PoliciesPage.policyForms(kind, pw, 'pp-',
         kit.note(t.html('consolePolicies.password.checked')), t) +
 
-      '<h3 id="rules">' + t.html('consolePolicies.password.rulesHeading') +
-      '</h3>' +
+      // A FRAME EACH (`secframe`, rcbj 2026-11-16): each `<h3>` block, and
+      // a sub-tab's content; `body()` frames the kind's section.
+      kit.frame('<h3 id="rules">' +
+      t.html('consolePolicies.password.rulesHeading') + '</h3>' +
       kit.note(t.html('consolePolicies.password.rules1') +
       '<a href="/portal/password">' +
       t.html('consolePolicies.password.rulesLink') + '</a>' +
       t.html('consolePolicies.password.rules2')) +
       '<ul>' + pw.rules.map(function (rule) {
         return '<li>' + kit.esc(rule) + '</li>';
-      }).join('') + '</ul>';
+      }).join('') + '</ul>');
     // NAMED PASSWORD POLICIES (#1236): Default / Named policies / New
     // policy, the passkey policy's sub-tabs, where the kind declares them;
     // the doors, the history, the generator and the schema are reference
@@ -1397,16 +1473,17 @@ class PoliciesPage {
         return kit.subTabbedPanels(kind.label, [
           { id: 'password-sub-default',
             label: t.text('consolePolicies.sub.default'),
-            html: defaultPart },
+            html: kit.frame(defaultPart) },
           { id: 'password-sub-named',
             label: t.text('consolePolicies.sub.named'),
-            html: '<h3 id="password-named">' +
+            html: kit.frame('<h3 id="password-named">' +
               t.html('consolePolicies.named.heading') + '</h3>' +
-              named.list },
+              named.list) },
           { id: 'password-sub-new',
             label: t.text('consolePolicies.sub.new'),
-            html: '<h3>' + t.html('consolePolicies.named.addHeading') +
-              '</h3>' + named.add }
+            html: kit.frame('<h3>' +
+              t.html('consolePolicies.named.addHeading') +
+              '</h3>' + PoliciesPage.newPolicyLink('password', t)) }
         ]);
       })()
       : defaultPart;
@@ -1425,8 +1502,8 @@ class PoliciesPage {
 
       body +
 
-      '<h3 id="doors">' + t.html('consolePolicies.password.doorsHeading') +
-      '</h3>' +
+      kit.frame('<h3 id="doors">' +
+      t.html('consolePolicies.password.doorsHeading') + '</h3>' +
       kit.note(t.html('consolePolicies.password.doors') +
       kit.esc(pw.notDoors)) +
       '<table><tr><th>' + t.html('consolePolicies.password.door') +
@@ -1436,17 +1513,17 @@ class PoliciesPage {
         return '<tr><td>' + kit.esc(row.door) + '</td><td><code>' +
                kit.esc(row.via) +
           '</code></td></tr>';
-      }).join('') + '</table>' +
+      }).join('') + '</table>') +
 
-      '<h3 id="history">' + t.html('consolePolicies.password.historyHeading') +
-      '</h3>' +
+      kit.frame('<h3 id="history">' +
+      t.html('consolePolicies.password.historyHeading') + '</h3>' +
       kit.note(t.html('consolePolicies.password.history',
         { history: String(profile.history),
-          ms: String((profile.history + 1) * 70) })) +
+          ms: String((profile.history + 1) * 70) }))) +
 
       // The generator's module, source, pools and stopping rule are the
       // view's English, drawn as they come between the messages (#539).
-      '<h3 id="generator">' +
+      kit.frame('<h3 id="generator">' +
       t.html('consolePolicies.password.generatorHeading') + '</h3>' +
       kit.note(t.html('consolePolicies.password.generator1') +
       '<code>' + kit.esc(pw.generator.module) + '</code>' +
@@ -1461,11 +1538,12 @@ class PoliciesPage {
       }).join(t.html('consolePolicies.password.generatorAnd')) +
       t.html('consolePolicies.password.generatorUntil') +
       kit.esc(pw.generator.drawsUntil) +
-      '.') +
+      '.')) +
 
-      '<h3 id="schema">' + t.html('consolePolicies.schema') + '</h3>' +
+      kit.frame('<h3 id="schema">' + t.html('consolePolicies.schema') +
+      '</h3>' +
       kit.note(t.html('consolePolicies.password.schema')) +
-      PoliciesPage.policySchemaTables(pw.schema, t);
+      PoliciesPage.policySchemaTables(pw.schema, t));
     return out;
   }
 
@@ -1519,6 +1597,92 @@ class PoliciesPage {
 
   // The header row of a profile's field table, shared by the default
   // profile's form and a named profile's (#539: one set of messages).
+  // THE WAY FROM A KIND'S NEW POLICY TAB TO ITS CREATE PAGE (#1132), as
+  // the Users list's is to New user: the one create form is there, its
+  // required fields called out the way New user's are.
+  static newPolicyLink(kindId, t) {
+    return kit.createLink('/admin/policies/new?kind=' +
+      encodeURIComponent(String(kindId)),
+      t.html('consolePolicies.newPolicy.button'));
+  }
+
+  // A NEW POLICY'S NAME (#1132), the one field every kind's create refuses
+  // without — a save with no name edits the DEFAULT policy — drawn as a
+  // required field is everywhere else: outlined, starred, "required".
+  static nameCell(id, name, label, value, example, max, t) {
+    return '<div id="fgc-' + kit.esc(id) + '" class="fg-cell fg-required ' +
+      'fg-solo"><label class="fg-name" for="' + kit.esc(id) + '">' + label +
+      '</label><span class="fg-for">' + t.html('consoleKit.grid.required') +
+      '</span><input type="text" id="' + kit.esc(id) + '" name="' +
+      kit.esc(name) + '" pattern="[a-z0-9][a-z0-9-]{0,' + max + '}" ' +
+      'required aria-required="true" value="' + kit.esc(value) +
+      '" placeholder="' + kit.esc(example) + '"></div>';
+  }
+
+  /**
+   * Draws Directory → Policies → New policy (#1132) from the answer of
+   * `GET /admin-api/policies/new` and, as `policies`, the policies view:
+   * with `kind`, that kind's create form, its required fields called out
+   * as New user's are; without one, the kinds to choose from.
+   *
+   * @param ctx - the render context (`WebKit.context()`)
+   * @param json - the answer, with `policies`, and `state` after a refused
+   *   create
+   * @returns the body as HTML
+   */
+  static newPolicyBody(ctx, json) {
+    const t = ctx.t;
+    const view = json.policies || {};
+    const kind = (view.kinds || []).filter(function (one) {
+      return one.id === json.kind;
+    })[0];
+    if (!kind) {
+      return kit.frame(kit.note(t.html('consolePolicies.newPolicy.choose')) +
+        '<ul>' + (json.kinds || []).map(function (one) {
+          return '<li><a href="/admin/policies/new?kind=' +
+            kit.esc(encodeURIComponent(String(one.id))) + '">' +
+            kit.esc(one.label) + '</a></li>';
+        }).join('') + '</ul>');
+    }
+    // WHICH FIELDS ARE REQUIRED is the answer's: each of the kind's fields
+    // the save refuses without is marked, where its row is drawn.
+    const required = {};
+    (json.createFields || []).forEach(function (one) {
+      required[one.name] = !!one.required;
+    });
+    const member = Object.assign({}, view[kind.id] || {});
+    member.fields = (member.fields || []).map(function (field) {
+      return Object.assign({}, field, { required: !!required[field.key] });
+    });
+    const marked = Object.assign({}, view);
+    marked[kind.id] = member;
+    const state = json.state || {};
+    let form;
+    if (kind.id === 'authn') {
+      form = PoliciesPage.namedAuthnPoliciesSection(member, t, state).add;
+    } else if (kind.id === 'attributes') {
+      form = PoliciesPage.attributePolicySection(marked, t, state, true);
+    } else {
+      form = PoliciesPage.namedProfileParts(kind, member, t, state).add;
+    }
+    const names = (json.createFields || []).filter(function (one) {
+      return one.required && (member.fields || []).every(function (field) {
+        return field.key !== one.name || field.type !== 'bool';
+      });
+    }).map(function (one) {
+      const field = (member.fields || []).filter(function (row) {
+        return row.key === one.name;
+      })[0];
+      return { required: true,
+               label: field ? kit.esc(field.label)
+                 : t.html('consolePolicies.named.name') };
+    });
+    return '<h2>' + kit.esc(kind.label) + '</h2>' +
+      kit.note(t.html('consolePolicies.generic.governs') +
+        kit.esc(kind.governs)) +
+      kit.frame(kit.requiredNote(names, t) + form);
+  }
+
   static fieldHeader(t) {
     return '<table><tr><th>' + t.html('consolePolicies.field.rule') +
       '</th><th>' + t.html('consolePolicies.field.value') + '</th><th>' +
@@ -1564,9 +1728,10 @@ class PoliciesPage {
   // construction.
   //
   // **THE FORM CARRIES EVERY FIELD**, because a save replaces the whole
-  // profile; the action is told it came from the console so that an unticked
-  // checkbox — which posts nothing — reads as "no" here and as a refusal from
-  // an API caller that forgot one.
+  // profile. A yes/no pair posts TRUE or FALSE, and No is checked when the
+  // answer is no. The action is told it came from the console so that a
+  // pair which posts nothing — a disabled control — reads as "no" here and
+  // as a refusal from an API caller that forgot one.
   //
   // **THE RESET IS ITS OWN FORM, NOT A SECOND BUTTON IN THE SAVE FORM**, for
   // `/admin/users/new`'s reason: two submit buttons named `action` make
@@ -1597,10 +1762,30 @@ class PoliciesPage {
     const off = field.disabled ? ' disabled' : '';
     let control;
     if (field.type === 'bool') {
-      control = '<input type="checkbox" id="' + kit.esc(id) + '" name="' +
-        kit.esc(field.key) + '" value="TRUE"' +
-        (field.value ? ' checked' : '') + off +
-        hint + '>' +
+      // A YES AND A NO, AND ONE IS ALWAYS CHECKED (#1132). An unticked
+      // checkbox used to mean "no", which reads as nothing chosen. No is
+      // checked when the value is not yes. The pair posts TRUE or FALSE.
+      const yes = field.value === true ||
+        /^(true|on|1|yes)$/i.test(String(field.value || ''));
+      const radio = function (suffix, value, label, checked) {
+        return '<label class="fg-radio"><input type="radio" id="' +
+          kit.esc(id + suffix) + '" name="' + kit.esc(field.key) +
+          '" value="' + value + '"' + (checked ? ' checked' : '') + off +
+          hint + '> ' + kit.esc(label) + '</label>';
+      };
+      // A ROW THAT FOLLOWS ANOTHER WHILE UNSET (#2031) has a third choice,
+      // checked while it follows; it posts FOLLOW, which keeps it so.
+      const following = !!field.following;
+      control = radio('', 'TRUE', t.text('consolePolicies.yes'),
+                      yes && !following) +
+        ' ' + radio('-no', 'FALSE', t.text('consolePolicies.no'),
+                    !yes && !following) +
+        (field.follows
+          ? ' ' + radio('-follow', 'FOLLOW',
+              t.text('consolePolicies.follows',
+                     { row: String(field.followsLabel || field.follows) }),
+              following)
+          : '') +
         (field.disabled
           ? ' <span class="off">' + kit.esc(field.disabledWhy) + '</span>'
           : '');
@@ -1643,11 +1828,21 @@ class PoliciesPage {
         kit.esc(field.key) + '" value="' + kit.esc(field.value) + '"' + off +
         hint + '> <span class="sub">' +
         t.html('consolePolicies.field.attributeName') + '</span>';
+    } else if (field.type === 'list' && (field.values || []).length) {
+      // AN ORDERED LIST FROM A CLOSED SET IS PICKED, NOT TYPED (2026-12-08,
+      // rcbj: "I don't want people to have to know the algorithm
+      // identifiers"). The settings pages' ordered choice (2026-10-01,
+      // `SettingsForms.orderedChoiceControl()`): a box per value and a
+      // number for its place, so the order #531 kept a text box for is
+      // still said. `chosenListControl()` draws it and the runtime folds
+      // it back into the one value the save takes
+      // (`ConsoleRuntime.foldChosenLists()`), so the operation and its
+      // model are unchanged.
+      control = PoliciesPage.chosenListControl(field, id, off, t);
     } else if (field.type === 'list') {
-      // AN ORDERED LIST (#531): typed, comma-separated, or `none`. A list of
-      // checkboxes could not say the order, which is the point of one. A
-      // row whose empty list is the REALM'S (#940, `registrationAlgorithms`)
-      // says `realm` instead.
+      // AN ORDERED LIST (#531) WITH NO CLOSED SET: typed, comma-separated,
+      // or `none`. No kind declares one today. A row whose empty list is
+      // the REALM'S (#940, `registrationAlgorithms`) says `realm` instead.
       control = '<input type="text" id="' + kit.esc(id) + '" name="' +
         kit.esc(field.key) + '" value="' + kit.esc(field.value) + '"' + off +
         hint + '> <span class="sub">' +
@@ -1663,23 +1858,93 @@ class PoliciesPage {
         '" step="1" required value="' + kit.esc(field.value) + '"' + off +
         hint + '> <span class="sub">' + kit.esc(field.unit) + '</span>';
     }
-    return '<tr><td><label for="' + kit.esc(id) + '"' + hint + '>' +
+    // A FIELD A NEW POLICY'S SAVE REFUSES WITHOUT (#1132), on New policy's
+    // page: the row outlined, the name starred and "required" said, as a
+    // field grid cell is. A yes/no pair always has one checked — No when
+    // the answer is no — so a boolean is never marked.
+    const marked = !!field.required && field.type !== 'bool';
+    return '<tr' + (marked ? ' class="fg-required-row"' : '') +
+      '><td><label for="' + kit.esc(id) + '"' + hint + '>' +
       kit.esc(field.label) +
-      '</label></td><td>' + control + '</td>' +
+      '</label>' + (marked ? '<span class="fg-for">' +
+        t.html('consoleKit.grid.required') + '</span>' : '') +
+      '</td><td>' + control + '</td>' +
       '<td><code>' + kit.esc(field.attribute) + '</code></td>' +
       '<td>' + kit.esc(field.type === 'bool'
         ? (field.default ? t.text('consolePolicies.yes')
                          : t.text('consolePolicies.no'))
         : String(field.default)) +
                                                 '</td>' +
-      '<td class="' + (field.source === 'directory' ? '' : 'state-none') +
+      '<td class="' + (field.source === 'directory' ||
+                       field.source === 'floored' ? '' : 'state-none') +
       '">' +
       kit.esc(field.source === 'directory'
         ? t.text('consolePolicies.field.thisProfile')
+        : field.source === 'floored'
+          ? t.text('consolePolicies.field.flooredProfile')
         : field.source === 'default realm'
           ? t.text('consolePolicies.field.defaultRealmProfile')
           : t.text('consolePolicies.field.builtIn')) +
       '</td></tr>';
+  }
+
+  /**
+   * Draws a policy's ordered list from a closed set as a table of boxes
+   * and order numbers: the chosen values first, in their order, then the
+   * rest in the set's own order. Ticking none is the row's empty word
+   * (`none`, or `realm` for a list whose empty is the realm's), which the
+   * marker field carries.
+   *
+   * @param field - the policy field (`key`, `value`, `values`, `empty`)
+   * @param id - the id the row's label points at, given to the first box
+   * @param off - ` disabled` where the field may not be changed, or ''
+   * @param t - the page's translator
+   * @returns the control as HTML
+   */
+  static chosenListControl(field: any, id: string, off: string,
+                           t: any): string {
+    const empty = String(field.empty || 'none');
+    const values: string[] = (field.values || []).map(String);
+    const text = String(field.value === undefined || field.value === null
+      ? '' : field.value).trim();
+    const chosen = (text.toLowerCase() === empty ? [] : text.split(/[\s,]+/))
+      .filter(function (one: string) {
+        return one !== '' && values.indexOf(one) >= 0;
+      })
+      .filter(function (one: string, at: number, all: string[]) {
+        return all.indexOf(one) === at;
+      });
+    const rest = values.filter(function (one: string) {
+      return chosen.indexOf(one) < 0;
+    });
+    const key = String(field.key);
+    const rows = chosen.concat(rest).map(function (value: string, n: number) {
+      return '<tr><td><input type="checkbox" name="' +
+        kit.esc(key + '.choose.' + value) + '" value="1"' +
+        (n === 0 ? ' id="' + kit.esc(id) + '"' : '') +
+        (chosen.indexOf(value) >= 0 ? ' checked' : '') + off +
+        ' aria-label="' + kit.esc(t.text('consolePolicies.field.chooseValue',
+          { value: value })) + '"></td>' +
+        '<td><input type="number" name="' +
+        kit.esc(key + '.order.' + value) + '" value="' + (n + 1) +
+        '" min="1" max="' + values.length + '" step="1" class="rank"' + off +
+        ' aria-label="' + kit.esc(t.text('consolePolicies.field.orderOf',
+          { value: value })) + '"></td>' +
+        '<td><code>' + kit.esc(value) + '</code></td></tr>';
+    }).join('');
+    return '<input type="hidden" name="' + kit.esc(key + '.chosen') +
+      // Disabled with the boxes: a disabled field posts nothing, so the
+      // runtime folds nothing and the save sees the field absent, as the
+      // disabled text box it replaced did.
+      '" value="' + kit.esc(empty) + '"' + off + '>' +
+      '<table class="cfg-ordered"><tr><th>' +
+      t.html('consolePolicies.field.choose') + '</th><th>' +
+      t.html('consolePolicies.field.order') + '</th><th>' +
+      t.html('consolePolicies.field.value') + '</th></tr>' + rows +
+      '</table><span class="sub">' + t.html('consolePolicies.field.chooseNote') +
+      ' ' + t.html(empty === 'realm' ? 'consolePolicies.field.chooseNoneRealm'
+                                     : 'consolePolicies.field.chooseNoneEmpty') +
+      '</span>';
   }
 }
 

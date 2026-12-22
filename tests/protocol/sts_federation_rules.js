@@ -60,6 +60,7 @@
 const assert = require("assert");
 const authnSignin = require("./authn_signin");
 const K = require("./oauth_wire_kit.js").kit("sts_federation_rules");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const PASSWORD = "Fed-Rules-Passw0rd!-" + String(Date.now()).slice(-6);
@@ -84,7 +85,7 @@ function setRel(field, value) {
 async function mustRel(field, value) {
   log.debug("Entering mustRel(). " + field);
   const r = await setRel(field, value);
-  assert.strictEqual(r.status, 200, "setting " + field + ": " +
+  assert.strictEqual(r.status, HttpStatus.OK, "setting " + field + ": " +
                      r.text.slice(0, 300));
   log.debug("Leaving mustRel().");
 }
@@ -143,7 +144,8 @@ async function federatedSignIn(who) {
   const b = K.browser();
   let r = await b.go(K.rb(SP) + "/federation/login/" + REL);
   for (let step = 0; step < 24; step += 1) {
-    if ((r.status === 302 || r.status === 303) && r.location) {
+    if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
+         r.location) {
       const next = new URL(r.location, K.base).toString();
       if (/\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(next)) {
         const at = new URL(next);
@@ -180,7 +182,7 @@ async function federatedSignIn(who) {
       r = await b.go(next);
       continue;
     }
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       break;
     }
     const onward = formsIn(r.text).filter(function (f) {
@@ -204,7 +206,7 @@ async function setUp() {
   const jwks = await K.send(d.json.jwks_uri);
   const made = await api(SP, "/federation/create", { id: REL,
     role: "service-provider", protocol: "oidc", peer: d.json.issuer });
-  assert.strictEqual(made.status, 200, made.text.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 300));
   const settings = { fedSsoUrl: d.json.authorization_endpoint,
     fedScope: "openid profile email", fedUsernameSource: "preferred_username",
     fedClientId: CLIENT, fedResponseType: "id_token",
@@ -219,7 +221,7 @@ async function setUp() {
       field: "fedAttributeMap", value: mapping });
   }
   const enabled = await api(SP, "/federation/enable", { id: REL });
-  assert.strictEqual(enabled.status, 200, enabled.text.slice(0, 300));
+  assert.strictEqual(enabled.status, HttpStatus.OK, enabled.text.slice(0, 300));
   const rel = await api(SP, "/federation?relationship=" + REL);
   const acs = ((rel.json || {}).endpoints || {}).assertionConsumerService;
   await K.ok(K.rb(IDP) + "/admin-api/applications/create", {
@@ -247,7 +249,7 @@ async function jit() {
   K.check("J1. a newcomer becomes ONE entry named after the partner's " +
           "subject, " + name + ", and none of the partner's username",
           function () {
-            assert.strictEqual(r.status, 200, K.shown(r));
+            assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
             assert.ok(made.entry, "no entry " + name);
             assert.strictEqual(plain.entry, null);
             assert.strictEqual(made.links.length, 1);
@@ -260,7 +262,7 @@ async function jit() {
   const again = await federatedSignIn(who);
   K.check("J3. a second sign-in reaches the same entry, creating none",
           function () {
-            assert.strictEqual(again.status, 200, K.shown(again));
+            assert.strictEqual(again.status, HttpStatus.OK, K.shown(again));
             assert.ok((made.links[0] || {}).subject === at.subject ||
                       JSON.stringify(made.links).indexOf(at.subject) >= 0,
                       JSON.stringify(made.links));
@@ -280,7 +282,8 @@ async function jit() {
   });
   K.check("J4. with fedAutocreateUsers off the next newcomer is refused, " +
           "STS-FED-0090, the page saying not provisioned", function () {
-    assert.strictEqual(refused.answer.status, 403, K.shown(refused.answer));
+    assert.strictEqual(refused.answer.status, HttpStatus.FORBIDDEN, K
+      .shown(refused.answer));
     assert.ok(/not been provisioned/.test(refused.answer.text));
     assert.ok(refused.rose >= 1);
   });
@@ -290,7 +293,8 @@ async function jit() {
   });
   K.check("J5. a cap that is not a count is refused, STS-FED-0163",
           function () {
-            assert.ok(capBad.answer.status >= 400, capBad.answer.text);
+            assert.ok(capBad.answer.status >= HttpStatus.BAD_REQUEST, capBad
+              .answer.text);
             assert.ok(capBad.rose >= 1);
           });
   await mustRel("fedProvisionCap", "1");
@@ -298,8 +302,8 @@ async function jit() {
   const still = await federatedSignIn(who);
   K.check("J6. fedProvisionCap at the count refuses the next newcomer; the " +
           "linked person still signs in", function () {
-    assert.ok(capped.status >= 400, K.shown(capped));
-    assert.strictEqual(still.status, 200, K.shown(still));
+    assert.ok(capped.status >= HttpStatus.BAD_REQUEST, K.shown(capped));
+    assert.strictEqual(still.status, HttpStatus.OK, K.shown(still));
   });
   await mustRel("fedProvisionCap", "");
   log.debug("Leaving jit().");
@@ -324,7 +328,7 @@ async function stampAndMail(first) {
   const v = await view(SP, native);
   K.check("S2 (A3). a person already here whom a federated sign-in reaches " +
           "is not stamped", function () {
-    assert.strictEqual(r.status, 200, K.shown(r));
+    assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     assert.ok(!/"stsProvisionedBy"/.test(JSON.stringify(v.json)),
               JSON.stringify(v.entry).slice(0, 300));
   });
@@ -402,7 +406,7 @@ async function groupsAndMaps() {
   const col = { joined: inGroup(collide) };
   K.check("G1. a plain new name is created and the person joined",
           function () {
-            assert.strictEqual(r.status, 200, K.shown(r));
+            assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
             assert.ok(plain.made && plain.joined, JSON.stringify(plain));
           });
   const g164 = await K.codeAfter(SP, "STS-FED-0164", granted);
@@ -421,7 +425,8 @@ async function groupsAndMaps() {
     field: "fedAttributeMap", value: "nickname=pwdAccountLockedTime" });
   K.check("U1. a mapping onto a refused target is refused at the " +
           "relationship's door", function () {
-    assert.strictEqual(refusedMap.status, 400, refusedMap.text.slice(0, 300));
+    assert.strictEqual(refusedMap.status, HttpStatus.BAD_REQUEST, refusedMap
+      .text.slice(0, 300));
   });
   const rel = await api(SP, "/federation?relationship=" + REL);
   K.check("U2. the names the partner sent that nothing wrote are listed on " +

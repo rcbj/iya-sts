@@ -24,6 +24,20 @@
 // it as a refused request, and lingered for the peer's close. It is closed
 // instead, which `tls/alert_close.ts` holds for a moment so the alert is
 // read.
+//
+// HTTP/2 HEADER BYTES ARE NOT VISIBLE HERE (ASVS 5.0.0 4.2.4). Both TLS
+// listeners are `http2.createSecureServer({ allowHTTP1: true })`. Node
+// 24.22.1's nghttp2 parser drops a field whose value contains CR, LF or
+// NUL before JavaScript sees the request (`OnInvalidHeader` returns 0,
+// so the field is ignored). `rawHeaders` is the decoded list of the
+// fields that were kept, not the HEADERS frame. `strictFieldWhitespace`
+// covers only a leading or trailing SP or HTAB. There is no HTTP/3
+// listener. An application scan of `req.headers` cannot see a CR or an
+// LF that the parser already removed, so this module does not refuse
+// one, and the control stays partial. NUL on the HTTP/1.1 parser is
+// already a protocol error. `tests/parser_refusal.js` injects a raw
+// HEADERS frame at a cleartext HTTP/2 server and checks the handler
+// never sees the field.
 // ===========================================================================
 
 import bunyan = require('bunyan');
@@ -31,13 +45,15 @@ import config = require('./config');
 import errorCodes = require('./error_codes');
 import lingeringClose = require('./lingering_close');
 import AlertClose = require('../tls/alert_close');
+import ResponseHandler = require('./response_handler');
 
 const log = bunyan.createLogger({ name: 'sts-parser-refusal' });
 config.registerLogger(log);
 
 // A malformed request is what a scanner sends: the first and then a count, at
 // most once a minute, and no timer (`connect_refusal.ts`'s arrangement).
-const LOG_EVERY_MS = 60000;
+import CommonProperties = require('./properties');
+const LOG_EVERY_MS = CommonProperties.LOG_EVERY_MS;
 let lastLoggedAt = 0;
 let unlogged = 0;
 
@@ -88,8 +104,16 @@ class ParserRefusal {
     ParserRefusal.record(status, label);
     ParserRefusal.release(socket);
     lingeringClose.lingerOn(socket);
-    socket.write('HTTP/1.1 ' + status + '\r\nConnection: close\r\n' +
-                 'Content-Length: 0\r\n\r\n');
+    // Plug-ins for a parser refusal run first. The built-in writes the
+    // same status line as before; extraLines() is empty until one is
+    // registered, so those bytes do not change.
+    const req = { method: '', url: '', socket: socket };
+    ResponseHandler.offer('parser', err, req, socket, function () {
+      const extra = ResponseHandler.extraLines(req);
+      socket.write('HTTP/1.1 ' + status + '\r\nConnection: close\r\n' +
+                   'Content-Length: 0\r\n' + extra + '\r\n');
+      return true;
+    });
     socket.destroySoon();
     log.debug("Leaving ParserRefusal.answer().");
   }

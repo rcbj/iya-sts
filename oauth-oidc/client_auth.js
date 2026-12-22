@@ -71,7 +71,7 @@
 // by reference (`jwks_uri`), and OpenID Connect Registration expects the
 // reference to be honoured. The SSRF argument that refused it is answered by
 // the outbound policy it is fetched under (`federation_http.ts`: https, no
-// redirect, a size cap, internal addresses refused in product mode) rather
+// redirect, a size cap, private addresses dialled and pinned in product when security.outboundAllowedHosts admits it, and a literal public IP or cloud metadata address refused) rather
 // than by a refusal, and what `wreqptr` still gets is different: that URL is
 // chosen by the REQUEST, this one was REGISTERED. `client_jwks.js` holds the
 // fetch and its cache.
@@ -307,7 +307,7 @@ function keysFrom(jwksText) {
 // has to agree with it rather than establish it.
 // ---------------------------------------------------------------------------
 // ASYNCHRONOUS SINCE THE WORKER POOL EXISTED, and this is one of the three
-// surfaces that take a JWS the CLIENT signed. All eleven post-quantum and
+// surfaces that take a JWS the CLIENT signed. All twelve post-quantum and
 // composite algorithms are advertised in
 // `token_endpoint_auth_signing_alg_values_supported`, and verifying a composite
 // ML-DSA assertion took 17.8 and 23.3 seconds on 2026-08-29 — on the one thread
@@ -334,7 +334,7 @@ async function verifyAssertion(opts) {
   // authenticated with one before this existed is on exactly the path it was.
   // ---------------------------------------------------------------------
   const unwrapped = await assertionGrant.unwrapAssertion(
-    opts.assertion, { secret: opts.clientSecret });
+    opts.assertion, { secret: opts.clientSecret, clientId: clientId });
   if (!unwrapped.ok) {
     log.debug("Leaving verifyAssertion(). It would not decrypt.");
     return { ok: false, errorCode: unwrapped.errorCode,
@@ -434,7 +434,14 @@ async function verifyAssertion(opts) {
     const found = [];
     let readingProblem = '';
     let readingProblemCode = '';
-    [opts.jwks, opts.assertionJwks].forEach(function (text) {
+    // WHICH SOURCES COUNT (#2149): the `client-jws` use case's list. By
+    // default the client's registration, as below; a key set bound to this
+    // client adds its keys, and a list without `registered-keys` leaves the
+    // registration out.
+    const sources = assertionGrant.clientKeySources(clientId);
+    const registered = !sources || sources.registered;
+    (registered ? [opts.jwks, opts.assertionJwks] : [])
+      .forEach(function (text) {
       if (!text) {
         return;
       }
@@ -466,7 +473,7 @@ async function verifyAssertion(opts) {
     // cached by `client_jwks.js`; the header's `kid` fetches again when the
     // cached set lacks it (a client that rotated its keys).
     let fetchedWhy = '';
-    if (!opts.jwks && opts.jwksUri) {
+    if (registered && !opts.jwks && opts.jwksUri) {
       const fetched = await assertionGrant.ensurePartyKeys(
         { oauthJwksUri: opts.jwksUri }, 'application', header && header.kid);
       fetchedWhy = (fetched && fetched.why) || '';
@@ -474,7 +481,24 @@ async function verifyAssertion(opts) {
                                   'application')
         .keys.forEach(function (one) { found.push(one); });
     }
-    if (!found.length && opts.jwksUri) {
+    let boundUnfetched = 0;
+    if (sources && sources.sets.length) {
+      const boundFetch = await assertionGrant.ensurePartyKeys({},
+        'application', header && header.kid, clientId);
+      fetchedWhy = fetchedWhy || (boundFetch && boundFetch.why) || '';
+      const bound = assertionGrant.boundKeys(sources);
+      boundUnfetched = bound.unfetched;
+      bound.keys.forEach(function (one) {
+        found.push(one);
+      });
+    }
+    if (!found.length && boundUnfetched) {
+      log.debug("Leaving verifyAssertion(). A bound key set gave no key.");
+      return { ok: false, errorCode: 'STS-OAUTH-0005', description: 'the ' +
+               'key set bound to this client in a truststore could not be ' +
+               'fetched' + (fetchedWhy ? ': ' + fetchedWhy : '') + '.' };
+    }
+    if (!found.length && registered && opts.jwksUri) {
       log.debug("Leaving verifyAssertion(). The jwks_uri gave no key.");
       return { ok: false, errorCode: 'STS-OAUTH-0005', description: 'this ' +
                                        'client registered a jwks_uri and its ' +

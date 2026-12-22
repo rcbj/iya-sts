@@ -31,12 +31,17 @@
 // OWNED HERE (local: true): this repository's own transmitter.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -135,7 +140,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -235,7 +240,7 @@ async function signIn(b, location, who) {
 async function authorize(b, params, who) {
   log.debug("Entering authorize().");
   let r = await b.go("GET", R + "/oauth2/authorize?" + form(params));
-  if ((r.status === 302 || r.status === 303) &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
       /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location) && who) {
     const signed = await signIn(b, r.location, who);
     r = await b.go("GET", signed.location);
@@ -272,7 +277,7 @@ async function drain(token, streamId) {
   const r = await send(realmBase + "/ssf/poll", { method: "POST",
     headers: auth, body: JSON.stringify({ stream_id: streamId,
       returnImmediately: true, maxEvents: 100 }) });
-  assert.strictEqual(r.status, 200, "poll: " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.raw.slice(0, 300));
   const sets = r.body.sets || {};
   const jtis = Object.keys(sets);
   if (jtis.length) {
@@ -373,10 +378,11 @@ async function test() {
                          CAEP + "assurance-level-change"] }) });
   check("a poll stream takes token-claims-change and " +
         "assurance-level-change", function () {
-    assert.strictEqual(created.status, 201, created.raw.slice(0, 400));
+    assert.strictEqual(created.status, HttpStatus.CREATED, created.raw.slice(0,
+      400));
     const delivered = created.body.events_delivered || [];
-    assert.ok(delivered.indexOf(CAEP + "token-claims-change") >= 0 &&
-              delivered.indexOf(CAEP + "assurance-level-change") >= 0,
+    assert.ok(urls.holds(delivered, CAEP + "token-claims-change") &&
+              urls.holds(delivered, CAEP + "assurance-level-change"),
               JSON.stringify(delivered));
   });
   const streamId = created.body.stream_id;
@@ -389,10 +395,17 @@ async function test() {
   await ok(realmApi + "/policies/save-attributes-policy",
     { profile: "default", requiredAttributes: ["givenName"] },
     "this realm's attribute policy requires no address");
+  // Temporary, then the person's own (#2160, `own_password.js`): the
+  // sign-in below uses PASSWORD.
   await ok(realmApi + "/users/create", { username: ALICE, invent: false,
-    credential: "password", password: PASSWORD,
+    credential: "password", password: ownPassword.temporaryFor(PASSWORD),
     attributes: { cn: "CAEP " + ALICE, givenName: "Caep", sn: "Doors" } },
     "created " + ALICE);
+  await ownPassword.ownPassword(realmBase, ALICE, PASSWORD,
+    function (who, value) {
+      return postJson(realmApi + "/users/set-password",
+                      { user: who, password: value });
+    });
   const scimToken = await tokenFor("scim:read scim:write");
   const scimAuth = { Authorization: "Bearer " + scimToken };
   SUBJECTS[ALICE] = "urn:uuid:" + await scimIdOf(scimAuth, ALICE);
@@ -415,7 +428,8 @@ async function test() {
                  client_secret: SECRET, code_verifier: "v".repeat(43) }) });
   check("and the code is redeemed: the person holds live tokens",
     function () {
-      assert.strictEqual(redeemed.status, 200, redeemed.raw.slice(0, 300));
+      assert.strictEqual(redeemed.status, HttpStatus.OK, redeemed.raw.slice(0,
+        300));
     });
   await drain(token, streamId);
   received.length = 0;
@@ -519,7 +533,8 @@ async function test() {
                      value: [{ value: ALICE + "@caep238.test",
                                primary: true }] }] }) });
   check("the PATCH is applied", function () {
-    assert.ok(patched.status === 200 || patched.status === 204,
+    assert.ok(patched.status === HttpStatus.OK || patched
+      .status === HttpStatus.NO_CONTENT,
               patched.status + " " + patched.raw.slice(0, 300));
   });
   found = await waitFor(token, streamId, "email_verified", function (set) {
@@ -552,7 +567,8 @@ async function test() {
   const secret = await postJson(realmApi + "/claims/add-attribute-claim",
     { set: "access_token", name: "c94_secret", attribute: "userPassword" });
   check("an attribute claim may not carry a secret", function () {
-    assert.strictEqual(secret.status, 400, String(secret.raw).slice(0, 300));
+    assert.strictEqual(secret.status, HttpStatus.BAD_REQUEST, String(secret.raw)
+      .slice(0, 300));
   });
   await ok(realmApi + "/claims/add-attribute-claim", { set: "access_token",
     name: "c94_dept", attribute: "departmentNumber" },
@@ -584,7 +600,7 @@ async function test() {
                  client_secret: SECRET, code_verifier: "w".repeat(43) }) });
   check("an access token issued after it carries the attribute claim",
     function () {
-      assert.strictEqual(again.status, 200, again.raw.slice(0, 300));
+      assert.strictEqual(again.status, HttpStatus.OK, again.raw.slice(0, 300));
       const claims = decode(again.body.access_token);
       assert.strictEqual(claims.c94_dept, "D-94", JSON.stringify(claims));
     });
@@ -594,7 +610,7 @@ async function test() {
   const page = await send(realmBase + "/ssf?format=json", {});
   check("GET /ssf says a tightened authentication policy sends nothing",
     function () {
-      assert.strictEqual(page.status, 200, page.raw.slice(0, 300));
+      assert.strictEqual(page.status, HttpStatus.OK, page.raw.slice(0, 300));
       assert.ok(/authentication policy is\s+TIGHTENED/.test(page.raw),
                 page.raw.slice(0, 600));
     });

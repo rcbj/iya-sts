@@ -78,15 +78,39 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
+import writeScope = require('../persistence/write_scope');
 import errorCodes = require('../common/error_codes');
 import realms = require('../common/realms');
 import cacheRegistry = require('../common/cache_registry');
 import subjects = require('./ssf_subjects');
 import events = require('./ssf_events');
 import SsfModel = require('./ssf_model');
+import SsfStreamRows = require('./ssf_stream_rows');
 
 // stream_id -> stream record, one partition per trust realm.
-const streams = realms.map({ persist: 'ssf_streams.streams' });
+//
+// `editedInPlace` (#1590): a change edits the record held and sets it again,
+// so without it a rolled-back pause or PATCH stayed in force although its
+// answer said it had failed. `mergeRow`: two nodes write one row, and a push
+// recorded on one must not undo a pause made on the other
+// (`ssf_stream_rows.ts`). `mergeOnApply`: nor may the other's older row,
+// arriving here before the pause is saved, replace it in memory and be saved
+// in its place. `tombstone`: nor bring back a stream deleted there
+// — except this service's own receivers, which are made again under the id
+// they had (`ssf_receivers.ts`'s `internalStreamId()`).
+const STREAMS = 'ssf_streams.streams';
+const OWN_STREAM = 'ssf-internal-';
+const streams = realms.map({
+  persist: 'ssf_streams.streams',
+  editedInPlace: true,
+  tombstone: function (key: unknown): boolean {
+    return String(key).indexOf(OWN_STREAM) !== 0;
+  },
+  mergeRow: function (mine: any, theirs: any): any {
+    return SsfStreamRows.merge(mine, theirs);
+  },
+  mergeOnApply: true
+});
 
 // ---------------------------------------------------------------------------
 // THE QUEUE IS A STORE OF ITS OWN, ONE ROW PER SET, AND NOT AN ARRAY ON THE
@@ -133,10 +157,14 @@ const streams = realms.map({ persist: 'ssf_streams.streams' });
 // process now holds what it queued or read, and a stream's queue is read
 // through the store's index (`queuedOn()`); a row lives at most
 // QUEUED_KEEP_MS, so one nobody ever collects is swept.
-const QUEUED_KEEP_MS = 7 * 24 * 3600 * 1000;
+import SsfProperties = require('./properties');
+const QUEUED_KEEP_MS = SsfProperties.QUEUED_KEEP_MS;
 // How long a stream's record waits to be written after the first of a burst
 // of events (`touchSoon()`), and the writes due, per realm and stream.
-const STREAM_TOUCH_MS = 2000;
+const STREAM_TOUCH_MS = SsfProperties.STREAM_TOUCH_MS;
+
+// The lines of a stream's log that say what became of a push (`note()`).
+const PUSH_LINES = ['push', 'held', 'failing', 'dead'];
 const touchesDue = new Map<string, any>();
 const queued = realms.map({
   persist: 'ssf_streams.queued',
@@ -308,7 +336,8 @@ interface StreamDelivery {
 interface ApplicationsReader {
   ssfAllowedEventsFor(name: string): { identifier: string;
                                        values: string[];
-                                       receiverIds?: string[] } | null;
+                                       receiverIds?: string[];
+                                       names?: string[] } | null;
   ssfSettingFor?(name: string, key: string): { value: unknown;
                                                source: string;
                                                application: string };
@@ -471,12 +500,13 @@ class SsfStreams {
    *
    * @param asked - the Stream Configuration the receiver posted
    * @param context - `principal` (the authenticated receiver, recorded as the
-   * owner), `issuer`, and, for this service's own receivers, `internalSurface`,
-   * `streamId` and `audience`
+   * owner), `issuer`, `pepMember` (a cluster member's registered name, from
+   * `X-Iya-Pep-Name` and never the body), and, for this service's own
+   * receivers, `internalSurface`, `streamId` and `audience`
    * @returns `{ ok, stream, errors }`
    */
   createStream(asked?, context?) {
-    const { log, config, events, iso, randomId, subjects } = this.deps;
+    const { log, events, iso, randomId, subjects } = this.deps;
     log.debug("Entering SsfStreams.createStream().");
     const body = (asked && typeof asked === 'object') ? asked : {};
     const ctx = context || {};
@@ -596,6 +626,13 @@ class SsfStreams {
       // caller could present itself as whatever string the internal streams
       // were created under. A marked stream is owned by no remote receiver.
       internalSurface: internal ? String(ctx.internalSurface) : undefined,
+      // A CLUSTER MEMBER'S STREAM (#1760 phase 3). From the context, which
+      // read X-Iya-Pep-Name, and never from the body: the members share
+      // one client, so a body field would let one of them tag the stream
+      // it creates as another's. This service's own streams are not
+      // members. Bookkeeping, like `subjects`: the wire form omits it.
+      pepMember: !internal && ctx.pepMember
+        ? String(ctx.pepMember) : undefined,
       // SSF 1.0 section 8.1.1's "eligible Receiver activity", in epoch
       // seconds: set here, on every management call naming the stream and on
       // every poll. What the inactivity timeout counts from.
@@ -722,10 +759,17 @@ class SsfStreams {
       return null;
     }
     const allowed = {};
-    // SSF's own two, and this service's own signing-key event (#42, D4),
-    // which is about the transmitter rather than anybody an entry could be
-    // limiting a stream about.
-    (events.SSF_EVENTS as any[]).concat(events.STS_EVENTS)
+    // SSF's own two, and this service's own events that name NOBODY
+    // (#42, D4): they are about the transmitter rather than anybody an entry
+    // could be limiting a stream about. An event of this service's own that
+    // names a subject — `pep-policies-changed` (#2028), about the
+    // application itself — is the entry's to allow like a CAEP or RISC
+    // type, by its URI: the catalogue row's `subject` decides, so no type is
+    // named here.
+    (events.SSF_EVENTS as any[]).concat((events.STS_EVENTS as any[])
+      .filter((row: any) => {
+        return row.subject === 'none';
+      }))
       .forEach((row: any) => {
         allowed[row.uri] = true;
       });
@@ -769,6 +813,24 @@ class SsfStreams {
     return record.events_delivered.filter((uri) => {
       return this.permits(restriction, uri);
     });
+  }
+
+  // THE APPLICATION A STREAM'S OWNER IS (#2028): the identifier of the
+  // entry its `createdBy` names, by identifier or `ssfReceiverId` — the
+  // lookup `ssfAllowedEvents` is read through — or '' for a stream no
+  // application owns.
+  /**
+   * Returns the identifier of the application entry that owns a stream.
+   *
+   * @param record - the stream
+   * @returns the application's identifier, or '' for none
+   */
+  ownerApplication(record?) {
+    const { log } = this.deps;
+    log.debug("Entering SsfStreams.ownerApplication().");
+    const entry = record ? this.applicationFor(record.createdBy) : null;
+    log.debug("Leaving SsfStreams.ownerApplication().");
+    return entry ? String(entry.identifier || '') : '';
   }
 
   // THE question every delivery path asks. A stream takes an event when it
@@ -1240,7 +1302,7 @@ class SsfStreams {
       return;
     }
     record.lastActivityAt = Math.floor(Date.now() / 1000);
-    this.touch(record);
+    this.touchAside(record);
     log.debug("Leaving SsfStreams.noteActivity().");
   }
 
@@ -1363,6 +1425,73 @@ class SsfStreams {
   }
 
   // ---------------------------------------------------------------------------
+  // THE STREAM'S BOOKKEEPING IS NO OPERATION'S (#1590 P1, full run
+  // 48882837985). A count of events queued or delivered, a line saying one
+  // was queued, the time of the last activity: every operation that emits
+  // an event writes its stream's record for them, and so does every poll
+  // that delivers one. Inside the units that made them, an operation that
+  // queued two events around an await, with the internal receiver's poll
+  // between them (POST /ssf/poll from 127.0.0.1), each wrote on top of the
+  // other, and the poll — begun last — was answered 503 (STS-STORE-0195),
+  // 150 times a run. Written as writer 0 they are counted whatever becomes
+  // of the operation, as the call log is. The event itself (the queue's
+  // row) and a change to the stream (its status, subjects, configuration)
+  // stay the operation's.
+  //
+  // NOT WRITTEN AT ALL WHILE AN OPEN OPERATION HAS WRITTEN THE RECORD: apart,
+  // it would carry that operation's pause to the store and keep it through a
+  // rollback, and inside the caller's unit it would make a sign-in wait for
+  // an operator's change. The record was edited in place, so the operation's
+  // own write carries the count; rolled back, the count goes with it.
+  // ---------------------------------------------------------------------------
+  /**
+   * `touch()`, outside the caller's unit of work: for the stream's counts,
+   * activity, queued-lines and what became of a push.
+   *
+   * @param record - the stream
+   * @returns what `touch()` returns
+   */
+  touchAside(record?) {
+    const { log } = this.deps;
+    log.debug("Entering SsfStreams.touchAside().");
+    const self = this;
+    if (record && writeScope.writtenByOpen('m', [STREAMS,
+        this.deps.realms.currentId(), record.stream_id].join('\u0000'))) {
+      log.debug("Leaving SsfStreams.touchAside(). An operation holds it.");
+      return streams.get(record.stream_id) === record;
+    }
+    const out = writeScope.independent(function () {
+      return self.touch(record);
+    });
+    log.debug("Leaving SsfStreams.touchAside().");
+    return out;
+  }
+
+  /**
+   * Marks a change of a stream's configuration, which is what decides
+   * between two nodes' copies (`ssf_stream_rows.ts`). A change that is not
+   * marked can be undone by another node's push.
+   *
+   * @param record - the stream
+   * @param names - what changed: `status`, `delivery`, `events`, `format`,
+   * `description`
+   */
+  revised(record, names) {
+    const { log } = this.deps;
+    log.debug("Entering SsfStreams.revised().");
+    SsfStreamRows.mark(record, names, Date.now());
+    log.debug("Leaving SsfStreams.revised().");
+  }
+
+  // The same, of one subject: `entry` is null where it is removed.
+  private revisedSubject(record, key, entry) {
+    const { log } = this.deps;
+    log.debug("Entering SsfStreams.revisedSubject().");
+    SsfStreamRows.markSubject(record, key, entry, Date.now());
+    log.debug("Leaving SsfStreams.revisedSubject().");
+  }
+
+  // ---------------------------------------------------------------------------
   // THE RECORD WRITTEN ONCE FOR A BURST OF EVENTS (2026-10-21, #820). Every
   // SET queued rewrote its stream's record — a counter, a total per type, a
   // log line — and the record is replicated to every process: about 5,000
@@ -1385,7 +1514,7 @@ class SsfStreams {
     log.debug("Entering SsfStreams.touchSoon().");
     if (!record || !record.stream_id || !queued.onDemandLive()) {
       log.debug("Leaving SsfStreams.touchSoon(). At once.");
-      this.touch(record);
+      this.touchAside(record);
       return;
     }
     const id = String(record.stream_id);
@@ -1401,7 +1530,7 @@ class SsfStreams {
       self.deps.realms.run(realm, function () {
         const held = streams.get(id);
         if (held) {
-          self.touch(held);
+          self.touchAside(held);
         }
       });
     }, STREAM_TOUCH_MS);
@@ -1480,11 +1609,11 @@ class SsfStreams {
    * @param id - the `stream_id`
    * @param asked - the Stream Configuration sent
    * @param mode - `replace` or `merge`
-   * @param context - the caller's context, as `createStream()` takes it
+   * @param _context - the caller's context, as `createStream()` takes it
    * @returns `{ ok, stream, errors }`
    */
-  updateStream(id?, asked?, mode?, context?) {
-    const { log, events, iso, subjects } = this.deps;
+  updateStream(id?, asked?, mode?, _context?) {
+    const { log, events, subjects } = this.deps;
     log.debug("Entering SsfStreams.updateStream(). " + id + ' ' + mode);
     const record = this.getStream(id);
     if (!record) {
@@ -1552,7 +1681,10 @@ class SsfStreams {
     Object.keys(next).forEach((name) => {
       record[name] = next[name];
     });
-    record.updatedAt = iso();
+    this.revised(record, ['delivery', 'format', 'description']
+      .filter(function (name) {
+        return next[name] !== undefined;
+      }).concat(next.events_requested ? ['events'] : []));
     this.note(record, 'updated', (replace ? 'Replaced' : 'Merged') +
          ' — now delivering ' + record.events_delivered.length +
          ' event type(s) over ' + this.deliveryName(record.delivery.method) +
@@ -1582,7 +1714,7 @@ class SsfStreams {
    * @returns `{ ok, stream, errors }`
    */
   setStatus(id?, status?, reason?) {
-    const { log, events, iso } = this.deps;
+    const { log, events } = this.deps;
     log.debug("Entering SsfStreams.setStatus(). " + id + ' -> ' + status);
     const record = this.getStream(id);
     if (!record) {
@@ -1599,7 +1731,7 @@ class SsfStreams {
     const before = record.status;
     record.status = status;
     record.statusReason = String(reason || '');
-    record.updatedAt = iso();
+    this.revised(record, ['status']);
     const waiting = this.queueOf(record).filter((one) => {
       return !this.isStreamUpdated(one);
     }).length;
@@ -1683,6 +1815,7 @@ class SsfStreams {
     })[0];
     if (existing) {
       existing.verified = verified !== false;
+      this.revisedSubject(record, key, existing);
       existing.updatedAt = iso();
       this.touch(record);
       log.debug("Leaving SsfStreams.addSubject(). Already present.");
@@ -1705,8 +1838,8 @@ class SsfStreams {
       addedAt: iso(),
       updatedAt: iso()
     };
+    this.revisedSubject(record, key, entry);
     record.subjects.push(entry);
-    record.updatedAt = iso();
     this.note(record, 'subject', 'Added ' + subjects.describeSubject(subject) +
          (entry.verified ? '' : ' (unverified)'));
     this.touch(record);
@@ -1722,7 +1855,7 @@ class SsfStreams {
    * @returns `{ ok, errors, removed }`
    */
   removeSubject(id?, subject?) {
-    const { log, iso, subjects } = this.deps;
+    const { log, subjects } = this.deps;
     log.debug("Entering SsfStreams.removeSubject(). " + id);
     const record = this.getStream(id);
     if (!record) {
@@ -1737,10 +1870,10 @@ class SsfStreams {
     }
     const key = subjects.subjectKey(subject);
     const before = record.subjects.length;
+    this.revisedSubject(record, key, null);
     record.subjects = record.subjects.filter((one) => {
       return one.key !== key;
     });
-    record.updatedAt = iso();
     const removed = before !== record.subjects.length;
     this.note(record, 'subject', (removed ? 'Removed ' : 'Asked to remove ') +
          subjects.describeSubject(subject) +
@@ -2029,6 +2162,69 @@ class SsfStreams {
     return match;
   }
 
+  // ---------------------------------------------------------------------------
+  // AN EVENT ABOUT THE STREAM'S OWN APPLICATION GOES TO IT, WHATEVER ITS
+  // SUBJECT LIST SAYS (#2234, 2026-11-25).
+  //
+  // A receiver that adds the people signed in to it (what the client
+  // libraries do since #2234, so they are right against `default_subjects:
+  // NONE` too) narrowed its stream to them, and stopped hearing #2028's
+  // `pep-policies-changed` — whose subject is the APPLICATION — and every
+  // other event about itself: its own credential changes, its own tokens'
+  // claims. An event that tells an application about itself widens nothing
+  // and leaks nobody, so it is covered as an event with no subject is,
+  // ahead of the list and `ssf.defaultSubjects`. The libraries also Add
+  // Subject `{ "format": "opaque", "id": <the application> }`; that names no
+  // person, so `application_sessions.ts` has no opinion and it is accepted,
+  // and with it on the list the rule below changes nothing.
+  //
+  // It is the OWNER's application only: the stream's `createdBy` and the
+  // names its registry entry answers to (`ssfAllowedEventsFor()`'s cached
+  // answer). The subject must name no person — a complex subject's
+  // `application` member with no `user`, or a bare `opaque` naming it — so a
+  // person's session on the application is still judged by the person's
+  // rules. Never for this service's own receivers or a person's stream.
+  // ---------------------------------------------------------------------------
+  private namesOwnApplication(record?, subject?): boolean {
+    const { log, subjects } = this.deps;
+    log.debug("Entering SsfStreams.namesOwnApplication().");
+    if (!record || record.internalSurface || !record.createdBy ||
+        this.ownerPersonOfRecord(record) || !subject ||
+        typeof subject !== 'object') {
+      log.debug("Leaving SsfStreams.namesOwnApplication(). Not asked.");
+      return false;
+    }
+    let id = '';
+    if (subjects.isComplex(subject)) {
+      id = subject.user ? '' : subjects.applicationIdOf(subject);
+    } else if (subject.format === 'opaque') {
+      id = String(subject.id || '');
+    }
+    if (!id) {
+      log.debug("Leaving SsfStreams.namesOwnApplication(). No application.");
+      return false;
+    }
+    const by = String(record.createdBy);
+    if (id === by) {
+      log.debug("Leaving SsfStreams.namesOwnApplication(). The owner.");
+      return true;
+    }
+    let owner = null;
+    try {
+      owner = this.applicationFor(by);
+    } catch (e) {
+      log.debug("Caught in SsfStreams.namesOwnApplication(): " +
+                ((e && e.message) || e));
+      // An unreadable registry: only the owner's own name counts.
+      owner = null;
+    }
+    const names = owner
+      ? [String(owner.identifier || '')].concat(owner.names || []) : [];
+    const own = names.indexOf(id) >= 0;
+    log.debug("Leaving SsfStreams.namesOwnApplication(). " + own);
+    return own;
+  }
+
   /**
    * Says whether an event about a subject belongs on a stream: always for an
    * event with no subject; otherwise not when a subject scope refuses it, and
@@ -2058,6 +2254,11 @@ class SsfStreams {
       log.debug("Leaving SsfStreams.streamCoversSubject(). A family's " +
                 "subject scope refuses it.");
       return false;
+    }
+    if (this.namesOwnApplication(record, subject)) {
+      log.debug("Leaving SsfStreams.streamCoversSubject(). About the " +
+                "stream's own application; the list narrows nothing here.");
+      return true;
     }
     if (record.subjects.length) {
       const key = subjects.subjectKey(subject);
@@ -2665,6 +2866,7 @@ class SsfStreams {
     const timeout = this.deadTimeoutMs();
     if (!(Number(record.failingSinceMs) > 0)) {
       record.failingSinceMs = now;
+      record.healthAtMs = now;
       // ONE LINE ON THE STREAM'S OWN LOG PER RUN OF FAILURES, not per failure:
       // the failures themselves are the dead letters, each with its reason.
       this.note(record, 'failing', 'Pushes are failing: ' +
@@ -2676,11 +2878,12 @@ class SsfStreams {
     }
     if (this.isDead(record) || !timeout ||
         now - record.failingSinceMs < timeout) {
-      this.touch(record);
+      this.touchAside(record);
       log.debug("Leaving SsfStreams.notePushFailure(). Not declared dead.");
       return { declaredDead: false, moved: 0 };
     }
     record.deadSinceMs = now;
+    record.healthAtMs = now;
     record.nextProbeAtMs = now + timeout;
     record.deadReason = String((why && why.why) || '');
     const moved = this.moveQueueToDeadLetters(record, {
@@ -2711,9 +2914,12 @@ class SsfStreams {
     const wasDead = this.isDead(record);
     const wasFailing = Number(record.failingSinceMs) > 0;
     record.failingSinceMs = 0;
+    if (wasDead || wasFailing) {
+      record.healthAtMs = Date.now();
+    }
     if (!wasDead) {
       if (wasFailing) {
-        this.touch(record);
+        this.touchAside(record);
       }
       log.debug("Leaving SsfStreams.notePushSuccess(). It was alive.");
       return false;
@@ -2749,6 +2955,7 @@ class SsfStreams {
     record.nextProbeAtMs = 0;
     record.deadReason = '';
     record.failingSinceMs = 0;
+    record.healthAtMs = Date.now();
     this.note(record, 'revived', 'Revived by hand' +
          (reason ? ' (' + reason + ')' : '') + '. It is pushed to as before.');
     log.debug("Leaving SsfStreams.revive().");
@@ -2772,6 +2979,7 @@ class SsfStreams {
     record.deadSinceMs = 0;
     record.nextProbeAtMs = 0;
     record.failingSinceMs = now - this.deadTimeoutMs();
+    record.healthAtMs = now;
     this.note(record, 'half-open', 'Its dead letters have all expired, so ' +
          'there is nothing to probe with: the next SET will be pushed, and a ' +
          'failure declares the stream dead again at once.');
@@ -2933,7 +3141,7 @@ class SsfStreams {
     // A POLL THAT CHANGED NOTHING WRITES NOTHING (#820): the record is
     // replicated to every process, and an internal receiver polls often.
     if (changed) {
-      this.touch(record);
+      this.touchAside(record);
     }
     log.debug("Leaving SsfStreams.poll(). " + Object.keys(sets).length +
               ' set(s), more=' + more);
@@ -2958,9 +3166,15 @@ class SsfStreams {
     if (record.log.length > max) {
       record.log.splice(0, record.log.length - max);
     }
-    // A line per SET queued is a burst (#820): written with the burst.
+    // A line per SET queued is a burst (#820): written with the burst. What
+    // became of a push is a fact about the receiver, so it is no operation's
+    // (`touchAside()`): an operator's emit pushes inside its unit, and two at
+    // once to one stream each wrote this row again after the push, so one
+    // was answered 503 for an event that had been delivered (#1590).
     if (kind === 'queued') {
       this.touchSoon(record);
+    } else if (PUSH_LINES.indexOf(kind) >= 0) {
+      this.touchAside(record);
     } else {
       this.touch(record);
     }
@@ -2968,10 +3182,10 @@ class SsfStreams {
   }
 
   // The wire form of a stream configuration — what a receiver gets back from
-  // the management API. It is NOT the record: `subjects`, the queue, the log
-  // and the counters are this service's own bookkeeping and no member of SSF
-  // 1.0's Stream Configuration, so sending them would be inventing members a
-  // receiver might come to depend on.
+  // the management API. It is NOT the record: `subjects`, the queue, the log,
+  // the counters and `pepMember` are this service's own bookkeeping and no
+  // member of SSF 1.0's Stream Configuration, so sending them would be
+  // inventing members a receiver might come to depend on.
   /**
    * Returns a stream's wire form, as the management API answers it, without
    * this service's own bookkeeping.
@@ -3137,6 +3351,7 @@ export = {
   isStreamUpdated: slot.forward('isStreamUpdated'),
   allowedEventsFor: slot.forward('allowedEventsFor'),
   deliversEvent: slot.forward('deliversEvent'),
+  ownerApplication: slot.forward('ownerApplication'),
   effectiveDelivered: slot.forward('effectiveDelivered'),
   enqueue: slot.forward('enqueue'),
   queueOf: slot.forward('queueOf'),
@@ -3154,6 +3369,8 @@ export = {
   revive: slot.forward('revive'),
   halfOpen: slot.forward('halfOpen'),
   touch: slot.forward('touch'),
+  touchAside: slot.forward('touchAside'),
+  revised: slot.forward('revised'),
   liveRecord: slot.forward('liveRecord'),
   countEvent: slot.forward('countEvent'),
   poll: slot.forward('poll'),

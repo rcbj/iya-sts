@@ -10,8 +10,10 @@
 //
 // JSON keeps the catalog types and names the fields by their catalog ids.
 // CSV is UTF-8, quotes the way RFC 4180 quotes, and uses the same ids as
-// its header. A null is an empty field. An empty result is the header and
-// nothing else. PDF is a real PDF 1.4 file in Helvetica with WinAnsi, a
+// its header. A string a spreadsheet would read as a formula gets a single
+// quote in front (#2138, `common/csv_cell.ts`); a number never does. A null
+// is an empty field. An empty result is the header and nothing else.
+// PDF is a real PDF 1.4 file in Helvetica with WinAnsi, a
 // table of the same ids, and a header that names the report, the realm, the
 // language and the time. The chrome words exist in English, Spanish,
 // French, German, Filipino and Swedish, which are the languages Helvetica
@@ -40,20 +42,22 @@
 // ---------------------------------------------------------------------------
 
 import bunyan = require('bunyan');
+import CsvCell = require('../common/csv_cell');
 
 const log = bunyan.createLogger({ name: 'sts-report-formats' });
 
-const PAGE_W = 612;
-const PAGE_H = 792;
-const MARGIN = 36;
-const ROW_H = 14;
+import ReportProperties = require('./properties');
+const PAGE_W = ReportProperties.PAGE_W;
+const PAGE_H = ReportProperties.PAGE_H;
+const MARGIN = ReportProperties.MARGIN;
+const ROW_H = ReportProperties.ROW_H;
 // Lines of table data on a page: forty single-line rows, as before #993.
-const LINES_PER_PAGE = 40;
+const LINES_PER_PAGE = ReportProperties.LINES_PER_PAGE;
 // The most WinAnsi bytes a cell draws (#993); past this it is cut.
-const CELL_BYTES = 256;
+const CELL_BYTES = ReportProperties.CELL_BYTES;
 // Helvetica's average advance, as a fraction of the size. The layout is
 // a character count, not a measurement: the file carries no font metrics.
-const AVERAGE_ADVANCE = 0.5;
+const AVERAGE_ADVANCE = ReportProperties.AVERAGE_ADVANCE;
 
 interface Chrome {
   title: string;
@@ -113,15 +117,15 @@ function cellText(value: unknown): string {
   return text;
 }
 
+// A CSV cell: the shared helper (#2138), which puts a single quote in front
+// of a string a spreadsheet would read as a formula and then quotes per
+// RFC 4180. A JavaScript number is left alone, so a negative count is
+// still a number in the spreadsheet; the string "-5" is not.
 function csvCell(value: unknown): string {
   log.debug("Entering csvCell().");
-  const text = cellText(value);
-  let quoted = text;
-  if (/[",\r\n]/.test(text)) {
-    quoted = '"' + text.replace(/"/g, '""') + '"';
-  }
+  const cell = CsvCell.of(value);
   log.debug("Leaving csvCell().");
-  return quoted;
+  return cell;
 }
 
 function primary(locale: string | null): string {

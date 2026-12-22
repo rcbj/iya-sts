@@ -36,6 +36,10 @@
 var authnSignin = require("./authn_signin");
 const assert = require("assert");
 const crypto = require("crypto");
+// SLH-DSA and the composites (#2524): node's OpenSSL generates neither, so
+// those keys come from this suite's own post-quantum module, never from
+// anything in the service under test.
+const pqc = require("./pqc.js");
 const registry = require("./sts_applications.js");
 const { mustBeAbleTo } = require("./expectation.js");
 // The mock consent screen, which stands between a signed-in person and an
@@ -46,6 +50,7 @@ const { Command, Option } = require("commander");
 var appconfig = require(process.env.CONFIG_FILE);
 
 var bunyan = require("bunyan");
+const HttpStatus = require('../../common/http_status');
 var log = bunyan.createLogger({ name: "sts_dpop",
                                 level: appconfig.LOG_LEVEL || "info" });
 log.info("Log initialized. logLevel=" + log.level());
@@ -116,6 +121,17 @@ function newKey(type) {
   assert.ok(spec, "newKey(): " + alg + " is not an algorithm this test can " +
     "sign with. Add it to DPOP_ALGS — a server advertising an algorithm this " +
     "file cannot produce is one the file cannot vouch for.");
+  if (spec.pq) {
+    var akp = pqc.generateAkpKeyPair(alg);
+    log.debug("Leaving newKey(). " + alg + " (pqc.js)");
+    return {
+      alg: alg,
+      spec: spec,
+      privateKey: akp.priv,
+      publicJwk: { kty: "AKP", alg: alg,
+                   pub: Buffer.from(akp.pub).toString("base64url") }
+    };
+  }
   var pair = spec.gen[1]
     ? crypto.generateKeyPairSync(spec.gen[0], spec.gen[1])
     : crypto.generateKeyPairSync(spec.gen[0]);
@@ -138,23 +154,25 @@ function newKey(type) {
 }
 
 // The node parameters for each algorithm the server may advertise for DPoP,
-// written from the RFCs rather than taken from anything under test.
+// written from the RFCs rather than taken from anything under test. RSA at
+// 3072: product holds a new peer key to keys.peerRsaMinBits (3072, #2479),
+// and an advertised algorithm must be accepted with a key the floor admits.
 var DPOP_ALGS = {
-  RS256: { gen: ["rsa", { modulusLength: 2048 }], hash: "sha256", options: {},
-           sigBytes: 256 },
-  RS384: { gen: ["rsa", { modulusLength: 2048 }], hash: "sha384", options: {},
-           sigBytes: 256 },
-  RS512: { gen: ["rsa", { modulusLength: 2048 }], hash: "sha512", options: {},
-           sigBytes: 256 },
-  PS256: { gen: ["rsa", { modulusLength: 2048 }], hash: "sha256",
+  RS256: { gen: ["rsa", { modulusLength: 3072 }], hash: "sha256", options: {},
+           sigBytes: 384 },
+  RS384: { gen: ["rsa", { modulusLength: 3072 }], hash: "sha384", options: {},
+           sigBytes: 384 },
+  RS512: { gen: ["rsa", { modulusLength: 3072 }], hash: "sha512", options: {},
+           sigBytes: 384 },
+  PS256: { gen: ["rsa", { modulusLength: 3072 }], hash: "sha256",
            options: { padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
-                      saltLength: 32 }, sigBytes: 256 },
-  PS384: { gen: ["rsa", { modulusLength: 2048 }], hash: "sha384",
+                      saltLength: 32 }, sigBytes: 384 },
+  PS384: { gen: ["rsa", { modulusLength: 3072 }], hash: "sha384",
            options: { padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
-                      saltLength: 48 }, sigBytes: 256 },
-  PS512: { gen: ["rsa", { modulusLength: 2048 }], hash: "sha512",
+                      saltLength: 48 }, sigBytes: 384 },
+  PS512: { gen: ["rsa", { modulusLength: 3072 }], hash: "sha512",
            options: { padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
-                      saltLength: 64 }, sigBytes: 256 },
+                      saltLength: 64 }, sigBytes: 384 },
   ES256: { gen: ["ec", { namedCurve: "P-256" }], hash: "sha256",
            options: { dsaEncoding: "ieee-p1363" }, sigBytes: 64 },
   ES384: { gen: ["ec", { namedCurve: "secp384r1" }], hash: "sha384",
@@ -174,7 +192,22 @@ var DPOP_ALGS = {
   "ML-DSA-65": { gen: ["ml-dsa-65", null], hash: null, options: {},
                  sigBytes: 3309 },
   "ML-DSA-87": { gen: ["ml-dsa-87", null], hash: null, options: {},
-                 sigBytes: 4627 }
+                 sigBytes: 4627 },
+  // FIPS 205 SLH-DSA, the two small-signature sets the JOSE draft names, and
+  // the composite ML-DSA drafts (#2524): signed through pqc.js, whose `priv`
+  // is the AKP private value. A composite's signature is the ML-DSA one
+  // followed by the traditional one (Ed25519/Ed448's; ECDSA's DER since
+  // draft -07, R || S before, so its length here is only nominal: it sizes
+  // the forged signature below). #2545 adds ML-DSA-65-ES384, new in -07.
+  "SLH-DSA-SHA2-128s": { pq: true, sigBytes: 7856 },
+  "SLH-DSA-SHAKE-128s": { pq: true, sigBytes: 7856 },
+  "ML-DSA-44-ES256": { pq: true, sigBytes: 2420 + 64 },
+  "ML-DSA-65-ES256": { pq: true, sigBytes: 3309 + 64 },
+  "ML-DSA-87-ES384": { pq: true, sigBytes: 4627 + 96 },
+  "ML-DSA-65-ES384": { pq: true, sigBytes: 3309 + 96 },
+  "ML-DSA-44-Ed25519": { pq: true, sigBytes: 2420 + 64 },
+  "ML-DSA-65-Ed25519": { pq: true, sigBytes: 3309 + 64 },
+  "ML-DSA-87-Ed448": { pq: true, sigBytes: 4627 + 114 }
 };
 
 function jkt(key) {
@@ -229,8 +262,12 @@ function makeProof(key, opts) {
     // "sha256" and branched on RS256 alone, which was right while two
     // algorithms were offered and would have verified an RS384 proof against
     // the wrong digest the moment a third was.
-    signature = crypto.sign(key.spec.hash, Buffer.from(signingInput, "ascii"),
-      Object.assign({ key: key.privateKey }, key.spec.options));
+    signature = key.spec.pq
+      ? Buffer.from(pqc.signWithPriv(key.alg,
+                                     Buffer.from(signingInput, "ascii"),
+                                     key.privateKey))
+      : crypto.sign(key.spec.hash, Buffer.from(signingInput, "ascii"),
+                    Object.assign({ key: key.privateKey }, key.spec.options));
   }
   log.debug("Leaving makeProof().");
   return signingInput + "." + b64u(signature);
@@ -265,6 +302,7 @@ async function post(url, opts) {
   try {
     parsed = JSON.parse(text);
   } catch (e) {
+    log.debug("Caught in post(): " + ((e && e.message) || e));
     // Not JSON. That is itself information for a caller checking an error
     // shape, so it is reported rather than thrown.
     parsed = null;
@@ -286,7 +324,7 @@ async function bearerToken() {
     form: { grant_type: "client_credentials", client_id: CLIENT_ID,
            scope: "openid" }
   });
-  assert.strictEqual(r.status, 200, "could not get a Bearer token: " +
+  assert.strictEqual(r.status, HttpStatus.OK, "could not get a Bearer token: " +
                      r.text.slice(0, 200));
   log.debug("Leaving bearerToken().");
   return r.body;
@@ -312,7 +350,8 @@ async function serverAdvertisesDpop() {
   log.info("=== The authorization server advertises DPoP (RFC 9449 " +
            "section 5.1) ===");
   var r = await fetch(stsBase + "/.well-known/oauth-authorization-server");
-  assert.strictEqual(r.status, 200, "the RFC 8414 metadata did not load.");
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "the RFC 8414 metadata did not load.");
   var meta = await r.json();
   var algs = meta.dpop_signing_alg_values_supported;
   assert.ok(Array.isArray(algs) && algs.length,
@@ -350,7 +389,8 @@ async function everyAdvertisedProofAlgorithmIsAccepted() {
   log.info("=== Every advertised DPoP algorithm ===");
   var response = await fetch(stsBase +
       "/.well-known/oauth-authorization-server");
-  assert.strictEqual(response.status, 200, "the metadata did not load.");
+  assert.strictEqual(response.status, HttpStatus.OK,
+                     "the metadata did not load.");
   var algs = (await response.json()).dpop_signing_alg_values_supported || [];
   assert.ok(algs.length, "the server advertises no DPoP algorithms.");
 
@@ -362,7 +402,7 @@ async function everyAdvertisedProofAlgorithmIsAccepted() {
     var key = newKey(alg);
     // post() answers { status, body, text } — the token is in `body`.
     var bound = await boundToken(key);
-    assert.strictEqual(bound.status, 200,
+    assert.strictEqual(bound.status, HttpStatus.OK,
       alg + ": a proof signed with an ADVERTISED algorithm must be accepted " +
       "at the token endpoint. The server said " + bound.status + ": " +
       String(bound.text).slice(0, 220));
@@ -379,7 +419,7 @@ async function everyAdvertisedProofAlgorithmIsAccepted() {
     var refused = await post(CREDENTIAL_ENDPOINT, {
       json: {}, headers: { Authorization: "DPoP " + bound.body.access_token,
                            DPoP: wrongProof } });
-    assert.notStrictEqual(refused.status, 200,
+    assert.notStrictEqual(refused.status, HttpStatus.OK,
       alg + ": a token bound to one key must not be accepted with a proof " +
       "signed by another.");
   }
@@ -409,7 +449,8 @@ async function tokenIsBoundToTheProofKey() {
            "5, 6.1) ===");
   var key = newKey("ec");
   var r = await boundToken(key);
-  assert.strictEqual(r.status, 200, "a valid DPoP proof was refused: " +
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "a valid DPoP proof was refused: " +
                      r.text.slice(0, 300));
   assert.strictEqual(r.body.token_type, "DPoP",
     "token_type must be DPoP, not Bearer: it is how the wallet learns it " +
@@ -431,7 +472,8 @@ async function tokenIsBoundToTheProofKey() {
   // An RSA proof must work too, or the advertised algorithm list is a lie.
   var rsa = newKey("rsa");
   var r2 = await boundToken(rsa);
-  assert.strictEqual(r2.status, 200, "an RS256 DPoP proof was refused: " +
+  assert.strictEqual(r2.status, HttpStatus.OK,
+                     "an RS256 DPoP proof was refused: " +
                      r2.text.slice(0, 200));
   assert.strictEqual(claimsOf(r2.body.access_token).cnf.jkt, jkt(rsa),
     "an RSA key's thumbprint uses e/kty/n — a different member list from an " +
@@ -494,7 +536,7 @@ async function tokenEndpointRefusesBadProofs() {
              scope: "openid" },
       headers: { DPoP: proof }
     });
-    assert.strictEqual(r.status, 400,
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST,
       label + ": this proof must be REFUSED (400), got " + r.status +
           ". Otherwise " + why + ".");
     assert.strictEqual(r.body && r.body.error, "invalid_dpop_proof",
@@ -515,7 +557,7 @@ async function tokenEndpointRefusesBadProofs() {
            scope: "openid" },
     headers: { DPoP: good + ", " + alsoGood }
   });
-  assert.strictEqual(doubled.status, 400,
+  assert.strictEqual(doubled.status, HttpStatus.BAD_REQUEST,
     "check 1: two DPoP header fields must be refused; accepting either would " +
         "let an attacker " +
     "append their own proof to a captured request.");
@@ -524,7 +566,7 @@ async function tokenEndpointRefusesBadProofs() {
   // And the control: a good proof still works after all that, so the refusals
   // above are not a server that simply stopped answering.
   var stillFine = await boundToken(newKey("ec"));
-  assert.strictEqual(stillFine.status, 200,
+  assert.strictEqual(stillFine.status, HttpStatus.OK,
     "after all those refusals a VALID proof must still be accepted — " +
         "otherwise this section " +
     "proves only that the server says no.");
@@ -542,10 +584,11 @@ async function proofsAreSingleUse() {
       scope: "openid" };
   var first = await post(TOKEN_ENDPOINT, { form: form,
       headers: { DPoP: proof } });
-  assert.strictEqual(first.status, 200, "the first use of a proof must work.");
+  assert.strictEqual(first.status, HttpStatus.OK,
+                     "the first use of a proof must work.");
   var second = await post(TOKEN_ENDPOINT, { form: form,
       headers: { DPoP: proof } });
-  assert.strictEqual(second.status, 400,
+  assert.strictEqual(second.status, HttpStatus.BAD_REQUEST,
     "the SAME proof must not work twice — without jti replay detection a " +
         "captured proof stays " +
     "usable for its whole iat window, which is the difference between a " +
@@ -575,7 +618,7 @@ async function boundTokenIsUsableAtTheCredentialEndpoint(bound) {
     json: { credential_configuration_id: "IdentityCredential" },
     headers: { Authorization: "DPoP " + accessToken, DPoP: proof }
   });
-  assert.notStrictEqual(ok.status, 401,
+  assert.notStrictEqual(ok.status, HttpStatus.UNAUTHORIZED,
     "a correct DPoP presentation was rejected as unauthorized: " +
         ok.text.slice(0, 300));
   log.info("[resource] OK — accepted (status " + ok.status + ", not 401).");
@@ -587,7 +630,7 @@ async function boundTokenIsUsableAtTheCredentialEndpoint(bound) {
     json: { credential_configuration_id: "IdentityCredential" },
     headers: { Authorization: "Bearer " + accessToken }
   });
-  assert.strictEqual(asBearer.status, 401,
+  assert.strictEqual(asBearer.status, HttpStatus.UNAUTHORIZED,
     "a DPoP-BOUND token presented as a Bearer token must be refused. The " +
         "bytes are the same, " +
     "so a server that accepts either has thrown the binding away entirely " +
@@ -610,7 +653,7 @@ async function boundTokenIsUsableAtTheCredentialEndpoint(bound) {
     json: { credential_configuration_id: "IdentityCredential" },
     headers: { Authorization: "DPoP " + accessToken, DPoP: wrongAth }
   });
-  assert.strictEqual(athFail.status, 401,
+  assert.strictEqual(athFail.status, HttpStatus.UNAUTHORIZED,
     "check 12: a proof whose ath hashes a DIFFERENT token must be refused. " +
         "Without this a " +
     "proof captured alongside one token can be presented with a stolen one, " +
@@ -627,7 +670,7 @@ async function boundTokenIsUsableAtTheCredentialEndpoint(bound) {
     json: { credential_configuration_id: "IdentityCredential" },
     headers: { Authorization: "DPoP " + accessToken, DPoP: noAth }
   });
-  assert.strictEqual(noAthResult.status, 401,
+  assert.strictEqual(noAthResult.status, HttpStatus.UNAUTHORIZED,
     "check 12: ath is REQUIRED when the proof accompanies an access token, " +
         "so a proof without " +
     "one must be refused rather than treated as an older client.");
@@ -642,7 +685,7 @@ async function boundTokenIsUsableAtTheCredentialEndpoint(bound) {
     json: { credential_configuration_id: "IdentityCredential" },
     headers: { Authorization: "DPoP " + accessToken, DPoP: attackerProof }
   });
-  assert.strictEqual(wrongKey.status, 401,
+  assert.strictEqual(wrongKey.status, HttpStatus.UNAUTHORIZED,
     "check 12: the proof key must match the token's cnf.jkt. This is the " +
         "assertion that says " +
     "the token is bound to SOMETHING — without it a thief signs with their " +
@@ -659,7 +702,7 @@ async function boundTokenIsUsableAtTheCredentialEndpoint(bound) {
     json: { credential_configuration_id: "IdentityCredential" },
     headers: { Authorization: "DPoP " + accessToken, DPoP: wrongEndpoint }
   });
-  assert.strictEqual(htuFail.status, 401,
+  assert.strictEqual(htuFail.status, HttpStatus.UNAUTHORIZED,
     "check 9: a proof made for the token endpoint must not be accepted at " +
         "the credential " +
     "endpoint.");
@@ -672,7 +715,7 @@ async function boundTokenIsUsableAtTheCredentialEndpoint(bound) {
     json: { credential_configuration_id: "IdentityCredential" },
     headers: { Authorization: "Bearer " + plain.access_token }
   });
-  assert.notStrictEqual(bearerOk.status, 401,
+  assert.notStrictEqual(bearerOk.status, HttpStatus.UNAUTHORIZED,
     "an UNBOUND token must still be accepted as Bearer — the endpoint has " +
         "not simply started " +
     "refusing everything. Got " + bearerOk.status + ": " +
@@ -697,7 +740,7 @@ async function notificationEndpointIsProtectedToo() {
     json: { notification_id: "whatever", event: "credential_accepted" },
     headers: { Authorization: "Bearer " + accessToken }
   });
-  assert.strictEqual(asBearer.status, 401,
+  assert.strictEqual(asBearer.status, HttpStatus.UNAUTHORIZED,
     "the notification endpoint must refuse a bound token presented as " +
         "Bearer, the same way the " +
     "credential endpoint does.");
@@ -708,7 +751,7 @@ async function notificationEndpointIsProtectedToo() {
     json: { notification_id: "whatever", event: "credential_accepted" },
     headers: { Authorization: "DPoP " + accessToken, DPoP: proof }
   });
-  assert.notStrictEqual(withProof.status, 401,
+  assert.notStrictEqual(withProof.status, HttpStatus.UNAUTHORIZED,
     "and must accept it with a valid proof: " + withProof.text.slice(0, 200));
   log.info("[resource] OK — the notification endpoint enforces the same rule " +
            "(401 as Bearer, " +
@@ -732,7 +775,7 @@ async function refreshTokenCarriesTheBinding() {
             client_id: CLIENT_ID },
     headers: { DPoP: proof }
   });
-  assert.strictEqual(issued.status, 200,
+  assert.strictEqual(issued.status, HttpStatus.OK,
                      "the authorization code with a proof failed: " +
                      issued.text.slice(0, 200));
   assert.ok(issued.body.refresh_token,
@@ -768,7 +811,7 @@ async function refreshTokenCarriesTheBinding() {
       headers: { DPoP: makeProof(rotated, { htm: "POST",
                                             htu: TOKEN_ENDPOINT }) }
     });
-    assert.strictEqual(rotatedRefresh.status, 200,
+    assert.strictEqual(rotatedRefresh.status, HttpStatus.OK,
       "an authenticated client's unbound refresh token must be redeemable " +
           "with a proof from a NEW key: " +
           rotatedRefresh.text.slice(0, 200));
@@ -797,7 +840,7 @@ async function refreshTokenCarriesTheBinding() {
            refresh_token: issued.body.refresh_token,
             client_id: CLIENT_ID }
   });
-  assert.strictEqual(withoutProof.status, 400,
+  assert.strictEqual(withoutProof.status, HttpStatus.BAD_REQUEST,
     "a bound refresh token must not be redeemable without a proof.");
   var wrongKeyProof = makeProof(newKey("ec"), { htm: "POST",
       htu: TOKEN_ENDPOINT });
@@ -807,7 +850,7 @@ async function refreshTokenCarriesTheBinding() {
             client_id: CLIENT_ID },
     headers: { DPoP: wrongKeyProof }
   });
-  assert.strictEqual(withWrongKey.status, 400,
+  assert.strictEqual(withWrongKey.status, HttpStatus.BAD_REQUEST,
     "nor by a different key — otherwise a stolen refresh token is laundered " +
         "into one bound to " +
     "the thief's key, and the binding is decorative.");
@@ -818,7 +861,7 @@ async function refreshTokenCarriesTheBinding() {
             client_id: CLIENT_ID },
     headers: { DPoP: rightKeyProof }
   });
-  assert.strictEqual(refreshed.status, 200,
+  assert.strictEqual(refreshed.status, HttpStatus.OK,
                      "the right key must be able to refresh: " +
                      refreshed.text.slice(0, 200));
   assert.strictEqual(claimsOf(refreshed.body.access_token).cnf.jkt, jkt(key),
@@ -848,7 +891,7 @@ async function nonceHandshakeWorks() {
     // First attempt, no nonce: the server must ASK rather than simply refuse,
     // or a conforming client has no way forward.
     var asked = await boundToken(key);
-    assert.strictEqual(asked.status, 400,
+    assert.strictEqual(asked.status, HttpStatus.BAD_REQUEST,
       "with nonce mode on, a proof with no nonce must not be accepted.");
     assert.strictEqual(asked.body.error, "use_dpop_nonce",
       "the error must be use_dpop_nonce — a plain invalid_dpop_proof leaves " +
@@ -860,7 +903,7 @@ async function nonceHandshakeWorks() {
 
     // The retry.
     var retried = await boundToken(key, { nonce: asked.dpopNonce });
-    assert.strictEqual(retried.status, 200,
+    assert.strictEqual(retried.status, HttpStatus.OK,
       "the retry carrying the server's nonce must succeed: " +
           retried.text.slice(0, 200));
     log.info("[nonce] OK — the retry is accepted.");
@@ -868,7 +911,7 @@ async function nonceHandshakeWorks() {
     // An invented nonce must not do.
     var invented = await boundToken(newKey("ec"),
         { nonce: "a-nonce-nobody-issued" });
-    assert.strictEqual(invented.status, 400,
+    assert.strictEqual(invented.status, HttpStatus.BAD_REQUEST,
       "a nonce the server never issued must be refused, or the claim " +
           "checks nothing.");
     assert.strictEqual(invented.body.error, "use_dpop_nonce",
@@ -878,7 +921,7 @@ async function nonceHandshakeWorks() {
     // OID4VCI's own mention of DPoP: the Nonce Endpoint may hand out a DPoP
     // nonce alongside the c_nonce, saving the 401 round trip.
     var nonceResponse = await post(NONCE_ENDPOINT, {});
-    assert.strictEqual(nonceResponse.status, 200,
+    assert.strictEqual(nonceResponse.status, HttpStatus.OK,
                        "the OID4VCI nonce endpoint did not answer.");
     assert.ok(nonceResponse.body.c_nonce, "it must still return a c_nonce.");
     assert.ok(nonceResponse.dpopNonce,
@@ -893,7 +936,7 @@ async function nonceHandshakeWorks() {
     // use_dpop_nonce in WWW-Authenticate, not a 400 JSON body. A client that
     // handles only one shape gets stuck on the other.
     var bound = await boundToken(key, { nonce: nonceResponse.dpopNonce });
-    assert.strictEqual(bound.status, 200,
+    assert.strictEqual(bound.status, HttpStatus.OK,
                        "could not get a bound token for the resource test.");
     var noNonceProof = makeProof(key, {
       htm: "POST", htu: CREDENTIAL_ENDPOINT,
@@ -904,7 +947,7 @@ async function nonceHandshakeWorks() {
       headers: { Authorization: "DPoP " + bound.body.access_token,
                 DPoP: noNonceProof }
     });
-    assert.strictEqual(rs.status, 401,
+    assert.strictEqual(rs.status, HttpStatus.UNAUTHORIZED,
       "a resource server requiring a nonce answers 401, not 400. Got " +
           rs.status);
     assert.ok(/use_dpop_nonce/.test(rs.authenticate),
@@ -921,7 +964,7 @@ async function nonceHandshakeWorks() {
                                    nonce: rs.dpopNonce })
       }
     });
-    assert.notStrictEqual(rsRetry.status, 401,
+    assert.notStrictEqual(rsRetry.status, HttpStatus.UNAUTHORIZED,
       "and the retry must be accepted: " + rsRetry.text.slice(0, 200));
     log.info("[nonce] OK — the resource server's 401/WWW-Authenticate shape " +
              "works too.");
@@ -966,7 +1009,7 @@ function authorizeUrl(extra) {
 async function signIn() {
   log.debug("Entering signIn().");
   var sentToService = await fetch(authorizeUrl().url, { redirect: "manual" });
-  assert.strictEqual(sentToService.status, 302,
+  assert.strictEqual(sentToService.status, HttpStatus.FOUND,
     "expected a redirect to the authentication service, got " +
         sentToService.status + ": " +
         String(await sentToService.text()).slice(0, 200));
@@ -1029,7 +1072,7 @@ async function authorizationCodeCanBeBoundToTheKey() {
             code_verifier: c1.verifier,
             redirect_uri: redirectUri, client_id: CLIENT_ID }
   });
-  assert.strictEqual(noProof.status, 400,
+  assert.strictEqual(noProof.status, HttpStatus.BAD_REQUEST,
     "a code bound with dpop_jkt must not be redeemable without a DPoP proof. " +
         "This is the window " +
     "PKCE does not close: a thief with the code AND the code_verifier still " +
@@ -1048,7 +1091,7 @@ async function authorizationCodeCanBeBoundToTheKey() {
     headers: { DPoP: makeProof(newKey("ec"), { htm: "POST",
               htu: TOKEN_ENDPOINT }) }
   });
-  assert.strictEqual(wrong.status, 400,
+  assert.strictEqual(wrong.status, HttpStatus.BAD_REQUEST,
     "a code bound to one key must not be redeemable by another. Got " +
         wrong.status);
   log.info("[dpop_jkt] OK — the wrong key is refused.");
@@ -1060,7 +1103,7 @@ async function authorizationCodeCanBeBoundToTheKey() {
             redirect_uri: redirectUri, client_id: CLIENT_ID },
     headers: { DPoP: makeProof(key, { htm: "POST", htu: TOKEN_ENDPOINT }) }
   });
-  assert.strictEqual(right.status, 200,
+  assert.strictEqual(right.status, HttpStatus.OK,
     "the nominated key must be able to redeem it: " + right.text.slice(0, 250));
   assert.strictEqual(claimsOf(right.body.access_token).cnf.jkt, jkt(key),
     "and the token it issues is bound to that same key.");
@@ -1073,7 +1116,7 @@ async function authorizationCodeCanBeBoundToTheKey() {
             code_verifier: c4.verifier, redirect_uri: redirectUri,
             client_id: CLIENT_ID }
   });
-  assert.strictEqual(plain.status, 200,
+  assert.strictEqual(plain.status, HttpStatus.OK,
     "an authorization request WITHOUT dpop_jkt must still redeem with no " +
         "proof — otherwise the " +
     "refusals above are just a broken endpoint. Got " + plain.status + ": " +

@@ -11,9 +11,11 @@
 // file creates and removes, so the default realm is only read.
 //
 //   A. THE DEFAULT IS THE OLD LOOK. A realm that set nothing is not
-//      customised: no stylesheet, no attribute — its shell is byte for byte
-//      the shell with branding turned off — and the card's every colour is
-//      a custom property whose fallback is the literal it replaced.
+//      customised: no stylesheet, no attribute — its shell is the shell with
+//      branding turned off, once each document's script nonce is one
+//      placeholder (#2402) — and the card's every colour is a custom
+//      property whose fallback is the literal it replaced. The dark
+//      defaults (#1324) live in that stylesheet, not in theme.css.
 //   B. THE COLOUR TYPE: `#rgb` read as `#rrggbb`, anything else refused.
 //   C. CONTRAST BELOW WCAG 2.2 AA IS REFUSED (STS-AUTHN-0544), and a pair
 //      legal only together is judged together.
@@ -35,19 +37,25 @@ delete process.env.CONFIG_FILE;
 
 const log = require('bunyan').createLogger({ name: 'branding',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const realms = require('../common/realms');
 const config = require('../common/config');
 const errorCodes = require('../common/error_codes');
 const Branding = require('../common/branding');
 const ShellDocument = require('../common/shell_document');
+
+const SHARED_SCRIPTS = ShellDocument.scripts();
 const WebCardCss = require('../common/web_card_css');
+const WebDarkPalette = require('../common/web_dark_palette');
 const WebSurface = require('../common/web_surface');
 
 const REALM = 'brand-test';
 
-// A PNG's first 24 bytes — the signature and the IHDR's sides — are all the
-// check reads; the rest of a real image is not needed to judge one.
+// A PNG's first 24 bytes — the signature and the IHDR's sides — are what
+// the check reads; since #2140 the file is also walked chunk by chunk to its
+// IEND (its metadata is removed), so it carries an IDAT and an IEND, still
+// 64 bytes in all and with nothing to remove.
 function png(width, height) {
   log.debug("Entering png().");
   const b = Buffer.alloc(64);
@@ -56,6 +64,10 @@ function png(width, height) {
   b.write('IHDR', 12, 'latin1');
   b.writeUInt32BE(width, 16);
   b.writeUInt32BE(height, 20);
+  b.writeUInt32BE(7, 33);
+  b.write('IDAT', 37, 'latin1');
+  b.writeUInt32BE(0, 52);
+  b.write('IEND', 56, 'latin1');
   log.debug("Leaving png().");
   return b;
 }
@@ -95,7 +107,8 @@ function webp(width, height) {
 // A response that records what a route did to it.
 function response() {
   log.debug("Entering response().");
-  const res = { statusCode: 200, headers: {}, body: null, ended: false };
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: null, ended:
+    false };
   res.status = function (code) {
     res.statusCode = code;
     return res;
@@ -154,12 +167,29 @@ function shellOf(branded) {
   log.debug("Entering shellOf().");
   const spec = { title: 'Sign in', stylesheets: ['/web/card.css?v=1'],
                  script: '/authn/signin.js', open: '', close: '',
-                 noscript: 'Needs its script.', loading: '' };
+                 noscript: 'Needs its script.', loading: '',
+                 // ONE SCRIPT SET FOR EVERY DRAWING (#2402): each set has a
+                 // nonce of its own, and A2 and D6 compare shells byte for
+                 // byte.
+                 scripts: SHARED_SCRIPTS };
   if (branded === false) {
     spec.branded = false;
   }
   log.debug("Leaving shellOf().");
   return ShellDocument.document(spec);
+}
+
+// A document's CSP nonce is fresh per response (#2402): sixteen random
+// bytes, twenty-two base64url characters, in the tag and in script-src.
+// Two shells that differ only there are the same document. The placeholder
+// is that length, so a token of another length stays and still fails.
+function stableNonce(html) {
+  log.debug("Entering stableNonce().");
+  const stable = String(html)
+    .replace(/nonce="[A-Za-z0-9_-]{22}"/g, 'nonce="NONCE"')
+    .replace(/'nonce-[A-Za-z0-9_-]{22}'/g, "'nonce-NONCE'");
+  log.debug("Leaving stableNonce().");
+  return stable;
 }
 
 function sectionA(t) {
@@ -169,11 +199,24 @@ function sectionA(t) {
     const theme = Branding.theme();
     t.check(!theme.active && theme.layout === 'centered' && !theme.logo,
             'A1. the default realm, having set nothing, is not customised');
-    t.equal(shellOf(), shellOf(false),
-            'A2. so its shell is byte for byte the unbranded one: no theme ' +
-            'stylesheet and no attribute');
+    t.equal(stableNonce(shellOf()), stableNonce(shellOf(false)),
+            'A2. so its shell is the unbranded one, its script nonce aside: ' +
+            'no theme stylesheet and no attribute');
     t.equal(theme.colours.muted, '#666666',
             'A3. and its derived tones are the old literals');
+    t.equal(theme.css, ':root{}',
+            'A3b. its theme stylesheet is empty: the dark defaults are ' +
+            'already in the stylesheets a page links');
+    const described = Branding.describe();
+    t.check(described.colours.accent === '#12107c' &&
+            described.colours.text === '#222222' &&
+            described.dark.colours.accent === '#8b93e6' &&
+            described.dark.colours.page === '#121218' &&
+            described.dark.colours.card === '#1e1e2a' &&
+            described.dark.colours.text === '#e8e8f2' &&
+            described.dark.derived.onAccent === '#000000',
+            'A3c. the view keeps the light colours and adds the dark ' +
+            'defaults', JSON.stringify(described.dark));
   });
   const css = WebCardCss.CARD_CSS;
   const bare = css.replace(/var\(--sts-[a-z-]+,#[0-9a-f]+\)/g, '');
@@ -185,6 +228,11 @@ function sectionA(t) {
           /\.card\{background:var\(--sts-card,#fff\)/.test(css) &&
           /html\[data-sts-layout=split\]/.test(css),
           'A5. the button, the card and the layouts\' rules are there');
+  const block = Branding.darkDefaultBlock();
+  t.equal(block, WebDarkPalette.BLOCK,
+          'A6. the frozen dark block is the derivation of the dark defaults');
+  t.equal(css.indexOf(block), css.length - block.length,
+          'A7. the card stylesheet ends with that block, after themed()');
   log.debug("Leaving sectionA().");
 }
 
@@ -219,6 +267,18 @@ function sectionC(t) {
   const linkLost = Branding.saveSettings({ 'branding.accentColor': '#222222' });
   t.check(!linkLost.ok && errorCodes.codeOf(linkLost) === 'STS-AUTHN-0544',
           'C4. an accent the links would vanish in on that card is refused');
+  const darkPale = Branding.saveSettings({
+    'branding.darkTextColor': '#222222' });
+  const darkSaid = (darkPale.errors || []).join(' ');
+  t.check(!darkPale.ok && errorCodes.codeOf(darkPale) === 'STS-AUTHN-0544' &&
+          /branding\.darkTextColor #222222/.test(darkSaid) &&
+          /branding\.darkCardColor #1e1e2a/.test(darkSaid),
+          'C4b. dark text below AA against the dark card is refused, and ' +
+          'the sentence names both settings', darkSaid);
+  t.equal(config.value('branding.darkTextColor'), '#e8e8f2',
+          'C4c. and the dark text was not written');
+  t.equal(config.value('branding.textColor'), '#eeeeee',
+          'C4d. the light text stays the one saved with the light card');
   const notMine = Branding.saveSettings({ 'authn.multipleAccounts': 'false' });
   t.check(!notMine.ok, 'C5. only appearance settings are taken here');
   log.debug("Leaving sectionC().");
@@ -237,6 +297,13 @@ function sectionD(t) {
           /--sts-on-accent:#000000/.test(theme.css),
           'D2. the realm\'s theme carries its colours, and black text on its ' +
           'light accent', theme.css);
+  const darkAt = theme.css.indexOf('@media (prefers-color-scheme: dark)');
+  const darkHalf = darkAt < 0 ? '' : theme.css.slice(darkAt);
+  t.check(darkAt > 0 && /--sts-card:#1e1e2a/.test(darkHalf) &&
+          !/#111111/.test(darkHalf) &&
+          /--sts-card:#111111/.test(theme.css.slice(0, darkAt)),
+          'D2b. the dark scheme restates the card from the dark palette',
+          theme.css);
   t.check(Branding.contrast(theme.colours.muted, theme.colours.card) >= 4.5 &&
           Branding.contrast(theme.colours.faint, theme.colours.card) >= 4.5,
           'D3. the quieter tones it derives keep AA against the card',
@@ -251,7 +318,8 @@ function sectionD(t) {
           /data-sts-brand-name="Acme &lt;Corp&gt;"/.test(html),
           'D5. and carries the layout and the name, escaped');
   realms.run(realms.get(realms.DEFAULT_ID), function () {
-    t.check(!Branding.theme().active && shellOf() === shellOf(false),
+    t.check(!Branding.theme().active &&
+            stableNonce(shellOf()) === stableNonce(shellOf(false)),
             'D6. the default realm is untouched by another realm\'s theme');
   });
   log.debug("Leaving sectionD().");
@@ -266,7 +334,7 @@ function sectionE(t) {
   const html = Branding.setLogo(Buffer.from('<html><script>x</script></html>',
                                             'utf8'),
                                 { alt: 'Acme', actor: 'test' });
-  t.check(!html.ok && html.status === 415 &&
+  t.check(!html.ok && html.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE &&
           errorCodes.codeOf(html) === 'STS-AUTHN-0545',
           'E2. bytes that are not PNG, JPEG or WebP are refused, whatever ' +
           'was declared');
@@ -276,7 +344,7 @@ function sectionE(t) {
   const huge = Branding.setLogo(Buffer.concat([png(64, 32),
                                                Buffer.alloc(300000)]),
                                 { alt: 'Acme', actor: 'test' });
-  t.check(!huge.ok && huge.status === 413 &&
+  t.check(!huge.ok && huge.status === HttpStatus.CONTENT_TOO_LARGE &&
           errorCodes.codeOf(huge) === 'STS-AUTHN-0546',
           'E4. a logo over branding.logoMaxBytes is refused');
   t.check(Branding.sniff(jpeg(300, 120)).type === 'image/jpeg' &&
@@ -326,7 +394,7 @@ function sectionF(t) {
           String(pinned.body) === theme.css,
           'F1. theme.css is cached for good only under its own digest');
   const logo = call(r['/web/branding/logo'], {});
-  t.check(logo.statusCode === 200 &&
+  t.check(logo.statusCode === HttpStatus.OK &&
           logo.headers['content-type'] === 'image/png' &&
           logo.headers['x-content-type-options'] === 'nosniff' &&
           /sandbox/.test(logo.headers['content-security-policy']) &&
@@ -335,24 +403,45 @@ function sectionF(t) {
           'sandboxed');
   const again = call(r['/web/branding/logo'], {},
                      { 'if-none-match': logo.headers.etag });
-  t.equal(again.statusCode, 304, 'F3. and answers 304 to its own ETag');
+  t.equal(again.statusCode, HttpStatus.NOT_MODIFIED,
+          'F3. and answers 304 to its own ETag');
   const bad = call(r['/web/branding/preview'], { accent: 'url(x)' });
-  t.check(bad.statusCode === 400 &&
+  t.check(bad.statusCode === HttpStatus.BAD_REQUEST &&
           errorCodes.codeOf(bad) === 'STS-AUTHN-0550',
           'F4. a preview of a colour that is not one is refused');
   const preview = call(r['/web/branding/preview'],
                        { layout: 'banner', accent: '#8ab4f8' });
-  t.check(preview.statusCode === 200 &&
+  t.check(preview.statusCode === HttpStatus.OK &&
           /data-sts-layout="banner"/.test(String(preview.body)) &&
           /theme\.css\?preview=1&amp;accent=%238ab4f8&amp;layout=banner/
             .test(String(preview.body)) &&
           !/<script/.test(String(preview.body)),
           'F5. a preview draws the pending layout and colours, with no ' +
           'script');
+  const forced = call(r['/web/theme.css'], { preview: '1', scheme: 'dark' });
+  t.check(forced.statusCode === HttpStatus.OK &&
+          /^:root\{color-scheme:dark;/.test(String(forced.body)) &&
+          /--sts-card:#1e1e2a/.test(String(forced.body)) &&
+          !/@media/.test(String(forced.body)),
+          'F5b. scheme=dark paints the whole dark palette and no media ' +
+          'query', String(forced.body).slice(0, 180));
+  const lightOn = call(r['/web/theme.css'],
+                       { preview: '1', scheme: 'light' });
+  t.check(/^:root\{color-scheme:light;/.test(String(lightOn.body)) &&
+          /--sts-card:#111111/.test(String(lightOn.body)) &&
+          !/@media/.test(String(lightOn.body)),
+          'F5c. scheme=light paints the saved light palette');
+  const badDark = call(r['/web/branding/preview'], { darkText: '#222222' });
+  t.check(badDark.statusCode === HttpStatus.BAD_REQUEST &&
+          errorCodes.codeOf(badDark) === 'STS-AUTHN-0550' &&
+          /branding\.darkTextColor/.test(String(badDark.body)) &&
+          /branding\.darkCardColor/.test(String(badDark.body)),
+          'F5d. a preview of dark text below AA is refused',
+          String(badDark.body).slice(0, 240));
   t.check(Branding.removeLogo('test').removed && !Branding.logoRecord(),
           'F6. the logo is removed');
   const gone = call(r['/web/branding/logo'], {});
-  t.check(gone.statusCode === 404 &&
+  t.check(gone.statusCode === HttpStatus.NOT_FOUND &&
           errorCodes.codeOf(gone) === 'STS-AUTHN-0549',
           'F7. and a realm with none answers 404');
   t.check(Branding.saveSettings({ 'branding.logoAlt': '' }).ok,

@@ -22,5 +22,10 @@
   "saveNow": "<strong>I-save ito ngayon.</strong> Isang beses lang itong ipinapakita sa pahinang ito at hindi na maipapakita muli — hindi ito itinatago ng serbisyong ito.",
   "devKeytab": "Isa itong DEVELOPMENT na serbisyo: hawak ng keytab ang key na ginagamit ng KDC nito para sa iyo, na nagmumula sa shared na development password at hindi sa iyo.",
   "save": "I-save ang {file}",
-  "pasteNote": "O i-paste ang text sa ibaba sa <code>{decode}</code>, saka gamitin ang <code>{list}</code> para makita ito at ang <code>{use}</code> para gamitin ito."
+  "pasteNote": "O i-paste ang text sa ibaba sa <code>{decode}</code>, saka gamitin ang <code>{list}</code> para makita ito at ang <code>{use}</code> para gamitin ito.",
+  "keytab": "Na-export na keytab",
+  "keytabCurrent": "kvno {kvno}, ginawa noong {at}; nakakapag-sign in ka pa rin dito.",
+  "keytabWillExpire": "kvno {kvno}, ginawa noong {at}. Hihinto sa paggana ang na-export mong keytab pagkatapos ng susunod mong pag-sign in gamit ang password mo, kapag muling hinango ang mga Kerberos key mo. Mag-export ng bago pagkatapos.",
+  "keytabOutOfDate": "Luma na ang keytab mo (kvno {kvno}, kasalukuyan {current}); hindi ka na nito naisa-sign in. Mag-export ng bago.",
+  "keytabMayExpire": "Kung nag-export ka ng keytab bago nagsimulang magtala ng mga export ang serbisyong ito, hihinto ito pagkatapos ng susunod mong pag-sign in gamit ang password mo, kapag muling hinango ang mga Kerberos key mo. Mag-export ng bago pagkatapos."
 }

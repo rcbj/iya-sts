@@ -28,6 +28,7 @@
 // ===========================================================================
 
 const assert = require("assert");
+const HttpStatus = require('../../common/http_status');
 
 const WST = "http://docs.oasis-open.org/ws-sx/ws-trust/200512";
 const WST_2004_04 = "http://schemas.xmlsoap.org/ws/2004/04/trust";
@@ -143,7 +144,7 @@ function wsKit(K) {
   // asserting a 200.
   function tokenOf(r, what) {
     log.debug("Entering tokenOf().");
-    assert.strictEqual(r.status, 200, what + " answered " + r.status +
+    assert.strictEqual(r.status, HttpStatus.OK, what + " answered " + r.status +
       ": " + String(r.text).replace(/\s+/g, " ").slice(0, 600));
     const m = /<wst:RequestedSecurityToken>([\s\S]*?)<\/wst:RequestedSecurityToken>/
       .exec(r.text);

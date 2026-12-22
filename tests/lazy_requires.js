@@ -13,7 +13,7 @@
 // process. #348 moved the ones worth deferring to first use
 // (`common/lazy_module.ts`): the gRPC runtime and its proto loader, which
 // only the front process needs when it binds the SPIFFE sockets, and
-// `jsonld` (with the vendored `bbs2023.js` that requires it), which only a
+// `jsonld` (with `bbs2023.js`, this service's own since #663), which only a
 // credential issuance, a presentation or a VC-API call needs. Held here:
 //
 //   1. After a request worker's load order — `request_worker`, then the

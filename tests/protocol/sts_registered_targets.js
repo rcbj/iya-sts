@@ -44,14 +44,15 @@
 //       (its scope or the `ssf` type) is not;
 //   T7. THE PLAN: a client-credentials token with no resource is planned
 //       for the client's own client_id, and /report-api and the default
-//       resource while their objects exist; once `sts-resource` and
-//       `sts-report-api` are deleted from the development realm, both are
-//       refused invalid_target (STS-OAUTH-0951: the token endpoint's own
-//       check answers before the plan's 0986).
+//       resource while their objects exist. Forgetting `sts-resource` or
+//       `sts-report-api` is refused (#1393, STS-REG-0380), so both stay
+//       issued. The plan's refusal once those entries are absent is the
+//       in-process job, through absentForReseed.
 //
 // OWED: STS-OAUTH-0986 itself — the plan refusing the DEFAULT audience of
-// an authorization-code token once `sts-resource` is gone (a sign-in flow
-// with no resource); every request naming a resource meets 0951 first.
+// an authorization-code token once `sts-resource` is absent (a sign-in
+// flow with no resource). An operator cannot remove that entry (#1393).
+// Every request naming a resource meets 0951 first.
 //
 // NOT carried (class (d)): a seen-only target — a development SIGHTING with
 // an audience and no appRegisteredBy is filed by the register's own
@@ -62,10 +63,14 @@
 // OWNED HERE (local: true): this repository's own authorization server.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const gnap = require("./gnap_client.js");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -152,7 +157,7 @@ function postForm(url, fields, headers) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -297,7 +302,7 @@ async function authorize(realm, resource) {
   const r = await send(base + "/realm/" + realm + "/oauth2/authorize?" +
                        query.toString());
   let error = "";
-  if (String(r.location).indexOf(REDIRECT) === 0) {
+  if (urls.isAt(r.location, REDIRECT)) {
     error = new URL(r.location).searchParams.get("error") || "";
   }
   log.debug("Leaving authorize().");
@@ -320,7 +325,8 @@ async function authorizationEndpoint(realm) {
     const r = await authorize(realm, one);
     check("T3. " + realm + ": resource " + JSON.stringify(one) + " is " +
           "a redirected invalid_target", function () {
-      assert.ok(r.status === 302 || r.status === 303, r.status + " " +
+      assert.ok(r.status === HttpStatus.FOUND || r
+        .status === HttpStatus.SEE_OTHER, r.status + " " +
                 r.location);
       assert.strictEqual(r.error, "invalid_target", r.location);
     });
@@ -342,7 +348,7 @@ async function authorizationEndpoint(realm) {
     check("T3c. " + realm + ": the bare name " + one + " is refused 400 " +
           "invalid_request as no absolute URI, the sentence naming " +
           "resource", function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       assert.strictEqual(r.body.error, "invalid_request");
       assert.ok(/resource/.test(r.body.error_description),
                 r.raw.slice(0, 300));
@@ -358,7 +364,8 @@ async function authorizationEndpoint(realm) {
     check("T3b. " + realm + ": resource " + JSON.stringify(one) +
           " passes the target check", function () {
       assert.notStrictEqual(r.error, "invalid_target", r.location);
-      assert.ok(r.status === 302 || r.status === 303, r.status + " " +
+      assert.ok(r.status === HttpStatus.FOUND || r
+        .status === HttpStatus.SEE_OTHER, r.status + " " +
                 r.location);
     });
   }
@@ -380,7 +387,8 @@ async function tokenEndpoint(realm) {
   check("T4. " + realm + ": a token request for an unregistered resource is " +
         "400 invalid_target before the grant is looked at, STS-OAUTH-0951",
         function () {
-    assert.strictEqual(refused.status, 400, refused.raw.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.raw
+      .slice(0, 300));
     assert.strictEqual(refused.body.error, "invalid_target");
     assert.ok(c951after > c951, c951 + " -> " + c951after);
   });
@@ -389,7 +397,7 @@ async function tokenEndpoint(realm) {
     const r = await ask(one);
     check("T4b. " + realm + ": " + one + " passes the check and fails for " +
           "the made-up code instead", function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       assert.notStrictEqual(r.body.error, "invalid_target",
                             r.raw.slice(0, 300));
     });
@@ -402,7 +410,8 @@ async function tokenEndpoint(realm) {
   const c951x = await codeCount(realm, "STS-OAUTH-0951");
   check("T4c. " + realm + ": a token exchange is not asked: its targets " +
         "are RFC 8693's", function () {
-    assert.ok(exchange.status >= 400, exchange.raw.slice(0, 300));
+    assert.ok(exchange.status >= HttpStatus.BAD_REQUEST, exchange.raw.slice(0,
+      300));
     assert.strictEqual(c951x, c951after, c951after + " -> " + c951x);
   });
   log.debug("Leaving tokenEndpoint().");
@@ -434,7 +443,8 @@ async function gnapRights() {
     const r = await asks([right(locations)]);
     check("T5. a GNAP right located at " + JSON.stringify(locations) +
           " is refused invalid_request", function () {
-      assert.strictEqual(r.status, 400, r.status + " " + r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r
+        .text.slice(0, 300));
       const error = (r.json || {}).error || {};
       assert.strictEqual(error.code || error, "invalid_request",
                          r.text.slice(0, 300));
@@ -455,7 +465,8 @@ async function gnapRights() {
   check("T5b. a right located at a registered application's audience " +
         "passes the target check and is refused as naming no resource " +
         "server (STS-GNAP-0904, not 0903)", function () {
-    assert.strictEqual(audience.status, 400, audience.text.slice(0, 300));
+    assert.strictEqual(audience.status, HttpStatus.BAD_REQUEST, audience.text
+      .slice(0, 300));
     assert.strictEqual(c903c, c903b, c903b + " -> " + c903c);
     assert.ok(c904b > c904a, c904a + " -> " + c904b);
   });
@@ -482,7 +493,8 @@ async function gnapRights() {
     const r = await asks(access);
     check("T6. a token naming no resource server " + JSON.stringify(access) +
           " is refused invalid_request", function () {
-      assert.strictEqual(r.status, 400, r.status + " " + r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r
+        .text.slice(0, 300));
     });
   }
   const second = await asks(null, [
@@ -491,7 +503,8 @@ async function gnapRights() {
   const c904after = await codeCount(DEV, "STS-GNAP-0904", c904 + 2);
   check("T6b. of two tokens, the one naming nobody is refused by its index, " +
         "and the three are recorded STS-GNAP-0904", function () {
-    assert.strictEqual(second.status, 400, second.text.slice(0, 300));
+    assert.strictEqual(second.status, HttpStatus.BAD_REQUEST, second.text
+      .slice(0, 300));
     assert.ok(/access_token\[1\]/.test(second.text), second.text
       .slice(0, 300));
     assert.ok(c904after >= c904 + 3, c904 + " -> " + c904after);
@@ -513,7 +526,7 @@ async function thePlan() {
   let r = await cc();
   check("T7b. a client-credentials token with no resource is planned for " +
         "the client's own client_id", function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     const aud = JSON.parse(Buffer.from(r.body.access_token.split(".")[1],
                                        "base64url").toString()).aud;
     assert.deepStrictEqual([].concat(aud), ["rt-cc"]);
@@ -522,29 +535,34 @@ async function thePlan() {
     r = await cc(one);
     check("T7b. and one for " + one + " while its object exists",
           function () {
-      assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     });
   }
+  // An operator cannot remove a seeded application (#1393). The forget is
+  // refused, the entries stay, and both audiences still issue.
+  const before = await codeCount(DEV, "STS-REG-0380");
   for (const id of ["sts-report-api", "sts-resource"]) {
-    await ok(RB + "/admin-api/applications/forget", { application: id },
-             "deleted " + id + " from the realm");
+    const refused = await postJson(RB + "/admin-api/applications/forget",
+                                   { application: id });
+    check("T7c. forgetting " + id + " is refused", function () {
+      assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
+                         String(refused.raw).slice(0, 300));
+      assert.strictEqual(refused.body && refused.body.ok, false);
+      assert.ok(JSON.stringify(refused.body || {}).indexOf(id) >= 0,
+                String(refused.raw).slice(0, 400));
+    });
   }
-  // The token endpoint's own registered-target check answers first
-  // (STS-OAUTH-0951), so the plan's STS-OAUTH-0986 is not what these
-  // record.
-  const before = await codeCount(DEV, "STS-OAUTH-0951");
-  const noReport = await cc(RB + "/report-api");
-  const noDefault = await cc(RB + "/resource");
-  const after = await codeCount(DEV, "STS-OAUTH-0951", before + 1);
-  check("T7c. with their objects deleted, /report-api and the default " +
-        "resource are refused invalid_target, both recorded STS-OAUTH-0951",
-        function () {
-    assert.strictEqual(noReport.status, 400, noReport.raw.slice(0, 300));
-    assert.strictEqual(noReport.body.error, "invalid_target");
-    assert.strictEqual(noDefault.status, 400, noDefault.raw.slice(0, 300));
-    assert.strictEqual(noDefault.body.error, "invalid_target");
-    assert.ok(after >= before + 2, before + " -> " + after);
+  const recorded = await codeCount(DEV, "STS-REG-0380", before + 1);
+  check("T7c. both refusals are recorded STS-REG-0380", function () {
+    assert.ok(recorded >= before + 2, before + " -> " + recorded);
   });
+  for (const one of [RB + "/report-api", RB + "/resource"]) {
+    r = await cc(one);
+    check("T7c. " + one + " is still issued: its object stayed",
+          function () {
+      assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
+    });
+  }
   log.debug("Leaving thePlan().");
 }
 
@@ -554,7 +572,7 @@ async function test() {
   const report = await send(base + "/admin-api/mode");
   check("T1. the mode report lists no unregistered-resource-targets row " +
         "(#1140)", function () {
-    assert.strictEqual(report.status, 200, report.raw.slice(0, 200));
+    assert.strictEqual(report.status, HttpStatus.OK, report.raw.slice(0, 200));
     assert.ok(report.raw.indexOf("unregistered-resource-targets") < 0);
   });
   await createRealm(DEV, "development", "Registered targets");

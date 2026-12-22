@@ -46,6 +46,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'spiffe_model_wire',
   level: process.env.LOG_LEVEL || 'info' });
+const wireRandom = require('./protocol/wire_random.js');
 
 const ROOT = path.join(__dirname, '..');
 const SNAPSHOT = path.join(__dirname, 'spiffe_model_wire.snapshot.json');
@@ -172,7 +173,7 @@ function childMain() {
     if (text.charAt(0) === '{') {
       try {
         return { json: JSON.parse(text) };
-      } catch (e) {
+      } catch {
         // not JSON; described below
       }
     }
@@ -180,17 +181,20 @@ function childMain() {
     if (elements) {
       try {
         return elements.map(describeCertificate);
-      } catch (e) {
+      } catch {
+        // Not certificates: tried as a private key next.
         try {
           const key = nodeCrypto.createPrivateKey({ key: buf, format: 'der',
                                                     type: 'pkcs8' });
           return { privateKey: key.asymmetricKeyType };
-        } catch (e2) {
+        } catch {
+          // Not a private key: tried as a public key next.
           try {
             const key = nodeCrypto.createPublicKey({ key: buf, format: 'der',
                                                      type: 'spki' });
             return { publicKey: key.asymmetricKeyType };
-          } catch (e3) {
+          } catch {
+            // None of the three: described by its length alone.
             return '<der:' + elements.length + '>';
           }
         }
@@ -233,7 +237,8 @@ function childMain() {
         /^[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+$/.test(value)) {
       try {
         return describeJwt(value);
-      } catch (e) {
+      } catch {
+        // Not a decodable JWT: recorded as it is.
         return value;
       }
     }
@@ -325,7 +330,8 @@ function childMain() {
             let body = text;
             try {
               body = JSON.parse(text);
-            } catch (e) {
+            } catch {
+              // Not JSON: the fallback below is what is read.
               body = text.slice(0, 200);
             }
             const headers = {};
@@ -900,7 +906,8 @@ function childMain() {
     try {
       const SpiffeModel = require(ROOT + '/spiffe/spiffe_model');
       record.gaps = SpiffeModel.gaps();
-    } catch (e) {
+    } catch {
+      // A model that cannot load records no gaps.
       record.gaps = [];
     }
     set('global.mode', 'development');
@@ -977,7 +984,9 @@ function normalise(record) {
     ['pid', /\bpid:? ?\d+\b/g],
     ['version', /\b\d+\.\d+\.\d+\.\d{14}\b/g],
     ['digest', /\b[0-9a-f]{16,}\b/g],
-    ['token-sha256', /token-sha256:[0-9a-f<>a-z]+/g],
+    // The hex digest, or the `<digest>` an earlier pattern left of it:
+    // digits, lower-case letters and the angle brackets (a-f is in a-z).
+    ['token-sha256', /token-sha256:[0-9a-z<>]+/g],
     ['random', /(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{24,}/g]
   ];
   const text = JSON.stringify(scrub(record, ''), null, 1);
@@ -1027,6 +1036,14 @@ function firstDifference(a, b, where) {
     log.debug("Leaving firstDifference(). Equal.");
     return null;
   }
+  // A RECORDED `<random>` ACCEPTS ANY RANDOM VALUE IN ITS PLACE (#2654):
+  // a value the `random` pattern missed this run is not a difference.
+  if (wireRandom.matches(a, b)) {
+    log.info("A recorded <random> at " + where + " held a value the " +
+             "`random` pattern did not mask; it wants a name in normalise().");
+    log.debug("Leaving firstDifference(). A recorded random value.");
+    return null;
+  }
   if (a && b && typeof a === 'object' && typeof b === 'object') {
     const keys = Array.from(new Set(Object.keys(a).concat(Object.keys(b))));
     for (let i = 0; i < keys.length; i++) {
@@ -1036,6 +1053,12 @@ function firstDifference(a, b, where) {
         log.debug("Leaving firstDifference().");
         return inner;
       }
+    }
+    // Every member matched, some through a recorded `<random>`: equal,
+    // unless the members are in another order, which is still reported.
+    if (JSON.stringify(Object.keys(a)) === JSON.stringify(Object.keys(b))) {
+      log.debug("Leaving firstDifference(). Equal member by member.");
+      return null;
     }
   }
   log.debug("Leaving firstDifference().");

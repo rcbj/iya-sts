@@ -36,6 +36,7 @@ sts-model-management-operations-5 = { path = "../sts-model-management-operations
 sts-model-management-operations-6 = { path = "../sts-model-management-operations-6" }
 sts-model-management-operations-7 = { path = "../sts-model-management-operations-7" }
 sts-model-management-operations-8 = { path = "../sts-model-management-operations-8" }
+sts-model-gnap = { path = "../sts-model-gnap" }
 sts-model-report = { path = "../sts-model-report" }
 
 [lints]

@@ -59,6 +59,32 @@ variable "environments" {
   }
 }
 
+variable "pep_environments" {
+  description = <<-EOT
+    EVERY REMOTE PEP ENVIRONMENT THAT MAY BE BUILT (#1284,
+    deploy/gcp/pep-cluster/), and its public name. Each gets the service
+    account its members run as (identities.tf, `pep`): the deployer creates
+    no identity, so a PEP environment not listed here cannot be applied, as
+    an iya-sts environment not in `environments` cannot. A PEP environment
+    is not an iya-sts environment and shares nothing with one; its name must
+    not be one of `environments`'.
+
+    `public_hostname` must be inside `dns_zone_name`.
+  EOT
+  type = map(object({
+    public_hostname = string
+  }))
+  default = {
+    testpep = { public_hostname = "test-pep.gcp.iyasec.io" }
+  }
+  validation {
+    condition = alltrue([
+      for k, v in var.pep_environments : can(regex("^[a-z][a-z0-9]{1,11}$", k))
+    ])
+    error_message = "A PEP environment name is 2-12 lower-case letters and digits, starting with a letter."
+  }
+}
+
 variable "dns_zone_name" {
   description = <<-EOT
     The public zone this project answers: a SUB-DOMAIN of iyasec.io, delegated
@@ -113,6 +139,23 @@ variable "kek_rotation_period" {
     condition     = can(regex("^[0-9]+s$", var.kek_rotation_period)) && tonumber(trimsuffix(var.kek_rotation_period, "s")) >= 86400
     error_message = "kek_rotation_period is a number of seconds with an `s`, at least 86400s."
   }
+}
+
+variable "kek_rotation_grant" {
+  description = <<-EOT
+    Let every environment's node account ROTATE the key-encryption key as
+    well as use it: a custom role of `cloudkms.cryptoKeyVersions.create` and
+    `cloudkms.cryptoKeys.update`, bound on that one key (kms.tf), so the
+    service's daily `keys.kek-age` job and the console's *Rotate the
+    key-encryption key* can make a new primary version. False withdraws
+    the binding and keeps the role defined (a deleted role id is reserved
+    for days). The key then rotates on `kek_rotation_period` alone, which
+    the job reads and leaves rotation to when it is no longer than
+    keys.kekMaxAgeDays; a longer period with the grant off logs
+    STS-KEYS-0219 once the key is due.
+  EOT
+  type        = bool
+  default     = true
 }
 
 variable "multicell_environments" {

@@ -33,6 +33,11 @@
 const http = require('http');
 const log = require('bunyan').createLogger({ name: 'authn_screen',
   level: process.env.STS_LOG_LEVEL || 'info' });
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, SEE_OTHER: 303 };
 
 /**
  * One request to the in-process service, keeping the jar.
@@ -104,6 +109,81 @@ function call(o) {
     req.on('error', reject);
     req.end(body);
   });
+}
+
+// WHICH ACTS REDEEM A TRANSACTION IDENTIFIER (#2447, #2491), read once per
+// service and realm from `GET /authn-api`, as `authn/web_authn.ts` reads
+// it. The page creates an identifier for each such act at
+// `/authn-api/transactions`, with the act's own cookie, Origin and CSRF
+// token, and sends it as Iya-Transaction-ID; a realm on
+// `transactions.enforce=on`, product's default, refuses the act without
+// one. So this helper does what the page does. A promise per key, so
+// concurrent callers share one read; it holds only the index's marks.
+const markedActs = new Map();
+
+function marksOf(o, prefix) {
+  log.debug("Entering marksOf().");
+  const key = String(o.port) + ' ' + prefix;
+  if (!markedActs.has(key)) {
+    markedActs.set(key, call({ port: o.port, ca: o.ca, cert: o.cert,
+                               key: o.key, jar: {},
+                               userAgent: o.userAgent, method: 'GET',
+                               path: prefix + '/authn-api',
+                               headers: { accept: 'application/json' } })
+      .then(function (r) {
+        const rows = [];
+        ((r.json && r.json.operations) || []).forEach(function (op) {
+          const kind = op.transaction && op.transaction.type;
+          if ((kind === 'api' || kind === 'navigation') &&
+              String(op.method || '').toUpperCase() === 'POST') {
+            rows.push({ operationId: op.operationId, type: kind,
+              pattern: new RegExp('^' + String(op.path)
+                .replace(/[.*+?^$()|[\]\\]/g, '\\$&')
+                .replace(/\{[^}]+\}|:[A-Za-z0-9_]+/g, '[^/]+') + '$') });
+          }
+        });
+        return rows;
+      }, function (e) {
+        // No index: every act goes as it is, which a realm on warn
+        // answers and a realm on on refuses, saying so.
+        log.debug("Caught in marksOf(): " + ((e && e.message) || e));
+        return [];
+      }));
+  }
+  log.debug("Leaving marksOf().");
+  return markedActs.get(key);
+}
+
+/**
+ * The identifier an act redeems, created as the page creates it, or ''
+ * where the act is not marked or the create was refused (the act then goes
+ * without one, and its answer says why).
+ *
+ * @param {object} o - `port`, `jar`, `userAgent`; `ca`, `cert`, `key`
+ * @param {string} prefix - the realm's prefix
+ * @param {string} path - the act's path under the prefix
+ * @param {object} headers - the act's headers: Origin and CSRF token
+ * @returns {Promise<string>} the identifier, or ''
+ */
+async function identifierFor(o, prefix, path, headers) {
+  log.debug("Entering identifierFor().");
+  const bare = String(path).split('?')[0];
+  const spec = (await marksOf(o, prefix)).find(function (row) {
+    return row.pattern.test(bare);
+  });
+  if (!spec) {
+    log.debug("Leaving identifierFor(). Not marked.");
+    return '';
+  }
+  const r = await call({ port: o.port, ca: o.ca, cert: o.cert, key: o.key,
+    jar: o.jar, userAgent: o.userAgent, method: 'POST',
+    path: prefix + '/authn-api/transactions',
+    headers: Object.assign({}, headers, { accept: 'application/json',
+      'content-type': 'application/json' }),
+    body: JSON.stringify({ operation: spec.operationId, type: spec.type }) });
+  const id = String((r.json && r.json.transactionId) || '');
+  log.debug("Leaving identifierFor(). " + (id ? 'Created.' : 'None.'));
+  return id;
 }
 
 /**
@@ -184,7 +264,9 @@ const OPERATIONS = {
  *
  * @param {object} o - `port`, `jar`, `userAgent`, `opened` (an `open()`
  *   answer), `path` (under the prefix), `body`; `origin`, `contentType`,
- *   `csrf` to send something else
+ *   `csrf` to send something else; `transactionId`, the identifier to send
+ *   (`''` sends the act bare; left out, one is created where the index
+ *   marks the act, as the page creates it)
  * @returns {Promise<object>} the answer
  */
 async function act(o) {
@@ -199,6 +281,12 @@ async function act(o) {
   if (csrf) {
     headers['x-csrf-token'] = csrf;
   }
+  // `transactionId: ''` sends the act bare, a refusal test's choice.
+  const transactionId = o.transactionId !== undefined ? o.transactionId :
+    await identifierFor(o, o.opened.prefix, o.path, headers);
+  if (transactionId) {
+    headers['iya-transaction-id'] = transactionId;
+  }
   const r = await call({ port: o.port, ca: o.ca, cert: o.cert,
                          key: o.key, jar: o.jar,
     userAgent: o.userAgent,
@@ -209,7 +297,7 @@ async function act(o) {
   const goes = !!j.location && ['redirect', 'mfa', 'password-change']
     .indexOf(j.next) >= 0;
   log.debug("Leaving act(). " + r.status + " " + j.next);
-  return { status: goes ? 303 : r.status, apiStatus: r.status,
+  return { status: goes ? HttpStatus.SEE_OTHER : r.status, apiStatus: r.status,
            json: r.json, text: r.text, next: String(j.next || ''),
            location: String(j.location || ''), errors: j.errors || [],
            step: j.step || '', id: j.id || '', form: j.form || null,
@@ -232,24 +320,31 @@ function bodyFor(action, f) {
   };
   const fields = f || {};
   let out = {};
-  if (action === 'login') {
-    out = { username: fields.username, password: fields.password,
-            use_webauthn: flag(fields.use_webauthn),
-            webauthn_only: flag(fields.webauthn_only),
-            remember_browser: flag(fields.remember_browser),
-            device_fp: fields.device_fp || undefined };
-  } else if (action === 'anonymous' || action === 'certificate') {
-    out = { remember_browser: flag(fields.remember_browser),
-            device_fp: fields.device_fp || undefined };
-  } else if (action === 'email-code' || action === 'email-link') {
-    out = { username: fields.username,
-            kind: action === 'email-link' ? 'link' : 'code',
-            remember_browser: flag(fields.remember_browser),
-            device_fp: fields.device_fp || undefined };
-  } else if (action === 'passkey') {
-    out = { credential: fields.passkey_credential || fields.credential,
-            remember_browser: flag(fields.remember_browser),
-            device_fp: fields.device_fp || undefined };
+  switch (action) {
+    case 'login':
+      out = { username: fields.username, password: fields.password,
+              use_webauthn: flag(fields.use_webauthn),
+              webauthn_only: flag(fields.webauthn_only),
+              remember_browser: flag(fields.remember_browser),
+              device_fp: fields.device_fp || undefined };
+      break;
+    case 'anonymous':
+    case 'certificate':
+      out = { remember_browser: flag(fields.remember_browser),
+              device_fp: fields.device_fp || undefined };
+      break;
+    case 'email-code':
+    case 'email-link':
+      out = { username: fields.username,
+              kind: action === 'email-link' ? 'link' : 'code',
+              remember_browser: flag(fields.remember_browser),
+              device_fp: fields.device_fp || undefined };
+      break;
+    case 'passkey':
+      out = { credential: fields.passkey_credential || fields.credential,
+              remember_browser: flag(fields.remember_browser),
+              device_fp: fields.device_fp || undefined };
+      break;
   }
   Object.keys(out).forEach(function (k) {
     if (out[k] === undefined) {
@@ -345,7 +440,9 @@ const STEP_PAGES = {
   '/authn/email-link': 'email-link',
   '/authn/email-link/open': 'email-link-open',
   // The post-login activity (#1096).
-  '/authn/post-login': 'post-login'
+  '/authn/post-login': 'post-login',
+  // The terms step (#1395).
+  '/authn/terms': 'terms'
 };
 
 /**
@@ -550,7 +647,7 @@ async function signOut(o) {
   const view = await call(Object.assign({ method: 'GET',
     path: prefix + '/authn-api/logout' + q,
     headers: { accept: 'application/json' } }, common));
-  if (view.status !== 200 || !view.json) {
+  if (view.status !== HttpStatus.OK || !view.json) {
     log.debug("Leaving signOut(). The view: " + view.status);
     return { status: view.status, text: view.text, json: view.json,
              view: view.json && view.json.view, act: null, document: false,
@@ -569,11 +666,15 @@ async function signOut(o) {
   const origin = o.origin ||
     (o.ca ? 'https' : 'http') + '://127.0.0.1:' + o.port;
   const csrf = o.csrf === undefined ? view.json.csrf : o.csrf;
+  const bound = Object.assign({ origin: origin },
+    csrf ? { 'x-csrf-token': csrf } : {});
+  const transactionId = o.transactionId !== undefined ? o.transactionId :
+    await identifierFor(o, prefix, '/authn-api/logout', bound);
   const act = await call(Object.assign({ method: 'POST',
     path: prefix + '/authn-api/logout',
     headers: Object.assign({ accept: 'application/json',
-      'content-type': 'application/json', origin: origin },
-      csrf ? { 'x-csrf-token': csrf } : {}),
+      'content-type': 'application/json' }, bound,
+      transactionId ? { 'iya-transaction-id': transactionId } : {}),
     body: JSON.stringify(body) }, common));
   const j = act.json || {};
   if (j.ok && j.form) {

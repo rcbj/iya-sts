@@ -38,6 +38,7 @@ const nodeCrypto = require("crypto");
 const zlib = require("zlib");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -101,7 +102,7 @@ async function apiOk(url, body, what) {
   const r = await send(url, { method: "POST",
                               headers: { "Content-Type": "application/json" },
                               body: JSON.stringify(body) });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + url + " answered " + r.status + " " +
             r.text.slice(0, 400));
   log.debug("Leaving apiOk().");
@@ -149,7 +150,8 @@ function verifyJws(compact, jwks) {
 async function statusBit(ref, jwks) {
   log.debug("Entering statusBit().");
   const r = await send(ref.uri);
-  assert.strictEqual(r.status, 200, "the status list answers: " + r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, "the status list answers: " + r
+    .text);
   const v = verifyJws(r.text, jwks);
   assert.strictEqual(v.header.typ, "statuslist+jwt", "section 5.1's typ");
   assert.strictEqual(v.claims.sub, ref.uri, "sub is the uri the token names");
@@ -196,7 +198,7 @@ async function test() {
   r = await send(aggregation);
   const listUri = realmBase + "/status-lists/access-tokens";
   check("the aggregation names the realm's one list", function () {
-    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text);
     assert.deepStrictEqual(r.json.status_lists, [listUri]);
   });
 
@@ -210,7 +212,7 @@ async function test() {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: form });
-  assert.strictEqual(r.status, 200, "a token: " + r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, "a token: " + r.text);
   const token = r.json.access_token;
   const claims = verifyJws(token, jwks).claims;
   const ref = (claims.status || {}).status_list || {};
@@ -229,7 +231,7 @@ async function test() {
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ token: token, client_id: CLIENT,
                                 client_secret: SECRET }).toString() });
-  assert.strictEqual(r.status, 200, "RFC 7009 revocation: " + r.text);
+  assert.strictEqual(r.status, HttpStatus.OK, "RFC 7009 revocation: " + r.text);
   // A revocation reaches another worker or node by replication: asked again
   // until it shows, within a bound.
   let after = await statusBit(ref, jwks);
@@ -250,7 +252,7 @@ async function test() {
     Accept: "application/statuslist+cwt" } });
   check("Accept: application/statuslist+cwt answers a COSE_Sign1 (tag 18)",
         function () {
-    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.status, HttpStatus.OK);
     assert.ok(/^application\/statuslist\+cwt/
       .test(String(r.headers.get("content-type"))));
     assert.strictEqual(r.buffer[0], 0xd2, "CBOR tag 18 first");
@@ -264,7 +266,7 @@ async function test() {
   });
   r = await send(listUri + "?time=1700000000");
   check("a historical list answers 501 (section 8.4)", function () {
-    assert.strictEqual(r.status, 501, r.text);
+    assert.strictEqual(r.status, HttpStatus.NOT_IMPLEMENTED, r.text);
   });
 
   // ===========================================================================
@@ -310,7 +312,7 @@ async function test() {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: form });
-    assert.strictEqual(t.status, 200, "a token: " + t.text);
+    assert.strictEqual(t.status, HttpStatus.OK, "a token: " + t.text);
     const st = verifyJws(t.json.access_token, jwks).claims.status;
     idxs.push(st.status_list.idx);
   }
@@ -339,7 +341,7 @@ async function test() {
   const bl = await send(realmBase + "/gnap/biscuit/revocations");
   check("6g. the biscuit revocation list carries a ttl and a matching " +
         "max-age", function () {
-    assert.strictEqual(bl.status, 200, bl.text.slice(0, 200));
+    assert.strictEqual(bl.status, HttpStatus.OK, bl.text.slice(0, 200));
     assert.ok(Array.isArray(bl.json.revocation_ids));
     assert.strictEqual(bl.json.ttl, 60);
     assert.strictEqual(bl.headers.get("cache-control"), "max-age=60");

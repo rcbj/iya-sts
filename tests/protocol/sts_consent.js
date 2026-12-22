@@ -55,10 +55,12 @@
 
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password");
 const assert = require("assert");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const facts = require("./service_facts.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -66,7 +68,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -206,7 +208,7 @@ async function post(path, payload) {
 async function ok(path, payload, what) {
   log.debug("Entering ok().");
   const r = await post(path, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + path + " should have " + what + "; it answered " + r.status +
     " " +
     JSON.stringify((r.body && r.body.errors) || r.body).slice(0, 400));
@@ -234,14 +236,19 @@ function authorizeUrl(clientId, scope, extra) {
 // afterwards. Returns the browser and that answer.
 async function signIn(who, clientId, scope, extra) {
   log.debug("Entering signIn(). who=" + who);
+  // Temporary, then the person's own (#2160, `own_password.js`): the
+  // sign-in below uses PASSWORD.
   await ok("/users/create", {
     username: who, invent: false,
     attributes: { cn: "Consent Person " + who, givenName: "Consent",
                   sn: who, displayName: "Consent Person " + who,
                   mail: who + "@" + MAIL_DOMAIN },
-    credential: "password", password: PASSWORD
+    credential: "password", password: ownPassword.temporaryFor(PASSWORD)
   }, "created " + who + " with a password and real attributes before they " +
                         "sign in");
+  await ownPassword.ownPassword(base, who, PASSWORD, function (one, value) {
+    return post("/users/set-password", { user: one, password: value });
+  });
   const b = browser(who);
   let r = await b.go("GET", authorizeUrl(clientId, scope, extra));
   assert.ok(/\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location),
@@ -278,7 +285,7 @@ async function screen(b, location) {
                                                { cookie: b.cookie });
   assert.strictEqual(opened.shellStatus, 200,
     "the consent screen's shell should be drawn, got " + opened.shellStatus);
-  assert.ok(opened.status === 200 && opened.view,
+  assert.ok(opened.status === HttpStatus.OK && opened.view,
     "the consent screen's view should be answered, got " + opened.status +
     " " + String(opened.text).slice(0, 300));
   log.debug("Leaving screen().");
@@ -332,7 +339,7 @@ async function wholeRegister() {
   for (let page = 1; ; page++) {
     const r = await get("/consent?per=300&globalsPage=" + page +
                         "&usersPage=" + page);
-    assert.strictEqual(r.status, 200,
+    assert.strictEqual(r.status, HttpStatus.OK,
       "GET /admin-api/consent should answer the register, got " + r.status);
     const globals = r.body.globalsPaging || {};
     const users = r.body.usersPaging || {};
@@ -412,7 +419,7 @@ async function theFirstSignInIsAsked() {
   assert.ok(shell.text.indexOf("<form") < 0 &&
             shell.text.indexOf("consent-allow") < 0,
     "and draw no form: the page is drawn in the browser from its view");
-  assert.ok(/script-src 'self'/.test(shell.csp) &&
+  assert.ok(/script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+/.test(shell.csp) &&
             /frame-ancestors 'none'/.test(shell.csp) &&
             !/unsafe-inline/.test(shell.csp),
     "and its policy allows script from 'self' only and keeps " +
@@ -454,7 +461,7 @@ async function theFirstSignInIsAsked() {
   // A REPLAY OF THE ANSWER IS REFUSED. The record was spent, so the back
   // button cannot answer it again.
   const replay = await answer(shown, "allow");
-  assert.strictEqual(replay.status, 400,
+  assert.strictEqual(replay.status, HttpStatus.BAD_REQUEST,
     "a consent id must be spendable once: a second POST of the same id is a " +
     "back button answering for somebody twice. Got " + replay.status);
 
@@ -600,7 +607,7 @@ async function theScreenRefusesWhatItShould() {
   // view, `GET /authn-api/consent/{id}` — asserted below for the id the
   // query names, which reaches the same check in both modes.
   if (await facts.isProduct(api)) {
-    assert.strictEqual(r.status, 200,
+    assert.strictEqual(r.status, HttpStatus.OK,
       "product: the bare consent screen is the shell, for nobody; got " +
       r.status);
     assert.ok(/\/oauth2\/consent\.js/.test(r.text || "") &&
@@ -608,12 +615,12 @@ async function theScreenRefusesWhatItShould() {
       "product: the bare shell loads the consent script and reads the " +
       "step from the fragment; got " + String(r.text || "").slice(0, 300));
   } else {
-    assert.strictEqual(r.status, 400,
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST,
       "the screen followed bare names no pending consent and must be " +
       "refused; got " + r.status);
   }
   r = await stranger.go("GET", "/oauth2/consent?consent=never-minted-" + RUN);
-  assert.strictEqual(r.status, 400,
+  assert.strictEqual(r.status, HttpStatus.BAD_REQUEST,
     "and so must an id nothing ever minted; got " + r.status);
 
   // A REAL PENDING CONSENT, ANSWERED BY SOMEBODY ELSE.
@@ -629,7 +636,7 @@ async function theScreenRefusesWhatItShould() {
   // a session belonging to somebody else.
   const stolenScreen = await interloper.b.go("GET",
     "/oauth2/consent?consent=" + id);
-  assert.strictEqual(stolenScreen.status, 400,
+  assert.strictEqual(stolenScreen.status, HttpStatus.BAD_REQUEST,
     "A CONSENT ASKED OF ONE PERSON MUST NOT BE DRAWN FOR ANOTHER. Their " +
     "session is perfectly good and belongs to somebody else; got " +
     stolenScreen.status);
@@ -640,7 +647,7 @@ async function theScreenRefusesWhatItShould() {
   const stolenAnswer = await authnSignin.answerConsent(
     Object.assign({}, theirs.opened, { id: decodeURIComponent(id) }),
     "allow");
-  assert.strictEqual(stolenAnswer.status, 400,
+  assert.strictEqual(stolenAnswer.status, HttpStatus.BAD_REQUEST,
     "AND MUST NOT BE ANSWERED BY THEM. This is the one refusal at this door " +
     "whose absence would write something UNTRUE into the directory rather " +
     "than merely letting something through: the answer would be filed " +
@@ -835,7 +842,7 @@ async function aRecordedAnswerCanBeTakenBack(first) {
 
   const under = await post("/consent/revoke-consent",
     { username: first.who, client: CLIENT, scope: "email" });
-  assert.strictEqual(under.status, 400,
+  assert.strictEqual(under.status, HttpStatus.BAD_REQUEST,
     "revoking something nobody consented should be refused rather than " +
     "reported as done; got " + under.status);
 
@@ -864,7 +871,7 @@ async function aRecordedAnswerCanBeTakenBack(first) {
     "and their entry holds nothing at all afterwards");
   const empty = await post("/consent/forget-user-consent",
                            { username: first.who });
-  assert.strictEqual(empty.status, 400,
+  assert.strictEqual(empty.status, HttpStatus.BAD_REQUEST,
     "forgetting nothing is refused rather than reported as done; got " +
     empty.status);
   log.debug("Leaving aRecordedAnswerCanBeTakenBack().");
@@ -909,8 +916,12 @@ async function test() {
   await ok("/applications/create", {
     identifier: CLIENT, name: "Consent test client " + RUN,
     protocols: ["oauth2", "oidc"],
+    // The scopes it asks for, declared (#2169): in product a client that
+    // declares none is issued `openid` alone (#1589). The delegated
+    // permission keeps its own rule and is not listed.
     fields: { oauthClientId: CLIENT, oauthRedirectUri: [REDIRECT_URI],
-              oauthClientSecret: CLIENT_SECRET }
+              oauthClientSecret: CLIENT_SECRET,
+              oauthAllowedScope: ["openid", "profile", "email"] }
   }, "created the client application");
   // The second client, registered the same way and BEFORE anything names it:
   // section 4 signs an interloper in to it and section 5 asks it for a
@@ -919,7 +930,8 @@ async function test() {
     identifier: OTHER_CLIENT, name: "Consent test other client " + RUN,
     protocols: ["oauth2", "oidc"],
     fields: { oauthClientId: OTHER_CLIENT, oauthRedirectUri: [REDIRECT_URI],
-              oauthClientSecret: CLIENT_SECRET + "-other" }
+              oauthClientSecret: CLIENT_SECRET + "-other",
+              oauthAllowedScope: ["openid"] }
   }, "created the second client application");
 
   const first = await theFirstSignInIsAsked();

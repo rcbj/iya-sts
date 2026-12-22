@@ -16,7 +16,7 @@ the barrier that makes one node see what another committed.
 | `cluster.js` | Membership, heartbeat, leases, the fence provider, fail-stop, the settings agreement, and `gate()` — which `persistence.js` calls before anything is restored. |
 | `cluster_capabilities.js` | The table of what active-active mode depends on, one row per failure #46 describes, each `provide()`d by the module that fixed it. |
 | `cluster_claims.js` | `claim()` / `release()`: an atomic "once" in the store for every single-use value; `claimMany()` / `releaseMany()` / `releaseAtCommit()` for several at once, released in the writer's commit (#628). Memory on a store that cannot be shared. |
-| `cluster_counters.js` | `advance()`: a value that may only go UP, agreed by every node — a WebAuthn signature counter, the last RFC 6238 step spent. One conditional upsert in the store. Memory on a store that cannot be shared. And `countInWindow()`: a rate-limit bucket's count inside a fixed window, one budget for every node. |
+| `cluster_counters.js` | `advance()`: a value that may only go UP, agreed by every node — a WebAuthn signature counter, the last RFC 6238 step spent, an RFC 4226 HOTP token's next counter (#1955 P4, `authn.hotp-counter`: the next counter, so never the 0-to-0 case). One conditional upsert in the store. Memory on a store that cannot be shared. And `next()` (#2352): the next number of a sequence every node shares — the XACML policy repository's revision — built on `advance()` alone, so never handed out twice and never below one handed out before; its scope is the global tier's (`persistence/tiers.js`'s `counterTierOf()`). And `countInWindow()`: a rate-limit bucket's count inside a fixed window, one budget for every node. |
 | `cluster_secrets.ts` | The secrets every node must agree on (the CSRF key, the ACME nonce key, the SSF receiver secret, and the BBS key pair), sealed in the store, first writer wins. |
 | `cluster_barrier.js` | The middleware that makes a request wait for other nodes' commits, and holds a writing response until its own commit lands. Active-active only. |
 | `scheduler.ts` | **The one scheduler every periodic job runs on** (#49, 2026-09-22): a leader on the `ops.scheduler` lease, a claim and a fence per run, slots by the database clock, manual runs and a step-down as command rows in the store, cluster and per-process jobs. `/admin/scheduler` draws it. See *The scheduler*, below. |
@@ -54,10 +54,13 @@ what the portable statements cover.
    development mode, or on memory or ldif, changes.
 4. **The fence is checked inside every write transaction, and a node that
    cannot renew its membership exits.**
-5. **A development-mode sign-in's auto-created entry gets a name-derived
-   `entryUUID`** wherever two processes can race to create it (a cluster mode,
-   or a dispatched pool) — `ldap/ldap_server.js` `putEntry()`; a single process
-   keeps random values.
+5. **A development-mode sign-in's auto-created entry gets a RANDOM
+   `entryUUID` on every node** (2026-11-16, #1612's rule; it was name-derived
+   wherever two processes could race from #46 until then, which handed a
+   namesake the deleted person's subject). Two nodes creating one name's entry
+   at once are reconciled by `mergeCreateRace()`, the loser's value kept as an
+   alias — `ldap/ldap_server.js` `putEntry()`; an entry already carrying a
+   derived value keeps it.
 6. **The barrier holds a response for its audit row only when that row is a
    REFUSAL** (chosen 2026-09-15). A successful call that wrote nothing else is
    answered at once and its row reaches the other nodes on their next pull, so
@@ -92,7 +95,10 @@ after the join. A bare hash in a database row would be a dictionary attack on
 `krb5.krbtgtPassword`. `AGREEMENT_SETTINGS` is the list; `global.port` is
 deliberately NOT on it (it is per host, and a local two-node test binds two).
 `realms.maxCount` is on it (#368), so every node holds the same cap;
-`common/CLAUDE.md` argues the cap.
+`common/CLAUDE.md` argues the cap. `global.mtlsBaseUrl` is on it for the
+same reason as `global.publicBaseUrl` (#1342): two nodes that disagree
+publish two alias hosts for one issuer. `agree()` does not re-run on a
+later runtime write, the same hole `global.publicBaseUrl` already has.
 
 ### Two bugs the first real run found, both mine
 
@@ -181,6 +187,14 @@ skipping a node that left or whose row lapsed. It is a stored value, not a
 computation, so the beat stays a lookup; the cost is a few kilobytes on each
 row (an ML-DSA leaf is about seven), and a new node's key reaches the other
 nodes' documents at most a heartbeat late.
+
+**The certificate details view reads them too (2026-11-24, run
+45326782254's `cluster` mode).** `/admin/crypto-metadata` drawn by node A
+linked A's own leaf; the details view landed on node B, which holds only its
+own listener row (the row carries the private key), and answered 404
+STS-ADMIN-0641. `admin-core/certificate_views.ts` adds every live node's
+leaf as an authority, and a fingerprint it does not find waits for one
+`refreshState()` before it is refused.
 
 **THE LAST LISTENER CERTIFICATE ANNOUNCED IS THE SERVICE'S, NOT A ROW OF THIS
 TABLE (#264).** `tls-certificate-changed` at restart compares with a
@@ -390,7 +404,72 @@ flush (2026-09-08) removed that cost, which is why it is acceptable here.
 
 It is installed in `app.js` directly below `requestPool.middleware()`, so it
 runs in the process that serves a request and never in one that only proxies.
+**A socket's operation is not an HTTP request and reaches rule 1 by asking
+for it**: SPIFFE's gRPC handlers through `syncShared()` (2026-09-24) and
+every LDAP operation but unbind through `catchUp()` (2026-11-18, run #510,
+where a bind on node B accepted a password node A had just required a second
+factor beside). A new socket listener owes the same call — `ldap/CLAUDE.md`,
+*And caught up with the OTHER NODES first*.
 It does not make CONCURRENT requests serialisable — that is `cluster_claims.js`.
+
+### What it says about each pass, and how to read it (#2101, 2026-12-19)
+
+**#2101 stays open to catch a recurrence** (rcbj, 2026-12-19): once, in
+the cluster mode, a sign-in finished on node A and 36 ms later node B
+read the session as the arrival it had been (STS-AUTHN-0346), and no
+line said what B's rule 1 pass had done. Now `cluster_barrier.js` records
+each pass on its request (`passOf()`) and says it:
+
+* **`cluster barrier pass: … (…)` at DEBUG**, every pass, guarded; beside
+  it `persistence_replication.js`'s `replication: applied seq N <kind>
+  "<handle>" realm "<r>" key #<digest> from <origin> in pull #P.` for each
+  row a pull applied. That logger is registered with `config.js` since the
+  same change, so `STS_LOG_LEVEL=debug` reaches it at last.
+* **At INFO, at most one line per outcome per second with a count of the
+  rest**: a pass that waited `SLOW_PASS_MS` (250) or more (`, waited (`),
+  one met by a pull that started BEFORE the request reached the barrier
+  (`was met by a pull that started before it arrived` — rule 1 says this
+  cannot happen), and one served with no pull (`the store does not
+  coordinate`). A give-up stays STS-CLUSTER-0018's warn, with the same
+  words added.
+* **STS-AUTHN-0346's line ends with the evidence**
+  (`describePass()`): the session as `keyTag()` (a digest, never the sid),
+  `node <id> front|worker thread <n>`, `pool ticket <n>|none` (the
+  request pool's, which is per node and names no other node's write), the
+  pass — `waited W ms; needed a pull above #N, met by #M started D ms
+  after the request reached the barrier; caughtUp, coordinating; applied
+  A of T at the pass, X ms ago` — or `no pass recorded on this request`,
+  or `rule 1 does not run here`, and `now applied A2 of H2, K hole(s)`.
+
+**Reading a recurrence**: `no pass recorded` or `does not run` is the
+request having had no barrier; `D` negative, `caughtUp false` or
+`coordinating false` is the barrier passing too early; a pass that
+caught up with `D` ≥ 0 started after the request arrived, so A's change
+either was not committed yet (compare A's answer time with B's pull
+start) or was applied and lost in the merge — the debug run's `applied
+seq` lines for `authn.sessions` from A's origin in pull #M tell those two
+apart. `tests/cluster_barrier_pass_log.js` holds every line.
+
+### And it decides every operation's unit of work (#1590 P1)
+
+**The barrier runs in every process, store or not, while
+`persistence.atomicUnits` is on**: each HTTP request, LDAP operation
+(`answerAfterCommit()`) and KDC exchange (`writePosition()`,
+`settleAnswered()`, `abandon()`, `commitAnswered()`) is one unit in
+`persistence/write_scope.js`, rolled back on a failure and committed
+otherwise (rcbj's Q1). An exception or a `next(err)` marks the response
+(`noteFailure()`, from `app.js`'s body handler and the `failureMarker()`
+`protocol_stack.ts` installs after every route), so the rollback does not
+depend on the status a later handler chose. A unit that wrote on top of
+another open one waits for it before its answer, and is refused 503 with
+`Retry-After` (LDAP `unavailable`, `KDC_ERR_SVC_UNAVAILABLE`) when that one
+fails, the wait runs out or the write closed a cycle. A response that
+closes unanswered commits, so no unit outlives its connection. Where rule 2
+holds the unit ends after its commit: a value the store dropped rolls it
+back, a transient failure keeps it (#351) until P4. `persistence/CLAUDE.md`,
+*ONE BUSINESS OPERATION IS ONE UNIT OF WORK*, has the rest. **No member was
+added to `stats`**: `/admin-api/cluster`'s model is closed; the counts are
+`unitReport()` and `write_scope.unitStats()`.
 
 ### And the replication change underneath it
 
@@ -539,6 +618,19 @@ stalled past its lease cannot overwrite the outcome of the one that took over
 response is not 2xx/3xx. On memory or ldif it is this process's map, which is
 exactly as atomic as the map it replaces.
 
+**A CLAIM THAT GUARDS A CHANGE IS GIVEN BACK WHEN THE CHANGE IS ROLLED BACK,
+and only then (#1590)**: the caller registers
+`writeScope.compensate(() => claims.release(handle))`, because a claim is no
+row of the operation, and undoing its rows left the act undone AND
+impossible to repeat. The GNAP answers and continuations
+(`store.unspendOnRollback()`) and the device and CIBA redemptions do. A
+value spent by being SHOWN (a proof's nonce) does not. With no operation open
+the claim is kept. This module still never reaches the write scope
+(`tests/unit_independent_writes.js`). The release is one more call to the
+store: where the store itself is what failed, it fails too
+(`STS-CLUSTER-0014`) and the claim lasts its lifetime.
+`tests/claims_after_rollback.js` runs every one.
+
 **Several values at once, and a release in the writer's commit (#628,
 2026-10-14).** `claimMany({ entries, ttlMs, realm })` claims every value or
 none under one reservation, in ONE statement on postgres (the driver's
@@ -577,6 +669,27 @@ operator's variable set before start wins; a store that cannot share, no KEK, or
 open) leaves one value per container, as before. The DPoP server nonce is NOT a
 shared secret: it is a persisted store of issued nonces, which the barrier makes
 current on every node.
+
+**They ROTATE since #2220, with an overlap, and two of them never do.** The
+stored value becomes an envelope (`current`, `next`, `previous`, dates) at the
+`cluster.secret-rotate` job's first sight of it — dated, not changed, so an
+upgrade rotates nothing — and then two steps: a NEXT value published (every
+process accepts it, none MACs with it), promoted `ACTIVATION_LEAD_MS` (ten
+minutes, forty refreshes) later with the old one kept as PREVIOUS for
+`cluster.secretOverlapS`. Each write is a compare-and-set
+(`replaceSharedSecret()`), so two leaders cannot both rotate. `text()`/`get()`
+stay the current value; a VERIFIER asks `texts()`/`keys()` — the CSRF check,
+the ACME nonce, the SSF receiver token, the OpenID Federation page pointer,
+the sign-out result and DBSC's challenge and cookie. A worker inherits the
+envelope through `STS_CLUSTER_SECRET_STATE` and re-reads it every fifteen
+seconds (`cluster.secret-refresh`). **`oidc-pairwise` and `bootstrap-name` are
+IDENTIFIERS** (`identifier` on the row): the first derives every pairwise
+`sub`, the second the generated bootstrap administrator's name, which was
+derived from the CSRF key until #2220 and is now SEEDED from the CSRF value the
+store held (`seedFrom`), so the name survived the CSRF key starting to rotate.
+A new secret that keys a MAC needs its verifier to ask `texts()`; one whose
+output is stored and compared later is an identifier and must say so. The
+module's header argues it.
 
 **The BBS key pair WAS the fourth (2026-09-14 to 2026-09-22, capability
 `vc.keys-agreement`)** — one per service, offered by a `generate` on its row
@@ -763,6 +876,24 @@ for good. In one process the wait is decided before any claim
 (`exclusiveHolders`); between nodes the claim decides. The line's order,
 `nice`, the cap and the takeover are unchanged. `tests/scheduler.js`
 section T holds it, on one node and two, both ways round.
+
+**SEVERAL JOBS MAY SHARE THAT HOLD (#1392): `exclusiveGroup`.** A job that
+names a group takes `exclusive|group:<group>|<realm>` instead of its own id,
+so a run of any job of the group waits while another is going in that realm,
+on this node or any other. It is the #1757 hold rather than a claim taken
+inside the bodies because that hold is already what this table is for: it
+lapses with the run's own claim (a crashed node's hold ends when its run can
+be taken over), a waiting run is recorded and runs when the other ends, and
+a body that took its own claim would either fail a run an operator asked
+for or have to invent a wait. `signing.rotate`, `signing.rotate-now` and
+`signing.retire` are the group `signing-keys.realm` (`common/CLAUDE.md`, *A
+revoked live signing certificate rotates*): each writes the realm's key
+generation, and a revocation now queues `signing.rotate-now` while the
+hourly job may be going on another request worker. A job with no group is
+held as before, under the same claim value, so a node of an earlier build
+still sees it; a group is new, so during a rolling upgrade an old node's run
+of one of those jobs does not hold a new node's run of another.
+`tests/scheduler.js` section U holds it across two nodes.
 
 **A TICK READS THE PENDING ROWS, NOT THE HISTORY (#623).** Finding the
 queued manual runs read every row of `scheduler.runs` in every realm, and
@@ -1023,6 +1154,13 @@ per-process jobs and the algorithmic fixes are a follow-up. `scheduler.ts`'s
   newer generation (`receivePublishedKeys()`). A directory sign-out it makes
   goes to the front on the channel (`{ ldapDrop }`), since no response is in
   flight.
+* **AND THE WORKER CATCHES UP BEFORE IT RUNS THE BODY (2026-11-16, GitHub
+  Actions run 43913216604).** A request waits at the pool's read barrier; a
+  body handed over the channel did not, so it could read a realm's settings
+  from before a write another worker had just made. `sts_post_login_activities`
+  turned mail off, ran the reminder job at once, and the body still saw mail
+  on. `runSchedulerJob()` now calls `persistence.syncNow()` first; the time
+  it takes counts against the job's limit.
 * **Fenced, not interrupted.** At its time limit, on a lost lease or a
   removed realm, the leader sends `{ schedulerFence }` and stops waiting. The
   worker's `ctx.stillOwner()` answers false from then on. The front's timer
@@ -1144,6 +1282,16 @@ per-process jobs and the algorithmic fixes are a follow-up. `scheduler.ts`'s
   than lists (`cacheRegistry.snapshotAsync()`), `caches.eject-expired`
   ejects in slices (`ejectExpiredAsync()`), and `persistence.change-log-pull`
   yields every 25 rows of a page. `tests/job_slices.js` holds each.
+* **Every run's end is logged with WHERE it ran (#2614, 2026-12-10)**:
+  the job, the realm, the node, the thread (`front`, or the worker by the
+  pool's name, `protocol worker 3 (thread 9)` — `schedulerWorkers()` hands
+  the name beside the load), the start instant, the outcome and the
+  duration, so a body can be lined up with an STS-STORE-0068 window. At
+  info for a run of at least `RUN_LOG_INFO_MS` (1 s) and at debug
+  otherwise, the start line always at debug: both at info for every run
+  is a line per per-minute job per realm, the noise this service does not
+  log. A body is also an activity of its thread while it runs
+  (`asJob()`), so a block report (STS-STORE-0192) names one still running.
 * **Nice: a run held for load, never for long.** A due SCHEDULED run of a
   job whose `nice` (0–19, default 10) is above 0 waits before its claim,
   while even the least-loaded worker is heavy. Heavy means
@@ -1165,14 +1313,25 @@ row's body runs on a request worker except those marked **front**:
 | Job | Kind, scope | Owner and argument |
 |---|---|---|
 | `authn.session-expiry` | cluster, service | `authn/authn.ts`, `authn/CLAUDE.md` |
-| `authn.account-set-expiry` | cluster, realm; hourly — every browser's account set brought up to date, a remembered account past `authn.rememberedAccountDays` dropped, an empty set deleted (#561) | `authn/authn.ts`, `authn/CLAUDE.md` |
+| `authn.account-set-expiry` | cluster, realm; every minute, a pass an hour, its session reads asynchronous (#784, #780) — every browser's account set brought up to date, a remembered account past `authn.rememberedAccountDays` dropped, an empty set deleted (#561) | `authn/authn.ts`, `authn/CLAUDE.md` |
 | `pki.crl-directory-refresh` | cluster, service | `common/pki_revocation.js` |
+| `pki.tls-owed-revocations` | cluster, realm; every five minutes, off while the realm's `tls_client_certificates.owed` (cell tier) is empty — revokes the TLS client and message-signing certificates a rotation replaced, or an issuance made and could not keep (its lock ran out, or a crash), whose revocation did not happen at the time (`STS-PKI-0325`), and settles an issuance whose process stopped once its mark is older than the holder lock's life; 50 rows a slice under a claim of its own, at most 20 slices a run, `stillOwner()` between them; a revocation made twice is harmless (#2373's follow-up) | `common/tls_client_certificates.js` (`drainOwed()`) |
+| `pki.replaced-key-listing` | cluster, realm; every five minutes, off while the realm's `person_assertions.listPending` index (cell tier) is empty — puts on their authority's CRL the person signing key pairs a rotation replaced whose listing failed at the time, 50 people a slice under a claim of its own, at most 20 slices a run, `stillOwner()` asked between them; the listing is idempotent and the lazy retry at the person's next act stays (#2373's review) | `common/person_assertions.js` (`drainPendingListings()`) |
 | `scheduler.history` | cluster, service, **front**; every ten minutes — the run history past its bound (per job, `scheduler.runHistoryCount` runs or `scheduler.runHistoryHours`, whichever keeps more, the latest always) and every row naming a removed realm, in batches of 2000, at most 25 a run, each written down before the next; pins a kept row whose expiry is near (#338) | `cluster/scheduler.ts`, *The run history's bound*, above |
 | `signing.rotate` | cluster, realm; hourly, deciding per unit from the NEXT key's age | `common/signing_rotation.ts` (#42) |
 | `signing.retire` | cluster, realm; hourly | `common/signing_rotation.ts` (#42) |
-| `signing.rotate-now` | cluster, realm; manual only, ON in every mode — what `/admin/keys` and `POST /admin-api/keys/rotate` queue | `common/signing_rotation.ts` (#48) |
+| `signing.rotate-now` | cluster, realm; manual only, ON in every mode — what `/admin/keys` and `POST /admin-api/keys/rotate` queue, and what revoking a realm's live signing certificate queues (#1392): the published next key signs, the revoked certificate stays published through the grace, and a new next key is minted. Revoking the next certificate replaces that next key | `common/signing_rotation.ts` (#48, #1392) |
 | `krb5.krbtgt-rotate` | cluster, realm; hourly, deciding per realm from the krbtgt key's own age (`krb5.krbtgtRotationIntervalDays`, 180) and never while the version the last rotation kept is inside its window; off in development and with `krb5.retainedKeyVersions` 0; makes a product realm's first key | `kerberos/krb5_krbtgt_rotation.ts` (#169), `kerberos/CLAUDE.md` |
+| `saml.xml-rsa-grandfather` | cluster, realm; every five minutes until each generation's configuration and people records are made, off where minted state does not persist — records the RSA keys under 3072 bits, a 2048-bit pass and then a 3072-bit pass (the second also stored `jwks` and `assertion_jwks`), that the realm's configuration holds (global tier) and, per cell, its people's stored certificates (cell tier, paged from a cursor under a two-minute budget); one record per step under a claim (#2404, #2461) | `common/xml_rsa_grandfathered.js`, `common/CLAUDE.md` |
+| `krb5.keytab-export-backfill` | cluster, realm; every five minutes until done, off with a development KDC — marks the people whose keytab exported before 1.2.0 still holds their current kvno, from the realm's retained `krb5.keytab.person` audit rows, a hundred a slice, and records the audit horizon (#2404) | `kerberos/krb5_keytab_backfill.js`, `kerberos/CLAUDE.md` |
 | `krb5.krbtgt-rotate-now` | cluster, realm; manual only, ON in every mode — what `/admin/kerberos/principals` and `POST /admin-api/kerberos/principals/{rotate-krbtgt,rotate-krbtgt-invalidate}` queue; `params.invalidate` keeps nothing | `kerberos/krb5_krbtgt_rotation.ts` (#169) |
+| `krb5.service-key-rotate` | cluster, realm; hourly, off in development and with `krb5.retainedKeyVersions` 0 — the key this service made for its own acceptor replaced once it is `krb5.serviceKeyRotationIntervalDays` old, never while the version the last rotation kept is in its window; a key whose keytab was handed out is reported as due in the run's result, not rotated (#2220) | `kerberos/krb5_krbtgt_rotation.ts`, `kerberos/CLAUDE.md` |
+| `pki.ca-renew` | cluster, service; daily, both modes, no Run now — the Root, then each Intermediate, then each Issuing CA inside its lead renewed over the same key and subject; a renewed Root's predecessor stays published as `root-previous.cer` (#2220) | `common/key_renewal.ts`, `common/pki.js` (`renewCaCertificate()`) |
+| `pki.hsm-key-destroy` | cluster, service; daily, both modes (off with `pki.hsmKeyDestroyGraceDays` 0 or no CA key in an HSM), no Run now — a CA key in the HSM that no CA holds destroyed in its token once its grace and its certificate's validity have passed, each audited (`pki.ca.hsm-key-destroy`); a failure kept and tried at the next run, `STS-PKI-0331` (#2354) | `common/key_renewal.ts`, `common/pki.js` |
+| `keys.credential-signer-rotate` | cluster, realm; hourly, off in development and with `keys.credentialSigner` `realm-key` — a dedicated credential signer family's next generation once its key is `keys.credentialSignerRotationIntervalDays` old, counted from first sight (`keys.renewalClock`); the old generation stays published (#2220) | `common/key_renewal.ts`, `common/credential_signer.js` |
+| `keys.encryption-key-rotate` | cluster, realm; hourly, off in development — the request object, OpenID4VCI request and KEM decryption keys replaced once `keys.encryptionKeyRotationIntervalDays` old, counted from first sight; the replaced key decrypts for `keys.encryptionKeyOverlapDays` and `signing.retire` drops it (#2220) | `common/key_renewal.ts`, `common/helpers.js` (`rotateEncryptionKeys()`) |
+| `tls.server-certificate-renew` | per-process; hourly, off in a request worker — the front process's listener certificate re-issued over the same key at a third of its validity or inside `tls.serverCertificateRenewLeadDays`, through `request_pool.js`'s one listener pass, which hands it to the workers (#2220) | `tls/tls_server.js`, `tls/CLAUDE.md` |
+| `tls.ocsp-staple-refresh` | per-process; every quarter of `pki.crlLifetimeMinutes` (30 s – 15 min), off in a request worker, while `tls.ocspStapling` is not in force, and until a listener of the process has been asked for a staple — re-makes every OCSP staple this process's listeners served in the last day from this service's own responder, so a staple is always well before its `nextUpdate` and a revocation made elsewhere reaches it; drops the idle ones (#2254) | `tls/ocsp_stapling.ts`, `tls/CLAUDE.md` |
 | `oauth2.backchannel-logout-sweep` | cluster, service; `oauth2.backchannelLogoutSweepS` | `oauth-oidc/backchannel_logout.ts` (P5) |
 | `oauth2.ephemeral-subjects-purge` | cluster, realm; hourly — removes each ephemeral subject mapping past the longest token or session of its authentication (#149) | `oauth-oidc/pairwise_subjects.ts` |
 | `oauth2.claim-sources-refresh` | cluster, realm; every minute — refreshes each person's Claims Provider token five minutes before it expires and drops link requests older than ten minutes (#147); off in a realm with no Claims Provider registered and no link request pending (#338) | `oauth-oidc/claims_providers.ts` |
@@ -1180,9 +1339,11 @@ row's body runs on a request worker except those marked **front**:
 | `gnap.grant-expiry` | cluster, realm; every five minutes — finalizes each GNAP grant whose interaction or grant lifetime (`gnap.grantLifetimeS`) ended with no request touching it, recording `expired` or `rejected` (#432 phase 7) | `gnap/gnap_grants.ts` |
 | `gnap.spend-purge` | cluster, realm; hourly — deletes the running totals kept for a GNAP grant's limits once the grant has ended, in `sts_cluster_budgets` and in the ledger a store that cannot be shared keeps (#432 phase 5) | `gnap/gnap_spend.ts` |
 | `oauth2.grant-management-purge` | cluster, realm; hourly — removes each Grant Management grant past its last token's exp, and each token row past its own (#142) | `oauth-oidc/grant_management.ts` |
+| `oauth2.grant-management-ended` | cluster, realm; every minute — revokes each token recorded under a revoked Grant Management grant that the list of revoked tokens does not hold yet, for the status list and the other cells; a run that finds them all listed writes nothing (#1590) | `oauth-oidc/grant_management.ts` |
 | `oauth2.ciba-sweep` | cluster, service; `oauth2.cibaSweepS` | `oauth-oidc/ciba.ts` (#131): CIBA pings and pushes due, requests nobody answered expired |
 | `oauth2.device-code-sweep` | cluster, per realm, every 300 s | `oauth-oidc/device_authorization.ts` (#150): expired and answered RFC 8628 device codes removed |
 | `oauth2.command-sweep` | cluster, service; `oauth2.commandSweepS` | `oauth-oidc/provider_commands.ts` (#151): Command Token deliveries due (the shared outbound queue), expired callback tokens and finished tenant runs dropped |
+| `oauth2.authorization-revocation` | cluster, realm; every 5 s, off in a realm with no pending change — revokes the tokens of the people and clients a large authorization change took something from, after the write revoked the first 100 itself (ASVS 5.0.0 8.3.2). The change is a small header row of `oauth2.authorizationRevocations` and a chunk of 100 subjects per row of `oauth2.authorizationRevocationChunks`, so a slice writes only the header's cursor; every slice is held to the change's instant (a token minted after it is never revoked); each slice is claimed (`oauth2.authorization-revocation`, two minutes) and the cursor moved by compare and set, so a run that died is finished by the next on any node and revoking twice is harmless. **Since #2321's policy half it also re-decides**: a policy write's units (`redecide`, the tokens under `r:<role>` or `ad:<type>`) are handed to it whole, and a realm-wide policy write is a SCAN row with no chunks — a cursor into the token register (`admin_stats.tokensPage()`, one store page of 500 a slice, claimed `<row>|scan|<cursor>`, moved by compare and set), every live token whose claims were read before the change decided again by `oauth-oidc/token_redecision.ts`; at most 20 pages a run, the next run continuing from the cursor, and every scan row waiting folded into ONE walk before its first page by the drainer holding that page's claim, the store's compare and set (a row per change, so no write is lost; a change arriving mid-walk is the next walk); a page it cannot read is `STS-OAUTH-1029` and the row waits | `oauth-oidc/authorization_revocation.ts` |
 | `oidfed.key-rotate` | cluster, realm; hourly, off in development (`mode.rotatesSigningKeys()`): a Federation Entity Key where there is none, a `next` key where there is none, and a rotation once the current key is older than `oidfed.keyRotationDays` and the next one has been published for `oidfed.keyOverlapDays` | `oidfed/federation_keys.ts` (#132) |
 | `oidfed.key-rotate-now` | cluster, realm; manual only, ON in every mode — what `/admin/oidfed` and `POST /admin-api/oidfed/rotate-key` queue; `params.emergency` revokes the current and next keys as compromised | `oidfed/federation_keys.ts` (#132) |
 | `oidfed.collection-crawl` | cluster, realm; `oidfed.collectionCrawlS` (hourly), off while `global.publicBaseUrl` is empty — a job has no request to take the realm's Entity Identifier from, and Crawl now on `/admin/oidfed` (`POST /admin-api/oidfed/crawl-collection`) runs one with the administrator's; walks every entity beneath the realm and keeps what it finds in `ou=oidfed` for every node (#136) | `oidfed/entity_collection.ts` |
@@ -1194,6 +1355,7 @@ row's body runs on a request worker except those marked **front**:
 | `risk.dataset-directory` | cluster, service; `risk.datasetsDirectoryScanS`, off while `risk.datasetsDirectory` is empty — imports each manifest's dataset file once (#62) | `risk/risk_datasets.ts` |
 | `risk.mds-refresh` | cluster, service; `risk.mdsRefreshS` (hourly once the active BLOB is past its nextUpdate), off while `risk.mdsUrl` is empty — downloads the FIDO MDS3 BLOB and imports it when its serial is newer (#105) | `risk/risk_datasets.ts` |
 | `risk.rescore` | cluster, service; `risk.rescoreEveryS`, off while `risk.assessSignIns` is — re-checks every live session against the datasets and the failure history and raises one that became riskier (#62 P4) | `risk/risk_engine.ts` |
+| `conditional-access.sweep` | cluster, realm, in every cell (its three stores are cell tier; not a global job); every five minutes — the conditional access signals past `conditionalAccess.signalTtlMinutes`, the stored session caps whose policy was changed, removed, disabled or put out of enforce, the lifts older than a day, and the decision rows past their 30 days or the cap. Housekeeping only: a signal's lifetime and a cap's policy are checked at the read (#1396) | `conditional-access/ca_service.ts`, `conditional-access/CLAUDE.md` |
 | `risk.retention` | cluster, service; hourly — deletes the rows of superseded and refused dataset versions and the failures past their retention (#62) | `risk/risk_datasets.ts` |
 | `risk.stalled-imports` | cluster, service; `risk.uploadSweepS` — refuses a dataset version left `loading` with no progress for `risk.importStallMinutes`, the import whose process stopped (#215) | `risk/risk_datasets.ts` |
 | `risk.upload-cleanup` | per-process, quiet; `risk.uploadSweepS` — touches the upload files this process is importing and deletes the leftovers of one that stopped from `risk.uploadDirectory` (#215) | `risk/risk_upload.ts` |
@@ -1202,18 +1364,28 @@ row's body runs on a request worker except those marked **front**:
 | `persistence.change-log-purge` | cluster, service; five minutes — replaced the `ops.change-log-purge` lease | `persistence/persistence_replication.js` (P5) |
 | `persistence.minted-index-backfill` | cluster, service; five minutes, registered by every front process's restore that has an on-demand store (since 2026-10-27; until then only where an index was incomplete, so the nodes' job lists disagreed and a non-leader's registration never ran), the run doing nothing once every index is complete — files the rows stored before schema version 24 in `sts_minted_index` and writes the completion mark (#820) | `persistence/persistence_minted.js` |
 | `persistence.granting-key-backfill` | cluster, service; two minutes, at most 45 s of work a run, registered in every process from `common/protocol_stack.ts` (23b-iii-b), off where the directory is not kept in a database and, **in every process, once the done mark is written** ("finished: every directory entry has its grantinggroup keys"; in cells both tiers' marks) — `off()` answers from the mark as the store holds it, primed without waiting at `install()` and from `off()` itself at most once an interval while unseen, cached once true (#1316) — gives every directory entry written before #1306 its `grantinggroup` index keys, 500 rows a page in primary-key order after a cursor kept in `sts_minted_index`, compare-and-set on the blob, then writes a done mark per database (#1311) | `persistence/granting_index_backfill.js`, `persistence/CLAUDE.md` |
+| `persistence.username-fold-key-backfill` | cluster, service; the granting walk's schedule, budget and off-everywhere rule (`keyBackfill()`), registered in every process from `common/protocol_stack.ts` (23b-iii-b2) — gives every directory entry written before #1395 its `usernamefold` and `registrationpending` keys, so self-registration's lookalike refusal and its quota find it in a windowed process; its own handle and mark ("finished: every directory entry has its usernamefold keys") | `persistence/fold_index_backfill.js`, `persistence/CLAUDE.md` |
+| `persistence.remote-compensate` | cluster, service; a minute, registered in every process from `common/protocol_stack.ts` (23b-iii-b3). Undoes at a partner what this service made there and never recorded, under a claim per target (#1590) | `persistence/remote_intents.js` |
 | `persistence.tombstone-purge` | cluster, service; ten minutes, registered at the first flush (and at start-up in every process). In a service deployed as cells it sweeps THIS CELL'S database only (#1313), in batches of 5000 and at most 20 per run, failing under STS-STORE-0055; a single database is swept in the same batches with no tier named (#1315) | `persistence/persistence_minted.js` (P5) |
 | `persistence.tombstone-purge-global` | cluster, service, **a global job** (`GLOBAL_JOBS`, so ONE cell runs each slot: whichever wins `scheduler.run.global`); a cell that loses the claim does not ask again until the claim's lifetime ends, or its oldest-due runs would hold every place under `scheduler.maxConcurrentRuns` (`claimedByAnotherCell`, #98); ten minutes; off unless the store is tiered ("this store has no global tier") — the global tier's tombstones, in the same batches. Until #1313 every cell's tombstone sweep reached the global tier through one `Promise.all` call to both databases; its failure is STS-STORE-0165 and does not touch the cell's sweep. Kept apart from the expiry pair rather than folded into it: another schedule, another rule and its own code | `persistence/persistence_minted.js` |
 | `persistence.minted-expiry-purge` | cluster, service; five minutes, registered at start-up in every process, off where minted state is not persisted — deletes from `sts_minted`, in batches of 5000 and at most 20 batches of each kind per run, the rows no start reads any more: past their own `expires_at`, of a realm no longer in `sts_realms` (written over an hour ago), and a `retain: 'age'` store's rows with no expiry older than `persistence.mintedRetention`. The restore used to do the last of these in every process at every start (#333). In a service deployed as cells it purges THIS CELL'S database only (#695): each tier is its own job, with its own batches, stop test and failure. **An unreadable global realm registry SKIPS its orphan check (#1313)**: the run succeeds with a `why` naming the skip, STS-STORE-0164 is logged once per outage, and only a failure of its own deleting fails it | `persistence/persistence_minted.js` |
 | `persistence.minted-expiry-purge-global` | cluster, service, **a global job** (`tiers.js` `GLOBAL_JOBS`, claimed under `scheduler.run.global` in the global database, so ONE cell runs each slot: whichever wins the claim); five minutes; off unless the store is tiered ("this store has no global tier") — the same three kinds of row and the same bounds as `persistence.minted-expiry-purge`, in the global tier's `sts_minted`. Until #695 every cell's leader purged the global tier, through one call to both databases with one shared limit; its failure is STS-STORE-0162 and does not touch the cell's purge | `persistence/persistence_minted.js` |
-| `persistence.event-loop-lag` | per-process, quiet; ten seconds, in every process that started its store (any mode) — reads and resets `perf_hooks.monitorEventLoopDelay()`, keeps the window for `/admin/persistence`, warns STS-STORE-0068 past 5 s (#351) | `persistence/persistence.js` |
+| `persistence.event-loop-lag` | per-process, quiet; ten seconds, in every process that started its store (any mode) — reads and resets `perf_hooks.monitorEventLoopDelay()`, keeps the window for `/admin/persistence`, warns STS-STORE-0068 past 5 s naming the node and thread, and STS-STORE-0192 past `persistence.blockReportMs` with what the thread had in flight (#351, #2614) | `persistence/persistence.js` |
 | `cluster.cache-report` | per-process, quiet; front processes that joined | `cluster/cluster.js` (P5) |
 | `cluster.node-snapshot` | per-process, quiet; every 15 s, joined front processes of a cluster whose store is shared — writes the node's Worker Pools and Node Health views to `sts_node_snapshots` (#332) | `cluster/node_snapshots.ts` |
 | `cluster.node-snapshot-purge` | cluster, service; hourly, off with no cluster store — deletes the row of a node that is not a live member once its snapshot is older than `cluster.nodeSnapshotRetentionHours` (24); never a live member's, nothing while membership cannot be read (#332) | `cluster/node_snapshots.ts` |
 | `cluster.claims-purge` | cluster, service; a minute, registered at the first claim against a database | `cluster/cluster_claims.js` (P5) |
+| `cluster.secret-rotate` | cluster, service; a minute — one step of each shared secret that is a key: date a bare value, publish a next value every `cluster.secretRotationDays`, promote it ten minutes later, drop the previous one after `cluster.secretOverlapS` (#2220). Registered at the foot of `scheduler.ts` | `cluster/cluster_secrets.ts` |
+| `cluster.secret-refresh` | per-process, quiet; fifteen seconds — reads every shared secret this process holds again from the store (#2220) | `cluster/cluster_secrets.ts` |
+| `persistence.database-password-refresh` | per-process, quiet; `persistence.databasePasswordRefreshS` (3600) — reads the database password again and dials new connections with a changed one (#2220). Registered by `persistence.start()`, so it is drawn in English | `persistence/persistence.js` |
 | `oauth2.access-token-block-reap` | cluster, service; a minute, registered from `service_state.start()` in every process (before the scheduler starts), off with no shared claims table — releases access-token status-list blocks whose stable origin no longer holds a live origin claim — one lapsed for more than `ORIGIN_LAPSE_GRACE_MS` (90 s, #884's review), so a late renewal keeps its block — or whose node membership has left or expired (#884). A start also releases that process's own origin once, which this job never does | `oauth-oidc/access_token_status.ts` |
 | `cluster.rate-window-purge` | cluster, service; a minute, registered at the first shared count | `cluster/cluster_counters.js` (P5) |
 | `oauth2.used-assertion-purge` | cluster, service; a minute, registered at the first claim against a database | `common/used_assertions.js` (P5) |
+| `transactions.expire` | cluster, service; every minute, off where the registry is not in a database — issued transaction identifiers past their lifetime to EXPIRED, one statement on the writer (#2447) | `common/transactions.ts`, `common/CLAUDE.md` (*Transaction replay protection*) |
+| `transactions.purge-body` | cluster, service; every ten minutes, off likewise — settled rows past `transactions.bodyRetentionS` to hash tombstones; a pending row is never selected (#2447) | `common/transactions.ts` |
+| `transactions.retire-pending` | cluster, service; every five minutes, off likewise — redemptions still PENDING after `transactions.pendingRetireS` to UNKNOWN, the identifier left used: the outcome of a response that never settled because its process stopped or the write failed (#2482) | `common/transactions.ts` |
+| `transactions.purge-tombstone` | cluster, service; daily, off likewise — tombstones past `transactions.tombstoneRetentionS`, then the oldest beyond `transactions.maxTombstones` (#2447, #2482: the cap used to refuse creates) | `common/transactions.ts` |
+| `ldap.back-link-repair` | cluster, realm; daily, Run now — sets every entry's `memberOf` and `stsMemberOfRole` to what the groups and roles say; a realm's first run (no `stsBackLinkVersion` on its base entry) drops each client-written `memberOf` no group backs, one `directory.memberof-dropped` audit row per value (#1622) | `ldap/ldap_server.js`, `ldap/back_links.ts` |
 | `ldap.connection-mirror-maintenance` | per-process, quiet; registered in every process when wired, off in one holding no mirrored connections | `ldap/ldap_cluster_connections.ts` (P5) |
 | `federation.encryption-key-retire` | cluster, realm; five minutes, off while `federation.enabled` is off — removes the encryption key a relationship's rotation replaced once `federation.encryptionKeyGraceS` has passed (it stopped decrypting at that instant already) | `federation/federation_encryption.ts` (#168) |
 | `federation.client-certificate-renew` | cluster, realm; hourly, off while `federation.enabled` is off — issues a TLS client certificate to each FAPI 1.0 Advanced relationship that holds none, and renews one `federation.clientCertificateRenewDays` before it expires, with the same subject | `federation/federation_client_certificate.ts` (#931) |
@@ -1222,8 +1394,9 @@ row's body runs on a request worker except those marked **front**:
 | `tls.ticket-key-rotate` | cluster, service; `tls.sessionTicketRotationS`, off outside active-active — replaces the TLS session-ticket key every node's LDAPS listener shares (not the main port's or the debugger's: they ask for client certificates), deleting the old one | `tls/session_tickets.ts`, `tls/CLAUDE.md` |
 | `spiffe.authority-rotation` | cluster, realm; hourly, from each authority's own age, in both modes | `spiffe/spiffe_ca.ts` (D6) |
 | `spiffe.sigstore-tuf-refresh` | cluster, service; `spiffe.dockerSigstoreTufRefreshS` (daily), off while `spiffe.dockerSigstoreTufRootFile` is empty — the sigstore trust root through TUF, a failure keeping the last verified set (#170) | `spiffe/spiffe_sigstore_tuf.ts`, `spiffe/CLAUDE.md` |
-| `spiffe.target-reconcile` | cluster, service, **front** (its stopping flag is the front's); every 15 s, off when `ECS_CONTAINER_METADATA_URI_V4` is unset and while this process is stopping — each running node task's private address (a task whose `group` is `service:<cluster>-node-…`; a `run-task` task or another service's is not a node, #695) registered in this cluster's SPIFFE target groups, an address no running task still has deregistered; a failure is `STS-CLUSTER-0027` and the service keeps serving (#323) | `cluster/spiffe_targets.js`, `deploy/aws/CLAUDE.md` |
+| `spiffe.target-reconcile` | cluster, service, **front** (its stopping flag is the front's); every 15 s, off when `ECS_CONTAINER_METADATA_URI_V4` is unset, while this process is stopping, and when the elastic load balancing and ECS clients are not installed (#1334, logged once, shown on the scheduler page) — each running node task's private address (a task whose `group` is `service:<cluster>-node-…`; a `run-task` task or another service's is not a node, #695) registered in this cluster's SPIFFE target groups, an address no running task still has deregistered; a failure is `STS-CLUSTER-0027` and the service keeps serving (#323) | `cluster/spiffe_targets.js`, `deploy/aws/CLAUDE.md` |
 | `process.memory-report` | per-process; every 5 minutes — records, in this process, the run's summary with its role and its memory (rss, heap used and total, heap limit, external and array buffers); the log line is debug. A request worker also sends its figures to the front process, which reports them beside that worker's exit (#341) | `common/process_memory.ts`, `common/CLAUDE.md` |
+| `keys.memory-residency` | per-process; a fifth of `keys.dataKeyIdleS`, between a second and a minute — drops every data encryption key this process holds unused for `keys.dataKeyIdleS` (unwrapped again at use; one wrapped by a KMS or an HSM is kept), and warns once OpenSSL's secure heap is 80 % used (`STS-KEYS-0250`). The same sweep runs at a DEK's use when it is due (ASVS 11.7.2) | `common/memory_protection.ts`, `common/keystore.js`, `common/CLAUDE.md` (*THE KEYS IN MEMORY*) |
 | `caches.eject-expired` | per-process, quiet; every minute — each store's own `eject()` | `admin-ui/caches_admin.ts`, `common/CLAUDE.md` 3ap (P5) |
 | `devices.android-status-refresh` | cluster, service; `devices.androidStatusRefreshS` (daily), off while `devices.androidStatusUrl` is empty — downloads Google's Android attestation status list and activates it, which queues the recheck | `common/attestation_revocation.ts`, `common/CLAUDE.md` 3cf |
 | `devices.android-status-recheck` | cluster, service (loops over realms); daily and on a list's activation — the people and devices MARKED as holding an Android-attested key, asked of the store asynchronously, a realm skipped when neither the list nor the registrations moved since its last complete recheck (#615) | `common/attestation_revocation.ts`, `common/CLAUDE.md` 3cf |
@@ -1231,9 +1404,11 @@ row's body runs on a request worker except those marked **front**:
 | `pki.pins.audit` | cluster, realm; daily at 03:00 UTC and Run now — holds what the realm pins and its signer truststore to the checks of paranoid PKI mode, keeps the result `/admin/pki/trust` draws, and logs and mails only what changed (#1360) | `common/certificate_trust.ts`, `common/CLAUDE.md` (3dd) |
 | `passkeys.report-recount` | cluster, realm; daily and Recount now (`POST /admin-api/passkey-report/recount`) — counts the realm's passkeys from the HOLDERS of `stsWebauthnCredential`, a slice after a key cursor at a time, `stillOwner()` asked between slices, and makes the count the report's new baseline (#942); then writes the day's passkey history row and removes the rows past `webauthn.passkeyHistoryDays` (#1109) — in this job rather than a sibling, because the scheduler orders no job after another | `common/passkey_report.ts`, `common/CLAUDE.md` 3cs |
 | `post-login.activity-mail` | cluster, realm; every 10 minutes and Run now, off in a realm with no started post-login activity running — one slice of each running one's people after a key cursor (the realm's through `passkeyScanAsync()`, the union of its groups' through `groupMembersAfterAsync()`, #1123), each person `post_login.dueFor()` names mailed a reminder to sign in unless inside the interval or past its maximum; the cursor starts over at the end of the people; `stillOwner()` and its state asked before each person; one audit row per started activity per run (#1111) | `common/post_login_activities.ts`, `common/CLAUDE.md` 3ct |
+| `post-login.mail-classical-retire` | cluster, realm; hourly and Run now — the rows of `openpgp.classicalKept` (one per person keeping a classical OpenPGP key beside a post-quantum one, #2009 P2, rcbj's D3) walked with `scanAsync()`, never the directory; a key past `keptUntil` removed from the entry (and so the Web Key Directory) with an `openpgp.classical-retired` audit row, a row whose person is gone dropped, at most 500 a run, `stillOwner()` asked between people; a failure is STS-OPENPGP-0032 and the next run tries again | `common/post_login_mail.ts`, `common/openpgp_keys.ts`, `common/CLAUDE.md` 3ct |
 | `oauth2.expired-token-purge` | cluster, service; hourly — a token record past its expiry and `oauth2.expiredTokenRetentionS`, and the revocation of an expired token, dated by the `exp` the revocation carries since #345 (not per-process: the revocation set is replicated, so one delete on the leader reaches every process) | `common/admin_stats.js` (P5; the ticket's "tracked tokens"), `common/CLAUDE.md` 3b |
-| `oauth2.client-secret-expiry` | cluster, realm; daily — warns (audit + log) about secrets expiring within `oauth2.clientSecretExpiryWarningDays` or applications whose every secret has expired, and removes expired secrets an application holds an unexpired one beside (never its last) | `common/signing_rotation.ts`, `common/applications.js` (P5) |
+| `oauth2.client-secret-expiry` | cluster, realm; daily — first ROTATES the secret of every application listed in `oauth2.clientSecretAutoRotate` that expires within `oauth2.clientSecretAutoRotateDays`, pushing it to its secret destination before the commit (#2220); then warns (audit + log) about secrets expiring within `oauth2.clientSecretExpiryWarningDays` or applications whose every secret has expired, and removes expired secrets an application holds an unexpired one beside (never its last) | `common/signing_rotation.ts`, `common/applications.js` (P5) |
 | `keys.data-key-reencrypt` | cluster, service; hourly — re-seals every value under a superseded data key and destroys one nothing is sealed under. On the front from #408 to #704, because `keystore.resealOwnRows()` re-seals the rows the running process holds sealed in memory; every other process takes the re-sealed key-set row since #704 (*Two left the front*, above) | `common/data_key_rotation.ts`, `common/CLAUDE.md` (*Rotation, re-sealing, destruction*) |
+| `keys.data-key-usage-rotate` | cluster, service; hourly, and queued by the keystore when a reservation takes a current AES-GCM data key past three quarters of `keys.dataKeyMaxEncryptions` — gives every such key a successor (ASVS 5.0.0 11.3.4, #2321) | `common/data_key_rotation.ts`, `common/CLAUDE.md` (*Encryptions per data key*) |
 | `report.drain` | cluster, realm, **front**; every 2 s — claims queued report jobs up to the concurrency caps and writes each artifact. The fence is a set in this process, so the body stays on the front (#956) | `report/jobs.ts`, `report/CLAUDE.md` |
 | `report.retention` | cluster, realm, **front**; every 60 s — deletes artifacts past their retention, drops finished job rows past theirs, and fails a running job whose fence is gone (#956) | `report/jobs.ts`, `report/CLAUDE.md` |
 | `report.schedule` | cluster, realm, **front**; every 60 s — enqueues a job for each due definition, as its owner, while that owner can still run it. A stored parameter default is used; a missing parameter does not consume the slot (#956) | `report/jobs.ts`, `report/CLAUDE.md` |
@@ -1241,6 +1416,17 @@ row's body runs on a request worker except those marked **front**:
 | `report.retention.here` | per-process, realm, quiet; every 60 s — `report.retention` on that same holder (#956) | `report/jobs.ts`, `report/CLAUDE.md` |
 | `report.schedule.here` | per-process, realm, quiet; every 60 s — `report.schedule` on that same holder (#956) | `report/jobs.ts`, `report/CLAUDE.md` |
 | `audit.export` | per-process, realm, quiet; `auditExport.intervalS` — each process delivers its own audit ring to the enabled destinations, cursors `merge: 'own'`, at-least-once (#641) | `common/audit_export.ts`, `common/CLAUDE.md` 3da |
+| `ssh-user-ca.krl` | cluster, realm; every five minutes — rebuilds the realm's OpenSSH KRL from the register's revoked rows and the PKI row's, the expired left off (#1955 P3) | `common/ssh_user_ca.ts` |
+| `ssh-user-ca.entries` | cluster, realm, in every cell (a person's entry is in their home cell, the register global); every five minutes — the register's `e:1` rows: a `pending` certificate written onto its holder's entry (the master), an expired one taken off; the entry observer, not this job, keeps the index right day to day; on its first run in a process the backfill of certificates issued before #2050 (#2050) | `common/ssh_issued.ts` |
+| `mail.credential-expiry` | cluster, realm, in every cell (a person's entry and their index rows are in their home cell); hourly, off while `mail.expiryReminders`, security notices or a transport is not — the expiry index's rows due today or in the last thirty days, one reminder per person naming every certificate due, each once per step of `mail.expiryReminderDays`; a slice of people a run until the backfill of certificates held before 1.2.0 is done (#2247) | `common/credential_expiry.ts` |
+| `identity-assurance.evidence-retention` | cluster, realm, in every cell; daily, off while `oauth2.idaEvidenceRetentionDays` is 0 — removes the evidence of each identity verification older than the setting, keeping framework, level, time, process and claims, read from the evidence index after a cursor, the hinted days one shard at a time (at most 4,000 lookups a run), never the directory except a slice of `stsIdaVerification` holders a run until the backfill is done; audits each person and the run (ASVS 5.0.0 14.2.7) | `common/ida_evidence_retention.ts` |
+| `account.review-backfill` | cluster, realm, in every cell; hourly — makes the index writes this process failed to make, then files the people who existed before the account review index, a slice a run (`passkeyScanAsync()`), and reads one row once done | `common/account_review.ts` |
+| `account.delete-dormant` | cluster, realm, in every cell; daily, off while `account.deleteDormantAfterDays` is 0 (the default) — deletes accounts listed dormant or disabled for that many days more, through `admin_actions.ts`'s `usersAction()` delete naming the subject it expects (the name resolved from the subject now), never a service account, anybody holding a session or a token, or a person counted from before tracking began, and administrators and SCIM- or partner-provisioned people only when `account.deleteIncludes` names them; audits the run | `common/account_review.ts` |
+| `registration.expire` | cluster, realm; every five minutes (fixed; each realm's `selfService.registrationExpiration` is read inside the run, and 0 there deletes nobody, including a manual run) — pages holders of `stsRegistrationStatus` and deletes unverified `pending` and `pending-verification` people older than that, through `usersAction()` delete `via: 'job'`, never `pending-approval`, `inactive`, `active` or `rejected`, and never a service account; a parsed `createTimestamp` is the age; a successful delete audits `registration.expire` / `STS-SREG-0021` (#1395) | `common/registration_jobs.ts` |
+| `registration.deletion` | cluster, realm; daily — deletes a person whose `stsDeletionRequestedAt` is older than `selfService.deletionRetentionDays` (0 deletes on the next run, still not inside the HTTP request) and whose account is still disabled, through the same act, skipping a service account, and audits `registration.delete` (#1395). Both jobs read each candidate again under `common/registration_lock.ts` before deleting | `common/registration_jobs.ts` |
+| `hardware-tokens.entries` | cluster, realm, in every cell; every ten minutes — every hardware token, OATH and YubiKey OTP index row marked `e:pending` written onto its holder's entry again, and on its first run in a process the backfill of every row with a holder (#2051) | `common/token_entries.ts` |
+| `hardware-tokens.rebuild-index` | cluster, realm; manual only — the register and the two inventories rewritten from the entries, which are the master; a walk of the realm's holders, so never scheduled (#2051) | `common/token_entries.ts` |
+| `yubiotp.nonce-sweep` | cluster, realm, **a global job** (`GLOBAL_JOBS`, so one cell sweeps the shared map); every minute — drops YK-VAL nonces older than five minutes, and the oldest past ten thousand. The nonce is a client-chosen replay key on the global tier; a sweep in every cell would delete the same rows (#1955 P5) | `common/yubiotp_store.ts` |
 
 **The timers still outside it** are listed, each with the reason it stays, in
 `tests/no_periodic_timers.js`, which fails on a new one and on an entry whose
@@ -1462,3 +1648,14 @@ per request so its requests alternate between the nodes. Not a capability row,
 because no node can check it. What it proves, what it does not (UDP 88, per-node
 sockets), PROXY protocol v2 from the balancer, and the job that fails
 if the alternation stops are in `tests/CLAUDE.md`, *THE `cluster` MODE*.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`ClusterProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

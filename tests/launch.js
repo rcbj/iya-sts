@@ -49,6 +49,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'launch',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -57,6 +58,9 @@ const ROOT = path.join(__dirname, '..');
 function childMain() {
   /* eslint-disable no-console */
   const ROOT = process.env.LA_ROOT;
+  // An address compared by parsing it (`protocol/url_match.js`),
+  // required here: this function runs in a child of its own.
+  const urls = require(ROOT + '/tests/protocol/url_match.js');
   const OUT = process.env.LA_OUT;
   const http = require('http');
   const crypto = require('crypto');
@@ -210,46 +214,52 @@ function childMain() {
     // --- a. what the link names --------------------------------------------
     const anon = browser(port);
     let r = await anon.go('GET', link('urn:launch:nobody'));
-    note(r.status === 404 && await refusedWith('STS-LAUNCH-0001'),
+    note(r.status === HttpStatus.NOT_FOUND &&
+         await refusedWith('STS-LAUNCH-0001'),
          'a1. an application this realm does not have is 404 ' +
          '(STS-LAUNCH-0001)', r.status);
     r = await anon.go('GET', link(SP2, { protocol: 'kerberos' }));
-    note(r.status === 400 && await refusedWith('STS-LAUNCH-0002'),
+    note(r.status === HttpStatus.BAD_REQUEST &&
+         await refusedWith('STS-LAUNCH-0002'),
          'a2. a protocol that is not one of the four is 400 (0002)',
          r.status);
     r = await anon.go('GET', link(SP2, { protocol: 'wsfed' }));
-    note(r.status === 404 && await refusedWith('STS-LAUNCH-0003'),
+    note(r.status === HttpStatus.NOT_FOUND &&
+         await refusedWith('STS-LAUNCH-0003'),
          'a3. a protocol the application is not declared for is 404 (0003)',
          r.status);
 
     // --- b. the switch, and where each protocol goes -------------------------
     r = await anon.go('GET', link(SP2_OFF));
-    note(r.status === 403 && await refusedWith('STS-LAUNCH-0005'),
+    note(r.status === HttpStatus.FORBIDDEN &&
+         await refusedWith('STS-LAUNCH-0005'),
          'b1. an application with no override is refused 403: ' +
          'identity-provider-initiated sign-in is off by default (0005)',
          r.status);
     r = await anon.go('GET', link(SP2, { target: '/after?x=1' }));
-    note(r.status === 303 && where(r) === '/saml2/unsolicited/' +
+    note(r.status === HttpStatus.SEE_OTHER &&
+         where(r) === '/saml2/unsolicited/' +
            encodeURIComponent(SP2) + '?target=' +
            encodeURIComponent('/after?x=1'),
          'b2. SAML 2.0 goes to /saml2/unsolicited/{sp} with the target as ' +
          'RelayState', r.status + ' ' + where(r));
     r = await anon.go('GET', link(RP11, { target: 'https://rp/t' }));
-    note(r.status === 303 && where(r) === '/saml11/sso/' +
+    note(r.status === HttpStatus.SEE_OTHER && where(r) === '/saml11/sso/' +
            encodeURIComponent(RP11) + '?providerId=' +
            encodeURIComponent(RP11) + '&TARGET=' +
            encodeURIComponent('https://rp/t'),
          'b3. SAML 1.1 goes to /saml11/sso/{rp} with providerId and TARGET',
          r.status + ' ' + where(r));
     r = await anon.go('GET', link(RP_WS, { target: 'ctx' }));
-    note(r.status === 303 && where(r) === '/wsfed/initiate/' +
+    note(r.status === HttpStatus.SEE_OTHER && where(r) === '/wsfed/initiate/' +
            encodeURIComponent(RP_WS) + '?wctx=ctx',
          'b4. WS-Federation goes to /wsfed/initiate/{rp} with the target as ' +
          'wctx', r.status + ' ' + where(r));
 
     // --- c. nowhere to send it -----------------------------------------------
     r = await anon.go('GET', link(SP2_NOACS));
-    note(r.status === 409 && await refusedWith('STS-LAUNCH-0006'),
+    note(r.status === HttpStatus.CONFLICT &&
+         await refusedWith('STS-LAUNCH-0006'),
          'c1. no registered assertion consumer service is 409 (0006)',
          r.status);
     // THE REFUSAL IS THE SHARED ERROR PAGE (#1327): the sentence in the box,
@@ -269,7 +279,7 @@ function childMain() {
     const french = browser(port);
     french.jar.sts_lang = 'fr';
     r = await french.go('GET', link(SP2_NOACS));
-    note(r.status === 409 && /<html lang="fr"/.test(r.text) &&
+    note(r.status === HttpStatus.CONFLICT && /<html lang="fr"/.test(r.text) &&
          /Cette connexion n’a pas pu être lancée/.test(r.text) &&
          /The application has no registered/.test(r.text),
          'c3. in French when French is chosen, the detail still as sent',
@@ -277,14 +287,17 @@ function childMain() {
 
     // --- d. more than one protocol -------------------------------------------
     r = await anon.go('GET', link(BOTH));
-    note(r.status === 409 && await refusedWith('STS-LAUNCH-0004'),
+    note(r.status === HttpStatus.CONFLICT &&
+         await refusedWith('STS-LAUNCH-0004'),
          'd1. two protocols switched on and no preference is 409 (0004)',
          r.status);
     r = await anon.go('GET', link(BOTH, { protocol: 'wsfed' }));
-    note(r.status === 303 && where(r).indexOf('/wsfed/initiate/') === 0,
+    note(r.status === HttpStatus.SEE_OTHER && where(r)
+      .indexOf('/wsfed/initiate/') === 0,
          'd2. ?protocol= picks one', r.status + ' ' + where(r));
     r = await anon.go('GET', link(PREFERS));
-    note(r.status === 303 && where(r).indexOf('/wsfed/initiate/') === 0,
+    note(r.status === HttpStatus.SEE_OTHER && where(r)
+      .indexOf('/wsfed/initiate/') === 0,
          'd3. appLaunchProtocol picks when the link does not',
          r.status + ' ' + where(r));
 
@@ -292,7 +305,8 @@ function childMain() {
     const alice = browser(port);
     const first = await alice.go('GET', link(RP_CLIENT));
     const toScreen = String(first.headers.location || '');
-    note(first.status === 303 && /\/authn\/login/.test(toScreen),
+    note(first.status === HttpStatus.SEE_OTHER &&
+         /\/authn\/login/.test(toScreen),
          'e1. with no session the OpenID Connect launch goes to the sign-in ' +
          'screen', first.status + ' ' + toScreen);
     const sent = await authnScreen.submit({ port: port, jar: alice.jar,
@@ -305,10 +319,13 @@ function childMain() {
     let to = null;
     try {
       to = new URL(String(r.headers.location || ''));
-    } catch (e) {
+    } catch {
+      // Not a URL: the fallback below stands for it.
       to = null;
     }
-    note(r.status === 303 && to && to.origin + to.pathname === INITIATE &&
+    // The 303 is the V3.7.3 ceiling: Core section 4 requires the hop.
+    note(r.status === HttpStatus.SEE_OTHER && to && to.origin + to
+      .pathname === INITIATE &&
          !!to.searchParams.get('iss') &&
          to.searchParams.get('login_hint') === USER &&
          !!to.searchParams.get('tenant') &&
@@ -322,18 +339,19 @@ function childMain() {
       let at = null;
       try {
         at = new URL(String(got.headers.location || ''));
-      } catch (e) {
+      } catch {
+        // Not a URL: the fallback below stands for it.
         at = null;
       }
       return { status: got.status,
                target: at ? at.searchParams.get('target_link_uri') : null };
     };
     let landed = await landsAt(REDIRECT);
-    note(landed.status === 303 && landed.target === REDIRECT,
+    note(landed.status === HttpStatus.SEE_OTHER && landed.target === REDIRECT,
          'e3a. a registered redirect URI as target is passed on as ' +
          'target_link_uri', JSON.stringify(landed));
     landed = await landsAt('HTTPS://RP.launch.example/cb');
-    note(landed.status === 303 && landed.target === REDIRECT,
+    note(landed.status === HttpStatus.SEE_OTHER && landed.target === REDIRECT,
          'e3b. matched after URL parsing, and sent as registered',
          JSON.stringify(landed));
     applications.seen({ identifier: RP_CLIENT, kind: 'oidc-relying-party',
@@ -353,7 +371,7 @@ function childMain() {
     ];
     for (const [what, target] of refusals) {
       const got = await alice.go('GET', link(RP_CLIENT, { target: target }));
-      note(got.status === 400 && !got.headers.location &&
+      note(got.status === HttpStatus.BAD_REQUEST && !got.headers.location &&
            /not registered/.test(got.text) &&
            await refusedWith('STS-LAUNCH-0007'),
            'e3c. ' + what + ' as target is refused 400 (STS-LAUNCH-0007)',
@@ -378,7 +396,7 @@ function childMain() {
     r = await authorize(RP_CLIENT);
     const fresh = String(r.headers.location || '');
     note(fresh.indexOf('error=unauthorized_client') < 0 &&
-         fresh.indexOf(REDIRECT) === 0 && /[?&]code=/.test(fresh),
+         urls.isAt(fresh, REDIRECT) && /[?&]code=/.test(fresh),
          'f1. within the window, the launched client\'s authorization ' +
          'request is answered', r.status + ' ' + fresh.slice(0, 200));
     note(!(session.launches || {})[RP_CLIENT],
@@ -464,7 +482,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', LA_ROOT: ROOT, LA_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

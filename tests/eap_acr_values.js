@@ -66,6 +66,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'eap_acr_values',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -373,6 +374,9 @@ function issuancePolicy(t) {
 // rule (root CLAUDE.md, *Code style*).
 function childMain() {
   const ROOT = process.env.EAP_ROOT;
+  // An address compared by parsing it (`protocol/url_match.js`),
+  // required here: this function runs in a child of its own.
+  const urls = require(ROOT + '/tests/protocol/url_match.js');
   const OUT = process.env.EAP_OUT;
   const http = require('http');
   const nodeCrypto = require('crypto');
@@ -414,7 +418,8 @@ function childMain() {
             let json = null;
             try {
               json = JSON.parse(text);
-            } catch (e) {
+            } catch {
+              // Not JSON: the fallback below is what is read.
               json = null;
             }
             resolve({ status: res.statusCode, headers: res.headers,
@@ -542,8 +547,9 @@ function childMain() {
     };
     const atRedirect = function (r) {
       const loc = String((r && r.headers && r.headers.location) || '');
-      return (r.status === 302 || r.status === 303) &&
-        loc.indexOf(REDIRECT) === 0 ? new URL(loc).searchParams : null;
+      return (r.status === HttpStatus.FOUND || r
+        .status === HttpStatus.SEE_OTHER) &&
+        urls.isAt(loc, REDIRECT) ? new URL(loc).searchParams : null;
     };
     const redeem = async function (b, client, params) {
       const r = await b.go('POST', '/oauth2/token', { noCookies: true,
@@ -635,7 +641,7 @@ function childMain() {
     const e5bWhy = String(((r.final && r.final.errors) ||
                            (r.final && r.final.json &&
                             r.final.json.errors) || [])[0] || '');
-    note(r.final.status === 400 && r.final.json &&
+    note(r.final.status === HttpStatus.BAD_REQUEST && r.final.json &&
          r.final.json.ok === false && /hardware-protected/.test(e5bWhy) &&
          !(r.params && r.params.get('code')),
          'E5b. under phrh a synced passkey is refused before the ' +
@@ -780,19 +786,20 @@ function hardwareAllow(t) {
   try {
     const open = answer(step(''));
     const openAllow = (open.body && open.body.allow) || [];
-    t.check(open.status === 200 && openAllow.indexOf(hw) >= 0 &&
+    t.check(open.status === HttpStatus.OK && openAllow.indexOf(hw) >= 0 &&
             openAllow.indexOf(synced) >= 0,
             'C8. with nothing asking for phrh, both keys are offered',
             JSON.stringify(open));
     const narrow = answer(step('phrh'));
     const narrowAllow = (narrow.body && narrow.body.allow) || [];
-    t.check(narrow.status === 200 && narrowAllow.indexOf(hw) >= 0 &&
+    t.check(narrow.status === HttpStatus.OK && narrowAllow.indexOf(hw) >= 0 &&
             narrowAllow.indexOf(synced) < 0,
             'C8. acr phrh offers only the key whose record can earn it',
             JSON.stringify(narrow.body));
     credentials.removeKey(name, hw);
     const none = answer(step('phrh'));
-    t.check(none.status === 400 && none.body && none.body.ok === false &&
+    t.check(none.status === HttpStatus.BAD_REQUEST && none.body && none.body
+      .ok === false &&
             /hardware-protected/.test(String((none.body.errors || [])[0])),
             'C8. when none of the held keys can earn phrh, the ceremony is ' +
             'not armed', JSON.stringify(none.body));
@@ -827,7 +834,10 @@ function overHttp(t) {
     STS_HTTPS: 'false' });
   delete env.CONFIG_FILE;
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       cwd: ROOT, env: env, encoding: 'utf8', timeout: 180000,
       maxBuffer: 256 * 1024 * 1024 });
   let findings = null;

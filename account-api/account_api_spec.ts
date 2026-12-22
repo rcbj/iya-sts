@@ -52,8 +52,24 @@ class AccountApiSpec {
     try {
       // zod 4: the schema converts itself. `input`, because what is
       // documented is what a caller sends, before a default or a transform.
+      // zod writes every union as `anyOf`. A `oneOf` is that union plus
+      // the check that exactly one option holds (`ModelZod.oneOfOf`).
+      // The check is what the published document calls `oneOf`, and
+      // writing `anyOf` there is a breaking change.
       const z = require('zod');
-      out = z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' });
+      out = z.toJSONSchema(schema, {
+        io: 'input',
+        unrepresentable: 'any',
+        override: function (ctx: Json) {
+          const def = ctx.zodSchema && ctx.zodSchema._zod &&
+            ctx.zodSchema._zod.def;
+          if (def && def.type === 'union' && def.checks &&
+              ctx.jsonSchema && ctx.jsonSchema.anyOf) {
+            ctx.jsonSchema.oneOf = ctx.jsonSchema.anyOf;
+            delete ctx.jsonSchema.anyOf;
+          }
+        }
+      });
       delete out.$schema;
     } catch (e) {
       // A schema zod cannot describe (a refinement over a function): the
@@ -128,6 +144,13 @@ class AccountApiSpec {
                  description: 'The single-use secret the link carried in ' +
                               'its fragment.' });
     }
+    // BEFORE the implicit headers (#2447): the model adds
+    // Iya-Transaction-ID to the operation's own parameters, and
+    // withEveryOperation appends DPoP and X-Requested-With after those.
+    const txn = AccountApiSpec.transactionHeader(op.operationId);
+    if (txn) {
+      out.push(txn);
+    }
     AccountApiSpec.implicitHeaders().forEach(function (one) {
       out.push(one);
     });
@@ -159,6 +182,39 @@ class AccountApiSpec {
     log.debug("Entering AccountApiSpec.implicitHeaders().");
     log.debug("Leaving AccountApiSpec.implicitHeaders().");
     return ModelTables.file('openapi.every.json').account;
+  }
+
+  /**
+   * The transaction header a protected account operation declares, or null.
+   * The text matches the model's decorator, which is what the document
+   * comparison holds equal (#2447).
+   *
+   * @param operationId - the operation
+   * @returns the OpenAPI parameter, or null
+   */
+  static transactionHeader(operationId: string): Json | null {
+    log.debug("Entering AccountApiSpec.transactionHeader().");
+    const map = ModelTables.file('transactions.json');
+    const row = map && map.account && map.account[String(operationId)];
+    if (!row || row.exception === true) {
+      log.debug("Leaving AccountApiSpec.transactionHeader(). None.");
+      return null;
+    }
+    log.debug("Leaving AccountApiSpec.transactionHeader().");
+    return {
+      name: 'Iya-Transaction-ID', in: 'header', required: false,
+      schema: { type: 'string', minLength: 43, maxLength: 43,
+                pattern: '^[A-Za-z0-9_-]{43}$' },
+      description: 'The transaction identifier this operation redeems. ' +
+        'Required when transactions.enforce is on, the default in ' +
+        'product. Development defaults to warn, and a store upgraded ' +
+        'from 1.1.x stays at warn until ' +
+        'an administrator changes it: under warn a call without it ' +
+        'runs and the audit log records transaction.missing. Under off ' +
+        'it is not asked for. One use, ' +
+        'for this operation, this caller and this sign-on session. A ' +
+        'second presentation is refused.'
+    };
   }
 
   /**

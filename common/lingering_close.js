@@ -66,12 +66,13 @@ config.registerLogger(log);
  * The longest, in milliseconds, a client still sending is read and discarded
  * after its answer (nginx's `lingering_time`).
  */
-const LINGER_TOTAL_MS = 30000;
+const CommonProperties = require('./properties');
+const LINGER_TOTAL_MS = CommonProperties.LINGER_TOTAL_MS;
 /**
  * The longest, in milliseconds, a lingering close waits without a byte from the
  * client (nginx's `lingering_timeout`).
  */
-const LINGER_IDLE_MS = 5000;
+const LINGER_IDLE_MS = CommonProperties.LINGER_IDLE_MS;
 
 // The sockets already armed, so a second `arm()` on one does not wrap its
 // `destroySoon()` twice.

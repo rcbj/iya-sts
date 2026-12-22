@@ -38,10 +38,10 @@ node-ldapjs/.github
 # whatever) edits this repository. They are excluded because the Dockerfile now
 # copies the context whole — before that they were left out by not being named.
 # `docs` WAS HERE until 2026-09-14 and went the way of the three files below:
-# tests/error_codes.js asserts that docs/error-codes.md is what the error-code
-# table generates and that docs/_config.yml lists it, so the directory is the
-# subject of a test that runs in the TESTS image. The service Dockerfile
-# removes it.
+# tests/error_codes.js asserts that docs/v1.2.x/error-codes.md is what the
+# error-code table generates and that docs/_config.yml lists it, so the
+# directory is the subject of a test that runs in the TESTS image. The service
+# Dockerfile removes it.
 .github
 # ...EXCEPT THE ONE WORKFLOW THAT IS THE SUBJECT OF A TEST (2026-09-10). This is
 # the block below's argument a fourth step out: tests/teardown_bounds.js reads
@@ -56,6 +56,30 @@ node-ldapjs/.github
 !.github/image-mirror.txt
 !.github/scripts/stack-images.sh
 !.github/workflows/build-container.yml
+# AND THE FLOATING-TAG WORKFLOW (#2806): tests/release_gate.js holds it and
+# build-container.yml to the release approval gate.
+!.github/workflows/release-published.yml
+# AND, SINCE #2806's SECOND REVIEW, EVERY WORKFLOW: tests/release_gate.js
+# reads each file in .github/workflows, not only the release path's.
+!.github/workflows/*.yml
+# AND THE DAILY ADVISORY RUN (#2219): tests/sdk_lockfile.js holds that it runs
+# the advisory windows alone, the 90-day update review only on a dispatch.
+!.github/workflows/dependency-windows.yml
+# AND THE DOCUMENTATION SEARCH (#2305): tests/docs_search.js runs the index
+# builder over docs/ and holds pages.yml to the step that calls it.
+!.github/scripts/docs-search-index.js
+!.github/workflows/pages.yml
+# AND THE MAVEN DEPS IMAGE'S WORKFLOW (#2264): tests/maven_deps_image.js
+# holds that its paths cover every input of the image's tag.
+!.github/workflows/maven-deps.yml
+# AND THE apt, npm AND fetch STAGES' MANIFESTS AND THEIR WORKFLOW
+# (2026-12-09, #2854): tests/apt_images.js, tests/npm_images.js and
+# tests/fetch_images.js hold every Dockerfile, compose and the workflow's
+# paths to the manifests.
+!.github/apt-images.txt
+!.github/npm-images.txt
+!.github/fetch-images.txt
+!.github/workflows/dependency-images.yml
 # ./run-jsdoc.sh's output, never read by an image.
 apidocs
 CLAUDE.md
@@ -73,6 +97,14 @@ clean.sh
 # that are not this one. .git/info/exclude keeps it out of `git status`, which
 # is why nothing else noticed.
 .claude
+
+# A second checkout placed IN this repository, named `wt-iya-sts-*`, is the
+# same second service and is not under `.claude`, so the line above does not
+# cover it. On 2026-11-21 `docker compose build` reached the typescript stage
+# and stopped: `build-typescript.sh` requires a `.js` beside every `.ts` it
+# finds, the nested tree's 753 sources have none, and `tsconfig.build.json`'s
+# `*/*.ts` also names that tree's `sts_metadata.ts`, one directory down.
+wt-iya-sts-*
 
 # ---------------------------------------------------------------------------
 # THREE OF THEM CAME BACK ON 2026-09-09, AND THE REASON IS THE SAME ONE THE
@@ -173,9 +205,11 @@ debugger/embedded/
 # committed and small, and neither image needs them either.
 **/.terraform
 
-# The one native module (#40): compiled inside an image build only, by
+# The native modules (#40, #2413): compiled inside an image build only, by
 # build-native.sh, and never committed or sent from a host.
 spiffe/native/*.node
+common/crypto_impl/biscuit/*.node
+common/crypto_impl/biscuit/build
 
 # Fetched at image build by tests/tools/fetch-vectors.sh, never sent
 # from a host (a local copy would otherwise overwrite the checked one).
@@ -193,6 +227,8 @@ portal/portal-spa.js*
 # And the front door's (#579), for the same reason.
 home/home.bundle.js
 home/home-spa.js*
+# And the browser check every shell runs first (#2220), for the same reason.
+common/browser-check.js
 # And the sign-in screen's (#571), for the same reason.
 authn/authn.bundle.js
 authn/authn-spa.js*
@@ -216,3 +252,14 @@ kerberos/spnego-pages-spa.js*
 utilities
 # The configuration dump's command-line client ships with the service.
 !utilities/config-dump.js
+# So does the remote PEP registration tool, and the key and certificate
+# request code it shares with tests/tools/pep-credential.js (which the
+# launchers run with the image's copy of the tree, MOCK_STS_DIR).
+!utilities/register-remote-pep.js
+!utilities/pep-assertion-request.js
+
+# models/generated/ is written by the image build itself (build-typescript.sh
+# runs models/tools/generate.mjs). A host copy, from a run of the generator or
+# common/model_emit.js, could carry a file the model no longer generates into
+# the image, so the build context never includes one (2026-11-23).
+models/generated/

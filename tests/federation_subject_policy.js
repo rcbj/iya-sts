@@ -54,6 +54,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({
   name: 'federation_subject_policy', level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -124,6 +125,13 @@ function childMain() {
 
     // --- a cookie jar, and a request that keeps it --------------------------
     let jar = {};
+    // Every flow cookie (#1497) set and cleared on an answer (#2139).
+    const flowLines = { set: 0, cleared: 0 };
+    function flowCookiesInJar() {
+      return Object.keys(jar).filter(function (k) {
+        return /sts_fed_flow_/.test(k);
+      });
+    }
     function cookieHeader() {
       return Object.keys(jar).map(function (k) {
         return k + '=' + jar[k];
@@ -152,6 +160,9 @@ function childMain() {
             if (i > 0) {
               const name = pair.slice(0, i).trim();
               const value = pair.slice(i + 1).trim();
+              if (/sts_fed_flow_/.test(name)) {
+                flowLines[value ? 'set' : 'cleared'] += 1;
+              }
               if (value) {
                 jar[name] = value;
               } else {
@@ -253,13 +264,15 @@ function childMain() {
           });
         }
         const at = String(r.headers.location || '');
-        const screenAt = r.status >= 300 && r.status < 400 &&
+        const screenAt = r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST &&
           /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(at)
           ? new URL(at, base) : null;
         // A SECOND-FACTOR STEP IS A PAGE OF THE SAME SURFACE SINCE #572:
         // opened as the browser opens it (its shell, then its view), and
         // answered through its act below.
-        if (r.status >= 300 && r.status < 400 &&
+        if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST &&
             /\/authn\/(totp|webauthn|mfa-setup|backup-code|password-factor|email-code|email-link)\?/
               .test(at)) {
           r = await authnScreen.openStep({ port: port, ca: caPem, jar: jar,
@@ -289,7 +302,8 @@ function childMain() {
           }
           r = await request('GET', r.location);
           continue;
-        } else if (r.status >= 300 && r.status < 400 && at) {
+        } else if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST && at) {
           r = await request('GET', at);
           continue;
         }
@@ -406,6 +420,7 @@ function childMain() {
         config.setOverride('global.mode', 'product');
         config.setOverride('security.allowUnscopedPeople', 'true');
         config.setOverride('authn.allowOptionalSecondFactor', 'true');
+        config.setOverride('authn.allowOptionalAttestedHardware', 'true');
         config.setOverride('totp.window', '1');
       }
     });
@@ -531,7 +546,7 @@ function childMain() {
     alice = entryOf(ALICE);
     const aliceSub = partnerSubjectOf(ALICE);
     const aliceLink = REL + ' ' + ISSUER + ' ' + aliceSub;
-    note(got.r.status === 200 && viewOf(got.r) &&
+    note(got.r.status === HttpStatus.OK && viewOf(got.r) &&
          viewOf(got.r).kind === 'signedIn' &&
          viewOf(got.r).username === ALICE && got.trail.linkScreens === 1,
          '1d. the right password at the linking screen signs the person in',
@@ -548,7 +563,7 @@ function childMain() {
     note(fedSessionsOf(ALICE).length >= 1,
          '1g. the session is the federated one');
     got = await signIn(ALICE, { link: 'stop' });
-    note(got.r.status === 200 && got.trail.linkScreens === 0 &&
+    note(got.r.status === HttpStatus.OK && got.trail.linkScreens === 0 &&
          /Signed in through/.test(got.r.text),
          '1h. the next sign-in finds the link and asks for nothing',
          got.r.status + ' screens=' + got.trail.linkScreens);
@@ -569,16 +584,17 @@ function childMain() {
     if (other.next === 'redirect') {
       other = await request('GET', other.location);
     }
-    for (let hop = 0; hop < 5 && other.status >= 300 && other.status < 400;
+    for (let hop = 0; hop < 5 && other.status >= HttpStatus.MULTIPLE_CHOICES &&
+         other.status < HttpStatus.BAD_REQUEST;
          hop += 1) {
       other = await request('GET', other.headers.location);
     }
     // Product binds every sign-in step to its browser (#1454), so there the
     // second browser is stopped before the federation's own check is reached.
     const refusedElsewhere = MODE === 'product'
-      ? other.status === 400 &&
+      ? other.status === HttpStatus.BAD_REQUEST &&
         codesSince(mark).indexOf('STS-AUTHN-0552') >= 0
-      : other.status === 403 && viewOf(other) &&
+      : other.status === HttpStatus.FORBIDDEN && viewOf(other) &&
         viewOf(other).kind === 'refused' &&
         /different browser/.test(viewOf(other).why) &&
         codesSince(mark).indexOf('STS-FED-0111') >= 0;
@@ -594,7 +610,7 @@ function childMain() {
       makePerson(WANDERER, 'local-wander@sp.example');
       mark = auditCount();
       got = await signIn(WANDERER, { dropFlowCookie: true });
-      note(got.r.status === 401 &&
+      note(got.r.status === HttpStatus.UNAUTHORIZED &&
            codesSince(mark).indexOf('STS-FED-0237') >= 0,
            '1i-00. a federated answer that arrives in another browser is ' +
            'refused (STS-FED-0237)', got.r.status + ' ' +
@@ -605,9 +621,23 @@ function childMain() {
     const CAROL = 'fsp-carol-' + MODE;
     makePerson(CAROL, 'local-carol@sp.example');
     mark = auditCount();
+    const flowBefore = { set: flowLines.set, cleared: flowLines.cleared };
     got = await signIn(CAROL, { link: 'cancel' });
+    // THE FLOW'S COOKIE IS CLEARED BY THE ANSWER THAT ENDS IT (#2139): the
+    // partner's answer at the assertion consumer service, which hands the
+    // person on to the linking screen, clears it.
+    if (MODE === 'product') {
+      note(flowLines.set - flowBefore.set === 1 &&
+           flowLines.cleared - flowBefore.cleared === 1 &&
+           flowCookiesInJar().length === 0,
+           '1i-000. a flow\'s cookie is set at its start and cleared by the ' +
+           'answer that ends it (#2139)', JSON.stringify({
+             set: flowLines.set - flowBefore.set,
+             cleared: flowLines.cleared - flowBefore.cleared,
+             left: flowCookiesInJar() }));
+    }
     const carol = entryOf(CAROL);
-    note(got.r.status === 403 && viewOf(got.r) &&
+    note(got.r.status === HttpStatus.FORBIDDEN && viewOf(got.r) &&
          viewOf(got.r).what === 'The account was not linked' &&
          codesSince(mark).indexOf('STS-FED-0099') >= 0 &&
          attr(carol, 'federationLink').length === 0 &&
@@ -615,6 +645,41 @@ function childMain() {
          '1i. Cancel at the linking screen: refused 403 (STS-FED-0099), ' +
          'nothing linked or written',
          got.r.status + ' ' + JSON.stringify(codesSince(mark)));
+
+    // THE PARTNER'S ERROR ENDS THE FLOW TOO, AND STARTS DO NOT ACCUMULATE
+    // (#2139).
+    if (MODE === 'product') {
+      jar = {};
+      const started = await request('GET', '/realm/' + SP +
+                                    '/federation/login/' + REL);
+      const state = new URL(String(started.headers.location || ''), base)
+        .searchParams.get('state') || '';
+      const heldAtStart = flowCookiesInJar().length;
+      const refused = await request('GET', '/realm/' + SP +
+        '/federation/acs/' + REL + '?error=access_denied&state=' +
+        encodeURIComponent(state));
+      note(state && heldAtStart === 1 && refused
+        .status === HttpStatus.BAD_REQUEST &&
+           flowCookiesInJar().length === 0,
+           '1i-0000. a partner\'s error answer clears the flow\'s cookie ' +
+           '(#2139)', JSON.stringify({ state: !!state, heldAtStart: heldAtStart,
+             status: refused.status, left: flowCookiesInJar() }));
+      jar = {};
+      const counts = [];
+      let first = '';
+      for (let i = 0; i < 11; i += 1) {
+        await request('GET', '/realm/' + SP + '/federation/login/' + REL);
+        counts.push(flowCookiesInJar().length);
+        first = first || flowCookiesInJar()[0] || '';
+        // Apart by a millisecond at least, so that the names order by age.
+        await wait(2);
+      }
+      note(Math.max.apply(null, counts) === 8 && counts[10] === 8 &&
+           counts[0] === 1 && first && jar[first] === undefined,
+           '1i-00000. eleven starts in one browser leave at most eight live ' +
+           'flow cookies, the oldest cleared (#2139)', JSON.stringify(counts));
+      jar = {};
+    }
 
     // A SECOND FACTOR HELD
     const DAVE = 'fsp-dave-' + MODE;
@@ -647,7 +712,8 @@ function childMain() {
                             confirmed: confirmed }).slice(0, 400));
       got = await signIn(DAVE, { link: 'password', totpSecret: begun.secret });
       dave = entryOf(DAVE);
-      note(got.r.status === 200 && attr(dave, 'federationLink').length === 1,
+      note(got.r.status === HttpStatus.OK && attr(dave, 'federationLink')
+        .length === 1,
            '1k. with the one-time code too, they are linked and signed in',
            got.r.status + ' ' + got.r.text.replace(/\s+/g, ' ').slice(0, 160));
       // A LINK IS NOT A CREATION (2026-10-20): the native person who
@@ -704,7 +770,8 @@ function childMain() {
       const follow = async function (r) {
         for (let hop = 0; hop < 12; hop += 1) {
           const at = String(r.headers.location || '');
-          if (r.status >= 300 && r.status < 400 && at) {
+          if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+            .status < HttpStatus.BAD_REQUEST && at) {
             r = await request('GET', at);
             continue;
           }
@@ -726,7 +793,7 @@ function childMain() {
           ? form.fields.map(function (f) {
             return f.name;
           }).sort().join(',') : '';
-        note(scoped.ok && got.r.status === 200 &&
+        note(scoped.ok && got.r.status === HttpStatus.OK &&
              /\/federation\/profile\/fed-/.test(got.r.path) &&
              form && form.kind === 'profile' &&
              names === 'givenName,mail,sn' &&
@@ -744,7 +811,7 @@ function childMain() {
                     mail: 'bare@typed.example', title: 'Smuggled' } }))
           : { status: 0, text: '' };
         const created = entryOf(bareName);
-        note(done.status === 200 && !!created &&
+        note(done.status === HttpStatus.OK && !!created &&
              attr(created, 'givenName')[0] === 'Bare' &&
              attr(created, 'sn')[0] === 'Newcomer' &&
              attr(created, 'mail')[0] === 'bare@typed.example' &&
@@ -761,7 +828,7 @@ function childMain() {
         markAt = marks.length;
         got = await signIn(BARE, {});
         bareMarks = marks.slice(markAt);
-        note(got.r.status === 200 && !/\/federation\/profile\//.test(
+        note(got.r.status === HttpStatus.OK && !/\/federation\/profile\//.test(
                String(got.r.path || '')) &&
              bareMarks.indexOf('STS-FED-0188') < 0,
              '1m-0-iii. the same person signing in again is not asked',
@@ -789,7 +856,7 @@ function childMain() {
           editor.checkCreateValues = realCheck;
         }
         bareMarks = marks.slice(markAt);
-        note(got.r.status === 403 && !entryOf(otherName) &&
+        note(got.r.status === HttpStatus.FORBIDDEN && !entryOf(otherName) &&
              bareMarks.indexOf('STS-FED-0158') >= 0 &&
              bareMarks.indexOf('STS-FED-0188') < 0 &&
              bareMarks.indexOf('STS-FED-0090') < 0 &&
@@ -812,7 +879,7 @@ function childMain() {
     const namespaced = entryOf(newbieName);
     // IN BOTH MODES since #325, once the switch is on (0c-ii). The name is
     // the subject since #358, not the mapped username.
-    note(got.r.status === 200 && namespaced && !entryOf(NEWBIE) &&
+    note(got.r.status === HttpStatus.OK && namespaced && !entryOf(NEWBIE) &&
          !entryOf(REL + '~' + NEWBIE) &&
          attr(namespaced, 'federationLink').length === 1,
          '1m. a subject naming nobody gets a NAMESPACED entry, ' +
@@ -846,7 +913,7 @@ function childMain() {
       const expected = REL + '~sub-' + uuid;
       const made = entryOf(expected);
       note(cleared.ok && /^urn:uuid:/i.test(String(sub || '')) &&
-           got.r.status === 200 && made && !entryOf(UMA) &&
+           got.r.status === HttpStatus.OK && made && !entryOf(UMA) &&
            !entryOf(REL + '~' + UMA) &&
            attr(made, 'federationLink').length === 1 &&
            attr(made, 'uid')[0] === expected,
@@ -872,7 +939,8 @@ function childMain() {
     mark = auditCount();
     got = await signIn(ADMIN, {});
     let admin = entryOf(ADMIN);
-    note(granted.ok && adminLinked.ok && got.r.status === 403 &&
+    note(granted.ok && adminLinked.ok && got.r
+      .status === HttpStatus.FORBIDDEN &&
          /may not sign in an administrator/.test(got.r.text) &&
          codesSince(mark).indexOf('STS-FED-0093') >= 0 &&
          JSON.stringify(attr(admin, 'mail')) === '["local-admin@sp.example"]',
@@ -883,7 +951,7 @@ function childMain() {
     setRel('fedMayAssertAdministrators', 'TRUE');
     got = await signIn(ADMIN, {});
     admin = entryOf(ADMIN);
-    note(got.r.status === 200 &&
+    note(got.r.status === HttpStatus.OK &&
          (attr(admin, 'mail')[0] || '') !== 'local-admin@sp.example',
          '2b. with fedMayAssertAdministrators on, the same partner signs ' +
          'them in', got.r.status);
@@ -897,7 +965,7 @@ function childMain() {
     makePerson(FRANK, 'local-frank@sp.example');
     mark = auditCount();
     got = await signIn(FRANK, {});
-    note(got.r.status === 403 && got.trail.linkScreens === 0 &&
+    note(got.r.status === HttpStatus.FORBIDDEN && got.trail.linkScreens === 0 &&
          codesSince(mark).indexOf('STS-FED-0091') >= 0 &&
          JSON.stringify(attr(entryOf(FRANK), 'mail')) ===
            '["local-frank@sp.example"]',
@@ -905,7 +973,7 @@ function childMain() {
          '(STS-FED-0091) and nothing is written', got.r.status);
     const frankLinked = linkAs(FRANK, partnerSubjectOf(FRANK), '');
     got = await signIn(FRANK, {});
-    note(frankLinked.ok && got.r.status === 200,
+    note(frankLinked.ok && got.r.status === HttpStatus.OK,
          '3b. linked by an administrator (issuer omitted: the ' +
          'relationship\'s fedPeer), they sign in',
          JSON.stringify(frankLinked.errors || '') + ' ' + got.r.status);
@@ -931,7 +999,8 @@ function childMain() {
     got = await signIn(GINA, {});
     const ginaSpace = entryOf(ginaName);
     // IN BOTH MODES since #325, as 1m. The name is the subject (#358).
-    note(got.r.status === 200 && ginaSpace && !entryOf(REL + '~' + GINA) &&
+    note(got.r.status === HttpStatus.OK && ginaSpace && !entryOf(REL + '~' +
+      GINA) &&
          JSON.stringify(attr(entryOf(GINA), 'mail')) ===
            '["local-gina@sp.example"]' &&
          attr(entryOf(GINA), 'federationLink').length === 0,
@@ -953,7 +1022,7 @@ function childMain() {
       inSp(function () { config.setOverride('global.mode', 'product'); });
       mark = auditCount();
       got = await signIn(HANK, {});
-      note(got.r.status === 403 &&
+      note(got.r.status === HttpStatus.FORBIDDEN &&
            codesSince(mark).indexOf('STS-FED-0094') >= 0 &&
            JSON.stringify(attr(entryOf(HANK), 'mail')) ===
              '["local-hank@sp.example"]',
@@ -962,7 +1031,7 @@ function childMain() {
     } else {
       setRel('fedSubjectPolicy', 'any-existing');
       got = await signIn(HANK, {});
-      note(got.r.status === 200 && got.trail.linkScreens === 0 &&
+      note(got.r.status === HttpStatus.OK && got.trail.linkScreens === 0 &&
            (attr(entryOf(HANK), 'mail')[0] || '') !==
              'local-hank@sp.example' &&
            attr(entryOf(HANK), 'federationLink').length === 1,
@@ -977,23 +1046,25 @@ function childMain() {
     addRel('fedSubjectDomain', 'nowhere.example');
     mark = auditCount();
     got = await signIn(ALICE, {});
-    note(got.r.status === 403 &&
+    note(got.r.status === HttpStatus.FORBIDDEN &&
          codesSince(mark).indexOf('STS-FED-0092') >= 0,
          '6a. a domain rule refuses even a LINKED person whose partner ' +
          'address is elsewhere (STS-FED-0092)', got.r.status);
     removeRel('fedSubjectDomain', 'nowhere.example');
     setRel('fedSubjectPattern', 'uid=nobody-matches,.*');
     got = await signIn(ALICE, {});
-    note(got.r.status === 403 && /fedSubjectPattern/.test(got.r.text),
+    note(got.r.status === HttpStatus.FORBIDDEN && /fedSubjectPattern/.test(got.r
+      .text),
          '6b. a DN pattern the entry does not match refuses', got.r.status);
     setRel('fedSubjectPattern', 'uid=fsp-alice-[a-z]+,.*');
     got = await signIn(ALICE, {});
-    note(got.r.status === 200, '6c. and one it matches admits',
+    note(got.r.status === HttpStatus.OK, '6c. and one it matches admits',
          got.r.status);
     setRel('fedSubjectPattern', '');
     addRel('fedSubjectGroup', 'fsp-partners');
     got = await signIn(ALICE, {});
-    note(got.r.status === 403 && /fedSubjectGroup/.test(got.r.text),
+    note(got.r.status === HttpStatus.FORBIDDEN && /fedSubjectGroup/.test(got.r
+      .text),
          '6d. a group rule refuses somebody outside the group', got.r.status);
     removeRel('fedSubjectGroup', 'fsp-partners');
 
@@ -1036,7 +1107,7 @@ function childMain() {
     jar = {};
     let scim = await request('POST', '/realm/' + SP + '/scim/v2/Users', {
       headers: scimAuth, json: scimBody });
-    note(scim.status === 201 &&
+    note(scim.status === HttpStatus.CREATED &&
          JSON.stringify(attr(entryOf(IVY), 'federationLink')) ===
            JSON.stringify([REL + ' ' + ISSUER + ' ' + ivySub]) &&
          JSON.stringify(scim.json[EXT + ':federationLinks'] ||
@@ -1047,7 +1118,8 @@ function childMain() {
          scim.status + ' ' + scim.text.slice(0, 300));
     setRel('fedSubjectPolicy', 'pre-linked');
     got = await signIn(IVY, {});
-    note(got.r.status === 200, '8b. and a pre-linked relationship signs ' +
+    note(got.r.status === HttpStatus.OK,
+         '8b. and a pre-linked relationship signs ' +
          'them in', got.r.status + ' ' + got.r.text.slice(0, 200));
     const bad = { schemas: scimBody.schemas, userName: 'fsp-bad-' + MODE,
                   name: { givenName: 'Bad', familyName: 'fsp-bad-' + MODE },
@@ -1058,19 +1130,25 @@ function childMain() {
     jar = {};
     scim = await request('POST', '/realm/' + SP + '/scim/v2/Users', {
       headers: scimAuth, json: bad });
-    note(scim.status === 400 && !entryOf('fsp-bad-' + MODE),
+    note(scim.status === HttpStatus.BAD_REQUEST && !entryOf('fsp-bad-' + MODE),
          '8c. a link through no relationship is refused 400 and creates ' +
          'nobody', scim.status + ' ' + scim.text.slice(0, 200));
     const ivyId = attr(entryOf(IVY), 'entryUUID')[0];
     const put = Object.assign({ schemas: scimBody.schemas, userName: IVY },
                               ivyNames);
+    // The name the entry holds NOW, sent back unchanged: the sign-in in 8b
+    // may have rewritten cn and sn, which are protected fields (#2971) this
+    // SCIM caller may not change, and this step is about the links.
+    put.name = Object.assign({}, ivyNames.name, {
+      formatted: (attr(entryOf(IVY), 'cn') || [])[0],
+      familyName: (attr(entryOf(IVY), 'sn') || [])[0] || IVY });
     put[EXT] = { federationLinks: [] };
     const sessionsBefore = fedSessionsOf(IVY).length;
     jar = {};
     scim = await request('PUT', '/realm/' + SP + '/scim/v2/Users/' + ivyId, {
       headers: scimAuth, json: put });
     await wait(200);
-    note(scim.status === 200 &&
+    note(scim.status === HttpStatus.OK &&
          attr(entryOf(IVY), 'federationLink').length === 0 &&
          sessionsBefore >= 1 && fedSessionsOf(IVY).length === 0,
          '8d. a SCIM PUT with no links removes the link and ends the ' +
@@ -1128,7 +1206,10 @@ function runMode(t, modeName) {
     clean.STS_FEDERATION_OUTBOUND_TIMEOUT_MS = '60000';
   }
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, {
         STS_SECURITY_FILE_ROOTS: os.tmpdir(),
         LOG_LEVEL: 'fatal', FSP_ROOT: ROOT,

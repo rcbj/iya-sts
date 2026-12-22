@@ -44,6 +44,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -77,14 +78,6 @@ function check(what, fn) {
   log.debug("Leaving check().");
 }
 
-function sleep(ms) {
-  log.debug("Entering sleep().");
-  log.debug("Leaving sleep().");
-  return new Promise(function (resolve) {
-    setTimeout(resolve, ms);
-  });
-}
-
 async function send(url, options) {
   log.debug("Entering send(). url=" + url);
   const r = await fetch(url, Object.assign({ redirect: "manual" },
@@ -113,7 +106,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -125,28 +118,6 @@ function setting(realm, key, value) {
   log.debug("Leaving setting().");
   return ok(base + "/admin-api/realms/set", { id: realm, key: key,
     value: String(value) }, "set " + key + " on " + realm);
-}
-
-function headerOf(token) {
-  log.debug("Entering headerOf().");
-  const h = JSON.parse(Buffer.from(String(token).split(".")[0], "base64url")
-    .toString("utf8"));
-  log.debug("Leaving headerOf().");
-  return h;
-}
-
-function pemsIn(text) {
-  log.debug("Entering pemsIn().");
-  const found = String(text).match(
-    /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) || [];
-  log.debug("Leaving pemsIn().");
-  return found;
-}
-
-function b64Of(pem) {
-  log.debug("Entering b64Of().");
-  log.debug("Leaving b64Of().");
-  return String(pem).replace(/-----[^-]+-----|\s/g, "");
 }
 
 function pemOfB64(b64) {
@@ -192,6 +163,7 @@ const JWKS_SHAPE = [
   ["AKP", "SLH-DSA-SHAKE-128s", "sig", ""],
   ["AKP", "ML-DSA-44-ES256", "sig", ""],
   ["AKP", "ML-DSA-65-ES256", "sig", ""],
+  ["AKP", "ML-DSA-65-ES384", "sig", ""],
   ["AKP", "ML-DSA-87-ES384", "sig", ""],
   ["AKP", "ML-DSA-44-Ed25519", "sig", ""],
   ["AKP", "ML-DSA-65-Ed25519", "sig", ""],
@@ -231,7 +203,7 @@ function shapeOf(set) {
 async function get(realm, path) {
   log.debug("Entering get(). " + path);
   const r = await send(base + "/realm/" + realm + path);
-  assert.strictEqual(r.status, 200, path + " " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, path + " " + r.raw.slice(0, 300));
   log.debug("Leaving get().");
   return r;
 }

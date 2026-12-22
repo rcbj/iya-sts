@@ -46,6 +46,7 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -112,7 +113,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -150,7 +151,7 @@ function decode(jwt) {
 
 function refusedInvalidScope(r) {
   log.debug("Entering refusedInvalidScope().");
-  assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 300));
   assert.strictEqual(r.json && r.json.error, "invalid_scope", r.text);
   assert.ok(/oauthAllowedScope/.test(r.text), r.text);
   log.debug("Leaving refusedInvalidScope().");
@@ -160,7 +161,7 @@ function refusedInvalidScope(r) {
 // oauthAllowedScope: the client declared a scope that covers the request.
 function refusedByRole(r) {
   log.debug("Entering refusedByRole().");
-  assert.strictEqual(r.status, 400, r.text.slice(0, 400));
+  assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 400));
   assert.strictEqual(r.json && r.json.error, "invalid_scope", r.text);
   assert.ok(!/oauthAllowedScope/.test(r.text), r.text);
   log.debug("Leaving refusedByRole().");
@@ -189,7 +190,8 @@ async function drainUntil(accessToken, id, arrived) {
     const r = await call("POST", realmBase + "/ssf/poll",
                          { stream_id: id, returnImmediately: true,
                            maxEvents: 100 }, auth(accessToken));
-    assert.strictEqual(r.status, 200, "poll: " + r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.text.slice(0,
+      300));
     const sets = (r.json && r.json.sets) || {};
     const jtis = Object.keys(sets);
     got = got.concat(jtis.map(function (jti) {
@@ -233,7 +235,7 @@ async function test() {
   let r = await call("GET", realmBase + "/.well-known/openid-configuration");
   check("scopes_supported lists ssf.read and ssf.manage, and neither " +
         "ssf:read nor ssf:write", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     const scopes = r.json.scopes_supported || [];
     ["ssf.read", "ssf.manage"].forEach(function (one) {
       assert.ok(scopes.indexOf(one) >= 0, one + " missing: " +
@@ -259,7 +261,7 @@ async function test() {
   });
   r = await token(MANAGE, "ssf.manage");
   check("and is issued ssf.manage in the spelling it asked for", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     assert.strictEqual(r.json.scope, "ssf.manage", r.text);
     assert.strictEqual(decode(r.json.access_token).scope, "ssf.manage");
   });
@@ -273,7 +275,7 @@ async function test() {
                  { delivery: { method: POLL },
                    events_requested: [VERIFICATION] }, auth(manageToken));
   check("ssf.manage creates a stream", function () {
-    assert.strictEqual(r.status, 201, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.text.slice(0, 400));
     assert.ok(r.json.stream_id, r.text);
   });
   const stream = r.json.stream_id;
@@ -281,21 +283,21 @@ async function test() {
                         encodeURIComponent(stream), undefined,
                  auth(manageToken));
   check("and reads it back: manage includes read", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     assert.strictEqual(r.json.stream_id, stream, r.text);
   });
   r = await call("GET", realmBase + "/ssf/status?stream_id=" +
                         encodeURIComponent(stream), undefined,
                  auth(manageToken));
   check("and reads the stream's status", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     assert.strictEqual(r.json.status, "enabled", r.text);
   });
   r = await call("POST", realmBase + "/ssf/poll",
                  { stream_id: stream, returnImmediately: true,
                    maxEvents: 10 }, auth(manageToken));
   check("and polls: 200, and sets is an object", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     assert.ok(r.json && r.json.sets && typeof r.json.sets === "object",
               r.text.slice(0, 400));
   });
@@ -303,7 +305,7 @@ async function test() {
                  { stream_id: stream, state: "caep-state" },
                  auth(manageToken));
   check("and asks for verification", function () {
-    assert.strictEqual(r.status, 204, r.text);
+    assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
   });
   const got = await drainUntil(manageToken, stream, function (list) {
     return list.some(function (one) {
@@ -325,7 +327,7 @@ async function test() {
   r = await token(MANAGE, "ssf.read");
   check("holding SSF_READ as well, the manage declaration issues ssf.read",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
     assert.strictEqual(r.json.scope, "ssf.read", r.text);
   });
 
@@ -343,13 +345,13 @@ async function test() {
                                 "ssf.read");
   r = await token(DOT, "ssf.read");
   check("and is issued ssf.read once it holds SSF_READ", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.scope, "ssf.read", r.text);
   });
   const readToken = r.json.access_token;
   r = await call("GET", realmBase + "/ssf/stream", undefined, auth(readToken));
   check("ssf.read lists the caller's streams", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
   });
   // ACKNOWLEDGING IS A WRITE (#695). The stream is section 2's, the manage
   // client's; the scope gate answers before ownership is asked, so the read
@@ -361,7 +363,7 @@ async function test() {
                  auth(readToken));
   check("a poll that acknowledges is refused to ssf.read, naming " +
         "ssf.manage (#695)", function () {
-    assert.strictEqual(r.status, 403, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text.slice(0, 400));
     assert.ok(/ssf\.manage/.test(r.text), r.text.slice(0, 400));
   });
   r = await call("POST", realmBase + "/ssf/poll",
@@ -369,12 +371,12 @@ async function test() {
                    returnImmediately: true, maxEvents: 0 },
                  auth(manageToken));
   check("and is answered for ssf.manage", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
   });
   r = await call("POST", realmBase + "/ssf/stream",
                  { delivery: { method: POLL } }, auth(readToken));
   check("and is refused a create, which names ssf.manage", function () {
-    assert.strictEqual(r.status, 403, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text.slice(0, 400));
     assert.ok(/ssf\.manage/.test(r.text), r.text.slice(0, 400));
   });
   check("and the 403's challenge names the write scopes alone, not the " +
@@ -396,7 +398,7 @@ async function test() {
   r = await token(COLON_READ, "ssf:read");
   check("the ssf:read it declares is issued as an ordinary scope",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.scope, "ssf:read", r.text);
   });
   r = await call("GET", realmBase + "/ssf/stream", undefined,
@@ -406,7 +408,7 @@ async function test() {
   // section 4), so the 401 names the audience rather than ssf.read.
   check("and the transmitter refuses it: the token is not audienced to it",
         function () {
-    assert.strictEqual(r.status, 401, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text.slice(0, 400));
     assert.ok(/aud/.test(r.text), r.text.slice(0, 400));
   });
   r = await token(COLON_WRITE, "ssf.manage");
@@ -418,7 +420,7 @@ async function test() {
   log.info("=== 5. the challenge names the profile scopes ===");
   r = await call("GET", realmBase + "/ssf/stream");
   check("an unauthenticated GET names ssf.read and ssf.manage", function () {
-    assert.strictEqual(r.status, 401, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text.slice(0, 300));
     const challenge = r.headers.get("www-authenticate") || "";
     assert.ok(/ssf\.read/.test(challenge), challenge);
     assert.ok(/ssf\.manage/.test(challenge), challenge);
@@ -432,12 +434,12 @@ async function test() {
                  auth(manageToken));
   check("with ssf.read still declared, the manage-only token keeps its " +
         "read", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
   });
   r = await call("POST", realmBase + "/ssf/status",
                  { stream_id: stream, status: "paused" }, auth(manageToken));
   check("and is refused a write, naming oauthAllowedScope", function () {
-    assert.strictEqual(r.status, 403, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text.slice(0, 400));
     assert.ok(/oauthAllowedScope/.test(r.text), r.text.slice(0, 400));
   });
   await declare(MANAGE, "ssf.read", "remove");
@@ -446,7 +448,7 @@ async function test() {
                  auth(manageToken));
   check("with nothing declared it is refused the read, naming " +
         "oauthAllowedScope", function () {
-    assert.strictEqual(r.status, 403, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text.slice(0, 400));
     assert.ok(/oauthAllowedScope/.test(r.text), r.text.slice(0, 400));
   });
 

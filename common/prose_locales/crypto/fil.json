@@ -204,8 +204,8 @@
     "text": "TLS — ang main port, LDAPS at ang listener ng debugger"
   },
   "crypto.keyEstablishment.tlsPq": {
-    "en": "b68367c2a8d321c1",
-    "text": "Nauuna sa `tls.groups` ang mga hybrid group (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024) (#212), at nakikipag-negotiate ang node sa service image — OpenSSL 3.5 — gamit ang mga ito sa anumang client na nag-aalok ng isa."
+    "en": "536f18db989b0560",
+    "text": "Nasa `tls.groups` ang mga hybrid group na {{groups}} (#212), at ang node sa image ng serbisyo — OpenSSL 3.5 — ay nakikipagkasundo sa mga ito sa anumang client na nag-aalok ng isa."
   },
   "crypto.keyEstablishment.tlsNone": {
     "en": "b032759b3e0d7e2f",
@@ -216,8 +216,20 @@
     "text": "XML Encryption — mga SAML assertion, WS-Federation, WS-Trust"
   },
   "crypto.keyEstablishment.xmlHow": {
-    "en": "c37ae0c7c030acc0",
-    "text": "RSA-OAEP key transport o ECDH-ES key agreement. Walang KEM at walang post-quantum key transport na dine-define ang XML Encryption 1.1, at walang W3C o IETF document na nagdagdag nito — ang sagot ng CMS, ang KEMRecipientInfo ng RFC 9629, ay walang katapat sa XML. Ito ay puwang sa specification stack, hindi isang setting na naiwang naka-off."
+    "en": "6aee13ed12fbe927",
+    "text": "RSA-OAEP key transport o ECDH-ES key agreement, at ML-KEM key encapsulation na may content key na hinango sa HKDF para sa tatanggap na ang certificate ay may hawak na ML-KEM key (#2601) — ang encryption certificate ng isang SAML service provider, isang tatanggap ng WS-Trust response, ang WS-Trust decryption key ng isang application. Walang KEM na tinutukoy ang XML Encryption 1.1: ang mga ML-KEM method ay mula sa draft-eastlake-rfc9231bis-xmlsec-uris, isang INDIBIDWAL na draft."
+  },
+  "crypto.keyEstablishment.xmlCompositeSurface": {
+    "en": "fccfa81c4c4dae7a",
+    "text": "XML Encryption na may composite na ML-KEM — WS-Trust, SAML 2.0, SAML 1.1, WS-Federation"
+  },
+  "crypto.keyEstablishment.xmlCompositeOn": {
+    "en": "e0bab17015e38f3e",
+    "text": "Naka-enable sa {{surfaces}}: {{kems}} (`<surface>.xmlComposites`), para sa tatanggap na ang certificate ay may hawak ng composite key na iyon, sa ilalim ng sariling pansamantalang identifier ng serbisyong ito."
+  },
+  "crypto.keyEstablishment.xmlCompositeOff": {
+    "en": "5fe1912adc06f25d",
+    "text": "Naka-off: walang XML surface na naglilista ng composite na ML-KEM sa `<surface>.xmlComposites`. Sariling pansamantalang identifier ng serbisyong ito ang mga ito, kaya bawat surface ay pumipili nang sarili."
   },
   "crypto.keyEstablishment.draftMlKem": {
     "en": "f6d7c744b504a044",
@@ -232,12 +244,12 @@
     "text": "draft-reddy-cose-jose-pqc-hybrid-hpke-11 (HPKE-8 hanggang HPKE-16), isang INDIBIDWAL na draft na nag-expire noong 2026-08-20 at ang tanging dokumentong nagpapangalan ng hybrid na JWE alg"
   },
   "crypto.keyEstablishment.what": {
-    "en": "b84af2bfe888da27",
-    "text": "ITO ANG KALAHATING PINAKAMAAGANG MAHALAGA: sinusuri ang isang signature kapag ipinakita ito, kaya ang signature algorithm na babagsak sa 2035 ay problema sa 2035, samantalang ang ciphertext na nakuha ngayon ay puwedeng itago at buksan pagdating ng makina. Ang JWE dito ay may post-quantum at PQ/T hybrid na key establishment — ML-KEM, at HPKE sa ibabaw ng ML-KEM o ng isang hybrid (ang X-Wing ay HPKE-10) — at inuuna ng TLS ang mga hybrid group. Nakalista sa ibaba kasama ang dahilan ang nananatiling classical, at bawat isa sa mga JWE algorithm na ito ay mula sa isang Internet-Draft."
+    "en": "ad437393cc34dc8d",
+    "text": "ITO ANG KALAHATING PINAKAMAAGANG MAHALAGA: sinusuri ang pirma kapag ipinakita ito, kaya ang signature algorithm na babagsak sa 2035 ay problema sa 2035, samantalang ang ciphertext na nakuha ngayon ay maitatago at mabubuksan pagdating ng makina. Dito, may post-quantum at PQ/T hybrid na key establishment ang JWE — ML-KEM, at HPKE sa ibabaw ng ML-KEM o ng isang hybrid (ang X-Wing ay HPKE-10) —, may ML-KEM ang XML Encryption para sa tatanggap na may hawak ng ganoong key, at may mga ML-KEM hybrid group ang TLS. Sinasabi ng bawat hilera sa ibaba kung umiiral ito sa realm na ito, at bawat isa sa mga JWE at XML algorithm na ito ay mula sa isang Internet-Draft."
   },
   "crypto.keyEstablishment.whatWouldClose": {
-    "en": "ea8450559eeb91ec",
-    "text": "Kailangan ng XML Encryption ng specification bago ito magkaroon ng implementation. Magiging standard ang mga JWE algorithm kapag naging standard ang mga draft nito; hanggang doon, ang administrator ang nagpapasya kung maglalathala ang isang realm ng key para sa mga ito, at ang client ang nagpapasya sa pamamagitan ng pag-register ng isa."
+    "en": "2e910ae86a243be3",
+    "text": "Magiging pamantayan ang mga algorithm ng XML Encryption at JWE kapag naging pamantayan ang kanilang mga draft; hanggang doon, sumasali ang isang partido sa pamamagitan ng paghawak ng ML-KEM certificate (XML), at pinapayagan ng isang administrator ang isang realm na mag-publish ng JWE key at sumasali ang isang client sa pamamagitan ng pagrehistro ng isa."
   },
   "crypto.standards.jws.coverage": {
     "en": "a0c6c0c5333f0961",
@@ -272,8 +284,8 @@
     "text": "Ang claim set sa loob ng JWS. Inilalapat ang `oauth2.clockSkewS` saanman binabasa pabalik ng serbisyong ito ang isang token na pinirmahan nito, sa IISANG lugar mula 2026-08-27 — apat sa sampung call site na dating gumagawa nito ang tahimik na tumigil."
   },
   "crypto.standards.thumbprint.coverage": {
-    "en": "43bf5a528e56416c",
-    "text": "full para sa RSA, EC, OKP at oct, na siyang bawat key type na dine-define-an ng RFC ng mga member. WALANG THUMBPRINT PARA SA `AKP`, ang post-quantum key type, at iyon ang dahilan kung bakit hindi kasama sa DPoP ang mga PQ algorithm."
+    "en": "2aeec8b127bca5d7",
+    "text": "full para sa RSA, EC, OKP at oct, na siyang bawat key type na dine-define-an ng RFC ng mga member, at para sa `AKP`, ang post-quantum key type, na ang mga member ay dine-define ng RFC 9964 (`alg`, `kty`, `pub`). Sa pamamagitan nito ibinibigkis ng DPoP ang bawat post-quantum algorithm."
   },
   "crypto.standards.thumbprint.what": {
     "en": "3738772040c6c429",
@@ -356,8 +368,8 @@
     "text": "partial: isang Root para sa serbisyo, isang Intermediate bawat trust realm (at isa para sa process) at isang Issuing CA bawat use case, kaya apat na certificate ang haba ng isang leaf path at lima ang sa isang SVID sa ilalim ng isang SPIFFE downstream CA. Inilalathala bawat CA ang mga RFC 5280 CRL at RFC 6960 OCSP, at sinusuri laban sa mga ito ang isang ipinakitang certificate sa ilalim ng pki.revocationCheck. Itinatago lang sa PRODUCT mode, kung saan persisted ang keystore; sa DEVELOPMENT mode, binubuo muli ang hierarchy sa bawat start. Kung walang hierarchy (naka-off ang pki.autoBuild), pinapanatili ng isang key ang self-signed na certificate na kasama nitong ginawa, at bumabalik sa self-signed ang SPIFFE authority ng isang realm."
   },
   "crypto.standards.x509.what": {
-    "en": "0bd1dc7400215c5a",
-    "text": "Ang CA key ay sa hierarchy, pinipili sa /admin/pki (`pki.keyAlgorithm`, RSA 2048 bilang default; mas gusto ng SPIFFE Issuing CA ang EC P-256); RSA 2048 ang signing key, at ang TLS certificate ay anumang hingin ng `tls.certificateAlgorithms`. Ang `spiffe.x509KeyType` ang nagpapasya ng key sa bawat SVID. ANG SUBJECTALTNAME ANG TANGING LUGAR NG MGA PANGALAN sa TLS certificate — sinabi na ng RFC 6125 mula 2011 na binabalewala ang CN."
+    "en": "387a05799e086b17",
+    "text": "Ang CA key ay sa hierarchy, pinipili sa /admin/pki (`pki.keyAlgorithm`, EC P-384 bilang default; mas gusto ng SPIFFE Issuing CA ang EC P-256); 2048 bits ang mga RSA signing key sa development mode at 3072 sa product, at ang TLS certificate ay anumang hingin ng `tls.certificateAlgorithms`. Ang `spiffe.x509KeyType` ang nagpapasya ng key sa bawat SVID. ANG SUBJECTALTNAME ANG TANGING LUGAR NG MGA PANGALAN sa TLS certificate — sinabi na ng RFC 6125 mula 2011 na binabalewala ang CN."
   },
   "crypto.standards.tls.coverage": {
     "en": "33822c9691deb784",
@@ -448,12 +460,20 @@
     "text": "Isang public-key token na kayang i-attenuate ng holder nang OFFLINE, gaya ng macaroon, pero mave-verify ng sinumang may hawak ng root public key. Ang authorization logic nito ay Datalog na dala sa loob ng token, kaya LAGING tumatakbo ang verifier nang may limit sa oras at iteration."
   },
   "crypto.standards.cms.coverage": {
-    "en": "abe1a25e47d96baf",
-    "text": "partial: SignedData na may isang signer at signed attributes, vine-verify sa mga attribute byte gaya ng natanggap at isinusulat nang DER-sorted; EnvelopedData na may KeyTransRecipientInfo (RSA PKCS#1 v1.5 at OAEP) at AES-CBC na nilalaman; degenerate na certs-only SignedData na may mga certificate at CRL. Walang KeyAgreeRecipientInfo, walang authenticated o compressed data, walang countersignature."
+    "en": "f750e6cf7ac566b2",
+    "text": "partial: SignedData na may isang signer at signed attributes, vine-verify sa attribute bytes gaya ng pagkatanggap at isinusulat nang DER-sorted; EnvelopedData na may KeyTransRecipientInfo (RSA PKCS#1 v1.5 at OAEP) at AES-CBC na nilalaman; degenerate certs-only SignedData na may mga certificate at CRL; para sa S/MIME mail (#1955) isang EnvelopedData na isinulat gamit ang OAEP SHA-256 KeyTransRecipientInfo, ECDH KeyAgreeRecipientInfo, o, para sa sertipiko ng ML-KEM, isang KEMRecipientInfo. Walang authenticated o compressed data, walang countersignature."
   },
   "crypto.standards.cms.what": {
-    "en": "0f35f026a507dc11",
-    "text": "Ang sobreng binabasa at isinusulat ng SCEP (scep/scep_cms.ts): isang request na pinirmahan ng requester at naka-encrypt para sa RA, at isang CertRep na pinirmahan ng RA na ang certificate ay naka-encrypt para sa requester."
+    "en": "05b9f7ff9bec76df",
+    "text": "Ang envelope na binabasa at isinusulat ng SCEP (scep/scep_cms.ts): isang request na pinirmahan ng requester at naka-encrypt sa RA, at isang CertRep na pinirmahan ng RA na ang certificate ay naka-encrypt sa requester. Mula #1955, pati ang S/MIME EnvelopedData kung saan naka-encrypt ang mail, na nagdaragdag ng KeyAgreeRecipientInfo para sa EC recipient (dhSinglePass-stdDH-sha256kdf, AES-256 key wrap) at OAEP SHA-256 KeyTransRecipientInfo para sa RSA recipient, at KEMRecipientInfo para sa sertipiko ng ML-KEM. Ang runtime na hindi makapag-encapsulate ay hindi bumabalik sa RSA o ECDH."
+  },
+  "crypto.standards.openpgp.coverage": {
+    "en": "d27e08a2f317c75c",
+    "text": "partial: pagbasa ng v4 at v6 na transferable public key, pag-verify ng cleartext signature, at pag-encrypt ng PGP/MIME na mensahe, sa pamamagitan ng openpgp.js; ang composite key ng RFC 9980 ay binabasa rito at parehong hati ay sinusuri. Ang advanced at direct lookup at ang policy file ng Web Key Directory. Walang pagpirma, walang decryption, walang pagsusumite sa Web Key Service, walang keyserver, at walang SLH-DSA."
+  },
+  "crypto.standards.openpgp.what": {
+    "en": "039de4dd3b49b9ab",
+    "text": "Ang sariling public key ng isang tao, nakarehistro batay sa proof of possession at nakalathala sa Web Key Directory kung pipiliin niya; ang key kung saan naka-encrypt ang kanyang mail."
   },
   "crypto.families.pki.signs": {
     "en": "fdcf723f4622f28f",
@@ -476,8 +496,8 @@
     "text": "SHA-256 bilang default para sa certificate signature, at SHA-384 o SHA-512 kung saan binuo ang hierarchy gamit ang mga iyon. SHA-256 ulit para sa mga certificate thumbprint at para sa RFC 7638 JWK thumbprint na pinaghahanguan ng in-issue na `kid` — hinahango ang kid mula sa key material saanman sa serbisyong ito, kaya hindi makapaglalathala ang dalawang instance ng iisang pangalan para sa dalawang key. **INAALOK ANG SHA-1 AT MINAMARKAHANG WEAK**: ang \"tinatanggihan ba ng stack ko ang SHA-1 certificate?\" ay tanong na dapat kayang itanong ng isang debugger, at walang naka-default dito."
   },
   "crypto.families.pki.keys": {
-    "en": "8e818de04abfd952",
-    "text": "IISANG ROOT KEY PAIR PARA SA SERBISYO, isang Intermediate para sa bawat trust realm at isa para sa process, isang Issuing CA sa ilalim ng bawat isa para sa bawat use case, at isa pa para sa bawat key pair na ini-issue. Hindi kailanman lumalabas sa process na ito ang mga private key ng CA. Ang sa isang application ay LUMALABAS: iniaabot ito nang isang beses, sa pag-issue, at isinusulat sa directory entry ng application na iyon sa ilalim ng `oauthAssertionPrivateKey` — **NAKA-SEAL gamit ang AES-256-GCM sa ilalim ng parehong key-encryption key ng hierarchy sa itaas nito saanman nabubuhay ang key na iyon nang lampas sa process**, kaya ciphertext ang laman ng isang directory dump, ldif file, database row o backup. Binubuksan ito ng console at ng management API para sa caller na may hawak na credential, dahil ang ini-issue na key pair na hindi makuha ng operator ay key pair na walang makakagamit. Sa DEVELOPMENT mode, isinusulat ito nang plaintext, dahil ephemeral doon ang key-encryption key at hindi ito makakaligtas sa restart na nalalampasan ng entry. WALANG pangalawang kopya ang serbisyong ito sa alinmang kaso. AT MULA 2026-09-11, PUWEDE RING MAY HAWAK NITO ANG ISANG TAO, sa ilalim ng `stsAssertionPrivateKey` sa sarili niyang `ou=users` entry, naka-seal sa ilalim ng parehong key at sa parehong mekanismo. Ang pagkakaiba ay ang daan PALABAS: ang sa application ay binubuksan ng `applications.js` para sa reader na may credential, at ang sa tao ay iniaabot nang isang beses sa pag-issue at hindi na muli, dahil walang anuman dito na gumuguhit ng entry ng tao sa pamamagitan ng module na magbubukas nito."
+    "en": "9d0ff0943e01e545",
+    "text": "IISANG ROOT KEY PAIR PARA SA SERBISYO, isang Intermediate para sa bawat trust realm at isa para sa process, isang Issuing CA sa ilalim ng bawat isa para sa bawat use case, at isa pa para sa bawat key pair na ini-issue. Hindi kailanman lumalabas sa process na ito ang mga private key ng CA. Ang sa isang application ay LUMALABAS: iniaabot ito nang isang beses, sa pag-issue, at isinusulat sa directory entry ng application na iyon sa ilalim ng `oauthAssertionPrivateKey` — **NAKA-SEAL gamit ang AES-256-GCM sa ilalim ng parehong key-encryption key ng hierarchy sa itaas nito saanman nabubuhay ang key na iyon nang lampas sa process**, kaya ciphertext ang laman ng isang directory dump, ldif file, database row o backup. Binubuksan ito ng console at ng management API para sa caller na may hawak na credential, dahil ang ini-issue na key pair na hindi makuha ng operator ay key pair na walang makakagamit. Sa DEVELOPMENT mode, isinusulat ito nang plaintext, dahil ephemeral doon ang key-encryption key at hindi ito makakaligtas sa restart na nalalampasan ng entry. WALANG pangalawang kopya ang serbisyong ito sa alinmang kaso. AT MULA 2026-09-11, PUWEDE RING MAY HAWAK NITO ANG ISANG TAO, at ang sa kanila ay ibinibigay nang isang beses sa pag-issue at HINDI INIIMBAK (#3036): ang entry nila sa `ou=users` ay may hawak lamang ng certificate at ng public key, kaya ang tao ang nag-iisang may hawak nito. Ang private half na na-seal ng mas lumang bersyon sa ilalim ng `stsAssertionPrivateKey` ay nananatili hanggang ma-revoke, mapalitan o mag-expire ang key pair nito."
   },
   "crypto.families.pki.algorithms.0.what": {
     "en": "3f46b56fa1d40dc3",
@@ -678,6 +698,78 @@
   "crypto.families.reporting.algorithms.3.how": {
     "en": "9d40176053fec31b",
     "text": "SHA-256, itinatago kasama ng artifact at sinusuri sa pagbasa"
+  },
+  "crypto.families.openpgp.signs": {
+    "en": "0f38445050f33bd1",
+    "text": "Wala. Ang pagrehistro ay pirma ng TAO, at hindi pinipirmahan ang naka-encrypt na mensahe (pinipirmahan ng DKIM ang panlabas na mensahe, gaya ng pagpirma nito sa bawat mensahe)."
+  },
+  "crypto.families.openpgp.verifies": {
+    "en": "e571039950254fa8",
+    "text": "Isang PROOF OF POSSESSION sa pagrehistro: isang cleartext signature (gpg --clearsign) sa eksaktong challenge na in-issue ng serbisyong ito sa tao, gawa ng key na kayang pumirma sa loob ng key na nirerehistro, ginawa pagkatapos ma-issue ang challenge (openpgp.signatureSkewS) at valid noon; ang key mismo ay hindi revoked at hindi expired, na may valid na user id na naglalaman ng address ng entry. Mga key na RFC 9580 v6 at RFC 4880 v4, binabasa ng openpgp.js. Ang S/MIME certificate ay sinusuri para sa validity, key at usage, pero hindi chinechain: pumipili lang ito kung kanino naka-encrypt ang isang mensahe. Ang mga composite key ng RFC 9980 ay binabasa ng sariling reader ng serbisyong ito, na nagve-verify ng parehong hati; hindi sila binibigyang-kahulugan ng openpgp.js."
+  },
+  "crypto.families.openpgp.encrypts": {
+    "en": "92940be7441a9817",
+    "text": "MAIL, kung saan pinili ito ng tao o hinihingi ito ng realm (mail.encryptionRequired): PGP/MIME (RFC 3156) sa encryption key ng key, ayon sa pinipili ng openpgp.js (SEIPD na may AES para sa v4 key, AEAD para sa v6); S/MIME (RFC 8551) bilang CMS EnvelopedData, AES-256-CBC na content encryption, ang content key sa ilalim ng RSAES-OAEP na may SHA-256 o ECDH (dhSinglePass-stdDH-sha256kdf, AES-256 key wrap). Ang sertipiko ng ML-KEM (RFC 9935) ay isang KEMRecipientInfo (RFC 9629): nananatiling AES-256-CBC ang content cipher, at ang runtime na hindi makapag-encapsulate ay hindi bumabalik sa RSA o ECDH."
+  },
+  "crypto.families.openpgp.decrypts": {
+    "en": "9cc3e24fe9d0a9d8",
+    "text": "Wala."
+  },
+  "crypto.families.openpgp.hashes": {
+    "en": "c51e067261932787",
+    "text": "SHA-1 ng local part na naka-lowercase, sa z-base-32, gaya ng pagpapangalan ng Web Key Directory sa isang address (isang pangalang itinakda ng draft, hindi kailanman pinagkakatiwalaan para sa integrity). Ang fingerprint ng key ay ang ayon sa RFC 9580 (SHA-256 para sa v6, SHA-1 para sa v4)."
+  },
+  "crypto.families.openpgp.keys": {
+    "en": "201cc09e750d0c79",
+    "text": "Walang sarili. Ang public key ng tao ay nasa kanyang entry (stsOpenPgpKey), hindi kailanman secret key, na tinatanggihan ng pagrehistro; ang key sa YubiKey OpenPGP card ay hindi naiiba sa key na nasa file, kaya walang itinatalang hardware-bound."
+  },
+  "crypto.families.openpgp.algorithms.0.what": {
+    "en": "b7a04c64879be952",
+    "text": "Nakarehistrong key, pagpirma"
+  },
+  "crypto.families.openpgp.algorithms.0.how": {
+    "en": "f27dbb16784e93f8",
+    "text": "ML-DSA-65+Ed25519, ML-DSA-87+Ed448 (RFC 9980), pagkatapos ay Ed25519, Ed448, ECDSA P-256/P-384/P-521, RSA na hindi bababa sa openpgp.minRsaBits (3072 man lang)"
+  },
+  "crypto.families.openpgp.algorithms.1.what": {
+    "en": "9f7b65405a49bedd",
+    "text": "Nakarehistrong key, encryption"
+  },
+  "crypto.families.openpgp.algorithms.1.how": {
+    "en": "660feb6cfc44d305",
+    "text": "ML-KEM-768+X25519, ML-KEM-1024+X448 (RFC 9980), pagkatapos ay X25519, X448, ECDH Curve25519 at P-256/P-384/P-521, RSA na hindi bababa sa openpgp.minRsaBits"
+  },
+  "crypto.families.openpgp.algorithms.2.what": {
+    "en": "66b873543aebf01b",
+    "text": "Tinatanggihan"
+  },
+  "crypto.families.openpgp.algorithms.2.how": {
+    "en": "4c8437ead9bd7364",
+    "text": "DSA, ElGamal, mga kurba ng Brainpool, SLH-DSA"
+  },
+  "crypto.families.openpgp.algorithms.3.what": {
+    "en": "429d783fabc235c9",
+    "text": "Nilalaman ng S/MIME"
+  },
+  "crypto.families.openpgp.algorithms.3.how": {
+    "en": "8c2686ee3dd3948f",
+    "text": "AES-256-CBC (CMS EnvelopedData)"
+  },
+  "crypto.families.openpgp.algorithms.4.what": {
+    "en": "cc09e2a5306928f5",
+    "text": "Key transport ng S/MIME"
+  },
+  "crypto.families.openpgp.algorithms.4.how": {
+    "en": "bccae46bcdf822fb",
+    "text": "RSAES-OAEP SHA-256; ECDH stdDH SHA-256 KDF, AES-256 wrap; ML-KEM (RFC 9935) bilang KEMRecipientInfo, HKDF-SHA-256 at AES-Wrap"
+  },
+  "crypto.families.openpgp.algorithms.5.what": {
+    "en": "727e1a6e39e36a93",
+    "text": "Pangalan sa Web Key Directory"
+  },
+  "crypto.families.openpgp.algorithms.5.how": {
+    "en": "a2b773a0ce72bc44",
+    "text": "SHA-1, z-base-32"
   },
   "crypto.families.gnap.signs": {
     "en": "ad4b982edb070f2c",
@@ -976,8 +1068,8 @@
     "text": "Anumang pinangangalanan ng `DigestMethod` ng partner, mula sa vendored na table sa ibaba."
   },
   "crypto.families.federation.keys": {
-    "en": "8f9899d181079f3d",
-    "text": "Isang encryption key pair bawat SAML 2.0, WS-Federation o OpenID Connect relationship, ginagawa kapag ginawa ang relationship: RSA 3072 o EC P-256 sa ilalim ng Intermediate ng realm, o para sa OpenID Connect, X-Wing o ML-KEM-768, na walang dalang certificate. Naka-seal ang private half nito sa ilalim ng key-encryption key saanman pine-persist ang mga key; pinapanatili ng rotation ang key na pinalitan nito sa loob ng `federation.encryptionKeyGraceS`, at ang kasalukuyang key lang ang inilalathala. Ang pinipirmahan nito, pinipirmahan nito gamit ang signing key ng realm."
+    "en": "0bc95804de1d04eb",
+    "text": "Isang encryption key pair bawat SAML 2.0, WS-Federation o OpenID Connect relationship, ginagawa kapag ginawa ang relationship: RSA 3072 o EC P-256/P-384 sa ilalim ng Intermediate ng realm, o para sa OpenID Connect, X-Wing o ML-KEM-768, na walang dalang certificate. Naka-seal ang private half nito sa ilalim ng key-encryption key saanman pine-persist ang mga key; pinapanatili ng rotation ang key na pinalitan nito sa loob ng `federation.encryptionKeyGraceS`, at ang kasalukuyang key lang ang inilalathala. Ang pinipirmahan nito, pinipirmahan nito gamit ang signing key ng realm."
   },
   "crypto.families.federation.whatItDoesNot": {
     "en": "76366a6354696014",
@@ -1112,12 +1204,16 @@
     "text": "Ang SAML assertion sa RequestSecurityTokenResponse, 1.1 o 2.0, sa pamamagitan ng shared signer."
   },
   "crypto.families.ws-trust.verifies": {
-    "en": "e1450965d276d357",
-    "text": "BINABASA nito ang `<wsse:Security>` credential ng isang requester at ang `<ds:X509Certificate>` sa isang pinirmahang request — ang huli para malaman kung kanino mag-E-ENCRYPT. Sa product mode, vine-verify ang password ng isang UsernameToken laban sa `userPassword` ng tao, o sa mga client secret ng isang application; pinaniniwalaan ito ng development, maliban sa nakareserbang `invalid`."
+    "en": "b006491105a22a5c",
+    "text": "BINABASA nito ang `<wsse:Security>` credential ng isang requester. Ginagamit ng response encryption ang certificate ng application, ang elemento ng certificate na pinipili ng expression ng recipient nito, o ang elemento ng certificate ng signer — hindi ang `<ds:X509Certificate>` sa loob ng isang assertion. Sa product mode, vine-verify ang password ng isang UsernameToken laban sa `userPassword` ng tao, o sa mga client secret ng isang application; pinaniniwalaan ito ng development, maliban sa nakareserbang `invalid`."
   },
   "crypto.families.ws-trust.encrypts": {
-    "en": "fa359afa3450379c",
-    "text": "Kapag may `?encrypt=1`, ang in-issue na 2.0 assertion, para sa certificate na nakita sa request signature. Parehong dalawang table ng SAML 2.0, dahil iisang code ito — nire-re-export ito ng `saml/saml2.ts`."
+    "en": "9b946662ee148582",
+    "text": "Mga pinangalanang elemento ng isang response, bilang xenc:EncryptedData, para sa certificate ng application o sa elemento ng certificate ng signer. Ang cipher ay sa pamilyang ito, sa pamamagitan ng crypto.js; nananatili ang EncryptedAssertion ng SAML sa `saml/saml2.ts`."
+  },
+  "crypto.families.ws-trust.decrypts": {
+    "en": "05cf7d053caa91ee",
+    "text": "Anumang naka-encrypt na elemento ng isang request, para sa XML Encryption key ng realm na ito: isang EncryptedData na may uring Element o Content, o isang EncryptedHeader, sa pamamagitan ng crypto.js."
   },
   "crypto.families.ws-trust.hashes": {
     "en": "4c6a8bf52c842baa",
@@ -1252,8 +1348,8 @@
     "text": "HOBA"
   },
   "crypto.families.shared-signals.signs": {
-    "en": "ad10748a9c91a0d6",
-    "text": "BAWAT SECURITY EVENT TOKEN, at ito ang dokumento sa serbisyong ito na pinakasulit pag-isipan pagdating sa algorithm. Itinatala ng isang SET na may NANGYARI at ipinagbabawal ng RFC 8417 section 4.1.4 na mag-expire ito, kaya binabasa ito nang matagal pagkatapos itong isulat — na siyang kaso na talagang tinutukoy ng argumentong harvest-now-decrypt-later. Dumadaan ang signature sa PAREHONG signer na dinadaanan ng bawat iba pang JWT dito, kaya naaabot ng `ssf.signingAlgorithm` ang buong table: RS256 bilang default, ang mga PS at ES family, EdDSA, at ang mga post-quantum — ML-DSA sa tatlong laki, SLH-DSA sa dalawa, at ang anim na composite na ML-DSA + traditional na algorithm. Ang isang SLH-DSA signature ay inaabot nang hanggang isang segundo at tumatakbo sa thread pool ng libuv, kaya patuloy na sumasagot ang serbisyong ito at naghihintay ang receiver."
+    "en": "8a2879343ab681f9",
+    "text": "BAWAT SECURITY EVENT TOKEN, at ito ang dokumento sa serbisyong ito na pinakasulit pag-isipan pagdating sa algorithm. Itinatala ng isang SET na may NANGYARI at ipinagbabawal ng RFC 8417 section 4.1.4 na mag-expire ito, kaya binabasa ito nang matagal pagkatapos itong isulat — na siyang kaso na talagang tinutukoy ng argumentong harvest-now-decrypt-later. Dumadaan ang signature sa PAREHONG signer na dinadaanan ng bawat iba pang JWT dito, kaya naaabot ng `ssf.signingAlgorithm` ang buong table: RS256 bilang default, ang mga PS at ES family, EdDSA, at ang mga post-quantum — ML-DSA sa tatlong laki, SLH-DSA sa dalawa, at ang pitong composite na ML-DSA + traditional na algorithm. Ang isang SLH-DSA signature ay inaabot nang hanggang isang segundo at tumatakbo sa thread pool ng libuv, kaya patuloy na sumasagot ang serbisyong ito at naghihintay ang receiver."
   },
   "crypto.families.shared-signals.verifies": {
     "en": "eb64e2686979148b",
@@ -1384,24 +1480,24 @@
     "text": "Walang lumalabas sa serbisyong ito. Ang isang HOTP value AY isang pinutol na HMAC — RFC 4226 section 5.3 — kaya kumukuwenta ang family na ito ng keyed MAC at saka ikinukumpara ito, kaya nasa common/crypto.js ang primitive katabi ng bawat iba pang signature dito sa halip na sa module na nagpapasya ng policy."
   },
   "crypto.families.one-time-passwords-totp.verifies": {
-    "en": "071552dc11014cdd",
-    "text": "Isang ipinakitang code, sa pamamagitan ng pagkuwenta ng HMAC para sa bawat time step sa skew window at paghahambing nang constant-time. Kinukuwenta ang BAWAT step kahit may tugma na, nang sadya: ang maagang pagbalik ay magpapaasa sa oras na ginugol sa KUNG ALING step ang tumugma, na mas mahusay na oracle kaysa sa paghahambing ng digit na pinag-aabalahang gawing constant-time."
+    "en": "302891e951b96222",
+    "text": "Isang ipinakitang code, sa pamamagitan ng pagkalkula ng HMAC para sa bawat time step sa skew window at paghahambing sa constant time. Kinakalkula ang BAWAT step kahit may tumugma na, sadya: ang maagang pagbalik ay gagawing nakadepende ang tagal sa KUNG ALING step ang tumugma, na mas mahusay na oracle kaysa sa paghahambing ng digit na sinadyang gawing constant-time. Isang HOTP code (RFC 4226, #1955) sa parehong paraan sa look-ahead window mula sa counter nito, na pagkatapos ay isinusulong sa pamamagitan ng compare-and-set sa store. Ang ValueMAC ng isang PSKC seed file (RFC 6030 section 6.1.1: HMAC-SHA1 o isang SHA-2 MAC sa ciphertext) bago i-decrypt ang secret nito."
   },
   "crypto.families.one-time-passwords-totp.encrypts": {
     "en": "c18d0d11279cb6c0",
     "text": "Ang shared secret at rest, sa PRODUCT mode — AES-256-GCM sa ilalim ng parehong key-encryption key na nagpoprotekta sa mga signing key, sa pamamagitan ng common/keystore.js. Sa DEVELOPMENT mode, naka-store ito bilang base32, dahil ginagawa bawat run ang key-encryption key doon at ang pag-seal ay mangangahulugan ng authenticator na tahimik na titigil gumana sa susunod na restart."
   },
   "crypto.families.one-time-passwords-totp.decrypts": {
-    "en": "d2cefc498eff5443",
-    "text": "Ang parehong secret, para mag-verify ng code. **ITO ANG NAG-IISANG CREDENTIAL SA SERBISYONG ITO NA MABABASA PABALIK** — ang password ay isang scrypt hash at maihahambing lang, at ang pag-verify ng one-time code ay nangangahulugang KUWENTAHIN ito. Hindi iyon kahinaan ng RFC 6238; iyon ang ibig sabihin ng \"shared secret\", at eksakto iyon ang dahilan kung bakit SECOND factor ang mekanismong ito rito at hindi kailanman magagawang first factor."
+    "en": "f197370676038df3",
+    "text": "Ang PSKC seed file ng isang vendor (RFC 6030): AES-CBC o AES Key Wrap sa ilalim ng pre-shared key na ibinigay kasama ng upload, o sa ilalim ng key na hinango ng PBKDF2 mula sa password nito, at walang alinman ang itinatabi. Ang parehong secret, para i-verify ang isang code. **ITO ANG NAG-IISANG CREDENTIAL SA SERBISYONG ITO NA MABABASA PABALIK** — ang password ay isang scrypt hash at maihahambing lamang, at ang pag-verify ng one-time code ay nangangahulugang KALKULAHIN ito. Hindi iyon kahinaan ng RFC 6238; iyon ang ibig sabihin ng \"shared secret\", at iyon mismo ang dahilan kung bakit IKALAWANG factor ang mekanismong ito rito at hindi kailanman magagawang una."
   },
   "crypto.families.one-time-passwords-totp.hashes": {
     "en": "decb0b31d14255e5",
     "text": "SHA-1, SHA-256 o SHA-512, sa loob ng HMAC at wala nang iba."
   },
   "crypto.families.one-time-passwords-totp.whatItDoesNot": {
-    "en": "512b47bf629fcfe5",
-    "text": "Hindi nito kailanman sinasabi kaninuman kung ano ang kasalukuyang code, at hindi kailanman nag-e-enrol ng sinuman sa sign-in screen — ang enrolment ay nangangahulugang ipakita ang isang secret, kaya nangyayari ito kung saan naka-authenticate na ang tao o may hawak siyang activation link. Walang counter-based na HOTP bilang authentication mechanism, at walang resynchronisation protocol: ang skew window lang ang inaalok para sa orasang lumilihis."
+    "en": "313115cd82b83d1b",
+    "text": "Hindi nito kailanman sinasabi sa sinuman kung ano ang kasalukuyang code, at hindi ito kailanman nag-e-enroll ng sinuman sa sign-in screen — ang pag-enroll ay nangangahulugang pagpapakita ng secret, kaya nangyayari ito kung saan authenticated na ang tao o may hawak na activation link. Ang lumilihis na TOTP clock ay binibigyan ng skew window at wala nang iba. Ang counter-based (HOTP) na token ay nire-resynchronize mula sa dalawang magkasunod na code, hindi kailanman mula sa isa. Hindi nito kailanman itinatabi ang key o password ng seed file, at hindi kailanman nagbubukas ng file na naka-encrypt sa isang sertipiko. Walang post-quantum na MAC ang HOTP (RFC 4226) at ang PSKC seed (RFC 6030): ang MAC ay HMAC-SHA-1, SHA-256 o SHA-512."
   },
   "crypto.families.one-time-passwords-totp.algorithms.0.what": {
     "en": "0c410835b8ade404",
@@ -1418,6 +1514,50 @@
   "crypto.families.one-time-passwords-totp.algorithms.3.what": {
     "en": "e08e19def21e22b2",
     "text": "Mga live setting"
+  },
+  "crypto.families.yubico-otp.signs": {
+    "en": "c340996ced9d9758",
+    "text": "Walang lumalabas sa serbisyong ito, maliban sa HMAC-SHA1 na sinusuri ng isang YK-VAL client sa /wsapi/2.0/verify. Ang OTP mismo ay AES-128-ECB ng isang 16-byte block, ikinukumpara pagkatapos itong i-decrypt, kaya nasa common/crypto.js ang primitive."
+  },
+  "crypto.families.yubico-otp.verifies": {
+    "en": "f7cf070e5067a77f",
+    "text": "Isang iniharap na OTP: pinipili ng public identity ang credential, dina-decrypt ang block sa ilalim ng AES-128 key nito, ang CRC-16 residual ay 0xf0b8, at tumutugma ang private identity. Ang use counter at ang session-use counter, bilang isang value, ay dapat na mahigpit na mas mataas kaysa sa huling tinanggap. Hindi sinusuri ang timestamp. Ang HMAC-SHA1 ng isang YK-VAL request, sa bawat mode, kapag naka-on ang yubiotp.ykval."
+  },
+  "crypto.families.yubico-otp.encrypts": {
+    "en": "3802bf3b62081ea2",
+    "text": "Ang AES key at ang private identity sa pagpapahinga, bilang isang sealed JSON value, sa ilalim ng key-encryption key, sa product mode. Sa development mode ang key-encryption key ay ginagawa bawat pagtakbo, kaya naka-store ang value nang malinaw at sinasabi iyon."
+  },
+  "crypto.families.yubico-otp.decrypts": {
+    "en": "560652ba098dd545",
+    "text": "Ang sealed value na iyon, para suriin ang isang OTP. Hawak ng server ang AES key, kaya ang pag-sign in ay amr otp at hindi kailanman hwk."
+  },
+  "crypto.families.yubico-otp.hashes": {
+    "en": "761a28a6805e3023",
+    "text": "Wala. Ang CRC ay CRC-16, polynomial 0x8408. Ang lagda ng YK-VAL ay HMAC-SHA1."
+  },
+  "crypto.families.yubico-otp.whatItDoesNot": {
+    "en": "f93ab78e99cd9d8d",
+    "text": "Hindi ito kailanman tumatawag sa YubiCloud. Hindi nito kailanman sinusuri ang timestamp. Hindi ito kailanman nag-e-enrol ng slot habang naka-off ang yubiotp.offered, at hindi nito kailanman sinasagot ang YK-VAL habang naka-off ang yubiotp.ykval. Hindi nito kailanman nilo-log ang programming line o ang HMAC key ng isang client. Wala itong post-quantum na parameter: ang OTP ay AES-128-ECB ng isang 16-byte na bloke."
+  },
+  "crypto.families.yubico-otp.algorithms.0.what": {
+    "en": "6c0e6acd35694622",
+    "text": "OTP"
+  },
+  "crypto.families.yubico-otp.algorithms.1.what": {
+    "en": "ac57b0e667bf3ec1",
+    "text": "Alpabeto"
+  },
+  "crypto.families.yubico-otp.algorithms.2.what": {
+    "en": "ee4fcdc3401859da",
+    "text": "CRC"
+  },
+  "crypto.families.yubico-otp.algorithms.3.what": {
+    "en": "c8dae6371b33b8d6",
+    "text": "Pag-uulit"
+  },
+  "crypto.families.yubico-otp.algorithms.4.what": {
+    "en": "7ff6cc8a39bc9224",
+    "text": "YubiCloud"
   },
   "crypto.families.recovery-codes.signs": {
     "en": "e07d5c09c87dcaf1",
@@ -1592,12 +1732,12 @@
     "text": "Bawat certificate na ibinibigay nito, gamit ang EST Issuing CA key ng realm na ito, sa pamamagitan ng issueEnrolled() ng common/pki.js — ang parehong encoder na pinagmumulan ng bawat ibang certificate dito. DEGENERATE ang mga certs-only CMS message na ibinabalik nito: SignedData na may mga certificate at walang signer, kaya wala silang sariling signature at pinagkakatiwalaan dahil sa mga certificate sa loob nila."
   },
   "crypto.families.est.verifies": {
-    "en": "d40d37c4bd83de49",
-    "text": "Ang PKCS#10 proof of possession — ang signature ng request gamit ang sarili nitong public key, classical at post-quantum, sa common/cert_enrollment.ts — at, para sa certificate authentication, ang path ng client certificate patungo sa Intermediate ng realm na ito at sa service Root, na kinokonsulta ang revocation. Hindi vine-verify ang /serverkeygen template: pinapalitan ang key nito."
+    "en": "6b27c8877d509c46",
+    "text": "Ang PKCS#10 proof of possession — ang pirma ng kahilingan gamit ang sarili nitong public key, classical at post-quantum, sa common/cert_enrollment.ts — at, para sa certificate authentication, ang path ng client certificate patungo sa Intermediate ng realm na ito at sa Root ng serbisyo na may sinangguning revocation. Hindi vine-verify ang /serverkeygen template: pinapalitan ang key nito. Isang YubiKey PIV key attestation sa kahilingan (#1955, dito at sa ACME at SCEP): ang ECDSA o RSA na pirma ng slot certificate ng f9 certificate, at ang path ng f9 certificate patungo sa mga PIV attestation anchor ng realm, sa pamamagitan ng validation door."
   },
   "crypto.families.est.encrypts": {
-    "en": "2f48e10a9ad6494d",
-    "text": "Ang private key ng server-generated na key pair, na na-seal gamit ang AES-256-GCM sa ilalim ng key-encryption key sa entry, saanman mas tumatagal ang key na iyon kaysa sa process. HINDI ito naka-encrypt para sa client (RFC 7030 section 4.4.1.2): tinatanggihan ang request na humihingi niyon, at sa loob lang ng TLS naglalakbay ang key."
+    "en": "a18df4311029b728",
+    "text": "Ang private key ng isang key pair na binuo ng server, selyado gamit ang AES-256-GCM sa ilalim ng key-encryption key sa entry, saanman tumatagal ang key na iyon nang lampas sa proseso; isang naka-escrow na piv-key-management key (#1955) sa bawat mode, o hindi ito binubuo kailanman. HINDI ito ine-encrypt para sa client (RFC 7030 section 4.4.1.2): tinatanggihan ang kahilingang humihingi nito, at sa loob lamang ng TLS naglalakbay ang key."
   },
   "crypto.families.est.decrypts": {
     "en": "8d5c676935439726",
@@ -1630,6 +1770,10 @@
   "crypto.families.est.algorithms.3.what": {
     "en": "e81949dda7a6dd17",
     "text": "Lalagyan ng certificate"
+  },
+  "crypto.families.est.algorithms.4.what": {
+    "en": "4dd4db2fd60c28f7",
+    "text": "Mga PIV attestation signature na vine-verify"
   },
   "crypto.families.scep.signs": {
     "en": "9cbcb1a72f470540",
@@ -1796,84 +1940,128 @@
     "text": "Mga signature ng X.509 certificate"
   },
   "crypto.pq.algorithms.what": {
-    "en": "86c7af6a76fda4b9",
-    "text": "Ang ML-DSA ay FIPS 204 at ang SLH-DSA ay FIPS 205 — isang lattice signature at isang hash-based, na magkaibang taya at kapwa narito dahil doon. Ang anim na COMPOSITE ay draft-ietf-jose-pq-composite-sigs: isang ML-DSA signature at isang tradisyonal na signature sa ibabaw ng parehong mensahe, na kapwa dapat mag-verify, kaya hindi mas mahina ang pares kaysa sa mas malakas nitong kalahati. Bawat isa ay nagdadala ng DOMAIN SEPARATOR sa composite message at sa ML-DSA context string, na siyang pumipigil na ang signature na ginawa para sa isang composite ay ma-replay bilang iba."
+    "en": "eac341869bcee98b",
+    "text": "Ang ML-DSA ay FIPS 204 at ang SLH-DSA ay FIPS 205 — isang lattice signature at isang hash-based, magkaibang taya, at iyon ang dahilan kung bakit pareho silang narito. Ang {{count}} na COMPOSITE ay mula sa draft-ietf-jose-pq-composite-sigs: isang ML-DSA na pirma at isang tradisyonal na pirma sa iisang mensahe, na parehong dapat ma-verify, kaya hindi mas mahina ang pares kaysa sa mas malakas nitong kalahati. Bawat isa ay nagdadala ng DOMAIN SEPARATOR sa composite message at sa ML-DSA context string, na siyang pumipigil sa pirmang ginawa para sa isang composite na magamit muli bilang iba."
   },
   "crypto.pq.algorithms.independence": {
     "en": "3cdf2b7a57681a4e",
     "text": "Ang lattice PRIMITIVE ay ang OpenSSL 3.5 ng node (#363), samantalang @noble/post-quantum ang ginagamit ng debugger, kaya kinu-cross-check ang ML-DSA mismo sa pagitan ng dalawang implementasyon. ANG LAHAT NG NASA PALIGID NITO ay isinulat dito mula sa mga specification, at ang tradisyonal na kalahati ng bawat composite ay tumatakbo sa OpenSSL ng node sa halip na sa curve library na ginagamit ng kabilang dulo. Doon may halaga ang cross-check: ang magkaparehong maling pagkaunawa sa framing ay perpektong sasang-ayon sa sarili nito at hindi makikipag-interoperate sa kahit ano."
   },
-  "crypto.pq.signatures.0.surface": {
-    "en": "43b13a17ca0ec49f",
-    "text": "ID Token"
+  "crypto.pq.signatures.idToken.surface": {
+    "en": "5750bb2ea63b8d94",
+    "text": "Mga ID Token"
   },
-  "crypto.pq.signatures.0.how": {
-    "en": "529fa3a0343d70ce",
-    "text": "Nagrerehistro ang client ng `id_token_signed_response_alg`, at ang listahang ina-advertise AY ang shared JWS table — kaya mapipili ang bawat ML-DSA, SLH-DSA at composite na algorithm."
+  "crypto.pq.signatures.idToken.how": {
+    "en": "c74aab897215dfb4",
+    "text": "Ang client ang pumipili, sa pagpaparehistro ng `id_token_signed_response_alg`; ang walang pinangalanan ay pinipirmahan ng RS256, na hinihingi ng OpenID Connect Discovery. Bawat post-quantum at composite na algorithm na maaaring ipampirma ng realm na ito ay ina-advertise at maaaring irehistro."
   },
-  "crypto.pq.signatures.1.surface": {
-    "en": "fe8507eede42f0e1",
-    "text": "Signed na UserInfo response"
+  "crypto.pq.signatures.userInfo.surface": {
+    "en": "017a33a45be87785",
+    "text": "Mga pinirmahang UserInfo na tugon"
   },
-  "crypto.pq.signatures.1.how": {
-    "en": "c088631501cab27c",
-    "text": "Kinukuha ang mga post-quantum na entry mula sa shared table sa pamamagitan ng filter sa halip na ilista, kaya hindi mahuhuli ang listahang ito rito."
+  "crypto.pq.signatures.userInfo.how": {
+    "en": "c9476ef7a226698e",
+    "text": "Ang client ang pumipili, sa pagpaparehistro ng `userinfo_signed_response_alg`, mula sa listahang ina-advertise ng realm na ito."
   },
-  "crypto.pq.signatures.2.surface": {
+  "crypto.pq.signatures.jwks.surface": {
     "en": "cf12c2348883a409",
     "text": "Paglalathala ng JWKS"
   },
-  "crypto.pq.signatures.2.how": {
-    "en": "6278d02404536b1e",
-    "text": "Inilalathala ang bawat post-quantum key bilang `AKP` JWK na may sariling `kid`, kaya talagang maaaring i-VERIFY ng client ang isa sa halip na iaalok lang ito. Ginagawa ang mga ito sa UNANG PAGGAMIT, kaya mabagal ang unang JWKS fetch sa isang realm."
+  "crypto.pq.signatures.jwks.how": {
+    "en": "b3e8815c6674125d",
+    "text": "Bawat post-quantum at composite na key ay inilalathala bilang `AKP` JWK (RFC 9964) na may sarili nitong `kid`, para ma-verify ng client ang iniaalok sa kanya. Ginagawa ang mga ito sa UNANG PAGGAMIT, kaya mabagal ang unang pagkuha ng JWKS sa bagong realm. Inaalis silang lahat kapag naka-off ang `keys.postQuantumSigning`, at inaalis ng listahan sa `keys.signingAlgorithms` ang mga hindi nito isinama."
   },
-  "crypto.pq.signatures.3.surface": {
+  "crypto.pq.signatures.accessTokens.surface": {
     "en": "627636b4e140b9ec",
     "text": "Mga access token at refresh token"
   },
-  "crypto.pq.signatures.3.how": {
-    "en": "b1af7e79ec3085c8",
-    "text": "RS256, palagi. Ang `signJwt()` ang nag-iisang daan na nagre-record ng token sa mga counter ng console at nagsa-sign ito gamit ang RSA key ng realm."
+  "crypto.pq.signatures.accessTokens.how": {
+    "en": "6aaa8bb4cebcf09e",
+    "text": "Ang realm na ito ang pumipili: `oauth2.accessTokenSigningAlg`, at `oauth2.refreshTokenSigningAlg` para sa JWS sa loob ng refresh token. Ang piling tinatanggihan ng signature policy, o hindi pinapayagan ng FAPI 1.0 Advanced, ay pinipirmahan ng default sa halip."
   },
-  "crypto.pq.signatures.4.surface": {
+  "crypto.pq.signatures.dpop.surface": {
     "en": "9199abebcef8fe6e",
     "text": "Mga DPoP proof"
   },
-  "crypto.pq.signatures.4.how": {
-    "en": "0b0a7888ad6cfa27",
-    "text": "SINASADYA, at ito ang pinakakawili-wiling hindi isinama dito. Ang DPoP proof ay naka-bind sa pamamagitan ng `cnf.jkt`, ang RFC 7638 JWK Thumbprint — at tinutukoy lang ng RFC 7638 ang mga kinakailangang member para sa RSA, EC, OKP at oct. Ang ML-DSA key ay `kty: \"AKP\"`, kung saan walang nakarehistrong thumbprint, kaya ang proof na sina-sign gamit ito ay perpektong mag-verify at magbi-bind sa WALA. Nasa binding ang puwang, hindi sa signature."
+  "crypto.pq.signatures.dpop.how": {
+    "en": "413d8f197dac7d6f",
+    "text": "Ang client ang pumipirma at ang realm na ito ang nagve-verify. Ang `AKP` na key ay nabibigkis sa pamamagitan ng `cnf.jkt` gaya ng EC key: tinutukoy ng RFC 9964 ang mga thumbprint member nito, at ang sariling `alg` ng key ay dapat ang sa proof. Ang SLH-DSA at ang mga composite ay pinipirmahan sa ilalim ng mga pangalan ng draft na maaaring baguhin ng susunod na rebisyon."
   },
-  "crypto.pq.signatures.5.surface": {
-    "en": "85f00831d63f0dfa",
-    "text": "Bawat XML signature — SAML 2.0, SAML 1.1, WS-Federation, WS-Trust, federation"
+  "crypto.pq.signatures.httpSignatures.surface": {
+    "en": "a0879f02d897a5cb",
+    "text": "Mga HTTP message signature (RFC 9421)"
   },
-  "crypto.pq.signatures.5.how": {
-    "en": "2835531d7d7db342",
-    "text": "RSA-SHA256. Walang nakarehistrong post-quantum SignatureMethod ang XMLDSIG, kaya walang mapipili: puwang ito sa specification stack sa halip na sa serbisyong ito."
+  "crypto.pq.signatures.httpSignatures.how": {
+    "en": "1c0d64da3607e3ee",
+    "text": "Pinipirmahan ng realm na ito ang tugon gamit ang `oauth2.httpSignatureResponseAlg`, at tinatanggap ang pirma ng kahilingan sa `oauth2.httpSignatureAcceptedAlgorithms`."
   },
-  "crypto.pq.signatures.6.surface": {
-    "en": "fa5f732d88799b31",
-    "text": "Mga X.509 certificate at SPIFFE SVID"
+  "crypto.pq.signatures.otherJws.surface": {
+    "en": "ffe5eb9495e1155a",
+    "text": "Iba pang JWS na pinipirmahan ng realm na ito — mga Shared Signals SET, mga OpenID Federation entity statement, mga WS-Trust JWT, mga OpenID4VP request object, pinirmahang metadata"
   },
-  "crypto.pq.signatures.6.how": {
-    "en": "eb2d0cae1421130c",
-    "text": "RSA 2048 o isang elliptic curve. Ang mga SPIFFE authority key type ay EC P-256/384/521, RSA 2048/4096 at Ed25519 — lahat ay nasisira ng Shor."
+  "crypto.pq.signatures.otherJws.how": {
+    "en": "de225ff3b6b3af17",
+    "text": "Bawat isa ay pinipili ng sarili nitong setting, mula sa mga algorithm na iniaalok ng setting na iyon. Ang piling tinatanggihan ng signature policy ay pinipirmahan ng default ng realm sa halip, maliban sa OpenID4VP request object: tinatanggihan ng `oid4vc.walletCompatibility` at ng policy ang algorithm nito, at walang pinipirmahan bilang kapalit."
   },
-  "crypto.pq.signatures.7.surface": {
-    "en": "3ed217bd349c451a",
-    "text": "Mga verifiable credential"
+  "crypto.pq.signatures.xml.surface": {
+    "en": "2182463ca8fbb63e",
+    "text": "Mga XML signature — {{surface}}"
   },
-  "crypto.pq.signatures.7.how": {
-    "en": "197a934d4f2a9aa9",
-    "text": "RS256 para sa SD-JWT VC, at `bbs-2023` para sa `ldp_vc` — isang pairing-based na signature, na kung tutuusin ay MAS nakalantad pa kaysa sa simpleng ECDSA."
+  "crypto.pq.signatures.xml.how": {
+    "en": "7057e66ab9bd38f3",
+    "text": "Pinipili bawat surface: `<surface>.signatureAlgorithm`, o `saml.signatureAlgorithm` kung saan walang laman iyon. Pumipirma lamang ang ML-DSA at SLH-DSA sa ilalim ng `keys.signerModel` = hybrid-groups, gamit ang sertipikadong XML key nito at ang mga identifier ng draft na xmldsig-more; ang composite ay kung saan lamang ito nililista ng `<surface>.xmlComposites`, sa ilalim ng pansamantalang identifier ng serbisyong ito. Kung walang key, pumipirma ang realm ng rsa-sha256 at sinasabi ito nang isang beses. Hindi nangangailangan ng sariling key ang tinatanggap ng surface: `saml.acceptedSignatureAlgorithms` ang nagpapasya."
   },
-  "crypto.pq.signatures.8.surface": {
-    "en": "03f7f9d91f479718",
-    "text": "Mga WebAuthn assertion"
+  "crypto.pq.signatures.x509.surface": {
+    "en": "66e8644632cd0872",
+    "text": "Mga X.509 certificate — ang certificate authority ng realm na ito"
   },
-  "crypto.pq.signatures.8.how": {
-    "en": "d2274d309abdae8b",
-    "text": "ES256, RS256 o EdDSA, at hindi ito pagpili ng serbisyong ito: ang AUTHENTICATOR ang nagsa-sign, at walang nirerehistro ang COSE na post-quantum algorithm na ginagawa ng isang platform authenticator."
+  "crypto.pq.signatures.x509.how": {
+    "en": "c3758f80d005b82c",
+    "text": "Ang umiiral ay binabasa mula sa hierarchy, hindi sa mga setting: ang `pki.keyAlgorithm` at `pki.alternativeKeyAlgorithm` ay mga default para sa SUSUNOD na pagbuo sa /admin/pki. Maaaring ang ML-DSA o SLH-DSA ang key mismo, o isang alternatibong key ng ITU-T X.509 clause 9.8 sa tabi ng isang classical — isang hybrid certificate. Hindi ginagamit ang composite id para sa CA: hindi ito mabasa ng OpenSSL sa chain ng isang TLS listener."
+  },
+  "crypto.pq.signatures.spiffe.surface": {
+    "en": "01d8da272dcbfcd9",
+    "text": "Mga SPIFFE SVID"
+  },
+  "crypto.pq.signatures.spiffe.how": {
+    "en": "f89cb952290f4138",
+    "text": "Ang X509-SVID ay pinipirmahan ng SPIFFE Issuing CA ng realm na ito, gamit ang key na ipinambuo rito at, sa hybrid na hierarchy, pati ang alternatibong key nito. Pinipili ng `spiffe.x509KeyType` ang sariling key ng SVID, at ang key ng authority ay sa realm lamang na walang certificate hierarchy. Ang JWT-SVID ay pinipirmahan ng key ng JWT authority, na pinipili ng `spiffe.jwtKeyType` kapag ginawa ito."
+  },
+  "crypto.pq.signatures.credentials.surface": {
+    "en": "3937c4de31bf3372",
+    "text": "Mga verifiable credential — SD-JWT VC at JWT VC"
+  },
+  "crypto.pq.signatures.credentials.how": {
+    "en": "978545337fe3c81d",
+    "text": "Pinipili ng `oid4vci.credentialSigningAlgorithm`. Habang naka-on ang `oid4vc.walletCompatibility`, o naka-off ang `keys.postQuantumSigning`, walang post-quantum o composite na algorithm na iniaalok, at walang pinipirmahan ang naka-configure na isa."
+  },
+  "crypto.pq.signatures.mdoc.surface": {
+    "en": "ef8244db7d4bec85",
+    "text": "Mga mdoc credential (COSE)"
+  },
+  "crypto.pq.signatures.mdoc.how": {
+    "en": "5da17d666b645d6d",
+    "text": "Pinipili ng `oid4vci.mdocSigningAlgorithm`. Ang post-quantum ay unang nakalista, kasunod ang -7 at -9, para mabigyan pa rin ang karaniwang ISO/IEC 18013-5 na wallet ng mdoc na kaya nitong i-verify; ang parehong dalawang switch ang nag-o-off dito."
+  },
+  "crypto.pq.signatures.dataIntegrity.surface": {
+    "en": "7a0e2588f3f3c441",
+    "text": "Mga Data Integrity proof — mga `ldp_vc` credential at GNAP ZCAP"
+  },
+  "crypto.pq.signatures.dataIntegrity.how": {
+    "en": "10d8f7fdbe546512",
+    "text": "Ang ZCAP ay pinipirmahan gamit ang `gnap.zcapCryptosuite`, sa loob ng `vc.cryptosuites`. Ang `ldp_vc` na credential ay pinipirmahan ng `bbs-2023`, isang pairing-based na pirma na sinisira ng algorithm ni Shor."
+  },
+  "crypto.pq.signatures.webauthn.surface": {
+    "en": "465ec15970a59883",
+    "text": "Mga WebAuthn passkey"
+  },
+  "crypto.pq.signatures.webauthn.how": {
+    "en": "eded1542d2f0b913",
+    "text": "Ang AUTHENTICATOR ang pumipirma, at kinukuha nito ang unang algorithm sa `webauthn.algorithms` na sinusuportahan nito — kaya ang listahang may ML-DSA sa unahan ay gumagawa ng ML-DSA na credential saanman kaya ng authenticator. Ang mga composite ay may pansamantalang COSE identifier at hinihingi lamang kung saan tsinekan ito ng isang administrator."
+  },
+  "crypto.pq.xmlUncertified": {
+    "en": "269400bafdc72c92",
+    "text": "Nakatakda ang surface na ito na pumirma gamit ang {{wanted}}, at walang sertipikadong key ang realm na ito para roon, kaya pumipirma ito gamit ang {{signed}} hanggang magkaroon. Hinihingi ang certificate kapag pumipirma ang surface, hindi kapag binabasa ang pahinang ito. `<surface>.signatureAlgorithm` ang pumipili, o `saml.signatureAlgorithm` kung saan walang laman iyon; ang composite ay dapat ding nakalista sa `<surface>.xmlComposites`."
   },
   "crypto.pq.symmetric.what": {
     "en": "657d0ce4c2df4646",

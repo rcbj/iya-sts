@@ -1,4 +1,28 @@
 {
+  "sched.jobs.account.delete-dormant.title": {
+    "en": "42ea88cdcdb6e055",
+    "text": "Mga binurang hindi aktibo at naka-disable na account"
+  },
+  "sched.jobs.account.delete-dormant.describe": {
+    "en": "dd56e9d893146c21",
+    "text": "Naka-off maliban kung higit sa 0 ang account.deleteDormantAfterDays (0 ito bilang default). Binubura ang bawat account na nakalista bilang dormant o disabled na nanatiling nakalista nang ganoon karami pang araw, sa sariling pagbura ng administrator na pinangangalanan ang subject na inaasahan nito, hindi kailanman ang isang service account o sinumang may hawak na session o token, at hindi ang isang administrator, isang taong na-provision ng SCIM o federated maliban kung pinangalanan sila ng account.deleteIncludes, at ina-audit ang pagtakbo. Binabasa lamang ang mga row ng review index, hindi kailanman ang directory."
+  },
+  "sched.jobs.account.review-backfill.title": {
+    "en": "3c849ac348ae333b",
+    "text": "Pagsusuri ng account: mga tao bago ang 1.2.0"
+  },
+  "sched.jobs.account.review-backfill.describe": {
+    "en": "2acb305e7f910b58",
+    "text": "Itinatala ang mga taong umiiral na bago ang account review index, isang bahagi bawat pagtakbo ayon sa pagkakasunod ng key, sa huli nilang multi-factor na pag-sign in o sa paggawa ng account, upang mapangalanan sila ng mga listahan ng dormant at disabled, at sinusubukang muli ang anumang pagsulat sa index na nabigo. Wala nang ginagawa kapag nabasa na ang bawat tao."
+  },
+  "sched.jobs.admin.dual-control.title": {
+    "en": "4a848357fc83f6c6",
+    "text": "Pag-expire ng mga pag-apruba ng dalawang tao"
+  },
+  "sched.jobs.admin.dual-control.describe": {
+    "en": "09aece75f51ba3f5",
+    "text": "Inililipat sa expired ang bawat aksyon ng administrator na hinawakan para sa ikalawang administrator (#2166) na lumampas na sa takdang oras, isinusulat ang hilera nito sa audit, tinatapos bilang failed ang aksyon na tumigil ang node habang tumatakbo ito, at inaalis ang natapos na isang linggo matapos itong matapos. Ang pagbasa mismo ang naglalapat ng takdang oras, kaya hindi kailanman pinapatakbo ang expired na aksyon sa pagitan ng dalawang takbo."
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "Mga attribute source: nakaiskedyul na refresh"
@@ -36,8 +60,8 @@
     "text": "Pag-expire ng AuthZEN access request"
   },
   "sched.jobs.authzen.access-requests.describe": {
-    "en": "e0a885271868119c",
-    "text": "Inililipat sa expired ang bawat pending na AuthZEN access request (#1180) na lampas na sa expires_at nito — isinusulat ang audit row nito at ipinapadala ang callback nito — at inaalis ang tapos na isa isang araw matapos itong matapos, o kapag naubos na ang approval nito kung mas huli iyon. Ang pagbasa mismo ang nagpapatupad ng deadline, kaya ito ang record at ang clean-up, hindi kailanman ang nagpapasya."
+    "en": "19cf8cda48af4f1e",
+    "text": "Inililipat sa expired ang bawat nakabinbing kahilingan sa access ng AuthZEN (#1180) na lampas na sa expires_at nito — isinusulat ang audit row nito at ipinapadala ang callback nito —, inaalis ang isang tapos na isang araw matapos itong matapos, o kapag naubos ang pag-apruba nito kung mas huli iyon, inaalis ang isang pagtangging maaaring hilingin isang araw matapos ang window nito, at inuulit ang paghahatid ng callback na nabigo dahil sa network error o HTTP 5xx, hanggang sa hangganan ng mga pagsubok, ang bawat paghihintay ay doble ng nauna (#1202). Pinananatili ang isang tapos habang sinusubukan pa ang callback nito, at inililipat sa failed ang isang nakabinbin na ang mga tagapag-apruba ay walang sinuman. Ang isang pagbasa mismo ang naglalapat ng deadline, kaya ito ang tala at ang paglilinis, hindi kailanman ang nagpapasya."
   },
   "sched.jobs.caches.eject-expired.title": {
     "en": "0cd05b8d7db4c75b",
@@ -78,6 +102,30 @@
   "sched.jobs.cluster.rate-window-purge.describe": {
     "en": "772463775db370a2",
     "text": "Binubura ang mga lumipas nang rate-limit window mula sa table na pinagsasaluhan ng bawat node."
+  },
+  "sched.jobs.cluster.secret-refresh.title": {
+    "en": "31d0e7053d4c2868",
+    "text": "Pag-refresh ng shared secret"
+  },
+  "sched.jobs.cluster.secret-refresh.describe": {
+    "en": "fa78bd980f9c99b8",
+    "text": "Binabasa ulit ang mga shared secret mula sa store sa process na ito, para magamit dito ang rotation na ginawa sa alinmang node."
+  },
+  "sched.jobs.cluster.secret-rotate.title": {
+    "en": "d3d4b732eed27968",
+    "text": "Rotation ng shared secret"
+  },
+  "sched.jobs.cluster.secret-rotate.describe": {
+    "en": "fb2e7e7289cce894",
+    "text": "Nire-rotate ang bawat shared secret na isang key (ang CSRF, ACME nonce, Shared Signals receiver, OpenID Federation page, sign-out result at DBSC key) tuwing cluster.secretRotationDays: may inilalathalang susunod na value, ginagawang kasalukuyan makalipas ang sampung minuto, at tinatanggap pa rin ang luma sa loob ng cluster.secretOverlapS. Ang pairwise subject at bootstrap name secret ay mga identifier at hindi kailanman nire-rotate."
+  },
+  "sched.jobs.conditional-access.sweep.title": {
+    "en": "f9108ac4ac7aa2c1",
+    "text": "Paglilinis ng conditional access"
+  },
+  "sched.jobs.conditional-access.sweep.describe": {
+    "en": "664f89cb1be69a70",
+    "text": "Inaalis ang mga signal ng conditional access na lampas sa conditionalAccess.signalTtlMinutes, inaalis ang mga limitasyon ng session na binago o inalis ang patakaran, at inaalis ang mga hanay ng pasya na lampas sa retention o sa limitasyon, sa bawat realm."
   },
   "sched.jobs.devices.android-status-recheck.title": {
     "en": "fe97755c55eeb3e2",
@@ -143,6 +191,38 @@
     "en": "71471822b228b1b8",
     "text": "Binubura ang mga running total na itinatago para sa mga limit ng bawat GNAP grant kapag natapos na ang grant, kapag wala nang token nito ang maaaring ipakita (#432)."
   },
+  "sched.jobs.hardware-tokens.entries.title": {
+    "en": "9d8b09e882eac9f4",
+    "text": "Mga hardware token sa mga entry"
+  },
+  "sched.jobs.hardware-tokens.entries.describe": {
+    "en": "6f13f7286a692187",
+    "text": "Isinusulat sa mga entry ng mga may hawak ang mga hardware, OATH at YubiKey OTP token na hindi naisulat sa entry, at sa unang takbo nito sa isang proseso ay kinokopya sa may hawak ang bawat token na naitala bago sila itinago sa mga entry."
+  },
+  "sched.jobs.hardware-tokens.rebuild-index.title": {
+    "en": "bcde449a95ccb5af",
+    "text": "Muling binuo ang mga index ng hardware token"
+  },
+  "sched.jobs.hardware-tokens.rebuild-index.describe": {
+    "en": "bbcb6fbdb123f2c7",
+    "text": "Muling isinusulat ang rehistro ng hardware token at ang mga imbentaryo ng OATH at YubiKey OTP mula sa mga token sa mga entry ng mga tao, na siyang master: pinapatakbo nang mano-mano pagkatapos ng restore o kapag hindi tugma ang isang index sa isang entry."
+  },
+  "sched.jobs.identity-assurance.evidence-retention.title": {
+    "en": "001f9c55779b5729",
+    "text": "Pagpapanatili ng ebidensya ng beripikasyon ng pagkakakilanlan"
+  },
+  "sched.jobs.identity-assurance.evidence-retention.describe": {
+    "en": "a3f4501f7515c6ab",
+    "text": "Binubura ang ebidensya (mga numero ng dokumento, nag-isyu, serial, detalye ng rekord o nanunumpa) ng bawat beripikasyon ng pagkakakilanlan na mas luma kaysa sa oauth2.idaEvidenceRetentionDays, pinananatili ang trust framework, antas ng katiyakan, oras, proseso at mga na-beripikang claim nito, at ina-audit ang bawat tao. Ang mga dapat nang hilera lamang ng index ng ebidensya ang binabasa, hindi kailanman ang directory, maliban sa isang bahagi ng mga may hawak bawat pagtakbo hanggang maitala ang mga nauna sa index."
+  },
+  "sched.jobs.keys.credential-signer-rotate.title": {
+    "en": "1b6cffa22d5fa379",
+    "text": "Pag-rotate ng credential signer"
+  },
+  "sched.jobs.keys.credential-signer-rotate.describe": {
+    "en": "ecfb6ab7190ae162",
+    "text": "Inililipat ang key family ng bawat dedicated credential signer sa bagong key kapag ang key nito ay keys.credentialSignerRotationIntervalDays na ang tanda. Ang key na pinapalitan nito ay wala nang pinipirmahan at nananatiling naka-publish, kaya patuloy na nabe-verify ang bawat credential na pinirmahan nito."
+  },
   "sched.jobs.keys.data-key-count.title": {
     "en": "c6e6cb1a17fd0095",
     "text": "Mga bilang ng value ng data encryption key"
@@ -175,6 +255,30 @@
     "en": "a4d23163545ebff6",
     "text": "Nire-rotate ngayon ang bawat nakatagong data encryption key — o ang sa isang realm, o ang sa isang class; patuloy na binubuksan ng mga key na pinalitan nila ang na-seal nila hanggang ito ay muling ma-seal."
   },
+  "sched.jobs.keys.data-key-usage-rotate.title": {
+    "en": "7ecb1bd6aebb9b24",
+    "text": "Pag-rotate ng mga data encryption key ayon sa paggamit"
+  },
+  "sched.jobs.keys.data-key-usage-rotate.describe": {
+    "en": "175a22aa7755a97e",
+    "text": "Binibigyan ng kahalili ang bawat AES-GCM data encryption key na may nakareserbang tatlong-kapat ng keys.dataKeyMaxEncryptions, bago umabot ang mga encryption nito sa hangganang itinakda ng NIST SP 800-38D para sa random na IV; inilalagay sa pila sa sandaling lumampas ang isang reserbasyon sa markang iyon, at pinapatakbo rin bawat oras."
+  },
+  "sched.jobs.keys.encryption-key-rotate.title": {
+    "en": "519aa9c557fa082b",
+    "text": "Pag-rotate ng mga key sa pag-decrypt ng request"
+  },
+  "sched.jobs.keys.encryption-key-rotate.describe": {
+    "en": "292c187290e7f89f",
+    "text": "Pinapalitan ang mga encryption key ng request object, ang OpenID4VCI request-encryption key at ang mga KEM decryption key kapag keys.encryptionKeyRotationIntervalDays na ang tanda nila. Agad na naka-publish ang bagong key; nagde-decrypt pa rin ang pinalitan sa loob ng keys.encryptionKeyOverlapDays."
+  },
+  "sched.jobs.keys.kek-age.title": {
+    "en": "7b9468a8d49fc8cd",
+    "text": "Edad ng key-encryption key"
+  },
+  "sched.jobs.keys.kek-age.describe": {
+    "en": "c080a368ec931111",
+    "text": "Ini-rotate ang isang key-encryption key ng isang key management service kapag nakita na ito ng serbisyong ito nang keys.kekMaxAgeDays. Ang zero ay iniiwan ang rotasyon sa isang operator. Ang key na binasa sa proseso, at ang PKCS#11 key, ay iniiwan at itinatala ang pagtakbo."
+  },
   "sched.jobs.keys.kek-rotate-now.title": {
     "en": "56ce4e44eba4fdbf",
     "text": "Rotation ng key-encryption key, mano-mano"
@@ -182,6 +286,22 @@
   "sched.jobs.keys.kek-rotate-now.describe": {
     "en": "57116faef542211d",
     "text": "Gumagawa ng bagong bersyon ng key-encryption key sa key management service nito at muling winawrap ang bawat data encryption key sa ilalim nito. Para lang sa key na nasa KMS."
+  },
+  "sched.jobs.keys.memory-residency.title": {
+    "en": "1f61124c402b99a1",
+    "text": "Pananatili ng mga key"
+  },
+  "sched.jobs.keys.memory-residency.describe": {
+    "en": "6727b261f95f5eb1",
+    "text": "Inaalis sa memorya ng prosesong ito ang bawat data encryption key na hindi nagamit nang keys.dataKeyIdleS (ina-unwrap muli ang bawat isa sa susunod na gamit nito), muling sine-seal ang bawat na-unseal na susi ng awtoridad ng sertipiko na hindi nagamit nang keys.caKeyIdleS, at nagbababala nang isang beses kapag 80 % na ang gamit ng secure heap ng OpenSSL (ASVS 5.0.0 11.7.2)."
+  },
+  "sched.jobs.krb5.keytab-export-backfill.title": {
+    "en": "24d1ceb8c63a942c",
+    "text": "Binasa ang mga keytab export mula sa audit log"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.describe": {
+    "en": "9bc979025eab2d4e",
+    "text": "Isang beses bawat realm, minamarkahan ang bawat tao na ang keytab na na-export bago ang 1.2.0 ay may hawak pa ring kasalukuyang bersyon ng key nila, mula sa mga hilerang krb5.keytab.person ng audit log, para mabalaan sila bago ito mapalitan ng susunod nilang pag-sign in; naka-off kapag tapos na ang realm (#2404)."
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
@@ -199,6 +319,30 @@
     "en": "6fffa44535aa160d",
     "text": "Nire-rotate ngayon ang krbtgt key ng realm. Kapag may invalidate, walang itinatagong naunang bersyon: tinatanggihan ang bawat TGT na na-issue bago nito at may Shared Signals event na nagsasabi nito."
   },
+  "sched.jobs.krb5.s2k-grace.title": {
+    "en": "428fa22ac5d3699c",
+    "text": "Palugit para sa mga Kerberos key na may lumang bilang"
+  },
+  "sched.jobs.krb5.s2k-grace.describe": {
+    "en": "321e9dc0379bd985",
+    "text": "Bawat realm, itinatala nang isang beses kung kailan nagsimula ang palugit para sa mga Kerberos key na hinango sa ilalim ng krb5.s2kIterations, at binibilang isang beses bawat araw kung sino pa ang may hawak nito; pagkatapos ng krb5.s2kIterationsGraceDays, tinatanggihan ng product KDC ang mga key na iyon (#2618)."
+  },
+  "sched.jobs.krb5.service-key-rotate.title": {
+    "en": "16aadd75f4f7e6ab",
+    "text": "Pag-rotate ng mga Kerberos service key"
+  },
+  "sched.jobs.krb5.service-key-rotate.describe": {
+    "en": "11521ab3fb58060c",
+    "text": "Pinapalitan ang key na ginawa ng serbisyong ito para sa sarili nitong acceptor ng bagong random key sa susunod na kvno kapag krb5.serviceKeyRotationIntervalDays na ang tanda nito, itinatabi ang pinalitan hangga't maaaring mabuhay ang ticket sa ilalim nito, at hindi kailanman habang bukas ang window na iyon. Ang key na naibigay na ang keytab ay iniuulat na due sa halip na i-rotate: kailangang ma-install ng serbisyo nito ang bagong keytab."
+  },
+  "sched.jobs.ldap.back-link-repair.title": {
+    "en": "f963931ce55b7c9f",
+    "text": "Pag-aayos ng mga back-link ng direktoryo"
+  },
+  "sched.jobs.ldap.back-link-repair.describe": {
+    "en": "578c12693f4675bb",
+    "text": "Itinatakda ang memberOf at stsMemberOfRole ng bawat entry sa mga grupong naglilista nito at sa mga papel na nagpapangalan dito, at inaalis ang naiwan ng isang nabigong pagsulat o ng dalawang node nang sabay. Ang unang takbo ng isang realm pagkatapos ng #1622 ay nag-aalis ng bawat value ng memberOf na isinulat ng isang entry para sa sarili nito na hindi inililista ng grupo nito, at itinatala ang bawat isa sa audit log para maidagdag muli ang tunay na membership."
+  },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",
     "text": "Pagpapanatili ng salamin ng mga koneksiyong LDAP"
@@ -207,6 +351,14 @@
     "en": "76f7213ce5e8a506",
     "text": "Binubura ang mga nakasalaming koneksiyong LDAP ng mga node na hindi na kasapi, at ang mga tagubilin sa pag-sign out na lampas na sa kanilang bisa."
   },
+  "sched.jobs.mail.credential-expiry.title": {
+    "en": "a20d0db8172e755d",
+    "text": "Mga paalala sa pag-expire ng credential"
+  },
+  "sched.jobs.mail.credential-expiry.describe": {
+    "en": "5b5b9bc9023205c4",
+    "text": "Nagpapadala sa bawat tao na ang certificate ay mag-e-expire sa loob ng isa sa mail.expiryReminderDays ng paalala na binabanggit ang bawat isang dapat na: kung ano ito, ang araw na mag-e-expire ito at kung paano ito i-renew, isang mensahe bawat tao, bawat certificate nang isang beses bawat hakbang. Binabasa lamang ang mga row ng expiry index na dapat na ngayon o sa nakaraang tatlumpung araw, hindi kailanman ang directory, maliban sa isang bahagi ng mga tao bawat pagtakbo hanggang maitala ang mga certificate na hawak bago umiral ang index."
+  },
   "sched.jobs.mail.deliver.title": {
     "en": "2bb1b3533e3e44d6",
     "text": "Paghahatid ng mail outbox"
@@ -214,6 +366,14 @@
   "sched.jobs.mail.deliver.describe": {
     "en": "b1ea77995ea52a10",
     "text": "Ipinapadala ang bawat naka-queue na mensaheng dapat nang ipadala — retry na lumipas na ang backoff, lease na nag-lapse, row na naibalik matapos ang restart — dina-dead-letter ang anumang pending pa lampas sa mail.retentionS, at inaalis ang mga tapos nang row na lampas dito."
+  },
+  "sched.jobs.oauth2.authorization-revocation.title": {
+    "en": "8e2a25c83653ab20",
+    "text": "Pagbawi ng token pagkatapos ng pagbabago sa awtorisasyon"
+  },
+  "sched.jobs.oauth2.authorization-revocation.describe": {
+    "en": "697ea46953681d4a",
+    "text": "Binabawi ang mga nakabinbing token ng mga tao at client na kinuhanan ng isang malaking pagbabago sa awtorisasyon, isang bahagi sa bawat pagkakataon, matapos bawiin mismo ng write ang unang bahagi (oauth2.revokeOnAuthorizationChange). Kinukuha ang bawat bahagi at inililipat ang cursor sa pamamagitan ng compare and set, kaya ang pagbabagong hindi natapos ng isang node ay tinatapos ng susunod na run sa alinmang node. Naka-off sa realm na walang naghihintay."
   },
   "sched.jobs.oauth2.backchannel-logout-sweep.title": {
     "en": "4cbeb4551a77fd01",
@@ -244,8 +404,8 @@
     "text": "Pag-expire ng client secret"
   },
   "sched.jobs.oauth2.client-secret-expiry.describe": {
-    "en": "bf894947ce420111",
-    "text": "Sinusuri ang bawat client secret ng bawat application: isang audit row para sa application na may hawak na secret na mag-e-expire sa loob ng oauth2.clientSecretExpiryWarningDays, at para sa application na expired na ang lahat ng secret; at inaalis ang mga expired na secret na hawak ng application kasabay ng isang hindi pa expired — hindi kailanman ang huli nito, na nananatili at tinatanggihan sa product."
+    "en": "d4cb0d1e9d4a5e70",
+    "text": "Sinusuri ang bawat client secret ng bawat application: isang audit row para sa application na may hawak na secret na mag-e-expire sa loob ng oauth2.clientSecretExpiryWarningDays, at para sa application na expired na ang lahat ng secret; at inaalis ang mga expired na secret na hawak ng application kasabay ng isang hindi pa expired — hindi kailanman ang huli nito, na nananatili at tinatanggihan sa product. Una, ni-rorotate nito ang secret ng bawat application na nakalista sa oauth2.clientSecretAutoRotate na mag-e-expire sa loob ng oauth2.clientSecretAutoRotateDays."
   },
   "sched.jobs.oauth2.command-sweep.title": {
     "en": "e200c4ae261a2eb6",
@@ -278,6 +438,14 @@
   "sched.jobs.oauth2.expired-token-purge.describe": {
     "en": "f3b55c35762b6af1",
     "text": "Binubura ang mga token record na lampas na sa expiry nila at sa oauth2.expiredTokenRetentionS, at ang mga revocation ng mga token na nag-expire na."
+  },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management: mga token ng mga binawing grant"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "Binabawi ang bawat token na nakatala pa ring balido sa ilalim ng binawing OAuth grant, para mapangalanan ito ng status list."
   },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
@@ -367,6 +535,14 @@
     "en": "a07e8b16ce91dc76",
     "text": "Sa isang serbisyong naka-deploy bilang mga cell, binubura mula sa database ng global tier ang parehong tatlong uri ng minted row, sa parehong mga batch; kine-claim ang run nito sa global tier, kaya iisang cell lang ang nagpapatakbo ng bawat slot. Naka-off sa serbisyong may iisang database, kung saan sakop ito ng isa pang purge."
   },
+  "sched.jobs.persistence.remote-compensate.title": {
+    "en": "c6c60486b3c16f23",
+    "text": "Mga hindi naitalang pagbabago sa ibang partido"
+  },
+  "sched.jobs.persistence.remote-compensate.describe": {
+    "en": "1a32182edc1cfc09",
+    "text": "Hinahanap ang binalak baguhin ng serbisyong ito sa isang partner (isang pagpaparehistro ng client, isang stream ng Shared Signals) na hindi kailanman naitala ang resulta, dahil huminto ang isang proseso o nabigo ang isang commit, at binabawi ito roon."
+  },
   "sched.jobs.persistence.tombstone-purge.title": {
     "en": "1eba3997d260e28f",
     "text": "Pagwalis ng mga expired na tombstone"
@@ -383,6 +559,30 @@
     "en": "98370fb755b4ba95",
     "text": "Sa isang serbisyong naka-deploy bilang mga cell, binubura mula sa database ng global tier ang mga tombstone ng mga natapos na minted row na mas matanda kaysa sa persistence.mintedRetention, sa parehong mga batch; kine-claim ang run nito sa global tier, kaya iisang cell lang ang nagpapatakbo ng bawat slot. Naka-off sa serbisyong may iisang database, kung saan sakop ito ng isa pang pagwalis."
   },
+  "sched.jobs.persistence.username-fold-key-backfill.title": {
+    "en": "89425df1f51cb071",
+    "text": "Username fold index backfill"
+  },
+  "sched.jobs.persistence.username-fold-key-backfill.describe": {
+    "en": "0b1490dc8fcd3042",
+    "text": "Gives every directory entry written before #1395 the usernamefold and registrationpending index keys, a page of the store at a time, so self-registration's lookalike refusal and its quota on unactivated registrations find such an entry in a process that does not hold it; marks the store complete once, and is off from then on."
+  },
+  "sched.jobs.pki.ca-renew.title": {
+    "en": "cc4113b60886af6d",
+    "text": "Pag-renew ng mga CA certificate"
+  },
+  "sched.jobs.pki.ca-renew.describe": {
+    "en": "8879042a18ef5cc5",
+    "text": "Nire-renew ang Root, pagkatapos ang bawat Intermediate, pagkatapos ang bawat Issuing CA na nasa loob ng lead nito (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) gamit ang parehong key at subject, kaya nabe-verify pa rin ang lahat ng pinirmahan nito. Ang na-renew na Root ay naka-publish sa tabi ng pinalitan nito hanggang mag-expire iyon. Ang operator ang nagre-renew ng na-import na CA."
+  },
+  "sched.jobs.pki.hsm-key-destroy.title": {
+    "en": "aa2a4e974e6865f9",
+    "text": "Pagsira ng mga napalitang CA key sa HSM"
+  },
+  "sched.jobs.pki.hsm-key-destroy.describe": {
+    "en": "5300cc4ffd708e8f",
+    "text": "Sinisira ang isang CA key sa HSM na wala nang CA na humahawak (isang muling inilabas na Issuing CA, isang muling binuong sangay, isang napalitang Root, isang inalis na trust realm) kapag lumipas na ang pki.hsmKeyDestroyGraceDays at nag-expire na ang huling certificate sa ibabaw ng key, para hindi mapuno ang token. Naka-audit ang bawat pagsira at hindi na maibabalik."
+  },
   "sched.jobs.pki.pins.audit.title": {
     "en": "3ccb80617905a1db",
     "text": "Audit ng mga naka-pin na certificate"
@@ -391,13 +591,37 @@
     "en": "e5cc243756f71f7e",
     "text": "Isinasailalim ang bawat naka-pin na certificate at bawat entry ng signer truststore ng realm sa mga pagsusuri ng paranoid PKI mode, iniingatan ang resultang iginuguhit ng /admin/pki/trust, at nilolog at ime-mail ang nagbago."
   },
+  "sched.jobs.pki.replaced-key-listing.title": {
+    "en": "50eee89588ef4db6",
+    "text": "Paglista sa CRL ng mga napalitang key pair"
+  },
+  "sched.jobs.pki.replaced-key-listing.describe": {
+    "en": "9f554107fb7b0ba2",
+    "text": "Inilalagay sa CRL ng kanilang awtoridad ang mga signing key pair na pinalitan ng rotation na nabigo ang paglista noon, para malaman ng relying party na nagbabasa ng CRL o nagtatanong sa OCSP responder na binawi na ang mga ito nang hindi na kumikilos muli ang tao."
+  },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "Mga nakabinbing pagbawi ng TLS certificate"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "Binabawi ang mga TLS client at message-signing certificate na pinalitan ng rotation, o ginawa ng isang issuance at hindi nito naitago, na hindi nabawi noon, at inaayos ang issuance na huminto ang proseso, para walang manatiling valid nang hindi kumikilos muli ang may-hawak."
+  },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
     "text": "Mail ng aktibidad pagkatapos mag-sign in"
   },
   "sched.jobs.post-login.activity-mail.describe": {
-    "en": "5081eadb5d5abbeb",
-    "text": "Pinapadalhan ng paalala na mag-sign in ang mga taong naaabot ng isang tumatakbong aktibidad pagkatapos mag-sign in (#1111), kung saan hihilingin sa kanila ng aktibidad na magrehistro ng post-quantum passkey. Bumabasa bawat takbo ng isang bahagi ng populasyon ng bawat sinimulang aktibidad (ang realm, o ang unyon ng mga grupo nito) pagkatapos ng cursor, sinusulatan lamang ang mga may nakabinbing aktibidad, hindi kailanman sa loob ng pagitan ng paalala o lampas sa maximum nito, at sumusulat ng isang audit row bawat sinimulang aktibidad bawat takbo."
+    "en": "9e62432e54429d50",
+    "text": "Pinapadalhan ng paalala na mag-sign in ang mga taong naaabot ng isang tumatakbong aktibidad pagkatapos mag-sign in (#1111), kung saan hihilingin sa kanila ng aktibidad na gawin ito: magrehistro ng post-quantum passkey, post-quantum na key sa pag-encrypt ng email, o bagong PIV certificate, bawat aktibidad may sariling mensahe. Bumabasa bawat takbo ng isang bahagi ng populasyon ng bawat sinimulang aktibidad (ang realm, o ang unyon ng mga grupo nito) pagkatapos ng cursor, sinusulatan lamang ang mga may nakabinbing aktibidad, hindi kailanman sa loob ng pagitan ng paalala o lampas sa maximum nito, at sumusulat ng isang audit row bawat sinimulang aktibidad bawat takbo."
+  },
+  "sched.jobs.post-login.mail-classical-retire.title": {
+    "en": "3a94b1ec977440b8",
+    "text": "Inalis ang mga pinanatiling klasikong OpenPGP key"
+  },
+  "sched.jobs.post-login.mail-classical-retire.describe": {
+    "en": "5ecdf1cc48430c85",
+    "text": "Inaalis ang klasikong OpenPGP key na pinanatili ng post-login na aktibidad ng pag-encrypt ng mail katabi ng post-quantum na key na pumalit dito (#2009, D3), kapag lumipas na ang mailKeepClassical na araw ng profile: mula sa entry ng tao at kaya mula sa Web Key Directory. Dinadaanan lamang ang mga hilera ng pinanatiling key, hindi kailanman ang directory, at nagsusulat ng isang audit row bawat inalis na key. Ang key na lumipas na ang oras ay hindi na kasama sa directory at sa bawat pahina, tumakbo man o hindi ang job na ito."
   },
   "sched.jobs.process.memory-report.title": {
     "en": "b84bcf99d45e1ee1",
@@ -406,6 +630,22 @@
   "sched.jobs.process.memory-report.describe": {
     "en": "d4a21d654747ddc9",
     "text": "Itinatala, sa process na ito, ang buod ng run kasama ang role at memory nito: resident size, heap na nagamit at kabuuan, ang heap limit, external memory at array buffers. Debug ang log line (#341)."
+  },
+  "sched.jobs.registration.deletion.title": {
+    "en": "6358f350023a6f2d",
+    "text": "Requested account deletions"
+  },
+  "sched.jobs.registration.deletion.describe": {
+    "en": "2836abff45022bb9",
+    "text": "Deletes a person whose stsDeletionRequestedAt is older than selfService.deletionRetentionDays, through the administrator delete. A setting of 0 deletes on this run and still not inside the request that asked. Skips a service account. Pages holders of stsDeletionRequestedAt."
+  },
+  "sched.jobs.registration.expire.title": {
+    "en": "e9db1c60b8fc7aae",
+    "text": "Incomplete registrations expire"
+  },
+  "sched.jobs.registration.expire.describe": {
+    "en": "48514e10ce097473",
+    "text": "Deletes unverified pending and pending-verification people older than selfService.registrationExpiration minutes, through the administrator delete. A setting of 0 deletes nobody. Does not delete pending-approval, inactive, active or rejected people, nor a service account. Pages holders of stsRegistrationStatus."
   },
   "sched.jobs.report.build-cleanup.title": {
     "en": "e5bd8efc07f0b31b",
@@ -468,8 +708,8 @@
     "text": "Mga RISC opt-out na nagiging epektibo"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "Nagpapadala ng RISC opt-out-effective para sa bawat account na nag-opt out ang may-hawak sa /portal/signals nang hindi bababa sa risc.optOutDelayHours ang nakalipas at hindi nagkansela (RISC 1.0 section 2.8), na naglilipat sa account sa opt-out state."
+    "en": "ce7e6c2ec269fec6",
+    "text": "Nagpapadala ng RISC opt-out-effective para sa bawat account na nag-opt out ang may-hawak sa /portal/signals nang hindi bababa sa risc.optOutDelayHours ang nakalipas at hindi nagkansela (RISC 1.0 section 2.8), na naglilipat sa account sa opt-out state. Una nitong binubura ang mga marka ng rehistro na isang araw na ang tanda."
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",
@@ -500,8 +740,8 @@
     "text": "Retention ng risk"
   },
   "sched.jobs.risk.retention.describe": {
-    "en": "fbb862c0e9dfc9d1",
-    "text": "Binubura ang mga row ng mga dataset version na napalitan mahigit risk.supersededRetentionDays na ang nakalipas at ng mga tinanggihang bersyon, ang mga failure na mas matanda kaysa sa risk.failureRetentionDays, at ang mga assessment at history ng model na lampas sa risk.assessmentRetentionDays at risk.historyRetentionDays."
+    "en": "85af10e4bd909eed",
+    "text": "Binubura ang mga row ng mga dataset version na napalitan mahigit risk.supersededRetentionDays na ang nakalipas at ng mga tinanggihang bersyon, hinahawakan ang bawat dataset sa risk.maxVersionsKept (pinakalumang napalitan muna, saka pinakalumang handa), ang mga failure na mas matanda kaysa sa risk.failureRetentionDays, at ang mga assessment at history ng model na lampas sa risk.assessmentRetentionDays at risk.historyRetentionDays."
   },
   "sched.jobs.risk.stalled-imports.title": {
     "en": "752cf482464d7ae2",
@@ -518,6 +758,14 @@
   "sched.jobs.risk.upload-cleanup.describe": {
     "en": "758dfacad5326b05",
     "text": "Sa bawat process: pinananatiling sariwa ang mga dataset upload na ini-import ng process na ito, at binubura mula sa risk.uploadDirectory ang upload na hindi nagalaw ng anumang live na process sa loob ng risk.importStallMinutes — ang iniwan ng process na tumigil sa kalagitnaan ng import."
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "Naitala ang mga XML signature key na mas mababa sa RSA minimum"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "339f59277049741e",
+    "text": "Isang beses bawat realm, itinatala ang mga RSA key na mas mababa sa 3072 bit na hawak ng mga SAML application, federation partner at naka-store na certificate nito, para patuloy silang mag-verify ng XML signature sa buong 1.2.x habang naka-on ang saml.xmlSignatureRsaHonourGrandfathered; naka-off kapag naitala na ang realm (#2404)."
   },
   "sched.jobs.saml2.sp-metadata-refresh.title": {
     "en": "9f8571bb756121c9",
@@ -636,8 +884,8 @@
     "text": "Poll ng Shared Signals ng mga federation partner"
   },
   "sched.jobs.ssf.foreign-poll.describe": {
-    "en": "51871a2d4ac5a3aa",
-    "text": "Pino-poll ang bawat federation relationship na poll stream (RFC 8936) ang Shared Signals stream ng partner: vine-verify, inaaksyunan at ina-acknowledge ang mga Security Event Token na hawak nito."
+    "en": "82fb8976a2ca5609",
+    "text": "Pino-poll ang bawat federation relationship na poll stream (RFC 8936) ang Shared Signals stream ng partner: vine-verify, inaaksyunan at ina-acknowledge ang mga Security Event Token na hawak nito. Una nitong binubura ang mga marka ng stream ng mga ugnayang kinalimutan isang araw na ang nakalipas."
   },
   "sched.jobs.ssf.internal-poll.title": {
     "en": "61d86947032a491a",
@@ -655,6 +903,38 @@
     "en": "bd4794eda9c5d2d2",
     "text": "Pina-pause, dini-disable o binubura ang stream na hindi aktibo ang receiver sa loob ng ssf.inactivityTimeoutS (SSF 1.0 section 8.1.1), na inaanunsyo muna ang pause o disable gamit ang stream-updated event, at nagpapadala ng verification event sa bawat naka-enable na stream na walang natanggap mula sa transmitter na ito sa loob ng ssf.verificationEveryS (section 8.1.4)."
   },
+  "sched.jobs.ssh-user-ca.entries.title": {
+    "en": "510115184c6100fc",
+    "text": "Mga SSH user certificate sa mga entry"
+  },
+  "sched.jobs.ssh-user-ca.entries.describe": {
+    "en": "5bc74370f72a746d",
+    "text": "Isinusulat sa mga entry ng mga may hawak (stsSshUserCertificate) ang mga SSH user certificate na hindi naisulat sa entry nang inisyu, inaalis ang mga nag-expire, at sa unang takbo nito sa isang proseso ay kinokopya sa mga may hawak ang mga certificate na inisyu bago sila itinago sa mga entry."
+  },
+  "sched.jobs.ssh-user-ca.krl.title": {
+    "en": "9694f71884ac8e1b",
+    "text": "Revocation list ng SSH user CA"
+  },
+  "sched.jobs.ssh-user-ca.krl.describe": {
+    "en": "c84b42d3aab3bdde",
+    "text": "Nire-refresh ang KRL ng OpenSSH user CA ng bawat realm pagkatapos ng mga pagbawi ng inilabas na certificate at inaalis ang mga expired na pagbawi."
+  },
+  "sched.jobs.tls.ocsp-staple-refresh.title": {
+    "en": "39405433a9c454c6",
+    "text": "Pag-refresh ng OCSP staple"
+  },
+  "sched.jobs.tls.ocsp-staple-refresh.describe": {
+    "en": "3af2959d2639d8a7",
+    "text": "Muling ginagawa ang OCSP response na ini-staple ng bawat listener ng process na ito (ang main port, LDAPS, debugger at ang mga custom listener), mula sa sariling responder ng serbisyong ito, bawat ikaapat na bahagi ng pki.crlLifetimeMinutes, kaya ang isang staple ay laging malayo pa sa nextUpdate nito at naaabot ito ng revocation na ginawa sa ibang lugar. Tumatakbo sa front process ng bawat node."
+  },
+  "sched.jobs.tls.server-certificate-renew.title": {
+    "en": "d7afa3328270e140",
+    "text": "Pag-renew ng certificate ng listener"
+  },
+  "sched.jobs.tls.server-certificate-renew.describe": {
+    "en": "33005219cf398f22",
+    "text": "Nire-renew ang certificate na ipinapakita ng main port, LDAPS at debugger ng prosesong ito, gamit ang parehong key, kapag kulang na sa ikatlo ng validity nito ang natitira o nasa loob ito ng tls.serverCertificateRenewLeadDays, at inilalagay ito sa bawat socket nang walang restart. Tumatakbo sa front process ng bawat node, na nagbibigay ng na-renew na certificate sa mga request worker nito."
+  },
   "sched.jobs.tls.ticket-key-rotate.title": {
     "en": "8bb62416b0f1932c",
     "text": "Rotation ng TLS session-ticket key"
@@ -663,6 +943,38 @@
     "en": "d685d1a2ff40e09e",
     "text": "Pinapalitan ang session-ticket key na pinagsasaluhan ng mga TLS listener ng bawat node sa isang active-active cluster, kaya ang ticket na in-issue ng isang node ay maipagpapatuloy sa iba. Binubura ang key na pinalitan nito, na naglilimita kung gaano katagal mababawi mula sa ticket ang mga lihim ng ipinagpatuloy na session."
   },
+  "sched.jobs.transactions.expire.title": {
+    "en": "5b0a81e7556cf0b8",
+    "text": "Paglipas ng mga transaksyon"
+  },
+  "sched.jobs.transactions.expire.describe": {
+    "en": "263bcc9f5e3b908b",
+    "text": "Minamarkahan bilang lipas ang mga inilabas na identifikador ng transaksyon na lampas na ang buhay, sa nag-iisang rehistro na pinaghahatian ng instalasyon."
+  },
+  "sched.jobs.transactions.purge-body.title": {
+    "en": "58682a5617b937b0",
+    "text": "Paglilinis ng mga katawan ng transaksyon"
+  },
+  "sched.jobs.transactions.purge-body.describe": {
+    "en": "ea7381718128fd75",
+    "text": "Pinapalitan ng lapida ng hash ang mga terminal na hilera ng transaksyon na lampas na sa pag-iingat ng katawan. Ang isang pag-redeem na nakabinbin pa ay hindi kailanman pinipili."
+  },
+  "sched.jobs.transactions.purge-tombstone.title": {
+    "en": "fde67988374ba183",
+    "text": "Paglilinis ng mga lapida ng transaksyon"
+  },
+  "sched.jobs.transactions.purge-tombstone.describe": {
+    "en": "fb532893344e16e0",
+    "text": "Binubura ang mga lapida ng transaksyon na lampas na sa retention nito, at ang pinakaluma na lampas sa transactions.maxTombstones, para hindi kailanman tanggihan ng registry ang bagong identifier dahil sa kakulangan ng puwang. Hindi kailanman binubura ang aktibong identifier."
+  },
+  "sched.jobs.transactions.retire-pending.title": {
+    "en": "777b7ea95c186dc7",
+    "text": "Iretiro ang mga inabandonang pag-redeem ng transaksyon"
+  },
+  "sched.jobs.transactions.retire-pending.describe": {
+    "en": "944cdc94d493aefb",
+    "text": "Itinatala bilang hindi alam ang resulta ng na-redeem na transaksyon kapag nakabinbin na ito nang mas matagal sa transactions.pendingRetireS, dahil hindi kailanman naayos ang tugon nito. Nananatiling nagamit ang identifier."
+  },
   "sched.jobs.uma.sweep.title": {
     "en": "262aeee3389f2e36",
     "text": "UMA expiry"
@@ -670,6 +982,14 @@
   "sched.jobs.uma.sweep.describe": {
     "en": "167f79e724fe8b34",
     "text": "Inaalis ang bawat User-Managed Access permission ticket, persisted claims token, RPT record at nakabinbing owner approval na lampas na sa buhay nito (#1168). Ang read mismo ang nag-a-apply ng deadline, kaya ito ang paglilinis, hindi kailanman ang nagpapasya."
+  },
+  "sched.jobs.yubiotp.nonce-sweep.title": {
+    "en": "dce74787b5ae6954",
+    "text": "Pagwawalis ng nonce ng Yubico OTP"
+  },
+  "sched.jobs.yubiotp.nonce-sweep.describe": {
+    "en": "21922132f2f9b5f8",
+    "text": "Inaalis ang mga YK-VAL nonce na mas matanda sa limang minuto, at ang mga pinakamatanda lampas sa sampung libo, para hindi lumaki ang nonce map."
   },
   "sched.sentence.onDemand": {
     "en": "92e0ecb68dc6ec36",

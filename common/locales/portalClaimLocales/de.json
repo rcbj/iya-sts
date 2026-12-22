@@ -1,0 +1,20 @@
+{
+  "heading": "Namen und Adressen in einer anderen Sprache",
+  "intro": "Ein Name, Spitzname, eine Adresse, ein Profil oder eine Website kann in einer anderen Sprache gespeichert werden. Eine angeforderte Sprache ersetzt den üblichen Wert. Mehrere geben jede Sprache daneben zurück.",
+  "none": "Noch keine.",
+  "claim": "Claim",
+  "locale": "Sprache",
+  "value": "Wert",
+  "save": "Diese Sprache speichern",
+  "remove": "Entfernen",
+  "addressNote": "Für eine Adresse die Adressfelder ausfüllen. Das Wertfeld gilt für jeden anderen Claim.",
+  "formatted": "Formatierte Adresse",
+  "street_address": "Straße",
+  "locality": "Ort",
+  "region": "Region",
+  "postal_code": "Postleitzahl",
+  "country": "Land",
+  "thClaim": "Claim",
+  "thLocale": "Sprache",
+  "thValue": "Wert"
+}

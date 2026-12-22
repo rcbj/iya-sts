@@ -51,6 +51,7 @@
 
 const assert = require("assert");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -84,7 +85,7 @@ const PROD = realmId("surfp-");
 const CLIENT = ("surf-rp-" + STAMP).toLowerCase().replace(/[^a-z0-9-]/g, "");
 const REDIRECT = "https://rp.example/cb";
 const FOOTER_LINKS = [
-  "https://rcbj.github.io/iya-sts/",
+  "https://rcbj.github.io/iya-sts/v1.2.x/",
   "https://github.com/rcbj/iya-sts/issues",
   "https://github.com/rcbj/iya-sts",
   "https://www.linkedin.com/company/18811689/",
@@ -137,7 +138,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -199,7 +200,8 @@ function attr(text, name) {
 function noStoreShell(r) {
   log.debug("Entering noStoreShell().");
   log.debug("Leaving noStoreShell().");
-  return r.status === 200 && /no-store/.test(header(r, "cache-control")) &&
+  return r.status === HttpStatus.OK && /no-store/.test(header(r,
+    "cache-control")) &&
     /^text\/html/.test(header(r, "content-type")) &&
     r.headers.get("location") === null;
 }
@@ -209,7 +211,7 @@ function scriptPolicy(r) {
   const csp = header(r, "content-security-policy");
   log.debug("Leaving scriptPolicy().");
   return /frame-ancestors 'none'/.test(csp) &&
-    /script-src 'self'(;|$)/.test(csp) && !/unsafe-inline/.test(csp);
+    /script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+(;|$)/.test(csp) && !/unsafe-inline/.test(csp);
 }
 
 async function sectionHome() {
@@ -225,8 +227,9 @@ async function sectionHome() {
                             "/web/card.css\">") > 0, "card");
     assert.ok(r.raw.indexOf("<link rel=\"stylesheet\" href=\"" + p +
                             "/home.css\">") > 0, "home.css");
-    assert.ok(r.raw.indexOf("<script src=\"" + p + "/home.js\" defer>" +
-                            "</script>") > 0, "home.js");
+    assert.ok(r.raw.indexOf("<script src=\"" + p +
+                            "/home.js\" defer integrity=" +
+                            "\"") > 0, "home.js");
     assert.ok(r.raw.indexOf("<noscript>") > 0, "noscript");
     assert.strictEqual(attr(r.raw, "data-sts-prefix"), p);
     assert.ok(!/<a [^>]*href="\/admin"/.test(r.raw.split("<footer")[0]),
@@ -245,11 +248,11 @@ async function sectionHome() {
   const js = await get(DEV, "/home.js", { "Accept-Encoding": "br" });
   const css = await get(DEV, "/home.css");
   check("the bundle is served precompressed, and the stylesheet", function () {
-    assert.strictEqual(js.status, 200);
+    assert.strictEqual(js.status, HttpStatus.OK);
     assert.ok(/javascript/.test(header(js, "content-type")));
     assert.strictEqual(header(js, "content-encoding"), "br");
     assert.ok(js.raw.length > 0);
-    assert.strictEqual(css.status, 200);
+    assert.strictEqual(css.status, HttpStatus.OK);
     assert.ok(/text\/css/.test(header(css, "content-type")));
   });
   const index = await get(DEV, "/home-api");
@@ -276,7 +279,7 @@ async function sectionHome() {
       return l.id + " " + l.href;
     }), ["repo https://github.com/rcbj/iya-sts",
          "issues https://github.com/rcbj/iya-sts/issues",
-         "docs https://rcbj.github.io/iya-sts/", "console /admin",
+         "docs https://rcbj.github.io/iya-sts/v1.2.x/", "console /admin",
          "portal /portal", "report /report"]);
   });
   check("and the mode's two facts as each realm answers them", function () {
@@ -297,11 +300,11 @@ async function sectionDescriptions() {
   const asJson = await get(DEV, "/xacml?format=json");
   check("with xacml.enforceAccess on, /xacml, its script and its JSON form " +
         "are all refused to a caller presenting no certificate", function () {
-    assert.strictEqual(page.status, 403);
+    assert.strictEqual(page.status, HttpStatus.FORBIDDEN);
     assert.strictEqual(stateOf(page.raw), null);
-    assert.strictEqual(script.status, 403);
+    assert.strictEqual(script.status, HttpStatus.FORBIDDEN);
     assert.ok(!/javascript/.test(header(script, "content-type")));
-    assert.strictEqual(asJson.status, 403);
+    assert.strictEqual(asJson.status, HttpStatus.FORBIDDEN);
   });
   await setting(DEV, "xacml.enforceAccess", "false");
   const p = "/realm/" + DEV;
@@ -315,7 +318,7 @@ async function sectionDescriptions() {
           " view", function () {
       assert.ok(noStoreShell(r), r.status + " " + r.raw.slice(0, 200));
       assert.ok(r.raw.indexOf("<script src=\"" + p + f.base +
-                              "/description.js\" defer></script>") > 0);
+                              "/description.js\" defer integrity=\"") > 0);
       assert.ok(r.raw.indexOf("<noscript>") > 0 && !/<table/.test(r.raw));
       assert.ok(scriptPolicy(r), header(r, "content-security-policy"));
       assert.ok(state && state.view && state.view.kind === f.kind,
@@ -326,7 +329,7 @@ async function sectionDescriptions() {
     check(f.base + "?format=json answers " + (f.hadJson ?
           "the description document the shell carries" :
           "the view the shell carries"), function () {
-      assert.strictEqual(byQuery.status, 200);
+      assert.strictEqual(byQuery.status, HttpStatus.OK);
       assert.ok(/no-store/.test(header(byQuery, "cache-control")));
       assert.ok(/json/.test(header(byQuery, "content-type")));
       assert.deepStrictEqual(Object.keys(byQuery.body).sort(),
@@ -339,13 +342,13 @@ async function sectionDescriptions() {
     const js = await get(DEV, f.base + "/description.js");
     check(f.base + ": an Accept of JSON answers the same JSON, */* and " +
           "?format=html the shell, and its script is served", function () {
-      assert.ok(byAccept.status === 200 && byAccept.body &&
+      assert.ok(byAccept.status === HttpStatus.OK && byAccept.body &&
                 stateOf(byAccept.raw) === null);
       assert.deepStrictEqual(Object.keys(byAccept.body).sort(),
                              Object.keys(byQuery.body).sort());
       assert.ok(stateOf(star.raw) && stateOf(asked.raw),
                 star.status + " " + asked.status);
-      assert.strictEqual(js.status, 200);
+      assert.strictEqual(js.status, HttpStatus.OK);
       assert.ok(/javascript/.test(header(js, "content-type")) &&
                 js.raw.length > 0);
     });
@@ -384,7 +387,7 @@ async function sectionDescriptions() {
     const r = await get(DEV, path);
     check("GET " + path + " is a specification's endpoint, still drawn by " +
           "the server under script-src 'none'", function () {
-      assert.strictEqual(r.status, 200);
+      assert.strictEqual(r.status, HttpStatus.OK);
       assert.strictEqual(stateOf(r.raw), null);
       assert.ok(/<table|<h1>/.test(r.raw));
       assert.ok(/script-src 'none'/.test(header(r,
@@ -396,7 +399,7 @@ async function sectionDescriptions() {
   const spc = await get(DEV, "/scim/v2/ServiceProviderConfig");
   check("the SAML metadata, the SSF configuration and SCIM discovery answer " +
         "as they did, with no shell", function () {
-    assert.ok(metadata.status === 200 &&
+    assert.ok(metadata.status === HttpStatus.OK &&
               /xml/.test(header(metadata, "content-type")) &&
               /EntityDescriptor/.test(metadata.raw));
     assert.ok(ssf.body && ssf.body.issuer, ssf.raw.slice(0, 200));
@@ -414,7 +417,7 @@ async function sectionDiagnostics() {
   for (const path of gets) {
     const r = await get(DEV, path);
     check("GET " + path + " answers as an unrouted path", function () {
-      assert.strictEqual(r.status, 404);
+      assert.strictEqual(r.status, HttpStatus.NOT_FOUND);
       assert.ok(r.raw.indexOf("Cannot GET /realm/" + DEV + path) >= 0,
                 r.raw.slice(0, 200));
     });
@@ -422,7 +425,7 @@ async function sectionDiagnostics() {
   for (const path of ["/tls/trust", "/tls/trust/clear"]) {
     const r = await send(base + "/realm/" + DEV + path, { method: "POST" });
     check("POST " + path + " answers as an unrouted path", function () {
-      assert.strictEqual(r.status, 404);
+      assert.strictEqual(r.status, HttpStatus.NOT_FOUND);
       assert.ok(r.raw.indexOf("Cannot POST") >= 0, r.raw.slice(0, 200));
     });
   }
@@ -489,7 +492,7 @@ async function sectionFooter() {
     check(path + "'s shell carries exactly one footer — the five links, " +
           "the two icons, this year and the version — and links " +
           "/web/footer.css", function () {
-      assert.strictEqual(r.status, 200);
+      assert.strictEqual(r.status, HttpStatus.OK);
       assert.deepStrictEqual(footerProblems(r.raw, view.version, view.build),
                              []);
       assert.ok(r.raw.indexOf("<link rel=\"stylesheet\" href=\"/realm/" +
@@ -498,7 +501,7 @@ async function sectionFooter() {
   }
   const css = await get(DEV, "/web/footer.css");
   check("/web/footer.css is served, stacking at 500px", function () {
-    assert.strictEqual(css.status, 200);
+    assert.strictEqual(css.status, HttpStatus.OK);
     assert.ok(/^text\/css/.test(header(css, "content-type")));
     assert.ok(/max-width:500px/.test(css.raw));
   });
@@ -506,7 +509,7 @@ async function sectionFooter() {
   const iframe = await get(DEV, "/oauth2/check_session");
   check("a specification's document, the OP iframe, carries no footer",
         function () {
-    assert.strictEqual(iframe.status, 200);
+    assert.strictEqual(iframe.status, HttpStatus.OK);
     assert.ok(/<html/i.test(iframe.raw));
     assert.strictEqual(footersIn(iframe.raw).length, 0);
     assert.ok(iframe.raw.indexOf("footer.css") < 0);
@@ -530,7 +533,7 @@ async function sectionErrorPage() {
   const plain = await authorize(PROD);
   check("by default the page has its link and no timed continue",
         function () {
-    assert.strictEqual(plain.status, 400);
+    assert.strictEqual(plain.status, HttpStatus.BAD_REQUEST);
     assert.ok(plain.raw.indexOf("Continue to " + REDIRECT) >= 0);
     assert.ok(plain.raw.indexOf("http-equiv=\"refresh\"") < 0);
     assert.ok(plain.raw.indexOf("automatically in") < 0);
@@ -606,7 +609,7 @@ async function sectionWebFiles() {
                                encodeURIComponent(release));
   check("the index is the catalogs and the chooser's locales, cached for " +
         "good only under this build's identifier", function () {
-    assert.strictEqual(idx.status, 200);
+    assert.strictEqual(idx.status, HttpStatus.OK);
     assert.ok(/json/.test(header(idx, "content-type")));
     assert.ok(Array.isArray(idx.body.catalogs) &&
               idx.body.catalogs.length > 1 &&
@@ -622,10 +625,10 @@ async function sectionWebFiles() {
   const card = await get(DEV, "/web/card.css", { "Accept-Encoding": "br" });
   check("a catalog file and the card are compressed where asked",
         function () {
-    assert.strictEqual(en.status, 200);
+    assert.strictEqual(en.status, HttpStatus.OK);
     assert.strictEqual(header(en, "content-encoding"), "gzip");
     assert.ok(en.body && typeof en.body === "object");
-    assert.strictEqual(card.status, 200);
+    assert.strictEqual(card.status, HttpStatus.OK);
     assert.strictEqual(header(card, "content-encoding"), "br");
     assert.ok(/var\(--sts-accent,#12107c\)/.test(card.raw));
   });
@@ -647,14 +650,14 @@ async function sectionWebFiles() {
         "no-store 404, recorded STS-I18N-0012, and nothing is read by a " +
         "requested name", function () {
     answers.forEach(function (r, i) {
-      assert.strictEqual(r.status, 404, refused[i]);
+      assert.strictEqual(r.status, HttpStatus.NOT_FOUND, refused[i]);
       assert.strictEqual(header(r, "cache-control"), "no-store", refused[i]);
     });
     assert.ok(after >= before + 3, before + " -> " + after);
   });
   const icon = await send(base + "/realm/" + DEV + "/favicon.ico");
   check("GET /favicon.ico answers an icon kept for a day", function () {
-    assert.strictEqual(icon.status, 200);
+    assert.strictEqual(icon.status, HttpStatus.OK);
     assert.ok(/^image\/x-icon/.test(header(icon, "content-type")));
     assert.ok(/max-age=86400/.test(header(icon, "cache-control")));
   });

@@ -18,7 +18,10 @@
 // and a Pause, Resume or End button where the state allows one. **Start an
 // activity**: the groups chosen so far, a group search, and the form — the
 // activity, the reminder interval, the most mails per person and how many
-// people a run reads. Each form posts to `/admin/post-login-activities`,
+// people a run reads. Since #2009's P4 the activity is chosen by what it
+// asks — a post-quantum passkey, a post-quantum mail-encryption key, a new
+// PIV certificate — each named in the reader's words with its id beside it.
+// Each form posts to `/admin/post-login-activities`,
 // which the runtime sends to `POST /admin-api/post-login-activities/<action>`
 // (rule 7); the answer comes back as the page's notice or refusal.
 //
@@ -85,15 +88,17 @@ class PostLoginActivitiesPage {
       t.html('consolePostLoginActivities.reportLink') + '</a></p>' +
       '<h2 data-tab="activities">' +
       t.html('consolePostLoginActivities.activities') + '</h2>' +
-      WebKit.note(t.html('consolePostLoginActivities.signIn')) +
-      self.list(v, c) +
+      // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): each tab's
+      // content is one frame, its heading being the tab's label.
+      WebKit.frame(WebKit.note(t.html('consolePostLoginActivities.signIn')) +
+      self.list(v, c)) +
       '<h2 data-tab="start">' + t.html('consolePostLoginActivities.start') +
-      '</h2>' + self.startForm(v, c);
+      '</h2>' + WebKit.frame(self.startForm(v, c));
   }
 
   // A state in the reader's words. Each key is written out whole, so the
   // catalog check (`tests/i18n_catalogs.js`) can find it.
-  private static stateWord(t: Json, state: string): string {
+  static stateWord(t: Json, state: string): string {
     const words: Record<string, string> = {
       running: 'consolePostLoginActivities.state.running',
       paused: 'consolePostLoginActivities.state.paused',
@@ -102,8 +107,35 @@ class PostLoginActivitiesPage {
     return words[state] ? t.html(words[state]) : WebKit.esc(state);
   }
 
+  // An activity in the reader's words (#2009 P4), or its id where the page
+  // knows no words for it. Each key is written out whole, for the catalog
+  // check; the id is drawn beside it on the list, because the id is what
+  // the API, the audit rows and the report name.
+  static activityWord(t: Json, activity: string): string {
+    const words: Record<string, string> = {
+      'pqc-passkey-migration':
+        'consolePostLoginActivities.activityName.passkey',
+      'pqc-mail-encryption': 'consolePostLoginActivities.activityName.mail',
+      'piv-reissue': 'consolePostLoginActivities.activityName.piv'
+    };
+    return words[activity] ? t.html(words[activity])
+                           : WebKit.esc(activity);
+  }
+
+  // What starting each activity asks of the people it reaches (#2009 P4):
+  // the start form's note under the chooser, one line per activity.
+  static activityWhat(t: Json, activity: string): string {
+    const words: Record<string, string> = {
+      'pqc-passkey-migration':
+        'consolePostLoginActivities.activityWhat.passkey',
+      'pqc-mail-encryption': 'consolePostLoginActivities.activityWhat.mail',
+      'piv-reissue': 'consolePostLoginActivities.activityWhat.piv'
+    };
+    return words[activity] ? t.html(words[activity]) : '';
+  }
+
   // One act's button, a form of its own posting `action` and `id`.
-  private static actButton(t: Json, act: string, id: string): string {
+  static actButton(t: Json, act: string, id: string): string {
     const words: Record<string, string> = {
       pause: 'consolePostLoginActivities.act.pause',
       resume: 'consolePostLoginActivities.act.resume',
@@ -117,7 +149,7 @@ class PostLoginActivitiesPage {
   }
 
   // A started activity's groups, a DN a line, or everybody.
-  private static groupsCell(t: Json, groups: Json): string {
+  static groupsCell(t: Json, groups: Json): string {
     const list = Array.isArray(groups) ? groups : [];
     if (!list.length) {
       return t.html('consolePostLoginActivities.everybody');
@@ -128,7 +160,7 @@ class PostLoginActivitiesPage {
   }
 
   // The Activities tab.
-  private static list(v: Json, ctx: Json): string {
+  static list(v: Json, ctx: Json): string {
     const t = ctx.t;
     const self = PostLoginActivitiesPage;
     const list = Array.isArray(v.started) ? v.started : [];
@@ -146,8 +178,9 @@ class PostLoginActivitiesPage {
               self.actButton(t, 'end', one.id)
             : '';
       return '<tr><td><code>' + WebKit.esc(one.id) + '</code></td><td>' +
-        self.stateWord(t, one.state) + '</td><td><code>' +
-        WebKit.esc(one.activity) + '</code></td><td>' +
+        self.stateWord(t, one.state) + '</td><td>' +
+        self.activityWord(t, one.activity) + '<br><small><code>' +
+        WebKit.esc(one.activity) + '</code></small></td><td>' +
         self.groupsCell(t, one.groups) +
         '</td><td>' + t.html('consolePostLoginActivities.numbers', {
           interval: Number(one.intervalDays) || 0,
@@ -175,7 +208,7 @@ class PostLoginActivitiesPage {
   }
 
   // A number field of the start form, bounded as the API bounds it.
-  private static numberField(t: Json, name: string, bound: Json): string {
+  static numberField(t: Json, name: string, bound: Json): string {
     const b = bound || {};
     const words: Record<string, string> = {
       intervalDays: 'consolePostLoginActivities.field.intervalDays',
@@ -206,7 +239,7 @@ class PostLoginActivitiesPage {
 
   // The groups chosen so far: a table with a Remove each, or the note that
   // no group means everybody.
-  private static chosenList(chosen: Json[], ctx: Json): string {
+  static chosenList(chosen: Json[], ctx: Json): string {
     const t = ctx.t;
     const self = PostLoginActivitiesPage;
     const dns = chosen.map(function (g: Json): string {
@@ -240,7 +273,7 @@ class PostLoginActivitiesPage {
 
   // The Start tab: the chosen groups, the group search and the form, drawn
   // only for a reader who may write.
-  private static startForm(v: Json, ctx: Json): string {
+  static startForm(v: Json, ctx: Json): string {
     const t = ctx.t;
     const self = PostLoginActivitiesPage;
     if (!ctx.write) {
@@ -280,11 +313,19 @@ class PostLoginActivitiesPage {
           ? t.text('consolePostLoginActivities.noGroupMatches')
           : t.text('consolePostLoginActivities.noGroupsAtAll')
       }, t);
-    const activities = (Array.isArray(v.activities) ? v.activities : [])
-      .map(function (one: string): string {
-        return '<option value="' + WebKit.esc(one) + '">' +
-          WebKit.esc(one) + '</option>';
-      }).join('');
+    const offered: string[] = Array.isArray(v.activities) ? v.activities
+                                                           : [];
+    const activities = offered.map(function (one: string): string {
+      return '<option value="' + WebKit.esc(one) + '">' +
+        self.activityWord(t, one) + '</option>';
+    }).join('');
+    // What each one asks, under the chooser: the reader picks by what the
+    // people will be asked to do, not by an id.
+    const whats = offered.map(function (one: string): string {
+      const what = self.activityWhat(t, one);
+      return what ? '<li><strong>' + self.activityWord(t, one) +
+        '</strong> — ' + what + '</li>' : '';
+    }).join('');
     const hiddenGroups = dns.map(function (dn: string): string {
       return '<input type="hidden" name="groups" value="' +
         WebKit.esc(dn) + '">';
@@ -298,6 +339,7 @@ class PostLoginActivitiesPage {
       t.html('consolePostLoginActivities.activity') + '</label>' +
       '<select id="pla-activity" name="activity">' + activities +
       '</select></div>' +
+      (whats ? '<ul class="hint">' + whats + '</ul>' : '') +
       self.numberField(t, 'intervalDays', limits.intervalDays) +
       self.numberField(t, 'maxMails', limits.maxMails) +
       self.numberField(t, 'perRun', limits.perRun) +

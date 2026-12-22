@@ -41,9 +41,10 @@
 // **POST-QUANTUM, BEYOND SPIRE.** SPIRE's challenge has an RSA and an ECDSA
 // member and refuses any other key. A leaf carrying an ML-DSA, SLH-DSA or
 // composite key is challenged here with a third member, `pqc_signature`
-// (`{"nonce", "algorithm"}` — the key's algorithm, as the vendored engine
-// names it), answered with `{"nonce", "signature"}` over the same 32-byte
-// digest. A stock SPIRE agent never sees one — it never holds such a key —
+// (`{"nonce", "algorithm"}` — the key's algorithm, as `pqc_x509.js` names
+// it; that file is this service's own since #363), answered with
+// `{"nonce", "signature"}` over the same 32-byte digest. A stock SPIRE
+// agent never sees one — it never holds such a key —
 // so nothing about the RSA and ECDSA exchange changes; an agent that does
 // hold one can prove possession of it here, and the path to it is checked by
 // the same engine, which reads post-quantum signatures.
@@ -62,17 +63,17 @@ import CertificateTrust = require('../common/certificate_trust');
 import pki = require('../common/pki');
 import stsCrypto = require('../common/crypto');
 import agentPath = require('./spiffe_agent_path');
+import truststores = require('../common/truststores');
 
 type NodeAttestationContext =
   import('../types/spiffe-attestation').NodeAttestationContext;
 type NodeAttestationResult =
   import('../types/spiffe-attestation').NodeAttestationResult;
 
-const NONCE_LENGTH = 32;
+import SpiffeProperties = require('./properties');
+const NONCE_LENGTH = SpiffeProperties.NONCE_LENGTH;
 const DEFAULT_TEMPLATE_CN = '/{{ .PluginName }}/{{ .Fingerprint }}';
 const DEFAULT_TEMPLATE_SVID = '/{{ .PluginName }}/{{ .SVIDPathTrimmed }}';
-// ECDSA's r and s are each this many bytes on the curves SPIRE's agents use.
-const CURVE_BYTES = { 'prime256v1': 32, 'secp384r1': 48, 'secp521r1': 66 };
 
 interface X509popDeps {
   log: typeof log;
@@ -378,7 +379,8 @@ class X509popAttestor {
     const status = rpc.status;
     // THE CONFIGURATION, checked as SPIRE checks it at Configure.
     const mode = String(config.value('spiffe.x509popMode') || 'external_pki');
-    const bundleText = String(config.value('spiffe.x509popCaBundle') || '');
+    const bundleText = truststores
+      .configuredPems('spiffe-attestation-x509pop').join('\n');
     const groupText = String(config.value('spiffe.x509popGroupTemplate') ||
                              '');
     const allowedRaw = config.value('spiffe.x509popAllowedGroups');

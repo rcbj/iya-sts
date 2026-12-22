@@ -23,6 +23,7 @@
   "inventsClaimValues",
   "createsIncompletePeople",
   "acceptsUnregisteredAddresses",
+  "servesProxyBrowsersInTheClear",
   "requiresCellKek",
   "opensTestControls",
   "opensConsoleToAnyone",
@@ -37,11 +38,15 @@
   "refusesUnknownRevocationStatus",
   "refusesUnrevocableCertificates",
   "enforcesParanoidPki",
+  "staplesOcsp",
+  "revokesTokensOnAuthorizationChange",
+  "requiresCompliantDeviceForAdmin",
   "requiresPkiForGnapMtls",
   "requiresEnrollmentTls",
   "opensIntrospection",
   "opensRevocation",
   "acceptsUnverifiedIssuerTokens",
+  "issuesUnauthorizedCredentialConfigurations",
   "exchangesUnverifiedTokens",
   "authorizesDelegation",
   "grantsUndeclaredScopes",
@@ -49,6 +54,7 @@
   "grantsUncataloguedAccess",
   "honoursUngrantedPermissions",
   "enrolsKeysOnFirstUse",
+  "hidesPasskeyHolders",
   "pinsSelfIssuedKeysOnFirstUse",
   "mintsPersonDidsOnRequestAddress",
   "mintsPhotoAddressesOnRequestAddress",
@@ -59,6 +65,7 @@
   "acceptsPasswordAloneFromSecondFactorAccounts",
   "issuesTicketsOnPasswordAlone",
   "requiresSidFilteringOnTrusts",
+  "refusesOutdatedKerberosKeys",
   "recoversWeakerThanPasskeys",
   "matchesFederatedNames",
   "defaultsFederatedAutocreate",
@@ -75,7 +82,10 @@
   "embedsProtocolDebugger",
   "limitsDebuggerDestinations",
   "dialsInternalAddresses",
+  "listsInternalAddresses",
+  "blocksPublicIpEndpoints",
   "skipsOutboundTlsVerification",
+  "restrictsOutboundTlsSuites",
   "dialsPlainHttpOutbound",
   "capturesMail",
   "acceptsFileSecretDestinations",
@@ -94,22 +104,30 @@
   "restrictsUnscopedPeople",
   "confinesNamedFiles",
   "allowsCbcJwe",
+  "usesUnvalidatedImplementations",
   "requiresPkceOfEveryClient",
   "requiresSecondFactorOfEveryone",
+  "requiresAttestedHardwareOfEveryone",
   "requiresTlsToMalwareScanner",
   "minScryptParallelism",
   "refusesTokenForGoneSubject",
   "refusesAssertionWithoutAudience",
+  "countsLocalAuditDatabase",
   "warnsWithoutAuditDestination",
+  "requiresAuditDestination",
   "omitsUnapprovedSigningCurves",
   "refusesPlainSyslog",
   "refusesDefaultDatabasePassword",
+  "refusesPlaintextSeedFiles",
+  "refusesPlaintextYubiCsv",
   "requiresSecretStore",
   "redactsRequestLog",
+  "publishesBuildDetail",
   "requiresTypedLogoutToken",
   "hidesFailureDetail",
   "requiresTrustedProxyRanges",
   "refusesRepeatedTokenParameters",
+  "refusesRepeatedProtocolParameters",
   "requiresEvidenceToClearFactor",
   "defaultRsaBits",
   "expiredAssertionGraceS",
@@ -120,10 +138,13 @@
   "revokesAccessTokensAtSignOut",
   "cleartextStartupProblem",
   "narrowsUndeclaredGrants",
+  "derivesEmptyResponseModes",
   "answersScep",
   "certificateWaivers",
   "prefixesCookies",
   "accessEnforcementWaivers",
+  "smimeCbcWaivers",
+  "hstsPreloadWaivers",
   "issuesUnsignedAssertions",
   "servesWithoutSecurityHeader"
  ],
@@ -164,6 +185,13 @@
    "where": "oid4vc/vc_issuer.ts, oauth-oidc/dpop.ts"
   },
   {
+   "id": "credential-configuration-authorized",
+   "what": "The credential endpoint issues only a configuration the access token authorizes",
+   "development": "A credential_configuration_id this issuer offers is issued on any access token, because a token from another authorization server is read unverified and its scope names that server's scopes.",
+   "product": "The token's scope must carry the configuration's scope, or its authorization_details an openid_credential entry for that credential_configuration_id; otherwise the request is refused unknown_credential_configuration (HTTP 400, STS-VC-0188) and nothing is issued (#2583).",
+   "where": "oid4vc/vc_issuer.ts"
+  },
+  {
    "id": "unverified-signals",
    "what": "A received Security Event Token whose signature does not verify is refused",
    "development": "The console's and portal's own receivers accept it, record it and say why it did not verify — the debugger's posture — unless ssf.receiveRequireSignature is on. Nothing acts on it. A federation partner's Shared Signals, pushed to /federation/signals/{id} or polled, are treated the same: an unverified SET is recorded on the relationship's inbox as unverified and acted on in no way, unless ssf.receiveRequireSignature is on.",
@@ -202,7 +230,7 @@
    "id": "declared-scopes",
    "what": "A client is issued only the scopes it declared",
    "development": "Any scope a client asks for is issued, whatever its `oauthAllowedScope` lists. In BOTH modes admin:read, admin:write, the SCIM and Shared Signals scopes and the debugger permission are issued only to a client whose `oauthAllowedScope` lists them.",
-   "product": "A scope outside the client's `oauthAllowedScope` is refused invalid_scope at the authorization, pushed authorization and token endpoints (STS-OAUTH-0578) and taken off a refresh or an exchange. A client that lists nothing gets the documented default: openid, profile, email, address, phone, offline_access and this realm's OpenID4VCI scopes. A scope naming an application or a delegated permission keeps its own rules.",
+   "product": "A scope outside the client's `oauthAllowedScope` is refused invalid_scope at the authorization, pushed authorization and token endpoints (STS-OAUTH-0578) and taken off a refresh or an exchange. A client that lists nothing gets what oauth2.undeclaredClientScopes says: openid alone by default (ASVS 5.0.0 10.4.11); identity adds profile, email, address and phone; legacy, what an upgraded store keeps, adds offline_access and this realm's OpenID4VCI scopes too. A scope naming an application or a delegated permission keeps its own rules.",
    "where": "common/scope_policy.ts, oauth-oidc/oauth2.ts, gnap/gnap_grants.ts"
   },
   {
@@ -211,6 +239,13 @@
    "development": "appAllowedProtocol is a description: a token, assertion or ticket is issued whichever protocol asked.",
    "product": "The issuance policy's protocol-not-declared rule refuses an issuance through a protocol family the application is not declared for (STS-XACML-0084): an ID Token to an application declared for OAuth 2.0 alone, a SAML assertion to one declared for OpenID Connect. An application declared for nothing is not refused.",
    "where": "common/issuance_gate.js, xacml/xacml_role_pep.ts, xacml/xacml_templates.ts"
+  },
+  {
+   "id": "access-type-schemas",
+   "what": "An access type's JSON Schema is held to a subset, and each of its patterns to a bound",
+   "development": "A definition written through the console or the management API keeps its schema to the keywords a limits schema may use, and every pattern to the bound on a regular expression; anything else is refused (STS-REG-0374). One stored before that rule is still used as stored, and this row reports ASVS 5.0.0 1.3.12 as not met for it.",
+   "product": "The same.",
+   "where": "common/applications.js, common/pattern_safety.js"
   },
   {
    "id": "uncatalogued-access",
@@ -262,6 +297,13 @@
    "where": "authn/authn.ts"
   },
   {
+   "id": "passkey-holders-hidden",
+   "what": "A passwordless sign-in does not say whether the name typed holds a passkey",
+   "development": "A name holding no passkey is offered the enrolment ceremony, so the screen shows which names hold one, and a failed passkey is refused naming the check that failed.",
+   "product": "Every name gets an assertion ceremony: a holder's passkeys, or credential ids derived from the name that no authenticator holds. A failed answer is refused in one sentence either way, and the check that failed is recorded in the log and the audit log.",
+   "where": "authn/authn.ts"
+  },
+  {
    "id": "siop-did-web-pin",
    "what": "A did:web self-issued subject signs in only with a key pinned when it was enrolled",
    "development": "A did:web enrolled before key pinning, with no key pinned, signs in with the key its document names on its next sign-in, and that key is pinned then (trust on first use), with a log line and an audit row.",
@@ -304,6 +346,13 @@
    "where": "kerberos/krb5_trusts.ts, kerberos/krb5_kdc.js"
   },
   {
+   "id": "kerberos-key-iterations",
+   "what": "A person's Kerberos key derived with fewer iterations than krb5.s2kIterations asks is refused after a grace period",
+   "development": "Every stored key is used, whatever count it was made with.",
+   "product": "From krb5.s2kIterationsGraceDays (90 by default) after the realm first ran 1.2.0, an AS-REQ answered with such an AES-SHA2 key is refused KDC_ERR_KEY_EXPIRED (23), STS-KRB-0268, and the person is told to sign in on the web once, which derives the key again. The AES-SHA1 keys krb5.allowSha1Enctypes keeps stay at 4096.",
+   "where": "kerberos/krb5_person_keys.ts, kerberos/krb5_s2k_grace.js, kerberos/krb5_kdc.js"
+  },
+  {
    "id": "kerberos-second-factor",
    "what": "A person who holds or must hold a second factor gets no Kerberos ticket on a password alone",
    "development": "The KDC issues a TGT to an AS-REQ pre-authenticated with the password alone (PA-ENC-TIMESTAMP, or FAST's PA-ENCRYPTED-CHALLENGE), as it takes every password.",
@@ -321,14 +370,14 @@
    "id": "resource-metadata-import",
    "what": "An RFC 9728 protected resource metadata import is held to the rules a client of the document follows",
    "development": "A document fetched from a URL is imported with a warning when its `resource` does not match the well-known URL it came from (section 3.3) or is not https, and the URL may resolve to loopback or a private address.",
-   "product": "Both are refused, and a URL resolving to a loopback, private, link-local or reserved address is not dialled — the name is resolved once and the connection pinned to the address that was checked. A malformed document is refused in both modes.",
+   "product": "Both are refused. A private, loopback, link-local or reserved address is dialled, and the connection pinned to the address that was checked, only when security.outboundAllowedHosts admits it, as it admits private and loopback by default. A literal public IP address is not dialled. A cloud metadata address is not dialled. A malformed document is refused in both modes.",
    "where": "oauth-oidc/protected_resource_metadata.ts"
   },
   {
    "id": "mail",
    "what": "Mail is sent, not kept; a mailed link names the pinned public address",
    "development": "mail.transport `default` is the CAPTURE transport: every message is kept with its body and shown on Monitoring → Mail rather than sent, unless a real transport is configured. A mailed link is built on global.publicBaseUrl, or on the listener's configured host and port when that is empty — never on the request.",
-   "product": "`default` is `off`, and `capture` is refused on write and at start (STS-MAIL-0003), because a captured password reset link is a credential on the console. A configured transport that cannot be built stops the service starting (STS-MAIL-0002). A link is mailed only when global.publicBaseUrl is set (STS-MAIL-0015).",
+   "product": "`default` is the transport whose settings are configured, and `off` when none is or more than one is (STS-MAIL-0248). `capture` is refused on write and at start (STS-MAIL-0003), because a captured password reset link is a credential on the console. A named transport that cannot be built stops the service starting (STS-MAIL-0002); a configured one `default` found is logged instead (STS-MAIL-0249). A link is mailed only when global.publicBaseUrl is set (STS-MAIL-0015).",
    "where": "common/mail.ts"
   },
   {
@@ -342,7 +391,7 @@
    "id": "outbound-tls",
    "what": "An outbound request verifies the certificate of whoever answers, and does not go out over plain http",
    "development": "GNAP push finishes, SSF push deliveries, federation's back channels and XACML PEP nudges honour their …SkipTlsVerification settings (verification off, warned on every request) and their …AllowHttp settings (plain http to any host). SPIRE's spiffe.k8sSkipKubeletVerification is honoured too.",
-   "product": "Every …SkipTlsVerification setting, and spiffe.k8sSkipKubeletVerification, is IGNORED — logged once with its code — and refused on write through /admin and /admin-api (STS-CORE-0103); a private CA is reached through the family's …CaFile with verification on. Plain http is refused for SSF, federation and XACML whatever …AllowHttp says, and allowed for a GNAP push finish only to a loopback address (RFC 9635 section 2.5.2.1).",
+   "product": "Every …SkipTlsVerification setting, and spiffe.k8sSkipKubeletVerification, is IGNORED — logged once with its code — and refused on write through /admin and /admin-api (STS-CORE-0103); a private CA is reached through the family's …CaFile with verification on. Plain http is refused for SSF, federation and XACML whatever …AllowHttp says, and allowed for a GNAP push finish only to a loopback address (RFC 9635 section 2.5.2.1). That loopback push is delivered when security.outboundAllowedHosts admits loopback, as it does by default, and refused by the outbound address rules otherwise (#1614, #2587).",
    "where": "common/outbound_tls.ts, gnap/gnap_http.ts, ssf/ssf_http.ts, federation/federation_http.ts, xacml/xacml_pep_http.ts, spiffe/spiffe_workload_attestor_k8s.ts"
   },
   {
@@ -355,15 +404,15 @@
   {
    "id": "broken-algorithms",
    "what": "No broken algorithm is used: SHA-1 in a signature, or RSA PKCS#1 v1.5 key transport",
-   "development": "saml.signatureAlgorithm rsa-sha1 signs every XML signature with SHA-1, saml2.keyTransportAlgorithm rsa-1_5 (or an application's saml2KeyTransportAlgorithm) wraps an encrypted assertion's key with RSAES-PKCS1-v1_5, saml.allowSha1Signatures on accepts SHA-1 in a signature this service verifies, pki.signatureAlgorithm sha1-rsa or sha1-ecdsa (or a build form naming either) makes a certificate authority sign with SHA-1, and an XML element encrypted to this service with rsa-1_5 is unwrapped, and scim.digestMd5 on offers and accepts MD5 in SCIM's HTTP Digest. Every one is off unless set.",
-   "product": "Each weak value is IGNORED where it is read (logged once, STS-CORE-0106) and refused on write (STS-CORE-0103, and STS-REG-0193 on an application): XML is signed with the default rsa-sha256, keys are wrapped with rsa-oaep (and rsa-oaep-mgf1p only with crypto.allowLegacyHashes on), a SHA-1 signature is refused, a CA build or key pair naming SHA-1 is refused (STS-PKI-0191) and one inherited from a branch built in development is replaced by the key's default, and an rsa-1_5 EncryptedKey is refused before it is unwrapped (STS-KEYS-0070) — XML Encryption 1.1 section 6.1.2. scim.digestMd5 is moot, product offering no Digest at all (STS-SCIM-0056). The stronger values of every setting stay available. JOSE RSA1_5 is refused in both modes.",
-   "where": "saml/document_settings.ts, saml/saml2_sso.ts, common/crypto.js, common/pki.js, common/applications.js, scim/scim_auth.ts"
+   "development": "saml.signatureAlgorithm rsa-sha1 signs every XML signature with SHA-1, saml2.keyTransportAlgorithm rsa-1_5 (or an application's saml2KeyTransportAlgorithm) wraps an encrypted assertion's key with RSAES-PKCS1-v1_5, saml.allowSha1Signatures on accepts SHA-1 in a signature this service verifies, pki.signatureAlgorithm sha1-rsa or sha1-ecdsa (or a build form naming either) makes a certificate authority sign with SHA-1, and an XML element encrypted to this service with rsa-1_5 is unwrapped, and scim.digestMd5 on offers and accepts MD5 in SCIM's HTTP Digest. Every one is off unless set. A RIPEMD-160, SHA-224 or SHA3-224 XML signature or DigestMethod is accepted and recorded as weak. A TLS client certificate chain with a SHA-224 or SHA3-224 signature verifies.",
+   "product": "Each weak value is IGNORED where it is read (logged once, STS-CORE-0106) and refused on write (STS-CORE-0103, and STS-REG-0193 on an application): XML is signed with the default rsa-sha256, keys are wrapped with rsa-oaep (and rsa-oaep-mgf1p only with crypto.allowLegacyHashes on), a SHA-1 signature is refused, a CA build or key pair naming SHA-1 is refused (STS-PKI-0191) and one inherited from a branch built in development is replaced by the key's default, and an rsa-1_5 EncryptedKey is refused before it is unwrapped (STS-KEYS-0070) — XML Encryption 1.1 section 6.1.2. scim.digestMd5 is moot, product offering no Digest at all (STS-SCIM-0056). The stronger values of every setting stay available. JOSE RSA1_5 is refused in both modes. A RIPEMD-160, SHA-224 or SHA3-224 XML signature or DigestMethod is refused (STS-KEYS-0275) unless saml.acceptedSignatureAlgorithms or saml.acceptedDigestAlgorithms names it, and accepted then with a warning logged once (STS-KEYS-0276). A TLS client certificate chain with a SHA-224 or SHA3-224 signature is treated as unverified (STS-TLS-0104), and such an X509-SVID is refused (STS-SPIFFE-0160), unless tls.acceptSha224ClientCertificates is on, when each is accepted and logged once as weak (STS-TLS-0105).",
+   "where": "saml/document_settings.ts, saml/saml2_sso.ts, common/crypto.js, common/signature_policy.ts, common/pki.js, common/applications.js, scim/scim_auth.ts, tls/tls_server.js, spiffe/spiffe_auth.ts, common/forwarded_client_certificate.ts"
   },
   {
    "id": "jose-key-sizes",
    "what": "A JWS is verified only with a key of the size RFC 7518 requires",
    "development": "An RSA key under 2048 bits (RFC 7518 section 3.3, RFC 8230 section 5 for COSE) and an HMAC key shorter than its hash output (RFC 7518 section 3.2) — a short client_secret under client_secret_jwt — still verify, so a client holding one can be exercised. WEAKER THAN THE SPECIFICATION: both are MUSTs.",
-   "product": "Both are refused at the signature check, in the shared verifier, in verifyJws() and (RSA) for a WebAuthn key. A minted client_secret is 48 random bytes by default (oauth2.registeredSecretBytes), long enough for HS512. In BOTH modes an empty HMAC key, an RSA exponent below 3 or even (a forgery, not a weak key), an RSA modulus with the ROCA fingerprint (CVE-2017-15361), a JWK whose use is not \"sig\" or whose key_ops lack \"verify\", and a segment that is not canonical base64url are refused.",
+   "product": "Both are refused at the signature check, in the shared verifier, in verifyJws() and (RSA) for a WebAuthn key. A new peer RSA key under keys.peerRsaMinBits (3072 by default, NIST SP 800-57) is also refused; a WebAuthn key and this service's own keys are held to 2048, and a key of at least 2048 bits already registered keeps verifying while keys.peerRsaHonourGrandfathered is on. A minted client_secret is 48 random bytes by default (oauth2.registeredSecretBytes), long enough for HS512. In BOTH modes an empty HMAC key, an RSA exponent below 3 or even (a forgery, not a weak key), an RSA modulus with the ROCA fingerprint (CVE-2017-15361), a JWK whose use is not \"sig\" or whose key_ops lack \"verify\", and a segment that is not canonical base64url are refused.",
    "where": "common/crypto.js"
   },
   {
@@ -379,6 +428,13 @@
    "development": "A key on any curve node reads verifies — secp160, secp192, secp224 among them — so a partner on one can be exercised. WEAKER THAN NIST SP 800-57's 112-bit floor for the smallest of them.",
    "product": "Only P-256, P-384, P-521 and brainpoolP256r1 and larger verify, and secp256k1 where keys.acceptedSigningAlgorithms or keys.signingAlgorithms names ES256K; any other curve is refused (STS-KEYS-0077) and a certificate on one is not registered.",
    "where": "common/crypto.js"
+  },
+  {
+   "id": "xml-rsa-floor",
+   "what": "An XML signature is verified only with an RSA key of at least saml.xmlSignatureMinRsaBits",
+   "development": "No floor (saml.xmlSignatureMinRsaBits is 0), so a partner holding a 1024-bit key can be exercised.",
+   "product": "An RSA key under 3072 bits is refused (STS-KEYS-0255) and a certificate with one is not registered (STS-KEYS-0256), unless its digest is in saml.xmlSignatureRsaExemptKeys. A key registered before 1.2.0 keeps verifying through 1.2.x while saml.xmlSignatureRsaHonourGrandfathered is on; each is listed below.",
+   "where": "common/crypto.js, common/xml_rsa_grandfathered.js"
   },
   {
    "id": "kerberos-deprecated-enctypes",
@@ -416,6 +472,13 @@
    "where": "oauth-oidc/oauth2.ts"
   },
   {
+   "id": "derived-response-modes",
+   "what": "A client listing no response modes uses only the ones its response types need",
+   "development": "A client whose oauthResponseMode lists nothing may use any response mode the server offers.",
+   "product": "A client whose oauthResponseMode lists nothing is held at the authorization endpoint to the modes its response types derive (code where it declares none), as a new client's list is written, unless oauth2.emptyResponseModesMeanAny is on (STS-OAUTH-1016). Nothing stored changes.",
+   "where": "oauth-oidc/oauth2.ts, common/applications.js"
+  },
+  {
    "id": "no-default-admin-name",
    "what": "No account carries a default administrator name",
    "development": "The bootstrap administrator is admin, which every test and walkthrough signs in as.",
@@ -428,6 +491,13 @@
    "development": "OAEP over SHA-1, the SHA-1 PKINIT key derivation and the HMAC-MD5 checksum of S4U2Self are available.",
    "product": "They are off unless crypto.allowLegacyHashes is on. TOTP remains HMAC-SHA-1 by default, for authenticator compatibility, and PKINIT keeps the SHA-1 paChecksum RFC 4556 defines.",
    "where": "common/crypto.js, kerberos/krb5_pkinit.ts, kerberos/krb5_kdc.js"
+  },
+  {
+   "id": "outbound-tls-suites",
+   "what": "An outbound TLS connection offers only forward-secret suites",
+   "development": "With outboundTls.defaultProfile at auto, a connection no rule maps offers Node.js's own list, which includes RSA key exchange and CBC suites for TLS 1.2.",
+   "product": "With outboundTls.defaultProfile at auto, a connection no rule maps uses the built-in forward-secret profile: TLS 1.2 or 1.3, the TLS 1.3 suites and the four ECDHE AES-GCM TLS 1.2 suites, hybrid ML-KEM groups first. A partner that speaks nothing else is reached by mapping it to a wider profile in outboundTls.rules.",
+   "where": "common/outbound_tls_profiles.ts"
   },
   {
    "id": "named-file-roots",
@@ -444,6 +514,13 @@
    "where": "common/authn_policy.ts"
   },
   {
+   "id": "attested-hardware-everyone",
+   "what": "A phishing-resistant hardware factor is required of everybody",
+   "development": "The authentication policy decides, and by default a hardware factor is not required.",
+   "product": "The authentication policy decides, as in development, while authn.allowOptionalAttestedHardware is on, the default. With it off, a browser sign-in needs a passkey, security key or smart card the person acts on. Federation, the built-in administrator and a program session are not asked.",
+   "where": "authn/authn.ts"
+  },
+  {
    "id": "factor-clear-evidence",
    "what": "Clearing a second factor needs a stated proof of identity",
    "development": "An administrator may clear a factor by naming the person.",
@@ -458,6 +535,13 @@
    "where": "common/mode.js"
   },
   {
+   "id": "repeated-protocol-parameters",
+   "what": "A SAML, WS-Federation or federation request gives each parameter once",
+   "development": "A parameter repeated in the query string or the body, or given in both, is merged: the body wins over the query, and the last of a repeated form field counts.",
+   "product": "It is refused with HTTP 400 (STS-CORE-0173): on the protocol's error page at an endpoint that has one, as invalid_request at the back-channel logout endpoint, and as plain text on every other path under /saml2, /saml11 and /wsfed.",
+   "where": "common/protocol_repeats.ts"
+  },
+  {
    "id": "no-known-secrets",
    "what": "Logs and the database hold no well-known secrets",
    "development": "At debug level the log carries whole requests and responses, and the database may use a demonstration password.",
@@ -465,11 +549,32 @@
    "where": "common/helpers.js, persistence/persistence.js"
   },
   {
+   "id": "plaintext-seed-files",
+   "what": "A vendor's token seed file must be encrypted",
+   "development": "A PSKC seed file whose token secrets are in plaintext is imported like an encrypted one.",
+   "product": "A PSKC seed file whose token secrets are in plaintext is refused unless pskc.allowPlaintextImport is on; an encrypted one is opened with the key or password given with the upload, which is never stored.",
+   "where": "common/pskc.ts, common/oath_tokens.ts"
+  },
+  {
+   "id": "plaintext-yubiotp-csv",
+   "what": "A YubiKey OTP seed file must not be a list of AES keys",
+   "development": "A CSV of serial, public id, private id and AES key is imported like any other inventory file.",
+   "product": "That CSV is refused unless yubiotp.allowPlaintextImport is on. The keys are sealed once the file is accepted, and the file itself is not kept.",
+   "where": "common/yubiotp.ts, common/yubiotp_store.ts"
+  },
+  {
    "id": "sso-consent",
    "what": "Single sign-on asks before it signs a person in to an application",
    "development": "SAML 2.0, SAML 1.1 and WS-Federation sign a person in from their session without asking.",
    "product": "A person is asked once per application before SAML 2.0, SAML 1.1 or WS-Federation signs them in to it, and the answer is kept. saml2.ssoConsent, saml11.ssoConsent and wsfed.ssoConsent turn it off per protocol, and an application's own value overrides them.",
    "where": "common/sso_consent.ts"
+  },
+  {
+   "id": "build-detail",
+   "what": "The exact build is shown only to administrators",
+   "development": "Every page footer, the sign-in, portal and reports APIs and their OpenAPI documents carry the version, build number, build time and commit, and the User-Agent of every request this service makes names the version.",
+   "product": "None of them carries the build: the footer has no version line, an OpenAPI document names the API's own version, and the User-Agent is the product name alone. The console and the management API still show the build. security.publishBuildInfo set to on shows it again.",
+   "where": "common/page_footer.ts, common/page_locale.ts, common/version.js, authn/authn_api.ts, account-api/account_api.ts"
   },
   {
    "id": "secrets-from-store",
@@ -483,6 +588,20 @@
    "what": "The audit log should leave this service",
    "development": "Nothing is said about audit export.",
    "product": "Add an audit export destination, so that a copy of the log is out of reach of a compromise here. Until one exists the service logs a warning for that realm.",
+   "where": "common/audit_export.ts"
+  },
+  {
+   "id": "audit-append-only",
+   "what": "The audit log cannot be changed through the service's own database credential",
+   "development": "Where minted state persists (request workers or several nodes, or keys.source=persisted) the log is written as in product. Otherwise it is in memory and goes with the process.",
+   "product": "Each event is one sealed row of sts_audit, where the service's database role may add and read rows and nothing else; old rows leave only through the table owner's retention function, which keeps at least 1000 in each realm. Where the role can change the table — it owns it, or holds UPDATE, DELETE or TRUNCATE on it — this is reported as not met (STS-AUDIT-0019) and the service runs.",
+   "where": "persistence/audit_store.js, postgres/schema.sql, mariadb/schema.sql"
+  },
+  {
+   "id": "audit-export-destination",
+   "what": "The audit log has a target: this service's own database or a destination outside it",
+   "development": "Nothing is said when no audit export destination is enabled.",
+   "product": "The audit log this service keeps in its own store counts as the target while auditExport.localDatabase is on, the default; only a postgres or MariaDB store keeps it across a restart. With that setting off, a realm whose audit export is off, or that has no enabled destination, does not start unless auditExport.allowNone is on. With that waiver the gap is reported as not met here, on the Audit export page and in GET /admin-api/audit-export (withoutDestination), and logged once per process (STS-AUDIT-0017).",
    "where": "common/audit_export.ts"
   },
   {
@@ -503,7 +622,7 @@
    "id": "bootstrap-password-file",
    "what": "The bootstrap password stays out of the log",
    "development": "The generated password is written to the service log.",
-   "product": "It is written to a file only this service can read, and the log says where, unless admin.logBootstrapPassword is on.",
+   "product": "It is written to a file only this service can read, and the log says where, unless admin.logBootstrapPassword is on. A trust realm's file adds a hyphen and the realm id to that name. A later start deletes a file once the password in it no longer opens its account.",
    "where": "common/credentials.ts"
   },
   {
@@ -519,6 +638,20 @@
    "development": "A128CBC-HS256, A192CBC-HS384 and A256CBC-HS512 are offered and accepted, and A128CBC-HS256 is the default.",
    "product": "Only AES-GCM is offered or accepted, and it is used where a client names no enc, unless crypto.allowCbcJwe is on.",
    "where": "common/crypto.js, common/applications.js"
+  },
+  {
+   "id": "unvalidated-implementations",
+   "what": "Cryptography runs on validated implementations",
+   "development": "The HPKE KDFs TurboSHAKE128 and TurboSHAKE256, which run in JavaScript because OpenSSL has none, may be used. No JWE alg this service offers names them.",
+   "product": "They are refused before any secret reaches them (STS-KEYS-0281). Every HPKE KDF a JWE alg here names is HKDF or SHAKE256 on OpenSSL, so nothing else changes.",
+   "where": "common/crypto.js"
+  },
+  {
+   "id": "smime-authenticated-encryption",
+   "what": "S/MIME mail is authenticated encryption",
+   "development": "Mail encrypted to an S/MIME certificate is an AuthEnvelopedData under AES-256-GCM, unless mail.smimeContentEncryption is aes256-cbc, which sends an EnvelopedData under AES-256-CBC with no integrity protection. Nothing is reported either way.",
+   "product": "The same, and while mail.smimeContentEncryption is aes256-cbc this row reports ASVS 5.0.0 11.3.3 as not met.",
+   "where": "common/crypto.js, common/mail_transports.ts"
   },
   {
    "id": "unscoped-people",
@@ -864,6 +997,27 @@
    "where": "common/certificate_trust.ts, common/pki.js, common/crypto.js, common/signer_truststore.ts"
   },
   {
+   "id": "admin-compliant-device",
+   "what": "A person's credential for the administrative surface (the console, an admin:* scope) needs a compliant registered device",
+   "development": "OFF (devices.requireCompliantDeviceForAdmin=auto): an administrator signs in to the console from any browser, as before. Set it to on to exercise the rule here.",
+   "product": "ON (devices.requireCompliantDeviceForAdmin=auto): the issuance policy's device-required-admin rule refuses, at the token endpoint, every console token and every person's admin:* token that did not come from a compliant registered device of their own (STS-DEVICE-0054). It is ARMED per realm the first time a console administrator is issued one from a compliant device, and until then every administrator is admitted, so an install with no compliant device is never locked out; once armed it stays armed, and a program (the deployment's management credential) is the way back in. Directory > Devices says whether this realm is armed.",
+   "where": "common/admin_device_requirement.ts, common/issuance_gate.js, xacml/xacml_templates.ts"
+  },
+  {
+   "id": "authorization-change-revocation",
+   "what": "Taking a role, a membership or a permission away revokes the outstanding tokens that carry it",
+   "development": "OFF (oauth2.revokeOnAuthorizationChange=auto): a token keeps what it was issued with until it expires, and the CAEP token-claims-change is the only reaction. Set oauth2.revokeOnAuthorizationChange=on to revoke here.",
+   "product": "ON (oauth2.revokeOnAuthorizationChange=auto): a role or a role membership taken from a person, a person leaving a group, a delegated permission revoked, a permission removed from its resource or an allowed scope removed revokes the affected access and refresh tokens at once, found through the token register's index, so introspection, the refresh grant and this service's own resource servers refuse them. A JWT access token a third party validates by its signature alone is not reached; the CAEP signal is still sent.",
+   "where": "oauth-oidc/authorization_revocation.ts, common/admin_stats.js, ldap/ldap_server.js, common/applications.js"
+  },
+  {
+   "id": "ocsp-stapling",
+   "what": "Every TLS listener staples an OCSP response for the certificate it presents",
+   "development": "OFF (tls.ocspStapling=auto): a client that asks for the certificate status gets none, as before, and checks the responder named in the certificate itself if it checks at all. Set tls.ocspStapling=on to staple here.",
+   "product": "ON (tls.ocspStapling=auto): the main port, LDAPS, the debugger and every custom listener staple the answer this service's own OCSP responder gives for their certificate, made in the process holding the socket and refreshed before its nextUpdate. A certificate from an outside authority is not stapled, and a staple that cannot be made leaves the handshake without one (STS-TLS-0079), never failed.",
+   "where": "tls/ocsp_stapling.ts, common/pki_revocation.js"
+  },
+  {
    "id": "gnap-mtls-trust",
    "what": "A GNAP key proved by mutual TLS is a certificate a trusted authority issued to the client",
    "development": "PINNED (gnap.mtlsTrust=auto): the TLS client certificate must be the one the key names — by thumbprint, or the same public key — and a self-signed one is accepted (RFC 9635 section 7.3.2). No chain is built. A certificate this service or another authority REVOKED is refused all the same (pki.revocationCheck).",
@@ -925,6 +1079,13 @@
    "development": "A TPM2_Certify statement whose extraData is not a live nonce issued at EST /nonce to the same client and cookie (none fetched, expired, already spent, another client's, or a request over SCEP, which has no nonce operation) keeps its level and is recorded with freshness UNPROVEN and the reason. A nonce that matches is spent.",
    "product": "Such a statement is refused (STS-DEVICE-0050): a captured attestation replayed in a new request for the same key is not a key made and held in a TPM now. A device certificate with a TPM attestation is therefore issued over EST only, after /nonce (draft-ietf-lamps-attestation-freshness section 5.1).",
    "where": "common/cert_enrollment.ts, common/device_enrolment.ts, est/est.ts"
+  },
+  {
+   "id": "pep-proxy-origin",
+   "what": "A remote PEP's reverse proxy is reached by a browser over https",
+   "development": "A proxy configuration may name a plain-http publicBaseUrl, so a stack on one machine needs no listener certificate for the proxy.",
+   "product": "A publicBaseUrl that is not https is refused (STS-XACML-0188): the session mechanism's sign-in returns an authorization code there and its session cookie is Secure.",
+   "where": "xacml/xacml_pep_proxy.ts"
   }
  ],
  "notYet": [

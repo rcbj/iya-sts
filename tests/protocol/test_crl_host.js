@@ -21,7 +21,7 @@
 //
 // **THE LIST IS A REAL ONE, SIGNED BY THE AUTHORITY IT IS ABOUT.** An empty
 // RFC 5280 CRL, v2, with a cRLNumber and the authority key identifier, signed
-// with the CA's own key through pkijs (the library `common/vendored/x509.js`
+// with the CA's own key through pkijs (the library `common/crypto_impl/x509.js`
 // builds the certificates with, reached through the same install so the Web
 // Crypto engine `key_material.js` sets up is the one that signs). The service
 // fetches it, verifies it against the issuer it walked to, and answers GOOD —
@@ -35,7 +35,11 @@
 // runner's name on the compose network, `tests`), which is the address
 // `sts_outbound_tls.js` and the GNAP push jobs already stand their listeners
 // on, for the same reason. `localhost` when neither is set: a hand run against
-// a service on the same host. The server is `unref()`ed, so it never keeps a
+// a service on the same host. `TEST_CRL_HOST` comes first (#2403): in an AWS
+// callback task it is the task's private DNS NAME, which the environment's
+// nodes list in `pki.revocationInternalHosts` — a product node refuses a CRL
+// on a private address it is not told about, and the task's address is not
+// known until it starts. The server is `unref()`ed, so it never keeps a
 // job alive. A job that mints a chain and exits takes its list with it, which
 // is right: its certificates are not presented after it has gone.
 //
@@ -55,11 +59,16 @@ const nodeCrypto = require("crypto");
 
 const log = require("bunyan").createLogger({ name: "test_crl_host",
   level: process.env.LOG_LEVEL || "info" });
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, NOT_FOUND: 404 };
 
 const REPO = process.env.MOCK_STS_DIR || path.join(__dirname, "..", "..");
 // Required for its side effect as well: it installs the Web Crypto engine the
-// pkijs below signs with. The same install `x509.js` uses, resolved from the
-// vendored directory so that it IS the same instance.
+// pkijs below signs with. The same install `x509.js` uses, resolved from
+// `common/crypto_impl` so that it IS the same instance.
 require(path.join(REPO, "common", "crypto_impl", "key_material.js"));
 const VENDORED = path.join(REPO, "common", "crypto_impl");
 const pkijs = require(require.resolve("pkijs", { paths: [VENDORED] }));
@@ -69,7 +78,8 @@ const asn1js = require(require.resolve("asn1js", { paths: [VENDORED] }));
 function hostName() {
   log.debug("Entering hostName().");
   log.debug("Leaving hostName().");
-  return String(process.env.OUTBOUND_TEST_HOST ||
+  return String(process.env.TEST_CRL_HOST ||
+                process.env.OUTBOUND_TEST_HOST ||
                 process.env.GNAP_PUSH_HOST || "localhost");
 }
 
@@ -117,8 +127,9 @@ async function signingKeyOf(privateKeyPem) {
   return imported;
 }
 
-// AN EMPTY CRL signed by `ca` — `{ pem | certificatePem, privateKeyPem }` —
-// fresh for `days` (1 by default). DER bytes.
+// A CRL signed by `ca` — `{ pem | certificatePem, privateKeyPem }` — fresh
+// for `days` (1 by default), EMPTY unless `revoked` lists serial numbers
+// (hexadecimal, #2089: a job that needs a revoked leaf). DER bytes.
 async function crlFor(ca, options) {
   log.debug("Entering crlFor().");
   const opts = options || {};
@@ -148,6 +159,17 @@ async function crlFor(ca, options) {
       }).toSchema().toBER(false) }));
   }
   crl.crlExtensions = new pkijs.Extensions({ extensions: extensions });
+  const revoked = (opts.revoked || []).map(function (serialHex) {
+    const hex = String(serialHex).replace(/[^0-9a-f]/gi, "");
+    return new pkijs.RevokedCertificate({
+      userCertificate: new asn1js.Integer({ valueHex: arrayBufferOf(
+        Buffer.from(hex.length % 2 ? "0" + hex : hex, "hex")) }),
+      revocationDate: new pkijs.Time({ type: 0,
+                                       value: new Date(now - 30000) }) });
+  });
+  if (revoked.length) {
+    crl.revokedCertificates = revoked;
+  }
   await crl.sign(await signingKeyOf(keyPem), "SHA-256");
   log.debug("Leaving crlFor().");
   return Buffer.from(crl.toSchema(true).toBER(false));
@@ -167,11 +189,11 @@ function crlHost() {
     const body = documents[String(req.url || "").split("?")[0]];
     if (!body || req.method !== "GET") {
       // error-code: none — a test fixture, not the service
-      res.writeHead(404);
+      res.writeHead(HttpStatus.NOT_FOUND);
       res.end();
       return;
     }
-    res.writeHead(200, { "Content-Type": "application/pkix-crl",
+    res.writeHead(HttpStatus.OK, { "Content-Type": "application/pkix-crl",
                          "Content-Length": String(body.length) });
     res.end(body);
   });

@@ -200,6 +200,7 @@ class EncryptionPage {
         '<th>' + t.html('consoleEncryption.thUsedFrom') + '</th><th>' +
         t.html('consoleEncryption.thAge') + '</th><th>' +
         t.html('consoleEncryption.thValues') + '</th>' +
+        '<th>' + t.html('consoleEncryption.thEncryptions') + '</th>' +
         '<th>' + t.html('consoleEncryption.thKeyId') +
         '</th></tr></thead><tbody>' +
         dk.keys.map(function (k: Json): string {
@@ -217,13 +218,22 @@ class EncryptionPage {
                                     { when: k.countedAt })) + '"' : '') +
             '>' +
             kit.esc(k.values === null ? '—' : String(k.values)) + '</td>' +
+            // ENCRYPTIONS (ASVS 5.0.0 11.3.4): reserved under the key, of
+            // its bound; a dash for a key that is not bound (AES-SIV).
+            '<td>' + kit.esc(k.encryptions === null ||
+                             k.encryptions === undefined ? '—'
+              : String(k.encryptions) + ' / ' + String(k.maxEncryptions)) +
+            '</td>' +
             '<td>' + kit.clipped(k.id, 40, t) + '</td></tr>';
 
         }).join('') + '</tbody></table>' + nav.foot
       : '<p class="muted">' + t.html('consoleEncryption.noDataKey') + '</p>';
     let forms = '';
     if (life && life.on && ctx.write) {
-      forms = '<h4>' + t.html('consoleEncryption.rotateByHand') + '</h4>' +
+      // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): each door a
+      // frame inside the tab's.
+      forms = kit.frame('<h4>' + t.html('consoleEncryption.rotateByHand') +
+        '</h4>' +
         '<form method="post" action="/admin/encryption/data-keys">' +
         '<input type="hidden" name="action" value="rotate-data-keys">' +
         '<label>' + t.html('consoleEncryption.realmLabel') +
@@ -248,8 +258,8 @@ class EncryptionPage {
             '<button type="submit" id="data-keys-count">' +
             t.html('consoleEncryption.countNow') + '</button> ' +
             t.html('consoleEncryption.countNote') + '</form>'
-          : '') +
-        '<h4>' + t.html('consoleEncryption.rotateKek') + '</h4>' +
+          : '')) +
+        kit.frame('<h4>' + t.html('consoleEncryption.rotateKek') + '</h4>' +
         (life.kekRotation
           ? '<form method="post" action="/admin/encryption/data-keys">' +
             '<input type="hidden" name="action" value="rotate-kek">' +
@@ -260,7 +270,7 @@ class EncryptionPage {
             EncryptionPage.fill(
               t.html('consoleEncryption.notFromHere',
                      EncryptionPage.marks({ reason: 1 })),
-              { reason: life.kekRotationOffReason }) + '</p>');
+              { reason: life.kekRotationOffReason }) + '</p>'));
 
     }
     return status + tiles + '<p class="muted">' + kit.esc(dk.note) +
@@ -275,6 +285,60 @@ class EncryptionPage {
    * @param json - `encryptionJson()`'s answer
    * @returns the body as HTML
    */
+  /**
+   * The *What is in memory* note (ASVS 11.7.2): the secure heap, the
+   * core-dump limit, the data keys in memory and dropped, and where the
+   * key-encryption key is. Nothing when the answer carries no `memory`.
+   *
+   * @param m - the answer's `memory`
+   * @param t - the page's translator
+   * @returns the note's markup
+   */
+  static memoryBlock(m: Json, t: Json): string {
+    if (!m) {
+      return '';
+    }
+    const heap = m.secureHeap || {};
+    const core = m.coreDumps || {};
+    const dk = m.dataKeys || {};
+    const state = String(heap.state || 'off');
+    const stateText = state === 'locked'
+      ? t.html('consoleEncryption.memStateLocked')
+      : (state === 'unlocked' ? t.html('consoleEncryption.memStateUnlocked')
+                              : t.html('consoleEncryption.memStateOff'));
+    const rows: Array<[string, string]> = [
+      [t.html('consoleEncryption.memSecureHeap'),
+       heap.enabled
+         ? t.html('consoleEncryption.memSecureHeapOn',
+                  { total: String(heap.totalBytes),
+                    used: String(heap.usedBytes) })
+         : t.html('consoleEncryption.memSecureHeapOff')],
+      [t.html('consoleEncryption.memLocked'), stateText],
+      [t.html('consoleEncryption.memCoreDumps'),
+       !core.known ? t.html('consoleEncryption.memUnknown')
+         : (core.disabled ? t.html('consoleEncryption.memCoreOff')
+                          : t.html('consoleEncryption.memCoreOn'))],
+      [t.html('consoleEncryption.memDataKeys'),
+       t.html('consoleEncryption.memDataKeysHeld',
+              { resident: String(dk.resident || 0),
+                held: String(dk.held || 0),
+                evicted: String(dk.evicted || 0) }) + ' ' +
+       (Number(dk.idleS) > 0
+         ? t.html('consoleEncryption.memIdle', { s: String(dk.idleS) })
+         : t.html('consoleEncryption.memIdleOff'))],
+      [t.html('consoleEncryption.memKek'),
+       m.kekInProcess ? t.html('consoleEncryption.memKekHere')
+                      : t.html('consoleEncryption.memKekElsewhere')]
+    ];
+    return kit.note(
+      '<p>' + kit.esc(String(m.note || '')) + '</p>' +
+      '<table class="grid"><tbody>' +
+      rows.map(function (row) {
+        return '<tr><th>' + row[0] + '</th><td>' + row[1] + '</td></tr>';
+      }).join('') + '</tbody></table>',
+      t.html('consoleEncryption.memTitle'));
+  }
+
   static body(ctx: Json, json: Json): string {
     const self = this;
     const t = ctx.t;
@@ -324,6 +388,35 @@ class EncryptionPage {
       }).join(', ') + '. ' + t.html('consoleEncryption.providersSelect') +
       '</p>',
       t.html('consoleEncryption.keyTitle'));
+
+    // THIS REALM'S SIGNING KEYS, IN THE HSM OR IN SOFTWARE (#1955 P8): the
+    // algorithm names are data and drawn as they come; the sentence is the
+    // view's.
+    const sk = json.signingKeys || { inHsm: [], inSoftware: [] };
+    const names = function (list: any[]): string {
+      return (list || []).map(function (one) {
+        return '<code>' + kit.esc(String(one)) + '</code>';
+      }).join(', ') || '&mdash;';
+    };
+    const signingBlock = kit.note(
+      '<p>' + kit.esc(String(sk.note || '')) + '</p>' +
+      '<table class="grid"><tbody>' +
+      '<tr><th>' + t.html('consoleEncryption.signingStore') + '</th><td>' +
+      '<code>' + kit.esc(String(sk.store || 'software')) + '</code>' +
+      (sk.token ? ' &mdash; <code>' + kit.esc(String(sk.token)) +
+        '</code>' : '') +
+      (sk.refused ? ' &mdash; ' + t.html('consoleEncryption.signingRefused')
+                  : '') + '</td></tr>' +
+      '<tr><th>' + t.html('consoleEncryption.signingInHsm') + '</th><td>' +
+      names(sk.inHsm) + '</td></tr>' +
+      '<tr><th>' + t.html('consoleEncryption.signingInSoftware') +
+      '</th><td>' + names(sk.inSoftware) + '</td></tr>' +
+      '</tbody></table>',
+      t.html('consoleEncryption.signingTitle'));
+
+    // WHAT IS IN MEMORY (ASVS 11.7.2): the figures are the drawing process's
+    // own; the note is the view's sentence, drawn as it comes.
+    const memoryBlock = EncryptionPage.memoryBlock(json.memory, t);
 
     // **THE LIMITS, DRAWN AS A WARNING RATHER THAN A NOTE.** Everything else on
     // this page says what IS encrypted, and a reader who stops there comes away
@@ -391,21 +484,29 @@ class EncryptionPage {
     // and the data encryption keys with their controls. The key, the
     // algorithm and the counting are what the page explains and reports,
     // and are Metadata.
+    // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): each tab's
+    // heading stays at the top level, its content one frame; the Metadata
+    // sections between the tabs are `metadataFrame()`s, which keep them
+    // there.
     return tiles + what +
                   '<h3 data-tab="classes">' +
                   t.html('consoleEncryption.hEncrypted') + '</h3>' +
-                  self.classesTable(json, t) +
-                  self.unclassifiedBlock(json, t) +
-                  '<h3>' + t.html('consoleEncryption.hKey') + '</h3>' +
-                  keyBlock + boundsBlock +
-                  '<h3>' + t.html('consoleEncryption.hAlgorithm') + '</h3>' +
-                  algBlock +
+                  kit.frame(self.classesTable(json, t) +
+                            self.unclassifiedBlock(json, t)) +
+                  kit.metadataFrame('<h3>' +
+                    t.html('consoleEncryption.hKey') + '</h3>' +
+                    keyBlock + signingBlock + memoryBlock +
+                    boundsBlock) +
+                  kit.metadataFrame('<h3>' +
+                    t.html('consoleEncryption.hAlgorithm') + '</h3>' +
+                    algBlock) +
                   '<h3 data-tab="datakeys">' +
                   t.html('consoleEncryption.hDataKeys') + '</h3>' +
-                  self.renderDataKeys(ctx, json) +
-                  '<h3>' + t.html('consoleEncryption.hCounting') + '</h3>' +
-                  countsBlock +
-                  storeBlock;
+                  kit.frame(self.renderDataKeys(ctx, json)) +
+                  kit.metadataFrame('<h3>' +
+                    t.html('consoleEncryption.hCounting') + '</h3>' +
+                    countsBlock +
+                    storeBlock);
   }
 }
 

@@ -15,7 +15,7 @@
 //   b. with `Accept-Language: fr`, a setting's label and description are
 //      French, and its key, value, source and every other member are the
 //      same as in English;
-//   c. a language no catalog answers (`de`) reads English;
+//   c. a language no catalog answers (`ja`) reads English;
 //   d. the OpenAPI document is byte-identical whatever the request names;
 //   e. the answer says `Vary: Accept-Language`;
 //   f. Directory → Policies (#543 phase 2): with `fr`, the password policy's
@@ -35,6 +35,7 @@
 const assert = require("assert");
 const https = require("https");
 const { Command, Option } = require("commander");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -75,7 +76,7 @@ async function get(url, language) {
   }
   const r = await fetch(url, { headers: headers });
   const raw = await r.text();
-  assert.strictEqual(r.status, 200, "GET " + url + " (" + language +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + url + " (" + language +
                      ") answered " + r.status + " " + raw.slice(0, 300));
   log.debug("Leaving get().");
   return { raw: raw, headers: r.headers };
@@ -259,11 +260,11 @@ async function test() {
   });
 
   log.info("=== c. a language with no catalog reads English ===");
-  const german = settingsOf((await get(api + "/config", "de")).raw);
-  check("de reads every setting as en does", function () {
+  const japanese = settingsOf((await get(api + "/config", "ja")).raw);
+  check("ja reads every setting as en does", function () {
     Object.keys(en).forEach(function (key) {
-      assert.deepStrictEqual(pick(german[key], PROSE), pick(en[key], PROSE),
-                             key);
+      assert.deepStrictEqual(pick(japanese[key], PROSE),
+                             pick(en[key], PROSE), key);
     });
   });
 
@@ -359,7 +360,7 @@ async function test() {
     const enBody = en.text;
     const fr = await readOnOneSocket(api + page, "fr");
     const frBody = fr.text;
-    if (en.status !== 200 || fr.status !== 200) {
+    if (en.status !== HttpStatus.OK || fr.status !== HttpStatus.OK) {
       // A page this stack does not draw (no database, no directory) is
       // not this job's to judge.
       log.info("  [skip] " + page + " answered " + en.status + "/" +

@@ -43,12 +43,23 @@
 
 const https = require('https');
 const http = require('http');
+const trust = require('./trust.js');
 
 const log = require('bunyan').createLogger({ name: 'scheduler-takeover',
   level: process.env.LOG_LEVEL || 'info' });
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, ACCEPTED: 202, INTERNAL_SERVER_ERROR: 500 };
 
-function request(url, options, body) {
+async function request(url, options, body) {
   log.debug('Entering request().');
+  // VERIFIED (2026-11-20): the launcher runs this in the service image with
+  // no bundle, so the anchor is the service Root the balancer's revocation
+  // port publishes, which every node's leaf chains to (tools/trust.js's
+  // anchorsFor(), as tools/admin-api-token.js has it).
+  const ca = await trust.anchorsFor(url);
   log.debug('Leaving request().');
   return new Promise(function (resolve, reject) {
     const u = new URL(url);
@@ -59,9 +70,7 @@ function request(url, options, body) {
       // A new connection per request, so the balancer really picks a node
       // each time — the same reason tools/fresh-connections.js exists.
       agent: false,
-      // The run's own anchor is not this tool's to hold; nothing it reads is
-      // a secret, and the token it sends is already the run's.
-      rejectUnauthorized: false
+      ca: ca
     }, options || {});
     opts.headers = Object.assign({
       authorization: 'Bearer ' + (process.env.STS_ADMIN_API_TOKEN || '')
@@ -100,7 +109,7 @@ async function patiently(url, options, body) {
   for (let i = 0; i < 12; i++) {
     try {
       const r = await request(url, options, body);
-      if (r.status < 500) {
+      if (r.status < HttpStatus.INTERNAL_SERVER_ERROR) {
         log.debug('Leaving patiently().');
         return r;
       }
@@ -124,7 +133,7 @@ async function report(base, job) {
   log.debug('Entering report().');
   const r = await patiently(base + '/admin-api/scheduler?per=500' +
                             (job ? '&job=' + encodeURIComponent(job) : ''));
-  if (r.status !== 200 || !r.json) {
+  if (r.status !== HttpStatus.OK || !r.json) {
     log.debug('Leaving report(). Refused.');
     throw new Error('GET /admin-api/scheduler answered ' + r.status + ' ' +
                     r.text.slice(0, 300));
@@ -140,7 +149,7 @@ async function runById(base, runId) {
   log.debug('Entering runById(). ' + runId);
   const r = await patiently(base + '/admin-api/scheduler?run=' +
                             encodeURIComponent(runId));
-  if (r.status !== 200 || !r.json) {
+  if (r.status !== HttpStatus.OK || !r.json) {
     log.debug('Leaving runById(). Refused.');
     throw new Error('GET /admin-api/scheduler?run= answered ' + r.status +
                     ' ' + r.text.slice(0, 300));
@@ -244,7 +253,8 @@ async function after(base, stopped) {
   const queued = await patiently(base + '/admin-api/scheduler/run',
     { method: 'POST', headers: { 'content-type': 'application/json' } },
     JSON.stringify({ job: 'scheduler.history' }));
-  if (queued.status !== 202 || !queued.json || !queued.json.runId) {
+  if (queued.status !== HttpStatus.ACCEPTED || !queued.json || !queued.json
+    .runId) {
     fail('queueing a run of scheduler.history answered ' + queued.status +
          ' ' + queued.text.slice(0, 300));
   }

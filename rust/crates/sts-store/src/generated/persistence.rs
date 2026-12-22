@@ -11,10 +11,10 @@
 
 use crate::schema::{Column, Schema, SchemaObject, Table};
 
-/// The postgres schema, version 32.
+/// The postgres schema, version 35.
 pub const POSTGRES: Schema = Schema {
     engine: "postgres",
-    version: 32,
+    version: 35,
     tables: &[
         Table {
             name: "sts_ldap_entries",
@@ -153,6 +153,7 @@ pub const POSTGRES: Schema = Schema {
                 Column { name: "realm", sql: "text", required: true, generated: false, primary_key: false, added: false },
                 Column { name: "key", sql: "text", required: true, generated: false, primary_key: false, added: false },
                 Column { name: "at", sql: "timestamptz", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "txn", sql: "bigint", required: false, generated: false, primary_key: false, added: true },
             ],
         },
         Table {
@@ -562,6 +563,47 @@ pub const POSTGRES: Schema = Schema {
             ],
         },
         Table {
+            name: "sts_audit",
+            columns: &[
+                Column { name: "realm", sql: "text", required: true, generated: false, primary_key: true, added: false },
+                Column { name: "origin", sql: "text", required: true, generated: false, primary_key: true, added: false },
+                Column { name: "seq", sql: "bigint", required: true, generated: false, primary_key: true, added: false },
+                Column { name: "at", sql: "bigint", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "body", sql: "text", required: true, generated: false, primary_key: false, added: false },
+            ],
+        },
+        Table {
+            name: "sts_audit_realm_gone",
+            columns: &[
+                Column { name: "realm", sql: "text", required: true, generated: false, primary_key: true, added: false },
+                Column { name: "gone_at", sql: "bigint", required: false, generated: false, primary_key: false, added: false },
+            ],
+        },
+        Table {
+            name: "sts_transactions",
+            columns: &[
+                Column { name: "id_hash", sql: "text", required: true, generated: false, primary_key: true, added: false },
+                Column { name: "status_hash", sql: "text", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "type", sql: "text", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "realm", sql: "text", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "client_id", sql: "text", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "subject", sql: "text", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "session_id", sql: "text", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "operation", sql: "text", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "resource", sql: "text", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "redemption", sql: "text", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "outcome", sql: "text", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "redemption_id", sql: "text", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "created_at", sql: "bigint", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "expires_at", sql: "bigint", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "redeemed_at", sql: "bigint", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "finished_at", sql: "bigint", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "revoked_at", sql: "bigint", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "tombstoned_at", sql: "bigint", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "origin", sql: "text", required: true, generated: false, primary_key: false, added: false },
+            ],
+        },
+        Table {
             name: "sts_schema",
             columns: &[
                 Column { name: "version", sql: "int", required: true, generated: false, primary_key: true, added: false },
@@ -657,6 +699,15 @@ pub const POSTGRES: Schema = Schema {
         SchemaObject { name: "sts_schema", table: true },
         SchemaObject { name: "sts_sessions_subject_band", table: false },
         SchemaObject { name: "sts_sessions_started", table: false },
+        SchemaObject { name: "sts_audit", table: true },
+        SchemaObject { name: "sts_audit_at", table: false },
+        SchemaObject { name: "sts_transactions", table: true },
+        SchemaObject { name: "sts_transactions_expiry", table: false },
+        SchemaObject { name: "sts_transactions_finished", table: false },
+        SchemaObject { name: "sts_transactions_pending", table: false },
+        SchemaObject { name: "sts_transactions_live", table: false },
+        SchemaObject { name: "sts_transactions_tombstoned", table: false },
+        SchemaObject { name: "sts_audit_realm_gone", table: true },
     ],
     added: &[
         ("sts_ldap_entries", "parent_key"),
@@ -675,15 +726,16 @@ pub const POSTGRES: Schema = Schema {
         ("sts_minted", "expires_at"),
         ("sts_minted", "key_sealed"),
         ("sts_minted_index", "sort_at"),
+        ("sts_changes", "txn"),
         ("sts_risk_assessments", "feedback"),
         ("sts_risk_assessments", "feedback_at"),
     ],
 };
 
-/// The mariadb schema, version 32.
+/// The mariadb schema, version 35.
 pub const MARIADB: Schema = Schema {
     engine: "mariadb",
-    version: 32,
+    version: 35,
     tables: &[
         Table {
             name: "sts_ldap_entries",
@@ -831,6 +883,7 @@ pub const MARIADB: Schema = Schema {
                 Column { name: "realm", sql: "LONGTEXT", required: true, generated: false, primary_key: false, added: false },
                 Column { name: "key", sql: "LONGTEXT", required: true, generated: false, primary_key: false, added: false },
                 Column { name: "at", sql: "DATETIME(6)", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "txn", sql: "BIGINT", required: false, generated: false, primary_key: false, added: true },
             ],
         },
         Table {
@@ -1240,6 +1293,47 @@ pub const MARIADB: Schema = Schema {
             ],
         },
         Table {
+            name: "sts_audit",
+            columns: &[
+                Column { name: "realm", sql: "VARCHAR(64)", required: true, generated: false, primary_key: true, added: false },
+                Column { name: "origin", sql: "VARCHAR(255)", required: true, generated: false, primary_key: true, added: false },
+                Column { name: "seq", sql: "BIGINT", required: true, generated: false, primary_key: true, added: false },
+                Column { name: "at", sql: "BIGINT", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "body", sql: "LONGTEXT", required: true, generated: false, primary_key: false, added: false },
+            ],
+        },
+        Table {
+            name: "sts_transactions",
+            columns: &[
+                Column { name: "id_hash", sql: "VARCHAR(80)", required: true, generated: false, primary_key: true, added: false },
+                Column { name: "status_hash", sql: "VARCHAR(80)", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "type", sql: "VARCHAR(16)", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "realm", sql: "VARCHAR(64)", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "client_id", sql: "VARCHAR(128)", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "subject", sql: "VARCHAR(256)", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "session_id", sql: "VARCHAR(128)", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "operation", sql: "VARCHAR(256)", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "resource", sql: "VARCHAR(256)", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "redemption", sql: "VARCHAR(16)", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "outcome", sql: "VARCHAR(16)", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "redemption_id", sql: "VARCHAR(32)", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "created_at", sql: "BIGINT", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "expires_at", sql: "BIGINT", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "redeemed_at", sql: "BIGINT", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "finished_at", sql: "BIGINT", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "revoked_at", sql: "BIGINT", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "tombstoned_at", sql: "BIGINT", required: true, generated: false, primary_key: false, added: false },
+                Column { name: "origin", sql: "VARCHAR(255)", required: true, generated: false, primary_key: false, added: false },
+            ],
+        },
+        Table {
+            name: "sts_audit_realm_gone",
+            columns: &[
+                Column { name: "realm", sql: "VARCHAR(64)", required: true, generated: false, primary_key: true, added: false },
+                Column { name: "gone_at", sql: "BIGINT", required: false, generated: false, primary_key: false, added: false },
+            ],
+        },
+        Table {
             name: "sts_schema",
             columns: &[
                 Column { name: "version", sql: "INT", required: true, generated: false, primary_key: true, added: false },
@@ -1327,7 +1421,17 @@ pub const MARIADB: Schema = Schema {
         SchemaObject { name: "sts_report_artifact_pieces", table: true },
         SchemaObject { name: "sts_schema", table: true },
         SchemaObject { name: "sts_sessions_started", table: false },
+        SchemaObject { name: "sts_audit", table: true },
+        SchemaObject { name: "sts_audit_at", table: false },
+        SchemaObject { name: "sts_transactions", table: true },
+        SchemaObject { name: "sts_transactions_expiry", table: false },
+        SchemaObject { name: "sts_transactions_finished", table: false },
+        SchemaObject { name: "sts_transactions_pending", table: false },
+        SchemaObject { name: "sts_transactions_live", table: false },
+        SchemaObject { name: "sts_transactions_tombstoned", table: false },
+        SchemaObject { name: "sts_audit_realm_gone", table: true },
     ],
     added: &[
+        ("sts_changes", "txn"),
     ],
 };

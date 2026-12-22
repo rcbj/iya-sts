@@ -127,6 +127,9 @@ const config = require('./config');
 // request reads it back with `errorCodes.codeOf()`, and no serialisation of the
 // result can carry it to a client.
 const errorCodes = require('./error_codes');
+// THE PROTECTED FIELDS (#2971): a role's membership is one, and a delete's or
+// a rename's consequence for it is the directory's own write.
+const ProtectedFields = require('./protected_fields');
 
 // ---------------------------------------------------------------------------
 // THE SCHEMA. Published on `/admin/ldap/roles` the way every other container's
@@ -239,14 +242,40 @@ const BUILT_IN = [
   // refused — which is the whole point of resolving the DN rather than
   // stopping at the handshake.
   // -------------------------------------------------------------------------
-  { name: 'REMOTE_PEPS',
+  // **AND IT AUTHORIZES ONE PERMISSION SINCE #1827 (rcbj, 2026-11-16)**:
+  // `xacml:pep-audit`, the scope `POST /admin-api/pep-audit` takes, by
+  // which a remote PEP pushes the records of the decisions it made to this
+  // service's audit log. rcbj: "Every log event pushed to iya-sts must be
+  // through an authenticated request on the mgmt API. Tie access to the
+  // built in group of remote PEPs." So the role that already says which
+  // enforcement points may pull the policy is the one that says which may
+  // write their decisions here, asked at issuance and again on every call
+  // (held ∩ carried, `role_permissions.ts`), exactly as the owner roles
+  // authorize theirs. A PEP taken out of the group is refused at its next
+  // push, whatever token it still holds.
+  //
+  // **AND A SECOND SINCE THE PEP'S TOKEN CREDENTIAL (#1827's follow-up,
+  // rcbj-approved, 2026-11-16)**: `xacml:pep`, the scope a remote PEP's
+  // DPoP-bound access token for `/xacml/pep/*` and `POST /xacml/pip`
+  // carries in place of its client certificate. So the row names a LIST,
+  // and `AUTHORIZING_BUILT_INS` below carries one `{ name, permission }`
+  // per pair: a reader asking "which built-in role authorizes this
+  // permission" reads the same rows it did.
+  { name: 'REMOTE_PEPS', permissions: ['xacml:pep-audit', 'xacml:pep'],
+    // The group it is held through (#2733: kept out of SCIM).
+    groupOf: remotePepGroupName,
     what: 'A remote XACML Policy Enforcement Point: whoever is a member of ' +
           'the group named by `roles.remotePepGroup` (default ' +
           '"remote-peps"). It is what `/xacml/pep/register`, ' +
           '`/xacml/pep/policies` and `/xacml/pep/heartbeat` require, and the ' +
           'party that holds it is normally a client-certificate DN rather ' +
           'than a person — the certificate says WHO, and this group says ' +
-          'whether they may.',
+          'whether they may. It authorizes the xacml:pep-audit permission: ' +
+          'pushing the records of the decisions the PEP made to this ' +
+          'service\'s audit log, through POST /admin-api/pep-audit, ' +
+          'and nothing else on /admin-api; and the xacml:pep permission: ' +
+          'reaching /xacml/pep/* and POST /xacml/pip on a DPoP-bound ' +
+          'access token instead of a client certificate.',
     holds: function (who) {
       log.debug("Entering holds().");
       const wanted = remotePepGroupName().toLowerCase();
@@ -295,6 +324,8 @@ const BUILT_IN = [
   // the two-register split in this file exists to prevent.
   // -------------------------------------------------------------------------
   { name: 'XACML_USER',
+    // The group it is held through (#2733: kept out of SCIM).
+    groupOf: xacmlUserGroupName,
     what: 'A caller of the XACML surface proper: whoever is a member of the ' +
           'group named by `roles.xacmlUserGroup` (default "xacml-users"). ' +
           'It is what `GET /xacml`, `POST /xacml/pdp` and ' +
@@ -336,6 +367,8 @@ const BUILT_IN = [
   // groups whose `member` names the application's own entry.
   // -------------------------------------------------------------------------
   { name: 'AUTHZEN_PEPS',
+    // The group it is held through (#2733: kept out of SCIM).
+    groupOf: authzenPepGroupName,
     what: 'An AuthZEN Policy Enforcement Point: whoever is a member of the ' +
           'group named by `roles.authzenPepGroup` (default ' +
           '"authzen-peps") — a person, a service account, or an ' +
@@ -346,6 +379,44 @@ const BUILT_IN = [
     holds: function (who) {
       log.debug("Entering holds().");
       const wanted = authzenPepGroupName().toLowerCase();
+      if (!wanted) {
+        log.debug("Leaving holds().");
+        return false;
+      }
+      log.debug("Leaving holds().");
+      return (who.groups || []).some(function (one) {
+        return String(one).toLowerCase() === wanted;
+      });
+    } },
+  // -------------------------------------------------------------------------
+  // WHO MAY RECOVER ANOTHER PERSON'S ESCROWED PIV KEY (#1955 P2, D7), AND THE
+  // FOURTH COMPUTED FROM A GROUP.
+  //
+  // XACML_USER's argument, made again: a configured role is absent in every
+  // realm nobody configured, and a built-in one exists in all of them. **IT
+  // IS NOT ADMIN_WRITE.** An escrowed piv-key-management key decrypts the
+  // holder's mail, so recovering it is reading their mail, and the console's
+  // write role must not carry that by default: the access-control policy
+  // asks for this role (`common/piv_enrolment.ts`, resource
+  // `piv-key-escrow`), held by membership of the group
+  // `roles.pivKeyRecoveryGroup` names, which nobody is seeded into. It
+  // authorizes no permission: the act is on `/admin-api` under Admin Write,
+  // and this is the second question the policy asks of it.
+  // -------------------------------------------------------------------------
+  { name: 'PIV_KEY_RECOVERY',
+    // The group it is held through (#2733: kept out of SCIM).
+    groupOf: pivKeyRecoveryGroupName,
+    what: 'A recoverer of escrowed PIV key-management keys: whoever is a ' +
+          'member of the group named by `roles.pivKeyRecoveryGroup` ' +
+          '(default "piv-key-recovery"). It is what recovering another ' +
+          'person\'s escrowed piv-key-management key through ' +
+          '/admin-api/hardware-tokens/recover-key or the console requires ' +
+          'beside Admin Write, and nothing else: that key decrypts the ' +
+          'holder\'s mail. The holder recovers their own on the portal ' +
+          'without it.',
+    holds: function (who) {
+      log.debug("Entering holds().");
+      const wanted = pivKeyRecoveryGroupName().toLowerCase();
       if (!wanted) {
         log.debug("Leaving holds().");
         return false;
@@ -410,16 +481,34 @@ const BUILT_IN = [
     } }
 ];
 
-// THE BUILT-IN ROLES THAT AUTHORIZE A PERMISSION (#607): the two owner roles.
-// Derived from the table, as `BUILT_IN_NAMES` is.
+// THE BUILT-IN ROLES THAT AUTHORIZE A PERMISSION: the two owner roles (#607)
+// and, since #1827, REMOTE_PEPS. Derived from the table, as `BUILT_IN_NAMES`
+// is. Every reader that asks "which permissions does a built-in role
+// authorize" reads this list; `OWNER_ROLES` below is the two owner roles
+// alone, for the readers that ask about OWNING something — a person holds
+// those by owning, and REMOTE_PEPS by being in a group, so one list for both
+// questions would hand the PEP permission to every owner.
+// A row naming several (`permissions`, REMOTE_PEPS since the PEP's token
+// credential) is one entry per permission, so a role may appear twice.
 /**
- * The built-in roles that authorize a permission of this service (#607):
- * `{ name, permission }` per row that names one.
+ * The built-in roles that authorize a permission of this service:
+ * `{ name, permission }` per permission a row names (#607, #1827).
  */
-const OWNER_ROLES = BUILT_IN.filter(function (one) {
-  return !!one.permission;
-}).map(function (one) {
-  return { name: one.name, permission: one.permission };
+const AUTHORIZING_BUILT_INS = [];
+BUILT_IN.forEach(function (one) {
+  const named = one.permissions || (one.permission ? [one.permission] : []);
+  named.forEach(function (permission) {
+    AUTHORIZING_BUILT_INS.push({ name: one.name, permission: permission });
+  });
+});
+
+// THE OWNER ROLES (#607), held by owning something: the two rows of the list
+// above whose names say so.
+/**
+ * The two owner roles (#607): `{ name, permission }`.
+ */
+const OWNER_ROLES = AUTHORIZING_BUILT_INS.filter(function (one) {
+  return /^OWNER_/.test(one.name);
 });
 
 // The group that grants REMOTE_PEPS. A setting rather than a constant because
@@ -444,6 +533,14 @@ function xacmlUserGroupName() {
   log.debug("Entering xacmlUserGroupName().");
   log.debug("Leaving xacmlUserGroupName().");
   return String(config.value('roles.xacmlUserGroup') || '').trim();
+}
+
+// The group that grants PIV_KEY_RECOVERY (#1955 P2), on the same terms: ''
+// lets nobody recover another person's escrowed key.
+function pivKeyRecoveryGroupName() {
+  log.debug("Entering pivKeyRecoveryGroupName().");
+  log.debug("Leaving pivKeyRecoveryGroupName().");
+  return String(config.value('roles.pivKeyRecoveryGroup') || '').trim();
 }
 
 // The group that grants AUTHZEN_PEPS (#563), on the same terms: '' closes
@@ -835,6 +932,135 @@ function haveDirectory() {
 // ---------------------------------------------------------------------------
 // A role's list as this module has always answered it: each value trimmed and
 // the empty ones gone, which a concept's list does not do for it (#1390).
+// ---------------------------------------------------------------------------
+// DYNAMIC SELECTABLE ROLES (#1072, rcbj's decisions of 2026-11-20).
+//
+// A role is held one of two ways. `static` is what every role written before
+// #1072 is and stays: the users, groups and applications listed hold it.
+// `dynamic-selectable` is a role NOBODY holds: a person its own XACML
+// eligibility policy permits is OFFERED it at sign-in, and holds it for that
+// sign-in's application only if they choose it. The role is still a role —
+// its permissions, its application and its display name are the ones every
+// other role has — so nothing about what a role DOES is duplicated.
+//
+// **A DYNAMIC ROLE HAS NO MEMBERS (rcbj's decision 1)**, so a person never
+// both holds a role outright and is offered it. The mode cannot change while
+// the role has a member, and a member cannot be written onto a dynamic role.
+// No conferring client either: a role a client confers is held by everybody
+// signing in through it, which is the opposite of being chosen. The console
+// and native roles keep their fixed holders and cannot be dynamic.
+//
+// Only the definition lives here. The eligibility decision is the PDP's
+// (`xacml/role_eligibility.ts`), and what a sign-in chose is on the session
+// (`authn/role_selection.ts`); this file stays a leaf.
+// ---------------------------------------------------------------------------
+const MEMBERSHIP_MODES = ['static', 'dynamic-selectable'];
+const SELECTION_KINDS = ['optional', 'required'];
+
+// The stored mode, with absent and anything unknown read as `static`: a
+// value this service did not write is not a reason to offer a role.
+// Hot path: read for every role on every listing, so no Entering/Leaving
+// pair would drown the log.
+function membershipModeOf(value) {
+  const text = String(Array.isArray(value) ? value[0] || '' : value || '')
+    .trim().toLowerCase();
+  return text === 'dynamic-selectable' ? 'dynamic-selectable' : 'static';
+}
+
+/**
+ * Whether a role row (as `all()` draws it) is a dynamic selectable role.
+ *
+ * @param row - the role row
+ * @returns true for `dynamic-selectable`
+ */
+function isDynamic(row) {
+  log.debug("Entering isDynamic().");
+  const yes = !!row && row.membershipMode === 'dynamic-selectable';
+  log.debug("Leaving isDynamic(). " + yes);
+  return yes;
+}
+
+/**
+ * Every dynamic selectable role of the ambient realm, sorted by name.
+ *
+ * @returns the rows as `all()` draws them
+ */
+function dynamicRoles() {
+  log.debug("Entering dynamicRoles().");
+  const out = all().filter(isDynamic);
+  log.debug("Leaving dynamicRoles(). " + out.length + " role(s).");
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// THE SELECTION READER (#1072, rule 3e): which dynamic roles a SESSION chose,
+// and still holds. A slot rather than a require, BOTH WAYS ROUND: this file
+// is a leaf (`common/CLAUDE.md` 3u) and `authn/role_selection.ts`, which
+// answers, requires it — so a require from here would close a cycle; and
+// the answer needs the session and the eligibility decision, neither of
+// which a leaf may reach. Filled by `role_selection.ts`'s wire step at 23c.
+//
+// **EMPTY IS NOBODY'S CHOICE**: with no reader installed, or one that
+// throws, no dynamic role is held anywhere — the fail-closed reading the
+// ticket's 11.4 asks for. A dynamic role is never held any other way.
+// ---------------------------------------------------------------------------
+let selectionReader = null;
+
+/**
+ * Installs the reader of a session's chosen dynamic roles (#1072).
+ *
+ * @param reader - `{ selectedFor(context) }`, answering the role names (an
+ *   application's as `<role>@<application>`) the context's session chose
+ *   for the context's applications and is still eligible for; or null
+ */
+function setSelectionReader(reader) {
+  log.debug("Entering setSelectionReader().");
+  selectionReader = reader && typeof reader.selectedFor === 'function'
+    ? reader : null;
+  log.debug("Leaving setSelectionReader(). " +
+            (selectionReader ? 'Installed.' : 'Empty.'));
+}
+
+/**
+ * Returns what the selection slot holds, so a test that stubs it can put
+ * back what was there.
+ *
+ * @returns the installed reader, or null
+ */
+function selectionReaderInstalled() {
+  log.debug("Entering selectionReaderInstalled().");
+  log.debug("Leaving selectionReaderInstalled().");
+  return selectionReader;
+}
+
+// The dynamic roles a context's session chose for its applications: full
+// names, each a dynamic role of this realm. Nothing without a session, a
+// person and a reader; a throw is nothing, logged.
+function selectedRolesOf(context) {
+  log.debug("Entering selectedRolesOf().");
+  if (!selectionReader || context.kind !== 'user' || !context.name ||
+      !context.sessionId || context.crossRealm) {
+    log.debug("Leaving selectedRolesOf(). None asked.");
+    return [];
+  }
+  let named = [];
+  try {
+    named = selectionReader.selectedFor({
+      username: context.name, sessionId: context.sessionId,
+      applications: (context.selectionApplications ||
+                     context.applications).slice() }) || [];
+  } catch (error) {
+    log.debug("Caught in selectedRolesOf(): " +
+              ((error && error.message) || error));
+    log.error(errorCodes.tag('STS-XACML-0324') + 'roles: the selection ' +
+              'reader threw for "' + context.name + '"; no dynamic role is ' +
+              'held: ' + ((error && error.message) || error));
+    named = [];
+  }
+  log.debug("Leaving selectedRolesOf(). " + named.length + " role(s).");
+  return named.map(String);
+}
+
 function trimmedValues(values) {
   log.debug("Entering trimmedValues().");
   const out = (values || []).map(function (one) {
@@ -911,6 +1137,14 @@ function all() {
       console: !!consoleRow,
       // Seeded in every realm, undeletable, its permission fixed (#309).
       native: !!nativeRow,
+      // HOW IT IS HELD (#1072): `static`, membership as it always was, or
+      // `dynamic-selectable`, offered at sign-in to whoever its own
+      // eligibility policy permits. See DYNAMIC SELECTABLE ROLES.
+      membershipMode: membershipModeOf(role.roleMembershipMode),
+      eligibilityPolicy: String(role.roleEligibilityPolicy || ''),
+      selection: String(role.roleSelection || '') === 'required'
+        ? 'required' : 'optional',
+      exclusiveGroup: String(role.roleSelectionExclusive || ''),
       builtIn: false
     };
   });
@@ -1150,6 +1384,71 @@ function write(name, record) {
                   'cannot confer it on everybody signing in through it. ' +
                   'Grant it on /admin/rbac.' }, 'STS-XACML-0089');
   }
+  // HOW IT IS HELD (#1072), kept when the caller does not name it, for
+  // `conferredBy`'s reason: every caller writes the whole record.
+  const modeGiven = given.membershipMode === undefined
+    ? (before.membershipMode || 'static')
+    : String(given.membershipMode || 'static').trim().toLowerCase();
+  if (MEMBERSHIP_MODES.indexOf(modeGiven) < 0) {
+    log.debug('Leaving write(). An unknown membership mode.');
+    return errorCodes.mark({ ok: false,
+             why: 'A role\'s membership mode is ' +
+                  MEMBERSHIP_MODES.join(' or ') + '; "' + modeGiven +
+                  '" is not one.' }, 'STS-XACML-0303');
+  }
+  const dynamic = modeGiven === 'dynamic-selectable';
+  if (dynamic && (consoleRow || nativeRoleFor(name))) {
+    log.debug('Leaving write(). A console or native role made dynamic.');
+    return errorCodes.mark({ ok: false,
+             why: '"' + name + '" is one of this service\'s own roles, ' +
+                  'whose holders are fixed (the console roster, or the ' +
+                  'seed); it cannot be offered at sign-in instead.' },
+             'STS-XACML-0305');
+  }
+  if (dynamic && ((given.users || []).length ||
+                  (given.groups || []).length ||
+                  (given.applications || []).length || conferredBy.length)) {
+    log.debug('Leaving write(). A dynamic role with members.');
+    return errorCodes.mark({ ok: false,
+             why: '"' + name + '" is a dynamic selectable role, which ' +
+                  'nobody holds: it is offered at sign-in to whoever its ' +
+                  'eligibility policy permits, so it can have no member ' +
+                  'and no conferring client. Make it static to give it ' +
+                  'members, or take them off before making it dynamic.' },
+             'STS-XACML-0304');
+  }
+  if (dynamic && memberTypes.length && memberTypes.indexOf('user') < 0) {
+    log.debug('Leaving write(). A dynamic role only applications may hold.');
+    return errorCodes.mark({ ok: false,
+             why: '"' + name + '" may be held by applications only, and a ' +
+                  'dynamic role is chosen by a PERSON at sign-in.' },
+             'STS-XACML-0308');
+  }
+  const selectionGiven = given.selection === undefined
+    ? (before.selection || 'optional')
+    : String(given.selection || 'optional').trim().toLowerCase();
+  if (SELECTION_KINDS.indexOf(selectionGiven) < 0) {
+    log.debug('Leaving write(). An unknown selection kind.');
+    return errorCodes.mark({ ok: false,
+             why: 'A dynamic role\'s selection is ' +
+                  SELECTION_KINDS.join(' or ') + '; "' + selectionGiven +
+                  '" is not one.' }, 'STS-XACML-0306');
+  }
+  const exclusiveGiven = String(given.exclusiveGroup === undefined
+    ? (before.exclusiveGroup || '') : (given.exclusiveGroup || '')).trim();
+  if (exclusiveGiven &&
+      !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(exclusiveGiven)) {
+    log.debug('Leaving write(). A malformed exclusive group.');
+    return errorCodes.mark({ ok: false,
+             why: 'An exclusive group is a name of up to 64 letters, ' +
+                  'digits and . _ : -, starting with a letter or a digit; "' +
+                  exclusiveGiven + '" is not.' }, 'STS-XACML-0307');
+  }
+  // THE OWNED ELIGIBILITY POLICY (#1072): written by its lifecycle
+  // (`xacml/role_eligibility.ts`), kept by every other write.
+  const eligibilityPolicy = String(given.eligibilityPolicy === undefined
+    ? (before.eligibilityPolicy || '') : (given.eligibilityPolicy || ''))
+    .trim();
   if (conferredBy.length && memberTypes.length &&
       memberTypes.indexOf('user') < 0) {
     log.debug('Leaving write(). Conferred on people, held by applications.');
@@ -1186,7 +1485,14 @@ function write(name, record) {
     // A native role's permission is fixed (see THE NATIVE ROLES) and
     // written as such, so an ldapsearch shows what the role authorizes.
     rolePermission: nativeRoleFor(name) ? [nativeRoleFor(name).permission]
-                                        : (given.permissions || []).map(String)
+                                        : (given.permissions || []).map(String),
+    // #1072. A static role writes none of them but the policy it may still
+    // own, so switching back to static keeps what was configured.
+    roleMembershipMode: dynamic ? ['dynamic-selectable'] : [],
+    roleEligibilityPolicy: eligibilityPolicy ? [eligibilityPolicy] : [],
+    roleSelection: dynamic && selectionGiven === 'required'
+      ? ['required'] : [],
+    roleSelectionExclusive: dynamic && exclusiveGiven ? [exclusiveGiven] : []
   };
   if (consoleRow) {
     attributes.roleMemberUser = [];
@@ -1196,13 +1502,22 @@ function write(name, record) {
   // `{ ok: false }` is truthy. putEntry() answers it for a description
   // that carries an operator code and writes nothing (#1416). The role
   // answer's field is `why`, and it must not be the raw refusal: that
-  // object has no `why`, so the door would report a blank sentence.
+  // object has no `why`, so the door would report a blank sentence. A
+  // change to the role's protected fields (its members, #2971) by a
+  // principal that may not make it keeps the directory's code and reason,
+  // so `/admin-api` answers it as the protected field's 403.
   if (written && written.ok === false) {
-    log.debug('Leaving write(). A description carries an operator code.');
-    return errorCodes.mark({ ok: false,
-             why: (written.errors && written.errors[0]) ||
-                  'A description cannot carry an operator error code.' },
-             written.reason === 'nul' ? 'STS-LDAP-0008' : 'STS-LDAP-0211');
+    log.debug('Leaving write(). The directory refused: ' + written.reason);
+    const refusedFor = written.reason === 'protected-field'
+      ? { ok: false, reason: 'protected-field',
+          why: (written.errors && written.errors[0]) || '' }
+      : { ok: false,
+          why: (written.errors && written.errors[0]) ||
+               'A description cannot carry an operator error code.' };
+    return errorCodes.mark(refusedFor,
+             written.reason === 'protected-field' ? 'STS-LDAP-0308'
+               : (written.reason === 'nul' ? 'STS-LDAP-0008'
+                                           : 'STS-LDAP-0211'));
   }
   if (!written) {
     log.debug('Leaving write(). The directory refused.');
@@ -1730,7 +2045,17 @@ function normalizeContext(who) {
     // after SID filtering: explicit grants only (see THE RESOLVER).
     crossRealm: given.crossRealm === true,
     sids: Array.isArray(given.sids) ? given.sids.map(String).filter(Boolean)
-                                    : []
+                                    : [],
+    // THE SIGN-ON SESSION THIS DECISION OR TOKEN RESTS ON (#1072): the one
+    // whose chosen dynamic roles it may carry. Absent, none.
+    sessionId: String(given.sessionId || ''),
+    // THE APPLICATIONS WHOSE CHOICE APPLIES (#1072): the ones the token is
+    // for and the client it is issued to — a person chooses roles signing
+    // in to a CLIENT, and its access token is often for another resource.
+    // `applications` above still decides where an application's own role
+    // is carried (#310). Absent, `applications`.
+    selectionApplications: Array.isArray(given.selectionApplications)
+      ? given.selectionApplications.map(String).filter(Boolean) : null
   };
 }
 
@@ -1789,8 +2114,22 @@ function configuredRolesOf(context) {
   const lowerGroups = groups.map(function (one) {
     return String(one).toLowerCase();
   });
+  // THE DYNAMIC ROLES THE SESSION CHOSE (#1072), by full name; each is a
+  // dynamic role, so the membership tests below never match it.
+  const chosen = selectedRolesOf(context).map(function (one) {
+    return one.toLowerCase();
+  });
   log.debug("Leaving configuredRolesOf().");
   return all().filter(function (role) {
+    if (chosen.length && isDynamic(role) &&
+        chosen.indexOf(String(role.name).toLowerCase()) >= 0) {
+      return true;
+    }
+    if (isDynamic(role)) {
+      // A dynamic role is held only by being chosen, whatever its entry
+      // says (an ldapmodify can put a member on one).
+      return false;
+    }
     if (context.kind === 'application') {
       return contains(role.applications, context.name);
     }
@@ -2011,14 +2350,24 @@ function prose() {
 // deleteGroupEntry()), after the delete, in the realm that deleted it.
 //
 // It is the role REGISTER only, which is this service's authorization record.
-// A deleted person's DN is still left in the groups that list it, on purpose
-// (`ldap/ldap_server.js`, above deletePerson()): that is directory
-// referential integrity, and /admin/groups reports it.
+// The groups that list a deleted person are the directory's half, done there
+// (`ldap/ldap_server.js`'s forgetGroupMemberships(), #1612).
 //
 // Each role is written back whole, as `remove-member` writes it, because
 // write() REPLACES an entry. A console role's people are the roster's, so its
 // `users` never names anybody to take out.
 // ---------------------------------------------------------------------------
+// A CONSEQUENCE OF A DELETE OR A RENAME (#2971), so the directory's own
+// write: run with no principal (`ProtectedFields.asDirectory()`).
+function forgetMember(field, name) {
+  log.debug('Entering forgetMember().');
+  const answer = ProtectedFields.asDirectory(function () {
+    return forgetMemberNow(field, name);
+  });
+  log.debug('Leaving forgetMember().');
+  return answer;
+}
+
 /**
  * Takes a deleted member's name out of every configured role in the ambient
  * realm.
@@ -2027,11 +2376,11 @@ function prose() {
  * @param name - the deleted member's username, group name or identifier
  * @returns the names of the roles it was taken out of
  */
-function forgetMember(field, name) {
-  log.debug('Entering forgetMember(). field=' + field);
+function forgetMemberNow(field, name) {
+  log.debug('Entering forgetMemberNow(). field=' + field);
   const wanted = String(name || '').toLowerCase();
   if (!wanted || MEMBER_FIELDS.indexOf(field) < 0) {
-    log.debug('Leaving forgetMember(). Nothing to forget.');
+    log.debug('Leaving forgetMemberNow(). Nothing to forget.');
     return [];
   }
   const changed = [];
@@ -2070,7 +2419,7 @@ function forgetMember(field, name) {
     log.info('roles: the deleted ' + field.replace(/s$/, '') + ' "' + name +
              '" was taken out of ' + changed.join(', ') + '.');
   }
-  log.debug('Leaving forgetMember(). ' + changed.length + ' role(s).');
+  log.debug('Leaving forgetMemberNow(). ' + changed.length + ' role(s).');
   return changed;
 }
 
@@ -2080,6 +2429,17 @@ function forgetMember(field, name) {
 // name on every role that listed it, so the renamed member holds what it held
 // and nothing is left naming the old name for whatever is made under it next.
 // ---------------------------------------------------------------------------
+// A CONSEQUENCE OF A DELETE OR A RENAME (#2971), so the directory's own
+// write: run with no principal (`ProtectedFields.asDirectory()`).
+function renameMember(field, from, to) {
+  log.debug('Entering renameMember().');
+  const answer = ProtectedFields.asDirectory(function () {
+    return renameMemberNow(field, from, to);
+  });
+  log.debug('Leaving renameMember().');
+  return answer;
+}
+
 /**
  * Renames a member in every configured role in the ambient realm.
  *
@@ -2088,13 +2448,13 @@ function forgetMember(field, name) {
  * @param to - the name it has now
  * @returns the names of the roles changed
  */
-function renameMember(field, from, to) {
-  log.debug('Entering renameMember(). field=' + field);
+function renameMemberNow(field, from, to) {
+  log.debug('Entering renameMemberNow(). field=' + field);
   const was = String(from || '').toLowerCase();
   const now = String(to || '');
   if (!was || !now || was === now.toLowerCase() ||
       MEMBER_FIELDS.indexOf(field) < 0) {
-    log.debug('Leaving renameMember(). Nothing to rename.');
+    log.debug('Leaving renameMemberNow(). Nothing to rename.');
     return [];
   }
   const changed = [];
@@ -2131,7 +2491,7 @@ function renameMember(field, from, to) {
                 row.name + '": ' + result.why);
     }
   });
-  log.debug('Leaving renameMember(). ' + changed.length + ' role(s).');
+  log.debug('Leaving renameMemberNow(). ' + changed.length + ' role(s).');
   return changed;
 }
 
@@ -2217,6 +2577,17 @@ function forgetConferrer(identifier) {
 // directory. A role remove() refuses (a native or built-in name, which no
 // application's role can be) is logged and kept.
 // ---------------------------------------------------------------------------
+// A CONSEQUENCE OF A DELETE OR A RENAME (#2971), so the directory's own
+// write: run with no principal (`ProtectedFields.asDirectory()`).
+function forgetApplicationRoles(identifier) {
+  log.debug('Entering forgetApplicationRoles().');
+  const answer = ProtectedFields.asDirectory(function () {
+    return forgetApplicationRolesNow(identifier);
+  });
+  log.debug('Leaving forgetApplicationRoles().');
+  return answer;
+}
+
 /**
  * Deletes every configured role in the ambient realm that a deleted
  * application owns (its `roleApplication` names the application).
@@ -2224,11 +2595,11 @@ function forgetConferrer(identifier) {
  * @param identifier - the deleted application's identifier
  * @returns the names of the roles deleted
  */
-function forgetApplicationRoles(identifier) {
-  log.debug('Entering forgetApplicationRoles().');
+function forgetApplicationRolesNow(identifier) {
+  log.debug('Entering forgetApplicationRolesNow().');
   const wanted = String(identifier || '').toLowerCase();
   if (!wanted) {
-    log.debug('Leaving forgetApplicationRoles(). Nothing to forget.');
+    log.debug('Leaving forgetApplicationRolesNow(). Nothing to forget.');
     return [];
   }
   const owned = all().filter(function (row) {
@@ -2251,7 +2622,7 @@ function forgetApplicationRoles(identifier) {
     log.info('roles: the deleted application "' + identifier + '" took ' +
              'its roles with it: ' + deleted.join(', ') + '.');
   }
-  log.debug('Leaving forgetApplicationRoles(). ' + deleted.length +
+  log.debug('Leaving forgetApplicationRolesNow(). ' + deleted.length +
             ' role(s).');
   return deleted;
 }
@@ -2347,11 +2718,90 @@ function renameOwner(from, to) {
   return changed;
 }
 
+// ---------------------------------------------------------------------------
+// THE GROUPS THAT CONFER A BUILT-IN OR NATIVE ROLE (#2733, 2026-12-14).
+//
+// SCIM replicates neither way any group whose membership IS a grant of one
+// of this service's own roles: the console's three (from the console
+// roster's settings), the group each group-held built-in is held through
+// (`groupOf` on its row: REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS,
+// PIV_KEY_RECOVERY, from their settings), and the groups each other native
+// role lists (SSF_READ, SSF_MANAGE, REPORT_USE, REPORT_ADMIN — as stored
+// on the role's entry, and its seeded names while the entry cannot be read).
+// ONE SOURCE, these tables: a role added to them is kept out with no second
+// list to remember. An operator's own roles (an application's `role@app`)
+// are not here: provisioning those groups is what SCIM is for.
+// ---------------------------------------------------------------------------
+/**
+ * Answers which built-in or native role a group confers, in the ambient
+ * realm, by its cn (a DN is read as its first RDN's value).
+ *
+ * @param name - the group's cn or DN
+ * @returns the role's name, or '' when the group confers none of them
+ */
+function roleGroupOf(name) {
+  log.debug('Entering roleGroupOf().');
+  let text = String(name == null ? '' : name).trim();
+  if (text.indexOf('=') >= 0) {
+    const rdn = text.split(',')[0] || '';
+    text = rdn.slice(rdn.indexOf('=') + 1).trim();
+  }
+  const wanted = text.toLowerCase();
+  if (!wanted) {
+    log.debug('Leaving roleGroupOf(). No name.');
+    return '';
+  }
+  const named = function (group) {
+    return String(group || '').trim().toLowerCase() === wanted;
+  };
+  let answer = '';
+  BUILT_IN.forEach(function (row) {
+    if (!answer && typeof row.groupOf === 'function' && named(row.groupOf())) {
+      answer = row.name;
+    }
+  });
+  // ADMIN_READ is conferred by the write and security groups too (they
+  // imply it), so the group's own role is the matching row with the
+  // FEWEST groups: admin-write is ADMIN_WRITE, not ADMIN_READ.
+  let narrowest = answer ? -1 : Infinity;
+  CONSOLE_ROLES.forEach(function (row) {
+    const groups = consoleRoleGroups(row);
+    if (groups.some(named) && groups.length < narrowest) {
+      narrowest = groups.length;
+      answer = row.name;
+    }
+  });
+  if (!answer) {
+    // The stored groups of the native roles, read once for the lot.
+    const stored = {};
+    all().forEach(function (role) {
+      if (isNativeRole(role.name)) {
+        stored[role.name] = role.groups || [];
+      }
+    });
+    NATIVE_ROLES.forEach(function (row) {
+      if (!answer && !consoleRoleFor(row.name) &&
+          (stored[row.name] || []).concat(row.seedGroups || [])
+            .some(named)) {
+        answer = row.name;
+      }
+    });
+  }
+  log.debug('Leaving roleGroupOf(). ' + (answer || 'none'));
+  return answer;
+}
+
 // The three member lists a role row carries.
 const MEMBER_FIELDS = ['users', 'groups', 'applications'];
 
 module.exports = {
   SCHEMA: SCHEMA,
+  MEMBERSHIP_MODES: MEMBERSHIP_MODES,
+  SELECTION_KINDS: SELECTION_KINDS,
+  isDynamic: isDynamic,
+  dynamicRoles: dynamicRoles,
+  setSelectionReader: setSelectionReader,
+  selectionReaderInstalled: selectionReaderInstalled,
   BUILT_IN: BUILT_IN,
   BUILT_IN_NAMES: BUILT_IN_NAMES,
   DEFAULT_REQUIRED_ROLE: DEFAULT_REQUIRED_ROLE,
@@ -2366,6 +2816,7 @@ module.exports = {
   NATIVE_ROLES: NATIVE_ROLES,
   // The two owner roles (#607): built in, each authorizing its permission.
   OWNER_ROLES: OWNER_ROLES,
+  AUTHORIZING_BUILT_INS: AUTHORIZING_BUILT_INS,
   setOwnerProtected: setOwnerProtected,
   nativeRoleFor: nativeRoleFor,
   isNativeRole: isNativeRole,
@@ -2399,6 +2850,8 @@ module.exports = {
   forgetOwner: forgetOwner,
   renameOwner: renameOwner,
   rolesOf: rolesOf,
+  // #2733: a group that confers a built-in or native role.
+  roleGroupOf: roleGroupOf,
   claimFor: claimFor,
   rolesInClaims: rolesInClaims,
   // #543: the roles namespace's routes and English.

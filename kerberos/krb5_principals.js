@@ -75,11 +75,13 @@
 // below, and `kerberos/CLAUDE.md`.
 // ---------------------------------------------------------------------------
 
-const kcrypto = require('./krb5_crypto.js');
-const prim = require('./krb5_primitives.js');
+// The codec's byte plumbing; the cryptography is `common/crypto.js`'s
+// (#2647 P2), required below.
+const kbytes = require('./krb5_bytes.js');
 // `common/crypto.js`, for the SHA-256 an on-demand RID is derived from (see
-// autoRidFor()). `helpers.js` below already requires it at load, so this
-// adds no file to what this module loads (#453).
+// autoRidFor()) and, since #2647 P2, for every long-term key's
+// string-to-key and the etype tables. `helpers.js` below already requires
+// it at load, so this adds no file to what this module loads (#453).
 const stsCrypto = require('../common/crypto');
 const { log } = require('../common/helpers');
 const config = require('../common/config');
@@ -198,7 +200,7 @@ function publishedDefault(key) {
 // list without it (RFC 8429) — see `configuredEtypes()` and
 // `etypePermitted()` below.
 //
-// A number the vendored codec does not implement is REFUSED rather than
+// A number the Kerberos codec does not implement is REFUSED rather than
 // dropped: a list that silently lost an entry would be a KDC offering less than
 // its configuration says, and the first symptom would be KDC_ERR_ETYPE_NOSUPP
 // for a client that asked for exactly what the operator wrote down.
@@ -221,7 +223,7 @@ function parseEtypes(list) {
       return;
     }
     const id = Number(text);
-    if (!/^\d+$/.test(text) || !kcrypto.isSupportedEtype(id)) {
+    if (!/^\d+$/.test(text) || !stsCrypto.krb5IsSupportedEtype(id)) {
       problems.push(text);
       return;
     }
@@ -1286,7 +1288,8 @@ const principals = realms.map({ persist: 'krb5.principals',
 // go with it.
 // ---------------------------------------------------------------------------
 // The bound on principals holding keys at once; see noteKeyed() below.
-const MAX_KEYED_PRINCIPALS = 4096;
+const KerberosProperties = require('./properties');
+const MAX_KEYED_PRINCIPALS = KerberosProperties.MAX_KEYED_PRINCIPALS;
 /** @type {Map<object, true>} */
 const keyedPrincipals = new Map();
 
@@ -1301,7 +1304,7 @@ const derivedKeyCount = cacheRegistry.register({
   // One row per principal and encryption type, and at most
   // MAX_KEYED_PRINCIPALS principals hold keys at once (see noteKeyed()).
   maxEntries: function () {
-    return MAX_KEYED_PRINCIPALS * Object.keys(kcrypto.ETYPES).length;
+    return MAX_KEYED_PRINCIPALS * stsCrypto.KRB5_ETYPE_IDS.length;
   },
   bound: 'Enforced: at most ' + MAX_KEYED_PRINCIPALS + ' principals hold ' +
     'keys at once, one row per encryption type; the least recently used ' +
@@ -1322,7 +1325,7 @@ const derivedKeyCount = cacheRegistry.register({
         principals.realmMap(id).forEach(function (principal, name) {
           if (principal && principal.keys instanceof Map) {
             principal.keys.forEach(function (key, etype) {
-              out.set(name + ' — ' + kcrypto.etypeName(etype), etype);
+              out.set(name + ' — ' + stsCrypto.krb5EtypeName(etype), etype);
             });
           }
         });
@@ -1399,11 +1402,11 @@ const derivedKeyCount = cacheRegistry.register({
 /**
  * The first RID an account made at runtime may be given.
  */
-const AUTO_RID_BASE = 5000;
+const AUTO_RID_BASE = KerberosProperties.AUTO_RID_BASE;
 /**
  * The end of the RID range runtime-made accounts are drawn from.
  */
-const AUTO_RID_LIMIT = 0x40000000;
+const AUTO_RID_LIMIT = KerberosProperties.AUTO_RID_LIMIT;
 
 /**
  * Returns the RID an account made at runtime under a name would be given: a
@@ -1413,14 +1416,20 @@ const AUTO_RID_LIMIT = 0x40000000;
  * @param realm - the Kerberos realm; the ambient KDC's own by default
  * @returns the RID
  */
-function autoRidFor(nameComponents, realm) {
+function autoRidFor(nameComponents, realm, retired) {
   log.debug('Entering autoRidFor().');
   const key = keyOf({ name: (nameComponents || []).map(String),
                       realm: realm || current().REALM });
   const span = AUTO_RID_LIMIT - AUTO_RID_BASE;
+  // The RIDs earlier holders of THIS name had (2026-11-16): taken, and
+  // counted into the digest, so a person made again under a deleted
+  // person's name starts somewhere else and can never land on one of them.
+  // None for a name nobody held, whose RID is what it always was.
+  const before = ridList(retired);
   // A label in front of the name, so this digest is never the same bytes as
   // any other SHA-256 of a principal name something else computes.
-  const digest = stsCrypto.digest('sha256', 'sts-krb5-auto-rid:' + key);
+  const digest = stsCrypto.digest('sha256', 'sts-krb5-auto-rid:' + key +
+                                  (before.length ? '#' + before.length : ''));
   // 48 bits is an exact integer in a double, and 2^48 mod ~2^30 leaves a bias
   // of about one part in a quarter of a million — nothing a SID can show.
   const start = digest.readUIntBE(0, 6) % span;
@@ -1429,6 +1438,17 @@ function autoRidFor(nameComponents, realm) {
     const rid = Number(principal && principal.pac && principal.pac.rid);
     if (otherKey !== key && Number.isFinite(rid) && !taken.has(rid)) {
       taken.set(rid, otherKey);
+    }
+    // And every RID a deleted holder of another name had (retirePerson()).
+    ridList(principal && principal.retiredRids).forEach(function (old) {
+      if (!taken.has(old)) {
+        taken.set(old, otherKey + ' (a deleted holder)');
+      }
+    });
+  });
+  before.forEach(function (old) {
+    if (!taken.has(old)) {
+      taken.set(old, key + ' (a deleted holder)');
     }
   });
   for (let step = 0; step <= taken.size; step++) {
@@ -1450,6 +1470,158 @@ function autoRidFor(nameComponents, realm) {
   throw new Error('krb5: no free RID for ' + key + ' after ' +
                   (taken.size + 1) +
                   ' slots, which cannot happen');
+}
+
+// ---------------------------------------------------------------------------
+// A PERSON'S RID IS THE ENTRY'S, NOT THE NAME'S (2026-11-16, #1612's rule: a
+// person deleted and made again under the same name inherits nothing).
+//
+// A person's principal record, and the RID in it, is kept under
+// `name@REALM`, and survived the person's delete — it must, because it
+// carries the sign-out stamp that refuses the deleted person's tickets
+// (#111). So a person made again under the name found the record and was
+// given its RID — the same SID, which a service authorizing on the PAC
+// cannot tell from the deleted person's. Three things end that:
+//
+//   * **A DELETE RETIRES THE RECORD** (`retirePerson()`, reached from
+//     `ldap_server.js`'s `forgetPersonHoldings()` in the entry's realm). The
+//     record stays, sign-out stamp and all; it is marked `retired`, and its
+//     RID joins `retiredRids`. One key, no walk.
+//   * **A RETIRED RECORD IS NEVER REUSED.** `directoryUser()`,
+//     `certificatePerson()` and a development-mode create each make a NEW
+//     record for the next person under the name: a RID from autoRidFor()
+//     past every RID the name ever had (so it can never equal a deleted
+//     one's in the realm), the sign-out stamps merged from the retired
+//     record, and its `retiredRids` carried so the next one avoids them too.
+//   * **A PRODUCT RECORD IS BOUND TO ITS ENTRY'S `entryUUID`** (`entryUuid`),
+//     which the key source reads beside the keys. A record bound to an entry
+//     the name no longer names is retired at its next lookup — a delete whose
+//     retirement did not reach this record (another process's, or one that
+//     failed) still cannot hand its SID over.
+//
+// **NOTHING EXISTING IS RENUMBERED.** A record written before this carries
+// its RID (persisted with the record since 2026-09-12) and no `entryUuid`; it
+// is bound to the entry the name names at its first lookup after the upgrade
+// — the lazy migration — and keeps its RID, so an existing person's SID does
+// not change. A configured principal (the development fixtures) is built from
+// the settings and is never retired. `tests/kerberos_namesake_rid.js` holds
+// it.
+// ---------------------------------------------------------------------------
+// A list of RIDs as finite numbers, once each.
+function ridList(values) {
+  log.debug("Entering ridList().");
+  const out = [];
+  (Array.isArray(values) ? values : []).forEach(function (value) {
+    const rid = Number(value);
+    if (Number.isFinite(rid) && out.indexOf(rid) === -1) {
+      out.push(rid);
+    }
+  });
+  log.debug("Leaving ridList().");
+  return out;
+}
+
+// Marks a record retired, its RID joining the ones its name may never be
+// given again. In place; the caller writes it back.
+function retireRecord(record) {
+  log.debug("Entering retireRecord().");
+  if (!record.retired) {
+    record.retiredRids = ridList((record.retiredRids || [])
+      .concat(record.pac && record.pac.rid !== undefined
+        ? [record.pac.rid] : []));
+    record.retired = true;
+  }
+  log.debug("Leaving retireRecord().");
+  return record;
+}
+
+// Whether a held record belongs to an entry the name no longer names: it is
+// bound to one, and that one is not among the entry's UUIDs (its `entryUUID`
+// and the aliases a create race left — `ldap_server.js`).
+function boundElsewhere(record, entryUuids) {
+  log.debug("Entering boundElsewhere().");
+  const ids = (entryUuids || []).map(function (one) {
+    return String(one).toLowerCase();
+  });
+  const bound = String((record && record.entryUuid) || '').toLowerCase();
+  log.debug("Leaving boundElsewhere().");
+  return !!bound && ids.length > 0 && ids.indexOf(bound) === -1;
+}
+
+// Whether a held record is bound to no entry yet while the person's entry
+// is known: a record written before 2026-11-16, bound at its first lookup.
+function unbound(record, entryUuids) {
+  log.debug("Entering unbound().");
+  log.debug("Leaving unbound().");
+  return !!record && !record.entryUuid && !!(entryUuids || [])[0];
+}
+
+// What a new record for the person under a name takes from the record it
+// replaces: the RID when that record is the same person's (not retired), a
+// new one past every RID the name had otherwise; the sign-out stamps either
+// way (#111); the retired RIDs; and the entry it is bound to.
+function successorRid(name, realm, kept) {
+  log.debug("Entering successorRid().");
+  if (kept && !kept.retired && kept.pac && kept.pac.rid) {
+    log.debug("Leaving successorRid(). The same person's.");
+    return kept.pac.rid;
+  }
+  log.debug("Leaving successorRid(). A new one.");
+  return autoRidFor([name], realm, kept ? kept.retiredRids : []);
+}
+
+function inheritFrom(record, kept, entryUuids) {
+  log.debug("Entering inheritFrom().");
+  if (kept) {
+    mergeSignOut(record, kept);
+    const retired = ridList(kept.retiredRids);
+    if (retired.length) {
+      record.retiredRids = retired;
+    }
+  }
+  const bound = String((entryUuids || [])[0] || '').toLowerCase();
+  if (bound) {
+    record.entryUuid = bound;
+  }
+  log.debug("Leaving inheritFrom().");
+  return record;
+}
+
+/**
+ * Retires the principal record of a person whose directory entry was deleted,
+ * in the ambient realm, so the next person under the name gets a RID — a SID
+ * — of their own. The record and its sign-out stamps are kept.
+ *
+ * @param name - the deleted person's username
+ * @returns whether a record was retired
+ */
+function retirePerson(name) {
+  log.debug('Entering retirePerson(). name=' + name);
+  const ctx = current();
+  if (!ctx.active || !name) {
+    log.debug('Leaving retirePerson(). No Kerberos here.');
+    return false;
+  }
+  const key = String(name) + '@' + ctx.REALM;
+  const record = principals.get(key);
+  if (!record || record.retired) {
+    log.debug('Leaving retirePerson(). No live record.');
+    return false;
+  }
+  if (ctx.configuredKeys.has(key)) {
+    log.info('krb5: ' + key + ' is a configured principal, built from the ' +
+             'settings, so the directory delete of ' + name + ' did not ' +
+             'retire it.');
+    log.debug('Leaving retirePerson(). Configured.');
+    return false;
+  }
+  // WRITTEN BACK THROUGH THE STORE, for signOut()'s reason.
+  principals.set(key, retireRecord(record));
+  log.info('krb5: ' + key + ' was retired with its directory entry; RID ' +
+           record.pac.rid + ' will not be given to anybody made again under ' +
+           'the name.');
+  log.debug('Leaving retirePerson().');
+  return true;
 }
 
 // The map key carries the REALM, because two realms are served here and
@@ -2764,7 +2936,10 @@ async function decideSignIn(nameComponents, realm, detail) {
 // would create the principal on the spot still refuses a person an
 // administrator disabled. One component, this KDC's own realm; the source is
 // `krb5_person_keys.ts`, which reads `pwdAccountLockedTime` off the entry.
-// A source without the function (an older one, or none) disables nobody.
+// A source without the function (an older one, or none) disables nobody; a
+// source that THROWS is a person nobody could tell about, and is refused
+// (#2865) — it answered false until then, which let a disabled person in
+// while the directory could not be read.
 // ---------------------------------------------------------------------------
 /**
  * Says whether a person's account is disabled, asked before an AS-REQ or an
@@ -2772,7 +2947,8 @@ async function decideSignIn(nameComponents, realm, detail) {
  *
  * @param nameComponents - the principal's name components
  * @param realm - the Kerberos realm; the ambient KDC's own by default
- * @returns whether it is disabled; false without a key source
+ * @returns whether it is disabled; false without a key source, true when
+ *   the source threw
  */
 function personDisabled(nameComponents, realm) {
   log.debug('Entering personDisabled().');
@@ -2788,10 +2964,238 @@ function personDisabled(nameComponents, realm) {
     disabled = !!keySource.personDisabled(String(nameComponents[0]));
   } catch (e) {
     log.debug('Caught in personDisabled(): ' + ((e && e.message) || e));
-    disabled = false;
+    log.error(errorCodes.tag('STS-KRB-0272') + 'krb5: whether ' +
+              String(nameComponents[0]) + '\'s account is disabled could ' +
+              'not be asked (' + ((e && e.message) || e) + '); refused as a ' +
+              'revoked client.');
+    disabled = true;
   }
   log.debug('Leaving personDisabled(). ' + disabled);
   return disabled;
+}
+
+// ---------------------------------------------------------------------------
+// AN NT-ENTERPRISE NAME (#2705; RFC 6806 section 5, [MS-SFU] 3.1.5.1.1.1).
+//
+// An enterprise name is ONE component, `user@suffix` — a user principal name
+// — in the realm the client sent it to. MIT's `kvno -U bob@EXAMPLE.COM` (and
+// `kinit -E`) sends one, and so does a Windows service doing S4U2Self for a
+// UPN. Until #2705 nothing here read the name type: the component
+// `bob@EXAMPLE.COM` was looked up as a username, created on first sight in
+// development (an account nobody may impersonate, so the S4U2Proxy after it
+// failed on a non-forwardable ticket) and unknown in product.
+//
+// It is resolved to the PERSON the directory says it names, in this order,
+// the first that names anybody winning:
+//
+//   1. an entry whose `userPrincipalName` is the name, ignoring case — AD's
+//      explicit UPN, and the name `common/certificate_binding.ts`'s `upn`
+//      method matches;
+//   2. the implicit UPN, `<username>@<this realm>`: a suffix that is this
+//      Kerberos realm's name or the trust realm's DNS domain, and a person
+//      under the user part (AD's `sAMAccountName@<domain>`);
+//   3. an entry whose `mail` is the name — the identity rule certificate
+//      enrollment's `smartcard-logon` keeps (the UPN is the entry's
+//      `userPrincipalName`, or its mail where it has none);
+//   4. a suffix a trust record routes (`routeHost()`, the most specific)
+//      is a REFERRAL to that partner, RFC 6806 section 5's "the KDC ... MAY
+//      return a referral" — the directory having said nobody here holds it;
+//   5. this realm's own suffix with nobody in the directory: the user part,
+//      looked up as any other name is (development creates it, product
+//      refuses it).
+//
+// A step that names TWO people is refused (KDC_ERR_PRINCIPAL_NOT_UNIQUE),
+// never settled by the next step: an ambiguous name is not one person. A
+// name with no `@` is the user part itself — MIT before 1.20 parses a bare
+// `kvno -U bob` as an enterprise name too. Anything else is
+// KDC_ERR_C_PRINCIPAL_UNKNOWN.
+//
+// The CANONICAL name is what the KDC answers with, in the AS-REP and its
+// ticket and in the S4U2Self ticket and the reply's PA-S4U-X509-USER: MIT's
+// client accepts a changed client name for an enterprise request
+// (`verify_as_reply()`'s `canon_req`) and takes the S4U2Self reply's
+// checksummed name as the user it then expects in the ticket
+// (`verify_s4u2self_reply()`), so the name the client asked by never reaches
+// a ticket.
+//
+// Answers null when there is nothing to do — not an enterprise name, or a
+// realm this KDC's ambient database is not — or one of
+// `{ outcome: 'person', name, realm, how }`,
+// `{ outcome: 'referral', realm, suffix }` and
+// `{ outcome: 'refused', code, errorCode, eText }`.
+// ---------------------------------------------------------------------------
+/**
+ * Resolves an NT-ENTERPRISE client name (RFC 6806 section 5) to the person
+ * it names, a referral, or a refusal.
+ *
+ * @param principal - `{ type, name }`
+ * @param realm - the realm the name was sent in; the ambient KDC's own by
+ *   default
+ * @returns null when the name is not an enterprise name of this realm, or
+ *   the outcome
+ */
+function resolveEnterpriseName(principal, realm) {
+  log.debug('Entering resolveEnterpriseName().');
+  const ctx = current();
+  if (!principal || Number(principal.type) !==
+        KerberosProperties.NT_ENTERPRISE ||
+      !ctx.active || (realm || ctx.REALM) !== ctx.REALM) {
+    log.debug('Leaving resolveEnterpriseName(). Nothing to resolve.');
+    return null;
+  }
+  const components = Array.isArray(principal.name) ? principal.name : [];
+  const text = components.length === 1 ? String(components[0] || '') : '';
+  const refused = function (code, errorCode, eText) {
+    log.debug('Entering refused(). ' + errorCode);
+    log.debug('Leaving refused().');
+    // error-code: none — each caller names its code, STS-KRB-0273..0275
+    return { outcome: 'refused', code: code, errorCode: errorCode,
+             eText: eText };
+  };
+  const person = function (username, how) {
+    log.debug('Entering person(). ' + how);
+    log.info('krb5: the enterprise name ' + text + ' is ' + username + '@' +
+             ctx.REALM + ' (' + how + ').');
+    log.debug('Leaving person().');
+    return { outcome: 'person', name: { type: 1, name: [String(username)] },
+             realm: ctx.REALM, how: how };
+  };
+  if (!text) {
+    log.debug('Leaving resolveEnterpriseName(). Not one component.');
+    return refused(6, 'STS-KRB-0273', 'an NT-ENTERPRISE name is one ' +
+                   'component, user@suffix (RFC 6806 section 5); this one ' +
+                   'has ' + components.length);
+  }
+  const at = text.lastIndexOf('@');
+  if (at === -1) {
+    log.debug('Leaving resolveEnterpriseName(). A bare name.');
+    return person(text, 'a bare name');
+  }
+  const user = text.slice(0, at);
+  const suffix = text.slice(at + 1).toLowerCase();
+  if (!user || !suffix) {
+    log.debug('Leaving resolveEnterpriseName(). An empty half.');
+    return refused(6, 'STS-KRB-0273', 'the NT-ENTERPRISE name ' + text +
+                   ' has an empty user or suffix');
+  }
+  // Who the directory says holds a name: an array of usernames, or null
+  // when it cannot be asked (no source, or an index not yet complete).
+  const ask = function (kind, value) {
+    log.debug('Entering ask(). ' + kind);
+    if (!keySource || typeof keySource.peopleNamed !== 'function') {
+      log.debug('Leaving ask(). No source.');
+      return null;
+    }
+    const found = keySource.peopleNamed(kind, value);
+    log.debug('Leaving ask(). ' + (found ? found.length : 'not asked'));
+    return found ? found.map(String) : null;
+  };
+  const own = [ctx.DOMAIN, realms.domainOf(realms.current())]
+    .map(function (one) {
+      return String(one || '').toLowerCase();
+    }).indexOf(suffix) !== -1;
+  try {
+    const upn = ask('upn', text);
+    if (upn && upn.length > 1) {
+      log.debug('Leaving resolveEnterpriseName(). Two UPNs.');
+      return refused(8, 'STS-KRB-0274', 'the userPrincipalName ' + text +
+                     ' is held by more than one person');
+    }
+    if (upn && upn.length === 1) {
+      log.debug('Leaving resolveEnterpriseName(). By UPN.');
+      return person(upn[0], 'userPrincipalName');
+    }
+    const implicit = own ? ask('username', user) : null;
+    if (implicit && implicit.length === 1) {
+      log.debug('Leaving resolveEnterpriseName(). Implicit.');
+      return person(implicit[0], 'the implicit UPN');
+    }
+    const mail = ask('mail', text);
+    if (mail && mail.length > 1) {
+      log.debug('Leaving resolveEnterpriseName(). Two addresses.');
+      return refused(8, 'STS-KRB-0274', 'the address ' + text + ' is the ' +
+                     'mail of more than one person, so it names nobody');
+    }
+    if (mail && mail.length === 1) {
+      log.debug('Leaving resolveEnterpriseName(). By mail.');
+      return person(mail[0], 'mail');
+    }
+  } catch (e) {
+    log.debug('Caught in resolveEnterpriseName(): ' +
+              ((e && e.message) || e));
+    log.error(errorCodes.tag('STS-KRB-0275') + 'krb5: the directory could ' +
+              'not be asked who ' + text + ' is (' + ((e && e.message) || e) +
+              ').');
+    log.debug('Leaving resolveEnterpriseName(). Unreadable.');
+    return refused(6, 'STS-KRB-0275', 'the directory could not be asked ' +
+                   'who ' + text + ' is');
+  }
+  if (!own) {
+    const register = trustRegister();
+    const routed = register ? register.routeHost(suffix, ctx.DOMAIN) : null;
+    if (routed && routed.partner) {
+      log.info('krb5: the enterprise name ' + text + ' is routed to ' +
+               routed.partner + ' by the trust record\'s suffix ' +
+               routed.suffix + '.');
+      log.debug('Leaving resolveEnterpriseName(). A referral.');
+      return { outcome: 'referral', realm: String(routed.partner),
+               suffix: String(routed.suffix) };
+    }
+    log.debug('Leaving resolveEnterpriseName(). Nobody.');
+    return refused(6, 'STS-KRB-0273', 'no person here has the ' +
+                   'userPrincipalName or mail ' + text + ', ' + suffix +
+                   ' is not this realm\'s, and no trust routes it');
+  }
+  log.debug('Leaving resolveEnterpriseName(). The user part.');
+  return person(user, 'the implicit UPN');
+}
+
+// ---------------------------------------------------------------------------
+// IS THIS PERSON'S KEY BELOW THE ITERATION COUNT, PAST THE GRACE? (#2618,
+// rcbj's decision 1). Asked by the KDC after pre-authentication, before an
+// AS-REP is sealed in the person's long-term key, for a principal keyed
+// from the directory: the source (`krb5_person_keys.ts`) answers
+// `{ errorCode, eText }` when the key of the reply's enctype was derived
+// below krb5.s2kIterations and the realm's grace has passed, null
+// otherwise. A source without the function, one that threw, a principal
+// not keyed from the directory (a fixture, a service, a keyless PKINIT
+// person) or one of another realm refuses nobody: this check only takes
+// away what it can show is outdated.
+// ---------------------------------------------------------------------------
+/**
+ * Asks whether an AS-REQ answered with this person's key of `etype` is
+ * refused because that key is below the iteration count a new one gets
+ * and the realm's grace has passed.
+ *
+ * @param client - the client principal record
+ * @param etype - the enctype the reply would be encrypted in
+ * @returns `{ errorCode, eText }`, or null
+ */
+function outdatedKeyRefusal(client, etype) {
+  log.debug('Entering outdatedKeyRefusal().');
+  const ctx = current();
+  if (!keySource || typeof keySource.outdatedKeyRefusal !== 'function' ||
+      !client || !client.directoryKeys || client.keyless ||
+      !Array.isArray(client.name) || client.name.length !== 1 ||
+      !client.name[0] || client.realm !== ctx.REALM) {
+    log.debug('Leaving outdatedKeyRefusal(). Not asked.');
+    return null;
+  }
+  const held = client.iterations && client.iterations[etype] != null
+    ? Number(client.iterations[etype]) : null;
+  let answer = null;
+  try {
+    answer = keySource.outdatedKeyRefusal(String(client.name[0]),
+                                          Number(etype), held) || null;
+  } catch (e) {
+    log.error(errorCodes.tag('STS-KRB-0269') + 'krb5: asking whether ' +
+              client.name[0] + '\'s key is below the iteration count ' +
+              'threw, so it is used: ' + ((e && e.message) || e));
+    answer = null;
+  }
+  log.debug('Leaving outdatedKeyRefusal(). ' + (answer ? 'Refused.' :
+                                                'Answered.'));
+  return answer;
 }
 
 // ---------------------------------------------------------------------------
@@ -2947,7 +3351,15 @@ function directoryUser(name) {
   const key = name + '@' + REALM;
   let record = principals.get(key);
   const wantedEtypes = answer.keys.map(function (pair) { return pair[0]; });
-  if (!record || !record.directoryKeys) {
+  // A RECORD BOUND TO ANOTHER ENTRY is a deleted person's (see *A PERSON'S
+  // RID IS THE ENTRY'S*): retired here, so the branch below makes this
+  // person's own.
+  if (record && !record.retired && boundElsewhere(record, answer.entryUuids)) {
+    log.info('krb5: ' + key + ' was bound to a deleted entry; the person ' +
+             'now under the name gets a RID of their own.');
+    retireRecord(record);
+  }
+  if (!record || !record.directoryKeys || record.retired) {
     const kept = record || null;
     record = register({
       name: [name],
@@ -2958,8 +3370,7 @@ function directoryUser(name) {
       directoryKeys: true,
       description: 'a person in the directory, keyed from their own password',
       pac: {
-        rid: kept && kept.pac && kept.pac.rid ? kept.pac.rid :
-             autoRidFor([name], REALM),
+        rid: successorRid(name, REALM, kept),
         groups: [RID.DOMAIN_USERS],
         userAccountControl: UAC.NORMAL_ACCOUNT,
         // S-1-18-1 says the identity came from a password logon, which is
@@ -2968,22 +3379,27 @@ function directoryUser(name) {
       }
     });
     // The sign-out, all three of its fields (#111): a person re-keyed after
-    // signing out is still signed out.
-    if (kept) {
-      mergeSignOut(record, kept);
-    }
+    // signing out is still signed out. And the retired RIDs and the entry.
+    inheritFrom(record, kept, answer.entryUuids);
     record.kvno = answer.kvno;
+    record.iterations = answer.iterations || null;
     principals.set(key, record);
     log.info('krb5: ' + key + ' is keyed from the directory (kvno ' +
              answer.kvno + ', ' + wantedEtypes.length + ' etype(s)).');
   } else if (record.kvno !== answer.kvno || record.salt !== answer.salt ||
-             record.etypes.join(',') !== wantedEtypes.join(',')) {
+             record.etypes.join(',') !== wantedEtypes.join(',') ||
+             JSON.stringify(record.iterations || null) !==
+               JSON.stringify(answer.iterations || null) ||
+             unbound(record, answer.entryUuids)) {
     // WRITTEN BACK THROUGH THE STORE when it moved, for signOut()'s reason:
     // a field mutated in place is invisible to persistence and to every other
-    // process.
+    // process. A record from before 2026-11-16 is bound to its entry here,
+    // the lazy migration, and keeps its RID.
     record.kvno = answer.kvno;
     record.salt = answer.salt;
     record.etypes = wantedEtypes;
+    record.iterations = answer.iterations || null;
+    inheritFrom(record, null, answer.entryUuids);
     principals.set(key, record);
   }
   withKeyCache(record);
@@ -3042,7 +3458,13 @@ function certificatePerson(nameComponents, realm) {
   const REALM = current().REALM;
   const key = name + '@' + REALM;
   let record = principals.get(key);
-  if (!record) {
+  if (record && !record.retired && boundElsewhere(record, answer.entryUuids)) {
+    log.info('krb5: ' + key + ' was bound to a deleted entry; the person ' +
+             'now under the name gets a RID of their own.');
+    retireRecord(record);
+  }
+  if (!record || record.retired) {
+    const kept = record || null;
     record = register({
       name: [name],
       type: 1,
@@ -3053,7 +3475,7 @@ function certificatePerson(nameComponents, realm) {
       description: 'a person in the directory with no Kerberos keys, ' +
                    'authenticated by a certificate (PKINIT)',
       pac: {
-        rid: autoRidFor([name], REALM),
+        rid: successorRid(name, REALM, kept),
         groups: [RID.DOMAIN_USERS],
         userAccountControl: UAC.NORMAL_ACCOUNT,
         // S-1-18-1 would say a password logon; this one was a certificate,
@@ -3062,6 +3484,11 @@ function certificatePerson(nameComponents, realm) {
         extraSids: ['S-1-5-11']
       }
     });
+    inheritFrom(record, kept, answer.entryUuids);
+    principals.set(key, record);
+  } else if (unbound(record, answer.entryUuids)) {
+    // The lazy migration, as directoryUser() makes it.
+    inheritFrom(record, null, answer.entryUuids);
     principals.set(key, record);
   }
   withKeyCache(record);
@@ -3436,11 +3863,15 @@ function findOrCreateUserInDatabase(nameComponents, realm) {
   log.debug('Entering findOrCreateUser().');
   const inRealm = realm || current().REALM;
   const existing = find(nameComponents, inRealm);
-  if (existing) {
+  if (existing && !existing.retired) {
     log.debug('Leaving findOrCreateUser(). ' + keyOf(existing) + ' was ' +
         'already known.');
     return existing;
   }
+  // A RETIRED RECORD (2026-11-16) is a deleted person's: the next person
+  // under the name is created below, with a RID of their own — see *A
+  // PERSON'S RID IS THE ENTRY'S*.
+  const retired = existing || null;
   if (realmsServed().indexOf(inRealm) === -1) {
     // Not our realm, so not our account to invent. handleAsReq refuses a
     // foreign realm before it gets here; this is for any caller that does not.
@@ -3486,7 +3917,7 @@ function findOrCreateUserInDatabase(nameComponents, realm) {
     description: 'created on first sight — every username authenticates ' +
                  'here, with the one password every user shares',
     pac: {
-      rid: autoRidFor([name], inRealm),
+      rid: successorRid(name, inRealm, retired),
       groups: [RID.DOMAIN_USERS],
       userAccountControl: UAC.NORMAL_ACCOUNT,
       // The same two well-known SIDs the configured users carry: S-1-18-1 says
@@ -3497,6 +3928,11 @@ function findOrCreateUserInDatabase(nameComponents, realm) {
       extraSids: ['S-1-18-1', 'S-1-5-11']
     }
   });
+  if (retired) {
+    // Written back with what it carries over: the stamps and the retired
+    // RIDs.
+    principals.set(keyOf(created), inheritFrom(created, retired, []));
+  }
   log.debug('krb5: created ' + keyOf(created) + ' on demand — RID ' +
     created.pac.rid +
     ', salt ' + JSON.stringify(created.salt) + ', the shared user password');
@@ -3628,9 +4064,10 @@ async function longTermKey(principal, etype) {
   // key it cannot have: pre-authentication, a ticket that will not open.
   if (!etypePermitted(etype)) {
     log.debug("Leaving longTermKey(). Withheld by the mode.");
-    throw new Error('krb5: ' + kcrypto.etypeName(etype) + ' is not used ' +
-                    'in product mode (RFC 8429 deprecates it), so no key of ' +
-                    'that type is derived or used for ' + keyOf(principal));
+    throw new Error('krb5: ' + stsCrypto.krb5EtypeName(etype) +
+                    ' is not used in product mode (RFC 8429 deprecates ' +
+                    'it), so no key of that type is derived or used for ' +
+                    keyOf(principal));
   }
   withKeyCache(principal);
   if (principal.keys.has(etype)) {
@@ -3651,7 +4088,7 @@ async function longTermKey(principal, etype) {
       return material;
     }
     throw new Error('krb5: the trust key ' + keyOf(principal) + ' was ' +
-                    'generated without a ' + kcrypto.etypeName(etype) +
+                    'generated without a ' + stsCrypto.krb5EtypeName(etype) +
                     ' key');
   }
   if (principal.directoryKeys) {
@@ -3664,12 +4101,14 @@ async function longTermKey(principal, etype) {
       return again.keys.get(etype);
     }
     throw new Error('krb5: ' + keyOf(principal) + ' holds no stored key for ' +
-                    kcrypto.etypeName(etype) + ', and a directory-keyed ' +
-                    'principal is never derived from a password here');
+                    stsCrypto.krb5EtypeName(etype) +
+                    ', and a directory-keyed principal is never derived ' +
+                    'from a password here');
   }
-  const profile = kcrypto.etypeById(etype);
-  const key = await profile.stringToKey(principal.password,
-                                        prim.utf8(principal.salt), null);
+  const profile = stsCrypto.krb5Etype(etype);
+  const key = await stsCrypto.krb5StringToKey(profile.id, principal.password,
+                                              kbytes.utf8(principal.salt),
+                                              null);
   principal.keys.set(etype, key);
   noteKeyed(principal);
   log.debug('krb5: derived the ' + profile.name + ' key for ' +
@@ -3802,7 +4241,9 @@ function chooseEtype(principal, requested) {
 //
 // The KEY DERIVATION is unaffected either way: longTermKey() above passes null
 // s2kparams and therefore already uses the profile default, so what changes is
-// only what the KDC advertises.
+// only what the KDC advertises. A person's key derived at another count
+// (`krb5.s2kIterations`, 2026-12-01) is advertised with its count in either
+// mode — see etypeInfo2For().
 // ---------------------------------------------------------------------------
 /**
  * Says whether PA-ETYPE-INFO2 carries s2kparams (`krb5.s2kparams`).
@@ -3814,6 +4255,39 @@ function s2kparamsMode() {
   log.debug("Leaving s2kparamsMode().");
   return String(config.value('krb5.s2kparams')).toLowerCase() === 'send'
     ? 'send' : 'omit';
+}
+
+// THE s2kparams A PRINCIPAL'S KEY OF ONE ENCTYPE WAS DERIVED WITH (ASVS 5.0.0
+// 11.4.2): the four-octet count a person's record carries
+// (`krb5_person_keys.ts`, `krb5.s2kIterations`), or null where the key was
+// made at the enctype's default (or the enctype has no count). Every check
+// that derives a key from a password and compares it with the KEY HELD — the
+// PA-OTP PIN (`krb5_fast.ts`) — derives with this, or a person whose keys
+// were made at a raised count is refused with the right password.
+/**
+ * Returns the s2kparams a principal's key of one enctype was derived with:
+ * the count as four octets, or null for the enctype's default.
+ *
+ * @param principal - the principal
+ * @param etype - the enctype
+ * @returns the octets, or null
+ */
+function keyS2kparams(principal, etype) {
+  log.debug("Entering keyS2kparams(). etype=" + etype);
+  if (etype === 23) {
+    log.debug("Leaving keyS2kparams(). rc4-hmac has no count.");
+    return null;
+  }
+  const profile = stsCrypto.krb5Etype(etype);
+  const stored = principal && principal.iterations
+    ? Number(principal.iterations[etype]) : NaN;
+  if (!(stored > 0) || stored === profile.defaultIterations) {
+    log.debug("Leaving keyS2kparams(). The default.");
+    return null;
+  }
+  log.debug("Leaving keyS2kparams(). " + stored);
+  return new Uint8Array([(stored >>> 24) & 255, (stored >>> 16) & 255,
+                         (stored >>> 8) & 255, stored & 255]);
 }
 
 // The ETYPE-INFO2 entries for a principal, each with the salt the client must
@@ -3858,10 +4332,20 @@ function etypeInfo2For(principal, requested) {
     // arcfour ignores the salt entirely, so its entry carries neither a salt
     // nor s2kparams whatever the mode.
     if (id === 23) return { etype: id, salt: null, s2kparams: null };
+    // THE COUNT THIS PRINCIPAL'S KEY WAS MADE WITH (ASVS 5.0.0 11.4.2): a
+    // person's record carries it (`krb5_person_keys.ts`, `krb5.s2kIterations`),
+    // and anything else was made at the enctype's default. A count that is
+    // not the default is SENT whatever `krb5.s2kparams` says, because a
+    // client that applied the default would derive another key and be told
+    // its right password is wrong; `omit` still omits the default.
+    const raised = keyS2kparams(principal, id);
+    if (raised) {
+      return { etype: id, salt: principal.salt, s2kparams: raised };
+    }
     if (s2kparamsMode() === 'omit') {
       return { etype: id, salt: principal.salt, s2kparams: null };
     }
-    const profile = kcrypto.etypeById(id);
+    const profile = stsCrypto.krb5Etype(id);
     const iterations = profile.defaultIterations;
     return {
       etype: id,
@@ -3943,15 +4427,47 @@ function delegationPolicy() {
     return (listOf(raw)[0] || '').toUpperCase() === 'TRUE';
   };
   const suffix = '@' + ctx.REALM;
-  const services = (applications.list() || []).filter(function (row) {
-    return row && String(row.identifier || '').endsWith(suffix) &&
-      /\//.test(String(row.identifier || ''));
-  });
+  // A SERVICE IS ITS APPLICATION (#2668): the entry named `SPN@REALM`, or an
+  // application that lists an SPN of this realm on `krb5ServicePrincipalName`
+  // and that the registry's one resolution says IS that service.
+  const isService = function (row) {
+    log.debug("Entering isService().");
+    const id = String((row && row.identifier) || '');
+    if (id.endsWith(suffix) && /\//.test(id)) {
+      log.debug("Leaving isService(). Its own entry.");
+      return true;
+    }
+    const kdc = DomainClasses.KerberosService.fromEntry(
+      (row && row.fields) || {});
+    const out = listOf(kdc.servicePrincipalName).some(function (spn) {
+      return /\//.test(spn) && (spn.indexOf('@') < 0 ||
+                                spn.endsWith(suffix)) &&
+        applications.kerberosServiceOf(spn, ctx.REALM).identifier === id;
+    });
+    log.debug("Leaving isService(). " + out);
+    return out;
+  };
+  const services = (applications.list() || []).filter(isService);
+  // Whether a value names a service this KDC can issue a ticket for: a
+  // principal it holds, or (#2668) an application that IS one of its
+  // services — by its identifier or by any SPN it lists.
   const known = function (identifier) {
     log.debug("Entering known().");
+    const value = String(identifier);
+    if (find(value.replace(/@[^@]*$/, '').split('/'), ctx.REALM)) {
+      log.debug("Leaving known(). A principal.");
+      return true;
+    }
+    const row = /\//.test(value) ? null : applications.get(value);
     log.debug("Leaving known().");
-    return !!find(String(identifier).replace(/@[^@]*$/, '').split('/'),
-                  ctx.REALM);
+    return !!row && isService(row);
+  };
+  // How a pair names a party: an application's identifier as it is, an SPN
+  // with the realm it was given or this one.
+  const named = function (value) {
+    log.debug("Entering named().");
+    log.debug("Leaving named().");
+    return /@/.test(value) || !/\//.test(value) ? value : value + suffix;
   };
   services.forEach(function (row) {
     const id = String(row.identifier);
@@ -3983,7 +4499,7 @@ function delegationPolicy() {
         mechanism: 'classic',
         type: 'krb5-s4u2proxy-classic',
         frontEnd: id,
-        target: /@/.test(target) ? target : target + suffix,
+        target: named(target),
         realm: ctx.REALM,
         attribute: 'appAllowedToDelegateTo',
         setOn: id,
@@ -4000,7 +4516,8 @@ function delegationPolicy() {
     // act on its behalf, so the pair is built the other way round.
     listOf(app.allowedToActOnBehalfOf).forEach(function (requester) {
       const warnings = [];
-      if (/\//.test(requester) && !known(requester)) {
+      if (!known(requester) && (/\//.test(requester) ||
+                                 !!applications.get(requester))) {
         warnings.push('This KDC has no principal called ' + requester + '. ' +
           'Whoever the attribute meant to authorize cannot present a ticket ' +
           'here under that name.');
@@ -4008,7 +4525,7 @@ function delegationPolicy() {
       pairs.push({
         mechanism: 'rbcd',
         type: 'krb5-s4u2proxy-rbcd',
-        frontEnd: /@/.test(requester) ? requester : requester + suffix,
+        frontEnd: named(requester),
         target: id,
         realm: ctx.REALM,
         attribute: 'appAllowedToActOnBehalfOf',
@@ -4271,7 +4788,10 @@ module.exports = {
   },
   lookupUser: lookupUser,
   personDisabled: personDisabled,
+  // RFC 6806's NT-ENTERPRISE names (#2705).
+  resolveEnterpriseName: resolveEnterpriseName,
   personSecondFactor: personSecondFactor,
+  outdatedKeyRefusal: outdatedKeyRefusal,
   decideSignIn: decideSignIn,
   preauthProvider: preauthProvider,
   pkinitProvider: pkinitProvider,
@@ -4352,7 +4872,7 @@ module.exports = {
         nameType: p.type,
         salt: p.salt,
         etypes: supportedEtypes(p).map(function (id) {
-          return { etype: id, name: kcrypto.etypeName(id) };
+          return { etype: id, name: stsCrypto.krb5EtypeName(id) };
         }),
         requiresPreAuth: !!p.requiresPreAuth,
         revoked: !!p.revoked,
@@ -4379,6 +4899,9 @@ module.exports = {
   // the range it is drawn from — see autoRidFor(). Exported so a test can ask
   // two processes the same question without creating anything.
   autoRidFor: autoRidFor,
+  // A deleted person's record retired, so a namesake gets a SID of their own
+  // (2026-11-16) — `ldap_server.js`'s forgetPersonHoldings() calls it.
+  retirePerson: retirePerson,
   AUTO_RID_BASE: AUTO_RID_BASE,
   AUTO_RID_LIMIT: AUTO_RID_LIMIT,
   // Whether a principal was built from this process's settings and code, which
@@ -4404,6 +4927,7 @@ module.exports = {
   onlyWithheldEtypes: onlyWithheldEtypes,
   chooseEtype: chooseEtype,
   etypeInfo2For: etypeInfo2For,
+  keyS2kparams: keyS2kparams,
   s2kparamsMode: s2kparamsMode,
   userSalt: userSalt,
   hostSalt: hostSalt,

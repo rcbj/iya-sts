@@ -6,291 +6,6 @@
 // tests/tools/regenerate-model-docs.sh. tests/model_domain.js fails when
 // this differs.
 
-/// The service Root the chain ends at, which every realm of this service
-/// shares.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PolicyExportIssuingCaRoot {
-    pub subject: String,
-    /// Its SHA-256 fingerprint, upper-case hex with no colons.
-    pub fingerprint256: String,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PolicyExportIssuingCa {
-    /// The Issuing CA's subject, as RFC 4514 writes it.
-    pub subject: String,
-    /// Its issuer: this realm's Intermediate.
-    pub issuer: String,
-    /// Its serial number, lower-case hex.
-    #[serde(rename = "serialHex")]
-    pub serial_hex: String,
-    /// Valid from, ISO 8601.
-    #[serde(rename = "notBefore")]
-    pub not_before: String,
-    /// Valid until, ISO 8601.
-    #[serde(rename = "notAfter")]
-    pub not_after: String,
-    /// The CA's own key algorithm.
-    #[serde(rename = "keyAlg")]
-    pub key_alg: String,
-    /// What the CA signs the export signer's certificate with.
-    #[serde(rename = "signatureAlg")]
-    pub signature_alg: String,
-    /// The SHA-256 fingerprint of the certificate's DER, upper-case hex with no
-    /// colons: what an administrator in another realm names in
-    /// `issuerFingerprint` to trust this realm's exports, and what an
-    /// inspection of an export answers as `issuerFingerprint`.
-    pub fingerprint256: String,
-    /// The same digest as RFC 7515 section 4.1.8's `x5t#S256`: base64url,
-    /// unpadded.
-    #[serde(rename = "x5t#S256")]
-    pub x5t_s256: String,
-    /// The Issuing CA's certificate, PEM. The second certificate of every
-    /// export's `x5c`.
-    #[serde(rename = "certificatePem")]
-    pub certificate_pem: String,
-    /// The chain up to but not including the service Root, PEM, the Issuing CA
-    /// first and then this realm's Intermediate.
-    #[serde(rename = "chainPem")]
-    pub chain_pem: Vec<String>,
-    /// The service Root the chain ends at, which every realm of this service
-    /// shares.
-    pub root: PolicyExportIssuingCaRoot,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PolicyExportable {
-    /// The policy's kind.
-    pub kind: String,
-    /// Its name within its kind.
-    pub name: String,
-    /// True for one of the authentication policy's named policies.
-    pub named: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PolicySelection {
-    /// The policy's kind, an id of Directory → Policies: `password`, `authn`,
-    /// `passkey` and the others.
-    pub kind: String,
-    /// The policy's name within its kind: `default`, a named policy, or one of
-    /// the authentication policy's named policies.
-    pub name: String,
-}
-
-/// `own`: signed under this realm's own Policy Export Signing CA, trusted.
-/// `trusted`: another realm's, whose chain this realm's signer truststore holds
-/// for policy-signer. `foreign`: another realm's this realm has not trusted, so
-/// an import needs an administrator's yes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum PolicyTransferAnswerOrigin {
-    #[serde(rename = "own")]
-    Own,
-    #[serde(rename = "trusted")]
-    Trusted,
-    #[serde(rename = "foreign")]
-    Foreign,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PolicyTransferAnswer {
-    pub ok: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub errors: Option<Vec<String>>,
-    /// The signed export: a JWS in the flattened JSON serialization (RFC 7515
-    /// section 7.2.2), its protected header carrying `typ` policy-export+json
-    /// and the signer's whole chain in `x5c`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub document: Option<crate::PolicyTransferValue>,
-    /// A name to save the export under.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub filename: Option<String>,
-    /// The export as a file to save, `{ name, mime, base64 }`: the same
-    /// document, which the console saves where it was asked from.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub files: Option<Vec<crate::PolicyTransferValue>>,
-    /// The signing certificate: for an export its subject, algorithm, serial
-    /// and expiry; for an inspection or import its subject, issuer, validity
-    /// and SHA-256 fingerprint.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub signer: Option<crate::PolicyTransferValue>,
-    /// How many profiles of each kind the export carries.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub counts: Option<serde_json::Map<String, serde_json::Value>>,
-    /// `own`: signed under this realm's own Policy Export Signing CA, trusted.
-    /// `trusted`: another realm's, whose chain this realm's signer truststore
-    /// holds for policy-signer. `foreign`: another realm's this realm has not
-    /// trusted, so an import needs an administrator's yes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub origin: Option<PolicyTransferAnswerOrigin>,
-    /// Whether the signer is trusted without a question.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub trusted: Option<bool>,
-    /// The JWS algorithm the export was signed with.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub alg: Option<String>,
-    /// Each certificate of the signer's chain, leaf first, Root last: subject,
-    /// issuer, validity and SHA-256 fingerprint.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub chain: Option<Vec<crate::PolicyTransferValue>>,
-    /// The SHA-256 fingerprint of the chain's Issuing CA, which an import of a
-    /// foreign export names in `issuerFingerprint` to say yes.
-    #[serde(rename = "issuerFingerprint", default, skip_serializing_if = "Option::is_none")]
-    pub issuer_fingerprint: Option<String>,
-    /// The realm the export says it came from.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub realm: Option<String>,
-    /// That realm's DNS domain.
-    #[serde(rename = "realmDomain", default, skip_serializing_if = "Option::is_none")]
-    pub realm_domain: Option<String>,
-    /// When it was exported.
-    #[serde(rename = "exportedAt", default, skip_serializing_if = "Option::is_none")]
-    pub exported_at: Option<String>,
-    /// Who exported it.
-    #[serde(rename = "exportedBy", default, skip_serializing_if = "Option::is_none")]
-    pub exported_by: Option<String>,
-    /// The kinds of policy the export carries, each with its profile names.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kinds: Option<Vec<crate::PolicyTransferValue>>,
-    /// The validation door's verdict on the chain, purpose policy-signer.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub verdict: Option<crate::PolicyTransferValue>,
-    /// An import: the profiles written, by kind.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub imported: Option<Vec<crate::PolicyTransferValue>>,
-    /// An import: each profile its kind refused, with the kind's code and
-    /// sentences.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub refused: Option<Vec<crate::PolicyTransferValue>>,
-    /// An import: the certificates added to this realm's signer truststore by
-    /// the yes.
-    #[serde(rename = "trustAdded", default, skip_serializing_if = "Option::is_none")]
-    pub trust_added: Option<Vec<crate::PolicyTransferValue>>,
-    /// An import of another realm's export that was not confirmed: ask, then
-    /// post again with `trustSigner` and `issuerFingerprint`.
-    #[serde(rename = "needsTrust", default, skip_serializing_if = "Option::is_none")]
-    pub needs_trust: Option<bool>,
-    /// With `needsTrust`: what the question is about, as `inspect` answers it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub inspection: Option<crate::PolicyTransferValue>,
-    /// An inspection: every profile the export carries, with whether this realm
-    /// already stores one by that name (`replaces`). What an import's
-    /// `policies` names.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profiles: Option<Vec<crate::PolicyTransferProfile>>,
-    /// The policies a selection named: for an export or an import the
-    /// `policies` it was asked for, for an inspection the selection the
-    /// document records it was exported as. Absent for a whole export.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub selection: Option<Vec<crate::PolicySelection>>,
-    /// A refused selection: the policies it named that this realm does not
-    /// store (an export, STS-ADMIN-0937) or that the document does not carry
-    /// (an import, STS-ADMIN-0938).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub missing: Option<Vec<crate::PolicySelection>>,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PolicyTransferProfile {
-    /// The policy's kind.
-    pub kind: String,
-    /// Its name within its kind.
-    pub name: String,
-    /// True for one of the authentication policy's named policies, which has an
-    /// act of its own; false for a kind's profile.
-    pub named: bool,
-    /// Whether this realm already stores a policy of that kind by that name, so
-    /// importing this one would replace it.
-    pub replaces: bool,
-}
-
-pub type PolicyTransferValue = serde_json::Value;
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PolicyTransferView {
-    /// The realm this view is about.
-    pub realm: String,
-    /// `pki.policyExportAlgorithm` in force here: the JWS algorithm the next
-    /// export is signed with.
-    pub algorithm: String,
-    /// Every value that setting may take.
-    pub algorithms: Vec<String>,
-    /// Whether `pki.paranoidPolicySigner` is on here, which forces the full
-    /// paranoid checks on an export's signer in every mode.
-    #[serde(rename = "paranoidPolicySigner")]
-    pub paranoid_policy_signer: bool,
-    /// This realm's Policy Export Signing Issuing CA; null until the first
-    /// export builds it.
-    #[serde(rename = "issuingCa")]
-    pub issuing_ca: Option<crate::PolicyExportIssuingCa>,
-    /// The signer truststore's entries in this realm that serve policy-signer:
-    /// the chains of the other realms whose exports this realm has trusted.
-    #[serde(rename = "trustedSigners")]
-    pub trusted_signers: Vec<crate::PolicyTrustedSigner>,
-    /// Every policy this realm stores, in Directory → Policies' order: what an
-    /// export carries, and what its `policies` may name.
-    pub policies: Vec<crate::PolicyExportable>,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PolicyTrustedSigner {
-    pub subject: String,
-    pub issuer: String,
-    /// `anchor` for a Root, `intermediate` for a CA under one.
-    pub kind: String,
-    /// The use cases the entry serves; empty serves every one, policy-signer
-    /// included.
-    pub purposes: Vec<String>,
-    /// The SHA-256 fingerprint, upper-case hex with no colons.
-    pub fingerprint256: String,
-    /// Valid from, ISO 8601; empty where the certificate could not be read.
-    #[serde(rename = "notBefore")]
-    pub not_before: String,
-    /// Valid until, ISO 8601; empty where the certificate could not be read.
-    #[serde(rename = "notAfter")]
-    pub not_after: String,
-    /// `runtime` for an entry an administrator added (an import's yes among
-    /// them), `file` for one `pki.signerTrustAnchorsFile` named.
-    pub source: String,
-    /// Who added it.
-    #[serde(rename = "addedBy")]
-    pub added_by: String,
-    /// When it was added.
-    #[serde(rename = "addedAt")]
-    pub added_at: String,
-    /// Why the entry would no longer be admitted (it expired where it sits, for
-    /// one); absent while it would be.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unadmittable: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PolicyValue {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dn: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub precedence: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mechanisms: Option<Vec<String>>,
-    #[serde(rename = "secondFactors", default, skip_serializing_if = "Option::is_none")]
-    pub second_factors: Option<Vec<String>>,
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
 pub enum PostLoginPolicyRowEnabled {
@@ -364,6 +79,123 @@ pub enum PostLoginPolicyRowNoPasskeyFallback {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PostLoginPolicyRowMailEnabled {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PostLoginPolicyRowMailSnoozeDays {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PostLoginPolicyRowMailGraceDays {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PostLoginPolicyRowMailNoKey {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PostLoginPolicyRowMailPrefer {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PostLoginPolicyRowMailKeepClassical {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PostLoginPolicyRowPivEnabled {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PostLoginPolicyRowPivSnoozeDays {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PostLoginPolicyRowPivGraceDays {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PostLoginPolicyRowPivSlots {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PostLoginPolicyRowPivTrigger {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PostLoginPolicyRowPivRenewDays {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PostLoginPolicyRowPivTarget {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PostLoginPolicyRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -402,6 +234,34 @@ pub struct PostLoginPolicyRow {
     pub attestation: Option<Option<PostLoginPolicyRowAttestation>>,
     #[serde(rename = "noPasskeyFallback", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub no_passkey_fallback: Option<Option<PostLoginPolicyRowNoPasskeyFallback>>,
+    /// The mail-encryption activity's switch (#2009).
+    #[serde(rename = "mailEnabled", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub mail_enabled: Option<Option<PostLoginPolicyRowMailEnabled>>,
+    #[serde(rename = "mailSnoozeDays", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub mail_snooze_days: Option<Option<PostLoginPolicyRowMailSnoozeDays>>,
+    #[serde(rename = "mailGraceDays", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub mail_grace_days: Option<Option<PostLoginPolicyRowMailGraceDays>>,
+    #[serde(rename = "mailNoKey", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub mail_no_key: Option<Option<PostLoginPolicyRowMailNoKey>>,
+    #[serde(rename = "mailPrefer", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub mail_prefer: Option<Option<PostLoginPolicyRowMailPrefer>>,
+    #[serde(rename = "mailKeepClassical", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub mail_keep_classical: Option<Option<PostLoginPolicyRowMailKeepClassical>>,
+    /// The PIV re-issue's switch (#2009).
+    #[serde(rename = "pivEnabled", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub piv_enabled: Option<Option<PostLoginPolicyRowPivEnabled>>,
+    #[serde(rename = "pivSnoozeDays", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub piv_snooze_days: Option<Option<PostLoginPolicyRowPivSnoozeDays>>,
+    #[serde(rename = "pivGraceDays", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub piv_grace_days: Option<Option<PostLoginPolicyRowPivGraceDays>>,
+    #[serde(rename = "pivSlots", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub piv_slots: Option<Option<PostLoginPolicyRowPivSlots>>,
+    #[serde(rename = "pivTrigger", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub piv_trigger: Option<Option<PostLoginPolicyRowPivTrigger>>,
+    #[serde(rename = "pivRenewDays", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub piv_renew_days: Option<Option<PostLoginPolicyRowPivRenewDays>>,
+    #[serde(rename = "pivTarget", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub piv_target: Option<Option<PostLoginPolicyRowPivTarget>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -504,6 +364,8 @@ pub struct RelationshipValue {
     pub fed_emails_url: Option<String>,
     #[serde(rename = "fedJwks", default, skip_serializing_if = "Option::is_none")]
     pub fed_jwks: Option<String>,
+    #[serde(rename = "fedAccessTokenAudience", default, skip_serializing_if = "Option::is_none")]
+    pub fed_access_token_audience: Option<String>,
     #[serde(rename = "fedTrustAnchor", default, skip_serializing_if = "Option::is_none")]
     pub fed_trust_anchor: Option<String>,
     #[serde(rename = "fedSigningCertificate", default, skip_serializing_if = "Option::is_none")]
@@ -546,6 +408,10 @@ pub struct RelationshipValue {
     pub fed_discovery: Option<String>,
     #[serde(rename = "fedFapi", default, skip_serializing_if = "Option::is_none")]
     pub fed_fapi: Option<String>,
+    #[serde(rename = "fedFapiSigningAlg", default, skip_serializing_if = "Option::is_none")]
+    pub fed_fapi_signing_alg: Option<String>,
+    #[serde(rename = "fedDpopAlg", default, skip_serializing_if = "Option::is_none")]
+    pub fed_dpop_alg: Option<String>,
     #[serde(rename = "fedInitiateLogin", default, skip_serializing_if = "Option::is_none")]
     pub fed_initiate_login: Option<String>,
     #[serde(rename = "fedBinding", default, skip_serializing_if = "Option::is_none")]
@@ -558,6 +424,8 @@ pub struct RelationshipValue {
     pub fed_subject_claim: Option<String>,
     #[serde(rename = "fedAutocreateUsers", default, skip_serializing_if = "Option::is_none")]
     pub fed_autocreate_users: Option<String>,
+    #[serde(rename = "fedSelfRegistration", default, skip_serializing_if = "Option::is_none")]
+    pub fed_self_registration: Option<String>,
     #[serde(rename = "fedUpdateUserAttributes", default, skip_serializing_if = "Option::is_none")]
     pub fed_update_user_attributes: Option<String>,
     #[serde(rename = "fedProvisionGroups", default, skip_serializing_if = "Option::is_none")]
@@ -1613,6 +1481,56 @@ pub struct Risc {
     pub events: Option<Vec<RiscEventsItem>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum RoleDynamicAnswerMembershipMode {
+    #[serde(rename = "static")]
+    Static,
+    #[serde(rename = "dynamic-selectable")]
+    DynamicSelectable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum RoleDynamicAnswerSelection {
+    #[serde(rename = "optional")]
+    Optional,
+    #[serde(rename = "required")]
+    Required,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoleDynamicAnswer {
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub errors: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(rename = "membershipMode", default, skip_serializing_if = "Option::is_none")]
+    pub membership_mode: Option<RoleDynamicAnswerMembershipMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<RoleDynamicAnswerSelection>,
+    #[serde(rename = "exclusiveGroup", default, skip_serializing_if = "Option::is_none")]
+    pub exclusive_group: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoleEligibilityPolicyAnswer {
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub errors: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<bool>,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RootValuePqc {
@@ -2188,6 +2106,54 @@ pub struct Saml2ServiceProviderListMdqRefusedPaging {
     pub noun: Option<Option<String>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Saml2ServiceProviderListXmlRsaGrandfatheredKeysItemPartnersItemKind {
+    #[serde(rename = "application")]
+    Application,
+    #[serde(rename = "federation")]
+    Federation,
+    #[serde(rename = "anchor")]
+    Anchor,
+    #[serde(rename = "person")]
+    Person,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Saml2ServiceProviderListXmlRsaGrandfatheredKeysItemPartnersItem {
+    pub kind: Saml2ServiceProviderListXmlRsaGrandfatheredKeysItemPartnersItemKind,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Saml2ServiceProviderListXmlRsaGrandfatheredKeysItem {
+    pub thumbprint: String,
+    pub bits: f64,
+    pub partners: Vec<Saml2ServiceProviderListXmlRsaGrandfatheredKeysItemPartnersItem>,
+    #[serde(rename = "exemptValue")]
+    pub exempt_value: String,
+}
+
+/// The RSA keys under saml.xmlSignatureMinRsaBits that were registered in this
+/// realm before 1.2.0 and keep verifying XML signatures through 1.2.x (#2404):
+/// when they were recorded (empty until the upgrade step ran), whether
+/// saml.xmlSignatureRsaHonourGrandfathered is on, and each configured key (an
+/// application, a federation relationship or a SAML metadata trust anchor) with
+/// the partners that registered it and `exemptValue`, the entry to add to
+/// saml.xmlSignatureRsaExemptKeys to keep it after 1.2.x; `people` counts the
+/// people whose stored certificates were grandfathered in this cell, who are
+/// not named here.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Saml2ServiceProviderListXmlRsaGrandfathered {
+    #[serde(rename = "recordedAt")]
+    pub recorded_at: String,
+    pub honoured: bool,
+    pub keys: Vec<Saml2ServiceProviderListXmlRsaGrandfatheredKeysItem>,
+    pub people: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Saml2ServiceProviderListLastRequestVerification {
@@ -2331,6 +2297,17 @@ pub struct Saml2ServiceProviderList {
     pub mdq_refused: Option<Vec<Saml2ServiceProviderListMdqRefusedItem>>,
     #[serde(rename = "mdqRefusedPaging", default, skip_serializing_if = "Option::is_none")]
     pub mdq_refused_paging: Option<Saml2ServiceProviderListMdqRefusedPaging>,
+    /// The RSA keys under saml.xmlSignatureMinRsaBits that were registered in
+    /// this realm before 1.2.0 and keep verifying XML signatures through 1.2.x
+    /// (#2404): when they were recorded (empty until the upgrade step ran),
+    /// whether saml.xmlSignatureRsaHonourGrandfathered is on, and each
+    /// configured key (an application, a federation relationship or a SAML
+    /// metadata trust anchor) with the partners that registered it and
+    /// `exemptValue`, the entry to add to saml.xmlSignatureRsaExemptKeys to
+    /// keep it after 1.2.x; `people` counts the people whose stored
+    /// certificates were grandfathered in this cell, who are not named here.
+    #[serde(rename = "xmlRsaGrandfathered", default, skip_serializing_if = "Option::is_none")]
+    pub xml_rsa_grandfathered: Option<Saml2ServiceProviderListXmlRsaGrandfathered>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2751,8 +2728,6 @@ pub struct SamlAttributeSetsGroupsPreviewGroupsItem {
     pub rule: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via: Option<Vec<String>>,
-    #[serde(rename = "viaMemberOf", default, skip_serializing_if = "Option::is_none")]
-    pub via_member_of: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2772,8 +2747,6 @@ pub struct SamlAttributeSetsGroupsPreview {
     pub claim: Option<Option<String>>,
     #[serde(rename = "valueForm", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub value_form: Option<Option<String>>,
-    #[serde(rename = "memberOfCounts", default, skip_serializing_if = "Option::is_none")]
-    pub member_of_counts: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
@@ -2797,8 +2770,8 @@ pub struct SamlAttributeSetsGroups {
     pub claim: Option<Option<String>>,
     #[serde(rename = "valueForm", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub value_form: Option<Option<String>>,
-    #[serde(rename = "memberOfCounts", default, skip_serializing_if = "Option::is_none")]
-    pub member_of_counts: Option<bool>,
+    #[serde(rename = "maxBytes", default, skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sets: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4053,6 +4026,19 @@ pub struct ScimScimClientsClientQueues {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ScimScimClientsClientDiscoveryCustomAttributes {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offered: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent: Option<Vec<String>>,
+    #[serde(rename = "notDefined", default, skip_serializing_if = "Option::is_none")]
+    pub not_defined: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ScimScimClientsClientDiscovery {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ok: Option<bool>,
@@ -4073,6 +4059,8 @@ pub struct ScimScimClientsClientDiscovery {
     pub bulk: Option<bool>,
     #[serde(rename = "authenticationSchemes", default, skip_serializing_if = "Option::is_none")]
     pub authentication_schemes: Option<Vec<String>>,
+    #[serde(rename = "customAttributes", default, skip_serializing_if = "Option::is_none")]
+    pub custom_attributes: Option<ScimScimClientsClientDiscoveryCustomAttributes>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<String>,
 }
@@ -4714,6 +4702,11 @@ pub struct ServiceAccountView {
     pub owner_protected: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy: Option<String>,
+    /// What the account's rotation changes (#2412): `database-login` for the
+    /// service's own database login, or empty for the account's own directory
+    /// password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -6752,6 +6745,261 @@ pub struct TokenLifetimesOverridableItem {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct TokenLifetimesOtherSettingsGroupsItemSettingsItemSelectAllOnlyWhileOnItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setting: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<bool>,
+    #[serde(rename = "canBeOn", default, skip_serializing_if = "Option::is_none")]
+    pub can_be_on: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenLifetimesOtherSettingsGroupsItemSettingsItemSelectAllAloneWhileOnItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setting: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<bool>,
+    #[serde(rename = "canBeOn", default, skip_serializing_if = "Option::is_none")]
+    pub can_be_on: Option<bool>,
+}
+
+/// Present on an `ordered` setting whose select-all is narrowed by other
+/// settings. `onlyWhileOn`: the values are selected only while that setting is
+/// on. `aloneWhileOn`: while that setting is on, only the values are selected.
+/// `canBeOn` is false where this mode never lets that setting be on.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenLifetimesOtherSettingsGroupsItemSettingsItemSelectAll {
+    #[serde(rename = "onlyWhileOn", default, skip_serializing_if = "Option::is_none")]
+    pub only_while_on: Option<Vec<TokenLifetimesOtherSettingsGroupsItemSettingsItemSelectAllOnlyWhileOnItem>>,
+    #[serde(rename = "aloneWhileOn", default, skip_serializing_if = "Option::is_none")]
+    pub alone_while_on: Option<Vec<TokenLifetimesOtherSettingsGroupsItemSettingsItemSelectAllAloneWhileOnItem>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum TokenLifetimesOtherSettingsGroupsItemSettingsItemValue {
+    V1(Vec<sts_model_base::unions::BoolOrNumberOrString>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+/// Where the effective value came from, highest first: this trust realm's own
+/// value; a runtime override set through this API or the console; the setting's
+/// own environment variable; a legacy variable (no row has one since #523); the
+/// appconfig file CONFIG_FILE names; `env/defaults.js`, the DEFAULT appconfig
+/// file that one is unioned on top of. `default` is the row's own built-in
+/// default, the floor beneath both files: for a DERIVED setting it is a
+/// function of a neighbouring setting; for any other it means `env/defaults.js`
+/// lacks the setting (an env/ directory older than the image, which the start
+/// warns of as STS-CORE-0177). Only a setting with no default and no value
+/// anywhere stops this service from STARTING.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum TokenLifetimesOtherSettingsGroupsItemSettingsItemSource {
+    #[serde(rename = "realm")]
+    Realm,
+    #[serde(rename = "override")]
+    Override,
+    #[serde(rename = "env")]
+    Env,
+    #[serde(rename = "env-legacy")]
+    EnvLegacy,
+    #[serde(rename = "appconfig")]
+    Appconfig,
+    #[serde(rename = "defaults")]
+    Defaults,
+    #[serde(rename = "default")]
+    Default,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum TokenLifetimesOtherSettingsGroupsItemSettingsItemDefault {
+    V1(Vec<sts_model_base::unions::BoolOrNumberOrString>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+/// One setting: what it is, what it is set to, and where that came from.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenLifetimesOtherSettingsGroupsItemSettingsItem {
+    /// The dot path, which is BOTH the name every operation here takes and the
+    /// path in the appconfig file. `oid4vci.batchSize` is
+    /// `appconfig.oid4vci.batchSize`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// The protocol it belongs to, and the console's section heading.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// What it does and why the default is the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// How a value posted for it is coerced and checked: one of `config.js`'s
+    /// types (string, int, port, bool, csv, enum, color).
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub type_: Option<String>,
+    /// Present on `enum` settings only.
+    #[serde(rename = "enumValues", default, skip_serializing_if = "Option::is_none")]
+    pub enum_values: Option<Vec<String>>,
+    /// Present on a `csv` setting whose entries must each be one of these;
+    /// absent on an open list.
+    #[serde(rename = "csvValues", default, skip_serializing_if = "Option::is_none")]
+    pub csv_values: Option<Vec<String>>,
+    /// Present, true, when a sensitive value here was replaced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub masked: Option<bool>,
+    /// Present, true, on a `csv` setting whose order is a preference: the first
+    /// value is the most preferred.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ordered: Option<bool>,
+    /// Present beside `csvValues` where the setting describes each value: the
+    /// value mapped to one sentence.
+    #[serde(rename = "csvValueNotes", default, skip_serializing_if = "Option::is_none")]
+    pub csv_value_notes: Option<serde_json::Map<String, serde_json::Value>>,
+    /// Present on an `ordered` setting whose select-all is narrowed by other
+    /// settings. `onlyWhileOn`: the values are selected only while that setting
+    /// is on. `aloneWhileOn`: while that setting is on, only the values are
+    /// selected. `canBeOn` is false where this mode never lets that setting be
+    /// on.
+    #[serde(rename = "selectAll", default, skip_serializing_if = "Option::is_none")]
+    pub select_all: Option<TokenLifetimesOtherSettingsGroupsItemSettingsItemSelectAll>,
+    /// The lowest value POST /config/set will take, on an int setting that
+    /// declares one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    /// The highest value it will take.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    /// The value must be a MULTIPLE of this, counted from `min`. The four token
+    /// lifetimes use 30.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<f64>,
+    /// The effective value, coerced to its type: a number for int/port, a
+    /// boolean for bool, an array of strings for csv.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub value: Option<Option<TokenLifetimesOtherSettingsGroupsItemSettingsItemValue>>,
+    /// The same value on one line: what the console shows in its input and what
+    /// the environment variable would carry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Where the effective value came from, highest first: this trust realm's
+    /// own value; a runtime override set through this API or the console; the
+    /// setting's own environment variable; a legacy variable (no row has one
+    /// since #523); the appconfig file CONFIG_FILE names; `env/defaults.js`,
+    /// the DEFAULT appconfig file that one is unioned on top of. `default` is
+    /// the row's own built-in default, the floor beneath both files: for a
+    /// DERIVED setting it is a function of a neighbouring setting; for any
+    /// other it means `env/defaults.js` lacks the setting (an env/ directory
+    /// older than the image, which the start warns of as STS-CORE-0177). Only a
+    /// setting with no default and no value anywhere stops this service from
+    /// STARTING.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<TokenLifetimesOtherSettingsGroupsItemSettingsItemSource>,
+    /// Whether POST /config/set will take it from the realm this answer was
+    /// read in. False means either the value was consumed at startup or
+    /// `editRefusal` is set. It is refused rather than accepted, because an
+    /// accepted change that does nothing reads as having worked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editable: Option<bool>,
+    /// Why it is not editable, when the value was consumed at startup.
+    #[serde(rename = "restartReason", default, skip_serializing_if = "Option::is_none")]
+    pub restart_reason: Option<String>,
+    /// Why this row cannot be edited from the realm the reader is in:
+    /// `realms.maxCount` while a realm other than the default is ambient.
+    /// Absent on every row of the default realm's answer.
+    #[serde(rename = "editRefusal", default, skip_serializing_if = "Option::is_none")]
+    pub edit_refusal: Option<String>,
+    /// Its environment variable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<String>,
+    #[serde(rename = "appconfigPath", default, skip_serializing_if = "Option::is_none")]
+    pub appconfig_path: Option<String>,
+    /// The built-in default: the `dflt` column of `config.js`'s table, which
+    /// `env/defaults.js` is GENERATED from. It is what the value WOULD be with
+    /// nothing set anywhere.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub default: Option<Option<TokenLifetimesOtherSettingsGroupsItemSettingsItemDefault>>,
+    /// Whether a trust realm may hold its own value for it.
+    #[serde(rename = "realmSettable", default, skip_serializing_if = "Option::is_none")]
+    pub realm_settable: Option<bool>,
+    /// Whether a runtime override is in force. Equal to `source ===
+    /// "override"`, and reported separately so a caller can filter without
+    /// matching a string.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overridden: Option<bool>,
+}
+
+/// One group's settings.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenLifetimesOtherSettingsGroupsItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<Vec<TokenLifetimesOtherSettingsGroupsItemSettingsItem>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenLifetimesOtherSettingsContext {
+    #[serde(rename = "configFile", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub config_file: Option<Option<String>>,
+    #[serde(rename = "defaultsFile", default, skip_serializing_if = "Option::is_none")]
+    pub defaults_file: Option<String>,
+    #[serde(rename = "persistsAppconfig", default, skip_serializing_if = "Option::is_none")]
+    pub persists_appconfig: Option<bool>,
+    #[serde(rename = "persistsRealms", default, skip_serializing_if = "Option::is_none")]
+    pub persists_realms: Option<bool>,
+    #[serde(rename = "persistenceMode", default, skip_serializing_if = "Option::is_none")]
+    pub persistence_mode: Option<String>,
+    #[serde(rename = "inRealm", default, skip_serializing_if = "Option::is_none")]
+    pub in_realm: Option<bool>,
+    #[serde(rename = "realmId", default, skip_serializing_if = "Option::is_none")]
+    pub realm_id: Option<String>,
+}
+
+/// The rest of the `OAuth 2.0 / OIDC per-client` group, which this page draws
+/// as an ordinary settings form: the page's settings block with the rows of
+/// `settings` left out.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenLifetimesOtherSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
+    /// In the order `config.js` declares them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub groups: Option<Vec<TokenLifetimesOtherSettingsGroupsItem>>,
+    #[serde(rename = "settingCount", default, skip_serializing_if = "Option::is_none")]
+    pub setting_count: Option<i64>,
+    /// How many of them can be changed while the service runs.
+    #[serde(rename = "editableCount", default, skip_serializing_if = "Option::is_none")]
+    pub editable_count: Option<i64>,
+    /// The keys on this page with a runtime override in force.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overridden: Option<Vec<String>>,
+    /// The operation that writes them.
+    #[serde(rename = "setWith", default, skip_serializing_if = "Option::is_none")]
+    pub set_with: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<TokenLifetimesOtherSettingsContext>,
+    /// A group drawn on another page as well, and those pages.
+    #[serde(rename = "sharedWith", default, skip_serializing_if = "Option::is_none")]
+    pub shared_with: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TokenLifetimes {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lifetimes: Option<TokenLifetimesLifetimes>,
@@ -6765,6 +7013,11 @@ pub struct TokenLifetimes {
     pub context: Option<TokenLifetimesContext>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overridable: Option<Vec<TokenLifetimesOverridableItem>>,
+    /// The rest of the `OAuth 2.0 / OIDC per-client` group, which this page
+    /// draws as an ordinary settings form: the page's settings block with the
+    /// rows of `settings` left out.
+    #[serde(rename = "otherSettings", default, skip_serializing_if = "Option::is_none")]
+    pub other_settings: Option<TokenLifetimesOtherSettings>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -6838,6 +7091,22 @@ pub struct TrustValue {
     pub last_key_change_at: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub health: Option<crate::WithAdditionalPropertiesPropertiesPartnerRealm>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserDeleted {
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub errors: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dn: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -7128,6 +7397,56 @@ pub struct UserDetailFactorsTotpDetail {
     pub digits: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub period: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unusable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserDetailFactorsHotpDetail {
+    #[serde(rename = "enrolledAt", default, skip_serializing_if = "Option::is_none")]
+    pub enrolled_at: Option<f64>,
+    #[serde(rename = "lastUsedAt", default, skip_serializing_if = "Option::is_none")]
+    pub last_used_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digits: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counter: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unusable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vendor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserDetailFactorsYubiDetail {
+    #[serde(rename = "enrolledAt", default, skip_serializing_if = "Option::is_none")]
+    pub enrolled_at: Option<f64>,
+    #[serde(rename = "lastUsedAt", default, skip_serializing_if = "Option::is_none")]
+    pub last_used_at: Option<f64>,
+    #[serde(rename = "publicId", default, skip_serializing_if = "Option::is_none")]
+    pub public_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sealed: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -7450,6 +7769,10 @@ pub struct UserDetailFactorsKeysItem {
     pub discoverable: Option<Option<bool>>,
     #[serde(rename = "deviceSerial", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub device_serial: Option<Option<String>>,
+    #[serde(rename = "credProtect", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub cred_protect: Option<Option<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub appid: Option<Option<String>>,
     #[serde(rename = "possiblyReplaced", default, skip_serializing_if = "Option::is_none")]
     pub possibly_replaced: Option<UserDetailFactorsKeysItemPossiblyReplaced>,
     #[serde(rename = "withoutUsername", default, skip_serializing_if = "Option::is_none")]
@@ -7511,6 +7834,8 @@ pub struct UserDetailFactorsPolicy {
     pub mfa_allowed: Option<bool>,
     #[serde(rename = "maxKeysPerPerson", default, skip_serializing_if = "Option::is_none")]
     pub max_keys_per_person: Option<f64>,
+    #[serde(rename = "legacyAppIds", default, skip_serializing_if = "Option::is_none")]
+    pub legacy_app_ids: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -7540,6 +7865,18 @@ pub struct UserDetailFactors {
     pub totp_usable: Option<bool>,
     #[serde(rename = "totpDetail", default, skip_serializing_if = "Option::is_none")]
     pub totp_detail: Option<UserDetailFactorsTotpDetail>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hotp: Option<bool>,
+    #[serde(rename = "hotpUsable", default, skip_serializing_if = "Option::is_none")]
+    pub hotp_usable: Option<bool>,
+    #[serde(rename = "hotpDetail", default, skip_serializing_if = "Option::is_none")]
+    pub hotp_detail: Option<UserDetailFactorsHotpDetail>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yubi: Option<bool>,
+    #[serde(rename = "yubiUsable", default, skip_serializing_if = "Option::is_none")]
+    pub yubi_usable: Option<bool>,
+    #[serde(rename = "yubiDetail", default, skip_serializing_if = "Option::is_none")]
+    pub yubi_detail: Option<UserDetailFactorsYubiDetail>,
     #[serde(rename = "backupCodes", default, skip_serializing_if = "Option::is_none")]
     pub backup_codes: Option<UserDetailFactorsBackupCodes>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -7640,6 +7977,8 @@ pub struct UserDetailSessionsItemTokensItem {
     pub grant_id: Option<String>,
     #[serde(rename = "grantRefresh", default, skip_serializing_if = "Option::is_none")]
     pub grant_refresh: Option<bool>,
+    #[serde(rename = "originGrant", default, skip_serializing_if = "Option::is_none")]
+    pub origin_grant: Option<String>,
     #[serde(rename = "issuedAt", default, skip_serializing_if = "Option::is_none")]
     pub issued_at: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -7794,6 +8133,8 @@ pub struct UserDetailTokensOnEndedSessionsItem {
     pub grant_id: Option<String>,
     #[serde(rename = "grantRefresh", default, skip_serializing_if = "Option::is_none")]
     pub grant_refresh: Option<bool>,
+    #[serde(rename = "originGrant", default, skip_serializing_if = "Option::is_none")]
+    pub origin_grant: Option<String>,
     #[serde(rename = "issuedAt", default, skip_serializing_if = "Option::is_none")]
     pub issued_at: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -7892,6 +8233,8 @@ pub struct UserDetailTokensWithNoSessionItem {
     pub grant_id: Option<String>,
     #[serde(rename = "grantRefresh", default, skip_serializing_if = "Option::is_none")]
     pub grant_refresh: Option<bool>,
+    #[serde(rename = "originGrant", default, skip_serializing_if = "Option::is_none")]
+    pub origin_grant: Option<String>,
     #[serde(rename = "issuedAt", default, skip_serializing_if = "Option::is_none")]
     pub issued_at: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -8302,6 +8645,39 @@ pub struct UserDetailKerberosKeys {
     pub retained: Option<Vec<UserDetailKerberosKeysRetainedItem>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum UserDetailKerberosKeytabStatus {
+    #[serde(rename = "current")]
+    Current,
+    #[serde(rename = "will-expire")]
+    WillExpire,
+    #[serde(rename = "out-of-date")]
+    OutOfDate,
+    #[serde(rename = "may-expire")]
+    MayExpire,
+}
+
+/// A keytab the person exported (#59), set when one was: the key version it
+/// holds, when it was made, the key version the KDC holds now, and its state —
+/// `current`; `will-expire` (the stored keys are below the iteration count a
+/// new key gets, so the next sign-in with the password derives them again and
+/// the keytab stops working: export a new one afterwards); or `out-of-date` (a
+/// newer key version superseded it: export a new one); or `may-expire`, with no
+/// `exportedKvno`, for a person who may have exported one before 1.2.0 recorded
+/// exports (the audit log no longer reaches back to their key derivation) and
+/// whose next sign-in derives the keys again.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserDetailKerberosKeytab {
+    #[serde(rename = "exportedKvno")]
+    pub exported_kvno: Option<f64>,
+    #[serde(rename = "exportedAt")]
+    pub exported_at: String,
+    #[serde(rename = "currentKvno")]
+    pub current_kvno: Option<f64>,
+    pub status: UserDetailKerberosKeytabStatus,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UserDetailKerberos {
@@ -8327,6 +8703,8 @@ pub struct UserDetailKerberos {
     pub disabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keys: Option<UserDetailKerberosKeys>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub keytab: Option<Option<UserDetailKerberosKeytab>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -8708,6 +9086,89 @@ pub struct UserDetailAuthenticationEventsLog {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct UserDetailAuthenticationsWithoutActivityMethodsItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<i64>,
+}
+
+/// The authentications that start no sign-on session and issue nothing (a TLS
+/// client certificate on a request, an LDAP bind, a SCIM or SPIFFE caller's
+/// credential), counted by protocol and method over the rows the
+/// Authentications tab lists (what the audit log still holds). Sessions &
+/// tokens draws its summary line from it; each one is on the Authentications
+/// tab.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserDetailAuthenticationsWithoutActivity {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub methods: Option<Vec<UserDetailAuthenticationsWithoutActivityMethodsItem>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum UserDetailAuthenticationHistoryItemAmr {
+    V1(Vec<String>),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserDetailAuthenticationHistoryItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presented: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub realm: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amr: Option<UserDetailAuthenticationHistoryItemAmr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acr: Option<String>,
+    #[serde(rename = "sessionId", default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserDetailAuthenticationHistoryPaging {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pages: Option<i64>,
+    #[serde(rename = "perPage", default, skip_serializing_if = "Option::is_none")]
+    pub per_page: Option<i64>,
+    #[serde(rename = "firstRow", default, skip_serializing_if = "Option::is_none")]
+    pub first_row: Option<i64>,
+    #[serde(rename = "lastRow", default, skip_serializing_if = "Option::is_none")]
+    pub last_row: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub param: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noun: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct UserDetailPageCounts {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live: Option<f64>,
@@ -8963,6 +9424,17 @@ pub struct UserDetailPageMfaMechKeysItemAttestation {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct UserDetailPageMfaMechKeysItemImportedBy {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct UserDetailPageMfaMechKeysItemEnrolledBy {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub username: Option<String>,
@@ -9018,6 +9490,12 @@ pub struct UserDetailPageMfaMechKeysItem {
     pub discoverable: Option<Option<bool>>,
     #[serde(rename = "minPinLength", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub min_pin_length: Option<Option<f64>>,
+    #[serde(rename = "credProtect", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub cred_protect: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appid: Option<String>,
+    #[serde(rename = "importedBy", default, skip_serializing_if = "Option::is_none")]
+    pub imported_by: Option<UserDetailPageMfaMechKeysItemImportedBy>,
     #[serde(rename = "userHandle", default, skip_serializing_if = "Option::is_none")]
     pub user_handle: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -9067,6 +9545,60 @@ pub struct UserDetailPageMfaMechTotpDetail {
     pub digits: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub period: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unusable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserDetailPageMfaMechHotpDetail {
+    #[serde(rename = "enrolledAt", default, skip_serializing_if = "Option::is_none")]
+    pub enrolled_at: Option<f64>,
+    #[serde(rename = "lastUsedAt", default, skip_serializing_if = "Option::is_none")]
+    pub last_used_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digits: Option<f64>,
+    /// The next counter the token is expected to show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counter: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unusable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// `enrolled` or `pskc-import`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// An imported token's inventory key, or empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vendor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserDetailPageMfaMechYubiDetail {
+    #[serde(rename = "enrolledAt", default, skip_serializing_if = "Option::is_none")]
+    pub enrolled_at: Option<f64>,
+    #[serde(rename = "lastUsedAt", default, skip_serializing_if = "Option::is_none")]
+    pub last_used_at: Option<f64>,
+    #[serde(rename = "publicId", default, skip_serializing_if = "Option::is_none")]
+    pub public_id: Option<String>,
+    /// `enrolled` or `csv-import`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sealed: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -9161,6 +9693,20 @@ pub struct UserDetailPageMfaMech {
     #[serde(rename = "totpDetail", default, skip_serializing_if = "Option::is_none")]
     pub totp_detail: Option<UserDetailPageMfaMechTotpDetail>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hotp: Option<bool>,
+    #[serde(rename = "hotpUsable", default, skip_serializing_if = "Option::is_none")]
+    pub hotp_usable: Option<bool>,
+    #[serde(rename = "hotpDetail", default, skip_serializing_if = "Option::is_none")]
+    pub hotp_detail: Option<UserDetailPageMfaMechHotpDetail>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yubi: Option<bool>,
+    #[serde(rename = "yubiUsable", default, skip_serializing_if = "Option::is_none")]
+    pub yubi_usable: Option<bool>,
+    #[serde(rename = "yubiDetail", default, skip_serializing_if = "Option::is_none")]
+    pub yubi_detail: Option<UserDetailPageMfaMechYubiDetail>,
+    #[serde(rename = "oneTimeCode", default, skip_serializing_if = "Option::is_none")]
+    pub one_time_code: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usable: Option<bool>,
     #[serde(rename = "backupCodes", default, skip_serializing_if = "Option::is_none")]
     pub backup_codes: Option<UserDetailPageMfaMechBackupCodes>,
@@ -9228,6 +9774,10 @@ pub struct UserDetailPageMfaWebauthn {
     pub cred_props: Option<bool>,
     #[serde(rename = "minPinLength", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub min_pin_length: Option<Option<sts_model_base::unions::BoolOrNumber>>,
+    #[serde(rename = "credProtect", default, skip_serializing_if = "Option::is_none")]
+    pub cred_protect: Option<String>,
+    #[serde(rename = "enforceCredProtect", default, skip_serializing_if = "Option::is_none")]
+    pub enforce_cred_protect: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hints: Option<Vec<String>>,
     #[serde(rename = "maxKeysPerPerson", default, skip_serializing_if = "Option::is_none")]
@@ -9820,6 +10370,52 @@ pub struct UserDetailPageMfaCertificatesCertificatesItem {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct UserDetailPageMfaCertificatesSmimeCertificatesItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer: Option<String>,
+    #[serde(rename = "serialNumber", default, skip_serializing_if = "Option::is_none")]
+    pub serial_number: Option<String>,
+    #[serde(rename = "notBefore", default, skip_serializing_if = "Option::is_none")]
+    pub not_before: Option<String>,
+    #[serde(rename = "notAfter", default, skip_serializing_if = "Option::is_none")]
+    pub not_after: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expired: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readable: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserDetailPageMfaCertificatesSshCertificatesItem {
+    /// The serial, lower-case hex.
+    #[serde(rename = "serialHex")]
+    pub serial_hex: String,
+    /// The certified key's OpenSSH type.
+    #[serde(rename = "keyType")]
+    pub key_type: String,
+    /// The certified key's SHA256 fingerprint.
+    #[serde(rename = "keyFingerprint")]
+    pub key_fingerprint: String,
+    pub principals: Vec<String>,
+    #[serde(rename = "issuedAt")]
+    pub issued_at: String,
+    #[serde(rename = "notAfter")]
+    pub not_after: String,
+    /// `classical`, or `ssh-mldsa-65` for a certificate the ML-DSA authority
+    /// signed.
+    pub authority: String,
+    /// The certificate in OpenSSH text form; empty for one issued before #2050,
+    /// whose text was never kept.
+    pub certificate: String,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct UserDetailPageMfaCertificates {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ok: Option<bool>,
@@ -9831,6 +10427,10 @@ pub struct UserDetailPageMfaCertificates {
     pub dn: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub certificates: Option<Vec<UserDetailPageMfaCertificatesCertificatesItem>>,
+    #[serde(rename = "smimeCertificates", default, skip_serializing_if = "Option::is_none")]
+    pub smime_certificates: Option<Vec<UserDetailPageMfaCertificatesSmimeCertificatesItem>>,
+    #[serde(rename = "sshCertificates", default, skip_serializing_if = "Option::is_none")]
+    pub ssh_certificates: Option<Vec<UserDetailPageMfaCertificatesSshCertificatesItem>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule: Option<String>,
 }
@@ -9889,6 +10489,66 @@ pub struct UserDetailPageMfaSigning {
     pub password_min: Option<f64>,
     #[serde(rename = "caAvailable", default, skip_serializing_if = "Option::is_none")]
     pub ca_available: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserDetailPageMfaTlsCertificatesItem {
+    #[serde(rename = "serialHex", default, skip_serializing_if = "Option::is_none")]
+    pub serial_hex: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    #[serde(rename = "keyAlg", default, skip_serializing_if = "Option::is_none")]
+    pub key_alg: Option<String>,
+    #[serde(rename = "notBefore", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub not_before: Option<Option<sts_model_base::unions::NumberOrString>>,
+    #[serde(rename = "notAfter", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub not_after: Option<Option<sts_model_base::unions::NumberOrString>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbprint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub reason: Option<Option<String>>,
+    #[serde(rename = "revokedAt", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub revoked_at: Option<Option<sts_model_base::unions::NumberOrString>>,
+    #[serde(rename = "certificatePem", default, skip_serializing_if = "Option::is_none")]
+    pub certificate_pem: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserDetailPageMfaTls {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ok: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder: Option<String>,
+    #[serde(rename = "implicitName", default, skip_serializing_if = "Option::is_none")]
+    pub implicit_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificates: Option<Vec<UserDetailPageMfaTlsCertificatesItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    #[serde(rename = "keyAlgorithms", default, skip_serializing_if = "Option::is_none")]
+    pub key_algorithms: Option<Vec<String>>,
+    #[serde(rename = "defaultKeyAlg", default, skip_serializing_if = "Option::is_none")]
+    pub default_key_alg: Option<String>,
+    #[serde(rename = "revocationReasons", default, skip_serializing_if = "Option::is_none")]
+    pub revocation_reasons: Option<Vec<String>>,
+    #[serde(rename = "passwordMin", default, skip_serializing_if = "Option::is_none")]
+    pub password_min: Option<f64>,
+    #[serde(rename = "caAvailable", default, skip_serializing_if = "Option::is_none")]
+    pub ca_available: Option<bool>,
+    #[serde(rename = "entryDn", default, skip_serializing_if = "Option::is_none")]
+    pub entry_dn: Option<String>,
+    #[serde(rename = "subjectDn", default, skip_serializing_if = "Option::is_none")]
+    pub subject_dn: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -9963,6 +10623,8 @@ pub struct UserDetailPageMfa {
     pub certificates: Option<UserDetailPageMfaCertificates>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signing: Option<UserDetailPageMfaSigning>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls: Option<UserDetailPageMfaTls>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mail: Option<UserDetailPageMfaMail>,
 }
@@ -10323,6 +10985,18 @@ pub struct UserDetail {
     pub authentication_events_known_actors: Option<serde_json::Map<String, serde_json::Value>>,
     #[serde(rename = "authenticationEventsLog", default, skip_serializing_if = "Option::is_none")]
     pub authentication_events_log: Option<UserDetailAuthenticationEventsLog>,
+    /// The authentications that start no sign-on session and issue nothing (a
+    /// TLS client certificate on a request, an LDAP bind, a SCIM or SPIFFE
+    /// caller's credential), counted by protocol and method over the rows the
+    /// Authentications tab lists (what the audit log still holds). Sessions &
+    /// tokens draws its summary line from it; each one is on the
+    /// Authentications tab.
+    #[serde(rename = "authenticationsWithoutActivity", default, skip_serializing_if = "Option::is_none")]
+    pub authentications_without_activity: Option<UserDetailAuthenticationsWithoutActivity>,
+    #[serde(rename = "authenticationHistory", default, skip_serializing_if = "Option::is_none")]
+    pub authentication_history: Option<Vec<UserDetailAuthenticationHistoryItem>>,
+    #[serde(rename = "authenticationHistoryPaging", default, skip_serializing_if = "Option::is_none")]
+    pub authentication_history_paging: Option<UserDetailAuthenticationHistoryPaging>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<UserDetailPage>,
 }
@@ -10587,8 +11261,6 @@ pub struct UserInfoClaimSetsGroupsPreviewGroupsItem {
     pub rule: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via: Option<Vec<String>>,
-    #[serde(rename = "viaMemberOf", default, skip_serializing_if = "Option::is_none")]
-    pub via_member_of: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -10608,8 +11280,6 @@ pub struct UserInfoClaimSetsGroupsPreview {
     pub claim: Option<Option<String>>,
     #[serde(rename = "valueForm", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub value_form: Option<Option<String>>,
-    #[serde(rename = "memberOfCounts", default, skip_serializing_if = "Option::is_none")]
-    pub member_of_counts: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
@@ -10633,8 +11303,8 @@ pub struct UserInfoClaimSetsGroups {
     pub claim: Option<Option<String>>,
     #[serde(rename = "valueForm", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub value_form: Option<Option<String>>,
-    #[serde(rename = "memberOfCounts", default, skip_serializing_if = "Option::is_none")]
-    pub member_of_counts: Option<bool>,
+    #[serde(rename = "maxBytes", default, skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sets: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -10826,6 +11496,260 @@ pub struct UserListPaging {
     pub param: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub noun: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserListSettingsGroupsItemSettingsItemSelectAllOnlyWhileOnItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setting: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<bool>,
+    #[serde(rename = "canBeOn", default, skip_serializing_if = "Option::is_none")]
+    pub can_be_on: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserListSettingsGroupsItemSettingsItemSelectAllAloneWhileOnItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setting: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<bool>,
+    #[serde(rename = "canBeOn", default, skip_serializing_if = "Option::is_none")]
+    pub can_be_on: Option<bool>,
+}
+
+/// Present on an `ordered` setting whose select-all is narrowed by other
+/// settings. `onlyWhileOn`: the values are selected only while that setting is
+/// on. `aloneWhileOn`: while that setting is on, only the values are selected.
+/// `canBeOn` is false where this mode never lets that setting be on.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserListSettingsGroupsItemSettingsItemSelectAll {
+    #[serde(rename = "onlyWhileOn", default, skip_serializing_if = "Option::is_none")]
+    pub only_while_on: Option<Vec<UserListSettingsGroupsItemSettingsItemSelectAllOnlyWhileOnItem>>,
+    #[serde(rename = "aloneWhileOn", default, skip_serializing_if = "Option::is_none")]
+    pub alone_while_on: Option<Vec<UserListSettingsGroupsItemSettingsItemSelectAllAloneWhileOnItem>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum UserListSettingsGroupsItemSettingsItemValue {
+    V1(Vec<sts_model_base::unions::BoolOrNumberOrString>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+/// Where the effective value came from, highest first: this trust realm's own
+/// value; a runtime override set through this API or the console; the setting's
+/// own environment variable; a legacy variable (no row has one since #523); the
+/// appconfig file CONFIG_FILE names; `env/defaults.js`, the DEFAULT appconfig
+/// file that one is unioned on top of. `default` is the row's own built-in
+/// default, the floor beneath both files: for a DERIVED setting it is a
+/// function of a neighbouring setting; for any other it means `env/defaults.js`
+/// lacks the setting (an env/ directory older than the image, which the start
+/// warns of as STS-CORE-0177). Only a setting with no default and no value
+/// anywhere stops this service from STARTING.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum UserListSettingsGroupsItemSettingsItemSource {
+    #[serde(rename = "realm")]
+    Realm,
+    #[serde(rename = "override")]
+    Override,
+    #[serde(rename = "env")]
+    Env,
+    #[serde(rename = "env-legacy")]
+    EnvLegacy,
+    #[serde(rename = "appconfig")]
+    Appconfig,
+    #[serde(rename = "defaults")]
+    Defaults,
+    #[serde(rename = "default")]
+    Default,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum UserListSettingsGroupsItemSettingsItemDefault {
+    V1(Vec<sts_model_base::unions::BoolOrNumberOrString>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+/// One setting: what it is, what it is set to, and where that came from.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserListSettingsGroupsItemSettingsItem {
+    /// The dot path, which is BOTH the name every operation here takes and the
+    /// path in the appconfig file. `oid4vci.batchSize` is
+    /// `appconfig.oid4vci.batchSize`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// The protocol it belongs to, and the console's section heading.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// What it does and why the default is the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// How a value posted for it is coerced and checked: one of `config.js`'s
+    /// types (string, int, port, bool, csv, enum, color).
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub type_: Option<String>,
+    /// Present on `enum` settings only.
+    #[serde(rename = "enumValues", default, skip_serializing_if = "Option::is_none")]
+    pub enum_values: Option<Vec<String>>,
+    /// Present on a `csv` setting whose entries must each be one of these;
+    /// absent on an open list.
+    #[serde(rename = "csvValues", default, skip_serializing_if = "Option::is_none")]
+    pub csv_values: Option<Vec<String>>,
+    /// Present, true, when a sensitive value here was replaced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub masked: Option<bool>,
+    /// Present, true, on a `csv` setting whose order is a preference: the first
+    /// value is the most preferred.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ordered: Option<bool>,
+    /// Present beside `csvValues` where the setting describes each value: the
+    /// value mapped to one sentence.
+    #[serde(rename = "csvValueNotes", default, skip_serializing_if = "Option::is_none")]
+    pub csv_value_notes: Option<serde_json::Map<String, serde_json::Value>>,
+    /// Present on an `ordered` setting whose select-all is narrowed by other
+    /// settings. `onlyWhileOn`: the values are selected only while that setting
+    /// is on. `aloneWhileOn`: while that setting is on, only the values are
+    /// selected. `canBeOn` is false where this mode never lets that setting be
+    /// on.
+    #[serde(rename = "selectAll", default, skip_serializing_if = "Option::is_none")]
+    pub select_all: Option<UserListSettingsGroupsItemSettingsItemSelectAll>,
+    /// The lowest value POST /config/set will take, on an int setting that
+    /// declares one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    /// The highest value it will take.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    /// The value must be a MULTIPLE of this, counted from `min`. The four token
+    /// lifetimes use 30.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<f64>,
+    /// The effective value, coerced to its type: a number for int/port, a
+    /// boolean for bool, an array of strings for csv.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub value: Option<Option<UserListSettingsGroupsItemSettingsItemValue>>,
+    /// The same value on one line: what the console shows in its input and what
+    /// the environment variable would carry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Where the effective value came from, highest first: this trust realm's
+    /// own value; a runtime override set through this API or the console; the
+    /// setting's own environment variable; a legacy variable (no row has one
+    /// since #523); the appconfig file CONFIG_FILE names; `env/defaults.js`,
+    /// the DEFAULT appconfig file that one is unioned on top of. `default` is
+    /// the row's own built-in default, the floor beneath both files: for a
+    /// DERIVED setting it is a function of a neighbouring setting; for any
+    /// other it means `env/defaults.js` lacks the setting (an env/ directory
+    /// older than the image, which the start warns of as STS-CORE-0177). Only a
+    /// setting with no default and no value anywhere stops this service from
+    /// STARTING.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<UserListSettingsGroupsItemSettingsItemSource>,
+    /// Whether POST /config/set will take it from the realm this answer was
+    /// read in. False means either the value was consumed at startup or
+    /// `editRefusal` is set. It is refused rather than accepted, because an
+    /// accepted change that does nothing reads as having worked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editable: Option<bool>,
+    /// Why it is not editable, when the value was consumed at startup.
+    #[serde(rename = "restartReason", default, skip_serializing_if = "Option::is_none")]
+    pub restart_reason: Option<String>,
+    /// Why this row cannot be edited from the realm the reader is in:
+    /// `realms.maxCount` while a realm other than the default is ambient.
+    /// Absent on every row of the default realm's answer.
+    #[serde(rename = "editRefusal", default, skip_serializing_if = "Option::is_none")]
+    pub edit_refusal: Option<String>,
+    /// Its environment variable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<String>,
+    #[serde(rename = "appconfigPath", default, skip_serializing_if = "Option::is_none")]
+    pub appconfig_path: Option<String>,
+    /// The built-in default: the `dflt` column of `config.js`'s table, which
+    /// `env/defaults.js` is GENERATED from. It is what the value WOULD be with
+    /// nothing set anywhere.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub default: Option<Option<UserListSettingsGroupsItemSettingsItemDefault>>,
+    /// Whether a trust realm may hold its own value for it.
+    #[serde(rename = "realmSettable", default, skip_serializing_if = "Option::is_none")]
+    pub realm_settable: Option<bool>,
+    /// Whether a runtime override is in force. Equal to `source ===
+    /// "override"`, and reported separately so a caller can filter without
+    /// matching a string.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overridden: Option<bool>,
+}
+
+/// One group's settings.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserListSettingsGroupsItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<Vec<UserListSettingsGroupsItemSettingsItem>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserListSettingsContext {
+    #[serde(rename = "configFile", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub config_file: Option<Option<String>>,
+    #[serde(rename = "defaultsFile", default, skip_serializing_if = "Option::is_none")]
+    pub defaults_file: Option<String>,
+    #[serde(rename = "persistsAppconfig", default, skip_serializing_if = "Option::is_none")]
+    pub persists_appconfig: Option<bool>,
+    #[serde(rename = "persistsRealms", default, skip_serializing_if = "Option::is_none")]
+    pub persists_realms: Option<bool>,
+    #[serde(rename = "persistenceMode", default, skip_serializing_if = "Option::is_none")]
+    pub persistence_mode: Option<String>,
+    #[serde(rename = "inRealm", default, skip_serializing_if = "Option::is_none")]
+    pub in_realm: Option<bool>,
+    #[serde(rename = "realmId", default, skip_serializing_if = "Option::is_none")]
+    pub realm_id: Option<String>,
+}
+
+/// The settings this page draws, described: the same rows GET /config returns,
+/// filtered to the ones this page owns.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserListSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
+    /// In the order `config.js` declares them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub groups: Option<Vec<UserListSettingsGroupsItem>>,
+    #[serde(rename = "settingCount", default, skip_serializing_if = "Option::is_none")]
+    pub setting_count: Option<i64>,
+    /// How many of them can be changed while the service runs.
+    #[serde(rename = "editableCount", default, skip_serializing_if = "Option::is_none")]
+    pub editable_count: Option<i64>,
+    /// The keys on this page with a runtime override in force.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overridden: Option<Vec<String>>,
+    /// The operation that writes them.
+    #[serde(rename = "setWith", default, skip_serializing_if = "Option::is_none")]
+    pub set_with: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<UserListSettingsContext>,
+    /// A group drawn on another page as well, and those pages.
+    #[serde(rename = "sharedWith", default, skip_serializing_if = "Option::is_none")]
+    pub shared_with: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -11119,13 +12043,732 @@ pub struct UserList {
     pub new_user_container: Option<String>,
     #[serde(rename = "registryKeeps", default, skip_serializing_if = "Option::is_none")]
     pub registry_keeps: Option<f64>,
+    /// The settings this page draws, described: the same rows GET /config
+    /// returns, filtered to the ones this page owns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<UserListSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub users: Option<Vec<UserListUsersItem>>,
 }
 
+pub type VerifiedClaimsValuesOpenIdConnect = serde_json::Value;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum VerifierRequestProtocolEndpointsItemMethods {
+    V1(Vec<String>),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifierRequestProtocolEndpointsItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub methods: Option<VerifierRequestProtocolEndpointsItemMethods>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transport: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registered: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum VerifierRequestFormatsItemIdentifier {
+    V1(Vec<String>),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifierRequestFormatsItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(rename = "identifiedBy", default, skip_serializing_if = "Option::is_none")]
+    pub identified_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identifier: Option<VerifierRequestFormatsItemIdentifier>,
+    #[serde(rename = "selectiveDisclosure", default, skip_serializing_if = "Option::is_none")]
+    pub selective_disclosure: Option<String>,
+    #[serde(rename = "holderBinding", default, skip_serializing_if = "Option::is_none")]
+    pub holder_binding: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub configurations: Option<Vec<String>>,
+    #[serde(rename = "identifierText", default, skip_serializing_if = "Option::is_none")]
+    pub identifier_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub what: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifierRequestCatalogueItemAttributesItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ldap: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifierRequestCatalogueItemIssued {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carried: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifierRequestCatalogueItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nested: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attributes: Option<Vec<VerifierRequestCatalogueItemAttributesItem>>,
+    #[serde(rename = "ldpTerms", default, skip_serializing_if = "Option::is_none")]
+    pub ldp_terms: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paths: Option<Vec<Vec<String>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issued: Option<VerifierRequestCatalogueItemIssued>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum VerifierRequestDcqlQueryCredentialsItemMetaTypeValuesItem {
+    V1(Vec<String>),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifierRequestDcqlQueryCredentialsItemMeta {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vct_values: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doctype_value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub type_values: Option<Vec<VerifierRequestDcqlQueryCredentialsItemMetaTypeValuesItem>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifierRequestDcqlQueryCredentialsItemClaimsItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifierRequestDcqlQueryCredentialsItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<VerifierRequestDcqlQueryCredentialsItemMeta>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_cryptographic_holder_binding: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claims: Option<Vec<VerifierRequestDcqlQueryCredentialsItemClaimsItem>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifierRequestDcqlQueryCredentialSetsItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<Vec<Vec<String>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifierRequestDcqlQuery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credentials: Option<Vec<VerifierRequestDcqlQueryCredentialsItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential_sets: Option<Vec<VerifierRequestDcqlQueryCredentialSetsItem>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifierRequestExtrasItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paths: Option<Vec<Vec<String>>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifierRequestRecentVerificationsVerificationsItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    #[serde(rename = "responseType", default, skip_serializing_if = "Option::is_none")]
+    pub response_type: Option<String>,
+    #[serde(rename = "responseMode", default, skip_serializing_if = "Option::is_none")]
+    pub response_mode: Option<String>,
+    #[serde(rename = "byReference", default, skip_serializing_if = "Option::is_none")]
+    pub by_reference: Option<bool>,
+    #[serde(rename = "clientId", default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested: Option<Vec<String>>,
+    #[serde(rename = "expiresAt", default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub received: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub ok: Option<Option<bool>>,
+    #[serde(rename = "decidedAt", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub decided_at: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claims: Option<Vec<String>>,
+    #[serde(rename = "failedChecks", default, skip_serializing_if = "Option::is_none")]
+    pub failed_checks: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifierRequestRecentVerifications {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verifications: Option<Vec<VerifierRequestRecentVerificationsVerificationsItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifierRequestStartChoices {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response_type: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response_mode: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id_prefix: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifierRequest {
+    #[serde(rename = "protocolEndpoints", default, skip_serializing_if = "Option::is_none")]
+    pub protocol_endpoints: Option<Vec<VerifierRequestProtocolEndpointsItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub defaults: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formats: Option<Vec<VerifierRequestFormatsItem>>,
+    #[serde(rename = "ldpOmitted", default, skip_serializing_if = "Option::is_none")]
+    pub ldp_omitted: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalogue: Option<Vec<VerifierRequestCatalogueItem>>,
+    #[serde(rename = "dcqlQuery", default, skip_serializing_if = "Option::is_none")]
+    pub dcql_query: Option<VerifierRequestDcqlQuery>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extras: Option<Vec<VerifierRequestExtrasItem>>,
+    #[serde(rename = "recentVerifications", default, skip_serializing_if = "Option::is_none")]
+    pub recent_verifications: Option<VerifierRequestRecentVerifications>,
+    #[serde(rename = "startChoices", default, skip_serializing_if = "Option::is_none")]
+    pub start_choices: Option<VerifierRequestStartChoices>,
+}
+
+pub type WithAdditionalPropertiesPropertiesDataset = Vec<crate::WithProviderTextUrl>;
+
+pub type WithAdditionalPropertiesPropertiesKty = Vec<crate::WithRelationshipJtiVia2>;
+
+pub type WithAdditionalPropertiesPropertiesPage = Vec<crate::WithIdWhatOk>;
+
 pub type WithAdditionalPropertiesPropertiesPage2 = Vec<crate::WithGroupSettingsAdditionalProperties2>;
 
+pub type WithAdditionalPropertiesPropertiesPage3 = Vec<crate::WithScimLdapKind>;
+
 pub type WithAdditionalPropertiesPropertiesPartnerRealm = Vec<crate::WithKindLevelText>;
+
+pub type WithAdditionalPropertiesPropertiesRunId = Vec<crate::WithRunIdJobIdRealm>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithAddressListeningError {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listening: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub socket: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attested: Option<bool>,
+    #[serde(rename = "peerCredentials", default, skip_serializing_if = "Option::is_none")]
+    pub peer_credentials: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restricted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authentication: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub realm: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithAlgorithmCoseAlgPostQuantum {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub algorithm: Option<String>,
+    #[serde(rename = "coseAlg", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub cose_alg: Option<Option<i64>>,
+    #[serde(rename = "postQuantum", default, skip_serializing_if = "Option::is_none")]
+    pub post_quantum: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lane: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub aaguid: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub model: Option<Option<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithAlgorithmDescriptionKeyAlgorithm {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub name: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub parameters: Option<Option<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithAlgorithmDescriptionKeyKey {
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub type_: Option<String>,
+    #[serde(rename = "modulusBits", default, skip_serializing_if = "Option::is_none")]
+    pub modulus_bits: Option<i64>,
+    #[serde(rename = "publicExponent", default, skip_serializing_if = "Option::is_none")]
+    pub public_exponent: Option<String>,
+    #[serde(rename = "namedCurve", default, skip_serializing_if = "Option::is_none")]
+    pub named_curve: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithAlgorithmDescriptionKey {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub algorithm: Option<WithAlgorithmDescriptionKeyAlgorithm>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<WithAlgorithmDescriptionKeyKey>,
+    #[serde(rename = "publicKeyOctets", default, skip_serializing_if = "Option::is_none")]
+    pub public_key_octets: Option<i64>,
+    #[serde(rename = "publicKeyHex", default, skip_serializing_if = "Option::is_none")]
+    pub public_key_hex: Option<String>,
+    #[serde(rename = "spkiSha256", default, skip_serializing_if = "Option::is_none")]
+    pub spki_sha256: Option<String>,
+}
+
+pub type WithApplicationsGrantsLines = Vec<crate::WithClientClientNamePermissionId2>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithApplicationsGrantsLines2 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applications: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grants: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dangling: Option<i64>,
+    #[serde(rename = "selfGrants", default, skip_serializing_if = "Option::is_none")]
+    pub self_grants: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unused: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithApplicationsGroupsPeople {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applications: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub groups: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub people: Option<Vec<String>>,
+    #[serde(rename = "peopleComplete", default, skip_serializing_if = "Option::is_none")]
+    pub people_complete: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithAtFamilyKind {
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub at: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identifier: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<String>,
+    #[serde(rename = "flowLabel", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub flow_label: Option<Option<String>>,
+    #[serde(rename = "flowProtocol", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub flow_protocol: Option<Option<String>>,
+    #[serde(rename = "flowSpec", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub flow_spec: Option<Option<String>>,
+    #[serde(rename = "flowOidc", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub flow_oidc: Option<Option<String>>,
+    #[serde(rename = "flowStated", default, skip_serializing_if = "Option::is_none")]
+    pub flow_stated: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audience: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub state: Option<Option<String>>,
+    #[serde(rename = "sessionId", default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revocable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revoked: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(rename = "expiresAtMs", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub expires_at_ms: Option<Option<f64>>,
+}
+
+pub type WithAtOperationOutcome = Vec<crate::WithEntryEntryUriHostNames>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithAtOperationOutcome2 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub outcome: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub status: Option<Option<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub profile: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub principal: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub target: Option<Option<String>>,
+    #[serde(rename = "errorCode", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub error_code: Option<Option<String>>,
+    #[serde(rename = "failInfo", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub fail_info: Option<Option<String>>,
+    #[serde(rename = "serialHex", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub serial_hex: Option<Option<String>>,
+}
+
+pub type WithAuthMethodsOauthClientAuthTlsSources = Vec<crate::WithIdIdentifierDn>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithAuthMethodsOauthClientAuthTlsSources2 {
+    #[serde(rename = "authMethods", default, skip_serializing_if = "Option::is_none")]
+    pub auth_methods: Option<Vec<String>>,
+    #[serde(rename = "oauthClientAuth", default, skip_serializing_if = "Option::is_none")]
+    pub oauth_client_auth: Option<Vec<String>>,
+    #[serde(rename = "tlsSources", default, skip_serializing_if = "Option::is_none")]
+    pub tls_sources: Option<Vec<String>>,
+    #[serde(rename = "scopeModes", default, skip_serializing_if = "Option::is_none")]
+    pub scope_modes: Option<Vec<String>>,
+    #[serde(rename = "groupModes", default, skip_serializing_if = "Option::is_none")]
+    pub group_modes: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deprovision: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithAvailableEndpointDockerId {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub available: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+    #[serde(rename = "dockerId", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub docker_id: Option<Option<String>>,
+    /// ECS's `Limits`, as it said them.
+    #[serde(rename = "containerLimits", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub container_limits: Option<Option<serde_json::Map<String, serde_json::Value>>>,
+    #[serde(rename = "taskLimits", default, skip_serializing_if = "Option::is_none")]
+    pub task_limits: Option<crate::TaskLimitsValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stats: Option<crate::StatsValue>,
+    #[serde(rename = "unavailableText", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub unavailable_text: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithAvailableFromEcsCgroupVersion {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub available: Option<bool>,
+    #[serde(rename = "fromEcs", default, skip_serializing_if = "Option::is_none")]
+    pub from_ecs: Option<bool>,
+    #[serde(rename = "cgroupVersion", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub cgroup_version: Option<Option<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub source: Option<Option<String>>,
+    #[serde(rename = "unavailableText", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub unavailable_text: Option<Option<String>>,
+    #[serde(rename = "cgroupUnavailableText", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub cgroup_unavailable_text: Option<Option<String>>,
+    #[serde(rename = "limitVcpus", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub limit_vcpus: Option<Option<f64>>,
+    #[serde(rename = "limitSource", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub limit_source: Option<Option<String>>,
+    #[serde(rename = "percentOfVcpus", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub percent_of_vcpus: Option<Option<f64>>,
+    #[serde(rename = "limitText", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub limit_text: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub sampled: Option<Option<String>>,
+    #[serde(rename = "windowSeconds", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub window_seconds: Option<Option<f64>>,
+    #[serde(rename = "coresUsed", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub cores_used: Option<Option<f64>>,
+    #[serde(rename = "utilisationPercent", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub utilisation_percent: Option<Option<f64>>,
+    #[serde(rename = "usageSeconds", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub usage_seconds: Option<Option<f64>>,
+    #[serde(rename = "userSeconds", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub user_seconds: Option<Option<f64>>,
+    #[serde(rename = "systemSeconds", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub system_seconds: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub throttling: Option<crate::ThrottlingValue>,
+    #[serde(rename = "throttlingText", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub throttling_text: Option<Option<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithAvailableFromEcsCgroupVersion2 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub available: Option<bool>,
+    #[serde(rename = "fromEcs", default, skip_serializing_if = "Option::is_none")]
+    pub from_ecs: Option<bool>,
+    #[serde(rename = "cgroupVersion", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub cgroup_version: Option<Option<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub source: Option<Option<String>>,
+    #[serde(rename = "unavailableText", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub unavailable_text: Option<Option<String>>,
+    #[serde(rename = "cgroupUnavailableText", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub cgroup_unavailable_text: Option<Option<String>>,
+    #[serde(rename = "currentBytes", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub current_bytes: Option<Option<f64>>,
+    #[serde(rename = "limitBytes", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub limit_bytes: Option<Option<f64>>,
+    #[serde(rename = "limitSource", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub limit_source: Option<Option<String>>,
+    #[serde(rename = "limitText", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub limit_text: Option<Option<String>>,
+    #[serde(rename = "utilisationPercent", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub utilisation_percent: Option<Option<f64>>,
+    #[serde(rename = "peakBytes", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub peak_bytes: Option<Option<f64>>,
+    #[serde(rename = "anonBytes", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub anon_bytes: Option<Option<f64>>,
+    #[serde(rename = "fileBytes", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub file_bytes: Option<Option<f64>>,
+    #[serde(rename = "kernelBytes", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub kernel_bytes: Option<Option<f64>>,
+    #[serde(rename = "statText", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub stat_text: Option<Option<String>>,
+    #[serde(rename = "oomKills", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub oom_kills: Option<Option<f64>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithCellDescriptionRefusedPeopleItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uuid: Option<String>,
+    #[serde(rename = "displayName", default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithCellDescriptionRefused {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell: Option<String>,
+    /// Why the other cell did not list them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub people: Option<Vec<WithCellDescriptionRefusedPeopleItem>>,
+    /// The `after` of the next page, empty on the last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithChallengeRpIdAllowOptions {
+    #[serde(rename = "userVerification", default, skip_serializing_if = "Option::is_none")]
+    pub user_verification: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appid: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithChallengeRpIdAllow {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub challenge: Option<String>,
+    #[serde(rename = "rpId", default, skip_serializing_if = "Option::is_none")]
+    pub rp_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<WithChallengeRpIdAllowOptions>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithChallengeRpIdUserUser {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(rename = "displayName", default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithChallengeRpIdUser {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub challenge: Option<String>,
+    #[serde(rename = "rpId", default, skip_serializing_if = "Option::is_none")]
+    pub rp_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<WithChallengeRpIdUserUser>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exclude: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<crate::WithRpAlgorithmsAttestation>,
+}
+
+pub type WithCheckedMatchesExpected = Vec<crate::WithMemberValueKnown>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithCheckedMatchesExpected2 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub matches: Option<Option<bool>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<Vec<String>>,
+    #[serde(rename = "wellKnownUrl", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub well_known_url: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
+pub type WithClientClientNamePermissionId = Vec<crate::WithResourceResourceNameBaseUri>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithClientClientNamePermissionId2 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<String>,
+    #[serde(rename = "clientName", default, skip_serializing_if = "Option::is_none")]
+    pub client_name: Option<String>,
+    #[serde(rename = "permissionId", default, skip_serializing_if = "Option::is_none")]
+    pub permission_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
+    #[serde(rename = "resourceName", default, skip_serializing_if = "Option::is_none")]
+    pub resource_name: Option<String>,
+    #[serde(rename = "baseUri", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub base_uri: Option<Option<String>>,
+    #[serde(rename = "permissionName", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub permission_name: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub description: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dangling: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<bool>,
+}
+
+pub type WithClusteredTextIntervalSeconds = Vec<crate::WithIdTitleModule2>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithClusteredTextIntervalSeconds2 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clustered: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(rename = "intervalSeconds", default, skip_serializing_if = "Option::is_none")]
+    pub interval_seconds: Option<f64>,
+    #[serde(rename = "staleAfterSeconds", default, skip_serializing_if = "Option::is_none")]
+    pub stale_after_seconds: Option<f64>,
+    #[serde(rename = "goneRemovedAfterHours", default, skip_serializing_if = "Option::is_none")]
+    pub gone_removed_after_hours: Option<f64>,
+    #[serde(rename = "readError", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub read_error: Option<Option<String>>,
+}
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -11188,6 +12831,158 @@ pub struct WithConfigFileDefaultsFilePersistsAppconfig5 {
     pub realm_id: Option<Option<String>>,
 }
 
+pub type WithContainerDefinitionContainerObjectClasses = Vec<crate::WithKeyAttributeLabel>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithContainerDefinitionContainerObjectClasses2ObjectClassesItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub what: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum WithContainerDefinitionContainerObjectClasses2AttributesItemKind {
+    #[serde(rename = "single")]
+    Single,
+    #[serde(rename = "multi")]
+    Multi,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithContainerDefinitionContainerObjectClasses2AttributesItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub what: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<WithContainerDefinitionContainerObjectClasses2AttributesItemKind>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum WithContainerDefinitionContainerObjectClasses2PersonAttributesItemKind {
+    #[serde(rename = "single")]
+    Single,
+    #[serde(rename = "multi")]
+    Multi,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithContainerDefinitionContainerObjectClasses2PersonAttributesItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub what: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<WithContainerDefinitionContainerObjectClasses2PersonAttributesItemKind>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithContainerDefinitionContainerObjectClasses2 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
+    #[serde(rename = "definitionContainer", default, skip_serializing_if = "Option::is_none")]
+    pub definition_container: Option<String>,
+    #[serde(rename = "objectClasses", default, skip_serializing_if = "Option::is_none")]
+    pub object_classes: Option<Vec<WithContainerDefinitionContainerObjectClasses2ObjectClassesItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attributes: Option<Vec<WithContainerDefinitionContainerObjectClasses2AttributesItem>>,
+    #[serde(rename = "personAttributes", default, skip_serializing_if = "Option::is_none")]
+    pub person_attributes: Option<Vec<WithContainerDefinitionContainerObjectClasses2PersonAttributesItem>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithCrawlCrawlEverySJobOff {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crawl: Option<sts_model_management_components_1::CrawlValue>,
+    #[serde(rename = "crawlEveryS", default, skip_serializing_if = "Option::is_none")]
+    pub crawl_every_s: Option<f64>,
+    #[serde(rename = "jobOff", default, skip_serializing_if = "Option::is_none")]
+    pub job_off: Option<String>,
+}
+
+pub type WithCredentialsCredentialsetsState = Vec<crate::WithIdFormatMeta>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithCredentialsCredentialsetsState2CredentialSetsItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<Vec<Vec<String>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithCredentialsCredentialsetsState2 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credentials: Option<crate::WithCredentialsCredentialsetsState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential_sets: Option<Vec<WithCredentialsCredentialsetsState2CredentialSetsItem>>,
+}
+
+pub type WithDescriptionAdditionalPropertiesProperties = Vec<crate::WithNameKindRole>;
+
+pub type WithDescriptionLdapClaim = Vec<crate::WithLdapClaimLabel2>;
+
+pub type WithDescriptionOkMessage = Vec<crate::WithOwnersNameLocalName>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithEntryEntryUriHostNamesEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithEntryEntryUriHostNames {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<WithEntryEntryUriHostNamesEntry>,
+    #[serde(rename = "entryUri", default, skip_serializing_if = "Option::is_none")]
+    pub entry_uri: Option<String>,
+    #[serde(rename = "hostNames", default, skip_serializing_if = "Option::is_none")]
+    pub host_names: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithEventReactionDone {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reaction: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skipped: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revoked: Option<i64>,
+    #[serde(rename = "gnapGrants", default, skip_serializing_if = "Option::is_none")]
+    pub gnap_grants: Option<i64>,
+    #[serde(rename = "oauthGrants", default, skip_serializing_if = "Option::is_none")]
+    pub oauth_grants: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codes: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+}
+
 pub type WithGroupSettingsAdditionalProperties = Vec<crate::WithKeyGroupLabel4>;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -11219,6 +13014,297 @@ pub struct WithGroupSettingsConfigFile4 {
     pub group: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<crate::WithGroupSettingsConfigFile3>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithIdFormatMetaClaimsItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithIdFormatMeta {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<crate::WithVctvaluesDoctypevalueTypevalues>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_cryptographic_holder_binding: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claims: Option<Vec<WithIdFormatMetaClaimsItem>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithIdIdentifierDnCertificate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer: Option<String>,
+    #[serde(rename = "notAfter", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub not_after: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub serial: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithIdIdentifierDnCounts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retrying: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dead: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithIdIdentifierDn {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identifier: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dn: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(rename = "baseUrl", default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    #[serde(rename = "authMethod", default, skip_serializing_if = "Option::is_none")]
+    pub auth_method: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(rename = "tokenEndpoint", default, skip_serializing_if = "Option::is_none")]
+    pub token_endpoint: Option<String>,
+    #[serde(rename = "oauthClientId", default, skip_serializing_if = "Option::is_none")]
+    pub oauth_client_id: Option<String>,
+    #[serde(rename = "oauthClientAuth", default, skip_serializing_if = "Option::is_none")]
+    pub oauth_client_auth: Option<String>,
+    #[serde(rename = "oauthScope", default, skip_serializing_if = "Option::is_none")]
+    pub oauth_scope: Option<String>,
+    #[serde(rename = "oauthResource", default, skip_serializing_if = "Option::is_none")]
+    pub oauth_resource: Option<String>,
+    #[serde(rename = "tlsSource", default, skip_serializing_if = "Option::is_none")]
+    pub tls_source: Option<String>,
+    #[serde(rename = "tlsCertificate", default, skip_serializing_if = "Option::is_none")]
+    pub tls_certificate: Option<String>,
+    #[serde(rename = "caCertificates", default, skip_serializing_if = "Option::is_none")]
+    pub ca_certificates: Option<String>,
+    #[serde(rename = "scopeMode", default, skip_serializing_if = "Option::is_none")]
+    pub scope_mode: Option<String>,
+    #[serde(rename = "scopeFilter", default, skip_serializing_if = "Option::is_none")]
+    pub scope_filter: Option<String>,
+    #[serde(rename = "groupMode", default, skip_serializing_if = "Option::is_none")]
+    pub group_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deprovision: Option<String>,
+    #[serde(rename = "reconcileMinutes", default, skip_serializing_if = "Option::is_none")]
+    pub reconcile_minutes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jurisdiction: Option<String>,
+    #[serde(rename = "maxRequestsPerSecond", default, skip_serializing_if = "Option::is_none")]
+    pub max_requests_per_second: Option<String>,
+    #[serde(rename = "scopeGroups", default, skip_serializing_if = "Option::is_none")]
+    pub scope_groups: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub groups: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cells: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(rename = "passwordSet", default, skip_serializing_if = "Option::is_none")]
+    pub password_set: Option<bool>,
+    #[serde(rename = "oauthClientSecretSet", default, skip_serializing_if = "Option::is_none")]
+    pub oauth_client_secret_set: Option<bool>,
+    #[serde(rename = "tlsPrivateKeySet", default, skip_serializing_if = "Option::is_none")]
+    pub tls_private_key_set: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<WithIdIdentifierDnCertificate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problems: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counts: Option<WithIdIdentifierDnCounts>,
+    #[serde(rename = "pausedUntil", default, skip_serializing_if = "Option::is_none")]
+    pub paused_until: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failures: Option<f64>,
+    #[serde(rename = "lastReconcileAt", default, skip_serializing_if = "Option::is_none")]
+    pub last_reconcile_at: Option<String>,
+    #[serde(rename = "lastReconcile", default, skip_serializing_if = "Option::is_none")]
+    pub last_reconcile: Option<sts_model_management_components_1::LastReconcileValue>,
+    #[serde(rename = "byCell", default, skip_serializing_if = "Option::is_none")]
+    pub by_cell: Option<sts_model_management_components_1::WithAdditionalPropertiesPropertiesSubject>,
+}
+
+pub type WithIdTitleModule = Vec<crate::WithThreadIdSlotReady>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithIdTitleModule2Restarts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forked: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaced: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crashed: Option<f64>,
+    #[serde(rename = "failedStarts", default, skip_serializing_if = "Option::is_none")]
+    pub failed_starts: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithIdTitleModule2ResponseTime {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered: Option<f64>,
+    #[serde(rename = "averageMs", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub average_ms: Option<Option<f64>>,
+    #[serde(rename = "recentAverageMs", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub recent_average_ms: Option<Option<f64>>,
+    #[serde(rename = "maxMs", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub max_ms: Option<Option<f64>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithIdTitleModule2 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub module: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setting: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(rename = "stateText", default, skip_serializing_if = "Option::is_none")]
+    pub state_text: Option<String>,
+    #[serde(rename = "maxWorkers", default, skip_serializing_if = "Option::is_none")]
+    pub max_workers: Option<f64>,
+    #[serde(rename = "initialWorkers", default, skip_serializing_if = "Option::is_none")]
+    pub initial_workers: Option<f64>,
+    #[serde(rename = "currentWorkers", default, skip_serializing_if = "Option::is_none")]
+    pub current_workers: Option<f64>,
+    #[serde(rename = "readyWorkers", default, skip_serializing_if = "Option::is_none")]
+    pub ready_workers: Option<f64>,
+    #[serde(rename = "startingWorkers", default, skip_serializing_if = "Option::is_none")]
+    pub starting_workers: Option<f64>,
+    #[serde(rename = "busyWorkers", default, skip_serializing_if = "Option::is_none")]
+    pub busy_workers: Option<f64>,
+    #[serde(rename = "freeWorkers", default, skip_serializing_if = "Option::is_none")]
+    pub free_workers: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restarts: Option<WithIdTitleModule2Restarts>,
+    #[serde(rename = "responseTime", default, skip_serializing_if = "Option::is_none")]
+    pub response_time: Option<WithIdTitleModule2ResponseTime>,
+    #[serde(rename = "startedAt", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub started_at: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefixes: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workers: Option<crate::WithIdTitleModule>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithIdWhatOk {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub what: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ok: Option<bool>,
+    #[serde(rename = "tookMs", default, skip_serializing_if = "Option::is_none")]
+    pub took_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<crate::SecretStoreSOwnApi>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum WithKeyAttributeLabelDefault {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum WithKeyAttributeLabelValue {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithKeyAttributeLabel {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attribute: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub type_: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values: Option<Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub empty: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub default: Option<Option<WithKeyAttributeLabelDefault>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub value: Option<Option<WithKeyAttributeLabelValue>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub source: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mechanism: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub what: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+    #[serde(rename = "disabledWhy", default, skip_serializing_if = "Option::is_none")]
+    pub disabled_why: Option<String>,
+    /// On a row that follows another while the policy stores no value for it
+    /// (#2031): the field key it follows, or `setting:<key>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows: Option<String>,
+    /// What it follows, as a reader names it: the row's label, or the setting's
+    /// key.
+    #[serde(rename = "followsLabel", default, skip_serializing_if = "Option::is_none")]
+    pub follows_label: Option<String>,
+    /// Whether the row follows now: the profile holds no value for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub following: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -11491,11 +13577,77 @@ pub struct WithKindLevelText {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct WithLdapClaimLabel2 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ldap: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub label: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub schema: Option<Option<String>>,
+    /// Whether it is ticked, by claim set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sets: Option<serde_json::Map<String, serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generated: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub syntax: Option<Option<String>>,
+    #[serde(rename = "pacClaimId", default, skip_serializing_if = "Option::is_none")]
+    pub pac_claim_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithMemberValueKnown {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<crate::RfcDocumentResourcePublishedMay>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known: Option<bool>,
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub type_: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub what: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maps: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub problem: Option<Option<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WithMethodEndpointurlAdditionalProperties {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub method: Option<sts_model_management_components_1::ValueDocumentPartnerPublishedAnswered>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endpoint_url: Option<sts_model_management_components_1::ValueDocumentPartnerPublishedAnswered>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithNameKindRole {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub what: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standard: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensitive: Option<bool>,
+    #[serde(rename = "enum", default, skip_serializing_if = "Option::is_none")]
+    pub enum_: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editable: Option<sts_model_base::unions::BoolOrString>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -11533,6 +13685,71 @@ pub struct WithOnlyWhileOnAloneWhileOnKey {
     pub alone_while_on: Option<Vec<WithOnlyWhileOnAloneWhileOnKeyAloneWhileOnItem>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum WithOwnersNameLocalNameMembershipMode {
+    #[serde(rename = "static")]
+    Static,
+    #[serde(rename = "dynamic-selectable")]
+    DynamicSelectable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum WithOwnersNameLocalNameSelection {
+    #[serde(rename = "optional")]
+    Optional,
+    #[serde(rename = "required")]
+    Required,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithOwnersNameLocalName {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owners: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(rename = "localName", default, skip_serializing_if = "Option::is_none")]
+    pub local_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub application: Option<String>,
+    #[serde(rename = "displayName", default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dn: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub console: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native: Option<bool>,
+    #[serde(rename = "builtIn", default, skip_serializing_if = "Option::is_none")]
+    pub built_in: Option<bool>,
+    #[serde(rename = "memberTypes", default, skip_serializing_if = "Option::is_none")]
+    pub member_types: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub users: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub groups: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applications: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<Vec<String>>,
+    #[serde(rename = "conferredBy", default, skip_serializing_if = "Option::is_none")]
+    pub conferred_by: Option<Vec<String>>,
+    #[serde(rename = "ownerProtected", default, skip_serializing_if = "Option::is_none")]
+    pub owner_protected: Option<bool>,
+    #[serde(rename = "membershipMode", default, skip_serializing_if = "Option::is_none")]
+    pub membership_mode: Option<WithOwnersNameLocalNameMembershipMode>,
+    #[serde(rename = "eligibilityPolicy", default, skip_serializing_if = "Option::is_none")]
+    pub eligibility_policy: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<WithOwnersNameLocalNameSelection>,
+    #[serde(rename = "exclusiveGroup", default, skip_serializing_if = "Option::is_none")]
+    pub exclusive_group: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WithPreviousHeldKvnoPrevious {
@@ -11561,4 +13778,276 @@ pub struct WithPreviousHeldKvno {
     pub set_at: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub principal: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithProviderTextUrl {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub url: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub licence: Option<Option<String>>,
+    #[serde(rename = "licenceUrl", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub licence_url: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<String>,
+}
+
+pub type WithRelationshipJtiVia = Vec<crate::WithEventReactionDone>;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithRelationshipJtiVia2 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relationship: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jti: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
+    #[serde(rename = "receivedAt", default, skip_serializing_if = "Option::is_none")]
+    pub received_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub events: Option<Vec<String>>,
+    /// An RFC 9493 subject identifier as a partner's SET carried it, in
+    /// whatever format that partner chose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mapping: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reactions: Option<crate::WithRelationshipJtiVia>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iat: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithResourceResourceNameBaseUriGrantedToItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identifier: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithResourceResourceNameBaseUri {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
+    #[serde(rename = "resourceName", default, skip_serializing_if = "Option::is_none")]
+    pub resource_name: Option<String>,
+    #[serde(rename = "baseUri", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub base_uri: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub name: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub description: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub id: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub raw: Option<Option<String>>,
+    #[serde(rename = "grantedTo", default, skip_serializing_if = "Option::is_none")]
+    pub granted_to: Option<Vec<WithResourceResourceNameBaseUriGrantedToItem>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithRpAlgorithmsAttestationRp {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithRpAlgorithmsAttestationAuthenticatorSelection {
+    #[serde(rename = "userVerification", default, skip_serializing_if = "Option::is_none")]
+    pub user_verification: Option<String>,
+    #[serde(rename = "residentKey", default, skip_serializing_if = "Option::is_none")]
+    pub resident_key: Option<String>,
+    #[serde(rename = "requireResidentKey", default, skip_serializing_if = "Option::is_none")]
+    pub require_resident_key: Option<bool>,
+    #[serde(rename = "authenticatorAttachment", default, skip_serializing_if = "Option::is_none")]
+    pub authenticator_attachment: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithRpAlgorithmsAttestationCredProtect {
+    #[serde(rename = "credentialProtectionPolicy", default, skip_serializing_if = "Option::is_none")]
+    pub credential_protection_policy: Option<String>,
+    #[serde(rename = "enforceCredentialProtectionPolicy", default, skip_serializing_if = "Option::is_none")]
+    pub enforce_credential_protection_policy: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithRpAlgorithmsAttestation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rp: Option<WithRpAlgorithmsAttestationRp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub algorithms: Option<Vec<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attestation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<f64>,
+    #[serde(rename = "authenticatorSelection", default, skip_serializing_if = "Option::is_none")]
+    pub authenticator_selection: Option<WithRpAlgorithmsAttestationAuthenticatorSelection>,
+    #[serde(rename = "credProps", default, skip_serializing_if = "Option::is_none")]
+    pub cred_props: Option<bool>,
+    #[serde(rename = "minPinLength", default, skip_serializing_if = "Option::is_none")]
+    pub min_pin_length: Option<bool>,
+    #[serde(rename = "credProtect", default, skip_serializing_if = "Option::is_none")]
+    pub cred_protect: Option<WithRpAlgorithmsAttestationCredProtect>,
+    #[serde(rename = "appidExclude", default, skip_serializing_if = "Option::is_none")]
+    pub appid_exclude: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hints: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithRunIdJobIdRealm {
+    #[serde(rename = "runId", default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    #[serde(rename = "jobId", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub job_id: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub realm: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt: Option<i64>,
+    #[serde(rename = "fenceAt", default, skip_serializing_if = "Option::is_none")]
+    pub fence_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    #[serde(rename = "nodeName", default, skip_serializing_if = "Option::is_none")]
+    pub node_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub pid: Option<Option<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker: Option<bool>,
+    #[serde(rename = "dueAt", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub due_at: Option<Option<String>>,
+    #[serde(rename = "queuedAt", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub queued_at: Option<Option<String>>,
+    #[serde(rename = "queuedAtMs", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub queued_at_ms: Option<Option<f64>>,
+    #[serde(rename = "startedAt", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub started_at: Option<Option<String>>,
+    #[serde(rename = "endedAt", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub ended_at: Option<Option<String>>,
+    #[serde(rename = "durationMs", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub duration_ms: Option<Option<f64>>,
+    #[serde(rename = "requestedBy", default, skip_serializing_if = "Option::is_none")]
+    pub requested_by: Option<String>,
+    #[serde(rename = "requestedVia", default, skip_serializing_if = "Option::is_none")]
+    pub requested_via: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<sts_model_management_components_2::ManualRunSParamsJson>,
+    #[serde(rename = "takenOver", default, skip_serializing_if = "Option::is_none")]
+    pub taken_over: Option<bool>,
+    #[serde(rename = "abandonedOf", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub abandoned_of: Option<Option<String>>,
+    #[serde(rename = "ranIn", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub ran_in: Option<Option<String>>,
+    #[serde(rename = "deferredMs", default, skip_serializing_if = "Option::is_none")]
+    pub deferred_ms: Option<f64>,
+    #[serde(rename = "errorCode", default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// `summaryOf()`: the job's answer as text, 500 characters at most.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub result: Option<Option<String>>,
+    #[serde(rename = "nextRunAt", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub next_run_at: Option<Option<String>>,
+    #[serde(rename = "nextRunInMs", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub next_run_in_ms: Option<Option<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithScimLdapKind {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scim: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub ldap: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub kind: Option<Option<String>>,
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub type_: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub parent: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension: Option<bool>,
+    #[serde(rename = "readOnly", default, skip_serializing_if = "Option::is_none")]
+    pub read_only: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithThreadIdSlotReady {
+    #[serde(rename = "threadId", default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<sts_model_base::unions::IntegerOrString>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub slot: Option<Option<sts_model_base::unions::IntegerOrString>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub busy: Option<bool>,
+    #[serde(rename = "inFlight", default, skip_serializing_if = "Option::is_none")]
+    pub in_flight: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub served: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retiring: Option<bool>,
+    #[serde(rename = "upSeconds", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub up_seconds: Option<Option<f64>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum WithVctvaluesDoctypevalueTypevaluesTypeValuesItem {
+    V1(Vec<String>),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithVctvaluesDoctypevalueTypevalues {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vct_values: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doctype_value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub type_values: Option<Vec<WithVctvaluesDoctypevalueTypevaluesTypeValuesItem>>,
 }

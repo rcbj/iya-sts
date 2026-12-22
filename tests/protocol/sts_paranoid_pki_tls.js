@@ -23,10 +23,12 @@
 
 const assert = require("assert");
 const https = require("https");
+const serviceTrust = require("../tools/service_trust.js");
 const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const credentials = require("../tools/pep-credential.js");
 const kit = require("../tools/trust_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -34,7 +36,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, the arrangement tests/vendored/wait_for.js has.
+  // load, the arrangement tests/protocol/wait_for.js has.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -109,7 +111,7 @@ function tlsRequest(method, path, body, client, headers) {
     const req = https.request({
       method: method, hostname: target.hostname, port: target.port,
       path: target.pathname + target.search, cert: client.pem, key: client.key,
-      rejectUnauthorized: false, agent: false,
+      ca: serviceTrust.trustedCa(), agent: false,
       headers: Object.assign({ accept: "application/json" }, headers || {},
         body ? { "content-type": "application/x-www-form-urlencoded",
                  "content-length": Buffer.byteLength(body) } : {})
@@ -144,7 +146,7 @@ async function setRow(prefix, setting, value) {
   log.debug("Entering setRow(). " + setting);
   const out = await send("POST", prefix + "/pki/trust/set-row",
                          { setting: setting, value: value });
-  assert.strictEqual(out.status, 200, out.raw.slice(0, 300));
+  assert.strictEqual(out.status, HttpStatus.OK, out.raw.slice(0, 300));
   log.debug("Leaving setRow().");
 }
 
@@ -173,7 +175,7 @@ async function anExpiredPinIsRefused() {
     fields: { oauthClientId: SELF_APP,
               oauthTokenEndpointAuthMethod: "self_signed_tls_client_auth",
               oauthJwks: JSON.stringify({ keys: [jwk] }) } });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 400));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 400));
   const grant = "grant_type=client_credentials&client_id=" + SELF_APP;
   const url = "/realm/" + REALM + "/oauth2/token";
   await setRow(realmApi(), "pki.paranoid", "on");
@@ -190,7 +192,8 @@ async function anExpiredPinIsRefused() {
   }
   check("an expired registered certificate is refused at the token endpoint",
         function () {
-    assert.ok(refused.status === 400 || refused.status === 401,
+    assert.ok(refused.status === HttpStatus.BAD_REQUEST || refused
+      .status === HttpStatus.UNAUTHORIZED,
               refused.status + " " + refused.raw.slice(0, 300));
     assert.strictEqual(refused.json.error, "invalid_client", refused.raw);
   });
@@ -204,14 +207,15 @@ async function anExpiredPinIsRefused() {
   await setRow(realmApi(), "pki.paranoidTlsClientSelfSigned", false);
   const off = await tlsRequest("POST", url, grant, expired);
   check("with its row off it is accepted, as it was", function () {
-    assert.strictEqual(off.status, 200, off.raw.slice(0, 300));
+    assert.strictEqual(off.status, HttpStatus.OK, off.raw.slice(0, 300));
     assert.ok(off.json.access_token);
   });
   await setRow(realmApi(), "pki.paranoidTlsClientSelfSigned", true);
   await setRow(realmApi(), "pki.paranoid", "off");
   const masterOff = await tlsRequest("POST", url, grant, expired);
   check("and with the master off", function () {
-    assert.strictEqual(masterOff.status, 200, masterOff.raw.slice(0, 300));
+    assert.strictEqual(masterOff.status, HttpStatus.OK, masterOff.raw.slice(0,
+      300));
   });
   log.debug("Leaving anExpiredPinIsRefused().");
 }
@@ -232,7 +236,7 @@ async function theMainPortHolds() {
     log.debug("Entering seen().");
     const out = await tlsRequest("GET", "/admin-api/tls-connection", "", client,
                                  { authorization: "Bearer " + token });
-    assert.strictEqual(out.status, 200, out.raw.slice(0, 300));
+    assert.strictEqual(out.status, HttpStatus.OK, out.raw.slice(0, 300));
     log.debug("Leaving seen().");
     return out.json;
   };
@@ -242,7 +246,7 @@ async function theMainPortHolds() {
   credentials.recordAnchor(added, root.pem);
   const posted = await send("POST", "/admin-api/tls/trust/add",
                             { certificates: root.pem });
-  assert.strictEqual(posted.status, 200, posted.raw.slice(0, 300));
+  assert.strictEqual(posted.status, HttpStatus.OK, posted.raw.slice(0, 300));
   credentials.confirmAnchor(root.pem);
   // WHETHER THE HOLD IS IN FORCE BEFORE THIS JOB TOUCHES IT is read off the
   // API, not assumed from the mode (2026-11-10, as sts_main_port_pooling.js
@@ -251,7 +255,7 @@ async function theMainPortHolds() {
   // answers `off`. The default realm's `tls-client` row says whether a
   // handshake is held: the master in force and the row on.
   const trust = await send("GET", "/admin-api/pki/trust");
-  assert.strictEqual(trust.status, 200, trust.raw.slice(0, 300));
+  assert.strictEqual(trust.status, HttpStatus.OK, trust.raw.slice(0, 300));
   const tlsRow = (trust.json.rows || []).filter(function (one) {
     return one.purpose === "tls-client";
   })[0];
@@ -261,10 +265,18 @@ async function theMainPortHolds() {
   log.info("  paranoid PKI mode: " + trust.json.master.inForce + " (" +
            trust.json.master.decidedBy + "); tls-client row in force: " +
            tlsRow.inForce);
+  // EVERY CHECK BELOW ASKS WHAT THE HANDSHAKE VERIFIED, so it reads
+  // `handshakeVerified` (#37, 2026-11-15). Since #37 `verified` is the
+  // service's verdict, the handshake's AND not refused on revocation, and a
+  // product stack consulting revocation refuses this job's own leaves, which
+  // no list names: run #300 saw `verified: false, handshakeVerified: true`
+  // for the CA leaf before the master was set, and failed the first check.
+  // `sts_paranoid_pki_own_ca.js` made the same change in b16ab1b65.
   const verified = function (view) {
     log.debug("Entering verified().");
     log.debug("Leaving verified().");
-    return view.clientCertificate && view.clientCertificate.verified;
+    return view.clientCertificate &&
+      view.clientCertificate.handshakeVerified;
   };
   // A SETTING REACHES THE HANDSHAKE WHEN THE FRONT PROCESS HAS IT (2026-11-10).
   // `/admin-api/config/set` and `/pki/trust/set-row` are answered by a request
@@ -335,7 +347,7 @@ async function test() {
   log.info("Paranoid PKI at the client-certificate side of TLS, " + base);
   const made = await send("POST", "/admin-api/realms/create", {
     id: REALM, domain: REALM + ".example.net", name: REALM });
-  assert.strictEqual(made.status, 200, made.raw.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   await anExpiredPinIsRefused();
   await theMainPortHolds();
   assert.ok(checks >= 9, "only " + checks + " checks ran; a section has " +

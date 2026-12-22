@@ -93,12 +93,12 @@
 // One signer and one verifier for the whole service since 2026-08-27.
 import stsCrypto = require('../common/crypto');
 import xmldom = require('../common/xml_parser');
-import app = require('../common/app');
 // firstByLocal/textByLocal were written here and now live in helpers.js:
 // WS-Federation reads the same shapes (a `wreq` RST, and a `wresult` at its
 // mock relying party), and a second copy of a reader that has to cope with
 // four trust namespaces is a second copy that gets one of them wrong.
 import helpers = require('../common/helpers');
+import signaturePolicy = require('../common/signature_policy');
 import InstanceSlot = require('../common/instance_slot');
 // The input validator. A LEAF (rule 3): it registers no route and requires only
 // `config`, `error_codes`, bunyan, zod, zlib and @xmldom/xmldom, so it closes
@@ -110,6 +110,8 @@ import IssuerNames = require('../common/issuer_names');
 import saml2 = require('../saml/saml2');
 // #487: the SAML 1.1 assertion builder SAML 1.1 SSO uses. A library.
 import saml11 = require('../saml/saml11');
+// What the assertion builders throw when a token cannot be signed (#1865).
+import SigningFailure = require('../saml/signing_failure');
 import stats = require('../common/admin_stats');
 // The application registry (ou=applications in the embedded directory). A
 // library that registers no route, so it cannot move anything in the require
@@ -180,8 +182,15 @@ import WsTrustMetadata = require('./wstrust_metadata');
 // WS-MetadataExchange at POST /sts/mex (#958), a leaf over the same
 // documents.
 import WsTrustMex = require('./wstrust_mex');
+// XML Encryption of a request and a response (#1668). A library: it
+// registers nothing and does not require this module.
+import WsEncryption = require('./ws_encryption');
+import WsIntegrity = require('./ws_integrity');
+// The names a leaf gives its holder, defined once (#1827).
+import SubjectUrn = require('../common/subject_urn');
+import HttpStatus = require('../common/http_status');
 
-const { DOMParser, XMLSerializer } = xmldom;
+const { XMLSerializer } = xmldom;
 
 type Helpers = typeof helpers;
 type Saml2 = typeof saml2;
@@ -194,6 +203,8 @@ interface WsTrustDeps {
   validation: typeof validation;
   buildSamlAssertion: Saml2['buildSamlAssertion'];
   buildSaml11Assertion: (opts: any) => string;
+  buildSamlAssertionAsync: Saml2['buildSamlAssertionAsync'];
+  buildSaml11AssertionAsync: (opts: any) => Promise<string>;
   encryptAssertion: Saml2['encryptAssertion'];
   stats: typeof stats;
   applications: typeof applications;
@@ -303,6 +314,13 @@ const NOT_A_CREDENTIAL = WsModel.childNames('wst.RequestSecurityToken',
 const RST_PARTS = [WsModel.message('wst.RequestSecurityToken').element]
   .concat(WsModel.childNames('wst.RequestSecurityToken', 'inSignedBody'));
 
+// #2594: the refusals messageSignature() reaches only once the signature
+// has verified — its steps 5 to 9. signedReading() answers one of these
+// from a later reading in place of an earlier reading's `0045`.
+const PAST_THE_DIGESTS = ['STS-WSTRUST-0046', 'STS-WSTRUST-0047',
+  'STS-WSTRUST-0048', 'STS-WSTRUST-0049', 'STS-WSTRUST-0050',
+  'STS-WSTRUST-0051', 'STS-WSTRUST-0052'];
+
 /**
  * WS-Trust 1.0 to 1.4: the SOAP RequestSecurityToken endpoint at `/sts`,
  * dispatching on the request type (Issue, Renew, Validate, Cancel), and
@@ -336,6 +354,8 @@ class WsTrust {
       validation: validation,
       buildSamlAssertion: saml2.buildSamlAssertion,
       buildSaml11Assertion: saml11.buildSaml11Assertion,
+      buildSamlAssertionAsync: saml2.buildSamlAssertionAsync,
+      buildSaml11AssertionAsync: saml11.buildSaml11AssertionAsync,
       encryptAssertion: saml2.encryptAssertion,
       stats: stats,
       applications: applications,
@@ -424,6 +444,14 @@ class WsTrust {
   registerRoutes(app: RouteRegistrar): void {
     const { log } = this.deps;
     log.debug("Entering WsTrust.registerRoutes().");
+    // EVERY /sts ROUTE IS THE WS-TRUST XML SURFACE (#2696): what it signs,
+    // verifies, encrypts and decrypts follows wstrust.* — a SAML assertion
+    // in an RSTR included.
+    // A test's stand-in registrar may have no `use`.
+    if (typeof (app as any).use === 'function') {
+      (app as any).use(['/sts'],
+        signaturePolicy.xmlSurfaceMiddleware('wstrust'));
+    }
     // GET /sts/cert
     app.get('/sts/cert', (req, res) => {
       return this.stsCertEndpoint(req, res);
@@ -529,12 +557,46 @@ class WsTrust {
   // ---------------------------------------------------------------------------
   private buildJwt(subject, audience, lifetimeMin, delegates?, requester?,
                    application?, jwtIssuer?, amr?: string[]) {
+    const { log, logArtifact, signJwtAs } = this.deps;
+    log.debug("Entering WsTrust.buildJwt().");
+    const draft = this.jwtDraft(subject, audience, lifetimeMin, delegates,
+                                requester, application, jwtIssuer, amr);
+    // `wstrust.jwtCertificateHeader` decides the `x5c` / `x5u`.
+    const signed = signJwtAs(draft.payload, draft.alg, null,
+                             { certificateHeader: 'wstrust-jwt',
+                               header: draft.header });
+    logArtifact('WS-Trust JWT', 'after signing', signed);
+    log.debug("Leaving WsTrust.buildJwt(). " + draft.alg + ", jti=" +
+              draft.jti + ".");
+    return { token: signed, jti: draft.jti };
+  }
+
+  // `buildJwt()` with a realm key in the HSM signing off the event loop
+  // (#1955 P8 follow-up): `helpers.signJwtAsOffLoop()`.
+  private async buildJwtAsync(subject, audience, lifetimeMin, delegates?,
+                              requester?, application?, jwtIssuer?,
+                              amr?: string[]) {
+    const { log, logArtifact } = this.deps;
+    log.debug("Entering WsTrust.buildJwtAsync().");
+    const draft = this.jwtDraft(subject, audience, lifetimeMin, delegates,
+                                requester, application, jwtIssuer, amr);
+    const signed = await helpers.signJwtAsOffLoop(draft.payload, draft.alg,
+      null, { certificateHeader: 'wstrust-jwt', header: draft.header });
+    logArtifact('WS-Trust JWT', 'after signing', signed);
+    log.debug("Leaving WsTrust.buildJwtAsync(). " + draft.alg + ", jti=" +
+              draft.jti + ".");
+    return { token: signed, jti: draft.jti };
+  }
+
+  // Everything `buildJwt()` does but the signature: the claims, the
+  // algorithm and the header, logged before signing.
+  private jwtDraft(subject, audience, lifetimeMin, delegates?, requester?,
+                   application?, jwtIssuer?, amr?: string[]) {
     const {
-      config, log, logArtifact, randomId, signJwtAs, subjectForName,
-      delegationPolicy
+      config, log, logArtifact, randomId, subjectForName, delegationPolicy
     } = this.deps;
     const self = this;
-    log.debug("Entering WsTrust.buildJwt().");
+    log.debug("Entering WsTrust.jwtDraft().");
     const alg = helpers.usableSigningAlg(
       String(config.value('wstrust.jwtAlgorithm') || 'RS256'));
     const now = Math.floor(Date.now() / 1000);
@@ -638,14 +700,8 @@ class WsTrust {
     logArtifact('WS-Trust JWT', 'before signing',
                 { header: Object.assign({ alg: alg }, header),
                   payload: payload });
-    // `wstrust.jwtCertificateHeader` decides the `x5c` / `x5u`.
-    const signed = signJwtAs(payload, alg, null,
-                             { certificateHeader: 'wstrust-jwt',
-                               header: header });
-    logArtifact('WS-Trust JWT', 'after signing', signed);
-    log.debug("Leaving WsTrust.buildJwt(). " + alg + ", jti=" + claims.jti +
-              ".");
-    return { token: signed, jti: claims.jti };
+    log.debug("Leaving WsTrust.jwtDraft().");
+    return { payload: payload, header: header, alg: alg, jti: claims.jti };
   }
 
   // The access-token claims an application's settings put in a token about
@@ -696,31 +752,70 @@ class WsTrust {
     return String(kept || '').trim();
   }
 
-  // WHO ?encrypt=1 ENCRYPTS TO (#747): the requester, by the certificate in its
-  // own WS-Security header. Not the first X509Certificate in the document,
-  // which with a UsernameToken requester and an OnBehalfOf or ActAs assertion
-  // was the delegated assertion's, so the token went to the wrong party's key.
-  // An assertion in the header is skipped too: its KeyInfo is its ISSUER's
-  // certificate, which is this service's, and names nobody asking.
-  private recipientCertificateOf(doc) {
-    const { log, firstByLocal } = this.deps;
-    log.debug("Entering WsTrust.recipientCertificateOf().");
-    const found = (node) => {
-      const kids = (node && node.childNodes) || [];
-      for (let i = 0; i < kids.length; i += 1) {
-        const kid = kids[i];
-        if (kid.nodeType === 1 && kid.localName !== 'Assertion') {
-          const inner = kid.localName === 'X509Certificate' ? kid : found(kid);
-          if (inner) {
-            return inner;
-          }
-        }
+  // A success envelope, signed and encrypted where the application's
+  // response switches are on (#1668 encrypts, #1917 signs, in the order
+  // WsIntegrity.protect() keeps). envelope() has already held the clear
+  // text to the model. What is sent is the protected document, and a
+  // fault is not this function's to send: the caller returns it in the
+  // clear. A realm whose keys are in the HSM signs off the event loop, so
+  // the answer is then a Promise of the same shape.
+  private sealedBody(clear, doc, audience, version, trustNs): any {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.sealedBody().");
+    const answer = (sealed: any): any => {
+      if (!sealed.ok) {
+        return { fault: this.encryptionFault(version, sealed, trustNs) };
       }
-      return null;
+      return { xml: sealed.xml };
     };
-    const cert = found(firstByLocal(doc, 'Security'));
-    log.debug("Leaving WsTrust.recipientCertificateOf(). " + !!cert);
-    return cert ? String(cert.textContent || '').replace(/\s+/g, '') : '';
+    const sealing = WsIntegrity.protect(clear, doc,
+      this.appliesToApplication(audience));
+    if (WsTrust.isPending(sealing)) {
+      log.debug("Leaving WsTrust.sealedBody(). Off the event loop.");
+      return sealing.then(answer);
+    }
+    log.debug("Leaving WsTrust.sealedBody(). " + !!sealing.ok);
+    return answer(sealing);
+  }
+
+  // Whether an answer is a Promise rather than the value itself.
+  private static isPending(value: any): boolean {
+    return !!value && typeof value.then === 'function';
+  }
+
+  // A sealed body's value now, or when it resolves (#1917).
+  private static whenSealed(held: any, next: (h: any) => any): any {
+    return WsTrust.isPending(held) ? held.then(next) : next(held);
+  }
+
+  // Every encryption refusal, as one SOAP Fault. The code that happened
+  // is one of the nine literals beside the call.
+  private encryptionFault(version, fault, trustNs): any {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.encryptionFault().");
+    // #1917: a signature the message protection requires, or could not
+    // make, is refused through here too.
+    log.info('wstrust: message protection refused the exchange — ' +
+             String(fault.reason || '') + '.');
+    const code = fault.code === 'STS-WSTRUST-0075' ? 'STS-WSTRUST-0075'
+      : fault.code === 'STS-WSTRUST-0076' ? 'STS-WSTRUST-0076'
+      : fault.code === 'STS-WSTRUST-0078' ? 'STS-WSTRUST-0078'
+      : fault.code === 'STS-WSTRUST-0079' ? 'STS-WSTRUST-0079'
+      : fault.code === 'STS-WSTRUST-0080' ? 'STS-WSTRUST-0080'
+      : fault.code === 'STS-WSTRUST-0081' ? 'STS-WSTRUST-0081'
+      : fault.code === 'STS-WSTRUST-0082' ? 'STS-WSTRUST-0082'
+      : fault.code === 'STS-WSTRUST-0083' ? 'STS-WSTRUST-0083'
+      : fault.code === 'STS-WSTRUST-0084' ? 'STS-WSTRUST-0084'
+      : fault.code === 'STS-WSTRUST-0085' ? 'STS-WSTRUST-0085'
+      : fault.code === 'STS-WSTRUST-0086' ? 'STS-WSTRUST-0086'
+      : fault.code === 'STS-WSTRUST-0087' ? 'STS-WSTRUST-0087'
+      : 'STS-WSTRUST-0077';
+    log.debug("Leaving WsTrust.encryptionFault().");
+    return { status: HttpStatus.INTERNAL_SERVER_ERROR, version: version,
+      errorCode: code,
+             body: this.soapFault(version, String(fault.reason ||
+               'Encryption could not be completed.'),
+               fault.trustFault || 'RequestFailed', trustNs) };
   }
 
   // THE APPLICATION A TOKEN IS FOR (#483): the one registered for the
@@ -1051,7 +1146,7 @@ class WsTrust {
   buildToken(tokenType, subject, audience, lifetimeMin,
                       authnContextClassRef, delegates?, requester?,
                       application?, jwtIssuer?, amr?: string[]) {
-    const { buildSamlAssertion, authnContext, log, xmlEscape } = this.deps;
+    const { buildSamlAssertion, log } = this.deps;
     log.debug("Entering WsTrust.buildToken(). tokenType=" + tokenType + ", " +
         "subject=" +
               subject);
@@ -1060,13 +1155,8 @@ class WsTrust {
       const built = this.buildJwt(subject, audience, lifetimeMin,
                                   delegates, requester, forApp, jwtIssuer,
                                   amr);
-      const token = { xml: '<wsse:BinarySecurityToken xmlns:wsse="' +
-        WSSE_NS + '"' + WsModel.attributes('wsse.BinarySecurityToken', {
-          valueType: WsModel.term('wsse.valueType', 'jwt') }) + '>' +
-        built.token + '</wsse:BinarySecurityToken>',
-        ref: '', tokenType: JWT_TOKEN_TYPE, id: built.jti };
       log.debug("Leaving WsTrust.buildToken(). Issued a JWT.");
-      return token;
+      return this.jwtTokenFrom(built);
     }
     if (tokenType === SAML11_TOKEN_TYPE) {
       const built11 = this.buildSaml11Token(subject, audience, lifetimeMin,
@@ -1075,29 +1165,108 @@ class WsTrust {
       log.debug("Leaving WsTrust.buildToken(). Issued a SAML 1.1 assertion.");
       return built11;
     }
+    // The options, and why, are saml2TokenOptions()'s.
+    const assertion = buildSamlAssertion(subject, audience, lifetimeMin,
+      this.saml2TokenOptions(audience, authnContextClassRef, delegates,
+                             application, jwtIssuer));
+    log.debug("Leaving WsTrust.buildToken(). Issued a SAML 2.0 assertion.");
+    return this.saml2TokenFrom(assertion);
+  }
+
+  /**
+   * `buildToken()`, with a realm key in the HSM signing off the event loop
+   * (#1955 P8 follow-up): the same token, built by the builders' async
+   * twins. `handleRst()` takes this road only where the realm's keys are in
+   * the HSM (`helpers.keysInHsm()`), so a software realm's RSTR is built as
+   * it always was.
+   *
+   * @param tokenType - as `buildToken()`'s
+   * @param subject - as `buildToken()`'s
+   * @param audience - as `buildToken()`'s
+   * @param lifetimeMin - as `buildToken()`'s
+   * @param authnContextClassRef - as `buildToken()`'s
+   * @param delegates - as `buildToken()`'s
+   * @param requester - as `buildToken()`'s
+   * @param application - as `buildToken()`'s
+   * @param jwtIssuer - as `buildToken()`'s
+   * @param amr - as `buildToken()`'s
+   * @returns a promise of what `buildToken()` answers
+   */
+  async buildTokenAsync(tokenType, subject, audience, lifetimeMin,
+                        authnContextClassRef, delegates?, requester?,
+                        application?, jwtIssuer?, amr?: string[]) {
+    const { buildSamlAssertionAsync, log } = this.deps;
+    log.debug("Entering WsTrust.buildTokenAsync(). tokenType=" + tokenType);
+    if (tokenType === JWT_TOKEN_TYPE) {
+      const forApp = application || this.appliesToApplication(audience);
+      const built = await this.buildJwtAsync(subject, audience, lifetimeMin,
+                                             delegates, requester, forApp,
+                                             jwtIssuer, amr);
+      log.debug("Leaving WsTrust.buildTokenAsync(). Issued a JWT.");
+      return this.jwtTokenFrom(built);
+    }
+    if (tokenType === SAML11_TOKEN_TYPE) {
+      const assertion11 = await this.deps.buildSaml11AssertionAsync(
+        this.saml11TokenOptions(subject, audience, lifetimeMin,
+                                authnContextClassRef, application, delegates,
+                                jwtIssuer));
+      log.debug("Leaving WsTrust.buildTokenAsync(). Issued a SAML 1.1 " +
+                "assertion.");
+      return this.saml11TokenFrom(assertion11);
+    }
+    const assertion = await buildSamlAssertionAsync(subject, audience,
+      lifetimeMin, this.saml2TokenOptions(audience, authnContextClassRef,
+                                          delegates, application,
+                                          jwtIssuer));
+    log.debug("Leaving WsTrust.buildTokenAsync(). Issued a SAML 2.0 " +
+              "assertion.");
+    return this.saml2TokenFrom(assertion);
+  }
+
+  // A JWT's token element, around the signed JWT.
+  private jwtTokenFrom(built) {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.jwtTokenFrom().");
+    log.debug("Leaving WsTrust.jwtTokenFrom().");
+    return { xml: '<wsse:BinarySecurityToken xmlns:wsse="' +
+      WSSE_NS + '"' + WsModel.attributes('wsse.BinarySecurityToken', {
+        valueType: WsModel.term('wsse.valueType', 'jwt') }) + '>' +
+      built.token + '</wsse:BinarySecurityToken>',
+      ref: '', tokenType: JWT_TOKEN_TYPE, id: built.jti };
+  }
+
+  // What the SAML 2.0 builder is asked for a WS-Trust token.
+  private saml2TokenOptions(audience, authnContextClassRef, delegates,
+                            application, jwtIssuer) {
+    const { authnContext, log } = this.deps;
+    log.debug("Entering WsTrust.saml2TokenOptions().");
     // #186: an ActAs token NAMES the parties that acted — the SAML V2.0
     // Condition for Delegation Restriction, least to most recent.
     // #483: the AppliesTo's application, so its own claim settings (the
     // groups claim's, its custom attributes) govern the assertion as a
     // service provider's govern a SAML SSO one.
     const samlApp = application || this.appliesToApplication(audience);
+    log.debug("Leaving WsTrust.saml2TokenOptions().");
     // #523: the Issuer is the realm's one name, its OAuth issuer — the `iss`
     // a JWT from this same request carries, and the entityID SAML SSO and
     // WS-Federation publish (`common/issuer_names.ts`). Not the AppliesTo's:
     // the Issuer names who issued, and the delegates who asked.
-    const assertion = buildSamlAssertion(subject, audience, lifetimeMin,
-      { authnContextClassRef: authnContextClassRef ||
-                              authnContext.AC_UNSPECIFIED,
-        delegates: delegates || [],
-        application: samlApp,
-        issuer: String(jwtIssuer || this.oauthIssuer('')) });
+    return { authnContextClassRef: authnContextClassRef ||
+                                   authnContext.AC_UNSPECIFIED,
+             delegates: delegates || [],
+             application: samlApp,
+             issuer: String(jwtIssuer || this.oauthIssuer('')) };
+  }
+
+  // A SAML 2.0 assertion's token element and its reference.
+  private saml2TokenFrom(assertion) {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.saml2TokenFrom().");
     const idm = assertion.match(/\bID="([^"]+)"/);
     const id = idm ? idm[1] : '';
     const ref = this.requestedReference('attached', this.tokenReference(
       WsModel.term('wsse.valueType', 'samlId'), '', id));
-    log.debug("Leaving WsTrust.buildToken(). Issued a SAML 2.0 assertion " +
-              "with ID " + id +
-              ".");
+    log.debug("Leaving WsTrust.saml2TokenFrom(). ID " + id + ".");
     // `id` is carried out because /admin/delegation quotes the identifier of
     // what a delegated request PRODUCED: the AssertionID for this branch and,
     // since 2026-09-12, the `jti` for the JWT branch above, which had no
@@ -1137,8 +1306,21 @@ class WsTrust {
   private buildSaml11Token(subject, audience, lifetimeMin,
                            authnContextClassRef, application, delegates?,
                            issuer?) {
-    const { buildSaml11Assertion, authnContext, log, xmlEscape } = this.deps;
+    const { buildSaml11Assertion, log } = this.deps;
     log.debug("Entering WsTrust.buildSaml11Token().");
+    const assertion = buildSaml11Assertion(this.saml11TokenOptions(subject,
+      audience, lifetimeMin, authnContextClassRef, application, delegates,
+      issuer));
+    log.debug("Leaving WsTrust.buildSaml11Token().");
+    return this.saml11TokenFrom(assertion);
+  }
+
+  // What the SAML 1.1 builder is asked for a WS-Trust token.
+  private saml11TokenOptions(subject, audience, lifetimeMin,
+                             authnContextClassRef, application, delegates?,
+                             issuer?) {
+    const { authnContext, log } = this.deps;
+    log.debug("Entering WsTrust.saml11TokenOptions().");
     const samlApp = application || this.appliesToApplication(audience);
     // #1046: a TLS client certificate is SAML 1.1 section 7.1's
     // `urn:ietf:rfc:2246`, "SSL/TLS Certificate Based Client
@@ -1151,7 +1333,8 @@ class WsTrust {
         ? authnContext.AM_TLS_CLIENT
         : (authnContextClassRef === authnContext.AC_X509
           ? authnContext.AM_X509 : authnContext.AM_UNSPECIFIED));
-    const assertion = buildSaml11Assertion({
+    log.debug("Leaving WsTrust.saml11TokenOptions().");
+    return {
       subject: subject, audience: audience, lifetimeMin: lifetimeMin,
       authnMethod: method, application: samlApp,
       attributes: (delegates || []).length
@@ -1162,12 +1345,18 @@ class WsTrust {
         : [],
       // #523: the same Issuer a SAML 2.0 WS-Trust assertion carries, the
       // realm's one name.
-      issuer: String(issuer || this.oauthIssuer('')) });
+      issuer: String(issuer || this.oauthIssuer('')) };
+  }
+
+  // A SAML 1.1 assertion's token element and its reference.
+  private saml11TokenFrom(assertion) {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.saml11TokenFrom().");
     const idm = assertion.match(/\bAssertionID="([^"]+)"/);
     const id = idm ? idm[1] : '';
     const ref = this.requestedReference('attached', this.tokenReference(
       SAML11_ASSERTION_ID_REF, '', id));
-    log.debug("Leaving WsTrust.buildSaml11Token(). AssertionID " + id + ".");
+    log.debug("Leaving WsTrust.saml11TokenFrom(). AssertionID " + id + ".");
     return { xml: assertion, ref: ref, tokenType: SAML11_TOKEN_TYPE, id: id };
   }
 
@@ -1285,11 +1474,18 @@ class WsTrust {
     const { log, xmlEscape } = this.deps;
     log.debug("Entering WsTrust.soapFault(). version=" + version + ", " +
         "reason=" + reason);
+    // WS-Security's FailedCheck (#1668) is `wsse:`, not section 11's: a
+    // decryption, or a map an encrypted request does not match.
+    // `wst:FailedCheck` is no code, and asking the model for it threw, so
+    // every such refusal became STS-WSTRUST-0015 (#1908's review).
+    const security = trustFault === 'FailedCheck';
+    const prefix = security ? 'wsse' : 'wst';
     const wstDecl = trustFault
-      ? ' xmlns:wst="' + xmlEscape(trustNs || WST_NS) + '"' : '';
+      ? ' xmlns:' + prefix + '="' + xmlEscape(security ? WSSE_NS
+          : (trustNs || WST_NS)) + '"' : '';
     // Section 11's code, a term of the model's `wst.fault`.
-    const code = trustFault ? 'wst:' + WsModel.term('wst.fault', trustFault)
-                            : '';
+    const code = trustFault ? prefix + ':' + WsModel.term(security
+      ? 'wsse.fault' : 'wst.fault', trustFault) : '';
     const body = version === '1.1'
       ? '<soap:Fault>' + WsModel.children('soap11.Fault', {
         faultcode: '<faultcode' + wstDecl + '>' +
@@ -1495,7 +1691,7 @@ class WsTrust {
    * section 11 code does not depend on the seat it was presented in
    */
   checkedAssertion(assertion, what) {
-    const { stsCrypto, config, log, STS, firstByLocal } = this.deps;
+    const { config, log, firstByLocal } = this.deps;
     log.debug("Entering WsTrust.checkedAssertion(). what=" + what);
     const nameId = firstByLocal(assertion, 'NameID') ||
                    firstByLocal(assertion, 'NameIdentifier');
@@ -1573,6 +1769,10 @@ class WsTrust {
     // the one credential that covers the request itself — and a message
     // credential beside it must name the same entry (requesterSigned()).
     const signed = this.messageSignature(doc, connection);
+    // The one place besides handleRst() where a signature's refusal is
+    // final (#2594): handleRst() answers a refused reading before it gets
+    // here, so this notes only one found once the request was opened.
+    this.noteSignatureRefusal(signed);
     const message = this.messageCredential(doc, jwtIssuer, base,
                                            connection);
     if (signed) {
@@ -1856,12 +2056,18 @@ class WsTrust {
   // else is checked, and the act's note says so.
   // ---------------------------------------------------------------------------
   private messageSignature(doc, connection?, prepare?: boolean): any {
-    const { stsCrypto, config, credentials, mode, errorCodes, log,
+    const { stsCrypto, credentials, mode, errorCodes, log,
             loadTlsClientCertificates } = this.deps;
     log.debug("Entering WsTrust.messageSignature().");
     if (!doc) {
       log.debug("Leaving WsTrust.messageSignature(). No document.");
       return null;
+    }
+    // Already accepted on this connection, on the message as it arrived
+    // (#1668). The prepare reading is the first and must still run.
+    if (connection && connection.acceptedSignature && prepare !== true) {
+      log.debug("Leaving WsTrust.messageSignature(). Already accepted.");
+      return connection.acceptedSignature;
     }
     const xml = new XMLSerializer().serializeToString(doc);
     const reading = stsCrypto.readWsSecuritySignature(xml);
@@ -1869,17 +2075,23 @@ class WsTrust {
       log.debug("Leaving WsTrust.messageSignature(). Not signed.");
       return null;
     }
+    // A REFUSAL IS ANSWERED HERE AND LOGGED BY WHOEVER ACTS ON IT (#2594):
+    // this reading is one of several a request takes — prepared and then
+    // answered, over the ciphertext and over the opened copy — and a
+    // reading a later one supersedes is no refusal at all. The line rides
+    // on the answer, and noteSignatureRefusal() writes it once, where the
+    // request is refused.
     const refused = function (code: string, reason: string,
                               fault?: string): any {
       log.debug("Entering refused(). " + code);
-      log.info(errorCodes.tag(code) + 'wstrust: the WS-Security signature ' +
-               'on this request was refused as the requester\'s credential: ' +
-               reason);
       log.debug("Leaving refused().");
       return { ok: false, errorCode: code,
                trustFault: fault || 'FailedAuthentication',
                reason: 'The WS-Security signature on this request was ' +
-                       'refused: ' + reason + '.' };
+                       'refused: ' + reason + '.',
+               logLine: errorCodes.tag(code) + 'wstrust: the WS-Security ' +
+                        'signature on this request was refused as the ' +
+                        'requester\'s credential: ' + reason };
     };
     if (!reading.ok) {
       log.debug("Leaving WsTrust.messageSignature(). The reading.");
@@ -1930,7 +2142,8 @@ class WsTrust {
     // there by its own code. Development believes a name, so the door holds it.
     const trust = require('../common/certificate_trust');
     if (trust.applies('wss-x509-token')) {
-      const issuedHere = gates.signingIdentityOf(certificate);
+      const issuedHere = gates.signingIdentityOf(certificate,
+                                                 { anyHolderForm: true });
       const stored = !!(issuedHere && issuedHere.ok);
       if (!(issuedHere && issuedHere.issuedHere) &&
           (stored || !mode.verifiesCredentials())) {
@@ -1944,7 +2157,13 @@ class WsTrust {
         }
       }
     }
-    const identity = gates.signingIdentityOf(certificate);
+    // ANY HOLDER FORM (#1827, rcbj 2026-11-16: "any user with valid
+    // credentials should be able to authenticate through WS-Trust"): a
+    // valid signer's leaf naming an existing entry authenticates it whether
+    // it spells the holder `urn:sts:person:` or `urn:sts:sa:`. The other
+    // doors keep the gate's form check (STS-TLS-0063).
+    const identity = gates.signingIdentityOf(certificate,
+                                             { anyHolderForm: true });
     const verifies = mode.verifiesCredentials();
     if (!verifies) {
       let name = identity.ok ? String(identity.username) : '';
@@ -1953,12 +2172,11 @@ class WsTrust {
         try {
           const x509 = stsCrypto.parseCertificate(identity.leaf ||
             Buffer.from(certificate, 'base64'));
-          const sans = String(x509.subjectAltName || '').split(/,\s*/);
-          const urn = sans.filter(function (one: string): boolean {
-            return /^URI:urn:sts:(person|application):./.test(one);
-          })[0] || '';
-          isClient = urn.indexOf('URI:urn:sts:application:') === 0;
-          name = urn ? urn.replace(/^URI:urn:sts:(person|application):/, '')
+          // A person in either spelling (#1827) or an application.
+          const urn = SubjectUrn.namesIn(String(x509.subjectAltName || ''),
+                                         ['person', 'sa', 'application'])[0];
+          isClient = !!urn && urn.kind === 'application';
+          name = urn ? urn.name
             : ((/(?:^|\n)CN=([^\n]*)/.exec(String(x509.subject || '')) ||
                 [])[1] || '');
         } catch (e) {
@@ -2067,9 +2285,10 @@ class WsTrust {
   // (`0046`) and a Timestamp that is fresh (`0047`, `0048`). Answers
   // `{ refusal }` or `{ skewMs, expires }`.
   // ---------------------------------------------------------------------------
-  private signedPartsProblem(doc, reading, refused): any {
-    const { config, log } = this.deps;
-    log.debug("Entering WsTrust.signedPartsProblem().");
+  // The RST_PARTS a document carries outside its SOAP Body, by name.
+  private partsOutsideSignedBody(doc): string[] {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.partsOutsideSignedBody().");
     const body = this.signedBodyOf(doc);
     const outside = RST_PARTS.filter((name: string): boolean => {
       const all = doc.getElementsByTagNameNS('*', name);
@@ -2080,6 +2299,108 @@ class WsTrust {
       }
       return false;
     });
+    log.debug("Leaving WsTrust.partsOutsideSignedBody(). " + outside.length);
+    return outside;
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE SIGNATURE, READ IN WS-SECURITY'S ORDER (#1668, on #1908's review).
+  // WS-SecurityPolicy's default protection order is SignBeforeEncrypting,
+  // which WCF and Apache WSS4J both send: the signature's digests are of
+  // the plaintext, so read over the ciphertext it does not verify. The
+  // reading the header's order names is taken first
+  // (WsEncryption.decryptsBeforeVerifying()), and the other only when the
+  // first is not a signature that verifies and there is ciphertext to open.
+  // `prepare` is prepareMessageSignature()'s reading, which has to find the
+  // same signature the request is answered on.
+  // ---------------------------------------------------------------------------
+  //
+  // WHICH REFUSAL IS ANSWERED (#2594). When neither reading verifies, the
+  // first is answered — unless the first failed only at its digests
+  // (`0045`) and a later one got past them (PAST_THE_DIGESTS: `0046` to
+  // `0052`, the steps after the signature verified): the later reading
+  // verified the signature over the opened copy, so the ciphertext is what
+  // was not signed, and the later reading's own refusal (a revoked
+  // certificate, a replay, a Timestamp) is the true one. Only the reason
+  // changes; every reading still has to verify, in the same order, for one
+  // to be accepted. Nothing here is logged: the answer carries its line
+  // (noteSignatureRefusal()).
+  // ---------------------------------------------------------------------------
+  private signedReading(doc, connection, prepare: boolean): any {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.signedReading().");
+    if (!doc || !WsEncryption.hasCiphertext(doc)) {
+      log.debug("Leaving WsTrust.signedReading(). In the clear.");
+      return this.messageSignature(doc, connection, prepare);
+    }
+    const tried = WsEncryption.openedCopyOrWhy(doc);
+    const opened = tried.copy;
+    const order = WsEncryption.decryptsBeforeVerifying(doc) && opened
+      ? [opened, doc] : (opened ? [doc, opened] : [doc]);
+    let first: any = undefined;
+    for (let i = 0; i < order.length; i++) {
+      const reading = this.messageSignature(order[i], connection, prepare);
+      if (reading && reading.ok) {
+        // Which document the signature verified over (#2007's review):
+        // what it covers is resolved against that one (markSigned()).
+        reading.overOpened = order[i] === opened;
+        log.debug("Leaving WsTrust.signedReading(). Reading " + i + ".");
+        return reading;
+      }
+      if (first === undefined || (first === null && reading)) {
+        first = reading;
+      } else if (first && first.ok === false &&
+                 first.errorCode === 'STS-WSTRUST-0045' &&
+                 reading && reading.ok === false &&
+                 PAST_THE_DIGESTS.indexOf(String(reading.errorCode)) >= 0) {
+        first = reading;
+      }
+    }
+    // A SIGNATURE THAT COULD NOT BE CHECKED BECAUSE ITS CIPHERTEXT WOULD NOT
+    // OPEN is refused for that (#2046, rcbj 2026-11-24). Read over the
+    // ciphertext alone, a signature made before the encryption — an
+    // encrypted Body, signed first, as WSS4J and WCF send it — fails its
+    // digests, and was refused as a part altered after it was signed
+    // (STS-WSTRUST-0045) when nothing had been altered: the realm had
+    // refused to open the ciphertext. The opening's own fault is the
+    // reason, the one an encrypted header that does not open is given.
+    if (first && first.ok === false && tried.refused) {
+      log.debug("Leaving WsTrust.signedReading(). The ciphertext.");
+      return { ok: false, errorCode: tried.refused.code,
+               trustFault: tried.refused.trustFault,
+               reason: tried.refused.reason,
+               logLine: errorCodes.tag(String(tried.refused.code || '')) +
+                        'wstrust: the request\'s signature could not be ' +
+                        'checked: its ciphertext would not open — ' +
+                        tried.refused.reason + '.' };
+    }
+    log.debug("Leaving WsTrust.signedReading(). Neither verified.");
+    return first === undefined ? null : first;
+  }
+
+  // ---------------------------------------------------------------------------
+  // A SIGNATURE'S REFUSAL, LOGGED ONCE, WHERE IT IS FINAL (#2594). Until
+  // then every reading logged its own refusal: an accepted request signed
+  // before its Body was encrypted logged `0045` ("altered after it was
+  // signed") for its reading over the ciphertext, twice, and one refused
+  // request logged the same line once per reading — the prepare step's two
+  // and the answer's two. The answer is the request's own object, so the
+  // `logged` mark is no state shared between requests.
+  // ---------------------------------------------------------------------------
+  private noteSignatureRefusal(result): void {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.noteSignatureRefusal().");
+    if (result && result.ok === false && result.logLine && !result.logged) {
+      log.info(String(result.logLine));
+      result.logged = true;
+    }
+    log.debug("Leaving WsTrust.noteSignatureRefusal().");
+  }
+
+  private signedPartsProblem(doc, reading, refused): any {
+    const { config, log } = this.deps;
+    log.debug("Entering WsTrust.signedPartsProblem().");
+    const outside = this.partsOutsideSignedBody(doc);
     if (outside.length) {
       log.debug("Leaving WsTrust.signedPartsProblem(). Outside the Body.");
       return { refusal: refused('STS-WSTRUST-0046', 'the request carries ' +
@@ -2297,7 +2618,7 @@ class WsTrust {
       log.debug("Leaving WsTrust.prepareMessageSignature(). Nothing to do.");
       return;
     }
-    const first = this.messageSignature(doc, null, true);
+    const first = this.signedReading(doc, null, true);
     if (!first || !first.ok || !first.prepared) {
       log.debug("Leaving WsTrust.prepareMessageSignature(). Not to be " +
                 "prepared.");
@@ -2418,7 +2739,9 @@ class WsTrust {
     let gates: any = null;
     try {
       gates = loadTlsClientCertificates();
-      gate = gates.checkSocket(socket, { stored: true });
+      // Any holder form, as for a signer (#1827, above).
+      gate = gates.checkSocket(socket, { stored: true,
+                                         anyHolderForm: true });
     } catch (e) {
       log.debug("Caught in WsTrust.connectionCertificate(): " +
                 ((e && e.message) || e));
@@ -3077,14 +3400,15 @@ class WsTrust {
   // Answers the token as buildToken() answers one, or `{ fault }`.
   // ---------------------------------------------------------------------------
   private async issueKerberos(c): Promise<any> {
-    const { log, textByLocal, xmlEscape } = this.deps;
+    const { log, textByLocal } = this.deps;
     log.debug("Entering WsTrust.issueKerberos(). " + c.tokenType);
     const fault = (code: string, trustFault: string, why: string): any => {
       log.debug("Entering fault().");
       log.info('wstrust: refused a Kerberos token — ' + why);
       log.debug("Leaving fault().");
-      // error-code: none — the code is the caller's, fault('STS-WSTRUST-…')
-      return { fault: { status: 500, version: c.version, errorCode: code,
+      return { fault: { status: HttpStatus.INTERNAL_SERVER_ERROR, version: c
+        .version, errorCode: code,
+        // error-code: none — the caller's code rides out on the fault
                         body: this.soapFault(c.version, why, trustFault,
                                              c.trustNs) } };
     };
@@ -3661,11 +3985,17 @@ class WsTrust {
   // TLS client certificate — the fourth credential; absent, as from an
   // in-process caller of handleRst(), there is none.
   private authenticate(doc, jwtIssuer?, base?, audience?, connection?) {
-    const { stats, delegation, mode, log } = this.deps;
+    const { stats, mode, log } = this.deps;
     log.debug("Entering WsTrust.authenticate().");
     const credential = this.requesterCredential(doc, jwtIssuer, base,
                                                 connection);
     if (credential && !credential.ok) {
+      // THE REFUSED ATTEMPT ON THE PERSON'S PAGE (rcbj, 2026-11-16): the
+      // name the credential gave — a UsernameToken's Username, or the
+      // subject a refusal names — with the refusal's code; nothing is
+      // counted and nobody is created. A credential that named nobody is
+      // nobody's attempt.
+      this.recordRefusedRequester(doc, credential, audience);
       log.debug("Leaving WsTrust.authenticate(). The credential was refused.");
       return { ok: false, reason: credential.reason,
                errorCode: credential.errorCode,
@@ -3905,6 +4235,33 @@ class WsTrust {
     return out;
   }
 
+  // A REFUSED REQUESTER'S ATTEMPT (rcbj, 2026-11-16), for authenticate().
+  // Never throws: the fault is the answer whatever this does.
+  private recordRefusedRequester(doc, credential, audience?): void {
+    const { stats, log, firstByLocal, textByLocal } = this.deps;
+    log.debug("Entering WsTrust.recordRefusedRequester().");
+    try {
+      const ut = firstByLocal(doc, 'UsernameToken');
+      const presented = String(credential.presented || credential.subject ||
+                               (ut ? textByLocal(ut, 'Username') : '') || '');
+      if (presented) {
+        stats.recordRefusedAuthentication({ presented: presented,
+          protocol: 'WS-Trust',
+          method: credential.method ||
+                  (ut ? 'WS-Security UsernameToken' : 'WS-Security token'),
+          errorCode: credential.errorCode || '',
+          codedElsewhere: true,
+          application: String(audience || ''),
+          note: String(credential.trustFault || 'refused') });
+      }
+    } catch (e) {
+      log.debug("Caught in WsTrust.recordRefusedRequester(): " +
+                ((e && e.message) || e));
+      // The refusal stands whether or not its row could be written.
+    }
+    log.debug("Leaving WsTrust.recordRefusedRequester().");
+  }
+
   // THE DELEGATED SUBJECT ON /admin/users (#183), once the delegation policy
   // has allowed the act — or, in development, said only that it WOULD have
   // refused it. With what it is said plainly: the subject named in an
@@ -3940,16 +4297,16 @@ class WsTrust {
    *
    * @param rawBody - the request body
    * @param contentType - the request's content type
-   * @param options - `encrypt`, to encrypt an issued assertion; and
-   * `connection` (#1046), the request's `{ socket, revocation }`, whose
-   * verified TLS client certificate is the requester's fourth credential
+   * @param options - `connection` (#1046), the request's
+   * `{ socket, revocation }`, whose verified TLS client certificate is
+   * the requester's fourth credential, and `base`, this request's base
    * @returns the HTTP status, the SOAP version, the envelope body and, where
    * issued, the sign-in to record
    */
   handleRst(rawBody, contentType, options): any {
     const {
-      config, validation, encryptAssertion, applications, gate, delegation,
-      mode, errorCodes, log, xmlEscape, iso, firstByLocal, textByLocal,
+      config, validation, gate, delegation,
+      mode, errorCodes, log, xmlEscape, firstByLocal, textByLocal,
       subjectForName, hasSubjectResolver, delegationPolicy
     } = this.deps;
     log.debug("Entering WsTrust.handleRst().");
@@ -3976,7 +4333,7 @@ class WsTrust {
       // `wst:InvalidRequest`, "The request was invalid or malformed" (#183),
       // qualified with 1.3's namespace: there is no document to read the
       // request's own off.
-      return { status: 400, errorCode: 'STS-WSTRUST-0001',
+      return { status: HttpStatus.BAD_REQUEST, errorCode: 'STS-WSTRUST-0001',
                version: this.detectSoapVersion(null, contentType),
                body: this.soapFault(this.detectSoapVersion(null, contentType),
                                read.detail, 'InvalidRequest', WST_NS) };
@@ -3996,6 +4353,114 @@ class WsTrust {
           { connection: Object.assign({}, arrivedOn,
                                       { kerberos: kerberos }) }));
       });
+    }
+    // A REALM KEY IN THE HSM OPENS THE CIPHERTEXT OFF THE EVENT LOOP
+    // (#1955 P8 follow-up), and FIRST, for the Kerberos tokens' reason: the
+    // decryption alone is run over an opened copy, in passes, with each
+    // RSA-OAEP or ECDH answer fetched from the token asynchronously, and
+    // this request then runs once with the answers in hand, so the
+    // decryptions below are answered rather than made. Nothing has happened
+    // yet, so nothing is repeated. A software realm never comes here.
+    if (!options.hsmAnswers && WsEncryption.hasCiphertext(doc) &&
+        helpers.keysInHsm()) {
+      log.debug("Leaving WsTrust.handleRst(). Its ciphertext is opened " +
+                "off the event loop first.");
+      return stsCrypto.hsmAnswersFor(function () {
+        return WsEncryption.openedCopy(doc);
+      }).then((answers) => {
+        return this.handleRst(rawBody, contentType,
+                              Object.assign({}, options,
+                                            { hsmAnswers: answers }));
+      });
+    }
+    if (options.hsmAnswers && !options.hsmAnswersHeld) {
+      const held = Object.assign({}, options, { hsmAnswersHeld: true });
+      log.debug("Leaving WsTrust.handleRst(). With the HSM's answers.");
+      return stsCrypto.withHsmAnswers(options.hsmAnswers, () => {
+        return this.handleRst(rawBody, contentType, held);
+      });
+    }
+    // THE SIGNATURE, AND THEN THE REQUEST'S ENCRYPTED ELEMENTS (#1668). A
+    // Kerberos token stays in the header and is accepted above, before
+    // either. The signature is read in the order WS-Security processes the
+    // header (signedReading()): over the message as it arrived when it was
+    // made after the encryption, over an opened copy when it was made
+    // before it or is itself encrypted. A success is kept on the
+    // connection, so it is not read again off a document whose digests are
+    // the other reading's.
+    if (!options.connection) {
+      options.connection = {};
+    }
+    const signed = this.signedReading(doc, options.connection, false);
+    const earlyVersion = this.detectSoapVersion(doc, contentType);
+    const earlyRst = firstByLocal(doc, 'RequestSecurityToken');
+    const earlyNs = (earlyRst && earlyRst.namespaceURI) || WST_NS;
+    if (signed && signed.ok === false) {
+      this.noteSignatureRefusal(signed);
+      log.debug("Leaving WsTrust.handleRst(). The signature was refused.");
+      return { status: HttpStatus.INTERNAL_SERVER_ERROR, version: earlyVersion,
+               errorCode: signed.errorCode,
+               // error-code: none — messageSignature() decided it
+               body: this.soapFault(earlyVersion,
+                 signed.reason || 'Authentication failed.',
+                 signed.trustFault || 'FailedAuthentication', earlyNs) };
+    }
+    if (signed && signed.ok === true && !signed.prepared) {
+      options.connection.acceptedSignature = signed;
+      // The recipient expression may select only what this signature
+      // covers (WsEncryption.coveredBySignature()).
+      WsEncryption.markSigned(doc, !!signed.overOpened);
+    }
+    // WHAT WAS OPENED IS HELD TO THE SIGNED BODY TOO (#521's step 5, on
+    // #1908's review), before any encryption setting is read. A signature
+    // over ciphertext covers only where the ciphertext stood: anybody can
+    // encrypt to this realm's certificate, so an unsigned header that opens
+    // to a RequestSecurityToken or an AppliesTo would be read first in
+    // document order, beside a genuinely signed Body — and would choose
+    // whose settings apply. Product checks the parts once more on the
+    // opened document; development believes the signature and never
+    // checked them.
+    const outsideBody = (): any => {
+      if (!options.connection.acceptedSignature ||
+          !mode.verifiesCredentials()) {
+        return null;
+      }
+      const outside = this.partsOutsideSignedBody(doc);
+      if (!outside.length) {
+        return null;
+      }
+      log.info(errorCodes.tag('STS-WSTRUST-0046') + 'wstrust: the request ' +
+               'opened to ' + outside.join(', ') + ' outside the signed ' +
+               'SOAP Body.');
+      return { ok: false, code: 'STS-WSTRUST-0046',
+               trustFault: 'FailedAuthentication',
+               reason: 'The WS-Security signature on this request was ' +
+                 'refused: the request carries ' + outside.join(', ') +
+                 ' outside the signed SOAP Body once it is decrypted.' };
+    };
+    const opened = WsEncryption.openRequest(doc, outsideBody);
+    if (!opened.ok && opened.code === 'STS-WSTRUST-0046') {
+      log.debug("Leaving WsTrust.handleRst(). Opened outside the Body.");
+      return { status: HttpStatus.INTERNAL_SERVER_ERROR, version: earlyVersion,
+               errorCode: 'STS-WSTRUST-0046',
+               body: this.soapFault(earlyVersion, opened.reason,
+                                    opened.trustFault, earlyNs) };
+    }
+    if (!opened.ok) {
+      const openedRst = firstByLocal(doc, 'RequestSecurityToken');
+      const openedNs = (openedRst && openedRst.namespaceURI) || earlyNs;
+      log.debug("Leaving WsTrust.handleRst(). The request would not open.");
+      return this.encryptionFault(earlyVersion, opened, openedNs);
+    }
+    // WHAT THE APPLICATION REQUIRES SIGNED (#1917), held to the signature
+    // accepted above, on the opened request — its AppliesTo names the
+    // application only now, and a signature made before the encryption
+    // references the elements as they are once opened.
+    const signedFor = WsIntegrity.holdRequest(doc,
+      !!options.connection.acceptedSignature);
+    if (!signedFor.ok) {
+      log.debug("Leaving WsTrust.handleRst(). Not signed as required.");
+      return this.encryptionFault(earlyVersion, signedFor, earlyNs);
     }
     const version = this.detectSoapVersion(doc, contentType);
     const requestType = textByLocal(doc, 'RequestType');
@@ -4020,6 +4485,16 @@ class WsTrust {
     const audience = appliesToEl ?
                      (textByLocal(appliesToEl, 'Address') ||
                       (appliesToEl.textContent || '').trim()) : '';
+    // wst:EncryptionAlgorithm and wst:EncryptWith name a cipher only when
+    // response encryption is on, and only the cipher this application
+    // configures (#1668). Before a token is built, so Validate and Cancel
+    // are held to it too.
+    const algorithm = WsEncryption.beyondPolicy(doc,
+      this.appliesToApplication(audience));
+    if (!algorithm.ok) {
+      log.debug("Leaving WsTrust.handleRst(). The encryption algorithm.");
+      return this.encryptionFault(version, algorithm, trustNs);
+    }
     // THE LIFETIME (2026-09-12). The default was the literal 60 and is
     // `wstrust.tokenLifetimeMin`. A requested wst:Lifetime REPLACED it with no
     // bound at all, so a caller could ask for a token valid for a year and get
@@ -4066,7 +4541,7 @@ class WsTrust {
       log.info('wstrust: refused an RST in product mode — ' +
                unregistered.why);
       log.debug("Leaving WsTrust.handleRst(). No registered application.");
-      return { status: 500, version: version,
+      return { status: HttpStatus.INTERNAL_SERVER_ERROR, version: version,
                errorCode: unregistered.errorCode,
                // error-code: none — decided in unregisteredApplication(), carried on errorCode above
                body: this.soapFault(version, unregistered.why,
@@ -4102,8 +4577,9 @@ class WsTrust {
     if (!auth.ok) {
       log.debug("Leaving WsTrust.handleRst(). Authentication failed, " +
                 "answering with a SOAP Fault.");
-      // error-code: none — the code was decided where authenticate() refused, and rides out on auth.errorCode
-      return { status: 500, version: version, errorCode: auth.errorCode,
+      return { status: HttpStatus.INTERNAL_SERVER_ERROR, version: version,
+        errorCode: auth.errorCode,
+        // error-code: none — authenticate() already recorded the code
                body: this.soapFault(version,
                                auth.reason || 'Authentication failed.',
                                auth.trustFault || 'FailedAuthentication',
@@ -4119,7 +4595,8 @@ class WsTrust {
           ? 'RenewTarget' : 'CancelTarget')).length) {
       log.debug("Leaving WsTrust.handleRst(). A Kerberos token is not " +
                 "renewed or cancelled here.");
-      return { status: 500, version: version, errorCode: 'STS-WSTRUST-0067',
+      return { status: HttpStatus.INTERNAL_SERVER_ERROR, version: version,
+        errorCode: 'STS-WSTRUST-0067',
                body: this.soapFault(version, 'A Kerberos token is not ' +
                                     (op === 'renew' ? 'renewed' : 'cancelled') +
                                     ' by WS-Trust: its ticket is renewed at ' +
@@ -4158,17 +4635,22 @@ class WsTrust {
           code: '<wst:Code>' + code + '</wst:Code>',
           reason: '<wst:Reason>' + xmlEscape(reason) + '</wst:Reason>' }) +
           '</wst:Status>' });
-      log.debug("Leaving WsTrust.handleRst(). Validate answered with " +
-                "wst:Status.");
-      return { status: 200, version: version, errorCode: invalidCode,
-               body: this.envelope(version,
-                 WsTrust.answerAction('validate', trustNs), rstr) };
+      log.debug("Leaving WsTrust.handleRst(). Validate answers with " +
+                "wst:Status, once sealed.");
+      return WsTrust.whenSealed(this.sealedBody(this.envelope(version,
+        WsTrust.answerAction('validate', trustNs), rstr), doc, audience,
+        version, trustNs), (held: any): any => {
+        return held.fault ? held.fault
+          : { status: HttpStatus.OK, version: version, errorCode: invalidCode,
+              body: held.xml };
+      });
     }
 
     if (op === 'cancel' && trustNs === WST_2004_04_NS) {
       log.debug("Leaving WsTrust.handleRst(). Cancel is not in WS-Trust " +
                 "2004/04.");
-      return { status: 500, version: version, errorCode: 'STS-WSTRUST-0021',
+      return { status: HttpStatus.INTERNAL_SERVER_ERROR, version: version,
+        errorCode: 'STS-WSTRUST-0021',
                body: this.soapFault(version, 'WS-Trust 2004/04 defines no ' +
                                     'Cancel binding (no CancelTarget and no ' +
                                     'RequestedTokenCancelled); it was ' +
@@ -4179,11 +4661,14 @@ class WsTrust {
     if (op === 'cancel') {
       const rstr = this.response(trustNs, {
         requestedTokenCancelled: '<wst:RequestedTokenCancelled/>' });
-      log.debug("Leaving WsTrust.handleRst(). Cancel answered with " +
-                "wst:RequestedTokenCancelled.");
-      return { status: 200, version: version,
-               body: this.envelope(version,
-                 WsTrust.answerAction('cancel', trustNs), rstr) };
+      log.debug("Leaving WsTrust.handleRst(). Cancel answers with " +
+                "wst:RequestedTokenCancelled, once sealed.");
+      return WsTrust.whenSealed(this.sealedBody(this.envelope(version,
+        WsTrust.answerAction('cancel', trustNs), rstr), doc, audience,
+        version, trustNs), (held: any): any => {
+        return held.fault ? held.fault
+          : { status: HttpStatus.OK, version: version, body: held.xml };
+      });
     }
 
     // -------------------------------------------------------------------------
@@ -4220,7 +4705,8 @@ class WsTrust {
       log.info('wstrust: refused a request carrying both OnBehalfOf and ' +
                'ActAs.');
       log.debug("Leaving the RST handler. Both delegation elements.");
-      return { status: 500, version: version, errorCode: 'STS-WSTRUST-0025',
+      return { status: HttpStatus.INTERNAL_SERVER_ERROR, version: version,
+        errorCode: 'STS-WSTRUST-0025',
                body: this.soapFault(version, why, 'InvalidRequest',
                                     trustNs) };
     }
@@ -4292,8 +4778,9 @@ class WsTrust {
                  '" to "' + audience + '": ' + why);
         log.debug("Leaving the RST handler. The issuance policy refused " +
                   "it.");
-        // error-code: none — `code` rides out on the answer
-        return { status: 500, version: version, errorCode: code,
+        return { status: HttpStatus.INTERNAL_SERVER_ERROR, version: version,
+          errorCode: code,
+          // error-code: none — `code` rides out on the answer
                  body: this.soapFault(version, why, 'RequestFailed',
                                       trustNs) };
       }
@@ -4362,7 +4849,12 @@ class WsTrust {
       kind: gate.ISSUANCE.WSTRUST_TOKEN,
       subject: { kind: 'user', name: String(subject || ''),
                  authenticated: subject !== 'anonymous' },
-      claims: null
+      claims: null,
+      // THE REQUESTER OF A VERIFIED OnBehalfOf OR ActAs (#1396):
+      // conditional access's delegation signal. None on a token a party
+      // asked about itself.
+      actor: auth.delegation
+        ? String(auth.delegation.requester || '') || undefined : undefined
     }, doorRisk));
     if (typeof options.onIssuanceAnswer === 'function') {
       options.onIssuanceAnswer(roleAnswer);
@@ -4374,10 +4866,25 @@ class WsTrust {
       // A realm being removed (#262) is its own code. Both are
       // `wst:RequestFailed` (#183): the request was understood and the
       // requester authenticated, and the policy said no.
-      return { status: 403, version: version,
+      return { status: HttpStatus.FORBIDDEN, version: version,
                errorCode: roleAnswer.retiring ? 'STS-CORE-0121'
                                               : 'STS-WSTRUST-0011',
                body: this.soapFault(version, roleAnswer.why, 'RequestFailed',
+                                    trustNs) };
+    }
+    // A REQUIRED DYNAMIC ROLE (#1072, rcbj's decision 5): an RST has no
+    // sign-in screen to choose one on, so the token is refused rather than
+    // issued without it. `wst:RequestFailed`, as the policy's own refusal.
+    const roleRefusal = subject && subject !== 'anonymous'
+      ? require('../authn/role_selection').noBrowserRefusal({
+        username: String(subject), application: String(audience || ''),
+        protocol: 'WS-Trust' })
+      : null;
+    if (roleRefusal) {
+      log.debug("Leaving the RST handler. A required dynamic role.");
+      return { status: HttpStatus.FORBIDDEN, version: version, errorCode:
+        'STS-XACML-0332',
+               body: this.soapFault(version, roleRefusal.why, 'RequestFailed',
                                     trustNs) };
     }
 
@@ -4398,7 +4905,8 @@ class WsTrust {
                'directory holds no entry for them, so there is no subject to ' +
                'issue it about.');
       log.debug("Leaving the RST handler. No subject for the JWT.");
-      return { status: 400, version: version, errorCode: 'STS-WSTRUST-0017',
+      return { status: HttpStatus.BAD_REQUEST, version: version, errorCode:
+        'STS-WSTRUST-0017',
                body: this.soapFault(version, 'There is no directory entry ' +
                                              'for "' +
                                String(subject) + '", so no JWT can be issued ' +
@@ -4438,6 +4946,18 @@ class WsTrust {
                             : this.finishIssue(issuing, minted);
       });
     }
+    // A REALM WHOSE KEYS ARE IN THE HSM (#1955 P8 follow-up) has its token
+    // signed off the event loop, so this answer is a Promise, as a Kerberos
+    // token's is; a software realm's is built here, as it always was.
+    if (helpers.keysInHsm()) {
+      log.debug("Leaving WsTrust.handleRst(). Signed off the event loop.");
+      return this.buildTokenAsync(tokenType, subject, audience, lifetimeMin,
+        this.authnContextOf(auth), delegates, requester, undefined,
+        jwtIssuer, auth.kind === 'delegated' ? [] : this.amrOf(auth))
+        .then((built) => {
+          return this.finishIssue(issuing, built);
+        });
+    }
     const tok = this.buildToken(tokenType, subject, audience, lifetimeMin,
                            this.authnContextOf(auth), delegates, requester,
                            undefined, jwtIssuer,
@@ -4449,98 +4969,147 @@ class WsTrust {
   // ---------------------------------------------------------------------------
   // WHAT FOLLOWS AN ISSUED TOKEN (#658: moved out of handleRst() unchanged, so
   // a token minted asynchronously — a Kerberos ticket — reaches it as one
-  // built in place does): the optional encryption, the relying party's
-  // sighting, the delegation act, the RSTR and the session it signs in.
+  // built in place does): the RSTR, then its encryption where the
+  // application asks for it, and — only once that answer exists — the
+  // relying party's sighting, the delegation act and the session.
   // ---------------------------------------------------------------------------
   private finishIssue(issuing: any, tok: any): any {
-    const {
-      config, encryptAssertion, applications, delegation, mode, errorCodes,
-      log, xmlEscape, iso, firstByLocal, delegationPolicy
-    } = this.deps;
+    const { log, xmlEscape, iso } = this.deps;
     log.debug("Entering WsTrust.finishIssue().");
-    const { options, doc, version, trustNs, audience, subject, auth,
-            delegationDecision, lifetimeMin, keyTypeIssued, op } = issuing;
+    const { doc, version, trustNs, audience, auth, lifetimeMin,
+            keyTypeIssued, op } = issuing;
 
-    // Optional encryption (?encrypt=1): encrypt the SAML assertion to the
-    // recipient certificate carried in the request's WS-Security signature
-    // (X509Data).
+    const appliesToOut = audience
+      ? '<wsp:AppliesTo xmlns:wsp="' + WSP_NS + '" xmlns:wsa="' + WSA_NS +
+        '">' + WsModel.children('wsp.AppliesTo', {
+          endpointReference: '<wsa:EndpointReference>' +
+            WsModel.children('wsa.EndpointReference', {
+              address: '<wsa:Address>' + xmlEscape(audience) +
+                '</wsa:Address>' }) + '</wsa:EndpointReference>' }) +
+        '</wsp:AppliesTo>'
+      : '';
+    // The RSTR's children, in the order the model says `/sts` writes them.
+    const rstrParts = {
+      tokenType: '<wst:TokenType>' + tok.tokenType + '</wst:TokenType>',
+      requestedSecurityToken: '<wst:RequestedSecurityToken>' + tok.xml +
+        '</wst:RequestedSecurityToken>',
+      // #658: a Kerberos token's session key, which the holder needs to use
+      // it (WS-Trust 1.4 section 4.4.2), over TLS only.
+      requestedProofToken: tok.proof || '',
+      appliesTo: appliesToOut,
+      // A Kerberos token's Lifetime is its Authenticator's window: it is
+      // good once, within the clock skew of when it was made.
+      lifetime: '<wst:Lifetime xmlns:wsu="' + WSU_NS + '">' +
+        WsModel.children('wst.Lifetime', {
+          created: '<wsu:Created>' + (tok.created || iso(0)) +
+            '</wsu:Created>',
+          expires: '<wsu:Expires>' + (tok.expires || iso(lifetimeMin)) +
+            '</wsu:Expires>' }) + '</wst:Lifetime>',
+      keyType: '<wst:KeyType>' + keyTypeIssued + '</wst:KeyType>',
+      // 2004/04 spells the reference RequestedTokenReference (#188), the
+      // model's `or`.
+      requestedAttachedReference: trustNs === WST_2004_04_NS
+        ? tok.ref.split('wst:' + WsModel.message(
+          'wst.RequestedAttachedReference').element)
+          .join('wst:RequestedTokenReference')
+        : tok.ref,
+      requestedUnattachedReference: tok.unattached || ''
+    };
+
+    // ---------------------------------------------------------------------
+    // WHAT THIS EXCHANGE SIGNED IN, for the caller to act on (2026-09-05).
     //
-    // TWO CHANGES ON 2026-09-12. The algorithms are `saml2.encryptionAlgorithm`
-    // and `saml2.keyTransportAlgorithm`, answered for the AppliesTo as
-    // `/saml2` answers them for a service provider — they were passed nowhere
-    // and the cipher's own defaults decided, so the settings a console page
-    // said were in force did nothing to a WS-Trust assertion. And a FAILURE is
-    // a refusal in product mode: development returns the plaintext and logs it,
-    // because a mock that stopped issuing when a certificate was missing is
-    // useless while somebody sets this up; product returns a SOAP Fault
-    // instead, because an assertion the caller asked to have encrypted crossing
-    // the wire readable is the one outcome the flag exists to prevent. The
-    // predicate is `sendsWeakerThanAsked()`: what a response may lose on the
-    // way out, which is the question here, rather than who may drive a test
-    // control.
-    if (options.encrypt && tok.tokenType === SAML2_TOKEN_TYPE) {
-      const recipB64 = this.recipientCertificateOf(doc);
-      // BY THE APPLICATION THE ASSERTION IS FOR (#747, #483's defect): an
-      // AppliesTo need not be the entry's identifier.
-      const answering = this.appliesToApplication(audience) || audience || '';
-      let failure = '';
-      let heldRefused = false;
-      if (recipB64) {
-        const recipPem = '-----BEGIN CERTIFICATE-----\n' +
-            (recipB64.match(/.{1,64}/g) || []).join('\n') + '\n-----END ' +
-            'CERTIFICATE-----\n';
-        const how = {
-          algorithm: String(applications.settingFor(answering,
-                                                    'saml2.encryptionAlgorithm',
-                                                    config) || ''),
-          keyTransport: String(applications.settingFor(
-            answering, 'saml2.keyTransportAlgorithm', config) || '')
-        };
-        // The requester's certificate, held to its use case under paranoid PKI
-        // mode (#1360). Refused, nothing is sent in clear in either mode.
-        const held = require('../common/certificate_trust')
-          .pinnedSync('encryption-recipient', recipPem);
-        if (!held.ok) {
-          failure = 'the certificate in the request is refused: ' + held.why;
-          heldRefused = true;
-        } else try {
-          tok.xml = encryptAssertion(tok.xml, recipPem, how);
-          tok.ref = '';
-        } catch (e) {
-          failure = 'the assertion could not be encrypted to the certificate ' +
-                    'in the request: ' +
-                    e.message;
-        }
-      } else {
-        failure = '?encrypt=1 was requested and the request carries no ' +
-                  'recipient certificate (no X509Certificate in its ' +
-                  'WS-Security signature)';
-      }
-      if (failure) {
-        if (heldRefused || !mode.sendsWeakerThanAsked()) {
-          log.info('wstrust: refused to return a plaintext assertion — ' +
-                   failure + '.');
-          log.debug("Leaving WsTrust.finishIssue(). Encryption was required " +
-                    "and did not happen.");
-          // No recipient certificate is the REQUEST lacking what it asked
-          // to be answered with, `wst:InvalidRequest`; a certificate that
-          // could not be encrypted to is `wst:RequestFailed` (#183).
-          return { status: 500, version: version,
-                   errorCode: recipB64 ? 'STS-WSTRUST-0013'
-                                       : 'STS-WSTRUST-0012',
-                   body: this.soapFault(version,
-                                   'Encryption was requested and ' + failure +
-                                            '. In product mode the assertion ' +
-                                            'is not returned in clear ' +
-                                            'instead.',
-                                   recipB64 ? 'RequestFailed'
-                                            : 'InvalidRequest', trustNs) };
-        }
-        log.error(errorCodes.tag(recipB64 ? 'STS-WSTRUST-0013' :
-                                 'STS-WSTRUST-0012') +
-                  failure + '; returning plaintext.');
-      }
+    // **AN ISSUED CREDENTIAL IMPLIES A SESSION THIS SERVICE TRACKS**, and until
+    // this day WS-Trust was the one family here that issued one and tracked
+    // nothing: `startSession()` was called zero times in this file. What that
+    // cost was not visible from inside this endpoint — it answered correctly
+    // and always had — but from `/admin/sessions` and from a global sign-out,
+    // where an assertion this service had minted for somebody five minutes ago
+    // belonged to nobody who was signed in. An identity provider that cannot
+    // say "this is live" cannot say "I have ended it" either, which is the
+    // whole of what a sign-out is.
+    //
+    // IT IS RETURNED RATHER THAN DONE HERE, and that is deliberate: this
+    // function has no `res` and must not acquire one. It is called by the route
+    // below AND directly by callers that hand it a body and read a body back,
+    // so a cookie written from inside it would be a side effect on an object
+    // half its callers do not have. The route starts the session; this says
+    // who.
+    //
+    // ONLY ON AN ISSUE THAT AUTHENTICATED. A Renew whose requester was
+    // anonymous is signing nobody in — its subject came off the RenewTarget,
+    // which the token said and nobody presented — and Validate and Cancel issue
+    // nothing at all. Each of those returns above this line.
+    //
+    // AND NEVER ON A DELEGATION (2026-09-12). `auth.subject` on an OnBehalfOf /
+    // ActAs request is the DELEGATED subject — the person who presented nothing
+    // — so this used to start a browser session in the name of somebody who was
+    // not there, with amr ["pwd"], on the response to whoever asked. That is
+    // wrong in every mode: the requester authenticated and the subject did not,
+    // and a session is a statement that its subject signed in. The requester is
+    // not signed in either — the token is about somebody else — so nothing is.
+    //
+    // THE AMR SAYS WHICH CREDENTIAL IT WAS. `pwd` for a UsernameToken, as
+    // before; nothing for a SAML assertion, which is evidence of an earlier
+    // sign-in elsewhere rather than of a password presented now.
+    //
+    // #1046: `swk` for a TLS client certificate (amrOf()), and no session for
+    // an APPLICATION's certificate — it is a client credential and not a
+    // sign-in, `/tls/sign-in`'s rule for the same certificate.
+    const signIn = auth.subject && auth.subject !== 'anonymous' &&
+                   auth.kind !== 'delegated' &&
+                   !((auth.kind === 'certificate' ||
+                      auth.kind === 'signature' ||
+                      auth.kind === 'kerberos') && auth.isClient)
+      ? { username: auth.subject, method: auth.method || 'WS-Trust',
+          via: 'WS-Trust ' + op,
+          amr: this.amrOf(auth) }
+      : null;
+
+    const inner = op === 'renew' || WsTrust.preOasis(trustNs)
+      ? this.response(trustNs, rstrParts)
+      : ('<wst:RequestSecurityTokenResponseCollection xmlns:wst="' +
+        trustNs + '">' + WsModel.children(
+        'wst.RequestSecurityTokenResponseCollection', {
+          response: '<wst:RequestSecurityTokenResponse>' +
+            WsModel.children('wst.RequestSecurityTokenResponse',
+                             rstrParts) +
+            '</wst:RequestSecurityTokenResponse>' }) +
+        '</wst:RequestSecurityTokenResponseCollection>');
+    const action = WsTrust.answerAction(op === 'renew' ? 'renew' : 'issue',
+                                        trustNs);
+    const sealing = this.sealedBody(this.envelope(version, action, inner),
+                                    doc, audience, version, trustNs);
+    // A RESPONSE SIGNED IN THE HSM (#1917) is sealed off the event loop, so
+    // what follows the seal runs when it resolves, as an HSM token's issue
+    // already does (handleRst()); every other seal is in place.
+    if (WsTrust.isPending(sealing)) {
+      log.debug("Leaving WsTrust.finishIssue(). Sealed off the event loop.");
+      return sealing.then((held: any): any => {
+        return this.issueSealed(issuing, tok, signIn, held);
+      });
     }
+    log.debug("Leaving WsTrust.finishIssue(). Sealed.");
+    return this.issueSealed(issuing, tok, signIn, sealing);
+  }
+
+  // ---------------------------------------------------------------------------
+  // WHAT FOLLOWS A SEALED ISSUE (#1917: moved out of finishIssue() unchanged,
+  // so a response signed off the event loop reaches it as one sealed in place
+  // does): the sighting and the delegation act, which follow a response that
+  // will be sent. A seal that failed issued nothing.
+  // ---------------------------------------------------------------------------
+  private issueSealed(issuing: any, tok: any, signIn: any, held: any): any {
+    const { applications, delegation, log, delegationPolicy } = this.deps;
+    log.debug("Entering WsTrust.issueSealed().");
+    const { version, trustNs, audience, subject, auth,
+            delegationDecision, op } = issuing;
+    if (held.fault) {
+      log.debug("Leaving WsTrust.issueSealed(). The response was not " +
+                "sealed.");
+      return held.fault;
+    }
+
     // THE RELYING PARTY. AppliesTo is WS-Trust's name for the service a token
     // is being issued FOR, and this is where one is about to be. It is optional
     // in an RST — a token with no AppliesTo has no audience restriction, which
@@ -4574,10 +5143,11 @@ class WsTrust {
     // THE DELEGATION ACT, for /admin/delegation.
     //
     // Recorded here rather than in authenticate() for the reason the KDC
-    // records its own at the bottom of handleTgsReq(): this is the first line
-    // at which the token EXISTS, and an act recorded where the decision was
-    // made would name a credential nobody ever held. It is also the only place
-    // that knows the AppliesTo, which is the TARGET of the chain —
+    // records its own at the bottom of handleTgsReq(): the token exists and
+    // the response that carries it has been sealed. An act recorded where
+    // the decision was made would name a credential nobody ever held, and
+    // one recorded before the seal would name one that was not sent. It is
+    // also the only place that knows the AppliesTo, which is the TARGET —
     // authenticate() reads the security header and never sees it.
     //
     // Nothing about this is a check. This service accepts any delegation from
@@ -4704,128 +5274,14 @@ class WsTrust {
       });
     }
 
-    const appliesToOut = audience
-      ? '<wsp:AppliesTo xmlns:wsp="' + WSP_NS + '" xmlns:wsa="' + WSA_NS +
-        '">' + WsModel.children('wsp.AppliesTo', {
-          endpointReference: '<wsa:EndpointReference>' +
-            WsModel.children('wsa.EndpointReference', {
-              address: '<wsa:Address>' + xmlEscape(audience) +
-                '</wsa:Address>' }) + '</wsa:EndpointReference>' }) +
-        '</wsp:AppliesTo>'
-      : '';
-    // The RSTR's children, in the order the model says `/sts` writes them.
-    const rstrParts = {
-      tokenType: '<wst:TokenType>' + tok.tokenType + '</wst:TokenType>',
-      requestedSecurityToken: '<wst:RequestedSecurityToken>' + tok.xml +
-        '</wst:RequestedSecurityToken>',
-      // #658: a Kerberos token's session key, which the holder needs to use
-      // it (WS-Trust 1.4 section 4.4.2), over TLS only.
-      requestedProofToken: tok.proof || '',
-      appliesTo: appliesToOut,
-      // A Kerberos token's Lifetime is its Authenticator's window: it is
-      // good once, within the clock skew of when it was made.
-      lifetime: '<wst:Lifetime xmlns:wsu="' + WSU_NS + '">' +
-        WsModel.children('wst.Lifetime', {
-          created: '<wsu:Created>' + (tok.created || iso(0)) +
-            '</wsu:Created>',
-          expires: '<wsu:Expires>' + (tok.expires || iso(lifetimeMin)) +
-            '</wsu:Expires>' }) + '</wst:Lifetime>',
-      keyType: '<wst:KeyType>' + keyTypeIssued + '</wst:KeyType>',
-      // 2004/04 spells the reference RequestedTokenReference (#188), the
-      // model's `or`.
-      requestedAttachedReference: trustNs === WST_2004_04_NS
-        ? tok.ref.split('wst:' + WsModel.message(
-          'wst.RequestedAttachedReference').element)
-          .join('wst:RequestedTokenReference')
-        : tok.ref,
-      requestedUnattachedReference: tok.unattached || ''
-    };
-
-    // ---------------------------------------------------------------------
-    // WHAT THIS EXCHANGE SIGNED IN, for the caller to act on (2026-09-05).
-    //
-    // **AN ISSUED CREDENTIAL IMPLIES A SESSION THIS SERVICE TRACKS**, and until
-    // this day WS-Trust was the one family here that issued one and tracked
-    // nothing: `startSession()` was called zero times in this file. What that
-    // cost was not visible from inside this endpoint — it answered correctly
-    // and always had — but from `/admin/sessions` and from a global sign-out,
-    // where an assertion this service had minted for somebody five minutes ago
-    // belonged to nobody who was signed in. An identity provider that cannot
-    // say "this is live" cannot say "I have ended it" either, which is the
-    // whole of what a sign-out is.
-    //
-    // IT IS RETURNED RATHER THAN DONE HERE, and that is deliberate: this
-    // function has no `res` and must not acquire one. It is called by the route
-    // below AND directly by callers that hand it a body and read a body back,
-    // so a cookie written from inside it would be a side effect on an object
-    // half its callers do not have. The route starts the session; this says
-    // who.
-    //
-    // ONLY ON AN ISSUE THAT AUTHENTICATED. A Renew whose requester was
-    // anonymous is signing nobody in — its subject came off the RenewTarget,
-    // which the token said and nobody presented — and Validate and Cancel issue
-    // nothing at all. Each of those returns above this line.
-    //
-    // AND NEVER ON A DELEGATION (2026-09-12). `auth.subject` on an OnBehalfOf /
-    // ActAs request is the DELEGATED subject — the person who presented nothing
-    // — so this used to start a browser session in the name of somebody who was
-    // not there, with amr ["pwd"], on the response to whoever asked. That is
-    // wrong in every mode: the requester authenticated and the subject did not,
-    // and a session is a statement that its subject signed in. The requester is
-    // not signed in either — the token is about somebody else — so nothing is.
-    //
-    // THE AMR SAYS WHICH CREDENTIAL IT WAS. `pwd` for a UsernameToken, as
-    // before; nothing for a SAML assertion, which is evidence of an earlier
-    // sign-in elsewhere rather than of a password presented now.
-    //
-    // #1046: `swk` for a TLS client certificate (amrOf()), and no session for
-    // an APPLICATION's certificate — it is a client credential and not a
-    // sign-in, `/tls/sign-in`'s rule for the same certificate.
-    const signIn = auth.subject && auth.subject !== 'anonymous' &&
-                   auth.kind !== 'delegated' &&
-                   !((auth.kind === 'certificate' ||
-                      auth.kind === 'signature' ||
-                      auth.kind === 'kerberos') && auth.isClient)
-      ? { username: auth.subject, method: auth.method || 'WS-Trust',
-          via: 'WS-Trust ' + op,
-          amr: this.amrOf(auth) }
-      : null;
-
-    if (op === 'renew') {
-      const rstr = this.response(trustNs, rstrParts);
-      log.debug("Leaving WsTrust.finishIssue(). Renew answered with a fresh " +
-                "token.");
-      return { status: 200, version: version, signIn: signIn,
-               body: this.envelope(version,
-                 WsTrust.answerAction('renew', trustNs), rstr) };
-    }
-
-    // Issue -> RSTR Collection (WS-Trust 1.3+; pre-OASIS clients tolerate it
-    // too) — except in 2004/04, whose collection holds at least two
-    // responses, so an Issue there is answered with the one RSTR (#188).
-    // February 2005 too (the review of #958's WSDL against the published
-    // specifications): it defines Issue's answer as one RSTR with the action
-    // RSTR/Issue, and its collection only for several tokens at once.
-    if (WsTrust.preOasis(trustNs)) {
-      const rstr = this.response(trustNs, rstrParts);
-      log.debug("Leaving WsTrust.finishIssue(). Issue answered with an RSTR " +
-                "(a pre-OASIS version).");
-      return { status: 200, version: version, signIn: signIn,
-               body: this.envelope(version, WsTrust.answerAction('issue',
-                 trustNs), rstr) };
-    }
-    const rstrc = '<wst:RequestSecurityTokenResponseCollection xmlns:wst="' +
-      trustNs + '">' + WsModel.children(
-      'wst.RequestSecurityTokenResponseCollection', {
-        response: '<wst:RequestSecurityTokenResponse>' +
-          WsModel.children('wst.RequestSecurityTokenResponse', rstrParts) +
-          '</wst:RequestSecurityTokenResponse>' }) +
-      '</wst:RequestSecurityTokenResponseCollection>';
-    log.debug("Leaving WsTrust.finishIssue(). Issue answered with an RSTR " +
-              "Collection.");
-    return { status: 200, version: version, signIn: signIn,
-             body: this.envelope(version,
-               WsTrust.answerAction('issue', trustNs), rstrc) };
+    const leaving = op === 'renew'
+      ? 'Renew answered with a fresh token.'
+      : (WsTrust.preOasis(trustNs)
+        ? 'Issue answered with an RSTR (a pre-OASIS version).'
+        : 'Issue answered with an RSTR Collection.');
+    log.debug("Leaving WsTrust.issueSealed(). " + leaving);
+    return { status: HttpStatus.OK, version: version, signIn: signIn,
+             body: held.xml };
   }
 
   // **`no-store`, LIKE EVERY OTHER DOCUMENT HERE THAT DESCRIBES A KEY.** In
@@ -4864,7 +5320,7 @@ class WsTrust {
   }
 
   private stsDescriptionEndpoint(req, res) {
-    const { config, log } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering the STS description endpoint.");
     // #523: one name, the realm's OAuth issuer, for every token this STS
     // issues — a SAML assertion's Issuer and a JWT's `iss`.
@@ -4891,8 +5347,19 @@ class WsTrust {
     const self = this;
     let claimed = '';
     const read = validation.parseXml(req.body || '', 'request');
+    // WHAT THE DOOR READS IS THE OPENED REQUEST (#1668, on #1908's review).
+    // The WSDL lets a client encrypt any header or the Body, so a
+    // UsernameToken, an OnBehalfOf or an AppliesTo may arrive as
+    // ciphertext. The home cell, the claimed name and the door's
+    // assessment are read from an opened copy, or a request that encrypted
+    // its UsernameToken would be assessed as nobody's. The signature and
+    // the Kerberos tokens are read from the request as it arrived
+    // (signedReading() takes both orders).
+    const view = read.ok && WsEncryption.hasCiphertext(read.value)
+      ? (WsEncryption.openedCopy(read.value) || read.value)
+      : (read.ok ? read.value : null);
     if (read.ok) {
-      claimed = textByLocal(read.value, 'Username');
+      claimed = textByLocal(view, 'Username');
     }
     // THE PERSON'S HOME CELL (#98 D10), before anything is read, verified,
     // recorded or spent: see homeNameOf(). Single-cell mode goes straight
@@ -4903,11 +5370,11 @@ class WsTrust {
     // it on — so homeNameOf() is told not to fall back to the delegated
     // subject's home.
     const home = read.ok && cells.isMulti() && !req.stsCellRelay
-      ? this.homeNameOf(read.value, this.verifiedOnConnection(req)) : '';
+      ? this.homeNameOf(view, this.verifiedOnConnection(req)) : '';
     // THE DELEGATED SUBJECT, when it is somebody other than the person the
     // request is served for: see delegatedHere().
     const delegated = read.ok && cells.isMulti()
-      ? this.delegatedNameOf(read.value, home) : '';
+      ? this.delegatedNameOf(view, home) : '';
     if (home) {
       log.debug("Leaving WsTrust.stsEndpoint(). Finding the home cell.");
       return cellPlacement.relayToHome(req, res,
@@ -4915,12 +5382,12 @@ class WsTrust {
         'a WS-Trust request').then(function (relayed: boolean): unknown {
           return relayed ? undefined
             : self.stsEndpointHere(req, res, claimed, delegated,
-                                   read.value);
+                                   read.value, view);
         });
     }
     log.debug("Leaving WsTrust.stsEndpoint().");
     return this.stsEndpointHere(req, res, claimed, delegated,
-                                read.ok ? read.value : null);
+                                read.ok ? read.value : null, view);
   }
 
   // The subject of an OnBehalfOf / ActAs, when the request is served for
@@ -4979,7 +5446,8 @@ class WsTrust {
               const version = self.detectSoapVersion(doc,
                 req.headers['content-type'] || '');
               errorCodes.mark(res, got.code);
-              res.status(got.code === 'STS-CELL-0125' ? 503 : 403)
+              res.status(got.code === 'STS-CELL-0125' ?
+                         HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.FORBIDDEN)
                  .type(version === '1.1' ? 'text/xml; charset=utf-8'
                                          : 'application/soap+xml; ' +
                                            'charset=utf-8')
@@ -5054,11 +5522,12 @@ class WsTrust {
         const x509 = ref.kind === 'token'
           ? this.deps.stsCrypto.parseCertificate(
             Buffer.from(String(ref.certB64), 'base64')) : null;
-        const urn = x509 ? String(x509.subjectAltName || '').split(/,\s*/)
-          .filter(function (one: string): boolean {
-            return one.indexOf('URI:urn:sts:person:') === 0;
-          })[0] || '' : '';
-        signer = urn.replace('URI:urn:sts:person:', '');
+        // A person in either spelling (#1827): a service account is homed
+        // like anybody else, and the home cell checks the claim.
+        const urn = x509 ? SubjectUrn.namesIn(
+          String(x509.subjectAltName || ''), SubjectUrn.PERSON_FORMS)[0]
+          : null;
+        signer = urn ? urn.name : '';
       } catch (e) {
         log.debug("Caught in WsTrust.homeNameOf(): " +
                   ((e && e.message) || e));
@@ -5144,16 +5613,20 @@ class WsTrust {
   // that assessment rather than on the standing an earlier one left —
   // which is what risk/CLAUDE.md's door table always said WS-Trust did.
   // ---------------------------------------------------------------------------
-  private stsEndpointHere(req, res, claimed, delegated?: string, doc?) {
+  private stsEndpointHere(req, res, claimed, delegated?: string, doc?,
+                          opened?) {
     const { log, subjectForName, firstByLocal } = this.deps;
     log.debug("Entering WsTrust.stsEndpointHere().");
     const self = this;
+    // The opened request, for everything but the signature and the
+    // Kerberos tokens (stsEndpoint()).
+    const view = opened || doc;
     const names: string[] = [];
     if (claimed) {
       names.push(String(claimed));
     }
-    const obo = doc ? firstByLocal(doc, 'OnBehalfOf') ||
-                      firstByLocal(doc, 'ActAs') : null;
+    const obo = view ? firstByLocal(view, 'OnBehalfOf') ||
+                       firstByLocal(view, 'ActAs') : null;
     const oboNamed = obo ? firstByLocal(obo, 'NameID') ||
                            firstByLocal(obo, 'NameIdentifier') : null;
     const oboName = oboNamed ? String(oboNamed.textContent || '').trim() : '';
@@ -5177,7 +5650,7 @@ class WsTrust {
     const serve = function (door: any): unknown {
       log.debug("Entering serve().");
       log.debug("Leaving serve().");
-      return delegated ? self.delegatedHere(req, res, delegated, doc)
+      return delegated ? self.delegatedHere(req, res, delegated, view)
                        : self.stsEndpointNow(req, res, door);
     };
     log.debug("Leaving WsTrust.stsEndpointHere().");
@@ -5190,7 +5663,7 @@ class WsTrust {
       return self.prepareKerberosAt(req, doc);
     }).then(function (): Promise<unknown> {
       return delegated ? Promise.resolve(null)
-                       : self.doorAssessment(req, doc);
+                       : self.doorAssessment(req, view);
     }).then(serve, function (e: any): unknown {
       log.debug("Caught in WsTrust.stsEndpointHere(): " +
                 ((e && e.message) || e));
@@ -5210,7 +5683,9 @@ class WsTrust {
   // The assessment is RECORDED (it moves the person's history and standing,
   // as every sign-in's does) and the exchange is decided on it, so a person
   // held at MEDIUM by an earlier sign-in is let through the moment this one
-  // scores lower, and refused the moment it scores higher.
+  // scores lower, and refused the moment it scores higher. The TLS stack is
+  // the exception (#1389): it is counted when the exchange succeeds, from
+  // `settle()`, and a refused attempt leaves it unseen.
   //
   // Answers `{ auth, username, assessment, facts }`, `{ auth }` for a
   // credential that did not authenticate a person (handleRst() answers its
@@ -5295,11 +5770,10 @@ class WsTrust {
       if (settled && settled.error) {
         throw settled.error;
       }
-      const encrypt = req.query.encrypt === '1' || req.query.encrypt === 'true';
       let issuanceAnswer: any = settled ? settled.issuanceAnswer : null;
       const answered = settled ? settled.result :
         this.handleRst(req.body || '', contentType,
-        { encrypt: encrypt, base: helpers.baseUrlOf(req),
+        { base: helpers.baseUrlOf(req),
           connection: this.connectionOf(req),
           preAuthenticated: door ? door.auth : null,
           doorRisk: door && door.facts
@@ -5358,12 +5832,17 @@ class WsTrust {
           const signedIn = authn.startSession(res, result.signIn.username,
                                               result.signIn.amr || ['pwd'], '1',
                                               result.signIn.via,
+                                              // `recorded`: authenticate()
+                                              // wrote this sign-in's row,
+                                              // as WS-Trust and its method.
                                               doorAssessed
                                                 ? { request: req,
+                                                    recorded: true,
                                                     risk: doorAssessed,
                                                     riskDecision:
                                                       doorDecision }
-                                                : { request: req });
+                                                : { request: req,
+                                                    recorded: true });
           if (!signedIn) {
             log.info('ws-trust: the token was issued and the issuance policy ' +
                      'refused the browser SESSION for ' +
@@ -5388,18 +5867,35 @@ class WsTrust {
       if (result.errorCode) {
         errorCodes.mark(res, result.errorCode);
       }
+      if (result.status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+        // A SOAP FAULT IS A REFUSAL HERE (#1590 P1): WS-Trust answers every
+        // refusal 500, and what was written about it (the delegation act a
+        // product refusal records) commits as a 4xx's would. A failure of
+        // this service is the catch below, which stays a failure.
+        require('../cluster/cluster_barrier').noteRefusal(res,
+          result.errorCode || 'a SOAP fault');
+      }
       res.status(result.status).type(ct).send(result.body);
       log.debug("Leaving the WS-Trust STS endpoint. HTTP " + result.status +
                 ".");
     } catch (e) {
-      log.error(errorCodes.tag('STS-WSTRUST-0015') + 'STS error: ' +
-                (e && e.stack ? e.stack : e));
+      // A TOKEN THAT COULD NOT BE SIGNED (#1865) arrives here too: the SAML
+      // builders sent it unsigned inside the RSTR until #1865 and throw now,
+      // in every mode. It is the same soap:Receiver fault, under the code
+      // the builder logged and audited it with (STS-SAML-0023 or 0024)
+      // rather than this endpoint's catch-all.
+      const notSigned = SigningFailure.of(e);
+      if (!notSigned) {
+        log.error(errorCodes.tag('STS-WSTRUST-0015') + 'STS error: ' +
+                  (e && e.stack ? e.stack : e));
+      }
       // A failure of this service, not a refusal: soap:Receiver (soap:Server
       // on 1.1), in the version the request was sent in — it was always
       // SOAP 1.2 until #183. See receiverFault().
       const failedVersion = this.detectSoapVersion(null, contentType);
-      errorCodes.mark(res, 'STS-WSTRUST-0015');
-      res.status(500)
+      errorCodes.mark(res, notSigned ? notSigned.errorCode
+                                     : 'STS-WSTRUST-0015');
+      res.status(HttpStatus.INTERNAL_SERVER_ERROR)
          .type(failedVersion === '1.1' ? 'text/xml; charset=utf-8'
                                        : 'application/soap+xml; charset=utf-8')
          .send(this.receiverFault(failedVersion,
@@ -5489,5 +5985,6 @@ export = {
   handleRst: slot.forward('handleRst'),
   checkedAssertion: slot.forward('checkedAssertion'),
   buildToken: slot.forward('buildToken'),
+  buildTokenAsync: slot.forward('buildTokenAsync'),
   soapFault: slot.forward('soapFault')
 };

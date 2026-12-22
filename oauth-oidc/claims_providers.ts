@@ -90,9 +90,9 @@ import realms = require('../common/realms');
 import errorCodes = require('../common/error_codes');
 import stsCrypto = require('../common/crypto');
 import credentials = require('../common/credentials');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
-type Req = any;
 
 /**
  * The scheduler job id that refreshes linked tokens and drops stale setup
@@ -100,9 +100,10 @@ type Req = any;
  */
 const REFRESH_JOB = 'oauth2.claim-sources-refresh';
 // Holders whose links the refresh opens between two turns of the loop (#704).
-const HOLDER_SLICE = 50;
-const FLOW_TTL_MS = 10 * 60 * 1000;
-const REFRESH_AHEAD_MS = 5 * 60 * 1000;
+import OauthOidcProperties = require('./properties');
+const HOLDER_SLICE = OauthOidcProperties.HOLDER_SLICE;
+const FLOW_TTL_MS = OauthOidcProperties.FLOW_TTL_MS;
+const REFRESH_AHEAD_MS = OauthOidcProperties.REFRESH_AHEAD_MS;
 /**
  * How a provider's claims are handed on: aggregated or distributed.
  */
@@ -919,6 +920,7 @@ class ClaimsProviders {
       }
     }
     const got = await http().requestConfigured(provider.tokenEndpoint, {
+      exchange: 'a token asked for at a claims provider',
       method: 'POST', headers: headers, body: body.toString() });
     let json: Json = null;
     try {
@@ -939,21 +941,43 @@ class ClaimsProviders {
     return { ok: true, json: json };
   }
 
-  // The provider's key set, fetched from its configured jwks_uri.
+  // The provider's key set: by default fetched from its configured jwks_uri,
+  // as before; the `claims-provider-jwt` use case's list may add a key set
+  // bound to this provider, or leave the configured jwks_uri out (#2149).
   private async keysOf(provider: Provider): Promise<Json[]> {
-    const { log, http } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering ClaimsProviders.keysOf().");
-    const got = await http().requestConfigured(provider.jwksUri,
-                                               { method: 'GET' });
+    const sources: Json = require('../common/truststores').keySources(
+      'claims-provider-jwt', { kind: 'claims-provider', id: provider.id });
+    let keys: Json[] = sources.registered ?
+      await this.keysAt(provider.jwksUri) : [];
+    for (const set of sources.sets) {
+      keys = keys.concat(set.uri ? await this.keysAt(String(set.uri)) :
+        (set.keys || []));
+    }
+    log.debug("Leaving ClaimsProviders.keysOf(). " + keys.length + ".");
+    return keys;
+  }
+
+  // The key set at one jwks_uri, under the outbound policy; [] where it
+  // cannot be had.
+  private async keysAt(uri: string): Promise<Json[]> {
+    const { log, http } = this.deps;
+    log.debug("Entering ClaimsProviders.keysAt().");
+    if (!uri) {
+      log.debug("Leaving ClaimsProviders.keysAt(). No URL.");
+      return [];
+    }
+    const got = await http().requestConfigured(uri, { method: 'GET' });
     let keys: Json[] = [];
     try {
       keys = got.ok ? (JSON.parse(got.body.toString('utf8')).keys || []) : [];
     } catch (e: any) {
-      log.debug("Caught in ClaimsProviders.keysOf(): " +
+      log.debug("Caught in ClaimsProviders.keysAt(): " +
                 ((e && e.message) || e));
       keys = [];
     }
-    log.debug("Leaving ClaimsProviders.keysOf(). " + keys.length + ".");
+    log.debug("Leaving ClaimsProviders.keysAt(). " + keys.length + ".");
     return Array.isArray(keys) ? keys : [];
   }
 
@@ -1143,7 +1167,7 @@ class ClaimsProviders {
       }
       let fetched = await this.fetchClaims(provider, token,
                                            map[provider.id].sub);
-      if (!fetched.ok && fetched.status === 401 &&
+      if (!fetched.ok && fetched.status === HttpStatus.UNAUTHORIZED &&
           map[provider.id].refresh_token) {
         // Revoked or expired early at the provider: one refresh, one retry.
         token = await this.usableToken(username, provider, map, true);
@@ -1440,61 +1464,67 @@ class ClaimsProviders {
       return errorCodes.mark({ ok: false, errors: [error] }, code);
     };
     let message = '';
-    if (action === 'add-provider' || action === 'update-provider') {
-      const exists = !!this.get(String(body.id || ''));
-      if (action === 'add-provider' && exists) {
-        return refuse('STS-OAUTH-0686', 'a Claims Provider "' + body.id +
-                      '" is already registered');
-      }
-      if (action === 'update-provider' && !exists) {
-        return refuse('STS-OAUTH-0686', 'there is no Claims Provider "' +
-                      body.id + '"');
-      }
-      const record = Object.assign({}, action === 'update-provider'
-        ? this.get(String(body.id)) : {}, body);
-      if (String(body.discover || '') === 'true' || body.discover === true) {
-        const found = await this.discover(String(record.issuer || ''));
-        if (!found.ok) {
-          return refuse('STS-OAUTH-0687', 'discovery at ' + record.issuer +
-                        ' failed: ' + found.why);
+    switch (action) {
+      case 'add-provider':
+      case 'update-provider': {
+        const exists = !!this.get(String(body.id || ''));
+        if (action === 'add-provider' && exists) {
+          return refuse('STS-OAUTH-0686', 'a Claims Provider "' + body.id +
+                        '" is already registered');
         }
-        record.authorizationEndpoint = record.authorizationEndpoint ||
-          found.metadata.authorization_endpoint;
-        record.tokenEndpoint = record.tokenEndpoint ||
-          found.metadata.token_endpoint;
-        record.claimsEndpoint = record.claimsEndpoint ||
-          found.metadata.userinfo_endpoint;
-        record.jwksUri = record.jwksUri || found.metadata.jwks_uri;
+        if (action === 'update-provider' && !exists) {
+          return refuse('STS-OAUTH-0686', 'there is no Claims Provider "' +
+                        body.id + '"');
+        }
+        const record = Object.assign({}, action === 'update-provider'
+          ? this.get(String(body.id)) : {}, body);
+        if (String(body.discover || '') === 'true' || body.discover === true) {
+          const found = await this.discover(String(record.issuer || ''));
+          if (!found.ok) {
+            return refuse('STS-OAUTH-0687', 'discovery at ' + record.issuer +
+                          ' failed: ' + found.why);
+          }
+          record.authorizationEndpoint = record.authorizationEndpoint ||
+            found.metadata.authorization_endpoint;
+          record.tokenEndpoint = record.tokenEndpoint ||
+            found.metadata.token_endpoint;
+          record.claimsEndpoint = record.claimsEndpoint ||
+            found.metadata.userinfo_endpoint;
+          record.jwksUri = record.jwksUri || found.metadata.jwks_uri;
+        }
+        const problem = this.save(record, body.clientSecret === undefined ||
+                                  body.clientSecret === '' ? undefined :
+                                  String(body.clientSecret));
+        if (problem) {
+          return refuse('STS-OAUTH-0686', problem);
+        }
+        message = 'Claims Provider "' + body.id + '" ' +
+                  (action === 'add-provider' ? 'registered' : 'updated') + '.';
+        break;
       }
-      const problem = this.save(record, body.clientSecret === undefined ||
-                                body.clientSecret === '' ? undefined :
-                                String(body.clientSecret));
-      if (problem) {
-        return refuse('STS-OAUTH-0686', problem);
-      }
-      message = 'Claims Provider "' + body.id + '" ' +
-                (action === 'add-provider' ? 'registered' : 'updated') + '.';
-    } else if (action === 'remove-provider') {
-      if (!this.remove(String(body.id || ''))) {
-        return refuse('STS-OAUTH-0686', 'there is no Claims Provider "' +
-                      body.id + '"');
-      }
-      message = 'Claims Provider "' + body.id + '" removed. Links to it ' +
-                'stay on each entry and are never used.';
-    } else if (action === 'revoke-link') {
-      if (!this.unlink(String(body.username || ''),
-                       String(body.provider || ''))) {
-        return refuse('STS-OAUTH-0686', '"' + body.username + '" has no ' +
-                      'link to "' + body.provider + '"');
-      }
-      message = 'The link of "' + body.username + '" to "' + body.provider +
-                '" was revoked.';
-    } else {
-      // The sentence `tests/protocol/admin_api.js` reads to check that every
-      // console action has an operation: it names them, with their count.
-      return refuse('STS-OAUTH-0686', 'Unknown action "' + action + '". ' +
-                    'The four are: add-provider, update-provider, ' +
-                    'remove-provider and revoke-link.');
+      case 'remove-provider':
+        if (!this.remove(String(body.id || ''))) {
+          return refuse('STS-OAUTH-0686', 'there is no Claims Provider "' +
+                        body.id + '"');
+        }
+        message = 'Claims Provider "' + body.id + '" removed. Links to it ' +
+                  'stay on each entry and are never used.';
+        break;
+      case 'revoke-link':
+        if (!this.unlink(String(body.username || ''),
+                         String(body.provider || ''))) {
+          return refuse('STS-OAUTH-0686', '"' + body.username + '" has no ' +
+                        'link to "' + body.provider + '"');
+        }
+        message = 'The link of "' + body.username + '" to "' + body.provider +
+                  '" was revoked.';
+        break;
+      default:
+        // The sentence `tests/protocol/admin_api.js` reads to check that every
+        // console action has an operation: it names them, with their count.
+        return refuse('STS-OAUTH-0686', 'Unknown action "' + action + '". ' +
+                      'The four are: add-provider, update-provider, ' +
+                      'remove-provider and revoke-link.');
     }
     try {
       audit().record({ category: 'admin',

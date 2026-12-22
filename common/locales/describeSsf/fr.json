@@ -18,7 +18,7 @@
   "state": "État",
   "offered": "proposé",
   "notOffered": "NON proposé",
-  "signing": "Chaque SET est signé avec <code>{alg}</code> (<code>ssf.signingAlgorithm</code>), par le même signataire que tous les autres JWT d'ici — les algorithmes post-quantiques sont donc disponibles : ML-DSA en trois tailles, SLH-DSA en deux, et les six composites ML-DSA + algorithme traditionnel. C'est le document qui mérite le plus d'être signé ainsi : un SET atteste que quelque chose s'est produit et la section 4.1.4 de la RFC 8417 lui interdit d'expirer ; il est donc lu longtemps après avoir été écrit.",
+  "signing": "Chaque SET est signé avec <code>{alg}</code> (<code>ssf.signingAlgorithm</code>), par le même signataire que tous les autres JWT d'ici — les algorithmes post-quantiques sont donc disponibles : ML-DSA en trois tailles, SLH-DSA en deux, et les sept composites ML-DSA + algorithme traditionnel. C'est le document qui mérite le plus d'être signé ainsi : un SET atteste que quelque chose s'est produit et la section 4.1.4 de la RFC 8417 lui interdit d'expirer ; il est donc lu longtemps après avoir été écrit.",
   "formats": "Formats d'identifiant de sujet (RFC 9493)",
   "format": "format",
   "members": "Membres",

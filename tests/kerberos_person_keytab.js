@@ -19,9 +19,9 @@
 //
 //   * **THE KEYTAB SIGNS IN.** Every keytab is read by an INDEPENDENT reader
 //     written in this file, and its key — not the password — pre-authenticates
-//     a real AS-REQ built here with the vendored codec, and opens the AS-REP.
-//     That is `kinit -k` in miniature; the MIT client itself is driven by
-//     `tests/protocol/sts_kerberos_keytab.js`.
+//     a real AS-REQ built here with the codec (own since #1280), and opens
+//     the AS-REP. That is `kinit -k` in miniature; the MIT client itself is
+//     driven by `tests/protocol/sts_kerberos_keytab.js`.
 //   * **PRODUCT MODE, IN A CHILD PROCESS**, because the principal database is
 //     built at require time in the process's mode (kerberos_person_keys.js's
 //     reason): the keytab from the right password at the current kvno and no
@@ -47,6 +47,7 @@ const nodeCrypto = require('crypto');
 
 const log = require('bunyan').createLogger({ name: 'kerberos_person_keytab',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -153,7 +154,7 @@ async function keytabChild() {
   const kdc = require(R + '/kerberos/krb5_kdc.js');
   const msgs = require(R + '/kerberos/krb5_messages.js');
   const kcrypto = require(R + '/kerberos/krb5_crypto.js');
-  const prim = require(R + '/kerberos/krb5_primitives.js');
+  const kbytes = require(R + '/kerberos/krb5_bytes.js');
   const directory = require(R + '/ldap/ldap_server');
   const credentials = require(R + '/common/credentials');
   const personKeys = require(R + '/kerberos/krb5_person_keys');
@@ -203,7 +204,7 @@ async function keytabChild() {
 
   async function asWithPassword(name, password) {
     const key = await kcrypto.etypeById(18).stringToKey(password,
-      prim.utf8(principals.REALM + name), null);
+      kbytes.utf8(principals.REALM + name), null);
     return asWithKey(name, 18, key);
   }
 
@@ -297,6 +298,17 @@ async function keytabChild() {
   // --- D. the administrator's reset, with a typed password ---
   const PW2 = 'Admin-Chosen-Passw0rd!-2';
   credentials.setPasswordResetRequired('ktowner', true);
+  // A FORCED CHANGE STILL OWED (#2160): in product the reset is refused
+  // before anything changes, because the KDC would refuse the keytab; the
+  // person changes their password first, which this stands in for.
+  const kvnoBeforeOwed = kvnoOf('ktowner');
+  out.owed = product ? brief(await reset({ username: 'ktowner',
+                                           password: PW2 })) : null;
+  out.owedUnchanged = kvnoOf('ktowner') === kvnoBeforeOwed &&
+    credentials.passwordResetRequired('ktowner');
+  if (product) {
+    credentials.setPasswordResetRequired('ktowner', false);
+  }
   const link = credentials.issuePasswordReset('ktowner');
   out.linkIssued = link.ok;
   const typed = await reset({ username: 'ktowner', password: PW2 });
@@ -363,7 +375,7 @@ async function keytabChild() {
       if (String(url).slice(-5) === bad.slice(0, 5)) {
         lines.push(bad.slice(5) + ':42');
       }
-      return Promise.resolve({ ok: true, status: 200,
+      return Promise.resolve({ ok: true, status: HttpStatus.OK,
                                body: Buffer.from(lines.join('\r\n')) });
     };
     config.setOverride('risk.breachCheck', 'on');
@@ -399,9 +411,47 @@ async function keytabChild() {
   out.state = personKeys.personKerberosState('ktowner');
   out.viewKerberos = (views.userDetailJson({ query: {} }, 'ktowner') ||
                       { json: {} }).json.kerberos || null;
+  // --- G3. keys derived from the person's OWN choice say so (#2236) ---
+  // The forced change at the sign-in screen (and the portal's change, reset
+  // and activation) set the password with `initiatingEntity: 'user'`. The
+  // keys are derived after it, asynchronously; their credential-change must
+  // carry the act's initiator and instant, or the console — which acts on
+  // every change not the person's own — revokes the token it just issued.
+  if (product) {
+    const before = recorded.length;
+    const PW3 = 'Own-Chosen-Passw0rd!-3';
+    const actAt = Math.floor(Date.now() / 1000);
+    out.ownChoice = credentials.setPassword('ktowner', PW3,
+      { initiatingEntity: 'user' }).ok;
+    // The act's instant is taken inside setPassword(), which hashes the
+    // password first; on a loaded CI runner that alone took over a second,
+    // so "at most a second after the call began" failed with the code
+    // right. The upper bound is the call's return, before the keys are
+    // derived in `idle()`. A timestamp taken at the derivation (the #2236
+    // defect) falls past it whenever the derivation crosses a second, as
+    // it did under the old bound; this removes the false failure without
+    // making that check any weaker.
+    const actDoneAt = Math.floor(Date.now() / 1000);
+    await personKeys.idle();
+    out.ownChoiceSignals = recorded.slice(before).filter(function (n) {
+      return n.credentialType === 'urn:iya:sts:credential-type:kerberos-key';
+    }).map(function (n) {
+      return { change: n.changeType, initiating: n.initiatingEntity,
+               at: n.eventTimestamp, actAt: actAt, actDoneAt: actDoneAt };
+    });
+    // And one an administrator's door set, which names nobody: as before.
+    const before2 = recorded.length;
+    credentials.setPassword('ktowner', 'Admin-Typed-Passw0rd!-5');
+    await personKeys.idle();
+    out.unstatedSignals = recorded.slice(before2).filter(function (n) {
+      return n.credentialType === 'urn:iya:sts:credential-type:kerberos-key';
+    }).map(function (n) {
+      return n.changeType + ':' + n.initiatingEntity;
+    });
+  }
   // --- G2. a person's Kerberos keys over CAEP (#236) ---
   if (product) {
-    out.dropped = brief(personKeys.dropPreviousPersonKeys('ktowner',
+    out.dropped = brief(await personKeys.dropPreviousPersonKeys('ktowner',
       { actor: 'kt-admin', via: 'api' }));
     out.cleared = brief(personKeys.clearPersonKeys('ktowner',
       { actor: 'kt-admin', via: 'api' }));
@@ -423,7 +473,7 @@ async function keytabChild() {
                                                         alice.keytab) : {};
     out.userPassword = principals.USER_PASSWORD;
     out.expectedOwnKey = Buffer.from(await kcrypto.etypeById(18).stringToKey(
-      principals.USER_PASSWORD, prim.utf8(principals.REALM + 'ktowner'),
+      principals.USER_PASSWORD, kbytes.utf8(principals.REALM + 'ktowner'),
       null)).toString('hex');
   }
   return out;
@@ -448,14 +498,16 @@ function inAChild(t, mode) {
   });
   if (mode === 'product') {
     Object.assign(env, {
-      STS_MODE: 'product', STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true', STS_ADMIN_LOG_BOOTSTRAP_PASSWORD: 'true', STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE: 'true', STS_SECURITY_RATE_PER_IDENTITY: '1000', STS_CRYPTO_ALLOW_LEGACY_HASHES: 'true', STS_ADMIN_ALLOW_DEFAULT_USERNAME: 'true', KRB5_ALLOW_SHA1_ENCTYPES: 'true',
+      STS_MODE: 'product', STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true', STS_AUTHN_ALLOW_OPTIONAL_ATTESTED_HARDWARE: 'true', STS_ADMIN_LOG_BOOTSTRAP_PASSWORD: 'true', STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE: 'true', STS_SECURITY_RATE_PER_IDENTITY: '1000', STS_CRYPTO_ALLOW_LEGACY_HASHES: 'true', STS_ADMIN_ALLOW_DEFAULT_USERNAME: 'true', KRB5_ALLOW_SHA1_ENCTYPES: 'true',
       KRB5_KRBTGT_PASSWORD: 'not-the-published-krbtgt-secret',
       STS_KEYS_SOURCE: 'persisted', STS_KEYS_KEK_PROVIDER: 'file',
       STS_SECRETS_ALLOW_LOCAL_SECRETS: 'true',
       STS_KEYS_KEK_FILE: kekFile
     });
   }
-  const script = 'delete process.env.CONFIG_FILE;' +
+  const script = 'const HttpStatus = require(' +
+    JSON.stringify(path.join(ROOT, 'common', 'http_status')) +
+    ');\ndelete process.env.CONFIG_FILE;' +
     '(' + keytabChild.toString() + ')().then(function (r) ' +
     '{require("fs").writeFileSync(process.env.KT_OUT, JSON.stringify(r)); ' +
     'process.exit(0); }).catch(function (e) { ' +
@@ -572,9 +624,17 @@ function productAssertions(t, r) {
           'the OLD password is refused KDC_ERR_PREAUTH_FAILED and the new ' +
           'one signs in', JSON.stringify([r.oldPasswordAfterTyped,
                                           r.newPasswordAfterTyped]));
+  // #2160: the reset neither sets nor clears `pwdReset`. In product it is
+  // refused while a change is owed, so the job clears the flag first (the
+  // person's own change), and the reset does not set it again.
+  t.check(r.owed && !r.owed.ok && r.owed.codeOf === 'STS-ADMIN-0969' &&
+          r.owedUnchanged,
+          'a keytab reset for somebody who must change their password is ' +
+          'refused STS-ADMIN-0969, and nothing changed',
+          JSON.stringify(r.owed));
   t.check(r.forcedAfterTyped === false,
-          'the person is NOT made to change it at their next sign-in (a ' +
-          'pending forced change was cleared) — that would end the keytab');
+          'the reset does not make them change it at their next sign-in ' +
+          '— that would end the keytab');
   t.check(r.linkIssued && r.linkAfterTyped === false,
           'an outstanding reset link is spent by the reset');
   t.check(Object.keys(r.ownAfterReset).length > 0 &&
@@ -643,6 +703,20 @@ function productAssertions(t, r) {
           'create for the first key, update for a new password\'s kvno, ' +
           'revoke when the previous versions are dropped and delete when ' +
           'they are cleared', JSON.stringify(seen));
+  const chosen = r.ownChoiceSignals || [];
+  t.check(r.ownChoice === true && chosen.length === 1 &&
+          chosen[0].change === 'update' && chosen[0].initiating === 'user' &&
+          typeof chosen[0].at === 'number' &&
+          chosen[0].at >= chosen[0].actAt &&
+          chosen[0].at <= chosen[0].actDoneAt,
+          'keys derived from a password the person chose are their own ' +
+          'change (initiating_entity user), dated at the act, so the ' +
+          'console does not revoke the token it just issued (#2236)',
+          JSON.stringify(chosen));
+  t.check(JSON.stringify(r.unstatedSignals) ===
+          JSON.stringify(['update:system']),
+          'and a set that names nobody still sends a system change',
+          JSON.stringify(r.unstatedSignals));
   log.debug("Leaving productAssertions().");
 }
 
@@ -675,6 +749,10 @@ function developmentAssertions(t, r) {
           JSON.stringify([r.nobody, r.disabled]));
   t.check(!r.auditHasKeytab && !r.auditHasPassword,
           'no audit row carries a keytab or a password');
+  t.check(r.forcedAfterTyped === true && r.owed === null,
+          'a pending forced change is NOT cleared by a keytab reset (#2160); ' +
+          'development does not refuse the reset, as its KDC does not ' +
+          'check the flag');
   log.debug("Leaving developmentAssertions().");
 }
 

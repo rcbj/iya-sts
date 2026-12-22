@@ -6,7 +6,8 @@
 // a `TrustVerdict`, and `common/signer_truststore.ts` holds `SignerAnchor`s.
 // ---------------------------------------------------------------------------
 
-export type CheckStatus = 'passed' | 'failed' | 'not-asked' | 'exempt-by-spec';
+export type CheckStatus = 'passed' | 'failed' | 'not-asked' | 'exempt-by-spec' |
+  'waived-by-administrator';
 
 export type CheckId = 'path' | 'validity' | 'revocation' |
   'basic-constraints' | 'key-usage' | 'extended-key-usage' |
@@ -42,6 +43,8 @@ export interface LeafRule {
   keyUsage: string[];
   eku: { oids: string[]; required: boolean } | null;
   mayBeCa: boolean;
+  /** An RSA key is held to 2048 rather than keys.peerRsaMinBits (#2479). */
+  rfcRsaFloor?: boolean;
 }
 
 export interface PurposeVariant {

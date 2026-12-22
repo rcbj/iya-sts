@@ -144,11 +144,17 @@ const zlib = require('zlib');
 // no cycle. The guard below marks its refusals with one, on the RESPONSE OBJECT
 // and never in the body — see common/error_codes.js.
 const errorCodes = require('./error_codes');
+const HttpStatus = require('./http_status');
 
 const log = bunyan.createLogger({
   name: 'sts-validation',
   level: config.value('global.logLevel') || 'info'
 });
+
+// The guard's refusal on a JSON API, in that API's own error shape. A LEAF that
+// requires nothing of this service, so this file stays one.
+const SurfaceRefusals = require('./surface_refusals');
+const surfaceRefusals = new SurfaceRefusals({ log: log });
 
 // ---------------------------------------------------------------------------
 // THE CAPS.
@@ -377,14 +383,93 @@ function isArraySchema(schema) {
   return false;
 }
 
+// A boolean field, through optional, nullable and default only. A union is
+// not one: a boolean there is still stringified, which is what that union
+// already accepted. `flatten` keeps a JSON `true` or `false` on a field this
+// answers yes for, because `z.boolean()` refuses the string `"true"` and
+// `z.coerce.boolean()` would read `"false"` as true.
+function isBooleanSchema(schema) {
+  log.debug("Entering isBooleanSchema().");
+  let current = schema;
+  for (let seen = 0; seen < 32 && current; seen++) {
+    const def = current._def || current.def;
+    if (!def) {
+      log.debug("Leaving isBooleanSchema().");
+      return false;
+    }
+    const kind = def.typeName || def.type;
+    if (kind === 'ZodBoolean' || kind === 'boolean') {
+      log.debug("Leaving isBooleanSchema(). A boolean.");
+      return true;
+    }
+    if (kind !== 'ZodOptional' && kind !== 'optional' &&
+        kind !== 'ZodNullable' && kind !== 'nullable' &&
+        kind !== 'ZodDefault' && kind !== 'default' &&
+        kind !== 'ZodReadonly' && kind !== 'readonly') {
+      log.debug("Leaving isBooleanSchema().");
+      return false;
+    }
+    current = def.innerType || def.schema;
+  }
+  log.debug("Leaving isBooleanSchema().");
+  return false;
+}
+
+// An object field, through the same wrappers as isArraySchema(). An array is
+// not one, even when its elements are objects: that field keeps the repeat
+// path above. The catchall of an object is not walked, so a map of strings
+// is an object and a map of arrays is not itself an array.
+function isObjectSchema(schema) {
+  log.debug("Entering isObjectSchema().");
+  const queue = [schema];
+  let seen = 0;
+  while (queue.length && seen < 32) {
+    seen += 1;
+    const current = queue.shift();
+    const def = current && (current._def || current.def);
+    if (!def) {
+      continue;
+    }
+    const kind = def.typeName || def.type;
+    if (kind === 'ZodObject' || kind === 'object') {
+      log.debug("Leaving isObjectSchema(). An object.");
+      return true;
+    }
+    if (kind === 'ZodArray' || kind === 'array') {
+      continue;
+    }
+    const inner = def.innerType || def.schema;
+    if (inner && typeof inner === 'object' && (inner._def || inner.def)) {
+      queue.push(inner);
+    }
+    const options = def.options;
+    if (Array.isArray(options)) {
+      for (let i = 0; i < options.length; i++) {
+        const option = options[i];
+        if (option && typeof option === 'object' &&
+            (option._def || option.def)) {
+          queue.push(option);
+        }
+      }
+    }
+  }
+  log.debug("Leaving isObjectSchema().");
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // Turn one express input group into a plain object of scalars and declared
 // arrays, refusing on the first thing that is neither.
 //
-// The SCHEMA decides which fields may repeat, which is why this takes one: a
-// field declared `repeatable(...)` keeps its array and a bare scalar is wrapped
-// into a one-element array, because one occurrence of a repeatable parameter is
-// a list of one. Everything else must be a scalar.
+// The SCHEMA decides which fields may repeat, which are objects, and which
+// are booleans. A field declared `repeatable(...)` keeps its array and a
+// bare scalar is wrapped into a one-element array, because one occurrence
+// of a repeatable parameter is a list of one. A field the schema types as
+// an object keeps that object (a profile map, after a polluting-key check
+// on its own members). A field it types as a boolean keeps a JSON boolean:
+// stringifying `true` makes `z.boolean()` refuse a value that was present.
+// A field typed as a scalar still refuses an object: Express's `?x[y]=` is
+// the case the refusal below names.
 //
 // Unknown keys are passed through untouched for `z.object()` to strip. They are
 // still checked for a polluting name, because the strip happens after the
@@ -425,6 +510,36 @@ function flatten(input, shape, allowText) {
         }
       }
       out[key] = cleaned;
+      continue;
+    }
+    // A JSON object the schema asks for. A scalar field never reaches here,
+    // so `?client_id[x]=` is still refused. Members are checked for the same
+    // polluting names as the top of the body; the schema then checks values.
+    if (declared && isObjectSchema(declared) && value &&
+        typeof value === 'object' && !Array.isArray(value)) {
+      const names = Object.keys(value);
+      for (let j = 0; j < names.length; j++) {
+        if (POLLUTING_KEYS.indexOf(names[j]) >= 0) {
+          log.warn('validation: a request carried the parameter "' +
+                   names[j] + '" inside "' + key + '", which is refused ' +
+                   'everywhere in this service.');
+          log.debug("Leaving flatten(). A polluting key was refused.");
+          return refusal('polluting-key', names[j],
+                         'the parameter name "' + names[j] + '" is refused. ' +
+                         'It is a property of every object in javascript, ' +
+                         'and a request that sets it is not asking for ' +
+                         'anything this service offers.');
+        }
+      }
+      out[key] = value;
+      continue;
+    }
+    // `false` is a value. A string field still goes through scalar() below,
+    // which is what turns a boolean into `"true"` for a field that asked
+    // for text.
+    if (declared && isBooleanSchema(declared) &&
+        typeof value === 'boolean') {
+      out[key] = value;
       continue;
     }
     const one = scalar(value, key, allowText);
@@ -630,8 +745,9 @@ function scalars(req, where) {
 // It returns the value UNCHANGED on success. It is a check and never a
 // transform — the whole point is that the caller stores what the client sent.
 // ---------------------------------------------------------------------------
-const JSON_MAX_DEPTH = 12;
-const JSON_MAX_KEYS = 4096;
+const CommonProperties = require('./properties');
+const JSON_MAX_DEPTH = CommonProperties.JSON_MAX_DEPTH;
+const JSON_MAX_KEYS = CommonProperties.JSON_MAX_KEYS;
 
 /**
  * Checks an arbitrary JSON document without a schema: no polluting key at
@@ -754,14 +870,18 @@ function checkDocument(value, where, opts) {
 // schema knows which. A global refusal would break the two parameters this
 // service went to some trouble to support.
 //
-// **IT ANSWERS A PLAIN 400 AND DOES NOT SPEAK ANY PROTOCOL'S DIALECT**, which
-// is a deliberate exception to the rule in this file's header, and the argument
-// for the exception is that it is unreachable by a well-formed client. There is
-// no `error: "invalid_request"` here because there is no OAuth request here —
-// this middleware runs before the router has decided which endpoint, and
-// therefore which specification, the caller was aiming at. A request carrying a
-// NUL byte in a query parameter has not made an OAuth error; it has made a
-// request no protocol defines.
+// **IT ANSWERS A 400 IN THE ERROR SHAPE OF THE API THE PATH BELONGS TO, AND A
+// PLAIN 400 EVERYWHERE ELSE.** Until 2026-11-16 it answered `text/plain` on
+// every path, on the argument that this middleware runs before the router has
+// decided which endpoint, and therefore which specification, the caller was
+// aiming at. That is true of an endpoint and not of an API: `/admin-api`,
+// `/xacml/pep/*`, `/scim/v2` and the rest each document one error shape for
+// every operation they have, and a `text/plain` answer was one no client of
+// them reads and no model of them declares (the fuzzing of the PEP control
+// plane, PR #1858, found it on every pull). `common/surface_refusals.ts` keeps
+// the list and argues it. Off those APIs the old argument still holds — a NUL
+// byte in `/oauth2/authorize`'s query has not made an OAuth error, it has made
+// a request no protocol defines — and the answer is the plain 400 it was.
 //
 // **IT IS REGISTERED AFTER THE CALL LOG ON PURPOSE.** A refusal here is exactly
 // the request an operator most wants to see afterwards, and the call log is
@@ -779,7 +899,9 @@ function checkDocument(value, where, opts) {
  * parameter named `__proto__`, `constructor` or `prototype` and a query value
  * holding a control character.
  *
- * A refused request is answered 400 in plain text, in both modes.
+ * A refused request is answered 400, in both modes: in the error shape of
+ * the JSON API its path belongs to (`common/surface_refusals.ts`), and in
+ * plain text anywhere else.
  * @returns the middleware
  */
 function guard() {
@@ -827,7 +949,17 @@ function guard() {
         errorCodes.mark(res,
                         code === 'STS-HTTP-0010' ? 'STS-HTTP-0010' :
                         'STS-HTTP-0011');
-        res.status(400).type('text/plain').send(
+        if (surfaceRefusals.answer(req, res, 400,
+                                   'The query string was refused: ' +
+                                   why.detail + ' It is refused before any ' +
+                                   'endpoint sees it.',
+                                   { part: 'query' })) {
+          log.debug("Leaving the validation guard. Refused, in the API's " +
+                    "shape.");
+          return undefined;
+        }
+        // error-code: none — marked just above (STS-HTTP-0010 or -0011).
+        res.status(HttpStatus.BAD_REQUEST).type('text/plain').send(
           'Bad Request: ' + why.detail + '\n\n' +
           'This is refused before any endpoint sees it, in development mode ' +
           'and product mode alike, because no caller of any protocol this ' +

@@ -10,7 +10,7 @@
 //
 // `/admin/pki` and `/admin/keys` mark every key pair that uses a post-quantum
 // algorithm with an icon. The two pages name keys in FOUR vocabularies — a
-// JOSE `alg` (`ML-DSA-44-ES256`), a vendored key-material id
+// JOSE `alg` (`ML-DSA-44-ES256`), a key-material id
 // (`mldsa44-ecdsa-p256-sha256`), an SPKI OID, and the SubjectPublicKeyInfo of a
 // certificate — and a page that decided for itself would decide with whichever
 // spelling it happened to be holding. This is the one function both ask, so an
@@ -41,12 +41,14 @@
 // holder of the private key can do.
 //
 // A LIBRARY (rule 3): it registers no route. It requires `config`, `pkijs`,
-// `asn1js`, `pq_jose.js` and the vendored PQC registry, none of which requires
-// it back, so it is a LEAF.
+// `asn1js`, the algorithm registry and `common/crypto.js` — through which
+// it reads `pq_jose.js`'s composite table and the post-quantum registry
+// since #2647. That registry is this service's own since #1280. None of
+// them requires it back, so it is a LEAF.
 //
 // ---------------------------------------------------------------------------
 // TYPESCRIPT, AS A CLASS (#50, 2026-09-16). `PqcSupport` takes the logger, the
-// JOSE composite table and the vendored registry through its constructor, as
+// JOSE composite table and the post-quantum registry through its constructor,
 // `PqcSupportDeps`. The module still exports `KINDS`, `ofAlgorithm`,
 // `ofCertificate`, `of` and `sentence`, for the unconverted callers. Since
 // #50's R2 the composition root builds the instance
@@ -67,14 +69,14 @@ const log = bunyan.createLogger({
 
 import pkijs = require('pkijs');
 import asn1js = require('asn1js');
-// This service's own JOSE reading of the post-quantum algorithms, for the
-// JOSE composite names the X.509 registry does not use.
-import pqJose = require('./pq_jose');
 import algorithmRegistry = require('./crypto_impl/algorithm_registry');
-// The vendored registry: every post-quantum algorithm by id, name and OID.
-import pqcX509 = require('./crypto_impl/pqc_x509');
-// The JWE key establishment table (#82), for the JOSE KEM names — ML-KEM's
-// key-wrapping forms and the HPKE suites — the X.509 registry does not use.
+// THIS SERVICE'S ONE CRYPTOGRAPHIC MODULE, for three tables (#2647): its own
+// JOSE reading of the post-quantum algorithms (`PQ_JOSE_COMPOSITES`, for the
+// JOSE composite names the X.509 registry does not use); the registry, every
+// post-quantum algorithm by id, name and OID (`pqcAlgorithm()`,
+// `pqcAlgorithmForOid()`), this service's own since #1280; and the JWE key
+// establishment table (#82), for the JOSE KEM names — ML-KEM's key-wrapping
+// forms and the HPKE suites — the X.509 registry does not use.
 import stsCrypto = require('./crypto');
 import InstanceSlot = require('./instance_slot');
 import PqcBadgeView = require('../admin-ui/web_pqc_badge');
@@ -90,7 +92,7 @@ interface PqcInfo {
   standard: string;
 }
 
-// The classical half of a composite, as the vendored registry describes it.
+// The classical half of a composite, as `pqc_x509.js` describes it.
 interface TradDescription {
   kind?: string;
   name?: string;
@@ -99,7 +101,7 @@ interface TradDescription {
   curve?: string;
 }
 
-// One entry of the vendored registry, in the fields this module reads.
+// One entry of `pqc_x509.js`, in the fields this module reads.
 interface RegistryEntry {
   id: string;
   name: string;
@@ -158,8 +160,8 @@ class PqcSupport {
   /**
    * Builds the instance over its dependencies.
    *
-   * @param deps - the logger, the JOSE composite table and the vendored PQC
-   *   registry
+   * @param deps - the logger, the JOSE composite table and the registry
+   *   read through `common/crypto.js`
    */
   constructor(private readonly deps: PqcSupportDeps) {
     deps.log.debug("Entering PqcSupport.constructor().");
@@ -171,8 +173,8 @@ class PqcSupport {
   /**
    * Returns the dependencies the composition root builds the instance with.
    *
-   * @returns this module's logger, `pq_jose.COMPOSITES` and the vendored
-   *   registry
+   * @returns this module's logger, `PQ_JOSE_COMPOSITES` and the
+   *   post-quantum registry, both through `common/crypto.js`
    */
   static defaultDeps(): PqcSupportDeps {
     log.debug("Entering PqcSupport.defaultDeps().");
@@ -182,14 +184,15 @@ class PqcSupport {
     algorithmRegistry.joseNames(function (row: { kind: string }) {
       return row.kind === 'composite';
     }).forEach(function (alg: string) {
-      joseComposites[alg] = pqJose.COMPOSITES[alg];
+      joseComposites[alg] = stsCrypto.PQ_JOSE_COMPOSITES[alg];
     });
     log.debug("Leaving PqcSupport.defaultDeps().");
     return {
       log: log,
       joseComposites: joseComposites,
       joseKem: stsCrypto.describeJweKemAlg,
-      registry: pqcX509
+      registry: { alg: stsCrypto.pqcAlgorithm,
+                  algForOid: stsCrypto.pqcAlgorithmForOid }
     };
   }
 
@@ -227,7 +230,7 @@ class PqcSupport {
   }
 
   // -------------------------------------------------------------------------
-  // BY NAME: a JOSE `alg`, a vendored key-material id, a node key type
+  // BY NAME: a JOSE `alg`, a key-material id, a node key type
   // (`ml-dsa-65`) or an OID. Anything else — every classical spelling — is
   // null.
   // -------------------------------------------------------------------------
@@ -348,6 +351,47 @@ class PqcSupport {
   }
 
   // -------------------------------------------------------------------------
+  // BY THE SIGNATURE ON A CERTIFICATE (#2009 P3): the algorithm its ISSUER
+  // signed it with, which is the one question `ofCertificate()` never asks
+  // (the key decides there). The post-login PIV re-issue reads this to tell
+  // a certificate a classical CA signed from one a post-quantum CA signed.
+  // A certificate that does not parse is null, as there.
+  // -------------------------------------------------------------------------
+  /**
+   * Describes the algorithm a certificate's issuer signed it with.
+   *
+   * @param pem - a PEM certificate
+   * @returns the answer, or null for a classical signature or a certificate
+   *   that does not parse
+   */
+  ofSignature(pem: unknown): PqcInfo | null {
+    const { log } = this.deps;
+    log.debug("Entering PqcSupport.ofSignature().");
+    const block = String(pem || '').match(
+      /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/);
+    if (!block) {
+      log.debug("Leaving PqcSupport.ofSignature(). No certificate.");
+      return null;
+    }
+    let oid = '';
+    try {
+      const der = Buffer.from(block[0].replace(/-----[^-]+-----/g, '')
+        .replace(/\s+/g, ''), 'base64');
+      oid = String(pkijs.Certificate.fromBER(new Uint8Array(der))
+        .signatureAlgorithm.algorithmId || '');
+    } catch (e) {
+      log.debug("Caught in PqcSupport.ofSignature(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving PqcSupport.ofSignature(). Unreadable.");
+      return null;
+    }
+    const out = oid ? this.ofAlgorithm(oid) : null;
+    log.debug("Leaving PqcSupport.ofSignature(). " +
+              (out ? out.kind : 'classical'));
+    return out;
+  }
+
+  // -------------------------------------------------------------------------
   // THE FIRST ANSWER AMONG SEVERAL SPELLINGS OF ONE KEY — a certificate
   // first, because it is the most specific (it is the only one that can see a
   // hybrid), then each name in the order given.
@@ -437,6 +481,7 @@ export = {
   KINDS: PqcSupport.KINDS,
   ofAlgorithm: slot.forward('ofAlgorithm'),
   ofCertificate: slot.forward('ofCertificate'),
+  ofSignature: slot.forward('ofSignature'),
   of: slot.forward('of'),
   sentence: slot.forward('sentence')
 };

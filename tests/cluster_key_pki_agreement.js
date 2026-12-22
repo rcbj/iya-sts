@@ -66,18 +66,37 @@ function sleep(ms) {
 // A fresh copy of each named module under `common/`, with the cached
 // originals restored afterwards. Required in the order given, so a later name
 // requiring an earlier one gets the fresh copy.
+//
+// AND THE PROCESS'S OWN ROLLBACK OF A CERTIFICATE AUTHORITY IS LEFT ALONE
+// (2026-12-17). `pki.js` installs `writeScope.setApplier('p', undoPkiRow)`
+// when it loads, so every fresh copy made here replaced the process's one
+// with its own — which restores rows into the fresh copy's keystore. Every
+// later file in the same process (`run.js` runs them in one) then rolled a
+// unit back into a keystore nobody reads: `tests/unit_pki_atomicity.js`
+// failed its checks 1, 3 and 6 after this file, and passed alone. A fresh
+// node here never rolls a unit back, so its applier is not installed.
 function freshNode(names) {
   log.debug("Entering freshNode().");
   const saved = {};
   const out = {};
+  const writeScope = require('../persistence/write_scope');
+  const setApplier = writeScope.setApplier;
   names.forEach(function (name) {
     const file = require.resolve(path.join(COMMON, name));
     saved[file] = require.cache[file];
     delete require.cache[file];
   });
-  names.forEach(function (name) {
-    out[name] = require(path.join(COMMON, name));
-  });
+  writeScope.setApplier = function (kind) {
+    log.debug("Entering the held setApplier(). " + kind);
+    log.debug("Leaving the held setApplier(). Not installed.");
+  };
+  try {
+    names.forEach(function (name) {
+      out[name] = require(path.join(COMMON, name));
+    });
+  } finally {
+    writeScope.setApplier = setApplier;
+  }
   Object.keys(saved).forEach(function (file) {
     if (saved[file]) {
       require.cache[file] = saved[file];
@@ -431,6 +450,374 @@ async function keysSection(t, kek) {
   log.debug("Leaving keysSection().");
 }
 
+// TWO NODES MINT ONE SET'S NEXT KEY AT ONCE (#1392). Every set is now made
+// with a next key for each unit, wherever it is first made or a unit is
+// added lazily, so two nodes can each write generation N+1 of the same set.
+// `replaceKeySet()` installed and published each node's own next key before
+// the store chose, and each node certified its own; the loser then adopted
+// the winner's and left a certificate over a key nobody holds. The mint
+// offers its generation through `keystore.proposeKeySet()` instead: the
+// store chooses first, and only what it took is published. The control
+// shows the old door publishing both.
+function withNext(base, kid) {
+  log.debug("Entering withNext().");
+  log.debug("Leaving withNext().");
+  return Object.assign({}, base, {
+    generations: { generation: 1, rotated: {}, parentCerts: [],
+                   standby: [{ unit: 'jose:RS256', role: 'next', kid: kid,
+                               kind: 'rsa', alg: 'RS256',
+                               privateKeyPem: 'private-' + kid,
+                               createdAt: Date.now() }] } });
+}
+
+function nextKidIn(blob) {
+  log.debug("Entering nextKidIn().");
+  const one = ((blob && blob.generations && blob.generations.standby) || [])
+    .filter(function (row) {
+      return row.role === 'next';
+    })[0];
+  log.debug("Leaving nextKidIn().");
+  return one ? one.kid : null;
+}
+
+async function mintRaceSection(t, kek) {
+  log.debug("Entering mintRaceSection().");
+  t.log.info('=== 5c. two nodes mint one set\'s next key at once ' +
+             '(#1392) ===');
+  const race = async function (realm, offer) {
+    const store = sharedStore(5);
+    const spiesA = { adopted: [], published: [] };
+    const spiesB = { adopted: [], published: [] };
+    const a = await startNode(store, spiesA);
+    const base = keySet('mint-' + realm);
+    a.remember(realm, base);
+    await a.settleAll();
+    const b = await startNode(store, spiesB);
+    await b.applyStoredChange(realm);
+    const publishedA = [];
+    const publishedB = [];
+    a.setKeyPublisher(function (realmId, blob) {
+      publishedA.push(nextKidIn(blob));
+    });
+    b.setKeyPublisher(function (realmId, blob) {
+      publishedB.push(nextKidIn(blob));
+    });
+    const answers = await Promise.all([
+      offer(a, realm, withNext(base, 'next-a')),
+      offer(b, realm, withNext(base, 'next-b'))]);
+    await Promise.all([a.settleAll(), b.settleAll()]);
+    const row = opened(kek, store.rows.get(realm));
+    return { a: a, b: b, answers: answers, row: row,
+             heldA: nextKidIn(a.sharedBlobFor(realm)),
+             heldB: nextKidIn(b.sharedBlobFor(realm)),
+             publishedA: publishedA, publishedB: publishedB };
+  };
+  // THE CONTROL: the old door publishes each node's own next key.
+  const old = await race('mint-old', function (node, realm, blob) {
+    return Promise.resolve(node.replaceKeySet(realm, blob, 'a next key'));
+  });
+  t.check(old.publishedA.indexOf('next-a') >= 0 &&
+          old.publishedB.indexOf('next-b') >= 0,
+          'THE CONTROL: through replaceKeySet() each node publishes a next ' +
+          'key of its own before the store has chosen',
+          JSON.stringify({ a: old.publishedA, b: old.publishedB }));
+  const agreed = await race('mint-agreed', function (node, realm, blob) {
+    return node.proposeKeySet(realm, blob, 'a next key');
+  });
+  const won = agreed.answers.filter(function (one) {
+    return one && one.ok;
+  });
+  const lost = agreed.answers.filter(function (one) {
+    return one && !one.ok && one.reason === 'lost' && one.adopted;
+  });
+  t.check(won.length === 1 && lost.length === 1,
+          'two nodes offering generation 1 of one set at once: one is ' +
+          'taken, the other loses and adopts', JSON.stringify(agreed.answers));
+  const winner = agreed.answers[0].ok ? 'next-a' : 'next-b';
+  const loser = winner === 'next-a' ? 'next-b' : 'next-a';
+  t.check(nextKidIn(agreed.row) === winner && agreed.heldA === winner &&
+          agreed.heldB === winner,
+          'the row and both nodes hold the winner\'s next key',
+          JSON.stringify({ row: nextKidIn(agreed.row), a: agreed.heldA,
+                           b: agreed.heldB }));
+  t.check(agreed.publishedA.concat(agreed.publishedB).indexOf(loser) < 0,
+          'AND THE LOSER\'S NEXT KEY WAS NEVER PUBLISHED, by either node: ' +
+          'so nothing certified it either (helpers.js certifies only what ' +
+          'proposeKeySet() took)',
+          JSON.stringify({ a: agreed.publishedA, b: agreed.publishedB }));
+  log.debug("Leaving mintRaceSection().");
+}
+
+// A REVOKED SIGNER WITHDRAWN ON ONE NODE IS WITHDRAWN ON EVERY NODE (#1392,
+// rcbj's D4). A keyCompromise revoke ends a retired key's grace in a new
+// generation (`helpers.endRetiredGrace()`), offered through
+// `proposeKeySet()`. The node that did not see it adopts it from the row, and
+// a node still holding the older generation cannot offer the key back.
+function withRetired(base, generation, until, reason) {
+  log.debug("Entering withRetired().");
+  log.debug("Leaving withRetired().");
+  return Object.assign({}, base, {
+    generations: { generation: generation, rotated: {}, parentCerts: [],
+                   standby: [{ unit: 'jose:RS256', role: 'retired',
+                               kid: 'retired-1', kind: 'rsa', alg: 'RS256',
+                               privateKeyPem: 'private-retired-1',
+                               createdAt: Date.now() - 1000,
+                               retiredAt: Date.now() - 1000,
+                               retiredUntil: until, reason: reason }] } });
+}
+
+async function withdrawalSection(t, kek) {
+  log.debug("Entering withdrawalSection().");
+  t.log.info('=== 5g. a revoked signer withdrawn on one node is withdrawn ' +
+             'on both (#1392, D4) ===');
+  const realm = 'withdrawn';
+  const store = sharedStore(5);
+  const a = await startNode(store, { adopted: [], published: [] });
+  const base = keySet('withdrawn');
+  const later = Date.now() + 30 * 86400000;
+  const graced = withRetired(base, 1, later, 'revoked');
+  a.remember(realm, graced);
+  await a.settleAll();
+  const b = await startNode(store, { adopted: [], published: [] });
+  await b.applyStoredChange(realm);
+  const retiredIn = function (blob) {
+    log.debug("Entering retiredIn().");
+    const one = ((blob && blob.generations && blob.generations.standby) ||
+                 []).filter(function (row) {
+      return row.kid === 'retired-1';
+    })[0];
+    log.debug("Leaving retiredIn().");
+    return one || null;
+  };
+  const now = Date.now();
+  const taken = await a.proposeKeySet(realm,
+    withRetired(base, 2, now, 'compromised'), 'the grace of retired-1 ended');
+  const applied = await b.applyStoredChange(realm);
+  const heldB = retiredIn(b.sharedBlobFor(realm));
+  t.check(taken && taken.ok && applied && heldB &&
+          Number(heldB.retiredUntil) <= now &&
+          heldB.reason === 'compromised',
+          'node B, which did not withdraw the key, holds it withdrawn once ' +
+          'the change reaches it',
+          JSON.stringify({ taken: taken, held: heldB }));
+  // Node B offering what it held BEFORE (generation 1, still in grace) as
+  // its own generation 2 loses to the row and adopts the withdrawal.
+  const stale = await b.proposeKeySet(realm,
+    withRetired(base, 2, later, 'revoked'), 'a stale offer');
+  const row = retiredIn(opened(kek, store.rows.get(realm)));
+  t.check(stale && !stale.ok && row && Number(row.retiredUntil) <= now &&
+          Number(retiredIn(b.sharedBlobFor(realm)).retiredUntil) <= now,
+          'and a node offering its older view of the same generation does ' +
+          'not publish the withdrawn key again',
+          JSON.stringify({ stale: stale, row: row }));
+  log.debug("Leaving withdrawalSection().");
+}
+
+// TWO REQUEST WORKERS OF ONE NODE MINT ONE SET'S NEXT KEY AT ONCE (#1392's
+// review). With `cluster.mode=off` no store arbitrates, and each worker's
+// `replaceKeySet()` published its own next key marked confirmed, which the
+// front process adopted whichever came second. Now a worker asks the front
+// process first (`keystore.proposeKeySet()` through its proposer), and the
+// front takes the first offer (`arbitrateProposal()`) and refuses a
+// confirmed publish that would roll its set back (`rollsBack()`). Three
+// keystores: one front, two workers whose proposer is the front.
+async function workerMintSection(t, _kek) {
+  log.debug("Entering workerMintSection().");
+  t.log.info('=== 5d. two workers of one node mint one set\'s next key ' +
+             '(#1392) ===');
+  const before = process.env.STS_CLUSTER_MODE;
+  process.env.STS_CLUSTER_MODE = 'off';
+  try {
+    const store = sharedStore(5);
+    const front = await startNode(store, { adopted: [], published: [] });
+    const workers = [];
+    for (let i = 0; i < 2; i++) {
+      workers.push(await startNode(store, { adopted: [], published: [] }));
+    }
+    t.check(!front.arbitrates() && !workers[0].arbitrates(),
+            'precondition: no store arbitrates (cluster.mode=off)');
+    const realm = 'worker-mint';
+    const base = keySet('worker-mint');
+    [front].concat(workers).forEach(function (one) {
+      one.adoptShared(realm, base);
+    });
+    // THE CONTROL: the old door, each worker's own next key confirmed.
+    const controlA = workers[0].replaceKeySet(realm,
+      withNext(base, 'old-a'), 'a next key');
+    const controlB = workers[1].replaceKeySet(realm,
+      withNext(base, 'old-b'), 'a next key');
+    t.check(controlA.ok && controlB.ok &&
+            nextKidIn(workers[0].sharedBlobFor(realm)) !==
+              nextKidIn(workers[1].sharedBlobFor(realm)),
+            'THE CONTROL: through replaceKeySet() each worker installs a ' +
+            'next key of its own',
+            JSON.stringify([controlA, controlB]));
+    [front].concat(workers).forEach(function (one) {
+      one.adoptShared(realm, base);
+    });
+    const offered = [];
+    workers.forEach(function (one) {
+      one.setKeyProposer(function (realmId, blob) {
+        offered.push(nextKidIn(blob));
+        return Promise.resolve(front.arbitrateProposal(realmId, blob));
+      });
+    });
+    const answers = await Promise.all([
+      workers[0].proposeKeySet(realm, withNext(base, 'next-a'), 'a next key'),
+      workers[1].proposeKeySet(realm, withNext(base, 'next-b'), 'a next key')
+    ]);
+    const won = answers.filter(function (one) {
+      return one && one.ok;
+    });
+    const lost = answers.filter(function (one) {
+      return one && !one.ok && one.reason === 'lost' && one.adopted;
+    });
+    t.check(offered.length === 2 && won.length === 1 && lost.length === 1,
+            'both offers reach the front process; one is taken and the ' +
+            'other loses and adopts', JSON.stringify({ offered: offered,
+                                                       answers: answers }));
+    const winner = answers[0].ok ? 'next-a' : 'next-b';
+    const loser = winner === 'next-a' ? 'next-b' : 'next-a';
+    t.check(nextKidIn(front.sharedBlobFor(realm)) === winner &&
+            nextKidIn(workers[0].sharedBlobFor(realm)) === winner &&
+            nextKidIn(workers[1].sharedBlobFor(realm)) === winner,
+            'the front and both workers hold the winner\'s next key, and no ' +
+            'process holds ' + loser);
+    // NEVER BACKWARDS: a confirmed publish from an older copy (the base,
+    // or a rival of the held generation) is refused by the front process.
+    const held = front.sharedBlobFor(realm);
+    t.check(front.rollsBack(held, base) &&
+            front.rollsBack(held, withNext(base, loser)) &&
+            !front.rollsBack(held, held) &&
+            !front.rollsBack(held, Object.assign({}, withNext(base, 'two'), {
+              generations: Object.assign({},
+                withNext(base, 'two').generations, { generation: 2 }) })),
+            'a lower or rival confirmed generation is refused by the front; ' +
+            'the held set and a higher one are not');
+    // A DECISION THAT ARRIVES AFTER THE WORKER STOPPED WAITING (#1392's
+    // review). The front had taken the set and told every other worker; the
+    // one that offered it hears only this answer, and dropping it left that
+    // worker on a set no other process held.
+    const settleKeysDecision =
+      require('../common/request_worker').settleKeysDecision;
+    const later = Object.assign({}, withNext(base, 'late'), {
+      generations: Object.assign({}, withNext(base, 'late').generations,
+        { generation: 2 }) });
+    const lateWorker = await startNode(store, { adopted: [], published: [] });
+    lateWorker.adoptShared(realm, held);
+    const lateAnswer = settleKeysDecision(new Map(), {
+      id: 41, realm: realm, won: true, blob: later, why: '' }, lateWorker);
+    t.check(lateAnswer === 'adopted' &&
+            nextKidIn(lateWorker.sharedBlobFor(realm)) === 'late',
+            'a late decision is adopted by the worker that stopped waiting',
+            JSON.stringify({ answer: lateAnswer,
+                             held: nextKidIn(lateWorker.sharedBlobFor(realm))
+                           }));
+    const stale = settleKeysDecision(new Map(), {
+      id: 42, realm: realm, won: false, blob: held, why: '' }, lateWorker);
+    t.check(stale === 'ignored' &&
+            nextKidIn(lateWorker.sharedBlobFor(realm)) === 'late',
+            'a late decision older than the set the worker holds now ' +
+            'changes nothing', stale);
+    let settledWith = null;
+    const waiting = new Map();
+    waiting.set(43, function (answer) {
+      settledWith = answer;
+    });
+    const onTime = settleKeysDecision(waiting, {
+      id: 43, realm: realm, won: true, blob: later, why: '' }, lateWorker);
+    t.check(onTime === 'settled' && settledWith && settledWith.id === 43 &&
+            waiting.size === 0,
+            'a decision for an offer still waiting settles that offer', onTime);
+  } finally {
+    process.env.STS_CLUSTER_MODE = before;
+  }
+  log.debug("Leaving workerMintSection().");
+}
+
+// THE MARK NAMING THE KEY A REVOCATION ROTATES SURVIVES A MERGE (#1392's
+// review). `markRotation()` adds `rotates` to an entry already on the list,
+// on one node; the other node's copy of that entry lacks it. Kept only when
+// both copies carried one date, the mark was lost to an unmarked copy with
+// an earlier date, and the key it names would have been certified again.
+function rotationMarkSection(t) {
+  log.debug("Entering rotationMarkSection().");
+  t.log.info('=== 5f. a rotation mark survives the revocation merge ' +
+             '(#1392) ===');
+  const entry = function (at, mark) {
+    const one = { serialHex: '0a1b', reason: 'keyCompromise', revokedAt: at };
+    if (mark) {
+      one.rotates = mark;
+    }
+    return one;
+  };
+  const listOf = function (one) {
+    return { revoked: { jose: one ? [one] : [] } };
+  };
+  const mergedEntry = function (base, mine, theirs) {
+    const merged = pkiMerge.merge(listOf(base), listOf(mine), listOf(theirs));
+    return ((merged.row.revoked && merged.row.revoked.jose) || [])[0] || null;
+  };
+  const early = '2026-12-17T10:00:00.000Z';
+  const late = '2026-12-17T10:00:05.000Z';
+  const cases = [
+    ['the same date, the mark on mine',
+     mergedEntry(entry(early), entry(early, 'kid-r'), entry(early))],
+    ['the same date, the mark on theirs',
+     mergedEntry(entry(early), entry(early), entry(early, 'kid-r'))],
+    ['the mark on the later copy, mine',
+     mergedEntry(null, entry(late, 'kid-r'), entry(early))],
+    ['the mark on the later copy, theirs',
+     mergedEntry(null, entry(early), entry(late, 'kid-r'))]
+  ];
+  cases.forEach(function (one) {
+    t.check(one[1] && one[1].rotates === 'kid-r' &&
+            one[1].revokedAt === early,
+            'the merge keeps the rotation mark and the earlier date: ' +
+            one[0], JSON.stringify(one[1]));
+  });
+  const neither = mergedEntry(null, entry(late), entry(early));
+  t.check(neither && !neither.rotates && neither.revokedAt === early,
+          'and invents no mark where neither copy had one',
+          JSON.stringify(neither));
+  log.debug("Leaving rotationMarkSection().");
+}
+
+// A PROPOSED GENERATION IS WRITTEN AFTER THE DATA-KEY ROWS (#391; #1392's
+// review). `proposeKeySet()` merged the row directly, so a row another node
+// had sealed under a data key not held here yet failed the proposal rather
+// than being read again. Through `writeAfterDeks()` the failure is retried
+// once after the data-key rows are read.
+async function proposeDekSection(t, _kek) {
+  log.debug("Entering proposeDekSection().");
+  t.log.info('=== 5e. a proposal waits for the data-key rows (#391) ===');
+  const store = sharedStore(1);
+  const merge = store.mergeKeys;
+  let calls = 0;
+  store.mergeKeys = function (realm, cipher, fn) {
+    calls += 1;
+    if (calls === 1) {
+      return Promise.reject(new Error('the data encryption key dek-x it ' +
+                                      'names is not held here'));
+    }
+    return merge(realm, cipher, fn);
+  };
+  const node = await startNode(store, { adopted: [], published: [] });
+  t.check(node.arbitrates(), 'precondition: the store arbitrates');
+  const base = keySet('propose-dek');
+  node.remember('propose-dek', base);
+  await node.settleAll();
+  calls = 0;
+  const answer = await node.proposeKeySet('propose-dek',
+    withNext(base, 'dek-next'), 'a next key');
+  t.check(answer.ok && calls === 2 &&
+          nextKidIn(node.sharedBlobFor('propose-dek')) === 'dek-next',
+          'a merge refused for a data key not held yet is read again and ' +
+          'retried once, and the generation is taken',
+          JSON.stringify({ answer: answer, calls: calls }));
+  log.debug("Leaving proposeDekSection().");
+}
+
 // A generation minted from a set that already lost must not become the row.
 // Single-node does not merge (`cluster.mode=off`); the request pool adopts a
 // confirmed publish, and `replaceKeySet()` marks every generation confirmed.
@@ -671,6 +1058,34 @@ async function mergeSection(t, kek) {
           'a certificate slot both nodes filled keeps the first, and the ' +
           'displaced certificate\'s serial is kept in the issued register ' +
           'so OCSP does not answer `unknown` about it', slot.row);
+  const sshBase = {
+    sshUserCa: { fingerprint: 'old' },
+    sshIssued: [{ serialHex: '10', notAfter: future }]
+  };
+  const sshMerge = pkiMerge.merge(sshBase, {
+    sshUserCa: { fingerprint: 'mine' },
+    sshIssued: [
+      { serialHex: 'aa', notAfter: future, revokedAt: '2026-01-02T00:00:00Z' },
+      { serialHex: 'ee', notAfter: '2000-01-01T00:00:00Z' }
+    ]
+  }, {
+    sshUserCa: { fingerprint: 'theirs' },
+    sshIssued: [
+      { serialHex: 'aa', notAfter: future, revokedAt: '2026-01-03T00:00:00Z' },
+      { serialHex: 'bb', notAfter: future }
+    ]
+  });
+  t.equal(sshMerge.row.sshUserCa.fingerprint, 'theirs',
+          'the SSH user CA is first writer wins');
+  t.check(sshMerge.row.sshIssued.some(function (one) {
+    return one.serialHex === 'aa' &&
+      one.revokedAt === '2026-01-02T00:00:00Z';
+  }) && sshMerge.row.sshIssued.some(function (one) {
+    return one.serialHex === 'bb';
+  }) && !sshMerge.row.sshIssued.some(function (one) {
+    return one.serialHex === 'ee';
+  }), 'SSH serials union, the earliest revocation survives, and expired ' +
+      'certificates are pruned', sshMerge.row.sshIssued);
   log.debug("Leaving mergeSection().");
 }
 
@@ -1388,23 +1803,70 @@ async function run(t) {
     STS_KEYS_KEK_PROVIDER: process.env.STS_KEYS_KEK_PROVIDER,
     STS_KEYS_KEK_FILE: process.env.STS_KEYS_KEK_FILE,
     STS_CLUSTER_MODE: process.env.STS_CLUSTER_MODE,
-    STS_PERSISTENCE_MODE: process.env.STS_PERSISTENCE_MODE
+    STS_PERSISTENCE_MODE: process.env.STS_PERSISTENCE_MODE,
+    STS_SECRETS_ALLOW_LOCAL_SECRETS:
+      process.env.STS_SECRETS_ALLOW_LOCAL_SECRETS
   };
   // The environment layer and not `setOverride()`: all of these are
   // restart-only rows, which `tests/keystore.js` argues. The cluster mode is
   // what `keystore.arbitrates()` asks — `off` keeps a single node's upsert —
   // and it resolves only on a postgres store; no store is opened for it.
+  //
+  // mode() DOES NOT READ THAT SETTING, ONCE A FILE HAS GATED (#1381).
+  // `persistence.start()` calls `cluster.gate()`, and with the cluster off —
+  // development, or the ldif store `appconfig_persistence.js` opens — the
+  // resolution is `off` and `mode()` answers it for the rest of the process.
+  // This file then sets `STS_CLUSTER_MODE` and `arbitrates()` still says no,
+  // so every section that requires a cluster fails, starting at "two keystore
+  // instances, both on a store that can arbitrate", and a later read of a
+  // key set that was never agreed throws on `certB64`. Run alone, nothing
+  // has gated, `mode()` reads the setting, and the file passes. The same
+  // shape as `tests/keystore.js` forgetting keys another file already built.
+  //
+  // The gate below is that earlier file, so the failure happens when this
+  // file runs alone too. It runs only when this process is not already a
+  // member: an off gate starts no heartbeat, and `reset()` then drops the
+  // resolution that gate stored. A process that already holds a driver and
+  // a node id is left as it is — `reset()` would drop that membership.
+  // `reset()` also clears the variable a worker inherits its mode from,
+  // which `resolve()` prefers to the setting; it is put back in the
+  // finally, and stays unset while the sections run.
+  const cluster = require('../cluster/cluster');
+  const wasEnabled = cluster.enabled();
+  const savedInternal = {
+    STS_CLUSTER_INTERNAL_MODE: process.env.STS_CLUSTER_INTERNAL_MODE,
+    STS_CLUSTER_INTERNAL_NODE_ID: process.env.STS_CLUSTER_INTERNAL_NODE_ID,
+    STS_CLUSTER_INTERNAL_SERVICE_TOKEN:
+      process.env.STS_CLUSTER_INTERNAL_SERVICE_TOKEN
+  };
   process.env.STS_KEYS_SOURCE = 'persisted';
   process.env.STS_KEYS_KEK_PROVIDER = 'file';
   process.env.STS_SECRETS_ALLOW_LOCAL_SECRETS = 'true';
   process.env.STS_KEYS_KEK_FILE = kekFile;
   process.env.STS_CLUSTER_MODE = 'active-active';
   process.env.STS_PERSISTENCE_MODE = 'postgres';
+  let dropped = false;
   try {
+    if (!wasEnabled) {
+      delete process.env.STS_CLUSTER_INTERNAL_MODE;
+      process.env.STS_CLUSTER_MODE = 'off';
+      await cluster.gate(null);
+      process.env.STS_CLUSTER_MODE = 'active-active';
+      cluster.reset();
+      dropped = true;
+    }
+    t.equal(cluster.mode(), 'active-active',
+            'the mode arbitrates() reads is the setting this file set, ' +
+            'including where a gate had remembered off');
     await offSection(t, kek);
     await resealSection(t);
     await keysSection(t, kek);
     await lineageSection(t, kek);
+    await mintRaceSection(t, kek);
+    await withdrawalSection(t, kek);
+    await workerMintSection(t, kek);
+    await proposeDekSection(t, kek);
+    rotationMarkSection(t);
     await mergeSection(t, kek);
     await publishedNotRevokedSection(t, kek);
     await unadoptedMergeSection(t, kek);
@@ -1416,6 +1878,25 @@ async function run(t) {
     await revocationDurabilitySection(t);
     await spiffeSection(t);
   } finally {
+    // A gate that threw never reached reset(); drop its resolution too, and
+    // only where this file gated. A process that was already a member keeps
+    // the driver, the heartbeat and the resolution it had.
+    if (!wasEnabled && !dropped) {
+      try {
+        cluster.reset();
+      } catch (e) {
+        // The section already failed. A throw here would replace that
+        // failure with one about the reset.
+        log.debug("Caught in run(): " + ((e && e.message) || e));
+      }
+    }
+    Object.keys(savedInternal).forEach(function (name) {
+      if (savedInternal[name] === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = savedInternal[name];
+      }
+    });
     Object.keys(saved).forEach(function (name) {
       if (saved[name] === undefined) {
         delete process.env[name];

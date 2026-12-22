@@ -153,6 +153,7 @@ import helpers = require('../common/helpers');
 // Which listener answers the console's authorization server and API (#472).
 // A LEAF.
 import listenerMap = require('../common/listener_map');
+import HttpStatus = require('../common/http_status');
 const { log, xmlEscape, baseUrlOf, parseBody, userFor,
         // The parts of an upload, for the RFC 9728 import's file field: the
         // one place this console needs a FILENAME, which parseBody() does not
@@ -213,7 +214,6 @@ const pagingOf = adminViews.pagingOf;
 const pagingJson = adminViews.pagingJson;
 const pagedRows = adminViews.pagedRows;
 const tokensView = adminViews.tokensView;
-const sessionProtocolsIn = adminViews.sessionProtocolsIn;
 const sessionsView = adminViews.sessionsView;
 const DEFAULT_PER_PAGE = adminViews.DEFAULT_PER_PAGE;
 const DELEGATION_PER_PAGE = adminViews.DELEGATION_PER_PAGE;
@@ -222,27 +222,21 @@ const auditView = adminViews.auditView;
 const errorCodesView = adminViews.errorCodesView;
 const usedAssertionsView = adminViews.usedAssertionsView;
 const delegationView = adminViews.delegationView;
-const delegationPolicyView = adminViews.delegationPolicyView;
 const clusterSummary = adminViews.clusterSummary;
 const permissionGroupsView = adminViews.permissionGroupsView;
 const queryOne = adminViews.queryOne;
 const chooserMatches = adminViews.chooserMatches;
 const claimsRequestPreview = adminViews.claimsRequestPreview;
-const claimsRequestJson = adminViews.claimsRequestJson;
 const userinfoClaimsJson = adminViews.userinfoClaimsJson;
 const signalsJson = adminViews.signalsJson;
-const signalsState = adminViews.signalsState;
 const ssfJson = adminViews.ssfJson;
 const ssfDeadLettersJson = adminViews.ssfDeadLettersJson;
 const caepJson = adminViews.caepJson;
 const caepSessionsState = adminViews.caepSessionsState;
 const caepApplicationsState = adminViews.caepApplicationsState;
-const caepSessionsJson = adminViews.caepSessionsJson;
 const riscJson = adminViews.riscJson;
 const riscAccountsState = adminViews.riscAccountsState;
 const riscApplicationsState = adminViews.riscApplicationsState;
-const riscAccountsJson = adminViews.riscAccountsJson;
-const spiffeListeners = adminViews.spiffeListeners;
 const spiffeJson = adminViews.spiffeJson;
 const spiffeEntriesJson = adminViews.spiffeEntriesJson;
 const spiffeAgentsJson = adminViews.spiffeAgentsJson;
@@ -251,19 +245,12 @@ const spiffeSelectorText = adminViews.spiffeSelectorText;
 const newUserContainer = adminViews.newUserContainer;
 const CREDENTIAL_CHOICES = adminViews.CREDENTIAL_CHOICES;
 const knownUserKeys = adminViews.knownUserKeys;
-const saml2ServiceProviders = adminViews.saml2ServiceProviders;
 const saml2Facts = adminViews.saml2Facts;
 const valuesFor = adminViews.valuesFor;
-const saml11RelyingParties = adminViews.saml11RelyingParties;
 const saml11Facts = adminViews.saml11Facts;
 const asDriftRows = adminViews.asDriftRows;
-const asTruthRequest = adminViews.asTruthRequest;
 const pageParamsOf = adminViews.pageParamsOf;
-const NOT_A_VIEW = adminViews.NOT_A_VIEW;
 const applicationPermissionsState = adminViews.applicationPermissionsState;
-const federationRow = adminViews.federationRow;
-const peopleRows = adminViews.peopleRows;
-const mergeFactors = adminViews.mergeFactors;
 /**
  * Builds a query string from the current parameters plus overrides, empty
  * values omitted; admin_views.ts's queryWith(), re-exported for the pages
@@ -275,36 +262,24 @@ const queryWith = adminViews.queryWith;
  * admin_views.ts; `?per=` overrides it.
  */
 const DEFAULT_BLOCKS_PER_PAGE = adminViews.DEFAULT_BLOCKS_PER_PAGE;
-const sessionRowsFor = adminViews.sessionRowsFor;
-const tokensBySession = adminViews.tokensBySession;
-const logoutInventoryFor = adminViews.logoutInventoryFor;
 const logoutFamilies = adminViews.logoutFamilies;
 
-const claimSetsJson = adminViews.claimSetsJson;
 const claimsJson = adminViews.claimsJson;
 const claimsPreviewUser = adminViews.claimsPreviewUser;
 const claimsRequestParameter = adminViews.claimsRequestParameter;
 const consentView = adminViews.consentView;
 const consoleRpSession = adminViews.consoleRpSession;
-const cryptoView = adminViews.cryptoView;
-const directoryPageJson = adminViews.directoryPageJson;
 const gateStateFor = adminViews.gateStateFor;
-const keysExport = adminViews.keysExport;
-const keysView = adminViews.keysView;
 const metricsJson = adminViews.metricsJson;
 const permissionsView = adminViews.permissionsView;
 const realmJson = adminViews.realmJson;
-const realmRootUrl = adminViews.realmRootUrl;
-const realmSettingRows = adminViews.realmSettingRows;
 const realmsJson = adminViews.realmsJson;
 const rolesPreview = adminViews.rolesPreview;
 const rolesRegister = adminViews.rolesRegister;
-const rolesView = adminViews.rolesView;
 const samlAssertionSeconds = adminViews.samlAssertionSeconds;
 const samlAssertionsJson = adminViews.samlAssertionsJson;
 const samlAttributesJson = adminViews.samlAttributesJson;
 const scimJson = adminViews.scimJson;
-const scimMappingRow = adminViews.scimMappingRow;
 const scimMonitorJson = adminViews.scimMonitorJson;
 const signOnSessionRows = adminViews.signOnSessionRows;
 const tokenLifetimesJson = adminViews.tokenLifetimesJson;
@@ -312,47 +287,27 @@ const tokenSetView = adminViews.tokenSetView;
 const vcJson = adminViews.vcJson;
 const vcPreviewUser = adminViews.vcPreviewUser;
 const vpConfigJson = adminViews.vpConfigJson;
-const xacmlDecideView = adminViews.xacmlDecideView;
-const xacmlEditorView = adminViews.xacmlEditorView;
-const xacmlMonitorView = adminViews.xacmlMonitorView;
-const xacmlPepsView = adminViews.xacmlPepsView;
-const xacmlPoliciesView = adminViews.xacmlPoliciesView;
-const xacmlView = adminViews.xacmlView;
 
-const APPLICATION_ACTIONS = adminActions.APPLICATION_ACTIONS;
 const CONSENT_ACTIONS = adminActions.CONSENT_ACTIONS;
-const FIELD_PREFIX = adminActions.FIELD_PREFIX;
-const FORM_FURNITURE = adminActions.FORM_FURNITURE;
-const MFA_ACTIONS = adminActions.MFA_ACTIONS;
 const PERMISSION_ACTIONS = adminActions.PERMISSION_ACTIONS;
 const ROLE_ACTIONS = adminActions.ROLE_ACTIONS;
 const ROLE_MEMBER_KINDS = adminActions.ROLE_MEMBER_KINDS;
 const SAML11_RP_KIND = adminActions.SAML11_RP_KIND;
 const SAML2_SP_KIND = adminActions.SAML2_SP_KIND;
-const SAML_ASSERTION_KEYS = adminActions.SAML_ASSERTION_KEYS;
 const SAML_ASSERTION_SETTINGS = adminActions.SAML_ASSERTION_SETTINGS;
 /**
  * The actions the console's own Shared Signals inbox takes, from
  * admin_actions.ts.
  */
 const SIGNALS_CONSOLE_ACTIONS = adminActions.SIGNALS_CONSOLE_ACTIONS;
-const SPIFFE_AGENT_ACTIONS = adminActions.SPIFFE_AGENT_ACTIONS;
-const SPIFFE_ENTRY_ACTIONS = adminActions.SPIFFE_ENTRY_ACTIONS;
-const SPIFFE_FIELD_ATTRIBUTES = adminActions.SPIFFE_FIELD_ATTRIBUTES;
-const TOKEN_LIFETIME_KEYS = adminActions.TOKEN_LIFETIME_KEYS;
-const USERS_ACTIONS = adminActions.USERS_ACTIONS;
-const USER_FIELD_PREFIX = adminActions.USER_FIELD_PREFIX;
-const applicationFieldsFrom = adminActions.applicationFieldsFrom;
 const applicationsAction = adminActions.applicationsAction;
 const asAction = adminActions.asAction;
 const caepAction = adminActions.caepAction;
 const claimsAction = adminActions.claimsAction;
 const configAction = adminActions.configAction;
-const configKnows = adminActions.configKnows;
 const configSettingFor = adminActions.configSettingFor;
 const consentAction = adminActions.consentAction;
 const federationAction = adminActions.federationAction;
-const fieldToAttribute = adminActions.fieldToAttribute;
 const groupsAction = adminActions.groupsAction;
 /**
  * Reads the `jti` out of a pasted token, or takes the text as a jti;
@@ -360,13 +315,10 @@ const groupsAction = adminActions.groupsAction;
  */
 const jtiFrom = adminActions.jtiFrom;
 const logoutAction = adminActions.logoutAction;
-const mfaAction = adminActions.mfaAction;
-const noXacml = adminActions.noXacml;
 const permissionsAction = adminActions.permissionsAction;
 const rbacAction = adminActions.rbacAction;
 const realmsAction = adminActions.realmsAction;
 const riscAction = adminActions.riscAction;
-const roleMemberKindOf = adminActions.roleMemberKindOf;
 const rolesAction = adminActions.rolesAction;
 const saml11Action = adminActions.saml11Action;
 const saml2Action = adminActions.saml2Action;
@@ -376,13 +328,9 @@ const sessionsAction = adminActions.sessionsAction;
 const signalsAction = adminActions.signalsAction;
 const spiffeAgentsAction = adminActions.spiffeAgentsAction;
 const spiffeBrokersAction = adminActions.spiffeBrokersAction;
-const spiffeCommaList = adminActions.spiffeCommaList;
 const spiffeEntriesAction = adminActions.spiffeEntriesAction;
-const spiffeUnknownAction = adminActions.spiffeUnknownAction;
 const spiffeAction = adminActions.spiffeAction;
-const SPIFFE_ACTIONS = adminActions.SPIFFE_ACTIONS;
 const ssfAction = adminActions.ssfAction;
-const sweepText = adminActions.sweepText;
 const tokenAction = adminActions.tokenAction;
 const tokenLifetimesAction = adminActions.tokenLifetimesAction;
 const truthy = adminActions.truthy;
@@ -390,7 +338,6 @@ const userFieldsFrom = adminActions.userFieldsFrom;
 const usersAction = adminActions.usersAction;
 const vcAction = adminActions.vcAction;
 const vpConfigAction = adminActions.vpConfigAction;
-const xacmlAction = adminActions.xacmlAction;
 import config = require('../common/config');
 // #480: the names this service signs under, in one place (a library).
 import IssuerNames = require('../common/issuer_names');
@@ -440,6 +387,7 @@ import mode = require('../common/mode');
 // this console does the most of it.
 import version = require('../common/version');
 import ShellDocument = require('../common/shell_document');
+import ScriptIntegrity = require('../common/script_integrity');
 import WebNavSections = require('../common/web_nav_sections');
 const APP_VERSION = version.load();
 const APP_BUILD_INFO = version.buildInfo(APP_VERSION);
@@ -783,16 +731,12 @@ import krb5Principals = require('../kerberos/krb5_principals');
 // requires only `config`, `bunyan` and zod, so it closes no cycle here and
 // moves nothing in the route order.
 import validation = require('../common/validation');
-// THE CLOSED SETS a console form is held to (#86). A LEAF (rule 3) requiring
-// only `bunyan`; `mgmt-api/admin_api.ts` fills its register at wire time from
-// the OpenAPI table, and the check below reads it. A register both modules
-// require in the ordinary direction, not a slot: neither calls the other.
-import closedSets = require('../common/closed_sets');
 import InstanceSlot = require('../common/instance_slot');
 // This thread's identity (#364): a request worker is a thread of this
 // process, so the pid alone no longer tells two of them apart.
 import WorkerChannel = require('../common/worker_channel');
 import ProtocolSettingsPage = require('./web_protocol_settings');
+import ClusterStatusPage = require('./web_cluster_status');
 import RolesPage = require('./web_roles');
 import GroupsPage = require('./web_groups');
 import AuditPage = require('./web_audit');
@@ -812,6 +756,9 @@ import DashboardPage = require('./web_dashboard');
 // The Protocols pages drawn as tabs (2026-10-12): the stylesheet marks the
 // tab being read, and only `web_pages.ts` knows every tab id.
 import WebPagesTable = require('./web_pages');
+
+// One response's script set (`ShellDocument.scripts()`).
+type ShellScripts = ReturnType<typeof ShellDocument.scripts>;
 
 // REQUIRED FOR THE ORDER THEY WERE ALWAYS REQUIRED IN, AND READ NOWHERE HERE
 // (#50). TypeScript drops an `import … = require()` whose name nothing reads,
@@ -1237,6 +1184,47 @@ const SECTIONS = [
                'browser was asked about attestation, the resident key or the ' +
                'attachment. Who holds a key is on that person\'s row under ' +
                '<a href="/admin/users">Users</a>.' },
+      // THE #1955 HARDWARE-TOKEN MECHANISMS, ONE PROTOCOLS PAGE EACH (#2049,
+      // rcbj 2026-11-23), beside the second factors because each answers
+      // *what does this mechanism do, and how is it configured* about a
+      // credential a person carries. The registers stay Directory →
+      // Hardware tokens (`/admin/hardware-tokens`), which keeps its tabs:
+      // where a page is filed is decided by the question it answers. Each
+      // is a row of PROTOCOL_SETTINGS_PAGES with a settings group of its
+      // own; they were scattered over Devices, TOTP MFA and PKI.
+      { path: '/admin/hardware-tokens-settings', label: 'Hardware tokens',
+        blurb: 'What a hardware-token register is and what a token proves: ' +
+               'a serial recorded only from the token\'s own attestation ' +
+               '(FIDO enterprise attestation, a YubiKey PIV attestation), ' +
+               'the evidence that earns <code>amr hwk</code> and ' +
+               '<code>pkinit-hardware</code>, the token facts XACML reads, ' +
+               'and retiring a lost token\'s credentials. The ' +
+               '<code>hardwareTokens.*</code> setting. The tokens ' +
+               'themselves are Directory → Hardware tokens.' },
+      // PIV with the tokens rather than beside PKI: its settings decide
+      // what an attested key on a card must be and whether a card signs a
+      // person in, which is a question about the token; the profiles it
+      // issues under are PKI's.
+      { path: '/admin/piv', label: 'PIV',
+        blurb: 'PIV and CAC smart cards (FIPS 201, NIST SP 800-73): the ' +
+               'YubiKey PIV attestation a slot certificate is issued ' +
+               'against, the PIN and touch policies an attested key must ' +
+               'hold, whether a card-authentication (9e) certificate signs ' +
+               'in, key-management escrow, and outside issuers mapped by ' +
+               'card UUID. Every <code>piv.*</code> setting.' },
+      { path: '/admin/yubiotp', label: 'YubiKey OTP',
+        blurb: 'Yubico OTP, checked by this service with the AES key it ' +
+               'holds: whether a slot may be enrolled, assigned or claimed, ' +
+               'whether the YK-VAL 2.0 verify endpoint answers, and ' +
+               'whether a plaintext seed file may be imported. Every ' +
+               '<code>yubiotp.*</code> setting.' },
+      { path: '/admin/oath-tokens', label: 'OATH tokens',
+        blurb: 'A vendor\'s HOTP and TOTP tokens, imported from its PSKC ' +
+               'seed file (RFC 6030), assigned by serial or claimed by the ' +
+               'person holding one, and checked at the one-time-code step ' +
+               '(RFC 4226). The <code>hotp.*</code> and <code>pskc.*</code> ' +
+               'settings; the imported tokens are Directory → Hardware ' +
+               'tokens.' },
       // DEVICE REGISTRATION (#164, #218, 2026-09-26): HOW a device comes to
       // be in the register and how it is recognised — the enrolment
       // methods, attestation, the MDM feed — and every `devices.*` setting.
@@ -1320,6 +1308,27 @@ const SECTIONS = [
                'project\'s own PKI code, vendored byte-identical, so a ' +
                'certificate issued here and one issued on its PKI / X.509 ' +
                'page are built by one encoder.' },
+      // SSH USER CERTIFICATES AND OPENPGP (#2049), beside PKI: both are
+      // keys this realm vouches for or publishes for a person — an OpenSSH
+      // user CA and the Web Key Directory — which is the question PKI's
+      // page answers for X.509. A person's own key and certificates stay
+      // Directory → Hardware tokens (its SSH tab) and Directory → OpenPGP
+      // keys (`/admin/openpgp`).
+      { path: '/admin/ssh-user-ca', label: 'SSH user certificates',
+        blurb: 'The realm\'s OpenSSH user certificate authority: the ' +
+               'public key a server trusts (TrustedUserCAKeys), its ' +
+               'revocation list, the algorithms it signs in, how long a ' +
+               'certificate lives with and without hardware evidence, its ' +
+               'extensions and principals: every <code>pki.ssh*</code> ' +
+               'setting.' },
+      { path: '/admin/openpgp-settings', label: 'OpenPGP',
+        blurb: 'OpenPGP keys (RFC 9580, and RFC 9980\'s post-quantum ' +
+               'composites) registered by signing a challenge, published ' +
+               'in the Web Key Directory, and used with S/MIME (RFC 8551) ' +
+               'to encrypt a person\'s mail: the algorithms accepted, the ' +
+               'post-quantum rules, the challenge, and the Web Key ' +
+               'Directory\'s switch and domains. Every ' +
+               '<code>openpgp.*</code> setting.' },
       // CERT ISSUANCE (2026-09-13 as *Certificate enrollment*; RENAMED AND
       // WIDENED 2026-09-22 at rcbj's ask): every protocol by which something
       // asks the certificate authority above for a certificate — ACME, EST,
@@ -1405,6 +1414,11 @@ const SECTIONS = [
                'for themselves. The invented person this console used to ' +
                'create without asking is a button there rather than the ' +
                'default. Nobody is ever removed.' },
+      { path: '/admin/registration', label: 'Registration',
+        blurb: 'People who registered themselves and are still pending or ' +
+               'inactive, and the settings that decide whether anybody may. ' +
+               'Approve or reject from here. A pending person is not a ' +
+               'disabled account.' },
       // -------------------------------------------------------------------
       // `/admin/users/new` HAS NO ROW HERE, AND THAT IS A PLACEMENT RATHER
       // THAN AN OMISSION (2026-09-06).
@@ -1513,6 +1527,41 @@ const SECTIONS = [
                'compliance, and when it was last used. Click one to edit ' +
                'it, add or remove a key, give it to another owner or remove ' +
                'it; register one by hand at the foot of the list.' },
+      // ACCOUNT REVIEW (ASVS 5.0.0 14.2.7): the dormant and disabled
+      // accounts of the realm, a page at a time, out of
+      // `common/account_review.ts`'s index; a list to act on, so a
+      // destination in Directory beside the people it lists. Drawn by
+      // `admin-ui/web_account_review.ts` from `GET /admin-api/account-review`.
+      { path: '/admin/account-review', label: 'Account review',
+        blurb: 'The people of this realm who have not signed in for ' +
+               'account.dormantAfterDays and the accounts disabled for ' +
+               'more than account.disabledReviewAfterDays, a page at a ' +
+               'time, each with when it was last seen. Listing deletes ' +
+               'nobody; an optional job, off by default, deletes what has ' +
+               'stayed listed for account.deleteDormantAfterDays more.' },
+      // HARDWARE TOKENS (#1955 P1): the device register's sibling, beside
+      // it and in Directory for its reason — the register is somebody's,
+      // and the page is a destination. Drawn by `web_hardware_tokens.ts`
+      // from `mgmt-api/hardware_tokens_api.ts`.
+      { path: '/admin/hardware-tokens', label: 'Hardware tokens',
+        blurb: 'Every physical security key and smart card this realm has ' +
+               'recorded, each from its own attestation (a self-declared ' +
+               'serial is never recorded): its vendor, serial and model, ' +
+               'who holds it, and the passkeys and certificates on it. ' +
+               'Report one lost to retire every credential on it at once.' },
+      // OpenPGP KEYS (#1955 P6): a person's OpenPGP key, its Web Key
+      // Directory publication, their S/MIME certificate and their mail
+      // encryption — what the OpenPGP and S/MIME tab of Tokens and keys
+      // shows the person, for an administrator. In Directory beside the
+      // tokens: it is somebody's.
+      // Drawn by `web_openpgp.ts` from `mgmt-api/openpgp_api.ts`.
+      { path: '/admin/openpgp', label: 'OpenPGP keys',
+        blurb: 'One person\'s OpenPGP key, registered by signing a ' +
+               'challenge with it (gpg --clearsign; on a YubiKey the card ' +
+               'signs), its publication in the Web Key Directory, their ' +
+               'S/MIME certificate and how their mail is encrypted. Issue ' +
+               'a challenge for them, register what they signed, or remove ' +
+               'the key.' },
       // ATTRIBUTE SOURCES (#94): in Directory because what they write is
       // on people's directory entries, and the register is `ou=
       // attributesources` in this realm's directory.
@@ -1853,6 +1902,21 @@ const SECTIONS = [
               'its own console has been told, and what it could not deliver ' +
               '— in the realm being read.',
         items: [
+          // FIRST IN THE GROUP (rcbj, 2026-12-19): the counters that were on
+          // the three tabs of Protocols → Shared Signals, which is where
+          // somebody changes what is sent rather than reads what was.
+          { path: '/admin/ssf/overview', label: 'Overview',
+            blurb: 'What this realm\'s Shared Signals transmitter has done, ' +
+                   'counted: its streams, how many are enabled, the events ' +
+                   'they delivered and the deliveries refused, what is ' +
+                   'waiting, the dead streams and dead letters &mdash; and ' +
+                   'for each vocabulary, CAEP and RISC, what it tracks, its ' +
+                   'event types, the events it sent and the acts that send ' +
+                   'one on their own. The streams themselves, their ' +
+                   'controls and the settings are at ' +
+                   '<a href="/admin/ssf">Protocols &rarr; Shared ' +
+                   'Signals</a>.' },
+
           // Beside Delegation and for the reason Delegation is beside the
           // tokens it points at: this is an OBSERVATION and not a
           // configuration. The CAEP settings are at /admin/caep under
@@ -1951,12 +2015,12 @@ const SECTIONS = [
           // LAST IN THE GROUP, because it is what the others cannot show:
           // every one of them is full and correct while a SET is failing to
           // reach its receiver. Its own page rather than a table on
-          // /admin/ssf, which already draws each stream's letters in that
-          // stream's card: the questions somebody arrives with during an
+          // /admin/ssf, whose stream pages already draw each stream's
+          // letters: the questions somebody arrives with during an
           // incident — how many, since when, why, which streams, still
           // happening? — are counts over every stream at once. Read-only; the
-          // Revive and Drop controls stay on the stream's card, linked from
-          // each row. `ssf/ssf_dead_letter_report.ts` computes it.
+          // Revive and Drop controls stay on the stream's own page, linked
+          // from each row. `ssf/ssf_dead_letter_report.ts` computes it.
           { path: '/admin/ssf/dead-letters', label: 'Dead letters',
             blurb: 'Every Security Event Token this realm\'s transmitter ' +
                    'could not deliver and is still holding, counted: how ' +
@@ -2047,6 +2111,19 @@ const SECTIONS = [
                'refusal is the <a href="/admin/audit">audit log</a>, and the ' +
                'policies these decisions are made with are under ' +
                '<a href="/admin/xacml">Protocols</a>.' },
+      // A remote PEP's own traffic, beside the decision counts above: what
+      // each listener and its thread pool are doing, which paths are being
+      // asked, and the process's memory. The figures are the PEP's, reported
+      // on its heartbeat. Configuring a listener stays under Protocols.
+      { path: '/admin/xacml/pep/monitor', label: 'Remote PEPs',
+        blurb: 'What each remote PEP is serving rather than how it is ' +
+               'configured: every listener\'s accepted, open and refused ' +
+               'connections, its thread pool, the requests it has counted ' +
+               'per path, and the process\'s memory. The figures are ' +
+               '<strong>reported by the PEP</strong> on its heartbeat and ' +
+               'are cumulative since that process started. A PEP that has ' +
+               'not reported them yet says so. The listeners themselves ' +
+               'are set under <a href="/admin/xacml">Protocols</a>.' },
       // GNAP's traffic, filed here beside XACML's for the same reason: what the
       // applications using it have DONE is a monitoring question, and the
       // configuration is on Protocols -> GNAP.
@@ -2351,6 +2428,17 @@ const SECTIONS = [
                'URL every issuer is built from. It replaces the development ' +
                'pages <code>/tls</code> and <code>/tls/forwarded</code>, and ' +
                'answers in product mode. No control.' },
+      // CSP REPORTS (#2164), beside TLS connection and for its reason: it
+      // REPORTS what arrived — the Content Security Policy violations
+      // browsers sent to this realm's `/web/csp-report` — and a realm
+      // administrator may read their own realm's. Drawn by
+      // `admin-ui/web_csp_reports.ts` from `GET /admin-api/csp-reports`.
+      { path: '/admin/csp-reports', label: 'CSP reports',
+        blurb: 'The Content Security Policy violations browsers reported ' +
+               'for this realm\'s pages, counted by directive since this ' +
+               'node\'s front process started, and where they are ' +
+               'forwarded. <strong>The figures are this node\'s' +
+               '</strong>.' },
       // THE SCHEDULER (2026-09-22, #49), after the caches and before the
       // audit log: the last page whose subject is the process itself, and the
       // one that says whether the background work is being DONE. Drawn by
@@ -2454,7 +2542,7 @@ const SECTIONS = [
       // service can draw, how often this realm's held rows carry each code, is
       // an account of what this service has DONE. A catalogue with no such
       // column would belong in the documentation, which is where the rest of
-      // this table is published (`docs/error-codes.md`).
+      // this table is published (`docs/v1.2.x/error-codes.md`).
       { path: '/admin/error-codes', label: 'Error codes',
         blurb: 'Every way this service can fail or refuse, by subsystem, ' +
                'with what the client is told instead and how many rows in ' +
@@ -2497,6 +2585,16 @@ const SECTIONS = [
                'a value NOWHERE stops the service from starting rather than ' +
                'defaulting quietly. Like every writing page here, it writes ' +
                'the realm it is read IN.' },
+      // PORTAL PAGES (#2452), beside Configuration: which pages of the
+      // user portal this realm shows. Drawn by
+      // `admin-ui/portal_pages_admin.ts`. The form writes the realm it
+      // is read in, like Configuration.
+      { path: '/admin/portal-pages', label: 'Portal pages',
+        blurb: 'Which pages of the user portal this realm shows. Off ' +
+               'leaves a page out of the column, and a direct visit ' +
+               'draws none of it, even when the person holds a ' +
+               'credential that would otherwise keep the page. On does ' +
+               'not bring back a page whose protocol is off.' },
       // BESIDE Configuration, because it answers the question that page's
       // `global.mode` row raises: what does the mode change? It is drawn by
       // `admin-ui/mode_admin.ts` (#181) and changes nothing — the setting is
@@ -2599,6 +2697,18 @@ const SECTIONS = [
                'first signs in, anybody who signs in holds the roles ' +
                'that account holds: all three in the default realm, and ' +
                'Admin Read and Admin Write in a trust realm.' },
+      // TWO-PERSON APPROVAL (#2166), beside Admin roles: who may decide a
+      // held act is the roster on the page above. Drawn by
+      // `web_approvals.ts` from `GET /admin-api/approvals`.
+      { path: '/admin/approvals', label: 'Pending approvals',
+        blurb: 'Administrator acts held for a second administrator while ' +
+               'two-person approval (<code>admin.dualControl</code>, off by ' +
+               'default) is on: deleting a realm, granting an ' +
+               'administrator role, re-keying or revoking a CA, replacing ' +
+               'a trust anchor, signing-key and key-encryption-key ' +
+               'rotation. A second, different administrator holding the ' +
+               'same authority approves or refuses each; its requester may ' +
+               'withdraw it; it expires undecided.' },
       // THE EMBEDDED PROTOCOL DEBUGGER (2026-09-13), beside Admin roles and
       // for the reason it is in this section at all: the question it answers
       // is whether this service is set up to serve the debugger and to whom,
@@ -2696,9 +2806,13 @@ const SECTIONS = [
                'service does not do — and it reports drift against that ' +
                'page\'s own family list in both directions. It carries a ' +
                'POST-QUANTUM section whose headline is not the flattering ' +
-               'one: the signatures are partly post-quantum and the key ' +
-               'establishment is entirely classical. It publishes no private ' +
-               'key and no secret.' }
+               'one: the signatures are post-quantum where the realm\'s ' +
+               'signature policy puts a post-quantum algorithm in force, ' +
+               'read surface by surface, and the key ' +
+               'establishment is post-quantum only where it is in force — ' +
+               'TLS\'s ML-KEM hybrid groups by default, JWE and XML ' +
+               'Encryption only where a party opts in — and classical ' +
+               'elsewhere. It publishes no private key and no secret.' }
     ] }
 ];
 
@@ -2907,7 +3021,13 @@ const USER_TAB_IDS = ['utab-overview', 'utab-authentications',
 // `tests/person_fields.js` now holds every sub-tab the page draws to this
 // list.
 const USER_SUB_TAB_IDS = ['ucred-factors', 'ucred-password', 'ucred-service',
-  'ucred-keys', 'ucred-kerberos'].concat(personEditor.FIELD_GROUPS.map(function (group) {
+  'ucred-keys', 'ucred-self-issued', 'ucred-kerberos',
+  // A person's token and key sub-tabs (#2052).
+  'ucred-hardware-tokens', 'ucred-oath-tokens', 'ucred-yubiotp',
+  'ucred-piv', 'ucred-ssh', 'ucred-openpgp',
+  // Its certificate sign-in bindings (#2080).
+  'ucred-cert-binding'].concat(
+  personEditor.FIELD_GROUPS.map(function (group) {
   return 'ufg-' + group.id;
 }));
 
@@ -4079,7 +4199,11 @@ class AdminConsole {
       'textarea{width:100%;min-height:7rem;font-family:ui-monospace,' +
       'SFMono-Regular,Menlo,monospace}.formrow{display:flex;flex-wrap:wrap;' +
       'gap:8px;align-items:center;margin:.5em 0}.formrow ' +
-      'label{font-size:.78em;font-weight:600;color:#555}' +
+      // `.formlabel` is a row's label that labels a GROUP rather than one
+      // control (a `role="group"`'s name: the PEP route forms' Methods and
+      // Mechanisms), drawn exactly as a row's `<label>` is.
+      'label,.formrow .formlabel{font-size:.78em;font-weight:600;' +
+      'color:#555}' +
 
       // ---------------------------------------------------------------------
       // THE SEARCH PANE UNDER A CHOOSER (chooserPane()). `max-height` with
@@ -4135,6 +4259,29 @@ class AdminConsole {
       // about four screens of empty box. They are sized by their `rows`
       // attribute here instead, which is what the markup already says.
       // ---------------------------------------------------------------------
+      // A SECTION FRAME: a box around a block of a panel that holds its own
+      // heading, table and forms, so a reader can see which fields belong to
+      // which block. A frame inside a frame is white on the outer's tint, and
+      // a third level tinted again, so the nesting reads without a heavier
+      // border. Drawn around every section of a person's Credentials > Key
+      // pairs: the RFC 7523/7522 key pairs (each profile a frame inside, each
+      // Add form a frame inside that), and the stored, message-signing and
+      // TLS client certificates (each Add or Issue form a frame inside).
+      //
+      // **THE BORDER IS #c5c5d3 ON #f6f6fa, HEAVIER THAN `.pki-col`'s
+      // #e2e2ea ON #fbfbfd**: a `.pki-col` sits beside two others, and the
+      // columns themselves show the boundary; a frame here is stacked in a
+      // white card, and at the lighter pair its edge and tint were hard to
+      // tell from the card. The tint is the tab lists'. The console has
+      // one (light) theme, with no `prefers-color-scheme` rule anywhere, so
+      // the frame needs no second set of colours.
+      '.secframe{border:1px solid #c5c5d3;border-radius:8px;padding:10px ' +
+      '14px 12px;margin:0 0 16px;background:#f6f6fa;min-width:0}' +
+      '.secframe .secframe{background:#fff;margin:.7em 0 0}' +
+      '.secframe .secframe .secframe{background:#f6f6fa}' +
+      '.secframe>h2:first-child,.secframe>h3:first-child,' +
+      '.secframe>h4:first-child{margin-top:0}' +
+      '.secframe>:last-child{margin-bottom:0}' +
       '.pki-cols{display:grid;grid-template-columns:repeat(auto-fit,' +
       'minmax(22rem,1fr));gap:14px;margin:.6em 0 ' +
       '1em;align-items:start}.pki-col{border:1px solid ' +
@@ -4369,6 +4516,18 @@ class AdminConsole {
       // box, because a diagram scaled down is one whose labels have stopped
       // being legible while still looking as though they should be.
       '.diagram svg{display:block;max-width:none}' +
+      // THE PEP PICTURE (`xacml/web_pep_picture.ts`) is drawn twice: three
+      // columns, and stacked below the console's breakpoint, where three
+      // columns would open on the PEP alone. The stacked one is laid out
+      // 240 wide to fit a phone's card (2026-11-15: at 390px its boxes ran
+      // past the card's edge), so its box keeps a thinner padding, and only
+      // on a screen narrower than any phone it was laid out for is it scaled
+      // down to the box — the one picture here allowed to be, because there
+      // it is that or a sideways scroll on the device it was drawn for.
+      '.pep-picture-stacked{display:none}' +
+      '@media (max-width:56rem){.pep-picture-wide{display:none}' +
+      '.pep-picture-stacked{display:block;padding:6px}' +
+      '.pep-picture-stacked svg{max-width:100%;height:auto}}' +
       // The key. A table like every other, with the shape column sized to the
       // swatches rather than to its heading.
       'table.key td.art{width:5.5rem;text-align:center;vertical-align:middle;' +
@@ -4454,6 +4613,11 @@ class AdminConsole {
       'background:#fbfbfd;min-width:0}' +
       '.fg-name{display:block;font-weight:600;overflow-wrap:anywhere}' +
       '.fg-for{display:block;color:#666;font-size:.78em;margin:.1em 0 .4em}' +
+      // #1649: what a return address is used for, under its name. The same
+      // grey as the family line, and ordinary weight, so it reads as the
+      // caption rather than as a second name.
+      '.fg-use{display:block;color:#666;font-size:.82em;font-weight:400;' +
+      'line-height:1.35;margin:0 0 .45em}' +
       // A FIELD THE REALM'S ATTRIBUTE POLICY REQUIRES (#1066): a red rule
       // down its left and a red asterisk after its name. The words
       // "required" are in the cell as well, so the colour is never the
@@ -4461,7 +4625,16 @@ class AdminConsole {
       '.fg-cell.fg-required{border-color:#e8b4b0;border-left:4px solid ' +
       '#b00020;background:#fffafa}' +
       '.fg-required .fg-name::after{content:" *";color:#b00020}' +
+      // The same in a policy's table of fields (#1132), and a required
+      // cell drawn on its own above such a table.
+      '.fg-required-row>td:first-child{border-left:4px solid #b00020;' +
+      'background:#fffafa}' +
+      '.fg-required-row>td:first-child label::after{content:" *";' +
+      'color:#b00020}' +
+      '.fg-cell.fg-solo{max-width:28rem;margin:.4em 0 .8em}' +
+      // A directory create form's email and password boxes (#1132) too.
       '.fg-cell input[type=text],.fg-cell input[type=number],' +
+      '.fg-cell input[type=email],.fg-cell input[type=password],' +
       '.fg-cell select,.fg-cell textarea{width:100%;box-sizing:border-box;' +
       'min-height:0}' +
       '.fg-item{display:flex;gap:.3em;align-items:center;margin:.2em 0}' +
@@ -4503,6 +4676,43 @@ class AdminConsole {
       '.fg-protos{display:flex;flex-wrap:wrap;gap:.3em 1em;margin:.4em 0 1em}' +
       '.fg-proto{font-weight:400;white-space:nowrap}' +
       '.fg-view{align-items:center;gap:.8em}' +
+      // THE WS-TRUST XPATH BUILDER (#1917, `web_wstrust_protection.ts`): the
+      // sample's element tree as nested lists of names, the elements the
+      // expression matches marked in amber and the one clicked outlined, so
+      // a match is never told by colour alone.
+      '.wsp-presets td{vertical-align:middle}' +
+      '.wsp-sample{width:100%;font-family:monospace;font-size:.85em}' +
+      '.wsp-tree{max-height:28em;overflow:auto;margin:.4em 0}' +
+      '.wsp-tree ul{list-style:none;margin:0;padding-left:1.2em}' +
+      '.wsp-tree ul.wsp-root{padding-left:0}' +
+      '.wsp-el{font-family:monospace;font-size:.85em;padding:.05em .4em;' +
+      'margin:.1em 0}' +
+      '.wsp-el.wsp-match{background:#fff8c5;border-color:#9a6700}' +
+      '.wsp-el.wsp-match::after{content:" \\2713"}' +
+      '.wsp-el.wsp-chosen{outline:2px solid #0969da}' +
+      '.wsp-expression{width:70%;font-family:monospace}' +
+      // ITS DIALOG AND THE CARDS THAT OPEN IT (#2046): a modal `<dialog>`
+      // in the page, its body scrolling inside the viewport, and the button
+      // at the foot of each target field's card.
+      '.wsp-dialog{width:min(64rem,94vw);max-height:90vh;padding:0;' +
+      'border:1px solid #c5c5d3;border-radius:10px;' +
+      'box-shadow:0 18px 60px rgba(0,0,0,.35)}' +
+      '.wsp-dialog[open]{display:flex;flex-direction:column}' +
+      '.wsp-dialog::backdrop{background:rgba(20,20,30,.55)}' +
+      '.wsp-dialog-head{display:flex;align-items:flex-start;gap:1rem;' +
+      'padding:.8rem 1.1rem .6rem;border-bottom:1px solid #e3e3ea}' +
+      '.wsp-dialog-head h3{margin:0;flex:1 1 auto}' +
+      '.wsp-dialog-head .sub{font-weight:400;color:#555}' +
+      '.wsp-dialog-x{font-size:1.5rem;line-height:1;padding:.05rem .45rem}' +
+      '.wsp-dialog-body{padding:.6rem 1.1rem;overflow:auto}' +
+      '.wsp-dialog-foot{padding:.6rem 1.1rem;border-top:1px solid #e3e3ea;' +
+      'text-align:right}' +
+      '.wsp-list code{word-break:break-all}' +
+      '.wsp-list li{margin:.2em 0}' +
+      '.wsp-cellbuilder{margin-top:.4em}' +
+      '.wsp-cellbuilder .wsp-added{margin:.3em 0 0;font-size:.9em}' +
+      '.wsp-part{border-top:1px solid #e3e3ea;margin-top:.8em}' +
+      '.wsp-part .fg-section h5{margin:.6em 0 .3em;font-size:.95em}' +
       // A SUB-TAB'S SIMPLE / ADVANCED SWITCH (#500, `WebKit.viewSwitch()`):
       // while Simplified is ticked the form's advanced cells, and a headed
       // section holding only those, are not drawn; they stay in the form,
@@ -4625,7 +4835,8 @@ class AdminConsole {
        'vc-tab-claims', 'vc-tab-oid4vp',
        'vc-tab-verifier-request', 'xacml-tab-metadata',
        'xacml-tab-settings', 'xacml-tab-policies', 'xacml-tab-editor',
-       'xacml-tab-peps', 'xacml-tab-decide', 'xacml-tab-authzen',
+       'xacml-tab-peps', 'xacml-tab-pep-clusters', 'xacml-tab-decide',
+       'xacml-tab-authzen',
        'ssf-tab-metadata',
        'ssf-tab-ssf', 'ssf-tab-caep', 'ssf-tab-risc',
        'kerberos-tab-metadata', 'kerberos-tab-settings',
@@ -4635,7 +4846,8 @@ class AdminConsole {
        'tab-password', 'tab-authn', 'tab-serviceAccount', 'tab-passkey',
        'tab-locale', 'tab-attributes', 'tab-profiles', 'tab-transfer',
        'listeners-tab-metadata',
-       'tab-listeners', 'tab-custom', 'tab-applications', 'tab-defaults'],
+       'tab-listeners', 'tab-custom', 'tab-applications', 'tab-defaults',
+       'tab-cert-sign-in'],
       LISTENER_TAB_IDS, POLICY_SUB_TAB_IDS,
       CERT_TAB_IDS, CERT_SUB_TAB_IDS,
       WebPagesTable.PROTOCOL_TAB_IDS).map(function (id) {
@@ -4665,10 +4877,34 @@ class AdminConsole {
       '#geo-map{max-width:960px}' +
       '.geo-swatch{display:inline-block;vertical-align:middle;' +
       'margin:0 4px 0 12px}' +
-      'input.rank{width:4.5em}' +
+      // 6em: at the input's .85em font, 4.5em left one digit beside the
+      // padding and the spinner, and a picker of ten or more rows drew
+      // "10" as "1" (#2681's twelve certificate algorithms).
+      'input.rank{width:6em}' +
       // xacml/web_xacml.ts's warnings and scim/web_scim.ts's top-aligned
       // tiles, which were `style=""` until the families' pages followed.
       '.xacml-alert{color:#b00}.tiles.tiles-top{align-items:flex-start}' +
+      // A remote PEP's Configured Listeners: the Listener column kept whole
+      // (8081 at 1280px broke "api-http/s" mid-word); `.wide` scrolls the
+      // table sideways when the row is wider than the card.
+      'th.pep-listener-id{white-space:nowrap}' +
+      // The environment's pair as issued, on Create a new listener: its
+      // names and expiry drawn as the table cell draws them, small.
+      '.pep-envpair-held .sub{color:#666;font-size:.85em}' +
+      // At phone width a fieldset is as wide as its widest box by default
+      // (`min-width: min-content`), so a 40-column DNS names box pushed the
+      // Certificate legend past the card at 390px.
+      '.pep-listener-form fieldset,.pep-envpair-form fieldset{min-width:0}' +
+      '.pep-listener-form label,.pep-envpair-form label{max-width:100%}' +
+      '.pep-listener-form input,.pep-envpair-form input{max-width:100%}' +
+      // A drill-down's title inside its parent's tabs (`kit.drillTitle()`,
+      // rcbj 2026-11-15): indented under the innermost tab row, with the
+      // tab colour's bar down its left, the level below that row.
+      '.drilltitle{display:flex;flex-wrap:wrap;align-items:baseline;' +
+      'gap:.3em 1.2em;margin:.4em 0 1em .6em;padding:.2em 0 .2em .8em;' +
+      'border-left:4px solid #12107c}' +
+      '.drilltitle h2{margin:0;font-size:1.15em}' +
+      '.drillback{margin:.2em 0 .4em;font-weight:600}' +
       [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (n) {
         return '.indent-' + n + '{padding-left:' + (n * 1.4).toFixed(1) +
                'rem}';
@@ -4689,9 +4925,12 @@ class AdminConsole {
    * @param elsewhere - optional (#472): `{ oauth, api }`, the authorization
    *   server's and the management API's bases where either is on another
    *   listener than the console, for the runtime to call
+   * @param scripts - the response's script set, which the caller hands
+   *   the policy too; one of its own where left out
    * @returns the document
    */
-  shellDocument(registered: any, elsewhere?: any): string {
+  shellDocument(registered: any, elsewhere?: any,
+                scripts?: ShellScripts): string {
     const { log } = this.deps;
     log.debug("Entering AdminConsole.shellDocument().");
     const refused = registered && registered.ok === false;
@@ -4699,10 +4938,17 @@ class AdminConsole {
     // `web_runtime.ts`, only where one is not this listener — so a service
     // with no custom listener draws the shell it always did.
     const there = elsewhere || {};
+    // THE NOTICE IN THE REQUEST'S LANGUAGE (#2220), from the `browser`
+    // catalog; the English is the words it always had.
+    const t = ShellDocument.translator();
     // ONE WRITER FOR EVERY STATIC SURFACE'S SHELL (#570): the bytes are
     // what this method drew by hand until then.
     const html = ShellDocument.document({
+      // The set the route sends the policy from (#2402); a
+      // caller that only reads the bytes passes none.
+      scripts: scripts || ShellDocument.scripts(),
       title: 'IYA STS admin',
+      leavingNotice: true,
       attributes: [['data-sts-oauth', there.oauth || ''],
                    ['data-sts-api', there.api || ''],
                    ['data-sts-authn', there.authn || '']],
@@ -4716,10 +4962,13 @@ class AdminConsole {
                              'in at this address.'),
                     'This console cannot sign in here')
         : null,
-      noscript: this.warn('This console is a script that runs ' +
+      noscript: this.warn(ShellDocument.said(t, 'browser.noscript.console',
+        'This console is a script that runs ' +
         'in your browser and draws every page from <code>/admin-api' +
-        '</code>; with scripts blocked there is nothing it can show.',
-        'Scripts are blocked'),
+        '</code>; with scripts blocked there is nothing it can show.'),
+        t && t.has('browser.noscript.console.title')
+          ? t.text('browser.noscript.console.title') : 'Scripts are blocked'),
+      translator: t,
       loading: '<p class="lede">Signing in&hellip;</p>',
       esc: (value: unknown) => this.esc(value)
     });
@@ -4881,7 +5130,7 @@ class AdminConsole {
    * @returns the shell answer
    */
   shellJson(req, gate?, nav?) {
-    const { log, realms, config, rbac, gateStateFor, persistence } = this.deps;
+    const { log, realms, rbac, gateStateFor, persistence } = this.deps;
     log.debug("Entering AdminConsole.shellJson().");
     const navState = nav !== undefined ? nav
       : (req ? gateStateFor(req) : null);
@@ -5488,7 +5737,7 @@ class AdminConsole {
    *   sessions and users, and the path of every page
    */
   consoleJson(opts?) {
-    const { log, stats, config, sessions, credentials } = this.deps;
+    const { log, stats, sessions, credentials } = this.deps;
     log.debug("Entering AdminConsole.consoleJson().");
     // `opts` (2026-10-21): the snapshot's user rows and the directory's tally
     // asked asynchronously, by `consoleJsonAsync()`.
@@ -6184,7 +6433,6 @@ class AdminConsole {
   setDirectoryReader(fn) {
     const { log, adminViews } = this.deps;
     log.debug("Entering AdminConsole.setDirectoryReader().");
-    directoryReader = fn;
     // AND THE READ LAYER, which needs it for the new-person answer.
     adminViews.setDirectoryReader(fn);
     log.debug("A directory reader was installed; a user's page will now show " +
@@ -6201,7 +6449,6 @@ class AdminConsole {
   setGroupReader(fn) {
     const { log, adminViews } = this.deps;
     log.debug("Entering AdminConsole.setGroupReader().");
-    groupReader = fn;
     // AND THE READ LAYER, for the groups answer.
     adminViews.setGroupReader(fn);
     log.debug("A group reader was installed; /admin/groups will now show the " +
@@ -6218,7 +6465,6 @@ class AdminConsole {
   setSpiffeReader(fn) {
     const { log, adminViews } = this.deps;
     log.debug("Entering AdminConsole.setSpiffeReader().");
-    spiffeReader = fn;
     // AND THE READ LAYER, which draws the three SPIFFE reports out of the same
     // reader — see admin-core/admin_views.ts.
     adminViews.setSpiffeReader(fn);
@@ -6258,7 +6504,6 @@ class AdminConsole {
       log.debug("Leaving AdminConsole.setCryptoReporter(). Refused.");
       return;
     }
-    cryptoReporter = reporter;
     // AND THE READ LAYER, which needs the same thing — see the header of
     // admin-core/admin_views.ts. Still one statement and one writer.
     adminViews.setCryptoReporter(reporter);
@@ -6327,7 +6572,6 @@ class AdminConsole {
       log.debug("Leaving AdminConsole.setLogoutReader().");
       return;
     }
-    logoutReader = reader;
     // AND THE ACTION LAYER, which needs the same object and is handed it
     // from here rather than asking for it — see the header of
     // admin-core/admin_actions.ts. One statement, two destinations: this is
@@ -6365,7 +6609,6 @@ class AdminConsole {
       log.debug("Leaving AdminConsole.setXacmlPages().");
       return;
     }
-    xacmlPages = parts;
     // AND THE READ LAYER, which needs the same thing — see the header of
     // admin-core/admin_views.ts. Still one statement and one writer.
     adminViews.setXacmlPages(parts);
@@ -6405,7 +6648,6 @@ class AdminConsole {
       log.debug("Leaving AdminConsole.setDirectoryPages().");
       return;
     }
-    directoryPages = views;
     // AND THE READ LAYER, which needs the same thing — see the header of
     // admin-core/admin_views.ts. Still one statement and one writer.
     adminViews.setDirectoryPages(views);
@@ -6423,7 +6665,6 @@ class AdminConsole {
   setScimReader(fn) {
     const { log, adminViews } = this.deps;
     log.debug("Entering AdminConsole.setScimReader().");
-    scimReader = fn;
     // AND THE READ LAYER, which needs the same thing — see the header of
     // admin-core/admin_views.ts. Still one statement and one writer.
     adminViews.setScimReader(fn);
@@ -6441,7 +6682,6 @@ class AdminConsole {
   setDirectoryWriter(fn) {
     const { log, adminViews, adminActions } = this.deps;
     log.debug("Entering AdminConsole.setDirectoryWriter().");
-    directoryWriter = fn;
     // AND THE READ LAYER, which needs it for the new-person answer.
     adminViews.setDirectoryWriter(fn);
     // AND THE ACTION LAYER, which needs the same object and is handed it
@@ -6484,7 +6724,6 @@ class AdminConsole {
       log.debug("Leaving AdminConsole.setGroupWriter(). Refused.");
       return;
     }
-    groupWriter = given;
     // AND THE READ LAYER, for the groups answer.
     adminViews.setGroupWriter(given);
     // AND THE ACTION LAYER, which needs the same object and is handed it
@@ -6870,7 +7109,6 @@ class AdminConsole {
       log.debug("Leaving AdminConsole.setRolePreviewer(). Refused.");
       return false;
     }
-    rolePreviewer = hooks;
     // AND THE READ LAYER, which needs the same thing — see the header of
     // admin-core/admin_views.ts. Still one statement and one writer.
     adminViews.setRolePreviewer(hooks);
@@ -7508,7 +7746,6 @@ class AdminConsole {
       log.debug("Leaving AdminConsole.setTruststore(). Refused.");
       return false;
     }
-    truststore = value;
     // One statement, two destinations, and this is the only place either is
     // written — the arrangement every forwarded collaborator here keeps, and
     // what tests/admin_actions_layer.js asserts.
@@ -7691,131 +7928,36 @@ class AdminConsole {
   // page, and the page says how old it is. A synchronous page cannot wait for a
   // query, and a page that silently showed an hour-old membership would be
   // worse than one that says "as of two seconds ago".
+  //
+  // **DRAWN BY `web_cluster_status.ts` SINCE #2070** (2026-11-24), from the
+  // JSON this block answers passed through JSON, as `persistenceStatusBlock()`
+  // is drawn by `web_protocol_settings.ts`. The console is a static
+  // application since #446, so that JSON is all a browser has: the markup
+  // this function built here went unused from then until #2070 and is gone,
+  // and what the page decides — serving or standby read from the lease
+  // table, the members folded by name, every time the database's clock — is
+  // decided there, over `status.self`, `status.nodes`, `status.members`,
+  // `status.leases` and `status.serviceLease`.
   // ===========================================================================
   /**
-   * The Cluster page's section on every OTHER cell's cluster (#361), from
+   * The Cluster page's facts about every OTHER cell's cluster (#361), from
    * what `prepareClusterPage()` read: each cell's running members (folded
    * by name, with their restarts), its leases and each node's worker
-   * pools; a cell that did not answer is drawn as unreachable, with why.
-   * Times are the answering cell's database clock, shown relative to the
-   * moment it answered.
+   * pools, or why a cell did not answer.
    *
-   * @returns `{ html, json }`; both empty in single-cell mode
+   * @returns `{ askedAt, cells, error }`, or null in single-cell mode
    */
-  otherCellsBlock() {
+  otherCellsJson() {
     const { log } = this.deps;
-    const self = this;
-    log.debug("Entering AdminConsole.otherCellsBlock().");
+    log.debug("Entering AdminConsole.otherCellsJson().");
     const held = this.peerClustersNow;
     if (!held) {
-      log.debug("Leaving AdminConsole.otherCellsBlock(). Single cell.");
-      return { html: '', json: null };
+      log.debug("Leaving AdminConsole.otherCellsJson(). Single cell.");
+      return null;
     }
-    const agoFrom = function (at, t) {
-      if (!t) {
-        return '—';
-      }
-      const ms = at - t;
-      return ms >= 0 ? self.esc(self.durationText(ms)) + ' ago'
-                     : 'in ' + self.esc(self.durationText(-ms));
-    };
-    const sections = (held.rows || []).map(function (row) {
-      const head = '<h3>Cell <code>' + self.esc(row.cell) + '</code> (' +
-        self.esc(row.jurisdiction || '?') + ')</h3>';
-      if (!row.reachable) {
-        return head + self.warn('<strong>This cell did not answer.</strong> ' +
-          self.esc(row.error || '') + ' Its members may be running; the ' +
-          'inter-cell channel could not ask them.');
-      }
-      const sum = row.summary || {};
-      const at = Number(sum.at) || 0;
-      if (!sum.clustered) {
-        return head + self.note('Answered in ' +
-          self.esc(String(row.answeredMs)) + 'ms; it is not clustered ' +
-          '(<code>cluster.mode</code> ' + self.esc(sum.mode || 'off') +
-          ').');
-      }
-      const members = sum.members || { live: [], restarts: {}, gone: [] };
-      const restarts = members.restarts || {};
-      const live = (members.live || []).map(function (n) {
-        const r = restarts[n.name] || null;
-        return '<tr><td><strong>' + self.esc(n.name) + '</strong></td><td>' +
-          self.esc(n.mode) + '</td><td>' + self.esc(n.version || 'unknown') +
-          '</td><td>' + (n.uptimeMs
-            ? self.esc(self.durationText(n.uptimeMs)) : '—') +
-          (r ? '<br><span class="sub">restarted ' + self.esc(String(r.count)) +
-               ' time(s), the last life ended ' + agoFrom(at, r.lastEndedAt) +
-               '</span>' : '') +
-          '</td><td>' + agoFrom(at, n.heartbeatAt) +
-          (n.lastStallMs ? '<br><strong>last stall ' +
-            self.esc(String(Math.round(n.lastStallMs / 100) / 10)) +
-            's</strong>' : '') +
-          '</td><td>' + self.esc(String(n.workers || 0)) + '</td><td>' +
-          ((n.leases || []).map(function (l) {
-            return '<code>' + self.esc(l) + '</code>';
-          }).join('<br>') || 'none') + '</td><td>' +
-          (n.agrees === null ? 'not known there'
-            : n.agrees ? 'yes' : '<strong>NO</strong>') + '</td></tr>';
-      }).join('');
-      const gone = (members.gone || []).map(function (n) {
-        return '<tr><td>' + self.esc(n.name || '(no name)') + '</td><td>' +
-          self.esc(n.version || 'unknown') + '</td><td>' +
-          (n.how === 'left' ? 'left cleanly ' : '<strong>expired</strong> ') +
-          agoFrom(at, n.endedAt) + (n.earlierLives
-            ? '<br><span class="sub">and ' + self.esc(String(n.earlierLives)) +
-              ' earlier life/lives</span>' : '') + '</td></tr>';
-      }).join('');
-      const pools = (sum.pools || []).map(function (node) {
-        return (node.pools || []).map(function (p) {
-          return '<tr><td>' + self.esc(node.name) +
-            (node.state && node.state !== 'live'
-              ? ' <em>(' + self.esc(node.state) + ')</em>' : '') +
-            '</td><td>' + self.esc(p.title || p.id) + '</td><td>' +
-            self.esc(p.state || '') + '</td><td>' +
-            self.esc(String(p.currentWorkers)) + '</td><td>' +
-            self.esc(String(p.busyWorkers)) + '</td><td>' +
-            self.esc(String(p.freeWorkers)) + '</td><td>' +
-            self.esc(String(p.crashed)) + '</td><td>' +
-            self.esc(String(p.failedStarts)) + '</td></tr>';
-        }).join('');
-      }).join('');
-      return head + '<div class="tiles">' +
-        self.tile((members.live || []).length, 'running') +
-        self.tile((sum.leases || []).length, 'leases held') +
-        self.tile((members.gone || []).length, 'left or expired') +
-        '</div><p class="sub">Mode ' + self.esc(sum.mode) +
-        '; answered in ' + self.esc(String(row.answeredMs)) + 'ms. Times ' +
-        'are that cell\'s database clock, relative to when it answered.</p>' +
-        self.wideTable('Running members of cell ' + row.cell,
-          '<table><tr><th>Node</th><th>Mode</th><th>Version</th><th>Up</th>' +
-          '<th>Last seen</th><th>Request workers</th><th>Leases</th>' +
-          '<th>Settings agree</th></tr>' +
-          (live || '<tr><td colspan="8">no running members</td></tr>') +
-          '</table>') +
-        (gone ? '<details class="fold"><summary>' +
-          self.esc(String((members.gone || []).length)) + ' node name(s) ' +
-          'that have left or expired</summary><div class="foldbody">' +
-          self.wideTable('Left or expired in cell ' + row.cell,
-            '<table><tr><th>Node</th><th>Version</th><th>Ended</th></tr>' +
-            gone + '</table>') + '</div></details>' : '') +
-        (pools ? self.wideTable('Worker pools of cell ' + row.cell,
-          '<table><tr><th>Node</th><th>Pool</th><th>State</th>' +
-          '<th>Workers</th><th>Busy</th><th>Free</th><th>Crashed</th>' +
-          '<th>Failed starts</th></tr>' + pools + '</table>')
-          : (sum.poolsError ? self.note('Its worker pools could not be ' +
-              'read: ' + self.esc(sum.poolsError)) : ''));
-    }).join('');
-    const html = '<h2>The other cells</h2>' +
-      self.note('This service runs as several cells, each its own cluster ' +
-        'against its own database; the list above is this cell\'s. Each ' +
-        'other cell was asked over the inter-cell channel for its members ' +
-        'and pools when this page was drawn — names and counts only, never ' +
-        'an address.') +
-      (held.error ? self.warn(self.esc(held.error)) : '') +
-      (sections || self.note('No other cell is configured.'));
-    log.debug("Leaving AdminConsole.otherCellsBlock().");
-    return { html: html, json: { askedAt: held.at, cells: held.rows || [],
-                                 error: held.error || null } };
+    log.debug("Leaving AdminConsole.otherCellsJson().");
+    return { askedAt: held.at, cells: held.rows || [],
+             error: held.error || null };
   }
 
   /**
@@ -7823,413 +7965,49 @@ class AdminConsole {
    * active-active still waits for and the shared secrets, for
    * /admin/cluster. The member tables are a snapshot, and say how old.
    *
-   * @returns `html`, the block, and `json`, the status, snapshot and
-   *   secrets it was drawn from
+   * @returns `html`, the block (`web_cluster_status.ts`), and `json`, the
+   *   status, snapshot and secrets it is drawn from
    */
   clusterStatusBlock() {
     const { log, cluster, clusterSecrets, clusterBarrier } = this.deps;
-    const consoleSelf = this;
     log.debug("Entering AdminConsole.clusterStatusBlock().");
     const self = cluster.status();
     const snap = cluster.snapshot();
     const state = snap.state;
-    const secrets = clusterSecrets.describe();
-    const barrier = clusterBarrier.report();
-    const off = self.mode === 'off';
-    const nameOf = {};
-    ((state && state.nodes) || []).forEach(function (node) {
-      nameOf[node.nodeId] = node.name;
-    });
-    // A TIME AGAINST THE DATABASE'S CLOCK, never this process's. Tenths of a
-    // second up to two minutes, because every lifetime and every heartbeat on
-    // this page is seconds long and a tenth is the difference between a node
-    // that is late and one that is dead; past two minutes it is a duration,
-    // because "7200s ago" is a number a reader has to divide (2026-09-17, the
-    // roster — a node that left hours ago is on this page now).
-    const ago = function (at) {
-      if (!state || !at) {
-        return '—';
-      }
-      const ms = state.now - at;
-      const size = Math.abs(ms);
-      const much = size >= 120000
-        ? consoleSelf.durationText(size)
-        : String(Math.round(size / 100) / 10) + 's';
-      return ms >= 0 ? consoleSelf.esc(much) + ' ago'
-                     : 'in ' + consoleSelf.esc(much);
-    };
-
-    const rows = [
-      ['Mode',
-       '<strong>' + this.esc(self.mode) + '</strong> — ' + this.esc(self.why) +
-        (self.refused ? '. ' + this.warn(this.esc(self.refused)) : '')],
-      ['This node', off ? 'not a member of anything'
-        : '<code>' + this.esc(self.nodeId) + '</code> (' + this.esc(self.name) +
-          '), ' +
-          this.esc(self.role === 'worker' ? 'a request worker of that node'
-                                          : 'the front process') +
-          (self.joinedAt ? ', joined ' + this.esc(self.joinedAt) : '')],
-      ['Heartbeat', off ? '—'
-        : 'every ' + this.esc(String(self.heartbeatMs)) + 'ms, lifetime ' +
-          this.esc(String(self.ttlMs)) + 'ms by the database clock' +
-          (self.msSinceRenewal !== null
-            ? '; last renewed ' + this.esc(String(self.msSinceRenewal)) +
-              'ms ago'
-            : '') +
-          (self.heartbeatFailures
-            ? '. <strong>' + this.esc(String(self.heartbeatFailures)) +
-              ' consecutive failure(s)</strong>: ' +
-              this.esc(String(self.lastHeartbeatError)) +
-              '. A node that cannot renew within its lifetime exits.'
-            : '')],
-      ['Leases held here', off || !self.leases.length ? 'none'
-        : self.leases.map(function (lease) {
-          return '<code>' + consoleSelf.esc(lease.name) + '</code> at token ' +
-                 consoleSelf.esc(String(lease.token));
-        }).join(', ')],
-      ['Read barrier', barrier.active
-        ? this.esc(String(barrier.requests)) + ' request(s) waited a mean ' +
-          this.esc(String(Math.round(barrier.meanWaitMs * 10) / 10)) + 'ms ' +
-          'to catch up; ' + this.esc(String(barrier.gaveUp)) + ' were served ' +
-          'before catching up; ' + this.esc(String(barrier.heldForCommit)) +
-          ' response(s) were held a mean ' +
-          this.esc(String(Math.round(barrier.meanHoldMs * 10) / 10)) + 'ms ' +
-          'for their writes to commit' + (barrier.commitFailures
-            ? ', <strong>' + this.esc(String(barrier.commitFailures)) +
-              ' of which failed</strong>' : '')
-        : 'off — only active-active nodes wait for each other\'s writes']
-    ];
-
-    // =======================================================================
-    // THE ROSTER (2026-09-17): WHO IS RUNNING, AND WHEN ANYTHING LAST HEARD
-    // FROM THEM.
-    //
-    // The first question an operator brings to this page is whether the other
-    // container is up and when it was last seen, and until this it was
-    // answered by one table that mixed the live members in with every row the
-    // store has kept and left out everything the membership row's `info`
-    // carries. So the LIVE members come first, one row each, with what only
-    // that node can say about itself — where it runs, how long its process has
-    // been up, how many processes answer requests there, whether its event
-    // loop has stalled — and the rows that have left or expired are folded
-    // underneath rather than thrown away, because #46's own failure mode is a
-    // node whose row expired while its process kept running and the operator
-    // needs to see that it was here.
-    //
-    // **EVERY TIME HERE IS THE DATABASE'S CLOCK** (`state.now`), never this
-    // process's: two containers' clocks differ, and `cluster.js` measures a
-    // lease against the store's clock for exactly that reason. `info.uptimeMs`
-    // is the one exception and is labelled as the node's own, because no other
-    // clock can state how long a process has been running.
-    //
-    // **AND IT IS DRAWN EVEN WHEN THIS PROCESS IS NOT CLUSTERED.** A section
-    // that disappears in `off` mode reads as a page that has not loaded; one
-    // that says there is no membership to list answers the question.
-    // =======================================================================
-    const nodes = state ? state.nodes : [];
-    const now = state ? state.now : 0;
     // FOLDED BY NAME (2026-09-30, `cluster.foldMembers()`): a dead row whose
-    // name has a live row is that node's restart history and is counted on
-    // its live row; only a name with no live row has left or expired, drawn
-    // once. A snapshot from an older build carries no `members`, so it is
-    // folded here from the rows.
-    const folded = (state && state.members) ||
-                   cluster.foldMembers(nodes, now);
-    const live = folded.live;
-    const gone = folded.gone;
-    const restarts = folded.restarts || {};
-
-    // WHICH LEASES EACH NODE STILL HOLDS, by holder. A lapsed row is left out:
-    // a released lease is expired and never deleted (the fencing token must
-    // never go back to 1), so a page that listed every row would say a node
-    // holds what it gave up.
-    const leasesOf = {};
-    ((state && state.leases) || []).forEach(function (lease) {
-      if (lease.expiresAt <= now) {
-        return;
-      }
-      if (!leasesOf[lease.holder]) {
-        leasesOf[lease.holder] = [];
-      }
-      leasesOf[lease.holder].push(lease);
-    });
-
-    // WHAT A LIVE NODE IS DOING is not the same question as whether it is
-    // alive, and the difference is the whole of active-passive mode: one
-    // member holds the service lease and serves, and every other one is a
-    // standby that has restored nothing and bound nothing. The LEASE TABLE is
-    // the only thing that says which, so it is read rather than guessed from
-    // the node's own mode.
-    const roleOf = function (node) {
-      const mine = leasesOf[node.nodeId] || [];
-      const serving = node.mode === 'active-active' || mine.some(
-        function (lease) {
-          return lease.name === cluster.SERVICE_LEASE;
-        });
-      return serving ? { label: 'serving', cls: 'state-valid' }
-                     : { label: 'standby', cls: 'state-none' };
+    // name has a live row is that node's restart history; only a name with
+    // no live row has left or expired. A snapshot from an older build
+    // carries no `members`, so it is folded here from the rows.
+    const folded = state
+      ? (state.members || cluster.foldMembers(state.nodes, state.now))
+      : null;
+    const json = {
+      self: self, snapshotAgeMs: snap.ageMs,
+      nodes: state ? state.nodes : [],
+      // The page's reading of `nodes`, folded by name (rule 7).
+      members: folded ? {
+        running: folded.live.map(function (node) {
+          return node.nodeId;
+        }),
+        restarts: folded.restarts || {},
+        leftOrExpired: folded.gone.map(function (node) {
+          return { nodeId: node.nodeId, name: node.name,
+                   earlierLives: node.earlierLives || 0 };
+        })
+      } : null,
+      leases: state ? state.leases : [],
+      // Which lease makes a member the one serving in active-passive mode
+      // (#2070): the page reads serving or standby from the lease table.
+      serviceLease: cluster.SERVICE_LEASE,
+      databaseNow: state ? state.now : null,
+      otherCells: this.otherCellsJson(),
+      secrets: clusterSecrets.describe(),
+      barrier: clusterBarrier.report()
     };
-
-    // WHERE THE CONTAINER IS, out of the membership row's `info` — the only
-    // channel a node has to tell the others anything about itself, rewritten
-    // on its join and on every heartbeat (`cluster/cluster.js`, `nodeInfo()`).
-    // A row written by an older build simply has fewer members in it, so
-    // nothing below assumes any one of them is there.
-    const whereOf = function (node) {
-      const info = node.info || {};
-      const parts = [];
-      if (info.host) {
-        parts.push('<code>' + consoleSelf.esc(String(info.host)) +
-                   (info.port ? ':' + consoleSelf.esc(String(info.port)) : '') +
-                   '</code>');
-      }
-      if (info.pid) {
-        parts.push('pid ' + consoleSelf.esc(String(info.pid)));
-      }
-      if (info.workers) {
-        parts.push(consoleSelf.esc(String(info.workers)) +
-                   ' request worker(s)');
-      }
-      return parts.length ? parts.join('<br>') : '—';
-    };
-
-    // HOW LONG THE PROCESS HAS BEEN UP, which the node states itself, falling
-    // back to how long its membership row has existed. They are different
-    // facts and the second is the weaker one — a row is written after the
-    // process starts and survives a restart that reuses no node id — so it is
-    // only used where the node said nothing.
-    const upOf = function (node) {
-      const info = node.info || {};
-      const r = restarts[node.name || ''];
-      const history = r
-        ? '<br><span class="sub">restarted ' +
-          consoleSelf.esc(String(r.count)) + ' time(s), the last life ended ' +
-          ago(r.lastEndedAt) + '</span>'
-        : '';
-      if (info.uptimeMs) {
-        return consoleSelf.esc(consoleSelf.durationText(info.uptimeMs)) +
-               history;
-      }
-      return 'joined ' + ago(node.startedAt) + history;
-    };
-
-    // WHEN ANYTHING LAST HEARD FROM IT, and — where the node reported one —
-    // the stall that explains a late heartbeat. A blocked event loop cannot
-    // heartbeat, so the last stall a node saw is the first thing to look at
-    // when its row is close to expiring, and it is the reason `cluster.js`
-    // logs `STS-CLUSTER-0025` at all. It is the MOST RECENT stall rather than
-    // the worst one, which is what `status()` reports as `lastStallMs` too.
-    const seenOf = function (node) {
-      const info = node.info || {};
-      const stall = Number(info.lastStallMs) || 0;
-      return ago(node.heartbeatAt) + (stall
-        ? '<br><strong>last stall ' +
-          consoleSelf.esc(String(Math.round(stall / 100) / 10)) + 's</strong>'
-        : '');
-    };
-
-    const leasesCell = function (node) {
-      const mine = leasesOf[node.nodeId] || [];
-      if (!mine.length) {
-        return 'none';
-      }
-      return mine.map(function (lease) {
-        return '<code>' + consoleSelf.esc(lease.name) + '</code> at token ' +
-               consoleSelf.esc(String(lease.token));
-      }).join('<br>');
-    };
-
-    const agreesCell = function (node) {
-      if (node.agrees === null) {
-        return 'not known here';
-      }
-      return node.agrees ? 'yes'
-        : '<strong>NO</strong> — two nodes with different values answer ' +
-          'the same request two ways';
-    };
-
-    const liveRows = live.map(function (node) {
-      const role = roleOf(node);
-      return '<tr><td><strong>' + consoleSelf.esc(node.name) +
-        '</strong>' + (node.nodeId === self.nodeId
-          ? ' <em>(this node)</em>' : '') +
-        '<br><code>' + consoleSelf.esc(node.nodeId) + '</code></td><td>' +
-        whereOf(node) + '</td><td><span class="' + role.cls + '">' +
-        consoleSelf.esc(role.label) + '</span><br>' +
-        consoleSelf.esc(node.mode) + '</td><td>' +
-        consoleSelf.esc(node.version || 'unknown') + '</td><td>' +
-        upOf(node) + '</td><td>' + seenOf(node) + '</td><td>' +
-        ago(node.expiresAt) + '</td><td>' + leasesCell(node) + '</td><td>' +
-        agreesCell(node) + '</td></tr>';
-    }).join('');
-
-    const goneRows = gone.map(function (node) {
-      return '<tr><td><strong>' + consoleSelf.esc(node.name) +
-        '</strong><br><code>' + consoleSelf.esc(node.nodeId) +
-        '</code></td><td>' + whereOf(node) + '</td><td>' +
-        consoleSelf.esc(node.mode) + '</td><td>' +
-        consoleSelf.esc(node.version || 'unknown') + '</td><td>' +
-        ago(node.startedAt) + '</td><td>' + ago(node.heartbeatAt) +
-        '</td><td>' + (node.leftAt
-          ? 'left cleanly ' + ago(node.leftAt)
-          : '<strong>expired</strong> ' + ago(node.expiresAt)) +
-        (node.earlierLives
-          ? '<br><span class="sub">and ' +
-            consoleSelf.esc(String(node.earlierLives)) +
-            ' earlier life/lives under this name</span>'
-          : '') +
-        '</td></tr>';
-    }).join('');
-
-    const goneTable = !gone.length ? ''
-      : '<details class="fold"><summary>' + this.esc(String(gone.length)) +
-        ' node(s) that have left or expired</summary><div class="foldbody">' +
-        '<p>One row per NODE NAME with no running member: a name that is ' +
-        'running again is that node restarted, counted on its running row ' +
-        'above rather than listed here, and a name that ended several ' +
-        'times is shown once, as its latest life.</p>' +
-        '<p>A node that stopped cleanly released its leases on the way out, ' +
-        'so another member took them over within one heartbeat. A node that ' +
-        'EXPIRED did not, and its leases waited out their lifetime — and it ' +
-        'is dead for good either way: the heartbeat refuses to renew an ' +
-        'expired row, so its process exits rather than come back quietly.</p>' +
-        this.wideTable('Nodes that have left or expired',
-          '<table><tr><th>Node</th><th>Where</th><th>Mode</th>' +
-          '<th>Version</th><th>Started</th><th>Last seen</th><th>Ended</th>' +
-          '</tr>' + goneRows + '</table>') + '</div></details>';
-
-    // TWO DIFFERENT REASONS FOR NO LIST, AND THEY MUST NOT SHARE A SENTENCE
-    // (2026-09-18). `off` is a fact about the configuration. No `state` on a
-    // clustered process is a fact about THIS PROCESS: it has not read the
-    // member list yet — a request worker reads it when it attaches and then
-    // at most once a heartbeat, and a page drawn in the gap has nothing to
-    // show. The first version said "cluster.mode resolved to off" for both,
-    // and on testidp, where `/admin` is served by a worker, told somebody
-    // looking at a healthy three-node cluster that it was not clustered.
-    const noList = off
-      ? this.note('There is no membership to list: <code>cluster.mode</code> ' +
-                  'resolved to <code>off</code>, so this process is not a ' +
-                  'node of anything and writes nothing another node could ' +
-                  'fence. What runs here is one container, which is correct ' +
-                  'for one container and WRONG for several against one store.')
-      : this.note('<strong>This process has not read the member list ' +
-                  'yet.</strong> The node is clustered (' +
-                  this.esc(self.mode) + '); the ' +
-                  (self.role === 'worker' ? 'request worker' : 'process') +
-                  ' drawing this page reads the membership from the store ' +
-                  'when it starts and then at most once a heartbeat, and ' +
-                  'this page was drawn before the first read came back. ' +
-                  'Reload it.');
-    const nodeTable = '<h2>Members</h2>' + (off || !state
-      ? noList
-      : '<div class="tiles">' +
-        this.tile(live.length, 'running') +
-        this.tile(Object.keys(leasesOf).length, 'nodes holding a lease') +
-        this.tile(gone.length, 'left or expired') +
-        '</div><p>As of ' +
-        this.esc(String(Math.round((snap.ageMs || 0) / 100) / 10)) +
-        's ago, read at most one heartbeat apart by whichever process drew ' +
-        'this page. <strong>Every time below is the database\'s ' +
-        'clock</strong>, which a lifetime is measured against — two ' +
-        'containers\' clocks differ, and a lease that expires by ' +
-        'whoever-is-asking\'s ' +
-        'clock is a lease two nodes both hold. <em>Up</em> is the exception: ' +
-        'it is the node\'s own process uptime, which no other clock can ' +
-        'state.</p>' +
-        this.wideTable('Running cluster members',
-          '<table><tr><th>Node</th><th>Where</th><th>State</th>' +
-          '<th>Version</th><th>Up</th><th>Last seen</th><th>Expires</th>' +
-          '<th>Leases</th><th>Settings agree</th></tr>' +
-          (liveRows || '<tr><td colspan="9">no live member rows — this ' +
-           'node\'s own row arrives on its first heartbeat</td></tr>') +
-          '</table>') + goneTable +
-        '<h2>Leases</h2><p>A lease is a named role ONE node holds, with a ' +
-        'fencing token that goes up every time it changes hands. A released ' +
-        'lease is expired and never deleted, so the token never goes back ' +
-        'to 1.</p><table><tr><th>Lease</th><th>Holder</th>' +
-        '<th>Token</th><th>Expires</th></tr>' +
-        (state.leases.length ? state.leases.map(function (lease) {
-          const lapsed = lease.expiresAt <= now;
-          return '<tr><td><code>' + consoleSelf.esc(lease.name) +
-                 '</code></td><td>' +
-            consoleSelf.esc(nameOf[lease.holder] || lease.holder) +
-            '</td><td>' +
-            consoleSelf.esc(String(lease.token)) + '</td><td>' +
-            (lapsed ? 'released or expired' : ago(lease.expiresAt)) +
-            '</td></tr>';
-        }).join('') : '<tr><td colspan="4">none</td></tr>') + '</table>');
-
-    const caps = self.capabilities;
-    const capabilityTable = '<h2>What active-active depends on</h2><p>' +
-      (caps.ready
-        ? 'Every capability is provided' + (caps.acceptedMissing.length
-          ? ' or accepted as missing (<code>' +
-            this.esc(caps.acceptedMissing.join(', ')) + '</code>)' : '') + '.'
-        : '<strong>' + this.esc(String(caps.missing.length)) + ' of ' +
-          this.esc(String(caps.rows.length)) + ' are missing</strong>, so ' +
-          '<code>cluster.mode=active-active</code> refuses to start. Each is ' +
-          'a way two nodes give different answers, described under the ' +
-          'section of issue #46 named beside it.') +
-      (caps.unknownAccepted.length
-        ? ' <strong>cluster.acceptMissingCapabilities names ids this build ' +
-          'does not know:</strong> <code>' +
-          this.esc(caps.unknownAccepted.join(', ')) + '</code>.' : '') +
-      '</p><table><tr><th>Capability</th><th>#46</th><th>State</th>' +
-      '<th>What</th><th>Where</th></tr>' +
-      caps.rows.map(function (row) {
-        return '<tr><td><code>' + consoleSelf.esc(row.id) + '</code></td><td>' +
-          consoleSelf.esc(row.section) + '</td><td>' +
-          (row.provided ? 'provided'
-            : (row.accepted ? '<strong>accepted as missing</strong>'
-                            : '<strong>missing</strong>')) + '</td><td>' +
-          consoleSelf.esc(row.what) + '</td><td><code>' +
-          consoleSelf.esc(row.by) + '</code></td></tr>';
-      }).join('') + '</table>';
-
-    const secretTable = '<h2>Shared secrets</h2><table><tr><th>Secret</th>' +
-      '<th>Where this process\'s value came from</th><th>What</th></tr>' +
-      secrets.secrets.map(function (one) {
-        return '<tr><td><code>' + consoleSelf.esc(one.name) +
-               '</code></td><td>' +
-          consoleSelf.esc(one.source) + '</td><td>' +
-          consoleSelf.esc(one.what) + '</td></tr>';
-      }).join('') + '</table>';
-
-    const otherCells = this.otherCellsBlock();
-    const html = '<h2>Right now</h2>' +
-      (off ? this.note('This process is not clustered: ' +
-                       '<code>cluster.mode</code> resolved to ' +
-                       '<code>off</code>. That is correct for one container ' +
-                       'and WRONG for several against one store — see the ' +
-                       'first paragraph above.') : '') +
-      '<table class="key"><tr><th>What</th><th>Answer</th></tr>' +
-      rows.map(function (row) {
-        return '<tr><th>' + consoleSelf.esc(row[0]) + '</th><td>' + row[1] +
-               '</td></tr>';
-      }).join('') + '</table>' + nodeTable + otherCells.html + capabilityTable +
-      secretTable;
-
+    const html = ClusterStatusPage.render(JSON.parse(JSON.stringify(json)),
+                                          WebKit.context().t);
     log.debug("Leaving AdminConsole.clusterStatusBlock(). mode=" + self.mode);
-    return {
-      html: html,
-      json: { self: self, snapshotAgeMs: snap.ageMs,
-              nodes: state ? state.nodes : [],
-              // The page's reading of `nodes`, folded by name (rule 7).
-              members: state ? {
-                running: live.map(function (node) {
-                  return node.nodeId;
-                }),
-                restarts: restarts,
-                leftOrExpired: gone.map(function (node) {
-                  return { nodeId: node.nodeId, name: node.name,
-                           earlierLives: node.earlierLives || 0 };
-                })
-              } : null,
-              leases: state ? state.leases : [],
-              databaseNow: state ? state.now : null,
-              otherCells: otherCells.json,
-              secrets: secrets, barrier: barrier }
-    };
+    return { html: html, json: json };
   }
 
   // ===========================================================================
@@ -8706,7 +8484,7 @@ class AdminConsole {
       log.debug("Entering the admin console's Shared Signals receive " +
                 "endpoint.");
       const taken = signals.accept(signals.ADMIN, req);
-      if (taken.status >= 400) {
+      if (taken.status >= HttpStatus.BAD_REQUEST) {
         errorCodes.mark(res, taken.errorCode || errorCodes.codeOf(taken) ||
                         'STS-ADMIN-0019');
       }
@@ -8719,6 +8497,11 @@ class AdminConsole {
       }
       log.debug("Leaving the admin console's Shared Signals receive " +
                 "endpoint. " + taken.status + ".");
+    });
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register('/admin/console.js', function () {
+      return self.consoleScript();
     });
     app.get('/admin/console.js', function (req, res) {
       log.debug("Entering the static console's script.");
@@ -8763,9 +8546,18 @@ class AdminConsole {
         next();
         return;
       }
+      // A file that is not one of the console's is a 404, never the shell
+      // (ASVS 5.0.0 14.2.5, `ShellDocument.isFilePath()`).
+      if ((req.method === 'GET' || req.method === 'HEAD') &&
+          ShellDocument.isFilePath(req.path)) {
+        log.debug("Leaving the static console shell. Not a file here.");
+        next();
+        return;
+      }
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         errorCodes.mark(res, 'STS-ADMIN-0843');
-        res.status(404).type('text/plain').set('Cache-Control', 'no-store')
+        res.status(HttpStatus.NOT_FOUND).type('text/plain').set('Cache-Control',
+          'no-store')
            .send('The admin console is a static application: what it does ' +
                  'is done through /admin-api, and nothing is posted here.');
         log.debug("Leaving the static console shell. Not a GET.");
@@ -8788,7 +8580,8 @@ class AdminConsole {
       // forget the same line (`RealmChooser.writeCookie()`).
       loginRealmChooser.writeCookie(res, choice);
       if (choice && choice.kind === 'redirect') {
-        res.set('Cache-Control', 'no-store').redirect(303, choice.location);
+        res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                      choice.location);
         log.debug("Leaving the static console shell. To the chosen realm.");
         return;
       }
@@ -8799,7 +8592,7 @@ class AdminConsole {
         // A PAGE OF ITS OWN, not the console's frame: every control the
         // frame draws leads to a sign-in this page has not let the reader
         // start (`RealmChooser.page()`).
-        res.status(choice.error ? 400 : 200)
+        res.status(choice.error ? HttpStatus.BAD_REQUEST : HttpStatus.OK)
            .set('Cache-Control', 'no-store')
            .type('text/html')
            .send(loginRealmChooser.page(req, 'admin', choice.error));
@@ -8816,8 +8609,11 @@ class AdminConsole {
       const elsewhere = self.consoleServersElsewhere(req);
       // The policy through `app.contentSecurityPolicy()`, compressed, and the
       // realm's links put on before compressing (`ShellDocument.serve()`).
+      const shellScripts = ShellDocument.scripts();
       ShellDocument.serve(app, req, res,
-                          self.shellDocument(registered, elsewhere), {
+                          self.shellDocument(registered, elsewhere,
+                                             shellScripts),
+                          shellScripts, {
         connect: ShellDocument.originsOf([elsewhere.oauth, elsewhere.api]),
         compress: true,
         prefix: realms.currentPrefix(),
@@ -8986,6 +8782,13 @@ const SETTING_HOMES = [
   // REPORTING (#956). The application is not a console page. The caps are
   // process settings, drawn on /admin/config with the other process facts.
   { group: 'Reporting', pages: ['/admin/config'] },
+  // TRANSACTION REPLAY PROTECTION (#2447). One registry for the
+  // installation, so the caps are process settings. There is no console
+  // page of their own in this slice; /admin/config draws them.
+  { group: 'Transactions', pages: ['/admin/config'] },
+  // SELF-SERVICE (#1395). The switches live on the registration page.
+  // Turning the master on does not turn a child on.
+  { group: 'Self-service', pages: ['/admin/registration'] },
 
   { group: 'Trust realms', pages: ['/admin/realms'] },
   { group: 'OAuth 2.0 / OIDC', pages: ['/admin/oauth2'] },
@@ -9063,7 +8866,9 @@ const SETTING_HOMES = [
   // these five had to LEAVE /admin/oauth2, and a group leaves a page by being
   // homed on another. The four global oauth2 rows — the issuer, RFC 9700 mode
   // and the two clock skews — stay in the `OAuth 2.0 / OIDC` group and stay
-  // over there.
+  // over there. The page's table holds the lifetimes; the group's other
+  // three rows are an ordinary settings form under it since #2070
+  // (`otherSettings` on the answer), where they had been drawn nowhere.
   { group: 'OAuth 2.0 / OIDC per-client', pages: ['/admin/token-lifetimes'] },
   { group: 'WS-Trust', pages: ['/admin/wstrust'] },
   // `WS-Federation` had one row, the mock relying party's wctx lifetime, and
@@ -9077,6 +8882,9 @@ const SETTING_HOMES = [
   // certificate, and so did the realm listener's rows (#99).
   { group: 'Listeners', pages: ['/admin/listeners'] },
   { group: 'Malware scanning', pages: ['/admin/malware-scanning'] },
+  { group: 'Portal pages', pages: ['/admin/portal-pages'] },
+  { group: 'CSP reports', pages: ['/admin/csp-reports'] },
+  { group: 'Account review', pages: ['/admin/account-review'] },
   // ONE GROUP PER TLS LISTENER (#429): its own rows, generated in
   // common/config.js, and its client-certificate pair.
   { group: 'Listener: Main port', pages: ['/admin/listeners'] },
@@ -9090,10 +8898,19 @@ const SETTING_HOMES = [
   // Service-wide defaults tab beside the TLS ones.
   { group: 'HTTP connections', pages: ['/admin/listeners'] },
   { group: 'TLS', pages: ['/admin/listeners'] },
+  // CERTIFICATE SIGN-IN (#2080): the profiles, the revocation a sign-in
+  // needs, the handoff and the TLS-terminating proxy — on Protocols → PIV,
+  // where a smart-card sign-in is set up, and still on the Listeners page,
+  // whose custom listener and truststore the handoff and the proxy need.
+  { group: 'Certificate sign-in', pages: ['/admin/piv', '/admin/listeners'] },
   // The custom listeners and which hosted application is on which (#472,
   // which folded #99's realm listener in): on the Listeners page's
   // Applications tab, beside the forms that edit them.
   { group: 'Custom listeners', pages: ['/admin/listeners'] },
+  // OUTBOUND TLS PROFILES (ASVS 5.0.0 12.1.2): the listeners' own parameter
+  // names, for the connections this service makes, on a tab of the same
+  // page beside the listeners whose settings they mirror.
+  { group: 'Outbound TLS', pages: ['/admin/listeners'] },
   { group: 'OID4VCI', pages: ['/admin/vc'] },
   { group: 'OID4VP', pages: ['/admin/vc'] },
   // THE W3C VC API (#598), on the OpenID4VCI tab of the same page: it is the
@@ -9194,8 +9011,22 @@ const SETTING_HOMES = [
   { group: 'Audit log', pages: ['/admin/audit'] },
   { group: 'Audit export', pages: ['/admin/audit-export'] },
   { group: 'Sign-in appearance', pages: ['/admin/sign-in-appearance'] },
-  // What a person may set, so beside the people it is about (#719).
+  // What a person may set, so beside the people it is about (#719). Drawn
+  // on the Users page's Settings tab since #2070; until then the page drew
+  // the people and no settings form, and none of the six could be changed.
   { group: 'Profile photos', pages: ['/admin/users'] },
+  // A person's OpenPGP key and the Web Key Directory (#1955 P6). On
+  // Protocols → OpenPGP since #2049: Directory → OpenPGP keys
+  // (/admin/openpgp) never drew a settings form, so none of the eight could
+  // be changed in the console while this row named it.
+  { group: 'OpenPGP', pages: ['/admin/openpgp-settings'] },
+  // THE #1955 HARDWARE-TOKEN MECHANISMS (#2049), a group and a Protocols
+  // page each; Directory → Hardware tokens keeps the registers.
+  { group: 'Hardware tokens', pages: ['/admin/hardware-tokens-settings'] },
+  { group: 'PIV', pages: ['/admin/piv'] },
+  { group: 'YubiKey OTP', pages: ['/admin/yubiotp'] },
+  { group: 'OATH tokens', pages: ['/admin/oath-tokens'] },
+  { group: 'SSH user certificates', pages: ['/admin/ssh-user-ca'] },
   // On Protocols → Delegation since 2026-10-01, with the register's controls:
   // Monitoring → Delegation changes nothing.
   { group: 'Delegation', pages: ['/admin/delegation-settings'] },
@@ -9209,56 +9040,6 @@ let SETTING_HOME_PROBLEMS: ReturnType<AdminConsole['checkSettingHomes']>;
 WIRE_STEPS.push(function (instance: AdminConsole): void {
   SETTING_HOME_PROBLEMS = instance.checkSettingHomes();
 });
-
-// The two measurements the folds below are decided by. They are declared
-// HERE, above everything, rather than beside note() where they are read:
-// several of this file's module-level constants are built by calling note()
-// and warn() (at require time until #50's R2; in `WIRE_STEPS` now, which a
-// default instance runs at the end of this module's load), and a `const` is
-// in its temporal dead zone until the line that declares it runs — so a
-// definition beside the function throws `Cannot access before
-// initialization` while the module is still loading, which takes the whole
-// service down (rule 1).
-// The three measures a fold is decided against are `admin-ui/web_kit.ts`'s
-// since #446; `bullet()` below still reads the first.
-const ONE_LINE_CHARS = WebKit.ONE_LINE_CHARS;
-
-// THE LIST PARAMETERS each section's drill-down carries back: the kit's
-// since #446 (`web_kit.ts`, with its reasoning), so a page drawn in a
-// browser carries the same names.
-const LIST_PARAMS = WebKit.LIST_PARAMS;
-
-// WHAT SCROLLS THE SIDEBAR TO THE PAGE YOU ARE ON (2026-09-05).
-//
-// `nav` is its own scroll container — `.side` is sticky and the card inside it
-// has `overflow-y:auto`, which is what stops a long list pushing the page down
-// — and a scroll container starts at the TOP on every load. So navigating to a
-// page low in the list left that page's own entry below the fold: the reader
-// arrived somewhere and the list did not show where.
-//
-// **`autofocus` is the whole mechanism and it needs no script**, which is why
-// this console can have it at all: a browser scrolls a focused element into
-// view, including scrolling the ancestor container it lives in. It adds no
-// scripted page to the root CLAUDE.md's list and `script-src 'none'` is
-// untouched.
-//
-// **`tabindex="-1"` is what makes it safe.** The active item is a `<span>`
-// when it is the page being drawn, and a span is not focusable without it — so
-// autofocus alone would do nothing. `-1` rather than `0` because the element
-// must be focusABLE without joining the TAB ORDER: it is the page you are
-// already on, so a keyboard user tabbing through the nav should reach the
-// links they can go to and not stop on the one they are standing on.
-//
-// **It is the only `autofocus` in this console**, which was checked rather
-// than assumed: two of them and the first in document order wins, so one added
-// to a form field on some page would silently stop working the day somebody
-// added another. If a page ever needs to focus a field on load, that page has
-// to opt this one OUT rather than compete with it.
-//
-// `scroll-margin` in the stylesheet keeps it off the container's own edge, so
-// what is revealed is the item with its neighbours around it rather than the
-// item flush against the top where it reads as the start of the list.
-const ACTIVE_NAV_FOCUS = ' tabindex="-1" autofocus';
 
 // ---------------------------------------------------------------------------
 // THE BANNER EVERY PAGE CARRIES, AND IT NOW HAS THREE THINGS TO SAY RATHER THAN
@@ -9292,6 +9073,7 @@ const ACTIVE_NAV_FOCUS = ' tabindex="-1" autofocus';
 // and the guard that let the request through cannot come to disagree about who
 // somebody is.
 // ---------------------------------------------------------------------------
+// oxlint-disable-next-line no-unused-vars -- kept on purpose; see above
 let OPEN_BANNER: string;
 WIRE_STEPS.push(function (instance: AdminConsole): void {
   OPEN_BANNER =
@@ -9351,8 +9133,6 @@ let consoleScriptPacked: { br: Buffer | null, gzip: Buffer | null } | null =
 // The country outlines Geolocation's map is drawn over, and their
 // precompressed forms, read once (`/admin/geo-outlines.json`).
 let geoOutlinesFile: ReturnType<typeof ShellDocument.readFile> | null = null;
-
-const REALM_SWITCH_PATH = '/admin/realm-switch';
 
 // WHERE THE PERSON READING THIS CONSOLE FINDS THEIR OWN ACCOUNT (2026-09-10).
 //
@@ -9425,9 +9205,6 @@ const PORTAL_PATH = '/portal';
 // the first twenty with the total beside them, which is what the select showed
 // in one line rather than in a column.
 // ---------------------------------------------------------------------------
-// The number itself lives in admin-core/admin_views.ts since 2026-09-13, so
-// that /admin-api/rbac's `candidates` pages by the same twenty the pane does.
-const CHOOSER_HITS = adminViews.CHOOSER_HITS;
 
 // ---------------------------------------------------------------------------
 // GET /admin/users — who this service has authenticated, and one of them in
@@ -9483,7 +9260,6 @@ const CHOOSER_HITS = adminViews.CHOOSER_HITS;
 // ---------------------------------------------------------------------------
 
 // The subjects a listener warning names are `web_groups.ts`'s (#446).
-let directoryReader = null;
 
 // The groups pages read through their own slot, installed the same way and by
 // the same module, for the reason above: this file must not require
@@ -9494,7 +9270,6 @@ let directoryReader = null;
 // it with only one of them silently disabling the other. A missing slot is
 // already handled — each page says "no directory is loaded" — and two of those
 // are cheaper than one half-filled reader nothing reports.
-let groupReader = null;
 
 // The SPIFFE listeners, through a slot for the reason given beside the
 // requires above: this file must not require spiffe_server.js. What it holds
@@ -9502,7 +9277,6 @@ let groupReader = null;
 // SOCKETS, which neither this page nor /admin/sts-metadata can see any other
 // way, so a page without this reports "nothing bound" and cannot tell that
 // from a listener whose port was taken.
-let spiffeReader = null;
 
 
 // ---------------------------------------------------------------------------
@@ -9547,9 +9321,6 @@ let spiffeReader = null;
 // that does not exist, and only one of them is a wiring mistake somebody can
 // fix.
 // ---------------------------------------------------------------------------
-let cryptoReporter = null;
-
-let logoutReader = null;
 
 // ---------------------------------------------------------------------------
 // THE NINTH SLOT: THE DIRECTORY PAGES' OWN VIEWS, FOR THE MANAGEMENT API —
@@ -9624,8 +9395,6 @@ let logoutReader = null;
 const XACML_PAGE_PARTS = ['overview', 'policies', 'editor', 'peps', 'decide',
                           'monitor', 'action'];
 
-let xacmlPages = null;
-
 // EIGHT SINCE 2026-09-05. The three added that day — `roles`, `policies` and
 // `peps` — are the containers whose owning modules published a SCHEMA that
 // nothing drew: `common/roles.js`, `xacml/xacml_store.ts` and
@@ -9637,8 +9406,6 @@ let xacmlPages = null;
 const DIRECTORY_PAGE_NAMES = ['service', 'directory', 'applications',
                               'federations', 'spiffe', 'roles', 'policies',
                               'peps', 'devices'];
-
-let directoryPages = null;
 
 // The SCIM slot (the FOURTH, and the third of the ones that READ). Same
 // direction and same reason as the directory readers above, and it passes
@@ -9654,7 +9421,6 @@ let directoryPages = null;
 // in the module that implements them, and this page renders them. A console
 // page carrying its own copy of what "active: false" does would be the copy
 // that stops being true — as "deactivates nobody" did on 2026-09-17.
-let scimReader = null;
 
 // And the one that WRITES, which is the third of these and the only one of the
 // three that changes anything. Same direction and same reason as the two above
@@ -9668,7 +9434,6 @@ let scimReader = null;
 // refusal of one that is already here, live in that function so that this form,
 // the management API and an `ldapadd` cannot come to disagree about the same
 // name.
-let directoryWriter = null;
 
 // ---------------------------------------------------------------------------
 // AND THE GROUP HALF (2026-09-06) — THE TWELFTH SLOT ON THIS FILE.
@@ -9707,7 +9472,6 @@ let directoryWriter = null;
 const GROUP_WRITER_MEMBERS = ['createGroup', 'addGroupMember',
                               'addGroupOwner', 'removeGroupOwner',
                               'setGroupMail', 'setGroupPolicy'];
-let groupWriter = null;
 
 // The rule cell, the caveat and the links both groups pages carry are
 // `web_groups.ts`'s (#446).
@@ -9875,7 +9639,6 @@ let groupWriter = null;
 // says the XACML family is not loaded in this process, which is the honest
 // answer and the same one `issuance_gate.check()` gives: nothing is gated.
 // ---------------------------------------------------------------------------
-let rolePreviewer = null;
 
 
 
@@ -10057,7 +9820,6 @@ let signalsReporter = null;
 // configuration of listeners only that process holds. A worker installs this
 // slot too — it runs the same stack — and is never asked.
 // ---------------------------------------------------------------------------
-let truststore = null;
 
 
 // ---------------------------------------------------------------------------
@@ -10306,6 +10068,270 @@ const PROTOCOL_SETTINGS_PAGES = [
             ['/admin/users', 'who holds a key, and how to remove one'],
             ['/admin/crypto-metadata', 'every algorithm this service performs'],
             ['/portal/keys', 'where a person enrols one']] },
+
+  // -------------------------------------------------------------------------
+  // THE #1955 MECHANISMS AND OPENPGP, A PROTOCOLS PAGE EACH (#2049, rcbj
+  // 2026-11-23). Every one of them had settings and no page that drew them:
+  // OpenPGP's group was homed on Directory → OpenPGP keys, which draws a
+  // person's key and never a settings form, so `/admin/config` pointed at a
+  // page with nothing to change on it; the token mechanisms' rows were
+  // scattered over Devices, TOTP MFA and PKI. Each is now a group of its
+  // own drawn here, Metadata first; the registers and a person's keys stay
+  // on the Directory pages each `links` names. `tests/setting_homes_drawn.js`
+  // is the check that a page named in SETTING_HOMES draws its group.
+  // -------------------------------------------------------------------------
+  { path: '/admin/hardware-tokens-settings', title: 'Hardware tokens',
+    lead: '<strong>A hardware-token register: the physical security keys ' +
+          'and smart cards this realm recorded, and what a credential on ' +
+          'one proves.</strong> A token is recorded only from its own ' +
+          'attestation — a security key registered with FIDO enterprise ' +
+          'attestation (W3C WebAuthn Level 3, CTAP 2.1), a certificate ' +
+          'issued against a YubiKey PIV attestation, or a vendor\'s PSKC ' +
+          'seed file (RFC 6030) when its token is assigned or claimed. ' +
+          '<strong>A serial is never typed in</strong>: a self-declared ' +
+          'serial would let anybody claim somebody else\'s key. The tokens ' +
+          'themselves are <a href="/admin/hardware-tokens">Directory → ' +
+          'Hardware tokens</a>.',
+    also: ['<strong>EVIDENCE AT SIGN-IN.</strong> RFC 8176\'s ' +
+           '<code>hwk</code> and <code>sc</code>, and PKINIT\'s ' +
+           '<code>pkinit-hardware</code> and <code>pkinit-smartcard</code>, ' +
+           'are earned from recorded evidence. ' +
+           '<code>hardwareTokens.hardwareClaims</code> below decides ' +
+           'whether a PKINIT inference (a smart-card logon certificate ' +
+           'whose key this service did not generate) and a passkey ' +
+           'without trusted attestation still earn <code>hwk</code>: ' +
+           '<code>inference</code>, the default, keeps the behaviour ' +
+           'before #1955; <code>evidence</code> earns it from attestation ' +
+           'only. A slot 9e (card authentication) key is never evidence.',
+           '<strong>XACML READS THE TOKEN.</strong> Every browser sign-in ' +
+           'sends the token its credential is on as environment ' +
+           'attributes — <code>urn:sts:xacml:hardware-token-attested</code>, ' +
+           '<code>-key</code>, <code>-vendor</code>, <code>-model</code>, ' +
+           '<code>-evidence</code>, <code>-smart-card</code>, ' +
+           '<code>-holder-matches</code>, <code>-status</code>, the PIV ' +
+           'PIN and touch policies, the firmware, the form factor and ' +
+           '<code>-fips</code> — so a policy can require one, and the ' +
+           '<code>attested-hardware</code> mechanism is asked again at ' +
+           'every issuance.',
+           '<strong>A LOST TOKEN RETIRES EVERY CREDENTIAL ON IT AT ' +
+           'ONCE.</strong> Reported lost by its holder on the portal or by ' +
+           'an administrator, it stops counting as evidence; each passkey ' +
+           'on it is removed, each certificate revoked for ' +
+           '<code>keyCompromise</code>, each imported one-time-code secret ' +
+           'taken off its holder, a CAEP credential-change sent and the ' +
+           'sessions they started ended. A credential that could not be ' +
+           'retired is named in the answer and stays live.'],
+    links: [['/admin/hardware-tokens', 'the tokens, the OATH inventory, ' +
+             'PIV enrolment, escrow and SSH certificates'],
+            ['/admin/piv', 'PIV'],
+            ['/admin/yubiotp', 'YubiKey OTP'],
+            ['/admin/oath-tokens', 'OATH tokens'],
+            ['/admin/webauthn', 'enterprise attestation'],
+            ['/portal/tokens-and-keys#tk-hardware-tokens',
+             'where a person sees their own']] },
+
+  { path: '/admin/piv', title: 'PIV',
+    lead: '<strong>PIV and CAC smart cards — FIPS 201 and NIST SP 800-73 — ' +
+          'and the YubiKey PIV attestation a slot certificate is issued ' +
+          'against.</strong> A <code>piv-auth</code> (9a), ' +
+          '<code>piv-sign</code> (9c), <code>piv-key-management</code> ' +
+          '(9d) or <code>piv-card-auth</code> (9e) certificate carries the ' +
+          'card\'s attestation as evidence when the request has one that ' +
+          'verifies against Yubico\'s roots (or ' +
+          '<code>piv.attestationAnchors</code>); the attested PIN and ' +
+          'touch policies are held to the settings below. Issuing one is ' +
+          'the PIV enrolment tab of <a href="/admin/hardware-tokens">' +
+          'Directory → Hardware tokens</a>.',
+    also: ['<strong>A card-authentication key works without a ' +
+           'PIN</strong>, for physical access, so whether a ' +
+           '<code>piv-card-auth</code> (9e) certificate signs anybody in — ' +
+           'over TLS or at PKINIT — is the <a ' +
+           'href="/admin/policies#authn">authentication ' +
+           'policy</a>\'s PIV card authentication key row (#2031), which ' +
+           'follows <code>piv.cardAuthSignIn</code> only while the policy ' +
+           'stores no value for it. It never earns <code>hwk</code> or ' +
+           '<code>sc</code>.',
+           '<strong>Escrow is the one place this service keeps a card ' +
+           'key.</strong> With <code>piv.keyEscrow</code> on, EST ' +
+           '<code>/serverkeygen</code> for <code>piv-key-management</code> ' +
+           'keeps the generated key sealed under the key-encryption key, ' +
+           'so old mail can be decrypted after a card is lost; an escrowed ' +
+           'key is never hardware evidence. Off, the default, that profile ' +
+           'is refused there and the 9d key is generated on the card.',
+           '<strong>An outside PIV or CAC card is mapped by its FIPS 201 ' +
+           'card UUID, never by a name.</strong> A client certificate an ' +
+           'issuer in <code>piv.externalIssuers</code> issued, asserting a ' +
+           'policy in <code>piv.externalPolicyOids</code>, signs in the one ' +
+           'person whose <code>stsPivCardUuid</code> holds that UUID. No ' +
+           'entry is created, and the CA must also be in a client ' +
+           'truststore.',
+           // EVERYTHING A SMART-CARD SIGN-IN NEEDS, FROM ONE PAGE (#2080):
+           // rcbj set up a real PIV sign-in and could not find the
+           // settings, which were on four pages and one of them a JSON box.
+           '<strong>Setting up a smart-card sign-in.</strong> (1) Put the ' +
+           'card\'s CA in the <a href="/admin/tls/trust">client ' +
+           'truststore</a>. (2) Add a certificate sign-in profile for it ' +
+           'under <em>Certificate sign-in</em> below — the CA picked from ' +
+           'the truststore, the purposes, the policy and how a card names ' +
+           'its holder — and record each person\'s binding on their ' +
+           'Credentials → Certificate sign-in tab (<a ' +
+           'href="/admin/users">Directory → Users</a>). (3) Decide ' +
+           'revocation: <code>certSignIn.requireRevocation</code> below, ' +
+           'and <code>pki.revocationCheck</code> on <a ' +
+           'href="/admin/pki">PKI</a>. (4) To ask for the card on a ' +
+           'listener of its own, turn on <code>certSignIn.handoff</code>, ' +
+           'map the <code>certificate-sign-in</code> application to a ' +
+           '<a href="/admin/listeners#tab-custom">custom listener</a> ' +
+           'whose <code>clientAuth</code> asks for a certificate, and ' +
+           'stop the main port asking with ' +
+           '<code>tls.mainPortDisableOptionalClientCertificate</code> (<a ' +
+           'href="/admin/listeners#tab-main">Listeners → Main port</a>). ' +
+           '(5) Allow the sign-in: the <a ' +
+           'href="/admin/policies#authn">authentication policy</a>\'s ' +
+           'smart card row. The whole walk-through is <a ' +
+           'href="https://rcbj.github.io/iya-sts/v1.2.x/configure-tls.html' +
+           '#smart-card-and-certificate-sign-in">Smart-card and ' +
+           'certificate sign-in</a>.'],
+    links: [['/admin/hardware-tokens', 'PIV enrolment and escrowed keys'],
+            ['/admin/hardware-tokens-settings', 'hardware tokens'],
+            ['/admin/tls/trust', 'the client truststore'],
+            ['/admin/pki', 'revocation (pki.revocationCheck) and the ' +
+             'certificate authority that issues them'],
+            ['/admin/pki/trust', 'paranoid PKI mode'],
+            ['/admin/listeners#tab-custom', 'custom listeners'],
+            ['/admin/listeners#tab-main',
+             'tls.mainPortDisableOptionalClientCertificate'],
+            ['/admin/policies#authn', 'the authentication policy\'s ' +
+             'smart card row'],
+            ['/admin/tls', 'certificate sign-in']] },
+
+  { path: '/admin/yubiotp', title: 'YubiKey OTP',
+    lead: '<strong>Yubico OTP, checked by this service itself</strong>: ' +
+          'the 44 characters a YubiKey types are decrypted with the slot\'s ' +
+          'AES-128 key, which this service holds, and the counters checked ' +
+          'so a code is accepted once. Nothing is sent to YubiCloud. A ' +
+          'person enrols a slot on <code>/portal/mfa</code>. An ' +
+          'administrator imports a batch of YubiKeys from a CSV on the ' +
+          'YubiKey OTP tab of <a href="/admin/hardware-tokens#hardware-' +
+          'tokens-tab-yubiotp">Directory → Hardware tokens</a>, which ' +
+          'lists them and assigns one; a person\'s own YubiKey OTP ' +
+          'sub-tab on Directory → Users lists theirs and assigns one by ' +
+          'serial, or the person claims it on the portal.',
+    also: ['<strong>THE AES KEY STAYS ON THIS SERVICE, SO THE SIGN-IN IS ' +
+           '<code>amr otp</code> AND NEVER <code>hwk</code>.</strong> ' +
+           'Holding the key that checks a code is what lets a copy of it ' +
+           'make one; the code proves a secret, not where it lives.',
+           '<strong>THE YK-VAL 2.0 ENDPOINT IS A SECOND SWITCH.</strong> ' +
+           'With <code>yubiotp.ykval</code> on, <code>/wsapi/2.0/verify' +
+           '</code> answers a client that signed its request with its id ' +
+           'and HMAC-SHA1, checked in every mode including development. ' +
+           'Off, the default, it answers <code>OPERATION_NOT_ALLOWED</code>.',
+           '<strong>A credential already held is still checked</strong> ' +
+           'while <code>yubiotp.offered</code> is off: the switch decides ' +
+           'enrolment, assignment and a claim, not whether a slot somebody ' +
+           'has keeps working.'],
+    links: [['/admin/hardware-tokens', 'imported YubiKeys and who holds one'],
+            ['/admin/oath-tokens', 'a YubiKey\'s OATH-HOTP slot'],
+            ['/admin/totp', 'the one-time-code step'],
+            ['/portal/mfa', 'where a person enrols one']] },
+
+  { path: '/admin/oath-tokens', title: 'OATH tokens',
+    lead: '<strong>Counter-based one-time codes — OATH HOTP, RFC 4226 — ' +
+          'and the vendor tokens imported from their PSKC seed files ' +
+          '(RFC 6030).</strong> A person programs a YubiKey\'s OATH-HOTP ' +
+          'slot on <code>/portal/mfa</code>; an administrator imports a ' +
+          'vendor\'s file and assigns a token by serial, or its holder ' +
+          'claims it, on <a href="/admin/hardware-tokens">Directory → ' +
+          'Hardware tokens</a>. Either is accepted at every door that ' +
+          'takes a code, its counter advanced by compare-and-set.',
+    also: ['<strong>A PLAINTEXT SEED FILE IS A LIST OF WORKING SECOND ' +
+           'FACTORS</strong> on every disk and mailbox it passed through. ' +
+           'Product mode refuses one unless ' +
+           '<code>pskc.allowPlaintextImport</code> is on; a vendor can ' +
+           'encrypt it under a pre-shared key or a password (RFC 6030 ' +
+           'sections 6.1 and 6.2). Development mode accepts one regardless.',
+           '<strong>The windows are policy and live; the digits are the ' +
+           'token\'s.</strong> <code>hotp.window</code> and ' +
+           '<code>hotp.resyncWindow</code> apply to every enrolment at ' +
+           'once. <code>hotp.digits</code> is copied onto a new ' +
+           'enrolment, and an imported token keeps the length its file ' +
+           'names.',
+           '<strong>THE SECRET IS NEVER SHOWN.</strong> An imported token ' +
+           'is recorded by the serial its file\'s <code>DeviceInfo</code> ' +
+           'names, with evidence <code>pskc-import</code>; neither the ' +
+           'inventory nor any answer carries the secret.'],
+    links: [['/admin/hardware-tokens', 'the OATH inventory'],
+            ['/admin/totp', 'time-based codes'],
+            ['/admin/yubiotp', 'Yubico OTP'],
+            ['/portal/mfa', 'where a person programs one']] },
+
+  { path: '/admin/ssh-user-ca', title: 'SSH user certificates',
+    lead: '<strong>This realm\'s OpenSSH user certificate authority</strong> ' +
+          '(OpenSSH\'s <code>PROTOCOL.certkeys</code>): it signs a ' +
+          'person\'s SSH public key into a user certificate a server ' +
+          'trusts through <code>TrustedUserCAKeys</code>. The public key ' +
+          'is <code>GET /pki/ssh-user-ca/{scope}</code> and its key ' +
+          'revocation list <code>GET /pki/ssh-user-krl/{scope}</code>. A ' +
+          'person\'s certificates — issuing one for them, listing them ' +
+          'and revoking one — are the SSH tab of <a ' +
+          'href="/admin/hardware-tokens">Directory → Hardware tokens</a> ' +
+          'and the person\'s own SSH sub-tab on Directory → Users.',
+    also: ['<strong>OPENSSH DEFINES NO POST-QUANTUM SIGNATURE.</strong> ' +
+           '<code>ssh-mldsa-65</code> is this service\'s own wire name, a ' +
+           'second authority published at the same path with ' +
+           '<code>?algorithm=ssh-mldsa-65</code> and never put on the ' +
+           '<code>TrustedUserCAKeys</code> line, which is always the first ' +
+           'classical name in <code>pki.sshUserCaAlgorithms</code>. Stock ' +
+           '<code>sshd</code> cannot verify it yet.',
+           '<strong>Hardware evidence buys a longer certificate.</strong> ' +
+           'A key whose security-key attestation was verified may hold a ' +
+           'certificate up to <code>pki.sshHardwareLifetimeSeconds</code>; ' +
+           'any other key, <code>pki.sshSoftwareLifetimeSeconds</code>.',
+           '<strong>These settings kept their <code>pki.</code> ' +
+           'keys</strong> when they moved here from the PKI group (#2049), ' +
+           'so an appconfig file or a variable that sets one still does.'],
+    links: [['/admin/hardware-tokens', 'a person\'s SSH certificates'],
+            ['/admin/pki', 'the X.509 certificate authority'],
+            ['/pki/ssh-user-ca/default', 'the default realm\'s CA key']] },
+
+  { path: '/admin/openpgp-settings', title: 'OpenPGP',
+    lead: '<strong>OpenPGP keys — RFC 9580, and RFC 9980\'s post-quantum ' +
+          'composites — registered by signing a challenge, published in ' +
+          'the Web Key Directory, and used to encrypt a person\'s ' +
+          'mail.</strong> A person registers a key on the OpenPGP and ' +
+          'S/MIME tab of <strong>Tokens and keys</strong> ' +
+          '(<code>/portal/tokens-and-keys#tk-openpgp</code>) by signing ' +
+          'the challenge with ' +
+          '<code>gpg --clearsign</code> (on a YubiKey the card signs). ' +
+          'Mail this service sends them is encrypted to it (RFC 3156), or ' +
+          'to their S/MIME certificate (RFC 8551). One person\'s key is <a ' +
+          'href="/admin/openpgp">Directory → OpenPGP keys</a>.',
+    also: ['<strong>THE WEB KEY DIRECTORY IS OFF BY DEFAULT</strong> ' +
+           '(draft-koch-openpgp-webkey-service). With ' +
+           '<code>openpgp.wkd</code> on, this realm answers ' +
+           '<code>/.well-known/openpgpkey/&lt;domain&gt;/hu/&lt;hash&gt;' +
+           '</code> (the advanced method, on ' +
+           '<code>openpgpkey.&lt;domain&gt;</code>) and ' +
+           '<code>/.well-known/openpgpkey/hu/&lt;hash&gt;</code> (the ' +
+           'direct method) for the domains in ' +
+           '<code>openpgp.wkdDomains</code> — the realm\'s own DNS domain ' +
+           'when that is empty — and only for a person who opted in. The ' +
+           'endpoints of this realm are listed below.',
+           '<strong>THE POST-QUANTUM RULES NARROW REGISTRATION ONLY.' +
+           '</strong> <code>openpgp.pqcOnly</code> and ' +
+           '<code>openpgp.pqcAlongsideClassical</code> cannot both be on; ' +
+           'either applies to a key registered after it is set, and a ' +
+           'classical key already registered still verifies and still ' +
+           'receives mail.',
+           '<strong>Until #2049 these settings could not be changed here.' +
+           '</strong> They were homed on Directory → OpenPGP keys, which ' +
+           'never drew a settings form.'],
+    links: [['/admin/openpgp', 'one person\'s key'],
+            ['/admin/mail', 'the mail channel'],
+            ['/admin/crypto-metadata', 'every algorithm this service ' +
+             'performs'],
+            ['/portal/tokens-and-keys#tk-openpgp',
+             'where a person registers one']] },
 
   { path: '/admin/oauth2', title: 'OAuth 2.0 / OIDC settings',
     lead: '<strong>The authorization server\'s own settings.</strong> ' +

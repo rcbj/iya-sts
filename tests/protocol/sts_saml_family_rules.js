@@ -49,10 +49,14 @@
 // OWNED HERE (local: true). Its realms are removed only on a private probe.
 // ===========================================================================
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_saml_family_rules");
 const S = require("./saml_wire_kit.js").samlKit(K);
 const W = require("./wstrust_wire_kit.js").wsKit(K);
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const PASSWORD = "Sfr-Passw0rd!-" + K.rand(4);
@@ -93,8 +97,12 @@ function authnAt(realm, issuer, acs) {
 function text(r) {
   log.debug("Entering text().");
   log.debug("Leaving text().");
-  return String(r.text || "").replace(/<style[\s\S]*?<\/style>/g, "")
-    .replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  // The page's words: style blocks in any case dropped, every complete
+  // tag a space, and then any `<` left over (an unterminated tag) a space
+  // too, so what is returned carries no markup at all, however the page
+  // was written. A text holds `&lt;`, never a raw `<`.
+  return String(r.text || "").replace(/<style\b[\s\S]*?<\/style\s*>/gi, "")
+    .replace(/<[^>]*>/g, " ").replace(/</g, " ").replace(/\s+/g, " ");
 }
 
 // --------------------------------------------------------------------- B
@@ -115,21 +123,24 @@ async function delivery() {
   K.check("B2. PRODUCT: an address not registered is refused on a 400 " +
           "page naming the attribute to register it on and the address " +
           "sent", function () {
-    assert.strictEqual(refused.status, 400, K.shown(refused));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, K
+      .shown(refused));
     assert.ok(/samlAssertionConsumerService/.test(text(refused)),
               text(refused).slice(0, 600));
-    assert.ok(text(refused).indexOf(evil) >= 0, text(refused).slice(0, 600));
+    assert.ok(urls.namesAddress(text(refused), evil),
+              text(refused).slice(0, 600));
   });
   K.check("B3. and it names neither the registered addresses nor their " +
           "number (#1331)", function () {
     const at = text(refused).indexOf(reg);
-    assert.ok(at < 0, text(refused).slice(Math.max(0, at - 300), at + 200));
+    assert.ok(!urls.namesAddress(text(refused), reg),
+              text(refused).slice(Math.max(0, at - 300), at + 200));
     assert.ok(!/address\(es\)/.test(text(refused)));
   });
   const dotted = await K.send(authnAt(P, prodSp, reg.replace(/acs$/,
                                                              "acs/../x")));
   K.check("B4. the comparison is exact, not a prefix", function () {
-    assert.strictEqual(dotted.status, 400, K.shown(dotted));
+    assert.strictEqual(dotted.status, HttpStatus.BAD_REQUEST, K.shown(dotted));
   });
   const good = await K.send(authnAt(P, prodSp, reg));
   K.check("B5. a registered address is taken, on to the sign-in screen",
@@ -143,7 +154,7 @@ async function delivery() {
   const bare = await sp(P, "prod-bare", null);
   const nothing = await K.send(authnAt(P, bare, null));
   K.check("B7. PRODUCT: with nothing registered it is refused", function () {
-    assert.ok(nothing.status >= 400, K.shown(nothing));
+    assert.ok(nothing.status >= HttpStatus.BAD_REQUEST, K.shown(nothing));
     assert.ok(!K.toSignIn(nothing));
   });
 
@@ -167,7 +178,7 @@ async function delivery() {
     wreply: "https://attacker-" + K.STAMP + ".example/reply" }));
   K.check("B9. PRODUCT: an unregistered wreply is refused, 400, naming " +
           "wsfedReplyUrl", function () {
-    assert.strictEqual(wsProd.status, 400, K.shown(wsProd));
+    assert.strictEqual(wsProd.status, HttpStatus.BAD_REQUEST, K.shown(wsProd));
     assert.ok(/wsfedReplyUrl/.test(text(wsProd)), text(wsProd).slice(0, 600));
   });
 
@@ -286,7 +297,7 @@ async function wsTrust() {
     PASSWORD), appliesTo: to[D], body: life });
   K.check("E4. a year-long wst:Lifetime is CLAMPED to " +
           "wstrust.maxTokenLifetimeMin, in development too", function () {
-    assert.strictEqual(long.status, 200, K.shown(long));
+    assert.strictEqual(long.status, HttpStatus.OK, K.shown(long));
     const exp = /<wsu:Expires>([^<]+)</.exec(long.text);
     const minutes = (Date.parse(exp[1]) - Date.now()) / 60000;
     assert.ok(minutes <= cap + 1, "issued for " + Math.round(minutes) +

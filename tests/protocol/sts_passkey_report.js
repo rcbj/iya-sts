@@ -69,6 +69,7 @@ const { Command, Option } = require("commander");
 const ldapjs = require("ldapjs");
 const wire = require("./passkey_wire_kit.js");
 const portalSignin = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -236,12 +237,12 @@ async function realmReportIn(K, realm) {
   });
   const read = async function (query) {
     const r = await send("GET", op + qs(query || {}));
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     return r.json;
   };
   const recountAndWait = async function (since) {
     const queued = await send("POST", op + "/recount", { json: {} });
-    assert.strictEqual(queued.status, 200, queued.raw.slice(0, 300));
+    assert.strictEqual(queued.status, HttpStatus.OK, queued.raw.slice(0, 300));
     let v = null;
     for (let i = 0; i < 60; i += 1) {
       v = await read({});
@@ -282,7 +283,8 @@ async function realmReportIn(K, realm) {
 
   const noneKey = K.authenticator({ alg: -49 });
   const late = await K.enrol(portals.none, noneKey);
-  assert.strictEqual(late.done.status, 200, JSON.stringify(late.done.json));
+  assert.strictEqual(late.done.status, HttpStatus.OK, JSON.stringify(late.done
+    .json));
   const c1 = await read({});
   const renamed = await portals.cl.api("POST", "/account-api/keys/rename",
     { credentialId: keys.cl.credentialId, label: "Work key" });
@@ -308,13 +310,15 @@ async function realmReportIn(K, realm) {
   });
   check("g2. a rename is written and notes nothing: it moves no facet",
         function () {
-    assert.strictEqual(renamed.status, 200, JSON.stringify(renamed.json));
+    assert.strictEqual(renamed.status, HttpStatus.OK, JSON.stringify(renamed
+      .json));
     assert.strictEqual(c2.counted.changesSince, c1.counted.changesSince,
                        JSON.stringify([c1.counted, c2.counted]));
   });
   check("g2. a removal moves the person who held both to classical only",
         function () {
-    assert.strictEqual(removed.status, 200, JSON.stringify(removed.json));
+    assert.strictEqual(removed.status, HttpStatus.OK, JSON.stringify(removed
+      .json));
     assert.strictEqual(c3.people.both, 0, JSON.stringify(c3.people));
     assert.strictEqual(c3.people.classicalOnly, 2);
   });
@@ -353,7 +357,7 @@ async function realmReportIn(K, realm) {
     const recorded = await K.newCodes(realm, "STS-AUTHN-0416", n);
     check("g4. " + pair[1] + " is refused 400, coded STS-AUTHN-0416",
           function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       assert.ok(recorded > 0, "no STS-AUTHN-0416 row");
     });
   }
@@ -362,7 +366,8 @@ async function realmReportIn(K, realm) {
   const recorded18 = await K.newCodes(realm, "STS-AUTHN-0418", n18);
   check("g4. an unknown action is refused 400, coded STS-AUTHN-0418",
         function () {
-    assert.strictEqual(unknown.status, 400, unknown.raw.slice(0, 300));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.raw
+      .slice(0, 300));
     assert.ok(recorded18 > 0, "no STS-AUTHN-0418 row");
   });
 
@@ -415,13 +420,13 @@ async function realmReportIn(K, realm) {
                           qs({ list: "holding", format: "json" }));
   check("g6. the export is a CSV with its header carrying the holders, and " +
         "JSON with every row", function () {
-    assert.strictEqual(csv.status, 200, csv.raw.slice(0, 300));
+    assert.strictEqual(csv.status, HttpStatus.OK, csv.raw.slice(0, 300));
     assert.ok(/^username,dn,kind,passkeys,/.test(csv.raw),
               csv.raw.slice(0, 200));
     [nameOf("both"), nameOf("cl"), nameOf("none")].forEach(function (name) {
       assert.ok(csv.raw.indexOf(name) >= 0, name);
     });
-    assert.strictEqual(json.status, 200, json.raw.slice(0, 300));
+    assert.strictEqual(json.status, HttpStatus.OK, json.raw.slice(0, 300));
     assert.strictEqual(json.json.rows.length, 3, json.raw.slice(0, 300));
   });
   log.debug("Leaving realmReportIn().");
@@ -439,14 +444,15 @@ async function test() {
   check("the console page answers its shell, the operations are " +
         "published, and the report refuses a caller with no token",
         function () {
-    assert.strictEqual(shell.status, 200, shell.raw.slice(0, 200));
+    assert.strictEqual(shell.status, HttpStatus.OK, shell.raw.slice(0, 200));
     assert.ok(/<html/i.test(shell.raw), shell.raw.slice(0, 200));
     const paths = Object.keys((doc.json && doc.json.paths) || {});
     ["/admin-api/passkey-report", "/admin-api/passkey-report/export",
      "/admin-api/passkey-report/recount"].forEach(function (p) {
       assert.ok(paths.indexOf(p) >= 0, p + " is not in the document");
     });
-    assert.strictEqual(anonymous.status, 401, anonymous.raw.slice(0, 200));
+    assert.strictEqual(anonymous.status, HttpStatus.UNAUTHORIZED, anonymous.raw
+      .slice(0, 200));
   });
 
   log.info("=== b. the report's shape ===");
@@ -454,7 +460,7 @@ async function test() {
   const v = whole.json || {};
   check("the report answers people, keys, models, attestation, profiles " +
         "and limits", function () {
-    assert.strictEqual(whole.status, 200, whole.raw.slice(0, 300));
+    assert.strictEqual(whole.status, HttpStatus.OK, whole.raw.slice(0, 300));
     assert.strictEqual(v.filter && v.filter.scope, "realm");
     ["holding", "postQuantumOnly", "classicalOnly", "both"]
       .forEach(function (name) {
@@ -510,16 +516,19 @@ async function test() {
                             { json: { group: group, member: person } });
   check("a person and a group are made, and the person put in it",
         function () {
-    assert.strictEqual(madePerson.status, 200, madePerson.raw.slice(0, 300));
-    assert.strictEqual(madeGroup.status, 200, madeGroup.raw.slice(0, 300));
-    assert.strictEqual(joined.status, 200, joined.raw.slice(0, 300));
+    assert.strictEqual(madePerson.status, HttpStatus.OK, madePerson.raw.slice(0,
+      300));
+    assert.strictEqual(madeGroup.status, HttpStatus.OK, madeGroup.raw.slice(0,
+      300));
+    assert.strictEqual(joined.status, HttpStatus.OK, joined.raw.slice(0, 300));
   });
   const inGroup = await send("GET", OPERATION + qs({ group: group,
                                                      list: "none" }));
   const g = inGroup.json || {};
   check("the group's report counts its one member, holding no passkey, " +
         "and lists them", function () {
-    assert.strictEqual(inGroup.status, 200, inGroup.raw.slice(0, 300));
+    assert.strictEqual(inGroup.status, HttpStatus.OK, inGroup.raw.slice(0,
+      300));
     assert.strictEqual(g.filter.scope, "group");
     assert.strictEqual(g.people.total, 1, JSON.stringify(g.people));
     assert.strictEqual(g.people.none, 1, JSON.stringify(g.people));
@@ -540,7 +549,7 @@ async function test() {
                        { profile: "default" }]) {
     const r = await send("GET", OPERATION + qs(asked));
     check(JSON.stringify(asked) + " is refused 400", function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       assert.ok(r.json && r.json.ok === false && r.json.errors.length,
                 r.raw.slice(0, 300));
     });
@@ -548,7 +557,8 @@ async function test() {
   const badList = await send("GET", OPERATION + qs({ list: "nonsense" }));
   check("a list name outside its closed set is refused at the gate",
         function () {
-    assert.strictEqual(badList.status, 400, badList.raw.slice(0, 300));
+    assert.strictEqual(badList.status, HttpStatus.BAD_REQUEST, badList.raw
+      .slice(0, 300));
   });
 
   log.info("=== e. the export ===");
@@ -560,14 +570,14 @@ async function test() {
                                format: "json" }));
   check("the export is CSV with its header and the person, and JSON with " +
         "rows", function () {
-    assert.strictEqual(csv.status, 200, csv.raw.slice(0, 300));
+    assert.strictEqual(csv.status, HttpStatus.OK, csv.raw.slice(0, 300));
     assert.ok(/text\/csv/.test(String(csv.headers["content-type"])),
               String(csv.headers["content-type"]));
     assert.ok(/attachment/.test(String(csv.headers["content-disposition"])));
     assert.ok(/^username,dn,kind,passkeys,/.test(csv.raw),
               csv.raw.slice(0, 200));
     assert.ok(csv.raw.indexOf(person) >= 0, csv.raw.slice(0, 400));
-    assert.strictEqual(json.status, 200, json.raw.slice(0, 300));
+    assert.strictEqual(json.status, HttpStatus.OK, json.raw.slice(0, 300));
     assert.ok(json.json && Array.isArray(json.json.rows) &&
               json.json.rows.length === 1, json.raw.slice(0, 300));
   });
@@ -577,10 +587,12 @@ async function test() {
   const unknown = await send("POST", OPERATION + "/nonsense", { json: {} });
   check("a recount is queued on the scheduler, and an unknown action is " +
         "refused", function () {
-    assert.strictEqual(recount.status, 200, recount.raw.slice(0, 300));
+    assert.strictEqual(recount.status, HttpStatus.OK, recount.raw.slice(0,
+      300));
     assert.ok(recount.json && recount.json.ok === true &&
               recount.json.runId, recount.raw.slice(0, 300));
-    assert.strictEqual(unknown.status, 400, unknown.raw.slice(0, 300));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.raw
+      .slice(0, 300));
   });
 
   await realmReport();

@@ -35,6 +35,11 @@
 const express = require('express');
 const bodyParser = require('body-parser');
 const helpers = require('./helpers');
+const HttpStatus = require('./http_status');
+// The response door: header contributors and error handlers. Requires
+// bunyan and config, both already loaded through helpers, and registers
+// no route.
+const ResponseHandler = require('./response_handler');
 const { log, headersOf, bodyOf } = helpers;
 // TRUST REALMS. Required here rather than anywhere else because the realm has
 // to be established BEFORE any other middleware runs — the call log records the
@@ -86,6 +91,12 @@ const certificateHeader = require('./jose_certificate_header');
 // order. `common/validation.js` is where every decision about what a value
 // from outside may be is argued.
 const validation = require('./validation');
+// A refusal made ahead of every route, answered in the error shape of the API
+// its path belongs to (2026-11-16). A LEAF that requires nothing of this
+// service, so it closes no cycle and moves no route.
+const SurfaceRefusals = require('./surface_refusals');
+// The registry of failure codes, a LEAF.
+const errorCodes = require('./error_codes');
 // The request worker pool. A LIBRARY as far as rule 1 goes — it registers no
 // route, and at load it requires only `config`, `keystore`, the error-code
 // table, `client_address` and node builtins (the modules that register routes
@@ -97,6 +108,9 @@ const requestPool = require('./request_pool');
 // table and the capability table at load, and `persistence.js` only inside a
 // request. Installed directly below the pool's middleware — see there.
 const clusterBarrier = require('../cluster/cluster_barrier');
+// A LEAF (#1590 P1): the call log's writes are independent of the
+// request's unit of work.
+const writeScope = require('../persistence/write_scope');
 // --- express app -----------------------------------------------------------
 // ADAPTED FOR HTTP/2 (#407), so that the same application answers a request
 // that arrived over HTTP/2 on the main port: plain express throws on the
@@ -110,6 +124,12 @@ const app = require('./http2_express').adapt(express());
 // debugger's own app has never sent one, and it tells every caller which
 // framework parses its requests.
 app.disable('x-powered-by');
+// EVERY REQUEST IS AN ACTIVITY OF THE THREAD HANDLING IT (#2614), so that a
+// blocked event loop's report (persistence.js, STS-STORE-0192) can say what
+// the thread had in flight. It wraps `app.handle` rather than registering a
+// middleware, so nothing is above the realm one, and it costs a Map set and
+// delete per request. `common/thread_activity.ts` argues it.
+require('./thread_activity').watchApp(app);
 
 // ---------------------------------------------------------------------------
 // THE TRUST REALM. FIRST OF ALL, AND NOTHING MAY BE REGISTERED ABOVE IT.
@@ -175,6 +195,11 @@ const EARLY_POLICY = "default-src 'none'; frame-ancestors 'none'; " +
  */
 function enterRealm(req, res, next) {
   log.debug("Entering enterRealm().");
+  // Every response leaves through the handler, including a refusal this
+  // middleware writes itself before the security-headers middleware runs.
+  // Nothing may be registered above this middleware, so the bind is here
+  // rather than in a middleware of its own.
+  ResponseHandler.bind(req, res);
   // THE FIRST THING THAT HAPPENS TO A RESPONSE (ASVS 5.0.0 3.4.3, 3.4.4, 3.4.6).
   // This is the first middleware, so a refusal written before the
   // security-headers middleware below still carries them, and that middleware
@@ -195,7 +220,7 @@ function enterRealm(req, res, next) {
   const own = req.socket && req.socket.stsRealmListener;
   if (own && !(match && match.realm && match.realm.id === own)) {
     require('./error_codes').mark(res, 'STS-TLS-0041');
-    res.status(404).type('text/plain')
+    res.status(HttpStatus.NOT_FOUND).type('text/plain')
       .send('Not found: this listener serves realm "' + own + '" only, ' +
             'under ' + realms.prefixOf(realms.get(own) || undefined) + '.');
     log.debug("Leaving enterRealm(). Off this realm's listener.");
@@ -403,7 +428,7 @@ function enterListener(req, res, next) {
       outcome: 'refused'
     });
     require('./error_codes').mark(res, 'STS-TLS-0047');
-    res.status(404).type('text/plain')
+    res.status(HttpStatus.NOT_FOUND).type('text/plain')
       .send('Not found: ' + hostedApplications.labelOf(application) +
             ' is not served on this listener ("' + at + '").' +
             (where ? ' It is at ' + where + '.' : ''));
@@ -490,13 +515,66 @@ app.use(function refuseForeignEdge(req, res, next) {
     outcome: 'refused'
   });
   require('./error_codes').mark(res, 'STS-CORE-0165');
-  res.status(403).type('text/plain').set({
+  res.status(HttpStatus.FORBIDDEN).type('text/plain').set({
     'Cache-Control': 'no-store',
     'Content-Security-Policy':
       "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
   });
   log.debug("Leaving refuseForeignEdge().");
   return res.send('Forbidden\n');
+});
+
+// ---------------------------------------------------------------------------
+// A CLIENT CERTIFICATE A TLS-TERMINATING PROXY FORWARDED (RFC 9440, #2012).
+// From a proxy named by both its certificate and its address
+// (`tls.trustedProxyCertificates`, `tls.trustedProxyAddresses`), the
+// forwarded certificate is verified here and the request's socket is replaced
+// by a view answering it, for every door below; from anybody else the
+// headers are removed. Here, in the front process, so a request worker is
+// handed the forwarded certificate (`request_pool.js`'s `peerOf()` reads the
+// view) and never the headers; below the realm and the edge refusal, and
+// above the resumed-chain wait, which reads the socket.
+// `common/forwarded_client_certificate.ts` argues it. Built at the first
+// request, so this file's own load order does not change.
+// ---------------------------------------------------------------------------
+let forwardedCertificate = null;
+// A HOT PATH: every request passes it, so no Entering/Leaving pair.
+app.use(function forwardedClientCertificateLazily(req, res, next) {
+  if (!forwardedCertificate) {
+    forwardedCertificate =
+      require('./forwarded_client_certificate').middleware();
+  }
+  forwardedCertificate(req, res, next);
+});
+
+// ---------------------------------------------------------------------------
+// AN EDGE'S HANDSHAKE CERTIFICATE IS NOT A VIEWER'S (#1342). After the RFC
+// 9440 adopter, which has already refused to adopt a header from an edge,
+// and before cell placement and the request pool, so the snapshot the pool
+// sends is this view. Not applied to every trustedProxies address, and not
+// on a request worker (peerInEdgeProxies is false there). The property is
+// defined, not assigned: an HTTP/2 socket getter has no setter. A HOT PATH.
+// ---------------------------------------------------------------------------
+app.use(function emptyEdgeCertificate(req, res, next) {
+  let edge = false;
+  try {
+    edge = require('./client_address').peerInEdgeProxies(req);
+  } catch (e) {
+    // A peer that cannot be classified keeps the socket it arrived on.
+    log.debug("Caught in emptyEdgeCertificate(): " +
+              ((e && e.message) || e));
+    edge = false;
+  }
+  if (edge && req.socket) {
+    const view = require('./forwarded_client_certificate')
+      .emptyView(req.socket);
+    Object.defineProperty(req, 'socket', { value: view, configurable: true,
+                                           writable: true });
+    Object.defineProperty(req, 'connection', { value: view,
+                                               configurable: true,
+                                               writable: true });
+  }
+  next();
 });
 
 // ---------------------------------------------------------------------------
@@ -704,7 +782,6 @@ app.use(function awaitResumedChainLazily(req, res, next) {
 });
 
 app.use(require('./request_budget').middleware());
-app.use(require('./protocol_repeats').middleware());
 app.use(requestPool.middleware({ enterRealm: enterRealm }));
 
 // ---------------------------------------------------------------------------
@@ -905,13 +982,31 @@ const CONTENT_SECURITY_POLICY = contentSecurityPolicy({});
 // whose type is JSON, XML or plain text gets this one instead. An SVG keeps
 // the base policy: it is XML, and it may style itself. A route that set its
 // own policy is left alone.
+//
+// **AND THE CERTIFICATE AND CMS BODIES ARE NOT PAGES EITHER (#2236).** The
+// EST, SCEP, ACME, CRL and OCSP answers — a certs-only PKCS#7, a PKCS#8, a
+// CSR attributes list, a CRL, an OCSP response, a PEM chain, and EST's
+// server-key multipart — are read by enrollment clients and never rendered.
+// They had the page policy and, since #2164, `Reporting-Endpoints` too, and
+// with #2181's CORP that was one header too many for libest's estclient,
+// Cisco's reference EST client: it reads AT MOST SIXTEEN header lines
+// (`MAX_HEADERS` in `est_client_http.c`) and counts the seventeenth, and the
+// blank line after it, as the body, so every dispatched product answer failed
+// "Content Length (5470) and body length (5491) mismatch" — 21 bytes, which
+// is `Connection: close` and two CRLFs. The declared length was right; the
+// client stopped reading headers early. tests/est_wire_headers.js holds the
+// count.
 // ---------------------------------------------------------------------------
 const NOT_A_PAGE_POLICY = contentSecurityPolicy({
   'style-src': null,
   'img-src': null
 });
-const NOT_A_PAGE_TYPES =
-  /^\s*(?:application\/(?:[^\s;]+\+)?(?:json|xml)|text\/(?:plain|xml))\s*(?:;|$)/i;
+const NOT_A_PAGE_TYPES = new RegExp(
+  '^\\s*(?:application\\/(?:[^\\s;]+\\+)?(?:json|xml)|text\\/(?:plain|xml)|' +
+  'application\\/(?:pkcs7-mime|pkcs8|pkcs10|pkix-cert|pkix-crl|' +
+  'pkix-pkipath|ocsp-response|csrattrs|pem-certificate-chain|' +
+  'x-pki-message|x-x509-ca-cert|x-x509-ca-ra-cert|x-x509-next-ca-cert|' +
+  'x-pkcs7-certificates)|multipart\\/mixed)\\s*(?:;|$)', 'i');
 
 // ---------------------------------------------------------------------------
 // THE BROWSER FEATURES A PAGE OF THIS SERVICE MAY USE (Qualys QID 150248,
@@ -1000,7 +1095,7 @@ function framedContentSecurityPolicy(origins, overrides) {
   const allowed = (Array.isArray(origins) ? origins : [])
     .map(String)
     .filter(function (one) {
-      return /^https?:\/\/[A-Za-z0-9.\-\[\]:]+$/.test(one);
+      return /^https?:\/\/[A-Za-z0-9.\-[\]:]+$/.test(one);
     });
   const merged = Object.assign({}, CSP_DIRECTIVES, overrides || {});
   merged['base-uri'] = CSP_DIRECTIVES['base-uri'];
@@ -1021,6 +1116,51 @@ function framedContentSecurityPolicy(origins, overrides) {
 // charset parameter for it, and `application/jrd+json` is a JSON type.
 const CHARSET_TYPES =
   /^\s*(?:text\/[^\s;]+|application\/xml|[^\s;/]+\/[^\s;]+\+xml)\s*(?:;|$)/i;
+
+// ---------------------------------------------------------------------------
+// CROSS-ORIGIN ISOLATION ON EVERY RESPONSE (#2181, ASVS 5.0.0 3.4.8, 3.5.8).
+//
+// `Cross-Origin-Resource-Policy: same-site` on every response that names
+// none, so another site cannot embed what this service answers (an image, a
+// script, a document) in a page of its own with the user's cookies. SITE,
+// not origin: this host's other listeners are other ORIGINS (another port)
+// of the same site, and a page on one loads from another today. A response
+// that names its own keeps it: the three applications' `same-origin`
+// (`shell_document.ts`), a profile photo's and the sign-in logo's
+// `cross-origin`.
+//
+// `Cross-Origin-Opener-Policy: same-origin` on every HTML DOCUMENT that names
+// none, EXCEPT a document a relying party may show in a popup of its own.
+// COOP on a document opened by another site's window puts it in a browsing
+// context group of its own and SEVERS it from its opener, for good: a
+// relying party that signs a person in through a popup would never get its
+// answer back. Every endpoint on that path keeps no COOP, as it had none
+// before (the sign-in screens' reason, `shell_document.ts`): the
+// authorization endpoint and its auto-post, the sign-in and consent
+// screens, every SAML, WS-Federation, GNAP and federation page, the
+// identity-provider-initiated launch, sign-out and the OP iframe.
+// ---------------------------------------------------------------------------
+const POPUP_PATH_PREFIXES = ['/oauth2/authorize', '/oauth2/autopost',
+  '/oauth2/consent', '/oauth2/logout', '/oauth2/check_session', '/authn',
+  '/saml2', '/saml11', '/wsfed', '/gnap', '/federation', '/launch',
+  '/logout', '/tls/sign-in'];
+
+// A HOT PATH: asked by `writeHead()` for every HTML response, so no
+// Entering/Leaving pair, which would put two debug lines on every page served.
+/**
+ * Tells whether a path is one a relying party may open in a popup of its own
+ * (#2181): such a document carries no Cross-Origin-Opener-Policy.
+ *
+ * @param path - the request's path, the realm's prefix already stripped
+ * @returns true for the authorization and sign-in path
+ */
+function opensInRelyingPartyPopup(path) {
+  const p = String(path || '');
+  return POPUP_PATH_PREFIXES.some(function (prefix) {
+    return p === prefix || p.indexOf(prefix + '/') === 0 ||
+           p.indexOf(prefix + '?') === 0;
+  });
+}
 
 app.use(function (req, res, next) {
   log.debug("Entering the security-headers middleware.");
@@ -1060,6 +1200,10 @@ app.use(function (req, res, next) {
   const writeHead = res.writeHead;
   res.writeHead = function () {
     log.debug("Entering writeHead().");
+    // Contributors run before the checks below, so a header they add is
+    // kept and one those checks own is still put back here. bind() wraps
+    // writeHead as well; prepare() runs once.
+    ResponseHandler.prepare(req, res);
     const current = String(res.getHeader('Content-Security-Policy') || '');
     if (current.indexOf('frame-ancestors') < 0) {
       res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
@@ -1071,6 +1215,26 @@ app.use(function (req, res, next) {
     if (String(res.getHeader('Content-Security-Policy') || '') ===
         CONTENT_SECURITY_POLICY && NOT_A_PAGE_TYPES.test(shown)) {
       res.setHeader('Content-Security-Policy', NOT_A_PAGE_POLICY);
+    }
+    // EVERY PAGE REPORTS A VIOLATION (#2164, ASVS 5.0.0 3.4.7), with the
+    // same guarantee as `frame-ancestors` and for its reason: the base
+    // policy, a route's relaxation through contentSecurityPolicy(), the OP
+    // iframe's framedContentSecurityPolicy(), a policy written out by a leaf
+    // and one put back above all pass through here, so the two directives and
+    // `Reporting-Endpoints` are added HERE, once, rather than in each door.
+    // To the realm's own path (`common/csp_reports.ts`), because a realm's
+    // listener answers nothing else. A response that is not a page — the
+    // type test above — runs nothing and reports nothing, so it is left as
+    // it is; so is a policy that already names a report-uri.
+    const policy = String(res.getHeader('Content-Security-Policy') || '');
+    if (policy && policy.indexOf('report-uri') < 0 &&
+        !NOT_A_PAGE_TYPES.test(shown)) {
+      const cspReports = require('./csp_reports');
+      const prefix = realms.prefixOf(req.realm);
+      res.setHeader('Content-Security-Policy',
+                    policy + '; ' + cspReports.directives(prefix));
+      res.setHeader('Reporting-Endpoints',
+                    cspReports.reportingEndpoints(prefix));
     }
     // A SIGN-IN STEP'S ID LEAVES THE ADDRESS (#1454): `common/step_address.ts`.
     const location = res.getHeader('Location');
@@ -1086,6 +1250,14 @@ app.use(function (req, res, next) {
         res.setHeader('Location', stepAddress.hide(location,
           authn.stepApplication));
       }
+    }
+    // CROSS-ORIGIN ISOLATION (#2181), above: a value a route set stands.
+    if (!res.getHeader('Cross-Origin-Resource-Policy')) {
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+    }
+    if (!res.getHeader('Cross-Origin-Opener-Policy') &&
+        /^\s*text\/html/i.test(shown) && !opensInRelyingPartyPopup(req.path)) {
+      res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     }
     const type = res.getHeader('Content-Type');
     if (typeof type === 'string' && CHARSET_TYPES.test(type) &&
@@ -1238,6 +1410,24 @@ function unlessStreamedUpload(parser) {
   };
 }
 
+// `common/csp_reports.ts`'s PATH, below a realm's prefix; a test holds the
+// two equal.
+const CSP_REPORT_PATH = '/web/csp-report';
+
+// A CSP VIOLATION REPORT IS READ BEFORE THE PARSERS BELOW (#2164): their
+// limit is 5 MB, and a report's is 16 KiB, decided with the per-address
+// limit and the encoding before a byte is kept. `common/csp_reports.ts`'s
+// intake() answers a refusal itself; on success the parsers find the body
+// already read and leave it alone. Lazily, so this file's load order does not
+// change. Hot path: every request asks. No Entering/Leaving pair — one would
+// drown the log; intake() logs its own.
+app.use(function cspReportIntake(req, res, next) {
+  if (req.method !== 'POST' || req.path !== CSP_REPORT_PATH) {
+    return next();
+  }
+  return require('./csp_reports').intake(req, res, next);
+});
+
 app.use(unlessStreamedUpload(bodyParser.raw({
   type: ['application/kerberos', 'application/octet-stream',
          'application/ocsp-request', 'application/pkcs10',
@@ -1283,7 +1473,7 @@ app.use(unlessStreamedUpload(bodyParser.text({
 app.use(corsPolicy.response());
 
 // ---------------------------------------------------------------------------
-// A BODY THE PARSERS ABOVE REFUSED, WRITTEN DOWN — AND NOTHING ELSE ABOUT IT.
+// A BODY THE PARSERS REFUSED, WRITTEN DOWN — AND, ON A JSON API, ANSWERED.
 //
 // A body too large, in a charset or content encoding body-parser does not
 // read, or cut off before its Content-Length arrived is refused by the parser
@@ -1293,32 +1483,84 @@ app.use(corsPolicy.response());
 // every other ordinary middleware, and a 413 or a 415 left no audit row at all.
 //
 // So this one error middleware writes the failure row itself, with the code for
-// the condition, and hands the error straight on. It changes nothing a client
-// receives — the same error reaches the same final handler — and it cannot
-// throw, because audit.failure() cannot. The target is the PATH only: a query
-// string on this service carries codes and hints the audit log redacts.
+// the condition, and it cannot throw, because audit.failure() cannot. The
+// target is the PATH only: a query string on this service carries codes and
+// hints the audit log redacts.
+//
+// **AND ON A JSON API IT ANSWERS, IN THAT API'S OWN ERROR SHAPE (2026-11-16).**
+// Handed on, a 413, a 415 or a 400 reached Express's final handler, which
+// answers with an HTML page: on `/admin-api`, `/xacml/pep/*` or `/scim/v2` a
+// body no client of the API reads and no model of it declares (the fuzzing of
+// the PEP control plane, PR #1858). `common/surface_refusals.ts` knows each
+// API's shape from the path and argues the list; any other path, and any
+// error of 500 or more, is handed on exactly as before, so a page and an
+// unrouted path answer as they did. The code is marked on the response and
+// written on the row; it is never in the body.
 // ---------------------------------------------------------------------------
+const surfaceRefusals = new SurfaceRefusals({ log: helpers.log });
+
+// The sentence for a body the parsers refused, by body-parser's `type`.
+const BODY_REFUSALS = {
+  'entity.too.large': 'The request body is larger than the 5 MB this ' +
+    'service reads.',
+  'charset.unsupported': 'The request body is in a character set this ' +
+    'service does not read. Send it as UTF-8.',
+  'encoding.unsupported': 'The request body is in a content encoding this ' +
+    'service does not read. Send it as identity, gzip, deflate or br.',
+  'request.aborted': 'The request body ended before it was complete.',
+  'request.size.invalid': 'The request body did not match its ' +
+    'Content-Length.'
+};
+
 app.use(function (err, req, res, next) {
-  const type = String((err && err.type) || '');
-  let code = 'STS-HTTP-0014';
-  if (type === 'entity.too.large') {
-    code = 'STS-HTTP-0004';
-  } else if (type === 'charset.unsupported' ||
-             type === 'encoding.unsupported') {
-    code = 'STS-HTTP-0012';
-  } else if (type === 'request.aborted' || type === 'request.size.invalid') {
-    code = 'STS-HTTP-0013';
+  // The request's unit of work is rolled back when its answer goes (ASVS
+  // 5.0.0 2.3.3, #1590 P1), whatever status this handler answers with.
+  clusterBarrier.noteFailure(res, err);
+  // Plug-ins registered for `parser` run first. The function below is the
+  // built-in: the same audit row, the same mark, and the same JSON answer
+  // on a 4xx of a published API. Anything it declines is still next(err).
+  if (ResponseHandler.offer('parser', err, req, res, function () {
+    const type = String((err && err.type) || '');
+    let code = 'STS-HTTP-0014';
+    switch (type) {
+      case 'entity.too.large':
+        code = 'STS-HTTP-0004';
+        break;
+      case 'charset.unsupported':
+      case 'encoding.unsupported':
+        code = 'STS-HTTP-0012';
+        break;
+      case 'request.aborted':
+      case 'request.size.invalid':
+        code = 'STS-HTTP-0013';
+        break;
+    }
+    audit.failure(code, {
+      protocol: 'HTTP', channel: 'http',
+      target: audit.redactedPath(String(req.originalUrl || req.url || '')
+        .split('?')[0]),
+      summary: 'The request body of ' + req.method + ' was refused before ' +
+               'any endpoint saw it (' + (type || 'unclassified') +
+               ', HTTP ' +
+               ((err && (err.status || err.statusCode)) || 500) + ').',
+      outcome: (err && (err.status || err.statusCode) >= 500) ? 'error' :
+                'refused'
+    });
+    const status = Number((err && (err.status || err.statusCode)) || 500);
+    errorCodes.mark(res, code);
+    if (status >= HttpStatus.BAD_REQUEST &&
+        status < HttpStatus.INTERNAL_SERVER_ERROR &&
+        surfaceRefusals.answer(req, res, status,
+                               Object.prototype.hasOwnProperty.call(
+                                 BODY_REFUSALS, type) ? BODY_REFUSALS[type] :
+                                 'The request body could not be read.',
+                               { part: 'body' })) {
+      return true;
+    }
+    return false;
+  })) {
+    return;
   }
-  audit.failure(code, {
-    protocol: 'HTTP', channel: 'http',
-    target: audit.redactedPath(String(req.originalUrl || req.url || '')
-      .split('?')[0]),
-    summary: 'The request body of ' + req.method + ' was refused before any ' +
-             'endpoint saw it (' + (type || 'unclassified') + ', HTTP ' +
-             ((err && (err.status || err.statusCode)) || 500) + ').',
-    outcome: (err && (err.status || err.statusCode) >= 500) ? 'error' :
-              'refused'
-  });
   next(err);
 });
 
@@ -1337,13 +1579,14 @@ app.use(function (err, req, res, next) {
 app.use(function (req, res, next) {
   log.debug("Entering the call-log middleware.");
   const started = Date.now();
-  // A capability in the path (#571's `/authn-api` ids) is not logged.
+  // A capability in the path (#571's `/authn-api` ids) is not logged, and
+  // in product nor is a credential in its query (#2403, `loggedPath()`).
   const request = {
-    path: audit.redactedPath(String(req.originalUrl || '')),
+    path: audit.loggedPath(String(req.originalUrl || '')),
     method: req.method,
     // And the capabilities in its query (#574): the pending sign-in, the
-    // step, the wallet's transaction.
-    query: audit.redactedQuery(req.query),
+    // step, the wallet's transaction; in product the credentials too.
+    query: audit.loggedQuery(req.query),
     headers: headersOf(req.headers),
     body: bodyOf(req.body)
   };
@@ -1387,7 +1630,13 @@ app.use(function (req, res, next) {
   // it without `end()` passing through here, and logs the response as before.
   // ---------------------------------------------------------------------
   let recorded = false;
+  // INDEPENDENT OF THE REQUEST'S UNIT OF WORK (#1590 P1): the call's row
+  // and its count are facts about an attempt, and a request that fails is
+  // rolled back without taking them with it.
   const recordTheCall = realms.bind(req.realm, function () {
+    return writeScope.independent(recordTheCallNow);
+  });
+  const recordTheCallNow = function () {
     // Counted when the answer goes out rather than at the top of the
     // middleware because the two things worth counting — the status code and
     // how long it took — do not exist before. `req.route` is set by Express
@@ -1398,7 +1647,9 @@ app.use(function (req, res, next) {
     // nothing has no pattern, which is what `matched` records: those are 404s,
     // and they are the ones the table's cap collapses when a scanner starts
     // inventing paths.
+    log.debug("Entering recordTheCallNow().");
     if (recorded) {
+      log.debug("Leaving recordTheCallNow(). Already recorded.");
       return null;
     }
     recorded = true;
@@ -1419,12 +1670,13 @@ app.use(function (req, res, next) {
     // those carry passwords, bearer tokens and assertions on this service, and
     // the debug log above is where a person who wants them looks. The one field
     // read out of an admin body is `action`, by name — see audit.js.
+    log.debug("Leaving recordTheCallNow().");
     return audit.recordHttp(req, res, {
       route: matchedPath,
       matched: !!matchedPath,
       durationMs: Date.now() - started
     });
-  });
+  };
 
   // A RESPONSE WHOSE COMMIT FAILED IS RECORDED AGAIN, AS WHAT WAS SENT (#351).
   // The row above is written before the barrier decides, with the handler's
@@ -1507,6 +1759,22 @@ app.use(function (req, res, next) {
 app.use(validation.guard());
 
 // ---------------------------------------------------------------------------
+// A SAML OR WS-FEDERATION PARAMETER GIVEN MORE THAN ONCE, ON A PATH NO DOOR
+// JUDGES (#3077, ASVS 5.0.0 15.3.7). In product, every path under `/saml2`,
+// `/saml11` and `/wsfed` refuses a parameter repeated in the query, in a form
+// body, or in both (STS-CORE-0173); the doors that answer in a protocol's own
+// shape declare themselves and are stepped round. `common/protocol_repeats.ts`
+// argues it.
+//
+// **HERE, AND NOT AT ITS PRE-#3041 PLACE ABOVE THE POOL**: there it ran in a
+// front process that had read no body, which is how it missed every repeat
+// inside a POST. Below the pool it runs in the process that answers; below the
+// body parsers it reads the body; below the call log its refusal is recorded;
+// above every route, which is the only place a middleware can cover them.
+// ---------------------------------------------------------------------------
+app.use(require('./protocol_repeats').middleware());
+
+// ---------------------------------------------------------------------------
 // A PERSON CREATED IN A SERVICE DEPLOYED AS CELLS (#98 D1): the console's
 // new-user form and `POST /admin-api/users/create` claim the login name in the
 // global routing index before anything is created, and a creation naming a
@@ -1558,7 +1826,7 @@ app.use(function (req, res, next) {
 
 app.get('/healthcheck', function (req, res) {
   log.debug("Entering the healthcheck endpoint.");
-  res.status(200).json({ message: 'Success' });
+  res.status(HttpStatus.OK).json({ message: 'Success' });
   log.debug("Leaving the healthcheck endpoint.");
 });
 
@@ -1578,6 +1846,7 @@ module.exports = Object.assign(app, {
   // requires this file — and because a relaxation belongs beside the policy
   // it relaxes, where the next reader will find both.
   contentSecurityPolicy: contentSecurityPolicy,
+  opensInRelyingPartyPopup: opensInRelyingPartyPopup,
   framedContentSecurityPolicy: framedContentSecurityPolicy,
   CONTENT_SECURITY_POLICY: CONTENT_SECURITY_POLICY,
   // For the one page that builds URLs in a script and therefore cannot have

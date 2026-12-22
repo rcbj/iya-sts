@@ -32,6 +32,7 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const expectation = require("./expectation.js");
 const kit = require("./cells_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -70,7 +71,7 @@ async function holds(realmBase, username) {
   log.debug("Entering holds(). " + username);
   const got = await kit.api(realmBase, "GET", "/users?user=" +
                             encodeURIComponent(username));
-  assert.strictEqual(got.status, 200, got.raw.slice(0, 300));
+  assert.strictEqual(got.status, HttpStatus.OK, got.raw.slice(0, 300));
   const body = got.body || {};
   const yes = body.known === true && JSON.stringify(body)
     .indexOf(username) >= 0 && !!(body.ldap || body.entry || body.directory);
@@ -95,7 +96,7 @@ async function test() {
   const bee = "cells-b-" + STAMP;
   const atB = await kit.createPerson(realm.b, bee, PASSWORD, "");
   check("POST /admin-api/users/create at cell B answers 200", function () {
-    assert.strictEqual(atB.status, 200, atB.raw.slice(0, 300));
+    assert.strictEqual(atB.status, HttpStatus.OK, atB.raw.slice(0, 300));
   });
   // The entryUUID half of the index — what `peoplePerCell` counts — is
   // written when cell B's store is flushed (persistence/CLAUDE.md, *Tiers*),
@@ -120,7 +121,8 @@ async function test() {
   const again = await kit.createPerson(realm.a, bee, PASSWORD, "");
   check("POST /admin-api/users/create of the same name at cell A answers " +
         "409: the name is claimed by another cell", function () {
-          assert.strictEqual(again.status, 409, again.raw.slice(0, 300));
+          assert.strictEqual(again.status, HttpStatus.CONFLICT, again.raw
+            .slice(0, 300));
           assert.strictEqual(again.body && again.body.error, "conflict",
                              again.raw.slice(0, 300));
         });
@@ -141,14 +143,16 @@ async function test() {
                                        cells.ids.b);
   check("POST /admin-api/users/create at cell A with homeCell " +
         cells.ids.b + " answers 200", function () {
-          assert.strictEqual(named.status, 200, named.raw.slice(0, 300));
+          assert.strictEqual(named.status, HttpStatus.OK, named.raw.slice(0,
+            300));
         });
   // AT ONCE, with no wait for a flush: the home cell claimed the name before
   // it answered, so the index already names cell B.
   const atOnce = await kit.createPerson(realm.a, relayed, PASSWORD, "");
   check("and at once, with no wait, the same name at cell A answers 409: " +
         "the relayed creation claimed it before answering", function () {
-          assert.strictEqual(atOnce.status, 409, atOnce.raw.slice(0, 300));
+          assert.strictEqual(atOnce.status, HttpStatus.CONFLICT, atOnce.raw
+            .slice(0, 300));
         });
   const afterRelay = await kit.until("the index counts the relayed person",
     30000, async function () {
@@ -178,7 +182,7 @@ async function test() {
   const refusedAgain = await kit.createPerson(realm.a, relayed, PASSWORD, "");
   check("and its name is claimed too: created again at cell A, 409",
         function () {
-          assert.strictEqual(refusedAgain.status, 409,
+          assert.strictEqual(refusedAgain.status, HttpStatus.CONFLICT,
                              refusedAgain.raw.slice(0, 300));
         });
 
@@ -186,7 +190,8 @@ async function test() {
   const nowhere = await kit.createPerson(realm.a, "cells-nowhere-" + STAMP,
                                          PASSWORD, "nosuchcell");
   check("homeCell naming no cell answers 400 invalid_request", function () {
-    assert.strictEqual(nowhere.status, 400, nowhere.raw.slice(0, 300));
+    assert.strictEqual(nowhere.status, HttpStatus.BAD_REQUEST, nowhere.raw
+      .slice(0, 300));
     assert.strictEqual(nowhere.body && nowhere.body.error,
                        "invalid_request", nowhere.raw.slice(0, 300));
   });

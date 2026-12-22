@@ -77,8 +77,9 @@ const API_MODULE = 'mgmt-api/admin_api.ts';
 //
 // `xacmlPages` is in BOTH lists and that is not a mistake: the actions
 // dispatch on it and the views draw from it, so one statement in the console's
-// setter now has three destinations — its own variable and one in each half.
-// Still one writer, which is the only property that matters.
+// setter has two destinations, one in each half (the console's own copy went
+// in #2744: nothing read it). Still one writer, which is the only property
+// that matters.
 //
 // `truststore` (2026-09-12) is in both for the same reason: the actions add and
 // remove through it and the view lists through it. It is the one collaborator
@@ -184,8 +185,12 @@ function checkOneLayerIsALibrary(t, layer) {
   // views' `gateStateFor()` reads so a realm administrator's token is drawn
   // the realm administrator's view — the static console has no session to
   // read instead.
+  // AND ITS COMPANION SINCE #2200: `req.adminApiHeldRoles()`, the same gate's
+  // answer to "what does this person hold", asked once per request so a
+  // view draws the write controls its reader may use. It is set by the gate
+  // and by nothing a caller sends, so it is the gate's answer as well.
   const illegal = reads.filter(function (r) {
-    return !/req\.(query|adminApiCaller)$/.test(r);
+    return !/req\.(query|adminApiCaller|adminApiHeldRoles)$/.test(r);
   });
   if (/admin_actions/.test(layer)) {
     t.check(reads.length === 0,
@@ -532,6 +537,10 @@ function checkNothingRequiresItEarly(t) {
                    // list — required LAZILY in the request; the module is
                    // built with the other API modules, after the console.
                    'mgmt-api/secret_destinations_api.ts',
+                   // Hardware tokens' API (#1955), for `adminViews`' paging;
+                   // built with the other API modules at 19, after the
+                   // console, so the import is a cache hit.
+                   'mgmt-api/hardware_tokens_api.ts',
                    // The partners' Shared Signals operation (#313's sweep,
                    // 2026-10-12), for `adminViews`' paging only — required
                    // LAZILY in the request, after the console is built.
@@ -541,6 +550,18 @@ function checkNothingRequiresItEarly(t) {
                    // `common/protocol_stack.ts`, after 18 and 19, so the
                    // require is a cache hit and moves no route.
                    'uma/uma_console.ts',
+                   // The optional delete of dormant and disabled accounts
+                   // (ASVS 5.0.0 14.2.7), which deletes through the
+                   // administrator's own `usersAction()` so every refusal
+                   // and clean-up is the same: required LAZILY, inside a
+                   // scheduler job's run, long after 18 and 19, so the
+                   // require is a cache hit and moves no route.
+                   'common/account_review.ts',
+                   // The registration expiry and retention deletes (#1395),
+                   // which delete through the same `usersAction()`:
+                   // required LAZILY inside the job, after the console, so
+                   // the require is a cache hit and moves no route.
+                   'common/registration_jobs.ts',
                    // The composition root (#50, R2), which builds every
                    // converted module's instance — these two layers
                    // included — after the require step that loaded them,
@@ -632,7 +653,6 @@ function checkEveryNameResolves(t) {
 
   LAYERS.forEach(function (layer) {
     const src = read(layer);
-    const code = codeOf(src);
     // PER FUNCTION, which is the only version of this that works.
     //
     // The first attempt collected every declaration in the file and treated a

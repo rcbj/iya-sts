@@ -111,6 +111,14 @@
     "en": "0f52a102d4c01229",
     "text": "INTEGRATED AUTHENTICATION. Ipinapadala ang tao sa /authn/spnego, na sumasagot ng 401 na may WWW-Authenticate: Negotiate at sina-sign in siya batay sa service ticket na ibinabalik ng client niya (RFC 4559 sa ibabaw ng RFC 4178 sa ibabaw ng RFC 4121). Walang itinitipa at walang screen na iginuguhit. Gaya ng security key o wallet, nakasandig ito sa credential na vine-verify ng serbisyong ito sa bawat mode — sa product mode lang vine-verify ang password ng sign-in screen — at ang inaangkin ng session pagkatapos ay binabasa mula sa sariling mga flag ng TICKET: amr [\"pwd\"] para sa pre-authent, [\"hwk\"] para sa hw-authent, pareho para sa pareho, at WALANG ANUMAN para sa ticket na wala sa dalawa ang inaangkin. Ang client na hindi makakuha ng ticket ay nakakasalubong ng pahinang may link papunta sa sign-in screen, dahil dead end ang hubad na 401 Negotiate sa bawat browser na hindi naka-configure para sa host na ito."
   },
+  "fed.mechanisms.attested-hardware.label": {
+    "en": "a133b83617b8359b",
+    "text": "Na-attest na hardware key"
+  },
+  "fed.mechanisms.attested-hardware.what": {
+    "en": "2fc5a571514106a4",
+    "text": "Isang passkey o smart-card certificate sa isang hardware token na naitala ng realm na ito mula sa sarili nitong attestation (common/hardware_tokens.ts): isang security key na may enterprise attestation, o isang PIV card. Nag-aalok ang sign-in screen ng passkey at, kung tumatanggap ang authentication policy, ng sertipiko, at walang password. Sa isang allowed list, tanging ganoong credential ang tumutugon dito, kaya ang application na ang authentication policy ay nagpapangalan lamang ng attested-hardware ay naaabot lamang gamit ang napatunayang hardware key."
+  },
   "fed.mechanisms.wallet.label": {
     "en": "a6a3e498bac9d4f6",
     "text": "Wallet (OpenID4VP)"
@@ -227,6 +235,10 @@
     "en": "e5d612d3437f7654",
     "text": "Ang mga public key ng partner bilang isang JWKS document, verbatim. Binabasa BAGO ang fedJwksUri at hindi kailanman nire-refresh, kaya ang relationship na may dala nito ay walang ginagawang outbound request para sa mga key."
   },
+  "fed.schema.attributes.fedAccessTokenAudience.what": {
+    "en": "50a52dbedba3ae5b",
+    "text": "PARA LAMANG SA PLAIN OAUTH 2.0, AT KINAKAILANGAN KAPAG NAKATAKDA ANG fedJwks O fedJwksUri (#2980). Ang identifier na inaasahan ng relasyong ito para sa sarili nito sa aud claim ng isang JWT access token: ginagawa ng RFC 9068 section 4 ang relying party na resource server ng token, at DAPAT tanggihan ng isang resource server ang token na ang aud ay hindi naglalaman ng sarili nitong identifier (STS-FED-0273), at ang token na ang typ sa header ay hindi at+jwt (STS-FED-0272). Kung wala ito, ang token na ginawa ng partner para sa alinman sa iba pa nitong API ay magpapa-sign in ng isang tao rito, kaya ang relasyong nagbabasa ng mga JWT access token ay hindi pa handa hangga't hindi ito nakatakda. Ang isang absolute URI ay ipinapadala rin bilang resource parameter ng RFC 8707 sa authorization at token request, ang karaniwang paraan para hingin sa partner ang audience na iyon; ang anumang ibang halaga (isang partner na nag-a-address ng mga token sa pangalan ng isang API o sa isang scope) ay sinusuri at hindi ipinapadala, dahil absolute URI lamang ang tinatanggap ng RFC 8707. Hindi apektado ang mga opaque access token na binabasa sa pamamagitan ng fedUserinfoUrl."
+  },
   "fed.schema.attributes.fedTrustAnchor.what": {
     "en": "c2b143ccd681914e",
     "text": "OPENID CONNECT LANG. Ang Entity Identifier ng isa sa mga Trust Anchor ng realm na ito (/admin/oidfed). Kapag naitakda, nire-resolve ang OP na pinangalanan ng fedPeer sa pamamagitan ng Trust Chain nito papunta sa anchor na iyon, ang mga endpoint at key nito ay ang openid_provider metadata na ginagarantiyahan ng chain, at AWTOMATIKONG nagrerehistro ang serbisyong ito rito sa ilalim ng sarili nitong Entity Identifier, pinipirmahan ang mga request at token-endpoint authentication nito gamit ang ES256 key nito — kaya hindi binabasa ang fedSsoUrl, fedTokenUrl, fedJwks, fedJwksUri, fedClientId at fedClientSecret. Kapag walang laman, mano-manong kino-configure ang relationship gaya ng dati."
@@ -316,8 +328,8 @@
     "text": "Ang algorithm na ginagamit sa pag-sign ng Request Object: RS256 (ang default), PS256 o ES256 sa ilalim ng key ng realm na ito, o none — isang HINDI NAKA-SIGN, na pinapayagan lamang ng Core 6.2 by reference sa https; isang babala: ang tanging patunay ng partner na ang serbisyong ito ang sumulat nito ay ang TLS ng pagkuha."
   },
   "fed.schema.attributes.fedWebFinger.what": {
-    "en": "6e8daf4993b3f3e7",
-    "text": "OPENID CONNECT LAMANG, kasama ang fedDiscovery. Ang TRUE ay sumasagot sa /federation/webfinger/{id}, kung saan nagta-type ang isang TAO ng identifier (acct:user@host o isang URL) at itinatanong ng serbisyong ito sa host na iyon kung sino ang OpenID Provider ng tao (OpenID Connect Discovery 1.0 seksiyon 2, RFC 7033). ISANG BABALA: ang host na tinatawagan ay pinili ng isang caller — ang nag-iisang ipinagtanggol na eksepsiyon ng ganoong uri ng serbisyong ito sa mga federation request, sa ilalim ng outbound policy (walang internal address sa product mode, walang redirect, ang limit). Ang nahanap na issuer ay dapat magsimula sa fedPeer, na naglilimita rito sa partner na kinumpigura ng administrator; ipinapakita sa tao ang issuer at nagpapatuloy lamang ito sa pagpindot ng button. FALSE, ang default, ay tumatanggi."
+    "en": "216a338e617c8ac5",
+    "text": "OPENID CONNECT LAMANG, kasama ang fedDiscovery. Ang TRUE ay sumasagot sa /federation/webfinger/{id}, kung saan nagta-type ang isang TAO ng identifier (acct:user@host o isang URL) at itinatanong ng serbisyong ito sa host na iyon kung sino ang OpenID Provider ng tao (OpenID Connect Discovery 1.0 seksiyon 2, RFC 7033). ISANG BABALA: ang host na tinatawagan ay pinili ng isang caller — ang nag-iisang ipinagtanggol na eksepsiyon ng ganoong uri ng serbisyong ito sa mga federation request, sa ilalim ng outbound policy (isang pribadong address na dina-dial at naka-pin sa product mode kapag pinapayagan ito ng security.outboundAllowedHosts, at tinatanggihan ang isang literal na pampublikong IP o cloud metadata address, walang redirect, ang limit). Ang nahanap na issuer ay dapat magsimula sa fedPeer, na naglilimita rito sa partner na kinumpigura ng administrator; ipinapakita sa tao ang issuer at nagpapatuloy lamang ito sa pagpindot ng button. FALSE, ang default, ay tumatanggi."
   },
   "fed.schema.attributes.fedDiscovery.what": {
     "en": "bec8778c7adc894f",
@@ -326,6 +338,14 @@
   "fed.schema.attributes.fedFapi.what": {
     "en": "f2b7f8d0b97ba58f",
     "text": "PARA SA OPENID CONNECT LAMANG. Ang FAPI client profile na ginagamit kapag isina-sign in ng serbisyong ito ang isang tao sa partner (#931). Kapag walang laman, ang default, ito ang kasalukuyang OpenID Connect relying party. Ang 1-advanced (FAPI 1.0 Advanced) ay pumipilit ng response type na code id_token, PKCE S256 at isang PS256 request object by value, ipinapakita ang TLS client certificate ng relasyon (fedClientCertificate) sa token at UserInfo endpoint para maitali ng partner dito ang mga access token nito (RFC 8705), nag-a-authenticate gamit ang private_key_jwt o, kapag tls_client_auth ang fedTokenAuth, gamit ang certificate na iyon, at hindi gumagamit ng DPoP. Ang 2-security (FAPI 2.0 Security Profile) ay pumipilit ng discovery, isang pushed authorization request, response type na code, PKCE S256, private_key_jwt at DPoP. Ang 2-message-signing ay nagdaragdag ng PS256 request object sa loob ng push na iyon at ng isang signed authorization response (JARM). Pinipilit ng isang 2.x profile ang private_key_jwt anuman ang sinasabi ng fedTokenAuth. Hindi kumikilos ang serbisyong ito bilang CIBA client, at ang 1-advanced lamang ang nagpapakita ng client certificate."
+  },
+  "fed.schema.attributes.fedFapiSigningAlg.what": {
+    "en": "cd38b58967f82fa7",
+    "text": "PARA SA OPENID CONNECT, fedFapi LAMANG (#2694). Ang algorithm na ginagamit ng serbisyong ito sa pag-sign ng private_key_jwt at ng request object nito, sa ilalim ng key ng realm na ito: PS256 (walang laman, ang default) o ES256, ang dalawang pinapangalanan ng FAPI 1.0 Advanced at FAPI 2.0; o ML-DSA-44, ML-DSA-65, ML-DSA-87 (RFC 9964) o isa sa pitong composite ML-DSA algorithm, na walang FAPI profile na nagpapangalan at para sa partner na nagsabing tinatanggap nito ang mga ito. Sumusunod dito ang key na nakarehistro sa partner (fedRegister) at ang token_endpoint_auth_signing_alg at request_object_signing_alg. Ang post-quantum na pagpipilian habang naka-off ang keys.postQuantumSigning ay nagsa-sign ng PS256, na iniuulat nang isang beses (STS-KEYS-0178)."
+  },
+  "fed.schema.attributes.fedDpopAlg.what": {
+    "en": "9812d24f2721c571",
+    "text": "fedFapi 2-security AT 2-message-signing, AT ISANG BLUESKY (atproto-oauth) NA RELASYON (#2694). Ang algorithm ng key na ginagawa para sa bawat sign-in na ginagamit sa pag-sign ng mga DPoP proof nito (RFC 9449): ES256 (walang laman, ang default), ES384, EdDSA (Ed25519), ML-DSA-44, ML-DSA-65, ML-DSA-87 o isa sa pitong composite ML-DSA algorithm. Ang Bluesky server na ang metadata ay naglilista ng dpop_signing_alg_values_supported nang wala ito ay tumatanggi sa sign-in at pinapangalanan ito (STS-FED-0270); ES256 lamang ang inililista ng mga server ng AT Protocol. Ang post-quantum na pagpipilian habang naka-off ang keys.postQuantumSigning ay gumagawa ng ES256 key, na iniuulat nang isang beses (STS-KEYS-0178)."
   },
   "fed.schema.attributes.fedInitiateLogin.what": {
     "en": "f4c27cf4c2c9aa2c",
@@ -354,6 +374,10 @@
   "fed.schema.attributes.fedAutocreateUsers.what": {
     "en": "bfd1076470982a0d",
     "text": "DYNAMIC PROVISIONING: gumawa ng directory entry sa unang pagkakataong mag-sign in ng isang tao ang partner na ito. Isinusulat na TRUE kapag ginawa ang relationship sa development at FALSE sa product (mode.defaultsFederatedAutocreate()); pareho ang pagbasa sa relationship na walang naka-store sa alinman. Ang OFF ay nangangahulugang DAPAT ay may entry NA ang tao rito — na-provision nang maaga, sa SCIM o mano-mano — at tinatanggihan ang sign-in ng taong wala nito, dahil kailangan ng session ng entry na magiging subject nito. (Hanggang 2026-09-14, nagbibigay ang OFF ng session na walang entry; ginawang imposible ng stable na subject ang estadong iyon.)"
+  },
+  "fed.schema.attributes.fedSelfRegistration.what": {
+    "en": "4f5eda5fc7a89b15",
+    "text": "SELF-REGISTRATION (#1395). Not the sign-in autocreate above. Empty means yes for a consumer relationship and no for any other, including enterprise. yes opts a relationship in. no opts a consumer out. The value is the word yes, no, or empty — not the TRUE/FALSE a sign-in switch stores. SAML and WS-Federation are not registration providers in this phase even when this says yes. An existing fedAutocreateUsers sign-in is unchanged."
   },
   "fed.schema.attributes.fedUpdateUserAttributes.what": {
     "en": "4d516236bce43ce4",
@@ -456,8 +480,8 @@
     "text": "I-REQUIRE NA PIRMADO ANG SAML LogoutRequest AT LogoutResponse NG PARTNER, gaya ng sinasabi ng saml-profiles-2.0-os section 4.4.4.1 na DAPAT. NAKA-ON bilang default at PALAGING naka-on sa product mode, kung saan tinatanggihan ang pag-off nito (STS-FED-0132). Kapag off — development lang — tinatanggap ang HINDI PIRMADONG logout message, na hinahayaan ang sinumang makakapagpangalan ng partner session ng isang tao na tapusin ito: ang tanging dahilan ay isang partner na sinusubok na hindi pa makapirma. Vine-verify sa alinmang kaso ang signature na MAYROON."
   },
   "fed.schema.attributes.fedEncryptionKeyType.what": {
-    "en": "5499ff6ee41a989b",
-    "text": "ANG URI NG KEY NA PINAG-E-ENCRYPT-AN NG PARTNER: rsa-3072 (ang default para sa SAML 2.0 at WS-Federation) o ec-p256 (ang default para sa OpenID Connect) — o, para sa OpenID Connect lang, isang post-quantum (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) o ml-kem-768 (ML-KEM-768), isang AKP key na inilalathala sa JWKS ng relationship nang walang certificate, mula sa mga Internet-Draft na kaunti pa lang na partner ang nagpapatupad. Ang pagbabago nito ay agad na nag-iissue ng bagong key ng ganoong uri at itinatago ang luma nang federation.encryptionKeyGraceS, gaya ng sa rotation."
+    "en": "3c1a87044ac471e4",
+    "text": "ANG URI NG KEY NA PINAG-E-ENCRYPT-AN NG PARTNER: rsa-3072 (ang default para sa SAML 2.0 at WS-Federation) o ec-p256 (ang default para sa OpenID Connect), ec-p384 (#2660, CNSA: ECDH P-384) — o, para sa OpenID Connect lang, isang post-quantum (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) o ml-kem-768 (ML-KEM-768), isang AKP key na inilalathala sa JWKS ng relationship nang walang certificate, mula sa mga Internet-Draft na kaunti pa lang na partner ang nagpapatupad. Ang pagbabago nito ay agad na nag-iissue ng bagong key ng ganoong uri at itinatago ang luma nang federation.encryptionKeyGraceS, gaya ng sa rotation."
   },
   "fed.schema.attributes.fedKeyManagementAlgorithm.what": {
     "en": "d806c41bb2e8697a",
@@ -488,8 +512,8 @@
     "text": "ANG POINTER, at ang kabuuan ng itinatago ng side na ito tungkol sa partner: ang identifier ng entry nito sa ou=applications. Ang entityID nito, ang assertion consumer service nito, ang mga redirect URI nito at ang certificate nito ay nakatira ROON, kung saan binabasa na sila ng bawat protocol module. Ang pagkopya ng alinman sa kanila dito ay ang pagkabigo ng dalawang store na iniiwasan ng pagkakaayos ng repository na ito."
   },
   "fed.schema.attributes.fedAuthnMechanism.what": {
-    "en": "10e91a734e1d74b3",
-    "text": "PAANO INA-AUTHENTICATE NG SERBISYONG ITO ANG TAO kapag hiniling ito ng partner na ito: password, password-mfa, webauthn, spnego — isang Kerberos ticket na hawak na ng browser, nang walang anumang screen — wallet — isang credential na na-issue ng realm na ito, ipinakita mula sa wallet ng tao — o federation, na nagpapasa sa kanila sa ibang relationship at siyang gumagawa sa serbisyong ito bilang identity BRIDGE sa pagitan ng dalawang protocol. ANG WALANG LAMAN AY NANGANGAHULUGANG WALANG SINASABI ANG RELATIONSHIP NA ITO, na hindi katulad ng password: bumabagsak ito sa appFederationRelationship sa application entry at saka sa sign-in screen, na eksaktong ginawa ng bawat relationship bago umiral ang attribute na ito."
+    "en": "cbb25dba52aecc9f",
+    "text": "PAANO INA-AUTHENTICATE NG SERBISYONG ITO ANG TAO kapag hiniling ito ng partner na ito: password, password-mfa, webauthn, attested-hardware — isang passkey sa hardware token na napatunayan ng attestation — spnego — isang Kerberos ticket na hawak na ng browser, nang walang anumang screen — wallet — isang credential na na-issue ng realm na ito, ipinakita mula sa wallet ng tao — o federation, na nagpapasa sa kanila sa ibang relationship at siyang gumagawa sa serbisyong ito bilang identity BRIDGE sa pagitan ng dalawang protocol. ANG WALANG LAMAN AY NANGANGAHULUGANG WALANG SINASABI ANG RELATIONSHIP NA ITO, na hindi katulad ng password: bumabagsak ito sa appFederationRelationship sa application entry at saka sa sign-in screen, na eksaktong ginawa ng bawat relationship bago umiral ang attribute na ito."
   },
   "fed.schema.attributes.fedAuthnRelationship.what": {
     "en": "e67f3ec502c8b6b8",

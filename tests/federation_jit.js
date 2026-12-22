@@ -26,7 +26,15 @@
 //   * `federation.provision-idle` disables a person whose
 //     `federationLastSeen` is old and whose only path is that relationship,
 //     and leaves a password, a missing timestamp and a second link alone;
-//   * a cap that is not a count is `STS-FED-0163`.
+//   * a cap that is not a count is `STS-FED-0163`;
+//   * a SAML 1.1 sign-in sends `shire` as the plain ACS URL and its flow
+//     handle only on `TARGET`, and the ACS finds the flow from the posted
+//     TARGET — and from no TARGET that is another resource (#2979);
+//   * plain OAuth 2.0's JWT access token is held to RFC 9068 section 4
+//     (#2980): a header typ other than at+jwt is `STS-FED-0272`, an aud
+//     without the relationship's `fedAccessTokenAudience` is `STS-FED-0273`,
+//     an absolute-URI audience is sent as RFC 8707's `resource` and a name
+//     is not, and keys without an audience are not ready.
 //
 // A development child. Product stores `fedAutocreateUsers` FALSE; this
 // file asserts the development default and then drives the switch itself.
@@ -41,6 +49,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({
   name: 'federation_jit', level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -245,12 +254,12 @@ function childMain() {
         '</samlp:Status>' + signed + '</samlp:Response>';
     }
 
-    function postSaml(id, xml) {
-      return request('POST', '/federation/acs/' + id, { form: {
-        SAMLResponse: Buffer.from(xml).toString('base64') } });
+    function postSaml(id, xml, extra) {
+      return request('POST', '/federation/acs/' + id, { form: Object.assign({
+        SAMLResponse: Buffer.from(xml).toString('base64') }, extra || {}) });
     }
 
-    async function created(id, issuer, subject, version) {
+    async function created(id, issuer, subject, version, extra) {
       const from = marks.length;
       const name = uid(id, subject);
       let xml;
@@ -278,7 +287,7 @@ function childMain() {
       const r = version === 'wsfed'
         ? await request('POST', '/federation/acs/' + id, { form: {
           wa: 'wsignin1.0', wresult: xml } })
-        : await postSaml(id, xml);
+        : await postSaml(id, xml, extra);
       return { r: r, name: name, entry: person(name),
                marked: saw(from, 'STS-FED-0090'), from: from };
     }
@@ -294,7 +303,7 @@ function childMain() {
 
     const first = await created(SAML2, ISS2, 'saml2-first', '2.0');
     const firstOld = person(SAML2 + '~saml2');
-    note(first.r.status === 200 && first.entry && !firstOld &&
+    note(first.r.status === HttpStatus.OK && first.entry && !firstOld &&
          linksOf(first.name).length === 1,
          '1a. SAML 2.0 creates ' + first.name,
          snippet(first.r) + ' links=' + linksOf(first.name).length);
@@ -302,7 +311,7 @@ function childMain() {
     const off = federation.update(SAML2, {
       field: 'fedAutocreateUsers', value: 'FALSE' });
     const absent = await created(SAML2, ISS2, 'saml2-second', '2.0');
-    note(off.ok && absent.r.status === 403 && absent.marked &&
+    note(off.ok && absent.r.status === HttpStatus.FORBIDDEN && absent.marked &&
          /not been provisioned/.test(absent.r.text) && !absent.entry,
          '1b. SAML 2.0 with fedAutocreateUsers off refuses STS-FED-0090 ' +
          'and creates nothing',
@@ -319,7 +328,8 @@ function childMain() {
     function storedUid(entry) {
       return entry ? String((entry.attributes.uid || [])[0] || '') : '';
     }
-    note(aliceA.r.status === 200 && aliceB.r.status === 200 &&
+    note(aliceA.r.status === HttpStatus.OK && aliceB.r
+      .status === HttpStatus.OK &&
          aliceA.entry && aliceB.entry && aliceA.name !== aliceB.name &&
          storedUid(aliceA.entry) === aliceA.name &&
          storedUid(aliceB.entry) === aliceB.name && !collapsed,
@@ -334,9 +344,9 @@ function childMain() {
       field: 'fedProvisionCap', value: String(count) });
     const capped = await created(SAML2, ISS2, 'saml2-capped', '2.0');
     const again = await created(SAML2, ISS2, 'saml2-first', '2.0');
-    note(capSet.ok && count > 0 && capped.r.status === 403 &&
+    note(capSet.ok && count > 0 && capped.r.status === HttpStatus.FORBIDDEN &&
          capped.marked && /not been provisioned/.test(capped.r.text) &&
-         !capped.entry && again.r.status === 200 && again.entry,
+         !capped.entry && again.r.status === HttpStatus.OK && again.entry,
          '3. fedProvisionCap refuses the next newcomer and the linked ' +
          'person still signs in',
          'count=' + count + ' ' + snippet(capped.r) + ' || ' +
@@ -413,29 +423,101 @@ function childMain() {
          (saml11.record && saml11.record.fedAllowUnsolicited) + ' ' +
          saml11.problems.join('; '));
     const unsolicited = await created(SAML11, ISS11, 'saml11-first', '1.1');
-    note(unsolicited.r.status === 200 && unsolicited.entry,
+    note(unsolicited.r.status === HttpStatus.OK && unsolicited.entry,
          '5a. an unsolicited SAML 1.1 response creates ' + unsolicited.name,
          snippet(unsolicited.r));
     federation.update(SAML11, {
       field: 'fedAutocreateUsers', value: 'FALSE' });
     const unsolicitedOff = await created(SAML11, ISS11, 'saml11-second',
                                          '1.1');
-    note(unsolicitedOff.r.status === 403 && unsolicitedOff.marked &&
+    note(unsolicitedOff.r.status === HttpStatus.FORBIDDEN && unsolicitedOff
+      .marked &&
          /not been provisioned/.test(unsolicitedOff.r.text) &&
          !unsolicitedOff.entry,
          '5b. SAML 1.1 with the switch off refuses STS-FED-0090',
          snippet(unsolicitedOff.r));
 
+    // THE SHIRE IS THE PLAIN ACS URL, AND THE FLOW COMES BACK IN TARGET
+    // (#2979). A product-mode identity provider compares the shire exactly
+    // against the address it registered, so it may carry no per-flow handle;
+    // the handle rides in TARGET, which the partner posts back unchanged.
+    federation.update(SAML11, {
+      field: 'fedAutocreateUsers', value: 'TRUE' });
+    async function startSaml11(query) {
+      const r = await request('GET', '/federation/login/' + SAML11 +
+                              (query || ''));
+      const location = String(r.headers.location || '');
+      let sent = null;
+      try {
+        sent = new URL(location);
+      } catch (e) {
+        console.log('Caught in startSaml11(): ' + ((e && e.message) || e));
+      }
+      return { r: r, location: location,
+               shire: sent ? sent.searchParams.get('shire') : null,
+               target: sent ? sent.searchParams.get('TARGET') : null,
+               providerId: sent ? sent.searchParams.get('providerId') : null };
+    }
+    const acs = base + '/federation/acs/' + SAML11;
+    const started = await startSaml11();
+    const targetUrl = started.target ? new URL(started.target) : null;
+    const handle = targetUrl ? targetUrl.searchParams.get('fedctx') : '';
+    note(started.r.status === HttpStatus.FOUND &&
+         started.location.indexOf(ISS11 + '/sso?') === 0 &&
+         started.shire === acs && targetUrl &&
+         targetUrl.origin + targetUrl.pathname === acs &&
+         /^fed-[A-Za-z0-9_-]{1,64}$/.test(String(handle)) &&
+         started.providerId === ENTITY,
+         '5c. a SAML 1.1 sign-in sends shire as the plain ACS URL and the ' +
+         'flow handle only on TARGET',
+         started.r.status + ' ' + started.location);
+
+    // The flow is FOUND from TARGET: a sign-in started with a returnTo ends
+    // there (303), which only the context the handle names can say. In
+    // development no flow cookie binds it, so the browser is not checked.
+    const RETURN = '/home/jit-2979';
+    function returnedTo(r) {
+      return r.status === HttpStatus.SEE_OTHER &&
+        String(r.headers.location || '').indexOf(RETURN) >= 0;
+    }
+    const withReturn = await startSaml11('?returnTo=' +
+                                         encodeURIComponent(RETURN));
+    const fromTarget = await created(SAML11, ISS11, 'saml11-target', '1.1',
+                                     { TARGET: withReturn.target });
+    note(withReturn.shire === acs && returnedTo(fromTarget.r) &&
+         fromTarget.entry,
+         '5d. the ACS reads the flow handle from the posted TARGET and the ' +
+         'sign-in ends at its returnTo',
+         snippet(fromTarget.r) + ' location=' +
+         String(fromTarget.r.headers.location || ''));
+
+    // A TARGET that is not this relationship's ACS address — a partner-
+    // initiated sign-in's resource — names no flow, even with a handle on
+    // it: the response is served unsolicited, and nothing is spent, so the
+    // same handle on the ACS address still finds its flow afterwards.
+    const third = await startSaml11('?returnTo=' + encodeURIComponent(RETURN));
+    const thirdHandle = new URL(third.target).searchParams.get('fedctx');
+    const elsewhere = await created(SAML11, ISS11, 'saml11-elsewhere', '1.1',
+      { TARGET: 'https://app.example/landing?fedctx=' +
+        encodeURIComponent(thirdHandle) });
+    const after = await created(SAML11, ISS11, 'saml11-after', '1.1',
+                                { TARGET: third.target });
+    note(elsewhere.r.status === HttpStatus.OK && elsewhere.entry &&
+         returnedTo(after.r),
+         '5e. a TARGET that is another resource is an unsolicited response ' +
+         'and spends no flow',
+         snippet(elsewhere.r) + ' || ' + snippet(after.r));
+
     const wsfed = makeRel(WSFED, 'wsfed',
                           xmlFields(ISSWS, { unsolicited: true }));
     const ws = await created(WSFED, ISSWS, 'wsfed-first', 'wsfed');
-    note(wsfed.made.ok && ws.r.status === 200 && ws.entry,
+    note(wsfed.made.ok && ws.r.status === HttpStatus.OK && ws.entry,
          '6a. WS-Federation creates ' + ws.name,
          snippet(ws.r) + ' ' + wsfed.problems.join('; '));
     federation.update(WSFED, {
       field: 'fedAutocreateUsers', value: 'FALSE' });
     const wsOff = await created(WSFED, ISSWS, 'wsfed-second', 'wsfed');
-    note(wsOff.r.status === 403 && wsOff.marked &&
+    note(wsOff.r.status === HttpStatus.FORBIDDEN && wsOff.marked &&
          /not been provisioned/.test(wsOff.r.text) && !wsOff.entry,
          '6b. WS-Federation with the switch off refuses STS-FED-0090',
          snippet(wsOff.r));
@@ -446,13 +528,24 @@ function childMain() {
     jwk.kid = 'jit-oauth';
     jwk.alg = 'RS256';
     jwk.use = 'sig';
+    // THE TOKEN'S SHAPE (#2980): RFC 9068's header type and an audience
+    // naming the relationship by default; 7c-7f change one at a time.
+    const AUDIENCE = 'https://jit.example/api';
+    let tokenShape = { typ: 'at+jwt', aud: AUDIENCE };
+    let authorizeResource = null;
+    let tokenResource = null;
     function accessToken(sub) {
-      const header = Buffer.from(JSON.stringify({
-        alg: 'RS256', kid: 'jit-oauth' })).toString('base64url');
+      const head = { alg: 'RS256', kid: 'jit-oauth' };
+      if (tokenShape.typ !== undefined) {
+        head.typ = tokenShape.typ;
+      }
+      const header = Buffer.from(JSON.stringify(head)).toString('base64url');
       const now = Math.floor(Date.now() / 1000);
-      const body = Buffer.from(JSON.stringify({
-        iss: ISSOA, sub: sub, iat: now, exp: now + 300
-      })).toString('base64url');
+      const claims = { iss: ISSOA, sub: sub, iat: now, exp: now + 300 };
+      if (tokenShape.aud !== undefined) {
+        claims.aud = tokenShape.aud;
+      }
+      const body = Buffer.from(JSON.stringify(claims)).toString('base64url');
       const data = header + '.' + body;
       const sig = nodeCrypto.sign('sha256', Buffer.from(data),
                                    keys.privateKey).toString('base64url');
@@ -461,9 +554,10 @@ function childMain() {
     const mock = http.createServer(function (req, res) {
       const url = new URL(req.url, 'http://127.0.0.1');
       if (url.pathname === '/authorize') {
+        authorizeResource = url.searchParams.get('resource');
         const back = url.searchParams.get('redirect_uri') + '?code=jit-code' +
           '&state=' + encodeURIComponent(url.searchParams.get('state') || '');
-        res.writeHead(302, { Location: back });
+        res.writeHead(HttpStatus.FOUND, { Location: back });
         res.end();
         return;
       }
@@ -471,14 +565,15 @@ function childMain() {
         let dumped = '';
         req.on('data', function (c) { dumped += c; });
         req.on('end', function () {
-          res.writeHead(200, { 'content-type': 'application/json' });
+          tokenResource = new URLSearchParams(dumped).get('resource');
+          res.writeHead(HttpStatus.OK, { 'content-type': 'application/json' });
           res.end(JSON.stringify({
             access_token: accessToken(oauthSubject), token_type: 'Bearer',
             dumped: dumped.length }));
         });
         return;
       }
-      res.writeHead(404);
+      res.writeHead(HttpStatus.NOT_FOUND);
       res.end();
     });
     await new Promise(function (r) { mock.listen(0, '127.0.0.1', r); });
@@ -489,6 +584,7 @@ function childMain() {
       fedTokenUrl: 'http://127.0.0.1:' + mockPort + '/token',
       fedClientId: 'jit-oauth-client',
       fedJwks: JSON.stringify({ keys: [jwk] }),
+      fedAccessTokenAudience: AUDIENCE,
       fedLocalEntityId: ENTITY
     });
     async function oauthSignIn(subject) {
@@ -498,7 +594,8 @@ function childMain() {
       let r = await request('GET', '/federation/login/' + OAUTH);
       for (let hop = 0; hop < 8; hop += 1) {
         const at = r.headers && r.headers.location;
-        if (r.status >= 300 && r.status < 400 && at) {
+        if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST && at) {
           r = await request('GET', at);
           continue;
         }
@@ -506,20 +603,95 @@ function childMain() {
       }
       const name = uid(OAUTH, subject);
       return { r: r, name: name, entry: person(name),
-               marked: saw(from, 'STS-FED-0090') };
+               marked: saw(from, 'STS-FED-0090'),
+               codes: marks.slice(from) };
     }
     const oauthIn = await oauthSignIn('oauth-first');
-    note(oauth.made.ok && oauth.enabled.ok && oauthIn.r.status === 200 &&
+    note(oauth.made.ok && oauth.enabled.ok && oauthIn.r
+      .status === HttpStatus.OK &&
          oauthIn.entry,
          '7a. plain OAuth 2.0 creates ' + oauthIn.name,
          snippet(oauthIn.r) + ' ' + oauth.problems.join('; '));
     federation.update(OAUTH, {
       field: 'fedAutocreateUsers', value: 'FALSE' });
     const oauthOff = await oauthSignIn('oauth-second');
-    note(oauthOff.r.status === 403 && oauthOff.marked &&
+    note(oauthOff.r.status === HttpStatus.FORBIDDEN && oauthOff.marked &&
          /not been provisioned/.test(oauthOff.r.text) && !oauthOff.entry,
          '7b. OAuth 2.0 with the switch off refuses STS-FED-0090',
          snippet(oauthOff.r));
+
+    // RFC 9068 SECTION 4 (#2980). 'oauth-first' is linked by 7a, so a sign-in
+    // as that person succeeds unless the token itself is refused.
+    note(oauthIn.r.status === HttpStatus.OK && authorizeResource === AUDIENCE &&
+         tokenResource === AUDIENCE,
+         '7c. an absolute-URI fedAccessTokenAudience is sent as RFC 8707 ' +
+         'resource in the authorization and the token request',
+         authorizeResource + ' ' + tokenResource);
+    const typCases = [
+      { typ: 'JWT', what: 'typ JWT' },
+      { typ: undefined, what: 'no typ' },
+      { typ: 'application/at+jwt+x', what: 'typ application/at+jwt+x' }
+    ];
+    for (let i = 0; i < typCases.length; i += 1) {
+      tokenShape = { typ: typCases[i].typ, aud: AUDIENCE };
+      const wrong = await oauthSignIn('oauth-first');
+      note(wrong.r.status === HttpStatus.UNAUTHORIZED &&
+           wrong.codes.indexOf('STS-FED-0272') >= 0,
+           '7d. a JWT access token with ' + typCases[i].what + ' is ' +
+           'refused (STS-FED-0272, RFC 9068 section 4 step 1)',
+           snippet(wrong.r) + ' ' + wrong.codes.join(','));
+    }
+    tokenShape = { typ: 'Application/AT+JWT', aud: AUDIENCE };
+    const mediaType = await oauthSignIn('oauth-first');
+    note(mediaType.r.status === HttpStatus.OK,
+         '7e. typ application/at+jwt, in any case, is accepted (RFC 7515 ' +
+         'section 4.1.9)', snippet(mediaType.r));
+    const audCases = [
+      { aud: 'https://partner.example/another-api', what: 'another API' },
+      { aud: undefined, what: 'no aud' },
+      { aud: [AUDIENCE + '/', 'https://partner.example/another-api'],
+        what: 'a near miss and another API' }
+    ];
+    for (let i = 0; i < audCases.length; i += 1) {
+      tokenShape = { typ: 'at+jwt', aud: audCases[i].aud };
+      const wrong = await oauthSignIn('oauth-first');
+      note(wrong.r.status === HttpStatus.UNAUTHORIZED &&
+           wrong.codes.indexOf('STS-FED-0273') >= 0,
+           '7f. a JWT access token for ' + audCases[i].what + ' is refused ' +
+           '(STS-FED-0273, RFC 9068 section 4 step 4)',
+           snippet(wrong.r) + ' ' + wrong.codes.join(','));
+    }
+    tokenShape = { typ: 'at+jwt',
+                   aud: ['https://partner.example/another-api', AUDIENCE] };
+    const among = await oauthSignIn('oauth-first');
+    note(among.r.status === HttpStatus.OK,
+         '7g. an aud array containing the audience is accepted',
+         snippet(among.r));
+    // A NAME RATHER THAN A URI: checked, and not sent, since RFC 8707 takes
+    // only an absolute URI.
+    federation.update(OAUTH, { field: 'fedAccessTokenAudience',
+                               value: 'jit-api' });
+    tokenShape = { typ: 'at+jwt', aud: 'jit-api' };
+    authorizeResource = 'unset';
+    tokenResource = 'unset';
+    const named = await oauthSignIn('oauth-first');
+    note(named.r.status === HttpStatus.OK && authorizeResource === null &&
+         tokenResource === null,
+         '7h. an audience that is not an absolute URI is held to and not ' +
+         'sent as resource', snippet(named.r) + ' ' + authorizeResource +
+         ' ' + tokenResource);
+    // KEYS WITHOUT AN AUDIENCE ARE NOT READY: the token would be read as a
+    // JWT with nothing to hold its aud to.
+    federation.update(OAUTH, { field: 'fedAccessTokenAudience', value: '' });
+    const readiness = federation.readinessOf(federation.get(OAUTH));
+    note(!readiness.ready && readiness.missing.some(function (one) {
+      return /^fedAccessTokenAudience/.test(one);
+    }), '7i. fedJwks without fedAccessTokenAudience is not ready',
+    JSON.stringify(readiness.missing));
+    authorizeResource = 'unset';
+    const unready = await oauthSignIn('oauth-first');
+    note(unready.r.status !== HttpStatus.OK && authorizeResource === 'unset',
+         '7j. and its sign-in does not start', snippet(unready.r));
 
     const junk = federation.update(SAML2, {
       field: 'fedProvisionCap', value: 'nope' });
@@ -554,7 +726,10 @@ function run(t) {
     clean.STS_FEDERATION_OUTBOUND_TIMEOUT_MS = '60000';
   }
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', JIT_ROOT: ROOT, JIT_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

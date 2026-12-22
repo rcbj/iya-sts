@@ -57,6 +57,7 @@
 
 const bunyan = require('bunyan');
 const tiers = require('./tiers');
+const directoryMerge = require('./directory_merge');
 const errorCodes = require('../common/error_codes');
 
 const log = bunyan.createLogger({ name: 'sts-persistence-tiered' });
@@ -65,20 +66,29 @@ const log = bunyan.createLogger({ name: 'sts-persistence-tiered' });
 const GLOBAL_METHODS = [
   'loadRealms', 'saveRealms', 'loadOverrides', 'saveOverrides',
   'loadKeys', 'loadDekRows', 'saveKeys', 'deleteKeys', 'loadKey',
-  'mergeKeys', 'ensureSharedSecret',
+  'mergeKeys', 'ensureSharedSecret', 'readSharedSecret',
+  'replaceSharedSecret',
   // THE USED-ASSERTION HISTORY IS GLOBAL (#98): an RFC 7523 or 7522
   // assertion is accepted once EVER (rule 3ae), and every cell answers on
   // the same public name — a history per cell would accept it once per cell.
   'claimUsedAssertion', 'settleUsedAssertion', 'findUsedAssertion',
   'listUsedAssertions', 'purgeUsedAssertions', 'removeUsedAssertions',
   'saveUsedAssertions',
+  // THE TRANSACTION REGISTRY IS GLOBAL (#2447): one identifier is redeemed
+  // once for the installation. A copy per cell would accept it once per cell.
+  // The winner is the conditional UPDATE, so these run on the writer.
+  'insertTransaction', 'redeemTransaction', 'settleTransaction',
+  'revokeTransaction', 'readByIdHash', 'readByStatusHash',
+  'expireTransactions', 'purgeTransactionBodies',
+  'purgeTransactionTombstones', 'countLiveTransactions',
+  'trimTransactionTombstones', 'retirePendingTransactions',
   'routeClaim', 'routeLookup', 'routeRelease', 'routeMove', 'routeCounts',
   'routeRowsOf', 'routeRemoveRealm', 'replicaLagMs'
 ];
 
 // The methods that go to BOTH databases, whose answers are combined below.
-const BOTH_METHODS = ['open', 'close', 'loadDirectory', 'saveDirectory',
-                      'readEntry', 'loadMinted', 'saveMinted', 'readMinted',
+const BOTH_METHODS = ['open', 'close', 'boundStatements', 'loadDirectory',
+                      'saveDirectory', 'readEntry', 'loadMinted', 'saveMinted', 'readMinted',
                       'readMintedMany', 'purgeMinted', 'purgeExpiredMinted',
                       'purgeTombstones',
                       'changeRowsWritten', 'adoptOrigin', 'renewOrigin',
@@ -183,6 +193,21 @@ function create(options) {
                     'needs both the global driver and the cell\'s.');
   }
 
+  // A CELL'S FLUSH ASKS THE GLOBAL REGISTRY WHETHER A REALM WAS REMOVED
+  // (#2621), never its own database: the cell's `sts_realms` is empty or
+  // the conversion's snapshot, and a tombstone left there could call a realm
+  // defined again since then "gone" (`removed_realm_rows.js`). A global
+  // driver that cannot be asked answers "not removed", which supersedes
+  // nothing.
+  if (typeof cellDriver.setRegistryProbe === 'function') {
+    cellDriver.setRegistryProbe(function (realmId) {
+      if (typeof globalDriver.realmGoneInRegistry !== 'function') {
+        return Promise.resolve(false);
+      }
+      return globalDriver.realmGoneInRegistry(realmId);
+    });
+  }
+
   // realm + '\n' + dnKey -> { name, uuid } of every person this process has
   // written or loaded, so a delete (which carries only the DN) can release
   // the entryUUID's index row, and so a person written again does not claim
@@ -195,7 +220,8 @@ function create(options) {
   // written, which may have to reach the cells holding a projection of them.
   // Installed late, by that module, because it is built long after this
   // driver; until then a projected row is still never written here.
-  let cellHooks = { projectionWrite: null, personWritten: null };
+  let cellHooks = { projectionWrite: null, projectionGuardedWrite: null,
+                    personWritten: null };
   let projectionWrites = 0;
 
   function idOf(realm, key) {
@@ -219,12 +245,25 @@ function create(options) {
                      removedRealms: change.removedRealms || [] };
     const groups = new Map();
     const projected = [];
+    const guardedProjections = [];
     (change.upserts || []).forEach(function (row) {
       const attrs = (row.entry && row.entry.attributes) || {};
       // A PROJECTED PERSON IS NEVER WRITTEN HERE (#98): their home holds the
       // entry, and a change made here to the copy is sent there.
       if (String((row.entry && row.entry.origin) || '')
             .indexOf('projection') === 0) {
+        // A GUARDED WRITE TO A PROJECTION (#2503) cannot be decided here:
+        // the row and its lock are at the person's home. The whole row goes
+        // home as a guarded write and is decided there
+        // (`decideGuardedProjections()`, below), never also as a plain
+        // `projection-write`, which would write it unguarded. No door
+        // writes a credential to a projection (they are left out of it,
+        // and a sign-in restarts at home), so this is the profile values a
+        // flow sets.
+        if (row.guard && directoryMerge.clausesOf(row.guard).length) {
+          guardedProjections.push(row);
+          return;
+        }
         projected.push(row);
         return;
       }
@@ -300,7 +339,7 @@ function create(options) {
     toCell.releaseClaims = releasing.cell;
     log.debug("Leaving splitChange().");
     return { toGlobal: toGlobal, toCell: toCell, groups: groups,
-             projected: projected };
+             projected: projected, guardedProjections: guardedProjections };
   }
 
   // Claim rows (`{ scope, realm, key, reservation }`), by the tier their
@@ -318,7 +357,7 @@ function create(options) {
 
   // The outcomes of the two halves of a group, as one outcome about the
   // whole group — what `persistence.js` puts back into the live directory.
-  function joinOutcomes(split, globalOut, cellOut) {
+  function joinOutcomes(split, globalOut, cellOut, guardedOut) {
     log.debug("Entering joinOutcomes().");
     const out = [];
     const byKey = function (list) {
@@ -356,7 +395,13 @@ function create(options) {
       const cellAttrs = oc ? (oc.outcome === 'deleted' ? {}
                               : (oc.entry && oc.entry.attributes) || {})
         : group.halves.cell;
-      out.push({
+      // A GUARDED WRITE (#2503) is decided per half, each against its own
+      // half of the base: what either half found moved did not hold.
+      const conflicts = ((og && og.conflicts) || [])
+        .concat(((oc && oc.conflicts) || []).filter(function (name) {
+          return !((og && og.conflicts) || []).includes(name);
+        }));
+      out.push(Object.assign({
         realm: group.row.realm, key: group.row.key,
         outcome: og && og.outcome === 'theirs' &&
                  (!oc || oc.outcome === 'theirs') ? 'theirs' : 'merged',
@@ -364,7 +409,10 @@ function create(options) {
           attributes: tiers.joinGroup(globalEntry.attributes || {},
                                       cellAttrs)
         })
-      });
+      }, conflicts.length ? { conflicts: conflicts } : {}));
+    });
+    (guardedOut || []).forEach(function (one) {
+      out.push(one);
     });
     log.debug("Leaving joinOutcomes(). " + out.length);
     return out;
@@ -518,6 +566,99 @@ function create(options) {
     });
   }
 
+  // ---------------------------------------------------------------------
+  // A GUARDED WRITE TO A PROJECTED PERSON, DECIDED AT HOME (#2503, rcbj
+  // 2026-12-08). Each row is sent home through `cell_sessions.ts`, which
+  // answers `{ held, conflicts, current }` and never rejects; the flush
+  // WAITS for every answer, because the door that compared is told only
+  // from the outcomes this returns. A row that did not hold becomes a
+  // `merged` outcome carrying `conflicts` — the guard's names put back to
+  // what home holds now (`current`), or to what was projected where home
+  // sent nothing — so this cell's copy shows home's values, and the door
+  // hears "did not hold" from `settleGuards()` like any other. With no hook
+  // installed (the sessions module not built yet) nothing can decide it,
+  // so it is refused the same way: never written unguarded.
+  // ---------------------------------------------------------------------
+  function decideGuardedProjections(split) {
+    log.debug("Entering decideGuardedProjections().");
+    const rows = split.guardedProjections || [];
+    if (!rows.length) {
+      log.debug("Leaving decideGuardedProjections(). None.");
+      return Promise.resolve([]);
+    }
+    const hook = cellHooks.projectionGuardedWrite;
+    log.debug("Leaving decideGuardedProjections(). " + rows.length);
+    return Promise.all(rows.map(function (row) {
+      projectionWrites += 1;
+      let asked;
+      try {
+        asked = typeof hook === 'function'
+          ? Promise.resolve(hook(row.realm, row.key, row.entry, row.base,
+                                 directoryMerge.clausesOf(row.guard)))
+          : Promise.resolve({ held: false, current: {},
+                              error: 'no cell hooks' });
+      } catch (e) {
+        asked = Promise.resolve({ held: false, current: {},
+                                  error: String((e && e.message) || e) });
+      }
+      return asked.then(null, function (err) {
+        log.debug("Caught in decideGuardedProjections(): " +
+                  ((err && err.message) || err));
+        return { held: false, current: {},
+                 error: String((err && err.message) || err) };
+      }).then(function (answer) {
+        if (answer && answer.held) {
+          return null;
+        }
+        if (answer && answer.error) {
+          log.warn(errorCodes.tag('STS-CELL-0214') + 'cells: realm "' +
+                   row.realm + '": a guarded write to a projected person ' +
+                   'was refused, because their home could not decide it (' +
+                   answer.error + ').');
+        }
+        const clauses = directoryMerge.clausesOf(row.guard);
+        const refused = directoryMerge.refuseGuarded(row.base, row.entry,
+                                                     row.guard);
+        if (!answer || answer.error ||
+            !Array.isArray(answer.yielded)) {
+          // Not decided at home: refused whole, back to what was projected.
+          return { realm: row.realm, key: row.key, outcome: 'merged',
+                   entry: refused.entry, conflicts: refused.conflicts };
+        }
+        // Decided at home: what home did not write goes back to what home
+        // holds now, and to what was projected where home sent nothing.
+        const before = row.base ? (typeof row.base === 'string'
+          ? JSON.parse(row.base) : row.base) : null;
+        const was = (before && before.attributes) || {};
+        const current = answer.current || {};
+        const attrs = Object.assign({}, (row.entry &&
+                                         row.entry.attributes) || {});
+        answer.yielded.forEach(function (name) {
+          const lower = String(name).toLowerCase();
+          const value = Object.prototype.hasOwnProperty.call(current, lower)
+            ? current[lower] : was[lower];
+          if (value === null || value === undefined) {
+            delete attrs[lower];
+          } else {
+            attrs[lower] = [].concat(value).map(String);
+          }
+        });
+        const conflicts = [].concat(answer.conflicts || [])
+          .map(function (name) {
+            return String(name).toLowerCase();
+          });
+        return { realm: row.realm, key: row.key, outcome: 'merged',
+                 entry: Object.assign({}, row.entry, { attributes: attrs }),
+                 conflicts: conflicts.length ? conflicts
+                   : directoryMerge.namesOf(clauses) };
+      });
+    })).then(function (answers) {
+      return answers.filter(function (one) {
+        return !!one;
+      });
+    });
+  }
+
   // The two hooks, after a flush landed. Neither is awaited — each owns its
   // own retries and its own failures (`cell_sessions.ts`), and a flush must
   // not wait on another region.
@@ -621,6 +762,12 @@ function create(options) {
       driver[key] = globalDriver[key].bind(globalDriver);
     }
   });
+  // NOT ONE TRANSACTION ACROSS THE TIERS (#1590 P4a): `saveTogether()`
+  // writes the realm and settings rows with the directory's, and here the
+  // first are the global database's and the second partly the cell's. The
+  // cell driver's copy would put the global rows in the cell, so the tiered
+  // flush keeps its steps until rcbj's Q5 compensation is built.
+  delete driver.saveTogether;
 
   // A CLAIM GOES WHERE ITS SCOPE SAYS (`tiers.claimTierOf()`): a global
   // scheduler job's run is claimed in the global tier, so one cell runs it.
@@ -633,6 +780,16 @@ function create(options) {
       return target[key].apply(target, arguments);
     };
   });
+  // A COUNTER GOES WHERE ITS SCOPE SAYS (`tiers.counterTierOf()`, #2352):
+  // the policy repository's revision is the global tier's, every
+  // credential's counter its cell's.
+  driver.advanceCounter = function (scope) {
+    log.debug("Entering tiered advanceCounter().");
+    const target = tiers.counterTierOf(scope) === 'global' ? globalDriver
+                                                           : cellDriver;
+    log.debug("Leaving tiered advanceCounter().");
+    return target.advanceCounter.apply(target, arguments);
+  };
   // SEVERAL CLAIMS, AND SEVERAL RELEASES, IN ONE STATEMENT (#628): a claim
   // set goes to the tier of its FIRST row's scope — a caller claims one kind
   // of thing at a time, and a directory create's DN and username are both
@@ -670,6 +827,17 @@ function create(options) {
     return globalDriver.open().then(function () {
       return cellDriver.open();
     });
+  };
+
+  // The statement bound (#2220), on both databases' pools.
+  driver.boundStatements = function (ms) {
+    log.debug("Entering tiered boundStatements().");
+    [cellDriver, globalDriver].forEach(function (one) {
+      if (typeof one.boundStatements === 'function') {
+        one.boundStatements(ms);
+      }
+    });
+    log.debug("Leaving tiered boundStatements().");
   };
 
   driver.close = function () {
@@ -745,8 +913,10 @@ function create(options) {
       return cellDriver.saveDirectory(split.toCell, how).then(function (c) {
         return indexPeople(split.toCell).then(function () {
           tellCellHooks(split);
-          return { outcomes: joinOutcomes(split, g && g.outcomes,
-                                          c && c.outcomes) };
+          return decideGuardedProjections(split).then(function (guarded) {
+            return { outcomes: joinOutcomes(split, g && g.outcomes,
+                                            c && c.outcomes, guarded) };
+          });
         });
       });
     });
@@ -1104,50 +1274,65 @@ function create(options) {
   // complete only when both are. Every cell's leader walks the global tier
   // too until its mark is written: the writes are compare-and-set and any
   // cursor names a finished prefix, so two walkers cost time, never keys.
-  driver.indexGrantingKeys = function (options) {
-    log.debug("Entering tiered indexGrantingKeys().");
-    const backfill = require('./granting_index_backfill');
-    const each = function (one, what) {
-      log.debug("Entering each().");
-      log.debug("Leaving each().");
-      return typeof one.indexGrantingKeys === 'function'
-        ? one.indexGrantingKeys(Object.assign({}, options || {},
-                                              { what: what }))
-        : Promise.resolve({ complete: true, already: true });
+  // ONE PAIR PER WALK (#1395): the granting walk's methods and the username
+  // fold walk's (`fold_index_backfill.js`) are the same two functions over
+  // each tier's own method of that name.
+  const tieredWalk = function (runMethod) {
+    log.debug("Entering tieredWalk(). " + runMethod);
+    log.debug("Leaving tieredWalk().");
+    return function (options) {
+      log.debug("Entering tiered " + runMethod + "().");
+      const backfill = require('./granting_index_backfill');
+      const each = function (one, what) {
+        log.debug("Entering each().");
+        log.debug("Leaving each().");
+        return typeof one[runMethod] === 'function'
+          ? one[runMethod](Object.assign({}, options || {}, { what: what }))
+          : Promise.resolve({ complete: true, already: true });
+      };
+      log.debug("Leaving tiered " + runMethod + "().");
+      return each(globalDriver, 'the global tier').then(function (first) {
+        return each(cellDriver, 'this cell\'s database')
+          .then(function (second) {
+            return backfill.combined(first, second);
+          });
+      });
     };
-    log.debug("Leaving tiered indexGrantingKeys().");
-    return each(globalDriver, 'the global tier').then(function (first) {
-      return each(cellDriver, 'this cell\'s database')
-        .then(function (second) {
-          return backfill.combined(first, second);
-        });
-    });
   };
   // Whether its walk is done (#1316): true only when BOTH databases' marks
   // are written, so the job is off in a cell only once the global tier and
   // the cell's own database are keyed. A tier that cannot be walked answers yes, as
   // `indexGrantingKeys()` above counts it complete.
-  driver.grantingKeysComplete = function () {
-    log.debug("Entering tiered grantingKeysComplete().");
-    const markOf = function (one) {
-      log.debug("Entering markOf().");
-      if (typeof one.grantingKeysComplete === 'function') {
-        log.debug("Leaving markOf(). Asked.");
-        return Promise.resolve(one.grantingKeysComplete());
-      }
-      log.debug("Leaving markOf(). Not walked.");
-      return Promise.resolve(typeof one.indexGrantingKeys !== 'function');
-    };
-    log.debug("Leaving tiered grantingKeysComplete().");
-    return markOf(globalDriver).then(function (first) {
-      if (first !== true) {
-        return false;
-      }
-      return markOf(cellDriver).then(function (second) {
-        return second === true;
+  const tieredMarks = function (runMethod, completeMethod) {
+    log.debug("Entering tieredMarks(). " + completeMethod);
+    log.debug("Leaving tieredMarks().");
+    return function () {
+      log.debug("Entering tiered " + completeMethod + "().");
+      const markOf = function (one) {
+        log.debug("Entering markOf().");
+        if (typeof one[completeMethod] === 'function') {
+          log.debug("Leaving markOf(). Asked.");
+          return Promise.resolve(one[completeMethod]());
+        }
+        log.debug("Leaving markOf(). Not walked.");
+        return Promise.resolve(typeof one[runMethod] !== 'function');
+      };
+      log.debug("Leaving tiered " + completeMethod + "().");
+      return markOf(globalDriver).then(function (first) {
+        if (first !== true) {
+          return false;
+        }
+        return markOf(cellDriver).then(function (second) {
+          return second === true;
+        });
       });
-    });
+    };
   };
+  driver.indexGrantingKeys = tieredWalk('indexGrantingKeys');
+  driver.grantingKeysComplete = tieredMarks('indexGrantingKeys',
+                                            'grantingKeysComplete');
+  driver.indexFoldKeys = tieredWalk('indexFoldKeys');
+  driver.foldKeysComplete = tieredMarks('indexFoldKeys', 'foldKeysComplete');
   driver.resealSealed = function (dekIds, reseal, options) {
     log.debug("Entering tiered resealSealed().");
     log.debug("Leaving tiered resealSealed().");
@@ -1242,6 +1427,9 @@ function create(options) {
     cellHooks = {
       projectionWrite: hooks && typeof hooks.projectionWrite === 'function'
         ? hooks.projectionWrite : null,
+      projectionGuardedWrite: hooks &&
+        typeof hooks.projectionGuardedWrite === 'function'
+        ? hooks.projectionGuardedWrite : null,
       personWritten: hooks && typeof hooks.personWritten === 'function'
         ? hooks.personWritten : null
     };

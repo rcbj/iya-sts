@@ -45,6 +45,7 @@ const ldapjs = require("ldapjs");
 const anchors = require("../tools/pep-credential.js");
 const authnSignin = require("./authn_signin.js");
 const K = require("./oauth_wire_kit.js").kit("sts_client_certificate_mapping");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const FLOOR = 10;
@@ -131,7 +132,8 @@ async function coded(realm, code, act) {
 function refused(what, out, code) {
   log.debug("Entering refused(). " + code);
   check(what + " (" + code + ")", function () {
-    assert.ok(out.answer.status >= 300, out.answer.status + " " +
+    assert.ok(out.answer.status >= HttpStatus.MULTIPLE_CHOICES, out.answer
+      .status + " " +
               String(out.answer.text).slice(0, 200));
     assert.ok(out.rose >= 1, code + " rows: " + out.rose + " (" +
               out.answer.status + " " + String(out.answer.text)
@@ -268,7 +270,7 @@ async function test() {
   check("B2. /tls/sign-in starts no session for it: 200, signedIn false, " +
         "STORED_TWICE, recorded STS-TLS-0055", function () {
     const j = twice.answer.json || {};
-    assert.strictEqual(twice.answer.status, 200, twice.answer.text);
+    assert.strictEqual(twice.answer.status, HttpStatus.OK, twice.answer.text);
     assert.strictEqual(j.signedIn, false, twice.answer.text);
     assert.strictEqual(j.session && j.session.refusedAsStored,
                        "STORED_TWICE", twice.answer.text);
@@ -290,7 +292,7 @@ async function test() {
   const signedIn = await settled("GET", rb + "/tls/sign-in", { tls: tls });
   check("C1. stored on one entry again, /tls/sign-in starts that person's " +
         "session", function () {
-    assert.ok(signedIn.status < 400, signedIn.status + " " +
+    assert.ok(signedIn.status < HttpStatus.BAD_REQUEST, signedIn.status + " " +
               signedIn.text.slice(0, 200));
     assert.ok(signedIn.setCookies.some(function (c) {
       return /sts_session|__Host-sts_session/.test(c);

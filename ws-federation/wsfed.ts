@@ -114,11 +114,15 @@
 // ---------------------------------------------------------------------------
 
 import xmldom = require('../common/xml_parser');
+import HttpStatus = require('../common/http_status');
 const { DOMParser } = xmldom;
 // One signer and one verifier for the whole service since 2026-08-27.
 import stsCrypto = require('../common/crypto');
+import ScriptIntegrity = require('../common/script_integrity');
+import RedirectNotice = require('../common/redirect_notice');
 import app = require('../common/app');
 import helpers = require('../common/helpers');
+import signaturePolicy = require('../common/signature_policy');
 import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
 // #523: the one name this service issues under — the metadata's entityID
@@ -156,6 +160,9 @@ import authnContext = require('../saml/authn_context');
 import documentSettings = require('../saml/document_settings');
 import returnAddress = require('../saml/return_address');
 import personAttributes = require('../saml/person_attributes');
+// What the assertion builders throw when the token cannot be signed (#1865).
+// A leaf.
+import SigningFailure = require('../saml/signing_failure');
 // The error codes (common/error_codes.js). A LEAF that requires nothing; a code
 // is marked on the response object and never drawn on the error page.
 import errorCodes = require('../common/error_codes');
@@ -179,6 +186,9 @@ import PageLocale = require('../common/page_locale');
 // `realms`, `helpers` and the page's language, none of which requires this
 // module, so it closes no cycle and moves no route.
 import ErrorPage = require('../common/error_page');
+// A parameter given more than once (#3041): a leaf over `helpers` and
+// `mode`, so it closes no cycle and moves no route.
+import ProtocolRepeats = require('../common/protocol_repeats');
 // THE MODEL (#1579): every namespace, token type, `wa` action, `wauth` value
 // and claim type below, the parameters' uses, and the order the sign-in
 // response and the metadata role are written in are `models/ws/*.tsp`'s —
@@ -209,6 +219,19 @@ const SAML11_TOKEN_TYPE = WsModel.term('wsfed.tokenType', 'saml11');
  * namespace.
  */
 const SAML2_TOKEN_TYPE = WsModel.term('wsfed.tokenType', 'saml2');
+
+// THE TWO ALGORITHMS A TOKEN IS ENCRYPTED WITH (#2981), fixed rather than
+// settings: AES-GCM for the content (XML Encryption 1.1 section 5.2.4), and
+// XML Encryption 1.1's RSA-OAEP with SHA-256 and MGF1-SHA-256 for the key
+// (section 5.5.2) — exactly what a WS-Federation relationship of this
+// service publishes and accepts. An EC certificate is reached by ECDH-ES
+// key agreement and an ML-KEM one by encapsulation whatever the second
+// says: `crypto.encryptElement()` decides by the key. Never AES-CBC, whose
+// padding oracle is why XML Encryption 1.1 added GCM, and never rsa-1_5.
+// `encryptToken()` argues why there is no per-application choice.
+const TOKEN_CIPHER = 'aes256-gcm';
+
+const TOKEN_KEY_TRANSPORT = 'rsa-oaep';
 
 // The claim types a WS-Federation relying party keys off, and the metadata
 // offers (`wsfed.claim`). They are the Microsoft namespaces rather than
@@ -303,11 +326,15 @@ const INITIATE_PATH = '/wsfed/initiate';
 // `MECHANISM_MARKER` is of a mechanism re-prompt and for the same reason:
 // a browser that sets it itself only turns the step-up into the refusal.
 const RISK_MARKER = 'sts_risk_retry';
+// THE ONE-TRIP MARKER OF A CONDITIONAL-ACCESS STEP-UP (#1396), the same
+// shape as the risk marker and for the same reason: a browser that sets
+// it itself only turns the step-up into the refusal.
+const CA_MARKER = 'sts_ca_retry';
 // What the link reads, and nothing else: wctx goes back to the relying party
 // byte for byte, and tokenType / trust are the two non-spec switches
 // `/wsfed` reads too, with the same meaning. The markers are this service's.
 const INITIATE_PARAMETERS = ['wctx', 'tokenType', 'trust', MECHANISM_MARKER,
-                             RISK_MARKER];
+                             RISK_MARKER, CA_MARKER];
 
 // ONE RELYING PARTY'S OWN METADATA (#494), as `/saml2/metadata/{sp}` is one
 // service provider's: `/wsfed/metadata/{rp}`, the segment the application's
@@ -357,6 +384,8 @@ interface WsFederationDeps {
   gate: typeof gate;
   buildSamlAssertion: typeof saml2.buildSamlAssertion;
   buildSaml11Assertion: typeof saml11.buildSaml11Assertion;
+  buildSamlAssertionAsync: typeof saml2.buildSamlAssertionAsync;
+  buildSaml11AssertionAsync: typeof saml11.buildSaml11AssertionAsync;
   sessionOf: typeof authn.sessionOf;
   endSession: typeof authn.endSession;
   beginAuthentication: typeof authn.beginAuthentication;
@@ -420,6 +449,8 @@ class WsFederation {
       gate: gate,
       buildSamlAssertion: saml2.buildSamlAssertion,
       buildSaml11Assertion: saml11.buildSaml11Assertion,
+      buildSamlAssertionAsync: saml2.buildSamlAssertionAsync,
+      buildSaml11AssertionAsync: saml11.buildSaml11AssertionAsync,
       sessionOf: authn.sessionOf,
       endSession: authn.endSession,
       beginAuthentication: authn.beginAuthentication,
@@ -451,17 +482,14 @@ class WsFederation {
   // --- reading the request ---------------------------------------------------
   // 13.2.1 allows the sign-in request as a GET with a query string or as a form
   // POST. Both are read here, with the body winning over the query on a
-  // collision: a POST that also carried query parameters is the caller having
-  // said the same thing twice, and the body is the half they meant.
+  // collision (`common/protocol_repeats.ts`'s merge) — in development. In
+  // product a parameter given twice, in one place or across both, never gets
+  // this far: `refusedRepeat()` answers it first (#3041).
   private paramsOf(req) {
     const { log, parseBody } = this.deps;
     log.debug("Entering WsFederation.paramsOf(). method=" + req.method);
-    const out: Record<string, any> = {};
-    Object.keys(req.query || {}).forEach((k) => { out[k] = req.query[k]; });
-    if (req.method === 'POST') {
-      const body = parseBody(req);
-      Object.keys(body).forEach((k) => { out[k] = body[k]; });
-    }
+    const out: Record<string, any> = ProtocolRepeats.merged(req.query,
+      req.method === 'POST' ? parseBody(req) : null);
     log.debug("Leaving WsFederation.paramsOf(). wa=" + (out.wa || '(none)') +
               ", " +
               Object.keys(out).length + " parameter(s).");
@@ -706,10 +734,9 @@ class WsFederation {
   //   * `wreq`, which carries a whole RST — the spec-blessed way to say
   //     anything WS-Trust can express, and TokenType is what a passive client
   //     puts in it
-  //   * `tokenType`, a NON-SPEC query parameter in the manner of /sts's
-  //     ?encrypt=1, because typing a whole RST into a URL to see the other
-  //     token type is not something anybody should have to do to try this by
-  //     hand
+  //   * `tokenType`, a NON-SPEC query parameter, because typing a whole RST
+  //     into a URL to see the other token type is not something anybody
+  //     should have to do to try this by hand
   //   * the default, SAML 1.1
   //
   // `wreqptr` is refused rather than dereferenced. It names a URL the IdP is
@@ -846,6 +873,210 @@ class WsFederation {
     return wresult;
   }
 
+  // ---------------------------------------------------------------------------
+  // THE TOKEN, ENCRYPTED TO THE RELYING PARTY (#2981; rcbj: "support it where
+  // the spec allows").
+  //
+  // WHAT THE SPECIFICATIONS ALLOW. WS-Federation 1.2 section 13.2.2 puts
+  // whatever token the RSTR carries in `wresult` and says nothing against
+  // sealing it; WS-Trust 1.3 section 4.4 leaves what RequestedSecurityToken
+  // holds to the token, and WSS SOAP Message Security 1.1 section 9 is how
+  // an XML token is sealed — an xenc:EncryptedData in its place. So the
+  // token is encrypted in the form its own specification gives it, and
+  // nothing else in the RSTR is:
+  //
+  //   * a SAML 2.0 assertion becomes `<saml:EncryptedAssertion>` (SAML core
+  //     2.0 section 2.3.4), the element a SAML 2.0 relying party reads;
+  //   * a SAML 1.1 assertion becomes a bare `<xenc:EncryptedData
+  //     Type="...#Element">` (XML Encryption section 3.4), because SAML 1.1
+  //     defines no encrypted assertion of its own, and an EncryptedData in
+  //     place of the token is how WS-Security and WS-Trust seal one.
+  //
+  // SIGNED FIRST, THEN ENCRYPTED, as `saml/CLAUDE.md` argues for SAML 2.0:
+  // the signature is inside the ciphertext, so what the relying party
+  // verifies is what it decrypted.
+  //
+  // WHOSE KEY: `samlEncryptionCertificate` on the wtrealm's application entry
+  // — the certificate the SAML 2.0 identity provider encrypts this
+  // application's assertions to, set on the console or through
+  // `/admin-api`, or written by consuming its SAML metadata. ONE certificate
+  // for one application's assertions, whichever profile carried them, as a
+  // relying-party trust holds one encryption certificate whatever protocol
+  // it speaks. Not a registered or observed SIGNING certificate, which the
+  // SAML 2.0 path falls back to: a WS-Federation relying party signs
+  // nothing in this profile, and a key it never published for encryption is
+  // not one it asked to be encrypted to.
+  //
+  // WHEN: whenever the certificate is there, in both modes. A passive
+  // request carries no recipient certificate and WS-Federation metadata has
+  // no "want encrypted" flag; the registered key is the request, as a
+  // SAML 2.0 service provider's `use="encryption"` KeyDescriptor is.
+  // With none the token goes out in clear, as it always has — that is the
+  // profile, not a downgrade, and the relying party's own policy decides
+  // whether it takes it (this service's relying party refuses plaintext in
+  // product, STS-FED-0140).
+  //
+  // WHAT HAPPENS WHEN THE KEY CANNOT BE USED is the SAML 2.0 identity
+  // provider's rule, `mode.sendsWeakerThanAsked()`:
+  //
+  //   * a certificate the realm's certificate checks refuse as a recipient
+  //     (paranoid PKI mode: expired, may not encipher, revoked) is REFUSED in
+  //     both modes (STS-WSFED-0033) — what SAML 2.0 does with one;
+  //   * a certificate that cannot be read or encrypted to (a key XML
+  //     Encryption has no transport for, a curve it does not know) is
+  //     REFUSED in product (STS-WSFED-0034): the relying party registered a
+  //     key and plaintext would be a downgrade it never agreed to. In
+  //     development the signed assertion goes out IN CLEAR, logged under the
+  //     same code every time, because a mock that stopped issuing when a key
+  //     was wrong would hide the defect from the person setting it up.
+  //
+  // THE ALGORITHMS ARE FIXED (`TOKEN_CIPHER`, `TOKEN_KEY_TRANSPORT`) and
+  // that is deliberate. The SAML 2.0 settings and their per-application
+  // overrides still offer AES-CBC and rsa-1_5 for old service providers;
+  // this profile has no such past, so it starts where XML Encryption 1.1
+  // ends up, and what it sends is what this service's own WS-Federation
+  // relationships accept by default.
+  // ---------------------------------------------------------------------------
+  /**
+   * Finds the certificate a relying party's token is encrypted to.
+   *
+   * @param realm - the wtrealm
+   * @returns `{ pem, source }`, `{ pem: '' }` when none is registered,
+   *   `{ refused, code }` when the certificate checks refuse it, or
+   *   `{ unusable }` when it cannot be encrypted to
+   */
+  private tokenRecipientFor(realm: string): any {
+    const { applications, errorCodes, log, stsCrypto } = this.deps;
+    log.debug("Entering WsFederation.tokenRecipientFor(). realm=" + realm);
+    const record = realm ? applications.get(realm) : null;
+    const value = ((record && record.fields) || {}).samlEncryptionCertificate;
+    const text = String((Array.isArray(value) ? value[0] : value) ||
+                        '').trim();
+    if (!text) {
+      log.debug("Leaving WsFederation.tokenRecipientFor(). None registered.");
+      return { pem: '' };
+    }
+    const pem = text.indexOf('-----BEGIN') === 0 ? text
+      : '-----BEGIN CERTIFICATE-----\n' +
+        (text.replace(/\s+/g, '').match(/.{1,64}/g) || []).join('\n') +
+        '\n-----END CERTIFICATE-----\n';
+    // THE KEY, read before anything is issued: RSA is wrapped to, EC agreed
+    // with and ML-KEM encapsulated to (`crypto.encryptElement()`); anything
+    // else has no XML Encryption key transport here.
+    let type = '';
+    try {
+      const key: any = stsCrypto.recipientPublicKey(pem);
+      type = String((key && key.asymmetricKeyType) || '');
+    } catch (e) {
+      log.debug("Caught in WsFederation.tokenRecipientFor(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving WsFederation.tokenRecipientFor(). Unreadable.");
+      return { pem: '', unusable: 'samlEncryptionCertificate is not a ' +
+               'certificate this service can read (' +
+               ((e && e.message) || e) + ')' };
+    }
+    if (type !== 'rsa' && type !== 'ec' && !/^ml-kem/.test(type)) {
+      log.debug("Leaving WsFederation.tokenRecipientFor(). A " +
+                (type || 'unknown') + " key.");
+      return { pem: '', unusable: 'samlEncryptionCertificate holds a ' +
+               (type || 'unknown') + ' key, and XML Encryption here wraps ' +
+               'to RSA, agrees with EC or encapsulates to ML-KEM' };
+    }
+    // Held to its use case under paranoid PKI mode (#1360): in date, may
+    // encipher, not revoked. Registered on the application that named it,
+    // so it needs no chain — the SAML 2.0 identity provider's reading.
+    // Lazily, as `saml2_sso.ts` reaches it: the door reaches the authority.
+    const held = require('../common/certificate_trust')
+      .pinnedSync('encryption-recipient', pem, { named: true });
+    if (!held.ok) {
+      log.warn(errorCodes.tag(held.code) + 'wsfed: the encryption ' +
+               'certificate of "' + realm + '" is not encrypted to: ' +
+               held.why);
+      log.debug("Leaving WsFederation.tokenRecipientFor(). Refused.");
+      return { pem: '', refused: 'samlEncryptionCertificate is refused as ' +
+               'an encryption recipient: ' + held.why, code: held.code };
+    }
+    log.debug("Leaving WsFederation.tokenRecipientFor(). A " + type +
+              " certificate.");
+    return { pem: pem, source: 'samlEncryptionCertificate' };
+  }
+
+  /**
+   * Encrypts a signed assertion to its relying party, or hands it back.
+   *
+   * @param realm - the wtrealm
+   * @param tokenType - the token type URI
+   * @param assertionXml - the signed assertion
+   * @param recipient - what `tokenRecipientFor()` answered
+   * @returns `{ xml, encrypted }`, with `failed` set when it was to be
+   *   encrypted and could not be (`xml` is then the plaintext)
+   */
+  private encryptToken(realm: string, tokenType: string, assertionXml: string,
+                       recipient: any): any {
+    const { errorCodes, log, logArtifact, stsCrypto } = this.deps;
+    log.debug("Entering WsFederation.encryptToken(). realm=" + realm);
+    if (recipient && recipient.unusable) {
+      // Development only: product refused before the assertion was built.
+      log.error(errorCodes.tag('STS-WSFED-0034') + 'wsfed: the token for "' +
+                realm + '" is going out IN CLEAR because ' +
+                recipient.unusable + '. Product mode refuses the sign-in.');
+      log.debug("Leaving WsFederation.encryptToken(). Unusable; plaintext.");
+      return { xml: assertionXml, encrypted: false,
+               failed: recipient.unusable };
+    }
+    if (!recipient || !recipient.pem) {
+      log.debug("Leaving WsFederation.encryptToken(). No certificate; the " +
+                "token goes as it is.");
+      return { xml: assertionXml, encrypted: false };
+    }
+    const saml2Token = tokenType === SAML2_TOKEN_TYPE;
+    try {
+      const xml = stsCrypto.encryptElement(assertionXml, recipient.pem,
+        Object.assign({ algorithm: TOKEN_CIPHER,
+                        keyTransport: TOKEN_KEY_TRANSPORT,
+                        logArtifact: logArtifact },
+                      saml2Token ? { wrapper: 'saml:EncryptedAssertion' }
+                                 : { bare: true }));
+      log.info('wsfed: the ' + (saml2Token ? 'SAML 2.0' : 'SAML 1.1') +
+               ' token for "' + realm + '" is encrypted (' + TOKEN_CIPHER +
+               ', to the certificate on ' + recipient.source + ').');
+      log.debug("Leaving WsFederation.encryptToken(). Encrypted.");
+      return { xml: xml, encrypted: true };
+    } catch (e) {
+      log.debug("Caught in WsFederation.encryptToken(): " +
+                ((e && e.message) || e));
+      const why = 'the token could not be encrypted to ' + recipient.source +
+        ' (' + ((e && e.message) || e) + ')';
+      log.error(errorCodes.tag('STS-WSFED-0034') + 'wsfed: ' + why + ' for "' +
+                realm + '"' + (this.deps.mode.sendsWeakerThanAsked()
+                  ? ', so it is going out IN CLEAR (development mode).'
+                  : '; the sign-in is refused.'));
+      log.debug("Leaving WsFederation.encryptToken(). Failed.");
+      return { xml: assertionXml, encrypted: false, failed: why };
+    }
+  }
+
+  // The refusal when a registered certificate cannot be used. A page, for
+  // this profile's reason (section 13 has no error response); 500, because
+  // nothing about the request or the person is wrong — the relying party's
+  // registration is, and an operator fixes it. The CALLER marks the code, on
+  // the line before. The reason is logged under that code and not drawn: it
+  // can carry a library's message about the key, which is the operator's to
+  // read in the log, and the page's sentence already says what happened.
+  private refuseUnencrypted(res, realm: string) {
+    const { log } = this.deps;
+    log.debug("Entering WsFederation.refuseUnencrypted().");
+    log.debug("Leaving WsFederation.refuseUnencrypted().");
+    // error-code: none — both callers mark STS-WSFED-0033 or 0034 first
+    return this.wsfedError(res, HttpStatus.INTERNAL_SERVER_ERROR,
+                           'The token cannot be encrypted',
+                           'Relying party "' + realm + '" registered an ' +
+                           'encryption certificate, and the token cannot be ' +
+                           'encrypted to it. Correct ' +
+                           'samlEncryptionCertificate on its application ' +
+                           'entry.');
+  }
+
   // The auto-submitting form of 13.2.2, and the two policy notes that go with
   // it.
   //
@@ -869,9 +1100,12 @@ class WsFederation {
   // translator. No language chooser: the page is drawn mid-flow, and no GET
   // redraws it without issuing a token again — it is on screen for an
   // instant.
-  private signInResponsePage(wreply, wresult, wctx, realm, tokenType, t) {
+  private signInResponsePage(wreply, wresult, wctx, realm, tokenType, t,
+                             hold?, req?) {
     const { log, xmlEscape } = this.deps;
     log.debug("Entering WsFederation.signInResponsePage(). wreply=" + wreply);
+    // Cancel sits outside the form so it does not post the response
+    // (ASVS 5.0.0 3.7.3, #2518). Absent unless the notice holds.
     const inner = '<h1>' + t.html('handoff.wsfed.signingIn.heading') +
       '</h1><p class="sub">' + t.html('handoff.wsfed.signingIn.sub') +
       '</p><form method="post" ' +
@@ -885,7 +1119,11 @@ class WsFederation {
          '') +
         '<div class="row"><button type="submit">' +
       t.html('handoff.common.continueToRp') +
-      '</button></div></form><div class="meta"><div>wa: ' +
+      '</button></div></form>' +
+      (hold ? RedirectNotice.rememberControl(req, t, String(wreply || ''),
+                                             'wsfed-form') +
+              RedirectNotice.cancelMarkup(t) : '') +
+      '<div class="meta"><div>wa: ' +
       '<code>' + WA_SIGN_IN + '</code></div><div>' +
       t.html('handoff.wsfed.postingTo', { destination: wreply }) +
       '</div><div>' + t.html('handoff.wsfed.realm', { realm: realm }) +
@@ -894,22 +1132,41 @@ class WsFederation {
       '<div>' + (wctx ? t.html('handoff.wsfed.wctxEchoed', { wctx: wctx })
                       : t.html('handoff.wsfed.wctxNone')) +
       '</div><div>' +
-      t.html('handoff.common.autopost', { script: '/wsfed/autopost.js' }) +
-      '</div></div><script ' +
-      'src="/wsfed/autopost.js"></script>';
+      (hold
+        ? t.html('handoff.common.leaving.held')
+        : t.html('handoff.common.autopost',
+                 { script: '/wsfed/autopost.js' })) +
+      '</div></div>';
     log.debug("Leaving WsFederation.signInResponsePage().");
     return inner;
   }
 
-  private sendSignInResponse(res, inner, t) {
+  private sendSignInResponse(res, inner, t, hold?) {
     const { app, log } = this.deps;
     log.debug("Entering WsFederation.sendSignInResponse().");
     // The same shape of exception the WebAuthn page takes, and no wider: a
     // named resource, not 'unsafe-inline'.
-    res.set('Content-Security-Policy',
-            app.contentSecurityPolicy({ 'script-src': "'self'" }));
-    res.status(200).type('text/html').set('Cache-Control', 'no-store')
-       .send(this.page(t.text('handoff.wsfed.signingIn.title'), inner, t));
+    // ITS ONE SCRIPT BY ITS HASH AND THIS RESPONSE'S NONCE (ASVS 5.0.0
+    // 3.4.3, #2402), drawn here after the page's body and the policy built
+    // from what was drawn, never from the page, which carries `wctx`.
+    // Not drawn while the notice holds (ASVS 5.0.0 3.7.3, #2518), so no
+    // unused nonce is issued. Off, or not a browser, the form still
+    // submits itself.
+    const scripts = hold ? null : ScriptIntegrity.scripts();
+    const tag = scripts
+      ? scripts.tag('/wsfed/autopost.js',
+                    ScriptIntegrity.of(AUTOPOST_SCRIPT))
+      : '';
+    if (hold) {
+      res.set('Content-Security-Policy', app.contentSecurityPolicy({}));
+    } else if (scripts) {
+      res.set('Content-Security-Policy',
+              app.contentSecurityPolicy({
+                'script-src': scripts.sources() }));
+    }
+    res.status(HttpStatus.OK).type('text/html').set('Cache-Control', 'no-store')
+       .send(this.page(t.text('handoff.wsfed.signingIn.title'), inner + tag,
+                       t));
     log.debug("Leaving WsFederation.sendSignInResponse().");
   }
 
@@ -995,18 +1252,18 @@ class WsFederation {
 
   // --- sign-in (13.2.1 -> 13.2.2) -------------------------------------------
   private signIn(req, res, params) {
-    const { applications, baseUrlOf, beginAuthentication, errorCodes, log, mode,
+    const { applications, beginAuthentication, errorCodes, log, mode,
             notePresented, returnAddress, sessionOf, xmlEscape,
             stepUpMarker } = this.deps;
     log.debug("Entering WsFederation.signIn(). wtrealm=" +
               (params.wtrealm || '(none)'));
-    const base = baseUrlOf(req);
 
     if (params.wreqptr) {
       log.debug("Leaving WsFederation.signIn(). wreqptr was used.");
       errorCodes.mark(res, 'STS-WSFED-0001');
       log.debug("Leaving WsFederation.signIn().");
-      return this.wsfedError(res, 400, 'wreqptr is not dereferenced',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                             'wreqptr is not dereferenced',
         'This request carries wreqptr, which names a URL the identity ' +
         'provider is meant to fetch the request from. This service will not ' +
         'fetch an arbitrary URL handed to it in a query parameter — that is ' +
@@ -1019,7 +1276,7 @@ class WsFederation {
       log.debug("Leaving WsFederation.signIn(). No wtrealm.");
       errorCodes.mark(res, 'STS-WSFED-0002');
       log.debug("Leaving WsFederation.signIn().");
-      return this.wsfedError(res, 400, 'wtrealm is required',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST, 'wtrealm is required',
         'A wsignin1.0 request must name the relying party it is for (section ' +
         '13.2.1). The realm becomes the assertion\'s audience restriction, ' +
         'and an assertion with no audience is one any relying party would be ' +
@@ -1043,7 +1300,8 @@ class WsFederation {
       errorCodes.mark(res, 'STS-WSFED-0021');
       log.debug("Leaving WsFederation.signIn(). The wtrealm is not " +
                 "registered.");
-      return this.wsfedError(res, 404, 'That relying party is not registered',
+      return this.wsfedError(res, HttpStatus.NOT_FOUND,
+                             'That relying party is not registered',
         'wtrealm is "' + realm + '", and no relying party is registered ' +
         'under that name in this realm. In product mode this identity ' +
         'provider issues a token only to a relying party registered ahead ' +
@@ -1064,7 +1322,8 @@ class WsFederation {
                'this relying party starts is turned off for it.');
       errorCodes.mark(res, 'STS-WSFED-0028');
       log.debug("Leaving WsFederation.signIn(). wsfed.spInitiatedSso is off.");
-      return this.wsfedError(res, 403, 'This relying party may not start a ' +
+      return this.wsfedError(res, HttpStatus.FORBIDDEN,
+                             'This relying party may not start a ' +
                                        'sign-in',
         'wtrealm is "' + realm + '". A sign-in this relying party starts ' +
         '(wa=wsignin1.0) is turned off for it — wsfed.spInitiatedSso, or ' +
@@ -1116,7 +1375,8 @@ class WsFederation {
       log.debug("Leaving WsFederation.signIn(). The wreply is not registered.");
       errorCodes.mark(res, errorCodes.codeOf(replyTo) || 'STS-WSFED-0003');
       log.debug("Leaving WsFederation.signIn().");
-      return this.wsfedError(res, 400, 'That wreply is not registered',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                             'That wreply is not registered',
                              replyTo.why);
     }
     const wreply = String(replyTo.url);
@@ -1125,7 +1385,8 @@ class WsFederation {
                 "http(s) URL.");
       errorCodes.mark(res, 'STS-WSFED-0004');
       log.debug("Leaving WsFederation.signIn().");
-      return this.wsfedError(res, 400, 'wreply must be an absolute URL',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                             'wreply must be an absolute URL',
         'wreply is "' + wreply + '". The sign-in response is a form POST to ' +
         'that address, and a relative or non-http(s) value posts back to ' +
         'this service instead — which looks exactly like a relying party ' +
@@ -1138,7 +1399,8 @@ class WsFederation {
                 "was asked for.");
       errorCodes.mark(res, 'STS-WSFED-0005');
       log.debug("Leaving WsFederation.signIn().");
-      return this.wsfedError(res, 400, 'That token type is not offered',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                             'That token type is not offered',
         'This request asked for "' + asked.error + '" (from ' + asked.from +
         '). ' +
         'This identity provider issues SAML 1.1 ' +
@@ -1161,7 +1423,8 @@ class WsFederation {
                 "service cannot perform.");
       errorCodes.mark(res, 'STS-WSFED-0006');
       log.debug("Leaving WsFederation.signIn().");
-      return this.wsfedError(res, 400, 'That authentication method is not ' +
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                             'That authentication method is not ' +
                                        'available',
         'wauth asked for "' + wauth + '". This identity provider can ' +
         'perform a password sign-in, a sign-in with a security key, a ' +
@@ -1198,7 +1461,7 @@ class WsFederation {
                 params.authn_error);
       errorCodes.mark(res, 'STS-WSFED-0007');
       log.debug("Leaving WsFederation.signIn().");
-      return this.wsfedError(res, 200, 'Sign-in cancelled',
+      return this.wsfedError(res, HttpStatus.OK, 'Sign-in cancelled',
         // Text, escaped once where it is drawn (as diagnostics, #1327).
         'The sign-in did not complete — the authentication service reported "' +
         String(params.authn_error_description || params.authn_error) +
@@ -1219,7 +1482,8 @@ class WsFederation {
       log.debug("Leaving WsFederation.signIn(). wfresh was not a number.");
       errorCodes.mark(res, 'STS-WSFED-0008');
       log.debug("Leaving WsFederation.signIn().");
-      return this.wsfedError(res, 400, 'wfresh must be a number of minutes',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                             'wfresh must be a number of minutes',
         'wfresh is "' + params.wfresh + '". Section 13.2.1 makes it the ' +
         'maximum age of the authentication in MINUTES, with 0 meaning ' +
         '"authenticate now" — it is not a number of seconds and it is not a ' +
@@ -1288,7 +1552,8 @@ class WsFederation {
                   "step-up.");
         errorCodes.mark(res, 'STS-WSFED-0030');
         log.debug("Leaving WsFederation.signIn().");
-        return this.wsfedError(res, 400, 'The class was not earned',
+        return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                               'The class was not earned',
           'wauth asked for "' + wauth + '". You were asked to sign in ' +
           'again with ' + which + ', and the session that came back ' +
           'still had not earned that class. This service will not claim ' +
@@ -1302,7 +1567,8 @@ class WsFederation {
                   "token and the session still has none after the step-up.");
         errorCodes.mark(res, 'STS-WSFED-0009');
         log.debug("Leaving WsFederation.signIn().");
-        return this.wsfedError(res, 400, 'No security key was used',
+        return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                               'No security key was used',
           'wauth asked for "' + wauth + '". You were asked to sign in again ' +
           'with a security key, and the session that came back still used ' +
           'none. This service will not claim a key that was never ' +
@@ -1316,7 +1582,7 @@ class WsFederation {
                 "the step-up.");
       errorCodes.mark(res, 'STS-WSFED-0010');
       log.debug("Leaving WsFederation.signIn().");
-      return this.wsfedError(res, 400, 'Still one factor',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST, 'Still one factor',
         'wauth asked for "' + wauth + '". You were asked to sign in again ' +
         'with a second factor, and the session that came back still has ONE ' +
         'factor. This service will not claim a second factor that did not ' +
@@ -1326,7 +1592,13 @@ class WsFederation {
           { multi: AM_MULTIFACTOR }), params));
     }
     const stepUpNow = session && fresh.ok && unmet;
-    if (session && fresh.ok && !stepUpNow) {
+    // A REQUIRED DYNAMIC ROLE THE SESSION CHOSE NOTHING FOR (#1072): single
+    // sign-on carries no new choice, so the person signs in again below,
+    // where the role step is drawn; the session that comes back holds it.
+    const roleOwed = !!session && fresh.ok && !stepUpNow &&
+      typeof authn.roleChoiceOwed === 'function' &&
+      authn.roleChoiceOwed(session, realm);
+    if (session && fresh.ok && !stepUpNow && !roleOwed) {
       // SINGLE SIGN-ON JUST HAPPENED, IF THE SESSION WAS NOT MADE FOR THIS
       // REQUEST. CAEP is a vocabulary about SESSIONS and not about the protocol
       // that minted one, so a `session-presented` is as due here as it is at
@@ -1371,12 +1643,14 @@ class WsFederation {
         });
         authn.holdPresentation(session);
         log.debug("Leaving WsFederation.signIn(). To the consent screen.");
-        return res.set('Cache-Control', 'no-store').redirect(303, toScreen);
+        return res.set('Cache-Control', 'no-store')
+          .redirect(HttpStatus.SEE_OTHER, toScreen);
       }
       if (consentStep.action === 'refuse') {
         errorCodes.mark(res, 'STS-WSFED-0031');
         log.debug("Leaving WsFederation.signIn(). No consent.");
-        return this.wsfedError(res, 403, 'Not signed in', consentStep.why);
+        return this.wsfedError(res, HttpStatus.FORBIDDEN, 'Not signed in',
+                               consentStep.why);
       }
       log.debug("The session stands, so the sign-in response goes out now.");
       notePresented(session, 'WS-Federation', req, realm);
@@ -1503,7 +1777,7 @@ class WsFederation {
         : [{ label: 'wfresh', value: String(params.wfresh),
              note: fresh.why }])
     });
-    res.set('Cache-Control', 'no-store').redirect(303, where);
+    res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER, where);
     log.debug("Leaving WsFederation.signIn(). To the authentication service, " +
               "returning to " +
               returnTo + ".");
@@ -1586,6 +1860,10 @@ class WsFederation {
     const { beginAuthentication, errorCodes, log, notePresented,
             sessionOf } = this.deps;
     log.debug("Entering WsFederation.initiate().");
+    if (this.refusedRepeat(req, res)) {
+      log.debug("Leaving WsFederation.initiate(). A repeated parameter.");
+      return undefined;
+    }
     const query = req.query || {};
     const segment = req.params && req.params.rp !== undefined
       ? String(req.params.rp) : '';
@@ -1593,7 +1871,7 @@ class WsFederation {
     if (!named) {
       errorCodes.mark(res, 'STS-WSFED-0002');
       log.debug("Leaving WsFederation.initiate(). No relying party named.");
-      return this.wsfedError(res, 400, 'wtrealm is required',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST, 'wtrealm is required',
         'An identity-provider-initiated sign-in names the relying party it ' +
         'is for: ' + INITIATE_PATH + '/{rp}, or ' + INITIATE_PATH +
         '?wtrealm=…, with the relying party\'s identifier or slug.');
@@ -1604,7 +1882,8 @@ class WsFederation {
                named + '" is not a registered relying party.');
       errorCodes.mark(res, 'STS-WSFED-0024');
       log.debug("Leaving WsFederation.initiate(). Not registered.");
-      return this.wsfedError(res, 404, 'That relying party is not registered',
+      return this.wsfedError(res, HttpStatus.NOT_FOUND,
+                             'That relying party is not registered',
         '"' + named + '" names no relying party registered in this realm. ' +
         'This identity provider starts a sign-in only to a registered ' +
         'relying party, in every mode, because the response goes only to ' +
@@ -1616,7 +1895,8 @@ class WsFederation {
       errorCodes.mark(res, 'STS-WSFED-0025');
       log.debug("Leaving WsFederation.initiate(). wsfed.idpInitiatedSso is " +
                 "off.");
-      return this.wsfedError(res, 403, 'This identity provider may not start ' +
+      return this.wsfedError(res, HttpStatus.FORBIDDEN,
+                             'This identity provider may not start ' +
                                        'a sign-in here',
         'A sign-in to "' + realm + '" that starts at this identity provider ' +
         'is turned off — wsfed.idpInitiatedSso, or wsfedIdpInitiatedSso on ' +
@@ -1628,7 +1908,8 @@ class WsFederation {
                realm + '" that named a wreply.');
       errorCodes.mark(res, 'STS-WSFED-0026');
       log.debug("Leaving WsFederation.initiate(). A wreply was sent.");
-      return this.wsfedError(res, 400, 'wreply is not accepted here',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                             'wreply is not accepted here',
         'An identity-provider-initiated sign-in posts only to the reply ' +
         'address registered for "' + realm + '" (wsfedReplyUrl). It is ' +
         'refused rather than ignored, so that whoever built this link learns ' +
@@ -1641,7 +1922,8 @@ class WsFederation {
       errorCodes.mark(res, 'STS-WSFED-0027');
       log.debug("Leaving WsFederation.initiate(). No registered reply " +
                 "address.");
-      return this.wsfedError(res, 400, 'No reply address is registered',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                             'No reply address is registered',
         (wreply ? 'The first wsfedReplyUrl registered for "' + realm +
                   '" is "' + wreply + '", which is not an absolute http(s) ' +
                   'URL.'
@@ -1671,7 +1953,8 @@ class WsFederation {
       errorCodes.mark(res, 'STS-WSFED-0005');
       log.debug("Leaving WsFederation.initiate(). An unsupported token " +
                 "type was asked for.");
-      return this.wsfedError(res, 400, 'That token type is not offered',
+      return this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                             'That token type is not offered',
         'This link asked for "' + asked.error + '" (from ' + asked.from +
         '). This identity provider issues SAML 1.1 (' + SAML11_TOKEN_TYPE +
         ') and SAML 2.0 (' + SAML2_TOKEN_TYPE + ') assertions.');
@@ -1685,7 +1968,7 @@ class WsFederation {
       errorCodes.mark(res, 'STS-WSFED-0007');
       log.debug("Leaving WsFederation.initiate(). The sign-in did not " +
                 "complete: " + query.authn_error);
-      return this.wsfedError(res, 200, 'Sign-in cancelled',
+      return this.wsfedError(res, HttpStatus.OK, 'Sign-in cancelled',
         'The sign-in did not complete — the authentication service ' +
         'reported "' + String(query.authn_error_description ||
                               query.authn_error) +
@@ -1693,7 +1976,17 @@ class WsFederation {
     }
 
     const session = sessionOf(req);
-    if (!session) {
+    // A LINK THAT ASKS FOR A FRESH SIGN-IN (#1072): `wfresh=0`, WS-Federation
+    // 1.2 section 13.2.1's "authenticate now", which the portal's "Sign in
+    // again" adds so a person may choose dynamic roles for this relying
+    // party. Not carried back (it is not in INITIATE_PARAMETERS), so the
+    // return lands here with the new sign-in and goes on.
+    const fresh = String(query.wfresh || '') === '0';
+    // And a required dynamic role the session chose nothing for (#1072).
+    const roleOwed = !!session && !fresh &&
+      typeof authn.roleChoiceOwed === 'function' &&
+      authn.roleChoiceOwed(session, realm);
+    if (!session || fresh || roleOwed) {
       // TO THE SIGN-IN SCREEN AND BACK TO THIS LINK, which runs again from
       // the top with a session — the switch and the reply address are asked
       // again on the way back, so turning either off in between is honoured.
@@ -1703,6 +1996,8 @@ class WsFederation {
       const where = beginAuthentication({
         returnTo: returnTo,
         protocol: 'WS-Federation',
+        // A fresh sign-in asks for one account, not the browser's.
+        accountChoice: fresh ? 'never' : '',
         // The relying party, so an entry naming a federation relationship
         // sends the person to that partner, as at `/wsfed`.
         application: realm,
@@ -1717,7 +2012,8 @@ class WsFederation {
             note: 'echoed back byte for byte and never interpreted.' }
         ]
       });
-      res.set('Cache-Control', 'no-store').redirect(303, where);
+      res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                    where);
       log.debug("Leaving WsFederation.initiate(). To the authentication " +
                 "service, returning to " + returnTo + ".");
       return;
@@ -1744,12 +2040,14 @@ class WsFederation {
       });
       authn.holdPresentation(session);
       log.debug("Leaving WsFederation.initiate(). To the consent screen.");
-      return res.set('Cache-Control', 'no-store').redirect(303, toScreen);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           toScreen);
     }
     if (consentStep.action === 'refuse') {
       errorCodes.mark(res, 'STS-WSFED-0031');
       log.debug("Leaving WsFederation.initiate(). No consent.");
-      return this.wsfedError(res, 403, 'Not signed in', consentStep.why);
+      return this.wsfedError(res, HttpStatus.FORBIDDEN, 'Not signed in',
+                             consentStep.why);
     }
     // SINGLE SIGN-ON, for `signIn()`'s reason: CAEP's `session-presented`
     // is about the session, whichever door presented it.
@@ -1772,8 +2070,8 @@ class WsFederation {
   private issueSignInResponse(req, res, params, session, realm, wreply,
                              tokenType,
                              entry?: { path: string; riskStepUp: boolean }) {
-    const { applications, buildSaml11Assertion, buildSamlAssertion, config,
-            errorCodes, gate, log, noteSessionChanged } = this.deps;
+    const { applications, buildSaml11AssertionAsync, buildSamlAssertionAsync,
+            config, errorCodes, gate, log, mode } = this.deps;
     log.debug("Entering WsFederation.issueSignInResponse(). tokenType=" +
               tokenType);
     const returnPath = (entry && entry.path) || PASSIVE_PATH;
@@ -1810,7 +2108,15 @@ class WsFederation {
       claims: null,
       // The session the assertion rests on, whose risk the issuance policy
       // reads (#62 P3).
-      session: session
+      session: session,
+      // THIS DOOR CAN ANSWER A CONDITIONAL ACCESS STEP-UP (#1396): one trip
+      // to re-authenticate, below, where the relying party allows a step-up
+      // at its link and the trip has not been taken. After it — or with no
+      // person behind the session — a step-up policy is answered
+      // `unsupported-step-up` (STS-CA-0005).
+      caStepUp: !!(entry && entry.riskStepUp) &&
+        session.authenticated !== false &&
+        String(params[CA_MARKER] || '') !== '1'
     });
     // A SESSION ON A SIGN-IN MECHANISM THE RELYING PARTY DOES NOT ALLOW
     // (#457) is sent to sign in again, ONCE — the screen offers only the
@@ -1849,7 +2155,8 @@ class WsFederation {
       });
       log.debug("Leaving WsFederation.issueSignInResponse(). A re-prompt " +
                 "for an allowed sign-in mechanism.");
-      return res.set('Cache-Control', 'no-store').redirect(303, where);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           where);
     }
     // A STEP-UP ON RISK IS A SIGN-IN, NOT AN ERROR (#62 P3), at the
     // identity-provider-initiated link (#712) — the authorization endpoint's
@@ -1895,7 +2202,46 @@ class WsFederation {
       });
       log.debug("Leaving WsFederation.issueSignInResponse(). A step-up on " +
                 "risk.");
-      return res.set('Cache-Control', 'no-store').redirect(303, where);
+      return res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                           where);
+    }
+    // A STEP-UP CONDITIONAL ACCESS ASKED FOR (#1396), the same one trip at
+    // the same identity-provider-initiated link. A factor of `mfa` is a
+    // second factor; `phr` and `acr` are a key. After the trip the refusal
+    // below carries the conditional-access code, not a WS-Federation one.
+    // Absent when the feature is off, so a role denial stays STS-WSFED-0011.
+    const ca = roleAnswer.conditionalAccess || null;
+    const caStepUp = !!(entry && entry.riskStepUp) && !roleAnswer.allowed &&
+      !!ca && ca.enforced && ca.action === 'step-up' &&
+      session.authenticated !== false;
+    const caRetried = String(params[CA_MARKER] || '') === '1';
+    if (caStepUp && !caRetried) {
+      const back = this.requeryString(params, ['wfresh', CA_MARKER]);
+      errorCodes.mark(res, 'STS-CA-0004');
+      log.info('wsfed: conditional access asks for a ' +
+               (ca.factor || 'mfa') + ' for "' +
+               String((session.user || {}).username || '') + '" to "' +
+               realm + '"; sent to re-authenticate.');
+      const caWhere = this.deps.beginAuthentication({
+        returnTo: returnPath + '?' + back + (back ? '&' : '') +
+                  encodeURIComponent(CA_MARKER) + '=1',
+        hint: String((session.user || {}).username || ''),
+        forceMfa: ca.factor === 'mfa' || !ca.factor,
+        forceKey: ca.factor === 'phr' || ca.factor === 'acr' ||
+                  eapSignIn.forceKey,
+        phishingClass: eapSignIn.phishingClass,
+        protocol: 'WS-Federation',
+        application: realm,
+        details: [
+          { label: 'wtrealm', value: realm,
+            note: 'signing in to it asks for a ' + (ca.factor || 'mfa') +
+                  ' this time.' }
+        ]
+      });
+      log.debug("Leaving WsFederation.issueSignInResponse(). A step-up on " +
+                "conditional access.");
+      return res.set('Cache-Control', 'no-store').redirect(
+        HttpStatus.SEE_OTHER, caWhere);
     }
     if (!roleAnswer.allowed) {
       log.info('wsfed: the issuance policy refused a token for "' +
@@ -1908,14 +2254,42 @@ class WsFederation {
       // A sign-in mechanism still not allowed after the one trip (#457) is
       // its own.
       // A step-up on risk still denied after its one trip (#712) is its own.
+      // Conditional access (#1396) names its own code. A step-up that
+      // came back still unmet is 0004, or 0005 when the factor cannot be
+      // asked. A hard denial is the code on the answer. The feature off
+      // leaves `conditionalAccess` absent, and the mark stays 0011.
+      const caCode = ca && ca.enforced && ca.code &&
+        String(ca.code).indexOf('STS-CA-') === 0 ? String(ca.code) : '';
+      const caRetryCode = caStepUp
+        ? (caCode === 'STS-CA-0005' ? 'STS-CA-0005' : 'STS-CA-0004') : '';
       errorCodes.mark(res, roleAnswer.retiring ? 'STS-CORE-0121'
         : (roleAnswer.mechanism
           ? (roleAnswer.mechanism.secondFactor ? 'STS-WSFED-0023'
                                                : 'STS-WSFED-0018')
-          : (riskStepUp ? 'STS-WSFED-0029' : 'STS-WSFED-0011')));
+          : (caRetryCode || (riskStepUp ? 'STS-WSFED-0029'
+            : (caCode || 'STS-WSFED-0011')))));
       log.debug("Leaving WsFederation.issueSignInResponse().");
-      return this.wsfedError(res, 403, 'Refused by policy', roleAnswer.why,
+      return this.wsfedError(res, HttpStatus.FORBIDDEN, 'Refused by policy',
+                             roleAnswer.why,
         (t) => '<p>' + t.html('wsfedErrors.policy.note') + '</p>');
+    }
+
+    // WHO THE TOKEN IS ENCRYPTED TO (#2981), decided BEFORE the sighting
+    // below records a token as issued: a registered certificate this realm
+    // will not use is a refusal, and a refusal issues nothing. The sealing
+    // itself waits for the signature (`sendSignInResponseFor()`), because
+    // the assertion is signed first and encrypted second.
+    const recipient = this.tokenRecipientFor(realm);
+    if (recipient.refused || (recipient.unusable &&
+                              !mode.sendsWeakerThanAsked())) {
+      log.debug("Leaving WsFederation.issueSignInResponse(). The " +
+                "relying party's encryption certificate cannot be used.");
+      if (recipient.refused) {
+        errorCodes.mark(res, 'STS-WSFED-0033');
+      } else {
+        errorCodes.mark(res, 'STS-WSFED-0034');
+      }
+      return this.refuseUnencrypted(res, realm);
     }
 
     // THE APPLICATION. wtrealm is WS-Federation's name for the relying party,
@@ -1985,9 +2359,14 @@ class WsFederation {
     const lifetimeMin =
       Number(applications.settingFor(realm || '', 'wsfed.assertionLifetimeMin',
                                      config)) || 60;
-    let assertion;
+    // SIGNED OFF THE EVENT LOOP where the realm's XML key is in the HSM
+    // (#1955 P8 follow-up): the builders' async twins, which sign a software
+    // key in place exactly as the synchronous ones do. Everything from here
+    // on waits for the assertion, so the rest of the response is its
+    // continuation, returned for the express guard.
+    let built;
     if (tokenType === SAML2_TOKEN_TYPE) {
-      assertion = buildSamlAssertion(user.username, realm, lifetimeMin, {
+      built = buildSamlAssertionAsync(user.username, realm, lifetimeMin, {
         // The asked EAP class when the session earned it (#737). '' keeps
         // methods.saml2, so a request that did not name the class is the
         // assertion this profile has always issued, byte for byte.
@@ -2032,7 +2411,7 @@ class WsFederation {
         })
       });
     } else {
-      assertion = buildSaml11Assertion({
+      built = buildSaml11AssertionAsync({
         subject: user.username,
         audience: realm,
         lifetimeMin: lifetimeMin,
@@ -2048,9 +2427,65 @@ class WsFederation {
         issuer: issuer
       });
     }
+    log.debug("Leaving WsFederation.issueSignInResponse(). The assertion " +
+              "is being signed.");
+    return built.then((assertion) => {
+      this.sendSignInResponseFor(res, params, session, realm, wreply,
+                                 tokenType, lifetimeMin, user, assertion,
+                                 recipient);
+    }, (e) => {
+      return this.tokenNotSigned(res, realm, e);
+    });
+  }
+
+  // A TOKEN THAT COULD NOT BE SIGNED (#1865). The SAML builders sent it
+  // unsigned until #1865, and this profile posted it to the wreply inside a
+  // wresult; they throw now, in every mode. WS-Federation's passive profile
+  // has no error message to post (section 13), so the answer is this
+  // profile's page and nothing goes to the relying party — the same answer
+  // as a token that cannot be encrypted (`refuseUnencrypted()`). Nothing was
+  // recorded on the session: that happens after the token exists. Any other
+  // error goes on to the express guard as before.
+  private tokenNotSigned(res, realm: string, e: any): void {
+    const { errorCodes, log } = this.deps;
+    log.debug("Entering WsFederation.tokenNotSigned().");
+    const failure = SigningFailure.of(e);
+    if (!failure || res.headersSent) {
+      log.debug("Leaving WsFederation.tokenNotSigned(). Rethrown.");
+      throw e;
+    }
+    errorCodes.mark(res, failure.errorCode);
+    // error-code: none — the failure's own code is marked on the line above
+    this.wsfedError(res, HttpStatus.INTERNAL_SERVER_ERROR,
+                    'The token could not be signed',
+                    'This identity provider could not sign the ' +
+                    failure.what + ' for relying party "' + realm +
+                    '", so it sent nothing to it. Why is in the log, ' +
+                    'under the code the failure was recorded with.');
+    log.debug("Leaving WsFederation.tokenNotSigned(). " + failure.errorCode);
+  }
+
+  // The rest of `issueSignInResponse()` once its assertion is signed: the
+  // RSTR, the session's record of the relying party, and the page.
+  private sendSignInResponseFor(res, params, session, realm, wreply,
+                                tokenType, lifetimeMin, user, assertion,
+                                recipient) {
+    const { errorCodes, log, mode, noteSessionChanged } = this.deps;
+    log.debug("Entering WsFederation.sendSignInResponseFor().");
     const trustVersion = String(params.trust ||
                                 '') === '1.3' ? '1.3' : '2005/02';
-    const wresult = this.buildRstr(tokenType, assertion, realm, lifetimeMin,
+    // THE SIGNED ASSERTION, ENCRYPTED where the relying party registered a
+    // certificate (#2981). A failure here is after the signature and before
+    // anything is recorded on the session: product refuses, development
+    // sends the signed assertion in clear and says so (`encryptToken()`).
+    const sealed = this.encryptToken(realm, tokenType, assertion, recipient);
+    if (sealed.failed && !mode.sendsWeakerThanAsked()) {
+      log.debug("Leaving WsFederation.sendSignInResponseFor(). It could " +
+                "not be encrypted.");
+      errorCodes.mark(res, 'STS-WSFED-0034');
+      return this.refuseUnencrypted(res, realm);
+    }
+    const wresult = this.buildRstr(tokenType, sealed.xml, realm, lifetimeMin,
                                    trustVersion);
 
     // Remember which relying parties this session has signed into, so
@@ -2068,11 +2503,15 @@ class WsFederation {
     // application a locale policy names — and the person's.
     const t = PageLocale.forPage({ application: realm,
                                    username: user.username });
+    const hold = RedirectNotice.holds(res.req, String(wreply || ''));
     this.sendSignInResponse(res,
                             this.signInResponsePage(wreply, wresult,
                                                     params.wctx, realm,
-                                                    tokenType, t), t);
-    log.debug("Leaving WsFederation.issueSignInResponse(). " + user.username +
+                                                    tokenType, t, hold,
+                                                    res.req),
+                            t, hold);
+    log.debug("Leaving WsFederation.sendSignInResponseFor(). " +
+              user.username +
               " signed in to " + realm + ".");
   }
 
@@ -2227,7 +2666,7 @@ class WsFederation {
                          { realm: String(params.wtrealm || ''),
                            count: sessions.length }) + '</p><ul>' + links +
       '</ul>';
-    res.status(200).type('text/html').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('text/html').set('Cache-Control', 'no-store')
        .send(this.page(t.text('handoff.wsfed.chooseAccount.title'), inner,
                        t));
     log.debug("Leaving WsFederation.askWhichAccount().");
@@ -2317,10 +2756,32 @@ class WsFederation {
     // /logout's, for the same pings), and only that clause.
     res.set('Content-Security-Policy',
             app.contentSecurityPolicy({ 'img-src': '*' }));
-    res.status(200).type('text/html').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('text/html').set('Cache-Control', 'no-store')
        .send(this.page(t.text('handoff.wsfed.signedOut.title'), inner, t));
     log.debug("Leaving WsFederation.signOut(). " + names.length + " cleanup " +
                                                      "request(s) on the page.");
+  }
+
+  // A PARAMETER GIVEN MORE THAN ONCE (ASVS 5.0.0 15.3.7, #3041): 13.2 defines
+  // one value of each, so product refuses a repeat on the error page every
+  // malformed request here gets — nothing goes to the relying party.
+  // Development keeps the merge. True when it answered.
+  private refusedRepeat(req, res): boolean {
+    const { errorCodes, log } = this.deps;
+    log.debug("Entering WsFederation.refusedRepeat().");
+    const name = ProtocolRepeats.refusedOf(req);
+    if (!name) {
+      log.debug("Leaving WsFederation.refusedRepeat(). No repeat to refuse.");
+      return false;
+    }
+    errorCodes.mark(res, 'STS-CORE-0173');
+    this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                    'A parameter was given more than once',
+                    'The request gives "' + name + '" more than once, in the ' +
+                    'query string, in the body, or in both. WS-Federation ' +
+                    'defines one value of each parameter.');
+    log.debug("Leaving WsFederation.refusedRepeat(). Refused.");
+    return true;
   }
 
   // --- the passive requestor endpoint ---------------------------------------
@@ -2328,6 +2789,11 @@ class WsFederation {
     const { baseUrlOf, errorCodes, log } = this.deps;
     log.debug("Entering the WS-Federation passive requestor endpoint. method=" +
               req.method);
+    if (this.refusedRepeat(req, res)) {
+      log.debug("Leaving the WS-Federation passive requestor endpoint. A " +
+                "repeated parameter.");
+      return undefined;
+    }
     const params = this.paramsOf(req);
     const wa = String(params.wa || '');
 
@@ -2355,13 +2821,17 @@ class WsFederation {
 
     if (!wa) {
       log.debug("Leaving the passive requestor endpoint. Describing itself.");
-      return this.sendPage(res, 200, 'WS-Federation passive requestor endpoint',
+      return this.sendPage(res, HttpStatus.OK,
+                           'WS-Federation passive requestor endpoint',
                            this.descriptionPage(baseUrlOf(req)));
     }
     if (wa === WA_SIGN_IN) {
-      this.signIn(req, res, params);
+      // RETURNED (#1955 P8 follow-up): a sign-in response's assertion is
+      // signed off the event loop, so this may be a promise, and the
+      // express guard answers a rejection (`common/fault_boundary.ts`).
+      const answered = this.signIn(req, res, params);
       log.debug("Leaving the passive requestor endpoint. wsignin1.0.");
-      return;
+      return answered;
     }
     if (wa === WA_SIGN_OUT) {
       this.signOut(req, res, params, false);
@@ -2378,7 +2848,8 @@ class WsFederation {
           "implemented.");
       errorCodes.mark(res, 'STS-WSFED-0012');
       log.debug("Leaving WsFederation.passiveRequestor().");
-      return this.wsfedError(res, 501, 'That service is not implemented',
+      return this.wsfedError(res, HttpStatus.NOT_IMPLEMENTED,
+                             'That service is not implemented',
         wa === WsModel.term('wsfed.request', 'attribute')
           ? 'wattr1.0 is the attribute service (section 3.2/13.3): a relying ' +
             'party asking the identity provider for more claims about a ' +
@@ -2398,7 +2869,8 @@ class WsFederation {
     log.debug("Leaving the passive requestor endpoint. An unknown wa: " + wa);
     errorCodes.mark(res, 'STS-WSFED-0013');
     log.debug("Leaving WsFederation.passiveRequestor().");
-    return this.wsfedError(res, 400, 'Unknown wa', 'This endpoint does not ' +
+    return this.wsfedError(res, HttpStatus.BAD_REQUEST, 'Unknown wa',
+                           'This endpoint does not ' +
                                                    'understand wa="' + wa +
                                                    '".',
       (t) => '<h2>' + t.html('wsfedErrors.understands.heading') +
@@ -2415,7 +2887,7 @@ class WsFederation {
   // what it was is a bad first impression of a service whose entire purpose is
   // to be looked at.
   private descriptionPage(base) {
-    const { config, log, mode, xmlEscape } = this.deps;
+    const { log, mode, xmlEscape } = this.deps;
     log.debug("Entering WsFederation.descriptionPage().");
     const inner = '<h1>WS-Federation 1.2 — passive requestor endpoint</h1>' +
       '<p class="sub">Issuer <code>' + xmlEscape(IssuerNames.issuer()) +
@@ -2493,22 +2965,30 @@ class WsFederation {
                    'fetch, and fetching an arbitrary URL from a query ' +
                    'parameter is a server-side request forgery.'],
        ['wp, wencoding', 'Recorded in the log. No policy is enforced.'],
-       ['tokenType, trust', 'NON-SPEC, in the manner of ' +
-        '<code>/sts?encrypt=1</code>: <code>tokenType=saml2</code> asks for ' +
-        'a SAML 2.0 assertion instead of the SAML 1.1 default, and <code>' +
-        'trust=1.3</code> wraps it in a ws-sx 200512 RSTR Collection instead ' +
-        'of a 2005/02 RequestSecurityTokenResponse.']
+       ['tokenType, trust', 'NON-SPEC: <code>tokenType=saml2</code> asks ' +
+        'for a SAML 2.0 assertion instead of the SAML 1.1 default, and ' +
+        '<code>trust=1.3</code> wraps it in a ws-sx 200512 RSTR Collection ' +
+        'instead of a 2005/02 RequestSecurityTokenResponse.']
       ].map((r) => {
         return '<tr><td><code>' + r[0] + '</code></td><td>' + r[1] +
             '</td></tr>';
-      }).join('') + '</tbody></table><div class="meta"><div>Not implemented, ' +
+      }).join('') + '</tbody></table><h2>Token encryption</h2><p>A ' +
+      'relying party whose application entry carries ' +
+      '<code>samlEncryptionCertificate</code> receives its token ' +
+      'encrypted to that certificate, signed first: a SAML 2.0 token as ' +
+      '<code>saml:EncryptedAssertion</code>, a SAML 1.1 token as an ' +
+      '<code>xenc:EncryptedData</code> in the RequestedSecurityToken. The ' +
+      'content is AES-256-GCM and the key is wrapped with RSA-OAEP ' +
+      '(SHA-256, MGF1-SHA-256), agreed by ECDH-ES for an EC certificate. ' +
+      'With no certificate registered the token is sent as it is. A ' +
+      'registered certificate that cannot be used refuses the sign-in in ' +
+      'product mode rather than sending the token in clear.</p>' +
+      '<div class="meta"><div>Not implemented, ' +
       'and stated rather than left to be discovered: <code>wresultptr</code> ' +
       '(the response is always by value), the attribute and pseudonym ' +
       'services (<code>wattr1.0</code>, <code>wpseudo1.0</code>, both ' +
-      'answered 501), token encryption in this profile (there is no ' +
-      'recipient certificate in a passive request to encrypt to — <code>' +
-      '/sts?encrypt=1</code> has one because a WS-Security signature carries ' +
-      'it), and the WS-Federation metadata exchange over SOAP.</div></div>';
+      'answered 501), and the WS-Federation metadata exchange over ' +
+      'SOAP.</div></div>';
     log.debug("Leaving WsFederation.descriptionPage().");
     return inner;
   }
@@ -2544,15 +3024,36 @@ class WsFederation {
 
   // THE METADATA ROUTES' ONE ANSWER (#494): the document — the shared one
   // for no application.
-  private sendMetadata(req, res, application?) {
-    const { baseUrlOf, errorCodes, log } = this.deps;
+  // Async since #1955 P8 follow-up: the document is signed off the event
+  // loop for a realm key in the HSM (`federationMetadataAsync()`).
+  private async sendMetadata(req, res, application?) {
+    const { baseUrlOf, log } = this.deps;
     log.debug("Entering WsFederation.sendMetadata().");
+    let document;
+    try {
+      document = await this.federationMetadataAsync(baseUrlOf(req),
+                                                    application);
+    } catch (e) {
+      log.debug("Caught in WsFederation.sendMetadata(): " +
+                ((e && e.message) || e));
+      const failure = SigningFailure.of(e);
+      if (!failure) {
+        log.debug("Leaving WsFederation.sendMetadata(). Rethrown.");
+        throw e;
+      }
+      // NOT SERVED UNSIGNED (#1865): the one document's answer, a 500 under
+      // STS-SAML-0014, from the module that builds it.
+      require('../saml/saml2_sso').metadataSigningFailed(res, failure);
+      log.debug("Leaving WsFederation.sendMetadata(). Not signed.");
+      return;
+    }
     // no-store like every other document here that carries the signing key:
     // in development mode the key is regenerated on every start, so a cached
     // copy describes a key that is gone and the failure looks like a broken
     // signature rather than a stale document.
-    res.status(200).type('application/xml').set('Cache-Control', 'no-store')
-       .send(this.federationMetadata(baseUrlOf(req), application));
+    res.status(HttpStatus.OK).type('application/xml').set('Cache-Control',
+                                                          'no-store')
+       .send(document);
     log.debug("Leaving WsFederation.sendMetadata().");
   }
 
@@ -2593,6 +3094,25 @@ class WsFederation {
     return out;
   }
 
+  /**
+   * `federationMetadata()`, signed off the event loop for a realm key in the
+   * HSM (#1955 P8 follow-up): `saml2_sso.metadataForAsync()`. The routes
+   * await this one; the synchronous one stays for in-place readers.
+   *
+   * @param base - the base URL the request reached
+   * @param application - as `federationMetadata()`'s
+   * @returns a promise of the XML document
+   */
+  async federationMetadataAsync(base, application?) {
+    const { log } = this.deps;
+    log.debug("Entering WsFederation.federationMetadataAsync(). " +
+              (application ? 'rp=' + application : '(shared)'));
+    const out = await require('../saml/saml2_sso').metadataForAsync(base, '',
+                                                                    true);
+    log.debug("Leaving WsFederation.federationMetadataAsync().");
+    return out;
+  }
+
   // THE WS-FEDERATION ROLE (section 3.1): the security token service, its
   // token-signing keys, the token types and claim types it offers, and its
   // two endpoints — the passive requestor endpoint here and the WS-Trust STS
@@ -2608,7 +3128,7 @@ class WsFederation {
    * @returns the RoleDescriptor element
    */
   roleDescriptor(base) {
-    const { log, mode, stsCrypto, xmlEscape } = this.deps;
+    const { log, mode, xmlEscape } = this.deps;
     log.debug("Entering WsFederation.roleDescriptor().");
     // One offered claim type, from the model's `wsfed.claim`: its URI, its
     // display name, and the description of what THIS REALM'S MODE emits
@@ -2728,7 +3248,7 @@ class WsFederation {
    * @returns `{ ok, why, signatureMethod, canonicalization }`
    */
   verifyAssertionSignature(xml, element) {
-    const { STS, log, stsCrypto } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering WsFederation.verifyAssertionSignature(). element=" +
               element);
     // **THE `idAttribute` ARGUMENT IS GONE, AND THE PARAGRAPHS ABOVE ARE THE
@@ -2739,7 +3259,14 @@ class WsFederation {
     // takes instead is the thing this function actually needed to be told:
     // WHICH element's signature to check.
     // Any generation of this realm's XML key (#42): helpers.verifyOwnXml().
-    const result = helpers.verifyOwnXml(xml, { element: element });
+    //
+    // `nested: true` (2026-11-30): this answers "does this document carry a
+    // signature of ours on an <element>", for an RSTR or a wresult as this
+    // service wrote it, and its callers READ NOTHING on the strength of it.
+    // A caller that goes on to read the element must verify that element
+    // itself (`stsCrypto.verifyXmlElementSignature()`), never this.
+    const result = helpers.verifyOwnXml(xml, { element: element,
+                                               nested: true });
     log.debug("Leaving WsFederation.verifyAssertionSignature(). ok=" +
               result.ok);
     return { ok: result.ok, why: result.why,
@@ -2759,8 +3286,15 @@ class WsFederation {
    * @param app - the express app
    */
   registerRoutes(app: RouteApp): void {
-    const { baseUrlOf, errorCodes, log, logArtifact, parseBody } = this.deps;
+    const { errorCodes, log } = this.deps;
     log.debug("Entering WsFederation.registerRoutes().");
+    // EVERY WS-FEDERATION ROUTE IS ITS XML SURFACE (#2696): what it signs —
+    // the SAML assertion in a wresult and the metadata — follows wsfed.*.
+    // A test's stand-in registrar may have no `use`.
+    if (typeof (app as any).use === 'function') {
+      (app as any).use([PASSIVE_PATH, '/FederationMetadata'],
+        signaturePolicy.xmlSurfaceMiddleware('wsfed'));
+    }
 
     app.get('/wsfed/autopost.js', (req, res) => {
       log.debug("Serving the WS-Federation sign-in response auto-post script.");
@@ -2773,7 +3307,12 @@ class WsFederation {
          .send(AUTOPOST_SCRIPT);
     });
 
-    app.get(PASSIVE_PATH, this.passiveRequestor.bind(this));
+    // The doors that refuse a repeated parameter in their own shape are
+    // declared to `common/protocol_repeats.ts` on the line that registers
+    // them; every other path under /wsfed is refused by its prefix-wide
+    // check (#3077).
+    app.get(ProtocolRepeats.door('GET', PASSIVE_PATH),
+            this.passiveRequestor.bind(this));
 
     // 13.2.1 allows the sign-in request as a form POST as well as a GET, and
     // there is one thing to know about it: the session cookie is SameSite=Lax,
@@ -2782,20 +3321,25 @@ class WsFederation {
     // alternative is SameSite=None, which requires Secure, which this service
     // cannot promise (`global.https` can be off). See authn.js's
     // startSession(), which owns the cookie.
-    app.post(PASSIVE_PATH, this.passiveRequestor.bind(this));
+    app.post(ProtocolRepeats.door('POST', PASSIVE_PATH),
+             this.passiveRequestor.bind(this));
 
     // IDENTITY-PROVIDER-INITIATED SIGN-IN (#426, #712): the relying party in
     // the path, or as `?wtrealm=` for an identifier a segment carries badly.
     // GET only — it is a link a person follows, and `initiate()` argues the
     // rest.
-    app.get(INITIATE_PATH, this.initiate.bind(this));
-    app.get(INITIATE_PATH + '/:rp', this.initiate.bind(this));
+    app.get(ProtocolRepeats.door('GET', INITIATE_PATH),
+            this.initiate.bind(this));
+    app.get(ProtocolRepeats.door('GET', INITIATE_PATH + '/:rp'),
+            this.initiate.bind(this));
 
     app.get('/FederationMetadata/2007-06/FederationMetadata.xml',
             (req, res) => {
       log.debug("Entering the WS-Federation metadata endpoint.");
-      this.sendMetadata(req, res);
+      // Returned for the express guard (#1955 P8 follow-up).
+      const sent = this.sendMetadata(req, res);
       log.debug("Leaving the WS-Federation metadata endpoint.");
+      return sent;
     });
 
     // ONE REGISTERED RELYING PARTY'S OWN DOCUMENT (#494). The same
@@ -2810,7 +3354,8 @@ class WsFederation {
       const rp = this.relyingPartyOfSegment(req.params.rp);
       if (!rp) {
         errorCodes.mark(res, 'STS-WSFED-0019');
-        res.status(404).type('text/plain').set('Cache-Control', 'no-store')
+        res.status(HttpStatus.NOT_FOUND).type('text/plain').set('Cache-Control',
+          'no-store')
            .send('There is no WS-Federation relying party registered here ' +
                  'as "' + String(req.params.rp) + '", so it has no ' +
                  'metadata of its own: a wtrealm nobody registered is ' +
@@ -2820,9 +3365,10 @@ class WsFederation {
                   "endpoint. 404.");
         return;
       }
-      this.sendMetadata(req, res, rp);
+      const sent = this.sendMetadata(req, res, rp);
       log.debug("Leaving the per-relying-party WS-Federation metadata " +
                 "endpoint.");
+      return sent;
     });
 
     log.debug("Leaving WsFederation.registerRoutes().");
@@ -2868,6 +3414,7 @@ export = {
   SAML11_TOKEN_TYPE: SAML11_TOKEN_TYPE,
   SAML2_TOKEN_TYPE: SAML2_TOKEN_TYPE,
   federationMetadata: slot.forward('federationMetadata'),
+  federationMetadataAsync: slot.forward('federationMetadataAsync'),
   roleDescriptor: slot.forward('roleDescriptor'),
   verifyAssertionSignature: slot.forward('verifyAssertionSignature'),
   // The cleanup requests one session is owed. Read by ../logout/logout.ts so

@@ -338,12 +338,12 @@ class XacmlMonitor {
    * order the page draws them; `enforces: false` marks the one row that is
    * not a PEP (`POST /xacml/pdp`).
    * @param log - the logger
-   * @param settings - the settings reader, consulted when a row's `bias()`
+   * @param _settings - the settings reader, consulted when a row's `bias()`
    * is called
    * @returns the catalogue rows
    */
   static catalogue(log: { debug(message: string): void },
-                   settings: { value(key: string): any }): PepDefinition[] {
+                   _settings: { value(key: string): any }): PepDefinition[] {
     log.debug("Entering XacmlMonitor.catalogue().");
     const rows: PepDefinition[] = [
       { id: 'issuance',
@@ -906,8 +906,14 @@ class XacmlMonitor {
 // `observation: true` (2026-09-15, #46): a decision counted is a tally of what
 // a request did, so journalling it does not make a read a WRITING request that
 // the cluster barrier would hold — see `record()` and `cluster_barrier.js`.
+//
+// `independent` (#1590 P2): every token issued writes the one `issuance` row
+// of its realm, so counted in the request's unit it tied every issuance in
+// flight to every other, and one that failed rolled back the rest.
 const counters = realms.map({ persist: 'xacml_monitor.counters',
-                              merge: 'own', observation: true });
+                              merge: 'own', observation: true,
+                              independent: 'a decision counted was made, ' +
+                                'whatever became of the request' });
 
 // WHEN THE COUNTING STARTED. Declared here, above its one reader, because a
 // module-level `const` used by a function defined above it is legal and reads

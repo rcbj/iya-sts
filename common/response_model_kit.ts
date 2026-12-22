@@ -23,7 +23,9 @@
 //   * `freeForm('why')`: the service relays something whose shape is not its
 //     own to state (an OpenAPI document, a token's claims as a person
 //     configured them). The reason is required and is published as
-//     `x-free-form`, so `tests/openapi_response_models.js` can list every one.
+//     `x-free-form`, so `tests/openapi_response_models.js` can list every one
+//     and hold the list (`tests/free_form_models.json`, #2669): a new reason
+//     fails that test until the list is rebuilt in the same change.
 //     **It is the exception and it is argued each time.**
 //
 // **A MEMBER IS `required` ONLY WHERE EVERY BRANCH SENDS IT.** The management
@@ -35,11 +37,14 @@
 // **`nullable()` IS WRITTEN WHEREVER A MEMBER CAN BE NULL**, which is common in
 // these views. A nullable schema is `type: ['x', 'null']`, OpenAPI 3.1's form.
 //
-// A LIBRARY of static helpers (rule 3) with no dependency: it may be required
-// from anywhere, including a browser-free schema module required at any point
-// in the require order. It logs nothing, because each helper runs only while a
-// document's tables are built and a line per schema would drown that log.
+// A LIBRARY of static helpers (rule 3). Its one dependency is `http_status`,
+// which requires nothing, so it may be required from anywhere, including a
+// browser-free schema module required at any point in the require order. It
+// logs nothing, because each helper runs only while a document's tables are
+// built and a line per schema would drown that log.
 // ---------------------------------------------------------------------------
+
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -193,9 +198,20 @@ class ResponseModelKit {
   // The answer `withoutCodes()` models: the same value with every `errorCode`
   // gone, at any depth. A mark on it is not carried, so this is the last thing
   // done to a body.
+  //
+  // A VALUE WITH ITS OWN `toJSON()` IS COPIED AS IT WILL BE SENT (run
+  // 45236493306). #2006's refusal `Sentence` is a `String` object, so
+  // `typeof` says `object` and the walk below copied its enumerable members
+  // — one per character, plus its key and parameters — where JSON.stringify
+  // would have written the English. Every act refused with a Sentence then
+  // answered `errors: [{…}]`, which its model refuses (STS-API-0139, the
+  // `begin-passkey-upgrade` example's 500). A Date was emptied the same way.
   static stripCodes(body: any): any {
     if (!body || typeof body !== 'object') {
       return body;
+    }
+    if (typeof body.toJSON === 'function') {
+      return ResponseModelKit.stripCodes(body.toJSON());
     }
     if (Array.isArray(body)) {
       return body.map(ResponseModelKit.stripCodes);
@@ -291,7 +307,8 @@ class ResponseModelKit {
       delete operation.responses['400'].content;
     }
     Object.keys(operation.responses).forEach(function (status) {
-      if (Number(status) >= 300 && !operation.responses[status].content) {
+      if (Number(status) >= HttpStatus.MULTIPLE_CHOICES && !operation
+        .responses[status].content) {
         operation.responses[status].content = {
           'application/json': { schema: error } };
       }

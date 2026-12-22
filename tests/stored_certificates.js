@@ -67,6 +67,7 @@ const childProcess = require('child_process');
 const https = require('https');
 const nodeCrypto = require('crypto');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_STORED_CERTIFICATES_CHILD';
@@ -364,6 +365,20 @@ async function childBody() {
           /iya-sts test Issuing CA/.test(listed.certificates[0].issuer),
           'A7. GET /admin-api/users/certificates\'s answer lists the ' +
           'subject and issuer', JSON.stringify(listed));
+  config.setOverride('ldap.maxCertificatesPerEntry', 1);
+  const overCap = adminActions.usersAction({ action: 'add-certificate',
+    user: 'scfrank', certificate: renewed.leaf.pem },
+  { actor: 'test', via: 'test' });
+  config.clearOverride('ldap.maxCertificatesPerEntry');
+  const stillOne = adminActions.storedCertificatesOf('scfrank');
+  const overCapText = (overCap.errors || []).join(' ');
+  t.check(!overCap.ok && errorCodes.codeOf(overCap) === 'STS-LDAP-0228' &&
+          /ldap\.maxCertificatesPerEntry/.test(overCapText) &&
+          !/STS-LDAP-0228/.test(overCapText) &&
+          !/called/.test(overCapText) &&
+          stillOne.certificates.length === 1,
+          'A8. a further certificate past ldap.maxCertificatesPerEntry is ' +
+          'refused and the entry is unchanged', JSON.stringify(overCap));
 
   // THE TWO-ENTRY STATE, made the way only a directory write can make it.
   const twice = function (on) {
@@ -391,7 +406,10 @@ async function childBody() {
   const listener = https.createServer(Object.assign({
     cert: serverLeaf.cert, key: serverLeaf.key,
     ca: tls.clientTruststoreOptions().ca,
-    requestCert: true, rejectUnauthorized: false
+    // Asked for and not required at the handshake, as `server.js` builds
+    // the main port: the service verifies a presented certificate after it
+    // (`trustClientCertificatesOn()`), which is what the cases below read.
+    ...tls.clientAuthOptions('optional')
   }, tls.protocolOptions()), app);
   tls.trustClientCertificatesOn(listener,
     'the stored_certificates listener', function () {
@@ -501,7 +519,7 @@ async function childBody() {
       .export({ type: 'pkcs8', format: 'pem' })
   };
   const signedIn = await request(port, 'GET', '/tls/sign-in', signCred, {});
-  t.check(signedIn.status === 200 && signedIn.json &&
+  t.check(signedIn.status === HttpStatus.OK && signedIn.json &&
           signedIn.json.signedIn === false &&
           authn.sessionsOf('scbob').length === 0,
           'M10. a message-signing certificate signs nobody in at ' +
@@ -521,13 +539,13 @@ async function childBody() {
   // -------------------------------------------------------------------------
   let since = marks.length;
   let r = await request(port, 'GET', '/tls/sign-in', first, {});
-  t.check(r.status === 200 && r.json && r.json.signedIn === true &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.signedIn === true &&
           r.json.session && r.json.session.username === 'scfrank',
           'T1. the stored certificate signs scfrank in at /tls/sign-in',
           r.text.slice(0, 400));
   since = marks.length;
   r = await request(port, 'GET', '/tls/sign-in', renewed, {});
-  t.check(r.status === 200 && r.json && r.json.signedIn === false &&
+  t.check(r.status === HttpStatus.OK && r.json && r.json.signedIn === false &&
           r.json.session && r.json.session.refusedAsStored === 'NOT_STORED' &&
           markedSince(since, 'STS-TLS-0054'),
           'T2. the renewed certificate, CN=scalice and stored nowhere, ' +
@@ -642,17 +660,17 @@ async function childBody() {
   // V. SCIM's client-certificate scheme
   // -------------------------------------------------------------------------
   r = await request(port, 'GET', '/scim/v2/Users?count=1', first);
-  t.check(r.status === 200,
+  t.check(r.status === HttpStatus.OK,
           'V1. the stored certificate is a SCIM credential', r.status + ' ' +
           r.text.slice(0, 300));
   r = await request(port, 'GET', '/scim/v2/Users?count=1', renewed);
-  t.check(r.status === 401 && audited('STS-SCIM-0084'),
+  t.check(r.status === HttpStatus.UNAUTHORIZED && audited('STS-SCIM-0084'),
           'V2. one stored nowhere is not this credential: 401, ' +
           'STS-SCIM-0084 audited', r.status + ' ' + r.text.slice(0, 300));
   twice(true);
   r = await request(port, 'GET', '/scim/v2/Users?count=1', first);
   twice(false);
-  t.check(r.status === 401 && audited('STS-SCIM-0085'),
+  t.check(r.status === HttpStatus.UNAUTHORIZED && audited('STS-SCIM-0085'),
           'V3. stored twice, 401 and STS-SCIM-0085 audited',
           r.status + ' ' + r.text.slice(0, 300));
 
@@ -675,12 +693,13 @@ async function childBody() {
           'precondition: scfrank holds XACML_USER and scpep REMOTE_PEPS',
           JSON.stringify([inUsers, inPeps]));
   r = await request(port, 'GET', '/xacml', first);
-  t.check(r.status === 200,
+  t.check(r.status === HttpStatus.OK,
           'X1. the stored certificate of an xacml-users member reaches GET ' +
           '/xacml', r.status + ' ' + r.text.slice(0, 300));
   since = marks.length;
   r = await request(port, 'GET', '/xacml', renewed);
-  t.check(r.status === 403 && markedSince(since, 'STS-XACML-0177') &&
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-XACML-0177') &&
           /resolved to no entry/.test(r.text),
           'X2. one stored nowhere resolves to nobody: 403, STS-XACML-0177',
           r.status + ' ' + r.text.slice(0, 300));
@@ -688,21 +707,27 @@ async function childBody() {
   since = marks.length;
   r = await request(port, 'GET', '/xacml', first);
   twice(false);
-  t.check(r.status === 403 && markedSince(since, 'STS-XACML-0178'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-XACML-0178'),
           'X3. stored twice, 403 and STS-XACML-0178', r.status);
+  // The PEP gate on a certificate is an operator's opt-in since phase 4 of
+  // #1827's follow-up made xacml.pepAuthentication default to `token`.
+  config.setOverride('xacml.pepAuthentication', 'either');
   r = await request(port, 'GET', '/xacml/pep/policies', pepCred);
-  t.check(r.status === 200,
+  t.check(r.status === HttpStatus.OK,
           'X4. the remote PEP\'s stored certificate reaches GET ' +
           '/xacml/pep/policies', r.status + ' ' + r.text.slice(0, 300));
   since = marks.length;
   r = await request(port, 'GET', '/xacml/pep/policies', renewed);
-  t.check(r.status === 403 && markedSince(since, 'STS-XACML-0179'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-XACML-0179'),
           'X5. one stored nowhere is refused at the PEP gate ' +
           '(STS-XACML-0179)', r.status + ' ' + r.text.slice(0, 300));
   ldap.changeStoredCertificate('person', 'scbob', { add: derOf(pepCred) });
   since = marks.length;
   r = await request(port, 'GET', '/xacml/pep/policies', pepCred);
-  t.check(r.status === 403 && markedSince(since, 'STS-XACML-0180'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-XACML-0180'),
           'X6. the PEP\'s certificate stored on two entries is refused ' +
           '(STS-XACML-0180)', r.status);
 

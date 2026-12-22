@@ -37,12 +37,21 @@
 // origin of its own with pages of its own, and the companion is not part
 // of the service.
 //
-// A LIBRARY (rule 3): `helpers`, `version` and `page_locale`, which are
-// leaves here; it registers nothing.
+// THE BUILD ONLY WHERE IT MAY BE SHOWN (#2142, ASVS 5.0.0 13.4.6). Every
+// shell and error page is served to anybody, the console's included, so in
+// product (`mode.publishesBuildDetail()`) the facts carry no version and no
+// build line, and the footer draws no version line. The console draws it
+// again from its shell answer once an administrator is signed in
+// (`WebFooter.drawnIn()`'s `known`).
+//
+// A LIBRARY (rule 3): `helpers`, `version`, `mode` and `page_locale`, which
+// are leaves here; it registers nothing.
 // ---------------------------------------------------------------------------
 
 import helpers = require('./helpers');
 import version = require('./version');
+import mode = require('./mode');
+import config = require('./config');
 import PageLocale = require('./page_locale');
 import WebFooter = require('./web_footer');
 
@@ -57,7 +66,8 @@ type Json = any;
 class PageFooter {
   /**
    * The facts the footer draws: the version and its build line, as
-   * `common/version.js` reads them, and the year.
+   * `common/version.js` reads them — both empty where the build may not be
+   * shown (#2142) — and the year.
    *
    * @param now - optional; the time, now when left out
    * @returns `{ version, buildInfo, year }`
@@ -66,11 +76,33 @@ class PageFooter {
                               year: string } {
     log.debug("Entering PageFooter.facts().");
     const v = version.load();
-    const out = { version: String(v.version || ''),
-                  buildInfo: String(version.buildInfo(v) || ''),
+    const shown = mode.publishesBuildDetail();
+    const out = { version: shown ? String(v.version || '') : '',
+                  buildInfo: shown ? String(version.buildInfo(v) || '') : '',
                   year: String((now || new Date()).getUTCFullYear()) };
     log.debug("Leaving PageFooter.facts(). " + out.version);
     return out;
+  }
+
+  /**
+   * Whether the ambient realm draws the footer — not where it set
+   * `branding.hideProduct` (#3010). A setting that cannot be read
+   * draws it, the default.
+   *
+   * @returns whether a footer is drawn
+   */
+  static shown(): boolean {
+    log.debug("Entering PageFooter.shown().");
+    let hidden = false;
+    try {
+      hidden = config.value('branding.hideProduct') === true;
+    } catch (e) {
+      log.debug("Caught in PageFooter.shown(): " +
+                ((e && (e as Error).message) || e));
+      hidden = false;
+    }
+    log.debug("Leaving PageFooter.shown(). " + !hidden);
+    return !hidden;
   }
 
   /**
@@ -82,6 +114,15 @@ class PageFooter {
    */
   static html(t?: Json): string {
     log.debug("Entering PageFooter.html().");
+    // NO FOOTER AT ALL WHERE THE REALM LEAVES THE PRODUCT OUT (#3010):
+    // not an empty one, so nothing on the page — the markup, its facts,
+    // the `/web/footer.css` link a shell adds only beside a footer — names
+    // the product, and a runtime, which draws a footer only where its
+    // shell drew one (`WebFooter.drawnIn()`), draws none either.
+    if (!PageFooter.shown()) {
+      log.debug("Leaving PageFooter.html(). The realm hides it.");
+      return '';
+    }
     let translator = t || null;
     if (!translator) {
       try {

@@ -42,6 +42,7 @@ const kit = require('./wallet_kit');
 
 const log = require('bunyan').createLogger({ name: 'oid4vp_dc_api',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function childMain() {
   /* eslint-disable no-console */
@@ -134,7 +135,7 @@ function childMain() {
                                         payload.nonce, dcAud);
     const answered = await w.answerDcApi(who, one, presentation);
     const session = w.sessionOf(who);
-    note(answered.status === 303 && session &&
+    note(answered.status === HttpStatus.SEE_OTHER && session &&
          session.user.username === 'dc-alice' &&
          session.user.sub === aliceSub,
          '2a. the answer the page posts signs that browser in, and nobody ' +
@@ -153,7 +154,7 @@ function childMain() {
       w.presentSdJwt(issued.credential, holder, hybridOne.dcPayload.nonce,
                      dcAud), { keyAlg: 'HPKE-10-KE' });
     const hybridSession = w.sessionOf(hybridWho);
-    note(hybrid.status === 303 && !!hybridSession &&
+    note(hybrid.status === HttpStatus.SEE_OTHER && !!hybridSession &&
          hybridSession.user.username === 'dc-alice',
          '2c. an answer encrypted to the X-Wing key (HPKE-10-KE, ' +
          'draft-reddy-cose-jose-pqc-hybrid-hpke-11) signs in exactly as the ' +
@@ -172,7 +173,8 @@ function childMain() {
     const forClient = w.presentSdJwt(issued.credential, holder,
       wrongAudOne.dcPayload.nonce, clientId);
     const wrongAud = await w.answerDcApi(wrongAudWho, wrongAudOne, forClient);
-    note(wrongAud.status === 403 && wrongAud.code === 'STS-VC-0061' &&
+    note(wrongAud.status === HttpStatus.FORBIDDEN && wrongAud
+      .code === 'STS-VC-0061' &&
          !w.sessionOf(wrongAudWho),
          '3a. a presentation whose audience is the Client Identifier — one ' +
          'made for the direct_post path — signs nobody in here: Appendix ' +
@@ -188,7 +190,8 @@ function childMain() {
       w.presentSdJwt(issued.credential, holder,
                      otherOriginOne.dcPayload.nonce, dcAud),
       { origin: 'https://attacker.example' });
-    note(elsewhere.status === 403 && elsewhere.code === 'STS-AUTHN-0326' &&
+    note(elsewhere.status === HttpStatus.FORBIDDEN && elsewhere
+      .code === 'STS-AUTHN-0326' &&
          !w.sessionOf(otherOriginWho),
          '4a. an answer sent from another site is refused at /authn-api\'s ' +
          'door, before the transaction is looked at, STS-AUTHN-0326 (#574)',
@@ -209,7 +212,8 @@ function childMain() {
         w.presentSdJwt(issued.credential, holder,
                        otherOriginOne.dcPayload.nonce, dcAud),
         { origin: ownOther });
-      note(sibling.status === 403 && sibling.code === 'STS-VC-0074' &&
+      note(sibling.status === HttpStatus.FORBIDDEN && sibling
+        .code === 'STS-VC-0074' &&
            !w.sessionOf(otherOriginWho),
            '4a-ii. an answer from another of this service\'s own origins ' +
            'is refused by the wallet door, STS-VC-0074: the answer belongs ' +
@@ -223,7 +227,8 @@ function childMain() {
     const strangerPost = await w.answerDcApi(stranger, otherOriginOne,
       w.presentSdJwt(issued.credential, holder,
                      otherOriginOne.dcPayload.nonce, dcAud));
-    note(strangerPost.status === 403 && strangerPost.code === 'STS-VC-0055' &&
+    note(strangerPost.status === HttpStatus.FORBIDDEN && strangerPost
+      .code === 'STS-VC-0055' &&
          !w.sessionOf(stranger),
          '4b. and one posted by a browser that did not start the sign-in is ' +
          'refused, STS-VC-0055 — the binding cookie, exactly as on the wait ' +
@@ -237,7 +242,8 @@ function childMain() {
     const twice = await w.answerDcApi(otherOriginWho, otherOriginOne,
       w.presentSdJwt(issued.credential, holder,
                      otherOriginOne.dcPayload.nonce, dcAud));
-    note(good.status === 303 && twice.status === 400 &&
+    note(good.status === HttpStatus.SEE_OTHER && twice
+      .status === HttpStatus.BAD_REQUEST &&
          twice.code === 'STS-VC-0062',
          '4c. the answer and the session are ONE request here, so a second ' +
          'answer meets the finished sign-in, STS-VC-0062',
@@ -252,7 +258,8 @@ function childMain() {
     const mixed = await w.answerDcApi(mixedWho, mixedOne,
       w.presentSdJwt(issued.credential, holder, mixedOne.dcPayload.nonce,
                      dcAud));
-    note(mixed.status === 400 && mixed.code === 'STS-VC-0057',
+    note(mixed.status === HttpStatus.BAD_REQUEST && mixed
+      .code === 'STS-VC-0057',
          '4c-ii. a sign-in already answered by direct_post refuses a ' +
          'Digital Credentials API answer, STS-VC-0057',
          mixed.status + ' ' + mixed.code);
@@ -268,7 +275,8 @@ function childMain() {
     const unencrypted = await w.answerDcApi(clearWho, clearOne,
       w.presentSdJwt(issued.credential, holder, clearOne.dcPayload.nonce,
                      dcAud), { encrypt: false });
-    note(unencrypted.status === 400 && unencrypted.code === 'STS-VC-0073' &&
+    note(unencrypted.status === HttpStatus.BAD_REQUEST && unencrypted
+      .code === 'STS-VC-0073' &&
          !w.sessionOf(clearWho),
          '4d. an unencrypted answer to a dc_api.jwt request is refused, ' +
          'STS-VC-0073 — a response mode is not the wallet\'s to choose',
@@ -279,7 +287,8 @@ function childMain() {
       w.presentSdJwt(issued.credential, holder,
                      badProtocolOne.dcPayload.nonce, dcAud),
       { protocol: 'openid4vp-v1-unsigned' });
-    note(badProtocol.status === 400 && badProtocol.code === 'STS-VC-0073',
+    note(badProtocol.status === HttpStatus.BAD_REQUEST && badProtocol
+      .code === 'STS-VC-0073',
          '4e. an answer naming another exchange protocol is refused, ' +
          'STS-VC-0073', badProtocol.status + ' ' + badProtocol.code);
 
@@ -290,7 +299,8 @@ function childMain() {
     const noScriptOne = await w.start(noScriptWho, w.pendingSignIn());
     const empty = await w.answerDcApi(noScriptWho, noScriptOne, '',
                                       { noResponse: true });
-    note(empty.status === 400 && empty.code === 'STS-VC-0081' &&
+    note(empty.status === HttpStatus.BAD_REQUEST && empty
+      .code === 'STS-VC-0081' &&
          empty.json && empty.json.next === 'refused' &&
          /same-device link/.test((empty.json.errors || []).join(' ')),
          '5a. an answer with nothing in it is refused and points at the ' +
@@ -318,7 +328,7 @@ function childMain() {
     const plain = await w.answerDcApi(plainWho, plainOne,
       w.presentSdJwt(issued.credential, holder, plainOne.dcPayload.nonce,
                      dcAud));
-    note(plain.status === 303 && w.sessionOf(plainWho),
+    note(plain.status === HttpStatus.SEE_OTHER && w.sessionOf(plainWho),
          '6b. and that answer signs the browser in', plain.status + ' ' +
          plain.code);
     const plainSession = w.sessionOf(plainWho);
@@ -342,7 +352,7 @@ function childMain() {
         fmtHolder, fmtOne.dcPayload.nonce, dcAud);
       const fmtAnswer = await w.answerDcApi(fmtWho, fmtOne, fmtPresentation,
                                             { format: format });
-      note(fmtAnswer.status === 303 && w.sessionOf(fmtWho),
+      note(fmtAnswer.status === HttpStatus.SEE_OTHER && w.sessionOf(fmtWho),
            '6c[' + format + ']. it answers the Digital Credentials API too, ' +
            'with origin:<origin> as its audience or domain',
            fmtAnswer.status + ' ' + fmtAnswer.code);

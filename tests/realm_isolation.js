@@ -100,6 +100,7 @@ const stats = require('../common/admin_stats');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'realm_isolation',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // ---------------------------------------------------------------------------
 // Create a realm, hand it to `fn`, and remove it however that goes. The realm
@@ -346,7 +347,8 @@ function checkScimCounters(t) {
   // deliberately no console control that calls it — and it clears THIS
   // REALM'S, which is the whole property under test.
   stats.resetScimForTests();
-  stats.recordScim({ operation: 'create', resourceType: 'User', status: 201,
+  stats.recordScim({ operation: 'create', resourceType: 'User', status:
+                   HttpStatus.CREATED,
                      ok: true, authScheme: 'basic', principal: 'iso-outside',
                      ms: 1, bytes: 1 });
   const outsideBefore = stats.scimMonitorSnapshot();
@@ -356,7 +358,8 @@ function checkScimCounters(t) {
   withRealm(t, 'iso-scim', function (realm) {
     const inside = realms.run(realm, function () {
       stats.recordScim({ operation: 'delete', resourceType: 'Group',
-                         status: 204, ok: true, authScheme: 'bearer',
+                         status: HttpStatus.NO_CONTENT, ok: true, authScheme:
+                           'bearer',
                          principal: 'iso-inside', isClient: true,
                          ms: 2, bytes: 2 });
       return stats.scimMonitorSnapshot();
@@ -398,7 +401,8 @@ function checkScimCounters(t) {
                                 description: 'Created by ' + __filename });
   if (ghost.ok) {
     realms.run(ghost.realm, function () {
-      stats.recordScim({ operation: 'list', resourceType: 'User', status: 200,
+      stats.recordScim({ operation: 'list', resourceType: 'User', status:
+                       HttpStatus.OK,
                          ok: true, authScheme: 'basic', principal: 'iso-ghost',
                          ms: 1, bytes: 1 });
     });
@@ -733,6 +737,82 @@ function checkKerberosStores(t) {
 }
 
 // ---------------------------------------------------------------------------
+// 5c-ii. THE HARDWARE TOKEN REGISTER (#1955 P1): declared per realm, which is
+// the declaration half; `tests/hardware_tokens.js` asserts the behaviour — a
+// token recorded in one realm is unknown to another.
+// ---------------------------------------------------------------------------
+function checkHardwareTokenStore(t) {
+  log.debug("Entering checkHardwareTokenStore().");
+  t.log.info('the hardware token register');
+  require('../common/hardware_tokens');
+  const handle = realms.handleFor('hardware_tokens.register');
+  t.check(!!handle, 'hardware_tokens.register is a declared store');
+  if (handle) {
+    t.equal(handle.scope, 'realm', 'the hardware token register is ' +
+            'declared PER REALM', String(handle.scope));
+  }
+  log.debug("Leaving checkHardwareTokenStore().");
+}
+
+// ---------------------------------------------------------------------------
+// 5c-iii. THE OATH TOKEN INVENTORY (#1955 P4): declared per realm;
+// `tests/oath_tokens.js` asserts that a token imported in one realm cannot
+// be assigned or claimed in another.
+// ---------------------------------------------------------------------------
+function checkOathTokenStore(t) {
+  log.debug("Entering checkOathTokenStore().");
+  t.log.info('the OATH token inventory');
+  require('../common/oath_tokens');
+  const handle = realms.handleFor('oath_tokens.inventory');
+  t.check(!!handle, 'oath_tokens.inventory is a declared store');
+  if (handle) {
+    t.equal(handle.scope, 'realm', 'the OATH token inventory is declared ' +
+            'PER REALM', String(handle.scope));
+  }
+  log.debug("Leaving checkOathTokenStore().");
+}
+
+// 5c-iii. THE OpenPGP STORES (#1955 P6): the registration challenges and the
+// Web Key Directory's publications, declared per realm; `tests/
+// openpgp_keys.js` asserts the behaviour — a challenge issued in one realm is
+// not one in another.
+// ---------------------------------------------------------------------------
+function checkOpenPgpStores(t) {
+  log.debug("Entering checkOpenPgpStores().");
+  t.log.info('the OpenPGP stores');
+  require('../common/openpgp_keys');
+  ['openpgp.challenges', 'openpgp.wkd'].forEach(function (name) {
+    const handle = realms.handleFor(name);
+    t.check(!!handle, name + ' is a declared store');
+    if (handle) {
+      t.equal(handle.scope, 'realm', name + ' is declared PER REALM',
+              String(handle.scope));
+    }
+  });
+  log.debug("Leaving checkOpenPgpStores().");
+}
+
+// ---------------------------------------------------------------------------
+// 5c-iv. THE YUBIKEY OTP STORES (#1955 P5): the inventory, the public-id
+// index, the YK-VAL clients and the nonce map, each declared per realm.
+// ---------------------------------------------------------------------------
+function checkYubiOtpStores(t) {
+  log.debug("Entering checkYubiOtpStores().");
+  t.log.info('the YubiKey OTP stores');
+  require('../common/yubiotp_store');
+  ['yubiotp.inventory', 'yubiotp.publicIds', 'yubiotp.ykvalClients',
+   'yubiotp.nonces'].forEach(function (name) {
+    const handle = realms.handleFor(name);
+    t.check(!!handle, name + ' is a declared store');
+    if (handle) {
+      t.equal(handle.scope, 'realm', name + ' is declared PER REALM',
+              String(handle.scope));
+    }
+  });
+  log.debug("Leaving checkYubiOtpStores().");
+}
+
+// ---------------------------------------------------------------------------
 // 5d. GNAP (2026-09-12): twelve stores in `gnap/gnap_store.ts`, the approver
 // index in `gnap/gnap_signals.ts` and the counters in `gnap/gnap_monitor.ts`.
 //
@@ -870,6 +950,10 @@ function run(t) {
   checkScimCounters(t);
   checkSignalRegisters(t);
   checkKerberosStores(t);
+  checkHardwareTokenStore(t);
+  checkOathTokenStore(t);
+  checkYubiOtpStores(t);
+  checkOpenPgpStores(t);
   checkGnapStores(t);
   checkChildStores(t);
   checkDefaultUnchanged(t);

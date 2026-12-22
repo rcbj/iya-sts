@@ -38,6 +38,7 @@ const nodeCrypto = require("crypto");
 const ldapjs = require("ldapjs");
 const est = require("./est_client.js");
 const K = require("./oauth_wire_kit.js").kit("sts_certificate_holder_rename");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const REPO = process.env.MOCK_STS_DIR || path.join(__dirname, "..", "..");
@@ -64,7 +65,8 @@ async function enrol(realm, who) {
     url: rb + "/.well-known/est/tls-client/simpleenroll",
     headers: { "Content-Type": "application/pkcs10" },
     body: est.requestBody(csr.der), basic: [who, PW] });
-  assert.strictEqual(r.status, 200, "EST enrolment: " + r.status + " " +
+  assert.strictEqual(r.status, HttpStatus.OK, "EST enrolment: " + r.status +
+                     " " +
                      String(r.body).slice(0, 200));
   const pem = est.parseCertsOnly(est.base64Body(r.body)).certificates[0];
   const ca = await est.send({ method: "GET",
@@ -192,6 +194,11 @@ async function test() {
   });
   const binder = "chrb-" + K.STAMP;
   await person(realm, binder);
+  // A rename changes `uid`, a protected field (#2971) refused to a bind
+  // without Admin Write in every mode: the binder holds it.
+  await K.ok(K.rb(realm) + "/admin-api/rbac/grant",
+             { username: binder, role: "write" },
+             "granted " + binder + " Admin Write");
   const binderDn = await dnOf(realm, binder);
   const moved = await ldapOp(binderDn, await dnOf(realm, who), renamed);
   assert.ok(moved.ok, "the rename over LDAP: " + moved.message);

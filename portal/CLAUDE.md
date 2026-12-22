@@ -6,7 +6,10 @@
 (#446). `/portal` and every path under it answer one document
 (`portal.ts`), which loads `/portal/portal.js` — the runtime and every page's
 renderer — and `/portal/portal.css`. The runtime signs in as the PUBLIC client
-`sts-user-portal` (PKCE, `account:manage`, every token DPoP-bound to a key the
+`sts-user-portal` (PKCE, `account:read owner:read` since #2168 — the first
+write asks `account:manage` or `owner:write` by a second authorization,
+`common/CLAUDE.md` 3cl, and an owner's edit controls are drawn on
+`owner:read`, OWNER_WRITE being held on OWNER_READ's condition — every token DPoP-bound to a key the
 browser cannot export, held in memory), draws every page from an
 `/account-api` operation and sends every form to the operation that mirrors
 it. `account-api/CLAUDE.md` argues the API, its gate and its answer
@@ -31,7 +34,7 @@ a page DOES, which did not change:
 | a CSRF token on every form (A07) | gone with the cookie it guarded: a request is a DPoP-bound token and a proof by a key no other page holds |
 | a write answers 303 with `?done=` | it answers `{ ok, message }` in the person's language; a secret shown once is a `view` drawn in place |
 | every page here but a few is `script-src 'none'`, and a page that "has no script" or "runs no script" | every `/portal/*` path is the one shell under `script-src 'self'` and `connect-src 'self'`, and every page runs `/portal/portal.js`; what "no script" still means is that the page needs nothing in the browser beyond drawing its answer and sending its forms |
-| `/authn/webauthn.js` on `/portal/keys`, `/portal/activate`, `/portal/devices`; `/portal/copy.js` on `/portal/mfa` | the runtime runs the ceremonies and reveals the Copy buttons (`web_portal_webauthn.ts`); the four scripted-page rows are one in the root `CLAUDE.md` |
+| `/authn/webauthn.js` on `/portal/keys`, `/portal/activate`, `/portal/devices`; `/portal/copy.js` on `/portal/mfa` | the runtime runs the ceremonies and reveals the Copy buttons (`web_portal_webauthn.ts`); the four scripted-page rows are one in the root `CLAUDE.md`. **Since #2220** a ceremony asks `WebWebAuthn.missing()` first and, in a browser without WebAuthn, says `browser.noPasskeys` inside `#wa-data`, hides `#wa-go` and sends nothing (the finish would draw over it, #961's lesson); Copy goes through `common/web_clipboard.ts`, falling back to `execCommand('copy')` and saying a failure on the button; a step that must leave the page keeps its choices (`common/web_page_state.ts`); and `start()` asks for session storage beside WebCrypto |
 | the `Location`-header bug and `oidc_rp.js`'s choke point | the runtime builds its own authorization request under the realm's prefix |
 | `NAV` in `portal.ts` | `NAV` in `web_portal_kit.ts`, read by the frame and by `paths()` |
 | the console-session adoption (2026-09-30) | DROPPED: single sign-on through `/oauth2/authorize` covers it |
@@ -142,6 +145,63 @@ behind. `tests/protocol/sts_portal_sessions.js` asserts, for the first four
 (Overview, Applications, Password, Security keys), that its own entry is marked
 `aria-current="page"`.
 
+**THE COLUMN IS FILTERED AT DRAW TIME (#2446, #2452).** `GET /account-api/me`
+answers `offers`, and `navBar()` drops a page whose `pages` member is false,
+then a section with nothing left. `NAV` itself stays the whole list:
+`sectionKeyOf()` and `paths()` still read it, so a bookmarked page the column
+omits still knows its section. Absent `offers`, the column is the whole list.
+A tab of Tokens and keys and an enrolment form follow `offers.tabs` and
+`offers.cards` the same way. `portal/portal_offers.ts` is where a switch, and
+a credential the person already holds, become those booleans. An
+administrator's `portalPages.*` false hides that page even when the person
+holds the credential; true does not bring back a page the protocol switch
+has turned off. `portalPages.section.<owned|sharing|signIn>` false hides
+every page in that section the same way. Your account has no section
+switch. Overview's offer key is `overview`. A direct visit of a hidden page
+keeps the shell and draws none of the page. Hiding the page or the section
+does not turn the protocol off. `portalPages.overview.updateCore` and
+`updateExtended` are OFF by default since #2484; on, Overview lets the
+person edit the directory attributes that page shows, required ones and
+the rest, through `POST /account-api/directory-attribute`.
+
+**WHAT OVERVIEW NEVER OFFERS, SWITCHES ON OR NOT (#2484).** #2452 shipped
+both switches on and `editKind()` locking only `uid`, `dn`, `cn`, mail, a
+secret and a binary value, so every person in every upgraded realm could
+rewrite `employeeType` — the seeded XACML policy's role attribute — and
+the rest of what decisions are made of; the PIP (`xacml/xacml_pip.ts`)
+answers ANY attribute on the subject's entry. `account_overview.ts` now
+locks three sources, and its header argues each: `AUTHORITY_ATTRIBUTES`
+(the organisation, employment, relationship, identifier and civil-status
+attributes, and `preferredLanguage`, which has its own card); every
+`AttributeId` a policy stored in the realm names, mapped by the PIP's own
+`directoryAttributeFor()` (`policyAttributes()`); and the attributes behind
+the claims an identity-assurance record covers for THIS person
+(`verifiedAttributes()`). A custom attribute is editable only where its
+definition says `portalEditable`; the switches no longer reach one. A source
+that throws locks every attribute for that request (`STS-PORTAL-0642`).
+**Do not widen this by turning the lock into a denylist of today's
+policies alone**: a policy saved tomorrow names an attribute the person
+may already have rewritten, which is why the fixed list stays.
+**A person's protected fields are locked too** (#2971): `uid`, `cn` and
+`sn`, read from `ProtectedFields.namesOfObject('person')`, because the
+directory refuses their change to anybody without ADMIN_WRITE, and rcbj
+decided on #2978 (2026-12-19) that a name is changed by an administrator or
+by provisioning, never by the person.
+
+**THE WRITE IS ONE COMPARED REPLACE (#2484)**: each editable row carries
+`seen` (`person_editor.valuesToken()` of the values drawn), the form sends
+it back, and `personEditor.replaceValues()` locates, compares, checks and
+writes the attribute in one synchronous turn — a stale token is 409,
+`STS-LDAP-0303`, and nothing is written. **`seen` is OPTIONAL in the
+model** (back-compat with 1.1, where the operation had no such member): a
+body without it is written last-write-wins with no comparison, logged at
+debug. Do not make it required; the `openapi-breaking` check refuses that
+as a break. The portal always sends it. Two request workers can still both
+pass in the same instant (each holds its own copy of the entry until
+replication), which is every directory write's property here;
+`tests/portal_overview_attributes.js` G holds one process to one winner per
+round.
+
 **THE COLUMN BEHAVES AS THE CONSOLE'S SIDEBAR SINCE #1229** (rcbj: "update
 the menu in the User Portal (/portal) to behave the same way as the Admin
 Console. Ideally, code is reused"). Each `NAV` section is a `<details>` of one
@@ -170,6 +230,17 @@ Drawing a page is reading. That distinction is the reason the portal has an
 action of its own at all — see `common/access_gate.ts`'s `ACTION` — and a
 deployment that later lets a helpdesk role READ an account without changing it
 needs the two to have been kept apart from the beginning.
+
+## SENSITIVE VALUES ON THE OVERVIEW ARE MASKED, AND SHOW RECORDS NOTHING (ASVS 5.0.0 14.2.6)
+
+The runtime reads `masking` off `GET /account-api/me` into
+`common/web_mask.ts`, and `web_overview.ts` draws the directory block and
+the *More about you* card through `WebMask.cell()`: a telephone number, a
+home address, a date or place of birth, or a custom attribute marked
+masked is dots and a Show button, which shows the person their own value at
+once. Nothing is recorded: it is their own data (`common/CLAUDE.md`,
+`sensitive_values.ts`). An editable masked box is behind Show too and is
+posted unchanged while hidden.
 
 ## THE REALM'S CUSTOM ATTRIBUTES ON THE OVERVIEW (#700, 2026-11-04)
 
@@ -495,8 +566,9 @@ nothing about it. What this directory does about it:
 * **The old fields are still ACCEPTED and IGNORED**: `role` on
   `POST /account-api/keys`, and `key_role` on `POST /account-api/activation`,
   whose `primary` and `mfa` both mean "register a passkey" and `none` means
-  not. The parent project's vendored protocol jobs send them, and those copies
-  are never edited here. No answer carries `role` or `keyRole` any more; the
+  not. Accepting them keeps a body written before #1135 from being refused.
+  The protocol jobs are maintained here since #430. No answer carries `role`
+  or `keyRole` any more; the
   activation views carry `passkey` and `secondStep`.
 * **The audit rows are role-free**: *created a passkey*, *registered a passkey
   while activating*, and no `role` in any `detail`. The device link's
@@ -710,7 +782,7 @@ What that changed, and why each piece is the way it is:
   the key's algorithm under the person's selected profile — the same
   question the sign-in asks, so the page and the refusal cannot disagree —
   and the page draws `#passkey-post-quantum-refused` with
-  `portal.keys.postQuantumRefused` (seven languages; a warning, not a
+  `portal.keys.postQuantumRefused` (every base catalog; a warning, not a
   refusal, so it is translated as `syncedRefused` is). Under
   `registration-and-sign-in` the armed ceremony offers only ML-DSA and,
   with both lanes on, `lanes` is `["pqc"]`, so the page asks nothing and
@@ -940,6 +1012,21 @@ That is refused in two places on purpose: at `/portal/activate`, where the
 combination would be created, and in `credentials.removeKey()`, where it would
 be arrived at later by removing the password. Same rule, both ends.
 
+## Transaction replay protection (#2447)
+
+`sendOnce()` asks `/account-api/transactions` for an identifier only when
+the index loaded for this sign-in marks that call, and then sends
+`Iya-Transaction-ID` on the call. The identifier is bound to the sign-on
+session that received it and to the one operation it was created for. A
+token from another sign-on session cannot redeem it, and neither can
+another operation. Until that index is loaded, and for
+every operation whose `transaction` is null, the call is unchanged. A
+switch discards the map with the form table. Since #2491 the sensitive
+account writes are marked (`account-api/CLAUDE.md`), so those forms ask
+for an identifier, and a lost answer is asked about through its status
+handle. `common/web_transactions.ts` reads the refusal's
+`error` and does not translate the sentence.
+
 ## THE PORTAL IS AN OAUTH CLIENT OF THIS SERVICE — A PUBLIC ONE SINCE #568
 
 It was a CONFIDENTIAL OpenID Connect relying party from 2026-09-06 to #568:
@@ -981,7 +1068,13 @@ session any more: both are public clients whose tokens die with the sign-on
 session they came from, so a console administrator following the account
 menu's link meets a live sign-on session at `/oauth2/authorize` and is signed
 in with no screen. rcbj's decision 4 on #568. `tests/portal_adopts_console.js`
-went with it.
+went with it. **The link names the console's current username as
+`login_hint`** (`admin-ui/web_shell.ts`). `route()` prefers that query over
+`sts-portal-account`, passes it to `beginSignIn()` and strips it from the
+address before the request. An empty value means no hint. A bookmark of
+`/portal` that still holds a stale `sts-portal-account` is unchanged: that
+name is still sent, and a name with no live session is still the sign-in
+screen.
 
 ## Two sign-outs, and they are two different acts (2026-09-06)
 
@@ -1009,8 +1102,10 @@ authorization request and the sign-out's address are the bytes they were.
   (`sts-portal-account`), written when `/account-api/me` is read and removed
   when the list says off, and sent as `login_hint` on every sign-in the
   runtime starts — a step-up's among them, so a step-up is of this tab's
-  account. `authorizeUrl()` copies a sign-in's extra parameters into the
-  request as before, except the runtime's own (`expect`, `another`,
+  account — unless the page's own `login_hint` query names one, which
+  `route()` prefers and then strips. `authorizeUrl()` copies a sign-in's
+  extra parameters into the request as before, except the runtime's own
+  (`expect`, `another`,
   `login_hint`: `OWN_EXTRAS`), which never leave the tab.
 * **THE ACCOUNT MENU** (`PortalShell.accountMenu()`) is a `<details>` AFTER
   Sign out — `tests/portal_refresh.js` 6 holds Refresh and Sign out side by
@@ -1028,9 +1123,9 @@ authorization request and the sign-out's address are the bytes they were.
 * **A SWITCH** asks over a form typed in, aborts what is in flight —
   `sendOnce()`, `ownerJson()` (the owner token's requests, #607) and the
   token requests — and discards `me`, the page for nobody's locale
-  (`nobody`), the form table, the view, the flash, the owner token and
-  its scopes, and the client's tokens and key; an answer for another
-  subject than the one switched to is refused. **A switch whose sign-in
+  (`nobody`), the form table, the transaction map, the view, the flash,
+  the owner token and its scopes, and the client's tokens and key; an
+  answer for another subject than the one switched to is refused. **A switch whose sign-in
   cannot be started** (a pushed request the network refused) draws
   *Switching accounts failed* and keeps the tab's account, as the
   console's does (#731, `admin-ui/CLAUDE.md` 8c-iv,
@@ -1052,7 +1147,8 @@ authorization request and the sign-out's address are the bytes they were.
   they authorize, and with two accounts signed in "you" is no longer
   obvious. So, with more than one live account in the browser's list, the
   request names the account it will be approved as (`device-as`,
-  `portalDevice.request.as`); otherwise the page is the one it was. A
+  `portalDevice.request.as`); the page also shows every requested RFC 8707
+  resource before approval. A
   `verification_uri_complete` opened in a new tab has no account of its own
   and signs in as any tab does: the picker where nothing chooses.
 * **THE LIST IS FETCHED ONLY WHERE THE SHELL SAYS SO** (`data-sts-accounts`,
@@ -1069,6 +1165,38 @@ carried**, for #538's reason: a parameter a link put on the URL
 (`?user=<somebody>`) must never be drawn back into a signed-in page. A message
 a write left is held in the runtime and drawn once, never on the URL, so there
 is no `done` to carry or to drop.
+
+## The smartphone layout: the column behind a Menu button (#2466, 2026-12-07)
+
+rcbj: optimise the portal for a phone, lose nothing, choose by screen size,
+and leave the desktop's look alone; the menu block was always at the top.
+**The width decides, in the stylesheet, and nothing else** — `PHONE` in
+`web_portal_kit.ts`, `(max-width:40rem)`, the same question
+`WebCardCss.PHONE` asks for the card surfaces. No user agent is read and the
+runtime never asks `matchMedia`.
+
+* **The frame draws `PortalShell.menuToggle()`** at the top of `.side`, before
+  the column's card (`NAV_CARD_ID`), closed, with `aria-controls` and
+  `aria-expanded`. Outside the query `.navtoggle{display:none}` is the ONLY
+  rule that names it — `tests/portal_phone_layout.js` 4 holds that — so a
+  desktop draws the frame as it did; the bytes of the frame changed by the
+  button and the card's id, which nothing else reads.
+* **A BUTTON AND NOT A `<details>`**: a `<details>` cannot be held open by a
+  media query, so a desktop could meet a closed one. The runtime's `onClick()`
+  hands the click to `PortalShell.toggleMenu()`, which flips `navopen` on
+  `.side`; a page drawn anew is drawn closed, which is what closes it after a
+  link is followed.
+* **On a phone** `.side` is sticky at the top on the page's colour, the card
+  is hidden until `navopen`, then shown in place with the sections stacked
+  (overriding `WebNavSections.narrowCss()`'s row, which still serves widths
+  between 40rem and 52rem) and links a finger's height. The cards lose
+  padding, the header's buttons shrink, the account menu's panel hangs from
+  the row so it opens inside the screen, and `.main .card` scrolls sideways
+  — Recent sign-ins is seven columns and two buttons a row, and dropping a
+  column would lose a control.
+* **The realm's banner and split header** keep their bleed to the screen's
+  edge with the phone's smaller body padding (`:root[...]`, to outrank
+  `BRAND_CSS`).
 
 ## `beginAuthentication()` and not a bare redirect
 
@@ -1487,6 +1615,26 @@ is replaced by a folded note, and the act is refused before a key is generated
 (`view.fresh.handle` names it), as the TLS card's new row does.
 `common/CLAUDE.md` 3ab, continued, argues the storage.
 
+### THE KEY-ALGORITHM CHOICE IS NAMED, NEVER AN ID (#2713, 2026-12-12)
+
+#2694 gave both key-pair cards a key-algorithm select, and it drew the bare
+ids. Each profile now carries `keyAlgChoices` — `{ id, name, family }`, the
+name the registry's label (what the console's leaf form draws) and the family
+`pki.signingKeyFamily()`'s TOKEN — and `defaultKeyAlg`,
+`pki.defaultSigningKeyAlg()`, the one copy of what `issueSigningKeyPair()`
+issues for an empty `key_alg`. The page words the family from its catalog
+(`signingKey.keyFamily.<token>`, the static-surface rule: the API stays
+language-free) and names the default on the first choice
+(`signingKey.keyCaNamed`). **A new family token owes a word in every full
+portal catalog**; `tests/portal_key_algorithm_labels.js` fails otherwise, and
+also holds the classification against its own reading of the ids. ML-KEM is
+left out of the offer, since it signs nothing; the console's application
+forms keep it, for an encryption certificate. **The `generate` act holds
+`key_alg` to the same list** and refuses anything else 400 `STS-PORTAL-0643`
+before the lock, the cap and the rate limit, so nothing is generated; the
+check is here and not in `issueSigningKeyPair()`, which the console issues
+encryption certificates through.
+
 ## A TLS CLIENT CERTIFICATE, THE THIRD CARD ON `/portal/signing-key` (2026-09-13)
 
 Asked for by rcbj beside the RFC 7523 and RFC 7522 key pairs: a person generates
@@ -1695,6 +1843,11 @@ withdrawal does; four things are this page's:
 * **No script, real forms**, paged by application (twenty per page). The
   console's and the API's counterpart of *Withdraw everything for this
   application* is `revoke-application-consent` (rule 7).
+* **A scope's description rides on the view (#1329).** `groupsOf()` attaches
+  `descriptions`, the `{ tag, text }` rows the consent screen carries, so
+  the browser can show a sentence beside the scope without loading the
+  consent catalogs. The server copied the six built-in OpenID Connect
+  sentences onto the row.
 
 ## `/portal/gnap`: THE ACCESS YOU GAVE THROUGH GNAP (2026-10-03, #432 phase 7)
 
@@ -2065,6 +2218,125 @@ pre-authorized offer).
   default is not recorded as a choice, so a change of the setting before
   the wallet redeems still applies. `oid4vc/CLAUDE.md` has where it goes.
 
+## `/portal/tokens-and-keys`: A TAB PER KIND, OVER THE EXISTING CARDS (#2053, 2026-11-23)
+
+rcbj: "The user portal needs to provide a page where a user can register
+each of these application artifacts." Under *How I sign in*: Hardware
+tokens, OATH tokens, YubiKey OTP, PIV, SSH user certificates, and OpenPGP
+and S/MIME — the names and order of a person's Credentials sub-tabs on the
+console (#2052). `web_tokens_and_keys.ts` draws each tab with the card of
+the page that already had it (`web_tokens.ts`'s `heldCard()`,
+`claimCard()`, `enrolCard()`, `certificatesCard()`, `escrowCard()`;
+`web_mfa.ts`'s `hotpCard()`, `yubiCard()`; `web_openpgp.ts`'s body), so
+there is one copy of each. **#2308 took Security keys (`/portal/tokens`)
+and OpenPGP and mail encryption (`/portal/openpgp`) out of the column**,
+because each was that copy a second time. Their cards and account-api
+operations stay; a bookmark of either address is sent to the matching tab
+(`#tk-hardware-tokens`, `#tk-openpgp`); the forms still post to those
+paths. `/portal/mfa` is unchanged.
+
+**Two runtime parts made it possible, both general.** A page may
+`compose` other GET operations into its view (each member that view, or a
+refusal its tab draws), and name in `members` where a form posts → the
+member its answer replaces (`''` for the page's own): a card's form still
+posts to its own page and so to its own `/account-api` operation, and
+`answered()` puts the answer back into this page, which keeps its address
+and its tab. A post that answers no view (SSH's) keeps its answer as
+`<member>Answer` while the page is asked again, which is how an issued
+certificate is shown once. And a form may name fields the operation
+takes as a list or an integer (`data-array`, `data-integer`;
+`PortalRuntime.typedFields()`), since the account API refuses a string
+there. The tabs are fragments the stylesheet shows (`.ptabs`, `:target`).
+
+The page is drawn from `GET /account-api/tokens-and-keys` (the tokens
+view; its own operation because a page is drawn from the one GET that
+mirrors it) and composes `GET /account-api/mfa`, `/account-api/openpgp`
+and `/account-api/ssh/certificates`. **SSH is the one new card**: the
+list with Revoke and an issue form over the existing SSH operations,
+which take `account:manage` beside `ssh:certificate`; their POSTs mirror
+`/portal/ssh` and `/portal/ssh/revoke`, which are form targets and no
+page. `tests/portal_tokens_and_keys.js` holds it.
+
+**#2302 folds the PIV how-to and opens each certificate.** The intro, the
+`ykman` commands and the note that their option values are lower case on
+some systems are one `<details class="piv-howto">`, shut by default. The
+slot column takes only its width and the serial the rest
+(`table.pivcerts`). Each certificate's subject is a link
+(`data-piv-cert`) that asks `GET /account-api/tokens/certificate?serial=`
+for a PIV certificate on the caller's own entry and draws the console's
+details dialog (`web_piv_certificate.ts`,
+`CertificateViews.ownDetailsView()`). The runtime's `apiJson` answers
+`{ status, json }`; the dialog reads the view inside it. A certificate in
+the chain is text: it is not on the person's entry, so the door would
+answer it 404. `STS-ACCOUNT-0026` is a serial they do not hold,
+`STS-ACCOUNT-0025` a certificate that cannot be described.
+
+The SSH and OpenPGP tabs use that chooser for every box a person fills.
+An OpenSSH public key file becomes one authorized-key line in the
+browser, because the issuer takes a line and refuses PEM; an OpenPGP
+public key and a clearsign go back into the box as the file wrote them,
+checksum included; an ML-KEM public key is a subject public key. A
+certificate the service already holds is a download: the SSH certificate
+just issued (`ssh-user-cert.pub`, and `ssh-user-cert-pqc.pub` when a
+post-quantum sibling was issued) and the S/MIME certificate
+(`smime.pem`). The SSH list opens a dialog from the row
+(`web_ssh_certificate.ts`); that list does not carry the OpenSSH line.
+The S/MIME subject asks `GET /account-api/openpgp/certificate` for the
+same details view. `STS-ACCOUNT-0027` is an entry with no S/MIME
+certificate that can receive now, and `STS-ACCOUNT-0025` one that cannot
+be described. The `gpg` and `openssl` recipes fold into
+`<details class="piv-howto">`, shut by default. The challenge and the
+ciphertext stay on the page.
+
+## `/portal/tokens`: A PERSON'S SECURITY KEYS AND SMART CARDS (#1955 P1, 2026-11-20)
+
+**#2308 took this page out of the column.** The cards are the Hardware
+tokens tab, the claim on the OATH tab, and the PIV tab of
+`/portal/tokens-and-keys`. The address opens the Hardware tokens tab.
+What follows is the account API, which the forms still post to.
+
+Under *How I sign in*, beside Passkeys, until then: the physical tokens
+the register
+(`common/hardware_tokens.ts`) records the person as holding, drawn by
+`web_tokens.ts` from `GET /account-api/tokens` (`account_tokens.ts`), and
+one act, **I lost this key** (`POST /account-api/tokens`, `action: lost`,
+`recentAuth`). The token key is the one identifier from the body; the act
+runs with `onlyHolder` set to the token's subject, so another person's
+token matches nothing (A01) and a credential somebody else registered on
+the same key is left for an administrator. A person whose lost key was
+their only way in is told to use an activation link or recovery codes,
+because the removal passes the last-way-in guard. The words are
+`portalTokens`'s.
+
+**SINCE #1955 P4 THE PAGE ALSO CLAIMS AN IMPORTED ONE-TIME CODE TOKEN**:
+`action: claim` on the same operation, with the serial printed on the token
+and a code it shows now (`common/oath_tokens.ts`'s `claim()`). The username
+is the token's subject's, the serial and the code the only things from the
+body; it spends the `mfa-code` budget (STS-OATH-0050 when that is out), a
+wrong serial and a wrong code are one refusal (STS-OATH-0043), and the code
+is spent. CAEP credential-change `create` is sent.
+
+**`/portal/mfa` HAS AN HOTP CARD BESIDE THE APP'S (#1955 P4)**: `hotp-start`,
+`hotp-confirm`, `hotp-resync` (two consecutive codes, `code` and `code2`)
+and `hotp-remove` on `changeMfa`, `account_mfa.ts`'s `hotpAct()`. The view's
+`hotp` card carries the pending enrolment's QR code (an `otpauth://hotp`
+URI with its counter, drawn as TOTP's is) and the `ykman otp hotp` command
+that programs a YubiKey's second OTP slot. Confirm and resync spend the
+`mfa-code` budget; remove ends the sessions its codes signed in (#722,
+`{ kind: 'hotp' }`). CAEP's credential type is this service's
+`urn:iya:sts:credential-type:hotp-token`: a token is not an `app`.
+
+**#1955 P2 adds the PIV enrolment form and the escrowed keys** to the same
+page and the same door (`actOnTokens`, `recentAuth`): `enrol-piv` issues the
+CALLER a PIV slot certificate from a request and its YubiKey PIV attestation
+(`common/piv_enrolment.ts`; the target is the token's subject, never the
+body's), `recover-key` hands the caller their own escrowed 9d key, and
+`attach-key` notes which of their tokens it was loaded on. What an act made
+is on the answer's view once (`issued`, `recovered`, as the certificates
+page's `fresh`). A refusal is held to the statuses whose answers carry a
+`view` (400, 404, 409, 503): a profile the core refused (its 403) is a 400
+here, because the account API's 403 is the gate's.
+
 ## `/portal/devices`: A PERSON'S OWN DEVICES (2026-09-23, #130; #164 phase 2, 2026-09-26)
 
 The entries in `ou=devices` the person owns, the applications that used
@@ -2206,6 +2478,20 @@ step-up (`STS-GNAP-0862`: a person named on a request is not thereby the
 owner of what it names) and reads the lowered limits back (`0866` raised,
 `0867` failing the type's schema), all before the answer is claimed.
 
+## `/portal/access-request`: A PERSON'S OWN AUTHZEN ACCESS REQUESTS (#1204)
+
+**The hosted form of an AuthZEN requestable denial (`form_url`) and a
+request's ticket (`links.ticket`)**, two `/account-api` operations
+(`portal_access_request.ts`) drawn by `web_access_request.ts`, behind
+`authzen.accessRequestForm`. A page of its own beside
+`/portal/access-requests`, never a section of it: that page is where a
+person decides somebody ELSE's request as an approver, and this one is
+where they make and follow their OWN. The query names a denial
+(`evaluation_id`) or a request (`request`), never a person; the library
+answers only the denial's or the request's subject, and the same 0147
+whether or not the thing exists. Nothing on it names who approves.
+`authzen/CLAUDE.md` has the library's half.
+
 ## `/portal/claim-sources`: CONNECTED CLAIM SOURCES (#147, 2026-09-24)
 
 The setup phase of OpenID Connect Claims Aggregation, the person's own. Every
@@ -2252,12 +2538,16 @@ page, each answer carrying the slice and a paging member beside it
 | `/portal/claim-sources` | `providers`, the realm's Claims Providers (`ou=claimproviders` grows with what an operator registers) | `page`; `linked` counts the person's links over every page | the whole register |
 | `/portal/sign-ins` | `rows`, the person's assessed sign-ins of the configured window (`audit.authenticationHistoryDays`, thirty by default), each with the application the sign-in named | `page`; paged IN THE STORE (`limit`/`offset`, `total` from the count), so a page reads twenty rows | the risk engine's default fifty, silently truncated |
 | `/portal/email` | `sent`, the outbox's messages to the person | `sentPage`, beside `sentPaging` — named because the page holds other things than the list | the newest twenty, silently truncated |
+| `/portal/tokens-and-keys` | `tokens`, the hardware tokens the person holds (a lost token stays, and nothing caps how many) | `tokensPage`, beside `tokensPaging`; the same parameter on `GET /account-api/tokens` | the whole holder index |
+| `/portal/tokens-and-keys` | the SSH tab's `certificates`, the person's non-expired SSH user certificates (a revoked one stays until it expires; the lifetime settings have no count cap) | `sshPage`, beside `paging` | every certificate `certificatesOf` returns |
 
 `PortalKit.pageNav()` (`web_portal_kit.ts`) draws the control for a list that
 moves on a parameter of its own and carries the reader's other parameters,
 less `notice`, `problem` and `done`, which belong to the moment they were
-said. The three older lists (consents, GNAP grants, the overview's
-applications and signals) still draw their own `?page=` controls.
+said. A tabbed page passes the tab's fragment, written after the query, so
+moving a page leaves the tab open. The three older lists (consents, GNAP
+grants, the overview's applications and signals) still draw their own
+`?page=` controls.
 
 **Left unpaged, each with its bound**: devices (`devices.maxPerPerson`),
 app passwords (`appPasswords.maxPerPerson`), passkeys
@@ -2266,9 +2556,11 @@ app passwords (`appPasswords.maxPerPerson`), passkeys
 (`pki.personTlsClientCertificateMax`), EAB keys and SCEP challenges (10 a
 person), self-issued subjects (10), CIBA and GNAP requests waiting (each
 expires with its request), administrative consents (`portal_consents.ts`
-argues it), and `/portal/wallet`'s credential configurations — a `<select>`
-over the realm's configurations, not a table, and a menu is drawn whole so it
-can be chosen from.
+argues it), the PIV certificate table and the escrowed-key table (both are
+the enrolment cap, `pki.enrollmentMaxCertificatesPerEntry`), and two menus
+that are drawn whole so they can be chosen from: `/portal/wallet`'s
+credential configurations, and the escrow attach menu on Tokens and keys
+(`tokenChoices`, every token that is not lost).
 
 ## `/portal/reset-password`: THE SECOND UNAUTHENTICATED PAGE (2026-09-13)
 
@@ -2277,7 +2569,13 @@ can be chosen from.
 `stsPasswordResetExpires`, `security.passwordResetTtlMinutes`), REMOVES the
 current password into the history, signs the person out everywhere, and hands
 the administrator `…/portal/reset-password?user=<name>&token=<token>` once.
-This page spends it. It is `/portal/activate`'s shape and for its reasons, with
+This page spends it. **Spending it SIGNS THE PERSON OUT EVERYWHERE** (#2123,
+ASVS 5.0.0 7.4.3, rcbj 2026-11-24): `AccountReset.endEverySession()` asks
+`logout.terminate()` for every session of the identity, as the administrator's
+reset does. That matters for a link the person asked for at
+`/portal/forgot-password`, which removes nothing when it is issued. A failure is
+said (`STS-PORTAL-0638`) and does not undo the password. It is
+`/portal/activate`'s shape and for its reasons, with
 three differences:
 
 * **GET checks the link before drawing the form** (rate limited on
@@ -2444,7 +2742,7 @@ federation half.
 The Overview's "Bound to this browser" row already said yes or no
 (#725). A sign-on whose fact is `skipped` says "binding skipped" and the
 reason tokens the session stored (`overview.deviceBoundSkipped`,
-`{reasons}`, in the seven base catalogs). `fact` and `reasons` are
+`{reasons}`, in every base catalog). `fact` and `reasons` are
 language-free on the account answer; the browser translates. `pending`,
 `timedout` and `none` stay "No". The portal is this origin, so it does
 not use a site-scoped or federated DBSC session.
@@ -2472,3 +2770,85 @@ would need the policy widened, and nothing else wants it. The limits arrive on
 the Overview's `photo.limits` and are the server's to enforce:
 `common/CLAUDE.md` (3db).
 
+
+## `/portal/openpgp`: A PERSON'S OpenPGP KEY AND MAIL ENCRYPTION (#1955 P6, 2026-11-20)
+
+**#2308 took this page out of the column.** The cards are the OpenPGP and
+S/MIME tab of `/portal/tokens-and-keys`, and the address opens that tab.
+The account API below is unchanged, and the forms still post here.
+
+Until then, under *How I sign in*, beside Security keys, drawn by
+`web_openpgp.ts` from
+`GET /account-api/openpgp` (`account_openpgp.ts`): the registered key, the
+registration (ask for a challenge, sign it with `gpg --clearsign` — the card
+signs on a YubiKey — paste key and signed text), the Web Key Directory
+opt-in, the S/MIME certificate and the mail encryption choice. Seven acts on
+`POST /account-api/openpgp` (`challenge`, `register`, `remove`, `publish`,
+`withdraw`, `mail-encryption`, `smime`), all `recentAuth`: what mail to a
+person is encrypted to decides who can read their reset links. The username
+is always the token's subject. The logic is `common/openpgp_keys.ts`
+(`common/CLAUDE.md`); the words are `portalOpenpgp`'s, every base catalog.
+
+## `/portal/self-service`: THE HOSTED SELF-SERVICE PAGE (#1395 phase 3, 2026-12-19)
+
+`portal_registration.ts` held `/account-api/self-service` from PR #2754,
+an API only; phase 3 of #1395 asks for a hosted page as well, and this is
+it. `GET /account-api/self-service` (`selfServiceView()`) is the page's
+view and `web_self_service.ts` draws it. The page holds no rule: what is
+offered is `RegistrationPolicy.allowed()` over the realm's switches, and
+every refusal is the operation's.
+
+* **The master switch off is a 200 that offers nothing**, not the 403 the
+  acts answer, because the column already hides the page then
+  (`PortalOffers`' `selfService`, `selfService.enabled` AND
+  `portalPages.selfService`), and `tests/account_api.js` draws every page
+  for a person who is signed in.
+* **A section that is off reads nothing.** The view reads a store only for
+  a section its switch offers; a section that cannot be read says
+  `readable: false` and the rest is drawn.
+* **One form per profile attribute**, so a save writes that attribute and
+  no other (a whole-profile form would write every value back), and a
+  value held several times is one line each. The runtime's
+  `typedFields()` gained `data-lines`, `data-boolean` and
+  `data-object="attributes"` for it; `tests/account_api.js` 2d reads a
+  dotted name's head as the member.
+* **The export is a POST twin** (`postSelfServiceExport`) answering
+  `files`, because the runtime saves an act's files and a GET answer is a
+  page's view. It changes nothing and records the GET's audit row.
+* **A deletion request answers `signedOut: true`**: the account is
+  disabled, and the next page would be refused.
+* **The view asks for a recent sign-in**, as the GETs it draws from do.
+* **Marketing goes both ways (rcbj, 2026-12-19)**: `acceptMarketing()` is the
+  withdrawal's twin, offered (`canAccept`) to a person who has not agreed
+  while `selfService.marketingConsent` is on (`RegistrationPolicy`'s
+  `acceptMarketing`). Each is a versioned line appended under the person's
+  `RegistrationLock`, and a change to what is already their choice writes
+  nothing — two tabs agreeing at once write one line; a lock not taken is
+  `STS-SREG-0047`. `marketingAccepted()` reads any `marketing <version>` but
+  `0` as yes.
+* **Every answer is in the person's language (rcbj, 2026-12-19)**:
+  `say()` reads `portalSelfService.say.*` through `ctx.translatorFor()`,
+  as the other providers do. Audit notes stay English. **An attribute
+  value's refusal too** (rcbj's answer on #2969): `ldap/person_editor.ts`'s
+  `checkCreateValues()` answers its English `error` AND a `reason` — the
+  rule it applied (`several`, `tooLong`, `control`, `policy`,
+  `format.<format>`) and its parameters — and the answer is
+  `say.editor.<rule>`; the English goes on the audit row. A rule not in
+  `EDITOR_REASONS` is answered `say.field`, so a new format in the editor
+  owes a sentence in every base catalog (the test reads `FORMAT_HINTS`).
+  The editor's English is unchanged for its other callers.
+
+`tests/self_service_portal.js` holds all of it, the marketing lock and
+the languages included; `tests/terms_reacceptance.js` holds the terms
+step.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`PortalProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

@@ -60,11 +60,11 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import credentials = require('../common/credentials');
-import validation = require('../common/validation');
 import passkeyPolicy = require('../common/passkey_policy');
 import webauthnPolicy = require('../authn/webauthn_policy');
 import authn = require('../authn/authn');
 import ModelZod = require('../common/model_zod');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -72,9 +72,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 // `/portal/keys`' query: nothing since 2026-10-28 (rcbj). #470's `named`,
 // the passkey just registered whose nickname form the page opened, went
@@ -260,7 +257,7 @@ class AccountKeys {
                         lanes: webauthnPolicy.lanes() };
     if (pending) {
       const rpId = authn.rpIdOf(base);
-      const lane = String(pending.lane || 'classical');
+      const lane = webauthnPolicy.laneOf(pending.lane) || 'primary';
       // THE NAME THE PROMPT SHOWS (#533), the policy's userDisplayName
       // first — the post-quantum lane's naming ML-DSA (#643).
       const user = credentials.laneUser(username,
@@ -323,7 +320,7 @@ class AccountKeys {
     const held = waiting || {};
     const reported = !!credential && typeof credential === 'object' &&
       Object.prototype.hasOwnProperty.call(credential, 'capabilities');
-    const lane = String(held.lane || 'classical');
+    const lane = webauthnPolicy.laneOf(held.lane) || 'primary';
     const classicalOnly = held.classicalOnly === true;
     const offers = reported && !held.upgrade && !!held.id &&
       !classicalOnly &&
@@ -458,13 +455,15 @@ class AccountKeys {
       // checks. `body.role` is not passed (#1135): it is ignored.
       const begun: Json = credentials.beginKeyEnrolment(username, {
         kind: String(body.kind || ''),
-        // The lane (#643), refused there where the realm does not offer it.
-        lane: String(body.lane || 'classical'),
+        // The lane (#643), refused there where the realm does not offer it;
+        // `classical`, the primary lane's name until #2444, is still taken.
+        lane: webauthnPolicy.laneOf(body.lane) || 'primary',
         // The classical retry (#944), refused there where it is forbidden.
         classicalOnly: String(body.algorithms || '') === 'classical' });
       if (!begun.ok) {
         log.debug("Leaving AccountKeys.enrol(). Refused to start.");
-        return refused(400, ctx.errorCodes.codeOf(begun) || 'STS-PORTAL-0033',
+        return refused(HttpStatus.BAD_REQUEST, ctx.errorCodes.codeOf(begun) ||
+          'STS-PORTAL-0033',
           (begun.errors || ['The enrolment could not be started.'])[0]);
       }
       audit.record({
@@ -472,7 +471,7 @@ class AccountKeys {
         actor: username, outcome: 'success',
         summary: username + ' started creating a passkey',
         detail: { kind: begun.kind || 'any',
-                  lane: begun.lane || 'classical',
+                  lane: begun.lane || 'primary',
                   classicalOnly: !!begun.classicalOnly,
                   excluded: begun.exclude.length,
                   address: websecurity.addressOf(req) }
@@ -496,7 +495,7 @@ class AccountKeys {
       }
       if (!credential) {
         log.debug("Leaving AccountKeys.enrol(). No ceremony ran.");
-        return refused(400, 'STS-PORTAL-0034',
+        return refused(HttpStatus.BAD_REQUEST, 'STS-PORTAL-0034',
           'Your browser did not run the ceremony, so there is nothing to ' +
           'register. A passkey is created by the browser and there is no ' +
           'form that can do it.');
@@ -505,7 +504,8 @@ class AccountKeys {
       const rpRefusal = authn.rpIdProblem(base);
       if (rpRefusal) {
         log.debug("Leaving AccountKeys.enrol(). The RP ID does not fit.");
-        return refused(400, 'STS-PORTAL-0035', rpRefusal);
+        return refused(HttpStatus.BAD_REQUEST, 'STS-PORTAL-0035',
+                       String(rpRefusal));
       }
       // WHAT WAS ASKED FOR, read before the answer can drop the pending
       // enrolment: a browser that could not run the ceremony is told about
@@ -524,7 +524,7 @@ class AccountKeys {
       } catch (e) {
         log.debug("Caught in AccountKeys.enrol(): " + ((e && e.message) || e));
         log.debug("Leaving AccountKeys.enrol(). It threw.");
-        return refused(500, 'STS-PORTAL-0036',
+        return refused(HttpStatus.INTERNAL_SERVER_ERROR, 'STS-PORTAL-0036',
                        'The passkey could not be created. Try again.');
       }
       if (!done.ok) {
@@ -564,7 +564,8 @@ class AccountKeys {
               'security key".';
         }
         log.debug("Leaving AccountKeys.enrol(). Refused: " + done.reason);
-        return refused(400, ctx.errorCodes.codeOf(done) || 'STS-PORTAL-0036',
+        return refused(HttpStatus.BAD_REQUEST, ctx.errorCodes.codeOf(done) ||
+          'STS-PORTAL-0036',
                        why);
       }
       // CAEP credential-change (#145), the key described by what its
@@ -604,7 +605,8 @@ class AccountKeys {
     }
 
     log.debug("Leaving AccountKeys.enrol(). Unknown action.");
-    return refused(400, 'STS-PORTAL-0026', 'Unknown action "' + action +
+    return refused(HttpStatus.BAD_REQUEST, 'STS-PORTAL-0026',
+                   'Unknown action "' + action +
                    '". There are three: begin, finish and cancel.');
   }
 
@@ -730,7 +732,7 @@ class AccountKeys {
         access: 'person',
         query: KEYS_QUERY,
         handler: function (req, res, caller: AccountCaller,
-                           input): unknown {
+                           _input): unknown {
           return ctx.json(res, 200, self.view(caller, ctx.baseUrlOf(req)));
         } },
       { method: 'POST', path: ctx.BASE + '/keys', operationId: 'enrolKey',

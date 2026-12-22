@@ -37,6 +37,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({
   name: 'cell_enrollment_placement', level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const RUN = nodeCrypto.randomBytes(3).toString('hex');
@@ -113,7 +114,7 @@ function installWorld(cells, keystore, cellLocator) {
 function fakeRes() {
   log.debug("Entering fakeRes().");
   const res = {
-    statusCode: 200, headers: {}, body: null, headersSent: false,
+    statusCode: HttpStatus.OK, headers: {}, body: null, headersSent: false,
     status: function (code) {
       res.statusCode = code;
       return res;
@@ -352,7 +353,7 @@ async function checkAcmePlacement(t, acme, jws, helpers, cellLocator,
   };
   const refused = fakeRes();
   answered = await server.placeRequest(newAccount(null), refused);
-  t.check(answered && refused.statusCode === 503 &&
+  t.check(answered && refused.statusCode === HttpStatus.SERVICE_UNAVAILABLE &&
           errorCodes.codeOf(refused) === 'STS-CELL-0100' &&
           !!refused.headers['replay-nonce'],
           'and refused 503 STS-CELL-0100, with a Replay-Nonce, when a cell ' +

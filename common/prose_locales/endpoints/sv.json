@@ -1,4 +1,8 @@
 {
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "Fortsätt i lämnameddelandet"
+  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "Vad XACML-ytan är"
@@ -31,6 +35,38 @@
     "en": "3cca9630a4d544af",
     "text": "AuthZEN-anroparna, som en fjärr-PEP SLÄPPER IN"
   },
+  "endpoints.route./xacml/pep/proxy.name": {
+    "en": "739682a1ecd3fb3e",
+    "text": "Konfigurationen för omvänd proxy, för en fjärr-PEP att TILLÄMPA"
+  },
+  "endpoints.route./xacml/pep/settings.name": {
+    "en": "6bae1b3fbf022a6d",
+    "text": "En fjärr-PEP:s hanterade inställningar, för att den ska TILLÄMPA dem"
+  },
+  "endpoints.route./xacml/pep/listener-certificate.name": {
+    "en": "96d34844bd14ca01",
+    "text": "En fjärr-PEP-lyssnares certifikat, över dess egen nyckel"
+  },
+  "endpoints.route./xacml/pep/introspect.name": {
+    "en": "82423c6f4bbc4b7f",
+    "text": "Tokenintrospektion, för en fjärr-PEP:s proxy"
+  },
+  "endpoints.route./xacml/pep/basic.name": {
+    "en": "386c0d38a90c8eea",
+    "text": "HTTP Basic, validerat för en fjärr-PEP:s proxy"
+  },
+  "endpoints.route./xacml/pep/saml.name": {
+    "en": "f5df4c2323752626",
+    "text": "En SAML 2.0-försäkran, validerad för en fjärr-PEP:s proxy"
+  },
+  "endpoints.route./xacml/pep/session.name": {
+    "en": "839d7610564c5a81",
+    "text": "Är en inloggningssession aktiv, för en fjärr-PEP:s proxy"
+  },
+  "endpoints.route./xacml/pep/identity.name": {
+    "en": "b9af583a88501df2",
+    "text": "Det som en fjärr-PEP:s väg vidarebefordrar till sitt program"
+  },
   "endpoints.route./xacml/pep/heartbeat.name": {
     "en": "9570c5ba15aef084",
     "text": "Vad en fjärr-PEP har tillämpat"
@@ -62,6 +98,22 @@
   "endpoints.route./access/v1/access-requests.name": {
     "en": "4b0c4feb0af59f04",
     "text": "Skicka in en åtkomstbegäran"
+  },
+  "endpoints.route./access/v1/access-requests/schema.name": {
+    "en": "e39be1976aa651db",
+    "text": "Inlämningsschemat för en åtkomstbegäran"
+  },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation.name": {
+    "en": "c633cd939009e41d",
+    "text": "En åtkomstbegärans Catalogs Document"
+  },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlements.name": {
+    "en": "2fc2571728b32fa3",
+    "text": "En åtkomstbegärans katalog över behörigheter"
+  },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.name": {
+    "en": "5f8ce1079e6acc57",
+    "text": "En åtkomstbegärans beroende katalog"
   },
   "endpoints.route./access/v1/access-requests/:id.name": {
     "en": "c8bcbb33d07cfb8f",
@@ -126,6 +178,26 @@
   "endpoints.route./gnap-api/approve/:id.name": {
     "en": "6bde2975aeb9128a",
     "text": "Besvara ett GNAP-godkännande"
+  },
+  "endpoints.route./gnap-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "Skapa en transaktionsidentifierare"
+  },
+  "endpoints.route./gnap-api/transactions/status.name": {
+    "en": "2f15f0afa76ea635",
+    "text": "Läsa en transaktionsidentifierare"
+  },
+  "endpoints.route./gnap-api/transactions/revoke.name": {
+    "en": "db844d58531420a6",
+    "text": "Återkalla en transaktionsidentifierare"
+  },
+  "endpoints.route./gnap-api/transactions/probe.name": {
+    "en": "885d003747b342df",
+    "text": "Lösa in en transaktionsidentifierare"
+  },
+  "endpoints.route./gnap-api/transactions/probe-navigation.name": {
+    "en": "a0bf38d5443bc5bd",
+    "text": "Lösa in en navigeringstransaktionsidentifierare"
   },
   "endpoints.route./.well-known/gnap-as-rs.name": {
     "en": "0fd056c79efdd3a0",
@@ -259,6 +331,14 @@
     "en": "f399711ce1261bf4",
     "text": "Varje CRL och OCSP-responder som den här tjänsten publicerar"
   },
+  "endpoints.route./pki/ssh-user-ca/:scope.name": {
+    "en": "a3f367e6aa3bd539",
+    "text": "Sfärens publika nyckel för OpenSSH-användar-CA:n"
+  },
+  "endpoints.route./pki/ssh-user-krl/:scope.name": {
+    "en": "a6ecaa76d097f280",
+    "text": "Sfärens återkallelselista för OpenSSH-användarnycklar"
+  },
   "endpoints.route./admin-api/xacml.name": {
     "en": "d3b1d402a612012c",
     "text": "XACML-konsolsidan som JSON"
@@ -278,6 +358,10 @@
   "endpoints.route./admin-api/xacml/peps.name": {
     "en": "7f8ea0c37cf4776c",
     "text": "Fjärrtillämpningspunkterna som JSON"
+  },
+  "endpoints.route./admin-api/xacml/pep-clusters.name": {
+    "en": "eb3f571462b2ef4a",
+    "text": "Fjärr-PEP-klustren som JSON"
   },
   "endpoints.route./admin-api/xacml/monitor.name": {
     "en": "c31e79f61be7e43b",
@@ -395,6 +479,22 @@
     "en": "bfb6c6f542c0607b",
     "text": "/Me, det autentiserade subjektet"
   },
+  "endpoints.route./.well-known/openpgpkey/:domain/hu/:hash.name": {
+    "en": "b042a2652a9771c9",
+    "text": "Web Key Directory-nyckel (avancerad metod)"
+  },
+  "endpoints.route./.well-known/openpgpkey/:domain/policy.name": {
+    "en": "f0c7c4485ab23e66",
+    "text": "Web Key Directory-policy (avancerad metod)"
+  },
+  "endpoints.route./.well-known/openpgpkey/hu/:hash.name": {
+    "en": "a8849e1ec8b477d5",
+    "text": "Web Key Directory-nyckel (direkt metod)"
+  },
+  "endpoints.route./.well-known/openpgpkey/policy.name": {
+    "en": "d9805e391b15a7b9",
+    "text": "Web Key Directory-policy (direkt metod)"
+  },
   "endpoints.route./.well-known/hoba/register.name": {
     "en": "b95adde7badbdef3",
     "text": "Registrera en publik HOBA-nyckel"
@@ -402,6 +502,18 @@
   "endpoints.route./tls/sign-in.name": {
     "en": "a670f321ddd2f009",
     "text": "Logga in med ett klientcertifikat"
+  },
+  "endpoints.route./authn/certificate/continue.name": {
+    "en": "801f4e0b4934b5df",
+    "text": "Certifikatinloggning på en egen lyssnare"
+  },
+  "endpoints.route./authn/certificate/accept.name": {
+    "en": "130c6d22a0ec27af",
+    "text": "Acceptera en certifikatfortsättning"
+  },
+  "endpoints.route./authn/certificate/holder.name": {
+    "en": "15c6f90d7f378c82",
+    "text": "Innehavaren av en certifikatfortsättning"
   },
   "endpoints.route./tls/server-certificate.name": {
     "en": "9458f47a8a347911",
@@ -439,6 +551,10 @@
     "en": "6a36418727489219",
     "text": "Tjänstens ikon"
   },
+  "endpoints.route./web/csp-report.name": {
+    "en": "4c905dd496d09bb9",
+    "text": "Rapporter om överträdelser av Content Security Policy"
+  },
   "endpoints.route./web/card.css.name": {
     "en": "96ed2387e40a779a",
     "text": "De offentliga ytornas kortformatmall"
@@ -446,6 +562,10 @@
   "endpoints.route./web/footer.css.name": {
     "en": "b1ae9012425d7c77",
     "text": "Sidfotens formatmall"
+  },
+  "endpoints.route./web/browser-check.js.name": {
+    "en": "c00f945d4a14cdbe",
+    "text": "Webbläsarkontrollen som varje skal kör först"
   },
   "endpoints.route./web/theme.css.name": {
     "en": "955c14dc632bdf90",
@@ -647,6 +767,26 @@
     "en": "31b5367e2efd2049",
     "text": "Ett rapportresultat"
   },
+  "endpoints.route./report-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "Skapa en transaktionsidentifierare"
+  },
+  "endpoints.route./report-api/transactions/status.name": {
+    "en": "2f15f0afa76ea635",
+    "text": "Läsa en transaktionsidentifierare"
+  },
+  "endpoints.route./report-api/transactions/revoke.name": {
+    "en": "db844d58531420a6",
+    "text": "Återkalla en transaktionsidentifierare"
+  },
+  "endpoints.route./report-api/transactions/probe.name": {
+    "en": "885d003747b342df",
+    "text": "Lösa in en transaktionsidentifierare"
+  },
+  "endpoints.route./report-api/transactions/probe-navigation.name": {
+    "en": "a0bf38d5443bc5bd",
+    "text": "Lösa in en navigeringstransaktionsidentifierare"
+  },
   "endpoints.route./portal/signals/receive.name": {
     "en": "657c84b412c86001",
     "text": "Portalens mottagningsslutpunkt för Shared Signals"
@@ -658,6 +798,14 @@
   "endpoints.route./admin-api.name": {
     "en": "eb75193bc8755faa",
     "text": "Index för hanterings-API:t"
+  },
+  "endpoints.route./admin-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "Skapa en transaktionsidentifierare"
+  },
+  "endpoints.route./admin-api/transactions/:action.name": {
+    "en": "b9bd6d7d43b40454",
+    "text": "Läs, återkalla eller lös in en transaktionsidentifierare"
   },
   "endpoints.route./admin-api/logout.name": {
     "en": "b068dc8553d2b4f2",
@@ -763,6 +911,14 @@
     "en": "91b14d0429eaa0bc",
     "text": "Certifikatformulärets hjälpare"
   },
+  "endpoints.route./admin-api/console/certificates/:action.name": {
+    "en": "134f5f716b5ca38d",
+    "text": "Certifikatinloggningens certifikatläsare"
+  },
+  "endpoints.route./admin-api/console/directory/:action.name": {
+    "en": "e6f77b813833532d",
+    "text": "Ett maskerat värde visat"
+  },
   "endpoints.route./admin-api/console/applications/:action.name": {
     "en": "18ea7bf0d0fcc0d4",
     "text": "Hjälparen för formuläret för ny applikation"
@@ -783,6 +939,10 @@
     "en": "02bd417f55c9790f",
     "text": "Exportera ett nyckelpar, eller rotera signeringsnycklarna"
   },
+  "endpoints.route./admin-api/mdoc-iaca.name": {
+    "en": "2a0f7fa3f4260418",
+    "text": "Den här sfärens mdoc-CA för utfärdande myndighet"
+  },
   "endpoints.route./admin-api/pki.name": {
     "en": "bc458d477b4de7d9",
     "text": "Certifikatutfärdaren som den här sfären har"
@@ -794,6 +954,14 @@
   "endpoints.route./admin-api/pki/trust/:action.name": {
     "en": "49eac4924ef09867",
     "text": "Ändra signerarnas förtroendelager, en paranoid-rad eller kontrollera de fästa certifikaten igen"
+  },
+  "endpoints.route./admin-api/truststores.name": {
+    "en": "e251c7be80ae5c59",
+    "text": "Namngivna förtroendelager och de användningsfall som litar på dem"
+  },
+  "endpoints.route./admin-api/truststores/:action.name": {
+    "en": "22e0c653af6cd6b9",
+    "text": "Ändra ett namngivet förtroendelager eller vad ett användningsfall litar på"
   },
   "endpoints.route./admin-api/pki/:action.name": {
     "en": "c17f40560a0a857f",
@@ -855,6 +1023,14 @@
     "en": "cff7055c2db49c6a",
     "text": "E-poståtgärder"
   },
+  "endpoints.route./admin-api/openpgp.name": {
+    "en": "bb22bb5b740e327f",
+    "text": "OpenPGP-nycklar"
+  },
+  "endpoints.route./admin-api/openpgp/:action.name": {
+    "en": "a1147f062fddb7e5",
+    "text": "Åtgärder för OpenPGP-nycklar"
+  },
   "endpoints.route./admin-api/mail/outbox.name": {
     "en": "d40abea9379f4e22",
     "text": "Utkorg för e-post"
@@ -907,6 +1083,30 @@
     "en": "dcc6aecb3740fef3",
     "text": "WebAuthn-inställningar"
   },
+  "endpoints.route./admin-api/hardware-tokens-settings.name": {
+    "en": "f7c0eac08cccb13f",
+    "text": "Inställningar för maskinvarutoken"
+  },
+  "endpoints.route./admin-api/piv.name": {
+    "en": "3708b64a7c448009",
+    "text": "PIV-inställningar"
+  },
+  "endpoints.route./admin-api/yubiotp.name": {
+    "en": "1b84971a31275a96",
+    "text": "YubiKey OTP-inställningar"
+  },
+  "endpoints.route./admin-api/oath-tokens.name": {
+    "en": "87d8bb1a9df4fe02",
+    "text": "Inställningar för OATH-token"
+  },
+  "endpoints.route./admin-api/ssh-user-ca.name": {
+    "en": "863acd9a2df9d014",
+    "text": "Inställningar för SSH-användarcertifikat"
+  },
+  "endpoints.route./admin-api/openpgp-settings.name": {
+    "en": "60b6f8684877d1e1",
+    "text": "OpenPGP-inställningar"
+  },
   "endpoints.route./admin-api/mfa.name": {
     "en": "63fc7f058d95883b",
     "text": "Vem som har en andra faktor"
@@ -922,6 +1122,14 @@
   "endpoints.route./admin-api/rbac/:action.name": {
     "en": "de7f185fcea232a6",
     "text": "Åtgärder för administratörsroller"
+  },
+  "endpoints.route./admin-api/approvals.name": {
+    "en": "0405f4b67edd2784",
+    "text": "Väntande godkännanden"
+  },
+  "endpoints.route./admin-api/approvals/:action.name": {
+    "en": "c00eefb987efe9e3",
+    "text": "Beslut om väntande godkännanden"
   },
   "endpoints.route./admin-api/sessions.name": {
     "en": "366487a11e4c5380",
@@ -971,6 +1179,10 @@
     "en": "1b28ca2ff0e0999f",
     "text": "Flödet för enhetsefterlevnad (MDM / säkerhetsstatus)"
   },
+  "endpoints.route./admin-api/pep-audit.name": {
+    "en": "df3ac1026eab32fe",
+    "text": "En fjärr-PEP:s beslutsposter"
+  },
   "endpoints.route./admin-api/device-registration.name": {
     "en": "f8fcb8ceb53f6ebf",
     "text": "Enhetsregistrering"
@@ -1006,6 +1218,30 @@
   "endpoints.route./admin-api/users/new.name": {
     "en": "911ac7f1d87d5691",
     "text": "Formulär för ny användare"
+  },
+  "endpoints.route./admin-api/groups/new.name": {
+    "en": "e7e8f8038d460304",
+    "text": "Formulär för ny grupp"
+  },
+  "endpoints.route./admin-api/roles/new.name": {
+    "en": "2693340ee18861ff",
+    "text": "Formulär för ny roll"
+  },
+  "endpoints.route./admin-api/devices/new.name": {
+    "en": "8922b80eac839903",
+    "text": "Formulär för ny enhet"
+  },
+  "endpoints.route./admin-api/attribute-sources/new.name": {
+    "en": "24f2d80ebcf05f5e",
+    "text": "Formulär för ny attributkälla"
+  },
+  "endpoints.route./admin-api/secret-destinations/new.name": {
+    "en": "a6b78c1984266387",
+    "text": "Formulär för nytt hemlighetsmål"
+  },
+  "endpoints.route./admin-api/policies/new.name": {
+    "en": "09d937d4dfadbac0",
+    "text": "Formulär för ny policy"
   },
   "endpoints.route./admin-api/applications/new.name": {
     "en": "46a0fea8394de3a4",
@@ -1163,6 +1399,46 @@
     "en": "6bfc2bea96fee884",
     "text": "Starta, pausa, återuppta eller avsluta en aktivitet efter inloggning"
   },
+  "endpoints.route./admin-api/registration/pending.name": {
+    "en": "0bfec3f0ea768f2c",
+    "text": "Pending self-registrations"
+  },
+  "endpoints.route./admin-api/registration/:action.name": {
+    "en": "bb772e2d1aa470ce",
+    "text": "Approve or reject a self-registration"
+  },
+  "endpoints.route./admin-api/registration/links.name": {
+    "en": "63ea49fc85b0d4c8",
+    "text": "Linked provider subjects"
+  },
+  "endpoints.route./admin-api/registration/links/:action.name": {
+    "en": "d6340bc1b0bae50a",
+    "text": "Revoke a linked provider subject"
+  },
+  "endpoints.route./admin-api/hardware-tokens.name": {
+    "en": "386404ef0cf5e649",
+    "text": "Maskinvarutokens"
+  },
+  "endpoints.route./admin-api/hardware-tokens/oath.name": {
+    "en": "009f323198517782",
+    "text": "Importerade OATH-tokens"
+  },
+  "endpoints.route./admin-api/hardware-tokens/yubiotp.name": {
+    "en": "038eb465fd8d6235",
+    "text": "Importerade YubiKey OTP"
+  },
+  "endpoints.route./admin-api/hardware-tokens/:action.name": {
+    "en": "33209f967f070175",
+    "text": "Åtgärder för maskinvarutokens"
+  },
+  "endpoints.route./admin-api/hardware-tokens/ssh-certificates.name": {
+    "en": "3bb1ef22ae2ed554",
+    "text": "En persons SSH-användarcertifikat"
+  },
+  "endpoints.route./admin-api/hardware-tokens/escrowed.name": {
+    "en": "f46d01f7581b5379",
+    "text": "Deponerade PIV-nycklar"
+  },
   "endpoints.route./admin-api/scim/clients.name": {
     "en": "63c8ee9a6d93cb89",
     "text": "Utgående SCIM-klienter"
@@ -1174,6 +1450,10 @@
   "endpoints.route./admin-api/roles/preview.name": {
     "en": "c2e62734c4466542",
     "text": "Skulle detta utfärdas?"
+  },
+  "endpoints.route./admin-api/roles/eligibility.name": {
+    "en": "7bf17441c33aaafb",
+    "text": "Är personen behörig till den här dynamiska rollen?"
   },
   "endpoints.route./admin-api/roles/:action.name": {
     "en": "1baadaaa0e1df852",
@@ -1223,6 +1503,14 @@
     "en": "d7fa23e10dac9b1d",
     "text": "Ändra inloggningens utseende"
   },
+  "endpoints.route./admin-api/conditional-access.name": {
+    "en": "d26e194aa9e2d5fd",
+    "text": "Principer för villkorsstyrd åtkomst"
+  },
+  "endpoints.route./admin-api/conditional-access/:action.name": {
+    "en": "97164a96345762e0",
+    "text": "Ändra villkorsstyrd åtkomst"
+  },
   "endpoints.route./admin-api/audit/integrity.name": {
     "en": "79de5da36fba17bd",
     "text": "Kontrollera granskningsloggens integritet"
@@ -1247,9 +1535,21 @@
     "en": "3487e884b7bb0884",
     "text": "Cellens invånare"
   },
+  "endpoints.route./admin-api/csp-reports.name": {
+    "en": "ff0444716f951c5e",
+    "text": "Rapporter om CSP-överträdelser"
+  },
+  "endpoints.route./admin-api/account-review.name": {
+    "en": "b543a0bd4da1ee5b",
+    "text": "Kontogranskning"
+  },
   "endpoints.route./admin-api/malware-scanning.name": {
     "en": "48adceb89b5e59c8",
     "text": "Skanning efter skadlig kod"
+  },
+  "endpoints.route./admin-api/portal-pages.name": {
+    "en": "4caddef23234057d",
+    "text": "Portalsidor"
   },
   "endpoints.route./admin-api/malware-scanning/:action.name": {
     "en": "5fea7fc18a3a67b9",
@@ -1331,9 +1631,17 @@
     "en": "87ba4432c64fb34a",
     "text": "WS-Federation-inställningar"
   },
+  "endpoints.route./admin-api/wsfed/:action.name": {
+    "en": "c30d16a036a52dab",
+    "text": "WS-Federation-åtgärder för förlitande parter"
+  },
   "endpoints.route./admin-api/tls.name": {
     "en": "96b20b887882a558",
     "text": "Inställningar för TLS / ömsesidig TLS"
+  },
+  "endpoints.route./admin-api/tls/key-exchange.name": {
+    "en": "74b3b800a6486eba",
+    "text": "Förhandlat TLS-nyckelutbyte"
   },
   "endpoints.route./admin-api/tls/trust.name": {
     "en": "7afb6aac81a9a73c",
@@ -1803,6 +2111,18 @@
     "en": "69876d051e66729c",
     "text": "Steg för aktivitet efter inloggning"
   },
+  "endpoints.route./wsapi/2.0/verify.name": {
+    "en": "0734c12f6e3eb870",
+    "text": "YK-VAL 2.0-verifiering"
+  },
+  "endpoints.route./authn/roles.name": {
+    "en": "d10487ebcbc8b238",
+    "text": "Steg för dynamiska roller"
+  },
+  "endpoints.route./authn/terms.name": {
+    "en": "640014a246a14612",
+    "text": "Steg för nya villkor"
+  },
   "endpoints.route./authn/totp.name": {
     "en": "a89de574ee2c21ab",
     "text": "Steg med engångskod som andra faktor"
@@ -1818,6 +2138,42 @@
   "endpoints.route./authn-api/openapi.json.name": {
     "en": "95a08b95fbad641e",
     "text": "Inloggnings-API:ets OpenAPI-dokument"
+  },
+  "endpoints.route./authn/register.name": {
+    "en": "1ccd35b309a637de",
+    "text": "The self-registration shell"
+  },
+  "endpoints.route./authn-api/register/discovery.name": {
+    "en": "87a9ce95e474ca3c",
+    "text": "What self-registration offers"
+  },
+  "endpoints.route./authn-api/register/start.name": {
+    "en": "1bdc4ab5106a5971",
+    "text": "Start a native registration with an address"
+  },
+  "endpoints.route./authn-api/register/native.name": {
+    "en": "8656f7f5685242c6",
+    "text": "Register with a password"
+  },
+  "endpoints.route./authn-api/register/social/start.name": {
+    "en": "e7f9698b3d46e12f",
+    "text": "Start registration at a provider"
+  },
+  "endpoints.route./authn/register/verify.name": {
+    "en": "d218864f7c8f2e6c",
+    "text": "Follow a registration verification link"
+  },
+  "endpoints.route./authn-api/register/resend.name": {
+    "en": "1085933ef4cd76dc",
+    "text": "Ask for a new registration verification link"
+  },
+  "endpoints.route./authn-api/register/status.name": {
+    "en": "3b81ce2903023540",
+    "text": "The registration status of this ceremony"
+  },
+  "endpoints.route./authn-api/pending.name": {
+    "en": "f71b7fabd42e861d",
+    "text": "Inloggningsskalet utan väntande id"
   },
   "endpoints.route./authn-api/pending/:id.name": {
     "en": "25b5fd300153bbe4",
@@ -1959,6 +2315,22 @@
     "en": "3d081a5b28f53bd6",
     "text": "Skjuta upp en aktivitet efter inloggning"
   },
+  "endpoints.route./authn-api/mfa/:id/post-login/mail.name": {
+    "en": "07e532c277a3f57e",
+    "text": "Registrera en postkvantnyckel för e-postkryptering"
+  },
+  "endpoints.route./authn-api/mfa/:id/post-login/piv.name": {
+    "en": "e0733b33f8ee2cb8",
+    "text": "Utfärda om ett PIV-certifikat som en aktivitet efter inloggning begär"
+  },
+  "endpoints.route./authn-api/mfa/:id/roles.name": {
+    "en": "77d2211c8b1e2d93",
+    "text": "Välj den här inloggningens dynamiska roller"
+  },
+  "endpoints.route./authn-api/mfa/:id/terms.name": {
+    "en": "e006aeeccc3d8fcb",
+    "text": "Godkänn eller avböj nya villkor efter inloggning"
+  },
   "endpoints.route./authn-api/mfa/:id/email/send.name": {
     "en": "f974b23b7838f712",
     "text": "Mejla en inloggningskod eller -länk"
@@ -1974,6 +2346,26 @@
   "endpoints.route./authn-api/mfa/:id/start-over.name": {
     "en": "34d6f89aeabf8c05",
     "text": "Börja om en inloggning från ett steg"
+  },
+  "endpoints.route./authn-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "Skapa en transaktionsidentifierare"
+  },
+  "endpoints.route./authn-api/transactions/status.name": {
+    "en": "2f15f0afa76ea635",
+    "text": "Läsa en transaktionsidentifierare"
+  },
+  "endpoints.route./authn-api/transactions/revoke.name": {
+    "en": "db844d58531420a6",
+    "text": "Återkalla en transaktionsidentifierare"
+  },
+  "endpoints.route./authn-api/transactions/probe.name": {
+    "en": "885d003747b342df",
+    "text": "Lösa in en transaktionsidentifierare"
+  },
+  "endpoints.route./authn-api/transactions/probe-navigation.name": {
+    "en": "a0bf38d5443bc5bd",
+    "text": "Lösa in en navigeringstransaktionsidentifierare"
   },
   "endpoints.route./authn/fingerprint.js.name": {
     "en": "e79a24977ac0a595",
@@ -2062,6 +2454,10 @@
   "endpoints.route./oauth2/userinfo.name": {
     "en": "aebc2aa96e6b1b70",
     "text": "UserInfo-slutpunkt"
+  },
+  "endpoints.route./oauth2/groups.name": {
+    "en": "fc727eb9da0b20fe",
+    "text": "Källa för gruppanspråket"
   },
   "endpoints.route./oauth2/introspect.name": {
     "en": "328dfd36fb81f446",
@@ -2170,6 +2566,14 @@
   "endpoints.route./oid4vci/status-lists/1.name": {
     "en": "6bc2372d3bb214c3",
     "text": "Token Status List"
+  },
+  "endpoints.route./oid4vci/status-lists/mdoc.name": {
+    "en": "0f85cae8f7648bb1",
+    "text": "Token Status List för mdoc"
+  },
+  "endpoints.route./oid4vci/mdoc-iaca.name": {
+    "en": "005a19a028c1adc0",
+    "text": "mdoc-CA för utfärdande myndighet"
   },
   "endpoints.route./oid4vci/status-lists.name": {
     "en": "b7c39aa8efc43f99",

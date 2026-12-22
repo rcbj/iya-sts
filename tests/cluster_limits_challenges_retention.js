@@ -63,6 +63,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'cluster_limits_challenges_retention',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -376,7 +377,7 @@ function childMain() {
       const replayed = await scimAuth.authenticateSpent(
         digestRequest(foreignNonce, '00000002'), 'read');
       note(!replayed.ok && errorCodes.codeOf(replayed) === 'STS-SCIM-0076' &&
-           replayed.status === 401,
+           replayed.status === HttpStatus.UNAUTHORIZED,
            'C3. A NONCE COUNT ANOTHER NODE ALREADY ACCEPTED IS REFUSED AS A ' +
            'REPLAY (STS-SCIM-0076)', JSON.stringify(replayed));
       const fresh = await scimAuth.authenticateSpent(
@@ -405,7 +406,7 @@ function childMain() {
       // ================= D. SPNEGO ==========================================
       const exchange = require(ROOT + '/kerberos/spnego_exchange.js');
       const spnego = require(ROOT + '/kerberos/krb5_spnego.js');
-      const prim = require(ROOT + '/kerberos/krb5_primitives.js');
+      const kbytes = require(ROOT + '/kerberos/krb5_bytes.js');
       const pendingHandle = realms.handleFor('spnego.pending');
       // The sign-in's door: the demonstration page `/spnego/protected`,
       // which this used until #595, is the development companion's now.
@@ -422,9 +423,9 @@ function childMain() {
         const idKey = require(ROOT + '/common/crypto').credentialDigest(n.id);
         pendingHandle.restore('', DOOR + '|' + idKey, {
           at: Date.now(), id: idKey, door: DOOR, address: BALANCER,
-          mechListDer: prim.toHex(n.mechListDer),
+          mechListDer: kbytes.toHex(n.mechListDer),
           selected: spnego.KRB5_MECH_OID,
-          initiatorKey: { etype: 18, key: prim.toHex(n.key) },
+          initiatorKey: { etype: 18, key: kbytes.toHex(n.key) },
           acceptorSubkey: null, client: n.client, ticketFlags: [] });
       };
       const continuationFor = async function (n, cookie, garbage) {
@@ -749,8 +750,10 @@ function run(t) {
     STS_LOG_LEVEL: 'fatal' });
   delete env.CONFIG_FILE;
   delete env.STS_REQUEST_WORKER;
-  const program = 'const fs = require("fs");\n(' + childMain.toString() +
-                  ')()';
+  const program = 'const HttpStatus = require(' +
+    JSON.stringify(path.join(ROOT, 'common', 'http_status')) +
+    ');\nconst fs = require("fs");\n(' + childMain.toString() +
+    ')()';
   const result = childProcess.spawnSync(process.execPath, ['-e', program], {
     cwd: ROOT, env: env, encoding: 'utf8', timeout: 240000,
     maxBuffer: 64 * 1024 * 1024 });
@@ -787,7 +790,7 @@ function run(t) {
     '(' + bindChild.toString() + ')()'], {
     cwd: ROOT, encoding: 'utf8', timeout: 180000,
     env: Object.assign(bindEnv, { CLCR_OUT: bindOut, CLCR_ROOT: ROOT,
-                                  STS_MODE: 'product', STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true', STS_ADMIN_LOG_BOOTSTRAP_PASSWORD: 'true', STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE: 'true', STS_CRYPTO_ALLOW_LEGACY_HASHES: 'true', STS_SECURITY_ALLOW_UNSCOPED_PEOPLE: 'true', STS_ADMIN_ALLOW_DEFAULT_USERNAME: 'true', LOG_LEVEL: 'fatal',
+                                  STS_MODE: 'product', STS_AUTHN_ALLOW_OPTIONAL_SECOND_FACTOR: 'true', STS_AUTHN_ALLOW_OPTIONAL_ATTESTED_HARDWARE: 'true', STS_ADMIN_LOG_BOOTSTRAP_PASSWORD: 'true', STS_OAUTH2_ALLOW_CONFIDENTIAL_WITHOUT_PKCE: 'true', STS_CRYPTO_ALLOW_LEGACY_HASHES: 'true', STS_SECURITY_ALLOW_UNSCOPED_PEOPLE: 'true', STS_ADMIN_ALLOW_DEFAULT_USERNAME: 'true', LOG_LEVEL: 'fatal',
                                   STS_LOG_LEVEL: 'fatal' }) });
   let bindFindings = null;
   try {

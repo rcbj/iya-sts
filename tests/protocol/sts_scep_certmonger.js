@@ -57,6 +57,7 @@ const path = require("path");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const K = require("./enroll_clients_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -64,7 +65,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -161,9 +162,18 @@ async function stopDaemon() {
   log.debug("Leaving stopDaemon().");
 }
 
+// EVERY REQUEST AND REKEY ASKS FOR AN RSA-3072 KEY (#2602). certmonger's
+// default is 2048, and a request under the realm's RSA floor
+// (keys.peerRsaMinBits, 3072 in product) is refused STS-ENROLL-0099 before
+// any check this job asserts. `-g` is the size of the key getcert makes;
+// both verbs take it.
+const KEY_BITS = "3072";
+
 async function getcert(args, what) {
   log.debug("Entering getcert(). " + args[0]);
-  const r = await K.run("getcert", args, {
+  const sized = args[0] === "request" || args[0] === "rekey"
+    ? [args[0], "-g", KEY_BITS].concat(args.slice(1)) : args;
+  const r = await K.run("getcert", sized, {
     cwd: work, secrets: secrets, timeoutMs: 180000,
     env: { CERTMONGER_PVT_ADDRESS: "unix:path=" + state.sock } });
   r.what = what;
@@ -302,7 +312,7 @@ async function challenge(realm, who) {
 async function monitorRows(realm) {
   log.debug("Entering monitorRows().");
   const r = await K.send(K.realmApi(realm) + "/scep/monitor");
-  assert.strictEqual(r.status, 200, "the SCEP monitor: " + r.status);
+  assert.strictEqual(r.status, HttpStatus.OK, "the SCEP monitor: " + r.status);
   log.debug("Leaving monitorRows().");
   return r.body.recent || [];
 }

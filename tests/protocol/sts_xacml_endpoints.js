@@ -36,7 +36,7 @@
 // evaluates them: the document pulled in section 6 is checked for a `<Policy`
 // and thrown away.
 //
-// `tests/vendored/sts_xacml_remote_pep.js` (2026-09-06) drives
+// `tests/protocol/sts_xacml_remote_pep.js` (2026-09-06) drives
 // `xacml-pep/pep.js` in a second CONTAINER and asserts the other half — that a
 // policy deployed through `/admin-api/xacml` reaches it by POLLING and changes
 // what it ALLOWS, and that a policy disabled here stops being ENFORCED there.
@@ -138,10 +138,11 @@
 
 const assert = require("assert");
 const https = require("https");
+const serviceTrust = require("../tools/service_trust.js");
 const { URL } = require("url");
 const { Command, Option } = require("commander");
-const forge = require("node-forge");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -149,7 +150,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -283,23 +284,13 @@ function postJson(url, payload) {
                           body: JSON.stringify(payload || {}) });
 }
 
-// A raw body, for malformed requests like section 4's. `JSON.stringify`
-// cannot produce them, which is the point.
-function postRaw(url, raw) {
-  log.debug("Entering postRaw().");
-  log.debug("Leaving postRaw().");
-  return fetchJson(url, { method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: raw });
-}
-
 // An /admin-api action that must have worked. The refusal is quoted whole:
 // every one of these handlers answers `why` with a sentence naming what it
 // wanted, and a test that reported only the status would throw that away.
 async function act(action, payload, what) {
   log.debug("Entering act().");
   const r = await postJson(api("/xacml/" + action), payload || {});
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST /admin-api/xacml/" + action + " should have " + what + "; it " +
     "answered " + r.status + " " +
     JSON.stringify((r.body && (r.body.why || r.body.error_description)) ||
@@ -311,7 +302,7 @@ async function act(action, payload, what) {
 async function setSetting(key, value) {
   log.debug("Entering setSetting().");
   const r = await postJson(api("/config/set"), { key: key, value: value });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "setting " + key + " in the realm should have worked; it answered " +
     r.status + " " + String(r.text).slice(0, 300));
   log.debug("Leaving setSetting().");
@@ -321,10 +312,10 @@ async function resetSetting(key) {
   log.debug("Entering resetSetting().");
   // `reset` RATHER THAN WRITING THE OLD VALUE BACK, for the reason
   // tests/CLAUDE.md's *Restore a setting with `reset`* records: a `set` leaves
-  // `source: override` behind, and tests/vendored/admin_api.js reads that
+  // `source: override` behind, and tests/protocol/admin_api.js reads that
   // field.
   const r = await postJson(api("/config/reset"), { key: key });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "resetting " + key + " should have worked; it answered " + r.status);
   log.debug("Leaving resetSetting().");
 }
@@ -366,7 +357,7 @@ async function previewFor(subject, action) {
   const r = await get(api("/xacml/decide?subject=" +
                           encodeURIComponent(subject) + "&action=" +
                           encodeURIComponent(action)));
-  assert.ok(r.status === 200 && r.body && r.body.asked === true &&
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.asked === true &&
             Array.isArray(r.body.enforcements) &&
             r.body.enforcements.length === 2,
     "GET /admin-api/xacml/decide should answer the decision and both " +
@@ -384,7 +375,7 @@ async function previewFor(subject, action) {
 async function decisionFor(subject, action, resource) {
   log.debug("Entering decisionFor().");
   const r = await xPost("/xacml/pdp", requestFor(subject, action, resource));
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "POST /xacml/pdp should answer 200 with a JSON Profile response even " +
     "when the answer is a refusal; it answered " + r.status + " " +
     String(r.text).slice(0, 300));
@@ -503,7 +494,8 @@ function pepRequest(method, url, identity, payload, rawBody) {
       port: target.port || 443,
       path: target.pathname + target.search,
       method: method,
-      rejectUnauthorized: false,
+      // The SERVER is verified too (tools/service_trust.js): chain and name.
+      ca: serviceTrust.trustedCa(),
       cert: identity ? identity.certPem : undefined,
       key: identity ? identity.keyPem : undefined,
       headers: data ? { "Content-Type": "application/json",
@@ -521,6 +513,24 @@ function pepRequest(method, url, identity, payload, rawBody) {
           // A non-JSON answer from a door that answers JSON is worth reporting
           // whole rather than as a parse failure.
           body = null;
+        }
+        // `POST /xacml/pip` ANSWERS EVERY REFUSAL AS A <PIPError> (#1830) —
+        // the gate's 403 and the off switches' 501 as well as its own —
+        // so its two members are read out of the XML into the shape the
+        // assertions below read from every other door, with `xml: true`
+        // saying where they came from.
+        const pipError = body === null ? /<PIPError\b[^>]*\berror="([^"]*)"[^>]*>\s*<Description>([\s\S]*?)<\/Description>/
+          .exec(text) : null;
+        if (pipError) {
+          const unescape = function (value) {
+            log.debug("Entering unescape().");
+            log.debug("Leaving unescape().");
+            return value.replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+              .replace(/&quot;/g, "\"").replace(/&apos;/g, "'")
+              .replace(/&amp;/g, "&");
+          };
+          body = { error: unescape(pipError[1]),
+                   error_description: unescape(pipError[2]), xml: true };
         }
         log.debug("Leaving pepRequest(). status=" + response.statusCode);
         // `type` as well, because the fetch-based `get()` reports it and the
@@ -590,24 +600,6 @@ function xPostRaw(path, raw, identity) {
                     undefined, raw);
 }
 
-function selfSignedFor(commonName) {
-  log.debug("Entering selfSignedFor(). cn=" + commonName);
-  const keys = forge.pki.rsa.generateKeyPair(2048);
-  const certificate = forge.pki.createCertificate();
-  certificate.publicKey = keys.publicKey;
-  certificate.serialNumber = "01" + Date.now().toString(16);
-  certificate.validity.notBefore = new Date(Date.now() - 60 * 1000);
-  certificate.validity.notAfter = new Date(Date.now() + 24 * 3600 * 1000);
-  const attributes = [{ name: "commonName", value: commonName },
-                      { name: "organizationName", value: "iya-sts tests" }];
-  certificate.setSubject(attributes);
-  certificate.setIssuer(attributes);
-  certificate.sign(keys.privateKey, forge.md.sha256.create());
-  log.debug("Leaving selfSignedFor().");
-  return { cert: forge.pki.certificateToPem(certificate),
-           key: forge.pki.privateKeyToPem(keys.privateKey) };
-}
-
 function postWithCertificate(url, payload, identity) {
   log.debug("Entering postWithCertificate(). url=" + url);
   log.debug("Leaving postWithCertificate().");
@@ -619,10 +611,11 @@ function postWithCertificate(url, payload, identity) {
       port: target.port || 443,
       path: target.pathname + target.search,
       method: "POST",
-      // THE SERVER'S certificate is not the subject here and is regenerated on
-      // every start; `tests/tools/trust.js` hands the run an anchor for it and
-      // node uses it, but a hand-run without one must still reach the door.
-      rejectUnauthorized: false,
+      // THE SERVER'S certificate is not the subject here, and is verified
+      // anyway: regenerated on every start, it is anchored by the chain
+      // `tests/tools/trust.js` fetched (tools/service_trust.js), which a
+      // hand run names with STS_TRUST_BUNDLE.
+      ca: serviceTrust.trustedCa(),
       cert: identity.cert,
       key: identity.key,
       headers: { "Content-Type": "application/json",
@@ -667,7 +660,7 @@ async function theSurfaceDescribesItself() {
 
   const html = await xGet("/xacml");
   check("GET /xacml draws a page", function () {
-    assert.strictEqual(html.status, 200,
+    assert.strictEqual(html.status, HttpStatus.OK,
       "GET /xacml answered " + html.status);
     assert.ok(/text\/html/.test(html.type),
       "GET /xacml should be HTML for a person; it is " + html.type);
@@ -692,13 +685,14 @@ async function theSurfaceDescribesItself() {
   });
   const script = await xGet("/xacml/description.js");
   check("its script answers a caller the page admits", function () {
-    assert.strictEqual(script.status, 200,
+    assert.strictEqual(script.status, HttpStatus.OK,
       "GET /xacml/description.js answered " + script.status);
   });
 
   const doc = await xGet("/xacml?format=json");
   check("?format=json answers the same document as JSON", function () {
-    assert.strictEqual(doc.status, 200, "?format=json answered " + doc.status);
+    assert.strictEqual(doc.status, HttpStatus.OK, "?format=json answered " + doc
+      .status);
     assert.ok(doc.body && doc.body.enabled === true,
       "XACML should be on in a realm nobody has turned it off in; the " +
       "document says " + JSON.stringify(doc.body).slice(0, 200));
@@ -981,7 +975,7 @@ async function aMalformedRequestIsRefused() {
   for (const one of bad) {
     const r = await xPostRaw("/xacml/pdp", one.body);
     check("a request that is " + one.what + " is refused 400", function () {
-      assert.strictEqual(r.status, 400,
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST,
         "a malformed request must be a 400 and never a decision: an " +
         "Indeterminate here would be enforced by the PEP's bias, which under " +
         "permit-bias is an ALLOWANCE for somebody's typo. It answered " +
@@ -1126,13 +1120,58 @@ async function anUndischargeableObligationRefuses() {
 // cheap enough to be the contract — and THE PULL IS THE CONTRACT is the claim
 // the whole remote-PEP design rests on.
 // ===========================================================================
+// ---------------------------------------------------------------------------
+// THE SAME PULL ON THE PEP'S OWN KEY (#1827's follow-up, phase 3). The
+// admitted PEP's entry is given an RFC 7523 key this job generates — only
+// its certificate request is sent, through issue-pep-credential — and the
+// pull is made on the DPoP-bound token that key earns through
+// `sts-remote-pep`, with no client certificate: the same answer as the
+// certificate's. `xacml.pepAuthentication` is `either` here
+// (`aCertificateIsAnOptIn()`).
+// ---------------------------------------------------------------------------
+async function aRemotePepPullsOnItsKey() {
+  log.debug("Entering aRemotePepPullsOnItsKey().");
+  log.info("=== What a remote PEP pulls, on its own key ===");
+  const key = await credentials.assertionRequest({ keyAlg: "ec-p256",
+                                                   name: PEP_CN });
+  const issued = await credentials.issueAssertionCredential(
+    { post: postJson }, base, "/realm/" + REALM, PEP_CN, key.csrPem);
+  check("issue-pep-credential certifies the PEP's own key as urn:sts:sa:",
+        function () {
+    assert.strictEqual(issued.urn, "urn:sts:sa:" + PEP_CN);
+  });
+  const got = await credentials.pepAccessToken(realmUrl(""), PEP_CN,
+    key.privateKeyPem, "xacml:pep", "/xacml/pep");
+  assert.ok(got.status === HttpStatus.OK && got.token,
+    "the PEP's self-assertion grant answered " + got.status + " " +
+    String(got.text).slice(0, 300));
+  const where = realmUrl("/xacml/pep/policies");
+  const r = await fetchJson(where, { headers: credentials.dpopHeaders(
+    key.privateKeyPem, "GET", where, got.token) });
+  check("the pull on the PEP's DPoP-bound token answers the enabled " +
+        "policies, with no certificate", function () {
+    assert.strictEqual(r.status, HttpStatus.OK, "the pull answered " + r
+      .status + " " +
+                       String(r.text).slice(0, 300));
+    assert.strictEqual((r.body.policies || []).length, 1);
+    assert.strictEqual(r.body.root, POLICY);
+  });
+  // The key is taken off again: the realm is left standing, and a key whose
+  // private half was a variable in this process protects nothing.
+  await postJson(api("/pki/revoke"), { target: "person",
+    identifier: PEP_CN, purpose: "jwt", handle: issued.kid,
+    reason: "cessationOfOperation" });
+  log.debug("Leaving aRemotePepPullsOnItsKey().");
+}
+
 async function aRemotePepPulls() {
   log.debug("Entering aRemotePepPulls().");
   log.info("=== What a remote PEP pulls ===");
 
   const first = await pepGet("/xacml/pep/policies");
   check("a pull answers the enabled policies with a sync token", function () {
-    assert.strictEqual(first.status, 200, "the pull answered " + first.status);
+    assert.strictEqual(first.status, HttpStatus.OK, "the pull answered " + first
+      .status);
     assert.ok(first.body.syncToken, "there is no syncToken on the answer: " +
       JSON.stringify(first.body).slice(0, 200));
     assert.strictEqual(first.etag, '"' + first.body.syncToken + '"',
@@ -1159,7 +1198,7 @@ async function aRemotePepPulls() {
   const unchanged = await pepGet(
     "/xacml/pep/policies?since=" + encodeURIComponent(first.body.syncToken));
   check("?since= with the current token answers 304 and no body", function () {
-    assert.strictEqual(unchanged.status, 304,
+    assert.strictEqual(unchanged.status, HttpStatus.NOT_MODIFIED,
       "an unchanged repository must answer 304 rather than 200 with a flag — " +
       "this is the answer a PEP polling every few seconds gets almost every " +
       "time. It answered " + unchanged.status);
@@ -1173,7 +1212,7 @@ async function aRemotePepPulls() {
   const stale = await pepGet("/xacml/pep/policies?since=not-the-token");
   check("?since= with a token this repository never had answers 200",
         function () {
-    assert.strictEqual(stale.status, 200,
+    assert.strictEqual(stale.status, HttpStatus.OK,
       "a PEP holding a token from another repository, or from before a " +
       "restart, must be given the policies rather than a 304 it would read " +
       "as 'you are current'. It answered " + stale.status);
@@ -1257,7 +1296,7 @@ async function registeringAPep() {
   const ghost = await pepPost("/xacml/pep/heartbeat", {});
   check("a heartbeat from an identity that never registered is refused 404",
         function () {
-    assert.strictEqual(ghost.status, 404,
+    assert.strictEqual(ghost.status, HttpStatus.NOT_FOUND,
       "this certificate is trusted and its DN holds REMOTE_PEPS, so it is " +
       "past the gate — and it has not registered, so there is no row to beat " +
       "against. It answered " + ghost.status + " " +
@@ -1279,7 +1318,7 @@ async function registeringAPep() {
                                  { name: "no-certificate-here" });
   check("a registration with no client certificate is refused by POLICY",
         function () {
-    assert.strictEqual(refused.status, 403,
+    assert.strictEqual(refused.status, HttpStatus.FORBIDDEN,
       "the access policy should refuse a caller it cannot name; the door " +
       "answered " + refused.status + " " + String(refused.text).slice(0, 300));
     assert.strictEqual(refused.body.error, "access_denied");
@@ -1307,7 +1346,7 @@ async function registeringAPep() {
   const rogueTried = await pepPost("/xacml/pep/register", {}, rogue);
   check("a VERIFIED certificate whose DN is in no group is refused too",
         function () {
-    assert.strictEqual(rogueTried.status, 403,
+    assert.strictEqual(rogueTried.status, HttpStatus.FORBIDDEN,
       "this certificate chains to an anchor in the truststore and names " +
       ROGUE_CN + "; it is not a member of cn=remote-peps and must be " +
       "refused. The door answered " + rogueTried.status + " " +
@@ -1335,7 +1374,7 @@ async function registeringAPep() {
   const unstoredTried = await pepPost("/xacml/pep/register", {}, unstored);
   check("a VERIFIED certificate stored on no entry is refused, whatever " +
         "its CN says", function () {
-    assert.strictEqual(unstoredTried.status, 403,
+    assert.strictEqual(unstoredTried.status, HttpStatus.FORBIDDEN,
       "this certificate verifies and carries CN=" + PEP_CN + ", the admitted " +
       "PEP's name, but no entry stores it; it must be refused. It answered " +
       unstoredTried.status + " " + String(unstoredTried.text).slice(0, 300));
@@ -1347,7 +1386,7 @@ async function registeringAPep() {
 
   const rogueRead = await pepGet("/xacml/pep/policies", rogue);
   check("and it cannot pull the repository either", function () {
-    assert.strictEqual(rogueRead.status, 403,
+    assert.strictEqual(rogueRead.status, HttpStatus.FORBIDDEN,
       "the pull is gated by the same policy as the registration; it answered " +
       rogueRead.status);
   });
@@ -1360,7 +1399,7 @@ async function registeringAPep() {
     identity);
   check("a registration with a certificate is named from the CERTIFICATE",
         function () {
-    assert.strictEqual(registered.status, 201,
+    assert.strictEqual(registered.status, HttpStatus.CREATED,
       "a first registration is a 201; it answered " + registered.status + " " +
       String(registered.text).slice(0, 300));
     assert.strictEqual(registered.body.name, PEP_CN,
@@ -1397,17 +1436,17 @@ async function registeringAPep() {
                                           { notifyUrl: "http://127.0.0.1:9/n" },
                                           identity);
   check("re-registering is a 200 and says so", function () {
-    assert.strictEqual(again.status, 200,
+    assert.strictEqual(again.status, HttpStatus.OK,
       "a re-registration is not a creation; it answered " + again.status);
     assert.strictEqual(again.body.created, false);
   });
   check("a plain http notify URL is reported unusable, with the reason",
         function () {
     assert.strictEqual(again.body.notify.usable, false,
-      "xacml.pepNotifyAllowHttp is off, so an http notify URL cannot be " +
+      "a nudge is https only (2026-11-14), so an http notify URL is never " +
       "dialled. The answer says " + JSON.stringify(again.body.notify));
-    assert.ok(String(again.body.notify.why).indexOf(
-        "pepNotifyAllowHttp") > 0,
+    assert.ok(/plain http/.test(String(again.body.notify.why)) &&
+              /https only/.test(String(again.body.notify.why)),
       "AND IT IS SAID BACK IMMEDIATELY rather than discovered the first time " +
       "a nudge is not delivered — a PEP whose notify URL this service will " +
       "never dial should find out while somebody is still looking at the " +
@@ -1441,7 +1480,7 @@ async function registeringAPep() {
   const namelessNoCert = await postJson(realmUrl("/xacml/pep/heartbeat"), {});
   check("a heartbeat with no certificate is refused by POLICY, not by the " +
         "name check", function () {
-    assert.strictEqual(namelessNoCert.status, 403,
+    assert.strictEqual(namelessNoCert.status, HttpStatus.FORBIDDEN,
       "the access policy answers first now; the door said " +
       namelessNoCert.status + " " + String(namelessNoCert.text).slice(0, 200));
     assert.strictEqual(namelessNoCert.body.error, "access_denied");
@@ -1452,7 +1491,7 @@ async function registeringAPep() {
       allowed: 4, refused: 3 }, identity);
   check("a heartbeat with a certificate files against the CERTIFICATE's row",
         function () {
-    assert.strictEqual(misfiled.status, 200,
+    assert.strictEqual(misfiled.status, HttpStatus.OK,
       "the heartbeat answered " + misfiled.status + " " +
       String(misfiled.text).slice(0, 200));
     assert.strictEqual(misfiled.body.name, PEP_CN,
@@ -1518,7 +1557,7 @@ async function registeringAPep() {
   })[0];
   check("a disabled PEP cannot re-enable itself by re-registering",
         function () {
-    assert.strictEqual(afterDisable.status, 200,
+    assert.strictEqual(afterDisable.status, HttpStatus.OK,
       "the re-registration itself is accepted; it answered " +
       afterDisable.status);
     assert.strictEqual(still.enabled, false,
@@ -1642,7 +1681,7 @@ async function aSaveDoesNotWaitOnTheNudge() {
 
   const pulled = await pepGet("/xacml/pep/policies");
   check("and the PEP converges by PULLING, nudge or no nudge", function () {
-    assert.strictEqual(pulled.status, 200);
+    assert.strictEqual(pulled.status, HttpStatus.OK);
     assert.strictEqual((pulled.body.policies || []).length, 1,
       "the policy is enabled again and a pull returns it, which is the whole " +
       "contract: a PEP that is never successfully nudged still converges. " +
@@ -1694,7 +1733,7 @@ async function turningItOff() {
                                : await pepPost(path, {});
     check("remotePeps off: " + method + " " + path + " answers 501",
           function () {
-      assert.strictEqual(r.status, 501,
+      assert.strictEqual(r.status, HttpStatus.NOT_IMPLEMENTED,
         method + " " + path + " answered " + r.status + " with remote PEPs " +
         "off. It must be 501 and not 404: the route is registered and the " +
         "feature is off, which is a different sentence from a wrong URL.");
@@ -1702,6 +1741,9 @@ async function turningItOff() {
           "xacml.remotePeps") > 0,
         "and the 501 should name the setting AND say that the register is " +
         "untouched; it says: " + r.body.error_description);
+      // The PIP's 501 is its own XML (#1830), every other door's JSON.
+      assert.strictEqual(!!r.body.xml, path === "/xacml/pip",
+        method + " " + path + " answered its 501 as " + r.type);
     });
   }
   const stillDeciding = await decisionFor(ADMIN_PERSON, "GET");
@@ -1730,11 +1772,14 @@ async function turningItOff() {
     const r = method === "GET" ? await xGet(path, identity)
                                : await xPost(path, {}, identity);
     check("xacml off: " + method + " " + path + " answers 501", function () {
-      assert.strictEqual(r.status, 501,
+      assert.strictEqual(r.status, HttpStatus.NOT_IMPLEMENTED,
         method + " " + path + " answered " + r.status + " with XACML off");
       assert.ok(String(r.body.error_description).indexOf("xacml.enabled") > 0,
         "the 501 should name xacml.enabled; it says: " +
         r.body.error_description);
+      // The PIP's 501 is its own XML (#1830), every other door's JSON.
+      assert.strictEqual(!!r.body.xml, path === "/xacml/pip",
+        method + " " + path + " answered its 501 as " + r.type);
     });
   }
 
@@ -1743,7 +1788,7 @@ async function turningItOff() {
   const elsewhere = await xGet(base + "/xacml/policies");
   check("the default realm goes on answering while this one is off",
         function () {
-    assert.strictEqual(elsewhere.status, 200,
+    assert.strictEqual(elsewhere.status, HttpStatus.OK,
       "xacml.enabled was set INSIDE " + REALM + ", so every other realm — " +
       "and every later job in this run — must be untouched. The default " +
       "realm's repository answered " + elsewhere.status);
@@ -1754,7 +1799,8 @@ async function turningItOff() {
   await resetSetting("xacml.enabled");
   const back = await xGet("/xacml/policies");
   check("turning it back on decides against the same policies", function () {
-    assert.strictEqual(back.status, 200, "it answered " + back.status);
+    assert.strictEqual(back.status, HttpStatus.OK, "it answered " + back
+      .status);
     assert.strictEqual((back.body.policies || []).length, 1,
       "the repository in ou=policies is untouched by the setting, so the " +
       "policy is still here; the repository holds " +
@@ -1860,7 +1906,7 @@ async function createTheRealm() {
       overrides: { "global.mode": "development" }
     })
   });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "creating the throwaway realm " + REALM + " answered " + r.status + " " +
     String(r.text).slice(0, 300) + ". Every assertion in this file is made " +
     "inside it, so this is a failure and not something to work around.");
@@ -1879,7 +1925,7 @@ async function createThePeople() {
                     mail: one[0] + "@xacml-endpoints.test",
                     employeeType: one[1] }
     });
-    assert.ok(r.status === 200 && r.body && r.body.ok,
+    assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
       "POST /admin-api/users/create should put " + one[0] + " (employeeType=" +
       one[1] + ") in " + REALM + "'s directory; it answered " + r.status + " " +
       String(r.text).slice(0, 300));
@@ -1967,19 +2013,23 @@ async function theGateSplitsOnTheRole() {
     const anonymous = await drive(method, path, null);
     check("no certificate: " + method + " " + path + " is refused",
           function () {
-      assert.strictEqual(anonymous.status, 403,
+      assert.strictEqual(anonymous.status, HttpStatus.FORBIDDEN,
         method + " " + path + " answered " + anonymous.status + " to a " +
         "caller presenting nothing. Every endpoint in this family asks now.");
       assert.ok(String(anonymous.body && anonymous.body.error_description)
                   .indexOf("client certificate") > 0,
         "and the refusal should say what to present; it says " +
         JSON.stringify(anonymous.body).slice(0, 300));
+      // The PIP's 403 is its own XML (#1830), every other door's JSON.
+      assert.strictEqual(!!(anonymous.body && anonymous.body.xml),
+        path === "/xacml/pip",
+        method + " " + path + " answered its 403 as " + anonymous.type);
     });
 
     const stranger = await drive(method, path, rogue);
     check("a VERIFIED certificate in neither group: " + method + " " + path +
           " is refused", function () {
-      assert.strictEqual(stranger.status, 403,
+      assert.strictEqual(stranger.status, HttpStatus.FORBIDDEN,
         method + " " + path + " answered " + stranger.status + " to " +
         ROGUE_CN + ". The certificate says WHO and the group says WHETHER; " +
         "this one is fully authenticated and in no group.");
@@ -1996,7 +2046,7 @@ async function theGateSplitsOnTheRole() {
   for (const [method, path] of proper) {
     const wrongRole = await drive(method, path, trusted);
     check("REMOTE_PEPS does NOT open " + method + " " + path, function () {
-      assert.strictEqual(wrongRole.status, 403,
+      assert.strictEqual(wrongRole.status, HttpStatus.FORBIDDEN,
         method + " " + path + " answered " + wrongRole.status + " to the " +
         "identity holding REMOTE_PEPS. These three want XACML_USER, and a " +
         "service where one role opened both sets would pass every other " +
@@ -2010,7 +2060,7 @@ async function theGateSplitsOnTheRole() {
   for (const [method, path] of pepSide) {
     const wrongRole = await drive(method, path, xacmlUser);
     check("XACML_USER does NOT open " + method + " " + path, function () {
-      assert.strictEqual(wrongRole.status, 403,
+      assert.strictEqual(wrongRole.status, HttpStatus.FORBIDDEN,
         method + " " + path + " answered " + wrongRole.status + " to the " +
         "identity holding XACML_USER. These four want REMOTE_PEPS: three of " +
         "them publish the documents this service enforces its own access " +
@@ -2032,7 +2082,7 @@ async function theGateSplitsOnTheRole() {
   const open = await drive("GET", "/xacml", null);
   check("xacml.enforceAccess off opens it to a caller presenting nothing",
         function () {
-    assert.strictEqual(open.status, 200,
+    assert.strictEqual(open.status, HttpStatus.OK,
       "with enforcement off, GET /xacml answered " + open.status +
       " to an anonymous caller. That setting is the documented way past this " +
       "layer and a deployment that has turned it off has said so.");
@@ -2040,7 +2090,7 @@ async function theGateSplitsOnTheRole() {
   await resetSetting("xacml.enforceAccess");
   const shutAgain = await drive("GET", "/xacml", null);
   check("and resetting it closes the door again", function () {
-    assert.strictEqual(shutAgain.status, 403,
+    assert.strictEqual(shutAgain.status, HttpStatus.FORBIDDEN,
       "GET /xacml answered " + shutAgain.status + " after the setting was " +
       "reset. A test that left this open would silently un-gate every " +
       "section below it.");
@@ -2105,7 +2155,7 @@ async function thePipAnswersInXacmlsOwnXml() {
   ]), trusted);
 
   check("it answers XML and not JSON", function () {
-    assert.strictEqual(answered.status, 200,
+    assert.strictEqual(answered.status, HttpStatus.OK,
       "POST /xacml/pip answered " + answered.status + " " +
       String(answered.text).slice(0, 300));
     assert.ok(/xml/.test(answered.type),
@@ -2176,7 +2226,7 @@ async function thePipAnswersInXacmlsOwnXml() {
     XACML_NS + '"/>\n</PIPRequest>\n', trusted);
   check("a query naming no designator is a 400 and never an empty answer",
         function () {
-    assert.strictEqual(noDesignators.status, 400,
+    assert.strictEqual(noDesignators.status, HttpStatus.BAD_REQUEST,
       "it answered " + noDesignators.status + ". An unresolved designator is " +
       "a legitimate ANSWER here, so a malformed query that came back as one " +
       "would be indistinguishable from the attribute being absent — and the " +
@@ -2188,7 +2238,7 @@ async function thePipAnswersInXacmlsOwnXml() {
 
   const notXml = await xPostRaw("/xacml/pip", "{\"Designator\":[]}", trusted);
   check("and so is a body that is not a PIPRequest at all", function () {
-    assert.strictEqual(notXml.status, 400,
+    assert.strictEqual(notXml.status, HttpStatus.BAD_REQUEST,
       "a JSON body answered " + notXml.status + ". This endpoint took JSON " +
       "in its first draft, and an old client sending it must be refused " +
       "rather than quietly answered nothing.");
@@ -2214,7 +2264,7 @@ async function thePipAnswersInXacmlsOwnXml() {
   const oversizedId = await xPostRaw("/xacml/pip",
     pipQuery(ADMIN_PERSON, [{ id: "a".repeat(400) }]), trusted);
   check("an AttributeId longer than an identifier is refused", function () {
-    assert.strictEqual(oversizedId.status, 400,
+    assert.strictEqual(oversizedId.status, HttpStatus.BAD_REQUEST,
       "it answered " + oversizedId.status + ". That string is echoed into " +
       "<Unresolved> and written into this service's audit log, so its " +
       "length is not the caller's to choose.");
@@ -2225,7 +2275,7 @@ async function thePipAnswersInXacmlsOwnXml() {
   const controlChar = await xPostRaw("/xacml/pip",
     pipQuery(ADMIN_PERSON, [{ id: "ma\u0007il" }]), trusted);
   check("and so is one carrying a control character", function () {
-    assert.strictEqual(controlChar.status, 400,
+    assert.strictEqual(controlChar.status, HttpStatus.BAD_REQUEST,
       "it answered " + controlChar.status + ". A BEL in an AttributeId ends " +
       "up in an XML attribute value in the reply and in a log line, and " +
       "xmlEscape() has nothing to say about C0 — it handles < > & and quotes.");
@@ -2235,7 +2285,7 @@ async function thePipAnswersInXacmlsOwnXml() {
     pipQuery("x".repeat(300), [{ id: "mail" }]), trusted);
   check("a subject-id longer than a name is refused before the directory " +
         "sees it", function () {
-    assert.strictEqual(longSubject.status, 400,
+    assert.strictEqual(longSubject.status, HttpStatus.BAD_REQUEST,
       "it answered " + longSubject.status + ". This is the one scalar that " +
       "goes somewhere other than a log: locateEntry() walks the tree " +
       "comparing it against every DN, every uid and every certificate " +
@@ -2251,7 +2301,7 @@ async function thePipAnswersInXacmlsOwnXml() {
   const oversizedBody = await xPostRaw("/xacml/pip", huge, trusted);
   check("and a body over the megabyte ceiling never reaches the parser",
         function () {
-    assert.strictEqual(oversizedBody.status, 400,
+    assert.strictEqual(oversizedBody.status, HttpStatus.BAD_REQUEST,
       "it answered " + oversizedBody.status + ". The engine's own " +
       "parseDocument() has NO size ceiling — it is the right reader for a " +
       "policy and the wrong one for a body a stranger POSTs.");
@@ -2275,7 +2325,7 @@ async function thePipAnswersInXacmlsOwnXml() {
   const laughs = await xPostRaw("/xacml/pip", bomb, trusted);
   check("a billion-laughs document is refused rather than expanded",
         function () {
-    assert.strictEqual(laughs.status, 400,
+    assert.strictEqual(laughs.status, HttpStatus.BAD_REQUEST,
       "it answered " + laughs.status + ". This parser resolves no entity " +
       "declared in a DTD — internal or external — so the document is not " +
       "well-formed rather than being a bomb. Asserting it is what stops that " +
@@ -2325,7 +2375,7 @@ async function admit(prefix, commonName, group, minted) {
   const member = commonName;
   const joined = await postJson(base + prefix + "/admin-api/groups/add-member",
                                 { group: group, member: member });
-  assert.ok(joined.status === 200 && joined.body && joined.body.ok,
+  assert.ok(joined.status === HttpStatus.OK && joined.body && joined.body.ok,
     "POST " + prefix + "/admin-api/groups/add-member should put " + member +
     " in " + group + "; it answered " + joined.status + " " +
     String(joined.text).slice(0, 300) + ". Without it the certificate " +
@@ -2345,6 +2395,49 @@ async function admitTheCertificates() {
   log.debug("Leaving admitTheCertificates().");
 }
 
+// ---------------------------------------------------------------------------
+// A CERTIFICATE AT THE PEP DOOR IS AN OPERATOR'S OPT-IN (#1827's follow-up,
+// phase 4, rcbj 2026-11-16). `xacml.pepAuthentication` defaults to `token`,
+// so the admitted PEP's certificate alone is refused (401, STS-XACML-0289)
+// and the refusal names `either`, the setting an upgraded deployment whose
+// PEPs still present a certificate needs. THIS JOB'S SUBJECT IS THE
+// CERTIFICATE DOOR, so it then sets `either` in its realm — an opt-in that
+// stays for good — and every section after drives the door as it always
+// did; `aRemotePepPullsOnItsKey()` drives the token beside it.
+// ---------------------------------------------------------------------------
+async function aCertificateIsAnOptIn() {
+  log.debug("Entering aCertificateIsAnOptIn().");
+  log.info("=== A certificate at the PEP door is an operator's opt-in ===");
+  const peps = await get(api("/xacml/peps"));
+  check("xacml.pepAuthentication is token by default", function () {
+    assert.strictEqual(peps.status, HttpStatus.OK,
+      "GET /admin-api/xacml/peps answered " + peps.status);
+    assert.strictEqual(peps.body.pepAuthentication, "token",
+      "the realm reports pepAuthentication " +
+      JSON.stringify(peps.body.pepAuthentication));
+  });
+  const refused = await pepGet("/xacml/pep/policies");
+  check("under the default the admitted certificate alone is refused, " +
+        "naming either", function () {
+    assert.strictEqual(refused.status, HttpStatus.UNAUTHORIZED,
+      "the certificate-only pull answered " + refused.status + " " +
+      String(refused.text).slice(0, 300));
+    assert.ok(/under either/.test(String(refused.text)) &&
+              /PEP_ASSERTION_KEY/.test(String(refused.text)),
+      "the refusal should say that either accepts the certificate and name " +
+      "the assertion key; it says " + String(refused.text).slice(0, 400));
+  });
+  await setSetting("xacml.pepAuthentication", "either");
+  const admitted = await pepGet("/xacml/pep/policies");
+  check("and under either, the operator's opt-in, it is admitted",
+        function () {
+    assert.strictEqual(admitted.status, HttpStatus.OK,
+      "the certificate's pull under either answered " + admitted.status +
+      " " + String(admitted.text).slice(0, 300));
+  });
+  log.debug("Leaving aCertificateIsAnOptIn().");
+}
+
 async function test() {
   log.debug("Entering test().");
   log.info("Driving IYA STS's XACML endpoints at " + base + "/xacml");
@@ -2353,7 +2446,7 @@ async function test() {
   // tests/CLAUDE.md records the 2026-08-28 default flip for: a job that reports
   // green having driven nothing is worse than one that is honestly absent.
   const status = await fetchJson(base + "/admin-api/status");
-  assert.strictEqual(status.status, 200,
+  assert.strictEqual(status.status, HttpStatus.OK,
     "GET /admin-api/status answered " + status.status + " at " + base +
     ". This job needs the mock and nothing else.");
 
@@ -2366,6 +2459,7 @@ async function test() {
   try {
     await createThePeople();
     await admitTheCertificates();
+    await aCertificateIsAnOptIn();
     await theGateSplitsOnTheRole();
     await theSurfaceDescribesItself();
     await anEmptyRepositoryDecidesNothing();
@@ -2373,6 +2467,7 @@ async function test() {
     await aMalformedRequestIsRefused();
     await anUndischargeableObligationRefuses();
     await aRemotePepPulls();
+    await aRemotePepPullsOnItsKey();
     await registeringAPep();
     await aSaveDoesNotWaitOnTheNudge();
     await thePipAnswersInXacmlsOwnXml();

@@ -24,7 +24,7 @@ libraries that decide things on its behalf.
 | `oauth2_monitor_admin.ts` | **THE ONE FILE HERE BESIDE `oauth2.ts` THAT REGISTERS ROUTES**: `GET` and `POST /admin/oauth2/monitor`, in the console's shell. Required at 18f in `common/protocol_stack.ts`, never from `oauth2.ts`, which would drag the console in front of the authorization server. |
 | `web_oauth2_monitor.ts`, `web_grants.ts` | **The renderers of `/admin/oauth2/monitor` and `/admin/grants` since #446**: `web_` modules a browser can load, each drawing its page from the management API's answer alone (`admin-ui/CLAUDE.md`, *The static console's renderers*). `web_oauth2_monitor.ts` owns the page's path, the filter's `STATES` and the `BACK_PARAMS` a Withdraw carries back, which `oauth2_monitor_console.ts` and `oauth2_monitor_admin.ts` read from it — a `web_` module may require no server module, so the table a page is drawn from lives with the renderer. |
 | `oauth2_monitor_api.ts` | `GET /admin-api/oauth2/monitor` and `POST /admin-api/oauth2/monitor/{action}`, `ROUTES` spread into `mgmt-api/admin_api.ts` beside ACME's; requires its model lazily. Codes `STS-ADMIN-0700..0705` and `STS-API-0100..0102`; `tests/protocol/sts_oauth2_monitor.js` drives both doors. |
-| `protected_resource_metadata.ts` | **RFC 9728, CONSUMED (2026-09-13).** Reads a protected resource's metadata document — pasted, uploaded or fetched from an administrator's URL — checks every section 2 member and section 3.3, compares `authorization_servers` with the realm's issuers, and proposes the application `/admin/applications/new` creates. The fetch takes `federation_http.ts`'s policy and, in product mode, resolves once, refuses an internal address and pins the connection (`mode.dialsInternalAddresses()`) — the check and the resolution moved INTO `federation_http.ts` on 2026-09-17, when the back-channel delivery needed them too, and this module keeps its own refusal codes; section 3.3 and a non-https `resource` are refused in product and warned in development (`mode.acceptsNonconformingResourceMetadata()`); malformed is refused in both. `signed_metadata` is decoded, never verified or applied. Its file header argues each decision. |
+| `protected_resource_metadata.ts` | **RFC 9728, CONSUMED (2026-09-13).** Reads a protected resource's metadata document — pasted, uploaded or fetched from an administrator's URL — checks every section 2 member and section 3.3, compares `authorization_servers` with the realm's issuers, and proposes the application `/admin/applications/new` creates. The fetch takes `federation_http.ts`'s policy and, in product mode, resolves once, dials a private address and pins the connection when `security.outboundAllowedHosts` admits it, and refuses a literal public IP and a cloud metadata address (`mode.dialsInternalAddresses()`, `mode.blocksPublicIpEndpoints()`) — the check and the resolution moved INTO `federation_http.ts` on 2026-09-17, when the back-channel delivery needed them too, and this module keeps its own refusal codes; section 3.3 and a non-https `resource` are refused in product and warned in development (`mode.acceptsNonconformingResourceMetadata()`); malformed is refused in both. `signed_metadata` is decoded, never verified or applied. Its file header argues each decision. |
 | `jwt_access_token.ts` | **RFC 9068, both halves (2026-09-13).** The `at+jwt` header, the issuer and default audience the minter uses and every resource server here checks, and the audience-and-scope plan behind section 3's refusals. In every mode — see 3ah. |
 | `backchannel_logout.ts` | **OpenID Connect Back-Channel Logout 1.0 (#36, 2026-09-17).** Plans, signs, encrypts and delivers a Logout Token to every relying party on an ending (or EXPIRING) session that registered a `backchannel_logout_uri`. Each delivery is a row of a persisted, replicated store: retried with backoff by any node across restarts, sent once through a claimed lease, dead-lettered on a final failure. See 3aq. **The RELYING PARTY's half — receiving a federation partner's Logout Token, and Front-Channel and RP-Initiated Logout towards a partner — is `../federation/federation_slo.ts` (#167)**, because there this service is a client of somebody else's OpenID Provider. |
 | `id_token_encryption.ts` | **The encrypted ID Token (OIDC Core 10.2, 2026-09-17)** — signed then encrypted to the key in the client's inline `jwks`, and the same protection on a back-channel Logout Token. See 3as. |
@@ -35,6 +35,8 @@ libraries that decide things on its behalf.
 | `jarm.ts` | **JARM, the JWT-secured authorization response (#143, built in #139).** The four response modes, the signed (and optionally encrypted) response JWT, the section 2.3.1 refusal, and the registration key check. `redirectBack()` in `oauth2.ts` is the one place that sends one. See 3aw. |
 | `access_token_status.ts` | **The access-token Token Status List (#432 phase 2, rcbj's decision 4, 2026-10-03)** — one list per realm for every RFC 9068 access token AND GNAP's two JWT formats, at `/status-lists/access-tokens` with its aggregation at `/status-lists`; indexes handed out from blocks each process leases across the cluster (#820); the bit computed from the revocation register. A ROUTE MODULE AND A LIBRARY (`oid4vc/vc_status.ts`'s shape), built and registered just after `oauth2` and `grant_management`. See *The access-token status list*, below. |
 | `oauth_grant_signals.ts` | **An OAuth grant revoked is CAEP's `session-revoked` about the grant (#239, 2026-09-26).** Fills `common/admin_stats.js`'s `setRevocationObserver()` slot: one event per grant, subject `oauth-grant:<id>` beside the person, the door's own `initiating_entity`, and a replay also a `risk-level-change`. Built at 23b-vi; registers nothing. See *OAuth grants on CAEP*, below. |
+| `authorization_revocation.ts` | **An authorization taken away revokes the tokens that carry it (ASVS 5.0.0 8.3.2, 2026-11-30).** `ldap/ldap_server.js`'s `noteRoleChange()` / `noteMembershipChange()` (every role write and every group membership write, whatever the door) and `common/applications.js`'s `announceScopeRemoval()` (a delegated permission, a permission or an allowed scope removed) hand it who LOST what (`carried`: role names, group names, scope values); it revokes ONLY the outstanding access, refresh and GNAP JWT tokens that carry it and whose claims were read (`claimsAt`, the token's `iat`) before the change plus `CHANGE_MARGIN_MS` (60 s, twice the read barrier's 30 s, for a node whose directory copy lagged) (rcbj on #2372: a role or group in the claims `recordJwt()` keeps on the register's row, a permission in the scope; a rename takes the old name away; a refresh token records no roles or groups, so it is kept for those and its next access token carries what is held now) through `admin_stats.revokeHeldBy()` (the person's `u:`/`s:` index rows, with a predicate) and `revokeFiledUnder()` (a client's `cr:<client> <role>` and `cs:<client> <scope>` rows, spelt once by `admin_stats.carriedKey()` — a role lower-cased, a scope as written — and also asked under a role's own spelling for rows filed before; never its `c:` row), never a walk, so `stats.revoke()`'s one set makes introspection, the refresh grant, UserInfo and the `/admin-api`, `/account-api` and `/report-api` gates refuse them. A narrowing only; a seed narrows nobody. Both choke points ask `enabledIn()` first. The first 100 subjects of a change inside the write; the rest a header row of `oauth2.authorizationRevocations` and a chunk per 100 subjects in `oauth2.authorizationRevocationChunks` (cell tier; a slice writes only the cursor; a header that cannot be written is audited `STS-OAUTH-1025` and its chunks taken back; the job removes a headerless chunk older than two minutes, and a missing chunk is `STS-OAUTH-1026` on the change's audit row) drained by the cluster job `oauth2.authorization-revocation` (realm scope, every 5 s, off with nothing pending; rcbj on #2372): each slice claimed (`cluster_claims`, `<row>|<cursor>`, two minutes, so a dead node's slice is redone once it lapses) and the cursor moved by compare and set, revoking twice harmless, `STS-OAUTH-1023` when the claim store cannot be asked; one `oauth2.authorization-change-revoked` audit row per change with its count; a failure `STS-OAUTH-1022`, the write standing. `oauth2.revokeOnAuthorizationChange`, `auto` = `mode.revokesTokensOnAuthorizationChange()` (product on). A JWT a third party validates by signature alone is not reached; nor are GNAP's macaroon, biscuit and zcap tokens (not on the register) or a token minted in another cell; the CAEP signal stays. `oauth2.maxRevokedJtis` never forgets an unexpired revocation since this change (`STS-OAUTH-1024`). And `tokenSet()` narrows a REFRESH by the delegated permissions the client no longer holds (`refusedPermissions()`, the decision `permissionRefusal()` words), off the access token, the rotated refresh token's grant and the response's `scope` — RFC 6749 section 6 — so a refresh token the revocation did not reach cannot carry a withdrawn permission forward; narrowed to nothing it is `invalid_scope` (`STS-OAUTH-1027`, #88 decision 2's rule). Built at 23b-vi-b; registers nothing. `tests/authorization_change_revocation.js`. |
+| `token_redecision.ts` | **A policy or an attribute that narrows what is granted re-decides the live tokens it governs (ASVS 5.0.0 8.3.2, #2321's policy half).** `refusal(record, memo)` decides a token register row again — the issuance policy as a PREVIEW with the refresh grant's claims, the device deferred, `risk: null` (never the person's live standing, which differs between nodes) and the session without its `dbsc` binding (pending to timed out is the clock) (`issue-access-token`, a refresh token `issue-refresh-token` too), the FGA policy of each detail's application as a DRY RUN at `refresh`, each dynamic role's eligibility at `issue` with the record's own `acr`/`amr` — revoking only on a DECISION (never an Indeterminate, a hold, a realm being removed, an FGA `failure`); for a role ONLY an affirmative Deny (`STS-XACML-0319` with `Deny`; 0313–0318, a NotApplicable, revoke nothing, so a policy deleted and re-added or a lagging directory copy cannot revoke every token carrying the role), memoised by question. Details over 2 KiB keep their types (`detailTypes`), their digest (`detailsDigest`, part of the memo's question) and `detailsUnknown`, and are NOT decided by a walk or an FGA write (#2393: revoked blind they killed a large grant on every policy edit, unrecoverable through refresh); the next refresh decides them whole, the refresh token carrying the details and `tokenSet()` asking the current FGA policy at `refresh` (the token endpoint's `refresh_token` is capped at TEXT, as introspection's `token` is, since #2393: at 4096 no grant with more than about 1.3 KiB of details could be refreshed). Triggers: `ldap_server.js`'s `notePolicyWrite()` (every write under `ou=policies` that moves the document, the enabled or root flag, `xacmlApplication` or `xacmlRole`, from `putEntry()`, the LDAP modify and delete and `deletePolicy()`; a revision stamp moves none) → `policyChanged()`: a role's policy the tokens under `r:<role>`, an application's FGA policy those under `ad:<type>` for each type it declares (`admin_stats.governedKey()`, new index keys on the register), anything else a realm-wide SCAN row (a row per change; the job folds every scan row waiting into ONE walk before its first page — only the drainer holding the first page's `cluster_claims` claim folds, so two drainers never write `covers` over each other (#2393) — and walks at most 20 pages of 500 a run, continuing next run) — all handed to `authorization_revocation.ts`'s job whole; `noteAccountChange()` → `personAttributesChanged()`, which re-decides that person's tokens in the write only when an attribute changed that a policy in the realm reads (`attributesRead()`: the access-subject designators of every policy document, `urn:sts:xacml:attribute:<name>` or bare, kept per realm on `policyGeneration()`). **No door re-decides a presented token** (rcbj's decision on #2387): a narrowed token stops working when the job reaches it or at its next refresh, whichever comes first. The register now keeps `authorizationDetails` (≤ 2 KiB, else `detailsUnknown`), `detailTypes`, `detailsDigest`, `acr` and `amr`, none of which reaches a view (`admin_stats.viewOfTokenRecord()`'s allow-list from the model). Not reached: a device rule, risk, the device-bound binding, the token exchange's act, an FGA or eligibility write for a record from before this, GNAP. `STS-OAUTH-1028` (a re-decision threw), `1029` (a page unread). Built at 23b-vi-c; no route, no job of its own. `tests/policy_narrowing_redecision.js`. |
 | `opaque_access_token.ts` | **Opaque OAuth access tokens (#501), off by default.** A 256-bit handle in place of the RFC 9068 JWT when `oauth2.accessTokenFormat` is `opaque`; the claims stay in the realm. A library: no route. See 3cw. |
 | `oauth_model.ts` | **The OAuth 2.0 and OpenID Connect model, as the endpoints read it (#1579).** Builds every endpoint's request validator from `models/generated/oauth.json` and holds the discovery documents, the token response and every error code to it. A leaf. See *THE REQUEST SHAPES ARE THE MODEL'S*, below. |
 
@@ -89,6 +91,26 @@ so must `admin-ui/admin.ts`.
    deleted. An outstanding JWT keeps verifying if the setting flips to
    opaque, and an outstanding handle keeps resolving after a flip back to
    `jwt`, because `lookup()` does not read the setting.
+
+   **The miss limit is counted where every node counts it at the doors that
+   can wait (#2903)**: introspection, revocation and the `/admin-api` gate
+   call `noteMissShared()`, which is `websecurity.attemptShared()`, so a
+   guesser spreading misses over N nodes no longer has N budgets there.
+   **The resource doors count there too since #2935** (rcbj, 2026-12-18):
+   `presentedAccessToken()` (`dpop.ts`) is synchronous and has some eighty
+   callers, so `noteMiss()` still ANSWERS from this process's bucket, and
+   `websecurity.attemptAndShare()` counts the same miss in the shared window
+   beside it, raising the local bucket to the cluster's count once that is
+   past the limit. The bound is per PROCESS (each request worker has its own
+   gap until the replicated bucket reaches it), K of them: about the limit N
+   plus K against a guesser one attempt at a time, and N plus K times min(N,
+   the attempts each process answers before its first count past the limit
+   comes back) against a burst, which sent to every process at once can
+   still get K times N. What it asks of the store is bounded
+   (`common/CLAUDE.md`, *The limiter counts in the store every node
+   shares*). Exactness is not bought with an await at eighty call sites
+   because a miss is answered 401 either way and the handle is 256 bits: the
+   limit is defence in depth.
 
    **There is no new scheduler job.** Expiry is `expiresAt` on the row (so
    `persistence.minted-expiry-purge` takes it), a delete when the row is
@@ -714,7 +736,9 @@ so must `admin-ui/admin.ts`.
      is ignored and the detached signature is only whole with it;
    * a sender-constrained token or no token at all (`0583`), asked above the
      grant switch, with `mtls_endpoint_aliases` published wherever the main
-     port asks for a certificate (every endpoint is its own alias);
+     port asks for a certificate (every endpoint is its own alias), or on
+     `global.mtlsBaseUrl` when that is set, and omitted behind an edge that
+     has neither (3an, #1342);
    * `tls_client_auth`, `self_signed_tls_client_auth` or `private_key_jwt`,
      no `client_secret_jwt` and no public client (`0580`, `STS-REG-0174`);
    * registration's response types (`STS-REG-0178`) and algorithms
@@ -802,7 +826,7 @@ so must `admin-ui/admin.ts`.
    push, `code`, `private_key_jwt`, DPoP — and, with the ordinary consent
    rules, their seeded global consent counts again.
    `tests/fapi2_units.js` and `tests/protocol/sts_fapi2.js` hold it; the
-   Attacker Model's mapping is in `docs/oauth-security.md`.
+   Attacker Model's mapping is in `docs/v1.2.x/oauth-security.md`.
 
    **FAPI 2.0 MESSAGE SIGNING (#141, 2026-09-22) IS THE FOURTH VALUE,
    `2-message-signing`: the Security Profile PLUS ALL THREE COMPONENTS** —
@@ -815,7 +839,7 @@ so must `admin-ui/admin.ts`.
    JARM required (`STS-OAUTH-0591`, and discovery lists JARM's modes alone);
    and RFC 9701's signed introspection, which every JWT introspection response
    here already was. Section 5.2's non-repudiation is guidance, answered in
-   `docs/oauth-security.md` (keep the retired keys and the audit log). **THE
+   `docs/v1.2.x/oauth-security.md` (keep the retired keys and the audit log). **THE
    FINAL SPECIFICATION HAS NO RFC 9421 SECTIONS**, though the #45 review was
    written against a draft that did; rcbj split HTTP signatures on the resource
    servers out to #178. The surfaces ask for JARM under this profile as under
@@ -940,7 +964,13 @@ so must `admin-ui/admin.ts`.
    profile — with the client secret passed for the symmetric algorithms, because
    a `client_secret_jwt` client's only shared key IS its secret. A plain
    three-part JWS comes back untouched, so every client that authenticated with
-   one before this existed is on exactly the path it was.
+   one before this existed is on exactly the path it was. **A PBES2 one is
+   opened only for a client that registered that exact alg as its
+   `request_object_encryption_alg`** (`STS-KEYS-0273`), checked before any
+   key is derived: its `p2c` is the sender's choice and the caller is not yet
+   authenticated, and RFC 7523 defines no client member of its own for an
+   assertion's encryption, so the request-object registration (3ak) is the
+   one that says which alg a client encrypts to this server with.
 
 
 3h. **`mtls.js` is a library like `dpop.ts`, and it is the OTHER half of RFC
@@ -1076,15 +1106,89 @@ so must `admin-ui/admin.ts`.
    the configured `adminApi.audience` where there is none. A token for any
    other resource is untouched: binding stays the client's choice there, and
    the rule is the one resource server where a stolen token administers the
-   service. **The gate holds the other end** (`STS-API-0137`,
+   service. **ONE CLIENT'S DPoP KEY STOOD FOR ITS CERTIFICATE THROUGH
+   PHASE 3 OF THE PEP TOKEN PLAN (#1827's follow-up), AND NO LONGER DOES:**
+   `sts-remote-pep` declared the section 3.4 flag from #1827, and while it
+   did, `sender_constraints.js`'s `dpopStandsForCertificate()` let a
+   verified DPoP proof satisfy `declaredRefusal()`, a `jkt` satisfy
+   `adminApiBindingRefusal()` and a `cnf.jkt` token pass `0137`. **Phase 4
+   (rcbj, 2026-11-16) retired the PEP's client certificate**: the seed no
+   longer declares the flag, an entry an earlier build seeded has it
+   CLEARED at every start (`applications.js`'s `fillRetiredClientFlags()`,
+   audited as `application.update`), and the exception is gone — so
+   `sts-remote-pep` meets these rules as any client does, and declares
+   nothing they ask about. A token request from it with no DPoP proof is
+   `STS-OAUTH-1012` (`sender_constraints.js`'s `REMOTE_PEP_CLIENT`),
+   reachable now that `0487` no longer answers first.
+   **The gate holds the other end** (`STS-API-0137`,
    `mgmt-api/CLAUDE.md`), reading the declaration NOW, so a token issued
    before the rule or before the declaration is refused too. In every mode,
    for `declaredRefusal()`'s reason. `tests/rfc8705_mtls.js` section m.
 
-   **NOT DONE**: `mtls_endpoint_aliases`; a certificate from a proxy header (3f);
-   the debugger listener does not ask for a client certificate, so a bound token
-   is refused there rather than usable. `tests/rfc8705_mtls.js` holds it — 72
-   assertions over real handshakes, 27 mutants all caught.
+   **NOT DONE**: the debugger listener does not ask for a client certificate,
+   so a bound token is refused there rather than usable. A certificate from
+   a proxy header is 3f, and an edge peer is never that proxy (`tls/CLAUDE.md`).
+   `tests/rfc8705_mtls.js` holds the bindings.
+
+   **THE DIRECT NAME (#1342).** `global.mtlsBaseUrl` (`STS_MTLS_BASE_URL`,
+   empty, runtime, group Global) is the https origin a client presents a
+   certificate on. The write rule is `STS-TLS-0091` and stores nothing on a
+   refusal: an https origin, no path, query or userinfo, the default port
+   443 omitted, a host other than the pinned public issuer
+   (`global.publicBaseUrl`, else `oauth2.issuer`), a host listed in
+   `tls.hostnames`, and the main port asks for a certificate or a custom
+   `oauth-oidc` listener does. It joins the cluster agreement settings
+   beside `global.publicBaseUrl`.
+
+   **IT IS THE SERVICE'S, NEVER ONE REALM'S (#2478).** The row is
+   `perProcess`, so a realm override is refused at write (`STS-CORE-0015`)
+   and `admin-ui/admin_scope.ts` names it beside `global.publicBaseUrl`.
+   Two realms with two direct names would need two certificates on one
+   socket and two edge routes; one base, and the realm prefix, is the
+   design. **Back-compatibility**: 1.1.0 had no such setting, so only a
+   1.2.0 development build can hold a realm override; one is LEFT in the
+   store, logged at the restore (`STS-CORE-0008`) and never read — the same
+   path every per-process row takes, rather than a migration that deletes
+   an operator's row. The companion rule `publicPinWriteRule` refuses,
+   while the base is set, a `global.publicBaseUrl` or `oauth2.issuer` write
+   that leaves nothing pinning the issuer or pins either on the direct
+   host (`STS-TLS-0100`) — process or realm: the realm form of that write
+   is the one that would put a realm's issuer on the direct name.
+
+   Empty keeps today's self-alias — `mtls_endpoint_aliases` equal the
+   canonical endpoints — unless `global.edgeProxies` is non-empty and the
+   base is empty and no custom listener asks for a certificate. Then
+   `tls_client_auth` and `self_signed_tls_client_auth` leave the three
+   `*_auth_methods_supported` lists and
+   `tls_client_certificate_bound_access_tokens` is omitted, before
+   `fapi.applyToMetadata`. Logged once as `STS-TLS-0092`.
+   `global.trustedProxies` alone does not omit. A custom listener that asks
+   still wins over the base for the alias host.
+
+   The issuer stays the public origin. The aliases are the direct base plus
+   the realm prefix plus the endpoint's OWN PATH, parsed from the endpoint
+   (`mtlsAliasOf()`), never a string replacement of a prefix — which
+   silently did nothing for a realm pinned only by `oauth2.issuer` until
+   #2478. An endpoint that is not a URL under the realm prefix is left
+   where it is and logged once (`STS-TLS-0099`). Token, revocation,
+   introspection, PAR and userinfo; and since #2478
+   `device_authorization_endpoint`, `backchannel_authentication_endpoint`
+   (OIDC document) and `grant_management_endpoint` where each is on. They
+   are added only when the base or a listener moves them; with every
+   endpoint its own alias the document keeps the members it had. Discovery fetched on the direct host (`Host` equals that host;
+   `X-Forwarded-Host` is not read) answers 303 through
+   `helpers.pinnedPublicUrl` of the same path, `Cache-Control: no-store`.
+   `Location` is never built from `Host`. A bound token presented at the
+   public name is still `STS-OAUTH-0091`. The cross-host handoff and the
+   empty edge certificate view are `tls/CLAUDE.md`. AuthZEN's five
+   decision endpoints use the direct base when caller authentication asks
+   for a certificate (empty, `mtls` or `mtls+bearer`) and the base is set;
+   bearer stays public, and `policy_decision_point` stays public
+   (`authzen/CLAUDE.md`). `helpers.pinnedPublicUrl()` reads the advertised
+   base of the listener the path's application is mapped to before the
+   main pin (#2478), so a sign-in screen on a custom listener is where the
+   direct name sends a browser back to. A client assertion should carry the
+   issuer as `aud` (`docs/v1.2.x/cdn.md`).
 
 3j. **`authorization_servers.ts` makes one process BE several authorization
    servers, and the document is the server rather than a description of one.**
@@ -1092,7 +1196,7 @@ so must `admin-ui/admin.ts`.
    live under that name (`/{id}/oauth2/…`, registered in one block in
    `oauth2.ts` so the prefixed set cannot drift from the unprefixed one); and
    the capabilities in its document DRIVE those endpoints. A library requiring
-   only `helpers.js`, `config.js`, `realms.js` and `mode.js`. Nine things:
+   only `common/` libraries, the claims and the unit of work. Twelve things:
 
    **EVERY AUTHORIZATION SERVER STARTS EQUAL, and every name is one.** An
    unconfigured profile has the defaults `asMetadata()` builds, and a name
@@ -1165,6 +1269,42 @@ so must `admin-ui/admin.ts`.
    with the issuer taken from the path, which is what this service has always
    done — so adding this feature changed nothing for any existing caller, and a
    deleted profile leaves its URLs answering.
+
+   **SEVERAL NODES CHANGE ONE PROFILE (#1590).** A profile is one row and each
+   change writes all of it, so of two made at once at two nodes the second
+   dropped the first, though both were answered 200 — a lost `fapi` among them
+   — and a change made behind a deletion brought the profile back with its
+   other members gone. An administrator's change goes through `change()`: it
+   claims the step from this count of changes (`rev`) to the next, for every
+   cell. Who comes second waits for the first change and makes its own on top,
+   up to two seconds, then 409 `STS-ADMIN-0989`; no claim store is 503
+   `STS-ADMIN-0990`. `create()` and the rest stay synchronous and hold no
+   claim: a new door wraps them in `change()`. The stored row is merged by
+   `rev`, so a row `ensure()` makes from a caller's URL never replaces a
+   configured one.
+   **A change's claim is held for five minutes once it is made**
+   (`PROFILE_CHANGE_CLAIM_MS`, longer than another node can take to read
+   it). A node that stops after its change and before the row reaches the
+   store leaves the next change of that profile answering 409 for up to
+   those five minutes; the claim is given back at once only when the change
+   is refused, or rolled back with its unit.
+
+   **A DELETION LEAVES A MARKER**, which no reader shows or counts. Until
+   somebody creates the name again, `ensure()` records nothing for it: a
+   client still calling a deleted server does not put it back on the page.
+   **The marker lasts while clients ask for the name**: each asking refreshes
+   it (`askedAt`, at most once an hour), and it is dropped only once it is a
+   day old and nobody has asked for the name for a day, on the next deletion
+   of any profile. **After that the name can come back**: a client's next
+   request creates it again, with the defaults and no `fapi`, as any name a
+   caller invents. A marker dropped sooner would let that happen while a
+   client still used the name. A
+   node on an older build lists the marker as a profile with no members, and
+   writes its own copy whole: none of this is settled until every node is
+   upgraded.
+
+   **`create` ANSWERS 400 FOR A NAME A CLIENT ASKED FOR FIRST**, with the
+   sentence that says to change it instead: `ensure()` has made the profile.
 
 
 ---
@@ -1263,12 +1403,18 @@ so must `admin-ui/admin.ts`.
    on the entry and for a certificate presented in an `x5c` that this service
    can see it issued to a person — that second path does not consult the
    registry at all, which is the point of it, so `common/pki.js` puts the answer
-   in the certificate as a `urn:sts:person:<name>` subjectAltName. That
+   in the certificate as a `urn:sts:person:<name>` subjectAltName — a service
+   account's `urn:sts:sa:<name>` since #1827, read as the person whichever
+   spelling names them (rcbj: the grant follows WS-Trust; `common/CLAUDE.md`
+   3df). That
    file argues the whole thing; what belongs here is that `keysForParty()` is
    told which KIND of party it is reading rather than trying every attribute
    name it knows, because the store is schemaless and a function that read both
    lists off whatever it was handed would accept an `oauthAssertionJwks`
-   somebody had put on a person.
+   somebody had put on a person. **For an application it also asks the
+   `client-jws` use case which sources count (#2149)**: the registration
+   (`registered-keys`, the default) and any key set bound to that client;
+   `common/CLAUDE.md`, *Named truststores*, argues the binding.
 
    **THE SIGNATURE IS VERIFIED BEFORE ANY CLAIM IS BELIEVED**, which is not the
    order RFC 7521 section 5.2 lists its checks in and is the order they have to
@@ -1815,7 +1961,12 @@ so must `admin-ui/admin.ts`.
 
    **THE SYMMETRIC KEY IS OPENID CONNECT CORE 10.2's**: the leftmost octets of
    SHA-256/384/512 of the client secret, as many as the algorithm (or, for
-   `dir`, the content encryption) needs; PBES2 is handed the secret itself.
+   `dir`, the content encryption) needs; PBES2 is handed the secret itself,
+   and a PBES2 object is opened only for a client that registered that alg
+   as its `request_object_encryption_alg` (`STS-KEYS-0269`): its `p2c` is
+   the sender's choice, and the stretch would be spent before anything
+   about the request is authenticated. Discovery still lists PBES2,
+   because that list is what a client may register.
    `common/crypto.js` takes a key of exactly the right size and derives
    nothing, so `symmetricKeyFor()` is where it happens.
 
@@ -1929,7 +2080,11 @@ so must `admin-ui/admin.ts`.
    it: the monitoring page and `/admin-api` name a pushed request by that
    digest (`request_uri_digest`, shown `sha256:` + twelve hex characters, as
    `cache_registry.digestKey()` shows a key), `delete-pushed-request` takes
-   it, and the cell hand-over (#98 D9) sends it in place of the reference. **Spent** in
+   it, and the cell hand-over (#98 D9) sends it in place of the reference —
+   between two units since #1590 (rcbj's Q5), a remote act of kind
+   `cells.par-handover`: a hand-over not finished has the copy deleted at the
+   receiving cell (`drop-pushed-request`, STS-CELL-0218, safe to ask twice).
+   **Spent** in
    `issueAuthorizationResponse()` below every refusal and above the minting, so a
    request refused for its audience or role has not thrown its `request_uri` away,
    and kept marked until it would have expired so a replay is told "already used"
@@ -1946,11 +2101,11 @@ so must `admin-ui/admin.ts`.
    (`pushedRedirectRelaxed()`): it holds only if the push used it on a verified
    credential AND the setting still says so.
 
-   **WHAT IS NOT DONE, SAID**: the debugger's client side; RFC 8705's
-   `mtls_endpoint_aliases` (this service publishes none for any endpoint); and
-   the section 2.4 relaxation has no prefix or query-only restriction beyond the
-   URI's shape. `tests/par.js` holds the library, the registry check and the
-   endpoints in a child process; its mutation record is in its header.
+   **WHAT IS NOT DONE, SAID**: the debugger's client side, and the section
+   2.4 relaxation has no prefix or query-only restriction beyond the URI's
+   shape. The aliases are published (3an, #1342). `tests/par.js` holds
+   the library, the registry check and the endpoints in a child process;
+   its mutation record is in its header.
 
 3am. **`authorization_details.ts` IS RFC 9396, AND A TYPE BELONGS TO THE
    RESOURCE THAT DECLARES IT (2026-09-13).** A library (rule 3): it requires
@@ -2501,6 +2656,26 @@ Three decisions, each asked of the user before it was built:
   (alg, enc) — `info` names the pair, because HKDF at 16 bytes is the prefix of
   HKDF at 32 under the same info.
 
+**THE DEFAULTS ARE CNSA 1.0, AND A NAMED SERVER MAY CHOOSE ITS OWN (#2712,
+rcbj 2026-12-12).** A256KW / A256GCM (unchanged), and the realm's RSA and EC
+keys at 3072 bits and P-384 in every mode (they were 2048 in development and
+P-256). No post-quantum or hybrid default until rcbj moves it. Changing the
+size or curve remakes no key: a realm keeps its set until a rotation, which
+retires the old set to open what it sealed (`tests/refresh_token_encryption.js`
+section 7 drives a 2048 / P-256 realm across both). A named authorization
+server's `refresh_token_encryption_alg` and `…_enc` (beside #2694's
+`refresh_token_signing_alg`, published in no document) are held at the write
+to the realm settings' own enum lists (STS-ADMIN-1130, -1131), and
+`oauth2.ts`'s `refreshTokenEncryption()` puts each over its half of
+`configured()` and hands the pair to `seal()` through the refresh-token plan;
+a stored value the engine no longer performs (a CBC enc with
+`crypto.allowCbcJwe` off) falls back to the realm's half under
+STS-OAUTH-0241 rather than failing the grant. **The inner JWS is not
+observable over the wire** — the JWE is sealed to keys never published — so
+the named server's inner alg and signature are asserted in process
+(`tests/pq_signing_choices.js` D6b) and the wire half in
+`tests/protocol/sts_named_server_refresh_tokens.js`.
+
 **A REFRESHED ID TOKEN KEEPS THE ORIGINAL `auth_time`, `amr` AND `acr`
 (2026-09-12).** OpenID Connect Core section 12.2 says an ID Token from a refresh
 response describes the original authentication. The refresh grant minted it with
@@ -2515,7 +2690,9 @@ goes red without it.
 **EVERY READER OPENS FIRST, AND THERE ARE SIX**: the refresh grant,
 introspection, revocation, token exchange's `subject_token`, `jtiOf()` and the
 code-replay jti reader — plus `admin-core/admin_actions.ts`'s `jtiFrom()`, so a
-pasted refresh token can still be revoked on the console. **A new reader of a
+pasted refresh token can still be revoked on the console (and one that will
+not open is refused, never kept: `admin-core/CLAUDE.md`, *A pasted token
+is read, never kept*). **A new reader of a
 refresh token must go through `refresh_token_crypto.open()`**; a `split('.')[1]`
 on one reads the JWE's encrypted key and throws somewhere unhelpful.
 
@@ -2678,6 +2855,19 @@ realm made (an expired one is still a hint), and `aud` naming the client —
 refused, section 2's MUST), otherwise the hint's own `azp` or single audience,
 read unverified only to choose what it is verified against.
 
+**A REFUSED HINT DOES NOT NAME THE APPLICATION (#1330).** That unverified
+read may select a key. It may not be the **Application (client_id)** row.
+The row is the request's own `client_id`. When the request named none and
+the signature did not verify, the value is a separate diagnostics row,
+`errorPages.unverifiedHintClient`, and `hint.noSecret` does not call it an
+application (`hint.noSecretUnverified`). A signature that did verify has
+established the claims, so the refusal sentence may quote them and they
+are not labelled unverified; the hint was still refused, so they are not
+that row either. The page's language follows the request's `client_id`,
+not a client named only by the refused hint. `alg` and `kid` stay in the
+refusal sentence: they are why the hint was refused, and the alg-none plan
+reads them there. `tests/rp_initiated_logout.js` c2d, c2e.
+
 **THE RETURN** is `bcp.checkPostLogoutRedirectUri()`, rewritten and now in
 every mode: the client's `post_logout_redirect_uris` exactly (`0123`); with
 nothing registered, a private-use address never (`0290`), OAuth 2.1 mode never
@@ -2798,16 +2988,22 @@ rewrite). `applications.clientDisplayOf()` reads them back for a client_id
 and checks again; `Authn.clientDisplay()` puts the answer in the sign-in
 screen's, the steps', the emailed factor's and the consent screen's views as
 `clientDisplay`, and `authn/web_client_display.ts` draws it in the sign-in
-surface's frame. A language-tagged member (`logo_uri#ja`) is kept in the
-registration as sent and drawn nowhere. `client_uri` was already kept, as
+surface's frame. A language-tagged member (`client_name#fr`,
+`logo_uri#fr`, `policy_uri#fr`, `tos_uri#fr`, Registration section 2.1) is
+stored as `oauthLocalizedClientMetadata` and drawn by the browser from the
+view's `names`, `logos`, `policies` and `terms` lists (#1329). An RFC 7592
+update replaces that set the way it replaces the three untagged URIs.
+`client_uri` was already kept, as
 `appHomePageUrl`, and is not drawn on these screens.
 
 **THE BROWSER LOADS THE LOGO; THIS SERVICE NEVER DIALS IT**, so it is not a
 row in the root's index of dialled URLs. What it costs is one CSP source:
 each shell (`Authn.signInShell()`, `ConsentScreen.shell()`) is drawn per
 request for one pending sign-in or consent, and so for one client, which is
-what lets `ShellDocument`'s `images` add EXACTLY that logo's https origin
-to that page's `img-src` beside `'self' data:` — through
+what lets `ShellDocument`'s `images` name every https origin of the
+untagged logo and of every language-tagged one in that page's `img-src`
+beside `'self' data:` — the document is not reloaded when the language
+changes, so every origin is named when the shell is drawn — through
 `app.contentSecurityPolicy()`, so `frame-ancestors` and `base-uri` stay —
 rather than `img-src https:` on every sign-in page. `images` drops anything
 that is not an https origin, so the door cannot widen past what it is
@@ -2850,8 +3046,10 @@ named authorization server (`/:as/oauth2/register/:client_id`).
 
 **THE `jwks_uri` IS FETCHED WHERE A KEY IS NEEDED.** `client_jwks.js` holds
 it: `federation_http.fetchPublished()` (https, no redirect, the cap, the kill
-switch, internal addresses refused and the connection pinned in product
-mode), a per-realm cache of 256 sets for `oauth2.clientJwksCacheS`, and a
+switch, a private address dialled and pinned in product when
+`security.outboundAllowedHosts` admits it, a literal public IP or cloud
+metadata address refused), a per-realm cache of 256 sets for
+`oauth2.clientJwksCacheS`, and a
 fetch again for a `kid` the set lacks at most every
 `oauth2.clientJwksRefetchS`. A failed fetch logs `STS-OAUTH-0599` and the
 verification that needed it refuses with its own code. Two kinds of reader:
@@ -2889,8 +3087,10 @@ not offered: no `state`, no `nonce`.
 
 **DONE SINCE #1300**: `logo_uri`, `policy_uri` and `tos_uri` are drawn on
 the sign-in and consent screens (*What the screens show about a client*,
-above); a language-tagged one is not. `tests/oidc_registration.js` holds the
-rest.
+above); a language-tagged one is drawn the same way, from those lists
+(#1329). `tests/oidc_registration.js` holds the rest, and
+`tests/localized_descriptions.js` with
+`tests/protocol/sts_localized_metadata.js` the tagged members.
 
 ## DISCOVERY ON THE REALM MODEL, AND WEBFINGER (#119, 2026-09-22)
 
@@ -3127,6 +3327,123 @@ names every claim a request may ask for.
 
 ---
 
+## `/oauth2/groups`, A CLIENT'S RESPONSE MODES, AND THE PKCE COMPARISON (#2247)
+
+Three ASVS 5.0.0 Level 3 items, each small, each argued where it sits.
+
+* **`/oauth2/groups` is the distributed source of a groups claim past
+  `groups.claimMaxBytes` (4.2.5).** `common/CLAUDE.md` 3d-ii argues the cap
+  and why the claim is referenced rather than cut. The endpoint
+  (`groupsResponse()`) checks the access token through
+  `dpop.presentedAccessToken()` as UserInfo does — signature, issuer, sender
+  constraint, then `typ` and revocation (STS-OAUTH-1017, -1018) — with ONE
+  difference: its `audience` option names every audience. The token whose
+  claim pointed here is as often a resource server's as this service's.
+  **That is safe only because the presented token must ITSELF carry the
+  reference** — `_claim_names` mapping a claim to `sts-groups` whose
+  `_claim_sources` endpoint is this realm's `/oauth2/groups` — or it is
+  refused (STS-OAUTH-1021): a token for a client never given the claim (off
+  for it, or released away) has no reference and learns nothing. **The
+  answer is recomputed, not read off the directory**: `stats.jwtClaims(
+  'access_token', …)` over the token's own client, audience and subject,
+  with `groups_uncapped` (which only `overage()` reads) and the token's
+  scope gate, so it is exactly what the token would have carried below the
+  cap, now — a client filtered or turned off since gets what the filter
+  gives. **No `groups_ref` or jti is bound into the reference**: it lives in
+  the signed token presented, and another token for the same person redeems
+  only with a reference of its own and only for what IT would have
+  carried; an RP holding an over-cap ID Token presents its access token,
+  whose view is never wider than its own. No `openid` scope is asked for the same
+  reason. A token with no `username` (client_credentials) has no person and
+  is refused (STS-OAUTH-1019). The answer is `application/jwt`, because
+  Core section 5.6.2 says a distributed source MUST return a JWT: `iss`,
+  `sub` (the client's, `subjectFor()`, as UserInfo's), `aud` (the token's
+  client), `iat`, `exp` five minutes on, and the claim under the client's
+  name and value form, signed with the client's ID Token algorithm or the
+  realm's default (STS-OAUTH-1020 if that fails). The ID Token's Claims
+  Provider references are MERGED with this one (`mergeClaimSources()`), not
+  assigned over it. `customClaimContext()` carries `base_url`, which is where
+  `group_claims.ts` points; a context without one is never capped.
+* **`oauthResponseMode` holds a client to the response modes it needs
+  (10.4.12).** RFC 7591 has no such member and the IANA client-metadata
+  registry holds none (`response_modes_supported` is the server's), so it is
+  this service's attribute — never read off a registration document — a
+  closed set of every mode `response_modes_supported`
+  advertises with JARM on (`applications.js`'s `FLOW_RESPONSE_MODES`, held to
+  `jarm.MODES` by `tests/oauth2_response_modes.js`). Checked in
+  `vetAuthorizationRequest()` LAST, below every other refusal there (it
+  was just after the server-wide mode check until the 10.4.12 review moved
+  it, so that a request an older check refuses — `0607`'s query for a
+  token, `0597`'s undeclared response type, the FAPI and RFC 9700 checks —
+  keeps exactly its old answer), in every mode: the mode judged is the one asked for or, with none, the response
+  type's default (`query` for `code` and `none`, `fragment` otherwise), so a
+  client listed for `form_post` cannot be answered in a query string by
+  leaving the parameter out. Refused `unauthorized_client` at the redirect
+  (STS-OAUTH-1016), the word the per-client `response_type` check uses.
+  **An empty list is DERIVED AT REQUEST TIME IN PRODUCT (rcbj's decision on
+  10.4.12, 2026-11-30, "Derive at request time")**: where
+  `mode.derivesEmptyResponseModes()` says so — product, unless the realm's
+  `oauth2.emptyResponseModesMeanAny` is on — the check reads
+  `applications.derivedResponseModesOf()`, what `responseModesFor()` would
+  have written from the declared response types. Nothing stored changes, so
+  there is no migration. A client declaring NO response type is derived
+  from RFC 7591's `code` ONLY (as registration defaults it), **even where
+  #1479's 0597 check lets it ask for the implicit types** (the `implicit`
+  grant declared, or `oauth2.allowUndeclaredGrants` on): rcbj on #2374,
+  "properly restricted" — the restriction wins, so such a client asking for
+  `id_token` is refused 1016 here, and `tests/asvs_product_limits.js` says
+  so. Its operator declares the response types or a list, or turns on
+  `oauth2.emptyResponseModesMeanAny`. **No client is an exception in the check (rcbj on #2374)**: the three
+  static surfaces ask `fragment` with `code` (#1454), and an entry of theirs
+  seeded before its list existed is given `STATIC_SURFACE_RESPONSE_MODES`
+  at start by `applications.js`'s `fillStaticSurfaceResponseModes()` — only
+  where the list is EMPTY, never over a list an administrator wrote. It runs
+  in `seedInternalApplications()`, which `service_state.ts`'s
+  `reseedAfterRestore()` calls in every realm once the store has restored
+  the directory: a step of the start chain before any listener binds, in
+  the front process and in each request worker, so no sign-in reaches this
+  check before it. Conditional and the same value everywhere, so several
+  nodes starting at once write the same list or nothing. Development and the
+  setting keep "empty means any". Same place, same code; only the
+  description says "derived from its response types". The REQUIREMENTS row
+  is `derived-response-modes`.
+* **And a new client's list is DERIVED from its response types (rcbj's
+  decision on 10.4.12, 2026-11-30)** by `applications.js`'s
+  `responseModesFor()`, the one function every door uses: the default mode
+  of each declared type (`query` for `code`/`none`, `fragment` otherwise),
+  plus `form_post` and the JARM twin of each with `jwt`, ALWAYS — no RFC
+  7591 member could ask for them, the OpenID Foundation's form post plans
+  register only response types and then ask for `form_post`, and FAPI 2.0
+  Message Signing and FAPI 1.0 Advanced clients ask for `jwt` without
+  registering `authorization_signed_response_alg` (JARM 2.2 defaults it to
+  RS256), as `tests/protocol/sts_form_post.js`,
+  `sts_fapi2_message_signing.js` and `sts_fapi_advanced.js` do. What a
+  derived list refuses is the OTHER family. Written by
+  `applyRegistrationFields()` when a registration or a seed CREATES the
+  entry (or turns one only `seen()` made into a registered client — an
+  OpenID Federation client's first request files it before its automatic
+  registration), and by `createApplication()` when the create declares response
+  types and names no list. **A derived list follows its response types**
+  (`followDerivedResponseModes()`: an RFC 7592 update, an administrator's
+  `oauthResponseType` edit) only where it still equals the old types'
+  derivation; an edited list and an empty one are left alone, so no entry
+  stored before is restricted and there is no migration. The seeded static
+  surfaces are seeded with exactly what `web_spa_client.ts` asks for
+  (`STATIC_SURFACE_RESPONSE_MODES`: `query`, `fragment`, `jwt`,
+  `query.jwt` — `fragment` with `code`, #1454) and the debugger with
+  `query` and `jwt`; an entry seeded before keeps its empty list. The
+  console's OAuth block says what an empty list stands for
+  (`unrestrictedResponseModesLine()`): "derived from the response types" with
+  the modes, or "any" in development and under the setting — read off the
+  application view's `observed.emptyResponseModes` (`{ derived, modes }`,
+  null for a client with a list), which `/admin-api` answers too.
+  `tests/derived_response_modes.js` (section F is the request-time rule).
+* **The PKCE verifier is compared with `stsCrypto.constantTimeEquals()`
+  (11.2.4).** The challenge is no secret once it has crossed the front
+  channel, but the comparison is the one place a verifier is judged, and
+  `crypto.js` is where every such comparison lives. `plain` is still refused
+  wherever RFC 9700 mode is in force.
+
 ## `/oauth2/autopost.js` IS ONE OF THE SCRIPTED PAGES
 
 `response_mode=form_post` is answered with a self-submitting form whose script
@@ -3225,6 +3542,13 @@ identity and an application: the client performing the exchange is the
 application, always, and the actor named in the `actor_token` is the identity,
 which only a delegation has. An impersonation therefore draws a chain whose
 middle is an application and nobody, which is exactly what happened.
+
+When `authzen.externalPdp` is on, the non-Kerberos branch asks the external
+AuthZEN PDP after that local decision and the local scope narrowing, and
+before `issue()` (`authzen/authzen_external_pdp.ts`, #1200). The PDP may
+only narrow the scope and the access-token lifetime. A Kerberos
+`requested_token_type` is outside the binding and is not sent.
+`authzen/CLAUDE.md` argues it.
 
 **THE TARGET IS RESOLVED THROUGH THE APPLICATIONS REGISTRY, and it is the one
 place in this service that reads `oauthAudience`.** An `audience` names a
@@ -3670,7 +3994,9 @@ produced is one good for a day and renewable.
    OWN.** `deliverForm()` reads the address off a record by an attribute name
    from its own `SENDABLE` list, keeps the kill switch, the https rule, no
    redirect and the cap, discards the body, and in product mode resolves once,
-   refuses an internal address and pins the connection.
+   dials a private address and pins the connection when
+   `security.outboundAllowedHosts` admits it, and refuses a literal public IP
+   and a cloud metadata address.
 
    **THE TOKEN.** `iss` is the issuer the client's ID Token was issued under,
    recorded per client on the session by `frontchannel.noteClient()` (a session
@@ -3864,7 +4190,9 @@ request that was wrong rather than at a resource server three calls later.
 `scopeRefusal()` is a function of its own beside `permissionRefusal()` for that
 one's reason — a translation (`audienceScopes()`) must not also be a policy — and
 it adds only this server's DEFAULT SET to the library's: `credentialScopes()`,
-this realm's OpenID4VCI configuration scopes, beside OIDC's six.
+this realm's OpenID4VCI configuration scopes, which the library counts only
+while `oauth2.undeclaredClientScopes` is `legacy` (#1589; `openid` alone is
+the default since 1.2.0 — `common/CLAUDE.md`, 3au).
 
 **`tokenSet()` NARROWS, AS THE BACKSTOP, AND THAT IS WHERE THE TWO POLICIES
 PART.** A grant carrying its scope from earlier — a refresh, an exchange's `body.scope ||
@@ -3874,6 +4202,14 @@ may no longer have is taken off with an audit row (`STS-OAUTH-0579`), the
 permission, removing a protected scope from a client must stop the next refresh
 minting it again; the resource servers' own `declares()` check stops the tokens
 already out. It runs before the debugger narrowing, which keeps its role rule.
+**Its one allowance (#2169, rcbj: "Obey the spec. Allowances must be made to
+achieve that."):** a pre-authorized code redeemed by a wallet that names NO
+client (OpenID4VCI 1.0 section 6.1) keeps `offer_scopes`, the scopes of the
+offer's configurations read off the code's record (`offerScopesOf()`), which
+is also the scope the grant mints. There is no client to have declared
+anything, the offer is the authorization, and without a credential scope
+`vc_issued.ts` files the credential under nobody. Anything else on that
+token is narrowed as before; a wallet that names a client is that client.
 
 **RFC 7591'S `scope` IS THE DECLARATION** (`applyRegistrationFields()` writes it
 to `oauthAllowedScope`; `registrationOf()` returns it), so a registration naming
@@ -3974,7 +4310,11 @@ Every one of those refusals leaves the pending record ALONE. A screen that spent
 itself on a refusal would turn each of them into a denial of service against the
 person it was asked of. The three are `askedOf()`, asked by the shell, the view
 and the answer alike, with the codes the form's refusals were recorded under
-(`STS-OAUTH-0149`, `0150`, `0151`; a malformed id or body `0148`).
+(`STS-OAUTH-0149`, `0150`, `0151`; a malformed id or body `0148`). **Each
+sentence is a `refusals.consent.*` catalog message since #2006**: the view's
+and the act's answers carry `messages` beside `errors` and the page draws them
+in its language; the shell's `invalid_request` and the act's
+`error_description` stay the English.
 
 ### A page of the sign-in surface since #576 (2026-10-12)
 
@@ -4082,8 +4422,10 @@ answered with the value HELD. Beside those, the properties that only a test can
 pin down: that the parsed request rides in the access token and survives a
 REFRESH, that the ID Token honours the `id_token` member and the UserInfo
 response the `userinfo` one, that `address` returns the whole Address Claim
-where `address.locality` returns one member, that `family_name#ja-Kana-JP` comes
-back under exactly that name, that a requested claim beats the scope-driven one
+where `address.locality` returns one member, that `family_name#ja-Kana-JP`
+comes back under exactly that name when a value is stored for that tag, and
+is omitted when none is (#1328), that a requested claim beats the
+scope-driven one
 and `sub` beats everything, that the federation release policy filters a
 requested claim exactly as it filters a configured one, and that the non-spec
 request-level parameter is a UNION with the token's own request and can never
@@ -4375,7 +4717,10 @@ secret.
 **WHAT DID NOT CHANGE, AND SAYS SO.** `urn:sts:client:` (the RFC 9700
 client subject) and the `urn:sts:application:` / `urn:sts:person:`
 certificate SANs are identifiers already inside issued tokens and certificates;
-renaming them is a migration, not a setting.
+renaming them is a migration, not a setting. **#1827 is the one such
+migration, and it is additive**: a service account's NEW leaves say
+`urn:sts:sa:`, and `urn:sts:person:` stays read for it for ever
+(`common/CLAUDE.md` 3df).
 
 
 ## 3x / 3z, CONTINUED: SEVERAL KEY PAIRS PER PERSON (#1290, 2026-11-03)
@@ -4656,6 +5001,31 @@ both modes, with an `/admin-api` test control that product closes.
   (`authReqId`) until the notification that must carry it is queued. `pending` →
   `approved` / `denied` → `redeemed`, and `expired`. Only the hinted person
   sees or answers it, and once.
+* **A POLL DOES NOT UNDO AN ANSWER (#1590, 2026-12-16)**, here or for a
+  device code. A poll writes when it happened on the same row, and until
+  then neither store declared a merge: one that had read the request waiting
+  was saved over the answer given at another node, which had been answered
+  200. Two nodes over PostgreSQL, one client polling without pause at the
+  other node, lost 20 of 20 denials and 6 of 20 approvals.
+  `polled_request.ts` is both stores' `mergeRow`, with `mergeOnApply`: the
+  copy further along stands, a denial over an approval, and a poll moves
+  only its clocks. `tests/polled_request_answers.js`.
+* **AN ANSWER IS GIVEN ONCE ACROSS THE CLUSTER (#2845)**, here or for a
+  device code. The merge above settles which answer a row ends with, but
+  two answers given at two nodes inside the replication window were both
+  ACCEPTED: an approval at one node and a denial at the other each found the
+  request pending, and the denial was told it had worked, though the client
+  may already hold the approval's tokens. So `answer()` is asynchronous and
+  claims the answer first (`cluster_claims`, scope `oauth.ciba-answer` on
+  the request's key, `oauth.device-answer` on the device code's digest, for
+  the request's lifetime plus `RETENTION_MS`), as GNAP's `decision` claim
+  does (#2802): the second answer is refused as already answered
+  (`STS-OAUTH-1032`, `answered: true`), and a claim store that cannot be
+  asked refuses it (`STS-OAUTH-1033`, fail closed). A rolled-back answer
+  gives its claim back (`writeScope.compensate`). The portal's device page
+  does not count an already-answered code as a wrong guess.
+  `tests/polled_request_answer_once.js`, and `tests/claims_after_rollback.js`
+  for the rollback.
 * **Poll** (section 10.1, the grant): `authorization_pending` (0656), and
   `slow_down` sooner than the interval, which then grows by five seconds
   (0657); `expired_token`, `access_denied`, a spent request `invalid_grant`
@@ -4670,7 +5040,9 @@ both modes, with an `/admin-api` test control that product closes.
   `client_notification_token` as a Bearer, through
   `federation_http.deliverJson()` so the outbound policy applies to the
   registered endpoint (`oauthBackchannelClientNotificationEndpoint`, https —
-  development dials an internal address, product refuses one). A failure
+  development dials a private address, and product dials one and pins it
+  when `security.outboundAllowedHosts` admits it, while a literal public IP
+  and a cloud metadata address are refused). A failure
   worth retrying waits `cibaNotifyBackoffMs`, doubling; a 4xx, or
   `cibaNotifyAttempts` failures, is DEAD (0636). A push is minted at the
   moment of approval (`cibaPushTokens()`, reached lazily); a denial, an
@@ -4702,7 +5074,7 @@ every action, the API gated by two scopes tied to the client, a DELETE
 revoking the grant's tokens, consent records staying the source of "the
 person agreed", a console page and `/admin-api`, on in every mode;
 FAPI-CIBA FOLLOWS `oauth2.fapi` with no setting of its own; lodging intent
-DOCUMENTED as RAR through PAR (`docs/oauth-oidc.md`); the conformance suite
+DOCUMENTED as RAR through PAR (`docs/v1.2.x/oauth-oidc.md`); the conformance suite
 a job — which is #176's, where it lives.
 
 * **`grant_management.ts` is the register and every rule** (its header
@@ -4724,6 +5096,41 @@ a job — which is #176's, where it lives.
   a grant revoked — or merged or replaced since, which moves the generation
   — refuses it on every node (STS-OAUTH-0670). A DELETE (or the console's
   revoke-grant) revokes every recorded jti through `admin_stats.revoke()`.
+* **A revoked grant is a MARK, not an absence (#1590, 2026-12-16).** Two
+  nodes' copies of a grant are merged (`mergeGrants()`, `mergeRow` and
+  `mergeOnApply`) and a revocation is final. The mark is kept
+  `ENDED_GRANT_KEEP_S`, past the longest token a setting allows
+  (`tests/grant_revocation_nodes.js` compares the two). It names no person,
+  and no client in `clientId`, so a node on an older build refuses the grant.
+  **The mark is also what proves a token's grant was revoked**:
+  `admin_stats.isRevoked()` asks `endedGrantOf()`, and an ABSENT grant proves
+  nothing (it may not have arrived yet, or have expired). The status list is
+  built from what was revoked, so the job `oauth2.grant-management-ended`
+  revokes, at EVERY run, every token recorded under a revoked grant that the
+  list does not hold yet, and a token recorded under a grant this node
+  already knows was revoked is listed at once (`noteIssued()`). **It once
+  waited thirty seconds by the revoking node's clock and swept a grant
+  once**, so a node whose clock ran ahead had it swept early, and a row that
+  arrived after the sweep was never listed (#1590's follow-up). A run that
+  finds every token listed writes nothing; about 5 ms over 100,000 rows.
+  **An expired token is not listed, and expired means past
+  `oauth2.clockSkewS` too**: a verifier accepts a token that long past its
+  `exp`, and the leader's clock may run ahead of it.
+  **The question reaches one cell**: grants are the cell's, so another cell
+  refuses such a token once the job has listed it, within a minute of its
+  row arriving. The guarantee holds once every node runs this build.
+* **A token revoked because its grant was says so on its revocation**
+  (`revokedJtis`' `byGrant`, the fifth argument of `admin_stats.revoke()`),
+  and keeps saying so whoever revokes it again: two nodes' revocations of
+  one token are MERGED (`mergeRevocations()`, `mergeRow` and
+  `mergeOnApply`), the later `exp` and the flag if either has it, so a
+  plain one written at once elsewhere cannot take it off. The mark is the grant's
+  cell's and the revocation is global, so it is what refuses the NON-SPEC
+  restore in a cell that cannot see the grant (`revokedByGrant()`,
+  `STS-ADMIN-1132`); a `restore-set` holding such a token restores nothing.
+  A node on an older build that revokes the token again writes the stored
+  row whole, without it; a node on this build keeps it in its own copy, and
+  the grant's own cell still refuses by the mark.
 * **A merge carries earlier scopes forward only while consent covers them**
   (`consent.outstanding()`, the `stillConsented` callback), so a withdrawn
   scope is never re-issued unasked.
@@ -5154,11 +5561,14 @@ presented.
   any node. The `oauth2.device-code-sweep` job removes what has expired.
 * **The endpoint** (`deviceAuthorizationRequest()`) authenticates the client
   through `authenticateEndpointCaller()`, as PAR and CIBA do, requires the
-  grant to be registered and asks the scope policy. An optional DPoP proof
-  binds the device code to its key.
+  grant to be registered and asks the scope policy. It accepts RFC 8707
+  `resource` indicators, validates their audiences before minting the code,
+  and carries the authorized resources through approval to the access token.
+  An optional DPoP proof binds the device code to its key.
 * **The portal page's two protections are RFC 8628 section 5's.** A code
-  only ever brings the request up — the client, the scopes and a sentence
-  about phishing — and approving is a second POST (section 5.4). A session
+  only ever brings the request up — the client, scopes, resource indicators
+  and a sentence about phishing — and approving is a second POST (section
+  5.4). A session
   that types five codes that match nothing is refused for ten minutes
   (section 5.1). The count is per process and capped at the insert.
 * **Key Binding** is in `oauth2.ts`, in every mode:
@@ -5175,11 +5585,15 @@ presented.
   CREDENTIAL: the token exchange grant, Native SSO's included (0707).
   `id_token_hint` is a HINT, naming a person who is then asked, and it cannot
   carry a DPoP proof from a browser, so it is not held to the key.
-* **ML-DSA in DPoP**: `dpop.ts`'s `SIGNING_ALGS` takes ML-DSA-44, -65 and -87.
-  RFC 9964 defines the AKP thumbprint members and the JOSE registry names
-  those three. SLH-DSA and the composites stay out: they are signed here
-  under draft names, and a binding to a name no client shares is none. An
-  AKP key's `priv` is refused like `d`, and its `alg` must match the proof's.
+* **Post-quantum in DPoP**: `dpop.ts`'s `SIGNING_ALGS` is every asymmetric
+  JWS algorithm, so all twelve post-quantum ones. #150 took ML-DSA-44, -65
+  and -87 only, the three the JOSE registry names; **rcbj widened it to
+  SLH-DSA and the composites on 2026-12-08** ("accept all PQC algorithms
+  for DPoP proofs"). Each is an AKP key, whose thumbprint members RFC 9964
+  defines, so each binds; the cost, stated in `dpop.ts`, is that eight are
+  draft names (the composite revision pinned in `algorithm_registry.js`).
+  An AKP key's `priv` is refused like `d`, and its `alg` must match the
+  proof's.
 * **`bound_key` is a reserved OpenID scope**, beside the six, in
   `scope_policy.ts`, `jwt_access_token.ts` and `protocolScopes()`.
 * **`oauth2.keyBinding` turns all of it off, per realm (#315).** Advertising
@@ -5253,6 +5667,12 @@ rcbj's answers were every recommendation:
     resumed with Last-Event-ID up to `oauth2.commandStreamResumes`.
   * The register `oauth2.commandAccounts` records what each relying party
     SAID, keyed by the `sub` that client knows (pairwise aware).
+  * It and `oauth2.commandMetadata` are written whole by whichever node
+    recorded a delivery's answer, so both MERGE to the later recorded copy
+    (`ProviderCommands.laterRow()`, `updatedAt` and `learnedAt`, a tie on
+    the row's text; #2903): two answers committing out of order no longer
+    leave the older standing. Whether two deliveries for one account can
+    overlap at all was not shown; the merge holds either way.
   * An ephemeral-subject client (#149) is sent no account command.
 * **The issuer** comes from the request that started a command, and is
   remembered per realm. An automatic command uses a pinned `oauth2.issuer` or
@@ -5849,7 +6269,7 @@ Left for their own tickets:
 
 **A REVOKED GRANT IS A `session-revoked` ABOUT THE GRANT.** The design is in
 `oauth_grant_signals.ts`'s header and the receiver's view is in
-`docs/caep-events.md`. What reaches outside that file:
+`docs/v1.2.x/caep-events.md`. What reaches outside that file:
 
 * **The grant is named when a token is issued, not when it is revoked.**
   `issuanceContext()` states `grantId` and `grantRefresh` into `signJwt()`'s
@@ -6072,7 +6492,7 @@ other client are untouched, and the API explorer's unbound token still works.
   refusing it would leave such a realm with no console. **The console does
   not conform to the profile there**: the two requirement rows
   (`no-public-clients`, `confidential-only`) say so, and so do
-  `docs/oauth-security.md` and `docs/spec-departures.md`. This qualifies 3av's
+  `docs/v1.2.x/oauth-security.md` and `docs/v1.2.x/spec-departures.md`. This qualifies 3av's
   *the hosted surfaces conforming*: the portal still does.
 
 **THE PORTAL JOINED BOTH LISTS ON #568 (2026-10-12)**: rcbj's decision made
@@ -6384,7 +6804,7 @@ token". Tests: `tests/kerberos_tokens.js` X and
 
 ## ASVS 5.0.0 IN THIS FAMILY (#1453-#1565, 2026-11-09)
 
-`docs/product-security.md` is the user's account and `docs/oauth-oidc.md` the
+`docs/v1.2.x/product-security.md` is the user's account and `docs/v1.2.x/oauth-oidc.md` the
 behaviour; this is why each is shaped as it is. Every product-only rule is a
 `common/mode.js` predicate, never `isProduct()`.
 
@@ -6553,3 +6973,14 @@ string, an array holding a non-string — are `invalid_client_metadata`
 (RFC 7591 section 3.2.2), `STS-OAUTH-1007`. Until then each was recorded
 under `STS-OAUTH-1005` and accepted. A member the model does not name is
 still ignored, as section 2 says.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`OauthOidcProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

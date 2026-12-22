@@ -13,6 +13,7 @@ publish.workspace = true
 [dependencies]
 sts-core.workspace = true
 sts-xacml.workspace = true
+base64.workspace = true
 axum.workspace = true
 chrono.workspace = true
 hyper.workspace = true
@@ -27,6 +28,13 @@ tokio-openssl.workspace = true
 tracing.workspace = true
 indexmap.workspace = true
 regex.workspace = true
+oidc-caep-risc.workspace = true
+# The generated model (#1830): the tests hold this binary's real answers to
+# its request and answer types, and since #1205's follow-up the binary itself
+# reads the Obligations Profile's rules from it (authzen_map.rs), so it is a
+# normal dependency. As a dev-dependency only, `cargo test` passed and the
+# image's `cargo build --release` could not find the crate.
+sts-model-pep.workspace = true
 
 [lints]
 workspace = true

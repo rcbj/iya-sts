@@ -29,13 +29,18 @@
 #                  repeated it.
 #   mode (matrix)  memory, single-node, mariadb, cluster, cells, fuzz:
 #                  ./run-tests.sh --no-build --modes=<mode> --protocol=only,
-#                  one runner each.
+#                  one runner each. The five on a dispatch; fuzz on a push to
+#                  main, or on a dispatch with the `fuzz` input. Fuzz is four
+#                  rows since #3022, one runner per lane (a realm each, and
+#                  the remote PEP with the default-realm service cell).
 #   openid-conformance, openid-conformance-oidcc
 #                  the OpenID Foundation plans, split by lane, --no-build.
 #   openapi-breaking  pull requests only: the published APIs did not break.
-#   dependency-windows  SECURITY.md's windows over the lockfile.
-#   coverage       ./run-coverage.sh --no-build, nightly and by hand only:
-#                  130-170 instrumented minutes is not a merge gate.
+#   dependency-windows  SECURITY.md's windows over both lockfiles (root, sdk/).
+#   coverage (unit), coverage (protocol), coverage
+#                  ./run-coverage.sh --no-build, nightly and by hand only:
+#                  each half instrumented on a runner of its own, then the
+#                  report rendered from both (#3022). Not a merge gate.
 #
 # CI PUBLISHES NOTHING (rcbj's hold on every iya-sts image, 2026-11-14). The
 # step that pushed what a run built to ghcr.io, four of those packages PUBLIC,
@@ -62,17 +67,36 @@ name: Tests
 
 on:
   # Develop is where all work lands, and main gets it at a release; both are
-  # tested on a push and on a pull request into them.
+  # tested on a push and on a pull request into them. So is a maintenance
+  # branch, `M.N.x` (1.1.x), which holds a release's patches. GitHub reads
+  # this file from the branch pushed to, or from the pull request merged into
+  # its base, and every job checks out that same commit: 1.1.x is tested by
+  # 1.1.x's own jobs, launcher and tests, and openapi-breaking compares with
+  # the pull request's base. So a change to how a release is tested is made
+  # on that release's branch.
   push:
-    branches: [develop, main]
+    branches: [develop, main, '[0-9]+.[0-9]+.x']
   pull_request:
-    branches: [develop, main]
+    branches: [develop, main, '[0-9]+.[0-9]+.x']
+  # THE MERGE QUEUE ON DEVELOP (rcbj, 2026-11-23). Two agents merging at once
+  # landed pull requests before their reviews and cancelled every develop
+  # push run, so develop's ruleset sends every merge through GitHub's merge
+  # queue, one at a time. The queue needs its required checks to run on the
+  # merge group: mirror, dependency-windows and rust do, a few minutes each.
+  # build (and everything that needs it) and openapi-breaking do NOT run on a
+  # merge group: build alone is 30-50 minutes, and a queue that waits on it
+  # lands one pull request an hour. The pull request's own run and the push
+  # run after the merge still run them, and the whole suite is a dispatch.
+  merge_group:
+    types: [checks_requested]
   # THE LONG JOBS RUN ON A MANUAL DISPATCH ONLY (rcbj, 2026-11-14): the six
   # mode jobs and the two OpenID conformance jobs are hours of runner time
   # each, and the account has a finite number of them. A push or a pull
   # request runs the cheap jobs (mirror, dependency-windows, build, unit,
-  # openapi-breaking); the whole suite is `gh workflow run tests.yml --ref
-  # develop`, started deliberately once a batch of fixes has landed.
+  # rust, openapi-breaking); the whole suite is `gh workflow run tests.yml --ref
+  # develop`, started deliberately once a batch of fixes has landed. THE ONE
+  # EXCEPTION IS FUZZ (rcbj, 2026-11-17): it runs on a push to main (a release)
+  # and on a dispatch only when the `fuzz` input asks (see the mode job).
   # `coverage` adds the coverage run to a dispatch.
   workflow_dispatch:
     inputs:
@@ -80,6 +104,25 @@ on:
         description: Also run the coverage job
         type: boolean
         default: false
+      fuzz:
+        description: Also run the fuzz mode (four runners; otherwise only on main)
+        type: boolean
+        default: false
+      # A MEASUREMENT ON THE FUZZ STACK (#1394): a name from
+      # schemathesis_kit.js's MEASURE_CHECKS (`conforming`). Non-empty runs
+      # the fuzz mode ALONE, so a measurement costs one runner rather than
+      # six; it records and never fails a cell. Empty, the default, changes
+      # nothing.
+      fuzz_measure:
+        description: Run only the fuzz mode, recording this measurement (conforming)
+        type: string
+        default: ''
+      # Exact cell keys for that run (STS_SCHEMATHESIS_SURFACES), such as
+      # `admin-api`. Empty is every cell.
+      fuzz_surfaces:
+        description: The fuzz cells to run, comma separated (empty is every cell)
+        type: string
+        default: ''
       # THE #444 JOBS (rcbj, 2026-11-15): off unless asked, each reported
       # SKIPPED; passed to the unit job and every launcher call as
       # STS_TEST_444. A push or a pull request has no inputs, so `off`.
@@ -148,7 +191,7 @@ jobs:
       packages: write
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
       - name: Log in to GitHub Container Registry
@@ -159,7 +202,7 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # THE ADVISORY WINDOWS OF SECURITY.md (#1458). No install: `npm audit` reads
-  # the lockfile. The published image's half is dependency-windows.yml's.
+  # the lockfiles, the root's and sdk/'s (#2159). The published image's half is dependency-windows.yml's.
   # ---------------------------------------------------------------------------
   dependency-windows:
     runs-on: ubuntu-latest
@@ -168,7 +211,7 @@ jobs:
       contents: read
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
       - name: Fail on an advisory past its window
@@ -186,8 +229,17 @@ jobs:
   #
   # 50 minutes: a cold build took 20-29 on this kind of runner, and the save
   # and the upload of three to four compressed gigabytes about ten more.
+  #
+  # NO apt MIRROR OR npm REGISTRY IS ASKED ANYTHING when
+  # dependency-images.yml has published this tree's apt and npm stages
+  # (2026-12-09, #2854): the launcher passes each stage's image from
+  # ghcr.io/rcbj/iya-sts/mirror/<kind>/ (tests/tools/dependency-images.sh),
+  # and runs the stage in-line, retried, only for one that is not there yet.
+  # openapi-breaking's builds take them the same way (oasdiff-gate.sh).
   # ---------------------------------------------------------------------------
   build:
+    # Not on a merge group: see *THE MERGE QUEUE ON DEVELOP* above.
+    if: github.event_name != 'merge_group'
     needs: mirror
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -206,7 +258,7 @@ jobs:
       # preflight guard it too; asking for it here keeps a fetch failure on
       # the checkout step, where it reads as one.
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
           submodules: recursive
@@ -243,7 +295,7 @@ jobs:
       # Already zstd, so the upload does not compress it again. One day: it
       # is for this run's jobs and nobody else.
       - name: Upload the images
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: stack-images
           path: ${{ runner.temp }}/stack-images.tar.zst
@@ -272,7 +324,7 @@ jobs:
       contents: read
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
 
@@ -283,7 +335,7 @@ jobs:
         run: nohup .github/scripts/runner-host.sh sample tests/report/runner/resources.log > /dev/null 2>&1 &
 
       - name: Download the images
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: stack-images
           path: ${{ runner.temp }}
@@ -311,7 +363,7 @@ jobs:
 
       - name: Upload the test report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-report-unit
           path: tests/report
@@ -351,13 +403,33 @@ jobs:
   # 126-155) with about forty per cent on top. A bound that fires here is a
   # finding to measure, not a number to raise blind.
   #
+  # CLUSTER, MEASURED TWICE (2026-11-15). Run 43642810770 ran the same 275
+  # protocol jobs in 150 minutes; run 43735265596 was still in its last
+  # (472/472, the third bulk load, about five minutes from the end) when its
+  # bound of 13200 s fired at 220 minutes. The other modes of that run were
+  # no slower than the first run's (memory 71 against 69 minutes,
+  # single-node 108 against 139), so the runner, not the suite, is what
+  # varies by a third from run to run; cluster's per-request handler times
+  # were 1.3-2 times the first run's on both nodes from the first jobs. The
+  # bound is 270 minutes, the slow run's 228 with about a fifth on top, and
+  # sts_oidfed_extensions, which spent five of those minutes timing out, is
+  # fixed separately. A cluster run past 270 is a finding, not a number.
+  #
   # STS_TEST_CONFORMANCE_MODES EMPTY (#187): the OpenID conformance plans are
   # the two `openid-conformance*` jobs'; here they are reported SKIPPED with
   # the reason.
   # ---------------------------------------------------------------------------
   mode:
-    name: mode (${{ matrix.mode }})
-    if: github.event_name == 'workflow_dispatch'
+    name: mode (${{ matrix.mode }}${{ matrix.part && format(' {0}', matrix.part) || '' }})
+    # FUZZ RUNS ON A MERGE INTO MAIN, OR WHEN A DISPATCH ASKS FOR IT (rcbj,
+    # 2026-11-17): its five and a half hours on every merge into develop cost
+    # more runner time than the account has. A push to main (a release) runs
+    # the fuzz mode alone; a dispatch runs the other five, and fuzz too with
+    # the `fuzz` input. A push to develop runs no mode at all. A job's `if`
+    # cannot read `matrix`, so the split is the matrix itself, chosen by event.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.minutes }}
@@ -367,30 +439,61 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - mode: memory
-            minutes: 150
-            bound: 6000
-          - mode: single-node
-            minutes: 240
-            bound: 11400
-          - mode: mariadb
-            minutes: 250
-            bound: 13200
-          - mode: cluster
-            minutes: 250
-            bound: 13200
-          - mode: cells
-            minutes: 230
-            bound: 12000
-          - mode: fuzz
-            minutes: 330
-            bound: 18000
+        # memory's bound went from 6000 to 7800 (2026-12-10): develop's run
+        # 48528832198 took about 6300 s of its compose budget, and four
+        # PR runs the same afternoon on slower runners were stopped at job
+        # 510 of 512 with nothing failed. The other modes had headroom.
+        # Fuzz alone on a push to main, and on a dispatch naming a
+        # `fuzz_measure` (#1394); on another dispatch the other five, and
+        # fuzz as well when the `fuzz` input asks (see the job's `if`).
+        #
+        # FUZZ IS FOUR ROWS, ONE PER LANE (#3022, 2026-12-19). As one row
+        # (330 minutes, a bound of 18000) it took 270 minutes on 2026-11-20
+        # and reached its bound on every full run from 2026-11-27. In run
+        # 50451653742 the realm cells before admin-api took 51 minutes, the
+        # three admin-api cells, overlapped on four cores, 195 minutes each
+        # (fuzz-21's 11,609 s), and the service cell, which follows them,
+        # started at 247 minutes and was cut off. A cell alone runs about
+        # 1.9 times faster than three together (schemathesis_kit.js, THE
+        # RUNNER'S CORES), so a realm alone is about 40 + 105 minutes and
+        # the pep,service row about 40 + 100. The bound, 210 minutes, is
+        # that with about forty per cent on top, as above. `lanes` is
+        # STS_SCHEMATHESIS_LANES; `part` names the job and its report.
+        # tests/schemathesis_realm_lanes.js holds that the rows run every
+        # cell once between them.
+        include: >-
+          ${{ fromJSON(github.event_name == 'push' && '[
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"fuzz-base","part":"fuzz-base"},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"fuzz-9700","part":"fuzz-9700"},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"fuzz-21","part":"fuzz-21"},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"pep,service","part":"pep-service"}
+          ]' || inputs.fuzz_measure != '' && '[
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"fuzz-base","part":"fuzz-base"},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"fuzz-9700","part":"fuzz-9700"},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"fuzz-21","part":"fuzz-21"},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"pep,service","part":"pep-service"}
+          ]' || inputs.fuzz && '[
+            {"mode":"memory","minutes":180,"bound":7800},
+            {"mode":"single-node","minutes":240,"bound":11400},
+            {"mode":"mariadb","minutes":250,"bound":13200},
+            {"mode":"cluster","minutes":300,"bound":16200},
+            {"mode":"cells","minutes":230,"bound":12000},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"fuzz-base","part":"fuzz-base"},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"fuzz-9700","part":"fuzz-9700"},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"fuzz-21","part":"fuzz-21"},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"pep,service","part":"pep-service"}
+          ]' || '[
+            {"mode":"memory","minutes":180,"bound":7800},
+            {"mode":"single-node","minutes":240,"bound":11400},
+            {"mode":"mariadb","minutes":250,"bound":13200},
+            {"mode":"cluster","minutes":300,"bound":16200},
+            {"mode":"cells","minutes":230,"bound":12000}
+          ]') }}
     steps:
       # See the build job: recursive, for the nested node-ldapjs submodule,
       # which the launcher's preflight checks even with --no-build.
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
           submodules: recursive
@@ -415,7 +518,7 @@ jobs:
              docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
       - name: Download the images
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: stack-images
           path: ${{ runner.temp }}
@@ -431,6 +534,13 @@ jobs:
           STS_CLUSTER_MODE_TIMEOUT: ${{ matrix.bound }}
           STS_CELLS_MODE_TIMEOUT: ${{ matrix.bound }}
           STS_FUZZ_MODE_TIMEOUT: ${{ matrix.bound }}
+          # Empty unless a dispatch named them (#1394); run-tests.sh forwards
+          # each only when it is set.
+          STS_SCHEMATHESIS_MEASURE: ${{ inputs.fuzz_measure || '' }}
+          STS_SCHEMATHESIS_SURFACES: ${{ inputs.fuzz_surfaces || '' }}
+          # The fuzz mode's lanes this runner takes (#3022); empty, every
+          # lane, on the other modes' rows, which have none.
+          STS_SCHEMATHESIS_LANES: ${{ matrix.lanes || '' }}
         # The pulse is stopped here rather than left to the job's orphan
         # clean-up, so that the step's end is the launcher's.
         run: |
@@ -459,9 +569,9 @@ jobs:
       # whatever it is worth.
       - name: Upload the test report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: test-report-${{ matrix.mode }}
+          name: test-report-${{ matrix.mode }}${{ matrix.part && format('-{0}', matrix.part) || '' }}
           path: |
             tests/report
             !tests/report/pep-credential
@@ -496,7 +606,7 @@ jobs:
       packages: read
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
           submodules: recursive
@@ -512,7 +622,7 @@ jobs:
              docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
       - name: Download the images
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: stack-images
           path: ${{ runner.temp }}
@@ -536,7 +646,7 @@ jobs:
       # Each job's log names the suite's plan ids and every module's result.
       - name: Upload the conformance report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-report-conformance
           path: |
@@ -560,7 +670,7 @@ jobs:
       packages: read
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
           submodules: recursive
@@ -576,7 +686,7 @@ jobs:
              docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
       - name: Download the images
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: stack-images
           path: ${{ runner.temp }}
@@ -597,7 +707,7 @@ jobs:
 
       - name: Upload the conformance report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-report-conformance-oidcc
           path: |
@@ -614,6 +724,37 @@ jobs:
   # whose FROMs come from the private mirror, so it logs in (it failed on
   # every pull request with a 401 until 2026-11-14) and frees disk first.
   # ---------------------------------------------------------------------------
+  # ---------------------------------------------------------------------------
+  # THE RUST WORKSPACE'S OWN TESTS (#1830). `cargo test` ran nowhere in CI
+  # until this job: the remote PEP's image builds the binary (`cargo build`)
+  # and never tests it, so the PEP's unit tests, the XACML engine's OASIS
+  # conformance and the tests that hold the PEP's answers to its generated
+  # model (`sts-model-pep`) ran only on a laptop. A cheap job, on every push
+  # and pull request: the formatting check, then every test of the
+  # workspace, in the mirrored Rust image the PEP's image is built with.
+  # ---------------------------------------------------------------------------
+  rust:
+    needs: mirror
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" |
+             docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      # `cargo check` before `cargo test` (rcbj, 2026-11-23): the test build
+      # links every dev-dependency, so a crate whose own code uses one it
+      # declares only under [dev-dependencies] compiles there and fails in
+      # the image build (#2000: xacml-pep's sts-model-pep). `cargo check`
+      # builds the workspace's libraries and binaries without them.
+      - name: Format, check without dev-dependencies, then test the workspace
+        run: >-
+          docker run --rm -v "${PWD}:/src" -w /src/rust
+          -e CARGO_TERM_COLOR=always -e CARGO_INCREMENTAL=0
+          ghcr.io/rcbj/iya-sts/mirror/rust:1.97-bookworm
+          bash -c "rustup component add rustfmt && cargo fmt --check && cargo check --workspace --locked && cargo test --workspace --locked"
+
   openapi-breaking:
     if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'api-breaking')
     needs: mirror
@@ -624,7 +765,7 @@ jobs:
       packages: read
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           submodules: recursive
@@ -646,20 +787,59 @@ jobs:
   # is iya-sts-coverage, which keeps it from the launcher's containers even on
   # one machine.
   #
-  # 210 since 2026-10-13: on main 8fe81efa the suite took 6,312s after the
-  # build (about 128 minutes in all).
+  # THREE JOBS SINCE #3022 (2026-12-19). It was one job running both halves
+  # on one runner, the in-process files one at a time beside the protocol
+  # jobs, with a 210-minute timeout (set 2026-10-13, when the suite took
+  # 6,312 s after the build). By December the step took 133-208 minutes a
+  # night and was cancelled at the limit in seven of the twenty nights from
+  # 2026-11-29 to 2026-12-19, run 50451653742's included — a cancelled job
+  # renders nothing, so those nights had no report at all. What ran long
+  # was the in-process half: run-report.js runs it a quarter of the CPUs at
+  # a time, ONE file on this runner, beside the protocol half. In that run
+  # the protocol half's 515 jobs were done in 110 minutes, and the
+  # in-process half had finished 951 of its 1,275 files when the job was
+  # cancelled at 206. Now:
+  #
+  #   coverage (unit)      the in-process half, four files at a time, as the
+  #                        `unit` job runs it;
+  #   coverage (protocol)  the protocol half against the instrumented child
+  #                        service, alone on its runner;
+  #   coverage             renders the report from both halves' raw V8 data
+  #                        (./run-coverage.sh --render-only), and fails when
+  #                        either half failed, as the one job did.
+  #
+  # The timeouts: the protocol half 180 minutes (110 measured beside the
+  # other half, about sixty per cent on top), the in-process half 150 at
+  # four files at a time (the uninstrumented `unit` job takes 31).
+  #
+  # Every job is the same run it was, split where run-report.js already
+  # splits it (--protocol=off / --protocol=only); the report is the same
+  # two-column report, because the renderer folds each half's directory as
+  # the one run did. The raw data moves between the jobs as an artifact of
+  # one day, `coverage-raw-<half>`.
   # ---------------------------------------------------------------------------
-  coverage:
+  coverage-half:
+    name: coverage (${{ matrix.half }})
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.coverage)
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 210
+    timeout-minutes: ${{ matrix.minutes }}
     permissions:
       contents: read
       packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - half: unit
+            args: --no-protocol --unit-concurrency=4
+            minutes: 150
+          - half: protocol
+            args: --protocol=only
+            minutes: 180
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
           submodules: recursive
@@ -675,7 +855,7 @@ jobs:
              docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
       - name: Download the images
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: stack-images
           path: ${{ runner.temp }}
@@ -688,8 +868,8 @@ jobs:
       # process beside it, so everything V8 writes is written by processes
       # this run started. ./coverage and ./tests/report are bind mounts, so
       # both come out onto the host.
-      - name: Run the suite with coverage, in containers
-        run: ./run-coverage.sh --no-build
+      - name: Run the ${{ matrix.half }} half with coverage, in containers
+        run: ./run-coverage.sh --no-build ${{ matrix.args }}
 
       # run-coverage.sh already hands both directories back; this is the
       # belt to its braces, and `|| true` for the unit job's reason.
@@ -697,29 +877,111 @@ jobs:
         if: always()
         run: sudo chown -R "$(id -u):$(id -g)" coverage tests/report || true
 
-      # index.html with a page per file, lcov.info, summary.json for the
-      # totals, and raw/. `warn` because a run that went red before the
-      # render has no coverage to upload, and that must not be a second
-      # failure.
-      - name: Upload the coverage report
+      # This half's raw V8 data, for the render job. `warn` because a half
+      # that went red before writing any has nothing to upload, and that must
+      # not be a second failure.
+      - name: Upload the ${{ matrix.half }} half's raw coverage
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: coverage-report
-          path: coverage
+          name: coverage-raw-${{ matrix.half }}
+          path: coverage/raw/${{ matrix.half }}
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 1
 
       # The instrumented run's OWN test report: a job that passes plain and
       # fails under coverage is a real thing (the service is a child process
       # here, not a container).
       - name: Upload the coverage run's test report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: test-report-coverage
+          name: test-report-coverage-${{ matrix.half }}
           path: |
             tests/report
             !tests/report/pep-credential
           if-no-files-found: warn
           retention-days: 30
+
+  # The report, from both halves' raw data. It runs whenever the halves ran,
+  # red or green (`always()`, the build having passed): a red half still
+  # measured what it reached, and the one job uploaded its report either way.
+  coverage:
+    if: >-
+      always() && needs.build.result == 'success' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' && inputs.coverage))
+    needs: [build, coverage-half]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
+          submodules: recursive
+
+      - name: Free disk
+        run: .github/scripts/runner-host.sh free-disk
+
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" |
+             docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      # The tests image: the report reads the COMPILED tree the halves ran,
+      # which only the image holds.
+      - name: Download the images
+        uses: actions/download-artifact@v8
+        with:
+          name: stack-images
+          path: ${{ runner.temp }}
+
+      - name: Load the images
+        run: .github/scripts/stack-images.sh load "${RUNNER_TEMP}/stack-images.tar.zst"
+
+      # Where run-report.js put each half, and where the renderer reads it.
+      # A half that uploaded nothing is a missing column, said by the
+      # renderer, not a failure here: the halves' own results decide that.
+      - name: Download the in-process half's raw coverage
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-raw-unit
+          path: coverage/raw/unit
+
+      - name: Download the protocol half's raw coverage
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-raw-protocol
+          path: coverage/raw/protocol
+
+      - name: Render the coverage report, in containers
+        run: ./run-coverage.sh --no-build --render-only
+
+      - name: Normalize coverage permissions
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" coverage || true
+
+      # index.html with a page per file, lcov.info, summary.json for the
+      # totals, and raw/. `warn` because a render that failed has nothing to
+      # upload, and that must not be a second failure.
+      - name: Upload the coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: coverage
+          if-no-files-found: warn
+          retention-days: 30
+
+      # The one job failed when the suite did; the three still do, here,
+      # after the report is uploaded.
+      - name: Fail when a half failed
+        if: needs.coverage-half.result != 'success'
+        run: |
+          echo "A coverage half did not pass (${{ needs.coverage-half.result }}); see its test report." >&2
+          exit 1

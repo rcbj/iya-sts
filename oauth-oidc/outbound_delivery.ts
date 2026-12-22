@@ -37,8 +37,9 @@
 //
 // **3. IT GOES OUT THROUGH THE OUTBOUND POLICY.** `federation_http`'s
 // `deliverForm()` / `deliverJson()` — the kill switch, https with the
-// certificate verified, no redirect, the internal-address refusal with the
-// connection pinned, the cap.
+// certificate verified, no redirect, a private address dialled and pinned
+// when security.outboundAllowedHosts admits it, a literal public IP and a
+// cloud metadata address refused, the cap.
 //
 // **4. ONLY WHAT IS WORTH REPEATING IS RETRIED**: a timeout, a connection
 // failure, 5xx, 408, 429 — with a doubling backoff, a retry of this
@@ -82,6 +83,8 @@ import stsCrypto = require('../common/crypto');
 // This thread's identity (#364): a request worker is a thread of this
 // process, so the pid alone no longer tells two of them apart.
 import WorkerChannel = require('../common/worker_channel');
+import HttpStatus = require('../common/http_status');
+import writeScope = require('../persistence/write_scope');
 
 type Json = any;
 
@@ -182,6 +185,12 @@ interface DeliveryKind {
   // service deployed as cells, `scimClient.concurrency` split across the
   // cells pushing to that client. null, or no hook, is no lane.
   laneOf?(row: Json): { key: string; limit: number } | null;
+  // BEFORE A SWEEP ATTEMPTS THE ROWS IT FOUND DUE in a realm, awaited: the
+  // outbound SCIM client's read barrier (run #500), because its rows carry
+  // no data and the send reads the entry a row was queued for, which must
+  // have arrived in this process first. A failure here never stops the
+  // sweep.
+  beforeAttempts?(realmId: string, due: number): Promise<void> | void;
   onFinish?(row: Json, state: string, code: string, why: string): void;
   // Before an operator's retry: a refusal, or fields to refresh.
   onRetry?(row: Json): { problem?: string; patch?: Json };
@@ -360,6 +369,12 @@ class OutboundDelivery {
 
   // A retry of this process's own at a row's due time: a delay inside one
   // operation, which root CLAUDE.md's scheduler rule leaves where it is.
+  // ASKED AGAIN IN #2220 (the ASVS 5.0.0 L3 dependency review), and it stays
+  // a timer: it is armed by the attempt that failed, for that one row, and
+  // fires once. The kind's sweep is ALREADY a scheduler job and is the net
+  // for a process that stops before its timer fires; moving the retry onto
+  // the scheduler would only make it land up to a sweep interval late. It is
+  // recorded as a retry delay in tests/no_periodic_timers.js.
   /**
    * Schedules this process's own retry of a row at its due time.
    *
@@ -564,6 +579,10 @@ class OutboundDelivery {
       'attribute': [c.url, false],
       'ca-file': [c.url, false],
       'internal': [c.internal, false],
+      // A literal public IP and a cloud metadata address are the same
+      // kind of refusal as an internal address: nothing to retry.
+      'public-ip': [c.internal, false],
+      'metadata': [c.internal, false],
       'unresolved': [c.unresolved, false],
       'redirect': [c.redirect, false],
       'build': [c.build, false],
@@ -572,10 +591,12 @@ class OutboundDelivery {
     };
     let answer = null;
     if (result.kind === 'status') {
-      answer = status === 400
+      answer = status === HttpStatus.BAD_REQUEST
         ? { code: c.status400, retry: false }
         : { code: c.status,
-            retry: status >= 500 || status === 408 || status === 429 };
+            retry: status >= HttpStatus.INTERNAL_SERVER_ERROR ||
+              status === HttpStatus.REQUEST_TIMEOUT ||
+                status === HttpStatus.TOO_MANY_REQUESTS };
     } else {
       const row = table[result.kind] || [c.network, true];
       answer = { code: row[0], retry: row[1] };
@@ -806,6 +827,23 @@ class OutboundDelivery {
       return Promise.resolve();
     }
     const realmId = realms.currentId();
+    // AFTER THE OPERATION THAT QUEUED THEM COMMITS (ASVS 5.0.0 2.3.3,
+    // #1590 P6), as `Mail.dispatch()` waits: a back-channel Logout Token, a
+    // CIBA notification or a provider command queued by an operation that
+    // is rolled back goes with its row, and an attempt already under way
+    // would have sent it and written the row back on top of the rollback.
+    // With no unit (the sweep, a retry timer, a test) it starts at once.
+    // The promise of an operation rolled back never settles; nothing in
+    // the service waits on it.
+    if (writeScope.current() || writeScope.rolledBack()) {
+      log.debug("Leaving OutboundDelivery.dispatch(). " + pending.length +
+                " to send after the commit.");
+      return new Promise(function (resolve) {
+        writeScope.afterCommit(function () {
+          resolve(self.dispatch(pending));
+        });
+      });
+    }
     log.debug("Leaving OutboundDelivery.dispatch(). " + pending.length +
               " to send.");
     return Promise.all(pending.map(function (row) {
@@ -969,6 +1007,14 @@ class OutboundDelivery {
         removed++;
       }
     });
+    if (due.length && kind.beforeAttempts) {
+      try {
+        await kind.beforeAttempts(realmId, due.length);
+      } catch (e) {
+        log.debug("Caught in OutboundDelivery.sweepRealm(): " +
+                  ((e && e.message) || e));
+      }
+    }
     const limit = Math.max(1, this.setting(kind.settings.concurrency));
     let attempted = 0;
     // The next due row whose lane has room; a row whose lane is full waits

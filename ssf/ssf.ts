@@ -189,6 +189,11 @@ import risc = require('./risc');
 // riscAutoEmit().
 import directory = require('../ldap/ldap_server');
 import streams = require('./ssf_streams');
+// AN APPLICATION'S STREAM IS ABOUT THE PEOPLE SIGNED IN TO IT (#2234): the
+// subject scope installHooks() registers, the ended-session record the
+// session observer keeps, and the Add Subject refusal. A LIBRARY that
+// requires nothing here, so the require cannot close a cycle.
+import appSessions = require('./application_sessions');
 // THIS SERVICE'S OWN TWO RECEIVERS. A LIBRARY (rule 3) — the two receive
 // endpoints and the two inbox pages are registered by the SURFACES, because a
 // receiver hosts its own endpoint; what this module does with it is SEED the
@@ -214,6 +219,8 @@ import SsfModel = require('./ssf_model');
 import errorCodes = require('../common/error_codes');
 // The description page's shell and script (#584).
 import DescriptionPages = require('../common/description_pages');
+import HttpStatus = require('../common/http_status');
+import writeScope = require('../persistence/write_scope');
 
 // A loose JSON-shaped object: the reports, stream records and results this
 // file builds and passes on. Their shapes are the libraries' own, and those
@@ -265,6 +272,7 @@ interface SharedSignalsDeps {
   risc: typeof risc;
   directory: typeof directory;
   streams: typeof streams;
+  appSessions: typeof appSessions;
   receivers: typeof receivers;
   transport: typeof transport;
   deadLetterReport: typeof deadLetterReport;
@@ -523,7 +531,7 @@ class SharedSignals {
       return false;
     }
     errorCodes.mark(res, 'STS-SSF-0001');
-    this.fail(res, 501, 'invalid_request',
+    this.fail(res, HttpStatus.NOT_IMPLEMENTED, 'invalid_request',
       'The Shared Signals Framework is turned off on this service ' +
       '(ssf.enabled). The routes stay registered and answer 501 rather than ' +
       '404, because the feature being off and the URL being wrong are ' +
@@ -851,7 +859,7 @@ class SharedSignals {
   }
 
   private transmitNow(record: Json, options?: Json): Promise<TransmitReport> {
-    const { log, audit, events, streams, subjects, transport,
+    const { log, audit, events, streams, subjects,
             errorCodes } = this.deps;
     const { iso } = this.deps.helpers;
     log.debug('Entering SharedSignals.transmitNow(). ' + record.stream_id);
@@ -1016,6 +1024,17 @@ class SharedSignals {
     return events.signSet(claims, this.signingOptionsFor(record))
       .then((token): TransmitReport |
                                            Promise<TransmitReport> => {
+      // THE OPERATION THAT RAISED IT WAS ROLLED BACK WHILE IT WAS SIGNED
+      // (the #2767 review): what it would say did not happen, so it is not
+      // counted, queued or pushed. The rest is synchronous, up to the push.
+      if (writeScope.rolledBack()) {
+        log.debug('Leaving SharedSignals.transmitNow(). Its operation was ' +
+                  'rolled back.');
+        // error-code: none — the rollback was recorded under its own code
+        // (STS-STORE-0201); nothing failed here.
+        return { ok: false, delivered: false, jti: claims.jti,
+          why: 'Not sent: the operation that raised it was rolled back.' };
+      }
       // THE RECORD HELD NOW, AND NOT THE ONE READ BEFORE THE SIGNATURE. Signing
       // may go to libuv's thread pool and take seconds, and in a service whose
       // request workers share the stream store another process's write can
@@ -1102,10 +1121,49 @@ class SharedSignals {
                'event is kept and pushed when the stream is enabled ' +
                'again.' };
       }
+      // ---------------------------------------------------------------
+      // A SET A BUSINESS OPERATION RAISED IS PUSHED ONCE THAT OPERATION
+      // COMMITS (ASVS 5.0.0 2.3.3, #1590 P6). Its queue entry is the
+      // operation's write and goes with it if it is rolled back; a push
+      // already under way would tell the receiver something that did not
+      // happen. So inside a unit the push waits for `afterCommit()`, and
+      // the answer says it is queued. An operator's own send (`now`) is
+      // the operation, and goes at once.
+      // ---------------------------------------------------------------
+      if (!(options && options.now) && writeScope.current()) {
+        writeScope.afterCommit(() => {
+          log.debug('Entering transmitNow()\'s push after the commit.');
+          const live: Json = streams.liveRecord(record) || record;
+          this.pushEntry(live, entry, true).catch(function (e) {
+            log.debug('Caught in transmitNow()\'s push after the commit: ' +
+                      ((e && e.message) || e));
+          });
+          log.debug('Leaving transmitNow()\'s push after the commit.');
+        });
+        log.debug('Leaving SharedSignals.transmitNow(). Pushed after the ' +
+                  'commit.');
+        return { ok: true, delivered: false, deferred: true,
+          jti: claims.jti, token: token, claims: claims,
+          why: 'Queued, and pushed once the operation that raised it has ' +
+               'committed.' };
+      }
       return this.pushEntry(record, entry);
     }).catch((e): TransmitReport => {
       log.debug('Caught in SharedSignals.transmit(): ' +
                 ((e && e.message) || e));
+      if (e && e.unitRefused) {
+        // NOT A SIGNATURE (the review of #2910): what was written before the
+        // push could not be committed, so the push was not made. The event
+        // stays queued with the rest of the operation's writes.
+        log.warn(errorCodes.tag('STS-SSF-0168') + 'ssf: a Security Event ' +
+                 'Token was not pushed, because what was written before ' +
+                 'it could not be committed (' + e.message + ').');
+        log.debug('Leaving SharedSignals.transmitNow(). Not committed.');
+        return this.transmitRefused('STS-SSF-0168', record, uri, {
+          ok: false, delivered: false, jti: '',
+          why: 'The event was not pushed: what was written before it could ' +
+               'not be stored just now. Try again.' }, 'error');
+      }
       log.error(errorCodes.tag('STS-SSF-0031') +
                 'ssf: a Security Event Token could not be signed: ' +
                 e.message);
@@ -1245,7 +1303,17 @@ class SharedSignals {
     return out;
   }
 
-  private pushEntry(record: Json, entry: Json): Promise<TransmitReport> {
+  /**
+   * Pushes one queued SET to its stream's receiver.
+   *
+   * @param record - the stream
+   * @param entry - the queue entry
+   * @param committed - true when called after the operation that raised
+   *   the SET committed: no unit is open, and nothing else is waited for
+   * @returns the report
+   */
+  private pushEntry(record: Json, entry: Json, committed?: boolean):
+      Promise<TransmitReport> {
     const { log, streams, transport } = this.deps;
     const { iso } = this.deps.helpers;
     log.debug('Entering SharedSignals.pushEntry(). ' + entry.jti);
@@ -1255,8 +1323,24 @@ class SharedSignals {
     log.debug('Leaving SharedSignals.pushEntry().');
     // Through the retrying door, which with `ssf.pushRetries` at its default
     // of 0 is exactly one push — see ssf_http.ts.
-    return transport.pushSetWithRetries(record.delivery.endpoint_url, token,
-      this.pushOptionsFor(record)).then((result: Json): TransmitReport => {
+    // WITH NO UNIT OPEN (#1590; rcbj, 2026-12-16): an operator's own send,
+    // and a held queue pushed on re-enabling, are sent while the request is
+    // being answered, because the answer reports the delivery and SSF 1.0
+    // section 8.1.5 orders the event against the status change. What was
+    // written before the push is committed first, the queued event included,
+    // so one that cannot be committed is not sent.
+    const send = () => {
+      return transport.pushSetWithRetries(record.delivery.endpoint_url, token,
+                                          this.pushOptionsFor(record));
+    };
+    // AFTER ITS OPERATION COMMITTED (the review of #2910): an after-commit
+    // callback runs outside every unit, and the operation's own rows were
+    // settled by its own commit. `outside()` with no unit waits for
+    // everything this process has pending, so one unrelated row the store
+    // refused stranded the SET on its queue with nothing to push it again.
+    const sent = committed ? Promise.resolve().then(send)
+      : writeScope.outside('ssf.push', send);
+    return sent.then((result: Json): TransmitReport => {
       // The push was a network round trip, so the same reason as above.
       record = streams.liveRecord(record);
       record.lastPushAt = iso();
@@ -1378,10 +1462,12 @@ class SharedSignals {
     log.debug('Entering SharedSignals.transmitterVerification(). ' +
               record.stream_id);
     record.lastTransmitterVerificationAt = Math.floor(Date.now() / 1000);
-    streams.touch(record);
+    streams.touchAside(record);
     log.debug('Leaving SharedSignals.transmitterVerification().');
+    // An operator's send: the send is the operation, so it goes now and
+    // its answer says whether it arrived (#1590 P6).
     return this.transmit(record, { uri: events.SSF_PREFIX + 'verification',
-                                   payload: {} });
+                                   payload: {}, now: true });
   }
 
   // -------------------------------------------------------------------------
@@ -1439,7 +1525,9 @@ class SharedSignals {
       return this.transmit(stream, {
         uri: events.SSF_PREFIX + 'stream-updated',
         payload: { status: status,
-          reason: reason || 'set at ' + this.deps.helpers.iso() } });
+          reason: reason || 'set at ' + this.deps.helpers.iso() },
+        // Its answer reports the delivery; see transmitterVerification().
+        now: true });
     };
     const apply = (): Json => {
       log.debug('Entering apply().');
@@ -1654,7 +1742,8 @@ class SharedSignals {
     log.debug('Entering SharedSignals.probeDeadStream(). ' + record.stream_id);
     const timeout = Number(config.value('ssf.deadStreamTimeoutS')) * 1000;
     record.nextProbeAtMs = now + (timeout > 0 ? timeout : 300000);
-    streams.touch(record);
+    record.healthAtMs = now;
+    streams.touchAside(record);
     const oldest: Json = streams.deadLettersOf(record)[0];
     if (!oldest) {
       streams.halfOpen(record, now);
@@ -1859,7 +1948,7 @@ class SharedSignals {
    * @returns a promise of what was done
    */
   maintainStreams(nowSecOverride?: number): Promise<Json> {
-    const { log, config, streams } = this.deps;
+    const { log, streams } = this.deps;
     log.debug('Entering SharedSignals.maintainStreams().');
     const now = typeof nowSecOverride === 'number' ? nowSecOverride
       : Math.floor(Date.now() / 1000);
@@ -2010,7 +2099,7 @@ class SharedSignals {
                 'holder opted out on /portal/signals at least ' +
                 'risc.optOutDelayHours ago and did not cancel (RISC 1.0 ' +
                 'section 2.8), which moves the account to the opt-out ' +
-                'state.',
+                'state. It first deletes the register\'s day-old markers.',
       owner: 'ssf/ssf.ts',
       kind: 'cluster',
       scope: 'realm',
@@ -2086,6 +2175,8 @@ class SharedSignals {
   makeOptOutsEffective(): Promise<Json> {
     const { log, risc } = this.deps;
     log.debug('Entering SharedSignals.makeOptOutsEffective().');
+    // The register's day-old markers go first (#2841).
+    const purged = risc.purgeMarkers();
     const due = risc.optOutsDue();
     log.debug('Leaving SharedSignals.makeOptOutsEffective(). ' + due.length +
               ' due.');
@@ -2095,7 +2186,8 @@ class SharedSignals {
         reasonAdmin: 'The opt-out ' + username + ' asked for took effect ' +
                      'after risc.optOutDelayHours.' });
     })).then((results) => {
-      return { effective: due.length, results: results };
+      return { effective: due.length, markersPurged: purged,
+               results: results };
     });
   }
 
@@ -2189,16 +2281,55 @@ class SharedSignals {
   // it had cleared `events_requested` when it had not, and the symptom is
   // event types still arriving after they were removed.
   // -------------------------------------------------------------------------
+  // A cluster member's name (#1760 phase 3), from `X-Iya-Pep-Name`.
+  // Absent is a name of '': the caller is not asking for a member's
+  // stream, which is every receiver that is not a cluster member.
+  // Present and not a PEP name is refused. Reading that as absent would
+  // put the caller on the untagged stream it was trying not to share.
+  private pepMemberHeader(req: Req): { ok: boolean; name: string } {
+    const { log } = this.deps;
+    log.debug('Entering SharedSignals.pepMemberHeader().');
+    const raw = req.headers ? req.headers['x-iya-pep-name'] : undefined;
+    if (raw === undefined) {
+      log.debug('Leaving SharedSignals.pepMemberHeader(). Absent.');
+      return { ok: true, name: '' };
+    }
+    // Several values are one header that cannot be a name: Express
+    // joins them with a comma, and a comma is outside the grammar.
+    const text = Array.isArray(raw) ? raw.join(',') : String(raw);
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(text)) {
+      log.debug('Leaving SharedSignals.pepMemberHeader(). Not a name.');
+      return { ok: false, name: '' };
+    }
+    log.debug('Leaving SharedSignals.pepMemberHeader().');
+    return { ok: true, name: text };
+  }
+
+  private refuseMemberHeader(res: Res): void {
+    const { log, errorCodes } = this.deps;
+    log.debug('Entering SharedSignals.refuseMemberHeader().');
+    errorCodes.mark(res, 'STS-SSF-0163');
+    this.fail(res, HttpStatus.BAD_REQUEST, 'invalid_request',
+      'X-Iya-Pep-Name is not a PEP name. It is one token of 1 to 128 ' +
+      'letters, digits, ".", "_" or "-", the name this PEP registered ' +
+      'as. Omit the header to use the untagged stream.');
+    log.debug('Leaving SharedSignals.refuseMemberHeader().');
+  }
+
   private contextOf(req: Req, decision: Json | null): Json {
     const { log } = this.deps;
     log.debug('Entering SharedSignals.contextOf().');
     // `owner` is what KIND of party authenticated (ssf_auth.ts), from the
     // decision and never from the request body, so a person's stream is
     // recorded as theirs (ssf_streams.ts, "A PERSON'S STREAM IS ABOUT THAT
-    // PERSON").
+    // PERSON"). `pepMember` is the same kind of fact (#1760 phase 3): the
+    // X-Iya-Pep-Name header, when it is a PEP name, and never a body
+    // field a caller could use to tag a stream as somebody else's.
+    const member = this.pepMemberHeader(req);
     const out = { issuer: this.issuerFor(req),
       principal: String((decision || {}).principal || ''),
-      owner: (decision || {}).owner || null };
+      owner: (decision || {}).owner || null,
+      pepMember: member.ok && member.name ? member.name : undefined };
     log.debug('Leaving SharedSignals.contextOf().');
     return out;
   }
@@ -2233,7 +2364,7 @@ class SharedSignals {
     const record: Json = streams.streamOwnedBy(id, decision.principal);
     if (!record) {
       errorCodes.mark(res, 'STS-SSF-0014');
-      this.fail(res, 404, 'invalid_request',
+      this.fail(res, HttpStatus.NOT_FOUND, 'invalid_request',
         'No stream with stream_id "' + id + '" for this receiver.' +
         (hint ? ' ' + hint : ''));
       log.debug('Leaving SharedSignals.ownedStream(). Not theirs, or none.');
@@ -2259,7 +2390,8 @@ class SharedSignals {
     const body = this.jsonBody(req);
     if (!body) {
       errorCodes.mark(res, 'STS-SSF-0011');
-      this.fail(res, 400, 'invalid_request', 'The request body is not JSON.');
+      this.fail(res, HttpStatus.BAD_REQUEST, 'invalid_request',
+                'The request body is not JSON.');
       log.debug('Leaving SharedSignals.updateRoute(). Not JSON.');
       return;
     }
@@ -2274,7 +2406,8 @@ class SharedSignals {
                                                this.contextOf(req, decision));
     if (!updated.ok) {
       errorCodes.mark(res, 'STS-SSF-0015');
-      this.fail(res, 400, 'invalid_request', updated.errors.join(' '));
+      this.fail(res, HttpStatus.BAD_REQUEST, 'invalid_request', updated.errors
+        .join(' '));
       log.debug('Leaving SharedSignals.updateRoute(). Refused.');
       return;
     }
@@ -2283,7 +2416,8 @@ class SharedSignals {
       summary: 'A Shared Signals stream was ' +
         (mode === 'replace' ? 'replaced' : 'merged'),
       detail: { events: updated.stream.events_delivered } });
-    res.status(200).type('application/json').set('Cache-Control', 'no-store')
+    res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
+                                                           'no-store')
        .send(JSON.stringify(this.streamView(req, updated.stream, decision),
                             null, 2));
     log.debug('Leaving SharedSignals.updateRoute(). ' + id);
@@ -2304,13 +2438,13 @@ class SharedSignals {
   registerRoutes(app: typeof import('../common/app')): void {
     const { log, config, audit, applications, events, streams, subjects,
             transport, ssfCluster, errorCodes } = this.deps;
-    const { iso, nowSec, xmlEscape } = this.deps.helpers;
+    const { nowSec } = this.deps.helpers;
     const WELL_KNOWN = SharedSignals.WELL_KNOWN;
     log.debug('Entering SharedSignals.registerRoutes().');
 
     app.get(WELL_KNOWN, (req, res) => {
       log.debug('Entering GET ' + WELL_KNOWN + '.');
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify(this.holdToModel('transmitter-metadata',
                                                this.metadata(req)), null, 2));
@@ -2364,7 +2498,7 @@ class SharedSignals {
       });
       if (!found) {
         errorCodes.mark(res, 'STS-SSF-0103');
-        this.fail(res, 404, 'invalid_request',
+        this.fail(res, HttpStatus.NOT_FOUND, 'invalid_request',
           'No transmitter here has an issuer whose path is "' + asked +
           '". The document for an issuer with a path is at ' + WELL_KNOWN +
           ' followed by that path (SSF 1.0 section 7.2); the default ' +
@@ -2373,7 +2507,7 @@ class SharedSignals {
         log.debug('Leaving GET ' + WELL_KNOWN + '/*. No such issuer.');
         return;
       }
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify(this.holdToModel('transmitter-metadata',
                                                found), null, 2));
@@ -2391,10 +2525,19 @@ class SharedSignals {
         log.debug('Leaving POST /ssf/stream. Refused.');
         return;
       }
+      // BEFORE THE BODY (#1760 phase 3). A header that is not a PEP name
+      // creates nothing, including when the body would also be refused:
+      // the two failures are different facts, and the header is the one
+      // that would otherwise be read as "no header".
+      if (!this.pepMemberHeader(req).ok) {
+        this.refuseMemberHeader(res);
+        log.debug('Leaving POST /ssf/stream. Bad member header.');
+        return;
+      }
       const body = this.jsonBody(req);
       if (!body) {
         errorCodes.mark(res, 'STS-SSF-0011');
-        this.fail(res, 400, 'invalid_request',
+        this.fail(res, HttpStatus.BAD_REQUEST, 'invalid_request',
           'The request body is not JSON. A Stream Configuration is a JSON ' +
           'object; see ' + WELL_KNOWN + ' for what this transmitter ' +
           'supports.');
@@ -2411,7 +2554,7 @@ class SharedSignals {
         const problem = transport.urlVerdict(body.delivery.endpoint_url);
         if (problem.why) {
           errorCodes.mark(res, problem.errorCode || 'STS-SSF-0012');
-          this.fail(res, 400, 'invalid_request',
+          this.fail(res, HttpStatus.BAD_REQUEST, 'invalid_request',
             'delivery.endpoint_url cannot be dialled by this transmitter: ' +
             problem.why + '. It is refused now rather than at delivery time, ' +
             'because a stream that is accepted and then silently delivers ' +
@@ -2428,7 +2571,8 @@ class SharedSignals {
         // Receiver is not allowed to create a stream"); anything else about
         // the request is the 400 that section gives an unparseable one.
         errorCodes.mark(res, created.limit ? 'STS-SSF-0101' : 'STS-SSF-0013');
-        this.fail(res, created.limit ? 403 : 400,
+        this.fail(res, created.limit ? HttpStatus.FORBIDDEN :
+                  HttpStatus.BAD_REQUEST,
                   created.limit ? 'access_denied' : 'invalid_request',
                   created.errors.join(' '));
         log.debug('Leaving POST /ssf/stream. Refused.');
@@ -2454,7 +2598,7 @@ class SharedSignals {
           streams.deliveryName(created.stream.delivery.method),
         detail: { events: created.stream.events_delivered,
           endpoint: created.stream.delivery.endpoint_url } });
-      res.status(201).type('application/json')
+      res.status(HttpStatus.CREATED).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify(this.streamView(req, created.stream, decision),
                               null, 2));
@@ -2472,18 +2616,39 @@ class SharedSignals {
         log.debug('Leaving GET /ssf/stream. Refused.');
         return;
       }
+      // A bad header is refused on a list AND on a read of one stream.
+      // Treating it as absent would answer the untagged list to a caller
+      // that sent a name and failed to spell it.
+      const member = this.pepMemberHeader(req);
+      if (!member.ok) {
+        this.refuseMemberHeader(res);
+        log.debug('Leaving GET /ssf/stream. Bad member header.');
+        return;
+      }
       const id = String(req.query.stream_id || '');
       if (!id) {
         // "The stream configurations AVAILABLE TO THIS RECEIVER" (section
         // 8.1.1.2) — its own, and an empty list when it has none. Until #144
         // this was every stream in the realm, each with its
         // authorization_header.
-        const list = streams.streamsOwnedBy(decision.principal)
-          .map((record) => {
+        //
+        // A NAME SELECTS THAT MEMBER'S STREAMS (#1760 phase 3), and the
+        // filter is BEFORE noteActivity: listing pep-1 must not restart
+        // pep-2's inactivity timer. No match is an empty list, so the
+        // caller creates a stream of its own rather than being handed
+        // the untagged one. A caller that sent no header still sees
+        // every stream it owns, tagged and not.
+        const owned = streams.streamsOwnedBy(decision.principal);
+        const mine = member.name
+          ? owned.filter((record) => {
+              return String(record.pepMember || '') === member.name;
+            })
+          : owned;
+        const list = mine.map((record) => {
             streams.noteActivity(record);
             return this.streamView(req, record, decision);
           });
-        res.status(200).type('application/json')
+        res.status(HttpStatus.OK).type('application/json')
            .set('Cache-Control', 'no-store')
            .send(JSON.stringify(list, null, 2));
         log.debug('Leaving GET /ssf/stream. ' + list.length + ' stream(s).');
@@ -2495,7 +2660,7 @@ class SharedSignals {
         log.debug('Leaving GET /ssf/stream. No such stream.');
         return;
       }
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify(this.streamView(req, record, decision), null,
                               2));
@@ -2536,7 +2701,7 @@ class SharedSignals {
         protocol: 'SSF', channel: 'http', actor: decision.principal,
         target: id,
         summary: 'A Shared Signals stream was deleted' });
-      res.status(204).set('Cache-Control', 'no-store').end();
+      res.status(HttpStatus.NO_CONTENT).set('Cache-Control', 'no-store').end();
       log.debug('Leaving DELETE /ssf/stream. ' + id);
     });
 
@@ -2570,7 +2735,7 @@ class SharedSignals {
         log.debug('Leaving GET /ssf/status. No such stream.');
         return;
       }
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify(this.holdToModel('stream-status',
            { stream_id: record.stream_id, status: record.status,
@@ -2592,7 +2757,7 @@ class SharedSignals {
       const body = this.jsonBody(req);
       if (!body) {
         errorCodes.mark(res, 'STS-SSF-0011');
-        this.fail(res, 400, 'invalid_request',
+        this.fail(res, HttpStatus.BAD_REQUEST, 'invalid_request',
                   'The request body is not JSON.');
         log.debug('Leaving POST /ssf/status. Not JSON.');
         return;
@@ -2611,7 +2776,8 @@ class SharedSignals {
                         String(body.reason || '')).then((changed: Json) => {
         if (!changed.ok) {
           errorCodes.mark(res, 'STS-SSF-0016');
-          this.fail(res, 400, 'invalid_request', changed.errors.join(' '));
+          this.fail(res, HttpStatus.BAD_REQUEST, 'invalid_request', changed
+            .errors.join(' '));
           log.debug('Leaving POST /ssf/status. Refused.');
           return;
         }
@@ -2622,7 +2788,7 @@ class SharedSignals {
           detail: { reason: changed.stream.statusReason,
             streamUpdated: changed.report
               ? (changed.report.ok ? 'sent' : changed.report.why) : 'none' } });
-        res.status(200).type('application/json')
+        res.status(HttpStatus.OK).type('application/json')
            .set('Cache-Control', 'no-store')
            .send(JSON.stringify(this.holdToModel('stream-status',
              { stream_id: changed.stream.stream_id,
@@ -2659,7 +2825,7 @@ class SharedSignals {
       const body = this.jsonBody(req);
       if (!body) {
         errorCodes.mark(res, 'STS-SSF-0011');
-        this.fail(res, 400, 'invalid_request',
+        this.fail(res, HttpStatus.BAD_REQUEST, 'invalid_request',
                   'The request body is not JSON.');
         log.debug('Leaving POST /ssf/subjects/add. Not JSON.');
         return;
@@ -2682,7 +2848,7 @@ class SharedSignals {
       if (wellFormed && streams.ownerPersonCovers(streams.getStream(id),
                                                   body.subject) === false) {
         errorCodes.mark(res, 'STS-SSF-0131');
-        this.fail(res, 403, 'access_denied',
+        this.fail(res, HttpStatus.FORBIDDEN, 'access_denied',
                   'This stream belongs to a person, who was authenticated ' +
                   'with their own credential, and it carries events only ' +
                   'about that person. The subject names somebody else. A ' +
@@ -2691,12 +2857,33 @@ class SharedSignals {
         log.debug('Leaving POST /ssf/subjects/add. Not the owner.');
         return;
       }
+      // AN APPLICATION MAY NAME ONLY A PERSON WITH AN ACTIVE SESSION ON IT
+      // (#2234), for #336's reason: section 8.1.3.2 lets a transmitter refuse
+      // or silently ignore the request, and a receiver that believed it had
+      // subscribed would wait for events delivery refuses anyway
+      // (`application_sessions.ts`'s scope). The subject stays on the list
+      // once added; delivery stops when the session ends.
+      if (wellFormed && this.deps.appSessions.scope(streams.getStream(id),
+          this.subjectUnderStreamIssuer(streams.getStream(id),
+                                        body.subject)) === false) {
+        errorCodes.mark(res, 'STS-SSF-0164');
+        this.fail(res, HttpStatus.FORBIDDEN, 'access_denied',
+                  'This stream belongs to an application, and it carries ' +
+                  'events only about people with an active session on that ' +
+                  'application (ssf.applicationStreamScope). The subject ' +
+                  'names a person who has no live sign-on session this ' +
+                  'application is a relying party of, and no live GNAP ' +
+                  'grant they approved to it.');
+        log.debug('Leaving POST /ssf/subjects/add. No active session.');
+        return;
+      }
       const added: Json = streams.addSubject(id, body.subject,
         body.verified !== false,
         { criticalMembers: this.criticalMembers() });
       if (!added.ok) {
         errorCodes.mark(res, 'STS-SSF-0017');
-        this.fail(res, 400, 'invalid_request', added.errors.join(' '));
+        this.fail(res, HttpStatus.BAD_REQUEST, 'invalid_request', added.errors
+          .join(' '));
         log.debug('Leaving POST /ssf/subjects/add. Refused.');
         return;
       }
@@ -2710,7 +2897,7 @@ class SharedSignals {
       // the two that answers 204 (section 8.1.3.3). It was 204 here too
       // until the OpenID conformance suite's subject-control module said so
       // (#187).
-      res.status(200).set('Cache-Control', 'no-store').end();
+      res.status(HttpStatus.OK).set('Cache-Control', 'no-store').end();
       log.debug('Leaving POST /ssf/subjects/add.');
     });
 
@@ -2729,7 +2916,7 @@ class SharedSignals {
       const body = this.jsonBody(req);
       if (!body) {
         errorCodes.mark(res, 'STS-SSF-0011');
-        this.fail(res, 400, 'invalid_request',
+        this.fail(res, HttpStatus.BAD_REQUEST, 'invalid_request',
                   'The request body is not JSON.');
         log.debug('Leaving POST /ssf/subjects/remove. Not JSON.');
         return;
@@ -2742,7 +2929,8 @@ class SharedSignals {
       const removed: Json = streams.removeSubject(id, body.subject);
       if (!removed.ok) {
         errorCodes.mark(res, 'STS-SSF-0018');
-        this.fail(res, 400, 'invalid_request', removed.errors.join(' '));
+        this.fail(res, HttpStatus.BAD_REQUEST, 'invalid_request', removed.errors
+          .join(' '));
         log.debug('Leaving POST /ssf/subjects/remove. Refused.');
         return;
       }
@@ -2752,7 +2940,7 @@ class SharedSignals {
         summary: 'A subject was removed from ' + id,
         detail: { subject: subjects.describeSubject(body.subject),
           wasThere: removed.removed } });
-      res.status(204).set('Cache-Control', 'no-store').end();
+      res.status(HttpStatus.NO_CONTENT).set('Cache-Control', 'no-store').end();
       log.debug('Leaving POST /ssf/subjects/remove. ' + removed.removed);
     });
 
@@ -2788,7 +2976,7 @@ class SharedSignals {
       const body = this.jsonBody(req);
       if (!body) {
         errorCodes.mark(res, 'STS-SSF-0011');
-        this.fail(res, 400, 'invalid_request',
+        this.fail(res, HttpStatus.BAD_REQUEST, 'invalid_request',
                   'The request body is not JSON.');
         log.debug('Leaving POST /ssf/verify. Not JSON.');
         return;
@@ -2805,7 +2993,7 @@ class SharedSignals {
           record.lastVerificationAt && since < interval) {
         res.set('Retry-After', String(interval - since));
         errorCodes.mark(res, 'STS-SSF-0019');
-        this.fail(res, 429, 'invalid_request',
+        this.fail(res, HttpStatus.TOO_MANY_REQUESTS, 'invalid_request',
           'This stream was verified ' + since + ' second(s) ago and its ' +
           'min_verification_interval is ' + interval + '. That interval is ' +
           'published on every stream configuration and is normally NOT ' +
@@ -2819,7 +3007,7 @@ class SharedSignals {
         // (section 8.1.2.1), so this request can never be honoured — which is
         // section 8.1.4.2's "otherwise invalid".
         errorCodes.mark(res, 'STS-SSF-0020');
-        this.fail(res, 400, 'invalid_request',
+        this.fail(res, HttpStatus.BAD_REQUEST, 'invalid_request',
           'Stream ' + id + ' is disabled, so no verification event can be ' +
           'sent on it. Enable it with POST /ssf/status first.');
         log.debug('Leaving POST /ssf/verify. Disabled.');
@@ -2829,7 +3017,7 @@ class SharedSignals {
       // Reported to the journal: `ssf.verificationRateLimit` reads it back,
       // and a worker that never learnt of it would let a receiver verify as
       // often as the pool had workers.
-      streams.touch(record);
+      streams.touchAside(record);
       // -------------------------------------------------------------------
       // 204 NOW, AND DELIVERY IS ASYNCHRONOUS (#144, SSF 1.0 section
       // 8.1.4.2): a successful response "does not indicate that the
@@ -2853,7 +3041,7 @@ class SharedSignals {
                     : (report.ok ? 'queued' : 'not delivered: ' +
                                               report.why)));
       });
-      res.status(204).set('Cache-Control', 'no-store').end();
+      res.status(HttpStatus.NO_CONTENT).set('Cache-Control', 'no-store').end();
       log.debug('Leaving POST /ssf/verify. Accepted.');
     });
 
@@ -2899,7 +3087,7 @@ class SharedSignals {
         if (!this.deps.receivers.authorizesPoll(internal,
               (req.headers || {}).authorization)) {
           errorCodes.mark(res, 'STS-SSF-0145');
-          this.fail(res, 401, 'access_denied',
+          this.fail(res, HttpStatus.UNAUTHORIZED, 'access_denied',
             'Stream ' + earlyId + ' is one of this service\'s own receiver ' +
             'streams, and only that receiver holds the credential a poll ' +
             'of it presents.');
@@ -2925,7 +3113,7 @@ class SharedSignals {
         }
         if (!body) {
           errorCodes.mark(res, 'STS-SSF-0011');
-          this.fail(res, 400, 'invalid_request',
+          this.fail(res, HttpStatus.BAD_REQUEST, 'invalid_request',
                     'The request body is not JSON.');
           log.debug('Leaving POST /ssf/poll. Not JSON.');
           return;
@@ -2944,7 +3132,7 @@ class SharedSignals {
       const id = String(record.stream_id);
       if (record.delivery.method !== streams.DELIVERY_POLL) {
         errorCodes.mark(res, 'STS-SSF-0021');
-        this.fail(res, 400, 'invalid_request',
+        this.fail(res, HttpStatus.BAD_REQUEST, 'invalid_request',
           'Stream ' + id + ' is a PUSH stream (' + record.delivery.method +
           '), so its events are POSTed to ' + record.delivery.endpoint_url +
           ' and there is nothing here to collect. Change the delivery ' +
@@ -2959,7 +3147,7 @@ class SharedSignals {
       if (record === internal) {
         res.locals.auditQuietWhenOk = true;
       }
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify(this.holdToModel('poll-response',
            { sets: result.sets, moreAvailable: result.moreAvailable }), null,
@@ -2978,7 +3166,7 @@ class SharedSignals {
       const info = this.description(req);
       if (DescriptionPages.asksForJson(req,
             String(req.query.format || '').toLowerCase() === 'json')) {
-        res.status(200).set('Cache-Control', 'no-store').json(info);
+        res.status(HttpStatus.OK).set('Cache-Control', 'no-store').json(info);
         log.debug('Leaving GET /ssf. JSON.');
         return;
       }
@@ -3298,11 +3486,11 @@ class SharedSignals {
    *
    * @param name - the action
    * @param body - its fields; most take a `stream_id`
-   * @param req - the request
+   * @param _req - the request
    * @returns a promise of `{ ok, errors, ... }`
    */
-  consoleAction(name: string, body?: Json, req?: Req): Promise<Json> {
-    const { log, audit, events, streams } = this.deps;
+  consoleAction(name: string, body?: Json, _req?: Req): Promise<Json> {
+    const { log, audit, streams } = this.deps;
     const { numberWord } = this.deps.helpers;
     log.debug('Entering SharedSignals.consoleAction(). ' + name);
     const asked = body || {};
@@ -3422,7 +3610,7 @@ class SharedSignals {
       log.debug("Leaving SharedSignals.consoleAction().");
       return this.transmit(record, { uri: String(asked.type || ''),
         payload: payload || {}, subject: subject || null,
-        txn: String(asked.txn || '') }).then((report) => {
+        txn: String(asked.txn || ''), now: true }).then((report) => {
         log.debug('Leaving SharedSignals.consoleAction(). Transmitted.');
         return { ok: report.ok, errors: report.ok ? [] : [report.why],
           message: report.ok
@@ -3543,6 +3731,15 @@ class SharedSignals {
     if (!this.enabled()) {
       log.debug('Leaving SharedSignals.caepAutoEmit(). SSF is off.');
       return Promise.resolve({ sent: 0, streams: 0 });
+    }
+    // THE PARTIES OF A SESSION THAT IS ENDING ARE KEPT FIRST (#2234), before
+    // its session-revoked is built and its candidate streams chosen, so the
+    // event that ends a session on an application still reaches that
+    // application's stream — and so does a RISC event about the same act,
+    // whichever order its door sends the two in. `application_sessions.ts`
+    // argues it.
+    if (notice && notice.kind === 'revoked' && notice.session) {
+      this.deps.appSessions.noteEnded(notice.session);
     }
     // THE ISSUER IS ADDED HERE AND NOT IN `authn.js`, because it is an SSF fact
     // and that module has no business knowing one. It matters more than it
@@ -3860,7 +4057,9 @@ class SharedSignals {
               const reports = await Promise.all(candidates.map(
                 (record: Json) => {
                   return this.transmit(record, { txn: txn, uri: uri,
-                    payload: payload, toe: payload.event_timestamp });
+                    payload: payload, toe: payload.event_timestamp,
+                    // The operator's own send, and `sent` is its answer.
+                    now: true });
                 }));
               here.sent = reports.filter(function (one: Json) {
                 return one && one.ok;
@@ -4079,6 +4278,159 @@ class SharedSignals {
                 ((e && e.message) || e));
       log.error(errorCodes.tag('STS-SSF-0123') + 'ssf: the ' + uri +
                 ' event could not be sent: ' + e.message);
+      return { sent: 0, streams: candidates.length, why: e.message };
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // WHAT AN EMBEDDED REMOTE PEP PULLS MOVED (#2028, part of #1206; rcbj's
+  // D4): `pep-policies-changed`, this service's own, about the APPLICATION
+  // the PEP is embedded in. `xacml.ts` decides that a PEP's
+  // bound-application scope or the AuthZEN catalogue moved, and
+  // `ssf/service_signals.ts` hands it here; this builds the payload (the
+  // PEP's name, what moved, the new token — never a policy) and sends one SET
+  // to every stream of the AMBIENT realm that the application OWNS and that
+  // delivers the type, which `deliversEvent()` asks of the owner's
+  // `ssfAllowedEvents` like any CAEP or RISC type. The subject is the
+  // application's complex subject (`applicationSubject()`). Never throws,
+  // for `serviceKeyChanged()`'s reason: it follows a policy deploy that has
+  // already happened.
+  // ---------------------------------------------------------------------------
+  /**
+   * Sends `pep-policies-changed` to the streams an application owns, for one
+   * remote PEP embedded in it.
+   *
+   * @param notice - `application`, `pep`, `changed` (`policies` and/or
+   *   `catalogue`) and `syncToken`
+   * @returns a promise of `{ sent, streams }`, with `why` when nothing was
+   *   sent; it never rejects
+   */
+  pepPoliciesChanged(notice?: Json): Promise<EmitResult> {
+    const { log, events, streams, subjects, errorCodes } = this.deps;
+    log.debug('Entering SharedSignals.pepPoliciesChanged().');
+    const n = notice || {};
+    const application = String(n.application || '');
+    if (!this.enabled() || !application || !n.pep) {
+      log.debug('Leaving SharedSignals.pepPoliciesChanged(). Off, or no ' +
+                'application or PEP named.');
+      return Promise.resolve({ sent: 0, streams: 0,
+                               why: 'not sent: off, or nobody named' });
+    }
+    const uri = events.PEP_POLICIES_CHANGED;
+    let candidates: Json[] = [];
+    let payload: Json = null;
+    let subject: Json = null;
+    try {
+      payload = events.EVENT_BY_URI[uri].generate({ pep: n.pep,
+        changed: n.changed, sync_token: n.syncToken });
+      subject = subjects.applicationSubject(application, '');
+      candidates = streams.listStreams().filter((record: Json) => {
+        return streams.ownerApplication(record) === application &&
+               streams.deliversEvent(record, uri);
+      });
+    } catch (e) {
+      log.debug('Caught in SharedSignals.pepPoliciesChanged(): ' +
+                ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-SSF-0166') + 'ssf: pep-policies-changed ' +
+               'for "' + String(n.pep) + '" could not be built: ' +
+               ((e && e.message) || e));
+      return Promise.resolve({ sent: 0, streams: 0,
+                               why: String((e && e.message) || e) });
+    }
+    if (!candidates.length) {
+      log.debug('Leaving SharedSignals.pepPoliciesChanged(). No stream of ' +
+                'the application takes it.');
+      return Promise.resolve({ sent: 0, streams: 0 });
+    }
+    log.debug('Leaving SharedSignals.pepPoliciesChanged().');
+    const txn = this.newTxn();
+    return Promise.all(candidates.map((record: Json) => {
+      return this.transmit(record, { txn: txn, uri: uri, payload: payload,
+                                     subject: subject });
+    })).then((reports) => {
+      const sent = reports.filter((one) => {
+        return one.ok;
+      }).length;
+      log.info('ssf: pep-policies-changed (' + payload.changed.join(', ') +
+               ') for the remote PEP "' + payload.pep + '" embedded in "' +
+               application + '" went to ' + sent + ' of ' +
+               candidates.length + ' stream(s).');
+      return { sent: sent, streams: candidates.length, reports: reports };
+    }).catch((e) => {
+      log.debug('Caught in SharedSignals.pepPoliciesChanged(): ' +
+                ((e && e.message) || e));
+      log.error(errorCodes.tag('STS-SSF-0166') + 'ssf: pep-policies-changed ' +
+                'for "' + String(n.pep) + '" could not be sent: ' + e.message);
+      return { sent: 0, streams: candidates.length, why: e.message };
+    });
+  }
+
+  /**
+   * Sends `access-request-finished` (#2022) to the streams an application
+   * owns: an AuthZEN access request it submitted finished. Never rejects.
+   *
+   * @param notice - `application`, `taskId`, `status`, `statusEndpoint`
+   *   and `finishedAt`
+   * @returns a promise of `{ sent, streams }`, with `why` when nothing was
+   *   sent; it never rejects
+   */
+  accessRequestFinished(notice?: Json): Promise<EmitResult> {
+    const { log, events, streams, subjects, errorCodes } = this.deps;
+    log.debug('Entering SharedSignals.accessRequestFinished().');
+    const n = notice || {};
+    const application = String(n.application || '');
+    if (!this.enabled() || !application || !n.taskId) {
+      log.debug('Leaving SharedSignals.accessRequestFinished(). Off, or ' +
+                'no application or task named.');
+      return Promise.resolve({ sent: 0, streams: 0,
+                               why: 'not sent: off, or nobody named' });
+    }
+    const uri = events.ACCESS_REQUEST_FINISHED;
+    let candidates: Json[] = [];
+    let payload: Json = null;
+    let subject: Json = null;
+    try {
+      payload = events.EVENT_BY_URI[uri].generate({ task_id: n.taskId,
+        status: n.status, status_endpoint: n.statusEndpoint,
+        event_timestamp: n.finishedAt });
+      subject = subjects.applicationSubject(application, '');
+      candidates = streams.listStreams().filter((record: Json) => {
+        return streams.ownerApplication(record) === application &&
+               streams.deliversEvent(record, uri);
+      });
+    } catch (e) {
+      log.debug('Caught in SharedSignals.accessRequestFinished(): ' +
+                ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-SSF-0169') + 'ssf: ' +
+               'access-request-finished for "' + String(n.taskId) + '" ' +
+               'could not be built: ' + ((e && e.message) || e));
+      return Promise.resolve({ sent: 0, streams: 0,
+                               why: String((e && e.message) || e) });
+    }
+    if (!candidates.length) {
+      log.debug('Leaving SharedSignals.accessRequestFinished(). No stream ' +
+                'of the application takes it.');
+      return Promise.resolve({ sent: 0, streams: 0 });
+    }
+    log.debug('Leaving SharedSignals.accessRequestFinished().');
+    const txn = this.newTxn();
+    return Promise.all(candidates.map((record: Json) => {
+      return this.transmit(record, { txn: txn, uri: uri, payload: payload,
+                                     subject: subject });
+    })).then((reports) => {
+      const sent = reports.filter((one) => {
+        return one.ok;
+      }).length;
+      log.info('ssf: access-request-finished (' + payload.status + ') for ' +
+               payload.task_id + ' went to ' + sent + ' of ' +
+               candidates.length + ' stream(s) of "' + application + '".');
+      return { sent: sent, streams: candidates.length, reports: reports };
+    }).catch((e) => {
+      log.debug('Caught in SharedSignals.accessRequestFinished(): ' +
+                ((e && e.message) || e));
+      log.error(errorCodes.tag('STS-SSF-0169') + 'ssf: ' +
+                'access-request-finished for "' + String(n.taskId) + '" ' +
+                'could not be sent: ' + e.message);
       return { sent: 0, streams: candidates.length, why: e.message };
     });
   }
@@ -4412,7 +4764,7 @@ class SharedSignals {
    * @returns the report
    */
   caepReport(req?: Req): Json {
-    const { log, subjects, events, caep, streams } = this.deps;
+    const { log, events, caep, streams } = this.deps;
     log.debug('Entering SharedSignals.caepReport().');
     const report: Json = caep.report();
     report.issuer = this.issuerFor(req);
@@ -4444,7 +4796,9 @@ class SharedSignals {
   // one of the eight is also emitted automatically now — the last two by
   // risk scoring (#62) and the device register (#164) — so this form exists
   // for what an automatic emission cannot give a receiver under test: any
-  // type, any payload, on demand, about a session it chose.
+  // type, any payload, on demand, about a session it chose. The emission IS
+  // the operation, and its answer says which receivers took it, so it is
+  // pushed at once (`now`) rather than after the commit (#1590).
   private caepEmit(asked: Json): Promise<Json> {
     const { log, audit, subjects, events, caep, streams } = this.deps;
     log.debug('Entering SharedSignals.caepEmit().');
@@ -4539,7 +4893,7 @@ class SharedSignals {
     return Promise.all(candidates.map((record) => {
       return this.transmit(record, { txn: txn, uri: uri, payload: payload,
         subject: subject,
-        toe: payload.event_timestamp });
+        toe: payload.event_timestamp, now: true });
     })).then((reports) => {
       const sent = reports.filter((one) => {
         return one.ok;
@@ -5104,6 +5458,15 @@ class SharedSignals {
   riscAutoEmit(notice?: Json): Promise<EmitResult> {
     const { log, risc, errorCodes } = this.deps;
     log.debug('Entering SharedSignals.riscAutoEmit().');
+    // A NAME TAKEN AGAIN STARTS FRESH IN THE REGISTER whether or not
+    // anything is sent (`risc.retireNamesake()`, 2026-11-16).
+    try {
+      risc.retireNamesake(notice || {});
+    } catch (e) {
+      log.error(errorCodes.tag('STS-LDAP-0222') + 'ssf: the RISC register ' +
+                'row of an account whose name was taken again could not be ' +
+                'moved out of it: ' + ((e && e.message) || e));
+    }
     if (!this.enabled()) {
       log.debug('Leaving SharedSignals.riscAutoEmit(). SSF is off.');
       return Promise.resolve({ sent: 0, streams: 0 });
@@ -5177,6 +5540,10 @@ class SharedSignals {
       return Promise.resolve({ sent: 0, streams: 0, uri: due.uri });
     }
     log.debug("Leaving SharedSignals.sendOneRiscEvent().");
+    // AN OPT MOVE IS COUNTED HERE, ONCE (#1590), before any SET of it is
+    // built; the SETs leave the opt state alone on the way back. See
+    // risc.countOptMove().
+    risc.countOptMove(due);
     // ONE `txn` FOR EVERY SET THIS ONE EVENT BECOMES (SSF 1.0 section 4.1.9).
     const txn = this.newTxn();
     // AN ACT THE ACCOUNT HOLDER MADE (2026-11-03) is noted on the account's
@@ -5412,6 +5779,9 @@ class SharedSignals {
         fido2_aaguid: String(options.fido2Aaguid || '')
       }, {
         initiatingEntity: String(options.initiatingEntity || 'admin'),
+        // #2236: when the change happened, where the door says.
+        eventTimestamp: typeof options.eventTimestamp === 'number' &&
+          options.eventTimestamp > 0 ? options.eventTimestamp : undefined,
         reasonAdmin: String(options.reasonAdmin || ''),
         reasonUser: String(options.reasonUser || '')
       });
@@ -5729,7 +6099,7 @@ class SharedSignals {
    * @returns the report
    */
   riscReport(req?: Req): Json {
-    const { log, subjects, events, risc, streams } = this.deps;
+    const { log, events, risc, streams } = this.deps;
     log.debug('Entering SharedSignals.riscReport().');
     const report: Json = risc.report();
     report.issuer = this.issuerFor(req);
@@ -5774,8 +6144,8 @@ class SharedSignals {
   // providers and the account it warns you about is usually one you have never
   // seen.
   // ---------------------------------------------------------------------------
-  private riscEmit(asked: Json): Promise<Json> {
-    const { log, audit, subjects, events, caep, risc, streams } = this.deps;
+  private riscEmit(asked: Json, raised?: boolean): Promise<Json> {
+    const { log, audit, subjects, events, risc, streams } = this.deps;
     log.debug('Entering SharedSignals.riscEmit().');
     const uri = String(asked.type || '').indexOf(events.RISC_PREFIX) === 0
       ? String(asked.type)
@@ -5906,7 +6276,7 @@ class SharedSignals {
     return Promise.all(candidates.map((record) => {
       return this.transmit(record, { txn: txn, uri: uri, payload: payload,
         subject: subject,
-        toe: payload.event_timestamp });
+        toe: payload.event_timestamp, now: !raised });
     })).then((reports) => {
       const sent = reports.filter((one) => {
         return one.ok;
@@ -5930,16 +6300,19 @@ class SharedSignals {
    *
    * @param name - `emit`, `reset-account` or `clear`
    * @param body - its fields
+   * @param options - `raised: true` when another operation raises the event,
+   *   as an emergency key rotation does: a push then waits for that
+   *   operation's commit. By hand, it is pushed at once and reported
    * @returns a promise of the outcome
    */
-  riscAction(name: string, body?: Json): Promise<Json> {
+  riscAction(name: string, body?: Json, options?: Json): Promise<Json> {
     const { log, risc } = this.deps;
     const { numberWord } = this.deps.helpers;
     log.debug('Entering SharedSignals.riscAction(). ' + name);
     const asked = body || {};
     if (name === 'emit') {
       log.debug("Leaving SharedSignals.riscAction().");
-      return this.riscEmit(asked);
+      return this.riscEmit(asked, !!(options && options.raised));
     }
     if (name === 'reset-account') {
       const row: Json = risc.reset(String(asked.account_id || ''));
@@ -6102,6 +6475,14 @@ class SharedSignals {
     // require order and this module is 23b, so this is the only direction
     // that works — see setSessionObserver()'s header over there.
     authn.setSessionObserver(this.caepAutoEmit.bind(this));
+
+    // AN APPLICATION'S STREAM IS ABOUT THE PEOPLE SIGNED IN TO IT (#2234):
+    // a subject scope, which can only take events away. Through the facade,
+    // so the instance the composition root installed is the one asked.
+    this.deps.streams.setSubjectScope('application-sessions',
+      (record: Json, subject: Json) => {
+        return this.deps.appSessions.scope(record, subject);
+      });
 
     adminConsole.setCaepReporter({
       report: this.caepReport.bind(this),
@@ -6297,6 +6678,7 @@ class SharedSignals {
       risc: risc,
       directory: directory,
       streams: streams,
+      appSessions: appSessions,
       receivers: receivers,
       transport: transport,
       deadLetterReport: deadLetterReport,
@@ -6395,6 +6777,9 @@ export = {
   broadcastAnnouncement: slot.forward('broadcastAnnouncement'),
   kerberosTicketsInvalidated: slot.forward('kerberosTicketsInvalidated'),
   serviceKeyChanged: slot.forward('serviceKeyChanged'),
+  // What an embedded remote PEP pulls moved (#2028).
+  pepPoliciesChanged: slot.forward('pepPoliciesChanged'),
+  accessRequestFinished: slot.forward('accessRequestFinished'),
   emitProtocolEvent: slot.forward('emitProtocolEvent'),
   caepReport: slot.forward('caepReport'),
   caepAction: slot.forward('caepAction'),

@@ -2498,7 +2498,7 @@ impl AdminStack {
                         sts_registers::role_actions::RoleActions::new(
                             roles.clone(),
                             Arc::new(RegApps(apps.clone())),
-                            Arc::new(LogAudit),
+                            Arc::new(LogAudit(parts.audit.clone())),
                         ),
                     ),
                     app_permissions: Arc::new(

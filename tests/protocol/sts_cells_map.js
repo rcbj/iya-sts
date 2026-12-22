@@ -31,6 +31,7 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const expectation = require("./expectation.js");
 const kit = require("./cells_kit.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -64,7 +65,7 @@ async function assertCell(label, url, self, peer, peerAddress) {
   log.debug("Entering assertCell(). " + label);
   const got = await kit.api(url, "GET", "/cells");
   check(label + ": GET /admin-api/cells answers 200", function () {
-    assert.strictEqual(got.status, 200, got.raw.slice(0, 300));
+    assert.strictEqual(got.status, HttpStatus.OK, got.raw.slice(0, 300));
   });
   const view = got.body || {};
   check(label + ": it is cell " + self.id + " in jurisdiction " +

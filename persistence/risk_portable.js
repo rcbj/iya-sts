@@ -108,7 +108,8 @@ const log = require('bunyan').createLogger({
 
 // How many times a statement or transaction MariaDB refused with a deadlock
 // or a lock timeout is run again.
-const RETRIES = 8;
+const PersistenceProperties = require('./properties');
+const RETRIES = PersistenceProperties.RETRIES;
 
 // THE KEYED COLUMNS' WIDTHS ON MARIADB (`mariadb/CLAUDE.md`, *Size limits*).
 const WIDTH = {
@@ -133,7 +134,7 @@ const V4_HIGH = '::ffff:255.255.255.255';
 
 // The most bytes one INSERT of FIDO models carries: a model's metadata
 // statement is kilobytes, and `max_allowed_packet` bounds a statement.
-const FIDO_STATEMENT_BYTES = 4 * 1024 * 1024;
+const FIDO_STATEMENT_BYTES = PersistenceProperties.FIDO_STATEMENT_BYTES;
 
 const RANGE_TABLES = { geo: 'sts_risk_geo_ranges',
                        asn: 'sts_risk_asn_ranges',

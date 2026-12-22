@@ -42,7 +42,7 @@ Four of the eight shaped this directory:
 | `subordinate_events.ts` | #137. A subordinate's history, KEPT FOR GOOD: an `events` entry per subordinate, one JSON event per `stsOidfedEvent` value, merged by value across a cluster. The draft's six event types and four of this service's own (`reinstatement`, `constraints_update`, `trust_mark_issuance`, `trust_mark_revocation`). A realm of this service is keyed `realm:<id>` — see below. |
 | `extended_listing.ts` | #135. `/oidfed/extended-list`: every list filter, paging, `updated_after` / `updated_before` / `audit_timestamps` from the history, and `claims`. **An entry is its `id` alone unless `claims` asks for more**, because `subordinate_statement` is a signature on an anonymous endpoint. |
 | `entity_collection.ts` | #136. `/oidfed/collection`, the crawl behind it, the `oidfed.collection-crawl` job and the `oidfed.collections` cache. Its header argues the fetches. |
-| `oidfed_rp.ts` | #134, this service as a federated RP. An `oidc` relationship with `fedTrustAnchor` set has its OP resolved through its chain. It registers automatically under the realm's Entity Identifier, with a request object and `private_key_jwt` signed by the realm's ES256 protocol key, which the Entity Configuration's `openid_relying_party` metadata publishes by value. |
+| `oidfed_rp.ts` | #134, this service as a federated RP. An `oidc` relationship with `fedTrustAnchor` set has its OP resolved through its chain. It registers automatically under the realm's Entity Identifier, with a request object and `private_key_jwt` signed by the realm's ES256 protocol key, which the Entity Configuration's `openid_relying_party` metadata publishes by value. That metadata's `scope` is every word of the federated relationships' `fedScope`, once (#2169): it is the declaration the OP registers automatically, and this service's own OP in product issues a client that declares none `openid` alone (#1589). |
 
 **Where it loads** (`common/protocol_stack.ts`):
 
@@ -88,7 +88,7 @@ resolves anything.
   `helpers.makeFederationKey()`, which uses the curve and post-quantum recipes
   a signing unit's next key uses. Signing is `crypto.js`'s.
 - **Not a PKI leaf**, by nature. A federation trusts a key through the
-  statements above it (`docs/pki.md`'s "every key pair is a leaf" has this
+  statements above it (`docs/v1.2.x/pki.md`'s "every key pair is a leaf" has this
   exception, with the BBS key and SPIFFE's JWT authority).
 
 **Row states:** `next` → `current` → `retired`.
@@ -122,6 +122,12 @@ sibling URN.
 
 ## Resolution, and the fetches it makes
 
+**The anchors a resolution may end at are `Oidfed.anchors()`'s, and since
+#2150 that function reads the `oidfed-anchor` use case**: by default the
+registered anchors and the realm's own topology; a key set bound to
+`oidfed-anchor:<entity id>` adds an anchor, and pasted keys only.
+`common/CLAUDE.md`, *Named truststores*, has the rest.
+
 `trust_chain.ts`'s header is the argument for dialling URLs a caller named. It
 is also a row in the root `CLAUDE.md`'s non-goal index. The bounds:
 
@@ -130,8 +136,9 @@ is also a row in the root `CLAUDE.md`'s non-goal index. The bounds:
 - `oidfed.maxFetchesPerResolution` in total;
 - loop detection;
 - `fetchPublished()`'s outbound policy: https, a verified certificate, no
-  redirect, a size cap and a timeout, with internal addresses refused in
-  product mode.
+  redirect, a size cap and a timeout. In product a private address is
+  dialled and pinned when `security.outboundAllowedHosts` admits it, and a
+  literal public IP or cloud metadata address is refused.
 
 **This service's own realms are resolved IN PROCESS** (`localEntity()`). They
 are never dialled over HTTP.
@@ -213,6 +220,25 @@ a Crawl now went unlisted for `oidfed.collectionMaxAgeS`.
 **`trust_anchor` may be only the realm itself** (rcbj's answer): the
 collection is of the realm's own subtree.
 
+**A REALM OF THIS SERVICE IS DESCRIBED ONLY WHEN A CALLER NEEDS IT**
+(2026-11-15, GitHub Actions run 43735265596). The listings filter on a
+subordinate's entity types and on its being an Intermediate, and for a realm
+of this service both are read off its Entity Configuration — which
+`configuration()` builds whole and SIGNS. In the default topology every
+realm is the default realm's subordinate, so `subordinateFacts()` describing
+every row made an unfiltered list page cost one signed configuration per
+realm the service held, whatever `limit` said: 2.3 s a page with the few
+hundred realms a protocol run leaves, and `sts_oidfed_extensions`' walk two
+at a time took N/2 such pages (107-174 s in the other modes of that run, past
+its 300 s in `cluster`, where it timed out). `subordinateFacts(req, false)`
+answers the rows as the register and the realm list have them
+(`described: false`); `describedFact()` describes one. A filter on
+`entity_type` or `intermediate` still describes every row (it must), a
+`trust_marks` claim only the page's rows, and the collection's
+`childrenOf()` — identifiers only — none. A filtered page on an anchor with
+many realms is still O(realms); nothing caches a description, because a
+realm's configuration changes with its settings on any node.
+
 **THE THREE ENDPOINTS ARE PUBLISHED BY A SUPERIOR**: the listing and the
 collection wherever the fetch and list endpoints are, and the events endpoint
 also while any history is kept — a superior whose last subordinate was
@@ -258,7 +284,8 @@ revoked still answers for it.
 - `tests/oidfed_extensions.js`: the page pointer; a subordinate's history
   through registration, updates, suspension, reinstatement and revocation;
   a realm's creation, rotation and deletion; the Extended Listing's paging,
-  claims and filters; the Entity Collection in process and by a CRAWL through
+  claims and filters, and (4e) a realm described only when a filter or a
+  `trust_marks` claim needs it, counted by Entity Configurations signed; the Entity Collection in process and by a CRAWL through
   a foreign Intermediate over a stub requester, with the fetch budget.
 - `tests/protocol/sts_oidfed_extensions.js` (local): the three endpoints over
   HTTP, and the acts through `/admin-api`.
@@ -274,3 +301,14 @@ revoked still answers for it.
   module on the client assertion's `aud` (fixed, the same file); a run
   with both fixes is owed;
 - a post-quantum Federation Entity Key end to end.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`OidfedProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

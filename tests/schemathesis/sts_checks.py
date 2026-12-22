@@ -24,6 +24,26 @@
 #                           egress network). The network is the guarantee; this
 #                           is the backstop.
 #
+# and two for the remote XACML PEP's surfaces (tests/protocol/
+# schemathesis_pep.js), which only those cells enable:
+#
+#   no_internal_detail      no stack trace, panic, backtrace or source path in
+#                           a body: a Rust panic is contained (STS-XPEP-0033)
+#                           and a node one caught by the fault boundary, and
+#                           neither's text is a caller's business.
+#   refused_unauthenticated in an `-anonymous` cell only, every operation the
+#                           document gates answers one of the cell's
+#                           documented refusals (STS_SCHEMA_REFUSED_WITH); an
+#                           operation the document leaves open
+#                           (STS_SCHEMA_PUBLIC_OPERATIONS) is not asked.
+#
+# and one MEASUREMENT, enabled only when STS_SCHEMATHESIS_MEASURE names it,
+# which records and never fails:
+#
+#   conforming_refused      a body generated as conforming to its document
+#                           and refused 400 (#1394): where a request schema
+#                           under-declares what its handler requires.
+#
 # The Response accessor names (status_code, headers, body) are read
 # defensively, because they have moved across Schemathesis majors; confirm them
 # against the version tests/schemathesis/requirements.txt pins when the image
@@ -41,6 +61,7 @@ import schemathesis
 # the import path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import code_members  # noqa: E402
+import pep_bodies  # noqa: E402
 import egress_routes  # noqa: E402
 
 # THE TWO ARCHIVE BODY TYPES ARE SENT AS BYTES, AS octet-stream IS (fuzz run
@@ -81,6 +102,15 @@ _ALLOWED_SERVER_STATUS = frozenset((501,))
 # Narrow on purpose: these name resolution failures rather than any error text.
 _EGRESS_MARKERS = (b"getaddrinfo", b"ENOTFOUND", b"EAI_AGAIN")
 
+# The same question in the Rust PEP's words (hyper's and the system resolver's),
+# read on a PEP surface only: the service is node and never says them, so they
+# add nothing there and could only add an echo.
+_PEP_EGRESS_MARKERS = (b"failed to lookup address", b"dns error",
+                       b"Name or service not known")
+
+def _pep_surface():
+    """Whether this cell is one of the remote PEP's (schemathesis_pep.js)."""
+    return os.environ.get("STS_SCHEMA_SURFACE", "").startswith("pep-")
 
 def _header(response, name):
     """The named response header, lower-cased key match, or ''."""
@@ -278,7 +308,9 @@ def no_outbound_fetch(ctx, response, case):
     design (egress_routes.py). The marker still fails on every other route."""
     body = _body_bytes(response)
     hit = None
-    for marker in _EGRESS_MARKERS:
+    markers = _EGRESS_MARKERS + (_PEP_EGRESS_MARKERS if _pep_surface()
+                                 else ())
+    for marker in markers:
         if marker in body:
             hit = marker
             break
@@ -296,4 +328,114 @@ def no_outbound_fetch(ctx, response, case):
                + hit.decode("ascii", "replace")
                + "); the stack must stay on the device")
     _record_finding("outbound_fetch", case, response, message)
+    raise AssertionError(message)
+
+
+@schemathesis.check
+def no_internal_detail(ctx, response, case):
+    """No stack trace, panic or source path in a body (a PEP surface's
+    invariant, pep_bodies.py). Text the request itself sent is its echo."""
+    body = _body_bytes(response).decode("utf-8", "replace")
+    text = pep_bodies.internal_detail(body, _request_strings(case))
+    if text is None:
+        return
+    message = ("the body shows an internal detail (" + text.strip()[:80]
+               + "): a stack trace, panic or source path is never sent to a "
+               "caller")
+    _record_finding("internal_detail", case, response, message)
+    raise AssertionError(message)
+
+
+def _generation_mode(case):
+    """'positive', 'negative' or '' for how Schemathesis generated this case.
+    Read defensively, as the other case accessors are: 4.x keeps it on
+    case.meta.generation.mode, an enum whose value is the word."""
+    meta = getattr(case, "meta", None)
+    generation = getattr(meta, "generation", None)
+    mode = getattr(generation, "mode", None)
+    value = getattr(mode, "value", mode)
+    return str(value or "").lower()
+
+
+@schemathesis.check
+def conforming_refused(ctx, response, case):
+    """A MEASUREMENT, NEVER A VERDICT (#1394): a request Schemathesis generated
+    as CONFORMING to its operation's document that the service refused with a
+    400. Each is one line in STS_SCHEMATHESIS_MEASURED -- the route, the body
+    sent and the answer's `errors` -- so a run can say which operations'
+    request schemas leave optional or unbounded what the handler requires.
+    Enabled only when STS_SCHEMATHESIS_MEASURE names `conforming`
+    (schemathesis_kit.js); it never raises, because a refusal for state a
+    schema cannot state (an owner nobody holds) is correct, and the gate's
+    scope stays the four invariants (rcbj, 2026-11-04)."""
+    path = os.environ.get("STS_SCHEMATHESIS_MEASURED")
+    if not path or _generation_mode(case) != "positive":
+        return
+    status = getattr(response, "status_code", None)
+    try:
+        status = int(status)
+    except (TypeError, ValueError):
+        return
+    if status != 400:
+        return
+    try:
+        sent = json.dumps(getattr(case, "body", None), default=str)[:600]
+        answer = _body_bytes(response)[:600].decode("utf-8", "replace")
+        row = {
+            "realm": os.environ.get("STS_SCHEMA_REALM_PREFIX", ""),
+            "surface": os.environ.get("STS_SCHEMA_SURFACE", ""),
+            "route": _route(case),
+            "sent": sent,
+            "answer": answer,
+        }
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row) + "\n")
+    except Exception:
+        # Best-effort, as _record_finding is: a measurement that cannot be
+        # written changes no verdict.
+        pass
+
+
+def _refusal_expectation():
+    """(statuses, public routes) for an unauthenticated cell, or None."""
+    wanted = os.environ.get("STS_SCHEMA_REFUSED_WITH", "").strip()
+    if not wanted:
+        return None
+    statuses = set()
+    for one in wanted.split(","):
+        one = one.strip()
+        if one.isdigit():
+            statuses.add(int(one))
+    public = set(one.strip() for one in
+                 os.environ.get("STS_SCHEMA_PUBLIC_OPERATIONS", "").split("|")
+                 if one.strip())
+    return statuses, public
+
+
+@schemathesis.check
+def refused_unauthenticated(ctx, response, case):
+    """In an unauthenticated cell, a gated operation answers one of its
+    documented refusals (pep_bodies.py): never a success, never another
+    status."""
+    expected = _refusal_expectation()
+    if expected is None:
+        return
+    # A METHOD THE DOCUMENT DOES NOT DECLARE (the coverage phase's TRACE and
+    # the like) is not the operation, so not the operation's refusal: its 404
+    # or 405 is the answer to a path nobody serves that way.
+    operation = getattr(case, "operation", None)
+    declared = str(getattr(operation, "method", "") or "").upper()
+    sent = str(getattr(case, "method", "") or "").upper()
+    if declared and sent and declared != sent:
+        return
+    status = getattr(response, "status_code", None)
+    try:
+        status = int(status)
+    except (TypeError, ValueError):
+        return
+    message = pep_bodies.refusal(_route(case), status, expected[0],
+                                 expected[1])
+    if message is None:
+        return
+    _record_finding("unauthenticated_not_refused", case, response, message)
     raise AssertionError(message)

@@ -39,6 +39,7 @@ members = [
   "crates/sts-model-management-operations-6",
   "crates/sts-model-management-operations-7",
   "crates/sts-model-management-operations-8",
+  "crates/sts-model-gnap",
   "crates/sts-model-report",
   "crates/sts-guards",
   "crates/sts-tls",
@@ -55,6 +56,7 @@ members = [
   "crates/sts-logout",
   "crates/sts-saml",
   "crates/sts-enroll",
+  "crates/sts-model-pep",
   "bins/xacml-pep",
   "bins/sts-runtime",
 ]
@@ -95,6 +97,7 @@ sts-authn-api = { path = "crates/sts-authn-api" }
 sts-logout = { path = "crates/sts-logout" }
 sts-saml = { path = "crates/sts-saml" }
 sts-enroll = { path = "crates/sts-enroll" }
+sts-model-pep = { path = "crates/sts-model-pep" }
 axum = "0.8"
 # /admin-api's request and answer checks against the served documents
 # (sts-mgmt-api, #1353). No resolver: every $ref is inside the document.
@@ -113,6 +116,9 @@ foreign-types = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["native-tls-vendored", "json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+# The embedded PEP corpus's digest (sts-xacml's tests only, #2024); the
+# release the lock file already carries.
+sha2 = "0.10"
 tokio = { version = "1", features = ["full"] }
 tokio-openssl = "0.6"
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
@@ -174,6 +180,13 @@ azure_security_keyvault_secrets = "1.0.1"
 azure_security_keyvault_keys = "1.0.1"
 # azure_core's TokenCredential is an async_trait; the Azure chain implements it.
 async-trait = "0.1"
+# rcbj's confidential OpenID Connect relying party and CAEP/RISC poll
+# receiver (MIT, crates.io): the reverse proxy's session mechanism (#1760).
+# rust/DESIGN.md, *Third-party crates*, says why a crate and not a port.
+# 0.3.0 (published 2026-11-14) brought the bounded session store, the
+# receiver's health and the async API (feature `tokio`) the proxy uses; until
+# it was on crates.io this was a git commit of rcbj/oidc-caep-risc-rust.
+oidc-caep-risc = { version = "0.3.0", features = ["tokio"] }
 
 [workspace.lints.rust]
 # DENY here and FORBID at each crate root: the one exception (rust/DESIGN.md
@@ -255,6 +268,9 @@ debug = 0
 debug = 0
 
 [profile.dev.package.sts-model-management-operations-8]
+debug = 0
+
+[profile.dev.package.sts-model-gnap]
 debug = 0
 
 [profile.dev.package.sts-model-report]

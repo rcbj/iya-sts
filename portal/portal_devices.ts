@@ -48,7 +48,6 @@
 
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
-import validation = require('../common/validation');
 import devices = require('../common/devices');
 import deviceEnrolment = require('../common/device_enrolment');
 import deviceAttestation = require('../common/device_attestation');
@@ -57,6 +56,7 @@ import webauthnPolicy = require('../authn/webauthn_policy');
 import authn = require('../authn/authn');
 import webauthnCeremonies = require('../authn/webauthn_ceremonies');
 import ModelZod = require('../common/model_zod');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -64,9 +64,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 interface PortalDevicesDeps {
   log: { debug(message: string): void; info(message: string): void };
@@ -76,17 +73,6 @@ interface PortalDevicesDeps {
   webauthnPolicy: Json;
   authn: Json;
   browserDevices: Json;
-}
-
-const ACTIONS = ['remove', 'challenge', 'prove', 'cancel-proof',
-                 'link-begin', 'link-finish', 'link-cancel',
-                 'remember-browser'];
-
-// One optional text field of the form.
-function text(max: number): Json {
-  helpers.log.debug("Entering text().");
-  helpers.log.debug("Leaving text().");
-  return vz.string().max(max).optional();
 }
 
 const FORM = ModelZod.body('account', 'actOnDevices');
@@ -221,10 +207,14 @@ class PortalDevices {
     let ceremony: Json = null;
     if (linking) {
       const rpId = authn.rpIdOf(base);
+      const linkId = String((linking.detail || {}).credentialId || '');
       ceremony = { challenge: String(linking.challenge), rpId: rpId,
-                   user: who,
-                   allow: String((linking.detail || {}).credentialId || ''),
-                   options: webauthnPolicy.requestOptions(rpId) };
+                   user: who, allow: linkId,
+                   // The one builder of an assertion's options (#1955 P7).
+                   options: webauthnPolicy.assertionOptions(rpId,
+                     enrolled.filter(function (k: Json): boolean {
+                       return String(k.credentialId) === linkId;
+                     })) };
     }
     log.debug("Leaving PortalDevices.view().");
     return {
@@ -506,7 +496,8 @@ class PortalDevices {
     log.debug("Entering PortalDevices.challenge().");
     if (!caller.session.id) {
       log.debug("Leaving PortalDevices.challenge(). No session.");
-      return this.doorRefusal(ctx, res, 400, 'STS-PORTAL-0310',
+      return this.doorRefusal(ctx, res, HttpStatus.BAD_REQUEST,
+                              'STS-PORTAL-0310',
         'This token\'s sign-on session is not known here, so no challenge ' +
         'can be bound to it. Sign in again.');
     }
@@ -515,7 +506,7 @@ class PortalDevices {
       purpose: 'key' });
     if (!issued.ok) {
       log.debug("Leaving PortalDevices.challenge(). Refused.");
-      return this.doorRefusal(ctx, res, 400,
+      return this.doorRefusal(ctx, res, HttpStatus.BAD_REQUEST,
         ctx.errorCodes.codeOf(issued) || 'STS-DEVICE-0016', issued.error);
     }
     log.debug("Leaving PortalDevices.challenge().");
@@ -543,7 +534,8 @@ class PortalDevices {
     const who = caller.username;
     if (!caller.session.id) {
       log.debug("Leaving PortalDevices.proof(). No session.");
-      return this.doorRefusal(ctx, res, 400, 'STS-PORTAL-0310',
+      return this.doorRefusal(ctx, res, HttpStatus.BAD_REQUEST,
+                              'STS-PORTAL-0310',
         'This token\'s sign-on session is not known here, so no challenge ' +
         'can be answered on it. Sign in again.');
     }
@@ -560,7 +552,8 @@ class PortalDevices {
                    door: 'json' });
     if (!done.ok) {
       log.debug("Leaving PortalDevices.proof(). Refused.");
-      return this.doorRefusal(ctx, res, Number(done.status) || 400,
+      return this.doorRefusal(ctx, res, Number(done.status) ||
+                                               HttpStatus.BAD_REQUEST,
         ctx.errorCodes.codeOf(done) || 'STS-DEVICE-0017',
         done.error || (done.errors || [])[0]);
     }

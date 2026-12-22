@@ -90,8 +90,12 @@ import mode = require('../common/mode');
 import realms = require('../common/realms');
 import vcDataIntegrity = require('./vc_data_integrity');
 import siop = require('./siop');
+// A refusal's sentence (#2006): English to every text reader, drawn in the
+// wallet page's language.
+import Sentence = require('../common/sentence');
 import cellLocator = require('../common/cell_locator');
 import cells = require('../common/cells');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -110,7 +114,8 @@ const CUSTODIES = Object.freeze(['wallet', 'realm', 'download']);
 // `/users` row). The index is cell-tier: an unstamped id names no cell.
 const RID_TEXT = '[A-Za-z0-9_-]{22}(?:[A-Za-z0-9_-]{12})?';
 const RID = new RegExp('^' + RID_TEXT + '$');
-const RID_BITS = 128;
+import Oid4vcProperties = require('./properties');
+const RID_BITS = Oid4vcProperties.RID_BITS;
 
 // A wallet act's marker on the self-issued round trip: create the DID, the
 // change's authorization (by a key of the current version), or the new key.
@@ -121,14 +126,14 @@ const PERSON_DID = new RegExp('^did:web:[^?#]*:users:(' + RID_TEXT + ')$');
 
 // How long an authorization by the current key waits for the new key's
 // proof: two self-issued round trips, each at most `oid4vp.signInTtlS`.
-const PENDING_TTL_S = 600;
+const PENDING_TTL_S = Oid4vcProperties.PENDING_TTL_S;
 
 // Bounds that keep one entry's value finite. A version is never rewritten,
 // so a DID whose history is full takes no more changes (STS-VC-0176); a
 // deactivated DID keeps its value (its address answers 410 for good), so a
 // person may hold at most MAX_RECORDS values, active or not.
-const MAX_VERSIONS = 50;
-const MAX_RECORDS = 25;
+const MAX_VERSIONS = Oid4vcProperties.MAX_VERSIONS;
+const MAX_RECORDS = Oid4vcProperties.MAX_RECORDS;
 
 // The `by` a wallet act writes, which is the self-issued enrolment's.
 const SELF_BY = 'self (SIOPv2)';
@@ -178,7 +183,7 @@ interface PersonDidDeps {
 }
 
 // An answer that refuses: `{ ok: false, code, error }`.
-const refusal = function (code: string, error: string): Json {
+const refusal = function (code: string, error: string | Sentence): Json {
   helpers.log.debug("Entering refusal(). " + code);
   helpers.log.debug("Leaving refusal().");
   return { ok: false, code: code, error: error };
@@ -341,9 +346,26 @@ class PersonDid {
       publishing: config.value('did.personPublishing') === true,
       custody: CUSTODIES.indexOf(custody) >= 0 ? custody : 'wallet',
       maxPerPerson: Number(config.value('did.personMaxPerPerson')),
-      keyAlgorithm: String(config.value('did.personKeyAlgorithm') ||
-                           'ES256')
+      keyAlgorithm: this.keyAlgorithm()
     };
+  }
+
+  // THE ALGORITHM OF A KEY THE REALM GENERATES (#2694): the setting, or
+  // ES384 — its default — where it names a post-quantum algorithm this
+  // realm may not sign with now (keys.postQuantumSigning off), said once
+  // (STS-KEYS-0178, `helpers.usableSigningAlg()`), the access token's rule.
+  // A value no longer offered is ES384 too.
+  private keyAlgorithm(): string {
+    const { log, config, stsCrypto } = this.deps;
+    log.debug("Entering PersonDid.keyAlgorithm().");
+    const asked = String(config.value('did.personKeyAlgorithm') || 'ES384');
+    const offered = stsCrypto.SIGNING_JWK_PAIR_ALGS
+      .concat(stsCrypto.PQ_SIGNING_JWK_PAIR_ALGS);
+    const alg = offered.indexOf(asked) < 0 ||
+      (stsCrypto.isPqJwsAlg(asked) &&
+       helpers.usableSigningAlg(asked) !== asked) ? 'ES384' : asked;
+    log.debug("Leaving PersonDid.keyAlgorithm(). " + alg);
+    return alg;
   }
 
   /**
@@ -467,7 +489,9 @@ class PersonDid {
     const id = stsCrypto.jwkThumbprint(pub);
     const out: Json = { id: id, publicKeyJwk: Object.assign({}, pub) };
     if (alg) {
-      out.publicKeyJwk.alg = String(alg).slice(0, 16);
+      // Bounded, and long enough for a composite's name (#2694):
+      // `ML-DSA-65-Ed25519` is seventeen characters.
+      out.publicKeyJwk.alg = String(alg).slice(0, 32);
     }
     log.debug("Leaving PersonDid.keyEntry(). " + id);
     return out;
@@ -857,7 +881,8 @@ class PersonDid {
     const found = this.lookup(rid);
     if (!found) {
       log.debug("Leaving PersonDid.served(). Unknown.");
-      return { status: 404, code: 'STS-VC-0161', type: 'application/json',
+      return { status: HttpStatus.NOT_FOUND, code: 'STS-VC-0161', type:
+        'application/json',
                body: { error: 'not_found', error_description: 'This ' +
                        'realm publishes no DID at this address.' } };
     }
@@ -865,7 +890,8 @@ class PersonDid {
                                : 'gone';
     if (state !== 'active') {
       log.debug("Leaving PersonDid.served(). Gone: " + state);
-      return { status: 410, code: 'STS-VC-0162', type: 'application/json',
+      return { status: HttpStatus.GONE, code: 'STS-VC-0162', type:
+        'application/json',
                body: { id: found.did, deactivated: true } };
     }
     const q = query || {};
@@ -875,7 +901,8 @@ class PersonDid {
                                                      : undefined });
     if (chosen.error) {
       log.debug("Leaving PersonDid.served(). " + chosen.error);
-      return { status: chosen.error === 'notFound' ? 404 : 400,
+      return { status: chosen.error === 'notFound' ? HttpStatus.NOT_FOUND :
+        HttpStatus.BAD_REQUEST,
                code: 'STS-VC-0163', type: 'application/json',
                body: { error: chosen.error === 'notFound' ? 'not_found'
                                                           : 'invalid_request',
@@ -889,7 +916,7 @@ class PersonDid {
     delete body['@context'];
     log.debug("Leaving PersonDid.served(). Version " +
               chosen.version.versionId + ".");
-    return { status: 200, type: 'application/did+json', body: body };
+    return { status: HttpStatus.OK, type: 'application/did+json', body: body };
   }
 
   // -------------------------------------------------------------------------
@@ -945,7 +972,7 @@ class PersonDid {
       .then(function (home: string) {
         if (!home || home === cellId()) {
           // Nobody has them: the person is gone, and the DID with them.
-          return { status: 410, code: 'STS-VC-0162',
+          return { status: HttpStatus.GONE, code: 'STS-VC-0162',
                    type: 'application/json',
                    body: { id: found.did, deactivated: true } };
         }
@@ -962,7 +989,7 @@ class PersonDid {
         log.warn(self.deps.errorCodes.tag('STS-VC-0177') + 'person-did: ' +
                  'the DID document of a person homed in another cell could ' +
                  'not be fetched from it: ' + ((err && err.message) || err));
-        return { status: 503, code: 'STS-VC-0177',
+        return { status: HttpStatus.SERVICE_UNAVAILABLE, code: 'STS-VC-0177',
                  type: 'application/json',
                  body: { error: 'temporarily_unavailable',
                          error_description: 'The DID document could not ' +
@@ -1248,7 +1275,7 @@ class PersonDid {
     log.debug("Entering PersonDid.publishGenerated(). user=" + username);
     const settings = this.settings();
     const custody = settings.custody;
-    const deny = (code: string, error: string): Json => {
+    const deny = (code: string, error: string | Sentence): Json => {
       log.debug("Entering deny(). " + code);
       this.audited('did.person.published', username, username,
                    'publish a DID (' + custody + ' custody)',
@@ -1457,7 +1484,7 @@ class PersonDid {
                 transaction: string, location: Json): Json {
     const { log } = this.deps;
     log.debug("Entering PersonDid.publishWallet(). user=" + username);
-    const deny = (code: string, error: string): Json => {
+    const deny = (code: string, error: string | Sentence): Json => {
       log.debug("Entering deny(). " + code);
       this.audited('did.person.published', SELF_BY, username,
                    'publish a DID (wallet custody)',
@@ -1519,14 +1546,13 @@ class PersonDid {
     if (!record || record.deactivated) {
       log.debug("Leaving PersonDid.ownActive(). None.");
       return refusal('STS-VC-0172', record
-        ? 'that DID is deactivated; a deactivated DID takes no change.'
-        : 'you have no published DID with that id.');
+               ? Sentence.say('refusals.did.deactivated')
+               : Sentence.say('refusals.did.noSuchDid'));
     }
     if (record.versions.length >= MAX_VERSIONS) {
       log.debug("Leaving PersonDid.ownActive(). History full.");
-      return refusal('STS-VC-0176', record.did + ' has ' + MAX_VERSIONS +
-                     ' versions, the most one DID keeps; publish a new DID ' +
-                     'and deactivate this one.');
+      return refusal('STS-VC-0176', Sentence.say('refusals.did.historyFull',
+               { did: String(record.did), versions: MAX_VERSIONS }));
     }
     log.debug("Leaving PersonDid.ownActive().");
     return { ok: true, record: record, records: records };
@@ -1551,8 +1577,8 @@ class PersonDid {
     }));
     if (!written) {
       log.debug("Leaving PersonDid.append(). Not stored.");
-      return refusal('STS-VC-0174', 'the directory did not store the new ' +
-                     'version.');
+      return refusal('STS-VC-0174',
+        Sentence.say('refusals.did.versionNotStored'));
     }
     // THE PIN FOLLOWS THE NEW VERSION, with the provenance the subject has
     // now — which `siop.enrol()` writes as a re-proof (`again`) and says
@@ -1592,7 +1618,7 @@ class PersonDid {
     const { log, stsCrypto, seal } = this.deps;
     log.debug("Entering PersonDid.changeRealmKey(). " + change);
     const action = change === 'add' ? 'add-key' : 'rotate-key';
-    const deny = (code: string, error: string): Json => {
+    const deny = (code: string, error: string | Sentence): Json => {
       log.debug("Entering deny(). " + code);
       this.audited('did.person.version', username, username,
                    action + ' on a published DID',
@@ -1607,23 +1633,24 @@ class PersonDid {
     }
     if (found.record.custody !== 'realm') {
       log.debug("Leaving PersonDid.changeRealmKey(). Not realm custody.");
-      return deny('STS-VC-0173', 'the key of ' + found.record.did + ' is ' +
-                  'held by your wallet, so a change is authorized by a key ' +
-                  'it names now and proved by the new key: two wallet round ' +
-                  'trips, started from its Add key or Rotate key.');
+      return deny('STS-VC-0173', Sentence.say('refusals.did.walletKeyChange',
+               { did: String(found.record.did) }));
     }
     const current = this.current(found.record);
     const alg = String((current.keys[0] && current.keys[0].publicKeyJwk.alg) ||
                        this.settings().keyAlgorithm);
+    // The key's own algorithm where the realm may still make it, a
+    // post-quantum one included (#2694); otherwise the setting's.
+    const makes = stsCrypto.SIGNING_JWK_PAIR_ALGS.indexOf(alg) >= 0 ||
+      (stsCrypto.PQ_SIGNING_JWK_PAIR_ALGS.indexOf(alg) >= 0 &&
+       helpers.usableSigningAlg(alg) === alg);
     const pair = stsCrypto.generateSigningJwkPair(
-      stsCrypto.SIGNING_JWK_PAIR_ALGS.indexOf(alg) >= 0
-        ? alg : this.settings().keyAlgorithm);
+      makes ? alg : this.settings().keyAlgorithm);
     const key = this.keyEntry(pair.publicJwk, pair.alg);
     const kept = seal(JSON.stringify(pair.privateJwk));
     if (!kept) {
       log.debug("Leaving PersonDid.changeRealmKey(). Not sealed.");
-      return deny('STS-VC-0175', 'the new private key could not be sealed, ' +
-                  'so the DID was not changed.');
+      return deny('STS-VC-0175', Sentence.say('refusals.did.keyNotSealed'));
     }
     const keys = change === 'add' ? current.keys.concat([key]) : [key];
     const privateKeys: Json = {};
@@ -1666,19 +1693,19 @@ class PersonDid {
     const text = String(act || '');
     if (!ACT.test(text)) {
       log.debug("Leaving PersonDid.actProblem(). Malformed.");
-      return refusal('STS-VC-0172', 'that is not a DID act.');
+      return refusal('STS-VC-0172', Sentence.say('refusals.did.notAnAct'));
     }
     const settings = this.settings();
     if (text === 'publish') {
       if (!settings.publishing) {
         log.debug("Leaving PersonDid.actProblem(). Off.");
-        return refusal('STS-VC-0167', 'this realm does not publish DIDs ' +
-                       'for people (did.personPublishing is off).');
+        return refusal('STS-VC-0167',
+          Sentence.say('refusals.did.publishingOff'));
       }
       if (settings.custody !== 'wallet') {
         log.debug("Leaving PersonDid.actProblem(). Not wallet custody.");
-        return refusal('STS-VC-0173', 'this realm generates the key of a ' +
-                       'DID it publishes; publish one from the portal.');
+        return refusal('STS-VC-0173',
+          Sentence.say('refusals.did.realmGeneratesKey'));
       }
       log.debug("Leaving PersonDid.actProblem(). None.");
       return null;
@@ -1696,18 +1723,16 @@ class PersonDid {
     if (!subject || subject.proof !== 'wallet') {
       log.debug("Leaving PersonDid.actProblem(). Not a proved DID.");
       return refusal('STS-VC-0173', found.record.custody === 'realm'
-        ? 'the key of ' + found.record.did + ' is held by this realm; ' +
-          'change it with its own Add key or Rotate key.'
-        : 'the key of ' + found.record.did + ' was handed to you and has ' +
-          'not been proved with a wallet; prove it (Enrol a wallet, ' +
-          'signing as the DID) before changing it.');
+               ? Sentence.say('refusals.did.realmHoldsKey',
+                              { did: String(found.record.did) })
+               : Sentence.say('refusals.did.keyNotProved',
+                              { did: String(found.record.did) }));
     }
     if (/^key\./.test(text) && !this.livePending(found.record)) {
       log.debug("Leaving PersonDid.actProblem(). Nothing authorized.");
-      return refusal('STS-VC-0171', 'a new key is accepted only after a ' +
-                     'key ' + found.record.did + ' names now authorized ' +
-                     'the change, in the last ' + PENDING_TTL_S +
-                     ' seconds.');
+      return refusal('STS-VC-0171',
+        Sentence.say('refusals.did.newKeyUnauthorized',
+               { did: String(found.record.did), seconds: PENDING_TTL_S }));
     }
     log.debug("Leaving PersonDid.actProblem(). None.");
     return null;
@@ -1751,7 +1776,7 @@ class PersonDid {
       return done.ok ? Object.assign({ step: 'published' }, done) : done;
     }
     const [kind, rid] = String(act).split('.');
-    const deny = (code: string, error: string): Json => {
+    const deny = (code: string, error: string | Sentence): Json => {
       log.debug("Entering deny(). " + code);
       this.audited(kind === 'key' ? 'did.person.version'
                                   : 'did.person.authorized',
@@ -1781,11 +1806,9 @@ class PersonDid {
       if (!proved || proved.subject !== record.did ||
           this.thumbprintsOf(current).indexOf(proved.thumbprint) < 0) {
         log.debug("Leaving PersonDid.finishWalletAct(). Not the DID's key.");
-        return deny('STS-VC-0171', 'a change of ' + record.did + ' is ' +
-                    'authorized by the DID itself, signing with a key its ' +
-                    'current version (' + current.versionId + ') names; ' +
-                    'this answer was signed by ' +
-                    String((proved && proved.subject) || 'no key') + '.');
+        return deny('STS-VC-0171', Sentence.say('refusals.did.changeSignedBy', {
+                 did: String(record.did), version: String(current.versionId),
+                 signer: String((proved && proved.subject) || 'no key') }));
       }
       const change = kind === 'authorize-add' ? 'add' : 'rotate';
       const at = this.deps.now();
@@ -1801,8 +1824,8 @@ class PersonDid {
         return one.rid === record.rid ? next : one;
       }))) {
         log.debug("Leaving PersonDid.finishWalletAct(). Not stored.");
-        return deny('STS-VC-0174', 'the directory did not store the ' +
-                    'authorization.');
+        return deny('STS-VC-0174',
+          Sentence.say('refusals.did.authorizationNotStored'));
       }
       this.audited('did.person.authorized', SELF_BY, username,
                    'authorized ' + change + ' on ' + record.did + ' with ' +
@@ -1826,8 +1849,8 @@ class PersonDid {
     }
     if (this.thumbprintsOf(current).indexOf(proved.thumbprint) >= 0) {
       log.debug("Leaving PersonDid.finishWalletAct(). Already named.");
-      return deny('STS-VC-0170', 'that key is already in the current ' +
-                  'version of ' + record.did + '; prove a new one.');
+      return deny('STS-VC-0170', Sentence.say('refusals.did.keyAlreadyCurrent',
+               { did: String(record.did) }));
     }
     const key = this.keyEntry(proved.jwk, proved.alg);
     const keys = pending.change === 'add' ? current.keys.concat([key])

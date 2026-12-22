@@ -98,15 +98,21 @@
 
 "use strict";
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
 const assert = require("assert");
 const zlib = require("zlib");
+const serviceTrust = require("../tools/service_trust.js");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const krb5 = require("./krb5_drive.js");
 const facts = require("./service_facts.js");
+const ownPassword = require("./own_password");
 const anchors = require("../tools/pep-credential.js");
+const HttpStatus = require('../../common/http_status');
 // The two scenario CAs this job posts. Removed when it finishes, pass or
 // fail (#335). The truststore is service-wide and holds 32. tests/CLAUDE.md.
 const addedAnchors = [];
@@ -141,7 +147,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -294,7 +300,8 @@ async function hop(cookies, url, options) {
   if (cookies && cookies.has()) o.headers.cookie = cookies.header();
   const r = await fetch(url, o);
   if (cookies) cookies.take(r);
-  const body = r.status >= 300 && r.status < 400 ? "" : await r.text();
+  const body = r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST ? "" : await r.text();
   log.debug("Leaving hop().");
   return { status: r.status, headers: r.headers, body: body, url: url };
 }
@@ -305,11 +312,12 @@ async function hop(cookies, url, options) {
 async function follow(cookies, url, options) {
   log.debug("Entering follow().");
   let r = await hop(cookies, url, options);
-  for (let n = 0; r.status >= 300 && r.status < 400 && n < 12; n += 1) {
+  for (let n = 0; r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST && n < 12; n += 1) {
     const loc = r.headers.get("location");
     if (!loc) break;
     const next = new URL(loc, r.url).toString();
-    if (next.indexOf(base) !== 0) {
+    if (!urls.isUnder(next, base)) {
       log.debug("Leaving follow().");
       return { r: r, landed: next };
     }
@@ -319,18 +327,6 @@ async function follow(cookies, url, options) {
   return { r: r, landed: r.url };
 }
 
-function hiddenFields(html) {
-  log.debug("Entering hiddenFields().");
-  const body = new URLSearchParams();
-  [...html.matchAll(/<input[^>]*type="hidden"[^>]*>/g)].forEach(function (m) {
-    const n = m[0].match(/name="([^"]+)"/);
-    const v = m[0].match(/value="([^"]*)"/);
-    if (n) body.set(n[1], v ? v[1] : "");
-  });
-  log.debug("Leaving hiddenFields().");
-  return body;
-}
-
 // THE SIGN-IN SCREEN AND THE CONSENT SCREEN, answered wherever they appear.
 // Both are pages of the sign-in surface since #571 and #576; the loop is bounded because a flow that kept
 // redrawing one would otherwise hang rather than fail.
@@ -338,7 +334,7 @@ async function throughTheScreens(cookies, started, username) {
   log.debug("Entering throughTheScreens().");
   let r = started.r;
   let landed = started.landed;
-  for (let step = 0; step < 4 && r.status === 200; step += 1) {
+  for (let step = 0; step < 4 && r.status === HttpStatus.OK; step += 1) {
     // THE SIGN-IN SCREEN IS ITS SHELL SINCE #571, a static page over
     // `/authn-api`: answered through the one helper, and the flow followed
     // from where its answer says, as from the form's 303.
@@ -411,7 +407,7 @@ async function oidcAuthorizationCode(username, application) {
       client_secret: CLIENT_SECRET, code_verifier: pair.verifier,
       redirect_uri: redirectUriFor(application) }).toString() });
   const body = await tok.json();
-  assert.strictEqual(tok.status, 200,
+  assert.strictEqual(tok.status, HttpStatus.OK,
     "the code should redeem; the token endpoint answered " + tok.status + " " +
     JSON.stringify(body).slice(0, 200));
   log.debug("Leaving oidcAuthorizationCode().");
@@ -447,7 +443,7 @@ async function oauth2AuthorizationCode(username, application) {
       client_secret: CLIENT_SECRET, code_verifier: pair.verifier,
       redirect_uri: redirectUriFor(application) }).toString() });
   const body = await tok.json();
-  assert.strictEqual(tok.status, 200,
+  assert.strictEqual(tok.status, HttpStatus.OK,
                      "the code should redeem; got " + tok.status);
   log.debug("Leaving oauth2AuthorizationCode().");
   return { protocol: "OAuth 2.0 authorization code", cookies: cookies,
@@ -491,11 +487,27 @@ function authnRequest(application) {
 // signature too.
 let spCredential = null;
 
+// An RSA-3072 key pair as node-forge objects. 3072 because product holds a
+// key that signs XML, and a new peer certificate, to 3072
+// (saml.xmlSignatureMinRsaBits, keys.peerRsaMinBits; #2479); made by node
+// rather than by forge, whose pure-JavaScript generation takes seconds at
+// that size.
+function forgeRsaPair(forge) {
+  log.debug("Entering forgeRsaPair().");
+  const pair = require("crypto").generateKeyPairSync("rsa", {
+    modulusLength: 3072,
+    publicKeyEncoding: { type: "spki", format: "pem" },
+    privateKeyEncoding: { type: "pkcs1", format: "pem" } });
+  log.debug("Leaving forgeRsaPair().");
+  return { privateKey: forge.pki.privateKeyFromPem(pair.privateKey),
+           publicKey: forge.pki.publicKeyFromPem(pair.publicKey) };
+}
+
 function samlSpCredential() {
   log.debug("Entering samlSpCredential().");
   if (!spCredential) {
     const forge = require("node-forge");
-    const keys = forge.pki.rsa.generateKeyPair(2048);
+    const keys = forgeRsaPair(forge);
     const cert = forge.pki.createCertificate();
     cert.publicKey = keys.publicKey;
     cert.serialNumber = "01" + nodeCryptoHex(8);
@@ -617,7 +629,7 @@ async function wsTrust(username, application) {
   const r = await hop(cookies, base + "/sts", {
     method: "POST", headers: { "content-type": "application/soap+xml" },
     body: rst });
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "the WS-Trust endpoint should issue; it answered " + r.status + " " +
     String(r.body).slice(0, 200));
   assert.ok(/Assertion/.test(r.body),
@@ -681,7 +693,7 @@ async function makeCertificate(username) {
   log.debug("Entering makeCertificate().");
   const forge = require("node-forge");
   const list = await require("./test_crl_host.js").reserve("ca");
-  const caKeys = forge.pki.rsa.generateKeyPair(2048);
+  const caKeys = forgeRsaPair(forge);
   const ca = forge.pki.createCertificate();
   ca.publicKey = caKeys.publicKey;
   ca.serialNumber = serialFor(username, "01");
@@ -716,7 +728,7 @@ async function makeCertificate(username) {
   ca.setExtensions([{ name: "basicConstraints", cA: true }]);
   ca.sign(caKeys.privateKey, forge.md.sha256.create());
 
-  const leafKeys = forge.pki.rsa.generateKeyPair(2048);
+  const leafKeys = forgeRsaPair(forge);
   const leaf = forge.pki.createCertificate();
   leaf.publicKey = leafKeys.publicKey;
   leaf.serialNumber = serialFor(username, "02");
@@ -800,10 +812,11 @@ async function x509(username) {
       const req = https.request({
         host: host, port: port, path: "/tls/sign-in", method: "GET",
         cert: pki.certPem, key: pki.keyPem,
-        // The SERVER's certificate is not verified here: what is under test
-        // is the CLIENT certificate. (This said the server's was self-signed;
-        // it is certified under the service Root now, `tls/CLAUDE.md`.)
-        rejectUnauthorized: false,
+        // What is under test is the CLIENT certificate, and the SERVER's is
+        // verified as well, chain and name, against the service's chain
+        // (tools/service_trust.js): it is certified under the service Root,
+        // `tls/CLAUDE.md`, and nothing here needs it unverified.
+        ca: serviceTrust.trustedCa(),
         // A full handshake every time: a session resumed from a try made
         // before the anchor arrived keeps that handshake's "not verified"
         // (`sts_console_bootstrap_product.js`, 2026-10-07).
@@ -848,7 +861,7 @@ async function x509(username) {
     "certificate that verifies against an anchor at /tls/trust, and this " +
     "test installed one — so a refusal here is the anchor not taking rather " +
     "than the certificate being wrong.");
-  assert.strictEqual(reply.status, 200,
+  assert.strictEqual(reply.status, HttpStatus.OK,
     "GET /tls/sign-in should answer a connection carrying a verified " +
     "certificate; it answered " + reply.status);
   const match = /sts_session=([A-Za-z0-9_-]+)/.exec(reply.cookie || "");
@@ -1087,10 +1100,19 @@ async function createUser(username) {
     attributes: { cn: "Global Logout " + username, givenName: "Global",
                   sn: username, displayName: "Global Logout " + username,
                   mail: username + "@" + MAIL_DOMAIN },
-    credential: "password", password: PERSON_PASSWORD });
-  assert.ok(r.status === 200 || /already/i.test(r.text),
+    credential: "password",
+    password: ownPassword.temporaryFor(PERSON_PASSWORD) });
+  assert.ok(r.status === HttpStatus.OK || /already/i.test(r.text),
     "the person should be created before anybody signs in; POST " +
     "/users/create answered " + r.status + " " + r.text.slice(0, 200));
+  // Temporary, then the person's own (#2160, `own_password.js`): every
+  // protocol below presents PERSON_PASSWORD, and in product a typed one is
+  // temporary.
+  await ownPassword.ownPassword(base, username, PERSON_PASSWORD,
+    function (who, value) {
+      return postJson(api("/users/set-password"),
+                      { user: who, password: value });
+    });
   log.debug("Leaving createUser().");
 }
 
@@ -1143,7 +1165,7 @@ async function createApplication(identifier, protocols) {
   const r = await postJson(api("/applications/create"),
     { identifier: identifier, name: identifier, protocols: protocols,
       fields: fields });
-  assert.ok(r.status === 200 && r.body && r.body.ok,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
     "the application should be created, with what its families need, before " +
     "anybody authenticates against it; POST /applications/create answered " +
     r.status + " " + r.text.slice(0, 300));
@@ -1262,7 +1284,7 @@ async function runScenario(label, username, applicationFor) {
   // THE ACT.
   const swept = await postJson(api("/logout/global"), { user: username });
   check(label + ": the global sign-out was accepted", function () {
-    assert.strictEqual(swept.status, 200,
+    assert.strictEqual(swept.status, HttpStatus.OK,
       "POST /admin-api/logout/global answered " + swept.status + " " +
       swept.text.slice(0, 300));
     assert.ok(swept.body && swept.body.ok !== false,
@@ -1327,7 +1349,7 @@ async function runScenario(label, username, applicationFor) {
               "&client_secret=" + encodeURIComponent(CLIENT_SECRET) });
       check(label + ": the " + one.protocol + " refresh token will not refresh",
         function () {
-          assert.notStrictEqual(refreshed.status, 200,
+          assert.notStrictEqual(refreshed.status, HttpStatus.OK,
             "THE REFRESH TOKEN IS THE ONE THAT MATTERS MOST and it still " +
             "works. It is the credential nobody thinks about, it outlives " +
             "every other member of its set, and it mints a new access token " +

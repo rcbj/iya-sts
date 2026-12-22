@@ -218,7 +218,7 @@ model StsMintedIndex {
   sort_at?: int64;
 }
 
-@table(#{name: "sts_changes", engine: "mariadb", head: "CREATE TABLE IF NOT EXISTS", suffix: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin", constraints: #[#{at: 6, text: "PRIMARY KEY (seq)"}], driver: #{order: 32}, indexes: #[#{name: "sts_changes_at", text: "CREATE INDEX IF NOT EXISTS sts_changes_at ON sts_changes (at)", driver: #{order: 33}}]})
+@table(#{name: "sts_changes", engine: "mariadb", head: "CREATE TABLE IF NOT EXISTS", suffix: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin", constraints: #[#{at: 7, text: "PRIMARY KEY (seq)"}], driver: #{order: 32}, indexes: #[#{name: "sts_changes_at", text: "CREATE INDEX IF NOT EXISTS sts_changes_at ON sts_changes (at)", driver: #{order: 33}}]})
 model StsChanges {
   @column(#{sql: "BIGINT", clauses: "NOT NULL AUTO_INCREMENT", required: true, primaryKey: true})
   seq: int64;
@@ -232,6 +232,10 @@ model StsChanges {
   key: string;
   @column(#{sql: "DATETIME(6)", clauses: "NOT NULL DEFAULT CURRENT_TIMESTAMP(6)", required: true})
   at: unknown;
+  // #1590 P5, schema version 35: PostgreSQL's `txn`. The first column
+  // added to a MariaDB table after it shipped: `open_mariadb.js` adds it.
+  @column(#{sql: "BIGINT", added: true})
+  txn?: int64;
 }
 
 @table(#{name: "sts_used_assertions", engine: "mariadb", head: "CREATE TABLE IF NOT EXISTS", suffix: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin", constraints: #[#{at: 14, text: "PRIMARY KEY (realm, `key`)"}], driver: #{order: 34}, indexes: #[#{name: "sts_used_assertions_expiry", text: "CREATE INDEX IF NOT EXISTS sts_used_assertions_expiry ON sts_used_assertions (realm, expires_at)", driver: #{order: 35}}]})
@@ -878,6 +882,85 @@ model StsReportArtifactPieces {
   bytes: bytes;
 }
 
+// THE AUDIT LOG, APPEND-ONLY (#1616, schema version 33): PostgreSQL's
+// `sts_audit`, and the one table whose per-table grant is not the four
+// verbs — the application account may add rows and read them.
+@table(#{name: "sts_audit", engine: "mariadb", head: "CREATE TABLE IF NOT EXISTS", suffix: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin", constraints: #[#{at: 5, text: "PRIMARY KEY (realm, origin, seq)"}], driver: #{order: 79}, grant: "SELECT, INSERT", indexes: #[#{name: "sts_audit_at", text: "CREATE INDEX IF NOT EXISTS sts_audit_at ON sts_audit (realm, at, origin, seq)", driver: #{order: 80}}]})
+model StsAudit {
+  @column(#{sql: "VARCHAR(64)", clauses: "NOT NULL", required: true, primaryKey: true})
+  realm: string;
+  @column(#{sql: "VARCHAR(255)", clauses: "NOT NULL DEFAULT ''", required: true, primaryKey: true})
+  origin: string;
+  @column(#{sql: "BIGINT", clauses: "NOT NULL", required: true, primaryKey: true})
+  seq: int64;
+  @column(#{sql: "BIGINT", clauses: "NOT NULL", required: true})
+  at: int64;
+  @column(#{sql: "LONGTEXT", clauses: "NOT NULL", required: true})
+  body: string;
+}
+
+// THE TRANSACTION REGISTRY (#2447): PostgreSQL's `sts_transactions`. The
+// varchar widths are the values both engines store, so a redeem's equality
+// cannot differ by which engine truncated. `status_hash` is wide enough for
+// `tombstone:` plus the primary key. Driver order 81 follows
+// `sts_audit_at` (80). The template marker is after that index, so the
+// script and the object list stay one sequence. The argument is in
+// `models/persistence/mariadb.template.sql`.
+@table(#{name: "sts_transactions", engine: "mariadb", head: "CREATE TABLE IF NOT EXISTS", suffix: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin", constraints: #[#{at: 19, text: "PRIMARY KEY (id_hash)"}, #{at: 19, text: "UNIQUE (status_hash)"}], driver: #{order: 81}, indexes: #[#{name: "sts_transactions_expiry", text: "CREATE INDEX IF NOT EXISTS sts_transactions_expiry ON sts_transactions (redemption, expires_at)", driver: #{order: 82}}, #{name: "sts_transactions_finished", text: "CREATE INDEX IF NOT EXISTS sts_transactions_finished ON sts_transactions (redemption, finished_at)", driver: #{order: 83}}, #{name: "sts_transactions_pending", text: "CREATE INDEX IF NOT EXISTS sts_transactions_pending ON sts_transactions (redemption, outcome, redeemed_at)", driver: #{order: 84}}, #{name: "sts_transactions_live", text: "CREATE INDEX IF NOT EXISTS sts_transactions_live ON sts_transactions (realm, redemption, outcome, expires_at)", driver: #{order: 85}}, #{name: "sts_transactions_tombstoned", text: "CREATE INDEX IF NOT EXISTS sts_transactions_tombstoned ON sts_transactions (redemption, tombstoned_at)", driver: #{order: 86}}]})
+model StsTransactions {
+  @column(#{sql: "VARCHAR(80)", clauses: "NOT NULL", required: true, primaryKey: true})
+  id_hash: string;
+  @column(#{sql: "VARCHAR(80)", clauses: "NOT NULL", required: true})
+  status_hash: string;
+  @column(#{sql: "VARCHAR(16)", clauses: "NOT NULL", required: true})
+  type: string;
+  @column(#{sql: "VARCHAR(64)", clauses: "NOT NULL", required: true})
+  realm: string;
+  @column(#{sql: "VARCHAR(128)", clauses: "NOT NULL", required: true})
+  client_id: string;
+  @column(#{sql: "VARCHAR(256)", clauses: "NOT NULL", required: true})
+  subject: string;
+  @column(#{sql: "VARCHAR(128)", clauses: "NOT NULL DEFAULT ''", required: true})
+  session_id: string;
+  @column(#{sql: "VARCHAR(256)", clauses: "NOT NULL", required: true})
+  operation: string;
+  @column(#{sql: "VARCHAR(256)", clauses: "NOT NULL DEFAULT ''", required: true})
+  resource: string;
+  @column(#{sql: "VARCHAR(16)", clauses: "NOT NULL", required: true})
+  redemption: string;
+  @column(#{sql: "VARCHAR(16)", clauses: "NOT NULL DEFAULT ''", required: true})
+  outcome: string;
+  @column(#{sql: "VARCHAR(32)", clauses: "NOT NULL DEFAULT ''", required: true})
+  redemption_id: string;
+  @column(#{sql: "BIGINT", clauses: "NOT NULL", required: true})
+  created_at: int64;
+  @column(#{sql: "BIGINT", clauses: "NOT NULL", required: true})
+  expires_at: int64;
+  @column(#{sql: "BIGINT", clauses: "NOT NULL DEFAULT 0", required: true})
+  redeemed_at: int64;
+  @column(#{sql: "BIGINT", clauses: "NOT NULL DEFAULT 0", required: true})
+  finished_at: int64;
+  @column(#{sql: "BIGINT", clauses: "NOT NULL DEFAULT 0", required: true})
+  revoked_at: int64;
+  @column(#{sql: "BIGINT", clauses: "NOT NULL DEFAULT 0", required: true})
+  tombstoned_at: int64;
+  @column(#{sql: "VARCHAR(255)", clauses: "NOT NULL DEFAULT ''", required: true})
+  origin: string;
+}
+
+// WHEN A REALM WENT (#2585): PostgreSQL's `sts_audit_realm_gone`, written
+// only by the owner's triggers on `sts_realms`. Its per-table grant is
+// SELECT, and the driver never creates it (`ownerOnly`). Driver order 87
+// follows `sts_transactions_tombstoned` (86); the template marker is after
+// that index.
+@table(#{name: "sts_audit_realm_gone", engine: "mariadb", head: "CREATE TABLE IF NOT EXISTS", suffix: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin", constraints: #[#{at: 2, text: "PRIMARY KEY (realm)"}], driver: #{order: 87, ownerOnly: true}, grant: "SELECT"})
+model StsAuditRealmGone {
+  @column(#{sql: "VARCHAR(64)", clauses: "NOT NULL", required: true, primaryKey: true})
+  realm: string;
+  @column(#{sql: "BIGINT"})
+  gone_at?: int64;
+}
+
 @table(#{name: "sts_schema", engine: "mariadb", head: "CREATE TABLE IF NOT EXISTS", suffix: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin", constraints: #[#{at: 2, text: "PRIMARY KEY (version)"}], driver: #{order: 77}})
 model StsSchema {
   @column(#{sql: "INT", clauses: "NOT NULL", required: true, primaryKey: true})
@@ -886,5 +969,5 @@ model StsSchema {
   applied_at: unknown;
 }
 
-@schema(#{engine: "mariadb", version: 32})
+@schema(#{engine: "mariadb", version: 35})
 model MariaDbSchema {}

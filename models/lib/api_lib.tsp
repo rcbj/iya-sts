@@ -14,6 +14,10 @@ namespace IyaSts.ApiLib;
 extern dec apiDocument(target: Namespace, top: valueof unknown);
 extern dec endpoint(target: Operation, path: valueof string,
   method: valueof string, detail: valueof unknown);
+// One operation redeems a transaction identifier (#2447). The options are
+// the binding the registry stores: type, bind, resourceFrom, exception,
+// reason. An exception without a reason does not compile.
+extern dec transactionProtection(target: Operation, options: valueof unknown);
 extern dec js(target: unknown, extras: valueof unknown);
 extern dec hoisted(target: unknown);
 extern dec component(target: unknown);

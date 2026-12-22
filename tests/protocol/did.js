@@ -30,13 +30,16 @@
 // is the opposite: VC Data Model 2.0 and Data Integrity are DID-native.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+var urls = require("./url_match.js");
 var bunyan = require("bunyan");
 var log = bunyan.createLogger({
   name: "did",
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).logLevel || "info";
-    } catch (e) {
+    } catch {
       return "info";
     }
   })()
@@ -47,8 +50,9 @@ var metadataClient = require("./metadata_client");
 // ---------------------------------------------------------------------------
 // base58btc, which did:key needs and nothing else in this repository has.
 //
-// The bbs-2023 work encodes its keys as multibase base64url ("u"), so there was
-// no base58 anywhere. did:key uses "z", and the alphabet is Bitcoin's — it
+// The bbs-2023 work encoded its keys as multibase base64url ("u") when this
+// was written, so there was no base58 anywhere; its keys are base58btc too
+// since #1878. did:key uses "z", and the alphabet is Bitcoin's — it
 // omits 0, O, I and l precisely so the four characters that look alike cannot
 // be confused when a DID is read aloud or retyped.
 // ---------------------------------------------------------------------------
@@ -662,6 +666,8 @@ function verificationMethods(doc) {
       try {
         jwk = didKeyToJwk("did:key:" + vm.publicKeyMultibase);
       } catch (e) {
+        log.debug("Caught in verificationMethods(): " +
+                  ((e && e.message) || e));
         // A multibase key this cannot decode (a BBS key, for instance) is still
         // worth listing: the pane shows the method, just without a JWK.
         log.debug("verificationMethods(): undecodable publicKeyMultibase on " +
@@ -920,6 +926,8 @@ function originOf(value) {
     log.debug("Leaving originOf().");
     return new URL(String(value)).origin;
   } catch (e) {
+    // Not a URL: the value is passed back as a string.
+    log.debug("Caught in originOf(): " + ((e && e.message) || e));
     log.debug("originOf(): " + value + " is not a URL.");
     log.debug("Leaving originOf().");
     return String(value || "");
@@ -1035,8 +1043,8 @@ function verifyDomainLinkage(entry, expectedOrigin, opts) {
   var contexts = [].concat(vc["@context"] || []);
   checks.push({
     name: "Credential @context",
-    ok: contexts.indexOf(VC_V1_CONTEXT) !== -1 &&
-                         contexts.indexOf(DID_CONFIGURATION_CONTEXT) !== -1,
+    ok: urls.holds(contexts, VC_V1_CONTEXT) &&
+                         urls.holds(contexts, DID_CONFIGURATION_CONTEXT),
     detail: "must contain both " + VC_V1_CONTEXT + " and " +
         DID_CONFIGURATION_CONTEXT +
             "; got " + (contexts.length ? contexts.join(", ") : "(none)") + "."

@@ -36,6 +36,7 @@
 // ===========================================================================
 
 const assert = require("assert");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -148,7 +149,8 @@ async function settled(prefix, realm, version) {
   const deadline = Date.now() + SETTLE_MS;
   for (;;) {
     const r = await call("GET", base + prefix + "/admin-api/risk");
-    assert.strictEqual(r.status, 200, "GET /admin-api/risk answered " +
+    assert.strictEqual(r.status, HttpStatus.OK,
+                       "GET /admin-api/risk answered " +
                        r.status + " " + r.text.slice(0, 300));
     const d = r.body.datasets.filter(function (one) {
       return one.dataset === DATASET;
@@ -186,7 +188,8 @@ async function theApi() {
   check("POST /admin-api/risk/upload of a " + gz.length + "-byte .gz " +
         "answers 202 while the version loads, with the file's own SHA-256",
         function () {
-          assert.strictEqual(r.status, 202, r.text.slice(0, 400));
+          assert.strictEqual(r.status, HttpStatus.ACCEPTED, r.text.slice(0,
+            400));
           assert.strictEqual(r.body.state, "loading", r.text);
           assert.strictEqual(r.body.kind, "gzip", r.text);
           assert.strictEqual(r.body.sha256, crypto.createHash("sha256")
@@ -202,7 +205,7 @@ async function theApi() {
   const look = await call("GET", base + "/admin-api/risk?" +
                           "address=198.18.65.7");
   check("a lookup inside it names the list and the version", function () {
-    assert.strictEqual(look.status, 200, look.text.slice(0, 300));
+    assert.strictEqual(look.status, HttpStatus.OK, look.text.slice(0, 300));
     assert.strictEqual(look.body.lookup.datasets[DATASET], r.body.version,
                        JSON.stringify(look.body.lookup));
   });
@@ -235,7 +238,8 @@ async function theConsole(consoleClient) {
   const form = (page.text.match(FORM) || [])[0] || "";
   check("Monitoring → Risk draws a multipart upload form with the file last " +
         "and a real submit button", function () {
-          assert.strictEqual(page.status, 200, page.text.slice(0, 300));
+          assert.strictEqual(page.status, HttpStatus.OK, page.text.slice(0,
+            300));
           assert.ok(/enctype="multipart\/form-data"/.test(form), form);
           assert.ok(form.lastIndexOf('type="file"') >
                     form.lastIndexOf('name="sha256"'), form);
@@ -252,7 +256,8 @@ async function theConsole(consoleClient) {
                          ((posted.json || {}).import || {}).version || "");
   check("a " + zip.length + "-byte zip sent as the console sends it is " +
         "accepted with its version", function () {
-          assert.ok(posted.status === 200 || posted.status === 202,
+          assert.ok(posted.status === HttpStatus.OK || posted
+            .status === HttpStatus.ACCEPTED,
                     posted.text.slice(0, 300));
           assert.ok(/^[0-9a-f]{16}$/.test(version), posted.text.slice(0, 300));
         });
@@ -274,14 +279,15 @@ async function aRealm() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id: realm, domain: realm + ".example.net",
                            name: "Risk upload test " + STAMP }) });
-  assert.strictEqual(made.status, 200, "creating " + realm + " answered " +
+  assert.strictEqual(made.status, HttpStatus.OK, "creating " + realm +
+                     " answered " +
                      made.status + " " + made.text.slice(0, 300));
   const R = "/realm/" + realm;
   const r = await upload(R, { dataset: DATASET, format: "ip-list",
                               realm: realm },
                          Buffer.from(listOf(40, 100, "realm")));
   check("an upload under /realm/<id>/admin-api is answered 202", function () {
-    assert.strictEqual(r.status, 202, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.ACCEPTED, r.text.slice(0, 400));
   });
   const done = await settled(R, realm, r.body.version);
   check("and loads that realm's own operator list", function () {
@@ -327,7 +333,8 @@ async function theRefusals(readOnly) {
   const over = await declaredOnly(1024 * 1024 * 1024 * 1024);
   check("a declared length over risk.uploadMaxBytes is refused before a " +
         "byte is sent, and the connection is closed", function () {
-          assert.strictEqual(over.status, 413, over.text.slice(0, 300));
+          assert.strictEqual(over.status, HttpStatus.CONTENT_TOO_LARGE, over
+            .text.slice(0, 300));
           assert.ok(/risk\.uploadMaxBytes/.test(over.text), over.text);
           assert.strictEqual(over.connection, "close", over.connection);
         });
@@ -340,7 +347,7 @@ async function theRefusals(readOnly) {
                           two, "application/zip");
   const v2 = await settled("", "default", "two-" + STAMP);
   check("a zip of two files is refused as ambiguous, naming them", function () {
-    assert.strictEqual(r2.status, 202, r2.text.slice(0, 300));
+    assert.strictEqual(r2.status, HttpStatus.ACCEPTED, r2.text.slice(0, 300));
     assert.strictEqual(v2.version.state, "refused",
                        JSON.stringify(v2.version));
     assert.ok(/a\.txt, b\.txt/.test(v2.version.refusal), v2.version.refusal);
@@ -353,7 +360,8 @@ async function theRefusals(readOnly) {
   const v3 = await settled("", "default", "bomb-" + STAMP);
   check("a gzip decompression bomb (" + bomb.length + " bytes, 24 MiB " +
         "expanded) is refused as it expands", function () {
-          assert.strictEqual(r3.status, 202, r3.text.slice(0, 300));
+          assert.strictEqual(r3.status, HttpStatus.ACCEPTED, r3.text.slice(0,
+            300));
           assert.strictEqual(v3.version.state, "refused",
                              JSON.stringify(v3.version));
           assert.ok(/decompression bomb/.test(v3.version.refusal),
@@ -363,14 +371,16 @@ async function theRefusals(readOnly) {
                                        realm: "default" },
                                  Buffer.from("198.18.0.1\n"), "text/plain");
   check("a body type the API does not take is refused 415", function () {
-    assert.strictEqual(wrongType.status, 415, wrongType.text.slice(0, 300));
+    assert.strictEqual(wrongType.status, HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                       wrongType.text.slice(0, 300));
   });
   const refused = await consoleUpload(readOnly,
     { dataset: DATASET, format: "ip-list" },
     Buffer.from(listOf(3, 120, "read only")));
   check("a console holding Admin Read only is refused at the gate",
         function () {
-          assert.strictEqual(refused.status, 403, refused.text.slice(0, 300));
+          assert.strictEqual(refused.status, HttpStatus.FORBIDDEN, refused.text
+            .slice(0, 300));
         });
   log.debug("Leaving theRefusals().");
 }

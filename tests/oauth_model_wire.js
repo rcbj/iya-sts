@@ -51,6 +51,8 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'oauth_model_wire',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
+const wireRandom = require('./protocol/wire_random.js');
 
 const ROOT = path.join(__dirname, '..');
 // Beside the protocol job that holds the same wire over HTTP
@@ -102,7 +104,8 @@ function childMain() {
           if (/json/.test(type) && text) {
             try {
               parsed = JSON.parse(text);
-            } catch (e) {
+            } catch {
+              // Not JSON: the fallback below is what is read.
               parsed = { unparsed: text };
             }
           } else {
@@ -207,7 +210,7 @@ function childMain() {
         received.push({ method: req.method,
                         type: String(req.headers['content-type'] || ''),
                         body: text });
-        res.writeHead(200, { 'cache-control': 'no-store' });
+        res.writeHead(HttpStatus.OK, { 'cache-control': 'no-store' });
         res.end();
       });
     });
@@ -406,7 +409,11 @@ function childMain() {
     // A CERTIFICATE-BOUND TOKEN, over a TLS listener of its own.
     const secure = https.createServer(Object.assign({
       cert: tlsPair.cert, key: tlsPair.key,
-      requestCert: true, rejectUnauthorized: false
+      // The main port's own posture, from the function server.js builds it
+      // with: a certificate asked for and not required at the handshake
+      // (tls/tls_server.js argues why), so 'mTLS, no certificate' reaches
+      // the token endpoint and is answered there, as on the main port.
+      ...tlsServer.clientAuthOptions('optional')
     }, tlsServer.protocolOptions()), require(ROOT + '/common/app'));
     await new Promise(function (resolve) {
       secure.listen(0, '127.0.0.1', resolve);
@@ -987,7 +994,12 @@ const VOLATILE_MEMBERS = ['access_token', 'refresh_token', 'device_code',
   'x5c', 'x5t', 'x5t#S256', 'iat', 'exp', 'nbf', 'auth_time',
   'client_id_issued_at', 'client_secret_expires_at', 'dpop-nonce',
   'signed_metadata', 'grant_id', 'device_secret', 'authn', 'idx', 'jkt',
-  'response', 's_hash'];
+  'response', 's_hash',
+  // An AKP key's public key (RFC 9964), by name like `x` and `n` (#2645).
+  // It was left to the generic run pattern, which wants an upper-case letter
+  // and a digit: an SLH-DSA 128s key is 32 bytes, 43 characters, and about
+  // one in 1,500 of those has no digit, so the JWKS failed now and then.
+  'pub'];
 
 const JWT = /^[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*$/;
 
@@ -1064,9 +1076,11 @@ function scrub(value, name) {
   // A form a page posts (form_post, JARM's form_post.jwt): each credential
   // it carries is a placeholder by its name.
   if (typeof value === 'string' && value.indexOf('<form') >= 0) {
+    // Each member escaped whole, the backslash included, then joined.
     value = value.replace(new RegExp('(name="(' +
-      VOLATILE_MEMBERS.join('|').replace(/#/g, '\\#') +
-      ')" value=")[^"]*"', 'g'), '$1<$2>"');
+      VOLATILE_MEMBERS.map(function (one) {
+        return one.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      }).join('|') + ')" value=")[^"]*"', 'g'), '$1<$2>"');
   }
   if (typeof value === 'string' && /^(https?:\/\/|\/)[^ ]*[?#]/.test(value)) {
     const mark = value.search(/[?#]/);
@@ -1093,6 +1107,11 @@ function normalise(record) {
   log.debug("Entering normalise().");
   const seen = new Map();
   const PATTERNS = [
+    // A PAGE'S SCRIPTS BY HASH AND NONCE (#2402): the nonce differs per
+    // response and the hash per build; tests/script_integrity.js checks
+    // both, so here each is a placeholder.
+    ['scripts', /'nonce-[A-Za-z0-9_-]+'( 'sha384-[A-Za-z0-9+/=]+')+/g],
+    ['sri', /integrity=\\"sha384-[A-Za-z0-9+/=]+\\" nonce=\\"[A-Za-z0-9_-]+\\"/g],
     // THE PAGE FOOTER (2026-11-14), on every shell and error page: its
     // version and build line differ per build, and what it holds is
     // `tests/page_footer.js`'s to check, so here it is one placeholder.
@@ -1147,7 +1166,10 @@ function capture() {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', OW_ROOT: ROOT, OW_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT
@@ -1173,6 +1195,14 @@ function firstDifference(a, b, where) {
     log.debug("Leaving firstDifference(). Equal.");
     return null;
   }
+  // A RECORDED `<random>` ACCEPTS ANY RANDOM VALUE IN ITS PLACE (#2654):
+  // a value the `random` pattern missed this run is not a difference.
+  if (wireRandom.matches(a, b)) {
+    log.info("A recorded <random> at " + where + " held a value the " +
+             "`random` pattern did not mask; it wants a name in normalise().");
+    log.debug("Leaving firstDifference(). A recorded random value.");
+    return null;
+  }
   if (a && b && typeof a === 'object' && typeof b === 'object') {
     const keys = Array.from(new Set(Object.keys(a).concat(Object.keys(b))));
     for (let i = 0; i < keys.length; i++) {
@@ -1182,6 +1212,12 @@ function firstDifference(a, b, where) {
         log.debug("Leaving firstDifference().");
         return inner;
       }
+    }
+    // Every member matched, some through a recorded `<random>`: equal,
+    // unless the members are in another order, which is still reported.
+    if (JSON.stringify(Object.keys(a)) === JSON.stringify(Object.keys(b))) {
+      log.debug("Leaving firstDifference(). Equal member by member.");
+      return null;
     }
   }
   log.debug("Leaving firstDifference().");

@@ -46,7 +46,7 @@
 // product mode requires of everybody it signs in. The /admin-api token is
 // attached by the runner (tests/tools/attach-admin-token.js).
 //
-// A LOCAL JOB (tests/vendored/MANIFEST.js): this repository's own directory
+// A LOCAL JOB (tests/protocol/MANIFEST.js): this repository's own directory
 // and its own sockets.
 // ---------------------------------------------------------------------------
 const assert = require("assert");
@@ -57,6 +57,8 @@ const { Command, Option } = require("commander");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
+const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -273,7 +275,7 @@ async function codeCount(code) {
   const r = await fetch(base + "/admin-api/audit?per=500&code=" +
                         encodeURIComponent(code));
   const body = await r.json();
-  assert.strictEqual(r.status, 200, "GET /admin-api/audit answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET /admin-api/audit answered " +
                      r.status);
   log.debug("Leaving codeCount().");
   return ((body && body.events) || []).length;
@@ -334,20 +336,38 @@ function handshakeOf(host, port, version) {
   });
 }
 
+// THE PASSWORD IS THE PERSON'S OWN (#2160): a typed one is temporary in
+// product and an LDAP bind refuses it, so the person is made with a
+// temporary one and chooses PASSWORD at the sign-in screen
+// (`own_password.js`; in development it is simply set).
+async function setPassword(who, value) {
+  log.debug("Entering setPassword(). " + who);
+  const r = await fetch(base + "/admin-api/users/set-password", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user: who, password: value }) });
+  const json = await r.json().catch(function (e) {
+    log.debug("Caught in setPassword(): " + ((e && e.message) || e));
+    return null;
+  });
+  log.debug("Leaving setPassword(). " + r.status);
+  return { status: r.status, json: json };
+}
+
 async function createThePerson() {
   log.debug("Entering createThePerson().");
   const r = await fetch(base + "/admin-api/users/create", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username: PERSON, invent: false,
-      credential: "password", password: PASSWORD,
+      credential: "password", password: ownPassword.temporaryFor(PASSWORD),
       attributes: { cn: "LDAPS " + PERSON, givenName: "LDAPS", sn: PERSON,
                     displayName: "LDAPS " + PERSON,
                     mail: PERSON + "@ldaps.test" } }) });
   const body = await r.json();
-  assert.ok(r.status === 200 && body && body.ok && body.dn,
+  assert.ok(r.status === HttpStatus.OK && body && body.ok && body.dn,
     "POST /admin-api/users/create should create " + PERSON + " with a " +
     "password and name its DN; it answered " + r.status + " " +
     JSON.stringify(body).slice(0, 300));
+  await ownPassword.ownPassword(base, PERSON, PASSWORD, setPassword);
   log.debug("Leaving createThePerson(). " + body.dn);
   return String(body.dn);
 }

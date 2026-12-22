@@ -107,6 +107,7 @@ import riskStore = require('./risk_store');
 import riskDatasets = require('./risk_datasets');
 import riskTerms = require('./risk_terms');
 import stsCrypto = require('../common/crypto');
+import HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'sts-risk-install',
                                   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -115,8 +116,13 @@ type Json = any;
 
 // The largest download accepted: a full DB-IP city release is a few hundred
 // megabytes uncompressed. A bound, not a tunable.
-const MAX_DOWNLOAD_BYTES = 4 * 1024 * 1024 * 1024;
-const MAX_REDIRECTS = 3;
+// How long a download or a terms page may send nothing before it is
+// abandoned (#2403). Between chunks, not for the whole file: a full dataset
+// over a slow link takes as long as it takes.
+import RiskProperties = require('./properties');
+const DOWNLOAD_IDLE_MS = RiskProperties.DOWNLOAD_IDLE_MS;
+const MAX_DOWNLOAD_BYTES = RiskProperties.MAX_DOWNLOAD_BYTES;
+const MAX_REDIRECTS = RiskProperties.MAX_REDIRECTS;
 
 interface Options {
   manifest: string;
@@ -132,7 +138,7 @@ interface Options {
 // source tree's (an image's is read-only, and a log is not source).
 const DEFAULT_TERMS_LOG = 'risk-terms-acceptance.log';
 // The most of a terms page read for its digest.
-const MAX_TERMS_PAGE_BYTES = 2 * 1024 * 1024;
+const MAX_TERMS_PAGE_BYTES = RiskProperties.MAX_TERMS_PAGE_BYTES;
 
 /**
  * The operator's tool that pulls the risk datasets into the database at
@@ -156,24 +162,31 @@ class RiskInstall {
                            checkTerms: false };
     for (let i = 0; i < argv.length; i++) {
       const arg = argv[i];
-      if (arg === '--manifest') {
-        out.manifest = String(argv[++i] || '');
-      } else if (arg === '--accept-terms') {
-        out.accepted = String(argv[++i] || '').split(',').map(function (id) {
-          return id.trim();
-        }).filter(Boolean);
-      } else if (arg === '--dry-run') {
-        out.dryRun = true;
-      } else if (arg === '--operator') {
-        out.operator = String(argv[++i] || '');
-      } else if (arg === '--terms-log') {
-        out.termsLog = String(argv[++i] || '');
-      } else if (arg === '--check-terms') {
-        out.checkTerms = true;
-      } else {
-        process.stderr.write('risk_install: unknown argument ' + arg + '\n');
-        log.debug("Leaving RiskInstall.optionsOf(). Unknown argument.");
-        return null;
+      switch (arg) {
+        case '--manifest':
+          out.manifest = String(argv[++i] || '');
+          break;
+        case '--accept-terms':
+          out.accepted = String(argv[++i] || '').split(',').map(function (id) {
+            return id.trim();
+          }).filter(Boolean);
+          break;
+        case '--dry-run':
+          out.dryRun = true;
+          break;
+        case '--operator':
+          out.operator = String(argv[++i] || '');
+          break;
+        case '--terms-log':
+          out.termsLog = String(argv[++i] || '');
+          break;
+        case '--check-terms':
+          out.checkTerms = true;
+          break;
+        default:
+          process.stderr.write('risk_install: unknown argument ' + arg + '\n');
+          log.debug("Leaving RiskInstall.optionsOf(). Unknown argument.");
+          return null;
       }
     }
     if (!out.manifest) {
@@ -234,7 +247,8 @@ class RiskInstall {
       // outside the four families asks.
       https.get(url, OutboundTls.verifiedOptions(null), function (res) {
         const status = res.statusCode || 0;
-        if (status >= 300 && status < 400 && res.headers.location) {
+        if (status >= HttpStatus.MULTIPLE_CHOICES &&
+            status < HttpStatus.BAD_REQUEST && res.headers.location) {
           res.resume();
           if (left <= 0) {
             reject(new Error('too many redirects from ' + url));
@@ -244,7 +258,7 @@ class RiskInstall {
           RiskInstall.download(next, target, left - 1).then(resolve, reject);
           return;
         }
-        if (status !== 200) {
+        if (status !== HttpStatus.OK) {
           res.resume();
           reject(new Error(url + ' answered ' + status));
           return;
@@ -264,7 +278,13 @@ class RiskInstall {
           resolve();
         });
         res.pipe(out);
-      }).on('error', reject);
+      }).on('error', reject)
+        // A source that stops sending is abandoned (#2403): without it a
+        // stalled download held the loader for ever.
+        .setTimeout(DOWNLOAD_IDLE_MS, function (this: any): void {
+          this.destroy(new Error(url + ' sent nothing for ' +
+                                 DOWNLOAD_IDLE_MS + ' ms'));
+        });
     });
   }
 
@@ -291,14 +311,15 @@ class RiskInstall {
       // outside the four families asks.
       https.get(url, OutboundTls.verifiedOptions(null), function (res) {
         const status = res.statusCode || 0;
-        if (status >= 300 && status < 400 && res.headers.location &&
+        if (status >= HttpStatus.MULTIPLE_CHOICES &&
+            status < HttpStatus.BAD_REQUEST && res.headers.location &&
             left > 0) {
           res.resume();
           RiskInstall.fetchText(new URL(String(res.headers.location), url)
             .toString(), left - 1).then(resolve, reject);
           return;
         }
-        if (status !== 200) {
+        if (status !== HttpStatus.OK) {
           res.resume();
           reject(new Error(url + ' answered ' + status));
           return;
@@ -315,7 +336,13 @@ class RiskInstall {
           resolve(Buffer.concat(chunks).toString('utf8'));
         });
         res.on('error', reject);
-      }).on('error', reject);
+      }).on('error', reject)
+        // A source that stops sending is abandoned (#2403): without it a
+        // stalled download held the loader for ever.
+        .setTimeout(DOWNLOAD_IDLE_MS, function (this: any): void {
+          this.destroy(new Error(url + ' sent nothing for ' +
+                                 DOWNLOAD_IDLE_MS + ' ms'));
+        });
     });
   }
 
@@ -462,8 +489,11 @@ class RiskInstall {
         (label || 'a secret store') + '): ' + ((e && e.message) || e));
     }
     log.debug("Leaving RiskInstall.driverOptions().");
+    // The client certificate (#2254) rides beside the anchors, null where
+    // none is configured.
     return { url: connection.url, verifyTls: connection.verifyTls,
-             tlsCa: connection.tlsCa, log: log };
+             tlsCa: connection.tlsCa, tlsClient: connection.tlsClient || null,
+             log: log };
   }
 
   // -------------------------------------------------------------------------

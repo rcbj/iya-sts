@@ -17,8 +17,10 @@
 //   b. a sign-in with a known User-Agent sends session-established whose
 //      fp_ua is the base64url SHA-256 of that header — a fingerprint, not the
 //      header — and leaves the person holding live tokens;
-//   c. a SCIM change to their family name sends token-claims-change carrying
-//      family_name and its new value, about the PERSON (iss_sub);
+//   c. a SCIM change to their given name sends token-claims-change carrying
+//      given_name and its new value, about the PERSON (iss_sub) — the given
+//      name, because the family name (`sn`) is a protected field since
+//      #2978 and a SCIM caller without ADMIN_WRITE may not change it;
 //   d. adding them to a group sends token-claims-change carrying the groups
 //      claim as the whole new list;
 //   e. the same change for a person who holds nothing live sends nothing;
@@ -29,12 +31,17 @@
 // OWNED HERE (local: true): this repository's own transmitter.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -132,7 +139,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -184,74 +191,6 @@ function browser(name) {
   return self;
 }
 
-function hiddenFields(html) {
-  log.debug("Entering hiddenFields().");
-  const out = {};
-  (String(html).match(/<input type="hidden"[^>]*>/g) || [])
-    .forEach(function (tag) {
-      const name = /name="([^"]+)"/.exec(tag);
-      const value = /value="([^"]*)"/.exec(tag);
-      if (name) {
-        out[name[1]] = value ? value[1].replace(/&amp;/g, "&") : "";
-      }
-    });
-  log.debug("Leaving hiddenFields().");
-  return out;
-}
-
-function pkce() {
-  log.debug("Entering pkce().");
-  const verifier = nodeCrypto.randomBytes(32).toString("base64url");
-  log.debug("Leaving pkce().");
-  return { verifier: verifier,
-           challenge: nodeCrypto.createHash("sha256").update(verifier)
-             .digest("base64url") };
-}
-
-// Where a redirect to REDIRECT put its parameters: `{ where, params }`, or
-// null when it went anywhere else.
-function atClient(r, redirect) {
-  log.debug("Entering atClient().");
-  const target = redirect || REDIRECT;
-  if (!(r.status === 302 || r.status === 303) ||
-      String(r.location).indexOf(target) !== 0) {
-    log.debug("Leaving atClient(). Not at the client.");
-    return null;
-  }
-  const url = new URL(r.location);
-  const fragment = url.hash ? new URLSearchParams(url.hash.slice(1)) : null;
-  log.debug("Leaving atClient().");
-  return fragment && Array.from(fragment.keys()).length
-    ? { where: "fragment", params: fragment }
-    : { where: "query", params: url.searchParams };
-}
-
-async function signIn(b, location, who) {
-  log.debug("Entering signIn(). who=" + who);
-  // THE SCREEN OVER `/authn-api` (#571), through the one helper, with this
-  // browser's jar: the answer is read as the form's 303 was.
-  const posted = await authnSignin.signInWithJar(base + R, location,
-    { action: "login", username: who, password: PASSWORD }, b.jar,
-    { headers: { "User-Agent": AGENT } });
-  assert.ok(posted.answer.view, "the sign-in screen: " +
-            posted.answer.status + " " + JSON.stringify(posted.answer.json));
-  log.debug("Leaving signIn().");
-  return posted;
-}
-
-// An authorization request; follows a sign-in when there is no session.
-async function authorize(b, params, who) {
-  log.debug("Entering authorize().");
-  let r = await b.go("GET", R + "/oauth2/authorize?" + form(params));
-  if ((r.status === 302 || r.status === 303) &&
-      /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location) && who) {
-    const signed = await signIn(b, r.location, who);
-    r = await b.go("GET", signed.location);
-  }
-  log.debug("Leaving authorize(). " + r.status);
-  return r;
-}
-
 function decode(token) {
   log.debug("Entering decode().");
   const parts = String(token).split(".");
@@ -280,7 +219,7 @@ async function drain(token, streamId) {
   const r = await send(realmBase + "/ssf/poll", { method: "POST",
     headers: auth, body: JSON.stringify({ stream_id: streamId,
       returnImmediately: true, maxEvents: 100 }) });
-  assert.strictEqual(r.status, 200, "poll: " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.raw.slice(0, 300));
   const sets = r.body.sets || {};
   const jtis = Object.keys(sets);
   if (jtis.length) {
@@ -351,7 +290,12 @@ async function test() {
   log.debug("Entering test().");
   log.info("=== 0. a throwaway realm " + REALM + " and a poll stream ===");
   await ok(base + "/admin-api/realms/create", { id: REALM,
-    domain: REALM + ".example.net", name: "CAEP 145 " + STAMP },
+    domain: REALM + ".example.net", name: "CAEP 145 " + STAMP,
+    // EVERY PERSON'S EVENTS ON AN APPLICATION'S STREAM, AS BEFORE #2234:
+    // this job's receivers hear about people never signed in to them
+    // (`ssf.applicationStreamScope`; the scope itself is
+    // `sts_ssf_application_sessions.js`'s).
+    overrides: { "ssf.applicationStreamScope": "all" } },
     "created the realm");
   await ok(realmApi + "/applications/create", { identifier: RECEIVER,
     kind: "oauth2-client", name: RECEIVER, protocols: ["oauth2", "oidc", "ssf"],
@@ -380,21 +324,30 @@ async function test() {
                          CAEP + "session-established"] }) });
   check("a poll stream takes credential-change, token-claims-change and " +
         "session-established", function () {
-    assert.strictEqual(created.status, 201, created.raw.slice(0, 400));
+    assert.strictEqual(created.status, HttpStatus.CREATED, created.raw.slice(0,
+      400));
     const delivered = created.body.events_delivered || [];
-    assert.ok(delivered.indexOf(CAEP + "token-claims-change") >= 0 &&
-              delivered.indexOf(CAEP + "credential-change") >= 0,
+    assert.ok(urls.holds(delivered, CAEP + "token-claims-change") &&
+              urls.holds(delivered, CAEP + "credential-change"),
               JSON.stringify(delivered));
   });
   const streamId = created.body.stream_id;
 
   log.info("=== a. a person created with a password ===");
+  // Temporary, then alice's own (#2160, `own_password.js`): she signs in
+  // with PASSWORD below. Bob never signs in, so his stays as typed.
   for (const who of [ALICE, BOB]) {
     await ok(realmApi + "/users/create", { username: who, invent: false,
-      credential: "password", password: PASSWORD,
-      attributes: { cn: "CAEP " + who, givenName: "CAEP", sn: "Before",
+      credential: "password",
+      password: who === ALICE ? ownPassword.temporaryFor(PASSWORD) : PASSWORD,
+      attributes: { cn: "CAEP " + who, givenName: "Before", sn: "CAEP",
                     mail: who + "@caep145.test" } }, "created " + who);
   }
+  await ownPassword.ownPassword(realmBase, ALICE, PASSWORD,
+    function (who, value) {
+      return postJson(realmApi + "/users/set-password",
+                      { user: who, password: value });
+    });
   const scimToken = await tokenFor("scim:read scim:write");
   const scimAuth = { Authorization: "Bearer " + scimToken };
   for (const who of [ALICE, BOB]) {
@@ -437,13 +390,17 @@ async function test() {
                  redirect_uri: REDIRECT, client_id: RECEIVER,
                  client_secret: SECRET, code_verifier: "v".repeat(43) }) });
   check("and the code is redeemed: alice holds live tokens", function () {
-    assert.strictEqual(redeemed.status, 200, redeemed.raw.slice(0, 300));
+    assert.strictEqual(redeemed.status, HttpStatus.OK, redeemed.raw.slice(0,
+      300));
   });
   const fingerprint = nodeCrypto.createHash("sha256").update(AGENT, "utf8")
     .digest("base64url");
+  // THIS BROWSER'S session (its fp_ua): in product the sign-in that made
+  // PASSWORD alice's own (#2160) established one with another User-Agent.
   found = await waitFor(token, streamId, "session-established",
     function (set) {
-      return !!eventOf(set, "session-established") && aboutUser(set, ALICE);
+      const ev = eventOf(set, "session-established");
+      return !!ev && aboutUser(set, ALICE) && ev.fp_ua === fingerprint;
     });
   check("session-established carries fp_ua, the SHA-256 of the " +
         "User-Agent, not the header", function () {
@@ -452,25 +409,31 @@ async function test() {
     assert.strictEqual(ev.fp_ua, fingerprint, JSON.stringify(ev));
   });
 
-  log.info("=== c. a SCIM change to the family name ===");
+  // THE GIVEN NAME, NOT THE FAMILY NAME (#2978): `sn` is a protected field,
+  // which only a principal holding ADMIN_WRITE may update, and this SCIM
+  // caller is a provisioning client, not an administrator. `givenName` is
+  // not protected and is released as given_name, so the same door still
+  // moves a profile claim.
+  log.info("=== c. a SCIM change to the given name ===");
   const scimId = SUBJECTS[ALICE].slice("urn:uuid:".length);
   const patched = await send(realmBase + "/scim/v2/Users/" + scimId, {
     method: "PATCH", headers: Object.assign({ "Content-Type":
       "application/scim+json" }, scimAuth),
     body: JSON.stringify({ schemas:
       ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
-      Operations: [{ op: "replace", path: "name.familyName",
+      Operations: [{ op: "replace", path: "name.givenName",
                      value: "After" }] }) });
   check("the PATCH is applied", function () {
-    assert.ok(patched.status === 200 || patched.status === 204,
+    assert.ok(patched.status === HttpStatus.OK || patched
+      .status === HttpStatus.NO_CONTENT,
               patched.status + " " + patched.raw.slice(0, 300));
   });
-  found = await waitFor(token, streamId, "family_name change",
+  found = await waitFor(token, streamId, "given_name change",
     function (set) {
       const ev = eventOf(set, "token-claims-change");
-      return !!ev && ev.claims && ev.claims.family_name === "After";
+      return !!ev && ev.claims && ev.claims.given_name === "After";
     });
-  check("token-claims-change carries family_name with its new value, " +
+  check("token-claims-change carries given_name with its new value, " +
         "about the person", function () {
     assert.ok(found.hit, JSON.stringify(found.seen).slice(0, 1200));
     assert.ok(aboutUser(found.hit, ALICE), JSON.stringify(found.hit.sub_id));
@@ -511,7 +474,7 @@ async function test() {
     (issued.body.record && issued.body.record.serialHex))) || "")
     .toLowerCase();
   check("a key pair is issued to alice", function () {
-    assert.strictEqual(issued.status, 200, issued.raw.slice(0, 400));
+    assert.strictEqual(issued.status, HttpStatus.OK, issued.raw.slice(0, 400));
   });
   found = await waitFor(token, streamId, "x509 create", function (set) {
     const ev = eventOf(set, "credential-change");

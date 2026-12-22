@@ -30,6 +30,7 @@ const TABLE = Symbol.for('iya.model.table');
 const COLUMN = Symbol.for('iya.model.column');
 const SCHEMA = Symbol.for('iya.model.schema');
 const SPELLINGS = Symbol.for('iya.model.spellings');
+const PROTECTED = Symbol.for('iya.model.protectedField');
 
 /**
  * Records one decorator's value on the program.
@@ -67,6 +68,9 @@ export const $decorators = {
     },
     spellings: function (context, target, options) {
       record(context, SPELLINGS, target, options);
+    },
+    protectedField: function (context, target, options) {
+      record(context, PROTECTED, target, options);
     }
   }
 };
@@ -374,6 +378,42 @@ export function factsOf(objects) {
 }
 
 /**
+ * THE PROTECTED FIELDS (#2971): for each directory object, the container it
+ * is filed under and every attribute marked `@protectedField`, in the
+ * model's order. An object that marks none is listed with none, so the
+ * generated page can say so rather than leave it out.
+ *
+ * @param program - the compiled program
+ * @returns by object id, `{ container, fields: [{ name, why }] }`
+ */
+export function readProtected(program) {
+  log.debug("Entering readProtected().");
+  const marks = program.stateMap(PROTECTED);
+  const out = {};
+  Array.from(program.stateMap(ENTRY).entries()).forEach(function (pair) {
+    const model = pair[0];
+    const options = pair[1];
+    const object = out[options.id] || { container: '', fields: [] };
+    if (!options.onPerson && options.container !== undefined) {
+      object.container = options.container;
+    }
+    Array.from(model.properties.values()).forEach(function (property) {
+      const mark = marks.get(property);
+      if (mark) {
+        object.fields.push({ name: property.name, why: mark.why });
+      }
+    });
+    out[options.id] = object;
+  });
+  const sorted = {};
+  Object.keys(out).sort().forEach(function (id) {
+    sorted[id] = out[id];
+  });
+  log.debug("Leaving readProtected().");
+  return sorted;
+}
+
+/**
  * The directory's name lists.
  *
  * @param program - the compiled program
@@ -570,6 +610,8 @@ export function readPersistence(program, engine) {
     const options = pair[1];
     const table = tableOf(program, pair[0], options);
     table.indexes = options.indexes || [];
+    // The verbs the per-table grant gives (#1616), where not the four.
+    table.grant = options.grant || '';
     tables.push(table);
     add(table.name, table.statement, options.driver);
     table.indexes.forEach(function (one) {
@@ -619,6 +661,18 @@ export function renderScript(template, persistence) {
       }
       return held + ';';
     });
+  // ONE GRANT PER TABLE (#1616): `--@grant-tables` is every table of the
+  // model, in its order, each given the four verbs or the `grant` its
+  // declaration names — MariaDB's application account, which cannot be
+  // given a database-wide grant with one table taken out of it. A table the
+  // model gains is granted without anybody writing a line for it.
+  const granted = script.replace(/^--@grant-tables$/mg, function () {
+    return persistence.tables.map(function (table) {
+      return "EXECUTE IMMEDIATE CONCAT('GRANT " +
+        (table.grant || 'SELECT, INSERT, UPDATE, DELETE') + " ON ', " +
+        "@sts_app_database, '.`" + table.name + "` TO ', @sts_app_account);";
+    }).join('\n');
+  });
   log.debug("Leaving renderScript().");
-  return script;
+  return granted;
 }

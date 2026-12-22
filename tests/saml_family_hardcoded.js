@@ -51,6 +51,7 @@ const { DOMParser } = require('@xmldom/xmldom');
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'saml_family_hardcoded',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // --- plumbing ----------------------------------------------------------------
 
@@ -84,7 +85,8 @@ function fakeReq(method, path, query, body, cookie) {
 
 function fakeRes() {
   log.debug("Entering fakeRes().");
-  const res = { statusCode: 200, headers: {}, body: '', location: '' };
+  const res = { statusCode: HttpStatus.OK, headers: {}, body: '', location:
+    '' };
   res.status = function (code) {
     log.debug("Entering status().");
     res.statusCode = code;
@@ -154,6 +156,21 @@ function withMode(config, which, fn) {
   }
 }
 
+// `withMode()` around a function that answers a promise (#1955 P8
+// follow-up: the SAML 1.1 responder signs off the event loop, so its
+// handler answers once the promise settles): the mode stays set until then.
+async function withModeAsync(config, which, fn) {
+  log.debug("Entering withModeAsync().");
+  config.setOverride('global.mode', which);
+  try {
+    const out = await fn();
+    log.debug("Leaving withModeAsync().");
+    return out;
+  } finally {
+    config.clearOverride('global.mode');
+  }
+}
+
 function soapRequest(inner) {
   log.debug("Entering soapRequest().");
   log.debug("Leaving soapRequest().");
@@ -189,7 +206,7 @@ function rst(inner, security) {
 
 const SFH_APPLIES_TO = 'https://sfh-rp-' + process.pid + '.example';
 
-function run(t) {
+async function run(t) {
   log.debug("Entering run().");
   const config = require('../common/config');
   const stsCrypto = require('../common/crypto');
@@ -412,7 +429,8 @@ function run(t) {
   const devAnon = withMode(config, 'development', function () {
     return wstrust.handleRst(rst(''), 'application/soap+xml');
   });
-  t.equal(devAnon.status, 200, 'development: a request with no credential ' +
+  t.equal(devAnon.status, HttpStatus.OK,
+          'development: a request with no credential ' +
                                'still issues');
   t.check(/ac:classes:unspecified/.test(devAnon.body),
           'and the assertion no longer claims a password sign-in for it',
@@ -420,7 +438,7 @@ function run(t) {
   const prodAnon = withMode(config, 'product', function () {
     return wstrust.handleRst(rst(''), 'application/soap+xml');
   });
-  t.check(prodAnon.status >= 400 &&
+  t.check(prodAnon.status >= HttpStatus.BAD_REQUEST &&
           /No credential was presented/.test(prodAnon.body),
           'PRODUCT: a request with no credential is a Fault naming what to ' +
           'present',
@@ -430,7 +448,7 @@ function run(t) {
   const prodAssertion = withMode(config, 'product', function () {
     return wstrust.handleRst(rst('', issued), 'application/soap+xml');
   });
-  t.equal(prodAssertion.status, 200,
+  t.equal(prodAssertion.status, HttpStatus.OK,
           'PRODUCT: an assertion THIS STS signed is accepted as a credential',
           prodAssertion.body.slice(0, 300));
   t.check(/PreviousSession/.test(prodAssertion.body),
@@ -440,27 +458,30 @@ function run(t) {
   const prodForged = withMode(config, 'product', function () {
     return wstrust.handleRst(rst('', forged), 'application/soap+xml');
   });
-  t.check(prodForged.status >= 400 && /does not verify/.test(prodForged.body),
+  t.check(prodForged.status >= HttpStatus.BAD_REQUEST &&
+          /does not verify/.test(prodForged.body),
           'PRODUCT: an unsigned assertion is refused rather than believed',
           prodForged.body.slice(0, 300));
   const devForged = withMode(config, 'development', function () {
     return wstrust.handleRst(rst('', forged), 'application/soap+xml');
   });
-  t.equal(devForged.status, 200, 'development: the same assertion is still ' +
+  t.equal(devForged.status, HttpStatus.OK,
+          'development: the same assertion is still ' +
                                  'believed');
 
   const obo = '<wst:OnBehalfOf>' + issued + '</wst:OnBehalfOf>';
   const prodObo = withMode(config, 'product', function () {
     return wstrust.handleRst(rst(obo), 'application/soap+xml');
   });
-  t.check(prodObo.status >= 400 &&
+  t.check(prodObo.status >= HttpStatus.BAD_REQUEST &&
           /presents no credential of its own/.test(prodObo.body),
           'PRODUCT: a delegation with no requester credential is refused',
           prodObo.body.slice(0, 300));
   const devObo = withMode(config, 'development', function () {
     return wstrust.handleRst(rst(obo), 'application/soap+xml');
   });
-  t.equal(devObo.status, 200, 'development: an anonymous delegation still ' +
+  t.equal(devObo.status, HttpStatus.OK,
+          'development: an anonymous delegation still ' +
                               'issues');
   t.equal(devObo.signIn, null,
           'BUT NO SESSION IS STARTED FOR THE DELEGATED SUBJECT — in either ' +
@@ -500,24 +521,47 @@ function run(t) {
     config.clearOverride('wstrust.jwtAlgorithm');
   }
 
+  const apps = require('../common/applications');
+  const sfhId = 'sfh-rp-' + process.pid;
+  const assertionXPath = "//*[local-name()='Assertion' and " +
+    "namespace-uri()='urn:oasis:names:tc:SAML:2.0:assertion']";
+  const armed = [
+    apps.updateApplication(sfhId, { mode: 'set',
+      attribute: 'wstrustEncryptResponse', value: 'true' }),
+    apps.updateApplication(sfhId, { mode: 'add',
+      attribute: 'wstrustEncryptResponseElements', value: assertionXPath })
+  ];
+  t.check(armed.every(function (one) { return one && one.ok; }),
+          'precondition: the relying party encrypts its assertion',
+          JSON.stringify(armed));
   const devNoCert = withMode(config, 'development', function () {
-    return wstrust.handleRst(rst(''), 'application/soap+xml',
-                             { encrypt: true });
+    return wstrust.handleRst(rst(''), 'application/soap+xml');
   });
-  t.equal(devNoCert.status, 200,
-          'development: ?encrypt=1 with no recipient certificate still ' +
-          'returns the plaintext');
+  t.check(devNoCert.status >= HttpStatus.BAD_REQUEST &&
+          devNoCert.errorCode === 'STS-WSTRUST-0076',
+          'development: response encryption with no recipient certificate ' +
+          'is STS-WSTRUST-0076, not a clear assertion',
+          devNoCert.status + ' ' + devNoCert.errorCode + ' ' +
+          String(devNoCert.body).slice(0, 300));
+  // Product authenticates before it seals. An assertion this STS
+  // signed, addressed to this IdP, is a credential. The certificate
+  // inside that assertion is not a signer certificate element, so
+  // stripping it leaves no recipient.
+  const prodSigned = saml2.buildSamlAssertion('dan', idpAudience(), 5)
+    .replace(/<ds:X509Certificate>[^<]*<\/ds:X509Certificate>/g, '');
   const prodNoCert = withMode(config, 'product', function () {
-    return wstrust.handleRst(rst('',
-                                 saml2.buildSamlAssertion('dan', 'x',
-                                                          5)).replace(
-      /<ds:X509Certificate>[^<]*<\/ds:X509Certificate>/g,
-      ''), 'application/soap+xml', { encrypt: true });
+    return wstrust.handleRst(rst('', prodSigned), 'application/soap+xml');
   });
-  t.check(prodNoCert.status >= 400,
-          'PRODUCT: ?encrypt=1 that cannot encrypt is a Fault, not a ' +
-          'plaintext assertion',
-          prodNoCert.body.slice(0, 300));
+  t.check(prodNoCert.status >= HttpStatus.BAD_REQUEST &&
+          prodNoCert.errorCode === 'STS-WSTRUST-0076',
+          'PRODUCT: the same request is STS-WSTRUST-0076, not a clear ' +
+          'assertion',
+          prodNoCert.status + ' ' + prodNoCert.errorCode + ' ' +
+          String(prodNoCert.body).slice(0, 300));
+  apps.updateApplication(sfhId, { mode: 'set',
+    attribute: 'wstrustEncryptResponse', value: '' });
+  apps.updateApplication(sfhId, { mode: 'remove',
+    attribute: 'wstrustEncryptResponseElements', value: assertionXPath });
 
   // -------------------------------------------------------------------------
   t.log.info('F. federation');
@@ -613,18 +657,18 @@ function run(t) {
   t.log.info('G. the SAML 1.1 responder');
   // -------------------------------------------------------------------------
   const responder = handlerFor(app, 'post', '/saml11/responder');
-  const ask = function (inner) {
+  const ask = async function (inner) {
     log.debug("Entering ask().");
     const res = fakeRes();
     const req = fakeReq('POST', '/saml11/responder', {}, soapRequest(inner));
-    responder(req, res);
+    await responder(req, res);
     log.debug("Leaving ask().");
     return res;
   };
   const attributeQuery = '<samlp:AttributeQuery Resource="urn:rp:test">' +
     '<saml:Subject><saml:NameIdentifier>erin</saml:NameIdentifier>' +
     '</saml:Subject></samlp:AttributeQuery>';
-  const devAttr = withMode(config, 'development',
+  const devAttr = await withModeAsync(config, 'development',
                            function () { return ask(attributeQuery); });
   t.check(/samlp:Success/.test(devAttr.body) &&
           /AttributeStatement/.test(devAttr.body),
@@ -640,7 +684,7 @@ function run(t) {
       name +
       '</saml:NameIdentifier></saml:Subject></samlp:AuthenticationQuery>';
   };
-  const devNobody = withMode(config, 'development', function () {
+  const devNobody = await withModeAsync(config, 'development', function () {
     return ask(authQuery('never-signed-in-' + Date.now()));
   });
   t.check(/samlp:Success/.test(devNobody.body) &&
@@ -650,12 +694,12 @@ function run(t) {
           'RETURNS NO ASSERTION, in either mode', devNobody.body.slice(0, 400));
   const who = 'aq-' + Date.now();
   authn.startSession(fakeRes(), who, ['swk'], '1', 'a client certificate', {});
-  const devReal = withMode(config, 'development',
+  const devReal = await withModeAsync(config, 'development',
                            function () { return ask(authQuery(who)); });
   t.check(/AuthenticationMethod="urn:ietf:rfc:2246"/.test(devReal.body),
           'and one about a real session states how THAT session authenticated',
           devReal.body.slice(0, 600));
-  const prodAttr = withMode(config, 'product',
+  const prodAttr = await withModeAsync(config, 'product',
                             function () { return ask(attributeQuery); });
   t.check(/samlp:Requester/.test(prodAttr.body) &&
           /PRODUCT/.test(prodAttr.body),
@@ -693,7 +737,7 @@ function run(t) {
   const devSso = withMode(config, 'development', function () {
     return callSso('https://dev-sp-' + stamp + '.test');
   });
-  t.equal(devSso.statusCode, 303,
+  t.equal(devSso.statusCode, HttpStatus.SEE_OTHER,
           'development: an unregistered AssertionConsumerServiceURL goes on ' +
           'to the sign-in screen');
   // THE SIGNATURE POLICY IS TURNED OFF FOR THIS ONE CALL (2026-09-17, #37):
@@ -716,7 +760,8 @@ function run(t) {
       config.clearOverride('saml2.requireSignedAuthnRequests');
     }
   });
-  t.check(prodSso.statusCode === 400 && /not registered/.test(prodSso.body),
+  t.check(prodSso.statusCode === HttpStatus.BAD_REQUEST &&
+          /not registered/.test(prodSso.body),
           'PRODUCT: the same AuthnRequest is refused on a page, and no ' +
           'assertion goes anywhere',
           prodSso.statusCode + ' ' + prodSso.body.slice(0, 200));
@@ -745,7 +790,8 @@ function run(t) {
   const prodWsfed = withMode(config, 'product', function () {
     return callWsfed('urn:prod:rp:' + stamp);
   });
-  t.check(prodWsfed.statusCode === 400 && /wsfedReplyUrl/.test(prodWsfed.body),
+  t.check(prodWsfed.statusCode === HttpStatus.BAD_REQUEST &&
+          /wsfedReplyUrl/.test(prodWsfed.body),
           'PRODUCT: an unregistered wreply is refused, naming wsfedReplyUrl',
           prodWsfed.statusCode + ' ' + prodWsfed.body.slice(0, 200));
 

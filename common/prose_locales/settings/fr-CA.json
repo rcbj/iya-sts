@@ -19,9 +19,17 @@
     "en": "985fea890f064ed5",
     "text": "L’exigence R6 de RFC 4226 section 4 impose au moins 128 bits et en recommande 160, soit les 20 octets ici et la longueur d’une clé HMAC-SHA-1. Une longueur supérieure est autorisée et est recopiée à la main par quiconque ne peut pas balayer le code QR — 20 octets représentent déjà 32 caractères base32."
   },
+  "keys.credentialSigner|label": {
+    "en": "550ef73b0777ea78",
+    "text": "Clé de signature des justificatifs"
+  },
+  "keys.credentialSigner|description": {
+    "en": "80863e8241a6ca0b",
+    "text": "La clé qui signe les justificatifs dc+sd-jwt et jwt_vc_json de ce domaine et leurs Token Status List Tokens. `dedicated` — la valeur par défaut — est une clé qui leur est propre, par famille d'algorithmes, utilisée pour rien d'autre, sous un certificat dont le subjectAltName nomme comme URI chaque identifiant d'émetteur auquel le domaine répond (aucun nom DNS), avec l'usage étendu de clé id-kp-documentSigning (RFC 9336) et rien qu'une pile TLS accepterait, afin qu'un portefeuille puisse comparer l'iss du justificatif à son x5c (HAIP 1.0, section 6.1.1). Le certificat est réémis lorsque les identifiants d'émetteur changent (global.publicBaseUrl, tls.hostnames, un écouteur). `realm-key` les signe avec la clé JOSE générale du domaine, comme le faisait la 1.0.0, dont le certificat ne nomme aucun émetteur. Les justificatifs déjà émis restent vérifiables dans les deux cas. ldp_vc et mso_mdoc ne sont pas touchés."
+  },
   "keys.kekRef|description": {
-    "en": "a5a5b6e7f2c06fdc",
-    "text": "Le nom par lequel les fournisseurs infonuagique désignent le secret : un nom ou un ARN AWS Secrets Manager, un nom de ressource GCP (projects/<p>/secrets/<s>, avec /versions/latest ajouté si aucune version n’est indiquée), un nom de secret Azure Key Vault, ou un chemin de lecture HashiCorp Vault. Inutilisé par le fournisseur `file`."
+    "en": "b28c82e37153639d",
+    "text": "Le nom par lequel les fournisseurs infonuagiques désignent le secret : un nom ou un ARN AWS Secrets Manager, un nom de ressource GCP (projects/<p>/secrets/<s>, avec /versions/latest ajouté si aucune version n’est indiquée), un nom de secret Azure Key Vault, ou un chemin de lecture HashiCorp Vault. Pour `pkcs11`, une URI PKCS#11 au sens de la RFC 7512, pkcs11:token=<token label>;object=<key label>. Inutilisé par le fournisseur `file`."
   },
   "oauth2.revokeRefreshOnLogout|description": {
     "en": "d6543ad76912e1b1",
@@ -104,8 +112,8 @@
     "text": "Transport du courriel"
   },
   "mail.transport|description": {
-    "en": "fffcfde3a631945a",
-    "text": "La façon dont un message envoyé par ce service le quitte. `default` est celui du mode : en DÉVELOPPEMENT, le transport de capture, qui conserve le message et l’affiche sur Supervision → Courriel au lieu de l’envoyer ; en PRODUIT, rien (`off`). `smtp` est un relais auto-hébergé (ou le relais SMTP de Google Workspace, ou l’interface SMTP d’Amazon SES — voir mail.smtpPreset), `ses` Amazon SES v2, `acs` Azure Communication Services Email, `gmail` l’API Gmail en tant que boîte aux lettres Workspace. Les trois transports infonuagique nécessitent l’installation de leur SDK (une dépendance homologue optionnelle, comme les SDK des magasins de secrets).\n\n**`capture` est REFUSÉ en mode produit** : un message capturé porte son corps, et un lien de réinitialisation de mot de passe affiché dans la console est un identifiant montré à quiconque peut le lire. Un service en mode produit dont le transport configuré ne peut pas être construit ne démarre pas (STS-MAIL-0002)."
+    "en": "d873980c0798f671",
+    "text": "La façon dont un message envoyé par ce service le quitte. `default` est celui du mode : en DÉVELOPPEMENT, le transport de capture, qui conserve le message et l’affiche sur Supervision → Courriel au lieu de l’envoyer ; en PRODUIT, le transport dont les paramètres sont configurés — `smtp` par mail.smtpHost ou un mail.smtpPreset, `ses` par mail.sesRegion ou mail.sesConfigurationSet, `acs` par mail.acsEndpoint ou mail.acsConnectionStringProvider, `gmail` par mail.gmailKeyProvider — et rien (`off`) quand aucun ne l’est, ou quand plusieurs le sont (STS-MAIL-0248 : nommez ici celui à utiliser). `smtp` est un relais auto-hébergé (ou le relais SMTP de Google Workspace, ou l’interface SMTP d’Amazon SES — voir mail.smtpPreset), `ses` Amazon SES v2, `acs` Azure Communication Services Email, `gmail` l’API Gmail en tant que boîte aux lettres Workspace. Les trois transports infonuagique nécessitent l’installation de leur SDK (une dépendance homologue optionnelle, comme les SDK des magasins de secrets).\n\n**`capture` est REFUSÉ en mode produit** : un message capturé porte son corps, et un lien de réinitialisation de mot de passe affiché dans la console est un identifiant montré à quiconque peut le lire. Un service en mode produit dont le transport nommé ne peut pas être construit ne démarre pas (STS-MAIL-0002) ; un transport que `default` a trouvé configuré et qui ne peut pas être construit est journalisé (STS-MAIL-0249), et ses messages restent en souffrance jusqu’à ce qu’il puisse l’être."
   },
   "mail.smtpPreset|description": {
     "en": "7ba8a4a1513cafa3",

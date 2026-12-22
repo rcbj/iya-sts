@@ -40,6 +40,8 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
+const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -47,7 +49,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -99,14 +101,6 @@ function must(condition, message) {
     throw new Error("SETUP: " + message);
   }
   log.debug("Leaving must().");
-}
-
-function sleep(ms) {
-  log.debug("Entering sleep().");
-  log.debug("Leaving sleep().");
-  return new Promise(function (resolve) {
-    setTimeout(resolve, ms);
-  });
 }
 
 function realmBase(realm) {
@@ -201,7 +195,8 @@ async function hop(cookies, url, options) {
   if (cookies) {
     cookies.take(r);
   }
-  const body = r.status >= 300 && r.status < 400 ? "" : await r.text();
+  const body = r.status >= HttpStatus.MULTIPLE_CHOICES && r
+    .status < HttpStatus.BAD_REQUEST ? "" : await r.text();
   log.debug("Leaving hop(). " + r.status);
   return { status: r.status, headers: r.headers, body: body, url: url,
            location: r.headers.get("location") || "" };
@@ -256,7 +251,8 @@ async function federatedSignIn(idpUser, opts) {
                   idpScreens: 0 };
   let r = await hop(cookies, realmBase(SP) + "/federation/login/" + REL);
   for (let step = 0; step < 24; step += 1) {
-    if (r.status >= 300 && r.status < 400 && r.location) {
+    if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+      .status < HttpStatus.BAD_REQUEST && r.location) {
       const next = new URL(r.location, r.url).toString();
       // THE SIGN-IN SCREEN IS A STATIC PAGE OVER `/authn-api` SINCE #571:
       // its view is what it offers, and its acts are the API's.
@@ -317,7 +313,7 @@ async function federatedSignIn(idpUser, opts) {
       r = await hop(cookies, next);
       continue;
     }
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       break;
     }
     const forms = formsIn(r.body);
@@ -352,10 +348,19 @@ async function createPerson(realm, username, mail) {
     username: username, invent: false,
     attributes: { cn: "Consumer " + username, givenName: "Consumer",
                   sn: username, mail: mail },
-    credential: "password", password: PASSWORD });
-  must(r.status === 200 && r.body && r.body.ok,
+    credential: "password",
+    password: ownPassword.temporaryFor(PASSWORD) });
+  must(r.status === HttpStatus.OK && r.body && r.body.ok,
        "creating " + username + " in " + realm + " answered " + r.status +
        " " + r.text.slice(0, 300));
+  // Temporary, then the person's own (#2160, `own_password.js`): a typed
+  // password is temporary in product, and the sign-in would stop at the
+  // change step.
+  await ownPassword.ownPassword(realm ? realmBase(realm) : base, username,
+    PASSWORD, function (who, value) {
+      return api(realm, "POST", "/users/set-password",
+                 { user: who, password: value });
+    });
   log.debug("Leaving createPerson().");
 }
 
@@ -363,7 +368,7 @@ async function setSetting(realm, key, value) {
   log.debug("Entering setSetting(). " + key + "=" + value);
   const r = await api(realm, "POST", "/config/set",
                       { key: key, value: String(value) });
-  must(r.status === 200 && r.body && r.body.ok !== false,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
        "setting " + key + " answered " + r.status + " " +
        r.text.slice(0, 200));
   log.debug("Leaving setSetting().");
@@ -382,7 +387,7 @@ async function subjectAtPartner(username) {
   log.debug("Entering subjectAtPartner(). " + username);
   const r = await api(IDP, "GET", "/users?user=" +
                                    encodeURIComponent(username));
-  must(r.status === 200 && r.body && r.body.subject,
+  must(r.status === HttpStatus.OK && r.body && r.body.subject,
        "the partner realm holds no subject for " + username + ": " +
        r.text.slice(0, 200));
   log.debug("Leaving subjectAtPartner().");
@@ -396,7 +401,8 @@ async function federatedSignIn(idpUser) {
   const cookies = jar();
   let r = await hop(cookies, realmBase(SP) + "/federation/login/" + REL);
   for (let step = 0; step < 24; step += 1) {
-    if (r.status >= 300 && r.status < 400 && r.location) {
+    if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+      .status < HttpStatus.BAD_REQUEST && r.location) {
       const next = new URL(r.location, r.url).toString();
       if (/\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(next)) {
         const at = new URL(next);
@@ -430,7 +436,7 @@ async function federatedSignIn(idpUser) {
       r = await hop(cookies, next);
       continue;
     }
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       break;
     }
     const onward = formsIn(r.body).find(function (f) {
@@ -456,12 +462,13 @@ async function setUp() {
   for (const id of [IDP, SP]) {
     const made = await api(null, "POST", "/realms/create",
                            { id: id, domain: id + ".example.net", name: id });
-    must(made.status === 200 ||
+    must(made.status === HttpStatus.OK ||
          /already/i.test(JSON.stringify(made.body || made.text)),
          "creating the realm " + id + " answered " + made.status);
   }
   const d = await fetch(realmBase(IDP) + "/.well-known/openid-configuration");
-  must(d.status === 200, "the partner's discovery answered " + d.status);
+  must(d.status === HttpStatus.OK, "the partner's discovery answered " + d
+    .status);
   const discovery = await d.json();
   const k = await fetch(discovery.jwks_uri);
   const jwks = await k.json();
@@ -479,7 +486,8 @@ async function theCategory(world) {
               "be created", async function () {
     await setSetting(SP, "federation.consumerProviders", "false");
     const r = await api(SP, "POST", "/federation/create", spec);
-    assert.ok(r.status >= 400 || (r.body && r.body.ok === false),
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST || (r.body && r.body
+      .ok === false),
               "created anyway: " + r.status + " " + r.text.slice(0, 200));
   });
   let made = null;
@@ -488,7 +496,7 @@ async function theCategory(world) {
   async function () {
     await setSetting(SP, "federation.consumerProviders", "true");
     made = await api(SP, "POST", "/federation/create", spec);
-    assert.ok(made.status === 200 && made.body && made.body.ok,
+    assert.ok(made.status === HttpStatus.OK && made.body && made.body.ok,
               "create answered " + made.status + " " +
               made.text.slice(0, 300));
     const rel = made.body.relationship || {};
@@ -508,7 +516,7 @@ async function theCategory(world) {
   for (const field of Object.keys(settings)) {
     const set = await api(SP, "POST", "/federation/set",
                           { id: REL, field: field, value: settings[field] });
-    must(set.status === 200 && set.body && set.body.ok,
+    must(set.status === HttpStatus.OK && set.body && set.body.ok,
          "setting " + field + " answered " + set.status + " " +
          set.text.slice(0, 200));
   }
@@ -519,11 +527,11 @@ async function theCategory(world) {
     const mapped = await api(SP, "POST", "/federation/add-value",
                              { id: REL, field: "fedAttributeMap",
                                value: mapping });
-    must(mapped.status === 200 && mapped.body && mapped.body.ok,
+    must(mapped.status === HttpStatus.OK && mapped.body && mapped.body.ok,
          "mapping " + mapping + " answered " + mapped.status);
   }
   const enabled = await api(SP, "POST", "/federation/enable", { id: REL });
-  must(enabled.status === 200 && enabled.body && enabled.body.ok,
+  must(enabled.status === HttpStatus.OK && enabled.body && enabled.body.ok,
        "enabling answered " + enabled.status + " " +
        enabled.text.slice(0, 200));
   const view = await api(SP, "GET", "/federation?relationship=" + REL);
@@ -534,8 +542,12 @@ async function theCategory(world) {
     fields: { oauthClientId: [CLIENT], oauthRedirectUri: [acs],
               oauthTokenEndpointAuthMethod: "none",
               oauthGrantType: ["implicit"],
-              oauthResponseType: ["id_token"] } });
-  must(app.status === 200 && app.body && app.body.ok,
+              oauthResponseType: ["id_token"],
+              // The generic-oidc profile's `fedScope`, declared (#2169):
+              // in product a client that declares none is issued `openid`
+              // alone (#1589).
+              oauthAllowedScope: ["openid", "profile", "email"] } });
+  must(app.status === HttpStatus.OK && app.body && app.body.ok,
        "creating the partner's application answered " + app.status + " " +
        app.text.slice(0, 300));
   await check("2. the list: ?category=consumer holds it, ?category=" +
@@ -568,7 +580,8 @@ async function theNewcomer() {
   await check("3a. a newcomer through the consumer relationship gets an " +
               "entry of their own", async function () {
     const r = await federatedSignIn(who);
-    assert.ok(r.status === 200, "the sign-in answered " + r.status + " " +
+    assert.ok(r.status === HttpStatus.OK, "the sign-in answered " + r.status +
+              " " +
               squash(r.body));
     const subject = await subjectAtPartner(who);
     const uuid = subject.replace(/^urn:uuid:/i, "").toLowerCase();
@@ -589,7 +602,8 @@ async function theNewcomer() {
     const r = await api(SP, "POST", "/federation/set",
                         { id: REL, field: "fedSubjectPolicy",
                           value: "any-existing" });
-    assert.ok(r.status >= 400 || (r.body && r.body.ok === false),
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST || (r.body && r.body
+      .ok === false),
               "set anyway: " + r.status + " " + r.text.slice(0, 200));
   });
   log.debug("Leaving theNewcomer().");
@@ -603,7 +617,7 @@ async function switchedOff() {
   async function () {
     await setSetting(SP, "federation.consumerProviders", "false");
     const r = await hop(null, realmBase(SP) + "/federation/login/" + REL);
-    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN);
     const view = await api(SP, "GET", "/federation?relationship=" + REL);
     const missing = [].concat((view.body || {}).missing || []);
     assert.ok(missing.some(function (one) {

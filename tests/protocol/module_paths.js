@@ -30,7 +30,7 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).LOG_LEVEL || "info";
-    } catch (e) {
+    } catch {
       return "info";
     }
   })()
@@ -118,9 +118,10 @@ function requireSharedModule(candidates, what) {
 // layout, kept in this repository, and it would be wrong again the next time
 // that layout moved — which is exactly the failure being fixed here. The
 // search is bounded to the root, its immediate subdirectories and
-// `common/vendored` (one level deeper, and the only place a two-level module
-// lives), so it cannot wander into `node_modules` and cannot cost more than a
-// couple of readdirs.
+// `common/crypto_impl` (one level deeper; `common/vendored` until the
+// engines became this service's own, #1280, and bbs2023.js #663), so it
+// cannot wander into `node_modules` and cannot cost more than a couple of
+// readdirs.
 //
 // It also still finds the OLD flat layout, because the root is searched first —
 // which matters for the tests image, where the files are copied in under
@@ -136,6 +137,7 @@ function mockStsSearchDirs(root) {
   try {
     entries = fs.readdirSync(root, { withFileTypes: true });
   } catch (e) {
+    log.debug("Caught in mockStsSearchDirs(): " + ((e && e.message) || e));
     // An uninitialised submodule is an EMPTY DIRECTORY rather than a missing
     // one, and a path that is neither is simply not a candidate. Either way
     // there is nothing to search and the caller's next candidate is tried.
@@ -146,8 +148,9 @@ function mockStsSearchDirs(root) {
     if (MOCK_STS_SKIP_DIRS.indexOf(entry.name) >= 0) continue;
     dirs.push(path.join(root, entry.name));
   }
-  // The one module directory that is two levels down: the mock's vendored
-  // copies of this project's own client modules (bbs2023.js and friends).
+  // The one module directory that is two levels down: this service's
+  // `common/crypto_impl` (bbs2023.js since #663, and the other engines
+  // since #1280 — not vendored copies of the client's modules).
   dirs.push(path.join(root, "common", "crypto_impl"));
   return dirs;
 }

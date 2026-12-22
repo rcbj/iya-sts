@@ -74,15 +74,20 @@
 // branch are this repository's.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const crypto = require("crypto");
 const https = require("https");
+const serviceTrust = require("../tools/service_trust.js");
 const { URL } = require("url");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const authnSignin = require("./authn_signin");
 const consentScreen = require("./consent_screen.js");
 const credentials = require("../tools/pep-credential.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -90,7 +95,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -256,7 +261,7 @@ function postJson(url, payload) {
 async function must(path, payload, what) {
   log.debug("Entering must(). " + path);
   const r = await postJson(api(path), payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + PREFIX + "/admin-api" + path + " should have " + what +
     "; it answered " + r.status + " " + String(r.text).slice(0, 400));
   log.debug("Leaving must().");
@@ -266,7 +271,7 @@ async function must(path, payload, what) {
 async function mustRead(path, what) {
   log.debug("Entering mustRead(). " + path);
   const r = await get(api(path));
-  assert.ok(r.status === 200 && r.body,
+  assert.ok(r.status === HttpStatus.OK && r.body,
     "GET " + PREFIX + "/admin-api" + path + " (" + what + ") answered " +
     r.status + " " + String(r.text).slice(0, 300));
   log.debug("Leaving mustRead().");
@@ -284,7 +289,7 @@ function withCertificate(method, path, identity, payload) {
     const request = https.request({
       host: target.hostname, port: target.port || 443,
       path: target.pathname + target.search, method: method,
-      rejectUnauthorized: false,
+      ca: serviceTrust.trustedCa(),
       cert: identity ? identity.certPem : undefined,
       key: identity ? identity.keyPem : undefined,
       headers: data ? { "Content-Type": "application/json",
@@ -371,7 +376,7 @@ function claimsOf(jwt) {
 function refusedAsInvalidDetails(r) {
   log.debug("Entering refusedAsInvalidDetails().");
   log.debug("Leaving refusedAsInvalidDetails().");
-  return r.status === 400 && r.body &&
+  return r.status === HttpStatus.BAD_REQUEST && r.body &&
          r.body.error === "invalid_authorization_details";
 }
 
@@ -460,8 +465,13 @@ async function setUp() {
     name: "FGA test realm",
     description: "Created by tests/protocol/sts_fga.js; LEFT IN PLACE on " +
                  "purpose, so that a failed run can be read afterwards.",
-    overrides: { "global.mode": "development" } });
-  assert.ok(made.status === 200 && made.body && made.body.ok !== false,
+    // `either` (#1827's follow-up, phase 4): this job's remote PEP pulls on
+    // its client certificate as well as on its key, and the certificate
+    // is an operator's opt-in since `token` became the default.
+    overrides: { "global.mode": "development",
+                 "xacml.pepAuthentication": "either" } });
+  assert.ok(made.status === HttpStatus.OK && made.body && made.body
+    .ok !== false,
     "creating the throwaway realm " + REALM + " answered " + made.status +
     " " + String(made.text).slice(0, 300));
   await must("/users/create", { username: PERSON, invent: false,
@@ -544,14 +554,14 @@ async function theDefaultPolicy() {
   });
   const rooted = await postJson(api("/xacml/set-root"), { name: policyName });
   check("an application's policy cannot be made the root", function () {
-    assert.ok(rooted.status !== 200 || (rooted.body &&
+    assert.ok(rooted.status !== HttpStatus.OK || (rooted.body &&
                                         rooted.body.ok === false),
       "set-root answered " + rooted.status + " " + rooted.text);
   });
   const pulled = await withCertificate("GET", PREFIX + "/xacml/pep/policies",
                                        remotePep);
   check("the remote PEP's pull withholds it by name", function () {
-    assert.ok(pulled.status === 200 && pulled.body &&
+    assert.ok(pulled.status === HttpStatus.OK && pulled.body &&
               (pulled.body.withheld || []).indexOf(policyName) >= 0 &&
               !(pulled.body.policies || []).some(function (one) {
                 return one.name === policyName;
@@ -559,6 +569,29 @@ async function theDefaultPolicy() {
       "the pull answered " + pulled.status + " " +
       String(pulled.text).slice(0, 400));
   });
+  // AND ON THE REMOTE PEP'S OWN KEY (#1827's follow-up, phase 3): the same
+  // pull on a DPoP-bound token from a key this job generated and the realm
+  // certified from its request, no certificate presented.
+  const key = await credentials.assertionRequest({ keyAlg: "ec-p256",
+                                                   name: REMOTE_PEP });
+  const issued = await credentials.issueAssertionCredential(
+    { post: postJson }, base, PREFIX, REMOTE_PEP, key.csrPem);
+  const got = await credentials.pepAccessToken(base + PREFIX, REMOTE_PEP,
+    key.privateKeyPem, "xacml:pep", "/xacml/pep");
+  const where = base + PREFIX + "/xacml/pep/policies";
+  const onKey = got.token
+    ? await fetchJson(where, { headers: credentials.dpopHeaders(
+        key.privateKeyPem, "GET", where, got.token) })
+    : { status: got.status, body: null, text: got.text };
+  check("on its own key's token the pull withholds it the same", function () {
+    assert.ok(onKey.status === HttpStatus.OK && onKey.body &&
+              (onKey.body.withheld || []).indexOf(policyName) >= 0,
+      "the pull on the token answered " + onKey.status + " " +
+      String(onKey.text).slice(0, 400));
+  });
+  await postJson(api("/pki/revoke"), { target: "person",
+    identifier: REMOTE_PEP, purpose: "jwt", handle: issued.kid,
+    reason: "cessationOfOperation" });
   log.debug("Leaving theDefaultPolicy().");
 }
 
@@ -590,20 +623,20 @@ async function theTypeAndTheSwitch() {
   let r = await clientCredentials(["read", "delete"]);
   check("FGA off: a detail asking to delete is issued as before",
         function () {
-    assert.ok(r.status === 200 && r.body &&
+    assert.ok(r.status === HttpStatus.OK && r.body &&
               Array.isArray(r.body.authorization_details),
       "answered " + r.status + " " + String(r.text).slice(0, 300));
   });
   r = await evaluate("delete", DOCS);
   check("FGA off: AuthZEN about the application is the root's (true)",
         function () {
-    assert.ok(r.status === 200 && r.body && r.body.decision === true,
+    assert.ok(r.status === HttpStatus.OK && r.body && r.body.decision === true,
       "answered " + r.status + " " + r.text);
   });
   r = await postJson(api("/applications/fga-enable"), { application: DOCS });
   check("enabling is refused while `note` is uncovered, and names it",
         function () {
-    assert.ok((r.status !== 200 || (r.body && r.body.ok === false)) &&
+    assert.ok((r.status !== HttpStatus.OK || (r.body && r.body.ok === false)) &&
               /\bnote\b/.test(r.text),
       "fga-enable answered " + r.status + " " + String(r.text).slice(0, 400));
   });
@@ -614,7 +647,7 @@ async function theTypeAndTheSwitch() {
   const before = await catalogueFga();
   check("FGA off: the edge PDP's catalogue does not name the application",
         function () {
-    assert.ok(before.status === 200 && Array.isArray(before.list) &&
+    assert.ok(before.status === HttpStatus.OK && Array.isArray(before.list) &&
               before.list.indexOf(DOCS) < 0,
       "the catalogue pull answered " + before.status + " " + before.text);
   });
@@ -656,7 +689,7 @@ async function theTypeAndTheSwitch() {
   const after = await catalogueFga();
   check("FGA on: the catalogue names it, so the edge PDP forwards its " +
         "evaluations, and the token moved so the edge pulls it", function () {
-    assert.ok(after.status === 200 && Array.isArray(after.list) &&
+    assert.ok(after.status === HttpStatus.OK && Array.isArray(after.list) &&
               after.list.indexOf(DOCS) >= 0 && after.token &&
               after.token !== before.token,
       "the catalogue pull answered " + after.status + " " + after.text);
@@ -673,7 +706,7 @@ async function theDefaultPolicyDecides() {
   const r = await clientCredentials(["read", "delete"]);
   check("the default policy permits: client_credentials is issued",
         function () {
-    assert.ok(r.status === 200 && r.body && r.body.access_token,
+    assert.ok(r.status === HttpStatus.OK && r.body && r.body.access_token,
       "answered " + r.status + " " + String(r.text).slice(0, 300));
   });
   const granted = (r.body.authorization_details || [])[0] || {};
@@ -695,7 +728,8 @@ async function theDefaultPolicyDecides() {
     body: "token=" + encodeURIComponent(r.body.access_token) +
           "&token_type_hint=access_token" });
   check("introspection by the type's owner carries it", function () {
-    assert.ok(seen.status === 200 && seen.body && seen.body.active === true &&
+    assert.ok(seen.status === HttpStatus.OK && seen.body && seen.body
+      .active === true &&
               Array.isArray(seen.body.authorization_details) &&
               seen.body.authorization_details[0].type === "document_access",
       "answered " + seen.status + " " + String(seen.text).slice(0, 400));
@@ -728,13 +762,13 @@ async function aPolicyDenyingDelete() {
   });
   r = await clientCredentials(["read"]);
   check("and grants read", function () {
-    assert.ok(r.status === 200 && r.body && r.body.access_token,
+    assert.ok(r.status === HttpStatus.OK && r.body && r.body.access_token,
       "answered " + r.status + " " + String(r.text).slice(0, 300));
   });
   const refused = await authorize(["read", "delete"]);
   check("the authorization endpoint redirects access_denied, before consent",
         function () {
-    assert.ok(refused.location.indexOf(REDIRECT) === 0 &&
+    assert.ok(urls.isAt(refused.location, REDIRECT) &&
               refused.query.get("error") === "access_denied" &&
               !refused.query.get("code") && refused.screens === 0,
       "the flow ended at " + refused.location + " after " + refused.screens +
@@ -751,7 +785,7 @@ async function aCodeAndTheExchange() {
   log.info("=== 6. a code for read, and the token exchange's bound ===");
   const flow = await authorize(["read"]);
   check("the authorization endpoint issues a code for read", function () {
-    assert.ok(flow.location.indexOf(REDIRECT) === 0 &&
+    assert.ok(urls.isAt(flow.location, REDIRECT) &&
               !!flow.query.get("code"),
       "the flow ended at " + flow.location);
   });
@@ -760,7 +794,7 @@ async function aCodeAndTheExchange() {
                           redirect_uri: REDIRECT,
                           code_verifier: flow.verifier });
   check("the code is redeemed with a refresh token", function () {
-    assert.ok(r.status === 200 && r.body && r.body.access_token &&
+    assert.ok(r.status === HttpStatus.OK && r.body && r.body.access_token &&
               r.body.refresh_token,
       "answered " + r.status + " " + String(r.text).slice(0, 300));
   });
@@ -776,7 +810,7 @@ async function aCodeAndTheExchange() {
   let x = await exchange(["read"]);
   check("an exchange for a detail the subject_token carries is granted",
         function () {
-    assert.ok(x.status === 200 && x.body && x.body.access_token,
+    assert.ok(x.status === HttpStatus.OK && x.body && x.body.access_token,
       "answered " + x.status + " " + String(x.text).slice(0, 300));
   });
   x = await exchange(["read", "update"]);
@@ -797,18 +831,18 @@ async function atAccessTime() {
   log.info("=== 7. AuthZEN decides against the application's policy ===");
   let r = await evaluate("delete", DOCS);
   check("delete is false, though the root permits it", function () {
-    assert.ok(r.status === 200 && r.body && r.body.decision === false,
+    assert.ok(r.status === HttpStatus.OK && r.body && r.body.decision === false,
       "answered " + r.status + " " + r.text);
   });
   r = await evaluate("read", DOCS);
   check("read is true", function () {
-    assert.ok(r.status === 200 && r.body && r.body.decision === true,
+    assert.ok(r.status === HttpStatus.OK && r.body && r.body.decision === true,
       "answered " + r.status + " " + r.text);
   });
   r = await evaluate("delete", OTHER);
   check("an application without FGA is still decided by the root (true)",
         function () {
-    assert.ok(r.status === 200 && r.body && r.body.decision === true,
+    assert.ok(r.status === HttpStatus.OK && r.body && r.body.decision === true,
       "answered " + r.status + " " + r.text);
   });
   log.debug("Leaving atAccessTime().");
@@ -844,12 +878,14 @@ async function aDisabledPolicy() {
              "disabled the application's policy");
   let r = await evaluate("read", DOCS);
   check("AuthZEN answers 500, never false and never the root's", function () {
-    assert.ok(r.status === 500 && !(r.body && r.body.decision !== undefined),
+    assert.ok(r.status === HttpStatus.INTERNAL_SERVER_ERROR && !(r.body && r
+      .body.decision !== undefined),
       "answered " + r.status + " " + r.text);
   });
   r = await clientCredentials(["read"]);
   check("the token endpoint answers server_error", function () {
-    assert.ok(r.status === 500 && r.body && r.body.error === "server_error",
+    assert.ok(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r.body && r.body
+      .error === "server_error",
       "answered " + r.status + " " + String(r.text).slice(0, 300));
   });
   await must("/xacml/enable", { name: policyName },
@@ -870,17 +906,17 @@ async function offAgain() {
   });
   let r = await clientCredentials(["delete"]);
   check("delete is issued again", function () {
-    assert.ok(r.status === 200 && r.body && r.body.access_token,
+    assert.ok(r.status === HttpStatus.OK && r.body && r.body.access_token,
       "answered " + r.status + " " + String(r.text).slice(0, 300));
   });
   r = await evaluate("delete", DOCS);
   check("and AuthZEN about the application is the root's again", function () {
-    assert.ok(r.status === 200 && r.body && r.body.decision === true,
+    assert.ok(r.status === HttpStatus.OK && r.body && r.body.decision === true,
       "answered " + r.status + " " + r.text);
   });
   const pulled = await catalogueFga();
   check("and the edge PDP's catalogue no longer names it", function () {
-    assert.ok(pulled.status === 200 && Array.isArray(pulled.list) &&
+    assert.ok(pulled.status === HttpStatus.OK && Array.isArray(pulled.list) &&
               pulled.list.indexOf(DOCS) < 0,
       "the catalogue pull answered " + pulled.status + " " + pulled.text);
   });
@@ -895,7 +931,7 @@ async function theOrphan() {
   log.info("=== 11. deleting the application leaves an orphan ===");
   let r = await postJson(api("/xacml/delete"), { name: policyName });
   check("the policy an application names is not deleted", function () {
-    assert.ok(r.status !== 200 || (r.body && r.body.ok === false),
+    assert.ok(r.status !== HttpStatus.OK || (r.body && r.body.ok === false),
       "answered " + r.status + " " + r.text);
   });
   await must("/applications/forget", { application: DOCS },
@@ -928,7 +964,7 @@ async function test() {
   log.info("Driving IYA STS's fine-grained authorization at " + base +
            PREFIX);
   const status = await fetchJson(base + "/admin-api/status");
-  assert.strictEqual(status.status, 200,
+  assert.strictEqual(status.status, HttpStatus.OK,
     "GET /admin-api/status answered " + status.status + " at " + base);
   await setUp();
   await theDefaultPolicy();

@@ -17,11 +17,12 @@
 // message about the guess. So a job asks: every effective setting is on
 // `GET /admin-api/config`, in the realm the given API base names.
 //
-// A LOCAL HELPER (tests/vendored/MANIFEST.js), owned here. The /admin-api token
+// A LOCAL HELPER (tests/protocol/MANIFEST.js), owned here. The /admin-api token
 // is attached by the runner (tests/tools/attach-admin-token.js).
 // ---------------------------------------------------------------------------
 const log = require("bunyan").createLogger({ name: "service_facts",
   level: process.env.LOG_LEVEL || "info" });
+const HttpStatus = require('../../common/http_status');
 
 const cache = {};
 
@@ -43,7 +44,7 @@ async function settings(apiBase) {
   if (!cache[apiBase]) {
     const r = await fetch(apiBase + "/config",
                           { headers: { Accept: "application/json" } });
-    if (r.status !== 200) {
+    if (r.status !== HttpStatus.OK) {
       log.debug("Leaving settings(). Refused.");
       throw new Error("GET " + apiBase + "/config answered " + r.status +
                       "; a job cannot tell what the service is without it.");

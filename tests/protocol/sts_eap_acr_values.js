@@ -49,10 +49,14 @@
 // OWNED HERE (local: true): this repository's own sign-in and provider.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -185,7 +189,7 @@ function api(realm, method, p, payload) {
 async function apiOk(realm, p, payload, what) {
   log.debug("Entering apiOk(). " + p);
   const r = await api(realm, "POST", p, payload);
-  must(r.status === 200 && r.body && r.body.ok !== false,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
        (what || p) + " answered " + r.status + " " + r.raw.slice(0, 400));
   log.debug("Leaving apiOk().");
   return r.body;
@@ -202,13 +206,6 @@ async function makeRealm(stem, mode) {
     value: mode }, "set " + id + " to " + mode);
   log.debug("Leaving makeRealm(). " + id);
   return id;
-}
-
-function setting(realm, key, value) {
-  log.debug("Entering setting(). " + key + "=" + value);
-  log.debug("Leaving setting().");
-  return apiOk(null, "/realms/set", { id: realm, key: key,
-    value: String(value) }, "set " + key + " on " + realm);
 }
 
 async function createPerson(realm, username, extra) {
@@ -302,7 +299,7 @@ function browser() {
 function sentToSignIn(r) {
   log.debug("Entering sentToSignIn().");
   log.debug("Leaving sentToSignIn().");
-  return (r.status === 302 || r.status === 303) &&
+  return (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
     /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location);
 }
 
@@ -440,7 +437,7 @@ async function signIn(who, how, key, extra, given) {
                     text: JSON.stringify(answer.json || {}) };
     }
   }
-  if (out.final.location.indexOf(REDIRECT) === 0) {
+  if (urls.isAt(out.final.location, REDIRECT)) {
     out.params = new URL(out.final.location).searchParams;
     if (out.params.get("code")) {
       const t = await send(realmBase(REALM) + "/oauth2/token", {
@@ -475,7 +472,7 @@ async function enrolled(who, options) {
     null, { password: PASSWORD });
   const key = k.authenticator(options || {});
   const e = await k.enrol(portal, key, {});
-  must(e.done && e.done.status === 200, "enrolling " + who + ": " +
+  must(e.done && e.done.status === HttpStatus.OK, "enrolling " + who + ": " +
        JSON.stringify(e.done && e.done.json).slice(0, 300));
   log.debug("Leaving enrolled().");
   return key;

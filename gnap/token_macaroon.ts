@@ -13,13 +13,17 @@
 // `common/error_codes.js`, `common/crypto.js` and `gnap/gnap_access.ts`, none
 // of which requires anything back.
 //
-// **IT NEVER HOLDS THE `macaroon` LIBRARY (#453, rcbj's decision of
-// 2026-10-05).** `common/crypto.js` is the only module that requires it: it
-// mints, imports, verifies and attenuates (`macaroonMint()`,
-// `macaroonImport()`, `macaroonVerify()`, `macaroonAttenuate()`), decides the
-// root key's minimum size (`MACAROON_MIN_ROOT_KEY_BYTES`) and hands back a
-// macaroon as plain data. What stays here is the caveat grammar, the access
-// model and the v2 serialiser (below) — nothing here computes the HMAC.
+// **IT COMPUTES NO CRYPTOGRAPHY (#453, rcbj's decision of 2026-10-05).**
+// `common/crypto.js` mints, imports, verifies and attenuates
+// (`macaroonMint()`, `macaroonImport()`, `macaroonVerify()`,
+// `macaroonAttenuate()`), decides the root key's minimum size
+// (`MACAROON_MIN_ROOT_KEY_BYTES`) and hands back a macaroon as plain data.
+// **Since ASVS 5.0.0 11.2.1 (2026-12-01) it does so on node's OpenSSL**,
+// not in the npm `macaroon` package (sjcl's JavaScript HMAC), which the
+// service no longer ships; the algorithm is libmacaroons' unchanged, so
+// every macaroon minted before verifies after (`tests/macaroon_openssl.js`).
+// What stays here is the caveat grammar, the access model and the v2
+// serialiser (below) — nothing here computes the HMAC.
 //
 // ---------------------------------------------------------------------------
 // WHAT A MACAROON IS, AND THE ONE THING IT BUYS GNAP.
@@ -117,16 +121,16 @@
 // ---------------------------------------------------------------------------
 // THE ORDER OF VERIFICATION: THE HMAC CHAIN FIRST, THE GRAMMAR SECOND.
 //
-// The library calls a caveat checker for each caveat WHILE it walks the chain
-// and compares the signature only at the end, so a checker that refused an
-// unknown caveat would report "unknown caveat" for a token whose real problem
-// is that it was forged. The checker `crypto.macaroonVerify()` gives it
-// accepts every caveat; the grammar runs here once the chain has verified.
-// A tampered token is reported as tampered.
+// A checker run for each caveat WHILE the chain is walked (the npm package's
+// shape, which this service used until 2026-12-01) would report "unknown
+// caveat" for a token whose real problem is that it was forged.
+// `crypto.macaroonVerify()` walks the whole chain and compares the signature
+// first; the grammar runs here once the chain has verified. A tampered token
+// is reported as tampered.
 //
 // ---------------------------------------------------------------------------
-// THE SERIALISER IS HERE AND NOT IN THE LIBRARY, AND THAT IS A LIBRARY DEFECT
-// RATHER THAN A PREFERENCE.
+// THE SERIALISER IS HERE, AND IT WAS FIRST A LIBRARY DEFECT RATHER THAN A
+// PREFERENCE.
 //
 // `macaroon@3.0.4`'s `ByteBuffer._grow()` compares against `this._capacity`,
 // which nothing ever sets, so EVERY append doubles the buffer. Its
@@ -134,23 +138,25 @@
 // a macaroon of five caveats asks for a buffer of gigabytes and fails with
 // "Array buffer allocation failed" — and this format's authority section is
 // up to twelve caveats. `encodeBinaryV2()` below writes the same bytes from
-// the macaroon's public getters (the v2 layout is five field types and a
-// varint), and the library's own IMPORTER, which uses a different reader with
-// no such bug, is what reads them back — so every mint is checked by the
-// library in the direction that works. `tests/gnap_token_formats.js` compares
-// the two encoders byte for byte on a macaroon small enough for the library's.
+// the macaroon's plain data (the v2 layout is five field types and a
+// varint). The READER is `common/crypto.js`'s `macaroonDecodeV2()` since
+// 2026-12-01, because the chain is computed there over the bytes.
+// `tests/gnap_token_formats.js` compares this encoder with the package's
+// byte for byte on a macaroon small enough for the package's, and
+// `tests/macaroon_openssl.js` reads every encoding both ways.
 //
 // THIRD-PARTY CAVEATS ARE REFUSED before the chain is walked. They need a
-// discharge macaroon from another service, this format carries none, and the
-// library would fail with a sentence about a missing discharge that names
-// nothing an operator could act on.
+// discharge macaroon from another service, this format carries none, and
+// `common/crypto.js` implements neither discharges nor their binding (its
+// `macaroonVerify()` answers false for one), so the refusal here is the one
+// that names the cause.
 // ===========================================================================
 
 // ---------------------------------------------------------------------------
 // TYPESCRIPT, AS A CLASS (#50, 2026-09-16) — `common/realm_chooser.ts`'s
 // shape: `TokenMacaroon` takes the logger, the error-code table, the access
-// model (`gnap_access`) and `common/crypto.js` (which holds the `macaroon`
-// library, #453) through its constructor.
+// model (`gnap_access`) and `common/crypto.js` (which computes the chain,
+// #453) through its constructor.
 // The module still exports its old names as FACADES forwarding to the instance
 // the composition root builds (#50, R2), for the unconverted modules and the
 // tests that require it. A process that loads this module without the root
@@ -171,9 +177,11 @@ interface TokenMacaroonDeps {
   errorCodes: { tag(code: string): string };
   // `gnap_access`: the model, its refusals and its presentation checks.
   access: any;
-  // `common/crypto.js`: the only holder of the npm `macaroon` package.
+  // `common/crypto.js`: the chain, on node's OpenSSL (ASVS 11.2.1).
   stsCrypto: {
     macaroonRootKeyUsable(rootKey: unknown): boolean;
+    macaroonImplementation(): { name: string; version: string;
+                                license: string };
     macaroonMint(rootKey: Uint8Array, identifier: string, location: string,
                  caveats: string[]): any;
     macaroonImport(bytes: Uint8Array): any;
@@ -228,9 +236,10 @@ const VALUE_RE = /^[A-Za-z0-9_-]+$/;
 // byte, a uvarint length and the bytes; EOS is the type byte 0 alone.
 const FIELD_EOS = 0;
 const FIELD_LOCATION = 1;
-const FIELD_IDENTIFIER = 2;
-const FIELD_VID = 4;
-const FIELD_SIGNATURE = 6;
+import GnapProperties = require('./properties');
+const FIELD_IDENTIFIER = GnapProperties.FIELD_IDENTIFIER;
+const FIELD_VID = GnapProperties.FIELD_VID;
+const FIELD_SIGNATURE = GnapProperties.FIELD_SIGNATURE;
 
 /**
  * The `macaroon` GNAP token format (RFC 9767 section 5.3.2), on libmacaroons'
@@ -369,60 +378,72 @@ class TokenMacaroon {
       }
       const kind = CAVEATS[i].kind;
       let value: any = m[1];
-      if (kind === 'iat' || kind === 'exp' || kind === 'nbf') {
-        value = Number(value);
-        if (!Number.isSafeInteger(value)) {
-          log.debug("Leaving TokenMacaroon.parseCaveat(). Integer out of " +
-                    "range.");
-          return null;
+      switch (kind) {
+        case 'iat':
+        case 'exp':
+        case 'nbf':
+          value = Number(value);
+          if (!Number.isSafeInteger(value)) {
+            log.debug("Leaving TokenMacaroon.parseCaveat(). Integer out of " +
+                      "range.");
+            return null;
+          }
+          break;
+        case 'bearer':
+          value = true;
+          break;
+        case 'cnf':
+          value = access.cnfFromString(value);
+          if (!value) {
+            log.debug("Leaving TokenMacaroon.parseCaveat(). Malformed " +
+                      "confirmation.");
+            return null;
+          }
+          break;
+        case 'flags':
+        case 'aud':
+          value = value.split(kind === 'flags' ? ',' : ' ');
+          break;
+        case 'act': {
+          const bytes = this.b64uBytes(value);
+          let parsed;
+          try {
+            parsed = bytes ? JSON.parse(bytes.toString('utf8')) : null;
+          } catch (e) {
+            log.debug("Caught in TokenMacaroon.parseCaveat(): " +
+                      ((e && e.message) || e));
+            // Not JSON; null is the refusal, and the caller names the caveat.
+            parsed = null;
+          }
+          const chain = parsed === null ? null : access.actorChain(parsed);
+          if (!chain || !chain.length) {
+            log.debug("Leaving TokenMacaroon.parseCaveat(). The actor chain " +
+                      "is not a chain.");
+            return null;
+          }
+          value = access.nestActors(chain);
+          break;
         }
-      } else if (kind === 'bearer') {
-        value = true;
-      } else if (kind === 'cnf') {
-        value = access.cnfFromString(value);
-        if (!value) {
-          log.debug("Leaving TokenMacaroon.parseCaveat(). Malformed " +
-                    "confirmation.");
-          return null;
+        case 'access': {
+          const bytes = this.b64uBytes(value);
+          let parsed;
+          try {
+            parsed = bytes ? JSON.parse(bytes.toString('utf8')) : null;
+          } catch (e) {
+            log.debug("Caught in TokenMacaroon.parseCaveat(): " +
+                      ((e && e.message) || e));
+            // Not JSON; null is the refusal, and the caller names the caveat.
+            parsed = null;
+          }
+          const normal = access.normalise(parsed);
+          if (!normal.ok) {
+            log.debug("Leaving TokenMacaroon.parseCaveat(). Access is not a " +
+                      "valid access array.");
+            return null;
+          }
+          value = normal.access;
+          break;
         }
-      } else if (kind === 'flags' || kind === 'aud') {
-        value = value.split(kind === 'flags' ? ',' : ' ');
-      } else if (kind === 'act') {
-        const bytes = this.b64uBytes(value);
-        let parsed;
-        try {
-          parsed = bytes ? JSON.parse(bytes.toString('utf8')) : null;
-        } catch (e) {
-          log.debug("Caught in TokenMacaroon.parseCaveat(): " +
-                    ((e && e.message) || e));
-          // Not JSON; null is the refusal, and the caller names the caveat.
-          parsed = null;
-        }
-        const chain = parsed === null ? null : access.actorChain(parsed);
-        if (!chain || !chain.length) {
-          log.debug("Leaving TokenMacaroon.parseCaveat(). The actor chain " +
-                    "is not a chain.");
-          return null;
-        }
-        value = access.nestActors(chain);
-      } else if (kind === 'access') {
-        const bytes = this.b64uBytes(value);
-        let parsed;
-        try {
-          parsed = bytes ? JSON.parse(bytes.toString('utf8')) : null;
-        } catch (e) {
-          log.debug("Caught in TokenMacaroon.parseCaveat(): " +
-                    ((e && e.message) || e));
-          // Not JSON; null is the refusal, and the caller names the caveat.
-          parsed = null;
-        }
-        const normal = access.normalise(parsed);
-        if (!normal.ok) {
-          log.debug("Leaving TokenMacaroon.parseCaveat(). Access is not a " +
-                    "valid access array.");
-          return null;
-        }
-        value = normal.access;
       }
       log.debug("Leaving TokenMacaroon.parseCaveat(). kind=" + kind);
       return { kind: kind, value: value };
@@ -549,10 +570,10 @@ class TokenMacaroon {
       log.debug("Caught in TokenMacaroon.mint(): " +
                 ((e && e.message) || e));
       log.warn(errorCodes.tag('STS-GNAP-0310') + 'macaroon minting failed ' +
-               'in the library: ' + e.message);
-      log.debug("Leaving TokenMacaroon.mint(). Library failure.");
+               'in common/crypto.js: ' + e.message);
+      log.debug("Leaving TokenMacaroon.mint(). Chain failure.");
       return this.refusal('STS-GNAP-0310',
-                          'the macaroon library refused to mint: ' +
+                          'the macaroon could not be minted: ' +
                           e.message);
     }
     log.debug("Leaving TokenMacaroon.mint(). jti=" + valid.model.jti);
@@ -576,7 +597,7 @@ class TokenMacaroon {
     } catch (e) {
       log.debug("Caught in TokenMacaroon.importValue(): " +
                 ((e && e.message) || e));
-      // The library's own sentence is the useful part of the refusal.
+      // The reader's own sentence is the useful part of the refusal.
       log.debug("Leaving TokenMacaroon.importValue(). Import failed: " +
                 e.message);
       return this.refusal('STS-GNAP-0311', 'the token value is not a ' +
@@ -654,14 +675,19 @@ class TokenMacaroon {
           boundary = i;
         }
       }
-      if (parsed.kind === 'aud') {
-        lists.audience.push(parsed.value);
-      } else if (parsed.kind === 'access') {
-        lists.access.push(parsed.value);
-      } else if (parsed.kind === 'exp') {
-        lists.exps.push(parsed.value);
-      } else if (parsed.kind === 'nbf') {
-        lists.nbfs.push(parsed.value);
+      switch (parsed.kind) {
+        case 'aud':
+          lists.audience.push(parsed.value);
+          break;
+        case 'access':
+          lists.access.push(parsed.value);
+          break;
+        case 'exp':
+          lists.exps.push(parsed.value);
+          break;
+        case 'nbf':
+          lists.nbfs.push(parsed.value);
+          break;
       }
     }
     const missing = REQUIRED_ONCE.concat(['cnf', 'access']).filter(
@@ -847,11 +873,11 @@ class TokenMacaroon {
       log.debug("Caught in TokenMacaroon.attenuate(): " +
                 ((e && e.message) || e));
       log.warn(errorCodes.tag('STS-GNAP-0317') + 'macaroon attenuation ' +
-               'failed in the library: ' +
+               'failed in common/crypto.js: ' +
                e.message);
-      log.debug("Leaving TokenMacaroon.attenuate(). Library failure.");
-      return this.refusal('STS-GNAP-0317', 'the macaroon library refused ' +
-                          'the attenuation: ' + e.message);
+      log.debug("Leaving TokenMacaroon.attenuate(). Chain failure.");
+      return this.refusal('STS-GNAP-0317', 'the macaroon could not be ' +
+                          'attenuated: ' + e.message);
     }
     log.debug("Leaving TokenMacaroon.attenuate(). Added " + texts.length +
               " caveat(s).");
@@ -865,11 +891,13 @@ class TokenMacaroon {
    * @returns the format's description
    */
   describe() {
-    const { log, access } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering TokenMacaroon.describe().");
     const out = {
       name: FORMAT,
-      libraries: [access.libraryInfo('macaroon')],
+      // The chain is node's OpenSSL since ASVS 5.0.0 11.2.1 (2026-12-01),
+      // not the npm `macaroon` package, which the service no longer ships.
+      libraries: [stsCrypto.macaroonImplementation()],
       algorithms: [
         ['Caveat chain MAC', ['HMAC-SHA256']],
         ['Root key derivation', ['HMAC-SHA256 keyed with ' +

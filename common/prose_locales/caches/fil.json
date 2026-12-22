@@ -351,6 +351,22 @@
     "en": "1d89a0731fc525e7",
     "text": "isang signature na nakita na, kaya tinanggihan ang request"
   },
+  "caches.store.hardware_tokens.register.title": {
+    "en": "f1c8d3f653154823",
+    "text": "Rehistro ng mga hardware token"
+  },
+  "caches.store.hardware_tokens.register.description": {
+    "en": "5efc16810cb7f48e",
+    "text": "Isang row bawat pisikal na hardware token (isang YubiKey, isang smart card) sa realm na ito, naka-key ayon sa vendor at serial: sino ang may hawak, ang modelo nito at ang mga credential dito. Naitatala lamang ang serial mula sa attestation. Hindi kailanman isang lihim."
+  },
+  "caches.store.hardware_tokens.register.bound": {
+    "en": "b2eadcf654a8cb28",
+    "text": "Ipinapatupad: ang mga row na hawak ng isang proseso ay isang cache na 5,000 bawat realm; itinatapon ang pinakaluma at binabasang muli mula sa store kapag hiningi ulit; ang register mismo ay may hangganan ayon sa mga credential na nakalista rito (webauthn.maxKeysPerPerson para sa FIDO)."
+  },
+  "caches.store.hardware_tokens.register.lifetime": {
+    "en": "c18bfda6fa452b2b",
+    "text": "Hanggang maalis ang token; ang nawalang token ay pinananatili, minarkahang nawala."
+  },
   "caches.store.jose.kid-thumbprint-uris.title": {
     "en": "336e569778455530",
     "text": "Mga RFC 9278 key identifier"
@@ -591,22 +607,6 @@
     "en": "b12dd09efefaa6bd",
     "text": "Hanggang masulatan ang directory sa paraang hindi kayang isama ng index; pagkatapos ay bubuuin itong muli ng susunod na lookup. Isang index bawat realm."
   },
-  "caches.store.ldap.memberof-claims.title": {
-    "en": "e11214f5dcb2df7b",
-    "text": "Mga memberOf claim, ayon sa group"
-  },
-  "caches.store.ldap.memberof-claims.description": {
-    "en": "a8b814b367bde432",
-    "text": "Para sa bawat group, ang mga entry na ang sariling memberOf ay nagpapangalan dito, para hindi dumaan sa realm nang isang beses bawat group ang mga page ng groups at roster (#352)."
-  },
-  "caches.store.ldap.memberof-claims.bound": {
-    "en": "1c452f55ba1fa07a",
-    "text": "Istruktural: isang index bawat realm, isang row bawat memberOf value."
-  },
-  "caches.store.ldap.memberof-claims.lifetime": {
-    "en": "f929877e04baf8dc",
-    "text": "Hanggang sa susunod na pagsulat sa directory, saanman."
-  },
   "caches.store.ldap.person-keys.title": {
     "en": "3ebad5ed26bc69ee",
     "text": "Mga tao, bilang naka-sort na key"
@@ -702,6 +702,22 @@
   "caches.store.mail.outbox.hitMeaning": {
     "en": "cdfb417042891812",
     "text": "isang mensaheng pinigil bilang duplicate ng isang naka-queue na para sa parehong aksyon sa loob ng mail.dedupWindowS"
+  },
+  "caches.store.oath_tokens.inventory.title": {
+    "en": "52f9d22caf2dc03d",
+    "text": "Inventory ng OATH token"
+  },
+  "caches.store.oath_tokens.inventory.description": {
+    "en": "7e1f6a1cdbd27667",
+    "text": "Isang row bawat HOTP o TOTP key na in-import ng administrator mula sa PSKC seed file ng vendor (RFC 6030), naka-key ayon sa vendor, serial at key id: hindi naka-assign (naka-seal ang secret nito), naka-assign sa isang tao (inalis ang secret, nasa entry na niya ngayon) o retirado."
+  },
+  "caches.store.oath_tokens.inventory.bound": {
+    "en": "c93f702fb2bd8e60",
+    "text": "Ipinapatupad: ang mga row na hawak ng isang proseso ay isang cache na 5,000 bawat realm; itinatapon ang pinakaluma at binabasang muli mula sa store kapag hiningi ulit; ang imbentaryo ay may hangganan ayon sa ini-import ng mga administrator, hanggang 2,000 key bawat file."
+  },
+  "caches.store.oath_tokens.inventory.lifetime": {
+    "en": "4f13467dac65d62f",
+    "text": "Hanggang alisin ang isang hindi naka-assign na token; itinatabi ang naka-assign o retiradong token."
   },
   "caches.store.oauth2.access-token-status.title": {
     "en": "510d919c0bffd0a8",
@@ -1020,8 +1036,8 @@
     "text": "Register ng wallet sign-in"
   },
   "caches.store.oid4vp.sign-in-register.description": {
-    "en": "91808833ee8c6a0c",
-    "text": "Ang mga credential na in-issue ng realm na ito para sa isang tao batay sa isang access token na na-verify nito, na siya lamang mga puwedeng gamitin ng isang wallet para mag-sign in — naka-key sa isang digest ng issuer-signed JWT, o para sa ldp_vc ay sa holder key at sa tao."
+    "en": "979c99c562007a1c",
+    "text": "Ang mga credential na in-issue ng realm na ito para sa isang tao batay sa isang access token na na-verify nito, na siya lamang mga puwedeng gamitin ng isang wallet para mag-sign in — naka-key sa isang digest ng issuer-signed JWT (para sa mdoc, ng payload ng issuerAuth), o para sa ldp_vc ay sa holder key at sa tao."
   },
   "caches.store.oid4vp.sign-in-register.bound": {
     "en": "89a00ee69a340570",
@@ -1106,6 +1122,34 @@
   "caches.store.oidfed.resolutions.lifetime": {
     "en": "ce6f4a649ea6af77",
     "text": "Hanggang mag-expire ang chain (ang pinakamaliit nitong exp, 10.4), at hindi hihigit sa oidfed.resolveCacheS."
+  },
+  "caches.store.openpgp.challenges.title": {
+    "en": "c0c95c44e5f3835e",
+    "text": "Mga challenge sa pagrehistro ng OpenPGP"
+  },
+  "caches.store.openpgp.challenges.description": {
+    "en": "be9e39edb5fb9e44",
+    "text": "Isang challenge bawat taong nagrerehistro ng OpenPGP key: ang text na pinipirmahan niya gamit ang gpg --clearsign, ang nonce nito at kung kailan ito mag-e-expire. Isang beses lang ginagamit, sa pamamagitan ng cluster claim sa nonce."
+  },
+  "caches.store.openpgp.challenges.bound": {
+    "en": "bcb019b421b3e33e",
+    "text": "Ipinapatupad: ang mga challenge na hawak ng isang proseso ay isang cache na 5,000 bawat realm; itinatapon ang pinakaluma at binabasang muli mula sa store kapag hiningi ulit; may hawak ang store na isa bawat tao (naka-key sa entryUUID), bawat isa ay para sa openpgp.challengeLifetimeS."
+  },
+  "caches.store.openpgp.wkd.title": {
+    "en": "dc47d455d5283de5",
+    "text": "Mga paglalathala sa Web Key Directory"
+  },
+  "caches.store.openpgp.wkd.description": {
+    "en": "f79c85531015261b",
+    "text": "Kung aling OpenPGP key ang isinasagot ng Web Key Directory para sa bawat hashed address: ang may hawak (isang entryUUID) at ang fingerprint na inilathala niya. Isang pointer: ang key mismo ay binabasa mula sa entry. Hindi kailanman secret."
+  },
+  "caches.store.openpgp.wkd.bound": {
+    "en": "67c6603e0b96fd95",
+    "text": "Ipinapatupad: ang mga row na hawak ng isang proseso ay isang cache na 5,000 bawat realm; itinatapon ang pinakaluma at binabasang muli mula sa store kapag hiningi ulit; may hawak ang register na isang row bawat taong pumayag."
+  },
+  "caches.store.openpgp.wkd.lifetime": {
+    "en": "06861887c7e6c8f1",
+    "text": "Hanggang itigil ng tao ang paglalathala o alisin ang key."
   },
   "caches.store.passwords.breach-ranges.title": {
     "en": "5746db291bee19b3",
@@ -1194,6 +1238,22 @@
   "caches.store.pki.pinned-verdicts.lifetime": {
     "en": "3170543ce47c2f0b",
     "text": "5 minuto"
+  },
+  "caches.store.registration.signups.title": {
+    "en": "6011b93ba551798a",
+    "text": "Pending self-registration sign-ups"
+  },
+  "caches.store.registration.signups.description": {
+    "en": "c5e7a9adefd3b887",
+    "text": "The links step 1 of a native self-registration mailed to an address nobody holds, each kept as its token's digest, the address and an expiry until step 2 creates the account."
+  },
+  "caches.store.registration.signups.bound": {
+    "en": "b51aa4a1069218d1",
+    "text": "Ipinapatupad: selfService.maxSignupsPerHour bawat realm at selfService.maxSignupsPerHourPerClient bawat client sa anumang oras, kaya ang hangganan bawat oras para sa bawat oras na buhay ang isang link; tinatanggihan sa pagpasok lampas doon; tatlo bawat address."
+  },
+  "caches.store.registration.signups.hitMeaning": {
+    "en": "eef6d82e0b0d7afd",
+    "text": "a sign-up link this realm mailed, so step 2 may go on"
   },
   "caches.store.revocation.ca-certificates.title": {
     "en": "c65adefa5d027d1a",
@@ -1503,6 +1563,22 @@
     "en": "33e19c1540ed3a70",
     "text": "Walang expiry: binibilang muli sa bawat dead-letter sweep, isang entry bawat stream."
   },
+  "caches.store.ssh_user_ca.issued.title": {
+    "en": "d075b5ec478b0ed7",
+    "text": "Mga inisyung SSH user certificate"
+  },
+  "caches.store.ssh_user_ca.issued.description": {
+    "en": "75dbc5d0d0bd9054",
+    "text": "Isang hilera bawat OpenSSH user certificate na inisyu ng SSH user CA ng realm na ito, ayon sa serial: kanino ito (urn:uuid), ang fingerprint ng key, ang mga principal nito, ang tagal nito at kung na-revoke ito. Kailanman ay hindi isang key."
+  },
+  "caches.store.ssh_user_ca.issued.bound": {
+    "en": "e9eaf8f07040a227",
+    "text": "Ipinapatupad: ang mga hanay na hawak ng isang proseso ay isang on-demand na window ng 5,000 bawat realm; umaalis ang isang hanay sa store kapag nag-expire ang sertipiko nito."
+  },
+  "caches.store.ssh_user_ca.issued.lifetime": {
+    "en": "fdcbaa82a4ac533d",
+    "text": "Hanggang mag-expire ang certificate."
+  },
   "caches.store.tls.client-certificate-identities.title": {
     "en": "6621d01bf0591364",
     "text": "Mga identity ng client certificate"
@@ -1606,6 +1682,38 @@
   "caches.store.xacml.parsed-policies.lifetime": {
     "en": "6ba64c6240c222a0",
     "text": "Walang expiry: naka-key sa nilalaman, kaya bagong entry ang na-edit na policy at nawawala ang lumang parse nito kapag ito na ang pinakamatagal nang hindi nagagamit."
+  },
+  "caches.store.xacml.pep-tickets.title": {
+    "en": "d8dab9277ae943e0",
+    "text": "Mga Basic ticket ng remote PEP"
+  },
+  "caches.store.xacml.pep-tickets.description": {
+    "en": "1cdd4ca49053b643",
+    "text": "Ang mga ticket na ibinigay ng isang wastong POST /xacml/pep/basic sa isang remote PEP, nakatala sa SHA-256 ng bawat isa; hindi iniimbak ang ticket mismo."
+  },
+  "caches.store.xacml.pep-tickets.bound": {
+    "en": "4dead9c8be3539ac",
+    "text": "Ipinapatupad: 10000 bawat realm, inaalis ang pinakaluma; bina-validate muli ng PEP ang Basic credential."
+  },
+  "caches.store.xacml.pep-tickets.hitMeaning": {
+    "en": "484401484f6f539d",
+    "text": "may natagpuang ticket sa pamamagitan ng digest nito"
+  },
+  "caches.store.yubiotp.inventory.title": {
+    "en": "f2915b8ab9e4a37c",
+    "text": "Inventory ng Yubico OTP"
+  },
+  "caches.store.yubiotp.inventory.description": {
+    "en": "c58db5407fb1dcbe",
+    "text": "Isang row bawat YubiKey OTP na in-import ng administrator mula sa isang CSV, naka-key ayon sa serial: hindi naka-assign (naka-seal ang AES key nito), naka-assign sa isang tao (inalis ang secret, nasa entry na niya ngayon) o retirado."
+  },
+  "caches.store.yubiotp.inventory.bound": {
+    "en": "1b2409611ca2ae53",
+    "text": "Ipinapatupad: ang mga row na hawak ng isang proseso ay isang cache na 5,000 bawat realm; itinatapon ang pinakaluma at binabasang muli mula sa store kapag hiningi ulit."
+  },
+  "caches.store.yubiotp.inventory.lifetime": {
+    "en": "4f13467dac65d62f",
+    "text": "Hanggang alisin ang isang hindi naka-assign na token; itinatabi ang naka-assign o retiradong token."
   },
   "caches.lru.default.description": {
     "en": "777e71be96460478",

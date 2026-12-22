@@ -30,6 +30,25 @@ same for everybody, no secret) come from `/web/locales/console-all/<tag>.json?v=
 compressed and cached at the edge, where an API answer could be neither (BREACH).
 A file that cannot be had falls back to the plain `GET /admin-api/console`, which
 still carries them, so a page is never drawn in bare keys.
+## A SENSITIVE VALUE IS DRAWN MASKED, AND SHOWING SOMEBODY ELSE'S IS AUDITED (ASVS 5.0.0 14.2.6, 2026-11-30)
+
+**No page masks by hand.** The runtime reads `masking` off `GET
+/admin-api/me` into `common/web_mask.ts` (`setPolicy()`), and the shared
+renderers that draw a directory value by attribute name ask it:
+`GroupsPage.attributeTable()` (a person's Directory entry tab, a group's,
+a role's), `WebKit.maskedValues()` (every Directory → LDAP page),
+`WebKit.fieldGridCell()` (the Attributes tab; the field stays in the form
+while hidden) and the person page's read-only attribute table. Show asks
+`POST /admin-api/console/directory/reveal-value` first and reveals only on
+its yes (`common/CLAUDE.md`, `sensitive_values.ts`). Masking keeps a value
+off the screen; the page already holds it, so the audit row records a Show
+pressed, not access to the data. **A new page that draws
+an entry's values goes through one of those, or `WebMask.cell()`**, with the
+entry's DN, or its values are drawn plainly. Not swept, on purpose: a SPIFFE
+registration entry's attribute table (`spiffe/web_spiffe.ts`), which holds no
+person's data, and the one-time pages that show what an administrator just
+generated.
+
 ## A DESIGN CONSTRAINT: NO PAGE MAKES A READER SCROLL FOR A SECTION (rcbj, 2026-10-02)
 
 > "The user shouldn't have to scroll through multiple pages of settings to
@@ -155,7 +174,110 @@ It also reads the SESSION store, which `../authn/authn.ts` owns.
    the one control the shell had turned off.
 
    A drill-down view returns `up` — `upTo(section, leaf, listView)` — and
-   `respond()` threads it to `page()`. It makes the active tab a LINK as well.
+   `respond()` threads it to `page()`. **A static page row may add crumbs
+   between the section and the leaf** (`upVia(query, t)`, #1760), through
+   `trailBar()`'s `via`, as #1068's person pages are. **Every drill-down's
+   trail names the tab it was opened from** (rcbj, 2026-11-14): a remote
+   PEP's page is *XACML › Remote PEPs › the PEP* and a route's page *XACML ›
+   Remote PEPs › the PEP › Reverse proxy › the route*, each tab crumb a link
+   to that tab (by the tab's own label) and the PEP a link to its page, so
+   the section crumb is the page itself, with no fragment. **A drill-down
+   at a path of its own may be drawn inside its parent's tabs** (the remote
+   PEP route page, rcbj 2026-11-14): `kit.tabbedPanels()` and
+   `subTabbedPanels()` take a panel's `href` (a tab linking to that tab on
+   the parent page, no panel drawn; the one panel drawn is then the `first`,
+   shown and marked current with no fragment), so the route page draws the PEP page's
+   bar with Reverse proxy current and its sub-tabs with Configured Routes
+   current, the route inside. **Both are drawn inside the XACML page's own
+   bar** (rcbj 2026-11-15: three rows on the route page, two on the PEP's),
+   Remote PEPs current and every other XACML tab a link to
+   `/admin/xacml#<tab>` (`XacmlPage.withinXacmlTabs()`, the one tab list
+   `XacmlPage.xacmlTabs()` that `/admin/xacml` draws too). Three levels
+   needed no change to the kit: every rule of the stylesheet is a child
+   rule on its own `.tabs` or `.subtabs`.
+
+   **A DRILL-DOWN DRAWN INSIDE A PARENT'S TABS LINKS EVERY TAB BACK, TITLES
+   ITSELF, AND OFFERS A BACK LINK** (rcbj 2026-11-15: *"clicking on that
+   leaves you trapped on the route detail sub-subtab"*). The trap: the tab
+   of the one panel drawn was `#<its id>`, a fragment of the DRILL-DOWN's
+   own page, so Configured Routes, Reverse proxy and Remote PEPs on a
+   route's page each pointed at the route's page and the runtime, finding
+   the same path and query, only set the fragment. On a drill-down no tab
+   is the page itself, so **every tab carries `href`, the current ones
+   included**: a panel with `html` is drawn whatever its `href`
+   (`WebKit.drawsPanel()`), its tab links to the `href`, and it is still
+   the `first`, shown and marked current with no fragment — the
+   stylesheet's `a.first` rule, and `markOpenTabs()`, which falls back to
+   the `first` link when no link's fragment holds the target. The runtime
+   needed nothing: a tab whose `href` is another page goes through
+   `onClick()`'s `go()` like any link. The panel then opens with
+   `kit.drillTitle()`: *← Back to routes* directly under the innermost tab
+   row (rcbj: *"just below the 'Configured Routes' tab marker"*), then
+   *Route detail: <id>* with the path beside it — an indented heading with
+   the tab colour's bar (`.drilltitle`) as the level below that row, rather
+   than a fourth row of one tab, which would offer nothing to press but the
+   page.
+   The trail names every level: *XACML › Remote PEPs › the PEP › Reverse
+   proxy › Configured Routes › the route*, Reverse proxy linking to
+   `#xacml-pep-tab-proxy` and Configured Routes to
+   `#xacml-pep-proxy-routes`. `tests/xacml_pep_console.js` X/W/T/K hold
+   all of it.
+
+   **A TABBED PAGE'S TRAIL ENDS AT THE OPEN TAB AND SUB-TAB** (rcbj
+   2026-11-15: *"the breadcrumb trail does not correctly show Admin
+   console->XACML->Remote PEPs->PEP Name->Listener->Create a new
+   listener"*). **This reverses the rule recorded with `07f0f12a2` and
+   `f902f7a84`**, that a tabbed page's own trail names no open tab because
+   it is drawn with the view and a tab press changes only the fragment, so
+   a tab crumb would go stale on the first press. The staleness was the
+   whole argument, and the runtime answers it: the trail is drawn again on
+   every fragment change, without drawing the page. **It is generic, in
+   the shared mechanism, never per page**:
+   * `draw()` reads the body's tab tree from the SAME string it draws
+     (`WebShell.tabTreeOf()`: each `.tabs`/`.subtabs` with its
+     `nav.tabbar` links and its `.tabpanel`/`.subpanel`s, every id inside
+     each panel, the bars nested in each), so the trail cannot name a tab
+     the page lacks, and node holds it with no DOM.
+   * `WebShell.openTabs(tree, fragment)` walks it as `markOpenTabs()`
+     marks the bars: in each bar the tab whose panel is or holds the
+     target, else its `first`, else its first — so with no fragment, or
+     one the page lacks, the trail names the first tab, and a tab alone
+     names its first sub-tab. **A tab that links to another page is open
+     but is no crumb** (a drill-down's rows, above): the walk goes on into
+     the panel drawn, and the route and listener pages, whose every tab is
+     such a link, keep their trails unchanged.
+   * `trailBar()`'s `tabs` and `self`: the page's own crumb becomes a link
+     to the page with no fragment, each tab crumb but the deepest a link to
+     its `#<id>`, and the deepest the plain leaf.
+   * `redrawTrail()` replaces `.card p.crumb` on every `hashchange` and
+     fragment `popstate` (a tab press, a tab crumb, Back), from what the
+     page was drawn with; `drawProblem()` and `drawShellRefused()` clear
+     it.
+   So every console page drawn with `kit.tabbedPanels()` or
+   `subTabbedPanels()` is covered: a PEP's page (its six tabs and the
+   Listener and Reverse proxy sub-tabs), `/admin/xacml`, OAuth, SAML,
+   Kerberos, OpenID4VC, SSF and SCIM, every `WebPages.PROTOCOL_TABS` page
+   (delegation, federation, OpenID Federation, provider commands, claim
+   providers, GNAP, UMA, TOTP, recovery codes, WebAuthn, device
+   registration, LDAP, WS-Trust, WS-Federation, PKI, TLS, groups, roles,
+   applications, devices, attribute sources, secret destinations),
+   Certificate issuance with its ACME, EST, SCEP and SPIFFE sub-tabs,
+   Server configuration → Listeners, and the application, user (its
+   Credentials and person-field sub-tabs), group, role and policy pages
+   with their sub-tabs. `tests/xacml_pep_console.js` TR holds it. **A remote PEP
+   LISTENER's page is the second** (rcbj 2026-11-15:
+   `/admin/xacml/pep/listener?pep=&listener=`, Listener › Configured
+   Listeners current, *← Back to listeners*, *Listener detail: <id>*, the
+   trail through Listener › Configured Listeners): both draw through
+   `XacmlPage.withinPepSubTab()`, the one wrapper for a drill-down of a PEP
+   sub-tab, so a third is a call, not a copy. It is drawn from the PEP's
+   own answer, so `listener` is the page row's `ownParams` — a name the
+   page reads from `ctx.query` and `WebPages.operationQuery()` never asks
+   the operation, which does not declare it (#1476) — and rule 7 owed
+   nothing. The environment's four listeners link to the same page,
+   read-only. `tests/xacml_pep_console.js` LS/LD/LT hold it. And `WebAnswers.landing()` sends that page's save to the route as it
+   is now called (a rename moves its address) and its removal to the PEP's
+   tab, the fragment kept with the notice before it. It makes the active tab a LINK as well.
    **The section label comes from `NAV`**, so a renamed tab cannot leave a trail
    naming the old one. **The last crumb is never a link**: a crumb that reloads
    the page you are on teaches a reader not to trust the ones beside it.
@@ -355,6 +477,17 @@ caller asking what pages this console has is asking the console about itself.
 Purity was not the test; ownership was. `configSettingsJson` is handed to the
 read layer, because `scimJson()` embeds this console's settings block and the
 alternative was for the page and `/admin-api/scim` to build it separately.
+
+**A ROW OF `SETTING_HOMES` IS A PROMISE THE PAGE DRAWS THE GROUP, AND
+`checkSettingHomes()` CANNOT HOLD IT TO THAT (#2049).** It checks that each
+group has one row and that each page is in `NAV`; whether the page's renderer
+draws a settings form is invisible to it. The OpenPGP group sat on Directory →
+OpenPGP keys, whose renderer draws a person's key, and every check passed while
+none of the eight settings could be changed. `tests/setting_homes_drawn.js`
+draws every page a row names as the static console does and requires a control
+for every setting of every group homed there. A new row goes on a page that
+draws `SettingsForms.forms()` from its answer's `settings` — a row of
+`PROTOCOL_SETTINGS_PAGES` does — or that test fails.
 
 **THEY ARE ALIASED BACK RATHER THAN REWRITTEN AT EVERY CALL SITE**, in one
 block under the requires. This file calls those names several hundred times —
@@ -593,6 +726,21 @@ override map — with a hidden `from` naming the page to return to.
 `configReturnTo()` checks that value against `SETTING_HOMES` rather than merely
 escaping it, because it ends up in a `Location` header; an unrecognised `from`
 is not an error, it is `/admin/config`.
+
+**`/admin/portal-pages` (#2452)** is Server configuration → Portal pages.
+The group is `Portal pages`, drawn as the user portal's sidebar: a section,
+then each page as a frame. Every section starts collapsed. A section other
+than Your account draws its own switch, `portalPages.section.<key>`, before
+its pages. Today a frame holds that page's show switch, and Overview's
+frame also holds `portalPages.overview.updateCore` and `updateExtended`,
+both off by default since #2484 (`portal/CLAUDE.md`). A later `portalPages.<key>.*` is drawn in the same
+frame, and a setting no page names is drawn under Other, so a homed key is
+not left off the page. Off hides that page, and off on a section hides
+every page in it, even when the person holds a credential that would keep
+it. On does not bring back a page a protocol switch has turned off, and
+hiding the page or the section does not turn the protocol off. Your account
+has no section switch. The page is that one form and nothing else;
+`portal/CLAUDE.md` says what the portal does with the value.
 
 So the rule `/admin/token-lifetimes` argued when it was the FIRST page to take
 config rows onto a page of its own is the rule this follows twenty-one times: a
@@ -1092,6 +1240,49 @@ owner-protection block, so the Groups, Roles and Applications Owners tabs float
 too. A refusal that comes back as `?error=` already floated, through
 `ConsoleRuntime.draw()`. **A new in-place refusal on these pages uses the
 helper, not `kit.warn()`.**
+
+### Every Directory object has a create page, and each calls out its required fields (#1132)
+
+**rcbj, 2026-11-20**: every object under Directory — Users, Groups, Roles,
+Applications, Devices, Attribute sources, Secret destinations, Policies — has a
+create page, and each calls out its required fields the way New user does.
+`/admin/groups/new`, `/admin/roles/new`, `/admin/devices/new`,
+`/admin/attribute-sources/new`, `/admin/secret-destinations/new` and
+`/admin/policies/new?kind=` joined New user and New application. Four rules:
+
+* **ONE CREATE FORM PER OBJECT.** Each list's inline Create (Register, Add)
+  tab became a link to the page (`WebKit.createLink()`), as the Users list's
+  box is; an unmarked second form beside a marked one would be the door that
+  is not. A policy kind keeps its New policy sub-tab, holding the link.
+* **THE SERVER SAYS WHAT IS REQUIRED.** Each page draws from its
+  `GET /admin-api/<object>/new`, whose `createFields` is
+  `admin-core/create_forms.ts`' table (a policy's from its kind, in
+  `newPolicyJson()`): a field is required exactly when the create refuses
+  without it. A page that decided it would outline what the create accepts
+  without, or miss what it refuses.
+* **ONE CELL** (`WebKit.createFields()`, `createForm()`, `requiredNote()`):
+  the field grid's `fg-required` — a red rule, an asterisk, "required" in
+  words — and the browser's `required`, with a note above the form naming
+  what is required. A policy's field table marks its rows the same way
+  (`fg-required-row`); a yes/no pair is never marked: No is checked when
+  the answer is no, so the field has no empty state. A field required
+  only for some choices (`requiredWhen`; a secret destination's region)
+  is marked the same way while that choice is selected — the outline,
+  the asterisk, the word required, the browser's `required` and the
+  note — and not while it is not. Changing the choice moves the mark.
+* **A REFUSED CREATE KEEPS WHAT WAS TYPED** (`WebAnswers` `CREATE_PAGES`):
+  each page posts to itself, its action resolved through the object's
+  `mirrors`, so a refusal redraws it with `state.draft` and the reasons in
+  the floating banner, and a create lands on what it made. A policy's form
+  posts to `/admin/policies` as it always did; its refusal keeps the draft
+  under `state.policyDrafts`, and a save lands on the kind's Named policies.
+* **THE NEW-POLICY NAME BOX SAYS "A name is required."**
+  `ConsoleRuntime.wirePolicyNames()` sets that custom validity on the text
+  input named `profile` or `name` in a form that posts `newProfile`. The
+  box stays `required`. A required empty field never reaches the submit
+  handler, so the bubble is the custom validity. The same sentence is what
+  the save returns, in the reader's language from the console catalog
+  (`consoleRuntime.policyName.required`, every base locale).
 
 ### Two forms post `action=create` and only one carries it as a button
 
@@ -1627,15 +1818,23 @@ than a nicety. That page walks the live router because a hand-kept list of
 routes goes stale the first time somebody adds one and the failure is silent in
 the worst direction — the page still looks complete. An algorithm table is the
 same shape of thing. So the JWS rows are `stsCrypto.JWS_ALGS`, the XML ones are
-the vendored `xmldsig.js`'s three tables, the Kerberos encryption types are read
-back through the codec's own `etypeName()` (those modules are VENDORED and
-cannot be edited to export a list), the SPIFFE key types are `spiffeCa.KEY_TYPES`,
-and so on for eleven modules.
+`xmldsig.js`'s three tables (this service's own since #363), the Kerberos
+encryption types are read back through the codec's own `etypeName()` (the
+codecs are this service's own since #1280; the page asks each type's name
+rather than keeping a second list), the SPIFFE key types are
+`spiffeCa.KEY_TYPES`, and so on for eleven modules. **An ENGINE's table is
+read through `common/crypto.js` since #2647** (rcbj: "Everything passes
+through the crypto module"): `stsCrypto.PQ_JOSE_ALGS` and `PQ_JOSE_COMPOSITES`
+are `pq_jose.js`'s arrays, `kerberosEtypeName()` and `kerberosEtypeSupported()`
+the codec's functions, `certificateKeyAlgorithmIds()`, `keystoreFormats()` and
+`exportCertificateKeyPair()` `key_material.js`'s — the same objects and calls,
+behind the door `tests/crypto_centralised.js` holds every feature module to.
 
 **`crypto_metadata.ts` is required at 20a, after `tls/tls_server`, and that is
 the constraint that decides the line.** It reads an algorithm table out of
-eleven modules — `common/crypto`, `pq_jose`, the vendored `xmldsig`,
-`krb5_crypto`, `webauthn`, `oauth2`/`dpop`/`client_auth`/`mtls`, `spiffe_ca`,
+eleven modules — `common/crypto` (and through it, since #2647, `pq_jose` and
+`krb5_crypto`), `xmldsig` (this service's own since #363), `webauthn`,
+`oauth2`/`dpop`/`client_auth`/`mtls`, `spiffe_ca`,
 `scim_auth` and `tls_server` — and requiring one it has not yet loaded would
 have REGISTERED ITS ROUTES THERE (rule 1). Since #50's R1 that is still true of
 `tls_server`, which is JavaScript, and no longer of `oauth2` or `webauthn`'s
@@ -1686,19 +1885,24 @@ blank cell and an unwritten cell look identical.
 ### THE POST-QUANTUM SECTION, AND WHY IT IS IN THREE PARTS
 
 Asked for on the day the page was written, and the headline is deliberately not
-the flattering one: **the signatures are partly post-quantum and the key
-establishment is entirely classical.** A page that said "supports ML-DSA"
-without separating them would be making exactly the claim this repository exists
-not to make.
+the flattering one: **the signatures are post-quantum where the realm's
+signature policy puts a post-quantum algorithm in force, and the key
+establishment is post-quantum only where it is in force** — TLS's ML-KEM hybrid
+groups (first in `tls.groups` by default, #212), JWE's ML-KEM and HPKE algs
+(`keys.offerKemEncryption`, `keys.encryptionKemAlgs`, #82) and XML Encryption's
+ML-KEM for a recipient whose certificate holds an ML-KEM key (#2601) — **and
+classical elsewhere.** (It read "entirely classical" until #82.) A page that
+said "supports ML-DSA" without separating them would be making exactly the claim
+this repository exists not to make.
 
 The two halves are reported apart because the THREAT differs, not the effort. A
 signature is verified at the moment it is presented, so a signature algorithm
 that falls in 2035 is a problem in 2035; a key agreement is not, because
 ciphertext captured today can be kept and opened when the machine arrives. So
-the surface that most needs a post-quantum answer here is the one that has none
-— there is no ML-KEM in this process, in JWE, in XML Encryption or on any TLS
-socket — and that row says so rather than letting the post-quantum signatures
-above it imply otherwise.
+the surface that most needs a post-quantum answer here is key establishment,
+and its rows say surface by surface where a post-quantum answer is in force and
+where it is not (`keyEstablishment.surfaces`, read from the settings in force),
+rather than letting the post-quantum signatures above them imply it everywhere.
 
 **Symmetric cryptography is a third category and is the one people get wrong.**
 Grover costs a square root rather than breaking anything outright, so the answer
@@ -1709,11 +1913,39 @@ computers. **Kerberos is therefore the family here least affected by any of it**
 opposite of what its reputation suggests, and is the sentence most likely to be
 "corrected" by somebody skimming.
 
-**The most instructive row is DPoP.** Its list excludes the post-quantum
-algorithms deliberately: a proof is bound through `cnf.jkt`, the RFC 7638
-thumbprint, which is defined for RSA, EC, OKP and oct and not for `AKP` — so a
-proof signed with ML-DSA would verify perfectly and bind to NOTHING. The gap is
-in the BINDING, not in the signature, and the page says which.
+**THE SIGNATURE ROWS ARE READ, NOT WRITTEN (#2755).** Until then
+`postQuantum.signatures` was a hand-kept list, and it fell behind the code by
+a whole release: it called access tokens "RS256, always", DPoP "classical,
+deliberately" (no RFC 7638 thumbprint for `AKP` — RFC 9964 has defined one
+since #150), every XML signature, X.509, verifiable credentials and WebAuthn
+classical, and counted "six" composites when there were seven — while
+*Algorithms, by surface*, read from the policy, was right on the same page.
+So `signatureSurfaces()` reads each row's `state` (`in-force`, `available`,
+`classical`), `inForce`, `postQuantum` and `settings` from
+`signaturePolicy.describe()` — the answer *Algorithms, by surface* draws —
+and, for what is in force, from the module that makes the choice
+(`oauth2.accessTokenAlg()`, the realm's hierarchy through `pki.describe()`,
+`webauthnPolicy.algorithmsOffered()`, each setting resolved as its signer
+resolves it). `PQ_SIGNATURES` keeps only the prose no table can hold — what a
+surface is and why it behaves as it does — and **none of it may say whether a
+surface is post-quantum**, because that is the part that went stale. The
+composite count is a template parameter. `tests/pq_signature_surfaces.js`
+fails when a row's state disagrees with the policy, in a realm with the
+defaults and in one that turns post-quantum signing off.
+
+**A ROW ASKS WHAT ITS SIGNER ASKS, AND ASKING CHANGES NOTHING (#2767).** The
+first version wrote second copies of the signers' rules, and they disagreed
+outside the defaults: a refused OpenID4VP or mdoc choice was in force, an HTTP
+message signature was narrowed by a JOSE list that does not apply to it, an
+XML algorithm with no certified key was in force, and SPIFFE showed the SVID's
+own key rather than its issuer's. So the JWKS row runs the two filters the
+route runs (over stand-ins, since the real keys are made on first use); XML is
+`helpers.xmlSignatureChoice({ read: true })`, the signer's own decision with
+no key made, no certificate asked for and nothing logged; SPIFFE is
+`pki.describeIssuer(realm, 'spiffe')`, both its keys; a federation statement
+is the CURRENT Entity Key's algorithm. What is only accepted is never
+`inForce`. The credentials row reads `keys.signingAlgorithms`
+since #2771, when the credential signer began to.
 
 ### FOUR SMALLER DECISIONS
 
@@ -2546,8 +2778,9 @@ in the root `CLAUDE.md`; do not add another by analogy.
 
 **THE ORDINALS IN THIS FILE ("the sixth slot", "the twelfth") ARE THE ORDER
 EACH WAS ARGUED IN, NOT A NUMBERING TO RELY ON** — `admin.ts`'s own comments
-give some of the same numbers to different slots. The inventory is the table
-under rule 3e in the root `CLAUDE.md`; cite a slot by its setter's name.
+give some of the same numbers to different slots. The inventory is
+`common/CLAUDE.md`'s *The slots that have passed rule 3e's test*; cite a slot
+by its setter's name.
 
 **`setLogoutReader()` is the sixth and `setCryptoReporter()` is the seventh**,
 and both passed that test in BOTH directions rather than one — which is the bar
@@ -2706,9 +2939,9 @@ owns the store, and reimplementing any of it here is how the console and an
   records the CHANNEL instead (`http`, `ldap`, `ldaps`, `grpc`, `internal`).
 * **A group in the directory now reaches a token, and still grants nothing.**
   `groups.claim` (ON by default) puts a claim naming somebody's group membership
-  in every access token, ID Token and both SAML assertions; `groups.claimName`,
-  `groups.claimValue` (`cn` or the whole DN) and `groups.claimFromMemberOf`
-  shape it. It is the one feature here that reads `ou=groups` back out. Nothing
+  in every access token, ID Token and both SAML assertions; `groups.claimName`
+  and `groups.claimValue` (`cn` or the whole DN) shape it
+  (`groups.claimFromMemberOf` is retired and ignored since #1622). It is the one feature here that reads `ou=groups` back out. Nothing
   reads the claim: no endpoint checks it and nothing decides anything on it, so
   the two sentences are kept apart everywhere they appear. It is defensible as
   ON by default only because the claim is OMITTED ENTIRELY for somebody in no
@@ -2801,7 +3034,12 @@ WHERE the code runs, not what it draws.
   read from disk. So the `svg` an answer still carries and the picture a
   browser draws are one code path, and `tests/console_web_bundle.js`
   (D1-pictures, D1-map) holds the bundle's drawing of every picture to the
-  answer's own `svg`, to the byte.
+  answer's own `svg`, to the byte. When the request names a language,
+  `admin-ui/picture_svg.ts` redraws `svg` and `picture.svg` from the
+  translated graph with that same code, and only when the picture's inputs
+  changed, so an English answer stays the bytes the model laid out.
+  `tests/picture_svg.js` holds the French federation map to the browser's
+  drawing, and the other pictures to theirs.
 * **WHAT THE ANSWER CARRIES FOR IT.** The delegation pictures already
   answered the graph (`graph`, or the map's `nodes` and `edges`) and `looks`;
   they add `drawing.verifiesCredentials`, the one fact about the realm a
@@ -2824,11 +3062,23 @@ WHERE the code runs, not what it draws.
 * **`?format=svg` IS DRAWN IN THE BROWSER TOO**, from the answer in hand
   (`WebPages.documentOf()`, a page row's `document`), and saved as a file.
   The API's own `format=svg` and every answer's `svg` and `picture.svg` are
-  still answered — nothing an existing caller reads changed — but the console
-  no longer reads them. Whether to retire them is rcbj's decision: the
-  console operations' `svg` is console-only markup (`mgmt-api/CLAUDE.md`
-  3cc), while `getCredentialLineage`'s `svg` and `format=svg` and
-  `getGeolocation`'s `picture.svg` are on management operations.
+  still answered. **KEPT (#1768, 2026-11-18).** An unread member is
+  investigated, not removed. The console lays its page out from the data
+  and does not fetch `svg` to display it. The member, and `format=svg`,
+  stay for a caller that saves the document, and they are the picture the
+  console would draw, in the caller's language. The console operations'
+  `svg` is console-only markup (`mgmt-api/CLAUDE.md` 3cc), while
+  `getCredentialLineage`'s `svg` and `format=svg` and `getGeolocation`'s
+  `picture.svg` are on management operations.
+* **A FOURTH PICTURE WAS BORN IN THE BROWSER** (2026-11-15):
+  `xacml/web_pep_picture.ts`, a remote PEP's Visual sub-tab, has no server
+  wrapper, no `svg` member and no `?format=svg`; it is drawn from the PEP
+  page's answer as it stands, takes this section's palette, hexagon and text
+  metric, and its key is drawn in the browser from its own catalog
+  (`consolePepPicture`). `xacml/CLAUDE.md` has it. A click on a picture's
+  box is a console navigation since then: `ConsoleRuntime.onClick()`
+  compares `tagName` without case, because an SVG `<a>` is `a`, and before it
+  every picture's link was a full page load that dropped the token.
 * **THE KEYS ARE STILL DRAWN ON THE SERVER** (`mapKey`): fixed markup — the
   delegation key out of the glyph functions, the federation key out of
   one-box graphs put through the real renderer — whose sentences the server
@@ -3939,6 +4189,16 @@ in `tests/protocol/sts_admin_console.js` asserts it in the realm that run
 creates — and asserts that **Refresh beside it still carries the prefix**, so
 the check cannot pass because the rewrite stopped working.
 
+**THE LINK NAMES THE PERSON THIS MENU IS SHOWING.** The href is `portalHref`
+plus `?login_hint=<gate.username>` (`WebShell.portalAccountHref()`), and `&`
+when that address already has a query. The portal keeps a different tab
+account (`sts-portal-account`) and sends that name on every authorize request
+it starts. A hint that matches no live session is the sign-in screen
+(`STS-AUTHN-0341`) even while this console's sign-on session is that person,
+which is what a stale portal account did. The query is what the portal
+prefers over its stored account. `AdminConsole.portalHref()` stays the bare
+address, and an empty username adds nothing.
+
 **ONE MEASUREMENT IS WORTH KEEPING, BECAUSE THE OBVIOUS ASSERTION IS WRONG.** A
 closed `<details>` in Chrome does not hide its children with `display:none` — it
 uses `content-visibility:hidden` — so the panel of a CLOSED menu reports a
@@ -4132,6 +4392,22 @@ membership** — `/admin/rbac`, `POST /admin-api/rbac/…`, an `ldapmodify` on 3
 636, and a SCIM PATCH — which is the point rather than a leak: a role no test can
 grant is a role no test can exercise.
 
+**THE FOURTH DOOR IS SHUT BY DEFAULT SINCE #2733 (rcbj, 2026-12-14).** A SCIM
+client is somebody else's provisioning system — another realm's outbound
+client, a SaaS — and a PATCH adding a member to `admin-write` made them a
+console administrator here: the demo of realm `acme` pushing to `partner`
+did exactly that. So `/scim/v2` refuses every write of a role group (the
+console's three and every other group conferring a built-in or native role,
+`roles.roleGroupOf()`) and every change or delete of an administrator's User
+— a console role by membership, or the bootstrap administrator
+(`admin_rbac.ts`'s `administers()`) — from EVERY caller, while
+`scim.protectAdministrators` is on (the default, per realm; `STS-SCIM-0091`).
+Off, the fourth door is open again as written above, #645's rule still
+standing for the Security Administrator's group (8a-ii). The outbound client
+keeps administrators out ALWAYS, with no setting (`scim/CLAUDE.md`). So by
+default there are THREE doors; the in-process test that used SCIM to grant
+a role turns the setting off (`tests/scim_protect_administrators.js` G).
+
 `ldap_server.js` fills `admin_rbac.ts`'s `setDirectory()` slot at its own require
 time, for the route-order reason the five slots below have (rule 3e). **That slot
 takes ONE OBJECT where the five here take separate functions**, and the concern
@@ -4245,7 +4521,8 @@ role and a realm role, held by the default realm's administrator by default
 and separable onto an account that is not an administrator. So `ROLES` has a
 third row — `security`, `admin.securityGroup` (`cn=security-admin`),
 **implying read and NOT write** — and everything 8a says about a role holds
-for it: a directory group, four doors, the roster of the realm signed in
+for it: a directory group, four doors (three while SCIM's are shut, #2733,
+8a), the roster of the realm signed in
 through (8d). What it gates is `common/security_operations.ts`'s, and the
 API's gate asks `admin:security` (SECURITY_ADMIN) for it INSTEAD of
 `admin:write`, refused in the gate itself (`STS-API-0138`) so that
@@ -4265,6 +4542,30 @@ API's gate asks `admin:security` (SECURITY_ADMIN) for it INSTEAD of
   get it, and a realm's open window hands out read and write only
   (`windowRoleIds()`).
 * **`sts-api-client`** is a member of SECURITY_ADMIN, as of the other two.
+* **A Security Administrator adds AND removes other Security Administrators,
+  and the last one of a realm is never removed** (rcbj, 2026-12-19, #3072:
+  "the security administrator should be able to add other security
+  administrators", "... remove other security admins from the group as
+  well"). **BY EVERY DOOR**: the directory asks
+  `securityRosterRefusal()` (`ldap/ldap_server.js`) wherever the realm's
+  `admin.securityGroup` group is written or deleted — `putEntry()` (so
+  `revoke()`, SCIM, the console's group acts), the LDAP modify and delete,
+  `deleteGroupEntry()` — and `securityRosterPersonRefusal()` at
+  `deletePerson()` and the LDAP delete of a person: a write leaving it
+  naming no present person, or deleting the last one, is `STS-ADMIN-1135`,
+  whoever writes, the service's own writes included (a consequence of a
+  person's delete runs after the entry is gone, so it takes nobody
+  present). `revoke()` asks it first itself for a sentence in this page's
+  words. **Across nodes** a write that takes a present person off and
+  leaves somebody is refused UNLESS it runs inside the roster state's claim
+  (`common/security_roster.ts`, `writeWithClaim()`): `revokeOnce()` (what
+  `rbacAction()` calls, so `/admin-api/rbac/revoke` and a two-person
+  approval's replay), SCIM's Group write and the LDAP modify each claim and
+  write again; of two removals of the last two exactly one is made, the
+  other `STS-ADMIN-1136`. The claim lives ten seconds, and its one false
+  refusal is a second removal from the same state inside them.
+  `tests/protected_fields.js` D18–D28, `tests/scim_protect_administrators.js`
+  H.
 
 `holdsSecurity()` is membership only — never the open window, for the LDAP
 socket's reason. `personValues()` / `groupValues()` are here because this
@@ -5597,7 +5898,7 @@ with the setting's short label as the summary; that fold is gone.
 
 What pays for it is that a setting's description has **three other doors** —
 `/admin/config?format=json`, `GET /admin-api/config`, and
-`docs/configuration.md`'s table — so the text is reachable without a mouse even though this page no longer draws
+`docs/v1.2.x/configuration.md`'s table — so the text is reachable without a mouse even though this page no longer draws
 it. Both were checked rather than assumed. **A field whose prose has NO other
 door does not get this treatment**, which is why the derived tooltips above add
 a title and remove nothing.
@@ -6150,8 +6451,8 @@ that its absence is a statement rather than an omission.
 
 `/admin/api-explorer/explorer.js` is the script, a separate resource rather than
 an inline block precisely so that `script-src 'self'` suffices and
-`'unsafe-inline'` is never needed — the rule the root `CLAUDE.md`'s table of six
-scripted pages states, applied here for the sixth time.
+`'unsafe-inline'` is never needed — the rule `common/CLAUDE.md` 3cl's table
+of scripted pages states, applied here for the sixth time.
 
 `/admin/api-explorer/openapi.json` is the document, **served from the console's
 own path rather than fetched from `/admin-api/openapi.json`**, and that is not
@@ -6444,11 +6745,24 @@ is untouched: Protocols → Shared Signals is what the streams are configured to
 do and holds every control; the group is what happened.
 
 **`/admin/ssf/dead-letters` IS READ-ONLY** (rcbj's choice). Revive and Drop its
-dead letters act on one stream and stay on that stream's card, which every
-stream row links to at `/admin/ssf#stream-<id>` — the card's `<h3>` carries that
-id now, and its dead-letter note links back filtered to the stream. Rule 7 is
+dead letters act on one stream and stay on that stream's own page,
+`/admin/ssf/stream?stream=<id>`, which every stream row links to; its
+dead-letter note links back filtered to the stream. Rule 7 is
 `GET /admin-api/ssf/dead-letters` with no POST beside it. `ssf/CLAUDE.md` argues
 the numbers.
+
+**THE STREAMS ARE A LIST AND THE COUNTERS ARE MONITORING'S (rcbj,
+2026-12-19).** Protocols → Shared Signals' tab drew every stream as a whole
+card, each with its five forms, so a page of streams could not be read as a
+list. It is a paged table now (`SsfPage.streamTable()`), each row a link to
+`/admin/ssf/stream`, a drill-down on the same operation asked with `stream`
+(`SsfPage.streamBody()`, the card it used to draw in full). The tiles that
+counted the streams, and CAEP's and RISC's four each, left the three tabs for
+**Monitoring → Shared Signals → Overview**, `/admin/ssf/overview`
+(`SsfPage.overviewBody()`), which composes `/admin-api/caep` and
+`/admin-api/risc` as `/admin/ssf` does. The filing rule above is why: a
+count is what happened. `tests/console_web_bundle.js` D-SSF-no-tiles,
+D-SSF-overview, D-SSF-list and D-SSF-stream hold it.
 
 **IT DRAWS THE FIRST CHART IN THIS CONSOLE**, and three choices were made rather
 than inherited:
@@ -6614,7 +6928,7 @@ generic field rows.
 ## `/admin/error-codes`: THE ERROR CODE TABLE, UNDER MONITORING (2026-09-12)
 
 The table is `common/error_codes.js` (rule 3ac in `common/CLAUDE.md`) and
-`docs/error-codes.md` is generated from it, so this page is not a third copy of
+`docs/v1.2.x/error-codes.md` is generated from it, so this page is not a third copy of
 the catalogue: it is the table FILTERED and PAGED with the one column a
 document cannot have — how many rows in this realm's held audit log carry each
 code, each count a link to `/admin/audit?code=`. **That column is why it is
@@ -6789,9 +7103,9 @@ its trust chain. `certificate_dialog.ts` is the ONE renderer both pages call;
 
 **IT HAS NO SCRIPT, AND THE ROOT CLAUDE.md'S TEST FOR ONE WAS PASSED RATHER
 THAN ARGUED AROUND.** A dialog is the thing a reader most expects a script
-behind, and this one needs none: the link adds `?certificate=<SHA-256>&from=<section>`
-to the page it is on, the route resolves that certificate and draws the page
-with the dialog over it, and the X and the Close button both go back to the page
+behind, and this one needs none: the link adds `?certificate=<SHA-256>&from=<section>#<section>`
+to the page it is on, the console draws that page with the dialog over it,
+and the X and the Close button both go back to the page
 without the parameter, at the section the link was pressed in. So both pages are
 still `script-src 'none'` (until #446, 2026-10-05), the URL is the open dialog (bookmarkable, reloadable,
 closed by Back), and only the certificate asked for is parsed. **The CSS
@@ -6808,10 +7122,14 @@ And the dialog is drawn at the foot of the page's own body, after every form, so
 it cannot be adopted into an open `<form>` by the parser — `--dump-dom` is the
 check, and `formsInDialog` is one.
 
-**`renderPki()` TAKES A SIXTH ARGUMENT** — the resolved view — and
-`/admin/crypto-metadata`'s route does the same inline. Both put the answer on
-their JSON as `certificateDetails`, so `?format=json&certificate=` answers for a
-page exactly as `GET /admin-api/certificates?certificate=` does. The crypto
+**THE STATIC CONSOLE COMPOSES IT** (#446). `GET /admin-api/pki` and
+`GET /admin-api/crypto` do not carry one certificate's details. That answer
+is `GET /admin-api/certificates?certificate=`, and both page rows compose it
+into `certificateDetails` when the query names `certificate`. `composeKeep`
+draws the body of a refusal too, so a refused open still opens the dialog
+and says why. The opening link's fragment is the section id `from` names: a
+Protocols page with no fragment shows Metadata, which is where View details
+on the Hierarchy tab landed until the fragment was on the link. The crypto
 report grew `certificateFingerprint` on the signing key, every curve key and
 every post-quantum key, `tls.certificates[]` and `spiffe.authorityFingerprint`;
 the signing key's `certificate` string had said *self-signed, SHA-256, serial 02,
@@ -7014,8 +7332,10 @@ plan. The `resource` is the default name, `oauthPermissionBaseUri` and
 `oauthAudience`; `scopes_supported` becomes `oauthPermission` with the resource
 prefix taken off; `oauthClientId` and the identifier are a random client_id in
 the registration shape; OAuth 2.0 is ticked. rcbj chose all four recommended
-answers: Admin Write plus the outbound policy with internal addresses refused in
-product, section 3.3 refused in product and warned in development, the document
+answers: Admin Write plus the outbound policy (in product a private address
+dialled and pinned when `security.outboundAllowedHosts` admits it, a literal
+public IP or cloud metadata address refused), section 3.3 refused in product
+and warned in development, the document
 kept on the entry (`oauthResourceMetadata`, `oauthResourceMetadataUrl`), and
 the prefix stripped.
 
@@ -7152,7 +7472,7 @@ the value stored, the value in force and whether it is ignored (a warning box
 lists the ignored ones, which is exactly where a realm was switched to product
 with a development-only value still stored); and NOT_YET. The prose — this
 file's section on the mode, `mode.js`, `global.mode`'s description and
-`docs/what-is-not-checked.md` — cited this page and `GET /admin-api/mode` for
+`docs/v1.2.x/what-is-not-checked.md` — cited this page and `GET /admin-api/mode` for
 two weeks before either was registered.
 
 Three decisions:
@@ -7265,7 +7585,7 @@ while the API documented `page`. It is the default name now.
 
 Monitoring → Caches, drawn by `caches_admin.ts` from
 `common/cache_registry.js` (`common/CLAUDE.md`, 3ap). It has two tables, in
-`docs/caches.md`'s order: the caches, then the replay caches and nonces. Each
+`docs/v1.2.x/caches.md`'s order: the caches, then the replay caches and nonces. Each
 store shows:
 - its name, description, lifetime, scope, owner and settings;
 - its current size, valid and expired entries, and maximum size;
@@ -7374,6 +7694,15 @@ an operator says ahead of time which certificate is whose. The Attributes
 tab's editor still does not offer `userCertificate`: its value is binary, and
 this block is its door. `mgmt-api/CLAUDE.md` has the API twin.
 
+The block is drawn on the **Key pairs** sub-tab (`ucred-keys`), after the
+assertion key pairs, together with **Message-signing certificates** and
+**TLS client certificates**. Self-issued IDs and the published DIDs are the
+next sub-tab, `ucred-self-issued`. The TLS client section issues from this
+realm's TLS Client Issuing CA with the directory entry's subject
+(`issue-tls-client-certificate` / `revoke-tls-client-certificate` on
+`POST /admin/users`). The leaf is not stored in `userCertificate`. The
+portal's own card is a different door and still issues `CN=<username>`.
+
 **An application's** (#1227, 2026-10-30) is the same block at the end of the
 application page's Credentials tab
 (`ApplicationsPage.applicationStoredCertificatesSection()`), drawn from
@@ -7381,7 +7710,7 @@ application page's Credentials tab
 `applicationsAction()`. It is drawn on EVERY application, not behind
 `forFamilies()`: a stored certificate authenticates the application at every
 door that reads a client certificate as one, whatever it is declared for. Its
-words are `consoleApplications.a2.stored*`, in the seven base catalogs.
+words are `consoleApplications.a2.stored*`, in every base catalog.
 
 ## `/admin/mail` AND `/admin/mail/outbox`: THE MAIL CHANNEL'S TWO PAGES (2026-09-22, #63)
 
@@ -8044,7 +8373,20 @@ page now is. He chose:
   (`common/CLAUDE.md`, the refusal paragraph).
   The overview's authentication table stays the identity register's
   acceptances.
-* **Sessions & tokens**.
+* **Sessions & tokens**. Under the sessions, **one line counts the
+  authentications that start no session and issue nothing** (rcbj,
+  2026-11-16): a client certificate on a request to the main port, an LDAP
+  bind, a SCIM or SPIFFE caller's credential, by protocol and method
+  (`UsersPage.withoutActivityLine()`, from `authenticationsWithoutActivity`
+  on the `?user=` reply, counted over the Authentications tab's rows). A
+  remote PEP that authenticated by certificate on every policy pull had an
+  empty tab that read as broken; it now says why it is empty.
+  **Every table on the tab starts at TEN rows a page** (rcbj, 2026-11-16;
+  `AdminViews.DEFAULT_ACTIVITY_PER_PAGE`) — a session's tokens, the tokens on
+  ended sessions, the tokens with no session, the other artifacts — and the
+  session blocks at five (`DEFAULT_BLOCKS_PER_PAGE`), each with the usual
+  `pageNavPair()` pager; `?per=` sets all of them. At the console-wide fifty
+  a remote PEP's RFC 7523 tokens were one long table with no pager.
 * **Attributes**: `personFieldsSection()`.
 * **Credentials**: four sub-tabs, `ucred-factors`, `ucred-password`,
   `ucred-keys` and `ucred-kerberos`, each one of the four sections that were
@@ -8178,7 +8520,7 @@ module always was, and imports the kit by its relative path.
 | `web_roles.ts` | The body of `/admin/roles`. The page and `GET /admin-api/roles` answer one view since #446 (`admin_views.rolesView(query)`: the register first, then `paging`, `shownRoles`, `applicationChoices`, the two menus and the settings), where the API answered the register alone. **The preview is composed in**: it is `GET /admin-api/roles/preview`, an operation of its own by design, and the page table's `compose` names it — the first page whose view is two answers. |
 | `../kerberos/web_kerberos_trusts.ts` | The Trusts tab on `/admin/kerberos` (#430 Phase 4): the realm's trust records, paged, with the health column, the `?trust=` drill-down with its edit, rotate-key and remove forms, and the add form; words from `consoleKerberosTrusts`, a finding drawn by its `kind`. The application's *Across trusts* panel is `web_applications.ts`'s `applicationAcrossTrustsSection()`, in the same namespace. `kerberos/CLAUDE.md` argues both. |
 | `../kerberos/web_kerberos_principals.ts` | The Principals-tab body on `/admin/kerberos`, formerly `/admin/kerberos/principals`, drawn inside its route until #446; its write controls follow the render context's `write`, where it read the gate's state. It was outside the parent project's COPY closure, owed until #1280. |
-| `../tls/web_tls_connection.ts` | **Monitoring → TLS connection** (#597, 2026-10-12), born static: no page module draws it. From `GET /admin-api/tls-connection` (`tls/tls_server.js`'s `connectionView()`): two tabs, Connection (TLS version, cipher, the client certificate the console's own request presented — verified or not, the identity gate, revocation) and Forwarded headers (`global.trustProxy`, `global.trustedProxies`, what was believed, every forwarding and client-certificate header). It replaced the development pages `/tls` and `/tls/forwarded`; Admin Read in both modes. **Filed under Monitoring because it REPORTS what arrived** (the console's filing rule), beside the node's own pages, and at a path outside `/admin/tls` so `admin_scope.ts`'s service-page prefix does not refuse it to a realm's administrator. **It describes its own API call, not the page load** — the lead says so; `tls/CLAUDE.md` argues why that is acceptable. Pinned to the front process (`NEVER_DISPATCHED`). The words are `consoleTlsConnection`'s, seven languages; the server's sentences are data, English. |
+| `../tls/web_tls_connection.ts` | **Monitoring → TLS connection** (#597, 2026-10-12), born static: no page module draws it. From `GET /admin-api/tls-connection` (`tls/tls_server.js`'s `connectionView()`): two tabs, Connection (TLS version, cipher, the client certificate the console's own request presented — verified or not, the identity gate, revocation) and Forwarded headers (`global.trustProxy`, `global.trustedProxies`, what was believed, every forwarding and client-certificate header). It replaced the development pages `/tls` and `/tls/forwarded`; Admin Read in both modes. **Filed under Monitoring because it REPORTS what arrived** (the console's filing rule), beside the node's own pages, and at a path outside `/admin/tls` so `admin_scope.ts`'s service-page prefix does not refuse it to a realm's administrator. **It describes its own API call, not the page load** — the lead says so; `tls/CLAUDE.md` argues why that is acceptable. Pinned to the front process (`NEVER_DISPATCHED`). The words are `consoleTlsConnection`'s, every base catalog; the server's sentences are data, English. |
 | `../tls/web_tls_trust.ts` | The body of `/admin/tls/trust`, its "not installed" answer included — the first route with an early `respond()`, which the route tool turns into an early return. |
 | `../ssf/web_ssf_dead_letters.ts` | The body of `/admin/ssf/dead-letters` and its chart, with the colours and the section's reasoning, drawn inside its route until #446. `durationText()`, which it and Metrics share, is the kit's. |
 | `web_audit.ts` | The body of `/admin/audit` and its five cell helpers. It drew from the view's server-side half (the wanted filters, the rows, a paging object, the whole known-user set) until #446, and draws from the JSON the API answers now, which gained `paging`, `knownActors` (which actors on the page have a user page) and `settings`. |
@@ -8192,18 +8534,20 @@ module always was, and imports the kit by its relative path.
 | `../oid4vc/web_vc_verifier_config.ts` | The Verifier request tab on `/admin/vc` and its five helpers, which read the verifier's configuration module while drawing until #446; they read the view now, which gained each format's wording and the requested claims outside the catalogue (`extras`, with their DCQL paths). |
 | `web_used_assertions.ts` | `/admin/used-assertions`, drawn from `GET /admin-api/used-assertions`, whose answer gained `paging` as an object beside the members it already spread. The route reads the view, which is asynchronous, and hands it to `usedAssertionsPage()`. |
 | `web_users.ts` | `/admin/users/new` (`newUserBody()`, from `GET /admin-api/users/new`, whose answer gained the `username`, each credential's `what`, every field the grid can draw — `fieldRows`, built by `admin_views.newUserFieldRows()`, each saying whether the simplified view offers it — the long-text attributes, `mailAvailable` and the persistence facts; a refused create's values ride on the page's view as `prefill`, never on the answer), and `/admin/users`, and its three cells (credential, second factor, source; `sourceCell()` given the registry's size rather than reading `stats`). The answer of `GET /admin-api/users` carries `paging`, `withActiveSession` and each row's `liveSessions` — counted in the view from the sign-on sessions by the rows' own identity key — and three facts the notes state: `personFieldCount`, `newUserContainer`, `registryKeeps`. |
-| `web_users.ts` (the person) | `/admin/users?user=` (`detail()`, the drill-down) and a name nothing knows (`unknown()`), with the page's thirteen sections moved beside it — the sessions and their tokens, the artifacts, how they authenticated, the directory entry, the second factors (`mfaSection()` with the e-mail factor, app passwords, verifications, devices and self-issued subjects), the key pairs, Kerberos, federation links, GNAP grants, the attribute grid and the controls. **The answer of `GET /admin-api/users?user=` gained `page`** (`admin_views.userPageData()`): the counts the tiles show, `back` and `params`, the credential store's report and three mechanisms' settings (`mfa`), the key-pair state without the private keys (`keyPairs`), the service-provider relationships a link may name, `person_editor.ts`'s field groups, who may act for them, and whether the risk standing was read (`riskAsked`). The unknown answer gained `registryKeeps`. **A credential leak closed with it**: the answer's `ldap` was the entry as stored — password hash, TOTP seed, recovery codes, private keys — and the directory reader slot now hands over `withoutSecrets()`'s copy (`tests/application_reveal_secret.js` 5). A refused form's values ride beside the answer as `state`, never in it. `WebKit.subTabbedPanels()` moved to the kit. |
+| `web_users.ts` (the person) | `/admin/users?user=` (`detail()`, the drill-down) and a name nothing knows (`unknown()`), with the page's thirteen sections moved beside it — the sessions and their tokens, the artifacts, how they authenticated, the directory entry, the second factors (`mfaSection()` with the e-mail factor, app passwords, verifications, devices and self-issued subjects), the key pairs, Kerberos, federation links, GNAP grants, the attribute grid and the controls. **The answer of `GET /admin-api/users?user=` gained `page`** (`admin_views.userPageData()`): the counts the tiles show, `back` and `params`, the credential store's report and three mechanisms' settings (`mfa`), the key-pair state without the private keys (`keyPairs`), the service-provider relationships a link may name, `person_editor.ts`'s field groups, who may act for them, and whether the risk standing was read (`riskAsked`). The unknown answer gained `registryKeeps`. **A credential leak closed with it**: the answer's `ldap` was the entry as stored — password hash, TOTP seed, recovery codes, private keys — and the directory reader slot now hands over `withoutSecrets()`'s copy (`tests/application_reveal_secret.js` 5). A refused form's values ride beside the answer as `state`, never in it. `WebKit.subTabbedPanels()` moved to the kit. **Since #1955 P4 the second-factor section draws an HOTP token** (`mech.hotp*`: how it was provisioned, an imported token's vendor and serial, last used) with **Clear the one-time code token**, posting `clear-hotp` with the evidence field as `clear-totp` does. |
 | `web_delegation.ts` | The delegation pages and the pieces they share (#446): a party, a row of the register, a box and a line of the picture, the two choosers, the policy and permission sections, and `drawing()` — the answer's `svg` with the two links under it. **The drawings stay laid out on the server**: dagre runs here, an answer carries `svg`, `drawing` and `looks`, and the key is markup drawn from `delegation_map.ts`'s glyphs (`AdminViews.delegationMapKey()`, the answer's `mapKey`). **`facts` is what `known` was**: the cells took the user keys the console had seen and asked `applications.get()` while drawing; an answer carries `facts` (`AdminViews.delegationFacts()`), `users` and `apps` for the names in it only. **The two choosers are searched and paged by the view** (`AdminViews.delegationChooser()`, `chooserPane()`'s `slice`), because the person catalogue is everybody this service has seen. **Every delegation page is drawn here, each from an operation of its own** (an `AdminViews.*Model()` the page and the operation share, each answering `format=svg` as the page does): `acts()` — `/admin/delegation` from `GET /admin-api/delegation`, whose answer is the page's model since #446 (the acts as before, `allowed`, `delegationPolicy`, the other six lists paged, the choosers and the two sections' views); `map()`; `chain()`, `application()`, `user()` (`/admin-api/delegation/chain`, `/application`, `/user`); `allowed()` and `cluster()` (`/delegation/allowed`, `/delegation/cluster`); `settings()` (`GET /admin-api/delegation-settings`, the register with `AdminViews.permissionsListStateOf()`); and `credential()` — `/admin/tokens/credential` from `GET /admin-api/tokens/credential` (`credentialLineageModel()`, each generation's `holder` and `originLabel`). The console's own copies of the shared pieces, thirty-four methods, were removed with the last of them. `tests/console_web_bundle.js` records one delegation act and draws the pages with example queries (`EXAMPLES`), so a chain, a person and a lineage are compared and not only the empty pages. |
 | `web_dashboard.ts` | `/admin`, the console index (#446): the totals, the guide — every page this reader may see, grouped as the sidebar is (`consoleGuide()`, `guideItem()`, `isNavGroup()`) — what the console deliberately does not do (`notDone()`, in development mode only, #753), and where the JSON is. Drawn from `GET /admin-api/status`, which answers `AdminConsole.dashboardJson()` since #446: `consoleJson()`'s totals and `sections` (`visibleSections()` for the caller's gate), `persistence`, `testDouble` and `base`. `dashboardJson` is the fifth name `tests/admin_actions_layer.js` lets the API call on the console: the guide is the console describing its own pages. |
 | `web_sts_metadata.ts` | `/admin/sts-metadata` (#446): `sts_metadata.ts`'s `renderInner()` and its helpers, drawn from `GET /admin-api/sts-metadata` (`StsMetadata.pageJson()`: `metadataJson()` with the router's `rows`, `https`, `rfc9700`, the authorization servers served and the group order). The router is still read on the server — that is the page — and the operation requires `sts_metadata.ts` lazily, since it is built last. `tests/console_web_bundle.js` D-drift asks that answer for undocumented and stale paths in process, the check `tests/protocol/sts_metadata.js` makes over HTTP. |
 | `web_forms.ts` | Which `/admin-api` operation a console form is (#446, step 5). The static console has no server of its own, so a submitted form goes to the operation that mirrors it, read off `GET /admin-api`'s `operations` — every operation's `mirrors` (rule 7's declaration) and an action route's per-action path. A form resolves by its page and its `action` field, or by its page alone where one POST operation mirrors it, or by the action its page is named after (`POST /admin/keys/export`); anything else is null and the runtime refuses it rather than guess. `tests/console_web_bundle.js` F0 holds that every POST form a converted page draws resolves (378 form actions on 2026-10-05). |
 | `web_shell.ts` | The console's frame (#446, step 5): the sidebar (brand, realm chooser, the sections this reader may see), the head row (title, refresh, account menu), the trail, the gate's banner, a realm's removal banner, and the foot (persistence, the build, what the process runs as). `frame(shell, page)` draws it from the SHELL ANSWER, `AdminConsole.shellJson()` — `GET /admin-api/console` — and the page's own `title`, `active`, `up`, `inner` and realm-relative `path`. **`page()` draws through it** — no served page does since 2026-10-08, when the realm chooser became a page of its own (`RealmChooser.page()`); `tests/realm_retiring.js` still draws its banners through it; the frame it replaced (`pageLegacy()`) and the byte-for-byte parity test that held the two equal were deleted after the cutover (#446). The shell answer keeps the old frame's two gates apart: `gate` for the banners (what a caller handed `page()`), `navAuthority` and `sections` from the request. The constants the frame draws with (`MAX_CRUMB`, `SIGNOUT_PATH`, `REALM_SWITCH_PATH`, `ACTIVE_NAV_FOCUS`) and the open-gate banner live here. `shellJson` is the sixth name the layer test lets the API call on the console. **Since #454 the frame is reached with ADMIN_CONSOLE alone**, which the console's client confers on everybody signing in to it, so a person holding neither console role gets an answer rather than a 403 — and that answer carries no sections and no runtime facts (`holdsNoConsoleRole()`): the banner says what they hold, and nothing behind a link would let them in. |
-| `web_runtime.ts`, `web_console.ts` | **The static console's runtime** (#446 step 5), bundled by `build-typescript.sh` as `admin-ui/console.js` from `web_console.ts`, which only hands `ConsoleRuntime` the browser's objects and starts it. Sign-in is the code flow with PKCE S256 at the authorization server of the realm the console was opened in, `resource` that realm's `/admin-api`; the verifier, state and return path cross the redirect in sessionStorage, the tokens are held in memory only (a reload signs in again, silently while the sign-on session lasts). DPoP on every request with a non-extractable P-256 key made per page load, `ath` on API proofs, a server's nonce kept and a `use_dpop_nonce` refusal retried once, the refresh token rotated with the same key. Pages are routed on the console's own paths and drawn by `WebPages.render()` in `WebShell.frame()` (the shell is `GET /admin-api/console`, whose gate is the TOKEN's — `AdminApi.consoleGateOf()` over `meJson()`); a POST form goes to `WebForms.resolve()`'s operation or is refused; an act's answer is drawn as `respondToAction()` drew it, a reveal on the page that asked, a file saved; the realm switcher moves in place. Every browser object arrives through the constructor, which is what `tests/console_runtime.js` drives. **Served since the cutover (step 6)**: `/admin` and `/admin/*` answer the shell document with this script (`AdminConsole.shellDocument()`, drawn and sent through `common/shell_document.ts` since #570, its bytes unchanged), any other method 404. **No submit button stands in for it** (moved verbatim from the root `CLAUDE.md`'s scripted-pages table, 2026-10-13): a form has nowhere to post but the API, which takes a token a page without script cannot hold, so the shell's `<noscript>` says the console needs its script and nothing else is drawn; its policy adds `connect-src 'self'` beside `script-src 'self'`. **What it shares moved to `common/` on #570** (`common/CLAUDE.md`, 3cl): `ConsoleRuntime extends SpaClient extends WebPage`, both now `common/web_spa_client.ts` and `common/web_page.ts`, and `realmLinks()`, `targetFragment()` and `saveBase64()` are `WebPage`'s; the formatter is `common/web_messages.ts`; `sendConsoleFile()` and `acceptedEncoding()` hand their work to `ShellDocument`. Two rules it keeps from the server's form parser: a `formaction`'s query and the pressed button's value each TAKE THE PLACE of a field of the same name (Generate secret is `action=generate-secret` beside a create form's hidden `action=create`; since #454 that helper is the console's own operation, `/admin-api/console/applications/generate-secret`, and the runtime's form table is `GET /admin-api/console/operations`, both kinds, where it was the management index, and its request schemas come from both documents), and `shapeFields()` sends a form as its operation's schema takes it — a `patternProperties` member (the field grid's boxes) kept, a column of `attribute` boxes carried into `attributes`; `tests/console_web_bundle.js` F1b fails on a value dropped on the way and F0b on a named button that would be sent as its form's action. **A JOINED FIELD (#219)**: a control named `a|b` whose values are `x|y` is sent as the two fields `a=x` and `b=y` (`splitJoinedFields()`), which is how a form offers only the pairs that go together — Monitoring → Risk's *Dataset and its format* — without the API taking a combined member; F1b sends forms through the same split. **A SESSION THAT ENDS DOES NOT TAKE THE PAGE WITH IT (#508, rcbj 2026-10-07)**: a request that needs a sign-in WAITS (`send()` over `sendOnce()`), under a bar whose *Sign in again* opens the realm's own `/oauth2/authorize` in a popup (state prefixed `popup.`); that window's callback hands the code back over the `sts-console-signin` BroadcastChannel and closes, and this page redeems it with its own verifier and DPoP key and sends what was waiting, once — nothing for a different `sub`. *Sign in on this page* (and every case the popup cannot serve) keeps the forms' values in sessionStorage (`sts-console-restore`; never a password, file, hidden field or anything named for a secret, `keepsField()`) and the address with its fragment, and puts them back after for the same realm, page and person, saying nothing was sent. **Re-authentication is always the central sign-in** (rcbj): nothing here authenticates, extends a session or keeps one alive — a session is absolute, and a fresh sign-in by the same person adds an event to it without moving its end, which is why there is no 'stay signed in' warning. `tests/console_reauth.js` holds it with stand-ins. |
+| `web_runtime.ts`, `web_console.ts` | **The static console's runtime** (#446 step 5), bundled by `build-typescript.sh` as `admin-ui/console.js` from `web_console.ts`, which only hands `ConsoleRuntime` the browser's objects and starts it. Sign-in is the code flow with PKCE S256 at the authorization server of the realm the console was opened in, `resource` that realm's `/admin-api`; the verifier, state and return path cross the redirect in sessionStorage, the tokens are held in memory only (a reload signs in again, silently while the sign-on session lasts). DPoP on every request with a non-extractable P-256 key made per page load, `ath` on API proofs, a server's nonce kept and a `use_dpop_nonce` refusal retried once, the refresh token rotated with the same key. Pages are routed on the console's own paths and drawn by `WebPages.render()` in `WebShell.frame()` (the shell is `GET /admin-api/console`, whose gate is the TOKEN's — `AdminApi.consoleGateOf()` over `meJson()`); a POST form goes to `WebForms.resolve()`'s operation or is refused; an act's answer is drawn as `respondToAction()` drew it, a reveal on the page that asked, a file saved; the realm switcher moves in place. Every browser object arrives through the constructor, which is what `tests/console_runtime.js` drives. **Served since the cutover (step 6)**: `/admin` and `/admin/*` answer the shell document with this script (`AdminConsole.shellDocument()`, drawn and sent through `common/shell_document.ts` since #570, its bytes unchanged), any other method 404. **No submit button stands in for it** (moved verbatim from the root `CLAUDE.md`'s scripted-pages table, 2026-10-13): a form has nowhere to post but the API, which takes a token a page without script cannot hold, so the shell's `<noscript>` says the console needs its script and nothing else is drawn; its policy adds `connect-src 'self'` beside `script-src 'self'`. **What it shares moved to `common/` on #570** (`common/CLAUDE.md`, 3cl): `ConsoleRuntime extends SpaClient extends WebPage`, both now `common/web_spa_client.ts` and `common/web_page.ts`, and `realmLinks()`, `targetFragment()` and `saveBase64()` are `WebPage`'s; the formatter is `common/web_messages.ts`; `sendConsoleFile()` and `acceptedEncoding()` hand their work to `ShellDocument`. Two rules it keeps from the server's form parser: a `formaction`'s query and the pressed button's value each TAKE THE PLACE of a field of the same name (Generate secret is `action=generate-secret` beside a create form's hidden `action=create`; since #454 that helper is the console's own operation, `/admin-api/console/applications/generate-secret`, and the runtime's form table is `GET /admin-api/console/operations`, both kinds, where it was the management index, and its request schemas come from both documents), and `shapeFields()` sends a form as its operation's schema takes it — a `patternProperties` member (the field grid's boxes) kept, a column of `attribute` boxes carried into `attributes`; `tests/console_web_bundle.js` F1b fails on a value dropped on the way and F0b on a named button that would be sent as its form's action. **A JOINED FIELD (#219)**: a control named `a|b` whose values are `x|y` is sent as the two fields `a=x` and `b=y` (`splitJoinedFields()`), which is how a form offers only the pairs that go together — Monitoring → Risk's *Dataset and its format* — without the API taking a combined member; F1b sends forms through the same split. **A SESSION THAT ENDS DOES NOT TAKE THE PAGE WITH IT (#508, rcbj 2026-10-07)**: a request that needs a sign-in WAITS (`send()` over `sendOnce()`), under a bar whose *Sign in again* opens the realm's own `/oauth2/authorize` in a popup (state prefixed `popup.`); that window's callback hands the code back over the `sts-console-signin` BroadcastChannel and closes, and this page redeems it with its own verifier and DPoP key and sends what was waiting, once — nothing for a different `sub`. *Sign in on this page* (and every case the popup cannot serve) keeps the forms' values in sessionStorage (`sts-console-restore`; never a password, file, hidden field or anything named for a secret, `keepsField()`) and the address with its fragment, and puts them back after for the same realm, page and person, saying nothing was sent. **Re-authentication is always the central sign-in** (rcbj): nothing here authenticates, extends a session or keeps one alive — a session is absolute, and a fresh sign-in by the same person adds an event to it without moving its end, which is why there is no 'stay signed in' warning. `tests/console_reauth.js` holds it with stand-ins. **READ SCOPES AT SIGN-IN SINCE #2168** (ASVS 5.0.0 10.2.3, rcbj's decision): `SCOPE` is `openid admin:read admin:console`; a write the API refuses `insufficient_scope` (which `/admin-api` names since #2168, `mgmt-api/CLAUDE.md` *`GET /admin-api/me`*) is stepped up by `writeStep()` over `SpaClient.stepUp()` (`common/CLAUDE.md` 3cl) — `admin:write` silently, `admin:security` silently only for a sign-in within `max_age=300` (`SpaClient.FRESH_MAX_AGE_S`) and with `prompt=login max_age=0` otherwise — and sent again from memory with the write token; a 401 on the write token drops it (and `insufficient_user_authentication` there steps again fresh, `NEEDS_FRESH_STEP`, rather than signing the read session in again); a #508 sign-in again drops every write token. Forms are drawn from `me.write || holds ∋ ADMIN_WRITE` (and the same for security), never from the read token alone — and so are the views' own `canWrite` (`/admin-api/logout`) and `you.write` (`/admin-api/rbac`) since #2200, through `AdminViews.apiGateStateOf()` over the gate's `adminApiHeldRoles()`, while the operation still refuses a write without the scope. **AFTER THE REALM SWITCHER (#2200)** the step is the SIGNING-IN realm's: `finishSignIn()` records `issuerPrefix`, and `resource()`, `callbackUrl()` and the authorization request's `redirect_uri` are `issuerUrl()`'s, so a service administrator on a realm's page is stepped by the default realm, where their account is, and the write goes to the realm on screen. `tests/spa_write_scope_step.js`, `tests/read_scope_gates.js` 1g. **Since #2220**: `start()` asks for session storage beside WebCrypto (`SpaClient.sessionStorageMissing()`); a blocked sign-in window says `consoleRuntime.reauth.popupBlocked`; the passkey upgrade asks `WebWebAuthn.missing()` before it begins anything; the Copy buttons go through `common/web_clipboard.ts` ("Copy failed" translated); and #508's form-state functions live in `common/web_page_state.ts`, kept here as delegates. |
 | `web_answers.ts` | **What a form's answer draws where a notice is not enough** (#446, the cutover): the three kinds of answer the deleted console handlers answered with a page. A secret shown once — a generated or reset password, an activation or reset link, an app password, a realm's bootstrap password, a keytab, an EAB key, a SCEP challenge, a private key (DID, RFC 8705 client certificate, a person's assertion key, a remote PEP's listener) — drawn in place, never on a URL or in the history (`once()`). A round trip that writes nothing — the grids' "+" and bin, the view switch — drawn again from what the form holds and never sent, because those forms' hidden `action` is the write (`roundTrip()`). A redraw from an answer — a refused create or edit with its boxes, Fill (`GET /admin-api/users/new?invent=`), Generate secret and a loaded RFC 9728 document in the new-application form, the PKI workbench's next draft (`workbench` on a pane action's answer), an OpenID Federation resolution (`redraw()`). `tests/console_answers.js` holds it. |
 | `web_account_api.ts` | `/admin/account-api` (#568): the OpenAPI document of `/account-api`, the user portal's API, drawn by tag from `GET /admin-api/account-api` — each operation, the portal page or form it mirrors, who may call it, its parameters, request body and answers, and the document's own link. **It calls nothing**, unlike the explorer beside it: every account API operation acts on the signed-in person's own account with their token, which a console token is not. Filed under Service beside the explorer. |
-| `web_explorer.ts` | `/admin/api-explorer` for the static console (#446), from `GET /admin-api/console/api-explorer` (#454: the console's own operation; the page documents and calls the MANAGEMENT operations alone, `/admin-api/openapi.json`), whose answer gained `who` and `scope` (the token's subject and scopes, filled by the API's handler), `realmPrefix` and `script`. **No token is embedded**: the page carries `data-console-fetch` and `mgmt-api/admin_api_explorer.js` sends every call, the document included, through `window.stsConsoleFetch`, which the runtime answers with its DPoP-bound token and a proof by its key. The page names its script in `data-script` and the runtime loads it after drawing, since `innerHTML` runs none. The explorer's stylesheet lives here and `admin_api_docs.ts` reads it. |
-| `web_post_login_activities.ts` | **Directory → Post-login activities** (#1111, #1123), born static, beside Policies. From `GET /admin-api/post-login-activities`: Activities (each started one with its state, groups, numbers and its runs' counts, and Pause, Resume or End where the state allows and `ctx.write` says so) and Start an activity (the groups chosen so far, the group search, the form). **The groups are chosen by `kit.chooserPane()`, several at once (#1123, rcbj)**: the pane is a slice the view cut (`groupChooser.pane`, twenty from the clamped `groupfrom`, the chosen left out), and a result is a LINK back to the page that adds its group to the page's own query parameter `groups` — its DNs separated by `;`, because a DN's commas would split a comma list, `pageParamsOf()` keeps only the first of a repeated parameter, a query value may hold no control character (`common/validation.js`), and RFC 4514 escapes a `;` inside a DN value. The list therefore survives the search, its paging and a reload with nothing held in the runtime, as `person` on `/admin/rbac` and `grantto` on `/admin/applications` do for one pick; each chosen group has a Remove link (the same list without it) and the start form carries one hidden `groups` per group, which `shapeFields()` folds into the operation's array. **Not #459's field search**: that machinery (a draft in `state`, presses answered in the browser) exists for a list edited inside a form that SAVES it; here the list is only the start's argument, and the chooser rcbj named is the one every other page uses. Picks and removals land on `#pla-groups`, inside the Start tab, which `:has(:target)` keeps open (#1084). **The CONTROLS, never the report** (rcbj on #1110): who was mailed is the `postLoginProgress` source in `/report`, which the page links to. **Since #1126 both tabs say what a started activity does at sign-in and by mail** (`about`, the Activities tab's `signIn` note, `groupsHint`, `startNote`), and the policy-off warning (`noActivity`) is gone: a running started activity asks its people whatever the policy says (`common/CLAUDE.md` 3ct). The words are `consolePostLoginActivities`'s, seven languages. |
-| `web_passkey_report.ts` | **Monitoring → Passkeys** (#942), born static: no page module draws it. From `GET /admin-api/passkey-report` (`common/passkey_report.ts`'s `reportAsync()`): Metadata (where the numbers came from, the filter as a GET form, Recount now only when `ctx.write` says so), then People, Algorithms, Models, Profiles, Attestation (#941's leaf certificate algorithm; empty when none of the counted keys recorded one) and, when the query names one, List. **The List's Next link carries `from`** (the view's `paging.nextFrom`) beside `page`, because a filtered list has no index and is read from where the page before stopped; its Export links are API resources the runtime fetches with the token and saves. Filed under Monitoring because it REPORTS who holds what; realm-scoped. The words are `consolePasskeyReport`'s, seven languages. |
+| `web_explorer.ts` | `/admin/api-explorer` for the static console (#446), from `GET /admin-api/console/api-explorer` (#454: the console's own operation; the page documents and calls the MANAGEMENT operations alone, `/admin-api/openapi.json`), whose answer gained `who` and `scope` (the token's subject and scopes, filled by the API's handler), `realmPrefix` and `script`. **No token is embedded**: the page carries `data-console-fetch` and `mgmt-api/admin_api_explorer.js` sends every call, the document included, through that element's `stsConsoleFetch`, which the runtime defines on it with its DPoP-bound token and a proof by its key. The page names its script in `data-script` and the runtime loads it after drawing, since `innerHTML` runs none. The explorer's stylesheet lives here and `admin_api_docs.ts` reads it. |
+| `web_post_login_activities.ts` | **Directory → Post-login activities** (#1111, #1123), born static, beside Policies. From `GET /admin-api/post-login-activities`: Activities (each started one with its state, groups, numbers and its runs' counts, and Pause, Resume or End where the state allows and `ctx.write` says so) and Start an activity (the groups chosen so far, the group search, the form). **The groups are chosen by `kit.chooserPane()`, several at once (#1123, rcbj)**: the pane is a slice the view cut (`groupChooser.pane`, twenty from the clamped `groupfrom`, the chosen left out), and a result is a LINK back to the page that adds its group to the page's own query parameter `groups` — its DNs separated by `;`, because a DN's commas would split a comma list, `pageParamsOf()` keeps only the first of a repeated parameter, a query value may hold no control character (`common/validation.js`), and RFC 4514 escapes a `;` inside a DN value. The list therefore survives the search, its paging and a reload with nothing held in the runtime, as `person` on `/admin/rbac` and `grantto` on `/admin/applications` do for one pick; each chosen group has a Remove link (the same list without it) and the start form carries one hidden `groups` per group, which `shapeFields()` folds into the operation's array. **Not #459's field search**: that machinery (a draft in `state`, presses answered in the browser) exists for a list edited inside a form that SAVES it; here the list is only the start's argument, and the chooser rcbj named is the one every other page uses. Picks and removals land on `#pla-groups`, inside the Start tab, which `:has(:target)` keeps open (#1084). **The CONTROLS, never the report** (rcbj on #1110): who was mailed is the `postLoginProgress` source in `/report`, which the page links to. **Since #1126 both tabs say what a started activity does at sign-in and by mail** (`about`, the Activities tab's `signIn` note, `groupsHint`, `startNote`), and the policy-off warning (`noActivity`) is gone: a running started activity asks its people whatever the policy says (`common/CLAUDE.md` 3ct). The words are `consolePostLoginActivities`'s, every base catalog. |
+| `web_hardware_tokens.ts` | **Directory → Hardware tokens** (#1955 P1), born static, beside Devices. From `GET /admin-api/hardware-tokens`: one tab, the realm's tokens (vendor, serial, model, holder, evidence source, the credentials on each, status), filtered by status and searched by serial or person, paged with `kit.pageNavPair()`, and **Report lost** on each active token where `ctx.write` says so, posting `lost` to `/admin/hardware-tokens`. In Directory for Devices' reason: the register is somebody's and the page is a destination; it is NOT a Devices tab, because a token is not a device (`common/hardware_tokens.ts`'s header). The words are `consoleHardwareTokens`'s, every base catalog. **A second tab since #1955 P4, `oath`**: the imported OATH token inventory, composed from `GET /admin-api/hardware-tokens/oath` under `oq`, `ostatus`, `opage` (so its pager moves its own list), with Assign (a username) and Remove on each row and the PSKC import form — the file pasted, or loaded into the textarea in the browser (`data-load-file`), and its pre-shared key or password in `type="password"` fields the browser sends once. Posts reach `import-pskc`, `assign-oath` and `remove-oath` on the same route. **#1955 P2 adds two tabs**, Enrol PIV (the PIV enrolment form for a named person, posting `enrol-piv`, drawn only where the view's `piv.profiles` lists a profile EST may issue) and Escrowed keys (the escrowed certificates of the person the Tokens tab's search names, each with Recover key, posting `recover-key`), and what either act hands over is drawn once by `web_answers.ts`'s `pivAnswer()`. **A person's sub-tabs since #2052**: `personTokens()`, `personOath()`, `personYubi()`, `personPiv()` and `personSsh()` draw the Hardware tokens, OATH tokens, YubiKey OTP, PIV and SSH user certificates sub-tabs of Directory → Users' Credentials tab with the same `tokensTable()`, `enrolForm()` (its person fixed), `escrowList()` and `sshList()`, from the answers the users drill composes (`personTokens`, `personOath`; `composeKeep`, so a refusal is a note on its sub-tab). Every form still posts to `/admin/hardware-tokens`; the runtime returns to the sub-tab. A search names a serial or a person, so `personView()` keeps the person's own rows. **#2071 adds a `yubiotp` tab and an SSH Issue form**: the imported YubiKey OTP inventory, composed from `GET /admin-api/hardware-tokens/yubiotp` under `yq`, `ystatus`, `ypage`, with the CSV import form and Assign (a person and one OTP) and Remove on each row (`yubiTable()`, `yubiTab()`), posting `import-yubiotp`, `assign-yubiotp` and `remove-yubiotp`; and `sshIssueForm()`, posting `issue-ssh`, on the SSH tab with a person box and on the person's SSH sub-tab with the person fixed (it replaced the note that only the person could issue one). The person's YubiKey OTP sub-tab lists their tokens from the composed `personYubi` (the same operation with `q` the person, read off their entry), and `web_answers.ts`'s `sshCertificate()` draws an issued certificate once, the trail through the person when it came from their sub-tab. Until #2071 the `/admin/yubiotp` lead said a batch was imported on this page, which had no form for it. |
+| `web_openpgp.ts` | **Directory → OpenPGP keys** (#1955 P6), born static, beside Hardware tokens. From `GET /admin-api/openpgp?user=`: three tabs — the person (key, Web Key Directory publication, mail encryption, S/MIME certificate), registering a key for them (issue the challenge they sign, paste back the key and the signed text) and the realm's directory (switch, domains). Every form posts to `/admin/openpgp` and reaches `POST /admin-api/openpgp/<action>`. Its person and registration bodies (`personBody()`, `registerBody()`) are also a person's OpenPGP and S/MIME sub-tab on Directory → Users (#2052, `personPanel()`). It draws NO settings form: the `OpenPGP` group was homed here until #2049, so none of its eight settings could be changed in the console; it is on Protocols → OpenPGP (`/admin/openpgp-settings`) now. Words: `consoleOpenpgp`. |
+| `web_passkey_report.ts` | **Monitoring → Passkeys** (#942), born static: no page module draws it. From `GET /admin-api/passkey-report` (`common/passkey_report.ts`'s `reportAsync()`): Metadata (where the numbers came from, the filter as a GET form, Recount now only when `ctx.write` says so), then People, Algorithms, Models, Profiles, Attestation (#941's leaf certificate algorithm; empty when none of the counted keys recorded one) and, when the query names one, List. **The List's Next link carries `from`** (the view's `paging.nextFrom`) beside `page`, because a filtered list has no index and is read from where the page before stopped; its Export links are API resources the runtime fetches with the token and saves. Filed under Monitoring because it REPORTS who holds what; realm-scoped. The words are `consolePasskeyReport`'s, every base catalog. |
 | `web_vc_status.ts` | Monitoring → Verifiable Credentials, `/admin/vc/monitor` (the Credential status tab on `/admin/vc` until #752): the lists on Metadata, the credentials on a `credentials` tab; its Suspend, Reinstate, Revoke and Publish now buttons are drawn only when `ctx.write` says so, and its paging is drawn from the view's `rowsPaging`. |
 | `../attribute-sources/web_attribute_sources.ts` | The body of `/admin/attribute-sources`. Its operation answered the register WITHOUT the page's `settings` until #446; both now answer `attributeSourcesView()`. |
 | `web_secret_destinations.ts` | **Directory → Secret destinations** (#221 P3, 2026-10-06), from `GET /admin-api/secret-destinations` (`common/secret_destinations.ts`'s `view()`): where a service account's rotated password is pushed, each destination with its location, `credentialSet`, whether it is usable and why not, and — when `ctx.write` says so — Test push, an Edit fold and Remove, and the add form. **Born static**: no page module draws it, and its forms resolve through the operation's `mirrors`. In DIRECTORY, beside Attribute sources, because a destination IS a directory entry (an application entry declared for `secret-destination`); rotation's status is Monitoring's (#221 P4). **The write-credential box is a password input that is never filled**, because the view never carries the credential (`common/CLAUDE.md` 3ce). |
@@ -8329,6 +8673,55 @@ the description as the tooltip), and comments here that cite the old names
 mean those. `sourceNote()` stays as a method, because the token-lifetime and
 SAML assertion rows draw a Source column of their own.
 
+**EVERY CLOSED LIST OF ALGORITHMS IS THE ORDERED PICKER (2026-12-08).**
+rcbj, after a demonstration video showed `keys.signingAlgorithms` as a text
+box: "I don't want people to have to know the algorithm identifiers to be
+able to configure iya-sts." A list row draws `orderedChoiceControl()` when
+it carries `ordered: true` and `csvValues`, so a new algorithm list owes
+both; `tests/algorithm_pickers.js` fails on a closed list of algorithms that
+is not ordered. **A `string` row may be ordered too**, for OpenSSL's colon
+lists (`tls.signatureAlgorithms`): `SettingsForms.separatorOf()` splits on
+colons, the hidden `.ordered` marker carries `:`, and
+`AdminActions.foldOrderedChoices()` joins with what the marker says. The
+marker is disabled with the boxes of a row that cannot be changed here, or
+every Save of its section would be refused (STS-ADMIN-0840).
+**Nothing ticked is refused only where empty is not a value (#2576,
+2026-12-09)**: `SettingsForms.emptyAllowed()` — the row's default, or its
+value now, is empty — is asked by the page (a `cfg-ordered-empty` note that
+holds nothing, instead of `cfg-ordered-none`) and by the fold, which saves
+the empty string there. Before it every section holding
+`keys.signingAlgorithms` or a signature policy list was unsavable on a
+default install. A picker finds its own notes by KEY, never the form's
+first, and `data-ordered-held` is the set of pickers holding a Save.
+**`tls.ciphers` and `tls.groups` are ordered `string` rows too (#2546,
+2026-12-09)**, and they are the case where a closed list does not mean a
+closed value: an OpenSSL cipher string has keywords and exclusions
+(`HIGH:!aNULL`) and the groups default has tuples (`… / X25519:P-256`).
+`csvValues` closes what the page DRAWS, and nothing refuses a value
+outside it (`string`'s check reads no `csvValues`). A colon list is split
+on `/` as well as `:`, and **a value the boxes cannot show is drawn as set,
+never dropped** (`consoleSettings.ordered.asSet`, the
+`cfg-ordered-as-set` paragraph). That is safe only because the rows are
+restart-only: their boxes and marker are disabled and post nothing, so a
+Save cannot fold a keyword or a tuple away. A runtime row whose value can
+hold what its boxes cannot show would need a fold that keeps it first;
+`tests/algorithm_pickers.js` I6 holds the two to restart-only.
+**Directory → Policies draws a `list` field with `values` the same way**
+(`PoliciesPage.chosenListControl()`: `<key>.choose.<v>`, `<key>.order.<v>`
+and `<key>.chosen` carrying the empty word), folded in the browser by
+`ConsoleRuntime.foldChosenLists()` before the form is read, because a
+policy's empty list is legal and its operation's schema is closed.
+**The encryption lists followed (#2546)**: the test found a list of
+algorithms by its NAME, so `krb5.enctypes` and the OpenID4VCI
+`…EncryptionEncValues` rows stayed text boxes. It now finds one by its name
+or by its values, and fails on any OPEN list of algorithms but `tls.ciphers`
+and `tls.groups` (OpenSSL grammar no box can draw: `HIGH:!aNULL`, tuples
+split by `/`). A list whose values are numbers or codes carries
+`csvValueNotes` naming each (`krb5.enctypes`: 20 is
+aes256-cts-hmac-sha384-192). An application's or a relationship's single
+algorithm is a choice from a closed set (`ATTRIBUTE_CHOICES`, an override's
+enum, the model's `allowed`), held by the same test.
+
 **THE BLOCK SAID THREE THINGS ABOUT THE PROCESS, AND THEY ARE IN THE VIEW
 NOW**, because a browser has no process:
 
@@ -8431,6 +8824,23 @@ is one:
 `ownerSearch()` in the runtime serves both searches and both modes; on a
 service account what a groups search leaves out is what the account holds,
 since the form carries no `owner` rows.
+
+**THE MAKE IS FOR GOOD, AND THE TAB SAYS SO (rcbj, 2026-11-15).** A service
+account is never made an ordinary person again (`common/CLAUDE.md` 3cd), so
+the *Make them an ordinary person* button and its two strings are gone, and
+the account's tab ends with `permanentNote` in their place. The Make on an
+ordinary person carries an unfolded amber box (`irreversibleWarning`, drawn
+as a bare `div.warn` because `kit.warn()` folds anything over a line) and a
+REQUIRED, UNNAMED checkbox (`#service-account-irreversible`,
+`irreversibleConfirm`): the browser's own constraint validation stops the
+Make, and the hidden default button Enter presses, until it is ticked — no
+script of this page's, which `script-src 'self'` would not run inline, and
+no member of the request, which `/admin-api` does not ask for. Every other
+button in the form is `formnovalidate`, so a Remove, a search or a Use is
+never stopped by it. The new-user screen draws `permanentNote` as a
+`div.warn` beside its Service account box, where a required checkbox could
+not be conditional on the box without a script.
+`tests/service_account_irreversible.js` section C holds both.
 
 ## A GROUP'S PAGE HAS AN OWNERS TAB (#603, 2026-10-12)
 
@@ -8710,7 +9120,7 @@ console request that walks a per-person store holds a request worker still.
   `?session=` reads that session's every record; a set is found by its
   `set:` index. The answer carries `coverage`, and `web_tokens.ts` draws a
   note where the list is not the whole register (`coverageNewest`,
-  `coverageHeld`, `coverageUnread`, in the seven catalogs).
+  `coverageHeld`, `coverageUnread`, in every base catalog).
 * **Monitoring → Metrics and the dashboard** take `userCountsAsync()`, where
   they built a row per person.
 * **Monitoring → Verifiable Credentials** pages before it builds rows:
@@ -8724,8 +9134,8 @@ console request that walks a per-person store holds a request worker still.
 A person's page draws each sign-on session's device binding under the
 session table: "Bound to this browser", then yes (with the algorithm),
 no, or "binding skipped" with the reason tokens
-(`consoleUsers.sessionBlock.deviceBoundSkipped`, in the seven base
-catalogs). The row's `deviceBound` is `deviceBindingOf()` — `fact` is
+(`consoleUsers.sessionBlock.deviceBoundSkipped`, in every base
+catalog). The row's `deviceBound` is `deviceBindingOf()` — `fact` is
 `bound`, `skipped`, `pending`, `timedout` or `none`, and `reasons` are
 the tokens. The API stays language-free. `pending`, `timedout` and
 `none` stay "No".
@@ -8734,7 +9144,7 @@ the tokens. The API stays language-free. `pending`, `timedout` and
 
 Monitoring → Audit export, `/admin/audit-export`. `admin-ui/web_audit_export.ts`
 draws the destination list and the add form from `GET /admin-api/audit-export`.
-The prose is the `consoleAuditExport` namespace (seven base catalogs). The
+The prose is the `consoleAuditExport` namespace (every base catalog). The
 nav label and the page title are `console.nav.audit-export` and
 `consolePages.title.audit-export`. The fourteen `auditExport.*` settings are
 `SettingsForms`, from the settings catalogs, and `SETTING_HOMES` already
@@ -8742,7 +9152,7 @@ names the page. Write controls are drawn when the shell says the reader can
 write (`c.write`); a reader with `admin:read` sees the figures. The lead
 says the figures are this process, and that a token and a secret header are
 sealed and absent afterwards. A test posts `test`. Each tab draws the
-documentation link to `docs/audit-export.md` (`common/web_doc_links.ts`,
+documentation link to `docs/v1.2.x/audit-export.md` (`common/web_doc_links.ts`,
 `audit-export.html`). A refused add or update is
 drawn again in place (`WebAnswers.redraw()`, `state.auditExportDraft`):
 the add form, or that destination's update form, open, with every posted
@@ -8751,7 +9161,7 @@ stored destination still draws both empty. A success stays a notice.
 Body template, Headers and Secret headers are labels beside their
 textareas, each with its own tooltip. A textarea inside the label took
 the hover, so the name's tooltip never appeared. Those sentences are
-also the management API's field descriptions and `docs/audit-export.md`.
+also the management API's field descriptions and `docs/v1.2.x/audit-export.md`.
 The delivery, the cursor and the twenty-first outbound exception are
 `common/CLAUDE.md` (3da). The operations are `mgmt-api/CLAUDE.md`.
 
@@ -8784,13 +9194,16 @@ the portal, never the page it is drawn on.
 
 Four tabs (`PROTOCOL_TABS`: `colours`, `layout`, `preview`, `settings`):
 
-* **Colours.** One form, `action=save`, the four colours as
+* **Colours.** One form, `action=save`, eight colours as
   `<input type="color">` named for their settings (`branding.accentColor`
-  …), so the runtime's `shapeFields()` maps them onto the save schema with
-  no renaming. The four are judged together by the core (a text and card
-  colour legal only as a pair). The contrast table and the derived tones
-  are drawn from the view. A SWATCH IS A DISABLED COLOUR INPUT: the console
-  is sent with no inline style, so a tone cannot be painted with `style=""`.
+  … and `branding.darkAccentColor` …, #1324), so the runtime's
+  `shapeFields()` maps them onto the save schema with no renaming. One
+  Save sends both palettes; the core judges each against its own card (a
+  text and card colour legal only as a pair). Each palette has its contrast
+  table and its derived tones, drawn from the view (`dark` is the dark
+  one; `colours` stays the light one). A SWATCH IS A DISABLED COLOUR
+  INPUT: the console is sent with no inline style, so a tone cannot be
+  painted with `style=""`.
 * **Layout and logo.** The layout radios, display name, alternative text and
   link (a second `action=save` form); the stored logo, drawn with `width`
   and `height` ATTRIBUTES at most 64 high (a style would be refused); the
@@ -8801,7 +9214,10 @@ Four tabs (`PROTOCOL_TABS`: `colours`, `layout`, `preview`, `settings`):
   logo*, `action=remove-logo`, drawn only while a logo is held.
 * **Preview (D5).** A `method="get"` form whose action is the view's
   `preview`, the ROOT-RELATIVE `/web/branding/preview`, and
-  `target="_blank"`. **Never the view's `previewUrl` or `logo.src`**: the
+  `target="_blank"`. The form carries the eight colours, the layout and a
+  colour scheme (`scheme` empty, `light` or `dark`; empty follows the
+  browser). **Never
+  the view's `previewUrl` or `logo.src`**: the
   runtime puts every drawing through `realmLinks()`, which prefixes it, so
   an address the API had already prefixed came out
   `/realm/x/realm/x/web/...` — a realm's logo broken and its preview a 404,
@@ -8818,8 +9234,8 @@ Four tabs (`PROTOCOL_TABS`: `colours`, `layout`, `preview`, `settings`):
   onto a realm override's Reset.
 
 Every write control is drawn `disabled` for a reader without Admin Write;
-the preview stays usable. The catalog is `consoleSignInAppearance` (seven
-languages); the documentation link is `sign-in-appearance.html`
+the preview stays usable. The catalog is `consoleSignInAppearance` (every
+base catalog); the documentation link is `sign-in-appearance.html`
 (`common/web_doc_links.ts`). `tests/branding_api.js` G holds the page.
 
 ## A page's query is not its operation's (#1476)
@@ -8831,3 +9247,60 @@ names each operation declares, and `web_runtime.ts` passes them to
 `WebPages.operationQuery()`, which leaves the rest on the address.
 `tests/tools/console_page.js` calls a handler directly and goes through
 no wrapper, so it needs no such filter.
+
+## Certificate sign-in's settings as form fields (#2080, rcbj 2026-11-24)
+
+rcbj set up a real PIV sign-in and could not find the settings, nor write
+them: `certSignIn.profiles` was a JSON box on the Listeners page's defaults
+tab. **The five certificate sign-in settings are a group of their own**,
+*Certificate sign-in*, homed on Protocols → PIV and on the Listeners page's
+**Certificate sign-in** tab (`SETTING_HOMES`, two pages); keys, variables and
+defaults are unchanged. **Six structured settings are drawn as editors**
+(`web_cert_sign_in.ts`, its header argues it): the profiles, `listeners.custom`
+and `listeners.realm`, `listeners.applications` (also over the Custom and
+Applications tabs' own boxes), and the two PIV PEM bundles.
+
+* **The value is still the box.** `SettingsForms.row()` draws a structured
+  setting as an editor's place plus a `<textarea name="<key">` under *As
+  JSON*; the editor's own controls carry no `name`, so the form posts exactly
+  what it did and the write rules judge it. Typing redraws nothing (the
+  field keeps its focus); a structural act redraws the editor.
+* **A value read is written back unchanged** — members, their order, a
+  `bindings` never set — and one the editor cannot read stays in the box with
+  the reason. `tests/cert_sign_in_editor.js` holds both.
+* **No digest in the browser.** A CA's SubjectPublicKeyInfo SHA-256 comes from
+  `GET /admin-api/tls/trust`'s `spkiSha256` and from the console form helper
+  `POST /admin-api/console/certificates/inspect` (`mgmt-api/CLAUDE.md`).
+* **A person's bindings** are a Credentials sub-tab, `ucred-cert-binding`:
+  the values held with Remove, and their certificate handed in to derive
+  `spki-sha256`, `issuer-serial` and `issuer-ski`, each an Add through
+  `users/add-attribute`. `ldap/person_editor.ts` canonicalises both doors.
+* **The PIV page links everything a smart-card sign-in needs** (its last
+  note and its links): the truststore, revocation, the custom listener, the
+  main port's optional client certificate, the authentication policy's smart
+  card row and the guide.
+
+## Transaction replay protection (#2447)
+
+`sendOnce()` asks `POST /admin-api/transactions` for an identifier only
+when the form table loaded in `ensureShell()` marks that call, and then
+sends `Iya-Transaction-ID`. The map is the method, a space and the path,
+from `GET /admin-api/console/operations`. A sign-out (`discardViews`)
+drops it. Until the table is loaded, and for every operation whose
+`transaction` is null, the call is unchanged. Since #2491 the sensitive
+acts are marked (`mgmt-api/CLAUDE.md`), so those forms ask. A GET, including the
+announcement poll, never asks. A 403 whose `WWW-Authenticate` names
+`insufficient_scope` is returned unread, so the existing step-up still
+runs. The door is `mgmt-api/CLAUDE.md`. `common/web_transactions.ts`
+reads the refusal's `error` and does not translate the sentence.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`AdminUiProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

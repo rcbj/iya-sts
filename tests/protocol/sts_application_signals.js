@@ -27,9 +27,13 @@
 // management API.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const names = require("./random_username.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -109,7 +113,7 @@ function postJson(url, payload, headers) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -142,7 +146,7 @@ async function drain(token, streamId) {
   const auth = { Authorization: "Bearer " + token };
   const r = await postJson(realmBase + "/ssf/poll", { stream_id: streamId,
     returnImmediately: true, maxEvents: 100 }, auth);
-  assert.strictEqual(r.status, 200, "poll: " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.raw.slice(0, 300));
   const sets = r.body.sets || {};
   const jtis = Object.keys(sets);
   if (jtis.length) {
@@ -223,9 +227,10 @@ async function test() {
     delivery: { method: POLL },
     events_requested: [CAEP + "credential-change"] }, auth);
   check("a poll stream takes credential-change", function () {
-    assert.strictEqual(created.status, 201, created.raw.slice(0, 400));
-    assert.ok((created.body.events_delivered || [])
-      .indexOf(CAEP + "credential-change") >= 0,
+    assert.strictEqual(created.status, HttpStatus.CREATED, created.raw.slice(0,
+      400));
+    assert.ok(urls.holds(created.body.events_delivered,
+                         CAEP + "credential-change"),
               JSON.stringify(created.body.events_delivered));
   });
   const streamId = created.body.stream_id;
@@ -235,7 +240,7 @@ async function test() {
     { stream_id: streamId, subject: subject }, auth);
   check("Add Subject takes the application subject (SSF 1.0 section " +
         "8.1.3.2: 200)", function () {
-    assert.strictEqual(added.status, 200, added.raw.slice(0, 400));
+    assert.strictEqual(added.status, HttpStatus.OK, added.raw.slice(0, 400));
   });
   await drain(token, streamId);
   received.length = 0;
@@ -269,7 +274,8 @@ async function test() {
   const removed = await postJson(realmBase + "/ssf/subjects/remove",
     { stream_id: streamId, subject: subject }, auth);
   check("Remove Subject answers 204", function () {
-    assert.strictEqual(removed.status, 204, removed.raw.slice(0, 400));
+    assert.strictEqual(removed.status, HttpStatus.NO_CONTENT, removed.raw
+      .slice(0, 400));
   });
 
   log.info("Test completed successfully. " + checks + " check(s) passed.");

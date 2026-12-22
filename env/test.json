@@ -69,7 +69,7 @@
     "port": 389,
     "tlsPort": 636,
     "autocreateUsers": true,
-    "maxEntries": 20000,
+    "maxEntries": 60000,
     "sizeLimit": 500
   },
   "scim": {
@@ -94,8 +94,7 @@
   "groups": {
     "claim": true,
     "claimName": "groups",
-    "claimValue": "cn",
-    "claimFromMemberOf": true
+    "claimValue": "cn"
   },
   "audit": {
     "maxEvents": 5000,

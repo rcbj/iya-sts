@@ -73,6 +73,9 @@
 
 "use strict";
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const childProcess = require("child_process");
 const crypto = require("crypto");
@@ -86,6 +89,7 @@ const consentScreen = require("./consent_screen.js");
 const portalSignin = require("./portal_signin.js");
 const walletSignin = require("./wallet_signin.js");
 const facts = require("./service_facts.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -272,7 +276,7 @@ async function hop(who, method, url, opts) {
 async function ok(url, payload, what) {
   log.debug("Entering ok(). " + what);
   const r = await hop(null, "POST", url, { json: payload || {} });
-  assert.ok(r.status === 200 && (!r.json || r.json.ok !== false),
+  assert.ok(r.status === HttpStatus.OK && (!r.json || r.json.ok !== false),
             what + ": POST " + url + " answered " + r.status + " " +
             r.text.slice(0, 400));
   log.info("  " + what);
@@ -303,7 +307,8 @@ async function codeCount(code) {
 async function sessionRows(before) {
   log.debug("Entering sessionRows().");
   const r = await hop(null, "GET", api + "/audit?per=500");
-  assert.strictEqual(r.status, 200, "GET " + api + "/audit answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + api +
+                     "/audit answered " +
                      r.status + " " + r.text.slice(0, 300));
   const body = r.json && typeof r.json === "object" ? r.json : {};
   const seen = new Set((before || []).map(function (row) {
@@ -349,7 +354,8 @@ async function statusesAt(uri, indices) {
   log.debug("Entering statusesAt(). " + uri);
   const r = await hop(null, "GET", uri, { headers: {
     Accept: "application/statuslist+jwt" } });
-  assert.strictEqual(r.status, 200, "GET " + uri + " answered " + r.status +
+  assert.strictEqual(r.status, HttpStatus.OK, "GET " + uri + " answered " + r
+    .status +
                      " " + r.text.slice(0, 300));
   const parts = r.text.trim().split(".");
   assert.strictEqual(parts.length, 3, "the status list is not a compact " +
@@ -524,7 +530,8 @@ function issuerClaims(raw) {
 async function throughTheWallet(wallet, who, query, approve, subject) {
   log.debug("Entering throughTheWallet().");
   const started = await walletSignin.start(base, who, query);
-  assert.strictEqual(started.door.status, 303, "the wallet transaction " +
+  assert.strictEqual(started.door.status, HttpStatus.SEE_OTHER,
+                     "the wallet transaction " +
                      "did not start: " + started.door.status + " " +
                      String(started.door.text).slice(0, 300));
   assert.ok(started.view && started.view.sameDevice, "the wait page hands " +
@@ -568,8 +575,9 @@ async function signIn(wallet, siop, approve, subject) {
     query.siop = "1";
   }
   const out = await throughTheWallet(wallet, who, query, approve, subject);
-  let at = out.collected.status === 303 ? out.collected.location : "";
-  for (let n = 0; n < 6 && at && at.indexOf(root) === 0 &&
+  let at = out.collected.status === HttpStatus.SEE_OTHER ? out.collected
+    .location : "";
+  for (let n = 0; n < 6 && at && urls.isUnder(at, root) &&
                   !consentScreen.isConsentScreen(at); n += 1) {
     at = (await hop(who, "GET", at)).location;
   }
@@ -578,7 +586,7 @@ async function signIn(wallet, siop, approve, subject) {
       base: base, location: at, cookie: who.header() });
     at = settled.location || at;
   }
-  const code = at && at.indexOf(REDIRECT_URI) === 0
+  const code = at && urls.isAt(at, REDIRECT_URI)
     ? new URL(at).searchParams.get("code") : null;
   const tokens = code ? await hop(null, "POST", base + "/oauth2/token", {
     form: { grant_type: "authorization_code", code: code,
@@ -595,7 +603,7 @@ function idTokenSub(signedIn) {
             signedIn.collected.status + " " +
             String(signedIn.collected.text).slice(0, 300) + " / " +
             signedIn.landed);
-  assert.strictEqual(signedIn.tokens.status, 200,
+  assert.strictEqual(signedIn.tokens.status, HttpStatus.OK,
                      signedIn.tokens.text.slice(0, 300));
   log.debug("Leaving idTokenSub().");
   return String(payloadOf(signedIn.tokens.json.id_token).sub);
@@ -662,7 +670,7 @@ async function acceptOffer(wallet, state) {
   log.info("=== 1. an offer on /portal/wallet, accepted by the wallet ===");
   const made = await state.portal.act("/portal/wallet",
     { configuration: CONFIGURATION, mode: "cross-device" });
-  assert.ok(made.status === 200 && made.json && made.json.offer,
+  assert.ok(made.status === HttpStatus.OK && made.json && made.json.offer,
             "the portal's offer: " + made.status + " " +
             String(made.text).slice(0, 300));
   const offer = made.json.offer;
@@ -709,7 +717,7 @@ async function acceptOffer(wallet, state) {
     copies.forEach(function (c) {
       assert.strictEqual(c.typ, "dc+sd-jwt", JSON.stringify(c));
       assert.ok(Number.isInteger(c.idx) && c.idx >= 0, JSON.stringify(c));
-      assert.ok(c.uri.indexOf(base + "/") === 0, c.uri);
+      assert.ok(urls.isUnder(c.uri, base + "/"), c.uri);
       assert.strictEqual(c.uri, copies[0].uri);
     });
     assert.strictEqual(new Set(copies.map(function (c) {
@@ -819,7 +827,7 @@ async function enrol(wallet, state, subject, query) {
 async function enrolled(state) {
   log.debug("Entering enrolled().");
   const page = await state.portal.page("/portal/self-issued");
-  assert.strictEqual(page.status, 200, String(page.text || "")
+  assert.strictEqual(page.status, HttpStatus.OK, String(page.text || "")
     .slice(0, 300));
   log.debug("Leaving enrolled().");
   return ((page.json || {}).subjects || []).map(function (one) {
@@ -843,7 +851,7 @@ async function selfIssued(wallet, state, sub) {
     check("the " + kind.flag + " subject self-issued prints is enrolled by " +
           "the wallet's answer to the enrolment request", function () {
       assert.ok(told.subject.indexOf(kind.prefix) === 0, told.subject);
-      assert.strictEqual(out.collected.status, 303,
+      assert.strictEqual(out.collected.status, HttpStatus.SEE_OTHER,
                          String(out.collected.text).slice(0, 300));
       assert.ok(/\/portal\/self-issued\?enrolled=1/.test(
         out.collected.location), out.collected.location);
@@ -875,7 +883,7 @@ async function selfIssued(wallet, state, sub) {
   const removed = await state.portal.act("/portal/self-issued",
     { action: "remove", subject: subjects.jwk });
   check("Remove takes the thumbprint off the list", function () {
-    assert.ok(removed.status === 200 && removed.json &&
+    assert.ok(removed.status === HttpStatus.OK && removed.json &&
               removed.json.ok !== false, String(removed.text).slice(0, 300));
   });
   const left = await enrolled(state);
@@ -906,7 +914,7 @@ async function publishedDids() {
   log.debug("Entering publishedDids().");
   const r = await hop(null, "GET", api + "/users/published-dids?user=" +
                       encodeURIComponent(HOLDER));
-  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   log.debug("Leaving publishedDids().");
   return r.json.dids || [];
 }
@@ -928,7 +936,7 @@ async function didWeb(wallet, state, sub, subjects) {
   const refusedAfter = await codeCount("STS-VC-0178");
   check("a did:web naming a key enrolled for sign-in is refused, " +
         "recorded under STS-VC-0178 (#775)", function () {
-    assert.notStrictEqual(refused.collected.status, 303,
+    assert.notStrictEqual(refused.collected.status, HttpStatus.SEE_OTHER,
                           String(refused.collected.text).slice(0, 300));
     assert.ok(refusedAfter > refusedBefore, refusedAfter + " / " +
               refusedBefore);
@@ -938,7 +946,7 @@ async function didWeb(wallet, state, sub, subjects) {
       { action: "remove", subject: subject });
     check("Remove takes " + subject.split(":").slice(0, 2).join(":") +
           " off the list before the publish", function () {
-      assert.ok(gone.status === 200 && gone.json &&
+      assert.ok(gone.status === HttpStatus.OK && gone.json &&
                 gone.json.ok !== false, String(gone.text).slice(0, 300));
     });
   }
@@ -957,7 +965,7 @@ async function didWeb(wallet, state, sub, subjects) {
   const thumbprint = subjects.jwk.slice(JWK_THUMBPRINT_URI.length);
   check("the wallet's answer to did_act=publish publishes a did:web whose " +
         "version 1 is the wallet's key", function () {
-    assert.strictEqual(made.collected.status, 303,
+    assert.strictEqual(made.collected.status, HttpStatus.SEE_OTHER,
                        String(made.collected.text).slice(0, 300));
     assert.ok(/\/portal\/self-issued\?did=published/.test(
       made.collected.location), made.collected.location);
@@ -973,7 +981,7 @@ async function didWeb(wallet, state, sub, subjects) {
     assert.strictEqual(told.subject, mine.did);
     assert.strictEqual(told.did_document_url, base + "/users/" + mine.rid +
                        "/did.json");
-    assert.strictEqual(doc.status, 200, doc.text.slice(0, 300));
+    assert.strictEqual(doc.status, HttpStatus.OK, doc.text.slice(0, 300));
     assert.deepStrictEqual(doc.json.authentication,
                            [mine.did + "#" + thumbprint]);
   });
@@ -995,7 +1003,8 @@ async function revoked(wallet, state, issued) {
   const removed = await state.portal.act("/portal/remove-wallet-credential",
                                          { id: issued.issuanceId });
   check("Remove all revokes every copy of the issuance", function () {
-    assert.ok(removed.status === 200 && removed.json, String(removed.text)
+    assert.ok(removed.status === HttpStatus.OK && removed.json, String(removed
+      .text)
       .slice(0, 300));
     assert.strictEqual(removed.json.scope, "issuance");
     assert.strictEqual(removed.json.removed, issued.indices.length);

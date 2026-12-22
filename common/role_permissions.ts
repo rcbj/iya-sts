@@ -118,6 +118,17 @@ const EMPTIED_CODE = 'STS-ADMIN-0822';
  */
 const WITHDRAWN_CODE = 'STS-API-0125';
 
+// ---------------------------------------------------------------------------
+// THE READ PERMISSIONS (#2168, ASVS 5.0.0 10.2.3): a scope that reads what
+// broader ones read and write, authorized by any role that authorizes one of
+// them. The reports application signs in with `report:read` and asks a
+// second authorization for `report:use` or `report:admin` the first time it
+// writes; `/report-api` takes `report:read` on a read and never on a write.
+// ---------------------------------------------------------------------------
+const READ_PERMISSIONS: Record<string, string[]> = Object.freeze({
+  'report:read': ['report:use', 'report:admin']
+}) as Record<string, string[]>;
+
 interface RolePermissionsDeps {
   log: typeof log;
   realms: typeof realms;
@@ -140,6 +151,10 @@ interface Subject {
   kind?: string;
   name?: string;
   authenticated?: boolean;
+  // #1072: the sign-on session whose chosen dynamic roles are held, and
+  // the applications whose choice applies (`roles.js`).
+  sessionId?: string;
+  selectionApplications?: string[];
 }
 
 // What `heldRoles()` answers.
@@ -266,8 +281,13 @@ class RolePermissions {
       log.debug("Leaving permissionOf().");
       return row.permission;
     };
+    // And since #1827 `xacml:pep-audit`, by REMOTE_PEPS: every built-in role
+    // that authorizes a permission, not only the owner pair.
+    // And since #2168 a read permission, gated as what it reads for is.
     const native = roles.NATIVE_ROLES.map(permissionOf)
-      .concat(roles.OWNER_ROLES.map(permissionOf)).indexOf(value) >= 0;
+      .concat(roles.AUTHORIZING_BUILT_INS.map(permissionOf))
+      .concat(Object.keys(READ_PERMISSIONS))
+      .indexOf(value) >= 0;
     if (native) {
       log.debug("Leaving RolePermissions.isGated(). Native.");
       return true;
@@ -406,7 +426,12 @@ class RolePermissions {
       const everything = roles.rolesOf({ kind: kind, name: name,
                                          authenticated: who.authenticated !==
                                                         false,
-                                         ids: true });
+                                         ids: true,
+                                         // #1072: the session's choice.
+                                         sessionId: who.sessionId || '',
+                                         selectionApplications:
+                                           who.selectionApplications ||
+                                           undefined });
       const builtIn = everything.filter(function (one) {
         return roles.isBuiltIn(one);
       });
@@ -497,9 +522,25 @@ class RolePermissions {
           });
         }
       }
+      // A BUILT-IN ROLE THAT AUTHORIZES A PERMISSION AND IS HELD BY WHAT
+      // THE SUBJECT IS (#1827): REMOTE_PEPS, by being in the group
+      // `roles.remotePepGroup` names, which `rolesOf()` has just read from
+      // the directory. It goes with the configured ones for the owner
+      // roles' reason above — what can authorize is what this list is —
+      // and the owner roles are not among them here, because `rolesOf()`
+      // is not told what anybody owns.
+      roles.AUTHORIZING_BUILT_INS.forEach(function (row) {
+        if (builtIn.indexOf(row.name) >= 0 &&
+            configured.indexOf(row.name) < 0) {
+          configured.push(row.name);
+        }
+      });
       log.debug("Leaving RolePermissions.heldRoles(). " +
                 (configured.join(', ') || 'no configured role'));
-      return { all: builtIn.concat(configured), configured: configured,
+      // Once each: REMOTE_PEPS is in both lists now (#1827).
+      return { all: builtIn.concat(configured.filter(function (one) {
+                 return builtIn.indexOf(one) < 0;
+               })), configured: configured,
                why: why };
     });
   }
@@ -645,9 +686,35 @@ class RolePermissions {
     roles.NATIVE_ROLES.forEach(function (row) {
       out[row.name] = [row.permission];
     });
-    // And the two owner roles (#607), built in and each authorizing its own.
-    roles.OWNER_ROLES.forEach(function (row) {
-      out[row.name] = [row.permission];
+    // A READ PERMISSION (#2168) is authorized by whatever authorizes one of
+    // the permissions it reads for — `report:read` by REPORT_USE and by
+    // REPORT_ADMIN, or by a configured role that authorizes either — so
+    // no role entry changes, and the role a reader holds is the role their
+    // reads are decided on.
+    Object.keys(out).forEach(function (role) {
+      Object.keys(READ_PERMISSIONS).forEach(function (reader) {
+        const covers = READ_PERMISSIONS[reader].some(function (one) {
+          return out[role].indexOf(one) >= 0;
+        });
+        if (covers && out[role].indexOf(reader) < 0) {
+          out[role].push(reader);
+        }
+      });
+    });
+    // And the built-in roles that authorize one (#607's two owner roles,
+    // #1827's REMOTE_PEPS), each authorizing its own. REMOTE_PEPS has two
+    // rows since the PEP's token credential (`xacml:pep-audit`,
+    // `xacml:pep`), so a row ADDS to what an earlier row of the same role
+    // put here rather than replacing it.
+    const seen: string[] = [];
+    roles.AUTHORIZING_BUILT_INS.forEach(function (row) {
+      if (seen.indexOf(row.name) < 0) {
+        seen.push(row.name);
+        out[row.name] = [];
+      }
+      if (out[row.name].indexOf(row.permission) < 0) {
+        out[row.name].push(row.permission);
+      }
     });
     log.debug("Leaving RolePermissions.permissionsByRole().");
     return out;
@@ -831,7 +898,28 @@ class RolePermissions {
       return unchanged;
     }
     const ctx = context || {};
-    const held = this.heldRoles(who);
+    // THE SESSION'S CHOSEN DYNAMIC ROLES (#1072), for the client the token
+    // is issued to and nothing else — the application its sign-in was for,
+    // as `admin_stats.js`'s resolvedRoleClaims() reads it: never the
+    // resource the token is for. `context.sessionId`, where the issuance
+    // has a session; the client_id itself where no entry registers it.
+    let clientApp = '';
+    if (ctx.sessionId && ctx.clientId) {
+      try {
+        const found = this.deps.applications.forClientId(String(ctx.clientId));
+        clientApp = found && found.identifier ? String(found.identifier)
+                                              : String(ctx.clientId);
+      } catch (e) {
+        log.debug("Caught in RolePermissions.narrowScope(): " +
+                  ((e && e.message) || e));
+        clientApp = String(ctx.clientId);
+      }
+    }
+    const held = this.heldRoles(ctx.sessionId
+      ? Object.assign({}, who, { sessionId: String(ctx.sessionId),
+                                 selectionApplications: clientApp
+                                   ? [clientApp] : [] })
+      : who);
     // AND WHAT THE CLIENT CONFERS ON THEM (#454): a person signing in
     // through a client holds the roles that client confers, on this token,
     // beside their own — the console's client conferring ADMIN_CONSOLE is
@@ -1048,10 +1136,19 @@ class RolePermissions {
             held.configured.push(role);
           }
         });
+      // A BUILT-IN ROLE THAT AUTHORIZES A PERMISSION (#1827: REMOTE_PEPS)
+      // is not taken from here: it is in `held.configured` when it is held,
+      // and comes through `effective` below only where the token carries its
+      // permission — held ∩ carried, as for a configured role. Taken from
+      // here it would stand whatever the token carried, so an `admin:write`
+      // token whose subject is in the remote PEPs' group would be a PEP's.
+      const authorizing = roles.AUTHORIZING_BUILT_INS.map(function (row) {
+        return row.name;
+      });
       const builtIn = roles.rolesOf({ kind: subject.kind, name: subject.name,
                                       authenticated: true, scopes: scopes })
         .filter(function (one) {
-          return roles.isBuiltIn(one);
+          return roles.isBuiltIn(one) && authorizing.indexOf(one) < 0;
         });
       const authorizes = self.permissionsByRole();
       const effective = held.configured.filter(function (role) {
@@ -1081,7 +1178,10 @@ class RolePermissions {
         !String(subject.name || '').trim())
         ? held.why
         : subject.name + ' holds no role authorizing ' + withdrawn.join(', ');
-      return { roles: builtIn.concat(effective), withdrawn: withdrawn,
+      // Once each: REMOTE_PEPS is built in AND authorizes (#1827).
+      return { roles: builtIn.concat(effective.filter(function (one) {
+                 return builtIn.indexOf(one) < 0;
+               })), withdrawn: withdrawn,
                why: why, subject: subject };
     });
   }

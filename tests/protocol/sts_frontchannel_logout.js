@@ -34,11 +34,16 @@
 // OWNED HERE (local: true): this repository's own authorization server.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -126,7 +131,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -178,73 +183,6 @@ function browser(name) {
   return self;
 }
 
-function hiddenFields(html) {
-  log.debug("Entering hiddenFields().");
-  const out = {};
-  (String(html).match(/<input type="hidden"[^>]*>/g) || [])
-    .forEach(function (tag) {
-      const name = /name="([^"]+)"/.exec(tag);
-      const value = /value="([^"]*)"/.exec(tag);
-      if (name) {
-        out[name[1]] = value ? value[1].replace(/&amp;/g, "&") : "";
-      }
-    });
-  log.debug("Leaving hiddenFields().");
-  return out;
-}
-
-function pkce() {
-  log.debug("Entering pkce().");
-  const verifier = nodeCrypto.randomBytes(32).toString("base64url");
-  log.debug("Leaving pkce().");
-  return { verifier: verifier,
-           challenge: nodeCrypto.createHash("sha256").update(verifier)
-             .digest("base64url") };
-}
-
-// Where a redirect to REDIRECT put its parameters: `{ where, params }`, or
-// null when it went anywhere else.
-function atClient(r, redirect) {
-  log.debug("Entering atClient().");
-  const target = redirect || REDIRECT;
-  if (!(r.status === 302 || r.status === 303) ||
-      String(r.location).indexOf(target) !== 0) {
-    log.debug("Leaving atClient(). Not at the client.");
-    return null;
-  }
-  const url = new URL(r.location);
-  const fragment = url.hash ? new URLSearchParams(url.hash.slice(1)) : null;
-  log.debug("Leaving atClient().");
-  return fragment && Array.from(fragment.keys()).length
-    ? { where: "fragment", params: fragment }
-    : { where: "query", params: url.searchParams };
-}
-
-async function signIn(b, location, who) {
-  log.debug("Entering signIn(). who=" + who);
-  // THE SCREEN OVER `/authn-api` (#571), through the one helper, with this
-  // browser's jar: the answer is read as the form's 303 was.
-  const posted = await authnSignin.signInWithJar(base + R, location,
-    { action: "login", username: who, password: PASSWORD }, b.jar);
-  assert.ok(posted.answer.view, "the sign-in screen: " +
-            posted.answer.status + " " + JSON.stringify(posted.answer.json));
-  log.debug("Leaving signIn().");
-  return posted;
-}
-
-// An authorization request; follows a sign-in when there is no session.
-async function authorize(b, params, who) {
-  log.debug("Entering authorize().");
-  let r = await b.go("GET", R + "/oauth2/authorize?" + form(params));
-  if ((r.status === 302 || r.status === 303) &&
-      /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location) && who) {
-    const signed = await signIn(b, r.location, who);
-    r = await b.go("GET", signed.location);
-  }
-  log.debug("Leaving authorize(). " + r.status);
-  return r;
-}
-
 async function register(metadata) {
   log.debug("Entering register().");
   const r = await postJson(base + R + "/oauth2/register", Object.assign({
@@ -265,12 +203,18 @@ async function setUp() {
   await ok(realmApi + "/config/set", { key: "oauth2.openRegistration",
                                        value: true },
            "opened dynamic registration in the realm");
+  // Temporary, then the person's own (#2160, `own_password.js`).
   await ok(realmApi + "/users/create", {
     username: ALICE, invent: false, credential: "password",
-    password: PASSWORD,
+    password: ownPassword.temporaryFor(PASSWORD),
     attributes: { cn: "Front " + ALICE, givenName: "Front", sn: ALICE,
                   mail: ALICE + "@fclogout.test" } },
     "created " + ALICE);
+  await ownPassword.ownPassword(base + R, ALICE, PASSWORD,
+    function (who, value) {
+      return postJson(realmApi + "/users/set-password",
+                      { user: who, password: value });
+    });
   log.debug("Leaving setUp().");
 }
 
@@ -288,15 +232,16 @@ async function signedInThroughNamedServer(client) {
     code_challenge_method: "S256" };
   let r = await b.go("GET", R + "/" + AS + "/oauth2/authorize?" +
                      form(params));
-  if ((r.status === 302 || r.status === 303) &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
       /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location)) {
     // THE SCREEN OVER `/authn-api` (#571).
     const posted = await authnSignin.signInWithJar(base + R, r.location,
       { action: "login", username: ALICE, password: PASSWORD }, b.jar);
     r = await b.go("GET", posted.location);
   }
-  assert.ok((r.status === 302 || r.status === 303) &&
-            r.location.indexOf(REDIRECT) === 0 &&
+  assert.ok((r.status === HttpStatus.FOUND || r
+    .status === HttpStatus.SEE_OTHER) &&
+            urls.isAt(r.location, REDIRECT) &&
             new URL(r.location).searchParams.get("code"),
     "a code from the named authorization server: " + r.status + " " +
     r.location + " " + String(r.text).slice(0, 300));
@@ -359,7 +304,7 @@ async function test() {
   const elsewhere = await register({
     frontchannel_logout_uri: "https://elsewhere.example.test/fc" });
   check("a frontchannel_logout_uri on another host is refused", function () {
-    assert.strictEqual(elsewhere.status, 400, elsewhere.raw);
+    assert.strictEqual(elsewhere.status, HttpStatus.BAD_REQUEST, elsewhere.raw);
     assert.strictEqual(elsewhere.body.error, "invalid_client_metadata");
     assert.ok(/frontchannel_logout_uri/.test(
       elsewhere.body.error_description), elsewhere.raw);
@@ -367,12 +312,12 @@ async function test() {
   const otherPort = await register({
     frontchannel_logout_uri: RP + ":8443/fc" });
   check("and one on the same host at another port", function () {
-    assert.strictEqual(otherPort.status, 400, otherPort.raw);
+    assert.strictEqual(otherPort.status, HttpStatus.BAD_REQUEST, otherPort.raw);
   });
   const good = await register({ frontchannel_logout_uri: FRONTCHANNEL,
     frontchannel_logout_session_required: true });
   check("one on the redirect URI's origin is accepted", function () {
-    assert.strictEqual(good.status, 201, good.raw);
+    assert.strictEqual(good.status, HttpStatus.CREATED, good.raw);
   });
   const client = good.body;
   await ok(realmApi + "/consent/grant-global-consent",
@@ -385,7 +330,7 @@ async function test() {
       attribute: "oauthFrontchannelLogoutUri",
       value: "https://elsewhere.example.test/fc" });
   check("a write of an off-origin frontchannel URI is refused", function () {
-    assert.strictEqual(written.status, 400, written.raw);
+    assert.strictEqual(written.status, HttpStatus.BAD_REQUEST, written.raw);
   });
 
   log.info("=== d. the sign-out page ===");
@@ -402,7 +347,7 @@ async function test() {
   const csp = String(out.headers.get("content-security-policy") || "");
   const frame = /<iframe src="([^"]+)"/.exec(page);
   check("the sign-out renders the notification", function () {
-    assert.strictEqual(out.status, 200, page.slice(0, 400));
+    assert.strictEqual(out.status, HttpStatus.OK, page.slice(0, 400));
     assert.ok(frame, page.slice(0, 800));
   });
   const framed = new URL(frame[1].replace(/&amp;/g, "&"));
@@ -471,15 +416,17 @@ async function test() {
   const inventory = await b.go("GET", R + "/authn-api/logout");
   check("/logout lists the client as not to be notified, with section 2's " +
         "reason", function () {
-    assert.strictEqual(shell.status, 200, shell.text.slice(0, 400));
-    assert.strictEqual(inventory.status, 200, inventory.text.slice(0, 400));
+    assert.strictEqual(shell.status, HttpStatus.OK, shell.text.slice(0, 400));
+    assert.strictEqual(inventory.status, HttpStatus.OK, inventory.text.slice(0,
+      400));
     assert.ok(/Front-Channel Logout 1\.0 section 2/.test(inventory.text),
               inventory.text.slice(0, 2000));
   });
   out = await signOut(b, signOutUrl(client));
   check("and /oauth2/logout frames nothing: with nobody left to notify it " +
         "answers the return with the request's state", function () {
-    assert.ok(out.status === 302 || out.status === 303,
+    assert.ok(out.status === HttpStatus.FOUND || out
+      .status === HttpStatus.SEE_OTHER,
               out.status + " " + out.text.slice(0, 400));
     const returned = new URL(out.location);
     assert.deepStrictEqual(returned.searchParams.getAll("state"),

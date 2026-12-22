@@ -68,12 +68,16 @@ const https = require('https');
 const os = require('os');
 const path = require('path');
 const nodeCrypto = require('crypto');
+// The run-time CA the listeners below present a certificate under, which
+// every client here verifies them against.
+const testCa = require('./protocol/outbound_test_ca');
 
 // This file's own logger, for the Entering/Leaving lines and the handled
 // exceptions the code style asks for. Its level is LOG_LEVEL, which is also
 // what the harness's assertion logger reads.
 const log = require('bunyan').createLogger({ name: 'revocation_status',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_REVOCATION_STATUS_CHILD';
@@ -216,14 +220,14 @@ function crlServer() {
       hits[req.url] = (hits[req.url] || 0) + 1;
       if (!route) {
         // error-code: none — a test fixture, not the service
-        res.writeHead(404);
+        res.writeHead(HttpStatus.NOT_FOUND);
         res.end();
         return;
       }
       const send = function () {
         log.debug("Entering send().");
         if (route.redirect) {
-          res.writeHead(302, { Location: route.redirect });
+          res.writeHead(HttpStatus.FOUND, { Location: route.redirect });
           res.end();
           log.debug("Leaving send().");
           return;
@@ -235,7 +239,7 @@ function crlServer() {
         if (route.ocsp && (req.method !== 'POST' ||
             req.headers['content-type'] !== 'application/ocsp-request')) {
           // error-code: none — a test fixture, not the service
-          res.writeHead(405);
+          res.writeHead(HttpStatus.METHOD_NOT_ALLOWED);
           res.end();
           log.debug("Leaving send().");
           return;
@@ -243,7 +247,7 @@ function crlServer() {
         if (route.ocsp) {
           body = answerOcsp(route.ocsp, Buffer.concat(chunks));
         }
-        res.writeHead(route.status || 200,
+        res.writeHead(route.status || HttpStatus.OK,
                       { 'Content-Type': route.contentType ||
                         (route.ocsp ? 'application/ocsp-response' :
                          'application/pkix-crl') });
@@ -269,8 +273,13 @@ function crlServer() {
 // Product mode as #174 wrote it. Paranoid PKI mode, on there by default, has the
 // sharper rule: where a certificate names no source there is no check to perform
 // (rcbj, #1360), which `tests/certificate_trust.js` holds.
+// The lists and responders here are this file's own servers on 127.0.0.1,
+// which product refuses to dial since #2403 unless the operator names the
+// host — the setting a deployment with an internal CA uses for the same.
 const PRODUCT_NOT_PARANOID = { 'global.mode': 'product',
-                               'pki.paranoid': 'off' };
+                               'pki.paranoid': 'off',
+                               'pki.revocationInternalHosts':
+                                 '127.0.0.1,localhost' };
 
 async function withSettings(pairs, fn) {
   log.debug("Entering withSettings().");
@@ -1292,14 +1301,19 @@ async function indirectCrl(signer, spec) {
     entry.crlEntryExtensions = new pkijs.Extensions({ extensions: extensions });
     return entry;
   });
-  // EC for the OpenSSL fixtures, RSA for this service's own authorities.
+  // EC P-256 for the OpenSSL fixtures; this service's own authorities are
+  // EC P-384 on a new install since #2529 and RSA on an upgraded one. The
+  // curve is the key's, read off it.
   const keyObject = nodeCrypto.createPrivateKey(signer.key);
   const pkcs8 = keyObject.export({ type: 'pkcs8', format: 'pem' });
+  const curve = (keyObject.asymmetricKeyDetails || {}).namedCurve;
+  const p384 = curve === 'secp384r1';
   const privateKey = await crypto.subtle.importKey('pkcs8', buffer(pkcs8),
     keyObject.asymmetricKeyType === 'rsa'
       ? { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }
-      : { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
-  await crl.sign(privateKey, 'SHA-256');
+      : { name: 'ECDSA', namedCurve: p384 ? 'P-384' : 'P-256' }, false,
+    ['sign']);
+  await crl.sign(privateKey, p384 ? 'SHA-384' : 'SHA-256');
   log.debug("Leaving indirectCrl().");
   return Buffer.from(crl.toSchema(true).toBER(false));
 }
@@ -3341,7 +3355,7 @@ async function theRegisteredDoors(t) {
     const fakeRes = function () {
       log.debug("Entering fakeRes().");
       log.debug("Leaving fakeRes().");
-      return { statusCode: 200, headersSent: false, body: '',
+      return { statusCode: HttpStatus.OK, headersSent: false, body: '',
                status: function (code) {
                  log.debug("Entering status().");
                  this.statusCode = code;
@@ -3382,7 +3396,7 @@ async function theRegisteredDoors(t) {
     revoke(fedPair.certificatePem);
     const res = fakeRes();
     await federationSp.signerStillAccepted({}, res, record, proceed);
-    t.check(res.statusCode === 401 && proceeded === 1 &&
+    t.check(res.statusCode === HttpStatus.UNAUTHORIZED && proceeded === 1 &&
             errorCodes.codeOf(res) === 'STS-PKI-0129' &&
             /REVOKED/.test(res.body),
             'and once that certificate is revoked the sign-in is REFUSED ' +
@@ -3392,7 +3406,7 @@ async function theRegisteredDoors(t) {
     const jwkRes = fakeRes();
     await federationSp.signerStillAccepted({}, jwkRes, record, proceed,
       { kty: 'RSA', kid: 'partner', x5c: [b64Of(fedPair.certificatePem)] });
-    t.check(jwkRes.statusCode === 401 && proceeded === 1,
+    t.check(jwkRes.statusCode === HttpStatus.UNAUTHORIZED && proceeded === 1,
             'the same for an OIDC partner key whose x5c is that certificate',
             String(jwkRes.statusCode));
     const bareFed = await federationSp.signerStillAccepted({}, fakeRes(),
@@ -3576,7 +3590,7 @@ function handshake(port, client) {
   return new Promise(function (resolve) {
     const req = https.request({ host: '127.0.0.1', port: port, path: '/',
       method: 'GET', cert: client.cert, key: client.key,
-      rejectUnauthorized: false, agent: false }, function (res) {
+      ca: client.ca, agent: false }, function (res) {
       let text = '';
       res.on('data', function (c) { text += c; });
       res.on('end', function () {
@@ -3607,11 +3621,23 @@ async function theMainPort(t, minted) {
   const mtls = require('../oauth-oidc/mtls');
   const requestPool = require('../common/request_pool');
   const tls = require('../tls/tls_server');
-  const server = https.createServer({
-    cert: tls.serverCertificate().certPem,
-    key: tls.serverCertificate().privateKeyPem,
-    ca: [minted.root.pem], requestCert: true, rejectUnauthorized: false
-  }, function (req, res) {
+  // THE MAIN PORT'S POSTURE: a client certificate asked for and not
+  // required at the handshake (`clientAuthOptions('optional')`, the
+  // function `server.js` builds the port with), so the revoked one reaches
+  // the handler and every verdict below is the SERVICE's, after OpenSSL —
+  // which is the subject of this section. The listener presents a
+  // certificate under a CA of this test's own, and both clients verify it
+  // against that CA: nothing here is about the server's certificate, and
+  // nothing here dials unverified either. (No `pki.start()` ran in this
+  // process, so the service's own listener certificate is not certified
+  // under a Root a client could be given.)
+  const listenerCa = await testCa.makeCa();
+  const listenerLeaf = await testCa.listenerCertificate(listenerCa,
+                                                        '127.0.0.1');
+  const server = https.createServer(Object.assign({
+    cert: listenerLeaf.cert, key: listenerLeaf.key,
+    ca: [minted.root.pem]
+  }, tls.clientAuthOptions('optional')), function (req, res) {
     status.annotateRequest(req).then(function () {
       const verified = mtls.peerVerified(req);
       // WHAT A WORKER IS HANDED, decoded the way `request_worker.ts`'s
@@ -3645,7 +3671,7 @@ async function theMainPort(t, minted) {
                             certificateThumbprint: mtls.presentedThumbprint(
                                 req) })
       ]).then(function (both) {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.writeHead(HttpStatus.OK, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
           verified: verified.verified, error: verified.error || '',
           status: req.certificateRevocation && req.certificateRevocation.status,
@@ -3682,14 +3708,16 @@ async function theMainPort(t, minted) {
   try {
     const good = await handshake(port,
                                  { cert: minted.good.pem + minted.issuing.pem,
-                                         key: minted.good.key });
+                                   key: minted.good.key,
+                                   ca: [listenerCa.certPem] });
     t.check(good.body.verified === true && good.body.status === 'good',
             'a good foreign client certificate VERIFIES through ' +
             'mtls.peerVerified(), with the annotation app.js ' +
             'makes', JSON.stringify(good.body));
     const bad = await handshake(port,
                                 { cert: minted.revoked.pem + minted.issuing.pem,
-                                        key: minted.revoked.key });
+                                  key: minted.revoked.key,
+                                  ca: [listenerCa.certPem] });
     t.check(bad.body.verified === false && bad.body.error === 'CERT_REVOKED',
             'a REVOKED one is NOT VERIFIED — which is how the remote XACML ' +
             'PEP and the XACML user chains refuse it without a new question',
@@ -3727,11 +3755,11 @@ async function theMainPort(t, minted) {
 // 6 AND 7. GET /tls/sign-in AGAINST A REVOKED CERTIFICATE, IN A CHILD.
 //
 // It was the 8443 and 9443 listeners until 2026-09-16 (see the header). The
-// child now builds the listener ITSELF — `requestCert: true,
-// rejectUnauthorized: false` over `common/app`, which is the main port's
-// posture in `server.js` — because this module binds nothing any more. It is
-// still a child process: it adds a trust anchor, revokes a certificate and
-// leaves both in module state.
+// child now builds the listener ITSELF — `clientAuthOptions('optional')`
+// over `common/app`, which is the main port's posture in `server.js` —
+// because this module binds nothing any more. It is still a child process:
+// it adds a trust anchor, revokes a certificate and leaves both in module
+// state.
 // ===========================================================================
 async function childBody() {
   log.debug("Entering childBody().");
@@ -3770,14 +3798,27 @@ async function childBody() {
   // never required, so nothing is refused by the handshake and every refusal
   // below is one this service made after OpenSSL was satisfied — which is the
   // whole subject of these two sections.
-  const serverCert = tls.serverCertificate();
+  //
+  // The listener presents a certificate under a CA of this child's own —
+  // handed to `trustClientCertificatesOn()` too, so a truststore change
+  // re-applies it rather than the service's uncertified one (no
+  // `pki.start()` ran here) — and every request verifies it against that
+  // CA: the server's certificate is not the subject, and nothing here dials
+  // unverified.
+  const listenerCa = await testCa.makeCa();
+  const listenerLeaf = await testCa.listenerCertificate(listenerCa,
+                                                        '127.0.0.1');
   const listener = https.createServer(Object.assign({
-    cert: serverCert.certPem, key: serverCert.privateKeyPem,
+    cert: listenerLeaf.cert, key: listenerLeaf.key,
     ca: tls.clientTruststoreOptions().ca,
-    requestCert: true, rejectUnauthorized: false
+    ...tls.clientAuthOptions('optional')
   }, tls.protocolOptions()), app);
   tls.trustClientCertificatesOn(listener, 'the revocation_status test ' +
-                                          'listener');
+                                          'listener', function () {
+    log.debug("Entering the listener's certificateOf().");
+    log.debug("Leaving the listener's certificateOf().");
+    return { key: listenerLeaf.key, cert: listenerLeaf.cert };
+  });
   await new Promise(function (ok) {
     listener.listen(0, '127.0.0.1', ok);
   });
@@ -3789,7 +3830,7 @@ async function childBody() {
       const req = https.request({ host: '127.0.0.1', port: port,
         path: '/tls/sign-in',
         method: 'GET', cert: leaf.pem + issuing.pem, key: leaf.key,
-        rejectUnauthorized: false, agent: false }, function (res) {
+        ca: [listenerCa.certPem], agent: false }, function (res) {
         let text = '';
         res.on('data', function (c) { text += c; });
         res.on('end', function () {
@@ -3929,7 +3970,7 @@ function theListeners(t, got) {
           'and the door\'s refusal is on the audit log under STS-PKI-0118, ' +
           'the call log\'s row for GET /tls/sign-in (#34, #38)',
           String(got.revokedDoorRows));
-  t.check(got.good.status === 200 && got.good.revocation === 'good' &&
+  t.check(got.good.status === HttpStatus.OK && got.good.revocation === 'good' &&
           got.good.signedIn === true && got.good.started === true,
           'while a good certificate from the SAME authority signs its holder ' +
           'in — without which the assertion above passes on a door that is ' +

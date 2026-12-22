@@ -38,7 +38,9 @@ const log = require('bunyan').createLogger({ name: 'fga_policies',
 //   9. the applications' own ceiling (#1210): xacml.maxApplicationPolicies,
 //      default 500 as applications.max's, refuses ensure() (STS-FGA-0024)
 //      and the directory's write door, while an application's policy no
-//      longer counts against xacml.maxPolicies and the other way round.
+//      longer counts against xacml.maxPolicies and the other way round;
+//   10. an undone create removes the policy and audits the compensation,
+//      and a removal the store refuses retires it instead (#1590).
 //
 // In process, in a THROWAWAY REALM for `xacml/CLAUDE.md`'s reason: a new
 // realm's `ou=policies` is empty, so "the only enabled policy" is reachable
@@ -111,6 +113,7 @@ function run(t) {
       section4to6(t, { applications, store, fga, errorCodes, APP });
       section7(t, { applications, store, fga, APP, policyNames });
       section9(t, { applications, store, fga, errorCodes, policyNames });
+      section10(t, { applications, store, policyNames });
       log.debug("Leaving realmBody().");
     });
     // ---------------------------------------------------------------------
@@ -414,6 +417,78 @@ function section9(t, k) {
     store.remove('fga-cap-ordinary');
   }
   log.debug("Leaving section9().");
+}
+
+// Section 10: an undone create removes the policy (#1590).
+function section10(t, k) {
+  log.debug("Entering section10().");
+  const { applications, store, policyNames } = k;
+  const audit = require('../common/audit');
+  t.log.info('=== 10. an undone create removes the policy ===');
+  const id = 'fga-undo-app';
+  const made = applications.createApplication({ identifier: id,
+                                                protocols: ['oauth2'] });
+  t.check(made.ok, '10 pre: the application is created',
+          (made.errors || []).join(' '));
+  const name = applications.fgaStateOf(id).policy;
+  policyNames.push(name);
+  const gone = applications.deleteApplication(id, {
+    actor: 'test',
+    undo: 'the import that created it was undone',
+    undoes: 'application.import'
+  });
+  t.check(gone.ok && !store.read(name),
+          '10a. discard removes the policy',
+          JSON.stringify(store.read(name)));
+  const undoRow = audit.list().filter(function (row) {
+    return row.action === 'application.delete' && row.target === id;
+  })[0];
+  t.check(!!undoRow && !!undoRow.detail &&
+          undoRow.detail.compensation === true &&
+          undoRow.detail.undoes === 'application.import',
+          '10b. the delete row names the act it undoes',
+          JSON.stringify(undoRow && undoRow.detail));
+  const policyRow = audit.list().filter(function (row) {
+    return row.action === 'xacml.policy.write' && row.detail &&
+           row.detail.compensation === true && row.detail.policy === name;
+  })[0];
+  t.check(!!policyRow &&
+          policyRow.detail.undoes === 'xacml.policy.write',
+          '10c. the policy removal is audited as a compensation',
+          JSON.stringify(policyRow && policyRow.detail));
+
+  const id2 = 'fga-undo-retire';
+  const made2 = applications.createApplication({ identifier: id2,
+                                                 protocols: ['oauth2'] });
+  t.check(made2 && made2.ok, '10 pre: a second application',
+          made2 && (made2.errors || []).join(' '));
+  const name2 = applications.fgaStateOf(id2).policy;
+  policyNames.push(name2);
+  const directory = store.directoryInstalled();
+  const realDelete = directory.deletePolicy;
+  directory.deletePolicy = function () {
+    log.debug("Entering the stub deletePolicy().");
+    log.debug("Leaving the stub deletePolicy().");
+    return false;
+  };
+  let retired = null;
+  try {
+    retired = applications.deleteApplication(id2, {
+      actor: 'test',
+      undo: 'the import that created it was undone',
+      undoes: 'application.import'
+    });
+  } finally {
+    directory.deletePolicy = realDelete;
+  }
+  const row2 = store.read(name2) || {};
+  t.check(!!retired && retired.ok && row2.enabled === false &&
+          !!row2.orphanedAt,
+          '10d. a removal that fails retires the policy instead',
+          JSON.stringify({ ok: retired && retired.ok,
+                           enabled: row2.enabled,
+                           at: row2.orphanedAt }));
+  log.debug("Leaving section10().");
 }
 
 module.exports = {

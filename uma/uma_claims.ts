@@ -61,8 +61,13 @@ import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import applications = require('../common/applications');
 import realms = require('../common/realms');
+// The leaving notice (#2588, ASVS 5.0.0 3.7.3): a library requiring
+// `helpers`, `config` and `leaving_notice` at load, none of which requires
+// this module.
+import RedirectNotice = require('../common/redirect_notice');
 import umaStore = require('./uma_store');
 import ownerPolicy = require('./uma_owner_policy');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -79,9 +84,10 @@ const CLAIMS_PATH = '/uma/claims';
 const ID_TOKEN_FORMAT =
   'http://openid.net/specs/openid-connect-core-1_0.html#IDToken';
 // How often a client should poll after request_submitted, in seconds.
-const POLL_INTERVAL_S = 5;
+import UmaProperties = require('./properties');
+const POLL_INTERVAL_S = UmaProperties.POLL_INTERVAL_S;
 // How long an approval the owner gives holds, in seconds.
-const APPROVAL_S = 86400;
+const APPROVAL_S = UmaProperties.APPROVAL_S;
 // The JWT claims that are the token's machinery, never a fact about the
 // requesting party a share may test.
 const MACHINERY = Object.freeze(['iss', 'sub', 'aud', 'exp', 'iat', 'nbf',
@@ -299,14 +305,16 @@ class UmaClaims {
         }
         log.debug("Leaving UmaClaims.gather(). Not approved.");
         // error-code: none — STS-UMA-0403 or STS-UMA-0404, chosen above.
-        return { refusal: UmaClaims.refusal(403, code, 'request_denied',
+        return { refusal: UmaClaims.refusal(HttpStatus.FORBIDDEN, code,
+                                            'request_denied',
           'The resource owner did not approve the request.') };
       }
       if (pending.state !== 'approved') {
         const next = store.rotateTicket(ticket, 'submitted',
           Number(config.value('uma.ticketLifetimeS')));
         log.debug("Leaving UmaClaims.gather(). Still waiting.");
-        return { refusal: UmaClaims.refusal(403, 'STS-UMA-0405',
+        return { refusal: UmaClaims.refusal(HttpStatus.FORBIDDEN,
+                                            'STS-UMA-0405',
           'request_submitted', 'The resource owner has not answered yet.',
           { ticket: next.value, interval: POLL_INTERVAL_S }) };
       }
@@ -365,7 +373,8 @@ class UmaClaims {
     if (store.pendingOf(owner).length >= most) {
       store.saveTicket(Object.assign(ticket, { state: 'denied' }));
       log.debug("Leaving UmaClaims.submit(). The queue is full.");
-      return UmaClaims.refusal(403, 'STS-UMA-0402', 'request_denied',
+      return UmaClaims.refusal(HttpStatus.FORBIDDEN, 'STS-UMA-0402',
+                               'request_denied',
         'The resource owner has too many requests waiting.');
     }
     const byResource: Json = {};
@@ -411,7 +420,8 @@ class UmaClaims {
       detail: { pending: pending.id, owner: owner,
                 requestingParty: String(party.id || '') } });
     log.debug("Leaving UmaClaims.submit().");
-    return UmaClaims.refusal(403, 'STS-UMA-0405', 'request_submitted',
+    return UmaClaims.refusal(HttpStatus.FORBIDDEN, 'STS-UMA-0405',
+                             'request_submitted',
       'The request waits for the resource owner\'s approval.',
       { ticket: next.value, interval: POLL_INTERVAL_S });
   }
@@ -529,7 +539,8 @@ class UmaClaims {
     const state = one(q.state);
     if (config.value('uma.enabled') !== true) {
       errorCodes.mark(res, 'STS-UMA-0401');
-      UmaClaims.told(res, 501, 'User-Managed Access is turned off in this ' +
+      UmaClaims.told(res, HttpStatus.NOT_IMPLEMENTED,
+                     'User-Managed Access is turned off in this ' +
                      'realm.');
       log.debug("Leaving UmaClaims.interaction(). Off.");
       return;
@@ -546,7 +557,8 @@ class UmaClaims {
       .oauthClaimsRedirectUri || []).map(String);
     if (!entry || !target || registered.indexOf(target) < 0) {
       errorCodes.mark(res, 'STS-UMA-0400');
-      UmaClaims.told(res, 400, 'This request cannot be completed: the ' +
+      UmaClaims.told(res, HttpStatus.BAD_REQUEST,
+                     'This request cannot be completed: the ' +
                      'application is unknown here, or the address it asked ' +
                      'to return you to is not one it registered. You have ' +
                      'not been sent anywhere.');
@@ -560,8 +572,16 @@ class UmaClaims {
       errorCodes.mark(res, ticket && ticket.client &&
                       ticket.client !== clientId ? 'STS-UMA-0409'
                                                  : 'STS-UMA-0407');
-      res.set('Cache-Control', 'no-store').redirect(302, UmaClaims.back(
-        target, { authorization_state: 'not_authorized', state: state }));
+      const refused = UmaClaims.back(target,
+        { authorization_state: 'not_authorized', state: state });
+      res.set('Cache-Control', 'no-store');
+      // THE CLAIMS REDIRECT URI IS THE CLIENT'S (#2588, ASVS 5.0.0 3.7.3):
+      // a browser document navigation stops on the leaving notice until
+      // Continue, as every other protocol hop does (#2518). Off, or not a
+      // browser, the 302 is UMA 2.0 Grant section 3.3.2's redirect.
+      if (!RedirectNotice.redirect(res, HttpStatus.FOUND, refused)) {
+        res.redirect(HttpStatus.FOUND, refused);
+      }
       log.debug("Leaving UmaClaims.interaction(). The ticket is unusable.");
       return;
     }
@@ -578,7 +598,8 @@ class UmaClaims {
                     note: 'asks to reach a resource somebody shares, on ' +
                           'your behalf (UMA 2.0)' }] });
       log.debug("Leaving UmaClaims.interaction(). To the sign-in screen.");
-      res.set('Cache-Control', 'no-store').redirect(303, where);
+      res.set('Cache-Control', 'no-store').redirect(HttpStatus.SEE_OTHER,
+                                                    where);
       return;
     }
     const username = String((session.user || {}).username || '');
@@ -593,9 +614,16 @@ class UmaClaims {
                'endpoint for "' + clientId + '".',
       detail: { client: clientId, requestingParty: subject,
                 acr: String(session.acr || '') } });
-    res.set('Cache-Control', 'no-store').redirect(302, UmaClaims.back(target,
+    const back = UmaClaims.back(target,
       { authorization_state: 'claims_submitted', ticket: next.value,
-        state: state }));
+        state: state });
+    res.set('Cache-Control', 'no-store');
+    // The same notice (#2588). The ticket is already rotated and the
+    // gathering recorded, so Cancel only declines the visit: the client
+    // never learns the new ticket, and it lapses at its own lifetime.
+    if (!RedirectNotice.redirect(res, HttpStatus.FOUND, back)) {
+      res.redirect(HttpStatus.FOUND, back);
+    }
     log.debug("Leaving UmaClaims.interaction(). Back to the client.");
   }
 

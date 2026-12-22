@@ -46,7 +46,8 @@ const POLICY_KINDS = ['password', 'authn', 'passkey', 'locale', 'attributes',
   return 'policy.' + kind;
 });
 const GENERATED = ['application', 'role', 'device', 'serviceAccount', 'spiffe',
-  'xacmlPolicy', 'xacmlPep', 'federationRelationship'].concat(POLICY_KINDS)
+  'xacmlPolicy', 'xacmlPep', 'xacmlPepCluster', 'federationRelationship']
+  .concat(POLICY_KINDS)
   .map(function (id) {
     return 'models/generated/' + id + '.schema.json';
   }).concat(POLICY_KINDS.map(function (id) {
@@ -54,7 +55,9 @@ const GENERATED = ['application', 'role', 'device', 'serviceAccount', 'spiffe',
   })).concat(['models/generated/directory.names.json',
     'models/generated/domain.json',
     'models/generated/openapi.every.json',
+    'models/generated/transactions.json',
     'models/generated/directory.facts.json',
+    'models/generated/directory.protected.json',
     'models/generated/persistence.postgres.json',
     'models/generated/persistence.mariadb.json',
     'models/generated/openapi.report.json',
@@ -62,6 +65,7 @@ const GENERATED = ['application', 'role', 'device', 'serviceAccount', 'spiffe',
     'models/generated/openapi.account.json',
     'models/generated/openapi.management.json',
     'models/generated/openapi.console.json',
+    'models/generated/openapi.gnap.json',
     'models/generated/scim.json',
     'models/generated/oauth.json',
     'models/generated/gnap.json',

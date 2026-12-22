@@ -30,12 +30,17 @@
 // transmitter.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -131,7 +136,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -183,37 +188,13 @@ function browser(name) {
   return self;
 }
 
-function hiddenFields(html) {
-  log.debug("Entering hiddenFields().");
-  const out = {};
-  (String(html).match(/<input type="hidden"[^>]*>/g) || [])
-    .forEach(function (tag) {
-      const name = /name="([^"]+)"/.exec(tag);
-      const value = /value="([^"]*)"/.exec(tag);
-      if (name) {
-        out[name[1]] = value ? value[1].replace(/&amp;/g, "&") : "";
-      }
-    });
-  log.debug("Leaving hiddenFields().");
-  return out;
-}
-
-function pkce() {
-  log.debug("Entering pkce().");
-  const verifier = nodeCrypto.randomBytes(32).toString("base64url");
-  log.debug("Leaving pkce().");
-  return { verifier: verifier,
-           challenge: nodeCrypto.createHash("sha256").update(verifier)
-             .digest("base64url") };
-}
-
 // Where a redirect to REDIRECT put its parameters: `{ where, params }`, or
 // null when it went anywhere else.
 function atClient(r, redirect) {
   log.debug("Entering atClient().");
   const target = redirect || REDIRECT;
-  if (!(r.status === 302 || r.status === 303) ||
-      String(r.location).indexOf(target) !== 0) {
+  if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) ||
+      !urls.isAt(r.location, target)) {
     log.debug("Leaving atClient(). Not at the client.");
     return null;
   }
@@ -242,7 +223,7 @@ async function signIn(b, location, who) {
 async function authorize(b, params, who) {
   log.debug("Entering authorize().");
   let r = await b.go("GET", R + "/oauth2/authorize?" + form(params));
-  if ((r.status === 302 || r.status === 303) &&
+  if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
       /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location) && who) {
     const signed = await signIn(b, r.location, who);
     r = await b.go("GET", signed.location);
@@ -279,7 +260,7 @@ async function drain(token, streamId) {
   const r = await send(realmBase + "/ssf/poll", { method: "POST",
     headers: auth, body: JSON.stringify({ stream_id: streamId,
       returnImmediately: true, maxEvents: 100 }) });
-  assert.strictEqual(r.status, 200, "poll: " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.raw.slice(0, 300));
   const sets = r.body.sets || {};
   const jtis = Object.keys(sets);
   if (jtis.length) {
@@ -377,18 +358,26 @@ async function test() {
                          RISC + "account-purged"] }) });
   check("a poll stream takes session-revoked and account-purged",
     function () {
-      assert.strictEqual(created.status, 201, created.raw.slice(0, 400));
+      assert.strictEqual(created.status, HttpStatus.CREATED, created.raw
+        .slice(0, 400));
       const delivered = created.body.events_delivered || [];
-      assert.ok(delivered.indexOf(CAEP + "session-revoked") >= 0 &&
-                delivered.indexOf(RISC + "account-purged") >= 0,
+      assert.ok(urls.holds(delivered, CAEP + "session-revoked") &&
+                urls.holds(delivered, RISC + "account-purged"),
                 JSON.stringify(delivered));
     });
   const streamId = created.body.stream_id;
 
+  // Temporary, then the person's own (#2160, `own_password.js`): a typed
+  // password is temporary in product and the sign-in below uses PASSWORD.
   await ok(realmApi + "/users/create", { username: ALICE, invent: false,
-    credential: "password", password: PASSWORD,
+    credential: "password", password: ownPassword.temporaryFor(PASSWORD),
     attributes: { cn: "Delete " + ALICE, givenName: "Delete", sn: "Me",
                   mail: ALICE + "@del241.test" } }, "created " + ALICE);
+  await ownPassword.ownPassword(realmBase, ALICE, PASSWORD,
+    function (who, value) {
+      return postJson(realmApi + "/users/set-password",
+                      { user: who, password: value });
+    });
   const scimToken = await tokenFor("scim:read scim:write");
   const scimAuth = { Authorization: "Bearer " + scimToken };
   const scimId = await scimIdOf(scimAuth, ALICE);
@@ -420,14 +409,16 @@ async function test() {
   const deleted = await send(realmBase + "/scim/v2/Users/" + scimId,
                              { method: "DELETE", headers: scimAuth });
   check("SCIM DELETE answers 204", function () {
-    assert.strictEqual(deleted.status, 204, deleted.raw.slice(0, 300));
+    assert.strictEqual(deleted.status, HttpStatus.NO_CONTENT, deleted.raw
+      .slice(0, 300));
   });
 
   log.info("=== c. the old session cookie no longer signs in ===");
   let refused = null;
   for (let i = 0; i < 20 && !refused; i++) {
     const again = await b.go("GET", R + "/oauth2/authorize?" + form(params()));
-    if ((again.status === 302 || again.status === 303) &&
+    if ((again.status === HttpStatus.FOUND || again
+      .status === HttpStatus.SEE_OTHER) &&
         /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(again.location)) {
       refused = again;
     } else {

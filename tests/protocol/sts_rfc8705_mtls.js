@@ -77,6 +77,9 @@
 // OWNED HERE (local: true): this repository's own authorization server.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const childProcess = require("child_process");
 const fs = require("fs");
 const https = require("https");
@@ -87,6 +90,7 @@ const anchors = require("../tools/pep-credential.js");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -128,12 +132,6 @@ function sleep(ms) {
   });
 }
 
-function form(o) {
-  log.debug("Entering form().");
-  log.debug("Leaving form().");
-  return new URLSearchParams(o).toString();
-}
-
 async function send(url, options) {
   log.debug("Entering send(). url=" + url);
   const r = await fetch(url, Object.assign({ redirect: "manual" },
@@ -160,20 +158,10 @@ function postJson(url, payload) {
     body: JSON.stringify(payload || {}) });
 }
 
-function postForm(url, fields, headers) {
-  log.debug("Entering postForm().");
-  log.debug("Leaving postForm().");
-  return send(url, { method: "POST",
-    headers: Object.assign({ "Content-Type":
-                               "application/x-www-form-urlencoded" },
-                           headers || {}),
-    body: form(fields) });
-}
-
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -322,11 +310,11 @@ async function follow(realm, b, first, who, password) {
   log.debug("Entering follow().");
   let r = first;
   for (let i = 0; i < 12; i++) {
-    if (!(r.status === 302 || r.status === 303)) {
+    if (!(r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER)) {
       break;
     }
     const where = absolute(r.location);
-    if (where.indexOf(base) !== 0) {
+    if (!urls.isUnder(where, base)) {
       break;
     }
     if (/\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(where) && who) {
@@ -347,15 +335,6 @@ async function follow(realm, b, first, who, password) {
   }
   log.debug("Leaving follow(). " + r.status);
   return r;
-}
-
-function pkce() {
-  log.debug("Entering pkce().");
-  const verifier = nodeCrypto.randomBytes(32).toString("base64url");
-  log.debug("Leaving pkce().");
-  return { verifier: verifier,
-           challenge: nodeCrypto.createHash("sha256").update(verifier)
-             .digest("base64url") };
 }
 
 function claimsOf(jwt) {
@@ -526,7 +505,7 @@ async function issueTo(id, extra) {
   const r = await postJson(API + "/applications/issue-tls-client-certificate",
     Object.assign({ application: id, password: PASSWORD, keyAlg: "ec-p256" },
                   extra || {}));
-  if (r.status !== 200 || !r.body || !r.body.files) {
+  if (r.status !== HttpStatus.OK || !r.body || !r.body.files) {
     log.debug("Leaving issueTo(). Refused.");
     return { response: r };
   }
@@ -661,7 +640,7 @@ async function endpoints(M) {
   });
   check("c5. a file password typed differently twice is refused, " +
         "STS-ADMIN-0721", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.ok(r.coded);
   });
   r = await raises("STS-ADMIN-0722", function () {
@@ -670,7 +649,7 @@ async function endpoints(M) {
   });
   check("c6. and an application that does not exist, STS-ADMIN-0722",
         function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.ok(r.coded);
   });
   await ok(base + "/admin-api/realms/set", { id: REALM,
@@ -685,7 +664,7 @@ async function endpoints(M) {
     "put the cap back at five");
   check("c7. past pki.applicationTlsClientCertificateMax, STS-PKI-0180",
         function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.ok(r.coded);
   });
   const otherIssued = await issueTo("mtls-other");
@@ -696,7 +675,7 @@ async function endpoints(M) {
   });
   check("c8. one application cannot revoke another's, STS-PKI-0181",
         function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.ok(r.coded);
   });
   const doomed = await issueTo("mtls-other", { label: "doomed" });
@@ -709,8 +688,8 @@ async function endpoints(M) {
   const twice = await revoke();
   check("c9. a revoke, and the same revoke again keeps the earlier entry",
         function () {
-    assert.strictEqual(once.status, 200, once.raw.slice(0, 300));
-    assert.strictEqual(twice.status, 200, twice.raw.slice(0, 300));
+    assert.strictEqual(once.status, HttpStatus.OK, once.raw.slice(0, 300));
+    assert.strictEqual(twice.status, HttpStatus.OK, twice.raw.slice(0, 300));
     assert.strictEqual(twice.body.already, true, twice.raw.slice(0, 300));
   });
 
@@ -732,7 +711,7 @@ async function endpoints(M) {
     check("d1. a foreign CA's certificate authenticates a client that " +
           "registered " + row[1] + " \"" + row[2] + "\", bound to it",
           function () {
-      assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
       assert.strictEqual(cnfOf(r.json.access_token)["x5t#S256"],
                          thumb(M.ext.leaf));
     });
@@ -747,7 +726,8 @@ async function endpoints(M) {
   });
   check("d2. a subject that does not match is refused, quoting the one " +
         "presented, STS-OAUTH-0485", function () {
-    assert.ok(refusedAs(r, 401, "invalid_client"), r.text.slice(0, 300));
+    assert.ok(refusedAs(r, HttpStatus.UNAUTHORIZED, "invalid_client"), r.text
+      .slice(0, 300));
     assert.ok(r.coded);
     assert.ok(/CN=ext-client/.test(r.json.error_description || ""),
               r.text.slice(0, 300));
@@ -760,7 +740,8 @@ async function endpoints(M) {
   });
   check("d3. a foreign certificate with nothing registered, STS-OAUTH-0486",
         function () {
-    assert.ok(refusedAs(r, 401, "invalid_client"), r.text.slice(0, 300));
+    assert.ok(refusedAs(r, HttpStatus.UNAUTHORIZED, "invalid_client"), r.text
+      .slice(0, 300));
     assert.ok(r.coded);
   });
   await create("mtls-selfdn", { oauthTokenEndpointAuthMethod:
@@ -773,7 +754,8 @@ async function endpoints(M) {
   });
   check("d4. a matching subject on a certificate whose chain did not " +
         "verify is refused, STS-OAUTH-0480", function () {
-    assert.ok(refusedAs(r, 401, "invalid_client"), r.text.slice(0, 300));
+    assert.ok(refusedAs(r, HttpStatus.UNAUTHORIZED, "invalid_client"), r.text
+      .slice(0, 300));
     assert.ok(r.coded);
   });
   await create("mtls-two", { oauthTokenEndpointAuthMethod: "tls_client_auth",
@@ -784,14 +766,14 @@ async function endpoints(M) {
   });
   check("d5. the registry refuses a second subject parameter, naming the " +
         "one to clear, STS-REG-0135", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.ok(r.coded);
   });
   r = await postJson(API + "/applications/set", { application: "mtls-two",
     attribute: "oauthTlsClientAuthSanDns", value: "other.example.com" });
   check("d5b. replacing the parameter already held is not refused",
         function () {
-    assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   });
   await postJson(API + "/applications/set", { application: "mtls-two",
     attribute: "oauthTlsClientAuthSanDns", value: "ext.example.com" });
@@ -800,7 +782,7 @@ async function endpoints(M) {
       attribute: "oauthTlsClientAuthSanEmail", value: "x" });
   });
   check("d5c. a bad value is refused, STS-REG-0134", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.ok(r.coded);
   });
   r = await raises("STS-REG-0136", function () {
@@ -810,7 +792,7 @@ async function endpoints(M) {
   });
   check("d5d. a section 3.4 flag that is not TRUE or FALSE, STS-REG-0136",
         function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
     assert.ok(r.coded);
   });
   await ldapAdd("(oauthClientId=mtls-two)", "oauthTlsClientAuthSanEmail",
@@ -821,7 +803,8 @@ async function endpoints(M) {
   });
   check("d6. two parameters an ldapmodify left are refused at use, " +
         "STS-OAUTH-0482", function () {
-    assert.ok(refusedAs(r, 401, "invalid_client"), r.text.slice(0, 300));
+    assert.ok(refusedAs(r, HttpStatus.UNAUTHORIZED, "invalid_client"), r.text
+      .slice(0, 300));
     assert.ok(r.coded);
   });
 
@@ -833,7 +816,7 @@ async function endpoints(M) {
                     client_id: "mtls-self-thumb" }, M.self);
   check("e2. a self-signed certificate authenticates its client by the " +
         "registered thumbprint", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(cnfOf(r.json.access_token)["x5t#S256"],
                        thumb(M.self.leaf));
   });
@@ -848,7 +831,8 @@ async function endpoints(M) {
   });
   check("f. a pushed authorization request from a tls_client_auth client " +
         "with no certificate is refused, STS-OAUTH-0014", function () {
-    assert.ok(refusedAs(r, 401, "invalid_client"), r.text.slice(0, 300));
+    assert.ok(refusedAs(r, HttpStatus.UNAUTHORIZED, "invalid_client"), r.text
+      .slice(0, 300));
     assert.ok(r.coded);
   });
 
@@ -862,7 +846,8 @@ async function endpoints(M) {
   });
   check("g1. a client that declared bound tokens is refused a token with no " +
         "certificate, STS-OAUTH-0487", function () {
-    assert.ok(refusedAs(r, 400, "invalid_request"), r.text.slice(0, 300));
+    assert.ok(refusedAs(r, HttpStatus.BAD_REQUEST, "invalid_request"), r.text
+      .slice(0, 300));
     assert.ok(r.coded);
   });
   r = await token(pw, M.self);
@@ -870,7 +855,7 @@ async function endpoints(M) {
   const publicRefresh = r.json.refresh_token;
   check("g2. and bound to the certificate when it presents one — a public " +
         "client, section 4", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(cnfOf(publicAccess)["x5t#S256"], thumb(M.self.leaf));
   });
 
@@ -882,14 +867,14 @@ async function endpoints(M) {
   r = await userinfo(publicAccess, M.self);
   check("h1. UserInfo answers a bound token on a connection made with its " +
         "certificate", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   r = await raises("STS-OAUTH-0091", function () {
     return userinfo(publicAccess);
   });
   check("h2. and refuses it with no certificate: 401 invalid_token, " +
         "STS-OAUTH-0091", function () {
-    assert.strictEqual(r.status, 401, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text.slice(0, 300));
     assert.ok(/invalid_token/.test(String(r.headers["www-authenticate"])));
     assert.ok(r.coded);
   });
@@ -897,14 +882,14 @@ async function endpoints(M) {
     return userinfo(publicAccess, M.self2);
   });
   check("h3. and with another certificate, STS-OAUTH-0092", function () {
-    assert.strictEqual(r.status, 401, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text.slice(0, 300));
     assert.ok(r.coded);
   });
   r = await tlsRequest("POST", RB + "/oauth2/introspect",
                        { form: { token: publicAccess } });
   check("h4. introspection carries the cnf x5t#S256 (section 3.2)",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.active, true);
     assert.strictEqual((r.json.cnf || {})["x5t#S256"], thumb(M.self.leaf));
   });
@@ -917,7 +902,8 @@ async function endpoints(M) {
   });
   check("i1. a public client's refresh token is refused on another " +
         "certificate, STS-OAUTH-0092", function () {
-    assert.ok(refusedAs(r, 400, "invalid_grant"), r.text.slice(0, 300));
+    assert.ok(refusedAs(r, HttpStatus.BAD_REQUEST, "invalid_grant"), r.text
+      .slice(0, 300));
     assert.ok(r.coded);
   });
   r = await token({ grant_type: "password", client_id: "mtls-impl",
@@ -926,7 +912,7 @@ async function endpoints(M) {
   const implRefresh = r.json.refresh_token;
   check("i2. a certificate client gets a bound access token and a refresh " +
         "token", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(implRefresh, r.text.slice(0, 300));
     assert.strictEqual(cnfOf(r.json.access_token)["x5t#S256"],
                        thumb(impl.leaf));
@@ -936,7 +922,7 @@ async function endpoints(M) {
                     refresh_token: implRefresh }, renewed.tls);
   check("i3. its refresh on a NEW certificate succeeds, the access token " +
         "bound to the new one (sections 6.3 and 7.1)", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(cnfOf(r.json.access_token)["x5t#S256"],
                        thumb(renewed.leaf));
   });
@@ -946,7 +932,8 @@ async function endpoints(M) {
   });
   check("i4. another certificate client presenting that refresh token is " +
         "refused, STS-OAUTH-0141 (RFC 6749 section 6)", function () {
-    assert.ok(refusedAs(r, 400, "invalid_grant"), r.text.slice(0, 300));
+    assert.ok(refusedAs(r, HttpStatus.BAD_REQUEST, "invalid_grant"), r.text
+      .slice(0, 300));
     assert.ok(r.coded);
   });
 
@@ -962,7 +949,7 @@ async function endpoints(M) {
   const regId = r.json.client_id;
   check("j1. a registration carrying a subject parameter and the flag is " +
         "accepted and echoed", function () {
-    assert.strictEqual(r.status, 201, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.CREATED, r.text.slice(0, 300));
     assert.strictEqual(r.json.tls_client_auth_san_dns, "ext.example.com");
     assert.strictEqual(r.json.tls_client_certificate_bound_access_tokens,
                        true);
@@ -971,15 +958,17 @@ async function endpoints(M) {
   check("j2. and written to the entry the token endpoint reads",
         function () {
     const fields = (creds.body && creds.body.fields) || {};
+    // An element of the attribute EQUAL to the DNS name, not a search.
     assert.ok([].concat(fields.oauthTlsClientAuthSanDns || [])
-      .indexOf("ext.example.com") >= 0, JSON.stringify(fields)
-      .slice(0, 300));
+      .some(function (one) {
+        return one === "ext.example.com";
+      }), JSON.stringify(fields).slice(0, 300));
   });
   r = await token({ grant_type: "client_credentials", client_id: regId },
                   M.ext);
   check("j3. that registered client authenticates with the foreign " +
         "certificate", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   for (const row of [
     ["STS-REG-0131", { tls_client_auth_subject_dn: "CN=a",
@@ -996,7 +985,7 @@ async function endpoints(M) {
     });
     check("j4. " + row[2] + " is refused invalid_client_metadata, " + row[0],
           function () {
-      assert.ok(refusedAs(r, 400, "invalid_client_metadata"),
+      assert.ok(refusedAs(r, HttpStatus.BAD_REQUEST, "invalid_client_metadata"),
                 r.text.slice(0, 300));
       assert.ok(r.coded);
     });
@@ -1012,14 +1001,14 @@ async function endpoints(M) {
   const adminToken = r.json.access_token;
   check("k1. an /admin-api access token asked for over a certificate is " +
         "bound to it", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(cnfOf(adminToken)["x5t#S256"], thumb(M.self.leaf));
   });
   r = await tlsRequest("GET", base + "/admin-api/status", {
     headers: { authorization: "Bearer " + adminToken }, tls: M.self });
   check("k2. /admin-api answers it on a connection made with that " +
         "certificate", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   });
   r = await raises("STS-API-0110", function () {
     return tlsRequest("GET", base + "/admin-api/status", {
@@ -1027,7 +1016,7 @@ async function endpoints(M) {
   }, "default");
   check("k3. and refuses it without the certificate: 401 invalid_token, " +
         "STS-API-0110", function () {
-    assert.strictEqual(r.status, 401, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, r.text.slice(0, 300));
     assert.strictEqual(r.json.error, "invalid_token");
     assert.ok(r.coded);
   });
@@ -1049,7 +1038,8 @@ async function endpoints(M) {
   check("m1. a client declaring tls_client_auth beside a secret, sending " +
         "the secret with no certificate, is refused an /admin-api token, " +
         "STS-OAUTH-0489", function () {
-    assert.ok(refusedAs(r, 400, "invalid_request"), r.text.slice(0, 300));
+    assert.ok(refusedAs(r, HttpStatus.BAD_REQUEST, "invalid_request"), r.text
+      .slice(0, 300));
     assert.ok(/management API/.test(r.json.error_description || ""),
               r.text.slice(0, 300));
     assert.ok(r.coded);
@@ -1057,14 +1047,14 @@ async function endpoints(M) {
   r = await mixedToken({ resource: RB + "/admin-api" }, M.self);
   check("m2. and given one bound to the certificate when it presents one",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(cnfOf(r.json.access_token)["x5t#S256"],
                        thumb(M.self.leaf));
   });
   r = await mixedToken({});
   check("m3. a token for any other resource is still issued to it unbound",
         function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(!cnfOf(r.json.access_token)["x5t#S256"]);
   });
   r = await raises("STS-OAUTH-0487", function () {
@@ -1072,7 +1062,8 @@ async function endpoints(M) {
   });
   check("m4. a client that declared bound tokens is refused an /admin-api " +
         "token with no certificate, STS-OAUTH-0487", function () {
-    assert.ok(refusedAs(r, 400, "invalid_request"), r.text.slice(0, 300));
+    assert.ok(refusedAs(r, HttpStatus.BAD_REQUEST, "invalid_request"), r.text
+      .slice(0, 300));
     assert.ok(r.coded);
   });
   const mixed = await credentialsOf("mtls-mixed");
@@ -1089,7 +1080,7 @@ async function endpoints(M) {
   r = await tlsRequest("GET", RB + "/tls/sign-in", { tls: otherIssued.tls });
   check("l. an application's TLS client certificate at GET /tls/sign-in " +
         "verifies and starts NO browser session in its name", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.strictEqual(r.json.signedIn, false, r.text.slice(0, 300));
     assert.strictEqual(r.json.session.started, false);
     assert.strictEqual(r.json.session.application, "mtls-other");
@@ -1124,7 +1115,7 @@ async function implicitResponses() {
   check("m10. an implicit response carrying an /admin-api token for a " +
         "tls_client_auth client is refused invalid_request, STS-OAUTH-0490",
         function () {
-    assert.ok(String(landed.location).indexOf(CB) === 0, landed.status +
+    assert.ok(urls.isAt(landed.location, CB), landed.status +
               " " + String(landed.location).slice(0, 300));
     assert.ok(/error=invalid_request/.test(landed.location), landed.location);
     assert.ok(!/access_token=/.test(landed.location));

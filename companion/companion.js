@@ -21,6 +21,8 @@
 //   GET  /companion.css    the one stylesheet
 //   GET  /healthz          JSON: up, and whether the service answered
 //   /social, /social/*     a dummy of each named social provider (#1689)
+//   /pep-app, /pep-app/*   the application the remote XACML PEP protects as
+//                          a reverse proxy (#1760), echoing what reached it
 //   ...                    each demonstration's own routes (`DEMOS`)
 //
 // **A DEMONSTRATION IS A MODULE WITH `describe()` AND `mount(router)`.** The
@@ -42,6 +44,10 @@
 // `/social` is the exception, dispatched before that check: the service,
 // not a browser, posts the token request, Steam's check and Bluesky's
 // push, and it carries no session cookie. `companion/CLAUDE.md` argues it.
+// `/pep-app` (#1760) is dispatched before the SESSION as well: the remote
+// PEP, not a browser, sends those requests, and the application echoes
+// every header it received, so a session cookie set on its answers would
+// be one more header for the protocol job to explain.
 // ===========================================================================
 
 const http = require("http");
@@ -51,11 +57,19 @@ const { StsClient } = require("./sts_client.js");
 const { Oid4vcDemo } = require("./demo_oid4vc.js");
 const { KerberosDemo } = require("./demo_kerberos.js");
 const { SocialIdps } = require("./social_idps.js");
+const pepApp = require("./pep_app.js");
+const { Payroll } = require("./payroll.js");
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200 };
 
 const log = util.logger("iya-sts-companion");
 
-const MAX_SESSIONS = 2000;
-const SESSION_TTL_MS = 60 * 60 * 1000;
+const CompanionProperties = require("./properties");
+const MAX_SESSIONS = CompanionProperties.MAX_SESSIONS;
+const SESSION_TTL_MS = CompanionProperties.SESSION_TTL_MS;
 const COOKIE = "companion_sid";
 
 /**
@@ -82,6 +96,9 @@ function settingsFrom(env) {
     clientSecret: String(env.COMPANION_CLIENT_SECRET || ""),
     bootstrapSecret: String(env.COMPANION_BOOTSTRAP_SECRET || ""),
     walletUrl: String(env.COMPANION_WALLET_URL || ""),
+    // #2441: the payroll application's client, which an operator registers
+    // with /payroll/callback as its redirect URI ("payroll" by default).
+    payrollClientId: String(env.COMPANION_PAYROLL_CLIENT_ID || "payroll"),
     // #595: the Kerberos demonstration's principal ('' is HTTP/<the public
     // URL's host>), its TCP socket ('off' for none) and where its keytab is
     // written ('' is a fresh directory under the system's temporary one).
@@ -141,7 +158,8 @@ class Companion {
   /**
    * @param {object} settings - `settingsFrom()`'s answer
    * @param {object} [deps] - `sts`, a stand-in for the service's client;
-   *   `gss`, a stand-in for the Kerberos acceptor
+   *   `gss`, a stand-in for the Kerberos acceptor; `payrollIdentity`, a
+   *   stand-in for payroll's ID Token verifier
    */
   constructor(settings, deps) {
     log.debug("Entering Companion.constructor().");
@@ -166,8 +184,24 @@ class Companion {
       keytabDir: settings.krb5KeytabDir, gss: deps && deps.gss });
     const social = new SocialIdps({ publicUrl: settings.publicUrl });
     this.social = social;
+    // #1760: the remote PEP's upstream application, dispatched by prefix.
+    // It dials only the service's two configured origins, and never with
+    // verification off: `insecure` is the demonstrations' switch, not its.
+    this.pepApp = new pepApp.PepApp({ caFile: settings.caFile,
+                                      origins: [settings.stsUrl,
+                                                settings.stsPublicUrl] });
+    // #2441: an application people sign in to, for the passkey
+    // demonstrations. It verifies the ID Token as /pep-app does, so it
+    // dials only the same two origins.
+    const payroll = new Payroll({ sts: this.sts,
+                                  publicUrl: settings.publicUrl,
+                                  clientId: settings.payrollClientId,
+                                  caFile: settings.caFile,
+                                  origins: [settings.stsUrl,
+                                            settings.stsPublicUrl],
+                                  identity: deps && deps.payrollIdentity });
     // THE DEMONSTRATIONS. oid4vc stays first: /healthz's demos[0] is it.
-    this.demos = [oid4vc, kerberos, social];
+    this.demos = [oid4vc, kerberos, social, this.pepApp, payroll];
     const router = {
       get: (path, handler) => {
         this.routes.GET.set(path, handler);
@@ -240,6 +274,28 @@ class Companion {
     log.debug("Entering Companion.handle(). " + req.method + " " +
               util.stripQuery(req.url));
     const url = new URL(req.url, "http://companion.invalid");
+    // #1760: by the RAW path, before the session, so a dot segment the
+    // proxy forwarded reaches the echo as it was sent.
+    if (pepApp.owns(req.url)) {
+      try {
+        await this.pepApp.handle(req, res);
+      } catch (e) {
+        log.debug("Caught in Companion.handle(): " + ((e && e.message) || e));
+        log.error("companion: pep-app " + req.method + " " +
+                  pepApp.rawPathOf(req.url) + " failed: " +
+                  ((e && e.stack) || e));
+        if (!res.headersSent) {
+          // Fixed: the error and its stack are in the line above, and an
+          // answer carries nothing an exception said (CodeQL
+          // js/stack-trace-exposure).
+          util.sendJson(res, 500, { app: "pep-app",
+                                    error: "the application failed; the " +
+                                           "companion's log says why" });
+        }
+      }
+      log.debug("Leaving Companion.handle(). pep-app.");
+      return;
+    }
     const found = this.sessions.of(req);
     if (found.fresh) {
       res.setHeader("Set-Cookie", COOKIE + "=" + found.session.id +
@@ -254,7 +310,8 @@ class Companion {
       if (req.method === "GET" && url.pathname === "/") {
         this.index(res);
       } else if (req.method === "GET" && url.pathname === "/companion.css") {
-        res.writeHead(200, { "Content-Type": "text/css; charset=utf-8",
+        res.writeHead(HttpStatus.OK, { "Content-Type":
+                      "text/css; charset=utf-8",
                              "Cache-Control": "max-age=300" });
         res.end(util.CSS);
       } else if (req.method === "GET" && url.pathname === "/healthz") {

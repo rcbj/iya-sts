@@ -41,6 +41,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'totp_password_only_doors',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -58,6 +59,9 @@ function childMain() {
     findings.push({ ok: !!ok, what: what,
                     detail: detail === undefined ? '' : String(detail) });
   }
+  // The anchor every request verifies the listener against, set once the
+  // listener exists (below).
+  let anchors = null;
   function send(port, method, urlPath, headers, body) {
     return new Promise(function (resolve, reject) {
       const text = body === undefined ? '' : body;
@@ -67,7 +71,7 @@ function childMain() {
       }
       const req = https.request({ host: '127.0.0.1', port: port,
                                   path: urlPath, method: method,
-                                  headers: all, rejectUnauthorized: false,
+                                  headers: all, ca: anchors,
                                   agent: false }, function (res) {
         let raw = '';
         res.on('data', function (d) { raw += d; });
@@ -100,9 +104,16 @@ function childMain() {
     await require(ROOT_DIR + '/common/service_state').start();
     await require(ROOT_DIR + '/common/pki').ensureScope('');
     const tls = require(ROOT_DIR + '/tls/tls_server');
+    // The listener certificate presented as the main port presents it (the
+    // leaf, its chain and the Root), and verified by every request below
+    // against the anchor a loopback caller of this process pins
+    // (`trustAnchorPems()`): nothing here is about the certificate, and
+    // nothing here dials unverified either.
     const serverCert = tls.serverCertificate();
+    anchors = tls.trustAnchorPems();
     const server = https.createServer(Object.assign({
-      cert: serverCert.certPem, key: serverCert.privateKeyPem
+      cert: tls.presentedBundlePem(serverCert),
+      key: serverCert.privateKeyPem
     }, tls.protocolOptions()), app);
     await new Promise(function (r) { server.listen(0, '127.0.0.1', r); });
     const port = server.address().port;
@@ -174,7 +185,7 @@ function childMain() {
                            { 'content-type': 'application/soap+xml' }, rst);
       // Ids and instants differ between any two responses; what is compared
       // is everything else.
-      return { accepted: r.status === 200 && /Assertion/.test(r.raw),
+      return { accepted: r.status === HttpStatus.OK && /Assertion/.test(r.raw),
                answer: r.status + ' ' + r.raw
                  .replace(/(uuid|urn:uuid):[0-9a-f-]+/gi, 'ID')
                  .replace(/_[0-9a-f]{16,}/gi, 'ID')
@@ -184,12 +195,14 @@ function childMain() {
       const r = await send(port, 'GET', '/scim/v2/Users?count=1',
         { authorization: basic(who, password),
           accept: 'application/scim+json' });
-      return { accepted: r.status !== 401, answer: r.status + ' ' + r.raw };
+      return { accepted: r.status !== HttpStatus.UNAUTHORIZED, answer: r
+        .status + ' ' + r.raw };
     };
     const ssf = async function (who, password) {
       const r = await send(port, 'GET', '/ssf/stream',
         { authorization: basic(who, password) });
-      return { accepted: r.status !== 401, answer: r.status + ' ' + r.raw };
+      return { accepted: r.status !== HttpStatus.UNAUTHORIZED, answer: r
+        .status + ' ' + r.raw };
     };
     // A body that is not a certificate request: an authenticated caller is
     // answered 400 about the body, an unauthenticated one 401 before it is
@@ -201,7 +214,8 @@ function childMain() {
         { authorization: basic(who, password),
           'content-type': 'application/pkcs10' },
         'not-a-certificate-request');
-      return { accepted: r.status === 400, answer: r.status + ' ' + r.raw };
+      return { accepted: r.status === HttpStatus.BAD_REQUEST, answer: r.status +
+        ' ' + r.raw };
     };
     const DOOR = { ldap: ldapBind, wstrust: wsTrust, scim: scim, ssf: ssf,
                    est: est };
@@ -218,6 +232,7 @@ function childMain() {
     config.setOverride('global.mode', 'product');
       // The control below is a person with no second factor (#1490).
       config.setOverride('authn.allowOptionalSecondFactor', 'true');
+      config.setOverride('authn.allowOptionalAttestedHardware', 'true');
     try {
       for (const door of DOORS) {
         const plain = await DOOR[door](PLAIN, PASSWORD);
@@ -250,8 +265,8 @@ function childMain() {
                wrong: errorCodes.codeOf(wrongVerdict) }));
       }
       const doors = credentials.passwordOnlyDoors(ENROLLED);
-      note(doors.refused.join(',') === DOORS.join(','),
-           'B5. PRODUCT: passwordOnlyDoors() names all five for the enrolled ' +
+      note(doors.refused.join(',') === DOORS.concat(['xacml-pep']).join(','),
+           'B5. PRODUCT: passwordOnlyDoors() names all six for the enrolled ' +
            'person', JSON.stringify(doors.refused));
     } finally {
       config.clearOverride('global.mode');
@@ -279,9 +294,16 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
-                                  TD_ROOT: ROOT, TD_OUT: out }),
+                                  TD_ROOT: ROOT, TD_OUT: out,
+                                  // The listener is minted at start, before
+                                  // the child flips the realm to product.
+                                  // Product then refuses a 2048-bit peer.
+                                  STS_TLS_SELF_SIGNED_KEY_BITS: '3072' }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT
     });
   let findings = null;

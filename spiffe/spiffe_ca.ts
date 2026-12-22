@@ -12,23 +12,26 @@
 //
 // It is a LIBRARY (rule 3): it registers no route, so its position in the
 // require order does not matter, and it requires `helpers.js`, `config.js`,
-// `spiffe_id.ts` and the two vendored PKI modules — none of which requires it
-// back, so it cannot join a cycle.
+// `spiffe_id.ts` and `common/crypto.js` — through which it reaches the
+// PKI modules since #2647, this service's own since #1280 — none of which
+// requires it back, so it cannot join a cycle.
 //
 // ---------------------------------------------------------------------------
 // THE PKI CODE HERE IS NOT NEW, AND THAT IS THE POINT
 //
-// `x509.js`, `key_material.js`, `jose_jwe.js` and `crypto_bytes.js` are
-// VENDORED COPIES of the OAuth2/OIDC Debugger's own modules — byte-identical,
-// the way `bbs2023.js` and `krb5_spnego.js` already are in this repository.
-// They are the code behind that project's PKI page, and the reason to take them
-// rather than to write a fifth certificate builder here is `tests/pki_x509.js`
-// over there: it drives roughly 240 certificates — every key algorithm against
-// every signature algorithm, every X.509v3 extension, a four-deep chain — and
-// checks each one with OPENSSL rather than by reading back what the same code
-// just wrote. Four real defects were found by it, and all four produced
-// certificates that parsed perfectly and were refused by something else with a
-// message about a signature.
+// `x509.js`, `key_material.js`, `jose_jwe.js` and `crypto_bytes.js` are this
+// service's own, in `common/crypto_impl/`, since #1280 (2026-11-02). They
+// began as copies of the OAuth2/OIDC Debugger's modules — `bbs2023.js` became
+// this service's own on #663, and the Kerberos codecs on #1280, on the same
+// terms — and they are edited here. The reason to use that PKI code, rather
+// than to write a fifth certificate builder here, is still one encoder with
+// tested shapes: `tests/pki_x509.js` over there drives roughly 240
+// certificates — every key algorithm against every signature algorithm, every
+// X.509v3 extension, a four-deep chain — and checks each one with OPENSSL
+// rather than by reading back what the same code just wrote. Four real
+// defects were found by it, and all four produced certificates that parsed
+// perfectly and were refused by something else with a message about a
+// signature.
 //
 // What that buys here specifically: **EC P-256 is the default**, which is what
 // SPIRE issues and what the X509-SVID specification recommends. `node-forge` —
@@ -38,10 +41,7 @@
 // and would have interoperated; it would simply not have been what a client
 // author sees in front of a real SPIRE deployment.
 //
-// **Do not edit the four vendored files** (they are in `common/crypto_impl/`). A
-// change here that is not also made there is a fork nobody else can consume,
-// and nothing checks these four for drift automatically — see
-// `common/crypto_impl/CLAUDE.md`.
+// One encoder, edited in `common/crypto_impl/`. `common/crypto_impl/CLAUDE.md`.
 //
 // ---------------------------------------------------------------------------
 // WHAT IS GENERATED PER START, AND WHAT IS NOT ANY MORE (2026-09-11)
@@ -105,10 +105,11 @@
 // a plain one, so every process in this service sees the same bundles and no
 // realm sees another's.
 import realms = require('../common/realms');
-// One signer and one verifier for the whole service since 2026-08-27.
+// One signer and one verifier for the whole service since 2026-08-27, and
+// since #2647 where an authority's or an SVID's key pair is made
+// (`generateCertificateKeyPair()`, `key_material.js`'s).
 import stsCrypto = require('../common/crypto');
 import pkijs = require('pkijs');
-import asn1js = require('asn1js');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 const { log, b64u, nowSec, dnRfc4514 } = helpers;
@@ -121,8 +122,6 @@ import errorCodes = require('../common/error_codes');
 import cacheRegistry = require('../common/cache_registry');
 import spiffeId = require('./spiffe_id');
 import SpiffeModel = require('./spiffe_model');
-import keys = require('../common/crypto_impl/key_material');
-import x509 = require('../common/crypto_impl/x509');
 
 // ---------------------------------------------------------------------------
 // THE SETTINGS, READ WHERE THEY ARE USED.
@@ -177,8 +176,6 @@ interface SpiffeCaDeps {
   config: typeof config;
   errorCodes: typeof errorCodes;
   spiffeId: typeof spiffeId;
-  keys: typeof keys;
-  x509: typeof x509;
   pki: typeof pki;
   // Required when first called, as the JavaScript did, for the reason
   // given where each is called.
@@ -297,8 +294,6 @@ class SpiffeCa {
       config: config,
       errorCodes: errorCodes,
       spiffeId: spiffeId,
-      keys: keys,
-      x509: x509,
       pki: pki,
       loadKeystore: function () {
         return require('../common/keystore');
@@ -688,6 +683,21 @@ class SpiffeCa {
   }
 
   /**
+   * The key type of the JWT authority a realm signs with now, and nothing
+   * else of it: a row of `jwtList()` carries the private key (#2767).
+   *
+   * @param realmId - the realm's id, or the ambient realm's
+   * @returns the key type, or '' where the realm holds no JWT authority yet
+   */
+  activeJwtKeyType(realmId?): string {
+    const { log } = this.deps;
+    log.debug("Entering SpiffeCa.activeJwtKeyType().");
+    const held = this.jwtList(this.realmIdOf(realmId))[0];
+    log.debug("Leaving SpiffeCa.activeJwtKeyType().");
+    return String((held && held.keyType) || '');
+  }
+
+  /**
    * Stores a realm's JWT authorities.
    *
    * @param realmId - the realm's id
@@ -864,7 +874,7 @@ class SpiffeCa {
    */
   async makeX509Authority(keyTypeId, ttlSeconds, pathLen, trustDomain,
                           subjectTemplate) {
-    const { log, keys, x509, config, spiffeId } = this.deps;
+    const { log, stsCrypto, config, spiffeId } = this.deps;
     log.debug('Entering SpiffeCa.makeX509Authority(). keyType=' + keyTypeId +
               ' trustDomain=' + trustDomain);
     const type = this.keyTypeById(keyTypeId);
@@ -875,7 +885,7 @@ class SpiffeCa {
                       KEY_TYPES.map(function (t) { return t.id; }).join(', ') +
                       '.');
     }
-    const pair = await keys.generateKeyPair(type.id);
+    const pair = await stsCrypto.generateCertificateKeyPair(type.id);
     const notBefore = new Date();
     const notAfter = new Date(notBefore.getTime() +
                               (ttlSeconds || 86400) * 1000);
@@ -940,7 +950,7 @@ class SpiffeCa {
    * @throws an Error for a key type with no JWS algorithm
    */
   async makeJwtAuthority(keyTypeId) {
-    const { log, keys } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug('Entering SpiffeCa.makeJwtAuthority(). keyType=' + keyTypeId);
     const type = this.keyTypeById(keyTypeId);
     if (!type) {
@@ -952,7 +962,7 @@ class SpiffeCa {
       throw new Error('The SPIFFE JWT authority cannot use ' + type.label +
                       ': ' + type.what);
     }
-    const pair = await keys.generateKeyPair(type.id);
+    const pair = await stsCrypto.generateCertificateKeyPair(type.id);
     const jwk = this.publicJwkOf(pair.publicPem);
     const authority = {
       // A `kid` names a KEY, so it is derived from the key material — the same
@@ -1016,10 +1026,10 @@ class SpiffeCa {
     return stsCrypto.jwkThumbprint(jwk, { truncate: 16 });
   }
 
-  // A public key PEM as a JWK. Node's own converter rather than one of the
-  // vendored modules' — it handles RSA, EC and OKP, it is in the standard
-  // library, and there is nothing here for a second implementation to disagree
-  // with.
+  // A public key PEM as a JWK. Node's own converter rather than one of
+  // `common/crypto_impl/`'s — it handles RSA, EC and OKP, it is in the
+  // standard library, and there is nothing here for a second implementation
+  // to disagree with.
   /**
    * Converts a public key PEM to a JWK.
    *
@@ -1204,7 +1214,7 @@ class SpiffeCa {
    * @throws an Error when `pki.js` refuses to issue
    */
   async issueFromAuthority(realmId, authority, spec) {
-    const { log, pki, x509 } = this.deps;
+    const { log, pki } = this.deps;
     log.debug('Entering SpiffeCa.issueFromAuthority(). source=' +
               authority.source);
     if (authority.source === 'pki') {
@@ -1760,7 +1770,11 @@ class SpiffeCa {
       // so that the next caller retries: the ordinary cause of a failure here
       // is a key generation that threw, and caching that for the life of the
       // process would turn one bad moment into a realm that can never issue.
-      const run = this.buildTrustMaterial(id).catch(function (err) {
+      // NOBODY'S UNIT (#1590): every caller meanwhile waits on this one
+      // build, so the first one's rollback may not take it from the others.
+      const run = writeScope.independent(() => {
+        return this.buildTrustMaterial(id);
+      }).catch(function (err) {
         building.delete(id);
         throw err;
       });
@@ -1808,7 +1822,7 @@ class SpiffeCa {
   //     it.
   //   * the subject may be anything. SPIRE writes `C=US, O=SPIRE` and so does
   //     this, through `spiffe.svidSubject`, because a certificate with an empty
-  //     subject is refused by the vendored issuer and — more to the point — is
+  //     subject is refused by `x509.js` and — more to the point — is
   //     rendered as a blank line by every tool a person might inspect it with.
   //
   // The KEY IS GENERATED HERE and handed back with the certificate, because
@@ -1904,7 +1918,7 @@ class SpiffeCa {
    *   cannot issue
    */
   async mintX509Svid(id, options) {
-    const { log, spiffeId, keys } = this.deps;
+    const { log, spiffeId, stsCrypto } = this.deps;
     log.debug('Entering SpiffeCa.mintX509Svid(). id=' + id);
     const opts = options || {};
     // THE REALM'S material and not the ambient realm's: every caller here may
@@ -1938,7 +1952,7 @@ class SpiffeCa {
                       KEY_TYPES.map(function (t) { return t.id; }).join(', ') +
                       ' (spiffe.x509KeyType).');
     }
-    const pair = await keys.generateKeyPair(type.id);
+    const pair = await stsCrypto.generateCertificateKeyPair(type.id);
     const issued = await this.issueLeaf(parsed.id, pair.publicPem, opts);
     const privateKeyDer = this.pemToDer(pair.privatePem);
     log.debug('Leaving SpiffeCa.mintX509Svid(). serial=' + issued.serialHex);
@@ -2279,7 +2293,7 @@ class SpiffeCa {
    * @throws an Error when the realm has no X.509 authority
    */
   async downstreamCa(options) {
-    const { log, keys, spiffeId } = this.deps;
+    const { log, stsCrypto, spiffeId } = this.deps;
     log.debug('Entering SpiffeCa.downstreamCa().');
     const opts = options || {};
     const realmId = this.realmIdOf(opts.realm);
@@ -2291,7 +2305,8 @@ class SpiffeCa {
                       (realmId || 'default') + '" realm.');
     }
     const fallbackType = this.keyTypeById(authority.keyType) || KEY_TYPES[0];
-    const pair = await keys.generateKeyPair(opts.keyType || fallbackType.id);
+    const pair = await stsCrypto.generateCertificateKeyPair(
+      opts.keyType || fallbackType.id);
     const settings = this.realmSettings(realmId);
     const ttl = Number(opts.ttl) > 0 ? Number(opts.ttl) : settings.caTtl;
     const notBefore = new Date();
@@ -2537,6 +2552,8 @@ class SpiffeCa {
                                   'foreign one has to be federated first.',
                errorCode: 'STS-SPIFFE-0035' };
     }
+    const ownDomain = parsedSub.trustDomain ===
+                      this.trustDomainOf(opts.realm);
     const kid = ((unverified.header || {}).kid) || '';
     const usable = candidates.filter(function (entry) {
       return !kid || entry.kid === kid;
@@ -2560,7 +2577,11 @@ class SpiffeCa {
           // and the wrong one here — so this is the opt-out that default exists
           // to make visible.
           clockTolerance: 0,
-          algorithms: usable[i].algorithms
+          algorithms: usable[i].algorithms,
+          // This realm's own JWT authority (spiffe.jwtKeyType may be
+          // rsa-2048) is held to 2048; a federated trust domain's key is a
+          // partner's and takes keys.peerRsaMinBits (#2479).
+          rfcRsaFloor: ownDomain
         });
       } catch (e) {
         lastError = e.message;
@@ -2614,7 +2635,10 @@ class SpiffeCa {
     }
     // THIS REALM'S federated bundles only, and never one named after a trust
     // domain this process serves — see `servedTrustDomains()`.
-    const foreign = this.shadowsServedDomain(trustDomain)
+    // And only one `spiffe-jwt-svid` is assigned, where it is (#2118).
+    const foreign = this.shadowsServedDomain(trustDomain) ||
+      !require('../common/truststores').trustsSpiffeDomain('spiffe-jwt-svid',
+                                                           trustDomain)
       ? null : this.federatedIn().get(trustDomain);
     if (!foreign) {
       log.debug('Leaving SpiffeCa.jwkSetFor().');
@@ -2942,11 +2966,20 @@ class SpiffeCa {
    * @returns whether one was removed
    */
   deleteFederatedBundle(trustDomain, realmId?) {
-    const { log } = this.deps;
+    const { log, spiffeId } = this.deps;
     log.debug('Entering SpiffeCa.deleteFederatedBundle(). trustDomain=' +
               trustDomain);
     const name = String(trustDomain == null ? '' : trustDomain).trim()
       .toLowerCase();
+    // A NAME THAT IS NOT A TRUST DOMAIN HOLDS NO BUNDLE, and never reaches
+    // the store (#2698): `setFederatedBundle()` refuses one before it writes,
+    // so nothing can be held under it, and a key of unpaired surrogates or a
+    // NUL made the store's delete fail and the act answer 500.
+    if (!spiffeId.parse(spiffeId.trustDomainId(name)).ok) {
+      log.debug('Leaving SpiffeCa.deleteFederatedBundle(). Not a trust ' +
+                'domain, so not held.');
+      return false;
+    }
     const had = this.federatedIn(realmId).delete(name);
     if (had) {
       this.bumpSequence(realmId, 'a federated bundle was removed');
@@ -3338,8 +3371,9 @@ class SpiffeCa {
   }
 
   // ---------------------------------------------------------------------------
-  // SMALL CONVERSIONS. Here rather than in `jose_jwe.js` because that file is
-  // vendored and must stay byte-identical to the parent project's copy.
+  // SMALL CONVERSIONS. Kept in this module. `jose_jwe.js` was a byte-identical
+  // copy of the parent's until #1280 and is this service's own now; these
+  // two helpers stay with the authority that calls them.
   // ---------------------------------------------------------------------------
   /**
    * Converts a PEM to DER.
@@ -3845,6 +3879,7 @@ let startError = null;
 // ===========================================================================
 import CertificateTrust = require('../common/certificate_trust');
 import pki = require('../common/pki');
+import writeScope = require('../persistence/write_scope');
 
 // ---------------------------------------------------------------------------
 // THE INSTANCE, BUILT BY THE COMPOSITION ROOT (#50, R2). This module builds no
@@ -3870,7 +3905,8 @@ const JWT_SVID_TYP: string = SpiffeModel.registry('jwt-svid-typ')[0];
 // writing before it falls back to a self-signed authority. A branch is built
 // in well under a second; this is room for a slow key algorithm and a busy
 // store.
-const SPIFFE_BRANCH_WAIT_MS = 20000;
+import SpiffeProperties = require('./properties');
+const SPIFFE_BRANCH_WAIT_MS = SpiffeProperties.SPIFFE_BRANCH_WAIT_MS;
 // The authorities' scheduler job (#49 P5): see registerRotationJob().
 const ROTATION_JOB = 'spiffe.authority-rotation';
 
@@ -3912,9 +3948,9 @@ const building = new Map();
 // Issuing CA, which `common/pki.js` builds once for the cluster. This guards
 // the self-signed fallback of a realm with no hierarchy.
 // ---------------------------------------------------------------------------
-const ESTABLISH_CLAIM_MS = 60000;
-const ESTABLISH_WAIT_MS = 120000;
-const ESTABLISH_POLL_MS = 250;
+const ESTABLISH_CLAIM_MS = SpiffeProperties.ESTABLISH_CLAIM_MS;
+const ESTABLISH_WAIT_MS = SpiffeProperties.ESTABLISH_WAIT_MS;
+const ESTABLISH_POLL_MS = SpiffeProperties.ESTABLISH_POLL_MS;
 
 // This realm's federated bundles, less any named after a served trust domain.
 // Every reader that TRUSTS a bundle — the SVID verifier, the Workload API's
@@ -3954,7 +3990,7 @@ const warnedShadows = new Set();
  * The default of `spiffe.retainedAuthorities`, kept for the pages that print
  * it.
  */
-const MAX_RETAINED_AUTHORITIES = 4;
+const MAX_RETAINED_AUTHORITIES = SpiffeProperties.MAX_RETAINED_AUTHORITIES;
 
 // DECLARED AT REQUIRE TIME (cluster/CLAUDE.md): a realm's JWT authority and
 // its self-signed X.509 fallback are established once for the cluster
@@ -4046,6 +4082,8 @@ export = {
   // The realm's active X.509 authority, for a caller that needs to say what
   // signed an SVID without drawing the whole of `state()`.
   activeX509Authority: slot.forward('activeX509Authority'),
+  // For `admin-ui/crypto_metadata.ts`'s readiness row.
+  activeJwtKeyType: slot.forward('activeJwtKeyType'),
   trustAnchors: slot.forward('trustAnchorsIn'),
   /**
    * Returns a realm's bundle sequence number, or the ambient realm's.

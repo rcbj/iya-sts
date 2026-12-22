@@ -16,6 +16,12 @@
 // from the running router. `schemathesis_kit.js` holds the PLAN and the run;
 // `tests/schemathesis_plan.js` asserts the PLAN in process without a stack.
 //
+// AND THE REMOTE XACML PEP (2026-11-16): every documented endpoint of the
+// four documents models/pep/ generates — the control plane in each realm
+// profile, as a PEP of its own and with no credential, and the stack's PEP
+// container's API, AuthZEN edge PDP and proxy paths in a lane of their own —
+// in this same job and verdict. `schemathesis_pep.js` holds that half.
+//
 // It expects a DEDICATED, network-isolated product stack — the `fuzz` mode of
 // run-tests.sh — because it uses any method and any input and the stack must
 // not reach an external URL. It needs STS_ADMIN_API_TOKEN (the launcher mints
@@ -111,7 +117,50 @@ async function test() {
                   finding.route + " -> " + finding.detail);
       });
     }
+    // The measurement (#1394), when STS_SCHEMATHESIS_MEASURE asked for it:
+    // conforming bodies refused 400, counted per operation, each with up to
+    // three distinct answers and a body that drew the first. It is
+    // information, at info, and never changes the verdict.
+    const measured = Array.isArray(one.measured) ? one.measured : [];
+    if (measured.length) {
+      const byRoute = {};
+      measured.forEach(function (row) {
+        const entry = byRoute[row.route] ||
+          (byRoute[row.route] = { count: 0, answers: {}, sent: row.sent });
+        entry.count += 1;
+        entry.answers[row.answer] = (entry.answers[row.answer] || 0) + 1;
+      });
+      log.info("  [measure conforming] " + where + ": " + measured.length +
+               " conforming body(ies) refused 400, " +
+               Object.keys(byRoute).length + " operation(s)");
+      Object.keys(byRoute).sort(function (a, b) {
+        return byRoute[b].count - byRoute[a].count;
+      }).forEach(function (route) {
+        const entry = byRoute[route];
+        log.info("    " + entry.count + " " + route + " e.g. " + entry.sent);
+        Object.keys(entry.answers).slice(0, 3).forEach(function (answer) {
+          log.info("      " + entry.answers[answer] + "x " + answer);
+        });
+      });
+    }
   }
+  // A RUNNER WHOSE TWO FILTERS LEAVE IT NOTHING (#3022): CI splits the mode
+  // into lanes, one runner each, and a dispatch's `fuzz_surfaces` naming,
+  // say, only `admin-api` leaves the pep,service runner no cell. That runner
+  // checked nothing and says so; a name that is no lane or surface still
+  // throws, from the kit.
+  const planned = kit.plannedCells();
+  if (!planned.length) {
+    expectation.declineToRun(log, "STS_SCHEMATHESIS_LANES (" +
+      (process.env.STS_SCHEMATHESIS_LANES || "every lane") + ") and " +
+      "STS_SCHEMATHESIS_SURFACES (" +
+      (process.env.STS_SCHEMATHESIS_SURFACES || "every surface") +
+      ") leave this runner no cell to fuzz");
+    log.debug("Leaving test(). Nothing planned.");
+    return;
+  }
+  log.info("[schemathesis] " + planned.length + " cell(s) planned: " +
+           planned.join(", "));
   const base = serviceBase();
   log.info("[schemathesis] driving " + base + " in the three realm profiles");
   const results = await kit.run(base, {

@@ -38,7 +38,7 @@
 // and since 2026-09-13 the used-assertion history persists in every store and
 // both modes (`common/used_assertions.js`). `persistence/CLAUDE.md`'s *The
 // sentence this directory reverses* is the exact current wording, and
-// `docs/persistence.md` the operator's.
+// `docs/v1.2.x/persistence.md` the operator's.
 //
 // ---------------------------------------------------------------------------
 // WHY THIS IS NOT A node-ldapjs FEATURE, WHICH IS THE FIRST QUESTION ANYBODY
@@ -244,11 +244,19 @@ const cacheRegistry = require('../common/cache_registry');
 // it requires config, the capability table and the error codes, and nothing
 // that requires this module back. See cluster/cluster.js.
 const cluster = require('../cluster/cluster');
+// A LEAF (#2614): which thread this is, and what it had in flight, for the
+// event-loop delay report below.
+const threadActivity = require('../common/thread_activity');
 // A LEAF with no requires: the three-way merge of one directory entry, which
 // the postgres driver applies inside its transaction and this module applies
 // again to a local write that raced a flush or a replicated row (#46 sec. 3).
 const directoryMerge = require('./directory_merge');
 const sqlDialect = require('./sql_dialect');
+// Which request wrote which key, and what of it the store dropped (#1590's
+// smaller option). A leaf: async_hooks and bunyan.
+const writeScope = require('./write_scope');
+// What each flush and key row asks of the store, counted (#1590 P0).
+const storeMetrics = require('./store_metrics');
 // WHICH CELL THIS IS (#98). A LEAF (config, error codes, a logger), so a
 // require from here closes nothing; it is how start() knows the store is two
 // databases.
@@ -412,6 +420,11 @@ const shadowCount = cacheRegistry.register({
 });
 // key -> raw value, or null before a restore primed it
 let appconfigShadow = null;
+// How often each shadow was advanced by this process's own committed write,
+// so an applier can tell its read was overtaken by one
+// (`applyRealmsRead()`, `applyAppconfigRead()`).
+let realmShadowMoves = 0;
+let appconfigShadowMoves = 0;
 // The realms removed in THIS process and not yet written down.
 const removedHere = new Set();
 
@@ -422,10 +435,67 @@ const removedHere = new Set();
 let directoryDirty = false;
 let realmsDirty = false;
 let configDirty = false;
+// DN -> the record that last wrote it, or 0. Stamped in directoryChanged
+// and read when the flush groups rows. A background write is 0 and stays
+// on the #1391 bisect (#2454).
+const directoryWriters = new Map();
+// DN -> { realm, json } after the last write, so the next request remembers
+// the value it replaced. json is a frozen entry (freezeEntry: the entry's
+// keys and a slice of each attribute array, not a serialisation), the
+// shadow's JSON string when a restore put that string back, or null when
+// the DN was absent. The name stays json: restoreLocal reads both shapes
+// (#2454).
+const directoryAfter = new Map();
+// ---------------------------------------------------------------------------
+// THE SETTINGS GENERATION, AND THE FRONT PROCESS CATCHING UP ON IT (found in
+// #2019; rcbj, 2026-11-23: "catch up on change").
+//
+// A realm or a process-wide setting written in a request worker reached the
+// front process only at its next change-log pull — the LISTEN/NOTIFY nudge
+// on PostgreSQL (sent after the COMMIT, coalesced 25 ms), the one-second poll
+// on MariaDB — and the front decides some things BEFORE dispatch, on its own
+// copy: `common/forwarded_client_certificate.ts` reads
+// `tls.trustedProxyCertificates` and `tls.trustedProxyAddresses` there, and
+// so does every other middleware above the pool in `app.js` that reads a
+// realm setting. So a proxy's request sent the moment `/admin-api/realms/set`
+// answered was decided on the value the write had just replaced
+// (`tests/protocol/sts_cert_sign_in_profiles.js` E3, single-node and mariadb).
+//
+// Two halves, neither a per-request store round trip and neither a timer:
+//
+//   * THE ANSWER CARRIES IT. `settingsGen` moves wherever a realm row or a
+//     setting is marked dirty (`realmsChanged()`, `configChanged()`), and a
+//     request worker reads it when a request arrives and again as its
+//     answer's headers go: moved, the answer is marked
+//     `x-sts-pool-settings` (`request_worker.ts`), and the front process
+//     catches up (`syncSettingsNow()`, both tiers' logs) BEFORE it forwards a
+//     byte of that answer (`request_pool.js`). The answer goes out after its
+//     commit (`cluster/cluster_barrier.js` rule 2, every database store), so
+//     the catch-up pulls the write, and every request the client sends after
+//     reading the answer meets the new value in the front.
+//   * THE COMMIT NUDGES. A settings write with no answer to ride on (a
+//     cluster job's body run in a worker, #408) is announced once its save
+//     commits (`announceSettingsCommitted()`, `{ settingsCommitted }` on the
+//     worker channel), and the front wakes its pull at once
+//     (`nudgeSettingsPull()` — `wake()`, which coalesces into the pull in
+//     flight, so a burst is one or two pulls).
+//
+// WHAT IT DOES NOT COVER: another NODE's write (cluster mode). That reaches
+// this node's front as it always did — PostgreSQL's NOTIFY within tens of
+// milliseconds, MariaDB's poll within a second — because no answer of
+// another node passes through this front. Nor a store with no coordination
+// (memory, ldif): there are no request workers there, and the front is the
+// process that took the write.
+// ---------------------------------------------------------------------------
+let settingsGen = 0;
 
 // The pending flush, and the promise anybody waiting on it holds.
 let timer = null;
 let flushing = null;
+// When `flushing` was set: how long this process's own flush has been out,
+// which is what decides whether it is slow or stuck (#1934's follow-up,
+// `ownFlushStuckMs()`).
+let flushingSince = 0;
 // The ONE flush queued behind `flushing`, shared by every caller that arrives
 // while it runs. See flush().
 let flushQueued = null;
@@ -440,6 +510,14 @@ let flushQueued = null;
 // the sent JSON nothing looked pending and the locked row was applied over the
 // enable (`sts_second_factor_doors`, single-node, both times).
 const inFlightDirectory = new Map();
+// realm + '\n' + DN of every row a directory save has SENT, deletes too,
+// until it settles (#2483): what a rollback of another kind must not put
+// back under that save. `inFlightDirectory` holds upserts only, because its
+// value is the base a replicated row is merged against.
+const sentDirectory = new Set();
+// True while a realm or settings save is out (#2483), for the same question.
+let realmSaveOut = false;
+let settingsSaveOut = false;
 
 // True while start() is loading. Every changed() call is a no-op then: restore
 // writes into the live stores through the same functions an operator does, and
@@ -652,9 +730,16 @@ let dirFailedAt = 0;
 // periodic work: it exists only while a write is failing, which is the
 // "retry delay inside one operation" the scheduler directive leaves out
 // (root CLAUDE.md, *Anything periodic is a scheduler job*).
+//
+// ASKED AGAIN IN #2220 (the ASVS 5.0.0 L3 dependency review), and it stays a
+// timer: what it writes is THIS process's dirty state, which a cluster job
+// on another node cannot reach, and a per-process job would be periodic work
+// that runs when nothing has failed. It is recorded as a retry delay in
+// tests/no_periodic_timers.js.
 // ---------------------------------------------------------------------------
-const RETRY_FIRST_MS = 1000;
-const RETRY_MAX_MS = 30000;
+const PersistenceProperties = require('./properties');
+const RETRY_FIRST_MS = PersistenceProperties.RETRY_FIRST_MS;
+const RETRY_MAX_MS = PersistenceProperties.RETRY_MAX_MS;
 let retryTimer = null;
 let retryFailures = 0;
 // { gen, resolve } for each caller of directoryThrough() still waiting.
@@ -707,21 +792,25 @@ function retryAfterFailure(why) {
                          RETRY_FIRST_MS * Math.pow(2, Math.min(retryFailures,
                                                                5)));
   retryFailures += 1;
-  // Outside any request's directory budget, as `schedule()`'s timer.
-  retryTimer = outsideBudget(function () {
-    return setTimeout(function () {
-      retryTimer = null;
-      // A keystore row whose write failed has no generation and no
-      // journal: it is queued again here, whole, with what it held when it
-      // failed.
-      if (typeof keystore.retryFailed === 'function') {
-        keystore.retryFailed();
-      }
-      flush().catch(function (err) {
-        log.error(errorCodes.tag('STS-STORE-0001') +
-                  'persistence: a retried flush failed: ' + err.message);
-      });
-    }, delay);
+  // Outside any request's directory budget AND its write record, as
+  // `schedule()`'s timer: a flush that ran as the request that armed it
+  // would note that request's keys for work the flush itself did (#1590).
+  retryTimer = writeScope.exit(function () {
+    return outsideBudget(function () {
+      return setTimeout(function () {
+        retryTimer = null;
+        // A keystore row whose write failed has no generation and no
+        // journal: it is queued again here, whole, with what it held when
+        // it failed.
+        if (typeof keystore.retryFailed === 'function') {
+          keystore.retryFailed();
+        }
+        flush().catch(function (err) {
+          log.error(errorCodes.tag('STS-STORE-0001') +
+                    'persistence: a retried flush failed: ' + err.message);
+        });
+      }, delay);
+    });
   });
   if (retryTimer.unref) {
     retryTimer.unref();
@@ -813,6 +902,16 @@ function directoryThrough(target) {
 //   — and are given back by one statement of their own, at once.
 // * Claims that a running transaction did not take wait for the next flush,
 //   which the call asks for.
+// * **AN OPEN UNIT'S CREATE IS NOT IN THE STORE YET (#1590 P4a)**: its entry
+//   is held out of every flush until the unit hands its answer over, and a
+//   release made before that was covered by a flush that did not carry the
+//   entry. The claim went alone and the name was free with nothing stored
+//   under it, which is #628 again. So the release waits for the unit's rows
+//   to be released (`writeScope.whenReleased()`), and its generation is read
+//   then, when the entry has been noted again. A unit that is rolled back
+//   releases too: nothing was created. THE ANSWER THEREFORE MUST NOT BE
+//   AWAITED INSIDE THE UNIT, and no door does: each settles its claim and
+//   answers.
 //
 // `{ rows, through, resolve }`, oldest first.
 // ---------------------------------------------------------------------------
@@ -822,6 +921,8 @@ let claimReleases = [];
  * Gives a create's claims back in the flush transaction that commits this
  * process's directory writes made so far, or at once when they have all
  * committed. A transaction that fails leaves them held until they expire.
+ * Inside an open unit it waits for the unit to hand over or end, so the
+ * answer must not be awaited there.
  *
  * @param rows - `[{ scope, realm, key, reservation }]`, as
  *   `cluster/cluster_claims.js` holds them
@@ -838,15 +939,37 @@ function releaseClaimsAtCommit(rows) {
                              error: list.length ? 'no claims store' : '' });
   }
   const answer = new Promise(function (resolve) {
-    claimReleases.push({ rows: list, through: dirGeneration,
-                         resolve: resolve });
-  });
-  flush().catch(function (e) {
-    log.debug("Caught in releaseClaimsAtCommit(): " +
-              ((e && e.message) || e));
+    writeScope.whenReleased(function () {
+      claimReleases.push({ rows: list, through: dirGeneration,
+                           resolve: resolve });
+      flush().catch(function (e) {
+        log.debug("Caught in releaseClaimsAtCommit(): " +
+                  ((e && e.message) || e));
+      });
+    });
   });
   log.debug("Leaving releaseClaimsAtCommit().");
   return answer;
+}
+
+/**
+ * A flush that carries the caller's directory writes: inside an open unit it
+ * runs when the unit hands over or ends (#1590 P4a), because no flush before
+ * that does. For a claim given back after a flush; `releaseClaimsAtCommit()`
+ * is the one that rides in it. Not to be awaited inside the unit.
+ *
+ * @returns a promise of `flush()`'s answer
+ */
+function flushWhenReleased() {
+  log.debug("Entering flushWhenReleased().");
+  log.debug("Leaving flushWhenReleased().");
+  return new Promise(function (resolve) {
+    writeScope.whenReleased(function () {
+      resolve(null);
+    });
+  }).then(function () {
+    return flush();
+  });
 }
 
 // The waiting releases whose writes are covered by generation `takenAt`,
@@ -906,6 +1029,310 @@ function releaseClaimsAlone(list) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// A GUARDED DIRECTORY WRITE: THE COMPARE DECIDED BY THE STORE (#2503,
+// 2026-12-08).
+//
+// A door that compares before it writes — a person's `seen` token
+// (`ldap/person_editor.ts`, #2484), a password hash upgraded only while the
+// entry still holds the hash that verified (`common/credentials.ts`), Kerberos
+// keys written only while the password they came from is still stored
+// (`kerberos/krb5_person_keys.ts`) — compared against THIS process's copy, in
+// one synchronous turn. That is atomic in one thread and nowhere else: request
+// workers and nodes share only the store, so two writers on two processes
+// could each pass their own compare, and the flush's merge kept the later.
+//
+// **THE COMPARE IS FINISHED WHERE THE ROW IS LOCKED.** The door writes as it
+// always did and then, IN THE SAME SYNCHRONOUS TURN, names the attributes it
+// compared and wrote here. The flush that carries the entry hands them to the
+// driver as the upsert's `guard`; the driver already reads every row it
+// writes under `SELECT … FOR UPDATE` and merges against it, and
+// `directory_merge.js` now asks one more question there: is each compared
+// attribute in the store still what this process based its change on? If not,
+// somebody outside this process wrote it after this process last saw the
+// store, the compare did not hold, and the guarded attributes take the
+// stored values (the rest of the entry merges as before). The answer is the
+// promise this returns: `{ held: true }`, or `{ held: false, conflicts }`,
+// and the door refuses (or, for an internal upgrade, drops what it was about
+// to do on top). No new statement, no new column, no new lock: the row lock
+// and the merge are the flush's own, one indexed read of the row it was
+// already reading (constant cost).
+//
+// **THE CHANGE LOG CAN ARRIVE FIRST.** Another process's row may be applied
+// here (`applyDirectoryChange()`) between the write and the flush; the
+// applier advances the shadow to the stored row, so the flush's base would
+// then match the store and the guard would hold over a value its compare never
+// saw. The applier therefore asks the same question of the pending guards
+// before it advances the base, and a guard that fails there is BROKEN: its
+// attributes take the stored values at once and its answer is `held: false`
+// whenever it settles.
+//
+// **WHERE NO OTHER PROCESS CAN WRITE** — memory or ldif, which have no
+// request workers and no cluster — the in-process compare was the whole
+// truth, and the answer is `held: true` at once.
+//
+// **ASKING FOR THE VERDICT HANDS THE CALLER'S UNIT OVER (#1590 P4a).** An
+// open unit's rows are held out of the flush, and a guard settled by a flush
+// that did not carry its row answered "held" with the store never asked;
+// the row then went out later with no guard and overwrote the other writer.
+// The verdict is awaited INSIDE the unit by the doors that retry on it, so
+// it cannot wait for the unit's own hand-over. A guarded write therefore
+// puts the unit's rows in the store before the unit has ended: should it be
+// rolled back after that, what it wrote is written back over, P1's
+// convergence, and not withheld. That is the price of a compare the store
+// decides. **A key ANOTHER open unit has since written is still held**, so
+// the guard waits with it (`takeGuards()`): that unit hands over or ends
+// without waiting for this one.
+//
+// **A WRITE WITHOUT A GUARD IS WHAT IT WAS**: last-writer-wins through the
+// merge, as in 1.1.
+//
+// Bounded: `GUARDS_MAX` pending at once, the oldest never evicted (an
+// evicted guard would answer nobody); past it a new one is refused at once,
+// `held: false`, STS-STORE-0190 — only a store that has stopped committing
+// lets them pile up, and every write is answered 503 then anyway.
+// ---------------------------------------------------------------------------
+const GUARDS_MAX = PersistenceProperties.GUARDS_MAX;
+// normalised DN key -> [{ compared, written, through, resolve, broken }]
+let pendingGuards = new Map();
+let pendingGuardCount = 0;
+
+function lowerNames(list) {
+  log.debug("Entering lowerNames().");
+  const out = [];
+  [].concat(list || []).forEach(function (name) {
+    const lower = String(name || '').trim().toLowerCase();
+    if (lower && out.indexOf(lower) < 0) {
+      out.push(lower);
+    }
+  });
+  log.debug("Leaving lowerNames().");
+  return out;
+}
+
+/**
+ * Asks the store to decide a compare this process just made: called IN THE
+ * SAME SYNCHRONOUS TURN as the write of `key`, it answers once the flush
+ * carrying that write has committed whether every `compared` attribute was
+ * still, in the store, what this process based the write on (#2503). When it
+ * was not, the `compared` and `written` attributes have taken the stored
+ * values here and in the store.
+ *
+ * @param key - the entry's normalised DN (the store's key)
+ * @param compared - the attributes the caller compared before writing
+ * @param written - the attributes it wrote, if others than `compared`
+ * @returns a promise of `{ held, conflicts, error }`; it never rejects
+ */
+function guardDirectoryWrite(key, compared, written) {
+  log.debug("Entering guardDirectoryWrite().");
+  const id = String(key || '');
+  const names = lowerNames(compared);
+  const wrote = lowerNames(written).filter(function (name) {
+    return names.indexOf(name) < 0;
+  });
+  if (!id || !names.length || !enabled() || !driver ||
+      !storeModes.isDatabase(activeMode)) {
+    log.debug("Leaving guardDirectoryWrite(). Decided in this process.");
+    return Promise.resolve({ held: true, conflicts: [] });
+  }
+  if (pendingGuardCount >= GUARDS_MAX) {
+    log.warn(errorCodes.tag('STS-STORE-0190') + 'persistence: a guarded ' +
+             'directory write of ' + id.slice(0, 80) + ' was refused: ' +
+             GUARDS_MAX + ' are already waiting for the store to decide ' +
+             'them, which only a store that has stopped committing allows.');
+    log.debug("Leaving guardDirectoryWrite(). Too many waiting.");
+    return Promise.resolve({ held: false, conflicts: [],
+                             error: 'too many guarded writes waiting' });
+  }
+  // Before the generation is read: the rows are noted again at a fresh one.
+  writeScope.handOver(writeScope.current());
+  // WHAT THIS WRITE LEFT in each attribute it names, so a flush can tell an
+  // attribute a later write of this process changed again (it keeps that
+  // later value when this guard fails: `guardOf()`).
+  const live = entryAt(realms.currentId(), id);
+  // An entry not found here leaves no record, and a failed guard then takes
+  // back everything it names: the safe reading.
+  const left = live ? valuesOf(live, names.concat(wrote)) : null;
+  const answer = new Promise(function (resolve) {
+    const list = pendingGuards.get(id) || [];
+    list.push({ compared: names, written: wrote, through: dirGeneration,
+                left: left, resolve: resolve, broken: null });
+    pendingGuards.set(id, list);
+    pendingGuardCount += 1;
+  });
+  schedule();
+  log.debug("Leaving guardDirectoryWrite(). " + names.length +
+            " compared, decided at the commit.");
+  return answer;
+}
+
+// Each named attribute's value in `entry`, as text (`same()`'s reading).
+function valuesOf(entry, names) {
+  log.debug("Entering valuesOf().");
+  const attributes = (entry && entry.attributes) || {};
+  const out = {};
+  names.forEach(function (name) {
+    out[name] = JSON.stringify(attributes[name] === undefined
+      ? null : attributes[name]);
+  });
+  log.debug("Leaving valuesOf().");
+  return out;
+}
+
+// The guards on one key as the driver's `guard`: one clause each, so a clause
+// that fails takes back only what its own write compared and wrote — and of
+// that, only what `entry` (the row being sent, or the live entry) still holds
+// as the guarded write left it. An attribute a later write here changed again
+// keeps the later value: that write did not ask for this guard, and a write
+// that asks for none is last-writer-wins.
+function guardOf(list, entry) {
+  log.debug("Entering guardOf().");
+  log.debug("Leaving guardOf().");
+  return list.map(function (one) {
+    const clause = { compared: one.compared, written: one.written };
+    if (one.left) {
+      const now = valuesOf(entry, Object.keys(one.left));
+      clause.yields = Object.keys(one.left).filter(function (name) {
+        return now[name] === one.left[name];
+      });
+    }
+    return clause;
+  });
+}
+
+// The guards whose writes are covered by generation `takenAt`, taken off the
+// pending list: `takeClaimReleases()`'s rule.
+function takeGuards(takenAt) {
+  log.debug("Entering takeGuards().");
+  const taken = new Map();
+  if (!pendingGuardCount) {
+    log.debug("Leaving takeGuards(). None waiting.");
+    return taken;
+  }
+  pendingGuards.forEach(function (list, id) {
+    if (writeScope.heldBack(directoryWriterOf(id)) && !heldRow(id)) {
+      // Another unit holds this key and nothing says what is under its
+      // write, so no flush carries the guarded one (#1590). Otherwise the
+      // guarded value is sent in its place, and its guard with it.
+      return;
+    }
+    const mine = list.filter(function (one) {
+      return one.through <= takenAt;
+    });
+    if (!mine.length) {
+      return;
+    }
+    taken.set(id, mine);
+    const rest = list.filter(function (one) {
+      return one.through > takenAt;
+    });
+    pendingGuardCount -= mine.length;
+    if (rest.length) {
+      pendingGuards.set(id, rest);
+    } else {
+      pendingGuards.delete(id);
+    }
+  });
+  log.debug("Leaving takeGuards(). " + taken.size + " key(s).");
+  return taken;
+}
+
+// Guards a failed flush carried go back to wait for the retry.
+function returnGuards(taken) {
+  log.debug("Entering returnGuards().");
+  taken.forEach(function (list, id) {
+    pendingGuards.set(id, list.concat(pendingGuards.get(id) || []));
+    pendingGuardCount += list.length;
+  });
+  log.debug("Leaving returnGuards().");
+}
+
+// The upserts a flush sends, each carrying the guard of its key. A row that
+// gets one is a COPY: the window's rows are the window's.
+function withGuards(upserts, taken) {
+  log.debug("Entering withGuards().");
+  if (!taken.size) {
+    log.debug("Leaving withGuards(). None.");
+    return upserts;
+  }
+  log.debug("Leaving withGuards().");
+  return upserts.map(function (row) {
+    const list = taken.get(String(row.key));
+    return list ? Object.assign({}, row, { guard: guardOf(list, row.entry) })
+                : row;
+  });
+}
+
+// Marks broken every guard of `list` that compared or wrote one of
+// `conflicts`, the attributes that took the stored values.
+function breakGuards(list, conflicts) {
+  log.debug("Entering breakGuards().");
+  (list || []).forEach(function (one) {
+    const hit = one.compared.concat(one.written).filter(function (name) {
+      return conflicts.indexOf(name) >= 0;
+    });
+    if (hit.length && !one.broken) {
+      one.broken = hit;
+    }
+  });
+  log.debug("Leaving breakGuards().");
+}
+
+// Answers the guards a flush took: from the store's outcomes for their keys,
+// a broken mark, or a row that was dropped. A key no upsert carried wrote
+// nothing (a later local write undid it), and holds.
+function settleGuards(taken, outcomes, skipped) {
+  log.debug("Entering settleGuards().");
+  if (!taken || !taken.size) {
+    log.debug("Leaving settleGuards(). None.");
+    return;
+  }
+  const conflictsOf = new Map();
+  (outcomes || []).forEach(function (one) {
+    if (one && one.conflicts && one.conflicts.length) {
+      conflictsOf.set(String(one.key),
+                      (conflictsOf.get(String(one.key)) || [])
+                        .concat(one.conflicts));
+    }
+  });
+  const droppedKeys = new Set();
+  (skipped || new Set()).forEach(function (id) {
+    droppedKeys.add(String(id).split('\n').slice(1).join('\n'));
+  });
+  let refused = 0;
+  taken.forEach(function (list, id) {
+    const found = conflictsOf.get(id) || [];
+    if (found.length) {
+      breakGuards(list, found);
+    }
+    list.forEach(function (one) {
+      if (droppedKeys.has(id)) {
+        refused += 1;
+        one.resolve({ held: false, conflicts: [],
+                      error: 'the write was dropped by the store' });
+      } else if (one.broken) {
+        refused += 1;
+        one.resolve({ held: false, conflicts: one.broken.slice() });
+      } else {
+        one.resolve({ held: true, conflicts: [] });
+      }
+    });
+    const brokenNames = list.reduce(function (all, one) {
+      return all.concat(one.broken || []);
+    }, []);
+    if (list.some(function (one) {
+      return !!one.broken;
+    })) {
+      log.info(errorCodes.tag('STS-STORE-0189') + 'persistence: a guarded ' +
+               'write of ' + id.slice(0, 80) + ' did not hold: another ' +
+               'process changed ' + lowerNames(brokenNames).join(', ') +
+               ' after this one last read it. ' +
+               'The stored values stand, here too.');
+    }
+  });
+  log.debug("Leaving settleGuards(). " + refused + " did not hold.");
+}
+
 /**
  * Reports that a directory entry changed, and schedules a flush.
  *
@@ -916,25 +1343,175 @@ function releaseClaimsAlone(list) {
  * @param dn - the entry's DN; empty or undefined marks the whole directory
  * @param how - `{ observation: true }` for a counter sighting
  */
+// The value a DN holds before this write, for the request's undo image.
+// The previous write's snapshot when there is one, otherwise the shadow,
+// which is what the store holds (#2454). The shadow's value is the JSON
+// string the flush already made. A snapshot taken here is the frozen
+// entry, not another string: see freezeEntry().
+//
+// A WINDOWED KEY (#349) is not the shadow's: what the store holds of it is
+// the base the window kept. `json` undefined says the window knows nothing
+// of the key, which is not the null of an entry that was absent.
+function directoryBefore(key) {
+  log.debug("Entering directoryBefore().");
+  if (directoryAfter.has(key)) {
+    log.debug("Leaving directoryBefore(). From the last write.");
+    return directoryAfter.get(key);
+  }
+  const realmId = realms.currentId();
+  const win = windowHolding(realmId, key);
+  if (win) {
+    log.debug("Leaving directoryBefore(). From the window.");
+    return { realm: realmId, json: win.baseAt(realmId, key) };
+  }
+  const held = shadow.get(realmId);
+  const json = held && held.has(key) ? held.get(key) : null;
+  log.debug("Leaving directoryBefore().");
+  return { realm: realmId, json: json };
+}
+
+// The window when it is what holds a key, or null. Hot path, beside
+// directoryBefore(): no Entering/Leaving pair.
+function windowHolding(realmId, key) {
+  const win = directory && directory.window;
+  return win && typeof win.baseAt === 'function' &&
+    win.isWindowed(realmId, key) ? win : null;
+}
+
+// The live entry at a key for an undo image, the window's included: the
+// directory's own `entryAt()` answers null for a windowed key, so that the
+// resident diff leaves it alone, and an image taken from that said every
+// windowed entry was absent (#1590). Hot path: no Entering/Leaving pair.
+function liveEntryAt(realmId, key) {
+  const win = windowHolding(realmId, key);
+  return win ? win.peekIn(realmId, key) : directory.entryAt(realmId, key);
+}
+
+// The unit that last wrote a directory key, or 0: the stamp
+// `directoryChanged()` left, or the write scope's own owner for an entry
+// edited in place and reported to nobody. Hot path, once per candidate of a
+// flush: no Entering/Leaving pair.
+function directoryWriterOf(key) {
+  return directoryWriters.get(String(key)) ||
+    writeScope.owner('d', String(key)) || 0;
+}
+
+// The entry as a later undo must see it, without JSON.stringify. An LDAP
+// write runs on the front process, whose event loop owns the sockets, the
+// heartbeat and the origin claim, and stringify walks every byte of a
+// certificate or a photo on that turn (#2454). A directory write replaces
+// an attribute's array (or pushes on it: directory_window.ts names
+// attributes.cn.push), so the copy is the entry's own keys and a new
+// array of the same value references. The bytes stay where they are.
+// Hot path, once per directory write: no Entering/Leaving pair.
+function freezeEntry(entry) {
+  if (!entry || typeof entry !== 'object') {
+    return null;
+  }
+  const copy = {};
+  Object.keys(entry).forEach(function (key) {
+    const value = entry[key];
+    if (key === 'attributes' && value && typeof value === 'object' &&
+        !Array.isArray(value)) {
+      const attrs = {};
+      Object.keys(value).forEach(function (name) {
+        const held = value[name];
+        attrs[name] = Array.isArray(held) ? held.slice() : held;
+      });
+      copy.attributes = attrs;
+      return;
+    }
+    copy[key] = Array.isArray(value) ? value.slice() : value;
+  });
+  return copy;
+}
+
+// What the DN holds now, kept for the next request's before-image. A
+// freeze that throws leaves the previous snapshot: claiming the DN was
+// absent would make the next undo delete a live entry.
+function noteDirectoryAfter(key) {
+  log.debug("Entering noteDirectoryAfter().");
+  if (!directory || typeof directory.entryAt !== 'function') {
+    log.debug("Leaving noteDirectoryAfter(). No directory.");
+    return;
+  }
+  try {
+    const realmId = realms.currentId();
+    const entry = liveEntryAt(realmId, key);
+    directoryAfter.set(key, {
+      realm: realmId,
+      json: entry ? freezeEntry(entry) : null
+    });
+  } catch (e) {
+    // The entry is already changed. Keeping the previous snapshot is the
+    // safer undo image for the next request.
+    log.debug("Caught in noteDirectoryAfter(): " +
+              ((e && e.message) || e));
+  }
+  log.debug("Leaving noteDirectoryAfter().");
+}
+
+// A COUNTER IS NO REQUEST'S CHANGE (#1590, 2026-12-16). Every sign-in at one
+// application counts on that application's one entry, so inside the unit each
+// waited for the others in flight and one that failed rolled them all back.
+// `writeScope.touch()` writes it apart, unless an open operation has written
+// the entry itself.
 function directoryChanged(dn, how) {
   log.debug("Entering directoryChanged().");
   if (!enabled() || restoring) {
     log.debug("Leaving directoryChanged().");
     return;
   }
+  if (how && how.observation && dn && writeScope.current()) {
+    writeScope.touch('d', String(dn), function () {
+      noteDirectoryChange(dn, how);
+    });
+  } else {
+    noteDirectoryChange(dn, how);
+  }
+  log.debug("Leaving directoryChanged().");
+}
+
+function noteDirectoryChange(dn, how) {
+  log.debug("Entering noteDirectoryChange().");
   const named = !(dn === undefined || dn === null || dn === '');
   const key = named ? String(dn) : '';
+  // The image is taken BEFORE wrote(), and it is the value this write
+  // replaced. The first write of the DN in the record is the one kept
+  // (#2454). A counter is still a write of that DN (#1590).
+  if (named && writeScope.active()) {
+    writeScope.remember('d', key, directoryBefore(key));
+  }
+  if (named) {
+    if (undoDeletes.size) {
+      undoDeletes.delete(realms.currentId() + '\n' + key);
+    }
+    writeScope.wrote('d', key);
+    // A stamp only for a request; no entry is the absence of one (#2483).
+    const writer = writeScope.currentId();
+    if (writer) {
+      directoryWriters.set(key, writer);
+    } else {
+      directoryWriters.delete(key);
+    }
+  }
   // A counter on a DN this flush does not already owe a durable write. An
   // empty DN is the whole directory and is never a counter.
   if (how && how.observation && named && !dirtyEverything &&
       !dirtyDns.has(key)) {
     observationDns.add(key);
+    noteDirectoryAfter(key);
     schedule();
-    log.debug("Leaving directoryChanged(). A counter, not a generation.");
+    log.debug("Leaving noteDirectoryChange(). A counter, not a " +
+              "generation.");
     return;
   }
   directoryDirty = true;
   dirGeneration += 1;
+  // A full walk is already pending, or this call asked for one. The
+  // journal is not narrowed. The after-image is still taken for a named
+  // DN: the shadow stays behind until that walk commits, and the next
+  // request's undo is the value this write left (#2454).
   if (!named || dirtyEverything) {
     dirtyEverything = true;
     observationDns.clear();
@@ -942,8 +1519,478 @@ function directoryChanged(dn, how) {
     dirtyDns.add(key);
     observationDns.delete(key);
   }
+  if (named) {
+    noteDirectoryAfter(key);
+  }
   schedule();
-  log.debug("Leaving directoryChanged().");
+  log.debug("Leaving noteDirectoryChange().");
+}
+
+// Puts one DN back to the value the failed operation replaced. The image
+// is `{ realm, json }`. json is a frozen entry (the snapshot taken on the
+// write, without serialising it), the shadow's JSON string, or null when
+// the DN was absent. Not `directoryChanged()`: that would remember a new
+// image and stamp the record that is being undone.
+//
+// The snapshot kept for the next request becomes this restored value.
+// Leaving the failed write's snapshot there would make the next request
+// put that failed write back. A previous request that still owns the DN
+// is journalled again; a restore to what the store holds is not (#2454).
+//
+// `journal` (#1590 P1): a unit's abort, which may undo a write an earlier
+// save already committed, so the restored entry is owed to the store
+// again, as no request's write.
+// An undo image's entry as JSON: kept as the shadow's string, or as the
+// frozen copy `noteDirectoryAfter()` takes.
+function imageJson(image) {
+  log.debug("Entering imageJson().");
+  log.debug("Leaving imageJson().");
+  return image.json === null || typeof image.json === 'string' ? image.json
+    : JSON.stringify(image.json);
+}
+
+// ---------------------------------------------------------------------------
+// A ROLLBACK NEVER TAKES BACK WHAT ANOTHER NODE COMMITTED (the #2767 review).
+//
+// An open unit's rows can be in the store before it ends: its answer was
+// handed over, or one of its writes was guarded. Another node can then
+// change the same entry, and a rollback put the entry back as it was before
+// BOTH: the other node's values were overwritten, in attributes the unit
+// never wrote as well. With `userPassword` that is a password an
+// administrator had just reset, undone by the failure of a sign-in that was
+// only upgrading the old password's hash.
+//
+// Two halves, because the other node's commit may be known here or not:
+//
+//   * KNOWN: it goes into every undo image of the entry as it goes into the
+//     live one (`rebaseDirectoryImages()`), by the same three-way merge with
+//     the sides exchanged, so that where both changed a value THE COMMITTED
+//     ONE STANDS. `base` is what this process last knew the store to hold.
+//   * NOT KNOWN YET: the undo's own write carries a GUARD for each value it
+//     puts back (`guardUndo()`, #2503's), so the store decides: a value that
+//     is no longer what the unit left there is kept.
+//
+// A list (`member`) needs no guard: it is merged by value, and the undo
+// takes out only what the unit put in.
+//
+// A WINDOWED ENTRY IS LET GO ONCE IT IS STORED, so nothing here would say
+// later what the unit had left in the store. Its image carries that as
+// `left` (`noteStoredImages()`), and the undo merges the image with the
+// entry as the store has it by then.
+// ---------------------------------------------------------------------------
+function rebasedImage(image, realmId, known, theirs) {
+  log.debug("Entering rebasedImage().");
+  const base = image && image.left !== undefined ? image.left : known;
+  if (!image || image.realm !== realmId || image.json === undefined ||
+      base === undefined) {
+    log.debug("Leaving rebasedImage(). As it is.");
+    return image;
+  }
+  const stored = theirs ? directoryMerge.canonicalJson(theirs) : null;
+  const before = imageJson(image);
+  const out = { realm: realmId, json: before };
+  if (image.left !== undefined) {
+    out.left = stored;
+  }
+  if (before === base) {
+    out.json = stored;
+  } else if (before !== null) {
+    const entry = directoryMerge.mergeEntry(base ? JSON.parse(base) : null,
+                                            theirs || null,
+                                            JSON.parse(before), null).entry;
+    out.json = entry ? JSON.stringify(entry) : null;
+  }
+  // Otherwise the unit created the entry: rolled back, there is none, and a
+  // delete made here wins over a change made there. Over a change: ANOTHER
+  // ENTRY at that DN, made there once this one was deleted, is not the
+  // unit's to remove, and stays.
+  if (before === null && base !== null && theirs &&
+      directoryMerge.uuidOf(JSON.parse(base)) !==
+        directoryMerge.uuidOf(theirs)) {
+    out.json = stored;
+  }
+  log.debug("Leaving rebasedImage().");
+  return out;
+}
+
+// What a flush stored of a windowed entry, on every undo image of it.
+function noteStoredImages(row) {
+  log.debug("Entering noteStoredImages().");
+  writeScope.rebase('d', String(row.key), function (image) {
+    return image && image.realm === row.realm
+      ? { realm: image.realm, json: image.json, left: row.json || null }
+      : image;
+  });
+  log.debug("Leaving noteStoredImages().");
+}
+
+// The image an undo puts back: for a windowed entry its unit had stored,
+// merged with the entry as the store has it now.
+function currentImage(image, key) {
+  log.debug("Entering currentImage().");
+  const win = image.left === undefined ? null
+    : windowHolding(image.realm, key);
+  const now = win && typeof win.storedAt === 'function'
+    ? win.storedAt(image.realm, key) : undefined;
+  log.debug("Leaving currentImage().");
+  return now === undefined || now === image.left ? image
+    : rebasedImage(image, image.realm, image.left,
+                   now === null ? null : JSON.parse(now));
+}
+
+function rebaseDirectoryImages(realmId, key, base, theirs) {
+  log.debug("Entering rebaseDirectoryImages().");
+  const moved = function (image) {
+    return rebasedImage(image, realmId, base, theirs);
+  };
+  writeScope.rebase('d', String(key), moved);
+  if (directoryAfter.has(String(key))) {
+    directoryAfter.set(String(key), moved(directoryAfter.get(String(key))));
+  }
+  log.debug("Leaving rebaseDirectoryImages().");
+}
+
+// The same for a WINDOWED key: what the store was last known to hold is the
+// base the window kept, asked before the window lets the entry go.
+function rebaseWindowedImages(realmId, key, theirs) {
+  log.debug("Entering rebaseWindowedImages().");
+  const win = windowHolding(realmId, key);
+  if (win) {
+    rebaseDirectoryImages(realmId, key, win.baseAt(realmId, key), theirs);
+  }
+  log.debug("Leaving rebaseWindowedImages().");
+}
+
+// The entry an undo's delete is for, by `realm\nkey`: its entryUUID. The
+// store's row may by then be another node's entry at the same DN, and the
+// driver deletes it only when it is this one. Until the delete commits, or
+// this process writes the DN again.
+const undoDeletes = new Map();
+
+function noteUndoDelete(image, key, left) {
+  log.debug("Entering noteUndoDelete().");
+  const stored = typeof image.left === 'string' ? JSON.parse(image.left)
+    : null;
+  const uuid = directoryMerge.uuidOf(stored || left);
+  if (uuid) {
+    undoDeletes.set(image.realm + '\n' + key, uuid);
+  }
+  log.debug("Leaving noteUndoDelete().");
+}
+
+// The deletes of a flush, each undo's naming its entry.
+function nameUndoDeletes(rows) {
+  log.debug("Entering nameUndoDeletes().");
+  if (undoDeletes.size) {
+    rows.forEach(function (row) {
+      const uuid = undoDeletes.get(row.realm + '\n' + row.key);
+      if (uuid) {
+        row.onlyUuid = uuid;
+      }
+    });
+  }
+  log.debug("Leaving nameUndoDeletes().");
+}
+
+// One guard for each value an undo put back, decided by the flush that
+// writes it. `was` is the entry as the unit left it and `now` as restored.
+// Nobody waits for the verdict: a value that did not hold is the stored one,
+// here too. Separate guards, so one value replaced elsewhere does not keep
+// the others from being put back.
+function guardUndo(key, was, now) {
+  log.debug("Entering guardUndo().");
+  if (!was || !now || !storeModes.isDatabase(activeMode)) {
+    log.debug("Leaving guardUndo(). Nothing to guard.");
+    return;
+  }
+  const b = was.attributes || {};
+  const m = now.attributes || {};
+  const list = pendingGuards.get(String(key)) || [];
+  Object.keys(Object.assign({}, b, m)).forEach(function (name) {
+    if (JSON.stringify(b[name]) === JSON.stringify(m[name]) ||
+        directoryMerge.byValue(name, b[name], m[name], undefined)) {
+      return;
+    }
+    list.push({ compared: [name], written: [], through: dirGeneration,
+                left: valuesOf(now, [name]), broken: null,
+                resolve: function () {
+                  // No Entering/Leaving pair: nobody waits for it.
+                } });
+    pendingGuardCount += 1;
+  });
+  if (list.length) {
+    pendingGuards.set(String(key), list);
+  }
+  log.debug("Leaving guardUndo(). " + list.length);
+}
+
+// **AND WHAT A ROLLBACK PUT BACK WHILE A SAVE WAS OUT** (the #2766 review).
+// The save's answer is merged with the live entry, and a live entry that
+// moved since is read as a newer change made here. A rollback's is not one:
+// where the store refused the unit's value because another node had replaced
+// it, the value from before BOTH was taken for this process's and written
+// over the winner's. So each entry put back since the last save was sent is
+// kept, as JSON, and brought up to the store's answer as an open unit's
+// image is, before that merge. `realm NL key` -> JSON.
+const undoneSinceSent = new Map();
+
+function rebaseUndone(one, sentAs) {
+  log.debug("Entering rebaseUndone().");
+  const id = one.realm + '\n' + one.key;
+  const put = undoneSinceSent.get(id);
+  const live = put === undefined ? null : liveEntryAt(one.realm, one.key);
+  if (!live) {
+    log.debug("Leaving rebaseUndone(). Not put back.");
+    return;
+  }
+  undoneSinceSent.delete(id);
+  const image = rebasedImage({ realm: one.realm, json: put }, one.realm,
+                             sentAs, one.entry || null);
+  if (image.json === null || image.json === put) {
+    log.debug("Leaving rebaseUndone(). Nothing of another node's.");
+    return;
+  }
+  // A change made here since the rollback is kept, on top.
+  const entry = JSON.stringify(live) === put ? null
+    : directoryMerge.mergeEntry(JSON.parse(put), live,
+                                JSON.parse(image.json), null).entry;
+  const was = restoring;
+  restoring = true;
+  try {
+    directory.restoreLocal(one.realm, one.key,
+                           entry ? JSON.stringify(entry) : image.json, null);
+  } finally {
+    restoring = was;
+  }
+  log.debug("Leaving rebaseUndone().");
+}
+
+function applyDirectoryUndo(key, taken, nextOwner, journal) {
+  log.debug("Entering applyDirectoryUndo().");
+  if (!taken || !directory ||
+      typeof directory.restoreLocal !== 'function') {
+    log.debug("Leaving applyDirectoryUndo(). Nothing to restore.");
+    return;
+  }
+  // The journal is held off, as for a replicated row: restoreLocal()
+  // calls touchDirectory() so the derived indexes follow (#2483), and the
+  // undo is not a new write of this process.
+  let image = taken;
+  try {
+    image = currentImage(taken, key);
+  } catch (e) {
+    // The store could not be asked: the image as it was taken, and the
+    // guards below decide each value of it.
+    log.debug("Caught in applyDirectoryUndo(): " +
+              ((e && e.message) || e));
+  }
+  const left = journal ? freezeEntry(liveEntryAt(image.realm, key)) : null;
+  const was = restoring;
+  restoring = true;
+  // What a failure count on the entry keeps (#1590 P2): those attributes
+  // stay as they are now, and the entry restored is then not the image, so
+  // it is owed to the store again whatever else holds.
+  let kept = false;
+  try {
+    kept = directory.restoreLocal(image.realm, key, image.json,
+      writeScope.independentAttributes()) === true;
+  } catch (e) {
+    // Memory may be half-restored. The flush has already decided the
+    // store did not keep the row; saying so is the rest of the job.
+    log.debug("Caught in applyDirectoryUndo(): " +
+              ((e && e.message) || e));
+  } finally {
+    restoring = was;
+  }
+  if (kept && typeof directory.entryAt === 'function') {
+    // The entry as restored, in the image's realm (not the ambient one).
+    const now = liveEntryAt(image.realm, key);
+    directoryAfter.set(key, {
+      realm: image.realm, json: now ? freezeEntry(now) : null
+    });
+  } else if (image.json === undefined) {
+    // A windowed key nothing was known of: forgotten, so the next write
+    // asks the window again.
+    directoryAfter.delete(String(key));
+  } else {
+    directoryAfter.set(key, {
+      realm: image.realm, json: image.json
+    });
+  }
+  if (nextOwner) {
+    directoryWriters.set(key, nextOwner);
+  } else {
+    directoryWriters.delete(String(key));
+  }
+  if (nextOwner || ((journal || kept) && enabled())) {
+    dirtyDns.add(key);
+    directoryDirty = true;
+    if (journal || kept) {
+      // A restore the store does not hold yet: a commit through now waits
+      // for it.
+      dirGeneration += 1;
+    }
+    if (journal && enabled()) {
+      const back = liveEntryAt(image.realm, key);
+      guardUndo(key, left, back);
+      if (back) {
+        undoneSinceSent.set(image.realm + '\n' + key, JSON.stringify(back));
+      }
+      if (image.json === null) {
+        noteUndoDelete(image, String(key), left);
+      }
+    }
+    schedule();
+  }
+  log.debug("Leaving applyDirectoryUndo().");
+}
+
+writeScope.setApplier('d', applyDirectoryUndo);
+
+// ---------------------------------------------------------------------------
+// AN OPEN OPERATION'S ENTRIES ARE HELD OUT OF THE STORE (#1590 P4a). A row
+// whose writer is a unit that has not handed its answer over is taken out
+// of the flush and its DN put back on the journal, where it waits — not
+// dirty, so it starts no flush — until the unit's hand-over notes it again
+// (`renoteDirectory()`), or until its abort puts the entry back. So a
+// rolled-back operation's entry never reaches the store, and never needs
+// writing back over. The shadow is not advanced for it.
+// ---------------------------------------------------------------------------
+//
+// **WHAT A COMMITTED OPERATION LEFT UNDER A HELD ENTRY IS SENT IN ITS PLACE**
+// (the #2767 review). Its answer waits for this flush, which counted as
+// covering its write while the row went nowhere: a 200, and a crash would
+// have lost it. `heldRow()` has the value, the undo image of the first unit
+// that is held. `changes.held` names each held entry and that value, for the
+// ldif driver, which writes a realm whole.
+function withoutHeldRows(changes, wanted) {
+  log.debug("Entering withoutHeldRows().");
+  if (!changes) {
+    log.debug("Leaving withoutHeldRows(). Nothing.");
+    return changes;
+  }
+  const held = new Set();
+  const keep = function (row) {
+    if (row.writer && writeScope.heldBack(row.writer)) {
+      held.add(String(row.key));
+      return false;
+    }
+    return true;
+  };
+  changes.upserts = changes.upserts.filter(keep);
+  changes.deletes = changes.deletes.filter(keep);
+  // A held entry whose live value is the store's made no row above, and may
+  // still stand on one that is not.
+  (wanted || []).forEach(function (key) {
+    const writer = directoryWriters.get(String(key));
+    if (writer && writeScope.heldBack(writer)) {
+      held.add(String(key));
+    }
+  });
+  changes.held = [];
+  held.forEach(function (key) {
+    dirtyDns.add(key);
+    const row = heldRow(key);
+    if (!row || windowHolding(row.realm, key)) {
+      return;
+    }
+    changes.held.push(row);
+    const was = shadow.get(row.realm);
+    const base = was && was.has(key) ? was.get(key) : null;
+    if (row.json === base) {
+      return;
+    }
+    if (row.json === null) {
+      changes.deletes.push({ realm: row.realm, key: key, writer: row.writer,
+                             takenAt: row.takenAt });
+    } else {
+      changes.upserts.push(Object.assign({ base: base }, row));
+    }
+    if (changes.touched.indexOf(row.realm) < 0) {
+      changes.touched.push(row.realm);
+    }
+  });
+  log.debug("Leaving withoutHeldRows(). " + held.size + " held.");
+  return changes;
+}
+
+// The flushes sent as one transaction, those a permanent data error sent
+// back to the steps (#1590 P4a), and those that carried the minted batch
+// too (part 2 (b)), for the status and the tests.
+const togetherCounts = { committed: 0, fellBack: 0, mintedJoined: 0 };
+
+/**
+ * How many flushes went as one transaction, how many fell back, and how
+ * many carried the minted batch.
+ * @returns {{ committed: number, fellBack: number, mintedJoined: number }}
+ */
+function togetherStats() {
+  log.debug('Entering togetherStats().');
+  log.debug('Leaving togetherStats().');
+  return Object.assign({}, togetherCounts);
+}
+
+// The entry at a held key as the operations under the hold left it, as a
+// row of a flush; null when nothing says. `json` null is an absent entry.
+function heldRow(key) {
+  log.debug("Entering heldRow().");
+  const under = writeScope.underHeld('d', String(key));
+  const image = under ? under.image : null;
+  if (!image || image.json === undefined) {
+    log.debug("Leaving heldRow(). Nothing says.");
+    return null;
+  }
+  const json = imageJson(image);
+  log.debug("Leaving heldRow().");
+  return { realm: image.realm, key: String(key), json: json,
+           entry: json === null ? null : JSON.parse(json),
+           writer: under.writer, takenAt: under.at };
+}
+
+// A held DN, noted again once its unit hands its answer over: dirty at a
+// fresh generation, its writer stamp kept, and a flush asked for.
+function renoteDirectory(key) {
+  log.debug("Entering renoteDirectory().");
+  if (!enabled() || restoring) {
+    log.debug("Leaving renoteDirectory(). Not persisting.");
+    return;
+  }
+  directoryDirty = true;
+  dirGeneration += 1;
+  if (!dirtyEverything) {
+    dirtyDns.add(String(key));
+  }
+  schedule();
+  log.debug("Leaving renoteDirectory().");
+}
+
+writeScope.setRenoter('d', renoteDirectory);
+writeScope.setBusy('d', function directoryBusy() {
+  log.debug("Entering directoryBusy().");
+  log.debug("Leaving directoryBusy().");
+  return function (key, image) {
+    return !!flushing && !!image &&
+      sentDirectory.has(String(image.realm || '') + '\n' + String(key));
+  };
+});
+
+// A directory key a save committed (#2483). The frames that save read go;
+// one a later write took stays. So do the writer stamp and the after-image
+// while the DN is dirty again: they belong to that later write, and the
+// after-image is the before-image of the next. Otherwise both go, and the
+// next write reads the shadow, which now holds what was committed. Without
+// this the after-image of every DN ever written stayed in memory, the
+// attribute values of every person with it.
+function releaseDirectoryKey(key, takenAt) {
+  log.debug("Entering releaseDirectoryKey().");
+  const text = String(key);
+  writeScope.releaseKey('d', text, takenAt);
+  if (!dirtyDns.has(text) && !dirtyEverything &&
+      !observationDns.has(text)) {
+    directoryWriters.delete(text);
+    directoryAfter.delete(text);
+  }
+  log.debug("Leaving releaseDirectoryKey().");
 }
 
 // ---------------------------------------------------------------------------
@@ -1084,6 +2131,7 @@ function realmsChanged() {
   }
   realmsDirty = true;
   dirGeneration += 1;
+  settingsGen += 1;
   schedule();
   log.debug("Leaving realmsChanged().");
 }
@@ -1097,26 +2145,74 @@ function realmsChanged() {
  * Reports that a runtime appconfig override changed, and schedules a flush.
  * @param realmId - the realm the override landed in (written on the realm's
  * row), or null for a process-wide one
+ * @param keys - the settings that changed; a drop is per setting, so the
+ *   record is too (#1590). Empty notes the whole row, which matches only a
+ *   drop that named no field.
  */
-function configChanged(realmId) {
+function configChanged(realmId, keys) {
   log.debug("Entering configChanged().");
+  const named = Array.isArray(keys) ? keys.filter(function (key) {
+    return key !== undefined && key !== null && String(key) !== '';
+  }) : [];
+  // Named keys are noted even when persistence is off. A direct
+  // saveOverridesIsolated after setOverride still has to know which
+  // request wrote the key (#2454). The dirty flags stay below.
+  if (realmId && named.length) {
+    named.forEach(function (key) {
+      writeScope.wrote('r', String(realmId) + '\0' + String(key));
+    });
+  }
+  if (!realmId && named.length) {
+    named.forEach(function (key) {
+      writeScope.wrote('s', String(key));
+    });
+  }
   if (!enabled() || restoring) {
     log.debug("Leaving configChanged().");
     return;
   }
   if (realmId) {
+    if (!named.length) {
+      writeScope.wrote('r', String(realmId));
+    }
     realmsChanged();
     log.debug("Leaving configChanged().");
     return;
   }
   if (!persistsAppconfig()) {
+    // No save will carry it, so none can fail and nothing is put back: the
+    // image config.js took and the owner go now (#2483).
+    named.forEach(function (key) {
+      writeScope.releaseKey('s', String(key));
+    });
     log.debug("Leaving configChanged().");
     return;
   }
   configDirty = true;
+  if (!named.length) {
+    writeScope.wrote('s', '*');
+  }
   dirGeneration += 1;
+  settingsGen += 1;
   schedule();
   log.debug("Leaving configChanged().");
+}
+
+// A request worker's realm or settings save has committed: the front process
+// is told, so its pull runs now rather than at its next nudge or poll (see
+// THE SETTINGS GENERATION, above). Outside a worker thread the channel's
+// send() is a no-op, so the front process and a single process send nothing.
+function announceSettingsCommitted() {
+  log.debug("Entering announceSettingsCommitted().");
+  try {
+    require('../common/worker_channel').send({ settingsCommitted: true });
+  } catch (e) {
+    // The channel has gone: this worker is ending, and the front's own pull
+    // still brings the change.
+    log.debug("Caught in announceSettingsCommitted(): " +
+              ((e && e.message) || e));
+  }
+  log.debug("Leaving announceSettingsCommitted().");
 }
 
 function schedule() {
@@ -1127,21 +2223,24 @@ function schedule() {
   }
   // 0 for a database, `writeDelay` for a file. The header argues both.
   const delay = storeModes.isDatabase(activeMode) ? 0 : writeDelay();
-  // ARMED OUTSIDE ANY REQUEST'S DIRECTORY BUDGET (#359): the change that
-  // schedules a flush is often a console request's, and the flush is
-  // background work that must not inherit that request's slot.
-  timer = outsideBudget(function () {
-    return setTimeout(function () {
-      timer = null;
-      flush().catch(function (err) {
-        // flush() records its own failure; this catch exists so that an
-        // unhandled rejection from a timer cannot take the process down. A
-        // mock that exits because a database blinked would be worse than
-        // one that stopped persisting.
-        log.error(errorCodes.tag('STS-STORE-0001') +
-                  'persistence: a scheduled flush failed: ' + err.message);
-      });
-    }, delay);
+  // ARMED OUTSIDE ANY REQUEST'S DIRECTORY BUDGET (#359) AND ITS WRITE
+  // RECORD (#1590): the change that schedules a flush is often a console
+  // request's, and the flush is background work that must not inherit that
+  // request's slot or be recorded as that request's write.
+  timer = writeScope.exit(function () {
+    return outsideBudget(function () {
+      return setTimeout(function () {
+        timer = null;
+        flush().catch(function (err) {
+          // flush() records its own failure; this catch exists so that an
+          // unhandled rejection from a timer cannot take the process down.
+          // A mock that exits because a database blinked would be worse
+          // than one that stopped persisting.
+          log.error(errorCodes.tag('STS-STORE-0001') +
+                    'persistence: a scheduled flush failed: ' + err.message);
+        });
+      }, delay);
+    });
   });
   // The timer must not hold the process open on its own — a service with
   // nothing else to do should still be able to exit.
@@ -1213,6 +2312,11 @@ function diff(live, wanted, removals) {
   const deletes = [];
   const touched = {};
   const removedRealms = [];
+  // The request that wrote the DN, or 0. A realm-removal delete below stays
+  // 0: that delete is the realm going away, not the request's own row.
+  const writerOf = function (key) {
+    return directoryWriters.get(String(key)) || 0;
+  };
 
   // ONLY WHAT THE JOURNAL NAMES, WHERE THERE IS ONE. `wanted` is null for a
   // full walk — a writer that did not say where, a restore, the first flush —
@@ -1242,7 +2346,8 @@ function diff(live, wanted, removals) {
           // is looked for in every realm, and "absent here and never written
           // here" is the ordinary case rather than a deletion.
           if (was.has(key)) {
-            deletes.push({ realm: realmId, key: key });
+            deletes.push({ realm: realmId, key: key,
+                           writer: writerOf(key) });
             touched[realmId] = true;
           }
           return;
@@ -1258,7 +2363,8 @@ function diff(live, wanted, removals) {
           // it, so an attribute another node changed since is kept rather
           // than overwritten. See `persistence/directory_merge.js`.
           upserts.push({ realm: realmId, key: key, entry: entry, json: json,
-                         base: was.has(key) ? was.get(key) : null });
+                         base: was.has(key) ? was.get(key) : null,
+                         writer: writerOf(key) });
           touched[realmId] = true;
         }
       });
@@ -1271,13 +2377,14 @@ function diff(live, wanted, removals) {
       } else {
         shadowCount.miss();
         upserts.push({ realm: realmId, key: key, entry: entry, json: json,
-                       base: was.has(key) ? was.get(key) : null });
+                       base: was.has(key) ? was.get(key) : null,
+                       writer: writerOf(key) });
         touched[realmId] = true;
       }
     });
     was.forEach(function (json, key) {
       if (!rows.has(key)) {
-        deletes.push({ realm: realmId, key: key });
+        deletes.push({ realm: realmId, key: key, writer: writerOf(key) });
         touched[realmId] = true;
       }
     });
@@ -1308,7 +2415,7 @@ function diff(live, wanted, removals) {
       return;
     }
     was.forEach(function (json, key) {
-      deletes.push({ realm: realmId, key: key });
+      deletes.push({ realm: realmId, key: key, writer: 0 });
     });
     removedRealms.push(realmId);
   });
@@ -1348,10 +2455,19 @@ function diff(live, wanted, removals) {
 // written for it. That makes the full and partial paths identical here, so
 // `wanted` is no longer needed.
 // ---------------------------------------------------------------------------
-function advanceShadow(changes, removedRealms) {
+function advanceShadow(changes, removedRealms, skipped) {
   log.debug('Entering advanceShadow().');
   removedRealms.forEach(function (realmId) { shadow.delete(realmId); });
+  // A dropped row stays OUT of the shadow (#1590, SF8): the live entry and
+  // the shadow then still differ, so an identical retry is sent again and
+  // refused again. A row no request owns is left in memory. A request's
+  // dropped rows are restored, and every DN of that request is in
+  // `skipped`, or the sibling's uncommitted json would be recorded as
+  // persisted (#2454).
   changes.upserts.forEach(function (row) {
+    if (skipped && skipped.has(row.realm + '\n' + row.key)) {
+      return;
+    }
     let held = shadow.get(row.realm);
     if (!held) {
       held = new Map();
@@ -1360,6 +2476,9 @@ function advanceShadow(changes, removedRealms) {
     held.set(row.key, row.json);
   });
   changes.deletes.forEach(function (row) {
+    if (skipped && skipped.has(row.realm + '\n' + row.key)) {
+      return;
+    }
     const held = shadow.get(row.realm);
     if (held) {
       held.delete(row.key);
@@ -1383,23 +2502,29 @@ function realmRows() {
   log.debug("Leaving realmRows().");
   return realms.list().filter(function (realm) {
     return !realm.builtin;
-  }).map(function (realm) {
-    return {
-      id: realm.id,
-      name: realm.name,
-      description: realm.description,
-      // Fixed at creation, so it is written with the row and never compared
-      // as a change (realmChangeOf() has nothing to say about it).
-      domain: realm.domain,
-      createdAt: realm.createdAt,
-      overrides: realm.overrides || {},
-      // THE RETIRING MARK (#262): set by `realms.retire()` before it ends
-      // anything, and carried to every other process with the row. Null
-      // for a realm nobody is removing.
-      retiringSince: Number(realm.retiringSince) > 0
-        ? Number(realm.retiringSince) : null
-    };
-  });
+  }).map(liveRealmRow);
+}
+
+// One live realm as the row it would be written as — realmRows()'s, and what
+// restoreRealms() compares a stored row against.
+function liveRealmRow(realm) {
+  log.debug("Entering liveRealmRow().");
+  log.debug("Leaving liveRealmRow().");
+  return {
+    id: realm.id,
+    name: realm.name,
+    description: realm.description,
+    // Fixed at creation, so it is written with the row and never compared
+    // as a change (realmChangeOf() has nothing to say about it).
+    domain: realm.domain,
+    createdAt: realm.createdAt,
+    overrides: realm.overrides || {},
+    // THE RETIRING MARK (#262): set by `realms.retire()` before it ends
+    // anything, and carried to every other process with the row. Null
+    // for a realm nobody is removing.
+    retiringSince: Number(realm.retiringSince) > 0
+      ? Number(realm.retiringSince) : null
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1481,6 +2606,11 @@ function realmsDelta(removals) {
 
 function advanceRealmShadow(delta) {
   log.debug("Entering advanceRealmShadow().");
+  // A realm list read now in flight predates this (`applyRealmsRead()`).
+  if (delta && ((delta.removed && delta.removed.length) ||
+                (delta.upserts && delta.upserts.length))) {
+    realmShadowMoves += 1;
+  }
   delta.removed.forEach(function (id) {
     realmShadow.delete(id);
   });
@@ -1558,42 +2688,509 @@ function storableRealmChange(change) {
   return { change: clean, dropped: dropped };
 }
 
-function reportDropped(what, err) {
+function reportDropped(what, err, owned) {
   log.debug("Entering reportDropped().");
+  // A request's save wrote none of its values. A value no request owns is
+  // still the one row left out of a flush that commits the rest (#1463).
+  const rest = owned
+    ? 'None of this save was written. A request\'s values are put ' +
+      'back; a value no request owns stays in memory. #2454.'
+    : 'Everything else in this flush is still written. #1463.';
   log.error(errorCodes.tag('STS-STORE-0169') + 'persistence: ' + what +
             ' was DROPPED because the store can never hold it (' +
-            err.code + ': ' + err.message + '). Everything else in this ' +
-            'flush is still written. #1463.');
+            err.code + ': ' + err.message + '). ' + rest);
   log.debug("Leaving reportDropped().");
 }
 
-function saveRealmsIsolated(delta, save, cause) {
+// The fields one realm change names, each a key `wrote('r', id + NUL +
+// field)` used. A whole-change drop notes every one of them, not the bare
+// realm id: another administrator's field of the same realm is not this
+// change (#1590).
+function realmChangeFields(change) {
+  log.debug("Entering realmChangeFields().");
+  const fields = [];
+  if (change.name) {
+    fields.push('name');
+  }
+  if (change.description) {
+    fields.push('description');
+  }
+  if (change.retiring) {
+    fields.push('retiring');
+  }
+  Object.keys(change.set || {}).forEach(function (key) {
+    fields.push(key);
+  });
+  (change.cleared || []).forEach(function (key) {
+    fields.push(key);
+  });
+  log.debug("Leaving realmChangeFields(). " + fields.length);
+  return fields;
+}
+
+function noteRealmDrop(id, field, what, takenAt, lost) {
+  log.debug("Entering noteRealmDrop().");
+  writeScope.dropped('r', String(id) + '\0' + String(field), what, takenAt);
+  if (lost && lost.indexOf(what) < 0) {
+    lost.push(what);
+  }
+  log.debug("Leaving noteRealmDrop().");
+}
+
+// True when a request owns a field of this delta. An unowned delta keeps
+// the writer-0 body below, including the object it hands the driver.
+function realmDeltaOwned(delta) {
+  log.debug("Entering realmDeltaOwned().");
+  const upserts = (delta && delta.upserts) || [];
+  for (let i = 0; i < upserts.length; i += 1) {
+    const change = upserts[i];
+    const id = String(change.row && change.row.id);
+    if (writeScope.owner('r', id)) {
+      log.debug("Leaving realmDeltaOwned(). The realm row.");
+      return true;
+    }
+    const fields = realmChangeFields(change);
+    for (let j = 0; j < fields.length; j += 1) {
+      if (writeScope.owner('r', id + '\0' + fields[j])) {
+        log.debug("Leaving realmDeltaOwned(). A field.");
+        return true;
+      }
+    }
+  }
+  log.debug("Leaving realmDeltaOwned(). No request.");
+  return false;
+}
+
+function realmFieldOwner(id, field) {
+  log.debug("Entering realmFieldOwner().");
+  const owner = writeScope.owner('r', String(id) + '\0' + String(field)) ||
+    0;
+  log.debug("Leaving realmFieldOwner(). " + owner);
+  return owner;
+}
+
+// A copy whose withheld fields are not part of the change. The row object
+// is shared: a mixed change is not what the tests drive, and the flags are
+// what the shadow advances by.
+function realmChangeWithout(change, withhold) {
+  log.debug("Entering realmChangeWithout().");
+  const set = {};
+  Object.keys(change.set || {}).forEach(function (key) {
+    if (withhold.indexOf(key) < 0) {
+      set[key] = change.set[key];
+    }
+  });
+  const cleared = (change.cleared || []).filter(function (key) {
+    return withhold.indexOf(key) < 0;
+  });
+  log.debug("Leaving realmChangeWithout().");
+  return Object.assign({}, change, {
+    name: !!(change.name && withhold.indexOf('name') < 0),
+    description: !!(change.description &&
+      withhold.indexOf('description') < 0),
+    retiring: !!(change.retiring && withhold.indexOf('retiring') < 0),
+    set: set,
+    cleared: cleared
+  });
+}
+
+// One save per request. A permanent failure of it writes none of that
+// request's fields and puts memory back. A field no request owns is still
+// stripped or dropped on its own, and a request already restored is not
+// saved again (#2454).
+function saveRealmsGrouped(delta, save, cause, lost, takenAt) {
+  log.debug("Entering saveRealmsGrouped().");
+  const saved = [];
+  const failedWriters = new Set();
+  const rolledBack = new Set();
+  // Owners as the delta was taken. A rollback in an earlier change clears
+  // the live owner, and the next change of the same request would then be
+  // saved as if nobody owned it (#2454).
+  const fieldOwners = new Map();
+  delta.upserts.forEach(function (change) {
+    const ownedId = String(change.row && change.row.id);
+    realmChangeFields(change).forEach(function (field) {
+      fieldOwners.set(ownedId + '\0' + field,
+                      realmFieldOwner(ownedId, field));
+    });
+  });
+  let chain = delta.removed.length
+    ? save({ upserts: [], removed: delta.removed }) : Promise.resolve();
+  const failWriter = function (writer, id, fields, what) {
+    log.debug("Entering failWriter().");
+    fields.forEach(function (field) {
+      noteRealmDrop(id, field, what, takenAt, lost);
+    });
+    if (!writer || rolledBack.has(writer)) {
+      log.debug("Leaving failWriter(). Already restored.");
+      return;
+    }
+    failedWriters.add(writer);
+    rolledBack.add(writer);
+    const own = new Set();
+    fieldOwners.forEach(function (owner, field) {
+      if (owner === writer) {
+        own.add('r\u0000' + field);
+      }
+    });
+    own.add('r\u0000' + String(id));
+    writeScope.rollback(writer, { kind: 'r', own: own });
+    log.debug("Leaving failWriter().");
+  };
+  delta.upserts.forEach(function (change) {
+    chain = chain.then(function () {
+      const id = String(change.row.id);
+      const fields = realmChangeFields(change);
+      const owners = {};
+      fields.forEach(function (field) {
+        owners[field] = fieldOwners.get(id + '\0' + field) || 0;
+      });
+      const nonzero = [];
+      fields.forEach(function (field) {
+        const writer = owners[field];
+        if (writer && nonzero.indexOf(writer) < 0) {
+          nonzero.push(writer);
+        }
+      });
+      const writer0Left = fields.some(function (field) {
+        return !owners[field];
+      });
+      if (nonzero.length && nonzero.every(function (writer) {
+        return failedWriters.has(writer);
+      }) && !writer0Left) {
+        return null;
+      }
+      const part = storableRealmChange(change);
+      const withhold = [];
+      part.dropped.forEach(function (field) {
+        const writer = owners[field] || 0;
+        const what = '"' + field + '" of the realm "' + id + '"';
+        if (!writer) {
+          reportDropped(what, cause);
+          noteRealmDrop(id, field, what, takenAt, lost);
+          return;
+        }
+        if (withhold.indexOf(field) < 0) {
+          withhold.push(field);
+        }
+        if (!rolledBack.has(writer)) {
+          reportDropped('the change to the realm "' + id + '"', cause,
+                        true);
+        }
+        failWriter(writer, id, fields.filter(function (one) {
+          return owners[one] === writer;
+        }), 'the change to the realm "' + id + '"');
+      });
+      fields.forEach(function (field) {
+        const writer = owners[field] || 0;
+        if (writer && failedWriters.has(writer) &&
+            withhold.indexOf(field) < 0) {
+          withhold.push(field);
+        }
+      });
+      const keep = fields.filter(function (field) {
+        return withhold.indexOf(field) < 0 &&
+          part.dropped.indexOf(field) < 0;
+      });
+      if (!keep.length) {
+        if (!fields.length && !writeScope.owner('r', String(id))) {
+          const what = 'the change to the realm "' + id + '"';
+          writeScope.dropped('r', String(id), what, takenAt);
+          if (lost && lost.indexOf(what) < 0) {
+            lost.push(what);
+          }
+        }
+        return null;
+      }
+      const sent = withhold.length
+        ? realmChangeWithout(part.change, withhold) : part.change;
+      return save({ upserts: [sent], removed: [] }).then(function () {
+        saved.push(sent);
+        keep.forEach(function (field) {
+          writeScope.releaseKey('r', String(id) + '\0' + String(field));
+        });
+      }, function (err) {
+        if (!sqlDialect.isPermanentDataError(err)) {
+          throw err;
+        }
+        const what = 'the change to the realm "' + id + '"';
+        const ownedSave = keep.some(function (field) {
+          return owners[field];
+        });
+        reportDropped(what, err, ownedSave);
+        const byWriter = {};
+        keep.forEach(function (field) {
+          const writer = String(owners[field] || 0);
+          if (!byWriter[writer]) {
+            byWriter[writer] = [];
+          }
+          byWriter[writer].push(field);
+        });
+        Object.keys(byWriter).forEach(function (writerKey) {
+          const writer = Number(writerKey);
+          if (!writer) {
+            byWriter[writerKey].forEach(function (field) {
+              noteRealmDrop(id, field, what, takenAt, lost);
+            });
+            return;
+          }
+          failWriter(writer, id, byWriter[writerKey], what);
+        });
+        if (!keep.length && !writeScope.owner('r', String(id))) {
+          writeScope.dropped('r', String(id), what, takenAt);
+          if (lost && lost.indexOf(what) < 0) {
+            lost.push(what);
+          }
+        }
+      });
+    });
+  });
+  log.debug("Leaving saveRealmsGrouped().");
+  return chain.then(function () {
+    return { upserts: saved, removed: delta.removed };
+  });
+}
+
+function saveRealmsIsolated(delta, save, cause, lost, takenAt) {
   log.debug("Entering saveRealmsIsolated().");
+  if (realmDeltaOwned(delta)) {
+    log.debug("Leaving saveRealmsIsolated(). A request owns a field.");
+    return saveRealmsGrouped(delta, save, cause, lost, takenAt);
+  }
+  // Only what committed. A dropped field's clean change is included (its
+  // poison is already stripped, and `clean.name` is false so the shadow
+  // does not record the sanitised name as if it were the live poison). A
+  // change whose own save fails permanently is left out, so the shadow
+  // does not move past it and the next flush sends it again (#1590).
+  const saved = [];
   let chain = delta.removed.length
     ? save({ upserts: [], removed: delta.removed }) : Promise.resolve();
   delta.upserts.forEach(function (change) {
     chain = chain.then(function () {
       const part = storableRealmChange(change);
       part.dropped.forEach(function (field) {
-        reportDropped('"' + field + '" of the realm "' + change.row.id + '"',
-                      cause);
+        const what = '"' + field + '" of the realm "' + change.row.id + '"';
+        reportDropped(what, cause);
+        noteRealmDrop(change.row.id, field, what, takenAt, lost);
       });
-      return save({ upserts: [part.change], removed: [] })
-        .catch(function (err) {
-          if (!sqlDialect.isPermanentDataError(err)) {
-            throw err;
-          }
-          reportDropped('the change to the realm "' + change.row.id + '"',
-                        err);
+      return save({ upserts: [part.change], removed: [] }).then(function () {
+        saved.push(part.change);
+      }, function (err) {
+        if (!sqlDialect.isPermanentDataError(err)) {
+          throw err;
+        }
+        const what = 'the change to the realm "' + change.row.id + '"';
+        reportDropped(what, err);
+        const fields = realmChangeFields(change);
+        fields.forEach(function (field) {
+          noteRealmDrop(change.row.id, field, what, takenAt, lost);
         });
+        if (!fields.length) {
+          writeScope.dropped('r', String(change.row.id), what, takenAt);
+          if (lost && lost.indexOf(what) < 0) {
+            lost.push(what);
+          }
+        }
+      });
     });
   });
   log.debug("Leaving saveRealmsIsolated().");
-  return chain;
+  return chain.then(function () {
+    return { upserts: saved, removed: delta.removed };
+  });
 }
 
-function saveOverridesIsolated(delta, save, cause) {
+function settingsDeltaOwned(delta) {
+  log.debug("Entering settingsDeltaOwned().");
+  const set = (delta && delta.set) || {};
+  const setKeys = Object.keys(set);
+  for (let i = 0; i < setKeys.length; i += 1) {
+    if (writeScope.owner('s', setKeys[i])) {
+      log.debug("Leaving settingsDeltaOwned(). A setting.");
+      return true;
+    }
+  }
+  const cleared = (delta && delta.cleared) || [];
+  for (let i = 0; i < cleared.length; i += 1) {
+    if (writeScope.owner('s', cleared[i])) {
+      log.debug("Leaving settingsDeltaOwned(). A cleared setting.");
+      return true;
+    }
+  }
+  log.debug("Leaving settingsDeltaOwned(). No request.");
+  return false;
+}
+
+function settingOwner(key) {
+  log.debug("Entering settingOwner().");
+  const owner = writeScope.owner('s', String(key)) || 0;
+  log.debug("Leaving settingOwner(). " + owner);
+  return owner;
+}
+
+// One save of every key one request set or cleared. Writer 0 stays one
+// key at a time, and its clears stay the opening save, which is what a
+// backstop that names no request already asserts (#1463, #2454).
+function saveOverridesGrouped(delta, save, cause, lost, takenAt) {
+  log.debug("Entering saveOverridesGrouped().");
+  const kept = {};
+  const failedWriters = new Set();
+  const rolledBack = new Set();
+  const started = new Set();
+  const setKeys = Object.keys(delta.set || {});
+  const cleared = delta.cleared || [];
+  // Owners as the delta was taken. Rolling one key back clears its live
+  // owner, and the next key of the same request was then saved alone
+  // (#2454).
+  const setOwner = {};
+  setKeys.forEach(function (key) {
+    setOwner[key] = settingOwner(key);
+  });
+  const clearOwner = {};
+  cleared.forEach(function (key) {
+    clearOwner[key] = settingOwner(key);
+  });
+  const noteKeys = function (keys, what) {
+    log.debug("Entering noteKeys().");
+    keys.forEach(function (key) {
+      const oneWhat = 'the setting "' + key + '"';
+      writeScope.dropped('s', String(key), oneWhat, takenAt);
+      if (lost && lost.indexOf(oneWhat) < 0) {
+        lost.push(oneWhat);
+      }
+    });
+    log.debug("Leaving noteKeys(). " + what);
+  };
+  const failWriter = function (writer, keys, what) {
+    log.debug("Entering failWriter().");
+    noteKeys(keys, what);
+    if (!writer || rolledBack.has(writer)) {
+      log.debug("Leaving failWriter(). Already restored.");
+      return;
+    }
+    failedWriters.add(writer);
+    rolledBack.add(writer);
+    const own = new Set(['s\u0000*']);
+    Object.keys(setOwner).concat(Object.keys(clearOwner))
+      .forEach(function (key) {
+        if (setOwner[key] === writer || clearOwner[key] === writer) {
+          own.add('s\u0000' + key);
+        }
+      });
+    writeScope.rollback(writer, { kind: 's', own: own });
+    log.debug("Leaving failWriter().");
+  };
+  const cleared0 = cleared.filter(function (key) {
+    return !clearOwner[key];
+  });
+  let chain = cleared0.length
+    ? save({ set: {}, cleared: cleared0, live: delta.live })
+    : Promise.resolve();
+  setKeys.forEach(function (key) {
+    chain = chain.then(function () {
+      const writer = setOwner[key];
+      if (!writer) {
+        const one = {};
+        one[key] = delta.set[key];
+        return save({ set: one, cleared: [], live: delta.live })
+          .then(function () {
+            kept[key] = delta.set[key];
+            writeScope.releaseKey('s', String(key));
+          }, function (err) {
+            if (!sqlDialect.isPermanentDataError(err)) {
+              throw err;
+            }
+            const what = 'the setting "' + key + '"';
+            reportDropped(what, err);
+            writeScope.dropped('s', String(key), what, takenAt);
+            if (lost) {
+              lost.push(what);
+            }
+          });
+      }
+      if (started.has(writer) || failedWriters.has(writer)) {
+        return null;
+      }
+      started.add(writer);
+      const mine = setKeys.filter(function (other) {
+        return setOwner[other] === writer;
+      });
+      const mineCleared = cleared.filter(function (other) {
+        return clearOwner[other] === writer;
+      });
+      const one = {};
+      mine.forEach(function (other) {
+        one[other] = delta.set[other];
+      });
+      return save({
+        set: one, cleared: mineCleared, live: delta.live
+      }).then(function () {
+        mine.forEach(function (other) {
+          kept[other] = delta.set[other];
+          writeScope.releaseKey('s', String(other));
+        });
+        mineCleared.forEach(function (other) {
+          writeScope.releaseKey('s', String(other));
+        });
+      }, function (err) {
+        if (!sqlDialect.isPermanentDataError(err)) {
+          throw err;
+        }
+        const what = 'the setting "' + key + '"';
+        reportDropped(what, err, true);
+        failWriter(writer, mine.concat(mineCleared), what);
+      });
+    });
+  });
+  const clearWriters = [];
+  cleared.forEach(function (key) {
+    const writer = clearOwner[key];
+    if (writer && clearWriters.indexOf(writer) < 0) {
+      clearWriters.push(writer);
+    }
+  });
+  clearWriters.forEach(function (writer) {
+    chain = chain.then(function () {
+      if (started.has(writer) || failedWriters.has(writer)) {
+        return null;
+      }
+      started.add(writer);
+      const mineCleared = cleared.filter(function (key) {
+        return clearOwner[key] === writer;
+      });
+      return save({ set: {}, cleared: mineCleared, live: delta.live })
+        .then(function () {
+          mineCleared.forEach(function (key) {
+            writeScope.releaseKey('s', String(key));
+          });
+        }, function (err) {
+          if (!sqlDialect.isPermanentDataError(err)) {
+            throw err;
+          }
+          const what = 'the setting "' + mineCleared[0] + '"';
+          reportDropped(what, err, true);
+          failWriter(writer, mineCleared, what);
+        });
+    });
+  });
+  log.debug("Leaving saveOverridesGrouped().");
+  return chain.then(function () {
+    const clearedOut = failedWriters.size ? cleared.filter(function (key) {
+      return !failedWriters.has(clearOwner[key]);
+    }) : delta.cleared;
+    return { set: kept, cleared: clearedOut, live: delta.live };
+  });
+}
+
+function saveOverridesIsolated(delta, save, cause, lost, takenAt) {
   log.debug("Entering saveOverridesIsolated(). " + cause.code);
+  if (settingsDeltaOwned(delta)) {
+    log.debug("Leaving saveOverridesIsolated(). A request owns a key.");
+    return saveOverridesGrouped(delta, save, cause, lost, takenAt);
+  }
+  // Keys whose save committed. A dropped setting is absent, so the shadow
+  // does not record it and an identical retry is sent again (#1590).
+  const kept = {};
   let chain = delta.cleared.length
     ? save({ set: {}, cleared: delta.cleared, live: delta.live })
     : Promise.resolve();
@@ -1602,16 +3199,25 @@ function saveOverridesIsolated(delta, save, cause) {
       const one = {};
       one[key] = delta.set[key];
       return save({ set: one, cleared: [], live: delta.live })
-        .catch(function (err) {
+        .then(function () {
+          kept[key] = delta.set[key];
+        }, function (err) {
           if (!sqlDialect.isPermanentDataError(err)) {
             throw err;
           }
-          reportDropped('the setting "' + key + '"', err);
+          const what = 'the setting "' + key + '"';
+          reportDropped(what, err);
+          writeScope.dropped('s', String(key), what, takenAt);
+          if (lost) {
+            lost.push(what);
+          }
         });
     });
   });
   log.debug("Leaving saveOverridesIsolated().");
-  return chain;
+  return chain.then(function () {
+    return { set: kept, cleared: delta.cleared, live: delta.live };
+  });
 }
 
 function appconfigDelta() {
@@ -1638,6 +3244,11 @@ function appconfigDelta() {
 
 function advanceAppconfigShadow(delta) {
   log.debug("Entering advanceAppconfigShadow().");
+  // A settings read now in flight predates this (`applyAppconfigRead()`).
+  if (delta && ((delta.cleared && delta.cleared.length) ||
+                (delta.set && Object.keys(delta.set).length))) {
+    appconfigShadowMoves += 1;
+  }
   const next = Object.assign({}, appconfigShadow || {});
   delta.cleared.forEach(function (key) {
     delete next[key];
@@ -1665,7 +3276,7 @@ function advanceAppconfigShadow(delta) {
 // journalled again, so the newer local change is written by the next flush
 // against the right base.
 // ---------------------------------------------------------------------------
-function applyDirectoryOutcomes(changes, outcomes) {
+function applyDirectoryOutcomes(changes, outcomes, windowRows) {
   log.debug("Entering applyDirectoryOutcomes().");
   if (!outcomes || !outcomes.length || !directory ||
       typeof directory.applyEntry !== 'function') {
@@ -1673,10 +3284,21 @@ function applyDirectoryOutcomes(changes, outcomes) {
     return;
   }
   const sentJson = new Map();
-  changes.upserts.forEach(function (row) {
+  changes.upserts.concat(windowRows || []).forEach(function (row) {
     sentJson.set(row.realm + '\n' + row.key, row.json);
   });
   outcomes.forEach(function (one) {
+    const sentAs = sentJson.get(one.realm + '\n' + one.key);
+    if (sentAs !== undefined) {
+      rebaseDirectoryImages(one.realm, one.key, sentAs, one.entry || null);
+      rebaseUndone(one, sentAs);
+    }
+    // A GUARD THAT DID NOT HOLD (#2503) breaks every later guard of this
+    // process on the same attributes, not yet sent: each compared against
+    // the value that was just refused, which the store never held.
+    if (one.conflicts && one.conflicts.length) {
+      breakGuards(pendingGuards.get(String(one.key)), one.conflicts);
+    }
     // A windowed key's outcome is the window's (#349): `committed()` took it.
     if (directory.window && directory.window.isWindowed(one.realm, one.key)) {
       return;
@@ -1698,7 +3320,11 @@ function applyDirectoryOutcomes(changes, outcomes) {
         rows.delete(one.key);
         return;
       }
-      if (one.outcome === 'theirs') {
+      if (one.outcome === 'theirs' && sent === undefined) {
+        log.info('persistence: the creation of ' + one.key + ' in the "' +
+                 one.realm + '" realm was rolled back here, and another ' +
+                 'node had made another entry there since, which is kept.');
+      } else if (one.outcome === 'theirs') {
         log.warn(errorCodes.tag('STS-STORE-0052') + 'persistence: ' +
                  one.key + ' in the "' + one.realm + '" realm was added ' +
                  'here while another node added a different entry at the ' +
@@ -1782,6 +3408,8 @@ function writeObservations(dns) {
       return null;
     }
     const changes = diff(null, still, []);
+    // When the counters were read, for the release below (#2483).
+    const countersTaken = writeScope.takePosition();
     if (!changes.upserts.length && !changes.deletes.length &&
         !changes.removedRealms.length) {
       return null;
@@ -1800,6 +3428,9 @@ function writeObservations(dns) {
     changes.upserts.forEach(function (row) {
       inFlightDirectory.set(row.realm + '\n' + row.key, row.json);
     });
+    changes.upserts.concat(changes.deletes).forEach(function (row) {
+      sentDirectory.add(String(row.realm || '') + '\n' + String(row.key));
+    });
     return driver.saveDirectory({
       upserts: changes.upserts,
       deletes: changes.deletes,
@@ -1808,6 +3439,12 @@ function writeObservations(dns) {
       releaseClaims: [],
       all: live
     }, { tally: true }).then(function (result) {
+      // A counter a request wrote (an application's sighting) remembered a
+      // before-image like any other write. Committed here, its frames go,
+      // or every sign-in added one to the application's stack (#2483).
+      changes.upserts.concat(changes.deletes).forEach(function (row) {
+        releaseDirectoryKey(row.key, countersTaken);
+      });
       advanceShadow(changes, changes.removedRealms);
       applyDirectoryOutcomes(changes, result && result.outcomes);
       return { written: true };
@@ -1890,7 +3527,20 @@ function flush() {
   // ---------------------------------------------------------------------
   const win = directory && directory.window ? directory.window : null;
   const windowed = win && activeMode === 'postgres'
-    ? win.collect(dirtyEverything ? null : dirtyDns) : null;
+    ? win.collect(dirtyEverything ? null : dirtyDns, function (key) {
+      return writeScope.heldBack(directoryWriterOf(key))
+        ? heldRow(key) || true : false;
+    }) : null;
+  if (windowed) {
+    nameUndoDeletes(windowed.deletes);
+  }
+  if (windowed && directoryAfter.size) {
+    // An entry written and found equal to the store's is in no transaction,
+    // so nothing else would drop the image kept of it.
+    windowed.unchanged.forEach(function (key) {
+      directoryAfter.delete(key);
+    });
+  }
   const windowWrites = !!windowed &&
     (windowed.upserts.length > 0 || windowed.deletes.length > 0);
   if (windowWrites && !directoryDirty) {
@@ -1904,6 +3554,9 @@ function flush() {
     // its failure put a dirty bit back.
     dirCommittedAt = dirGeneration;
     settleDirWaiters(null);
+    // A GUARDED WRITE (#2503) whose write committed already, or never
+    // reached the store: what its compare met here is all there was.
+    settleGuards(takeGuards(dirGeneration), null, null);
     // A CREATE'S CLAIMS (#628) whose writes have all committed already —
     // the ordinary case for a door that answers after its commit — have no
     // transaction to ride, and are given back on their own.
@@ -1958,6 +3611,13 @@ function flush() {
     dirtyDns = new Set();
     dirtyEverything = false;
   }
+  if (windowed) {
+    // THE WINDOW'S HELD KEYS STAY ON THE JOURNAL, not dirty, as
+    // `withoutHeldRows()` leaves a resident one (#1590 P4a).
+    windowed.held.forEach(function (key) {
+      dirtyDns.add(key);
+    });
+  }
   // THE SNAPSHOT IS ONLY BUILT WHEN THERE IS NOTHING BETTER, and `wanted` is
   // that better thing: a journal naming exactly the keys that moved. Walking
   // every entry in every realm to find them is what made a create cost more
@@ -1968,15 +3628,27 @@ function flush() {
   // THE REMOVALS MADE HERE, taken now and forgotten only once written — see
   // `removedHere` above.
   const removals = Array.from(removedHere);
-  const changes = wantDirectory ? diff(live, wanted, removals) : null;
+  const changes = wantDirectory
+    ? withoutHeldRows(diff(live, wanted, removals), wanted) : null;
+  if (changes) {
+    nameUndoDeletes(changes.deletes);
+  }
   // THE REGISTRY AND THE SETTINGS AS DELTAS, computed now for `changes`'
   // reason: what is sent is what the shadows are advanced by.
   const realmChanges = wantRealms ? realmsDelta(removals) : null;
   const configChanges = wantConfig ? appconfigDelta() : null;
+  // WHEN THESE VALUES WERE READ (#1590). A drop carries this, not the clock
+  // at which the refusal is recorded later: a good write of the same key
+  // made after the read committed, and must not be refused for the poison
+  // this flush took. Not `takenAt` below, which is the directory generation.
+  const writeTaken = writeScope.takePosition();
 
   // The claims this flush's directory transaction gives back (#628): taken
   // when the transaction is sent, and answered when it settles.
   let carriedReleases = [];
+  // The guarded writes (#2503) this flush's directory transaction decides:
+  // taken with the claims, answered when it settles, returned on a failure.
+  let carriedGuards = new Map();
   // When it began, for the `FLUSH directory` timer (#820).
   const flushStartedAt = Date.now();
 
@@ -1989,22 +3661,29 @@ function flush() {
   // dropped them for good (STS-STORE-0042/0072: a new realm's role groups,
   // in hundreds of realms of the full run on 086c421b). So every realm about
   // to be written has its key made now, and the wait below commits it first.
-  const sealedRealms = new Set();
+  // AND ENOUGH ENCRYPTIONS RESERVED UNDER EACH (ASVS 5.0.0 11.3.4): the
+  // number of entries a realm is about to seal, asked for in the key's row,
+  // which the same wait lands.
+  const sealedRealms = new Map();
   if (changes) {
     changes.upserts.forEach(function (row) {
-      sealedRealms.add(row.realm);
+      sealedRealms.set(row.realm, (sealedRealms.get(row.realm) || 0) + 1);
     });
   }
   if (windowWrites) {
     windowed.upserts.forEach(function (row) {
-      sealedRealms.add(row.realm);
+      sealedRealms.set(row.realm, (sealedRealms.get(row.realm) || 0) + 1);
     });
   }
   if (sealedRealms.size && typeof driver.entryCodec === 'function') {
     try {
       const codec = driver.entryCodec();
       if (codec && typeof codec.prepareKeys === 'function') {
-        codec.prepareKeys(Array.from(sealedRealms));
+        const counts = new Map();
+        sealedRealms.forEach(function (n, realmId) {
+          counts.set(String(realmId), n);
+        });
+        codec.prepareKeys(Array.from(sealedRealms.keys()), counts);
       }
     } catch (e) {
       // The seal inside the write asks again and reports there.
@@ -2026,48 +3705,25 @@ function flush() {
   // product mode; persistence_replication.js holds a row of an unknown realm
   // back as well). The restore's order, for the restore's reason: a realm
   // has to exist before its directory can be loaded into it.
-  flushing = Promise.resolve(typeof keystore.settleDeks === 'function'
-    ? keystore.settleDeks() : null).then(function () {
-    if (!wantRealms) {
-      return null;
-    }
-    // The whole list AND the delta: a snapshot driver writes the first, a
-    // database the second. See `realmShadow` above.
-    return driver.saveRealms(realmRows(), realmChanges).catch(function (err) {
-      if (!sqlDialect.isPermanentDataError(err)) {
-        throw err;
-      }
-      return saveRealmsIsolated(realmChanges, function (part) {
-        return driver.saveRealms(realmRows(), part);
-      }, err);
-    }).then(function () {
-      // The whole delta, a dropped value included, so that the next flush
-      // does not send it again: `isolateDirectory()`'s rule.
-      advanceRealmShadow(realmChanges);
-    });
-  }).then(function () {
-    if (!wantConfig) {
-      return null;
-    }
-    return driver.saveOverrides(configChanges.live, configChanges)
-      .catch(function (err) {
-        if (!sqlDialect.isPermanentDataError(err)) {
-          throw err;
-        }
-        return saveOverridesIsolated(configChanges, function (part) {
-          return driver.saveOverrides(configChanges.live, part);
-        }, err);
-      })
-      .then(function () {
-        advanceAppconfigShadow(configChanges);
-      });
-  }).then(function () {
-    if (!changes) {
-      return null;
-    }
-    if (!changes.upserts.length && !changes.deletes.length &&
-        !changes.removedRealms.length && !windowWrites) {
-      return null;
+  // ---------------------------------------------------------------------
+  // WHAT THE DIRECTORY STEP SENDS, built once (#1590 P4a): by the step, or
+  // first by `sendTogether()`, which sends it in one transaction with the
+  // realm and settings rows. Taking the guards and the claim releases is
+  // what makes it once-only.
+  // ---------------------------------------------------------------------
+  const directoryWork = !!changes && (changes.upserts.length > 0 ||
+    changes.deletes.length > 0 || changes.removedRealms.length > 0 ||
+    windowWrites);
+  let unguarded = null;
+  let sentUpserts = null;
+  let sentDeletes = null;
+  let sentTouched = null;
+  let directoryPayload = null;
+  const prepareDirectory = function () {
+    log.debug('Entering prepareDirectory().');
+    if (directoryPayload) {
+      log.debug('Leaving prepareDirectory(). Built already.');
+      return;
     }
     // ---------------------------------------------------------------------
     // A SNAPSHOT DRIVER STILL GETS ITS SNAPSHOT (2026-09-12).
@@ -2098,19 +3754,42 @@ function flush() {
         live.set(realmId, rows);
       });
     }
+    if (live) {
+      // A DRIVER THAT WRITES A REALM WHOLE is given the held entries as they
+      // were before the operation holding them (the #2767 review).
+      changes.held.forEach(function (row) {
+        const rows = live.get(row.realm);
+        if (rows && row.entry) {
+          rows.set(row.key, row.entry);
+        } else if (rows) {
+          rows.delete(row.key);
+        }
+      });
+    }
     changes.upserts.forEach(function (row) {
       inFlightDirectory.set(row.realm + '\n' + row.key, row.json);
+    });
+    changes.upserts.concat(changes.deletes).forEach(function (row) {
+      sentDirectory.add(String(row.realm || '') + '\n' + String(row.key));
     });
     // THE WINDOW'S ROWS GO IN THE SAME TRANSACTION (#349), each with the base
     // the window kept — the store merges against it exactly as against the
     // shadow's — and the shadow is never advanced by them.
-    const sentUpserts = windowWrites
+    // AND EACH ROW A GUARDED WRITE TOUCHED CARRIES ITS GUARD (#2503): the
+    // driver decides the compare against the row it locks.
+    carriedGuards = takeGuards(takenAt);
+    undoneSinceSent.clear();
+    unguarded = windowWrites
       ? changes.upserts.concat(windowed.upserts) : changes.upserts;
-    const sentDeletes = windowWrites
+    sentUpserts = withGuards(unguarded, carriedGuards);
+    sentDeletes = windowWrites
       ? changes.deletes.concat(windowed.deletes.map(function (row) {
-        return { realm: row.realm, key: row.key };
+        return row.onlyUuid || row.takenAt
+          ? { realm: row.realm, key: row.key, onlyUuid: row.onlyUuid,
+              takenAt: row.takenAt }
+          : { realm: row.realm, key: row.key };
       })) : changes.deletes;
-    const sentTouched = windowWrites
+    sentTouched = windowWrites
       ? Array.from(new Set(changes.touched.concat(
         windowed.upserts.concat(windowed.deletes).map(function (row) {
           return row.realm;
@@ -2126,13 +3805,15 @@ function flush() {
     // The directory flush did not, so one NUL from `POST /admin-api/groups/
     // create` stopped every later store write. A permanent data error is
     // split into its own transactions down to the single row that cannot
-    // commit. That row is dropped: the shadow records the json that was
-    // refused, so the next flush does not send it again, and the entry
-    // stays in memory until this process restarts. Every other row commits.
+    // commit, for a row no request owns. That row is dropped and kept OUT
+    // of the shadow, so an identical retry is sent again and refused again
+    // (#1590), and it stays in memory. A request's rows are one save: a
+    // permanent failure writes none of them and restores every one (#2454).
+    // Every other request's rows commit.
     // A deadlock or any other non-permanent error during the split throws,
     // and the catch below re-journals the batch; rows a slice already
     // committed are written again, which an upsert allows.
-    const directoryPayload = {
+    directoryPayload = {
       upserts: sentUpserts,
       deletes: sentDeletes,
       touched: sentTouched,
@@ -2140,6 +3821,238 @@ function flush() {
       releaseClaims: claimReleaseRows(carriedReleases),
       all: live
     };
+    log.debug('Leaving prepareDirectory().');
+  };
+  // What a committed realm save settles: every realm write read by this
+  // take is stored or was put back (#2483), so the frames and owners of the
+  // writes it read go. What committed, not the poison: a dropped field stays
+  // out of the shadow, so an identical retry is sent again and refused
+  // again (#1590). A field no request owns is left in memory. A request's
+  // fields are restored by the isolator (#2454).
+  const realmsSaved = function (saved) {
+    log.debug('Entering realmsSaved().');
+    writeScope.releaseKind('r', writeTaken);
+    advanceRealmShadow(saved || realmChanges);
+    announceSettingsCommitted();
+    log.debug('Leaving realmsSaved().');
+  };
+  const overridesSaved = function (saved) {
+    log.debug('Entering overridesSaved().');
+    writeScope.releaseKind('s', writeTaken);
+    advanceAppconfigShadow(saved || configChanges);
+    announceSettingsCommitted();
+    log.debug('Leaving overridesSaved().');
+  };
+  // ---------------------------------------------------------------------
+  // ONE TRANSACTION FOR THE REALMS, THE SETTINGS AND THE DIRECTORY (ASVS
+  // 5.0.0 2.3.3, #1590 P4a, rcbj's choice (a) of 2026-12-14). A unit whose
+  // writes span them reached the store in up to three transactions, so a
+  // failure between two left half of it committed and the rest for a retry
+  // that might never come. A driver that offers `saveTogether()` gets all
+  // three in one; the steps below then only SETTLE, in their own order,
+  // after the one commit. Only when two or more have rows: one alone is
+  // already one transaction, and goes as it always went.
+  //
+  // A PERMANENT DATA ERROR FALLS BACK TO THE STEPS. One poison row would
+  // otherwise fail the whole transaction and every retry of it, and the
+  // steps are what isolate it to the one row (#1391) or the one request's
+  // rows (#2454). Nothing committed, so the steps send everything again.
+  // So does a DN too long for MariaDB (STS-STORE-0140, #1590 P4b), which the
+  // driver refuses on every try before it is sent: the steps commit the
+  // realms and the settings, which it would otherwise hold back for good.
+  // Any other error is the flush's failure, as before, and every part of
+  // it is retried.
+  // ---------------------------------------------------------------------
+  let together = null;
+  // ---------------------------------------------------------------------
+  // AND THE KEY ROWS AND THE MINTED ROWS (#1590 P4a part 2 (b), measured
+  // against P0 first, as rcbj asked on 2026-12-14). The key rows waiting in
+  // the driver's queue (`pendingKeyRows()`) ride the same transaction,
+  // after the settings, and so does the minted batch, after the directory,
+  // when the minted module can hand its take straight over
+  // (`minted.joinable()`, `minted.flush({ via })`): nothing else of it is
+  // in flight, so it neither waits for a slot nor joins an open batch. A
+  // batch that cannot join goes on its own, at the end, as it always did.
+  //
+  // The minted take is made BEFORE the parts are counted, because whether
+  // there are two is what decides. A take that then has nothing to join is
+  // sent alone at once (`joined.alone()`); one that joined is answered
+  // with the transaction's answer, or its failure, which the minted module
+  // handles as the driver's own: a permanent data error isolates its poison
+  // rows in transactions of their own, anything else re-journals the batch.
+  // ---------------------------------------------------------------------
+  let mintedEarly = null;
+  const takeMintedForTogether = function () {
+    log.debug('Entering takeMintedForTogether().');
+    if (typeof minted.joinable !== 'function' || !minted.joinable()) {
+      log.debug('Leaving takeMintedForTogether(). Not joinable.');
+      return Promise.resolve(null);
+    }
+    let called = null;
+    const handed = new Promise(function (resolve) {
+      called = resolve;
+    });
+    const answer = {};
+    const answered = new Promise(function (resolve, reject) {
+      answer.resolve = resolve;
+      answer.reject = reject;
+    });
+    const flushed = minted.flush({ via: function (ups, dels) {
+      called({ upserts: ups, deletes: dels });
+      return answered;
+    } });
+    log.debug('Leaving takeMintedForTogether().');
+    return Promise.race([handed, Promise.resolve(flushed).then(function () {
+      return null;
+    })]).then(function (rows) {
+      mintedEarly = flushed;
+      if (!rows) {
+        return null;
+      }
+      return {
+        upserts: rows.upserts, deletes: rows.deletes,
+        done: function (value) {
+          answer.resolve(value || { refused: [], merged: [] });
+        },
+        fail: function (err) {
+          answer.reject(err);
+        },
+        alone: function () {
+          answer.resolve(driver.saveMinted(rows.upserts, rows.deletes));
+        }
+      };
+    });
+  };
+  const sendTogether = function () {
+    log.debug('Entering sendTogether().');
+    const keysWaiting = typeof driver.pendingKeyRows === 'function' &&
+      driver.pendingKeyRows() > 0;
+    const parts = (wantRealms ? 1 : 0) + (wantConfig ? 1 : 0) +
+                  (directoryWork ? 1 : 0) + (keysWaiting ? 1 : 0);
+    // `persistence.atomicUnits` off is the way back to the separate steps,
+    // this path included (#1590 P4a review).
+    if (typeof driver.saveTogether !== 'function' || parts < 1 ||
+        !writeScope.atomicUnits()) {
+      log.debug('Leaving sendTogether(). Step by step.');
+      return null;
+    }
+    // Built before the minted take's wait, at the point it always was.
+    if (directoryWork) {
+      prepareDirectory();
+    }
+    log.debug('Leaving sendTogether().');
+    return takeMintedForTogether().then(function (joined) {
+      if (parts + (joined ? 1 : 0) < 2) {
+        if (joined) {
+          joined.alone();
+        }
+        return null;
+      }
+      realmSaveOut = wantRealms;
+      settingsSaveOut = wantConfig;
+      // A THROW WHILE THE PLAN IS BUILT IS A REJECTION (the #2928 review):
+      // thrown synchronously, it skipped the `finally` below, leaving the
+      // realm and settings saves marked as out, and never answered the
+      // joined minted batch.
+      return Promise.resolve().then(function () {
+        return driver.saveTogether({
+          realms: wantRealms ? { rows: realmRows(), delta: realmChanges }
+            : null,
+          overrides: wantConfig
+            ? { map: configChanges.live, delta: configChanges } : null,
+          directory: directoryWork ? directoryPayload : null,
+          minted: joined
+            ? { upserts: joined.upserts, deletes: joined.deletes } : null
+        });
+      }).then(function (result) {
+        together = result || { outcomes: [] };
+        togetherCounts.committed += 1;
+        if (joined) {
+          togetherCounts.mintedJoined += 1;
+          joined.done(together.minted);
+        }
+      }, function (err) {
+        if (joined) {
+          joined.fail(err);
+        }
+        if (!sqlDialect.isPermanentDataError(err) &&
+            errorCodes.codeOf(err) !== 'STS-STORE-0140') {
+          throw err;
+        }
+        togetherCounts.fellBack += 1;
+        log.warn(errorCodes.tag('STS-STORE-0205') + 'persistence: a ' +
+                 'flush of the realms, the settings, the key rows, the ' +
+                 'directory and the minted rows in one transaction met a ' +
+                 'permanent data error (' + err.message + '); it is ' +
+                 'written again step by step, which drops only what can ' +
+                 'never commit. A rewrite of what had committed writes the ' +
+                 'same rows again.');
+        together = null;
+      }).finally(function () {
+        realmSaveOut = false;
+        settingsSaveOut = false;
+      });
+    });
+  };
+  flushingSince = Date.now();
+  // WHAT THIS FLUSH ASKS OF THE STORE, counted (#1590 P0): every step below
+  // that sends a statement runs inside it, and it is counted when the flush
+  // has settled, written or not (`store_metrics.js`).
+  const flushWork = storeMetrics.begin('flush');
+  flushing = Promise.resolve(typeof keystore.settleDeks === 'function'
+    ? keystore.settleDeks() : null).then(flushWork.within(sendTogether))
+    .then(flushWork.within(function () {
+    if (!wantRealms) {
+      return null;
+    }
+    if (together) {
+      realmsSaved(realmChanges);
+      return null;
+    }
+    // The whole list AND the delta: a snapshot driver writes the first, a
+    // database the second. See `realmShadow` above.
+    realmSaveOut = true;
+    return driver.saveRealms(realmRows(), realmChanges).then(function () {
+      return realmChanges;
+    }, function (err) {
+      if (!sqlDialect.isPermanentDataError(err)) {
+        throw err;
+      }
+      return saveRealmsIsolated(realmChanges, function (part) {
+        return driver.saveRealms(realmRows(), part);
+      }, err, null, writeTaken);
+    }).finally(function () {
+      realmSaveOut = false;
+    }).then(realmsSaved);
+  })).then(flushWork.within(function () {
+    if (!wantConfig) {
+      return null;
+    }
+    if (together) {
+      overridesSaved(configChanges);
+      return null;
+    }
+    settingsSaveOut = true;
+    return driver.saveOverrides(configChanges.live, configChanges)
+      .then(function () {
+        return configChanges;
+      }, function (err) {
+        if (!sqlDialect.isPermanentDataError(err)) {
+          throw err;
+        }
+        return saveOverridesIsolated(configChanges, function (part) {
+          return driver.saveOverrides(configChanges.live, part);
+        }, err, null, writeTaken);
+      })
+      .finally(function () {
+        settingsSaveOut = false;
+      })
+      .then(overridesSaved);
+  })).then(flushWork.within(function () {
+    if (!directoryWork) {
+      return null;
+    }
+    prepareDirectory();
     const commitDirectory = function (payload) {
       log.debug('Entering commitDirectory().');
       log.debug('Leaving commitDirectory().');
@@ -2159,6 +4072,10 @@ function flush() {
         tagged.push({ del: row });
       });
       const dropped = [];
+      // WHAT THE STORE DECIDED IN EACH SLICE (#2503): a guarded write's
+      // answer is one of them, so they are kept and applied as the whole
+      // flush's would have been.
+      const decided = [];
       const saveSlice = function (slice) {
         log.debug('Entering saveSlice(). ' + slice.length);
         const ups = [];
@@ -2174,6 +4091,11 @@ function flush() {
         return commitDirectory({
           upserts: ups, deletes: dels, touched: sentTouched,
           removedRealms: [], releaseClaims: [], all: null
+        }).then(function (result) {
+          ((result && result.outcomes) || []).forEach(function (one) {
+            decided.push(one);
+          });
+          return result;
         });
       };
       const isolateSlice = function (slice) {
@@ -2181,6 +4103,14 @@ function flush() {
         if (slice.length <= 1) {
           const row = slice.length ? (slice[0].up || slice[0].del) : null;
           dropped.push(row);
+          // The failure of the request that wrote it (#1590's smaller
+          // option; persistence/write_scope.js).
+          if (row) {
+            writeScope.dropped('d', String(row.key),
+                               'a directory entry of the realm "' +
+                               String(row.realm || '') + '"',
+                               row.takenAt || writeTaken);
+          }
           const where = row
             ? (row.realm + ' ' + String(row.key)
               .replace(/\u0000/g, '\\0').slice(0, 80))
@@ -2245,31 +4175,142 @@ function flush() {
           all: live
         });
       };
+      // Writer 0 is one bisect, in the order the rows were tagged. Each
+      // request is one save. A permanent failure of that save drops every
+      // DN of it, so the shadow skips the siblings too (#2454).
+      const groups = [];
+      const groupOf = new Map();
+      tagged.forEach(function (row) {
+        const plain = row.up || row.del;
+        const writer = (plain && plain.writer) || 0;
+        let group = groupOf.get(writer);
+        if (!group) {
+          group = { writer: writer, rows: [] };
+          groupOf.set(writer, group);
+          groups.push(group);
+        }
+        group.rows.push(row);
+      });
+      const commitOwned = function (group) {
+        log.debug('Entering commitOwned(). ' + group.rows.length);
+        return saveSlice(group.rows).then(function () {
+          group.rows.forEach(function (row) {
+            const plain = row.up || row.del;
+            if (!plain) {
+              return;
+            }
+            releaseDirectoryKey(plain.key, plain.takenAt || writeTaken);
+          });
+          log.debug('Leaving commitOwned(). Committed.');
+          return { done: true };
+        }, function (err) {
+          if (!sqlDialect.isPermanentDataError(err)) {
+            log.debug('Leaving commitOwned(). Non-permanent.');
+            return { done: false, err: err };
+          }
+          group.rows.forEach(function (row) {
+            const plain = row.up || row.del;
+            if (!plain) {
+              return;
+            }
+            dropped.push(plain);
+            writeScope.dropped('d', String(plain.key),
+                               'a directory entry of the realm "' +
+                               String(plain.realm || '') + '"',
+                               plain.takenAt || writeTaken);
+          });
+          const own = new Set();
+          group.rows.forEach(function (row) {
+            const plain = row.up || row.del;
+            if (plain) {
+              own.add('d\u0000' + String(plain.key));
+            }
+          });
+          writeScope.rollback(group.writer, { kind: 'd', own: own });
+          log.error(errorCodes.tag('STS-STORE-0168') +
+                    'persistence: a business operation\'s directory rows ' +
+                    'were DROPPED because one of them can never commit: ' +
+                    err.message + '. None of that operation was written; ' +
+                    'its memory is restored. #2454.');
+          log.debug('Leaving commitOwned(). The operation was restored.');
+          return { done: true };
+        });
+      };
+      const stepGroups = function (index) {
+        if (index >= groups.length) {
+          return Promise.resolve({ done: true });
+        }
+        const group = groups[index];
+        const run = group.writer ? commitOwned(group)
+          : isolateSlice(group.rows);
+        return run.then(function (outcome) {
+          if (!outcome.done) {
+            return outcome;
+          }
+          return stepGroups(index + 1);
+        });
+      };
       log.debug('Leaving isolateDirectory().');
-      return isolateSlice(tagged).then(function (outcome) {
+      return stepGroups(0).then(function (outcome) {
         if (!outcome.done) {
           return outcome;
         }
         return tail().then(function () {
-          return { done: true, dropped: dropped };
+          return { done: true, dropped: dropped, outcomes: decided };
         }, function (tailErr) {
           return { done: false, err: tailErr };
         });
       });
     };
-    const directoryWritten = function (result) {
+    const directoryWritten = function (result, skipped) {
       log.debug('Entering directoryWritten().');
       settleClaimReleases(carriedReleases, { released: true });
       carriedReleases = [];
-      advanceShadow(changes, changes.removedRealms);
+      // A committed DN's undo image is obsolete. A skipped DN was restored
+      // and must keep the frame underneath it (#2454).
+      changes.upserts.concat(changes.deletes).forEach(function (row) {
+        const id = String(row.realm || '') + '\n' + String(row.key);
+        if (skipped && skipped.has(id)) {
+          return;
+        }
+        releaseDirectoryKey(row.key, row.takenAt || writeTaken);
+      });
+      changes.deletes.concat(windowWrites ? windowed.deletes : [])
+        .forEach(function (row) {
+          if (row.onlyUuid) {
+            undoDeletes.delete(row.realm + '\n' + row.key);
+          }
+        });
       if (windowWrites) {
-        win.committed(windowed, result && result.outcomes);
+        // And a windowed DN's, for the same reason (#1590): kept, its image
+        // outlived the write, and a later rollback put back a value another
+        // process had since replaced.
+        windowed.upserts.concat(windowed.deletes).forEach(function (row) {
+          if (!(skipped && skipped.has(String(row.realm || '') + '\n' +
+                                       String(row.key)))) {
+            releaseDirectoryKey(row.key, row.takenAt || writeTaken);
+            noteStoredImages(row);
+          }
+        });
       }
-      applyDirectoryOutcomes(changes, result && result.outcomes);
+      advanceShadow(changes, changes.removedRealms, skipped || null);
+      if (windowWrites) {
+        win.committed(windowed, result && result.outcomes, skipped || null);
+      }
+      applyDirectoryOutcomes(changes, result && result.outcomes,
+                             windowWrites ? windowed.upserts : []);
+      // After the outcomes, so a door that hears "did not hold" finds the
+      // stored values in memory already.
+      settleGuards(carriedGuards, result && result.outcomes, skipped || null);
+      carriedGuards = new Map();
       log.debug('Leaving directoryWritten().');
     };
+    if (together) {
+      directoryWritten(together, null);
+      return null;
+    }
     return commitDirectory(directoryPayload).then(function (result) {
-      directoryWritten(result);
+      directoryWritten(result, null);
     }, function (err) {
       if (!sqlDialect.isPermanentDataError(err)) {
         throw err;
@@ -2278,17 +4319,26 @@ function flush() {
         if (!outcome.done) {
           throw outcome.err;
         }
-        directoryWritten(null);
+        const skipped = new Set();
+        (outcome.dropped || []).forEach(function (row) {
+          if (row && row.key !== undefined && row.key !== null) {
+            skipped.add(String(row.realm || '') + '\n' + String(row.key));
+          }
+        });
+        directoryWritten({ outcomes: outcome.outcomes || [] }, skipped);
       });
     });
-  }).then(function () {
+  })).then(flushWork.within(function () {
     // THE CLAIMS WHOSE WRITES HAVE COMMITTED AND WHICH NO DIRECTORY
     // TRANSACTION CARRIED (#628): this flush wrote no entry, or they were
     // handed over while its transaction ran. Given back on their own, and a
     // failure to do so is not this flush's failure.
     const alone = takeClaimReleases(takenAt);
+    // GUARDED WRITES NO ROW OF THIS FLUSH CARRIED (#2503): their entry came
+    // out equal to the store's, so nothing was written to refuse.
+    settleGuards(takeGuards(takenAt), null, null);
     return alone.length ? releaseClaimsAlone(alone) : null;
-  }).then(function () {
+  })).then(flushWork.within(function () {
     // THE DIRECTORY, THE REALMS AND THE SETTINGS HAVE COMMITTED; the minted
     // write below is a separate transaction with generations of its own.
     dirCommittedAt = Math.max(dirCommittedAt, takenAt);
@@ -2301,9 +4351,16 @@ function flush() {
     // The counts, after the generation this flush took has been published.
     // A failure here is swallowed: it must not look like this flush failed.
     return observedNow.size ? writeObservations(observedNow) : null;
-  }).then(function () {
+  })).then(flushWork.within(function () {
     // ---------------------------------------------------------------------
-    // THE MINTED ROWS RIDE THE SAME SCHEDULE AND NOT THE SAME TRANSACTION.
+    // THE MINTED ROWS RIDE THE SAME SCHEDULE, AND SINCE #1590 P4a PART 2 (b)
+    // THE SAME TRANSACTION WHEN THEY CAN (`sendTogether()` above). What
+    // follows is the argument for the separate write, which is still the
+    // write of a batch that could not join (another minted save in flight)
+    // and of a flush with nothing else to send; the units of work (#1590)
+    // answered its two objections for the joined case: a unit's rows are
+    // one operation, so they commit together, and the audit log has its
+    // own store (#1616) and is in neither transaction.
     //
     // The same schedule because there is no reason for two timers: a request
     // that changed a directory entry and minted a token should cost one wake
@@ -2319,11 +4376,22 @@ function flush() {
     // the directory. They fail independently, they are reported separately,
     // and neither can lose the other's work.
     // ---------------------------------------------------------------------
+    // A batch that joined the transaction above (or was sent alone from
+    // there) is waited for here, and anything journalled since goes after
+    // it, as before.
+    if (mintedEarly) {
+      return mintedEarly.then(function (early) {
+        if (early && early.error) {
+          return early;
+        }
+        return minted.dirty() ? minted.flush() : early;
+      });
+    }
     if (!minted.dirty()) {
       return null;
     }
     return minted.flush();
-  }).then(function (mintedAnswer) {
+  })).then(function (mintedAnswer) {
     // The minted write reports its own failure and keeps its journal; what
     // it cannot do is retry, so a failure here arms the retry (#351).
     if (mintedAnswer && mintedAnswer.error) {
@@ -2364,6 +4432,10 @@ function flush() {
       // The window's keys are still changed; the next flush takes them.
       win.failed(windowed);
     }
+    // THE GUARDED WRITES IT CARRIED (#2503) ride the retry, as the journal
+    // does: rolled back, nothing was decided.
+    returnGuards(carriedGuards);
+    carriedGuards = new Map();
     directoryDirty = directoryDirty || wantDirectory;
     realmsDirty = realmsDirty || wantRealms;
     configDirty = configDirty || wantConfig;
@@ -2400,8 +4472,11 @@ function flush() {
     log.debug('Leaving flush(). It failed.');
     return { written: false, error: err.message };
   }).then(function (result) {
+    flushWork.end();
     inFlightDirectory.clear();
+    sentDirectory.clear();
     flushing = null;
+    flushingSince = 0;
     // WHERE A RESPONSE'S COMMIT WAIT GOES (2026-10-22, #820): the minted
     // flush had a timer and this one did not, so a commit wait three times
     // the minted flush's could not be placed. Only a flush that wrote.
@@ -2548,6 +4623,655 @@ function resolveDatabaseUrl() {
     log.debug('Leaving resolveDatabaseUrl(). Injected.');
     return refuseDefaultDatabasePassword(parsed.toString());
   });
+}
+
+// ---------------------------------------------------------------------------
+// THE DATABASE PASSWORD, READ AGAIN WHILE THE SERVICE RUNS (#2220).
+//
+// It was read once, at start, so a password rotated in the secret store took
+// a restart of every node to reach the pool — and until then, every new
+// connection the pool made logged in with a password the database no longer
+// accepted. Now it is read again in two cases, and a changed one is handed
+// to the driver, which dials every connection made AFTER it with the new
+// password (`useConnectionString()`); open connections keep their sessions.
+//
+//   * ON A SCHEDULE: the per-process job `persistence.database-password-
+//     refresh`, every `persistence.databasePasswordRefreshS` (0 turns it
+//     off). Per process, because each process has its own pools.
+//   * WHEN THE DATABASE REFUSES A LOGIN (SQLSTATE 28P01 or 28000, MariaDB's
+//     1045): the password may just have been rotated, so it is read again at
+//     once — at most every PASSWORD_REREAD_MIN_MS, so a database refusing
+//     every login is not answered with a secret-store read per attempt. A
+//     debounce inside one failure, not a timer.
+//
+// ROTATING THE PASSWORD AT THE DATABASE WAS NOT THIS SERVICE'S JOB UNTIL
+// #2412 (ASVS 5.0.0 13.3.4): the operator did it, or the secret store did.
+// Since then the service can rotate its own login as a service account
+// (`common/database_login.ts`, below *THE SERVICE ROTATES ITS OWN DATABASE
+// LOGIN*): it pushes the new password to the store FIRST and changes the
+// role after, so a process that has not read it yet is refused on its next
+// new connection, reads it again and dials once more — the window an
+// operator's or a store's rotation leaves is closed for that one too. A
+// rotation made elsewhere is picked up exactly as before. Only the password
+// of this process's own database is read again; the global tier's
+// (`persistence.globalDatabasePassword*`) is still read at start.
+// ---------------------------------------------------------------------------
+const PASSWORD_JOB = 'persistence.database-password-refresh';
+const PASSWORD_REREAD_MIN_MS = PersistenceProperties.PASSWORD_REREAD_MIN_MS;
+let passwordDriver = null;
+let lastDatabaseUrl = '';
+let passwordRefreshing = null;
+let lastFailureReread = 0;
+// THE CLIENT CERTIFICATE, READ AGAIN ON THE SAME SCHEDULE (#2254). A
+// renewed certificate is written over the old files by whatever issues it
+// (an agent, cert-manager, a CSI driver), and the job above reads them again
+// beside the password: every driver that presents it (this process's own
+// database and, in a cell, the global tier's) dials every new connection
+// with the new pair, and open connections keep theirs. `lastClientPem` is
+// what was handed to the drivers last, so an unchanged pair costs a read of
+// two files and nothing else. One interval for one credential:
+// `persistence.databasePasswordRefreshS` decides both, and a refused login
+// reads both again.
+let certificateDrivers = [];
+let lastClientPem = '';
+let certificateRefreshing = null;
+
+// Whether a client certificate is configured for the database connection.
+function databaseCertificateConfigured() {
+  log.debug("Entering databaseCertificateConfigured().");
+  log.debug("Leaving databaseCertificateConfigured().");
+  return !!(String(config.value('persistence.databaseTlsClientCertFile') ||
+                   '').trim() ||
+            String(config.value('persistence.databaseTlsClientKeyFile') ||
+                   '').trim());
+}
+
+// Whether a connection error is the database refusing the login.
+function isLoginRefusal(err) {
+  log.debug("Entering isLoginRefusal().");
+  log.debug("Leaving isLoginRefusal().");
+  // ONE ANSWER (#2412): the connection layer's, which the retry asks too.
+  return require('./knex_store').isLoginRefusal(err);
+}
+
+// A pooled connection could not be made: a refused login reads the password
+// again, at most every PASSWORD_REREAD_MIN_MS.
+function onDatabaseConnectFailure(err) {
+  log.debug("Entering onDatabaseConnectFailure().");
+  const password = secrets.configuredFor(secrets.DATABASE_PASSWORD);
+  const certificate = databaseCertificateConfigured();
+  if (!isLoginRefusal(err) || (!password && !certificate) ||
+      Date.now() - lastFailureReread < PASSWORD_REREAD_MIN_MS) {
+    log.debug("Leaving onDatabaseConnectFailure(). Not read again.");
+    return;
+  }
+  lastFailureReread = Date.now();
+  if (password) {
+    refreshDatabasePassword('the database refused a login')
+      .catch(function (e) {
+        log.debug("Caught in onDatabaseConnectFailure(): " +
+                  ((e && e.message) || e));
+      });
+  }
+  // A certificate the database no longer accepts is refused as a login
+  // too (28000, MariaDB's 1045), and may just have been renewed (#2254).
+  if (certificate) {
+    refreshDatabaseCertificate('the database refused a login')
+      .catch(function (e) {
+        log.debug("Caught in onDatabaseConnectFailure(): " +
+                  ((e && e.message) || e));
+      });
+  }
+  log.debug("Leaving onDatabaseConnectFailure().");
+}
+
+// The audit row a changed password, or a failed read, is recorded on.
+function auditPasswordRefresh(row) {
+  log.debug("Entering auditPasswordRefresh().");
+  try {
+    require('../common/audit').audit(Object.assign({
+      actor: 'scheduler', protocol: 'console', channel: 'internal',
+      target: 'persistence.databasePasswordProvider'
+    }, row));
+  } catch (e) {
+    log.debug("Caught in auditPasswordRefresh(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving auditPasswordRefresh().");
+}
+
+// ---------------------------------------------------------------------------
+// WHICH PASSWORD TO DIAL WITH, ASKED OF THE DATABASE (#2412, the crash
+// window). The database login's rotation pushes the new password to the
+// store BEFORE it changes the role, with the one it replaces beside it as
+// `<field>Previous`. A process that died between the two (or a change the
+// database refused, and a push back that failed too) leaves the store
+// holding a password the database does not accept. So a changed password is
+// adopted only once a login with it succeeds; when it fails — or when the
+// database refuses the one already held — the previous value is tried, and
+// adopted if the database takes it; otherwise the held one is kept
+// (STS-STORE-0186). A restart therefore comes up on the previous password,
+// every other node keeps working, and the next rotation (the account's
+// rotatedAt was never recorded) repairs the store. A driver that cannot make
+// a login of its own (a test's double) adopts as before.
+// ---------------------------------------------------------------------------
+// The store's password last said to be refused, so a periodic read that
+// finds the same one says it once rather than every time.
+let refusedSaid = '';
+
+/**
+ * Decides which connection string new connections dial with (#2412, the
+ * crash window), from what the store holds, what is held, and what the
+ * database accepts. Exported for its test; `chooseDatabaseUrl()` is its one
+ * caller here.
+ *
+ * @param o - `url` (the store's, read now), `held` (dialled now),
+ *   `refused` (the held one was just refused), `tryLogin(url)` (a promise of
+ *   `{ ok }`, or absent: no check can be made), `readPrevious()` (a promise
+ *   of the previous password, or ''), `withPassword(password)` (a URL)
+ * @returns a promise of `{ url, previous?, kept?, refusedStore? }`
+ */
+function pickDatabaseUrl(o) {
+  log.debug("Entering pickDatabaseUrl().");
+  const url = o.url;
+  const held = o.held;
+  const accepted = function (candidate) {
+    log.debug("Entering pickDatabaseUrl()'s accepted().");
+    log.debug("Leaving pickDatabaseUrl()'s accepted().");
+    return Promise.resolve(o.tryLogin(candidate))
+      .then(function (answer) {
+        return !!(answer && answer.ok);
+      }, function (e) {
+        log.debug("Caught in pickDatabaseUrl(): " + ((e && e.message) || e));
+        return false;
+      });
+  };
+  const changed = !!url && url !== held;
+  if (typeof o.tryLogin !== 'function' || (!changed && !o.refused)) {
+    log.debug("Leaving pickDatabaseUrl(). " +
+              (changed ? 'Taken unchecked.' : 'Unchanged.'));
+    return Promise.resolve({ url: url, previous: false, kept: false,
+                            refusedStore: false });
+  }
+  log.debug("Leaving pickDatabaseUrl(). Asking the database.");
+  return (changed ? accepted(url) : Promise.resolve(false))
+    .then(function (ok) {
+      if (ok) {
+        return { url: url, previous: false, kept: false,
+                 refusedStore: false };
+      }
+      return Promise.resolve(o.readPrevious()).then(function (prev) {
+        const previousUrl = prev ? o.withPassword(prev) : '';
+        if (!previousUrl || previousUrl === held) {
+          return false;
+        }
+        return accepted(previousUrl).then(function (taken) {
+          return taken ? previousUrl : false;
+        });
+      }, function (e) {
+        log.debug("Caught in pickDatabaseUrl(): " + ((e && e.message) || e));
+        return false;
+      }).then(function (previousUrl) {
+        if (previousUrl) {
+          return { url: previousUrl, previous: true, kept: false,
+                   refusedStore: false };
+        }
+        return { url: held, previous: false, kept: true,
+                 refusedStore: changed };
+      });
+    });
+}
+
+function chooseDatabaseUrl(url, refused) {
+  log.debug("Entering chooseDatabaseUrl().");
+  const canCheck = !!(passwordDriver &&
+                      typeof passwordDriver.tryLogin === 'function');
+  log.debug("Leaving chooseDatabaseUrl().");
+  return pickDatabaseUrl({
+    url: url, held: lastDatabaseUrl, refused: refused,
+    tryLogin: canCheck ? function (candidate) {
+      return passwordDriver.tryLogin(candidate);
+    } : null,
+    readPrevious: function () {
+      return secrets.readDatabasePasswordPrevious();
+    },
+    withPassword: databaseUrlWithPassword
+  }).then(function (chosen) {
+    if (chosen.previous) {
+      refusedSaid = url;
+      log.warn(errorCodes.tag('STS-STORE-0186') + 'persistence: the ' +
+               'database refuses the password ' +
+               secrets.describeDatabasePassword().label + ' holds and ' +
+               'accepts the previous one beside it, so new connections ' +
+               'use that: a rotation was interrupted between its push ' +
+               'and the change at the database. The next rotation ' +
+               'repairs the store.');
+    } else if (chosen.refusedStore && refusedSaid !== url) {
+      refusedSaid = url;
+      log.warn(errorCodes.tag('STS-STORE-0186') + 'persistence: the ' +
+               'database refuses the password ' +
+               secrets.describeDatabasePassword().label + ' now holds, ' +
+               'and no previous value it accepts is beside it, so new ' +
+               'connections go on with the one held.');
+    }
+    return chosen;
+  });
+}
+
+/**
+ * Reads the database password again from its provider and, when it changed
+ * and the database accepts it, dials every new connection with it (#2412:
+ * else the previous value beside it, else the one held).
+ *
+ * @param reason - why it is read again, for the log and the audit row
+ * @param opts - `refused`: the database has just refused the held password,
+ *   so the previous value is tried even when the store's is unchanged
+ * @returns a promise of `{ read, changed }`; it rejects when the read fails
+ */
+function refreshDatabasePassword(reason, opts) {
+  log.debug("Entering refreshDatabasePassword().");
+  if (!passwordDriver || typeof passwordDriver.useConnectionString !==
+      'function' || !secrets.configuredFor(secrets.DATABASE_PASSWORD)) {
+    log.debug("Leaving refreshDatabasePassword(). Nothing to read.");
+    return Promise.resolve({ read: false, changed: false });
+  }
+  if (passwordRefreshing) {
+    log.debug("Leaving refreshDatabasePassword(). Already reading.");
+    return passwordRefreshing;
+  }
+  passwordRefreshing = resolveDatabaseUrl().then(function (read) {
+    return chooseDatabaseUrl(read, !!(opts && opts.refused));
+  }).then(function (chosen) {
+    const url = chosen.url;
+    if (!url || url === lastDatabaseUrl) {
+      return { read: true, changed: false, kept: !!chosen.kept };
+    }
+    const used = passwordDriver.useConnectionString(url);
+    if (!used || !used.ok) {
+      throw new Error('the connection string would not be dialled: ' +
+                      String((used && used.refused) || 'refused'));
+    }
+    lastDatabaseUrl = url;
+    // THE BRIDGES' THREADS DIAL WITH IT TOO (#2412): each holds a connection
+    // of its own, which keeps its session; the one it would dial after a
+    // drop is made with the new password.
+    try {
+      require('../common/sync_query').connectionsChanged();
+    } catch (e) {
+      log.debug("Caught in refreshDatabasePassword(): " +
+                ((e && e.message) || e));
+    }
+    log.info('persistence: the database password read from ' +
+             secrets.describeDatabasePassword().label + ' has changed (' +
+             String(reason) + '); new connections log in with it.');
+    auditPasswordRefresh({
+      action: 'persistence.database-password-changed',
+      summary: 'The database password changed in its secret store and new ' +
+               'connections now use it (' + String(reason) + ')',
+      detail: { reason: String(reason), previous: !!chosen.previous } });
+    return { read: true, changed: true, previous: !!chosen.previous };
+  }).catch(function (e) {
+    log.error(errorCodes.tag('STS-STORE-0179') + 'persistence: the ' +
+              'database password could not be read again (' + String(reason) +
+              '), so new connections go on using the one held: ' +
+              ((e && e.message) || e));
+    auditPasswordRefresh({
+      action: 'persistence.database-password-changed', outcome: 'failure',
+      errorCode: 'STS-STORE-0179',
+      summary: 'The database password could not be read again from its ' +
+               'secret store', detail: { reason: String(reason) } });
+    throw e;
+  }).finally(function () {
+    passwordRefreshing = null;
+  });
+  log.debug("Leaving refreshDatabasePassword().");
+  return passwordRefreshing;
+}
+
+// ---------------------------------------------------------------------------
+// THE SERVICE ROTATES ITS OWN DATABASE LOGIN (#2412, ASVS 5.0.0 13.3.4).
+//
+// rcbj, 2026-12-01: "use the service account password rotation mechanism for
+// the database password". `common/database_login.ts` is the rotation; what
+// it needs from this file is the database itself, because this file is the
+// only one that holds the connection string (with the password in it) and
+// the driver:
+//
+//   * `changeDatabasePassword(password)` — the role changes its own password,
+//     handed the VERIFIER `common/crypto.js` makes for this engine, so the
+//     password is in no statement (`changeOwnPassword()` in the driver);
+//   * `tryDatabasePassword(password)` — one login with it, on a connection
+//     of its own: after a change whose answer was lost, which password the
+//     role has now;
+//   * `heldDatabasePassword()` — the password new connections are made with
+//     now, which is the one the database accepted last: what the rotation
+//     pushes back to the secret store when the change did not happen, so
+//     the store again holds what the database accepts;
+//   * `readDatabasePasswordAgain()` — `refreshDatabasePassword()`, after a
+//     change, so this process dials with the new one at once.
+//
+// AND A REFUSED LOGIN IS READ AGAIN AND TRIED ONCE MORE, in every process
+// (`recoverRefusedLogin()`, installed on the driver beside
+// `onDatabaseConnectFailure()`): the password is pushed to the store BEFORE
+// the role is changed, so a process that has not read it yet is refused on
+// its next new connection and finds the new one there. That read is bounded
+// by PASSWORD_RECOVERY_MIN_MS, and joins one in flight, so a database that
+// refuses every login is not answered with a secret-store read per dial.
+// ---------------------------------------------------------------------------
+const PASSWORD_RECOVERY_MIN_MS = PersistenceProperties.PASSWORD_RECOVERY_MIN_MS;
+let lastRecoveryRead = 0;
+
+// A refused login: the password read again (at most every
+// PASSWORD_RECOVERY_MIN_MS, or the read in flight joined), so the pool's one
+// retry dials with a changed one.
+function recoverRefusedLogin(err) {
+  log.debug("Entering recoverRefusedLogin().");
+  if (!secrets.configuredFor(secrets.DATABASE_PASSWORD)) {
+    log.debug("Leaving recoverRefusedLogin(). No provider.");
+    return Promise.resolve({ read: false, changed: false });
+  }
+  if (!passwordRefreshing &&
+      Date.now() - lastRecoveryRead < PASSWORD_RECOVERY_MIN_MS) {
+    log.debug("Leaving recoverRefusedLogin(). Read a moment ago.");
+    return Promise.resolve({ read: false, changed: false });
+  }
+  lastRecoveryRead = Date.now();
+  log.debug("Leaving recoverRefusedLogin(). Reading. " +
+            String((err && err.code) || ''));
+  return refreshDatabasePassword('the database refused a login',
+                                 { refused: true });
+}
+
+// The connection string this process dials with, its password replaced.
+function databaseUrlWithPassword(password) {
+  log.debug("Entering databaseUrlWithPassword().");
+  let parsed = null;
+  try {
+    parsed = new URL(lastDatabaseUrl);
+  } catch (e) {
+    log.debug("Caught in databaseUrlWithPassword(): " +
+              ((e && e.message) || e));
+    parsed = null;
+  }
+  if (!parsed) {
+    log.debug("Leaving databaseUrlWithPassword(). No URL.");
+    return '';
+  }
+  // Encoded first, for resolveDatabaseUrl()'s reason.
+  parsed.password = encodeURIComponent(String(password));
+  log.debug("Leaving databaseUrlWithPassword().");
+  return parsed.toString();
+}
+
+/**
+ * Says what this process can do about its own database login: whether it
+ * has a database, which engine, whether its password is read from a secret
+ * store, and whether the driver can change it.
+ *
+ * @returns `{ database, engine, provider, canChange }`
+ */
+function databaseLoginFacts() {
+  log.debug("Entering databaseLoginFacts().");
+  const driver = passwordDriver;
+  const out = {
+    database: !!driver,
+    engine: driver && typeof driver.engineName === 'function'
+      ? String(driver.engineName()) : '',
+    provider: secrets.configuredFor(secrets.DATABASE_PASSWORD)
+      ? String(config.value('persistence.databasePasswordProvider') || '')
+      : 'none',
+    canChange: !!(driver && typeof driver.changeOwnPassword === 'function' &&
+                  typeof driver.tryLogin === 'function' && lastDatabaseUrl)
+  };
+  log.debug("Leaving databaseLoginFacts().");
+  return out;
+}
+
+/**
+ * Changes this service's database role's password to `password`, handing
+ * the database the verifier made for its engine and never the password.
+ *
+ * @param password - the new password, printable ASCII
+ * @returns a promise of `{ ok }`, or `{ ok: false, code, error }`
+ */
+function changeDatabasePassword(password) {
+  log.debug("Entering changeDatabasePassword().");
+  const facts = databaseLoginFacts();
+  if (!facts.canChange) {
+    log.debug("Leaving changeDatabasePassword(). Cannot.");
+    return Promise.resolve({ ok: false, code: 'STS-STORE-0184',
+      error: 'this process has no database whose password it can change' });
+  }
+  let verifiers = null;
+  try {
+    const stsCrypto = require('../common/crypto');
+    verifiers = facts.engine === 'mariadb'
+      ? { mariadb: stsCrypto.mysqlNativePasswordHash(password) }
+      : { postgres: stsCrypto.scramSha256Verifier(password) };
+  } catch (e) {
+    log.debug("Caught in changeDatabasePassword(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving changeDatabasePassword(). No verifier.");
+    return Promise.resolve({ ok: false, code: 'STS-STORE-0184',
+                             error: String((e && e.message) || e) });
+  }
+  log.debug("Leaving changeDatabasePassword(). Sent.");
+  return Promise.resolve(passwordDriver.changeOwnPassword(verifiers));
+}
+
+/**
+ * Makes one login with `password`, on a connection of its own, and ends it.
+ *
+ * @param password - the password to try
+ * @returns a promise of `{ ok }`, or `{ ok: false, error, code }`
+ */
+function tryDatabasePassword(password) {
+  log.debug("Entering tryDatabasePassword().");
+  const url = databaseLoginFacts().canChange
+    ? databaseUrlWithPassword(password) : '';
+  if (!url) {
+    log.debug("Leaving tryDatabasePassword(). Nothing to dial.");
+    return Promise.resolve({ ok: false, error: 'no database to dial' });
+  }
+  log.debug("Leaving tryDatabasePassword(). Dialling.");
+  return Promise.resolve(passwordDriver.tryLogin(url));
+}
+
+/**
+ * Says how this service's own database account logs in (#2412): MariaDB's
+ * plugin, which the rotation must leave as it is. Never throws.
+ *
+ * @returns a promise of `{ ok, native, plugin }`
+ */
+function databaseLoginPlugin() {
+  log.debug("Entering databaseLoginPlugin().");
+  if (!passwordDriver || typeof passwordDriver.ownLoginPlugin !== 'function') {
+    log.debug("Leaving databaseLoginPlugin(). No driver.");
+    return Promise.resolve({ ok: false, native: false, plugin: '',
+                             error: 'no database' });
+  }
+  log.debug("Leaving databaseLoginPlugin().");
+  return Promise.resolve(passwordDriver.ownLoginPlugin());
+}
+
+/**
+ * The password new connections are made with now — the one the database
+ * accepted last — or '' where the connection string carries none.
+ *
+ * @returns the password
+ */
+function heldDatabasePassword() {
+  log.debug("Entering heldDatabasePassword().");
+  let out = '';
+  try {
+    out = decodeURIComponent(new URL(lastDatabaseUrl).password || '');
+  } catch (e) {
+    log.debug("Caught in heldDatabasePassword(): " + ((e && e.message) || e));
+    out = '';
+  }
+  log.debug("Leaving heldDatabasePassword().");
+  return out;
+}
+
+/**
+ * Reads the database password again from its provider now, and dials new
+ * connections with it when it changed — after a rotation.
+ *
+ * @param reason - why, for the log and the audit row
+ * @returns a promise of `{ read, changed }`; it rejects when the read fails
+ */
+function readDatabasePasswordAgain(reason) {
+  log.debug("Entering readDatabasePasswordAgain().");
+  lastRecoveryRead = Date.now();
+  log.debug("Leaving readDatabasePasswordAgain().");
+  return refreshDatabasePassword(String(reason || 'asked'));
+}
+
+/**
+ * Reads the database client certificate and key again and, when they
+ * changed, dials every new connection of every driver that presents them
+ * with the new pair (#2254). A pair that cannot be read or does not hold
+ * together changes nothing: the one held goes on being presented.
+ *
+ * @param reason - why it is read again, for the log and the audit row
+ * @returns a promise of `{ read, changed }`; it rejects when the read fails
+ */
+function refreshDatabaseCertificate(reason) {
+  log.debug("Entering refreshDatabaseCertificate().");
+  const drivers = certificateDrivers.filter(function (one) {
+    return one && typeof one.useClientCertificate === 'function';
+  });
+  if (!drivers.length || !databaseCertificateConfigured()) {
+    log.debug("Leaving refreshDatabaseCertificate(). Nothing to read.");
+    return Promise.resolve({ read: false, changed: false });
+  }
+  if (certificateRefreshing) {
+    log.debug("Leaving refreshDatabaseCertificate(). Already reading.");
+    return certificateRefreshing;
+  }
+  certificateRefreshing = Promise.resolve().then(function () {
+    const read = databaseTlsClient();
+    const pem = read ? read.cert + read.key : '';
+    if (!read || pem === lastClientPem) {
+      return { read: true, changed: false };
+    }
+    drivers.forEach(function (one) {
+      const used = one.useClientCertificate({ cert: read.cert,
+                                              key: read.key });
+      if (!used || !used.ok) {
+        throw new Error('the new pair would not be dialled: ' +
+                        String((used && used.refused) || 'refused'));
+      }
+    });
+    lastClientPem = pem;
+    log.info('persistence: the database client certificate in ' +
+             read.certFile + ' has changed (' + String(reason) + '); new ' +
+             'connections present it' +
+             (read.notAfter ? ', valid until ' +
+               new Date(read.notAfter).toISOString() : '') + '.');
+    auditPasswordRefresh({
+      action: 'persistence.database-certificate-changed',
+      target: 'persistence.databaseTlsClientCertFile',
+      summary: 'The database client certificate changed on disk and new ' +
+               'connections now present it (' + String(reason) + ')',
+      detail: { reason: String(reason), subject: read.subject,
+                notAfter: read.notAfter } });
+    return { read: true, changed: true };
+  }).catch(function (e) {
+    log.error(errorCodes.tag('STS-STORE-0181') + 'persistence: the ' +
+              'database client certificate could not be read again (' +
+              String(reason) + '), so new connections go on presenting the ' +
+              'one held: ' + ((e && e.message) || e));
+    auditPasswordRefresh({
+      action: 'persistence.database-certificate-changed',
+      outcome: 'failure', errorCode: 'STS-STORE-0181',
+      target: 'persistence.databaseTlsClientCertFile',
+      summary: 'The database client certificate could not be read again',
+      detail: { reason: String(reason) } });
+    throw e;
+  }).finally(function () {
+    certificateRefreshing = null;
+  });
+  log.debug("Leaving refreshDatabaseCertificate().");
+  return certificateRefreshing;
+}
+
+/**
+ * Reads the database's credentials again — the password from its provider
+ * and the client certificate from its files, each where it is configured —
+ * for the scheduled job (#2220, #2254). Rejects when either read fails,
+ * after both were tried.
+ *
+ * @param reason - why they are read again
+ * @returns a promise of `{ password, certificate }`, each `{ read, changed }`
+ */
+function refreshDatabaseCredentials(reason) {
+  log.debug("Entering refreshDatabaseCredentials().");
+  const settle = function (promise) {
+    log.debug("Entering settle().");
+    log.debug("Leaving settle().");
+    return promise.then(function (value) {
+      return { ok: true, value: value };
+    }, function (err) {
+      return { ok: false, err: err };
+    });
+  };
+  log.debug("Leaving refreshDatabaseCredentials().");
+  return Promise.all([settle(refreshDatabasePassword(reason)),
+                      settle(refreshDatabaseCertificate(reason))])
+    .then(function (both) {
+      const failed = both.filter(function (one) {
+        return !one.ok;
+      });
+      if (failed.length) {
+        throw failed[0].err;
+      }
+      return { password: both[0].value, certificate: both[1].value };
+    });
+}
+
+/**
+ * Registers the per-process job that reads the database password again
+ * (#2220). Idempotent.
+ *
+ * @param schedulerInstance - the scheduler; required lazily when omitted
+ */
+function ensurePasswordJob(schedulerInstance) {
+  log.debug("Entering ensurePasswordJob().");
+  const scheduler = schedulerInstance || require('../cluster/scheduler');
+  if (!scheduler || typeof scheduler.register !== 'function' ||
+      scheduler.job(PASSWORD_JOB)) {
+    log.debug("Leaving ensurePasswordJob(). Nothing to register.");
+    return;
+  }
+  scheduler.register({
+    id: PASSWORD_JOB,
+    title: 'Database password refresh',
+    describe: 'Reads the database password again from the secret store ' +
+              'persistence.databasePasswordProvider names, every ' +
+              'persistence.databasePasswordRefreshS, and dials every new ' +
+              'connection of this process with it when it has changed. ' +
+              'Rotating the password at the database is the secret ' +
+              'store\'s or the operator\'s job.',
+    // The client certificate is read again by the same job (#2254), so the
+    // job is on where either is configured. `describe` and `title` stay as
+    // they were: they are translated, and the certificate's settings say
+    // the schedule they follow.
+    owner: 'persistence/persistence.js',
+    kind: 'per-process', quiet: true,
+    everySetting: 'persistence.databasePasswordRefreshS',
+    everySettingUnit: 's',
+    off: function () {
+      if (!secrets.configuredFor(secrets.DATABASE_PASSWORD) &&
+          !databaseCertificateConfigured()) {
+        return 'persistence.databasePasswordProvider is none';
+      }
+      return passwordDriver ? '' : 'this process has no database';
+    },
+    run: function () {
+      return refreshDatabaseCredentials('the scheduled refresh');
+    }
+  });
+  log.debug("Leaving ensurePasswordJob().");
 }
 
 // ---------------------------------------------------------------------------
@@ -2751,6 +5475,137 @@ function databaseTlsCa() {
 }
 
 // ---------------------------------------------------------------------------
+// THE CLIENT CERTIFICATE THE DATABASE CONNECTION PRESENTS (#2254, ASVS 5.0.0
+// 12.3.5). Until this the connection authenticated with a password only,
+// while cells, the remote PEPs, SPIRE and OpenBao already used mutual TLS.
+// `persistence.databaseTlsClientCertFile` and `…KeyFile` name a PEM
+// certificate (the leaf first, then any intermediates) and its unencrypted
+// private key, and every dialler presents them: both tiers' pools, their
+// LISTEN, liveness and online-index connections (the pools' own), the read
+// pool, the directory bridge's thread, and the out-of-process tools through
+// `databaseConnection()`. The certificate may be used ALONE — pg_hba's
+// `cert` method, MariaDB's `REQUIRE X509`, with no password in the string
+// and no provider — or BESIDE the password (`clientcert=verify-full`); the
+// database decides which, and nothing here requires a password once a
+// certificate is given.
+//
+// **FILES, AND NOT A SECRET-STORE REFERENCE, AND THAT IS ARGUED.** The
+// database's other TLS material is a file (`persistence.databaseTlsCaFile`)
+// and so is the client identity this service presents to its secret store
+// (`keys.vaultClientCert`, `keys.vaultClientKey`). A client certificate is
+// ISSUED rather than stored — by Vault's or OpenBao's PKI engine through an
+// agent, by cert-manager, by a CSI secret-store driver — and every one of
+// those delivers it as files it renews in place, which is what the re-read
+// below picks up. The password provider's mechanism reads one string out of
+// one secret; a pair that must be renewed together and checked against each
+// other is not that shape. Each file is read through
+// `OutboundTls.readNamedFile()`, so in product it must lie in a directory
+// `security.fileRoots` lists (#2247).
+//
+// **OFF BY DEFAULT.** Both empty is today's connection, password only. One
+// without the other, a file that cannot be read, no certificate, an
+// encrypted or unparseable key, or a key that is not the certificate's is
+// FATAL at start (STS-STORE-0180), like the CA file beside it: a process
+// told to present a certificate and dialling without one would be refused
+// by the database with a sentence about the database.
+//
+// Read on every call: at start, by the status report, by a tool and by the
+// re-read job, never on a request path.
+// ---------------------------------------------------------------------------
+/**
+ * Returns the client certificate and key the database connection presents,
+ * read from `persistence.databaseTlsClientCertFile` and `…KeyFile`, or null
+ * when both are empty.
+ *
+ * @returns `{ cert, key, certFile, keyFile, notAfter, subject }` or null
+ * @throws {Error} tagged STS-STORE-0180 when only one is set, a file cannot
+ * be read, or the two are not a pair
+ */
+function databaseTlsClient() {
+  log.debug("Entering databaseTlsClient().");
+  const certFile = String(config.value('persistence.databaseTlsClientCertFile')
+                          || '').trim();
+  const keyFile = String(config.value('persistence.databaseTlsClientKeyFile')
+                         || '').trim();
+  if (!certFile && !keyFile) {
+    log.debug("Leaving databaseTlsClient(). None named.");
+    return null;
+  }
+  const refuse = function (why) {
+    log.debug("Entering refuse().");
+    log.debug("Leaving refuse().");
+    log.debug("Leaving databaseTlsClient(). Refused.");
+    return new Error(errorCodes.tag('STS-STORE-0180') +
+                     'persistence: the database client certificate cannot ' +
+                     'be presented: ' + why + '. Fix the files, or empty ' +
+                     'both persistence.databaseTlsClientCertFile and ' +
+                     'persistence.databaseTlsClientKeyFile to dial with the ' +
+                     'password alone.');
+  };
+  if (!certFile || !keyFile) {
+    throw refuse((certFile ? 'persistence.databaseTlsClientCertFile'
+                           : 'persistence.databaseTlsClientKeyFile') +
+                 ' is set and ' +
+                 (certFile ? 'persistence.databaseTlsClientKeyFile'
+                           : 'persistence.databaseTlsClientCertFile') +
+                 ' is not; a certificate is presented with its key');
+  }
+  const read = function (setting, file) {
+    log.debug("Entering read().");
+    try {
+      const text = require('../common/outbound_tls').readNamedFile(file);
+      log.debug("Leaving read().");
+      return text;
+    } catch (e) {
+      log.debug("Caught in read(): " + ((e && e.message) || e));
+      log.debug("Leaving read(). Unreadable.");
+      throw refuse(setting + ' names ' + file + ', which cannot be read (' +
+                   ((e && e.namedFileRefused && e.message) ||
+                    (e && e.code) || (e && e.message) || e) + ')');
+    }
+  };
+  const cert = read('persistence.databaseTlsClientCertFile', certFile);
+  const key = read('persistence.databaseTlsClientKeyFile', keyFile);
+  // Checked through common/crypto.js, the one place this service reads a
+  // certificate or a key (rule 3r); lazily, for databaseTlsCa()'s reason.
+  const checked = require('../common/crypto')
+    .tlsClientKeyPairProblem(cert, key);
+  if (!checked.ok) {
+    throw refuse(checked.problem === 'mismatch'
+      ? 'the key in ' + keyFile + ' is not the private half of the ' +
+        'certificate in ' + certFile
+      : (checked.problem === 'key' ? keyFile : certFile) + ': ' +
+        checked.why);
+  }
+  if (checked.notAfter && checked.notAfter <= Date.now()) {
+    // Not refused: the database decides whether it accepts it, and a
+    // renewal may already be on its way to the file. Said, because the
+    // database's refusal will not say why.
+    log.warn('persistence: the database client certificate in ' + certFile +
+             ' expired at ' + new Date(checked.notAfter).toISOString() +
+             '; the database will refuse it until it is renewed.');
+  }
+  log.debug("Leaving databaseTlsClient().");
+  return { cert: checked.certificatePem, key: key, certFile: certFile,
+           keyFile: keyFile, notAfter: checked.notAfter,
+           subject: checked.subject };
+}
+
+/**
+ * The client certificate and key as a dialler is given them (`{ cert, key }`),
+ * or null — `databaseTlsClient()` without the facts about it.
+ *
+ * @returns `{ cert, key }` or null
+ * @throws as `databaseTlsClient()` does
+ */
+function databaseTlsClientPair() {
+  log.debug("Entering databaseTlsClientPair().");
+  const read = databaseTlsClient();
+  log.debug("Leaving databaseTlsClientPair().");
+  return read ? { cert: read.cert, key: read.key } : null;
+}
+
+// ---------------------------------------------------------------------------
 // EVERYTHING `persistence_postgres.create()` IS GIVEN TO DIAL THE DATABASE
 // THE WAY THIS SERVICE DOES (#213, 2026-09-26): the connection string with
 // the configured provider's password put back into it (`resolveDatabaseUrl()`
@@ -2777,16 +5632,17 @@ function databaseTlsCa() {
  *
  * For an out-of-process tool such as the risk dataset loader, so the two
  * cannot disagree about how a connection is made.
- * @returns a promise of `{ url, verifyTls, tlsCa }`; rejects as
- * `resolveDatabaseUrl()` does, and with STS-STORE-0079 for an unusable
- * `persistence.databaseTlsCaFile`
+ * @returns a promise of `{ url, verifyTls, tlsCa, tlsClient }`; rejects as
+ * `resolveDatabaseUrl()` does, with STS-STORE-0079 for an unusable
+ * `persistence.databaseTlsCaFile`, and with STS-STORE-0180 for an unusable
+ * client certificate (#2254)
  */
 function databaseConnection() {
   log.debug("Entering databaseConnection().");
   log.debug("Leaving databaseConnection().");
   return resolveDatabaseUrl().then(function (url) {
     return { url: url, verifyTls: verifiesDatabaseTls(),
-             tlsCa: databaseTlsCa() };
+             tlsCa: databaseTlsCa(), tlsClient: databaseTlsClientPair() };
   });
 }
 
@@ -2799,6 +5655,41 @@ function workerCount() {
             Math.max(0, Number(config.value('workers.surfaceCount')) || 0);
   log.debug("Leaving workerCount().");
   return n;
+}
+
+// THE POOL'S WAITS (#2220): the connect timeout, the wait for a free
+// connection, and how long an idle one is kept — settings since #2220, with
+// the 5 s, 5 s and 30 s the driver always had as their defaults. Read once,
+// when the store is opened.
+function poolWaits() {
+  log.debug("Entering poolWaits().");
+  log.debug("Leaving poolWaits().");
+  return {
+    connectTimeoutMs: Number(config.value('persistence.connectTimeoutMs')),
+    poolWaitMs: Number(config.value('persistence.poolWaitMs')),
+    idleTimeoutMs: Number(config.value('persistence.idleTimeoutMs'))
+  };
+}
+
+// THE STATEMENT BOUND (#2220), set once every restore is done — `coordinate()`
+// is the last step of the start, after the directory, the realms, the
+// settings and the minted rows were read — so that the start's own heavy
+// reads, and the schema's migrations before them, are never under it
+// (`knex_store.js`, `boundStatements()`, lists what else is outside it).
+// `persistence.statementTimeoutMs`, 0 for none.
+function boundStatements() {
+  log.debug("Entering boundStatements().");
+  if (!driver || typeof driver.boundStatements !== 'function') {
+    log.debug("Leaving boundStatements(). Not a database store.");
+    return;
+  }
+  const ms = Math.max(0, Number(config.value(
+    'persistence.statementTimeoutMs')) || 0);
+  driver.boundStatements(ms);
+  log.info('persistence: ordinary statements run under a ' +
+           (ms ? ms + ' ms' : 'no') + ' statement timeout ' +
+           '(persistence.statementTimeoutMs).');
+  log.debug("Leaving boundStatements().");
 }
 
 /**
@@ -2833,6 +5724,10 @@ function start() {
   // In every mode, a store or none: a blocked loop is worth measuring in a
   // process with nothing to renew, and costs a histogram (#351).
   startLagMonitor();
+  // THE PASSWORD'S REFRESH (#2220), registered in every process that starts
+  // a store, before any store is open; its `off` says why it has nothing to
+  // do where no provider or no database is configured.
+  ensurePasswordJob();
   const chosen = mode();
   if (MODES.indexOf(chosen) < 0) {
     // Unreachable through config.value(), whose enum type refuses anything
@@ -3064,14 +5959,15 @@ function resolveGlobalUrls() {
  * Returns what a process needs to dial the global tier's database the way a
  * cell does.
  *
- * @returns a promise of `{ url, readUrl, verifyTls, tlsCa }`
+ * @returns a promise of `{ url, readUrl, verifyTls, tlsCa, tlsClient }`
  */
 function globalDatabaseConnection() {
   log.debug("Entering globalDatabaseConnection().");
   log.debug("Leaving globalDatabaseConnection().");
   return resolveGlobalUrls().then(function (urls) {
     return { url: urls.url, readUrl: urls.readUrl,
-             verifyTls: verifiesDatabaseTls(), tlsCa: databaseTlsCa() };
+             verifyTls: verifiesDatabaseTls(), tlsCa: databaseTlsCa(),
+             tlsClient: databaseTlsClientPair() };
   });
 }
 
@@ -3153,8 +6049,8 @@ function readChangeFloor(one) {
 // running stops: every transaction checks the claim, so one that stayed up
 // would refuse every write from then on.
 // ---------------------------------------------------------------------------
-const ORIGIN_TTL_MS = 30 * 1000;
-const ORIGIN_RENEW_MS = 10 * 1000;
+const ORIGIN_TTL_MS = PersistenceProperties.ORIGIN_TTL_MS;
+const ORIGIN_RENEW_MS = PersistenceProperties.ORIGIN_RENEW_MS;
 const ORIGIN_WAIT_MS = ORIGIN_TTL_MS + 5 * 1000;
 let originTimer = null;
 let originAdoption = null;
@@ -3196,10 +6092,24 @@ let originConfirmedAt = 0;
 // diagnostic threshold on a log line, far below every lease and claim
 // lifetime here (the smallest is the origin's 30 s), and nothing decides on
 // it.
+//
+// AND IT SAYS WHICH THREAD, AND WHAT THAT THREAD WAS RUNNING (#2614,
+// 2026-12-10). Every thread logged as pid 1, `sts-persistence`, so a CI
+// run's 35 reports could not say whether the front or which request worker
+// was blocked. STS-STORE-0068 now names the node and the thread
+// (`common/thread_activity.ts`'s `label()`), and a block longer than
+// `persistence.blockReportMs` (5 s) is followed by STS-STORE-0192: the
+// requests and job bodies that thread had in flight, and the longest that
+// finished in the window — after the fact, because a blocked loop runs
+// nothing (the module's header argues it). Every window resets the
+// register's longest, so they line up with the histogram's window. Since
+// the second part of #2614 the line also gives the window's synchronous
+// store reads on that thread, by question and store, which says whether a
+// block was the database or computation.
 // ---------------------------------------------------------------------------
 const LAG_JOB = 'persistence.event-loop-lag';
-const LAG_REPORT_MS = 10 * 1000;
-const LAG_WARN_MS = 5 * 1000;
+const LAG_REPORT_MS = PersistenceProperties.LAG_REPORT_MS;
+const LAG_WARN_MS = PersistenceProperties.LAG_WARN_MS;
 let lagHistogram = null;
 let lagReport = null;
 
@@ -3285,12 +6195,33 @@ function reportLag() {
       log.debug("Caught in reportLag(): " + ((e && e.message) || e));
     }
   }
+  // The window's activities, read and reset every run so the longest that
+  // finished belong to the same 10 s the histogram does. The job's own run
+  // is left out: it is always in flight here.
+  const activity = threadActivity.report(LAG_JOB, true);
+  // Read where used (#2614); 0 is legal and turns the report off.
+  const blockReportMs = Number(config.value('persistence.blockReportMs'));
+  const where = activity.thread + ' on node ' +
+    String(cluster.nodeName() || '?');
   if (sample.maxMs > LAG_WARN_MS) {
     log.warn(errorCodes.tag('STS-STORE-0068') + 'persistence: this ' +
-             'process\'s event loop was blocked for up to ' + sample.maxMs +
-             ' ms in the last ' + (LAG_REPORT_MS / 1000) + ' s (p99 ' +
-             sample.p99Ms + ' ms). Timers — the origin-claim renewal, the ' +
-             'cluster heartbeat — ran that late too.');
+             'process\'s event loop (' + where + ') was blocked for up to ' +
+             sample.maxMs + ' ms in the last ' + (LAG_REPORT_MS / 1000) +
+             ' s (p99 ' + sample.p99Ms + ' ms). Timers — the origin-claim ' +
+             'renewal, the cluster heartbeat — ran that late too.');
+  }
+  if (blockReportMs > 0 && sample.maxMs > blockReportMs) {
+    log.warn(errorCodes.tag('STS-STORE-0192') + 'persistence: while the ' +
+             'event loop of ' + where + ' was blocked for up to ' +
+             sample.maxMs + ' ms, it had ' +
+             threadActivity.describe(activity) +
+             ' A time counts waiting as well as blocking. An activity that ' +
+             'held the loop is at least ' + sample.maxMs + ' ms long; if ' +
+             'none is, the block was outside every request and job body (a ' +
+             'listener, a timer, a replicated change applied, garbage ' +
+             'collection). A synchronous store read holds the loop for its ' +
+             'whole wait: reads that add up to the block were the database, ' +
+             'and reads that do not leave computation.');
   }
   log.debug("Leaving reportLag().");
   return sample;
@@ -3480,6 +6411,13 @@ function openStore(chosen, resolvedUrl, globalUrls) {
     // this `try`, so an unusable file is the fatal refusal its message is
     // written for (STS-STORE-0079) rather than an exception from nowhere.
     const tlsCa = storeModes.isDatabase(chosen) ? databaseTlsCa() : '';
+    // The client certificate (#2254), read once for both tiers and inside
+    // this `try` for the CA's reason: an unusable pair is STS-STORE-0180's
+    // fatal refusal.
+    const tlsClient = storeModes.isDatabase(chosen)
+      ? databaseTlsClientPair() : null;
+    lastClientPem = tlsClient ? tlsClient.cert + tlsClient.key : '';
+    certificateDrivers = [];
     driver = storeModes.isDatabase(chosen)
       // `verifyTls` is READ HERE AND PASSED IN, rather than read in the
       // driver: that module takes its url and its logger as options and
@@ -3489,8 +6427,11 @@ function openStore(chosen, resolvedUrl, globalUrls) {
           // The engine is the MODE (#677): one driver, two engines.
           engine: chosen,
           url: resolvedUrl, log: log, verifyTls: verifiesDatabaseTls(),
-          tlsCa: tlsCa,
-          poolMax: require('./persistence_postgres').poolMax(workerCount()),
+          tlsCa: tlsCa, tlsClient: tlsClient,
+          poolMax: require('./persistence_postgres').poolMax(workerCount(),
+            config.value('persistence.poolSize')),
+          // The pool's waits (#2220), read here for `verifyTls`'s reason.
+          ...poolWaits(),
           // Which coordination statements it sends (#677): read here, for
           // the reason `verifyTls` is.
           sqlDialect: String(config.value('persistence.sqlDialect') ||
@@ -3503,6 +6444,34 @@ function openStore(chosen, resolvedUrl, globalUrls) {
           claimFenceOwner: !globalUrls
         })
       : require('./persistence_ldif').create({ dir: dataDir(), log: log });
+    // THE DRIVER THE PASSWORD IS FOR (#2220): this process's own database —
+    // a cell's own when the store is tiered below — dialled with the
+    // password `persistence.databasePasswordProvider` names.
+    passwordDriver = storeModes.isDatabase(chosen) ? driver : null;
+    if (passwordDriver) {
+      certificateDrivers.push(passwordDriver);
+    }
+    lastDatabaseUrl = String(resolvedUrl || '');
+    if (passwordDriver && typeof passwordDriver.onConnectFailure ===
+        'function') {
+      passwordDriver.onConnectFailure(onDatabaseConnectFailure);
+    }
+    // A refused login read again and tried once more (#2412).
+    if (passwordDriver && typeof passwordDriver.onLoginRefused ===
+        'function') {
+      passwordDriver.onLoginRefused(recoverRefusedLogin);
+      // AND THE BRIDGES' THREADS (#2412, the review): a process that never
+      // rotates (a request worker, another node) holds a bridge thread whose
+      // connection may be refused after a rotation elsewhere; its refusal
+      // reads the password again, as the pools' does.
+      try {
+        require('../common/sync_query').onLoginRefused(function () {
+          return recoverRefusedLogin();
+        });
+      } catch (e) {
+        log.debug("Caught in openStore(): " + ((e && e.message) || e));
+      }
+    }
     // A CELL'S STORE IS TWO DATABASES (#98): the one just made is the cell's
     // own, and the global tier's is made beside it — its writer, and this
     // cell's replica for every read — and the two are one driver from here
@@ -3516,14 +6485,19 @@ function openStore(chosen, resolvedUrl, globalUrls) {
         // phase 6).
         entryTier: 'service',
         verifyTls: verifiesDatabaseTls(),
-        tlsCa: tlsCa,
-        poolMax: require('./persistence_postgres').poolMax(workerCount()),
+        tlsCa: tlsCa, tlsClient: tlsClient,
+        poolMax: require('./persistence_postgres').poolMax(workerCount(),
+          config.value('persistence.poolSize')),
+        ...poolWaits(),
         sqlDialect: String(config.value('persistence.sqlDialect') ||
                            'native'),
         // The status row's database, so the fence lock lives here (#884).
         claimFences: claimFences,
         claimFenceOwner: true
       });
+      // The global tier presents the same certificate, and takes a renewed
+      // one with the cell's (#2254).
+      certificateDrivers.push(globalDriver);
       driver = tiered.create({
         global: globalDriver, cell: driver, cellId: cells.id(),
         digest: routingDigest
@@ -3537,6 +6511,13 @@ function openStore(chosen, resolvedUrl, globalUrls) {
           require('../common/cell_sessions').onProjectionWrite(realmId, key,
                                                                entry, base);
           log.debug("Leaving projectionWrite().");
+        },
+        projectionGuardedWrite: function (realmId, key, entry, base,
+                                          guard) {
+          log.debug("Entering projectionGuardedWrite().");
+          log.debug("Leaving projectionGuardedWrite().");
+          return require('../common/cell_sessions')
+            .onProjectionGuardedWrite(realmId, key, entry, base, guard);
         },
         personWritten: function (realmId, key, entry) {
           log.debug("Entering personWritten().");
@@ -3662,6 +6643,24 @@ function openStore(chosen, resolvedUrl, globalUrls) {
         log.debug("Leaving saveKeys().");
         return driver.saveKeys(realmId, ciphertext);
       },
+      // THE REALMS THE STORE HOLDS (2026-11-18), for the keystore's start:
+      // a key row of a realm that is not among them was written after the
+      // realm's removal and names a destroyed data key, and is skipped and
+      // deleted rather than stopping the start (keystore.js, STS-KEYS-0199).
+      // Offered only where realms are written down; read before
+      // `restoreRealms()`, which runs after the keystore has started.
+      storedRealmIds: persistsRealms() &&
+                      typeof driver.loadRealms === 'function'
+        ? function () {
+          log.debug("Entering storedRealmIds().");
+          log.debug("Leaving storedRealmIds().");
+          return driver.loadRealms().then(function (rows) {
+            return (rows || []).map(function (row) {
+              return String(row.id);
+            });
+          });
+        }
+        : undefined,
       deleteKeys: function (realmId) {
         log.debug("Entering deleteKeys().");
         log.debug("Leaving deleteKeys().");
@@ -3796,6 +6795,11 @@ function openStore(chosen, resolvedUrl, globalUrls) {
       const SyncQuery = require('../common/sync_query');
       bridge = new SyncQuery({
         connection: driver.bridgeConnection(),
+        // A rotated password (#2412) reaches the thread the next time it
+        // starts: `SyncQuery.connectionsChanged()`, below.
+        connectionOf: function () {
+          return driver.bridgeConnection();
+        },
         timeoutMs: function () {
           return Number(config.value('ldap.workerDirectoryTimeoutMs'));
         }
@@ -3876,6 +6880,9 @@ function openStore(chosen, resolvedUrl, globalUrls) {
     // realm maps. Required lazily: this file loads before the composition
     // root, and report/stores must not load the scheduler from here.
     require('../report/stores').setDriver(driver, activeMode);
+    // THE APPEND-ONLY AUDIT LOG (#1616): `sts_audit` through the driver's
+    // `audit*` methods, where the driver has them; inactive otherwise.
+    require('./audit_store').setDriver(driver);
   }).then(function () {
     // ---------------------------------------------------------------------
     // THE KEYSTORE STARTS HERE, BEFORE ANYTHING SEALED IS READ BACK (#222).
@@ -3919,7 +6926,7 @@ function openStore(chosen, resolvedUrl, globalUrls) {
       // the wholesale write used to delete it at the first flush.
       rows.forEach(function (row) {
         if (realms.get(row.id)) {
-          realmShadow.set(row.id, shadowRowOf(row));
+          realmShadow.set(row.id, heldShadowRowOf(row, null));
         }
       });
     }
@@ -4069,14 +7076,48 @@ function openStore(chosen, resolvedUrl, globalUrls) {
   });
 }
 
+// WHICH REALM OF AN ID A STORED ROW IS, AGAINST THE ONE HELD HERE (#2403's
+// follow-up). `createdAt` is the registry's name for the instance: a realm
+// removed and defined again under the same id is a different realm with a
+// later `createdAt`, and `audit.js`'s `instanceSince()` reads it to show
+// a realm's administrators none of the predecessor's rows. Answers `same`,
+// `recreated` (both set and different: another node removed the realm and
+// defined it again before this process saw the id missing), or `adopt` (one
+// side has none — a row or a realm from before createdAt was carried — and
+// the stored value, when it has one, is taken).
+//
+// TWO CLOCKS: `createdAt` is the creating node's `Date.now()`, so the two
+// sides are compared for EQUALITY only, never for order. The audit filter
+// compares it with each row's `at`, which is the recording node's clock, so
+// nodes whose clocks disagree by a few seconds may show or hide the rows
+// recorded within that skew of the moment the realm was defined. The store
+// does not move `createdAt` (`created_at` is written once), so every node
+// agrees on the value itself.
+function realmInstance(row, held) {
+  log.debug("Entering realmInstance().");
+  const stored = Number((row || {}).createdAt) || 0;
+  const live = Number((held || {}).createdAt) || 0;
+  if (stored > 0 && live > 0 && stored !== live) {
+    log.debug("Leaving realmInstance(). Recreated.");
+    return 'recreated';
+  }
+  if (stored > 0 && stored !== live) {
+    log.debug("Leaving realmInstance(). Adopt the stored value.");
+    return 'adopt';
+  }
+  log.debug("Leaving realmInstance(). Same.");
+  return 'same';
+}
+
 // The realm rows, put back through the door an operator uses. See start()'s
 // step 2 — this is the reason `realms.create()` is called rather than the
 // registry being written into directly.
 // `replicated` SEPARATES TWO CALLERS THAT WANT OPPOSITE THINGS FROM AN EXISTING
-// REALM (2026-09-07). At STARTUP a realm already present was defined by an
-// appconfig file or an environment variable, and something a person wrote down
-// for this run beats a row this module wrote during the last one — so it is
-// left alone. Applying a change ANOTHER PROCESS just made is the reverse: the
+// REALM (2026-09-07). At STARTUP a realm already present was defined before
+// the restore ran (a test or a tool that creates realms before `start()`;
+// appconfig files define none since realms moved to the store), and the
+// stored row does not overwrite it — so it is left alone. Applying a change
+// ANOTHER PROCESS just made is the reverse: the
 // realm exists here precisely because it replicated, and skipping it threw away
 // the only thing that changed.
 //
@@ -4087,18 +7128,58 @@ function openStore(chosen, resolvedUrl, globalUrls) {
 // `xacml.enforceAccess` turned off and still refusing, `oauth2.consentRequired`
 // set and the consent screen still drawn — settings that reported success and
 // did nothing anywhere but the process that took the call.
-function restoreRealms(rows, replicated) {
+function restoreRealms(rows, replicated, refused) {
   log.debug('Entering restoreRealms(). ' + rows.length + ' row(s).');
   let made = 0;
+  let unchanged = 0;
   rows.forEach(function (row) {
-    const existing = realms.get(row.id);
+    let existing = realms.get(row.id);
     if (existing && !replicated) {
-      // Already defined, which means an appconfig file or an environment
-      // variable defined it before this ran. The stored row does not overwrite
-      // it: something a person wrote down for THIS run beats something this
-      // module wrote down during the last one.
+      // Already defined before the restore ran. The stored row does not
+      // overwrite it: a realm this run defined before the store was read
+      // beats a row this module wrote down during the last one.
       log.warn('persistence: the realm "' + row.id + '" is already defined; ' +
                'the stored row was left alone.');
+      return;
+    }
+    const instance = existing && replicated
+      ? realmInstance(row, existing) : 'same';
+    if (instance === 'recreated') {
+      // REMOVED AND DEFINED AGAIN ELSEWHERE, AND THIS PROCESS NEVER SAW THE
+      // ID MISSING (#2403's follow-up). An update would keep this process's
+      // `createdAt`, and with it every store it holds for the predecessor:
+      // its sessions, its tokens, its audit ring, and the audit filter
+      // reading the predecessor's last thirty days as the new realm's. So it
+      // is what the two steps would have been here — the predecessor
+      // removed, `replicated` so nothing is deleted from the store (the rows
+      // under this id are the new realm's), and the new one created from
+      // the stored row.
+      log.info('persistence: the "' + row.id + '" realm was removed and ' +
+               'defined again by another node; the realm held here is ' +
+               'replaced.');
+      realms.remove(row.id, { replicated: true });
+      if (typeof replication.forgetDeferred === 'function') {
+        replication.forgetDeferred(row.id);
+      }
+      // Its directory rows in the store are the new realm's; what the
+      // shadow remembers is the predecessor's. See applyRealmsRead()'s
+      // `gone` for the same step.
+      shadow.delete(row.id);
+      existing = null;
+    }
+    if (existing && replicated && instance === 'same' &&
+        !realmChangeOf(row, liveRealmRow(existing))) {
+      // AN UNCHANGED ROW IS NOT AN UPDATE (2026-11-18). applyRealmsChange()
+      // hands EVERY stored realm here whenever ANY realm row changes, so
+      // each change cost every process one `realms.update()` per realm —
+      // one `realms.onChange()` round (SPIFFE's and the listeners'
+      // reconciles, the TLS policy, Kerberos, persistence) and one info
+      // line each. The cluster mode of GitHub Actions run #468 logged
+      // 554,190 "updated" lines on node A for 252 realms, about 2,200 per
+      // realm, and that walk's CPU and garbage grew with the square of the
+      // realm count. A row equal to what this process holds changes
+      // nothing, so nobody is told.
+      unchanged++;
       return;
     }
     if (existing) {
@@ -4110,10 +7191,31 @@ function restoreRealms(rows, replicated) {
       // kerberosOverrideProblem()).
       // `retiringSince` too (#262): another process's `retire()` marked
       // the realm, and this one must refuse new sign-ins in it as well.
-      realms.update(row.id, { name: row.name, description: row.description,
-                              overrides: row.overrides || {},
-                              retiringSince: row.retiringSince || null,
-                              replicated: true });
+      const updated = realms.update(row.id, {
+        name: row.name, description: row.description,
+        overrides: row.overrides || {},
+        retiringSince: row.retiringSince || null,
+        replicated: true });
+      // A REFUSED UPDATE WAS DROPPED WITH NOTHING SAID until GitHub Actions
+      // run #300 (2026-11-15), and this process went on holding the realm
+      // as it was. Said now, and handed back so the caller keeps this
+      // realm's shadow where it was: see applyRealmsChange().
+      if (updated && updated.ok === false) {
+        log.error(errorCodes.tag('STS-STORE-0174') + 'persistence: the "' +
+                  row.id + '" realm another process changed could not be ' +
+                  'applied here: ' + (updated.errors || []).join(' ') +
+                  ' This process keeps the realm as it was and does not ' +
+                  'write it back.');
+        if (refused) {
+          refused.add(row.id);
+        }
+        return;
+      }
+      // `update()` never changes `createdAt`, so a stored one this process
+      // lacks is copied here, as the create path below does.
+      if (instance === 'adopt') {
+        existing.createdAt = Number(row.createdAt);
+      }
       return;
     }
     const result = realms.create({
@@ -4163,8 +7265,39 @@ function restoreRealms(rows, replicated) {
     }
     made++;
   });
-  log.debug('Leaving restoreRealms(). ' + made + ' restored.');
+  log.debug('Leaving restoreRealms(). ' + made + ' restored, ' + unchanged +
+            ' unchanged.');
   return made;
+}
+
+// ---------------------------------------------------------------------------
+// THE SHADOW OF A ROW THIS PROCESS HAS JUST TAKEN, LESS WHAT IT LEFT OUT
+// (2026-11-15, GitHub Actions run #300).
+//
+// The shadow is what a flush diffs the live realm against, so a stored
+// override the live realm does not hold reads as one CLEARED HERE, and the
+// next flush deletes it from the store for every process. A value
+// restorableOverrides() left out (STS-CORE-0008, "left in the store") was
+// deleted that way; so was every override of a replicated update the realm
+// registry refused, the moment this process flushed anything in that realm
+// — run #300 measured `oauth2.accessTokenSigningAlg` gone from the writer
+// too, and a reset of it refused STS-CORE-0007. So the shadow keeps a stored
+// override only where the realm holds it, or where this process cleared it
+// and has not written that yet (`cleared`).
+// ---------------------------------------------------------------------------
+function heldShadowRowOf(row, cleared) {
+  log.debug("Entering heldShadowRowOf().");
+  const live = realms.get(row.id);
+  const held = (live && live.overrides) || {};
+  const overrides = {};
+  Object.keys(row.overrides || {}).forEach(function (key) {
+    if (Object.prototype.hasOwnProperty.call(held, key) ||
+        (cleared && cleared.indexOf(key) >= 0)) {
+      overrides[key] = row.overrides[key];
+    }
+  });
+  log.debug("Leaving heldShadowRowOf().");
+  return shadowRowOf(Object.assign({}, row, { overrides: overrides }));
 }
 
 // One stored realm row as the realm shadow holds it.
@@ -4366,6 +7499,13 @@ function releaseOrigin() {
 // and from nowhere else. `kill -9` cannot be trapped and is what `writeDelay`
 // is measured against in ldif mode.
 // ---------------------------------------------------------------------------
+function clearDirectoryUndo() {
+  log.debug("Entering clearDirectoryUndo().");
+  directoryWriters.clear();
+  directoryAfter.clear();
+  log.debug("Leaving clearDirectoryUndo().");
+}
+
 /**
  * Stops coordination, writes what is pending (the minted rows included) and
  * closes the store, for a clean shutdown.
@@ -4375,6 +7515,7 @@ function stop() {
   log.debug('Entering stop().');
   if (!enabled()) {
     stopped = true;
+    clearDirectoryUndo();
     log.debug('Leaving stop(). Nothing was open.');
     return Promise.resolve();
   }
@@ -4432,6 +7573,7 @@ function stop() {
     // have read through it.
     return bridge ? bridge.stop() : null;
   }).then(function () {
+    clearDirectoryUndo();
     stopped = true;
     return driver.close();
   }).then(function () {
@@ -4439,12 +7581,350 @@ function stop() {
              ' store was flushed and closed.');
     log.debug('Leaving stop().');
   }).catch(function (err) {
+    clearDirectoryUndo();
     stopped = true;
     log.error(errorCodes.tag('STS-STORE-0008') +
               'persistence: the final flush or close failed: ' + err.message +
               '. Anything changed since the last successful write is lost.');
     log.debug('Leaving stop(). It failed.');
   });
+}
+
+// ---------------------------------------------------------------------------
+// THE WAIT ON THIS PROCESS'S OWN FLUSH, BOUNDED (#1934).
+//
+// `applyDirectoryChange()` waits for the running flush when the entry it is
+// about to apply is in it (the 2026-09-23 blocks inside it say why), and
+// until #1934 that wait was `flushing.then(...)` with no bound and no line.
+// In run #551 a flush that never settled — a removed realm's empty journal
+// map, fixed by #1933 — held a request worker's change-log pull for 44
+// minutes: every read-your-write request on it was refused (STS-WORKER-0053)
+// and the barrier's STS-STORE-0039 line named the row being applied and not
+// that the applier was waiting on its own process. Any other cause of a flush
+// that never settles would do the same, so the wait itself is now bounded
+// and said out loud:
+//
+//   * **WHILE IT WAITS, IT IS VISIBLE.** Each wait is in `ownFlushWaits`, and
+//     the directory applier carries `ownFlushWait()` beside itself (the
+//     `prepare` arrangement), which `persistence_replication.js`'s
+//     STS-STORE-0039 line reads: the key, how long it has waited, and the
+//     bound.
+//   * **THE BOUND IS `workers.readBarrierTimeoutMs`**, read at each wait. No
+//     save has a timeout of its own to borrow — the driver bounds a
+//     connection and a pool slot (`connectionTimeoutMillis`), never a
+//     transaction — so the bound is the point past which the wait has
+//     already cost this process every read-your-write request it was asked:
+//     each one waited that long for a pull that could not finish and was
+//     refused. A flush still out then is no longer a slow save worth waiting
+//     for; it is the wedge.
+//   * **PAST IT THE ROW IS NOT DROPPED.** The wait rejects with
+//     STS-STORE-0176, and `persistence_replication.js` fails the PAGE on that
+//     code rather than the row (every other applier failure is the row's,
+//     STS-STORE-0042, and is never applied again): the high-water mark is
+//     not advanced, so the next pull reads the same rows, and if the flush
+//     has settled meanwhile they apply.
+//   * **AND A REQUEST WORKER WHOSE FLUSH IS STUCK ASKS TO BE REPLACED**,
+//     once, over the channel it already has (`reportLag()`'s arrangement):
+//     the front process retires it through the drain a stop uses and forks
+//     a replacement into its slot (`request_pool.js`,
+//     `receiveReplaceWorker()`). SLOW IS NOT STUCK, and the difference is
+//     what the flush holds: this worker's own unflushed writes, a
+//     revocation among them, which a kill would lose. So the ask waits
+//     until the flush has been out OWN_FLUSH_STUCK_FACTOR bounds in all
+//     (2 minutes by default) — past one bound the pulls are already failing
+//     and re-reading, which costs this worker its read-your-write requests
+//     and nothing else — and the ask carries the flush's start and the
+//     instant it is given up on, OWN_FLUSH_HARD_FACTOR bounds after it
+//     began (5 minutes). The worker's drain waits for that flush to settle
+//     before it exits (`settleOwnFlush()`, `request_worker.ts`'s
+//     `releaseThenExit()`), and the front process does not end it before
+//     that instant: a statement that is only slow lands and its writes
+//     with it. Only a flush with no answer from the driver for that long is
+//     abandoned, and that is said where the worker goes (STS-WORKER-0057).
+//     The
+//     replacement restores from the store and follows the change log from
+//     the head it read when it opened the store, so every row this worker
+//     could not apply reaches it — they are committed rows, and the store is
+//     where they are. The front process has nobody to replace it: there the
+//     line says so and the pulls go on failing, a bound at a time, until the
+//     flush settles or the process restarts.
+//
+// ONE LINE A FLUSH: a wedged flush meets one pull after another, each
+// waiting out the bound, and a line for each would be a line every
+// `readBarrierTimeoutMs` for as long as it lasts. The first wait to run out
+// on a given flush reports at error; the rest at debug.
+// ---------------------------------------------------------------------------
+const ownFlushWaits = new Set();
+// The `flushing` promise whose wedge has been reported, and whether this
+// worker has asked to be replaced (once in its life: it is being retired).
+let reportedWedgeOf = null;
+let replacementAsked = false;
+// The latest wait that ran out, with the flush it waited for, so that a
+// barrier giving up between two pulls still says what holds them.
+let lastRanOut = null;
+const OWN_FLUSH_RAN_OUT = { ranOut: true };
+// SLOW AND STUCK, in bounds of `workers.readBarrierTimeoutMs` since the flush
+// began. Four, because the first bound is what makes the wait visible and a
+// statement waiting on a lock another session holds for a minute or two (a
+// long index build, a vacuum, a failover) is slow rather than gone; ten,
+// for the drain, because a flush that has had no answer from the driver for
+// that long (5 minutes by default) is not coming back, and a worker that
+// cannot exit until it does would hold its slot for ever. Both are factors
+// of the bound rather than settings of their own, so a stack that shortens
+// the bound (the tests, at its minimum of 1000 ms) shortens them with it.
+const OWN_FLUSH_STUCK_FACTOR = PersistenceProperties.OWN_FLUSH_STUCK_FACTOR;
+const OWN_FLUSH_HARD_FACTOR = PersistenceProperties.OWN_FLUSH_HARD_FACTOR;
+
+/**
+ * How long this process's own flush may be out before it counts as stuck,
+ * and a request worker asks to be replaced.
+ * @returns milliseconds
+ */
+function ownFlushStuckMs() {
+  log.debug("Entering ownFlushStuckMs().");
+  log.debug("Leaving ownFlushStuckMs().");
+  return OWN_FLUSH_STUCK_FACTOR * ownFlushWaitLimitMs();
+}
+
+/**
+ * How long this process's own flush may be out before a drain gives up on
+ * it.
+ * @returns milliseconds
+ */
+function ownFlushHardMs() {
+  log.debug("Entering ownFlushHardMs().");
+  log.debug("Leaving ownFlushHardMs().");
+  return OWN_FLUSH_HARD_FACTOR * ownFlushWaitLimitMs();
+}
+
+/**
+ * The flush this process has out, if any.
+ * @returns `{ since, outMs, giveUpAt }` (epoch milliseconds), or null
+ */
+function ownFlushInFlight() {
+  log.debug("Entering ownFlushInFlight().");
+  if (!flushing) {
+    log.debug("Leaving ownFlushInFlight(). None.");
+    return null;
+  }
+  const since = flushingSince || Date.now();
+  log.debug("Leaving ownFlushInFlight(). Out.");
+  return { since: since, outMs: Date.now() - since,
+           giveUpAt: since + ownFlushHardMs() };
+}
+
+/**
+ * Waits for this process's own flush to settle, resolved or rejected — and
+ * for any flush queued behind it — until `ownFlushHardMs()` after the one
+ * out began. A drain calls it before it exits, so that a flush that is only
+ * slow is not abandoned with the writes in it.
+ * @returns a promise of true when nothing is out, false when it gave up
+ */
+function settleOwnFlush() {
+  log.debug("Entering settleOwnFlush().");
+  const out = ownFlushInFlight();
+  if (!out) {
+    log.debug("Leaving settleOwnFlush(). Nothing is out.");
+    return Promise.resolve(true);
+  }
+  const leftMs = Math.max(0, out.giveUpAt - Date.now());
+  // A ONE-SHOT BOUND inside one drain, cleared when the flushes settle.
+  let timer = null;
+  const gaveUp = new Promise(function (resolve) {
+    timer = setTimeout(function () {
+      resolve(OWN_FLUSH_RAN_OUT);
+    }, leftMs);
+    if (timer && typeof timer.unref === 'function') {
+      timer.unref();
+    }
+  });
+  log.debug("Leaving settleOwnFlush(). Waiting " + leftMs + " ms at most.");
+  return Promise.race([flushesSettled(flushing), gaveUp])
+    .then(function (result) {
+      clearTimeout(timer);
+      return result !== OWN_FLUSH_RAN_OUT;
+    });
+}
+
+/**
+ * Settles once `held` has, resolved or rejected, and then any flush that
+ * started behind it — a queued one starts as the one before it settles.
+ * No timer: `settleOwnFlush()` bounds the whole wait with its one.
+ * @param held - the `flushing` promise out now
+ * @returns a promise of null
+ */
+function flushesSettled(held) {
+  log.debug("Entering flushesSettled().");
+  log.debug("Leaving flushesSettled().");
+  return held.then(function () {
+    return null;
+  }, function (e) {
+    // A flush that failed has settled: its writes are back in memory, and
+    // the drain's own last flush tries them again.
+    log.debug("Caught in flushesSettled(): " + ((e && e.message) || e));
+    return null;
+  }).then(function () {
+    return flushing && flushing !== held ? flushesSettled(flushing) : null;
+  });
+}
+
+/**
+ * The longest a change-log apply waits on this process's own flush.
+ * @returns milliseconds, `workers.readBarrierTimeoutMs`
+ */
+function ownFlushWaitLimitMs() {
+  log.debug("Entering ownFlushWaitLimitMs().");
+  // Read directly: the row's `min` (1000) bounds it, and 0 is not legal.
+  // The row's own default stands in only for a configuration that answers
+  // nothing at all (a test's stub), where NaN would make the bound 1 ms.
+  const ms = Number(config.value('workers.readBarrierTimeoutMs'));
+  log.debug("Leaving ownFlushWaitLimitMs().");
+  return ms > 0 ? ms : 30000;
+}
+
+/**
+ * The longest-running wait on this process's own flush, for the read
+ * barrier's STS-STORE-0039 line — or, between two pulls, the latest wait
+ * that ran out while the flush it waited for is still out.
+ * @returns `{ active, realm, key, waitedMs, limitMs, count }` (`active`
+ *   false for a wait that ran out, `waitedMs` then since it began), or null
+ *   when the change-log apply is waiting on nothing here
+ */
+function ownFlushWait() {
+  log.debug("Entering ownFlushWait().");
+  let oldest = null;
+  ownFlushWaits.forEach(function (one) {
+    if (!oldest || one.since < oldest.since) {
+      oldest = one;
+    }
+  });
+  if (oldest) {
+    log.debug("Leaving ownFlushWait(). Waiting.");
+    return { active: true, realm: oldest.realm, key: oldest.key,
+             waitedMs: Date.now() - oldest.since, limitMs: oldest.limitMs,
+             count: ownFlushWaits.size };
+  }
+  if (lastRanOut && flushing && lastRanOut.held === flushing) {
+    log.debug("Leaving ownFlushWait(). Ran out; the flush is still out.");
+    return { active: false, realm: lastRanOut.wait.realm,
+             key: lastRanOut.wait.key,
+             waitedMs: Date.now() - lastRanOut.wait.since,
+             limitMs: lastRanOut.wait.limitMs, count: 0 };
+  }
+  log.debug("Leaving ownFlushWait(). None.");
+  return null;
+}
+
+/**
+ * Waits for this process's running flush, then applies the change again —
+ * or, past `ownFlushWaitLimitMs()`, rejects with STS-STORE-0176 so that the
+ * page is read again, and a request worker asks to be replaced. See the
+ * block above.
+ * @param change - the change row being applied
+ * @param key - the key found in the flush
+ * @returns a promise of `applyDirectoryChange(change)`'s answer
+ */
+function waitForOwnFlush(change, key) {
+  log.debug("Entering waitForOwnFlush().");
+  const held = flushing;
+  const limitMs = ownFlushWaitLimitMs();
+  const wait = { realm: String(change.realm || ''), key: String(key),
+                 since: Date.now(), limitMs: limitMs };
+  ownFlushWaits.add(wait);
+  // A ONE-SHOT BOUND inside one apply, cleared when the flush wins the race:
+  // nothing repeats it but the next pull, which is the change log's own
+  // schedule. Unreferenced, so a process that is ending is not held for it.
+  let timer = null;
+  const ranOut = new Promise(function (resolve) {
+    timer = setTimeout(function () {
+      resolve(OWN_FLUSH_RAN_OUT);
+    }, limitMs);
+    if (timer && typeof timer.unref === 'function') {
+      timer.unref();
+    }
+  });
+  // A flush that REJECTED has settled as surely as one that resolved, and
+  // the change is applied against what it left; it used to fail the row.
+  const settled = held.then(function () {
+    return null;
+  }, function (e) {
+    log.debug("Caught in waitForOwnFlush(): " + ((e && e.message) || e));
+    return null;
+  });
+  log.debug("Leaving waitForOwnFlush().");
+  return Promise.race([settled, ranOut]).then(function (out) {
+    clearTimeout(timer);
+    ownFlushWaits.delete(wait);
+    if (out !== OWN_FLUSH_RAN_OUT) {
+      return applyDirectoryChange(change);
+    }
+    throw ownFlushWedged(wait, held);
+  });
+}
+
+/**
+ * Reports a wait on this process's own flush that ran out, asks the front
+ * process to replace this worker, and answers the error the apply rejects
+ * with.
+ * @param wait - `{ realm, key, since, limitMs }`
+ * @param held - the `flushing` promise that did not settle
+ * @returns the Error, marked STS-STORE-0176
+ */
+function ownFlushWedged(wait, held) {
+  log.debug("Entering ownFlushWedged().");
+  const inWorker = !!process.env.STS_REQUEST_WORKER;
+  const what = 'a change-log apply of directory entry "' + wait.key +
+    '" in realm "' + (wait.realm || 'default') + '" waited ' +
+    (Date.now() - wait.since) + ' ms for this process\'s own flush of that ' +
+    'entry, past workers.readBarrierTimeoutMs (' + wait.limitMs + ' ms), ' +
+    'and the flush has not settled';
+  lastRanOut = { wait: wait, held: held };
+  const err = errorCodes.mark(new Error(errorCodes.tag('STS-STORE-0176') +
+    what + '. The page is read again by the next pull; no row is dropped.'),
+  'STS-STORE-0176');
+  const stuckMs = ownFlushStuckMs();
+  if (reportedWedgeOf === held) {
+    log.debug('persistence: ' + what + ' (already reported).');
+  } else {
+    reportedWedgeOf = held;
+    log.error(errorCodes.tag('STS-STORE-0176') + 'persistence: ' + what +
+              '. The change is not applied and not dropped: the next pull ' +
+              'reads it again. ' + (inWorker
+      ? 'A flush that is only slow is waited for: this request worker asks ' +
+        'the front process to replace it only if the flush is still out ' +
+        stuckMs + ' ms after it began (STS-STORE-0177).'
+      : 'This is the front process, which nothing replaces: its pulls fail ' +
+        'a bound at a time until the flush settles or the process ' +
+        'restarts.'));
+  }
+  // STUCK, NOT SLOW: asked of the flush that is out now, at each wait that
+  // runs out, since the first one usually runs out long before this.
+  const out = held === flushing ? ownFlushInFlight() : null;
+  if (inWorker && !replacementAsked && out && out.outMs >= stuckMs) {
+    replacementAsked = true;
+    log.error(errorCodes.tag('STS-STORE-0177') + 'persistence: this ' +
+              'request worker\'s own flush has been out ' + out.outMs +
+              ' ms, past ' + stuckMs + ' ms (' + OWN_FLUSH_STUCK_FACTOR +
+              ' x workers.readBarrierTimeoutMs), so it asks the front ' +
+              'process to replace it. Its drain waits for that flush to ' +
+              'settle until ' + new Date(out.giveUpAt).toISOString() +
+              ', and the writes in it are kept if it does; the ' +
+              'replacement restores from the store and follows the change ' +
+              'log from there.');
+    try {
+      // Lazily, as reportLag() does: a process that is not a worker loads
+      // nothing, and outside a worker thread send() is a no-op.
+      require('../common/worker_channel').send({ replaceWorker: {
+        code: 'STS-STORE-0177', reason: what,
+        flushing: { since: out.since, giveUpAt: out.giveUpAt } } });
+    } catch (e) {
+      // The channel has gone: this worker is ending already, and the front
+      // replaces it from its exit.
+      log.debug("Caught in ownFlushWedged(): " + ((e && e.message) || e));
+    }
+  }
+  log.debug("Leaving ownFlushWedged().");
+  return err;
 }
 
 // ---------------------------------------------------------------------------
@@ -4485,6 +7965,7 @@ function applyDirectoryChange(change) {
     log.debug("Leaving applyDirectoryChange(). A windowed key.");
     return driver.readEntry(change.realm, change.key).then(function (row) {
       const busy = directory.window.busy(change.realm, change.key);
+      rebaseWindowedImages(change.realm, change.key, row ? row.entry : null);
       if (busy) {
         // Dropped once this process's own flush has let it go.
         directory.window.markStale(change.realm, change.key);
@@ -4528,9 +8009,7 @@ function applyDirectoryChange(change) {
   if (flushing && inFlightDirectory.has(change.realm + '\n' + change.key)) {
     log.debug('applyDirectoryChange(): a flush of ' + change.key + ' is ' +
               'out; applying the change once it settles.');
-    return flushing.then(function () {
-      return applyDirectoryChange(change);
-    });
+    return waitForOwnFlush(change, change.key);
   }
   return driver.readEntry(change.realm, change.key).then(function (row) {
     const rows = shadow.get(change.realm) || new Map();
@@ -4556,9 +8035,7 @@ function applyDirectoryChange(change) {
     if (flushing && inFlightDirectory.has(change.realm + '\n' + key)) {
       log.debug('applyDirectoryChange(): a flush of ' + key + ' started ' +
                 'during the read; applying the change once it settles.');
-      return flushing.then(function () {
-        return applyDirectoryChange(change);
-      });
+      return waitForOwnFlush(change, key);
     }
     const live = entryAt(change.realm, key);
     // THE BASE IS THE SHADOW: no flush of this key is out (both checks
@@ -4567,8 +8044,17 @@ function applyDirectoryChange(change) {
     const pending = live ? JSON.stringify(live) !== base : base !== null;
     let keep = null;
     if (pending) {
+      // A GUARDED WRITE NOT YET SENT (#2503) is decided here as the flush
+      // would decide it: the shadow is about to become this row, after
+      // which the flush's base would match the store and the guard hold
+      // over a value its compare never saw.
+      const guards = pendingGuards.get(String(key)) || null;
       const verdict = directoryMerge.mergeEntry(
-        base ? JSON.parse(base) : null, live, row ? row.entry : null);
+        base ? JSON.parse(base) : null, live, row ? row.entry : null,
+        guards ? guardOf(guards, live) : null);
+      if (verdict.conflicts && verdict.conflicts.length) {
+        breakGuards(guards, verdict.conflicts);
+      }
       keep = verdict.outcome === 'mine' || verdict.outcome === 'merged'
         ? verdict.entry : null;
       if (!live) {
@@ -4577,6 +8063,7 @@ function applyDirectoryChange(change) {
         keep = 'deleted';
       }
     }
+    rebaseDirectoryImages(change.realm, key, base, row ? row.entry : null);
     const was = restoring;
     restoring = true;
     try {
@@ -4783,6 +8270,7 @@ function applyStaleKeys(keys, reader) {
         const row = found.get(key) || null;
         // applyDirectoryChange()'s windowed branch, key for key.
         const busy = window.busy(realmId, key);
+        rebaseWindowedImages(realmId, key, row ? row.entry : null);
         if (busy) {
           window.markStale(realmId, key);
         }
@@ -4810,6 +8298,40 @@ function applyStaleKeys(keys, reader) {
 }
 
 
+// ---------------------------------------------------------------------------
+// A REALM LIST READ THAT THIS PROCESS'S OWN REALM WRITE OVERTOOK IS READ AGAIN
+// (GitHub run 45732176952, `sts_pseudonyms`, single-node).
+//
+// The list is read whole, and this process's own flush may commit a realm row
+// and advance `realmShadow` while that read is out. The answer then predates
+// the write it is judged against: a realm created HERE a moment earlier is in
+// the shadow and not in the answer, and the removal rule below took that as
+// "another node removed it". In the run worker 5 created `p644-…`, its flush
+// committed while a pull it was late with (another realm's removal) had the
+// list in flight, and the stale answer removed the new realm from worker 5 —
+// and, through the keystore's purge, its signing keys and data keys from the
+// STORE. Every later request worker 5 served for the realm was express's
+// "Cannot POST", and every other process met entries sealed under data keys
+// the purge had destroyed (STS-KEYS-0092). The same overtaking would put a
+// realm's overrides back to the stale row's, undoing a setting this process
+// had just written.
+//
+// So the shadow counts its moves (`realmShadowMoves`, advanced by
+// `advanceRealmShadow()`), and an answer read while the count moved is not
+// applied: the list is read again, now after the commit. Bounded at
+// REALMS_REREADS; past it the answer is applied with removals confined to
+// realms whose shadow is what it was before the read (STS-STORE-0182), so an
+// overtaken read can still never remove a realm.
+// ---------------------------------------------------------------------------
+const REALMS_REREADS = PersistenceProperties.REALMS_REREADS;
+
+/**
+ * Applies a realm change another process wrote: reads the realm list and
+ * reconciles this process's registry with it.
+ *
+ * @returns a promise of true once applied, false when realms are not
+ *   persisted
+ */
 function applyRealmsChange() {
   log.debug("Entering applyRealmsChange().");
   if (!persistsRealms()) {
@@ -4817,7 +8339,40 @@ function applyRealmsChange() {
     return Promise.resolve(false);
   }
   log.debug("Leaving applyRealmsChange().");
+  return applyRealmsRead(0);
+}
+
+/**
+ * One read of the realm list and, unless this process's own realm write
+ * overtook it, its application. See the block above.
+ *
+ * @param attempt - the reads already made and discarded
+ * @returns a promise of true once applied
+ */
+function applyRealmsRead(attempt) {
+  log.debug("Entering applyRealmsRead(). attempt=" + attempt);
+  // WHAT THIS PROCESS HOLDS FOR REALMS IT HAS NOT DEFINED, TAKEN BEFORE THE
+  // READ (#1938): only what was here before the store answered is judged by
+  // that answer. See `realms.forgetUnarrived()`, below.
+  const heldBefore = realms.heldUnarrivedIds();
+  // And the shadow as it was before the read, for the block above.
+  const movesBefore = realmShadowMoves;
+  const shadowBefore = new Map(realmShadow);
+  log.debug("Leaving applyRealmsRead().");
   return driver.loadRealms().then(function (rows) {
+    const overtaken = realmShadowMoves !== movesBefore;
+    if (overtaken && attempt + 1 < REALMS_REREADS) {
+      log.debug('persistence: this process wrote a realm row while the ' +
+                'realm list was being read; reading it again.');
+      return applyRealmsRead(attempt + 1);
+    }
+    if (overtaken) {
+      log.warn(errorCodes.tag('STS-STORE-0182') + 'persistence: the realm ' +
+               'list was read ' + REALMS_REREADS + ' times and each time ' +
+               'this process wrote a realm row while it was out; the last ' +
+               'answer is applied, removing no realm whose row this process ' +
+               'wrote meanwhile.');
+    }
     const stored = rows || [];
     // -----------------------------------------------------------------------
     // WHAT THIS PROCESS HAS CHANGED AND NOT WRITTEN YET RIDES ON TOP
@@ -4837,7 +8392,10 @@ function applyRealmsChange() {
       return !removedHere.has(row.id);
     }).map(function (row) {
       const mine = pendingById.get(row.id);
-      if (!mine || !realmShadow.has(row.id)) {
+      // Nor onto a realm defined again elsewhere: what this process changed
+      // was the predecessor's (realmInstance()).
+      if (!mine || !realmShadow.has(row.id) ||
+          realmInstance(row, mine.row) === 'recreated') {
         return row;
       }
       const overrides = Object.assign({}, row.overrides || {});
@@ -4863,10 +8421,17 @@ function applyRealmsChange() {
     // neither, and is left alone.
     // -----------------------------------------------------------------------
     const storedIds = new Set(stored.map(function (row) { return row.id; }));
+    // Judged only where the shadow is what it was before the read: a realm
+    // this process wrote while the read was out is not the answer's to
+    // remove (the block above `applyRealmsChange()`).
     const gone = Array.from(realmShadow.keys()).filter(function (id) {
-      return !storedIds.has(id) && !!realms.get(id);
+      return !storedIds.has(id) && !!realms.get(id) &&
+        shadowBefore.has(id) &&
+        shadowBefore.get(id) === realmShadow.get(id);
     });
     const was = restoring;
+    // The realms whose replicated update was refused (STS-STORE-0174).
+    const refused = new Set();
     restoring = true;
     try {
       // THROUGH `restoreRealms()`, the same function the startup restore uses,
@@ -4874,11 +8439,12 @@ function applyRealmsChange() {
       // another process created — including ldap_server.js's, which seeds the
       // subtree. A second way to make a realm is the one that is missing a
       // step, and this service already learnt that once.
-      restoreRealms(merged, true);
+      restoreRealms(merged, true, refused);
       gone.forEach(function (id) {
         log.info('persistence: the "' + id + '" realm was removed by another ' +
                  'node; removing it here.');
-        realms.remove(id);
+        // `replicated`: that node deleted its rows from the store.
+        realms.remove(id, { replicated: true });
         if (typeof replication.forgetDeferred === 'function') {
           replication.forgetDeferred(id);
         }
@@ -4892,10 +8458,10 @@ function applyRealmsChange() {
       // process saw either row, so its directory rows — committed after the
       // realm's row, in the flush order above — will never find their realm
       // here. Waiting the ten minutes reported every one (STS-STORE-0088).
+      const listed = new Set(stored.map(function (row) {
+        return String(row.id);
+      }));
       if (typeof replication.heldRealmIds === 'function') {
-        const listed = new Set(stored.map(function (row) {
-          return String(row.id);
-        }));
         replication.heldRealmIds().forEach(function (id) {
           if (!listed.has(id) && !realms.get(id)) {
             const dropped = replication.forgetDeferred(id);
@@ -4905,11 +8471,25 @@ function applyRealmsChange() {
           }
         });
       }
+      // AND WHAT THIS PROCESS ADOPTED FOR SUCH A REALM IS FORGOTTEN TOO
+      // (#1938): the rows replication wrote into its partitions, and the
+      // keystore's signing-key set, certificate authority and data keys. It
+      // never defined the realm, so no `realms.remove()` will purge them.
+      realms.forgetUnarrived(listed, heldBefore);
     } finally {
       restoring = was;
     }
+    // A REFUSED REALM KEEPS ITS SHADOW (run #300): its live copy is the old
+    // one, and a shadow advanced to the stored row made the next flush write
+    // that old copy back over the store. Every other realm's shadow is the
+    // stored row, less what this process left out (heldShadowRowOf()).
     stored.forEach(function (row) {
-      realmShadow.set(row.id, shadowRowOf(row));
+      if (refused.has(row.id)) {
+        return;
+      }
+      const mine = pendingById.get(row.id);
+      realmShadow.set(row.id,
+                      heldShadowRowOf(row, mine ? mine.cleared : null));
     });
     gone.forEach(function (id) {
       realmShadow.delete(id);
@@ -4923,6 +8503,18 @@ function applyRealmsChange() {
   });
 }
 
+// THE SETTINGS TABLE, READ AGAIN WHEN THIS PROCESS'S OWN SETTINGS WRITE
+// OVERTOOK THE READ — `applyRealmsRead()`'s reason (GitHub run 45732176952):
+// a setting committed here while the read was out is no longer in the
+// pending delta, and the stale table without it would clear it here.
+
+/**
+ * Applies a settings change another process wrote: reads the table and
+ * applies it under what this process has not written yet.
+ *
+ * @returns a promise of true once applied, false when settings are not
+ *   persisted
+ */
 function applyAppconfigChange() {
   log.debug("Entering applyAppconfigChange().");
   if (!persistsAppconfig()) {
@@ -4930,7 +8522,32 @@ function applyAppconfigChange() {
     return Promise.resolve(false);
   }
   log.debug("Leaving applyAppconfigChange().");
+  return applyAppconfigRead(0);
+}
+
+/**
+ * One read of the settings table and, unless this process's own settings
+ * write overtook it, its application.
+ *
+ * @param attempt - the reads already made and discarded
+ * @returns a promise of true once applied
+ */
+function applyAppconfigRead(attempt) {
+  log.debug("Entering applyAppconfigRead(). attempt=" + attempt);
+  const movesBefore = appconfigShadowMoves;
+  log.debug("Leaving applyAppconfigRead().");
   return driver.loadOverrides().then(function (saved) {
+    if (appconfigShadowMoves !== movesBefore) {
+      if (attempt + 1 < REALMS_REREADS) {
+        log.debug('persistence: this process wrote a setting while the ' +
+                  'settings were being read; reading them again.');
+        return applyAppconfigRead(attempt + 1);
+      }
+      log.warn(errorCodes.tag('STS-STORE-0182') + 'persistence: the ' +
+               'settings were read ' + REALMS_REREADS + ' times and each ' +
+               'time this process wrote a setting while the read was out; ' +
+               'the last answer is applied.');
+    }
     // ----------------------------------------------------------------------
     // AN EMPTY TABLE IS A FACT HERE, NOT AN ABSENCE (2026-09-08).
     //
@@ -5036,9 +8653,15 @@ function coordinate() {
     log.debug('Leaving coordinate(). Nothing is being persisted.');
     return Promise.resolve({ coordinating: false });
   }
+  boundStatements();
   log.debug("Leaving coordinate().");
   const appliers = {
-    directory: applyDirectoryChange,
+    // WITH `ownFlushWait` BESIDE IT (#1934), the `prepare` arrangement: the
+    // read barrier's STS-STORE-0039 line asks it whether the apply in
+    // flight is waiting on this process's own flush, and for how long.
+    directory: Object.assign(function (change) {
+      return applyDirectoryChange(change);
+    }, { ownFlushWait: ownFlushWait }),
     realms: applyRealmsChange,
     appconfig: applyAppconfigChange,
     keys: applyKeysChange,
@@ -5268,6 +8891,15 @@ const STATUS_PROSE = Object.freeze({
   caFileUnusable: 'NOT DIALLED — persistence.databaseTlsCaFile names ' +
     '{{file}}, which cannot be read or holds no certificate, so this ' +
     'service does not start on it.',
+  // THE CLIENT CERTIFICATE (#2254): appended to the sentence above whenever
+  // one is configured, so the Transport row says how this service proves
+  // itself to the database as well as how the database proves itself here.
+  clientCertificate: 'This service authenticates to the database with the ' +
+    'client certificate in {{file}} (persistence.databaseTlsClientCertFile), ' +
+    'read again every persistence.databasePasswordRefreshS.',
+  clientCertificateUnusable: 'NOT DIALLED — the client certificate in ' +
+    '{{file}} (persistence.databaseTlsClientCertFile) cannot be read, or ' +
+    'its key is not its own, so this service does not start on it.',
   refusedClear: 'NOT DIALLED — sslmode={{sslmode}} asks for a connection ' +
     'in the clear, which this service never opens, so it does not start ' +
     'on this connection string.',
@@ -5357,6 +8989,11 @@ function status() {
     eventLoop: lagHistogram ? { lastReport: lagReport,
                                 sinceReport: lagSample(false),
                                 warnAboveMs: LAG_WARN_MS } : null,
+    // WHAT THE WRITES COST THE STORE (#1590 P0): transactions, round trips,
+    // connection-hold and pool-wait time per flush, per minted write and per
+    // key row, this process's since it started, and their spread over the
+    // latest of each. `store_metrics.js` says what is counted against what.
+    flush: storeMetrics.snapshot(),
     note: replication.status().coordinating ? STATUS_PROSE.coordinating
                                             : STATUS_PROSE.notCoordinating
   };
@@ -5421,11 +9058,30 @@ function describeDatabase() {
     }
     const dial = require('./persistence_postgres').dialOptions(raw, verify,
       '', activeMode === 'mariadb' ? 'mariadb' : 'postgres');
-    const encrypted = !dial.refused && caUsable;
+    // The client certificate (#2254), the same way: configured or not, and
+    // usable or not, asked of the one reading of it and never thrown.
+    const clientFile = String(
+      config.value('persistence.databaseTlsClientCertFile') || '').trim();
+    let clientUsable = true;
+    if (databaseCertificateConfigured()) {
+      try {
+        databaseTlsClient();
+      } catch (e) {
+        log.debug("Caught in describeDatabase(): " +
+                  ((e && e.message) || e));
+        clientUsable = false;
+      }
+    }
+    const clientCertificate = databaseCertificateConfigured() &&
+      clientUsable;
+    const encrypted = !dial.refused && caUsable && clientUsable;
     const fill = require('../common/server_prose').fill;
     let tls;
     if (!caUsable) {
       tls = fill(STATUS_PROSE.caFileUnusable, { file: caFile });
+    } else if (!clientUsable) {
+      tls = fill(STATUS_PROSE.clientCertificateUnusable,
+                 { file: clientFile || '(none)' });
     } else if (!encrypted) {
       tls = sslmode === 'disable' || sslmode === 'allow'
         ? fill(STATUS_PROSE.refusedClear, { sslmode: sslmode })
@@ -5447,6 +9103,9 @@ function describeDatabase() {
     }
     if (encrypted && dial.verifyChain && caFile) {
       tls += ' ' + fill(STATUS_PROSE.trustCaFile, { file: caFile });
+    }
+    if (encrypted && clientCertificate) {
+      tls += ' ' + fill(STATUS_PROSE.clientCertificate, { file: clientFile });
     }
     // WHERE THE PASSWORD COMES FROM (2026-09-12) — never what it is. A
     // deployment that moved the password into a secret store has no other way
@@ -5472,6 +9131,10 @@ function describeDatabase() {
       // The file the trust anchors come from, or null for the default
       // store (2026-10-12).
       caFile: caFile || null,
+      // Whether the connection presents a client certificate (#2254), and
+      // the file it is read from.
+      clientCertificate: clientCertificate,
+      clientCertificateFile: clientFile || null,
       tls: tls
     };
   } catch (err) {
@@ -5488,6 +9151,37 @@ function describeDatabase() {
 }
 
 // ---------------------------------------------------------------------------
+// HOW THIS SERVICE PROVES ITSELF TO ITS DATABASE (#2254), for `/admin/mode`:
+// whether a database store is in use, whether its connection presents a
+// client certificate, and whether it carries a password (from a provider or
+// in the string). Facts only, no file and no secret; the database page says
+// the rest.
+// ---------------------------------------------------------------------------
+/**
+ * Says how the database connection authenticates this service.
+ *
+ * @returns `{ database, certificate, password }`
+ */
+function databaseCredential() {
+  log.debug("Entering databaseCredential().");
+  const database = storeModes.isDatabase(activeMode);
+  let inline = false;
+  try {
+    inline = !!new URL(databaseUrl()).password;
+  } catch (e) {
+    log.debug("Caught in databaseCredential(): " + ((e && e.message) || e));
+    inline = false;
+  }
+  log.debug("Leaving databaseCredential().");
+  return {
+    database: database,
+    certificate: database && databaseCertificateConfigured(),
+    password: database &&
+      (inline || secrets.configuredFor(secrets.DATABASE_PASSWORD))
+  };
+}
+
+// ---------------------------------------------------------------------------
 // THE TWO WIRINGS THIS MODULE DOES TO ITSELF AT REQUIRE TIME.
 //
 // Both are subscriptions rather than requires-in-anger, and both are here
@@ -5498,17 +9192,96 @@ function describeDatabase() {
 // clearOverride() and clearAllOverrides(), with the realm the write landed in
 // or null. See rule 3e in the root CLAUDE.md, 3q in persistence/CLAUDE.md,
 // and the header above.
-config.setOverrideStore(function (realmId) {
-  configChanged(realmId);
+config.setOverrideStore(function (realmId, keys) {
+  configChanged(realmId, keys);
+});
+
+// A realm field the failed operation replaced. A bare realm id is not a
+// field and is not put back. The restore does not journal; a previous
+// request that still owns the field is marked dirty so the next flush
+// writes what it left (#2454), and so is a unit's abort, which may undo a
+// field an earlier save already wrote (#1590 P1).
+function applyRealmUndo(keyId, image, nextOwner, journal) {
+  log.debug("Entering applyRealmUndo().");
+  const text = String(keyId || '');
+  const cut = text.indexOf('\0');
+  const realmId = cut < 0 ? text : text.slice(0, cut);
+  const field = cut < 0 ? '' : text.slice(cut + 1);
+  if (field) {
+    realms.restorePersistedField(realmId, field, image);
+  }
+  if (nextOwner || journal) {
+    realmsDirty = true;
+    schedule();
+  }
+  log.debug("Leaving applyRealmUndo().");
+}
+
+// A process-wide setting the failed operation replaced. `*` is the
+// whole-row marker and names no setting. `journal` as for a realm field.
+function applySettingsUndo(key, image, nextOwner, journal) {
+  log.debug("Entering applySettingsUndo().");
+  if (key && key !== '*') {
+    config.restorePersistedOverride(key, image);
+  }
+  if (nextOwner || journal) {
+    configDirty = true;
+    schedule();
+  }
+  log.debug("Leaving applySettingsUndo().");
+}
+
+writeScope.setApplier('r', applyRealmUndo);
+writeScope.setApplier('s', applySettingsUndo);
+// A realm field or a setting while that table's save is out (#2483). The
+// delta does not say which keys it carries once sent, so the whole kind is
+// busy for a rollback of ANOTHER kind; the realm and settings saves name
+// their own keys, and a failure of one of them restores them.
+writeScope.setBusy('r', function realmBusy(failingKind) {
+  log.debug("Entering realmBusy().");
+  const out = realmSaveOut && failingKind !== 'r';
+  log.debug("Leaving realmBusy(). " + out);
+  return function () {
+    return out;
+  };
+});
+writeScope.setBusy('s', function settingsBusy(failingKind) {
+  log.debug("Entering settingsBusy().");
+  const out = settingsSaveOut && failingKind !== 's';
+  log.debug("Leaving settingsBusy(). " + out);
+  return function () {
+    return out;
+  };
 });
 
 // realms.js's event. Fired by create(), update(), remove(), setOverride() and
 // clearOverride() — every door through which a realm row can change.
-realms.onChange(function (id, what) {
+realms.onChange(function (id, what, info) {
   // A REMOVAL MADE HERE, remembered until it is written — the only kind of
   // realm this module will ever delete from the store (#46; see `removedHere`
   // above). Not while restoring: a removal applied from another node's write
   // is that node's to record, and it already has.
+  // Per FIELD (#1590): admin A's save of X is not refused because admin B's
+  // Y of the same realm was dropped. A change that names no field notes the
+  // bare id, which matches only a drop that named none.
+  if (!restoring) {
+    const fields = info && Array.isArray(info.fields) ? info.fields : [];
+    if (fields.length) {
+      fields.forEach(function (field) {
+        writeScope.wrote('r', String(id) + '\0' + String(field));
+      });
+    } else {
+      writeScope.wrote('r', String(id));
+    }
+    // A store that does not keep the realm registry saves none of this, so
+    // nothing can fail and nothing is put back (#2483).
+    if (enabled() && !persistsRealms()) {
+      fields.forEach(function (field) {
+        writeScope.releaseKey('r', String(id) + '\0' + String(field));
+      });
+      writeScope.releaseKey('r', String(id));
+    }
+  }
   if (what === 'remove' && enabled() && !restoring) {
     removedHere.add(String(id));
   } else if (what === 'create') {
@@ -5865,6 +9638,7 @@ function claimFenceDropped(handle, realm, key) {
 }
 
 module.exports = {
+  togetherStats: togetherStats,
   // For tests/unstorable_text.js, which hands them a save that fails (#1463).
   saveRealmsIsolated: saveRealmsIsolated,
   saveOverridesIsolated: saveOverridesIsolated,
@@ -5884,6 +9658,27 @@ module.exports = {
   // returns, put through `pg`'s own parser: two implementations meeting, which
   // is the arrangement `tests/webauthn_cross_impl.js` describes.
   resolveDatabaseUrl: resolveDatabaseUrl,
+  refreshDatabasePassword: refreshDatabasePassword,
+  ensurePasswordJob: ensurePasswordJob,
+  // The service's own database login, rotated (#2412).
+  databaseLoginFacts: databaseLoginFacts,
+  changeDatabasePassword: changeDatabasePassword,
+  tryDatabasePassword: tryDatabasePassword,
+  databaseLoginPlugin: databaseLoginPlugin,
+  pickDatabaseUrl: pickDatabaseUrl,
+  heldDatabasePassword: heldDatabasePassword,
+  readDatabasePasswordAgain: readDatabasePasswordAgain,
+  // FOR `tests/database_client_certificate.js` ONLY (#2254): the drivers a
+  // renewed client certificate is handed to are set by `openStore()`, which
+  // an in-process test cannot reach without a database; the test hands
+  // doubles in and asserts what each is given.
+  setCertificateDriversForTest: function (drivers, lastPem) {
+    log.debug("Entering setCertificateDriversForTest().");
+    certificateDrivers = Array.isArray(drivers) ? drivers.slice() : [];
+    lastClientPem = String(lastPem || '');
+    log.debug("Leaving setCertificateDriversForTest().");
+  },
+  PASSWORD_JOB: PASSWORD_JOB,
   // The connection an out-of-process tool dials the database with, made the
   // way this service makes its own (#213) — see databaseConnection().
   databaseConnection: databaseConnection,
@@ -5894,6 +9689,14 @@ module.exports = {
   verifiesDatabaseTls: verifiesDatabaseTls,
   // The database's own trust anchors, PEM, or '' (STS-STORE-0079).
   databaseTlsCa: databaseTlsCa,
+  // The client certificate the database connection presents (#2254), its
+  // re-read, and how the connection authenticates, for `/admin/mode`.
+  databaseTlsClient: databaseTlsClient,
+  refreshDatabaseCertificate: refreshDatabaseCertificate,
+  databaseCredential: databaseCredential,
+  // What `status()` says of the database, asked without an open store, for
+  // `tests/database_client_certificate.js`.
+  describeDatabase: describeDatabase,
   MODES: MODES,
   mode: mode,
   /**
@@ -5923,10 +9726,24 @@ module.exports = {
   start: start,
   stop: stop,
   releaseOrigin: releaseOrigin,
-  flush: flush,
+  // A drain's wait on this process's own flush (#1934's follow-up).
+  ownFlushInFlight: ownFlushInFlight,
+  settleOwnFlush: settleOwnFlush,
+  // From inside an open unit, released first (#1590 P4a); the flush the
+  // write timer starts runs outside every unit.
+  flush: function () {
+    log.debug("Entering the exported flush().");
+    writeScope.handOver(writeScope.current());
+    log.debug("Leaving the exported flush().");
+    return flush();
+  },
   // A create's claims, given back in the transaction that commits it (#628);
   // see the note above `releaseClaimsAtCommit()`.
   releaseClaimsAtCommit: releaseClaimsAtCommit,
+  flushWhenReleased: flushWhenReleased,
+  // A directory write's compare, decided by the store (#2503); see the note
+  // above `guardDirectoryWrite()`.
+  guardDirectoryWrite: guardDirectoryWrite,
   directoryChanged: directoryChanged,
   realmsChanged: realmsChanged,
   configChanged: configChanged,
@@ -5953,6 +9770,8 @@ module.exports = {
    */
   flushMinted: function () {
     log.debug("Entering flushMinted().");
+    // From inside an open unit: released first, as commitThrough() says.
+    writeScope.handOver(writeScope.current());
     log.debug("Leaving flushMinted().");
     // AND THE KEYSTORE'S QUEUED ROWS (2026-09-14, #46). A signing key set or
     // a certificate authority written by a request is a write another node
@@ -6023,13 +9842,27 @@ module.exports = {
   /**
    * Waits until every write up to a position is committed to the store.
    * @param target - a `writeGeneration()` answer; defaults to the current one
+   * @param since - optional: the `writeGeneration()` answer when the work
+   *   arrived. A minted save taken at or below it holds nothing that work
+   *   wrote and is not waited for; without it every older minted save still
+   *   out is (#1923, `persistence_minted.flushThrough()`)
+   * @param writes - optional: the work's `write_scope.record()`; what the
+   *   store dropped of its keys is answered as `{ written: true, lost }`
    * @returns a promise of an array of the flush answers, any of which may carry
    * `error`
    */
-  commitThrough: function (target) {
+  commitThrough: function (target, since, writes) {
     log.debug("Entering commitThrough().");
-    const wanted = target || { directory: dirGeneration,
-                               minted: minted.generation() };
+    // A WAIT FROM INSIDE AN OPEN UNIT HANDS IT OVER (#1590 P4a): the
+    // caller wants its writes in the store, and the flush holds them until
+    // it is. Its rows are noted again at a fresh generation, so a target
+    // read before that is raised to cover them.
+    const released = writeScope.handOver(writeScope.current());
+    const wanted = target && !released ? target
+      : { directory: Math.max(dirGeneration,
+                              Number(target && target.directory) || 0),
+          minted: Math.max(minted.generation(),
+                           Number(target && target.minted) || 0) };
     // Each part's wait, for the `COMMIT through` timer (2026-10-22, #820):
     // a response's commit hold measured three times the minted flush, and
     // nothing said which of these it was waiting on.
@@ -6045,7 +9878,8 @@ module.exports = {
       timed('directory', directoryThrough(Number(wanted.directory) || 0)),
       // A minted flush started HERE is not inside flush(), whose tail arms
       // the retry, so its failure arms it here (#351).
-      timed('minted', minted.flushThrough(Number(wanted.minted) || 0))
+      timed('minted', minted.flushThrough(Number(wanted.minted) || 0,
+        since ? Number(since.minted) || 0 : 0))
         .then(function (answer) {
           if (answer && answer.error) {
             retryAfterFailure('a minted write a response waited for failed');
@@ -6087,6 +9921,14 @@ module.exports = {
       requestPhases.record('COMMIT through', {
         directory: parts.directory, minted: parts.minted, keys: parts.keys,
         total: Date.now() - began });
+      // WHAT THE ISOLATION DROPPED OF THIS WORK'S OWN WRITES (#1590's
+      // smaller option): the keys `writes` recorded, asked when every wait
+      // has resolved. An answer carrying `lost` and no `error` is not
+      // retried — the value can never commit.
+      const lost = writeScope.lostFor(writes || null);
+      if (lost.length) {
+        answers.push({ written: true, lost: lost });
+      }
       return answers;
     });
   },
@@ -6164,11 +10006,11 @@ module.exports = {
    *
    * Answers with `available: false` and a reason when the mode has no
    * database, no store is open, or the driver has no metrics.
-   * @param options - unused
+   * @param _options - unused
    * @returns a promise of the driver's metrics report, with the declared schema
    * version and objects added
    */
-  databaseMetrics: function (options) {
+  databaseMetrics: function (_options) {
     log.debug('Entering databaseMetrics().');
     const configured = mode();
     if (!storeModes.isDatabase(configured)) {
@@ -6324,5 +10166,76 @@ module.exports = {
     log.debug("Leaving syncNow().");
     return replication.syncNow();
   },
+  // THE SETTINGS GENERATION and the front process's two ways of catching up
+  // on it. See THE SETTINGS GENERATION, above.
+  /**
+   * How many times a realm row or a setting has been marked changed in this
+   * process: a request worker compares it across one request.
+   * @returns the generation
+   */
+  settingsGeneration: function () {
+    log.debug("Entering settingsGeneration().");
+    log.debug("Leaving settingsGeneration().");
+    return settingsGen;
+  },
+  /**
+   * Waits until every realm and settings change committed before the call is
+   * applied here: the cell's log, and the global tier's where the store is
+   * tiered (a realm's row and its overrides are global).
+   * @returns a promise of `{ caughtUp, coordinating }`, never rejected
+   */
+  syncSettingsNow: function () {
+    log.debug("Entering syncSettingsNow().");
+    const pulls = [replication.syncNow()];
+    if (globalReplication) {
+      pulls.push(globalReplication.syncNow());
+    }
+    log.debug("Leaving syncSettingsNow().");
+    return Promise.all(pulls).then(function (states) {
+      return {
+        caughtUp: states.every(function (one) {
+          return !one || one.caughtUp !== false ||
+                 one.coordinating === false;
+        }),
+        coordinating: states.some(function (one) {
+          return !!one && one.coordinating !== false;
+        })
+      };
+    });
+  },
+  /**
+   * Wakes this process's change-log pulls now, for a worker's committed
+   * settings save. Coalesces into a pull in flight; arms no timer.
+   */
+  nudgeSettingsPull: function () {
+    log.debug("Entering nudgeSettingsPull().");
+    replication.wake();
+    if (globalReplication) {
+      globalReplication.wake();
+    }
+    log.debug("Leaving nudgeSettingsPull().");
+  },
   status: status
 };
+
+// WHAT A UNIT IS COMMITTED WITH BEFORE A REMOTE CALL (#1590): the same wait
+// a response makes, where the store is one a response waits for. A wait made
+// with a unit reads what the store dropped of it; with none it covers
+// whatever this process has pending.
+writeScope.setCommitter(async function commitForRemoteCall(rec) {
+  log.debug("Entering commitForRemoteCall().");
+  const out = { failed: [], lost: [] };
+  if (answersAfterCommit()) {
+    const answers = await module.exports.commitThrough(
+      module.exports.writeGeneration(), null, rec);
+    (answers || []).forEach(function (one) {
+      if (one && one.error) {
+        out.failed.push(String(one.error));
+      }
+      Array.prototype.push.apply(out.lost, (one && one.lost) || []);
+    });
+  }
+  log.debug("Leaving commitForRemoteCall(). " + out.failed.length +
+            " failed, " + out.lost.length + " lost.");
+  return out;
+});

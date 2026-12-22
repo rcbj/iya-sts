@@ -120,6 +120,7 @@ const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const credentials = require("../tools/pep-credential.js");
 const oidf = require("./conformance_suite.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -400,7 +401,7 @@ function rejectsVariant(body) {
 
 function planIsMissing(status, raw) {
   log.debug("Entering planIsMissing().");
-  if (status === 404) {
+  if (status === HttpStatus.NOT_FOUND) {
     log.debug("Leaving planIsMissing(). A 404.");
     return true;
   }
@@ -504,14 +505,14 @@ async function addPeople(api, usernames) {
         attributes: {
           cn: "Conformance " + name, givenName: "Conformance",
           sn: name, mail: name + "@conformance.test" } }) });
-    const already = r.status === 400 &&
+    const already = r.status === HttpStatus.BAD_REQUEST &&
       /already a user called/.test(String(r.raw || ""));
     if (already) {
       log.info(name + " is already in this realm, so the seeded entry " +
                "stays.");
       continue;
     }
-    if (r.status !== 200 || !r.body || r.body.ok === false) {
+    if (r.status !== HttpStatus.OK || !r.body || r.body.ok === false) {
       log.debug("Leaving addPeople(). " + name + " " + r.status);
       throw new Error("creating " + name + " answered " + r.status + " " +
                       redact(String(r.raw || "")).slice(0, 400));
@@ -575,7 +576,7 @@ async function mintToken(realm) {
       grant_types: ["client_credentials"],
       token_endpoint_auth_method: "client_secret_basic",
       client_name: "AuthZEN conformance PEP" }) });
-  assert.strictEqual(registered.status, 201,
+  assert.strictEqual(registered.status, HttpStatus.CREATED,
     "registration answered " + registered.status);
   const clientId = registered.body && registered.body.client_id;
   const secret = registered.body && registered.body.client_secret;
@@ -594,7 +595,7 @@ async function mintToken(realm) {
                                  encodeURIComponent(clientId));
   const body = viewed.body || {};
   const dn = body.dn || (body.application && body.application.dn);
-  if (viewed.status !== 200 || !dn) {
+  if (viewed.status !== HttpStatus.OK || !dn) {
     log.debug("Leaving mintToken(). No dn.");
     throw new Error("application " + clientId + " answered " +
                     viewed.status + " with no dn");
@@ -610,7 +611,7 @@ async function mintToken(realm) {
     body: "grant_type=client_credentials&scope=" +
           encodeURIComponent("authzen:evaluate") + "&resource=" +
           encodeURIComponent(realm.base + "/access/v1") });
-  assert.strictEqual(token.status, 200,
+  assert.strictEqual(token.status, HttpStatus.OK,
     "the access token answered " + token.status);
   const access = token.body && token.body.access_token;
   if (!access) {
@@ -626,7 +627,7 @@ async function readMetadata(realm) {
   log.debug("Entering readMetadata(). " + realm.id);
   const url = root + "/.well-known/authzen-configuration/realm/" + realm.id;
   const r = await oidf.send(url);
-  if (r.status !== 200 || !r.body || !r.body.policy_decision_point) {
+  if (r.status !== HttpStatus.OK || !r.body || !r.body.policy_decision_point) {
     log.debug("Leaving readMetadata(). " + r.status);
     throw new Error("AuthZEN metadata for " + realm.id + " answered " +
                     r.status);
@@ -732,7 +733,8 @@ async function createDiscovery(configuration) {
   log.debug("Entering createDiscovery().");
   const path = "api/plan?planName=" + encodeURIComponent(DISCOVERY_NAME);
   const created = await oidf.suite("POST", path, configuration);
-  if (created.status === 201 || created.status === 200) {
+  if (created.status === HttpStatus.CREATED || created
+    .status === HttpStatus.OK) {
     log.debug("Leaving createDiscovery(). " + created.status);
     return created;
   }

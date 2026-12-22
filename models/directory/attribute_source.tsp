@@ -17,7 +17,7 @@ namespace IyaSts.Directory;
   container: "ou=attributesources",
   ownContainer: true,
   authored: true,
-  section: "docs/ldap-schema.md Attribute sources",
+  section: "docs/v1.2.x/ldap-schema.md Attribute sources",
   note: "The source is one JSON value, stsAttributeSourceData.",
   objectClasses: #[
     #{
@@ -33,6 +33,7 @@ namespace IyaSts.Directory;
   ]
 })
 model AttributeSource {
+  @protectedField(#{why: "It names the entry: the source's name."})
   @attr(#{what: "The source id, the RDN."})
   cn?: (string)[];
   @attr(#{kind: "single", jsonBlob: true, what: "The whole definition as one JSON value. No password."})

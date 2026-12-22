@@ -32,11 +32,11 @@
 //   7. THE JSON DOOR at `GET|POST /logout` is unchanged, and a form posted
 //      there ends nothing and is sent to the page.
 //   8. No answer carries an error code.
-//   9. ENDING ANOTHER SESSION NEEDS A RECENT SIGN-IN AT THIS DOOR TOO (#1521,
-//      #1577), as at `POST /logout`: refused 403 with a `reauthenticate` view
-//      naming where to sign in again, nothing ended; signing yourself out
-//      everywhere is never asked; and after that sign-in the same act ends
-//      the other session.
+//   9. A SIGN-OUT NEVER ASKS THE PERSON TO SIGN IN AGAIN (#2457), at this
+//      door and at `POST /logout`: a stale sign-in ending another session
+//      proceeds, the other session ends and this one stays, the JSON door
+//      does the same for a third session, an empty selection proceeds, and
+//      signing out everywhere proceeds. The page draws no sign-in prompt.
 // ===========================================================================
 
 const fs = require('fs');
@@ -44,6 +44,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'logout_api',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -120,9 +121,9 @@ function childMain() {
          '(la-ann signed in)', ann.next);
     let r = await get(ann.jar, '/logout');
     const csp = String(r.headers['content-security-policy'] || '');
-    note(r.status === 200 &&
+    note(r.status === HttpStatus.OK &&
          /no-store/.test(String(r.headers['cache-control'])) &&
-         r.text.indexOf('<script src="/logout/signout.js" defer></script>') >
+         r.text.indexOf('<script src="/logout/signout.js" defer integrity="') >
            0 &&
          r.text.indexOf('<link rel="stylesheet" href="/logout/signout.css">') >
            0 &&
@@ -132,27 +133,29 @@ function childMain() {
          'stylesheet, the notice, and no form', r.status + ' ' +
          r.text.slice(0, 600));
     note(/frame-ancestors 'none'/.test(csp) &&
-         /script-src 'self'(;|$)/.test(csp) &&
+         /script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+(;|$)/.test(csp) &&
          /connect-src 'self'/.test(csp) && !/unsafe-inline/.test(csp),
          '1b. its policy keeps frame-ancestors and allows script, style and ' +
          'API from \'self\' only', csp);
     r = await get({}, '/logout');
-    note(r.status === 302 &&
+    note(r.status === HttpStatus.FOUND &&
          /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(String(r.headers.location || '')),
          '1c. a browser with no session is sent to sign in first, as it ' +
          'always was', r.status + ' ' + r.headers.location);
     const named = {};
     r = await get(named, '/logout?username=la-bob');
-    note(r.status === 200 && !!named.sts_session,
+    note(r.status === HttpStatus.OK && !!named.sts_session,
          '1d. ?username= (open in development) answers the shell and mints ' +
          'the arrival cookie the act is bound to', r.status + ' ' +
          JSON.stringify(Object.keys(named)));
     r = await get({}, '/logout/signout.js');
-    note(r.status === 200 && /javascript/.test(r.headers['content-type']) &&
+    note(r.status === HttpStatus.OK && /javascript/.test(r
+      .headers['content-type']) &&
          r.text.length > 1000 && r.text.indexOf('was not built') < 0,
          '1e. the bundle is served, built', r.status + ' ' + r.text.length);
     const css = await get({}, '/logout/signout.css');
-    note(css.status === 200 && /text\/css/.test(css.headers['content-type']) &&
+    note(css.status === HttpStatus.OK && /text\/css/.test(css
+      .headers['content-type']) &&
          css.text.indexOf('button.global{') >= 0 &&
          css.text.indexOf('details.sts-accounts{') >= 0,
          '1f. the stylesheet is served, with the account control\'s rules ' +
@@ -189,7 +192,7 @@ function childMain() {
       return f.id === 'session';
     })[0] || { rows: [] };
     const annSession = sessionIdOf(ann.jar);
-    note(r.status === 200 && view.state === 'inventory' &&
+    note(r.status === HttpStatus.OK && view.state === 'inventory' &&
          view.username === 'la-ann' && view.naming === 'open' &&
          sessionFamily.rows.some(function (row) {
            return row.id === 'session:' + annSession && row.terminable;
@@ -202,7 +205,7 @@ function childMain() {
          '3b. no row carries the credential behind it', '');
     r = await get(named, '/authn-api/logout?username=la-bob',
                   'application/json');
-    note(r.status === 200 && r.json.view.username === 'la-bob' &&
+    note(r.status === HttpStatus.OK && r.json.view.username === 'la-bob' &&
          r.json.view.named === true &&
          r.json.csrf === websecurity.tokenFor(sessionIdOf(named)),
          '3c. a name, where naming is open, is whom the view is about',
@@ -210,7 +213,7 @@ function childMain() {
     config.setOverride('logout.anyUser', 'false');
     r = await get(ann.jar, '/authn-api/logout?username=la-bob',
                   'application/json');
-    note(r.status === 403 && r.json.ok === false &&
+    note(r.status === HttpStatus.FORBIDDEN && r.json.ok === false &&
          r.json.view.state === 'refused' &&
          /logout\.anyUser is off/.test((r.json.errors || []).join(' ')) &&
          codeFree(r.text),
@@ -218,10 +221,11 @@ function childMain() {
          'with the view the page draws the refusal on', r.text);
     r = await get(ann.jar, '/authn-api/logout?username=la-ann',
                   'application/json');
-    note(r.status === 200 && r.json.view.username === 'la-ann',
+    note(r.status === HttpStatus.OK && r.json.view.username === 'la-ann',
          '3e. and the caller\'s own name is honoured', r.status);
     r = await get({}, '/authn-api/logout', 'application/json');
-    note(r.status === 401 && r.json.view.state === 'nobody' &&
+    note(r.status === HttpStatus.UNAUTHORIZED && r.json.view
+      .state === 'nobody' &&
          codeFree(r.text),
          '3f. with no session and no name, nobody (401)', r.text);
     config.setOverride('logout.anyUser', 'true');
@@ -230,22 +234,27 @@ function childMain() {
     const csrf = websecurity.tokenFor(annSession);
     r = await act(ann.jar, {}, { csrf: csrf, contentType:
                                  'application/x-www-form-urlencoded' });
-    note(r.status === 415, '4a. a body that is not JSON is refused (415)',
+    note(r.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+         '4a. a body that is not JSON is refused (415)',
          r.status);
     r = await act(ann.jar, {}, { csrf: csrf, origin: 'https://evil.example' });
-    note(r.status === 403, '4b. another origin is refused (403)', r.status);
+    note(r.status === HttpStatus.FORBIDDEN,
+         '4b. another origin is refused (403)', r.status);
     r = await act(ann.jar, {}, { csrf: csrf, origin: null });
-    note(r.status === 403, '4c. no Origin is refused (403)', r.status);
+    note(r.status === HttpStatus.FORBIDDEN, '4c. no Origin is refused (403)', r
+      .status);
     r = await act(ann.jar, {}, {});
-    note(r.status === 403, '4d. no token is refused (403)', r.status);
+    note(r.status === HttpStatus.FORBIDDEN, '4d. no token is refused (403)', r
+      .status);
     r = await act(ann.jar, {}, { csrf: websecurity.tokenFor('another') });
-    note(r.status === 403 && codeFree(r.text),
+    note(r.status === HttpStatus.FORBIDDEN && codeFree(r.text),
          '4e. another session\'s token is refused (403)', r.status);
     r = await act(ann.jar, { scope: 'global', admin: '1' }, { csrf: csrf });
-    note(r.status === 400, '4f. a field the act does not take is refused',
+    note(r.status === HttpStatus.BAD_REQUEST,
+         '4f. a field the act does not take is refused',
          r.status);
     r = await act(ann.jar, { scope: 'Global' }, { csrf: csrf });
-    note(r.status === 400 && codeFree(r.text),
+    note(r.status === HttpStatus.BAD_REQUEST && codeFree(r.text),
          '4g. a scope outside the closed set is refused', r.text);
     note(!!authn.sessionById(annSession),
          '4h. and none of them ended anything', annSession);
@@ -255,7 +264,7 @@ function childMain() {
                              select: ['session:' + annSession] },
                   { csrf: csrf });
     const answer = r.json || {};
-    note(r.status === 200 && answer.ok === true &&
+    note(r.status === HttpStatus.OK && answer.ok === true &&
          answer.next === 'signed-out' && !answer.form &&
          answer.view && answer.view.state === 'result' &&
          answer.view.scope === 'selected' &&
@@ -279,7 +288,8 @@ function childMain() {
     const cyCsrf = websecurity.tokenFor(cySession);
     r = await act(cy.jar, { scope: 'global' }, { csrf: cyCsrf });
     const fanned = r.json || {};
-    note(r.status === 200 && fanned.next === 'signed-out' && !fanned.view &&
+    note(r.status === HttpStatus.OK && fanned.next === 'signed-out' && !fanned
+      .view &&
          fanned.form && fanned.form.method === 'POST' &&
          fanned.form.action === '/logout/signed-out' &&
          typeof fanned.form.fields.result === 'string' &&
@@ -306,7 +316,7 @@ function childMain() {
     const shared = logout.fanOutOf([{ cleanups: [{ realm: 'urn:la:rp',
       wreply: 'https://rp.la.example/wsfed',
       url: 'https://rp.la.example/wsfed?wa=wsignoutcleanup1.0' }] }]);
-    note(r.status === 200 && /^<!doctype html>/.test(r.text) &&
+    note(r.status === HttpStatus.OK && /^<!doctype html>/.test(r.text) &&
          r.text.indexOf(shared.html) > 0 &&
          r.text.indexOf('<img src="https://rp.la.example/wsfed?wa=' +
                         'wsignoutcleanup1.0"') > 0 &&
@@ -324,32 +334,37 @@ function childMain() {
          '6e. and it mints no cookie for the browser it signed out',
          JSON.stringify(docJar));
     r = await postDoc(fanned.form.fields.result, { origin: null });
-    note(r.status === 403 && codeFree(r.text) && r.text.indexOf('<img') < 0,
+    note(r.status === HttpStatus.FORBIDDEN && codeFree(r.text) && r.text
+      .indexOf('<img') < 0,
          '6f. posted with no Origin, it is refused (403)', r.status);
     r = await postDoc(fanned.form.fields.result,
                       { origin: 'https://evil.example' });
-    note(r.status === 403, '6g. from another origin, refused (403)',
+    note(r.status === HttpStatus.FORBIDDEN,
+         '6g. from another origin, refused (403)',
          r.status);
     // A browser's own form post: every page here is sent
     // `Referrer-Policy: no-referrer`, so the navigation carries
     // `Origin: null`, and Fetch Metadata says where it came from.
     r = await postDoc(fanned.form.fields.result,
                       { origin: 'null', site: 'same-origin' });
-    note(r.status === 200 && r.text.indexOf(shared.html) > 0,
+    note(r.status === HttpStatus.OK && r.text.indexOf(shared.html) > 0,
          '6g2. a navigation\'s null Origin, the browser saying it is ' +
          'same-origin, is drawn', r.status);
     r = await postDoc(fanned.form.fields.result,
                       { origin: 'null', site: 'cross-site' });
-    note(r.status === 403, '6g3. and refused (403) where it says cross-site',
+    note(r.status === HttpStatus.FORBIDDEN,
+         '6g3. and refused (403) where it says cross-site',
          r.status);
     const sealed = String(fanned.form.fields.result);
     const forged = sealed.slice(0, sealed.lastIndexOf('.') + 1) +
       'A'.repeat(43);
     r = await postDoc(forged);
-    note(r.status === 400 && codeFree(r.text) && r.text.indexOf('<img') < 0,
+    note(r.status === HttpStatus.BAD_REQUEST && codeFree(r.text) && r.text
+      .indexOf('<img') < 0,
          '6h. a result this service did not MAC is refused (400)', r.status);
     r = await postDoc(undefined);
-    note(r.status === 400, '6i. no result at all is refused (400)',
+    note(r.status === HttpStatus.BAD_REQUEST,
+         '6i. no result at all is refused (400)',
          r.status);
 
     // --- 6j. a selected WS-Federation or SAML row tells the store ----------
@@ -464,12 +479,13 @@ function childMain() {
       path: '/logout', headers: {
         'content-type': 'application/x-www-form-urlencoded' },
       body: 'scope=global' });
-    note(r.status === 303 && r.headers.location === '/logout' &&
+    note(r.status === HttpStatus.SEE_OTHER && r.headers
+      .location === '/logout' &&
          !!authn.sessionById(deeSession),
          '7a. a form posted to /logout ends nothing and is sent to the ' +
          'page (303)', r.status + ' ' + r.headers.location);
     r = await get(dee.jar, '/logout', 'application/json');
-    note(r.status === 200 && r.json && r.json.username === 'la-dee' &&
+    note(r.status === HttpStatus.OK && r.json && r.json.username === 'la-dee' &&
          Array.isArray(r.json.families),
          '7b. GET /logout asking for JSON answers the inventory as it did',
          r.status);
@@ -477,7 +493,7 @@ function childMain() {
       path: '/logout', headers: { 'content-type': 'application/json',
                                   accept: 'application/json' },
       body: JSON.stringify({ scope: 'global' }) });
-    note(r.status === 200 && r.json && r.json.scope === 'global' &&
+    note(r.status === HttpStatus.OK && r.json && r.json.scope === 'global' &&
          r.json.ownSessionEnded === true && !authn.sessionById(deeSession) &&
          !dee.jar.sts_session,
          '7c. POST /logout with JSON signs out as it did', r.text.slice(0,
@@ -486,7 +502,8 @@ function childMain() {
       path: '/logout', headers: { 'content-type': 'application/json',
                                   accept: 'application/json' },
       body: JSON.stringify({ scope: 'nowhere', username: 'la-x' }) });
-    note(r.status === 400 && r.json && r.json.error === 'invalid_request',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json
+      .error === 'invalid_request',
          '7d. and its refusal of a body is JSON now, where it was a page',
          r.status + ' ' + r.text.slice(0, 200));
 
@@ -494,18 +511,21 @@ function childMain() {
     const eve = await signIn('la-eve');
     const walked = await screen.signOut({ port: port, jar: eve.jar,
                                          fields: {} });
-    note(walked.status === 200 && walked.act && walked.act.status === 200 &&
+    note(walked.status === HttpStatus.OK && walked.act && walked.act
+      .status === HttpStatus.OK &&
          walked.json && walked.json.view.scope === 'global' &&
          !eve.jar.sts_session,
          '8a. authn_screen.signOut() walks the page: shell, view, act',
          walked.status + ' ' + String(walked.text).slice(0, 200));
 
-    // --- 9. ending another session needs a recent sign-in (#1577) ---------
+    // --- 9. a sign-out never asks the person to sign in again (#2457) -----
     config.setOverride('account.recentAuthMinutes', '15');
     const fay = await signIn('la-fay');
     const fayOther = await signIn('la-fay');
+    const fayThird = await signIn('la-fay');
     const faySession = sessionIdOf(fay.jar);
     const fayOtherSession = sessionIdOf(fayOther.jar);
+    const fayThirdSession = sessionIdOf(fayThird.jar);
     const stale = function (sid) {
       const one = authn.sessionById(sid);
       const old = Math.floor(Date.now() / 1000) - 7200;
@@ -515,68 +535,66 @@ function childMain() {
       one.authTime = old;
     };
     stale(faySession);
+    stale(fayOtherSession);
+    stale(fayThirdSession);
     const fayCsrf = websecurity.tokenFor(faySession);
     r = await act(fay.jar, { scope: 'selected',
                              select: ['session:' + fayOtherSession] },
                   { csrf: fayCsrf });
     const owed = r.json || {};
-    note(r.status === 403 && owed.ok === false && owed.view &&
-         owed.view.state === 'reauthenticate' &&
-         /^\/authn\/login/.test(String(owed.view.signIn || '')) &&
-         Array.isArray(owed.errors) && owed.errors.length === 1 &&
+    note(r.status === HttpStatus.OK && owed.ok === true && owed.view &&
+         owed.view.state !== 'reauthenticate' && !owed.view.signIn &&
          codeFree(r.text),
-         '9a. a stale sign-in ending another session is refused (403) with ' +
-         'a view naming where to sign in again, and no code',
+         '9a. a stale sign-in ending another session proceeds, with no ' +
+         'sign-in prompt and no code',
          r.status + ' ' + r.text.slice(0, 300));
-    note(!!authn.sessionById(fayOtherSession) &&
+    note(!authn.sessionById(fayOtherSession) &&
          !!authn.sessionById(faySession) && !!fay.jar.sts_session,
-         '9b. and nothing was ended', faySession + ' ' + fayOtherSession);
+         '9b. the other session ended and this one stayed',
+         faySession + ' ' + fayOtherSession);
     r = await screen.call({ port: port, jar: fay.jar, method: 'POST',
       path: '/logout', headers: { 'content-type': 'application/json',
                                   accept: 'application/json' },
       body: JSON.stringify({ scope: 'selected',
-                             select: ['session:' + fayOtherSession] }) });
-    note(r.status === 403 && r.json &&
-         r.json.error === 'reauthentication_required',
-         '9c. the JSON door answers the same act the same way', r.status);
-    const again = await screen.submit({ port: port, jar: fay.jar,
-      at: owed.view.signIn,
-      fields: { action: 'login', username: 'la-fay', password: 'right' } });
-    note(again.next === 'redirect' && !!authn.sessionById(faySession),
-         '9d. signing in again where the view said keeps the same session',
-         again.next);
-    r = await act(fay.jar, { scope: 'selected',
-                             select: ['session:' + fayOtherSession] },
-                  { csrf: websecurity.tokenFor(faySession) });
-    note(r.status === 200 && r.json && r.json.ok === true &&
-         !authn.sessionById(fayOtherSession) &&
+                             select: ['session:' + fayThirdSession] }) });
+    note(r.status === HttpStatus.OK && r.json &&
+         r.json.error !== 'reauthentication_required' &&
+         !authn.sessionById(fayThirdSession) &&
          !!authn.sessionById(faySession),
-         '9e. and then the same act ends the other session, and only it',
+         '9c. the JSON door ends another stale session and does not ask',
          r.status + ' ' + r.text.slice(0, 200));
+    r = await act(fay.jar, { scope: 'selected', select: [] },
+                  { csrf: websecurity.tokenFor(faySession) });
+    note(r.status === HttpStatus.OK && r.json && r.json.ok === true &&
+         !(r.json.view && r.json.view.state === 'reauthenticate') &&
+         !(r.json.view && r.json.view.signIn) &&
+         !authn.sessionById(faySession),
+         '9d. an empty selection on a stale sign-in proceeds and asks for ' +
+         'no sign-in', r.status + ' ' + r.text.slice(0, 200));
     const gus = await signIn('la-gus');
     const gusSession = sessionIdOf(gus.jar);
     stale(gusSession);
     r = await act(gus.jar, { scope: 'global' },
                   { csrf: websecurity.tokenFor(gusSession) });
-    note(r.status === 200 && r.json && r.json.ok === true &&
+    note(r.status === HttpStatus.OK && r.json && r.json.ok === true &&
          !authn.sessionById(gusSession),
-         '9f. signing yourself out everywhere is never asked', r.status);
+         '9e. signing yourself out everywhere proceeds', r.status);
     config.clearOverride('account.recentAuthMinutes');
     const pages = require(ROOT_DIR + '/logout/web_signout_pages');
-    const drawn = pages.render('/logout', owed.view, { t: {
-      html: function (key) {
-        return '[' + key + ']';
-      },
-      text: function (key) {
-        return key;
-      } } });
-    note(drawn.indexOf('[logout.reauthenticate.lead]') > 0 &&
-         drawn.indexOf('[logout.reauthenticate.signIn]') > 0 &&
-         drawn.indexOf('data-sts-navigate="1"') > 0 &&
-         drawn.indexOf('href="' + String(owed.view.signIn)
-           .replace(/&/g, '&amp;')) > 0,
-         '9g. the page draws that view as a sentence and a link to sign in ' +
-         'again, in the catalogs\' words', drawn.slice(0, 300));
+    const drawn = pages.render('/logout', {
+      state: 'reauthenticate', signIn: '/authn/login?return=%2Flogout' }, {
+      t: {
+        html: function (key) {
+          return '[' + key + ']';
+        },
+        text: function (key) {
+          return key;
+        } } });
+    note(drawn.indexOf('[logout.reauthenticate.lead]') < 0 &&
+         drawn.indexOf('[logout.reauthenticate.signIn]') < 0 &&
+         drawn.indexOf('/authn/login') < 0,
+         '9f. the page draws no sign-in prompt for a view that names one',
+         drawn.slice(0, 300));
 
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify(findings));
@@ -607,7 +625,10 @@ async function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   LA_ROOT: ROOT, LA_OUT: out }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT

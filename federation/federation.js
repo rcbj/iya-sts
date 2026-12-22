@@ -172,7 +172,7 @@ const ModelTables = require('../common/model_tables');
 const FACTS = ModelTables.facts('federationRelationship');
 const LISTS = FACTS.lists;
 const config = require('./../common/config');
-const { log, nowSec, randomId } = require('./../common/helpers');
+const { log } = require('./../common/helpers');
 // The release index below is per trust realm. A LEAF requiring only `config`,
 // so rule 3o's "requires nothing heavier" stays true.
 const realms = require('./../common/realms');
@@ -212,6 +212,8 @@ const consumerProviders = require('./consumer_providers');
 // The attributes no outside source may write (#94): a map naming one as its
 // target is refused. A leaf, so this require closes no cycle.
 const SourcedAttributes = require('./../common/sourced_attributes');
+// The bound on an administrator's regular expression (#2220).
+const PatternSafety = require('./../common/pattern_safety');
 
 // ---------------------------------------------------------------------------
 // THE TWO ROLES. Which end of the relationship THIS SERVICE is.
@@ -594,68 +596,14 @@ function subjectPolicyOf(record) {
 // substring one, which is XACML's regexp-match lesson (xacml_functions.js)
 // read again: an unanchored pattern admits far more than it names.
 // ---------------------------------------------------------------------------
-const PATTERN_MAX = 256;
-const PATTERN_INPUT_MAX = 1024;
+const FederationProperties = require('./properties');
+const PATTERN_MAX = FederationProperties.PATTERN_MAX;
+const PATTERN_INPUT_MAX = FederationProperties.PATTERN_INPUT_MAX;
 
-// Whether a group that holds a quantifier or an alternation (at any depth) is
-// itself followed by a quantifier. A scan rather than a regex over the
-// pattern, because the groups nest and a regex cannot count them. Escapes and
-// character classes are stepped over: `[+]` is a plus sign, not a quantifier.
-function nestedQuantifier(pattern) {
-  log.debug("Entering nestedQuantifier().");
-  const stack = [];
-  let i = 0;
-  let found = false;
-  // No Entering/Leaving pair in quantifierAt(): it runs for every character
-  // of the pattern, and a pair per character would drown the log.
-  const quantifierAt = function (at, withOptional) {
-    const c = pattern.charAt(at);
-    return c === '+' || c === '*' || c === '{' || (withOptional && c === '?');
-  };
-  while (i < pattern.length && !found) {
-    const c = pattern.charAt(i);
-    if (c === '\\') {
-      i += 2;
-      continue;
-    }
-    if (c === '[') {
-      let j = i + 1;
-      while (j < pattern.length && pattern.charAt(j) !== ']') {
-        j += pattern.charAt(j) === '\\' ? 2 : 1;
-      }
-      i = j + 1;
-      if (quantifierAt(i, false) && stack.length) {
-        stack[stack.length - 1].risky = true;
-      }
-      continue;
-    }
-    if (c === '(') {
-      stack.push({ risky: false });
-      i += 1;
-      continue;
-    }
-    if (c === ')') {
-      const group = stack.pop() || { risky: false };
-      i += 1;
-      const quantified = quantifierAt(i, true);
-      if (group.risky && quantified) {
-        found = true;
-      }
-      if (stack.length && (group.risky || quantifierAt(i, false))) {
-        stack[stack.length - 1].risky = true;
-      }
-      continue;
-    }
-    if (stack.length && (c === '|' || quantifierAt(i, false) ||
-                         (c === '?' && i > 0 &&
-                          pattern.charAt(i - 1) !== '('))) {
-      stack[stack.length - 1].risky = true;
-    }
-    i += 1;
-  }
-  log.debug("Leaving nestedQuantifier(). " + found);
-  return found;
-}
+// The scan for the exponential shape lives in `common/pattern_safety.js`
+// since #2220, which XACML, SPIFFE and RFC 9396 access types use too; this
+// module was its first caller and keeps its own bounds (PATTERN_MAX,
+// PATTERN_INPUT_MAX) and its own anchoring.
 
 /**
  * Says why a `fedSubjectPattern` may not be used: too long, a backreference, a
@@ -672,24 +620,15 @@ function subjectPatternProblem(text) {
     log.debug("Leaving subjectPatternProblem(). Empty is no pattern.");
     return '';
   }
-  if (pattern.length > PATTERN_MAX) {
-    log.debug("Leaving subjectPatternProblem(). Too long.");
-    return 'it is ' + pattern.length + ' characters long, and at most ' +
-           PATTERN_MAX + ' are accepted';
-  }
-  if (/\\[1-9]|\\k</.test(pattern)) {
-    log.debug("Leaving subjectPatternProblem(). A backreference.");
-    return 'it uses a backreference, which a pattern here may not';
-  }
-  // A group whose body carries a quantifier or an alternation, followed by a
-  // quantifier — at any depth. Read on the source text by nestedQuantifier(),
-  // so it errs towards refusing: `([a-z]+)?` is refused too, and `[a-z]+`
-  // does the same job without the group.
-  if (nestedQuantifier(pattern)) {
-    log.debug("Leaving subjectPatternProblem(). A nested quantifier.");
-    return 'it applies a quantifier to a group that is itself quantified ' +
-           'or an alternation, the shape that makes a match take ' +
-           'exponential time; write the repetition once';
+  // Too long, a backreference, or a group whose body carries a quantifier
+  // or an alternation followed by a quantifier, at any depth — read on the
+  // source text by `PatternSafety`, so it errs towards refusing:
+  // `([a-z]+)?` is refused too, and `[a-z]+` does the same job without the
+  // group.
+  const unsafe = PatternSafety.problem(pattern, PATTERN_MAX);
+  if (unsafe) {
+    log.debug("Leaving subjectPatternProblem(). " + unsafe);
+    return unsafe;
   }
   try {
     new RegExp('^(?:' + pattern + ')$');
@@ -1637,6 +1576,23 @@ function readinessOf(record) {
       missing.push('fedUserinfoUrl (or fedJwks / fedJwksUri, if the access ' +
                    'token is a JWT)');
     }
+    // KEYS SAY THE ACCESS TOKEN IS READ AS A JWT, AND RFC 9068 SECTION 4 STEP
+    // 4 THEN NEEDS AN AUDIENCE (#2980). The relationship is that token's
+    // resource server, and a resource server that knows no identifier for
+    // itself cannot refuse a token the partner minted for another API — so
+    // the keys without the audience are a configuration that half-works, and
+    // are named here like any other missing field rather than refused at
+    // every sign-in. There is no default to derive: section 3's default
+    // audience is the authorization server's to choose, and fedClientId names
+    // the client, not a resource.
+    if (record.fedProtocol === 'oauth2' &&
+        (String(record.fedJwks || '').trim() ||
+         String(record.fedJwksUri || '').trim()) &&
+        !String(record.fedAccessTokenAudience || '').trim()) {
+      missing.push('fedAccessTokenAudience (the aud a JWT access token ' +
+                   'must carry, RFC 9068 section 4; fedJwks / fedJwksUri ' +
+                   'say the access token is read as a JWT)');
+    }
   }
   // RFC 8705's tls_client_auth (#931) authenticates with the client
   // certificate only a FAPI 1.0 Advanced relationship holds; named anywhere
@@ -1733,7 +1689,8 @@ function defaultManagementFor(family, keyType) {
     log.debug("Leaving defaultManagementFor(). A post-quantum key.");
     return MANAGEMENT_FOR_KEY[keyType][0];
   }
-  const ec = keyType === 'ec-p256';
+  // Any EC key type agrees (#2660 added ec-p384 beside ec-p256).
+  const ec = /^ec-/.test(String(keyType));
   log.debug("Leaving defaultManagementFor().");
   return family === 'jose' ? (ec ? 'ECDH-ES' : 'RSA-OAEP-256')
                            : (ec ? 'ecdh-es' : 'rsa-oaep');
@@ -2071,8 +2028,8 @@ function encryptionFieldProblem(record, field, value) {
              message: value + ' is a post-quantum key for an OpenID ' +
                       'Connect ID Token (JWE). A SAML 2.0 or WS-Federation ' +
                       'assertion is XML Encryption, which defines no ' +
-                      'post-quantum key transport; use rsa-3072 or ' +
-                      'ec-p256.' };
+                      'post-quantum key transport; use ' +
+                      LISTS.classicalKeyTypes.join(', ') + '.' };
   }
   const allowed = field === 'fedEncryptionKeyType' ? ENCRYPTION_KEY_TYPES
     : field === 'fedKeyManagementAlgorithm'
@@ -2177,27 +2134,101 @@ function clientCertificateOf(record) {
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// THE EVIDENCE A CLIENT CERTIFICATE ROW CARRIES ABOUT ITSELF (#2615).
+//
+// The OpenID Foundation's FAPI client plan `fapi1adv-mtls-cl` failed three
+// times (GitHub Actions runs 43672106260, 48262693132, 48635306732) with the
+// suite refusing the certificate this service presented: the relationship
+// had been issued ONE certificate, its serial and x5t#S256 logged by
+// `issue()` and registered at the suite, and two seconds later the token
+// request presented a different one and `GET /admin-api/federation` showed
+// that different one too — a certificate no logged issuance had made. The
+// writer was not found by reading the code, so every write and every
+// presentation now says, in one line, which certificate it is: its serial,
+// x5t#S256, subject, issuer and notBefore, and the realm, relationship,
+// process and caller `issue()` recorded on the row when it made it
+// (`issuedIn`). A row that names another realm or relationship was copied;
+// a row with no `issuedIn` was written before #2615 or by something that is
+// not `issue()`. Never the private key.
+// ---------------------------------------------------------------------------
+/**
+ * One line's worth of evidence about a client certificate row.
+ *
+ * @param row - the parsed row, or null
+ * @returns the description
+ */
+function clientCertificateEvidence(row) {
+  log.debug("Entering clientCertificateEvidence().");
+  if (!row) {
+    log.debug("Leaving clientCertificateEvidence(). None.");
+    return 'none';
+  }
+  const at = row.issuedIn || {};
+  const out = 'serial ' + String(row.serialHex || '?') + ', x5t#S256 ' +
+    String(row.x5tS256 || '?') + ', subject "' + String(row.subject || '') +
+    '", issuer "' + String(row.issuer || '?') + '", notBefore ' +
+    String(row.notBefore || '?') + ', ' +
+    (at.realm !== undefined
+      ? 'issued in "' + (at.realm || 'default') + '" for ' +
+        String(at.relationship || '?') + ' by ' + String(at.caller || '?') +
+        ' (pid ' + String(at.pid || '?') + ', thread ' +
+        String(at.thread === undefined ? '?' : at.thread) + ') at ' +
+        String(at.at || '?')
+      : 'with no record of where it was issued (a row written before ' +
+        '#2615, or not by issue())');
+  log.debug("Leaving clientCertificateEvidence().");
+  return out;
+}
+
+/**
+ * The frames that called the current function, compact, for a log line
+ * that has to say who wrote something (#2615).
+ *
+ * @returns the frames, innermost first, joined with ` < `
+ */
+function callerFrames() {
+  log.debug("Entering callerFrames().");
+  const frames = String(new Error('caller').stack || '').split('\n')
+    .slice(2, 10).map(function (line) {
+      return line.trim().replace(/^at /, '');
+    });
+  log.debug("Leaving callerFrames().");
+  return frames.join(' < ');
+}
+
 /**
  * Writes a relationship's client certificate row and audits it; the one
- * writer, for `federation_client_certificate.ts`.
+ * writer, for `federation_client_certificate.ts`. It logs what it wrote
+ * and what it replaced, and who called (#2615), and tells the directory the
+ * write is this one's, so `ldap/ldap_server.js` can name any OTHER write
+ * that changes the attribute (`STS-LDAP-0305`).
  *
  * @param id - the relationship id
  * @param row - the row, private key sealed by the caller
  * @param why - the audit sentence
+ * @param caller - who asked, for the log line
  * @returns whether the directory took it
  */
-function writeClientCertificate(id, row, why) {
+function writeClientCertificate(id, row, why, caller) {
   log.debug("Entering writeClientCertificate(). id=" + id);
   const record = get(id);
   if (!record) {
     log.debug("Leaving writeClientCertificate(). No such relationship.");
     return false;
   }
+  const previous = clientCertificateOf(record);
   record.fedClientCertificate = JSON.stringify(row);
-  if (!persist(record)) {
+  if (!persist(record, why, { clientCertificateWrite: true })) {
     log.debug("Leaving writeClientCertificate(). The directory refused it.");
     return false;
   }
+  log.info('federation: ' + id + ' in "' + (realms.currentId() || 'default') +
+           '" — fedClientCertificate written by ' +
+           String(caller || 'an unnamed caller') + ': ' +
+           clientCertificateEvidence(row) + '. It replaces: ' +
+           clientCertificateEvidence(previous) + '. Called from ' +
+           callerFrames() + '.');
   recordChange('federation.client-certificate', record,
                why + ' on the federation relationship ' + id,
                { serial: String(row.serialHex || ''),
@@ -3241,9 +3272,13 @@ function announceReleaseChange(id, before, after) {
 // ---------------------------------------------------------------------------
 // WRITING.
 // ---------------------------------------------------------------------------
-function persist(record, why) {
+// `options.clientCertificateWrite` says the write is
+// writeClientCertificate()'s, the one writer of fedClientCertificate
+// (#2615): the directory names any other write that changes it.
+function persist(record, why, options) {
   log.debug('Entering persist(). id=' + record.fedId);
-  const ok = directory.writeFederation(record.fedId, attributesFor(record));
+  const ok = directory.writeFederation(record.fedId, attributesFor(record),
+                                       options || {});
   log.debug('Leaving persist(). ' + (ok ? 'Written.' : 'Refused by the ' +
                                                        'directory.'));
   return ok;
@@ -3684,10 +3719,71 @@ function attributeMapProblem(value) {
 // per sign-in. In `sts_minted` on postgres, so it ages out with
 // `persistence.mintedRetention` like any observation.
 // ---------------------------------------------------------------------------
-const UNMAPPED_CAP = 50;
-const UNMAPPED_REFRESH_MS = 60 * 60 * 1000;
+const UNMAPPED_CAP = FederationProperties.UNMAPPED_CAP;
+const UNMAPPED_REFRESH_MS = FederationProperties.UNMAPPED_REFRESH_MS;
+// TWO NODES recording names for one relationship each wrote the list they
+// read, so one node's new names could vanish until a sign-in brought them
+// again (#2903). The rows merge (`mergeUnmapped()`): the union of the
+// names, each the copy seen later, the earlier `first` kept, and the cap
+// applied by `last` as `recordUnmapped()` applies it. Display only.
 const unmappedSeen = realms.map({ persist: 'federation.unmapped',
-                                 retain: 'age' });
+                                 retain: 'age',
+                                 mergeRow: function (mine, theirs) {
+                                   return mergeUnmapped(mine, theirs);
+                                 },
+                                 mergeOnApply: true,
+                                 // One row every sign-in through the
+                                 // relationship writes (#1590).
+                                 independent: 'what a partner sent was sent' });
+
+/**
+ * Two nodes' copies of one relationship's unmapped names, merged (#2903):
+ * the store's `mergeRow`. Pure, and the same whichever side is `mine`.
+ *
+ * @param mine - this node's copy, or null
+ * @param theirs - the stored copy, or null
+ * @returns `{ names }`, at most UNMAPPED_CAP of them
+ */
+function mergeUnmapped(mine, theirs) {
+  log.debug('Entering mergeUnmapped().');
+  if (!mine || !theirs) {
+    log.debug('Leaving mergeUnmapped(). One side.');
+    return mine || theirs;
+  }
+  const names = {};
+  [mine, theirs].forEach(function (row) {
+    const held = (row && row.names) || {};
+    Object.keys(held).forEach(function (key) {
+      const one = held[key];
+      const was = names[key];
+      if (!one) {
+        return;
+      }
+      if (!was) {
+        names[key] = Object.assign({}, one);
+        return;
+      }
+      const later = (one.last || 0) > (was.last || 0) ||
+        ((one.last || 0) === (was.last || 0) &&
+         JSON.stringify(one) > JSON.stringify(was)) ? one : was;
+      const firsts = [Number(one.first) || 0, Number(was.first) || 0]
+        .filter(function (at) {
+          return at > 0;
+        });
+      names[key] = Object.assign({}, later, {
+        first: firsts.length ? Math.min.apply(null, firsts) : later.first });
+    });
+  });
+  const kept = Object.keys(names).sort(function (a, b) {
+    return (names[b].last - names[a].last) || (a < b ? -1 : 1);
+  }).slice(0, UNMAPPED_CAP);
+  const out = {};
+  kept.forEach(function (key) {
+    out[key] = names[key];
+  });
+  log.debug('Leaving mergeUnmapped(). ' + kept.length + ' name(s).');
+  return { names: out };
+}
 
 /**
  * Records the names a partner sent that were not written, for the console.
@@ -3944,6 +4040,17 @@ function update(id, change) {
   if (field === 'fedSigningCertificate') {
     record[field] = String(record[field]).replace(/-----[^-]+-----/g, '')
                                          .replace(/\s+/g, '');
+    // UNDER THE REALM'S RSA FLOOR FOR XML SIGNATURES (ASVS 5.0.0 11.2.3): a
+    // partner certificate every assertion of which would be refused is
+    // refused here, naming the two settings that would admit it.
+    const weak = record[field] &&
+      require('../common/crypto').xmlRsaFloorRegistrationProblem(
+        record[field], { kind: 'federation', name: String(id) });
+    if (weak) {
+      log.debug('Leaving update(). Under the RSA floor.');
+      return errorCodes.mark({ ok: false, errors: ['fedSigningCertificate is ' +
+                               'refused: ' + weak + '.'] }, 'STS-KEYS-0256');
+    }
     // Its fields, at the door, under paranoid PKI mode (#1360): its chain and
     // revocation are asked at the use. Lazily: the door reaches the authority.
     const paranoid = record[field] && require('../common/certificate_trust')
@@ -4017,10 +4124,17 @@ function update(id, change) {
   // value may be one the new key cannot do, and a relationship whose
   // algorithm and key disagree accepts nothing. The key itself is issued by
   // the action that called this — see admin-core's federationAction().
+  // One the new key CAN do is kept (#2660): ec-p256 to ec-p384 leaves an
+  // ECDH-ES+A256KW relationship on ECDH-ES+A256KW, which its partner is
+  // configured for, rather than moving it to the default under it.
   if (row.name === 'fedEncryptionKeyType' && value !== '' &&
       value !== before) {
-    record.fedKeyManagementAlgorithm =
-      defaultManagementFor(encryptionFamilyOf(record), value);
+    const kept = String(record.fedKeyManagementAlgorithm || '');
+    if (!(MANAGEMENT_FOR_KEY[value] &&
+          MANAGEMENT_FOR_KEY[value].indexOf(kept) >= 0)) {
+      record.fedKeyManagementAlgorithm =
+        defaultManagementFor(encryptionFamilyOf(record), value);
+    }
   }
   // The two sign-out switches default ON (#167), so an empty value is TRUE.
   if (row.name === 'fedAcceptSignout' ||
@@ -4551,7 +4665,12 @@ function recordFailure(id, why) {
     }
     record.fedLastError = String(why || 'refused, with no reason recorded');
     record.fedLastErrorAt = generalizedTime();
-    persist(record);
+    // OUTSIDE THE OPERATION'S UNIT (#1590 P1): the sign-in it describes is
+    // often answered 502 and rolled back, and the record of why is the one
+    // thing that must outlive it — as the audit row below does.
+    require('../persistence/write_scope').independent(function () {
+      persist(record);
+    });
     forgetReleaseIndexes();
     // An audit row as well as the attribute, because the attribute holds ONE
     // failure and somebody debugging a partner that intermittently fails needs
@@ -4755,6 +4874,7 @@ module.exports = {
   // and by nothing else.
   releaseFilterFor: releaseFilterFor,
   recordUnmapped: recordUnmapped,
+  mergeUnmapped: mergeUnmapped,
   unmappedOf: unmappedOf,
   create: create,
   update: update,
@@ -4785,6 +4905,7 @@ module.exports = {
   DISCOVERED_FIELDS: DISCOVERED_FIELDS,
   writeEncryptionKeys: writeEncryptionKeys,
   clientCertificateOf: clientCertificateOf,
+  clientCertificateEvidence: clientCertificateEvidence,
   writeClientCertificate: writeClientCertificate,
   remove: remove,
   recordUse: recordUse,

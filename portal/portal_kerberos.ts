@@ -52,7 +52,6 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import credentials = require('../common/credentials');
-import validation = require('../common/validation');
 import ModelZod = require('../common/model_zod');
 
 type Json = any;
@@ -61,9 +60,6 @@ type AccountAnswering<K extends keyof IyaApi.Account.Operations> =
   import('../types/account-api').AccountAnswering<K>;
 type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
-
-const vz = validation.z;
-const vt = validation.types;
 
 const KEYTAB_FORM = ModelZod.body('account', 'makeKeytab');
 
@@ -133,7 +129,11 @@ class PortalKerberos {
                      current: !!keys.current,
                      etypes: (keys.etypes || []).map(function (one: Json) {
                        return { name: String(one.name) };
-                     }) } : null
+                     }) } : null,
+      // The keytab this person exported, and whether it still signs in
+      // (#2404): `will-expire` before their next sign-in with the password
+      // derives the keys again, `out-of-date` after.
+      keytab: state.keytab || null
     };
     if (made) {
       out.made = { principal: String(made.principal || ''),

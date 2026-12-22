@@ -1,0 +1,897 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: release_floats.js
+//
+// ===========================================================================
+// WHICH FLOATING IMAGE TAGS A PUBLISHED RELEASE MAY MOVE (#2806, rcbj
+// 2026-12-17).
+//
+// `tests/tools/release-floats.js` decides, when a GitHub release is
+// published, whether it may move `latest` and its line's `M.N`: only a
+// published release moves anything; `latest` only when it is at least every
+// published release; `M.N` only when it is at least every published release
+// of its line; and neither ever to a lower M.N.O than the image it names now
+// (released or not, its build number ignored). It also says whether a
+// maintenance line is below main's. Several lines are patched at once, so
+// the cases are a release of an older line beside a newer one.
+//
+// WHY IN PROCESS: the rule runs in a CI workflow, and every case below is a
+// set of releases and registry states no running service could be asked
+// about. The command line is driven in a child too, with the release tags on
+// its stdin, because that is the form the workflow runs.
+//
+// AND THE COMMANDS AROUND IT FAIL CLOSED (#2806, third review): the merger
+// stubbed `latest` to answer 503, and `publish-images.sh floats` read it as
+// "no such tag", exited 0 and moved `1.1` and `latest` in both registries.
+// The last sections run `publish-images.sh floats` and `check-held` as the
+// workflows do, with `curl`, `docker` and `gh` replaced by stubs that play
+// a registry (STUBS below): a 503, a 401 or a refused token must fail the
+// run and push nothing, and a release's tags must hold THIS build's image
+// config, so a full re-run's different image under the same version is
+// refused.
+//
+// AND WHICH PULL REQUESTS A WAITING RUN ALREADY HOLDS (2026-12-18): the
+// 1.1.1 run was refused as stale for two of its own ancestors, because a
+// shallow clone answered the question. `publish-images.sh in-run` asks
+// GitHub's compare API and fails when it cannot tell.
+//
+// AND THE OPERATOR'S OVERRIDE (rcbj, 2026-12-17): `publish-images.sh
+// point-latest SOURCE`, which point-latest.yml runs behind the `release`
+// approval, points `latest` at an existing tag outside a published release.
+// `pointLatest()` is rule 4 alone (never lower, equal allowed, a build number
+// ignored), and the stub registry holds the rest: the same image in both
+// registries goes through, copied from the digest read; different images,
+// SOURCE absent in one registry, a lower M.N.O than `latest`, and a 503, a
+// 401 or a refused token anywhere each fail and move nothing; and no `gh`
+// is ever called (no git tag, no release).
+// ===========================================================================
+
+delete process.env.CONFIG_FILE;
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const cp = require('child_process');
+
+const rf = require('./tools/release-floats');
+
+const log = require('bunyan').createLogger({ name: 'release_floats',
+  level: process.env.LOG_LEVEL || 'info' });
+
+// 2026-12-17: `latest` names the 1.2.0 candidate, whose release is a draft.
+const CANDIDATE_120 = '1.2.0.20261214144905';
+
+const SCRIPT = path.join(__dirname, 'tools', 'publish-images.sh');
+
+// The stubs, each a bash script on PATH ahead of the real ones. STATE holds
+// `repo tag answer` lines: an answer is `404`, `401`, `503`, or
+// `version:config` (a 200 whose manifest names that config digest).
+// TOKEN_FAIL makes every token request for a URL containing it fail.
+const STUBS = {
+  curl: [
+    '#!/bin/bash',
+    'out=/dev/null; hdr=/dev/null; url=""; fmt=""',
+    'while [ $# -gt 0 ]; do',
+    '  case "$1" in',
+    '    -o) out="$2"; shift ;;',
+    '    -D) hdr="$2"; shift ;;',
+    '    -w) fmt="$2"; shift ;;',
+    '    -H) shift ;;',
+    '    https://*) url="$1" ;;',
+    '  esac',
+    '  shift',
+    'done',
+    'echo "curl ${url}" >> "${STUB_DIR}/calls"',
+    'case "${url}" in',
+    '  *"/token?"*)',
+    '    if [ -n "${TOKEN_FAIL:-}" ] && [[ "${url}" == *"${TOKEN_FAIL}"* ]]',
+    '    then echo "curl: (22) 503" >&2; exit 22; fi',
+    '    echo \'{"token":"t"}\'; exit 0 ;;',
+    'esac',
+    'rest="${url#https://}"; host="${rest%%/*}"; rest="${rest#*/v2/}"',
+    'path="${rest%/manifests/*}"; tag="${rest##*/manifests/}"',
+    'if [ "${host}" = ghcr.io ]; then repo="ghcr.io/${path}"; ' +
+      'else repo="docker.io/${path}"; fi',
+    'answer="$(awk -v r="${repo}" -v t="${tag}" ' +
+      '\'$1 == r && $2 == t { print $3 }\' "${STUB_DIR}/state")"',
+    'answer="${answer:-404}"',
+    // `a|b|…`: the first read answers a, the next b, the last one after.
+    'if [[ "${answer}" == *"|"* ]]; then',
+    '  key="$(printf %s "${repo}:${tag}" | tr "/:" "__")"',
+    '  n="$(cat "${STUB_DIR}/n_${key}" 2>/dev/null || echo 0)"',
+    '  echo $((n + 1)) > "${STUB_DIR}/n_${key}"',
+    '  IFS="|" read -ra parts <<<"${answer}"',
+    '  i="${n}"; [ "${i}" -ge "${#parts[@]}" ] && i=$((${#parts[@]} - 1))',
+    '  answer="${parts[${i}]}"',
+    'fi',
+    'case "${answer}" in',
+    '  404|401|503) : > "${out}"; : > "${hdr}"; ' +
+      'printf %s "${answer}"; exit 0 ;;',
+    'esac',
+    'version="${answer%%:*}"; config="${answer#*:}"',
+    'digest="sha256:$(printf %s "${repo}:${tag}:${answer}" | sha256sum | ' +
+      'cut -c1-64)"',
+    'echo "${digest} ${version}" >> "${STUB_DIR}/digests"',
+    'printf \'{"config":{"digest":"%s"}}\' "${config}" > "${out}"',
+    'printf \'HTTP/1.1 200 OK\\r\\nDocker-Content-Digest: %s\\r\\n\' ' +
+      '"${digest}" > "${hdr}"',
+    'printf 200'
+  ],
+  docker: [
+    '#!/bin/bash',
+    'echo "docker $*" >> "${STUB_DIR}/calls"',
+    'if [ "$1" = run ]; then',
+    '  image="$5"; digest="${image##*@}"',
+    '  v="$(awk -v d="${digest}" \'$1 == d { print $2 }\' ' +
+      '"${STUB_DIR}/digests" | tail -n 1)"',
+    '  printf \'{"version":"%s"}\' "${v}"',
+    'fi',
+    'exit 0'
+  ],
+  gh: [
+    '#!/bin/bash',
+    'echo "gh $*" >> "${STUB_DIR}/calls"',
+    'case "$*" in',
+    '  *releases/tags/*) printf \'false\\tfalse\\n\' ;;',
+    '  *"releases?per_page"*) printf \'%s\\n\' ${RELEASES} ;;',
+    '  *) exit 1 ;;',
+    'esac'
+  ]
+};
+
+/**
+ * Runs publish-images.sh ARGS against a stub registry in STATE (lines of
+ * `repo tag answer`). Returns { status, calls, stderr }.
+ */
+function stubbed(args, state, env) {
+  log.debug("Entering stubbed().");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'publish-stub-'));
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin);
+  Object.keys(STUBS).forEach(function (name) {
+    fs.writeFileSync(path.join(bin, name), STUBS[name].join('\n') + '\n',
+      { mode: 0o755 });
+  });
+  fs.writeFileSync(path.join(dir, 'state'), state.join('\n') + '\n');
+  fs.writeFileSync(path.join(dir, 'digests'), '');
+  fs.writeFileSync(path.join(dir, 'calls'), '');
+  const r = cp.spawnSync('bash', [SCRIPT].concat(args), {
+    cwd: path.join(__dirname, '..'),
+    encoding: 'utf8',
+    env: Object.assign({}, process.env, {
+      PATH: bin + ':' + path.dirname(process.execPath) + ':' +
+        process.env.PATH,
+      STUB_DIR: dir,
+      GITHUB_REPOSITORY: 'rcbj/iya-sts',
+      GITHUB_STEP_SUMMARY: path.join(dir, 'summary'),
+      GITHUB_ENV: path.join(dir, 'env'),
+      GITHUB_OUTPUT: path.join(dir, 'output'),
+      RUNNER_TEMP: dir
+    }, env || {})
+  });
+  const calls = fs.readFileSync(path.join(dir, 'calls'), 'utf8');
+  function maybe(f) {
+    return fs.existsSync(path.join(dir, f)) ?
+      fs.readFileSync(path.join(dir, f), 'utf8') : '';
+  }
+  const output = maybe('output');
+  const published = maybe('published-images.md');
+  const summaryFile = path.join(dir, 'summary');
+  const summary = fs.existsSync(summaryFile) ?
+    fs.readFileSync(summaryFile, 'utf8') : '';
+  fs.rmSync(dir, { recursive: true, force: true });
+  log.debug("Leaving stubbed().");
+  return { status: r.status, calls: calls, stderr: r.stderr,
+    summary: summary, output: output, published: published };
+}
+
+/**
+ * Both images in both registries, each tag given as `tag answer` (the
+ * service's answer; the PEP's is the same with its own config).
+ */
+function registry(tags) {
+  log.debug("Entering registry().");
+  const out = [];
+  ['ghcr.io/rcbj', 'docker.io/iyasec'].forEach(function (reg) {
+    ['iya-sts', 'iya-sts-xacml-pep'].forEach(function (name) {
+      Object.keys(tags).forEach(function (tag) {
+        let answer = tags[tag];
+        if (typeof answer === 'function') {
+          answer = answer(reg, name);
+        }
+        if (answer !== null) {
+          out.push(reg + '/' + name + ' ' + tag + ' ' + answer);
+        }
+      });
+    });
+  });
+  log.debug("Leaving registry().");
+  return out;
+}
+
+function cfg(c) {
+  log.debug("Entering cfg().");
+  log.debug("Leaving cfg().");
+  return 'sha256:' + c.repeat(64);
+}
+
+function imagetoolsCalls(calls) {
+  log.debug("Entering imagetoolsCalls().");
+  log.debug("Leaving imagetoolsCalls().");
+  return calls.split('\n').filter(function (l) {
+    return /imagetools create/.test(l);
+  });
+}
+
+function stubSections(t) {
+  log.debug("Entering stubSections().");
+  t.log.info('=== publish-images.sh floats against a registry that fails ===');
+  const releases = { RELEASES: 'v1.1.0 v1.1.1' };
+  function floatsState(latest) {
+    return registry({
+      '1.1.1': '1.1.1.9:' + cfg('a'),
+      '1.1': '1.1.0.5:' + cfg('b'),
+      'latest': latest
+    });
+  }
+  const base = stubbed(['floats', 'v1.1.1'],
+    floatsState(CANDIDATE_120 + ':' + cfg('c')), releases);
+  const baseMoves = imagetoolsCalls(base.calls);
+  t.check(base.status === 0 && baseMoves.length === 4 &&
+          baseMoves.every(function (l) {
+            return /:1\.1 /.test(l);
+          }),
+  'the stub registry works: 1.1.1 moves `1.1` (four copies) and leaves ' +
+  '`latest` on the 1.2.0 candidate', base.stderr + baseMoves.join('\n'));
+  t.check(/^latest_moved=$/m.test(base.output),
+          'floats says `latest` did not move (latest_moved empty)',
+          base.output);
+  const moved = stubbed(['floats', 'v1.1.1'],
+    floatsState('1.1.0.5:' + cfg('b')), releases);
+  t.check(moved.status === 0 && imagetoolsCalls(moved.calls).filter(
+    function (l) {
+      return /:latest /.test(l);
+    }).length === 4 && /^latest_moved=v1\.1\.1$/m.test(moved.output),
+  'with `latest` on 1.1.0, 1.1.1 moves it in both registries and says so ' +
+  '(latest_moved=v1.1.1, for the release job to mark the GitHub release)',
+  moved.stderr.slice(-300) + moved.output);
+  // Another line's release job moves `latest` to 1.2.0 between this run's
+  // read and its copy: the re-read leaves it.
+  const raced = stubbed(['floats', 'v1.1.1'],
+    floatsState('1.1.0.5:' + cfg('b') + '|1.2.0.7:' + cfg('e')), releases);
+  const racedMoves = imagetoolsCalls(raced.calls);
+  t.check(raced.status === 0 && racedMoves.length === 4 &&
+          racedMoves.every(function (l) {
+            return /:1\.1 /.test(l);
+          }) && /^latest_moved=$/m.test(raced.output) &&
+          /holds 1\.2\.0\.7 now/.test(raced.stderr),
+  'two lines at once: `latest` moved to 1.2.0 by another run after it was ' +
+  'read is re-read before the copy and left; `1.1` still moves',
+  raced.stderr.slice(-400) + racedMoves.join('\n'));
+  const absent = stubbed(['floats', 'v1.1.1'], floatsState(null), releases);
+  t.check(absent.status === 0 && imagetoolsCalls(absent.calls).some(
+    function (l) {
+      return /:latest /.test(l);
+    }), 'a `latest` that is ABSENT (404) is moved', absent.stderr);
+  [
+    ['`latest` answering 503 in ghcr.io', { latest: function (reg) {
+      return reg === 'ghcr.io/rcbj' ? '503' : CANDIDATE_120 + ':' + cfg('c');
+    } }, {}],
+    ['`latest` answering 401 in docker.io', { latest: function (reg) {
+      return reg === 'docker.io/iyasec' ? '401' :
+        CANDIDATE_120 + ':' + cfg('c');
+    } }, {}],
+    ['the release\'s own tag answering 503', { '1.1.1': function (reg) {
+      return reg === 'docker.io/iyasec' ? '503' : '1.1.1.9:' + cfg('a');
+    } }, {}],
+    ['the token fetch failing for ghcr.io', {},
+      { TOKEN_FAIL: 'ghcr.io/token' }],
+    ['the token fetch failing for docker.io', {},
+      { TOKEN_FAIL: 'auth.docker.io' }]
+  ].forEach(function (c) {
+    const tags = Object.assign({
+      '1.1.1': '1.1.1.9:' + cfg('a'),
+      '1.1': '1.1.0.5:' + cfg('b'),
+      'latest': CANDIDATE_120 + ':' + cfg('c')
+    }, c[1]);
+    const r = stubbed(['floats', 'v1.1.1'], registry(tags),
+      Object.assign({}, releases, c[2]));
+    t.check(r.status !== 0 && imagetoolsCalls(r.calls).length === 0,
+            c[0] + ': the run fails and moves nothing',
+            'status ' + r.status + '; ' + imagetoolsCalls(r.calls).join('; ') +
+            '; ' + r.stderr.slice(-300));
+  });
+
+  t.log.info('=== publish-images.sh check-held: a release\'s tags are ' +
+             'made once ===');
+  const held = { RELEASE_TAG: '1.1.1', VERSION: '1.1.1.0',
+    PEP_VERSION: '1.1.1.0', STS_ID: cfg('5'), PEP_ID: cfg('6') };
+  function mine(tag) {
+    return function (reg, name) {
+      return tag + ':' + (name === 'iya-sts' ? cfg('5') : cfg('6'));
+    };
+  }
+  [
+    ['nothing published yet', {}, 0],
+    ['every tag already holds this build (a re-run of failed jobs)',
+      { '1.1.1': mine('1.1.1.0'), '1.1.1.0': mine('1.1.1.0') }, 0],
+    ['ghcr.io\'s :1.1.1 holds another build of the same version (a full ' +
+     're-run of a release build)',
+    { '1.1.1': function (reg, name) {
+      return reg === 'ghcr.io/rcbj' && name === 'iya-sts' ?
+        '1.1.1.0:' + cfg('9') : mine('1.1.1.0')(reg, name);
+    }, '1.1.1.0': mine('1.1.1.0') }, 1],
+    ['docker.io\'s PEP :1.1.1.0 holds another image',
+      { '1.1.1.0': function (reg, name) {
+        return reg === 'docker.io/iyasec' && name !== 'iya-sts' ?
+          '1.1.1.0:' + cfg('9') : mine('1.1.1.0')(reg, name);
+      } }, 1],
+    ['a registry answering 503', { '1.1.1': '503' }, 1],
+    ['a registry answering 401', { '1.1.1.0': '401' }, 1]
+  ].forEach(function (c) {
+    const r = stubbed(['check-held'], registry(c[1]), held);
+    t.check(c[2] === 0 ? r.status === 0 : r.status !== 0,
+            'check-held, ' + c[0] + ': ' +
+            (c[2] === 0 ? 'passes' : 'refuses'),
+            'status ' + r.status + '; ' + r.stderr.slice(-300));
+    if (c[2] === 0) {
+      const all = /re-run/.test(c[0]);
+      t.check(r.output === 'pushed=' + all + '\n',
+              'check-held, ' + c[0] + ': pushed=' + all, r.output);
+      t.check(all ? (r.published.match(/^\| `[^`]+:1\.1\.1\.0` \| `sha256:/gm)
+        || []).length === 4 : r.published === '',
+      'check-held, ' + c[0] + ': ' + (all ? 'the digest table of the four ' +
+        'full-version tags, for the release notes, since nothing is ' +
+        'pushed again' : 'no digest table (push writes it)'), r.published);
+    }
+  });
+  const partly = stubbed(['check-held'], registry({
+    '1.1.1': mine('1.1.1.0'), '1.1.1.0': function (reg, name) {
+      return reg === 'docker.io/iyasec' ? null : mine('1.1.1.0')(reg, name);
+    } }), held);
+  t.check(partly.status === 0 && partly.output === 'pushed=false\n',
+          'check-held, this build in ghcr.io only (a push that failed ' +
+          'half way): passes, and pushes again', partly.output +
+          partly.stderr.slice(-300));
+  const tokenless = stubbed(['check-held'], registry({}),
+    Object.assign({ TOKEN_FAIL: 'auth.docker.io' }, held));
+  t.check(tokenless.status !== 0,
+          'check-held, the token fetch failing: refuses', tokenless.stderr);
+  pointSections(t);
+  pushSections(t);
+  log.debug("Leaving stubSections().");
+}
+
+/**
+ * The two pushes (rcbj, 2026-12-17: candidates are ghcr.io only, by
+ * decision): `push-candidate` reaches ghcr.io alone whatever the
+ * environment says; a release's `push` reaches both or refuses.
+ */
+function pushSections(t) {
+  log.debug("Entering pushSections().");
+  t.log.info('=== publish-images.sh push and push-candidate ===');
+  const images = { VERSION: '1.2.0.20261217000000',
+    PEP_VERSION: '1.2.0.20261217000001' };
+  function pushes(calls) {
+    return calls.split('\n').filter(function (l) {
+      return /^docker (push|tag|login) /.test(l);
+    });
+  }
+  // Even with a Docker Hub login recorded and the secrets in the
+  // environment, a candidate goes to ghcr.io only.
+  const cand = stubbed(['push-candidate', '1.2.0-candidate'], [],
+    Object.assign({ DOCKERHUB_PUSH: 'true', DOCKERHUB_USERNAME: 'u',
+      DOCKERHUB_TOKEN: 't' }, images));
+  const cp1 = pushes(cand.calls);
+  t.check(cand.status === 0 && cp1.length === 8 &&
+          cp1.every(function (l) {
+            return / ghcr\.io\/rcbj\/iya-sts(-xacml-pep)?:/.test(l) &&
+              !/docker\.io|iyasec/.test(l);
+          }) && !/docker\.io|iyasec/.test(cand.calls) &&
+          /ghcr\.io only, by decision/.test(cand.summary),
+  'push-candidate: both images, the version and the candidate tag, to ' +
+  'ghcr.io only, even with Docker Hub\'s secrets and login in its ' +
+  'environment; no docker login, and the summary says it is by decision',
+  cand.calls + cand.stderr.slice(-300));
+  const rel = stubbed(['push', '1.2.0'], [],
+    Object.assign({ DOCKERHUB_PUSH: 'true' }, images));
+  const rp = pushes(rel.calls);
+  t.check(rel.status === 0 && rp.length === 16 &&
+          rp.filter(function (l) {
+            return /docker\.io\/iyasec\//.test(l);
+          }).length === 8,
+  'push (a release): both images to both registries', rel.calls);
+  [[{}, 'no login ran'], [{ DOCKERHUB_PUSH: 'false' }, 'DOCKERHUB_PUSH ' +
+    'false (the old optional login)']].forEach(function (c) {
+    const r = stubbed(['push', '1.2.0'], [], Object.assign({}, images, c[0],
+      { DOCKERHUB_PUSH: c[0].DOCKERHUB_PUSH || '' }));
+    t.check(r.status !== 0 && pushes(r.calls).length === 0,
+            'push (a release), ' + c[1] + ': refused, nothing pushed',
+            r.calls + r.stderr.slice(-300));
+  });
+  const optional = stubbed(['docker-hub-login', 'optional'], [],
+    { DOCKERHUB_USERNAME: '', DOCKERHUB_TOKEN: '' });
+  t.check(optional.status !== 0 && !/docker login/.test(optional.calls),
+          'docker-hub-login takes no `optional` any more: refused',
+          optional.stderr.slice(-300));
+  const missing = stubbed(['docker-hub-login'], [],
+    { DOCKERHUB_USERNAME: '', DOCKERHUB_TOKEN: '' });
+  t.check(missing.status !== 0 && !/docker login/.test(missing.calls),
+          'docker-hub-login without the secrets: refused',
+          missing.stderr.slice(-300));
+  log.debug("Leaving pushSections().");
+}
+
+/**
+ * `publish-images.sh point-latest`, the operator's override, against the
+ * stub registry: 2026-12-17's state is ghcr.io's `latest` on the 1.2.0
+ * candidate and docker.io's on main's 27 November build.
+ */
+function pointSections(t) {
+  log.debug("Entering pointSections().");
+  t.log.info('=== publish-images.sh point-latest: the operator\'s ' +
+             'override ===');
+  const MAIN_1127 = '1.2.0.20261127085500';
+  function cand(reg, name) {
+    return CANDIDATE_120 + ':' + (name === 'iya-sts' ? cfg('c') : cfg('d'));
+  }
+  function today(reg, name) {
+    return reg === 'ghcr.io/rcbj' ? cand(reg, name) :
+      MAIN_1127 + ':' + (name === 'iya-sts' ? cfg('7') : cfg('8'));
+  }
+  function pointMoves(calls) {
+    return imagetoolsCalls(calls).filter(function (l) {
+      return /:latest /.test(l);
+    });
+  }
+  const ok = stubbed(['point-latest', '1.2.0-candidate'],
+    registry({ '1.2.0-candidate': cand, latest: today }));
+  const okMoves = pointMoves(ok.calls);
+  const okAll = imagetoolsCalls(ok.calls);
+  t.check(ok.status === 0 && okMoves.length === 4 &&
+          okAll.length === 4 && okMoves.every(function (l) {
+            return /--prefer-index=false/.test(l) &&
+              /@sha256:[0-9a-f]{64}$/.test(l);
+          }) && ['ghcr.io/rcbj', 'docker.io/iyasec'].every(function (reg) {
+            return ['iya-sts', 'iya-sts-xacml-pep'].every(function (name) {
+              return okMoves.some(function (l) {
+                return l.indexOf('--tag ' + reg + '/' + name + ':latest ' +
+                  reg + '/' + name + '@sha256:') >= 0;
+              });
+            });
+          }),
+  'the same image in both registries: `latest` of both images moves in ' +
+  'both, each copied from the digest it checked',
+  'status ' + ok.status + '; ' + okAll.join('\n') + '; ' +
+  ok.stderr.slice(-300));
+  t.check(!/^gh /m.test(ok.calls),
+          'point-latest calls no gh: no git tag, no release', ok.calls);
+  t.check(/operator override/.test(ok.summary) &&
+          ok.summary.indexOf(CANDIDATE_120) >= 0 &&
+          ok.summary.indexOf(MAIN_1127) < 0 &&
+          /\| `docker\.io\/iyasec\/iya-sts-xacml-pep:latest` \|/.test(
+            ok.summary),
+  'point-latest writes its summary: the override, the version and each ' +
+  'image', ok.summary);
+  const pinned = stubbed(['point-latest', CANDIDATE_120],
+    registry({ [CANDIDATE_120]: cand, latest: cand }));
+  t.check(pinned.status === 0 && pointMoves(pinned.calls).length === 4,
+          'a full version as SOURCE, and `latest` already on it (a ' +
+          're-run): goes through', pinned.stderr.slice(-300));
+  const none = stubbed(['point-latest', '1.2.0-candidate'],
+    registry({ '1.2.0-candidate': cand }));
+  t.check(none.status === 0 && pointMoves(none.calls).length === 4,
+          'no `latest` yet in either registry: goes through',
+          none.stderr.slice(-300));
+  const sameRelease = stubbed(['point-latest', '1.2.0-candidate'],
+    registry({ '1.2.0-candidate': cand,
+      latest: '1.2.0.20991231000000:' + cfg('9') }));
+  t.check(sameRelease.status === 0 &&
+          pointMoves(sameRelease.calls).length === 4,
+          '`latest` on a later build of the same M.N.O: goes through (the ' +
+          'build number is ignored)', sameRelease.stderr.slice(-300));
+  [
+    ['the service image differs between the registries (config digest)',
+      { '1.2.0-candidate': function (reg, name) {
+        return reg === 'docker.io/iyasec' && name === 'iya-sts' ?
+          CANDIDATE_120 + ':' + cfg('e') : cand(reg, name);
+      }, latest: today }, {}],
+    ['the PEP image differs between the registries',
+      { '1.2.0-candidate': function (reg, name) {
+        return reg === 'ghcr.io/rcbj' && name !== 'iya-sts' ?
+          CANDIDATE_120 + ':' + cfg('e') : cand(reg, name);
+      }, latest: today }, {}],
+    ['SOURCE absent in docker.io',
+      { '1.2.0-candidate': function (reg, name) {
+        return reg === 'docker.io/iyasec' ? null : cand(reg, name);
+      }, latest: today }, {}],
+    ['SOURCE absent for the PEP in ghcr.io',
+      { '1.2.0-candidate': function (reg, name) {
+        return reg === 'ghcr.io/rcbj' && name !== 'iya-sts' ? null :
+          cand(reg, name);
+      }, latest: today }, {}],
+    ['a lower M.N.O than `latest` holds in one registry',
+      { '1.2.0-candidate': cand, latest: function (reg, name) {
+        return reg === 'docker.io/iyasec' ? '1.3.0.0:' + cfg('9') :
+          today(reg, name);
+      } }, {}],
+    ['SOURCE answering 503 in ghcr.io',
+      { '1.2.0-candidate': function (reg, name) {
+        return reg === 'ghcr.io/rcbj' ? '503' : cand(reg, name);
+      }, latest: today }, {}],
+    ['SOURCE answering 401 in docker.io',
+      { '1.2.0-candidate': function (reg, name) {
+        return reg === 'docker.io/iyasec' ? '401' : cand(reg, name);
+      }, latest: today }, {}],
+    ['`latest` answering 503 in docker.io',
+      { '1.2.0-candidate': cand, latest: function (reg, name) {
+        return reg === 'docker.io/iyasec' ? '503' : today(reg, name);
+      } }, {}],
+    ['`latest` answering 401 in ghcr.io',
+      { '1.2.0-candidate': cand, latest: function (reg, name) {
+        return reg === 'ghcr.io/rcbj' ? '401' : today(reg, name);
+      } }, {}],
+    ['the token fetch failing for ghcr.io',
+      { '1.2.0-candidate': cand, latest: today },
+      { TOKEN_FAIL: 'ghcr.io/token' }],
+    ['the token fetch failing for docker.io',
+      { '1.2.0-candidate': cand, latest: today },
+      { TOKEN_FAIL: 'auth.docker.io' }]
+  ].forEach(function (c) {
+    const r = stubbed(['point-latest', '1.2.0-candidate'], registry(c[1]),
+      c[2]);
+    t.check(r.status !== 0 && imagetoolsCalls(r.calls).length === 0,
+            'point-latest, ' + c[0] + ': fails and moves nothing',
+            'status ' + r.status + '; ' +
+            imagetoolsCalls(r.calls).join('; ') + '; ' +
+            r.stderr.slice(-300));
+  });
+  [['latest', 'SOURCE `latest` itself'], ['', 'no SOURCE'],
+   ['a b', 'a SOURCE that is not a tag'],
+   ['-x', 'a SOURCE that starts with a dash'],
+   ['a/b', 'a SOURCE with a slash'], ['a:b', 'a SOURCE with a colon'],
+   ['x'.repeat(129), 'a SOURCE longer than a tag may be']
+  ].forEach(function (c) {
+    const r = stubbed(['point-latest', c[0]],
+      registry({ '1.2.0-candidate': cand, latest: today }));
+    t.check(r.status !== 0 && imagetoolsCalls(r.calls).length === 0,
+            'point-latest, ' + c[1] + ': refused', r.stderr.slice(-300));
+    // Refused BEFORE any registry is asked (the coordinator, #2806): no
+    // token, manifest or pull, so a bad SOURCE reaches nothing.
+    t.check(!/^(curl|docker) /m.test(r.calls),
+            'point-latest, ' + c[1] + ': makes no registry read at all',
+            r.calls);
+  });
+  log.debug("Leaving pointSections().");
+}
+
+/**
+ * Runs `publish-images.sh in-run SHA PRS_JSON` with `gh` replaced by a stub
+ * that answers the compare API from ANSWERS (`oid status`; a status of
+ * `fail` exits 1, as `gh` does when the call fails). Returns
+ * { status, stdout, stderr, calls }.
+ */
+function inRun(sha, oids, answers) {
+  log.debug("Entering inRun().");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'in-run-stub-'));
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'gh'), [
+    '#!/bin/bash',
+    'echo "gh $*" >> "${STUB_DIR}/calls"',
+    'oid="${2#repos/rcbj/iya-sts/compare/}"; oid="${oid%%...*}"',
+    'a="$(awk -v o="${oid}" \'$1 == o { print $2 }\' ' +
+      '"${STUB_DIR}/answers")"',
+    '[ "${a}" = fail ] && { echo "HTTP 502" >&2; exit 1; }',
+    'printf \'%s\\n\' "${a}"'
+  ].join('\n') + '\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, 'answers'), Object.keys(answers)
+    .map(function (o) {
+      return o + ' ' + answers[o];
+    }).join('\n') + '\n');
+  fs.writeFileSync(path.join(dir, 'calls'), '');
+  const prs = path.join(dir, 'merged.json');
+  fs.writeFileSync(prs, JSON.stringify(oids.map(function (o, i) {
+    return { number: 100 + i, mergeCommit: o ? { oid: o } : null };
+  })));
+  const r = cp.spawnSync('bash', [SCRIPT, 'in-run', sha, prs], {
+    cwd: path.join(__dirname, '..'),
+    encoding: 'utf8',
+    env: Object.assign({}, process.env, {
+      PATH: bin + ':' + process.env.PATH,
+      STUB_DIR: dir,
+      GITHUB_REPOSITORY: 'rcbj/iya-sts'
+    })
+  });
+  const calls = fs.readFileSync(path.join(dir, 'calls'), 'utf8');
+  fs.rmSync(dir, { recursive: true, force: true });
+  log.debug("Leaving inRun().");
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr,
+    calls: calls };
+}
+
+/**
+ * WHICH MERGED PULL REQUESTS A RUN HOLDS is GitHub's answer, never a
+ * shallow clone's (the 1.1.1 run of 2026-12-18, refused for #2802 and
+ * #2812, its own ancestors). Red before: the step asked `git merge-base`
+ * in a shallow clone, which failed on a commit it did not hold, and the
+ * failure read as "not this run's".
+ */
+function inRunSections(t) {
+  log.debug("Entering inRunSections().");
+  t.log.info('=== publish-images.sh in-run: the run\'s own pull ' +
+             'requests, asked of GitHub ===');
+  const SHA = 'eecd5ded29ff02a8787ebfc5daef24f12f1f40cd';
+  const OLD = '35c10cd2ef678e49ee148adcd3a3eb0e3565d474';
+  const SAME = SHA;
+  const LATER = '1111111111111111111111111111111111111111';
+  const SIDE = '2222222222222222222222222222222222222222';
+  const r = inRun(SHA, [OLD, SAME, LATER, SIDE, null],
+    { [OLD]: 'ahead', [SAME]: 'identical', [LATER]: 'behind',
+      [SIDE]: 'diverged' });
+  t.check(r.status === 0 && r.stdout === OLD + '\n' + SAME + '\n',
+          'in-run: an ancestor (ahead) and the run\'s commit (identical) ' +
+          'are the run\'s; a later or a side commit is not, and a pull ' +
+          'request with no merge commit is skipped',
+          'status ' + r.status + ': ' + JSON.stringify(r.stdout) +
+          r.stderr);
+  t.check(/compare\/35c10cd2ef678e49ee148adcd3a3eb0e3565d474\.\.\.eecd5d/
+            .test(r.calls),
+          'in-run asks the compare API OID...SHA (SHA ahead of OID: OID ' +
+          'is its ancestor)', r.calls.trim());
+  const failed = inRun(SHA, [OLD], { [OLD]: 'fail' });
+  t.check(failed.status !== 0 && failed.stdout === '',
+          'in-run: a compare call that fails FAILS the step rather than ' +
+          'reading as "not this run\'s"',
+          'status ' + failed.status + ': ' + failed.stderr.trim());
+  const odd = inRun(SHA, [OLD], { [OLD]: '' });
+  t.check(odd.status !== 0,
+          'in-run: an answer that is no known status fails too',
+          'status ' + odd.status + ': ' + odd.stderr.trim());
+  log.debug("Leaving inRunSections().");
+}
+
+function run(t) {
+  log.debug("Entering run().");
+  t.log.info('=== the rule ===');
+  const cases = [
+    { what: 'the first release, nothing published before and no tags yet',
+      release: '1.0.0', released: ['v1.0.0'], latest: true, line: true },
+    { what: 'a draft (not published) moves nothing',
+      release: '1.1.1', released: ['v1.0.0', 'v1.1.0'],
+      latest: false, line: false },
+    { what: '1.1.1 published, 1.2.0 unreleased, `latest` on 1.1.0: both ' +
+        'move',
+      release: '1.1.1', released: ['v1.0.0', 'v1.1.0', 'v1.1.1'],
+      currentLatest: '1.1.0.20261120072409', currentLine: '',
+      latest: true, line: true },
+    { what: '1.1.1 published while `latest` is the 1.2.0 candidate: `1.1` ' +
+        'moves, `latest` stays on the candidate',
+      release: '1.1.1', released: ['v1.0.0', 'v1.1.0', 'v1.1.1'],
+      currentLatest: CANDIDATE_120, currentLine: '',
+      latest: false, line: true },
+    { what: '1.2.0 then published while `latest` is its own candidate: ' +
+        'equal M.N.O, so both move',
+      release: '1.2.0', released: ['v1.1.0', 'v1.1.1', 'v1.2.0'],
+      currentLatest: CANDIDATE_120, currentLine: '',
+      latest: true, line: true },
+    { what: '1.1.2 after 1.2.0: its line, not latest',
+      release: '1.1.2',
+      released: ['v1.0.0', 'v1.1.0', 'v1.1.1', 'v1.2.0', 'v1.1.2'],
+      currentLatest: '1.2.0.0', currentLine: '1.1.1.0',
+      latest: false, line: true },
+    { what: '1.2.1 after 2.0.0: its line, not latest',
+      release: '1.2.1',
+      released: ['v1.1.2', 'v1.2.0', 'v2.0.0', 'v1.2.1'],
+      currentLatest: '2.0.0.0', currentLine: '1.2.0.0',
+      latest: false, line: true },
+    { what: '2.0.0 itself, with the 1.1 and 1.2 lines out: both move',
+      release: '2.0.0', released: ['v1.1.3', 'v1.2.4', 'v2.0.0'],
+      currentLatest: '1.2.4.0', currentLine: '',
+      latest: true, line: true },
+    { what: 'a release below its own line\'s newest moves neither',
+      release: '1.1.1', released: ['v1.1.1', 'v1.1.2', 'v1.2.0'],
+      currentLatest: '1.2.0.0', currentLine: '1.1.2.0',
+      latest: false, line: false },
+    { what: 'a re-run of the highest published release: equal moves both',
+      release: '1.2.0', released: ['v1.1.0', 'v1.2.0'],
+      currentLatest: '1.2.0.0', currentLine: '1.2.0.0',
+      latest: true, line: true },
+    { what: 'a re-run of an OLDER run of the line, after the line moved ' +
+        'on: neither moves back',
+      release: '1.1.1', released: ['v1.1.1', 'v1.1.2'],
+      currentLatest: '1.1.2.0', currentLine: '1.1.2.0',
+      latest: false, line: false },
+    { what: '`M.N` holding an unreleased higher patch is not taken back ' +
+        'either (main and a same-line branch at once)',
+      release: '1.2.4', released: ['v1.2.4'],
+      currentLatest: '', currentLine: '1.2.5.20270101000000',
+      latest: true, line: false },
+    { what: 'a `M.N` image of another line holds nothing back',
+      release: '1.1.3', released: ['v1.1.3'],
+      currentLatest: '', currentLine: '1.2.0.0',
+      latest: true, line: true },
+    { what: 'compared as numbers, not as text (1.10.0 above 1.9.9)',
+      release: '1.10.0', released: ['v1.9.9', 'v1.2.0', 'v1.10.0'],
+      currentLatest: '1.9.9.0', latest: true, line: true },
+    { what: 'and 1.9.10 above 1.9.9 in its line, under 1.10.0 overall',
+      release: '1.9.10', released: ['v1.9.9', 'v1.10.0', 'v1.9.10'],
+      currentLatest: '1.10.0.0', currentLine: '1.9.9.0',
+      latest: false, line: true },
+    { what: 'build, candidate and malformed tags are not releases',
+      release: '1.1.1',
+      released: ['v1.1.0', 'v1.1.1', 'v1.2.0.20261214144905',
+                 'v1.2.0-candidate', '1.3.0', 'v1.04.0', 'release-9.0.0',
+                 'v2.0', '', '  '],
+      latest: true, line: true },
+    { what: 'whitespace around a tag is trimmed',
+      release: '1.1.1', released: ['v1.1.1', '  v1.2.0 \r'],
+      latest: false, line: true }
+  ];
+  cases.forEach(function (c) {
+    const got = rf.releaseFloats({ release: c.release, released: c.released,
+      currentLatest: c.currentLatest, currentLine: c.currentLine });
+    t.check(got.ok === true && got.latest === c.latest &&
+            got.line === c.line,
+            c.what + ' -> latest ' + c.latest + ', line ' + c.line,
+            JSON.stringify(got));
+  });
+  ['v1.1.1', '1.1', '1.1.1-rc.1', '', '01.1.1', '1.1.x'].forEach(
+    function (bad) {
+      const got = rf.releaseFloats({ release: bad, released: [] });
+      t.check(got.ok === false && /M\.N\.O/.test(got.problem),
+              'a release of ' + JSON.stringify(bad) + ' is refused',
+              JSON.stringify(got));
+    });
+  ['latest', '1.2', 'v1.2.0', '1.2.0-candidate'].forEach(function (bad) {
+    const got = rf.releaseFloats({ release: '1.2.1', released: ['v1.2.1'],
+                                   currentLatest: bad });
+    t.check(got.ok === false && /current/.test(got.problem),
+            'a current version of ' + JSON.stringify(bad) + ' is refused',
+            JSON.stringify(got));
+  });
+
+  // TWO LINES PUBLISHED AT ONCE (#2806). The job that moves the tags runs
+  // one release at a time across every line, and reads the registry and
+  // the published releases afresh each time. Both 1.1.2 and 1.2.1 are
+  // published before either job runs, so each sees the other's release.
+  t.log.info('=== two lines at once, in either order ===');
+  const both = ['v1.1.0', 'v1.1.1', 'v1.2.0', 'v1.1.2', 'v1.2.1'];
+  [['1.1.2', '1.2.1'], ['1.2.1', '1.1.2']].forEach(function (order) {
+    let latestNow = '1.2.0.0';
+    /** @type {Record<string, string>} */
+    const lineNow = { '1.1': '1.1.1.0', '1.2': '1.2.0.0' };
+    const moved = [];
+    order.forEach(function (release) {
+      const line = release.split('.').slice(0, 2).join('.');
+      const got = rf.releaseFloats({ release: release, released: both,
+        currentLatest: latestNow, currentLine: lineNow[line] });
+      if (got.ok && got.latest) {
+        latestNow = release + '.0';
+        moved.push('latest');
+      }
+      if (got.ok && got.line) {
+        lineNow[line] = release + '.0';
+        moved.push(line);
+      }
+    });
+    t.check(latestNow === '1.2.1.0' && lineNow['1.1'] === '1.1.2.0' &&
+            lineNow['1.2'] === '1.2.1.0',
+            order.join(' then ') + ': `latest` and `1.2` end at 1.2.1, ' +
+            '`1.1` at 1.1.2 (moved: ' + moved.join(', ') + ')',
+            latestNow + ' ' + JSON.stringify(lineNow));
+  });
+  // And when the releases list misses the higher release (read before it
+  // was published, or its release deleted), the registry alone still holds
+  // `latest`.
+  const registryOnly = rf.releaseFloats({ release: '1.1.2',
+    released: ['v1.1.2'], currentLatest: '1.2.1.0' });
+  t.check(registryOnly.ok === true && registryOnly.latest === false,
+          'the registry holds `latest` even when the releases list is ' +
+          'missing the higher one', JSON.stringify(registryOnly));
+
+  t.log.info('=== rule 4 alone, for the operator\'s override ===');
+  [
+    ['the 1.2.0 candidate over main\'s earlier 1.2.0 build', CANDIDATE_120,
+      '1.2.0.20261127085500', true],
+    ['a lower build of the same M.N.O (the build ignored)',
+      '1.2.0.20261127085500', CANDIDATE_120, true],
+    ['no `latest` yet', CANDIDATE_120, '', true],
+    ['above `latest`', CANDIDATE_120, '1.1.0.20261120072409', true],
+    ['below `latest`', CANDIDATE_120, '1.3.0.0', false],
+    ['below `latest` as numbers (1.9 under 1.10)', '1.9.9.5', '1.10.0', false]
+  ].forEach(function (c) {
+    const got = rf.pointLatest(String(c[1]), String(c[2]));
+    t.check(got.ok === true && got.latest === c[3],
+            'pointLatest: ' + c[0] + ' -> ' + c[3], JSON.stringify(got));
+  });
+  [['1.2.0', ''], ['v1.2.0.1', ''], ['1.2.0-candidate', ''],
+   [CANDIDATE_120, 'latest']].forEach(function (c) {
+    const got = rf.pointLatest(c[0], c[1]);
+    t.check(got.ok === false, 'pointLatest refuses ' + JSON.stringify(c),
+            JSON.stringify(got));
+  });
+
+  t.log.info('=== a maintenance line is below main\'s ===');
+  [['1.1', '1.2.0', true], ['1.1', '2.0.0', true], ['1.9', '1.10.3', true],
+   ['1.2', '1.2.0', false], ['1.2', '1.2.7', false], ['3.0', '2.0.0', false],
+   ['1.10', '1.9.0', false]].forEach(function (c) {
+    const got = rf.lineBelowMain(String(c[0]), String(c[1]));
+    t.check(got.ok === true && got.below === c[2],
+            c[0] + '.x beside a main at ' + c[1] + ' -> ' +
+            (c[2] ? 'may' : 'may NOT') + ' release', JSON.stringify(got));
+  });
+  [['1.1.x', '1.2.0'], ['1', '1.2.0'], ['1.1', 'v1.2.0'], ['', '']]
+    .forEach(function (c) {
+      const got = rf.lineBelowMain(c[0], c[1]);
+      t.check(got.ok === false, 'a line ' + JSON.stringify(c[0]) +
+              ' with main ' + JSON.stringify(c[1]) + ' is refused',
+              JSON.stringify(got));
+    });
+
+  t.log.info('=== the command line ===');
+  const cli = path.join(__dirname, 'tools', 'release-floats.js');
+  const tags = 'v1.0.0\nv1.1.0\nv1.1.1\nv1.2.0\nv1.1.2\n';
+  const older = cp.spawnSync(process.execPath, [cli, '--release', '1.1.2',
+    '--current-latest', '1.2.0.0', '--current-line', '1.1.1.0'],
+    { input: tags, encoding: 'utf8' });
+  t.check(older.status === 0 &&
+          older.stdout === 'latest=false\nline=true\n',
+          'the command prints the two outputs and nothing else on stdout',
+          'status ' + older.status + ': ' + JSON.stringify(older.stdout) +
+          ' ' + older.stderr.trim());
+  const held = cp.spawnSync(process.execPath, [cli, '--release', '1.1.1',
+    '--current-latest', CANDIDATE_120],
+    { input: 'v1.1.0\nv1.1.1\n', encoding: 'utf8' });
+  t.check(held.status === 0 && held.stdout === 'latest=false\nline=true\n',
+          '--current-latest naming the 1.2.0 candidate holds 1.1.1 back',
+          JSON.stringify(held.stdout));
+  const none = cp.spawnSync(process.execPath, [cli, '--release', '1.0.0'],
+    { input: '', encoding: 'utf8' });
+  t.check(none.status === 0 && none.stdout === 'latest=false\nline=false\n',
+          'no published release on stdin moves nothing',
+          JSON.stringify(none.stdout));
+  const bad = cp.spawnSync(process.execPath, [cli, '--release', 'v1.1.2'],
+    { input: tags, encoding: 'utf8' });
+  t.check(bad.status !== 0 && bad.stdout === '' &&
+          /M\.N\.O/.test(bad.stderr),
+          'a malformed release exits non-zero, printing nothing on stdout',
+          'status ' + bad.status + ': ' + bad.stderr.trim());
+  const missing = cp.spawnSync(process.execPath, [cli],
+    { input: tags, encoding: 'utf8' });
+  t.check(missing.status !== 0 && missing.stdout === '',
+          'no --release exits non-zero', 'status ' + missing.status);
+  const below = cp.spawnSync(process.execPath,
+    [cli, '--line', '1.1', '--main-version', '1.2.0'], { encoding: 'utf8' });
+  t.check(below.status === 0 && below.stdout === 'below=true\n',
+          '--line below main exits 0', JSON.stringify(below.stdout));
+  const notBelow = cp.spawnSync(process.execPath,
+    [cli, '--line', '1.2', '--main-version', '1.2.0'], { encoding: 'utf8' });
+  t.check(notBelow.status === 1 && notBelow.stdout === 'below=false\n',
+          '--line at main\'s line exits 1', JSON.stringify(notBelow.stdout));
+  const point = cp.spawnSync(process.execPath, [cli, '--point',
+    CANDIDATE_120, '--current-latest', '1.2.0.20261127085500'],
+  { input: '', encoding: 'utf8' });
+  t.check(point.status === 0 && point.stdout === 'latest=true\n',
+          '--point at or above `latest` prints latest=true and exits 0',
+          JSON.stringify(point.stdout));
+  const pointLow = cp.spawnSync(process.execPath, [cli, '--point',
+    CANDIDATE_120, '--current-latest', '1.3.0.0'],
+  { input: '', encoding: 'utf8' });
+  t.check(pointLow.status === 1 && pointLow.stdout === 'latest=false\n',
+          '--point below `latest` prints latest=false and exits 1',
+          JSON.stringify(pointLow.stdout));
+  stubSections(t);
+  inRunSections(t);
+  log.debug("Leaving run().");
+}
+
+module.exports = {
+  name: 'release_floats',
+  describe: 'which floating image tags (latest, M.N) a published release ' +
+            'may move, and which maintenance lines may release',
+  run: run
+};

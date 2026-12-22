@@ -35,8 +35,10 @@
 
 const assert = require("assert");
 const portal = require("./portal_signin.js");
+const ownPassword = require("./own_password");
 const names = require("./random_username.js");
 const ssfRoles = require("./ssf_roles.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -119,7 +121,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -154,7 +156,7 @@ async function drain(token, streamId) {
   const r = await send(realmBase + "/ssf/poll", { method: "POST",
     headers: auth, body: JSON.stringify({ stream_id: streamId,
       returnImmediately: true, maxEvents: 100 }) });
-  assert.strictEqual(r.status, 200, "poll: " + r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, "poll: " + r.raw.slice(0, 300));
   const sets = r.body.sets || {};
   const jtis = Object.keys(sets);
   if (jtis.length) {
@@ -230,7 +232,12 @@ async function test() {
   log.debug("Entering test().");
   log.info("=== 0. a throwaway realm " + REALM + " and a poll stream ===");
   await ok(base + "/admin-api/realms/create", { id: REALM,
-    domain: REALM + ".example.net", name: "RISC 146 " + STAMP },
+    domain: REALM + ".example.net", name: "RISC 146 " + STAMP,
+    // EVERY PERSON'S EVENTS ON AN APPLICATION'S STREAM, AS BEFORE #2234:
+    // this job's receivers hear about people never signed in to them
+    // (`ssf.applicationStreamScope`; the scope itself is
+    // `sts_ssf_application_sessions.js`'s).
+    overrides: { "ssf.applicationStreamScope": "all" } },
     "created the realm");
   await ok(realmApi + "/applications/create", { identifier: RECEIVER,
     kind: "oauth2-client", name: RECEIVER, protocols: ["oauth2", "ssf"],
@@ -253,16 +260,26 @@ async function test() {
     body: JSON.stringify({ delivery: { method: POLL },
                            events_requested: types }) });
   check("a poll stream takes the RISC types under test", function () {
-    assert.strictEqual(created.status, 201, created.raw.slice(0, 400));
+    assert.strictEqual(created.status, HttpStatus.CREATED, created.raw.slice(0,
+      400));
   });
   const streamId = created.body.stream_id;
   for (const who of [ALICE, CAROL, BOB, EVE]) {
+    // EVE signs in to the portal, so her password is her own (#2160): a
+    // typed one is temporary in product, and `own_password.js` has her
+    // choose PASSWORD at the sign-in screen. Nobody else signs in.
     await ok(realmApi + "/users/create", { username: who, invent: false,
-      credential: "password", password: PASSWORD,
+      credential: "password",
+      password: who === EVE ? ownPassword.temporaryFor(PASSWORD) : PASSWORD,
       attributes: { cn: "RISC " + who, givenName: "RISC", sn: who,
                     mail: who === BOB ? SHARED : who + "@risc146.test" } },
       "created " + who);
   }
+  await ownPassword.ownPassword(realmBase, EVE, PASSWORD,
+    function (who, value) {
+      return postJson(realmApi + "/users/set-password",
+                      { user: who, password: value });
+    });
   await drain(token, streamId);
   POOL.length = 0;
 
@@ -317,7 +334,8 @@ async function test() {
   const badReason = await postJson(realmApi + "/users/disable",
     { user: EVE, riscReason: "left the company" });
   check("a reason RISC does not define is refused", function () {
-    assert.strictEqual(badReason.status, 400, badReason.raw.slice(0, 300));
+    assert.strictEqual(badReason.status, HttpStatus.BAD_REQUEST, badReason.raw
+      .slice(0, 300));
   });
 
   log.info("=== c. an address recycled ===");
@@ -330,7 +348,8 @@ async function test() {
   const deleted = await send(realmBase + "/scim/v2/Users/" + bobId,
                              { method: "DELETE", headers: scimAuth });
   check("bob, who held the address, is deleted", function () {
-    assert.ok(deleted.status === 204 || deleted.status === 200,
+    assert.ok(deleted.status === HttpStatus.NO_CONTENT || deleted
+      .status === HttpStatus.OK,
               deleted.status + " " + deleted.raw.slice(0, 200));
   });
   await ok(realmApi + "/users/create", { username: DAVE, invent: false,
@@ -363,13 +382,13 @@ async function test() {
     return !!riscEvent(set, "opt-out-initiated");
   });
   check("opting out sends opt-out-initiated", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(found.hit, JSON.stringify(found.seen).slice(0, 800));
   });
   r = await move(b, "optIn");
   check("e. opting straight back in from opt-out-initiated is refused " +
         "(409)", function () {
-    assert.strictEqual(r.status, 409, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.CONFLICT, r.text.slice(0, 300));
   });
   r = await move(b, "optOutCancelled");
   found = await waitFor(token, streamId, "cancelled", function (set) {
@@ -387,7 +406,8 @@ async function test() {
                                 { job: "risc.opt-out-effective" });
   check("the risc.opt-out-effective job is queued to run now (202)",
     function () {
-      assert.strictEqual(queued.status, 202, queued.raw.slice(0, 300));
+      assert.strictEqual(queued.status, HttpStatus.ACCEPTED, queued.raw.slice(0,
+        300));
     });
   // A queued run is picked up on the scheduler's own tick: up to 30 s.
   found = await waitFor(token, streamId, "effective", function (set) {
@@ -409,7 +429,7 @@ async function test() {
     return !!riscEvent(set, "opt-in");
   });
   check("opting back in sends opt-in", function () {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(found.hit, JSON.stringify(found.seen).slice(0, 800));
   });
   await ok(realmApi + "/config/reset", { key: "risc.optOutDelayHours" },

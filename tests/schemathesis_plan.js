@@ -26,6 +26,8 @@ const childProcess = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const kit = require("./protocol/schemathesis_kit");
+const pep = require("./protocol/schemathesis_pep");
+const HttpStatus = require('../common/http_status');
 
 // The four custom checks the plan must name, each this service's own
 // cross-cutting invariant. no_uncaught_server_error is the no-uncaught-5xx
@@ -198,106 +200,110 @@ function codeMemberSection(t) {
     description: CODE }] }] } });
   const cases = [
     ["help text in the settings block, on any /admin-api read", 0,
-     { method: "GET", path: "/admin-api/saml2", status: 200, body: settings }],
+     { method: "GET", path: "/admin-api/saml2", status: HttpStatus.OK, body:
+       settings }],
     ["and in an act's answer", 0,
      { method: "POST", path: "/admin-api/saml-assertions/defaults",
-       status: 200, body: settings }],
+       status: HttpStatus.OK, body: settings }],
     ["a route's own help text", 0,
-     { method: "GET", path: "/admin-api/oauth2", status: 200,
+     { method: "GET", path: "/admin-api/oauth2", status: HttpStatus.OK,
        body: JSON.stringify({ notes: [CODE] }) }],
     ["a recorded failure on a read that draws them", 0,
-     { method: "GET", path: "/admin-api/audit", status: 200,
+     { method: "GET", path: "/admin-api/audit", status: HttpStatus.OK,
        body: JSON.stringify({ rows: [{ errorCode: "STS-HTTP-0011" }] }) }],
     ["the account API's document as the console holds it", 0,
-     { method: "GET", path: "/admin-api/account-api", status: 200,
+     { method: "GET", path: "/admin-api/account-api", status: HttpStatus.OK,
        body: JSON.stringify({ document: { paths: { "/account-api/a": {
          get: { description: CODE } } } } }) }],
     ["a cache's declared bound", 0,
-     { method: "GET", path: "/admin-api/caches", status: 200,
+     { method: "GET", path: "/admin-api/caches", status: HttpStatus.OK,
        body: JSON.stringify({ caches: [{ bound: CODE }] }) }],
     ["a secret's fixed sentence", 0,
-     { method: "GET", path: "/admin-api/secrets", status: 200,
+     { method: "GET", path: "/admin-api/secrets", status: HttpStatus.OK,
        body: JSON.stringify({ notes: { "previous-kek": {
          without: CODE } } }) }],
     ["a seeded policy document in the editor", 0,
-     { method: "GET", path: "/admin-api/xacml/editor", status: 200,
+     { method: "GET", path: "/admin-api/xacml/editor", status: HttpStatus.OK,
        body: JSON.stringify({ document: CODE, alfa: CODE,
          tree: [{ label: CODE, detail: CODE }] }) }],
     ["but a cache's name is not help text", 1,
-     { method: "GET", path: "/admin-api/caches", status: 200,
+     { method: "GET", path: "/admin-api/caches", status: HttpStatus.OK,
        body: JSON.stringify({ caches: [{ name: CODE }] }) }],
     ["an answer naming no code", 0,
-     { method: "GET", path: "/admin-api/oauth2", status: 200, body: "{}" }],
+     { method: "GET", path: "/admin-api/oauth2", status: HttpStatus.OK, body:
+       "{}" }],
     ["a seeded policy document on the policies read", 0,
-     { method: "GET", path: "/admin-api/ldap/policies", status: 200,
+     { method: "GET", path: "/admin-api/ldap/policies", status: HttpStatus.OK,
        body: JSON.stringify({ policies: [{ attributes: {
          xacmlPolicyDocument: [CODE] } }] }) }],
     ["the same document on another route", 1,
-     { method: "GET", path: "/admin-api/ldap/roles", status: 200,
+     { method: "GET", path: "/admin-api/ldap/roles", status: HttpStatus.OK,
        body: JSON.stringify({ policies: [{ attributes: {
          xacmlPolicyDocument: [CODE] } }] }) }],
     ["the same document on the directory read", 0,
-     { method: "GET", path: "/admin-api/ldap/directory", status: 200,
+     { method: "GET", path: "/admin-api/ldap/directory", status: HttpStatus.OK,
        body: JSON.stringify({ entries: [{ attributes: {
          xacmlPolicyDocument: [CODE] } }] }) }],
     ["a directory entry's description, which is stored text", 1,
-     { method: "GET", path: "/admin-api/ldap/directory", status: 200,
+     { method: "GET", path: "/admin-api/ldap/directory", status: HttpStatus.OK,
        body: JSON.stringify({ entries: [{ attributes: {
          description: [CODE] } }] }) }],
     ["a named service-account field's sentence", 0,
-     { method: "GET", path: "/admin-api/policies", status: 200,
+     { method: "GET", path: "/admin-api/policies", status: HttpStatus.OK,
        body: JSON.stringify({ serviceAccount: { named: [{ fields: [{
          what: CODE }] }] } }) }],
     ["a role description, which is stored text", 1,
-     { method: "GET", path: "/admin-api/roles", status: 200,
+     { method: "GET", path: "/admin-api/roles", status: HttpStatus.OK,
        body: JSON.stringify({ roles: [{ description: CODE }],
                               shownRoles: [{ description: CODE }] }) }],
     ["the same text in a refusal", 1,
-     { method: "GET", path: "/admin-api/saml2", status: 400, body: settings }],
+     { method: "GET", path: "/admin-api/saml2", status: HttpStatus.BAD_REQUEST,
+       body: settings }],
     ["the same text on another API", 1,
-     { method: "GET", path: "/account-api/x", status: 200, body: settings }],
+     { method: "GET", path: "/account-api/x", status: HttpStatus.OK, body:
+       settings }],
     ["a route's help text on a route it does not belong to", 1,
-     { method: "GET", path: "/admin-api/saml2", status: 200,
+     { method: "GET", path: "/admin-api/saml2", status: HttpStatus.OK,
        body: JSON.stringify({ notes: [CODE] }) }],
     ["a code in a member nobody listed", 1,
-     { method: "GET", path: "/admin-api/saml2", status: 200,
+     { method: "GET", path: "/admin-api/saml2", status: HttpStatus.OK,
        body: JSON.stringify({ errorCode: "STS-HTTP-0011" }) }],
     ["a description outside the listed members", 1,
-     { method: "GET", path: "/admin-api/saml2", status: 200,
+     { method: "GET", path: "/admin-api/saml2", status: HttpStatus.OK,
        body: JSON.stringify({ reason: { description: CODE } }) }],
     ["a code after help text naming one, which reading the first would miss",
      1,
-     { method: "GET", path: "/admin-api/saml2", status: 200,
+     { method: "GET", path: "/admin-api/saml2", status: HttpStatus.OK,
        body: JSON.stringify({ settings: { groups: [{ settings: [{
          description: CODE }] }] }, errorCode: "STS-HTTP-0011" }) }],
     ["a code in a member's name", 1,
-     { method: "GET", path: "/admin-api/saml2", status: 200,
+     { method: "GET", path: "/admin-api/saml2", status: HttpStatus.OK,
        body: JSON.stringify({ "STS-HTTP-0011": 1 }) }],
     ["an act on a read that draws recorded failures", 1,
-     { method: "POST", path: "/admin-api/audit", status: 200,
+     { method: "POST", path: "/admin-api/audit", status: HttpStatus.OK,
        body: JSON.stringify({ errorCode: "STS-HTTP-0011" }) }],
     // Fuzz run 14: the caller's own text, stored and answered back whole.
     ["a description this request sent, answered back whole", 0,
      { method: "POST", path: "/admin-api/authorization-servers/create",
-       status: 200, echoed: ["tenant1", CODE],
+       status: HttpStatus.OK, echoed: ["tenant1", CODE],
        body: JSON.stringify({ ok: true, profile: { id: "tenant1",
          description: CODE } }) }],
     ["but a code beside the text this request sent", 1,
      { method: "POST", path: "/admin-api/authorization-servers/create",
-       status: 200, echoed: ["note"],
+       status: HttpStatus.OK, echoed: ["note"],
        body: JSON.stringify({ ok: true, profile: {
          description: "note (" + CODE + ")" } }) }],
     ["and the same answer when the request sent something else", 1,
      { method: "POST", path: "/admin-api/authorization-servers/create",
-       status: 200, echoed: ["tenant1"],
+       status: HttpStatus.OK, echoed: ["tenant1"],
        body: JSON.stringify({ ok: true, profile: { id: "tenant1",
          description: CODE } }) }],
     ["and an echo in a refusal still fails", 1,
      { method: "POST", path: "/admin-api/authorization-servers/create",
-       status: 400, echoed: [CODE],
+       status: HttpStatus.BAD_REQUEST, echoed: [CODE],
        body: JSON.stringify({ ok: false, errors: [CODE] }) }],
     ["an answer that is not JSON", 1,
-     { method: "GET", path: "/admin-api/saml2", status: 200,
+     { method: "GET", path: "/admin-api/saml2", status: HttpStatus.OK,
        body: "<p>" + CODE + "</p>" }]
   ];
   const answers = leakedBy(cases.map(function (one) {
@@ -318,11 +324,11 @@ function codeMemberSection(t) {
     return source.slice(at, source.indexOf("\n};", at));
   };
   const named = new Set();
-  (table("DRAWN_CODE_OPERATIONS").match(/^ {2}(get[A-Za-z]+):/gm) || [])
+  (table("DRAWN_CODE_OPERATIONS").match(/^ {2}([a-z][A-Za-z]+):/gm) || [])
     .forEach(function (one) {
       named.add(one.trim().replace(":", ""));
     });
-  (table("DRAWN_PLAIN_CODES").match(/^ {2}'(get[A-Za-z]+) /gm) || [])
+  (table("DRAWN_PLAIN_CODES").match(/^ {2}'([a-z][A-Za-z]+) /gm) || [])
     .forEach(function (one) {
       named.add(one.trim().replace("'", ""));
     });
@@ -334,21 +340,66 @@ function codeMemberSection(t) {
   t.log.debug("Leaving codeMemberSection().");
 }
 
+// #1394: the measurements record and never fail, and are off unless named.
+// The knob is read per cell, so each case sets and restores it.
+function measureSection(t) {
+  t.log.debug("Entering measureSection().");
+  const before = process.env.STS_SCHEMATHESIS_MEASURE;
+  try {
+    delete process.env.STS_SCHEMATHESIS_MEASURE;
+    t.equal(kit.measuredChecks().length, 0,
+      "no measurement runs unless STS_SCHEMATHESIS_MEASURE names one");
+    process.env.STS_SCHEMATHESIS_MEASURE = " conforming ";
+    t.equal(kit.measuredChecks().join(","), "conforming_refused",
+      "`conforming` enables the conforming-body measurement");
+    process.env.STS_SCHEMATHESIS_MEASURE = "conformin";
+    let threw = false;
+    try {
+      kit.measuredChecks();
+    } catch (e) {
+      t.log.debug("Caught in measureSection(): " + ((e && e.message) || e));
+      threw = /conformin/.test(String(e && e.message));
+    }
+    t.check(threw, "a misspelt measurement is refused, not ignored");
+  } finally {
+    if (before === undefined) {
+      delete process.env.STS_SCHEMATHESIS_MEASURE;
+    } else {
+      process.env.STS_SCHEMATHESIS_MEASURE = before;
+    }
+  }
+  // Never a verdict: the measurement is no invariant, and its check returns
+  // on every path rather than raising.
+  t.check(kit.CUSTOM_CHECKS.indexOf("conforming_refused") < 0,
+    "the conforming-body measurement is not one of the invariants");
+  const hooks = fs.readFileSync(path.join(__dirname, "schemathesis",
+    "sts_checks.py"), "utf8");
+  const body = (hooks.split("def conforming_refused(")[1] || "")
+    .split("\n\n\n")[0];
+  t.check(body.length > 0 && !/raise /.test(body),
+    "sts_checks.py registers conforming_refused, and it never raises");
+  t.log.debug("Leaving measureSection().");
+}
+
 // A wedged store is answered 503 with Retry-After, which the checks allow, so
 // the kit reads the store's own status at the end of a cell (#1463).
 function storeProblemSection(t) {
   t.log.debug("Entering storeProblemSection().");
-  t.equal(kit.storeProblemOf({ status: 200, json: { healthy: false,
+  t.equal(kit.storeProblemOf({ status: HttpStatus.OK, json: { healthy: false,
     lastError: "unsupported Unicode escape sequence" } }),
           "unsupported Unicode escape sequence",
           "a store reporting a failed write is a finding, by its error");
-  t.check(kit.storeProblemOf({ status: 200, json: { healthy: false } }) !== "",
+  t.check(kit.storeProblemOf({ status: HttpStatus.OK, json: { healthy:
+                             false } }) !== "",
           "and one reporting no error is still a finding");
-  t.equal(kit.storeProblemOf({ status: 200, json: { healthy: true } }), "",
+  t.equal(kit.storeProblemOf({ status: HttpStatus.OK, json: { healthy:
+                             true } }), "",
           "a healthy store is not");
-  t.equal(kit.storeProblemOf({ status: 200, json: { healthy: null } }), "",
+  t.equal(kit.storeProblemOf({ status: HttpStatus.OK, json: { healthy:
+                             null } }), "",
           "nor one with nothing to persist");
-  t.equal(kit.storeProblemOf({ status: 403, json: { healthy: false } }), "",
+  t.equal(kit.storeProblemOf({ status: HttpStatus.FORBIDDEN, json: { healthy:
+                             false } }), "",
           "and an answer that could not be read says nothing");
   t.log.debug("Leaving storeProblemSection().");
 }
@@ -407,6 +458,7 @@ function run(t) {
   bodyTypeSection(t);
   egressRouteSection(t);
   storeProblemSection(t);
+  measureSection(t);
 
   // The plan is internally well-formed.
   const problems = kit.validate();
@@ -592,7 +644,260 @@ function run(t) {
     });
 
   strictRequestSection(t);
+  pepSection(t);
   t.log.debug("Leaving run().");
+}
+
+// What tests/schemathesis/pep_bodies.py says of each case, by plain python3.
+function pepBodies(cases) {
+  const log = require("bunyan").createLogger({
+    name: "schemathesis_plan", level: process.env.STS_LOG_LEVEL || "info" });
+  log.debug("Entering pepBodies().");
+  const answer = childProcess.spawnSync("python3", [path.join(__dirname,
+    "schemathesis", "pep_bodies.py")], { input: cases.map(function (one) {
+    return JSON.stringify(one);
+  }).join("\n") + "\n", encoding: "utf8" });
+  if (answer.status !== 0) {
+    log.debug("Leaving pepBodies(). It failed.");
+    throw new Error("pep_bodies.py failed: " + answer.stderr);
+  }
+  log.debug("Leaving pepBodies().");
+  return answer.stdout.trim().split("\n").map(function (line) {
+    return JSON.parse(line);
+  });
+}
+
+// THE REMOTE XACML PEP'S HALF OF THE PLAN (rcbj, 2026-11-16): every operation
+// of the four documents models/pep/ generates is fuzzed, each surface names
+// the auth it must and runs the no-5xx invariant, the three conformance
+// checks and the PEP's own, every gated surface has its unauthenticated
+// pass, an exclusion with no reason is refused (mutation-confirmed below by
+// handing validatePep() a copy with the reason taken off), and the control
+// plane is fuzzed as a PEP of its own rather than as the container.
+function pepSection(t) {
+  t.log.debug("Entering pepSection().");
+  const builtins = kit.BUILTIN_CHECKS;
+  const custom = kit.CUSTOM_CHECKS;
+  t.equal(pep.validatePep(pep.plan(), builtins, custom).length, 0,
+    "the PEP plan validates (" +
+    pep.validatePep(pep.plan(), builtins, custom).join("; ") + ")");
+
+  const EXPECTED = {
+    "pep-control-plane": ["dpop-pep", "service", "pep-control-plane.json"],
+    "pep-control-plane-anonymous": ["none", "service",
+                                    "pep-control-plane.json"],
+    "pep-service": ["none", "pep-https", "pep-service.json"],
+    "pep-service-plain": ["none", "pep-http", "pep-service.json"],
+    "pep-authzen": ["mtls", "pep-https", "pep-authzen.json"],
+    "pep-authzen-anonymous": ["none", "pep-https", "pep-authzen.json"],
+    "pep-proxy": ["none", "pep-proxy", "pep-proxy.json"]
+  };
+  const all = pep.allPepSurfaces();
+  t.equal(all.map(function (one) {
+    return one.key;
+  }).sort().join(","), Object.keys(EXPECTED).sort().join(","),
+    "the PEP surfaces are exactly the seven cells");
+  all.forEach(function (surface) {
+    const want = EXPECTED[surface.key] || [];
+    t.equal([surface.auth, surface.target, surface.schemaFile].join(" "),
+      want.join(" "), surface.key + " is fuzzed as " + want.join(" "));
+    const enabled = pep.checksFor(surface, custom);
+    ["no_uncaught_server_error", "no_error_code_leak",
+     "frame_ancestors_present", "no_outbound_fetch", "no_internal_detail",
+     "status_code_conformance", "content_type_conformance",
+     "response_schema_conformance"].forEach(function (check) {
+      t.check(enabled.indexOf(check) >= 0,
+        surface.key + " runs " + check);
+    });
+    t.equal(enabled.indexOf("refused_unauthenticated") >= 0,
+      !!surface.anonymous, surface.key + " asks refused_unauthenticated " +
+      "exactly when it is an unauthenticated pass");
+    t.check(!!surface.strictReason && surface.strictReason.length > 20,
+      surface.key + " argues its strictness");
+  });
+
+  // Every document is fuzzed, every operation in it (nothing excluded), so
+  // the cells cover the model whole.
+  const files = fs.readdirSync(path.join(__dirname, "..", "xacml-pep",
+    "openapi")).filter(function (one) {
+      return /\.json$/.test(one);
+    }).sort();
+  t.equal(Array.from(new Set(all.map(function (one) {
+    return one.schemaFile;
+  }))).sort().join(","), files.join(","),
+    "every committed PEP document is fuzzed: " + files.join(", "));
+  t.equal(pep.PEP_EXCLUSIONS.length, 0,
+    "no PEP operation is excluded (the control plane is fuzzed as a PEP " +
+    "of its own, so nothing can sabotage the container)");
+
+  // MUTATIONS: what validatePep() must refuse.
+  const base = pep.plan();
+  const withExclusion = function (reason) {
+    return Object.assign({}, base, { exclusions: [{ surface: "pep-service",
+      match: "postNotify", reason: reason }] });
+  };
+  t.equal(pep.validatePep(withExclusion("a reason a reader can check"),
+    builtins, custom).length, 0, "an exclusion with a reason is accepted");
+  t.check(pep.validatePep(withExclusion(""), builtins, custom).some(
+    function (one) {
+      return /carries no reason/.test(one);
+    }), "an exclusion with its reason removed is refused");
+  t.check(pep.validatePep(Object.assign({}, base,
+    { fuzzPepName: "xacml-pep", containerName: "xacml-pep" }),
+    builtins, custom).some(function (one) {
+      return /container's own identity/.test(one);
+    }), "fuzzing the control plane as the container's identity is refused");
+  t.check(pep.FUZZ_PEP_NAME !== (process.env.XACML_PEP_NAME || "xacml-pep"),
+    "the control plane's fuzz PEP is not the stack's container");
+  const noPass = Object.assign({}, base, { realmSurfaces:
+    base.realmSurfaces.filter(function (one) {
+      return !one.anonymous;
+    }) });
+  t.check(pep.validatePep(noPass, builtins, custom).some(function (one) {
+    return /no unauthenticated pass/.test(one);
+  }), "a gated surface with its unauthenticated pass removed is refused");
+  const noReason = Object.assign({}, base, { cells: base.cells.map(
+    function (one) {
+      return one.key === "pep-proxy"
+        ? Object.assign({}, one, { anonymousReason: "" }) : one;
+    }) });
+  t.check(pep.validatePep(noReason, builtins, custom).some(function (one) {
+    return /does not say why/.test(one);
+  }), "an open surface that does not say why it is its own unauthenticated " +
+    "pass is refused");
+  const noFiveHundred = Object.assign({}, base, { cells: base.cells.map(
+    function (one) {
+      return Object.assign({}, one, { checks: ["status_code_conformance"] });
+    }) });
+  t.equal(pep.validatePep(noFiveHundred, builtins, []).filter(
+    function (one) {
+      return /no-uncaught-5xx/.test(one);
+    }).length, base.cells.length + base.realmSurfaces.length,
+    "a surface without the no-uncaught-5xx invariant is refused, every one");
+
+  // The unauthenticated passes' expectations, read from the documents.
+  const authzen = pep.documentOf(pep.PEP_CELLS.filter(function (one) {
+    return one.key === "pep-authzen";
+  })[0]);
+  // The metadata takes no admission (AuthZEN 1.0 section 9), and since #1205
+  // neither do the Search API and the Access Request profile: the edge does
+  // not hold the directory or the approval store, so it answers each 403
+  // (STS-XPEP-0138, 0139; 501 before #2208) without reading a body or
+  // asking for a certificate. Those are open, and answer nothing but a
+  // refusal.
+  const authzenOpen = pep.publicOperations(authzen);
+  t.equal(authzenOpen.join(","),
+    "GET /.well-known/authzen-configuration," +
+    "POST /access/v1/access-requests," +
+    "GET /access/v1/access-requests/schema," +
+    "GET /access/v1/access-requests/{id}," +
+    "POST /access/v1/access-requests/{id}/cancel," +
+    "DELETE /access/v1/access-requests/{id}/cancel," +
+    "POST /access/v1/search/action," +
+    "POST /access/v1/search/resource," +
+    "POST /access/v1/search/subject",
+    "the edge PDP's open operations are the AuthZEN metadata and the " +
+    "service-only paths it refuses 403");
+  t.check(authzenOpen.filter(function (one) {
+    return one !== "GET /.well-known/authzen-configuration";
+  }).every(function (one) {
+    const parts = one.split(" ");
+    const op = authzen.paths[parts[1]][parts[0].toLowerCase()];
+    return Object.keys(op.responses).sort().join(",") === "403,404";
+  }), "every open operation but the metadata answers only 403 or 404");
+  const control = pep.documentOf(pep.PEP_REALM_SURFACES[0]);
+  t.equal(pep.publicOperations(control).length, 0,
+    "every control-plane operation is gated");
+  t.check(pep.PEP_REALM_SURFACES.concat(pep.PEP_CELLS).filter(
+    function (one) {
+      return one.anonymous;
+    }).every(function (one) {
+      return one.refusedWith.join(",") === "401";
+    }), "an unauthenticated control-plane or AuthZEN call is refused 401");
+  // The refusals ahead of the gate the control plane's unauthenticated pass
+  // accepts as refusals, each with its reason; the edge PDP's door is the
+  // first thing its listener asks, so its pass accepts the 401 alone.
+  pep.REFUSED_BEFORE_THE_GATE.forEach(function (one) {
+    t.check(one.status >= HttpStatus.BAD_REQUEST && one
+      .status < HttpStatus.INTERNAL_SERVER_ERROR && !!one.reason &&
+      one.reason.length > 20, "a refusal before the gate, " + one.status +
+      ", is a 4xx with a reason");
+  });
+  const refusals = function (key) {
+    return pep.refusalStatuses(pep.allPepSurfaces().filter(function (one) {
+      return one.key === key;
+    })[0]).sort().join(",");
+  };
+  t.equal(refusals("pep-control-plane-anonymous"), "400,401,413,415,429",
+    "the control plane's unauthenticated pass accepts the gate's 401 and " +
+    "the refusals ahead of it");
+  t.equal(refusals("pep-authzen-anonymous"), "401",
+    "the edge PDP's unauthenticated pass accepts its 401 alone");
+
+  // THE ORDER: the control plane runs in each realm, after the service's
+  // own surfaces and before admin-api, which stays last.
+  const order = kit.realmCells().map(function (one) {
+    return one.key;
+  });
+  t.equal(order[order.length - 1], "admin-api", "admin-api stays last");
+  t.check(order.indexOf("pep-control-plane") > order.indexOf("protocol") &&
+    order.indexOf("pep-control-plane-anonymous") <
+      order.indexOf("admin-api"),
+    "the control plane runs between protocol and admin-api",
+    order.join(","));
+
+  // THE BUDGET: its own, bounded, and a slow answer is a finding.
+  const budget = kit.pepBudgetArgs(pep.PEP_CELLS[0]).join(" ");
+  t.check(/--max-time \d+/.test(budget) &&
+    /--max-response-time 30/.test(budget) &&
+    /--request-timeout 120/.test(budget),
+    "a PEP container cell is bounded by --max-time and a 30-second answer " +
+    "is a finding", budget);
+  t.check(/--max-response-time 60/.test(kit.pepBudgetArgs(
+    pep.PEP_REALM_SURFACES[0]).join(" ")),
+    "the control plane, the service answering, is given 60 seconds");
+
+  // THE PROBES: every GET of each document is probed and held to "no 5xx
+  // and no leaked code" (each surface argues why it tolerates).
+  all.forEach(function (surface) {
+    const probes = kit.strictRequestProbes(pep.documentOf(surface),
+      { tolerates: surface.strict === "tolerates" });
+    t.check(probes.length > 0, surface.key + " is probed (" +
+      probes.length + ")");
+  });
+
+  // THE PEP'S TWO INVARIANTS, decided by pep_bodies.py.
+  const bodies = pepBodies([
+    { body: "Error: x\n    at Router.handle (/usr/src/sts/app.js:10:3)" },
+    { body: "thread 'main' panicked at src/sync.rs:41:9" },
+    { body: "{\"error\":\"invalid_request\"}" },
+    { body: "{\"echo\":\"panicked at\"}", sent: ["x panicked at y"] },
+    { kind: "refusal", route: "POST /xacml/pip", status: HttpStatus.OK,
+      statuses: [401] },
+    { kind: "refusal", route: "POST /xacml/pip", status:
+      HttpStatus.UNAUTHORIZED,
+      statuses: [401] },
+    { kind: "refusal", route: "GET /.well-known/authzen-configuration",
+      status: HttpStatus.OK, statuses: [401],
+      public: ["GET /.well-known/authzen-configuration"] }
+  ]);
+  t.check(typeof bodies[0] === "string" && typeof bodies[1] === "string",
+    "a node stack frame and a Rust panic are internal details");
+  t.equal(bodies[2], null, "an OAuth error body is not");
+  t.equal(bodies[3], null, "the caller's own input echoed back is not");
+  t.check(/answered 200/.test(String(bodies[4])),
+    "an unauthenticated success on a gated operation is a finding");
+  t.equal(bodies[5], null, "the documented 401 is the refusal");
+  t.equal(bodies[6], null, "an open operation is not asked to refuse");
+
+  // The checks are registered where the CLI loads them.
+  const hooks = fs.readFileSync(path.join(__dirname, "schemathesis",
+    "sts_checks.py"), "utf8");
+  ["no_internal_detail", "refused_unauthenticated"].forEach(function (name) {
+    t.check(new RegExp("@schemathesis\\.check\\ndef " + name +
+      "\\(").test(hooks), "sts_checks.py registers " + name);
+  });
+  t.log.debug("Leaving pepSection().");
 }
 
 // #1476: what the gate sends to every /admin-api GET, and what each answer

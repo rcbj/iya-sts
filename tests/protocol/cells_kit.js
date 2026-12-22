@@ -38,13 +38,23 @@
 // ===========================================================================
 "use strict";
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const path = require("path");
 const log = require("bunyan").createLogger({ name: "cells_kit",
   level: process.env.LOG_LEVEL || "info" });
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200, MULTIPLE_CHOICES: 300, SEE_OTHER: 303,
+  BAD_REQUEST: 400 };
 
 // The service's one public name: where every token is audienced, and the
 // cell the runner drives as `sts` in every mode.
@@ -336,7 +346,7 @@ async function browse(jar, url, opts) {
 function isSignIn(r) {
   log.debug("Entering isSignIn().");
   log.debug("Leaving isSignIn().");
-  return !!r && r.status === 200 &&
+  return !!r && r.status === HttpStatus.OK &&
          /\/authn\/signin\.js/.test(String(r.text || ""));
 }
 
@@ -360,8 +370,9 @@ async function drive(jar, url, clientRedirect) {
     const r = await browse(jar, at);
     hops.push({ url: at, status: r.status, location: r.location,
                 set: r.set });
-    if (r.status >= 300 && r.status < 400 && r.location) {
-      if (r.location.indexOf(clientRedirect) === 0) {
+    if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+      .status < HttpStatus.BAD_REQUEST && r.location) {
+      if (urls.isAt(r.location, clientRedirect)) {
         const back = new URL(r.location);
         log.debug("Leaving drive(). Sent to the client.");
         return { code: back.searchParams.get("code") || "",
@@ -375,7 +386,7 @@ async function drive(jar, url, clientRedirect) {
     // THE CONSENT SCREEN IS A PAGE OF THE SIGN-IN SURFACE SINCE #576: its
     // shell is what a browser is answered, and Allow goes to
     // `/authn-api/consent/{id}` through the one helper.
-    if (r.status === 200 && authnSignin.isConsent(at)) {
+    if (r.status === HttpStatus.OK && authnSignin.isConsent(at)) {
       const answered = await authnSignin.consentFor(at, jar.header());
       const set = jar.take({ headers: answered.headers });
       hops.push({ url: at, status: answered.status,
@@ -445,13 +456,49 @@ async function publicClient(realmBase, clientId, redirectUri) {
     fields: { oauthClientId: clientId, oauthRedirectUri: [redirectUri],
               oauthTokenEndpointAuthMethod: "none",
               oauthGrantType: ["authorization_code", "refresh_token"],
-              oauthScope: ["openid", "profile"] }
+              oauthScope: ["openid", "profile"],
+              // What `authorizeUrl()` asks for, declared (#2169): in product
+              // a client that declares none is issued `openid` alone
+              // (#1589).
+              oauthAllowedScope: ["openid", "profile"] }
   });
-  assert.ok(created.status === 200 ||
+  assert.ok(created.status === HttpStatus.OK ||
             /already in this registry/i.test(created.raw),
     "registering the client " + clientId + " answered " + created.status +
     ": " + created.raw.slice(0, 300));
   log.debug("Leaving publicClient().");
+}
+
+/**
+ * The URL of the cell `homeCell` names, with the realm prefix `base`
+ * carries: `base` itself where `homeCell` is empty, names the cell `base`
+ * is already at, or names no cell of this stack.
+ *
+ * @param base - a cell's URL, realm prefix included
+ * @param homeCell - a cell id, or ''
+ * @returns the home cell's URL, realm prefix included
+ */
+function homeBase(base, homeCell) {
+  log.debug("Entering homeBase(). " + homeCell);
+  const cells = cellsFromEnv();
+  if (!homeCell || !cells) {
+    log.debug("Leaving homeBase(). Where it was asked.");
+    return base;
+  }
+  const home = homeCell === cells.ids.a ? cells.a
+    : (homeCell === cells.ids.b ? cells.b : "");
+  // At a cell's URL, or under it: never a cell whose URL merely begins
+  // the other's (`https://cell` and `https://cell2`).
+  const at = function (url) {
+    return base === url || base.indexOf(url + "/") === 0;
+  };
+  const asked = at(cells.a) ? cells.a : (at(cells.b) ? cells.b : "");
+  if (!home || !asked || home === asked) {
+    log.debug("Leaving homeBase(). Already at home, or no cell of ours.");
+    return base;
+  }
+  log.debug("Leaving homeBase(). " + home);
+  return home + base.slice(asked.length);
 }
 
 /**
@@ -465,9 +512,11 @@ async function publicClient(realmBase, clientId, redirectUri) {
  */
 async function createPerson(base, username, password, homeCell) {
   log.debug("Entering createPerson(). " + username);
+  // A TEMPORARY password first, then the person's own (#2160): a typed
+  // one is temporary in product, so `own_password.js` has them choose it.
   const body = {
     username: username, invent: false, credential: "password",
-    password: password,
+    password: ownPassword.temporaryFor(password),
     attributes: { cn: "Cells " + username, givenName: "Cells",
                   sn: username, displayName: "Cells " + username,
                   mail: username + "@cells.example.test" }
@@ -476,6 +525,19 @@ async function createPerson(base, username, password, homeCell) {
     body.homeCell = homeCell;
   }
   const out = await api(base, "POST", "/users/create", body);
+  if (out.status === HttpStatus.OK && out.body && out.body.ok !== false) {
+    // AT THE HOME CELL (#2236): a creation naming another cell is relayed
+    // there, and the cell it was asked at holds nobody by that name — its
+    // `set-password` answers "There is nobody called …", and its sign-in
+    // screen restarts the sign-in at home rather than asking for a new
+    // password. Both are asked at the home cell's own address.
+    const home = homeBase(base, homeCell);
+    await ownPassword.ownPassword(home, username, password,
+      function (who, value) {
+        return api(home, "POST", "/users/set-password",
+                   { user: who, password: value });
+      });
+  }
   log.debug("Leaving createPerson(). " + out.status);
   return out;
 }
@@ -491,7 +553,7 @@ async function createPerson(base, username, password, homeCell) {
 async function peopleIn(realmBase, realmId) {
   log.debug("Entering peopleIn().");
   const view = await api(realmBase, "GET", "/cells");
-  assert.strictEqual(view.status, 200, view.raw.slice(0, 300));
+  assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 300));
   const out = {};
   ((view.body.store && view.body.store.peoplePerCell) || [])
     .forEach(function (row) {
@@ -537,13 +599,14 @@ async function throwawayRealm(cells, id) {
   log.debug("Entering throwawayRealm(). " + id);
   const made = await api(cells.a, "POST", "/realms/create", {
     id: id, domain: id + ".example.net", name: "Cells " + id });
-  assert.ok(made.status === 200 && made.body && made.body.ok !== false,
+  assert.ok(made.status === HttpStatus.OK && made.body && made.body
+    .ok !== false,
     "creating the realm " + id + " at cell A answered " + made.status +
     ": " + made.raw.slice(0, 300));
   const out = { a: cells.a + "/realm/" + id, b: cells.b + "/realm/" + id };
   await until("cell B knows the realm " + id, 60000, async function () {
     const seen = await api(out.b, "GET", "/cells");
-    return seen.status === 200;
+    return seen.status === HttpStatus.OK;
   });
   log.debug("Leaving throwawayRealm().");
   return out;
@@ -561,7 +624,7 @@ async function setSetting(realmBase, key, value) {
   log.debug("Entering setSetting(). " + key);
   const set = await api(realmBase, "POST", "/config/set",
                         { key: key, value: value });
-  assert.ok(set.status === 200 && set.body && set.body.ok !== false,
+  assert.ok(set.status === HttpStatus.OK && set.body && set.body.ok !== false,
     "setting " + key + " answered " + set.status + ": " +
     set.raw.slice(0, 300));
   log.debug("Leaving setSetting().");
@@ -663,13 +726,14 @@ async function jwksAt(realmBase) {
   log.debug("Entering jwksAt().");
   const d = await fetch(realmBase +
                         "/.well-known/openid-configuration");
-  assert.strictEqual(d.status, 200, "discovery answered " + d.status);
+  assert.strictEqual(d.status, HttpStatus.OK, "discovery answered " + d.status);
   const doc = await d.json();
   // The jwks_uri names the public name; it is read at the cell asked, so
   // the key set is that cell's answer.
   const u = new URL(doc.jwks_uri);
   const r = await fetch(new URL(realmBase).origin + u.pathname);
-  assert.strictEqual(r.status, 200, "the key set answered " + r.status);
+  assert.strictEqual(r.status, HttpStatus.OK, "the key set answered " + r
+    .status);
   log.debug("Leaving jwksAt().");
   return r.json();
 }
@@ -729,7 +793,7 @@ async function postScreen(jar, screenUrl, username, password) {
         .replace(/</g, "&lt;");
     };
     log.debug("Leaving postScreen(). A re-post.");
-    return { status: 200, location: "", set: set, answer: answer,
+    return { status: HttpStatus.OK, location: "", set: set, answer: answer,
              text: "<form method=\"post\" action=\"" + esc(form.action) +
                "\">" + Object.keys(form.fields || {}).map(function (k) {
                  return "<input type=\"hidden\" name=\"" + esc(k) +
@@ -740,7 +804,8 @@ async function postScreen(jar, screenUrl, username, password) {
   const to = form ? new URL(String(form.action), at.origin).toString()
                   : answer.location;
   log.debug("Leaving postScreen(). " + answer.next);
-  return { status: to ? 303 : answer.status, location: to || "",
+  return { status: to ? HttpStatus.SEE_OTHER : answer.status, location: to ||
+    "",
            text: answer.text || JSON.stringify(answer.json), set: set,
            answer: answer };
 }
@@ -761,7 +826,8 @@ async function postScreen(jar, screenUrl, username, password) {
 async function signInScreen(jar, start, username, password) {
   log.debug("Entering signInScreen().");
   const first = await browse(jar, start);
-  assert.ok(first.status >= 300 && first.status < 400 && first.location,
+  assert.ok(first.status >= HttpStatus.MULTIPLE_CHOICES && first
+    .status < HttpStatus.BAD_REQUEST && first.location,
     "the authorization request did not send the browser to a sign-in " +
     "screen: " + first.status + " " + said(first.text));
   assert.ok(/\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(first.location),
@@ -850,7 +916,8 @@ async function link(method, what) {
     "(tests/docker-compose-run-tests-cells.yml).");
   const r = await fetch(base + "/" + what, { method: method });
   const raw = await r.text();
-  assert.strictEqual(r.status, 200, "the link's " + what + " answered " +
+  assert.strictEqual(r.status, HttpStatus.OK, "the link's " + what +
+                     " answered " +
     r.status + ": " + raw.slice(0, 200));
   log.debug("Leaving link().");
   return JSON.parse(raw);

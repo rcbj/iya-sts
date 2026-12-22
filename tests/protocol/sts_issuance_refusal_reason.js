@@ -32,6 +32,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_issuance_refusal_reason");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -81,7 +82,7 @@ async function refusedDetail(what) {
   const c = await K.coded(realm, "STS-XACML-0039", token);
   check(what + ": the token endpoint refuses and STS-XACML-0039 is " +
         "recorded", function () {
-    assert.ok(c.answer.status >= 400, K.shown(c.answer));
+    assert.ok(c.answer.status >= HttpStatus.BAD_REQUEST, K.shown(c.answer));
     assert.ok(c.rose >= 1, "rose " + c.rose + " " + K.shown(c.answer));
   });
   const r = await K.send(api("/audit?per=500&code=STS-XACML-0039"));
@@ -107,7 +108,7 @@ async function test() {
   const fine = await token();
   check("A0. the built-in issuance policy issues to the application",
         function () {
-    assert.strictEqual(fine.status, 200, K.shown(fine));
+    assert.strictEqual(fine.status, HttpStatus.OK, K.shown(fine));
   });
 
   log.info("=== A. a held role and another rule's Deny ===");
@@ -148,12 +149,12 @@ async function test() {
   const narrowed = await K.send(api("/applications/add"), { json: {
     application: CLIENT, attribute: "appRequiredRole",
     value: "irr-staff" } });
-  assert.strictEqual(narrowed.status, 200, K.shown(narrowed));
+  assert.strictEqual(narrowed.status, HttpStatus.OK, K.shown(narrowed));
   const c = await token();
   const said = String((c.json && c.json.error_description) || "");
   check("C1. the token endpoint refuses the narrowed application",
         function () {
-    assert.strictEqual(c.status, 400, K.shown(c));
+    assert.strictEqual(c.status, HttpStatus.BAD_REQUEST, K.shown(c));
     assert.strictEqual(c.json && c.json.error, "access_denied", K.shown(c));
   });
   check("C2. and the role sentence is unchanged where a required role is " +

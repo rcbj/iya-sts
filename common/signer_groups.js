@@ -11,7 +11,7 @@
 // SEPARATED BY USE (2026-09-26, #68).
 //
 // A realm in the default `per-algorithm` model holds one key per JWS
-// algorithm — the RSA key, six curve keys, eleven post-quantum keys — and
+// algorithm — the RSA key, six curve keys, twelve post-quantum keys — and
 // EVERY JOSE use (access tokens, ID Tokens, credentials, Security Event
 // Tokens …) signs with the same one for a given `alg`. XML signs with one
 // RSA key. rcbj's request on #68 turns that round: **a small, chosen set of
@@ -79,6 +79,10 @@ const GROUPS = [
     pkiUseCase: 'jose',
     useCases: ['access-token', 'id-token', 'refresh-token', 'userinfo',
                'introspection', 'oauth-signed-metadata'] },
+  // `vci-credential` signs here only under `keys.credentialSigner=realm-key`
+  // (#1880): by default a credential and its status list are signed by the
+  // realm's dedicated credential signer, whose certificate names the issuer
+  // (`common/credential_signer.js`), in either signer model.
   { id: 'credentials', label: 'Verifiable credentials',
     pkiUseCase: 'jose',
     useCases: ['vci-credential', 'vci-signed-metadata', 'vci-trusted-list',
@@ -221,8 +225,8 @@ function isGroupSlot(slot) {
 // THE XML GROUP'S SIGNATURE ALGORITHMS (#68 phase 4b): each value of
 // `saml.signatureAlgorithm` and the XML group member that signs it. The RSA
 // family all sign with the RSA-3072 key; ECDSA with the P-256 or P-384 key
-// (through the vendored GENERAL engine, rcbj's D8); ML-DSA and SLH-DSA with
-// the group's own post-quantum keys under the W3C xmldsig-more DRAFT
+// (through `xmldsig.js`); ML-DSA and SLH-DSA with the group's own
+// post-quantum keys under the W3C xmldsig-more DRAFT
 // identifiers, each with a plain certificate of its own for KeyInfo (D7).
 // Anything but the RSA family needs a `hybrid-groups` realm: the
 // per-algorithm model has an RSA key for XML and nothing else.

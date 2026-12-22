@@ -43,7 +43,8 @@
 // reaches the directory through `setDirectory()`, which `ldap/ldap_server.js`
 // fills — a require in that direction would drag every `/ldap` route to the
 // front of the router. Beyond `common/`'s leaves (helpers, config, audit,
-// error_codes, keystore, mode, realms and the two vendored PKI modules) it
+// error_codes, keystore, mode, realms, and crypto.js, through which it reads
+// the two PKI modules since #2647 — this service's own since #1280) it
 // requires `common/pki.js`, `common/credentials.ts`,
 // `common/applications.js`, `admin-ui/admin_rbac.ts`, `oauth-oidc/mtls.js`
 // and `cluster/cluster_claims.js` / `cluster_capabilities.js`, all
@@ -79,6 +80,7 @@ import pkijs = require('pkijs');
 
 import helpers = require('./helpers');
 import Classes = require('./domain_classes');
+import HttpStatus = require('./http_status');
 const { log } = helpers;
 import applications = require('./applications');
 import audit = require('./audit');
@@ -90,13 +92,14 @@ import stsCrypto = require('./crypto');
 import credentials = require('./credentials');
 import enrollmentProfiles = require('./enrollment_profiles');
 import errorCodes = require('./error_codes');
-import keyMaterial = require('./crypto_impl/key_material');
 import keystore = require('./keystore');
 import mode = require('./mode');
 import CertificateTrust = require('./certificate_trust');
+// The names a leaf gives its holder, defined once (#1827).
+import SubjectUrn = require('./subject_urn');
 import pki = require('./pki');
 import realms = require('./realms');
-import x509 = require('./crypto_impl/x509');
+import holderLock = require('./holder_lock');
 import adminRbac = require('../admin-ui/admin_rbac');
 import mtls = require('../oauth-oidc/mtls');
 // SEVERAL NODES AGAINST ONE STORE (2026-09-14, #46 section 2): the atomic
@@ -119,6 +122,9 @@ import cellLocator = require('./cell_locator');
 // libraries; none requires this file.
 import devices = require('./devices');
 import deviceAttestation = require('./device_attestation');
+// YubiKey PIV key attestation and the PIV slot profiles' rules (#1955 P2):
+// a library of libraries, which reaches this module back only lazily.
+import pivAttestation = require('./piv_attestation');
 import deviceRecognition = require('./device_recognition');
 
 /**
@@ -135,7 +141,17 @@ const FAMILY_LABELS = { acme: 'ACME', est: 'EST', scep: 'SCEP' };
  * The smallest RSA modulus a certificate request may carry, in bits, in every
  * mode (#35): the floor `acme_jws.ts` holds an account key to.
  */
-const MIN_RSA_BITS = 2048;
+import CommonProperties = require('./properties');
+const MIN_RSA_BITS = CommonProperties.MIN_RSA_BITS;
+
+/**
+ * The profiles whose certificate signs an XML message this realm verifies,
+ * and so is held to saml.xmlSignatureMinRsaBits as well (#2602). None today:
+ * see `rsaFloorFor()`.
+ *
+ * @type {string[]}
+ */
+const XML_SIGNING_PROFILES: string[] = [];
 
 // ---------------------------------------------------------------------------
 // THE PROFILES.
@@ -168,7 +184,16 @@ const PROFILE_NEEDS = {
                        'the entry',
   'email': 'a person entry with a mail attribute (the rfc822Name)',
   'smartcard-logon': 'a person entry with userPrincipalName or mail ' +
-                     '(the UPN otherName)'
+                     '(the UPN otherName)',
+  // THE PIV SLOT PROFILES (#1955 P2). piv-auth names the person's Kerberos
+  // principal in an id-pkinit-san and their userPrincipalName where the entry
+  // has one; the two S/MIME slots carry the mail address, as `email` does.
+  'piv-auth': 'a person entry (the id-pkinit-san; the UPN otherName when ' +
+              'it has a userPrincipalName)',
+  'piv-sign': 'a person entry with a mail attribute (the rfc822Name)',
+  'piv-key-management': 'a person entry with a mail attribute (the ' +
+                        'rfc822Name)',
+  'piv-card-auth': 'a person entry'
 };
 
 // Attribute names, canonical spelling. The directory lower-cases a name when it
@@ -218,11 +243,11 @@ const SECRET_ATTRIBUTES = ['stsEnrolledPrivateKey', 'appEnrolledPrivateKey',
 
 // What `read()` is asked for, per kind.
 const READ_NAMES = {
-  person: ['mail', 'userPrincipalName', 'x509subject'].concat(
+  person: ['mail', 'userPrincipalName', 'x509subject', 'entryUUID'].concat(
     Object.keys(ATTRIBUTES.person).map(function (k) {
       return ATTRIBUTES.person[k];
     })),
-  application: ['appIdentifier', 'oauthClientId'].concat(
+  application: ['appIdentifier', 'oauthClientId', 'entryUUID'].concat(
     Object.keys(ATTRIBUTES.application).map(function (k) {
       return ATTRIBUTES.application[k];
     }))
@@ -230,10 +255,11 @@ const READ_NAMES = {
 
 /**
  * The `urn:sts:` subjectAltName prefix that names a person or an application
- * entry.
+ * entry. A person who is a SERVICE ACCOUNT is named
+ * `SubjectUrn.SERVICE_ACCOUNT` instead (#1827) — `entryUri()` decides, and `entryFromUri()` reads both.
  */
-const URN_PREFIX = { person: 'urn:sts:person:',
-                     application: 'urn:sts:application:' };
+const URN_PREFIX = { person: SubjectUrn.PERSON,
+                     application: SubjectUrn.APPLICATION };
 
 // ---------------------------------------------------------------------------
 // THE `device` PROFILE (#164 decision 6c, phase 2, 2026-09-26).
@@ -292,7 +318,7 @@ const DEVICE_PROFILE_FAMILIES = ['est', 'scep'];
 /**
  * The `urn:sts:` subjectAltName prefix that names a device entry.
  */
-const DEVICE_URN_PREFIX = 'urn:sts:device:';
+const DEVICE_URN_PREFIX = SubjectUrn.DEVICE;
 // What a device certificate's extensions are: /admin/pki's tls-client leaf.
 const DEVICE_CERTIFICATE_PROFILE = 'tls-client';
 
@@ -301,7 +327,18 @@ const DEVICE_CERTIFICATE_PROFILE = 'tls-client';
 /**
  * The most live EAB keys or SCEP challenges one entry may hold.
  */
-const MAX_CREDENTIALS_PER_ENTRY = 10;
+const MAX_CREDENTIALS_PER_ENTRY = CommonProperties.MAX_CREDENTIALS_PER_ENTRY;
+// AND EVERY EAB KEY AN ENTRY KEEPS, BOUND ONES INCLUDED (ASVS 5.0.0 5.2.4,
+// #2373). A key that bound an ACME account is kept for as long as the entry,
+// because the account's binding is described by it, and only UNUSED keys
+// were counted — so binding each one and making another grew the entry
+// without bound. Past this many kept keys no new one is made
+// (STS-ENROLL-0098); an entry already holding more keeps them.
+/**
+ * The most EAB keys, bound or unused, one entry may keep.
+ */
+const MAX_EAB_KEYS_KEPT_PER_ENTRY =
+  CommonProperties.MAX_EAB_KEYS_KEPT_PER_ENTRY;
 
 // The OID of Microsoft's UPN otherName, which is what the smartcard-logon
 // profile's subjectAltName carries.
@@ -309,7 +346,7 @@ const UPN_OID = '1.3.6.1.4.1.311.20.2.3';
 
 
 // How long an EAB key's claim is held — see `bindEabOnce()`.
-const EAB_CLAIM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const EAB_CLAIM_TTL_MS = CommonProperties.EAB_CLAIM_TTL_MS;
 
 // What `CertEnrollment` needs from the rest of the service: the modules this
 // file used to reach for itself, passed in so that the composition root can
@@ -326,12 +363,10 @@ interface CertEnrollmentDeps {
   config: typeof config;
   credentials: typeof credentials;
   errorCodes: typeof errorCodes;
-  keyMaterial: typeof keyMaterial;
   keystore: typeof keystore;
   mode: typeof mode;
   pki: typeof pki;
   realms: typeof realms;
-  x509: typeof x509;
   adminRbac: typeof adminRbac;
   mtls: typeof mtls;
   claims: typeof claims;
@@ -349,6 +384,10 @@ interface CertEnrollmentDeps {
   // nonces (#257), by `issueForDevice()`. Lazily: it requires the WebAuthn
   // verifier and the credentials module, which nothing else here needs.
   loadDeviceEnrolment(): typeof import('./device_enrolment');
+  // #1827: whether a person is a service account now, which decides the
+  // spelling of their name in a leaf. LAZY: a leaf register, reached only
+  // when a person's name is written or a `urn:sts:sa:` one is read.
+  loadServiceAccounts(): { isServiceAccountName(username: unknown): boolean };
 }
 
 /**
@@ -444,12 +483,10 @@ class CertEnrollment {
       config: config,
       credentials: credentials,
       errorCodes: errorCodes,
-      keyMaterial: keyMaterial,
       keystore: keystore,
       mode: mode,
       pki: pki,
       realms: realms,
-      x509: x509,
       adminRbac: adminRbac,
       mtls: mtls,
       claims: claims,
@@ -466,6 +503,9 @@ class CertEnrollment {
       },
       loadDeviceEnrolment: function () {
         return require('./device_enrolment');
+      },
+      loadServiceAccounts: function () {
+        return require('./service_accounts');
       }
     };
   }
@@ -519,9 +559,67 @@ class CertEnrollment {
   //                                     (#1061). OPTIONAL: a test's stub may
   //                                     leave it out, and then no outside
   //                                     certificate maps to anybody.
+  //   pivCardHolders(uuid)           -> [{ kind, id, dn }] of the entries
+  //                                     whose stsPivCardUuid holds that card
+  //                                     UUID (#1955 P2, D8). OPTIONAL, as
+  //                                     certificateHolders is.
+  //   certificateBindingHolders(kind, value)
+  //                                  -> [{ kind, id, dn }] of the people a
+  //                                     certificate sign-in binding names
+  //                                     (#2012): `binding` a canonical
+  //                                     stsCertificateBinding value, `upn` a
+  //                                     userPrincipalName, `mail` an address.
+  //                                     OPTIONAL, as certificateHolders is.
   //
   // Validated whole, for `setLogoutReader()`'s reason: half a store is a
   // register that can issue a credential it cannot find again.
+  /**
+   * The entries of the ambient realm whose stsPivCardUuid holds a FIPS 201
+   * card UUID (#1955 P2, D8), through the directory slot; null when the slot
+   * offers no such lookup.
+   *
+   * @param uuid - the card UUID, lower case
+   * @returns the holders, or null
+   */
+  pivCardHolders(uuid) {
+    const { log } = this.deps;
+    log.debug("Entering CertEnrollment.pivCardHolders().");
+    const directory = this.directory;
+    if (!directory || typeof directory.pivCardHolders !== 'function') {
+      log.debug("Leaving CertEnrollment.pivCardHolders(). No directory.");
+      return null;
+    }
+    const out = directory.pivCardHolders(String(uuid || '')) || [];
+    log.debug("Leaving CertEnrollment.pivCardHolders(). " + out.length + ".");
+    return out;
+  }
+
+  /**
+   * The people of the ambient realm a certificate sign-in binding names
+   * (#2012), through the directory slot; null when the slot offers no such
+   * lookup.
+   *
+   * @param kind - `binding`, `upn` or `mail`
+   * @param value - the canonical value, lower case
+   * @returns the holders, or null
+   */
+  certificateBindingHolders(kind, value) {
+    const { log } = this.deps;
+    log.debug("Entering CertEnrollment.certificateBindingHolders(). " + kind);
+    const directory = this.directory;
+    if (!directory ||
+        typeof directory.certificateBindingHolders !== 'function') {
+      log.debug("Leaving CertEnrollment.certificateBindingHolders(). " +
+                "No directory.");
+      return null;
+    }
+    const out = directory.certificateBindingHolders(String(kind || ''),
+                                                    String(value || '')) || [];
+    log.debug("Leaving CertEnrollment.certificateBindingHolders(). " +
+              out.length + ".");
+    return out;
+  }
+
   // ---------------------------------------------------------------------------
   /**
    * Installs the directory slot the enrollment records are read and written
@@ -618,33 +716,106 @@ class CertEnrollment {
   entryUri(entry) {
     const { log } = this.deps;
     log.debug("Entering CertEnrollment.entryUri().");
+    // A SERVICE ACCOUNT'S NAME SAYS SO (#1827): `urn:sts:sa:<name>` for a
+    // person who is one now. This is the name an enrolled leaf carries
+    // (`namesFor()`) and the one every console and audit row shows.
+    const out = entry.kind === 'person'
+      ? SubjectUrn.forPerson(entry.id, this.isServiceAccount(entry.id))
+      : SubjectUrn.forHolder(entry.kind, entry.id);
     log.debug("Leaving CertEnrollment.entryUri().");
-    return (entry.kind === 'device' ? DEVICE_URN_PREFIX
-                                    : URN_PREFIX[entry.kind]) + entry.id;
+    return out;
   }
 
   /**
-   * Reads a person or application entry out of a `urn:sts:` URI.
+   * Says whether a person is a service account now, in the ambient realm.
+   *
+   * @param id - the username
+   * @returns true for a service account; false otherwise and where nothing
+   *   can say
+   */
+  isServiceAccount(id) {
+    const { log, loadServiceAccounts } = this.deps;
+    log.debug("Entering CertEnrollment.isServiceAccount().");
+    let out = false;
+    try {
+      out = loadServiceAccounts().isServiceAccountName(String(id)) === true;
+    } catch (e) {
+      log.debug("Caught in CertEnrollment.isServiceAccount(): " +
+                ((e && e.message) || e));
+      out = false;
+    }
+    log.debug("Leaving CertEnrollment.isServiceAccount(). " + out);
+    return out;
+  }
+
+  /**
+   * Reads a person or application entry out of a `urn:sts:` URI: a person
+   * in either spelling, `urn:sts:person:` or a service account's
+   * `urn:sts:sa:` (#1827).
    *
    * @param uri - the URI
    * @returns the entry's `kind` and `id`, or null
    */
   entryFromUri(uri) {
     const { log } = this.deps;
-    const self = this;
     log.debug("Entering CertEnrollment.entryFromUri().");
-    const text = String(uri || '');
-    let found = null;
-    Object.keys(URN_PREFIX).forEach(function (kind) {
-      if (!found && text.indexOf(URN_PREFIX[kind]) === 0) {
-        const id = text.slice(URN_PREFIX[kind].length);
-        if (self.wellFormedId(id)) {
-          found = { kind: kind, id: id };
-        }
-      }
-    });
+    const parsed = SubjectUrn.parse(uri, ['person', 'sa', 'application']);
+    const found = parsed && this.wellFormedId(parsed.name)
+      ? { kind: parsed.kind, id: parsed.name } : null;
     log.debug("Leaving CertEnrollment.entryFromUri().");
     return found;
+  }
+
+  /**
+   * Says whether a URI names an entry, in whichever spelling.
+   *
+   * @param uri - the URI
+   * @param entry - the entry's `kind` and `id`
+   * @returns true when it names that entry
+   */
+  namesEntry(uri, entry) {
+    const { log } = this.deps;
+    log.debug("Entering CertEnrollment.namesEntry().");
+    const out = this.sameEntry(this.entryFromUri(uri), entry);
+    log.debug("Leaving CertEnrollment.namesEntry(). " + out);
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
+  // `urn:sts:sa:` IS A CLAIM ABOUT THE ENTRY (#1827).
+  //
+  // This service writes `urn:sts:sa:<name>` only for a person who IS a
+  // service account (`entryUri()`), and an entry never stops being one. A
+  // request or a presented certificate saying it of somebody who is not —
+  // or of nobody — is refused, STS-ENROLL-0097, wherever the name chooses an
+  // entry: the target of a request, a name it asks for, the credential a
+  // re-enrollment presents. `urn:sts:person:` naming a service account is
+  // NOT refused: a leaf issued before the entry became one keeps working
+  // (rcbj's 1.0.0 rule), and a request asking for it is issued the entry's
+  // own name, `urn:sts:sa:`.
+  // ---------------------------------------------------------------------------
+  /**
+   * Refuses a URI that names a person as a service account when the
+   * directory does not hold them as one.
+   *
+   * @param uri - the URI
+   * @returns a refusal (STS-ENROLL-0097, 403), or null
+   */
+  serviceAccountUriRefusal(uri) {
+    const { log } = this.deps;
+    log.debug("Entering CertEnrollment.serviceAccountUriRefusal().");
+    const parsed = SubjectUrn.parse(uri, ['sa']);
+    if (!parsed || this.isServiceAccount(parsed.name)) {
+      log.debug("Leaving CertEnrollment.serviceAccountUriRefusal(). None.");
+      return null;
+    }
+    log.debug("Leaving CertEnrollment.serviceAccountUriRefusal(). Refused.");
+    return this.refuse('STS-ENROLL-0097', HttpStatus.FORBIDDEN, 'The name "' +
+                       String(uri).slice(0, 200) + '" says that "' +
+                       parsed.name.slice(0, 200) + '" is a service account, ' +
+                       'and in this realm that entry is not one. This ' +
+                       'service writes that name only for a service ' +
+                       'account.');
   }
 
   // THE ENTRY A CERTIFICATE NAMES, READ AND NOT BELIEVED (#98 D10). Where a
@@ -758,10 +929,18 @@ class CertEnrollment {
     const user = kind === 'person' ? Classes.User.fromEntry(attrs) : null;
     const held = self.heldValues({ entry: { kind: kind }, attributes: attrs },
                                  'hostName');
+    // THE ENTRY'S `entryUUID` (2026-11-16), so a binding made to a NAME —
+    // an ACME account — can tell the entry it was made for from one made
+    // again under the name (#1612's rule; `acme/acme.ts`'s `sameHolder()`).
+    const uuidName = Object.keys(attrs).filter(function (name) {
+      return name.toLowerCase() === 'entryuuid';
+    })[0];
+    const uuidValue = uuidName ? [].concat(attrs[uuidName])[0] : '';
     log.debug("Leaving CertEnrollment.resolveEntry(). " + found.dn);
     return {
       ok: true,
       entry: { kind: kind, id: String(id) },
+      uuid: String(uuidValue || '').toLowerCase(),
       dn: found.dn,
       mail: (user && user.email) || '',
       upn: (user && user.userPrincipalName) || '',
@@ -1137,7 +1316,7 @@ class CertEnrollment {
    * @returns a promise of `ok` and the principal, or a refusal
    */
   async authenticatePresentedCertificate(pem, via?, options?) {
-    const { stsCrypto, log, pki, realms, x509 } = this.deps;
+    const { stsCrypto, log, realms } = this.deps;
     const self = this;
     log.debug("Entering CertEnrollment.authenticatePresentedCertificate().");
     const opts = options || {};
@@ -1164,7 +1343,7 @@ class CertEnrollment {
     }
     const ekus = (cert && cert.keyUsage) || [];
     if (opts.clientAuth !== false &&
-        ekus.indexOf(x509.EKU_OIDS.clientAuth) < 0) {
+        ekus.indexOf(stsCrypto.X509_EKU_OIDS.clientAuth) < 0) {
       log.debug("Leaving CertEnrollment.authenticatePresentedCertificate(). " +
                 "No clientAuth.");
       return self.refuse('STS-ENROLL-0019', 401, 'The client certificate ' +
@@ -1174,11 +1353,19 @@ class CertEnrollment {
     const uris = String((cert && cert.subjectAltName) || '').split(/,\s*/)
       .filter(function (one) { return one.indexOf('URI:') === 0; })
       .map(function (one) { return one.slice(4); });
-    const named = uris.map(function (uri) {
-      return self.entryFromUri(uri);
-    }).filter(function (one) {
-      return !!one;
+    const namingUris = uris.filter(function (uri) {
+      return !!self.entryFromUri(uri);
     });
+    const named = namingUris.map(function (uri) {
+      return self.entryFromUri(uri);
+    });
+    const notOne = named.length === 1
+      ? self.serviceAccountUriRefusal(namingUris[0]) : null;
+    if (notOne) {
+      log.debug("Leaving CertEnrollment.authenticatePresentedCertificate(). " +
+                "Not a service account.");
+      return notOne;
+    }
     if (named.length !== 1) {
       log.debug("Leaving CertEnrollment.authenticatePresentedCertificate(). " +
                 "No entry.");
@@ -1635,8 +1822,8 @@ class CertEnrollment {
   // is different: the CSR is the ONLY thing binding the key to the request, and
   // an unverified one lets somebody enroll a public key they do not hold — then
   // present somebody else's certificate as their own. So the signature is
-  // checked with the request's own key, for every algorithm the vendored
-  // encoder can make: RSA and ECDSA through pkijs, Ed25519 through Web Crypto
+  // checked with the request's own key, for every algorithm `x509.js`
+  // can make: RSA and ECDSA through pkijs, Ed25519 through Web Crypto
   // (pkijs cannot read an Ed25519 SPKI), and the post-quantum and composite
   // families through `x509.verifyBytes()`.
   //
@@ -1670,6 +1857,23 @@ class CertEnrollment {
     return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   }
 
+  /**
+   * Whether an ASN.1 value is a SEQUENCE with nothing in it, the value
+   * ykman gives an extensionRequest that requests nothing (#2290).
+   *
+   * @param value - an asn1js value, or anything
+   * @returns true for an empty SEQUENCE only
+   */
+  emptySequence(value) {
+    const { log } = this.deps;
+    log.debug("Entering CertEnrollment.emptySequence().");
+    const empty = !!value && value instanceof asn1js.Sequence &&
+      Array.isArray(value.valueBlock.value) &&
+      value.valueBlock.value.length === 0;
+    log.debug("Leaving CertEnrollment.emptySequence(). " + empty);
+    return empty;
+  }
+
   stringOfAsn1(value) {
     const { log } = this.deps;
     log.debug("Entering CertEnrollment.stringOfAsn1().");
@@ -1695,7 +1899,7 @@ class CertEnrollment {
    *   kind, and the subject and names requested; or a refusal
    */
   async parseCsr(bytes, options?) {
-    const { asn1js, pkijs, log, keyMaterial } = this.deps;
+    const { asn1js, pkijs, log, stsCrypto } = this.deps;
     const self = this;
     log.debug("Entering CertEnrollment.parseCsr().");
     const opts = options || {};
@@ -1724,7 +1928,7 @@ class CertEnrollment {
     try {
       spkiPem = self.derToPem(
         csr.subjectPublicKeyInfo.toSchema().toBER(false), 'PUBLIC KEY');
-      desc = await keyMaterial.describePublicPem(spkiPem);
+      desc = await stsCrypto.describePublicKeyPem(spkiPem);
     } catch (e) {
       log.debug("Caught in CertEnrollment.parseCsr(): " +
                 ((e && e.message) || e));
@@ -1819,8 +2023,18 @@ class CertEnrollment {
             self.stringOfAsn1((attribute.values || [])[0]);
         }
         if (attribute.type === '1.2.840.113549.1.9.14') {
-          const extensions = new pkijs.Extensions({
-            schema: (attribute.values || [])[0] });
+          // AN EMPTY extensionRequest REQUESTS NOTHING (#2290). RFC 5280's
+          // Extensions is SIZE (1..MAX), but ykman's `piv certificates
+          // request` writes the attribute with an empty SEQUENCE, and
+          // OpenSSL reads it without complaint. pkijs throws on it, which
+          // refused the whole request here as unreadable
+          // (STS-ENROLL-0034). A value that is not a SEQUENCE still reaches
+          // pkijs and is still refused.
+          const first = (attribute.values || [])[0];
+          if (self.emptySequence(first)) {
+            return;
+          }
+          const extensions = new pkijs.Extensions({ schema: first });
           (extensions.extensions || []).forEach(function (extension) {
             if (extension.extnID !== '2.5.29.17') {
               return;
@@ -1844,6 +2058,111 @@ class CertEnrollment {
     }
     log.debug("Leaving CertEnrollment.parseCsr(). key=" + out.keyAlg);
     return out;
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE REALM'S RSA FLOOR, BY PROFILE (#2602, rcbj 2026-12-10).
+  //
+  // parseCsr()'s 2048 is this authority's floor for anything it certifies;
+  // this is the REALM's, read per request in the ambient realm, and a request
+  // under it is refused (STS-ENROLL-0099) rather than certified into a
+  // certificate the realm itself would refuse. Every enrolled certificate is
+  // presented back to this realm — at a sign-in for the clientAuth, PIV and
+  // smart-card profiles, at an EST re-enrollment or a SCEP renewal for all of
+  // them — where `certificateKeyStrengthProblem()` holds its key to
+  // keys.peerRsaMinBits in every mode, so that is every profile's floor.
+  // `XML_SIGNING_PROFILES` is where a profile whose certificate signs an XML
+  // message this realm verifies would take saml.xmlSignatureMinRsaBits as
+  // well, the stricter binding: none does today, since WS-Trust takes only
+  // #521's message-signing certificates and a stored one
+  // (`tls_client_certificates.js`, #2595), never an enrolled certificate.
+  // ---------------------------------------------------------------------------
+  /**
+   * The RSA floor a certificate under this profile is held to in the ambient
+   * realm: the strictest of the floors its uses meet.
+   *
+   * @param profile - the profile id
+   * @returns `{ name, bits }`, the setting that binds and its value
+   */
+  rsaFloorFor(profile) {
+    const { log, config } = this.deps;
+    log.debug("Entering CertEnrollment.rsaFloorFor(). " + profile);
+    let floor = { name: 'keys.peerRsaMinBits',
+                  bits: Math.max(MIN_RSA_BITS, Math.floor(Number(
+                    config.value('keys.peerRsaMinBits')) || 0)) };
+    if (XML_SIGNING_PROFILES.indexOf(String(profile || '')) >= 0) {
+      const xml = Math.floor(Number(
+        config.value('saml.xmlSignatureMinRsaBits')) || 0);
+      if (xml > floor.bits) {
+        floor = { name: 'saml.xmlSignatureMinRsaBits', bits: xml };
+      }
+    }
+    log.debug("Leaving CertEnrollment.rsaFloorFor(). " + floor.bits);
+    return floor;
+  }
+
+  /**
+   * The refusal for an RSA key under the profile's floor, or null.
+   *
+   * @param profile - the profile id
+   * @param keyAlg - the key, as `keyAlgName()` names it
+   * @returns a refusal (STS-ENROLL-0099, 400), or null
+   */
+  rsaFloorRefusal(profile, keyAlg) {
+    const { log } = this.deps;
+    log.debug("Entering CertEnrollment.rsaFloorRefusal(). " + keyAlg);
+    const rsa = /^rsa-(\d+)$/.exec(String(keyAlg || ''));
+    if (!rsa) {
+      log.debug("Leaving CertEnrollment.rsaFloorRefusal(). Not RSA.");
+      return null;
+    }
+    const floor = this.rsaFloorFor(profile);
+    if (Number(rsa[1]) >= floor.bits) {
+      log.debug("Leaving CertEnrollment.rsaFloorRefusal(). At the floor.");
+      return null;
+    }
+    log.debug("Leaving CertEnrollment.rsaFloorRefusal(). Under it.");
+    return this.refuse('STS-ENROLL-0099', HttpStatus.BAD_REQUEST,
+                       'The request carries a ' +
+      rsa[1] + '-bit RSA key, and this realm refuses an RSA key under ' +
+      floor.bits + ' bits (' + floor.name + ') wherever a ' +
+      String(profile) + ' certificate is used, so it does not certify one. ' +
+      'Send a request for an RSA key of at least ' + floor.bits +
+      ' bits or an elliptic-curve key.');
+  }
+
+  /**
+   * The key algorithm a server-generated key takes for this profile: the one
+   * asked for, raised to the smallest RSA size the profile's floor admits
+   * when it names a smaller RSA key.
+   *
+   * @param profile - the profile id
+   * @param keyAlg - the algorithm asked for, or the family's default
+   * @returns an algorithm id `generateCertificateKeyPair()` generates
+   */
+  admittedKeyAlg(profile, keyAlg) {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering CertEnrollment.admittedKeyAlg(). " + keyAlg);
+    const rsa = /^rsa-(\d+)$/.exec(String(keyAlg || ''));
+    const floor = this.rsaFloorFor(profile);
+    if (!rsa || Number(rsa[1]) >= floor.bits) {
+      log.debug("Leaving CertEnrollment.admittedKeyAlg(). As asked.");
+      return String(keyAlg);
+    }
+    const larger = (stsCrypto.certificateKeyAlgorithmIds() || [])
+      .map(function (id) {
+        return /^rsa-(\d+)$/.exec(String(id));
+      })
+      .filter(function (one) {
+        return one && Number(one[1]) >= floor.bits;
+      })
+      .sort(function (a, b) {
+        return Number(a[1]) - Number(b[1]);
+      });
+    const chosen = larger.length ? larger[0][0] : 'ec-p256';
+    log.debug("Leaving CertEnrollment.admittedKeyAlg(). Raised to " +
+              chosen + ".");
+    return chosen;
   }
 
   // A key described by `describePublicPem()` in the vocabulary /admin/pki and
@@ -1885,36 +2204,45 @@ class CertEnrollment {
       log.debug("Leaving CertEnrollment.readGeneralName().");
       return;
     }
-    if (name.type === 1) {
-      requested.emails.push(String(name.value));
-    } else if (name.type === 2) {
-      requested.dns.push(String(name.value));
-    } else if (name.type === 6) {
-      requested.uris.push(String(name.value));
-    } else if (name.type === 7) {
-      const raw = Buffer.from(name.value.valueBlock.valueHexView);
-      requested.ips.push(self.ipText(raw));
-    } else if (name.type === 0) {
-      const other = name.value || {};
-      const id = other.type || (other.valueBlock && other.valueBlock.value &&
-        other.valueBlock.value[0] && other.valueBlock.value[0].valueBlock &&
-        other.valueBlock.value[0].valueBlock.toString());
-      const inner = other.value ||
-        (other.valueBlock && other.valueBlock.value &&
-         other.valueBlock.value[1]);
-      if (String(id) === UPN_OID) {
-        const text = inner && inner.valueBlock && inner.valueBlock.value &&
-          inner.valueBlock.value[0]
-          ? self.stringOfAsn1(inner.valueBlock.value[0])
-          : self.stringOfAsn1(inner);
-        requested.upns.push(text);
-      } else {
-        // An otherName this authority does not issue. Recorded as a URI the
-        // entry can never own, so it refuses the request by name.
-        requested.uris.push('otherName:' + String(id || 'unknown'));
+    switch (name.type) {
+      case 1:
+        requested.emails.push(String(name.value));
+        break;
+      case 2:
+        requested.dns.push(String(name.value));
+        break;
+      case 6:
+        requested.uris.push(String(name.value));
+        break;
+      case 7: {
+        const raw = Buffer.from(name.value.valueBlock.valueHexView);
+        requested.ips.push(self.ipText(raw));
+        break;
       }
-    } else {
-      requested.uris.push('generalName:' + String(name.type));
+      case 0: {
+        const other = name.value || {};
+        const id = other.type || (other.valueBlock && other.valueBlock.value &&
+          other.valueBlock.value[0] && other.valueBlock.value[0].valueBlock &&
+          other.valueBlock.value[0].valueBlock.toString());
+        const inner = other.value ||
+          (other.valueBlock && other.valueBlock.value &&
+           other.valueBlock.value[1]);
+        if (String(id) === UPN_OID) {
+          const text = inner && inner.valueBlock && inner.valueBlock.value &&
+            inner.valueBlock.value[0]
+            ? self.stringOfAsn1(inner.valueBlock.value[0])
+            : self.stringOfAsn1(inner);
+          requested.upns.push(text);
+        } else {
+          // An otherName this authority does not issue. Recorded as a URI the
+          // entry can never own, so it refuses the request by name.
+          requested.uris.push('otherName:' + String(id || 'unknown'));
+        }
+        break;
+      }
+      default:
+        requested.uris.push('generalName:' + String(name.type));
+        break;
     }
     log.debug("Leaving CertEnrollment.readGeneralName().");
   }
@@ -1980,7 +2308,16 @@ class CertEnrollment {
     const self = this;
     log.debug("Entering CertEnrollment.targetFromRequest().");
     const named = [];
-    ((requested && requested.uris) || []).forEach(function (uri) {
+    const asked = (requested && requested.uris) || [];
+    for (let i = 0; i < asked.length; i++) {
+      const notOne = self.serviceAccountUriRefusal(asked[i]);
+      if (notOne) {
+        log.debug("Leaving CertEnrollment.targetFromRequest(). Not a " +
+                  "service account.");
+        return notOne;
+      }
+    }
+    asked.forEach(function (uri) {
       const entry = self.entryFromUri(uri);
       if (entry && !named.some(function (one) {
         return self.sameEntry(one, entry);
@@ -2064,7 +2401,15 @@ class CertEnrollment {
     seen['uri:' + self.entryUri(entry)] = true;
     const uris = want.uris || [];
     for (let i = 0; i < uris.length; i++) {
-      if (uris[i] !== self.entryUri(entry)) {
+      // Either spelling of the entry's own name (#1827); the leaf carries
+      // the entry's name as it is now, which is the first name above.
+      const notOne = self.serviceAccountUriRefusal(uris[i]);
+      if (notOne) {
+        log.debug("Leaving CertEnrollment.namesFor(). Not a service " +
+                  "account.");
+        return notOne;
+      }
+      if (!self.namesEntry(uris[i], entry)) {
         log.debug("Leaving CertEnrollment.namesFor(). A foreign URI.");
         return self.refuse('STS-ENROLL-0050', 403, 'The request asks for the ' +
                            'name "' + String(uris[i]).slice(0, 200) + '", ' +
@@ -2154,6 +2499,38 @@ class CertEnrollment {
       }
       add('email', resolved.mail);
     }
+    // THE PIV SLOT PROFILES (#1955 P2): a person's only, since a PIV card
+    // is somebody's; the S/MIME two carry the mail as `email` does, and
+    // piv-auth the Kerberos principal (RFC 4556 section 3.2.2's
+    // id-pkinit-san) and the UPN where the entry records one.
+    if (pivAttestation.isPivProfile(profileId) && entry.kind !== 'person') {
+      log.debug("Leaving CertEnrollment.namesFor(). A PIV profile for an " +
+                "application.");
+      return self.refuse('STS-ENROLL-0056', 400, 'A ' + profileId +
+                         ' certificate is a PIV card holder\'s, and the ' +
+                         self.entryLabel(entry) + ' is not a person.');
+    }
+    if ((profileId === 'piv-sign' || profileId === 'piv-key-management') &&
+        !emails.length) {
+      if (!resolved.mail) {
+        log.debug("Leaving CertEnrollment.namesFor(). A PIV S/MIME slot " +
+                  "with no mail.");
+        return self.refuse('STS-ENROLL-0055', 400, 'A ' + profileId +
+                           ' certificate carries the holder\'s email ' +
+                           'address, and the ' + self.entryLabel(entry) +
+                           ' has no mail attribute.');
+      }
+      add('email', resolved.mail);
+    }
+    if (profileId === 'piv-auth') {
+      if (!upns.length && resolved.upn) {
+        add('upn', resolved.upn);
+      }
+      const san = self.pkinitSanFor(entry);
+      if (san) {
+        names.push(san);
+      }
+    }
     if (profileId === 'smartcard-logon' && !upns.length) {
       const upn = resolved.upn || resolved.mail;
       if (!upn) {
@@ -2169,6 +2546,42 @@ class CertEnrollment {
     log.debug("Leaving CertEnrollment.namesFor(). " + names.length + " " +
               "name(s).");
     return { ok: true, names: names };
+  }
+
+  // A person's id-pkinit-san (RFC 4556 section 3.2.2): their Kerberos
+  // principal `<username>@<REALM>` as a KRB5PrincipalName, the encoding the
+  // KDC's own certificate uses (`krb5_pkinit_codec`), both reached lazily: a
+  // Kerberos module is never required at this module's load. Null where the
+  // realm has no Kerberos realm to name, and the certificate goes without
+  // one — the KDC binds an enrolled certificate by its register row first.
+  /**
+   * The id-pkinit-san a person's piv-auth certificate carries.
+   *
+   * @param entry - the person's entry
+   * @returns the otherName general name, or null
+   */
+  pkinitSanFor(entry) {
+    const { log, realms } = this.deps;
+    log.debug("Entering CertEnrollment.pkinitSanFor().");
+    let out = null;
+    try {
+      const realm = String(require('../kerberos/krb5_principals')
+        .kerberosRealmOf(realms.currentId()).kerberosRealm || '');
+      if (realm) {
+        const der = require('../kerberos/krb5_pkinit_codec')
+          .encKrb5PrincipalName(realm, { type: 1, name: [String(entry.id)] });
+        out = { kind: 'otherName', oid: '1.3.6.1.5.2.2',
+                value: Buffer.from(der).toString('base64'),
+                label: 'krb5:' + String(entry.id) + '@' + realm };
+      }
+    } catch (e) {
+      log.debug("Caught in CertEnrollment.pkinitSanFor(): " +
+                ((e && e.message) || e));
+      out = null;
+    }
+    log.debug("Leaving CertEnrollment.pkinitSanFor(). " +
+              (out ? 'One.' : 'None.'));
+    return out;
   }
 
   /**
@@ -2304,6 +2717,25 @@ class CertEnrollment {
     }
     log.debug("Leaving CertEnrollment.sealText().");
     return { ok: true, value: sealed };
+  }
+
+  // AN ESCROWED KEY (#1955 P2, D7), sealed under the key-encryption key in
+  // every mode, under its own data-key class so `/admin/encryption` counts
+  // escrowed keys apart; `null` from the keystore is a refusal, never plain.
+  sealEscrow(plain) {
+    const { log, keystore } = this.deps;
+    log.debug("Entering CertEnrollment.sealEscrow().");
+    let sealed = null;
+    try {
+      sealed = keystore.seal(String(plain), 'piv-escrow-key', 'cell');
+    } catch (e) {
+      log.debug("Caught in CertEnrollment.sealEscrow(): " +
+                ((e && e.message) || e));
+      sealed = null;
+    }
+    log.debug("Leaving CertEnrollment.sealEscrow(). " +
+              (sealed ? 'Sealed.' : 'Not sealed.'));
+    return sealed ? { ok: true, value: sealed } : { ok: false };
   }
 
   openText(value, label?) {
@@ -2472,6 +2904,10 @@ class CertEnrollment {
   //   spec.privateKeyPem only when keySource === 'server'
   //   spec.via          what to call the door on audit rows
   //   spec.replaces     a serial this certificate supersedes (re-enrollment)
+  //   spec.attestations the request's id-aa-attestation values (a device's
+  //                     TPM statement, or a YubiKey PIV statement, #1955)
+  //   spec.pivAttestation the enrolment form's `{ slotPem, attestationPem }`
+  //                     (#1955 P2), in place of a statement in the request
   // ---------------------------------------------------------------------------
   /**
    * Issues a certificate: the identity rule, the profile, the names from the
@@ -2573,10 +3009,50 @@ class CertEnrollment {
         'key generation is turned off for EST in this realm ' +
         '(est.serverKeyGeneration).'));
     }
+    // A PIV-KEY-MANAGEMENT KEY THIS SERVICE GENERATES IS AN ESCROWED ONE
+    // (#1955 P2, D7), and only that: off by default, and refused before
+    // anything is issued where there is no key-encryption key to seal it
+    // under — an escrowed key is never kept in plain, whatever the mode.
+    const escrow = profile.profile === 'piv-key-management' &&
+      asked.keySource === 'server';
+    if (escrow && config.value('piv.keyEscrow') !== true) {
+      log.debug("Leaving CertEnrollment.issue(). Escrow is off.");
+      return auditRefusal(self.refuse('STS-PIV-0021', 501, 'A ' +
+        'piv-key-management key generated by this service is an escrowed ' +
+        'key, and this realm does not escrow them (piv.keyEscrow). ' +
+        'Generate the key on the card and send its request instead.'));
+    }
+    if (escrow && !this.deps.keystore.sealed()) {
+      log.debug("Leaving CertEnrollment.issue(). Nothing to seal under.");
+      return auditRefusal(self.refuse('STS-PIV-0020', 503, 'An escrowed ' +
+        'key is kept sealed under the key-encryption key, and none is held ' +
+        'here, so no key was generated for escrow.'));
+    }
     const names = self.namesFor(resolved, profile.profile, asked.requested);
     if (!names.ok) {
       log.debug("Leaving CertEnrollment.issue(). A name was refused.");
       return auditRefusal(names);
+    }
+    // UNDER THE REALM'S RSA FLOOR FOR THE PROFILE (#2602): refused rather
+    // than certified into a certificate this realm would refuse.
+    const underFloor = self.rsaFloorRefusal(profile.profile, asked.keyAlg);
+    if (underFloor) {
+      log.debug("Leaving CertEnrollment.issue(). Under the RSA floor.");
+      return auditRefusal(underFloor);
+    }
+    // THE PIV ATTESTATION (#1955 P2, `piv_attestation.ts`): read from the
+    // request or the form, verified against the request's key, the realm's
+    // anchors and its PIN and touch policy. One that does not verify is a
+    // refusal; none is `facts: null`, refused only where the realm requires
+    // one for a PIV profile.
+    const piv = await pivAttestation.evidenceForRequest({
+      profile: profile.profile, attestations: asked.attestations,
+      pivAttestation: asked.pivAttestation || null,
+      publicKeyPem: asked.publicKeyPem, keySource: asked.keySource });
+    if (!piv.ok) {
+      log.debug("Leaving CertEnrollment.issue(). The PIV attestation " +
+                "refused it.");
+      return auditRefusal(piv);
     }
     const nowMs = Date.now();
     const existing = self.parseJsonValues(
@@ -2656,7 +3132,7 @@ class CertEnrollment {
       profile: profile.profile,
       subject: subjectDn || String(issued.subject || ''),
       names: names.names.map(function (one) {
-        return one.kind + ':' + one.value;
+        return one.label || one.kind + ':' + one.value;
       }),
       thumbprint: thumbprint,
       keyAlg: String(asked.keyAlg || ''),
@@ -2668,19 +3144,34 @@ class CertEnrollment {
             admin: !!asked.principal.admin }
         : null,
       via: String(asked.via || family),
-      keySource: asked.keySource === 'server' ? 'server' : 'client',
+      // `attested-hardware` for a key a verified PIV attestation covers
+      // (#1955 P2): the design's evidence on the register row, which
+      // `attestation` below carries in full.
+      keySource: asked.keySource === 'server' ? 'server'
+        : (piv.facts ? 'attested-hardware' : 'client'),
       replaces: replacing || null,
       certificatePem: issued.certificatePem,
       chainPem: (issued.issuerChainPem || []).slice()
     };
+    if (piv.facts) {
+      record['attestation'] = piv.facts;
+    }
+    if (escrow) {
+      // An escrowed key is NOT hardware-bound, and says so (D7).
+      record['escrowed'] = true;
+    }
     // The private key FIRST, for `person_assertions.write()`'s reason: a
     // certificate on the entry with no key behind it, when this service made
     // the key, is a credential that was issued and lost.
     const kind = resolved.entry.kind;
     if (record.keySource === 'server') {
-      const sealed = self.sealText(asked.privateKeyPem, kind === 'person'
-        ? 'person-private-key' : 'application-private-key',
-        kind === 'person' ? 'cell' : '');
+      // An escrowed key is sealed whatever the mode (above), never kept in
+      // plain as `sealText()` does where nothing is persisted.
+      const sealed = escrow
+        ? self.sealEscrow(asked.privateKeyPem)
+        : self.sealText(asked.privateKeyPem, kind === 'person'
+          ? 'person-private-key' : 'application-private-key',
+          kind === 'person' ? 'cell' : '');
       if (!sealed.ok) {
         log.debug("Leaving CertEnrollment.issue(). The key could not be " +
                   "sealed.");
@@ -2743,6 +3234,18 @@ class CertEnrollment {
                 keySource: record.keySource, via: record.via,
                 notAfter: record.notAfter }
     });
+    // THE TOKEN (#1955 P2): a verified PIV attestation records the YubiKey
+    // and this certificate on it, a person's only (`namesFor()` refuses a
+    // PIV profile for an application; a non-PIV profile's attestation is
+    // still the person's key).
+    if (piv.facts && kind === 'person') {
+      pivAttestation.recordToken({ username: resolved.entry.id,
+        serialHex: record.serialHex, thumbprint: record.thumbprint,
+        family: family,
+        profile: record.profile, facts: piv.facts,
+        actor: asked.principal ? String(asked.principal.id) : '',
+        via: record.via });
+    }
     // A PERSON's certificate is one of their credentials, and CAEP says so
     // with its issuer and serial (#145); an APPLICATION's is one of its own,
     // said under the application subject (#221 P5).
@@ -2881,7 +3384,7 @@ class CertEnrollment {
     }
     if (errorCodes.codeOf(spent) === 'STS-DEVICE-0028') {
       log.debug("Leaving CertEnrollment.attestationFreshness(). Store.");
-      return Object.assign({ status: 503 }, spent);
+      return Object.assign({ status: HttpStatus.SERVICE_UNAVAILABLE }, spent);
     }
     log.debug("Leaving CertEnrollment.attestationFreshness(). Unproven.");
     return { ok: true, status: 'unproven', detail: 'its extraData is not ' +
@@ -2923,6 +3426,12 @@ class CertEnrollment {
       log.debug("Leaving CertEnrollment.issueForDevice(). Profile.");
       return refused(profile);
     }
+    const underFloor = self.rsaFloorRefusal(DEVICE_PROFILE, asked.keyAlg);
+    if (underFloor) {
+      log.debug("Leaving CertEnrollment.issueForDevice(). Under the RSA " +
+                "floor.");
+      return refused(underFloor);
+    }
     if (asked.keySource === 'server') {
       log.debug("Leaving CertEnrollment.issueForDevice(). A server key.");
       return refused(self.refuse('STS-DEVICE-0025', 403, 'A device proves ' +
@@ -2956,7 +3465,8 @@ class CertEnrollment {
                                           want.upns || []);
     if (deviceIds.length > 1 || other.length ||
         ownerUris.some(function (uri) {
-          return !asked.target || uri !== self.entryUri(asked.target);
+          return !asked.target || !self.namesEntry(uri, asked.target) ||
+                 !!self.serviceAccountUriRefusal(uri);
         })) {
       log.debug("Leaving CertEnrollment.issueForDevice(). Names.");
       return refused(self.refuse('STS-ENROLL-0050', 403, 'A device ' +
@@ -3003,7 +3513,8 @@ class CertEnrollment {
     if (!attested.ok) {
       deviceRecognition.noteAttestationRefused('tcg-tpm2-key');
       log.debug("Leaving CertEnrollment.issueForDevice(). Attestation.");
-      return refused(errorCodes.mark(Object.assign({ status: 400 },
+      return refused(errorCodes.mark(Object.assign({ status:
+                                                   HttpStatus.BAD_REQUEST },
         attested, { why: attested.error }),
         errorCodes.codeOf(attested) || 'STS-DEVICE-0020'));
     }
@@ -3053,7 +3564,7 @@ class CertEnrollment {
         keys: [] }, actor);
       if (!made.ok) {
         log.debug("Leaving CertEnrollment.issueForDevice(). Not created.");
-        return refused(Object.assign({ status: 409 }, made));
+        return refused(Object.assign({ status: HttpStatus.CONFLICT }, made));
       }
       device = made.device;
       created = true;
@@ -3108,7 +3619,8 @@ class CertEnrollment {
                 'device certificate (serial ' + issued.serialHex + ') was ' +
                 'issued for device ' + device.id + ' and could not be ' +
                 'recorded on it: ' + String((added.errors || [])[0] || ''));
-      return refused(Object.assign({ status: 503 }, added));
+      return refused(Object.assign({ status: HttpStatus.SERVICE_UNAVAILABLE },
+                                   added));
     }
     deviceRecognition.noteEnrolment(family, level,
                                     attested.attestation.format);
@@ -3168,21 +3680,22 @@ class CertEnrollment {
    *   refusal
    */
   async issueWithServerKey(spec?) {
-    const { log, keyMaterial } = this.deps;
+    const { log, stsCrypto } = this.deps;
     const self = this;
     log.debug("Entering CertEnrollment.issueWithServerKey().");
     const asked = spec || {};
     const keyAlg = String(asked.keyAlg || 'ec-p256');
-    if ((keyMaterial.keyAlgIds() || []).indexOf(keyAlg) < 0) {
+    if ((stsCrypto.certificateKeyAlgorithmIds() || []).indexOf(keyAlg) < 0) {
       log.debug("Leaving CertEnrollment.issueWithServerKey(). Unknown " +
                 "algorithm.");
       return self.refuse('STS-ENROLL-0035', 400, '"' + keyAlg + '" is not a ' +
                          'key algorithm this service generates. They are ' +
-                         keyMaterial.keyAlgIds().join(', ') + '.');
+                         stsCrypto.certificateKeyAlgorithmIds().join(', ') +
+                         '.');
     }
     let pair = null;
     try {
-      pair = await keyMaterial.generateKeyPair(keyAlg);
+      pair = await stsCrypto.generateCertificateKeyPair(keyAlg);
     } catch (e) {
       log.debug("Caught in CertEnrollment.issueWithServerKey(): " +
                 ((e && e.message) || e));
@@ -3476,9 +3989,11 @@ class CertEnrollment {
    *
    * @param entry - the entry
    * @param serialHex - the certificate's serial
+   * @param escrowed - true for an escrowed piv-key-management key, which
+   *   `sealEscrow()` sealed under its own data-key class
    * @returns the private key PEM, or ''
    */
-  serverKeyOf(entry, serialHex) {
+  serverKeyOf(entry, serialHex, escrowed?) {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering CertEnrollment.serverKeyOf().");
@@ -3488,11 +4003,111 @@ class CertEnrollment {
       return String(one).indexOf(prefix) === 0;
     })[0];
     log.debug("Leaving CertEnrollment.serverKeyOf().");
+    // OPENED AS THE CLASS IT WAS SEALED AS (2026-12-02): the keystore
+    // refuses a value read as another class, and an escrowed key is sealed
+    // as `piv-escrow-key` (`sealEscrow()`), a served one as the holder's
+    // private-key class (`sealText()`).
     return hit
       ? self.openText(String(hit).slice(prefix.length),
-                      entry.kind === 'person' ? 'person-private-key'
-                                              : 'application-private-key')
+                      escrowed ? 'piv-escrow-key'
+                        : entry.kind === 'person' ? 'person-private-key'
+                          : 'application-private-key')
       : null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // ESCROWED PIV KEY-MANAGEMENT KEYS (#1955 P2, D7). A piv-key-management key
+  // EST /serverkeygen generated while `piv.keyEscrow` was on is kept on the
+  // person's entry beside its certificate record (`escrowed: true`), sealed
+  // under the key-encryption key (`sealEscrow()`). These two read it back:
+  // the list says which certificates have one, never the key; the opening is
+  // for the two doors `common/piv_key_escrow.ts` argues — the holder after a
+  // fresh sign-in, and an administrator the access-control policy lets
+  // recover it — and a revoked certificate's key is still opened, because
+  // decrypting old mail after the card is lost is what escrow is for.
+  // ---------------------------------------------------------------------------
+  /**
+   * The escrowed key-management certificates of a person: serial, subject,
+   * validity and revocation, never a key.
+   *
+   * @param username - the person
+   * @returns the rows, newest first
+   */
+  escrowedOf(username) {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering CertEnrollment.escrowedOf().");
+    const resolved = self.resolveEntry('person', String(username || ''));
+    if (!resolved.ok) {
+      log.debug("Leaving CertEnrollment.escrowedOf(). No entry.");
+      return [];
+    }
+    const out = self.parseJsonValues(self.heldValues(resolved, 'certificate'))
+      .filter(function (one) {
+        return one && one.escrowed === true;
+      }).map(function (one) {
+        return { serialHex: String(one.serialHex), profile:
+                   String(one.profile || ''),
+                 subject: String(one.subject || ''),
+                 notAfter: String(one.notAfter || ''),
+                 issuedAt: String(one.issuedAt || ''),
+                 revoked: !!one.revoked };
+      }).sort(function (a, b) {
+        return b.issuedAt.localeCompare(a.issuedAt);
+      });
+    log.debug("Leaving CertEnrollment.escrowedOf(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Opens a person's escrowed key-management key, with its certificate.
+   *
+   * @param username - the person
+   * @param serialHex - the certificate's serial
+   * @returns `{ ok, privateKeyPem, certificatePem, chainPem, record }`, or a
+   *   refusal
+   */
+  escrowedKeyOf(username, serialHex) {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering CertEnrollment.escrowedKeyOf().");
+    const resolved = self.resolveEntry('person', String(username || ''));
+    const wanted = self.normalSerial(serialHex);
+    const record = resolved.ok ? self.parseJsonValues(
+      self.heldValues(resolved, 'certificate')).filter(function (one) {
+        return one && one.escrowed === true &&
+          self.normalSerial(one.serialHex) === wanted;
+      })[0] : null;
+    if (!record) {
+      log.debug("Leaving CertEnrollment.escrowedKeyOf(). None.");
+      return self.refuse('STS-PIV-0022', 404, 'No escrowed ' +
+        'piv-key-management key is held for certificate ' +
+        String(serialHex || '').slice(0, 64) + ' of ' +
+        String(username || '').slice(0, 128) + '.');
+    }
+    const opened = self.serverKeyOf(resolved.entry, wanted, true);
+    if (!opened || !require('./crypto').isEncryptedWithKek(
+          String((self.heldValues(resolved, 'privateKey') || [])
+            .filter(function (one) {
+              return String(one).indexOf(wanted + ':') === 0;
+            })[0] || '').slice(wanted.length + 1))) {
+      // Not opened, or held in plain — which an escrowed key never is, so a
+      // plain value is damage and is not handed out as an escrowed key.
+      log.error(errorCodes.tag('STS-PIV-0024') + 'cert_enrollment: the ' +
+                'escrowed key of certificate ' + wanted + ' could not be ' +
+                'opened.');
+      log.debug("Leaving CertEnrollment.escrowedKeyOf(). Not opened.");
+      return self.refuse('STS-PIV-0024', 503, 'The escrowed key of ' +
+        'certificate ' + wanted + ' could not be opened.');
+    }
+    log.debug("Leaving CertEnrollment.escrowedKeyOf(). Opened.");
+    return { ok: true, privateKeyPem: opened,
+             certificatePem: String(record.certificatePem || ''),
+             chainPem: (record.chainPem || []).slice(),
+             record: { serialHex: wanted, subject: String(record.subject ||
+                                                          ''),
+                       notAfter: String(record.notAfter || ''),
+                       revoked: !!record.revoked } };
   }
 
   // ---------------------------------------------------------------------------
@@ -3612,6 +4227,14 @@ class CertEnrollment {
                          MAX_CREDENTIALS_PER_ENTRY + ' unused EAB keys. ' +
                          'Delete one first.');
     }
+    if (kept.length >= MAX_EAB_KEYS_KEPT_PER_ENTRY) {
+      log.debug("Leaving CertEnrollment.createEab(). Too many kept.");
+      return self.refuse('STS-ENROLL-0098', 429, 'The ' +
+                         self.entryLabel(resolved.entry) + ' already keeps ' +
+                         kept.length + ' EAB keys, bound and unused, and ' +
+                         'may keep at most ' + MAX_EAB_KEYS_KEPT_PER_ENTRY +
+                         '. Delete one first.');
+    }
     const kid = self.credentialId('eab', resolved.entry);
     const hmacKey = stsCrypto.randomBytes(32).toString('base64url');
     const sealed = self.sealText(hmacKey, 'acme-eab-key',
@@ -3654,6 +4277,42 @@ class CertEnrollment {
     log.debug("Leaving CertEnrollment.createEab().");
     return { ok: true, kid: kid, hmacKey: hmacKey, alg: 'HS256',
              expiresAt: record.expiresAt, target: resolved.entry };
+  }
+
+  /**
+   * Creates an ACME External Account Binding key under the holder's
+   * issuance lock (#2373's follow-up): the 50-key cap is counted and the key
+   * written by one door at a time for an entry, on every node, as every
+   * other capped credential is (`holder_lock.js`). A second create for the
+   * same entry meanwhile is refused STS-PKI-0317 (429).
+   *
+   * @param spec - as `createEab()`
+   * @returns what `createEab()` answers, or the lock's refusal
+   */
+  async createEabHeld(spec?) {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering CertEnrollment.createEabHeld().");
+    const target = (spec && spec.target) || {};
+    if (!target.id) {
+      log.debug("Leaving CertEnrollment.createEabHeld(). No holder named.");
+      return self.createEab(spec);
+    }
+    const lock = await holderLock.acquire({ realm: realms.currentId(),
+      kind: 'acme-eab', purpose: 'eab',
+      holderKind: String(target.kind || 'person'),
+      holder: String(target.id), noun: 'EAB key' });
+    if (!lock.ok) {
+      log.debug("Leaving CertEnrollment.createEabHeld(). Not locked.");
+      return lock.refusal;
+    }
+    try {
+      const out = self.createEab(spec);
+      log.debug("Leaving CertEnrollment.createEabHeld().");
+      return out;
+    } finally {
+      await holderLock.release(lock);
+    }
   }
 
   /**
@@ -3758,6 +4417,34 @@ class CertEnrollment {
     }
     log.debug("Leaving CertEnrollment.bindEab(). ok=" + !!result.ok);
     return result;
+  }
+
+  /**
+   * Moves a bound EAB key's binding with its account: to the key the account
+   * has now, or to a name no key has once the account is deactivated. The
+   * directory can outlive the accounts (a store kept only for the process),
+   * and the binding is then all that says what became of one (#1590).
+   *
+   * @param kid - the key id; one that is gone is left gone
+   * @param binding - the account's key's thumbprint now, or the mark
+   */
+  moveEabBinding(kid, binding) {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering CertEnrollment.moveEabBinding().");
+    const entry = kid ? self.entryOfCredentialId('eab', kid) : null;
+    const values = entry ? self.readAttribute(entry, 'eab') : null;
+    const records = values ? self.parseJsonValues(values) : [];
+    const bound = records.filter(function (one) {
+      return one.kid === String(kid);
+    })[0];
+    if (bound) {
+      bound.boundAccount = String(binding);
+      self.writeAttribute(entry, 'eab', records.map(function (one) {
+        return JSON.stringify(one);
+      }));
+    }
+    log.debug("Leaving CertEnrollment.moveEabBinding(). " + !!bound);
   }
 
   // ---------------------------------------------------------------------------
@@ -5016,6 +5703,9 @@ export = {
   sharesThrottle: slot.forward('sharesThrottle'),
   retryAfterOf: slot.forward('retryAfterOf'),
   keyAlgName: slot.forward('keyAlgName'),
+  rsaFloorFor: slot.forward('rsaFloorFor'),
+  rsaFloorRefusal: slot.forward('rsaFloorRefusal'),
+  admittedKeyAlg: slot.forward('admittedKeyAlg'),
   FAMILY_LABELS: CertEnrollment.FAMILY_LABELS,
   PROFILE_IDS: CertEnrollment.PROFILE_IDS,
   REFUSED_PROFILES: CertEnrollment.REFUSED_PROFILES,
@@ -5036,6 +5726,9 @@ export = {
   entryUri: slot.forward('entryUri'),
   organisationOf: slot.forward('organisationOf'),
   entryFromUri: slot.forward('entryFromUri'),
+  namesEntry: slot.forward('namesEntry'),
+  serviceAccountUriRefusal: slot.forward('serviceAccountUriRefusal'),
+  isServiceAccount: slot.forward('isServiceAccount'),
   entryNamedByCertificate: slot.forward('entryNamedByCertificate'),
   entryOfCredentialId: slot.forward('entryOfCredentialId'),
   entryLabel: slot.forward('entryLabel'),
@@ -5068,10 +5761,16 @@ export = {
   revokeEnrolled: slot.forward('revokeEnrolled'),
   revokeDeviceCertificates: slot.forward('revokeDeviceCertificates'),
   serverKeyOf: slot.forward('serverKeyOf'),
+  escrowedOf: slot.forward('escrowedOf'),
+  escrowedKeyOf: slot.forward('escrowedKeyOf'),
+  pivCardHolders: slot.forward('pivCardHolders'),
+  certificateBindingHolders: slot.forward('certificateBindingHolders'),
   createEab: slot.forward('createEab'),
+  createEabHeld: slot.forward('createEabHeld'),
   findEab: slot.forward('findEab'),
   bindEab: slot.forward('bindEab'),
   bindEabOnce: slot.forward('bindEabOnce'),
+  moveEabBinding: slot.forward('moveEabBinding'),
   deleteEab: slot.forward('deleteEab'),
   eabsOf: slot.forward('eabsOf'),
   createScepChallenge: slot.forward('createScepChallenge'),

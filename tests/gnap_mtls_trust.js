@@ -58,6 +58,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'gnap_mtls_trust',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -137,12 +138,17 @@ function childMain() {
     const tlsClient = require(ROOT_DIR + '/common/tls_client_certificates');
 
     await pki.ensureScope('');
+    // BUILT AS THE MAIN PORT IS (server.js): the listener certificate with
+    // its chain, the client truststore, and a certificate asked for and
+    // never required — the self-signed key a pinned grant presents has to
+    // reach the grant endpoint, which judges it.
     const serverCert = tlsServer.serverCertificate();
     const server = https.createServer(Object.assign({
-      cert: serverCert.certPem, key: serverCert.privateKeyPem,
-      ca: tlsServer.clientTruststoreOptions().ca,
-      requestCert: true, rejectUnauthorized: false
-    }, tlsServer.protocolOptions()), app);
+      cert: tlsServer.presentedBundlePem(serverCert),
+      key: serverCert.privateKeyPem,
+      ca: tlsServer.clientTruststoreOptions().ca
+    }, tlsServer.clientAuthOptions('optional'),
+    tlsServer.protocolOptions()), app);
     tlsServer.trustClientCertificatesOn(server, 'the GNAP mTLS test listener');
     await new Promise(function (r) { server.listen(0, '127.0.0.1', r); });
     const port = server.address().port;
@@ -168,14 +174,20 @@ function childMain() {
           path: urlPath, method: method, headers: headers,
           cert: o.tls ? o.tls.cert : undefined,
           key: o.tls ? o.tls.key : undefined,
-          rejectUnauthorized: false, agent: false }, function (res) {
+          // The listener is VERIFIED against the anchors this process gives
+          // a loopback caller (trustAnchorPems()). The test's own client,
+          // not a dialer of the service's, so paranoid mode's outbound
+          // gate, in force once 2d turns product on, is not its business.
+          ca: tlsServer.trustAnchorPems(), stsOutboundGate: false,
+          agent: false }, function (res) {
           let text = '';
           res.on('data', function (c) { text += c; });
           res.on('end', function () {
             let parsed = null;
             try {
               parsed = JSON.parse(text);
-            } catch (e) {
+            } catch {
+              // Not JSON: the fallback below is what is read.
               parsed = { raw: text.slice(0, 300) };
             }
             resolve({ status: res.statusCode, json: parsed, text: text });
@@ -234,10 +246,10 @@ function childMain() {
         client: client } });
     };
     const issued = function (r) {
-      return r.status === 200 && r.json && !!r.json.access_token;
+      return r.status === HttpStatus.OK && r.json && !!r.json.access_token;
     };
     const invalidClient = function (r) {
-      return r.status === 401 && r.json && r.json.error &&
+      return r.status === HttpStatus.UNAUTHORIZED && r.json && r.json.error &&
              r.json.error.code === 'invalid_client';
     };
     const create = function (id, fields) {
@@ -260,7 +272,7 @@ function childMain() {
       const r = await api('/applications/issue-tls-client-certificate',
         { application: id, password: PASSWORD, keyAlg: 'ec-p256',
           label: label || 'gnap' });
-      if (r.status !== 200 || !r.json.files) {
+      if (r.status !== HttpStatus.OK || !r.json.files) {
         note(false, 'setup: issued a TLS client certificate to ' + id,
              JSON.stringify(r.json).slice(0, 300));
         return null;
@@ -329,7 +341,8 @@ function childMain() {
       const revoked = await api('/applications/revoke-tls-client-certificate',
         { application: 'g-pin-rev', serialHex: pinRev.serialHex,
           reason: 'keyCompromise' });
-      note(revoked.status === 200, 'setup: revoked the pinned certificate',
+      note(revoked.status === HttpStatus.OK,
+           'setup: revoked the pinned certificate',
            JSON.stringify(revoked.json).slice(0, 200));
       r = await raises('STS-PKI-0118', function () {
         return grant({ key: certKey(pinRev.leaf) }, pinRev.tls);
@@ -442,7 +455,8 @@ function childMain() {
       const attrs = Object.assign({}, held.attributes);
       attrs.oauthTlsClientAuthSanEmail = ['Ops@example.com'];
       wroteTwo = !!store.writeApplication('g-ext-two', attrs);
-    } catch (e) {
+    } catch {
+      // A write that throws is a setup failure the note reports.
       wroteTwo = false;
     }
     note(wroteTwo, 'setup: a second subject parameter written past the ' +
@@ -569,7 +583,10 @@ function inAChild(t, material) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', M_ROOT: ROOT, M_OUT: out,
                                   M_MATERIAL: JSON.stringify(material),
                                   STS_HTTPS: 'true',

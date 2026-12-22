@@ -50,6 +50,8 @@ const assert = require("assert");
 const crypto = require("crypto");
 const names = require("./random_username.js");
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -120,18 +122,13 @@ function postJson(url, payload, headers) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status >= 200 && r.status < 300 && r.body &&
+  assert.ok(r.status >= HttpStatus.OK && r
+    .status < HttpStatus.MULTIPLE_CHOICES && r.body &&
             r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
   return r.body;
-}
-
-function codeFree(text) {
-  log.debug("Entering codeFree().");
-  log.debug("Leaving codeFree().");
-  return !/STS-[A-Z0-9]+-\d{4}/.test(String(text || ""));
 }
 
 async function makeRealm(id, mode) {
@@ -151,73 +148,6 @@ function realmSet(id, key, value) {
   log.debug("Leaving realmSet().");
   return ok(base + "/admin-api/realms/set", { id: id, key: key,
     value: String(value) }, "set " + key + " on " + id);
-}
-
-async function codeCount(rb, code) {
-  log.debug("Entering codeCount(). " + code);
-  const r = await send(rb + "/admin-api/audit?per=500&code=" +
-                       encodeURIComponent(code));
-  log.debug("Leaving codeCount().");
-  return Number((r.body && r.body.matched) || 0);
-}
-
-async function codesSettle(rb, code, atLeast) {
-  log.debug("Entering codesSettle(). " + code);
-  let n = await codeCount(rb, code);
-  for (let i = 0; i < 20 && n < atLeast; i += 1) {
-    await sleep(150);
-    n = await codeCount(rb, code);
-  }
-  log.debug("Leaving codesSettle(). " + n);
-  return n;
-}
-
-// RFC 6238 with HMAC-SHA-1, six digits, thirty seconds.
-function totp(secret, offset) {
-  log.debug("Entering totp().");
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  const clean = String(secret).replace(/[\s=]/g, "").toUpperCase();
-  let bits = "";
-  for (const ch of clean) {
-    bits += alphabet.indexOf(ch).toString(2).padStart(5, "0");
-  }
-  const bytes = [];
-  for (let i = 0; i + 8 <= bits.length; i += 8) {
-    bytes.push(parseInt(bits.slice(i, i + 8), 2));
-  }
-  const counter = Math.floor(Date.now() / 30000) + (offset || 0);
-  const message = Buffer.alloc(8);
-  message.writeBigUInt64BE(BigInt(counter));
-  const mac = crypto.createHmac("sha1", Buffer.from(bytes)).update(message)
-    .digest();
-  const at = mac[mac.length - 1] & 0xf;
-  const value = ((mac[at] & 0x7f) << 24) | (mac[at + 1] << 16) |
-    (mac[at + 2] << 8) | mac[at + 3];
-  log.debug("Leaving totp().");
-  return String(value % 1000000).padStart(6, "0");
-}
-
-function sessionCookieIn(setCookies) {
-  log.debug("Entering sessionCookieIn().");
-  log.debug("Leaving sessionCookieIn().");
-  return (setCookies || []).some(function (one) {
-    return /^(__Host-)?sts_session=[^;]+/.test(String(one));
-  });
-}
-
-// A public OAuth client of the realm, with PKCE, whose redirect URI is never
-// dialled: the job reads the authorization endpoint's Location instead.
-async function oauthClient(rb, id, extra) {
-  log.debug("Entering oauthClient(). " + id);
-  await ok(rb + "/admin-api/applications/create", { identifier: id,
-    name: id, protocols: ["oauth2", "oidc"],
-    fields: Object.assign({ oauthClientId: [id],
-      oauthRedirectUri: ["https://rp.example/" + id + "/cb"],
-      oauthTokenEndpointAuthMethod: "none",
-      oauthGrantType: ["authorization_code", "refresh_token"],
-      oauthAllowedScope: ["openid", "profile"] }, extra || {}) },
-    "registered the client " + id);
-  log.debug("Leaving oauthClient().");
 }
 
 // An authorization request; answers `{ status, location, verifier }` with
@@ -306,10 +236,17 @@ function user(tag) {
 
 async function person(rb, name) {
   log.debug("Entering person(). " + name);
+  // Temporary, then the person's own (#2160, `own_password.js`): D signs
+  // in with PW in product.
   await ok(rb + "/admin-api/users/create", { username: name, invent: false,
     attributes: { cn: "Asv " + name, sn: name, givenName: ["Asv"],
                   mail: [name + "@example.test"] },
-    credential: "password", password: PW }, "created " + name);
+    credential: "password", password: ownPassword.temporaryFor(PW) },
+    "created " + name);
+  await ownPassword.ownPassword(rb, name, PW, function (who, value) {
+    return postJson(rb + "/admin-api/users/set-password",
+                    { user: who, password: value });
+  });
   log.debug("Leaving person().");
 }
 
@@ -360,7 +297,7 @@ async function signIn(rb, who) {
     body: new URLSearchParams({ grant_type: "authorization_code",
       code: String(code), code_verifier: start.verifier,
       redirect_uri: "https://rp.example/" + APP + "/cb" }).toString() });
-  assert.strictEqual(t.status, 200, "tokens: " + t.raw.slice(0, 300));
+  assert.strictEqual(t.status, HttpStatus.OK, "tokens: " + t.raw.slice(0, 300));
   log.debug("Leaving signIn().");
   return { cookie: a.cookie, tokens: t.body };
 }
@@ -430,9 +367,9 @@ async function sectionB(prod) {
                              { user: who, password: row[0] });
     check("B. " + row[2], function () {
       if (row[1]) {
-        assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+        assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
       } else {
-        assert.ok(r.status >= 400, r.raw.slice(0, 200));
+        assert.ok(r.status >= HttpStatus.BAD_REQUEST, r.raw.slice(0, 200));
         assert.ok(/known by/.test(JSON.stringify(r.body.problems || [])),
                   r.raw.slice(0, 300));
       }
@@ -496,7 +433,7 @@ async function sectionD(prod) {
   check("D1. each wrong password is refused, never rate limited", function () {
     tries.forEach(function (one) {
       assert.strictEqual(one.answer.next, "refused", one.answer.text);
-      assert.notStrictEqual(one.answer.status, 429);
+      assert.notStrictEqual(one.answer.status, HttpStatus.TOO_MANY_REQUESTS);
     });
   });
   // The wait comes before the comparison and is for the failures already
@@ -553,7 +490,7 @@ async function sectionE(rb, mode) {
     id_token_hint: one.tokens.id_token, client_id: APP }).toString());
   check("E3. the signed-out session's ID Token is still usable as an " +
         "id_token_hint", function () {
-    assert.ok(hinted.status < 400, hinted.status + " " +
+    assert.ok(hinted.status < HttpStatus.BAD_REQUEST, hinted.status + " " +
               hinted.raw.slice(0, 200));
   });
   const cleared = out.headers && out.headers.get

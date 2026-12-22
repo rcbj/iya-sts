@@ -64,6 +64,9 @@ DIAGNOSTIC_ROUTES = {
     "getSsfDeadLetters": "/admin-api/ssf/dead-letters",
     "getUma": "/admin-api/uma",
     "getUsers": "/admin-api/users",
+    # The roles page's eligibility test draws why a person is not eligible,
+    # its code beside the sentence (#1072, #2698).
+    "testRoleEligibility": "/admin-api/roles/eligibility",
 }
 
 # The settings block, which many pages and some acts answer. Its descriptions
@@ -90,6 +93,12 @@ HELP_TEXT_BY_ROUTE = {
     "/admin-api/caches": (
         ".caches[].bound",
     ),
+    # The one setting `config/set` answers with: config.js's row, the same
+    # fixed help text as `.settings[].description` (fuzz run #569, where
+    # webauthn.insecureAlgorithms's names STS-AUTHN-0294).
+    "/admin-api/config/set": (
+        ".setting.description",
+    ),
     "/admin-api/crypto": (
         ".families[].algorithms[].how",
     ),
@@ -103,7 +112,14 @@ HELP_TEXT_BY_ROUTE = {
     "/admin-api/ldap/federations": (
         ".schema.attributes[].what",
     ),
+    # The PEP schema's `stsXacmlPepHostname` names the refusal (#1760).
+    "/admin-api/ldap/peps": (
+        ".schema.attributes[].what",
+    ),
+    # Each requirement's three sentences are mode.js's REQUIREMENTS, fixed
+    # text; `development` names STS-REG-0374 on access-type-schemas (#2698).
     "/admin-api/mode": (
+        ".requirements[].development",
         ".requirements[].inForce",
         ".requirements[].product",
     ),
@@ -160,7 +176,7 @@ HELP_TEXT_BY_ROUTE = {
 }
 
 # The account API's OpenAPI document as the console's page holds it: its
-# descriptions, which docs/openapi/ publishes as well.
+# descriptions, which docs/v1.2.x/openapi/ publishes as well.
 _DOCUMENT_ROUTE = "/admin-api/account-api"
 _DOCUMENT_PREFIX = ".document.paths."
 

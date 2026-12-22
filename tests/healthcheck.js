@@ -39,6 +39,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'healthcheck',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -121,13 +122,14 @@ function run(t) {
     log.debug("Leaving run().");
     return;
   }
-  t.equal(out.main.status, 200, 'GET /healthcheck answers 200 on the main app');
+  t.equal(out.main.status, HttpStatus.OK,
+          'GET /healthcheck answers 200 on the main app');
   t.check(/Success/.test(out.main.body),
           'with the body it has always had', JSON.stringify(out.main));
-  t.equal(out.listener.status, 200,
+  t.equal(out.listener.status, HttpStatus.OK,
           'the plain-HTTP revocation listener lets /healthcheck through — ' +
           'the load balancer\'s HTTP check on that port');
-  t.equal(out.other.status, 404,
+  t.equal(out.other.status, HttpStatus.NOT_FOUND,
           'and still refuses a path that is neither it nor /pki/...');
 
   const m = out.metrics || {};
@@ -145,7 +147,7 @@ function run(t) {
   t.equal(quiet.probes - before.probes, 2 * PROBES,
           'they go up calls.healthProbes, one each, instead',
           JSON.stringify(m));
-  t.check(out.refused && out.refused.status >= 400,
+  t.check(out.refused && out.refused.status >= HttpStatus.BAD_REQUEST,
           'POST /healthcheck is refused — the control the next check needs',
           JSON.stringify(out.refused));
   t.equal(after.total - quiet.total, 2,

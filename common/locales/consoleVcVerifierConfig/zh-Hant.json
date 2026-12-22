@@ -68,5 +68,13 @@
   "accepted": "已接受",
   "refused": "已拒絕",
   "byValue": "按值",
-  "byReference": "按參照"
+  "byReference": "按參照",
+  "handoffHeading": "交給錢包",
+  "handoffNote": "用另一台裝置上的錢包掃描 QR 碼，或將 <code>openid4vp://</code> URI 複製到錢包中。錢包會取得已簽署的請求並回覆此驗證。",
+  "handoffQrLabel": "openid4vp:// 請求 URI 的 QR 碼",
+  "handoffNoQr": "此 URI 太長，無法產生 QR 碼；請改為複製它，或將「請求」設為 reference 後重新開始，這樣會得到較短的 URI。",
+  "handoffUriLabel": "請求 URI",
+  "handoffWalletLink": "在此裝置上的錢包中開啟",
+  "handoffState": "State：",
+  "handoffOutcome": "錢包回覆後，結果會顯示在下方的「未完成的驗證」中；重新整理頁面即可看到。"
 }

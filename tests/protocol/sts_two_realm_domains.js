@@ -50,6 +50,8 @@ const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
+const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -134,7 +136,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -144,7 +146,7 @@ async function ok(url, payload, what) {
 async function get(url, what) {
   log.debug("Entering get().");
   const r = await send(url, { headers: { Accept: "application/json" } });
-  assert.ok(r.status === 200 && r.body,
+  assert.ok(r.status === HttpStatus.OK && r.body,
     "GET " + url + " (" + what + ") answered " + r.status + " " +
     String(r.raw).slice(0, 300));
   log.debug("Leaving get().");
@@ -275,7 +277,8 @@ async function signIn(realm) {
     body: new URLSearchParams({ grant_type: "authorization_code",
       code: got.code, redirect_uri: REDIRECT,
       code_verifier: got.verifier }).toString() });
-  assert.strictEqual(r.status, 200, "the token request at " + realm.domain +
+  assert.strictEqual(r.status, HttpStatus.OK, "the token request at " + realm
+    .domain +
                      ": " + r.raw.slice(0, 400));
   log.debug("Leaving signIn().");
   return r.body;
@@ -357,13 +360,23 @@ async function test() {
 
   log.info("=== 2. a person in each ===");
   for (const realm of REALMS) {
+    // THE PASSWORD IS THE PERSON'S OWN (#2160): a typed one is temporary in
+    // product, so the person is made with a temporary one and chooses
+    // realm.password at the sign-in screen (`own_password.js`; in
+    // development it is simply set).
     await ok(realm.base + "/admin-api/users/create", {
       username: realm.user, invent: false, credential: "password",
-      password: realm.password,
+      password: ownPassword.temporaryFor(realm.password),
       attributes: { cn: "Two realms " + realm.user, givenName: "Two",
                     sn: realm.user, displayName: "Two realms " + realm.user,
                     mail: realm.user + "@" + realm.domain } },
       "created " + realm.user);
+    await ownPassword.ownPassword(realm.base, realm.user, realm.password,
+      function (who, value) {
+        return send(realm.base + "/admin-api/users/set-password",
+          { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ user: who, password: value }) });
+      });
     realm.person = await personAt(realm, realm.user);
   }
   check("each person is at uid=<username>,ou=users,<its realm's base>, the " +
@@ -428,11 +441,12 @@ async function test() {
       REALMS.forEach(function (other) {
         const r = realm.userinfoAt[other.id];
         if (other === realm) {
-          assert.strictEqual(r.status, 200, r.raw.slice(0, 200));
+          assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 200));
           assert.strictEqual(r.body.sub, realm.claims.sub);
           assert.strictEqual(r.body.email, realm.user + "@" + realm.domain);
         } else {
-          assert.strictEqual(r.status, 401, realm.domain + "'s token at " +
+          assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, realm.domain +
+                             "'s token at " +
                              other.domain + ": " + r.status);
         }
       });

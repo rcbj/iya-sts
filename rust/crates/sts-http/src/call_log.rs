@@ -104,22 +104,31 @@ pub fn reserve_incident() -> i64 {
 /// gate verified; the row names them rather than the cookie's user.
 #[tracing::instrument(level = "debug")]
 pub fn set_api_caller(name: &str, owner: bool) {
-    let _ = CALL.try_with(|state| {
+    let kept = CALL.try_with(|state| {
         *state.caller.lock().unwrap_or_else(PoisonError::into_inner) =
             Some(ApiCaller {
                 name: name.to_string(),
                 owner,
             });
     });
+    if kept.is_err() {
+        // Outside a request (a test calling the router directly): no row
+        // to name the caller on.
+        tracing::trace!("call log: no request to name {} on.", name);
+    }
 }
 
 /// Keeps the body's text and type for the row's posted `action`.
 // A hot path: every request with a body; no span.
 pub(crate) fn keep_body(content_type: &str, text: &str) {
-    let _ = CALL.try_with(|state| {
+    let kept = CALL.try_with(|state| {
         *state.body.lock().unwrap_or_else(PoisonError::into_inner) =
             Some((content_type.to_string(), text.to_string()));
     });
+    if kept.is_err() {
+        // The layer without an audit log runs no call-log state.
+        tracing::trace!("call log: no request to keep the body on.");
+    }
 }
 
 /// `req.query` as Express's parser gives it for a flat query: each name

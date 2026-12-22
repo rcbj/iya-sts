@@ -77,6 +77,9 @@ import WebI18n = require('./web_i18n');
 import webMessages = require('./web_messages');
 import WebAccounts = require('./web_accounts');
 import WebFooter = require('./web_footer');
+import WebSaid = require('./web_said');
+import WebLeaving = require('./web_leaving');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -117,6 +120,12 @@ interface SurfaceOptions {
   frame?: (body: string, ctx: Json) => string;
   // What follows a title in the document's title.
   brand?: string;
+  // Whether a link that leaves this service asks first (ASVS 5.0.0 3.7.3,
+  // `common/web_leaving.ts`). Off for the sign-in surfaces, whose links to
+  // a wallet or a partner are a protocol's own hand-off; there only the
+  // page's own outside links — a client's documents, the realm logo's link —
+  // carry `data-sts-leaving="ask"` and ask (`WebLeaving.installMarked()`).
+  leavingNotice?: boolean;
 }
 
 /**
@@ -359,9 +368,80 @@ class WebSurface extends WebPage {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // A REFUSAL IN THE PAGE'S LANGUAGE (#2006, rcbj 2026-11-23).
+  //
+  // An API that refuses answers `errors` in English and, beside them,
+  // `messages: [{ key, params }]` — one per sentence, `null` where a
+  // sentence has no catalog message (`common/sentence.ts`). Each is drawn
+  // with the page's translator from the `refusals` catalogs every surface
+  // loads, and a sentence whose key (or a parameter's key) the catalogs do
+  // not have is drawn in the English it was sent with, so a missing key
+  // never draws its name. A sentence the runtime writes itself — the API
+  // unreachable, a page that is not one — is `refusal()`, with its English
+  // beside the key for a page whose catalogs could not be read either.
+  // ---------------------------------------------------------------------------
   /**
-   * Draws a page that says something went wrong: in English, as every
-   * refusal here is.
+   * One catalog message in the page's language (`WebSaid.sentence()`).
+   *
+   * @param t - the page's translator
+   * @param message - `{ key, params }`
+   * @returns the sentence, or ''
+   */
+  static sentence(t: Json, message: Json): string {
+    return WebSaid.sentence(t, message);
+  }
+
+  /**
+   * What an answer's `errors` say, in the page's language
+   * (`WebSaid.saidWith()`).
+   *
+   * @param t - the page's translator
+   * @param json - the answer
+   * @returns the sentences, joined, or ''
+   */
+  static saidWith(t: Json, json: Json): string {
+    return WebSaid.saidWith(t, json);
+  }
+
+  /**
+   * What an answer's `errors` say, in this page's language.
+   *
+   * @param json - the answer
+   * @returns the sentences, joined, or ''
+   */
+  said(json: Json): string {
+    return WebSurface.saidWith(this.t, json);
+  }
+
+  /**
+   * A refusal this runtime writes itself, in the page's language, and in
+   * the English given where the page's catalogs could not be read.
+   *
+   * @param key - the `refusals` key, a literal
+   * @param params - its parameters
+   * @param english - the English, for a page with no catalogs
+   * @returns the sentence
+   */
+  refusal(key: string, params: Json, english: string): string {
+    return WebSurface.sentence(this.t, { key: key, params: params || {} }) ||
+      english;
+  }
+
+  /**
+   * "The service answered <status>.", in the page's language.
+   *
+   * @param status - the HTTP status
+   * @returns the sentence
+   */
+  answeredStatus(status: number): string {
+    return this.refusal('refusals.web.answered', { status: String(status) },
+                        'The service answered ' + status + '.');
+  }
+
+  /**
+   * Draws a page that says something went wrong, its title and detail in
+   * the page's language where the caller drew them so (#2006).
    *
    * @param title - what went wrong
    * @param detail - the detail
@@ -409,7 +489,10 @@ class WebSurface extends WebPage {
     const page = this.find(path);
     if (!page) {
       this.view = null;
-      this.drawProblem('Not a page', path + ' is not a page here.');
+      this.drawProblem(this.refusal('refusals.web.notAPageTitle', {},
+                                    'Not a page'),
+        this.refusal('refusals.web.notAPage', { path: path },
+                     path + ' is not a page here.'));
       return;
     }
     const qs = new URLSearchParams(query).toString();
@@ -419,24 +502,28 @@ class WebSurface extends WebPage {
                                              (qs ? '?' + qs : ''));
     const json = answer.json || {};
     if (answer.json === null) {
-      this.drawProblem('This page could not be drawn',
-        'The service answered ' + answer.status + ' with no JSON.');
+      this.drawProblem(this.refusal('refusals.web.notDrawnTitle', {},
+                                    'This page could not be drawn'),
+        this.refusal('refusals.web.answeredNoJson',
+                     { status: String(answer.status) },
+                     'The service answered ' + answer.status +
+                     ' with no JSON.'));
       return;
     }
     // ANOTHER PAGE INSTEAD (#571: a chooser with fewer than two partners
     // left is the sign-in screen): the address is replaced, not added to.
-    if (json.go && answer.status === 200 && this.env.history) {
+    if (json.go && answer.status === HttpStatus.OK && this.env.history) {
       this.env.history.replaceState(null, '', this.prefix + String(json.go));
       await this.route();
       return;
     }
     // A REFUSED VIEW IS A PROBLEM PAGE: with no view there is nothing for
     // the page's renderer to draw (#571: a pending id that expired).
-    if ((answer.status !== 200 || json.ok === false) && !json.view) {
+    if ((answer.status !== HttpStatus.OK || json.ok === false) && !json.view) {
       this.view = null;
-      this.drawProblem('This page could not be drawn',
-        (json.errors || []).join(' ') ||
-        'The service answered ' + answer.status + '.');
+      this.drawProblem(this.refusal('refusals.web.notDrawnTitle', {},
+                                    'This page could not be drawn'),
+        this.said(json) || this.answeredStatus(answer.status));
       return;
     }
     // A person's own language, where the API answered it, outranks the
@@ -449,9 +536,9 @@ class WebSurface extends WebPage {
       this.t = await this.i18n.load({ uiLocales: ui,
                                       own: json.preferredLanguage });
     }
-    if (answer.status !== 200 || json.ok === false) {
-      this.flash = { error: (json.errors || []).join(' ') ||
-                            'The service answered ' + answer.status + '.' };
+    if (answer.status !== HttpStatus.OK || json.ok === false) {
+      this.flash = { error: this.said(json) ||
+                            this.answeredStatus(answer.status) };
     }
     this.lastAnswer = json;
     this.view = { page: page, query: query, json: json.view || json };
@@ -485,7 +572,7 @@ class WebSurface extends WebPage {
       return true;
     }
     const index = await this.publicJson('GET', this.options.api);
-    if (index.status !== 200 || !index.json) {
+    if (index.status !== HttpStatus.OK || !index.json) {
       return false;
     }
     const table: Json = {};
@@ -517,15 +604,18 @@ class WebSurface extends WebPage {
       fields[name] = value;
     });
     if (!await this.ensureFormTable()) {
-      this.flash = { error: 'The service\'s API could not be reached.' };
+      this.flash = { error: this.refusal('refusals.web.unreachable', {},
+        'The service\'s API could not be reached.') };
       this.redraw();
       return;
     }
     const op = path ? this.formTable['POST ' + path] : null;
     if (!op) {
-      this.flash = { error: 'This control has no API operation (' +
+      this.flash = { error: this.refusal('refusals.web.noOperation',
+        { control: String(path || target.pathname) },
+        'This control has no API operation (' +
         (path || target.pathname) + '), so the page refuses it rather ' +
-        'than guess.' };
+        'than guess.') };
       this.redraw();
       return;
     }
@@ -562,11 +652,20 @@ class WebSurface extends WebPage {
    * @returns nothing
    */
   async answered(path: string | null, answer: Json): Promise<void> {
-    const json = answer.json || { ok: answer.status < 400 };
+    const json = answer.json || { ok: answer.status < HttpStatus.BAD_REQUEST };
     const said = json.ok === false
-      ? { error: (json.errors || []).join(' ') ||
-                 'Refused (' + answer.status + ').' }
+      ? { error: this.said(json) ||
+                 this.refusal('refusals.web.refusedStatus',
+                              { status: String(answer.status) },
+                              'Refused (' + answer.status + ').') }
       : { message: String(json.message || '') };
+    // A HOP THAT LEAVES, WHERE PRODUCT ASKS FIRST (#2518, ASVS 5.0.0
+    // 3.7.3): the server marks it `leaving`, and the page asks in the
+    // dialog its own outside links use instead of going.
+    if (json.location && json.leaving === true) {
+      WebLeaving.show(this.env, this.t, String(json.location), '');
+      return;
+    }
     if (json.location) {
       this.env.location.assign(String(json.location));
       return;
@@ -665,6 +764,17 @@ class WebSurface extends WebPage {
    */
   async start(): Promise<void> {
     const self = this;
+    if (this.options.leavingNotice) {
+      WebLeaving.install(this.env, function (): Json {
+        return self.t;
+      });
+    } else {
+      // The page's own outside links only (ASVS 5.0.0 3.7.3): a protocol's
+      // hand-off on the same page is not marked and is not held.
+      WebLeaving.installMarked(this.env, function (): Json {
+        return self.t;
+      });
+    }
     this.env.document.addEventListener('click', function (event: Json) {
       self.onClick(event);
     });
@@ -721,7 +831,8 @@ class WebSurface extends WebPage {
       WebSurface.esc(b.logo) + '" alt="' + WebSurface.esc(b.alt) + '">' : '';
     const linked = image && /^https:\/\//.test(b.link)
       ? '<a class="sts-brand-link" href="' + WebSurface.esc(b.link) +
-        '" rel="noopener noreferrer">' + image + '</a>'
+        '" rel="noopener noreferrer" ' + WebLeaving.MARK_ATTRIBUTE + '="' +
+        WebLeaving.MARK_VALUE + '">' + image + '</a>'
       : image;
     return '<header class="sts-brand" id="sts-brand">' + linked +
       (b.name ? '<span class="sts-brand-name">' + WebSurface.esc(b.name) +

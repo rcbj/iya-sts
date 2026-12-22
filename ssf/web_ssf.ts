@@ -9,8 +9,11 @@
 // PROTOCOLS → SHARED SIGNALS, DRAWN FROM ITS VIEW ALONE (#446, 2026-10-05).
 //
 // Draws Shared Signals from the answer of `GET /admin-api/ssf`: the
-// transmitter's streams, each with its status and the forms that change it,
-// and the settings.
+// transmitter's streams, a table of rows, each opening on a page of its own
+// (`/admin/ssf/stream`) with its status and the forms that change it, and the
+// settings. ITS COUNTERS ARE ON MONITORING → SHARED SIGNALS → OVERVIEW
+// (`overviewBody()`, rcbj 2026-12-19), with CAEP's and RISC's, because a
+// count is read and Protocols is where somebody changes what is sent.
 //
 // A `web_` MODULE, on `web_kit.ts`'s terms: it requires other `web_` modules
 // only, logs nothing, and is bundled for a browser by `build-typescript.sh`.
@@ -21,8 +24,7 @@
 
 import kit = require('../admin-ui/web_kit');
 import SettingsForms = require('../admin-ui/web_settings');
-
-type Json = any;
+import CaepRiscPage = require('./web_caep_risc');
 
 /**
  * Draws Shared Signals from the answer of `GET /admin-api/ssf`: the
@@ -46,21 +48,6 @@ class SsfPage {
       ? kit.pageNavPair('/admin/ssf', params, json.paging.streams, t)
       : { head: '', foot: '' };
 
-    // THE TILES COUNT THE WHOLE TRANSMITTER (#313's sweep): the cards below
-    // are one page of the streams, so the counts come from `streamTotals`,
-    // which the view model took before the slice.
-    const totals = json.streamTotals || {};
-    const tiles = '<div class="tiles">' +
-      kit.tile(totals.streams || 0, t.text('consoleSsf.tile.stream')) +
-      kit.tile(totals.enabled || 0, t.text('consoleSsf.tile.enabled')) +
-      kit.tile(totals.delivered || 0, t.text('consoleSsf.tile.delivered')) +
-      kit.tile(totals.failed || 0, t.text('consoleSsf.tile.refused')) +
-      kit.tile(totals.waiting || 0, t.text('consoleSsf.tile.waiting')) +
-      kit.tile(totals.dead || 0, t.text('consoleSsf.tile.deadStreams')) +
-      kit.tile(totals.deadLetters || 0,
-        t.text('consoleSsf.tile.deadLetters')) +
-      '</div>';
-
     const inner = (!json.installed
         ? '<div class="err">' + t.html('consoleSsf.notLoaded') + '</div>'
         : '') +
@@ -79,20 +66,24 @@ class SsfPage {
       t.html('consoleSsf.pipe.caepSessions') + '</a>' +
       t.html('consoleSsf.pipe.after')) +
 
-      tiles +
-
+      // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): each h2 is a
+      // frame, and each stream's card one inside it.
       (json.installed
-        ? '<h2>' + t.html('consoleSsf.discovery.heading') + '</h2>' +
+        ? kit.frame('<h2>' + t.html('consoleSsf.discovery.heading') +
+          '</h2>' +
           kit.note(t.html('consoleSsf.discovery.where', {
             url: json.metadataUrl || '', issuer: json.issuer || '',
             alg: json.signingAlgorithm || '' })) +
-          kit.note(t.html('consoleSsf.discovery.algorithm'))
+          kit.note(t.html('consoleSsf.discovery.algorithm')))
         : '') +
 
       (json.installed
-        ? '<h2>' + t.html('consoleSsf.streams.heading') + '</h2>' +
-          // A PAGE OF CARDS, on `streamsPage`; `stream` (a dead letters'
-          // link) narrows them to one, and the way back is the unnarrowed
+        ? kit.frame('<h2>' + t.html('consoleSsf.streams.heading') + '</h2>' +
+          // A PAGE OF ROWS, on `streamsPage` (rcbj, 2026-12-19: it was a
+          // page of whole cards, every one with its five forms, and a list
+          // of streams could not be read as a list). Each row opens the
+          // stream on a page of its own, `/admin/ssf/stream`. `stream`
+          // narrows the rows to one, and the way back is the unnarrowed
           // list.
           (json.streamFilter
             ? '<p class="sub"><code>' + kit.esc(json.streamFilter) +
@@ -102,14 +93,12 @@ class SsfPage {
             : '') +
           streamNav.head +
           ((json.streamDetail || []).length
-            ? json.streamDetail.map(function (row) {
-              return SsfPage.ssfStreamCard(row, json, t);
-            }).join('')
+            ? SsfPage.streamTable(json.streamDetail, t)
             : kit.note(t.html('consoleSsf.streams.none', {
               endpoint: (json.metadata &&
                          json.metadata.configuration_endpoint) ||
                         '/ssf/stream' }))) +
-          streamNav.foot
+          streamNav.foot)
         : '') +
 
       SettingsForms.forms(json.settings, '/admin/ssf', settingsGroups, t) +
@@ -123,6 +112,115 @@ class SsfPage {
       t.html('consoleSsf.foot.receivers') + '</a>');
 
     return inner;
+  }
+
+  /**
+   * The address of one stream's own page.
+   *
+   * @param streamId - the stream's id
+   * @returns the console path, query included
+   */
+  static streamHref(streamId) {
+    return '/admin/ssf/stream?stream=' +
+      encodeURIComponent(String(streamId));
+  }
+
+  /**
+   * Draws one page of streams as a table, a row each, every row a link to
+   * the stream's own page.
+   *
+   * @param rows - the streams on this page, as the SSF reporter describes
+   *   them
+   * @param t - the page's translator (#539)
+   * @returns the table as HTML
+   */
+  static streamTable(rows, t) {
+    return kit.note(t.html('consoleSsf.list.note')) +
+      '<table><tr><th>' + t.html('consoleSsf.list.stream') + '</th><th>' +
+      t.html('consoleSsf.card.audience') + '</th><th>' +
+      t.html('consoleSsf.card.delivery') + '</th><th>' +
+      t.html('consoleSsf.th.state') + '</th><th>' +
+      t.html('consoleSsf.list.eventTypes') + '</th><th>' +
+      t.html('consoleSsf.th.delivered') + '</th><th>' +
+      t.html('consoleSsf.list.waiting') + '</th><th>' +
+      t.html('consoleSsf.list.deadLetters') + '</th></tr>' +
+      rows.map(function (row) {
+        // What the card's "Waiting to be delivered" lists, and what the
+        // overview's tile sums: the queue, delivered or not, until it is
+        // acknowledged.
+        const waiting = (row.queue || []).length;
+        return '<tr><td><a href="' +
+          kit.esc(SsfPage.streamHref(row.stream_id)) + '"><code>' +
+          kit.esc(row.stream_id) + '</code></a></td><td><code>' +
+          kit.esc(Array.isArray(row.aud) ? row.aud.join(', ') : row.aud) +
+          '</code></td><td><code>' + kit.esc(row.delivery.method) +
+          '</code></td><td>' + kit.esc(row.status) + (row.dead
+            ? ' <span class="state-invalid">' +
+              t.html('consoleSsf.card.dead') + '</span>'
+            : '') + '</td><td>' + (row.events_delivered || []).length +
+          '</td><td>' + row.counters.delivered + '</td><td>' + waiting +
+          '</td><td>' + (row.deadLetters || []).length + '</td></tr>';
+      }).join('') + '</table>';
+  }
+
+  /**
+   * Draws one stream's own page: the card the list used to draw in full,
+   * with its facts, subjects, queue, dead letters, history and forms.
+   *
+   * @param ctx - the render context (`WebKit.context()`)
+   * @param json - the answer of `GET /admin-api/ssf?stream=`
+   * @returns the body as HTML
+   */
+  static streamBody(ctx, json) {
+    const t = ctx.t;
+    const row = (json.streamDetail || [])[0];
+    const back = '<p class="sub"><a href="/admin/ssf#ssf-tab-ssf">' +
+      t.html('consoleSsf.streams.all') + '</a></p>';
+    if (!row) {
+      // Deleted from this page, or a link to another realm's stream: the
+      // operation narrowed to nothing.
+      return kit.note(t.html('consoleSsf.stream.missing',
+        { id: json.streamFilter || '' })) + back;
+    }
+    return back + SsfPage.ssfStreamCard(row, json, t);
+  }
+
+  /**
+   * Draws Monitoring → Shared Signals → Overview: the counters that were on
+   * the three Protocols tabs (rcbj, 2026-12-19), the transmitter's streams
+   * first, then each vocabulary's.
+   *
+   * @param ctx - the render context (`WebKit.context()`)
+   * @param json - the answer of `GET /admin-api/ssf`, with `caep` and
+   *   `risc` composed in
+   * @returns the body as HTML
+   */
+  static overviewBody(ctx, json) {
+    const t = ctx.t;
+    // THE TILES COUNT THE WHOLE TRANSMITTER (#313's sweep): the streams are
+    // paged, so the counts come from `streamTotals`, which the view model
+    // took before the slice.
+    const totals = json.streamTotals || {};
+    // A line of its own and not a note: a note folds after its first
+    // sentence, and the link is the point of it.
+    return '<p class="sub">' + t.html('consoleSsf.overview.intro') +
+      ' <a href="/admin/ssf">' + t.html('consoleSsf.overview.configure') +
+      '</a>.</p>' +
+      kit.frame('<h2>' + t.html('consoleSsf.streams.heading') + '</h2>' +
+        '<div class="tiles">' +
+        kit.tile(totals.streams || 0, t.text('consoleSsf.tile.stream')) +
+        kit.tile(totals.enabled || 0, t.text('consoleSsf.tile.enabled')) +
+        kit.tile(totals.delivered || 0, t.text('consoleSsf.tile.delivered')) +
+        kit.tile(totals.failed || 0, t.text('consoleSsf.tile.refused')) +
+        kit.tile(totals.waiting || 0, t.text('consoleSsf.tile.waiting')) +
+        kit.tile(totals.dead || 0, t.text('consoleSsf.tile.deadStreams')) +
+        kit.tile(totals.deadLetters || 0,
+          t.text('consoleSsf.tile.deadLetters')) +
+        '</div>') +
+      kit.frame('<h2>' + t.html('console.nav.caep') + '</h2>' +
+        CaepRiscPage.caepTiles(json.caep, t)) +
+      kit.frame('<h2>' + t.html('console.nav.risc') + '</h2>' +
+        CaepRiscPage.riscTiles(json.risc, t));
   }
 
   /**
@@ -185,7 +283,10 @@ class SsfPage {
 
     // The heading carries an id so Monitoring → Shared Signals → Dead letters
     // can link each stream row straight to this card, where its controls are.
-    return '<h3 id="stream-' + kit.esc(row.stream_id) + '"><code>' +
+    // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the card is a
+    // frame, and each of its h4 tables one inside it.
+    return kit.frame('<h3 id="stream-' + kit.esc(row.stream_id) +
+      '"><code>' +
       kit.esc(row.stream_id) + '</code> &mdash; ' +
       kit.esc(row.status) + (row.dead
         ? ' <span class="state-invalid">' + t.html('consoleSsf.card.dead') +
@@ -233,17 +334,17 @@ class SsfPage {
           kit.esc(row.lastPushError) + '</td></tr>'
         : '') +
       '</table>' +
-      '<h4>' + t.html('consoleSsf.card.subjects') + '</h4>' +
+      kit.frame('<h4>' + t.html('consoleSsf.card.subjects') + '</h4>' +
       '<table><tr><th>' + t.html('consoleSsf.th.subject') + '</th><th>' +
       t.html('consoleSsf.th.state') + '</th><th>' +
       t.html('consoleSsf.th.added') + '</th></tr>' +
-      subjects + '</table>' +
-      '<h4>' + t.html('consoleSsf.card.waiting') + '</h4>' +
+      subjects + '</table>') +
+      kit.frame('<h4>' + t.html('consoleSsf.card.waiting') + '</h4>' +
       '<table><tr><th>jti</th><th>' + t.html('consoleSsf.th.event') +
       '</th><th>' + t.html('consoleSsf.th.queued') + '</th><th>' +
       t.html('consoleSsf.th.delivered') + '</th>' +
-      '</tr>' + queue + '</table>' +
-      '<h4>' + t.html('consoleSsf.card.deadLetters') + '</h4>' +
+      '</tr>' + queue + '</table>') +
+      kit.frame('<h4>' + t.html('consoleSsf.card.deadLetters') + '</h4>' +
       // The link is markup a message cannot carry (#539).
       kit.note(t.html('consoleSsf.card.deadNote') + ' <a href="' +
                 kit.esc('/admin/ssf/dead-letters' +
@@ -253,12 +354,12 @@ class SsfPage {
       '<table><tr><th>jti</th><th>' + t.html('consoleSsf.th.event') +
       '</th><th>' + t.html('consoleSsf.th.deadSince') + '</th><th>' +
       t.html('consoleSsf.th.why') + '</th>' +
-      '<th></th></tr>' + deadRows + '</table>' +
-      '<h4>' + t.html('consoleSsf.card.history') + '</h4>' +
+      '<th></th></tr>' + deadRows + '</table>') +
+      kit.frame('<h4>' + t.html('consoleSsf.card.history') + '</h4>' +
       '<table><tr><th>' + t.html('consoleSsf.th.when') + '</th><th>' +
       t.html('consoleSsf.th.what') + '</th><th>' +
       t.html('consoleSsf.th.detail') + '</th></tr>' + history +
-      '</table>' +
+      '</table>') +
       (row.dead
         ? '<form method="post" action="/admin/ssf"><div class="formrow">' +
           '<input type="hidden" name="stream_id" value="' +
@@ -336,7 +437,7 @@ class SsfPage {
       '<input type="hidden" name="action" value="delete">' +
       '<button class="secondary">' + t.html('consoleSsf.card.delete') +
       '</button>' +
-      '</div></form>';
+      '</div></form>');
   }
 }
 

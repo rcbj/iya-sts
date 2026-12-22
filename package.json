@@ -1,6 +1,6 @@
 {
   "name": "iya-sts",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "An identity service in one Node process: OAuth 2.0 and OpenID Connect, SAML, WS-Trust and WS-Federation, Kerberos, LDAP, SCIM, SPIFFE, OpenID4VC, certificate enrollment and more. Development mode exercises clients; product mode is deployable.",
   "author": "Robert C. Broeckelmann Jr.",
@@ -13,7 +13,6 @@
     "coverage": "./run-coverage.sh"
   },
   "dependencies": {
-    "@biscuit-auth/biscuit-wasm": "^0.6.0",
     "@dagrejs/dagre": "^3.1.1",
     "@digitalbazaar/bbs-signatures": "^3.1.0",
     "@digitalbazaar/ed25519-signature-2020": "^5.4.0",
@@ -28,7 +27,6 @@
     "@ldapjs/dn": "file:node-ldapjs/packages/dn",
     "@ldapjs/filter": "file:node-ldapjs/packages/filter",
     "@ldapjs/messages": "file:node-ldapjs/packages/messages",
-    "@noble/curves": "1.4.0",
     "@noble/hashes": "1.4.0",
     "@noble/post-quantum": "0.4.1",
     "@xmldom/xmldom": "^0.9.8",
@@ -47,15 +45,14 @@
     "jsonwebtoken": "^9.0.2",
     "knex": "^3.3.0",
     "ldapjs": "file:node-ldapjs",
-    "macaroon": "^3.0.4",
-    "node-forge": "^1.3.1",
+    "node-forge": "^1.4.4",
     "nodemailer": "^10.1.4",
+    "openpgp": "6.3.2",
     "pg": "^8.23.0",
     "pkijs": "^3.4.0",
     "qrcode": "^1.5.4",
     "sanitize-html": "2.18.1",
     "scimmy": "^1.3.5",
-    "xml-crypto": "^6.0.0",
     "yauzl": "^3.4.0",
     "zod": "^4.6.6"
   },
@@ -65,7 +62,12 @@
     "fast-uri": "^3.1.9",
     "moment": "^2.31.0",
     "qs": "^6.16.1",
-    "undici": "^6.29.1"
+    "undici": "^6.29.1",
+    "bunyan": {
+      "mv": {
+        "rimraf": "^6.1.4"
+      }
+    }
   },
   "license": "BUSL-1.1",
   "keywords": [
@@ -115,7 +117,8 @@
     "@googleapis/gmail": "^22.0.0",
     "mysql2": "^3.0.0",
     "tedious": "^20.0.0",
-    "oracledb": "^7.0.0"
+    "oracledb": "^7.0.0",
+    "pkcs11js": "^2.1.7"
   },
   "peerDependenciesMeta": {
     "mysql2": {
@@ -125,6 +128,9 @@
       "optional": true
     },
     "oracledb": {
+      "optional": true
+    },
+    "pkcs11js": {
       "optional": true
     },
     "@aws-sdk/client-secrets-manager": {

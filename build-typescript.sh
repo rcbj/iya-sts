@@ -122,11 +122,13 @@ fi
 # modules, and `bundle_surface` is where they become files a browser loads:
 #
 #   1. THE RENDERERS ALONE, an IIFE whose value is a global (`StsConsole`,
-#      `StsPortal`), from the surface's page table. No browser loads it; the
-#      tests do (`tests/console_web_bundle.js`, `tests/web_surfaces.js` and
-#      the jobs that draw a page from its answer) — it is what they compare
-#      this process's pages with. NOT minified: a failure is easier to read
-#      out of it in its own shape.
+#      `StsPortal`), from the surface's page table. The assignment is then
+#      sealed on globalThis (ASVS 5.0.0 3.2.3): not writable and not
+#      configurable, so a page cannot replace the renderers. No browser
+#      loads it; the tests do (`tests/console_web_bundle.js`,
+#      `tests/web_surfaces.js` and the jobs that draw a page from its
+#      answer) — it is what they compare this process's pages with. NOT
+#      minified: a failure is easier to read out of it in its own shape.
 #   2. THE SURFACE ITSELF: its runtime with every renderer, MINIFIED (rcbj,
 #      2026-10-05), because it is the one generated file a browser downloads
 #      — 1.89 MB to 1.47 MB for the console (461 KB to 420 KB gzipped) on
@@ -182,10 +184,16 @@ bundle_surface() {
     exit 1
   fi
   echo "build-typescript.sh: bundling $label for a browser (esbuild $entry)"
+  # The pages bundle publishes one global. Seal it so markup cannot replace
+  # it (ASVS 5.0.0 3.2.3). The runtime bundle publishes nothing.
+  local seal="Object.defineProperty(globalThis, \"${global}\","
+  seal="$seal { value: ${global}, writable: false,"
+  seal="$seal configurable: false, enumerable: false });"
   "$ESBUILD" "$pages" --bundle --platform=browser --format=iife \
     --global-name="$global" --target=es2022 --charset=ascii \
     --legal-comments=none --log-level=warning \
-    --banner:js="$BUNDLE_BANNER" --outfile="$pages_out"
+    --banner:js="$BUNDLE_BANNER" --footer:js="$seal" \
+    --outfile="$pages_out"
   "$ESBUILD" "$entry" --bundle --platform=browser --format=iife \
     --target=es2022 --charset=ascii --legal-comments=none --minify \
     --log-level=warning --banner:js="$BUNDLE_BANNER" --outfile="$out"
@@ -266,6 +274,30 @@ bundle_surface "the federation pages" federation/web_federation_pages.ts \
 bundle_surface "the description pages" common/web_description_pages.ts \
   StsDescriptions common/description-pages.bundle.js \
   common/web_description_surface.ts common/description-pages-spa.js
+
+# THE BROWSER CHECK EVERY SHELL RUNS FIRST (#2220): `common/browser-check.js`
+# (`common/web_browser_check.ts`), served at `/web/browser-check.js` by
+# `common/public_assets.ts`. Not a surface — no page table, no runtime — so
+# not a `bundle_surface` line: ONE file, built for ECMAScript 5
+# (`--target=es5`), because it is what tells a browser too old for the
+# ES2022 bundles that it is. esbuild refuses anything newer at that target,
+# so a later edit that used `let` or a class fails the image build here.
+if [ -f common/web_browser_check.ts ]; then
+  if [ ! -x "$ESBUILD" ]; then
+    echo "build-typescript.sh: $ESBUILD is missing; install" \
+         "tests/package.json first (npm install --prefix tests)." >&2
+    exit 1
+  fi
+  echo "build-typescript.sh: bundling the browser check for ECMAScript 5"
+  "$ESBUILD" common/web_browser_check.ts --bundle --platform=browser \
+    --format=iife --target=es5 --charset=ascii --legal-comments=none \
+    --minify --log-level=warning --banner:js="$BUNDLE_BANNER" \
+    --outfile=common/browser-check.js
+  if [ ! -s common/browser-check.js ]; then
+    echo "build-typescript.sh: esbuild wrote no common/browser-check.js" >&2
+    exit 1
+  fi
+fi
 
 # THE TLS DIAGNOSTIC PAGES' BUNDLE (#583) WENT WITH THEM (#597): `/tls` and
 # `/tls/forwarded` are Monitoring → TLS connection, a page of the console's

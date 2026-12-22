@@ -103,7 +103,7 @@ const errorCodes = require('./error_codes');
 
 // This module's own logger rather than the shared one in helpers.js, which
 // requires this module: a require back would close a cycle. So the level is
-// read the way the vendored modules read theirs: STS_LOG_LEVEL, then
+// read the way the crypto_impl modules read theirs: STS_LOG_LEVEL, then
 // CONFIG_FILE's logLevel, then info.
 let logLevelProblem = null;
 const log = require('bunyan').createLogger({
@@ -401,6 +401,18 @@ function spoilsOnPurpose() {
 // write (STS-CORE-0103); the stronger values of each setting stay allowed.
 // JOSE's `RSA1_5` is refused in both modes already (`common/crypto.js`).
 //
+// AND RIPEMD-160 SINCE #2584 (2026-12-10), which no setting turns on: an XML
+// SignatureMethod or DigestMethod in it is accepted in development and
+// refused in product (STS-KEYS-0275), unless the operator names it in
+// `saml.acceptedSignatureAlgorithms` or `saml.acceptedDigestAlgorithms`
+// (`signature_policy.ts`'s `refusesWeak()`). SHA-224 and SHA3-224 joined it
+// with #3037 (2026-12-19, ASVS 5.0.0 11.4.3): their 112 bits of collision
+// resistance are under the 256-bit hash a signature is owed. And #3070 the
+// same day: a TLS client certificate chain with a signature over either is
+// treated as unverified in product (`tls/tls_server.js`,
+// `demoteWeakHashChain()`; STS-TLS-0104), and such an X509-SVID refused
+// (STS-SPIFFE-0160). No list admits one there.
+//
 // AND THREE MORE SINCE #202 (2026-09-24), which no setting governs: a JWS
 // verified with an RSA key under 2048 bits or an HMAC key shorter than its
 // hash output — RFC 7518 sections 3.3 and 3.2 say MUST — and an XML ECDSA
@@ -429,7 +441,10 @@ function spoilsOnPurpose() {
 /**
  * Tells whether a broken algorithm may be used where a setting asks: SHA-1
  * signatures, RSA PKCS#1 v1.5 key transport, MD5 in HTTP Digest, rc4-hmac, and
- * undersized JOSE keys and weak XML ECDSA curves.
+ * undersized JOSE keys and weak XML ECDSA curves; and whether a weak signature
+ * row no list names (RIPEMD-160, SHA-224, SHA3-224) is accepted (#2584,
+ * #3037), and a TLS client certificate chain signed over SHA-224 or SHA3-224
+ * verified (#3070).
  *
  * @returns true in development mode
  */
@@ -475,12 +490,34 @@ function cleartextStartupProblem(useHttps) {
 /**
  * Tells whether a client with no grant list is limited to the code flow.
  *
- * @returns true in product mode unless an operator opted out
+ * @returns true in product mode where an operator turned the
+ *   authn.allowOptionalAttestedHardware default off
  */
 function narrowsUndeclaredGrants() {
   log.debug("Entering narrowsUndeclaredGrants().");
   log.debug("Leaving narrowsUndeclaredGrants().");
   return isProduct() && config.value('oauth2.allowUndeclaredGrants') !== true;
+}
+
+// Does an EMPTY `oauthResponseMode` list stand for the modes the client's
+// response types derive (ASVS 5.0.0 10.4.12; rcbj, 2026-11-30: "Derive at
+// request time")? Product says yes, unless the realm's
+// `oauth2.emptyResponseModesMeanAny` restores "empty means any" for a
+// deployment that needs it; development says no — a client is exercised in
+// every mode there. `oauth2.ts`'s vetAuthorizationRequest() asks it, and the
+// console's OAuth block says which answer applies.
+/**
+ * Tells whether a client listing no response modes is held to the ones its
+ * response types derive.
+ *
+ * @returns true in product mode where an operator turned the
+ *   authn.allowOptionalAttestedHardware default off
+ */
+function derivesEmptyResponseModes() {
+  log.debug("Entering derivesEmptyResponseModes().");
+  log.debug("Leaving derivesEmptyResponseModes().");
+  return isProduct() &&
+    config.value('oauth2.emptyResponseModesMeanAny') !== true;
 }
 
 // Does SCEP answer here (#1455, ASVS 5.0.0 11.3.1)? RFC 8894 needs ciphers
@@ -515,7 +552,8 @@ function revokesAccessTokensAtSignOut() {
 /**
  * Tells whether a default bootstrap name gives way to a generated one.
  *
- * @returns true in product mode unless an operator opted out
+ * @returns true in product mode where an operator turned the
+ *   authn.allowOptionalAttestedHardware default off
  */
 function generatesBootstrapName() {
   log.debug("Entering generatesBootstrapName().");
@@ -567,7 +605,8 @@ function hidesStepIds() {
 /**
  * Tells whether a person with no scope needs a role at SCIM and SSF.
  *
- * @returns true in product mode unless an operator opted out
+ * @returns true in product mode where an operator turned the
+ *   authn.allowOptionalAttestedHardware default off
  */
 function restrictsUnscopedPeople() {
   log.debug("Entering restrictsUnscopedPeople().");
@@ -579,12 +618,32 @@ function restrictsUnscopedPeople() {
 /**
  * Tells whether everybody needs a second factor, whatever the policy says.
  *
- * @returns true in product mode unless an operator opted out
+ * @returns true in product mode where an operator turned the
+ *   authn.allowOptionalAttestedHardware default off
  */
 function requiresSecondFactorOfEveryone() {
   log.debug("Entering requiresSecondFactorOfEveryone().");
   log.debug("Leaving requiresSecondFactorOfEveryone().");
   return isProduct() && config.value('authn.allowOptionalSecondFactor') !== true;
+}
+
+// Is a phishing-resistant hardware factor required of a browser sign-in
+// (#2547, ASVS 5.0.0 6.3.3 Level 3)? The stored policy is unchanged. Product
+// asks only where an operator turned authn.allowOptionalAttestedHardware
+// off: it is on by default since rcbj's decision of 2026-12-09 (#2573), so
+// every second factor accepted before #2547 still is.
+/**
+ * Tells whether a browser sign-in needs a phishing-resistant hardware
+ * factor the person acts on, whatever the stored policy says.
+ *
+ * @returns true in product mode where an operator turned the
+ *   authn.allowOptionalAttestedHardware default off
+ */
+function requiresAttestedHardwareOfEveryone() {
+  log.debug("Entering requiresAttestedHardwareOfEveryone().");
+  log.debug("Leaving requiresAttestedHardwareOfEveryone().");
+  return isProduct() &&
+    config.value('authn.allowOptionalAttestedHardware') !== true;
 }
 
 // Must an administrator state how a person was verified before clearing their
@@ -604,6 +663,18 @@ function requiresEvidenceToClearFactor() {
 function refusesRepeatedTokenParameters() {
   log.debug("Entering refusesRepeatedTokenParameters().");
   log.debug("Leaving refusesRepeatedTokenParameters().");
+  return isProduct();
+}
+
+// Is a SAML, WS-Federation or federation parameter given more than once — in
+// the query, in the body, or in both — refused (#3041, ASVS 5.0.0 15.3.7)?
+// Development merges them, the body winning; `common/protocol_repeats.ts`.
+/**
+ * @returns true when a repeated protocol parameter is refused
+ */
+function refusesRepeatedProtocolParameters() {
+  log.debug("Entering refusesRepeatedProtocolParameters().");
+  log.debug("Leaving refusesRepeatedProtocolParameters().");
   return isProduct();
 }
 
@@ -635,6 +706,32 @@ function requiresTypedLogoutToken() {
     config.value('federation.allowUntypedLogoutToken') !== true;
 }
 
+// Does this service show its exact build — the version, build number, build
+// instant and commit — where someone other than an administrator reads it
+// (#2142, ASVS 5.0.0 13.4.6)? Development answers yes, so a bug report from
+// any page names its build; product answers no, so an anonymous caller or a
+// partner learns nothing that narrows down which defects this build carries.
+// `security.publishBuildInfo` forces either answer. The console and
+// /admin-api never ask: an administrator always sees the build.
+/**
+ * Tells whether the exact build is shown beyond administrators: on the page
+ * footer and shells, in the sign-in, portal and reports APIs and their
+ * documents, and in the outbound User-Agent.
+ *
+ * @returns true in development mode, false in product mode, unless
+ *   `security.publishBuildInfo` is `on` or `off`
+ */
+function publishesBuildDetail() {
+  log.debug("Entering publishesBuildDetail().");
+  const forced = String(config.value('security.publishBuildInfo') || 'auto');
+  if (forced === 'on' || forced === 'off') {
+    log.debug("Leaving publishesBuildDetail(). Forced " + forced + ".");
+    return forced === 'on';
+  }
+  log.debug("Leaving publishesBuildDetail().");
+  return !isProduct();
+}
+
 /**
  * @returns true when request logs leave out credentials and bodies
  */
@@ -652,6 +749,27 @@ function refusesDefaultDatabasePassword() {
   log.debug("Leaving refusesDefaultDatabasePassword().");
   return isProduct() &&
     config.value('persistence.allowDefaultDatabasePassword') !== true;
+}
+
+/**
+ * @returns true when a PSKC seed file carrying its secrets in plaintext is
+ *   refused (#1955 P4), unless pskc.allowPlaintextImport is on
+ */
+function refusesPlaintextSeedFiles() {
+  log.debug("Entering refusesPlaintextSeedFiles().");
+  log.debug("Leaving refusesPlaintextSeedFiles().");
+  return isProduct() && config.value('pskc.allowPlaintextImport') !== true;
+}
+
+/**
+ * @returns true when a YubiKey CSV carrying its AES keys in plaintext is
+ *   refused (#1955 P5), unless yubiotp.allowPlaintextImport is on
+ */
+function refusesPlaintextYubiCsv() {
+  log.debug("Entering refusesPlaintextYubiCsv().");
+  log.debug("Leaving refusesPlaintextYubiCsv().");
+  return isProduct() &&
+    config.value('yubiotp.allowPlaintextImport') !== true;
 }
 
 /**
@@ -685,13 +803,44 @@ function omitsUnapprovedSigningCurves() {
   return isProduct();
 }
 
+// THE LOCAL DATABASE IS AN AUDIT EXPORT TARGET (rcbj, 2026-12-09, #2572).
+// While auditExport.localDatabase is on, the default, the log this service
+// keeps in its own store counts as where the log goes, so a realm with no
+// enabled destination is neither refused at start nor warned about: a
+// default product install behaves as it did before #2403 and #2510. Off,
+// both predicates below are exactly #2510's. Whether the store keeps the
+// log across a restart is not asked here (rcbj: nothing changes from the
+// original behaviour); the console and the setting say so instead.
+/**
+ * @returns true when the audit log this service keeps in its own store
+ *   counts as an audit export target
+ */
+function countsLocalAuditDatabase() {
+  log.debug("Entering countsLocalAuditDatabase().");
+  log.debug("Leaving countsLocalAuditDatabase().");
+  return config.value('auditExport.localDatabase') !== false;
+}
+
 /**
  * @returns true when a realm with no audit destination is warned about
  */
 function warnsWithoutAuditDestination() {
   log.debug("Entering warnsWithoutAuditDestination().");
   log.debug("Leaving warnsWithoutAuditDestination().");
-  return isProduct();
+  return isProduct() && !countsLocalAuditDatabase();
+}
+
+/**
+ * @returns true when a product realm with no audit export destination must
+ *   not start (ASVS 5.0.0 16.4.3). Not while the local database counts as
+ *   the target (auditExport.localDatabase, the default); otherwise the
+ *   waiver is auditExport.allowNone.
+ */
+function requiresAuditDestination() {
+  log.debug("Entering requiresAuditDestination().");
+  log.debug("Leaving requiresAuditDestination().");
+  return isProduct() && !countsLocalAuditDatabase() &&
+    config.value('auditExport.allowNone') !== true;
 }
 
 /**
@@ -749,7 +898,8 @@ function defaultRsaBits() {
 /**
  * Tells whether a confidential client must also use PKCE.
  *
- * @returns true in product mode unless an operator opted out
+ * @returns true in product mode where an operator turned the
+ *   authn.allowOptionalAttestedHardware default off
  */
 function requiresPkceOfEveryClient() {
   log.debug("Entering requiresPkceOfEveryClient().");
@@ -768,6 +918,25 @@ function allowsCbcJwe() {
   log.debug("Entering allowsCbcJwe().");
   log.debug("Leaving allowsCbcJwe().");
   return !isProduct() || config.value('crypto.allowCbcJwe') === true;
+}
+
+// May a cryptographic operation run on an implementation no industry
+// validation covers (#2617, ASVS 5.0.0 11.2.1)? TurboSHAKE128/256, the HPKE
+// KDFs 0x0012 and 0x0013, run in `@noble/hashes`, because OpenSSL 3.5 has no
+// TurboSHAKE. They are not broken — which is why this is not
+// `usesBrokenAlgorithms()` — but nothing validated computes them, so product
+// does not use them (`common/crypto.js`'s `hpkeKeySchedule()`,
+// STS-KEYS-0281). No setting turns them on: no JWE alg this service offers
+// names them, and an opt-in would be a door for nothing.
+/**
+ * Tells whether an operation may run on an unvalidated implementation.
+ *
+ * @returns true in development mode
+ */
+function usesUnvalidatedImplementations() {
+  log.debug("Entering usesUnvalidatedImplementations().");
+  log.debug("Leaving usesUnvalidatedImplementations().");
+  return !isProduct();
 }
 
 // Is a file an administrator names held to `security.fileRoots` (#1481,
@@ -822,6 +991,143 @@ function certificateWaivers() {
   return config.value('tls.certificateFile') ? [] : [
     { requirement: 'public-certificate', section: 'ASVS 5.0.0 12.2.2',
       level: 'MUST', setting: 'tls.certificateFile' }];
+}
+
+// A product realm whose client that declares no scopes is given more than
+// `openid` (#1589, ASVS 5.0.0 10.4.11 "only the scopes it requires"), as the
+// data `report()` carries on the `declared-scopes` row: `legacy` is what an
+// upgraded store keeps (postgres/upgrade-1.1.0.sql), and it must show until
+// an operator has declared each client's scopes and moved the setting.
+function undeclaredScopeWaivers() {
+  log.debug("Entering undeclaredScopeWaivers().");
+  const value = String(config.value('oauth2.undeclaredClientScopes') ||
+                       'openid');
+  log.debug("Leaving undeclaredScopeWaivers(). " + value);
+  return value === 'openid' ? [] : [
+    { requirement: 'least-scopes-by-default', section: 'ASVS 5.0.0 10.4.11',
+      level: 'MUST', setting: 'oauth2.undeclaredClientScopes' }];
+}
+
+// S/MIME MAIL WITHOUT INTEGRITY PROTECTION (#2124, ASVS 5.0.0 11.3.3):
+// `mail.smimeContentEncryption` `aes256-cbc` sends the CBC EnvelopedData a
+// reader cannot tell was changed, for a recipient whose mail client cannot
+// read AuthEnvelopedData. Carried on the `smime-authenticated-encryption`
+// row as data, in product, so it shows until an operator moves the setting
+// back. The value is the ambient realm's, as `report()` is.
+function smimeCbcWaivers() {
+  log.debug("Entering smimeCbcWaivers().");
+  const value = String(config.value('mail.smimeContentEncryption') ||
+                       'aes256-gcm');
+  log.debug("Leaving smimeCbcWaivers(). " + value);
+  return value !== 'aes256-cbc' ? [] : [
+    { requirement: 'authenticated-mail-encryption',
+      section: 'ASVS 5.0.0 11.3.3', level: 'MUST',
+      setting: 'mail.smimeContentEncryption' }];
+}
+
+// THE AUDIT LOG NOT APPEND-ONLY HERE (#1616, ASVS 5.0.0 16.4.2): the
+// database role this service connects as can change `sts_audit`, as the
+// last probe of the table found (`persistence/audit_store.js`). Carried on
+// the `audit-append-only` row; nothing where the log is not written there.
+function auditAppendOnlyWaivers() {
+  log.debug("Entering auditAppendOnlyWaivers().");
+  let probe = null;
+  try {
+    const store = require('../persistence/audit_store');
+    probe = store.active() ? store.lastProbe() : null;
+  } catch (e) {
+    log.debug("Caught in auditAppendOnlyWaivers(): " +
+              ((e && e.message) || e));
+    probe = null;
+  }
+  log.debug("Leaving auditAppendOnlyWaivers().");
+  const out = probe && probe.present && probe.writable ? [
+    { requirement: 'audit-append-only', section: 'ASVS 5.0.0 16.4.2',
+      level: 'MUST', setting: 'persistence.databaseUrl' }] : [];
+  // #2403: the functions without their thirty-day floor — a store that ran
+  // an earlier copy of the upgrade script — and since #2585 without the
+  // realm removal time the database records itself (the table, its trigger,
+  // and the functions on the server's clock with `pg_temp` last). On
+  // MariaDB the procedures' COMMENT is the marker (a body is the definer's
+  // to read). `false` only: a driver that cannot say answers nothing.
+  if (probe && probe.present && probe.functions && probe.floor === false) {
+    out.push({ requirement: 'audit-retention-floor',
+               section: 'ASVS 5.0.0 16.4.2', level: 'MUST',
+               setting: 'persistence.databaseUrl' });
+  }
+  return out;
+}
+
+// NO AUDIT EXPORT DESTINATION (#2403, ASVS 5.0.0 16.4.3): carried on the
+// `audit-export-destination` row as not met in a product realm whose audit
+// export is off or has no enabled destination, while
+// auditExport.localDatabase is off (#2572). The process is up only
+// because auditExport.allowNone is on; otherwise it did not start (#2510).
+// Lazily: `audit_export.ts` requires this file. A module that cannot answer
+// reports nothing.
+function auditExportWaivers() {
+  log.debug("Entering auditExportWaivers().");
+  let without = false;
+  try {
+    without = !!require('./audit_export').withoutDestination();
+  } catch (e) {
+    log.debug("Caught in auditExportWaivers(): " + ((e && e.message) || e));
+    without = false;
+  }
+  log.debug("Leaving auditExportWaivers(). " + without);
+  return without ? [
+    { requirement: 'audit-export-destination', section: 'ASVS 5.0.0 16.4.3',
+      level: 'SHOULD', setting: 'auditExport.enabled' }] : [];
+}
+
+// AN ACCESS TYPE STORED BEFORE A STRICTER WRITE RULE (#2220, ASVS 5.0.0
+// 1.3.12): a definition whose JSON Schema uses a keyword outside the subset,
+// or a `pattern` of the exponential shape, is still used as stored, and
+// carried on the `access-type-schemas` row as data — one entry per type,
+// naming the application and the attribute — so it shows in either mode
+// until somebody rewrites it. The catalogue is the one requests read
+// (`authorization_details.ts`'s `declaredTypes()`, kept per registry
+// version), so this costs no scan of its own; at most fifty are listed.
+function accessTypeSchemaWaivers() {
+  log.debug("Entering accessTypeSchemaWaivers().");
+  const out = [];
+  try {
+    const applications = require('./applications');
+    const declared = require('../oauth-oidc/authorization_details')
+      .declaredTypes() || {};
+    Object.keys(declared).sort().forEach(function (type) {
+      const one = declared[type] || {};
+      if (out.length >= 50 || !one.source ||
+          !applications.accessTypeWriteProblem(one.source)) {
+        return;
+      }
+      out.push({ requirement: 'access-type-schema-subset',
+                 section: 'ASVS 5.0.0 1.3.12', level: 'MUST',
+                 setting: String(one.identifier) +
+                          ': oauthAuthorizationDetailsType ' + type });
+    });
+  } catch (e) {
+    log.debug("Caught in accessTypeSchemaWaivers(): " +
+              ((e && e.message) || e));
+  }
+  log.debug("Leaving accessTypeSchemaWaivers(). " + out.length);
+  return out;
+}
+
+// HSTS PRELOAD ASKED FOR AND WITHHELD (#2165, ASVS 5.0.0 3.7.4):
+// `security.hstsPreload` on with `security.hstsIncludeSubDomains` off, so
+// `common/cookie_wire.ts` sends the header without `preload` — the list
+// accepts a host only when its header covers every subdomain. Carried on the
+// `strict-transport-security` row, in product (which alone sends the header),
+// naming the setting that has to change.
+function hstsPreloadWaivers() {
+  log.debug("Entering hstsPreloadWaivers().");
+  const withheld = !!config.value('security.hstsPreload') &&
+    !config.value('security.hstsIncludeSubDomains');
+  log.debug("Leaving hstsPreloadWaivers(). " + withheld);
+  return withheld ? [
+    { requirement: 'hsts-preload', section: 'ASVS 5.0.0 3.7.4',
+      level: 'SHOULD', setting: 'security.hstsIncludeSubDomains' }] : [];
 }
 
 // The switches that turn access decisions off in this process, as the data
@@ -1032,6 +1338,9 @@ function seedsDemoData() {
 // (#753): its *What it deliberately does not do* is almost all about what
 // development mode does not check, so it is drawn only where this answers
 // yes.
+// And the three documents the authorization server's metadata links to
+// (`/docs`, `/policy`, `/tos`, #2402): development's text says no
+// credential is verified and the data is test data; product's does not.
 /**
  * Tells whether the service describes itself as a test double, one that
  * checks no password and validates no access token: the service metadata
@@ -1178,6 +1487,24 @@ function inventsClaimValues() {
 function createsIncompletePeople() {
   log.debug("Entering createsIncompletePeople().");
   log.debug("Leaving createsIncompletePeople().");
+  return !isProduct();
+}
+
+// May a remote PEP's reverse proxy be reached by a browser over plain http
+// (#1760)? Its `publicBaseUrl` is where the session mechanism's sign-in
+// comes back with an authorization code and where its Secure session cookie
+// lives, so product holds it to https (`xacml/xacml_pep_proxy.ts`,
+// STS-XACML-0188). Development allows http so a laptop stack needs no
+// listener certificate for the proxy.
+/**
+ * Tells whether a remote PEP's reverse proxy may name a plain-http public
+ * origin.
+ *
+ * @returns true in development mode
+ */
+function servesProxyBrowsersInTheClear() {
+  log.debug("Entering servesProxyBrowsersInTheClear().");
+  log.debug("Leaving servesProxyBrowsersInTheClear().");
   return !isProduct();
 }
 
@@ -1513,6 +1840,68 @@ function enforcesParanoidPki() {
   return isProduct();
 }
 
+// Are a person's or an application's outstanding OAuth tokens REVOKED the
+// moment an authorization they carry is taken away: a role, a role or group
+// membership, a delegated permission, an application's permission or allowed
+// scope (ASVS 5.0.0 8.3.2, 2026-11-30)? This is what
+// `oauth2.revokeOnAuthorizationChange=auto` resolves to: product answers yes,
+// development no. Development keeps what a client author met before: a
+// token carries what it was issued with until it expires, and the CAEP
+// token-claims-change is the only reaction. `on` revokes there too.
+// `oauth-oidc/authorization_revocation.ts` is the door and argues the rest.
+/**
+ * Tells whether an authorization taken away revokes the tokens carrying it:
+ * what `oauth2.revokeOnAuthorizationChange=auto` resolves to (on in product,
+ * off in development).
+ *
+ * @returns true in product mode
+ */
+function revokesTokensOnAuthorizationChange() {
+  log.debug("Entering revokesTokensOnAuthorizationChange().");
+  log.debug("Leaving revokesTokensOnAuthorizationChange().");
+  return isProduct();
+}
+
+// Does every TLS listener this process holds STAPLE an OCSP response for its
+// certificate (#2254, ASVS 5.0.0 12.1.4)? This is what `tls.ocspStapling=auto`
+// resolves to: product answers yes, development no. A staple never fails a
+// handshake (`tls/ocsp_stapling.ts`), so the cost of it is a signature per
+// refresh and the bytes in a handshake a client asked for them in; development
+// leaves the handshake as a client author first met it, and `on` staples there.
+/**
+ * Tells whether the listeners staple OCSP: what `tls.ocspStapling=auto`
+ * resolves to (on in product, off in development).
+ *
+ * @returns true in product mode
+ */
+function staplesOcsp() {
+  log.debug("Entering staplesOcsp().");
+  log.debug("Leaving staplesOcsp().");
+  return isProduct();
+}
+
+// Does a PERSON need a compliant registered device to be issued a credential
+// for the administrative surface — a token to the console or one carrying an
+// admin:* scope (#2179, 2026-11-24, ASVS 5.0.0 8.4.2)? This is what
+// `devices.requireCompliantDeviceForAdmin=auto` resolves to: product answers
+// yes, development no. Development keeps the console reachable from whatever
+// browser a client author has open, as it keeps every device rule off; a
+// product deployment's administrators are the people the control is for.
+// The requirement is ARMED per realm on first proof, so turning it on cannot
+// lock a realm out: `common/admin_device_requirement.ts` argues it.
+/**
+ * Tells whether the administrative surface requires a compliant registered
+ * device: what `devices.requireCompliantDeviceForAdmin=auto` resolves to (on
+ * in product, off in development).
+ *
+ * @returns true in product mode
+ */
+function requiresCompliantDeviceForAdmin() {
+  log.debug("Entering requiresCompliantDeviceForAdmin().");
+  log.debug("Leaving requiresCompliantDeviceForAdmin().");
+  return isProduct();
+}
+
 // Does a GNAP key proved by MUTUAL TLS need a certificate a trusted authority
 // issued, rather than one merely registered (#107, 2026-09-23)? This is what
 // `gnap.mtlsTrust=auto` resolves to: product answers yes (`pki`), development
@@ -1636,6 +2025,29 @@ function acceptsUnverifiedIssuerTokens() {
   return !isProduct();
 }
 
+// Does the OpenID4VCI credential endpoint issue a configuration the access
+// token does NOT authorize (#2583, ASVS 5.0.0 10.3.2)? OpenID4VCI 1.0
+// section 8.2 has a wallet name a `credential_configuration_id` whose
+// `scope` it asked for, or one its `authorization_details` named. Product
+// issues only that: a token whose `scope` does not carry the configuration's
+// scope, and whose `authorization_details` has no `openid_credential` entry
+// for it, is refused `unknown_credential_configuration`. Development issues
+// whatever exists, because it reads a token from ANY authorization server
+// unverified (`acceptsUnverifiedIssuerTokens()`), and such a token's
+// `scope` names that server's scopes, not this issuer's — checking claims
+// nobody verified would refuse a wallet under test and protect nothing.
+/**
+ * Tells whether the OpenID4VCI credential endpoint issues a credential
+ * configuration the access token does not authorize.
+ *
+ * @returns true in development mode
+ */
+function issuesUnauthorizedCredentialConfigurations() {
+  log.debug("Entering issuesUnauthorizedCredentialConfigurations().");
+  log.debug("Leaving issuesUnauthorizedCredentialConfigurations().");
+  return !isProduct();
+}
+
 // Does the RFC 8693 token exchange accept a `subject_token` or `actor_token`
 // this realm CANNOT VERIFY (2026-09-21)? Development says yes: it reads the
 // name out of a token from anywhere and exchanges it, which is what lets a
@@ -1692,7 +2104,9 @@ function authorizesDelegation() {
 // 2 names the policy — `scope` is the list "that the client can use when
 // requesting access tokens" — so a client is issued only what its
 // `oauthAllowedScope` lists, or, where it lists nothing, the documented
-// default set (OpenID Connect's six and this realm's OpenID4VCI scopes). A
+// default set `oauth2.undeclaredClientScopes` chooses (#1589: `openid` alone
+// since 1.2.0; `legacy` was OpenID Connect's six and this realm's OpenID4VCI
+// scopes). A
 // scope naming an application or a delegated permission keeps its own rules.
 // **This service's own protected scopes are NOT behind this predicate**:
 // `admin:*`, the SCIM and Shared Signals scopes and the debugger permission
@@ -1797,6 +2211,26 @@ function enrolsKeysOnFirstUse() {
   log.debug("Entering enrolsKeysOnFirstUse().");
   log.debug("Leaving enrolsKeysOnFirstUse().");
   return !isProduct();
+}
+
+// Does the named passwordless sign-in hide whether the name typed holds a
+// passkey (ASVS 5.0.0 6.3.8, 2026-11-30)? Product says yes: every name gets
+// an assertion ceremony — a holder's passkeys, or decoy credential ids
+// derived from the name — and a failed answer is refused in one sentence
+// whoever it was for, the check that failed going to the log and the audit
+// row. Development says no: it enrols a passkey on first use, so the screen
+// already shows who holds one, and naming the check that failed is what a
+// tester is there to read. `authn/authn.ts` asks it.
+/**
+ * Tells whether a failed passwordless sign-in is answered in one sentence,
+ * so that it does not say whether the name holds a passkey.
+ *
+ * @returns true in product mode
+ */
+function hidesPasskeyHolders() {
+  log.debug("Entering hidesPasskeyHolders().");
+  log.debug("Leaving hidesPasskeyHolders().");
+  return isProduct();
 }
 
 // Does a SIOPv2 `did:web` subject enrolled BEFORE #693 — so with no key
@@ -1999,6 +2433,25 @@ function issuesTicketsOnPasswordAlone() {
   log.debug("Entering issuesTicketsOnPasswordAlone().");
   log.debug("Leaving issuesTicketsOnPasswordAlone().");
   return !isProduct();
+}
+
+// Is a person's Kerberos key derived below the iteration count a new one
+// gets refused at the AS once the realm's grace has passed (#2618, rcbj's
+// decision 1; ASVS 5.0.0 11.4.2)? Product says yes, after
+// krb5.s2kIterationsGraceDays from the realm's first start of 1.2.0
+// (`kerberos/krb5_s2k_grace.js`). Development never refuses one: its keys
+// are made at RFC 8009's own count, and a client there is exercised against
+// whatever it holds.
+/**
+ * Tells whether the KDC refuses a person's key derived below the count a
+ * new key would get, once the realm's grace has passed.
+ *
+ * @returns true in product mode
+ */
+function refusesOutdatedKerberosKeys() {
+  log.debug("Entering refusesOutdatedKerberosKeys().");
+  log.debug("Leaving refusesOutdatedKerberosKeys().");
+  return isProduct();
 }
 
 // Must a Kerberos trust FILTER SIDS to be used at all (#430, rcbj's decision
@@ -2367,17 +2820,21 @@ function limitsDebuggerDestinations() {
   return isProduct();
 }
 
-// May a URL an ADMINISTRATOR names reach an address inside this service's own
-// network (2026-09-13)? The one caller is the RFC 9728 import on
-// /admin/applications/new, which fetches a protected resource's metadata
-// document. Development answers yes: a resource on localhost is the ordinary
-// thing to import there. Product answers no — the name is resolved once, every
-// address is checked against loopback, the private ranges, link-local and the
-// reserved blocks, and the connection is pinned to the address that was
-// checked. `oauth-oidc/protected_resource_metadata.ts` argues it.
+// May an outbound request reach an address inside this service's own network
+// without `security.outboundAllowedHosts` judging it? Development answers yes:
+// a resource on localhost is the ordinary thing to dial there, and the
+// connection is not pinned. Product answers no, and `listsInternalAddresses()`
+// hands the question to the list (#2587): a loopback, private, link-local or
+// reserved address is dialled only when an entry admits it — `private` and
+// `loopback` by default — whoever named it, and a connection that is dialled
+// is pinned to the address that was checked. An unlisted public IP is a
+// separate question: the list refuses one in both modes, and `*` does not
+// name it (`blocksPublicIpEndpoints()` is the product pin path for an address
+// the list allowed). The hosts of this service's own risk downloads are
+// exempt, and a cloud metadata address is refused in product either way.
 /**
- * Tells whether a URL an administrator names (the RFC 9728 import) may reach an
- * address inside this service's own network.
+ * Tells whether an outbound request may reach an address inside this
+ * service's own network without the outbound host list judging it.
  *
  * @returns true in development mode
  */
@@ -2385,6 +2842,44 @@ function dialsInternalAddresses() {
   log.debug("Entering dialsInternalAddresses().");
   log.debug("Leaving dialsInternalAddresses().");
   return !isProduct();
+}
+
+// Is a loopback, private, link-local or reserved address dialled only when
+// `security.outboundAllowedHosts` admits it — by a group (`private`,
+// `loopback`, `link-local`, `reserved`), a CIDR or the address itself
+// (#2587)? Product answers yes, and resolves a name once and judges every
+// address it resolves to. Development answers no and dials every internal
+// address unpinned, as it always did: a narrow list written there for a
+// test still reaches the listener on localhost.
+/**
+ * Tells whether an internal address is dialled only when the outbound host
+ * list admits it.
+ *
+ * @returns true in product mode
+ */
+function listsInternalAddresses() {
+  log.debug("Entering listsInternalAddresses().");
+  const listed = isProduct();
+  log.debug("Leaving listsInternalAddresses(). " + listed);
+  return listed;
+}
+
+/**
+ * Tells whether product pins, and refuses, a literal public IP the
+ * outbound list did not have to refuse on its own.
+ *
+ * The list refuses an unlisted public IP in both modes, and `*` does not
+ * name one. A host name the list allowed that resolves to a public address
+ * is still dialled. The hosts of this service's own risk downloads are
+ * exempt in `federation/federation_http.ts`. Development does not pin.
+ *
+ * @returns true in product mode
+ */
+function blocksPublicIpEndpoints() {
+  log.debug("Entering blocksPublicIpEndpoints().");
+  const blocked = isProduct();
+  log.debug("Leaving blocksPublicIpEndpoints(). " + blocked);
+  return blocked;
 }
 
 // May an outbound request go out over TLS WITHOUT verifying the certificate
@@ -2414,6 +2909,30 @@ function skipsOutboundTlsVerification() {
   return !isProduct();
 }
 
+// WHICH SUITES AN OUTBOUND TLS CONNECTION OFFERS BY DEFAULT (ASVS 5.0.0
+// 12.1.2, 2026-12-01). `outboundTls.defaultProfile`'s `auto` is the built-in
+// `forward-secret` profile in product — the TLS 1.3 suites and the four ECDHE
+// AES-GCM TLS 1.2 suites, hybrid ML-KEM groups first — and `node-default` in
+// development, which sets nothing and so offers node's own list, as every
+// outbound connection did before. `common/outbound_tls_profiles.ts` asks.
+// THE PROCESS'S MODE, NEVER THE AMBIENT REALM'S: outbound connections are
+// pooled across realms (undici per origin, the database, the secret store),
+// so a connection a development realm opened would be lent to a product
+// realm's request. A product realm in a development process names
+// `forward-secret` in `outboundTls.defaultProfile` instead.
+/**
+ * Tells whether `auto`, the default outbound TLS profile, restricts the
+ * suites to the forward-secret AEAD ones.
+ *
+ * @returns true when the process (the default realm) is in product mode
+ */
+function restrictsOutboundTlsSuites() {
+  log.debug("Entering restrictsOutboundTlsSuites().");
+  log.debug("Leaving restrictsOutboundTlsSuites().");
+  return String(config.processValue('global.mode') || DEVELOPMENT) ===
+    PRODUCT;
+}
+
 // May an outbound request go out over PLAIN HTTP to an address that is not
 // this host (#171)? The same four families, each with a `…AllowHttp` setting.
 // Development answers yes where that setting is on. Product answers no, and
@@ -2438,7 +2957,9 @@ function dialsPlainHttpOutbound() {
 // Is a message the mail channel sends KEPT and shown on the console instead
 // of sent (#63)? Development answers yes: `mail.transport` `default` is the
 // capture transport there, and `capture` may be chosen outright. Product
-// answers no: `default` sends nothing, `capture` is refused on write and at
+// answers no: `default` sends through the transport whose settings are
+// configured, or nothing (common/mail.ts, `resolveTransport()`), and
+// `capture` is refused on write and at
 // start (STS-MAIL-0003), because a captured message keeps its body and a
 // password reset link on Monitoring → Mail is a credential shown to whoever
 // may read that page.
@@ -2736,6 +3257,19 @@ const REQUIREMENTS = [
              'key, or that this realm revoked, is refused invalid_token ' +
              '(HTTP 401) before anything is issued.',
     where: 'oid4vc/vc_issuer.ts, oauth-oidc/dpop.ts' },
+  { id: 'credential-configuration-authorized',
+    what: 'The credential endpoint issues only a configuration the access ' +
+          'token authorizes',
+    development: 'A credential_configuration_id this issuer offers is ' +
+                 'issued on any access token, because a token from another ' +
+                 'authorization server is read unverified and its scope ' +
+                 'names that server\'s scopes.',
+    product: 'The token\'s scope must carry the configuration\'s scope, ' +
+             'or its authorization_details an openid_credential entry for ' +
+             'that credential_configuration_id; otherwise the request is ' +
+             'refused unknown_credential_configuration (HTTP 400, ' +
+             'STS-VC-0188) and nothing is issued (#2583).',
+    where: 'oid4vc/vc_issuer.ts' },
   { id: 'unverified-signals',
     what: 'A received Security Event Token whose signature does not verify ' +
           'is refused',
@@ -2834,11 +3368,13 @@ const REQUIREMENTS = [
     product: 'A scope outside the client\'s `oauthAllowedScope` is refused ' +
              'invalid_scope at the authorization, pushed authorization and ' +
              'token endpoints (STS-OAUTH-0578) and taken off a refresh or an ' +
-             'exchange. A client that lists nothing gets the documented ' +
-             'default: openid, profile, email, address, phone, ' +
-             'offline_access and this realm\'s OpenID4VCI scopes. A scope ' +
-             'naming an application or a delegated permission keeps its own ' +
-             'rules.',
+             'exchange. A client that lists nothing gets what ' +
+             'oauth2.undeclaredClientScopes says: openid alone by default ' +
+             '(ASVS 5.0.0 10.4.11); identity adds profile, email, address ' +
+             'and phone; legacy, what an upgraded store keeps, adds ' +
+             'offline_access and this realm\'s OpenID4VCI scopes too. A ' +
+             'scope naming an application or a delegated permission keeps ' +
+             'its own rules.',
     where: 'common/scope_policy.ts, oauth-oidc/oauth2.ts, ' +
            'gnap/gnap_grants.ts' },
   { id: 'declared-protocols',
@@ -2854,6 +3390,20 @@ const REQUIREMENTS = [
              'nothing is not refused.',
     where: 'common/issuance_gate.js, xacml/xacml_role_pep.ts, ' +
            'xacml/xacml_templates.ts' },
+  // #2220 (ASVS 5.0.0 1.3.12): the same in both modes; what a realm still
+  // holds from before the rule is carried as data, accessTypeSchemaWaivers().
+  { id: 'access-type-schemas',
+    what: 'An access type\'s JSON Schema is held to a subset, and each ' +
+          'of its patterns to a bound',
+    development: 'A definition written through the console or the ' +
+                 'management API keeps its schema to the keywords a limits ' +
+                 'schema may use, and every pattern to the bound on a ' +
+                 'regular expression; anything else is refused ' +
+                 '(STS-REG-0374). One stored before that rule is still ' +
+                 'used as stored, and this row reports ASVS 5.0.0 1.3.12 ' +
+                 'as not met for it.',
+    product: 'The same.',
+    where: 'common/applications.js, common/pattern_safety.js' },
   { id: 'uncatalogued-access',
     what: 'A GNAP access right is granted only of a type the access-type ' +
           'catalogue declares',
@@ -2940,6 +3490,19 @@ const REQUIREMENTS = [
                  '— the first person to claim a name gets it.',
     product: 'It is refused. A passkey is added on /portal/keys behind ' +
              'a session, by an activation link, or by an operator.',
+    where: 'authn/authn.ts' },
+  // ASVS 5.0.0 6.3.8 (2026-11-30).
+  { id: 'passkey-holders-hidden',
+    what: 'A passwordless sign-in does not say whether the name typed ' +
+          'holds a passkey',
+    development: 'A name holding no passkey is offered the enrolment ' +
+                 'ceremony, so the screen shows which names hold one, and ' +
+                 'a failed passkey is refused naming the check that failed.',
+    product: 'Every name gets an assertion ceremony: a holder\'s ' +
+             'passkeys, or credential ids derived from the name that no ' +
+             'authenticator holds. A failed answer is refused in one ' +
+             'sentence either way, and the check that failed is recorded ' +
+             'in the log and the audit log.',
     where: 'authn/authn.ts' },
   // #693 (2026-10-20).
   { id: 'siop-did-web-pin',
@@ -3030,6 +3593,19 @@ const REQUIREMENTS = [
              'default. Turning that setting off on the realm is the ' +
              'operator accepting the partner\'s SIDs.',
     where: 'kerberos/krb5_trusts.ts, kerberos/krb5_kdc.js' },
+  { id: 'kerberos-key-iterations',
+    what: 'A person\'s Kerberos key derived with fewer iterations than ' +
+          'krb5.s2kIterations asks is refused after a grace period',
+    development: 'Every stored key is used, whatever count it was made ' +
+                 'with.',
+    product: 'From krb5.s2kIterationsGraceDays (90 by default) after the ' +
+             'realm first ran 1.2.0, an AS-REQ answered with such an ' +
+             'AES-SHA2 key is refused KDC_ERR_KEY_EXPIRED (23), ' +
+             'STS-KRB-0268, and the person is told to sign in on the web ' +
+             'once, which derives the key again. The AES-SHA1 keys ' +
+             'krb5.allowSha1Enctypes keeps stay at 4096.',
+    where: 'kerberos/krb5_person_keys.ts, kerberos/krb5_s2k_grace.js, ' +
+           'kerberos/krb5_kdc.js' },
   { id: 'kerberos-second-factor',
     what: 'A person who holds or must hold a second factor gets no Kerberos ' +
           'ticket on a password alone',
@@ -3071,10 +3647,13 @@ const REQUIREMENTS = [
                  'when its `resource` does not match the well-known URL it ' +
                  'came from (section 3.3) or is not https, and the URL may ' +
                  'resolve to loopback or a private address.',
-    product: 'Both are refused, and a URL resolving to a loopback, private, ' +
-             'link-local or reserved address is not dialled — the name is ' +
-             'resolved once and the connection pinned to the address that ' +
-             'was checked. A malformed document is refused in both modes.',
+    product: 'Both are refused. A private, loopback, link-local or ' +
+             'reserved address is dialled, and the connection pinned to ' +
+             'the address that was checked, only when ' +
+             'security.outboundAllowedHosts admits it, as it admits ' +
+             'private and loopback by default. A literal public IP ' +
+             'address is not dialled. A cloud metadata address is not ' +
+             'dialled. A malformed document is refused in both modes.',
     where: 'oauth-oidc/protected_resource_metadata.ts' },
   { id: 'mail',
     what: 'Mail is sent, not kept; a mailed link names the pinned public ' +
@@ -3085,10 +3664,14 @@ const REQUIREMENTS = [
                  'configured. A mailed link is built on ' +
                  'global.publicBaseUrl, or on the listener\'s configured ' +
                  'host and port when that is empty — never on the request.',
-    product: '`default` is `off`, and `capture` is refused on write and at ' +
+    product: '`default` is the transport whose settings are configured, ' +
+             'and `off` when none is or more than one is (STS-MAIL-0248). ' +
+             '`capture` is refused on write and at ' +
              'start (STS-MAIL-0003), because a captured password reset link ' +
-             'is a credential on the console. A configured transport that ' +
-             'cannot be built stops the service starting (STS-MAIL-0002). A ' +
+             'is a credential on the console. A named transport that ' +
+             'cannot be built stops the service starting (STS-MAIL-0002); ' +
+             'a configured one `default` found is logged instead ' +
+             '(STS-MAIL-0249). A ' +
              'link is mailed only when global.publicBaseUrl is set ' +
              '(STS-MAIL-0015).',
     where: 'common/mail.ts' },
@@ -3121,7 +3704,10 @@ const REQUIREMENTS = [
              'the family\'s …CaFile with verification on. Plain http is ' +
              'refused for SSF, federation and XACML whatever …AllowHttp ' +
              'says, and allowed for a GNAP push finish only to a loopback ' +
-             'address (RFC 9635 section 2.5.2.1).',
+             'address (RFC 9635 section 2.5.2.1). That loopback push is ' +
+             'delivered when security.outboundAllowedHosts admits ' +
+             'loopback, as it does by default, and refused by the ' +
+             'outbound address rules otherwise (#1614, #2587).',
     where: 'common/outbound_tls.ts, gnap/gnap_http.ts, ssf/ssf_http.ts, ' +
            'federation/federation_http.ts, xacml/xacml_pep_http.ts, ' +
            'spiffe/spiffe_workload_attestor_k8s.ts' },
@@ -3159,7 +3745,10 @@ const REQUIREMENTS = [
                  'certificate authority sign with SHA-1, and an XML element ' +
                  'encrypted to this service with rsa-1_5 is unwrapped, and ' +
                  'scim.digestMd5 on offers and accepts MD5 in SCIM\'s HTTP ' +
-                 'Digest. Every one is off unless set.',
+                 'Digest. Every one is off unless set. A RIPEMD-160, ' +
+                 'SHA-224 or SHA3-224 XML signature or DigestMethod is ' +
+                 'accepted and recorded as weak. A TLS client certificate ' +
+                 'chain with a SHA-224 or SHA3-224 signature verifies.',
     product: 'Each weak value is IGNORED where it is read (logged once, ' +
              'STS-CORE-0106) and refused on write (STS-CORE-0103, and ' +
              'STS-REG-0193 on an application): XML is signed with the ' +
@@ -3173,9 +3762,20 @@ const REQUIREMENTS = [
              'Encryption 1.1 section 6.1.2. scim.digestMd5 is moot, product ' +
              'offering no Digest at all (STS-SCIM-0056). The stronger ' +
              'values of every setting stay available. JOSE RSA1_5 is ' +
-             'refused in both modes.',
+             'refused in both modes. A RIPEMD-160, SHA-224 or SHA3-224 XML ' +
+             'signature or DigestMethod is refused (STS-KEYS-0275) unless ' +
+             'saml.acceptedSignatureAlgorithms or ' +
+             'saml.acceptedDigestAlgorithms names it, and accepted then with ' +
+             'a warning logged once (STS-KEYS-0276). A TLS client ' +
+             'certificate chain with a SHA-224 or SHA3-224 signature is ' +
+             'treated as unverified (STS-TLS-0104), and such an X509-SVID ' +
+             'is refused (STS-SPIFFE-0160), unless ' +
+             'tls.acceptSha224ClientCertificates is on, when each is ' +
+             'accepted and logged once as weak (STS-TLS-0105).',
     where: 'saml/document_settings.ts, saml/saml2_sso.ts, common/crypto.js, ' +
-           'common/pki.js, common/applications.js, scim/scim_auth.ts' },
+           'common/signature_policy.ts, common/pki.js, ' +
+           'common/applications.js, scim/scim_auth.ts, tls/tls_server.js, ' +
+           'spiffe/spiffe_auth.ts, common/forwarded_client_certificate.ts' },
   // #202 (2026-09-24), found by C2SP Wycheproof's json_web_key vectors.
   { id: 'jose-key-sizes',
     what: 'A JWS is verified only with a key of the size RFC 7518 requires',
@@ -3186,7 +3786,12 @@ const REQUIREMENTS = [
                  'a client holding one can be exercised. WEAKER THAN THE ' +
                  'SPECIFICATION: both are MUSTs.',
     product: 'Both are refused at the signature check, in the shared ' +
-             'verifier, in verifyJws() and (RSA) for a WebAuthn key. A ' +
+             'verifier, in verifyJws() and (RSA) for a WebAuthn key. A new ' +
+             'peer RSA key under keys.peerRsaMinBits (3072 by default, ' +
+             'NIST SP 800-57) is also refused; a WebAuthn key and this ' +
+             'service\'s own keys are held to 2048, and a key of at least ' +
+             '2048 bits already registered keeps verifying while ' +
+             'keys.peerRsaHonourGrandfathered is on. A ' +
              'minted client_secret is 48 random bytes by default ' +
              '(oauth2.registeredSecretBytes), long enough for HS512. In ' +
              'BOTH modes an empty HMAC key, an RSA exponent below 3 or even ' +
@@ -3220,6 +3825,19 @@ const REQUIREMENTS = [
              'refused (STS-KEYS-0077) and a certificate on one is not ' +
              'registered.',
     where: 'common/crypto.js' },
+  // #2404 (ASVS 5.0.0 11.2.3), with the review of #2408's upgrade step.
+  { id: 'xml-rsa-floor',
+    what: 'An XML signature is verified only with an RSA key of at least ' +
+          'saml.xmlSignatureMinRsaBits',
+    development: 'No floor (saml.xmlSignatureMinRsaBits is 0), so a partner ' +
+                 'holding a 1024-bit key can be exercised.',
+    product: 'An RSA key under 3072 bits is refused (STS-KEYS-0255) and a ' +
+             'certificate with one is not registered (STS-KEYS-0256), ' +
+             'unless its digest is in saml.xmlSignatureRsaExemptKeys. A key ' +
+             'registered before 1.2.0 keeps verifying through 1.2.x while ' +
+             'saml.xmlSignatureRsaHonourGrandfathered is on; each is listed ' +
+             'below.',
+    where: 'common/crypto.js, common/xml_rsa_grandfathered.js' },
   // #182 (2026-09-23).
   { id: 'kerberos-deprecated-enctypes',
     what: 'No Kerberos key, ticket or exchange uses an enctype RFC 8429 ' +
@@ -3272,6 +3890,18 @@ const REQUIREMENTS = [
              'authorization_code and refresh_token alone, unless ' +
              'oauth2.allowUndeclaredGrants is on (STS-OAUTH-0598).',
     where: 'oauth-oidc/oauth2.ts' },
+  // ASVS 5.0.0 10.4.12 (rcbj, 2026-11-30).
+  { id: 'derived-response-modes',
+    what: 'A client listing no response modes uses only the ones its ' +
+          'response types need',
+    development: 'A client whose oauthResponseMode lists nothing may use ' +
+                 'any response mode the server offers.',
+    product: 'A client whose oauthResponseMode lists nothing is held at the ' +
+             'authorization endpoint to the modes its response types ' +
+             'derive (code where it declares none), as a new client\'s list ' +
+             'is written, unless oauth2.emptyResponseModesMeanAny is on ' +
+             '(STS-OAUTH-1016). Nothing stored changes.',
+    where: 'oauth-oidc/oauth2.ts, common/applications.js' },
   // #1447 (ASVS 5.0.0 6.3.2).
   { id: 'no-default-admin-name',
     what: 'No account carries a default administrator name',
@@ -3293,6 +3923,19 @@ const REQUIREMENTS = [
              '4556 defines.',
     where: 'common/crypto.js, kerberos/krb5_pkinit.ts, kerberos/krb5_kdc.js' },
   // #1481 (ASVS 5.0.0 5.3.2).
+  // ASVS 5.0.0 12.1.2.
+  { id: 'outbound-tls-suites',
+    what: 'An outbound TLS connection offers only forward-secret suites',
+    development: 'With outboundTls.defaultProfile at auto, a connection no ' +
+                 'rule maps offers Node.js\'s own list, which includes RSA ' +
+                 'key exchange and CBC suites for TLS 1.2.',
+    product: 'With outboundTls.defaultProfile at auto, a connection no rule ' +
+             'maps uses the built-in forward-secret profile: TLS 1.2 or ' +
+             '1.3, the TLS 1.3 suites and the four ECDHE AES-GCM TLS 1.2 ' +
+             'suites, hybrid ML-KEM groups first. A partner that speaks ' +
+             'nothing else is reached by mapping it to a wider profile in ' +
+             'outboundTls.rules.',
+    where: 'common/outbound_tls_profiles.ts' },
   { id: 'named-file-roots',
     what: 'A named file must be in an allowed directory',
     development: 'A file an administrator names is read from wherever it says.',
@@ -3308,6 +3951,18 @@ const REQUIREMENTS = [
     product: 'Everybody needs a second factor, whatever the policy says, ' +
              'unless authn.allowOptionalSecondFactor is on.',
     where: 'common/authn_policy.ts' },
+  // #2547 (ASVS 5.0.0 6.3.3, Level 3); opt-in since #2573.
+  { id: 'attested-hardware-everyone',
+    what: 'A phishing-resistant hardware factor is required of everybody',
+    development: 'The authentication policy decides, and by default a ' +
+                 'hardware factor is not required.',
+    product: 'The authentication policy decides, as in development, ' +
+             'while authn.allowOptionalAttestedHardware is on, the ' +
+             'default. With it off, a browser sign-in needs a passkey, ' +
+             'security key or smart card the person acts on. ' +
+             'Federation, the built-in administrator and a program ' +
+             'session are not asked.',
+    where: 'authn/authn.ts' },
   // #1504 (ASVS 5.0.0 6.4.4).
   { id: 'factor-clear-evidence',
     what: 'Clearing a second factor needs a stated proof of identity',
@@ -3328,6 +3983,18 @@ const REQUIREMENTS = [
              'addresses need global.trustedProxies, and an internal ' +
              'error\'s text stays in the log.',
     where: 'common/mode.js' },
+  { id: 'repeated-protocol-parameters',
+    what: 'A SAML, WS-Federation or federation request gives each parameter ' +
+          'once',
+    development: 'A parameter repeated in the query string or the body, or ' +
+                 'given in both, is merged: the body wins over the query, ' +
+                 'and the last of a repeated form field counts.',
+    product: 'It is refused with HTTP 400 (STS-CORE-0173): on the ' +
+             'protocol\'s error page at an endpoint that has one, as ' +
+             'invalid_request at the back-channel logout endpoint, and as ' +
+             'plain text on every other path under /saml2, /saml11 and ' +
+             '/wsfed.',
+    where: 'common/protocol_repeats.ts' },
   { id: 'no-known-secrets',
     what: 'Logs and the database hold no well-known secrets',
     development: 'At debug level the log carries whole requests and ' +
@@ -3339,6 +4006,25 @@ const REQUIREMENTS = [
              'service unless persistence.allowDefaultDatabasePassword is ' +
              'on.',
     where: 'common/helpers.js, persistence/persistence.js' },
+  // #1955 P4: `refusesPlaintextSeedFiles()`.
+  { id: 'plaintext-seed-files',
+    what: 'A vendor\'s token seed file must be encrypted',
+    development: 'A PSKC seed file whose token secrets are in plaintext is ' +
+                 'imported like an encrypted one.',
+    product: 'A PSKC seed file whose token secrets are in plaintext is ' +
+             'refused unless pskc.allowPlaintextImport is on; an encrypted ' +
+             'one is opened with the key or password given with the upload, ' +
+             'which is never stored.',
+    where: 'common/pskc.ts, common/oath_tokens.ts' },
+  // #1955 P5: `refusesPlaintextYubiCsv()`.
+  { id: 'plaintext-yubiotp-csv',
+    what: 'A YubiKey OTP seed file must not be a list of AES keys',
+    development: 'A CSV of serial, public id, private id and AES key is ' +
+                 'imported like any other inventory file.',
+    product: 'That CSV is refused unless yubiotp.allowPlaintextImport is ' +
+             'on. The keys are sealed once the file is accepted, and the ' +
+             'file itself is not kept.',
+    where: 'common/yubiotp.ts, common/yubiotp_store.ts' },
   // ASVS 5.0.0 13.3.1.
   // ASVS 5.0.0 7.6.2.
   { id: 'sso-consent',
@@ -3351,6 +4037,21 @@ const REQUIREMENTS = [
              'wsfed.ssoConsent turn it off per protocol, and an ' +
              'application\'s own value overrides them.',
     where: 'common/sso_consent.ts' },
+  // #2142 (ASVS 5.0.0 13.4.6).
+  { id: 'build-detail',
+    what: 'The exact build is shown only to administrators',
+    development: 'Every page footer, the sign-in, portal and reports APIs ' +
+                 'and their OpenAPI documents carry the version, build ' +
+                 'number, build time and commit, and the User-Agent of ' +
+                 'every request this service makes names the version.',
+    product: 'None of them carries the build: the footer has no version ' +
+             'line, an OpenAPI document names the API\'s own version, and ' +
+             'the User-Agent is the product name alone. The console and ' +
+             'the management API still show the build. ' +
+             'security.publishBuildInfo set to on shows it again.',
+    where: 'common/page_footer.ts, common/page_locale.ts, ' +
+           'common/version.js, authn/authn_api.ts, ' +
+           'account-api/account_api.ts' },
   { id: 'secrets-from-store',
     what: 'Backend secrets come from a secret store',
     development: 'The key-encryption key may be a file, and the database ' +
@@ -3368,6 +4069,42 @@ const REQUIREMENTS = [
     product: 'Add an audit export destination, so that a copy of the log ' +
              'is out of reach of a compromise here. Until one exists the ' +
              'service logs a warning for that realm.',
+    where: 'common/audit_export.ts' },
+  // #1616 (ASVS 5.0.0 16.4.2).
+  { id: 'audit-append-only',
+    what: 'The audit log cannot be changed through the service\'s own ' +
+          'database credential',
+    development: 'Where minted state persists (request workers or several ' +
+                 'nodes, or keys.source=persisted) the log is written as in ' +
+                 'product. Otherwise it is in memory and goes with the ' +
+                 'process.',
+    product: 'Each event is one sealed row of sts_audit, where the ' +
+             'service\'s database role may add and read rows and nothing ' +
+             'else; old rows leave only through the table owner\'s ' +
+             'retention function, which keeps at least 1000 in each realm. ' +
+             'Where the role can change the table — it owns it, or holds ' +
+             'UPDATE, DELETE or TRUNCATE on it — this is reported as not ' +
+             'met (STS-AUDIT-0019) and the service runs.',
+    where: 'persistence/audit_store.js, postgres/schema.sql, ' +
+           'mariadb/schema.sql' },
+  // #2510 (ASVS 5.0.0 16.4.3): product does not start unless the waiver
+  // is on. With the waiver, reported as #2403 did. #2572: the local
+  // database counts as the target by default, and then neither applies.
+  { id: 'audit-export-destination',
+    what: 'The audit log has a target: this service\'s own database or ' +
+          'a destination outside it',
+    development: 'Nothing is said when no audit export destination is ' +
+                 'enabled.',
+    product: 'The audit log this service keeps in its own store counts ' +
+             'as the target while auditExport.localDatabase is on, the ' +
+             'default; only a postgres or MariaDB store keeps it across ' +
+             'a restart. With that setting off, a realm whose audit ' +
+             'export is off, or that has no enabled destination, does ' +
+             'not start unless auditExport.allowNone is on. With that ' +
+             'waiver the gap is reported as not met here, on the Audit ' +
+             'export page and in GET /admin-api/audit-export ' +
+             '(withoutDestination), and logged once per process ' +
+             '(STS-AUDIT-0017).',
     where: 'common/audit_export.ts' },
   // #1501 (ASVS 5.0.0 12.3.1).
   { id: 'malware-scan-tls',
@@ -3389,7 +4126,10 @@ const REQUIREMENTS = [
     what: 'The bootstrap password stays out of the log',
     development: 'The generated password is written to the service log.',
     product: 'It is written to a file only this service can read, and the ' +
-             'log says where, unless admin.logBootstrapPassword is on.',
+             'log says where, unless admin.logBootstrapPassword is on. A ' +
+             'trust realm\'s file adds a hyphen and the realm id to that ' +
+             'name. A later start deletes a file once the password in it no ' +
+             'longer opens its account.',
     where: 'common/credentials.ts' },
   // #1495 (ASVS 5.0.0 10.4.6).
   { id: 'pkce-every-client',
@@ -3407,6 +4147,28 @@ const REQUIREMENTS = [
     product: 'Only AES-GCM is offered or accepted, and it is used where a ' +
              'client names no enc, unless crypto.allowCbcJwe is on.',
     where: 'common/crypto.js, common/applications.js' },
+  // #2617 (ASVS 5.0.0 11.2.1).
+  { id: 'unvalidated-implementations',
+    what: 'Cryptography runs on validated implementations',
+    development: 'The HPKE KDFs TurboSHAKE128 and TurboSHAKE256, which run ' +
+                 'in JavaScript because OpenSSL has none, may be used. No ' +
+                 'JWE alg this service offers names them.',
+    product: 'They are refused before any secret reaches them ' +
+             '(STS-KEYS-0281). Every HPKE KDF a JWE alg here names is ' +
+             'HKDF or SHAKE256 on OpenSSL, so nothing else changes.',
+    where: 'common/crypto.js' },
+  // #2124 (ASVS 5.0.0 11.3.3). The same in both modes; what product adds is
+  // the report, carried on this row by `smimeCbcWaivers()`.
+  { id: 'smime-authenticated-encryption',
+    what: 'S/MIME mail is authenticated encryption',
+    development: 'Mail encrypted to an S/MIME certificate is an ' +
+                 'AuthEnvelopedData under AES-256-GCM, unless ' +
+                 'mail.smimeContentEncryption is aes256-cbc, which sends ' +
+                 'an EnvelopedData under AES-256-CBC with no integrity ' +
+                 'protection. Nothing is reported either way.',
+    product: 'The same, and while mail.smimeContentEncryption is ' +
+             'aes256-cbc this row reports ASVS 5.0.0 11.3.3 as not met.',
+    where: 'common/crypto.js, common/mail_transports.ts' },
   // #1473 (ASVS 5.0.0 8.2.1, 8.2.2).
   { id: 'unscoped-people',
     what: 'A person needs a role at SCIM and Shared Signals',
@@ -4179,6 +4941,62 @@ const REQUIREMENTS = [
              '/admin/pki/trust (STS-PKI-0239).',
     where: 'common/certificate_trust.ts, common/pki.js, common/crypto.js, ' +
            'common/signer_truststore.ts' },
+  // #2179, 2026-11-24. The administrative surface's device requirement.
+  { id: 'admin-compliant-device',
+    what: 'A person\'s credential for the administrative surface (the ' +
+          'console, an admin:* scope) needs a compliant registered device',
+    development: 'OFF (devices.requireCompliantDeviceForAdmin=auto): an ' +
+                 'administrator signs in to the console from any browser, ' +
+                 'as before. Set it to on to exercise the rule here.',
+    product: 'ON (devices.requireCompliantDeviceForAdmin=auto): the ' +
+             'issuance policy\'s device-required-admin rule refuses, at ' +
+             'the token endpoint, every console token and every person\'s ' +
+             'admin:* token that did not come from a compliant registered ' +
+             'device of their own (STS-DEVICE-0054). It is ARMED per realm ' +
+             'the first time a console administrator is issued one from ' +
+             'a compliant device, and until then every administrator is ' +
+             'admitted, so an install with no compliant device is never ' +
+             'locked out; once armed it stays armed, and a program (the ' +
+             'deployment\'s management credential) is the way back in. ' +
+             'Directory > Devices says whether this realm is armed.',
+    where: 'common/admin_device_requirement.ts, common/issuance_gate.js, ' +
+           'xacml/xacml_templates.ts' },
+  // ASVS 5.0.0 8.3.2, 2026-11-30. An authorization taken away revokes the
+  // tokens that carry it.
+  { id: 'authorization-change-revocation',
+    what: 'Taking a role, a membership or a permission away revokes the ' +
+          'outstanding tokens that carry it',
+    development: 'OFF (oauth2.revokeOnAuthorizationChange=auto): a token ' +
+                 'keeps what it was issued with until it expires, and the ' +
+                 'CAEP token-claims-change is the only reaction. Set ' +
+                 'oauth2.revokeOnAuthorizationChange=on to revoke here.',
+    product: 'ON (oauth2.revokeOnAuthorizationChange=auto): a role or a ' +
+             'role membership taken from a person, a person leaving a ' +
+             'group, a delegated permission revoked, a permission removed ' +
+             'from its resource or an allowed scope removed revokes the ' +
+             'affected access and refresh tokens at once, found through ' +
+             'the token register\'s index, so introspection, the refresh ' +
+             'grant and this service\'s own resource servers refuse them. ' +
+             'A JWT access token a third party validates by its signature ' +
+             'alone is not reached; the CAEP signal is still sent.',
+    where: 'oauth-oidc/authorization_revocation.ts, common/admin_stats.js, ' +
+           'ldap/ldap_server.js, common/applications.js' },
+  // #2254, 2026-11-25. OCSP stapling on this service's own listeners.
+  { id: 'ocsp-stapling',
+    what: 'Every TLS listener staples an OCSP response for the certificate ' +
+          'it presents',
+    development: 'OFF (tls.ocspStapling=auto): a client that asks for the ' +
+                 'certificate status gets none, as before, and checks the ' +
+                 'responder named in the certificate itself if it checks ' +
+                 'at all. Set tls.ocspStapling=on to staple here.',
+    product: 'ON (tls.ocspStapling=auto): the main port, LDAPS, the ' +
+             'debugger and every custom listener staple the answer this ' +
+             'service\'s own OCSP responder gives for their certificate, ' +
+             'made in the process holding the socket and refreshed before ' +
+             'its nextUpdate. A certificate from an outside authority is ' +
+             'not stapled, and a staple that cannot be made leaves the ' +
+             'handshake without one (STS-TLS-0079), never failed.',
+    where: 'tls/ocsp_stapling.ts, common/pki_revocation.js' },
   // 2026-09-13. The embedded protocol debugger. Its GATE is not on this page
   // because it does not move: an access token carrying the debugger
   // permission, issued only to a console administrator, in both modes.
@@ -4325,7 +5143,17 @@ const REQUIREMENTS = [
              'with a TPM attestation is therefore issued over EST only, ' +
              'after /nonce (draft-ietf-lamps-attestation-freshness section ' +
              '5.1).',
-    where: 'common/cert_enrollment.ts, common/device_enrolment.ts, est/est.ts' }
+    where: 'common/cert_enrollment.ts, common/device_enrolment.ts, est/est.ts' },
+  // 2026-11-14 (#1760).
+  { id: 'pep-proxy-origin',
+    what: 'A remote PEP\'s reverse proxy is reached by a browser over https',
+    development: 'A proxy configuration may name a plain-http publicBaseUrl, ' +
+                 'so a stack on one machine needs no listener certificate ' +
+                 'for the proxy.',
+    product: 'A publicBaseUrl that is not https is refused (STS-XACML-0188): ' +
+             'the session mechanism\'s sign-in returns an authorization code ' +
+             'there and its session cookie is Secure.',
+    where: 'xacml/xacml_pep_proxy.ts' }
 ];
 
 // WHAT PRODUCT MODE STILL DOES NOT DO. Named here rather than left to be
@@ -4768,6 +5596,53 @@ function developmentOnlySettings() {
   return rows;
 }
 
+// THE KEYS GRANDFATHERED UNDER THE XML RSA FLOOR (#2404), as the
+// requirement's `waived` rows: each names the partners, the key's size and
+// the exempt-key value that keeps it after 1.2.x. Lazily: the record's
+// module requires this one's neighbours, and a page drawn before it loaded
+// lists nothing.
+/**
+ * The grandfathered keys as waived rows of `xml-rsa-floor`.
+ *
+ * @returns the rows
+ */
+function xmlRsaGrandfatheredWaivers() {
+  log.debug("Entering xmlRsaGrandfatheredWaivers().");
+  let view = null;
+  try {
+    view = require('./xml_rsa_grandfathered').view('');
+  } catch (e) {
+    log.debug("Caught in xmlRsaGrandfatheredWaivers(): " +
+              ((e && e.message) || e));
+  }
+  if (!view || !view.honoured) {
+    log.debug("Leaving xmlRsaGrandfatheredWaivers(). None.");
+    return [];
+  }
+  // People are COUNTED here and never named (the review of #2408, B3): a
+  // username on the mode page is a person's data on a service page; the
+  // console's user page shows each person's own.
+  const people = Number(view.people) > 0 ? [{
+    requirement: view.people + ' stored certificate(s) on people: RSA ' +
+      'keys under the XML signature floor, kept after 1.2.x only through ' +
+      'saml.xmlSignatureRsaExemptKeys',
+    section: 'ASVS 5.0.0 11.2.3',
+    setting: 'saml.xmlSignatureRsaHonourGrandfathered'
+  }] : [];
+  log.debug("Leaving xmlRsaGrandfatheredWaivers().");
+  return people.concat(view.keys.map(function (one) {
+    return {
+      requirement: one.partners.map(function (partner) {
+        return partner.kind + ' ' + partner.name;
+      }).join(', ') + ': ' + one.bits + '-bit RSA key; add ' +
+        one.exemptValue + ' to saml.xmlSignatureRsaExemptKeys to keep it ' +
+        'after 1.2.x',
+      section: 'ASVS 5.0.0 11.2.3',
+      setting: 'saml.xmlSignatureRsaHonourGrandfathered'
+    };
+  }));
+}
+
 // The whole answer, for the console page (`GET /admin/mode`), the management
 // API (`GET /admin-api/mode`) and the metadata report. One function so the
 // three cannot disagree; `admin-ui/mode_admin.ts` draws it and adds nothing.
@@ -4790,6 +5665,13 @@ function report() {
   const waived = require('../oauth-oidc/oauth2_bcp').waivers();
   const accessOff = product ? accessEnforcementWaivers() : [];
   const certificate = product ? certificateWaivers() : [];
+  const scopes = product ? undeclaredScopeWaivers() : [];
+  const auditLog = auditAppendOnlyWaivers();
+  const auditExport = product ? auditExportWaivers() : [];
+  const smime = product ? smimeCbcWaivers() : [];
+  const preload = product ? hstsPreloadWaivers() : [];
+  const accessTypes = accessTypeSchemaWaivers();
+  const grandfathered = xmlRsaGrandfatheredWaivers();
   return {
     mode: current(),
     isProduct: product,
@@ -4799,7 +5681,26 @@ function report() {
         : row.id === 'access-decisions-fail-closed' && accessOff.length
           ? { waived: accessOff }
           : row.id === 'public-certificate' && certificate.length
-            ? { waived: certificate } : {};
+            ? { waived: certificate }
+            : row.id === 'declared-scopes' && scopes.length
+              ? { waived: scopes }
+              : row.id === 'audit-append-only' && auditLog.length
+                ? { waived: auditLog }
+                : row.id === 'smime-authenticated-encryption' &&
+                    smime.length
+                  ? { waived: smime }
+                  : row.id === 'strict-transport-security' &&
+                      preload.length
+                    ? { waived: preload }
+                    : row.id === 'access-type-schemas' &&
+                        accessTypes.length
+                      ? { waived: accessTypes }
+                      : row.id === 'audit-export-destination' &&
+                          auditExport.length
+                        ? { waived: auditExport }
+                        : row.id === 'xml-rsa-floor' &&
+                            grandfathered.length
+                          ? { waived: grandfathered } : {};
       return Object.assign({ inForce: product ? row.product :
                                       row.development },
                            row, extra);
@@ -4887,6 +5788,7 @@ module.exports = {
   inventsClaimValues: inventsClaimValues,
   createsIncompletePeople: createsIncompletePeople,
   acceptsUnregisteredAddresses: acceptsUnregisteredAddresses,
+  servesProxyBrowsersInTheClear: servesProxyBrowsersInTheClear,
   requiresCellKek: requiresCellKek,
   opensTestControls: opensTestControls,
   opensConsoleToAnyone: opensConsoleToAnyone,
@@ -4901,11 +5803,17 @@ module.exports = {
   refusesUnknownRevocationStatus: refusesUnknownRevocationStatus,
   refusesUnrevocableCertificates: refusesUnrevocableCertificates,
   enforcesParanoidPki: enforcesParanoidPki,
+  staplesOcsp: staplesOcsp,
+  revokesTokensOnAuthorizationChange:
+    revokesTokensOnAuthorizationChange,
+  requiresCompliantDeviceForAdmin: requiresCompliantDeviceForAdmin,
   requiresPkiForGnapMtls: requiresPkiForGnapMtls,
   requiresEnrollmentTls: requiresEnrollmentTls,
   opensIntrospection: opensIntrospection,
   opensRevocation: opensRevocation,
   acceptsUnverifiedIssuerTokens: acceptsUnverifiedIssuerTokens,
+  issuesUnauthorizedCredentialConfigurations:
+    issuesUnauthorizedCredentialConfigurations,
   exchangesUnverifiedTokens: exchangesUnverifiedTokens,
   authorizesDelegation: authorizesDelegation,
   grantsUndeclaredScopes: grantsUndeclaredScopes,
@@ -4913,6 +5821,7 @@ module.exports = {
   grantsUncataloguedAccess: grantsUncataloguedAccess,
   honoursUngrantedPermissions: honoursUngrantedPermissions,
   enrolsKeysOnFirstUse: enrolsKeysOnFirstUse,
+  hidesPasskeyHolders: hidesPasskeyHolders,
   pinsSelfIssuedKeysOnFirstUse: pinsSelfIssuedKeysOnFirstUse,
   mintsPersonDidsOnRequestAddress: mintsPersonDidsOnRequestAddress,
   mintsPhotoAddressesOnRequestAddress: mintsPhotoAddressesOnRequestAddress,
@@ -4924,6 +5833,7 @@ module.exports = {
     acceptsPasswordAloneFromSecondFactorAccounts,
   issuesTicketsOnPasswordAlone: issuesTicketsOnPasswordAlone,
   requiresSidFilteringOnTrusts: requiresSidFilteringOnTrusts,
+  refusesOutdatedKerberosKeys: refusesOutdatedKerberosKeys,
   recoversWeakerThanPasskeys: recoversWeakerThanPasskeys,
   matchesFederatedNames: matchesFederatedNames,
   defaultsFederatedAutocreate: defaultsFederatedAutocreate,
@@ -4941,7 +5851,10 @@ module.exports = {
   embedsProtocolDebugger: embedsProtocolDebugger,
   limitsDebuggerDestinations: limitsDebuggerDestinations,
   dialsInternalAddresses: dialsInternalAddresses,
+  listsInternalAddresses: listsInternalAddresses,
+  blocksPublicIpEndpoints: blocksPublicIpEndpoints,
   skipsOutboundTlsVerification: skipsOutboundTlsVerification,
+  restrictsOutboundTlsSuites: restrictsOutboundTlsSuites,
   dialsPlainHttpOutbound: dialsPlainHttpOutbound,
   capturesMail: capturesMail,
   acceptsFileSecretDestinations: acceptsFileSecretDestinations,
@@ -4960,22 +5873,30 @@ module.exports = {
   restrictsUnscopedPeople: restrictsUnscopedPeople,
   confinesNamedFiles: confinesNamedFiles,
   allowsCbcJwe: allowsCbcJwe,
+  usesUnvalidatedImplementations: usesUnvalidatedImplementations,
   requiresPkceOfEveryClient: requiresPkceOfEveryClient,
   requiresSecondFactorOfEveryone: requiresSecondFactorOfEveryone,
+  requiresAttestedHardwareOfEveryone: requiresAttestedHardwareOfEveryone,
   requiresTlsToMalwareScanner: requiresTlsToMalwareScanner,
   minScryptParallelism: minScryptParallelism,
   refusesTokenForGoneSubject: refusesTokenForGoneSubject,
   refusesAssertionWithoutAudience: refusesAssertionWithoutAudience,
+  countsLocalAuditDatabase: countsLocalAuditDatabase,
   warnsWithoutAuditDestination: warnsWithoutAuditDestination,
+  requiresAuditDestination: requiresAuditDestination,
   omitsUnapprovedSigningCurves: omitsUnapprovedSigningCurves,
   refusesPlainSyslog: refusesPlainSyslog,
   refusesDefaultDatabasePassword: refusesDefaultDatabasePassword,
+  refusesPlaintextSeedFiles: refusesPlaintextSeedFiles,
+  refusesPlaintextYubiCsv: refusesPlaintextYubiCsv,
   requiresSecretStore: requiresSecretStore,
   redactsRequestLog: redactsRequestLog,
+  publishesBuildDetail: publishesBuildDetail,
   requiresTypedLogoutToken: requiresTypedLogoutToken,
   hidesFailureDetail: hidesFailureDetail,
   requiresTrustedProxyRanges: requiresTrustedProxyRanges,
   refusesRepeatedTokenParameters: refusesRepeatedTokenParameters,
+  refusesRepeatedProtocolParameters: refusesRepeatedProtocolParameters,
   requiresEvidenceToClearFactor: requiresEvidenceToClearFactor,
   defaultRsaBits: defaultRsaBits,
   expiredAssertionGraceS: expiredAssertionGraceS,
@@ -4986,10 +5907,13 @@ module.exports = {
   revokesAccessTokensAtSignOut: revokesAccessTokensAtSignOut,
   cleartextStartupProblem: cleartextStartupProblem,
   narrowsUndeclaredGrants: narrowsUndeclaredGrants,
+  derivesEmptyResponseModes: derivesEmptyResponseModes,
   answersScep: answersScep,
   certificateWaivers: certificateWaivers,
   prefixesCookies: prefixesCookies,
   accessEnforcementWaivers: accessEnforcementWaivers,
+  smimeCbcWaivers: smimeCbcWaivers,
+  hstsPreloadWaivers: hstsPreloadWaivers,
   issuesUnsignedAssertions: issuesUnsignedAssertions,
   servesWithoutSecurityHeader: servesWithoutSecurityHeader,
   allowsValue: allowsValue,

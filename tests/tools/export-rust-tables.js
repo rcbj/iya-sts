@@ -59,7 +59,7 @@ function errorCodes() {
 // so this export runs where they are installed — the tests image, or a
 // checkout after `npm install`.
 //
-// TWO KINDS OF FUNCTION (#1491). Four are expressions of other settings,
+// TWO KINDS OF FUNCTION (#1491). Five are expressions of other settings,
 // ported by hand (DERIVED_BY_HAND). Every other one is config.js's
 // `strongerInProduct(product, development)` — a closure over two values,
 // one per mode — and those two values ARE data: the export reads them by
@@ -67,7 +67,8 @@ function errorCodes() {
 // function that is neither is refused here, so a new kind of derived
 // default stops the export rather than reaching Rust as a null.
 const DERIVED_BY_HAND = ['global.https', 'adminApi.audience',
-                         'oid4vp.walletUrl', 'krb5.serviceDomains'];
+                         'oid4vp.walletUrl', 'krb5.serviceDomains',
+                         'keys.peerRsaHonourGrandfathered'];
 const STRONGER_IN_PRODUCT =
   /^function \(\) \{\s*return value\('global\.mode'\) === 'product' \? product : development;\s*\}$/;
 

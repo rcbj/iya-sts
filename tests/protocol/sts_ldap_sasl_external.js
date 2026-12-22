@@ -72,6 +72,8 @@ const ldapFilters = require("@ldapjs/filter");
 const { Parser } = require("ldapjs/lib/messages");
 const names = require("./random_username.js");
 const portal = require("./portal_signin.js");
+const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -156,7 +158,7 @@ async function call(method, url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -172,7 +174,7 @@ async function codeCount(realm, code) {
   log.debug("Entering codeCount(). " + code);
   const r = await call("GET", api(realm) + "/audit?per=500&code=" +
                        encodeURIComponent(code));
-  assert.strictEqual(r.status, 200, "GET audit answered " + r.status);
+  assert.strictEqual(r.status, HttpStatus.OK, "GET audit answered " + r.status);
   log.debug("Leaving codeCount().");
   return ((r.json && r.json.events) || []).length;
 }
@@ -232,8 +234,13 @@ function connection(socket) {
   socket.on("error", function (e) {
     fail("error: " + ((e && e.message) || e));
   });
+  let closedResolve = null;
+  const whenClosed = new Promise(function (resolve) {
+    closedResolve = resolve;
+  });
   socket.on("close", function () {
     fail("closed");
+    closedResolve();
   });
   let next = 1;
   log.debug("Leaving connection().");
@@ -257,6 +264,15 @@ function connection(socket) {
         timer.unref();
         socket.write(build(id));
       });
+    },
+    // RFC 4511 section 4.3 (#2603): no answer, and the server closes the
+    // connection; resolved when it has.
+    unbind: function () {
+      log.debug("Entering unbind().");
+      const id = next++;
+      socket.write(Buffer.from([0x30, 0x05, 0x02, 0x01, id, 0x42, 0x00]));
+      log.debug("Leaving unbind().");
+      return whenClosed;
     },
     end: function () {
       log.debug("Entering end().");
@@ -304,9 +320,10 @@ function ldaps(credential) {
   log.debug("Entering ldaps().");
   const socket = tls.connect(Object.assign({
     host: HOST, port: LDAPS_PORT, servername: HOST,
-    // The listener's own certificate is not what any check here is about,
-    // and sts_ldaps.js verifies it.
-    rejectUnauthorized: false
+    // The listener's own certificate is not what any check here is about
+    // (sts_ldaps.js is), but it is verified all the same: a SASL EXTERNAL
+    // bind over a connection that trusted anybody would prove nothing.
+    ca: serviceTrust.trustedCa()
   }, credential ? { cert: credential.cert, key: credential.key } : {}));
   log.debug("Leaving ldaps().");
   return new Promise(function (resolve) {
@@ -411,7 +428,7 @@ async function selfIssued(realm, username, label) {
     username, null, { password: PASSWORD });
   const r = await browser.act("/portal/signing-key",
     { action: "generate-tls-client", label: label, key_alg: "ec-p256" });
-  assert.strictEqual(r.status, 200, String(r.text).slice(0, 400));
+  assert.strictEqual(r.status, HttpStatus.OK, String(r.text).slice(0, 400));
   const fresh = r.json.view.fresh;
   log.debug("Leaving selfIssued().");
   return { cert: fileText(fresh.files.chain), key: fileText(fresh.files.key),
@@ -474,7 +491,8 @@ async function deletePerson(realm, username) {
             JSON.stringify(body).slice(0, 300));
   const gone = await fetch(base + "/realm/" + realm + "/scim/v2/Users/" + id,
                            { method: "DELETE", headers: headers });
-  assert.strictEqual(gone.status, 204, "deleting " + username + " answered " +
+  assert.strictEqual(gone.status, HttpStatus.NO_CONTENT, "deleting " +
+                     username + " answered " +
                      gone.status);
   log.debug("Leaving deletePerson().");
 }
@@ -487,7 +505,7 @@ function ldapModifyBinary(dn, type, value) {
   const client = ldapjs.createClient({
     url: "ldaps://" + HOST + ":" + LDAPS_PORT, reconnect: false,
     timeout: 20000, connectTimeout: 15000,
-    tlsOptions: { rejectUnauthorized: false, servername: HOST } });
+    tlsOptions: { ca: serviceTrust.trustedCa(), servername: HOST } });
   client.on("error", function (e) {
     // The modify's callback reports it.
     log.debug("The LDAP client emitted an error: " + e.message);
@@ -535,7 +553,7 @@ async function addAnchor(pem) {
   ANCHORS.push(fingerprint);
   const r = await call("POST", api("") + "/tls/trust/add",
                        { certificates: pem });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             "adding an outside authority answered " + r.status + " " +
             r.text.slice(0, 300));
   log.debug("Leaving addAnchor().");
@@ -606,6 +624,33 @@ async function optional(dns, issued) {
   got.conn.end();
   check("with her own DN as the bind name", function () {
     assert.strictEqual(got.answer.status, 0, brief(got.answer));
+  });
+  // AND ITS END IS AUDITED (#2603): an Unbind on a connection SASL EXTERNAL
+  // bound is a `directory.unbind` row in the realm's log naming her and the
+  // mechanism.
+  got = await bindOnce(issued.alice, "EXTERNAL");
+  await got.conn.unbind();
+  let ends = [];
+  for (let i = 0; i < 25 && !ends.length; i += 1) {
+    const r = await call("GET", api(REALM) +
+                         "/audit?per=50&action=directory.unbind");
+    assert.strictEqual(r.status, HttpStatus.OK, "GET audit answered " + r
+      .status);
+    ends = ((r.json && r.json.events) || []).filter(function (row) {
+      return String(row.target || "").toLowerCase() ===
+             dns.alice.toLowerCase() &&
+             (row.detail || {}).mechanism === "SASL EXTERNAL";
+    });
+    if (!ends.length) {
+      await sleep(150);
+    }
+  }
+  check("an Unbind after the bind is a directory.unbind row naming her " +
+        "and SASL EXTERNAL", function () {
+    assert.ok(got.answer.status === 0 && ends.length >= 1 &&
+              ends[0].protocol === "LDAPS" &&
+              (ends[0].detail || {}).reason === "unbind",
+              brief(got.answer) + " " + JSON.stringify(ends.slice(0, 2)));
   });
 
   log.info("=== A2. refusals ===");
@@ -682,7 +727,8 @@ async function optional(dns, issued) {
                              { user: WHO.bob, certificate: outside.cert });
     check("the management API refuses to store it on a second entry",
           function () {
-      assert.strictEqual(twice.status, 400, twice.text.slice(0, 300));
+      assert.strictEqual(twice.status, HttpStatus.BAD_REQUEST, twice.text
+        .slice(0, 300));
       assert.ok(/already stored on/.test(twice.text), twice.text.slice(0, 300));
     });
     const der = new crypto.X509Certificate(outside.cert).raw;
@@ -722,7 +768,8 @@ async function optional(dns, issued) {
     { action: "revoke-tls-client", serial: issued.alice2.serial,
       reason: "keyCompromise" });
   check("precondition: alice's second certificate is revoked", function () {
-    assert.strictEqual(revoked.status, 200, String(revoked.text).slice(0, 300));
+    assert.strictEqual(revoked.status, HttpStatus.OK, String(revoked.text)
+      .slice(0, 300));
   });
   await refused(REALM, "a revoked certificate", issued.alice2, 49,
                 "STS-LDAP-0181");

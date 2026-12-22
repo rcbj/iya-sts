@@ -19,6 +19,8 @@ publish.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sts-model-base = { path = "../sts-model-base" }
+sts-model-console-components-1 = { path = "../sts-model-console-components-1" }
+sts-model-console-components-2 = { path = "../sts-model-console-components-2" }
 
 [lints]
 workspace = true

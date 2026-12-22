@@ -101,6 +101,7 @@ import passkeyPolicy = require('./passkey_policy');
 // writes the row every other door does. A library over `audit` and the
 // verifier; `credentials` requires it too, so this adds no edge.
 import webauthnCeremonies = require('../authn/webauthn_ceremonies');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -113,11 +114,12 @@ const PURPOSES = ['key', 'webauthn', 'csr-attestation'];
 // freshness allows (8..64), never below crypto.js's RANDOM_TOKEN_MIN_BITS,
 // and 32 — a SHA-256 digest's size, which every TPM 2.0 takes as
 // TPM2_Certify's qualifyingData — when the client names none.
-const NONCE_MIN_BYTES = 8;
-const NONCE_MAX_BYTES = 64;
-const NONCE_DEFAULT_BYTES = 32;
+import CommonProperties = require('./properties');
+const NONCE_MIN_BYTES = CommonProperties.NONCE_MIN_BYTES;
+const NONCE_MAX_BYTES = CommonProperties.NONCE_MAX_BYTES;
+const NONCE_DEFAULT_BYTES = CommonProperties.NONCE_DEFAULT_BYTES;
 const CLAIM_SCOPE = 'devices.challenge';
-const MAX_LABEL = 128;
+const MAX_LABEL = CommonProperties.MAX_LABEL;
 
 const challenges = realms.map({ persist: 'devices.challenges',
                                 tombstone: true,
@@ -240,7 +242,8 @@ class DeviceEnrolment {
     const { log, errorCodes } = this.deps;
     log.debug("Entering DeviceEnrolment.refuse(). " + code);
     log.debug("Leaving DeviceEnrolment.refuse().");
-    return errorCodes.mark({ ok: false, status: status || 400, error: why,
+    return errorCodes.mark({ ok: false, status: status ||
+                           HttpStatus.BAD_REQUEST, error: why,
                              errors: [why] }, code);
   }
 
@@ -395,7 +398,8 @@ class DeviceEnrolment {
         ? this.refuse('STS-DEVICE-0016', 'That challenge has already been ' +
                       'answered.')
         : this.refuse('STS-DEVICE-0028', 'The challenge could not be ' +
-                      'proved unanswered just now. Try again.', 503);
+                      'proved unanswered just now. Try again.',
+                        HttpStatus.SERVICE_UNAVAILABLE);
     }
     log.debug("Leaving DeviceEnrolment.spendKeyChallenge().");
     return checked;
@@ -591,7 +595,7 @@ class DeviceEnrolment {
                                               'sign-in');
     log.debug("Leaving DeviceEnrolment.postQuantumProblem(). " +
               (refused ? refused.code : 'none'));
-    return refused ? this.refuse(refused.code, refused.why) : null;
+    return refused ? this.refuse(refused.code, String(refused.why)) : null;
   }
 
   // =========================================================================
@@ -752,6 +756,16 @@ class DeviceEnrolment {
       return this.refuse('STS-DEVICE-0022', 'The security key\'s assertion ' +
         'does not belong to this account: ' + handled.why + '.');
     }
+    // A LEGACY U2F KEY (#1955 P7): the one set of expectations every
+    // assertion door uses (`webauthn_policy.ts`'s
+    // `assertionExpectations()`). A device link is not a way in.
+    const legacy = webauthnPolicy.assertionExpectations(key,
+      String(s.rpId || ''), credential, false);
+    if (legacy.refusal) {
+      challenges.delete(challenge);
+      log.debug("Leaving DeviceEnrolment.checkLink(). A U2F key refused.");
+      return this.refuse(legacy.refusal.code, legacy.refusal.why);
+    }
     let verdict: Json = null;
     try {
       verdict = webauthnVerifier.verifyAssertion({
@@ -762,9 +776,11 @@ class DeviceEnrolment {
         expectedChallenge: challenge,
         expectedOrigin: String(s.origin || ''),
         expectedRpId: String(s.rpId || ''),
-        requireUserVerification: webauthnPolicy.requireUserVerification(),
+        requireUserVerification: legacy.requireUserVerification,
         previousSignCount: key.signCount,
-        allowInsecure: webauthnPolicy.insecureAlgorithmsAllowed() });
+        allowInsecure: webauthnPolicy.insecureAlgorithmsAllowed(),
+        expectedAppId: legacy.expectedAppId,
+        appidUsed: legacy.appidUsed });
     } catch (e) {
       log.debug("Caught in DeviceEnrolment.checkLink(): " +
                 ((e && e.message) || e));

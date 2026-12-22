@@ -289,7 +289,7 @@ certificate in product is an EST one.
   `scep-submit` passes `-R` (its CA file) to GetCACaps and GetCACert, and its
   PKIOperation request to `cm_submit_h_init()` with none (0.79.21, `scep.c`),
   so libcurl uses the system trust store and fails error 60. Over the plain
-  listener it enrolls, renews and rekeys; `docs/scep.md` tells an operator.
+  listener it enrolls, renews and rekeys; `docs/v1.2.x/scep.md` tells an operator.
 * **jscep needed nothing else.** It negotiates AES and SHA-512 from GetCACaps,
   renews with a PKCSReq signed by the old certificate, polls, gets
   certificates and CRLs, refuses to ask GetNextCACert because it is not
@@ -304,7 +304,8 @@ challenge spent. The RA key is in the realm's PKI row (global tier), so any
 cell can open the envelope far enough to read whose the message is:
 
 * **a signer this realm issued** (RenewalReq, GetCert, GetCRL, a PKCSReq in
-  the historical renewal form) — the person its `urn:sts:person:` names goes
+  the historical renewal form) — the person its `urn:sts:person:` (or a
+  service account's `urn:sts:sa:`, #1827) names goes
   to their home cell;
 * **a PKCSReq's challenge password** — the challenge id names its entry
   (`common/cert_enrollment.ts`'s `credentialId()`, stamped with the minting
@@ -402,3 +403,14 @@ never parsing an ACME or EST record (`common/CLAUDE.md`, 3ag).
   may pick another string type for a value that is not printable. The core
   reads the value of whichever string type arrives — only forge's is exercised
   by the tests here.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`ScepProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

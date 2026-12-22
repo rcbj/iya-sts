@@ -544,8 +544,8 @@
     "text": "TRUE om den här klienten kräver `iss` och `sid` i aviseringen ovan — Front-Channel Logout 1.0 avsnitt 2:s frontchannel_logout_session_required. Det spelar roll eftersom en RP med flera sessioner i en webbläsare inte kan avgöra vilken som avslutades utan sid, och RFC 7591 avsnitt 2 gör en utelämnad boolesk till FALSE snarare än okänd — så ett saknat värde här betyder att klienten inte bad om det, vilket är ett annat faktum än att klienten inte har registrerat sig."
   },
   "applications.schema.attributes.oauthBackchannelLogoutUri.what": {
-    "en": "3b143ba0baa349f2",
-    "text": "DIT DEN HÄR TJÄNSTEN SKICKAR EN LOGOUT TOKEN MED POST NÄR ANVÄNDAREN LOGGAR UT — OpenID Connect Back-Channel Logout 1.0 avsnitt 2.2:s backchannel_logout_uri. Varje utloggning av en session där den här klienten fick ett auktoriseringssvar skickar en, server till server, efter att utloggningen har besvarats, genom den utgående policyn (https med verifierat certifikat; ingen intern adress i produktläge). ETT värde, liksom front-channel-URI:n: specifikationen definierar en per klient. https utan fragment; http bara för en konfidentiell klient och bara där den utgående policyn skickar över http (federation.outboundAllowHttp, utvecklingsläge; avsnitt 2.2, #123)."
+    "en": "55bd9f6c08cda10e",
+    "text": "DIT DEN HÄR TJÄNSTEN SKICKAR EN LOGOUT TOKEN MED POST NÄR ANVÄNDAREN LOGGAR UT — OpenID Connect Back-Channel Logout 1.0 avsnitt 2.2:s backchannel_logout_uri. Varje utloggning av en session där den här klienten fick ett auktoriseringssvar skickar en, server till server, efter att utloggningen har besvarats, genom den utgående policyn (https med verifierat certifikat; en privat adress vald och fäst i produktläge när security.outboundAllowedHosts tillåter den, och en bokstavlig publik IP-adress eller molnmetadataadress avvisad). ETT värde, liksom front-channel-URI:n: specifikationen definierar en per klient. https utan fragment; http bara för en konfidentiell klient och bara där den utgående policyn skickar över http (federation.outboundAllowHttp, utvecklingsläge; avsnitt 2.2, #123)."
   },
   "applications.schema.attributes.oauthBackchannelLogoutSessionRequired.what": {
     "en": "ceb948059d9c1807",
@@ -558,6 +558,10 @@
   "applications.schema.attributes.oauthResponseType.what": {
     "en": "6be9c178253c7d2c",
     "text": "De response_type-värden som den här klienten får be om — RFC 7591 avsnitt 2:s response_types, från en registrering eller skrivna av en administratör, varje värde en svarstyp (\"code\", \"code id_token\"). Auktoriseringsslutpunkten avvisar varje annan (unauthorized_client), i varje läge; en tom lista begränsar ingenting. Vad klienten faktiskt har bett om är oauthResponseTypeObserved."
+  },
+  "applications.schema.attributes.oauthResponseMode.what": {
+    "en": "2fd53ea6eede875c",
+    "text": "De response_mode-värden som den här klienten får begära — query, fragment, form_post och JARM:s jwt, query.jwt, fragment.jwt och form_post.jwt. En klient som registreras, förinstalleras eller skapas med svarstyper får de lägen de behöver: deras standardläge (query för code och none, fragment för resten), form_post och JARM-läget för vart och ett med jwt; en administratör får ändra listan. Auktoriseringsslutpunkten avvisar alla andra (unauthorized_client), och en begäran som inte namnger något hålls till sin svarstyps standardläge, i alla lägen; en tom lista, som varje klient som lagrats före den härledningen behåller, hålls i produktionsläge till de lägen dess svarstyper härleder (code där den inte deklarerar någon) om inte oauth2.emptyResponseModesMeanAny är på, och begränsar annars ingenting utöver serverns response_modes_supported."
   },
   "applications.schema.attributes.oauthAllowedTokenResponseTypes.what": {
     "en": "6cd0b6407f668091",
@@ -576,8 +580,8 @@
     "text": "Omfång som den här applikationen har BETT OM, ackumulerade allteftersom den ber. OBSERVERADE, aldrig deklarerade: ingenting tillåts eller avvisas utifrån dem. Vad applikationen får utfärdas är oauthAllowedScope."
   },
   "applications.schema.attributes.oauthAllowedScope.what": {
-    "en": "2efedb4db176c20e",
-    "text": "DE SCOPES SOM DEN HÄR KLIENTEN FÅR UTFÄRDAS — RFC 7591 avsnitt 2:s `scope`, \"listan som klienten kan använda när den begär åtkomsttoken\". En scope-token per värde. Tre slags scope läser den olika.\n\n**Den här tjänstens egna skyddade scopes** — admin:read och admin:write (/admin-api), report:use och report:admin (/report-api), SCIM-scopes (scim.scopeRead, scim.scopeWrite), Shared Signals-scopes (ssf.authScopeRead, ssf.authScopeWrite, och alltid ssf.read och ssf.manage) och felsökarbehörigheten — utfärdas ENDAST till en klient som listar dem, I BÅDA LÄGENA. För Shared Signals omfattar write read: att lista en write-scope auktoriserar även read-scopen, medan att bara lista en read-scope inte auktoriserar en write-scope. Resursservern bakom var och en frågar igen vid varje anrop, så att ta bort ett värde här stänger ute redan utfärdade tokens. En RFC 7591-registrering får inte deklarera dem; en administratör gör det, här.\n\n**Varje annan scope**, i produktionsläge, utfärdas bara när den listas här — eller, när inget listas, när den ingår i standarduppsättningen: openid, profile, email, address, phone, offline_access och den här sfärens OpenID4VCI-credential-scopes. I utvecklingsläge utfärdas vilken scope som helst.\n\n**En scope som namnger en applikation eller en delegerad behörighet** behåller sina egna regler (målgruppen och oauthDelegatedPermission) och behöver inte listas.\n\nEn scope utanför listan vägras med invalid_scope vid auktoriserings- och tokenslutpunkterna (RFC 6749 avsnitt 3.3), och tas bort från en refresh eller ett tokenutbyte. Skiljer sig från oauthScope, som bara är vad klienten har bett om."
+    "en": "36e4eb97a0b2e848",
+    "text": "DE SCOPES SOM DEN HÄR KLIENTEN FÅR UTFÄRDAS — RFC 7591 avsnitt 2:s `scope`, \"listan som klienten kan använda när den begär åtkomsttoken\". En scope-token per värde. Tre slags scope läser den olika.\n\n**Den här tjänstens egna skyddade scopes** — SCIM-scopes (scim.scopeRead, scim.scopeWrite), Shared Signals-scopes (ssf.authScopeRead, ssf.authScopeWrite, och alltid ssf.read och ssf.manage) och felsökarbehörigheten — utfärdas ENDAST till en klient som listar dem, I BÅDA LÄGENA. För Shared Signals omfattar write read: att lista en write-scope auktoriserar även read-scopen, medan att bara lista en read-scope inte auktoriserar en write-scope. Resursservern bakom var och en frågar igen vid varje anrop, så att ta bort ett värde här stänger ute redan utfärdade tokens. En RFC 7591-registrering får inte deklarera dem; en administratör gör det, här.\n\n**Scopes för /admin-api, /account-api och /report-api** — admin:read, admin:write, report:use, report:admin och resten — är undantaget: en klient innehar dem ENDAST genom en beviljad delegerad behörighet på API:ets objekt (oauthDelegatedPermission), I BÅDA LÄGENA, och att lista en av dem här räknas inte längre.\n\n**Varje annan scope**, i produktionsläge, utfärdas bara när den listas här — eller, när inget listas, när den ingår i den standarduppsättning som oauth2.undeclaredClientScopes väljer: som standard enbart openid sedan 1.2.0 (ASVS 5.0.0 10.4.11); identity lägger till profile, email, address och phone; legacy, vad ett uppgraderat lager behåller, lägger dessutom till offline_access och den här sfärens OpenID4VCI-credential-scopes. I utvecklingsläge utfärdas vilken scope som helst.\n\n**En scope som namnger en applikation eller en delegerad behörighet** behåller sina egna regler (målgruppen och oauthDelegatedPermission) och behöver inte listas.\n\nEn scope utanför listan vägras med invalid_scope vid auktoriserings- och tokenslutpunkterna (RFC 6749 avsnitt 3.3), och tas bort från en refresh eller ett tokenutbyte. Skiljer sig från oauthScope, som bara är vad klienten har bett om."
   },
   "applications.schema.attributes.oauthPermissionBaseUri.what": {
     "en": "a2b16552f308a9b4",
@@ -672,8 +676,8 @@
     "text": "KLIENTENS PUBLIKA NYCKLAR, som ett JWKS-dokument — det som private_key_jwt verifieras mot (RFC 7591 `jwks`). Det här är den asymmetriska autentiseringsuppgift som RFC 9700 avsnitt 2.5 REKOMMENDERAR, och det är det enda autentiseringsattributet här som INTE är en hemlighet: det är publikt nyckelmaterial, värt ingenting för den som läser det, vilket är hela poängen med att föredra det framför en delad hemlighet."
   },
   "applications.schema.attributes.oauthJwksUri.what": {
-    "en": "99f551bf8039ea17",
-    "text": "RFC 7591 `jwks_uri`, https. HÄMTAS sedan #120, när en nyckel behövs, under federation/federation_http.ts:s utgående policy (https, ingen omdirigering, ett storlekstak, interna adresser avvisade i produktläge), cachas i oauth2.clientJwksCacheS och hämtas igen för ett okänt kid högst var oauth2.clientJwksRefetchS. Aldrig bredvid `oauthJwks`: RFC 7591 avsnitt 2 tillåter det ena eller det andra."
+    "en": "bf273a59e1b648b2",
+    "text": "RFC 7591 `jwks_uri`, https. HÄMTAS sedan #120, när en nyckel behövs, under federation/federation_http.ts:s utgående policy (https, ingen omdirigering, ett storlekstak, en privat adress vald och fäst i produktläge när security.outboundAllowedHosts tillåter den, och en bokstavlig publik IP-adress eller molnmetadataadress avvisad), cachas i oauth2.clientJwksCacheS och hämtas igen för ett okänt kid högst var oauth2.clientJwksRefetchS. Aldrig bredvid `oauthJwks`: RFC 7591 avsnitt 2 tillåter det ena eller det andra."
   },
   "applications.schema.attributes.oauthIntrospectionSignedResponseAlg.what": {
     "en": "d3d0457a7d5c2198",
@@ -734,6 +738,10 @@
   "applications.schema.attributes.appAuthzenCallbackUri.what": {
     "en": "2e00248f61ba1cad",
     "text": "CALLBACK FÖR AUTHZEN-ÅTKOMSTBEGÄRAN (#1180): en https-URL som den här klienten, som AuthZEN PEP, får ange som en åtkomstbegärans callback.endpoint — en per värde, matchad exakt. En begäran som anger någon annan avvisas; den här tjänsten anropar aldrig en callback-URL som enbart hämtats från en begäran. Sätts av en administratör, aldrig av anroparen."
+  },
+  "applications.schema.attributes.appAuthzenCallbackConfig.what": {
+    "en": "7f51a7867c109eda",
+    "text": "AUTHZEN-CALLBACK-OMFÖRSÖK (#1202): en registrerad callback-URL och de försök och den backoff som åsidosätter authzen.callbackAttempts och authzen.callbackBackoffS för den. Värdet är URL:en, sedan attempts=N (1 till 20), backoff=S (60 till 86400) och subscribe, vilka som helst av dem; subscribe (#2022, högst en URL) gör URL:en till en stående prenumeration på varje åtkomstbegäran som programmet lämnar in utan callback, medan authzen.accessRequestStandingCallbacks är på. URL:en måste också vara ett appAuthzenCallbackUri-värde. Om den saknas använder den URL:en sfärens inställningar. Sätts av en administratör, aldrig av anroparen."
   },
   "applications.schema.attributes.oauthStepUpAcrValues.what": {
     "en": "9255177cf4802d85",
@@ -944,8 +952,8 @@
     "text": "TJÄNSTELEVERANTÖRENS METADATADOKUMENT, cachat ordagrant. Det är vad uppdateringsåtgärden lagrar, och vad en uppladdning på SAML 2.0-sidan (eller POST /admin-api/saml2/upload-metadata) lagrar för en tjänsteleverantör vars metadata den här tjänsten inte kan nå. Att KONSUMERA det (2026-09-17) skriver dess AssertionConsumerService- och SingleLogoutService-slutpunkter som REGISTRERADE returadresser (samlAssertionConsumerService, samlAcsEndpoint, samlSingleLogoutService, samlSloEndpoint), dess signeringscertifikat (samlSigningCertificate), dess krypteringscertifikat (samlEncryptionCertificate), dess NameIDFormats, AuthnRequestsSigned och WantAssertionsSigned, samt dess validUntil och cacheDuration. Att sätta det här attributet för hand lagrar dokumentet och konsumerar INGENTING — använd uppladdningen.\n\nDET BEHÅLLS UTÖVER UTDRAGET så att en läsare kan se vad som faktiskt konsumerades. Ett certifikat utan något dokument bakom sig är ett värde som ingen kan kontrollera."
   },
   "applications.schema.attributes.samlEncryptionCertificate.what": {
-    "en": "9105bb16521de17b",
-    "text": "DET CERTIFIKAT SOM ETT INTYG KRYPTERAS TILL, base64 DER eller PEM. Skrivs av metadatahämtningen från <md:KeyDescriptor use=\"encryption\"> — med reserv på en okvalificerad KeyDescriptor, som specifikationen säger tjänar båda användningarna — och kan sättas för hand för en tjänsteleverantör helt utan metadata.\n\nDet avgör vad som skickas ut. Om inget finns här används ett registrerat samlSigningCertificate, sedan — endast i utvecklingsläge — det observerade, och om inget av dem finns skickas intyget i klartext (utvecklingsläge) eller avvisas (produktläge), och sidan säger det."
+    "en": "56c122f433ec3260",
+    "text": "DET CERTIFIKAT SOM ETT INTYG KRYPTERAS TILL, base64 DER eller PEM. Skrivs av metadatahämtningen från <md:KeyDescriptor use=\"encryption\"> — med reserv på en okvalificerad KeyDescriptor, som specifikationen säger tjänar båda användningarna — och kan sättas för hand för en tjänsteleverantör helt utan metadata.\n\nDet avgör vad som skickas ut. Om inget finns här används ett registrerat samlSigningCertificate, sedan — endast i utvecklingsläge — det observerade, och om inget av dem finns skickas intyget i klartext (utvecklingsläge) eller avvisas (produktläge), och sidan säger det.\n\n**DET ÄR OCKSÅ CERTIFIKATET SOM EN WS-FEDERATION-TOKEN KRYPTERAS TILL** (#2981): en wtrealm vars post bär det får sin SAML 2.0-token som EncryptedAssertion och sin SAML 1.1-token som xenc:EncryptedData, oavsett vad saml2.encryptAssertion säger, och endast detta certifikat används — aldrig ett signeringscertifikat. Ett certifikat som inte kan användas gör att inloggningen avvisas i produktläge i stället för att token skickas i klartext."
   },
   "applications.schema.attributes.samlAcsEndpoint.what": {
     "en": "3bc462623206e5a8",
@@ -1103,6 +1111,14 @@
     "en": "523070281e913404",
     "text": "KLIENTENS ANVÄNDARVILLKOR: tos_uri från OpenID Connect Registration avsnitt 2, länkad från inloggnings- och samtyckesskärmarna. En absolut https-URL."
   },
+  "applications.schema.attributes.oauthLocalizedClientMetadata.what": {
+    "en": "73788df19a0e9286",
+    "text": "ETT FAKTUM OM DEN HÄR KLIENTEN MED ETT SPRÅK, ett värde var, ritat på inloggnings- och samtyckesskärmarna på sidans språk (OpenID Connect Dynamic Client Registration avsnitt 2.1). Värdet är `member tag value`: member är client_name, logo_uri, policy_uri eller tos_uri; tag är en BCP 47-språktagg, lagrad i kanonisk form (fr-fr behålls som fr-FR); value är resten. client_name får innehålla mellanslag och är högst 256 tecken. De tre URI:erna är en absolut https-URL utan mellanslag, samma regel som oauthLogoUri (regeln i STS-REG-0365, nekad här som STS-REG-0377). Namn, logotyp, policy och villkor utan tagg förblir programmets namn och oauthLogoUri, oauthPolicyUri och oauthTosUri, och en sida utan översättning på sitt språk använder dem. En registrering och en RFC 7592-uppdatering ersätter hela mängden: ett dokument som inte namnger någon rensar den. Ett värde som inte går att läsa, som upprepar en member på ett språk, eller som sätter en operatörsfelkod i ett client_name nekas (STS-REG-0377). En ldapmodify kontrolleras inte, och en läsare hoppar över ett värde den inte kan läsa. Webbläsaren hämtar varje logotyp; den här tjänsten hämtar aldrig en. Varje https-logotyps ursprung, med tagg och utan, namnges i den sidans img-src när skalet ritas."
+  },
+  "applications.schema.attributes.oauthLocalizedDescription.what": {
+    "en": "0e3af41ddded73b2",
+    "text": "EN ÖVERSÄTTNING AV EN LÄSBAR BESKRIVNING, ett värde var, ritad på samtyckesskärmen, portalens samtyckessida och GNAP:s godkännandesida på sidans språk. Värdet är `kind key tag text`: kind är permission, scope eller type; key är behörighetens NAMN (så som oauthPermission håller det), omfångs-token eller åtkomsttypens namn; tag är en BCP 47-språktagg, lagrad kanoniskt (fr-fr behålls som fr-FR); text är resten och får innehålla mellanslag. En behörighets översättning läses från resursen som definierar den, och det är också vad en delegerad behörighet visar. Ett omfångs översättning läses från klienten som frågade, och för de sex OpenID Connect-omfången (openid, profile, email, address, phone, offline_access) ersätter den samtyckeskatalogens mening för den taggen. En typs översättning läses från programmet som deklarerar typen. Ett värde som inte går att läsa, vars tagg inte är ett språk, eller vars text innehåller en operatörsfelkod nekas här (STS-REG-0376); en ldapmodify kontrolleras inte och en läsare hoppar över det. Beskrivningen utan tagg — texten i oauthPermission efter |, eller typdefinitionens beskrivning — förblir reserven när ingen översättning matchar sidan."
+  },
   "applications.schema.attributes.oauthTokenExchangeRefreshToken.what": {
     "en": "25b5b04c83819b5b",
     "text": "OM ETT TOKENUTBYTE ENLIGT RFC 8693 SOM UTFÖRS AV DEN HÄR KLIENTEN FÅR EN `refresh_token` BREDVID DEN UTBYTTA ÅTKOMSTTOKEN, vilket åsidosätter oauth2.tokenExchangeRefreshToken för enbart den. Ett av tre ord: `never`, `when-requested` (det tjänstevida standardvärdet — klienten ber om en med RFC 8693 avsnitt 2.1:s `requested_token_type` och får en bara om den gjorde det) eller `always`.\n\nDET LÄSES PÅ KLIENTEN SOM UTFÖR UTBYTET och inte på målgruppen, eftersom uppdateringstoken lämnas till klienten: det är den partens inloggningsuppgift att förvara, återkalla och till slut lösa in. Det subjekt som utbytet GÄLLER har ingen post alls i det här registret i det intressanta fallet, eftersom hela poängen med ett utbyte är en subject_token från någon annanstans.\n\n**DET GÄLLER FAMILJERNA OAUTH 2.0 OCH OPENID CONNECT OCH INGEN ANNAN, och till skillnad från varje annat attribut här UPPRÄTTHÅLLS det.** En post som inte är deklarerad för någon av dem avvisas av båda konsolens dörrar och av hanterings-API:t, som anger vilken familj som ska markeras först — eftersom ett värde här är en policy för tokenslutpunkten, och en post som ingen tokenbegäran någonsin kan ange skulle bära den som om den vore i kraft. Blocket ovanför den här raden argumenterar för det. `ldapmodify` når det här attributet som alla andra och kontrolleras inte.\n\nETT VÄRDE SOM INTE ÄR ETT AV DE TRE ORDEN ÄR INTE ETT FEL VID SKRIVNING OCH ÄR INTE TYST: settingFor() varnar med angivande av posten, attributet och vad det innehåller, och den tjänstevida inställningen avgör — samma tretillståndsärlighet som varje annan åsidosättning på den här posten får."
@@ -1152,8 +1168,8 @@
     "text": "Om anspråket bär varje grupps namn eller hela dess DN, vilket åsidosätter groups.claimValue. Förlitande parter skiljer sig verkligen åt: en matchar på `cn` och nästa skrevs mot ett LDAP-DN."
   },
   "applications.schema.attributes.appGroupsClaimFromMemberOf.what": {
-    "en": "a49254d4644665d9",
-    "text": "Varifrån grupperna läses för den här applikationen, vilket åsidosätter groups.claimFromMemberOf — personens memberOf-attribut, eller en sökning i gruppcontainern. De två stämmer överens i den här katalogen; de är värda att skilja åt eftersom memberOf i en verklig katalog kan släpa efter."
+    "en": "2b12b14d43e5c22a",
+    "text": "Pensionerad och ignoreras (#1622). Den åsidosatte groups.claimFromMemberOf, som pensionerades med den: en persons egen memberOf tros aldrig, så gruppanspråket bär de grupper som listar personen vad den än innehåller. En post som bär den läses fortfarande in; ta bort den."
   },
   "applications.schema.attributes.wsfedAssertionLifetimeMin.what": {
     "en": "9a4a30909e2c05ca",
@@ -1286,6 +1302,86 @@
   "applications.schema.attributes.wstrustJwtScope.what": {
     "en": "86ac83dbe366a17b",
     "text": "DE OAUTH 2.0-SCOPES SOM EN WS-TRUST-JWT FÖR DEN HÄR APPLIKATIONEN BÄR, ett scope-värde vardera (#485). En JWT som WS-Trust utfärdar med den här applikationen som AppliesTo (wst:TokenType urn:ietf:params:oauth:token-type:jwt) bär dem i sitt `scope`-anspråk, blankstegsavgränsade (RFC 9068 avsnitt 2.2.3); om inga är satta bär den inget `scope`. En SAML-token påverkas inte.\n\n**VART OCH ETT BEDÖMS SOM EN OAUTH-ÅTKOMSTTOKENS**, med den här applikationen som klient: `oauthAllowedScope` deklarerar vad den får utfärdas (i produktläge; den här tjänstens skyddade scopes i alla lägen), och utfärdandepolicyns fråga per scope avgör. Ett värde som policyn tar bort UTELÄMNAS från token och granskas (STS-OAUTH-0579), utfärdas aldrig. En skrivning som anger ett odeklarerat scope godtas här, eftersom deklarationen kan ändras och utvecklingsläget beviljar odeklarerade scopes: deklarera det även i oauthAllowedScope. Ett värde som policyn kommer att ta bort VARNAS för där det sätts (#488): bredvid det här fältet, i svaret på Spara, och som `warnings` i svaren på skrivningar via /admin-api och i applikationens vy."
+  },
+  "applications.schema.attributes.wstrustEncryptRequest.what": {
+    "en": "1e6b032014941e7e",
+    "text": "TRUE eller FALSE: kräv att elementen som applikationens begärankarta namnger anländer krypterade, vilket åsidosätter wstrust.encryptRequest. På är en begäran vars AppliesTo är den här applikationen ett FailedCheck när kartan är tom, ett uttryck matchar ett element som anlände i klartext, eller ett uttryck inte matchar något som återställts från chiffertext. Vilken chiffertext som alls öppnas avgör wstrustAcceptEncryptedElements; AppliesTo läses från den öppnade begäran, och en chiffertext som inte går att öppna är ett FailedCheck i båda fallen."
+  },
+  "applications.schema.attributes.wstrustAcceptEncryptedElements.what": {
+    "en": "474d9ee5b02559e9",
+    "text": "TRUE eller FALSE: acceptera XML-kryptering var som helst i en begäran vars AppliesTo är den här applikationen, i ett huvud eller i kroppen, utan att en begärankarta namnger den, vilket åsidosätter wstrust.acceptEncryptedElements. Av godtas chiffertext bara där wstrustEncryptRequestElements namnger den – varje återställt element måste väljas av ett uttryck eller ligga inuti ett sådant – och chiffertext utan karta är ett InvalidRequest. I båda fallen måste en chiffertext gå att öppna med den här sfärens nycklar."
+  },
+  "applications.schema.attributes.wstrustEncryptRequestElements.what": {
+    "en": "d28549992db71c30",
+    "text": "ELEMENTEN I EN WS-TRUST-BEGÄRAN SOM MÅSTE ANLÄNDA KRYPTERADE, ett XPath 1.0-uttryck vardera. Delmängden är `/`, `//`, `*`, ett elementnamn, `prefix:local`, en union med `|`, och predikaten `local-name()`, `namespace-uri()` och `@attr`, sammanfogade med `and`. Varje uttryck måste välja minst ett element som återställts från chiffertext: ett xenc:EncryptedData av typen Element eller Content, eller ett EncryptedHeader från WS-Security 1.1. Ett uttryck utanför den delmängden är ett RequestFailed. Ett SOAP-huvud, SOAP-kroppen eller vilket element som helst kan namnges, för vilken tokentyp som helst."
+  },
+  "applications.schema.attributes.wstrustEncryptResponse.what": {
+    "en": "aafbbba9cd31d6c9",
+    "text": "SANT eller FALSKT: ersätt de element som den här applikationens svarskarta namnger med xenc:EncryptedData, och åsidosätt wstrust.encryptResponse. Svaret byggs i klartext och sedan ersätts de elementen, för vilken tokentyp som helst. Ett fel förblir i klartext. På, och krypteringen inte kan slutföras — ingen mottagare, en karta som inte matchar något, eller ett chiffer som mottagarens certifikat inte tar — är begäran ett fel i båda lägena."
+  },
+  "applications.schema.attributes.wstrustEncryptResponseElements.what": {
+    "en": "0ee151df13c4663c",
+    "text": "DE ELEMENT I ETT WS-TRUST-SVAR SOM KRYPTERAS, ett XPath 1.0-uttryck vardera, samma delmängd som wstrustEncryptRequestElements. Ett SOAP-huvud, SOAP-kroppen eller vilket element som helst får namnges. Ett uttryck som inte matchar något i det svar som byggdes är ett fel."
+  },
+  "applications.schema.attributes.wstrustEncryptionAlgorithm.what": {
+    "en": "2156045953402736",
+    "text": "Blockchiffret som används för den här applikationens WS-Trust-svar — aes256-gcm, aes128-gcm, aes256-cbc eller aes128-cbc — och åsidosätter wstrust.encryptionAlgorithm. Ett wst:EncryptionAlgorithm-element får namnge det här chiffret, med dess korta namn eller dess XML Encryption-URI, endast medan svarskryptering är på för den här applikationen."
+  },
+  "applications.schema.attributes.wstrustEncryptionCertificate.what": {
+    "en": "1ccaa06830162696",
+    "text": "DET CERTIFIKAT SOM ETT WS-TRUST-SVAR KRYPTERAS TILL, base64 DER eller PEM. När det är satt är det mottagaren, och ett certifikat som inte kan läsas är ett fel i stället för ett steg ned till nästa källa. När det inte är satt är mottagaren det certifikatelement som wstrustResponseRecipientXPath väljer, eller, när det uttrycket inte heller är satt, det första signeringscertifikatelement som begärans WS-Security-signatur namnger."
+  },
+  "applications.schema.attributes.wstrustKeyTransportAlgorithm.what": {
+    "en": "89c8e142baf59834",
+    "text": "Hur innehållsnyckeln omsluts för den här applikationens WS-Trust-svar — rsa-oaep-mgf1p, rsa-oaep (SHA-256, MGF1-SHA-256) eller rsa-1_5 — och åsidosätter wstrust.keyTransportAlgorithm. En mottagare vars certifikat är EC krypteras till med ECDH-ES vad det här än säger. Ett wst:EncryptWith-element får namnge den här algoritmen, med dess korta namn eller dess XML Encryption-URI, endast medan svarskryptering är på för den här applikationen."
+  },
+  "applications.schema.attributes.wstrustResponseRecipientXPath.what": {
+    "en": "0462e40dda10b491",
+    "text": "ETT XPATH-UTTRYCK SOM VÄLJER DET CERTIFIKATELEMENT SOM ETT WS-TRUST-SVAR KRYPTERAS TILL: ett ds:X509Certificate eller en BinarySecurityToken vars ValueType slutar på #X509v3. Samma delmängd som elementkartorna. När det är satt och inte väljer något, eller väljer ett element som inte är ett av de två, finns ingen mottagare och nästa källa prövas inte. Ett valt certifikatelement vars text inte är ett certifikat är ett fel för slutförd kryptering, och nästa källa prövas inte. När det inte är satt är mottagaren det första signeringscertifikatelement som begärans WS-Security-signatur namnger — den BinarySecurityToken som den signaturens referens pekar på, eller ett ds:X509Certificate i den signaturens KeyInfo. Ett tumavtryck, en Subject Key Identifier eller en utfärdare och ett serienummer är inte ett certifikatelement."
+  },
+  "applications.schema.attributes.wstrustSignRequest.what": {
+    "en": "c6e7e2b383b3c121",
+    "text": "TRUE eller FALSE: kräv att en begäran vars AppliesTo är den här applikationen bär en WS-Security-meddelandesignatur, vilket åsidosätter wstrust.signRequest. På är en begäran utan godtagen signatur ett FailedCheck, och varje element som wstrustSignRequestElements väljer måste täckas av den signaturen. Utvecklingsläget tror på en signatur, som det alltid har gjort, och prövar ändå kartan mot det som signaturen refererar."
+  },
+  "applications.schema.attributes.wstrustSignRequestElements.what": {
+    "en": "e532921147503182",
+    "text": "ELEMENTEN I EN WS-TRUST-BEGÄRAN SOM MÅSTE VARA SIGNERADE, ett XPath 1.0-uttryck vardera, i delmängden från wstrustEncryptRequestElements. Varje uttryck måste välja minst ett element, och varje element det väljer måste vara ett som begärans godtagna WS-Security-signatur refererar, eller ligga inuti ett sådant; annars är begäran ett FailedCheck. Tom: SOAP Body, som en signatur alltid täcker. Läses bara medan wstrustSignRequest (eller wstrust.signRequest) är på."
+  },
+  "applications.schema.attributes.wstrustSignResponse.what": {
+    "en": "c3c370b774dafc63",
+    "text": "TRUE eller FALSE: signera ett WS-Trust-svar för den här applikationen med en WS-Security-meddelandesignatur, och åsidosätt wstrust.signResponse. Svaret bär en wsu:Timestamp och en ds:Signature i sitt wsse:Security-huvud, gjord med den här sfärens XML-signeringsnyckel och med hänvisning till dess certifikat genom ett BinarySecurityToken; signaturen täcker Timestamp och elementen i wstrustSignResponseElements. Ett fel skickas osignerat. På, och signaturen inte kan göras, är begäran ett fel i båda lägena."
+  },
+  "applications.schema.attributes.wstrustSignResponseElements.what": {
+    "en": "ede8d6da5ff09808",
+    "text": "ELEMENTEN I ETT WS-TRUST-SVAR SOM DESS SIGNATUR TÄCKER utöver wsu:Timestamp, ett XPath 1.0-uttryck vardera, i delmängden från wstrustEncryptResponseElements. Tom: SOAP Body. Ett element utan wsu:Id får ett. Ett uttryck som inte matchar något, eller ett som väljer själva wsse:Security-huvudet, är ett fel."
+  },
+  "applications.schema.attributes.wstrustResponseProtectionOrder.what": {
+    "en": "ea20b5eba3587695",
+    "text": "Den ordning i vilken ett WS-Trust-svar för den här applikationen signeras och krypteras när båda är på, vilket åsidosätter wstrust.responseProtectionOrder: sign-then-encrypt (signaturens sammandrag är av klartexten, standard i WS-SecurityPolicy) eller encrypt-then-sign (de är av chiffertexten). wsse:Security-huvudet skrivs i den ordning en mottagare behandlar det."
+  },
+  "applications.schema.attributes.wstrustEncryptSignature.what": {
+    "en": "05bb26087cc96574",
+    "text": "TRUE eller FALSE: kryptera även ds:Signature i ett WS-Trust-svar för den här applikationen (WS-SecurityPolicys sp:EncryptSignature), vilket åsidosätter wstrust.encryptSignature. Läses bara medan svaret både signeras och krypteras, signerat först; signaturen krypteras till svarets mottagare."
+  },
+  "applications.schema.attributes.wstrustRecipientIgnoresKeyUsage.what": {
+    "en": "ee5d3e5465e289d1",
+    "text": "TRUE eller FALSE: kryptera den här applikationens WS-Trust-svar till mottagarcertifikatet oavsett dess keyUsage, och åsidosätt wstrust.recipientIgnoresKeyUsage. Sfärens certifikat för meddelandesignering tillåter bara digitalSignature, så utan detta nekas ett svar krypterat till begärans signeringscertifikat. Bara keyUsage-kontrollen hoppas över: certifikatets giltighet, sökväg och spärrstatus kontrolleras fortfarande där paranoid PKI-läge kontrollerar dem."
+  },
+  "applications.schema.attributes.wstrustDecryptionCertificate.what": {
+    "en": "b00a63a9bafc49ad",
+    "text": "CERTIFIKATET SOM EN WS-TRUST-BEGÄRAN FÖR DET HÄR PROGRAMMET KRYPTERAS TILL, PEM. Så länge det är satt dekrypteras en begäran för programmet med dess privata nyckel och inte sfärens, och en begäran för det som krypterats till sfärens nyckel är en FailedCheck. Offentligt: programsidan och GET /admin-api/applications lämnar ut det."
+  },
+  "applications.schema.attributes.wstrustDecryptionCertificateChain.what": {
+    "en": "618cc20d5635f6b9",
+    "text": "Certifikaten för den certifikatutfärdare som utfärdade wstrustDecryptionCertificate, PEM, den utfärdande CA:n först, för ett nyckelpar som utfärdats här. Tomt för ett uppladdat."
+  },
+  "applications.schema.attributes.wstrustDecryptionPrivateKey.what": {
+    "en": "96bb5bc025291cfa",
+    "text": "Den privata nyckeln till wstrustDecryptionCertificate, PEM. Förseglad där nycklar sparas varaktigt, undanhållen från varje sida, varje /admin-api-svar och varje katalogläsning, och loggas aldrig."
+  },
+  "applications.schema.attributes.wstrustDecryptionKeySource.what": {
+    "en": "d4894d5258b54b7d",
+    "text": "Var nyckelparet för dekryptering kom ifrån: issued (genererat här och certifierat av sfärens CA) eller uploaded (uppladdat)."
   },
   "applications.schema.attributes.krb5ServicePrincipalName.what": {
     "en": "2e8e5f607172bae7",
@@ -1420,8 +1516,8 @@
     "text": "EN PUBLIK NYCKEL SOM APPLIKATIONENS DID-DOKUMENT PUBLICERAR, en JWK per värde, var och en en JsonWebKey2020-verifieringsmetod namngiven efter sin kid (dess RFC 7638-tumavtryck där den inte bär någon) och listad under authentication och assertionMethod. Endast publika medlemmar: ett värde som bär d, p, q, dp, dq, qi, oth, k eller priv avvisas. Generera ett nyckelpar på applikationens sida så lämnas den privata halvan ut en gång och behålls inte här."
   },
   "applications.schema.attributes.didPrivateKeys.what": {
-    "en": "a302dcc5f0442754",
-    "text": "DE PRIVATA HALVORNA AV DE DID-NYCKLAR SOM DEN HÄR TJÄNSTEN GENERERADE, som en JSON-matris av privata JWK:er, FÖRSEGLADE i vila under nyckelkrypteringsnyckeln precis som en applikations RFC 7523-nyckelpar. Behålls så att den här tjänsten kan signera applikationens Domain Linkage Credentials (DIF Well-Known DID Configuration) på begäran; en nyckel som klistrats in i didPublicKeyJwk för hand har ingen privat halva här och kan inte signera någon. Skrivs endast av Generera ett nyckelpar."
+    "en": "22ba739887e79f53",
+    "text": "DE PRIVATA HALVORNA AV DE DID-NYCKLAR SOM DEN HÄR TJÄNSTEN GENERERADE, som en JSON-matris av privata JWK:er (EC eller OKP, eller AKP med ML-DSA-fröet i priv för en postkvantnyckel, #2714), FÖRSEGLADE i vila under nyckelkrypteringsnyckeln precis som en applikations RFC 7523-nyckelpar. Behålls så att den här tjänsten kan signera applikationens Domain Linkage Credentials (DIF Well-Known DID Configuration) på begäran; en nyckel som klistrats in i didPublicKeyJwk för hand har ingen privat halva här och kan inte signera någon. Skrivs endast av Generera ett nyckelpar."
   },
   "applications.schema.attributes.didService.what": {
     "en": "e5ce72a596909938",
@@ -1799,6 +1895,10 @@
     "en": "498689e2da216b2e",
     "text": "TRUE när den här UMA 2.0-resursservern får registrera resurser den SJÄLV ÄGER, med en skydds-API-token som skaffats med client_credentials. Saknas eller FALSE, standardvärdet, betyder att en PAT måste tillhöra en person (kodflödet) och att den personen äger det den registrerar."
   },
+  "applications.schema.attributes.appDynamicRoleSelection.what": {
+    "en": "b508dc418113551c",
+    "text": "TRUE eller FALSE: erbjuds dynamiskt valbara roller vid inloggningar till det här programmet (#1072), i stället för roles.dynamicSelection. FALSE visar ingen ruta ”Välj roller för den här inloggningen”, erbjuder ingen roll, och en token för programmet bär ingen dynamiskt vald roll."
+  },
   "devices.schema.objectClasses.device.what": {
     "en": "d480f4c7cd3a1226",
     "text": "cn, samt standardattributen owner och description."
@@ -1947,6 +2047,22 @@
     "en": "eb941b100ed53ed4",
     "text": "När den ägande applikationen togs bort. Policyn behålls, inaktiverad, för granskning tills en administratör tar bort den."
   },
+  "xacmlPolicies.schema.attributes.xacmlPepRoute.what": {
+    "en": "4e1dc3fa8c6c3e3c",
+    "text": "Fjärr-PEP:en och vägen, som PEP:ens namn, ett snedstreck och vägens id, som denna policy GENERERADES för av vägens auktoriseringsval (enkel eller offentlig) i den omvända proxyns vägformulär eller av åtgärden generate-pep-route-policy (#1760). En sådan policy skrivs om när vägen sparas, byter namn med vägen och tas bort med den; den är aldrig roten. Den kan redigeras i policyredigeraren, och nästa sparande av vägens enkla eller offentliga val skriver den igen — välj en befintlig policy på vägen för att behålla en handskriven."
+  },
+  "xacmlPolicies.schema.attributes.xacmlRole.what": {
+    "en": "665602e5460193b1",
+    "text": "Rollen (med sitt namn i ou=roles) som ÄGER den här policyn som sin behörighetspolicy (#1072): PDP:n beslutar den ensam, för en person, för att säga om den dynamiskt valbara rollen får erbjudas personen vid inloggning. En sådan policy är aldrig roten, nås aldrig via en PolicyIdReference från roten och skickas aldrig till en fjärr-PEP."
+  },
+  "xacmlPolicies.schema.attributes.xacmlRevision.what": {
+    "en": "572f9b0c6b06c3f3",
+    "text": "Den revision av arkivet då denna policy senast ändrades (#2352): ett positivt heltal som tjänsten tilldelar från realmens monotona policyräknare varje gång postens dokument, dess aktiverings- eller rotflagga eller dess ägare (applikation, väg eller roll) ändras, genom vilken dörr som helst; beskrivningen och föräldralös-markeringen ändrar inget beslut och är inga ändringar. Skrivs aldrig av en författare; en ldapmodify av den skrivs över vid nästa avstämning. En fjärr-PEP behåller den högsta revisionen av varje dokument den har."
+  },
+  "xacmlPolicies.schema.attributes.xacmlRevisionDigest.what": {
+    "en": "ee8229c67e473b83",
+    "text": "Sammandraget av det som xacmlRevision tilldelades för (#2352): namnet, dokumentet, aktiverings- och rotflaggorna och ägaren (applikation, väg, roll), inte beskrivningen eller föräldralös-markeringen. En ändring som lämnar detta sammandrag bakom sig — en ldapmodify, en LDIF-återställning, en skrivning genom lagret — får en ny revision vid nästa avstämning."
+  },
   "xacmlPeps.schema.objectClasses.xacmlPep.what": {
     "en": "2b063c0577e29981",
     "text": "En fjärransluten Policy Enforcement Point som har registrerat sig hos den här Policy Decision Point. RADEN ÄR EN REGISTRERING OCH INTE EN BEHÖRIGHET — en PEP som aldrig registrerar sig kan ändå hämta repositoriet och upprätthålla. Det en rad ger är en plats i konsolen och en adress för ändringsknuffen."
@@ -1988,8 +2104,8 @@
     "text": "När den här PEP:en först registrerade sig. Behålls vid en omregistrering, eftersom en komponent som startar om varje timme är ett faktum värt att se och en post vars ålder nollställdes vid varje omstart aldrig skulle kunna visa det."
   },
   "xacmlPeps.schema.attributes.xacmlPepLastSeen.what": {
-    "en": "eca573eaea822db7",
-    "text": "Det senaste pulsslaget eller den senaste hämtningen. xacml.pepStaleAfterS är hur lång tid sedan detta innan konsolen säger \"inaktuell\" — vilket medvetet inte ändrar något som den här tjänsten gör."
+    "en": "2e8561030cee3201",
+    "text": "Det senaste pulsslaget eller den senaste hämtningen när den här posten senast skrevs. Ett pulsslag som inte ändrar något beständigt skrivs inte här (#1882): det, räknarna, signalernas hälsa och den senaste knuffen sparas bredvid posten, och konsolen visar den senare av de två. xacml.pepStaleAfterS är hur lång tid sedan det senaste innan konsolen säger \"inaktuell\" — vilket medvetet inte ändrar något som den här tjänsten gör."
   },
   "xacmlPeps.schema.attributes.xacmlPepSyncToken.what": {
     "en": "44708a3c15a93cf6",
@@ -1998,6 +2114,10 @@
   "xacmlPeps.schema.attributes.xacmlPepPolicyCount.what": {
     "en": "f985e1174e1c1b66",
     "text": "Hur många policyer PEP:en säger att den läste in från den hämtningen. Ett antal som inte stämmer med det här repositoriets är kännetecknet för en PEP som hämtade framgångsrikt och sedan avvisade ett dokument."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepPolicyRevision.what": {
+    "en": "873fd3d6df6b9526",
+    "text": "Den revision av policyarkivet som PEP senast rapporterade att den har (#2352), från revisionen av den uppsättning den installerade. Valfri: en PEP som aldrig rapporterar någon är aktuell enbart genom sin synkroniseringstoken; en som gör det är aktuell bara så länge den också är lika med arkivets revision."
   },
   "xacmlPeps.schema.attributes.xacmlPepDecisions.what": {
     "en": "ca35f28698ce6c91",
@@ -2019,12 +2139,88 @@
     "en": "b6078cbbbfdb9576",
     "text": "Vad den fjärranslutna PEP:en säger att den är. Fritext."
   },
+  "xacmlPeps.schema.attributes.xacmlPepHostname.what": {
+    "en": "127c84c46465d544",
+    "text": "Värdnamnet som fjärr-PEP:en rapporterar vid registrering och i sina livstecken (#1760): miljövariabeln HOSTNAME, annars kärnans, annars /etc/hostname — namnet containern är känd under i sitt nätverk, och det den härleder sin notifierings-URL från när certifikatet för dess HTTPS-lyssnare anger det. Begränsat till ett DNS-namn på högst 253 tecken, med gemener, aldrig en IP-adress; en registrering eller ett livstecken med något annat avvisas (STS-XACML-0261). Sfärens standardcertifikat för lyssnaren anger det bredvid PEP:ens registrerade namn och dess aviseringsvärd. En registrering utan det tar bort det, ett livstecken utan det behåller det. Saknas hos en äldre PEP, vars certifikatnamn är som förut."
+  },
   "xacmlPeps.schema.attributes.xacmlPepLastNotify.what": {
-    "en": "a4283bfe7916574e",
-    "text": "Vad som hände med den senaste knuffen — statusen, eller avvisningsmeningen. DET ENDA STÄLLE DÄR EN MISSLYCKAD KNUFF REGISTRERAS, av det skäl som ssf_streams.js anger om en avvisad push: den är per definition osynlig från den mottagande änden."
+    "en": "a512a007219ee216",
+    "text": "Vad som hände med den senaste knuffen — statusen, eller avvisningsmeningen — när den här posten senast skrevs. En knuffs utfall skrivs inte här (#1882): det senaste sparas i PEP:ens aktivitetspost bredvid posten (xacml_pep_registry.liveness), och konsolen visar det senare av de två. Den här tjänsten är den enda som registrerar en misslyckad knuff, av det skäl som ssf_streams.js anger om en avvisad push: den är per definition osynlig från den mottagande änden."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepProxy.what": {
+    "en": "1d8edee3c551082e",
+    "text": "Konfigurationen för omvänd proxy som fjärr-PEP:en hämtar från GET /xacml/pep/proxy (#1760): ett JSON-dokument — enabled, uppströmsprogrammets bas-URL, den publika bas-URL som en webbläsare når proxyn på, tidsgränserna och den ordnade vägtabellen, varje väg med sin sökväg, sina metoder, sina autentiseringsmekanismer, programmet i realmens register som den står framför samt XACML-resurs och åtgärd. Skrivs av åtgärden set-pep-proxy i konsolen och hanterings-API:et, valideras helt där och igen när hämtningen byggs, så ett värde som ldapmodify skrev och som inte validerar hämtas som configured: false. Behålls vid en registrering och ett hjärtslag; tas bort med raden."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepSignals.what": {
+    "en": "973f5fff5b5df8e8",
+    "text": "Hälsan hos den omvända proxyns CAEP/RISC-signalflöden så som fjärr-PEP:en senast rapporterade den i ett hjärtslag (#1760): ett JSON-dokument med enbart antal och åldrar — mottagarna, hur många som är friska och inaktuella, gränsen för inaktualitet och avfrågningsintervallet, åldern på den äldsta senaste lyckade avfrågningen, flest fel i rad, accepterade och avvisade SET, avslutade sessioner, samt held, max, TTL, evicted och expired för bibliotekets sessionslager — med när det kom, och, från en PEP som rapporterar dem, en rad per flöde: OIDC-klienten den betjänar och dess flödes-id, vart och ett begränsat till en teckenuppsättning, om den körs och är frisk, när den startade, senast avfrågades och senast lyckades (beräknat här från åldrarna PEP:en skickade och ankomsten, aldrig från en klocka hos PEP:en), och dess räknare. Alla andra medlemmar kastas och varje värde som inte är ett icke-negativt heltal blir 0, så ingen URL eller feltext lagras någonsin. Ett hjärtslag utan det behåller det, ett med null rensar det och en registrering tar bort det, eftersom en registrering är en ny process. Saknas hos en PEP som aldrig rapporterat det, vilket konsolen visar som inte rapporterat."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepSettings.what": {
+    "en": "2216d5f263d38ea5",
+    "text": "De inställningar som en administratör har angett för den här fjärr-PEP:en på dess konsolsida eller med åtgärden set-pep-settings i hanterings-API:t (#1760): ett JSON-dokument som bara innehåller de inställningar som angetts, var och en med sitt medlemsnamn (description, resource, notifyUrl, bias, pip, intervallen för hämtning, hjärtslag och väntan före nytt försök, tidsgränsen och kroppsgränsen, intervallet för HTTPS-omläsning, loggnivån, AuthZEN-brytaren, -identifieraren och -tidsgränsen för vidarebefordran, samt den omvända proxyns gränser för session, JWKS, uppströms, förlitande part och signalström), validerat i sin helhet vid skrivning och igen när PEP:en hämtar dem från GET /xacml/pep/settings. En inställning som inte finns i det är PEP:ens miljövariabel, eller dess standardvärde. Det minsta PEP:en behöver för att ansluta första gången finns aldrig här. Behålls vid registrering och hjärtslag; tas bort med raden."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepSettingsInUse.what": {
+    "en": "b081386a6d832967",
+    "text": "Vad fjärr-PEP:en senast rapporterade, i ett hjärtslag, att den har i kraft för varje hanterad inställning (#1760): ett JSON-dokument av formen { token, values: { setting: { value, source } } }, där source är service, environment eller default, med när det kom fram. Varje inställning som tabellen inte namnger, varje värde som inte är av inställningens typ och varje annan källa släpps. Ett hjärtslag utan det behåller det, ett med null rensar det, och en registrering släpper det. Saknas för en PEP som är äldre än inställningarna, vilket konsolen visar som inte rapporterad."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepListeners.what": {
+    "en": "b2e07443143061b7",
+    "text": "Lyssnarna som en administratör definierat för den här fjärr-PEP:en på dess sida i konsolen eller med hanterings-API:ets åtgärd set-pep-listener (#1760), utöver de fyra som dess miljö binder: en JSON-array, varje lyssnare med sitt id, sitt protokoll (http eller https), sitt syfte (api eller proxy), sin adress och port, och för en HTTPS-lyssnare de DNS-namn och IP-adresser dess certifikat bär, dess nyckelalgoritm och en förnyelseräknare. Valideras i sin helhet vid skrivning och igen när PEP:en hämtar dem från GET /xacml/pep/settings, som binder och kopplar bort dem medan den körs. PEP:en genererar varje HTTPS-lyssnares nyckel och ber POST /xacml/pep/listener-certificate om dess certifikat, så ingen privat nyckel finns någonsin här. Behålls vid en registrering och ett hjärtslag; tas bort med raden."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepListenersInUse.what": {
+    "en": "b2a987046bb7d733",
+    "text": "Vad fjärr-PEP:en senast rapporterade, i ett hjärtslag, om varje lyssnare den har (#1760), miljöns fyra och de definierade: ett JSON-dokument { listeners: [ { id, source, protocol, purpose, address, port, state, reason, renew, certificate } ] }, med när det kom. Tillståndet är ett av listening, waiting, failed och off och orsaken en ur en sluten mängd, aldrig operativsystemets text; certifikatet är subjekt, utfärdare, serienummer, subjectAltName, giltighet och fingeravtryck för det den serverar. Alla andra medlemmar kastas. Ett hjärtslag utan det behåller det, ett med null rensar det och en registrering tar bort det. Saknas hos en PEP som är äldre än lyssnarna, vilket konsolen visar som inte rapporterat."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepKind.what": {
+    "en": "960870930224edc8",
+    "text": "Vilken sorts fjärr-PEP som registrerade sig (#2026, del av #1206): container, avbildningen xacml-pep, eller embedded, en PEP i ett autentiseringsbibliotek via ett iya-pep-paket. En registrering som inte anger någon är container, så en äldre PEP läses som den alltid har lästs. En inbäddad PEP har ingen omvänd proxy, inga lyssnare och ingen AuthZEN-kant."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepApplication.what": {
+    "en": "32ed1379a2ec5e49",
+    "text": "Programmet som en inbäddad fjärr-PEP sade att den är inbäddad i när den registrerade sig (#2026). Godtas bara om det är programmet som dess post är bunden till (stsPepApplication, satt av en administratör), så det kan skilja sig från bindningen bara fram till PEP:ens nästa hjärtslag, som avvisas så snart de skiljer sig. Tomt för en container."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepMode.what": {
+    "en": "a500efda86cbdfb5",
+    "text": "En inbäddad fjärr-PEP:s läge (#2026): central, där varje beslut efterfrågas hos den här tjänstens AuthZEN-utvärderingsslutpunkt, eller local, där den hämtar sitt programs policyer och beslutar i processen. Tomt för en container, som inte får skicka något."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepProtocolVersion.what": {
+    "en": "b0ac6a9742a5bf2e",
+    "text": "PEP-protokollversionen som fjärr-PEP:ens paket talar, enligt dess registrering eller senaste hjärtslag (#2026). Den här tjänsten stöder version 1 och avvisar alla andra, så ett bibliotek som har hamnat efter syns i stället för att tyst vara fel. Tomt för en PEP som inte skickar någon (containern)."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepPolicyEvents.what": {
+    "en": "6dc388f78e803fc6",
+    "text": "Om strömmen för programmet som en inbäddad fjärr-PEP är inbäddad i kan bära händelsen pep-policies-changed, enligt PEP:ens senaste hjärtslag (#2026): none (värden har ingen signalström, så PEP:en hämtar regelbundet), requested, excluded (programmets ssfEvents utesluter den) eller down. Tomt tills det har rapporterats."
+  },
+  "xacmlPeps.schema.attributes.xacmlPepPullScope.what": {
+    "en": "92d4dbcdbbf1467d",
+    "text": "Vad fjärr-PEP:en senast hämtade från GET /xacml/pep/policies (#2027): repository, varje aktiverad policy utom de undanhållna (containerns hämtning), eller bound-application, en inbäddad PEP:s i läget local: programmets egen policy, eller sfärens rot, och höljet av dess referenser. Behålls vid en ny registrering; ett byte granskas som xacml.pep.scope. Tomt tills den har hämtat."
   },
   "xacmlPeps.schema.attributes.description.what": {
     "en": "3e047a4417e13ade",
     "text": "Vad PEP:en än sade om sig själv när den registrerade sig."
+  },
+  "xacmlPepClusters.schema.objectClasses.xacmlPepCluster.what": {
+    "en": "e64d0948328eb8a1",
+    "text": "Ett logiskt kluster av fjärr-PEP:er (policytillämpningspunkter) som delar en konfiguration (#1760): den omvända proxyn, de hanterade inställningarna och lyssnardefinitionerna hålls här en gång, och varje medlem hämtar dem som sina egna. En medlem skiljer sig bara i sitt namn och sina adresser. Medlemskapet hålls här, så en PEP kan listas innan den registrerar sig, och en PEP tillhör högst ett kluster."
+  },
+  "xacmlPepClusters.schema.attributes.xacmlPepClusterProxy.what": {
+    "en": "e23df410bfb4fa42",
+    "text": "Den omvända proxyns konfiguration som varje medlem i klustret hämtar från GET /xacml/pep/proxy (#1760): samma dokument som PEP:ens eget (xacmlPepProxy), validerat av samma grammatik, med vägarnas genererade policyer namngivna pepc-<cluster>-<route> och märkta @<cluster>/<route>. Dess publicBaseUrl är klustrets logiska bas-URL, som en enkel eller offentlig vägs standardresurs byggs från och som skickas till en medlem utan egen publicBaseUrl. Skrivs av åtgärderna set-pep-cluster-proxy och set-pep-cluster-route."
+  },
+  "xacmlPepClusters.schema.attributes.xacmlPepClusterSettings.what": {
+    "en": "dc3c4657f5e8a82b",
+    "text": "De hanterade inställningar som varje medlem i klustret hämtar från GET /xacml/pep/settings (#1760): samma dokument som PEP:ens eget (xacmlPepSettings), validerat av samma tabell, utom aviserings-URL:en, som är en medlems adress och sätts på medlemmen. Skrivs av åtgärden set-pep-cluster-settings."
+  },
+  "xacmlPepClusters.schema.attributes.xacmlPepClusterListeners.what": {
+    "en": "27e48be388ccf3ed",
+    "text": "Lyssnarna som definierats för varje medlem i klustret (#1760): samma vektor som PEP:ens egen (xacmlPepListeners), validerad av samma grammatik. En medlem kan ersätta en lyssnares adress och port och lägga till DNS-namn i dess certifikat; varje medlems certifikat är dess eget, utfärdat för dess egen nyckel. Skrivs av åtgärderna set-pep-cluster-listener och remove-pep-cluster-listener."
+  },
+  "xacmlPepClusters.schema.attributes.xacmlPepClusterMembers.what": {
+    "en": "189d31ecba7f4c6b",
+    "text": "Klustrets medlemmar (#1760): en JSON-vektor av { pep, publicBaseUrl, notifyUrl, listeners: { <listener id>: { address, port, names } } }, där varje pep är namnet på en registrerad PEP eller en som ännu inte registrerats, och resten medlemmens egna adresser. En PEP är medlem i högst ett kluster. Skrivs av åtgärderna create-pep-cluster, add-pep-cluster-member, set-pep-cluster-member och remove-pep-cluster-member."
+  },
+  "xacmlPepClusters.schema.attributes.description.what": {
+    "en": "769286563bacdcb4",
+    "text": "Vad en administratör sade om klustret när det skapades."
   }
 }

@@ -29,7 +29,11 @@
 //      the authorization endpoint BEFORE consent (access_denied, prompt=none
 //      too), at the PAR endpoint and at the token endpoint
 //      (invalid_authorization_details); a refresh after the policy changes
-//      is decided against the new one; a disabled or missing policy is
+//      is decided against the new one; a grant whose details are too
+//      large for the token register (#2393) stays alive through an
+//      unrelated realm policy edit and a non-narrowing FGA write, each
+//      drained by the re-decision job, and its refresh is refused once the
+//      FGA policy narrows to cover it; a disabled or missing policy is
 //      server_error, never a permit; the token exchange's bound; a type
 //      write left uncovered on an enforcing application is refused; and the
 //      audit rows carry no detail value. Since P4: at PAR the request names
@@ -50,6 +54,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'fga_issuance',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -121,7 +126,8 @@ function thePep(t) {
   let resolved = null;
   let decided = null;
   let throwOnDecide = false;
-  const pep = new FgaPep({
+  let lastOptions = null;
+  const deps = {
     log: log,
     errorCodes: errorCodes,
     audit: { audit: function (row) { rows.push(row); return row; } },
@@ -133,7 +139,8 @@ function thePep(t) {
     },
     loadXacml: function () {
       return {
-        decidePolicy: function () {
+        decidePolicy: function (policy, request, options) {
+          lastOptions = options || null;
           if (throwOnDecide) {
             throw new Error('the engine broke');
           }
@@ -153,7 +160,8 @@ function thePep(t) {
         counted.push([id, outcome]);
       } };
     }
-  });
+  };
+  const pep = new FgaPep(deps);
   const ask = function () {
     return pep.decide({ application: 'docs', detail: detail,
       definition: definition, stage: 'token', clientId: 'cli',
@@ -260,6 +268,26 @@ function thePep(t) {
           '2m. at PAR, with no subject, the request has no subject-id and ' +
           'no subject kind (never \'\'), and keeps the client',
           ids.join(', '));
+  // AN AUTHZEN DECISION ABOUT AN ENFORCING APPLICATION RESOLVES ITS
+  // REFERENCES (#1206): against the set a local embedded PEP's scoped pull
+  // draws the closure from, so central and local answer alike.
+  resolved = ok;
+  decided = { decision: 'Permit', obligations: [] };
+  throwOnDecide = false;
+  pep.decideAccess('docs', { categories: [] });
+  t.check(!!lastOptions && lastOptions.repository === null,
+          '2n. with no pepRepository dependency, nothing resolves (as before)',
+          JSON.stringify(lastOptions));
+  const closure = { 'urn:example:referenced': { kind: 'policy' } };
+  const withClosure = new FgaPep(Object.assign({}, deps, {
+    pepRepository: function () { return closure; }
+  }));
+  const answered = withClosure.decideAccess('docs', { categories: [] });
+  t.check(answered.ok === true && !!lastOptions &&
+          lastOptions.repository === closure,
+          '2o. decideAccess() hands the PDP the embedded PEP\'s repository, ' +
+          'so a PolicyIdReference in the application\'s policy resolves',
+          JSON.stringify({ ok: answered.ok }));
   log.debug("Leaving thePep().");
 }
 
@@ -269,6 +297,9 @@ function thePep(t) {
 function childMain() {
   /* eslint-disable no-console */
   const ROOT = process.env.FGAI_ROOT;
+  // An address compared by parsing it (`protocol/url_match.js`),
+  // required here: this function runs in a child of its own.
+  const urls = require(ROOT + '/tests/protocol/url_match.js');
   const OUT = process.env.FGAI_OUT;
   const http = require('http');
   const crypto = require('crypto');
@@ -338,6 +369,9 @@ function childMain() {
     const xml = require(ROOT + '/xacml/xacml_xml');
     const fga = require(ROOT + '/xacml/fga_policies');
     const monitor = require(ROOT + '/xacml/xacml_monitor');
+    const config = require(ROOT + '/common/config');
+    const stats = require(ROOT + '/common/admin_stats');
+    const revocation = require(ROOT + '/oauth-oidc/authorization_revocation');
 
     const server = http.createServer(app);
     await new Promise(function (r) { server.listen(0, '127.0.0.1', r); });
@@ -442,8 +476,9 @@ function childMain() {
       const pages = { consentCount: 0 };
       for (let hop = 0; hop < 12; hop++) {
         const where = String(r.headers.location || '');
-        if ((r.status !== 302 && r.status !== 303) ||
-            where.indexOf(REDIRECT) === 0) {
+        if ((r.status !== HttpStatus.FOUND && r
+          .status !== HttpStatus.SEE_OTHER) ||
+            urls.isAt(where, REDIRECT)) {
           break;
         }
         if (/\/authn\/login/.test(where)) {
@@ -533,7 +568,8 @@ function childMain() {
 
     // --- a. FGA off: unchanged ---------------------------------------------
     let r = await cc(doc(['delete']));
-    note(r.status === 200 && Array.isArray(r.json.authorization_details),
+    note(r.status === HttpStatus.OK && Array.isArray(r.json
+      .authorization_details),
          '3c. FGA off: a detail asking to delete is granted as before',
          r.status + ' ' + r.text.slice(0, 200));
     let flow = await drive(await authorize({
@@ -566,7 +602,7 @@ function childMain() {
       })[0] || {}).decisions || 0;
     });
     r = await cc(doc(['delete']));
-    note(r.status === 200,
+    note(r.status === HttpStatus.OK,
          '3h. FGA on with the default policy: permitted',
          r.status + ' ' + r.text.slice(0, 200));
     const monitorAfter = inRealm(function () {
@@ -591,22 +627,26 @@ function childMain() {
     r = await authorize({ prompt: 'none',
       authorization_details: JSON.stringify([doc(['delete'])]) }, true);
     const noneAt = String(r.headers.location || '');
-    note(noneAt.indexOf(REDIRECT) === 0 && /error=access_denied/.test(noneAt),
+    note(urls.isAt(noneAt, REDIRECT) && /error=access_denied/.test(noneAt),
          '3l. with prompt=none too — access_denied, not consent_required',
          noneAt);
     r = await par({ authorization_details: JSON.stringify([doc(['delete'])]) });
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details',
          '3m. the PAR endpoint refuses it invalid_authorization_details',
          r.status + ' ' + r.text.slice(0, 200));
     r = await par({ authorization_details: JSON.stringify([doc(['read'])]) });
-    note(r.status === 201, '3n. and pushes a detail the policy permits',
+    note(r.status === HttpStatus.CREATED,
+         '3n. and pushes a detail the policy permits',
          r.status + ' ' + r.text.slice(0, 200));
     r = await cc(doc(['delete']));
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details',
          '3o. the token endpoint refuses it invalid_authorization_details ' +
          '(client_credentials)', r.status + ' ' + r.text.slice(0, 200));
     r = await cc(doc(['read']));
-    note(r.status === 200, '3p. and grants a detail the policy permits',
+    note(r.status === HttpStatus.OK,
+         '3p. and grants a detail the policy permits',
          r.status + ' ' + r.text.slice(0, 200));
     const readToken = r.json.access_token;
 
@@ -614,7 +654,7 @@ function childMain() {
       authorization_details: JSON.stringify([doc(['read'])]) }));
     r = await token({ grant_type: 'authorization_code',
                       code: flow.query.get('code'), redirect_uri: REDIRECT });
-    note(flow.pages.consentCount === 1 && r.status === 200 &&
+    note(flow.pages.consentCount === 1 && r.status === HttpStatus.OK &&
          !!r.json.refresh_token,
          '3q. a permitted detail is drawn, consented, and redeemed with a ' +
          'refresh token', flow.location + ' ' + r.text.slice(0, 200));
@@ -630,32 +670,119 @@ function childMain() {
         authorization_details: JSON.stringify(details) });
     };
     r = await exchange(userToken, [doc(['read'])]);
-    note(r.status === 200,
+    note(r.status === HttpStatus.OK,
          '3r. an exchange asking for a detail the subject_token covers is ' +
          'granted', r.status + ' ' + r.text.slice(0, 200));
     r = await exchange(userToken, [doc(['read', 'update'])]);
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details' &&
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details' &&
          /subject_token/.test(r.json.error_description || ''),
          '3s. one asking for more than the subject_token carries is refused ' +
          '(STS-FGA-0017)', r.status + ' ' + r.text.slice(0, 200));
     r = await token({ grant_type: 'client_credentials' });
     r = await exchange(r.json.access_token, [doc(['read'])]);
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details',
          '3t. and a subject_token carrying no details covers none',
          r.status + ' ' + r.text.slice(0, 200));
     note(!!readToken, '3u. (the client credentials token carried details)');
 
+    // --- e2. a grant too large for the register (#2393) -------------------
+    // Its details are over the register's 2 KiB, so the record keeps their
+    // types and digest only. The realm re-decides on authorization changes.
+    const realmId = inRealm(function () {
+      config.setOverride('oauth2.revokeOnAuthorizationChange', 'on');
+      return realms.currentId();
+    });
+    const bigNote = 'x'.repeat(3000);
+    flow = await drive(await authorize({
+      authorization_details: JSON.stringify([doc(['read'],
+                                                 { note: bigNote })]) }));
+    r = await token({ grant_type: 'authorization_code',
+                      code: flow.query.get('code'), redirect_uri: REDIRECT });
+    const bigRefresh = r.json && r.json.refresh_token;
+    const bigAccess = r.json && r.json.access_token;
+    const bigRecord = inRealm(function () {
+      return stats.tokenRecordOf(String(payloadOf(bigAccess).jti || ''));
+    }) || {};
+    note(r.status === HttpStatus.OK && !!bigRefresh &&
+         bigRecord.detailsUnknown === true &&
+         !bigRecord.authorizationDetails &&
+         /^[A-Za-z0-9_-]{43}$/.test(String(bigRecord.detailsDigest || '')) &&
+         String(bigRecord.detailTypes) === 'document_access',
+         '3u-ii. a grant whose details are over 2 KiB: the register ' +
+         'keeps its types and digest, not the details', r.status + ' ' +
+         JSON.stringify({ unknown: bigRecord.detailsUnknown,
+                          digest: bigRecord.detailsDigest,
+                          types: bigRecord.detailTypes }));
+    const activeNow = async function (tokenText) {
+      const got = await request(port, 'POST', PREFIX + '/oauth2/introspect',
+        { form: { token: tokenText }, headers: { authorization: BASIC } });
+      return got.status === HttpStatus.OK && got.json && got.json
+        .active === true;
+    };
+    const drainAll = async function () {
+      for (let i = 0; i < 5; i++) {
+        await revocation.drain(realmId);
+        if (!inRealm(function () {
+          return revocation.pendingIn(realmId);
+        })) {
+          break;
+        }
+      }
+    };
+    const unrelated = inRealm(function () {
+      return store.write('fgai-unrelated', xml.writePolicy(alfa.parse([
+        'namespace unrelated {',
+        '    attribute act { category = actionCat',
+        '        id = "urn:oasis:names:tc:xacml:1.0:action:action-id"',
+        '        type = string }',
+        '    policy other {',
+        '        id = "urn:test:fgai-unrelated"',
+        '        apply firstApplicable',
+        '        rule nothing {',
+        '            deny',
+        '            target clause act == "nothing"',
+        '        }',
+        '    }',
+        '}'].join('\n'))), { enabled: true });
+    });
+    const scanWaiting = inRealm(function () {
+      return revocation.pendingIn(realmId);
+    });
+    await drainAll();
+    note(unrelated.ok && scanWaiting >= 1 && (await activeNow(bigRefresh)) &&
+         (await activeNow(bigAccess)),
+         '3u-iii. AN UNRELATED REALM POLICY EDIT, walked by the job, leaves ' +
+         'the large grant alive (it was revoked blind before #2393)',
+         JSON.stringify({ ok: unrelated.ok, scanWaiting: scanWaiting }));
+    writePolicy(NO_DELETE.replace('rule noDelete {',
+      'rule noPurge {\n            deny\n            target clause ' +
+      'detailAction == "purge"\n        }\n        rule noDelete {'));
+    await drainAll();
+    note((await activeNow(bigRefresh)) && (await activeNow(bigAccess)),
+         '3u-iv. and so does an FGA write that does not narrow what it ' +
+         'carries, filed under its type');
+
     // --- f. a refresh after the policy changes -------------------------------
     writePolicy(NO_READ);
+    r = await token({ grant_type: 'refresh_token', refresh_token: bigRefresh });
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details',
+         '3u-v. A NARROWING THAT COVERS IT REFUSES ITS REFRESH: the refresh ' +
+         'decides the whole details against the current policy',
+         r.status + ' ' + r.text.slice(0, 200));
     r = await token({ grant_type: 'refresh_token', refresh_token: refresh });
-    note(r.status === 400 && r.json.error === 'invalid_authorization_details',
+    note(r.status === HttpStatus.BAD_REQUEST && r.json
+      .error === 'invalid_authorization_details',
          '3v. a refresh is decided against the CURRENT policy: read is now ' +
          'refused', r.status + ' ' + r.text.slice(0, 200));
 
     // --- g. a policy that cannot be used --------------------------------------
     writePolicy(NO_DELETE, { enabled: false });
     r = await cc(doc(['read']));
-    note(r.status === 500 && r.json.error === 'server_error',
+    note(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r.json
+      .error === 'server_error',
          '3w. a DISABLED policy is server_error, never a permit',
          r.status + ' ' + r.text.slice(0, 200));
     const keep = policyName();
@@ -665,7 +792,8 @@ function childMain() {
                                { actor: 'test' });
     });
     r = await cc(doc(['read']));
-    note(r.status === 500 && r.json.error === 'server_error',
+    note(r.status === HttpStatus.INTERNAL_SERVER_ERROR && r.json
+      .error === 'server_error',
          '3x. a MISSING policy is server_error', r.status + ' ' +
          r.text.slice(0, 200));
     inRealm(function () {
@@ -720,7 +848,7 @@ function childMain() {
       '        id = "urn:oasis:names:tc:xacml:1.0:subject:subject-id"\n' +
       '        type = string }\n    policy documents {'));
     r = await par({ authorization_details: JSON.stringify([doc(['read'])]) });
-    note(r.status === 201,
+    note(r.status === HttpStatus.CREATED,
          '3ac. at PAR, with nobody signed in, the request names no subject ' +
          '— a rule refusing subject-id "" does not match',
          r.status + ' ' + r.text.slice(0, 200));
@@ -797,7 +925,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', FGAI_ROOT: ROOT,
                                   FGAI_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT

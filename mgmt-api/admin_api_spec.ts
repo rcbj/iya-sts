@@ -57,6 +57,16 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 const { log } = helpers;
+
+// THE MANAGEMENT POSTS THAT ONLY READ (#2447, #1396): the route table marks
+// each `readsOnly`, and the gate asks admin:read of it. `scopeForMethod()`
+// is a second copy of that rule and cannot read the table.
+const READS_ONLY_POSTS = [
+  '/admin-api/transactions/status',
+  '/admin-api/conditional-access/export',
+  '/admin-api/conditional-access/simulate',
+  '/admin-api/conditional-access/history'
+];
 // Which console pages list their realm's endpoints, so a GET mirroring one
 // can say that its reply carries them (2026-09-13). A library that requires
 // nothing route-registering; see its header.
@@ -154,10 +164,11 @@ class AdminApiSpec {
   //
   // **THE SCOPE A GIVEN OPERATION NEEDS IS DECIDED BY ITS METHOD, AND THE
   // AUTHORITY IS THE GATE RATHER THAN THIS FILE.** `admin_api.ts`'s
-  // `app.use(BASE, ...)` middleware reads `req.method === 'GET' ? 'admin:read'
-  // : 'admin:write'`, and `scopeForMethod()` below is that one line written a
-  // second time — which is a duplication worth naming, because a document that
-  // disagrees with the gate is exactly the failure this whole change is about.
+  // `app.use(BASE, ...)` middleware reads `req.method === 'GET' ||
+  // readingPost ? 'admin:read' : 'admin:write'`, and `scopeForMethod()` below
+  // is that rule written a second time — which is a duplication worth naming,
+  // because a document that disagrees with the gate is exactly the failure
+  // this whole change is about. A readsOnly POST (#2447) is a read.
   // `tests/admin_api_document_security.js` compares the two over every
   // operation in the table, so the copy cannot drift silently.
   //
@@ -185,10 +196,12 @@ class AdminApiSpec {
   // `device:compliance` and not `admin:write` — `admin_api.ts`'s
   // `isDeviceComplianceFeed()` — so a posture feed holds nothing else.
   /**
-   * Returns the scope an operation needs: `admin:read` for a GET, `admin:write`
-   * for any other method, `admin:security` for a write of
-   * `/admin-api/policies/{action}` (#645), and `device:compliance` for `POST
-   * /admin-api/device-compliance`.
+   * Returns the scope an operation needs: `admin:read` for a GET and for
+   * `POST /admin-api/transactions/status` (#2447), `admin:write` for any
+   * other method, `admin:security` for a write of
+   * `/admin-api/policies/{action}` (#645), `device:compliance` for `POST
+   * /admin-api/device-compliance`, and `xacml:pep-audit` for `POST
+   * /admin-api/pep-audit` (#1827).
    *
    * A second copy of the gate's rule; `tests/admin_api_document_security.js`
    * compares the two.
@@ -205,6 +218,11 @@ class AdminApiSpec {
         String(path || '') === '/admin-api/device-compliance') {
       return 'device:compliance';
     }
+    // A remote PEP's decision records (#1827), the gate's `pepFeed`.
+    if (String(method).toUpperCase() === 'POST' &&
+        String(path || '') === '/admin-api/pep-audit') {
+      return 'xacml:pep-audit';
+    }
     // THE CONSOLE'S OWN OPERATIONS (#454), as the gate's `consoleOp` reads
     // them: everything under `/admin-api/console` takes `admin:console`.
     if (/^\/admin-api\/console(\/|$)/.test(String(path || ''))) {
@@ -219,6 +237,16 @@ class AdminApiSpec {
     if (String(method).toUpperCase() !== 'GET' &&
         /^\/admin-api\/policies\/\{action\}$/.test(String(path || ''))) {
       return 'admin:security';
+    }
+    // A POST the route table marks readsOnly (#2447). The gate asks
+    // admin:read of POST /admin-api/transactions/status and of conditional
+    // access's export, simulate and history (#1396). This copy cannot
+    // require admin_api.ts (that file requires this one), so each such
+    // management path is named here; a console readsOnly action is already
+    // admin:console above.
+    if (String(method).toUpperCase() === 'POST' &&
+        READS_ONLY_POSTS.indexOf(String(path || '')) >= 0) {
+      return 'admin:read';
     }
     return String(method).toUpperCase() === 'GET' ? 'admin:read' :
            'admin:write';
@@ -271,7 +299,14 @@ class AdminApiSpec {
                                    '/admin-api/device-compliance, and ' +
                                    'nothing else — the scope an MDM or ' +
                                    'posture feed holds (#164). Issued only ' +
-                                   'to a client that declares it.'
+                                   'to a client that declares it.',
+              // #1827.
+              'xacml:pep-audit': 'Push a remote PEP\'s decision records ' +
+                                 'through POST /admin-api/pep-audit, and ' +
+                                 'nothing else. Issued to the PEP\'s own ' +
+                                 'RFC 7523 self-assertion through ' +
+                                 'sts-remote-pep, only while its entry is ' +
+                                 'in the remote PEPs\' group (REMOTE_PEPS).'
             }
           }
         }
@@ -595,7 +630,17 @@ const DESCRIPTION_REST = [
 ];
 
 const TAG_DESCRIPTIONS = {
+  'Hardware tokens': 'The settings of the hardware-token mechanisms ' +
+                     '(#2049): the token register\'s hardware claims, ' +
+                     'PIV, YubiKey OTP, OATH tokens and the SSH user CA, ' +
+                     'one page each. The registers themselves are under ' +
+                     'Directory.',
+  OpenPGP: 'The OpenPGP settings (#2049): the algorithms a registered key ' +
+           'may use, the post-quantum rules, the registration challenge ' +
+           'and the Web Key Directory. A person\'s key is under Directory.',
   Service: 'What this API is, its document, and the explorer that calls it.',
+  Transactions: 'Transaction identifiers: create one, read it, revoke ' +
+                'it, and the two probes that redeem one.',
   SCEP: 'The Simple Certificate Enrolment Protocol (RFC 8894) server of this ' +
         'realm: its Issuing CA and RA certificate, the single-use challenge ' +
         'passwords that authorize an enrollment, registered host names, the ' +

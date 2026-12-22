@@ -18,7 +18,9 @@ first time: a date-stamped paragraph added here beside the directory file that
 already said it, until a table cell ran to a page. The rule that stops it is the
 one above, and the test for a new paragraph is short — *would a reader of the
 directory's own file miss this?* If yes it goes there, and this file gets at
-most a row in a table.
+most a row in a table. **On 2026-12-14 it was broken up a third time**, from
+1377 lines to under a thousand, by moving its largest blocks into the
+files that own them (the table below).
 
 **Two different things happen to the text that leaves, and they are worth
 telling apart.** Prose that had no home elsewhere is MOVED — verbatim, into the
@@ -53,6 +55,10 @@ detail.
 | **2026-10-13** — `./run-tests.sh` as the one launcher, and what it replaced | `tests/CLAUDE.md` |
 | **2026-10-13** — the console's and `/oauth2/check_session`'s no-submit-button reasoning | `admin-ui/CLAUDE.md`, `oauth-oidc/CLAUDE.md` |
 | **2026-10-13** — every other paragraph-sized table cell (the directory table, the turnstiles, the require order, the rule index, the scripted pages): DELETED as summaries of the file each names | — |
+| **2026-12-14** — the require-order table, the index of the numbered rules, rule 3e's slot inventory | `common/CLAUDE.md` (`protocol_stack.ts`) |
+| **2026-12-14** — the static surfaces' rules, the scripted-page tables and the refusals | `common/CLAUDE.md` (3cl) |
+| **2026-12-14** — the rules `docker-compose.yml` cannot carry as comments | `tests/CLAUDE.md` |
+| **2026-12-14** — the rest of *Versioning* (the build number, the release flag, the patch per build of `main`) | `common/CLAUDE.md` (`version.js`) |
 
 ## Where things are
 
@@ -92,6 +98,7 @@ directory's `CLAUDE.md` is the documentation of what is in it.
 | `mgmt-api/` | `/admin-api`, every console control reachable by a machine. `mgmt-api/CLAUDE.md`. |
 | `tests/` | **The only test directory.** `tests/CLAUDE.md`. |
 | `xacml/` | XACML 3.0 and ALFA, the embedded PEPs, the PDP. `xacml/CLAUDE.md`. |
+| `conditional-access/` | Realm-scoped conditional access over the XACML PDP (#1396). `conditional-access/CLAUDE.md`. |
 | `authzen/` | AuthZEN Authorization API 1.0, an adapter over the XACML engine (#563). `authzen/CLAUDE.md`. |
 | `gnap/` | GNAP (RFC 9635, RFC 9767). `gnap/CLAUDE.md`. |
 | `attribute-sources/` | Operators' SQL databases a realm reads attributes from. `attribute-sources/CLAUDE.md`. |
@@ -104,8 +111,9 @@ directory's `CLAUDE.md` is the documentation of what is in it.
 | `deploy/aws/`, `deploy/gcp/`, `deploy/azure/`, `deploy/multicloud/` | **Not part of the mock**: Terraform for the cluster on each cloud (only AWS has been applied). Each directory's `CLAUDE.md`. |
 | `debugger/` | The embedded identity protocol debugger, on a listener of its own. `debugger/embedded/` is build output, never source. `debugger/CLAUDE.md`. |
 | `rust/` | The Rust conversion (#444); `rust/DESIGN.md` is the design. Only the remote PEP runs on it; the Node service runs none of it. |
+| `sdk/` | **Not part of the service's tree**: the optional SDKs the image installs into `/opt/sts-sdk` (node-vault, and what `STS_CLOUD_SDKS` names), one pinned npm workspace each and one lockfile (#2141). The `Dockerfile` comment above the install is its documentation. |
 | `postgres/` | The database container's files, never this service's. `postgres/CLAUDE.md`. |
-| `docs/` | The GitHub Pages site: how to USE this service. `docs/CLAUDE.md`. |
+| `docs/` | The GitHub Pages site: how to USE this service, one folder per release line (`v1.2.x/` the latest, `v1.1.x/` the 1.1.x line, `v1.0.0/` frozen; the old `v1.2.0/` and `v1.1.0/` addresses redirect). `docs/CLAUDE.md`. |
 | `env/` | The appconfig files, each a layer over `defaults.js`. `env/CLAUDE.md`. |
 | `types/`, `tsconfig*.json`, `build-typescript.sh` | **The TypeScript conversion (#50)**: `types/` is declarations only. `tsc` checks every `// @ts-check` file and every `.ts` (`tests/typecheck.js`). `build-typescript.sh` runs inside an image build only: it compiles each `x.ts` to `x.js` beside it, bundles each static surface for a browser with esbuild, and with `--strip` removes the sources and every comment from the shipped `.js` (`tests/tools/strip-comments.js`). The decisions are on issue #50. |
 
@@ -132,7 +140,7 @@ these protocol families:
 - **Federation**: either end of a relationship, in five protocols, and its Shared Signals.
 - **OpenID Federation 1.1**.
 - **OAuth 2.0 / OpenID Connect**: a full authorization server.
-- **Device registration**: a register of devices per realm (`docs/devices.md`).
+- **Device registration**: a register of devices per realm (`docs/v1.2.x/devices.md`).
 - **RFC 7521/7523 and RFC 7521/7522**: assertions as client credentials and grants.
 - **WebAuthn Level 3, TOTP, recovery codes**, and (off by default) emailed codes and links.
 - **OpenID4VCI 1.0, OpenID4VP 1.0**, W3C DID Core, and a wallet sign-in.
@@ -164,6 +172,7 @@ surfaces below are the exceptions, each argued where it lives.
 | `/report-api` | this realm's `report:use` or `report:admin` token (DPoP-bound from `sts-report`), its subject holding REPORT_USE or REPORT_ADMIN now, and the access-control policy per definition and job (#1030) | `report/CLAUDE.md` |
 | `/admin-api` | an access token audienced to it, with the scope the operation needs | `mgmt-api/CLAUDE.md` |
 | `/oauth2/introspect` | client authentication | `oauth-oidc/CLAUDE.md` (3ai) |
+| `/wsapi/2.0/verify` | when `yubiotp.ykval` is on, a YK-VAL client id and HMAC-SHA1, checked in every mode including development; while it is off the route answers `OPERATION_NOT_ALLOWED` | `common/CLAUDE.md` (`yubiotp.ts`) |
 | the debugger listener | a token only console administrators are issued; cannot be turned off | `debugger/CLAUDE.md` |
 
 **The first three are turnstiles, and none of them can be turned off**; what
@@ -172,8 +181,8 @@ surfaces below are the exceptions, each argued where it lives.
 it MUST NOT authenticate, and what it lacks is attestation (`spiffe/CLAUDE.md`).
 
 Extracted from the [OAuth2/OIDC Debugger](https://idptools.com). **The protocol
-suite is still WRITTEN in that project and a copy of it RUNS here** — see
-*Tests* below.
+suite began as a copy of that project's and is maintained HERE since
+2026-10-23 (#430)** — see *Tests* below.
 
 ## Running it
 
@@ -193,55 +202,22 @@ nothing.
 
 **That port is HTTPS** — every appconfig file in `env/` sets `global.https`, and
 `STS_HTTPS=false` is the supported way back (`env/CLAUDE.md`). **The selected
-file is a layer, not the whole configuration**, and a setting with no value
-anywhere stops the service from starting: `common/CLAUDE.md` argues the five
-levels, `env/CLAUDE.md` lists the files, and `docs/configuration.md`'s *Every
+file is a layer, not the whole configuration**, over `env/defaults.js` and,
+beneath that, each setting's own default in the image — so an older `env/`
+mounted over the image's costs a warning, not the start: `common/CLAUDE.md`
+argues the six levels, `env/CLAUDE.md` lists the files, and `docs/v1.2.x/configuration.md`'s *Every
 setting* lists every setting.
 
 ## `docker-compose.yml` carries no comments (2026-10-07)
 
 **rcbj removed all of them: 994 of the file's 1234 lines were comments, and the
-file was unreadable.** Keep it that way. Only the two SPDX lines stay. What a
-user needs is in `docs/docker-compose.md`; the reasoning about a service is in
-its directory's file (`postgres/`, `openbao/`, `xacml-pep/`, `spiffe/`,
-`tests/tools/compose.sh` for the launchers). A change to the file that needs
-explaining goes into one of those, not into a comment. These rules have no other
-home:
-
-* **`version: '2.4'` stays.** It matches the parent project's files and keeps
-  docker-compose v1 parsing `healthcheck` and `depends_on: condition:`. The
-  "obsolete" warning from v2 is the whole cost.
-* **A value is `${VAR:-default}` unless an EMPTY value would be wrong; then it
-  is BARE** (`- STS_LOG_LEVEL`, `- STS_KEYS_SOURCE`, `- ADMIN_API_*`), which
-  passes it only when the host has it. `STS_LOG_LEVEL=""` makes bunyan throw
-  `unknown level name` before anything listens. A variable that is in neither
-  form never reaches the container, whatever a launcher exports: that is how
-  the first dispatch run ran with an ephemeral key-encryption key.
-* **A new substitution a launcher sets needs a row in that launcher's
-  `COMPOSE_ENV`**, because `sudo` empties the environment
-  (`tests/tools/compose.sh`). Without the row the default is used and nothing
-  says so.
-* **`container_name`, image tags and the subnet are machine-wide**, which is
-  why each is a variable (`STS_IMAGE`, `*_CONTAINER_NAME`,
-  `STS_NETWORK_SUBNET`). `tests/stack_network.js` holds the subnet default
-  outside every launcher's range.
-* **The `sts` healthcheck picks its scheme** from `STS_HTTPS`, or from
-  `STS_OAUTH2_RFC9700` / `STS_OAUTH2_OAUTH21` when that is unset, and does not
-  verify the certificate. A probe speaking the wrong scheme marks a working
-  container `unhealthy`. It uses `node -e` rather than curl so that it needs
-  only the runtime, and it fails on a non-200, not just on a closed port.
-* **The `sts` build context is the repository root with the default
-  Dockerfile** (`COPY . ./`, `.dockerignore` deciding what goes in).
-  **`image:` defaults to the PUBLISHED name, `iyasec/iya-sts`** (and
-  `iyasec/iya-sts-xacml-pep` for the PEP), since 2026-10-07, so a bare
-  `docker compose up` on a machine without the image PULLS it from Docker Hub
-  and builds only when the pull fails; `--build` builds from the checkout. A
-  local build therefore carries the registry's name, and a later pull replaces
-  it without a word — `docs/docker-compose.md` tells a user to set
-  `STS_IMAGE` to a name no registry has. Until then it was `rcbj/sts`, the
-  parent project's name, which no registry serves.
-* **`tests/delivered_secrets.js`, `tests/postgres_schema.js` and
-  `tests/stack_network.js` read this file's values**, never its comments.
+file was unreadable.** Keep it that way; only the two SPDX lines stay. A change
+that needs explaining goes into the owning directory's file, not a comment.
+The rules the file itself cannot carry (`version: '2.4'`, bare versus
+`${VAR:-default}` values, a launcher's `COMPOSE_ENV`, the machine-wide names,
+the `sts` healthcheck, the build context and the published `image:` default)
+are in `tests/CLAUDE.md`, *`docker-compose.yml`: the rules the file cannot
+carry* (moved there 2026-12-14).
 
 ## Architecture, and the rules that hold it together
 
@@ -307,23 +283,9 @@ holds is the table above; what each module is for is that directory's
    slot is a cycle or a load-time effect that would run in the wrong place,
    and it has to be made on those terms.
 
-   | Offered by | Slots | Argued in |
-   |---|---|---|
-   | `admin-ui/admin.ts` | `setLogoutReader`, `setCryptoReporter`, `setSignalsReporter`, `setCaepReporter`, `setRiscReporter`, `setDirectoryPages`, `setDirectoryReader`, `setDirectoryWriter`, `setGroupReader`, `setGroupWriter`, `setScimReader`, `setSpiffeReader`, `setXacmlPages`, `setRolePreviewer`, `setTruststore` | `admin-ui/CLAUDE.md`, and the filler's own file |
-   | `admin-ui/crypto_metadata.ts` | `setProtocolFamilies`, filled by `sts_metadata.ts` | `admin-ui/CLAUDE.md` |
-   | `portal/portal.ts` | `setDirectory`, filled by `ldap/ldap_server.js` | `portal/CLAUDE.md` |
-   | `authn/authn.ts` | `setSessionObserver`, filled by `ssf/ssf.ts` | `authn/CLAUDE.md`, `ssf/CLAUDE.md` |
-   | `common/admin_stats.js` | `setUserObserver` (three kinds of event, still one slot), `setAttributeResolver`, `setGroupResolver`, `setRevocationObserver` (#239, filled by `oauth-oidc/oauth_grant_signals.ts`), `setStatusMarker` (#820, filled by `oauth-oidc/access_token_status.ts`) | `common/CLAUDE.md` |
-   | `common/helpers.js` | `setSubjectResolver` (a person's `sub` from their entry's `entryUUID`, and back), filled by `ldap/ldap_server.js` (2026-09-14) | `ldap/CLAUDE.md` |
-| `common/passkey_report.ts` | `setDirectory` (the holder scan, a group population, the people count), filled by `ldap/ldap_server.js` (#942) | `common/CLAUDE.md` (3cs) |
-| `common/applications.js` | `setFgaLifecycle` (an application's fine-grained policy created and retired with it), filled by `xacml/fga_policies.ts` at 23c (#564) | `common/CLAUDE.md` |
-| `common/fga_gate.ts` | `setDecider` (one RFC 9396 detail of an application that enforces fine-grained authorization; EMPTY REFUSES), filled by `xacml/fga_pep.ts` at 23c (#564 P3) | `common/CLAUDE.md`, `xacml/CLAUDE.md` |
-| `common/signer_truststore.ts` | `setDirectory` (a realm's signer truststore entries listed, written and removed), filled by `ldap/ldap_server.js` (#1360) | `common/CLAUDE.md` (3dd) |
-| `authzen/authzen_admin.ts` | `setDirectory` (an entry located, a group's members, a person's `stsAuthzenApplication` written), filled by `ldap/ldap_server.js` (#563) | `authzen/CLAUDE.md` |
-
-   **`setTruststore()` is the one slot not filled by the module that owns what
-   it carries** — `common/protocol_stack.ts` fills it, because the owner is first
-   loaded from inside `admin.js`'s own require (`tls/CLAUDE.md`).
+   **The inventory — which module offers which slot, who fills it, and where
+   each is argued — is `common/CLAUDE.md`, *The slots that have passed rule
+   3e's test*** (moved there 2026-12-14).
 
 ## Trust realms: several logical copies of this service in one process
 
@@ -475,245 +437,17 @@ side by side:
 binding sockets and `common/request_worker.ts` loads without binding any — one
 copy, so the two processes cannot disagree about which handler wins. Each
 converted module is required and then registered on the next line, at the
-place its routes always had, so every row below holds for both orders; where a
+place its routes always had, so every row of the table holds for both orders; where a
 row's argument is "requiring X would drag X's routes", it now applies to the
 `register()` call for a converted X and to the require only for a JavaScript
 one. A composite registration is still one row (`common/CLAUDE.md`,
-`protocol_stack.ts`, lists them). Every constraint below is a DEPENDENCY, not a
-preference; this table says what the constraint is and the named file says why.
+`protocol_stack.ts`, lists them).
 
-| # | Required (then registered, if converted) | Constraint | Argument in |
-|---|---|---|---|
-| 0 | `common/compiled_tree` | Before everything (#50): refuses a tree whose TypeScript is not compiled, and requires nothing of this service. Called by `server.js` itself rather than listed in `protocol_stack.ts`. | `common/CLAUDE.md` |
-| 1 | `common/config_file` | First of all that configures anything; every reader of `CONFIG_FILE` is below it. | `common/CLAUDE.md` |
-| 1a | `common/process_memory` | Right after `config_file` (#341), called by `server.js` itself: it may re-execute the process with a heap limit before anything else is loaded. A leaf. | `common/CLAUDE.md` |
-| 2 | `common/app` | Before every protocol module and every `register()` call: routes are registered against it, and middleware applies only to routes added after it. Also installs the JWT recorder (rule 3e). | `common/CLAUDE.md` |
-| 2a | `common/realms` | No line of its own (loaded by `app` and `helpers`), but above every setting read and every store: requiring it fills `config.js`'s realm slot (rule 3m). | `common/CLAUDE.md` |
-| 3–4 | `common/helpers`, `common/config` | `config.js` is below `helpers.js` and requires nothing here. | `common/CLAUDE.md` |
-| 4a | `persistence/persistence` | Below `config`, above everything else: fills the override-store slot and subscribes to `realms.onChange()`. Opens nothing here — `persistence.start()` does, before any listener binds. | `persistence/CLAUDE.md` |
-| 4b | `common/crypto` | Loaded by `helpers`. A LEAF library that may never require `helpers` back. | `common/CLAUDE.md` |
-| 5 | `common/claim_attributes` | Ahead of everything that ISSUES: it fills `setAttributeResolver()`. | `common/CLAUDE.md` |
-| 6 | `common/group_claims` | Same reason, for `setGroupResolver()`. | `common/CLAUDE.md` |
-| 6a | `home/home` | No constraint; first among the route modules, and so the first `register()`. | `home/CLAUDE.md` |
-| 6a-web | `common/public_assets` | No constraint (#570): libraries only, and `/web/*` collides with nothing. | `common/CLAUDE.md` (3cl) |
-| 6a-brand | `common/branding` | Beside 6a-web (#717): a library whose routes are all under `/web`. Its require adds the write rules that hold a realm's colours to WCAG 2.2 AA, so it is above every setting restored. | `common/CLAUDE.md` (*A realm's sign-in appearance*) |
-| 6a-photo | `common/profile_photo` | Beside 6a-brand (#719), a library whose one route is under `/web`. It reaches the directory, the account state and federation's dialer lazily. | `common/CLAUDE.md` (3db) |
-| 8 | `authn/authn` | Before `oauth2`: it owns the session that module reads. | `authn/CLAUDE.md` |
-| 8-api | `authn/authn_api` | Just after `authn` (#571), whose views and acts it reaches through that module's exports; `/authn-api/*` collides with nothing. | `authn/CLAUDE.md` |
-| 7 | `ws-trust/wstrust` | After `authn` since 2026-09-05 (it calls `startSession()`); the number predates the move. | `ws-trust/CLAUDE.md` |
-| 8-email | `authn/email_factor` (and `common/mail_factor`) | Just after `authn`, whose pending steps it reads through that module's exports (#64). | `authn/CLAUDE.md` |
-| 8-dbsc | `authn/device_bound_sessions` | Just after `authn` (#725), which requires it as a library; it reaches `authn` and `logout` lazily, and `/authn/dbsc/*` collides with nothing. | `authn/CLAUDE.md` |
-| 8a | `portal/portal` | After `authn`, whose session every portal route reads. | `portal/CLAUDE.md` |
-| 8a-mail | `common/mail`, `common/mail_uses`, `portal/portal_mail` | Built before the portal, whose `registerRoutes()` registers `portal_mail`'s pages. Libraries; the directory fills the channel's slot at 21. | `common/CLAUDE.md` |
-| 8a-acct | `portal/account_*` (seven), then `account-api/account_api` | Just after the portal (#568): the account API's `register()` gathers every portal page module's operations, so all must be built first. | `account-api/CLAUDE.md` |
-| 8b | `oauth-oidc/consent_screen` | After `authn`, before `oauth2`. | `oauth-oidc/CLAUDE.md` |
-| 9 | `oauth-oidc/oauth2` | Before `admin-ui/admin` (rule 5). | `oauth-oidc/CLAUDE.md` |
-| 9a | `oauth-oidc/access_token_status` | Just after `oauth2` and `grant_management` (#432); requires the status-list codec (11–14) only at request time. | `oauth-oidc/CLAUDE.md` |
-| 10 | `ws-federation/wsfed` | After `authn` (rule 4), whose session it signs people in to. | `ws-federation/CLAUDE.md` |
-| 10a | `saml/saml2_sso` | After `authn`; it has no sign-in screen of its own. | `saml/CLAUDE.md` |
-| 10b | `saml/saml11_sso` | After `authn` and after `saml2_sso` (`slugOf()`). | `saml/CLAUDE.md` |
-| 10c | `federation/federation_sp` | After `authn`; it calls `startSession()` directly. | `federation/CLAUDE.md` |
-| 10c-ii | `federation/federation_slo` | After `federation_sp` (its context store and key verifier) and `authn`. Requires `logout/logout` LAZILY: a require here would load `ldap_server.js` and drag its routes forward. | `federation/CLAUDE.md` |
-| 11–14 | `oid4vc/*` | `vc_offers` before `vc_issuer` (rule 2), and REGISTERED just before `oauth2`'s own routes, because `oauth2` requires it. `vc_issued`, `vc_status_codec`, `vc_data_integrity` and `vc_status` before `vc_issuer`, which allocates a status index as it builds a credential. | `oid4vc/CLAUDE.md` |
-| 14-vcapi | `oid4vc/vc_api` (and its libraries) | After `vc_verifier`, whose libraries it reads; requires no route module. | `oid4vc/CLAUDE.md` |
-| 14a | `oid4vc/vc_signin` | After `vc_verifier`, whose transactions it reads, and after `authn` (8), whose session it starts; `authn` requires nothing here — `spnego_authn`'s arrangement (#38). | `oid4vc/CLAUDE.md` |
-| 14b | `oidfed/federation_keys`, `oidfed/oidfed` | After `oauth2` and `vc_verifier`, whose metadata the Entity Configuration carries (read lazily). | `oidfed/CLAUDE.md` |
-| 14c | `kerberos/krb5_home` | Just BEFORE `krb5_kdc` (#98): its `POST /KdcProxy` must run first and call `next()` for a request homed here, so the KDC's handler stays unchanged; `install()` hands it the KDC just after `krb5_kdc` is required. | `kerberos/CLAUDE.md` |
-| 15–16 | `kerberos/krb5_kdc`, `krb5_service` | JavaScript: the KDC's routes register at this require. Listeners start from `listen()`, not here. | `kerberos/CLAUDE.md` |
-| 17 | `kerberos/spnego` | JavaScript: registers nothing since #595. After `krb5_service`, in the order `spnego_exchange.js` needs them. | `kerberos/CLAUDE.md` |
-| 17a | `kerberos/spnego_authn` | After `spnego` AND after `authn/authn`; it lives in `kerberos/` so that `authn` never requires it, which would load the JavaScript `spnego` early and drag its routes ahead of `oauth2`. | `kerberos/CLAUDE.md`, `authn/CLAUDE.md` |
-| 17b | `pki/pki_service` | No constraint: it requires only libraries. Here, ahead of the console, so `/admin/sts-metadata` groups the revocation endpoints with the protocols. | `common/protocol_stack.ts` (17b) |
-| 17c | `pki/crypto_metadata_document` | 17b's reason (#42): libraries only, each LAZILY, so it may sit beside the revocation endpoints. | `common/protocol_stack.ts` (17c) |
-| 18 | `admin-ui/admin` | After `oauth2` (rule 5), and before the families whose modules would otherwise have to be required from it — which is why it offers slots (rule 3e). | `admin-ui/CLAUDE.md` |
-| 18-core | `admin-core/*` | No line of its own. Requires `oauth2`, `saml2`, `saml11` and `federation`, so it may be required at 18 or later and nowhere earlier, or it runs their load-time code out of order. | `admin-core/CLAUDE.md` |
-| 18a | `admin-ui/pki_admin` | After `admin-ui/admin`, before `mgmt-api/admin_api`, so the API's require of it is a cache hit and it needs no slot. | `admin-ui/CLAUDE.md` |
-| 18b–d | `admin-ui/encryption_admin`, `database_admin`, `secrets_admin` | 18a's placement and 18a's reason. | `admin-ui/CLAUDE.md` |
-| 18e | `debugger/debugger_admin` | 18a's placement. Reads the listener's status LAZILY, because `debugger_server` requires `tls/tls_server` (20). | `debugger/CLAUDE.md` |
-| 18f | `oauth-oidc/oauth2_monitor_admin` | 18a's placement and reason; `oauth2.ts` (9) cannot require it without closing a cycle through the console. | `oauth-oidc/CLAUDE.md` |
-| 18g | `admin-ui/caches_admin` | 18a's placement and 18a's reason (#74). | `admin-ui/CLAUDE.md` |
-| 18h | `admin-ui/vc_status_admin` | 18a's placement and 18a's reason, after `oid4vc/vc_status`. | `admin-ui/CLAUDE.md` |
-| 18i | `admin-ui/scheduler_admin` | 18a's placement and 18a's reason (#49); the page asks the scheduler when drawn, so a job registered later still appears. | `cluster/CLAUDE.md` |
-| 18i-report | `report/report_app`, `report/report_api` | After the scheduler is in hand (the module registers its six jobs at load), and after `oauth2` and `authn` (the API's lazy dependencies). The two paths collide with nothing. | `report/CLAUDE.md` |
-| 18j | `risk/risk_store`, `risk_datasets`, `risk_failures`, `risk_upload`, `risk_engine`, then `admin-ui/risk_admin` | 18a's placement and reason (#62): libraries, then the page, after the scheduler. **Nothing requires the libraries earlier** — they are reached lazily. | `risk/CLAUDE.md` |
-| 18j-iii | `common/attestation_revocation` | Inside 18j, after `risk/risk_datasets` (#256). A library: registers scheduler jobs, no route; reached lazily. | `common/CLAUDE.md` (3cf) |
-| 18j-iv | `common/passkey_report` | After 18j-iii, before `ldap/ldap_server` (21), whose require fills its directory slot and whose key-writing doors note there (#942). A library: a scheduler job, no route. | `common/CLAUDE.md` (3cs) |
-| 18j-v | `common/passkey_clients` | After the report (18j-iv), for its reason (#1112): a library whose build registers a scheduler job. The ceremony module and the credential store require it at load and reach its facades only at a ceremony. | `common/CLAUDE.md` 3ch |
-| 18j-vi | `common/post_login_activities` | Beside the passkey report, after the scheduler (#1111): a library that registers its job when built, and no route. Reaches `ldap/ldap_server` (21), the mail uses and the post-login module LAZILY. | `common/CLAUDE.md` (3ct) |
-| 18j-vii | `common/audit_export` | After the scheduler, before the directory (21): a library, no route, per-process job `audit.export`. Its own `AuditExport.defaultDeps`; `realms`, `audit`, `config`, `error_codes`, `version`, `keystore`, `mode`, `outbound_tls`. | `common/CLAUDE.md` (3da) |
-| 18j-viii | `common/signer_truststore`, then `common/certificate_trust` | After the scheduler, whose one job the door registers, and before `ldap/ldap_server` (21), whose require fills the store's slot through its facades (#1360). Libraries, no route; a site that calls the door requires it wherever it stands, which moves nothing. | `common/CLAUDE.md` (3dd) |
-| 18j-ix | `common/certificate_pins` | Just after the door (#1360), which it hands its pin sources; a library, and every owner it reads is reached lazily, at the audit. | `common/CLAUDE.md` (3dd) |
-| 18j-ii | `admin-ui/geo_map`, then `admin-ui/geolocation_admin` | 18a's placement and reason (#255), after the risk libraries whose assessments it counts. | `admin-ui/CLAUDE.md` |
-| 18k | `admin-ui/mode_admin` | 18a's placement and 18a's reason (#181). | `admin-ui/CLAUDE.md` |
-| 18k-iii | `admin-ui/listeners_admin` | 18a's placement and reason (#423); `tls/tls_server` (20) and `tls/listeners` are reached lazily. Its paths are in `NEVER_DISPATCHED`. | `tls/CLAUDE.md` |
-| 18k-ii | `admin-ui/cells_admin` | 18a's placement and reason (#98); its `registerRoutes()` also registers two inter-cell operations. | `admin-ui/cells_admin.ts` |
-| 18l | `admin-ui/mail_admin` | 18a's placement and reason (#63), after the channel (8a-mail). | `admin-ui/CLAUDE.md`, `common/CLAUDE.md` |
-| 18m | `oauth-oidc/grant_management_admin` | 18a's placement and reason (#142); the grant register is built with `oauth2` (9), which registers `/oauth2/grants/{id}` just after its own routes. | `oauth-oidc/CLAUDE.md` (3bf) |
-| 18n | `oauth-oidc/claims_providers_admin` | 18a's placement and reason (#147); the register is built with `oauth2`'s libraries. | `oauth-oidc/CLAUDE.md` (3bh) |
-| 18q | `admin-ui/devices_admin` | 18a's placement and reason (#164, #218), after `oauth2` (9), whose `sessionIsLive()` it asks. | `admin-ui/CLAUDE.md` |
-| 18r | `attribute-sources/attribute_sources`, then `attribute_sources_admin` | 18a's placement and reason (#94); `ldap_server` fills its directory slot at 21 into a module-level holder, so that order cannot matter. | `attribute-sources/CLAUDE.md` |
-| 18r-ii | `common/secret_destinations` | 18r's placement (#221 P3): a library and no route, before `mgmt-api/admin_api`, which spreads its API's routes. | `common/CLAUDE.md` (3ce) |
-| 18s | `cluster/node_snapshots`, then `admin-ui/worker_pools_admin` | 18a's placement and reason (#327, #332); the pools are reached lazily. Its paths are in `NEVER_DISPATCHED`. | `admin-ui/CLAUDE.md` |
-| 18t | `admin-ui/node_health_admin` | 18s's placement and 18a's reason (#329). Its paths are in `NEVER_DISPATCHED`. | `admin-ui/CLAUDE.md` |
-| 19 | `mgmt-api/admin_api` | After `admin-ui/admin` (rule 7). | `mgmt-api/CLAUDE.md` |
-| 19a | `admin-ui/api_explorer` | After `admin-ui/admin` (the shell and gate) and `mgmt-api/admin_api` (the route table its OpenAPI document is built from); a file of its own so `admin.ts` never requires the API. | `mgmt-api/CLAUDE.md`, `admin-ui/CLAUDE.md` |
-| 20 | `tls/tls_server` | JavaScript: registers its `/tls*` views at this require. Before `ldap/ldap_server`, which serves its certificate on 636. | `tls/CLAUDE.md` |
-| 20a | `admin-ui/crypto_metadata` | After `tls/tls_server`: it reads algorithm tables out of eleven modules and must find each already loaded — two of them (`tls_server`, `krb5_kdc`) are JavaScript, whose require would register their routes wherever it first ran. | `admin-ui/CLAUDE.md` |
-| 21 | `ldap/ldap_server` | JavaScript: registers the `/admin/ldap/*` pages at this require. After `admin-ui/admin` and `tls/tls_server` (rule 6). Fills the directory's slots. | `ldap/CLAUDE.md` |
-| 22 | `scim/scim`, then `scim/scim_client` | After `ldap/ldap_server`, as a plain require; `scim_client` (#552) listens to the directory filled at 21. | `scim/CLAUDE.md` |
-| 23 | `spiffe/spiffe_server` | After `ldap/ldap_server` and `tls/tls_server`; its registry's store is the directory. | `spiffe/CLAUDE.md` |
-| 23b | `ssf/ssf` | After `admin-ui/admin`, whose slots it fills; also fills `authn.setSessionObserver()`. Starts nothing. | `ssf/CLAUDE.md`, `authn/CLAUDE.md` |
-| 23b-ii | `common/signing_rotation` | After `ssf/ssf`, whose `signingKeyRotated()` it calls (lazily, so the order is for a reader). A library: scheduler jobs, no route. | `common/signing_rotation.ts` (#42) |
-| 23b-vi | `oauth-oidc/oauth_grant_signals` | After `ssf/ssf` (23b), which it delivers through lazily, so the order is for a reader. Filling `admin_stats.setRevocationObserver()` is its whole installation (#239). | `oauth-oidc/CLAUDE.md` |
-| 23b-vii | `common/cell_sessions` | After `ssf/ssf` and the grant signals, for a reader (#98); `app.js` loads it for its middleware at #2. | `common/cell_sessions.ts` |
-| 23b-ii-b | `common/service_account_rotation` | Beside the two rotations above (#221 P4), for a reader: a library, scheduler jobs, no route, everything reached lazily. | `common/CLAUDE.md` (3cd) |
-| 23b-iii | `kerberos/krb5_krbtgt_rotation` | After `ldap/ldap_server` (21), whose directory slot the krbtgt key is written through (#169). A library: scheduler jobs, no route. | `kerberos/CLAUDE.md` |
-| 23b-iii-b | `persistence/granting_index_backfill` | After `ldap/ldap_server` (21), whose entries it keys, for a reader (#1311): a library, one scheduler job, no route; the store, the scheduler and the keystore reached lazily. | `persistence/CLAUDE.md` |
-| 23c | `xacml/xacml` | After `admin-ui/admin`, whose slots this family fills; one require, two `register()` calls — `xacml_admin`, then `xacml`. **This REQUIRE arms every issuance site** (a load-time effect): before it, `issuance_gate.js` answers "allowed". `xacml/fga_policies` is built here too, filling `applications.setFgaLifecycle()` (#564), and then `xacml/fga_pep`, filling `common/fga_gate.ts`'s decider: before it an enforcing application's every detail is refused (#564 P3). | `xacml/CLAUDE.md` |
-| 23c-ii | `authzen/authzen_access_request`, then `authzen/authzen` | The library first (#1180), whose install registers its scheduler job; then the surface after `xacml/xacml` (23c), whose surface's `decide()`, `enforce()` and `callerIdentity()` it calls lazily; requires no route module. `/access/v1/*` collides with nothing. | `authzen/CLAUDE.md` |
-| 23d | `gnap/gnap` | After `admin-ui/admin` and `ssf/ssf`; one require for the family, and three `register()` calls — `gnap`, `gnap_interact`, `gnap_admin`. | `gnap/CLAUDE.md` |
-| 23e–g | `acme/acme`, `est/est`, `scep/scep` | After `admin-ui/admin` (18), whose shell each `_admin.ts` draws with, and after `ldap/ldap_server` (21), whose slot `common/cert_enrollment.ts` reads entries through. Each one require, then two `register()` calls (the family, then its `_admin`). No constraint between the three. | `acme/CLAUDE.md`, `est/CLAUDE.md`, `scep/CLAUDE.md` |
-| 23g-ii | `oidfed/oidfed_admin` | After the console (18), whose shell it draws `/admin/oidfed` with; the family itself is 14b. | `oidfed/CLAUDE.md` |
-| 23h | `debugger/debugger_server` | A socket owner: builds its OWN express app and registers nothing on this one. After `authn`, `oauth2`, `tls/tls_server` and the console, all of which it reads. | `debugger/CLAUDE.md` |
-| 23a-launch | `launch/launch` | After every family it hands the browser to (9, 10, 10a, 10b) and `authn` (8); its one path collides with nothing. Its link builder `common/launch_links.ts` is a library the account API (8a-acct) and the management API (19) require earlier, which moves no route. | `launch/CLAUDE.md` |
-| 23a | `logout/logout` | Second to last: it reads nine modules' stores. | `logout/CLAUDE.md` |
-| 24 | `sts_metadata` | **Last, for everybody.** It reads the router to list what everything else registered; its `wire` step hands `PROTOCOLS` to the crypto page (20a). | *Adding an endpoint*, below |
-
-### Where the numbered rules live now
-
-The prose throughout this repository cites rules by number, and the numbering is
-kept rather than renumbered — a renumber would silently invalidate every citation
-in every file, including the ones in the source comments. This is the index.
-
-| Rule | About | File |
-|---|---|---|
-| 1 | A composition root (`common/protocol_stack.ts`) registers every converted module's endpoints, in order; a JavaScript module still registers when required | this file |
-| 2 | `vc_configs.ts` / `vc_offers.ts` break require cycles | this file, `oid4vc/CLAUDE.md` |
-| 3 | A library registers nothing (`dpop.js`) | this file |
-| 3a, 3a-ii | `vc_claims.ts`, `vc_verifier_config.ts` | `oid4vc/CLAUDE.md` |
-| 3b, 3c, 3d, 3d-ii | `admin_stats.js`, `audit.js`, `claim_attributes.js`, `group_claims.js` | `common/CLAUDE.md` |
-| 3d-iii | `scim_map.ts` | `scim/CLAUDE.md` |
-| 3e | The inverted hooks, and the test for adding one | this file |
-| 3f, 3h, 3i, 3j | `oauth2_bcp.js`, `mtls.js`, `client_auth.js`, `authorization_servers.js` | `oauth-oidc/CLAUDE.md` |
-| 3ah | `oauth21.js`: OAuth 2.1 as a mode implying RFC 9700 mode | `oauth-oidc/CLAUDE.md` |
-| 3an | RFC 8705, both halves: `tls_client_auth`'s certificate mappings | `oauth-oidc/CLAUDE.md` |
-| 3g | `applications.js` | `common/CLAUDE.md` |
-| 3r | `crypto.js`: the one crypto module, and why it is a leaf | `common/CLAUDE.md` |
-| 4a | `saml2_sso.ts` after `authn.js`, with no screen | `saml/CLAUDE.md` |
-| 4b | `federation_sp.ts` after `authn.js`, with no screen | `federation/CLAUDE.md` |
-| 4b | `saml11_sso.ts` after `authn.js` and `saml2_sso.ts`; two separate profiles | `saml/CLAUDE.md` |
-| 3l | `delegation.js`, and why it has no funnel | `common/CLAUDE.md` |
-| 3az | `delegation_policy.ts` (#108, #186): who may act for whom | `common/CLAUDE.md`, `xacml/CLAUDE.md` |
-| 3s | `app_permissions.js`: the configured permission register | `common/CLAUDE.md` |
-| 3t | `consent.js`: an override is not a record | `common/CLAUDE.md` |
-| 4c | `consent_screen.js` after `authn.js`, before `oauth2.js` | `oauth-oidc/CLAUDE.md` |
-| 3u | `roles.js`: who holds a role, what requires one | `common/CLAUDE.md` |
-| 3v | `issuance_gate.js`: an empty decider means issue | `common/CLAUDE.md` |
-| 3br | `xacml/xacml_request.js` (#306): the one AuthorizationRequest builder | `xacml/CLAUDE.md`, `xacml-pep/CLAUDE.md` |
-| 3bt | The scope rules as issuance policy (#305) | `xacml/CLAUDE.md`, `common/CLAUDE.md`, `oauth-oidc/CLAUDE.md` |
-| 3bu | `cell_transfer.ts` (#98): where a person's data may go, as policy | `common/CLAUDE.md`, `xacml/CLAUDE.md` |
-| 3bs | The per-scope `issue-scope` verdict (#304) | `xacml/CLAUDE.md`, `common/CLAUDE.md` |
-| 3bq | `role_permissions.ts` (#302, #303): a scope requested, a role authorizing it | `common/CLAUDE.md`, `mgmt-api/CLAUDE.md`, `xacml/CLAUDE.md` |
-| 3w | `pki.js`: the CA hierarchy and path checks | `common/CLAUDE.md` |
-| 3aa | `pki_authoring.js`: the Certificate Workbench as a model | `common/CLAUDE.md` |
-| 3x | `assertion_grant.js`: RFC 7521 and RFC 7523 | `oauth-oidc/CLAUDE.md` |
-| 3ab | `person_assertions.js`: a person as an RFC 7523 issuer | `common/CLAUDE.md` |
-| 3ac | `password_policy.js`: the password policy and its generator | `common/CLAUDE.md` |
-| 3ad | `revocation_status.js`: revocation consulted for a presented certificate | `common/CLAUDE.md` |
-| 3ak | `request_object.js`: RFC 9101 (JAR) | `oauth-oidc/CLAUDE.md` |
-| 3am | `authorization_details.js`: RFC 9396 rich authorization requests | `oauth-oidc/CLAUDE.md` |
-| 3an | `step_up.js`: RFC 9470 step-up authentication | `oauth-oidc/CLAUDE.md` |
-| 3al | `par.js`: RFC 9126 pushed authorization requests | `oauth-oidc/CLAUDE.md` |
-| 3aj | `software_statement.js`: RFC 7591 section 2.3 | `oauth-oidc/CLAUDE.md` |
-| 3ai | `introspection_jwt.js`: RFC 9701 JWT introspection responses | `oauth-oidc/CLAUDE.md` |
-| 3ah | `jwt_access_token.js`: RFC 9068 access tokens in every mode | `oauth-oidc/CLAUDE.md` |
-| 3z | `saml_assertion_grant.js`: RFC 7522, a second implementation | `oauth-oidc/CLAUDE.md` |
-| 3y | `backup_codes.js`: recovery codes, hashed per code | `common/CLAUDE.md` |
-| 3z | `inetorgperson.js`: the account page's fixed attribute list | `common/CLAUDE.md` |
-| 3ac | `error_codes.js`: how a code is recorded, never sent | `common/CLAUDE.md` |
-| 3ae | `used_assertions.js`: an RFC 7523 / 7522 assertion accepted once ever | `common/CLAUDE.md` |
-| 3ag | `cert_enrollment.js`: the core ACME, EST and SCEP issue through | `common/CLAUDE.md` |
-| 3ar | `vc_issued.ts`: the register of credentials this realm issued | `oid4vc/CLAUDE.md` |
-| 3as | `vc_status.ts`, `vc_status_codec.ts`: the credential status lists | `oid4vc/CLAUDE.md` |
-| 3at | `vc_data_integrity.ts`: the holder's Data Integrity proof | `oid4vc/CLAUDE.md` |
-| 3ax | `app_passwords.ts`, `secondFactorRefusal()` (#101): app passwords | `common/CLAUDE.md`, `authn/CLAUDE.md` |
-| 3bb | Native SSO (#130) in `oauth2.ts` and `devices.ts` | `oauth-oidc/CLAUDE.md`, `common/CLAUDE.md`, `ldap/CLAUDE.md` |
-| 3bd | OpenID Federation 1.1 (#132, #133), `oidfed/` | `oidfed/CLAUDE.md` |
-| 3bf | `grant_management.ts` (#142): Grant Management, and FAPI-CIBA | `oauth-oidc/CLAUDE.md` |
-| 3bg | What the OpenID conformance suite found (#176) | `oauth-oidc/CLAUDE.md` |
-| 3bn | `vc_api.ts` and its libraries (#194-#199): the W3C VC API | `oid4vc/CLAUDE.md`, `tests/CLAUDE.md` |
-| 3bh | `claims_providers.ts` (#147): OpenID Connect Claims Aggregation | `oauth-oidc/CLAUDE.md` |
-| 3by | `exchange_assertions.ts` (#114): assertions as RFC 8693 tokens | `oauth-oidc/CLAUDE.md` |
-| 3bm | `client_attestation.ts` (#229): attestation-based client authentication | `oauth-oidc/CLAUDE.md` |
-| 3bi | OpenID Connect Enterprise Extensions (#148) | `oauth-oidc/CLAUDE.md` |
-| 3bj | `pairwise_subjects.ts` (#149): the Ephemeral Subject Identifier | `oauth-oidc/CLAUDE.md` |
-| 3bk | `device_authorization.ts` (#150): RFC 8628, and OpenID Connect Key Binding | `oauth-oidc/CLAUDE.md` |
-| 3bl | `provider_commands.ts`, `outbound_delivery.ts` (#151): OpenID Provider Commands | `oauth-oidc/CLAUDE.md` |
-| 3bo | `devices.ts`, `device_recognition.ts` (#164): the registered device in decisions | `common/CLAUDE.md`, `risk/CLAUDE.md`, `xacml/CLAUDE.md`, `oauth-oidc/CLAUDE.md` |
-| 3bp | What the rest of the OpenID conformance suite found (#187) | `oauth-oidc/CLAUDE.md` |
-| 3bc | `ciba.ts` and `/oauth2/bc-authorize` (#131): CIBA | `oauth-oidc/CLAUDE.md`, `portal/CLAUDE.md` |
-| 3ba | `siop.ts` (#129): SIOPv2 as the relying party | `oid4vc/CLAUDE.md` |
-| 3ay | `identity_assurance.ts` (#127): OpenID Connect for Identity Assurance | `common/CLAUDE.md` |
-| 3ba | `mail.ts` and its transports, templates and uses (#63): the mail channel | `common/CLAUDE.md` |
-| 3bd | `authn_policy.ts`, `admin-core/policy_kinds.ts` (#64): the authentication policy | `common/CLAUDE.md` |
-| 3be | `mail_factor.ts`, `authn/email_factor.ts` (#64): emailed codes and links | `common/CLAUDE.md`, `authn/CLAUDE.md` |
-| 3ap | `cache_registry.js`: every cache describing itself to `/admin/caches` | `common/CLAUDE.md` |
-| 3p | `user_graph.js`: the union of two registers as a library | `common/CLAUDE.md` |
-| 3o | `federation.js`: who may require it, and `PATHS` | `federation/CLAUDE.md` |
-| 3m | `realms.js`, the realm slot in `config.js`, the ambient realm | `common/CLAUDE.md` |
-| 3q | `persistence.js`: the override-store and directory slots | `persistence/CLAUDE.md` |
-| 3m | `logout/logout.ts` holds no state | `logout/CLAUDE.md` |
-| 3n | `frontchannel_logout.js` | `oauth-oidc/CLAUDE.md` |
-| 3aq | `backchannel_logout.ts`: OpenID Connect Back-Channel Logout 1.0 | `oauth-oidc/CLAUDE.md` |
-| 3as | `id_token_encryption.ts`: encrypted ID Tokens and Logout Tokens | `oauth-oidc/CLAUDE.md` |
-| 3at | `account_state.ts`: a disabled account | `common/CLAUDE.md`, `authn/CLAUDE.md` |
-| 3au | `scope_policy.ts`, `scopeRefusal()` (#110): a scope tied to its declaring client | `common/CLAUDE.md`, `oauth-oidc/CLAUDE.md` |
-| 3av | `fapi.js`: the FAPI 1.0 and 2.0 profiles (#138–#141) | `oauth-oidc/CLAUDE.md` |
-| 3aw | `jarm.ts` (#143): JARM in every mode | `oauth-oidc/CLAUDE.md` |
-| 3ax | `session_management.js` (#121): OpenID Connect Session Management 1.0 | `oauth-oidc/CLAUDE.md` |
-| 3bx | Cells (#98): `cells.ts` and the five `cell_*.ts` | `common/CLAUDE.md`, `persistence/CLAUDE.md` |
-| 3bz | The access-type catalogue and the per-right GNAP question (#432) | `gnap/CLAUDE.md`, `xacml/CLAUDE.md`, `oauth-oidc/CLAUDE.md` |
-| 3ca | `http_signatures.ts` (#178): FAPI 2.0 HTTP Signatures | `oauth-oidc/CLAUDE.md` |
-| 3cb | The admin console as a public client, DPoP mandatory (#446) | `oauth-oidc/CLAUDE.md` |
-| 3cc | The console's own operations, `/admin-api/console`, `admin:console` (#454) | `mgmt-api/CLAUDE.md`, `common/CLAUDE.md`, `xacml/CLAUDE.md` |
-| 3cd | Service accounts and the service-account policy (#221) | `common/CLAUDE.md` |
-| 3ce | `secret_destinations.ts`, `pushSecret()` (#221 P3): rotated passwords pushed | `common/CLAUDE.md` |
-| 3cf | `attestation_revocation.ts` (#256): Google's Android attestation status list | `common/CLAUDE.md` |
-| 3ch | `passkey_policy.ts` (#527): the passkey policy | `common/CLAUDE.md` |
-| 3ci | `i18n.ts`, `page_locale.ts`, `locale_policy.ts` (#539): locales | `common/CLAUDE.md` |
-| 3cj | `scope_claims.ts` (#395): scope claims and declared access-token claims | `common/CLAUDE.md`, `oauth-oidc/CLAUDE.md` |
-| 3ck | `server_prose.ts` (#543): console prose translated by `/admin-api` | `common/CLAUDE.md` |
-| 3cg | `hosted_applications.js`, `listener_map.js` (#472): hosted applications and listeners | `common/CLAUDE.md`, `tls/CLAUDE.md` |
-| 3ck | `account_api.ts` (#568): the user portal's only door | `account-api/CLAUDE.md`, `portal/CLAUDE.md` |
-| 3cl | `common/web_*.ts` and friends (#570): the static surfaces' foundation | `common/CLAUDE.md` |
-| 3cm | The mock relying parties (#581) — deleted by #592; number kept | `common/CLAUDE.md` |
-| 3cn | `ownership.ts` (#607): owners, and OWNER_READ / OWNER_WRITE | `common/CLAUDE.md`, `xacml/CLAUDE.md`, `mgmt-api/CLAUDE.md` |
-| 3cr | `device_bound_sessions.ts` (#725): the sign-on session bound to the browser's key (DBSC) | `authn/CLAUDE.md` |
-| 3co | `attribute_policy.ts` (#396): what every person must hold, and a realm's custom attributes | `common/CLAUDE.md`, `ldap/CLAUDE.md` |
-| 3cp | `phishing_resistance.ts` (#723): OpenID Connect EAP's `phr` and `phrh`, earned, requested and required | `common/CLAUDE.md`, `oauth-oidc/CLAUDE.md`, `xacml/CLAUDE.md` |
-| 3cq | `recoveryAssurance` (#724): account recovery no weaker than the passkey it replaces | `common/CLAUDE.md`, `authn/CLAUDE.md`, `xacml/CLAUDE.md` |
-| 3cs | `passkey_report.ts` (#942): who holds which passkey algorithm, kept rather than counted | `common/CLAUDE.md` |
-| 3ct | `post_login_policy.ts`, `post_login.ts` (#1096, #1100–#1105): post-login activities, the session held, the PQC migration's upgrade ceremony (#939's, which replaced the portal's Upgrade button); `post_login_activities.ts` (#1111, #1123): a post-login activity started for the realm or the union of groups chosen by search, and its reminder mail; their progress a `/report` source (#1110) | `common/CLAUDE.md`, `authn/CLAUDE.md`, `report/CLAUDE.md` |
-| 3cw | `opaque_access_token.ts` (#501): opaque OAuth access tokens, off by default | `oauth-oidc/CLAUDE.md` |
-| 3cy | `fga_map.ts`, `xacml_attribute_rows.ts` (#564): an RFC 9396 detail as its owning application's XACML request; the row grammar and value rules shared with AuthZEN | `xacml/CLAUDE.md`, `authzen/CLAUDE.md`, `oauth-oidc/CLAUDE.md` |
-| 3cx | `policy_selection.ts` (#1235): what a named policy covers names it — the application, the group, the person — and one ranking by precedence for every policy kind; the recipe a kind follows | `common/CLAUDE.md`, `ldap/CLAUDE.md`, `admin-core/CLAUDE.md` |
-| 3cz | `fga_gate.ts`, `fga_pep.ts` (#564 P3, P4): fine-grained authorization at the authorization, PAR and token endpoints, the token exchange's bound, and AuthZEN deciding against an enforcing application's own policy | `xacml/CLAUDE.md`, `oauth-oidc/CLAUDE.md`, `common/CLAUDE.md`, `authzen/CLAUDE.md` |
-| 3da | `audit_export.ts` (#641): this process delivers its own audit ring to operator-configured destinations, at-least-once | `common/CLAUDE.md`, `mgmt-api/CLAUDE.md`, `admin-ui/CLAUDE.md` |
-| 3dc | `response_models.ts`, `response_model_kit.ts` (#1353): every answer of a published API held to a closed model, always | `common/CLAUDE.md` |
-| 3dd | `certificate_trust.ts`, `signer_truststore.ts`, `crypto.js` section 18 (#1360): one validation door, paranoid PKI mode | `common/CLAUDE.md`, `tls/CLAUDE.md` |
-| 3de | `crypto_impl/algorithm_registry.js`, `signature_policy.ts` (#1368): every signature algorithm once, and which a realm signs with and accepts, per surface | `common/CLAUDE.md`, `common/crypto_impl/CLAUDE.md` |
-| 3db | `profile_photo.ts` (#719): a person's photo, kept off the entry, set on the portal or copied from a partner | `common/CLAUDE.md`, `federation/CLAUDE.md`, `ldap/CLAUDE.md`, `portal/CLAUDE.md` |
-| 3k | SPIFFE's six modules | `spiffe/CLAUDE.md` |
-| 4 | `wsfed.ts` after `authn.js` | `ws-federation/CLAUDE.md` |
-| 5 | `admin.js` after `oauth2.js` | `admin-ui/CLAUDE.md` |
-| 6 | `ldap_server.js` after `admin.js` and `tls_server.js` | `ldap/CLAUDE.md` |
-| 6a (SCIM), 6a-ii | `scim.ts`, `scim_auth.ts` | `scim/CLAUDE.md` |
-| 6a (SPIFFE) | `spiffe_server.js` | `spiffe/CLAUDE.md` |
-| 7, 7a | The console/API parity rule, the breadcrumb trail | `mgmt-api/CLAUDE.md`, `admin-ui/CLAUDE.md` |
-| 8, 8a, 8b | The console's gate, its two roles, and the claim they qualify | `admin-ui/CLAUDE.md` |
-
-Two rules share the number `6a` and always did — one for SCIM and one for
-SPIFFE. They are now in different files, which is the first thing that has ever
-made that collision harmless.
+The table of every row — what is required where, the constraint, and the
+file that argues it — is `common/CLAUDE.md`, *The require order, row by row*
+(moved there 2026-12-14). The prose here and in every other file cites rules
+by number, and the numbering is never renumbered; the index of where each
+numbered rule lives is `common/CLAUDE.md`, *Where the numbered rules live*.
 
 ---
 
@@ -762,11 +496,16 @@ Two rules come out of it:
   this service set was correct and something else overwrote it. The check is "does it
   still carry the clause", not "is it the value I set", so the relaxations are
   untouched.
+* **The same flush makes every page report a violation** (#2164): a policy
+  with no `report-uri` on a response that is a page gains `report-uri` and
+  `report-to` naming `/web/csp-report` in the request's realm, with
+  `Reporting-Endpoints`. A door adds nothing; `common/CLAUDE.md`, *CSP
+  violation reports*.
 * **The same flush narrows a response that is not a page** (2026-11-10, Qualys
   QID 150207): JSON, XML other than SVG, and plain text still holding the base
   policy get it without `style-src` and `img-src`. A route's own policy is
   left alone. The other headers the scan asked for are in
-  `docs/oauth-security.md`, *The other response headers*.
+  `docs/v1.2.x/oauth-security.md`, *The other response headers*.
 
 **THE ONE PAGE THAT MAY BE FRAMED IS THE OP IFRAME (#121, 2026-09-23)**, and
 it narrows the clause rather than dropping it: `app.framedContentSecurityPolicy()`
@@ -789,8 +528,25 @@ silently.
 `app.js` sets `script-src 'none'` for the whole service, and the reason is in its
 own comment: it is what makes the family of reflected-content problems moot rather
 than merely unlikely. Two kinds of page carry a script, and each takes the SAME
-shape of exception — `script-src 'self'` naming this service's own files, never
-`'unsafe-inline'`, the policy set ONLY through `app.contentSecurityPolicy()`.
+shape of exception — never `'unsafe-inline'`, the policy set ONLY through
+`app.contentSecurityPolicy()`.
+
+**EACH SCRIPT IS NAMED BY ITS HASH AND THE RESPONSE'S NONCE, NEVER BY `'self'`
+(ASVS 5.0.0 3.4.3, #2402, 2026-12-01).** Every `<script>` tag carries
+`integrity="sha384-…"` of the exact bytes its route serves and a nonce fresh
+per response, and the policy's `script-src` is that nonce and those hashes
+(`common/script_integrity.ts`, whose header argues why the nonce and not
+`'self'` is the fallback, and why no `'strict-dynamic'`). **The policy is built
+from what the code DREW, never read off the page**: a tag is drawn through a
+`ScriptSet` (`ScriptIntegrity.scripts()`), whose `sources()` is the
+directive, and a shell is matched to its set by the exact document it drew.
+These pages carry a caller's values (a RelayState, a `state`, a `wctx`), and
+a policy parsed from the output would let one escaping slip authorise
+injected markup that carries a nonce or a hash of its own.
+**A new script owes its registration**: the route that serves it calls
+`ScriptIntegrity.register(path, loader)` with the bytes it sends, or its tag
+carries a nonce only and `STS-CORE-0185` is logged. A script a runtime inserts
+itself takes the shell's nonce (`web_runtime.ts`, `web_authn.ts`).
 
 **THE ONE NAMED EXCEPTION IS THE OP IFRAME (#1297, rcbj's decision,
 2026-11-04)**: its script is INLINE, admitted by `script-src 'sha256-…'` of
@@ -802,88 +558,13 @@ request for the script lost that race; a hash admits only that one text,
 narrower than `'self'`. No other page may carry an inline script, and "the same
 as the OP iframe" is not an argument — `oauth-oidc/CLAUDE.md` 3ax.
 
-**A STATIC SURFACE** (#446, #568; the rule since #570) is an application drawn
-in the browser from its API: everything it shows comes from an API answer and
-everything it changes goes through an API call. **#569 converts every
-human-facing page outside `/admin` and `/portal` into one, surface by surface**
-(each switches when its own ticket merges), and every one keeps this rule:
-
-* **SCRIPT IS REQUIRED** (rcbj on #569). No server-drawn fallback and no submit
-  button stands in for the script; the shell's `<noscript>` says the page
-  needs its script and nothing else is drawn.
-* **ONE STATIC RUNTIME PER SURFACE**, built with the image by
-  `build-typescript.sh`'s `bundle_surface`, its `web_*.ts` modules requiring
-  nothing but other `web_*.ts` (a server module does not resolve, and the
-  image does not build). What the surfaces share is `common/web_*.ts`.
-* **ONE SHELL WRITER**: `common/shell_document.ts` draws the one document a
-  surface answers and sends it with `script-src 'self'` and `connect-src
-  'self'` plus the origins of the other listeners its runtime calls, through
-  `app.contentSecurityPolicy()` — so `frame-ancestors` and `base-uri` cannot
-  be dropped.
-* **THE BROWSER TRANSLATES** (rcbj's decision 3 on #570), in #539's order, from
-  the catalogs served as static JSON under `/web`; the APIs stay
-  language-free and errors stay English.
-* **A specification's endpoint is never converted** (#569's rule): its status,
-  headers, body and the documents it answers — the auto-POST forms, the OP
-  iframe, front-channel fan-out, the RFC 4559 exchange — stay as they are,
-  and so do their rows in the second table.
-
-| Surface | Script (and what its policy adds, each `'self'`) | Argued in |
-|---|---|---|
-| `/admin`, `/admin/*` — the console (#446) | `/admin/console.js`; `connect-src 'self'` | `admin-ui/CLAUDE.md`, `mgmt-api/CLAUDE.md` |
-| `/portal`, `/portal/*` — the portal (#568) | `/portal/portal.js`; `connect-src 'self'`, `img-src 'self' data:` | `portal/CLAUDE.md`, `account-api/CLAUDE.md` |
-| `/report`, `/report/*` — the reports application (#956) | `/report/report.js`; `connect-src` the sign-in origins, `style-src 'self'` | `report/CLAUDE.md` |
-| `/` — the front door (#579) | `/home.js`; `style-src`, `connect-src` (+ the sign-in origin) | `home/CLAUDE.md` |
-| `/authn/login`, `/authn/select-idp`, `/authn/password-change` (#571) | `/authn/signin.js`; `style-src`, `connect-src` | `authn/CLAUDE.md` |
-| the steps after the screen: `/authn/totp`, `/authn/webauthn`, `/authn/backup-code`, `/authn/password-factor`, `/authn/mfa-setup`, `/authn/email-*` (#572, #573) | `/authn/signin.js`; the same | `authn/CLAUDE.md` |
-| `/authn/wallet`, `/authn/wallet/wait` (#574) | `/authn/signin.js`; the same | `oid4vc/CLAUDE.md`, `authn/CLAUDE.md` |
-| `/logout` (#577) | `/logout/signout.js`; `style-src`, `connect-src` | `logout/CLAUDE.md` |
-| `/oauth2/consent` (#576) | `/oauth2/consent.js`; `style-src`, `connect-src` | `oauth-oidc/CLAUDE.md` (4c), `authn/CLAUDE.md` |
-| GNAP's interaction pages (#578) | `/gnap/interaction.js`; `style-src`, `connect-src` (+ the sign-in origin) | `gnap/CLAUDE.md` |
-| `/federation` and its login and link pages (#580) | `/federation/pages.js`; `style-src`, `connect-src` (+ the sign-in origin) | `federation/CLAUDE.md` |
-| `/saml2`, `/saml11`, `/xacml`, `/ssf`, `/scim`, `/spiffe` — description pages (#584) | `<family>/description.js`; `style-src`, `connect-src` (+ the sign-in origin) | `common/CLAUDE.md` (3cl), each family's file |
-| each public surface #569 converts | its own bundle over `common/web_surface.ts`; no token, the `sts_session` cookie | `common/CLAUDE.md` (3cl) |
-
-**A SERVER-DRAWN PAGE WITH ONE NAMED SCRIPT** is the older exception, and each
-but the OP iframe and the fragment page carries a REAL SUBMIT BUTTON as well,
-because with the script blocked the button is the whole mechanism; the OP
-iframe has no person in front of it and nothing to submit, and the fragment
-page has nothing a form could carry without the script. A row leaves this table when its
-surface is converted; the protocol documents never do.
-
-| Page | Script | Argued in |
-|---|---|---|
-| WS-Federation's sign-in response | `/wsfed/autopost.js` | `ws-federation/CLAUDE.md` |
-| `response_mode=form_post` | `/oauth2/autopost.js` | `oauth-oidc/CLAUDE.md` |
-| the SAML 2.0 HTTP POST binding | `/saml2/autopost.js` | `saml/CLAUDE.md` |
-| the SAML 1.1 Browser/POST profile | `/saml11/autopost.js` | `saml/CLAUDE.md` |
-| `/oauth2/check_session` (#121, off by default) | INLINE, under `script-src 'sha256-…'` of its exact text (#1297, the one named exception above: the suite's single 500 ms `postMessage`) — no submit button | `oauth-oidc/CLAUDE.md` (3ax) |
-| a federation relationship's fragment-encoded response at `/federation/acs/{id}` (#930, only where `fedResponseMode` is `fragment`) | `/federation/fragment.js` — no submit button: no markup can read a URL fragment | `federation/CLAUDE.md` |
-
-**The embedded debugger's pages are NOT on this list, because they are not on
-this origin** (2026-09-13): `debugger/debugger_server.ts` serves them on a
-listener of its own with a policy that allows their inline scripts THERE, which
-is the reason it is a separate origin — `debugger/CLAUDE.md` argues it.
-
-**For a server-drawn page, the test for a script is that the page CANNOT work
-without one**, and the refusals are what establish it. Each is argued in its
-own file:
-
-| Refused | Because | Argued in |
-|---|---|---|
-| federation's outbound HTTP-POST binding | a person LEAVING this service gets a real form and a real button | `federation/CLAUDE.md` |
-| the delegation and federation pictures | ~~laid out on the server~~ — since #444's phase 2b (2026-11-14) laid out by the console's own bundle, a static surface, so no argument is owed | `admin-ui/CLAUDE.md` |
-| the console's collapsible prose | a `<details>` needs no script | `admin-ui/CLAUDE.md` |
-| the console's account menu | `<details>`/`<summary>`; the cost (it does not close on an outside click) is stated on the page | `admin-ui/CLAUDE.md` |
-| the certificate details dialog | a link and a server-drawn overlay, a round trip per open | `admin-ui/CLAUDE.md` |
-
-**A new scripted server-drawn page needs the argument made again from scratch,
-and "the same as the page next door" is not one** — while a new static surface
-needs none of it, because the rule above is the argument: it follows the
-recipe in `common/CLAUDE.md` (3cl). The federation picture is the delegation
-picture in every respect a reader would cite and got its own argument anyway;
-the wallet's QR page sits beside a page that DOES relax the policy and still
-had to argue its own case.
+**The static surfaces' own rules** — script required, one static runtime per
+surface, one shell writer, the browser translates, a specification's endpoint
+never converted — **the table of every scripted page, the server-drawn pages
+with one named script, and the refusals are in `common/CLAUDE.md` 3cl**,
+*The scripted pages, page by page*. A new scripted server-drawn page needs
+its argument made from scratch there; a new static surface follows 3cl's
+recipe and needs none.
 
 ---
 
@@ -893,7 +574,7 @@ had to argue its own case.
 it cannot go stale — but it reports two kinds of drift and this repository's own
 `tests/protocol/sts_metadata.js` fails on both: a route registered and undescribed, and a
 description whose path is not registered (what a rename produces). See
-`docs/endpoints.md`.
+`docs/v1.2.x/endpoints.md`.
 
 It is a **console page** since 2026-08-24 (it was `/sts-metadata`), so it is
 behind the console gate and is drawn by `admin.js`'s `page()`: this module
@@ -913,7 +594,7 @@ also owes its entry in `models/api/*.tsp`, and a new member of an answer owes a
 line there in the same commit** (#1353, #1390): every answer is validated against
 that model, always, and one that does not match is a 500 (`common/CLAUDE.md` 3dc;
 `tests/openapi_response_models.js`). **Either one also owes
-`tests/tools/regenerate-openapi-pages.sh`** (`docs/openapi/`, the public
+`tests/tools/regenerate-openapi-pages.sh`** (`docs/v1.2.x/openapi/`, the public
 reference); `tests/openapi_pages.js` fails otherwise.
 
 **So adding a protocol family costs four things**: an entry in `ENDPOINTS`, a
@@ -963,7 +644,7 @@ tokens would be the most misleading thing in the repository.
 ## Every failure has an error code, and no client ever sees one
 
 Every way this service can fail or refuse has a code `STS-<SUBSYSTEM>-<NNNN>` in
-the ONE table in `common/error_codes.js`; `docs/error-codes.md` is generated from
+the ONE table in `common/error_codes.js`; `docs/v1.2.x/error-codes.md` is generated from
 it. **The code is an operator's name and is RECORDED, NEVER SENT** — it goes on
 the audit row and at the front of a log line, never in a response, and it
 changes no specification's error.
@@ -998,8 +679,10 @@ predicate or a REQUIREMENTS row of `common/mode.js` (`tables/mode.json`).
 
 **THESE ARE THE PARENT PROJECT'S RULES SINCE 2026-09-12** — its root
 `CLAUDE.md`'s *Style Notes* — adopted here and swept across the tree that day.
-They bind every `.js` file except the `node-ldapjs` submodule and the
-non-`local` copies in `tests/protocol/`, neither of which may be edited here.
+They bind every `.js` file except the `node-ldapjs` submodule, which may not
+be edited here, and the non-`local` jobs in `tests/protocol/`, which began as
+the parent's copies and keep the parent's style (they are edited here since
+2026-10-23; see *Tests*).
 `common/crypto_impl/` and the eight Kerberos codec modules were on that list
 as the parent's copies until #1280, and are bound like the rest since.
 
@@ -1020,6 +703,13 @@ as the parent's copies until #1280, and are bound like the rest since.
   (#627), but its argument is still built, so on a hot path a debug line whose
   message is computed is guarded with `if (log.debug())` — `common/CLAUDE.md`,
   *Disabled debug lines*.
+* **oxlint finds nothing** (#2744, 2026-12-14): `tests/lint.js` fails `npm test`
+  on any diagnostic under `.oxlintrc.json`. Fix a finding by hand, never with
+  `--fix`. An unused parameter is renamed `_name`, never removed, because arity
+  can matter. A require of this service's own module that a `.js` file no longer
+  uses stays as a bare `require()`, for its load-time effect. A deliberate
+  finding takes one `oxlint-disable-next-line` with its reason. `tests/CLAUDE.md`
+  (`lint.js`) argues the rest.
 * **No swallowed exception.** Every `catch` does something with what it caught:
   `log.debug("Caught in NAME(): " + ((e && e.message) || e))` at the least, and
   a promise `.catch()` or `.then(ok, fail)` handler the same. A catch that runs
@@ -1048,9 +738,10 @@ as the parent's copies until #1280, and are bound like the rest since.
   and the licence identifier BUSL-1.1 (the Business Source License 1.1 since
   2026-09-30; MIT until then), in the form `LICENSE.md` shows, after a `#!`
   line or `// @ts-check`, in the file's own comment syntax. A file that cannot carry a
-  comment, a vendored copy (the non-`local` jobs in `tests/protocol/`) and
-  third-party material are declared in `REUSE.toml` instead, and never given
-  a header — the parent project's copies stay MIT there. `tests/copyright_notices.js` fails on a missing
+  comment, a job that began as a copy of the parent's (the non-`local` jobs
+  in `tests/protocol/`) and third-party material are declared in
+  `REUSE.toml` instead, and never given a header — the parent's copies stay
+  MIT there, edited here or not. `tests/copyright_notices.js` fails on a missing
   one; `LICENSE.md` says what is not under the BSL, and `reuse lint` is the
   whole-repository check.
 * **The log level is `info` in every appconfig file in `env/`** (2026-09-12),
@@ -1063,6 +754,13 @@ as the parent's copies until #1280, and are bound like the rest since.
   unreachable until 2026-09-12, and two readers of `pki.crlLifetimeMinutes`
   floored a `min: 1` row at sixty. Let the row's `min`/`max` bound it and read the
   value directly.
+* **A fixed source constant lives on its subsystem's properties class.**
+  Each directory that has one owns a leaf `properties.ts` or `properties.js`
+  of static fields, requiring nothing. It is not a setting
+  (`common/config.js`) and not an error code (`common/error_codes.js`).
+  `0`, `1`, `-1`, a numeric radix, and a literal a source scan requires in
+  a particular file stay at the use. `admin-core/CLAUDE.md` argues that
+  directory's class.
 * **A behaviour that differs between development and product is a `common/mode.js`
   predicate at the call site, never a literal and never `mode.isProduct()`.** An
   audit on 2026-09-12 found roughly thirty development behaviours written as
@@ -1123,37 +821,63 @@ and fails until the row is there.
 
 ## Versioning: M.N.O.<build>, fixed when an artifact is BUILT
 
-**`VERSION` at the repo root holds the release, `M.N.O` — `1.1.0` since
-2026-11-13 (rcbj; it was `1.0.0` from 2026-11-04, #1298)** — and
-`package.json` carries the same string. **A release that needs an upgrade
-script is never a patch release** (rcbj, 2026-11-13: a user must not have to
-run a script to go from 1.0.0 to 1.0.1). So the change that first adds a
-`postgres/upgrade-*.sql` or `mariadb/upgrade-*.sql` step since the last
-release also sets `VERSION` to the next minor (or major) release; develop
-moved to 1.1.0 for #876/#882's two `sts_sessions` indexes. Every
-surface reports `M.N.O.<build>` (#1317): **the build number is the UTC build
-instant, `YYYYMMDDHHMMSS`, unless the build is flagged as a RELEASE**
-(`STS_RELEASE=true`), when it is the `BUILD_NUMBER` the build names —
-`docker build --build-arg STS_RELEASE=true --build-arg BUILD_NUMBER=0 .` is
-`1.0.0.0`. A release flag with no valid number fails the image build
-(`STS-CORE-0164`); without the flag `BUILD_NUMBER` is ignored. The number, the
-commit and the build instant are stamped into `version.json` by the
-`Dockerfile`, so a restarted container reports the same build. **Every build
-of `main` is the next patch (rcbj, 2026-11-11)** — 1.0.0, 1.0.1, 1.0.2 —
-worked out at build from the `vM.N.P` git tags and committed nowhere
-(`STS_VERSION_RELEASE`, `STS-CORE-0175`); the override is editing `VERSION`,
-and that is also how a minor or major release is made. Bump a release
-by editing `VERSION` and running `node common/version.js --sync-manifests`.
-**There is one source**, `common/version.js`, and every surface that draws a
-version reads it — `tests/version.js` asserts the source each reads, not the
-string it renders. **A version may never be the thing that stops this service
-starting.** `common/CLAUDE.md` argues it; `xacml-pep/CLAUDE.md` carries the
-remote PEP's copy.
+**`VERSION` holds the release `M.N.O`, `package.json` the same string, and
+every surface reports `M.N.O.<build>` from one source, `common/version.js`.**
+A release that needs an upgrade script is never a patch release; a version may
+never be the thing that stops this service starting. The build number, the
+release flag, the patch-per-build of `main` and how to bump a release are in
+`common/CLAUDE.md`, *`version.js`* (the rest of this section moved there 2026-12-14).
+
+## A release note is a file of its own (#2218, 2026-11-25)
+
+**A change's release note is one new file,
+`docs/_release_notes/v1.2.0/<issue>-<slug>.md` (front matter `title`,
+`kind`, `issue`), and nobody edits `docs/release-notes/v1.2.0.md` for
+1.2.0**: the page gathers the files when the site is built. **Every
+release has a page of its own there**, `docs/release-notes/vM.N.O.md`,
+for every line (rcbj, 2026-12-18). `docs/CLAUDE.md`, *Release notes*,
+has the format and the fold at release.
+
+## Maintenance branches: `M.N.x` (rcbj, 2026-12-16)
+
+**A released line that still gets patches has a branch, `1.1.x`, cut from its
+tag**, tested by its own copy of `tests.yml`. A security fix is decided for
+every such branch when it is written: its release note's `backport` names the
+branches, and each one gets its own pull request, one commit, with its entry
+in that branch's release notes. `docs/v1.2.x/branching.md` is the process.
+
+## Who merges, and how agents share this repository (2026-11-23)
+
+**One session is THE MERGER, and only it merges into `develop`** (rcbj,
+2026-11-23; the role used to be called the integrator). Every other agent —
+Claude, Grok, Copilot — works on its own branch in its own worktree, pushes,
+opens a pull request into `develop`, and stops; it never runs `gh pr merge`
+and never pushes `develop`. On 2026-11-23 two agents merged at once: two pull
+requests landed before their reviews were acted on, and every develop push
+run was cancelled by the next merge.
+
+* **`develop` has a merge queue** (the `develop: merge queue` ruleset). A
+  merge goes through it, one at a time, and waits for `mirror`,
+  `dependency-windows` and `rust`; `.github/workflows/tests.yml` runs those
+  on `merge_group` and skips `build` there. Nothing pushes to `develop`
+  directly. **So the queue gates nothing else**: `build`, `unit` (which
+  needs `build`) and `openapi-breaking` run only on the pull request, and a
+  pull request is enqueued, or given auto-merge, only once they have
+  passed on its head. #2426 reached `develop` on 2026-12-01 eighteen
+  minutes before its own `build` finished, and its `unit` job failed after
+  it had landed.
+* **Claim a ticket before starting on it**: a `claimed:claude`,
+  `claimed:grok` or `claimed:copilot` label, and a comment naming the branch.
+  A ticket claimed by another agent is not yours; ask rcbj.
+* **A worktree carries an `.owner` file** at its top (agent, branch, date),
+  excluded through `.git/info/exclude`. A worktree whose `.owner` names
+  another agent is not touched, and nor is one a process is working in.
 
 ## Tests
 
-**The protocol suite is WRITTEN in the parent project and a COPY of it RUNS here.**
-Those are two claims and keeping them apart is the whole of this section.
+**The protocol suite is maintained HERE.** Some of its jobs began as copies of
+the parent project's and keep that project's MIT licence; since 2026-10-23
+(#430) nothing syncs them, and every job is edited here.
 
 ```bash
 ./docker-npm-test.sh                    # the in-process half, in the tests image (#50)
@@ -1176,10 +900,14 @@ Where a new test goes, asked in this order:
 2. **Can it be asserted over HTTP against a running service?** Then **`tests/protocol/`, `local: true` — written HERE since 2026-09-21** (rcbj's decision; it was `../id-proto-debugger/tests/`). A protocol job is the only kind an AWS target and the `product` mode can run, so a feature covered only in process is uncovered there.
 3. **Otherwise here**: it chooses how the process starts, needs a second container on the service's network, or needs a socket no stack publishes.
 
-**Never edit a vendored copy** — the next
-`node tests/tools/vendor-check.js --sync` overwrites it and the
-fix never reaches the parent. The `local: true` jobs are the inversion, edited
-here only. `tests/protocol/MANIFEST.js` says which is which.
+**The protocol jobs are maintained HERE, every one of them, since 2026-10-23
+(#430).** The non-`local` jobs began as MIT copies of the parent project's
+and keep that licence and the parent's style, but there is no longer a sync:
+`tests/tools/vendor-check.js` is gone, nothing overwrites them, and a fix to
+one is made here like any other change. Port a change back to the parent only
+when a parent test or wire compatibility calls for it.
+`tests/protocol/MANIFEST.js`'s header is the authority, and its `local: true`
+marks the jobs written here from the start.
 
 `tests/CLAUDE.md` carries the job table, the launchers, the modes, the image
 mirror, the coverage run and the rules that are not optional there. **What
@@ -1199,18 +927,19 @@ the file the row names.
 | Poll a partner about a person while the session lasts; ~~consume a federated sign-out~~ reversed 2026-09-23 (#167); ~~decrypt a partner's encrypted assertion~~ reversed 2026-09-23 (#168) | `federation/CLAUDE.md` |
 | ~~Keep a partner's refresh token, register itself at a partner, find one by WebFinger or send it request objects~~ — reversed 2026-11-03 (#930) behind `fedRefreshTokens`, `fedRegister`, `fedWebFinger` and `fedRequestObject`, each off by default | `federation/CLAUDE.md`, *THE OPENID CONNECT RELYING PARTY PLANS* |
 | Act as a CIBA client (#931); ~~authenticate to a partner with a client certificate~~ — reversed 2026-11-13 (#931, rcbj's decision) for FAPI 1.0 Advanced (`fedFapi` 1-advanced) only: mutual TLS, `tls_client_auth` and certificate-bound tokens | `federation/CLAUDE.md`, *THIS SERVICE AS A FAPI CLIENT* |
-| Dial a URL a CALLER supplied to fetch something FROM (`wreqptr`) — twenty-six argued exceptions | `federation/CLAUDE.md`, *The URLs this service dials that a caller's kind of URL could name* |
+| Dial a URL a CALLER supplied to fetch something FROM (`wreqptr`) — twenty-nine argued exceptions | `federation/CLAUDE.md`, *The URLs this service dials that a caller's kind of URL could name* |
 | ~~Ask anybody's permission before it issues something~~ — reversed 2026-09-01 (`/oauth2/consent`) | `common/CLAUDE.md`, `oauth-oidc/CLAUDE.md` |
 | Let a page on another origin read an answer, unless it is this service's own or listed in `appCorsOrigin` | `common/CLAUDE.md` (`cors.js`) |
 | Check an end user's password, **in development mode** | `authn/CLAUDE.md`, `kerberos/CLAUDE.md`, `common/CLAUDE.md` |
 | Verify a client's credential, **in development mode outside RFC 9700, OAuth 2.1 and FAPI mode** | `oauth-oidc/CLAUDE.md` |
 | Refuse an LDAP bind, **in development mode**, except the password `invalid` and a disabled account | `ldap/CLAUDE.md` |
-| Authorize an LDAP write or read, **in development mode** | `ldap/CLAUDE.md` |
+| Authorize an LDAP write or read, **in development mode** — except a change to a protected field of an existing entry (a membership, a name), which needs Admin Write in every mode (#2971) | `ldap/CLAUDE.md`, `common/protected_fields.ts` |
 | Check a Kerberos password, **in development mode** — though it cannot not check the KEY | `kerberos/CLAUDE.md` |
 | Verify an access token at the OpenID4VCI endpoints or in RFC 8693 token exchange, **in development mode** | `oauth-oidc/CLAUDE.md`, `oid4vc/CLAUDE.md` |
+| Refuse a credential configuration the access token does not authorize, **in development mode** (#2583) | `oid4vc/CLAUDE.md` |
 | Accept an RFC 7523 assertion from an issuer nobody DECLARED | `oauth-oidc/CLAUDE.md`, `common/CLAUDE.md` |
 | Accept an RFC 7522 assertion from an `<Issuer>` nobody DECLARED, or on a certificate that merely chains to the realm's CA | `oauth-oidc/CLAUDE.md`, `common/CLAUDE.md` |
-| ~~Revoke a certificate it issued~~ — reversed 2026-09-11 | `common/CLAUDE.md`, `admin-ui/CLAUDE.md`, `docs/pki.md` |
+| ~~Revoke a certificate it issued~~ — reversed 2026-09-11 | `common/CLAUDE.md`, `admin-ui/CLAUDE.md`, `docs/v1.2.x/pki.md` |
 | Keep a certificate authority across a restart, **in development mode** | `common/CLAUDE.md` |
 | Enforce `value`/`values` in an OIDC Core 5.5 claims request, or treat `essential` as an instruction | `oauth-oidc/CLAUDE.md` |
 | ~~Require DPoP~~ — reversed 2026-09-15 (#34), five settings off by default (rule 3ao) | `oauth-oidc/CLAUDE.md` |
@@ -1221,7 +950,9 @@ the file the row names.
 | ~~Deactivate anybody on SCIM `active: false`~~ — reversed 2026-09-17 | `scim/CLAUDE.md`, `common/CLAUDE.md` (3at), `authn/CLAUDE.md` |
 | ~~Attest a workload or a node~~ — reversed 2026-09-21 (#40); a TCP caller still is not (#166) | `spiffe/CLAUDE.md` |
 | Revoke a SPIFFE credential — the directory records who may still be ISSUED one | `spiffe/CLAUDE.md`, `ldap/CLAUDE.md` |
-| Match a client certificate from an outside CA by its common name or subject, or create an entry for one — it is the one entry storing it in `userCertificate` (#1061) | `common/CLAUDE.md` (3ag), `tls/CLAUDE.md`, `ldap/CLAUDE.md` |
+| Match a client certificate from an outside CA by its common name or subject, or create an entry for one — it is the one entry storing it in `userCertificate` (#1061), or, for an outside PIV or CAC card from a configured `piv.externalIssuers` CA, the one person whose `stsPivCardUuid` holds its FIPS 201 card UUID (#1955 D8, rcbj 2026-11-20; off by default), or the one account a realm's certificate sign-in profile binds it to (#2012) — by a NAME (UPN, address, subject) only under a profile an administrator opted in to with `lowAffinity` (rcbj, 2026-11-23) | `common/CLAUDE.md` (3ag, 3dh), `tls/CLAUDE.md`, `ldap/CLAUDE.md` |
+| Read a client certificate out of a header — except RFC 9440's, from a TLS-terminating proxy named by both its certificate and its address (#2012, rcbj 2026-11-23; off by default) | `common/CLAUDE.md` (3dh), `oauth-oidc/oauth2_bcp.js` (`no-certificate-header`) |
+| Issue a PIV slot certificate as hardware-bound without a verified YubiKey PIV attestation, or let a `piv-card-auth` (9e) certificate sign in by default (#1955 P2) | `common/CLAUDE.md` (`piv_attestation.ts`) |
 | Let a group grant anything BY BEING A GROUP | `admin-ui/CLAUDE.md`, `common/CLAUDE.md` |
 | Let an authenticator app be a FIRST factor | `common/CLAUDE.md` |
 | ~~Issue a set of recovery codes on request~~ — reversed 2026-09-11 | `common/CLAUDE.md`, `portal/CLAUDE.md` |
@@ -1229,7 +960,7 @@ the file the row names.
 | Run paranoid PKI mode in development, by default: `pki.paranoid=auto` is on in product and off there (#1360) | `common/CLAUDE.md` (3dd) |
 | Require a compliant registered device, **by default in either mode** (#164) | `xacml/CLAUDE.md`, `common/CLAUDE.md` |
 | ~~Decide who may delegate to whom IN THE ACT~~ — reversed 2026-09-23 (#108), in policy since #186 | `common/CLAUDE.md` (3az), `kerberos/CLAUDE.md`, `oauth-oidc/CLAUDE.md`, `ws-trust/CLAUDE.md` |
-| ~~Give every trust realm a certificate authority of its own~~ — reversed 2026-09-11 | `common/CLAUDE.md`, `docs/pki.md` |
+| ~~Give every trust realm a certificate authority of its own~~ — reversed 2026-09-11 | `common/CLAUDE.md`, `docs/v1.2.x/pki.md` |
 | ~~Give a trust realm its own Kerberos KDC~~ — reversed 2026-09-15 (#33) | `kerberos/CLAUDE.md`, `common/CLAUDE.md` |
 | ~~Give a trust realm its own administrator~~ — reversed 2026-09-14 (#32) | `admin-ui/CLAUDE.md`, `mgmt-api/CLAUDE.md`, `ldap/CLAUDE.md` |
 | ~~Persist anything it MINTS~~ — reversed 2026-09-06, in product mode on postgres only | `persistence/CLAUDE.md`, `admin-ui/CLAUDE.md` |
@@ -1249,6 +980,7 @@ the file the row names.
 | Encrypt an assertion it holds no certificate for — **product refuses**, development sends it in CLEAR | `saml/CLAUDE.md` |
 | Dial a service provider's metadata URL WHILE ISSUING | `saml/CLAUDE.md` |
 | Release a person's DID unless they proved it (or had this realm publish it, #1291), preferred it and consented to it themselves — to a pairwise or ephemeral client only by its opt-in, and never in a SAML assertion (#693) | `oauth-oidc/CLAUDE.md` (*The `did` claim*) |
+| Record an OpenPGP key as hardware-bound, offer a sign-in with OpenPGP, or send `Access-Control-Allow-Origin: *` from the Web Key Directory (#1955 P6) | `common/CLAUDE.md` (`openpgp_keys.ts`) |
 | Let an administrator create or change a did:web it publishes for a person, or bind a credential to a did:web it does not host (#1291) | `oid4vc/CLAUDE.md` (*A PERSON'S PUBLISHED did:web*) |
 
 ## The parent project's paths into this repository
@@ -1259,4 +991,4 @@ parent's `tests/Dockerfile` may still copy `krb5_kdc.js`, `krb5_service.js`,
 `spnego.js` and what they require, but what it copies is the parent's
 business: a require added here owes it no COPY line, and those three may be
 converted to TypeScript like any other module. `kerberos/CLAUDE.md` says what
-that ended; `docs/parent-project-migration.md` is the history.
+that ended; `docs/v1.2.x/parent-project-migration.md` is the history.

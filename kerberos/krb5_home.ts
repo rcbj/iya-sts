@@ -19,16 +19,17 @@
 // it; the reply is piped back untouched. This is §5's "Kerberos AS-REQ …
 // forwarded the same way" — the request travels, the person's data does not.
 //
-// **`krb5_kdc.js` WAS IN THE PARENT'S COPY SET** (this repository's own, but
-// the parent's tests image copied it and its requires; an obligation until
-// #1280, and the arrangement stands), so rather than grow its closure this
-// is a route of its own, registered on
+// **PLACEMENT IS NOT THE KDC'S CONCERN**, so rather than teach `krb5_kdc.js`
+// about cells this is a route of its own, registered on
 // `POST /KdcProxy` JUST BEFORE the KDC's (`common/protocol_stack.ts`), that
 // decodes just enough to find the client and either relays the request or
 // calls `next()` — after which the KDC's own handler runs exactly as it
-// always did. It REQUIRES the vendored codec
-// (`krb5_messages`, `krb5_asn1`, `krb5_primitives`, `krb5_crypto`) and the
-// principal database; it edits none of them, and none of them requires it.
+// always did. (It was first placed here because the parent project's tests
+// image copied `krb5_kdc.js` and its requires, an obligation until #1280;
+// that is history now.) It REQUIRES the codec
+// (`krb5_messages`, `krb5_asn1`, `krb5_bytes`), `common/crypto.js` for the
+// one decryption it makes (#2647 P2), and the principal database; it edits
+// none of them, and none of them requires it.
 //
 // **WHO THE CLIENT IS, PER MESSAGE:**
 //
@@ -93,23 +94,23 @@ import realms = require('../common/realms');
 import errorCodes = require('../common/error_codes');
 import asn1Module = require('./krb5_asn1');
 import msgsModule = require('./krb5_messages');
-import primModule = require('./krb5_primitives');
-import kcryptoModule = require('./krb5_crypto');
+import kbytesModule = require('./krb5_bytes');
+import stsCrypto = require('../common/crypto');
 
-// `any` for the checker: the vendored codec is untyped JavaScript and is not
-// this repository's to annotate.
+// `any` for the checker: the codec is untyped JavaScript (this repository's
+// own since #1280, and not annotated yet).
 const asn1: any = asn1Module;
 const msgs: any = msgsModule;
-const prim: any = primModule;
-const kcrypto: any = kcryptoModule;
+const kbytes: any = kbytesModule;
 
 const log = bunyan.createLogger({ name: 'sts-krb5-home' });
 
 // The inter-cell operation a port-88 message travels home as.
 const KDC_MESSAGE_OP = 'kdc-message';
 // KDC_ERR_SVC_UNAVAILABLE and KDC_ERR_POLICY (RFC 4120 section 7.5.9).
-const SVC_UNAVAILABLE = 29;
-const POLICY = 12;
+import KerberosProperties = require('./properties');
+const SVC_UNAVAILABLE = KerberosProperties.SVC_UNAVAILABLE;
+const POLICY = KerberosProperties.POLICY;
 
 /**
  * Who a Kerberos request is about, as the routing index keys them.
@@ -153,7 +154,7 @@ class Krb5Home {
     }
     try {
       // KDC-PROXY-MESSAGE ::= SEQUENCE { kerb-message [0] OCTET STRING, ... }
-      const outer = asn1.readTlv(prim.toBytes(body), 0);
+      const outer = asn1.readTlv(kbytes.toBytes(body), 0);
       const fields = asn1.readTaggedSequence(outer.value);
       const framed = asn1.decOctetString(fields[0]);
       if (!framed || framed.length < 4) {
@@ -175,6 +176,14 @@ class Krb5Home {
   private static personName(principals: any, principal: any,
                             realm: string): string {
     log.debug("Entering Krb5Home.personName().");
+    // AN NT-ENTERPRISE NAME (#2705) routes by the person it names, the
+    // KDC's own resolution, so a UPN is answered in its holder's home.
+    const named = typeof principals.resolveEnterpriseName === 'function'
+      ? principals.resolveEnterpriseName(principal, realm) : null;
+    if (named) {
+      log.debug("Leaving Krb5Home.personName(). An enterprise name.");
+      return named.outcome === 'person' ? String(named.name.name[0]) : '';
+    }
     const parts = (principal && principal.name) || [];
     const ours = String(principals.REALM || '');
     log.debug("Leaving Krb5Home.personName().");
@@ -207,8 +216,8 @@ class Krb5Home {
       log.debug("Leaving Krb5Home.ticketClient(). No key.");
       return '';
     }
-    const part = msgs.readEncTicketPart(await kcrypto.etypeById(enc.etype)
-      .decrypt(key, kcrypto.KEY_USAGE.KDC_REP_TICKET, enc.cipher));
+    const part = msgs.readEncTicketPart(await stsCrypto.krb5Decrypt(
+      enc.etype, key, stsCrypto.KRB5_KEY_USAGE.KDC_REP_TICKET, enc.cipher));
     log.debug("Leaving Krb5Home.ticketClient().");
     return Krb5Home.personName(principals, part.cname, part.crealm);
   }
@@ -503,7 +512,7 @@ const home = new Krb5Home();
  * Where a Kerberos request over MS-KKDCP or TCP and UDP 88 is answered in a
  * service deployed as cells (#98, #588): its client's home cell. One route,
  * registered ahead of the KDC's, and the KDC's message router, installed
- * from outside, so the KDC's require closure is unchanged.
+ * from outside, so the KDC itself knows nothing of cells.
  * @namespace
  */
 export = {

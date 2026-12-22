@@ -42,7 +42,7 @@ const TIMEOUT = 'Knex: Timeout acquiring a connection. The pool is probably ' +
 
 // A `pg` whose count query fails `plan` times with `message` first.
 function fakePg(statements, plan) {
-  function reply(sql, params) {
+  function reply(sql, _params) {
     statements.push(String(sql));
     if (/count\(\*\)/.test(String(sql)) && plan.failures > 0) {
       plan.failures -= 1;

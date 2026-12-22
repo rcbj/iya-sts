@@ -55,12 +55,16 @@
 // OWNED HERE (local: true): this repository's SSF receiver.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const crypto = require("crypto");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const oidf = require("./conformance_suite.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -172,7 +176,8 @@ async function prepare(plan) {
       grant_types: ["authorization_code"], response_types: ["code"],
       redirect_uris: [REDIRECT],
       token_endpoint_auth_method: "client_secret_post" }) });
-  assert.strictEqual(registered.status, 201, plan.key + " client: " +
+  assert.strictEqual(registered.status, HttpStatus.CREATED, plan.key +
+                     " client: " +
                      registered.raw.slice(0, 400));
   // THE EFFECT AN OPERATOR TURNS ON (header point 2): the built-in
   // signal-response template, with a signals-only partner's session-revoked
@@ -238,7 +243,7 @@ async function signals(prepared, action, extra) {
   const r = await oidf.send(prepared.realm.api + "/federation/" + action, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(Object.assign({ id: RELATIONSHIP }, extra || {})) });
-  const done = r.status === 200 && r.body && r.body.ok !== false;
+  const done = r.status === HttpStatus.OK && r.body && r.body.ok !== false;
   log.info("    " + action + ": " + (done ? "ok" : r.status + " " +
            JSON.stringify((r.body && r.body.errors) || r.raw).slice(0, 300)));
   log.debug("Leaving signals(). " + done);
@@ -373,7 +378,7 @@ async function effectOf(prepared, plan, liveBefore, findings, before) {
     ended = (await arrivals(prepared)).filter(function (row) {
       return !earlier.has(keyOf(row));
     }).some(function (row) {
-      return (row.events || []).indexOf(CAEP + "session-revoked") >= 0 &&
+      return urls.holds(row.events, CAEP + "session-revoked") &&
              row.person === prepared.person && row.verified === true &&
              (row.reactions || []).some(function (x) {
                return x.reaction === "signal-end-person-sessions" && x.done;
@@ -416,61 +421,70 @@ async function operate(prepared, plan, id, moduleName, findings) {
   const short = moduleName.replace(/^openid-ssf-receiver-/, "");
   const inboxBefore = await arrivals(prepared);
   const seenBefore = inboxBefore.length;
-  if (short === "happypath") {
-    await signals(prepared, "signals-read-stream");
-    await signals(prepared, "signals-update-stream");
-    await signals(prepared, "signals-replace-stream");
-    await signals(prepared, "signals-delete-stream");
-  } else if (short === "stream-create-delete") {
-    await signals(prepared, "signals-delete-stream");
-  } else if (short === "stream-status-update") {
-    await signals(prepared, "signals-set-status",
-                  { status: "paused", reason: "conformance" });
-    await signals(prepared, "signals-delete-stream");
-  } else if (short === "stream-verification") {
-    await signals(prepared, "signals-verify");
-    await deliverUntil(prepared, plan, id, "the verification",
-      async function () {
-        const view = (await report(prepared)).relationships || [];
-        return view.some(function (r) {
-          return r.relationship === RELATIONSHIP && !!r.verifiedAt;
-        });
-      });
-    await signals(prepared, "signals-delete-stream");
-  } else if (short === "unsolicited-stream-verification") {
-    await deliverUntil(prepared, plan, id, "the unsolicited verification",
-      async function () {
-        return (await arrivals(prepared)).some(function (row) {
-          return (row.reactions || []).some(function (x) {
-            return x.event === "verification" &&
-                   /transmitter-initiated/.test(String(x.why || ""));
+  switch (short) {
+    case "happypath":
+      await signals(prepared, "signals-read-stream");
+      await signals(prepared, "signals-update-stream");
+      await signals(prepared, "signals-replace-stream");
+      await signals(prepared, "signals-delete-stream");
+      break;
+    case "stream-create-delete":
+      await signals(prepared, "signals-delete-stream");
+      break;
+    case "stream-status-update":
+      await signals(prepared, "signals-set-status",
+                    { status: "paused", reason: "conformance" });
+      await signals(prepared, "signals-delete-stream");
+      break;
+    case "stream-verification":
+      await signals(prepared, "signals-verify");
+      await deliverUntil(prepared, plan, id, "the verification",
+        async function () {
+          const view = (await report(prepared)).relationships || [];
+          return view.some(function (r) {
+            return r.relationship === RELATIONSHIP && !!r.verifiedAt;
           });
         });
-      });
-    await signals(prepared, "signals-delete-stream");
-  } else if (short === "stream-supported-events" ||
-             short === "stream-caep-interop") {
-    const liveBefore = await signIn(prepared);
-    if (short === "stream-caep-interop") {
-      await signals(prepared, "signals-read-stream");
-      await signals(prepared, "signals-read-status");
-    }
-    await signals(prepared, "signals-verify");
-    // Every event delivered once per subject, and acknowledged: the
-    // supported-events module says so; the interop module ends.
-    await deliverUntil(prepared, plan, id, "the events", async function () {
-      return short === "stream-caep-interop"
-        ? (await moduleStatus(id)) === "FINISHED"
-        : await moduleSaid(id, /Detected expected delivery & ack/);
-    });
-    log.info("    " + ((await arrivals(prepared)).length - seenBefore) +
-             " SET(s) arrived");
-    await effectOf(prepared, plan, liveBefore, findings, inboxBefore);
-    if (short === "stream-supported-events") {
       await signals(prepared, "signals-delete-stream");
+      break;
+    case "unsolicited-stream-verification":
+      await deliverUntil(prepared, plan, id, "the unsolicited verification",
+        async function () {
+          return (await arrivals(prepared)).some(function (row) {
+            return (row.reactions || []).some(function (x) {
+              return x.event === "verification" &&
+                     /transmitter-initiated/.test(String(x.why || ""));
+            });
+          });
+        });
+      await signals(prepared, "signals-delete-stream");
+      break;
+    case "stream-supported-events":
+    case "stream-caep-interop": {
+      const liveBefore = await signIn(prepared);
+      if (short === "stream-caep-interop") {
+        await signals(prepared, "signals-read-stream");
+        await signals(prepared, "signals-read-status");
+      }
+      await signals(prepared, "signals-verify");
+      // Every event delivered once per subject, and acknowledged: the
+      // supported-events module says so; the interop module ends.
+      await deliverUntil(prepared, plan, id, "the events", async function () {
+        return short === "stream-caep-interop"
+          ? (await moduleStatus(id)) === "FINISHED"
+          : await moduleSaid(id, /Detected expected delivery & ack/);
+      });
+      log.info("    " + ((await arrivals(prepared)).length - seenBefore) +
+               " SET(s) arrived");
+      await effectOf(prepared, plan, liveBefore, findings, inboxBefore);
+      if (short === "stream-supported-events") {
+        await signals(prepared, "signals-delete-stream");
+      }
+      break;
     }
-  } else {
-    findings.push(plan.key + ": no operator for " + moduleName);
+    default:
+      findings.push(plan.key + ": no operator for " + moduleName);
+      break;
   }
   log.debug("Leaving operate(). " + short);
 }
@@ -513,7 +527,8 @@ async function runPlan(plan, prepared, findings) {
     encodeURIComponent(plan.name) + "&variant=" +
     encodeURIComponent(JSON.stringify(plan.variant)),
     prepared.configuration);
-  assert.ok(created.status === 201 || created.status === 200,
+  assert.ok(created.status === HttpStatus.CREATED || created
+    .status === HttpStatus.OK,
             "creating " + plan.name + ": " + created.raw.slice(0, 400));
   const results = [];
   const modules = created.body.modules || [];
@@ -541,9 +556,10 @@ async function runPlan(plan, prepared, findings) {
 async function test() {
   log.debug("Entering test().");
   if (await registry.isProduct(root)) {
-    log.info("A product-mode service dials no internal address, and the " +
-             "suite's transmitter is one; the conformance modes are " +
-             "development ones (tests/CLAUDE.md).");
+    log.info("The process is in product mode. A private transmitter " +
+             "address is dialled when security.outboundAllowedHosts " +
+             "admits it. The conformance modes are development ones " +
+             "(tests/CLAUDE.md).");
   }
   await oidf.waitForSuite();
   const unexpected = [];

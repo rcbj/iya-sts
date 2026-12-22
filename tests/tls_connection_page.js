@@ -44,6 +44,7 @@ const os = require('os');
 const path = require('path');
 const log = require('bunyan').createLogger({ name: 'tls_connection_page',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -74,9 +75,18 @@ function childMain() {
     // The open API, development only: the gate is `tests/protocol/
     // sts_tls_connection.js`'s to hold; what is asked here is the view.
     config.setOverride('adminApi.authRequired', false);
+    // BUILT AS THE MAIN PORT IS (`server.js`): a client certificate asked
+    // for and not required at the handshake, which is what the view reports
+    // on — the service verifies one after the handshake
+    // (`trustClientCertificatesOn()`), and the cases below present a
+    // certificate it trusts and one it does not.
     const listener = https.createServer(
-      Object.assign({ requestCert: true, rejectUnauthorized: false },
+      Object.assign(tls.clientAuthOptions('optional'),
                     tls.clientTruststoreOptions()), app);
+    // What every request below verifies the listener against: the anchor a
+    // loopback caller of this process pins. The listener presents the leaf,
+    // its chain and the Root (`clientTruststoreOptions()`).
+    const anchors = tls.trustAnchorPems();
     await new Promise(function (ok) {
       listener.listen(0, '127.0.0.1', ok);
     });
@@ -87,7 +97,7 @@ function childMain() {
       const o = opts || {};
       return new Promise(function (resolve) {
         const req = https.request({ host: '127.0.0.1', port: port,
-          method: method, path: p, agent: false, rejectUnauthorized: false,
+          method: method, path: p, agent: false, ca: anchors,
           cert: o.cert, key: o.key,
           headers: Object.assign({ accept: 'application/json' },
                                  o.headers || {}) },
@@ -100,7 +110,8 @@ function childMain() {
             let json = null;
             try {
               json = JSON.parse(text);
-            } catch (e) {
+            } catch {
+              // Not JSON: the fallback below is what is read.
               json = null;
             }
             resolve({ status: res.statusCode, headers: res.headers,
@@ -126,7 +137,8 @@ function childMain() {
         return one.header === name;
       })[0] || {};
     };
-    note(r.status === 200 && v.connection && v.connection.https === true &&
+    note(r.status === HttpStatus.OK && v.connection && v.connection
+      .https === true &&
          v.connection.encrypted === true &&
          /^TLSv1\.[23]$/.test(String(v.connection.protocol)) &&
          !!v.connection.cipher && v.connection.peerAddress === '127.0.0.1',
@@ -245,7 +257,7 @@ function childMain() {
     const drawer = require(ROOT_DIR + '/tests/tools/console_page.js')
       .consolePage(ROOT_DIR);
     const drawn = await drawer.draw('/admin/tls-connection', {});
-    note(drawn.status === 200 &&
+    note(drawn.status === HttpStatus.OK &&
          drawn.html.indexOf('#tls-connection-tab-connection') > 0 &&
          drawn.html.indexOf('#tls-connection-tab-forwarded') > 0 &&
          drawn.html.indexOf('/admin-api/tls-connection') > 0 &&
@@ -306,7 +318,7 @@ function childMain() {
                          ['GET', '/tls/pages.js'], ['POST', '/tls/trust'],
                          ['POST', '/tls/trust/clear']]) {
       r = await ask(asked[0], asked[1]);
-      if (r.status !== 404 ||
+      if (r.status !== HttpStatus.NOT_FOUND ||
           r.text.indexOf('Cannot ' + asked[0] + ' ' + asked[1]) < 0) {
         gone.push(asked.join(' ') + ' ' + r.status);
       }
@@ -339,7 +351,10 @@ function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   TC_ROOT: ROOT, TC_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

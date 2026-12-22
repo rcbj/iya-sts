@@ -23,10 +23,10 @@
 //      the create; SCIM's door refusing a dangling member as well; the add
 //      idempotent (`changed: false`, one value); no group made as a side
 //      effect, no member added to a person, an empty name refused; the
-//      person never given memberOf; and the group's own mail — set at the
-//      create, refused when not an address (STS-LDAP-0177), set, replaced
-//      and cleared by cn or DN, idempotent, and refused for a group that is
-//      not there (STS-LDAP-0050).
+//      person given memberOf naming the group (#1622); and the group's own
+//      mail — set at the create, refused when not an address
+//      (STS-LDAP-0177), set, replaced and cleared by cn or DN, idempotent,
+//      and refused for a group that is not there (STS-LDAP-0050).
 //   B. A SCIM BULK OF DELETES (tests/directory_bulk_delete.js): every
 //      operation's own status in order (a missing id 404, a person the same
 //      Bulk already deleted 404); the holder of a sign-on session signed
@@ -71,6 +71,8 @@ const { Command, Option } = require("commander");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
+const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -180,7 +182,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -191,7 +193,7 @@ async function codeCount(realm, code) {
   const r = await call("GET", realmBase(realm) +
                        "/admin-api/audit?per=500&code=" +
                        encodeURIComponent(code));
-  assert.strictEqual(r.status, 200, "GET audit answered " + r.status);
+  assert.strictEqual(r.status, HttpStatus.OK, "GET audit answered " + r.status);
   log.debug("Leaving codeCount().");
   return ((r.json && r.json.events) || []).length;
 }
@@ -217,7 +219,7 @@ async function refused(realm, path, body, code, pattern, what) {
   const r = await call("POST", realmBase(realm) + "/admin-api" + path, body);
   const seen = code ? await codeAdded(realm, code, before) : true;
   check(what + " — 400" + (code ? ", recorded " + code : ""), function () {
-    assert.strictEqual(r.status, 400, r.text.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 400));
     assert.ok(r.json && r.json.ok === false, r.text.slice(0, 400));
     if (pattern) {
       assert.ok(pattern.test((r.json.errors || []).join(" ")),
@@ -236,7 +238,7 @@ async function groupOf(r0, group) {
   const dn = /=/.test(group) ? group : "cn=" + group + "," + r0.groupsDn;
   const r = await call("GET", realmBase(r0.id) + "/admin-api/groups?group=" +
                        encodeURIComponent(dn));
-  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   log.debug("Leaving groupOf().");
   return r.json;
 }
@@ -451,7 +453,7 @@ async function scimPeople(r, prefix, count) {
                  data: scimUser(prefix + i) });
     }
     const answer = await bulk(r, ops);
-    assert.strictEqual(answer.status, 200, answer.text.slice(0, 400));
+    assert.strictEqual(answer.status, HttpStatus.OK, answer.text.slice(0, 400));
     (answer.json.Operations || []).forEach(function (o) {
       assert.strictEqual(String(o.status), "201", JSON.stringify(o));
       ids.push(String(o.location).split("/").pop());
@@ -606,12 +608,17 @@ async function groupMembers(r) {
                 { group: "", member: "dgw-alice-" + STAMP }, null, null,
                 "naming no group");
 
-  log.info("=== A6. nothing is written onto the person ===");
+  log.info("=== A6. the person gains its back-link, and only it ===");
   const held = await read(alice);
   const stored = await read(group.dn);
-  check("the PERSON gained no memberOf", function () {
+  check("the PERSON gained memberOf naming the group (#1622), and only it",
+        function () {
     assert.ok(held, "alice's entry did not read back");
-    assert.ok(!held.memberof, JSON.stringify(Object.keys(held)));
+    const plain = function (dn) {
+      return String(dn).toLowerCase().replace(/,\s+/g, ",");
+    };
+    assert.deepStrictEqual((held.memberof || []).map(plain), [plain(group.dn)],
+                           JSON.stringify(held.memberof));
   });
   check("and the group carries one entryDN at most — never a stored copy " +
         "beside the synthesised one", function () {
@@ -689,7 +696,7 @@ async function sessionsOf(r, username) {
   const answer = await call("GET", realmBase(r.id) +
                             "/admin-api/sessions?per=300&q=" +
                             encodeURIComponent(username));
-  assert.strictEqual(answer.status, 200, answer.text.slice(0, 300));
+  assert.strictEqual(answer.status, HttpStatus.OK, answer.text.slice(0, 300));
   const rows = (answer.json && (answer.json.sessions ||
                                 answer.json.live || answer.json.rows)) || [];
   log.debug("Leaving sessionsOf().");
@@ -720,7 +727,7 @@ async function signIn(r, username) {
   const answer = await call("POST", realmBase(r.id) + "/sts", rst,
                             { "Content-Type": "application/soap+xml" });
   log.debug("Leaving signIn(). " + answer.status);
-  return answer.status === 200;
+  return answer.status === HttpStatus.OK;
 }
 
 async function bulkDeletes(r) {
@@ -738,7 +745,8 @@ async function bulkDeletes(r) {
   const idleAfter = await codeCount(r.id, "STS-LOGOUT-0007");
   check("a person holding nothing is deleted (204) with no selective " +
         "sign-out at all — so no STS-LOGOUT-0007", function () {
-    assert.strictEqual(idleGone.status, 204, idleGone.text.slice(0, 300));
+    assert.strictEqual(idleGone.status, HttpStatus.NO_CONTENT, idleGone.text
+      .slice(0, 300));
     assert.strictEqual(((selective.json && selective.json.events) || [])
       .filter(function (row) {
         return JSON.stringify(row).indexOf(prefix + "idle") >= 0;
@@ -770,7 +778,7 @@ async function bulkDeletes(r) {
   check("every operation has its own status, in order: six 204s, a missing " +
         "id 404, the person this Bulk already deleted 404, six 204s",
         function () {
-    assert.strictEqual(b.status, 200, b.text.slice(0, 300));
+    assert.strictEqual(b.status, HttpStatus.OK, b.text.slice(0, 300));
     assert.strictEqual(statusesOf(b).join(","),
       "204,204,204,204,204,204,404,404,204,204,204,204,204,204");
   });
@@ -783,7 +791,8 @@ async function bulkDeletes(r) {
   });
   let gone = 0;
   for (const id of people) {
-    if ((await scim(r, "GET", "/Users/" + id)).status === 404) {
+    if ((await scim(r, "GET", "/Users/" + id))
+      .status === HttpStatus.NOT_FOUND) {
       gone += 1;
     }
   }
@@ -841,7 +850,7 @@ async function bulkDeletes(r) {
     return { method: "DELETE", path: "/Users/" + id };
   }));
   check("520 deletes in one Bulk, each answered 204", function () {
-    assert.strictEqual(d.status, 200, d.text.slice(0, 300));
+    assert.strictEqual(d.status, HttpStatus.OK, d.text.slice(0, 300));
     assert.strictEqual(statusesOf(d).filter(function (s) {
       return s === "204";
     }).length, 520);
@@ -855,7 +864,7 @@ async function bulkDeletes(r) {
   const byId = await scim(r, "GET", "/Users/" + erin);
   check("the deleted person's id answers 404 and their name nobody",
         function () {
-    assert.strictEqual(byId.status, 404);
+    assert.strictEqual(byId.status, HttpStatus.NOT_FOUND);
     assert.strictEqual((byName.json && byName.json.totalResults), 0,
                        byName.text.slice(0, 300));
   });
@@ -884,7 +893,8 @@ async function bulkDeletes(r) {
   });
   check("precondition: an entry placed beneath a person over LDAP",
         function () {
-    assert.strictEqual(frankUser.status, 200, frankUser.text.slice(0, 200));
+    assert.strictEqual(frankUser.status, HttpStatus.OK, frankUser.text.slice(0,
+      200));
     assert.strictEqual(child.code, 0, child.message);
   });
   const f = await bulk(r, [{ method: "DELETE", path: "/Users/" + frank }]);
@@ -894,7 +904,7 @@ async function bulkDeletes(r) {
         "leaf), and is still there", function () {
     assert.ok(/^4\d\d$/.test(fStatus) && fStatus !== "404",
               f.text.slice(0, 400));
-    assert.strictEqual(stillThere.status, 200);
+    assert.strictEqual(stillThere.status, HttpStatus.OK);
   });
   const childGone = await ldapOnce(null, null, function (cl) {
     return settle(function (done) {
@@ -1008,7 +1018,8 @@ async function productDirectory(prod, dev) {
                               "/admin-api/credential-claims/populate", {});
   check("PRODUCT: the credential-attribute sweep does not run, saying why",
         function () {
-    assert.strictEqual(populate.status, 200, populate.text.slice(0, 300));
+    assert.strictEqual(populate.status, HttpStatus.OK, populate.text.slice(0,
+      300));
     assert.ok(/product mode/.test(JSON.stringify(populate.json)),
               populate.text.slice(0, 400));
   });
@@ -1053,7 +1064,7 @@ async function productDirectory(prod, dev) {
                                 { "Content-Type": "text/plain" });
       check("POST " + path + " in " + r.id + " answers as an unrouted path",
             function () {
-        assert.strictEqual(answer.status, 404);
+        assert.strictEqual(answer.status, HttpStatus.NOT_FOUND);
         assert.ok(/Cannot POST/.test(answer.text), answer.text.slice(0, 200));
       });
     }
@@ -1065,7 +1076,7 @@ async function productDirectory(prod, dev) {
       const url = new URL(ldapsUrl());
       const s = tls.connect({ host: url.hostname, port: Number(url.port),
                               servername: url.hostname, maxVersion: maxVersion,
-                              rejectUnauthorized: false }, function () {
+                              ca: serviceTrust.trustedCa() }, function () {
         const v = s.getProtocol();
         s.destroy();
         resolve(v);
@@ -1106,7 +1117,8 @@ async function longDn(dev) {
     const seen = await codeAdded(dev.id, "STS-LDAP-0204", before);
     check("MariaDB: a username too long for the store's DN key is refused " +
           "STS-LDAP-0204, saying to choose a shorter one", function () {
-      assert.strictEqual(made.status, 400, made.text.slice(0, 300));
+      assert.strictEqual(made.status, HttpStatus.BAD_REQUEST, made.text.slice(0,
+        300));
       assert.ok(/shorter username/.test(JSON.stringify(made.json)),
                 made.text.slice(0, 300));
       assert.ok(seen, "no STS-LDAP-0204 row");
@@ -1123,7 +1135,7 @@ async function longDn(dev) {
   } else {
     check(store + ": the store holds any DN, so the same username is " +
           "accepted, over the API and over LDAP", function () {
-      assert.strictEqual(made.status, 200, made.text.slice(0, 300));
+      assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 300));
       assert.strictEqual(added.code, 0, added.message);
     });
   }

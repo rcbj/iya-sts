@@ -29,6 +29,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'passkey_aggregate_devices',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -85,118 +86,6 @@ function childMain() {
     return { go: go, jar: jar };
   }
 
-  // A SOFTWARE AUTHENTICATOR — `passkey_discoverable.js`'s, with the
-  // authenticator data's backup flags settable (WebAuthn Level 3 section
-  // 6.1), which is the whole of what this file varies.
-  const sha256 = function (buf) {
-    return nodeCrypto.createHash('sha256').update(buf).digest();
-  };
-  const cborBytes = function (buf) {
-    const head = buf.length < 24 ? Buffer.from([0x40 + buf.length])
-      : Buffer.concat([Buffer.from([0x58]), Buffer.from([buf.length])]);
-    return Buffer.concat([head, buf]);
-  };
-  const cborText = function (text) {
-    const body = Buffer.from(text, 'utf8');
-    return Buffer.concat([Buffer.from([0x60 + body.length]), body]);
-  };
-  const cborMapHeader = function (n) {
-    return Buffer.from([0xa0 + n]);
-  };
-  const cborInt = function (n) {
-    return Buffer.from([n]);
-  };
-  const cborNegInt = function (n) {
-    return Buffer.from([0x20 + (Math.abs(n) - 1)]);
-  };
-  const coseKey = function (jwk) {
-    return Buffer.concat([
-      cborMapHeader(5),
-      cborInt(0x01), cborInt(0x02),
-      cborInt(0x03), cborNegInt(-7),
-      cborNegInt(-1), cborInt(0x01),
-      cborNegInt(-2), cborBytes(Buffer.from(jwk.x, 'base64url')),
-      cborNegInt(-3), cborBytes(Buffer.from(jwk.y, 'base64url'))
-    ]);
-  };
-  const makeAuthenticator = function (rpId, origin, backup) {
-    const backupBits = backup === 'synced' ? 0x18
-      : (backup === 'eligible' ? 0x08 : 0);
-    const pair = nodeCrypto.generateKeyPairSync('ec',
-                                                { namedCurve: 'prime256v1' });
-    const jwk = pair.publicKey.export({ format: 'jwk' });
-    const credentialId = nodeCrypto.randomBytes(32);
-    let signCount = 0;
-    let userHandle = '';
-    const authData = function (opts) {
-      const count = Buffer.alloc(4);
-      count.writeUInt32BE(opts.signCount >>> 0, 0);
-      const parts = [sha256(Buffer.from(rpId, 'utf8')),
-                     Buffer.from([opts.flags]), count];
-      if (opts.attested) {
-        const idLen = Buffer.alloc(2);
-        idLen.writeUInt16BE(credentialId.length, 0);
-        parts.push(Buffer.alloc(16), idLen, credentialId, coseKey(jwk));
-      }
-      return Buffer.concat(parts);
-    };
-    const clientData = function (type, challenge) {
-      return Buffer.from(JSON.stringify({ type: type, challenge: challenge,
-                                          origin: origin,
-                                          crossOrigin: false }), 'utf8');
-    };
-    return {
-      credentialId: credentialId.toString('base64url'),
-      jwk: jwk,
-      handle: function () { return userHandle; },
-      setHandle: function (h) { userHandle = h; },
-      // `backup` (#528): 'eligible' sets BE (0x08), 'synced' BE and BS
-      // (0x10); anything else leaves both clear, a device-bound key.
-      register: function (challenge, handle) {
-        userHandle = handle;
-        const data = authData({ flags: 0x45 | backupBits,
-                                signCount: signCount, attested: true });
-        const length = Buffer.alloc(2);
-        length.writeUInt16BE(data.length, 0);
-        const attestationObject = Buffer.concat([
-          cborMapHeader(3),
-          cborText('fmt'), cborText('none'),
-          cborText('attStmt'), cborMapHeader(0),
-          cborText('authData'),
-          Buffer.concat([Buffer.from([0x59]), length, data])
-        ]);
-        return { id: credentialId.toString('base64url'),
-                 rawId: credentialId.toString('base64url'),
-                 type: 'public-key',
-                 clientExtensionResults: { credProps: { rk: true } },
-                 response: {
-                   attestationObject: attestationObject.toString('base64url'),
-                   clientDataJSON: clientData('webauthn.create', challenge)
-                     .toString('base64url') } };
-      },
-      // `uv` false clears the UV flag (0x04): user presence only.
-      assert: function (challenge, opts) {
-        const o = opts || {};
-        signCount += 1;
-        const data = authData({ flags: (o.uv === false ? 0x01 : 0x05) |
-                                       backupBits,
-                                signCount: signCount });
-        const cdj = clientData('webauthn.get', challenge);
-        const signature = nodeCrypto.sign(
-          'sha256', Buffer.concat([data, sha256(cdj)]), pair.privateKey);
-        const handle = o.handle === undefined ? userHandle : o.handle;
-        return { id: credentialId.toString('base64url'),
-                 rawId: credentialId.toString('base64url'),
-                 type: 'public-key',
-                 response: {
-                   authenticatorData: data.toString('base64url'),
-                   clientDataJSON: cdj.toString('base64url'),
-                   signature: signature.toString('base64url'),
-                   userHandle: handle || null } };
-      }
-    };
-  };
-
   (async function () {
     require(ROOT + '/common/protocol_stack');
     // The sign-in screen over `/authn-api` since #571.
@@ -206,15 +95,11 @@ function childMain() {
     const passkeyPolicy = require(ROOT + '/common/passkey_policy');
     const applications = require(ROOT + '/common/applications');
     const credentials = require(ROOT + '/common/credentials');
-    const errorCodes = require(ROOT + '/common/error_codes');
     const ldap = require(ROOT + '/ldap/ldap_server');
-    const audit = require(ROOT + '/common/audit');
 
     const server = http.createServer(app);
     await new Promise(function (r) { server.listen(0, '127.0.0.1', r); });
     const port = server.address().port;
-    const ORIGIN = 'http://127.0.0.1:' + port;
-    const RPID = '127.0.0.1';
     const REDIRECT = 'https://rp.pkg.example/cb';
     const PASSWORD = 'correct-horse-battery-staple-pkg-7!';
     config.setOverride('oauth2.consentRequired', false);
@@ -231,17 +116,6 @@ function childMain() {
         credentials.setPassword(name, PASSWORD);
       });
 
-    const sessionRefused = function (name, code) {
-      return audit.list().some(function (row) {
-        return row.action === 'session.refuse' && row.errorCode === code &&
-               String(row.actor) === name;
-      });
-    };
-    const codeRecorded = function (code) {
-      return audit.list().some(function (row) {
-        return row.errorCode === code;
-      });
-    };
     const policy = function (fields) {
       return passkeyPolicy.save('default', Object.assign({},
         passkeyPolicy.DEFAULTS, fields));
@@ -273,50 +147,6 @@ function childMain() {
           webauthn_only: passwordless ? '1' : '' } });
       // The step's page is the sign-in surface's since #572: its view.
       return { s: s, step: step, mfaId: step.id };
-    };
-    // A STEP'S ANSWER READ AS THE FORM'S WAS (#572): `redirect` as its 303
-    // with `location`; a refusal at its status (400), the sentence its text.
-    const formLike = function (a) {
-      const loc = String(a.location || '');
-      const goes = a.next === 'redirect' || a.next === 'mfa' ||
-        (a.next === 'refused' && !!loc);
-      return { status: goes ? 303 : a.apiStatus,
-               headers: goes ? { location: loc } : {},
-               text: (a.errors || []).length ? a.errors.join(' ')
-                                             : String(a.text || ''),
-               answer: a };
-    };
-    // The passkey step's ceremony (#572): armed by `…/webauthn/options`,
-    // made by the test's authenticator, sent to `…/webauthn`.
-    const ceremony = async function (f, make) {
-      const done = await authnScreen.passkeyStep({ port: port,
-        jar: f.s.b.jar, opened: f.step }, make);
-      return formLike(done.answer);
-    };
-    const register = async function (name, key) {
-      const f = await firstStep(name, true);
-      return ceremony(f, function (c) {
-        return key.register(c.challenge, c.user.id);
-      });
-    };
-    const signIn = async function (name, key, passwordless) {
-      const f = await firstStep(name, passwordless);
-      return ceremony(f, function (c) {
-        return key.assert(c.challenge);
-      });
-    };
-    const usernameless = async function (key) {
-      const s = await screenFor();
-      // Armed and sent as the screen's page does (#571).
-      const armed = await authnScreen.passkeyOptions({ port: port,
-        jar: s.b.jar, opened: s.opened });
-      return authnScreen.act({ port: port, jar: s.b.jar, opened: s.opened,
-        path: '/authn-api/pending/' + encodeURIComponent(s.opened.id) +
-              '/passkey',
-        body: { credential: JSON.stringify(key.assert(armed.challenge)) } });
-    };
-    const redirected = function (r) {
-      return r.status === 302 || r.status === 303;
     };
 
     const keysFor = function (name, count) {
@@ -394,13 +224,13 @@ function childMain() {
     const pickAllow = await allowOf(pick, fives[3]);
     const named = (pick.step.view && pick.step.view.webauthn &&
                    pick.step.view.webauthn.chosen) || {};
-    note(pick.step.status === 200 && same(pickAllow, [fives[3]]) &&
+    note(pick.step.status === HttpStatus.OK && same(pickAllow, [fives[3]]) &&
          named.name === 'Key 3' && !choicesOf(pick),
          '3a. a chosen key draws the ceremony naming only it, with a way ' +
          'back', pick.step.status + ' ' + JSON.stringify(pickAllow) +
            ' ' + pick.step.text.slice(0, 300));
     const stray = await chosen(f5, twos[0]);
-    note(stray.step.status === 200 && choicesOf(stray) === 5 &&
+    note(stray.step.status === HttpStatus.OK && choicesOf(stray) === 5 &&
          (await allowOf(stray, twos[0])) === null,
          '3b. a key that is not this person\'s is not a choice: the list ' +
          'again', stray.step.status);
@@ -430,7 +260,10 @@ function run(t) {
     STS_HTTPS: 'false' });
   delete env.CONFIG_FILE;
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       cwd: ROOT, env: env, encoding: 'utf8', timeout: 180000,
       maxBuffer: 256 * 1024 * 1024 });
   let findings = null;

@@ -86,7 +86,6 @@
 // builds a default instance at load, as loading this module always did.
 // ---------------------------------------------------------------------------
 
-import app = require('../common/app');
 import admin = require('./admin');
 import helpers = require('../common/helpers');
 import config = require('../common/config');
@@ -101,9 +100,9 @@ import InstanceSlot = require('../common/instance_slot');
 // this module's tables for the encryption namespace. Safe at the top: this
 // module is built at 18b, long after what server_prose.ts requires.
 import serverProse = require('../common/server_prose');
+import HttpStatus = require('../common/http_status');
 
 type Req = any;
-type Res = any;
 type Json = any;
 
 interface EncryptionAdminDeps {
@@ -367,19 +366,18 @@ const DATA_CLASSES = [
   },
   {
     label: 'person-private-key',
-    what: 'The assertion signing key pairs `/admin/pki` issues to a PERSON — ' +
-          '`stsAssertionPrivateKey` (2026-09-11) and, for RFC 7522, ' +
-          '`stsSamlAssertionPrivateKey` (2026-09-13)',
-    where: 'an attribute on that person’s own entry under `ou=users`',
+    what: 'The private half of an assertion signing key pair an EARLIER ' +
+          'version issued to a PERSON — `stsAssertionPrivateKey` and, for ' +
+          'RFC 7522, `stsSamlAssertionPrivateKey`. Since #3036 a person’s ' +
+          'key pair is handed over once and its private half is not stored',
+    where: 'an attribute on that person’s own entry under `ou=users`, until ' +
+           'its key pair is revoked, replaced or expires',
     sealed: true,
-    why: 'The same mechanism as the application’s above and deliberately not ' +
-         'a new one, with one difference that is a fact about the two ' +
-         'holders: an application’s private key is OPENED for a reader that ' +
-         'came through `applications.js`, and nothing draws a person’s entry ' +
-         'through a module that would open theirs — so this one is handed ' +
-         'over ONCE, by the act that creates it, and is ciphertext ' +
-         'everywhere afterwards. A console page that printed a person’s ' +
-         'private key on every visit was the alternative.'
+    why: 'The same mechanism as the application’s above. Nothing opens it ' +
+         'for use: only the issue and revoke doors, to learn which key pair ' +
+         'a value belongs to so it can be kept or dropped. A copy is left ' +
+         'in place rather than deleted on upgrade, by the owner’s decision ' +
+         'on #3036, and goes with its key pair.'
   },
   {
     label: 'federation-encryption-key',
@@ -488,7 +486,7 @@ const DATA_CLASSES = [
   },
   {
     label: null,
-    what: 'The eleven post-quantum keys per realm, the TLS server ' +
+    what: 'The post-quantum keys per realm, the TLS server ' +
           'certificate, and the SPIFFE authorities',
     where: 'memory, for the life of the process',
     sealed: false,
@@ -513,6 +511,21 @@ const DATA_CLASSES = [
          'persist, and withheld — ciphertext included — from every LDAP ' +
          'search, page and `/admin-api` reply, which carry the certificate ' +
          'only.'
+  },
+  // Last, for the reason the row above is (#1668).
+  {
+    label: 'wstrust-decryption-key',
+    what: 'An application’s own WS-Trust decryption private key (#1668) — ' +
+          '`wstrustDecryptionPrivateKey`: what a WS-Trust request for that ' +
+          'application, encrypted to its certificate, is decrypted with',
+    where: 'an attribute on the application’s own entry under ' +
+           '`ou=applications`',
+    sealed: true,
+    why: 'Whoever holds it reads every request encrypted to that ' +
+         'application — the credentials and claims the encryption keeps ' +
+         'off the wire. Sealed at rest wherever keys persist, and withheld ' +
+         '— ciphertext included — from every LDAP search, page and ' +
+         '`/admin-api` reply, which carry the certificate only.'
   }
 ];
 
@@ -579,7 +592,7 @@ const NOTES = Object.freeze({
     'That layer is the operator\'s — LUKS or an encrypted ZFS dataset ' +
     'under PGDATA, a cloud disk with a customer-managed key, or one of ' +
     'the PostgreSQL forks that has TDE, since the community build has ' +
-    'none. docs/encryption-at-rest.md is this repository\'s write-up ' +
+    'none. docs/v1.2.x/encryption-at-rest.md is this repository\'s write-up ' +
     'of the options.',
   keyResidency:
     'AND THE KEY MUST NOT LIVE ON THE DISK IT PROTECTS. A key file on ' +
@@ -587,6 +600,29 @@ const NOTES = Object.freeze({
     'whoever takes the volume; that is fine for a development stack ' +
     'and is why the `file` provider is the default, and it is not a ' +
     'deployment. keys.kekProvider selects a secret store instead.',
+  memory:
+    'WHAT IS IN MEMORY, IN THE PROCESS THAT DREW THIS PAGE (ASVS 11.7.2). ' +
+    'Private keys OpenSSL parses are held in its secure heap where one is ' +
+    'on; the key-encryption key and every data key are held as KeyObjects, ' +
+    'never as text; a data key unused for keys.dataKeyIdleS is dropped and ' +
+    'unwrapped again at its next use; and core dumps are off. The ' +
+    'key-encryption key stays in this process for its whole life unless it ' +
+    'is in a key management service or an HSM, and a key in memory is ' +
+    'released rather than wiped when it is dropped: this narrows what a ' +
+    'snapshot of the memory holds, it does not take the keys out of it.',
+  signingKeys:
+    'WHERE THIS REALM SIGNS (#1955). With keys.signingKeyStore pkcs11 ' +
+    'the classical signing keys listed as in the HSM were made in the ' +
+    'token keys.signingKeyToken names and never leave it: every ' +
+    'signature and decryption with them is a PKCS#11 call, made off the ' +
+    'event loop (C_SignAsync, C_DecryptAsync, C_DeriveKeyAsync). A ' +
+    'blocking call is made only while keys.pkcs11SynchronousSign is on, ' +
+    'for a module with no asynchronous call; otherwise it is refused ' +
+    '(STS-KEYS-0209). ' +
+    'Post-quantum keys are always made ' +
+    'in software, because no PKCS#11 module here offers ML-DSA or ' +
+    'SLH-DSA, and so is any curve the module does not make. The ' +
+    'setting applies to key sets made or rotated after it changes.',
   accountingNote: 'Counted at the ONE funnel both operations pass through — ' +
     '`crypto.js`’s `encryptWithDek()` and `decryptWithDek()`, with ' +
     'the data encryption keys’ own wraps and unwraps under ' +
@@ -719,6 +755,50 @@ class EncryptionAdmin {
     };
   }
 
+  /**
+   * What this process holds in memory (ASVS 11.7.2): `memory_protection`'s
+   * status, `keystore.dataKeyResidency()` and where the key-encryption key
+   * is. A status that cannot be read is answered as unknown rather than
+   * failing the page.
+   *
+   * @param report - `keystore.report()`
+   * @returns the member
+   */
+  memoryJson(report: Json): Json {
+    const { log, keystore } = this.deps;
+    log.debug('Entering EncryptionAdmin.memoryJson().');
+    let status: Json = null;
+    try {
+      status = require('../common/memory_protection').status();
+    } catch (e) {
+      log.debug('Caught in EncryptionAdmin.memoryJson(): ' +
+                ((e && e.message) || e));
+      status = null;
+    }
+    const heap = (status && status.secureHeap) || {};
+    const core = (status && status.coreDumps) || {};
+    const out = {
+      secureHeap: {
+        enabled: !!heap.enabled,
+        configuredBytes: Number(heap.configuredBytes) || 0,
+        totalBytes: Number(heap.totalBytes) || 0,
+        usedBytes: Number(heap.usedBytes) || 0,
+        // `locked`, `unlocked` (an arena mlock refused: it may be swapped)
+        // or `off`; read from the kernel, never from the limit.
+        state: String(heap.state || 'off')
+      },
+      coreDumps: {
+        known: !!core.known,
+        disabled: !!core.disabled
+      },
+      dataKeys: keystore.dataKeyResidency(),
+      kekInProcess: !!report.kekRead && !report.kekInKms,
+      note: NOTES.memory
+    };
+    log.debug('Leaving EncryptionAdmin.memoryJson().');
+    return out;
+  }
+
   // ---------------------------------------------------------------------------
   // THE MODEL. Built once and rendered twice — HTML and `?format=json` — which
   // is `respond()`'s contract and the reason `/admin-api/encryption` cannot
@@ -827,6 +907,27 @@ class EncryptionAdmin {
         // key file beside the database volume.
         keyResidency: NOTES.keyResidency
       },
+      // THIS REALM'S SIGNING KEYS, IN THE HSM OR NOT (#1955 P8): which of
+      // them are, by algorithm, never a key. A realm that asks for the HSM
+      // and cannot have it answers `refused` rather than failing the page.
+      signingKeys: (function () {
+        try {
+          return Object.assign(helpers.hsmKeyReport(), { refused: false,
+            note: NOTES.signingKeys });
+        } catch (e) {
+          log.debug('Caught in EncryptionAdmin.encryptionJson(): ' +
+                    ((e && e.message) || e));
+          return { store: String(config.value('keys.signingKeyStore') ||
+                                 'software'),
+                   token: '', inHsm: [], inSoftware: [], refused: true,
+                   note: NOTES.signingKeys };
+        }
+      })(),
+      // WHAT THIS PROCESS HOLDS IN MEMORY (ASVS 11.7.2): the secure heap,
+      // the core-dump limit, the data keys in memory and dropped, and where
+      // the key-encryption key is. Never a key. A process's own answer: a
+      // worker that draws the page answers for itself.
+      memory: self.memoryJson(report),
       store: store,
       classes: classes,
       unclassified: unclassified,
@@ -939,7 +1040,14 @@ class EncryptionAdmin {
                  : null,
                values: d.values === undefined ? null : d.values,
                countedAt: d.countedAt
-                 ? new Date(d.countedAt).toISOString() : null };
+                 ? new Date(d.countedAt).toISOString() : null,
+               // ENCRYPTIONS (ASVS 5.0.0 11.3.4): reserved under the key
+               // across every process, and its bound; null for a key that
+               // is not bound (AES-SIV).
+               encryptions: d.encryptions === undefined ? null
+                 : d.encryptions,
+               maxEncryptions: d.maxEncryptions === undefined ? null
+                 : d.maxEncryptions };
     });
     let lifecycle: Json = null;
     try {
@@ -986,7 +1094,8 @@ class EncryptionAdmin {
     const action = String(b.action || '').trim();
     if (EncryptionAdmin.ACTIONS.indexOf(action) < 0) {
       log.debug('Leaving EncryptionAdmin.dataKeysAction(). Unknown action.');
-      return { ok: false, errorCode: 'STS-ADMIN-0012', status: 400,
+      return { ok: false, errorCode: 'STS-ADMIN-0012', status:
+        HttpStatus.BAD_REQUEST,
                errors: ['Unknown action "' + action + '". The actions here ' +
                         'are: ' + EncryptionAdmin.ACTIONS.join(', ') + '.'] };
     }
@@ -1015,7 +1124,8 @@ class EncryptionAdmin {
     if (!answer.ok) {
       log.debug('Leaving EncryptionAdmin.dataKeysAction(). Refused.');
       return { ok: false, errorCode: answer.errorCode,
-               status: answer.status || 400, errors: [answer.why] };
+               status: answer.status || HttpStatus.BAD_REQUEST, errors: [answer
+                 .why] };
     }
     log.debug('Leaving EncryptionAdmin.dataKeysAction(). ' + answer.runId);
     return {
@@ -1057,11 +1167,10 @@ class EncryptionAdmin {
   /**
    * Registers `GET /admin/encryption`.
    *
-   * @param app - the shared express app
+   * @param _app - the shared express app
    */
-  registerRoutes(app: { get: Function; post: Function }): void {
-    const { log, admin } = this.deps;
-    const self = this;
+  registerRoutes(_app: { get: Function; post: Function }): void {
+    const { log } = this.deps;
     log.debug("Entering EncryptionAdmin.registerRoutes().");
     log.debug("Leaving EncryptionAdmin.registerRoutes().");
   }

@@ -14,6 +14,9 @@
           ],
           "description": [
             "IYA STS directory. Every bind succeeds; nothing here is a real account."
+          ],
+          "stsbacklinkversion": [
+            "1"
           ]
         }
       },
@@ -318,6 +321,21 @@
         }
       },
       {
+        "dn": "ou=pepClusters,@@BASE@@",
+        "attributes": {
+          "objectclass": [
+            "top",
+            "organizationalUnit"
+          ],
+          "ou": [
+            "pepClusters"
+          ],
+          "description": [
+            "Logical clusters of remote XACML Policy Enforcement Points that share one configuration: the reverse proxy, the managed settings and the listener definitions are held on the cluster once, and every member pulls them as its own, differing only in its name and its addresses. xacml/xacml_pep_clusters.ts holds the schema."
+          ]
+        }
+      },
+      {
         "dn": "ou=signerTrustAnchors,@@BASE@@",
         "attributes": {
           "objectclass": [
@@ -434,6 +452,9 @@
           ]
         },
         "after": {
+          "memberof": [
+            "cn=developers,ou=groups,@@BASE@@"
+          ],
           "schacdateofbirth": [
             "19671116"
           ],
@@ -495,6 +516,9 @@
           ]
         },
         "after": {
+          "memberof": [
+            "cn=developers,ou=groups,@@BASE@@"
+          ],
           "schacdateofbirth": [
             "19680309"
           ],
@@ -556,6 +580,9 @@
           ]
         },
         "after": {
+          "memberof": [
+            "cn=directory-admins,ou=groups,@@BASE@@"
+          ],
           "schacdateofbirth": [
             "19800223"
           ],
@@ -697,6 +724,9 @@
           ]
         },
         "after": {
+          "memberof": [
+            "cn=remote-peps,ou=groups,@@BASE@@"
+          ],
           "givenname": [
             "Diego"
           ],
@@ -768,6 +798,9 @@
           ]
         },
         "after": {
+          "memberof": [
+            "cn=xacml-users,ou=groups,@@BASE@@"
+          ],
           "givenname": [
             "Freya"
           ],
@@ -847,6 +880,9 @@
           ],
           "description": [
             "The STS directory. A simple bind is verified against the entry's userPassword."
+          ],
+          "stsbacklinkversion": [
+            "1"
           ]
         }
       },
@@ -1151,6 +1187,21 @@
         }
       },
       {
+        "dn": "ou=pepClusters,@@BASE@@",
+        "attributes": {
+          "objectclass": [
+            "top",
+            "organizationalUnit"
+          ],
+          "ou": [
+            "pepClusters"
+          ],
+          "description": [
+            "Logical clusters of remote XACML Policy Enforcement Points that share one configuration: the reverse proxy, the managed settings and the listener definitions are held on the cluster once, and every member pulls them as its own, differing only in its name and its addresses. xacml/xacml_pep_clusters.ts holds the schema."
+          ]
+        }
+      },
+      {
         "dn": "ou=signerTrustAnchors,@@BASE@@",
         "attributes": {
           "objectclass": [
@@ -1277,7 +1328,7 @@
           "oauth2"
         ],
         "oauthAudience": [
-          "@@BASE@@/admin-api"
+          "https://localhost:8081/realm/seedp/admin-api"
         ],
         "oauthPermissionBaseUri": "urn:sts:admin-api:",
         "oauthPermission": [
@@ -1286,14 +1337,15 @@
           "admin:security|The /admin-api operations that change security: policies, the policies an object names, the Security Administrator role and its holders' accounts (SECURITY_ADMIN)",
           "admin:console|The admin console's own operations under /admin-api/console (ADMIN_CONSOLE)",
           "owner:read|Read what the person owns, through /admin-api (OWNER_READ)",
-          "owner:write|Change what the person owns, through /admin-api (OWNER_WRITE)"
+          "owner:write|Change what the person owns, through /admin-api (OWNER_WRITE)",
+          "xacml:pep-audit|A remote PEP pushing the records of the decisions it made to the audit log, at /admin-api/pep-audit (REMOTE_PEPS)"
         ]
       },
       "registration": {
         "client_id": "sts-management-api",
         "client_name": "Management API",
         "client_id_issued_at": "@@ISSUED@@",
-        "client_uri": "@@BASE@@/admin-api",
+        "client_uri": "https://localhost:8081/realm/seedp/admin-api",
         "application_type": "web",
         "redirect_uris": [],
         "grant_types": [],
@@ -1317,18 +1369,20 @@
           "oauth2"
         ],
         "oauthAudience": [
-          "@@BASE@@/account-api"
+          "https://localhost:8081/realm/seedp/account-api"
         ],
         "oauthPermissionBaseUri": "urn:sts:account-api:",
         "oauthPermission": [
-          "account:manage|The person's own account, through /account-api"
+          "account:manage|The person's own account, through /account-api",
+          "account:read|Read the person's own account, through /account-api, and change nothing",
+          "ssh:certificate|The person's SSH user certificates, through /account-api/ssh/certificates"
         ]
       },
       "registration": {
         "client_id": "sts-account-api",
         "client_name": "Account API",
         "client_id_issued_at": "@@ISSUED@@",
-        "client_uri": "@@BASE@@/account-api",
+        "client_uri": "https://localhost:8081/realm/seedp/account-api",
         "application_type": "web",
         "redirect_uris": [],
         "grant_types": [],
@@ -1352,19 +1406,20 @@
           "oauth2"
         ],
         "oauthAudience": [
-          "@@BASE@@/report-api"
+          "https://localhost:8081/realm/seedp/report-api"
         ],
         "oauthPermissionBaseUri": "urn:sts:report-api:",
         "oauthPermission": [
           "report:use|Reports as a user (REPORT_USE)",
-          "report:admin|Reports as an administrator (REPORT_ADMIN)"
+          "report:admin|Reports as an administrator (REPORT_ADMIN)",
+          "report:read|Read reports, with the report role held (REPORT_USE or REPORT_ADMIN), and change nothing"
         ]
       },
       "registration": {
         "client_id": "sts-report-api",
         "client_name": "Reporting API",
         "client_id_issued_at": "@@ISSUED@@",
-        "client_uri": "@@BASE@@/report-api",
+        "client_uri": "https://localhost:8081/realm/seedp/report-api",
         "application_type": "web",
         "redirect_uris": [],
         "grant_types": [],
@@ -1388,7 +1443,7 @@
           "oauth2"
         ],
         "oauthAudience": [
-          "@@BASE@@/access/v1"
+          "https://localhost:8081/realm/seedp/access/v1"
         ],
         "oauthPermissionBaseUri": "urn:sts:authzen-api:",
         "oauthPermission": [
@@ -1399,7 +1454,42 @@
         "client_id": "sts-authzen-api",
         "client_name": "AuthZEN API",
         "client_id_issued_at": "@@ISSUED@@",
-        "client_uri": "@@BASE@@/access/v1",
+        "client_uri": "https://localhost:8081/realm/seedp/access/v1",
+        "application_type": "web",
+        "redirect_uris": [],
+        "grant_types": [],
+        "response_types": [],
+        "scope": ""
+      }
+    },
+    {
+      "identifier": "sts-xacml-pep-api",
+      "name": "Remote PEP API",
+      "kinds": [
+        "oauth2-resource-server"
+      ],
+      "protocols": [
+        "OAuth 2.0"
+      ],
+      "realmScope": "every",
+      "description": "seeded at startup: this service's own remote PEP API at /xacml/pep and POST /xacml/pip, as an OAuth 2.0 resource (applications.seedInternal)",
+      "attributes": {
+        "appAllowedProtocol": [
+          "oauth2"
+        ],
+        "oauthAudience": [
+          "https://localhost:8081/realm/seedp/xacml/pep"
+        ],
+        "oauthPermissionBaseUri": "urn:sts:xacml-pep-api:",
+        "oauthPermission": [
+          "xacml:pep|A remote PEP registering, pulling the policies and the catalogues, reporting heartbeats and asking the PIP at /xacml/pep and /xacml/pip (REMOTE_PEPS)"
+        ]
+      },
+      "registration": {
+        "client_id": "sts-xacml-pep-api",
+        "client_name": "Remote PEP API",
+        "client_id_issued_at": "@@ISSUED@@",
+        "client_uri": "https://localhost:8081/realm/seedp/xacml/pep",
         "application_type": "web",
         "redirect_uris": [],
         "grant_types": [],
@@ -1423,7 +1513,7 @@
           "oauth2"
         ],
         "oauthAudience": [
-          "@@BASE@@/uma"
+          "https://localhost:8081/realm/seedp/uma"
         ],
         "oauthPermissionBaseUri": "urn:sts:uma-protection-api:",
         "oauthPermission": [
@@ -1434,7 +1524,7 @@
         "client_id": "sts-uma-protection-api",
         "client_name": "UMA protection API",
         "client_id_issued_at": "@@ISSUED@@",
-        "client_uri": "@@BASE@@/uma",
+        "client_uri": "https://localhost:8081/realm/seedp/uma",
         "application_type": "web",
         "redirect_uris": [],
         "grant_types": [],
@@ -1458,14 +1548,14 @@
           "oauth2"
         ],
         "oauthAudience": [
-          "@@BASE@@/resource"
+          "https://localhost:8081/realm/seedp/resource"
         ]
       },
       "registration": {
         "client_id": "sts-resource",
         "client_name": "Default resource",
         "client_id_issued_at": "@@ISSUED@@",
-        "client_uri": "@@BASE@@/resource",
+        "client_uri": "https://localhost:8081/realm/seedp/resource",
         "application_type": "web",
         "redirect_uris": [],
         "grant_types": [],
@@ -1489,6 +1579,12 @@
         "appAllowedProtocol": [
           "oauth2",
           "oidc"
+        ],
+        "oauthResponseMode": [
+          "query",
+          "fragment",
+          "jwt",
+          "query.jwt"
         ],
         "oauthMaxAuthAgeS": "3600",
         "oauthRefreshTokenTtlS": "3600",
@@ -1515,14 +1611,14 @@
         "client_name": "Admin console",
         "client_id_issued_at": "@@ISSUED@@",
         "registration_access_token": "@@RANDOM@@",
-        "registration_client_uri": "@@BASE@@/oauth2/register/sts-admin-console",
-        "client_uri": "@@BASE@@/admin",
+        "registration_client_uri": "https://localhost:8081/oauth2/register/sts-admin-console",
+        "client_uri": "https://localhost:8081/admin",
         "application_type": "web",
         "redirect_uris": [
-          "@@BASE@@/admin/callback"
+          "https://localhost:8081/admin/callback"
         ],
         "post_logout_redirect_uris": [
-          "@@BASE@@/admin"
+          "https://localhost:8081/admin"
         ],
         "grant_types": [
           "authorization_code",
@@ -1552,11 +1648,18 @@
           "oauth2",
           "oidc"
         ],
+        "oauthResponseMode": [
+          "query",
+          "fragment",
+          "jwt",
+          "query.jwt"
+        ],
         "oauthMaxAuthAgeS": "28800",
         "oauthRefreshTokenTtlS": "28800",
         "oauthRefreshIdleSeconds": "3600",
         "oauthDelegatedPermission": [
           "urn:sts:account-api:account:manage",
+          "urn:sts:account-api:account:read",
           "urn:sts:admin-api:owner:read",
           "urn:sts:admin-api:owner:write"
         ],
@@ -1566,6 +1669,7 @@
           "email",
           "offline_access",
           "account:manage",
+          "account:read",
           "owner:read",
           "owner:write"
         ]
@@ -1575,14 +1679,14 @@
         "client_name": "User portal",
         "client_id_issued_at": "@@ISSUED@@",
         "registration_access_token": "@@RANDOM@@",
-        "registration_client_uri": "@@BASE@@/oauth2/register/sts-user-portal",
-        "client_uri": "@@BASE@@/portal",
+        "registration_client_uri": "https://localhost:8081/oauth2/register/sts-user-portal",
+        "client_uri": "https://localhost:8081/portal",
         "application_type": "web",
         "redirect_uris": [
-          "@@BASE@@/portal/callback"
+          "https://localhost:8081/portal/callback"
         ],
         "post_logout_redirect_uris": [
-          "@@BASE@@/portal"
+          "https://localhost:8081/portal"
         ],
         "grant_types": [
           "authorization_code",
@@ -1612,20 +1716,26 @@
           "oauth2",
           "oidc"
         ],
+        "oauthResponseMode": [
+          "query",
+          "fragment",
+          "jwt",
+          "query.jwt"
+        ],
         "oauthMaxAuthAgeS": "3600",
         "oauthRefreshTokenTtlS": "3600",
         "oauthRefreshIdleSeconds": "900",
         "oauthDelegatedPermission": [
           "urn:sts:report-api:report:use",
-          "urn:sts:report-api:report:admin"
+          "urn:sts:report-api:report:admin",
+          "urn:sts:report-api:report:read"
         ],
         "oauthGlobalConsent": [
           "openid",
           "profile",
-          "email",
-          "offline_access",
           "report:use",
-          "report:admin"
+          "report:admin",
+          "report:read"
         ]
       },
       "registration": {
@@ -1633,14 +1743,14 @@
         "client_name": "Reports",
         "client_id_issued_at": "@@ISSUED@@",
         "registration_access_token": "@@RANDOM@@",
-        "registration_client_uri": "@@BASE@@/oauth2/register/sts-report",
-        "client_uri": "@@BASE@@/report",
+        "registration_client_uri": "https://localhost:8081/oauth2/register/sts-report",
+        "client_uri": "https://localhost:8081/report",
         "application_type": "web",
         "redirect_uris": [
-          "@@BASE@@/report/callback"
+          "https://localhost:8081/report/callback"
         ],
         "post_logout_redirect_uris": [
-          "@@BASE@@/report"
+          "https://localhost:8081/report"
         ],
         "grant_types": [
           "authorization_code",
@@ -1649,7 +1759,49 @@
         "response_types": [
           "code"
         ],
-        "scope": "openid profile email offline_access",
+        "scope": "openid profile",
+        "token_endpoint_auth_method": "none"
+      }
+    },
+    {
+      "identifier": "sts-remote-pep",
+      "name": "Remote PEP",
+      "kinds": [
+        "oauth2-client"
+      ],
+      "protocols": [
+        "OAuth 2.0"
+      ],
+      "realmScope": "every",
+      "description": "seeded at startup: the client a remote XACML PEP presents its RFC 7523 self-assertion through, for a token to push its decision records to /admin-api (applications.seedInternal)",
+      "attributes": {
+        "appAllowedProtocol": [
+          "oauth2"
+        ],
+        "oauthDelegatedPermission": [
+          "urn:sts:admin-api:xacml:pep-audit",
+          "urn:sts:xacml-pep-api:xacml:pep",
+          "urn:sts:authzen-api:authzen:evaluate"
+        ],
+        "oauthGlobalConsent": [
+          "xacml:pep-audit",
+          "xacml:pep",
+          "authzen:evaluate"
+        ]
+      },
+      "registration": {
+        "client_id": "sts-remote-pep",
+        "client_name": "Remote PEP",
+        "client_id_issued_at": "@@ISSUED@@",
+        "registration_access_token": "@@RANDOM@@",
+        "registration_client_uri": "https://localhost:8081/oauth2/register/sts-remote-pep",
+        "application_type": "web",
+        "redirect_uris": [],
+        "grant_types": [
+          "urn:ietf:params:oauth:grant-type:jwt-bearer"
+        ],
+        "response_types": [],
+        "scope": "",
         "token_endpoint_auth_method": "none"
       }
     },
@@ -1680,10 +1832,10 @@
         "client_name": "API client",
         "client_id_issued_at": "@@ISSUED@@",
         "client_secret": "@@RANDOM@@",
-        "client_secret_expires_at": 0,
+        "client_secret_expires_at": 1829491904,
         "registration_access_token": "@@RANDOM@@",
-        "registration_client_uri": "@@BASE@@/oauth2/register/sts-api-client",
-        "client_uri": "@@BASE@@/admin/api-explorer",
+        "registration_client_uri": "https://localhost:8081/oauth2/register/sts-api-client",
+        "client_uri": "https://localhost:8081/admin/api-explorer",
         "application_type": "web",
         "redirect_uris": [],
         "grant_types": [

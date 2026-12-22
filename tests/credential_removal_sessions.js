@@ -55,11 +55,15 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'credential_removal_sessions',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
 function childMain() {
   const ROOT = process.env.CRS_ROOT;
+  // An address compared by parsing it (`protocol/url_match.js`),
+  // required here: this function runs in a child of its own.
+  const urls = require(ROOT + '/tests/protocol/url_match.js');
   const OUT = process.env.CRS_OUT;
   const http = require('http');
   const nodeCrypto = require('crypto');
@@ -101,7 +105,8 @@ function childMain() {
             let json = null;
             try {
               json = JSON.parse(text);
-            } catch (e) {
+            } catch {
+              // Not JSON: the fallback below is what is read.
               json = null;
             }
             resolve({ status: res.statusCode, headers: res.headers,
@@ -227,7 +232,8 @@ function childMain() {
     r.json = function () {
       try {
         return JSON.parse(r.body);
-      } catch (e) {
+      } catch {
+        // Not JSON: the fallback below is what is read.
         return null;
       }
     };
@@ -288,7 +294,7 @@ function childMain() {
       return { verifier: verifier, start: start };
     };
     const codeIn = function (location) {
-      return location && String(location).indexOf(REDIRECT) === 0
+      return location && urls.isAt(location, REDIRECT)
         ? new URL(String(location)).searchParams.get('code') : null;
     };
     const redeem = async function (b, code, verifier) {
@@ -414,7 +420,7 @@ function childMain() {
     const removed = await callAccount('POST', '/account-api/keys/remove',
       ALICE, { credentialId: a.keyA.credentialId });
     const removedJson = removed.json || {};
-    note(removed.status === 200 && removedJson.ok === true &&
+    note(removed.status === HttpStatus.OK && removedJson.ok === true &&
          removedJson.sessionsEnded === 1 &&
          /The session signed in with it has ended\./
            .test(String(removedJson.message || '')),
@@ -429,13 +435,14 @@ function childMain() {
     note(!(await stillSignedIn(a.one.b)),
          '1c. key A\'s session cookie no longer signs its browser in');
     const r1 = await refreshes(a.one.refresh);
-    note(r1.status === 400 && r1.json && r1.json.error === 'invalid_grant',
+    note(r1.status === HttpStatus.BAD_REQUEST && r1.json && r1.json
+      .error === 'invalid_grant',
          '1d. and the refresh token issued on it is refused (invalid_grant)',
          r1.status + ' ' + r1.text.slice(0, 160));
     note(await stillSignedIn(a.two.b),
          '1e. key B\'s session still signs its browser in');
     const r2 = await refreshes(a.two.refresh);
-    note(r2.status === 200 && r2.json && !!r2.json.access_token,
+    note(r2.status === HttpStatus.OK && r2.json && !!r2.json.access_token,
          '1f. and the refresh token issued on it still works',
          r2.status + ' ' + r2.text.slice(0, 160));
     note(audit.list().some(function (r) {
@@ -466,11 +473,12 @@ function childMain() {
          '2b. the audit row counts it', JSON.stringify(clearRow &&
                                                          clearRow.detail));
     const r3 = await refreshes(bob.one.refresh);
-    note(!(await stillSignedIn(bob.one.b)) && r3.status === 400,
+    note(!(await stillSignedIn(bob.one.b)) && r3
+      .status === HttpStatus.BAD_REQUEST,
          '2c. key C\'s session and its refresh token are refused',
          r3.status + ' ' + r3.text.slice(0, 160));
     const r4 = await refreshes(bob.two.refresh);
-    note(await stillSignedIn(bob.two.b) && r4.status === 200,
+    note(await stillSignedIn(bob.two.b) && r4.status === HttpStatus.OK,
          '2d. key D\'s session and its refresh token still work',
          r4.status + ' ' + r4.text.slice(0, 160));
 
@@ -502,7 +510,7 @@ function childMain() {
     byCode = sessionFor(CAROL, ['pwd', 'otp'], 'mfa', { kind: 'totp' });
     const totpRemoved = await callAccount('POST', '/account-api/mfa', CAROL,
                                           { action: 'remove' });
-    note(totpRemoved.status === 200 && totpRemoved.json &&
+    note(totpRemoved.status === HttpStatus.OK && totpRemoved.json &&
          totpRemoved.json.sessionsEnded === 1 && !live(byCode) &&
          live(byPassword),
          '3b. the portal\'s remove does the same',
@@ -577,7 +585,7 @@ function childMain() {
                          { kind: 'email-code' });
     const emailOff = await callAccount('POST', '/account-api/mfa', ERIN,
                                        { action: 'email-factor-off' });
-    note(emailOff.status === 200 && emailOff.json &&
+    note(emailOff.status === HttpStatus.OK && emailOff.json &&
          emailOff.json.sessionsEnded === 1 && !live(byEmail) && live(byLink),
          '5b. the portal\'s email-factor-off does the same',
          emailOff.status + ' ' + JSON.stringify(emailOff.json).slice(0, 300));
@@ -617,7 +625,10 @@ function run(t) {
     STS_HTTPS: 'false' });
   delete env.CONFIG_FILE;
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       cwd: ROOT, env: env, encoding: 'utf8', timeout: 240000,
       maxBuffer: 256 * 1024 * 1024 });
   let findings = null;

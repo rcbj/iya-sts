@@ -189,22 +189,25 @@ const PROOF_TYP = 'dpop+jwt';
 // key both parties would have to know, and never `none` — which is exactly
 // what `JWS_ASYMMETRIC_ALGS` is.
 //
-// THE THREE ML-DSA ALGORITHMS, AND NO OTHER POST-QUANTUM ONE (#150). DPoP
-// binds a token to a key through `cnf.jkt`, the RFC 7638 JWK Thumbprint, so
-// an algorithm is usable here only where its key type has thumbprint members
-// defined. RFC 9964 defines them for `kty: "AKP"` (`alg`, `kty`, `pub`) and
-// registers ML-DSA-44, ML-DSA-65 and ML-DSA-87 in the JOSE registry, so those
-// three bind exactly as an EC key does. SLH-DSA and the composites are not
-// JOSE-registered algorithms — this service signs them under their draft
-// names — and a proof in one would verify and bind to a name no client could
-// interoperate on, so they stay out until the registry names them. Until
-// #150 every post-quantum algorithm was excluded, for want of a thumbprint.
-const DPOP_PQ_ALGS = Object.freeze(['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']);
-const SIGNING_ALGS: string[] = stsCrypto.JWS_ASYMMETRIC_ALGS.filter(
-  function (alg) {
-    return stsCrypto.JWS_ALGS[alg].family !== 'pq' ||
-      DPOP_PQ_ALGS.indexOf(alg) >= 0;
-  });
+// EVERY POST-QUANTUM ALGORITHM, SINCE 2026-12-08 (rcbj: "accept all PQC
+// algorithms for DPoP proofs"). DPoP binds a token to a key through
+// `cnf.jkt`, the RFC 7638 JWK Thumbprint, so an algorithm is usable here only
+// where its key type has thumbprint members defined. RFC 9964 defines them
+// for `kty: "AKP"` (`alg`, `kty`, `pub`), and every post-quantum JOSE row is
+// an AKP key — the three ML-DSA sets, the two SLH-DSA `128s` sets and the six
+// composites — so each binds exactly as an EC key does, and an AKP key names
+// its one algorithm, which `verifyProof()` holds to the header's `alg`.
+//
+// #150 admitted the three ML-DSA sets only, because they alone are in the
+// JOSE registry: SLH-DSA (draft-ietf-cose-sphincs-plus) and the composites
+// (draft-ietf-jose-pq-composite-sigs-03) are signed under DRAFT names, and a
+// proof in one binds to a name a later revision may change. That is now the
+// stated cost rather than a refusal: the names are the ones the rest of this
+// service and the debugger use, and the composite revision is pinned in
+// `algorithm_registry.js`. `keys.postQuantumSigning` off and
+// `keys.acceptedSigningAlgorithms` still narrow what a proof may use, as for
+// every other JWS this realm checks (`common/signature_policy.ts`).
+const SIGNING_ALGS: string[] = stsCrypto.JWS_ASYMMETRIC_ALGS.slice(0);
 
 // RFC 9449 section 11.1: the acceptable window for a proof's `iat`. Short,
 // because the window is how long a captured proof stays useful for the same
@@ -216,7 +219,8 @@ const SIGNING_ALGS: string[] = stsCrypto.JWS_ASYMMETRIC_ALGS.filter(
 // const is the one thing a runtime override cannot reach. The export below
 // keeps its old name and is now the DEFAULT, for any reader that wanted the
 // number; `iatSkewSeconds()` is the live value.
-const IAT_SKEW_SECONDS = 300;
+import OauthOidcProperties = require('./properties');
+const IAT_SKEW_SECONDS = OauthOidcProperties.IAT_SKEW_SECONDS;
 
 // Replay detection (section 11.1). A `jti` seen once is refused thereafter. In
 // a real deployment this is a shared cache with an eviction policy; here it is
@@ -232,6 +236,8 @@ const IAT_SKEW_SECONDS = 300;
 // is not a positive number, which is what iatSkewSeconds() answers).
 const seenJtis = realms.map({
   persist: 'dpop.seenJtis',
+  // #1590 P2: a proof's jti is spent by the request that presented it.
+  independent: 'a DPoP proof\'s jti is spent when it is presented',
   retain: 'age',
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (seenS: unknown): number | null {
@@ -338,6 +344,8 @@ const PROOF_CLAIM = Symbol('sts.dpopProofClaim');
 // could carry.
 const issuedNonces = realms.map({
   persist: 'dpop.issuedNonces',
+  // #1590 P2: a nonce handed out stays the server's, whatever the answer.
+  independent: 'a DPoP nonce stands once it has been handed out',
   retain: 'age',
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (issuedS: unknown): number | null {
@@ -349,7 +357,7 @@ const issuedNonces = realms.map({
 });
 // The default of `oauth2.dpopNonceTtlS`, kept under its old name for the same
 // reason IAT_SKEW_SECONDS is.
-const NONCE_TTL_SECONDS = 300;
+const NONCE_TTL_SECONDS = OauthOidcProperties.NONCE_TTL_SECONDS;
 
 // The two stores above, described to `/admin/caches` (#74, rule 3ap). Both
 // values are the SECOND something was seen or issued; the deadline is that
@@ -956,13 +964,6 @@ class Dpop {
                                     'key material (' +
                   privateMembers.join(', ') + '), which RFC 9449 forbids.');
     }
-    if (jwk.kty !== spec.kty || (spec.crv && jwk.crv !== spec.crv)) {
-      log.debug("Leaving Dpop.verifyProof().");
-      return fail('STS-OAUTH-0102',
-                  'The DPoP proof header key (' + jwk.kty +
-                  (jwk.crv ? '/' + jwk.crv : '') +
-                  ') does not match its alg ' + header.alg + '.');
-    }
     // RFC 9964: an AKP key names its one algorithm, and it is a thumbprint
     // member, so a key for another parameter set is another key (#150).
     if (jwk.kty === 'AKP' && jwk.alg !== header.alg) {
@@ -971,6 +972,19 @@ class Dpop {
                   'The DPoP proof header key is an AKP key for ' +
                   String(jwk.alg) + ', which does not match its alg ' +
                   header.alg + '.');
+    }
+    // Whether the key can make this alg is common/crypto.js's question,
+    // answered from the key (`jwsAlgorithmsForKey()`), and not this file's.
+    // It was `kty` and `crv` compared with the JOSE table's row, and that
+    // row names ONE curve for EdDSA, Ed25519, although RFC 8037 section 3.1
+    // lets the key's curve choose: an Ed448 proof under the advertised
+    // EdDSA was refused here and nowhere else (#2708).
+    if (stsCrypto.jwsAlgorithmsForKey(jwk).indexOf(header.alg) === -1) {
+      log.debug("Leaving Dpop.verifyProof().");
+      return fail('STS-OAUTH-0102',
+                  'The DPoP proof header key (' + jwk.kty +
+                  (jwk.crv ? '/' + jwk.crv : '') +
+                  ') does not match its alg ' + header.alg + '.');
     }
 
     // Check 3: all required claims. Named individually so the client is told
@@ -1299,8 +1313,8 @@ class Dpop {
    */
   presentedAccessToken(req: Req, res: Res, where?: string,
                        options?: Json): Json | null {
-    const { log, errorCodes, vciError, stsCrypto, STS, jsonFromB64u,
-            jwtAccessToken, baseUrlOf, mtls, senderConstraints,
+    const { log, errorCodes, vciError, jsonFromB64u, jwtAccessToken,
+            baseUrlOf, mtls, senderConstraints,
             bcp } = this.deps;
     log.debug("Entering Dpop.presentedAccessToken(). where=" + where);
     const opts = options || {};

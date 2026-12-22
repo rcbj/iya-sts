@@ -76,7 +76,7 @@
 // **THE SIGNATURE GOES THROUGH `helpers.signJwtAs()` AND NOT THROUGH A SIGNER
 // OF ITS OWN**, which is what gives this family every algorithm the rest of
 // the service has, POST-QUANTUM ONES INCLUDED, for no code at all: ML-DSA at
-// three sizes, SLH-DSA at two and the six composite ML-DSA + traditional
+// three sizes, SLH-DSA at two and the seven composite ML-DSA + traditional
 // algorithms are already in that table because a client can ask for them on an
 // ID Token. `ssf.signingAlgorithm` picks one. A SET is exactly the document
 // where that matters most — it is a durable record of something that happened,
@@ -84,7 +84,7 @@
 // harvest-now-decrypt-later argument is actually about.
 // ---------------------------------------------------------------------------
 
-const { log, signJwtAs, signJwtAsAsync, randomId, nowSec, allSigningKeys,
+const { log, signJwtAs, signJwtAsAsync, randomId, nowSec,
   STS, kidNamesKey } = require('../common/helpers');
 const config = require('../common/config');
 // A leaf (it requires only `config` and `error_codes`): the two deliberate
@@ -94,9 +94,9 @@ const mode = require('../common/mode');
 // THE ONE PLACE THIS SERVICE VERIFIES A SIGNATURE, `common/crypto.js`
 // (2026-09-10). `verifySet()` below is what reads a SET back, and it goes
 // through that module like every other verification here. It is a LEAF (rule
-// 3r) — it requires npm packages, the vendored `xmldsig.js`, `config` and a
-// few leaves of its own, none of which requires this file — so this stays a
-// library that cannot join a cycle.
+// 3r) — it requires npm packages, `xmldsig.js` (this service's own since
+// #363), `config` and a few leaves of its own, none of which requires this
+// file — so this stays a library that cannot join a cycle.
 const stsCrypto = require('../common/crypto');
 const subjects = require('./ssf_subjects');
 // The catalogue, the lists and the common members (#1579).
@@ -425,6 +425,42 @@ const GENERATORS = {
     log.debug("Leaving generate().");
     return payload;
   },
+  // A REMOTE PEP'S POLICIES OR CATALOGUE MOVED (#2028): its name, what
+  // moved — `policies` and/or `catalogue`, in that order, nothing else —
+  // and the new token. No policy, ever: the PEP pulls with its own token.
+  [STS_PREFIX + 'pep-policies-changed']: function (values) {
+    log.debug("Entering generate().");
+    const v = values || {};
+    const asked = Array.isArray(v.changed) ? v.changed.map(String) : [];
+    const payload = {
+      pep: String(v.pep || ''),
+      changed: ['policies', 'catalogue'].filter(function (one) {
+        return asked.indexOf(one) >= 0;
+      }),
+      sync_token: String(v.sync_token || '')
+    };
+    log.debug("Leaving generate().");
+    return payload;
+  },
+  // AN AUTHZEN ACCESS REQUEST FINISHED (#2022): which task, how, and where
+  // its status is read. No result, ever: the PEP reads it with its own
+  // credential.
+  [STS_PREFIX + 'access-request-finished']: function (values) {
+    log.debug("Entering generate().");
+    const v = values || {};
+    const payload = {
+      task_id: String(v.task_id || ''),
+      // A status the model does not hold (none, for a sample built from
+      // no values) is written as `approved`, so the payload is always one.
+      status: ['approved', 'denied', 'expired', 'cancelled', 'failed']
+        .indexOf(String(v.status)) >= 0 ? String(v.status) : 'approved',
+      status_endpoint: String(v.status_endpoint || ''),
+      event_timestamp: Number(v.event_timestamp) ||
+                       Math.floor(Date.now() / 1000)
+    };
+    log.debug("Leaving generate().");
+    return payload;
+  },
   [STS_PREFIX + 'announcement']: function (values) {
     log.debug("Entering generate().");
     const v = values || {};
@@ -557,8 +593,9 @@ const CAEP_EVENTS = familyRows('caep');
 const RISC_EVENTS = familyRows('risc');
 
 /**
- * This service's own event types, about its keys and its people; none has a
- * subject.
+ * This service's own event types, about its keys and its people; only
+ * `pep-policies-changed` (#2028) and `access-request-finished` (#2022)
+ * have a subject, the application.
  */
 const STS_EVENTS = familyRows('sts');
 
@@ -1326,8 +1363,11 @@ function verifySet(token, header) {
             'here rather than invalid. Those are different sentences.' };
   }
   try {
+    // `publicKeyForHeader()` resolved a key this service holds, so an RSA
+    // one is held to 2048 rather than keys.peerRsaMinBits (#2479): a SET
+    // signed before the realm's mode or floor moved still verifies.
     stsCrypto.verifyCompactJws(token, resolved.key,
-      { algorithms: stsCrypto.JWS_ASYMMETRIC_ALGS });
+      { algorithms: stsCrypto.JWS_ASYMMETRIC_ALGS, rfcRsaFloor: true });
     log.debug('Leaving verifySet(). Verified.');
     return { verified: true,
       note: 'verified against this service\'s own ' +
@@ -1428,6 +1468,16 @@ module.exports = {
    * This service's event type for a change of the listener certificate.
    */
   TLS_CERTIFICATE_CHANGED: STS_PREFIX + 'tls-certificate-changed',
+  /**
+   * This service's event type telling a remote PEP embedded in an
+   * application that what it pulls changed (#2028).
+   */
+  PEP_POLICIES_CHANGED: STS_PREFIX + 'pep-policies-changed',
+  /**
+   * This service's event type telling an application that an AuthZEN
+   * access request it submitted finished (#2022).
+   */
+  ACCESS_REQUEST_FINISHED: STS_PREFIX + 'access-request-finished',
   STATUSES: STATUSES,
   supportedEventUris: supportedEventUris,
   validateEvent: validateEvent,

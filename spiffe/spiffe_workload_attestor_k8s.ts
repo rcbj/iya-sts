@@ -61,7 +61,8 @@ import OutboundTls = require('../common/outbound_tls');
 const IN_CLUSTER = '/var/run/secrets/kubernetes.io/serviceaccount';
 
 // SPIRE's defaultSecurePort: where a kubelet serves its authenticated API.
-const DEFAULT_SECURE_PORT = 10250;
+import SpiffeProperties = require('./properties');
+const DEFAULT_SECURE_PORT = SpiffeProperties.DEFAULT_SECURE_PORT;
 
 interface K8sDeps {
   log: typeof log;
@@ -141,8 +142,9 @@ class K8sWorkloadAttestor {
     const { log, fs } = this.deps;
     log.debug("Entering K8sWorkloadAttestor.readOptional(). " + path);
     try {
-      require('../common/outbound_tls').assertNamedFile(path);
-      const text = fs.readFileSync(path, 'utf8');
+      // Checked and read through one descriptor (#2247).
+      const text = require('../common/outbound_tls')
+        .readNamedFile(path, { fs: fs });
       log.debug("Leaving K8sWorkloadAttestor.readOptional().");
       return text;
     } catch (e) {
@@ -190,9 +192,7 @@ class K8sWorkloadAttestor {
       answer = await outbound.requestConfigured('https://' +
         (nodeName || '127.0.0.1') + ':' + port + '/pods', {
           headers: headers, skipVerify: skip, chainOnly: !skip && !nodeName,
-          ca: skip ? undefined : this.readOptional(String(
-            config.value('spiffe.k8sKubeletCaFile') || IN_CLUSTER +
-            '/ca.crt')) || undefined,
+          ca: skip ? undefined : this.kubeletCa(),
           cert: certFile ? this.readOptional(certFile) : undefined,
           key: certFile ? this.readOptional(String(
             config.value('spiffe.k8sPrivateKeyFile') || '')) : undefined });
@@ -206,6 +206,35 @@ class K8sWorkloadAttestor {
     const parsed = JSON.parse(answer.body.toString('utf8'));
     log.debug("Leaving K8sWorkloadAttestor.podList().");
     return (parsed && parsed.items) || [];
+  }
+
+  // The API server's CA: `outbound-k8s-api`'s truststores where it is
+  // assigned (#2118), otherwise the in-cluster CA as before.
+  private apiServerCa(): string | undefined {
+    const { log } = this.deps;
+    log.debug("Entering K8sWorkloadAttestor.apiServerCa().");
+    const assigned = OutboundTls.assignedCa('outbound-k8s-api');
+    if (assigned && !assigned.problem) {
+      log.debug("Leaving K8sWorkloadAttestor.apiServerCa(). Assigned.");
+      return assigned.ca;
+    }
+    log.debug("Leaving K8sWorkloadAttestor.apiServerCa().");
+    return this.readOptional(IN_CLUSTER + '/ca.crt') || undefined;
+  }
+
+  // The kubelet's CA: `outbound-kubelet`'s truststores where it is assigned
+  // (#2118), otherwise spiffe.k8sKubeletCaFile or the in-cluster CA as before.
+  private kubeletCa(): string | undefined {
+    const { log, config } = this.deps;
+    log.debug("Entering K8sWorkloadAttestor.kubeletCa().");
+    const assigned = OutboundTls.assignedCa('outbound-kubelet');
+    if (assigned && !assigned.problem) {
+      log.debug("Leaving K8sWorkloadAttestor.kubeletCa(). Assigned.");
+      return assigned.ca;
+    }
+    log.debug("Leaving K8sWorkloadAttestor.kubeletCa().");
+    return this.readOptional(String(config.value('spiffe.k8sKubeletCaFile') ||
+      IN_CLUSTER + '/ca.crt')) || undefined;
   }
 
   // A namespace's labels, from the API server in-cluster.
@@ -231,7 +260,7 @@ class K8sWorkloadAttestor {
       (host.indexOf(':') >= 0 ? '[' + host + ']' : host) + ':' +
       String(env.KUBERNETES_SERVICE_PORT || '443') + '/api/v1/namespaces/' +
       encodeURIComponent(namespace), {
-        ca: this.readOptional(IN_CLUSTER + '/ca.crt') || undefined,
+        ca: this.apiServerCa(),
         headers: token ? { 'Authorization': 'Bearer ' + token } : {} });
     if (!answer.ok) {
       log.debug("Leaving K8sWorkloadAttestor.namespaceLabels(). Failed.");

@@ -21,8 +21,6 @@
 
 import kit = require('./web_kit');
 
-type Json = any;
-
 /**
  * Draws Error codes from the answer of `GET /admin-api/error-codes`: every
  * code this service records, by subsystem, filtered, with how often each has
@@ -43,7 +41,7 @@ class ErrorCodesPage {
     const paging = json.paging;
     const filterParams = { subsystem: (json.filter.subsystem || ''),
                            q: (json.filter.q || ''),
-                           seen: !!json.filter.seen ? '1' : '',
+                           seen: json.filter.seen ? '1' : '',
                            per: ctx.query.per ? paging.perPage : '' };
     const nav = kit.pageNavPair('/admin/error-codes', filterParams, paging);
 
@@ -62,13 +60,14 @@ class ErrorCodesPage {
 
     const subsystemRows = json.subsystems.map(function (sub) {
       return '<tr><td><a href="/admin/error-codes?subsystem=' +
-             encodeURIComponent(sub.id) + '"><code>' + kit.esc(sub.prefix) +
+             encodeURIComponent(sub.id) + '#error-codes-tab-codes"><code>' +
+             kit.esc(sub.prefix) +
              '</code></a></td><td>' + kit.esc(sub.label) + '</td><td ' +
              'class="num">' + kit.esc(sub.codes) + '</td>' +
              '<td class="num">' + (sub.seen
                ? '<a href="/admin/audit?code=' +
                  encodeURIComponent(sub.prefix) +
-                 '">' +
+                 '#audit-tab-events">' +
                  kit.esc(sub.seen) + '</a>'
                : '<span class="state-none">0</span>') + '</td>' +
              '<td class="who">' + kit.esc(sub.where) + '</td></tr>';
@@ -84,7 +83,7 @@ class ErrorCodesPage {
               'class="state-none">—</span>') + '</td><td ' +
         'class="num">' + (row.seen
           ? '<a href="/admin/audit?code=' + encodeURIComponent(row.code) +
-            '">' +
+            '#audit-tab-events">' +
             kit.esc(row.seen) + '</a><br><span class="state-none">' +
             t.html('consoleErrorCodes.codes.last',
                    { when: kit.whenText(row.lastSeenAt) }) + '</span>'
@@ -93,7 +92,8 @@ class ErrorCodesPage {
     }).join('');
 
     const unregistered = json.unregisteredSeen.length
-      ? '<h3>' + t.html('consoleErrorCodes.unregistered.heading') +
+      ? kit.frame('<h3>' +
+        t.html('consoleErrorCodes.unregistered.heading') +
         '</h3>' +
         kit.note(t.html('consoleErrorCodes.unregistered.note')) +
         '<table><tr><th>' + t.html('consoleErrorCodes.th.code') +
@@ -101,11 +101,11 @@ class ErrorCodesPage {
         '</th></tr>' +
         json.unregisteredSeen.map(function (u) {
           return '<tr><td><a href="/admin/audit?code=' +
-                 encodeURIComponent(u.code) +
-                 '"><code>' + kit.esc(u.code) +
+                 encodeURIComponent(u.code) + '#audit-tab-events"><code>' +
+                 kit.esc(u.code) +
                  '</code></a></td><td class="num">' +
                  kit.esc(u.seen) + '</td></tr>';
-        }).join('') + '</table>'
+        }).join('') + '</table>')
       : '';
 
     const filtering = (json.filter.subsystem || '') || (json.filter.q || '') ||
@@ -135,19 +135,24 @@ class ErrorCodesPage {
       kit.note(t.html('consoleErrorCodes.note.http')) +
 
       // TWO TABS (2026-10-12; `WebPages.protocolTabs()`): the subsystems and
-      // the codes; the notes above them are Metadata.
+      // the codes; the notes above them are Metadata. FRAMED AS KEY PAIRS
+      // IS (`secframe`, rcbj 2026-11-16): each tab's content after its
+      // heading, the unregistered codes a frame inside the codes'.
       '<h2 data-tab="subsystems">' +
       t.html('consoleErrorCodes.subsystems.heading') + '</h2>' +
-      '<table><tr><th>' + t.html('consoleErrorCodes.th.prefix') +
+      kit.frame('<table><tr><th>' + t.html('consoleErrorCodes.th.prefix') +
       '</th><th>' + t.html('consoleErrorCodes.th.subsystem') + '</th><th ' +
       'class="num">' + t.html('consoleErrorCodes.th.codes') +
       '</th><th class="num">' + t.html('consoleErrorCodes.th.seen') +
       '</th><th>' + t.html('consoleErrorCodes.th.raisedFrom') +
       '</th></tr>' + subsystemRows +
-      '</table><h2 data-tab="codes">' +
+      '</table>') + '<h2 data-tab="codes">' +
       t.html('consoleErrorCodes.codes.heading') +
-      '</h2><form ' +
-      'method="get" action="/admin/error-codes"><div ' +
+      '</h2>' +
+      // The fragment is the codes tab. A GET with none reloads onto
+      // Metadata, and the filtered table stays on this panel.
+      kit.frame('<form method="get" ' +
+        'action="/admin/error-codes#error-codes-tab-codes"><div ' +
       'class="formrow"><label for="subsystem">' +
       t.html('consoleErrorCodes.th.subsystem') + '</label><select ' +
       'id="subsystem" name="subsystem">' +
@@ -160,7 +165,7 @@ class ErrorCodesPage {
         kit.esc(t.text('consoleErrorCodes.filter.placeholder')) + '">' +
         '<label for="seen"><input type="checkbox" id="seen" name="seen" ' +
         'value="1"' +
-          (!!json.filter.seen ? ' checked' : '') + '> ' +
+          (json.filter.seen ? ' checked' : '') + '> ' +
         t.html('consoleErrorCodes.filter.onlyHeld') +
         '</label><label for="per">' +
         t.html('consoleErrorCodes.filter.perPage') + '</label><select ' +
@@ -168,8 +173,9 @@ class ErrorCodesPage {
           kit.perPageOptions(paging.perPage) + '</select>' +
         '<button class="secondary">' +
         t.html('consoleErrorCodes.filter.filter') + '</button>' +
-        (filtering ? ' <a href="/admin/error-codes">' +
-         t.html('consoleErrorCodes.filter.clear') + '</a>' : '') +
+        (filtering
+          ? ' <a href="/admin/error-codes#error-codes-tab-codes">' +
+            t.html('consoleErrorCodes.filter.clear') + '</a>' : '') +
       '</div></form>' +
       nav.head +
       '<table><tr><th>' + t.html('consoleErrorCodes.th.code') +
@@ -181,7 +187,7 @@ class ErrorCodesPage {
        t.html('consoleErrorCodes.codes.none') + '</td></tr>') +
       '</table>' +
       nav.foot +
-      unregistered +
+      unregistered) +
 
       kit.note(t.html('consoleErrorCodes.note.table',
                       { max: kit.MAX_ROWS }));

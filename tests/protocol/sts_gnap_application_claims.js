@@ -40,6 +40,7 @@
 const assert = require("assert");
 const K = require("./oauth_wire_kit.js").kit("sts_gnap_application_claims");
 const G = require("./gnap_wire_kit.js").gnapKit(K);
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -83,7 +84,7 @@ async function test() {
                 await row(APP, "uid", "${username}")];
   check("E0. three GNAP rows set on the application", function () {
     rows.forEach(function (r) {
-      assert.strictEqual(r.status, 200, K.shown(r));
+      assert.strictEqual(r.status, HttpStatus.OK, K.shown(r));
     });
   });
   const ours = await h.redirectGrant(mine, ADA, { access_token: {
@@ -121,7 +122,7 @@ async function test() {
   check("E3. access, grant_id and username are reserved, and an OAuth " +
         "application cannot set the GNAP set (STS-REG-0206)", function () {
     refusals.forEach(function (r) {
-      assert.strictEqual(r.status, 400, K.shown(r));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, K.shown(r));
     });
     assert.ok(c.rose >= 4, "STS-REG-0206 rose " + c.rose);
   });

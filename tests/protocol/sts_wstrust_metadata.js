@@ -18,7 +18,10 @@
 //      its version defines (May 2004 has no Cancel), each operation reading
 //      its version's RST and answering its RSTR (an RSTRC for a 1.3/1.4
 //      Issue), WS-Trust's input action and the output action an RSTR
-//      carries; eight ports at the realm's /sts; a schema per trust
+//      carries; sixteen ports at the realm's /sts (eight under the
+//      IYA-STS suite), by default none naming an endpoint identity, and
+//      all sixteen naming the encryption certificate while
+//      `wstrust.advertiseEndpointIdentity` is on (V5); a schema per trust
 //      namespace; the capability document and WS-MEX named, optionally.
 //   C. GET /sts/metadata/capabilities (#958's extension): every credential
 //      in the order the endpoint reads them, every issued type, every pair
@@ -52,6 +55,7 @@ const path = require("path");
 const childProcess = require("child_process");
 const { DOMParser } = require("@xmldom/xmldom");
 const K = require("./oauth_wire_kit.js").kit("sts_wstrust_metadata");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const WSDL = "http://schemas.xmlsoap.org/wsdl/";
@@ -118,13 +122,30 @@ function envelope(soapNs, wsaNs, action, body, messageId) {
 }
 
 // ----------------------------------------------------------------- V, W, F
+// The ports that carry WS-AddressingIdentity's Identity with one
+// X509Certificate of some length: the encryption certificate.
+function identityPorts(root) {
+  log.debug("Entering identityPorts().");
+  const out = elements(root, WSDL, "port").filter(function (port) {
+    const ids = port.getElementsByTagNameNS(
+      "http://schemas.xmlsoap.org/ws/2006/02/addressingidentity",
+      "Identity");
+    const certs = port.getElementsByTagNameNS(
+      "http://www.w3.org/2000/09/xmldsig#", "X509Certificate");
+    return ids.length === 1 && certs.length === 1 &&
+      String(certs[0].textContent).trim().length > 100;
+  });
+  log.debug("Leaving identityPorts(). " + out.length);
+  return out;
+}
+
 async function wsdl(id, label) {
   log.debug("Entering wsdl(). " + label);
   const rb = K.rb(id);
   const r = await K.send(rb + "/sts/metadata");
   K.check("V0 (" + label + "). GET /sts/metadata is WSDL, no-store",
           function () {
-            assert.strictEqual(r.status, 200);
+            assert.strictEqual(r.status, HttpStatus.OK);
             assert.ok(/^application\/wsdl\+xml/.test(
               r.headers.get("content-type")), r.headers.get("content-type"));
             assert.ok(/no-store/.test(r.headers.get("cache-control")));
@@ -191,13 +212,26 @@ async function wsdl(id, label) {
     });
   }
   const ports = elements(root, WSDL, "port");
-  K.check("V3 (" + label + "). eight ports, each version over SOAP 1.1 " +
-          "and 1.2, every one at the realm's /sts", function () {
-    assert.strictEqual(ports.length, 8);
+  // #1668 (rcbj on #1908): eight more ports carry the IYA-STS algorithm
+  // suite in a policy of their own. The encryption certificate as each
+  // port's endpoint identity is wstrust.advertiseEndpointIdentity, OFF BY
+  // DEFAULT (rcbj, 2026-11-19): WS-AddressingIdentity is Microsoft's and was
+  // never standardised, so by default no port carries it (V5 turns it on).
+  K.check("V3 (" + label + "). sixteen ports, each version over SOAP 1.1 " +
+          "and 1.2 under each algorithm suite, every one at the realm's " +
+          "/sts, and by default none naming an endpoint identity",
+          function () {
+    assert.strictEqual(ports.length, 16);
+    assert.strictEqual(ports.filter(function (one) {
+      return /IyaSuite$/.test(one.getAttribute("name"));
+    }).length, 8);
     for (const port of ports) {
       const address = port.getElementsByTagNameNS("*", "address")[0];
       assert.strictEqual(address.getAttribute("location"), rb + "/sts");
     }
+    assert.strictEqual(identityPorts(root).length, 0,
+                       "a port names an endpoint identity by default");
+    assert.strictEqual(elements(root, WSA10, "EndpointReference").length, 0);
   });
   const schemas = elements(root, "http://www.w3.org/2001/XMLSchema",
                            "schema").map(function (one) {
@@ -224,6 +258,43 @@ async function wsdl(id, label) {
   });
   formatted(xml, label);
   log.debug("Leaving wsdl().");
+}
+
+// V5. wstrust.advertiseEndpointIdentity on (rcbj, 2026-11-19): every one
+// of the sixteen ports carries the encryption certificate as its
+// wsa:EndpointReference/wsid:Identity, the document still validates, and
+// off again it is gone.
+async function endpointIdentity(id) {
+  log.debug("Entering endpointIdentity().");
+  const rb = K.rb(id);
+  await K.set(id, "wstrust.advertiseEndpointIdentity", true);
+  const on = (await K.send(rb + "/sts/metadata")).text;
+  const onRoot = parse(on).documentElement;
+  K.check("V5. with wstrust.advertiseEndpointIdentity on, all sixteen " +
+          "ports name the encryption certificate as their endpoint " +
+          "identity", function () {
+    const ports = elements(onRoot, WSDL, "port");
+    assert.strictEqual(ports.length, 16);
+    assert.strictEqual(identityPorts(onRoot).length, 16);
+    const certs = elements(onRoot, "http://www.w3.org/2000/09/xmldsig#",
+                           "X509Certificate").map(function (one) {
+      return String(one.textContent).trim();
+    });
+    assert.strictEqual(new Set(certs).size, 1, "one certificate");
+  });
+  const lint = xmllint(on, path.join(SCHEMA_DIR, "all.xsd"));
+  K.check("V5/W. the WSDL with the endpoint identity validates against " +
+          "the published schemas", function () {
+    assert.ok(lint.ok, lint.errors.slice(0, 600));
+  });
+  await K.unset(id, "wstrust.advertiseEndpointIdentity");
+  const off = (await K.send(rb + "/sts/metadata")).text;
+  K.check("V5. unset again, no port names an endpoint identity",
+          function () {
+    assert.strictEqual(identityPorts(parse(off).documentElement).length, 0);
+    assert.ok(off.indexOf("addressingidentity") < 0);
+  });
+  log.debug("Leaving endpointIdentity().");
 }
 
 function formatted(xml, label) {
@@ -297,7 +368,7 @@ async function capabilities(D, P) {
   log.info("=== C. the token capability document ===");
   const fetchModel = async function (id) {
     const r = await K.send(K.rb(id) + "/sts/metadata/capabilities");
-    assert.strictEqual(r.status, 200, r.text.slice(0, 200));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
     return { r: r, m: capabilityModel(r.text) };
   };
   const xsd = await K.send(K.rb(D) + "/sts/metadata/capabilities.xsd");
@@ -328,7 +399,7 @@ async function capabilities(D, P) {
   const lint = xmllint(got.r.text, schemaFile);
   K.check("C3. the document validates against the schema published " +
           "beside it", function () {
-    assert.strictEqual(xsd.status, 200);
+    assert.strictEqual(xsd.status, HttpStatus.OK);
     assert.ok(lint.ok, lint.errors.slice(0, 500));
   });
   await K.set(D, "wstrust.issueKerberos", true);
@@ -402,7 +473,7 @@ async function mex(D) {
   const all = await post(envelope(SOAP12, WSA10, get, "", "urn:uuid:1"));
   K.check("M1. a WS-Transfer Get in SOAP 1.2 is answered in SOAP 1.2, " +
           "GetResponse, RelatesTo, the request's addressing", function () {
-    assert.strictEqual(all.status, 200, all.text.slice(0, 300));
+    assert.strictEqual(all.status, HttpStatus.OK, all.text.slice(0, 300));
     assert.ok(/^application\/soap\+xml/.test(all.headers.get(
       "content-type")));
     assert.ok(all.text.indexOf('xmlns:soap="' + SOAP12 + '"') >= 0);
@@ -423,7 +494,8 @@ async function mex(D) {
     "</m:Dialect></m:GetMetadata>"), true);
   K.check("M3. a GetMetadata in SOAP 1.1 and 2004/08 addressing is " +
           "answered so, narrowed by its Dialect to the WSDL", function () {
-    assert.strictEqual(narrowed.status, 200, narrowed.text.slice(0, 300));
+    assert.strictEqual(narrowed.status, HttpStatus.OK, narrowed.text.slice(0,
+      300));
     assert.ok(/^text\/xml/.test(narrowed.headers.get("content-type")));
     assert.ok(narrowed.text.indexOf('xmlns:wsa="' + WSA04 + '"') > 0);
     assert.ok(narrowed.text.indexOf("/GetMetadata/Response</wsa:Action>") >
@@ -435,7 +507,7 @@ async function mex(D) {
     "</m:Dialect></m:GetMetadata>"), true);
   K.check("M4. an unknown dialect is an empty Metadata, not a fault",
           function () {
-            assert.strictEqual(none.status, 200);
+            assert.strictEqual(none.status, HttpStatus.OK);
             assert.strictEqual(sectionsOf(none.text).length, 0);
           });
   const notSoap = await K.coded(D, "STS-WSTRUST-0072", function () {
@@ -443,7 +515,7 @@ async function mex(D) {
   });
   K.check("M5. a body that is not SOAP is a Client fault at 400, recorded " +
           "STS-WSTRUST-0072, the code not sent", function () {
-    assert.strictEqual(notSoap.answer.status, 400);
+    assert.strictEqual(notSoap.answer.status, HttpStatus.BAD_REQUEST);
     assert.ok(/soap:Client/.test(notSoap.answer.text));
     assert.ok(!/STS-/.test(notSoap.answer.text));
     assert.ok(notSoap.rose >= 1);
@@ -453,7 +525,7 @@ async function mex(D) {
   });
   K.check("M6. another action is a Sender fault in SOAP 1.2, the fault " +
           "action, recorded STS-WSTRUST-0073", function () {
-    assert.strictEqual(other.answer.status, 500);
+    assert.strictEqual(other.answer.status, HttpStatus.INTERNAL_SERVER_ERROR);
     assert.ok(/soap:Sender/.test(other.answer.text));
     assert.ok(/\/fault<\/wsa:Action>/.test(other.answer.text));
     assert.ok(!/STS-/.test(other.answer.text));
@@ -468,6 +540,7 @@ async function test() {
   const P = await K.realm("wm-p", "product");
   await wsdl(D, "development");
   await wsdl(P, "product");
+  await endpointIdentity(D);
   await capabilities(D, P);
   await mex(D);
   log.debug("Leaving test().");

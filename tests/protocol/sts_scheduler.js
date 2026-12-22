@@ -36,11 +36,12 @@
 // No sleep waits for a job: each wait is a bounded poll on the condition, at
 // the tick the service runs at (`scheduler.tickS`).
 //
-// `local: true` (tests/vendored/MANIFEST.js): it drives this repository's own
+// `local: true` (tests/protocol/MANIFEST.js): it drives this repository's own
 // `/admin` and `/admin-api`, which is tests/CLAUDE.md's first question.
 // ===========================================================================
 
 const assert = require("assert");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -138,7 +139,8 @@ async function report(prefix) {
   log.debug("Entering report().");
   const path = (prefix || "") + "/admin-api/scheduler?per=200";
   const r = await api("GET", path);
-  assert.strictEqual(r.status, 200, "GET /admin-api/scheduler answered " +
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "GET /admin-api/scheduler answered " +
                      r.status + " " + r.text.slice(0, 300));
   const body = r.body;
   // EVERY NODE THAT ANSWERED A PAGE (2026-10-05). Once the job list runs to
@@ -149,7 +151,8 @@ async function report(prefix) {
   const pages = Number((body.jobsPaging || {}).pages) || 1;
   for (let page = 2; page <= pages; page++) {
     const more = await api("GET", path + "&jobsPage=" + page);
-    assert.strictEqual(more.status, 200, "GET /admin-api/scheduler page " +
+    assert.strictEqual(more.status, HttpStatus.OK,
+                       "GET /admin-api/scheduler page " +
                        page + " answered " + more.status);
     body.jobs = (body.jobs || []).concat(more.body.jobs || []);
     body.answeredNodes.push(more.body.answeredBy &&
@@ -337,11 +340,26 @@ async function thePageAndTheApiAgree(consoleClient) {
     // big enough to hold them: without this it failed on `signing.rotate`,
     // which sorts onto the second page, about a page that was drawing exactly
     // what it should. The JSON fetch above already asks the same way.
+    // THE DRAWN PAGE IS A THIRD READ, AND IT JOINS THE AGREEMENT (run #551,
+    // memory, 2026-11-19). It is not the page JSON above drawn: the console
+    // client asks the operation again for each page and draws that answer.
+    // In run #551 the API and the page's JSON agreed, and then
+    // `svcd-mwo2zegimq15i` was removed (21:47:30.223) while this walk was
+    // under way — every row behind it moved up by that realm's rows, so the
+    // ones at the head of the next page landed on a page already read, and
+    // `report.retention.here@<realm>` "had no row" on a page that drew
+    // exactly what it was answered. So the rows the drawn pages were drawn
+    // FROM are compared with the API's like the JSON's, and read again on
+    // the same terms; the check below still asks for a row per job.
     html = await consoleClient.get("/admin/scheduler?per=200");
-    for (let page = 2; page <= pagesOf; page++) {
-      const more = await consoleClient.get("/admin/scheduler?per=200&jobsPage=" +
-                                    page);
+    let htmlJobs = (html.body || {}).jobs || [];
+    const htmlPagesOf = Number(((html.body || {}).jobsPaging || {}).pages) ||
+                        1;
+    for (let page = 2; page <= htmlPagesOf; page++) {
+      const more = await consoleClient.get(
+        "/admin/scheduler?per=200&jobsPage=" + page);
       html.text += more.text;
+      htmlJobs = htmlJobs.concat((more.body || {}).jobs || []);
     }
     ids = json.jobs.map(function (j) { return j.id + "@" + j.realm; })
       .sort();
@@ -349,7 +367,11 @@ async function thePageAndTheApiAgree(consoleClient) {
     pageIds = unique((pageJson.body.jobs || []).map(function (j) {
       return j.id + "@" + j.realm;
     }));
-    if (JSON.stringify(ids) === JSON.stringify(pageIds)) {
+    const htmlIds = unique(htmlJobs.map(function (j) {
+      return j.id + "@" + j.realm;
+    }));
+    if (JSON.stringify(ids) === JSON.stringify(pageIds) &&
+        JSON.stringify(ids) === JSON.stringify(htmlIds)) {
       break;
     }
     // A REALM CREATED DURING THE WALK LOSES THE ROWS THAT LAND BEHIND IT
@@ -362,19 +384,33 @@ async function thePageAndTheApiAgree(consoleClient) {
     // five readings need not find a quiet moment. Such a row is set aside
     // ONLY where its realm is on both sides and its job is listed for some
     // other realm on both sides: a job a process never registered is missing
-    // for every realm or is a service-wide row, and still fails below.
+    // for every realm or is a service-wide row, and still fails below. The
+    // drawn pages' walk is held to the same rule, against the API's.
     const settled = settleRealmWalk(ids, pageIds);
-    if (settled.agree) {
-      log.info("the API and the page agree but for " + settled.setAside.length +
+    const settledDrawn = settleRealmWalk(ids, htmlIds);
+    if (settled.agree && settledDrawn.agree) {
+      const aside = unique(settled.setAside.concat(settledDrawn.setAside));
+      const kept = function (row) {
+        log.debug("Entering kept().");
+        log.debug("Leaving kept().");
+        return aside.indexOf(row) < 0;
+      };
+      log.info("the API and the page agree but for " + aside.length +
                " row(s) of realms created during the walk, set aside: " +
-               settled.setAside.join(", "));
-      walkSetAside = settled.setAside;
-      ids = settled.ids;
-      pageIds = settled.pageIds;
+               aside.join(", "));
+      walkSetAside = aside;
+      ids = ids.filter(kept);
+      pageIds = pageIds.filter(kept);
       break;
     }
+    // Which read moved is named, so a log shows whether it was the JSON or
+    // the drawn pages' walk that a reread was for.
     log.info("the API and the page were read while the job list moved " +
-             "(attempt " + attempt + "); reading both again");
+             "(attempt " + attempt + "; " +
+             (settled.agree ? "" : "the page's JSON differs") +
+             (settled.agree || settledDrawn.agree ? "" : ", ") +
+             (settledDrawn.agree ? "" : "the drawn pages differ") +
+             "); reading both again");
     await new Promise(function (resolve) { setTimeout(resolve, 2000); });
   }
   check("the API lists the two jobs P1 moved and the scheduler's own",
@@ -385,11 +421,13 @@ async function thePageAndTheApiAgree(consoleClient) {
           });
         });
   check("the page's JSON lists exactly the same jobs", function () {
-    assert.strictEqual(pageJson.status, 200, "it answered " + pageJson.status);
+    assert.strictEqual(pageJson.status, HttpStatus.OK, "it answered " + pageJson
+      .status);
     assert.deepStrictEqual(pageIds, ids);
   });
   check("and every job is a row of the drawn page, by id", function () {
-    assert.strictEqual(html.status, 200, "it answered " + html.status);
+    assert.strictEqual(html.status, HttpStatus.OK, "it answered " + html
+      .status);
     json.jobs.filter(function (j) {
       return walkSetAside.indexOf(j.id + "@" + j.realm) < 0;
     }).forEach(function (j) {
@@ -401,6 +439,21 @@ async function thePageAndTheApiAgree(consoleClient) {
         function () {
           json.jobs.forEach(function (j) {
             const other = jobOf(pageJson.body, j.id, j.realm);
+            // A DUE RUN BETWEEN THE TWO READS (2026-11-16): a job with no
+            // next run once it has run — persistence.granting-key-backfill
+            // (#1311) — read due on the API (02:28:00, read at 02:28:22 in
+            // a GitHub cluster run) and finished by the page's read, which
+            // said null. A time already past on one read and null on the
+            // other is that run, not a disagreement.
+            const due = function (at) {
+              log.debug("Entering due().");
+              log.debug("Leaving due().");
+              return at !== null && Date.parse(at) <= Date.now();
+            };
+            if ((j.nextRunAt === null && due(other.nextRunAt)) ||
+                (other.nextRunAt === null && due(j.nextRunAt))) {
+              return;
+            }
             if (j.nextRunAt === null || other.nextRunAt === null) {
               assert.strictEqual(j.nextRunAt, other.nextRunAt, j.id);
               return;
@@ -485,7 +538,8 @@ async function runNow(consoleClient) {
   const queued = await api("POST", "/admin-api/scheduler/run", { job: target });
   check("POST /admin-api/scheduler/run queues a run of " + target + " (202)",
         function () {
-          assert.strictEqual(queued.status, 202, queued.text.slice(0, 300));
+          assert.strictEqual(queued.status, HttpStatus.ACCEPTED, queued.text
+            .slice(0, 300));
           assert.ok(queued.body.runId, queued.text.slice(0, 300));
         });
   const done = await until("the queued run to finish", async function () {
@@ -506,7 +560,7 @@ async function runNow(consoleClient) {
   const consoleRunId = String((viaConsole.json || {}).runId || "");
   check("the console's Run now form queues one too, and answers its run",
         function () {
-          assert.strictEqual(viaConsole.status, 202,
+          assert.strictEqual(viaConsole.status, HttpStatus.ACCEPTED,
                              viaConsole.text.slice(0, 300));
           assert.ok(consoleRunId, viaConsole.text.slice(0, 300));
         });
@@ -519,7 +573,8 @@ async function runNow(consoleClient) {
   const unknown = await api("POST", "/admin-api/scheduler/run",
                             { job: "no.such-job" });
   check("an unknown job is refused 404", function () {
-    assert.strictEqual(unknown.status, 404, unknown.text.slice(0, 300));
+    assert.strictEqual(unknown.status, HttpStatus.NOT_FOUND, unknown.text
+      .slice(0, 300));
   });
   log.debug("Leaving runNow().");
 }
@@ -532,7 +587,8 @@ async function adminReadRunsNothing() {
                                                         { grant: "read" });
   const page = await consoleClient.get("/admin/scheduler");
   check("an Admin Read session reads the page", function () {
-    assert.strictEqual(page.status, 200, "it answered " + page.status);
+    assert.strictEqual(page.status, HttpStatus.OK, "it answered " + page
+      .status);
   });
   check("and is drawn no Run now button", function () {
     assert.ok(page.text.indexOf(">Run now</button>") < 0,
@@ -542,7 +598,8 @@ async function adminReadRunsNothing() {
                                     { action: "run",
                                       job: "scheduler.history" });
   check("and its form post is refused", function () {
-    assert.strictEqual(refused.status, 403, "it answered " + refused.status +
+    assert.strictEqual(refused.status, HttpStatus.FORBIDDEN, "it answered " +
+                       refused.status +
                        " " + refused.text.slice(0, 200));
   });
   log.debug("Leaving adminReadRunsNothing().");
@@ -554,7 +611,7 @@ async function aRealmTokenIsConfined() {
   const made = await api("POST", "/admin-api/realms/create",
                          { id: REALM, domain: REALM + ".example.net",
                            name: "Scheduler test " + STAMP });
-  assert.ok(made.status === 200, "precondition: creating " + REALM +
+  assert.ok(made.status === HttpStatus.OK, "precondition: creating " + REALM +
             " answered " + made.status + " " + made.text.slice(0, 300));
   const R = "/realm/" + REALM;
   const regenerated = await api("POST", R +
@@ -579,7 +636,8 @@ async function aRealmTokenIsConfined() {
   const view = await apiAs(token, "GET", R + "/admin-api/scheduler");
   check("the realm's token reads the scheduler, confined to its realm",
         function () {
-          assert.strictEqual(view.status, 200, view.text.slice(0, 300));
+          assert.strictEqual(view.status, HttpStatus.OK, view.text.slice(0,
+            300));
           assert.strictEqual(view.body.confinedToRealm, REALM);
         });
   check("and sees the service jobs read-only", function () {
@@ -589,12 +647,14 @@ async function aRealmTokenIsConfined() {
   const refused = await apiAs(token, "POST", R + "/admin-api/scheduler/run",
                               { job: "authn.session-expiry" });
   check("Run now on a service job is refused 403", function () {
-    assert.strictEqual(refused.status, 403, refused.text.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.FORBIDDEN, refused.text
+      .slice(0, 300));
   });
   const stepDown = await apiAs(token, "POST",
                                R + "/admin-api/scheduler/step-down", {});
   check("and so is a step-down", function () {
-    assert.strictEqual(stepDown.status, 403, stepDown.text.slice(0, 300));
+    assert.strictEqual(stepDown.status, HttpStatus.FORBIDDEN, stepDown.text
+      .slice(0, 300));
   });
   log.debug("Leaving aRealmTokenIsConfined().");
 }
@@ -605,7 +665,8 @@ async function theClusterAgrees() {
     log.info("=== 6. one node: a step-down has nobody to hand to ===");
     const refused = await api("POST", "/admin-api/scheduler/step-down", {});
     check("a step-down is refused, STS-SCHED-0010's answer", function () {
-      assert.strictEqual(refused.status, 400, refused.text.slice(0, 300));
+      assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.text
+        .slice(0, 300));
       assert.ok(/not clustered/.test(refused.text), refused.text);
     });
     log.debug("Leaving theClusterAgrees(). One node.");
@@ -656,7 +717,8 @@ async function theClusterAgrees() {
   const was = answers[0].leader.node;
   const asked = await api("POST", "/admin-api/scheduler/step-down", {});
   check("a step-down is accepted (202)", function () {
-    assert.strictEqual(asked.status, 202, asked.text.slice(0, 300));
+    assert.strictEqual(asked.status, HttpStatus.ACCEPTED, asked.text.slice(0,
+      300));
   });
   const after = await until("another node to lead", async function () {
     const r = await report();
@@ -675,7 +737,8 @@ async function theClusterAgrees() {
           // report read that job's own slots. The job runs every few
           // minutes and the stack has been up longer than one, so an
           // empty list means the report is not reading them.
-          assert.strictEqual(runs.status, 200, runs.text.slice(0, 300));
+          assert.strictEqual(runs.status, HttpStatus.OK, runs.text.slice(0,
+            300));
           const list = (runs.body && runs.body.runs) || [];
           assert.ok(list.length > 0,
                     "no succeeded run of authn.session-expiry was " +
@@ -700,7 +763,7 @@ async function aRemovedRealmsJobsGo() {
   const made = await api("POST", "/admin-api/realms/create",
                          { id: gone, domain: gone + ".example.net",
                            name: "Scheduler removal test " + STAMP });
-  assert.ok(made.status === 200, "precondition: creating " + gone +
+  assert.ok(made.status === HttpStatus.OK, "precondition: creating " + gone +
             " answered " + made.status + " " + made.text.slice(0, 300));
   await until("every node to list the new realm's jobs", async function () {
     for (let i = 0; i < 4 * EXPECTED_NODES; i++) {
@@ -716,7 +779,8 @@ async function aRemovedRealmsJobsGo() {
   });
   const removed = await api("POST", "/admin-api/realms/remove", { id: gone });
   check("the realm is removed (200)", function () {
-    assert.strictEqual(removed.status, 200, removed.text.slice(0, 300));
+    assert.strictEqual(removed.status, HttpStatus.OK, removed.text.slice(0,
+      300));
   });
   await until("no node to list a job in the removed realm", async function () {
     for (let i = 0; i < 4 * EXPECTED_NODES; i++) {
@@ -744,7 +808,8 @@ async function aRemovedRealmsJobsGo() {
   const queued = await api("POST", "/admin-api/scheduler/run",
                            { job: "signing.rotate-now", realm: gone });
   check("and a Run now in it is refused", function () {
-    assert.strictEqual(queued.status, 400, queued.text.slice(0, 300));
+    assert.strictEqual(queued.status, HttpStatus.BAD_REQUEST, queued.text
+      .slice(0, 300));
   });
   const history = jobOf(await report(), "scheduler.history");
   check("the history job is a cluster job every ten minutes", function () {

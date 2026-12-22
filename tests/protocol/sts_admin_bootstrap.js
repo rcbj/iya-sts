@@ -23,7 +23,9 @@
 //      step then spent (STS-AUTHN-0144); once `admin` has signed in to the
 //      console, the person holding no role is refused; over LDAP an
 //      ordinary person is deleted and a SEEDED `admin`, a realm's or the
-//      default realm's, is not (53, STS-LDAP-0077).
+//      default realm's, is not (53, STS-LDAP-0077); nor is it by `POST
+//      /admin-api/users/delete` (400, or 403 for want of the Security
+//      Administrator's role).
 //   B. PRODUCT. A password reset by an administrator (shown once,
 //      `forcedChange`) is refused at a door that cannot ask for a new one
 //      (an LDAPS bind) and taken by the sign-in screen, which asks; a wrong
@@ -73,9 +75,12 @@
 const assert = require("assert");
 const crypto = require("crypto");
 const ldap = require("ldapjs");
+const serviceTrust = require("../tools/service_trust.js");
 const names = require("./random_username.js");
 const consoleSignIn = require("./console_signin.js");
 const authnSignin = require("./authn_signin.js");
+const facts = require("./service_facts.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -99,6 +104,16 @@ var base = String(process.env.OID4VCI_ISSUER_URL ||
                   stsUrl.replace(/\/sts\/?$/, "")).replace(/\/+$/, "");
 const LDAPS_PORT = Number(process.env.STS_LDAPS_PORT || 636);
 const LDAP_PORT = Number(process.env.STS_LDAP_PORT || 389);
+// THE DIRECTORY'S SOCKET IS WHERE THE SERVICE IS (2026-11-16): `localhost`
+// was right only for a runner on the service's own host, and the stack's
+// runner reaches `sts` by its compose name — STS_LDAP_URL, which
+// docker-compose-run-tests.yml sets, or the service URL's host
+// (sts_ldaps.js's rule), and LDAPS the same. The first local memory run
+// met ECONNREFUSED 127.0.0.1:389 at A10.
+const LDAP_URL = process.env.STS_LDAP_URL ||
+  ("ldap://" + new URL(base).hostname + ":" + LDAP_PORT);
+const LDAPS_URL = process.env.STS_LDAPS_URL ||
+  ("ldaps://" + new URL(base).hostname + ":" + LDAPS_PORT);
 const STAMP = names.runStamp().toLowerCase().replace(/[^a-z0-9]/g, "");
 
 function realmId(prefix) {
@@ -163,7 +178,7 @@ function errorsOf(reply) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, payload);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -193,7 +208,7 @@ async function entryOf(realmBase, user) {
   log.debug("Entering entryOf().");
   const r = await call("GET", realmBase + "/admin-api/users?user=" +
                        encodeURIComponent(user));
-  assert.strictEqual(r.status, 200, r.text.slice(0, 200));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
   log.debug("Leaving entryOf().");
   return ((r.json.ldap || {}).entry || {}).attributes || {};
 }
@@ -262,7 +277,7 @@ function ldapDelete(bindDn, dn) {
   log.debug("Entering ldapDelete().");
   return new Promise(function (resolve) {
     const client = ldap.createClient({
-      url: "ldap://localhost:" + LDAP_PORT, timeout: 10000,
+      url: LDAP_URL, timeout: 10000,
       connectTimeout: 10000 });
     client.on("error", function (e) {
       log.debug("Caught in ldapDelete(): " + ((e && e.message) || e));
@@ -296,8 +311,10 @@ function ldapsBind(dn, password) {
   log.debug("Entering ldapsBind().");
   return new Promise(function (resolve) {
     const client = ldap.createClient({
-      url: "ldaps://localhost:" + LDAPS_PORT,
-      tlsOptions: { rejectUnauthorized: false }, timeout: 10000,
+      url: LDAPS_URL,
+      // Verified against the service's chain (tools/service_trust.js):
+      // LDAPS presents the shared listener certificate.
+      tlsOptions: { ca: serviceTrust.trustedCa() }, timeout: 10000,
       connectTimeout: 10000 });
     client.on("error", function (e) {
       log.debug("Caught in ldapsBind(): " + ((e && e.message) || e));
@@ -349,7 +366,7 @@ async function sectionA(ctx) {
   const open = await nobody.api("GET", "/admin-api/me");
   check("A2. until the bootstrap administrator signs in to the console, a " +
         "person holding no role is OPEN: reads and writes", function () {
-    assert.strictEqual(open.status, 200, open.text.slice(0, 300));
+    assert.strictEqual(open.status, HttpStatus.OK, open.text.slice(0, 300));
     assert.strictEqual(open.json.console.open, true);
     assert.strictEqual(open.json.console.bootstrap.claimedAt, "");
     assert.strictEqual(open.json.read, true);
@@ -370,7 +387,8 @@ async function sectionA(ctx) {
   const stillOpen = await nobody.api("GET", "/admin-api/me");
   check("A3. another realm's bootstrap administrator signing in does not " +
         "close this realm's window", function () {
-    assert.strictEqual(stillOpen.status, 200, stillOpen.text.slice(0, 300));
+    assert.strictEqual(stillOpen.status, HttpStatus.OK, stillOpen.text.slice(0,
+      300));
     assert.strictEqual(stillOpen.json.console.open, true);
   });
 
@@ -379,7 +397,7 @@ async function sectionA(ctx) {
     username: "admin", password: "anything-at-all" }, {});
   check("A4. the sign-in screen answers the change step (next: " +
         "password-change) and starts no session", function () {
-    assert.strictEqual(login.status, 200, JSON.stringify(login.json));
+    assert.strictEqual(login.status, HttpStatus.OK, JSON.stringify(login.json));
     assert.strictEqual(login.next, "password-change");
     assert.ok(/\/authn\/password-change[?#]change=/.test(login.location),
               login.location);
@@ -389,7 +407,8 @@ async function sectionA(ctx) {
     { cookie: login.cookie });
   check("A5. two different passwords are refused and the step kept",
         function () {
-    assert.strictEqual(mismatch.status, 400, JSON.stringify(mismatch.json));
+    assert.strictEqual(mismatch.status, HttpStatus.BAD_REQUEST, JSON
+      .stringify(mismatch.json));
     assert.ok(/not the same/.test(errorsOf(mismatch)), errorsOf(mismatch));
   });
   const reserved = await authnSignin.changePassword(rb, login.location,
@@ -397,7 +416,8 @@ async function sectionA(ctx) {
     { cookie: login.cookie });
   check("A6. the reserved refusal password `invalid` is refused",
         function () {
-    assert.strictEqual(reserved.status, 400, JSON.stringify(reserved.json));
+    assert.strictEqual(reserved.status, HttpStatus.BAD_REQUEST, JSON
+      .stringify(reserved.json));
     assert.ok(/reserved/.test(errorsOf(reserved)), errorsOf(reserved));
   });
   const chosen = "Chosen-Boot-" + crypto.randomBytes(6).toString("base64url") +
@@ -421,7 +441,7 @@ async function sectionA(ctx) {
     { page: "password-change" }).catch(function (e) {
       log.debug("Caught in sectionA(): " + ((e && e.message) || e));
       // The spent step's view refuses, which the helper may throw on.
-      return { status: 400, view: null };
+      return { status: HttpStatus.BAD_REQUEST, view: null };
     });
   const spentRows = await codeRows(rb, "STS-AUTHN-0144");
   check("A8. the change step is spent: no view, recorded STS-AUTHN-0144",
@@ -437,16 +457,18 @@ async function sectionA(ctx) {
     { group: "bs-closed-" + STAMP.slice(0, 12) });
   check("A9. once the bootstrap administrator has signed in to the " +
         "console, the person holding no role is refused", function () {
-    assert.ok(closed.status === 403 ||
-              (closed.status === 200 && closed.json.console.open === false &&
+    assert.ok(closed.status === HttpStatus.FORBIDDEN ||
+              (closed.status === HttpStatus.OK && closed.json.console
+                .open === false &&
                closed.json.write === false),
               closed.status + " " + closed.text.slice(0, 300));
-    assert.strictEqual(refusedWrite.status, 403,
+    assert.strictEqual(refusedWrite.status, HttpStatus.FORBIDDEN,
                        refusedWrite.text.slice(0, 300));
   });
 
-  // DELETED OVER LDAP: the management API has no person delete, and the
-  // directory's socket is where a client deletes an entry.
+  // DELETED OVER LDAP: the directory's socket, where a client deletes an
+  // entry. The management API's person delete (2026-11-16) is the same
+  // function, and is asked below (A11c).
   const otherDn = ",ou=users,dc=" + OTHER + ",dc=example,dc=net";
   await ok(ctx.otherBase + "/admin-api/users/create", { username: "plain",
     invent: false, attributes: { cn: "Plain Person", sn: "Person" } },
@@ -465,13 +487,25 @@ async function sectionA(ctx) {
         function () {
     assert.ok(plain.ok, JSON.stringify(plain));
   });
+  // THE DEFAULT REALM'S MODE IS THE PROCESS'S (2026-11-16, the first local
+  // single-node run): in product its directory AUTHORIZES the write first,
+  // and somebody bound in another realm holds nothing there, so the delete
+  // is 50 insufficientAccessRights before it reaches the protection — no
+  // STS-LDAP-0077 row. In development nothing is authorized and the
+  // protection answers 53, recorded.
+  const defaultProduct = await facts.isProduct(base + "/admin-api");
   check("A11. a realm's SEEDED administrator, and the default realm's, are " +
-        "not: 53 unwillingToPerform, recorded STS-LDAP-0077", function () {
+        "not: 53 unwillingToPerform, recorded STS-LDAP-0077 (the default " +
+        "realm's, in product: 50, refused before it)", function () {
     assert.strictEqual(realmAdmin.code, 53, JSON.stringify(realmAdmin));
-    assert.strictEqual(defaultAdmin.code, 53, JSON.stringify(defaultAdmin));
     assert.ok(protectedRows.length > 0, "no STS-LDAP-0077 row in " + OTHER);
-    assert.ok(defaultRows.length > 0, "no STS-LDAP-0077 row in the default " +
-              "realm");
+    if (defaultProduct) {
+      assert.strictEqual(defaultAdmin.code, 50, JSON.stringify(defaultAdmin));
+    } else {
+      assert.strictEqual(defaultAdmin.code, 53, JSON.stringify(defaultAdmin));
+      assert.ok(defaultRows.length > 0, "no STS-LDAP-0077 row in the " +
+                "default realm");
+    }
   });
   // A NODE DEFECT, FIXED (2026-11-14, #444's D12): the trust realm's refusal
   // called its account "the default realm's bootstrap administrator".
@@ -488,10 +522,30 @@ async function sectionA(ctx) {
     }), said(protectedRows));
     assert.ok(!/default realm's/.test(said(protectedRows)),
               said(protectedRows));
-    assert.ok(defaultRows.some(function (row) {
+    assert.ok(defaultProduct || defaultRows.some(function (row) {
       return /the default realm's bootstrap administrator/
         .test(String(row.summary || ""));
     }), said(defaultRows));
+  });
+  // THE MANAGEMENT API'S DOOR (2026-11-16): `POST /admin-api/users/delete`
+  // reaches the directory's one person delete, so the seeded administrator
+  // is refused there too, and stays. The seeded account holds the Security
+  // Administrator's role, so a caller without it is turned away at the gate
+  // (403) before the directory's refusal (400) is reached; either is a
+  // refusal, and the entry stays.
+  const viaApi = await call("POST", ctx.otherBase + "/admin-api/users/delete",
+                            { user: "admin" });
+  const stillThere = await call("GET", ctx.otherBase +
+                                "/admin-api/users?user=admin");
+  check("A11c. the management API refuses to delete the realm's seeded " +
+        "administrator, and the entry stays", function () {
+    assert.ok((viaApi.status === HttpStatus.BAD_REQUEST &&
+               /bootstrap administrator/.test(errorsOf(viaApi))) ||
+              (viaApi.status === HttpStatus.FORBIDDEN &&
+               /Security Administrator/.test(errorsOf(viaApi))),
+              viaApi.status + " " + viaApi.text.slice(0, 300));
+    assert.ok(((stillThere.json || {}).ldap || {}).dn,
+              stillThere.text.slice(0, 300));
   });
   log.debug("Leaving sectionA().");
 }
@@ -545,7 +599,8 @@ async function sectionB(ctx) {
     { cookie: right.cookie });
   check("B5. product: the realm's password policy refuses a weak new " +
         "password and takes a strong one", function () {
-    assert.strictEqual(weak.status, 400, JSON.stringify(weak.json));
+    assert.strictEqual(weak.status, HttpStatus.BAD_REQUEST, JSON.stringify(weak
+      .json));
     assert.strictEqual(weak.next, "refused");
     assert.ok(accepted.next === "mfa" || accepted.next === "redirect",
               JSON.stringify(accepted.json));
@@ -608,10 +663,11 @@ async function sectionC(ctx) {
     { "x-link-token": linkToken.slice(0, -2) + "zz" });
   check("C3. /account-api/reset-password answers the form's view for a " +
         "good link and one sentence for a bad one", function () {
-    assert.strictEqual(good.status, 200, good.text.slice(0, 300));
+    assert.strictEqual(good.status, HttpStatus.OK, good.text.slice(0, 300));
     assert.ok(!good.json.refused && good.json.username === alice,
               good.text.slice(0, 300));
-    assert.strictEqual(bad.status, 400, bad.text.slice(0, 300));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, bad.text.slice(0,
+      300));
     assert.ok(/not valid/.test(bad.text), bad.text.slice(0, 300));
   });
   const newPw = "Ctl-New-" + crypto.randomBytes(6).toString("base64url") +
@@ -624,12 +680,14 @@ async function sectionC(ctx) {
     token: linkToken, password: newPw + "y", confirm: newPw + "y" });
   check("C4. two different passwords are refused; a good one is set; the " +
         "spent link is refused", function () {
-    assert.strictEqual(differ.status, 400, differ.text.slice(0, 300));
+    assert.strictEqual(differ.status, HttpStatus.BAD_REQUEST, differ.text
+      .slice(0, 300));
     assert.ok(/do not match/.test(differ.text), differ.text.slice(0, 300));
-    assert.strictEqual(set.status, 200, set.text.slice(0, 300));
+    assert.strictEqual(set.status, HttpStatus.OK, set.text.slice(0, 300));
     assert.ok(set.json.ok === true && set.json.view.done === true,
               set.text.slice(0, 300));
-    assert.strictEqual(again.status, 400, again.text.slice(0, 300));
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST, again.text.slice(0,
+      300));
   });
 
   const noKeys = await call("POST", rb + "/admin-api/users/" +
@@ -638,9 +696,11 @@ async function sectionC(ctx) {
                            { user: bob });
   check("C5. disable-primary-keys and disable-mfa are refused for somebody " +
         "holding nothing to disable", function () {
-    assert.strictEqual(noKeys.status, 400, noKeys.text.slice(0, 300));
+    assert.strictEqual(noKeys.status, HttpStatus.BAD_REQUEST, noKeys.text
+      .slice(0, 300));
     assert.ok(/holds no passkey/.test(errorsOf(noKeys)), errorsOf(noKeys));
-    assert.strictEqual(noMfa.status, 400, noMfa.text.slice(0, 300));
+    assert.strictEqual(noMfa.status, HttpStatus.BAD_REQUEST, noMfa.text.slice(0,
+      300));
     assert.ok(/holds no second factor/.test(errorsOf(noMfa)),
               errorsOf(noMfa));
   });
@@ -667,7 +727,8 @@ async function sectionC(ctx) {
   const ignored = await authnSignin.stepAct(atSetup.opened, "skip", {});
   check("C8. an Ignore posted at the required step anyway is refused",
         function () {
-    assert.ok(ignored.status >= 400 && ignored.next !== "redirect",
+    assert.ok(ignored.status >= HttpStatus.BAD_REQUEST && ignored
+      .next !== "redirect",
               JSON.stringify(ignored.json));
   });
   const begun = await authnSignin.stepAct(atSetup.opened, "setup/totp", {});
@@ -681,7 +742,8 @@ async function sectionC(ctx) {
   check("C9. the app's secret is shown; a wrong code keeps the step; the " +
         "right one enrols the app and signs them in", function () {
     assert.ok(secret.length >= 16, JSON.stringify(shown.view.setup));
-    assert.strictEqual(wrongCode.status, 400, JSON.stringify(wrongCode.json));
+    assert.strictEqual(wrongCode.status, HttpStatus.BAD_REQUEST, JSON
+      .stringify(wrongCode.json));
     assert.strictEqual(rightCode.next, "redirect",
                        JSON.stringify(rightCode.json));
     assert.ok(sessionCookieIn(rightCode.setCookies),
@@ -700,8 +762,8 @@ async function sectionC(ctx) {
   const liveAfter = await bobSessions();
   check("C10. disable-mfa then removes the authenticator app and ends the " +
         "session it signed in", function () {
-    assert.strictEqual(totpRow.status, 200);
-    assert.ok(disabled.status === 200 && disabled.json.ok === true,
+    assert.strictEqual(totpRow.status, HttpStatus.OK);
+    assert.ok(disabled.status === HttpStatus.OK && disabled.json.ok === true,
               disabled.text.slice(0, 300));
     assert.ok(liveBefore >= 1, String(liveBefore));
     assert.strictEqual(liveAfter, 0, String(liveAfter));
@@ -733,7 +795,7 @@ async function sectionC(ctx) {
   check("C13. with both mechanisms off, that sign-in is refused",
         function () {
     assert.ok(none.next === "refused" ||
-              (none.next === "mfa" && none.status >= 400),
+              (none.next === "mfa" && none.status >= HttpStatus.BAD_REQUEST),
               JSON.stringify(none.json));
   });
   await ok(rb + "/admin-api/policies/reset-authn-policy", {},
@@ -779,10 +841,12 @@ async function sectionD(ctx) {
   check("D2. `always` with no second-factor mechanism is refused, in words " +
         "naming administrators, and so is a value outside if-held, offer " +
         "and always", function () {
-    assert.strictEqual(noMechanism.status, 400, noMechanism.text.slice(0, 300));
+    assert.strictEqual(noMechanism.status, HttpStatus.BAD_REQUEST, noMechanism
+      .text.slice(0, 300));
     assert.ok(/administrators/.test(errorsOf(noMechanism)),
               errorsOf(noMechanism));
-    assert.strictEqual(unknown.status, 400, unknown.text.slice(0, 300));
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST, unknown.text
+      .slice(0, 300));
   });
   const admin = ("da" + STAMP).slice(0, 30);
   const realmOnly = ("dr" + STAMP).slice(0, 30);
@@ -805,8 +869,12 @@ async function sectionD(ctx) {
   // administers the DEFAULT realm is. The person `admin` is therefore made
   // an administrator of the default realm too (revoked at the end), and
   // `realmOnly` pins what Node does today.
+  // givenName and mail too: the default realm is the process's, and a
+  // product one's attribute policy requires them (#396).
   await ok(base + "/admin-api/users/create", { username: admin,
-    invent: false, attributes: { cn: "Second " + admin, sn: admin } },
+    invent: false, attributes: { cn: "Second " + admin, sn: admin,
+                                 givenName: "Second",
+                                 mail: admin + "@bootstrap.test" } },
     "created " + admin + " in the default realm");
   await ok(base + "/admin-api/rbac/grant", { username: admin, role: "write" },
            "made " + admin + " an administrator of the default realm");
@@ -852,7 +920,8 @@ async function sectionD(ctx) {
     assert.strictEqual(always.login.next, "mfa",
                        JSON.stringify(always.login.json));
     assert.strictEqual(always.opened.view.setup.optional, false);
-    assert.ok(forced && forced.status >= 400 && forced.next !== "redirect",
+    assert.ok(forced && forced.status >= HttpStatus.BAD_REQUEST && forced
+      .next !== "redirect",
               JSON.stringify(forced && forced.json));
   });
   const stillPlain = await authnSignin.submit(rb, await pendingSignIn(rb),
@@ -879,7 +948,7 @@ async function sectionE(ctx) {
                           "finish-passkey-enrolment"]) {
       const r = await call("POST", rb + "/admin-api/users/" + action,
                            { user: unstorable[kind] });
-      if (r.status !== 400 || r.json.ok !== false ||
+      if (r.status !== HttpStatus.BAD_REQUEST || r.json.ok !== false ||
           !/cannot be stored/.test(errorsOf(r)) ||
           errorsOf(r).indexOf(unstorable[kind]) >= 0) {
         wrong.push(kind + " " + action + " " + r.status + " " +
@@ -934,9 +1003,27 @@ async function test() {
   log.info("=== 0. throwaway realms " + ids.join(", ") + " ===");
   const created = {};
   for (const id of ids) {
-    created[id] = await ok(base + "/admin-api/realms/create", { id: id,
-      domain: id + ".example.net", name: "Bootstrap " + STAMP },
-      "created the realm " + id);
+    // PROD GETS ITS OWN global.publicBaseUrl AT ITS CREATE,
+    // sts_console_bootstrap_product.js's remedy (run #300): a product realm
+    // accepts only the console's REGISTERED redirect URI, which its seed
+    // makes from that setting, and a memory-mode process has none
+    // (run-tests.sh sets STS_PUBLIC_BASE_URL for the product modes alone).
+    // Without it section B's authorization request was refused
+    // STS-OAUTH-0122 on the first local memory run, and set after the
+    // create it is too late: the seed has already written the callback.
+    // The value is the address this job reaches the service at — the same
+    // value where the process has one.
+    const made = { id: id, domain: id + ".example.net",
+                   name: "Bootstrap " + STAMP };
+    // AND EVERY OTHER REALM IS BORN IN DEVELOPMENT, WHATEVER THE PROCESS
+    // (2026-11-16, the first local single-node run): sections A and C are
+    // about the development window (`mode.opensConsoleToAnyone()`, asked in
+    // the realm), which product never opens (#103), so in a product process
+    // A2 met a closed console. PROD is the job's product realm.
+    made.overrides = id === PROD ? { "global.publicBaseUrl": base }
+                                 : { "global.mode": "development" };
+    created[id] = await ok(base + "/admin-api/realms/create", made,
+                           "created the realm " + id);
   }
   await ok(base + "/realm/" + PROD + "/admin-api/config/set",
            { key: "global.mode", value: "product" },

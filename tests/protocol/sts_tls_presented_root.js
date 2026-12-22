@@ -31,6 +31,8 @@ const assert = require("assert");
 const tls = require("tls");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_tls_presented_root");
+const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const FLOOR = 3;
@@ -48,7 +50,7 @@ function presented() {
   return new Promise(function (resolve, reject) {
     const socket = tls.connect({ host: url.hostname,
       port: Number(url.port || 443), servername: url.hostname,
-      rejectUnauthorized: false }, function () {
+      ca: serviceTrust.trustedCa() }, function () {
       const chain = [];
       let one = socket.getPeerCertificate(true);
       const seen = {};
@@ -86,7 +88,7 @@ async function test() {
   });
   check("2. and it is the service Root /pki/ca/service/root.cer serves, " +
         "byte for byte", function () {
-    assert.strictEqual(rootAnswer.status, 200);
+    assert.strictEqual(rootAnswer.status, HttpStatus.OK);
     assert.ok(chain[chain.length - 1].equals(root),
               "the presented Root is not the one served");
   });

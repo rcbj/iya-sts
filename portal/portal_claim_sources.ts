@@ -56,6 +56,11 @@ import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import claimsProviders = require('../oauth-oidc/claims_providers');
 import ModelZod = require('../common/model_zod');
+// The leaving notice (#2588, ASVS 5.0.0 3.7.3): a library requiring
+// `helpers`, `config` and `leaving_notice` at load, none of which requires
+// this module.
+import RedirectNotice = require('../common/redirect_notice');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -65,7 +70,6 @@ type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
 
 const vz = validation.z;
-const vt = validation.types;
 
 /**
  * The page's path, and the provider's way back.
@@ -75,14 +79,15 @@ const CALLBACK = PATH + '/callback';
 // THE PROVIDERS ARE PAGED (#313's sweep): `ou=claimproviders` is a register
 // an operator adds to without a bound, so the page draws a page of it on
 // `?page=`, twenty at a time — the portal's other lists' size.
-const PER_PAGE = 20;
+import PortalProperties = require('./properties');
+const PER_PAGE = PortalProperties.PER_PAGE;
 
 /**
  * The cookie that binds a link to the browser that started it, and how long
  * it lives: the flow's own lifetime (`claims_providers.ts`'s FLOW_TTL_MS).
  */
 const BINDING_COOKIE = 'sts_claim_link';
-const BINDING_MAX_AGE_S = 600;
+const BINDING_MAX_AGE_S = PortalProperties.BINDING_MAX_AGE_S;
 
 interface PortalClaimSourcesDeps {
   log: { debug(message: string): void; info(message: string): void };
@@ -193,9 +198,10 @@ class PortalClaimSources {
                                 stale: !!link.stale }
                             : null };
       });
+    const enabled = require('./portal_offers').claimsLinkOn();
     log.debug("Leaving PortalClaimSources.view(). Page " + at + " of " +
               pages + ", " + providers.length + " of " + all.length + ".");
-    return { providers: providers,
+    return { providers: providers, enabled: enabled,
              paging: { page: at, pages: pages, per: PER_PAGE,
                        total: all.length },
              // How many of the realm's providers this person has linked,
@@ -234,6 +240,11 @@ class PortalClaimSources {
         message: ctx.translatorFor(who)
           .text('portalClaimSources.doneUnlinked') });
     }
+    if (!require('./portal_offers').claimsLinkOn()) {
+      log.debug("Leaving PortalClaimSources.act(). Not offered.");
+      return ctx.refuse(res, 403, 'STS-PORTAL-0639',
+        'Claim sources are not offered (oauth2.claimsAggregation).');
+    }
     // THE CALLBACK WILL ASK FOR THIS SIGN-ON SESSION (the file's header): a
     // token the registry no longer places on one cannot start a link that
     // can be finished.
@@ -259,7 +270,13 @@ class PortalClaimSources {
     }
     res.append('Set-Cookie', this.bindingCookie(req, secret, false));
     log.debug("Leaving PortalClaimSources.act(). To the provider.");
-    return ctx.json(res, 200, { ok: true, location: started.location });
+    // THE PROVIDER IS OUTSIDE THIS SERVICE (#2588, ASVS 5.0.0 3.7.3):
+    // where the realm asks before a protocol hop leaves, the answer says
+    // so and the portal shows the leaving notice instead of going.
+    const leaving = RedirectNotice.enabled() &&
+      RedirectNotice.leaves(req, started.location);
+    return ctx.json(res, 200, Object.assign({ ok: true,
+      location: started.location }, leaving ? { leaving: true } : {}));
   }
 
   /**
@@ -311,7 +328,7 @@ class PortalClaimSources {
   back(req: Json, res: Json, name: string, text: string): void {
     const { log, baseUrlOf } = this.deps;
     log.debug("Entering PortalClaimSources.back(). " + name);
-    res.status(303).set('Cache-Control', 'no-store')
+    res.status(HttpStatus.SEE_OTHER).set('Cache-Control', 'no-store')
        .set('Location', baseUrlOf(req) + PATH + '?' + name + '=' +
             encodeURIComponent(String(text).slice(0, name === 'done'
                                                   ? 200 : 400))).end();
@@ -329,6 +346,19 @@ class PortalClaimSources {
   async callback(req: Json, res: Json): Promise<unknown> {
     const { log, claimsProviders, validation, errorCodes, audit } = this.deps;
     log.debug("Entering PortalClaimSources.callback().");
+    // THE SAME OFFER AS A NEW LINK (#2486): with `oauth2.claimsAggregation`
+    // off, `act()` refuses to start a link, and a link started before the
+    // switch went off is not finished here either. The binding cookie is
+    // spent, as every other end of a callback spends it; the flow expires
+    // on its own. Unlink stays open, as it does on the page.
+    if (!require('./portal_offers').claimsLinkOn()) {
+      res.append('Set-Cookie', this.bindingCookie(req, '', true));
+      errorCodes.mark(res, 'STS-PORTAL-0639');
+      log.debug("Leaving PortalClaimSources.callback(). Not offered.");
+      this.back(req, res, 'problem', 'The provider could not be linked: ' +
+                'claim sources are not offered here.');
+      return undefined;
+    }
     const asked = validation.check(req, 'query', RETURN);
     if (!asked.ok) {
       errorCodes.mark(res, errorCodes.codeOf(asked) || 'STS-PORTAL-0001');

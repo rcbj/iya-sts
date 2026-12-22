@@ -18,6 +18,14 @@ pub enum BoolOrInteger {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
+pub enum BoolOrIntegerOrString {
+    Bool(bool),
+    Integer(i64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
 pub enum BoolOrNumber {
     Bool(bool),
     Number(f64),

@@ -1,4 +1,28 @@
 {
+  "sched.jobs.account.delete-dormant.title": {
+    "en": "42ea88cdcdb6e055",
+    "text": "已刪除的休眠和停用帳戶"
+  },
+  "sched.jobs.account.delete-dormant.describe": {
+    "en": "dd56e9d893146c21",
+    "text": "除非 account.deleteDormantAfterDays 大於 0（預設為 0），否則關閉。刪除每個被列為休眠或停用且又在清單上停留了這麼多天的帳戶，透過管理員自己的刪除並指明其預期的主體，從不刪除服務帳戶或持有工作階段或權杖的人員，也不刪除管理員、由 SCIM 佈建或聯合的人員（除非 account.deleteIncludes 指明），並稽核本次執行。只讀取複核索引的列，從不讀取目錄。"
+  },
+  "sched.jobs.account.review-backfill.title": {
+    "en": "3c849ac348ae333b",
+    "text": "帳戶複核：1.2.0 之前的人員"
+  },
+  "sched.jobs.account.review-backfill.describe": {
+    "en": "2acb305e7f910b58",
+    "text": "按鍵順序每次執行處理一部分，記錄在帳戶複核索引之前就已存在的人員，以其最後一次多因素登入或建立時間為準，使休眠和停用清單能夠列出他們，並重試任何失敗的索引寫入。讀完每個人後不再執行任何操作。"
+  },
+  "sched.jobs.admin.dual-control.title": {
+    "en": "4a848357fc83f6c6",
+    "text": "雙人審批的過期"
+  },
+  "sched.jobs.admin.dual-control.describe": {
+    "en": "09aece75f51ba3f5",
+    "text": "將每項為第二位管理員而暫緩、且已過截止時間的管理員操作（#2166）改為已過期並寫入其稽核列，將執行期間其節點停止的操作以失敗結束，並在已完成的操作完成一週後將其刪除。讀取本身會套用截止時間，因此已過期的操作在兩次執行之間絕不會被執行。"
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "屬性來源：排程重新整理"
@@ -36,8 +60,8 @@
     "text": "AuthZEN 存取請求到期"
   },
   "sched.jobs.authzen.access-requests.describe": {
-    "en": "e0a885271868119c",
-    "text": "將每個已超過 expires_at 的待處理 AuthZEN 存取請求（#1180）移為 expired——寫入其稽核列並傳送其回呼——並在已完成一天之後，或其核准失效之後（以較晚者為準）將其移除。讀取時會自行套用截止時間，因此這裡只是記錄與清理，從不負責決定。"
+    "en": "19cf8cda48af4f1e",
+    "text": "將每個超過 expires_at 的待處理 AuthZEN 存取請求（#1180）改為 expired——寫入其稽核列並傳送其回呼——在已完成的請求完成一天後將其移除（若其核准到期較晚，則於核准到期時），在可申請拒絕的時間窗口結束一天後將其移除，並對因網路錯誤或 HTTP 5xx 而失敗的回呼傳遞進行重試，直到嘗試上限，每次等待為上一次的兩倍（#1202）。回呼仍在嘗試時保留已完成的請求，核准者解析為無人的待處理請求改為 failed。讀取本身會套用截止時間，因此這只是記錄與清理，從不作出決定。"
   },
   "sched.jobs.caches.eject-expired.title": {
     "en": "0cd05b8d7db4c75b",
@@ -78,6 +102,30 @@
   "sched.jobs.cluster.rate-window-purge.describe": {
     "en": "772463775db370a2",
     "text": "從所有節點共用的資料表中刪除已過去的速率限制時間窗。"
+  },
+  "sched.jobs.cluster.secret-refresh.title": {
+    "en": "31d0e7053d4c2868",
+    "text": "共用機密重新整理"
+  },
+  "sched.jobs.cluster.secret-refresh.describe": {
+    "en": "fa78bd980f9c99b8",
+    "text": "從儲存區重新讀取此程序的共用機密，使任何節點上進行的輪替在此處生效。"
+  },
+  "sched.jobs.cluster.secret-rotate.title": {
+    "en": "d3d4b732eed27968",
+    "text": "共用機密輪替"
+  },
+  "sched.jobs.cluster.secret-rotate.describe": {
+    "en": "fb2e7e7289cce894",
+    "text": "每隔 cluster.secretRotationDays 輪替屬於金鑰的每個共用機密（CSRF、ACME nonce、Shared Signals 接收端、OpenID Federation 頁面、登出結果與 DBSC 金鑰）：發布下一個值，十分鐘後使其成為目前值，舊值在 cluster.secretOverlapS 內仍被接受。成對主體機密與啟動名稱機密是識別碼，永不輪替。"
+  },
+  "sched.jobs.conditional-access.sweep.title": {
+    "en": "f9108ac4ac7aa2c1",
+    "text": "條件式存取清理"
+  },
+  "sched.jobs.conditional-access.sweep.describe": {
+    "en": "664f89cb1be69a70",
+    "text": "在每個領域中刪除超過 conditionalAccess.signalTtlMinutes 的條件式存取訊號，解除其原則已變更或移除的工作階段上限，並刪除超出保留期或上限的決定記錄。"
   },
   "sched.jobs.devices.android-status-recheck.title": {
     "en": "fe97755c55eeb3e2",
@@ -143,6 +191,38 @@
     "en": "71471822b228b1b8",
     "text": "在 GNAP 授與結束、已無其權杖可被出示時，刪除為該授與限額所保留的累計值（#432）。"
   },
+  "sched.jobs.hardware-tokens.entries.title": {
+    "en": "9d8b09e882eac9f4",
+    "text": "項目上的硬體權杖"
+  },
+  "sched.jobs.hardware-tokens.entries.describe": {
+    "en": "6f13f7286a692187",
+    "text": "把寫入項目未成功的硬體權杖、OATH 權杖和 YubiKey OTP 權杖寫到其持有人的項目上，並在一個程序中首次執行時，把在權杖保存到項目之前登記的每個權杖複製到其持有人上。"
+  },
+  "sched.jobs.hardware-tokens.rebuild-index.title": {
+    "en": "bcde449a95ccb5af",
+    "text": "重建硬體權杖索引"
+  },
+  "sched.jobs.hardware-tokens.rebuild-index.describe": {
+    "en": "bbcb6fbdb123f2c7",
+    "text": "根據人員項目上的權杖（它們是主資料）重寫硬體權杖登記簿以及 OATH 和 YubiKey OTP 清單：在還原之後或某個索引與項目不一致時手動執行。"
+  },
+  "sched.jobs.identity-assurance.evidence-retention.title": {
+    "en": "001f9c55779b5729",
+    "text": "身分驗證證據保留"
+  },
+  "sched.jobs.identity-assurance.evidence-retention.describe": {
+    "en": "a3f4501f7515c6ab",
+    "text": "從每條早於 oauth2.idaEvidenceRetentionDays 的身分驗證中刪除證據（文件編號、簽發者、序號、記錄或擔保人的詳細資訊），保留其信任框架、保證等級、時間、流程和已驗證的宣告，並稽核每個人。只讀取證據索引中到期的列，從不讀取目錄，但在索引之前記錄的驗證歸檔完成之前，每次執行會讀取一部分持有人。"
+  },
+  "sched.jobs.keys.credential-signer-rotate.title": {
+    "en": "1b6cffa22d5fa379",
+    "text": "憑證簽署者輪替"
+  },
+  "sched.jobs.keys.credential-signer-rotate.describe": {
+    "en": "ecfb6ab7190ae162",
+    "text": "當每個專用憑證簽署者的金鑰使用達到 keys.credentialSignerRotationIntervalDays 時，將其金鑰族切換到新金鑰。被取代的金鑰不再簽署任何內容並保持發布，因此它簽署的每個憑證仍可驗證。"
+  },
   "sched.jobs.keys.data-key-count.title": {
     "en": "c6e6cb1a17fd0095",
     "text": "資料加密金鑰的值計數"
@@ -175,6 +255,30 @@
     "en": "a4d23163545ebff6",
     "text": "立即輪替每把已儲存的資料加密金鑰——或某個領域的、或某個類別的；被取代的金鑰會繼續開啟它們所密封的內容，直到重新密封為止。"
   },
+  "sched.jobs.keys.data-key-usage-rotate.title": {
+    "en": "7ecb1bd6aebb9b24",
+    "text": "依用量輪替資料加密金鑰"
+  },
+  "sched.jobs.keys.data-key-usage-rotate.describe": {
+    "en": "175a22aa7755a97e",
+    "text": "在每把已預留 keys.dataKeyMaxEncryptions 四分之三的 AES-GCM 資料加密金鑰的加密次數達到 NIST SP 800-38D 為隨機 IV 設定的上限之前，為其產生後繼金鑰；一旦某次預留越過該標記即排入佇列，此外每小時執行一次。"
+  },
+  "sched.jobs.keys.encryption-key-rotate.title": {
+    "en": "519aa9c557fa082b",
+    "text": "請求解密金鑰輪替"
+  },
+  "sched.jobs.keys.encryption-key-rotate.describe": {
+    "en": "292c187290e7f89f",
+    "text": "當請求物件加密金鑰、OpenID4VCI 請求加密金鑰和 KEM 解密金鑰使用達到 keys.encryptionKeyRotationIntervalDays 時將其取代。新金鑰立即發布；被取代的金鑰在 keys.encryptionKeyOverlapDays 內仍可解密。"
+  },
+  "sched.jobs.keys.kek-age.title": {
+    "en": "7b9468a8d49fc8cd",
+    "text": "金鑰加密金鑰的使用時長"
+  },
+  "sched.jobs.keys.kek-age.describe": {
+    "en": "c080a368ec931111",
+    "text": "本服務見到一把金鑰管理服務中的金鑰加密金鑰達到 keys.kekMaxAgeDays 之後輪替它。零把輪替留給操作者。讀入本行程的金鑰和 PKCS#11 金鑰被留下，並且這次執行會被記錄。"
+  },
   "sched.jobs.keys.kek-rotate-now.title": {
     "en": "56ce4e44eba4fdbf",
     "text": "手動金鑰加密金鑰輪替"
@@ -182,6 +286,22 @@
   "sched.jobs.keys.kek-rotate-now.describe": {
     "en": "57116faef542211d",
     "text": "在金鑰加密金鑰所在的金鑰管理服務中建立新版本，並以它重新包裝每把資料加密金鑰。僅適用於位於 KMS 中的金鑰。"
+  },
+  "sched.jobs.keys.memory-residency.title": {
+    "en": "1f61124c402b99a1",
+    "text": "金鑰駐留"
+  },
+  "sched.jobs.keys.memory-residency.describe": {
+    "en": "6727b261f95f5eb1",
+    "text": "從此行程的記憶體中捨棄每個閒置 keys.dataKeyIdleS 的資料加密金鑰（每個都會在下次使用時重新解包），重新密封每個已解封且閒置 keys.caKeyIdleS 的憑證授權單位金鑰，並在 OpenSSL 安全堆積使用率達到 80 % 時警告一次（ASVS 5.0.0 11.7.2）。"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.title": {
+    "en": "24d1ceb8c63a942c",
+    "text": "從稽核日誌讀取 keytab 匯出"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.describe": {
+    "en": "9bc979025eab2d4e",
+    "text": "每個領域執行一次，根據稽核日誌中的 krb5.keytab.person 記錄，標記在 1.2.0 之前匯出的 keytab 仍包含目前金鑰版本的每個人，以便在其下次登入取代之前發出警告；領域完成後即關閉（#2404）。"
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
@@ -199,6 +319,30 @@
     "en": "6fffa44535aa160d",
     "text": "立即輪替此領域的 krbtgt 金鑰。若使用 invalidate，則不保留先前版本：在此之前核發的每個 TGT 都會被拒絕，並由一個 Shared Signals 事件通告。"
   },
+  "sched.jobs.krb5.s2k-grace.title": {
+    "en": "428fa22ac5d3699c",
+    "text": "舊反覆運算次數 Kerberos 金鑰的寬限期"
+  },
+  "sched.jobs.krb5.s2k-grace.describe": {
+    "en": "321e9dc0379bd985",
+    "text": "按領域，一次性記錄低於 krb5.s2kIterations 衍生的 Kerberos 金鑰的寬限期何時開始，並每天統計一次仍持有此類金鑰的人；在 krb5.s2kIterationsGraceDays 之後，正式 KDC 拒絕這些金鑰 (#2618)。"
+  },
+  "sched.jobs.krb5.service-key-rotate.title": {
+    "en": "16aadd75f4f7e6ab",
+    "text": "Kerberos 服務金鑰輪替"
+  },
+  "sched.jobs.krb5.service-key-rotate.describe": {
+    "en": "11521ab3fb58060c",
+    "text": "當本服務為其自身接受方產生的金鑰使用達到 krb5.serviceKeyRotationIntervalDays 時，以下一個 kvno 的新隨機金鑰取代它，並在其下簽發的票證最長存活期間保留被取代的金鑰，且該視窗開啟期間絕不輪替。已交出 keytab 的金鑰會被回報為到期而不是被輪替：其服務需要安裝新的 keytab。"
+  },
+  "sched.jobs.ldap.back-link-repair.title": {
+    "en": "f963931ce55b7c9f",
+    "text": "目錄反向連結修復"
+  },
+  "sched.jobs.ldap.back-link-repair.describe": {
+    "en": "578c12693f4675bb",
+    "text": "將每個項目的 memberOf 與 stsMemberOfRole 設為列出它的群組與指名它的角色，並清除寫入失敗或兩個節點同時操作所留下的內容。#1622 之後某個領域的首次執行會刪除項目為自己寫入、而其群組並未列出的每個 memberOf 值，並將每一個記錄到稽核日誌中，以便重新加入真實的成員資格。"
+  },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",
     "text": "LDAP 連線鏡像維護"
@@ -207,6 +351,14 @@
     "en": "76f7213ce5e8a506",
     "text": "刪除已不再是成員的節點的鏡像 LDAP 連線，以及已超過有效期限的登出指令。"
   },
+  "sched.jobs.mail.credential-expiry.title": {
+    "en": "a20d0db8172e755d",
+    "text": "認證資料到期提醒"
+  },
+  "sched.jobs.mail.credential-expiry.describe": {
+    "en": "5b5b9bc9023205c4",
+    "text": "向憑證將在 mail.expiryReminderDays 某一天數內到期的每個人傳送提醒，列出每個到期的憑證：是什麼、哪天到期以及如何續約，每人一封郵件，每個憑證每個步驟一次。只讀取到期索引中今天或過去三十天內到期的列，從不讀取目錄，但在索引建立前已持有的憑證登錄完成之前，每次執行會讀取一部分人員。"
+  },
   "sched.jobs.mail.deliver.title": {
     "en": "2bb1b3533e3e44d6",
     "text": "郵件寄件匣遞送"
@@ -214,6 +366,14 @@
   "sched.jobs.mail.deliver.describe": {
     "en": "b1ea77995ea52a10",
     "text": "寄出每封已到期的佇列郵件——退避時間已過的重試、已失效的租約、重新啟動後還原的資料列——將超過 mail.retentionS 仍待處理者移入無法遞送佇列，並移除超過該期限的已完成資料列。"
+  },
+  "sched.jobs.oauth2.authorization-revocation.title": {
+    "en": "8e2a25c83653ab20",
+    "text": "授權變更後的權杖吊銷"
+  },
+  "sched.jobs.oauth2.authorization-revocation.describe": {
+    "en": "697ea46953681d4a",
+    "text": "在寫入本身已吊銷第一批之後，逐批吊銷被一次大規模授權變更拿走某項內容的人員和用戶端的未過期權杖（oauth2.revokeOnAuthorizationChange）。每一批先被認領，游標以比較並交換的方式移動，因此某個節點未完成的變更會由任意節點上的下一次執行完成。在沒有待處理內容的領域中關閉。"
   },
   "sched.jobs.oauth2.backchannel-logout-sweep.title": {
     "en": "4cbeb4551a77fd01",
@@ -244,8 +404,8 @@
     "text": "用戶端密碼到期"
   },
   "sched.jobs.oauth2.client-secret-expiry.describe": {
-    "en": "bf894947ce420111",
-    "text": "檢查每個應用程式的每個用戶端密碼：對持有將在 oauth2.clientSecretExpiryWarningDays 內到期之密碼的應用程式，以及所有密碼都已到期的應用程式，各寫一筆稽核記錄；並移除應用程式在另持有未到期密碼時的已到期密碼——絕不移除其最後一個，該密碼會保留，且在產品模式下被拒絕。"
+    "en": "d4cb0d1e9d4a5e70",
+    "text": "檢查每個應用程式的每個用戶端密碼：對持有將在 oauth2.clientSecretExpiryWarningDays 內到期之密碼的應用程式，以及所有密碼都已到期的應用程式，各寫一筆稽核記錄；並移除應用程式在另持有未到期密碼時的已到期密碼——絕不移除其最後一個，該密碼會保留，且在產品模式下被拒絕。首先，它會輪替 oauth2.clientSecretAutoRotate 中所列、且將在 oauth2.clientSecretAutoRotateDays 內到期之每個應用程式的密碼。"
   },
   "sched.jobs.oauth2.command-sweep.title": {
     "en": "e200c4ae261a2eb6",
@@ -278,6 +438,14 @@
   "sched.jobs.oauth2.expired-token-purge.describe": {
     "en": "f3b55c35762b6af1",
     "text": "刪除已超過到期時間及 oauth2.expiredTokenRetentionS 的權杖記錄，以及已到期權杖的撤銷記錄。"
+  },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management：已撤銷授與的權杖"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "撤銷在已撤銷的 OAuth 授與下仍記錄為有效的每個權杖，讓狀態清單列出它。"
   },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
@@ -367,6 +535,14 @@
     "en": "a07e8b16ce91dc76",
     "text": "在以單元方式部署的服務中，以相同的批次從全域層的資料庫中刪除同樣三類產生資料列；其執行在全域層中認領，因此每個時段只有一個單元執行。在只有一個資料庫的服務中關閉，由另一項清除涵蓋。"
   },
+  "sched.jobs.persistence.remote-compensate.title": {
+    "en": "c6c60486b3c16f23",
+    "text": "其他方處未記錄的變更"
+  },
+  "sched.jobs.persistence.remote-compensate.describe": {
+    "en": "1a32182edc1cfc09",
+    "text": "尋找此服務打算在合作夥伴處進行的變更（用戶端註冊、Shared Signals 串流），其結果因處理程序停止或提交失敗而從未記錄，並在對方處將其復原。"
+  },
   "sched.jobs.persistence.tombstone-purge.title": {
     "en": "1eba3997d260e28f",
     "text": "過期墓碑清理"
@@ -383,6 +559,30 @@
     "en": "98370fb755b4ba95",
     "text": "在以單元方式部署的服務中，以相同的批次從全域層的資料庫中刪除早於 persistence.mintedRetention 的已結束產生資料列的墓碑；其執行在全域層中認領，因此每個時段只有一個單元執行。在只有一個資料庫的服務中關閉，由另一項清理涵蓋。"
   },
+  "sched.jobs.persistence.username-fold-key-backfill.title": {
+    "en": "89425df1f51cb071",
+    "text": "Username fold index backfill"
+  },
+  "sched.jobs.persistence.username-fold-key-backfill.describe": {
+    "en": "0b1490dc8fcd3042",
+    "text": "Gives every directory entry written before #1395 the usernamefold and registrationpending index keys, a page of the store at a time, so self-registration's lookalike refusal and its quota on unactivated registrations find such an entry in a process that does not hold it; marks the store complete once, and is off from then on."
+  },
+  "sched.jobs.pki.ca-renew.title": {
+    "en": "cc4113b60886af6d",
+    "text": "CA 憑證續期"
+  },
+  "sched.jobs.pki.ca-renew.describe": {
+    "en": "8879042a18ef5cc5",
+    "text": "依序續期根 CA、每個中繼 CA 和每個簽發 CA（在其提前期 pki.rootRenewalLeadDays、pki.caRenewalLeadDays 內），使用相同的金鑰和主體，因此它簽署的一切仍可驗證。續期後的根憑證與被取代的根憑證並列發布，直到後者到期。匯入的 CA 由其營運者續期。"
+  },
+  "sched.jobs.pki.hsm-key-destroy.title": {
+    "en": "aa2a4e974e6865f9",
+    "text": "銷毀 HSM 中已被取代的 CA 金鑰"
+  },
+  "sched.jobs.pki.hsm-key-destroy.describe": {
+    "en": "5300cc4ffd708e8f",
+    "text": "當 HSM 中的某個 CA 金鑰已沒有任何 CA 持有（重新簽發的簽發 CA、重建的分支、被替換的根、已刪除的信任領域），且已過 pki.hsmKeyDestroyGraceDays、以該金鑰為基礎的最後一張憑證也已過期時，銷毀它，以免權杖被占滿。每次銷毀都會記入稽核，且無法復原。"
+  },
   "sched.jobs.pki.pins.audit.title": {
     "en": "3ccb80617905a1db",
     "text": "已釘選憑證稽核"
@@ -391,13 +591,37 @@
     "en": "e5cc243756f71f7e",
     "text": "將此領域每一張已釘選的憑證與每一筆簽署者信任存放區項目，依偏執 PKI 模式的檢查進行審查，保存 /admin/pki/trust 所繪製的結果，並記錄與寄送變更內容的郵件。"
   },
+  "sched.jobs.pki.replaced-key-listing.title": {
+    "en": "50eee89588ef4db6",
+    "text": "已替換金鑰組的 CRL 列入"
+  },
+  "sched.jobs.pki.replaced-key-listing.describe": {
+    "en": "9f554107fb7b0ba2",
+    "text": "將輪替所替換、當時列入失敗的簽章金鑰組列入其簽發機構的 CRL，使讀取 CRL 或詢問 OCSP 回應器的信賴方無需此人再次操作即可得知它們已被撤銷。"
+  },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "待完成的 TLS 憑證撤銷"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "撤銷輪替所替換的、或某次簽發產生卻未能保留的、當時未能撤銷的 TLS 用戶端憑證與訊息簽章憑證，並處理處理程序中途停止的簽發，使任何憑證都不會在持有者未再次操作的情況下保持有效。"
+  },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
     "text": "登入後活動郵件"
   },
   "sched.jobs.post-login.activity-mail.describe": {
-    "en": "5081eadb5d5abbeb",
-    "text": "向進行中的登入後活動涵蓋的人員（#1111）寄送登入提醒，登入後該活動會請他們註冊後量子通行金鑰。每次執行在游標之後讀取每個已啟動活動人群（領域，或其各群組的聯集）的一批，只向有待完成該活動的人寄送，絕不在提醒間隔內或超過其上限寄送，並為每個已啟動活動的每次執行寫一筆稽核紀錄。"
+    "en": "9e62432e54429d50",
+    "text": "向進行中的登入後活動涵蓋的人員（#1111）寄送登入提醒，登入後該活動會請他們完成：註冊後量子通行金鑰、後量子郵件加密金鑰或新的 PIV 憑證，每項活動都有自己的郵件。每次執行在游標之後讀取每個已啟動活動人群（領域，或其各群組的聯集）的一批，只向有待完成該活動的人寄送，絕不在提醒間隔內或超過其上限寄送，並為每個已啟動活動的每次執行寫一筆稽核紀錄。"
+  },
+  "sched.jobs.post-login.mail-classical-retire.title": {
+    "en": "3a94b1ec977440b8",
+    "text": "移除保留的傳統 OpenPGP 金鑰"
+  },
+  "sched.jobs.post-login.mail-classical-retire.describe": {
+    "en": "5ecdf1cc48430c85",
+    "text": "在設定檔的 mailKeepClassical 天數過去後，移除登入後郵件加密活動在取代它的後量子金鑰旁保留的傳統 OpenPGP 金鑰（#2009，D3）：從此人的項目中移除，因而也從 Web Key Directory 中移除。只走訪保留金鑰的記錄，從不走訪目錄，每移除一個金鑰寫一筆稽核記錄。時間已過的金鑰已經不會出現在目錄與任何頁面中，無論此工作是否執行過。"
   },
   "sched.jobs.process.memory-report.title": {
     "en": "b84bcf99d45e1ee1",
@@ -406,6 +630,22 @@
   "sched.jobs.process.memory-report.describe": {
     "en": "d4a21d654747ddc9",
     "text": "在此程序中記錄本次執行的摘要，包含其角色與記憶體：常駐大小、已使用與總計的堆積、堆積上限、外部記憶體與陣列緩衝區。該記錄行為偵錯層級（#341）。"
+  },
+  "sched.jobs.registration.deletion.title": {
+    "en": "6358f350023a6f2d",
+    "text": "Requested account deletions"
+  },
+  "sched.jobs.registration.deletion.describe": {
+    "en": "2836abff45022bb9",
+    "text": "Deletes a person whose stsDeletionRequestedAt is older than selfService.deletionRetentionDays, through the administrator delete. A setting of 0 deletes on this run and still not inside the request that asked. Skips a service account. Pages holders of stsDeletionRequestedAt."
+  },
+  "sched.jobs.registration.expire.title": {
+    "en": "e9db1c60b8fc7aae",
+    "text": "Incomplete registrations expire"
+  },
+  "sched.jobs.registration.expire.describe": {
+    "en": "48514e10ce097473",
+    "text": "Deletes unverified pending and pending-verification people older than selfService.registrationExpiration minutes, through the administrator delete. A setting of 0 deletes nobody. Does not delete pending-approval, inactive, active or rejected people, nor a service account. Pages holders of stsRegistrationStatus."
   },
   "sched.jobs.report.build-cleanup.title": {
     "en": "e5bd8efc07f0b31b",
@@ -468,8 +708,8 @@
     "text": "RISC 選擇退出生效"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "對持有人至少在 risc.optOutDelayHours 前於 /portal/signals 選擇退出且未取消的每個帳戶送出 RISC opt-out-effective（RISC 1.0 section 2.8），使帳戶進入選擇退出狀態。"
+    "en": "ce7e6c2ec269fec6",
+    "text": "對持有人至少在 risc.optOutDelayHours 前於 /portal/signals 選擇退出且未取消的每個帳戶送出 RISC opt-out-effective（RISC 1.0 section 2.8），使帳戶進入選擇退出狀態。它會先刪除登記簿中已滿一天的標記。"
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",
@@ -500,8 +740,8 @@
     "text": "風險資料保留"
   },
   "sched.jobs.risk.retention.describe": {
-    "en": "fbb862c0e9dfc9d1",
-    "text": "刪除被取代超過 risk.supersededRetentionDays 的資料集版本及被拒絕版本的資料列、早於 risk.failureRetentionDays 的失敗記錄，以及超過 risk.assessmentRetentionDays 與 risk.historyRetentionDays 的評估與模型歷程。"
+    "en": "85af10e4bd909eed",
+    "text": "刪除被取代超過 risk.supersededRetentionDays 的資料集版本及被拒絕版本的資料列，將每個資料集保持在 risk.maxVersionsKept 以內（最先刪除最舊的被取代版本，然後是最舊的就緒版本），刪除早於 risk.failureRetentionDays 的失敗記錄，以及超過 risk.assessmentRetentionDays 與 risk.historyRetentionDays 的評估與模型歷程。"
   },
   "sched.jobs.risk.stalled-imports.title": {
     "en": "752cf482464d7ae2",
@@ -518,6 +758,14 @@
   "sched.jobs.risk.upload-cleanup.describe": {
     "en": "758dfacad5326b05",
     "text": "在每個程序中：讓此程序正在匯入的資料集上傳保持新鮮，並從 risk.uploadDirectory 刪除已有 risk.importStallMinutes 沒有任何存活程序觸及的上傳——即中途停止匯入的程序所遺留的檔案。"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "記錄低於 RSA 下限的 XML 簽章金鑰"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "339f59277049741e",
+    "text": "每個領域執行一次，記錄其 SAML 應用、聯合合作方和已儲存憑證所持有的小於 3072 位元的 RSA 金鑰，使它們在 saml.xmlSignatureRsaHonourGrandfathered 開啟時於 1.2.x 期間仍可驗證 XML 簽章；領域記錄完成後即關閉（#2404）。"
   },
   "sched.jobs.saml2.sp-metadata-refresh.title": {
     "en": "9f8571bb756121c9",
@@ -636,8 +884,8 @@
     "text": "聯盟夥伴的 Shared Signals 輪詢"
   },
   "sched.jobs.ssf.foreign-poll.describe": {
-    "en": "51871a2d4ac5a3aa",
-    "text": "輪詢夥伴的 Shared Signals 串流為輪詢串流（RFC 8936）的每個聯盟關係：其所持有的 Security Event Token 會經過驗證、處理並確認。"
+    "en": "82fb8976a2ca5609",
+    "text": "輪詢夥伴的 Shared Signals 串流為輪詢串流（RFC 8936）的每個聯盟關係：其所持有的 Security Event Token 會經過驗證、處理並確認。它會先刪除一天前已遺忘的聯盟關係的串流標記。"
   },
   "sched.jobs.ssf.internal-poll.title": {
     "en": "61d86947032a491a",
@@ -655,6 +903,38 @@
     "en": "bd4794eda9c5d2d2",
     "text": "暫停、停用或刪除接收者已閒置 ssf.inactivityTimeoutS 的串流（SSF 1.0 section 8.1.1），暫停或停用前會先以 stream-updated 事件通告；並對已有 ssf.verificationEveryS 未從此傳送者收到驗證事件的每個已啟用串流送出驗證事件（section 8.1.4）。"
   },
+  "sched.jobs.ssh-user-ca.entries.title": {
+    "en": "510115184c6100fc",
+    "text": "項目上的 SSH 使用者憑證"
+  },
+  "sched.jobs.ssh-user-ca.entries.describe": {
+    "en": "5bc74370f72a746d",
+    "text": "把簽發時未能寫入項目的 SSH 使用者憑證寫到其持有人的項目（stsSshUserCertificate）上，移除已過期的憑證，並在一個程序中首次執行時，把在憑證保存到項目之前簽發的憑證複製到其持有人上。"
+  },
+  "sched.jobs.ssh-user-ca.krl.title": {
+    "en": "9694f71884ac8e1b",
+    "text": "SSH 使用者 CA 撤銷清單"
+  },
+  "sched.jobs.ssh-user-ca.krl.describe": {
+    "en": "c84b42d3aab3bdde",
+    "text": "在已簽發憑證被撤銷後重新整理每個領域的 OpenSSH 使用者 CA KRL，並移除已過期的撤銷。"
+  },
+  "sched.jobs.tls.ocsp-staple-refresh.title": {
+    "en": "39405433a9c454c6",
+    "text": "OCSP 裝訂重新整理"
+  },
+  "sched.jobs.tls.ocsp-staple-refresh.describe": {
+    "en": "3af2959d2639d8a7",
+    "text": "每隔 pki.crlLifetimeMinutes 的四分之一，從本服務自己的回應器重新產生本程序每個監聽器（主連接埠、LDAPS、偵錯器和自訂監聽器）裝訂的 OCSP 回應，使裝訂始終遠早於其 nextUpdate，且在別處做出的撤銷能夠到達它。在每個節點的前端程序中執行。"
+  },
+  "sched.jobs.tls.server-certificate-renew.title": {
+    "en": "d7afa3328270e140",
+    "text": "監聽器憑證續期"
+  },
+  "sched.jobs.tls.server-certificate-renew.describe": {
+    "en": "33005219cf398f22",
+    "text": "當本程序主連接埠、LDAPS 和偵錯工具所出示憑證的剩餘有效期不足三分之一或進入 tls.serverCertificateRenewLeadDays 時，使用相同金鑰續期，並在不重新啟動的情況下放到每個通訊端上。在每個節點的前端程序中執行，由其將續期後的憑證交給請求工作執行緒。"
+  },
   "sched.jobs.tls.ticket-key-rotate.title": {
     "en": "8bb62416b0f1932c",
     "text": "TLS 工作階段票證金鑰輪替"
@@ -663,6 +943,38 @@
     "en": "d685d1a2ff40e09e",
     "text": "在主動-主動叢集中，取代所有節點 TLS 接聽程式共用的工作階段票證金鑰，讓某個節點核發的票證能在另一個節點上恢復。被取代的金鑰會被刪除，藉此限制能從票證中復原已恢復工作階段之秘密的時間長度。"
   },
+  "sched.jobs.transactions.expire.title": {
+    "en": "5b0a81e7556cf0b8",
+    "text": "使交易過期"
+  },
+  "sched.jobs.transactions.expire.describe": {
+    "en": "263bcc9f5e3b908b",
+    "text": "在安裝所共享的那一個登記處上，把已超過有效期的已簽發交易識別碼標為過期。"
+  },
+  "sched.jobs.transactions.purge-body.title": {
+    "en": "58682a5617b937b0",
+    "text": "清除交易內容"
+  },
+  "sched.jobs.transactions.purge-body.describe": {
+    "en": "ea7381718128fd75",
+    "text": "把已超過內容保留期的終態交易列換成雜湊墓碑。仍在等待的核銷從不會被選中。"
+  },
+  "sched.jobs.transactions.purge-tombstone.title": {
+    "en": "fde67988374ba183",
+    "text": "清除交易墓碑"
+  },
+  "sched.jobs.transactions.purge-tombstone.describe": {
+    "en": "fb532893344e16e0",
+    "text": "刪除超過保留期的交易墓碑，以及超出 transactions.maxTombstones 的最舊墓碑，使登錄絕不會因空間不足而拒絕新識別碼。作用中的識別碼絕不會被刪除。"
+  },
+  "sched.jobs.transactions.retire-pending.title": {
+    "en": "777b7ea95c186dc7",
+    "text": "停用被放棄的交易兌換"
+  },
+  "sched.jobs.transactions.retire-pending.describe": {
+    "en": "944cdc94d493aefb",
+    "text": "當已兌換的交易待處理時間超過 transactions.pendingRetireS 時，由於其回應從未結算，將其結果記錄為未知。識別碼仍為已使用。"
+  },
   "sched.jobs.uma.sweep.title": {
     "en": "262aeee3389f2e36",
     "text": "UMA 到期"
@@ -670,6 +982,14 @@
   "sched.jobs.uma.sweep.describe": {
     "en": "167f79e724fe8b34",
     "text": "移除每個超過其有效期的 User-Managed Access 許可票證、持久化宣告權杖、RPT 記錄與待處理的擁有者核准（#1168）。讀取時會自行套用期限，因此這只是清理，絕不是作出決定的環節。"
+  },
+  "sched.jobs.yubiotp.nonce-sweep.title": {
+    "en": "dce74787b5ae6954",
+    "text": "Yubico OTP nonce 清掃"
+  },
+  "sched.jobs.yubiotp.nonce-sweep.describe": {
+    "en": "21922132f2f9b5f8",
+    "text": "丟棄超過五分鐘的 YK-VAL nonce，以及超過一萬筆時最舊的那些，使 nonce 對應不再增長。"
   },
   "sched.sentence.onDemand": {
     "en": "92e0ecb68dc6ec36",

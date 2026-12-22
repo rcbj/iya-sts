@@ -58,6 +58,7 @@ const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const testCa = require("./outbound_test_ca.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -131,7 +132,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -260,14 +261,14 @@ async function begin(realm, format) {
   log.debug("Entering begin(). " + realm + " " + format);
   const started = await call("POST", realmBase(realm) +
     "/admin-api/verifications/start", { by: "reference", format: format });
-  assert.ok(started.status === 200 && started.json &&
+  assert.ok(started.status === HttpStatus.OK && started.json &&
             started.json.walletUrl,
             "the bar door should hand the wallet a request: " +
             started.status + " " + started.text.slice(0, 300));
   const requestUri = new URL(started.json.walletUrl).searchParams
     .get("request_uri");
   const got = await call("GET", requestUri);
-  assert.strictEqual(got.status, 200, "the request object: " +
+  assert.strictEqual(got.status, HttpStatus.OK, "the request object: " +
                      got.text.slice(0, 200));
   log.debug("Leaving begin().");
   return payloadOf(got.text);
@@ -289,7 +290,7 @@ async function present(realm, format, credential, holder) {
 
 function refusedForNoStatus(r) {
   log.debug("Entering refusedForNoStatus().");
-  assert.strictEqual(r.status, 400, r.text.slice(0, 400));
+  assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0, 400));
   assert.strictEqual(r.json && r.json.error, "invalid_request",
                      r.text.slice(0, 400));
   assert.ok(/Credential status/.test(r.json.error_description) &&
@@ -300,7 +301,7 @@ function refusedForNoStatus(r) {
 
 function accepted(r) {
   log.debug("Entering accepted().");
-  assert.strictEqual(r.status, 200, r.text.slice(0, 400));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
   // A start that named no completion page is answered with none (#594;
   // the demonstration's /oid4vp/done was named until then).
   assert.deepStrictEqual(r.json, {}, r.text.slice(0, 300));
@@ -337,7 +338,8 @@ async function theSetting() {
     const config = await call("GET", realmBase(realm) + "/admin-api/config");
     check(realm + ": /admin-api/config reports " + KEY + " with the default " +
           "all, in both modes, and " + EXEMPT + " empty", function () {
-      assert.strictEqual(config.status, 200, config.text.slice(0, 200));
+      assert.strictEqual(config.status, HttpStatus.OK, config.text.slice(0,
+        200));
       const row = settingRow(config.json, KEY);
       assert.ok(row && row.value === "all", JSON.stringify(row));
       const exempt = settingRow(config.json, EXEMPT);
@@ -351,7 +353,8 @@ async function theSetting() {
                              { key: KEY, value: "off" });
   check("product: writing " + KEY + "=off is refused, naming product mode " +
         "(STS-CORE-0103)", function () {
-    assert.strictEqual(refused.status, 400, refused.text.slice(0, 300));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST, refused.text
+      .slice(0, 300));
     assert.ok(/product mode/.test(refused.text) &&
               refused.text.indexOf(KEY) >= 0, refused.text.slice(0, 300));
   });
@@ -359,7 +362,7 @@ async function theSetting() {
                                  { id: PROD, key: KEY, value: "off" });
   check("product: and so is realms/set of it from the default realm",
         function () {
-    assert.strictEqual(fromDefault.status, 400,
+    assert.strictEqual(fromDefault.status, HttpStatus.BAD_REQUEST,
                        fromDefault.text.slice(0, 300));
   });
   await setting(PROD, KEY, "own-only");

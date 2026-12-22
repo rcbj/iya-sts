@@ -98,6 +98,8 @@ pub enum Operation {
     RetryMailDeadLetter,
     /// `GET /admin-api/devices`
     GetDevices,
+    /// `GET /admin-api/devices/new`
+    GetNewDeviceForm,
     /// `POST /admin-api/devices/create`
     CreateDevice,
     /// `POST /admin-api/devices/update`
@@ -114,6 +116,8 @@ pub enum Operation {
     SetDeviceStatus,
     /// `POST /admin-api/device-compliance`
     ReportDeviceCompliance,
+    /// `POST /admin-api/pep-audit`
+    ReportPepDecisions,
     /// `GET /admin-api/devices/monitor`
     GetDevicesMonitor,
     /// `GET /admin-api/service-accounts`
@@ -182,6 +186,10 @@ pub enum Operation {
     SetUserPassword,
     /// `POST /admin-api/users/clear-totp`
     ClearUserAuthenticatorApp,
+    /// `POST /admin-api/users/clear-hotp`
+    ClearUserHotpToken,
+    /// `POST /admin-api/users/clear-yubi`
+    ClearUserYubiOtp,
     /// `POST /admin-api/users/clear-backup-codes`
     ClearUserBackupCodes,
     /// `POST /admin-api/users/clear-email-factor`
@@ -192,6 +200,8 @@ pub enum Operation {
     SetUserMail,
     /// `POST /admin-api/users/set-pseudonyms`
     SetUserPseudonyms,
+    /// `POST /admin-api/users/set-localized-claims`
+    SetUserLocalizedClaims,
     /// `POST /admin-api/users/set-attribute`
     SetUserAttribute,
     /// `POST /admin-api/users/add-attribute`
@@ -236,6 +246,8 @@ pub enum Operation {
     AddUserCertificate,
     /// `POST /admin-api/users/remove-certificate`
     RemoveUserCertificate,
+    /// `POST /admin-api/users/delete`
+    DeleteUser,
     /// `POST /admin-api/users/export-ldif`
     ExportUserLdif,
     /// `POST /admin-api/users/import-ldif`
@@ -244,6 +256,10 @@ pub enum Operation {
     IssueUserSigningCertificate,
     /// `POST /admin-api/users/revoke-signing-certificate`
     RevokeUserSigningCertificate,
+    /// `POST /admin-api/users/issue-tls-client-certificate`
+    IssueUserTlsClientCertificate,
+    /// `POST /admin-api/users/revoke-tls-client-certificate`
+    RevokeUserTlsClientCertificate,
     /// `POST /admin-api/users/enrol-self-issued-subject`
     EnrolUserSelfIssuedSubject,
     /// `POST /admin-api/users/remove-self-issued-subject`
@@ -280,6 +296,8 @@ pub enum Operation {
     ClearUserSecurityKey,
     /// `POST /admin-api/users/rename-key`
     RenameUserPasskey,
+    /// `POST /admin-api/users/import-u2f-key`
+    ImportUserU2fKey,
     /// `POST /admin-api/users/begin-passkey-enrolment`
     BeginUserPasskeyEnrolment,
     /// `POST /admin-api/users/finish-passkey-enrolment`
@@ -304,6 +322,8 @@ pub enum Operation {
     GetGroups,
     /// `POST /admin-api/groups/create`
     CreateGroup,
+    /// `GET /admin-api/groups/new`
+    GetNewGroupForm,
     /// `POST /admin-api/groups/add-member`
     AddGroupMember,
     /// `POST /admin-api/groups/set-mail`
@@ -338,10 +358,22 @@ pub enum Operation {
     GrantAdminRole,
     /// `POST /admin-api/rbac/revoke`
     RevokeAdminRole,
+    /// `GET /admin-api/approvals`
+    GetApprovals,
+    /// `POST /admin-api/approvals/approve`
+    ApproveHeldAct,
+    /// `POST /admin-api/approvals/refuse`
+    RefuseHeldAct,
+    /// `POST /admin-api/approvals/withdraw`
+    WithdrawHeldAct,
     /// `GET /admin-api/mfa`
     GetMultiFactor,
     /// `POST /admin-api/mfa/clear-totp`
     ClearAuthenticatorApp,
+    /// `POST /admin-api/mfa/clear-hotp`
+    ClearHotpToken,
+    /// `POST /admin-api/mfa/clear-yubi`
+    ClearYubiOtp,
     /// `POST /admin-api/mfa/clear-key`
     ClearSecurityKey,
     /// `POST /admin-api/mfa/clear-email-factor`
@@ -420,6 +452,18 @@ pub enum Operation {
     GetWsTrustSettings,
     /// `GET /admin-api/wsfed`
     GetWsFedSettings,
+    /// `GET /admin-api/hardware-tokens-settings`
+    GetHardwareTokensSettings,
+    /// `GET /admin-api/piv`
+    GetPivSettings,
+    /// `GET /admin-api/yubiotp`
+    GetYubiOtpSettings,
+    /// `GET /admin-api/oath-tokens`
+    GetOathTokensSettings,
+    /// `GET /admin-api/ssh-user-ca`
+    GetSshUserCaSettings,
+    /// `GET /admin-api/openpgp-settings`
+    GetOpenPgpSettings,
     /// `GET /admin-api/tls`
     GetTlsSettings,
     /// `GET /admin-api/token-lifetimes`
@@ -610,6 +654,8 @@ pub enum Operation {
     ImportSaml2MetadataFromMdq,
     /// `POST /admin-api/saml2/upload-metadata`
     UploadSaml2Metadata,
+    /// `POST /admin-api/wsfed/upload-metadata`
+    UploadWsFedMetadata,
     /// `GET /admin-api/saml11`
     GetSaml11RelyingParties,
     /// `GET /admin-api/saml-idp-initiated`
@@ -708,6 +754,12 @@ pub enum Operation {
     AddApplicationCertificate,
     /// `POST /admin-api/applications/remove-certificate`
     RemoveApplicationCertificate,
+    /// `POST /admin-api/applications/issue-wstrust-decryption-key`
+    IssueApplicationWsTrustDecryptionKey,
+    /// `POST /admin-api/applications/upload-wstrust-decryption-key`
+    UploadApplicationWsTrustDecryptionKey,
+    /// `POST /admin-api/applications/remove-wstrust-decryption-key`
+    RemoveApplicationWsTrustDecryptionKey,
     /// `POST /admin-api/applications/issue-software-statement`
     IssueApplicationSoftwareStatement,
     /// `POST /admin-api/applications/revoke-registration`
@@ -742,6 +794,8 @@ pub enum Operation {
     GetXacmlMonitor,
     /// `GET /admin-api/xacml/peps`
     GetXacmlPeps,
+    /// `GET /admin-api/xacml/pep-clusters`
+    GetXacmlPepClusters,
     /// `POST /admin-api/xacml/create-from-template`
     CreateXacmlPolicy,
     /// `POST /admin-api/xacml/import-alfa`
@@ -830,8 +884,68 @@ pub enum Operation {
     EnableXacmlPep,
     /// `POST /admin-api/xacml/forget-pep`
     ForgetXacmlPep,
+    /// `POST /admin-api/xacml/sync-pep`
+    SyncXacmlPep,
     /// `POST /admin-api/xacml/issue-pep-certificate`
     IssueXacmlPepCertificate,
+    /// `POST /admin-api/xacml/issue-pep-credential`
+    IssueXacmlPepCredential,
+    /// `POST /admin-api/xacml/set-pep-proxy`
+    SetXacmlPepProxy,
+    /// `POST /admin-api/xacml/clear-pep-proxy`
+    ClearXacmlPepProxy,
+    /// `POST /admin-api/xacml/set-pep-route-identity`
+    SetXacmlPepRouteIdentity,
+    /// `POST /admin-api/xacml/set-pep-settings`
+    SetXacmlPepSettings,
+    /// `POST /admin-api/xacml/clear-pep-settings`
+    ClearXacmlPepSettings,
+    /// `POST /admin-api/xacml/set-pep-application`
+    SetXacmlPepApplication,
+    /// `POST /admin-api/xacml/clear-pep-application`
+    ClearXacmlPepApplication,
+    /// `POST /admin-api/xacml/set-pep-listener`
+    SetXacmlPepListener,
+    /// `POST /admin-api/xacml/set-pep-environment-tuning`
+    SetXacmlPepEnvironmentTuning,
+    /// `POST /admin-api/xacml/remove-pep-listener`
+    RemoveXacmlPepListener,
+    /// `POST /admin-api/xacml/renew-pep-listener-certificate`
+    RenewXacmlPepListenerCertificate,
+    /// `POST /admin-api/xacml/set-pep-route`
+    SetXacmlPepRoute,
+    /// `POST /admin-api/xacml/remove-pep-route`
+    RemoveXacmlPepRoute,
+    /// `POST /admin-api/xacml/set-pep-route-application`
+    SetXacmlPepRouteApplication,
+    /// `POST /admin-api/xacml/set-pep-route-authorization`
+    SetXacmlPepRouteAuthorization,
+    /// `POST /admin-api/xacml/generate-pep-route-policy`
+    GenerateXacmlPepRoutePolicy,
+    /// `POST /admin-api/xacml/create-pep-cluster`
+    CreateXacmlPepCluster,
+    /// `POST /admin-api/xacml/delete-pep-cluster`
+    DeleteXacmlPepCluster,
+    /// `POST /admin-api/xacml/add-pep-cluster-member`
+    AddXacmlPepClusterMember,
+    /// `POST /admin-api/xacml/remove-pep-cluster-member`
+    RemoveXacmlPepClusterMember,
+    /// `POST /admin-api/xacml/set-pep-cluster-member`
+    SetXacmlPepClusterMember,
+    /// `POST /admin-api/xacml/set-pep-cluster-proxy`
+    SetXacmlPepClusterProxy,
+    /// `POST /admin-api/xacml/set-pep-cluster-settings`
+    SetXacmlPepClusterSettings,
+    /// `POST /admin-api/xacml/set-pep-cluster-route`
+    SetXacmlPepClusterRoute,
+    /// `POST /admin-api/xacml/remove-pep-cluster-route`
+    RemoveXacmlPepClusterRoute,
+    /// `POST /admin-api/xacml/generate-pep-cluster-route-policy`
+    GenerateXacmlPepClusterRoutePolicy,
+    /// `POST /admin-api/xacml/set-pep-cluster-listener`
+    SetXacmlPepClusterListener,
+    /// `POST /admin-api/xacml/remove-pep-cluster-listener`
+    RemoveXacmlPepClusterListener,
     /// `GET /admin-api/ssf`
     GetSsf,
     /// `GET /admin-api/ssf/dead-letters`
@@ -884,6 +998,24 @@ pub enum Operation {
     RecheckPinnedCertificates,
     /// `POST /admin-api/pki/trust/set-row`
     SetParanoidPkiRow,
+    /// `GET /admin-api/truststores`
+    GetTruststores,
+    /// `POST /admin-api/truststores/show`
+    ShowTruststore,
+    /// `POST /admin-api/truststores/create`
+    CreateTruststore,
+    /// `POST /admin-api/truststores/delete`
+    DeleteTruststore,
+    /// `POST /admin-api/truststores/add`
+    AddTruststoreCertificates,
+    /// `POST /admin-api/truststores/remove`
+    RemoveTruststoreCertificate,
+    /// `POST /admin-api/truststores/assign`
+    AssignTruststores,
+    /// `POST /admin-api/truststores/unassign`
+    UnassignTruststores,
+    /// `POST /admin-api/truststores/set-keys`
+    SetTruststoreKeys,
     /// `POST /admin-api/pki/build`
     BuildPkiChain,
     /// `POST /admin-api/pki/issue`
@@ -916,6 +1048,8 @@ pub enum Operation {
     PinPkiKeyPair,
     /// `POST /admin-api/pki/unpin-key`
     UnpinPkiKeyPair,
+    /// `POST /admin-api/pki/rekey-ca-into-hsm`
+    RekeyPkiCaIntoHsm,
     /// `POST /admin-api/pki/revoke-certificate`
     RevokePkiCertificate,
     /// `POST /admin-api/pki/release-hold`
@@ -932,6 +1066,8 @@ pub enum Operation {
     AddTrustAnchors,
     /// `POST /admin-api/tls/trust/remove`
     RemoveTrustAnchor,
+    /// `GET /admin-api/tls/key-exchange`
+    GetTlsKeyExchange,
     /// `GET /admin-api/tls-connection`
     GetTlsConnection,
     /// `GET /admin-api/kerberos/principals`
@@ -1002,6 +1138,8 @@ pub enum Operation {
     GetRoles,
     /// `GET /admin-api/roles/preview`
     PreviewRoleIssuance,
+    /// `GET /admin-api/roles/new`
+    GetNewRoleForm,
     /// `POST /admin-api/roles/create-role`
     CreateRole,
     /// `POST /admin-api/roles/delete-role`
@@ -1020,6 +1158,14 @@ pub enum Operation {
     AddRoleConferringClient,
     /// `POST /admin-api/roles/remove-conferring-client`
     RemoveRoleConferringClient,
+    /// `POST /admin-api/roles/set-membership-mode`
+    SetRoleMembershipMode,
+    /// `POST /admin-api/roles/set-selection`
+    SetRoleSelection,
+    /// `POST /admin-api/roles/set-eligibility-policy`
+    SetRoleEligibilityPolicy,
+    /// `GET /admin-api/roles/eligibility`
+    TestRoleEligibility,
     /// `POST /admin-api/roles/add-owner`
     AddRoleOwner,
     /// `POST /admin-api/roles/remove-owner`
@@ -1028,6 +1174,8 @@ pub enum Operation {
     GetOwnership,
     /// `POST /admin-api/ownership/set-protected`
     SetOwnerProtected,
+    /// `GET /admin-api/policies/new`
+    GetNewPolicyForm,
     /// `GET /admin-api/policies`
     GetPolicies,
     /// `POST /admin-api/policies/save-password-policy`
@@ -1226,6 +1374,8 @@ pub enum Operation {
     RevokeClaimSourceLink,
     /// `GET /admin-api/attribute-sources`
     GetAttributeSources,
+    /// `GET /admin-api/attribute-sources/new`
+    GetNewAttributeSourceForm,
     /// `POST /admin-api/attribute-sources/add-source`
     AddAttributeSource,
     /// `POST /admin-api/attribute-sources/update-source`
@@ -1240,6 +1390,8 @@ pub enum Operation {
     RefreshAttributeSourcePerson,
     /// `GET /admin-api/secret-destinations`
     GetSecretDestinations,
+    /// `GET /admin-api/secret-destinations/new`
+    GetNewSecretDestinationForm,
     /// `POST /admin-api/secret-destinations/add-destination`
     AddSecretDestination,
     /// `POST /admin-api/secret-destinations/update-destination`
@@ -1296,6 +1448,58 @@ pub enum Operation {
     ExportPasskeyAttestationEvidence,
     /// `POST /admin-api/passkey-report/recount`
     RecountPasskeyReport,
+    /// `GET /admin-api/hardware-tokens`
+    GetHardwareTokens,
+    /// `POST /admin-api/hardware-tokens/lost`
+    ReportHardwareTokenLost,
+    /// `GET /admin-api/hardware-tokens/oath`
+    GetOathTokens,
+    /// `POST /admin-api/hardware-tokens/import-pskc`
+    ImportPskcSeedFile,
+    /// `POST /admin-api/hardware-tokens/assign-oath`
+    AssignOathToken,
+    /// `POST /admin-api/hardware-tokens/remove-oath`
+    RemoveOathToken,
+    /// `POST /admin-api/hardware-tokens/import-yubiotp`
+    ImportYubiOtpCsv,
+    /// `POST /admin-api/hardware-tokens/assign-yubiotp`
+    AssignYubiOtp,
+    /// `POST /admin-api/hardware-tokens/remove-yubiotp`
+    RemoveYubiOtp,
+    /// `POST /admin-api/hardware-tokens/ykval-client-add`
+    AddYkvalClient,
+    /// `POST /admin-api/hardware-tokens/ykval-client-remove`
+    RemoveYkvalClient,
+    /// `GET /admin-api/openpgp`
+    GetOpenPgpKeys,
+    /// `POST /admin-api/openpgp/challenge`
+    IssueOpenPgpChallenge,
+    /// `POST /admin-api/openpgp/register`
+    RegisterOpenPgpKey,
+    /// `POST /admin-api/openpgp/remove`
+    RemoveOpenPgpKey,
+    /// `POST /admin-api/openpgp/publish`
+    PublishOpenPgpKey,
+    /// `POST /admin-api/openpgp/withdraw`
+    WithdrawOpenPgpKey,
+    /// `POST /admin-api/openpgp/mail-encryption`
+    SetMailEncryption,
+    /// `POST /admin-api/openpgp/smime`
+    SetSmimeCertificate,
+    /// `POST /admin-api/hardware-tokens/enrol-piv`
+    EnrolPivCertificate,
+    /// `POST /admin-api/hardware-tokens/recover-key`
+    RecoverEscrowedPivKey,
+    /// `POST /admin-api/hardware-tokens/revoke-ssh`
+    RevokeUserSshCertificate,
+    /// `POST /admin-api/hardware-tokens/issue-ssh`
+    IssueUserSshCertificate,
+    /// `GET /admin-api/hardware-tokens/yubiotp`
+    GetYubiOtpTokens,
+    /// `GET /admin-api/hardware-tokens/ssh-certificates`
+    GetUserSshCertificates,
+    /// `GET /admin-api/hardware-tokens/escrowed`
+    GetEscrowedPivKeys,
     /// `GET /admin-api/post-login-activities`
     GetPostLoginActivities,
     /// `POST /admin-api/post-login-activities/start`
@@ -1364,20 +1568,68 @@ pub enum Operation {
     RetryOutboundDelivery,
     /// `GET /admin-api/ssf/transmitters`
     GetPartnerSignals,
+    /// `GET /admin-api/csp-reports`
+    GetCspReports,
+    /// `GET /admin-api/account-review`
+    GetAccountReview,
     /// `GET /admin-api/malware-scanning`
     GetMalwareScanning,
+    /// `GET /admin-api/portal-pages`
+    GetPortalPages,
     /// `POST /admin-api/malware-scanning/test`
     TestMalwareScanning,
     /// `POST /admin-api/sessions/end-all`
     EndAllSessions,
     /// `GET /admin-api/audit/integrity`
     GetAuditIntegrity,
+    /// `GET /admin-api/mdoc-iaca`
+    GetMdocIaca,
+    /// `POST /admin-api/transactions`
+    PostAdminTransactions,
+    /// `POST /admin-api/transactions/status`
+    PostAdminTransactionsStatus,
+    /// `POST /admin-api/transactions/revoke`
+    PostAdminTransactionsRevoke,
+    /// `POST /admin-api/transactions/probe`
+    PostAdminTransactionsProbe,
+    /// `POST /admin-api/transactions/probe-navigation`
+    PostAdminTransactionsProbeNavigation,
+    /// `GET /admin-api/conditional-access`
+    GetConditionalAccess,
+    /// `POST /admin-api/conditional-access/save`
+    SaveConditionalAccess,
+    /// `POST /admin-api/conditional-access/remove`
+    RemoveConditionalAccess,
+    /// `POST /admin-api/conditional-access/import`
+    ImportConditionalAccess,
+    /// `POST /admin-api/conditional-access/export`
+    ExportConditionalAccess,
+    /// `POST /admin-api/conditional-access/simulate`
+    SimulateConditionalAccess,
+    /// `POST /admin-api/conditional-access/history`
+    HistoryConditionalAccess,
+    /// `POST /admin-api/conditional-access/clear`
+    ClearConditionalAccess,
+    /// `GET /admin-api/registration/pending`
+    GetRegistrationPending,
+    /// `POST /admin-api/registration/approve`
+    PostRegistrationApprove,
+    /// `POST /admin-api/registration/reject`
+    PostRegistrationReject,
+    /// `GET /admin-api/registration/links`
+    GetRegistrationLinks,
+    /// `POST /admin-api/registration/links/revoke`
+    PostRegistrationLinksRevoke,
     /// `GET /admin-api/console/api-explorer`
     GetApiExplorer,
     /// `GET /admin-api/console`
     GetConsoleShell,
     /// `POST /admin-api/console/language`
     SetConsoleLanguage,
+    /// `POST /admin-api/console/certificates/inspect`
+    InspectCertificates,
+    /// `POST /admin-api/console/directory/reveal-value`
+    RevealMaskedValue,
     /// `GET /admin-api/console/delegation/map`
     GetDelegationMap,
     /// `GET /admin-api/console/federation/map`
@@ -1459,6 +1711,7 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::GetMailOutbox, id: "getMailOutbox", method: "GET", path: "/admin-api/mail/outbox", kind: Kind::Management },
     OperationRow { operation: Operation::RetryMailDeadLetter, id: "retryMailDeadLetter", method: "POST", path: "/admin-api/mail/outbox/retry", kind: Kind::Management },
     OperationRow { operation: Operation::GetDevices, id: "getDevices", method: "GET", path: "/admin-api/devices", kind: Kind::Management },
+    OperationRow { operation: Operation::GetNewDeviceForm, id: "getNewDeviceForm", method: "GET", path: "/admin-api/devices/new", kind: Kind::Management },
     OperationRow { operation: Operation::CreateDevice, id: "createDevice", method: "POST", path: "/admin-api/devices/create", kind: Kind::Management },
     OperationRow { operation: Operation::UpdateDevice, id: "updateDevice", method: "POST", path: "/admin-api/devices/update", kind: Kind::Management },
     OperationRow { operation: Operation::RemoveDevice, id: "removeDevice", method: "POST", path: "/admin-api/devices/remove", kind: Kind::Management },
@@ -1467,6 +1720,7 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::SetDeviceCompliance, id: "setDeviceCompliance", method: "POST", path: "/admin-api/devices/set-compliance", kind: Kind::Management },
     OperationRow { operation: Operation::SetDeviceStatus, id: "setDeviceStatus", method: "POST", path: "/admin-api/devices/set-status", kind: Kind::Management },
     OperationRow { operation: Operation::ReportDeviceCompliance, id: "reportDeviceCompliance", method: "POST", path: "/admin-api/device-compliance", kind: Kind::Management },
+    OperationRow { operation: Operation::ReportPepDecisions, id: "reportPepDecisions", method: "POST", path: "/admin-api/pep-audit", kind: Kind::Management },
     OperationRow { operation: Operation::GetDevicesMonitor, id: "getDevicesMonitor", method: "GET", path: "/admin-api/devices/monitor", kind: Kind::Management },
     OperationRow { operation: Operation::GetServiceAccounts, id: "getServiceAccounts", method: "GET", path: "/admin-api/service-accounts", kind: Kind::Management },
     OperationRow { operation: Operation::GetDeviceRegistration, id: "getDeviceRegistration", method: "GET", path: "/admin-api/device-registration", kind: Kind::Management },
@@ -1501,11 +1755,14 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::CreateUser, id: "createUser", method: "POST", path: "/admin-api/users/create", kind: Kind::Management },
     OperationRow { operation: Operation::SetUserPassword, id: "setUserPassword", method: "POST", path: "/admin-api/users/set-password", kind: Kind::Management },
     OperationRow { operation: Operation::ClearUserAuthenticatorApp, id: "clearUserAuthenticatorApp", method: "POST", path: "/admin-api/users/clear-totp", kind: Kind::Management },
+    OperationRow { operation: Operation::ClearUserHotpToken, id: "clearUserHotpToken", method: "POST", path: "/admin-api/users/clear-hotp", kind: Kind::Management },
+    OperationRow { operation: Operation::ClearUserYubiOtp, id: "clearUserYubiOtp", method: "POST", path: "/admin-api/users/clear-yubi", kind: Kind::Management },
     OperationRow { operation: Operation::ClearUserBackupCodes, id: "clearUserBackupCodes", method: "POST", path: "/admin-api/users/clear-backup-codes", kind: Kind::Management },
     OperationRow { operation: Operation::ClearUserEmailFactor, id: "clearUserEmailFactor", method: "POST", path: "/admin-api/users/clear-email-factor", kind: Kind::Management },
     OperationRow { operation: Operation::SetUserAudSub, id: "setUserAudSub", method: "POST", path: "/admin-api/users/set-aud-sub", kind: Kind::Management },
     OperationRow { operation: Operation::SetUserMail, id: "setUserMail", method: "POST", path: "/admin-api/users/set-mail", kind: Kind::Management },
     OperationRow { operation: Operation::SetUserPseudonyms, id: "setUserPseudonyms", method: "POST", path: "/admin-api/users/set-pseudonyms", kind: Kind::Management },
+    OperationRow { operation: Operation::SetUserLocalizedClaims, id: "setUserLocalizedClaims", method: "POST", path: "/admin-api/users/set-localized-claims", kind: Kind::Management },
     OperationRow { operation: Operation::SetUserAttribute, id: "setUserAttribute", method: "POST", path: "/admin-api/users/set-attribute", kind: Kind::Management },
     OperationRow { operation: Operation::AddUserAttributeValue, id: "addUserAttributeValue", method: "POST", path: "/admin-api/users/add-attribute", kind: Kind::Management },
     OperationRow { operation: Operation::RemoveUserAttributeValue, id: "removeUserAttributeValue", method: "POST", path: "/admin-api/users/remove-attribute", kind: Kind::Management },
@@ -1528,10 +1785,13 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::RemoveUserDevice, id: "removeUserDevice", method: "POST", path: "/admin-api/users/remove-device", kind: Kind::Management },
     OperationRow { operation: Operation::AddUserCertificate, id: "addUserCertificate", method: "POST", path: "/admin-api/users/add-certificate", kind: Kind::Management },
     OperationRow { operation: Operation::RemoveUserCertificate, id: "removeUserCertificate", method: "POST", path: "/admin-api/users/remove-certificate", kind: Kind::Management },
+    OperationRow { operation: Operation::DeleteUser, id: "deleteUser", method: "POST", path: "/admin-api/users/delete", kind: Kind::Management },
     OperationRow { operation: Operation::ExportUserLdif, id: "exportUserLdif", method: "POST", path: "/admin-api/users/export-ldif", kind: Kind::Management },
     OperationRow { operation: Operation::ImportUserLdif, id: "importUserLdif", method: "POST", path: "/admin-api/users/import-ldif", kind: Kind::Management },
     OperationRow { operation: Operation::IssueUserSigningCertificate, id: "issueUserSigningCertificate", method: "POST", path: "/admin-api/users/issue-signing-certificate", kind: Kind::Management },
     OperationRow { operation: Operation::RevokeUserSigningCertificate, id: "revokeUserSigningCertificate", method: "POST", path: "/admin-api/users/revoke-signing-certificate", kind: Kind::Management },
+    OperationRow { operation: Operation::IssueUserTlsClientCertificate, id: "issueUserTlsClientCertificate", method: "POST", path: "/admin-api/users/issue-tls-client-certificate", kind: Kind::Management },
+    OperationRow { operation: Operation::RevokeUserTlsClientCertificate, id: "revokeUserTlsClientCertificate", method: "POST", path: "/admin-api/users/revoke-tls-client-certificate", kind: Kind::Management },
     OperationRow { operation: Operation::EnrolUserSelfIssuedSubject, id: "enrolUserSelfIssuedSubject", method: "POST", path: "/admin-api/users/enrol-self-issued-subject", kind: Kind::Management },
     OperationRow { operation: Operation::RemoveUserSelfIssuedSubject, id: "removeUserSelfIssuedSubject", method: "POST", path: "/admin-api/users/remove-self-issued-subject", kind: Kind::Management },
     OperationRow { operation: Operation::SetUserPreferredSelfIssuedSubject, id: "setUserPreferredSelfIssuedSubject", method: "POST", path: "/admin-api/users/set-preferred-self-issued-subject", kind: Kind::Management },
@@ -1550,6 +1810,7 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::CancelUserPasskeyUpgrade, id: "cancelUserPasskeyUpgrade", method: "POST", path: "/admin-api/users/cancel-passkey-upgrade", kind: Kind::Management },
     OperationRow { operation: Operation::ClearUserSecurityKey, id: "clearUserSecurityKey", method: "POST", path: "/admin-api/users/clear-key", kind: Kind::Management },
     OperationRow { operation: Operation::RenameUserPasskey, id: "renameUserPasskey", method: "POST", path: "/admin-api/users/rename-key", kind: Kind::Management },
+    OperationRow { operation: Operation::ImportUserU2fKey, id: "importUserU2fKey", method: "POST", path: "/admin-api/users/import-u2f-key", kind: Kind::Management },
     OperationRow { operation: Operation::BeginUserPasskeyEnrolment, id: "beginUserPasskeyEnrolment", method: "POST", path: "/admin-api/users/begin-passkey-enrolment", kind: Kind::Management },
     OperationRow { operation: Operation::FinishUserPasskeyEnrolment, id: "finishUserPasskeyEnrolment", method: "POST", path: "/admin-api/users/finish-passkey-enrolment", kind: Kind::Management },
     OperationRow { operation: Operation::GetSessions, id: "getSessions", method: "GET", path: "/admin-api/sessions", kind: Kind::Management },
@@ -1562,6 +1823,7 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::ClearKerberosSignOut, id: "clearKerberosSignOut", method: "POST", path: "/admin-api/logout/restore-kerberos", kind: Kind::Management },
     OperationRow { operation: Operation::GetGroups, id: "getGroups", method: "GET", path: "/admin-api/groups", kind: Kind::Management },
     OperationRow { operation: Operation::CreateGroup, id: "createGroup", method: "POST", path: "/admin-api/groups/create", kind: Kind::Management },
+    OperationRow { operation: Operation::GetNewGroupForm, id: "getNewGroupForm", method: "GET", path: "/admin-api/groups/new", kind: Kind::Management },
     OperationRow { operation: Operation::AddGroupMember, id: "addGroupMember", method: "POST", path: "/admin-api/groups/add-member", kind: Kind::Management },
     OperationRow { operation: Operation::SetGroupMail, id: "setGroupMail", method: "POST", path: "/admin-api/groups/set-mail", kind: Kind::Management },
     OperationRow { operation: Operation::SetGroupPolicy, id: "setGroupPolicy", method: "POST", path: "/admin-api/groups/set-policy", kind: Kind::Management },
@@ -1579,8 +1841,14 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::GetAdminRoles, id: "getAdminRoles", method: "GET", path: "/admin-api/rbac", kind: Kind::Management },
     OperationRow { operation: Operation::GrantAdminRole, id: "grantAdminRole", method: "POST", path: "/admin-api/rbac/grant", kind: Kind::Management },
     OperationRow { operation: Operation::RevokeAdminRole, id: "revokeAdminRole", method: "POST", path: "/admin-api/rbac/revoke", kind: Kind::Management },
+    OperationRow { operation: Operation::GetApprovals, id: "getApprovals", method: "GET", path: "/admin-api/approvals", kind: Kind::Management },
+    OperationRow { operation: Operation::ApproveHeldAct, id: "approveHeldAct", method: "POST", path: "/admin-api/approvals/approve", kind: Kind::Management },
+    OperationRow { operation: Operation::RefuseHeldAct, id: "refuseHeldAct", method: "POST", path: "/admin-api/approvals/refuse", kind: Kind::Management },
+    OperationRow { operation: Operation::WithdrawHeldAct, id: "withdrawHeldAct", method: "POST", path: "/admin-api/approvals/withdraw", kind: Kind::Management },
     OperationRow { operation: Operation::GetMultiFactor, id: "getMultiFactor", method: "GET", path: "/admin-api/mfa", kind: Kind::Management },
     OperationRow { operation: Operation::ClearAuthenticatorApp, id: "clearAuthenticatorApp", method: "POST", path: "/admin-api/mfa/clear-totp", kind: Kind::Management },
+    OperationRow { operation: Operation::ClearHotpToken, id: "clearHotpToken", method: "POST", path: "/admin-api/mfa/clear-hotp", kind: Kind::Management },
+    OperationRow { operation: Operation::ClearYubiOtp, id: "clearYubiOtp", method: "POST", path: "/admin-api/mfa/clear-yubi", kind: Kind::Management },
     OperationRow { operation: Operation::ClearSecurityKey, id: "clearSecurityKey", method: "POST", path: "/admin-api/mfa/clear-key", kind: Kind::Management },
     OperationRow { operation: Operation::ClearEmailFactor, id: "clearEmailFactor", method: "POST", path: "/admin-api/mfa/clear-email-factor", kind: Kind::Management },
     OperationRow { operation: Operation::GetCredentialLineage, id: "getCredentialLineage", method: "GET", path: "/admin-api/tokens/credential", kind: Kind::Management },
@@ -1620,6 +1888,12 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::GetClusterSettings, id: "getClusterSettings", method: "GET", path: "/admin-api/cluster", kind: Kind::Management },
     OperationRow { operation: Operation::GetWsTrustSettings, id: "getWsTrustSettings", method: "GET", path: "/admin-api/wstrust", kind: Kind::Management },
     OperationRow { operation: Operation::GetWsFedSettings, id: "getWsFedSettings", method: "GET", path: "/admin-api/wsfed", kind: Kind::Management },
+    OperationRow { operation: Operation::GetHardwareTokensSettings, id: "getHardwareTokensSettings", method: "GET", path: "/admin-api/hardware-tokens-settings", kind: Kind::Management },
+    OperationRow { operation: Operation::GetPivSettings, id: "getPivSettings", method: "GET", path: "/admin-api/piv", kind: Kind::Management },
+    OperationRow { operation: Operation::GetYubiOtpSettings, id: "getYubiOtpSettings", method: "GET", path: "/admin-api/yubiotp", kind: Kind::Management },
+    OperationRow { operation: Operation::GetOathTokensSettings, id: "getOathTokensSettings", method: "GET", path: "/admin-api/oath-tokens", kind: Kind::Management },
+    OperationRow { operation: Operation::GetSshUserCaSettings, id: "getSshUserCaSettings", method: "GET", path: "/admin-api/ssh-user-ca", kind: Kind::Management },
+    OperationRow { operation: Operation::GetOpenPgpSettings, id: "getOpenPgpSettings", method: "GET", path: "/admin-api/openpgp-settings", kind: Kind::Management },
     OperationRow { operation: Operation::GetTlsSettings, id: "getTlsSettings", method: "GET", path: "/admin-api/tls", kind: Kind::Management },
     OperationRow { operation: Operation::GetTokenLifetimes, id: "getTokenLifetimes", method: "GET", path: "/admin-api/token-lifetimes", kind: Kind::Management },
     OperationRow { operation: Operation::SetTokenLifetimes, id: "setTokenLifetimes", method: "POST", path: "/admin-api/token-lifetimes/set", kind: Kind::Management },
@@ -1715,6 +1989,7 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::RefreshSaml2Metadata, id: "refreshSaml2Metadata", method: "POST", path: "/admin-api/saml2/refresh-metadata", kind: Kind::Management },
     OperationRow { operation: Operation::ImportSaml2MetadataFromMdq, id: "importSaml2MetadataFromMdq", method: "POST", path: "/admin-api/saml2/mdq-import", kind: Kind::Management },
     OperationRow { operation: Operation::UploadSaml2Metadata, id: "uploadSaml2Metadata", method: "POST", path: "/admin-api/saml2/upload-metadata", kind: Kind::Management },
+    OperationRow { operation: Operation::UploadWsFedMetadata, id: "uploadWsFedMetadata", method: "POST", path: "/admin-api/wsfed/upload-metadata", kind: Kind::Management },
     OperationRow { operation: Operation::GetSaml11RelyingParties, id: "getSaml11RelyingParties", method: "GET", path: "/admin-api/saml11", kind: Kind::Management },
     OperationRow { operation: Operation::GetSamlIdpInitiatedApplications, id: "getSamlIdpInitiatedApplications", method: "GET", path: "/admin-api/saml-idp-initiated", kind: Kind::Management },
     OperationRow { operation: Operation::RegisterSaml11RelyingParty, id: "registerSaml11RelyingParty", method: "POST", path: "/admin-api/saml11/register", kind: Kind::Management },
@@ -1764,6 +2039,9 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::RevokeApplicationSigningCertificate, id: "revokeApplicationSigningCertificate", method: "POST", path: "/admin-api/applications/revoke-signing-certificate", kind: Kind::Management },
     OperationRow { operation: Operation::AddApplicationCertificate, id: "addApplicationCertificate", method: "POST", path: "/admin-api/applications/add-certificate", kind: Kind::Management },
     OperationRow { operation: Operation::RemoveApplicationCertificate, id: "removeApplicationCertificate", method: "POST", path: "/admin-api/applications/remove-certificate", kind: Kind::Management },
+    OperationRow { operation: Operation::IssueApplicationWsTrustDecryptionKey, id: "issueApplicationWsTrustDecryptionKey", method: "POST", path: "/admin-api/applications/issue-wstrust-decryption-key", kind: Kind::Management },
+    OperationRow { operation: Operation::UploadApplicationWsTrustDecryptionKey, id: "uploadApplicationWsTrustDecryptionKey", method: "POST", path: "/admin-api/applications/upload-wstrust-decryption-key", kind: Kind::Management },
+    OperationRow { operation: Operation::RemoveApplicationWsTrustDecryptionKey, id: "removeApplicationWsTrustDecryptionKey", method: "POST", path: "/admin-api/applications/remove-wstrust-decryption-key", kind: Kind::Management },
     OperationRow { operation: Operation::IssueApplicationSoftwareStatement, id: "issueApplicationSoftwareStatement", method: "POST", path: "/admin-api/applications/issue-software-statement", kind: Kind::Management },
     OperationRow { operation: Operation::RevokeApplicationRegistration, id: "revokeApplicationRegistration", method: "POST", path: "/admin-api/applications/revoke-registration", kind: Kind::Management },
     OperationRow { operation: Operation::RefreshApplicationMetadata, id: "refreshApplicationMetadata", method: "POST", path: "/admin-api/applications/refresh-metadata", kind: Kind::Management },
@@ -1781,6 +2059,7 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::DeleteGnapResourceSet, id: "deleteGnapResourceSet", method: "POST", path: "/admin-api/gnap/delete-resource-set", kind: Kind::Management },
     OperationRow { operation: Operation::GetXacmlMonitor, id: "getXacmlMonitor", method: "GET", path: "/admin-api/xacml/monitor", kind: Kind::Management },
     OperationRow { operation: Operation::GetXacmlPeps, id: "getXacmlPeps", method: "GET", path: "/admin-api/xacml/peps", kind: Kind::Management },
+    OperationRow { operation: Operation::GetXacmlPepClusters, id: "getXacmlPepClusters", method: "GET", path: "/admin-api/xacml/pep-clusters", kind: Kind::Management },
     OperationRow { operation: Operation::CreateXacmlPolicy, id: "createXacmlPolicy", method: "POST", path: "/admin-api/xacml/create-from-template", kind: Kind::Management },
     OperationRow { operation: Operation::ImportXacmlAlfa, id: "importXacmlAlfa", method: "POST", path: "/admin-api/xacml/import-alfa", kind: Kind::Management },
     OperationRow { operation: Operation::EnableXacmlPolicy, id: "enableXacmlPolicy", method: "POST", path: "/admin-api/xacml/enable", kind: Kind::Management },
@@ -1825,7 +2104,37 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::DisableXacmlPep, id: "disableXacmlPep", method: "POST", path: "/admin-api/xacml/disable-pep", kind: Kind::Management },
     OperationRow { operation: Operation::EnableXacmlPep, id: "enableXacmlPep", method: "POST", path: "/admin-api/xacml/enable-pep", kind: Kind::Management },
     OperationRow { operation: Operation::ForgetXacmlPep, id: "forgetXacmlPep", method: "POST", path: "/admin-api/xacml/forget-pep", kind: Kind::Management },
+    OperationRow { operation: Operation::SyncXacmlPep, id: "syncXacmlPep", method: "POST", path: "/admin-api/xacml/sync-pep", kind: Kind::Management },
     OperationRow { operation: Operation::IssueXacmlPepCertificate, id: "issueXacmlPepCertificate", method: "POST", path: "/admin-api/xacml/issue-pep-certificate", kind: Kind::Management },
+    OperationRow { operation: Operation::IssueXacmlPepCredential, id: "issueXacmlPepCredential", method: "POST", path: "/admin-api/xacml/issue-pep-credential", kind: Kind::Management },
+    OperationRow { operation: Operation::SetXacmlPepProxy, id: "setXacmlPepProxy", method: "POST", path: "/admin-api/xacml/set-pep-proxy", kind: Kind::Management },
+    OperationRow { operation: Operation::ClearXacmlPepProxy, id: "clearXacmlPepProxy", method: "POST", path: "/admin-api/xacml/clear-pep-proxy", kind: Kind::Management },
+    OperationRow { operation: Operation::SetXacmlPepRouteIdentity, id: "setXacmlPepRouteIdentity", method: "POST", path: "/admin-api/xacml/set-pep-route-identity", kind: Kind::Management },
+    OperationRow { operation: Operation::SetXacmlPepSettings, id: "setXacmlPepSettings", method: "POST", path: "/admin-api/xacml/set-pep-settings", kind: Kind::Management },
+    OperationRow { operation: Operation::ClearXacmlPepSettings, id: "clearXacmlPepSettings", method: "POST", path: "/admin-api/xacml/clear-pep-settings", kind: Kind::Management },
+    OperationRow { operation: Operation::SetXacmlPepApplication, id: "setXacmlPepApplication", method: "POST", path: "/admin-api/xacml/set-pep-application", kind: Kind::Management },
+    OperationRow { operation: Operation::ClearXacmlPepApplication, id: "clearXacmlPepApplication", method: "POST", path: "/admin-api/xacml/clear-pep-application", kind: Kind::Management },
+    OperationRow { operation: Operation::SetXacmlPepListener, id: "setXacmlPepListener", method: "POST", path: "/admin-api/xacml/set-pep-listener", kind: Kind::Management },
+    OperationRow { operation: Operation::SetXacmlPepEnvironmentTuning, id: "setXacmlPepEnvironmentTuning", method: "POST", path: "/admin-api/xacml/set-pep-environment-tuning", kind: Kind::Management },
+    OperationRow { operation: Operation::RemoveXacmlPepListener, id: "removeXacmlPepListener", method: "POST", path: "/admin-api/xacml/remove-pep-listener", kind: Kind::Management },
+    OperationRow { operation: Operation::RenewXacmlPepListenerCertificate, id: "renewXacmlPepListenerCertificate", method: "POST", path: "/admin-api/xacml/renew-pep-listener-certificate", kind: Kind::Management },
+    OperationRow { operation: Operation::SetXacmlPepRoute, id: "setXacmlPepRoute", method: "POST", path: "/admin-api/xacml/set-pep-route", kind: Kind::Management },
+    OperationRow { operation: Operation::RemoveXacmlPepRoute, id: "removeXacmlPepRoute", method: "POST", path: "/admin-api/xacml/remove-pep-route", kind: Kind::Management },
+    OperationRow { operation: Operation::SetXacmlPepRouteApplication, id: "setXacmlPepRouteApplication", method: "POST", path: "/admin-api/xacml/set-pep-route-application", kind: Kind::Management },
+    OperationRow { operation: Operation::SetXacmlPepRouteAuthorization, id: "setXacmlPepRouteAuthorization", method: "POST", path: "/admin-api/xacml/set-pep-route-authorization", kind: Kind::Management },
+    OperationRow { operation: Operation::GenerateXacmlPepRoutePolicy, id: "generateXacmlPepRoutePolicy", method: "POST", path: "/admin-api/xacml/generate-pep-route-policy", kind: Kind::Management },
+    OperationRow { operation: Operation::CreateXacmlPepCluster, id: "createXacmlPepCluster", method: "POST", path: "/admin-api/xacml/create-pep-cluster", kind: Kind::Management },
+    OperationRow { operation: Operation::DeleteXacmlPepCluster, id: "deleteXacmlPepCluster", method: "POST", path: "/admin-api/xacml/delete-pep-cluster", kind: Kind::Management },
+    OperationRow { operation: Operation::AddXacmlPepClusterMember, id: "addXacmlPepClusterMember", method: "POST", path: "/admin-api/xacml/add-pep-cluster-member", kind: Kind::Management },
+    OperationRow { operation: Operation::RemoveXacmlPepClusterMember, id: "removeXacmlPepClusterMember", method: "POST", path: "/admin-api/xacml/remove-pep-cluster-member", kind: Kind::Management },
+    OperationRow { operation: Operation::SetXacmlPepClusterMember, id: "setXacmlPepClusterMember", method: "POST", path: "/admin-api/xacml/set-pep-cluster-member", kind: Kind::Management },
+    OperationRow { operation: Operation::SetXacmlPepClusterProxy, id: "setXacmlPepClusterProxy", method: "POST", path: "/admin-api/xacml/set-pep-cluster-proxy", kind: Kind::Management },
+    OperationRow { operation: Operation::SetXacmlPepClusterSettings, id: "setXacmlPepClusterSettings", method: "POST", path: "/admin-api/xacml/set-pep-cluster-settings", kind: Kind::Management },
+    OperationRow { operation: Operation::SetXacmlPepClusterRoute, id: "setXacmlPepClusterRoute", method: "POST", path: "/admin-api/xacml/set-pep-cluster-route", kind: Kind::Management },
+    OperationRow { operation: Operation::RemoveXacmlPepClusterRoute, id: "removeXacmlPepClusterRoute", method: "POST", path: "/admin-api/xacml/remove-pep-cluster-route", kind: Kind::Management },
+    OperationRow { operation: Operation::GenerateXacmlPepClusterRoutePolicy, id: "generateXacmlPepClusterRoutePolicy", method: "POST", path: "/admin-api/xacml/generate-pep-cluster-route-policy", kind: Kind::Management },
+    OperationRow { operation: Operation::SetXacmlPepClusterListener, id: "setXacmlPepClusterListener", method: "POST", path: "/admin-api/xacml/set-pep-cluster-listener", kind: Kind::Management },
+    OperationRow { operation: Operation::RemoveXacmlPepClusterListener, id: "removeXacmlPepClusterListener", method: "POST", path: "/admin-api/xacml/remove-pep-cluster-listener", kind: Kind::Management },
     OperationRow { operation: Operation::GetSsf, id: "getSsf", method: "GET", path: "/admin-api/ssf", kind: Kind::Management },
     OperationRow { operation: Operation::GetSsfDeadLetters, id: "getSsfDeadLetters", method: "GET", path: "/admin-api/ssf/dead-letters", kind: Kind::Management },
     OperationRow { operation: Operation::SetSsfStreamStatus, id: "setSsfStreamStatus", method: "POST", path: "/admin-api/ssf/status", kind: Kind::Management },
@@ -1852,6 +2161,15 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::RemoveSignerTrustAnchor, id: "removeSignerTrustAnchor", method: "POST", path: "/admin-api/pki/trust/remove", kind: Kind::Management },
     OperationRow { operation: Operation::RecheckPinnedCertificates, id: "recheckPinnedCertificates", method: "POST", path: "/admin-api/pki/trust/recheck", kind: Kind::Management },
     OperationRow { operation: Operation::SetParanoidPkiRow, id: "setParanoidPkiRow", method: "POST", path: "/admin-api/pki/trust/set-row", kind: Kind::Management },
+    OperationRow { operation: Operation::GetTruststores, id: "getTruststores", method: "GET", path: "/admin-api/truststores", kind: Kind::Management },
+    OperationRow { operation: Operation::ShowTruststore, id: "showTruststore", method: "POST", path: "/admin-api/truststores/show", kind: Kind::Management },
+    OperationRow { operation: Operation::CreateTruststore, id: "createTruststore", method: "POST", path: "/admin-api/truststores/create", kind: Kind::Management },
+    OperationRow { operation: Operation::DeleteTruststore, id: "deleteTruststore", method: "POST", path: "/admin-api/truststores/delete", kind: Kind::Management },
+    OperationRow { operation: Operation::AddTruststoreCertificates, id: "addTruststoreCertificates", method: "POST", path: "/admin-api/truststores/add", kind: Kind::Management },
+    OperationRow { operation: Operation::RemoveTruststoreCertificate, id: "removeTruststoreCertificate", method: "POST", path: "/admin-api/truststores/remove", kind: Kind::Management },
+    OperationRow { operation: Operation::AssignTruststores, id: "assignTruststores", method: "POST", path: "/admin-api/truststores/assign", kind: Kind::Management },
+    OperationRow { operation: Operation::UnassignTruststores, id: "unassignTruststores", method: "POST", path: "/admin-api/truststores/unassign", kind: Kind::Management },
+    OperationRow { operation: Operation::SetTruststoreKeys, id: "setTruststoreKeys", method: "POST", path: "/admin-api/truststores/set-keys", kind: Kind::Management },
     OperationRow { operation: Operation::BuildPkiChain, id: "buildPkiChain", method: "POST", path: "/admin-api/pki/build", kind: Kind::Management },
     OperationRow { operation: Operation::IssuePkiKeyPair, id: "issuePkiKeyPair", method: "POST", path: "/admin-api/pki/issue", kind: Kind::Management },
     OperationRow { operation: Operation::RevokePkiKeyPair, id: "revokePkiKeyPair", method: "POST", path: "/admin-api/pki/revoke", kind: Kind::Management },
@@ -1868,6 +2186,7 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::ImportPkiCa, id: "importPkiCa", method: "POST", path: "/admin-api/pki/import-ca", kind: Kind::Management },
     OperationRow { operation: Operation::PinPkiKeyPair, id: "pinPkiKeyPair", method: "POST", path: "/admin-api/pki/pin-key", kind: Kind::Management },
     OperationRow { operation: Operation::UnpinPkiKeyPair, id: "unpinPkiKeyPair", method: "POST", path: "/admin-api/pki/unpin-key", kind: Kind::Management },
+    OperationRow { operation: Operation::RekeyPkiCaIntoHsm, id: "rekeyPkiCaIntoHsm", method: "POST", path: "/admin-api/pki/rekey-ca-into-hsm", kind: Kind::Management },
     OperationRow { operation: Operation::RevokePkiCertificate, id: "revokePkiCertificate", method: "POST", path: "/admin-api/pki/revoke-certificate", kind: Kind::Management },
     OperationRow { operation: Operation::ReleasePkiCertificateHold, id: "releasePkiCertificateHold", method: "POST", path: "/admin-api/pki/release-hold", kind: Kind::Management },
     OperationRow { operation: Operation::GetScimMonitor, id: "getScimMonitor", method: "GET", path: "/admin-api/scim/monitor", kind: Kind::Management },
@@ -1876,6 +2195,7 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::GetTruststore, id: "getTruststore", method: "GET", path: "/admin-api/tls/trust", kind: Kind::Management },
     OperationRow { operation: Operation::AddTrustAnchors, id: "addTrustAnchors", method: "POST", path: "/admin-api/tls/trust/add", kind: Kind::Management },
     OperationRow { operation: Operation::RemoveTrustAnchor, id: "removeTrustAnchor", method: "POST", path: "/admin-api/tls/trust/remove", kind: Kind::Management },
+    OperationRow { operation: Operation::GetTlsKeyExchange, id: "getTlsKeyExchange", method: "GET", path: "/admin-api/tls/key-exchange", kind: Kind::Management },
     OperationRow { operation: Operation::GetTlsConnection, id: "getTlsConnection", method: "GET", path: "/admin-api/tls-connection", kind: Kind::Management },
     OperationRow { operation: Operation::GetKerberosPrincipals, id: "getKerberosPrincipals", method: "GET", path: "/admin-api/kerberos/principals", kind: Kind::Management },
     OperationRow { operation: Operation::CreateKerberosServicePrincipal, id: "createKerberosServicePrincipal", method: "POST", path: "/admin-api/kerberos/principals/create-service", kind: Kind::Management },
@@ -1911,6 +2231,7 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::RevokePermission, id: "revokePermission", method: "POST", path: "/admin-api/permissions/revoke-permission", kind: Kind::Management },
     OperationRow { operation: Operation::GetRoles, id: "getRoles", method: "GET", path: "/admin-api/roles", kind: Kind::Management },
     OperationRow { operation: Operation::PreviewRoleIssuance, id: "previewRoleIssuance", method: "GET", path: "/admin-api/roles/preview", kind: Kind::Management },
+    OperationRow { operation: Operation::GetNewRoleForm, id: "getNewRoleForm", method: "GET", path: "/admin-api/roles/new", kind: Kind::Management },
     OperationRow { operation: Operation::CreateRole, id: "createRole", method: "POST", path: "/admin-api/roles/create-role", kind: Kind::Management },
     OperationRow { operation: Operation::DeleteRole, id: "deleteRole", method: "POST", path: "/admin-api/roles/delete-role", kind: Kind::Management },
     OperationRow { operation: Operation::DescribeRole, id: "describeRole", method: "POST", path: "/admin-api/roles/describe-role", kind: Kind::Management },
@@ -1920,10 +2241,15 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::RemoveRolePermission, id: "removeRolePermission", method: "POST", path: "/admin-api/roles/remove-permission", kind: Kind::Management },
     OperationRow { operation: Operation::AddRoleConferringClient, id: "addRoleConferringClient", method: "POST", path: "/admin-api/roles/add-conferring-client", kind: Kind::Management },
     OperationRow { operation: Operation::RemoveRoleConferringClient, id: "removeRoleConferringClient", method: "POST", path: "/admin-api/roles/remove-conferring-client", kind: Kind::Management },
+    OperationRow { operation: Operation::SetRoleMembershipMode, id: "setRoleMembershipMode", method: "POST", path: "/admin-api/roles/set-membership-mode", kind: Kind::Management },
+    OperationRow { operation: Operation::SetRoleSelection, id: "setRoleSelection", method: "POST", path: "/admin-api/roles/set-selection", kind: Kind::Management },
+    OperationRow { operation: Operation::SetRoleEligibilityPolicy, id: "setRoleEligibilityPolicy", method: "POST", path: "/admin-api/roles/set-eligibility-policy", kind: Kind::Management },
+    OperationRow { operation: Operation::TestRoleEligibility, id: "testRoleEligibility", method: "GET", path: "/admin-api/roles/eligibility", kind: Kind::Management },
     OperationRow { operation: Operation::AddRoleOwner, id: "addRoleOwner", method: "POST", path: "/admin-api/roles/add-owner", kind: Kind::Management },
     OperationRow { operation: Operation::RemoveRoleOwner, id: "removeRoleOwner", method: "POST", path: "/admin-api/roles/remove-owner", kind: Kind::Management },
     OperationRow { operation: Operation::GetOwnership, id: "getOwnership", method: "GET", path: "/admin-api/ownership", kind: Kind::Management },
     OperationRow { operation: Operation::SetOwnerProtected, id: "setOwnerProtected", method: "POST", path: "/admin-api/ownership/set-protected", kind: Kind::Management },
+    OperationRow { operation: Operation::GetNewPolicyForm, id: "getNewPolicyForm", method: "GET", path: "/admin-api/policies/new", kind: Kind::Management },
     OperationRow { operation: Operation::GetPolicies, id: "getPolicies", method: "GET", path: "/admin-api/policies", kind: Kind::Management },
     OperationRow { operation: Operation::SavePasswordPolicy, id: "savePasswordPolicy", method: "POST", path: "/admin-api/policies/save-password-policy", kind: Kind::Management },
     OperationRow { operation: Operation::ResetPasswordPolicy, id: "resetPasswordPolicy", method: "POST", path: "/admin-api/policies/reset-password-policy", kind: Kind::Management },
@@ -2023,6 +2349,7 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::RemoveClaimProvider, id: "removeClaimProvider", method: "POST", path: "/admin-api/claim-providers/remove-provider", kind: Kind::Management },
     OperationRow { operation: Operation::RevokeClaimSourceLink, id: "revokeClaimSourceLink", method: "POST", path: "/admin-api/claim-providers/revoke-link", kind: Kind::Management },
     OperationRow { operation: Operation::GetAttributeSources, id: "getAttributeSources", method: "GET", path: "/admin-api/attribute-sources", kind: Kind::Management },
+    OperationRow { operation: Operation::GetNewAttributeSourceForm, id: "getNewAttributeSourceForm", method: "GET", path: "/admin-api/attribute-sources/new", kind: Kind::Management },
     OperationRow { operation: Operation::AddAttributeSource, id: "addAttributeSource", method: "POST", path: "/admin-api/attribute-sources/add-source", kind: Kind::Management },
     OperationRow { operation: Operation::UpdateAttributeSource, id: "updateAttributeSource", method: "POST", path: "/admin-api/attribute-sources/update-source", kind: Kind::Management },
     OperationRow { operation: Operation::RemoveAttributeSource, id: "removeAttributeSource", method: "POST", path: "/admin-api/attribute-sources/remove-source", kind: Kind::Management },
@@ -2030,6 +2357,7 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::RefreshAttributeSource, id: "refreshAttributeSource", method: "POST", path: "/admin-api/attribute-sources/refresh-source", kind: Kind::Management },
     OperationRow { operation: Operation::RefreshAttributeSourcePerson, id: "refreshAttributeSourcePerson", method: "POST", path: "/admin-api/attribute-sources/refresh-person", kind: Kind::Management },
     OperationRow { operation: Operation::GetSecretDestinations, id: "getSecretDestinations", method: "GET", path: "/admin-api/secret-destinations", kind: Kind::Management },
+    OperationRow { operation: Operation::GetNewSecretDestinationForm, id: "getNewSecretDestinationForm", method: "GET", path: "/admin-api/secret-destinations/new", kind: Kind::Management },
     OperationRow { operation: Operation::AddSecretDestination, id: "addSecretDestination", method: "POST", path: "/admin-api/secret-destinations/add-destination", kind: Kind::Management },
     OperationRow { operation: Operation::UpdateSecretDestination, id: "updateSecretDestination", method: "POST", path: "/admin-api/secret-destinations/update-destination", kind: Kind::Management },
     OperationRow { operation: Operation::RemoveSecretDestination, id: "removeSecretDestination", method: "POST", path: "/admin-api/secret-destinations/remove-destination", kind: Kind::Management },
@@ -2058,6 +2386,32 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::ExportPasskeyReport, id: "exportPasskeyReport", method: "GET", path: "/admin-api/passkey-report/export", kind: Kind::Management },
     OperationRow { operation: Operation::ExportPasskeyAttestationEvidence, id: "exportPasskeyAttestationEvidence", method: "GET", path: "/admin-api/passkey-report/evidence", kind: Kind::Management },
     OperationRow { operation: Operation::RecountPasskeyReport, id: "recountPasskeyReport", method: "POST", path: "/admin-api/passkey-report/recount", kind: Kind::Management },
+    OperationRow { operation: Operation::GetHardwareTokens, id: "getHardwareTokens", method: "GET", path: "/admin-api/hardware-tokens", kind: Kind::Management },
+    OperationRow { operation: Operation::ReportHardwareTokenLost, id: "reportHardwareTokenLost", method: "POST", path: "/admin-api/hardware-tokens/lost", kind: Kind::Management },
+    OperationRow { operation: Operation::GetOathTokens, id: "getOathTokens", method: "GET", path: "/admin-api/hardware-tokens/oath", kind: Kind::Management },
+    OperationRow { operation: Operation::ImportPskcSeedFile, id: "importPskcSeedFile", method: "POST", path: "/admin-api/hardware-tokens/import-pskc", kind: Kind::Management },
+    OperationRow { operation: Operation::AssignOathToken, id: "assignOathToken", method: "POST", path: "/admin-api/hardware-tokens/assign-oath", kind: Kind::Management },
+    OperationRow { operation: Operation::RemoveOathToken, id: "removeOathToken", method: "POST", path: "/admin-api/hardware-tokens/remove-oath", kind: Kind::Management },
+    OperationRow { operation: Operation::ImportYubiOtpCsv, id: "importYubiOtpCsv", method: "POST", path: "/admin-api/hardware-tokens/import-yubiotp", kind: Kind::Management },
+    OperationRow { operation: Operation::AssignYubiOtp, id: "assignYubiOtp", method: "POST", path: "/admin-api/hardware-tokens/assign-yubiotp", kind: Kind::Management },
+    OperationRow { operation: Operation::RemoveYubiOtp, id: "removeYubiOtp", method: "POST", path: "/admin-api/hardware-tokens/remove-yubiotp", kind: Kind::Management },
+    OperationRow { operation: Operation::AddYkvalClient, id: "addYkvalClient", method: "POST", path: "/admin-api/hardware-tokens/ykval-client-add", kind: Kind::Management },
+    OperationRow { operation: Operation::RemoveYkvalClient, id: "removeYkvalClient", method: "POST", path: "/admin-api/hardware-tokens/ykval-client-remove", kind: Kind::Management },
+    OperationRow { operation: Operation::GetOpenPgpKeys, id: "getOpenPgpKeys", method: "GET", path: "/admin-api/openpgp", kind: Kind::Management },
+    OperationRow { operation: Operation::IssueOpenPgpChallenge, id: "issueOpenPgpChallenge", method: "POST", path: "/admin-api/openpgp/challenge", kind: Kind::Management },
+    OperationRow { operation: Operation::RegisterOpenPgpKey, id: "registerOpenPgpKey", method: "POST", path: "/admin-api/openpgp/register", kind: Kind::Management },
+    OperationRow { operation: Operation::RemoveOpenPgpKey, id: "removeOpenPgpKey", method: "POST", path: "/admin-api/openpgp/remove", kind: Kind::Management },
+    OperationRow { operation: Operation::PublishOpenPgpKey, id: "publishOpenPgpKey", method: "POST", path: "/admin-api/openpgp/publish", kind: Kind::Management },
+    OperationRow { operation: Operation::WithdrawOpenPgpKey, id: "withdrawOpenPgpKey", method: "POST", path: "/admin-api/openpgp/withdraw", kind: Kind::Management },
+    OperationRow { operation: Operation::SetMailEncryption, id: "setMailEncryption", method: "POST", path: "/admin-api/openpgp/mail-encryption", kind: Kind::Management },
+    OperationRow { operation: Operation::SetSmimeCertificate, id: "setSmimeCertificate", method: "POST", path: "/admin-api/openpgp/smime", kind: Kind::Management },
+    OperationRow { operation: Operation::EnrolPivCertificate, id: "enrolPivCertificate", method: "POST", path: "/admin-api/hardware-tokens/enrol-piv", kind: Kind::Management },
+    OperationRow { operation: Operation::RecoverEscrowedPivKey, id: "recoverEscrowedPivKey", method: "POST", path: "/admin-api/hardware-tokens/recover-key", kind: Kind::Management },
+    OperationRow { operation: Operation::RevokeUserSshCertificate, id: "revokeUserSshCertificate", method: "POST", path: "/admin-api/hardware-tokens/revoke-ssh", kind: Kind::Management },
+    OperationRow { operation: Operation::IssueUserSshCertificate, id: "issueUserSshCertificate", method: "POST", path: "/admin-api/hardware-tokens/issue-ssh", kind: Kind::Management },
+    OperationRow { operation: Operation::GetYubiOtpTokens, id: "getYubiOtpTokens", method: "GET", path: "/admin-api/hardware-tokens/yubiotp", kind: Kind::Management },
+    OperationRow { operation: Operation::GetUserSshCertificates, id: "getUserSshCertificates", method: "GET", path: "/admin-api/hardware-tokens/ssh-certificates", kind: Kind::Management },
+    OperationRow { operation: Operation::GetEscrowedPivKeys, id: "getEscrowedPivKeys", method: "GET", path: "/admin-api/hardware-tokens/escrowed", kind: Kind::Management },
     OperationRow { operation: Operation::GetPostLoginActivities, id: "getPostLoginActivities", method: "GET", path: "/admin-api/post-login-activities", kind: Kind::Management },
     OperationRow { operation: Operation::StartPostLoginActivity, id: "startPostLoginActivity", method: "POST", path: "/admin-api/post-login-activities/start", kind: Kind::Management },
     OperationRow { operation: Operation::PausePostLoginActivity, id: "pausePostLoginActivity", method: "POST", path: "/admin-api/post-login-activities/pause", kind: Kind::Management },
@@ -2092,13 +2446,37 @@ pub const OPERATIONS: &[OperationRow] = &[
     OperationRow { operation: Operation::GetOutboundDeliveries, id: "getOutboundDeliveries", method: "GET", path: "/admin-api/deliveries", kind: Kind::Management },
     OperationRow { operation: Operation::RetryOutboundDelivery, id: "retryOutboundDelivery", method: "POST", path: "/admin-api/deliveries/retry", kind: Kind::Management },
     OperationRow { operation: Operation::GetPartnerSignals, id: "getPartnerSignals", method: "GET", path: "/admin-api/ssf/transmitters", kind: Kind::Management },
+    OperationRow { operation: Operation::GetCspReports, id: "getCspReports", method: "GET", path: "/admin-api/csp-reports", kind: Kind::Management },
+    OperationRow { operation: Operation::GetAccountReview, id: "getAccountReview", method: "GET", path: "/admin-api/account-review", kind: Kind::Management },
     OperationRow { operation: Operation::GetMalwareScanning, id: "getMalwareScanning", method: "GET", path: "/admin-api/malware-scanning", kind: Kind::Management },
+    OperationRow { operation: Operation::GetPortalPages, id: "getPortalPages", method: "GET", path: "/admin-api/portal-pages", kind: Kind::Management },
     OperationRow { operation: Operation::TestMalwareScanning, id: "testMalwareScanning", method: "POST", path: "/admin-api/malware-scanning/test", kind: Kind::Management },
     OperationRow { operation: Operation::EndAllSessions, id: "endAllSessions", method: "POST", path: "/admin-api/sessions/end-all", kind: Kind::Management },
     OperationRow { operation: Operation::GetAuditIntegrity, id: "getAuditIntegrity", method: "GET", path: "/admin-api/audit/integrity", kind: Kind::Management },
+    OperationRow { operation: Operation::GetMdocIaca, id: "getMdocIaca", method: "GET", path: "/admin-api/mdoc-iaca", kind: Kind::Management },
+    OperationRow { operation: Operation::PostAdminTransactions, id: "postAdminTransactions", method: "POST", path: "/admin-api/transactions", kind: Kind::Management },
+    OperationRow { operation: Operation::PostAdminTransactionsStatus, id: "postAdminTransactionsStatus", method: "POST", path: "/admin-api/transactions/status", kind: Kind::Management },
+    OperationRow { operation: Operation::PostAdminTransactionsRevoke, id: "postAdminTransactionsRevoke", method: "POST", path: "/admin-api/transactions/revoke", kind: Kind::Management },
+    OperationRow { operation: Operation::PostAdminTransactionsProbe, id: "postAdminTransactionsProbe", method: "POST", path: "/admin-api/transactions/probe", kind: Kind::Management },
+    OperationRow { operation: Operation::PostAdminTransactionsProbeNavigation, id: "postAdminTransactionsProbeNavigation", method: "POST", path: "/admin-api/transactions/probe-navigation", kind: Kind::Management },
+    OperationRow { operation: Operation::GetConditionalAccess, id: "getConditionalAccess", method: "GET", path: "/admin-api/conditional-access", kind: Kind::Management },
+    OperationRow { operation: Operation::SaveConditionalAccess, id: "saveConditionalAccess", method: "POST", path: "/admin-api/conditional-access/save", kind: Kind::Management },
+    OperationRow { operation: Operation::RemoveConditionalAccess, id: "removeConditionalAccess", method: "POST", path: "/admin-api/conditional-access/remove", kind: Kind::Management },
+    OperationRow { operation: Operation::ImportConditionalAccess, id: "importConditionalAccess", method: "POST", path: "/admin-api/conditional-access/import", kind: Kind::Management },
+    OperationRow { operation: Operation::ExportConditionalAccess, id: "exportConditionalAccess", method: "POST", path: "/admin-api/conditional-access/export", kind: Kind::Management },
+    OperationRow { operation: Operation::SimulateConditionalAccess, id: "simulateConditionalAccess", method: "POST", path: "/admin-api/conditional-access/simulate", kind: Kind::Management },
+    OperationRow { operation: Operation::HistoryConditionalAccess, id: "historyConditionalAccess", method: "POST", path: "/admin-api/conditional-access/history", kind: Kind::Management },
+    OperationRow { operation: Operation::ClearConditionalAccess, id: "clearConditionalAccess", method: "POST", path: "/admin-api/conditional-access/clear", kind: Kind::Management },
+    OperationRow { operation: Operation::GetRegistrationPending, id: "getRegistrationPending", method: "GET", path: "/admin-api/registration/pending", kind: Kind::Management },
+    OperationRow { operation: Operation::PostRegistrationApprove, id: "postRegistrationApprove", method: "POST", path: "/admin-api/registration/approve", kind: Kind::Management },
+    OperationRow { operation: Operation::PostRegistrationReject, id: "postRegistrationReject", method: "POST", path: "/admin-api/registration/reject", kind: Kind::Management },
+    OperationRow { operation: Operation::GetRegistrationLinks, id: "getRegistrationLinks", method: "GET", path: "/admin-api/registration/links", kind: Kind::Management },
+    OperationRow { operation: Operation::PostRegistrationLinksRevoke, id: "postRegistrationLinksRevoke", method: "POST", path: "/admin-api/registration/links/revoke", kind: Kind::Management },
     OperationRow { operation: Operation::GetApiExplorer, id: "getApiExplorer", method: "GET", path: "/admin-api/console/api-explorer", kind: Kind::Console },
     OperationRow { operation: Operation::GetConsoleShell, id: "getConsoleShell", method: "GET", path: "/admin-api/console", kind: Kind::Console },
     OperationRow { operation: Operation::SetConsoleLanguage, id: "setConsoleLanguage", method: "POST", path: "/admin-api/console/language", kind: Kind::Console },
+    OperationRow { operation: Operation::InspectCertificates, id: "inspectCertificates", method: "POST", path: "/admin-api/console/certificates/inspect", kind: Kind::Console },
+    OperationRow { operation: Operation::RevealMaskedValue, id: "revealMaskedValue", method: "POST", path: "/admin-api/console/directory/reveal-value", kind: Kind::Console },
     OperationRow { operation: Operation::GetDelegationMap, id: "getDelegationMap", method: "GET", path: "/admin-api/console/delegation/map", kind: Kind::Console },
     OperationRow { operation: Operation::GetFederationMap, id: "getFederationMap", method: "GET", path: "/admin-api/console/federation/map", kind: Kind::Console },
     OperationRow { operation: Operation::GetDelegationCluster, id: "getDelegationCluster", method: "GET", path: "/admin-api/console/delegation/cluster", kind: Kind::Console },

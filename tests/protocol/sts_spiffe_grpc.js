@@ -146,6 +146,9 @@
 // OWNED HERE (local: true): no counterpart exists in the parent project.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const fs = require("fs");
@@ -159,6 +162,7 @@ const protoLoader = require("@grpc/proto-loader");
 const forge = require("node-forge");
 const facts = require("./service_facts.js");
 const { declineToRun } = require("./expectation.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -252,7 +256,7 @@ async function call(method, url, body) {
 async function createEntry(fields, what) {
   log.debug("Entering createEntry().");
   const r = await call("POST", API + "/spiffe/entries/create", fields);
-  assert.ok(r.status === 200 && r.json && r.json.ok && r.json.id,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok && r.json.id,
             what + " could not be created: " + r.status + " " +
             r.text.slice(0, 400));
   log.debug("Leaving createEntry(). " + r.json.id);
@@ -929,7 +933,8 @@ async function test() {
                            selectors: describedTcpSelectors });
     check("and an entry selecting only the transport and endpoint is " +
           "refused through /admin-api", function () {
-      assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+        300));
     });
     const ok = await call("POST", API + "/spiffe/entries/create",
                           { spiffeId: tdId + "/sts-test/spiffe-grpc/" + RUN +
@@ -938,13 +943,13 @@ async function test() {
                                        ", peer:192.0.2.166" });
     check("while one that also selects a peer: address is accepted",
           function () {
-      assert.ok(ok.status === 200 && ok.json && ok.json.id,
+      assert.ok(ok.status === HttpStatus.OK && ok.json && ok.json.id,
                 ok.text.slice(0, 300));
     });
     if (ok.json && ok.json.id) {
       const d = await deleteEntry(ok.json.id);
       check("…and deleted again", function () {
-        assert.strictEqual(d.status, 200, d.text.slice(0, 300));
+        assert.strictEqual(d.status, HttpStatus.OK, d.text.slice(0, 300));
       });
     }
     assert.ok(checks >= 6, "only " + checks + " checks ran");
@@ -958,14 +963,15 @@ async function test() {
     if (viaAgent) {
       const minted = await call("POST", API + "/spiffe/agents/join-token",
                                 {});
-      assert.ok(minted.status === 200 && minted.json && minted.json.token,
+      assert.ok(minted.status === HttpStatus.OK && minted.json && minted.json
+        .token,
                 "a join token could not be minted: HTTP " + minted.status +
                 (minted.json && minted.json.token ? ""
                   : " " + String(minted.text || "").slice(0, 300)));
       const bundlePath = String(settings["spiffe.bundlePath"] ||
                                 "/spiffe/bundle");
       const bundle = await call("GET", base + bundlePath);
-      assert.ok(bundle.status === 200 && bundle.json &&
+      assert.ok(bundle.status === HttpStatus.OK && bundle.json &&
                 Array.isArray(bundle.json.keys),
                 "the HTTPS bundle could not be read: HTTP " + bundle.status +
                 " " + String(bundle.text || "").slice(0, 300));
@@ -1033,13 +1039,15 @@ async function test() {
                        { spiffeId: "spiffe://other-domain.invalid/x/" + RUN,
                          selectors: identitySelectors });
     check("an entry in ANOTHER trust domain is refused", function () {
-      assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+        300));
     });
     r = await call("POST", API + "/spiffe/entries/create",
                    { spiffeId: tdId + "/spire/sts-test-" + RUN,
                      selectors: identitySelectors });
     check("an entry under the reserved /spire path is refused", function () {
-      assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+        300));
     });
     created.W = await createEntry(Object.assign({
       spiffeId: W, selectors: identitySelectors,
@@ -1053,7 +1061,7 @@ async function test() {
     r = await call("POST", API + "/spiffe/entries/update",
                    { entry: created.A, field: "admin", value: "true" });
     check("A is marked admin through /admin-api", function () {
-      assert.ok(r.status === 200 && r.json && r.json.entry &&
+      assert.ok(r.status === HttpStatus.OK && r.json && r.json.entry &&
                 r.json.entry.admin === true, r.text.slice(0, 400));
     });
     // N selects something this caller is not. On TCP that is the Unix
@@ -1075,7 +1083,8 @@ async function test() {
                        selectors: describedTcpSelectors });
       check("product: an entry selecting only the transport and endpoint " +
             "every TCP caller carries is refused (#166)", function () {
-        assert.strictEqual(r.status, 400, r.text.slice(0, 300));
+        assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.text.slice(0,
+          300));
         assert.ok(/identifies its workload|every caller/i.test(r.text),
                   r.text.slice(0, 300));
       });
@@ -1202,7 +1211,7 @@ async function test() {
                               "/spiffe/bundle");
     const doc = await call("GET", base + bundlePath);
     check("the HTTPS bundle endpoint answers a JWK Set", function () {
-      assert.strictEqual(doc.status, 200, doc.text.slice(0, 300));
+      assert.strictEqual(doc.status, HttpStatus.OK, doc.text.slice(0, 300));
       assert.ok(doc.json && Array.isArray(doc.json.keys), doc.text);
     });
     const httpsAnchors = doc.json.keys.filter(function (k) {
@@ -1338,7 +1347,15 @@ async function test() {
       assert.ok(fields.exp && Number(fields.exp.numberValue) ===
                 Number(jwt.payload.exp), JSON.stringify(fields.exp));
       assert.ok(fields.aud, "aud is in the claims");
-      assert.ok(JSON.stringify(fields.aud).indexOf(AUDIENCE) >= 0,
+      // A google.protobuf.Value: one audience is a `stringValue`, several a
+      // `listValue` of them. Each read out and compared whole.
+      const audValue = fields.aud || {};
+      const audiences = audValue.listValue
+        ? (audValue.listValue.values || []).map(function (v) {
+          return v && v.stringValue;
+        })
+        : [audValue.stringValue];
+      assert.ok(urls.holds(audiences, AUDIENCE),
                 JSON.stringify(fields.aud));
     });
     const refusals = [
@@ -1666,7 +1683,7 @@ async function test() {
     log.info("=== 13. the agent banned through /admin-api ===");
     r = await call("POST", API + "/spiffe/agents/ban", { agent: agentId });
     check("the agent is banned through /admin-api", function () {
-      assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     });
     a = await eventually("the banned agent refused", function () {
       return unary(server(svc.Entry, agentIdentity),
@@ -1684,7 +1701,7 @@ async function test() {
     log.info("=== 14. A's entry deleted: its SVID is no longer an admin ===");
     r = await deleteEntry(created.A);
     check("A's entry is deleted through /admin-api", function () {
-      assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     });
     delete created.A;
     a = await eventually("A's SVID refused once A is gone", function () {
@@ -1703,7 +1720,7 @@ async function test() {
     for (let i = 0; i < names.length; i++) {
       try {
         const d = await deleteEntry(created[names[i]]);
-        if (d.status !== 200) {
+        if (d.status !== HttpStatus.OK) {
           log.warn("Entry " + names[i] + " (" + created[names[i]] + ") was " +
                    "not deleted: " + d.status + " " + d.text.slice(0, 200));
         }
@@ -1738,7 +1755,7 @@ async function test() {
       try {
         const d = await call("POST", API + "/spiffe/agents/delete",
                              { agent: agents[i] });
-        if (d.status !== 200) {
+        if (d.status !== HttpStatus.OK) {
           log.warn("The agent " + agents[i] + " was not deleted: " +
                    d.status + " " + d.text.slice(0, 200));
         }

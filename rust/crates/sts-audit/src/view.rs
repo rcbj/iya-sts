@@ -55,6 +55,8 @@ pub struct AuditQuery {
     pub q: String,
     pub code: String,
     pub address: String,
+    /// A session's stable id, compared whole (#1332).
+    pub session: String,
     pub page: String,
     pub per: String,
 }
@@ -72,6 +74,7 @@ impl AuditQuery {
             q: text("q"),
             code: text("code"),
             address: text("address"),
+            session: text("session"),
             page: text("page"),
             per: text("per"),
         }
@@ -154,6 +157,9 @@ pub fn audit_view(
 ) -> model::AuditList {
     let code = query.code.trim().to_uppercase();
     let address = query.address.trim().to_lowercase();
+    // The session's stable id, exactly (#1332): opaque, so neither
+    // lowercased nor matched as a prefix. Trimmed, for a pasted value.
+    let session = query.session.trim();
     let needle = query.q.to_lowercase();
     let actor_needle = query.actor.to_lowercase();
     let filtered: Vec<AuditRow> = log
@@ -166,6 +172,9 @@ pub fn audit_view(
                 && (code.is_empty() || row.error_code.starts_with(&code))
                 && (address.is_empty()
                     || row.address.to_lowercase().starts_with(&address))
+                && (session.is_empty()
+                    || js::text_if_truthy(row.detail.get("sessionId"))
+                        == session)
                 && (actor_needle.is_empty()
                     || format!("{} {}", row.actor, row.actor_form)
                         .to_lowercase()
@@ -212,6 +221,7 @@ pub fn audit_view(
             q: opt(&query.q),
             code: opt(&code),
             address: opt(&address),
+            session: opt(session),
         }),
         page: Some(paging.page),
         pages: Some(paging.pages),

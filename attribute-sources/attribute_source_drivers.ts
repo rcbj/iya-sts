@@ -47,11 +47,12 @@
 //     `pg-pool`. Nothing here checks a client out by hand.
 // ---------------------------------------------------------------------------
 
-import fs = require('fs');
 import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
+import config = require('../common/config');
 import OutboundTls = require('../common/outbound_tls');
 import secrets = require('../common/secrets');
+import truststores = require('../common/truststores');
 
 type Json = Record<string, any>;
 
@@ -111,8 +112,10 @@ class AttributeSourceDrivers {
       readSecret: function (source: Json) {
         return secrets.readSourceSecret(source);
       },
+      // The one file read here is a source's `caFile`, an administrator's
+      // name: checked and read through one descriptor (#2247).
       readFile: function (path: string) {
-        return fs.readFileSync(path, 'utf8');
+        return require('../common/outbound_tls').readNamedFile(path);
       }
     };
   }
@@ -168,7 +171,21 @@ class AttributeSourceDrivers {
       source.database, source.user, source.passwordProvider,
       source.passwordRef, source.passwordField, source.caFile,
       source.caCertificates, source.trustPublicRoots,
-      source.serverName, source.timeoutMs]);
+      source.serverName, source.timeoutMs,
+      AttributeSourceDrivers.poolSize()]);
+  }
+
+  // HOW MANY CONNECTIONS A SOURCE'S POOL HOLDS in this process (#2220):
+  // `attributeSources.poolSize`, 4 by default, which was the fixed number.
+  // A lookup past it waits for a connection within the source's own
+  // timeout, and is refused at it (STS-ATTR-0003) as before. A change
+  // rebuilds each pool at its next lookup (the fingerprint above).
+  static poolSize(): number {
+    helpers.log.debug("Entering AttributeSourceDrivers.poolSize().");
+    const n = Math.max(1, Math.min(64, Number(config.value(
+      'attributeSources.poolSize')) || 4));
+    helpers.log.debug("Leaving AttributeSourceDrivers.poolSize().");
+    return n;
   }
 
   // The coded error a failure becomes. `retry` is whether the pool should be
@@ -241,12 +258,36 @@ class AttributeSourceDrivers {
     const password = await readSecret({ realm: realmId, id: source.id,
       provider: source.passwordProvider, ref: source.passwordRef,
       field: source.passwordField });
-    const tls = Object.assign(OutboundTls.verifiedOptions(ca.trim() || null,
-      { systemRoots: !!source.trustPublicRoots }),
+    // `outbound-attribute-source`'s truststores where it is assigned and the
+    // source trusts more than its own CA (#2118); the source's own beside.
+    const assigned = source.trustPublicRoots &&
+      truststores.namesFor('outbound-attribute-source').assigned ?
+      OutboundTls.optionsFor('outbound-attribute-source', { extraPems:
+        ca.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g)
+        || [] }) : null;
+    const tls = Object.assign(assigned && !assigned.problem ? assigned :
+      OutboundTls.verifiedOptions(ca.trim() || null,
+                                  { systemRoots: !!source.trustPublicRoots }),
                               { servername: String(source.serverName ||
                                                    source.host) });
+    // HELD TO `security.outboundAllowedHosts` (#2481, rcbj: every outbound
+    // call checks the list), with the product metadata refusal, and the
+    // pool's connections opened to the vetted address while the
+    // certificate is still checked against the name (`servername` above).
+    // An operator's database usually sits on a private network: a private
+    // address is diallable when the list admits it, as its product default
+    // `private,loopback` does (#2587). Vetted when the pool is built.
+    // Lazily: the federation module requires `helpers`.
+    const vetted = await require('../federation/federation_http')
+      .vetHost(String(source.host));
+    if (!vetted || !vetted.ok) {
+      throw this.failure('STS-ATTR-0016', 'attribute source ' + source.id +
+        ' cannot be dialled: ' + String((vetted && vetted.why) ||
+                                        'its host was refused'));
+    }
     const connection: Json = {
-      host: String(source.host), port: Number(source.port) ||
+      host: String(vetted.address || source.host),
+      port: Number(source.port) ||
         dialect.port,
       database: String(source.database), user: String(source.user),
       ssl: tls
@@ -256,7 +297,8 @@ class AttributeSourceDrivers {
     }
     const timeout = Number(source.timeoutMs) || 2000;
     const db = knex({ client: dialect.client, connection: connection,
-                      pool: { min: 0, max: 4 },
+                      pool: { min: 0,
+                              max: AttributeSourceDrivers.poolSize() },
                       acquireConnectionTimeout: timeout });
     this.pools.set(key, { fingerprint: print, db: db });
     log.debug("Leaving AttributeSourceDrivers.pool(). Built.");

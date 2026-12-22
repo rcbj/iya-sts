@@ -68,5 +68,13 @@
   "accepted": "aceptada",
   "refused": "rechazada",
   "byValue": "por valor",
-  "byReference": "por referencia"
+  "byReference": "por referencia",
+  "handoffHeading": "Entregarla a una billetera",
+  "handoffNote": "Escanee el código QR con una billetera en otro dispositivo o copie la URI <code>openid4vp://</code> en una billetera. La billetera obtiene la solicitud firmada y responde a esta verificación.",
+  "handoffQrLabel": "Código QR de la URI de solicitud openid4vp://",
+  "handoffNoQr": "Esta URI es demasiado larga para un código QR; cópiela en su lugar, o empiece de nuevo con Solicitud en reference, que da una URI corta.",
+  "handoffUriLabel": "URI de solicitud",
+  "handoffWalletLink": "Abrir en una billetera de este dispositivo",
+  "handoffState": "State:",
+  "handoffOutcome": "El resultado aparece abajo, en Verificaciones abiertas, cuando la billetera responde; actualice la página para verlo."
 }

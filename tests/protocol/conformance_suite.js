@@ -34,6 +34,8 @@ const https = require("https");
 const nodeCrypto = require("crypto");
 const os = require("os");
 const bunyan = require("bunyan");
+const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 const log = bunyan.createLogger({ name: "conformance_suite",
                                   level: process.env.LOG_LEVEL || "info" });
@@ -117,7 +119,8 @@ async function send(url, options) {
   // token good for an hour, and the OpenID Connect plans take longer: a
   // management call that is refused 401 mints a fresh one through the
   // preload's refresh() and is made again, once.
-  if (r.status === 401 && /\/admin-api(\/|$)/.test(String(url)) &&
+  if (r.status === HttpStatus.UNAUTHORIZED &&
+      /\/admin-api(\/|$)/.test(String(url)) &&
       globalThis.stsAdminApiToken &&
       typeof globalThis.stsAdminApiToken.refresh === "function") {
     log.info("The /admin-api token was refused; minting a fresh one.");
@@ -143,7 +146,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -190,11 +193,14 @@ async function clientCertificate(api, clientId) {
 }
 
 // ---------------------------------------------------------------------------
-// THE SUITE'S API, VERIFIED (#187). The FAPI driver could not anchor the
-// certificate the suite's image shipped; conformance-tls now mints one for
-// the suite's own name, so these calls verify it. A run without that file
-// (a suite started by hand from its own compose file) falls back to the FAPI
-// driver's unverified agent and says so.
+// THE SUITE'S API, VERIFIED (#187), AND NEVER ANYTHING ELSE (2026-11-20).
+// conformance-tls mints the suite's listener certificate for the suite's own
+// name into the shared directory, so a launched suite is verified against
+// that file. A run without the file verifies against the system's roots: the
+// hosted suite's case, below, and for a suite started by hand from its own
+// compose file a refused handshake naming its self-signed certificate —
+// whose remedy is CONFORMANCE_SUITE_CA_FILE set to that certificate, never
+// an agent that verifies nothing (which this was until CodeQL counted it).
 // ---------------------------------------------------------------------------
 let suiteCa = null;
 try {
@@ -205,7 +211,8 @@ try {
             ((e && e.message) || e));
   if (!process.env.CONFORMANCE_SUITE_TOKEN) {
     log.warn("The conformance suite's certificate is not in the shared " +
-             "directory, so its API is called without verifying it.");
+             "directory, so its API is verified against the system's " +
+             "roots; a local suite needs CONFORMANCE_SUITE_CA_FILE.");
   }
   suiteCa = null;
 }
@@ -215,13 +222,11 @@ try {
 // IN (`CONFORMANCE_SUITE_TOKEN`, which tests/tools/oidf_certification.js
 // sets from its --token-file); nothing in this repository holds one. With a
 // token and no local certificate the calls verify against the system's
-// roots: the unverified fallback is for a suite started by hand, never for
-// one on the internet.
+// roots, as every call without the local certificate does.
 const SUITE_TOKEN = String(process.env.CONFORMANCE_SUITE_TOKEN || "").trim();
 const SUITE_AGENT = new https.Agent(suiteCa
   ? { ca: suiteCa, keepAlive: true }
-  : SUITE_TOKEN ? { keepAlive: true }
-                : { rejectUnauthorized: false, keepAlive: true });
+  : { keepAlive: true });
 
 // `contentType`, when given, sends `body` as it is under that type (an image
 // uploaded as a data: URL is text/plain); otherwise a body is JSON.
@@ -268,7 +273,7 @@ async function waitForSuite() {
   for (let i = 0; i < 120; i++) {
     try {
       const r = await suite("GET", "api/plan?length=1");
-      if (r.status === 200) {
+      if (r.status === HttpStatus.OK) {
         log.debug("Leaving waitForSuite(). Up.");
         return;
       }
@@ -305,14 +310,16 @@ async function runModule(planId, module, onWaiting, seconds) {
   // the same: INTERRUPTED -> INTERRUPTED". t-jwt-cl lost every module after
   // one timed out that way. The stop is waited on below, and a creation that
   // still meets it is made again once.
-  if (created.status !== 201 && created.status !== 200 &&
+  if (created.status !== HttpStatus.CREATED && created
+    .status !== HttpStatus.OK &&
       /setStatus\(\) called/.test(created.raw)) {
     log.info("The suite was still stopping a module; creating " +
              module.testModule + " again.");
     await waitMs(5000);
     created = await suite("POST", "api/runner?" + q);
   }
-  assert.ok(created.status === 201 || created.status === 200,
+  assert.ok(created.status === HttpStatus.CREATED || created
+    .status === HttpStatus.OK,
             "creating " + module.testModule + ": " + created.raw.slice(0, 300));
   const id = created.body.id;
   let info = null;
@@ -397,7 +404,8 @@ async function runPlan(planName, variant, configuration, label, onWaiting) {
     (variant ? "&variant=" + encodeURIComponent(JSON.stringify(variant))
              : ""),
     configuration);
-  assert.ok(created.status === 201 || created.status === 200,
+  assert.ok(created.status === HttpStatus.CREATED || created
+    .status === HttpStatus.OK,
             "creating " + planName + ": " + created.raw.slice(0, 400));
   const results = [];
   const modules = created.body.modules || [];
@@ -443,13 +451,21 @@ async function makeRealm(root, id, label, settings) {
 
 async function makePerson(api, username, password, extra) {
   log.debug("Entering makePerson(). " + username);
+  // Temporary, then the person's own (#2160, `own_password.js`): the
+  // scripted browser signs in with `password`, so it must be theirs.
   await ok(api + "/users/create", { username: username, invent: false,
-    credential: "password", password: password,
+    credential: "password", password: ownPassword.temporaryFor(password),
     attributes: Object.assign({ cn: "Conformance " + username,
                                 givenName: "Conformance", sn: username,
                                 mail: username + "@conformance.test" },
                               extra || {}) },
     "created " + username);
+  await ownPassword.ownPassword(api.replace(/\/admin-api$/, ""), username,
+    password, function (who, value) {
+      return send(api + "/users/set-password", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user: who, password: value }) });
+    });
   log.debug("Leaving makePerson().");
 }
 
@@ -470,10 +486,11 @@ function suiteCaFile() {
 }
 
 // An EC P-256 key and a self-signed certificate for it, made HERE at run
-// time with this repository's own encoder (`common/vendored/x509.js`, which
-// the tests image carries): the private JWK with an `x5c`, for a key the
-// suite signs with — a credential issuer's, a key attester's — and the PEM
-// the realm is told to trust. No key material in git.
+// time with this service's own encoder (`common/crypto_impl/x509.js`, its
+// own since #1280, which the tests image carries): the private JWK with an
+// `x5c` for a key the suite signs with — a credential issuer's, a key
+// attester's — and the PEM the realm is told to trust. No key material
+// in git.
 async function selfSignedKey(label) {
   log.debug("Entering selfSignedKey(). " + label);
   const repo = require("path").join(__dirname, "..", "..");
@@ -798,7 +815,8 @@ function keyRotationOperator(api) {
     const rotated = await send(api + "/keys/rotate", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: "{}" });
-    assert.strictEqual(rotated.status, 202, "the key rotation: " +
+    assert.strictEqual(rotated.status, HttpStatus.ACCEPTED,
+                       "the key rotation: " +
                        rotated.raw.slice(0, 300));
     // THE RUN'S OWN STATE, then a NEW signing key in the published JWKS.
     // This matched a final-looking word anywhere in the answer until

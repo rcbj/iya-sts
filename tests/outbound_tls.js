@@ -51,13 +51,14 @@ const path = require('path');
 const http = require('http');
 const https = require('https');
 const childProcess = require('child_process');
-// The run-time CA the HTTP jobs use, built by the vendored PKI encoder
-// (`common/crypto_impl/x509.js`): one certificate encoder, and no key material
-// on disk in the repository (#171).
+// The run-time CA the HTTP jobs use, built by this service's X.509 encoder
+// (`common/crypto_impl/x509.js`, its own since #1280): one certificate
+// encoder, and no key material on disk in the repository (#171).
 const testCa = require('./protocol/outbound_test_ca');
 
 const log = require('bunyan').createLogger({ name: 'outbound_tls',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -70,7 +71,7 @@ function listen(options, status, seen) {
     req.on('end', function () {
       seen.push(req.url);
       res.writeHead(status, { 'Content-Type': 'application/json' });
-      res.end(status === 200 ? '{"ok":true}' : '');
+      res.end(status === HttpStatus.OK ? '{"ok":true}' : '');
     });
   });
   log.debug("Leaving listen().");
@@ -135,10 +136,10 @@ async function run(t) {
   fs.writeFileSync(emptyFile, 'no certificate here\n');
 
   const seen = [];
-  const trusted = await listen(leaf, 202, seen);
-  const untrusted = await listen(self, 202, seen);
-  const trustedJson = await listen(leaf, 200, seen);
-  const untrustedJson = await listen(self, 200, seen);
+  const trusted = await listen(leaf, HttpStatus.ACCEPTED, seen);
+  const untrusted = await listen(self, HttpStatus.ACCEPTED, seen);
+  const trustedJson = await listen(leaf, HttpStatus.OK, seen);
+  const untrustedJson = await listen(self, HttpStatus.OK, seen);
   const TRUSTED = originOf(trusted, 'https');
   const UNTRUSTED = originOf(untrusted, 'https');
 
@@ -147,8 +148,11 @@ async function run(t) {
   const FAMILIES = [
     { name: 'GNAP', t: gnapHttp.PUSH_TRANSPORT, loopback: true },
     { name: 'SSF', t: ssfHttp.PUSH_TRANSPORT, loopback: false },
-    { name: 'federation', t: fedHttp.OUTBOUND_TRANSPORT, loopback: false },
-    { name: 'XACML', t: pepHttp.NOTIFY_TRANSPORT, loopback: false }
+    { name: 'federation', t: fedHttp.OUTBOUND_TRANSPORT, loopback: false }
+    // THE XACML NUDGE LEFT THIS LIST ON 2026-11-14: it is https only and
+    // always verified, so its plain-http and skip settings are retired and
+    // ignored, and its trust is the realm's pep-tls chain beside the CA
+    // file — `tests/pep_listener_certificate.js` section F holds it.
   ];
   FAMILIES.forEach(function (f) {
     touched.push(f.t.allowHttpKey, f.t.skipTlsKey, f.t.caFileKey);

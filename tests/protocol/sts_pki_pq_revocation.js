@@ -27,6 +27,7 @@ const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const { ml_dsa65 } = require("@noble/post-quantum/ml-dsa.js");
 const { usernameFor } = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -93,7 +94,7 @@ async function apiOk(url, body, what) {
   const r = await send(url, { method: "POST",
                               headers: { "Content-Type": "application/json" },
                               body: JSON.stringify(body) });
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + url + " answered " + r.status + " " +
             r.buffer.toString("utf8").slice(0, 500));
   log.debug("Leaving apiOk().");
@@ -282,7 +283,8 @@ async function askOcsp(path, authority, serial) {
   const r = await send(realmBase + "/pki/ocsp/" + path, {
     method: "POST", headers: { "Content-Type": "application/ocsp-request" },
     body: ocspRequest(authority, serial) });
-  assert.strictEqual(r.status, 200, r.buffer.toString("utf8").slice(0, 200));
+  assert.strictEqual(r.status, HttpStatus.OK, r.buffer.toString("utf8").slice(0,
+    200));
   assert.ok(/application\/ocsp-response/.test(r.type), r.type);
   // A RESPONSE WITH NO responseBytes IS A REFUSAL, AND IT SAYS WHICH (RFC
   // 6960 section 4.2.1). GitHub Actions run 43642810770's cells mode was
@@ -297,7 +299,7 @@ async function askOcsp(path, authority, serial) {
   if (status !== 0 || top.children.length < 2) {
     const now = await send(realmBase + "/pki/ca/" + path + ".cer");
     let same = "could not be fetched again (" + now.status + ")";
-    if (now.status === 200) {
+    if (now.status === HttpStatus.OK) {
       const held = authorityFacts(now.buffer);
       same = Buffer.compare(held.publicKey, authority.publicKey) === 0 &&
              Buffer.compare(held.subjectRaw, authority.subjectRaw) === 0
@@ -375,7 +377,7 @@ async function test() {
   const caDer = await send(realmBase + "/pki/ca/" + path + ".cer");
   check("the authority's certificate is fetched with no credential",
     function () {
-      assert.strictEqual(caDer.status, 200);
+      assert.strictEqual(caDer.status, HttpStatus.OK);
     });
   const ca = authorityFacts(caDer.buffer);
   check("and its key IS ML-DSA-65, so what follows proves something",
@@ -386,7 +388,7 @@ async function test() {
   const before = await send(realmBase + "/pki/crl/" + path);
   check("before the revocation the CRL signs, and does not name the serial",
     function () {
-      assert.strictEqual(before.status, 200,
+      assert.strictEqual(before.status, HttpStatus.OK,
                          before.buffer.toString("utf8").slice(0, 200));
       const crl = crlFacts(before.buffer);
       assert.ok(crl.serials.indexOf(serial) < 0);
@@ -400,7 +402,7 @@ async function test() {
   const listed = await send(realmBase + "/pki/crl/" + path);
   check("GET /pki/crl answers DER as application/pkix-crl, with no credential",
     function () {
-      assert.strictEqual(listed.status, 200);
+      assert.strictEqual(listed.status, HttpStatus.OK);
       assert.ok(/application\/pkix-crl/.test(listed.type), listed.type);
     });
   const crl = crlFacts(listed.buffer);
@@ -445,7 +447,7 @@ async function test() {
   const publishedSerials = [];
   for (const document of ["/oauth2/jwks", "/saml2/metadata"]) {
     const answer = await send(realmBase + document);
-    assert.strictEqual(answer.status, 200, document);
+    assert.strictEqual(answer.status, HttpStatus.OK, document);
     const text = answer.buffer.toString("utf8");
     const blobs = Array.from(text.matchAll(/X509Certificate>([^<]+)</g))
       .concat(Array.from(text.matchAll(/"x5c":\["([^"]+)"/g)));
@@ -460,7 +462,7 @@ async function test() {
   for (const one of view.revocation.authorities) {
     const segment = (one.scopeSegment || REALM) + "/" + one.ca;
     const list = await send(realmBase + "/pki/crl/" + segment);
-    assert.strictEqual(list.status, 200, segment);
+    assert.strictEqual(list.status, HttpStatus.OK, segment);
     const onIt = crlFacts(list.buffer).serials;
     check("the " + one.ca + " list names nothing the realm publishes",
       function () {
@@ -500,7 +502,7 @@ async function test() {
   for (const one of view.revocation.authorities) {
     const segment = (one.scopeSegment || REALM) + "/" + one.ca;
     const certificate = await send(realmBase + "/pki/ca/" + segment + ".cer");
-    assert.strictEqual(certificate.status, 200, segment);
+    assert.strictEqual(certificate.status, HttpStatus.OK, segment);
     const key = authorityFacts(certificate.buffer);
     if (key.keyOid !== ML_DSA_65) {
       continue;
@@ -508,7 +510,7 @@ async function test() {
     const list = await send(realmBase + "/pki/crl/" + segment);
     check("the " + one.ca + " authority signs a CRL that verifies",
       function () {
-        assert.strictEqual(list.status, 200,
+        assert.strictEqual(list.status, HttpStatus.OK,
                            list.buffer.toString("utf8").slice(0, 200));
         const signed = crlFacts(list.buffer);
         assert.strictEqual(signed.outerAlg, ML_DSA_65);

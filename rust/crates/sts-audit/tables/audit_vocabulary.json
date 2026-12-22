@@ -59,6 +59,11 @@
    "category": "mail",
    "label": "Mail",
    "what": "A message was queued, sent, captured, dead-lettered or refused (a rate ceiling, an opt-out, no address), and the mail channel's own acts: a retry, a test message, a template saved. A row names the recipient and the category, never the body."
+  },
+  {
+   "category": "transaction",
+   "label": "Transactions",
+   "what": "A transaction was created, redeemed, settled, revoked, retired, or refused. The row names the hash of the id and, once one exists, the redemption id. It does not carry the id or the status handle."
   }
  ],
  "actions": [
@@ -233,6 +238,66 @@
    "label": "An authenticator-app change was refused for a bad CSRF token"
   },
   {
+   "action": "portal.hotp.started",
+   "category": "authentication",
+   "label": "Somebody was shown a new one-time code token secret"
+  },
+  {
+   "action": "portal.hotp.enrolled",
+   "category": "authentication",
+   "label": "Somebody set up a one-time code token on their own account"
+  },
+  {
+   "action": "portal.hotp.refused",
+   "category": "authentication",
+   "label": "A one-time code token setup was not confirmed"
+  },
+  {
+   "action": "portal.hotp.removed",
+   "category": "authentication",
+   "label": "Somebody removed the one-time code token from their own account"
+  },
+  {
+   "action": "portal.hotp.resynced",
+   "category": "authentication",
+   "label": "Somebody resynchronised their one-time code token"
+  },
+  {
+   "action": "portal.hotp.resync-refused",
+   "category": "authentication",
+   "label": "A one-time code token was not resynchronised"
+  },
+  {
+   "action": "portal.yubiotp.started",
+   "category": "authentication",
+   "label": "Somebody was shown a YubiKey OTP programming line"
+  },
+  {
+   "action": "portal.yubiotp.enrolled",
+   "category": "authentication",
+   "label": "Somebody set up a YubiKey OTP on their own account"
+  },
+  {
+   "action": "portal.yubiotp.refused",
+   "category": "authentication",
+   "label": "A YubiKey OTP setup was not confirmed"
+  },
+  {
+   "action": "portal.yubiotp.removed",
+   "category": "authentication",
+   "label": "Somebody removed the YubiKey OTP from their own account"
+  },
+  {
+   "action": "portal.yubiotp.claimed",
+   "category": "authentication",
+   "label": "Somebody claimed an imported YubiKey OTP"
+  },
+  {
+   "action": "portal.yubiotp.claim-refused",
+   "category": "authentication",
+   "label": "A YubiKey OTP was not claimed"
+  },
+  {
    "action": "portal.activate.mfa.started",
    "category": "authentication",
    "label": "An authenticator-app secret was shown while an activation link was being spent"
@@ -373,6 +438,11 @@
    "label": "A realm's signing keys were rotated in an EMERGENCY: certificates revoked for keyCompromise, sessions ended"
   },
   {
+   "action": "keys.next-replaced",
+   "category": "service",
+   "label": "A realm's next signing key was replaced after its certificate was revoked"
+  },
+  {
    "action": "application.secret-expiring",
    "category": "admin",
    "label": "An application's client secret expires soon"
@@ -386,6 +456,46 @@
    "action": "keys.retire",
    "category": "service",
    "label": "Retired signing keys past their grace were dropped"
+  },
+  {
+   "action": "pki.ca.renew",
+   "category": "service",
+   "label": "A certificate authority's certificate was renewed over its own key"
+  },
+  {
+   "action": "pki.ca.hsm-key-destroy",
+   "category": "service",
+   "label": "A superseded certificate authority key was destroyed in the HSM"
+  },
+  {
+   "action": "tls.server-certificate.renew",
+   "category": "service",
+   "label": "The listener certificate was renewed"
+  },
+  {
+   "action": "keys.credential-signer.rotate",
+   "category": "service",
+   "label": "The dedicated credential signer's keys were rotated"
+  },
+  {
+   "action": "keys.encryption.rotate",
+   "category": "service",
+   "label": "The request-object, KEM and credential request encryption keys were rotated"
+  },
+  {
+   "action": "cluster.secret-rotated",
+   "category": "service",
+   "label": "A shared cluster secret was rotated"
+  },
+  {
+   "action": "application.secret-rotated",
+   "category": "service",
+   "label": "An application's client secret was rotated automatically"
+  },
+  {
+   "action": "persistence.database-password-changed",
+   "category": "service",
+   "label": "The database password was read again and changed"
   },
   {
    "action": "keys.data-key-rotate",
@@ -553,6 +663,171 @@
    "label": "A security key's attestation is no longer trusted: Google's Android attestation status list revokes its chain"
   },
   {
+   "action": "hardware-token.create",
+   "category": "directory",
+   "label": "A hardware token was recorded from attestation"
+  },
+  {
+   "action": "hardware-token.credential-add",
+   "category": "directory",
+   "label": "A credential was added to a hardware token"
+  },
+  {
+   "action": "hardware-token.holder-change",
+   "category": "directory",
+   "label": "A hardware token was registered by another person than the one who held it"
+  },
+  {
+   "action": "hardware-token.lost",
+   "category": "directory",
+   "label": "A hardware token was reported lost and its credentials retired"
+  },
+  {
+   "action": "hardware-token.entry-removed",
+   "category": "directory",
+   "label": "A hardware token was removed from a person's entry, and their credentials on it left the register"
+  },
+  {
+   "action": "hardware-token.entry-refused",
+   "category": "directory",
+   "label": "A token written onto a person's entry was refused and put back as recorded"
+  },
+  {
+   "action": "oath-token.import",
+   "category": "directory",
+   "label": "A vendor's PSKC seed file was imported, or refused"
+  },
+  {
+   "action": "oath-token.assign",
+   "category": "directory",
+   "label": "An imported OATH token was assigned to, or claimed by, a person"
+  },
+  {
+   "action": "oath-token.claim",
+   "category": "directory",
+   "label": "A person's claim of an imported OATH token was refused"
+  },
+  {
+   "action": "oath-token.remove",
+   "category": "directory",
+   "label": "An unassigned OATH token was removed from the inventory"
+  },
+  {
+   "action": "oath-token.retire",
+   "category": "directory",
+   "label": "An assigned OATH token was retired because it was removed from its holder's entry"
+  },
+  {
+   "action": "yubiotp.import",
+   "category": "directory",
+   "label": "A YubiKey OTP CSV was imported, or refused"
+  },
+  {
+   "action": "yubiotp.assign",
+   "category": "directory",
+   "label": "An imported YubiKey OTP was assigned to a person"
+  },
+  {
+   "action": "yubiotp.claim",
+   "category": "directory",
+   "label": "A person claimed an imported YubiKey OTP, or the claim was refused"
+  },
+  {
+   "action": "yubiotp.remove",
+   "category": "directory",
+   "label": "An unassigned YubiKey OTP was removed from the inventory"
+  },
+  {
+   "action": "yubiotp.retire",
+   "category": "directory",
+   "label": "An assigned YubiKey OTP was retired because it was removed from its holder's entry"
+  },
+  {
+   "action": "yubiotp.client-add",
+   "category": "directory",
+   "label": "A YK-VAL client was created"
+  },
+  {
+   "action": "yubiotp.client-remove",
+   "category": "directory",
+   "label": "A YK-VAL client was removed"
+  },
+  {
+   "action": "ykval.verify",
+   "category": "authentication",
+   "label": "A YK-VAL client asked whether a YubiKey OTP is good"
+  },
+  {
+   "action": "piv-escrow.recover",
+   "category": "directory",
+   "label": "An escrowed PIV key-management key was recovered"
+  },
+  {
+   "action": "openpgp.challenge",
+   "category": "directory",
+   "label": "An OpenPGP key registration challenge was issued"
+  },
+  {
+   "action": "openpgp.key-registered",
+   "category": "directory",
+   "label": "An OpenPGP key was registered on a proof of possession"
+  },
+  {
+   "action": "openpgp.key-refused",
+   "category": "directory",
+   "label": "An OpenPGP key was not registered"
+  },
+  {
+   "action": "openpgp.key-removed",
+   "category": "directory",
+   "label": "An OpenPGP key was removed"
+  },
+  {
+   "action": "openpgp.publication",
+   "category": "directory",
+   "label": "An OpenPGP key was published in, or withdrawn from, the Web Key Directory"
+  },
+  {
+   "action": "openpgp.mail-encryption",
+   "category": "directory",
+   "label": "How mail to a person is encrypted was changed"
+  },
+  {
+   "action": "openpgp.smime-certificate",
+   "category": "directory",
+   "label": "A person's S/MIME certificate was set or removed"
+  },
+  {
+   "action": "openpgp.smime-kem-challenge",
+   "category": "directory",
+   "label": "An ML-KEM S/MIME proof-of-possession challenge was issued"
+  },
+  {
+   "action": "openpgp.smime-kem-refused",
+   "category": "directory",
+   "label": "An ML-KEM S/MIME certificate was not issued"
+  },
+  {
+   "action": "openpgp.classical-kept",
+   "category": "directory",
+   "label": "A classical OpenPGP key was kept beside the post-quantum key that replaced it"
+  },
+  {
+   "action": "openpgp.classical-retired",
+   "category": "directory",
+   "label": "A kept classical OpenPGP key was removed"
+  },
+  {
+   "action": "piv.reissued",
+   "category": "directory",
+   "label": "A PIV certificate was re-issued after signing in"
+  },
+  {
+   "action": "piv.superseded",
+   "category": "directory",
+   "label": "A PIV certificate was revoked once its replacement signed in"
+  },
+  {
    "action": "device.key-add",
    "category": "directory",
    "label": "A key was added to a device"
@@ -601,6 +876,76 @@
    "action": "user.import",
    "category": "directory",
    "label": "A user was imported from an LDIF file"
+  },
+  {
+   "action": "registration.create",
+   "category": "directory",
+   "label": "A person registered themselves"
+  },
+  {
+   "action": "registration.collision",
+   "category": "directory",
+   "label": "A registration collided with an existing person"
+  },
+  {
+   "action": "registration.refuse",
+   "category": "directory",
+   "label": "A registration was refused"
+  },
+  {
+   "action": "registration.verify",
+   "category": "directory",
+   "label": "A registration's mail proof advanced its status"
+  },
+  {
+   "action": "registration.approve",
+   "category": "directory",
+   "label": "An administrator approved a registration"
+  },
+  {
+   "action": "registration.reject",
+   "category": "directory",
+   "label": "An administrator rejected a registration"
+  },
+  {
+   "action": "registration.expire",
+   "category": "directory",
+   "label": "An incomplete registration expired"
+  },
+  {
+   "action": "registration.delete-request",
+   "category": "directory",
+   "label": "A person asked for their account to be deleted"
+  },
+  {
+   "action": "registration.delete",
+   "category": "directory",
+   "label": "A registration was deleted after its retention"
+  },
+  {
+   "action": "registration.link",
+   "category": "directory",
+   "label": "A registration linked a provider subject"
+  },
+  {
+   "action": "registration.unlink",
+   "category": "directory",
+   "label": "A registration link or mechanism was removed"
+  },
+  {
+   "action": "registration.export",
+   "category": "directory",
+   "label": "A person exported their registration record"
+  },
+  {
+   "action": "registration.consent",
+   "category": "directory",
+   "label": "A registration recorded consent"
+  },
+  {
+   "action": "directory.value-revealed",
+   "category": "directory",
+   "label": "Show was pressed on a masked value of somebody's entry in the console"
   },
   {
    "action": "cells.rehome",
@@ -666,6 +1011,21 @@
    "action": "directory.bind",
    "category": "directory",
    "label": "A bind"
+  },
+  {
+   "action": "directory.unbind",
+   "category": "directory",
+   "label": "A bound connection ended with an Unbind"
+  },
+  {
+   "action": "directory.disconnect",
+   "category": "directory",
+   "label": "A bound connection closed without an Unbind"
+  },
+  {
+   "action": "directory.memberof-dropped",
+   "category": "directory",
+   "label": "The memberOf upgrade dropped a value an entry had written for itself that its group did not list"
   },
   {
    "action": "application.create",
@@ -773,9 +1133,24 @@
    "label": "A person's sign-in names were changed by an administrator"
   },
   {
+   "action": "admin.localized-claims.set",
+   "category": "admin",
+   "label": "A person's language of a claim was changed by an administrator"
+  },
+  {
    "action": "admin.mfa.totp.cleared",
    "category": "admin",
    "label": "An operator cleared somebody's authenticator app"
+  },
+  {
+   "action": "admin.mfa.hotp.cleared",
+   "category": "admin",
+   "label": "An operator cleared somebody's one-time code token"
+  },
+  {
+   "action": "admin.mfa.yubiotp.cleared",
+   "category": "admin",
+   "label": "An operator cleared somebody's YubiKey OTP"
   },
   {
    "action": "admin.mfa.key.cleared",
@@ -786,6 +1161,11 @@
    "action": "admin.mfa.key.renamed",
    "category": "admin",
    "label": "An operator renamed somebody's passkey"
+  },
+  {
+   "action": "admin.mfa.key.imported",
+   "category": "admin",
+   "label": "An operator imported a U2F security key for somebody"
   },
   {
    "action": "admin.password.reset",
@@ -948,6 +1328,11 @@
    "label": "The signer truststore or a paranoid PKI setting was changed"
   },
   {
+   "action": "admin.pki.truststore.change",
+   "category": "admin",
+   "label": "A named truststore or a use case's truststore assignment was changed"
+  },
+  {
    "action": "krb5.keys.derived",
    "category": "authentication",
    "label": "A person's Kerberos keys were derived from their password"
@@ -1078,6 +1463,36 @@
    "label": "A SPIRE Server API call was refused for who was calling"
   },
   {
+   "action": "conditional-access.decide",
+   "category": "protocol",
+   "label": "Conditional access decided an issuance"
+  },
+  {
+   "action": "conditional-access.save",
+   "category": "admin",
+   "label": "An administrator saved a conditional access policy"
+  },
+  {
+   "action": "conditional-access.remove",
+   "category": "admin",
+   "label": "An administrator removed a conditional access policy"
+  },
+  {
+   "action": "conditional-access.import",
+   "category": "admin",
+   "label": "An administrator imported conditional access policies"
+  },
+  {
+   "action": "conditional-access.simulate",
+   "category": "admin",
+   "label": "An administrator simulated a conditional access decision"
+  },
+  {
+   "action": "conditional-access.clear",
+   "category": "admin",
+   "label": "An administrator cleared a person's conditional access restrictions and signals"
+  },
+  {
    "action": "xacml.decision",
    "category": "authorization",
    "label": "The PDP reached a decision"
@@ -1091,6 +1506,21 @@
    "action": "authzen.decision",
    "category": "authorization",
    "label": "An AuthZEN access evaluation was decided"
+  },
+  {
+   "action": "xacml.remote.enforcement",
+   "category": "authorization",
+   "label": "A remote PEP enforced a decision"
+  },
+  {
+   "action": "authzen.remote.decision",
+   "category": "authorization",
+   "label": "A remote PEP decided an AuthZEN access evaluation"
+  },
+  {
+   "action": "xacml.remote.proxy",
+   "category": "authorization",
+   "label": "A remote PEP's reverse proxy decided a request"
   },
   {
    "action": "authzen.search",
@@ -1168,6 +1598,56 @@
    "label": "An AuthZEN access request's callback was sent or failed"
   },
   {
+   "action": "authzen.access-request.failed",
+   "category": "authorization",
+   "label": "An AuthZEN access request failed"
+  },
+  {
+   "action": "authzen.access-request.denials-full",
+   "category": "authorization",
+   "label": "The AuthZEN requestable denial store was full"
+  },
+  {
+   "action": "admin.dual-control.held",
+   "category": "admin",
+   "label": "An administrator act was held for a second administrator"
+  },
+  {
+   "action": "admin.dual-control.approved",
+   "category": "admin",
+   "label": "A held administrator act was approved and run"
+  },
+  {
+   "action": "admin.dual-control.refused",
+   "category": "admin",
+   "label": "A held administrator act was refused"
+  },
+  {
+   "action": "admin.dual-control.withdrawn",
+   "category": "admin",
+   "label": "A held administrator act was withdrawn by its requester"
+  },
+  {
+   "action": "admin.dual-control.expired",
+   "category": "admin",
+   "label": "A held administrator act expired undecided"
+  },
+  {
+   "action": "admin.dual-control.failed",
+   "category": "admin",
+   "label": "A held administrator act was approved and not run"
+  },
+  {
+   "action": "admin.dual-control.decision-refused",
+   "category": "admin",
+   "label": "Somebody was refused the decision of a held administrator act"
+  },
+  {
+   "action": "admin.dual-control.proceeded",
+   "category": "admin",
+   "label": "A high-risk administrator act ran without a second administrator"
+  },
+  {
    "action": "xacml.issuance.refused",
    "category": "authorization",
    "label": "The issuance PEP refused to let this service mint something"
@@ -1191,6 +1671,21 @@
    "action": "xacml.pep.certificate",
    "category": "authorization",
    "label": "A remote PEP was issued an HTTPS listener certificate"
+  },
+  {
+   "action": "xacml.pep.credential",
+   "category": "authorization",
+   "label": "A remote PEP's assertion key was certified from its request"
+  },
+  {
+   "action": "xacml.pep.binding",
+   "category": "authorization",
+   "label": "An embedded remote PEP was bound to its application, or unbound"
+  },
+  {
+   "action": "xacml.pep.scope",
+   "category": "authorization",
+   "label": "A remote PEP began pulling another policy scope"
   },
   {
    "action": "xacml.pip.query",
@@ -1461,6 +1956,21 @@
    "action": "persistence.minted-drop",
    "category": "service",
    "label": "A minted row that could never commit was dropped"
+  },
+  {
+   "action": "persistence.database-certificate-changed",
+   "category": "service",
+   "label": "The database client certificate was read again and changed"
+  },
+  {
+   "action": "persistence.unit-rolled-back",
+   "category": "service",
+   "label": "An operation was rolled back and its writes undone"
+  },
+  {
+   "action": "persistence.remote-compensation",
+   "category": "service",
+   "label": "An unrecorded change at another party was undone or given up"
   },
   {
    "action": "admin.aud-sub.set",
@@ -1778,6 +2288,11 @@
    "label": "A person's keytab was made from a password in hand"
   },
   {
+   "action": "krb5.keytab.superseded",
+   "category": "authentication",
+   "label": "A person's exported keytab was superseded by new keys"
+  },
+  {
    "action": "logout.backchannel.retry",
    "category": "session",
    "label": "A dead back-channel Logout Token delivery was retried"
@@ -1836,6 +2351,11 @@
    "action": "oauth2.grant-revoked",
    "category": "protocol",
    "label": "A Grant Management grant was revoked"
+  },
+  {
+   "action": "oauth2.authorization-change-revoked",
+   "category": "admin",
+   "label": "Tokens carrying an authorization that was taken away were revoked"
   },
   {
    "action": "oauth2.par.withdraw",
@@ -1978,6 +2498,21 @@
    "label": "A person revoked one of their signing key pairs"
   },
   {
+   "action": "ssh-user-ca.issue",
+   "category": "authentication",
+   "label": "A person was issued an SSH user certificate"
+  },
+  {
+   "action": "ssh-user-ca.revoke",
+   "category": "authentication",
+   "label": "A person revoked one of their SSH user certificates"
+  },
+  {
+   "action": "ssh-user-ca.entry-refused",
+   "category": "authentication",
+   "label": "An SSH user certificate written onto a person's entry was refused: the CA did not issue it to them, or it is revoked or expired"
+  },
+  {
    "action": "did.person.published",
    "category": "authentication",
    "label": "A person published a did:web of their own"
@@ -2103,6 +2638,11 @@
    "label": "A dead letter of an outbound SCIM client was retried or purged"
   },
   {
+   "action": "scim-client.kept-out",
+   "category": "admin",
+   "label": "An outbound SCIM client kept an administrator or a role group out, or stopped keeping one out"
+  },
+  {
    "action": "secret-destination.push",
    "category": "admin",
    "label": "A service account's password was pushed to a secret destination"
@@ -2146,6 +2686,41 @@
    "action": "roles.describe",
    "category": "admin",
    "label": "A role's description, display name or member types were set"
+  },
+  {
+   "action": "roles.set-mode",
+   "category": "admin",
+   "label": "A role was made static or dynamic selectable"
+  },
+  {
+   "action": "roles.set-selection",
+   "category": "admin",
+   "label": "How a dynamic role is chosen at sign-in was set"
+  },
+  {
+   "action": "roles.eligibility",
+   "category": "authorization",
+   "label": "A person's eligibility for a dynamic role was decided"
+  },
+  {
+   "action": "roles.selection.offered",
+   "category": "authentication",
+   "label": "Dynamic roles were offered at a sign-in"
+  },
+  {
+   "action": "roles.selection.chosen",
+   "category": "authentication",
+   "label": "Dynamic roles were chosen at a sign-in"
+  },
+  {
+   "action": "roles.selection.refused",
+   "category": "authentication",
+   "label": "A sign-in's choice of dynamic roles was refused"
+  },
+  {
+   "action": "roles.selection.dropped",
+   "category": "authorization",
+   "label": "A chosen dynamic role was left off a token"
   },
   {
    "action": "node-health.collect-garbage",
@@ -2246,6 +2821,56 @@
    "action": "xacml.pep.forget",
    "category": "authorization",
    "label": "A remote PEP was forgotten"
+  },
+  {
+   "action": "xacml.pep.proxy.set",
+   "category": "authorization",
+   "label": "A remote PEP's reverse-proxy configuration was set"
+  },
+  {
+   "action": "xacml.pep.proxy.clear",
+   "category": "authorization",
+   "label": "A remote PEP's reverse-proxy configuration was removed"
+  },
+  {
+   "action": "xacml.pep.validate",
+   "category": "authorization",
+   "label": "A remote PEP's proxy asked for a credential to be validated"
+  },
+  {
+   "action": "xacml.pep.sync",
+   "category": "authorization",
+   "label": "A remote PEP was asked to pull its whole configuration now"
+  },
+  {
+   "action": "xacml.pep.listener.certificate",
+   "category": "authorization",
+   "label": "A remote PEP's HTTPS listener was issued a certificate"
+  },
+  {
+   "action": "xacml.pep.cluster.create",
+   "category": "authorization",
+   "label": "A remote PEP cluster was created"
+  },
+  {
+   "action": "xacml.pep.cluster.delete",
+   "category": "authorization",
+   "label": "A remote PEP cluster was deleted"
+  },
+  {
+   "action": "xacml.pep.cluster.member.add",
+   "category": "authorization",
+   "label": "A remote PEP was added to a cluster"
+  },
+  {
+   "action": "xacml.pep.cluster.member.set",
+   "category": "authorization",
+   "label": "The addresses of a remote PEP cluster's member were set"
+  },
+  {
+   "action": "xacml.pep.cluster.member.remove",
+   "category": "authorization",
+   "label": "A remote PEP was removed from a cluster"
   },
   {
    "action": "xacml.policy.write",
@@ -2351,6 +2976,461 @@
    "action": "audit.export.test",
    "category": "service",
    "label": "A test event an audit export destination was sent"
+  },
+  {
+   "action": "certificate.stored",
+   "category": "authentication",
+   "label": "A certificate was stored on a person's or an application's entry"
+  },
+  {
+   "action": "certificate.unstored",
+   "category": "authentication",
+   "label": "A certificate was removed from a person's or an application's entry"
+  },
+  {
+   "action": "wstrust.decryption-key.issue",
+   "category": "admin",
+   "label": "A WS-Trust decryption key pair was issued to an application"
+  },
+  {
+   "action": "wstrust.decryption-key.upload",
+   "category": "admin",
+   "label": "A WS-Trust decryption key pair was uploaded for an application"
+  },
+  {
+   "action": "wstrust.decryption-key.remove",
+   "category": "admin",
+   "label": "An application's WS-Trust decryption key pair was removed"
+  },
+  {
+   "action": "federation.link.add",
+   "category": "admin",
+   "label": "An administrator linked a person to a partner's subject"
+  },
+  {
+   "action": "federation.link.remove",
+   "category": "admin",
+   "label": "An administrator unlinked a person from a partner's subject"
+  },
+  {
+   "action": "roles.grant",
+   "category": "admin",
+   "label": "A role was given to a person, a group or an application"
+  },
+  {
+   "action": "roles.revoke",
+   "category": "admin",
+   "label": "A role was taken away from a person, a group or an application"
+  },
+  {
+   "action": "roles.authorize",
+   "category": "admin",
+   "label": "A role was made to authorize a permission"
+  },
+  {
+   "action": "roles.unauthorize",
+   "category": "admin",
+   "label": "A role no longer authorizes a permission"
+  },
+  {
+   "action": "krb5.trust.add",
+   "category": "admin",
+   "label": "A Kerberos trust was added"
+  },
+  {
+   "action": "krb5.trust.update",
+   "category": "admin",
+   "label": "A Kerberos trust was changed"
+  },
+  {
+   "action": "krb5.trust.enable",
+   "category": "admin",
+   "label": "A Kerberos trust was enabled"
+  },
+  {
+   "action": "krb5.trust.disable",
+   "category": "admin",
+   "label": "A Kerberos trust was disabled"
+  },
+  {
+   "action": "krb5.trust.rotate-key",
+   "category": "admin",
+   "label": "A Kerberos trust's key was rotated"
+  },
+  {
+   "action": "krb5.trust.remove",
+   "category": "admin",
+   "label": "A Kerberos trust was removed"
+  },
+  {
+   "action": "krb5.trust.pair",
+   "category": "admin",
+   "label": "A Kerberos trust was paired with another trust realm"
+  },
+  {
+   "action": "admin.authn-policy.save-named",
+   "category": "admin",
+   "label": "A named authentication policy was created or replaced"
+  },
+  {
+   "action": "admin.authn-policy.delete-named",
+   "category": "admin",
+   "label": "A named authentication policy was deleted"
+  },
+  {
+   "action": "admin.service-account-policy.change",
+   "category": "admin",
+   "label": "A service account policy profile was changed"
+  },
+  {
+   "action": "admin.passkey-policy.change",
+   "category": "admin",
+   "label": "A passkey policy profile was changed"
+  },
+  {
+   "action": "admin.passkey-client.clear",
+   "category": "admin",
+   "label": "ML-DSA was offered again to one learned passkey client, or to every one"
+  },
+  {
+   "action": "admin.attribute-policy.change",
+   "category": "admin",
+   "label": "An attribute policy profile was changed"
+  },
+  {
+   "action": "admin.attribute-policy.define",
+   "category": "admin",
+   "label": "A custom attribute was defined in a realm"
+  },
+  {
+   "action": "admin.attribute-policy.update",
+   "category": "admin",
+   "label": "A realm's custom attribute was changed"
+  },
+  {
+   "action": "admin.attribute-policy.undefine",
+   "category": "admin",
+   "label": "A realm's custom attribute was removed"
+  },
+  {
+   "action": "authn.session.registration.refused",
+   "category": "session",
+   "label": "Binding a sign-on session to its browser's key was refused"
+  },
+  {
+   "action": "authn.session.refresh.refused",
+   "category": "session",
+   "label": "Renewing a device-bound session's cookie was refused"
+  },
+  {
+   "action": "account.disable",
+   "category": "directory",
+   "label": "A person's account was disabled"
+  },
+  {
+   "action": "account.enable",
+   "category": "directory",
+   "label": "A person's account was enabled"
+  },
+  {
+   "action": "account.dormant-delete",
+   "category": "directory",
+   "label": "Dormant and disabled accounts were deleted by the optional job"
+  },
+  {
+   "action": "identity-assurance.evidence-expired",
+   "category": "directory",
+   "label": "A person's identity-verification evidence was removed after its retention"
+  },
+  {
+   "action": "identity-assurance.evidence-retention",
+   "category": "directory",
+   "label": "The identity-verification evidence retention job ran"
+  },
+  {
+   "action": "enrollment.hostname.add",
+   "category": "admin",
+   "label": "A host name was registered on an entry for certificate enrollment"
+  },
+  {
+   "action": "enrollment.hostname.remove",
+   "category": "admin",
+   "label": "A host name was removed from an entry for certificate enrollment"
+  },
+  {
+   "action": "device.risk",
+   "category": "directory",
+   "label": "A registered device's risk level was set"
+  },
+  {
+   "action": "device.admin-requirement-armed",
+   "category": "admin",
+   "label": "The realm's administrators now need a compliant registered device"
+  },
+  {
+   "action": "federation.create",
+   "category": "admin",
+   "label": "A federation relationship was created"
+  },
+  {
+   "action": "federation.update",
+   "category": "admin",
+   "label": "A federation relationship was changed"
+  },
+  {
+   "action": "federation.delete",
+   "category": "admin",
+   "label": "A federation relationship was deleted"
+  },
+  {
+   "action": "federation.encryption-key",
+   "category": "admin",
+   "label": "A federation relationship's encryption keys changed"
+  },
+  {
+   "action": "federation.client-certificate",
+   "category": "admin",
+   "label": "A federation relationship was given a client certificate"
+  },
+  {
+   "action": "federation.refused",
+   "category": "authentication",
+   "label": "A federated sign-in through a relationship was refused"
+  },
+  {
+   "action": "krb5.krbtgt.created",
+   "category": "authentication",
+   "label": "A realm's krbtgt key was created"
+  },
+  {
+   "action": "krb5.krbtgt.rotated",
+   "category": "authentication",
+   "label": "A realm's krbtgt key was rotated"
+  },
+  {
+   "action": "krb5.krbtgt.invalidated",
+   "category": "authentication",
+   "label": "A realm's krbtgt key was replaced and every older one invalidated"
+  },
+  {
+   "action": "admin.krb5.krbtgt.created",
+   "category": "admin",
+   "label": "An operator created a realm's krbtgt key"
+  },
+  {
+   "action": "admin.krb5.krbtgt.rotated",
+   "category": "admin",
+   "label": "An operator rotated a realm's krbtgt key"
+  },
+  {
+   "action": "admin.krb5.krbtgt.invalidated",
+   "category": "admin",
+   "label": "An operator replaced a realm's krbtgt key and invalidated every older one"
+  },
+  {
+   "action": "ciba.approved",
+   "category": "authentication",
+   "label": "A person approved a backchannel sign-in request"
+  },
+  {
+   "action": "ciba.denied",
+   "category": "authentication",
+   "label": "A person denied a backchannel sign-in request"
+  },
+  {
+   "action": "oidfed.subordinate-suspended",
+   "category": "admin",
+   "label": "An OpenID Federation subordinate was suspended"
+  },
+  {
+   "action": "oidfed.subordinate-reinstated",
+   "category": "admin",
+   "label": "An OpenID Federation subordinate was reinstated"
+  },
+  {
+   "action": "oidfed.collection-crawled",
+   "category": "admin",
+   "label": "An OpenID Federation Entity Collection was crawled"
+  },
+  {
+   "action": "portal.device.approve",
+   "category": "authentication",
+   "label": "A person approved a device sign-in on the portal"
+  },
+  {
+   "action": "portal.device.deny",
+   "category": "authentication",
+   "label": "A person denied a device sign-in on the portal"
+  },
+  {
+   "action": "portal.device.prove",
+   "category": "authentication",
+   "label": "A person proved a device's key on the portal"
+  },
+  {
+   "action": "portal.device.link",
+   "category": "authentication",
+   "label": "A person linked a device to a passkey on the portal"
+  },
+  {
+   "action": "portal.vc.view",
+   "category": "protocol",
+   "label": "Viewing the credentials a person may be offered was refused"
+  },
+  {
+   "action": "risk.dataset.import",
+   "category": "admin",
+   "label": "A risk dataset was imported"
+  },
+  {
+   "action": "risk.dataset.activate",
+   "category": "admin",
+   "label": "A version of a risk dataset was made the active one"
+  },
+  {
+   "action": "risk.dataset.delete",
+   "category": "admin",
+   "label": "A version of a risk dataset was deleted"
+  },
+  {
+   "action": "ssf.signals.replace-stream",
+   "category": "signals",
+   "label": "A partner's Shared Signals stream was replaced"
+  },
+  {
+   "action": "ssf.signals.read-status",
+   "category": "signals",
+   "label": "A partner's Shared Signals stream status was read"
+  },
+  {
+   "action": "xacml.pep.listener.set",
+   "category": "authorization",
+   "label": "A remote PEP's listener was defined"
+  },
+  {
+   "action": "xacml.pep.listener.remove",
+   "category": "authorization",
+   "label": "A remote PEP's listener was removed"
+  },
+  {
+   "action": "xacml.pep.listener.renew",
+   "category": "authorization",
+   "label": "A remote PEP was asked for a new certificate for a listener"
+  },
+  {
+   "action": "xacml.pep.listener.environment",
+   "category": "authorization",
+   "label": "The tuning of a remote PEP's environment listener was set"
+  },
+  {
+   "action": "xacml.pep.settings.set",
+   "category": "authorization",
+   "label": "A remote PEP's managed settings were set"
+  },
+  {
+   "action": "xacml.pep.settings.clear",
+   "category": "authorization",
+   "label": "A remote PEP's managed settings were cleared"
+  },
+  {
+   "action": "xacml.pep.cluster.listener.set",
+   "category": "authorization",
+   "label": "A remote PEP cluster's listener was defined"
+  },
+  {
+   "action": "xacml.pep.cluster.listener.remove",
+   "category": "authorization",
+   "label": "A remote PEP cluster's listener was removed"
+  },
+  {
+   "action": "xacml.pep.cluster.listener.renew",
+   "category": "authorization",
+   "label": "A remote PEP cluster was asked for a new certificate for a listener"
+  },
+  {
+   "action": "xacml.pep.cluster.listener.environment",
+   "category": "authorization",
+   "label": "The tuning of a remote PEP cluster's environment listener was set"
+  },
+  {
+   "action": "xacml.pep.cluster.settings.set",
+   "category": "authorization",
+   "label": "A remote PEP cluster's managed settings were set"
+  },
+  {
+   "action": "xacml.pep.cluster.settings.clear",
+   "category": "authorization",
+   "label": "A remote PEP cluster's managed settings were cleared"
+  },
+  {
+   "action": "xacml.pep.cluster.proxy.set",
+   "category": "authorization",
+   "label": "A remote PEP cluster's reverse-proxy configuration was set"
+  },
+  {
+   "action": "xacml.pep.cluster.proxy.clear",
+   "category": "authorization",
+   "label": "A remote PEP cluster's reverse-proxy configuration was removed"
+  },
+  {
+   "action": "transaction.created",
+   "category": "transaction",
+   "label": "A transaction identifier was created"
+  },
+  {
+   "action": "transaction.redeemed",
+   "category": "transaction",
+   "label": "A transaction identifier was redeemed"
+  },
+  {
+   "action": "transaction.completed",
+   "category": "transaction",
+   "label": "A redeemed transaction completed"
+  },
+  {
+   "action": "transaction.failed",
+   "category": "transaction",
+   "label": "A redeemed transaction failed"
+  },
+  {
+   "action": "transaction.revoked",
+   "category": "transaction",
+   "label": "A transaction identifier was revoked before it was used"
+  },
+  {
+   "action": "transaction.replay",
+   "category": "transaction",
+   "label": "A transaction identifier was presented again after it was used"
+  },
+  {
+   "action": "transaction.context",
+   "category": "transaction",
+   "label": "A transaction identifier was presented for a different operation"
+  },
+  {
+   "action": "transaction.unavailable",
+   "category": "transaction",
+   "label": "The transaction registry could not be asked"
+  },
+  {
+   "action": "transaction.missing",
+   "category": "transaction",
+   "label": "A marked operation ran without a transaction identifier"
+  },
+  {
+   "action": "transaction.unknown",
+   "category": "transaction",
+   "label": "A transaction identifier the registry does not hold was presented"
+  },
+  {
+   "action": "transaction.expired",
+   "category": "transaction",
+   "label": "Issued transaction identifiers passed their lifetime"
+  },
+  {
+   "action": "transaction.retired",
+   "category": "transaction",
+   "label": "Pending transaction redemptions were retired"
   }
  ],
  "outcomes": [

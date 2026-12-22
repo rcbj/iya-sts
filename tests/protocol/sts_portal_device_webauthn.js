@@ -95,10 +95,12 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const { Builder, By } = require("selenium-webdriver");
 const chrome = require("selenium-webdriver/chrome");
+const HttpStatus = require('../../common/http_status');
 const {
   VirtualAuthenticatorOptions, Transport, Protocol
 } = require("selenium-webdriver/lib/virtual_authenticator");
 const browserFlags = require("./browser_flags.js");
+const ownPassword = require("./own_password");
 const { usernameFor } = require("./random_username.js");
 
 var appconfig;
@@ -107,7 +109,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, the arrangement tests/vendored/wait_for.js has.
+  // load, the arrangement tests/protocol/wait_for.js has.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -189,7 +191,7 @@ function apiPost(path, payload) {
 async function keysOf(who) {
   log.debug("Entering keysOf().");
   const r = await json("/admin-api/users?user=" + encodeURIComponent(who));
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "GET /admin-api/users?user=" + who + " answered " + r.status + " " +
     String(r.text).slice(0, 300));
   const factors = (r.body && r.body.factors) || {};
@@ -201,7 +203,7 @@ async function devicesOf(who) {
   log.debug("Entering devicesOf().");
   const r = await json("/admin-api/devices?ownerKind=person&owner=" +
                        encodeURIComponent(who));
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "GET /admin-api/devices?owner=" + who + " answered " + r.status + " " +
     String(r.text).slice(0, 300));
   log.debug("Leaving devicesOf().");
@@ -225,11 +227,17 @@ async function createThePerson() {
     attributes: { cn: "Device Link " + PERSON, givenName: "Device",
                   sn: "Link", displayName: "Device Link Tester",
                   mail: PERSON + "@device-link.test" },
-    credential: "password", password: PASSWORD
+    credential: "password", password: ownPassword.temporaryFor(PASSWORD)
   });
-  assert.ok(r.status === 200 && r.body && r.body.ok,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok,
     "creating " + PERSON + " answered " + r.status + " " +
     String(r.text).slice(0, 300));
+  // THE PASSWORD IS THE PERSON'S OWN (#2160): a typed one is temporary in
+  // product, so they choose PASSWORD at the sign-in screen
+  // (`own_password.js`; in development it is simply set).
+  await ownPassword.ownPassword(base, PERSON, PASSWORD, function (who, value) {
+    return apiPost("/users/set-password", { user: who, password: value });
+  });
   log.info("Created " + PERSON + ".");
   log.debug("Leaving createThePerson().");
 }
@@ -250,7 +258,7 @@ async function createThePerson() {
 async function modeOfTheService() {
   log.debug("Entering modeOfTheService().");
   const r = await json("/admin-api/mode");
-  assert.strictEqual(r.status, 200,
+  assert.strictEqual(r.status, HttpStatus.OK,
     "GET /admin-api/mode answered " + r.status);
   log.debug("Leaving modeOfTheService().");
   return String((r.body && r.body.mode) || "");
@@ -742,9 +750,9 @@ async function theLink(driver, platform, product) {
   log.info("=== 4. the link, by the script, against the platform key ===");
   await beginTheLink(driver, platform);
   const armed = await armedResponse(driver);
-  check("the armed page is served script-src 'self' for its one script, " +
+  check("the armed page names its scripts by hash and nonce, " +
         "and keeps frame-ancestors", function () {
-    assert.strictEqual(armed.status, 200,
+    assert.strictEqual(armed.status, HttpStatus.OK,
       "GET /portal/devices answered " + armed.status);
     assert.ok(armed.armed,
       "the page the browser is showing is not the armed one");
@@ -755,8 +763,11 @@ async function theLink(driver, platform, product) {
     const scriptSrc = (armed.csp.split(";").filter(function (d) {
       return /^\s*script-src\s/.test(d);
     })[0] || "").trim();
-    assert.strictEqual(scriptSrc, "script-src 'self'",
-      "the armed page's script-src is not exactly 'self': " + armed.csp);
+    // Its scripts by hash and this response's nonce, never 'self' (#2402).
+    assert.ok(/^script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+$/
+      .test(scriptSrc),
+      "the armed page's script-src is not its scripts' nonce and hashes: " +
+      armed.csp);
   });
   await driver.findElement(By.id("wa-go")).click();
   await waitFor(driver, async function () {
@@ -902,6 +913,25 @@ async function theBrowserLogIsClean(driver) {
     return !(/\/(portal|account-api)\/devices/.test(message) &&
              /status of 400/.test(message));
   }).filter(function (message) {
+    // THE STEP-UP'S CHALLENGE (#2168, #2189; #2258). The portal signs in
+    // with read scopes only, so the first write a page sends — the link
+    // begin at `/account-api/devices`, the enrolment at
+    // `/account-api/keys` — is answered 403 with RFC 6750's
+    // `insufficient_scope` challenge naming `account:manage`, and the
+    // runtime gets that scope through a second authorization and sends the
+    // write once more (`common/web_spa_client.ts`, the read scopes and the
+    // second authorization). The browser logs the 403 as a failed load
+    // whatever the page does with it, and each section drives a page of its
+    // own, so each steps up again. That the write then went through is what
+    // the sections above assert, the half this log cannot show.
+    // SINCE #2447 A MARKED WRITE ASKS FIRST AT `/account-api/transactions`:
+    // the runtime creates the write's identifier before it sends the
+    // write, and the create answers the same challenge
+    // (`web_portal_runtime.ts`'s `sendProtected()`), so the 403 is logged
+    // there instead.
+    return !(/\/account-api\/(devices|keys|transactions)\b/.test(message) &&
+             /status of 403/.test(message));
+  }).filter(function (message) {
     // And the autofill's (`signIn()`, THE SCREEN SETTLES FIRST): with
     // usernameless sign-in on, the screen arms a conditional passkey
     // request, the virtual authenticator answers it with nobody choosing,
@@ -949,7 +979,7 @@ async function test() {
            "/portal/devices in a real browser, as " + PERSON);
 
   const status = await json("/admin-api/status");
-  assert.strictEqual(status.status, 200,
+  assert.strictEqual(status.status, HttpStatus.OK,
     "GET /admin-api/status answered " + status.status + " at " + base +
     ". This job needs the service and a browser, and a service that is not " +
     "there is a failure rather than a skip.");

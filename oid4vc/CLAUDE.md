@@ -316,8 +316,9 @@ above is the surface's rule rather than an exception:
   once and REPLACES itself in the history, so Back does not start a second),
   the wait page, the QR code — drawn in the browser by `common/web_qr.ts`,
   the portal's encoder, from the request's text — and a refusal, whose `view`
-  of kind `refused` carries the heading, the presentation's checks and the
-  ways on, under its English sentence.
+  of kind `refused` carries the heading (`headingMessage`), the
+  presentation's checks and the ways on, under its sentence — all drawn in
+  the page's language since #2006, a check's own name and detail excepted.
 * **The poll is the runtime's**: on the QR page every `pollSeconds`, where
   the `<meta>` refresh was (a browser timer, `tests/no_periodic_timers.js`'s
   recorded exception); once at once on a same-device return with its
@@ -341,7 +342,8 @@ above is the surface's rule rather than an exception:
   which is what the Sign in link under the old refusal did.
   `tests/spa_callback_handoff.js`.
 * **What a refusal says is JSON** (`{ ok: false, next: 'refused', errors }`,
-  English, no code), and the codes are the ones the pages were marked with.
+  English, no code, with `messages` beside `errors` for a
+  `refusals.wallet.*` sentence, #2006), and the codes are the ones the pages were marked with.
   `STS-VC-0081` is now an answer sent with nothing in it — the form posted
   without the script is gone.
 
@@ -595,7 +597,8 @@ counted only when it set the status that is read now). Two places use it:
 `reissue` is false for a SUSPENSION alone, because an administrator may lift
 it and a new credential would not explain it. A batch's copies are rows of
 their own, and a global sign-out stamps each, so every copy gives the same
-answer. Refusals stay English (#539).
+answer. The `/oid4vp/response` refusal is a protocol answer and stays
+English; the wallet page's refusals are catalog sentences (#2006).
 
 **An ordinary session sign-out disowns nothing.** `/oauth2/logout`, SAML Single
 Logout, `wsignout1.0` and the console's and portal's Sign out end one session
@@ -633,6 +636,75 @@ status, or INVALID because the issued register's mark says an administrator
 revoked it — so `/admin/tokens`, `/admin/vc/monitor`, an administrator's
 global sign-out and the sign-in door cannot disagree. The person's own
 Global logout on `/logout` sets no bit.
+
+**INVALID IS FINAL ON EVERY NODE (#1590).** An entry is one row every node
+and cell holds a copy of, and `setStatus()` can only read its own. Until the
+merge below, a suspension or a reinstatement made at another node at the same
+moment could be written over a revocation. Three parts:
+
+* **The merge** (`VcStatus.mergeEntries()`, at the save and at the apply):
+  INVALID wins whoever says it; otherwise the copy that counts more changes
+  (`gen`, never a clock) does, and the latest expiry is kept. A copy of
+  another allocation of the index is another credential, and the later one
+  is kept — **but if the earlier one was revoked and still lives, the index
+  reads INVALID until it expires** (`earlier`, logged `STS-VC-0199`): one
+  index given to two live credentials happens only when cells or builds
+  allocated apart, and a verifier cannot tell the two apart. `earlier` is
+  kept per allocation, so the merge stays the same in any order.
+* **The doors** (`changeStatus()`: the management API, which the console
+  uses, and the VC API): a suspension or reinstatement claims its step from
+  one status to the next, so of two made at once one answers 409
+  `STS-VC-0197`, or 503 `STS-VC-0198` when the claim store cannot be asked.
+  **A revocation is never refused for either.** One that meets a
+  reinstatement which was first follows it: both answer 200 and the
+  credential ends revoked. The holder's removal and an administrator's
+  sign-out only ever revoke, and call `setStatus()`. No job changes a status.
+  A revocation of a revoked credential succeeds and changes nothing.
+* **A revocation in the issued register comes FIRST** (`statusOf()`, the
+  lists and `counts()`): a credential revoked there and suspended reads
+  INVALID, not SUSPENDED, so a verifier reading only the revocation bits
+  finds it; and the doors refuse to suspend or reinstate it (`revoked`).
+* **A rollback** undoes a suspension or a reinstatement and gives its claim
+  back. A revocation stands.
+
+**The lists follow the merged entry**: each is computed from this process's
+copy when it is asked for, and a signed one is served again only while the
+bytes are the same. A verifier may keep the list it has for
+`oid4vci.statusListTtlS` (300 s by default) from when it was fetched.
+
+**AN ENTRY LASTS AS LONG AS ITS CREDENTIAL** (#1590). It was given the
+plain `oid4vci.credentialLifetimeS` whatever the format, so an mdoc
+(`oid4vci.mdocValidityDays`, a year) outlived its entry by eleven months and
+a JWT (whose `exp` is rounded up to the hour) by up to an hour; once the
+entry was ejected the list said VALID for a revoked credential, and the
+index could be given to another one. `VcIssuer.statusExpiryFor()` gives each
+format's own expiry and a minute for the signing, and `attach()` raises it to
+what was signed. **An entry made before reads the same**: `liveUntil()`
+takes an mdoc's validity from its allocation and a JWT's expiry rounded up to
+the hour, so every entry still held at the upgrade lasts as long as its
+credential; only one already ejected is lost (the release note says what an
+operator does then). An mdoc's comes from the setting as it is now, so
+lowering `oid4vci.mdocValidityDays` shortens the entries made before; a
+JWT's gets an hour past its rounded hour, because its `exp` was taken a
+moment after the entry's expiry and can round to the next hour.
+**A credential with no end has an entry with none** (`expiresAt: 0`): the VC
+API's credential with no `validUntil` never expires, and its revocation must
+not lapse either. Its document is never given a `validUntil`, which would
+change what the caller asked to have signed. Each holds one of the list's
+131,072 indexes for good (`STS-VC-0075` when none is free), and the issued
+register keeps it for good too, within `MAX_ISSUED`.
+
+**An index, and a change of its status, are claimed in the GLOBAL tier**
+(`persistence/tiers.js`), as the entries are: the index claim was the cell's,
+so two cells could give one index to two credentials inside the replication
+delay. The claim lasts as long as the credential, at most 30 days, which is
+the longest a claim can; after that the entry itself keeps the index taken.
+**So allocating an index needs the global tier's claim store**: a cell that
+cannot reach it issues no credential with a status (`STS-VC-0075`).
+
+**During an upgrade** a node on an older build writes its own copy whole. A
+node that holds the revocation keeps it and puts it back with its next write
+of that entry, so a revocation is final once every node is upgraded.
 
 **The Verifier CONSULTS it** for every presentation that otherwise verified
 (section 8.3's order): a credential this realm signed is read from this realm's
@@ -1020,10 +1092,12 @@ ISO/IEC 18013-5:2021 section 9.3.1), because OpenID4VC HAIP 1.0 names it
 beside the SD-JWT VC and the conformance suite's HAIP verifier plan
 (`oid4vp-1final-verifier-haip-test-plan`) has an `iso_mdl` variant. rcbj's
 standing rule (spec compliance including the optional parts) made building it
-the answer rather than recording it as a gap. **This realm issues no mdoc**:
-the format is a row of `vc_verifier_config.ts`'s `FORMATS` with `configs: []`,
-the start's format list is the issuer's formats plus the Verifier's
-(`START_FORMATS`), and the issuer is untouched.
+the answer rather than recording it as a gap. **This realm issues an mdoc**
+(`IdentityCredentialMdoc`, #1862): `mso_mdoc`, COSE ES256 (`-7`) or ESP256
+(`-9`), proof still a `jwt` of ES256. The format is a row of
+`vc_verifier_config.ts`'s `FORMATS` whose `configs` names that configuration,
+and the start's format list is the issuer's formats plus the Verifier's
+(`START_FORMATS`).
 
 * **`vc_mdoc.ts` is the whole check**, a library the composition root builds
   after the codec. Its header lists the steps; the ones a reader would get
@@ -1032,7 +1106,9 @@ the start's format list is the issuer's formats plus the Verifier's
   IACA, and the document signer rotates (the suite mints a new one at run
   time) — which is why it is a setting of its own rather than more rows of
   `oid4vp.trustedIssuerCertificates`, whose certificates ARE the keys. Empty
-  trusts nobody.
+  trusts nobody except this realm's own IACA once one has been minted
+  (`GET /oid4vci/mdoc-iaca`). `VcMdoc.verify` itself does not append that
+  IACA; `verifyMdoc` and the status check do.
 * **Digests and the device signature are over the bytes RECEIVED.** The
   codec's decoder keeps every tag's encoding on `Tagged.raw`, and its encoder
   writes it back unchanged; re-encoding an IssuerSignedItemBytes or the
@@ -1062,14 +1138,71 @@ the start's format list is the issuer's formats plus the Verifier's
   `oid4vp.requireStatusReference` as for any foreign credential; the issuer
   is exempted by its ANCHOR's thumbprint in `oid4vp.statusOptionalIssuers`,
   the document signer's being useless for a key that rotates.
-* **Not for a sign-in or the Digital Credentials API**: a foreign mdoc names
-  no entry of this realm to sign in, and the DC API's transcript is a
-  different handover (B.2.6.2). A SIOPv2 `vp_token id_token` answer that
-  carries an mdoc over `direct_post.jwt` is refused (`answerSelfIssued()`
-  passes no `kid`); nothing asks for that combination.
+* **The authority is minted once per realm under a cluster claim**
+  (`mdoc_authority.ts`), and a process that loses the claim finds the
+  winner's pair through the keystore's held rows — certificates AND the
+  document signer's private key by the HELD row's kid. Until CI run #532 the
+  key was looked up through the kid of the caller's own key-set row, which
+  only the minting process has, so in every store-backed mode each loser
+  waited the whole 15 s (`STS-PKI-0288`) and minted a second authority, and
+  `GET /oid4vci/mdoc-iaca` timed out under `sts_route_inputs`. The requests
+  of one process share one mint (`inFlight`), as `credential_signer.js`'s
+  do. `tests/mdoc_authority_held.js` holds both.
+* **A sign-in of an mdoc this realm issued** (#1862): the register is keyed
+  by the base64url of `issuerAuth`'s `#6.24` payload, and the sign-in
+  requires the presented device key's thumbprint to be the one recorded.
+  It does not require an OIDC `sub`. A foreign mdoc still signs nobody in.
+  The Digital Credentials API (OpenID4VP Appendix A, ISO 18013-7 Annex C)
+  stays later. A SIOPv2 `vp_token id_token` answer that carries an mdoc over
+  `direct_post.jwt` is refused (`answerSelfIssued()` passes no `kid`);
+  nothing asks for that combination.
 * **An accepted mdoc records nobody** on `/admin/users`: it carries no
   subject (`verified.sub` is empty), which the funnel already treats as
   nothing to record.
+* **A POST-QUANTUM mdoc: ACCEPT ON, OFFER OFF (#2687, rcbj 2026-12-12,
+  reversing #2632's exemption).** `cose.mdoc` names ML-DSA-44/65/87 and the
+  five -07 composites, so `vc_mdoc.ts` accepts all eight on `issuerAuth` and
+  `DeviceAuth` while `keys.postQuantumSigning` is on and wallet compatibility
+  is off — the same rule as ML-DSA before. An AKP device key signs only in
+  the algorithm it names (`coseVerifies()`). The ISSUER signs ES256 unless
+  the realm setting `oid4vci.mdocSigningAlgorithm` names one of the eight.
+  **Why a realm setting and not one per configuration**: a realm has one mdoc
+  configuration and every other mdoc knob is an `oid4vci.mdoc*` realm row;
+  the offer may still choose `-7`, because the metadata lists the chosen
+  algorithm first and `-7`, `-9` after it. **Why a second IACA, ML-DSA-87**:
+  a chain is as strong as its weakest signature, and no CA here may hold a
+  composite key (`pki.md`), so every post-quantum document signer — ML-DSA
+  or composite — chains to one ML-DSA-87 IACA (`mdoc-iaca-pq`); the P-256
+  pair is untouched and `currentPem()` still names only it. `currentPems()`
+  is both, which `/oid4vci/mdoc-iaca` publishes and `mdocAnchors()` trusts.
+  **One document signer per algorithm** (`mdoc-ds-<alg>`), each minted under
+  a cluster claim of its own (`<issuer>:mdoc:<alg>`, the IACA's
+  `:mdoc-iaca-pq`) and a per-process `inFlight` key that includes the
+  algorithm, so two algorithms never wait on each other and two processes
+  never mint the same one twice. **The status list follows the MSO**:
+  `/oid4vci/status-lists/mdoc?alg=<name>` is signed by that algorithm's
+  document signer; a request mints only the configured algorithm's signer,
+  and answers 404 `STS-VC-0196` for any other one not held. **A refusal is
+  never a fallback**: a post-quantum choice under wallet compatibility
+  (`STS-VC-0152`) or with post-quantum signing off (`STS-VC-0195`) signs
+  nothing. `tests/vc_mdoc_pq.js` signs every wallet signature and checks
+  every issuer signature with noble and the kit's composite code.
+  **Over the wire (#2716)**, `tests/protocol/sts_oid4vp_mdoc_pq.js` drives
+  ML-DSA-65 and ML-DSA-87-ES384 through a portal offer, OpenID4VCI with a
+  proof by a device key of the same algorithm, and OpenID4VP by
+  `direct_post`, checks the MSO and its chain to the ML-DSA-87 IACA by hand,
+  and asserts the two refusals and the ES256 default before and after. Its
+  wallet is `tests/protocol/mdoc_wallet_kit.js` (its own CBOR, DER and
+  session transcript; `pqc.js` for every post-quantum signature), held to
+  this issuer and Verifier in process by `tests/mdoc_wallet_interop.js` so a
+  wallet bug fails without a stack. Its first run found that **this
+  realm's own mdoc had its status fetched from its own public URL**, and
+  was refused wherever the service does not trust its own listener
+  certificate; the Verifier now passes `ownCose` where the mdoc chained to
+  one of this realm's IACAs and `vc_status.ts`'s `ownCwt()` reads the
+  index from the entries (`tests/vc_mdoc_own_status.js`). **The HAIP plan
+  below cannot carry a post-quantum mdoc**: its wallet and its mdoc's issuer are both the
+  suite's, ES256 only, so no mdoc this realm issues reaches it.
 
 **The HAIP verifier plan** runs in `tests/protocol/sts_oid4vp_conformance.js`
 (`vp-haip`, `vp-haip-mdoc`, and their classical twins): the plan fixes
@@ -1510,6 +1643,29 @@ second catalogue. What is more than a number, and what
   unnamed client, because giving them a defined value would judge an
   unregistered client as if it were one. `tests/protocol/sts_oid4vci_preauth_subject.js`
   holds both.
+* **A TOKEN BUYS ONLY THE CONFIGURATIONS IT AUTHORIZES (#2583, ASVS 5.0.0
+  10.3.2), IN PRODUCT.** Until #2583 a `credential_configuration_id` was
+  checked for EXISTENCE only, so any verified token addressed to this issuer —
+  one a relying party got for `openid profile` — bought any credential about
+  its subject. `VcIssuer.configurationRefusal()` now asks that the token's
+  `scope` carry the configuration's `scope` (section 8.2) or that its
+  `authorization_details` hold an `openid_credential` entry for that id, and
+  refuses anything else `unknown_credential_configuration` (`STS-VC-0188`), the
+  counterpart of `unknown_credential_identifier` for an identifier the token
+  response did not grant. What each grant puts there: the authorization code
+  carries the scope the wallet asked for, narrowed in product by its client's
+  declaration (a wallet that names a client must DECLARE its credential scopes
+  in `oauthAllowedScope`); `authorization_details` grant identifiers, which
+  never reach this check; the pre-authorized code carries the offer's scopes
+  (`offerScopesOf()`, #2169), kept for an anonymous wallet and narrowed by the
+  declaration of one that names a client. **Development issues whatever
+  exists** (`mode.issuesUnauthorizedCredentialConfigurations()`): it reads a
+  token from any authorization server unverified, and such a token's `scope`
+  names that server's scopes. The DEFERRED endpoint asks nothing again: its
+  `transaction_id` was minted by a Credential Request that passed this check,
+  and its record carries the configuration. `tests/oauth_oid4vc_hardcoded.js`
+  (6k–6k-v) and `tests/protocol/sts_oauth_oid4vc_hardcoded.js` (6b, 6g–6g-iv)
+  hold both halves.
 * **THE `wallet` PARAMETER IS AN OPEN REDIRECT IN PRODUCT** and is refused unless
   it is the configured wallet or listed in `oid4vci.allowedWalletUrls` /
   `oid4vp.allowedWalletUrls` (`mode.acceptsUnregisteredAddresses()`).
@@ -1520,6 +1676,19 @@ second catalogue. What is more than a number, and what
   Credential uses it (and `/did/generate` did, until #594), and the Verifier's
   `verifyIssuerSignature()` finds the realm's key by `alg` and `kid` — plus
   anything in `oid4vp.trustedIssuerCertificates`, used as keys and nothing more.
+  **NEVER ONE `keys.signingAlgorithms` LEAVES OUT** (#2771, rcbj,
+  2026-12-16): `VcAlgorithms.credentialRefusal()`, `STS-KEYS-0166`, asked in
+  `buildCredentialFor()` before a status index is taken, in
+  `vc_status.ts`'s `signerAsync()` and in `didSigner()`. Refused, never
+  replaced, though the other settings #2529 moved to ES384 fall back
+  (`usableSigningAlg()`). The CONFIGURED algorithm is asked even where an
+  offer chose a listed one, because it signs the status list. A write of the
+  LIST is not refused for leaving it out: a realm that issues no credential
+  narrows its tokens without touching this setting, and #2533 says a rule
+  judges the field written. The DID document KEEPS the key, which
+  credentials already issued are verified with; the DID Configuration is
+  404. An `ldp_vc` is bbs-2023 and is not
+  asked. `tests/credential_signing_list.js`.
   **A PORTAL OFFER MAY CHOOSE ANOTHER** (rcbj, 2026-10-16): `/portal/wallet`'s
   `signingAlg`, one of `vc_configs.ts`'s `vciSigningAlgsFor(configId)` — every
   value the setting allows for a JOSE configuration, the configured one and
@@ -1775,11 +1944,95 @@ its grace outlasts every credential lifetime (`common/signing_rotation.ts`).
 which after a rotation would have resolved to a key the credential was not
 signed with. The DID document and `/bbs/keys/<kid>` publish every live
 generation; `/bbs/keys/1` is kept as the name of the current one. The
-Verifier tries the generation the proof options name first, then the rest.
+Verifier checks a W3C derived proof under the generation its
+`verificationMethod` names by kid, and under no other (STS-VC-0184, #1878);
+it tries the pre-1.1 envelope against the named one first, then the rest.
 **Realms no longer share one BBS key**, which the header note in
 `vc_verifier.ts` about the issuer being disclosed already assumed was not
 needed to tell them apart.
 
+
+---
+
+## bbs-2023 IS W3C's CRYPTOSUITE (#1878, 2026-11-17, rcbj: "Bad to have things that are not spec compliant")
+
+**UNTIL 1.1.0 THIS SERVICE'S `bbs-2023` WAS ITS OWN FORMAT under the W3C
+name**: every canonical statement a BBS message, the header the proof
+options' N-Quads, the proofValue the raw signature, and a presentation an
+envelope `{ cryptosuite, proof, disclosedStatements, disclosedIndexes,
+proofOptions }` beside a raw BBS proof. Nothing else could verify what it
+issued, and it could verify nothing else; every test was a round trip through
+its own code, which is exactly how a private format passes.
+id-proto-debugger's wallet and Verifier had copied it (rcbj/id-proto-debugger
+#470, B1) and move with it.
+
+**`vc_bbs.ts` IS THE CRYPTOSUITE NOW**, W3C Data Integrity BBS Cryptosuites
+v1.0 (CRD 2026-09-10), baseline, step for step: Create Base Proof (3.3.1-2,
+serialized 3.2.1, `0xd95d02`), Add Derived Proof (3.3.3, 3.2.3, `0xd95d03`),
+Verify Derived Proof (3.3.4-5). Its generic steps — skolemize, selectJsonLd,
+canonicalize-and-group, label replacement — are `vc_ecdsa_sd.ts`'s (which
+exports two more of them for it); what is bbs-2023's own is the SHUFFLED
+label map (`b` + the rank of each label's HMAC), the header (proofHash ‖
+mandatoryHash), the two CBOR encodings (the label map compressed to
+integers) and the BBS calls, which are `common/crypto.js`'s door to
+`common/crypto_impl/bbs2023.js` (rule 3r). That file keeps the primitives,
+the Multikey and, READ ONLY, the old format. The at-risk features (headers
+0x04-0x09) are refused by name, not misread.
+
+* **The issuer** (`buildLdpVc()`) signs with mandatory pointers per
+  configuration (`oid4vci.ldpVcMandatoryPointers`,
+  `oid4vci.ldpVcDidMandatoryPointers`, `/issuer,/type,/validFrom,/validUntil`
+  by default — the three statements a sign-in needs, made mandatory rather
+  than left to the holder) and verifies its own base proof before handing it
+  out (`verifyBaseProof()`, which no section defines because no verifier is
+  ever given one). A pointer that names nothing refuses the issuance
+  (STS-VC-0180). **No `created`** (the privacy considerations; Digital
+  Bazaar drops it too) — so two issuances are told apart by `validFrom`, and
+  no two proofs are alike anyway: each draws its own HMAC key.
+* **The key** is vc-di-bbs 2.1.1's Multikey (`z`, base58btc, `0xeb01`,
+  96 bytes — `zUC7…` usually, `zUC6…` for a key whose first bytes are
+  low, so a test decodes it rather than matching a prefix, run #478), at
+  `/bbs/keys/<kid>` and in the DID document.
+  It was `u` and the raw bytes.
+* **The Verifier** (`verifyLdpVc()` → `verifyBbsRevealDocument()`) reads its
+  facts from the statements IT rebuilt from the reveal document, never from
+  a list the holder sent. A bare derived proof's presentation header must be
+  the nonce (its only replay protection); inside a VP — whose own proof binds
+  challenge and domain, B.1.3.2.5 — it may be the nonce or empty, never
+  anything else (STS-VC-0185).
+
+**THE TRANSITION IS rcbj's DECISION (#1878, 2026-11-17).** By default a
+realm issues and accepts only W3C bbs-2023, and the old envelope is refused
+BY NAME as the pre-W3C, non-standard format (STS-VC-0181), whatever it is
+labelled (a 1.0 wallet labels it `bbs-2023`). Credentials issued by 1.0
+cannot be presented; their holders need a reissue. **`oid4vc.bbs2023LegacyFormat`**
+(per realm, off; "add a flag to use the old format per realm") makes a realm
+USE the old format, which here means BOTH halves: it ISSUES `ldp_vc` in it
+(`bbs2023.legacyIssue()`, self-checked by `legacyVerifyBase()`, STS-VC-0183
+per credential) and ACCEPTS the envelope (`verifyLegacyBbsEnvelope()`,
+STS-VC-0182 per presentation), W3C presentations still accepted beside it.
+Both, because the only reason for the flag is a wallet that speaks only the
+old format, and such a wallet needs a credential it can derive from as much
+as a Verifier that reads what it derives; verify-only would serve nobody
+once the 1.0 credentials (30 days by default) expired. **The old format is
+never named `bbs-2023`**: the credential's proof says `iya-bbs-2023-legacy`,
+and so do the issuer metadata's `credential_signing_alg_values_supported`
+(`vciSigningAlgsFor()`) and the Verifier's `cryptosuite_values` (beside
+`bbs-2023`). A 1.0 wallet that checks the proof's label would not take such a
+credential: the price of that rule, and named in the flag's description.
+
+**THE TESTS ARE AGAINST WHAT NOBODY HERE WROTE** (`tests/vc_bbs2023.js`):
+the specification's TestVectors, byte for byte for everything but the BBS
+proof itself (randomized; the vectors' mocked random scalars could not be
+reproduced through `@digitalbazaar/bbs-signatures`' mock hook with either
+DST the drafts name, so B10 re-serializes the vector's own BBS proof with
+this file's label map and indexes and compares the whole proofValue), and
+Digital Bazaar's `@digitalbazaar/bbs-2023-cryptosuite` both ways — pinned by
+w3c/vc-di-bbs-test-suite's lockfile, in the tests image only. Two vector
+quirks are worth knowing: the `prc` set's `prCredUnsigned.json` at the top of
+TestVectors/ was edited after its intermediate values were made, so the test
+takes the unsigned document from `prc/addSignedSDBase.json`; and the
+vectors' base proofs carry `created`, so the test passes it.
 
 ---
 
@@ -1795,7 +2048,7 @@ ADAPTER — and what it adapts to is this directory's machinery, not a copy:
 the cryptosuites are `vc_data_integrity.ts`'s, the keys are the realm key
 set's Ed25519, P-256 and P-384 members (`realmKeyFor()`, named by their
 did:key), a credential's status is an index `vc_status.ts` allocates, and a
-status change is `vc_status.setStatus()` — the act `/admin/vc/monitor`
+status change is `vc_status.changeStatus()` — the act `/admin/vc/monitor`
 performs, one of the three that DISOWN a credential (*Disowned*, above).
 
 **A PRODUCT SURFACE SINCE #598 (rcbj's decision 2 on #591), AND OFF BY
@@ -1822,6 +2075,24 @@ header:
   document the caller wrote: any `iss`/`sub`/`aud` it liked, signed by a key
   `verifyOwnJws()` tries for any kid it does not know (RFC 8725 section
   3.12). `realmKeyFor()` still signs the status lists' JSON-LD form.
+* **TWO HYBRID `vc+cose` ISSUERS (#2635, part of #2632)** —
+  `cose-ml-dsa-87-es384` and `cose-ml-dsa-65-es384`, a COSE_Sign1 under
+  draft-ietf-jose-pq-composite-sigs-07's PROVISIONAL identifiers. Their keys
+  are DERIVED, not made (`helpers.js` vcApiCompositeKeyFor(): HKDF-SHA-384
+  over the VC-API P-384 private key, then `pq_jose.js` generateFromSeed()),
+  so they need no new key-set member, no arbitration and no claim: every
+  worker and node derives the same key from the agreed input, and a set the
+  store refused takes its derivation with it (the cache is a WeakMap on the
+  input KeyObject). Named by a did:jwk (`#0`), because no multicodec names a
+  composite key. OFF until `cose.algorithms` NAMES the algorithm with
+  `keys.postQuantumSigning` on (`signature_policy.ts`; `STS-KEYS-0186`,
+  `STS-KEYS-0282`): until then they are left out of `GET /vc-api/issuers`
+  and an issue or a proof with them is refused before an index is allocated
+  (`hybridRefusal()`). The `vc+cose` verifier accepts the two only while
+  `keys.postQuantumSigning` is on (`VcJoseCose.coseAlgorithms()`); a `vc+jwt`
+  keeps `ALGORITHMS`. **The Status List Token is exempt**: the codec's
+  `SIGN1_ALGS` names the hybrids for an envelope, and `cwtInput()` refuses
+  anything outside the status list's own `COSE_ALGS`.
 * **AUTHENTICATED IN EVERY MODE**, as before: an OAuth 2.0 access token this
   realm issued, verified, not revoked, carrying `vc-api:issue` or
   `vc-api:verify` — PROTECTED scopes (`common/scope_policy.ts`), issued only
@@ -1986,3 +2257,14 @@ which a real feature (`/authn/wallet`, `POST /admin-api/verifications/start`)
 uses and #569's rule keeps unchanged. The development-only mark #585 put on
 the rest was removed by #599 with nothing left to carry it (`common/CLAUDE.md`,
 `mode.js`); `tests/demo_endpoints.js` guards that none comes back.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`Oid4vcProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

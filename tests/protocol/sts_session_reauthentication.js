@@ -48,10 +48,14 @@
 // OWNED HERE (local: true): this repository's own sessions.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -184,7 +188,7 @@ function api(realm, method, p, payload) {
 async function apiOk(realm, p, payload, what) {
   log.debug("Entering apiOk(). " + p);
   const r = await api(realm, "POST", p, payload);
-  must(r.status === 200 && r.body && r.body.ok !== false,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
        (what || p) + " answered " + r.status + " " + r.raw.slice(0, 400));
   log.debug("Leaving apiOk().");
   return r.body;
@@ -220,31 +224,6 @@ async function createPerson(realm, username, extra) {
   "created " + username);
   log.debug("Leaving createPerson().");
   return body;
-}
-
-// How many of a realm's audit rows carry `code`.
-async function codeCount(realm, code) {
-  log.debug("Entering codeCount(). " + code);
-  const r = await api(realm, "GET", "/audit?per=500&code=" +
-                      encodeURIComponent(code));
-  const b = r.body && typeof r.body === "object" ? r.body : {};
-  const rows = b.rows || b.events || [];
-  const n = typeof b.matched === "number" ? b.matched : rows.length;
-  log.debug("Leaving codeCount(). " + n);
-  return n;
-}
-
-// Whether a new row with `code` arrived since `before`: the row is written
-// as the response finishes, so the read after it may need a moment.
-async function newRowWith(realm, code, before) {
-  log.debug("Entering newRowWith(). " + code);
-  let after = await codeCount(realm, code);
-  for (let i = 0; i < 30 && after <= before; i += 1) {
-    await sleep(200);
-    after = await codeCount(realm, code);
-  }
-  log.debug("Leaving newRowWith(). " + before + " -> " + after);
-  return after > before;
 }
 
 // A browser: a cookie jar (a plain object, which `authn_signin.js` writes
@@ -301,7 +280,7 @@ function browser() {
 function sentToSignIn(r) {
   log.debug("Entering sentToSignIn().");
   log.debug("Leaving sentToSignIn().");
-  return (r.status === 302 || r.status === 303) &&
+  return (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
     /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location);
 }
 
@@ -403,12 +382,13 @@ async function codeFlow(b, who, prompt) {
       new URL(r.location, realmBase(REALM) + "/").toString(),
       { action: "login", username: who, password: PASSWORD }, b.jar,
       { ignoreOffer: true, headers: { "User-Agent": AGENT } });
-    must(sent.status === 303 && sent.location, "the sign-in: " +
+    must(sent.status === HttpStatus.SEE_OTHER && sent.location,
+         "the sign-in: " +
          sent.status + " " + String(sent.text || "").slice(0, 300));
     r = await b.go("GET", new URL(sent.location,
                                   realmBase(REALM) + "/").toString());
   }
-  must(r.location.indexOf(REDIRECT) === 0, "no code: " + r.status + " " +
+  must(urls.isAt(r.location, REDIRECT), "no code: " + r.status + " " +
        r.location);
   const code = new URL(r.location).searchParams.get("code");
   const t = await send(realmBase(REALM) + "/oauth2/token", {
@@ -417,7 +397,7 @@ async function codeFlow(b, who, prompt) {
     body: form({ grant_type: "authorization_code", code: code,
                  redirect_uri: REDIRECT, client_id: APP,
                  code_verifier: p.verifier }) });
-  must(t.status === 200 && t.body && t.body.id_token, "the token: " +
+  must(t.status === HttpStatus.OK && t.body && t.body.id_token, "the token: " +
        t.status + " " + t.raw.slice(0, 300));
   log.debug("Leaving codeFlow().");
   return { idToken: decode(t.body.id_token), refresh: t.body.refresh_token,
@@ -435,7 +415,7 @@ async function opens(cookie) {
            scope: "openid", state: "s", nonce: "n" + Date.now(),
            code_challenge: p.challenge, code_challenge_method: "S256" }));
   log.debug("Leaving opens(). " + r.status);
-  return r.location.indexOf(REDIRECT) === 0 && /[?&]code=/.test(r.location);
+  return urls.isAt(r.location, REDIRECT) && /[?&]code=/.test(r.location);
 }
 
 function refresh(token) {
@@ -470,7 +450,7 @@ async function drain(token, streamId) {
   const r = await send(realmBase(REALM) + "/ssf/poll", { method: "POST",
     headers: auth, body: JSON.stringify({ stream_id: streamId,
       returnImmediately: true, maxEvents: 100 }) });
-  must(r.status === 200, "poll: " + r.raw.slice(0, 300));
+  must(r.status === HttpStatus.OK, "poll: " + r.raw.slice(0, 300));
   const sets = (r.body && r.body.sets) || {};
   const jtis = Object.keys(sets);
   if (jtis.length) {
@@ -542,7 +522,8 @@ async function test() {
       events_requested: [CAEP + "session-revoked",
                          CAEP + "assurance-level-change",
                          CAEP + "session-established"] }) });
-  must(stream.status === 201, "the stream: " + stream.raw.slice(0, 300));
+  must(stream.status === HttpStatus.CREATED, "the stream: " + stream.raw
+    .slice(0, 300));
   const streamId = stream.body.stream_id;
 
   log.info("=== 1. the first sign-in ===");
@@ -593,7 +574,7 @@ async function test() {
   const renewed = await refresh(first.refresh);
   await check("5. RFC 9700 mode: the refresh token issued before the " +
               "re-authentication still refreshes", async function () {
-    expect(renewed.status === 200 && renewed.body &&
+    expect(renewed.status === HttpStatus.OK && renewed.body &&
            renewed.body.access_token,
            renewed.status + " " + renewed.raw.slice(0, 300));
   });

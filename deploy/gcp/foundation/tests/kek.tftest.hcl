@@ -40,6 +40,10 @@ override_resource {
   values = { member = "serviceAccount:iya-sts-env@p.iam.gserviceaccount.com", name = "projects/p/serviceAccounts/iya-sts-env@p.iam.gserviceaccount.com" }
 }
 override_resource {
+  target = google_service_account.pep
+  values = { member = "serviceAccount:iya-sts-pep@p.iam.gserviceaccount.com", name = "projects/p/serviceAccounts/iya-sts-pep@p.iam.gserviceaccount.com" }
+}
+override_resource {
   target = google_service_account.cell
   values = { member = "serviceAccount:iya-sts-cell@p.iam.gserviceaccount.com", name = "projects/p/serviceAccounts/iya-sts-cell@p.iam.gserviceaccount.com" }
 }
@@ -88,6 +92,33 @@ run "a_dedicated_kek_with_two_grants_per_environment" {
     ])
     error_message = "the service agents keep `main` and are not on the KEK"
   }
+  assert {
+    condition = toset(google_project_iam_custom_role.kek_rotator.permissions) == toset(["cloudkms.cryptoKeyVersions.create", "cloudkms.cryptoKeys.update"]) && length(google_kms_crypto_key_iam_member.kek_rotate) == 3 && alltrue([
+      for e in ["dev", "ci", "testidp"] :
+      google_kms_crypto_key_iam_member.kek_rotate[e].crypto_key_id == google_kms_crypto_key.kek.id &&
+      google_kms_crypto_key_iam_member.kek_rotate[e].role == google_project_iam_custom_role.kek_rotator.name &&
+      google_kms_crypto_key_iam_member.kek_rotate[e].member == google_service_account.environment[e].member
+    ])
+    error_message = "each environment's node account may rotate the KEK — exactly the two permissions rotateKek() needs, on that key only"
+  }
+  assert {
+    condition = alltrue([
+      for g in values(google_kms_crypto_key_iam_member.kek_rotate) :
+      !contains([for s in values(google_service_account.cell) : s.member], g.member)
+    ])
+    error_message = "no GCP cell's account may rotate the KEK"
+  }
+}
+
+run "kek_rotation_grant_off" {
+  command = apply
+  variables {
+    kek_rotation_grant = false
+  }
+  assert {
+    condition     = google_project_iam_custom_role.kek_rotator.role_id == "iya_sts_kek_rotator" && length(google_kms_crypto_key_iam_member.kek_rotate) == 0 && length(google_kms_crypto_key_iam_member.kek_nodes) == 6
+    error_message = "use stays and the role stays defined (a deleted role id is reserved for days); only the binding goes"
+  }
 }
 
 run "sub_day_rotation_refused" {
@@ -96,4 +127,27 @@ run "sub_day_rotation_refused" {
     kek_rotation_period = "3600s"
   }
   expect_failures = [var.kek_rotation_period]
+}
+
+# A REMOTE PEP ENVIRONMENT (#1284): its members' account exists, the deployer
+# may attach it, and it holds nothing of the key-encryption key — a PEP seals
+# nothing.
+run "a_pep_environment_gets_an_account_and_no_kek" {
+  command = apply
+  variables {
+    project_id       = "p"
+    deployer_members = ["user:someone@example.com"]
+  }
+  assert {
+    condition     = keys(google_service_account.pep) == ["testpep"] && google_service_account.pep["testpep"].account_id == "iya-sts-pep-testpep"
+    error_message = "testpep's members run as iya-sts-pep-testpep."
+  }
+  assert {
+    condition     = google_service_account_iam_member.deployer_attaches_pep["testpep"].role == "roles/iam.serviceAccountUser"
+    error_message = "The deployer may attach the PEP account to a VM, and nothing more."
+  }
+  assert {
+    condition     = !contains([for g in values(google_kms_crypto_key_iam_member.kek_nodes) : g.member], google_service_account.pep["testpep"].member)
+    error_message = "A PEP's account holds nothing of the KEK."
+  }
 }

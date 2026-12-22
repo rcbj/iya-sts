@@ -33,6 +33,16 @@
 //   STS_SCHEMA_USER          the fuzz person (or admin) to sign in as
 //   STS_SCHEMA_PASSWORD      that person's password
 //
+// and, for the remote PEP's surfaces (tests/protocol/schemathesis_pep.js),
+// where STS_SCHEMA_SERVICE_BASE is the PEP container's listener (or the
+// service, for the control plane):
+//   STS_SCHEMA_AUTH          dpop-pep|mtls as well
+//   STS_SCHEMA_PEP_NAME      dpop-pep: the PEP's name, its assertion's iss/sub
+//   STS_SCHEMA_PEP_KEY_FILE  dpop-pep: the PEM key that signs the assertion
+//                            and every proof
+//   STS_SCHEMA_CLIENT_CERT   mtls: the client certificate (leaf + issuer)
+//   STS_SCHEMA_CLIENT_KEY    mtls: its key
+//
 // The proxy listens on loopback and the stack has no egress (the `internal`
 // network), so nothing it forwards can leave the device.
 // ===========================================================================
@@ -40,9 +50,16 @@
 const http = require("http");
 const https = require("https");
 const { URL } = require("url");
+const serviceTrust = require("../tools/service_trust.js");
 
 const log = require("bunyan").createLogger({ name: "schemathesis_auth_proxy",
   level: process.env.STS_LOG_LEVEL || process.env.LOG_LEVEL || "info" });
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { UNAUTHORIZED: 401, UNPROCESSABLE_CONTENT: 422,
+  BAD_GATEWAY: 502 };
 
 const PORT = parseInt(process.env.STS_SCHEMA_PROXY_PORT || "0", 10);
 const SERVICE_BASE = String(process.env.STS_SCHEMA_SERVICE_BASE || "")
@@ -53,6 +70,10 @@ const SURFACE = String(process.env.STS_SCHEMA_SURFACE || "");
 const AUTH = String(process.env.STS_SCHEMA_AUTH || "none");
 const USER = String(process.env.STS_SCHEMA_USER || "");
 const PASSWORD = String(process.env.STS_SCHEMA_PASSWORD || "");
+const PEP_NAME = String(process.env.STS_SCHEMA_PEP_NAME || "");
+const PEP_KEY_FILE = String(process.env.STS_SCHEMA_PEP_KEY_FILE || "");
+const CLIENT_CERT = String(process.env.STS_SCHEMA_CLIENT_CERT || "");
+const CLIENT_KEY = String(process.env.STS_SCHEMA_CLIENT_KEY || "");
 
 // ===========================================================================
 // THE INFRASTRUCTURE-NAME GUARD (#1299, iya-sts-60, 2026-11-06). An admin-api
@@ -117,6 +138,112 @@ let protectedRefused = 0;
 const BUILT_IN_POLICIES = new Set(["role-issuance", "access-control"]);
 const POLICY_SETTINGS = ["xacml.issuancePolicy", "xacml.accessPolicy",
   "xacml.enabled", "xacml.enforceAccess", "roles.enforceIssuance"];
+
+// ===========================================================================
+// THE HEAVY GATE (2026-11-18). The kit runs several cells at once, and a CA
+// rebuild in one beside a rebuild in another starved a 4-vCPU runner until
+// one passed the client's 300 s (schemathesis_kit.js, THE RUNNER'S CORES).
+// So an operation the kit names in STS_SCHEMA_HEAVY ("METHOD /path", comma
+// separated, the path as Schemathesis asks this proxy for it) is forwarded
+// only once the kit has granted this proxy the run's one heavy ticket, asked
+// for over the IPC channel the kit opens; every other request is forwarded
+// at once, as before. After STS_SCHEMA_HEAVY_WAIT_S seconds without a grant
+// the request is forwarded anyway and the kit told (`cancel`), so the gate
+// is never what times a request out. Without the channel (a proxy started
+// by hand) nothing is held.
+// ===========================================================================
+const HEAVY = new Set(String(process.env.STS_SCHEMA_HEAVY || "")
+  .split(",")
+  .map(function (one) {
+    return one.trim();
+  })
+  .filter(function (one) {
+    return one.length > 0;
+  }));
+const HEAVY_WAIT_MS = 1000 *
+  (parseInt(process.env.STS_SCHEMA_HEAVY_WAIT_S || "150", 10) || 150);
+let heavySerial = 0;
+const heavyWaiting = new Map();
+
+// Whether `method` and the proxy-relative `reqUrl` name a heavy operation
+// in `heavy` (a Set of "METHOD /path"). The query and a trailing slash do
+// not count.
+function isHeavy(method, reqUrl, heavy) {
+  log.debug("Entering isHeavy().");
+  const pathname = String(reqUrl || "").split("?")[0].replace(/\/+$/, "");
+  const answer = heavy.has(String(method || "").toUpperCase() + " " +
+    pathname);
+  log.debug("Leaving isHeavy(). " + answer);
+  return answer;
+}
+
+// Hears the kit's grants. Called from main() only, so that requiring this
+// file (tests/schemathesis_plan.js) listens to nothing.
+function listenForGrants() {
+  log.debug("Entering listenForGrants().");
+  if (typeof process.send === "function") {
+    process.on("message", function (message) {
+      if (message && message.heavy === "granted") {
+        const waiting = heavyWaiting.get(message.id);
+        if (waiting) {
+          heavyWaiting.delete(message.id);
+          waiting();
+        }
+      }
+    });
+  }
+  log.debug("Leaving listenForGrants().");
+}
+
+// Waits for the heavy ticket. Resolves a function that gives it back: a
+// no-op when nothing was held, or when the wait ran past the cap and the
+// kit was told so.
+function heavyGate(label) {
+  log.debug("Entering heavyGate(). " + label);
+  if (typeof process.send !== "function") {
+    log.debug("Leaving heavyGate(). No channel.");
+    return Promise.resolve(function () {});
+  }
+  heavySerial += 1;
+  const id = heavySerial;
+  return new Promise(function (resolve) {
+    const timer = setTimeout(function () {
+      heavyWaiting.delete(id);
+      log.info("[schemathesis] heavy gate: forwarding " + label +
+        " past the " + (HEAVY_WAIT_MS / 1000) + " s cap");
+      process.send({ heavy: "cancel", id: id }, function (err) {
+        if (err) {
+          log.debug("Caught cancelling the heavy gate: " +
+                    ((err && err.message) || err));
+        }
+      });
+      resolve(function () {});
+    }, HEAVY_WAIT_MS);
+    heavyWaiting.set(id, function () {
+      clearTimeout(timer);
+      resolve(function giveBack() {
+        log.debug("Entering giveBack(). " + id);
+        process.send({ heavy: "release", id: id }, function (err) {
+          if (err) {
+            log.debug("Caught giving the heavy gate back: " +
+                      ((err && err.message) || err));
+          }
+        });
+        log.debug("Leaving giveBack().");
+      });
+    });
+    process.send({ heavy: "acquire", id: id }, function (err) {
+      if (err) {
+        log.debug("Caught asking for the heavy gate: " +
+                  ((err && err.message) || err));
+        clearTimeout(timer);
+        heavyWaiting.delete(id);
+        resolve(function () {});
+      }
+    });
+    log.debug("Leaving heavyGate(). Asked.");
+  });
+}
 
 // The door a request reaches under /admin-api, as [family, action], or null.
 function adminDoorOf(url) {
@@ -225,12 +352,31 @@ const REALM_BASE = SERVICE_BASE + REALM_PREFIX;
 const SERVICE = new URL(SERVICE_BASE + "/");
 const UPSTREAM = SERVICE.protocol === "http:" ? http : https;
 
-// The proxy->service hop runs over the service's self-signed TLS on an
-// isolated network; this hop's certificate is not what the run verifies
-// (tlsfuzzer exercises the listener's TLS). The JOBS get a real anchor
-// elsewhere; here the question is only whether the service answers.
-const AGENT = SERVICE.protocol === "http:" ? undefined
-  : new https.Agent({ rejectUnauthorized: false });
+// THE PROXY->SERVICE HOP IS VERIFIED (2026-11-20), against the chain the
+// runner fetched from the running service (tools/service_trust.js; the kit
+// hands this process its NODE_EXTRA_CA_CERTS, which the sign-in helpers'
+// fetch() already verified against). A PEP surface's listener presents the
+// certificate its realm issued it, under the same service Root. It was
+// unverified until then, on the argument that this hop's
+// certificate is not what the run tests (tlsfuzzer exercises the
+// listener's TLS) — true, and no reason for a proxy carrying an access
+// token to trust whoever answers.
+// THE AUTHZEN CALLER'S CERTIFICATE (`mtls`, the remote PEP's edge PDP): the
+// agent presents it on every connection, which is the whole of that door.
+// Made at the first forward, not at load: the in-process tests require this
+// file for its gate and its guard, with no service and no truststore.
+let agent = null;
+
+function upstreamAgent() {
+  log.debug("Entering upstreamAgent().");
+  if (SERVICE.protocol !== "http:" && !agent) {
+    agent = new https.Agent(serviceTrust.tlsOptions(AUTH === "mtls" ? {
+      cert: require("fs").readFileSync(CLIENT_CERT),
+      key: require("fs").readFileSync(CLIENT_KEY) } : {}));
+  }
+  log.debug("Leaving upstreamAgent().");
+  return agent || undefined;
+}
 
 // The session established for a gated surface: a DPoP key, the current token,
 // a refresh(), the sign-in wrapper (its `token` getter is live, so a refresh
@@ -238,7 +384,15 @@ const AGENT = SERVICE.protocol === "http:" ? undefined
 // token RESPONSE object its internal retry consumes, not the access-token
 // string), and (for authn) the sign-on cookie. Filled by signIn().
 const session = { key: null, token: "", refresh: null, wrapper: null,
-  cookie: "", csrf: "", origin: SERVICE.origin };
+  cookie: "", csrf: "", origin: SERVICE.origin, pepKey: "", nonce: "" };
+
+// The surfaces whose token is DPoP-bound and whose 401s the proxy corrects.
+// Hot path (every forwarded request): no Entering/Leaving pair, which would
+// drown the log, as currentToken() above.
+function dpopBound() {
+  return AUTH === "dpop-portal" || AUTH === "dpop-console" ||
+    AUTH === "dpop-report" || AUTH === "dpop-pep";
+}
 
 // The access token in force right now: the wrapper's live getter once a
 // gated surface has signed in, so a value replaced by a refresh is picked up
@@ -255,38 +409,65 @@ async function signIn() {
   const say = function (message) {
     log.info(message);
   };
-  if (AUTH === "dpop-portal") {
-    const portal = require("../protocol/portal_signin")
-      .signInToThePortal(REALM_BASE, USER, say, { password: PASSWORD });
-    const wrapper = await portal;
-    session.key = wrapper.key;
-    session.token = wrapper.token;
-    session.refresh = wrapper.refresh;
-    session.wrapper = wrapper;
-  } else if (AUTH === "dpop-console") {
-    const wrapper = await require("../protocol/console_signin")
-      .signInToTheConsole(REALM_BASE, USER, say, { password: PASSWORD });
-    session.key = wrapper.key;
-    session.token = wrapper.token;
-    session.refresh = wrapper.refresh;
-    session.wrapper = wrapper;
-  } else if (AUTH === "dpop-report") {
-    const wrapper = await require("../protocol/report_signin")
-      .signInToReport(REALM_BASE, USER, say, { password: PASSWORD });
-    session.key = wrapper.key;
-    session.token = wrapper.token;
-    session.refresh = wrapper.refresh;
-    session.wrapper = wrapper;
-  } else if (AUTH === "authn") {
-    // The authn-api operations take no token; its POSTs are bound (an Origin,
-    // and X-CSRF-Token matching the sts_session cookie). A portal sign-in
-    // yields that cookie; the CSRF value a bogus pending id cannot satisfy
-    // anyway, so this is best-effort and most authn POSTs exercise a refusal.
-    const wrapper = await require("../protocol/portal_signin")
-      .signInToThePortal(REALM_BASE, USER, say, { password: PASSWORD });
-    session.cookie = wrapper.cookie || "";
-    const match = /(?:^|;\s*)sts_session=([^;]+)/.exec(session.cookie);
-    session.csrf = match ? match[1] : "";
+  switch (AUTH) {
+    case "dpop-portal": {
+      const portal = require("../protocol/portal_signin")
+        .signInToThePortal(REALM_BASE, USER, say, { password: PASSWORD });
+      const wrapper = await portal;
+      session.key = wrapper.key;
+      session.token = wrapper.token;
+      session.refresh = wrapper.refresh;
+      session.wrapper = wrapper;
+      break;
+    }
+    case "dpop-console": {
+      const wrapper = await require("../protocol/console_signin")
+        .signInToTheConsole(REALM_BASE, USER, say, { password: PASSWORD });
+      session.key = wrapper.key;
+      session.token = wrapper.token;
+      session.refresh = wrapper.refresh;
+      session.wrapper = wrapper;
+      break;
+    }
+    case "dpop-report": {
+      const wrapper = await require("../protocol/report_signin")
+        .signInToReport(REALM_BASE, USER, say, { password: PASSWORD });
+      session.key = wrapper.key;
+      session.token = wrapper.token;
+      session.refresh = wrapper.refresh;
+      session.wrapper = wrapper;
+      break;
+    }
+    case "dpop-pep": {
+      // THE CONTROL PLANE AS A PEP (rust/bins/xacml-pep/src/credential.rs, in
+      // node through pep-credential.js): an RFC 7523 self-assertion signed with
+      // the PEP's key, for a DPoP-bound `xacml:pep` token audienced to the
+      // realm's /xacml/pep. The proofs are signed per request by the same key.
+      const credentials = require("../tools/pep-credential.js");
+      session.pepKey = session.pepKey ||
+        require("fs").readFileSync(PEP_KEY_FILE, "utf8");
+      const got = await credentials.pepAccessToken(REALM_BASE, PEP_NAME,
+        session.pepKey, "xacml:pep", "/xacml/pep");
+      if (!got.token) {
+        throw new Error("the PEP's token request answered " + got.status +
+          " " + String(got.text || "").slice(0, 300));
+      }
+      session.token = got.token;
+      session.nonce = "";
+      break;
+    }
+    case "authn": {
+      // The authn-api operations take no token; its POSTs are bound (an Origin,
+      // and X-CSRF-Token matching the sts_session cookie). A portal sign-in
+      // yields that cookie; the CSRF value a bogus pending id cannot satisfy
+      // anyway, so this is best-effort and most authn POSTs exercise a refusal.
+      const wrapper = await require("../protocol/portal_signin")
+        .signInToThePortal(REALM_BASE, USER, say, { password: PASSWORD });
+      session.cookie = wrapper.cookie || "";
+      const match = /(?:^|;\s*)sts_session=([^;]+)/.exec(session.cookie);
+      session.csrf = match ? match[1] : "";
+      break;
+    }
   }
   log.debug("Leaving signIn().");
 }
@@ -313,22 +494,32 @@ function outboundHeaders(req, url) {
     headers[name] = req.headers[name];
   });
   headers.host = SERVICE.host;
-  if (AUTH === "dpop-portal" || AUTH === "dpop-console" ||
-      AUTH === "dpop-report") {
-    const token = currentToken();
-    headers.authorization = "DPoP " + token;
-    headers.dpop = session.key.proof(req.method, url, token);
-  } else if (AUTH === "authn") {
-    if (session.cookie) {
-      headers.cookie = session.cookie +
-        (req.headers.cookie ? "; " + req.headers.cookie : "");
+  switch (AUTH) {
+    case "dpop-portal":
+    case "dpop-console":
+    case "dpop-report": {
+      const token = currentToken();
+      headers.authorization = "DPoP " + token;
+      headers.dpop = session.key.proof(req.method, url, token);
+      break;
     }
-    headers.origin = session.origin;
-    // A POST's binding (#571). Added to a GET it is a header that operation
-    // does not declare, which `/authn-api` refuses (#1483).
-    if (session.csrf && req.method !== "GET" && req.method !== "HEAD") {
-      headers["x-csrf-token"] = session.csrf;
-    }
+    case "dpop-pep":
+      headers.authorization = "DPoP " + session.token;
+      headers.dpop = require("../tools/pep-credential.js").dpopProof(
+        session.pepKey, req.method, url, session.token, session.nonce);
+      break;
+    case "authn":
+      if (session.cookie) {
+        headers.cookie = session.cookie +
+          (req.headers.cookie ? "; " + req.headers.cookie : "");
+      }
+      headers.origin = session.origin;
+      // A POST's binding (#571). Added to a GET it is a header that operation
+      // does not declare, which `/authn-api` refuses (#1483).
+      if (session.csrf && req.method !== "GET" && req.method !== "HEAD") {
+        headers["x-csrf-token"] = session.csrf;
+      }
+      break;
   }
   log.debug("Leaving outboundHeaders().");
   return headers;
@@ -341,7 +532,7 @@ function forwardOnce(method, url, headers, body) {
     const target = new URL(url);
     const options = { method: method, hostname: target.hostname,
       port: target.port, path: target.pathname + target.search,
-      headers: headers, agent: AGENT };
+      headers: headers, agent: upstreamAgent() };
     const upstream = UPSTREAM.request(options, function (res) {
       const chunks = [];
       res.on("data", function (chunk) {
@@ -351,7 +542,8 @@ function forwardOnce(method, url, headers, body) {
         const buffer = Buffer.concat(chunks);
         const challenge = String(res.headers["www-authenticate"] || "");
         log.debug("Leaving forwardOnce(). " + res.statusCode);
-        resolve({ status: res.statusCode || 502, headers: res.headers,
+        resolve({ status: res.statusCode || HttpStatus.BAD_GATEWAY, headers: res
+          .headers,
           body: buffer, challenge: challenge,
           nonce: String(res.headers["dpop-nonce"] || "") });
       });
@@ -507,17 +699,30 @@ async function forward(req, url, body) {
   log.debug("Entering forward().");
   let answer = await forwardOnce(req.method, url,
     outboundHeaders(req, url), body);
-  const dpop = AUTH === "dpop-portal" || AUTH === "dpop-console" ||
-    AUTH === "dpop-report";
+  if (AUTH === "dpop-pep" && answer.nonce) {
+    // A nonce on ANY answer is the next proof's, as the PEP keeps them.
+    session.nonce = answer.nonce;
+  }
+  const dpop = dpopBound();
   if (!dpop) {
     log.debug("Leaving forward(). " + answer.status);
     return answer;
   }
-  for (let attempt = 0; attempt < 3 && answer.status === 401; attempt++) {
+  for (let attempt = 0; attempt < 3 && answer
+    .status === HttpStatus.UNAUTHORIZED; attempt++) {
     if (/use_dpop_nonce/.test(answer.challenge)) {
-      session.key.keepNonce(nonceCarrier(answer));
+      if (AUTH === "dpop-pep") {
+        // The latest DPoP-Nonce the resource handed, kept for the next proof
+        // as the PEP keeps one per origin and role.
+        session.nonce = answer.nonce || session.nonce;
+      } else {
+        session.key.keepNonce(nonceCarrier(answer));
+      }
     } else if (/invalid_token/.test(answer.challenge)) {
-      await diagnoseFirstInvalid();
+      if (AUTH !== "dpop-pep") {
+        // The diagnostic reads a PERSON's entry; a PEP has no fuzz person.
+        await diagnoseFirstInvalid();
+      }
       const resigned = await resignInIfDue("invalid_token on " + SURFACE);
       if (!resigned) {
         break;
@@ -640,7 +845,8 @@ async function handle(req, res) {
       // count from this phrase (schemathesis_kit.js runSurface finally block).
       log.info("[schemathesis] guard: not forwarding (names " + named + ") " +
         req.method + " " + req.url + " [" + protectedRefused + "]");
-      res.writeHead(422, { "content-type": "application/json",
+      res.writeHead(HttpStatus.UNPROCESSABLE_CONTENT, { "content-type":
+                    "application/json",
         "x-sts-schemathesis-proxy": "protected-name" });
       res.end(JSON.stringify({ refused: "protected-infrastructure-name",
         name: named, note: "the fuzz harness does not forward a request that " +
@@ -649,6 +855,8 @@ async function handle(req, res) {
       return;
     }
   }
+  const giveBack = isHeavy(req.method, req.url, HEAVY)
+    ? await heavyGate(req.method + " " + req.url) : null;
   try {
     const answer = await forward(req, url, body);
     const headers = Object.assign({}, answer.headers);
@@ -661,9 +869,13 @@ async function handle(req, res) {
     // not a service finding; 502 with a marker the kit can tell apart from a
     // genuine server error.
     log.debug("Caught in handle(): " + ((e && e.message) || e));
-    res.writeHead(502, { "content-type": "text/plain",
+    res.writeHead(HttpStatus.BAD_GATEWAY, { "content-type": "text/plain",
       "x-sts-schemathesis-proxy": "forward-failed" });
     res.end("proxy could not forward: " + ((e && e.message) || e));
+  } finally {
+    if (giveBack) {
+      giveBack();
+    }
   }
   log.debug("Leaving handle().");
 }
@@ -674,6 +886,7 @@ async function main() {
     throw new Error("auth_proxy needs STS_SCHEMA_PROXY_PORT, " +
       "STS_SCHEMA_SERVICE_BASE and STS_SCHEMA_SURFACE");
   }
+  listenForGrants();
   await signIn();
   // Well past node's default, so that an oversized request reaches the
   // service and it is the service's answer the run judges (#1500).
@@ -682,7 +895,8 @@ async function main() {
     handle(req, res).catch(function (e) {
       log.error("Unhandled in handle(): " + ((e && e.message) || e));
       try {
-        res.writeHead(502, { "x-sts-schemathesis-proxy": "handler-failed" });
+        res.writeHead(HttpStatus.BAD_GATEWAY, { "x-sts-schemathesis-proxy":
+                      "handler-failed" });
         res.end("");
       } catch (inner) {
         log.debug("Caught writing 502 in main(): " +
@@ -708,6 +922,11 @@ if (require.main === module) {
 } else {
   module.exports = {
     namesProtected: namesProtected,
-    touchesSignInPolicy: touchesSignInPolicy
+    touchesSignInPolicy: touchesSignInPolicy,
+    isHeavy: isHeavy,
+    // For tests/schemathesis_realm_lanes.js, which forks children that hold
+    // the gate the way a cell's proxy does.
+    heavyGate: heavyGate,
+    listenForGrants: listenForGrants
   };
 }

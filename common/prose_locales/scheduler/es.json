@@ -1,4 +1,28 @@
 {
+  "sched.jobs.account.delete-dormant.title": {
+    "en": "42ea88cdcdb6e055",
+    "text": "Cuentas inactivas y desactivadas eliminadas"
+  },
+  "sched.jobs.account.delete-dormant.describe": {
+    "en": "dd56e9d893146c21",
+    "text": "Desactivado salvo que account.deleteDormantAfterDays sea mayor que 0 (es 0 de forma predeterminada). Elimina cada cuenta listada como inactiva o deshabilitada que ha permanecido en la lista ese número de días más, mediante la eliminación del administrador indicando el sujeto que espera, nunca una cuenta de servicio ni a nadie que tenga una sesión o un token, ni a un administrador, una persona aprovisionada por SCIM o federada salvo que account.deleteIncludes los nombre, y audita la ejecución. Solo lee las filas del índice de revisión, nunca el directorio."
+  },
+  "sched.jobs.account.review-backfill.title": {
+    "en": "3c849ac348ae333b",
+    "text": "Revisión de cuentas: personas anteriores a 1.2.0"
+  },
+  "sched.jobs.account.review-backfill.describe": {
+    "en": "2acb305e7f910b58",
+    "text": "Registra a las personas que existían antes del índice de revisión de cuentas, una porción por ejecución en orden de clave, en su último inicio de sesión multifactor o su creación, para que las listas de inactivas y deshabilitadas puedan nombrarlas, y reintenta cualquier escritura del índice que haya fallado. No hace nada más una vez leída cada persona."
+  },
+  "sched.jobs.admin.dual-control.title": {
+    "en": "4a848357fc83f6c6",
+    "text": "Caducidad de las aprobaciones de dos personas"
+  },
+  "sched.jobs.admin.dual-control.describe": {
+    "en": "09aece75f51ba3f5",
+    "text": "Pasa a caducado cada acto de administración retenido para un segundo administrador (#2166) cuyo plazo ha vencido, escribiendo su fila de auditoría, da por fallido el acto cuyo nodo se detuvo mientras se ejecutaba y elimina un acto terminado una semana después de terminar. Una lectura aplica el plazo por sí misma, así que un acto caducado nunca se ejecuta entre dos ejecuciones."
+  },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
     "text": "Fuentes de atributos: actualización programada"
@@ -36,8 +60,8 @@
     "text": "Vencimiento de solicitudes de acceso AuthZEN"
   },
   "sched.jobs.authzen.access-requests.describe": {
-    "en": "e0a885271868119c",
-    "text": "Pasa a expired toda solicitud de acceso AuthZEN (#1180) pendiente cuyo expires_at haya pasado — escribiendo su fila de auditoría y enviando su callback — y elimina una terminada un día después de que terminó, o cuando se agotó su aprobación si eso es posterior. Una lectura aplica el plazo por sí misma, así que esto es el registro y la limpieza, nunca lo que decide."
+    "en": "19cf8cda48af4f1e",
+    "text": "Pasa a expired cada solicitud de acceso AuthZEN pendiente (#1180) cuyo expires_at ya pasó —escribiendo su fila de auditoría y enviando su devolución de llamada—, elimina una terminada un día después de terminar, o al acabar su aprobación si es más tarde, elimina una denegación solicitable un día después de su ventana, y reintenta una entrega de devolución de llamada que falló con un error de red o un HTTP 5xx, hasta el límite de intentos, cada espera el doble de la anterior (#1202). Una terminada se conserva mientras su devolución de llamada aún se intenta, y una pendiente cuyos aprobadores no son nadie pasa a failed. Una lectura aplica el plazo por sí misma, así que esto es el registro y la limpieza, nunca lo que decide."
   },
   "sched.jobs.caches.eject-expired.title": {
     "en": "0cd05b8d7db4c75b",
@@ -78,6 +102,30 @@
   "sched.jobs.cluster.rate-window-purge.describe": {
     "en": "772463775db370a2",
     "text": "Elimina las ventanas de límite de tasa ya transcurridas de la tabla que comparten todos los nodos."
+  },
+  "sched.jobs.cluster.secret-refresh.title": {
+    "en": "31d0e7053d4c2868",
+    "text": "Actualización de los secretos compartidos"
+  },
+  "sched.jobs.cluster.secret-refresh.describe": {
+    "en": "fa78bd980f9c99b8",
+    "text": "Vuelve a leer los secretos compartidos del almacén en este proceso, de modo que una rotación hecha en cualquier nodo se use aquí."
+  },
+  "sched.jobs.cluster.secret-rotate.title": {
+    "en": "d3d4b732eed27968",
+    "text": "Rotación de los secretos compartidos"
+  },
+  "sched.jobs.cluster.secret-rotate.describe": {
+    "en": "fb2e7e7289cce894",
+    "text": "Rota cada secreto compartido que es una clave (las claves de CSRF, nonce de ACME, receptor de Shared Signals, página de OpenID Federation, resultado de cierre de sesión y DBSC) cada cluster.secretRotationDays: se publica un valor siguiente, se hace vigente diez minutos después, y el antiguo se sigue aceptando durante cluster.secretOverlapS. Los secretos de sujeto pairwise y de nombre de arranque son identificadores y nunca rotan."
+  },
+  "sched.jobs.conditional-access.sweep.title": {
+    "en": "f9108ac4ac7aa2c1",
+    "text": "Limpieza del acceso condicional"
+  },
+  "sched.jobs.conditional-access.sweep.describe": {
+    "en": "664f89cb1be69a70",
+    "text": "Elimina las señales de acceso condicional más antiguas que conditionalAccess.signalTtlMinutes, levanta los límites de sesión cuya directiva se cambió o eliminó, y elimina las filas de decisión que superan su retención o el límite, en cada dominio."
   },
   "sched.jobs.devices.android-status-recheck.title": {
     "en": "fe97755c55eeb3e2",
@@ -143,6 +191,38 @@
     "en": "71471822b228b1b8",
     "text": "Elimina los totales acumulados que se llevan para los límites de cada concesión GNAP una vez que la concesión ha terminado, cuando ya no puede presentarse ningún token suyo (#432)."
   },
+  "sched.jobs.hardware-tokens.entries.title": {
+    "en": "9d8b09e882eac9f4",
+    "text": "Tokens de hardware en las entradas"
+  },
+  "sched.jobs.hardware-tokens.entries.describe": {
+    "en": "6f13f7286a692187",
+    "text": "Escribe en las entradas de sus titulares los tokens de hardware, OATH y YubiKey OTP cuya escritura en la entrada no se produjo y, en su primera ejecución en un proceso, copia en su titular cada token registrado antes de que se guardaran en las entradas."
+  },
+  "sched.jobs.hardware-tokens.rebuild-index.title": {
+    "en": "bcde449a95ccb5af",
+    "text": "Índices de tokens de hardware reconstruidos"
+  },
+  "sched.jobs.hardware-tokens.rebuild-index.describe": {
+    "en": "bbcb6fbdb123f2c7",
+    "text": "Reescribe el registro de tokens de hardware y los inventarios de OATH y YubiKey OTP a partir de los tokens de las entradas de las personas, que son la fuente principal: se ejecuta a mano tras una restauración o cuando un índice no coincide con una entrada."
+  },
+  "sched.jobs.identity-assurance.evidence-retention.title": {
+    "en": "001f9c55779b5729",
+    "text": "Conservación de las pruebas de verificación de identidad"
+  },
+  "sched.jobs.identity-assurance.evidence-retention.describe": {
+    "en": "a3f4501f7515c6ab",
+    "text": "Elimina las pruebas (números de documento, emisores, números de serie, datos de un registro o avalista) de cada verificación de identidad más antigua que oauth2.idaEvidenceRetentionDays, conservando su marco de confianza, nivel de garantía, hora, proceso y los claims verificados, y audita a cada persona. Solo lee las filas vencidas del índice de pruebas, nunca el directorio, salvo una porción de titulares por ejecución hasta que se hayan registrado las anteriores al índice."
+  },
+  "sched.jobs.keys.credential-signer-rotate.title": {
+    "en": "1b6cffa22d5fa379",
+    "text": "Rotación del firmante de credenciales"
+  },
+  "sched.jobs.keys.credential-signer-rotate.describe": {
+    "en": "ecfb6ab7190ae162",
+    "text": "Pasa la familia de claves de cada firmante de credenciales dedicado a una clave nueva en cuanto su clave tiene keys.credentialSignerRotationIntervalDays. La clave que reemplaza ya no firma nada y sigue publicada, de modo que cada credencial que firmó sigue verificándose."
+  },
   "sched.jobs.keys.data-key-count.title": {
     "en": "c6e6cb1a17fd0095",
     "text": "Recuento de valores por clave de cifrado de datos"
@@ -175,6 +255,30 @@
     "en": "a4d23163545ebff6",
     "text": "Rota ahora cada clave de cifrado de datos almacenada — o las de un dominio, o las de una clase; las claves que reemplazan siguen abriendo lo que sellaron hasta que se vuelva a sellar."
   },
+  "sched.jobs.keys.data-key-usage-rotate.title": {
+    "en": "7ecb1bd6aebb9b24",
+    "text": "Rotación de las claves de cifrado de datos por uso"
+  },
+  "sched.jobs.keys.data-key-usage-rotate.describe": {
+    "en": "175a22aa7755a97e",
+    "text": "Da un sucesor a cada clave de cifrado de datos AES-GCM que tiene reservadas tres cuartas partes de keys.dataKeyMaxEncryptions, antes de que sus cifrados alcancen el límite que NIST SP 800-38D fija para IV aleatorios; se pone en cola en cuanto una reserva supera esa marca y, además, se ejecuta cada hora."
+  },
+  "sched.jobs.keys.encryption-key-rotate.title": {
+    "en": "519aa9c557fa082b",
+    "text": "Rotación de las claves de descifrado de solicitudes"
+  },
+  "sched.jobs.keys.encryption-key-rotate.describe": {
+    "en": "292c187290e7f89f",
+    "text": "Reemplaza las claves de cifrado de los objetos de solicitud, la clave de cifrado de solicitudes de OpenID4VCI y las claves de descifrado KEM en cuanto tienen keys.encryptionKeyRotationIntervalDays. La clave nueva se publica de inmediato; la que reemplaza sigue descifrando durante keys.encryptionKeyOverlapDays."
+  },
+  "sched.jobs.keys.kek-age.title": {
+    "en": "7b9468a8d49fc8cd",
+    "text": "Antigüedad de la clave de cifrado de claves"
+  },
+  "sched.jobs.keys.kek-age.describe": {
+    "en": "c080a368ec931111",
+    "text": "Rota una clave de cifrado de claves de un servicio de gestión de claves una vez que este servicio la ha visto durante keys.kekMaxAgeDays. Cero deja la rotación a un operador. Una clave leída en el proceso, y una clave PKCS#11, se dejan y la ejecución queda registrada."
+  },
   "sched.jobs.keys.kek-rotate-now.title": {
     "en": "56ce4e44eba4fdbf",
     "text": "Rotación de la clave de cifrado de claves, manual"
@@ -182,6 +286,22 @@
   "sched.jobs.keys.kek-rotate-now.describe": {
     "en": "57116faef542211d",
     "text": "Crea una nueva versión de la clave de cifrado de claves en su servicio de gestión de claves y vuelve a envolver con ella cada clave de cifrado de datos. Solo para una clave en un KMS."
+  },
+  "sched.jobs.keys.memory-residency.title": {
+    "en": "1f61124c402b99a1",
+    "text": "Residencia de claves"
+  },
+  "sched.jobs.keys.memory-residency.describe": {
+    "en": "6727b261f95f5eb1",
+    "text": "Descarta de la memoria de este proceso cada clave de cifrado de datos sin usar durante keys.dataKeyIdleS (cada una se desenvuelve de nuevo en su siguiente uso), vuelve a sellar cada clave de la autoridad de certificación desellada y sin usar durante keys.caKeyIdleS y avisa una vez cuando el montón seguro de OpenSSL está al 80 % (ASVS 5.0.0 11.7.2)."
+  },
+  "sched.jobs.krb5.keytab-export-backfill.title": {
+    "en": "24d1ceb8c63a942c",
+    "text": "Exportaciones de keytab leídas del registro de auditoría"
+  },
+  "sched.jobs.krb5.keytab-export-backfill.describe": {
+    "en": "9bc979025eab2d4e",
+    "text": "Una vez por dominio, marca a cada persona cuyo keytab, exportado antes de 1.2.0, aún contiene su versión de clave actual, a partir de las filas krb5.keytab.person del registro de auditoría, para avisarle antes de que su próximo inicio de sesión lo sustituya; desactivado una vez completado el dominio (#2404)."
   },
   "sched.jobs.krb5.krbtgt-rotate.title": {
     "en": "fa4e83114be4d14c",
@@ -199,6 +319,30 @@
     "en": "6fffa44535aa160d",
     "text": "Rota ahora la clave krbtgt del dominio. Con invalidate, no conserva ninguna versión anterior: se rechaza cada TGT emitido antes y un evento de Shared Signals lo comunica."
   },
+  "sched.jobs.krb5.s2k-grace.title": {
+    "en": "428fa22ac5d3699c",
+    "text": "Periodo de gracia de las claves Kerberos con el recuento antiguo"
+  },
+  "sched.jobs.krb5.s2k-grace.describe": {
+    "en": "321e9dc0379bd985",
+    "text": "Por dominio, registra una sola vez cuándo empezó el periodo de gracia de las claves Kerberos derivadas por debajo de krb5.s2kIterations, y cuenta una vez al día quién tiene todavía una; tras krb5.s2kIterationsGraceDays, un KDC de producción rechaza esas claves (#2618)."
+  },
+  "sched.jobs.krb5.service-key-rotate.title": {
+    "en": "16aadd75f4f7e6ab",
+    "text": "Rotación de claves de servicio Kerberos"
+  },
+  "sched.jobs.krb5.service-key-rotate.describe": {
+    "en": "11521ab3fb58060c",
+    "text": "Reemplaza la clave que este servicio creó para su propio aceptador por una nueva clave aleatoria con el siguiente kvno en cuanto tiene krb5.serviceKeyRotationIntervalDays, conservando la que reemplaza durante lo más que puede vivir un ticket emitido con ella, y nunca mientras esa ventana esté abierta. Una clave cuyo keytab se entregó se informa como pendiente en lugar de rotarse: su servicio necesita instalar el keytab nuevo."
+  },
+  "sched.jobs.ldap.back-link-repair.title": {
+    "en": "f963931ce55b7c9f",
+    "text": "Reparación de los vínculos inversos del directorio"
+  },
+  "sched.jobs.ldap.back-link-repair.describe": {
+    "en": "578c12693f4675bb",
+    "text": "Ajusta memberOf y stsMemberOfRole de cada entrada a los grupos que la incluyen y a los roles que la nombran, y elimina lo que dejó una escritura fallida o dos nodos a la vez. La primera ejecución de un reino después de #1622 elimina cada valor de memberOf que una entrada escribió para sí misma y que su grupo no incluye, y registra cada uno en el registro de auditoría para que una pertenencia real pueda volver a añadirse."
+  },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",
     "text": "Mantenimiento del espejo de conexiones LDAP"
@@ -207,6 +351,14 @@
     "en": "76f7213ce5e8a506",
     "text": "Elimina las conexiones LDAP reflejadas de los nodos que ya no son miembros y las instrucciones de cierre de sesión que han superado su vigencia."
   },
+  "sched.jobs.mail.credential-expiry.title": {
+    "en": "a20d0db8172e755d",
+    "text": "Recordatorios de caducidad de credenciales"
+  },
+  "sched.jobs.mail.credential-expiry.describe": {
+    "en": "5b5b9bc9023205c4",
+    "text": "Envía a cada persona cuyo certificado caduca dentro de uno de los días de mail.expiryReminderDays un recordatorio que nombra cada uno pendiente: qué es, el día en que caduca y cómo renovarlo, un mensaje por persona, cada certificado una vez por paso. Solo lee las filas del índice de caducidad pendientes hoy o en los últimos treinta días, nunca el directorio, salvo una porción de personas por ejecución hasta que se hayan registrado los certificados que existían antes del índice."
+  },
   "sched.jobs.mail.deliver.title": {
     "en": "2bb1b3533e3e44d6",
     "text": "Entrega de la bandeja de salida de correo"
@@ -214,6 +366,14 @@
   "sched.jobs.mail.deliver.describe": {
     "en": "b1ea77995ea52a10",
     "text": "Envía cada mensaje en cola que haya vencido — un reintento cuyo tiempo de espera haya transcurrido, una concesión que haya caducado, una fila restaurada tras un reinicio — pasa a mensajes fallidos cualquiera que siga pendiente más allá de mail.retentionS, y quita las filas terminadas más allá de ese plazo."
+  },
+  "sched.jobs.oauth2.authorization-revocation.title": {
+    "en": "8e2a25c83653ab20",
+    "text": "Revocación de tokens tras un cambio de autorización"
+  },
+  "sched.jobs.oauth2.authorization-revocation.describe": {
+    "en": "697ea46953681d4a",
+    "text": "Revoca los tokens pendientes de las personas y los clientes a los que un cambio de autorización grande quitó algo, una porción cada vez, después de que la escritura revocara ella misma la primera porción (oauth2.revokeOnAuthorizationChange). Cada porción se reclama y el cursor se mueve mediante comparación e intercambio, de modo que un cambio que un nodo no terminó lo termina la siguiente ejecución en cualquier nodo. Desactivado en un dominio en el que no espera nada."
   },
   "sched.jobs.oauth2.backchannel-logout-sweep.title": {
     "en": "4cbeb4551a77fd01",
@@ -244,8 +404,8 @@
     "text": "Caducidad de secretos de cliente"
   },
   "sched.jobs.oauth2.client-secret-expiry.describe": {
-    "en": "bf894947ce420111",
-    "text": "Comprueba cada secreto de cliente de cada aplicación: una fila de auditoría para una aplicación que tenga uno que caduque dentro de oauth2.clientSecretExpiryWarningDays, y para una cuyos secretos hayan caducado todos; y quita los secretos caducados de una aplicación que tenga al lado uno sin caducar — nunca el último, que permanece y se rechaza en producto."
+    "en": "d4cb0d1e9d4a5e70",
+    "text": "Comprueba cada secreto de cliente de cada aplicación: una fila de auditoría para una aplicación que tenga uno que caduque dentro de oauth2.clientSecretExpiryWarningDays, y para una cuyos secretos hayan caducado todos; y quita los secretos caducados de una aplicación que tenga al lado uno sin caducar — nunca el último, que permanece y se rechaza en producto. Primero rota el secreto de cada aplicación listada en oauth2.clientSecretAutoRotate que caduque dentro de oauth2.clientSecretAutoRotateDays."
   },
   "sched.jobs.oauth2.command-sweep.title": {
     "en": "e200c4ae261a2eb6",
@@ -278,6 +438,14 @@
   "sched.jobs.oauth2.expired-token-purge.describe": {
     "en": "f3b55c35762b6af1",
     "text": "Elimina los registros de tokens que hayan superado su caducidad y oauth2.expiredTokenRetentionS, y las revocaciones de tokens que hayan caducado."
+  },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management: tokens de concesiones revocadas"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "Revoca cada token que aún conste como válido bajo una concesión OAuth revocada, para que la lista de estado lo incluya."
   },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
@@ -367,6 +535,14 @@
     "en": "a07e8b16ce91dc76",
     "text": "En un servicio desplegado en celdas, elimina de la base de datos del nivel global los mismos tres tipos de fila acuñada, en los mismos lotes; su ejecución se reclama en el nivel global, de modo que una sola celda ejecuta cada intervalo. Desactivada en un servicio con una sola base de datos, donde la otra purga la cubre."
   },
+  "sched.jobs.persistence.remote-compensate.title": {
+    "en": "c6c60486b3c16f23",
+    "text": "Cambios no registrados en otras partes"
+  },
+  "sched.jobs.persistence.remote-compensate.describe": {
+    "en": "1a32182edc1cfc09",
+    "text": "Encuentra lo que este servicio se propuso cambiar en un socio (un registro de cliente, un flujo de Shared Signals) y cuyo resultado nunca registró, porque un proceso se detuvo o falló una confirmación, y lo deshace allí."
+  },
   "sched.jobs.persistence.tombstone-purge.title": {
     "en": "1eba3997d260e28f",
     "text": "Barrido de lápidas caducadas"
@@ -383,6 +559,30 @@
     "en": "98370fb755b4ba95",
     "text": "En un servicio desplegado en celdas, elimina de la base de datos del nivel global las lápidas de filas acuñadas terminadas con más antigüedad que persistence.mintedRetention, en los mismos lotes; su ejecución se reclama en el nivel global, de modo que una sola celda ejecuta cada intervalo. Desactivado en un servicio con una sola base de datos, donde el otro barrido lo cubre."
   },
+  "sched.jobs.persistence.username-fold-key-backfill.title": {
+    "en": "89425df1f51cb071",
+    "text": "Username fold index backfill"
+  },
+  "sched.jobs.persistence.username-fold-key-backfill.describe": {
+    "en": "0b1490dc8fcd3042",
+    "text": "Gives every directory entry written before #1395 the usernamefold and registrationpending index keys, a page of the store at a time, so self-registration's lookalike refusal and its quota on unactivated registrations find such an entry in a process that does not hold it; marks the store complete once, and is off from then on."
+  },
+  "sched.jobs.pki.ca-renew.title": {
+    "en": "cc4113b60886af6d",
+    "text": "Renovación de certificados de CA"
+  },
+  "sched.jobs.pki.ca-renew.describe": {
+    "en": "8879042a18ef5cc5",
+    "text": "Renueva la raíz, luego cada CA intermedia y luego cada CA emisora dentro de su plazo de antelación (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) con la misma clave y el mismo sujeto, de modo que todo lo que firmó se sigue verificando. Una raíz renovada se publica junto a la que reemplaza hasta que esta caduca. Una CA importada la renueva su operador."
+  },
+  "sched.jobs.pki.hsm-key-destroy.title": {
+    "en": "aa2a4e974e6865f9",
+    "text": "Destrucción de claves de CA sustituidas en el HSM"
+  },
+  "sched.jobs.pki.hsm-key-destroy.describe": {
+    "en": "5300cc4ffd708e8f",
+    "text": "Destruye una clave de CA en el HSM que ya no usa ninguna CA (una CA emisora reemitida, una rama reconstruida, una raíz sustituida, un dominio de confianza eliminado) cuando han pasado pki.hsmKeyDestroyGraceDays y ha caducado el último certificado sobre la clave, para que el token no se llene. Cada destrucción queda auditada y es irreversible."
+  },
   "sched.jobs.pki.pins.audit.title": {
     "en": "3ccb80617905a1db",
     "text": "Auditoría de certificados fijados"
@@ -391,13 +591,37 @@
     "en": "e5cc243756f71f7e",
     "text": "Somete cada certificado fijado y cada entrada del almacén de confianza de firmantes del dominio a las comprobaciones del modo PKI paranoico, conserva el resultado que dibuja /admin/pki/trust, y registra y envía por correo lo que cambió."
   },
+  "sched.jobs.pki.replaced-key-listing.title": {
+    "en": "50eee89588ef4db6",
+    "text": "Inclusión en la CRL de pares de claves reemplazados"
+  },
+  "sched.jobs.pki.replaced-key-listing.describe": {
+    "en": "9f554107fb7b0ba2",
+    "text": "Incluye en la CRL de su autoridad los pares de claves de firma que una rotación reemplazó y cuya inclusión falló en su momento, para que una parte que confía y lee la CRL o consulta al respondedor OCSP sepa que están revocados sin que la persona vuelva a actuar."
+  },
+  "sched.jobs.pki.tls-owed-revocations.title": {
+    "en": "f3cdad94d1310f3d",
+    "text": "Revocaciones pendientes de certificados TLS"
+  },
+  "sched.jobs.pki.tls-owed-revocations.describe": {
+    "en": "28d0d593bb87e70f",
+    "text": "Revoca los certificados de cliente TLS y de firma de mensajes que una rotación reemplazó, o que una emisión creó y no pudo conservar, cuya revocación no se produjo en su momento, y resuelve una emisión cuyo proceso se detuvo, para que ninguno siga siendo válido sin que el titular vuelva a actuar."
+  },
   "sched.jobs.post-login.activity-mail.title": {
     "en": "ae44cc986739ab6b",
     "text": "Correo de actividades posteriores al inicio de sesión"
   },
   "sched.jobs.post-login.activity-mail.describe": {
-    "en": "5081eadb5d5abbeb",
-    "text": "Envía a las personas a las que llega una actividad posterior al inicio de sesión en curso (#1111) un recordatorio para iniciar sesión, donde la actividad les pide registrar una clave de acceso poscuántica. Lee en cada ejecución un tramo de la población de cada actividad iniciada (el ámbito, o la unión de sus grupos) tras un cursor, escribe solo a quienes tienen la actividad pendiente, nunca dentro del intervalo de recordatorio ni por encima de su máximo, y escribe una fila de auditoría por actividad iniciada y ejecución."
+    "en": "9e62432e54429d50",
+    "text": "Envía a las personas a las que llega una actividad posterior al inicio de sesión en curso (#1111) un recordatorio para iniciar sesión, donde la actividad les pide hacerla: registrar una clave de acceso poscuántica, una clave poscuántica de cifrado de correo o un nuevo certificado PIV, cada actividad con su propio mensaje. Lee en cada ejecución un tramo de la población de cada actividad iniciada (el ámbito, o la unión de sus grupos) tras un cursor, escribe solo a quienes tienen la actividad pendiente, nunca dentro del intervalo de recordatorio ni por encima de su máximo, y escribe una fila de auditoría por actividad iniciada y ejecución."
+  },
+  "sched.jobs.post-login.mail-classical-retire.title": {
+    "en": "3a94b1ec977440b8",
+    "text": "Claves OpenPGP clásicas conservadas, quitadas"
+  },
+  "sched.jobs.post-login.mail-classical-retire.describe": {
+    "en": "5ecdf1cc48430c85",
+    "text": "Quita una clave OpenPGP clásica que la actividad posterior al inicio de sesión de cifrado del correo conservó junto a la clave poscuántica que la sustituyó (#2009, D3), cuando han pasado los mailKeepClassical días del perfil: de la entrada de la persona y, con ello, del Web Key Directory. Recorre solo las filas de claves conservadas, nunca el directorio, y escribe una fila de auditoría por cada clave quitada. Una clave cuyo tiempo ha pasado ya queda fuera del directorio y de toda página, haya corrido o no esta tarea."
   },
   "sched.jobs.process.memory-report.title": {
     "en": "b84bcf99d45e1ee1",
@@ -406,6 +630,22 @@
   "sched.jobs.process.memory-report.describe": {
     "en": "d4a21d654747ddc9",
     "text": "Registra, en este proceso, el resumen de la ejecución con su rol y su memoria: tamaño residente, heap usado y total, el límite del heap, la memoria externa y los array buffers. La línea de registro es de depuración (#341)."
+  },
+  "sched.jobs.registration.deletion.title": {
+    "en": "6358f350023a6f2d",
+    "text": "Requested account deletions"
+  },
+  "sched.jobs.registration.deletion.describe": {
+    "en": "2836abff45022bb9",
+    "text": "Deletes a person whose stsDeletionRequestedAt is older than selfService.deletionRetentionDays, through the administrator delete. A setting of 0 deletes on this run and still not inside the request that asked. Skips a service account. Pages holders of stsDeletionRequestedAt."
+  },
+  "sched.jobs.registration.expire.title": {
+    "en": "e9db1c60b8fc7aae",
+    "text": "Incomplete registrations expire"
+  },
+  "sched.jobs.registration.expire.describe": {
+    "en": "48514e10ce097473",
+    "text": "Deletes unverified pending and pending-verification people older than selfService.registrationExpiration minutes, through the administrator delete. A setting of 0 deletes nobody. Does not delete pending-approval, inactive, active or rejected people, nor a service account. Pages holders of stsRegistrationStatus."
   },
   "sched.jobs.report.build-cleanup.title": {
     "en": "e5bd8efc07f0b31b",
@@ -468,8 +708,8 @@
     "text": "Exclusiones voluntarias de RISC que entran en vigor"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "Envía RISC opt-out-effective para cada cuenta cuyo titular se excluyó en /portal/signals hace al menos risc.optOutDelayHours y no lo canceló (RISC 1.0 sección 2.8), lo que pasa la cuenta al estado de exclusión."
+    "en": "ce7e6c2ec269fec6",
+    "text": "Envía RISC opt-out-effective para cada cuenta cuyo titular se excluyó en /portal/signals hace al menos risc.optOutDelayHours y no lo canceló (RISC 1.0 sección 2.8), lo que pasa la cuenta al estado de exclusión. Antes elimina las marcas del registro con un día de antigüedad."
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",
@@ -500,8 +740,8 @@
     "text": "Retención de riesgo"
   },
   "sched.jobs.risk.retention.describe": {
-    "en": "fbb862c0e9dfc9d1",
-    "text": "Elimina las filas de las versiones de conjuntos de datos reemplazadas hace más de risk.supersededRetentionDays y de las versiones rechazadas, los fallos con más antigüedad que risk.failureRetentionDays, y las evaluaciones y el historial del modelo más allá de risk.assessmentRetentionDays y risk.historyRetentionDays."
+    "en": "85af10e4bd909eed",
+    "text": "Elimina las filas de las versiones de conjuntos de datos reemplazadas hace más de risk.supersededRetentionDays y de las versiones rechazadas, mantiene cada conjunto de datos en risk.maxVersionsKept (primero la reemplazada más antigua, luego la lista más antigua), los fallos con más antigüedad que risk.failureRetentionDays, y las evaluaciones y el historial del modelo más allá de risk.assessmentRetentionDays y risk.historyRetentionDays."
   },
   "sched.jobs.risk.stalled-imports.title": {
     "en": "752cf482464d7ae2",
@@ -518,6 +758,14 @@
   "sched.jobs.risk.upload-cleanup.describe": {
     "en": "758dfacad5326b05",
     "text": "En cada proceso: mantiene actualizadas las cargas de conjuntos de datos que este proceso está importando, y elimina de risk.uploadDirectory una carga que ningún proceso activo haya tocado durante risk.importStallMinutes — lo que dejó atrás un proceso que se detuvo a mitad de una importación."
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.title": {
+    "en": "c81ba6d12848048c",
+    "text": "Registro de claves de firma XML por debajo del mínimo RSA"
+  },
+  "sched.jobs.saml.xml-rsa-grandfather.describe": {
+    "en": "339f59277049741e",
+    "text": "Una vez por dominio, registra las claves RSA de menos de 3072 bits que tienen sus aplicaciones SAML, socios de federación y certificados almacenados, para que sigan verificando firmas XML durante 1.2.x mientras saml.xmlSignatureRsaHonourGrandfathered esté activado; desactivado una vez registrado el dominio (#2404)."
   },
   "sched.jobs.saml2.sp-metadata-refresh.title": {
     "en": "9f8571bb756121c9",
@@ -636,8 +884,8 @@
     "text": "Sondeo de Shared Signals de socios de federación"
   },
   "sched.jobs.ssf.foreign-poll.describe": {
-    "en": "51871a2d4ac5a3aa",
-    "text": "Sondea cada relación de federación cuyo flujo de Shared Signals del socio sea un flujo de sondeo (RFC 8936): los Security Event Tokens que contiene se verifican, se procesan y se confirman."
+    "en": "82fb8976a2ca5609",
+    "text": "Sondea cada relación de federación cuyo flujo de Shared Signals del socio sea un flujo de sondeo (RFC 8936): los Security Event Tokens que contiene se verifican, se procesan y se confirman. Antes elimina las marcas de flujo de las relaciones olvidadas hace un día."
   },
   "sched.jobs.ssf.internal-poll.title": {
     "en": "61d86947032a491a",
@@ -655,6 +903,38 @@
     "en": "bd4794eda9c5d2d2",
     "text": "Pausa, deshabilita o elimina un flujo cuyo receptor haya estado inactivo durante ssf.inactivityTimeoutS (SSF 1.0 sección 8.1.1), anunciando primero una pausa o deshabilitación con un evento stream-updated, y envía un evento de verificación a cada flujo habilitado que no haya recibido ninguno de este transmisor durante ssf.verificationEveryS (sección 8.1.4)."
   },
+  "sched.jobs.ssh-user-ca.entries.title": {
+    "en": "510115184c6100fc",
+    "text": "Certificados de usuario SSH en las entradas"
+  },
+  "sched.jobs.ssh-user-ca.entries.describe": {
+    "en": "5bc74370f72a746d",
+    "text": "Escribe en las entradas de sus titulares (stsSshUserCertificate) los certificados de usuario SSH cuya escritura en la entrada falló al emitirse, quita los caducados y, en su primera ejecución en un proceso, copia en sus titulares los certificados emitidos antes de que se guardaran en las entradas."
+  },
+  "sched.jobs.ssh-user-ca.krl.title": {
+    "en": "9694f71884ac8e1b",
+    "text": "Lista de revocación de la CA de usuarios SSH"
+  },
+  "sched.jobs.ssh-user-ca.krl.describe": {
+    "en": "c84b42d3aab3bdde",
+    "text": "Actualiza la KRL de la CA de usuarios OpenSSH de cada dominio tras las revocaciones de certificados emitidos y elimina las revocaciones caducadas."
+  },
+  "sched.jobs.tls.ocsp-staple-refresh.title": {
+    "en": "39405433a9c454c6",
+    "text": "Renovación de la respuesta OCSP grapada"
+  },
+  "sched.jobs.tls.ocsp-staple-refresh.describe": {
+    "en": "3af2959d2639d8a7",
+    "text": "Vuelve a generar la respuesta OCSP que grapa cada escucha de este proceso (el puerto principal, LDAPS, el depurador y las escuchas personalizadas), a partir del propio respondedor de este servicio, cada cuarto de pki.crlLifetimeMinutes, para que una respuesta grapada esté siempre muy antes de su nextUpdate y una revocación hecha en otro lugar la alcance. Se ejecuta en el proceso frontal de cada nodo."
+  },
+  "sched.jobs.tls.server-certificate-renew.title": {
+    "en": "d7afa3328270e140",
+    "text": "Renovación del certificado del escuchador"
+  },
+  "sched.jobs.tls.server-certificate-renew.describe": {
+    "en": "33005219cf398f22",
+    "text": "Renueva el certificado que presentan el puerto principal, LDAPS y el depurador de este proceso, con la misma clave, en cuanto queda menos de un tercio de su validez o entra en tls.serverCertificateRenewLeadDays, y lo pone en cada socket sin reiniciar. Se ejecuta en el proceso frontal de cada nodo, que entrega el certificado renovado a sus workers de solicitudes."
+  },
   "sched.jobs.tls.ticket-key-rotate.title": {
     "en": "8bb62416b0f1932c",
     "text": "Rotación de la clave de tickets de sesión TLS"
@@ -663,6 +943,38 @@
     "en": "d685d1a2ff40e09e",
     "text": "Reemplaza la clave de tickets de sesión que comparten las escuchas TLS de todos los nodos en un clúster activo-activo, para que un ticket emitido por un nodo se reanude en otro. La clave que reemplaza se elimina, lo que limita durante cuánto tiempo pueden recuperarse a partir de un ticket los secretos de una sesión reanudada."
   },
+  "sched.jobs.transactions.expire.title": {
+    "en": "5b0a81e7556cf0b8",
+    "text": "Caducidad de las transacciones"
+  },
+  "sched.jobs.transactions.expire.describe": {
+    "en": "263bcc9f5e3b908b",
+    "text": "Marca como caducados los identificadores de transacción emitidos cuya duración ya pasó, en el único registro que comparte la instalación."
+  },
+  "sched.jobs.transactions.purge-body.title": {
+    "en": "58682a5617b937b0",
+    "text": "Purga de los cuerpos de transacción"
+  },
+  "sched.jobs.transactions.purge-body.describe": {
+    "en": "ea7381718128fd75",
+    "text": "Sustituye las filas de transacción terminales que superan la conservación de su cuerpo por una lápida de hash. Un consumo que sigue pendiente no se selecciona nunca."
+  },
+  "sched.jobs.transactions.purge-tombstone.title": {
+    "en": "fde67988374ba183",
+    "text": "Purga de las lápidas de transacción"
+  },
+  "sched.jobs.transactions.purge-tombstone.describe": {
+    "en": "fb532893344e16e0",
+    "text": "Elimina las lápidas de transacción que superan su retención, y las más antiguas por encima de transactions.maxTombstones, para que el registro nunca rechace un identificador nuevo por falta de espacio. Nunca se elimina un identificador activo."
+  },
+  "sched.jobs.transactions.retire-pending.title": {
+    "en": "777b7ea95c186dc7",
+    "text": "Retirar canjes de transacciones abandonados"
+  },
+  "sched.jobs.transactions.retire-pending.describe": {
+    "en": "944cdc94d493aefb",
+    "text": "Registra como desconocido el resultado de una transacción canjeada cuando lleva pendiente más de transactions.pendingRetireS, porque su respuesta nunca se resolvió. El identificador sigue usado."
+  },
   "sched.jobs.uma.sweep.title": {
     "en": "262aeee3389f2e36",
     "text": "Caducidad UMA"
@@ -670,6 +982,14 @@
   "sched.jobs.uma.sweep.describe": {
     "en": "167f79e724fe8b34",
     "text": "Elimina cada ticket de permiso, token de claims persistido, registro de RPT y aprobación pendiente del propietario de User-Managed Access que haya superado su vida (#1168). Una lectura aplica el plazo por sí misma, así que esto es la limpieza, nunca lo que decide."
+  },
+  "sched.jobs.yubiotp.nonce-sweep.title": {
+    "en": "dce74787b5ae6954",
+    "text": "Barrido de nonces de OTP Yubico"
+  },
+  "sched.jobs.yubiotp.nonce-sweep.describe": {
+    "en": "21922132f2f9b5f8",
+    "text": "Descarta los nonces YK-VAL de más de cinco minutos, y los más antiguos por encima de diez mil, para que el mapa de nonces no crezca."
   },
   "sched.sentence.onDemand": {
     "en": "92e0ecb68dc6ec36",

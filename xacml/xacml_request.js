@@ -119,6 +119,21 @@ const VOCABULARY = Object.freeze({
   PURPOSE: 'urn:sts:xacml:purpose',
   // environment: the trust realm the question is asked in.
   REALM: 'urn:sts:xacml:realm',
+  // THE FACTS OF A ROLE ELIGIBILITY QUESTION (#1072): may this person be
+  // OFFERED this dynamic selectable role, and may they keep holding the one
+  // they chose. Gathered by `xacml/role_eligibility.ts`; the policy is the
+  // role's own, decided alone. action-id is ROLE_ELIGIBILITY_ACTION, the
+  // resource-id the role's name. environment: WHEN it is asked — `offer`
+  // (the sign-in's role step), `issue` (every issuance that carries a
+  // chosen role) or `test` (an administrator's dry run); the application
+  // the sign-in is for (its identifier in ou=applications) and the session's
+  // authentication methods (RFC 8176 values), beside ACR and REALM above.
+  // resource: the application the role belongs to, absent for a realm-wide
+  // role.
+  ROLE_ELIGIBILITY_STAGE: 'urn:sts:xacml:role-eligibility:stage',
+  ROLE_ELIGIBILITY_APPLICATION: 'urn:sts:xacml:role-eligibility:application',
+  ROLE_APPLICATION: 'urn:sts:xacml:role-eligibility:role-application',
+  AMR: 'urn:sts:xacml:amr',
   // THE FACTS OF AN EXCHANGE QUESTION (#186): who may act for whom, and as
   // what, at an RFC 8693 token exchange, a WS-Trust OnBehalfOf / ActAs or a
   // Kerberos S4U request — one vocabulary for the three, so one policy
@@ -348,6 +363,12 @@ const VOCABULARY = Object.freeze({
   AUTHZEN_APPROVAL_ID: 'urn:sts:xacml:authzen:approval-id',
   AUTHZEN_APPROVED_UNTIL: 'urn:sts:xacml:authzen:approved-until',
   AUTHZEN_APPROVER: 'urn:sts:xacml:authzen:approver',
+  // The catalog item the approved request chose (#1204, the CATALOG
+  // companion), present only when it chose one.
+  AUTHZEN_APPROVED_ENTITLEMENT: 'urn:sts:xacml:authzen:approved-entitlement',
+  // Its item of the dependent catalog (#2022, scope_params).
+  AUTHZEN_APPROVED_ENTITLEMENT_SCOPE:
+    'urn:sts:xacml:authzen:approved-entitlement-scope',
   // THE FACTS OF A FINE-GRAINED AUTHORIZATION QUESTION (#564): one RFC 9396
   // authorization detail, asked of the policy of the RESOURCE application
   // that declares its type. Written by `xacml/fga_map.ts` alone, through
@@ -415,9 +436,10 @@ const VOCABULARY = Object.freeze({
   UMA_CLAIM_ISSUER_DECLARED: 'urn:sts:xacml:uma:claim-issuer-declared',
   // access-subject: the DNs of the groups the requesting party is a DIRECT
   // member of, normalised, computed by the UMA endpoint from the directory
-  // (#1192). A fact rather than `memberOf`, which nothing here maintains —
-  // `ldap_server.js` says so — so a share with a group reads what the
-  // group lists, as the console's rosters do.
+  // (#1192). Read from what the group lists, as the console's rosters do:
+  // the directory keeps `memberOf` from the same lists since #1622, but a
+  // value from before then that the upgrade could not promote is a claim,
+  // and a share is decided on the group's side alone.
   UMA_REQUESTING_PARTY_GROUP: 'urn:sts:xacml:uma:requesting-party-group',
   UMA_CLIENT_GRANT_DECLARED: 'urn:sts:xacml:uma:client-grant-declared',
   // access-subject: EACH GATHERED CLAIM, after this prefix under its own
@@ -447,6 +469,12 @@ const VOCABULARY = Object.freeze({
   // resource, an integer: the minimum PIN length the key reported (CTAP
   // 2.1's minPinLength extension, #529); absent when it reported none.
   PASSKEY_MIN_PIN_LENGTH: 'urn:sts:xacml:passkey:min-pin-length',
+  // resource, an integer: the credProtect level the key reported at
+  // registration (CTAP 2.1 section 12.1, #1955 P7), 1 where it reported
+  // none; and a boolean saying whether it reported one.
+  PASSKEY_CRED_PROTECT: 'urn:sts:xacml:passkey:cred-protect',
+  PASSKEY_CRED_PROTECT_REPORTED:
+    'urn:sts:xacml:passkey:cred-protect-reported',
   // resource: the device serial a trusted attestation certificate named
   // (#532), and a boolean saying whether it is one of the person's (their
   // entry holds it in the attribute the passkey policy names).
@@ -474,10 +502,12 @@ const VOCABULARY = Object.freeze({
   // recorded none); a boolean saying whether that algorithm is
   // post-quantum (RFC 9964's ML-DSA-44, -65 or -87), computed in ONE place,
   // `passkey_policy.ts`'s `question()`, never by a door; and the LANE the
-  // key was created in (#643, `classical` or `pqc`). The rule is on the
-  // ALGORITHM: with #643's switch off an ML-DSA key is made in the one
-  // lane and its row carries no lane, so a rule on the lane would refuse a
-  // post-quantum key. The lane is here for a realm's own rules.
+  // key was created in (#643, `primary` or `pqc`; the primary lane was
+  // `classical` until #2444, and is sent as a bag holding BOTH names, so a
+  // realm's own rule written against `classical` still fires). The rule
+  // is on the ALGORITHM: with #643's switch off an ML-DSA key is made in
+  // the one lane and its row carries no lane, so a rule on the lane would
+  // refuse a post-quantum key. The lane is here for a realm's own rules.
   PASSKEY_ALGORITHM: 'urn:sts:xacml:passkey:algorithm',
   PASSKEY_POST_QUANTUM: 'urn:sts:xacml:passkey:post-quantum',
   PASSKEY_LANE: 'urn:sts:xacml:passkey:lane',
@@ -560,6 +590,11 @@ const VOCABULARY = Object.freeze({
 // The principal types a request may name. Anything else is a person, which
 // is what a request that never said meant.
 const SUBJECT_KINDS = Object.freeze(['user', 'application']);
+// #1072: the action-id of every role eligibility question, and when one is
+// asked. A question whose stage is not one of these is asked as `test`,
+// which no rule written for a sign-in reads.
+const ROLE_ELIGIBILITY_ACTION = 'select-role';
+const ROLE_ELIGIBILITY_STAGES = Object.freeze(['offer', 'issue', 'test']);
 
 // THE STAGES A FINE-GRAINED AUTHORIZATION QUESTION IS ASKED AT (#564), as
 // `urn:sts:xacml:fga:stage` carries them: the authorization endpoint, the
@@ -965,6 +1000,9 @@ class AuthorizationRequest {
   //   policy { registrationMode, registrationAlgorithmsFrom }, and
   //   policy.registrationAlgorithms, a bag     always (#940)
   //   enrolledByAdmin, enrolledBy              with `enrolment` (#945)
+  //   credProtect, credProtectReported         with `cred-protect`
+  //                                            (#1955 P7)
+  //   policy { credProtectLevel, enforceCredProtect }  always (#1955 P7)
   //   policy.adminEnrolment                    always (#945)
   //   policy { backupEligibility, enforcePinLength, minPinLength,
   //            pinLengthOnlyIfSupported, enforceAttestationAtSignIn,
@@ -1009,6 +1047,14 @@ class AuthorizationRequest {
       this.resource(V.PASSKEY_MIN_PIN_LENGTH, whole(given.minPinLength),
                     T.INTEGER);
     }
+    // THE CREDPROTECT LEVEL (#1955 P7): a whole number always with its
+    // group (question() sends 1 for none), so silence never compares.
+    if (has('cred-protect')) {
+      this.resource(V.PASSKEY_CRED_PROTECT, whole(given.credProtect),
+                    T.INTEGER);
+      this.resource(V.PASSKEY_CRED_PROTECT_REPORTED,
+                    [given.credProtectReported === true], T.BOOLEAN);
+    }
     if (has('serial')) {
       this.resource(V.PASSKEY_SERIAL, one(given.serial));
       this.resource(V.PASSKEY_SERIAL_HELD, [!!given.serialHeld], T.BOOLEAN);
@@ -1042,7 +1088,14 @@ class AuthorizationRequest {
       this.resource(V.PASSKEY_ALGORITHM, one(given.algorithm));
       this.resource(V.PASSKEY_POST_QUANTUM, [given.postQuantum === true],
                     T.BOOLEAN);
-      this.resource(V.PASSKEY_LANE, one(given.lane));
+      // THE PRIMARY LANE CARRIES ITS OLD NAME TOO (#2444). A realm's own
+      // rule matching `classical` was written against 1.1.0's value, and
+      // backwards compatibility is required: sending `primary` alone would
+      // make a Deny on `classical` stop firing with nothing to say so,
+      // which fails open. A target match or ALFA's `==` is any-of over the
+      // bag, so a rule on either name matches; `pqc` is sent alone.
+      this.resource(V.PASSKEY_LANE, given.lane === 'primary'
+        ? ['primary', 'classical'] : one(given.lane));
     }
     // WHAT THE ATTESTATION WAS SIGNED WITH (#941). The verdict is sent as
     // a boolean always with its group, false for anything but true, for
@@ -1111,6 +1164,12 @@ class AuthorizationRequest {
     this.environment(P + 'recoveryAssurance', one(policy.recoveryAssurance));
     // #945: whether an administrator may enrol a passkey, `off` or `on`.
     this.environment(P + 'adminEnrolment', one(policy.adminEnrolment));
+    // #1955 P7: the credProtect level asked for (0 for none), and whether
+    // a lower reported level is refused.
+    this.environment(P + 'credProtectLevel', whole(policy.credProtectLevel),
+                     T.INTEGER);
+    this.environment(P + 'enforceCredProtect',
+                     [policy.enforceCredProtect === true], T.BOOLEAN);
     this.environment(P + 'attestationAlgorithms',
                      (Array.isArray(policy.attestationAlgorithms)
                        ? policy.attestationAlgorithms : []).map(String));
@@ -1275,7 +1334,9 @@ class AuthorizationRequest {
   //                       trusted, from the authenticated caller
   //   supplied            the paths of every member the caller sent
   //   approval            a VERIFIED approval (#1180), { approvalId,
-  //                       approvedUntil, approver }, or null
+  //                       approvedUntil, approver, approvedEntitlement,
+  //                       approvedEntitlementScope },
+  //                       or null
   //   attributes          [{ category, attributeId, dataType, values }],
   //                       each a catalogue row's, the values lexical
   // The subject's id is XACML's own subject-id, the action's name its
@@ -1313,6 +1374,14 @@ class AuthorizationRequest {
       this.environment(V.AUTHZEN_APPROVED_UNTIL, one(approval.approvedUntil),
                        model.TYPE.DATETIME);
       this.environment(V.AUTHZEN_APPROVER, one(approval.approver));
+      if (approval.approvedEntitlement) {
+        this.environment(V.AUTHZEN_APPROVED_ENTITLEMENT,
+                         one(approval.approvedEntitlement));
+      }
+      if (approval.approvedEntitlementScope) {
+        this.environment(V.AUTHZEN_APPROVED_ENTITLEMENT_SCOPE,
+                         one(approval.approvedEntitlementScope));
+      }
     }
     const self = this;
     (Array.isArray(given.attributes) ? given.attributes : [])
@@ -1321,6 +1390,48 @@ class AuthorizationRequest {
                        row.dataType);
       });
     log.debug("Leaving AuthorizationRequest.authzen().");
+    return this;
+  }
+
+  // THE FACTS OF A ROLE ELIGIBILITY QUESTION (#1072). `facts`:
+  //   subject              the person's username; principal_type `user`,
+  //                        so the PIP fills the person's own attributes
+  //   role                 the dynamic role's name, the resource-id
+  //   roleApplication      the application the role belongs to, or none
+  //   application          the application the sign-in is for, or none
+  //   clientId             the OAuth client, where there is one
+  //   stage                one of ROLE_ELIGIBILITY_STAGES
+  //   realm, protocol, acr, amr
+  // Every fact is the service's own knowledge — the session's, the role's,
+  // the registry's — never a value the person sent. A fact not known is
+  // left out rather than sent as '', so no rule reads an absent one as a
+  // value (`fga()`'s rule).
+  roleEligibility(facts) {
+    log.debug("Entering AuthorizationRequest.roleEligibility().");
+    const given = facts || {};
+    const V = VOCABULARY;
+    const one = function (value) {
+      log.debug("Entering one().");
+      log.debug("Leaving one().");
+      return value ? [String(value)] : [];
+    };
+    const stage = ROLE_ELIGIBILITY_STAGES.indexOf(String(given.stage)) >= 0
+      ? String(given.stage) : 'test';
+    this.principal(given.subject, 'user');
+    if (given.clientId) {
+      this.client(given.clientId);
+    }
+    this.requestedAction(ROLE_ELIGIBILITY_ACTION);
+    this.target(given.role);
+    this.resource(V.ROLE_APPLICATION, one(given.roleApplication));
+    this.protocol(given.protocol || 'authn');
+    this.environment(V.REALM, one(given.realm));
+    this.environment(V.ROLE_ELIGIBILITY_STAGE, [stage]);
+    this.environment(V.ROLE_ELIGIBILITY_APPLICATION, one(given.application));
+    this.environment(V.ACR, one(given.acr));
+    this.environment(V.AMR, (Array.isArray(given.amr) ? given.amr : [])
+      .map(String).filter(Boolean));
+    log.debug("Leaving AuthorizationRequest.roleEligibility().");
     return this;
   }
 
@@ -1577,6 +1688,8 @@ module.exports = {
   AuthorizationRequest: AuthorizationRequest,
   VOCABULARY: VOCABULARY,
   SUBJECT_KINDS: SUBJECT_KINDS,
+  ROLE_ELIGIBILITY_ACTION: ROLE_ELIGIBILITY_ACTION,
+  ROLE_ELIGIBILITY_STAGES: ROLE_ELIGIBILITY_STAGES,
   FGA_STAGES: FGA_STAGES,
   FGA_ISSUANCE_STAGES: FGA_ISSUANCE_STAGES,
   FGA_GRANT_ACTION: FGA_GRANT_ACTION,

@@ -10,6 +10,7 @@
    "optional": false,
    "label": "Security notices",
    "reason": "a security notice about your account, which cannot be turned off",
+   "encryptedSubject": "A security notice from {{service}}",
    "what": "Something happened to your account: it was disabled, your sessions were ended, your password changed, a credential was marked compromised, recovery was started, your address changed."
   },
   {
@@ -17,6 +18,7 @@
    "optional": false,
    "label": "Links you or an administrator asked for",
    "reason": "something you or an administrator asked for",
+   "encryptedSubject": "A message from {{service}}",
    "what": "A password reset link, an activation link, an address verification link, a test message."
   },
   {
@@ -24,6 +26,7 @@
    "optional": true,
    "label": "Notifications",
    "reason": "a notification, which you can turn off on your portal",
+   "encryptedSubject": "A notification from {{service}}",
    "what": "Everything else this service may tell you about: an application asking for access that waits for your approval on the portal (#432). (#64's sign-in codes and links are SECURITY messages: declining them would be declining to sign in.)"
   }
  ],
@@ -106,6 +109,21 @@
    "html": "<p>The password of the account <strong>{{username}}</strong> was changed at {{when}} ({{how}}).</p><p>If this was not you, contact whoever manages your account now.</p>"
   },
   {
+   "id": "credential-changed",
+   "category": "security",
+   "title": "A credential of yours was added or removed",
+   "values": [
+    "username",
+    "when",
+    "what",
+    "by"
+   ],
+   "links": [],
+   "subject": "The credentials of your {{service}} account changed",
+   "text": "The credentials of the account {{username}} were changed at {{when}}, {{by}}: {{what}}.\n\nIf this was not you and you did not ask for it, sign in now, review your security settings and sign out your other sessions, or contact whoever manages your account.\n",
+   "html": "<p>The credentials of the account <strong>{{username}}</strong> were changed at {{when}}, {{by}}: {{what}}.</p><p>If this was not you and you did not ask for it, sign in now, review your security settings and sign out your other sessions, or contact whoever manages your account.</p>"
+  },
+  {
    "id": "account-disabled",
    "category": "security",
    "title": "Your account was disabled",
@@ -164,6 +182,59 @@
    "html": "<p>Recovery of the account <strong>{{username}}</strong> was started at {{when}} by {{by}}.</p><p>If this was not you or somebody you asked, contact whoever manages your account now.</p>"
   },
   {
+   "id": "sign-in-alert",
+   "category": "security",
+   "title": "An unusual sign-in to your account",
+   "values": [
+    "username",
+    "when",
+    "place",
+    "device",
+    "method",
+    "what"
+   ],
+   "links": [
+    "link"
+   ],
+   "subject": "An unusual sign-in to your {{service}} account",
+   "text": "Somebody signed in to the account {{username}} at {{when}}, and it looked unusual: {{what}}.\n\nWhere, approximately: {{place}}\nWith: {{device}}\nHow: {{method}}\n\nIf this was you, there is nothing to do. If it was not, open your recent sign-ins and say so there, which signs every session of yours out, then change your password:\n\n{{link}}\n",
+   "html": "<p>Somebody signed in to the account <strong>{{username}}</strong> at {{when}}, and it looked unusual: {{what}}.</p><p>Where, approximately: {{place}}</p><p>With: {{device}}</p><p>How: {{method}}</p><p>If this was you, there is nothing to do. If it was not, <a href=\"{{link}}\">open your recent sign-ins</a> and say so there, which signs every session of yours out, then change your password.</p>"
+  },
+  {
+   "id": "sign-in-refusals",
+   "category": "security",
+   "title": "Refused sign-in attempts on your account",
+   "values": [
+    "username",
+    "when",
+    "count",
+    "minutes"
+   ],
+   "links": [
+    "link"
+   ],
+   "subject": "Refused sign-in attempts on your {{service}} account",
+   "text": "{{count}} attempts to sign in to the account {{username}} with a wrong password were refused in the {{minutes}} minute(s) before {{when}}.\n\nIf this was you, there is nothing to do. If it was not, somebody may be trying to guess your password: sign in, review your recent sign-ins, and change your password if it might be known.\n\n{{link}}\n",
+   "html": "<p>{{count}} attempts to sign in to the account <strong>{{username}}</strong> with a wrong password were refused in the {{minutes}} minute(s) before {{when}}.</p><p>If this was you, there is nothing to do. If it was not, somebody may be trying to guess your password: sign in, <a href=\"{{link}}\">review your recent sign-ins</a>, and change your password if it might be known.</p>"
+  },
+  {
+   "id": "second-factor-refused",
+   "category": "security",
+   "title": "A second sign-in step was refused on your account",
+   "values": [
+    "username",
+    "when",
+    "method",
+    "advice"
+   ],
+   "links": [
+    "link"
+   ],
+   "subject": "A sign-in to your {{service}} account was stopped at its second step",
+   "text": "At {{when}} the first sign-in step of the account {{username}} succeeded, then the second step ({{method}}) was refused.\n\nIf this was you, there is nothing to do. If it was not, {{advice}}, and review your sign-in methods and recent sign-ins:\n\n{{link}}\n",
+   "html": "<p>At {{when}} the first sign-in step of the account <strong>{{username}}</strong> succeeded, then the second step ({{method}}) was refused.</p><p>If this was you, there is nothing to do. If it was not, {{advice}}, and <a href=\"{{link}}\">review your sign-in methods and recent sign-ins</a>.</p>"
+  },
+  {
    "id": "address-changed",
    "category": "security",
    "title": "Your address was changed",
@@ -190,6 +261,34 @@
    "subject": "An account was connected to your {{service}} account",
    "text": "An account at {{provider}} was connected to the account {{username}} at {{when}}, and can now be used to sign in to it.\n\nIf this was not you, disconnect it under Connected accounts and contact whoever manages your account now.\n",
    "html": "<p>An account at {{provider}} was connected to the account <strong>{{username}}</strong> at {{when}}, and can now be used to sign in to it.</p><p>If this was not you, disconnect it under Connected accounts and contact whoever manages your account now.</p>"
+  },
+  {
+   "id": "registration-attempted",
+   "category": "security",
+   "title": "Somebody tried to register your address",
+   "values": [
+    "username",
+    "when"
+   ],
+   "links": [],
+   "subject": "Somebody tried to register with your {{service}} address",
+   "text": "At {{when}} somebody tried to create a new account with the email address of the account {{username}}. No account was created and nothing about your account changed.\n\nIf this was you, sign in with your existing account instead. If it was not, there is nothing you need to do.\n",
+   "html": "<p>At {{when}} somebody tried to create a new account with the email address of the account <strong>{{username}}</strong>. No account was created and nothing about your account changed.</p><p>If this was you, sign in with your existing account instead. If it was not, there is nothing you need to do.</p>"
+  },
+  {
+   "id": "registration-signup",
+   "category": "account",
+   "title": "A link to finish registering",
+   "values": [
+    "address",
+    "expiresMinutes"
+   ],
+   "links": [
+    "link"
+   ],
+   "subject": "Finish creating your {{service}} account",
+   "text": "Somebody asked to create an account with {{address}}.\n\nTo choose a username and a password and create it, open this link within {{expiresMinutes}} minutes:\n\n{{link}}\n\nIt works once. If you did not ask for this, ignore this message: no account is created unless the link is used.\n",
+   "html": "<p>Somebody asked to create an account with {{address}}.</p><p><a href=\"{{link}}\">Choose a username and a password</a> within {{expiresMinutes}} minutes. The link works once.</p><p>If you did not ask for this, ignore this message: no account is created unless the link is used.</p>"
   },
   {
    "id": "access-request",
@@ -266,6 +365,23 @@
    "subject": "{{service}}: emergency access was granted, for your review",
    "text": "Emergency access was granted at once, without an approver, to a request that names you, {{username}}, as one of its approvers: {{subject}} may {{action}} {{resource}} in the application {{application}}, through {{requester}}, for a short time.\n\nThe justification given: {{justification}}\n\nThe policy allows emergency access to this. Review it, and revoke it if it was not warranted:\n\n{{link}}\n",
    "html": "<p>Emergency access was granted at once, without an approver, to a request that names you, <strong>{{username}}</strong>, as one of its approvers: <strong>{{subject}}</strong> may <strong>{{action}}</strong> <strong>{{resource}}</strong> in the application <strong>{{application}}</strong>, through {{requester}}, for a short time.</p><p>The justification given: {{justification}}</p><p>The policy allows emergency access to this. <a href=\"{{link}}\">Review it</a>, and revoke it if it was not warranted.</p>"
+  },
+  {
+   "id": "authzen-access-revoked",
+   "category": "notification",
+   "title": "An approval of an access request you submitted was revoked",
+   "values": [
+    "username",
+    "approver",
+    "subject",
+    "action",
+    "resource",
+    "application"
+   ],
+   "links": [],
+   "subject": "{{service}}: an approval of an access request you submitted was revoked",
+   "text": "An approval of an access request you submitted, {{username}}, was revoked by {{approver}}.\n\n{{subject}} asked to {{action}} {{resource}} in the application {{application}}. That approval no longer stands. A later evaluation that carries it is not approved. Submit a new access request if the access is still needed.\n",
+   "html": "<p>An approval of an access request you submitted, <strong>{{username}}</strong>, was revoked by <strong>{{approver}}</strong>.</p><p><strong>{{subject}}</strong> asked to <strong>{{action}}</strong> <strong>{{resource}}</strong> in the application <strong>{{application}}</strong>. That approval no longer stands. A later evaluation that carries it is not approved. Submit a new access request if the access is still needed.</p>"
   },
   {
    "id": "pki-pin-status",
@@ -354,6 +470,34 @@
    "html": "<p>{{service}} asks <strong>{{username}}</strong> to register a new passkey that uses post-quantum cryptography (ML-DSA).</p><p><a href=\"{{signin}}\">Sign in</a>, and you will be asked to register it right after you sign in.</p><p>The link only opens the sign-in page. It does not sign you in and carries nothing about your account. If you did not expect this message, ignore it, or ask whoever manages your account.</p>"
   },
   {
+   "id": "post-login-reminder-mail-encryption",
+   "category": "notification",
+   "title": "A reminder to register a post-quantum mail-encryption key",
+   "values": [
+    "username"
+   ],
+   "links": [
+    "signin"
+   ],
+   "subject": "Register a post-quantum mail-encryption key for {{service}}",
+   "text": "{{service}} asks {{username}} to register a new key for encrypting mail that uses post-quantum cryptography (ML-KEM): an OpenPGP key or an S/MIME certificate. Mail encrypted to a classical key today can be read once that key is broken.\n\nSign in here, and you will be asked to register it right after you sign in:\n\n{{signin}}\n\nThe link only opens the sign-in page. It does not sign you in and carries nothing about your account. If you did not expect this message, ignore it, or ask whoever manages your account.\n",
+   "html": "<p>{{service}} asks <strong>{{username}}</strong> to register a new key for encrypting mail that uses post-quantum cryptography (ML-KEM): an OpenPGP key or an S/MIME certificate. Mail encrypted to a classical key today can be read once that key is broken.</p><p><a href=\"{{signin}}\">Sign in</a>, and you will be asked to register it right after you sign in.</p><p>The link only opens the sign-in page. It does not sign you in and carries nothing about your account. If you did not expect this message, ignore it, or ask whoever manages your account.</p>"
+  },
+  {
+   "id": "post-login-reminder-piv-reissue",
+   "category": "notification",
+   "title": "A reminder to renew a PIV certificate",
+   "values": [
+    "username"
+   ],
+   "links": [
+    "signin"
+   ],
+   "subject": "Renew your PIV certificate for {{service}}",
+   "text": "{{service}} asks {{username}} to enrol a new certificate for the PIV smart card or security key they sign in with: the one it holds was signed with a classical algorithm, or expires soon. Have the card with you, and a tool that makes a certificate request from it, such as ykman.\n\nSign in here, and you will be asked to enrol it right after you sign in:\n\n{{signin}}\n\nThe link only opens the sign-in page. It does not sign you in and carries nothing about your account. If you did not expect this message, ignore it, or ask whoever manages your account.\n",
+   "html": "<p>{{service}} asks <strong>{{username}}</strong> to enrol a new certificate for the PIV smart card or security key they sign in with: the one it holds was signed with a classical algorithm, or expires soon. Have the card with you, and a tool that makes a certificate request from it, such as ykman.</p><p><a href=\"{{signin}}\">Sign in</a>, and you will be asked to enrol it right after you sign in.</p><p>The link only opens the sign-in page. It does not sign you in and carries nothing about your account. If you did not expect this message, ignore it, or ask whoever manages your account.</p>"
+  },
+  {
    "id": "reset-refused-attempt",
    "category": "security",
    "title": "A password reset was refused",
@@ -365,6 +509,21 @@
    "subject": "Somebody tried to reset your {{service}} password",
    "text": "At {{when}} somebody asked to reset the password of the account {{username}}, named this address, and gave a recovery code that is not one of yours. Nothing was changed and no reset link was sent.\n\nIf this was you, try again with an unused recovery code. If it was not, somebody knows your account name and address; contact whoever manages your account.\n",
    "html": "<p>At {{when}} somebody asked to reset the password of the account <strong>{{username}}</strong>, named this address, and gave a recovery code that is not one of yours. Nothing was changed and no reset link was sent.</p><p>If this was you, try again with an unused recovery code. If it was not, somebody knows your account name and address; contact whoever manages your account.</p>"
+  },
+  {
+   "id": "credential-expiring",
+   "category": "security",
+   "title": "A credential of yours expires soon",
+   "values": [
+    "username",
+    "what"
+   ],
+   "links": [
+    "link"
+   ],
+   "subject": "A credential of your {{service}} account expires soon",
+   "text": "These credentials of the account {{username}} expire soon: {{what}}.\n\nRenew each one before it expires, or it will stop working. Where a line names a page of your portal, sign in to it here:\n\n{{link}}\n\nWhere it says to ask your administrator, contact whoever manages your account. If you no longer use one of them, you can ignore its line.\n",
+   "html": "<p>These credentials of the account <strong>{{username}}</strong> expire soon: {{what}}.</p><p>Renew each one before it expires, or it will stop working. Where a line names a page of your portal, <a href=\"{{link}}\">sign in to your portal</a>.</p><p>Where it says to ask your administrator, contact whoever manages your account. If you no longer use one of them, you can ignore its line.</p>"
   },
   {
    "id": "layout",
@@ -396,6 +555,382 @@
   }
  ],
  "locales": {
+  "ar": {
+   "templates": {
+    "uma-approval": {
+     "subject": "{{service}}: يطلب أحدهم الوصول إلى مورد تشاركه",
+     "text": "يطلب {{requester}}، عبر {{client}}، الوصول إلى موردك {{resource}} ({{scopes}}). لقد طلبت أن تُسأل في كل مرة.\n\nلا يُسمح بشيء حتى توافق عليه. للموافقة أو الرفض، سجّل الدخول وافتح هذه الصفحة خلال {{expiresMinutes}} دقيقة:\n\n{{link}}\n\nإذا لم تتعرّف على الطلب، فارفضه هناك أو تجاهل هذه الرسالة: ينتهي من تلقاء نفسه.\n",
+     "html": "<p>يطلب <strong>{{requester}}</strong>، عبر <strong>{{client}}</strong>، الوصول إلى موردك <strong>{{resource}}</strong> ({{scopes}}). لقد طلبت أن تُسأل في كل مرة.</p><p>لا يُسمح بشيء حتى توافق عليه. <a href=\"{{link}}\">وافق عليه أو ارفضه</a> خلال {{expiresMinutes}} دقيقة.</p><p>إذا لم تتعرّف على الطلب، فارفضه هناك أو تجاهل هذه الرسالة: ينتهي من تلقاء نفسه.</p>"
+    },
+    "password-reset": {
+     "subject": "أعد تعيين كلمة المرور الخاصة بك في {{service}}",
+     "text": "طلب أحدهم — {{requestedBy}} — إعادة تعيين كلمة المرور للحساب {{username}}.\n\nلاختيار كلمة مرور جديدة، افتح هذا الرابط خلال {{expiresMinutes}} دقيقة:\n\n{{link}}\n\nيعمل الرابط مرة واحدة. إذا لم تطلب ذلك، فيمكنك تجاهل هذه الرسالة: لا يتغير شيء حتى يُستخدم الرابط.\n",
+     "html": "<p>طلب أحدهم &mdash; {{requestedBy}} &mdash; إعادة تعيين كلمة المرور للحساب <strong>{{username}}</strong>.</p><p><a href=\"{{link}}\">اختر كلمة مرور جديدة</a> خلال {{expiresMinutes}} دقيقة. يعمل الرابط مرة واحدة.</p><p>إذا لم تطلب ذلك، فيمكنك تجاهل هذه الرسالة: لا يتغير شيء حتى يُستخدم الرابط.</p>"
+    },
+    "account-activation": {
+     "subject": "فعّل حسابك في {{service}}",
+     "text": "أُنشئ لك حساب، {{username}}.\n\nلاختيار كلمة المرور الخاصة به، افتح هذا الرابط خلال {{expiresMinutes}} دقيقة:\n\n{{link}}\n\nيعمل الرابط مرة واحدة.\n",
+     "html": "<p>أُنشئ لك حساب، <strong>{{username}}</strong>.</p><p><a href=\"{{link}}\">اختر كلمة المرور الخاصة به</a> خلال {{expiresMinutes}} دقيقة. يعمل الرابط مرة واحدة.</p>"
+    },
+    "address-verification": {
+     "subject": "أكّد عنوانك لدى {{service}}",
+     "text": "يسمّي الحساب {{username}} العنوان {{address}} عنوانًا لبريده الإلكتروني.\n\nللتأكيد على أن هذا عنوانك، افتح هذا الرابط خلال {{expiresMinutes}} دقيقة:\n\n{{link}}\n\nإذا لم يكن هذا حسابك، فتجاهل هذه الرسالة.\n",
+     "html": "<p>يسمّي الحساب <strong>{{username}}</strong> العنوان {{address}} عنوانًا لبريده الإلكتروني.</p><p><a href=\"{{link}}\">أكّد أن هذا عنوانك</a> خلال {{expiresMinutes}} دقيقة.</p><p>إذا لم يكن هذا حسابك، فتجاهل هذه الرسالة.</p>"
+    },
+    "pseudonym-verification": {
+     "subject": "أكّد اسمًا يمكنك تسجيل الدخول به لدى {{service}}",
+     "text": "طلب الحساب {{username}} تسجيل الدخول باسم {{address}}.\n\nللتأكيد على أنه يمكنك تسجيل الدخول بهذا الاسم، افتح هذا الرابط خلال {{expiresMinutes}} دقيقة:\n\n{{link}}\n\nإلى أن تفتحه، لا يسجّل هذا الاسم دخولك. إذا لم يكن هذا حسابك، فتجاهل هذه الرسالة.\n",
+     "html": "<p>طلب الحساب <strong>{{username}}</strong> تسجيل الدخول باسم {{address}}.</p><p><a href=\"{{link}}\">أكّد أنك تستطيع تسجيل الدخول بهذا الاسم</a> خلال {{expiresMinutes}} دقيقة. إلى أن تفتحه، لا يسجّل هذا الاسم دخولك.</p><p>إذا لم يكن هذا حسابك، فتجاهل هذه الرسالة.</p>"
+    },
+    "password-changed": {
+     "subject": "تغيّرت كلمة المرور الخاصة بك في {{service}}",
+     "text": "تغيّرت كلمة المرور للحساب {{username}} في {{when}} ({{how}}).\n\nإذا لم تكن أنت، فتواصل الآن مع من يدير حسابك.\n",
+     "html": "<p>تغيّرت كلمة المرور للحساب <strong>{{username}}</strong> في {{when}} ({{how}}).</p><p>إذا لم تكن أنت، فتواصل الآن مع من يدير حسابك.</p>"
+    },
+    "credential-changed": {
+     "subject": "تغيّرت بيانات اعتماد حسابك في {{service}}",
+     "text": "تغيّرت بيانات اعتماد الحساب {{username}} في {{when}}، {{by}}: {{what}}.\n\nإذا لم تكن أنت من فعل ذلك ولم تطلبه، فسجّل الدخول الآن وراجع إعدادات الأمان وسجّل الخروج من جلساتك الأخرى، أو اتصل بمن يدير حسابك.\n",
+     "html": "<p>تغيّرت بيانات اعتماد الحساب <strong>{{username}}</strong> في {{when}}، {{by}}: {{what}}.</p><p>إذا لم تكن أنت من فعل ذلك ولم تطلبه، فسجّل الدخول الآن وراجع إعدادات الأمان وسجّل الخروج من جلساتك الأخرى، أو اتصل بمن يدير حسابك.</p>"
+    },
+    "account-disabled": {
+     "subject": "عُطّل حسابك في {{service}}",
+     "text": "عُطّل الحساب {{username}} في {{when}}. {{why}}\n\nلا يستطيع أحد تسجيل الدخول إليه حتى يُفعَّل من جديد، وقد أُنهيت كل جلسة كان يحتفظ بها.\n",
+     "html": "<p>عُطّل الحساب <strong>{{username}}</strong> في {{when}}. {{why}}</p><p>لا يستطيع أحد تسجيل الدخول إليه حتى يُفعَّل من جديد، وقد أُنهيت كل جلسة كان يحتفظ بها.</p>"
+    },
+    "sessions-ended": {
+     "subject": "تم تسجيل خروجك من {{service}}",
+     "text": "أُنهيت {{count}} من جلسات الحساب {{username}} في {{when}} بواسطة {{by}}.\n\nسجّل الدخول مرة أخرى للمتابعة. إذا لم تكن تتوقع ذلك، فتواصل مع من يدير حسابك.\n",
+     "html": "<p>أُنهيت {{count}} من جلسات الحساب <strong>{{username}}</strong> في {{when}} بواسطة {{by}}.</p><p>سجّل الدخول مرة أخرى للمتابعة. إذا لم تكن تتوقع ذلك، فتواصل مع من يدير حسابك.</p>"
+    },
+    "credential-compromised": {
+     "subject": "وُسمت بيانات اعتماد تابعة لك في {{service}} بأنها مخترقة",
+     "text": "وُسم {{what}} الخاص بالحساب {{username}} بأنه مخترق في {{when}}. {{why}}\n\nلم يعد يعمل. اختر واحدًا جديدًا عند تسجيل الدخول في المرة القادمة، أو اطلب ذلك ممن يدير حسابك.\n",
+     "html": "<p>وُسم {{what}} الخاص بالحساب <strong>{{username}}</strong> بأنه مخترق في {{when}}. {{why}}</p><p>لم يعد يعمل. اختر واحدًا جديدًا عند تسجيل الدخول في المرة القادمة، أو اطلب ذلك ممن يدير حسابك.</p>"
+    },
+    "recovery-started": {
+     "subject": "بدأت استعادة حسابك في {{service}}",
+     "text": "بدأت استعادة الحساب {{username}} في {{when}} بواسطة {{by}}.\n\nإذا لم تكن أنت أو من طلبت منه ذلك، فتواصل الآن مع من يدير حسابك.\n",
+     "html": "<p>بدأت استعادة الحساب <strong>{{username}}</strong> في {{when}} بواسطة {{by}}.</p><p>إذا لم تكن أنت أو من طلبت منه ذلك، فتواصل الآن مع من يدير حسابك.</p>"
+    },
+    "sign-in-alert": {
+     "subject": "تسجيل دخول غير مألوف إلى حسابك في {{service}}",
+     "text": "سجّل أحدهم الدخول إلى الحساب {{username}} في {{when}}، وبدا ذلك غير مألوف: {{what}}.\n\nأين، تقريبًا: {{place}}\nباستخدام: {{device}}\nالطريقة: {{method}}\n\nإذا كنت أنت، فلا داعي لفعل أي شيء. وإن لم تكن، فافتح تسجيلات دخولك الأخيرة وأشر إلى ذلك هناك، ما يسجّل خروج جميع جلساتك، ثم غيّر كلمة المرور:\n\n{{link}}\n",
+     "html": "<p>سجّل أحدهم الدخول إلى الحساب <strong>{{username}}</strong> في {{when}}، وبدا ذلك غير مألوف: {{what}}.</p><p>أين، تقريبًا: {{place}}</p><p>باستخدام: {{device}}</p><p>الطريقة: {{method}}</p><p>إذا كنت أنت، فلا داعي لفعل أي شيء. وإن لم تكن، <a href=\"{{link}}\">فافتح تسجيلات دخولك الأخيرة</a> وأشر إلى ذلك هناك، ما يسجّل خروج جميع جلساتك، ثم غيّر كلمة المرور.</p>"
+    },
+    "sign-in-refusals": {
+     "subject": "محاولات تسجيل دخول مرفوضة على حسابك في {{service}}",
+     "text": "رُفضت {{count}} محاولة لتسجيل الدخول إلى الحساب {{username}} بكلمة مرور خاطئة خلال {{minutes}} دقيقة قبل {{when}}.\n\nإذا كنت أنت، فلا داعي لفعل أي شيء. وإن لم تكن، فقد يحاول أحدهم تخمين كلمة مرورك: سجّل الدخول وراجع تسجيلات دخولك الأخيرة وغيّر كلمة المرور إن كان من الممكن أن تكون معروفة.\n\n{{link}}\n",
+     "html": "<p>رُفضت {{count}} محاولة لتسجيل الدخول إلى الحساب <strong>{{username}}</strong> بكلمة مرور خاطئة خلال {{minutes}} دقيقة قبل {{when}}.</p><p>إذا كنت أنت، فلا داعي لفعل أي شيء. وإن لم تكن، فقد يحاول أحدهم تخمين كلمة مرورك: سجّل الدخول و<a href=\"{{link}}\">راجع تسجيلات دخولك الأخيرة</a> وغيّر كلمة المرور إن كان من الممكن أن تكون معروفة.</p>"
+    },
+    "address-changed": {
+     "subject": "تغيّر عنوان البريد الإلكتروني لحسابك في {{service}}",
+     "text": "تغيّر عنوان البريد الإلكتروني للحساب {{username}} في {{when}} إلى {{address}}. أُرسلت هذه الرسالة إلى العنوان السابق.\n\nإذا لم تكن تتوقع ذلك، فتواصل الآن مع من يدير حسابك.\n",
+     "html": "<p>تغيّر عنوان البريد الإلكتروني للحساب <strong>{{username}}</strong> في {{when}} إلى {{address}}. أُرسلت هذه الرسالة إلى العنوان السابق.</p><p>إذا لم تكن تتوقع ذلك، فتواصل الآن مع من يدير حسابك.</p>"
+    },
+    "account-connected": {
+     "subject": "تم ربط حساب بحسابك في {{service}}",
+     "text": "رُبط حساب لدى {{provider}} بالحساب {{username}} في {{when}}، ويمكن الآن استخدامه لتسجيل الدخول إليه.\n\nإذا لم تكن أنت، فافصل ارتباطه ضمن الحسابات المرتبطة وتواصل الآن مع من يدير حسابك.\n",
+     "html": "<p>رُبط حساب لدى {{provider}} بالحساب <strong>{{username}}</strong> في {{when}}، ويمكن الآن استخدامه لتسجيل الدخول إليه.</p><p>إذا لم تكن أنت، فافصل ارتباطه ضمن الحسابات المرتبطة وتواصل الآن مع من يدير حسابك.</p>"
+    },
+    "registration-attempted": {
+     "subject": "حاول شخص ما التسجيل باستخدام عنوانك في {{service}}",
+     "text": "في {{when}} حاول شخص ما إنشاء حساب جديد باستخدام عنوان البريد الإلكتروني للحساب {{username}}. لم يُنشأ أي حساب ولم يتغير شيء في حسابك.\n\nإذا كنت أنت، فسجّل الدخول بحسابك الحالي بدلاً من ذلك. وإن لم تكن أنت، فلا يلزمك فعل أي شيء.\n",
+     "html": "<p>في {{when}} حاول شخص ما إنشاء حساب جديد باستخدام عنوان البريد الإلكتروني للحساب <strong>{{username}}</strong>. لم يُنشأ أي حساب ولم يتغير شيء في حسابك.</p><p>إذا كنت أنت، فسجّل الدخول بحسابك الحالي بدلاً من ذلك. وإن لم تكن أنت، فلا يلزمك فعل أي شيء.</p>"
+    },
+    "registration-signup": {
+     "subject": "أكمل إنشاء حسابك في {{service}}",
+     "text": "طلب شخص ما إنشاء حساب باستخدام {{address}}.\n\nلاختيار اسم مستخدم وكلمة مرور وإنشائه، افتح هذا الرابط خلال {{expiresMinutes}} دقيقة:\n\n{{link}}\n\nيعمل مرة واحدة. إذا لم تطلب ذلك، فتجاهل هذه الرسالة: لا يُنشأ أي حساب ما لم يُستخدم الرابط.\n",
+     "html": "<p>طلب شخص ما إنشاء حساب باستخدام {{address}}.</p><p><a href=\"{{link}}\">اختر اسم مستخدم وكلمة مرور</a> خلال {{expiresMinutes}} دقيقة. يعمل الرابط مرة واحدة.</p><p>إذا لم تطلب ذلك، فتجاهل هذه الرسالة: لا يُنشأ أي حساب ما لم يُستخدم الرابط.</p>"
+    },
+    "access-request": {
+     "subject": "{{service}}: تطبيق يطلب الوصول",
+     "text": "يطلب التطبيق {{client}} الوصول نيابةً عن الحساب {{username}}: {{rights}}.\n\nلا يُسمح بشيء حتى توافق عليه. للموافقة أو الرفض، سجّل الدخول وافتح هذه الصفحة خلال {{expiresMinutes}} دقيقة:\n\n{{link}}\n\nإذا لم تتعرّف على الطلب، فارفضه هناك أو تجاهل هذه الرسالة: ينتهي من تلقاء نفسه.\n",
+     "html": "<p>يطلب التطبيق <strong>{{client}}</strong> الوصول نيابةً عن الحساب <strong>{{username}}</strong>: {{rights}}.</p><p>لا يُسمح بشيء حتى توافق عليه. <a href=\"{{link}}\">وافق عليه أو ارفضه</a> خلال {{expiresMinutes}} دقيقة.</p><p>إذا لم تتعرّف على الطلب، فارفضه هناك أو تجاهل هذه الرسالة: ينتهي من تلقاء نفسه.</p>"
+    },
+    "authzen-access-request": {
+     "subject": "{{service}}: طلب وصول ينتظر موافقتك",
+     "text": "يسمّيك طلب وصول، {{username}}، أحد المعتمدين له: يطلب {{subject}} {{action}} {{resource}} في التطبيق {{application}}، عبر {{requester}}.\n\nلا يُسمح بشيء حتى يوافق عليه أحد المعتمدين. للموافقة أو الرفض، سجّل الدخول وافتح هذه الصفحة خلال {{expiresMinutes}} دقيقة:\n\n{{link}}\n\nإذا لم تتعرّف على الطلب، فارفضه هناك أو تجاهل هذه الرسالة: ينتهي من تلقاء نفسه.\n",
+     "html": "<p>يسمّيك طلب وصول، <strong>{{username}}</strong>، أحد المعتمدين له: يطلب <strong>{{subject}}</strong> <strong>{{action}}</strong> <strong>{{resource}}</strong> في التطبيق <strong>{{application}}</strong>، عبر {{requester}}.</p><p>لا يُسمح بشيء حتى يوافق عليه أحد المعتمدين. <a href=\"{{link}}\">وافق عليه أو ارفضه</a> خلال {{expiresMinutes}} دقيقة.</p><p>إذا لم تتعرّف على الطلب، فارفضه هناك أو تجاهل هذه الرسالة: ينتهي من تلقاء نفسه.</p>"
+    },
+    "authzen-emergency-access": {
+     "subject": "{{service}}: مُنح وصول طارئ، لمراجعتك",
+     "text": "مُنح وصول طارئ فورًا، من دون معتمد، لطلب يسمّيك، {{username}}، أحد المعتمدين له: يجوز لـ {{subject}} {{action}} {{resource}} في التطبيق {{application}}، عبر {{requester}}، لمدة قصيرة.\n\nالتبرير المقدَّم: {{justification}}\n\nتسمح السياسة بوصول طارئ إلى هذا. راجعه، واسحبه إذا لم يكن مبررًا:\n\n{{link}}\n",
+     "html": "<p>مُنح وصول طارئ فورًا، من دون معتمد، لطلب يسمّيك، <strong>{{username}}</strong>، أحد المعتمدين له: يجوز لـ <strong>{{subject}}</strong> <strong>{{action}}</strong> <strong>{{resource}}</strong> في التطبيق <strong>{{application}}</strong>، عبر {{requester}}، لمدة قصيرة.</p><p>التبرير المقدَّم: {{justification}}</p><p>تسمح السياسة بوصول طارئ إلى هذا. <a href=\"{{link}}\">راجعه</a>، واسحبه إذا لم يكن مبررًا.</p>"
+    },
+    "authzen-access-revoked": {
+     "subject": "{{service}}: أُلغيت موافقة على طلب وصول قدّمته",
+     "text": "أُلغيت موافقة على طلب وصول قدّمته، {{username}}، بواسطة {{approver}}.\n\nطلب {{subject}} أن {{action}} {{resource}} في التطبيق {{application}}. لم تعد تلك الموافقة سارية. التقييم اللاحق الذي يحملها غير موافق عليه. قدّم طلب وصول جديد إذا كان الوصول لا يزال مطلوباً.\n",
+     "html": "<p>أُلغيت موافقة على طلب وصول قدّمته، <strong>{{username}}</strong>، بواسطة <strong>{{approver}}</strong>.</p><p>طلب <strong>{{subject}}</strong> أن <strong>{{action}}</strong> <strong>{{resource}}</strong> في التطبيق <strong>{{application}}</strong>. لم تعد تلك الموافقة سارية. التقييم اللاحق الذي يحملها غير موافق عليه. قدّم طلب وصول جديد إذا كان الوصول لا يزال مطلوباً.</p>"
+    },
+    "pki-pin-status": {
+     "subject": "{{service}}: تغيّرت حالة شهادة يعتمد عليها نطاق الثقة هذا",
+     "text": "وجد التدقيق اليومي للشهادات التي يعتمد عليها نطاق الثقة هذا هذه التغييرات:\n\n{{changes}}\n\nتعرض صفحة ثقة PKI في وحدة تحكم المسؤول كل واحدة منها. تتلقى هذه الرسالة لأن لديك Admin Write في نطاق الثقة هذا.\n",
+     "html": "<p>وجد التدقيق اليومي للشهادات التي يعتمد عليها نطاق الثقة هذا هذه التغييرات:</p><p>{{changes}}</p><p>تعرض صفحة ثقة PKI في وحدة تحكم المسؤول كل واحدة منها. تتلقى هذه الرسالة لأن لديك Admin Write في نطاق الثقة هذا.</p>"
+    },
+    "administrator-alert": {
+     "subject": "{{service}}: {{act}} للحساب {{username}}",
+     "text": "نفّذت هذه الخدمة، لا شخص، إجراءً على الحساب {{username}} في {{when}}: {{act}}.\n\n{{why}}\n\nتتلقى هذه الرسالة لأن لديك Admin Write في نطاق الثقة هذا.\n",
+     "html": "<p>نفّذت هذه الخدمة، لا شخص، إجراءً على الحساب <strong>{{username}}</strong> في {{when}}: {{act}}.</p><p>{{why}}</p><p>تتلقى هذه الرسالة لأن لديك Admin Write في نطاق الثقة هذا.</p>"
+    },
+    "sign-in-code": {
+     "subject": "رمزك لتسجيل الدخول إلى {{service}}: {{code}}",
+     "text": "رمزك لتسجيل الدخول إلى {{service}} بصفة {{username}} هو:\n\n    {{code}}\n\nيعمل مرة واحدة، لمدة {{minutes}} دقيقة. لن يطلبه منك أحد من {{service}} أبدًا.\n\nإذا لم تكن تسجّل الدخول، فإن شخصًا يعرف اسم حسابك يحاول ذلك: تجاهل هذا الرمز، وفكّر في تغيير كلمة المرور.\n",
+     "html": "<p>رمزك لتسجيل الدخول إلى {{service}} بصفة <strong>{{username}}</strong> هو:</p><p><strong>{{code}}</strong></p><p>يعمل مرة واحدة، لمدة {{minutes}} دقيقة. لن يطلبه منك أحد من {{service}} أبدًا.</p><p>إذا لم تكن تسجّل الدخول، فإن شخصًا يعرف اسم حسابك يحاول ذلك: تجاهل هذا الرمز، وفكّر في تغيير كلمة المرور.</p>"
+    },
+    "sign-in-link": {
+     "subject": "رابطك لتسجيل الدخول إلى {{service}}",
+     "text": "لإتمام تسجيل الدخول إلى {{service}} بصفة {{username}}، افتح هذا الرابط في المتصفح الذي بدأت فيه تسجيل الدخول، خلال {{minutes}} دقيقة:\n\n{{signin}}\n\nيعمل مرة واحدة، وفي ذلك المتصفح فقط.\n\nإذا لم تكن تسجّل الدخول، فتجاهل هذه الرسالة: لا يستطيع الرابط تسجيل دخول أي شخص آخر.\n",
+     "html": "<p>لإتمام تسجيل الدخول إلى {{service}} بصفة <strong>{{username}}</strong>، <a href=\"{{signin}}\">افتح هذا الرابط</a> في المتصفح الذي بدأت فيه تسجيل الدخول، خلال {{minutes}} دقيقة.</p><p>يعمل مرة واحدة، وفي ذلك المتصفح فقط.</p><p>إذا لم تكن تسجّل الدخول، فتجاهل هذه الرسالة: لا يستطيع الرابط تسجيل دخول أي شخص آخر.</p>"
+    },
+    "report-ready": {
+     "subject": "تقريرك لدى {{service}} هو {{status}}",
+     "text": "التقرير {{definition}} الخاص بـ {{username}} هو {{status}}.\n\nافتحه:\n\n{{report}}\n",
+     "html": "<p>التقرير <strong>{{definition}}</strong> الخاص بـ {{username}} هو {{status}}.</p><p><a href=\"{{report}}\">افتحه</a>.</p>"
+    },
+    "post-login-reminder": {
+     "subject": "سجّل مفتاح مرور ما بعد الكم لـ {{service}}",
+     "text": "يطلب {{service}} من {{username}} تسجيل مفتاح مرور جديد يستخدم التشفير ما بعد الكم (ML-DSA).\n\nسجّل الدخول من هنا، وسيُطلب منك تسجيله مباشرة بعد تسجيل الدخول:\n\n{{signin}}\n\nلا يفتح الرابط سوى صفحة تسجيل الدخول. لا يسجّل دخولك ولا يحمل أي شيء عن حسابك. إذا لم تكن تتوقع هذه الرسالة، فتجاهلها، أو اسأل من يدير حسابك.\n",
+     "html": "<p>يطلب {{service}} من <strong>{{username}}</strong> تسجيل مفتاح مرور جديد يستخدم التشفير ما بعد الكم (ML-DSA).</p><p><a href=\"{{signin}}\">سجّل الدخول</a>، وسيُطلب منك تسجيله مباشرة بعد تسجيل الدخول.</p><p>لا يفتح الرابط سوى صفحة تسجيل الدخول. لا يسجّل دخولك ولا يحمل أي شيء عن حسابك. إذا لم تكن تتوقع هذه الرسالة، فتجاهلها، أو اسأل من يدير حسابك.</p>"
+    },
+    "reset-refused-attempt": {
+     "subject": "حاول أحدهم إعادة تعيين كلمة المرور الخاصة بك في {{service}}",
+     "text": "في {{when}} طلب أحدهم إعادة تعيين كلمة المرور للحساب {{username}}، وذكر هذا العنوان، وقدّم رمز استرداد ليس من رموزك. لم يتغيّر شيء ولم يُرسل رابط لإعادة التعيين.\n\nإذا كنت أنت، فأعد المحاولة برمز استرداد غير مستخدم. إذا لم تكن أنت، فإن أحدًا يعرف اسم حسابك وعنوانك؛ تواصل مع من يدير حسابك.\n",
+     "html": "<p>في {{when}} طلب أحدهم إعادة تعيين كلمة المرور للحساب <strong>{{username}}</strong>، وذكر هذا العنوان، وقدّم رمز استرداد ليس من رموزك. لم يتغيّر شيء ولم يُرسل رابط لإعادة التعيين.</p><p>إذا كنت أنت، فأعد المحاولة برمز استرداد غير مستخدم. إذا لم تكن أنت، فإن أحدًا يعرف اسم حسابك وعنوانك؛ تواصل مع من يدير حسابك.</p>"
+    },
+    "test-message": {
+     "subject": "رسالة اختبار من {{service}}",
+     "text": "هذه رسالة اختبار، أُرسلت في {{when}} عبر النقل {{transport}} بناءً على طلب {{username}}.\n",
+     "html": "<p>هذه رسالة اختبار، أُرسلت في {{when}} عبر النقل {{transport}} بناءً على طلب <strong>{{username}}</strong>.</p>"
+    },
+    "post-login-reminder-mail-encryption": {
+     "subject": "سجّل مفتاحًا لما بعد الكم لتشفير بريدك في {{service}}",
+     "text": "تطلب {{service}} من {{username}} تسجيل مفتاح جديد لتشفير البريد يستخدم تشفير ما بعد الكم (ML-KEM): مفتاح OpenPGP أو شهادة S/MIME. البريد المشفّر اليوم بمفتاح تقليدي يمكن قراءته متى كُسر ذلك المفتاح.\n\nسجّل الدخول هنا، وسيُطلب منك تسجيله بعد تسجيل الدخول مباشرة:\n\n{{signin}}\n\nالرابط يفتح صفحة تسجيل الدخول فقط. لا يسجّل دخولك ولا يحمل أي شيء عن حسابك. إذا لم تكن تتوقع هذه الرسالة فتجاهلها، أو اسأل من يدير حسابك.\n",
+     "html": "<p>تطلب {{service}} من <strong>{{username}}</strong> تسجيل مفتاح جديد لتشفير البريد يستخدم تشفير ما بعد الكم (ML-KEM): مفتاح OpenPGP أو شهادة S/MIME. البريد المشفّر اليوم بمفتاح تقليدي يمكن قراءته متى كُسر ذلك المفتاح.</p><p><a href=\"{{signin}}\">سجّل الدخول</a>، وسيُطلب منك تسجيله بعد تسجيل الدخول مباشرة.</p><p>الرابط يفتح صفحة تسجيل الدخول فقط. لا يسجّل دخولك ولا يحمل أي شيء عن حسابك. إذا لم تكن تتوقع هذه الرسالة فتجاهلها، أو اسأل من يدير حسابك.</p>"
+    },
+    "post-login-reminder-piv-reissue": {
+     "subject": "جدّد شهادة PIV الخاصة بك في {{service}}",
+     "text": "تطلب {{service}} من {{username}} إصدار شهادة جديدة للبطاقة الذكية PIV أو مفتاح الأمان المستخدم في تسجيل الدخول: الشهادة الموجودة عليه موقّعة بخوارزمية تقليدية، أو ستنتهي صلاحيتها قريبًا. أحضر البطاقة معك، وأداة تُنشئ منها طلب شهادة، مثل ykman.\n\nسجّل الدخول هنا، وسيُطلب منك إصدارها بعد تسجيل الدخول مباشرة:\n\n{{signin}}\n\nالرابط يفتح صفحة تسجيل الدخول فقط. لا يسجّل دخولك ولا يحمل أي شيء عن حسابك. إذا لم تكن تتوقع هذه الرسالة فتجاهلها، أو اسأل من يدير حسابك.\n",
+     "html": "<p>تطلب {{service}} من <strong>{{username}}</strong> إصدار شهادة جديدة للبطاقة الذكية PIV أو مفتاح الأمان المستخدم في تسجيل الدخول: الشهادة الموجودة عليه موقّعة بخوارزمية تقليدية، أو ستنتهي صلاحيتها قريبًا. أحضر البطاقة معك، وأداة تُنشئ منها طلب شهادة، مثل ykman.</p><p><a href=\"{{signin}}\">سجّل الدخول</a>، وسيُطلب منك إصدارها بعد تسجيل الدخول مباشرة.</p><p>الرابط يفتح صفحة تسجيل الدخول فقط. لا يسجّل دخولك ولا يحمل أي شيء عن حسابك. إذا لم تكن تتوقع هذه الرسالة فتجاهلها، أو اسأل من يدير حسابك.</p>"
+    },
+    "credential-expiring": {
+     "subject": "تنتهي قريبًا صلاحية بيانات اعتماد لحسابك في {{service}}",
+     "text": "تنتهي قريبًا صلاحية بيانات الاعتماد هذه للحساب {{username}}: {{what}}.\n\nجدّد كلًا منها قبل انتهاء صلاحيته، وإلا فسيتوقف عن العمل. حيث يذكر سطرٌ صفحةً من بوابتك، سجّل الدخول إليها من هنا:\n\n{{link}}\n\nوحيث يطلب منك أن تسأل المسؤول، تواصل مع من يدير حسابك. وإذا لم تعد تستخدم أحدها، فيمكنك تجاهل سطره.\n",
+     "html": "<p>تنتهي قريبًا صلاحية بيانات الاعتماد هذه للحساب <strong>{{username}}</strong>: {{what}}.</p><p>جدّد كلًا منها قبل انتهاء صلاحيته، وإلا فسيتوقف عن العمل. حيث يذكر سطرٌ صفحةً من بوابتك، <a href=\"{{link}}\">سجّل الدخول إلى بوابتك</a>.</p><p>وحيث يطلب منك أن تسأل المسؤول، تواصل مع من يدير حسابك. وإذا لم تعد تستخدم أحدها، فيمكنك تجاهل سطره.</p>"
+    },
+    "second-factor-refused": {
+     "subject": "أُوقف تسجيل دخول إلى حسابك في {{service}} عند الخطوة الثانية",
+     "text": "في {{when}} نجحت خطوة تسجيل الدخول الأولى للحساب {{username}}، ثم رُفضت الخطوة الثانية ({{method}}).\n\nإذا كنت أنت، فلا شيء عليك فعله. وإلا {{advice}}، وراجع طرق تسجيل الدخول وعمليات تسجيل الدخول الأخيرة:\n\n{{link}}\n",
+     "html": "<p>في {{when}} نجحت خطوة تسجيل الدخول الأولى للحساب <strong>{{username}}</strong>، ثم رُفضت الخطوة الثانية ({{method}}).</p><p>إذا كنت أنت، فلا شيء عليك فعله. وإلا {{advice}}، و<a href=\"{{link}}\">راجع طرق تسجيل الدخول وعمليات تسجيل الدخول الأخيرة</a>.</p>"
+    }
+   },
+   "layout": {
+    "subject": "{{subject}}",
+    "text": "{{content}}\n-- \n{{service}} ({{realm}})\nوصلك هذا لأنه {{reason}}.\n",
+    "html": "<div>{{content}}</div><hr><p><small>{{service}} ({{realm}}). وصلك هذا لأنه {{reason}}.</small></p>"
+   },
+   "categories": {
+    "security": {
+     "reason": "إشعار أمني بشأن حسابك، ولا يمكن إيقافه",
+     "encryptedSubject": "إشعار أمني من {{service}}"
+    },
+    "account": {
+     "reason": "ما طلبته أنت أو أحد المسؤولين",
+     "encryptedSubject": "رسالة من {{service}}"
+    },
+    "notification": {
+     "reason": "إشعار يمكنك إيقافه في بوابتك",
+     "encryptedSubject": "إشعار من {{service}}"
+    }
+   }
+  },
+  "de": {
+   "templates": {
+    "uma-approval": {
+     "subject": "{{service}}: jemand bittet um Zugriff auf eine Ressource, die Sie freigeben",
+     "text": "{{requester}} bittet über {{client}} darum, auf Ihre Ressource {{resource}} ({{scopes}}) zuzugreifen. Sie haben darum gebeten, jedes Mal gefragt zu werden.\n\nNichts ist erlaubt, bis Sie es genehmigen. Um es zu genehmigen oder zu verweigern, melden Sie sich an und öffnen Sie diese Seite innerhalb von {{expiresMinutes}} Minuten:\n\n{{link}}\n\nWenn Sie die Anfrage nicht erkennen, verweigern Sie sie dort oder ignorieren Sie diese Nachricht: sie läuft von selbst ab.\n",
+     "html": "<p><strong>{{requester}}</strong> bittet über <strong>{{client}}</strong> darum, auf Ihre Ressource <strong>{{resource}}</strong> ({{scopes}}) zuzugreifen. Sie haben darum gebeten, jedes Mal gefragt zu werden.</p><p>Nichts ist erlaubt, bis Sie es genehmigen. <a href=\"{{link}}\">Genehmigen oder verweigern</a> innerhalb von {{expiresMinutes}} Minuten.</p><p>Wenn Sie die Anfrage nicht erkennen, verweigern Sie sie dort oder ignorieren Sie diese Nachricht: sie läuft von selbst ab.</p>"
+    },
+    "password-reset": {
+     "subject": "Setzen Sie Ihr Passwort für {{service}} zurück",
+     "text": "Jemand — {{requestedBy}} — hat darum gebeten, das Passwort des Kontos {{username}} zurückzusetzen.\n\nUm ein neues Passwort zu wählen, öffnen Sie diesen Link innerhalb von {{expiresMinutes}} Minuten:\n\n{{link}}\n\nEr funktioniert einmal. Wenn Sie dies nicht angefordert haben, können Sie diese Nachricht ignorieren: nichts ändert sich, bis der Link verwendet wird.\n",
+     "html": "<p>Jemand &mdash; {{requestedBy}} &mdash; hat darum gebeten, das Passwort des Kontos <strong>{{username}}</strong> zurückzusetzen.</p><p><a href=\"{{link}}\">Ein neues Passwort wählen</a> innerhalb von {{expiresMinutes}} Minuten. Der Link funktioniert einmal.</p><p>Wenn Sie dies nicht angefordert haben, können Sie diese Nachricht ignorieren: nichts ändert sich, bis der Link verwendet wird.</p>"
+    },
+    "account-activation": {
+     "subject": "Aktivieren Sie Ihr Konto für {{service}}",
+     "text": "Ein Konto, {{username}}, wurde für Sie erstellt.\n\nUm sein Passwort zu wählen, öffnen Sie diesen Link innerhalb von {{expiresMinutes}} Minuten:\n\n{{link}}\n\nEr funktioniert einmal.\n",
+     "html": "<p>Ein Konto, <strong>{{username}}</strong>, wurde für Sie erstellt.</p><p><a href=\"{{link}}\">Sein Passwort wählen</a> innerhalb von {{expiresMinutes}} Minuten. Der Link funktioniert einmal.</p>"
+    },
+    "address-verification": {
+     "subject": "Bestätigen Sie Ihre Adresse für {{service}}",
+     "text": "Das Konto {{username}} nennt {{address}} als seine E-Mail-Adresse.\n\nUm zu bestätigen, dass dies Ihre Adresse ist, öffnen Sie diesen Link innerhalb von {{expiresMinutes}} Minuten:\n\n{{link}}\n\nWenn dies nicht Ihr Konto ist, ignorieren Sie diese Nachricht.\n",
+     "html": "<p>Das Konto <strong>{{username}}</strong> nennt {{address}} als seine E-Mail-Adresse.</p><p><a href=\"{{link}}\">Bestätigen, dass dies Ihre Adresse ist</a> innerhalb von {{expiresMinutes}} Minuten.</p><p>Wenn dies nicht Ihr Konto ist, ignorieren Sie diese Nachricht.</p>"
+    },
+    "pseudonym-verification": {
+     "subject": "Bestätigen Sie einen Namen, mit dem Sie sich bei {{service}} anmelden können",
+     "text": "Das Konto {{username}} hat darum gebeten, sich als {{address}} anzumelden.\n\nUm zu bestätigen, dass Sie sich mit diesem Namen anmelden können, öffnen Sie diesen Link innerhalb von {{expiresMinutes}} Minuten:\n\n{{link}}\n\nBis Sie ihn öffnen, meldet Sie dieser Name nicht an. Wenn dies nicht Ihr Konto ist, ignorieren Sie diese Nachricht.\n",
+     "html": "<p>Das Konto <strong>{{username}}</strong> hat darum gebeten, sich als {{address}} anzumelden.</p><p><a href=\"{{link}}\">Bestätigen, dass Sie sich mit diesem Namen anmelden können</a> innerhalb von {{expiresMinutes}} Minuten. Bis Sie ihn öffnen, meldet Sie dieser Name nicht an.</p><p>Wenn dies nicht Ihr Konto ist, ignorieren Sie diese Nachricht.</p>"
+    },
+    "password-changed": {
+     "subject": "Ihr Passwort für {{service}} wurde geändert",
+     "text": "Das Passwort des Kontos {{username}} wurde um {{when}} geändert ({{how}}).\n\nWenn Sie das nicht waren, wenden Sie sich umgehend an die Person, die Ihr Konto verwaltet.\n",
+     "html": "<p>Das Passwort des Kontos <strong>{{username}}</strong> wurde um {{when}} geändert ({{how}}).</p><p>Wenn Sie das nicht waren, wenden Sie sich umgehend an die Person, die Ihr Konto verwaltet.</p>"
+    },
+    "credential-changed": {
+     "subject": "Die Anmeldedaten Ihres {{service}}-Kontos wurden geändert",
+     "text": "Die Anmeldedaten des Kontos {{username}} wurden am {{when}} geändert, {{by}}: {{what}}.\n\nWenn Sie das nicht waren und es nicht veranlasst haben, melden Sie sich jetzt an, prüfen Sie Ihre Sicherheitseinstellungen und beenden Sie Ihre anderen Sitzungen, oder wenden Sie sich an die Person, die Ihr Konto verwaltet.\n",
+     "html": "<p>Die Anmeldedaten des Kontos <strong>{{username}}</strong> wurden am {{when}} geändert, {{by}}: {{what}}.</p><p>Wenn Sie das nicht waren und es nicht veranlasst haben, melden Sie sich jetzt an, prüfen Sie Ihre Sicherheitseinstellungen und beenden Sie Ihre anderen Sitzungen, oder wenden Sie sich an die Person, die Ihr Konto verwaltet.</p>"
+    },
+    "account-disabled": {
+     "subject": "Ihr Konto für {{service}} wurde deaktiviert",
+     "text": "Das Konto {{username}} wurde um {{when}} deaktiviert. {{why}}\n\nNiemand kann sich mit diesem Konto anmelden, bis es wieder aktiviert wird, und jede Sitzung, die es hielt, wurde beendet.\n",
+     "html": "<p>Das Konto <strong>{{username}}</strong> wurde um {{when}} deaktiviert. {{why}}</p><p>Niemand kann sich mit diesem Konto anmelden, bis es wieder aktiviert wird, und jede Sitzung, die es hielt, wurde beendet.</p>"
+    },
+    "sessions-ended": {
+     "subject": "Sie wurden von {{service}} abgemeldet",
+     "text": "{{count}} Sitzung(en) des Kontos {{username}} wurden um {{when}} von {{by}} beendet.\n\nMelden Sie sich erneut an, um fortzufahren. Wenn Sie dies nicht erwartet haben, wenden Sie sich an die Person, die Ihr Konto verwaltet.\n",
+     "html": "<p>{{count}} Sitzung(en) des Kontos <strong>{{username}}</strong> wurden um {{when}} von {{by}} beendet.</p><p>Melden Sie sich erneut an, um fortzufahren. Wenn Sie dies nicht erwartet haben, wenden Sie sich an die Person, die Ihr Konto verwaltet.</p>"
+    },
+    "credential-compromised": {
+     "subject": "Anmeldedaten von Ihnen für {{service}} wurden als kompromittiert markiert",
+     "text": "{{what}} des Kontos {{username}} wurde um {{when}} als kompromittiert markiert. {{why}}\n\nEs funktioniert nicht mehr. Wählen Sie beim nächsten Anmelden ein neues, oder bitten Sie die Person, die Ihr Konto verwaltet.\n",
+     "html": "<p>{{what}} des Kontos <strong>{{username}}</strong> wurde um {{when}} als kompromittiert markiert. {{why}}</p><p>Es funktioniert nicht mehr. Wählen Sie beim nächsten Anmelden ein neues, oder bitten Sie die Person, die Ihr Konto verwaltet.</p>"
+    },
+    "recovery-started": {
+     "subject": "Die Wiederherstellung Ihres Kontos für {{service}} wurde gestartet",
+     "text": "Die Wiederherstellung des Kontos {{username}} wurde um {{when}} von {{by}} gestartet.\n\nWenn das weder Sie waren noch jemand, den Sie darum gebeten haben, wenden Sie sich umgehend an die Person, die Ihr Konto verwaltet.\n",
+     "html": "<p>Die Wiederherstellung des Kontos <strong>{{username}}</strong> wurde um {{when}} von {{by}} gestartet.</p><p>Wenn das weder Sie waren noch jemand, den Sie darum gebeten haben, wenden Sie sich umgehend an die Person, die Ihr Konto verwaltet.</p>"
+    },
+    "sign-in-alert": {
+     "subject": "Eine ungewöhnliche Anmeldung bei Ihrem {{service}}-Konto",
+     "text": "Jemand hat sich am {{when}} beim Konto {{username}} angemeldet, und es wirkte ungewöhnlich: {{what}}.\n\nWo, ungefähr: {{place}}\nWomit: {{device}}\nWie: {{method}}\n\nWenn Sie das waren, ist nichts zu tun. Andernfalls öffnen Sie Ihre letzten Anmeldungen und sagen Sie es dort – damit werden alle Ihre Sitzungen beendet – und ändern Sie dann Ihr Passwort:\n\n{{link}}\n",
+     "html": "<p>Jemand hat sich am {{when}} beim Konto <strong>{{username}}</strong> angemeldet, und es wirkte ungewöhnlich: {{what}}.</p><p>Wo, ungefähr: {{place}}</p><p>Womit: {{device}}</p><p>Wie: {{method}}</p><p>Wenn Sie das waren, ist nichts zu tun. Andernfalls <a href=\"{{link}}\">öffnen Sie Ihre letzten Anmeldungen</a> und sagen Sie es dort – damit werden alle Ihre Sitzungen beendet – und ändern Sie dann Ihr Passwort.</p>"
+    },
+    "sign-in-refusals": {
+     "subject": "Abgelehnte Anmeldeversuche bei Ihrem {{service}}-Konto",
+     "text": "{{count}} Versuche, sich mit einem falschen Passwort beim Konto {{username}} anzumelden, wurden in den {{minutes}} Minute(n) vor {{when}} abgelehnt.\n\nWenn Sie das waren, ist nichts zu tun. Andernfalls versucht vielleicht jemand, Ihr Passwort zu erraten: Melden Sie sich an, prüfen Sie Ihre letzten Anmeldungen und ändern Sie Ihr Passwort, falls es bekannt sein könnte.\n\n{{link}}\n",
+     "html": "<p>{{count}} Versuche, sich mit einem falschen Passwort beim Konto <strong>{{username}}</strong> anzumelden, wurden in den {{minutes}} Minute(n) vor {{when}} abgelehnt.</p><p>Wenn Sie das waren, ist nichts zu tun. Andernfalls versucht vielleicht jemand, Ihr Passwort zu erraten: Melden Sie sich an, <a href=\"{{link}}\">prüfen Sie Ihre letzten Anmeldungen</a> und ändern Sie Ihr Passwort, falls es bekannt sein könnte.</p>"
+    },
+    "address-changed": {
+     "subject": "Die E-Mail-Adresse Ihres Kontos für {{service}} wurde geändert",
+     "text": "Die E-Mail-Adresse des Kontos {{username}} wurde um {{when}} zu {{address}} geändert. Diese Nachricht ging an die Adresse, die es zuvor hatte.\n\nWenn Sie dies nicht erwartet haben, wenden Sie sich umgehend an die Person, die Ihr Konto verwaltet.\n",
+     "html": "<p>Die E-Mail-Adresse des Kontos <strong>{{username}}</strong> wurde um {{when}} zu {{address}} geändert. Diese Nachricht ging an die Adresse, die es zuvor hatte.</p><p>Wenn Sie dies nicht erwartet haben, wenden Sie sich umgehend an die Person, die Ihr Konto verwaltet.</p>"
+    },
+    "account-connected": {
+     "subject": "Ein Konto wurde mit Ihrem Konto für {{service}} verbunden",
+     "text": "Ein Konto bei {{provider}} wurde um {{when}} mit dem Konto {{username}} verbunden und kann nun verwendet werden, um sich damit anzumelden.\n\nWenn Sie das nicht waren, trennen Sie es unter Verbundene Konten und wenden Sie sich umgehend an die Person, die Ihr Konto verwaltet.\n",
+     "html": "<p>Ein Konto bei {{provider}} wurde um {{when}} mit dem Konto <strong>{{username}}</strong> verbunden und kann nun verwendet werden, um sich damit anzumelden.</p><p>Wenn Sie das nicht waren, trennen Sie es unter Verbundene Konten und wenden Sie sich umgehend an die Person, die Ihr Konto verwaltet.</p>"
+    },
+    "registration-attempted": {
+     "subject": "Jemand hat versucht, sich mit Ihrer Adresse für {{service}} zu registrieren",
+     "text": "Um {{when}} hat jemand versucht, ein neues Konto mit der E-Mail-Adresse des Kontos {{username}} zu erstellen. Es wurde kein Konto erstellt, und an Ihrem Konto hat sich nichts geändert.\n\nWenn Sie das waren, melden Sie sich stattdessen mit Ihrem bestehenden Konto an. Wenn nicht, müssen Sie nichts tun.\n",
+     "html": "<p>Um {{when}} hat jemand versucht, ein neues Konto mit der E-Mail-Adresse des Kontos <strong>{{username}}</strong> zu erstellen. Es wurde kein Konto erstellt, und an Ihrem Konto hat sich nichts geändert.</p><p>Wenn Sie das waren, melden Sie sich stattdessen mit Ihrem bestehenden Konto an. Wenn nicht, müssen Sie nichts tun.</p>"
+    },
+    "registration-signup": {
+     "subject": "{{service}}: Schließen Sie die Erstellung Ihres Kontos ab",
+     "text": "Jemand hat darum gebeten, ein Konto mit {{address}} zu erstellen.\n\nUm einen Benutzernamen und ein Passwort zu wählen und es zu erstellen, öffnen Sie diesen Link innerhalb von {{expiresMinutes}} Minuten:\n\n{{link}}\n\nEr funktioniert einmal. Wenn Sie das nicht angefordert haben, ignorieren Sie diese Nachricht: Ohne den Link wird kein Konto erstellt.\n",
+     "html": "<p>Jemand hat darum gebeten, ein Konto mit {{address}} zu erstellen.</p><p><a href=\"{{link}}\">Wählen Sie einen Benutzernamen und ein Passwort</a> innerhalb von {{expiresMinutes}} Minuten. Der Link funktioniert einmal.</p><p>Wenn Sie das nicht angefordert haben, ignorieren Sie diese Nachricht: Ohne den Link wird kein Konto erstellt.</p>"
+    },
+    "access-request": {
+     "subject": "{{service}}: eine Anwendung bittet um Zugriff",
+     "text": "Die Anwendung {{client}} bittet im Namen des Kontos {{username}} um Zugriff: {{rights}}.\n\nNichts ist erlaubt, bis Sie es genehmigen. Um es zu genehmigen oder abzulehnen, melden Sie sich an und öffnen Sie diese Seite innerhalb von {{expiresMinutes}} Minuten:\n\n{{link}}\n\nWenn Sie die Anfrage nicht erkennen, lehnen Sie sie dort ab oder ignorieren Sie diese Nachricht: sie läuft von selbst ab.\n",
+     "html": "<p>Die Anwendung <strong>{{client}}</strong> bittet im Namen des Kontos <strong>{{username}}</strong> um Zugriff: {{rights}}.</p><p>Nichts ist erlaubt, bis Sie es genehmigen. <a href=\"{{link}}\">Genehmigen oder ablehnen</a> innerhalb von {{expiresMinutes}} Minuten.</p><p>Wenn Sie die Anfrage nicht erkennen, lehnen Sie sie dort ab oder ignorieren Sie diese Nachricht: sie läuft von selbst ab.</p>"
+    },
+    "authzen-access-request": {
+     "subject": "{{service}}: eine Zugriffsanfrage wartet auf Ihre Genehmigung",
+     "text": "Eine Zugriffsanfrage nennt Sie, {{username}}, als eine ihrer genehmigenden Personen: {{subject}} bittet darum, {{action}} {{resource}} in der Anwendung {{application}}, über {{requester}}.\n\nNichts ist erlaubt, bis eine genehmigende Person es genehmigt. Um es zu genehmigen oder abzulehnen, melden Sie sich an und öffnen Sie diese Seite innerhalb von {{expiresMinutes}} Minuten:\n\n{{link}}\n\nWenn Sie die Anfrage nicht erkennen, lehnen Sie sie dort ab oder ignorieren Sie diese Nachricht: sie läuft von selbst ab.\n",
+     "html": "<p>Eine Zugriffsanfrage nennt Sie, <strong>{{username}}</strong>, als eine ihrer genehmigenden Personen: <strong>{{subject}}</strong> bittet darum, <strong>{{action}}</strong> <strong>{{resource}}</strong> in der Anwendung <strong>{{application}}</strong>, über {{requester}}.</p><p>Nichts ist erlaubt, bis eine genehmigende Person es genehmigt. <a href=\"{{link}}\">Genehmigen oder ablehnen</a> innerhalb von {{expiresMinutes}} Minuten.</p><p>Wenn Sie die Anfrage nicht erkennen, lehnen Sie sie dort ab oder ignorieren Sie diese Nachricht: sie läuft von selbst ab.</p>"
+    },
+    "authzen-emergency-access": {
+     "subject": "{{service}}: Notfallzugriff wurde gewährt und muss geprüft werden",
+     "text": "Notfallzugriff wurde sofort gewährt, ohne genehmigende Person, für eine Anfrage, die Sie, {{username}}, als eine ihrer genehmigenden Personen nennt: {{subject}} darf {{action}} {{resource}} in der Anwendung {{application}}, über {{requester}}, für kurze Zeit.\n\nDie angegebene Begründung: {{justification}}\n\nDie Richtlinie erlaubt hierfür Notfallzugriff. Prüfen Sie ihn und widerrufen Sie ihn, wenn er nicht gerechtfertigt war:\n\n{{link}}\n",
+     "html": "<p>Notfallzugriff wurde sofort gewährt, ohne genehmigende Person, für eine Anfrage, die Sie, <strong>{{username}}</strong>, als eine ihrer genehmigenden Personen nennt: <strong>{{subject}}</strong> darf <strong>{{action}}</strong> <strong>{{resource}}</strong> in der Anwendung <strong>{{application}}</strong>, über {{requester}}, für kurze Zeit.</p><p>Die angegebene Begründung: {{justification}}</p><p>Die Richtlinie erlaubt hierfür Notfallzugriff. <a href=\"{{link}}\">Prüfen</a>, und widerrufen Sie ihn, wenn er nicht gerechtfertigt war.</p>"
+    },
+    "authzen-access-revoked": {
+     "subject": "{{service}}: eine Genehmigung einer von Ihnen eingereichten Zugriffsanfrage wurde widerrufen",
+     "text": "Eine Genehmigung einer von Ihnen eingereichten Zugriffsanfrage, {{username}}, wurde von {{approver}} widerrufen.\n\n{{subject}} wollte {{action}} {{resource}} in der Anwendung {{application}}. Diese Genehmigung gilt nicht mehr. Eine spätere Auswertung, die sie mitführt, ist nicht genehmigt. Reichen Sie eine neue Zugriffsanfrage ein, wenn der Zugriff noch benötigt wird.\n",
+     "html": "<p>Eine Genehmigung einer von Ihnen eingereichten Zugriffsanfrage, <strong>{{username}}</strong>, wurde von <strong>{{approver}}</strong> widerrufen.</p><p><strong>{{subject}}</strong> wollte <strong>{{action}}</strong> <strong>{{resource}}</strong> in der Anwendung <strong>{{application}}</strong>. Diese Genehmigung gilt nicht mehr. Eine spätere Auswertung, die sie mitführt, ist nicht genehmigt. Reichen Sie eine neue Zugriffsanfrage ein, wenn der Zugriff noch benötigt wird.</p>"
+    },
+    "pki-pin-status": {
+     "subject": "{{service}}: ein Zertifikat, auf das sich dieser Vertrauensbereich verlässt, hat den Status geändert",
+     "text": "Die tägliche Prüfung der Zertifikate, auf die sich dieser Vertrauensbereich verlässt, hat diese Änderungen gefunden:\n\n{{changes}}\n\nDie Seite für PKI-Vertrauen der Administrationskonsole zeigt jede einzelne. Sie erhalten diese Nachricht, weil Sie in diesem Vertrauensbereich über Admin Write verfügen.\n",
+     "html": "<p>Die tägliche Prüfung der Zertifikate, auf die sich dieser Vertrauensbereich verlässt, hat diese Änderungen gefunden:</p><p>{{changes}}</p><p>Die Seite für PKI-Vertrauen der Administrationskonsole zeigt jede einzelne. Sie erhalten diese Nachricht, weil Sie in diesem Vertrauensbereich über Admin Write verfügen.</p>"
+    },
+    "administrator-alert": {
+     "subject": "{{service}}: {{act}} für {{username}}",
+     "text": "Dieser Dienst, nicht eine Person, hat um {{when}} eine Maßnahme am Konto {{username}} vorgenommen: {{act}}.\n\n{{why}}\n\nSie erhalten diese Nachricht, weil Sie in diesem Vertrauensbereich über Admin Write verfügen.\n",
+     "html": "<p>Dieser Dienst, nicht eine Person, hat um {{when}} eine Maßnahme am Konto <strong>{{username}}</strong> vorgenommen: {{act}}.</p><p>{{why}}</p><p>Sie erhalten diese Nachricht, weil Sie in diesem Vertrauensbereich über Admin Write verfügen.</p>"
+    },
+    "sign-in-code": {
+     "subject": "Ihr Anmeldecode für {{service}}: {{code}}",
+     "text": "Ihr Code für die Anmeldung bei {{service}} als {{username}} lautet:\n\n    {{code}}\n\nEr funktioniert einmal, {{minutes}} Minuten lang. Niemand von {{service}} wird Sie jemals danach fragen.\n\nWenn Sie sich nicht anmelden, versucht jemand, der Ihren Kontonamen kennt, sich anzumelden: ignorieren Sie diesen Code und erwägen Sie, Ihr Passwort zu ändern.\n",
+     "html": "<p>Ihr Code für die Anmeldung bei {{service}} als <strong>{{username}}</strong> lautet:</p><p><strong>{{code}}</strong></p><p>Er funktioniert einmal, {{minutes}} Minuten lang. Niemand von {{service}} wird Sie jemals danach fragen.</p><p>Wenn Sie sich nicht anmelden, versucht jemand, der Ihren Kontonamen kennt, sich anzumelden: ignorieren Sie diesen Code und erwägen Sie, Ihr Passwort zu ändern.</p>"
+    },
+    "sign-in-link": {
+     "subject": "Ihr Anmeldelink für {{service}}",
+     "text": "Um die Anmeldung bei {{service}} als {{username}} abzuschließen, öffnen Sie diesen Link IN DEM BROWSER, IN DEM SIE DIE ANMELDUNG BEGONNEN HABEN, innerhalb von {{minutes}} Minuten:\n\n{{signin}}\n\nEr funktioniert einmal, und nur in diesem Browser.\n\nWenn Sie sich nicht anmelden, ignorieren Sie diese Nachricht: der Link kann niemanden sonst anmelden.\n",
+     "html": "<p>Um die Anmeldung bei {{service}} als <strong>{{username}}</strong> abzuschließen, <a href=\"{{signin}}\">öffnen Sie diesen Link</a> in dem Browser, in dem Sie die Anmeldung begonnen haben, innerhalb von {{minutes}} Minuten.</p><p>Er funktioniert einmal, und nur in diesem Browser.</p><p>Wenn Sie sich nicht anmelden, ignorieren Sie diese Nachricht: der Link kann niemanden sonst anmelden.</p>"
+    },
+    "report-ready": {
+     "subject": "Ihr Bericht für {{service}} ist {{status}}",
+     "text": "Der Bericht {{definition}} für {{username}} ist {{status}}.\n\nÖffnen Sie ihn:\n\n{{report}}\n",
+     "html": "<p>Der Bericht <strong>{{definition}}</strong> für {{username}} ist {{status}}.</p><p><a href=\"{{report}}\">Öffnen</a>.</p>"
+    },
+    "post-login-reminder": {
+     "subject": "Registrieren Sie einen Post-Quanten-Passkey für {{service}}",
+     "text": "{{service}} bittet {{username}}, einen neuen Passkey zu registrieren, der Post-Quanten-Kryptografie (ML-DSA) verwendet.\n\nMelden Sie sich hier an, und unmittelbar nach der Anmeldung werden Sie gebeten, ihn zu registrieren:\n\n{{signin}}\n\nDer Link öffnet nur die Anmeldeseite. Er meldet Sie nicht an und enthält nichts zu Ihrem Konto. Wenn Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie, oder fragen Sie die Person, die Ihr Konto verwaltet.\n",
+     "html": "<p>{{service}} bittet <strong>{{username}}</strong>, einen neuen Passkey zu registrieren, der Post-Quanten-Kryptografie (ML-DSA) verwendet.</p><p><a href=\"{{signin}}\">Anmelden</a>, und unmittelbar nach der Anmeldung werden Sie gebeten, ihn zu registrieren.</p><p>Der Link öffnet nur die Anmeldeseite. Er meldet Sie nicht an und enthält nichts zu Ihrem Konto. Wenn Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie, oder fragen Sie die Person, die Ihr Konto verwaltet.</p>"
+    },
+    "reset-refused-attempt": {
+     "subject": "Jemand hat versucht, Ihr Passwort für {{service}} zurückzusetzen",
+     "text": "Um {{when}} hat jemand darum gebeten, das Passwort des Kontos {{username}} zurückzusetzen, diese Adresse genannt und einen Wiederherstellungscode angegeben, der keiner der Ihren ist. Nichts wurde geändert, und kein Link zum Zurücksetzen wurde gesendet.\n\nWenn Sie das waren, versuchen Sie es erneut mit einem unbenutzten Wiederherstellungscode. Wenn nicht, kennt jemand Ihren Kontonamen und Ihre Adresse; wenden Sie sich an die Person, die Ihr Konto verwaltet.\n",
+     "html": "<p>Um {{when}} hat jemand darum gebeten, das Passwort des Kontos <strong>{{username}}</strong> zurückzusetzen, diese Adresse genannt und einen Wiederherstellungscode angegeben, der keiner der Ihren ist. Nichts wurde geändert, und kein Link zum Zurücksetzen wurde gesendet.</p><p>Wenn Sie das waren, versuchen Sie es erneut mit einem unbenutzten Wiederherstellungscode. Wenn nicht, kennt jemand Ihren Kontonamen und Ihre Adresse; wenden Sie sich an die Person, die Ihr Konto verwaltet.</p>"
+    },
+    "test-message": {
+     "subject": "Testnachricht von {{service}}",
+     "text": "Dies ist eine Testnachricht, gesendet um {{when}} über den Transport {{transport}} auf Anfrage von {{username}}.\n",
+     "html": "<p>Dies ist eine Testnachricht, gesendet um {{when}} über den Transport {{transport}} auf Anfrage von <strong>{{username}}</strong>.</p>"
+    },
+    "post-login-reminder-mail-encryption": {
+     "subject": "Registrieren Sie einen Post-Quanten-Schlüssel zur E-Mail-Verschlüsselung für {{service}}",
+     "text": "{{service}} bittet {{username}}, einen neuen Schlüssel zur Verschlüsselung von E-Mails zu registrieren, der Post-Quanten-Kryptografie (ML-KEM) verwendet: einen OpenPGP-Schlüssel oder ein S/MIME-Zertifikat. E-Mails, die heute an einen klassischen Schlüssel verschlüsselt werden, sind lesbar, sobald dieser Schlüssel gebrochen ist.\n\nMelden Sie sich hier an; direkt nach der Anmeldung werden Sie gebeten, ihn zu registrieren:\n\n{{signin}}\n\nDer Link öffnet nur die Anmeldeseite. Er meldet Sie nicht an und enthält nichts über Ihr Konto. Wenn Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie oder wenden Sie sich an die Person, die Ihr Konto verwaltet.\n",
+     "html": "<p>{{service}} bittet <strong>{{username}}</strong>, einen neuen Schlüssel zur Verschlüsselung von E-Mails zu registrieren, der Post-Quanten-Kryptografie (ML-KEM) verwendet: einen OpenPGP-Schlüssel oder ein S/MIME-Zertifikat. E-Mails, die heute an einen klassischen Schlüssel verschlüsselt werden, sind lesbar, sobald dieser Schlüssel gebrochen ist.</p><p><a href=\"{{signin}}\">Melden Sie sich an</a>; direkt nach der Anmeldung werden Sie gebeten, ihn zu registrieren.</p><p>Der Link öffnet nur die Anmeldeseite. Er meldet Sie nicht an und enthält nichts über Ihr Konto. Wenn Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie oder wenden Sie sich an die Person, die Ihr Konto verwaltet.</p>"
+    },
+    "post-login-reminder-piv-reissue": {
+     "subject": "Erneuern Sie Ihr PIV-Zertifikat für {{service}}",
+     "text": "{{service}} bittet {{username}}, ein neues Zertifikat für die PIV-Smartcard oder den Sicherheitsschlüssel zu beantragen, mit dem die Anmeldung erfolgt: Das vorhandene wurde mit einem klassischen Algorithmus signiert oder läuft bald ab. Halten Sie die Karte bereit und ein Werkzeug, das damit einen Zertifikatsantrag erzeugt, etwa ykman.\n\nMelden Sie sich hier an; direkt nach der Anmeldung werden Sie gebeten, es zu beantragen:\n\n{{signin}}\n\nDer Link öffnet nur die Anmeldeseite. Er meldet Sie nicht an und enthält nichts über Ihr Konto. Wenn Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie oder wenden Sie sich an die Person, die Ihr Konto verwaltet.\n",
+     "html": "<p>{{service}} bittet <strong>{{username}}</strong>, ein neues Zertifikat für die PIV-Smartcard oder den Sicherheitsschlüssel zu beantragen, mit dem die Anmeldung erfolgt: Das vorhandene wurde mit einem klassischen Algorithmus signiert oder läuft bald ab. Halten Sie die Karte bereit und ein Werkzeug, das damit einen Zertifikatsantrag erzeugt, etwa ykman.</p><p><a href=\"{{signin}}\">Melden Sie sich an</a>; direkt nach der Anmeldung werden Sie gebeten, es zu beantragen.</p><p>Der Link öffnet nur die Anmeldeseite. Er meldet Sie nicht an und enthält nichts über Ihr Konto. Wenn Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie oder wenden Sie sich an die Person, die Ihr Konto verwaltet.</p>"
+    },
+    "credential-expiring": {
+     "subject": "Anmeldedaten Ihres {{service}}-Kontos laufen bald ab",
+     "text": "Diese Anmeldedaten des Kontos {{username}} laufen bald ab: {{what}}.\n\nErneuern Sie jede davon, bevor sie abläuft, sonst funktioniert sie nicht mehr. Wo eine Zeile eine Seite Ihres Portals nennt, melden Sie sich hier an:\n\n{{link}}\n\nWo sie Sie bittet, Ihren Administrator zu fragen, wenden Sie sich an die Person, die Ihr Konto verwaltet. Wenn Sie eine davon nicht mehr verwenden, können Sie ihre Zeile ignorieren.\n",
+     "html": "<p>Diese Anmeldedaten des Kontos <strong>{{username}}</strong> laufen bald ab: {{what}}.</p><p>Erneuern Sie jede davon, bevor sie abläuft, sonst funktioniert sie nicht mehr. Wo eine Zeile eine Seite Ihres Portals nennt, <a href=\"{{link}}\">melden Sie sich bei Ihrem Portal an</a>.</p><p>Wo sie Sie bittet, Ihren Administrator zu fragen, wenden Sie sich an die Person, die Ihr Konto verwaltet. Wenn Sie eine davon nicht mehr verwenden, können Sie ihre Zeile ignorieren.</p>"
+    },
+    "second-factor-refused": {
+     "subject": "Eine Anmeldung bei Ihrem {{service}}-Konto wurde beim zweiten Schritt gestoppt",
+     "text": "Um {{when}} gelang der erste Anmeldeschritt des Kontos {{username}}, dann wurde der zweite Schritt ({{method}}) abgelehnt.\n\nWenn Sie das waren, ist nichts zu tun. Andernfalls {{advice}}, und prüfen Sie Ihre Anmeldemethoden und letzten Anmeldungen:\n\n{{link}}\n",
+     "html": "<p>Um {{when}} gelang der erste Anmeldeschritt des Kontos <strong>{{username}}</strong>, dann wurde der zweite Schritt ({{method}}) abgelehnt.</p><p>Wenn Sie das waren, ist nichts zu tun. Andernfalls {{advice}}, und <a href=\"{{link}}\">prüfen Sie Ihre Anmeldemethoden und letzten Anmeldungen</a>.</p>"
+    }
+   },
+   "layout": {
+    "subject": "{{subject}}",
+    "text": "{{content}}\n-- \n{{service}} ({{realm}})\nSie haben diese Nachricht erhalten, denn es ist {{reason}}.\n",
+    "html": "<div>{{content}}</div><hr><p><small>{{service}} ({{realm}}). Sie haben diese Nachricht erhalten, denn es ist {{reason}}.</small></p>"
+   },
+   "categories": {
+    "security": {
+     "reason": "ein Sicherheitshinweis zu Ihrem Konto, der nicht deaktiviert werden kann",
+     "encryptedSubject": "Ein Sicherheitshinweis von {{service}}"
+    },
+    "account": {
+     "reason": "etwas, worum Sie oder ein Administrator gebeten haben",
+     "encryptedSubject": "Eine Nachricht von {{service}}"
+    },
+    "notification": {
+     "reason": "eine Benachrichtigung, die Sie in Ihrem Portal deaktivieren können",
+     "encryptedSubject": "Eine Benachrichtigung von {{service}}"
+    }
+   }
+  },
   "es-ES": {
    "templates": {
     "password-reset": {
@@ -457,6 +992,16 @@
      "subject": "Alguien ha intentado restablecer su contraseña de {{service}}",
      "text": "El {{when}} alguien ha pedido restablecer la contraseña de la cuenta {{username}}, ha indicado esta dirección y ha dado un código de recuperación que no es uno de los suyos. No se ha cambiado nada y no se ha enviado ningún enlace de restablecimiento.\n\nSi ha sido usted, vuelva a intentarlo con un código de recuperación sin usar. Si no, alguien conoce el nombre de su cuenta y su dirección; póngase en contacto con quien administra su cuenta.\n",
      "html": "<p>El {{when}} alguien ha pedido restablecer la contraseña de la cuenta <strong>{{username}}</strong>, ha indicado esta dirección y ha dado un código de recuperación que no es uno de los suyos. No se ha cambiado nada y no se ha enviado ningún enlace de restablecimiento.</p><p>Si ha sido usted, vuelva a intentarlo con un código de recuperación sin usar. Si no, alguien conoce el nombre de su cuenta y su dirección; póngase en contacto con quien administra su cuenta.</p>"
+    },
+    "post-login-reminder-mail-encryption": {
+     "subject": "Registre una clave poscuántica para cifrar su correo en {{service}}",
+     "text": "{{service}} pide a {{username}} que registre una nueva clave para cifrar el correo que utilice criptografía poscuántica (ML-KEM): una clave OpenPGP o un certificado S/MIME. El correo que hoy se cifra con una clave clásica podrá leerse en cuanto esa clave se rompa.\n\nInicie sesión aquí y se le pedirá que la registre justo después de iniciar sesión:\n\n{{signin}}\n\nEl enlace solo abre la página de inicio de sesión. No inicia su sesión ni lleva nada sobre su cuenta. Si no esperaba este mensaje, ignórelo o consulte a quien gestiona su cuenta.\n",
+     "html": "<p>{{service}} pide a <strong>{{username}}</strong> que registre una nueva clave para cifrar el correo que utilice criptografía poscuántica (ML-KEM): una clave OpenPGP o un certificado S/MIME. El correo que hoy se cifra con una clave clásica podrá leerse en cuanto esa clave se rompa.</p><p><a href=\"{{signin}}\">Inicie sesión</a> y se le pedirá que la registre justo después de iniciar sesión.</p><p>El enlace solo abre la página de inicio de sesión. No inicia su sesión ni lleva nada sobre su cuenta. Si no esperaba este mensaje, ignórelo o consulte a quien gestiona su cuenta.</p>"
+    },
+    "post-login-reminder-piv-reissue": {
+     "subject": "Renueve su certificado PIV para {{service}}",
+     "text": "{{service}} pide a {{username}} que dé de alta un nuevo certificado para la tarjeta inteligente PIV o la llave de seguridad con la que inicia sesión: el que contiene se ha firmado con un algoritmo clásico o caduca pronto. Tenga a mano la tarjeta y una herramienta que genere una solicitud de certificado desde ella, como ykman.\n\nInicie sesión aquí y se le pedirá que lo dé de alta justo después de iniciar sesión:\n\n{{signin}}\n\nEl enlace solo abre la página de inicio de sesión. No inicia su sesión ni lleva nada sobre su cuenta. Si no esperaba este mensaje, ignórelo o consulte a quien gestiona su cuenta.\n",
+     "html": "<p>{{service}} pide a <strong>{{username}}</strong> que dé de alta un nuevo certificado para la tarjeta inteligente PIV o la llave de seguridad con la que inicia sesión: el que contiene se ha firmado con un algoritmo clásico o caduca pronto. Tenga a mano la tarjeta y una herramienta que genere una solicitud de certificado desde ella, como ykman.</p><p><a href=\"{{signin}}\">Inicie sesión</a> y se le pedirá que lo dé de alta justo después de iniciar sesión.</p><p>El enlace solo abre la página de inicio de sesión. No inicia su sesión ni lleva nada sobre su cuenta. Si no esperaba este mensaje, ignórelo o consulte a quien gestiona su cuenta.</p>"
     }
    },
    "categories": {
@@ -497,6 +1042,11 @@
      "text": "La contraseña de la cuenta {{username}} se cambió el {{when}} ({{how}}).\n\nSi no fue usted, comuníquese ahora con quien administra su cuenta.\n",
      "html": "<p>La contraseña de la cuenta <strong>{{username}}</strong> se cambió el {{when}} ({{how}}).</p><p>Si no fue usted, comuníquese ahora con quien administra su cuenta.</p>"
     },
+    "credential-changed": {
+     "subject": "Las credenciales de su cuenta de {{service}} han cambiado",
+     "text": "Las credenciales de la cuenta {{username}} se modificaron el {{when}}, {{by}}: {{what}}.\n\nSi no fue usted y no lo solicitó, inicie sesión ahora, revise su configuración de seguridad y cierre sus otras sesiones, o comuníquese con quien administra su cuenta.\n",
+     "html": "<p>Las credenciales de la cuenta <strong>{{username}}</strong> se modificaron el {{when}}, {{by}}: {{what}}.</p><p>Si no fue usted y no lo solicitó, inicie sesión ahora, revise su configuración de seguridad y cierre sus otras sesiones, o comuníquese con quien administra su cuenta.</p>"
+    },
     "account-disabled": {
      "subject": "Se deshabilitó su cuenta de {{service}}",
      "text": "La cuenta {{username}} se deshabilitó el {{when}}. {{why}}\n\nNadie puede iniciar sesión en ella hasta que se vuelva a habilitar, y se cerraron todas sus sesiones.\n",
@@ -517,6 +1067,16 @@
      "text": "{{by}} inició la recuperación de la cuenta {{username}} el {{when}}.\n\nSi no fue usted ni alguien a quien usted se lo pidió, comuníquese ahora con quien administra su cuenta.\n",
      "html": "<p>{{by}} inició la recuperación de la cuenta <strong>{{username}}</strong> el {{when}}.</p><p>Si no fue usted ni alguien a quien usted se lo pidió, comuníquese ahora con quien administra su cuenta.</p>"
     },
+    "sign-in-alert": {
+     "subject": "Un inicio de sesión inusual en su cuenta de {{service}}",
+     "text": "Alguien inició sesión en la cuenta {{username}} el {{when}}, y parecía inusual: {{what}}.\n\nDónde, aproximadamente: {{place}}\nCon: {{device}}\nCómo: {{method}}\n\nSi fue usted, no tiene que hacer nada. Si no, abra sus inicios de sesión recientes e indíquelo allí, lo que cierra todas sus sesiones, y luego cambie su contraseña:\n\n{{link}}\n",
+     "html": "<p>Alguien inició sesión en la cuenta <strong>{{username}}</strong> el {{when}}, y parecía inusual: {{what}}.</p><p>Dónde, aproximadamente: {{place}}</p><p>Con: {{device}}</p><p>Cómo: {{method}}</p><p>Si fue usted, no tiene que hacer nada. Si no, <a href=\"{{link}}\">abra sus inicios de sesión recientes</a> e indíquelo allí, lo que cierra todas sus sesiones, y luego cambie su contraseña.</p>"
+    },
+    "sign-in-refusals": {
+     "subject": "Intentos de inicio de sesión rechazados en su cuenta de {{service}}",
+     "text": "Se rechazaron {{count}} intentos de iniciar sesión en la cuenta {{username}} con una contraseña incorrecta en los {{minutes}} minuto(s) anteriores al {{when}}.\n\nSi fue usted, no tiene que hacer nada. Si no, alguien puede estar intentando adivinar su contraseña: inicie sesión, revise sus inicios de sesión recientes y cambie su contraseña si pudiera ser conocida.\n\n{{link}}\n",
+     "html": "<p>Se rechazaron {{count}} intentos de iniciar sesión en la cuenta <strong>{{username}}</strong> con una contraseña incorrecta en los {{minutes}} minuto(s) anteriores al {{when}}.</p><p>Si fue usted, no tiene que hacer nada. Si no, alguien puede estar intentando adivinar su contraseña: inicie sesión, <a href=\"{{link}}\">revise sus inicios de sesión recientes</a> y cambie su contraseña si pudiera ser conocida.</p>"
+    },
     "address-changed": {
      "subject": "Se cambió la dirección de correo electrónico de su cuenta de {{service}}",
      "text": "La dirección de correo electrónico de la cuenta {{username}} se cambió el {{when}} a {{address}}. Este mensaje se envió a la dirección que tenía antes.\n\nSi no lo esperaba, comuníquese ahora con quien administra su cuenta.\n",
@@ -526,6 +1086,16 @@
      "subject": "Se conectó una cuenta a su cuenta de {{service}}",
      "text": "Una cuenta de {{provider}} se conectó a la cuenta {{username}} el {{when}}, y ahora puede usarse para iniciar sesión en ella.\n\nSi no fue usted, desconéctela en Cuentas conectadas y contacte ahora con quien gestiona su cuenta.\n",
      "html": "<p>Una cuenta de {{provider}} se conectó a la cuenta <strong>{{username}}</strong> el {{when}}, y ahora puede usarse para iniciar sesión en ella.</p><p>Si no fue usted, desconéctela en Cuentas conectadas y contacte ahora con quien gestiona su cuenta.</p>"
+    },
+    "registration-attempted": {
+     "subject": "Alguien intentó registrarse con su dirección de {{service}}",
+     "text": "A las {{when}}, alguien intentó crear una cuenta nueva con la dirección de correo de la cuenta {{username}}. No se creó ninguna cuenta y no cambió nada en su cuenta.\n\nSi fue usted, inicie sesión con su cuenta existente. Si no, no tiene que hacer nada.\n",
+     "html": "<p>A las {{when}}, alguien intentó crear una cuenta nueva con la dirección de correo de la cuenta <strong>{{username}}</strong>. No se creó ninguna cuenta y no cambió nada en su cuenta.</p><p>Si fue usted, inicie sesión con su cuenta existente. Si no, no tiene que hacer nada.</p>"
+    },
+    "registration-signup": {
+     "subject": "Termine de crear su cuenta de {{service}}",
+     "text": "Alguien pidió crear una cuenta con {{address}}.\n\nPara elegir un nombre de usuario y una contraseña y crearla, abra este enlace en los próximos {{expiresMinutes}} minutos:\n\n{{link}}\n\nFunciona una vez. Si usted no lo pidió, ignore este mensaje: no se crea ninguna cuenta a menos que se use el enlace.\n",
+     "html": "<p>Alguien pidió crear una cuenta con {{address}}.</p><p><a href=\"{{link}}\">Elija un nombre de usuario y una contraseña</a> en los próximos {{expiresMinutes}} minutos. El enlace funciona una vez.</p><p>Si usted no lo pidió, ignore este mensaje: no se crea ninguna cuenta a menos que se use el enlace.</p>"
     },
     "access-request": {
      "subject": "{{service}}: una aplicación pide acceso",
@@ -541,6 +1111,11 @@
      "subject": "{{service}}: se concedió un acceso de emergencia, para su revisión",
      "text": "Se concedió de inmediato, sin aprobador, un acceso de emergencia a una solicitud que lo designa a usted, {{username}}, como uno de sus aprobadores: {{subject}} puede {{action}} {{resource}} en la aplicación {{application}}, a través de {{requester}}, durante poco tiempo.\n\nLa justificación indicada: {{justification}}\n\nLa política permite el acceso de emergencia a esto. Revíselo y revóquelo si no estaba justificado:\n\n{{link}}\n",
      "html": "<p>Se concedió de inmediato, sin aprobador, un acceso de emergencia a una solicitud que lo designa a usted, <strong>{{username}}</strong>, como uno de sus aprobadores: <strong>{{subject}}</strong> puede <strong>{{action}}</strong> <strong>{{resource}}</strong> en la aplicación <strong>{{application}}</strong>, a través de {{requester}}, durante poco tiempo.</p><p>La justificación indicada: {{justification}}</p><p>La política permite el acceso de emergencia a esto. <a href=\"{{link}}\">Revíselo</a> y revóquelo si no estaba justificado.</p>"
+    },
+    "authzen-access-revoked": {
+     "subject": "{{service}}: se revocó una aprobación de una solicitud de acceso que usted envió",
+     "text": "Se revocó una aprobación de una solicitud de acceso que usted envió, {{username}}, por {{approver}}.\n\n{{subject}} pidió {{action}} {{resource}} en la aplicación {{application}}. Esa aprobación ya no está en vigor. Una evaluación posterior que la lleve no queda aprobada. Envíe una nueva solicitud de acceso si el acceso sigue siendo necesario.\n",
+     "html": "<p>Se revocó una aprobación de una solicitud de acceso que usted envió, <strong>{{username}}</strong>, por <strong>{{approver}}</strong>.</p><p><strong>{{subject}}</strong> pidió <strong>{{action}}</strong> <strong>{{resource}}</strong> en la aplicación <strong>{{application}}</strong>. Esa aprobación ya no está en vigor. Una evaluación posterior que la lleve no queda aprobada. Envíe una nueva solicitud de acceso si el acceso sigue siendo necesario.</p>"
     },
     "pki-pin-status": {
      "subject": "{{service}}: cambió el estado de un certificado en el que confía este dominio",
@@ -581,6 +1156,26 @@
      "subject": "Mensaje de prueba de {{service}}",
      "text": "Este es un mensaje de prueba, enviado el {{when}} a través del transporte {{transport}} a petición de {{username}}.\n",
      "html": "<p>Este es un mensaje de prueba, enviado el {{when}} a través del transporte {{transport}} a petición de <strong>{{username}}</strong>.</p>"
+    },
+    "post-login-reminder-mail-encryption": {
+     "subject": "Registre una clave poscuántica para cifrar su correo en {{service}}",
+     "text": "{{service}} pide a {{username}} que registre una nueva clave para cifrar el correo que use criptografía poscuántica (ML-KEM): una clave OpenPGP o un certificado S/MIME. El correo cifrado hoy con una clave clásica podrá leerse cuando esa clave se rompa.\n\nInicie sesión aquí y se le pedirá que la registre justo después de iniciar sesión:\n\n{{signin}}\n\nEl enlace solo abre la página de inicio de sesión. No inicia su sesión ni lleva nada sobre su cuenta. Si no esperaba este mensaje, ignórelo o consulte a quien administra su cuenta.\n",
+     "html": "<p>{{service}} pide a <strong>{{username}}</strong> que registre una nueva clave para cifrar el correo que use criptografía poscuántica (ML-KEM): una clave OpenPGP o un certificado S/MIME. El correo cifrado hoy con una clave clásica podrá leerse cuando esa clave se rompa.</p><p><a href=\"{{signin}}\">Inicie sesión</a> y se le pedirá que la registre justo después de iniciar sesión.</p><p>El enlace solo abre la página de inicio de sesión. No inicia su sesión ni lleva nada sobre su cuenta. Si no esperaba este mensaje, ignórelo o consulte a quien administra su cuenta.</p>"
+    },
+    "post-login-reminder-piv-reissue": {
+     "subject": "Renueve su certificado PIV para {{service}}",
+     "text": "{{service}} pide a {{username}} que inscriba un nuevo certificado para la tarjeta inteligente PIV o la llave de seguridad con la que inicia sesión: el que contiene se firmó con un algoritmo clásico o vence pronto. Tenga la tarjeta con usted y una herramienta que genere una solicitud de certificado desde ella, como ykman.\n\nInicie sesión aquí y se le pedirá que lo inscriba justo después de iniciar sesión:\n\n{{signin}}\n\nEl enlace solo abre la página de inicio de sesión. No inicia su sesión ni lleva nada sobre su cuenta. Si no esperaba este mensaje, ignórelo o consulte a quien administra su cuenta.\n",
+     "html": "<p>{{service}} pide a <strong>{{username}}</strong> que inscriba un nuevo certificado para la tarjeta inteligente PIV o la llave de seguridad con la que inicia sesión: el que contiene se firmó con un algoritmo clásico o vence pronto. Tenga la tarjeta con usted y una herramienta que genere una solicitud de certificado desde ella, como ykman.</p><p><a href=\"{{signin}}\">Inicie sesión</a> y se le pedirá que lo inscriba justo después de iniciar sesión.</p><p>El enlace solo abre la página de inicio de sesión. No inicia su sesión ni lleva nada sobre su cuenta. Si no esperaba este mensaje, ignórelo o consulte a quien administra su cuenta.</p>"
+    },
+    "credential-expiring": {
+     "subject": "Una credencial de su cuenta de {{service}} caduca pronto",
+     "text": "Estas credenciales de la cuenta {{username}} caducan pronto: {{what}}.\n\nRenueve cada una antes de que caduque, o dejará de funcionar. Cuando una línea nombre una página de su portal, inicie sesión aquí:\n\n{{link}}\n\nCuando diga que pregunte a su administrador, póngase en contacto con quien gestiona su cuenta. Si ya no usa alguna de ellas, puede ignorar su línea.\n",
+     "html": "<p>Estas credenciales de la cuenta <strong>{{username}}</strong> caducan pronto: {{what}}.</p><p>Renueve cada una antes de que caduque, o dejará de funcionar. Cuando una línea nombre una página de su portal, <a href=\"{{link}}\">inicie sesión en su portal</a>.</p><p>Cuando diga que pregunte a su administrador, póngase en contacto con quien gestiona su cuenta. Si ya no usa alguna de ellas, puede ignorar su línea.</p>"
+    },
+    "second-factor-refused": {
+     "subject": "Un inicio de sesión en su cuenta de {{service}} se detuvo en el segundo paso",
+     "text": "A las {{when}} el primer paso de inicio de sesión de la cuenta {{username}} se completó y luego el segundo paso ({{method}}) fue rechazado.\n\nSi fue usted, no tiene que hacer nada. Si no, {{advice}}, y revise sus métodos de inicio de sesión y sus inicios de sesión recientes:\n\n{{link}}\n",
+     "html": "<p>A las {{when}} el primer paso de inicio de sesión de la cuenta <strong>{{username}}</strong> se completó y luego el segundo paso ({{method}}) fue rechazado.</p><p>Si fue usted, no tiene que hacer nada. Si no, {{advice}}, y <a href=\"{{link}}\">revise sus métodos de inicio de sesión y sus inicios de sesión recientes</a>.</p>"
     }
    },
    "layout": {
@@ -590,13 +1185,16 @@
    },
    "categories": {
     "security": {
-     "reason": "un aviso de seguridad sobre su cuenta, que no se puede desactivar"
+     "reason": "un aviso de seguridad sobre su cuenta, que no se puede desactivar",
+     "encryptedSubject": "Un aviso de seguridad de {{service}}"
     },
     "account": {
-     "reason": "algo que usted o un administrador pidieron"
+     "reason": "algo que usted o un administrador pidieron",
+     "encryptedSubject": "Un mensaje de {{service}}"
     },
     "notification": {
-     "reason": "una notificación, que puede desactivar en su portal"
+     "reason": "una notificación, que puede desactivar en su portal",
+     "encryptedSubject": "Una notificación de {{service}}"
     }
    }
   },
@@ -632,6 +1230,11 @@
      "text": "Napalitan ang password ng account na {{username}} noong {{when}} ({{how}}).\n\nKung hindi ikaw ito, makipag-ugnayan ngayon sa namamahala ng iyong account.\n",
      "html": "<p>Napalitan ang password ng account na <strong>{{username}}</strong> noong {{when}} ({{how}}).</p><p>Kung hindi ikaw ito, makipag-ugnayan ngayon sa namamahala ng iyong account.</p>"
     },
+    "credential-changed": {
+     "subject": "Nagbago ang mga kredensyal ng inyong {{service}} account",
+     "text": "Binago ang mga kredensyal ng account na {{username}} noong {{when}}, {{by}}: {{what}}.\n\nKung hindi kayo ito at hindi ninyo ito hiniling, mag-sign in ngayon, suriin ang inyong mga setting sa seguridad at i-sign out ang inyong iba pang session, o makipag-ugnayan sa namamahala ng inyong account.\n",
+     "html": "<p>Binago ang mga kredensyal ng account na <strong>{{username}}</strong> noong {{when}}, {{by}}: {{what}}.</p><p>Kung hindi kayo ito at hindi ninyo ito hiniling, mag-sign in ngayon, suriin ang inyong mga setting sa seguridad at i-sign out ang inyong iba pang session, o makipag-ugnayan sa namamahala ng inyong account.</p>"
+    },
     "account-disabled": {
      "subject": "Na-disable ang iyong account sa {{service}}",
      "text": "Na-disable ang account na {{username}} noong {{when}}. {{why}}\n\nWalang makakapag-sign in dito hangga't hindi ito muling ine-enable, at tinapos na ang bawat session nito.\n",
@@ -652,6 +1255,16 @@
      "text": "Sinimulan ng {{by}} ang recovery ng account na {{username}} noong {{when}}.\n\nKung hindi ikaw ito o isang taong hiningan mo ng tulong, makipag-ugnayan ngayon sa namamahala ng iyong account.\n",
      "html": "<p>Sinimulan ng {{by}} ang recovery ng account na <strong>{{username}}</strong> noong {{when}}.</p><p>Kung hindi ikaw ito o isang taong hiningan mo ng tulong, makipag-ugnayan ngayon sa namamahala ng iyong account.</p>"
     },
+    "sign-in-alert": {
+     "subject": "Isang kakaibang pag-sign in sa inyong {{service}} account",
+     "text": "May nag-sign in sa account na {{username}} noong {{when}}, at mukha itong kakaiba: {{what}}.\n\nSaan, humigit-kumulang: {{place}}\nGamit ang: {{device}}\nPaano: {{method}}\n\nKung kayo ito, wala kayong kailangang gawin. Kung hindi, buksan ang inyong mga kamakailang pag-sign in at sabihin ito roon, na magsa-sign out sa lahat ng inyong session, saka palitan ang inyong password:\n\n{{link}}\n",
+     "html": "<p>May nag-sign in sa account na <strong>{{username}}</strong> noong {{when}}, at mukha itong kakaiba: {{what}}.</p><p>Saan, humigit-kumulang: {{place}}</p><p>Gamit ang: {{device}}</p><p>Paano: {{method}}</p><p>Kung kayo ito, wala kayong kailangang gawin. Kung hindi, <a href=\"{{link}}\">buksan ang inyong mga kamakailang pag-sign in</a> at sabihin ito roon, na magsa-sign out sa lahat ng inyong session, saka palitan ang inyong password.</p>"
+    },
+    "sign-in-refusals": {
+     "subject": "Mga tinanggihang pagtatangkang mag-sign in sa inyong {{service}} account",
+     "text": "{{count}} pagtatangkang mag-sign in sa account na {{username}} gamit ang maling password ang tinanggihan sa loob ng {{minutes}} minuto bago ang {{when}}.\n\nKung kayo ito, wala kayong kailangang gawin. Kung hindi, maaaring may sumusubok na hulaan ang inyong password: mag-sign in, suriin ang inyong mga kamakailang pag-sign in, at palitan ang inyong password kung maaaring alam ito ng iba.\n\n{{link}}\n",
+     "html": "<p>{{count}} pagtatangkang mag-sign in sa account na <strong>{{username}}</strong> gamit ang maling password ang tinanggihan sa loob ng {{minutes}} minuto bago ang {{when}}.</p><p>Kung kayo ito, wala kayong kailangang gawin. Kung hindi, maaaring may sumusubok na hulaan ang inyong password: mag-sign in, <a href=\"{{link}}\">suriin ang inyong mga kamakailang pag-sign in</a>, at palitan ang inyong password kung maaaring alam ito ng iba.</p>"
+    },
     "address-changed": {
      "subject": "Napalitan ang email address ng iyong account sa {{service}}",
      "text": "Napalitan ang email address ng account na {{username}} noong {{when}}, at {{address}} na ito ngayon. Ipinadala ang mensaheng ito sa dating address nito.\n\nKung hindi mo ito inaasahan, makipag-ugnayan ngayon sa namamahala ng iyong account.\n",
@@ -661,6 +1274,16 @@
      "subject": "May account na ikinonekta sa iyong {{service}} account",
      "text": "Isang account sa {{provider}} ang ikinonekta sa account na {{username}} noong {{when}}, at magagamit na ito para mag-sign in doon.\n\nKung hindi ikaw ito, i-disconnect ito sa Mga nakakonektang account at makipag-ugnayan ngayon sa namamahala ng iyong account.\n",
      "html": "<p>Isang account sa {{provider}} ang ikinonekta sa account na <strong>{{username}}</strong> noong {{when}}, at magagamit na ito para mag-sign in doon.</p><p>Kung hindi ikaw ito, i-disconnect ito sa Mga nakakonektang account at makipag-ugnayan ngayon sa namamahala ng iyong account.</p>"
+    },
+    "registration-attempted": {
+     "subject": "May sumubok na magparehistro gamit ang iyong address sa {{service}}",
+     "text": "Noong {{when}}, may sumubok na gumawa ng bagong account gamit ang email address ng account na {{username}}. Walang account na nagawa at walang nagbago sa iyong account.\n\nKung ikaw ito, mag-sign in na lang gamit ang iyong kasalukuyang account. Kung hindi, wala kang kailangang gawin.\n",
+     "html": "<p>Noong {{when}}, may sumubok na gumawa ng bagong account gamit ang email address ng account na <strong>{{username}}</strong>. Walang account na nagawa at walang nagbago sa iyong account.</p><p>Kung ikaw ito, mag-sign in na lang gamit ang iyong kasalukuyang account. Kung hindi, wala kang kailangang gawin.</p>"
+    },
+    "registration-signup": {
+     "subject": "Tapusin ang paggawa ng iyong {{service}} account",
+     "text": "May humiling na gumawa ng account gamit ang {{address}}.\n\nPara pumili ng username at password at gawin ito, buksan ang link na ito sa loob ng {{expiresMinutes}} minuto:\n\n{{link}}\n\nGumagana ito nang isang beses. Kung hindi ikaw ang humiling nito, huwag pansinin ang mensaheng ito: walang account na gagawin maliban kung gamitin ang link.\n",
+     "html": "<p>May humiling na gumawa ng account gamit ang {{address}}.</p><p><a href=\"{{link}}\">Pumili ng username at password</a> sa loob ng {{expiresMinutes}} minuto. Gumagana ang link nang isang beses.</p><p>Kung hindi ikaw ang humiling nito, huwag pansinin ang mensaheng ito: walang account na gagawin maliban kung gamitin ang link.</p>"
     },
     "access-request": {
      "subject": "{{service}}: may application na humihingi ng access",
@@ -676,6 +1299,11 @@
      "subject": "{{service}}: may ibinigay na emergency access, para sa iyong pagsusuri",
      "text": "Agad na ibinigay ang emergency access, nang walang tagapag-apruba, sa isang kahilingang nagtatalaga sa iyo, {{username}}, bilang isa sa mga tagapag-apruba nito: maaaring {{action}} ni {{subject}} ang {{resource}} sa application na {{application}}, sa pamamagitan ng {{requester}}, sa maikling panahon.\n\nAng ibinigay na katwiran: {{justification}}\n\nPinapayagan ng patakaran ang emergency access dito. Suriin ito, at bawiin kung hindi ito makatwiran:\n\n{{link}}\n",
      "html": "<p>Agad na ibinigay ang emergency access, nang walang tagapag-apruba, sa isang kahilingang nagtatalaga sa iyo, <strong>{{username}}</strong>, bilang isa sa mga tagapag-apruba nito: maaaring <strong>{{action}}</strong> ni <strong>{{subject}}</strong> ang <strong>{{resource}}</strong> sa application na <strong>{{application}}</strong>, sa pamamagitan ng {{requester}}, sa maikling panahon.</p><p>Ang ibinigay na katwiran: {{justification}}</p><p>Pinapayagan ng patakaran ang emergency access dito. <a href=\"{{link}}\">Suriin ito</a>, at bawiin kung hindi ito makatwiran.</p>"
+    },
+    "authzen-access-revoked": {
+     "subject": "{{service}}: binawi ang isang pag-apruba ng kahilingan sa access na isinumite mo",
+     "text": "Binawi ni {{approver}} ang isang pag-apruba ng kahilingan sa access na isinumite mo, {{username}}.\n\nHiniling ni {{subject}} na {{action}} {{resource}} sa application na {{application}}. Hindi na umiiral ang pag-apruba na iyon. Ang susunod na pagsusuri na nagdadala nito ay hindi naaprubahan. Magsumite ng bagong kahilingan sa access kung kailangan pa ang access.\n",
+     "html": "<p>Binawi ni <strong>{{approver}}</strong> ang isang pag-apruba ng kahilingan sa access na isinumite mo, <strong>{{username}}</strong>.</p><p>Hiniling ni <strong>{{subject}}</strong> na <strong>{{action}}</strong> <strong>{{resource}}</strong> sa application na <strong>{{application}}</strong>. Hindi na umiiral ang pag-apruba na iyon. Ang susunod na pagsusuri na nagdadala nito ay hindi naaprubahan. Magsumite ng bagong kahilingan sa access kung kailangan pa ang access.</p>"
     },
     "pki-pin-status": {
      "subject": "{{service}}: may nagbago sa state ng isang certificate na pinagbabatayan ng realm na ito",
@@ -716,6 +1344,26 @@
      "subject": "Test message ng {{service}}",
      "text": "Isa itong test message, ipinadala noong {{when}} sa pamamagitan ng {{transport}} transport sa kahilingan ni {{username}}.\n",
      "html": "<p>Isa itong test message, ipinadala noong {{when}} sa pamamagitan ng {{transport}} transport sa kahilingan ni <strong>{{username}}</strong>.</p>"
+    },
+    "post-login-reminder-mail-encryption": {
+     "subject": "Magrehistro ng post-quantum na key para sa pag-encrypt ng email sa {{service}}",
+     "text": "Hinihiling ng {{service}} kay {{username}} na magrehistro ng bagong key para sa pag-encrypt ng email na gumagamit ng post-quantum cryptography (ML-KEM): isang OpenPGP key o isang S/MIME certificate. Ang email na naka-encrypt sa isang classical na key ngayon ay mababasa kapag nabasag na ang key na iyon.\n\nMag-sign in dito, at hihilingin sa iyong irehistro ito pagkatapos mismo ng pag-sign in:\n\n{{signin}}\n\nBinubuksan lang ng link ang pahina ng pag-sign in. Hindi ka nito isina-sign in at wala itong dalang anumang tungkol sa iyong account. Kung hindi mo inaasahan ang mensaheng ito, huwag itong pansinin, o magtanong sa namamahala ng iyong account.\n",
+     "html": "<p>Hinihiling ng {{service}} kay <strong>{{username}}</strong> na magrehistro ng bagong key para sa pag-encrypt ng email na gumagamit ng post-quantum cryptography (ML-KEM): isang OpenPGP key o isang S/MIME certificate. Ang email na naka-encrypt sa isang classical na key ngayon ay mababasa kapag nabasag na ang key na iyon.</p><p><a href=\"{{signin}}\">Mag-sign in</a>, at hihilingin sa iyong irehistro ito pagkatapos mismo ng pag-sign in.</p><p>Binubuksan lang ng link ang pahina ng pag-sign in. Hindi ka nito isina-sign in at wala itong dalang anumang tungkol sa iyong account. Kung hindi mo inaasahan ang mensaheng ito, huwag itong pansinin, o magtanong sa namamahala ng iyong account.</p>"
+    },
+    "post-login-reminder-piv-reissue": {
+     "subject": "I-renew ang iyong PIV certificate para sa {{service}}",
+     "text": "Hinihiling ng {{service}} kay {{username}} na mag-enrol ng bagong certificate para sa PIV smart card o security key na ginagamit sa pag-sign in: ang hawak nito ay pinirmahan gamit ang isang classical na algorithm, o malapit nang mag-expire. Dalhin ang card, at isang tool na gumagawa ng certificate request mula rito, gaya ng ykman.\n\nMag-sign in dito, at hihilingin sa iyong i-enrol ito pagkatapos mismo ng pag-sign in:\n\n{{signin}}\n\nBinubuksan lang ng link ang pahina ng pag-sign in. Hindi ka nito isina-sign in at wala itong dalang anumang tungkol sa iyong account. Kung hindi mo inaasahan ang mensaheng ito, huwag itong pansinin, o magtanong sa namamahala ng iyong account.\n",
+     "html": "<p>Hinihiling ng {{service}} kay <strong>{{username}}</strong> na mag-enrol ng bagong certificate para sa PIV smart card o security key na ginagamit sa pag-sign in: ang hawak nito ay pinirmahan gamit ang isang classical na algorithm, o malapit nang mag-expire. Dalhin ang card, at isang tool na gumagawa ng certificate request mula rito, gaya ng ykman.</p><p><a href=\"{{signin}}\">Mag-sign in</a>, at hihilingin sa iyong i-enrol ito pagkatapos mismo ng pag-sign in.</p><p>Binubuksan lang ng link ang pahina ng pag-sign in. Hindi ka nito isina-sign in at wala itong dalang anumang tungkol sa iyong account. Kung hindi mo inaasahan ang mensaheng ito, huwag itong pansinin, o magtanong sa namamahala ng iyong account.</p>"
+    },
+    "credential-expiring": {
+     "subject": "Malapit nang mag-expire ang isang credential ng iyong {{service}} account",
+     "text": "Malapit nang mag-expire ang mga credential na ito ng account na {{username}}: {{what}}.\n\nI-renew ang bawat isa bago ito mag-expire, o titigil ito sa paggana. Kung ang isang linya ay nagbabanggit ng pahina ng iyong portal, mag-sign in dito:\n\n{{link}}\n\nKung sinasabi nitong magtanong sa iyong administrator, makipag-ugnayan sa namamahala ng iyong account. Kung hindi mo na ginagamit ang isa sa mga ito, maaari mong balewalain ang linya nito.\n",
+     "html": "<p>Malapit nang mag-expire ang mga credential na ito ng account na <strong>{{username}}</strong>: {{what}}.</p><p>I-renew ang bawat isa bago ito mag-expire, o titigil ito sa paggana. Kung ang isang linya ay nagbabanggit ng pahina ng iyong portal, <a href=\"{{link}}\">mag-sign in sa iyong portal</a>.</p><p>Kung sinasabi nitong magtanong sa iyong administrator, makipag-ugnayan sa namamahala ng iyong account. Kung hindi mo na ginagamit ang isa sa mga ito, maaari mong balewalain ang linya nito.</p>"
+    },
+    "second-factor-refused": {
+     "subject": "Isang pag-sign in sa iyong {{service}} account ang pinahinto sa ikalawang hakbang",
+     "text": "Noong {{when}}, nagtagumpay ang unang hakbang ng pag-sign in ng account na {{username}}, pagkatapos ay tinanggihan ang ikalawang hakbang ({{method}}).\n\nKung ikaw ito, wala kang kailangang gawin. Kung hindi, {{advice}}, at suriin ang iyong mga paraan ng pag-sign in at mga kamakailang pag-sign in:\n\n{{link}}\n",
+     "html": "<p>Noong {{when}}, nagtagumpay ang unang hakbang ng pag-sign in ng account na <strong>{{username}}</strong>, pagkatapos ay tinanggihan ang ikalawang hakbang ({{method}}).</p><p>Kung ikaw ito, wala kang kailangang gawin. Kung hindi, {{advice}}, at <a href=\"{{link}}\">suriin ang iyong mga paraan ng pag-sign in at mga kamakailang pag-sign in</a>.</p>"
     }
    },
    "layout": {
@@ -725,13 +1373,16 @@
    },
    "categories": {
     "security": {
-     "reason": "isang security notice tungkol sa iyong account, na hindi puwedeng i-off"
+     "reason": "isang security notice tungkol sa iyong account, na hindi puwedeng i-off",
+     "encryptedSubject": "Isang abiso sa seguridad mula sa {{service}}"
     },
     "account": {
-     "reason": "isang bagay na hiniling mo o ng isang administrator"
+     "reason": "isang bagay na hiniling mo o ng isang administrator",
+     "encryptedSubject": "Isang mensahe mula sa {{service}}"
     },
     "notification": {
-     "reason": "isang notification, na puwede mong i-off sa iyong portal"
+     "reason": "isang notification, na puwede mong i-off sa iyong portal",
+     "encryptedSubject": "Isang notipikasyon mula sa {{service}}"
     }
    }
   },
@@ -751,6 +1402,16 @@
      "subject": "Courriel de test de {{service}}",
      "text": "Ceci est un courriel de test, envoyé le {{when}} par le transport {{transport}} à la demande de {{username}}.\n",
      "html": "<p>Ceci est un courriel de test, envoyé le {{when}} par le transport {{transport}} à la demande de <strong>{{username}}</strong>.</p>"
+    },
+    "post-login-reminder-mail-encryption": {
+     "subject": "Enregistrez une clé de chiffrement post-quantique pour vos courriels {{service}}",
+     "text": "{{service}} demande à {{username}} d’enregistrer une nouvelle clé de chiffrement des courriels qui utilise la cryptographie post-quantique (ML-KEM) : une clé OpenPGP ou un certificat S/MIME. Les courriels chiffrés aujourd’hui avec une clé classique pourront être lus dès que cette clé sera cassée.\n\nConnectez-vous ici, et il vous sera demandé de l’enregistrer juste après la connexion :\n\n{{signin}}\n\nLe lien ouvre seulement la page de connexion. Il ne vous connecte pas et ne contient rien sur votre compte. Si vous n’attendiez pas ce courriel, ignorez-le ou adressez-vous à la personne qui gère votre compte.\n",
+     "html": "<p>{{service}} demande à <strong>{{username}}</strong> d’enregistrer une nouvelle clé de chiffrement des courriels qui utilise la cryptographie post-quantique (ML-KEM) : une clé OpenPGP ou un certificat S/MIME. Les courriels chiffrés aujourd’hui avec une clé classique pourront être lus dès que cette clé sera cassée.</p><p><a href=\"{{signin}}\">Connectez-vous</a>, et il vous sera demandé de l’enregistrer juste après la connexion.</p><p>Le lien ouvre seulement la page de connexion. Il ne vous connecte pas et ne contient rien sur votre compte. Si vous n’attendiez pas ce courriel, ignorez-le ou adressez-vous à la personne qui gère votre compte.</p>"
+    },
+    "post-login-reminder-piv-reissue": {
+     "subject": "Renouvelez votre certificat PIV pour {{service}}",
+     "text": "{{service}} demande à {{username}} d’inscrire un nouveau certificat pour la carte à puce PIV ou la clé de sécurité avec laquelle il se connecte : celui qu’elle contient a été signé avec un algorithme classique, ou expire bientôt. Ayez la carte avec vous, et un outil qui en tire une demande de certificat, comme ykman.\n\nConnectez-vous ici, et il vous sera demandé de l’inscrire juste après la connexion :\n\n{{signin}}\n\nLe lien ouvre seulement la page de connexion. Il ne vous connecte pas et ne contient rien sur votre compte. Si vous n’attendiez pas ce courriel, ignorez-le ou adressez-vous à la personne qui gère votre compte.\n",
+     "html": "<p>{{service}} demande à <strong>{{username}}</strong> d’inscrire un nouveau certificat pour la carte à puce PIV ou la clé de sécurité avec laquelle il se connecte : celui qu’elle contient a été signé avec un algorithme classique, ou expire bientôt. Ayez la carte avec vous, et un outil qui en tire une demande de certificat, comme ykman.</p><p><a href=\"{{signin}}\">Connectez-vous</a>, et il vous sera demandé de l’inscrire juste après la connexion.</p><p>Le lien ouvre seulement la page de connexion. Il ne vous connecte pas et ne contient rien sur votre compte. Si vous n’attendiez pas ce courriel, ignorez-le ou adressez-vous à la personne qui gère votre compte.</p>"
     }
    }
   },
@@ -786,6 +1447,11 @@
      "text": "Le mot de passe du compte {{username}} a été modifié le {{when}} ({{how}}).\n\nSi ce n’était pas vous, contactez dès maintenant la personne qui gère votre compte.\n",
      "html": "<p>Le mot de passe du compte <strong>{{username}}</strong> a été modifié le {{when}} ({{how}}).</p><p>Si ce n’était pas vous, contactez dès maintenant la personne qui gère votre compte.</p>"
     },
+    "credential-changed": {
+     "subject": "Les identifiants de votre compte {{service}} ont changé",
+     "text": "Les identifiants du compte {{username}} ont été modifiés le {{when}}, {{by}} : {{what}}.\n\nSi ce n’était pas vous et que vous ne l’avez pas demandé, connectez-vous maintenant, vérifiez vos paramètres de sécurité et fermez vos autres sessions, ou contactez la personne qui gère votre compte.\n",
+     "html": "<p>Les identifiants du compte <strong>{{username}}</strong> ont été modifiés le {{when}}, {{by}} : {{what}}.</p><p>Si ce n’était pas vous et que vous ne l’avez pas demandé, connectez-vous maintenant, vérifiez vos paramètres de sécurité et fermez vos autres sessions, ou contactez la personne qui gère votre compte.</p>"
+    },
     "account-disabled": {
      "subject": "Votre compte {{service}} a été désactivé",
      "text": "Le compte {{username}} a été désactivé le {{when}}. {{why}}\n\nPersonne ne peut s’y connecter tant qu’il n’est pas réactivé, et toutes ses sessions ont été fermées.\n",
@@ -806,6 +1472,16 @@
      "text": "La récupération du compte {{username}} a été lancée le {{when}} par {{by}}.\n\nSi ce n’était ni vous ni une personne à qui vous l’avez demandé, contactez dès maintenant la personne qui gère votre compte.\n",
      "html": "<p>La récupération du compte <strong>{{username}}</strong> a été lancée le {{when}} par {{by}}.</p><p>Si ce n’était ni vous ni une personne à qui vous l’avez demandé, contactez dès maintenant la personne qui gère votre compte.</p>"
     },
+    "sign-in-alert": {
+     "subject": "Une connexion inhabituelle à votre compte {{service}}",
+     "text": "Quelqu’un s’est connecté au compte {{username}} le {{when}}, et cela semblait inhabituel : {{what}}.\n\nOù, approximativement : {{place}}\nAvec : {{device}}\nComment : {{method}}\n\nSi c’était vous, il n’y a rien à faire. Sinon, ouvrez vos connexions récentes et indiquez-le, ce qui ferme toutes vos sessions, puis changez votre mot de passe :\n\n{{link}}\n",
+     "html": "<p>Quelqu’un s’est connecté au compte <strong>{{username}}</strong> le {{when}}, et cela semblait inhabituel : {{what}}.</p><p>Où, approximativement : {{place}}</p><p>Avec : {{device}}</p><p>Comment : {{method}}</p><p>Si c’était vous, il n’y a rien à faire. Sinon, <a href=\"{{link}}\">ouvrez vos connexions récentes</a> et indiquez-le, ce qui ferme toutes vos sessions, puis changez votre mot de passe.</p>"
+    },
+    "sign-in-refusals": {
+     "subject": "Tentatives de connexion refusées sur votre compte {{service}}",
+     "text": "{{count}} tentatives de connexion au compte {{username}} avec un mot de passe erroné ont été refusées dans les {{minutes}} minute(s) précédant le {{when}}.\n\nSi c’était vous, il n’y a rien à faire. Sinon, quelqu’un essaie peut-être de deviner votre mot de passe : connectez-vous, vérifiez vos connexions récentes et changez votre mot de passe s’il pourrait être connu.\n\n{{link}}\n",
+     "html": "<p>{{count}} tentatives de connexion au compte <strong>{{username}}</strong> avec un mot de passe erroné ont été refusées dans les {{minutes}} minute(s) précédant le {{when}}.</p><p>Si c’était vous, il n’y a rien à faire. Sinon, quelqu’un essaie peut-être de deviner votre mot de passe : connectez-vous, <a href=\"{{link}}\">vérifiez vos connexions récentes</a> et changez votre mot de passe s’il pourrait être connu.</p>"
+    },
     "address-changed": {
      "subject": "L’adresse e-mail de votre compte {{service}} a été modifiée",
      "text": "L’adresse e-mail du compte {{username}} a été modifiée le {{when}} : c’est désormais {{address}}. Ce message a été envoyé à l’adresse précédente.\n\nSi vous ne vous y attendiez pas, contactez dès maintenant la personne qui gère votre compte.\n",
@@ -815,6 +1491,16 @@
      "subject": "Un compte a été connecté à votre compte {{service}}",
      "text": "Un compte chez {{provider}} a été connecté au compte {{username}} le {{when}}, et peut désormais servir à s’y connecter.\n\nSi ce n’était pas vous, déconnectez-le dans Comptes connectés et contactez dès maintenant la personne qui gère votre compte.\n",
      "html": "<p>Un compte chez {{provider}} a été connecté au compte <strong>{{username}}</strong> le {{when}}, et peut désormais servir à s’y connecter.</p><p>Si ce n’était pas vous, déconnectez-le dans Comptes connectés et contactez dès maintenant la personne qui gère votre compte.</p>"
+    },
+    "registration-attempted": {
+     "subject": "Quelqu'un a essayé de s'inscrire avec votre adresse {{service}}",
+     "text": "À {{when}}, quelqu'un a essayé de créer un nouveau compte avec l'adresse e-mail du compte {{username}}. Aucun compte n'a été créé et rien n'a changé dans votre compte.\n\nSi c'était vous, connectez-vous plutôt avec votre compte existant. Sinon, vous n'avez rien à faire.\n",
+     "html": "<p>À {{when}}, quelqu'un a essayé de créer un nouveau compte avec l'adresse e-mail du compte <strong>{{username}}</strong>. Aucun compte n'a été créé et rien n'a changé dans votre compte.</p><p>Si c'était vous, connectez-vous plutôt avec votre compte existant. Sinon, vous n'avez rien à faire.</p>"
+    },
+    "registration-signup": {
+     "subject": "Terminez la création de votre compte {{service}}",
+     "text": "Quelqu'un a demandé à créer un compte avec {{address}}.\n\nPour choisir un nom d'utilisateur et un mot de passe et le créer, ouvrez ce lien dans les {{expiresMinutes}} minutes :\n\n{{link}}\n\nIl ne fonctionne qu'une fois. Si vous ne l'avez pas demandé, ignorez ce message : aucun compte n'est créé si le lien n'est pas utilisé.\n",
+     "html": "<p>Quelqu'un a demandé à créer un compte avec {{address}}.</p><p><a href=\"{{link}}\">Choisissez un nom d'utilisateur et un mot de passe</a> dans les {{expiresMinutes}} minutes. Le lien ne fonctionne qu'une fois.</p><p>Si vous ne l'avez pas demandé, ignorez ce message : aucun compte n'est créé si le lien n'est pas utilisé.</p>"
     },
     "access-request": {
      "subject": "{{service}} : une application demande un accès",
@@ -830,6 +1516,11 @@
      "subject": "{{service}} : un accès d’urgence a été accordé, à examiner",
      "text": "Un accès d’urgence a été accordé immédiatement, sans approbateur, à une demande qui vous désigne, {{username}}, comme l’un de ses approbateurs : {{subject}} peut {{action}} {{resource}} dans l’application {{application}}, par l’intermédiaire de {{requester}}, pour une courte durée.\n\nLa justification fournie : {{justification}}\n\nLa politique autorise l’accès d’urgence à cette ressource. Examinez-le et révoquez-le s’il n’était pas justifié :\n\n{{link}}\n",
      "html": "<p>Un accès d’urgence a été accordé immédiatement, sans approbateur, à une demande qui vous désigne, <strong>{{username}}</strong>, comme l’un de ses approbateurs : <strong>{{subject}}</strong> peut <strong>{{action}}</strong> <strong>{{resource}}</strong> dans l’application <strong>{{application}}</strong>, par l’intermédiaire de {{requester}}, pour une courte durée.</p><p>La justification fournie : {{justification}}</p><p>La politique autorise l’accès d’urgence à cette ressource. <a href=\"{{link}}\">Examinez-le</a> et révoquez-le s’il n’était pas justifié.</p>"
+    },
+    "authzen-access-revoked": {
+     "subject": "{{service}} : une approbation d’une demande d’accès que vous avez soumise a été révoquée",
+     "text": "Une approbation d’une demande d’accès que vous avez soumise, {{username}}, a été révoquée par {{approver}}.\n\n{{subject}} a demandé de {{action}} {{resource}} dans l’application {{application}}. Cette approbation ne tient plus. Une évaluation ultérieure qui la présente n’est pas approuvée. Soumettez une nouvelle demande d’accès si l’accès est encore nécessaire.\n",
+     "html": "<p>Une approbation d’une demande d’accès que vous avez soumise, <strong>{{username}}</strong>, a été révoquée par <strong>{{approver}}</strong>.</p><p><strong>{{subject}}</strong> a demandé de <strong>{{action}}</strong> <strong>{{resource}}</strong> dans l’application <strong>{{application}}</strong>. Cette approbation ne tient plus. Une évaluation ultérieure qui la présente n’est pas approuvée. Soumettez une nouvelle demande d’accès si l’accès est encore nécessaire.</p>"
     },
     "pki-pin-status": {
      "subject": "{{service}} : un certificat auquel ce domaine se fie a changé d’état",
@@ -870,6 +1561,26 @@
      "subject": "Message de test de {{service}}",
      "text": "Ceci est un message de test, envoyé le {{when}} par le transport {{transport}} à la demande de {{username}}.\n",
      "html": "<p>Ceci est un message de test, envoyé le {{when}} par le transport {{transport}} à la demande de <strong>{{username}}</strong>.</p>"
+    },
+    "post-login-reminder-mail-encryption": {
+     "subject": "Enregistrez une clé de chiffrement post-quantique pour vos e-mails {{service}}",
+     "text": "{{service}} demande à {{username}} d’enregistrer une nouvelle clé de chiffrement des e-mails qui utilise la cryptographie post-quantique (ML-KEM) : une clé OpenPGP ou un certificat S/MIME. Les e-mails chiffrés aujourd’hui avec une clé classique pourront être lus dès que cette clé sera cassée.\n\nConnectez-vous ici, et il vous sera demandé de l’enregistrer juste après la connexion :\n\n{{signin}}\n\nLe lien ouvre seulement la page de connexion. Il ne vous connecte pas et ne contient rien sur votre compte. Si vous n’attendiez pas ce message, ignorez-le ou adressez-vous à la personne qui gère votre compte.\n",
+     "html": "<p>{{service}} demande à <strong>{{username}}</strong> d’enregistrer une nouvelle clé de chiffrement des e-mails qui utilise la cryptographie post-quantique (ML-KEM) : une clé OpenPGP ou un certificat S/MIME. Les e-mails chiffrés aujourd’hui avec une clé classique pourront être lus dès que cette clé sera cassée.</p><p><a href=\"{{signin}}\">Connectez-vous</a>, et il vous sera demandé de l’enregistrer juste après la connexion.</p><p>Le lien ouvre seulement la page de connexion. Il ne vous connecte pas et ne contient rien sur votre compte. Si vous n’attendiez pas ce message, ignorez-le ou adressez-vous à la personne qui gère votre compte.</p>"
+    },
+    "post-login-reminder-piv-reissue": {
+     "subject": "Renouvelez votre certificat PIV pour {{service}}",
+     "text": "{{service}} demande à {{username}} d’inscrire un nouveau certificat pour la carte à puce PIV ou la clé de sécurité avec laquelle il se connecte : celui qu’elle contient a été signé avec un algorithme classique, ou expire bientôt. Ayez la carte sur vous, et un outil qui en tire une demande de certificat, comme ykman.\n\nConnectez-vous ici, et il vous sera demandé de l’inscrire juste après la connexion :\n\n{{signin}}\n\nLe lien ouvre seulement la page de connexion. Il ne vous connecte pas et ne contient rien sur votre compte. Si vous n’attendiez pas ce message, ignorez-le ou adressez-vous à la personne qui gère votre compte.\n",
+     "html": "<p>{{service}} demande à <strong>{{username}}</strong> d’inscrire un nouveau certificat pour la carte à puce PIV ou la clé de sécurité avec laquelle il se connecte : celui qu’elle contient a été signé avec un algorithme classique, ou expire bientôt. Ayez la carte sur vous, et un outil qui en tire une demande de certificat, comme ykman.</p><p><a href=\"{{signin}}\">Connectez-vous</a>, et il vous sera demandé de l’inscrire juste après la connexion.</p><p>Le lien ouvre seulement la page de connexion. Il ne vous connecte pas et ne contient rien sur votre compte. Si vous n’attendiez pas ce message, ignorez-le ou adressez-vous à la personne qui gère votre compte.</p>"
+    },
+    "credential-expiring": {
+     "subject": "Un identifiant de votre compte {{service}} expire bientôt",
+     "text": "Ces identifiants du compte {{username}} expirent bientôt : {{what}}.\n\nRenouvelez chacun avant son expiration, sinon il cessera de fonctionner. Lorsqu’une ligne nomme une page de votre portail, connectez-vous ici :\n\n{{link}}\n\nLorsqu’elle vous dit de vous adresser à votre administrateur, contactez la personne qui gère votre compte. Si vous n’utilisez plus l’un d’eux, vous pouvez ignorer sa ligne.\n",
+     "html": "<p>Ces identifiants du compte <strong>{{username}}</strong> expirent bientôt : {{what}}.</p><p>Renouvelez chacun avant son expiration, sinon il cessera de fonctionner. Lorsqu’une ligne nomme une page de votre portail, <a href=\"{{link}}\">connectez-vous à votre portail</a>.</p><p>Lorsqu’elle vous dit de vous adresser à votre administrateur, contactez la personne qui gère votre compte. Si vous n’utilisez plus l’un d’eux, vous pouvez ignorer sa ligne.</p>"
+    },
+    "second-factor-refused": {
+     "subject": "Une connexion à votre compte {{service}} a été arrêtée à la deuxième étape",
+     "text": "À {{when}}, la première étape de connexion du compte {{username}} a réussi, puis la deuxième étape ({{method}}) a été refusée.\n\nSi c’était vous, il n’y a rien à faire. Sinon, {{advice}}, et vérifiez vos méthodes de connexion et vos connexions récentes :\n\n{{link}}\n",
+     "html": "<p>À {{when}}, la première étape de connexion du compte <strong>{{username}}</strong> a réussi, puis la deuxième étape ({{method}}) a été refusée.</p><p>Si c’était vous, il n’y a rien à faire. Sinon, {{advice}}, et <a href=\"{{link}}\">vérifiez vos méthodes de connexion et vos connexions récentes</a>.</p>"
     }
    },
    "layout": {
@@ -879,13 +1590,204 @@
    },
    "categories": {
     "security": {
-     "reason": "d’un avis de sécurité concernant votre compte, qui ne peut pas être désactivé"
+     "reason": "d’un avis de sécurité concernant votre compte, qui ne peut pas être désactivé",
+     "encryptedSubject": "Un avis de sécurité de {{service}}"
     },
     "account": {
-     "reason": "d’une demande faite par vous ou par un administrateur"
+     "reason": "d’une demande faite par vous ou par un administrateur",
+     "encryptedSubject": "Un message de {{service}}"
     },
     "notification": {
-     "reason": "d’une notification, que vous pouvez désactiver sur votre portail"
+     "reason": "d’une notification, que vous pouvez désactiver sur votre portail",
+     "encryptedSubject": "Une notification de {{service}}"
+    }
+   }
+  },
+  "hi": {
+   "templates": {
+    "uma-approval": {
+     "subject": "{{service}}: कोई उस संसाधन तक पहुँच माँगता है जिसे आप साझा करते हैं",
+     "text": "{{requester}}, {{client}} के माध्यम से, आपके संसाधन {{resource}} ({{scopes}}) तक पहुँच माँगता है। आपने कहा था कि हर बार आपसे पूछा जाए।\n\nजब तक आप इसे अनुमोदित नहीं करते, कुछ भी अनुमत नहीं है। इसे अनुमोदित या अस्वीकार करने के लिए, {{expiresMinutes}} मिनट के भीतर साइन इन करें और यह पृष्ठ खोलें:\n\n{{link}}\n\nयदि आप अनुरोध को नहीं पहचानते, तो उसे वहीं अस्वीकार करें या इस संदेश को अनदेखा करें: यह अपने आप समाप्त हो जाता है।\n",
+     "html": "<p><strong>{{requester}}</strong>, <strong>{{client}}</strong> के माध्यम से, आपके संसाधन <strong>{{resource}}</strong> ({{scopes}}) तक पहुँच माँगता है। आपने कहा था कि हर बार आपसे पूछा जाए।</p><p>जब तक आप इसे अनुमोदित नहीं करते, कुछ भी अनुमत नहीं है। {{expiresMinutes}} मिनट के भीतर <a href=\"{{link}}\">इसे अनुमोदित या अस्वीकार करें</a>।</p><p>यदि आप अनुरोध को नहीं पहचानते, तो उसे वहीं अस्वीकार करें या इस संदेश को अनदेखा करें: यह अपने आप समाप्त हो जाता है।</p>"
+    },
+    "password-reset": {
+     "subject": "अपना {{service}} पासवर्ड रीसेट करें",
+     "text": "किसी ने — {{requestedBy}} — खाता {{username}} का पासवर्ड रीसेट करने के लिए कहा।\n\nनया पासवर्ड चुनने के लिए, {{expiresMinutes}} मिनट के भीतर यह लिंक खोलें:\n\n{{link}}\n\nयह एक बार काम करता है। यदि आपने यह नहीं माँगा, तो आप इस संदेश को अनदेखा कर सकते हैं: लिंक के उपयोग तक कुछ भी नहीं बदलता।\n",
+     "html": "<p>किसी ने &mdash; {{requestedBy}} &mdash; खाता <strong>{{username}}</strong> का पासवर्ड रीसेट करने के लिए कहा।</p><p>{{expiresMinutes}} मिनट के भीतर <a href=\"{{link}}\">नया पासवर्ड चुनें</a>। लिंक एक बार काम करता है।</p><p>यदि आपने यह नहीं माँगा, तो आप इस संदेश को अनदेखा कर सकते हैं: लिंक के उपयोग तक कुछ भी नहीं बदलता।</p>"
+    },
+    "account-activation": {
+     "subject": "अपना {{service}} खाता सक्रिय करें",
+     "text": "आपके लिए एक खाता, {{username}}, बनाया गया।\n\nइसका पासवर्ड चुनने के लिए, {{expiresMinutes}} मिनट के भीतर यह लिंक खोलें:\n\n{{link}}\n\nयह एक बार काम करता है।\n",
+     "html": "<p>आपके लिए एक खाता, <strong>{{username}}</strong>, बनाया गया।</p><p>{{expiresMinutes}} मिनट के भीतर <a href=\"{{link}}\">इसका पासवर्ड चुनें</a>। लिंक एक बार काम करता है।</p>"
+    },
+    "address-verification": {
+     "subject": "{{service}} के लिए अपने पते की पुष्टि करें",
+     "text": "खाता {{username}} {{address}} को अपना ईमेल पता बताता है।\n\nयह पुष्टि करने के लिए कि यह आपका पता है, {{expiresMinutes}} मिनट के भीतर यह लिंक खोलें:\n\n{{link}}\n\nयदि यह आपका खाता नहीं है, तो इस संदेश को अनदेखा करें।\n",
+     "html": "<p>खाता <strong>{{username}}</strong> {{address}} को अपना ईमेल पता बताता है।</p><p>{{expiresMinutes}} मिनट के भीतर <a href=\"{{link}}\">पुष्टि करें कि यह आपका पता है</a>।</p><p>यदि यह आपका खाता नहीं है, तो इस संदेश को अनदेखा करें।</p>"
+    },
+    "pseudonym-verification": {
+     "subject": "{{service}} के लिए उस नाम की पुष्टि करें जिससे आप साइन इन कर सकते हैं",
+     "text": "खाता {{username}} ने {{address}} के रूप में साइन इन करने के लिए कहा।\n\nयह पुष्टि करने के लिए कि आप इस नाम से साइन इन कर सकते हैं, {{expiresMinutes}} मिनट के भीतर यह लिंक खोलें:\n\n{{link}}\n\nजब तक आप इसे नहीं खोलते, वह नाम आपको साइन इन नहीं कराता। यदि यह आपका खाता नहीं है, तो इस संदेश को अनदेखा करें।\n",
+     "html": "<p>खाता <strong>{{username}}</strong> ने {{address}} के रूप में साइन इन करने के लिए कहा।</p><p>{{expiresMinutes}} मिनट के भीतर <a href=\"{{link}}\">पुष्टि करें कि आप इस नाम से साइन इन कर सकते हैं</a>। जब तक आप इसे नहीं खोलते, वह नाम आपको साइन इन नहीं कराता।</p><p>यदि यह आपका खाता नहीं है, तो इस संदेश को अनदेखा करें।</p>"
+    },
+    "password-changed": {
+     "subject": "आपका {{service}} पासवर्ड बदल दिया गया",
+     "text": "खाता {{username}} का पासवर्ड {{when}} को बदला गया ({{how}})।\n\nयदि यह आप नहीं थे, तो अभी अपने खाते का प्रबंधन करने वाले व्यक्ति से संपर्क करें।\n",
+     "html": "<p>खाता <strong>{{username}}</strong> का पासवर्ड {{when}} को बदला गया ({{how}})।</p><p>यदि यह आप नहीं थे, तो अभी अपने खाते का प्रबंधन करने वाले व्यक्ति से संपर्क करें।</p>"
+    },
+    "credential-changed": {
+     "subject": "आपके {{service}} खाते के क्रेडेंशियल बदल गए हैं",
+     "text": "खाते {{username}} के क्रेडेंशियल {{when}} को बदले गए, {{by}}: {{what}}।\n\nयदि यह आप नहीं थे और आपने इसका अनुरोध नहीं किया था, तो अभी साइन इन करें, अपनी सुरक्षा सेटिंग्स देखें और अपने अन्य सत्रों से साइन आउट करें, या अपने खाते का प्रबंधन करने वाले व्यक्ति से संपर्क करें।\n",
+     "html": "<p>खाते <strong>{{username}}</strong> के क्रेडेंशियल {{when}} को बदले गए, {{by}}: {{what}}।</p><p>यदि यह आप नहीं थे और आपने इसका अनुरोध नहीं किया था, तो अभी साइन इन करें, अपनी सुरक्षा सेटिंग्स देखें और अपने अन्य सत्रों से साइन आउट करें, या अपने खाते का प्रबंधन करने वाले व्यक्ति से संपर्क करें।</p>"
+    },
+    "account-disabled": {
+     "subject": "आपका {{service}} खाता निष्क्रिय कर दिया गया",
+     "text": "खाता {{username}} {{when}} को निष्क्रिय कर दिया गया। {{why}}\n\nजब तक इसे फिर से सक्षम नहीं किया जाता, कोई भी इसमें साइन इन नहीं कर सकता, और इसके सभी सत्र समाप्त कर दिए गए हैं।\n",
+     "html": "<p>खाता <strong>{{username}}</strong> {{when}} को निष्क्रिय कर दिया गया। {{why}}</p><p>जब तक इसे फिर से सक्षम नहीं किया जाता, कोई भी इसमें साइन इन नहीं कर सकता, और इसके सभी सत्र समाप्त कर दिए गए हैं।</p>"
+    },
+    "sessions-ended": {
+     "subject": "आपको {{service}} से साइन आउट कर दिया गया",
+     "text": "खाता {{username}} के {{count}} सत्र {{when}} को {{by}} द्वारा समाप्त किए गए।\n\nजारी रखने के लिए फिर से साइन इन करें। यदि आपने इसकी अपेक्षा नहीं की थी, तो अपने खाते का प्रबंधन करने वाले व्यक्ति से संपर्क करें।\n",
+     "html": "<p>खाता <strong>{{username}}</strong> के {{count}} सत्र {{when}} को {{by}} द्वारा समाप्त किए गए।</p><p>जारी रखने के लिए फिर से साइन इन करें। यदि आपने इसकी अपेक्षा नहीं की थी, तो अपने खाते का प्रबंधन करने वाले व्यक्ति से संपर्क करें।</p>"
+    },
+    "credential-compromised": {
+     "subject": "आपके {{service}} के एक क्रेडेंशियल को समझौताग्रस्त चिह्नित किया गया",
+     "text": "खाता {{username}} के {{what}} को {{when}} को समझौताग्रस्त चिह्नित किया गया। {{why}}\n\nयह अब काम नहीं करता। अगली बार साइन इन करते समय नया चुनें, या अपने खाते का प्रबंधन करने वाले व्यक्ति से कहें।\n",
+     "html": "<p>खाता <strong>{{username}}</strong> के {{what}} को {{when}} को समझौताग्रस्त चिह्नित किया गया। {{why}}</p><p>यह अब काम नहीं करता। अगली बार साइन इन करते समय नया चुनें, या अपने खाते का प्रबंधन करने वाले व्यक्ति से कहें।</p>"
+    },
+    "recovery-started": {
+     "subject": "आपके {{service}} खाते की पुनर्प्राप्ति शुरू की गई",
+     "text": "खाता {{username}} की पुनर्प्राप्ति {{when}} को {{by}} द्वारा शुरू की गई।\n\nयदि यह आप नहीं थे और न ही कोई ऐसा व्यक्ति जिसे आपने कहा था, तो अभी अपने खाते का प्रबंधन करने वाले व्यक्ति से संपर्क करें।\n",
+     "html": "<p>खाता <strong>{{username}}</strong> की पुनर्प्राप्ति {{when}} को {{by}} द्वारा शुरू की गई।</p><p>यदि यह आप नहीं थे और न ही कोई ऐसा व्यक्ति जिसे आपने कहा था, तो अभी अपने खाते का प्रबंधन करने वाले व्यक्ति से संपर्क करें।</p>"
+    },
+    "sign-in-alert": {
+     "subject": "आपके {{service}} खाते में एक असामान्य साइन-इन",
+     "text": "किसी ने {{when}} को खाते {{username}} में साइन इन किया, और यह असामान्य लगा: {{what}}।\n\nलगभग कहाँ: {{place}}\nकिससे: {{device}}\nकैसे: {{method}}\n\nयदि यह आप थे, तो कुछ करने की ज़रूरत नहीं है। यदि नहीं, तो अपने हाल के साइन-इन खोलें और वहाँ बताएँ, जिससे आपके सभी सत्र साइन आउट हो जाते हैं, फिर अपना पासवर्ड बदलें:\n\n{{link}}\n",
+     "html": "<p>किसी ने {{when}} को खाते <strong>{{username}}</strong> में साइन इन किया, और यह असामान्य लगा: {{what}}।</p><p>लगभग कहाँ: {{place}}</p><p>किससे: {{device}}</p><p>कैसे: {{method}}</p><p>यदि यह आप थे, तो कुछ करने की ज़रूरत नहीं है। यदि नहीं, तो <a href=\"{{link}}\">अपने हाल के साइन-इन खोलें</a> और वहाँ बताएँ, जिससे आपके सभी सत्र साइन आउट हो जाते हैं, फिर अपना पासवर्ड बदलें।</p>"
+    },
+    "sign-in-refusals": {
+     "subject": "आपके {{service}} खाते पर अस्वीकार किए गए साइन-इन प्रयास",
+     "text": "{{when}} से पहले के {{minutes}} मिनट में खाते {{username}} में गलत पासवर्ड से साइन इन करने के {{count}} प्रयास अस्वीकार किए गए।\n\nयदि यह आप थे, तो कुछ करने की ज़रूरत नहीं है। यदि नहीं, तो हो सकता है कोई आपका पासवर्ड अनुमान लगाने की कोशिश कर रहा हो: साइन इन करें, अपने हाल के साइन-इन देखें, और यदि पासवर्ड किसी को पता हो सकता है तो उसे बदलें।\n\n{{link}}\n",
+     "html": "<p>{{when}} से पहले के {{minutes}} मिनट में खाते <strong>{{username}}</strong> में गलत पासवर्ड से साइन इन करने के {{count}} प्रयास अस्वीकार किए गए।</p><p>यदि यह आप थे, तो कुछ करने की ज़रूरत नहीं है। यदि नहीं, तो हो सकता है कोई आपका पासवर्ड अनुमान लगाने की कोशिश कर रहा हो: साइन इन करें, <a href=\"{{link}}\">अपने हाल के साइन-इन देखें</a>, और यदि पासवर्ड किसी को पता हो सकता है तो उसे बदलें।</p>"
+    },
+    "address-changed": {
+     "subject": "आपके {{service}} खाते का ईमेल पता बदल दिया गया",
+     "text": "खाता {{username}} का ईमेल पता {{when}} को {{address}} में बदल दिया गया। यह संदेश उस पते पर गया जो पहले था।\n\nयदि आपने इसकी अपेक्षा नहीं की थी, तो अभी अपने खाते का प्रबंधन करने वाले व्यक्ति से संपर्क करें।\n",
+     "html": "<p>खाता <strong>{{username}}</strong> का ईमेल पता {{when}} को {{address}} में बदल दिया गया। यह संदेश उस पते पर गया जो पहले था।</p><p>यदि आपने इसकी अपेक्षा नहीं की थी, तो अभी अपने खाते का प्रबंधन करने वाले व्यक्ति से संपर्क करें।</p>"
+    },
+    "account-connected": {
+     "subject": "एक खाता आपके {{service}} खाते से जोड़ा गया",
+     "text": "{{provider}} का एक खाता {{when}} को खाता {{username}} से जोड़ा गया, और अब इसका उपयोग इसमें साइन इन करने के लिए किया जा सकता है।\n\nयदि यह आप नहीं थे, तो इसे जुड़े हुए खातों के अंतर्गत अलग करें और अभी अपने खाते का प्रबंधन करने वाले व्यक्ति से संपर्क करें।\n",
+     "html": "<p>{{provider}} का एक खाता {{when}} को खाता <strong>{{username}}</strong> से जोड़ा गया, और अब इसका उपयोग इसमें साइन इन करने के लिए किया जा सकता है।</p><p>यदि यह आप नहीं थे, तो इसे जुड़े हुए खातों के अंतर्गत अलग करें और अभी अपने खाते का प्रबंधन करने वाले व्यक्ति से संपर्क करें।</p>"
+    },
+    "registration-attempted": {
+     "subject": "किसी ने आपके {{service}} पते से पंजीकरण करने की कोशिश की",
+     "text": "{{when}} पर किसी ने खाते {{username}} के ईमेल पते से एक नया खाता बनाने की कोशिश की। कोई खाता नहीं बनाया गया और आपके खाते में कुछ नहीं बदला।\n\nयदि यह आप थे, तो इसके बजाय अपने मौजूदा खाते से साइन इन करें। यदि नहीं, तो आपको कुछ करने की आवश्यकता नहीं है।\n",
+     "html": "<p>{{when}} पर किसी ने खाते <strong>{{username}}</strong> के ईमेल पते से एक नया खाता बनाने की कोशिश की। कोई खाता नहीं बनाया गया और आपके खाते में कुछ नहीं बदला।</p><p>यदि यह आप थे, तो इसके बजाय अपने मौजूदा खाते से साइन इन करें। यदि नहीं, तो आपको कुछ करने की आवश्यकता नहीं है।</p>"
+    },
+    "registration-signup": {
+     "subject": "अपना {{service}} खाता बनाना पूरा करें",
+     "text": "किसी ने {{address}} के साथ खाता बनाने का अनुरोध किया।\n\nउपयोगकर्ता नाम और पासवर्ड चुनकर इसे बनाने के लिए, {{expiresMinutes}} मिनट के भीतर यह लिंक खोलें:\n\n{{link}}\n\nयह एक बार काम करता है। अगर आपने यह अनुरोध नहीं किया, तो इस संदेश को अनदेखा करें: लिंक का उपयोग किए बिना कोई खाता नहीं बनता।\n",
+     "html": "<p>किसी ने {{address}} के साथ खाता बनाने का अनुरोध किया।</p><p>{{expiresMinutes}} मिनट के भीतर <a href=\"{{link}}\">उपयोगकर्ता नाम और पासवर्ड चुनें</a>। लिंक एक बार काम करता है।</p><p>अगर आपने यह अनुरोध नहीं किया, तो इस संदेश को अनदेखा करें: लिंक का उपयोग किए बिना कोई खाता नहीं बनता।</p>"
+    },
+    "access-request": {
+     "subject": "{{service}}: एक अनुप्रयोग पहुँच माँगता है",
+     "text": "अनुप्रयोग {{client}} खाता {{username}} की ओर से पहुँच माँगता है: {{rights}}।\n\nजब तक आप इसे अनुमोदित नहीं करते, कुछ भी अनुमत नहीं है। इसे अनुमोदित या अस्वीकार करने के लिए, {{expiresMinutes}} मिनट के भीतर साइन इन करें और यह पृष्ठ खोलें:\n\n{{link}}\n\nयदि आप अनुरोध को नहीं पहचानते, तो उसे वहीं अस्वीकार करें या इस संदेश को अनदेखा करें: यह अपने आप समाप्त हो जाता है।\n",
+     "html": "<p>अनुप्रयोग <strong>{{client}}</strong> खाता <strong>{{username}}</strong> की ओर से पहुँच माँगता है: {{rights}}।</p><p>जब तक आप इसे अनुमोदित नहीं करते, कुछ भी अनुमत नहीं है। {{expiresMinutes}} मिनट के भीतर <a href=\"{{link}}\">इसे अनुमोदित या अस्वीकार करें</a>।</p><p>यदि आप अनुरोध को नहीं पहचानते, तो उसे वहीं अस्वीकार करें या इस संदेश को अनदेखा करें: यह अपने आप समाप्त हो जाता है।</p>"
+    },
+    "authzen-access-request": {
+     "subject": "{{service}}: एक पहुँच अनुरोध आपके अनुमोदन की प्रतीक्षा करता है",
+     "text": "एक पहुँच अनुरोध आपको, {{username}}, अपने अनुमोदकों में से एक बताता है: {{subject}}, {{requester}} के माध्यम से, अनुप्रयोग {{application}} में {{resource}} पर {{action}} करने के लिए कहता है।\n\nजब तक कोई अनुमोदक इसे अनुमोदित नहीं करता, कुछ भी अनुमत नहीं है। इसे अनुमोदित या अस्वीकार करने के लिए, {{expiresMinutes}} मिनट के भीतर साइन इन करें और यह पृष्ठ खोलें:\n\n{{link}}\n\nयदि आप अनुरोध को नहीं पहचानते, तो उसे वहीं अस्वीकार करें या इस संदेश को अनदेखा करें: यह अपने आप समाप्त हो जाता है।\n",
+     "html": "<p>एक पहुँच अनुरोध आपको, <strong>{{username}}</strong>, अपने अनुमोदकों में से एक बताता है: <strong>{{subject}}</strong>, {{requester}} के माध्यम से, अनुप्रयोग <strong>{{application}}</strong> में <strong>{{resource}}</strong> पर <strong>{{action}}</strong> करने के लिए कहता है।</p><p>जब तक कोई अनुमोदक इसे अनुमोदित नहीं करता, कुछ भी अनुमत नहीं है। {{expiresMinutes}} मिनट के भीतर <a href=\"{{link}}\">इसे अनुमोदित या अस्वीकार करें</a>।</p><p>यदि आप अनुरोध को नहीं पहचानते, तो उसे वहीं अस्वीकार करें या इस संदेश को अनदेखा करें: यह अपने आप समाप्त हो जाता है।</p>"
+    },
+    "authzen-emergency-access": {
+     "subject": "{{service}}: आपातकालीन पहुँच दी गई, आपकी समीक्षा के लिए",
+     "text": "आपातकालीन पहुँच तुरंत दी गई, बिना किसी अनुमोदक के, एक ऐसे अनुरोध के लिए जो आपको, {{username}}, अपने अनुमोदकों में से एक बताता है: {{subject}}, {{requester}} के माध्यम से, अनुप्रयोग {{application}} में {{resource}} पर {{action}} कर सकता है, थोड़े समय के लिए।\n\nदिया गया औचित्य: {{justification}}\n\nनीति इसमें आपातकालीन पहुँच की अनुमति देती है। इसकी समीक्षा करें, और यदि यह उचित नहीं थी तो इसे निरस्त करें:\n\n{{link}}\n",
+     "html": "<p>आपातकालीन पहुँच तुरंत दी गई, बिना किसी अनुमोदक के, एक ऐसे अनुरोध के लिए जो आपको, <strong>{{username}}</strong>, अपने अनुमोदकों में से एक बताता है: <strong>{{subject}}</strong>, {{requester}} के माध्यम से, अनुप्रयोग <strong>{{application}}</strong> में <strong>{{resource}}</strong> पर <strong>{{action}}</strong> कर सकता है, थोड़े समय के लिए।</p><p>दिया गया औचित्य: {{justification}}</p><p>नीति इसमें आपातकालीन पहुँच की अनुमति देती है। <a href=\"{{link}}\">इसकी समीक्षा करें</a>, और यदि यह उचित नहीं थी तो इसे निरस्त करें।</p>"
+    },
+    "authzen-access-revoked": {
+     "subject": "{{service}}: आपके द्वारा जमा किए गए पहुँच अनुरोध की एक स्वीकृति वापस ले ली गई",
+     "text": "आपके द्वारा जमा किए गए पहुँच अनुरोध की एक स्वीकृति, {{username}}, {{approver}} ने वापस ले ली।\n\n{{subject}} ने अनुप्रयोग {{application}} में {{action}} {{resource}} माँगा। वह स्वीकृति अब लागू नहीं है। बाद का मूल्यांकन जो इसे लेकर आए, अनुमोदित नहीं होता। यदि पहुँच अभी भी चाहिए तो नया पहुँच अनुरोध जमा करें।\n",
+     "html": "<p>आपके द्वारा जमा किए गए पहुँच अनुरोध की एक स्वीकृति, <strong>{{username}}</strong>, <strong>{{approver}}</strong> ने वापस ले ली।</p><p><strong>{{subject}}</strong> ने अनुप्रयोग <strong>{{application}}</strong> में <strong>{{action}}</strong> <strong>{{resource}}</strong> माँगा। वह स्वीकृति अब लागू नहीं है। बाद का मूल्यांकन जो इसे लेकर आए, अनुमोदित नहीं होता। यदि पहुँच अभी भी चाहिए तो नया पहुँच अनुरोध जमा करें।</p>"
+    },
+    "pki-pin-status": {
+     "subject": "{{service}}: एक प्रमाणपत्र जिस पर यह विश्वास क्षेत्र निर्भर करता है, की स्थिति बदली",
+     "text": "उन प्रमाणपत्रों की दैनिक लेखापरीक्षा जिन पर यह विश्वास क्षेत्र निर्भर करता है, में ये परिवर्तन मिले:\n\n{{changes}}\n\nव्यवस्थापक कंसोल का PKI विश्वास पृष्ठ हर एक को दिखाता है। आपको यह इसलिए प्राप्त होता है क्योंकि इस विश्वास क्षेत्र में आपके पास Admin Write है।\n",
+     "html": "<p>उन प्रमाणपत्रों की दैनिक लेखापरीक्षा जिन पर यह विश्वास क्षेत्र निर्भर करता है, में ये परिवर्तन मिले:</p><p>{{changes}}</p><p>व्यवस्थापक कंसोल का PKI विश्वास पृष्ठ हर एक को दिखाता है। आपको यह इसलिए प्राप्त होता है क्योंकि इस विश्वास क्षेत्र में आपके पास Admin Write है।</p>"
+    },
+    "administrator-alert": {
+     "subject": "{{service}}: {{username}} के लिए {{act}}",
+     "text": "इस सेवा ने, किसी व्यक्ति ने नहीं, खाता {{username}} पर {{when}} को एक कार्य किया: {{act}}।\n\n{{why}}\n\nआपको यह इसलिए प्राप्त होता है क्योंकि इस विश्वास क्षेत्र में आपके पास Admin Write है।\n",
+     "html": "<p>इस सेवा ने, किसी व्यक्ति ने नहीं, खाता <strong>{{username}}</strong> पर {{when}} को एक कार्य किया: {{act}}।</p><p>{{why}}</p><p>आपको यह इसलिए प्राप्त होता है क्योंकि इस विश्वास क्षेत्र में आपके पास Admin Write है।</p>"
+    },
+    "sign-in-code": {
+     "subject": "आपका {{service}} साइन इन कोड: {{code}}",
+     "text": "{{service}} में {{username}} के रूप में साइन इन करने का आपका कोड यह है:\n\n    {{code}}\n\nयह एक बार, {{minutes}} मिनट के लिए काम करता है। {{service}} की ओर से कोई भी आपसे कभी इसे नहीं माँगेगा।\n\nयदि आप साइन इन नहीं कर रहे हैं, तो कोई ऐसा व्यक्ति जो आपके खाते का नाम जानता है, ऐसा करने का प्रयास कर रहा है: इस कोड को अनदेखा करें, और अपना पासवर्ड बदलने पर विचार करें।\n",
+     "html": "<p>{{service}} में <strong>{{username}}</strong> के रूप में साइन इन करने का आपका कोड यह है:</p><p><strong>{{code}}</strong></p><p>यह एक बार, {{minutes}} मिनट के लिए काम करता है। {{service}} की ओर से कोई भी आपसे कभी इसे नहीं माँगेगा।</p><p>यदि आप साइन इन नहीं कर रहे हैं, तो कोई ऐसा व्यक्ति जो आपके खाते का नाम जानता है, ऐसा करने का प्रयास कर रहा है: इस कोड को अनदेखा करें, और अपना पासवर्ड बदलने पर विचार करें।</p>"
+    },
+    "sign-in-link": {
+     "subject": "आपका {{service}} साइन इन लिंक",
+     "text": "{{service}} में {{username}} के रूप में साइन इन पूरा करने के लिए, {{minutes}} मिनट के भीतर यह लिंक उसी ब्राउज़र में खोलें जिसमें आपने साइन इन शुरू किया था:\n\n{{signin}}\n\nयह एक बार काम करता है, और केवल उसी ब्राउज़र में।\n\nयदि आप साइन इन नहीं कर रहे हैं, तो इस संदेश को अनदेखा करें: यह लिंक किसी और को साइन इन नहीं करा सकता।\n",
+     "html": "<p>{{service}} में <strong>{{username}}</strong> के रूप में साइन इन पूरा करने के लिए, {{minutes}} मिनट के भीतर <a href=\"{{signin}}\">यह लिंक खोलें</a>, उसी ब्राउज़र में जिसमें आपने साइन इन शुरू किया था।</p><p>यह एक बार काम करता है, और केवल उसी ब्राउज़र में।</p><p>यदि आप साइन इन नहीं कर रहे हैं, तो इस संदेश को अनदेखा करें: यह लिंक किसी और को साइन इन नहीं करा सकता।</p>"
+    },
+    "report-ready": {
+     "subject": "आपकी {{service}} रिपोर्ट {{status}} है",
+     "text": "{{username}} के लिए रिपोर्ट {{definition}} {{status}} है।\n\nइसे खोलें:\n\n{{report}}\n",
+     "html": "<p>{{username}} के लिए रिपोर्ट <strong>{{definition}}</strong> {{status}} है।</p><p><a href=\"{{report}}\">इसे खोलें</a>।</p>"
+    },
+    "post-login-reminder": {
+     "subject": "{{service}} के लिए एक पोस्ट-क्वांटम पासकी पंजीकृत करें",
+     "text": "{{service}} {{username}} से एक नई पासकी पंजीकृत करने के लिए कहता है जो पोस्ट-क्वांटम क्रिप्टोग्राफी (ML-DSA) का उपयोग करती है।\n\nयहाँ साइन इन करें, और साइन इन करने के तुरंत बाद आपसे इसे पंजीकृत करने के लिए कहा जाएगा:\n\n{{signin}}\n\nयह लिंक केवल साइन इन पृष्ठ खोलता है। यह आपको साइन इन नहीं कराता और आपके खाते के बारे में कुछ भी नहीं रखता। यदि आपने इस संदेश की अपेक्षा नहीं की थी, तो इसे अनदेखा करें, या अपने खाते का प्रबंधन करने वाले व्यक्ति से पूछें।\n",
+     "html": "<p>{{service}} <strong>{{username}}</strong> से एक नई पासकी पंजीकृत करने के लिए कहता है जो पोस्ट-क्वांटम क्रिप्टोग्राफी (ML-DSA) का उपयोग करती है।</p><p><a href=\"{{signin}}\">साइन इन करें</a>, और साइन इन करने के तुरंत बाद आपसे इसे पंजीकृत करने के लिए कहा जाएगा।</p><p>यह लिंक केवल साइन इन पृष्ठ खोलता है। यह आपको साइन इन नहीं कराता और आपके खाते के बारे में कुछ भी नहीं रखता। यदि आपने इस संदेश की अपेक्षा नहीं की थी, तो इसे अनदेखा करें, या अपने खाते का प्रबंधन करने वाले व्यक्ति से पूछें।</p>"
+    },
+    "reset-refused-attempt": {
+     "subject": "किसी ने आपका {{service}} पासवर्ड रीसेट करने का प्रयास किया",
+     "text": "{{when}} को किसी ने खाता {{username}} का पासवर्ड रीसेट करने के लिए कहा, इस पते का नाम दिया, और एक ऐसा पुनर्प्राप्ति कोड दिया जो आपका नहीं है। कुछ भी नहीं बदला गया और कोई रीसेट लिंक नहीं भेजा गया।\n\nयदि यह आप थे, तो एक अप्रयुक्त पुनर्प्राप्ति कोड के साथ फिर प्रयास करें। यदि नहीं, तो कोई आपके खाते का नाम और पता जानता है; अपने खाते का प्रबंधन करने वाले व्यक्ति से संपर्क करें।\n",
+     "html": "<p>{{when}} को किसी ने खाता <strong>{{username}}</strong> का पासवर्ड रीसेट करने के लिए कहा, इस पते का नाम दिया, और एक ऐसा पुनर्प्राप्ति कोड दिया जो आपका नहीं है। कुछ भी नहीं बदला गया और कोई रीसेट लिंक नहीं भेजा गया।</p><p>यदि यह आप थे, तो एक अप्रयुक्त पुनर्प्राप्ति कोड के साथ फिर प्रयास करें। यदि नहीं, तो कोई आपके खाते का नाम और पता जानता है; अपने खाते का प्रबंधन करने वाले व्यक्ति से संपर्क करें।</p>"
+    },
+    "test-message": {
+     "subject": "{{service}} का परीक्षण संदेश",
+     "text": "यह एक परीक्षण संदेश है, {{username}} के अनुरोध पर {{when}} को {{transport}} परिवहन के माध्यम से भेजा गया।\n",
+     "html": "<p>यह एक परीक्षण संदेश है, <strong>{{username}}</strong> के अनुरोध पर {{when}} को {{transport}} परिवहन के माध्यम से भेजा गया।</p>"
+    },
+    "post-login-reminder-mail-encryption": {
+     "subject": "{{service}} के लिए ईमेल एन्क्रिप्शन की पोस्ट-क्वांटम कुंजी पंजीकृत करें",
+     "text": "{{service}} {{username}} से ईमेल एन्क्रिप्ट करने के लिए एक नई कुंजी पंजीकृत करने को कहता है जो पोस्ट-क्वांटम क्रिप्टोग्राफ़ी (ML-KEM) का उपयोग करती है: एक OpenPGP कुंजी या एक S/MIME प्रमाणपत्र। आज किसी क्लासिकल कुंजी से एन्क्रिप्ट किया गया ईमेल उस कुंजी के टूटते ही पढ़ा जा सकता है।\n\nयहाँ साइन इन करें, और साइन इन के तुरंत बाद आपसे इसे पंजीकृत करने को कहा जाएगा:\n\n{{signin}}\n\nयह लिंक केवल साइन-इन पेज खोलता है। यह आपको साइन इन नहीं करता और इसमें आपके खाते के बारे में कुछ नहीं होता। यदि आपको यह संदेश अपेक्षित नहीं था, तो इसे अनदेखा करें, या अपने खाते का प्रबंधन करने वाले व्यक्ति से पूछें।\n",
+     "html": "<p>{{service}} <strong>{{username}}</strong> से ईमेल एन्क्रिप्ट करने के लिए एक नई कुंजी पंजीकृत करने को कहता है जो पोस्ट-क्वांटम क्रिप्टोग्राफ़ी (ML-KEM) का उपयोग करती है: एक OpenPGP कुंजी या एक S/MIME प्रमाणपत्र। आज किसी क्लासिकल कुंजी से एन्क्रिप्ट किया गया ईमेल उस कुंजी के टूटते ही पढ़ा जा सकता है।</p><p><a href=\"{{signin}}\">साइन इन करें</a>, और साइन इन के तुरंत बाद आपसे इसे पंजीकृत करने को कहा जाएगा।</p><p>यह लिंक केवल साइन-इन पेज खोलता है। यह आपको साइन इन नहीं करता और इसमें आपके खाते के बारे में कुछ नहीं होता। यदि आपको यह संदेश अपेक्षित नहीं था, तो इसे अनदेखा करें, या अपने खाते का प्रबंधन करने वाले व्यक्ति से पूछें।</p>"
+    },
+    "post-login-reminder-piv-reissue": {
+     "subject": "{{service}} के लिए अपना PIV प्रमाणपत्र नवीनीकृत करें",
+     "text": "{{service}} {{username}} से उस PIV स्मार्ट कार्ड या सुरक्षा कुंजी के लिए नया प्रमाणपत्र नामांकित करने को कहता है जिससे साइन इन किया जाता है: उसमें रखा प्रमाणपत्र किसी क्लासिकल एल्गोरिदम से हस्ताक्षरित है, या जल्द ही समाप्त होने वाला है। कार्ड साथ रखें, और एक ऐसा टूल जो उससे प्रमाणपत्र अनुरोध बनाता है, जैसे ykman।\n\nयहाँ साइन इन करें, और साइन इन के तुरंत बाद आपसे इसे नामांकित करने को कहा जाएगा:\n\n{{signin}}\n\nयह लिंक केवल साइन-इन पेज खोलता है। यह आपको साइन इन नहीं करता और इसमें आपके खाते के बारे में कुछ नहीं होता। यदि आपको यह संदेश अपेक्षित नहीं था, तो इसे अनदेखा करें, या अपने खाते का प्रबंधन करने वाले व्यक्ति से पूछें।\n",
+     "html": "<p>{{service}} <strong>{{username}}</strong> से उस PIV स्मार्ट कार्ड या सुरक्षा कुंजी के लिए नया प्रमाणपत्र नामांकित करने को कहता है जिससे साइन इन किया जाता है: उसमें रखा प्रमाणपत्र किसी क्लासिकल एल्गोरिदम से हस्ताक्षरित है, या जल्द ही समाप्त होने वाला है। कार्ड साथ रखें, और एक ऐसा टूल जो उससे प्रमाणपत्र अनुरोध बनाता है, जैसे ykman।</p><p><a href=\"{{signin}}\">साइन इन करें</a>, और साइन इन के तुरंत बाद आपसे इसे नामांकित करने को कहा जाएगा।</p><p>यह लिंक केवल साइन-इन पेज खोलता है। यह आपको साइन इन नहीं करता और इसमें आपके खाते के बारे में कुछ नहीं होता। यदि आपको यह संदेश अपेक्षित नहीं था, तो इसे अनदेखा करें, या अपने खाते का प्रबंधन करने वाले व्यक्ति से पूछें।</p>"
+    },
+    "credential-expiring": {
+     "subject": "आपके {{service}} खाते का एक क्रेडेंशियल जल्द ही समाप्त हो रहा है",
+     "text": "खाते {{username}} के ये क्रेडेंशियल जल्द ही समाप्त हो रहे हैं: {{what}}।\n\nहर एक को उसके समाप्त होने से पहले नवीनीकृत करें, नहीं तो वह काम करना बंद कर देगा। जहाँ कोई पंक्ति आपके पोर्टल के किसी पृष्ठ का नाम लेती है, यहाँ साइन इन करें:\n\n{{link}}\n\nजहाँ वह आपसे अपने व्यवस्थापक से पूछने को कहती है, अपने खाते का प्रबंधन करने वाले व्यक्ति से संपर्क करें। यदि आप इनमें से किसी का अब उपयोग नहीं करते, तो उसकी पंक्ति को अनदेखा कर सकते हैं।\n",
+     "html": "<p>खाते <strong>{{username}}</strong> के ये क्रेडेंशियल जल्द ही समाप्त हो रहे हैं: {{what}}।</p><p>हर एक को उसके समाप्त होने से पहले नवीनीकृत करें, नहीं तो वह काम करना बंद कर देगा। जहाँ कोई पंक्ति आपके पोर्टल के किसी पृष्ठ का नाम लेती है, <a href=\"{{link}}\">अपने पोर्टल में साइन इन करें</a>।</p><p>जहाँ वह आपसे अपने व्यवस्थापक से पूछने को कहती है, अपने खाते का प्रबंधन करने वाले व्यक्ति से संपर्क करें। यदि आप इनमें से किसी का अब उपयोग नहीं करते, तो उसकी पंक्ति को अनदेखा कर सकते हैं।</p>"
+    },
+    "second-factor-refused": {
+     "subject": "आपके {{service}} खाते में एक साइन-इन दूसरे चरण पर रोक दिया गया",
+     "text": "{{when}} पर खाते {{username}} का पहला साइन-इन चरण सफल हुआ, फिर दूसरा चरण ({{method}}) अस्वीकार कर दिया गया।\n\nअगर यह आप थे, तो कुछ करने की ज़रूरत नहीं है। अगर नहीं, {{advice}}, और अपने साइन-इन तरीके और हाल के साइन-इन देखें:\n\n{{link}}\n",
+     "html": "<p>{{when}} पर खाते <strong>{{username}}</strong> का पहला साइन-इन चरण सफल हुआ, फिर दूसरा चरण ({{method}}) अस्वीकार कर दिया गया।</p><p>अगर यह आप थे, तो कुछ करने की ज़रूरत नहीं है। अगर नहीं, {{advice}}, और <a href=\"{{link}}\">अपने साइन-इन तरीके और हाल के साइन-इन देखें</a>।</p>"
+    }
+   },
+   "layout": {
+    "subject": "{{subject}}",
+    "text": "{{content}}\n-- \n{{service}} ({{realm}})\nआपको यह इसलिए मिला क्योंकि यह {{reason}} है।\n",
+    "html": "<div>{{content}}</div><hr><p><small>{{service}} ({{realm}}). आपको यह इसलिए मिला क्योंकि यह {{reason}} है।</small></p>"
+   },
+   "categories": {
+    "security": {
+     "reason": "आपके खाते के बारे में एक सुरक्षा सूचना, जिसे बंद नहीं किया जा सकता",
+     "encryptedSubject": "{{service}} की ओर से एक सुरक्षा सूचना"
+    },
+    "account": {
+     "reason": "कुछ ऐसा जो आपने या किसी व्यवस्थापक ने माँगा",
+     "encryptedSubject": "{{service}} की ओर से एक संदेश"
+    },
+    "notification": {
+     "reason": "एक सूचना, जिसे आप अपने पोर्टल पर बंद कर सकते हैं",
+     "encryptedSubject": "{{service}} की ओर से एक सूचना"
     }
    }
   },
@@ -921,6 +1823,11 @@
      "text": "Lösenordet för kontot {{username}} ändrades {{when}} ({{how}}).\n\nOm det inte var du, kontakta genast den som administrerar ditt konto.\n",
      "html": "<p>Lösenordet för kontot <strong>{{username}}</strong> ändrades {{when}} ({{how}}).</p><p>Om det inte var du, kontakta genast den som administrerar ditt konto.</p>"
     },
+    "credential-changed": {
+     "subject": "Inloggningsuppgifterna för ditt {{service}}-konto har ändrats",
+     "text": "Inloggningsuppgifterna för kontot {{username}} ändrades {{when}}, {{by}}: {{what}}.\n\nOm det inte var du och du inte bad om det, logga in nu, granska dina säkerhetsinställningar och logga ut dina andra sessioner, eller kontakta den som hanterar ditt konto.\n",
+     "html": "<p>Inloggningsuppgifterna för kontot <strong>{{username}}</strong> ändrades {{when}}, {{by}}: {{what}}.</p><p>Om det inte var du och du inte bad om det, logga in nu, granska dina säkerhetsinställningar och logga ut dina andra sessioner, eller kontakta den som hanterar ditt konto.</p>"
+    },
     "account-disabled": {
      "subject": "Ditt konto för {{service}} har inaktiverats",
      "text": "Kontot {{username}} inaktiverades {{when}}. {{why}}\n\nIngen kan logga in på det förrän det aktiveras igen, och alla dess sessioner har avslutats.\n",
@@ -941,6 +1848,16 @@
      "text": "Återställning av kontot {{username}} startades {{when}} av {{by}}.\n\nOm det inte var du eller någon du bett om det, kontakta genast den som administrerar ditt konto.\n",
      "html": "<p>Återställning av kontot <strong>{{username}}</strong> startades {{when}} av {{by}}.</p><p>Om det inte var du eller någon du bett om det, kontakta genast den som administrerar ditt konto.</p>"
     },
+    "sign-in-alert": {
+     "subject": "En ovanlig inloggning på ditt {{service}}-konto",
+     "text": "Någon loggade in på kontot {{username}} {{when}}, och det verkade ovanligt: {{what}}.\n\nVar, ungefär: {{place}}\nMed: {{device}}\nHur: {{method}}\n\nOm det var du behöver du inte göra något. Om inte, öppna dina senaste inloggningar och säg det där, vilket loggar ut alla dina sessioner, och byt sedan lösenord:\n\n{{link}}\n",
+     "html": "<p>Någon loggade in på kontot <strong>{{username}}</strong> {{when}}, och det verkade ovanligt: {{what}}.</p><p>Var, ungefär: {{place}}</p><p>Med: {{device}}</p><p>Hur: {{method}}</p><p>Om det var du behöver du inte göra något. Om inte, <a href=\"{{link}}\">öppna dina senaste inloggningar</a> och säg det där, vilket loggar ut alla dina sessioner, och byt sedan lösenord.</p>"
+    },
+    "sign-in-refusals": {
+     "subject": "Nekade inloggningsförsök på ditt {{service}}-konto",
+     "text": "{{count}} försök att logga in på kontot {{username}} med fel lösenord nekades under de {{minutes}} minuterna före {{when}}.\n\nOm det var du behöver du inte göra något. Om inte kan någon försöka gissa ditt lösenord: logga in, granska dina senaste inloggningar och byt lösenord om det kan vara känt.\n\n{{link}}\n",
+     "html": "<p>{{count}} försök att logga in på kontot <strong>{{username}}</strong> med fel lösenord nekades under de {{minutes}} minuterna före {{when}}.</p><p>Om det var du behöver du inte göra något. Om inte kan någon försöka gissa ditt lösenord: logga in, <a href=\"{{link}}\">granska dina senaste inloggningar</a> och byt lösenord om det kan vara känt.</p>"
+    },
     "address-changed": {
      "subject": "E-postadressen för ditt konto för {{service}} har ändrats",
      "text": "E-postadressen för kontot {{username}} ändrades {{when}} till {{address}}. Det här meddelandet skickades till den adress kontot hade tidigare.\n\nOm du inte väntade dig detta, kontakta genast den som administrerar ditt konto.\n",
@@ -950,6 +1867,16 @@
      "subject": "Ett konto anslöts till ditt {{service}}-konto",
      "text": "Ett konto hos {{provider}} anslöts till kontot {{username}} {{when}} och kan nu användas för att logga in på det.\n\nOm det inte var du, koppla från det under Anslutna konton och kontakta den som hanterar ditt konto nu.\n",
      "html": "<p>Ett konto hos {{provider}} anslöts till kontot <strong>{{username}}</strong> {{when}} och kan nu användas för att logga in på det.</p><p>Om det inte var du, koppla från det under Anslutna konton och kontakta den som hanterar ditt konto nu.</p>"
+    },
+    "registration-attempted": {
+     "subject": "Någon försökte registrera sig med din adress för {{service}}",
+     "text": "Klockan {{when}} försökte någon skapa ett nytt konto med e-postadressen för kontot {{username}}. Inget konto skapades och ingenting i ditt konto ändrades.\n\nOm det var du, logga in med ditt befintliga konto i stället. Om det inte var du behöver du inte göra något.\n",
+     "html": "<p>Klockan {{when}} försökte någon skapa ett nytt konto med e-postadressen för kontot <strong>{{username}}</strong>. Inget konto skapades och ingenting i ditt konto ändrades.</p><p>Om det var du, logga in med ditt befintliga konto i stället. Om det inte var du behöver du inte göra något.</p>"
+    },
+    "registration-signup": {
+     "subject": "Slutför skapandet av ditt konto hos {{service}}",
+     "text": "Någon bad om att skapa ett konto med {{address}}.\n\nFör att välja ett användarnamn och ett lösenord och skapa det, öppna den här länken inom {{expiresMinutes}} minuter:\n\n{{link}}\n\nDen fungerar en gång. Om du inte bad om detta kan du bortse från meddelandet: inget konto skapas om länken inte används.\n",
+     "html": "<p>Någon bad om att skapa ett konto med {{address}}.</p><p><a href=\"{{link}}\">Välj ett användarnamn och ett lösenord</a> inom {{expiresMinutes}} minuter. Länken fungerar en gång.</p><p>Om du inte bad om detta kan du bortse från meddelandet: inget konto skapas om länken inte används.</p>"
     },
     "access-request": {
      "subject": "{{service}}: ett program ber om åtkomst",
@@ -965,6 +1892,11 @@
      "subject": "{{service}}: nödåtkomst har beviljats och behöver granskas",
      "text": "Nödåtkomst beviljades direkt, utan godkännare, för en begäran som anger dig, {{username}}, som en av sina godkännare: {{subject}} får {{action}} {{resource}} i programmet {{application}}, via {{requester}}, under en kort tid.\n\nDen angivna motiveringen: {{justification}}\n\nPolicyn tillåter nödåtkomst till detta. Granska den och återkalla den om den inte var befogad:\n\n{{link}}\n",
      "html": "<p>Nödåtkomst beviljades direkt, utan godkännare, för en begäran som anger dig, <strong>{{username}}</strong>, som en av sina godkännare: <strong>{{subject}}</strong> får <strong>{{action}}</strong> <strong>{{resource}}</strong> i programmet <strong>{{application}}</strong>, via {{requester}}, under en kort tid.</p><p>Den angivna motiveringen: {{justification}}</p><p>Policyn tillåter nödåtkomst till detta. <a href=\"{{link}}\">Granska den</a> och återkalla den om den inte var befogad.</p>"
+    },
+    "authzen-access-revoked": {
+     "subject": "{{service}}: ett godkännande av en åtkomstbegäran du skickade återkallades",
+     "text": "Ett godkännande av en åtkomstbegäran du skickade, {{username}}, återkallades av {{approver}}.\n\n{{subject}} bad om att {{action}} {{resource}} i programmet {{application}}. Det godkännandet gäller inte längre. En senare utvärdering som bär det godkänns inte. Skicka en ny åtkomstbegäran om åtkomsten fortfarande behövs.\n",
+     "html": "<p>Ett godkännande av en åtkomstbegäran du skickade, <strong>{{username}}</strong>, återkallades av <strong>{{approver}}</strong>.</p><p><strong>{{subject}}</strong> bad om att <strong>{{action}}</strong> <strong>{{resource}}</strong> i programmet <strong>{{application}}</strong>. Det godkännandet gäller inte längre. En senare utvärdering som bär det godkänns inte. Skicka en ny åtkomstbegäran om åtkomsten fortfarande behövs.</p>"
     },
     "pki-pin-status": {
      "subject": "{{service}}: ett certifikat som den här sfären förlitar sig på har ändrat tillstånd",
@@ -1005,6 +1937,26 @@
      "subject": "Testmeddelande från {{service}}",
      "text": "Det här är ett testmeddelande, skickat {{when}} via transporten {{transport}} på begäran av {{username}}.\n",
      "html": "<p>Det här är ett testmeddelande, skickat {{when}} via transporten {{transport}} på begäran av <strong>{{username}}</strong>.</p>"
+    },
+    "post-login-reminder-mail-encryption": {
+     "subject": "Registrera en postkvantnyckel för e-postkryptering hos {{service}}",
+     "text": "{{service}} ber {{username}} att registrera en ny nyckel för att kryptera e-post som använder postkvantkryptografi (ML-KEM): en OpenPGP-nyckel eller ett S/MIME-certifikat. E-post som i dag krypteras till en klassisk nyckel kan läsas så snart den nyckeln knäcks.\n\nLogga in här, så ombeds du registrera den direkt efter inloggningen:\n\n{{signin}}\n\nLänken öppnar bara inloggningssidan. Den loggar inte in dig och innehåller inget om ditt konto. Om du inte väntade dig det här meddelandet kan du bortse från det eller fråga den som hanterar ditt konto.\n",
+     "html": "<p>{{service}} ber <strong>{{username}}</strong> att registrera en ny nyckel för att kryptera e-post som använder postkvantkryptografi (ML-KEM): en OpenPGP-nyckel eller ett S/MIME-certifikat. E-post som i dag krypteras till en klassisk nyckel kan läsas så snart den nyckeln knäcks.</p><p><a href=\"{{signin}}\">Logga in</a>, så ombeds du registrera den direkt efter inloggningen.</p><p>Länken öppnar bara inloggningssidan. Den loggar inte in dig och innehåller inget om ditt konto. Om du inte väntade dig det här meddelandet kan du bortse från det eller fråga den som hanterar ditt konto.</p>"
+    },
+    "post-login-reminder-piv-reissue": {
+     "subject": "Förnya ditt PIV-certifikat hos {{service}}",
+     "text": "{{service}} ber {{username}} att skaffa ett nytt certifikat till det PIV-smartkort eller den säkerhetsnyckel som används vid inloggning: det som finns där signerades med en klassisk algoritm eller går snart ut. Ha kortet till hands och ett verktyg som skapar en certifikatbegäran från det, till exempel ykman.\n\nLogga in här, så ombeds du skaffa det direkt efter inloggningen:\n\n{{signin}}\n\nLänken öppnar bara inloggningssidan. Den loggar inte in dig och innehåller inget om ditt konto. Om du inte väntade dig det här meddelandet kan du bortse från det eller fråga den som hanterar ditt konto.\n",
+     "html": "<p>{{service}} ber <strong>{{username}}</strong> att skaffa ett nytt certifikat till det PIV-smartkort eller den säkerhetsnyckel som används vid inloggning: det som finns där signerades med en klassisk algoritm eller går snart ut. Ha kortet till hands och ett verktyg som skapar en certifikatbegäran från det, till exempel ykman.</p><p><a href=\"{{signin}}\">Logga in</a>, så ombeds du skaffa det direkt efter inloggningen.</p><p>Länken öppnar bara inloggningssidan. Den loggar inte in dig och innehåller inget om ditt konto. Om du inte väntade dig det här meddelandet kan du bortse från det eller fråga den som hanterar ditt konto.</p>"
+    },
+    "credential-expiring": {
+     "subject": "En inloggningsuppgift för ditt {{service}}-konto upphör snart att gälla",
+     "text": "De här inloggningsuppgifterna för kontot {{username}} upphör snart att gälla: {{what}}.\n\nFörnya var och en innan den upphör att gälla, annars slutar den fungera. Där en rad nämner en sida i din portal loggar du in här:\n\n{{link}}\n\nDär den säger att du ska fråga din administratör kontaktar du den som hanterar ditt konto. Om du inte längre använder någon av dem kan du bortse från dess rad.\n",
+     "html": "<p>De här inloggningsuppgifterna för kontot <strong>{{username}}</strong> upphör snart att gälla: {{what}}.</p><p>Förnya var och en innan den upphör att gälla, annars slutar den fungera. Där en rad nämner en sida i din portal <a href=\"{{link}}\">loggar du in i din portal</a>.</p><p>Där den säger att du ska fråga din administratör kontaktar du den som hanterar ditt konto. Om du inte längre använder någon av dem kan du bortse från dess rad.</p>"
+    },
+    "second-factor-refused": {
+     "subject": "En inloggning på ditt {{service}}-konto stoppades vid det andra steget",
+     "text": "Kl. {{when}} lyckades det första inloggningssteget för kontot {{username}}, och sedan nekades det andra steget ({{method}}).\n\nOm det var du behöver du inte göra något. Om inte {{advice}}, och granska dina inloggningsmetoder och senaste inloggningar:\n\n{{link}}\n",
+     "html": "<p>Kl. {{when}} lyckades det första inloggningssteget för kontot <strong>{{username}}</strong>, och sedan nekades det andra steget ({{method}}).</p><p>Om det var du behöver du inte göra något. Om inte {{advice}}, och <a href=\"{{link}}\">granska dina inloggningsmetoder och senaste inloggningar</a>.</p>"
     }
    },
    "layout": {
@@ -1014,13 +1966,16 @@
    },
    "categories": {
     "security": {
-     "reason": "ett säkerhetsmeddelande om ditt konto, som inte kan stängas av"
+     "reason": "ett säkerhetsmeddelande om ditt konto, som inte kan stängas av",
+     "encryptedSubject": "Ett säkerhetsmeddelande från {{service}}"
     },
     "account": {
-     "reason": "något som du eller en administratör bad om"
+     "reason": "något som du eller en administratör bad om",
+     "encryptedSubject": "Ett meddelande från {{service}}"
     },
     "notification": {
-     "reason": "en avisering, som du kan stänga av i din portal"
+     "reason": "en avisering, som du kan stänga av i din portal",
+     "encryptedSubject": "En avisering från {{service}}"
     }
    }
   },
@@ -1056,6 +2011,11 @@
      "text": "账户 {{username}} 的密码已于 {{when}} 更改（{{how}}）。\n\n如果这不是您本人操作，请立即联系您的账户管理员。\n",
      "html": "<p>账户 <strong>{{username}}</strong> 的密码已于 {{when}} 更改（{{how}}）。</p><p>如果这不是您本人操作，请立即联系您的账户管理员。</p>"
     },
+    "credential-changed": {
+     "subject": "您的 {{service}} 账户凭据已更改",
+     "text": "账户 {{username}} 的凭据于 {{when}} 被更改（{{by}}）：{{what}}。\n\n如果这不是您本人所为，也不是您要求的，请立即登录，检查您的安全设置并注销其他会话，或联系管理您账户的人员。\n",
+     "html": "<p>账户 <strong>{{username}}</strong> 的凭据于 {{when}} 被更改（{{by}}）：{{what}}。</p><p>如果这不是您本人所为，也不是您要求的，请立即登录，检查您的安全设置并注销其他会话，或联系管理您账户的人员。</p>"
+    },
     "account-disabled": {
      "subject": "您的 {{service}} 账户已被停用",
      "text": "账户 {{username}} 已于 {{when}} 被停用。{{why}}\n\n在重新启用之前，任何人都无法登录此账户，并且其所有会话均已结束。\n",
@@ -1076,6 +2036,16 @@
      "text": "账户 {{username}} 的恢复已于 {{when}} 由 {{by}} 发起。\n\n如果这不是您本人或您委托的人操作，请立即联系您的账户管理员。\n",
      "html": "<p>账户 <strong>{{username}}</strong> 的恢复已于 {{when}} 由 {{by}} 发起。</p><p>如果这不是您本人或您委托的人操作，请立即联系您的账户管理员。</p>"
     },
+    "sign-in-alert": {
+     "subject": "您的 {{service}} 账户有一次异常登录",
+     "text": "有人于 {{when}} 登录了账户 {{username}}，看起来有异常：{{what}}。\n\n大致地点：{{place}}\n使用：{{device}}\n方式：{{method}}\n\n如果是您本人，无需任何操作。如果不是，请打开您的最近登录记录并在那里说明，这会注销您的所有会话，然后更改密码：\n\n{{link}}\n",
+     "html": "<p>有人于 {{when}} 登录了账户 <strong>{{username}}</strong>，看起来有异常：{{what}}。</p><p>大致地点：{{place}}</p><p>使用：{{device}}</p><p>方式：{{method}}</p><p>如果是您本人，无需任何操作。如果不是，请<a href=\"{{link}}\">打开您的最近登录记录</a>并在那里说明，这会注销您的所有会话，然后更改密码。</p>"
+    },
+    "sign-in-refusals": {
+     "subject": "您的 {{service}} 账户有被拒绝的登录尝试",
+     "text": "在 {{when}} 之前的 {{minutes}} 分钟内，有 {{count}} 次使用错误密码登录账户 {{username}} 的尝试被拒绝。\n\n如果是您本人，无需任何操作。如果不是，可能有人在尝试猜测您的密码：请登录，查看您的最近登录记录，如果密码可能已被他人知道，请更改密码。\n\n{{link}}\n",
+     "html": "<p>在 {{when}} 之前的 {{minutes}} 分钟内，有 {{count}} 次使用错误密码登录账户 <strong>{{username}}</strong> 的尝试被拒绝。</p><p>如果是您本人，无需任何操作。如果不是，可能有人在尝试猜测您的密码：请登录，<a href=\"{{link}}\">查看您的最近登录记录</a>，如果密码可能已被他人知道，请更改密码。</p>"
+    },
     "address-changed": {
      "subject": "您的 {{service}} 账户的电子邮件地址已更改",
      "text": "账户 {{username}} 的电子邮件地址已于 {{when}} 更改为 {{address}}。此邮件发送到了更改前的地址。\n\n如果您没有预料到这一情况，请立即联系您的账户管理员。\n",
@@ -1085,6 +2055,16 @@
      "subject": "有账户已连接到您的 {{service}} 账户",
      "text": "{{provider}} 上的一个账户已于 {{when}} 连接到账户 {{username}}，现在可以用它登录该账户。\n\n如果这不是您本人操作，请在“已连接的账户”中断开连接，并立即联系您的账户管理员。\n",
      "html": "<p>{{provider}} 上的一个账户已于 {{when}} 连接到账户 <strong>{{username}}</strong>，现在可以用它登录该账户。</p><p>如果这不是您本人操作，请在“已连接的账户”中断开连接，并立即联系您的账户管理员。</p>"
+    },
+    "registration-attempted": {
+     "subject": "有人尝试用您的 {{service}} 地址注册",
+     "text": "{{when}}，有人尝试使用账户 {{username}} 的电子邮件地址创建新账户。没有创建任何账户，您的账户也没有任何变化。\n\n如果是您本人，请改用现有账户登录。如果不是，您无需执行任何操作。\n",
+     "html": "<p>{{when}}，有人尝试使用账户 <strong>{{username}}</strong> 的电子邮件地址创建新账户。没有创建任何账户，您的账户也没有任何变化。</p><p>如果是您本人，请改用现有账户登录。如果不是，您无需执行任何操作。</p>"
+    },
+    "registration-signup": {
+     "subject": "完成创建您的 {{service}} 账户",
+     "text": "有人请求使用 {{address}} 创建账户。\n\n要选择用户名和密码并创建账户，请在 {{expiresMinutes}} 分钟内打开此链接：\n\n{{link}}\n\n该链接只能使用一次。如果这不是您请求的，请忽略此邮件：除非使用该链接，否则不会创建任何账户。\n",
+     "html": "<p>有人请求使用 {{address}} 创建账户。</p><p>请在 {{expiresMinutes}} 分钟内<a href=\"{{link}}\">选择用户名和密码</a>。该链接只能使用一次。</p><p>如果这不是您请求的，请忽略此邮件：除非使用该链接，否则不会创建任何账户。</p>"
     },
     "access-request": {
      "subject": "{{service}}：有应用程序请求访问权限",
@@ -1100,6 +2080,11 @@
      "subject": "{{service}}：已授予紧急访问权限，请您审核",
      "text": "一项将您（{{username}}）列为审批人之一的请求已被立即授予紧急访问权限，未经审批人批准：{{subject}} 可以在短时间内通过 {{requester}} 在应用程序 {{application}} 中对 {{resource}} 执行 {{action}}。\n\n给出的理由：{{justification}}\n\n策略允许对此进行紧急访问。请审核，如不合理请撤销：\n\n{{link}}\n",
      "html": "<p>一项将您（<strong>{{username}}</strong>）列为审批人之一的请求已被立即授予紧急访问权限，未经审批人批准：<strong>{{subject}}</strong> 可以在短时间内通过 {{requester}} 在应用程序 <strong>{{application}}</strong> 中对 <strong>{{resource}}</strong> 执行 <strong>{{action}}</strong>。</p><p>给出的理由：{{justification}}</p><p>策略允许对此进行紧急访问。请<a href=\"{{link}}\">审核</a>，如不合理请撤销。</p>"
+    },
+    "authzen-access-revoked": {
+     "subject": "{{service}}：您提交的访问请求的一项批准已被撤销",
+     "text": "您提交的一项访问请求的批准，{{username}}，已由 {{approver}} 撤销。\n\n{{subject}} 请求在应用程序 {{application}} 中 {{action}} {{resource}}。该批准不再有效。之后携带它的评估不会被批准。如果仍需要该访问，请提交新的访问请求。\n",
+     "html": "<p>您提交的一项访问请求的批准，<strong>{{username}}</strong>，已由 <strong>{{approver}}</strong> 撤销。</p><p><strong>{{subject}}</strong> 请求在应用程序 <strong>{{application}}</strong> 中 <strong>{{action}}</strong> <strong>{{resource}}</strong>。该批准不再有效。之后携带它的评估不会被批准。如果仍需要该访问，请提交新的访问请求。</p>"
     },
     "pki-pin-status": {
      "subject": "{{service}}：本领域所依赖的证书状态已更改",
@@ -1140,6 +2125,26 @@
      "subject": "{{service}} 测试邮件",
      "text": "这是一封测试邮件，应 {{username}} 的请求，于 {{when}} 通过 {{transport}} 传输方式发送。\n",
      "html": "<p>这是一封测试邮件，应 <strong>{{username}}</strong> 的请求，于 {{when}} 通过 {{transport}} 传输方式发送。</p>"
+    },
+    "post-login-reminder-mail-encryption": {
+     "subject": "为 {{service}} 注册用于邮件加密的后量子密钥",
+     "text": "{{service}} 请 {{username}} 注册一个使用后量子密码（ML-KEM）的新邮件加密密钥：OpenPGP 密钥或 S/MIME 证书。今天用经典密钥加密的邮件，一旦该密钥被破解就能被读取。\n\n请在此登录，登录后会立即要求您注册：\n\n{{signin}}\n\n此链接只会打开登录页面。它不会让您登录，也不包含任何关于您账户的信息。如果您没有预期收到这封邮件，可以忽略它，或询问管理您账户的人员。\n",
+     "html": "<p>{{service}} 请 <strong>{{username}}</strong> 注册一个使用后量子密码（ML-KEM）的新邮件加密密钥：OpenPGP 密钥或 S/MIME 证书。今天用经典密钥加密的邮件，一旦该密钥被破解就能被读取。</p><p><a href=\"{{signin}}\">登录</a>后会立即要求您注册。</p><p>此链接只会打开登录页面。它不会让您登录，也不包含任何关于您账户的信息。如果您没有预期收到这封邮件，可以忽略它，或询问管理您账户的人员。</p>"
+    },
+    "post-login-reminder-piv-reissue": {
+     "subject": "为 {{service}} 续订您的 PIV 证书",
+     "text": "{{service}} 请 {{username}} 为登录所用的 PIV 智能卡或安全密钥申领新证书：卡上的证书是用经典算法签发的，或即将过期。请带上这张卡，以及一个能从卡上生成证书请求的工具，例如 ykman。\n\n请在此登录，登录后会立即要求您申领：\n\n{{signin}}\n\n此链接只会打开登录页面。它不会让您登录，也不包含任何关于您账户的信息。如果您没有预期收到这封邮件，可以忽略它，或询问管理您账户的人员。\n",
+     "html": "<p>{{service}} 请 <strong>{{username}}</strong> 为登录所用的 PIV 智能卡或安全密钥申领新证书：卡上的证书是用经典算法签发的，或即将过期。请带上这张卡，以及一个能从卡上生成证书请求的工具，例如 ykman。</p><p><a href=\"{{signin}}\">登录</a>后会立即要求您申领。</p><p>此链接只会打开登录页面。它不会让您登录，也不包含任何关于您账户的信息。如果您没有预期收到这封邮件，可以忽略它，或询问管理您账户的人员。</p>"
+    },
+    "credential-expiring": {
+     "subject": "您的 {{service}} 账户有凭据即将到期",
+     "text": "账户 {{username}} 的以下凭据即将到期：{{what}}。\n\n请在每项到期前续订，否则它将无法再使用。 如果某一行提到您门户中的某个页面，请在此登录：\n\n{{link}}\n\n如果它让您联系管理员，请联系管理您账户的人。如果您不再使用其中某项，可以忽略它那一行。\n",
+     "html": "<p>账户 <strong>{{username}}</strong> 的以下凭据即将到期：{{what}}。</p><p>请在每项到期前续订，否则它将无法再使用。 如果某一行提到您门户中的某个页面，请<a href=\"{{link}}\">登录您的门户</a>。</p><p>如果它让您联系管理员，请联系管理您账户的人。如果您不再使用其中某项，可以忽略它那一行。</p>"
+    },
+    "second-factor-refused": {
+     "subject": "您的 {{service}} 账户的一次登录在第二步被阻止",
+     "text": "{{when}}，账户 {{username}} 的第一步登录成功，随后第二步（{{method}}）被拒绝。\n\n如果是您本人，则无需任何操作。否则，{{advice}}，并查看您的登录方式和最近的登录：\n\n{{link}}\n",
+     "html": "<p>{{when}}，账户 <strong>{{username}}</strong> 的第一步登录成功，随后第二步（{{method}}）被拒绝。</p><p>如果是您本人，则无需任何操作。否则，{{advice}}，并<a href=\"{{link}}\">查看您的登录方式和最近的登录</a>。</p>"
     }
    },
    "layout": {
@@ -1149,13 +2154,16 @@
    },
    "categories": {
     "security": {
-     "reason": "一封关于您账户的安全通知，无法关闭"
+     "reason": "一封关于您账户的安全通知，无法关闭",
+     "encryptedSubject": "来自 {{service}} 的安全通知"
     },
     "account": {
-     "reason": "您或管理员请求的内容"
+     "reason": "您或管理员请求的内容",
+     "encryptedSubject": "来自 {{service}} 的消息"
     },
     "notification": {
-     "reason": "一条通知，您可以在门户中关闭"
+     "reason": "一条通知，您可以在门户中关闭",
+     "encryptedSubject": "来自 {{service}} 的通知"
     }
    }
   },
@@ -1195,6 +2203,16 @@
      "subject": "{{service}} 測試電郵",
      "text": "這是一封測試電郵，應 {{username}} 的要求，於 {{when}} 透過 {{transport}} 傳輸方式寄出。\n",
      "html": "<p>這是一封測試電郵，應 <strong>{{username}}</strong> 的要求，於 {{when}} 透過 {{transport}} 傳輸方式寄出。</p>"
+    },
+    "post-login-reminder-mail-encryption": {
+     "subject": "為 {{service}} 登記用於電郵加密的後量子金鑰",
+     "text": "{{service}} 請 {{username}} 登記一個使用後量子密碼（ML-KEM）的新電郵加密金鑰：OpenPGP 金鑰或 S/MIME 證書。今天以傳統金鑰加密的電郵，一旦該金鑰被破解就能被讀取。\n\n請在此登入，登入後會立即要求您登記：\n\n{{signin}}\n\n此連結只會開啟登入頁面。它不會讓您登入，也不包含任何關於您帳戶的資料。如果您沒有預期收到這封電郵，可以忽略它，或詢問管理您帳戶的人員。\n",
+     "html": "<p>{{service}} 請 <strong>{{username}}</strong> 登記一個使用後量子密碼（ML-KEM）的新電郵加密金鑰：OpenPGP 金鑰或 S/MIME 證書。今天以傳統金鑰加密的電郵，一旦該金鑰被破解就能被讀取。</p><p><a href=\"{{signin}}\">登入</a>後會立即要求您登記。</p><p>此連結只會開啟登入頁面。它不會讓您登入，也不包含任何關於您帳戶的資料。如果您沒有預期收到這封電郵，可以忽略它，或詢問管理您帳戶的人員。</p>"
+    },
+    "post-login-reminder-piv-reissue": {
+     "subject": "為 {{service}} 更新您的 PIV 證書",
+     "text": "{{service}} 請 {{username}} 為登入所用的 PIV 智能卡或保安金鑰申請新證書：卡上的證書是以傳統演算法簽署的，或即將到期。請帶備這張卡，以及一個能從卡上產生證書請求的工具，例如 ykman。\n\n請在此登入，登入後會立即要求您申請：\n\n{{signin}}\n\n此連結只會開啟登入頁面。它不會讓您登入，也不包含任何關於您帳戶的資料。如果您沒有預期收到這封電郵，可以忽略它，或詢問管理您帳戶的人員。\n",
+     "html": "<p>{{service}} 請 <strong>{{username}}</strong> 為登入所用的 PIV 智能卡或保安金鑰申請新證書：卡上的證書是以傳統演算法簽署的，或即將到期。請帶備這張卡，以及一個能從卡上產生證書請求的工具，例如 ykman。</p><p><a href=\"{{signin}}\">登入</a>後會立即要求您申請。</p><p>此連結只會開啟登入頁面。它不會讓您登入，也不包含任何關於您帳戶的資料。如果您沒有預期收到這封電郵，可以忽略它，或詢問管理您帳戶的人員。</p>"
     }
    },
    "layout": {
@@ -1235,6 +2253,11 @@
      "text": "帳戶 {{username}} 的密碼已於 {{when}} 變更（{{how}}）。\n\n如果這不是您本人的操作，請立即聯絡您的帳戶管理員。\n",
      "html": "<p>帳戶 <strong>{{username}}</strong> 的密碼已於 {{when}} 變更（{{how}}）。</p><p>如果這不是您本人的操作，請立即聯絡您的帳戶管理員。</p>"
     },
+    "credential-changed": {
+     "subject": "您的 {{service}} 帳戶憑據已變更",
+     "text": "帳戶 {{username}} 的憑據於 {{when}} 被變更（{{by}}）：{{what}}。\n\n如果這不是您本人所為，也不是您要求的，請立即登入，檢查您的安全設定並登出其他工作階段，或聯絡管理您帳戶的人員。\n",
+     "html": "<p>帳戶 <strong>{{username}}</strong> 的憑據於 {{when}} 被變更（{{by}}）：{{what}}。</p><p>如果這不是您本人所為，也不是您要求的，請立即登入，檢查您的安全設定並登出其他工作階段，或聯絡管理您帳戶的人員。</p>"
+    },
     "account-disabled": {
      "subject": "您的 {{service}} 帳戶已被停用",
      "text": "帳戶 {{username}} 已於 {{when}} 被停用。{{why}}\n\n在重新啟用之前，任何人都無法登入此帳戶，且其所有工作階段均已結束。\n",
@@ -1255,6 +2278,16 @@
      "text": "帳戶 {{username}} 的復原已於 {{when}} 由 {{by}} 發起。\n\n如果這不是您本人或您委託的人所為，請立即聯絡您的帳戶管理員。\n",
      "html": "<p>帳戶 <strong>{{username}}</strong> 的復原已於 {{when}} 由 {{by}} 發起。</p><p>如果這不是您本人或您委託的人所為，請立即聯絡您的帳戶管理員。</p>"
     },
+    "sign-in-alert": {
+     "subject": "您的 {{service}} 帳戶有一次異常登入",
+     "text": "有人於 {{when}} 登入了帳戶 {{username}}，看起來有異常：{{what}}。\n\n大致地點：{{place}}\n使用：{{device}}\n方式：{{method}}\n\n如果是您本人，無需任何操作。如果不是，請開啟您的最近登入紀錄並在那裡說明，這會登出您的所有工作階段，然後變更密碼：\n\n{{link}}\n",
+     "html": "<p>有人於 {{when}} 登入了帳戶 <strong>{{username}}</strong>，看起來有異常：{{what}}。</p><p>大致地點：{{place}}</p><p>使用：{{device}}</p><p>方式：{{method}}</p><p>如果是您本人，無需任何操作。如果不是，請<a href=\"{{link}}\">開啟您的最近登入紀錄</a>並在那裡說明，這會登出您的所有工作階段，然後變更密碼。</p>"
+    },
+    "sign-in-refusals": {
+     "subject": "您的 {{service}} 帳戶有被拒絕的登入嘗試",
+     "text": "在 {{when}} 之前的 {{minutes}} 分鐘內，有 {{count}} 次使用錯誤密碼登入帳戶 {{username}} 的嘗試被拒絕。\n\n如果是您本人，無需任何操作。如果不是，可能有人在嘗試猜測您的密碼：請登入，查看您的最近登入紀錄，如果密碼可能已被他人知道，請變更密碼。\n\n{{link}}\n",
+     "html": "<p>在 {{when}} 之前的 {{minutes}} 分鐘內，有 {{count}} 次使用錯誤密碼登入帳戶 <strong>{{username}}</strong> 的嘗試被拒絕。</p><p>如果是您本人，無需任何操作。如果不是，可能有人在嘗試猜測您的密碼：請登入，<a href=\"{{link}}\">查看您的最近登入紀錄</a>，如果密碼可能已被他人知道，請變更密碼。</p>"
+    },
     "address-changed": {
      "subject": "您的 {{service}} 帳戶的電子郵件地址已變更",
      "text": "帳戶 {{username}} 的電子郵件地址已於 {{when}} 變更為 {{address}}。此郵件已寄送至變更前的地址。\n\n如果您沒有預期到這種情況，請立即聯絡您的帳戶管理員。\n",
@@ -1264,6 +2297,16 @@
      "subject": "有帳戶已連結到您的 {{service}} 帳戶",
      "text": "{{provider}} 上的一個帳戶已於 {{when}} 連結到帳戶 {{username}}，現在可以用它登入該帳戶。\n\n如果這不是您本人操作，請在「已連結的帳戶」中中斷連結，並立即聯絡您的帳戶管理員。\n",
      "html": "<p>{{provider}} 上的一個帳戶已於 {{when}} 連結到帳戶 <strong>{{username}}</strong>，現在可以用它登入該帳戶。</p><p>如果這不是您本人操作，請在「已連結的帳戶」中中斷連結，並立即聯絡您的帳戶管理員。</p>"
+    },
+    "registration-attempted": {
+     "subject": "有人嘗試用您的 {{service}} 位址註冊",
+     "text": "{{when}}，有人嘗試使用帳戶 {{username}} 的電子郵件位址建立新帳戶。沒有建立任何帳戶，您的帳戶也沒有任何變更。\n\n如果是您本人，請改用現有帳戶登入。如果不是，您無需執行任何動作。\n",
+     "html": "<p>{{when}}，有人嘗試使用帳戶 <strong>{{username}}</strong> 的電子郵件位址建立新帳戶。沒有建立任何帳戶，您的帳戶也沒有任何變更。</p><p>如果是您本人，請改用現有帳戶登入。如果不是，您無需執行任何動作。</p>"
+    },
+    "registration-signup": {
+     "subject": "完成建立您的 {{service}} 帳戶",
+     "text": "有人要求使用 {{address}} 建立帳戶。\n\n若要選擇使用者名稱和密碼並建立帳戶，請在 {{expiresMinutes}} 分鐘內開啟此連結：\n\n{{link}}\n\n此連結只能使用一次。如果這不是您要求的，請忽略此郵件：除非使用此連結，否則不會建立任何帳戶。\n",
+     "html": "<p>有人要求使用 {{address}} 建立帳戶。</p><p>請在 {{expiresMinutes}} 分鐘內<a href=\"{{link}}\">選擇使用者名稱和密碼</a>。此連結只能使用一次。</p><p>如果這不是您要求的，請忽略此郵件：除非使用此連結，否則不會建立任何帳戶。</p>"
     },
     "access-request": {
      "subject": "{{service}}：有應用程式要求存取權",
@@ -1279,6 +2322,11 @@
      "subject": "{{service}}：已授予緊急存取權限，請您審查",
      "text": "一項將您（{{username}}）列為核准者之一的請求已被立即授予緊急存取權限，未經核准者核准：{{subject}} 可以在短時間內透過 {{requester}} 在應用程式 {{application}} 中對 {{resource}} 執行 {{action}}。\n\n提供的理由：{{justification}}\n\n政策允許對此進行緊急存取。請審查，如不合理請撤銷：\n\n{{link}}\n",
      "html": "<p>一項將您（<strong>{{username}}</strong>）列為核准者之一的請求已被立即授予緊急存取權限，未經核准者核准：<strong>{{subject}}</strong> 可以在短時間內透過 {{requester}} 在應用程式 <strong>{{application}}</strong> 中對 <strong>{{resource}}</strong> 執行 <strong>{{action}}</strong>。</p><p>提供的理由：{{justification}}</p><p>政策允許對此進行緊急存取。請<a href=\"{{link}}\">審查</a>，如不合理請撤銷。</p>"
+    },
+    "authzen-access-revoked": {
+     "subject": "{{service}}：您提交的存取請求的一項核准已被撤銷",
+     "text": "您提交的一項存取請求的核准，{{username}}，已由 {{approver}} 撤銷。\n\n{{subject}} 請求在應用程式 {{application}} 中 {{action}} {{resource}}。該核准不再有效。之後攜帶它的評估不會被核准。如果仍需要該存取，請提交新的存取請求。\n",
+     "html": "<p>您提交的一項存取請求的核准，<strong>{{username}}</strong>，已由 <strong>{{approver}}</strong> 撤銷。</p><p><strong>{{subject}}</strong> 請求在應用程式 <strong>{{application}}</strong> 中 <strong>{{action}}</strong> <strong>{{resource}}</strong>。該核准不再有效。之後攜帶它的評估不會被核准。如果仍需要該存取，請提交新的存取請求。</p>"
     },
     "pki-pin-status": {
      "subject": "{{service}}：本領域所依賴的某張憑證狀態已變更",
@@ -1319,6 +2367,26 @@
      "subject": "{{service}} 測試郵件",
      "text": "這是一封測試郵件，應 {{username}} 的要求，於 {{when}} 透過 {{transport}} 傳輸方式寄出。\n",
      "html": "<p>這是一封測試郵件，應 <strong>{{username}}</strong> 的要求，於 {{when}} 透過 {{transport}} 傳輸方式寄出。</p>"
+    },
+    "post-login-reminder-mail-encryption": {
+     "subject": "為 {{service}} 註冊用於郵件加密的後量子金鑰",
+     "text": "{{service}} 請 {{username}} 註冊一個使用後量子密碼（ML-KEM）的新郵件加密金鑰：OpenPGP 金鑰或 S/MIME 憑證。今天以傳統金鑰加密的郵件，一旦該金鑰被破解就能被讀取。\n\n請在此登入，登入後會立即要求您註冊：\n\n{{signin}}\n\n此連結只會開啟登入頁面。它不會讓您登入，也不包含任何關於您帳戶的資訊。如果您沒有預期收到這封郵件，可以忽略它，或詢問管理您帳戶的人員。\n",
+     "html": "<p>{{service}} 請 <strong>{{username}}</strong> 註冊一個使用後量子密碼（ML-KEM）的新郵件加密金鑰：OpenPGP 金鑰或 S/MIME 憑證。今天以傳統金鑰加密的郵件，一旦該金鑰被破解就能被讀取。</p><p><a href=\"{{signin}}\">登入</a>後會立即要求您註冊。</p><p>此連結只會開啟登入頁面。它不會讓您登入，也不包含任何關於您帳戶的資訊。如果您沒有預期收到這封郵件，可以忽略它，或詢問管理您帳戶的人員。</p>"
+    },
+    "post-login-reminder-piv-reissue": {
+     "subject": "為 {{service}} 更新您的 PIV 憑證",
+     "text": "{{service}} 請 {{username}} 為登入所用的 PIV 智慧卡或安全金鑰申請新憑證：卡上的憑證是以傳統演算法簽署的，或即將到期。請帶著這張卡，以及一個能從卡上產生憑證請求的工具，例如 ykman。\n\n請在此登入，登入後會立即要求您申請：\n\n{{signin}}\n\n此連結只會開啟登入頁面。它不會讓您登入，也不包含任何關於您帳戶的資訊。如果您沒有預期收到這封郵件，可以忽略它，或詢問管理您帳戶的人員。\n",
+     "html": "<p>{{service}} 請 <strong>{{username}}</strong> 為登入所用的 PIV 智慧卡或安全金鑰申請新憑證：卡上的憑證是以傳統演算法簽署的，或即將到期。請帶著這張卡，以及一個能從卡上產生憑證請求的工具，例如 ykman。</p><p><a href=\"{{signin}}\">登入</a>後會立即要求您申請。</p><p>此連結只會開啟登入頁面。它不會讓您登入，也不包含任何關於您帳戶的資訊。如果您沒有預期收到這封郵件，可以忽略它，或詢問管理您帳戶的人員。</p>"
+    },
+    "credential-expiring": {
+     "subject": "您的 {{service}} 帳戶有認證資料即將到期",
+     "text": "帳戶 {{username}} 的下列認證資料即將到期：{{what}}。\n\n請在每項到期前續約，否則將無法再使用。 如果某一行提到您入口網站的某個頁面，請在此登入：\n\n{{link}}\n\n如果它請您詢問管理員，請聯絡管理您帳戶的人。如果您不再使用其中某項，可以略過那一行。\n",
+     "html": "<p>帳戶 <strong>{{username}}</strong> 的下列認證資料即將到期：{{what}}。</p><p>請在每項到期前續約，否則將無法再使用。 如果某一行提到您入口網站的某個頁面，請<a href=\"{{link}}\">登入您的入口網站</a>。</p><p>如果它請您詢問管理員，請聯絡管理您帳戶的人。如果您不再使用其中某項，可以略過那一行。</p>"
+    },
+    "second-factor-refused": {
+     "subject": "您的 {{service}} 帳戶的一次登入在第二步被阻止",
+     "text": "{{when}}，帳戶 {{username}} 的第一步登入成功，隨後第二步（{{method}}）遭拒。\n\n如果是您本人，則無需任何操作。否則，{{advice}}，並查看您的登入方式和最近的登入：\n\n{{link}}\n",
+     "html": "<p>{{when}}，帳戶 <strong>{{username}}</strong> 的第一步登入成功，隨後第二步（{{method}}）遭拒。</p><p>如果是您本人，則無需任何操作。否則，{{advice}}，並<a href=\"{{link}}\">查看您的登入方式和最近的登入</a>。</p>"
     }
    },
    "layout": {
@@ -1328,13 +2396,16 @@
    },
    "categories": {
     "security": {
-     "reason": "一則關於您帳戶的安全通知，無法關閉"
+     "reason": "一則關於您帳戶的安全通知，無法關閉",
+     "encryptedSubject": "來自 {{service}} 的安全通知"
     },
     "account": {
-     "reason": "您或管理員要求的內容"
+     "reason": "您或管理員要求的內容",
+     "encryptedSubject": "來自 {{service}} 的訊息"
     },
     "notification": {
-     "reason": "一則通知，您可以在入口網站中關閉"
+     "reason": "一則通知，您可以在入口網站中關閉",
+     "encryptedSubject": "來自 {{service}} 的通知"
     }
    }
   }
@@ -1402,6 +2473,24 @@
    "tag": "sv",
    "name": "Svenska",
    "english": "Swedish",
+   "status": "machine-unreviewed"
+  },
+  {
+   "tag": "de",
+   "name": "Deutsch",
+   "english": "German",
+   "status": "machine-unreviewed"
+  },
+  {
+   "tag": "ar",
+   "name": "العربية",
+   "english": "Arabic",
+   "status": "machine-unreviewed"
+  },
+  {
+   "tag": "hi",
+   "name": "हिन्दी",
+   "english": "Hindi",
    "status": "machine-unreviewed"
   }
  ]

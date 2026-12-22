@@ -1,4 +1,8 @@
 {
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "离开提示的继续"
+  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "XACML 接口是什么"
@@ -31,6 +35,38 @@
     "en": "3cca9630a4d544af",
     "text": "AuthZEN 调用方，供远程 PEP 准入"
   },
+  "endpoints.route./xacml/pep/proxy.name": {
+    "en": "739682a1ecd3fb3e",
+    "text": "反向代理配置，供远程 PEP 执行"
+  },
+  "endpoints.route./xacml/pep/settings.name": {
+    "en": "6bae1b3fbf022a6d",
+    "text": "远程 PEP 的托管设置，供其应用"
+  },
+  "endpoints.route./xacml/pep/listener-certificate.name": {
+    "en": "96d34844bd14ca01",
+    "text": "远程 PEP 监听器的证书，基于其自身密钥"
+  },
+  "endpoints.route./xacml/pep/introspect.name": {
+    "en": "82423c6f4bbc4b7f",
+    "text": "令牌自省，供远程 PEP 的代理使用"
+  },
+  "endpoints.route./xacml/pep/basic.name": {
+    "en": "386c0d38a90c8eea",
+    "text": "HTTP Basic，为远程 PEP 的代理验证"
+  },
+  "endpoints.route./xacml/pep/saml.name": {
+    "en": "f5df4c2323752626",
+    "text": "SAML 2.0 断言，为远程 PEP 的代理验证"
+  },
+  "endpoints.route./xacml/pep/session.name": {
+    "en": "839d7610564c5a81",
+    "text": "登录会话是否仍然有效，供远程 PEP 的代理使用"
+  },
+  "endpoints.route./xacml/pep/identity.name": {
+    "en": "b9af583a88501df2",
+    "text": "远程 PEP 的路由转发给其应用程序的内容"
+  },
   "endpoints.route./xacml/pep/heartbeat.name": {
     "en": "9570c5ba15aef084",
     "text": "远程 PEP 已执行的内容"
@@ -62,6 +98,22 @@
   "endpoints.route./access/v1/access-requests.name": {
     "en": "4b0c4feb0af59f04",
     "text": "提交访问请求"
+  },
+  "endpoints.route./access/v1/access-requests/schema.name": {
+    "en": "e39be1976aa651db",
+    "text": "访问请求的提交架构"
+  },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation.name": {
+    "en": "c633cd939009e41d",
+    "text": "访问申请的 Catalogs Document"
+  },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlements.name": {
+    "en": "2fc2571728b32fa3",
+    "text": "访问申请的权限目录"
+  },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.name": {
+    "en": "5f8ce1079e6acc57",
+    "text": "访问申请的从属目录"
   },
   "endpoints.route./access/v1/access-requests/:id.name": {
     "en": "c8bcbb33d07cfb8f",
@@ -126,6 +178,26 @@
   "endpoints.route./gnap-api/approve/:id.name": {
     "en": "6bde2975aeb9128a",
     "text": "答复 GNAP 批准"
+  },
+  "endpoints.route./gnap-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "创建事务标识"
+  },
+  "endpoints.route./gnap-api/transactions/status.name": {
+    "en": "2f15f0afa76ea635",
+    "text": "读取事务标识"
+  },
+  "endpoints.route./gnap-api/transactions/revoke.name": {
+    "en": "db844d58531420a6",
+    "text": "撤销事务标识"
+  },
+  "endpoints.route./gnap-api/transactions/probe.name": {
+    "en": "885d003747b342df",
+    "text": "核销事务标识"
+  },
+  "endpoints.route./gnap-api/transactions/probe-navigation.name": {
+    "en": "a0bf38d5443bc5bd",
+    "text": "核销导航事务标识"
   },
   "endpoints.route./.well-known/gnap-as-rs.name": {
     "en": "0fd056c79efdd3a0",
@@ -259,6 +331,14 @@
     "en": "f399711ce1261bf4",
     "text": "本服务发布的每个 CRL 和 OCSP 响应程序"
   },
+  "endpoints.route./pki/ssh-user-ca/:scope.name": {
+    "en": "a3f367e6aa3bd539",
+    "text": "领域的 OpenSSH 用户 CA 公钥"
+  },
+  "endpoints.route./pki/ssh-user-krl/:scope.name": {
+    "en": "a6ecaa76d097f280",
+    "text": "领域的 OpenSSH 用户密钥吊销列表"
+  },
   "endpoints.route./admin-api/xacml.name": {
     "en": "d3b1d402a612012c",
     "text": "以 JSON 形式提供的 XACML 控制台页面"
@@ -278,6 +358,10 @@
   "endpoints.route./admin-api/xacml/peps.name": {
     "en": "7f8ea0c37cf4776c",
     "text": "以 JSON 形式提供的远程执行点"
+  },
+  "endpoints.route./admin-api/xacml/pep-clusters.name": {
+    "en": "eb3f571462b2ef4a",
+    "text": "以 JSON 表示的远程 PEP 集群"
   },
   "endpoints.route./admin-api/xacml/monitor.name": {
     "en": "c31e79f61be7e43b",
@@ -395,6 +479,22 @@
     "en": "bfb6c6f542c0607b",
     "text": "/Me，已通过身份验证的主体"
   },
+  "endpoints.route./.well-known/openpgpkey/:domain/hu/:hash.name": {
+    "en": "b042a2652a9771c9",
+    "text": "Web 密钥目录密钥（高级方式）"
+  },
+  "endpoints.route./.well-known/openpgpkey/:domain/policy.name": {
+    "en": "f0c7c4485ab23e66",
+    "text": "Web 密钥目录策略（高级方式）"
+  },
+  "endpoints.route./.well-known/openpgpkey/hu/:hash.name": {
+    "en": "a8849e1ec8b477d5",
+    "text": "Web 密钥目录密钥（直接方式）"
+  },
+  "endpoints.route./.well-known/openpgpkey/policy.name": {
+    "en": "d9805e391b15a7b9",
+    "text": "Web 密钥目录策略（直接方式）"
+  },
   "endpoints.route./.well-known/hoba/register.name": {
     "en": "b95adde7badbdef3",
     "text": "注册 HOBA 公钥"
@@ -402,6 +502,18 @@
   "endpoints.route./tls/sign-in.name": {
     "en": "a670f321ddd2f009",
     "text": "使用客户端证书登录"
+  },
+  "endpoints.route./authn/certificate/continue.name": {
+    "en": "801f4e0b4934b5df",
+    "text": "在独立的监听器上进行证书登录"
+  },
+  "endpoints.route./authn/certificate/accept.name": {
+    "en": "130c6d22a0ec27af",
+    "text": "接受证书延续"
+  },
+  "endpoints.route./authn/certificate/holder.name": {
+    "en": "15c6f90d7f378c82",
+    "text": "证书延续的持有者"
   },
   "endpoints.route./tls/server-certificate.name": {
     "en": "9458f47a8a347911",
@@ -439,6 +551,10 @@
     "en": "6a36418727489219",
     "text": "服务的图标"
   },
+  "endpoints.route./web/csp-report.name": {
+    "en": "4c905dd496d09bb9",
+    "text": "内容安全策略违规报告"
+  },
   "endpoints.route./web/card.css.name": {
     "en": "96ed2387e40a779a",
     "text": "公共界面的卡片样式表"
@@ -446,6 +562,10 @@
   "endpoints.route./web/footer.css.name": {
     "en": "b1ae9012425d7c77",
     "text": "页面页脚样式表"
+  },
+  "endpoints.route./web/browser-check.js.name": {
+    "en": "c00f945d4a14cdbe",
+    "text": "每个外壳首先运行的浏览器检查"
   },
   "endpoints.route./web/theme.css.name": {
     "en": "955c14dc632bdf90",
@@ -647,6 +767,26 @@
     "en": "31b5367e2efd2049",
     "text": "报表结果"
   },
+  "endpoints.route./report-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "创建事务标识"
+  },
+  "endpoints.route./report-api/transactions/status.name": {
+    "en": "2f15f0afa76ea635",
+    "text": "读取事务标识"
+  },
+  "endpoints.route./report-api/transactions/revoke.name": {
+    "en": "db844d58531420a6",
+    "text": "撤销事务标识"
+  },
+  "endpoints.route./report-api/transactions/probe.name": {
+    "en": "885d003747b342df",
+    "text": "核销事务标识"
+  },
+  "endpoints.route./report-api/transactions/probe-navigation.name": {
+    "en": "a0bf38d5443bc5bd",
+    "text": "核销导航事务标识"
+  },
   "endpoints.route./portal/signals/receive.name": {
     "en": "657c84b412c86001",
     "text": "门户的共享信号接收端点"
@@ -658,6 +798,14 @@
   "endpoints.route./admin-api.name": {
     "en": "eb75193bc8755faa",
     "text": "管理 API 索引"
+  },
+  "endpoints.route./admin-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "创建事务标识"
+  },
+  "endpoints.route./admin-api/transactions/:action.name": {
+    "en": "b9bd6d7d43b40454",
+    "text": "读取、撤销或兑换交易标识符"
   },
   "endpoints.route./admin-api/logout.name": {
     "en": "b068dc8553d2b4f2",
@@ -763,6 +911,14 @@
     "en": "91b14d0429eaa0bc",
     "text": "证书表单的辅助功能"
   },
+  "endpoints.route./admin-api/console/certificates/:action.name": {
+    "en": "134f5f716b5ca38d",
+    "text": "证书登录的证书读取器"
+  },
+  "endpoints.route./admin-api/console/directory/:action.name": {
+    "en": "e6f77b813833532d",
+    "text": "显示一个遮蔽值"
+  },
   "endpoints.route./admin-api/console/applications/:action.name": {
     "en": "18ea7bf0d0fcc0d4",
     "text": "新建应用表单的辅助功能"
@@ -783,6 +939,10 @@
     "en": "02bd417f55c9790f",
     "text": "导出密钥对，或轮换签名密钥"
   },
+  "endpoints.route./admin-api/mdoc-iaca.name": {
+    "en": "2a0f7fa3f4260418",
+    "text": "本领域的 mdoc 签发机构 CA"
+  },
   "endpoints.route./admin-api/pki.name": {
     "en": "bc458d477b4de7d9",
     "text": "本领域持有的证书颁发机构"
@@ -794,6 +954,14 @@
   "endpoints.route./admin-api/pki/trust/:action.name": {
     "en": "49eac4924ef09867",
     "text": "更改签名者信任库、某一偏执行，或重新检查固定证书"
+  },
+  "endpoints.route./admin-api/truststores.name": {
+    "en": "e251c7be80ae5c59",
+    "text": "命名信任库及信任它们的用例"
+  },
+  "endpoints.route./admin-api/truststores/:action.name": {
+    "en": "22e0c653af6cd6b9",
+    "text": "更改命名信任库或用例所信任的内容"
   },
   "endpoints.route./admin-api/pki/:action.name": {
     "en": "c17f40560a0a857f",
@@ -855,6 +1023,14 @@
     "en": "cff7055c2db49c6a",
     "text": "邮件操作"
   },
+  "endpoints.route./admin-api/openpgp.name": {
+    "en": "bb22bb5b740e327f",
+    "text": "OpenPGP 密钥"
+  },
+  "endpoints.route./admin-api/openpgp/:action.name": {
+    "en": "a1147f062fddb7e5",
+    "text": "OpenPGP 密钥操作"
+  },
   "endpoints.route./admin-api/mail/outbox.name": {
     "en": "d40abea9379f4e22",
     "text": "邮件发件箱"
@@ -907,6 +1083,30 @@
     "en": "dcc6aecb3740fef3",
     "text": "WebAuthn 设置"
   },
+  "endpoints.route./admin-api/hardware-tokens-settings.name": {
+    "en": "f7c0eac08cccb13f",
+    "text": "硬件令牌设置"
+  },
+  "endpoints.route./admin-api/piv.name": {
+    "en": "3708b64a7c448009",
+    "text": "PIV 设置"
+  },
+  "endpoints.route./admin-api/yubiotp.name": {
+    "en": "1b84971a31275a96",
+    "text": "YubiKey OTP 设置"
+  },
+  "endpoints.route./admin-api/oath-tokens.name": {
+    "en": "87d8bb1a9df4fe02",
+    "text": "OATH 令牌设置"
+  },
+  "endpoints.route./admin-api/ssh-user-ca.name": {
+    "en": "863acd9a2df9d014",
+    "text": "SSH 用户证书设置"
+  },
+  "endpoints.route./admin-api/openpgp-settings.name": {
+    "en": "60b6f8684877d1e1",
+    "text": "OpenPGP 设置"
+  },
   "endpoints.route./admin-api/mfa.name": {
     "en": "63fc7f058d95883b",
     "text": "谁持有第二因素"
@@ -922,6 +1122,14 @@
   "endpoints.route./admin-api/rbac/:action.name": {
     "en": "de7f185fcea232a6",
     "text": "管理角色操作"
+  },
+  "endpoints.route./admin-api/approvals.name": {
+    "en": "0405f4b67edd2784",
+    "text": "待审批"
+  },
+  "endpoints.route./admin-api/approvals/:action.name": {
+    "en": "c00eefb987efe9e3",
+    "text": "待审批的决定"
   },
   "endpoints.route./admin-api/sessions.name": {
     "en": "366487a11e4c5380",
@@ -971,6 +1179,10 @@
     "en": "1b28ca2ff0e0999f",
     "text": "设备合规性源（MDM / 状态评估）"
   },
+  "endpoints.route./admin-api/pep-audit.name": {
+    "en": "df3ac1026eab32fe",
+    "text": "远程 PEP 的决定记录"
+  },
   "endpoints.route./admin-api/device-registration.name": {
     "en": "f8fcb8ceb53f6ebf",
     "text": "设备注册"
@@ -1006,6 +1218,30 @@
   "endpoints.route./admin-api/users/new.name": {
     "en": "911ac7f1d87d5691",
     "text": "新建用户表单"
+  },
+  "endpoints.route./admin-api/groups/new.name": {
+    "en": "e7e8f8038d460304",
+    "text": "新建组表单"
+  },
+  "endpoints.route./admin-api/roles/new.name": {
+    "en": "2693340ee18861ff",
+    "text": "新建角色表单"
+  },
+  "endpoints.route./admin-api/devices/new.name": {
+    "en": "8922b80eac839903",
+    "text": "新建设备表单"
+  },
+  "endpoints.route./admin-api/attribute-sources/new.name": {
+    "en": "24f2d80ebcf05f5e",
+    "text": "新建属性来源表单"
+  },
+  "endpoints.route./admin-api/secret-destinations/new.name": {
+    "en": "a6b78c1984266387",
+    "text": "新建密钥推送目标表单"
+  },
+  "endpoints.route./admin-api/policies/new.name": {
+    "en": "09d937d4dfadbac0",
+    "text": "新建策略表单"
   },
   "endpoints.route./admin-api/applications/new.name": {
     "en": "46a0fea8394de3a4",
@@ -1163,6 +1399,46 @@
     "en": "6bfc2bea96fee884",
     "text": "启动、暂停、继续或结束登录后活动"
   },
+  "endpoints.route./admin-api/registration/pending.name": {
+    "en": "0bfec3f0ea768f2c",
+    "text": "Pending self-registrations"
+  },
+  "endpoints.route./admin-api/registration/:action.name": {
+    "en": "bb772e2d1aa470ce",
+    "text": "Approve or reject a self-registration"
+  },
+  "endpoints.route./admin-api/registration/links.name": {
+    "en": "63ea49fc85b0d4c8",
+    "text": "Linked provider subjects"
+  },
+  "endpoints.route./admin-api/registration/links/:action.name": {
+    "en": "d6340bc1b0bae50a",
+    "text": "Revoke a linked provider subject"
+  },
+  "endpoints.route./admin-api/hardware-tokens.name": {
+    "en": "386404ef0cf5e649",
+    "text": "硬件令牌"
+  },
+  "endpoints.route./admin-api/hardware-tokens/oath.name": {
+    "en": "009f323198517782",
+    "text": "导入的 OATH 令牌"
+  },
+  "endpoints.route./admin-api/hardware-tokens/yubiotp.name": {
+    "en": "038eb465fd8d6235",
+    "text": "导入的 YubiKey OTP"
+  },
+  "endpoints.route./admin-api/hardware-tokens/:action.name": {
+    "en": "33209f967f070175",
+    "text": "硬件令牌操作"
+  },
+  "endpoints.route./admin-api/hardware-tokens/ssh-certificates.name": {
+    "en": "3bb1ef22ae2ed554",
+    "text": "某人的 SSH 用户证书"
+  },
+  "endpoints.route./admin-api/hardware-tokens/escrowed.name": {
+    "en": "f46d01f7581b5379",
+    "text": "托管的 PIV 密钥"
+  },
   "endpoints.route./admin-api/scim/clients.name": {
     "en": "63c8ee9a6d93cb89",
     "text": "出站 SCIM 客户端"
@@ -1174,6 +1450,10 @@
   "endpoints.route./admin-api/roles/preview.name": {
     "en": "c2e62734c4466542",
     "text": "这会被签发吗？"
+  },
+  "endpoints.route./admin-api/roles/eligibility.name": {
+    "en": "7bf17441c33aaafb",
+    "text": "此人是否具备此动态角色的资格？"
   },
   "endpoints.route./admin-api/roles/:action.name": {
     "en": "1baadaaa0e1df852",
@@ -1223,6 +1503,14 @@
     "en": "d7fa23e10dac9b1d",
     "text": "更改登录外观"
   },
+  "endpoints.route./admin-api/conditional-access.name": {
+    "en": "d26e194aa9e2d5fd",
+    "text": "条件访问策略"
+  },
+  "endpoints.route./admin-api/conditional-access/:action.name": {
+    "en": "97164a96345762e0",
+    "text": "更改条件访问"
+  },
   "endpoints.route./admin-api/audit/integrity.name": {
     "en": "79de5da36fba17bd",
     "text": "检查审计日志完整性"
@@ -1247,9 +1535,21 @@
     "en": "3487e884b7bb0884",
     "text": "单元驻留者"
   },
+  "endpoints.route./admin-api/csp-reports.name": {
+    "en": "ff0444716f951c5e",
+    "text": "CSP 违规报告"
+  },
+  "endpoints.route./admin-api/account-review.name": {
+    "en": "b543a0bd4da1ee5b",
+    "text": "帐户复核"
+  },
   "endpoints.route./admin-api/malware-scanning.name": {
     "en": "48adceb89b5e59c8",
     "text": "恶意软件扫描"
+  },
+  "endpoints.route./admin-api/portal-pages.name": {
+    "en": "4caddef23234057d",
+    "text": "门户页面"
   },
   "endpoints.route./admin-api/malware-scanning/:action.name": {
     "en": "5fea7fc18a3a67b9",
@@ -1331,9 +1631,17 @@
     "en": "87ba4432c64fb34a",
     "text": "WS-Federation 设置"
   },
+  "endpoints.route./admin-api/wsfed/:action.name": {
+    "en": "c30d16a036a52dab",
+    "text": "WS-Federation 依赖方操作"
+  },
   "endpoints.route./admin-api/tls.name": {
     "en": "96b20b887882a558",
     "text": "TLS / 双向 TLS 设置"
+  },
+  "endpoints.route./admin-api/tls/key-exchange.name": {
+    "en": "74b3b800a6486eba",
+    "text": "协商的 TLS 密钥交换"
   },
   "endpoints.route./admin-api/tls/trust.name": {
     "en": "7afb6aac81a9a73c",
@@ -1803,6 +2111,18 @@
     "en": "69876d051e66729c",
     "text": "登录后活动步骤"
   },
+  "endpoints.route./wsapi/2.0/verify.name": {
+    "en": "0734c12f6e3eb870",
+    "text": "YK-VAL 2.0 验证"
+  },
+  "endpoints.route./authn/roles.name": {
+    "en": "d10487ebcbc8b238",
+    "text": "动态角色步骤"
+  },
+  "endpoints.route./authn/terms.name": {
+    "en": "640014a246a14612",
+    "text": "新条款步骤"
+  },
   "endpoints.route./authn/totp.name": {
     "en": "a89de574ee2c21ab",
     "text": "一次性代码第二因素步骤"
@@ -1818,6 +2138,42 @@
   "endpoints.route./authn-api/openapi.json.name": {
     "en": "95a08b95fbad641e",
     "text": "登录 API 的 OpenAPI 文档"
+  },
+  "endpoints.route./authn/register.name": {
+    "en": "1ccd35b309a637de",
+    "text": "The self-registration shell"
+  },
+  "endpoints.route./authn-api/register/discovery.name": {
+    "en": "87a9ce95e474ca3c",
+    "text": "What self-registration offers"
+  },
+  "endpoints.route./authn-api/register/start.name": {
+    "en": "1bdc4ab5106a5971",
+    "text": "Start a native registration with an address"
+  },
+  "endpoints.route./authn-api/register/native.name": {
+    "en": "8656f7f5685242c6",
+    "text": "Register with a password"
+  },
+  "endpoints.route./authn-api/register/social/start.name": {
+    "en": "e7f9698b3d46e12f",
+    "text": "Start registration at a provider"
+  },
+  "endpoints.route./authn/register/verify.name": {
+    "en": "d218864f7c8f2e6c",
+    "text": "Follow a registration verification link"
+  },
+  "endpoints.route./authn-api/register/resend.name": {
+    "en": "1085933ef4cd76dc",
+    "text": "Ask for a new registration verification link"
+  },
+  "endpoints.route./authn-api/register/status.name": {
+    "en": "3b81ce2903023540",
+    "text": "The registration status of this ceremony"
+  },
+  "endpoints.route./authn-api/pending.name": {
+    "en": "f71b7fabd42e861d",
+    "text": "没有待处理标识的登录外壳"
   },
   "endpoints.route./authn-api/pending/:id.name": {
     "en": "25b5fd300153bbe4",
@@ -1959,6 +2315,22 @@
     "en": "3d081a5b28f53bd6",
     "text": "推迟一项登录后活动"
   },
+  "endpoints.route./authn-api/mfa/:id/post-login/mail.name": {
+    "en": "07e532c277a3f57e",
+    "text": "注册后量子邮件加密密钥"
+  },
+  "endpoints.route./authn-api/mfa/:id/post-login/piv.name": {
+    "en": "e0733b33f8ee2cb8",
+    "text": "重新签发登录后活动所要求的 PIV 证书"
+  },
+  "endpoints.route./authn-api/mfa/:id/roles.name": {
+    "en": "77d2211c8b1e2d93",
+    "text": "选择此次登录的动态角色"
+  },
+  "endpoints.route./authn-api/mfa/:id/terms.name": {
+    "en": "e006aeeccc3d8fcb",
+    "text": "登录后接受或拒绝新条款"
+  },
   "endpoints.route./authn-api/mfa/:id/email/send.name": {
     "en": "f974b23b7838f712",
     "text": "通过电子邮件发送登录代码或链接"
@@ -1974,6 +2346,26 @@
   "endpoints.route./authn-api/mfa/:id/start-over.name": {
     "en": "34d6f89aeabf8c05",
     "text": "从某个步骤重新开始登录"
+  },
+  "endpoints.route./authn-api/transactions.name": {
+    "en": "0127908fe0e767b0",
+    "text": "创建事务标识"
+  },
+  "endpoints.route./authn-api/transactions/status.name": {
+    "en": "2f15f0afa76ea635",
+    "text": "读取事务标识"
+  },
+  "endpoints.route./authn-api/transactions/revoke.name": {
+    "en": "db844d58531420a6",
+    "text": "撤销事务标识"
+  },
+  "endpoints.route./authn-api/transactions/probe.name": {
+    "en": "885d003747b342df",
+    "text": "核销事务标识"
+  },
+  "endpoints.route./authn-api/transactions/probe-navigation.name": {
+    "en": "a0bf38d5443bc5bd",
+    "text": "核销导航事务标识"
   },
   "endpoints.route./authn/fingerprint.js.name": {
     "en": "e79a24977ac0a595",
@@ -2062,6 +2454,10 @@
   "endpoints.route./oauth2/userinfo.name": {
     "en": "aebc2aa96e6b1b70",
     "text": "UserInfo 端点"
+  },
+  "endpoints.route./oauth2/groups.name": {
+    "en": "fc727eb9da0b20fe",
+    "text": "groups 声明来源"
   },
   "endpoints.route./oauth2/introspect.name": {
     "en": "328dfd36fb81f446",
@@ -2170,6 +2566,14 @@
   "endpoints.route./oid4vci/status-lists/1.name": {
     "en": "6bc2372d3bb214c3",
     "text": "令牌状态列表"
+  },
+  "endpoints.route./oid4vci/status-lists/mdoc.name": {
+    "en": "0f85cae8f7648bb1",
+    "text": "mdoc 令牌状态列表"
+  },
+  "endpoints.route./oid4vci/mdoc-iaca.name": {
+    "en": "005a19a028c1adc0",
+    "text": "mdoc 签发机构 CA"
   },
   "endpoints.route./oid4vci/status-lists.name": {
     "en": "b7c39aa8efc43f99",

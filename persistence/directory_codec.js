@@ -103,10 +103,77 @@ const DIGEST_LABEL = 'directory-index';
 // it. Like `usercertificatesha256`, no attribute of that name is ever on an
 // entry, and an entry written before this carries no key until it is next
 // written (rcbj's no-migration rule on #636 and #1061).
+//
+// **AND `stspivcarduuid` (#1955 P2, D8)**: an outside PIV or CAC card's FIPS
+// 201 card UUID, which `ldap_server.js`'s `pivCardHolders()` asks for when a
+// card certificate from a configured outside issuer is presented. An
+// attribute an administrator writes, compared lower-cased, and like the two
+// above it moves no schema version: an entry written before this carries no
+// key until it is next written, and recording the UUID IS that write.
+//
+// **AND A THIRD DERIVED KEY: `certificatebinding` (#2012).** A client
+// certificate a realm's `certSignIn.profiles` covers is bound to a person by
+// a value of `stsCertificateBinding` (canonical when written, so keyed as it
+// stands, lower-cased) or, under a profile that opts in to it, by its SAN UPN
+// matched to `userPrincipalName` — keyed `upn:<lower-cased>`, because the
+// directory's own spelling of a UPN is not the certificate's case. One key
+// for both, so `ldap_server.js`'s `certificateBindingHolders()` asks one
+// index. Like the two above, no attribute of that name is ever on an entry
+// and an entry written before this carries no key until it is next written.
+//
+// **AND TWO FOR SELF-REGISTRATION (#1395's review, round four).**
+// `usernamefold` is each `uid` folded as `RegistrationPolicy.usernameFold()`
+// folds it (lower case, `.`, `-` and `_` dropped), so a registration asks
+// the store whether a person's name folds to the one it was given — the
+// question a windowed process could not answer from memory.
+// `registrationpending` is `1` on an entry whose `stsRegistrationStatus` is
+// one that has not been activated (pending, pending-verification,
+// pending-approval, inactive), so the quota on such entries is a bounded
+// lookup. Neither is an attribute on any entry. An entry written before this
+// build carries neither key until it is next written, or until the one-time
+// walk `fold_index_backfill.js` reaches it (FOLD_BACKFILL_ATTRIBUTES, below):
+// every person on an upgraded deployment predates self-registration, so the
+// no-migration rule above would leave the lookalike refusal blind to them.
 const VALUE_INDEXED = ['uid', 'didsubject', 'spiffesubject', 'x509subject',
                        'federationlink', 'stsdevicekeythumbprint',
                        'stsdevicesecrethash', 'stsdevicecredentialid',
-                       'owner', 'usercertificatesha256', 'grantinggroup'];
+                       'owner', 'usercertificatesha256', 'grantinggroup',
+                       'stspivcarduuid', 'certificatebinding',
+                       'usernamefold', 'registrationpending'];
+
+// The statuses `registrationpending` is keyed for: a self-registered entry
+// nobody has activated yet. `common/registration_policy.ts` lists the same
+// four as UNACTIVATED_STATUSES; tests/registration_fold_windowed.js holds
+// the two lists equal.
+const UNACTIVATED_STATUSES = Object.freeze(['pending', 'pending-verification',
+  'pending-approval', 'inactive']);
+
+/**
+ * A username folded as self-registration compares it with the people in
+ * the realm: lower case, `.`, `-` and `_` dropped.
+ *
+ * @param {string} name - the username
+ * @returns {string} the fold
+ */
+function usernameFoldOf(name) {
+  log.debug("Entering usernameFoldOf().");
+  log.debug("Leaving usernameFoldOf().");
+  return String(name == null ? '' : name).trim().toLowerCase()
+    .replace(/[._-]/g, '');
+}
+
+/**
+ * `1` when the entry is a registration nobody has activated, else nothing.
+ *
+ * @param {object} a - the attributes
+ * @returns {string[]} the derived values
+ */
+function registrationPendingOf(a) {
+  log.debug("Entering registrationPendingOf().");
+  const status = String(valuesOf(a, 'stsregistrationstatus')[0] || '').trim();
+  log.debug("Leaving registrationPendingOf().");
+  return UNACTIVATED_STATUSES.indexOf(status) >= 0 ? ['1'] : [];
+}
 
 // The attributes that confer something on the members of the group they
 // name (#358, #607): a role's member group, the three owner attributes, an
@@ -116,6 +183,21 @@ const VALUE_INDEXED = ['uid', 'didsubject', 'spiffesubject', 'x509subject',
 const GRANTING_ATTRIBUTES = Object.freeze(['rolemembergroup', 'owner',
   'appowner', 'stsserviceaccountowner', 'appdelegationsubjectgroup',
   'fedsubjectgroup']);
+
+// THE ATTRIBUTES WHOSE ENTRIES `granting_index_backfill.js` RE-KEYS (#2012):
+// the granting ones (#1311) and the two the `certificatebinding` key is
+// derived from, so a `userPrincipalName` stored before #2012 is found by a
+// low-affinity `upn` binding without waiting for its entry's next write.
+const BACKFILL_ATTRIBUTES = Object.freeze(GRANTING_ATTRIBUTES.concat([
+  'userprincipalname', 'stscertificatebinding']));
+
+// THE ATTRIBUTES WHOSE ENTRIES `fold_index_backfill.js` RE-KEYS (#1395):
+// `uid`, which `usernamefold` is derived from, and `stsRegistrationStatus`,
+// which `registrationpending` is. Only this build writes the second, but a
+// deployment of an earlier build of #1395 did too, without the key; naming
+// it costs the walk nothing, since such an entry also holds a `uid`.
+const FOLD_BACKFILL_ATTRIBUTES = Object.freeze(['uid',
+  'stsregistrationstatus']);
 
 // A value written as a DN: an attribute type and `=` at the front. The
 // directory's own `DN_SHAPED`.
@@ -303,6 +385,33 @@ function grantingGroupKeysOf(attrs) {
   return out;
 }
 
+/**
+ * The `certificatebinding` keys of an entry (#2012): each
+ * `stsCertificateBinding` value trimmed and lower-cased, and `upn:` before
+ * each `userPrincipalName`, lower-cased; each once.
+ *
+ * @param attrs - the entry's attributes, plaintext
+ * @returns the keys
+ */
+function certificateBindingKeysOf(attrs) {
+  log.debug("Entering certificateBindingKeysOf().");
+  const out = [];
+  const add = function (key) {
+    if (key && out.indexOf(key) < 0) {
+      out.push(key);
+    }
+  };
+  valuesOf(attrs, 'stscertificatebinding').forEach(function (one) {
+    add(String(one).trim().toLowerCase());
+  });
+  valuesOf(attrs, 'userprincipalname').forEach(function (one) {
+    const upn = String(one).trim().toLowerCase();
+    add(upn ? 'upn:' + upn : '');
+  });
+  log.debug("Leaving certificateBindingKeysOf(). " + out.length + ".");
+  return out;
+}
+
 function lowered(list) {
   log.debug("Entering lowered().");
   log.debug("Leaving lowered().");
@@ -333,10 +442,23 @@ function indexOf(attrs) {
   };
   const valueKeys = [];
   VALUE_INDEXED.forEach(function (name) {
-    const values = name === 'usercertificatesha256'
-      ? certificateDigestsOf(a)
-      : (name === 'grantinggroup' ? grantingGroupKeysOf(a)
-        : unique(valuesOf(a, name)));
+    let values;
+    if (name === 'usercertificatesha256') {
+      values = certificateDigestsOf(a);
+    } else if (name === 'grantinggroup') {
+      values = grantingGroupKeysOf(a);
+    } else if (name === 'certificatebinding') {
+      values = certificateBindingKeysOf(a);
+    } else if (name === 'usernamefold') {
+      values = unique(valuesOf(a, 'uid').map(usernameFoldOf)
+        .filter(function (one) {
+          return one !== '';
+        }));
+    } else if (name === 'registrationpending') {
+      values = registrationPendingOf(a);
+    } else {
+      values = unique(valuesOf(a, name));
+    }
     values.forEach(function (one) {
       valueKeys.push(lookupOf('attr:' + name, one));
     });
@@ -363,8 +485,13 @@ function indexOf(attrs) {
 }
 
 // A value sealed under a data key: `$aesgcm$2$<dek id>$…` or the same with
-// `aessiv` (persistence_postgres.js's SEALED_VALUE, which re-seals by it).
-const SEALED_VALUE = /\$aes(?:gcm|siv)\$2\$[A-Za-z0-9_.-]+\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*/g;
+// `aessiv` (persistence_postgres.js's SEALED_VALUE, which re-seals by it),
+// and version 3, `$aesgcm$3$<dek id>$<binding digest>$…`, a value bound to
+// its record (keystore.js), counted under its data key the same way. A node
+// older than 1.2.0 reads `$2$` only and would not count a version-3 value;
+// none is written while one is live (keystore.js's cluster version gate,
+// *A BOUND (VERSION-3) VALUE WAITS FOR EVERY NODE*).
+const SEALED_VALUE = /\$aes(?:gcm|siv)\$(?:2\$[A-Za-z0-9_.-]+|3\$[A-Za-z0-9_.-]+\$[A-Za-z0-9_-]{43})\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*\$[A-Za-z0-9+/=]*/g;
 
 /**
  * The data keys an entry holds values under, for `sts_ldap_entries.dek_keys`
@@ -424,7 +551,7 @@ function create(tier) {
      * @param realmIds - the realms whose entries are about to be sealed
      * @returns how many realms hold a key now
      */
-    prepareKeys: function (realmIds) {
+    prepareKeys: function (realmIds, counts) {
       log.debug("Entering codec.prepareKeys().");
       if (!sealing()) {
         log.debug("Leaving codec.prepareKeys(). Not sealing.");
@@ -437,7 +564,11 @@ function create(tier) {
       }
       let held = 0;
       (realmIds || []).forEach(function (realmId) {
-        if (ks.ensureDek(LABEL, codecTier, { realm: String(realmId || '') })) {
+        const realm = String(realmId || '');
+        if (ks.ensureDek(LABEL, codecTier, {
+          realm: realm,
+          count: counts instanceof Map ? Number(counts.get(realm)) || 0
+                                       : 0 })) {
           held += 1;
         }
       });
@@ -454,12 +585,40 @@ function create(tier) {
         log.debug("Leaving codec.sealAttributes(). Not sealing.");
         return attrs || {};
       }
-      const blob = keystore().seal(JSON.stringify({ dn: String(dnKey),
-                                                    a: attrs || {} }),
-                                   LABEL, codecTier,
-                                   { realm: String(realmId || '') });
+      const ks = keystore();
+      const blob = ks.seal(JSON.stringify({ dn: String(dnKey),
+                                           a: attrs || {} }),
+                           LABEL, codecTier,
+                           { realm: String(realmId || '') });
+      // NO ENCRYPTIONS HELD UNDER THE DIRECTORY'S DATA KEY (ASVS 5.0.0
+      // 11.3.4): a THROW, so the write fails whole and is retried, rather
+      // than a row with no attributes in it.
+      if (blob === null && typeof ks.sealWasRefused === 'function' &&
+          ks.sealWasRefused()) {
+        log.debug("Leaving codec.sealAttributes(). Refused.");
+        const codes = require('../common/error_codes');
+        throw new Error(codes.tag('STS-KEYS-0245') + 'the entry ' +
+                        String(dnKey) + ' was not sealed: its realm\'s ' +
+                        'directory data key has no encryptions held here');
+      }
       log.debug("Leaving codec.sealAttributes().");
       return blob;
+    },
+    /**
+     * Reserves `count` encryptions under a realm's directory data key before
+     * a batch is sealed (ASVS 5.0.0 11.3.4).
+     */
+    reserve: function (realmId, count) {
+      log.debug("Entering codec.reserve().");
+      const ks = keystore();
+      if (!sealing() || !ks || typeof ks.reserveEncryptions !== 'function') {
+        log.debug("Leaving codec.reserve(). Not sealing.");
+        return Promise.resolve(null);
+      }
+      log.debug("Leaving codec.reserve().");
+      return ks.reserveEncryptions(LABEL, codecTier,
+                                   { realm: String(realmId || ''),
+                                     count: count });
     },
     /**
      * The attributes from an `attrs` column value, or null for a blob that
@@ -518,47 +677,57 @@ function keyArgs(name, args) {
   const lower = function (v) {
     return String(v == null ? '' : v).trim().toLowerCase();
   };
-  if (name === 'byName') {
-    const wanted = lower(a[2]);
-    a[2] = { key: lookupOf('name', wanted), rdn: wanted };
-  } else if (name === 'withNames') {
-    a[2] = (a[2] || []).map(function (one) {
-      const wanted = lower(one);
-      return { key: lookupOf('name', wanted), rdn: wanted };
-    });
-  } else if (name === 'byUuid') {
-    a[1] = { key: lookupOf('uuid', lower(a[1])) };
-  } else if (name === 'withUuids') {
-    a[1] = (a[1] || []).map(function (one) {
-      return { key: lookupOf('uuid', lower(one)) };
-    });
-  } else if (name === 'byMail') {
-    a[1] = { key: lookupOf('mail', lower(a[1])) };
-  } else if (name === 'equalUnder') {
-    a[3] = { key: lookupOf(String(a[2]), lower(a[3])) };
-  } else if (name === 'byAttribute') {
-    // An attribute `value_keys` does not hold would be answered "nobody" by
-    // a question that looks right — `classesUnder`'s reason, below (#636).
-    if (VALUE_INDEXED.indexOf(lower(a[1])) < 0) {
-      log.debug("Leaving keyArgs(). An attribute that is not indexed.");
-      throw new Error('directory_codec: byAttribute is asked only for the ' +
-                      'value-indexed attributes (' +
-                      VALUE_INDEXED.join(', ') + '), not ' + lower(a[1]));
+  switch (name) {
+    case 'byName': {
+      const wanted = lower(a[2]);
+      a[2] = { key: lookupOf('name', wanted), rdn: wanted };
+      break;
     }
-    a[2] = { key: lookupOf('attr:' + lower(a[1]), String(a[2])) };
-  } else if (name === 'classesUnder') {
-    a[2] = (a[2] || []).map(function (one) {
-      const wanted = lower(one);
-      // A class the column does not hold would be answered "nobody" by a
-      // question that looks right, so it is refused where it is asked.
-      if (CLASS_INDEXED.indexOf(wanted) < 0) {
-        log.debug("Leaving keyArgs(). A class that is not indexed.");
-        throw new Error('directory_codec: classesUnder is asked only for ' +
-                        'the group classes (' + CLASS_INDEXED.join(', ') +
-                        '), not ' + wanted);
+    case 'withNames':
+      a[2] = (a[2] || []).map(function (one) {
+        const wanted = lower(one);
+        return { key: lookupOf('name', wanted), rdn: wanted };
+      });
+      break;
+    case 'byUuid':
+      a[1] = { key: lookupOf('uuid', lower(a[1])) };
+      break;
+    case 'withUuids':
+      a[1] = (a[1] || []).map(function (one) {
+        return { key: lookupOf('uuid', lower(one)) };
+      });
+      break;
+    case 'byMail':
+      a[1] = { key: lookupOf('mail', lower(a[1])) };
+      break;
+    case 'equalUnder':
+      a[3] = { key: lookupOf(String(a[2]), lower(a[3])) };
+      break;
+    case 'byAttribute':
+      // An attribute `value_keys` does not hold would be answered "nobody" by
+      // a question that looks right — `classesUnder`'s reason, below (#636).
+      if (VALUE_INDEXED.indexOf(lower(a[1])) < 0) {
+        log.debug("Leaving keyArgs(). An attribute that is not indexed.");
+        throw new Error('directory_codec: byAttribute is asked only for the ' +
+                        'value-indexed attributes (' +
+                        VALUE_INDEXED.join(', ') + '), not ' + lower(a[1]));
       }
-      return { key: lookupOf('class', wanted) };
-    });
+      a[2] = { key: lookupOf('attr:' + lower(a[1]), String(a[2])) };
+      break;
+    case 'classesUnder':
+      a[2] = (a[2] || []).map(function (one) {
+        const wanted = lower(one);
+        // A class the column does not hold would be answered "nobody" by a
+        // question that looks right, so it is refused where it is asked.
+        if (CLASS_INDEXED.indexOf(wanted) < 0) {
+          log.debug("Leaving keyArgs(). A class that is not indexed.");
+          throw new Error('directory_codec: classesUnder is asked only for ' +
+                          'the group classes (' + CLASS_INDEXED.join(', ') +
+                          '), not ' + wanted);
+        }
+        return { key: lookupOf('class', wanted) };
+      });
+      break;
   }
   log.debug("Leaving keyArgs().");
   return a;
@@ -610,13 +779,18 @@ function openAnswer(codec, name, answer) {
 module.exports = {
   LABEL: LABEL,
   VALUE_INDEXED: VALUE_INDEXED,
+  UNACTIVATED_STATUSES: UNACTIVATED_STATUSES,
+  usernameFoldOf: usernameFoldOf,
   GRANTING_ATTRIBUTES: GRANTING_ATTRIBUTES,
+  BACKFILL_ATTRIBUTES: BACKFILL_ATTRIBUTES,
+  FOLD_BACKFILL_ATTRIBUTES: FOLD_BACKFILL_ATTRIBUTES,
   grantingKeysOf: grantingKeysOf,
   grantingGroupKeysOf: grantingGroupKeysOf,
   CLASS_INDEXED: CLASS_INDEXED,
   CERTIFICATE_ATTRIBUTES: CERTIFICATE_ATTRIBUTES,
   certificateDerOf: certificateDerOf,
   certificateDigestsOf: certificateDigestsOf,
+  certificateBindingKeysOf: certificateBindingKeysOf,
   create: create,
   // The same, for the postgres driver, whose own factory is `create()`: a
   // `create(` in its body reads to tests/no_periodic_timers.js as the

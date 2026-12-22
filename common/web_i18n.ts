@@ -9,8 +9,10 @@
 // THE BROWSER TRANSLATES (#570, rcbj's decision 3, 2026-10-12).
 //
 // A static public surface draws its words in the reader's language with no
-// help from the API it draws from: the APIs stay language-free, and errors
-// stay English (#539's decision 6). This is how a runtime gets there:
+// help from the API it draws from: the APIs stay language-free. A refusal's
+// sentence is drawn in the page's language too since #2006, from the
+// `messages` an answer carries beside its English `errors`
+// (`common/sentence.ts`). This is how a runtime gets there:
 //
 //   1. THE INDEX: `GET /web/locales/catalogs.json?v=<build>` — which
 //      catalogs exist and which locales the chooser offers, the same
@@ -47,6 +49,7 @@
 
 import WebLocale = require('./web_locale');
 import webMessages = require('./web_messages');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -107,6 +110,17 @@ class WebI18n {
     if (this.namespaces.indexOf('footer') < 0) {
       this.namespaces.push('footer');
     }
+    // A refusal's words (#2006, `common/sentence.ts`): any surface's API
+    // may refuse with a sentence a shared library wrote, so every surface
+    // loads them.
+    if (this.namespaces.indexOf('refusals') < 0) {
+      this.namespaces.push('refusals');
+    }
+    // WHAT A BROWSER LACKS (#2220): any surface may have to say it cannot
+    // sign in here, use a passkey or copy, so every surface loads them.
+    if (this.namespaces.indexOf('browser') < 0) {
+      this.namespaces.push('browser');
+    }
     this.index = null;
     this.parts = [];
     this.files = {};
@@ -162,11 +176,11 @@ class WebI18n {
     try {
       const res = await this.env.fetch(this.page.url(path),
         { headers: { 'Accept': 'application/json' } });
-      if (!res || res.status !== 200) {
+      if (!res || res.status !== HttpStatus.OK) {
         return null;
       }
       return await res.json();
-    } catch (e) {
+    } catch {
       // Unreachable or not JSON: the caller falls back along the chain, and
       // English is always in the bundle's own words at worst.
       return null;
@@ -298,8 +312,9 @@ class WebI18n {
         body: new URLSearchParams({ lang: lang,
           'return': WebLocale.safeReturn(returnTo) }).toString() });
       ok = !!res && (res.type === 'opaqueredirect' ||
-                     (res.status >= 200 && res.status < 400));
-    } catch (e) {
+                     (res.status >= HttpStatus.OK && res
+                       .status < HttpStatus.BAD_REQUEST));
+    } catch {
       // Not sent: the page stays in the language it is in.
       ok = false;
     }

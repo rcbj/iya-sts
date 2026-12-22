@@ -1681,6 +1681,9 @@
 
 import "../lib/api_lib.tsp";
 import "./common.tsp";
+// RFC 8414's members as this service emits them: an authorization
+// server's `capabilities` and UMA's `endpoints` are held to them (#2671).
+import "../oauth/oauth_members.tsp";
 
 using IyaSts.ApiLib;
 using IyaSts.Api.Common;
@@ -1698,7 +1701,7 @@ using IyaSts.Api.Common;
       `name`:"cell",
       `in`:"query",
       `required`:false,
-      `schema`:#{`type`:"string"},
+      `schema`:#{`type`:"string",`pattern`:"^[^\\u0000-\\u001F\\u007F]*$"},
       `description`:"The cell to answer this request, where this service runs as several. Ignored in a service that runs as one."
     }
   ],
@@ -1715,13 +1718,19 @@ using IyaSts.Api.Common;
       `name`:"Service",
       `description`:"What this API is, its document, and the explorer that calls it."
     },
+    #{
+      `name`:"Transactions",
+      `description`:"Transaction identifiers: create one, read it, revoke it, and the two probes that redeem one."
+    },
     #{`name`:"Shared Signals",`description`:""},
+    #{`name`:"Directory",`description`:""},
     #{
       `name`:"Credential status",
       `description`:"The status lists every issued Verifiable Credential names, and suspending, reinstating or revoking one: Monitoring → Verifiable Credentials (`/admin/vc/monitor`) in the console."
     },
     #{`name`:"Risk",`description`:""},
     #{`name`:"Devices",`description`:""},
+    #{`name`:"XACML",`description`:""},
     #{
       `name`:"Users",
       `description`:"Who it has authenticated, and what each of them holds."
@@ -1751,6 +1760,14 @@ using IyaSts.Api.Common;
     #{`name`:"TOTP MFA",`description`:""},
     #{`name`:"Recovery codes",`description`:""},
     #{`name`:"WebAuthn",`description`:""},
+    #{
+      `name`:"Hardware tokens",
+      `description`:"The settings of the hardware-token mechanisms (#2049): the token register's hardware claims, PIV, YubiKey OTP, OATH tokens and the SSH user CA, one page each. The registers themselves are under Directory."
+    },
+    #{
+      `name`:"OpenPGP",
+      `description`:"The OpenPGP settings (#2049): the algorithms a registered key may use, the post-quantum rules, the registration challenge and the Web Key Directory. A person's key is under Directory."
+    },
     #{`name`:"Kerberos",`description`:""},
     #{`name`:"Persistence",`description`:""},
     #{`name`:"Cluster",`description`:""},
@@ -1784,7 +1801,6 @@ using IyaSts.Api.Common;
     #{`name`:"SAML 1.1",`description`:""},
     #{`name`:"Authorization servers",`description`:""},
     #{`name`:"Applications",`description`:""},
-    #{`name`:"XACML",`description`:""},
     #{
       `name`:"GNAP",
       `description`:"The Grant Negotiation and Authorization Protocol (RFC 9635) and its resource server connections (RFC 9767): the authorization server of this realm, what the applications using it have done, and the two things an operator does to its state by hand."
@@ -1818,7 +1834,6 @@ using IyaSts.Api.Common;
       `description`:"The Simple Certificate Enrolment Protocol (RFC 8894) server of this realm: its Issuing CA and RA certificate, the single-use challenge passwords that authorize an enrollment, registered host names, the certificates issued over it, and what it has done."
     },
     #{`name`:"OpenID Federation",`description`:""},
-    #{`name`:"Directory",`description`:""},
     #{`name`:"UMA",`description`:""},
     #{`name`:"Monitoring",`description`:""}
   ],
@@ -1839,7 +1854,8 @@ using IyaSts.Api.Common;
               `admin:write`:"Change anything this API can change (every other method), except a security change.",
               `admin:security`:"A security change, in place of admin:write: a Directory → Policies policy saved, reset or acted on, a policy named on an application, group or person, the Security Administrator's role granted or revoked, and the account of a person who holds it. Issued only to a subject holding SECURITY_ADMIN.",
               `admin:console`:"The admin console's own operations, under /admin-api/console (#454). Issued only to the console's client, sts-admin-console, through the ADMIN_CONSOLE role it confers.",
-              `device:compliance`:"Report device compliance through POST /admin-api/device-compliance, and nothing else — the scope an MDM or posture feed holds (#164). Issued only to a client that declares it."
+              `device:compliance`:"Report device compliance through POST /admin-api/device-compliance, and nothing else — the scope an MDM or posture feed holds (#164). Issued only to a client that declares it.",
+              `xacml:pep-audit`:"Push a remote PEP's decision records through POST /admin-api/pep-audit, and nothing else. Issued to the PEP's own RFC 7523 self-assertion through sts-remote-pep, only while its entry is in the remote PEPs' group (REMOTE_PEPS)."
             }
           }
         }
@@ -1889,6 +1905,7 @@ namespace IyaSts.Api.Management {
       `^sessionAuthenticated$`:#{`type`:"boolean"},
       `^grantId$`:#{`type`:"string"},
       `^grantRefresh$`:#{`type`:"boolean"},
+      `^originGrant$`:#{`type`:"string"},
       `^order$`:#{`type`:"integer"},
       `^revocationReach$`:#{`type`:"string"},
       `^expiresAt$`:#{`type`:"number"},
@@ -1943,20 +1960,20 @@ namespace IyaSts.Api.Management {
 @js(#{
     `description`:"One custom claim. `nameFormat` applies to the SAML 2.0 set and `namespace` to the SAML 1.1 set; both are ignored by the two JWT sets."
   }) @component model `ClaimEntry` {
-    `name`: string;
+    @js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `name`: string;
     @js(#{
       `description`:"May carry a placeholder such as \${username}; `GET /admin-api/claims` lists the ones this service expands."
     }) `value`?: string;
     `nameFormat`?: string;
     `namespace`?: string;
     @js(#{
-      `description`:"AN ATTRIBUTE CLAIM (#94), in place of `value`: the directory attribute of the person the artifact is about that the claim carries. Only the directory, never an invented value; absent on the entry, the claim is absent. A secret, a binary value or an attribute this service keeps (sts*, hoba*, app*, pwd*) is refused."
+      `description`:"AN ATTRIBUTE CLAIM (#94), in place of `value`: the directory attribute of the person the artifact is about that the claim carries. Only the directory, never an invented value; absent on the entry, the claim is absent. A secret, a binary value or an attribute this service keeps (sts*, hoba*, app*, pwd*) is refused.",`pattern`:"^\\s*([A-Za-z][A-Za-z0-9-]*)?\\s*$",`x-handler-refuses`:#["pattern"]
     }) `attribute`?: string;
     @js(#{
       `description`:"An attribute claim: every value (a JSON array; several AttributeValues) rather than the first."
     }) `multi`?: boolean;
     @js(#{
-      `description`:"An attribute claim in a JWT or UserInfo set: the JSON type each value becomes (string, number, boolean, json). A value that is not one is left out. Ignored by the SAML sets. In the Kerberos PAC set (#493) EVERY row has one, of string, int64, uint64 and boolean — the PAC claim type."
+      `description`:"An attribute claim in a JWT or UserInfo set: the JSON type each value becomes (string, number, boolean, json). A value that is not one is left out. Ignored by the SAML sets. In the Kerberos PAC set (#493) EVERY row has one, of string, int64, uint64 and boolean — the PAC claim type. With `attribute` set, `type` is one of string, number, boolean or json in the JWT and UserInfo sets (int64 and uint64 are for the Kerberos PAC set only); a typed row (no `attribute`) is not checked."
     }) `type`?: "string" | "number" | "boolean" | "json" | "int64" | "uint64"
   }
 
@@ -2316,6 +2333,9 @@ namespace IyaSts.Api.Management {
     `personFieldCount`?: numeric;
     `newUserContainer`?: string;
     `registryKeeps`?: numeric;
+    @js(#{
+      `description`:"The settings this page draws, described: the same rows GET /config returns, filtered to the ones this page owns."
+    }) `settings`?: WithPageDescriptionGroupsEtc15;
     `users`?: (WithKeyNameFormsEtc22)[]
   }
 
@@ -2351,6 +2371,16 @@ namespace IyaSts.Api.Management {
     `authenticationEventsMatched`?: numeric;
     `authenticationEventsKnownActors`?: Record<boolean>;
     `authenticationEventsLog`?: WithHeldRecordedDroppedEtc4;
+    @js(#{`description`:"The authentications that start no sign-on session and issue nothing (a TLS client certificate on a request, an LDAP bind, a SCIM or SPIFFE caller's credential), counted by protocol and method over the rows the Authentications tab lists (what the audit log still holds). Sessions & tokens draws its summary line from it; each one is on the Authentications tab."}) `authenticationsWithoutActivity`?: {
+      `total`?: integer;
+      `methods`?: ({
+        `protocol`?: string;
+        `method`?: string;
+        `count`?: integer;
+      })[];
+    };
+    `authenticationHistory`?: (WithAtProtocolMethodEtc12)[];
+    `authenticationHistoryPaging`?: WithPagePagesPerPageEtc8;
     `page`?: {
       `key`?: string;
       `riskAsked`?: boolean;
@@ -2380,6 +2410,7 @@ namespace IyaSts.Api.Management {
     `requestsHeldForSignIn`?: numeric;
     `mdqRefused`?: (WithEntityIdWhyFirstAtEtc5)[];
     `mdqRefusedPaging`?: WithPagePagesPerPageEtc9;
+    `xmlRsaGrandfathered`?: XmlRsaGrandfathered;
     `kind`?: string;
     `found`?: boolean;
     `name`?: string;
@@ -2427,6 +2458,7 @@ namespace IyaSts.Api.Management {
     `consumerProviders`?: WithOnCatalogue;
     `enabledNotConfigured`?: integer;
     `authentications`?: integer;
+    `xmlRsaGrandfathered`?: XmlRsaGrandfathered;
     `relationships`?: (WithIdNameRoleEtc26)[];
     `found`?: boolean;
     `id`?: string;
@@ -2540,9 +2572,9 @@ namespace IyaSts.Api.Management {
     `found`?: boolean;
     `drift`?: (WithMemberXFreeFormDescriptionEtc9)[];
     @js(#{
-      `x-free-form`:"The RFC 8414 document this server would publish: what this service builds, with the operator's overrides, whose values are any JSON.",
-      `description`:"The RFC 8414 document this server would publish: what this service builds, with the operator's overrides, whose values are any JSON."
-    }) `capabilities`?: unknown;
+      `description`:"What this service builds of the RFC 8414 document this server publishes, held to RFC 8414's members as this service emits them, with a removed member taken out and an overridden one left to `overrides` (#2671): the published document is this with `overrides` over it, which is what the server's endpoints enforce.",
+      `required`:#[]
+    }) `capabilities`?: IyaSts.OAuth.AuthorizationServerMetadata;
     `memberGroups`?: (string)[]
   }
 
@@ -2587,7 +2619,9 @@ namespace IyaSts.Api.Management {
       `owners`?: (WithDnKindNameEtc4)[];
       `maxOwners`?: numeric;
       `ownership`?: WithKindNameMarkedEtc5;
-      `krb5Across`?: NullableObject75
+      `krb5Across`?: NullableObject75;
+      @js(#{`description`:"The routes of this realm's remote PEPs that front this application (#1760): which PEP, which route, its path and mechanisms — the reference only."}) `pepRoutes`?: (XacmlPepRouteReference)[];
+      @js(#{`description`:"The embedded remote PEPs in local mode bound to this application that will not hear of a policy change over Shared Signals (#2028): its ssfAllowedEvents leaves pep-policies-changed out, or the PEP reported its stream excludes it. The page warns; they converge on their fallback poll."}) `pepEventsExcluded`?: (string)[]; @js(#{`description`:"The embedded remote PEPs bound to this application (#2025), by username."}) `embeddedPeps`?: (string)[]
     }
   }
 
@@ -2654,7 +2688,9 @@ namespace IyaSts.Api.Management {
     `applicationRoles`?: WithHeldOfferableRequiredEtc4;
     `delegatedPermissions`?: WithHeldExposesOfferableEtc5;
     `owners`?: (WithDnKindNameEtc4)[];
-    `maxOwners`?: numeric
+    `maxOwners`?: numeric;
+    @js(#{`description`:"The routes of this realm's remote PEPs that front this application (#1760): the reference only."}) `pepRoutes`?: (XacmlPepRouteReference)[];
+    @js(#{`description`:"The embedded remote PEPs in local mode bound to this application that will not hear of a policy change over Shared Signals (#2028): its ssfAllowedEvents leaves pep-policies-changed out, or the PEP reported its stream excludes it. The page warns; they converge on their fallback poll."}) `pepEventsExcluded`?: (string)[]; @js(#{`description`:"The embedded remote PEPs bound to this application (#2025), by username."}) `embeddedPeps`?: (string)[]
   }
 
 @js(#{
@@ -2669,6 +2705,7 @@ namespace IyaSts.Api.Management {
     `fields`?: (WithAttributeLabelSchemaEtc5)[];
     `fieldGroups`?: (WithIdLabelWhatEtc4)[];
     `gridFields`?: (WithAttributeLabelGroupEtc8)[];
+    `createFields`?: (`CreateFormField`)[];
     `requiredAttributes`?: (string)[];
     `requiredEnforced`?: boolean;
     `credentials`?: (WithIdLabelWhat)[];
@@ -2684,12 +2721,71 @@ namespace IyaSts.Api.Management {
     `inventRefused`?: string
   }
 
+@js(#{
+    `description`:"What Directory → Groups → New group draws (#1132): the create's fields, which of them are required, and the container a group lands in."
+  }) @component model `NewGroupForm` {
+    `directory`?: boolean;
+    `canWrite`?: boolean;
+    `groupsDn`?: NullableString;
+    `realm`?: WithIdName;
+    `createFields`?: (`CreateFormField`)[]
+  }
+
+@js(#{
+    `description`:"What Directory → Roles → New role draws (#1132): the create's fields, which of them are required, the store's container and the applications a role may be for."
+  }) @component model `NewRoleForm` {
+    `canWrite`?: boolean;
+    `container`?: string;
+    `realm`?: WithIdName;
+    `applicationChoices`?: ({ `identifier`?: string; `name`?: string })[];
+    `createFields`?: (`CreateFormField`)[]
+  }
+
+@js(#{
+    `description`:"What Directory → Devices → Register a device draws (#1132): the create's fields, which of them are required, and the choices its selects offer."
+  }) @component model `NewDeviceForm` {
+    `ownerKinds`?: (string)[];
+    `platforms`?: (string)[];
+    `keyKinds`?: (string)[];
+    `createFields`?: (`CreateFormField`)[]
+  }
+
+@js(#{
+    `description`:"What Directory → Attribute sources → Add a source draws (#1132): the create's fields, which of them are required, and the choices its selects offer."
+  }) @component model `NewAttributeSourceForm` {
+    `dialects`?: (string)[];
+    `modes`?: (string)[];
+    `onFailure`?: (string)[];
+    `passwordProviders`?: (string)[];
+    `hostPatterns`?: string;
+    `createFields`?: (`CreateFormField`)[]
+  }
+
+@js(#{
+    `description`:"What Directory → Secret destinations → Add a destination draws (#1132): the create's fields, which of them are required, and the choices its selects offer."
+  }) @component model `NewSecretDestinationForm` {
+    `providers`?: (string)[];
+    `payloads`?: (string)[];
+    `credentialShapes`?: Record<string>;
+    `fileAllowed`?: boolean;
+    `createFields`?: (`CreateFormField`)[]
+  }
+
+@js(#{
+    `description`:"What Directory → Policies → New policy draws (#1132): the kinds a named policy may be made of, and the asked kind's create fields with which of them are required."
+  }) @component model `NewPolicyForm` {
+    `kinds`?: ({ `id`?: string; `label`?: string })[];
+    `kind`?: NullableString;
+    `createFields`?: (`CreateFormField`)[]
+  }
+
 @component model `NewApplicationForm` {
     `directory`?: boolean;
     `container`?: NullableString;
     `max`?: NullableNumber;
     `applicationCount`?: integer;
     `realm`?: WithIdName;
+    `createFields`?: (`CreateFormField`)[];
     `kinds`?: (WithKindLabelWhat)[];
     `protocols`?: (WithIdLabelKindEtc11)[];
     `declarations`?: (WithAttributeRoleKindEtc8)[];
@@ -2944,7 +3040,6 @@ namespace IyaSts.Api.Management {
     `policyReferences`?: (WithAttributeNounChoicesEtc4)[];
     `ownership`?: WithKindNameMarkedEtc5;
     `membersPaging`?: WithPagePagesPerPageEtc8;
-    `claimedPaging`?: WithPagePagesPerPageEtc8;
     `known`?: Record<boolean>;
     `adminGroups`?: WithReadWrite
   }
@@ -3063,7 +3158,10 @@ namespace IyaSts.Api.Management {
     `tokens`?: WithHeldForgottenCapEtc5;
     `now`?: numeric;
     `context`?: NullableObject93;
-    `overridable`?: (WithSettingAttribute)[]
+    `overridable`?: (WithSettingAttribute)[];
+    @js(#{
+      `description`:"The rest of the `OAuth 2.0 / OIDC per-client` group, which this page draws as an ordinary settings form: the page's settings block with the rows of `settings` left out."
+    }) `otherSettings`?: WithPageDescriptionGroupsEtc15
   }
 
 @component model `SamlAssertions` {
@@ -3207,6 +3305,7 @@ namespace IyaSts.Api.Management {
     `xacml`?: boolean;
     `message`?: string;
     `root`?: NullableString;
+    @js(#{`description`:"The policy repository's revision (#2352): the highest revision assigned to a change of this realm's policies."}) `revision`?: integer;
     `policies`?: (WithNamePolicyIdKindEtc11)[];
     `applicationPolicies`?: (WithApplicationKnownEnforcedEtc4)[];
     `templates`?: (WithIdLabelBlurbEtc5)[];
@@ -3297,14 +3396,23 @@ namespace IyaSts.Api.Management {
     `message`?: string;
     `enabled`?: boolean;
     `syncToken`?: NullableString;
+    @js(#{`description`:"The policy repository's revision (#2352): the highest revision assigned to a change of this realm's policies."}) `revision`?: integer;
     `staleAfterS`?: numeric;
     `requiresCertificate`?: boolean;
+    `pepAuthentication`?: "certificate" | "token" | "either";
     `notify`?: WithOnAllowedHostsTimeoutMsEtc4;
     `peps`?: (WithNameDnIdentityEtc25)[];
     `elsewhere`?: (WithIdNameCount)[];
     `listenerCertificates`?: WithUseCaseKeyAlgorithmsDefaultKeyAlg;
     `current`?: integer;
     `stale`?: integer;
+    `settingsCatalogue`?: XacmlPepSettingsCatalogue;
+    `listenersCatalogue`?: XacmlPepListenersCatalogue;
+    `applicationChoices`?: (WithIdentifierName)[];
+    `pep`?: string;
+    `found`?: boolean;
+    `route`?: string;
+    `routeDetail`?: XacmlPepRouteDetail;
     `protocolEndpoints`?: (WithNameMethodsUrlEtc7)[]
   }
 
@@ -3661,7 +3769,7 @@ namespace IyaSts.Api.Management {
       `description`:"A `refused` is this service saying no and working; an `error` is this service failing."
     }) `outcome`?: "success" | "refused" | "error";
     @js(#{
-      `description`:"Which failure condition this row is about — `STS-<SUBSYSTEM>-<NNNN>`, listed in docs/error-codes.md — or empty for a row that is not a failure. Every refused or failed request carries one. It is an operator's name for the condition and is never sent to the client whose request produced it."
+      `description`:"Which failure condition this row is about — `STS-<SUBSYSTEM>-<NNNN>`, listed in docs/v1.2.x/error-codes.md — or empty for a row that is not a failure. Every refused or failed request carries one. It is an operator's name for the condition and is never sent to the client whose request produced it."
     }) `errorCode`?: string;
     @js(#{
       `description`:"The NORMALISED local name, so a row here and a row on /admin-api/users name the same person — `alice`, her `urn:uuid:<entryUUID>` subject and `alice@EXAMPLE.COM` are one identity. Empty where nothing named an actor, which an unauthenticated protocol call and an anonymous LDAP bind both are."
@@ -3729,24 +3837,13 @@ namespace IyaSts.Api.Management {
   }
 
 @js(#{
-    `description`:"A refusal or a failure. The sentence is for a person; no error code is ever in it."
-  }) @component model `RefusalFailure` {
-    `ok`?: boolean;
-    `errors`?: (string)[];
-    `error`?: string;
-    `error_description`?: string;
-    `message`?: string;
-    `why`?: string;
-    `status`?: integer
-  }
-
-@js(#{
     `x-free-form`:"An RFC 8414 metadata member's value as the operator chose to publish it: any JSON, deliberately, including what no specification defines.",
     `description`:"An RFC 8414 metadata member's value as the operator chose to publish it: any JSON, deliberately, including what no specification defines."
   }) @component model `RFCMetadataMemberSValue` {}
 
 @js(#{
     `x-free-form`:"An OpenAPI 3.1 document's own contents: their shape is OpenAPI's, not this service's, and they are generated from the route table.",
+    `x-free-form-kind`:"openapi",
     `description`:"An OpenAPI 3.1 document's own contents: their shape is OpenAPI's, not this service's, and they are generated from the route table."
   }) @component model `OpenAPI` {}
 
@@ -3823,7 +3920,7 @@ namespace IyaSts.Api.Management {
 @component union `ValueValue` {ValueValue_h1346}
 
 @js(#{
-    `description`:"Where the effective value came from, highest first: this trust realm's own value; a runtime override set through this API or the console; the setting's own environment variable; a legacy variable (no row has one since #523); the appconfig file CONFIG_FILE names; `env/defaults.js`, the DEFAULT appconfig file that one is unioned on top of. `default` is reachable only for the DERIVED settings, whose value is a function of a neighbouring setting: for every other setting, no value anywhere stops this service from STARTING."
+    `description`:"Where the effective value came from, highest first: this trust realm's own value; a runtime override set through this API or the console; the setting's own environment variable; a legacy variable (no row has one since #523); the appconfig file CONFIG_FILE names; `env/defaults.js`, the DEFAULT appconfig file that one is unioned on top of. `default` is the row's own built-in default, the floor beneath both files: for a DERIVED setting it is a function of a neighbouring setting; for any other it means `env/defaults.js` lacks the setting (an env/ directory older than the image, which the start warns of as STS-CORE-0177). Only a setting with no default and no value anywhere stops this service from STARTING."
   }) @component union `SourceValue` {
     "realm" | "override" | "env" | "env-legacy" | "appconfig" | "defaults" | "default"
   }
@@ -4289,7 +4386,8 @@ namespace IyaSts.Api.Management {
         }
       },
       `ownerProtected`:#{`type`:"boolean"},
-      `policy`:#{`type`:"string"}
+      `policy`:#{`type`:"string"},
+      `target`:#{`type`:"string",`description`:"What the account's rotation changes (#2412): `database-login` for the service's own database login, or empty for the account's own directory password."}
     },
     `$types`:#["object","null"]
   }) @hoisted model ServiceAccountView_h1387 {}
@@ -4865,6 +4963,7 @@ namespace IyaSts.Api.Management {
     `recorded`?: NullOrStringOrNumeric;
     `source`?: string;
     `by`?: string;
+    @js(#{`description`:"When the retention job took this record's evidence off (`oauth2.idaEvidenceRetentionDays`, ASVS 5.0.0 14.2.7). The verification's framework, level, time, process and the verified claims stay."}) `evidenceRemoved`?: string;
     `verification`?: `OpenIDConnectIdentityAssuranceVerification`;
     `claims`?: `VerifiedClaimsValuesOpenIDConnect`
   }
@@ -5172,6 +5271,15 @@ namespace IyaSts.Api.Management {
     `removed`?: string
   }
 
+@component model `UserDeleted` {
+    `ok`: boolean;
+    `message`?: string;
+    `errors`?: (string)[];
+    `changed`?: boolean;
+    `username`?: string;
+    `dn`?: string
+  }
+
 @component model `WithOkMessageErrors38` {
     `ok`: boolean;
     `message`?: string;
@@ -5181,6 +5289,8 @@ namespace IyaSts.Api.Management {
     `user`?: string;
     `dn`?: string;
     `certificates`?: `WithSubjectLabelEnrolledAt`;
+    `smimeCertificates`?: `WithSubjectLabelEnrolledAt`;
+    `sshCertificates`?: (PersonSshCertificateOnEntry)[];
     `rule`?: string
   }
 
@@ -5425,7 +5535,7 @@ namespace IyaSts.Api.Management {
     `challenge`?: string;
     `rpId`?: string;
     `allow`?: string;
-    `options`?: {`userVerification`?: string}
+    `options`?: {`userVerification`?: string; `appid`?: string}
   }
 
 @component model `WithOkMessageErrors49` {
@@ -5445,6 +5555,8 @@ namespace IyaSts.Api.Management {
     `authenticatorSelection`?: WithUserVerificationResidentKeyRequireResidentKeyEtc4;
     `credProps`?: boolean;
     `minPinLength`?: boolean;
+    `credProtect`?: {`credentialProtectionPolicy`?: string; `enforceCredentialProtectionPolicy`?: boolean};
+    `appidExclude`?: string;
     `hints`?: (string)[]
   }
 
@@ -5574,11 +5686,6 @@ namespace IyaSts.Api.Management {
     `message`?: string;
     `errors`?: (string)[];
     `result`?: `WithOkKeyScope2`
-  }
-
-@component model `WithOnlyWhileOnAloneWhileOnKey` {
-    `onlyWhileOn`?: (WithSettingValuesOnEtc4)[];
-    `aloneWhileOn`?: (WithSettingValuesOnEtc4)[]
   }
 
 @component model `WithKeyGroupLabel` {
@@ -5726,17 +5833,6 @@ namespace IyaSts.Api.Management {
     `owners`?: (WithDnKindNameEtc4)[]
   }
 
-@component model `WithPagePagesPerPage2` {
-    `page`?: integer;
-    `pages`?: integer;
-    `perPage`?: integer;
-    `firstRow`?: integer;
-    `lastRow`?: integer;
-    `total`?: integer;
-    `param`?: NullableString;
-    `noun`?: NullableString
-  }
-
 @component model `WithOkMessageErrors61` {
     `ok`: boolean;
     `message`?: string;
@@ -5867,17 +5963,6 @@ namespace IyaSts.Api.Management {
     `note`?: string;
     `chainKey`?: string
   }
-
-@component model `WithKindCountIdentifiers` {
-    `kind`?: string;
-    `count`?: integer;
-    `identifiers`?: (string)[];
-    `moreIdentifiers`?: integer;
-    `notes`?: (string)[]
-  }
-
-@component model `WithOkMessageErrors63` is (`WithKindCountIdentifiers`)[];
-  
 
 @component model `WithOkMessageErrors64` {
     `ok`: boolean;
@@ -6555,6 +6640,7 @@ namespace IyaSts.Api.Management {
       `fedJwksUri`:#{`type`:"string"},
       `fedEmailsUrl`:#{`type`:"string"},
       `fedJwks`:#{`type`:"string"},
+      `fedAccessTokenAudience`:#{`type`:"string"},
       `fedTrustAnchor`:#{`type`:"string"},
       `fedSigningCertificate`:#{`type`:"string"},
       `fedClientId`:#{`type`:"string"},
@@ -6576,12 +6662,15 @@ namespace IyaSts.Api.Management {
       `fedWebFinger`:#{`type`:"string"},
       `fedDiscovery`:#{`type`:"string"},
       `fedFapi`:#{`type`:"string"},
+      `fedFapiSigningAlg`:#{`type`:"string"},
+      `fedDpopAlg`:#{`type`:"string"},
       `fedInitiateLogin`:#{`type`:"string"},
       `fedBinding`:#{`type`:"string"},
       `fedSignRequest`:#{`type`:"string"},
       `fedUsernameSource`:#{`type`:"string"},
       `fedSubjectClaim`:#{`type`:"string"},
       `fedAutocreateUsers`:#{`type`:"string"},
+      `fedSelfRegistration`:#{`type`:"string"},
       `fedUpdateUserAttributes`:#{`type`:"string"},
       `fedProvisionGroups`:#{`type`:"string"},
       `fedProvisionCap`:#{`type`:"string"},
@@ -7496,6 +7585,83 @@ namespace IyaSts.Api.Management {
     `problems`?: NullableArray
   }
 
+@component model `XacmlPepSyncAnswer` {
+    `ok`: boolean;
+    `message`?: string;
+    `errors`?: (string)[];
+    `why`?: string;
+    `what`?: string;
+    `problems`?: NullableArray;
+    @js(#{`description`:"The PEP nudged."}) `pep`?: string;
+    @js(#{`description`:"The remote PEP cluster it is a member of, whose configuration it pulls; null for a standalone PEP."}) `cluster`?: NullableString;
+    @js(#{`description`:"Whether the nudge was delivered."}) `delivered`?: boolean;
+    @js(#{`description`:"The HTTP status the PEP answered the nudge with."}) `status`?: numeric
+  }
+
+@component model `XacmlPepSettingsAnswer` {
+    `ok`: boolean;
+    `message`?: string;
+    `errors`?: (string)[];
+    `why`?: string;
+    `what`?: string;
+    `problems`?: NullableArray;
+    `settings`?: NullableXacmlPepSettings
+  }
+
+@component model `XacmlPepListenersAnswer` {
+    `ok`: boolean;
+    `message`?: string;
+    `errors`?: (string)[];
+    `why`?: string;
+    `what`?: string;
+    `problems`?: NullableArray;
+    `listeners`?: NullableXacmlPepListeners
+  }
+
+@component model `XacmlPepClusterAnswer` {
+    `ok`: boolean;
+    `message`?: string;
+    `errors`?: (string)[];
+    `why`?: string;
+    `what`?: string;
+    `problems`?: NullableArray;
+    @js(#{`description`:"The cluster acted on."}) `cluster`?: string;
+    @js(#{`description`:"The member acted on."}) `pep`?: string;
+    @js(#{`description`:"create-pep-cluster: the PEP it was created from, or null."}) `from`?: NullableString;
+    @js(#{`description`:"add-pep-cluster-member: whether the PEP is registered yet."}) `registered`?: boolean;
+    @js(#{`description`:"remove-pep-cluster-member: whether the member kept a copy."}) `kept`?: boolean;
+    @js(#{`description`:"delete-pep-cluster: the members that kept a copy."}) `released`?: (string)[];
+    @js(#{`description`:"add-pep-cluster-member with discard: the PEP's own documents that joining replaced, for the console to offer as a download; null when it held none."}) `discarded`?: XacmlPepClusterDiscarded | null;
+    @js(#{`description`:"set-pep-cluster-member: the member as saved."}) `member`?: XacmlPepClusterMemberAddresses;
+    `proxy`?: NullableXacmlPepProxy;
+    `settings`?: NullableXacmlPepSettings;
+    `listeners`?: NullableXacmlPepListeners;
+    @js(#{`description`:"What the act did to the routes' generated policies: written, removed, and left in the repository with no route naming them."}) `policies`?: {
+      `generated`?: (string)[];
+      `removed`?: (string)[];
+      `unreferenced`?: (string)[]
+    };
+    `policy`?: string;
+    `written`?: boolean
+  }
+
+@component model `XacmlPepProxyAnswer` {
+    `ok`: boolean;
+    `message`?: string;
+    `errors`?: (string)[];
+    `why`?: string;
+    `what`?: string;
+    `problems`?: NullableArray;
+    `proxy`?: NullableXacmlPepProxy;
+    @js(#{`description`:"What the save did to the routes' generated policies (#1760): written, removed with a removed or renamed route, and left in the repository with no route naming them."}) `policies`?: {
+      `generated`?: (string)[];
+      `removed`?: (string)[];
+      `unreferenced`?: (string)[]
+    };
+    @js(#{`description`:"generate-pep-route-policy: the policy's name."}) `policy`?: string;
+    @js(#{`description`:"generate-pep-route-policy: whether it was written; false when it already said what the route chooses."}) `written`?: boolean
+  }
+
 @component model `WithOkMessageErrors108` {
     `ok`: boolean;
     `message`?: string;
@@ -7518,6 +7684,49 @@ namespace IyaSts.Api.Management {
     `fullChainPem`?: string;
     `anchorPem`?: string;
     `privateKeyPem`?: string
+  }
+
+@component model `XacmlPepCredentialEnvironment` {
+    @js(#{`description`:"The PEP's name: its entry's username, the iss and sub of its self-assertion."}) `PEP_NAME`: string;
+    @js(#{`description`:"The client its token is issued through, sts-remote-pep."}) `PEP_CLIENT_ID`: string;
+    @js(#{`description`:"A reminder, not a path: the key file the caller generated the request with. This service never had it."}) `PEP_ASSERTION_KEY`: string
+  }
+
+@component model `XacmlPepCredentialAnswer` {
+    `ok`: boolean;
+    `message`?: string;
+    `errors`?: (string)[];
+    `why`?: string;
+    `what`?: string;
+    `problems`?: NullableArray;
+    @js(#{`description`:"The PEP's entry, by username."}) `pep`?: string;
+    @js(#{`description`:"The realm whose Issuing CA certified it; empty for the default realm."}) `realm`?: string;
+    @js(#{`description`:"The URI subjectAltName the leaf carries, urn:sts:sa:<name>."}) `urn`?: string;
+    @js(#{`description`:"The key's kid on the entry's JWKS."}) `kid`?: string;
+    @js(#{`description`:"The key algorithm, ec-p256 or rsa-<bits>."}) `keyAlg`?: string;
+    @js(#{`description`:"The JWS algorithm the PEP signs with."}) `jwsAlg`?: string;
+    `serialHex`?: string;
+    `subject`?: string;
+    `notBefore`?: string;
+    `notAfter`?: string;
+    `certificatePem`?: string;
+    @js(#{`description`:"The Issuing CA and the realm Intermediate, leaf excluded."}) `chainPem`?: (string)[];
+    @js(#{`description`:"The leaf followed by its chain through the service Root."}) `fullChainPem`?: string;
+    @js(#{`description`:"What the PEP is started with."}) `environment`?: `XacmlPepCredentialEnvironment`;
+    @js(#{`description`:"The kids of the entry's other keys revokePrevious revoked."}) `revoked`?: (string)[];
+    @js(#{`description`:"The application the PEP was bound to in the same call (#2025), when the request named one."}) `application`?: string
+  }
+
+@component model `XacmlPepBindingAnswer` {
+    `ok`: boolean;
+    `message`?: string;
+    `errors`?: (string)[];
+    `why`?: string;
+    `what`?: string;
+    `problems`?: NullableArray;
+    @js(#{`description`:"The PEP's entry, by username."}) `pep`?: string;
+    @js(#{`description`:"The application it is bound to now; empty when it is bound to none."}) `application`?: string;
+    @js(#{`description`:"The application it was bound to before; empty when it was bound to none."}) `previous`?: string
   }
 
 @projects("IssuedToken") @component union `IssuedTokenView` {NullableObject103}
@@ -7771,6 +7980,17 @@ namespace IyaSts.Api.Management {
       `maxResults`:#{`type`:"number"},
       `bulk`:#{`type`:"boolean"},
       `authenticationSchemes`:#{`type`:"array",`items`:#{`type`:"string"}},
+      `customAttributes`:#{
+        `type`:"object",
+        `additionalProperties`:false,
+        `description`:"The realm's custom attributes at this service provider (#2732): whether its User type lists the custom-attribute extension, which attributes are sent, which are not (not defined in its /Schemas, or single-valued there and multi-valued here), and why /Schemas could not be read.",
+        `properties`:#{
+          `offered`:#{`type`:"boolean"},
+          `sent`:#{`type`:"array",`items`:#{`type`:"string"}},
+          `notDefined`:#{`type`:"array",`items`:#{`type`:"string"}},
+          `why`:#{`type`:"string"}
+        }
+      },
       `at`:#{`type`:"string"}
     },
     `$types`:#["object","null"]
@@ -7840,6 +8060,22 @@ namespace IyaSts.Api.Management {
       `byCell`:#{`$ref`:"#/components/schemas/WithAdditionalPropertiesPropertiesSubject"},
       `queues`:#{`$ref`:"#/components/schemas/WithQueuedRetryingDead"},
       `linked`:#{`type`:"number"},
+      `keptOut`:#{
+        `type`:"array",
+        `description`:"What this client keeps out of its service provider (#2733): each administrator of the realm (a console role, or its bootstrap administrator) and each group conferring one of this service's roles that its scope would otherwise push, with `reason` (`console-role`, `bootstrap-administrator`, `role-group` or `not-known`), the roles, and since when.",
+        `items`:#{
+          `type`:"object",
+          `additionalProperties`:false,
+          `properties`:#{
+            `type`:#{`type`:"string"},
+            `uuid`:#{`type`:"string"},
+            `name`:#{`type`:"string"},
+            `reason`:#{`type`:"string"},
+            `roles`:#{`type`:"array",`items`:#{`type`:"string"}},
+            `since`:#{`type`:"string"}
+          }
+        }
+      },
       `discovery`:#{`$ref`:"#/components/schemas/ChoiceOf330"}
     },
     `$types`:#["object","null"]
@@ -7937,6 +8173,7 @@ namespace IyaSts.Api.Management {
     `jwk`?: `JwkValue`;
     `withdrawnAt`?: string;
     `withdrawnReason`?: string;
+    `replacedBy`?: string;
     `state`?: string;
     `revokedAt`?: NullOrStringOrNumeric;
     `reason`?: NullableString;
@@ -8007,25 +8244,6 @@ namespace IyaSts.Api.Management {
 @component model `WithIdLabelClassical` is (`WithIdLabelCa`)[];
   
 
-@component model `WithIdLabelClassical2` is ({
-    `id`?: string;
-    `label`?: string;
-    `classical`?: boolean;
-    `families`?: (string)[];
-    `note`?: string
-  })[];
-  
-
-@component model `WithIdLabelSubject` is ({
-    `id`?: string;
-    `label`?: string;
-    `subject`?: string;
-    `keyAlg`?: string;
-    `notAfter`?: string;
-    `hasAlternativeKey`?: boolean
-  })[];
-  
-
 @component model `WithIdCaProfile` {
     `id`?: string;
     `ca`?: boolean;
@@ -8068,6 +8286,9 @@ namespace IyaSts.Api.Management {
     `keyAlgorithms`?: `WithIdLabelKind2`;
     `alternativeKeyAlgorithms`?: `WithIdLabelKind2`;
     `signatureAlgorithms`?: (WithIdLabelWeakEtc4)[];
+    `everyKeyAlgorithm`?: `WithIdLabelKind2`;
+    `everySignatureAlgorithm`?: (WithIdLabelWeakEtc4)[];
+    `signaturesByKey`?: Record<(string)[]>;
     `signerLabel`?: string;
     `keystoreFormats`?: (string)[];
     `keyUsageBits`?: (WithNameWhat)[];
@@ -8082,97 +8303,7 @@ namespace IyaSts.Api.Management {
     `draft`?: Record<NullOrStringOrBoolean>
   }
 
-@component model `WithSubjectIssuerSerialHex` {
-    `subject`?: string;
-    `issuer`?: string;
-    `serialHex`?: string;
-    `notBefore`?: string;
-    `notAfter`?: string;
-    `expired`?: boolean;
-    `notYetValid`?: boolean;
-    `daysRemaining`?: integer;
-    `publicKey`?: string;
-    `signatureAlgorithm`?: string;
-    `selfIssued`?: boolean;
-    `ca`?: boolean;
-    `extensionCount`?: integer
-  }
-
-@component model `WithTextAttributesOid` {
-    `text`?: string;
-    `attributes`?: ({`oid`?: string; `short`?: string; `label`?: string; `value`?: string})[]
-  }
-
-@component model `WithNotBeforeNotAfterAdditionalProperties` {
-    `notBefore`?: WithIsoType;
-    `notAfter`?: WithIsoType
-  }
-
-@js(#{
-    `additionalProperties`:false,
-    `properties`:#{
-      `type`:#{`type`:"string"},
-      `modulusBits`:#{`type`:"integer"},
-      `publicExponent`:#{`type`:"string"},
-      `namedCurve`:#{`type`:"string"}
-    },
-    `$types`:#["object","null"]
-  }) @hoisted model SharedModel354_key_h1826 {}
-
-@component model `WithAlgorithmDescriptionKey` {
-    `algorithm`?: WithOidNameParameters;
-    `description`?: string;
-    `key`?: SharedModel354_key_h1826;
-    `publicKeyOctets`?: integer;
-    `publicKeyHex`?: string;
-    `spkiSha256`?: string
-  }
-
-@js(#{
-    `x-free-form`:"An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's.",
-    `description`:"An X.509 extension's decoded value, on a certificate that may be anybody's: its shape is that extension's ASN.1 module's."
-  }) @component model `X` {}
-
-@component model `WithOidNameLabel` {
-    `oid`?: string;
-    `name`?: string;
-    `label`?: string;
-    `critical`?: boolean;
-    `value`?: `X`;
-    `text`?: NullableString;
-    `parseError`?: NullableString
-  }
-
-@component model `WithVersionValueEncoded` is (`WithOidNameLabel`)[];
   
-
-@component model `WithVersionValueEncoded2` {
-    `version`?: {`value`?: integer; `encoded`?: integer};
-    `serialNumber`?: {`hex`?: string; `decimal`?: string; `octets`?: numeric};
-    `signature`?: WithOidNameParameters;
-    `issuer`?: `WithTextAttributesOid`;
-    `validity`?: `WithNotBeforeNotAfterAdditionalProperties`;
-    `subject`?: `WithTextAttributesOid`;
-    `subjectPublicKeyInfo`?: `WithAlgorithmDescriptionKey`;
-    `issuerUniqueID`?: NullableString;
-    `subjectUniqueID`?: NullableString;
-    `extensions`?: `WithVersionValueEncoded`
-  }
-
-@component model `WithTbsCertificateSignatureAlgorithmSignatureAlgorithmsAgree` {
-    `tbsCertificate`?: `WithVersionValueEncoded2`;
-    `signatureAlgorithm`?: WithOidNameParameters;
-    `signatureAlgorithmsAgree`?: boolean;
-    `signatureValue`?: {`octets`?: integer; `hex`?: string}
-  }
-
-@component model `WithFingerprintPemSummary` {
-    `fingerprint`?: string;
-    `pem`?: string;
-    `summary`?: `WithSubjectIssuerSerialHex`;
-    `fingerprints`?: {`sha1`?: string; `sha256`?: string};
-    `fields`?: `WithTbsCertificateSignatureAlgorithmSignatureAlgorithmsAgree`
-  }
 
 @component model `WithFingerprint256PemKind` {
     `fingerprint256`?: string;
@@ -8431,7 +8562,11 @@ namespace IyaSts.Api.Management {
     `persisted`?: boolean;
     `addedAt`?: string;
     `pem`?: string;
-    `unadmittable`?: string
+    `unadmittable`?: string;
+    `shadowedBy`?: string;
+    @js(#{
+      `description`:"The SHA-256 of the anchor's SubjectPublicKeyInfo, lower-case hex: what a certificate sign-in profile's `issuers` names a CA by (`certSignIn.profiles`). Empty where its key could not be read."
+    }) `spkiSha256`?: string
   }
 
 @component model `WithOkMessageErrors126` is (`WithSubjectIssuerSerial`)[];
@@ -8475,6 +8610,9 @@ namespace IyaSts.Api.Management {
     `act`?: string;
     `spn`?: string;
     `principal`?: string;
+    @js(#{
+      `description`:"The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or `<spn>@<realm>` when none does."
+    }) `application`?: string;
     `kvno`?: numeric;
     `etypes`?: (integer)[];
     `sealed`?: boolean;
@@ -8491,6 +8629,9 @@ namespace IyaSts.Api.Management {
     `errors`?: (string)[];
     `spn`?: string;
     `principal`?: string;
+    @js(#{
+      `description`:"The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or `<spn>@<realm>` when none does."
+    }) `application`?: string;
     `trustRealm`?: NullableString
   }
 
@@ -8513,6 +8654,9 @@ namespace IyaSts.Api.Management {
     `currentKvno`?: numeric;
     `username`?: string;
     `spn`?: string;
+    @js(#{
+      `description`:"The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or `<spn>@<realm>` when none does."
+    }) `application`?: string;
     `trustRealm`?: NullableString
   }
 
@@ -8779,9 +8923,6 @@ namespace IyaSts.Api.Management {
 @component model `WithIdFromTo` is (`WithIdKindKey2`)[];
   
 
-@component model `WithIdFromTo2` is Record<`WithKindCountIdentifiers`>;
-  
-
 @component model `WithIdFromTo3` {
     `id`?: string;
     `from`?: string;
@@ -8931,17 +9072,6 @@ namespace IyaSts.Api.Management {
 @component model `WithApplicationsGrantsLines` is (`WithClientClientNamePermissionId2`)[];
   
 
-@component model `WithApplicationsGrantsLines2` {
-    `applications`?: integer;
-    `grants`?: integer;
-    `lines`?: integer;
-    `permissions`?: integer;
-    `dangling`?: integer;
-    `selfGrants`?: integer;
-    `asked`?: integer;
-    `unused`?: integer
-  }
-
 @hoisted union SharedModel419_ap_h1934 {StringOrNumericOrBooleanEtc, (StringOrNumericOrBooleanEtc)[]}
 
 @component model `WithIdentifierDnLabelDn2` is Record<SharedModel419_ap_h1934>;
@@ -9000,7 +9130,11 @@ namespace IyaSts.Api.Management {
     `applications`?: (string)[];
     `permissions`?: (string)[];
     `conferredBy`?: (string)[];
-    `ownerProtected`?: boolean
+    `ownerProtected`?: boolean;
+    `membershipMode`?: "static" | "dynamic-selectable";
+    `eligibilityPolicy`?: string;
+    `selection`?: "optional" | "required";
+    `exclusiveGroup`?: string
   }
 
 @component model `WithDescriptionOkMessage` is (`WithOwnersNameLocalName`)[];
@@ -9104,7 +9238,10 @@ namespace IyaSts.Api.Management {
     `email`?: boolean;
     `what`?: string;
     `disabled`?: boolean;
-    `disabledWhy`?: string
+    `disabledWhy`?: string;
+    @js(#{`description`:"On a row that follows another while the policy stores no value for it (#2031): the field key it follows, or `setting:<key>`."}) `follows`?: string;
+    @js(#{`description`:"What it follows, as a reader names it: the row's label, or the setting's key."}) `followsLabel`?: string;
+    @js(#{`description`:"Whether the row follows now: the profile holds no value for it."}) `following`?: boolean
   }
 
 @component model `WithContainerDefinitionContainerObjectClasses` is (`WithKeyAttributeLabel`)[];
@@ -9157,6 +9294,7 @@ namespace IyaSts.Api.Management {
     `enforced`?: boolean;
     `requireSecondFactor`?: StringOrNumericOrBooleanEtc8;
     `requireSecondFactorForAdministrators`?: StringOrNumericOrBooleanEtc8;
+    `requireAttestedHardware`?: StringOrNumericOrBooleanEtc8;
     `rememberedBrowserDays`?: StringOrNumericOrBooleanEtc8;
     `rememberedBrowserSkipsSecondFactor`?: StringOrNumericOrBooleanEtc8;
     `emailCodeTtlS`?: StringOrNumericOrBooleanEtc8;
@@ -9168,13 +9306,18 @@ namespace IyaSts.Api.Management {
     `passkeyPrimary`?: StringOrNumericOrBooleanEtc8;
     `securityKeySecondFactor`?: StringOrNumericOrBooleanEtc8;
     `totpSecondFactor`?: StringOrNumericOrBooleanEtc8;
+    `hotpSecondFactor`?: StringOrNumericOrBooleanEtc8;
+    `yubicoOtpSecondFactor`?: StringOrNumericOrBooleanEtc8;
     `recoveryCodeSecondFactor`?: StringOrNumericOrBooleanEtc8;
     `emailCodePrimary`?: StringOrNumericOrBooleanEtc8;
     `emailCodeSecondFactor`?: StringOrNumericOrBooleanEtc8;
     `emailLinkPrimary`?: StringOrNumericOrBooleanEtc8;
     `emailLinkSecondFactor`?: StringOrNumericOrBooleanEtc8;
     `certificatePrimary`?: StringOrNumericOrBooleanEtc8;
+    `smartCardPrimary`?: StringOrNumericOrBooleanEtc8;
+    `smartCardCardAuthPrimary`?: StringOrNumericOrBooleanEtc8;
     `kerberosPrimary`?: StringOrNumericOrBooleanEtc8;
+    `pkinitSmartCardPrimary`?: StringOrNumericOrBooleanEtc8;
     `walletPrimary`?: StringOrNumericOrBooleanEtc8;
     `walletSecondFactor`?: StringOrNumericOrBooleanEtc8;
     `federationPrimary`?: StringOrNumericOrBooleanEtc8
@@ -9244,7 +9387,9 @@ namespace IyaSts.Api.Management {
     `recoveryAssurance`?: StringOrNumericOrBooleanEtc8;
     `attestationAlgorithms`?: StringOrNumericOrBooleanEtc8;
     `adminEnrolment`?: StringOrNumericOrBooleanEtc8;
-    `deviceBoundRequired`?: StringOrNumericOrBooleanEtc8
+    `deviceBoundRequired`?: StringOrNumericOrBooleanEtc8;
+    `credProtect`?: StringOrNumericOrBooleanEtc8;
+    `enforceCredProtect`?: StringOrNumericOrBooleanEtc8
   }
 
 @component model `WithNamePrecedenceStored6` {
@@ -9295,7 +9440,20 @@ namespace IyaSts.Api.Management {
     `noPasskey`?: StringOrNumericOrBooleanEtc7;
     `method`?: StringOrNumericOrBooleanEtc7;
     `attestation`?: StringOrNumericOrBooleanEtc8;
-    `noPasskeyFallback`?: StringOrNumericOrBooleanEtc8
+    `noPasskeyFallback`?: StringOrNumericOrBooleanEtc8;
+    @js(#{`description`:"The mail-encryption activity's switch (#2009)."}) `mailEnabled`?: StringOrNumericOrBooleanEtc8;
+    `mailSnoozeDays`?: StringOrNumericOrBooleanEtc8;
+    `mailGraceDays`?: StringOrNumericOrBooleanEtc8;
+    `mailNoKey`?: StringOrNumericOrBooleanEtc8;
+    `mailPrefer`?: StringOrNumericOrBooleanEtc8;
+    `mailKeepClassical`?: StringOrNumericOrBooleanEtc8;
+    @js(#{`description`:"The PIV re-issue's switch (#2009)."}) `pivEnabled`?: StringOrNumericOrBooleanEtc8;
+    `pivSnoozeDays`?: StringOrNumericOrBooleanEtc8;
+    `pivGraceDays`?: StringOrNumericOrBooleanEtc8;
+    `pivSlots`?: StringOrNumericOrBooleanEtc8;
+    `pivTrigger`?: StringOrNumericOrBooleanEtc8;
+    `pivRenewDays`?: StringOrNumericOrBooleanEtc8;
+    `pivTarget`?: StringOrNumericOrBooleanEtc8
   }
 
 @component model `WithOkMessageErrors142` {
@@ -9411,6 +9569,7 @@ namespace IyaSts.Api.Management {
       `description`:#{`type`:"string"},
       `portalVisible`:#{`type`:"boolean"},
       `portalEditable`:#{`type`:"boolean"},
+      `masked`:#{`type`:"boolean"},
       `dn`:#{`type`:"string"}
     },
     `$types`:#["object","null"]
@@ -9981,6 +10140,7 @@ namespace IyaSts.Api.Management {
     `kind`?: string;
     `applications`?: (string)[];
     `callbacks`?: (string)[];
+    `callbackConfigs`?: (string)[];
     `member`?: boolean
   }
 
@@ -10023,7 +10183,13 @@ namespace IyaSts.Api.Management {
     `finishedAt`?: numeric;
     `decidedBy`?: string;
     `approval`?: SharedModel506_approval_h2186;
-    `approvers`?: WithRolesGroupsOwners
+    `approvers`?: WithRolesGroupsOwners;
+    `callbackDelivery`?: NullableAuthzenCallbackDelivery;
+    @js(#{`description`:"The person who made the request on the hosted form (#1204), when it was made there."}) `formSubmittedBy`?: string;
+    @js(#{`description`:"The entitlement the request chose from the denial's catalog (#1204)."}) `entitlement`?: string;
+    @js(#{`description`:"Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params)."}) `entitlementScope`?: string;
+    @js(#{`description`:"The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it."}) `actor`?: { `chain`?: ({ `id`?: string; `issuer`?: string; `type`?: string })[]; `verifiedBy`?: "caller" | "token"; @js(#{`description`:"An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token."}) `assertedBy`?: string };
+    @js(#{`description`:"The submission's client.source, as recorded (#1204): audit metadata, never verified and never a policy fact."}) `source`?: { `session_id`?: string; `external_url`?: string; `integration_id`?: string }
   }
 
 @component model `WithOkMessageErrors178` {
@@ -10607,6 +10773,33 @@ namespace IyaSts.Api.Management {
     `row`?: `WithIdRealmClientId5`
   }
 
+// A person's TLS client certificate, issued. The signing answer's shape with
+// `tls` in place of `signing`, and no `purpose`: this door issues `tls-client`
+// only, and the subject is the directory entry's.
+@component model `WithOkMessageErrors194` {
+    `ok`: boolean;
+    `message`?: string;
+    `errors`?: (string)[];
+    `certificate`?: `WithSerialHexSubjectKeyAlg`;
+    `files`?: `WithPkcs12KeyChain`;
+    `user`?: string;
+    `tls`?: PersonTlsClientView
+  }
+
+// The same certificate, revoked. The signing revoke's shape with `tls`.
+@component model `WithOkMessageErrors195` {
+    `ok`: boolean;
+    `message`?: string;
+    `errors`?: (string)[];
+    `certificate`?: `WithSlotLabelSerialHex`;
+    `reason`?: string;
+    `already`?: boolean;
+    `why`?: string;
+    `entry`?: `WithSerialHexRevokedAtReason`;
+    `user`?: string;
+    `tls`?: PersonTlsClientView
+  }
+
 @endpoint("/admin-api",
   "get",
   #{
@@ -10760,7 +10953,7 @@ op `getOpenApi`(`responses/200/content/application~1json/schema`: `OpenAPI2`,
   #{
     `operationId`:"getCryptoMetadata",
     `summary`:"Every algorithm this service signs, verifies and encrypts with",
-    `description`:"What this service does with cryptography, for every identity service it advertises: which digest, which signature algorithm, which cipher, which key, and which higher-level envelope each is wrapped in — JOSE, XMLDSIG and XML Encryption, WS-Security, COSE, X.509, Kerberos.\n\nEVERY ALGORITHM LIST IN THE REPLY IS READ FROM THE MODULE THAT PERFORMS THE ALGORITHM, the way GET /admin/sts-metadata reads its endpoint list off the live express router — so it cannot claim something this service does not do, and it reports drift against that page's own family list in both directions.\n\nThe `postQuantum` member is the one to read before quoting this reply: the signatures are partly post-quantum and the key establishment is entirely classical, and those are reported separately because a signature is checked when it is presented while captured ciphertext can be kept and opened later.\n\nNOTHING HERE IS A SECRET: key types, key identifiers, curve names, certificate fingerprints and validity dates only, all of them already readable from /oauth2/jwks, /tls/server-certificate and the SPIFFE bundle endpoint. Nothing changes anything.\n\n**Mirrors** `GET /admin/crypto-metadata` on the admin console.",
+    `description`:"What this service does with cryptography, for every identity service it advertises: which digest, which signature algorithm, which cipher, which key, and which higher-level envelope each is wrapped in — JOSE, XMLDSIG and XML Encryption, WS-Security, COSE, X.509, Kerberos.\n\nEVERY ALGORITHM LIST IN THE REPLY IS READ FROM THE MODULE THAT PERFORMS THE ALGORITHM, the way GET /admin/sts-metadata reads its endpoint list off the live express router — so it cannot claim something this service does not do, and it reports drift against that page's own family list in both directions.\n\nThe `postQuantum` member is the one to read before quoting this reply: the signatures are post-quantum where the realm's signature policy and its settings put a post-quantum algorithm in force (`signatures` says which, surface by surface: `in-force`, `available` or `classical`, read from the policy), and the key establishment is post-quantum only where it is in force — TLS's ML-KEM hybrid groups, first in tls.groups by default; JWE's ML-KEM and HPKE algs, under keys.offerKemEncryption and keys.encryptionKemAlgs; XML Encryption's ML-KEM, for a recipient whose certificate holds an ML-KEM key — and classical elsewhere (`keyEstablishment.surfaces` says which, surface by surface). Those are reported separately because a signature is checked when it is presented while captured ciphertext can be kept and opened later.\n\nNOTHING HERE IS A SECRET: key types, key identifiers, curve names, certificate fingerprints and validity dates only, all of them already readable from /oauth2/jwks, /tls/server-certificate and the SPIFFE bundle endpoint. Nothing changes anything.\n\n**Mirrors** `GET /admin/crypto-metadata` on the admin console.",
     `tags`:#["Service"],
     `responses`:#{
       `200`:#{
@@ -10793,6 +10986,9 @@ op `getCryptoMetadata`(`responses/200/content/application~1json/schema`: `Crypto
       `countOffReason`:#{`type`:"string"},
       `kekRotation`:#{`type`:"boolean"},
       `kekRotationOffReason`:#{`type`:"string"},
+      `maxEncryptions`:#{`type`:"number"},
+      `encryptionBlock`:#{`type`:"number"},
+      `usageRotationAt`:#{`type`:"number"},
       `jobs`:#{`type`:"array",`items`:#{`type`:"string"}}
     },
     `$types`:#["object","null"]
@@ -10803,7 +10999,7 @@ op `getCryptoMetadata`(`responses/200/content/application~1json/schema`: `Crypto
   #{
     `operationId`:"getEncryption",
     `summary`:"What this service encrypts at rest, and how much of it it has done",
-    `description`:"The at-rest half of this service's cryptography: which data is sealed, where it lives, under which key and which algorithm, and how many encryptions and decryptions have happened in this process.\n\nIT IS NOT GET /admin-api/crypto WITH FEWER FIELDS. That one answers what this service DOES when it signs or encrypts — per protocol family, read out of the module that performs each algorithm — and reads identically on a service that started a second ago. This one is TRAFFIC: `accounting` goes up while something is happening, counted at the one funnel both operations pass through rather than at the call sites, because a total assembled from call sites is wrong the first time somebody adds another one and is wrong silently.\n\n`classes` LISTS WHAT IS DELIBERATELY NOT SEALED BESIDE WHAT IS, each with the reason — passwords are hashed rather than encrypted, which is stronger; the post-quantum keys, the TLS certificate and the SPIFFE authorities are not persisted at all, so there is nothing at rest to seal. A list of only the yeses would answer \"is X encrypted\" by silence.\n\nTHE COUNTERS ARE PROCESS-WIDE AND NOT PER REALM — a key-encryption key belongs to the process — and they are in memory, so a restart is how you get an empty one. Under `workers.requestCount` each request worker keeps its own, so a dispatched service answers this from whichever worker took the call.\n\nNO CIPHERTEXT AND NO PLAINTEXT IS IN THE REPLY, and there is no operation anywhere that opens a sealed value on request: a sealed value is a private key, an authenticator's shared secret or somebody's recovery codes. `key.where` names the PROVIDER the key-encryption key is read from and never the key.\n\n**`boundaries` IS THE PART TO READ BEFORE ACTING ON THE REST**, and it is in this reply rather than in a document because a machine reader has no page to have read it on. Two limits and one deployment mistake: there is ONE key-encryption key for the service and NOT one per trust realm (`perRealmKey: false`) — it wraps every realm's data encryption keys, one per realm per class — so a realm is not an independent boundary at rest and rotating the key re-wraps every realm's data keys; everything NOT in `classes` is plaintext in the store, because the layer that covers a whole database belongs under it rather than inside it (a column-level answer leaves plaintext in the WAL, in spilled sorts, in a pg_dump, on replicas and in query logs) — that layer is the operator's and docs/encryption-at-rest.md is the write-up; and the key must not live on the volume it protects, which is what the `file` provider invites and why every other provider exists.\n\n**Mirrors** `GET /admin/encryption` on the admin console.",
+    `description`:"The at-rest half of this service's cryptography: which data is sealed, where it lives, under which key and which algorithm, and how many encryptions and decryptions have happened in this process.\n\nIT IS NOT GET /admin-api/crypto WITH FEWER FIELDS. That one answers what this service DOES when it signs or encrypts — per protocol family, read out of the module that performs each algorithm — and reads identically on a service that started a second ago. This one is TRAFFIC: `accounting` goes up while something is happening, counted at the one funnel both operations pass through rather than at the call sites, because a total assembled from call sites is wrong the first time somebody adds another one and is wrong silently.\n\n`classes` LISTS WHAT IS DELIBERATELY NOT SEALED BESIDE WHAT IS, each with the reason — passwords are hashed rather than encrypted, which is stronger; the post-quantum keys, the TLS certificate and the SPIFFE authorities are not persisted at all, so there is nothing at rest to seal. A list of only the yeses would answer \"is X encrypted\" by silence.\n\nTHE COUNTERS ARE PROCESS-WIDE AND NOT PER REALM — a key-encryption key belongs to the process — and they are in memory, so a restart is how you get an empty one. Under `workers.requestCount` each request worker keeps its own, so a dispatched service answers this from whichever worker took the call.\n\nNO CIPHERTEXT AND NO PLAINTEXT IS IN THE REPLY, and there is no operation anywhere that opens a sealed value on request: a sealed value is a private key, an authenticator's shared secret or somebody's recovery codes. `key.where` names the PROVIDER the key-encryption key is read from and never the key.\n\n**`boundaries` IS THE PART TO READ BEFORE ACTING ON THE REST**, and it is in this reply rather than in a document because a machine reader has no page to have read it on. Two limits and one deployment mistake: there is ONE key-encryption key for the service and NOT one per trust realm (`perRealmKey: false`) — it wraps every realm's data encryption keys, one per realm per class — so a realm is not an independent boundary at rest and rotating the key re-wraps every realm's data keys; everything NOT in `classes` is plaintext in the store, because the layer that covers a whole database belongs under it rather than inside it (a column-level answer leaves plaintext in the WAL, in spilled sorts, in a pg_dump, on replicas and in query logs) — that layer is the operator's and docs/v1.2.x/encryption-at-rest.md is the write-up; and the key must not live on the volume it protects, which is what the `file` provider invites and why every other provider exists.\n\n**EVERY AES-GCM DATA KEY CARRIES ITS ENCRYPTIONS (ASVS 5.0.0 11.3.4).** `dataKeys.keys[].encryptions` is how many encryptions every process and node has reserved under the key, in blocks, and `maxEncryptions` its bound (`keys.dataKeyMaxEncryptions`, 2^31 by default; NIST SP 800-38D bounds random 96-bit IVs at 2^32); both are null for an AES-SIV key, which is not bound. `dataKeys.lifecycle.usageRotationAt` is the count at which `keys.data-key-usage-rotate` gives the key a successor, and a seal past the bound is refused (STS-KEYS-0245).\n\n**Mirrors** `GET /admin/encryption` on the admin console.",
     `tags`:#["Service"],
     `responses`:#{
       `200`:#{
@@ -10886,18 +11082,51 @@ op `getEncryption`(@js(#{`minimum`:1}) `parameters/0/schema`: integer,
         `activateAt`?: NullableString;
         `ageDays`?: NullableInteger;
         `values`?: NullableNumber;
-        `countedAt`?: NullableString
+        `countedAt`?: NullableString;
+        `encryptions`?: NullableNumber;
+        `maxEncryptions`?: NullableNumber
       })[];
       `paging`?: `PageHowManyQueryParameter`;
       `note`?: string
     };
     `algorithmNote`?: string;
+    `signingKeys`?: {
+      `store`?: string;
+      `token`?: string;
+      `inHsm`?: (string)[];
+      `inSoftware`?: (string)[];
+      `refused`?: boolean;
+      `note`?: string
+    };
     `boundaries`?: {
       `perRealmKey`?: boolean;
       `perRealmDataKey`?: boolean;
       `realms`?: string;
       `storage`?: string;
       `keyResidency`?: string
+    };
+    `memory`?: {
+      `secureHeap`?: {
+        `enabled`?: boolean;
+        `configuredBytes`?: integer;
+        `totalBytes`?: integer;
+        `usedBytes`?: integer;
+        `state`?: "locked" | "unlocked" | "off"
+      };
+      `coreDumps`?: {
+        `known`?: boolean;
+        `disabled`?: boolean
+      };
+      `dataKeys`?: {
+        `idleS`?: integer;
+        `held`?: integer;
+        `resident`?: integer;
+        `evicted`?: integer;
+        `evictions`?: integer;
+        `rehydrations`?: integer
+      };
+      `kekInProcess`?: boolean;
+      `note`?: string
     };
     `store`?: {
       `mode`?: string;
@@ -11055,6 +11284,13 @@ op `countDataKeys`(@js(#{`examples`:#[#{}]}) `requestBody/content/application~1j
 // NO EXAMPLE, deliberately (#1475): executed, and with nothing to name, an
 // example would rotate the key every sealed secret is wrapped under wherever
 // that key lives in a key service.
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/encryption/rotate-kek",
   "post",
   #{
@@ -11085,7 +11321,7 @@ op `countDataKeys`(@js(#{`examples`:#[#{}]}) `requestBody/content/application~1j
   })
 op `rotateKek`(`requestBody/content/application~1json/schema`: {},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors3`,
-  `responses/202/content/application~1json/schema`: `WithOkMessageErrors3`,
+  `responses/202/content/application~1json/schema`: `WithOkMessageErrors3` | `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors3`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -11380,10 +11616,10 @@ op `sendBroadcast`(@js(#{
     ]
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"Plain text, at most ssf.announcementMaxChars characters."
+      `description`:"Plain text, at most ssf.announcementMaxChars characters. At most `ssf.announcementMaxChars` characters (default 500), counted after trimming.",`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]
     }) `message`: string;
-    @js(#{`description`:"Which applications show it."}) `surfaces`: ("admin-console" | "user-portal" | "report")[];
-    @js(#{`description`:"Every realm, not only this one."}) `everyRealm`?: boolean
+    @js(#{`description`:"Which applications show it.",`minItems`:1,`x-handler-refuses`:#["minItems"]}) `surfaces`: ("admin-console" | "user-portal" | "report")[];
+    @js(#{`description`:"Every realm, not only this one. true is refused unless the caller is a service administrator in the default realm."}) `everyRealm`?: boolean
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors5`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors5`,
@@ -11476,7 +11712,13 @@ op `getMode`(`responses/200/content/application~1json/schema`: {
       `ignored`?: boolean;
       `why`?: string
     })[];
-    `notYet`?: (WithIdWhat)[]
+    `notYet`?: (WithIdWhat)[];
+    @js(#{`description`:"Two-person approval for high-risk administrator acts (#2166), and whether it is in force in this realm."}) `dualControl`?: `DualControlState`;
+    @js(#{`description`:"How this service authenticates to its database (#2254): whether the store is a database at all, whether the connection presents a client certificate (persistence.databaseTlsClientCertFile), and whether it carries a password."}) `databaseCredential`?: {
+      `database`?: boolean;
+      `certificate`?: boolean;
+      `password`?: boolean
+    }
   },
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -11569,7 +11811,7 @@ op `getAccountApi`(`responses/200/content/application~1json/schema`: {
   #{
     `operationId`:"getListeners",
     `summary`:"Every listener, its TLS policy and client authentication, and which hosted application is on which",
-    `description`:"For the realm the call is in: `realm`; `listeners`, the built-in ones (each `id`, `name`, `setting`, `port`, `tls`, `what`, `policy` and `http`); `custom`, the custom listeners this realm sees — the service's (`listeners.custom`) and its own (`listeners.realm`), every realm's in the default realm — each with `id`, `owner`, `port`, `publicBaseUrl`, `hostnames`, `clientAuth`, `certificateSource`, its `state` on this node, `certificate`, `policy` and `http`; `applications`, each hosted application with the `listeners` it is on, the `advertised` one its URLs are built on and what `decidedBy` (realm, service or default); `definitions`, the JSON the two writes take; `rescue` (`listeners.adminOnMain`); `problem` and `warnings`; the process's `process` policy and the TLS listeners `live` on this node. A `policy` is `minVersion`, `tls12`, `tls13Suites` (each `name` and `postQuantum`, in order), `tls12Ciphers`, `pqcOnly`, `groups` and `clientAuth` (`none`, `optional`, `required`, or the protocol's rule). An `http` is the HTTP listener's pooling in force, or null: `keepAliveTimeoutS`, `headersTimeoutS`, `maxRequestsPerSocket`, `maxConnections`, `http2` (whether h2 is offered) and `http2MaxConcurrentStreams` (the streams one HTTP/2 connection may have open at once).\n\n**Mirrors** `GET /admin/listeners` on the admin console.",
+    `description`:"For the realm the call is in: `realm`; `listeners`, the built-in ones (each `id`, `name`, `setting`, `port`, `tls`, `what`, `policy` and `http`); `custom`, the custom listeners this realm sees — the service's (`listeners.custom`) and its own (`listeners.realm`), every realm's in the default realm — each with `id`, `owner`, `port`, `publicBaseUrl`, `hostnames`, `clientAuth`, `certificateSource`, its `state` on this node, `certificate`, `policy` and `http`; `applications`, each hosted application with the `listeners` it is on, the `advertised` one its URLs are built on and what `decidedBy` (realm, service or default); `definitions`, the JSON the two writes take; `rescue` (`listeners.adminOnMain`); `problem` and `warnings`; the process's `process` policy and the TLS listeners `live` on this node; and `outboundTls`, the outbound TLS profiles, their rules and the default in force (ASVS 5.0.0 12.1.2). A `policy` is `minVersion`, `tls12`, `tls13Suites` (each `name` and `postQuantum`, in order), `tls12Ciphers`, `pqcOnly`, `groups` and `clientAuth` (`none`, `optional`, `required`, or the protocol's rule). An `http` is the HTTP listener's pooling in force, or null: `keepAliveTimeoutS`, `headersTimeoutS`, `maxRequestsPerSocket`, `maxConnections`, `http2` (whether h2 is offered) and `http2MaxConcurrentStreams` (the streams one HTTP/2 connection may have open at once).\n\n**Mirrors** `GET /admin/listeners` on the admin console.",
     `tags`:#["Service"],
     `responses`:#{
       `200`:#{
@@ -11643,6 +11885,39 @@ op `getListeners`(`responses/200/content/application~1json/schema`: {
       `kind`?: string;
       `realm`?: NullableString
     })[];
+    @js(#{`description`:"The outbound TLS profiles (ASVS 5.0.0 12.1.2), the process's: `defaultProfile` as set (`auto`, a built-in or a configured profile) and `defaultInForce`, the profile it is here; `profiles`, the built-in `forward-secret` and `node-default` and every configured one as it is in force; `rules` in the order written, each `target`, its `kind` (`url`, `host`, `domain` or `cidr`) and `profile`; `definitions`, the JSON of `outboundTls.profiles` and `outboundTls.rules` as stored."})
+    `outboundTls`?: {
+      `defaultProfile`?: string;
+      `defaultInForce`?: string;
+      `profiles`?: ({
+        `id`?: string;
+        `label`?: string;
+        `builtIn`?: boolean;
+        `base`?: string;
+        `minVersion`?: string;
+        `maxVersion`?: string;
+        `tls13CipherSuites`?: (string)[];
+        `tls12Ciphers`?: (string)[];
+        `groups`?: string;
+        `signatureAlgorithms`?: string;
+        `sessionResumption`?: boolean;
+        `renegotiation`?: boolean;
+        `servername`?: string;
+        `alpn`?: (string)[];
+        `truststore`?: string;
+        `clientCertificate`?: boolean;
+        `nodeDefault`?: boolean
+      })[];
+      `rules`?: ({
+        `target`?: string;
+        `kind`?: string;
+        `profile`?: string
+      })[];
+      `definitions`?: {
+        `profiles`?: string;
+        `rules`?: string
+      }
+    };
     `settings`?: `SettingsPageDrawsDescribedSame`
   },
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -11664,7 +11939,7 @@ op `getListeners`(`responses/200/content/application~1json/schema`: {
   #{
     `operationId`:"setListeners",
     `summary`:"Replace the custom listeners this realm defines",
-    `description`:"In the default realm, the service's listeners (`listeners.custom`), which answer every realm; in any other, the realm's own (`listeners.realm`), which answer that realm alone. `value` is a JSON array of `{ id, port, publicBaseUrl, hostnames, certificateFile, privateKeyFile, clientAuth, tls }` — or the array itself — and empty for none. Every node binds, rebinds or closes each listener at once; a change of `clientAuth` or `tls` is applied at the next handshake without a rebind. Refused when it would remove a listener a mapping names, reuse a port, or split the sign-on session's applications across host names its cookie cannot reach (STS-CORE-0145 to 0155).\n\n**Mirrors** `POST /admin/listeners` on the admin console.",
+    `description`:"In the default realm, the service's listeners (`listeners.custom`), which answer every realm; in any other, the realm's own (`listeners.realm`), which answer that realm alone. `value` is a JSON array of `{ id, port, publicBaseUrl, hostnames, certificateFile, privateKeyFile, certificateAlgorithms, clientAuth, tls }` — or the array itself — and empty for none. Every node binds, rebinds or closes each listener at once; a change of `clientAuth` or `tls` is applied at the next handshake without a rebind. Refused when it would remove a listener a mapping names, reuse a port, or split the sign-on session's applications across host names its cookie cannot reach (STS-CORE-0145 to 0155).\n\n**Mirrors** `POST /admin/listeners` on the admin console.",
     `tags`:#["Service"],
     `responses`:#{
       `200`:#{
@@ -11751,7 +12026,7 @@ op `setListenerApplications`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    `value`: post_admin_api_listeners_set_applications_b_application_json_value_h2307;
+    @js(#{`description`:"As text it must be valid JSON. Each key is an application id or `*`, each value `{ listeners, advertised }`: `listeners` a non-empty array of listener ids that exist in this realm, `advertised` one of them (the first when absent)."}) `value`: post_admin_api_listeners_set_applications_b_application_json_value_h2307;
     `confirm`?: post_admin_api_listeners_set_applications_b_application_json_confirm_h2308
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors6`,
@@ -12078,7 +12353,7 @@ op `publishStatusList`(@js(#{`examples`:#[#{`purpose`:"revocation"}]}) `requestB
   #{
     `operationId`:"getRisk",
     `summary`:"The risk datasets, a lookup, and the refused passwords",
-    `description`:"Which `store` holds the risk data (the database, or this process where there is none); every dataset in `datasets` with its `state` (active, stale or empty), active and previous version, publication date, row count, provider attribution and every recorded `versions` row (refused ones with their `refusal`); the `formats` a file may be in; with `address`, what the active datasets say about it in `lookup` (`geo`, `asn`, `lists`, the `datasets` versions that answered and any `stale` ones left out); with `authenticator`, what the active FIDO MDS3 BLOB says about that key in `authenticatorLookup` (`keyKind`, `key`, `listed`, `why` when it is not, `version`, `stale`, and the listed `model`: `description`, `protocolFamily`, `certificationLevel`, `latestStatus`, `compromised`, `statusReports`, `metadataStatement`); and a page of the realm's refused passwords in `failures` — a subject or a name's digest, the door, the network prefix, the ASN and the code, never an address. A page of the realm's assessed sign-ins in `assessments` (`{ total, rows }`, the last 7 days, newest first; each row's first signal is the model's, with its `factors`, the user term's `terms`, and `unknown`, the levels whose lookup found nothing — `asn`, `country`, `browser`, `os`, `device` — which the model counts as unseen) and of its people by current standing in `subjects`, each with its `assessmentsPaging` / `subjectsPaging`. Every row naming a person's `subject` also carries their `username` ('' when the directory no longer holds them).\n\n**Mirrors** `GET /admin/risk` on the admin console.",
+    `description`:"Which `store` holds the risk data (the database, or this process where there is none); every dataset in `datasets` with its `state` (active, stale or empty), active and previous version, publication date, row count, provider attribution and every recorded `versions` row (refused ones with their `refusal`); the `formats` a file may be in; with `address`, what the active datasets say about it in `lookup` (`geo`, `asn`, `lists`, the `datasets` versions that answered and any `stale` ones left out); with `authenticator`, what the active FIDO MDS3 BLOB says about that key in `authenticatorLookup` (`keyKind`, `key`, `listed`, `why` when it is not, `version`, `stale`, and the listed `model`: `description`, `protocolFamily`, `certificationLevel`, `latestStatus`, `compromised`, `statusReports`, `metadataStatement`); and a page of the realm's refused passwords in `failures` — a subject or a name's digest, the door, the network prefix, the ASN and the code, never an address. A page of the realm's assessed sign-ins in `assessments` (`{ total, rows }`, the last 7 days, newest first; each row's first signal is the model's, with its `factors`, the user term's `terms`, and `unknown`, the levels whose lookup found nothing — `asn`, `country`, `browser`, `os`, `device` — which the model counts as unseen; `tlsOnly` is true when `new-tls-stack` is the only rise and the score without it is still below MEDIUM) and of its people by current standing in `subjects`, each with its `assessmentsPaging` / `subjectsPaging`. Every row naming a person's `subject` also carries their `username` ('' when the directory no longer holds them).\n\n**Mirrors** `GET /admin/risk` on the admin console.",
     `tags`:#["Risk"],
     `responses`:#{
       `200`:#{
@@ -12286,6 +12561,9 @@ op `getRisk`(`parameters/0/schema`: string,
         })[];
         `score`?: NullableNumber;
         `level`?: string;
+        @js(#{
+          `description`:"True when the TLS stack is the only rise."
+        }) `tlsOnly`?: boolean;
         `decision`?: NullableString;
         `policyId`?: NullableString;
         `feedback`?: NullableString;
@@ -12622,7 +12900,7 @@ op `getGeolocation`(@js(#{`examples`:#["7d"]}) `parameters/0/schema`: "live" | "
   #{
     `operationId`:"uploadRiskDataset",
     `summary`:"Upload a risk dataset file, and import it",
-    `description`:"The request body is the dataset file as its provider publishes it — gzip, a zip holding exactly one file, or plain text, told apart by its first bytes and expanded as it is read, never onto disk — sent as `application/octet-stream`, `application/gzip` or `application/zip`. The fields are query parameters, as `POST /admin-api/risk/import` takes them in its body; `sha256` is of the file as sent. Refused before a byte is read when the declared length is over risk.uploadMaxBytes (413) or the upload directory's free space cannot hold it (507), and stopped where the body passes the cap. **Answers 202 as soon as the file is stored** and the version is recorded `loading`; `GET /admin-api/risk` then shows it `active`, or `refused` with its reason (a decompression bomb past risk.expandedMaxBytes or risk.expansionMaxRatio, a zip of more than one file, a SHA-256 that does not match, no row, a shrink). A refusal found before the version is recorded — the dataset, format, realm or provider, terms not accepted — is the answer (400), as is a version already recorded (200, `duplicate: true`), unless its record is `deleted`: a removed version is loaded again (#1155). Send a `Content-Length`: without one the whole of risk.uploadMaxBytes must be free.\n\n**Mirrors** `POST /admin/risk/upload` on the admin console.",
+    `description`:"The request body is the dataset file as its provider publishes it — gzip, a zip holding exactly one file, or plain text, told apart by its first bytes and expanded as it is read, never onto disk — sent as `application/octet-stream`, `application/gzip` or `application/zip`. The fields are query parameters, as `POST /admin-api/risk/import` takes them in its body; `sha256` is of the file as sent. Refused before a byte is read when the declared length is over risk.uploadMaxBytes (413) or the upload directory's free space cannot hold it (507), and stopped where the body passes the cap. **Answers 202 as soon as the file is stored** and the version is recorded `loading`; `GET /admin-api/risk` then shows it `active`, or `refused` with its reason (a decompression bomb past risk.expandedMaxBytes or risk.expansionMaxRatio, a zip of more than one file, a SHA-256 that does not match, no row, a shrink). A refusal found before the version is recorded — the dataset, format, realm or provider, terms not accepted — is the answer (400), as is a version already recorded (200, `duplicate: true`), unless its record is `deleted`: a removed version is loaded again (#1155). Send a `Content-Length`: without one the whole of risk.uploadMaxBytes must be free. An upload past the caller's or the realm's uploads in progress — risk.uploadsInProgressPerPerson, risk.uploadBytesInProgressPerPerson, risk.uploadsInProgressPerRealm, risk.uploadBytesInProgressPerRealm, counted on every node together until each import ends — is refused 429 before its file is stored (#2321).\n\n**Mirrors** `POST /admin/risk/upload` on the admin console.",
     `tags`:#["Risk"],
     `responses`:#{
       `200`:#{
@@ -13061,13 +13339,18 @@ op `deleteRiskDatasetVersion`(@js(#{`examples`:#[#{`dataset`:"asn",`version`:"20
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
-op `getMail`(@js(#{`examples`:#["password-reset"]}) `parameters/0/schema`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "address-changed" | "account-connected" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "reset-refused-attempt" | "layout" | "test-message",
+op `getMail`(@js(#{`examples`:#["password-reset"]}) `parameters/0/schema`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "registration-attempted" | "registration-signup" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "layout" | "test-message",
   @js(#{`examples`:#["fr"]}) `parameters/1/schema`: string,
   `responses/200/content/application~1json/schema`: {
     `realm`?: string;
     `mode`?: string;
     `setting`?: NullableString;
     `transport`?: NullableString;
+    @js(#{`description`:"Why `transport` is in force: `named` (mail.transport names it), `development` (`default` captures), `configured` (`default`, and exactly one transport's settings are configured — `settings` names them), `none` (`default`, nothing configured: off) or `ambiguous` (`default`, the `candidates` are all configured: off until mail.transport names one)."}) `resolved`?: {
+      `basis`?: "named" | "development" | "configured" | "none" | "ambiguous";
+      `settings`?: (string)[];
+      `candidates`?: (string)[]
+    };
     `available`?: boolean;
     `from`?: NullableString;
     `linkBase`?: NullableString;
@@ -13080,7 +13363,8 @@ op `getMail`(@js(#{`examples`:#["password-reset"]}) `parameters/0/schema`: "pass
       `label`?: string;
       `what`?: string;
       `optional`?: boolean;
-      `reason`?: string
+      `reason`?: string;
+      @js(#{`description`:"The Subject an ENCRYPTED message of this category goes out under (#1955), `{{service}}` filled in at send; the real subject is inside."}) `encryptedSubject`?: string
     })[];
     `selfServiceReset`?: boolean;
     `securityNotices`?: boolean;
@@ -13195,7 +13479,7 @@ op `sendMailVerificationLink`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBo
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `saveMailTemplate`(@js(#{
+op `saveMailTemplate`(@js(#{`description`:"A part may use only the placeholders its own message offers ({{realm}} and {{service}} everywhere; see the message), writes no http(s) or mailto address (a link is a placeholder), may carry only text formatting, tables and links in the HTML part, and a layout must carry {{content}} exactly once in the text and in the HTML part.",
     `examples`:#[
       #{
         `template`:"test-message",
@@ -13206,11 +13490,11 @@ op `saveMailTemplate`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "address-changed" | "account-connected" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "reset-refused-attempt" | "layout" | "test-message";
-    @js(#{`description`:"A BCP 47 tag."}) `lang`: string;
-    @js(#{`description`:"One line."}) `subject`: string;
-    @js(#{`description`:"The text part."}) `text`: string;
-    @js(#{`description`:"The HTML part."}) `html`: string
+    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "registration-attempted" | "registration-signup" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "layout" | "test-message";
+    @js(#{`description`:"A BCP 47 tag.",`pattern`:"^\\s*[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*\\s*$",`x-handler-refuses`:#["pattern"]}) `lang`: string;
+    @js(#{`description`:"One line.",`pattern`:"^[^\\r\\n]+$",`minLength`:1,`maxLength`:250,`x-handler-refuses`:#["pattern","minLength","maxLength"]}) `subject`: string;
+    @js(#{`description`:"The text part.",`minLength`:1,`maxLength`:20000,`x-handler-refuses`:#["minLength","maxLength"]}) `text`: string;
+    @js(#{`description`:"The HTML part.",`minLength`:1,`maxLength`:40000,`x-handler-refuses`:#["minLength","maxLength"]}) `html`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors9`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors9`,
@@ -13242,7 +13526,7 @@ op `saveMailTemplate`(@js(#{
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `resetMailTemplate`(@js(#{`examples`:#[#{`template`:"test-message",`lang`:"de"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "address-changed" | "account-connected" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "reset-refused-attempt" | "layout" | "test-message";
+    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "registration-attempted" | "registration-signup" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "layout" | "test-message";
     @js(#{`description`:"A BCP 47 tag."}) `lang`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors9`,
@@ -13645,12 +13929,35 @@ op `getDevices`(`parameters/0/schema`: string,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@endpoint("/admin-api/devices/new",
+  "get",
+  #{
+    `operationId`:"getNewDeviceForm",
+    `summary`:"What a device may be registered with, and which of it is required",
+    `description`:"The create's fields in `createFields`, each with `required` — `owner` is the one the create refuses without (STS-DEVICE-0001); the rest are optional, and a first key is recorded only when both `keyKind` and `key` are given — plus the closed sets the form's choices come from: `ownerKinds`, `platforms` and the `keyKinds` a first key may be. **It registers nothing**: the create is `POST /admin-api/devices/create`.\n\n**Mirrors** `GET /admin/devices/new` on the admin console.",
+    `tags`:#["Devices"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The fields, which are required, and the choices.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getNewDeviceForm`(`responses/200/content/application~1json/schema`: `NewDeviceForm`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
 @endpoint("/admin-api/devices/create",
   "post",
   #{
     `operationId`:"createDevice",
     `summary`:"Register a device, owned by a person or an application",
-    `description`:"A device entry under `ou=devices` owned by `owner` — a username, or with `ownerKind` `application` an application's identifier — with an optional `label`, `platform`, `model`, `os`, the `applications` that use it, and its first keys, either `keys` (each `kind` and `value`: a PEM certificate, a public JWK or a security key's credential id the owner enrolled) or one as `keyKind` and `key`. Every key is recorded as proven by nobody and self-asserted. Refused for an owner the directory does not hold (STS-DEVICE-0001), an owner at its bound (STS-DEVICE-0002, STS-DEVICE-0003 — nothing is removed to make room), a key that is private, unreadable (STS-DEVICE-0004) or another device's (STS-DEVICE-0005).\n\n**Mirrors** `POST /admin/devices` on the admin console.",
+    `description`:"A device entry under `ou=devices` owned by `owner` — a username, or with `ownerKind` `application` an application's identifier — with an optional `label`, `platform`, `model`, `os`, the `applications` that use it, and its first keys, either `keys` (each `kind` and `value`: a PEM certificate, a public JWK or a security key's credential id the owner enrolled) or one as `keyKind` and `key`. Every key is recorded as proven by nobody and self-asserted. Refused for an owner the directory does not hold (STS-DEVICE-0001), an owner at its bound (STS-DEVICE-0002, STS-DEVICE-0003 — nothing is removed to make room), a key that is private, unreadable (STS-DEVICE-0004) or another device's (STS-DEVICE-0005).\n\n**Mirrors** `POST /admin/devices and POST /admin/devices/new` on the admin console.",
     `tags`:#["Devices"],
     `responses`:#{
       `200`:#{
@@ -13690,9 +13997,12 @@ op `createDevice`(@js(#{
     @js(#{
       `description`:"Client ids or application identifiers: an array, or one string, comma separated."
     }) `applications`?: unknown;
+    // kind and value stay optional here. The create already refuses a
+    // key without either (STS-DEVICE-0004). Marking them required is
+    // request-property-became-required, which the OpenAPI gate rejects.
     `keys`?: ({
-      `kind`?: "x509" | "jwk" | "webauthn";
-      @js(#{`description`:"PEM, JWK (object or JSON) or credential id."}) `value`?: unknown;
+      @js(#{`description`:"Required in each key: a key with no kind is refused (STS-DEVICE-0004)."}) `kind`?: "x509" | "jwk" | "webauthn";
+      @js(#{`description`:"PEM, JWK (object or JSON) or credential id. Required in each key: a key with nothing readable is refused (STS-DEVICE-0004)."}) `value`?: unknown;
       `label`?: string
     })[];
     `keyKind`?: "x509" | "jwk" | "webauthn";
@@ -13709,7 +14019,7 @@ op `createDevice`(@js(#{
   #{
     `operationId`:"updateDevice",
     `summary`:"Change a device's label, owner or description",
-    `description`:"Any of `label`, `platform`, `model`, `os`, `applications` (the whole list) and a new `owner` (with `ownerKind`). A new owner is held to its own bound and takes the device WITHOUT its Native SSO secret, which was bound to the old owner's session; its keys go with it. Refused for an unknown device (STS-DEVICE-0007).\n\n**Mirrors** `POST /admin/devices` on the admin console.",
+    `description`:"Any of `label`, `platform`, `model`, `os`, `applications` (the whole list) and a new `owner` (with `ownerKind`). A new owner is held to its own bound and takes the device WITHOUT its Native SSO secret, which was bound to the old owner's session; its keys go with it. Refused for an unknown device (STS-DEVICE-0007).\n\n**Mirrors** `POST /admin/devices and POST /admin/devices/new` on the admin console.",
     `tags`:#["Devices"],
     `responses`:#{
       `200`:#{
@@ -13729,7 +14039,7 @@ op `createDevice`(@js(#{
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `updateDevice`(@js(#{`examples`:#[#{`id`:"no-such-device",`label`:"Kitchen tablet"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The device id."}) `id`: string;
+    @js(#{`description`:"The device id.",`pattern`:"\\S",`x-handler-refuses`:#["pattern"]}) `id`: string;
     `owner`?: string;
     `ownerKind`?: "person" | "application";
     @js(#{`maxLength`:128}) `label`?: string;
@@ -13748,7 +14058,7 @@ op `updateDevice`(@js(#{`examples`:#[#{`id`:"no-such-device",`label`:"Kitchen ta
   #{
     `operationId`:"removeDevice",
     `summary`:"Remove a device",
-    `description`:"Deletes the device entry, its keys and any Native SSO secret with it. Refused for an unknown device (STS-DEVICE-0007).\n\n**Mirrors** `POST /admin/devices` on the admin console.",
+    `description`:"Deletes the device entry, its keys and any Native SSO secret with it. Refused for an unknown device (STS-DEVICE-0007).\n\n**Mirrors** `POST /admin/devices and POST /admin/devices/new` on the admin console.",
     `tags`:#["Devices"],
     `responses`:#{
       `200`:#{
@@ -13767,7 +14077,7 @@ op `updateDevice`(@js(#{`examples`:#[#{`id`:"no-such-device",`label`:"Kitchen ta
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `removeDevice`(@js(#{`examples`:#[#{`id`:"no-such-device"}]}) `requestBody/content/application~1json/schema`: {@js(#{`description`:"The device id."}) `id`: string},
+op `removeDevice`(@js(#{`examples`:#[#{`id`:"no-such-device"}]}) `requestBody/content/application~1json/schema`: {@js(#{`description`:"The device id.",`pattern`:"\\S",`x-handler-refuses`:#["pattern"]}) `id`: string},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors10`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors10`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -13778,7 +14088,7 @@ op `removeDevice`(@js(#{`examples`:#[#{`id`:"no-such-device"}]}) `requestBody/co
   #{
     `operationId`:"addDeviceKey",
     `summary`:"Add a key a device is recognised by",
-    `description`:"`kind` `x509` (a PEM certificate; its thumbprint is SHA-256 over the SubjectPublicKeyInfo), `jwk` (a PUBLIC JWK; RFC 7638, which is DPoP's jkt) or `webauthn` (the credential id of a security key the device's owner enrolled), in `value`. Recorded as proven by nobody and self-asserted. Refused for private material or an unreadable key (STS-DEVICE-0004), a key another device holds (STS-DEVICE-0005), or a device at devices.maxKeysPerDevice (STS-DEVICE-0006).\n\n**Mirrors** `POST /admin/devices` on the admin console.",
+    `description`:"`kind` `x509` (a PEM certificate; its thumbprint is SHA-256 over the SubjectPublicKeyInfo), `jwk` (a PUBLIC JWK; RFC 7638, which is DPoP's jkt) or `webauthn` (the credential id of a security key the device's owner enrolled), in `value`. Recorded as proven by nobody and self-asserted. Refused for private material or an unreadable key (STS-DEVICE-0004), a key another device holds (STS-DEVICE-0005), or a device at devices.maxKeysPerDevice (STS-DEVICE-0006).\n\n**Mirrors** `POST /admin/devices and POST /admin/devices/new` on the admin console.",
     `tags`:#["Devices"],
     `responses`:#{
       `200`:#{
@@ -13826,7 +14136,7 @@ op `addDeviceKey`(@js(#{
   #{
     `operationId`:"removeDeviceKey",
     `summary`:"Remove one of a device's keys",
-    `description`:"`key` is the key's id or its thumbprint. Refused for an unknown device (STS-DEVICE-0007) or a key it does not hold (STS-DEVICE-0008).\n\n**Mirrors** `POST /admin/devices` on the admin console.",
+    `description`:"`key` is the key's id or its thumbprint. Refused for an unknown device (STS-DEVICE-0007) or a key it does not hold (STS-DEVICE-0008).\n\n**Mirrors** `POST /admin/devices and POST /admin/devices/new` on the admin console.",
     `tags`:#["Devices"],
     `responses`:#{
       `200`:#{
@@ -13859,7 +14169,7 @@ op `removeDeviceKey`(@js(#{`examples`:#[#{`id`:"no-such-device",`key`:"k-none"}]
   #{
     `operationId`:"setDeviceCompliance",
     `summary`:"Set a device's compliance, as an administrator",
-    `description`:"`status` is `compliant`, `not-compliant` or `unknown` (withdrawing a vouch), with an optional `reason`. Recorded with source `admin`. When what a receiver can be told moved — CAEP knows compliant and not-compliant, and unknown is sent as not-compliant — a CAEP device-compliance-change goes out, its subject the device and its owner. An MDM feed reports through POST /admin-api/device-compliance instead, under its own scope. Refused for an unknown device (STS-DEVICE-0007) or status (STS-DEVICE-0011).\n\n**Mirrors** `POST /admin/devices` on the admin console.",
+    `description`:"`status` is `compliant`, `not-compliant` or `unknown` (withdrawing a vouch), with an optional `reason`. Recorded with source `admin`. When what a receiver can be told moved — CAEP knows compliant and not-compliant, and unknown is sent as not-compliant — a CAEP device-compliance-change goes out, its subject the device and its owner. An MDM feed reports through POST /admin-api/device-compliance instead, under its own scope. Refused for an unknown device (STS-DEVICE-0007) or status (STS-DEVICE-0011).\n\n**Mirrors** `POST /admin/devices and POST /admin/devices/new` on the admin console.",
     `tags`:#["Devices"],
     `responses`:#{
       `200`:#{
@@ -13901,7 +14211,7 @@ op `setDeviceCompliance`(@js(#{
   #{
     `operationId`:"setDeviceStatus",
     `summary`:"Mark a device compromised, or restore it",
-    `description`:"`status` `compromised`: every sign-on session one of its keys authenticated is ended, its Native SSO secret revoked, every certificate this service's EST or SCEP Issuing CA issued it revoked for keyCompromise, its risk level raised to HIGH (CAEP risk-level-change, principal DEVICE), and for a person's device RISC credential-compromise is sent naming the person and the device (and the deprecated sessions-revoked, where risc.autoEmitTypes names it). `active` restores it and puts back the risk level the compromise raised; nothing revoked comes back. Answers `sessionsEnded` and `certificatesRevoked`.\n\n**Mirrors** `POST /admin/devices` on the admin console.",
+    `description`:"`status` `compromised`: every sign-on session one of its keys authenticated is ended, its Native SSO secret revoked, every certificate this service's EST or SCEP Issuing CA issued it revoked for keyCompromise, its risk level raised to HIGH (CAEP risk-level-change, principal DEVICE), and for a person's device RISC credential-compromise is sent naming the person and the device (and the deprecated sessions-revoked, where risc.autoEmitTypes names it). `active` restores it and puts back the risk level the compromise raised; nothing revoked comes back. Answers `sessionsEnded` and `certificatesRevoked`.\n\n**Mirrors** `POST /admin/devices and POST /admin/devices/new` on the admin console.",
     `tags`:#["Devices"],
     `responses`:#{
       `200`:#{
@@ -13978,6 +14288,69 @@ op `reportDeviceCompliance`(@js(#{
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors12`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors12`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/pep-audit",
+  "post",
+  #{
+    `operationId`:"reportPepDecisions",
+    `summary`:"Push a remote PEP's decision records (#1827)",
+    `description`:"A remote XACML PEP pushes the records of the decisions it made in its own process — `/protected` enforcements (`kind` `enforcement`) the AuthZEN evaluations it decided (`kind` `authzen`; never one it forwarded, which this service decided and recorded itself) and its reverse proxy's requests to a route (`kind` `proxy`, #1760, with `route` and the `status` it answered) — and each becomes one audit row, `xacml.remote.enforcement`, `authzen.remote.decision` or `xacml.remote.proxy`, read on GET /admin-api/audit. `instance` names the PEP process; every record carries `seq`, a positive integer increasing within that process, and the answer's `acknowledged` is the highest `seq` the batch carried, so the PEP removes everything up to it. Delivery is at least once: a record sent again is recorded again, and the row names the PEP, the instance and the seq that identify it. A record with no positive integer `seq` or an unknown `kind` is counted in `ignored` (STS-XACML-0288) and the rest are recorded. At most 500 records a push. The PEP must be registered in this realm (POST /xacml/pep/register) under the name its token's subject carries (STS-XACML-0287, 404). **The access token must carry `xacml:pep-audit`**: the PEP's own RFC 7523 self-assertion (`grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer`, `iss` and `sub` its own username, its certificate's key registered on its entry) presented through the seeded public client `sts-remote-pep` with a DPoP proof by that key, so the token is bound to it (RFC 9449; over mutual TLS it is bound to the certificate as well, and through phase 3 of the PEP's token plan a certificate-bound token is still honoured where its certificate is presented). It is issued and honoured only while the PEP's entry is in the group roles.remotePepGroup names (REMOTE_PEPS); a token carrying anything else is refused here, and that scope reaches no other operation (STS-API-0147).\n\n**Mirrors** `no console form — a remote PEP pushing what it decided; the records are read on GET /admin/audit` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"`acknowledged` — the highest `seq` the batch carried — and how many records were `recorded` and `ignored`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"A malformed batch (STS-XACML-0286), or a body the request schema does not admit: `errors` says why and nothing was recorded.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure: a PEP not registered in this realm (404, STS-XACML-0287), or a token that is not a remote PEP's (403).",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["xacml:pep-audit"]},#{`bearerAuth`:#[]}]
+  })
+op `reportPepDecisions`(@js(#{
+    `examples`:#[#{`instance`:"5f2c9a0e7b3d41c8a6e2f0d19b7c3a54",`events`:#[#{`seq`:1,`at`:"2026-11-16T15:00:00.123Z",`kind`:"enforcement",`decision`:"Permit",`allowed`:true,`fault`:false,`code`:"",`subject`:"alice",`resource`:"https://xacml-pep/protected",`action`:"read",`bias`:"deny-biased",`why`:"",`policies`:#["urn:example:policy v1"],`discharged`:#[],`undischargeable`:#[],`caller`:"",`application`:"",`subjectType`:"",`endpoint`:"",`requestId`:""}]}]
+  }) `requestBody/content/application~1json/schema`: {
+    @js(#{`minLength`:1,`maxLength`:64,`pattern`:"^[A-Za-z0-9-]{1,64}$"}) `instance`: string;
+    @js(#{`minItems`:1,`maxItems`:500}) `events`: ({
+      @js(#{`minimum`:1}) `seq`: integer;
+      `at`?: string;
+      @js(#{`minLength`:1,`maxLength`:40}) `kind`: string;
+      `decision`?: "Permit" | "Deny" | "NotApplicable" | "Indeterminate";
+      `allowed`?: boolean;
+      `fault`?: boolean;
+      `code`?: string;
+      `subject`?: string;
+      `resource`?: string;
+      `action`?: string;
+      `bias`?: string;
+      `why`?: string;
+      `policies`?: (string)[];
+      `discharged`?: (string)[];
+      `undischargeable`?: (string)[];
+      `caller`?: string;
+      `application`?: string;
+      `subjectType`?: string;
+      `endpoint`?: string;
+      `requestId`?: string;
+      `route`?: string;
+      `status`?: integer
+    })[];
+    `name`?: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    @js(#{`minimum`:0}) `acknowledged`: integer;
+    @js(#{`minimum`:0}) `recorded`: integer;
+    @js(#{`minimum`:0}) `ignored`: integer
+  },
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
@@ -14212,6 +14585,18 @@ op `getDeviceRegistration`(`responses/200/content/application~1json/schema`: {
       `refuseCompromised`?: boolean;
       `requireCompliantDevice`?: boolean;
       `compliantDeviceAttested`?: boolean;
+      `adminDevice`?: {
+        `setting`?: string;
+        `value`?: string;
+        `inForce`?: boolean;
+        `armed`?: boolean;
+        `armedAt`?: string;
+        `windowSetting`?: string;
+        `armAfterDays`?: numeric;
+        `windowStartedAt`?: string;
+        `armsAt`?: string;
+        `armsInSeconds`?: numeric
+      };
       `policy`?: string;
       `acr`?: string;
       `claim`?: string
@@ -14897,6 +15282,8 @@ op `collectGarbage`(@js(#{`examples`:#[#{`target`:"all"}]}) `requestBody/content
       `encrypted`:#{`type`:"boolean"},
       `verifyCertificate`:#{`type`:"boolean"},
       `caFile`:#{`type`:#["string","null"]},
+      `clientCertificate`:#{`type`:"boolean"},
+      `clientCertificateFile`:#{`type`:#["string","null"]},
       `tls`:#{`type`:"string"},
       `note`:#{`type`:"string"}
     },
@@ -15047,6 +15434,21 @@ op `getSecrets`(`responses/200/content/application~1json/schema`: {
     `persistingKeys`?: boolean;
     `keySource`?: string;
     `kekHeld`?: boolean;
+    @js(#{`description`:"Whether this service rotates its own database password (#2412, ASVS 5.0.0 13.3.4): on, or off and why (the reason, naming the fix, and its console catalog key); the service account and destination it is rotated through; the engine; the interval in days; the last rotation and the next due (ISO 8601); and the consecutive failures with when the last rotation was tried (its code is on the audit row)."}) `databaseLogin`?: {
+      `on`?: boolean;
+      `offReason`?: string;
+      `offReasonKey`?: NullableString;
+      `account`?: NullableString;
+      `destination`?: NullableString;
+      `secretName`?: NullableString;
+      `provider`?: string;
+      `engine`?: NullableString;
+      `intervalDays`?: NullableInteger;
+      `rotatedAt`?: NullableString;
+      `nextDueAt`?: NullableString;
+      `failures`?: numeric;
+      `lastAttemptAt`?: NullableString
+    };
     @js(#{`description`:"What each secret is for, by its id."}) `notes`?: Record<{
       `heading`?: string;
       `what`?: string;
@@ -15326,7 +15728,7 @@ op `exportKey`(@js(#{`examples`:#[#{`key`:"sts-rsa",`format`:"pem",`password`:""
       `description`:"PKCS#12 is offered only for a key this service holds a certificate for — the signing key and the TLS key."
     }) `format`: "pem" | "der" | "jwk" | "pkcs12";
     @js(#{
-      `description`:"REQUIRED for `pkcs12`; optional for the other three, where it encrypts the private half. Empty means the private key comes out in the clear."
+      `description`:"REQUIRED for `pkcs12`; optional for the other three, where it encrypts the private half. Empty means the private key comes out in the clear. Must be non-empty when `format` is `pkcs12`."
     }) `password`?: string
   },
   `responses/200/content/application~1json/schema`: `KeyExport`,
@@ -15334,6 +15736,13 @@ op `exportKey`(@js(#{`examples`:#[#{`key`:"sts-rsa",`format`:"pem",`password`:""
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/keys/rotate",
   "post",
   #{
@@ -15368,11 +15777,18 @@ op `rotateSigningKeys`(@js(#{`examples`:#[#{`units`:#["no-such-unit"]}]}) `reque
     }) `units`?: (string)[]
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors16`,
-  `responses/202/content/application~1json/schema`: `WithOkMessageErrors16`,
+  `responses/202/content/application~1json/schema`: `WithOkMessageErrors16` | `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors16`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/keys/emergency",
   "post",
   #{
@@ -15403,7 +15819,7 @@ op `rotateSigningKeys`(@js(#{`examples`:#[#{`units`:#["no-such-unit"]}]}) `reque
   })
 op `rotateSigningKeysEmergency`(@js(#{`examples`:#[#{`confirm`:"compromised",`units`:#["no-such-unit"]}]}) `requestBody/content/application~1json/schema`: {`confirm`: "compromised"; `units`?: (string)[]},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors16`,
-  `responses/202/content/application~1json/schema`: `WithOkMessageErrors16`,
+  `responses/202/content/application~1json/schema`: `WithOkMessageErrors16` | `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors16`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -15484,6 +15900,9 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
     `read`?: boolean;
     `write`?: boolean;
     `security`?: boolean;
+    @js(#{
+      `description`:"The roles the caller holds now whose permission its client may still be issued, whatever this token carries: what a second authorization could add. A console that signed in with read scopes draws its forms from this, and asks for `admin:write` or `admin:security` when a write needs it (#2168)."
+    }) `holds`?: (string)[];
     `expiresAt`?: NullableNumber;
     @js(#{
       `description`:"This person's photo on this realm, empty where they have none."
@@ -15499,7 +15918,10 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
       `bootstrapPasswordRequired`?: boolean;
       `bootstrap`?: get_admin_api_me_r200_application_json_console_bootstrap_h2548
     };
-    `pages`?: (string)[]
+    `pages`?: (string)[];
+    @js(#{
+      `description`:"Which directory values the console draws masked in the realm this request was read in (ASVS 5.0.0 14.2.6): `on` is `security.maskSensitiveValues`, and `attributes` the lower-cased names — the model's defaults and the custom attributes marked masked. Presentation only: every answer of this API carries the whole value."
+    }) `masking`?: {`on`: boolean; `attributes`: (string)[]}
   },
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -15640,6 +16062,13 @@ op `getMetrics`(`responses/200/content/application~1json/schema`: `Metrics`,
         `description`:"Which page of `artifacts` to return, answered by `artifactsPaging`. SAML assertions, Kerberos tickets and credentials."
       },
       #{
+        `name`:"authenticationHistoryPage",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"Which page of `authenticationHistory` to return, answered by `authenticationHistoryPaging`. How they authenticated (`user.events`), most recent first, ten a page by default (#1844). `user.events` is still the whole list."
+      },
+      #{
         `name`:"federationLinksPage",
         `in`:"query",
         `required`:false,
@@ -15678,6 +16107,7 @@ op `getUsers`(`parameters/0/schema`: string,
   @js(#{`minimum`:1,`examples`:#[1]}) `parameters/12/schema`: integer,
   @js(#{`minimum`:1,`examples`:#[1]}) `parameters/13/schema`: integer,
   @js(#{`minimum`:1,`examples`:#[1]}) `parameters/14/schema`: integer,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/15/schema`: integer,
   `responses/200/content/application~1json/schema`: get_admin_api_users_r200_application_json_h2549,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors13`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -15763,7 +16193,7 @@ op `getUserAppPasswords`(`parameters/0/schema`: string,
   #{
     `operationId`:"getUserCertificates",
     `summary`:"The certificates stored on one person's entry (userCertificate)",
-    `description`:"Each certificate stored in the person's `userCertificate`: the SHA-256 of its DER, its subject, issuer, serial and validity. A certificate from an outside certificate authority signs its holder in only as the one entry storing it (#1061).\n\n**Mirrors** `GET /admin/users` on the admin console.",
+    `description`:"Each certificate stored in the person's `userCertificate`: the SHA-256 of its DER, its subject, issuer, serial and validity. A certificate from an outside certificate authority signs its holder in only as the one entry storing it (#1061). Beside them, the person's S/MIME certificates (`userSMIMECertificate`, described the same way) and the live SSH user certificates the realm's SSH user CA issued them (`stsSshUserCertificate`), neither of which signs anybody in (#2050).\n\n**Mirrors** `GET /admin/users` on the admin console.",
     `tags`:#["Users"],
     `responses`:#{
       `200`:#{
@@ -15794,6 +16224,8 @@ op `getUserCertificates`(@js(#{`examples`:#["alice"]}) `parameters/0/schema`: st
     `user`?: string;
     `dn`?: string;
     `certificates`?: `WithSubjectLabelEnrolledAt`;
+    @js(#{`description`:"The person's S/MIME certificates (userSMIMECertificate), described as the stored ones are (#2050)."}) `smimeCertificates`?: `WithSubjectLabelEnrolledAt`;
+    @js(#{`description`:"The person's live SSH user certificates, as their entry carries them (stsSshUserCertificate, #2050)."}) `sshCertificates`?: (PersonSshCertificateOnEntry)[];
     `rule`?: string
   },
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -16216,7 +16648,10 @@ op `createUser`(@js(#{
       }
     },
     `examples`:#[
-      #{`username`:"rcbj"},
+      #{
+        `username`:"rcbj",
+        `attributes`:#{`givenName`:"Robin",`sn`:"Jones",`mail`:"rcbj@example.com"}
+      },
       #{
         `username`:"dana",
         `invent`:false,
@@ -16237,7 +16672,7 @@ op `createUser`(@js(#{
       `description`:"Optional. What the entry's `description` says about why it exists; the default says it was created by hand rather than by authenticating. An `attributes.description` wins over it, because an operator's own sentence about a person is the more useful one and two values would be the entry answering the question twice."
     }) `note`?: string;
     @js(#{
-      `description`:"What is known about them, as `{attribute: value}`. The names are the catalogue `GET /admin-api/users/new` publishes, in that document's own spelling, and they are the names the entry carries — so an `ldapsearch` shows exactly what was sent.\n\n**A NAME THAT IS NOT ON THE CATALOGUE IS REFUSED and the whole create fails**, rather than the value being ignored: silently dropping it would answer \"created\" to a request asking for something this did not do. `userPassword` is refused by that rule — use `credential` — and so is `uid`, which is `username`.\n\nAn empty string is the same as sending nothing: the attribute is absent from the entry rather than present and empty.",
+      `description`:"What is known about them, as `{attribute: value}`. The names are the catalogue `GET /admin-api/users/new` publishes, in that document's own spelling, and they are the names the entry carries — so an `ldapsearch` shows exactly what was sent.\n\n**A NAME THAT IS NOT ON THE CATALOGUE IS REFUSED and the whole create fails**, rather than the value being ignored: silently dropping it would answer \"created\" to a request asking for something this did not do. `userPassword` is refused by that rule — use `credential` — and so is `uid`, which is `username`.\n\nAn empty string is the same as sending nothing: the attribute is absent from the entry rather than present and empty. In product mode nothing is invented whatever `invent` says, so `attributes` must supply every attribute the realm's attribute policy requires (by default cn, sn, givenName and mail; cn is derived from givenName and sn when absent), or the create is refused naming the missing ones.",
       `$apTrue`:true
     }) `attributes`?: Record<unknown>;
     @js(#{
@@ -16255,7 +16690,7 @@ op `createUser`(@js(#{
     @js(#{
       `description`:"Create the person as a SERVICE ACCOUNT (#221): a person entry carrying `stsServiceAccount`, governed by the realm's service-account policy. `owners`, and `destination` with `secretName`, are read with it, and checked BEFORE the person is created — a refusal creates nobody."
     }) `serviceAccount`?: boolean;
-    `owners`?: post_admin_api_users_create_b_application_json_owners_h2577;
+    @js(#{`description`:"With `serviceAccount` true, at least one owner is required while the realm's service-account policy has requireOwner on (the default)."}) `owners`?: post_admin_api_users_create_b_application_json_owners_h2577;
     @js(#{
       `description`:"With `serviceAccount`: the DN of the push destination (an application entry) its rotated password is written to."
     }) `destination`?: string;
@@ -16275,6 +16710,13 @@ op `createUser`(@js(#{
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/users/set-password",
   "post",
   #{
@@ -16299,7 +16741,7 @@ op `createUser`(@js(#{
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `setUserPassword`(@js(#{`examples`:#[#{`user`:"alice",`generate`:true}]}) `requestBody/content/application~1json/schema`: {
+op `setUserPassword`(@js(#{`description`:"Send a non-empty `password`, or `generate` as true (true, or the text true, yes, on or 1); with neither the call is refused.",`examples`:#[#{`user`:"alice",`generate`:true}]}) `requestBody/content/application~1json/schema`: {
     @js(#{
       `description`:"The person, as /admin-api/users names them. They must already exist."
     }) `user`: string;
@@ -16341,7 +16783,67 @@ op `setUserPassword`(@js(#{`examples`:#[#{`user`:"alice",`generate`:true}]}) `re
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `clearUserAuthenticatorApp`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/content/application~1json/schema`: WithDescriptionEvidenceDescriptionEtc62,
+op `clearUserAuthenticatorApp`(@js(#{`examples`:#[#{`user`:"alice",`evidence`:"Identity checked by video call against photo ID"}]}) `requestBody/content/application~1json/schema`: WithDescriptionEvidenceDescriptionEtc62,
+  `responses/200/content/application~1json/schema`: `WithOkMessageErrors20`,
+  `responses/400/content/application~1json/schema`: `WithOkMessageErrors20`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/users/clear-hotp",
+  "post",
+  #{
+    `operationId`:"clearUserHotpToken",
+    `summary`:"Clear somebody's one-time code token (HOTP) (#1955)",
+    `description`:"The way back for somebody who lost the token their HOTP credential is on (a YubiKey's OTP slot, or a token imported from its vendor's PSKC file): the shared secret is on it and this service cannot reach it. It cannot lock anybody out — a one-time code is never a primary credential here — and the sessions its codes signed in end (`sessionsEnded`, #722). An imported token lost with a YubiKey is better reported lost on Directory → Hardware tokens, which retires every credential on it at once. Clearing one nobody holds answers 400.\n\n**Mirrors** `POST /admin/users` on the admin console.",
+    `tags`:#["Users"],
+    `responses`:#{
+      `200`:#{
+        `description`:"Whose token was cleared, and the sessions its codes signed in, which were ended.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `clearUserHotpToken`(@js(#{`examples`:#[#{`user`:"alice",`evidence`:"Identity checked by video call against photo ID"}]}) `requestBody/content/application~1json/schema`: WithDescriptionEvidenceDescriptionEtc62,
+  `responses/200/content/application~1json/schema`: `WithOkMessageErrors20`,
+  `responses/400/content/application~1json/schema`: `WithOkMessageErrors20`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/users/clear-yubi",
+  "post",
+  #{
+    `operationId`:"clearUserYubiOtp",
+    `summary`:"Clear somebody's YubiKey OTP (#1955)",
+    `description`:"The way back for somebody who lost the YubiKey their OTP credential is on. The AES key is held here, so clearing removes it from the entry and retires the public identity. It cannot lock anybody out — a YubiKey OTP is never a primary credential here — and the sessions its passwords signed in end (`sessionsEnded`, #722). A token lost with the key is better reported lost on Directory → Hardware tokens, which retires every credential on it at once. Clearing one nobody holds answers 400.\n\n**Mirrors** `POST /admin/users` on the admin console.",
+    `tags`:#["Users"],
+    `responses`:#{
+      `200`:#{
+        `description`:"Whose credential was cleared, and the sessions its passwords signed in, which were ended.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `clearUserYubiOtp`(@js(#{`examples`:#[#{`user`:"alice",`evidence`:"Identity checked by video call against photo ID"}]}) `requestBody/content/application~1json/schema`: WithDescriptionEvidenceDescriptionEtc62,
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors20`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors20`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -16371,7 +16873,7 @@ op `clearUserAuthenticatorApp`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestB
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `clearUserBackupCodes`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/content/application~1json/schema`: WithDescriptionEvidenceDescriptionEtc62,
+op `clearUserBackupCodes`(@js(#{`examples`:#[#{`user`:"alice",`evidence`:"Identity checked by video call against photo ID"}]}) `requestBody/content/application~1json/schema`: WithDescriptionEvidenceDescriptionEtc62,
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors20`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors20`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -16401,7 +16903,7 @@ op `clearUserBackupCodes`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/c
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `clearUserEmailFactor`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/content/application~1json/schema`: WithDescriptionEvidenceDescriptionEtc62,
+op `clearUserEmailFactor`(@js(#{`examples`:#[#{`user`:"alice",`evidence`:"Identity checked by video call against photo ID"}]}) `requestBody/content/application~1json/schema`: WithDescriptionEvidenceDescriptionEtc62,
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors21`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors21`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -16511,15 +17013,58 @@ op `setUserMail`(@js(#{`examples`:#[#{`user`:"alice",`mail`:"alice@example.com"}
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `setUserPseudonyms`(@js(#{`examples`:#[#{`user`:"alice",`add`:"alice.other"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The person, as /admin-api/users names them."}) `user`: string;
+op `setUserPseudonyms`(@js(#{`description`:"Send exactly one of `add`, `remove` or `cancelPending`: a member that is present counts even when empty, so sending two of them, or one that is blank, is refused.",`examples`:#[#{`user`:"alice",`add`:"alice.other"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string;
     @js(#{`description`:"Accepted for `user`."}) `username`?: string;
-    @js(#{`maxLength`:254,`description`:"A name to add."}) `add`?: string;
+    @js(#{`maxLength`:254,`description`:"A name to add. Must not be blank after trimming."}) `add`?: string;
     @js(#{`maxLength`:254,`description`:"A live name to remove."}) `remove`?: string;
-    `cancelPending`?: post_admin_api_users_set_pseudonyms_b_application_json_cancelPending_h2579
+    @js(#{`description`:"Only a true value is accepted (true, or the text true, on, 1 or yes, any case); false is refused, so leave the member out instead."}) `cancelPending`?: post_admin_api_users_set_pseudonyms_b_application_json_cancelPending_h2579
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors22`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors22`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/users/set-localized-claims",
+  "post",
+  #{
+    `operationId`:"setUserLocalizedClaims",
+    `summary`:"Store one language of somebody's name, address, profile or website",
+    `description`:"One cell of `stsLocalizedClaims` (#1328): a language of `name`, `given_name`, `family_name`, `middle_name`, `nickname`, `address` (the whole object), `profile` or `website`. An empty value, or `remove`, deletes that language. A tag that is not well-formed, a value over 4000 characters, more than 32 languages of one claim, or a document over 64 KB is refused and nothing is written. `profile` and `website` must be http or https. Audited as `admin.localized-claims.set`. The value is not on that row.\n\n**Mirrors** `POST /admin/users` on the admin console.",
+    `tags`:#["Users"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The language document now stored, and the languages this realm offers.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setUserLocalizedClaims`(@js(#{`examples`:#[#{`user`:"alice",`claim`:"name",`locale`:"fr",`value`:"Alice"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string;
+    @js(#{`description`:"Accepted for `user`."}) `username`?: string;
+    @js(#{`maxLength`:64,`description`:"name, given_name, family_name, middle_name, nickname, address, profile or website."}) `claim`?: string;
+    @js(#{`maxLength`:64,`description`:"A BCP 47 language tag."}) `locale`?: string;
+    @js(#{`maxLength`:8000,`description`:"The value, for a claim other than address. Empty removes that language."}) `value`?: string;
+    @js(#{`maxLength`:8000,`description`:"The formatted address, when `claim` is address."}) `formatted`?: string;
+    @js(#{`maxLength`:8000}) `street_address`?: string;
+    @js(#{`maxLength`:8000}) `locality`?: string;
+    @js(#{`maxLength`:8000}) `region`?: string;
+    @js(#{`maxLength`:8000}) `postal_code`?: string;
+    @js(#{`maxLength`:8000}) `country`?: string;
+    `remove`?: LocalizedClaimsRemove
+  },
+  `responses/200/content/application~1json/schema`: `LocalizedClaimsAnswer`,
+  `responses/400/content/application~1json/schema`: `LocalizedClaimsAnswer`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
@@ -16699,6 +17244,13 @@ op `updateUserFields`(@js(#{
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/users/reset-password",
   "post",
   #{
@@ -16735,6 +17287,13 @@ op `resetUserPassword`(@js(#{`examples`:#[#{`user`:"alice"},#{`user`:"alice",`co
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/users/issue-password-reset",
   "post",
   #{
@@ -16798,9 +17357,9 @@ op `issuePasswordResetLink`(@js(#{`examples`:#[#{`user`:"alice"},#{`user`:"alice
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `disableUserPasskeys`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log."}) `evidence`?: string;
-    @js(#{`description`:"The person, as /admin-api/users names them."}) `user`: string;
+op `disableUserPasskeys`(@js(#{`examples`:#[#{`user`:"alice",`evidence`:"Identity checked by video call against photo ID"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it."}) `evidence`?: string;
+    @js(#{`description`:"The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string;
     @js(#{`description`:"Accepted for `user`."}) `username`?: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors27`,
@@ -16808,6 +17367,13 @@ op `disableUserPasskeys`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/co
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/users/disable-mfa",
   "post",
   #{
@@ -16832,9 +17398,9 @@ op `disableUserPasskeys`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/co
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `disableUserSecondFactors`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log."}) `evidence`?: string;
-    @js(#{`description`:"The person, as /admin-api/users names them."}) `user`: string;
+op `disableUserSecondFactors`(@js(#{`examples`:#[#{`user`:"alice",`evidence`:"Identity checked by video call against photo ID"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it."}) `evidence`?: string;
+    @js(#{`description`:"The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string;
     @js(#{`description`:"Accepted for `user`."}) `username`?: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors28`,
@@ -16872,6 +17438,13 @@ op `requireUserSecondFactor`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBod
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/users/stop-requiring-mfa",
   "post",
   #{
@@ -16904,7 +17477,7 @@ op `stopRequiringUserSecondFactor`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requ
 
 @js(#{
     `items`:#{`type`:"string"},
-    `description`:"The people and groups answerable for the account (#600), each a DN, a username or a group's cn: an array, or a string of one per line. It REPLACES the owners the account names; absent or empty is none, refused while the policy requires an owner.",
+    `description`:"The people and groups answerable for the account (#600), each a DN, a username or a group's cn: an array, or a string of one per line. It REPLACES the owners the account names; absent or empty is none, refused while the policy requires an owner, and always refused on a service account that names an owner now.",
     `$types`:#["array","string"]
   }) @hoisted model post_admin_api_users_set_service_account_b_application_json_owners_h2581 {}
 
@@ -16912,8 +17485,8 @@ op `stopRequiringUserSecondFactor`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requ
   "post",
   #{
     `operationId`:"setUserServiceAccount",
-    `summary`:"Make somebody a service account, or a person again",
-    `description`:"A service account is a PERSON entry carrying `stsServiceAccount` (#221): everything a person is — a password, app passwords, Kerberos keys, groups, roles, Shared Signals under their `iss_sub` — and governed by the realm's service-account policy (`GET /admin-api/policies`, kind `serviceAccount`): whether the second factor is exempt, whether a browser sign-in is allowed (not by default), which password doors open, and whether its password rotates and is pushed to a secrets manager.\n\n`serviceAccount` true (the default) sets or changes it: `owners`, the WHOLE list of the people and groups in this realm who answer for it (#600) — it replaces the list the account names, at most 25, at least one while the policy's `requireOwner` is on; `destination`, a push destination's DN, and `secretName` go together. `serviceAccount` false makes them an ordinary person again and clears the owner, the destination and the rotation state.\n\nWhere the policy refuses a service account every browser sign-in, becoming one ENDS the person's sessions (`signedOut`). SCIM does not carry the flag; an LDAP modify by a holder of Admin Write may, under the same rules.\n\n**Mirrors** `POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account` on the admin console.",
+    `summary`:"Make somebody a service account, or change one",
+    `description`:"A service account is a PERSON entry carrying `stsServiceAccount` (#221): everything a person is — a password, app passwords, Kerberos keys, groups, roles, Shared Signals under their `iss_sub` — and governed by the realm's service-account policy (`GET /admin-api/policies`, kind `serviceAccount`): whether the second factor is exempt, whether a browser sign-in is allowed (not by default), which password doors open, and whether its password rotates and is pushed to a secrets manager.\n\n`serviceAccount` true (the default) sets or changes it: `owners`, the WHOLE list of the people and groups in this realm who answer for it (#600) — it replaces the list the account names, at most 25, at least one while the policy's `requireOwner` is on; `destination`, a push destination's DN, and `secretName` go together. A service account is never made an ordinary person again (rcbj, 2026-11-15): `serviceAccount` false on one is REFUSED (STS-SVCACCT-0060), and on an ordinary person changes nothing; deleting the entry is the only way to end an account. Once an account names an owner its `owners` may not become empty, whatever `requireOwner` says (STS-SVCACCT-0061), and the caller may not take themselves off — their own DN, or the group that was their only way of owning it (STS-SVCACCT-0062, STS-SVCACCT-0063).\n\nWhere the policy refuses a service account every browser sign-in, becoming one ENDS the person's sessions (`signedOut`). SCIM does not carry the flag; an LDAP modify by a holder of Admin Write may, under the same rules.\n\n**Mirrors** `POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account` on the admin console.",
     `tags`:#["Users"],
     `responses`:#{
       `200`:#{
@@ -16941,10 +17514,10 @@ op `setUserServiceAccount`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The person, as /admin-api/users names them."}) `user`: string;
+    @js(#{`description`:"The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string;
     @js(#{`description`:"Accepted for `user`."}) `username`?: string;
     @js(#{
-      `description`:"true makes or keeps them a service account (the default); false makes them a person again."
+      `description`:"true makes or keeps them a service account (the default). false is refused on a service account, which is never made a person again, and changes nothing on an ordinary person."
     }) `serviceAccount`?: boolean;
     `owners`?: post_admin_api_users_set_service_account_b_application_json_owners_h2581;
     @js(#{`description`:"The DN of the push destination (an application entry)."}) `destination`?: string;
@@ -17000,7 +17573,7 @@ op `addServiceAccountOwner`(@js(#{
   #{
     `operationId`:"removeServiceAccountOwner",
     `summary`:"Take one owner off a service account",
-    `description`:"Takes one owner off the service account and writes at once, keeping the rest and the push destination (#602). `owner` is the DN the account lists. Refused for one it does not list, and for the last owner while the service-account policy requires one.\n\n**Mirrors** `POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account` on the admin console.",
+    `description`:"Takes one owner off the service account and writes at once, keeping the rest and the push destination (#602). `owner` is the DN the account lists. Refused for one it does not list; for the last owner, whatever the service-account policy says (STS-SVCACCT-0061); and for the caller themselves — their own DN, or the group that is their only way of owning the account (STS-SVCACCT-0062, STS-SVCACCT-0063). Another administrator may remove them.\n\n**Mirrors** `POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account` on the admin console.",
     `tags`:#["Users"],
     `responses`:#{
       `200`:#{
@@ -17064,9 +17637,9 @@ op `setServiceAccountDestination`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The service account, as /admin-api/users names it."}) `user`: string;
+    @js(#{`description`:"The service account, as /admin-api/users names it. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string;
     @js(#{`description`:"Accepted for `user`."}) `username`?: string;
-    @js(#{`description`:"The destination's DN, or empty."}) `destination`?: string;
+    @js(#{`description`:"The destination's DN, or empty. Send both `destination` and `secretName`, or neither (empty clears)."}) `destination`?: string;
     @js(#{`description`:"The secret's name or path there, or empty."}) `secretName`?: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors31`,
@@ -17074,6 +17647,13 @@ op `setServiceAccountDestination`(@js(#{
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/users/rotate-password",
   "post",
   #{
@@ -17214,7 +17794,7 @@ op `setUserDelegationSemantics`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The person, as /admin-api/users names them."}) `user`: string;
+    @js(#{`description`:"The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string;
     @js(#{`description`:"Accepted for `user`."}) `username`?: string;
     `semantics`?: post_admin_api_users_set_delegation_semantics_b_application_json_semantics_h2582;
     @js(#{`description`:"The default; left out, it is cleared."}) `default`?: "delegation" | "impersonation"
@@ -17378,6 +17958,46 @@ op `removeUserCertificate`(@js(#{
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/admin-api/users/delete",
+  "post",
+  #{
+    `operationId`:"deleteUser",
+    `summary`:"Delete somebody's entry from the directory",
+    `description`:"Deletes the person's entry, through the directory's one person delete: the function SCIM's `DELETE /scim/v2/Users/{id}` calls and an LDAP delete reaches. It cannot be undone. The entry goes with everything stored on it (its credentials and passkeys among them) and its profile photo; every group and role that named them lets them go, and every owner list (a service account's last owner is replaced by the realm's Admin Write group); RISC receivers are sent `account-purged`. Everything they held is then ended, as `POST /admin-api/users/disable` ends it: sessions (with CAEP `session-revoked` and back-channel Logout Tokens), tokens, codes and connections. Somebody made again under the same name inherits nothing.\n\n**Refused** for nobody of that name in this realm (STS-LDAP-0013), the realm's bootstrap administrator (STS-LDAP-0077), an entry with entries beneath it (STS-LDAP-0014), the caller's own entry (STS-ADMIN-0943), and the last person the realm's console roster lists for Admin Write or the Security Administrator (STS-ADMIN-0944). A person who holds the Security Administrator's role is deleted only by a Security Administrator. A person asks for a recent sign-in first, as for a password reset.\n\n**Mirrors** `POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account` on the admin console.",
+    `tags`:#["Users"],
+    `responses`:#{
+      `200`:#{
+        `description`:"Who was deleted, and the entry's DN.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `deleteUser`(@js(#{`examples`:#[#{`user`:"departed-contractor"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person, as /admin-api/users names them."}) `user`: string;
+    @js(#{`description`:"Accepted for `user`."}) `username`?: string
+  },
+  `responses/200/content/application~1json/schema`: `UserDeleted`,
+  `responses/400/content/application~1json/schema`: `UserDeleted`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
 @endpoint("/admin-api/users/export-ldif",
   "post",
   #{
@@ -17436,7 +18056,7 @@ op `exportUserLdif`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/content
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `importUserLdif`(@js(#{
+op `importUserLdif`(@js(#{`description`:"Send `ldif`, or `file` with its `text`: the document must hold exactly one record, and it must be a person (uid=<name>,ou=users,... with that name as its one uid). `ldif` wins when it is not blank. No LDIF with a different number of records, and no application entry, is accepted.",
     `examples`:#[
       #{
         `ldif`:"version: 1\n\ndn: uid=imported-person,ou=users,dc=example,dc=com\nuid: imported-person\ncn: Imported Person\nsn: Person\ngivenName: Imported\nmail: imported-person@example.com\n"
@@ -17456,7 +18076,7 @@ op `importUserLdif`(@js(#{
   #{
     `operationId`:"issueUserSigningCertificate",
     `summary`:"Issue somebody a message-signing certificate from this realm's CA",
-    `description`:"Generates a key pair and certifies it from the realm's `message-signing` Issuing CA with `digitalSignature` only and `urn:sts:person:<username>` as its subjectAltName. A WS-Trust request whose WS-Security signature over the SOAP Body and Timestamp verifies under it authenticates the person as its requester; it signs nobody in over TLS. An administrator's act: the person has no door to it on the user portal (#521).\n\n**THIS REPLY IS THE ONLY COPY OF THE PRIVATE KEY.** `files` holds a PKCS#12 (base64), an encrypted PKCS#8 PEM key and the PEM chain, all protected by `password`, which is neither stored nor audited. Refused past `pki.messageSigningCertificateMax` valid certificates (`STS-PKI-0220`), for a person with no entry (`STS-ADMIN-0905`), for a key algorithm outside `rsa-2048`, `rsa-3072`, `ec-p256`, `ec-p384`, and in a realm with no certificate authority.\n\n**Mirrors** `POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account` on the admin console.",
+    `description`:"Generates a key pair and certifies it from the realm's `message-signing` Issuing CA with `digitalSignature` only and `urn:sts:person:<username>` as its subjectAltName (`urn:sts:sa:<username>` for a service account, #1827). A WS-Trust request whose WS-Security signature over the SOAP Body and Timestamp verifies under it authenticates the person as its requester; it signs nobody in over TLS. An administrator's act: the person has no door to it on the user portal (#521).\n\n**THIS REPLY IS THE ONLY COPY OF THE PRIVATE KEY.** `files` holds a PKCS#12 (base64), an encrypted PKCS#8 PEM key and the PEM chain, all protected by `password`, which is neither stored nor audited. Refused past `pki.messageSigningCertificateMax` valid certificates (`STS-PKI-0220`), for a person with no entry (`STS-ADMIN-0905`), for a key algorithm outside `rsa-2048`, `rsa-3072`, `ec-p256`, `ec-p384`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87` (ML-DSA since #2601: a WS-Trust request signed with it is verified under draft-eastlake-rfc9231bis-xmlsec-uris's SignatureMethod), and in a realm with no certificate authority.\n\n**Mirrors** `POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account` on the admin console.",
     `tags`:#["Users"],
     `responses`:#{
       `200`:#{
@@ -17489,9 +18109,10 @@ op `issueUserSigningCertificate`(@js(#{
     @js(#{`description`:"Accepted for `user`."}) `username`?: string;
     @js(#{`minLength`:8,`maxLength`:256}) `password`: string;
     `confirm`?: string;
-    `keyAlg`?: "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384";
+    `keyAlg`?: "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384" | "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87" | "mldsa65-ecdsa-p384-sha512" | "mldsa87-ecdsa-p384-sha512";
     @js(#{`maxLength`:40}) `label`?: string;
-    @js(#{`minimum`:1}) `days`?: integer
+    @js(#{`minimum`:1}) `days`?: integer;
+    @js(#{`minItems`:1,`maxItems`:16,`description`:"The serials of this holder's valid certificates of the same kind that this one replaces (#2373). Each is revoked as superseded in the same act, after the new one is issued and under the holder's issuance lock, and stops counting toward the cap at once; one that is not a valid certificate of the holder's refuses the issue before anything is made (STS-PKI-0320). A certificate revoked on its own counts until it expires."}) `replaces`?: (string)[]
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors39`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors39`,
@@ -17535,6 +18156,91 @@ op `revokeUserSigningCertificate`(@js(#{
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@endpoint("/admin-api/users/issue-tls-client-certificate",
+  "post",
+  #{
+    `operationId`:"issueUserTlsClientCertificate",
+    `summary`:"Issue somebody a TLS client certificate from this realm's CA",
+    `description`:"Generates a key pair and certifies it from the realm's `tls-client` Issuing CA with `clientAuth`. The subject is the person's directory name — common name and UID first, then the entry's own naming attributes, then the organisation and country — and `urn:sts:person:<username>` (`urn:sts:sa:<username>` for a service account, #1827) is its subjectAltName, which is what admits a remote PEP that presents the certificate. It is not stored on the entry as `userCertificate`.\n\n**THIS REPLY IS THE ONLY COPY OF THE PRIVATE KEY.** `files` holds a PKCS#12 (base64), an encrypted PKCS#8 PEM key and the PEM chain, all protected by `password`, which is neither stored nor audited. Refused past the maximum of valid TLS client certificates for a person, for a person with no entry (`STS-ADMIN-0939`), for a file password that is too short or does not match (`STS-ADMIN-0940`), for a key algorithm outside `rsa-2048`, `rsa-3072`, `ec-p256`, `ec-p384`, and in a realm with no certificate authority.\n\n**Mirrors** `POST /admin/users` on the admin console (Credentials, Key pairs).",
+    `tags`:#["Users"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The certificate (serial, subject, thumbprint, PEM and chain, its urn:sts: name), the three files, and the person's TLS client certificates as they now stand, in `tls`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `issueUserTlsClientCertificate`(@js(#{
+    `examples`:#[
+      #{
+        `user`:"alice",
+        `password`:"correct horse battery",
+        `keyAlg`:"ec-p256",
+        `label`:"remote pep"
+      }
+    ]
+  }) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person, as /admin-api/users names them."}) `user`: string;
+    @js(#{`description`:"Accepted for `user`."}) `username`?: string;
+    @js(#{`minLength`:8,`maxLength`:256}) `password`: string;
+    `confirm`?: string;
+    `keyAlg`?: "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384";
+    @js(#{`maxLength`:40}) `label`?: string;
+    @js(#{`minimum`:1}) `days`?: integer;
+    @js(#{`minItems`:1,`maxItems`:16,`description`:"The serials of this holder's valid certificates of the same kind that this one replaces (#2373). Each is revoked as superseded in the same act, after the new one is issued and under the holder's issuance lock, and stops counting toward the cap at once; one that is not a valid certificate of the holder's refuses the issue before anything is made (STS-PKI-0320). A certificate revoked on its own counts until it expires."}) `replaces`?: (string)[]
+  },
+  `responses/200/content/application~1json/schema`: `WithOkMessageErrors194`,
+  `responses/400/content/application~1json/schema`: `WithOkMessageErrors194`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/users/revoke-tls-client-certificate",
+  "post",
+  #{
+    `operationId`:"revokeUserTlsClientCertificate",
+    `summary`:"Revoke one of somebody's TLS client certificates",
+    `description`:"Revokes a certificate `issue-tls-client-certificate` issued to THIS person — a serial belonging to anybody else, or one of their message-signing certificates, matches nothing — onto the Issuing CA's CRL and OCSP responder. A handshake that presents it is refused from then on. The person's certificates are listed in `mfa.tls` of GET /admin-api/users?user=.\n\n**Mirrors** `POST /admin/users` on the admin console (Credentials, Key pairs).",
+    `tags`:#["Users"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The revoked certificate, the reason, and the person's TLS client certificates as they now stand.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `revokeUserTlsClientCertificate`(@js(#{
+    `examples`:#[#{`user`:"alice",`serialHex`:"1a2b3c",`reason`:"keyCompromise"}]
+  }) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person, as /admin-api/users names them."}) `user`: string;
+    @js(#{`description`:"Accepted for `user`."}) `username`?: string;
+    `serialHex`: string;
+    `reason`?: "cessationOfOperation" | "keyCompromise"
+  },
+  `responses/200/content/application~1json/schema`: `WithOkMessageErrors195`,
+  `responses/400/content/application~1json/schema`: `WithOkMessageErrors195`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
 @endpoint("/admin-api/users/enrol-self-issued-subject",
   "post",
   #{
@@ -17568,9 +18274,9 @@ op `enrolUserSelfIssuedSubject`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The person, as /admin-api/users names them."}) `user`: string;
+    @js(#{`description`:"The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string;
     @js(#{`description`:"Accepted for `user`."}) `username`?: string;
-    @js(#{`description`:"The DID, thumbprint or JWK."}) `subject`: string;
+    @js(#{`description`:"The DID, thumbprint or JWK. A did:jwk, did:key or did:web, an RFC 9278 JWK thumbprint URI, a base64url SHA-256 JWK thumbprint (43 characters), or a public JWK as JSON text (no private `d`).",`pattern`:"^\\s*(did:(jwk|key|web):[A-Za-z0-9._%:-]+(#[^\\n\\r]*)?|urn:ietf:params:oauth:jwk-thumbprint:sha-256:[A-Za-z0-9_-]{43}|[A-Za-z0-9_-]{43}|\\{[\\s\\S]*\\})\\s*$",`x-handler-refuses`:#["pattern"]}) `subject`: string;
     @js(#{`description`:"A name for it, at most 64 characters."}) `label`?: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors41`,
@@ -17610,7 +18316,7 @@ op `removeUserSelfIssuedSubject`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The person, as /admin-api/users names them."}) `user`: string;
+    @js(#{`description`:"The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string;
     @js(#{`description`:"Accepted for `user`."}) `username`?: string;
     @js(#{`description`:"The subject, as listed."}) `subject`: string
   },
@@ -17743,7 +18449,7 @@ op `recordUserVerification`(@js(#{
     ],
     `additionalProperties`:true
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The person, as /admin-api/users names them."}) `user`: string;
+    @js(#{`description`:"The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string;
     @js(#{`description`:"Accepted for `user`."}) `username`?: string;
     @js(#{
       `description`:"The verification element (Identity Assurance section 5.1).",
@@ -17751,7 +18457,7 @@ op `recordUserVerification`(@js(#{
       `$open`:true
     }) `verification`: {};
     @js(#{
-      `description`:"The claims it covered, from claims_in_verified_claims_supported."
+      `description`:"The claims it covered, from claims_in_verified_claims_supported.",`minItems`:1,`x-handler-refuses`:#["minItems"]
     }) `claims`: ("name" | "given_name" | "family_name" | "middle_name" | "birthdate" | "gender" | "address" | "email" | "phone_number" | "place_of_birth" | "nationalities" | "birth_family_name" | "birth_given_name" | "birth_middle_name" | "salutation" | "title" | "msisdn" | "also_known_as")[]
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors44`,
@@ -17827,7 +18533,7 @@ op `disableUserAccount`(@js(#{
       #{`user`:"mallory",`riscReason`:"hijacking"}
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The person, as /admin-api/users names them."}) `user`: string;
+    @js(#{`description`:"The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string;
     @js(#{`description`:"Accepted for `user`."}) `username`?: string;
     @js(#{`description`:"Recorded on the audit row."}) `reason`?: string;
     @js(#{
@@ -17902,10 +18608,10 @@ op `linkUserFederation`(@js(#{
       #{`user`:"alice",`relationship`:"partner-oidc",`subject`:"248289761001"}
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The person, as /admin-api/users names them."}) `user`: string;
+    @js(#{`description`:"The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string;
     @js(#{`description`:"Accepted for `user`."}) `username`?: string;
     @js(#{
-      `description`:"The service-provider-side relationship the link is through."
+      `description`:"The service-provider-side relationship the link is through.",`pattern`:"\\S",`x-handler-refuses`:#["pattern"]
     }) `relationship`: string;
     @js(#{`description`:"The partner's identifier for the person."}) `subject`: string;
     @js(#{
@@ -17941,12 +18647,12 @@ op `linkUserFederation`(@js(#{
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `unlinkUserFederation`(@js(#{
+op `unlinkUserFederation`(@js(#{`description`:"Name the link either whole in `link`, or by `relationship` with `subject` (and `issuer` when it is not the relationship's fedPeer); with `link` blank, `relationship` must not be blank.",
     `examples`:#[
       #{`user`:"alice",`link`:"partner-oidc https://idp.example 248289761001"}
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The person, as /admin-api/users names them."}) `user`: string;
+    @js(#{`description`:"The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string;
     @js(#{`description`:"Accepted for `user`."}) `username`?: string;
     @js(#{`description`:"The whole value, as `federationLinks[].link` shows it."}) `link`?: string;
     @js(#{`description`:"Instead of `link`."}) `relationship`?: string;
@@ -17960,6 +18666,13 @@ op `unlinkUserFederation`(@js(#{
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/users/create-app-password",
   "post",
   #{
@@ -17992,13 +18705,20 @@ op `createUserAppPassword`(@js(#{
     @js(#{
       `description`:"What it is for — the client it goes in. At most 64 characters, unique among this person's."
     }) `name`: string;
-    @js(#{`description`:"The doors it is accepted at. At least one."}) `doors`: ("ldap" | "wstrust" | "scim" | "ssf" | "est")[]
+    @js(#{`description`:"The doors it is accepted at. At least one."}) `doors`: ("ldap" | "wstrust" | "scim" | "ssf" | "est" | "xacml-pep")[]
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors47`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors47`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/users/revoke-app-password",
   "post",
   #{
@@ -18147,7 +18867,7 @@ op `finishUserPasskeyUpgrade`(@js(#{`examples`:#[#{`user`:"no-such-person",`upgr
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `cancelUserPasskeyUpgrade`(@js(#{`examples`:#[#{`user`:"no-such-person"}]}) `requestBody/content/application~1json/schema`: {`user`: string},
+op `cancelUserPasskeyUpgrade`(@js(#{`examples`:#[#{`user`:"no-such-person"}]}) `requestBody/content/application~1json/schema`: {@js(#{`description`:"A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string},
   `responses/200/content/application~1json/schema`: WithOkMessageErrors,
   `responses/400/content/application~1json/schema`: WithOkMessageErrors,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -18177,9 +18897,9 @@ op `cancelUserPasskeyUpgrade`(@js(#{`examples`:#[#{`user`:"no-such-person"}]}) `
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `clearUserSecurityKey`(@js(#{`examples`:#[#{`user`:"alice",`credentialId`:"q1w2e3r4"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log."}) `evidence`?: string;
-    `user`: string;
+op `clearUserSecurityKey`(@js(#{`examples`:#[#{`user`:"alice",`credentialId`:"q1w2e3r4",`evidence`:"Identity checked by video call against photo ID"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. In product mode it is required, and what counts is its length after leading and trailing whitespace is trimmed (at least 8 characters); only the first 500 characters are kept. Development mode does not ask for it."}) `evidence`?: string;
+    @js(#{`description`:"A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string;
     @js(#{`description`:"Accepted for `user`."}) `username`?: string;
     @js(#{`description`:"base64url, as WebAuthn produced it."}) `credentialId`: string
   },
@@ -18228,6 +18948,58 @@ op `renameUserPasskey`(@js(#{
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@endpoint("/admin-api/users/import-u2f-key",
+  "post",
+  #{
+    `operationId`:"importUserU2fKey",
+    `summary`:"Import a legacy FIDO U2F security key for somebody",
+    `description`:"Puts a credential a legacy FIDO U2F relying party registered onto the person's entry, from the four values that service kept: the key handle (the credential id), the P-256 public key as the uncompressed point (65 bytes starting 0x04), the signature counter and the AppID it was registered under. Both byte strings are base64 or base64url. Nothing is verified about where the values came from: the caller vouches for them, and the act is audited (`admin.mfa.key.imported`). Refused unless `webauthn.u2fAppIds` lists the AppID (STS-AUTHN-0561; empty, the default, refuses every import), and for a key handle that is not 1 to 255 bytes (STS-AUTHN-0562), a public key that is not a P-256 point (STS-AUTHN-0563) or a counter outside 0 to 4294967295 (STS-AUTHN-0564). Written through the same writer as every passkey, so the person's passkey policy's registration rules, the duplicate check and `webauthn.maxKeysPerPerson` hold. The key answers a second-factor step only, asserted with the `appid` extension (WebAuthn Level 3 section 10.1.1), because a U2F key cannot verify the person; registrations ask the browser for `appidExclude` (section 10.1.2) so the same key is not registered again.\n\n**Mirrors** `POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account` on the admin console.",
+    `tags`:#["Users"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The key imported, or why it was not.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `importUserU2fKey`(@js(#{
+    `examples`:#[#{`user`:"alice",`appId`:"https://u2f.example.com/app-id.json",`keyHandle`:"q1w2e3r4t5y6u7i8o9p0",`publicKey`:"BASE64URL-OF-THE-65-BYTE-UNCOMPRESSED-POINT",`counter`:42,`label`:"Old office key"}]
+  }) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string;
+    @js(#{`description`:"Accepted for `user`."}) `username`?: string;
+    @js(#{
+      `maxLength`:2048,
+      `description`:"The AppID the key was registered under, an https URL `webauthn.u2fAppIds` lists."
+    }) `appId`: string;
+    @js(#{
+      `maxLength`:400,
+      `description`:"The U2F key handle, base64 or base64url of 1 to 255 bytes."
+    }) `keyHandle`: string;
+    @js(#{
+      `maxLength`:200,
+      `description`:"The P-256 public key as the uncompressed point, base64 or base64url of 65 bytes."
+    }) `publicKey`: string;
+    @js(#{`description`:"The signature counter the legacy service last recorded, 0 to 4294967295; 0 when left out."}) `counter`?: integer | string;
+    @js(#{
+      `maxLength`:200,
+      `description`:"A name for the key; empty gives it the default."
+    }) `label`?: string
+  },
+  `responses/200/content/application~1json/schema`: WithOkMessageErrorsEtc45,
+  `responses/400/content/application~1json/schema`: WithOkMessageErrorsEtc45,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
 @endpoint("/admin-api/users/begin-passkey-enrolment",
   "post",
   #{
@@ -18253,14 +19025,14 @@ op `renameUserPasskey`(@js(#{
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `beginUserPasskeyEnrolment`(@js(#{`examples`:#[#{`user`:"alice",`kind`:"security-key"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The person, as /admin-api/users names them."}) `user`: string;
+    @js(#{`description`:"The person, as /admin-api/users names them. A blank value (empty or only whitespace) is refused; `username` is read instead when `user` is empty."}) `user`: string;
     @js(#{`description`:"Accepted for `user`."}) `username`?: string;
     @js(#{
       `description`:"Ignored since #1135: a passkey has no role. Accepted so that an older body is not refused."
     }) `role`?: string;
     @js(#{
-      `description`:"The lane (#643) where the realm offers both (webauthn.pqcAlongsideClassical); the classical one otherwise."
-    }) `lane`?: "classical" | "pqc";
+      `description`:"The lane (#643) where the realm offers both (webauthn.pqcAlongsideClassical): `primary`, the person's own user handle, or `pqc`; `primary` otherwise. `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered."
+    }) `lane`?: "primary" | "pqc" | "classical";
     @js(#{
       `description`:"Which kind of authenticator to ask for; the realm's attachment setting decides either way."
     }) `kind`?: "passkey" | "security-key"
@@ -18622,7 +19394,7 @@ op `getLiveSessions`(`parameters/0/schema`: string,
   })
 op `globalLogout`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"The identity to sign out, as typed. Normalised the way the GET normalises one."
+      `description`:"The identity to sign out, as typed. Normalised the way the GET normalises one.",`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]
     }) `user`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors54`,
@@ -18655,8 +19427,8 @@ op `globalLogout`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/content/a
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `endLiveSessions`(@js(#{`examples`:#[#{`user`:"alice",`select`:#["session:8Qk3","token:abc"]}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The identity to act on."}) `user`: string;
-    @js(#{`description`:"Row ids from `GET /admin-api/logout?user=`."}) `select`: (string)[]
+    @js(#{`description`:"The identity to act on.",`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `user`: string;
+    @js(#{`description`:"Row ids from `GET /admin-api/logout?user=`. At least one that is not empty.",`minItems`:1,`x-handler-refuses`:#["minItems"]}) `select`: (string)[]
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors54`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors54`,
@@ -18720,8 +19492,8 @@ op `retryBackchannelDelivery`(@js(#{`examples`:#[#{`delivery`:"no-such-delivery"
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `restoreLoggedOutToken`(@js(#{`examples`:#[#{`user`:"alice",`jti`:"A-Rz5JpfK0j7V9azTcqmCw"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The identity, for the audit row."}) `user`: string;
-    @js(#{`description`:"The token to restore."}) `jti`: string
+    @js(#{`description`:"The identity, for the audit row.",`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `user`: string;
+    @js(#{`description`:"The token to restore.",`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `jti`: string
   },
   `responses/200/content/application~1json/schema`: WithOkMessageErrorsEtc42,
   `responses/400/content/application~1json/schema`: WithOkMessageErrorsEtc42,
@@ -18817,7 +19589,6 @@ op `clearKerberosSignOut`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/c
         `memberCount`?: numeric;
         `presentCount`?: numeric;
         `danglingCount`?: numeric;
-        `claimedCount`?: numeric;
         `ownerCount`?: numeric;
         `attributeCount`?: numeric
       })[];
@@ -18904,7 +19675,7 @@ op `clearKerberosSignOut`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/c
         `in`:"query",
         `required`:false,
         `schema`:null,
-        `description`:"Which page of `claimed` to return, answered by `claimedPaging`. Entries whose own memberOf names this group while it does not list them back."
+        `description`:"Retired and ignored (#1622). It paged the entries whose own memberOf named this group while it did not list them; a memberOf is the directory's back-link now and grants nothing, so there is no such list."
       }
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
@@ -18931,7 +19702,7 @@ op `getGroups`(`parameters/0/schema`: string,
   #{
     `operationId`:"createGroup",
     `summary`:"Put a group in the directory",
-    `description`:"An entry under `ou=groups`, as a `groupOfNames` — so it is counted as a group by BOTH of the rules /admin/groups applies, its placement and its object class, and stays one if a client moves it.\n\n**The name becomes the `cn` AND the RDN**, so it is refused if it carries a character RFC 4514 section 2.4 reserves in a DN (one of `, = + < > # ; \" \\`) — the same rule a username is refused by, and refused rather than escaped for the same reason: an `ldapadd` can still create such an entry with the escaping written out. A DN sent here is refused too, because what it would create is a group whose name is another group's DN.\n\n**A member that names nothing is WRITTEN, not refused.** This directory does no referential integrity in either direction — deleting a person leaves their DN in every group that listed them — so a create that refused a dangling member would make the state /admin/groups exists to report impossible to produce from this door. They come back in `dangling`.\n\n**An empty group is allowed and RFC 4519 says it should not be** (`member` is MUST on `groupOfNames`). SCIM already creates one; a management API stricter than SCIM about the same store would be two doors disagreeing about what this directory holds.\n\n**IT GRANTS NOTHING.** No endpoint here decides anything on a group. The two that do are `admin.readGroup` and `admin.writeGroup`, and they are granted at POST /admin-api/rbac rather than by creating a group with the right name — though creating one with the right name and adding somebody to it does the same thing, because those two ARE ordinary groups in this directory.\n\n**Mirrors** `POST /admin/groups and POST /admin/groups/owners` on the admin console.",
+    `description`:"An entry under `ou=groups`, as a `groupOfNames` — so it is counted as a group by BOTH of the rules /admin/groups applies, its placement and its object class, and stays one if a client moves it.\n\n**The name becomes the `cn` AND the RDN**, so it is refused if it carries a character RFC 4514 section 2.4 reserves in a DN (one of `, = + < > # ; \" \\`) — the same rule a username is refused by, and refused rather than escaped for the same reason: an `ldapadd` can still create such an entry with the escaping written out. A DN sent here is refused too, because what it would create is a group whose name is another group's DN.\n\n**A member that names nothing is REFUSED** (since 2026-11-10). The directory keeps group membership to entries that exist in both directions — a delete takes the entry's DN out of every group that listed it, and a create or add-member may not put in one that names nothing — and GET /admin-api/ldap/service says `referentialIntegrity: true`. /admin/groups still reports a dangling member an older store holds.\n\n**An empty group is allowed and RFC 4519 says it should not be** (`member` is MUST on `groupOfNames`). SCIM already creates one; a management API stricter than SCIM about the same store would be two doors disagreeing about what this directory holds.\n\n**IT GRANTS NOTHING.** No endpoint here decides anything on a group. The two that do are `admin.readGroup` and `admin.writeGroup`, and they are granted at POST /admin-api/rbac rather than by creating a group with the right name — though creating one with the right name and adding somebody to it does the same thing, because those two ARE ordinary groups in this directory.\n\n**Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.",
     `tags`:#["Groups"],
     `responses`:#{
       `200`:#{
@@ -18976,16 +19747,43 @@ op `createGroup`(@js(#{
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@endpoint("/admin-api/groups/new",
+  "get",
+  #{
+    `operationId`:"getNewGroupForm",
+    `summary`:"What a group may be created with, and which of it is required",
+    `description`:"The create's fields in `createFields`, each with `required` — `group` (the `cn`) is the one the create refuses without; `note`, `mail` and `members` are optional — plus the container a group lands in, `groupsDn`, which is THIS REALM'S. **It creates nothing**: the create is `POST /admin-api/groups/create`. A process with no directory answers `directory: false`.\n\n**Mirrors** `GET /admin/groups/new` on the admin console.",
+    `tags`:#["Groups"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The fields, which are required, the container and the realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getNewGroupForm`(`responses/200/content/application~1json/schema`: `NewGroupForm`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
 @endpoint("/admin-api/groups/add-member",
   "post",
   #{
     `operationId`:"addGroupMember",
     `summary`:"Put somebody in a group that already exists",
-    `description`:"One membership value onto one group. `group` is its `cn` or its whole DN; `member` is a user name or any DN.\n\n**IT IS IDEMPOTENT.** Adding somebody already listed answers `ok: true` with `changed: false` rather than an error, so a script that adds on every run does not fail on its second one. Membership is asked across `member`, `uniqueMember` and `memberUid` together, which is how /admin/groups and the groups claim ask it — an add that could not see a `memberUid` would write a second value for one membership.\n\n**It writes onto `member`** whatever else the entry carries, rather than extending whichever convention the group already uses: this service's groups claim, the console and RFC 4519 all read `member` first, and guessing which of three attributes was meant would be this operation deciding something the caller did not say.\n\n**It does not create the group as a side effect.** A typo in the name would then be a new group rather than an error. And it writes nothing onto the PERSON: `memberOf` is maintained by nothing here — it is not even a standard attribute — and a value written there is one no other door in this service can take away.\n\n**Removing one is not here.** It is an `ldapmodify` or a SCIM `PATCH`, and POST /admin-api/rbac for the two groups that grant the console.\n\n**Mirrors** `POST /admin/groups and POST /admin/groups/owners` on the admin console.",
+    `description`:"One membership value onto one group. `group` is its `cn` or its whole DN; `member` is a user name or any DN.\n\n**IT IS IDEMPOTENT.** Adding somebody already listed answers `ok: true` with `changed: false` rather than an error, so a script that adds on every run does not fail on its second one. Membership is asked across `member`, `uniqueMember` and `memberUid` together, which is how /admin/groups and the groups claim ask it — an add that could not see a `memberUid` would write a second value for one membership.\n\n**It writes onto `member`** whatever else the entry carries, rather than extending whichever convention the group already uses: this service's groups claim, the console and RFC 4519 all read `member` first, and guessing which of three attributes was meant would be this operation deciding something the caller did not say.\n\n**It does not create the group as a side effect.** A typo in the name would then be a new group rather than an error. The PERSON's `memberOf` follows by itself: it is the directory's back-link of the groups that list them (#1622), no client may write it, and it grants nothing of its own.\n\n**Removing one is not here.** It is an `ldapmodify` or a SCIM `PATCH`, and POST /admin-api/rbac for the two groups that grant the console.\n\n**Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.",
     `tags`:#["Groups"],
     `responses`:#{
       `200`:#{
         `description`:"Whether anything changed, the value written, and whether it resolves to an entry this directory holds.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `400`:#{
@@ -19007,6 +19805,7 @@ op `addGroupMember`(@js(#{`examples`:#[#{`group`:"developers",`member`:"alice"}]
     @js(#{`description`:"Accepted for `member`."}) `username`?: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors57`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors57`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -19016,7 +19815,7 @@ op `addGroupMember`(@js(#{`examples`:#[#{`group`:"developers",`member`:"alice"}]
   #{
     `operationId`:"setGroupMail",
     `summary`:"Set or clear a group's email address",
-    `description`:"Writes one `mail` value onto the group's own entry, or removes it when `mail` is empty. It is where a report definition shared with the group sends its result notices (the reports application, #989); a shared group with no address is written up as STS-REPORT-0037 when a notice is due. `group` is its `cn` or its whole DN. **Idempotent**: the same address again, or clearing one that is already absent, answers `ok: true` with `changed: false`. A value that is not an address (one local part, one `@`, a domain with a dot, no whitespace) is refused.\n\n**Mirrors** `POST /admin/groups and POST /admin/groups/owners` on the admin console.",
+    `description`:"Writes one `mail` value onto the group's own entry, or removes it when `mail` is empty. It is where a report definition shared with the group sends its result notices (the reports application, #989); a shared group with no address is written up as STS-REPORT-0037 when a notice is due. `group` is its `cn` or its whole DN. **Idempotent**: the same address again, or clearing one that is already absent, answers `ok: true` with `changed: false`. A value that is not an address (one local part, one `@`, a domain with a dot, no whitespace) is refused.\n\n**Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.",
     `tags`:#["Groups"],
     `responses`:#{
       `200`:#{
@@ -19037,7 +19836,7 @@ op `addGroupMember`(@js(#{`examples`:#[#{`group`:"developers",`member`:"alice"}]
   })
 op `setGroupMail`(@js(#{`examples`:#[#{`group`:"developers",`mail`:"developers@example.com"}]}) `requestBody/content/application~1json/schema`: {
     @js(#{`description`:"The group's `cn` or its whole DN."}) `group`: string;
-    @js(#{`description`:"The address, or empty to remove it."}) `mail`?: string
+    @js(#{`description`:"The address, or empty to remove it.",`pattern`:"^\\s*([^\\s@]+@[^\\s@]+\\.[^\\s@]+)?\\s*$",`x-handler-refuses`:#["pattern"]}) `mail`?: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors58`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors58`,
@@ -19049,7 +19848,7 @@ op `setGroupMail`(@js(#{`examples`:#[#{`group`:"developers",`mail`:"developers@e
   #{
     `operationId`:"setGroupPolicy",
     `summary`:"Set or clear the named policy a group names of one kind",
-    `description`:"Writes one value of `attribute` — the attribute by which a group names its policy of a kind, `stsPasskeyPolicy` for the passkey policy — onto the group's own entry, or removes it when `policy` is empty. `policy` is `default` or a named policy of that kind this realm holds (STS-LDAP-0195 otherwise); an attribute no kind declares is refused (STS-LDAP-0194). The policy a group names competes for each of its members on precedence with the policy the application names, the policy the person names and the policies their other groups name: the lowest applies, ties by name, else `default`. A named policy a group still names cannot be deleted. `GET /admin-api/groups?group=` lists the attributes and their choices as `policyReferences`. **Idempotent**: the value the group already names answers `changed: false`.\n\n**Mirrors** `POST /admin/groups and POST /admin/groups/owners` on the admin console.",
+    `description`:"Writes one value of `attribute` — the attribute by which a group names its policy of a kind, `stsPasskeyPolicy` for the passkey policy — onto the group's own entry, or removes it when `policy` is empty. `policy` is `default` or a named policy of that kind this realm holds (STS-LDAP-0195 otherwise); an attribute no kind declares is refused (STS-LDAP-0194). The policy a group names competes for each of its members on precedence with the policy the application names, the policy the person names and the policies their other groups name: the lowest applies, ties by name, else `default`. A named policy a group still names cannot be deleted. `GET /admin-api/groups?group=` lists the attributes and their choices as `policyReferences`. **Idempotent**: the value the group already names answers `changed: false`.\n\n**Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.",
     `tags`:#["Groups"],
     `responses`:#{
       `200`:#{
@@ -19073,13 +19872,13 @@ op `setGroupPolicy`(@js(#{
       #{
         `group`:"developers",
         `attribute`:"stsPasskeyPolicy",
-        `policy`:"strict-keys"
+        `policy`:"default"
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
     @js(#{`description`:"The group's `cn` or its whole DN."}) `group`: string;
     @js(#{
-      `description`:"The reference attribute, as `policyReferences` lists it."
+      `description`:"The reference attribute, as `policyReferences` lists it.",`enum`:#["stsPasswordPolicy","stsAuthnPolicy","stsPasskeyPolicy","stsLocalePolicy","stsAttributePolicy","stsPostLoginPolicy"],`x-refused-by-handler`:true
     }) `attribute`: string;
     @js(#{
       `description`:"`default`, a named policy of the kind, or empty to remove it."
@@ -19095,7 +19894,7 @@ op `setGroupPolicy`(@js(#{
   #{
     `operationId`:"addGroupOwner",
     `summary`:"Add one owner to a group",
-    `description`:"Adds a person or a group of this realm to the group's `owner` values (RFC 4519 section 2.23) and writes at once, keeping the other owners. `owner` is a username, a DN or a `urn:uuid:` subject for a person, a `cn` or DN for a group.\n\n**Unlike a member, an owner must name somebody**: one that names no person and no group here is refused. A group may not own itself, and names at most 25 owners. An owner already listed is `ok` with `changed: false`.\n\n**AN OWNER GRANTS NOTHING**: nothing in this service reads `owner` to decide anything.\n\n**Mirrors** `POST /admin/groups and POST /admin/groups/owners` on the admin console.",
+    `description`:"Adds a person or a group of this realm to the group's `owner` values (RFC 4519 section 2.23) and writes at once, keeping the other owners. `owner` is a username, a DN or a `urn:uuid:` subject for a person, a `cn` or DN for a group.\n\n**Unlike a member, an owner must name somebody**: one that names no person and no group here is refused. A group may not own itself, and names at most 25 owners. An owner already listed is `ok` with `changed: false`.\n\n**AN OWNER GRANTS NOTHING**: nothing in this service reads `owner` to decide anything.\n\n**Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.",
     `tags`:#["Groups"],
     `responses`:#{
       `200`:#{
@@ -19128,7 +19927,7 @@ op `addGroupOwner`(@js(#{`examples`:#[#{`group`:"developers",`owner`:"alice"}]})
   #{
     `operationId`:"removeGroupOwner",
     `summary`:"Take one owner off a group",
-    `description`:"Takes one `owner` value off the group and writes at once (#603). `owner` is the DN the group lists; one it does not list is refused. The last owner may go: a group needs none.\n\n**Mirrors** `POST /admin/groups and POST /admin/groups/owners` on the admin console.",
+    `description`:"Takes one `owner` value off the group and writes at once (#603). `owner` is the DN the group lists; one it does not list is refused. The last owner may go: a group needs none.\n\n**Mirrors** `POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners` on the admin console.",
     `tags`:#["Groups"],
     `responses`:#{
       `200`:#{
@@ -19673,7 +20472,7 @@ op `getDirectoryService`(`responses/200/content/application~1json/schema`: `Dire
   #{
     `operationId`:"getAdminRoles",
     `summary`:"Who may use the admin console, and how the gate is set",
-    `description`:"The two roles — **Admin Read** and **Admin Write** — with every grant, the settings behind the gate, and who the CALLER is (`you`).\n\nThe roles are two ORDINARY GROUPS in the embedded LDAP directory (`admin.readGroup`, `admin.writeGroup`), not a store of the console's own. So this resource, `/admin/rbac`, an `ldapmodify` on 389 or 636 and a SCIM PATCH of the group are four doors onto one membership, and a grant made through any of them is visible through all of them.\n\n**WRITE IMPLIES READ.** A member of the write group does not also need the read group.\n\n**The bootstrap administrator** (`admin.bootstrapUsername`, reported in `bootstrap`) is made a member of both groups at startup. In DEVELOPMENT mode, until it first signs in to `/admin` (`bootstrap.claimedAt`), `openToAnyone` is true and anybody who signs in holds both roles; a process that never seeded it (`bootstrap.seeded` false) keeps the older rule: open while NEITHER group has a member. **In PRODUCT mode the window never opens** (`windowOpens` false, `openToAnyone` false whatever `admin.openWhenEmpty` says), and until the bootstrap administrator has claimed the console (`bootstrapPasswordRequired` true) its roles are honoured only from a PASSWORD sign-in through its own realm, which is also the only sign-in that claims it — a federation partner, a certificate, a wallet or a Kerberos ticket naming it holds nothing. `admin.openWhenEmpty` turns the open window off, and `closedToEveryone` reports a console no browser can reach, which is what this resource is the way out of.\n\n`enforced` reports whether the roster decides anything. It is always true now — the console gate became unconditional on 2026-09-06 — and the field is kept because a client reading it should not have to know that.\n\n**EVERY LIST IN THE REPLY IS PAGED.** `grants` by `page` and `per`, with `page`, `pages`, `perPage`, `firstRow`, `lastRow` and `matched` at the top level; `candidates` by `candidatesPage` and the same `per`, answered in `candidatesPaging`. `roles` carries each role's counts (`memberCount`, `presentCount`, `danglingCount`, `claimedCount`) and, since 2026-09-13, not its `members` and `claimed` lists: those were every membership unpaged, and they are the rows `grants` pages — `?role=read` narrows it to one role.\n\n**Mirrors** `GET /admin/rbac` on the admin console.",
+    `description`:"The two roles — **Admin Read** and **Admin Write** — with every grant, the settings behind the gate, and who the CALLER is (`you`).\n\nThe roles are two ORDINARY GROUPS in the embedded LDAP directory (`admin.readGroup`, `admin.writeGroup`), not a store of the console's own. So this resource, `/admin/rbac`, an `ldapmodify` on 389 or 636 and a SCIM PATCH of the group are four doors onto one membership, and a grant made through any of them is visible through all of them.\n\n**WRITE IMPLIES READ.** A member of the write group does not also need the read group.\n\n**The bootstrap administrator** (`admin.bootstrapUsername`, reported in `bootstrap`) is made a member of both groups at startup. In DEVELOPMENT mode, until it first signs in to `/admin` (`bootstrap.claimedAt`), `openToAnyone` is true and anybody who signs in holds both roles; a process that never seeded it (`bootstrap.seeded` false) keeps the older rule: open while NEITHER group has a member. **In PRODUCT mode the window never opens** (`windowOpens` false, `openToAnyone` false whatever `admin.openWhenEmpty` says), and until the bootstrap administrator has claimed the console (`bootstrapPasswordRequired` true) its roles are honoured only from a PASSWORD sign-in through its own realm, which is also the only sign-in that claims it — a federation partner, a certificate, a wallet or a Kerberos ticket naming it holds nothing. `admin.openWhenEmpty` turns the open window off, and `closedToEveryone` reports a console no browser can reach, which is what this resource is the way out of.\n\n`enforced` reports whether the roster decides anything. It is always true now — the console gate became unconditional on 2026-09-06 — and the field is kept because a client reading it should not have to know that.\n\n**EVERY LIST IN THE REPLY IS PAGED.** `grants` by `page` and `per`, with `page`, `pages`, `perPage`, `firstRow`, `lastRow` and `matched` at the top level; `candidates` by `candidatesPage` and the same `per`, answered in `candidatesPaging`. `roles` carries each role's counts (`memberCount`, `presentCount`, `danglingCount`) and, since 2026-09-13, not its `members` list: that was every membership unpaged, and they are the rows `grants` pages — `?role=read` narrows it to one role.\n\n**Mirrors** `GET /admin/rbac` on the admin console.",
     `tags`:#["Admin roles"],
     `responses`:#{
       `200`:#{
@@ -19801,8 +20600,7 @@ op `getAdminRoles`(`parameters/0/schema`: string,
       `modifiedAt`?: NullOrStringOrNumeric2;
       `memberCount`?: numeric;
       `presentCount`?: numeric;
-      `danglingCount`?: numeric;
-      `claimedCount`?: numeric
+      `danglingCount`?: numeric
     })[];
     `grants`?: ({
       `username`?: string;
@@ -19850,6 +20648,13 @@ op `getAdminRoles`(`parameters/0/schema`: string,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/rbac/grant",
   "post",
   #{
@@ -19860,6 +20665,10 @@ op `getAdminRoles`(`parameters/0/schema`: string,
     `responses`:#{
       `200`:#{
         `description`:"What was granted, and where the membership was written. `changed: false` means they already held it.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `400`:#{
@@ -19876,15 +20685,23 @@ op `getAdminRoles`(`parameters/0/schema`: string,
   })
 op `grantAdminRole`(@js(#{`examples`:#[#{`username`:"rcbj",`role`:"write"}]}) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"The name they sign in as — the same string that appears in a token's `sub` and on /admin/users."
+      `description`:"The name they sign in as — the same string that appears in a token's `sub` and on /admin/users.",`pattern`:"^[^,=+<>#;\"\\\\]*[^,=+<>#;\"\\\\\\s][^,=+<>#;\"\\\\]*$",`x-handler-refuses`:#["pattern"]
     }) `username`: string;
     @js(#{`description`:"`write` includes `read`."}) `role`: "read" | "write" | "security"
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors61`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors61`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/rbac/revoke",
   "post",
   #{
@@ -19895,6 +20712,10 @@ op `grantAdminRole`(@js(#{`examples`:#[#{`username`:"rcbj",`role`:"write"}]}) `r
     `responses`:#{
       `200`:#{
         `description`:"What was removed, and whether the roster is now empty.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `400`:#{
@@ -19910,12 +20731,331 @@ op `grantAdminRole`(@js(#{`examples`:#[#{`username`:"rcbj",`role`:"write"}]}) `r
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `revokeAdminRole`(@js(#{`examples`:#[#{`username`:"rcbj",`role`:"read"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"Who to take it from."}) `username`: string;
+    @js(#{`description`:"Who to take it from.",`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `username`: string;
     `role`: "read" | "write" | "security"
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors62`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors62`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@js(#{
+    `description`:"An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`.",
+    `$byOperation`:#{
+      `key`:"operationId",
+      `member`:"body",
+      `from`:"requestBody",
+      `operations`:#[
+        "removeRealm",
+        "grantAdminRole",
+        "addRoleMember",
+        "addRoleConferringClient",
+        "addGroupMember",
+        "revokeAdminRole",
+        "buildPkiRoot",
+        "buildPkiScope",
+        "reissuePkiUseCase",
+        "rekeyPkiCaIntoHsm",
+        "revokePkiCertificate",
+        "importPkiCa",
+        "addTrustAnchors",
+        "removeTrustAnchor",
+        "addSignerTrustAnchors",
+        "removeSignerTrustAnchor",
+        "rotateSigningKeys",
+        "rotateSigningKeysEmergency",
+        "pinPkiKeyPair",
+        "unpinPkiKeyPair",
+        "rotateKek",
+        "setSetting",
+        "setSettings",
+        "resetSetting",
+        "resetAllSettings",
+        "setRealmSetting",
+        "unsetRealmSetting"
+      ]
+    }
+  }) @component model `DualControlRequest` {
+    @js(#{`description`:"The held act's id, `dc_` and 22 characters."}) `id`: string;
+    @js(#{
+      `description`:"`pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`."
+    }) `status`: "pending" | "approved" | "done" | "failed" | "refused" | "withdrawn" | "expired";
+    @js(#{`description`:"The /admin-api operation that was asked for."}) `operationId`: string;
+    @js(#{`description`:"What it does, in a sentence."}) `what`?: string;
+    @js(#{`description`:"The operation's action, the last segment of its path."}) `action`?: string;
+    @js(#{
+      `description`:"The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which."
+    }) `body`?: unknown;
+    @js(#{`description`:"Who asked for it."}) `requester`: string;
+    @js(#{`description`:"The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`."}) `authority`: string;
+    `createdAt`?: string;
+    `expiresAt`?: string;
+    @js(#{`description`:"Who decided it, or withdrew it."}) `decidedBy`?: string;
+    `decidedAt`?: string;
+    `reason`?: string;
+    @js(#{`description`:"How the act answered when it ran."}) `outcome`?: {`status`?: integer; `ok`?: boolean; `errors`?: (string)[]}
+  }
+
+@js(#{
+    `description`:"Whether two-person approval (#2166) is on in this realm and IN FORCE: when fewer than two people could decide an act needing an authority, that act runs at once (STS-ADMIN-0976) rather than lock the realm out, and `why` says so."
+  }) @component model `DualControlState` {
+    `on`: boolean;
+    `lifetimeHours`?: integer;
+    @js(#{`description`:"Per authority, how many people could decide an act needing it."}) `authorities`?: ({`authority`: string; `holders`: integer; `inForce`: boolean})[];
+    `inForce`: boolean;
+    `why`?: string;
+    @js(#{`description`:"How many acts are waiting."}) `pending`?: integer
+  }
+
+@js(#{
+    `description`:"Two-person approval is on and this act is one it holds (#2166): it was stored, not done."
+  }) @component model `DualControlHeld` {
+    `ok`: boolean;
+    @js(#{`description`:"Always true: the act waits for a second administrator."}) `pending`: boolean;
+    `message`?: string;
+    `approval`: `DualControlRequest`
+  }
+
+@endpoint("/admin-api/approvals",
+  "get",
+  #{
+    `operationId`:"getApprovals",
+    `summary`:"Administrator acts held for a second administrator",
+    `description`:"TWO-PERSON APPROVAL (#2166, ASVS 5.0.0 2.3.5), off by default (`admin.dualControl`, per realm). With it on, the acts `table` lists are not done when the first administrator asks: each is stored and answered 202 with its id, and waits here until a second, different administrator holding the same authority approves or refuses it, its requester withdraws it, or it expires (`admin.dualControlLifetimeHours`).\n\n`state` says whether the control is on and IN FORCE: when fewer than two people could decide an act, the act runs at once and the audit row says nobody approved it (STS-ADMIN-0976), so that a realm can never be locked out. `requests` lists every held act this realm keeps, pending ones first; with `id`, `request` is that one. `you` is the caller's name, so a page can tell its own requests from others'.\n\n**Mirrors** `GET /admin/approvals` on the admin console.",
+    `tags`:#["Admin roles"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The control's state, the table and the held acts.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{
+        `name`:"id",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"One held act's id, as a 202 answer named it."
+      }
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getApprovals`(`parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: {
+    `state`: `DualControlState`;
+    `table`: ({`operationId`: string; `what`: string; `conditional`: boolean})[];
+    `requests`: (`DualControlRequest`)[];
+    `request`?: `DualControlRequest` | null;
+    `you`?: string
+  },
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/approvals/approve",
+  "post",
+  #{
+    `operationId`:"approveHeldAct",
+    `summary`:"Approve a held act, which then runs",
+    `description`:"The approver must be a PERSON, not the one who asked, holding the authority the act needs (`authority`), and must have signed in within `account.recentAuthMinutes` (401 `insufficient_user_authentication` otherwise, as RFC 9470 says). The stored operation then runs through its own handler as the requester's act, its body checked against the operation's schema again and the state as it is now; the requester must still hold the authority. `result` is the act's own answer, and the audit row names both people.\n\n**Mirrors** `POST /admin/approvals` on the admin console.",
+    `tags`:#["Admin roles"],
+    `responses`:#{
+      `200`:#{
+        `description`:"Approved, and the act ran: `result` is its answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `202`:#{
+        `description`:"Approved, and the act is still running after the time limit: its outcome is not known yet, nothing it did is undone, and the request stays approved until it answers.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"Sign in again: the approver's sign-in is older than `account.recentAuthMinutes`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"This caller may not decide it: the requester, not a person, or without the authority.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such held act in this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `409`:#{
+        `description`:"It is no longer pending, or it was approved and the act was refused, or failed and was undone, when it ran (`result` is its answer).",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `approveHeldAct`(@js(#{`examples`:#[#{`id`:"dc_no-such-request"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The held act's id."}) `id`: string;
+    @js(#{`description`:"Why, for the audit row."}) `reason`?: string
+  },
+  `responses/200/content/application~1json/schema`: `DualControlDecision`,
+  `responses/202/content/application~1json/schema`: `DualControlDecision`,
+  `responses/400/content/application~1json/schema`: `DualControlDecision`,
+  `responses/401/content/application~1json/schema`: `DualControlDecision`,
+  `responses/403/content/application~1json/schema`: `DualControlDecision`,
+  `responses/404/content/application~1json/schema`: `DualControlDecision`,
+  `responses/409/content/application~1json/schema`: `DualControlDecision`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/approvals/refuse",
+  "post",
+  #{
+    `operationId`:"refuseHeldAct",
+    `summary`:"Refuse a held act",
+    `description`:"The same people may refuse as may approve: a person, not the one who asked, holding the act's authority. Nothing runs.\n\n**Mirrors** `POST /admin/approvals` on the admin console.",
+    `tags`:#["Admin roles"],
+    `responses`:#{
+      `200`:#{
+        `description`:"Refused.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"This caller may not decide it.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such held act in this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `409`:#{
+        `description`:"It is no longer pending.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `refuseHeldAct`(@js(#{`examples`:#[#{`id`:"dc_no-such-request",`reason`:"Not agreed."}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The held act's id."}) `id`: string;
+    @js(#{`description`:"Why, for the audit row and the requester."}) `reason`?: string
+  },
+  `responses/200/content/application~1json/schema`: `DualControlDecision`,
+  `responses/400/content/application~1json/schema`: `DualControlDecision`,
+  `responses/403/content/application~1json/schema`: `DualControlDecision`,
+  `responses/404/content/application~1json/schema`: `DualControlDecision`,
+  `responses/409/content/application~1json/schema`: `DualControlDecision`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/approvals/withdraw",
+  "post",
+  #{
+    `operationId`:"withdrawHeldAct",
+    `summary`:"Withdraw an act you asked for",
+    `description`:"Only the administrator who asked for the act may withdraw it. Nothing runs.\n\n**Mirrors** `POST /admin/approvals` on the admin console.",
+    `tags`:#["Admin roles"],
+    `responses`:#{
+      `200`:#{
+        `description`:"Withdrawn.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"Somebody else asked for it.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such held act in this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `409`:#{
+        `description`:"It is no longer pending.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `withdrawHeldAct`(@js(#{`examples`:#[#{`id`:"dc_no-such-request"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The held act's id."}) `id`: string;
+    @js(#{`description`:"Why, for the audit row."}) `reason`?: string
+  },
+  `responses/200/content/application~1json/schema`: `DualControlDecision`,
+  `responses/400/content/application~1json/schema`: `DualControlDecision`,
+  `responses/403/content/application~1json/schema`: `DualControlDecision`,
+  `responses/404/content/application~1json/schema`: `DualControlDecision`,
+  `responses/409/content/application~1json/schema`: `DualControlDecision`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@js(#{
+    `description`:"A decision on a held act (#2166): the held act as it now stands, and for an approval the act's own answer.",
+    `$byOperation`:#{
+      `key`:"approval/operationId",
+      `member`:"result",
+      `from`:"responses",
+      `operations`:#[
+        "removeRealm",
+        "grantAdminRole",
+        "addRoleMember",
+        "addRoleConferringClient",
+        "addGroupMember",
+        "revokeAdminRole",
+        "buildPkiRoot",
+        "buildPkiScope",
+        "reissuePkiUseCase",
+        "rekeyPkiCaIntoHsm",
+        "revokePkiCertificate",
+        "importPkiCa",
+        "addTrustAnchors",
+        "removeTrustAnchor",
+        "addSignerTrustAnchors",
+        "removeSignerTrustAnchor",
+        "rotateSigningKeys",
+        "rotateSigningKeysEmergency",
+        "pinPkiKeyPair",
+        "unpinPkiKeyPair",
+        "rotateKek",
+        "setSetting",
+        "setSettings",
+        "resetSetting",
+        "resetAllSettings",
+        "setRealmSetting",
+        "unsetRealmSetting"
+      ]
+    }
+  }) @component model `DualControlDecision` {
+    `ok`?: boolean;
+    `message`?: string;
+    `errors`?: (string)[];
+    `error`?: string;
+    `error_description`?: string;
+    `approval`?: `DualControlRequest`;
+    @js(#{
+      `description`:"The approved operation's own answer, held to that operation's answer models (#2671): `approval.operationId` says which."
+    }) `result`?: unknown
+  }
   
 
 @endpoint("/admin-api/mfa",
@@ -20026,6 +21166,13 @@ op `getMultiFactor`(`parameters/0/schema`: string,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/mfa/clear-totp",
   "post",
   #{
@@ -20050,12 +21197,93 @@ op `getMultiFactor`(`parameters/0/schema`: string,
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `clearAuthenticatorApp`(@js(#{`examples`:#[#{`username`:"alice"}]}) `requestBody/content/application~1json/schema`: WithDescriptionEvidenceDescriptionEtc6,
+op `clearAuthenticatorApp`(@js(#{`examples`:#[#{`username`:"alice",`evidence`:"Identity checked by video call against photo ID"}]}) `requestBody/content/application~1json/schema`: WithDescriptionEvidenceDescriptionEtc6,
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors20`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors20`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/admin-api/mfa/clear-hotp",
+  "post",
+  #{
+    `operationId`:"clearHotpToken",
+    `summary`:"Clear somebody's one-time code token (HOTP) (#1955)",
+    `description`:"The way back for somebody who lost the token their HOTP credential is on (a YubiKey's OTP slot, or a token imported from its vendor's PSKC file): the shared secret is on it and this service cannot reach it. It cannot lock anybody out — a one-time code is never a primary credential here — and the sessions its codes signed in end (`sessionsEnded`, #722). An imported token lost with a YubiKey is better reported lost on Directory → Hardware tokens, which retires every credential on it at once. Clearing one nobody holds answers 400.\n\n**Mirrors** `POST /admin/users` on the admin console.",
+    `tags`:#["Multi-factor authentication"],
+    `responses`:#{
+      `200`:#{
+        `description`:"Whose token was cleared, and the sessions its codes signed in, which were ended.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `clearHotpToken`(@js(#{`examples`:#[#{`username`:"alice",`evidence`:"Identity checked by video call against photo ID"}]}) `requestBody/content/application~1json/schema`: WithDescriptionEvidenceDescriptionEtc6,
+  `responses/200/content/application~1json/schema`: `WithOkMessageErrors20`,
+  `responses/400/content/application~1json/schema`: `WithOkMessageErrors20`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/admin-api/mfa/clear-yubi",
+  "post",
+  #{
+    `operationId`:"clearYubiOtp",
+    `summary`:"Clear somebody's YubiKey OTP (#1955)",
+    `description`:"The way back for somebody who lost the YubiKey their OTP credential is on. The AES key is held here, so clearing removes it from the entry and retires the public identity. It cannot lock anybody out — a YubiKey OTP is never a primary credential here — and the sessions its passwords signed in end (`sessionsEnded`, #722). A token lost with the key is better reported lost on Directory → Hardware tokens, which retires every credential on it at once. Clearing one nobody holds answers 400.\n\n**Mirrors** `POST /admin/users` on the admin console.",
+    `tags`:#["Multi-factor authentication"],
+    `responses`:#{
+      `200`:#{
+        `description`:"Whose credential was cleared, and the sessions its passwords signed in, which were ended.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `clearYubiOtp`(@js(#{`examples`:#[#{`username`:"alice",`evidence`:"Identity checked by video call against photo ID"}]}) `requestBody/content/application~1json/schema`: WithDescriptionEvidenceDescriptionEtc6,
+  `responses/200/content/application~1json/schema`: `WithOkMessageErrors20`,
+  `responses/400/content/application~1json/schema`: `WithOkMessageErrors20`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/mfa/clear-key",
   "post",
   #{
@@ -20080,8 +21308,8 @@ op `clearAuthenticatorApp`(@js(#{`examples`:#[#{`username`:"alice"}]}) `requestB
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `clearSecurityKey`(@js(#{`examples`:#[#{`username`:"alice",`credentialId`:"q1w2e3r4"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log."}) `evidence`?: string;
+op `clearSecurityKey`(@js(#{`examples`:#[#{`username`:"alice",`credentialId`:"q1w2e3r4",`evidence`:"Identity checked by video call against photo ID"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"How the person's identity was verified, in at least 8 characters. Product mode requires it, and it is recorded in the audit log. The text is trimmed first, so 8 characters of white space do not count; a longer text is cut to 500 characters in the audit row."}) `evidence`?: string;
     `username`: string;
     @js(#{`description`:"Accepted for `username`."}) `user`?: string;
     @js(#{`description`:"base64url, as WebAuthn produced it."}) `credentialId`: string
@@ -20091,6 +21319,13 @@ op `clearSecurityKey`(@js(#{`examples`:#[#{`username`:"alice",`credentialId`:"q1
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/mfa/clear-email-factor",
   "post",
   #{
@@ -20115,7 +21350,7 @@ op `clearSecurityKey`(@js(#{`examples`:#[#{`username`:"alice",`credentialId`:"q1
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `clearEmailFactor`(@js(#{`examples`:#[#{`username`:"alice"}]}) `requestBody/content/application~1json/schema`: WithDescriptionEvidenceDescriptionEtc6,
+op `clearEmailFactor`(@js(#{`examples`:#[#{`username`:"alice",`evidence`:"Identity checked by video call against photo ID"}]}) `requestBody/content/application~1json/schema`: WithDescriptionEvidenceDescriptionEtc6,
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors21`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors21`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -20534,7 +21769,7 @@ op `getIssuedSet`(@js(#{`examples`:#["no-such-set"]}) `parameters/0/schema`: str
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `revokeToken`(@js(#{`examples`:#[#{`target`:"a1b2c3d4e5f6g7h8i9j0kl"}]}) `requestBody/content/application~1json/schema`: WithDescriptionTargetDescriptionEtc6,
+op `revokeToken`(@js(#{`description`:"At least one of `target`, `jti` or `token` must be given and not blank (checked in that order).",`examples`:#[#{`target`:"a1b2c3d4e5f6g7h8i9j0kl"}]}) `requestBody/content/application~1json/schema`: WithDescriptionTargetDescriptionEtc6,
   `responses/200/content/application~1json/schema`: WithOkMessageErrorsEtc42,
   `responses/400/content/application~1json/schema`: WithOkMessageErrorsEtc42,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -20564,7 +21799,7 @@ op `revokeToken`(@js(#{`examples`:#[#{`target`:"a1b2c3d4e5f6g7h8i9j0kl"}]}) `req
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `restoreToken`(@js(#{`examples`:#[#{`target`:"a1b2c3d4e5f6g7h8i9j0kl"}]}) `requestBody/content/application~1json/schema`: WithDescriptionTargetDescriptionEtc6,
+op `restoreToken`(@js(#{`description`:"At least one of `target`, `jti` or `token` must be given and not blank (checked in that order).",`examples`:#[#{`target`:"a1b2c3d4e5f6g7h8i9j0kl"}]}) `requestBody/content/application~1json/schema`: WithDescriptionTargetDescriptionEtc6,
   `responses/200/content/application~1json/schema`: WithOkMessageErrorsEtc42,
   `responses/400/content/application~1json/schema`: WithOkMessageErrorsEtc42,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -20596,7 +21831,7 @@ op `restoreToken`(@js(#{`examples`:#[#{`target`:"a1b2c3d4e5f6g7h8i9j0kl"}]}) `re
   })
 op `revokeIssuedArtifact`(@js(#{`examples`:#[#{`artifact`:"artifact-12"}]}) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"The `key` off a row of GET /admin-api/tokens. This service's own handle and NOT the protocol's — a Kerberos ticket carries no identifier anybody can quote, so `identifier` cannot address every row and this can."
+      `description`:"The `key` off a row of GET /admin-api/tokens. This service's own handle and NOT the protocol's — a Kerberos ticket carries no identifier anybody can quote, so `identifier` cannot address every row and this can. Must not be empty or blank; `key` is accepted in its place."
     }) `artifact`: string;
     @js(#{`description`:"Accepted for `artifact`."}) `key`?: string
   },
@@ -20630,7 +21865,7 @@ op `revokeIssuedArtifact`(@js(#{`examples`:#[#{`artifact`:"artifact-12"}]}) `req
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `restoreIssuedArtifact`(@js(#{`examples`:#[#{`artifact`:"artifact-12"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The `key` off a row of GET /admin-api/tokens."}) `artifact`: string;
+    @js(#{`description`:"The `key` off a row of GET /admin-api/tokens. Must not be empty or blank; `key` is accepted in its place."}) `artifact`: string;
     @js(#{`description`:"Accepted for `artifact`."}) `key`?: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors64`,
@@ -20756,7 +21991,7 @@ op `revokeTokensByKind`(@js(#{`examples`:#[#{`kind`:"access_token"}]}) `requestB
   })
 op `revokeTokensBySubject`(@js(#{
     `examples`:#[#{`subject`:"urn:uuid:016dc8f1-1bc4-55d9-9657-9b2ebb3cd4d2"}]
-  }) `requestBody/content/application~1json/schema`: {`subject`: string},
+  }) `requestBody/content/application~1json/schema`: {@js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `subject`: string},
   `responses/200/content/application~1json/schema`: WithOkMessageErrorsEtc56,
   `responses/400/content/application~1json/schema`: WithOkMessageErrorsEtc56,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -20786,7 +22021,7 @@ op `revokeTokensBySubject`(@js(#{
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `revokeTokensByUser`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/content/application~1json/schema`: {`user`: string},
+op `revokeTokensByUser`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/content/application~1json/schema`: {@js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `user`: string},
   `responses/200/content/application~1json/schema`: WithOkMessageErrorsEtc56,
   `responses/400/content/application~1json/schema`: WithOkMessageErrorsEtc56,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -21037,6 +22272,10 @@ op `updateRealm`(@js(#{`examples`:#[#{`id`:"acme",`name`:"Acme Corporation (stag
         `description`:"The realm and the key, in `realm` and `key`.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `400`:#{
         `description`:"The operation was refused; `errors` says why and nothing changed.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -21053,6 +22292,7 @@ op `setRealmSetting`(@js(#{
     `examples`:#[#{`id`:"acme",`key`:"saml.organizationName",`value`:"Acme"}]
   }) `requestBody/content/application~1json/schema`: {`id`: string; `key`: string; `value`: unknown},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors66`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors66`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -21069,6 +22309,10 @@ op `setRealmSetting`(@js(#{
         `description`:"The realm and the key, in `realm` and `key`.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `400`:#{
         `description`:"The operation was refused; `errors` says why and nothing changed.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -21083,10 +22327,18 @@ op `setRealmSetting`(@js(#{
   })
 op `unsetRealmSetting`(@js(#{`examples`:#[#{`id`:"acme",`key`:"saml.organizationName"}]}) `requestBody/content/application~1json/schema`: {`id`: string; `key`: string},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors66`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors66`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/realms/remove",
   "post",
   #{
@@ -21097,6 +22349,10 @@ op `unsetRealmSetting`(@js(#{`examples`:#[#{`id`:"acme",`key`:"saml.organization
     `responses`:#{
       `200`:#{
         `description`:"The realm id, in `realm`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `400`:#{
@@ -21113,6 +22369,7 @@ op `unsetRealmSetting`(@js(#{`examples`:#[#{`id`:"acme",`key`:"saml.organization
   })
 op `removeRealm`(@js(#{`examples`:#[#{`id`:"acme"}]}) `requestBody/content/application~1json/schema`: {`id`: string},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors66`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors66`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -21195,6 +22452,10 @@ op `getConfigDump`(@js(#{`description`:"The configuration dump."}) `responses/20
         `description`:"The setting as it now stands, in `setting`.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `400`:#{
         `description`:"The operation was refused; `errors` says why and nothing changed.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -21208,12 +22469,13 @@ op `getConfigDump`(@js(#{`description`:"The configuration dump."}) `responses/20
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `setSetting`(@js(#{`examples`:#[#{`key`:"saml.organizationName",`value`:"Example"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The dot path, as GET /admin-api/config lists it."}) `key`: string;
+    @js(#{`description`:"The dot path, as GET /admin-api/config lists it. Must be a setting key GET /admin-api/config lists; any other is refused as unknown."}) `key`: string;
     @js(#{
       `description`:"A string is always accepted and is coerced to the setting's type, so the environment spelling works here too; a JSON number, boolean or array of strings is accepted where the type takes one."
     }) `value`: unknown
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors67`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors67`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -21230,6 +22492,10 @@ op `setSetting`(@js(#{`examples`:#[#{`key`:"saml.organizationName",`value`:"Exam
         `description`:"What was applied, in `applied`, and what actually changed, in `changed`.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `400`:#{
         `description`:"The operation was refused; `errors` says why and nothing changed.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -21243,11 +22509,12 @@ op `setSetting`(@js(#{`examples`:#[#{`key`:"saml.organizationName",`value`:"Exam
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `setSettings`(@js(#{
-    `description`:"One property per setting, named by its dot path.",
+    `description`:"One property per setting, named by its dot path. At least one member name must be a setting key that GET /admin-api/config lists; unknown names are skipped, and a body with none is refused (STS-ADMIN-0565).",
     `examples`:#[#{`oid4vci.batchSize`:8,`oid4vci.offerUsername`:"alice"}],
     `additionalProperties`:true
   }) `requestBody/content/application~1json/schema`: {},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors68`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors68`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -21264,6 +22531,10 @@ op `setSettings`(@js(#{
         `description`:"The setting as it now stands, in `setting`.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `400`:#{
         `description`:"The operation was refused; `errors` says why and nothing changed.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -21276,8 +22547,9 @@ op `setSettings`(@js(#{
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `resetSetting`(@js(#{`examples`:#[#{`key`:"saml.organizationName"}]}) `requestBody/content/application~1json/schema`: {`key`: string},
+op `resetSetting`(@js(#{`examples`:#[#{`key`:"saml.organizationName"}]}) `requestBody/content/application~1json/schema`: {@js(#{`description`:"Must be a setting key GET /admin-api/config lists; any other is refused as unknown."}) `key`: string},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors67`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors67`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -21297,6 +22569,10 @@ op `resetSetting`(@js(#{`examples`:#[#{`key`:"saml.organizationName"}]}) `reques
         `description`:"The keys that were cleared, in `cleared`.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `400`:#{
         `description`:"The operation was refused; `errors` says why and nothing changed.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -21311,6 +22587,7 @@ op `resetSetting`(@js(#{`examples`:#[#{`key`:"saml.organizationName"}]}) `reques
   })
 op `resetAllSettings`(`requestBody/content/application~1json/schema`: {},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors69`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors69`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -21703,6 +22980,145 @@ op `getWsFedSettings`(`responses/200/content/application~1json/schema`: `WithPag
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@endpoint("/admin-api/hardware-tokens-settings",
+  "get",
+  #{
+    `operationId`:"getHardwareTokensSettings",
+    `summary`:"The hardware-token mechanism's page and its setting",
+    `description`:"The Hardware tokens group (#2049): `hardwareTokens.hardwareClaims`, which decides whether a PKINIT inference and a passkey without trusted attestation still earn `hwk` (`inference`, the default) or only recorded attestation evidence does (`evidence`). The page says what a token register is: a token recorded only from its own attestation (FIDO enterprise attestation, a YubiKey PIV attestation) or a vendor's PSKC file, the evidence a sign-in earns, the XACML token attributes, and what reporting one lost retires. The tokens are `GET /hardware-tokens`. The setting was in the Devices group until #2049; its key, variable and default did not change.\n\nTHERE IS NO POST BESIDE THIS ONE and that is not a gap: every form on the console page this mirrors posts `set-many` to /admin/config, so `POST /admin-api/config/set-many` is already the operation for it. One store, one action, two doors.\n\n**Mirrors** `GET /admin/hardware-tokens-settings` on the admin console.\n\nThe reply also carries `protocolEndpoints`: every endpoint of this family in the realm the call arrived in, as `{ name, methods, url }` (plus `route` for an HTTP endpoint, `transport` for a socket, and `registered: false` for a route the router no longer has).",
+    `tags`:#["Hardware tokens"],
+    `responses`:#{
+      `200`:#{
+        `description`:"What the page says, and the settings it draws — described rows carrying each value's source and whether it can be changed while the service runs.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getHardwareTokensSettings`(`responses/200/content/application~1json/schema`: `WithPageTitleWhat2`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/piv",
+  "get",
+  #{
+    `operationId`:"getPivSettings",
+    `summary`:"The PIV and CAC smart-card settings",
+    `description`:"The PIV group (#2049), every `piv.*` setting: the attestation roots, whether a PIV profile requires a YubiKey PIV attestation, the weakest PIN and touch policies an attested key may have, whether a `piv-card-auth` certificate signs in, `piv-key-management` key escrow, and the outside PIV and CAC issuers mapped by FIPS 201 card UUID with the policies they must assert. Issuing a slot certificate is `POST /hardware-tokens/enrol-piv`. These were in the Devices group until #2049; keys, variables and defaults did not change.\n\nTHERE IS NO POST BESIDE THIS ONE and that is not a gap: every form on the console page this mirrors posts `set-many` to /admin/config, so `POST /admin-api/config/set-many` is already the operation for it. One store, one action, two doors.\n\n**Mirrors** `GET /admin/piv` on the admin console.\n\nThe reply also carries `protocolEndpoints`: every endpoint of this family in the realm the call arrived in, as `{ name, methods, url }` (plus `route` for an HTTP endpoint, `transport` for a socket, and `registered: false` for a route the router no longer has).",
+    `tags`:#["Hardware tokens"],
+    `responses`:#{
+      `200`:#{
+        `description`:"What the page says, and the settings it draws — described rows carrying each value's source and whether it can be changed while the service runs.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getPivSettings`(`responses/200/content/application~1json/schema`: `WithPageTitleWhat2`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/yubiotp",
+  "get",
+  #{
+    `operationId`:"getYubiOtpSettings",
+    `summary`:"The YubiKey OTP settings",
+    `description`:"The YubiKey OTP group (#2049): `yubiotp.offered` (enrolment, assignment and a claim), `yubiotp.ykval` (whether `/wsapi/2.0/verify` answers YK-VAL 2.0) and `yubiotp.allowPlaintextImport`. Yubico OTP is checked by this service with the AES key it holds, so a sign-in is `amr otp` and never `hwk`. The first two were in the TOTP MFA group and the third in Devices until #2049; keys, variables and defaults did not change.\n\nTHERE IS NO POST BESIDE THIS ONE and that is not a gap: every form on the console page this mirrors posts `set-many` to /admin/config, so `POST /admin-api/config/set-many` is already the operation for it. One store, one action, two doors.\n\n**Mirrors** `GET /admin/yubiotp` on the admin console.\n\nThe reply also carries `protocolEndpoints`: every endpoint of this family in the realm the call arrived in, as `{ name, methods, url }` (plus `route` for an HTTP endpoint, `transport` for a socket, and `registered: false` for a route the router no longer has).",
+    `tags`:#["Hardware tokens"],
+    `responses`:#{
+      `200`:#{
+        `description`:"What the page says, and the settings it draws — described rows carrying each value's source and whether it can be changed while the service runs.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getYubiOtpSettings`(`responses/200/content/application~1json/schema`: `WithPageTitleWhat2`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/oath-tokens",
+  "get",
+  #{
+    `operationId`:"getOathTokensSettings",
+    `summary`:"The OATH token settings",
+    `description`:"The OATH tokens group (#2049): the three `hotp.*` settings (RFC 4226's code length, look-ahead and resynchronisation window) and `pskc.allowPlaintextImport`, whether product mode accepts a vendor's PSKC seed file (RFC 6030) whose secrets are not encrypted. The imported tokens are `GET /hardware-tokens/oath`. The `hotp.*` rows were in the TOTP MFA group and the PSKC one in Devices until #2049; keys, variables and defaults did not change.\n\nTHERE IS NO POST BESIDE THIS ONE and that is not a gap: every form on the console page this mirrors posts `set-many` to /admin/config, so `POST /admin-api/config/set-many` is already the operation for it. One store, one action, two doors.\n\n**Mirrors** `GET /admin/oath-tokens` on the admin console.\n\nThe reply also carries `protocolEndpoints`: every endpoint of this family in the realm the call arrived in, as `{ name, methods, url }` (plus `route` for an HTTP endpoint, `transport` for a socket, and `registered: false` for a route the router no longer has).",
+    `tags`:#["Hardware tokens"],
+    `responses`:#{
+      `200`:#{
+        `description`:"What the page says, and the settings it draws — described rows carrying each value's source and whether it can be changed while the service runs.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getOathTokensSettings`(`responses/200/content/application~1json/schema`: `WithPageTitleWhat2`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/ssh-user-ca",
+  "get",
+  #{
+    `operationId`:"getSshUserCaSettings",
+    `summary`:"The SSH user certificate authority's settings",
+    `description`:"The SSH user certificates group (#2049), every `pki.ssh*` setting: the algorithms the realm's OpenSSH user CA signs in, the two post-quantum rules, the longest certificate with and without hardware evidence, the extensions a certificate carries and the groups whose names may be principals. The CA's public key is `GET /pki/ssh-user-ca/{scope}` and its revocation list `GET /pki/ssh-user-krl/{scope}`. These were in the PKI group until #2049 and kept their `pki.` keys, variables and defaults.\n\nTHERE IS NO POST BESIDE THIS ONE and that is not a gap: every form on the console page this mirrors posts `set-many` to /admin/config, so `POST /admin-api/config/set-many` is already the operation for it. One store, one action, two doors.\n\n**Mirrors** `GET /admin/ssh-user-ca` on the admin console.\n\nThe reply also carries `protocolEndpoints`: every endpoint of this family in the realm the call arrived in, as `{ name, methods, url }` (plus `route` for an HTTP endpoint, `transport` for a socket, and `registered: false` for a route the router no longer has).",
+    `tags`:#["Hardware tokens"],
+    `responses`:#{
+      `200`:#{
+        `description`:"What the page says, and the settings it draws — described rows carrying each value's source and whether it can be changed while the service runs.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getSshUserCaSettings`(`responses/200/content/application~1json/schema`: `WithPageTitleWhat2`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/openpgp-settings",
+  "get",
+  #{
+    `operationId`:"getOpenPgpSettings",
+    `summary`:"The OpenPGP settings",
+    `description`:"The OpenPGP group, every `openpgp.*` setting: the Web Key Directory's switch and domains, the algorithms a registered key may use (RFC 9580 and RFC 9980's composites), the smallest RSA key, the two post-quantum rules, the registration challenge's lifetime and the proof signature's clock skew. One person's key is `GET /openpgp`. Until #2049 the group was homed on Directory → OpenPGP keys, which drew no settings form.\n\nTHERE IS NO POST BESIDE THIS ONE and that is not a gap: every form on the console page this mirrors posts `set-many` to /admin/config, so `POST /admin-api/config/set-many` is already the operation for it. One store, one action, two doors.\n\n**Mirrors** `GET /admin/openpgp-settings` on the admin console.\n\nThe reply also carries `protocolEndpoints`: every endpoint of this family in the realm the call arrived in, as `{ name, methods, url }` (plus `route` for an HTTP endpoint, `transport` for a socket, and `registered: false` for a route the router no longer has).",
+    `tags`:#["OpenPGP"],
+    `responses`:#{
+      `200`:#{
+        `description`:"What the page says, and the settings it draws — described rows carrying each value's source and whether it can be changed while the service runs.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getOpenPgpSettings`(`responses/200/content/application~1json/schema`: `WithPageTitleWhat2`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+
 @endpoint("/admin-api/tls",
   "get",
   #{
@@ -21784,12 +23200,12 @@ op `setTokenLifetimes`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"Access token lifetime (s)"}) `oauth2.accessTokenTtlS`?: integer;
-    @js(#{`description`:"ID Token lifetime (s)"}) `oauth2.idTokenTtlS`?: integer;
-    @js(#{`description`:"Refresh token lifetime (s)"}) `oauth2.refreshTokenTtlS`?: integer;
+    @js(#{`description`:"Access token lifetime (s)",`minimum`:30,`maximum`:2592000,`multipleOf`:30,`x-handler-refuses`:#["minimum","maximum","multipleOf"]}) `oauth2.accessTokenTtlS`?: integer;
+    @js(#{`description`:"ID Token lifetime (s)",`minimum`:30,`maximum`:2592000,`multipleOf`:30,`x-handler-refuses`:#["minimum","maximum","multipleOf"]}) `oauth2.idTokenTtlS`?: integer;
+    @js(#{`description`:"Refresh token lifetime (s)",`minimum`:30,`maximum`:2592000,`multipleOf`:30,`x-handler-refuses`:#["minimum","maximum","multipleOf"]}) `oauth2.refreshTokenTtlS`?: integer;
     @js(#{`description`:"Refresh token idle timeout (s)"}) `oauth2.refreshIdleSeconds`?: integer;
     @js(#{`description`:"Revoke refresh tokens on sign-out"}) `oauth2.revokeRefreshOnLogout`?: boolean;
-    @js(#{`description`:"Token clock skew (s)"}) `oauth2.clockSkewS`?: integer
+    @js(#{`description`:"Token clock skew (s)",`minimum`:0,`maximum`:300,`multipleOf`:30,`x-handler-refuses`:#["minimum","maximum","multipleOf"]}) `oauth2.clockSkewS`?: integer
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors70`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors70`,
@@ -22054,7 +23470,7 @@ op `addAttributeClaim`(@js(#{
   }) `requestBody/content/application~1json/schema`: {
     `set`: "access_token" | "id_token";
     `name`: string;
-    @js(#{`description`:"The directory attribute."}) `attribute`: string;
+    @js(#{`description`:"The directory attribute.",`pattern`:"^\\s*[A-Za-z][A-Za-z0-9-]*\\s*$",`x-handler-refuses`:#["pattern"]}) `attribute`: string;
     @js(#{`description`:"Every value rather than the first."}) `multi`?: boolean;
     @js(#{
       `description`:"The JSON type of each value, in a JWT or UserInfo set. Ignored by the SAML sets."
@@ -22331,7 +23747,7 @@ op `getUserInfoClaims`(@js(#{`default`:"alice",`examples`:#["alice"]}) `paramete
   })
 op `addUserInfoClaim`(@js(#{`examples`:#[#{`set`:"userinfo",`name`:"dept",`value`:"engineering"}]}) `requestBody/content/application~1json/schema`: {
     `set`: "userinfo";
-    `name`: string;
+    @js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `name`: string;
     @js(#{`description`:"May carry a \${...} placeholder."}) `value`?: string;
     @js(#{
       `description`:"The Kerberos PAC set only (#493): the PAC claim type. Defaults to string; ignored by the other sets."
@@ -22375,7 +23791,7 @@ op `addUserInfoAttributeClaim`(@js(#{
   }) `requestBody/content/application~1json/schema`: {
     `set`: "userinfo";
     `name`: string;
-    @js(#{`description`:"The directory attribute."}) `attribute`: string;
+    @js(#{`description`:"The directory attribute. Never a secret, a binary value or an attribute this service keeps: userPassword, audio, jpegPhoto, photo, userCertificate, userPKCS12, userSMIMECertificate, or one starting sts, hoba, app or pwd (matched without regard to case).",`pattern`:"^[A-Za-z][A-Za-z0-9-]*$",`x-handler-refuses`:#["pattern"]}) `attribute`: string;
     @js(#{`description`:"Every value rather than the first."}) `multi`?: boolean;
     @js(#{
       `description`:"The JSON type of each value, in a JWT or UserInfo set. Ignored by the SAML sets."
@@ -22716,7 +24132,7 @@ op `addSamlDirectoryAttributeClaim`(@js(#{
   }) `requestBody/content/application~1json/schema`: {
     `set`: "saml2" | "saml11";
     `name`: string;
-    @js(#{`description`:"The directory attribute."}) `attribute`: string;
+    @js(#{`description`:"The directory attribute. A directory attribute name: a letter, then letters, digits or hyphens. Names starting with sts, app, pwd or hoba (any case), and userPassword, audio, jpegPhoto, photo, userCertificate, userPKCS12 and userSMIMECertificate, are refused.",`pattern`:"^\\s*[A-Za-z][A-Za-z0-9-]*\\s*$",`x-handler-refuses`:#["pattern"]}) `attribute`: string;
     @js(#{`description`:"Every value rather than the first."}) `multi`?: boolean;
     @js(#{
       `description`:"The JSON type of each value, in a JWT or UserInfo set. Ignored by the SAML sets."
@@ -23016,8 +24432,8 @@ op `addKerberosPacClaim`(@js(#{
     `examples`:#[#{`set`:"kerberos-pac",`name`:"dept",`value`:"engineering"}]
   }) `requestBody/content/application~1json/schema`: {
     `set`: "kerberos-pac";
-    `name`: string;
-    @js(#{`description`:"May carry a \${...} placeholder."}) `value`?: string;
+    @js(#{`pattern`:"^\\s*([A-Za-z0-9][A-Za-z0-9._-]{0,127}|ad://ext/[A-Za-z0-9._-]{1,128}:[0-9a-fA-F]{1,32})\\s*$",`x-handler-refuses`:#["pattern"]}) `name`: string;
+    @js(#{`description`:"May carry a \${...} placeholder. Not empty: for `type` int64 or uint64 a decimal integer in range, for boolean `true` or `false`.",`minLength`:1,`x-handler-refuses`:#["minLength"]}) `value`: string;
     @js(#{
       `description`:"The Kerberos PAC set only (#493): the PAC claim type. Defaults to string; ignored by the other sets."
     }) `type`?: "string" | "int64" | "uint64" | "boolean";
@@ -23059,7 +24475,7 @@ op `addKerberosPacAttributeClaim`(@js(#{
     `examples`:#[#{`set`:"kerberos-pac",`name`:"cost_center",`attribute`:"costCenter"}]
   }) `requestBody/content/application~1json/schema`: {
     `set`: "kerberos-pac";
-    `name`: string;
+    @js(#{`pattern`:"^\\s*([A-Za-z0-9][A-Za-z0-9._-]{0,127}|ad://ext/[A-Za-z0-9._-]{1,128}:[0-9a-fA-F]{1,32})\\s*$",`x-handler-refuses`:#["pattern"]}) `name`: string;
     @js(#{`description`:"The directory attribute."}) `attribute`: string;
     @js(#{`description`:"Every value rather than the first."}) `multi`?: boolean;
     @js(#{
@@ -23370,7 +24786,7 @@ op `selectCredentialClaims`(@js(#{`examples`:#[#{`attributes`:#["givenName","sn"
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `addCredentialClaim`(`requestBody/content/application~1json/schema`: Shape12OrShape13,
+op `addCredentialClaim`(@js(#{`description`:"Name the attribute in `attribute` or its alias `name`; one of them must be non-blank."}) `requestBody/content/application~1json/schema`: Shape12OrShape13,
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors75`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors75`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -23400,7 +24816,7 @@ op `addCredentialClaim`(`requestBody/content/application~1json/schema`: Shape12O
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `removeCredentialClaim`(`requestBody/content/application~1json/schema`: Shape12OrShape13,
+op `removeCredentialClaim`(@js(#{`description`:"Name the attribute in `attribute` or its alias `name`; one of them must be non-blank."}) `requestBody/content/application~1json/schema`: Shape12OrShape13,
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors75`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors75`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -23531,7 +24947,7 @@ op `getVerifierRequest`(`responses/200/content/application~1json/schema`: {
   })
 op `selectRequestedClaims`(@js(#{`examples`:#[#{`claims`:#["given_name","family_name"]}]}) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"Top-level claim names. A credential carries one Disclosure per top-level claim, so `address` is one unit however many attributes feed it."
+      `description`:"Top-level claim names. A credential carries one Disclosure per top-level claim, so `address` is one unit however many attributes feed it.",`pattern`:"^\\s*([A-Za-z_][A-Za-z0-9_-]*)?\\s*$",`x-handler-refuses`:#["pattern"]
     }) `claims`: (string)[]
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors77`,
@@ -23709,7 +25125,7 @@ op `startVerification`(@js(#{
     }) `wallet`?: string;
     @js(#{
       `maxLength`:2048,
-      `description`:"The caller's page the wallet is sent to once the Verifier has answered (#594); a registered redirect URI of the calling client wherever only registered addresses are accepted."
+      `description`:"The caller's page the wallet is sent to once the Verifier has answered (#594); a registered redirect URI of the calling client wherever only registered addresses are accepted.",`pattern`:"^[Hh][Tt][Tt][Pp][Ss]?://[^#]*$",`x-handler-refuses`:#["pattern"]
     }) `redirect_uri`?: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors78`,
@@ -24172,6 +25588,7 @@ op `getFederationRelationships`(`parameters/0/schema`: string,
     `consumerProviders`?: WithOnCatalogue;
     `enabledNotConfigured`?: integer;
     `authentications`?: integer;
+    `xmlRsaGrandfathered`?: XmlRsaGrandfathered;
     `relationships`?: (WithIdNameRoleEtc26)[];
     `found`?: boolean;
     `id`?: string;
@@ -24282,7 +25699,7 @@ op `createFederationRelationship`(@js(#{
       `description`:"On an identity-provider-side relationship only: the identifier of the partner's entry in `ou=applications`. Its entityID, redirect URIs and certificate stay THERE, where every protocol module reads them — this register holds a pointer and not a copy."
     }) `application`?: string;
     @js(#{
-      `description`:"A CONSUMER OR SOCIAL PROVIDER (#565): the profile the relationship is made from. Its endpoints, issuer, scope and token authentication are written onto the relationship, `role` must be `service-provider` and `protocol` the profile's (both are in `consumerProviders` on `GET /admin-api/federation`), and the realm must have `federation.consumerProviders` on."
+      `description`:"A CONSUMER OR SOCIAL PROVIDER (#565): the profile the relationship is made from. Its endpoints, issuer, scope and token authentication are written onto the relationship, `role` must be `service-provider` and `protocol` the profile's (both are in `consumerProviders` on `GET /admin-api/federation`), and the realm must have `federation.consumerProviders` on. Refused unless `role` is `service-provider` and `protocol` is the profile's own (oauth2 for the OAuth 2.0 profiles, oidc for OpenID Connect ones)."
     }) `provider`?: "google" | "discord" | "github" | "microsoft" | "microsoft-any" | "linkedin" | "yahoo" | "slack" | "twitch" | "salesforce" | "facebook" | "amazon" | "spotify" | "x" | "tiktok" | "apple" | "gitlab" | "gitlab-self-managed" | "bitbucket" | "patreon" | "roblox" | "battlenet" | "epic" | "paypal" | "dropbox" | "box" | "steam" | "codeberg" | "gitea" | "huggingface" | "asana" | "atlassian" | "replit" | "mastodon" | "sourceforge" | "stackoverflow" | "oschina" | "discourse" | "bluesky" | "generic-oidc" | "generic-oauth2";
     @js(#{
       `description`:"With `provider`: this service's client_id at the provider, set as `fedClientId` in the same act."
@@ -24332,7 +25749,7 @@ op `setFederationField`(@js(#{
     @js(#{`description`:"The relationship."}) `id`: string;
     @js(#{
       `description`:"The attribute name, e.g. `fedSsoUrl`, `fedSigningCertificate`, `fedClientId`."
-    }) `field`: "fedName" | "fedPeer" | "fedLocalEntityId" | "fedEnabled" | "fedSsoUrl" | "fedTokenUrl" | "fedUserinfoUrl" | "fedJwksUri" | "fedEmailsUrl" | "fedJwks" | "fedTrustAnchor" | "fedSigningCertificate" | "fedClientId" | "fedClientSecret" | "fedResponseMode" | "fedTeamId" | "fedKeyId" | "fedClientSigningKey" | "fedTokenAuth" | "fedScope" | "fedResponseType" | "fedIdTokenSignedResponseAlg" | "fedUserinfoSignedResponseAlg" | "fedUserinfo" | "fedRefreshTokens" | "fedRefreshEverySeconds" | "fedRegister" | "fedRegisteredIssuer" | "fedRequestObject" | "fedRequestObjectSigningAlg" | "fedWebFinger" | "fedDiscovery" | "fedFapi" | "fedInitiateLogin" | "fedBinding" | "fedSignRequest" | "fedUsernameSource" | "fedSubjectClaim" | "fedAutocreateUsers" | "fedUpdateUserAttributes" | "fedProvisionGroups" | "fedProvisionCap" | "fedProvisionIdleMinutes" | "fedSubjectPolicy" | "fedSubjectPattern" | "fedMayAssertAdministrators" | "fedSignalEmailMatch" | "fedSignalsEnabled" | "fedSignalsIssuer" | "fedSignalsDelivery" | "fedSignalsTokenUrl" | "fedSignalsClientId" | "fedSignalsClientSecret" | "fedSignalsScope" | "fedSignalsBearer" | "fedSloUrl" | "fedSloBinding" | "fedEndSessionUrl" | "fedAcceptSignout" | "fedRequireSignedLogout" | "fedEncryptionKeyType" | "fedKeyManagementAlgorithm" | "fedContentEncryptionAlgorithm" | "fedAllowUnencrypted" | "fedAllowUnsolicited" | "fedApplication" | "fedAuthnMechanism" | "fedAuthnRelationship";
+    }) `field`: "fedName" | "fedPeer" | "fedLocalEntityId" | "fedEnabled" | "fedSsoUrl" | "fedTokenUrl" | "fedUserinfoUrl" | "fedJwksUri" | "fedEmailsUrl" | "fedJwks" | "fedAccessTokenAudience" | "fedTrustAnchor" | "fedSigningCertificate" | "fedClientId" | "fedClientSecret" | "fedResponseMode" | "fedTeamId" | "fedKeyId" | "fedClientSigningKey" | "fedTokenAuth" | "fedScope" | "fedResponseType" | "fedIdTokenSignedResponseAlg" | "fedUserinfoSignedResponseAlg" | "fedUserinfo" | "fedRefreshTokens" | "fedRefreshEverySeconds" | "fedRegister" | "fedRegisteredIssuer" | "fedRequestObject" | "fedRequestObjectSigningAlg" | "fedWebFinger" | "fedDiscovery" | "fedFapi" | "fedFapiSigningAlg" | "fedDpopAlg" | "fedInitiateLogin" | "fedBinding" | "fedSignRequest" | "fedUsernameSource" | "fedSubjectClaim" | "fedAutocreateUsers" | "fedSelfRegistration" | "fedUpdateUserAttributes" | "fedProvisionGroups" | "fedProvisionCap" | "fedProvisionIdleMinutes" | "fedSubjectPolicy" | "fedSubjectPattern" | "fedMayAssertAdministrators" | "fedSignalEmailMatch" | "fedSignalsEnabled" | "fedSignalsIssuer" | "fedSignalsDelivery" | "fedSignalsTokenUrl" | "fedSignalsClientId" | "fedSignalsClientSecret" | "fedSignalsScope" | "fedSignalsBearer" | "fedSloUrl" | "fedSloBinding" | "fedEndSessionUrl" | "fedAcceptSignout" | "fedRequireSignedLogout" | "fedEncryptionKeyType" | "fedKeyManagementAlgorithm" | "fedContentEncryptionAlgorithm" | "fedAllowUnencrypted" | "fedAllowUnsolicited" | "fedApplication" | "fedAuthnMechanism" | "fedAuthnRelationship";
     @js(#{
       `description`:"The new value. An empty string clears it. `fedSigningCertificate` is normalised — PEM armour and whitespace are stripped, because what the schema holds is the base64 DER a ds:X509Certificate carries."
     }) `value`: string
@@ -24377,7 +25794,7 @@ op `addFederationValue`(@js(#{
   }) `requestBody/content/application~1json/schema`: {
     @js(#{`description`:"The relationship."}) `id`: string;
     @js(#{`description`:"Which list."}) `field`: "description" | "fedAllowedTenants" | "fedAuthorizeParams" | "fedAttributeMap" | "fedSubjectGroup" | "fedSubjectDomain" | "fedHomeRealmDomain" | "fedSignalsEvents" | "fedRelease";
-    @js(#{`description`:"The value to add."}) `value`: string
+    @js(#{`description`:"The value to add. For `fedAttributeMap`: `<incoming name>=<LDAP attribute>`, split at the first `=`, both parts non-blank; the target may not be an attribute outside sources cannot write (sts*, app*, fed*, federation*, pwd*, hoba*, uid, objectClass, memberOf, userPassword and the operational attributes)."}) `value`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors79`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors79`,
@@ -24979,6 +26396,13 @@ op `unblockFederationSignals`(@js(#{`examples`:#[#{`id`:"partner",`user`:"alice"
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/federation/delete",
   "post",
   #{
@@ -25080,6 +26504,7 @@ op `getSaml2ServiceProviders`(`parameters/0/schema`: string,
     `requestsHeldForSignIn`?: numeric;
     `mdqRefused`?: (WithEntityIdWhyFirstAtEtc5)[];
     `mdqRefusedPaging`?: `WithPagePagesPerPage3`;
+    `xmlRsaGrandfathered`?: XmlRsaGrandfathered;
     `kind`?: string;
     `found`?: boolean;
     `name`?: string;
@@ -25130,7 +26555,7 @@ op `getSaml2ServiceProviders`(`parameters/0/schema`: string,
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `registerSaml2ServiceProvider`(@js(#{`examples`:#[#{`sp`:"https://sp.example.com/saml"}]}) `requestBody/content/application~1json/schema`: {@js(#{`description`:"The service provider's entityID."}) `sp`: string},
+op `registerSaml2ServiceProvider`(@js(#{`examples`:#[#{`sp`:"https://sp.example.com/saml"}]}) `requestBody/content/application~1json/schema`: {@js(#{`description`:"The service provider's entityID.",`pattern`:"\\S",`x-handler-refuses`:#["pattern"]}) `sp`: string},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors82`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors82`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -25168,7 +26593,7 @@ op `addSaml2LogoutService`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The service provider's entityID."}) `sp`: string;
+    @js(#{`description`:"The service provider's entityID.",`pattern`:"\\S",`x-handler-refuses`:#["pattern"]}) `sp`: string;
     @js(#{`description`:"An absolute URL."}) `value`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors82`,
@@ -25208,7 +26633,7 @@ op `removeSaml2LogoutService`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    `sp`: string;
+    @js(#{`pattern`:"\\S",`x-handler-refuses`:#["pattern"]}) `sp`: string;
     @js(#{`description`:"The exact value to remove."}) `value`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors82`,
@@ -25241,7 +26666,7 @@ op `removeSaml2LogoutService`(@js(#{
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `setSaml2SigningCertificate`(@js(#{`examples`:#[#{`sp`:"https://sp.example.com/saml",`value`:""}]}) `requestBody/content/application~1json/schema`: {
-    `sp`: string;
+    @js(#{`pattern`:"\\S",`x-handler-refuses`:#["pattern"]}) `sp`: string;
     @js(#{`description`:"Base64 DER or PEM; empty clears the list."}) `value`?: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors82`,
@@ -25274,7 +26699,7 @@ op `setSaml2SigningCertificate`(@js(#{`examples`:#[#{`sp`:"https://sp.example.co
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `removeSaml2SigningCertificate`(@js(#{`examples`:#[#{`sp`:"https://sp.example.com/saml",`value`:"MIIC..."}]}) `requestBody/content/application~1json/schema`: {
-    `sp`: string;
+    @js(#{`pattern`:"\\S",`x-handler-refuses`:#["pattern"]}) `sp`: string;
     @js(#{`description`:"The certificate to remove."}) `value`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors82`,
@@ -25429,7 +26854,7 @@ op `refreshSaml2Metadata`(@js(#{`examples`:#[#{`sp`:"https://sp.example.com/saml
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `importSaml2MetadataFromMdq`(@js(#{`examples`:#[#{`sp`:"https://sp.example.com/saml"}]}) `requestBody/content/application~1json/schema`: {`sp`: string},
+op `importSaml2MetadataFromMdq`(@js(#{`examples`:#[#{`sp`:"https://sp.example.com/saml"}]}) `requestBody/content/application~1json/schema`: {@js(#{`pattern`:"\\S",`x-handler-refuses`:#["pattern"]}) `sp`: string},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors83`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors83`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -25500,9 +26925,89 @@ op `importSaml2MetadataFromMdq`(@js(#{`examples`:#[#{`sp`:"https://sp.example.co
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `uploadSaml2Metadata`(`requestBody/content/application~1json/schema`: post_admin_api_saml2_upload_metadata_b_application_json_h2708,
+op `uploadSaml2Metadata`(@js(#{`description`:"The document must not be blank: `document` or `file.text` must hold the metadata XML (`document` is used when both are given and non-blank)."}) `requestBody/content/application~1json/schema`: post_admin_api_saml2_upload_metadata_b_application_json_h2708,
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors83`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors83`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@component model `WsFedMetadataConsumed` {
+    `ok`: boolean;
+    `message`?: string;
+    `errors`?: (string)[];
+    `application`?: string;
+    `how`?: string;
+    `entityId`?: string;
+    `signature`?: "verified" | "signed-not-verified" | "unsigned";
+    `certificateUse`?: "" | "encryption" | "unspecified";
+    `replyUrl`?: string;
+    `replyUrlState`?: "added" | "present" | "kept" | "none";
+    `skipped`?: (string)[]
+  }
+
+@js(#{`required`:#["document"]}) @hoisted model post_admin_api_wsfed_upload_metadata_b_application_json_v0_h2993 {}
+
+@js(#{`required`:#["file"]}) @hoisted model post_admin_api_wsfed_upload_metadata_b_application_json_v1_h2993 {}
+
+@js(#{
+    `type`:"object",
+    `properties`:#{
+      `rp`:#{
+        `type`:"string",
+        `description`:"The relying party's application identifier — its wtrealm, which the document's entityID must be (or one of its `wsfedRealm` values)."
+      },
+      `document`:#{`type`:"string",`description`:"The metadata document, as XML."},
+      `file`:#{
+        `type`:"object",
+        `properties`:#{
+          `name`:#{`type`:"string",`description`:"The uploaded file name."},
+          `text`:#{`type`:"string",`description`:"The uploaded metadata document."}
+        },
+        `required`:#["text"],
+        `additionalProperties`:false,
+        `description`:"An uploaded metadata file, decoded as text by the static console."
+      }
+    },
+    `required`:#["rp"],
+    `examples`:#[
+      #{
+        `rp`:"urn:example:my-app",
+        `document`:"<md:EntityDescriptor xmlns:md=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"urn:example:my-app\"><md:RoleDescriptor xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:fed=\"http://docs.oasis-open.org/wsfed/federation/200706\" xsi:type=\"fed:ApplicationServiceType\" protocolSupportEnumeration=\"http://docs.oasis-open.org/wsfed/federation/200706\"><fed:ApplicationServiceEndpoint><wsa:EndpointReference xmlns:wsa=\"http://www.w3.org/2005/08/addressing\"><wsa:Address>https://app.example.com/wsfed</wsa:Address></wsa:EndpointReference></fed:ApplicationServiceEndpoint><fed:PassiveRequestorEndpoint><wsa:EndpointReference xmlns:wsa=\"http://www.w3.org/2005/08/addressing\"><wsa:Address>https://app.example.com/wsfed</wsa:Address></wsa:EndpointReference></fed:PassiveRequestorEndpoint></md:RoleDescriptor></md:EntityDescriptor>"
+      }
+    ],
+    `additionalProperties`:false
+  }) @hoisted union post_admin_api_wsfed_upload_metadata_b_application_json_h2993 {
+    post_admin_api_wsfed_upload_metadata_b_application_json_v0_h2993,
+    post_admin_api_wsfed_upload_metadata_b_application_json_v1_h2993
+  }
+
+@endpoint("/admin-api/wsfed/upload-metadata",
+  "post",
+  #{
+    `operationId`:"uploadWsFedMetadata",
+    `summary`:"Consume a WS-Federation relying party's metadata document",
+    `description`:"Reads the relying party's WS-Federation 1.2 metadata (section 3.1): the one `<md:RoleDescriptor>` of `xsi:type` `fed:ApplicationServiceType` (section 3.1.2.5; no other role type is counted) whose `protocolSupportEnumeration` names the WS-Federation namespace. It WRITES two things onto the application, in one save:\n\n* its ENCRYPTION certificate — a `<md:KeyDescriptor use=\"encryption\">`, else one with no `use` (SAML metadata section 2.4.1.1), never a `use=\"signing\"` one — as `samlEncryptionCertificate`, which every token issued to this wtrealm is then encrypted to (RSA-OAEP, ECDH-ES or ML-KEM, AES-256-GCM);\n* its `fed:PassiveRequestorEndpoint` (section 3.1.13) as `wsfedReplyUrl`, ONLY where the entry has none: a registered reply address is never displaced.\n\nREFUSED, with nothing changed: an application that does not exist or is not declared for WS-Federation; a document over `saml2.spMetadataMaxBytes`, not well-formed, or with no such role; an entityID that is not this application's wtrealm; a `validUntil` that has passed; an explicit encryption key whose type a token cannot be encrypted to; and — when a trust anchor is configured (`samlSpMetadataSigningCertificate` on the entry or the realm's `saml2.metadataTrustAnchors`) — a document whose signature verifies against none of them, or that is unsigned. With no anchor a signature is recorded `signed-not-verified` and not believed. Nothing is fetched: there is no URL form of this operation.\n\n**Mirrors** `POST /admin/wsfed` on the admin console.",
+    `tags`:#["WS-Federation"],
+    `responses`:#{
+      `200`:#{
+        `description`:"What was consumed: `signature`, `certificateUse`, the passive endpoint and what became of it (`replyUrlState`), and `skipped`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `uploadWsFedMetadata`(@js(#{`description`:"The document must not be blank: `document` or `file.text` must hold the metadata XML (`document` is used when both are given and non-blank)."}) `requestBody/content/application~1json/schema`: post_admin_api_wsfed_upload_metadata_b_application_json_h2993,
+  `responses/200/content/application~1json/schema`: `WsFedMetadataConsumed`,
+  `responses/400/content/application~1json/schema`: `WsFedMetadataConsumed`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
@@ -25659,7 +27164,7 @@ op `getSamlIdpInitiatedApplications`(@js(#{`minimum`:1,`examples`:#[1]}) `parame
 op `registerSaml11RelyingParty`(@js(#{
     `examples`:#[#{`rp`:"urn:example:app",`shire`:"https://app.example.com/saml/acs"}]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The relying party's identifier."}) `rp`: string;
+    @js(#{`description`:"The relying party's identifier.",`pattern`:"\\S",`x-handler-refuses`:#["pattern"]}) `rp`: string;
     @js(#{
       `format`:"uri",
       `description`:"The assertion consumer service URL registered on the relying party."
@@ -25753,7 +27258,7 @@ op `createAuthorizationServer`(@js(#{
     ]
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"1-64 characters of letters, digits, dot, dash, underscore or tilde, starting with a letter or a digit."
+      `description`:"1-64 characters of letters, digits, dot, dash, underscore or tilde, starting with a letter or a digit.",`pattern`:"^[A-Za-z0-9][A-Za-z0-9._~-]{0,63}$",`x-handler-refuses`:#["pattern"]
     }) `id`: string;
     @js(#{`description`:"Optional display name."}) `label`?: string;
     @js(#{`description`:"Optional note."}) `description`?: string
@@ -26196,7 +27701,7 @@ op `createApplication`(@js(#{
       `description`:"THE PROTOCOL FAMILIES THIS APPLICATION IS DECLARED FOR, as ids from the closed vocabulary GET /admin-api/applications/new publishes. They land on `appAllowedProtocol`, and one that is not in that list is REFUSED rather than recorded — a typo that silently became a new family is how one application comes to be declared for two spellings of one thing.\n\n**IT GRANTS AND REFUSES NOTHING.** Nothing in this service reads the attribute: an application declared for `saml2` alone is still issued an access token at /oauth2/token, and one declared for nothing is treated exactly as it would have been. It is a record of INTENT, kept apart from `appProtocol` — which is what has actually happened and is not editable — so the two lists on an entry can be read against each other.\n\nA form-encoded body may repeat `protocol` instead, which is how the console's checkbox column posts it, and a single string may carry several separated by spaces or commas.\n\nA COMBINED CHOICE the console draws as one checkbox stands for its families: `vc` declares `oid4vci` and `oid4vp`."
     }) `protocols`?: ("oauth2" | "oidc" | "saml2" | "saml11" | "wsfed" | "wstrust" | "krb5" | "oid4vci" | "oid4vp" | "federation" | "ldap" | "scim" | "spiffe" | "mtls" | "ssf" | "gnap" | "uma" | "acme" | "est" | "scep" | "did" | "secret-destination" | "scim-client" | "vc")[];
     @js(#{
-      `description`:"THE ATTRIBUTES THE ENTRY IS CREATED WITH, keyed by the schema's own attribute name and valued with a string or an array of strings. This is where the per-protocol identifiers and the redirect URIs go — `oauthClientId`, `samlEntityId`, `wsfedRealm`, `krb5ServicePrincipalName`, `oauthRedirectUri`, `samlAssertionConsumerService`, `wsfedReplyUrl` and the rest.\n\nGET /admin-api/applications/new publishes the list as `declarations`, with the families each attribute serves and whether it holds a list; it is the same walk of the protocol table the console's form is drawn from, so this document and that page cannot offer different fields. GET /admin/ldap/applications publishes every attribute in the schema with an `editable` member.\n\n**Only DECLARED attributes may be given.** A derived one — a counter, a sighting, `appProtocol`, `appRedirectUriObserved` — is REFUSED by name rather than written, because an entry created with one would be asserting a past it does not have. A single-valued attribute given several values is refused as well, rather than truncated to the first: the only one you are likely to meet is `oauthTlsClientAuthSubjectDn`, which an RFC 8705 check compares by exact string equality, and quietly keeping one of two is exactly the wrong answer there.\n\n**Nothing given here is CHECKED except the OAuth redirect URIs, and those only in RFC 9700 mode.** The rest are recorded, in the way being in this registry at all is a record.\n\n**106 attributes are scoped to a PROTOCOL FAMILY and REFUSED on an application declared for none of them: `oauthNativeSso` (OpenID Connect), `oauthNativeSsoGroup` (OpenID Connect), `oauthBackchannelTokenDeliveryMode` (OpenID Connect), `oauthBackchannelClientNotificationEndpoint` (OpenID Connect), `oauthCommandEndpoint` (OpenID Connect), `oauthBackchannelAuthenticationRequestSigningAlg` (OpenID Connect), `oauthBackchannelUserCodeParameter` (OpenID Connect), `oauthSubjectType` (OpenID Connect), `oauthSectorIdentifierUri` (OpenID Connect), `oauthDidClaimWithPairwise` (OpenID Connect), `oauthTokenEndpointAuthSigningAlg` (OAuth 2.0, OpenID Connect), `oauthIntrospectionSignedResponseAlg` (OAuth 2.0, OpenID Connect), `oauthIntrospectionEncryptedResponseAlg` (OAuth 2.0, OpenID Connect), `oauthIntrospectionEncryptedResponseEnc` (OAuth 2.0, OpenID Connect), `oauthRequestUri` (OAuth 2.0, OpenID Connect), `oauthRequestObjectSigningAlg` (OAuth 2.0, OpenID Connect), `oauthRequestObjectEncryptionAlg` (OAuth 2.0, OpenID Connect), `oauthRequestObjectEncryptionEnc` (OAuth 2.0, OpenID Connect), `oauthRequireSignedRequestObject` (OAuth 2.0, OpenID Connect), `oauthRequirePushedAuthorizationRequests` (OAuth 2.0, OpenID Connect), `oauthHttpSignedRequests` (OAuth 2.0, OpenID Connect), `oauthAuthorizationDetailsType` (OAuth 2.0, OpenID Connect, GNAP), `oauthAuthorizationDetailsTypes` (OAuth 2.0, OpenID Connect), `authzenAttribute` (OAuth 2.0, OpenID Connect), `appAuthzenApplication` (OAuth 2.0, OpenID Connect), `appAuthzenCallbackUri` (OAuth 2.0, OpenID Connect), `oauthStepUpAcrValues` (OAuth 2.0, OpenID Connect), `oauthStepUpMaxAge` (OAuth 2.0, OpenID Connect), `oauthIdTokenSignedResponseAlg` (OpenID Connect), `oauthIdTokenEncryptedResponseAlg` (OpenID Connect), `oauthIdTokenEncryptedResponseEnc` (OpenID Connect), `oauthUserinfoSignedResponseAlg` (OpenID Connect), `oauthUserinfoEncryptedResponseAlg` (OpenID Connect), `oauthUserinfoEncryptedResponseEnc` (OpenID Connect), `oauthAuthorizationSignedResponseAlg` (OAuth 2.0, OpenID Connect), `oauthAuthorizationEncryptedResponseAlg` (OAuth 2.0, OpenID Connect), `oauthAuthorizationEncryptedResponseEnc` (OAuth 2.0, OpenID Connect), `oauthDefaultAcrValues` (OpenID Connect), `oauthDefaultMaxAge` (OpenID Connect), `oauthThirdPartyInitiatedLogin` (OAuth 2.0, OpenID Connect), `oauthSpInitiatedSso` (OAuth 2.0, OpenID Connect), `oauthInitiateLoginUri` (OAuth 2.0, OpenID Connect), `oauthLogoUri` (OAuth 2.0, OpenID Connect), `oauthPolicyUri` (OAuth 2.0, OpenID Connect), `oauthTosUri` (OAuth 2.0, OpenID Connect), `oauthTokenExchangeRefreshToken` (OAuth 2.0, OpenID Connect), `vcCredentialClaimAttributes` (OpenID4VCI), `wstrustJwtScope` (WS-Trust), `krb5S4uSelfRealm` (Kerberos v5), `krb5ForeignTgtDelegation` (Kerberos v5), `secretDestProvider` (Secret push destination), `secretDestPayload` (Secret push destination), `secretDestRegion` (Secret push destination), `secretDestProject` (Secret push destination), `secretDestEndpoint` (Secret push destination), `secretDestMount` (Secret push destination), `secretDestField` (Secret push destination), `secretDestDirectory` (Secret push destination), `secretDestCaCertificates` (Secret push destination), `secretDestCredential` (Secret push destination), `scimClientBaseUrl` (SCIM client (outbound provisioning)), `scimClientEnabled` (SCIM client (outbound provisioning)), `scimClientAuthMethod` (SCIM client (outbound provisioning)), `scimClientUsername` (SCIM client (outbound provisioning)), `scimClientPassword` (SCIM client (outbound provisioning)), `scimClientTokenEndpoint` (SCIM client (outbound provisioning)), `scimClientOAuthClientId` (SCIM client (outbound provisioning)), `scimClientOAuthClientSecret` (SCIM client (outbound provisioning)), `scimClientOAuthClientAuth` (SCIM client (outbound provisioning)), `scimClientOAuthScope` (SCIM client (outbound provisioning)), `scimClientOAuthResource` (SCIM client (outbound provisioning)), `scimClientTlsSource` (SCIM client (outbound provisioning)), `scimClientTlsCertificate` (SCIM client (outbound provisioning)), `scimClientTlsPrivateKey` (SCIM client (outbound provisioning)), `scimClientCaCertificates` (SCIM client (outbound provisioning)), `scimClientScopeMode` (SCIM client (outbound provisioning)), `scimClientScopeGroups` (SCIM client (outbound provisioning)), `scimClientScopeFilter` (SCIM client (outbound provisioning)), `scimClientGroupMode` (SCIM client (outbound provisioning)), `scimClientGroups` (SCIM client (outbound provisioning)), `scimClientDeprovision` (SCIM client (outbound provisioning)), `scimClientReconcileMinutes` (SCIM client (outbound provisioning)), `scimClientJurisdiction` (SCIM client (outbound provisioning)), `scimClientCells` (SCIM client (outbound provisioning)), `scimClientMaxRequestsPerSecond` (SCIM client (outbound provisioning)), `ssfAllowedEvents` (Shared Signals), `ssfCaepIncludeReasons` (Shared Signals), `ssfCaepReasonLanguage` (Shared Signals), `ssfCaepOmitEventTimestamp` (Shared Signals), `ssfRiscIncludeReasons` (Shared Signals), `ssfRiscReasonLanguage` (Shared Signals), `ssfRiscOmitEventTimestamp` (Shared Signals), `ssfSigningAlgorithm` (Shared Signals), `ssfMinVerificationInterval` (Shared Signals), `ssfInactivityTimeoutS` (Shared Signals), `ssfInactivityAction` (Shared Signals), `ssfVerificationEveryS` (Shared Signals), `ssfStreamStatusOnCreate` (Shared Signals), `ssfMaxStreams` (Shared Signals), `ssfMaxSubjectsPerStream` (Shared Signals), `ssfMaxQueuedEvents` (Shared Signals), `ssfPollMaxEvents` (Shared Signals), `ssfDeadLetterMaxPerStream` (Shared Signals), `ssfPushTimeoutMs` (Shared Signals), `ssfPushRetries` (Shared Signals), `ssfPushRetryDelayMs` (Shared Signals).** That is unlike every other attribute here, which is inert rather than wrong on an entry that never reaches the protocol it belongs to — these decide what an ENDPOINT does for an identifier, so on an entry no request could ever name they would read as a policy that was in force. Declare the family first (`protocols` on the create, or add to `appAllowedProtocol`). Clearing one is never refused, and `ldapmodify` reaches them like every other attribute.\n\n",
+      `description`:"THE ATTRIBUTES THE ENTRY IS CREATED WITH, keyed by the schema's own attribute name and valued with a string or an array of strings. This is where the per-protocol identifiers and the redirect URIs go — `oauthClientId`, `samlEntityId`, `wsfedRealm`, `krb5ServicePrincipalName`, `oauthRedirectUri`, `samlAssertionConsumerService`, `wsfedReplyUrl` and the rest.\n\nGET /admin-api/applications/new publishes the list as `declarations`, with the families each attribute serves and whether it holds a list; it is the same walk of the protocol table the console's form is drawn from, so this document and that page cannot offer different fields. GET /admin/ldap/applications publishes every attribute in the schema with an `editable` member.\n\n**Only DECLARED attributes may be given.** A derived one — a counter, a sighting, `appProtocol`, `appRedirectUriObserved` — is REFUSED by name rather than written, because an entry created with one would be asserting a past it does not have. A single-valued attribute given several values is refused as well, rather than truncated to the first: the only one you are likely to meet is `oauthTlsClientAuthSubjectDn`, which an RFC 8705 check compares by exact string equality, and quietly keeping one of two is exactly the wrong answer there.\n\n**Nothing given here is CHECKED except the OAuth redirect URIs, and those only in RFC 9700 mode.** The rest are recorded, in the way being in this registry at all is a record.\n\n**116 attributes are scoped to a PROTOCOL FAMILY and REFUSED on an application declared for none of them: `oauthNativeSso` (OpenID Connect), `oauthNativeSsoGroup` (OpenID Connect), `oauthBackchannelTokenDeliveryMode` (OpenID Connect), `oauthBackchannelClientNotificationEndpoint` (OpenID Connect), `oauthCommandEndpoint` (OpenID Connect), `oauthBackchannelAuthenticationRequestSigningAlg` (OpenID Connect), `oauthBackchannelUserCodeParameter` (OpenID Connect), `oauthSubjectType` (OpenID Connect), `oauthSectorIdentifierUri` (OpenID Connect), `oauthDidClaimWithPairwise` (OpenID Connect), `oauthTokenEndpointAuthSigningAlg` (OAuth 2.0, OpenID Connect), `oauthIntrospectionSignedResponseAlg` (OAuth 2.0, OpenID Connect), `oauthIntrospectionEncryptedResponseAlg` (OAuth 2.0, OpenID Connect), `oauthIntrospectionEncryptedResponseEnc` (OAuth 2.0, OpenID Connect), `oauthRequestUri` (OAuth 2.0, OpenID Connect), `oauthRequestObjectSigningAlg` (OAuth 2.0, OpenID Connect), `oauthRequestObjectEncryptionAlg` (OAuth 2.0, OpenID Connect), `oauthRequestObjectEncryptionEnc` (OAuth 2.0, OpenID Connect), `oauthRequireSignedRequestObject` (OAuth 2.0, OpenID Connect), `oauthRequirePushedAuthorizationRequests` (OAuth 2.0, OpenID Connect), `oauthHttpSignedRequests` (OAuth 2.0, OpenID Connect), `oauthAuthorizationDetailsType` (OAuth 2.0, OpenID Connect, GNAP), `oauthAuthorizationDetailsTypes` (OAuth 2.0, OpenID Connect), `authzenAttribute` (OAuth 2.0, OpenID Connect), `appAuthzenApplication` (OAuth 2.0, OpenID Connect), `appAuthzenCallbackUri` (OAuth 2.0, OpenID Connect), `oauthStepUpAcrValues` (OAuth 2.0, OpenID Connect), `oauthStepUpMaxAge` (OAuth 2.0, OpenID Connect), `oauthIdTokenSignedResponseAlg` (OpenID Connect), `oauthIdTokenEncryptedResponseAlg` (OpenID Connect), `oauthIdTokenEncryptedResponseEnc` (OpenID Connect), `oauthUserinfoSignedResponseAlg` (OpenID Connect), `oauthUserinfoEncryptedResponseAlg` (OpenID Connect), `oauthUserinfoEncryptedResponseEnc` (OpenID Connect), `oauthAuthorizationSignedResponseAlg` (OAuth 2.0, OpenID Connect), `oauthAuthorizationEncryptedResponseAlg` (OAuth 2.0, OpenID Connect), `oauthAuthorizationEncryptedResponseEnc` (OAuth 2.0, OpenID Connect), `oauthDefaultAcrValues` (OpenID Connect), `oauthDefaultMaxAge` (OpenID Connect), `oauthThirdPartyInitiatedLogin` (OAuth 2.0, OpenID Connect), `oauthSpInitiatedSso` (OAuth 2.0, OpenID Connect), `oauthInitiateLoginUri` (OAuth 2.0, OpenID Connect), `oauthLogoUri` (OAuth 2.0, OpenID Connect), `oauthPolicyUri` (OAuth 2.0, OpenID Connect), `oauthTosUri` (OAuth 2.0, OpenID Connect), `oauthLocalizedClientMetadata` (OAuth 2.0, OpenID Connect), `oauthLocalizedDescription` (OAuth 2.0, OpenID Connect, GNAP), `oauthTokenExchangeRefreshToken` (OAuth 2.0, OpenID Connect), `vcCredentialClaimAttributes` (OpenID4VCI), `wstrustJwtScope` (WS-Trust), `wstrustEncryptRequest`, `wstrustAcceptEncryptedElements` (WS-Trust), `wstrustEncryptRequestElements` (WS-Trust), `wstrustEncryptResponse` (WS-Trust), `wstrustEncryptResponseElements` (WS-Trust), `wstrustEncryptionAlgorithm` (WS-Trust), `wstrustEncryptionCertificate` (WS-Trust), `wstrustKeyTransportAlgorithm` (WS-Trust), `wstrustResponseRecipientXPath` (WS-Trust), `wstrustSignRequest` (WS-Trust), `wstrustSignRequestElements` (WS-Trust), `wstrustSignResponse` (WS-Trust), `wstrustSignResponseElements` (WS-Trust), `wstrustResponseProtectionOrder` (WS-Trust), `wstrustEncryptSignature` (WS-Trust), `wstrustRecipientIgnoresKeyUsage` (WS-Trust), `krb5S4uSelfRealm` (Kerberos v5), `krb5ForeignTgtDelegation` (Kerberos v5), `secretDestProvider` (Secret push destination), `secretDestPayload` (Secret push destination), `secretDestRegion` (Secret push destination), `secretDestProject` (Secret push destination), `secretDestEndpoint` (Secret push destination), `secretDestMount` (Secret push destination), `secretDestField` (Secret push destination), `secretDestDirectory` (Secret push destination), `secretDestCaCertificates` (Secret push destination), `secretDestCredential` (Secret push destination), `scimClientBaseUrl` (SCIM client (outbound provisioning)), `scimClientEnabled` (SCIM client (outbound provisioning)), `scimClientAuthMethod` (SCIM client (outbound provisioning)), `scimClientUsername` (SCIM client (outbound provisioning)), `scimClientPassword` (SCIM client (outbound provisioning)), `scimClientTokenEndpoint` (SCIM client (outbound provisioning)), `scimClientOAuthClientId` (SCIM client (outbound provisioning)), `scimClientOAuthClientSecret` (SCIM client (outbound provisioning)), `scimClientOAuthClientAuth` (SCIM client (outbound provisioning)), `scimClientOAuthScope` (SCIM client (outbound provisioning)), `scimClientOAuthResource` (SCIM client (outbound provisioning)), `scimClientTlsSource` (SCIM client (outbound provisioning)), `scimClientTlsCertificate` (SCIM client (outbound provisioning)), `scimClientTlsPrivateKey` (SCIM client (outbound provisioning)), `scimClientCaCertificates` (SCIM client (outbound provisioning)), `scimClientScopeMode` (SCIM client (outbound provisioning)), `scimClientScopeGroups` (SCIM client (outbound provisioning)), `scimClientScopeFilter` (SCIM client (outbound provisioning)), `scimClientGroupMode` (SCIM client (outbound provisioning)), `scimClientGroups` (SCIM client (outbound provisioning)), `scimClientDeprovision` (SCIM client (outbound provisioning)), `scimClientReconcileMinutes` (SCIM client (outbound provisioning)), `scimClientJurisdiction` (SCIM client (outbound provisioning)), `scimClientCells` (SCIM client (outbound provisioning)), `scimClientMaxRequestsPerSecond` (SCIM client (outbound provisioning)), `ssfAllowedEvents` (Shared Signals), `ssfCaepIncludeReasons` (Shared Signals), `ssfCaepReasonLanguage` (Shared Signals), `ssfCaepOmitEventTimestamp` (Shared Signals), `ssfRiscIncludeReasons` (Shared Signals), `ssfRiscReasonLanguage` (Shared Signals), `ssfRiscOmitEventTimestamp` (Shared Signals), `ssfSigningAlgorithm` (Shared Signals), `ssfMinVerificationInterval` (Shared Signals), `ssfInactivityTimeoutS` (Shared Signals), `ssfInactivityAction` (Shared Signals), `ssfVerificationEveryS` (Shared Signals), `ssfStreamStatusOnCreate` (Shared Signals), `ssfMaxStreams` (Shared Signals), `ssfMaxSubjectsPerStream` (Shared Signals), `ssfMaxQueuedEvents` (Shared Signals), `ssfPollMaxEvents` (Shared Signals), `ssfDeadLetterMaxPerStream` (Shared Signals), `ssfPushTimeoutMs` (Shared Signals), `ssfPushRetries` (Shared Signals), `ssfPushRetryDelayMs` (Shared Signals).** That is unlike every other attribute here, which is inert rather than wrong on an entry that never reaches the protocol it belongs to — these decide what an ENDPOINT does for an identifier, so on an entry no request could ever name they would read as a policy that was in force. Declare the family first (`protocols` on the create, or add to `appAllowedProtocol`). Clearing one is never refused, and `ldapmodify` reaches them like every other attribute.\n\n",
       `$apTrue`:true
     }) `fields`?: Record<unknown>;
     `lifetimeDays`?: post_admin_api_applications_create_b_application_json_lifetimeDays_h2727
@@ -26211,7 +27716,7 @@ op `createApplication`(@js(#{
   #{
     `operationId`:"setApplicationAttribute",
     `summary`:"Set a single-valued attribute",
-    `description`:"For the attributes that hold ONE value — `appName`, `appHomePageUrl`, `appLaunchProtocol`, `description`, `oauthClientSecret`, `oauthFrontchannelLogoutUri`, `oauthFrontchannelLogoutSessionRequired`, `oauthBackchannelLogoutUri`, `oauthBackchannelLogoutSessionRequired`, `oauthPermissionBaseUri`, `oauthResourceMetadata`, `oauthResourceMetadataUrl`, `oauthNativeSso`, `oauthNativeSsoGroup`, `oauthBackchannelTokenDeliveryMode`, `oauthBackchannelClientNotificationEndpoint`, `oauthCommandEndpoint`, `oauthBackchannelAuthenticationRequestSigningAlg`, `oauthBackchannelUserCodeParameter`, `oauthSubjectType`, `oauthSectorIdentifierUri`, `oauthDidClaimWithPairwise`, `oauthTokenEndpointAuthSigningAlg`, `oauthJwks`, `oauthJwksUri`, `oauthIntrospectionSignedResponseAlg`, `oauthIntrospectionEncryptedResponseAlg`, `oauthIntrospectionEncryptedResponseEnc`, `oauthRequestObjectSigningAlg`, `oauthRequestObjectEncryptionAlg`, `oauthRequestObjectEncryptionEnc`, `oauthRequireSignedRequestObject`, `oauthRequirePushedAuthorizationRequests`, `oauthHttpSignedRequests`, `oauthStepUpAcrValues`, `oauthStepUpMaxAge`, `oauthIdTokenSignedResponseAlg`, `oauthIdTokenEncryptedResponseAlg`, `oauthIdTokenEncryptedResponseEnc`, `oauthUserinfoSignedResponseAlg`, `oauthUserinfoEncryptedResponseAlg`, `oauthUserinfoEncryptedResponseEnc`, `oauthAuthorizationSignedResponseAlg`, `oauthAuthorizationEncryptedResponseAlg`, `oauthAuthorizationEncryptedResponseEnc`, `oauthDefaultAcrValues`, `oauthDefaultMaxAge`, `oauthAssertionJwks`, `oauthAssertionCertificate`, `oauthAssertionCertificateChain`, `oauthAssertionPrivateKey`, `oauthAssertionKid`, `oauthAssertionExpiresAt`, `oauthAssertionKeySource`, `oauthSamlAssertionSigningCertificate`, `oauthSamlAssertionCertificate`, `oauthSamlAssertionCertificateChain`, `oauthSamlAssertionPrivateKey`, `oauthSamlAssertionThumbprint`, `oauthSamlAssertionExpiresAt`, `oauthSamlAssertionKeySource`, `oauthIssuedSoftwareStatement`, `oauthTlsClientAuthSubjectDn`, `oauthTlsClientAuthSanDns`, `oauthTlsClientAuthSanUri`, `oauthTlsClientAuthSanIp`, `oauthTlsClientAuthSanEmail`, `oauthTlsClientCertificateBoundAccessTokens`, `oauthTlsClientCertificateThumbprint`, `samlSpMetadataUrl`, `samlSpMetadata`, `samlEncryptionCertificate`, `samlSpMetadataSigningCertificate`, `saml2EncryptAssertion`, `saml2EncryptionAlgorithm`, `saml2KeyTransportAlgorithm`, `saml2EncryptLogoutNameId`, `oauthAccessTokenTtlS`, `oauthIdTokenTtlS`, `oauthRefreshTokenTtlS`, `oauthRefreshIdleSeconds`, `oauthMaxAuthAgeS`, `oauthClaimsAccessToken`, `oauthClaimsIdToken`, `oauthClaimsUserinfo`, `oauthClaimAttributesAccessToken`, `oauthClaimAttributesIdToken`, `oauthClaimAttributesUserinfo`, `oauthClaimsCombineAccessToken`, `oauthClaimsCombineIdToken`, `oauthClaimsCombineUserinfo`, `oauthPermissionClaims`, `oauthAccessTokenClaimsCombine`, `oauthRevokeRefreshOnLogout`, `oauthThirdPartyInitiatedLogin`, `oauthSpInitiatedSso`, `oauthInitiateLoginUri`, `oauthLogoUri`, `oauthPolicyUri`, `oauthTosUri`, `oauthTokenExchangeRefreshToken`, `appDefaultDelegationSemantics`, `appNotDelegated`, `appMayAct`, `appGroupsClaim`, `appGroupsClaimName`, `appGroupsClaimValue`, `appGroupsClaimFromMemberOf`, `wsfedAssertionLifetimeMin`, `saml2CustomAttributes`, `saml11CustomAttributes`, `saml2ClaimAttributes`, `saml11ClaimAttributes`, `saml2ClaimsCombine`, `saml11ClaimsCombine`, `vcCredentialClaimAttributes`, `saml2AssertionLifetimeMin`, `saml2SignAssertion`, `saml2SignResponse`, `saml2NameIdFormat`, `saml2ArtifactTtlS`, `saml11AssertionLifetimeMin`, `saml11SignAssertion`, `saml11SignResponse`, `saml11NameIdFormat`, `saml11ArtifactTtlS`, `saml2IdpInitiatedSso`, `saml2SpInitiatedSso`, `saml11IdpInitiatedSso`, `saml11SpInitiatedSso`, `wsfedIdpInitiatedSso`, `wsfedSpInitiatedSso`, `krb5ClaimsPac`, `gnapClaimsAccessToken`, `krb5TrustedForDelegation`, `krb5ForeignTgtDelegation`, `appRegistrationAccessToken`, `acmeDefaultProfile`, `acmeCertificateLifetimeDays`, `estDefaultProfile`, `estCertificateLifetimeDays`, `scepDefaultProfile`, `scepCertificateLifetimeDays`, `estBasicAuthentication`, `estCertificateAuthentication`, `estServerKeyGeneration`, `enrollMaxCertificates`, `didPrivateKeys`, `secretDestProvider`, `secretDestPayload`, `secretDestRegion`, `secretDestProject`, `secretDestEndpoint`, `secretDestMount`, `secretDestField`, `secretDestDirectory`, `secretDestCaCertificates`, `secretDestCredential`, `scimClientBaseUrl`, `scimClientEnabled`, `scimClientAuthMethod`, `scimClientUsername`, `scimClientPassword`, `scimClientTokenEndpoint`, `scimClientOAuthClientId`, `scimClientOAuthClientSecret`, `scimClientOAuthClientAuth`, `scimClientOAuthScope`, `scimClientOAuthResource`, `scimClientTlsSource`, `scimClientTlsCertificate`, `scimClientTlsPrivateKey`, `scimClientCaCertificates`, `scimClientScopeMode`, `scimClientScopeFilter`, `scimClientGroupMode`, `scimClientDeprovision`, `scimClientReconcileMinutes`, `scimClientJurisdiction`, `scimClientMaxRequestsPerSecond`, `ssfCaepIncludeReasons`, `ssfCaepReasonLanguage`, `ssfCaepOmitEventTimestamp`, `ssfRiscIncludeReasons`, `ssfRiscReasonLanguage`, `ssfRiscOmitEventTimestamp`, `ssfSigningAlgorithm`, `ssfMinVerificationInterval`, `ssfInactivityTimeoutS`, `ssfInactivityAction`, `ssfVerificationEveryS`, `ssfStreamStatusOnCreate`, `ssfMaxStreams`, `ssfMaxSubjectsPerStream`, `ssfMaxQueuedEvents`, `ssfPollMaxEvents`, `ssfDeadLetterMaxPerStream`, `ssfPushTimeoutMs`, `ssfPushRetries`, `ssfPushRetryDelayMs`, `gnapInstanceId`, `gnapKey`, `gnapKeyReference`, `gnapKeyProof`, `gnapMtlsTrust`, `gnapSymmetricKey`, `gnapSymmetricAlg`, `gnapClassId`, `gnapDisplayUri`, `gnapLogoUri`, `gnapBearerTokens`, `gnapSkipInteraction`, `gnapAccessTokenFormat`, `gnapAccessTokenLifetimeS`, `gnapOwnerLookupUri`, `gnapJweKey`, `gnapScopedSignals`, `appFederationAutoRedirect`, `appAuthnPolicy`, `appPasskeyPolicy`, `appLocalePolicy`, `appPasswordPolicy`, `appPostLoginPolicy`, `umaOwnsResources`. An empty `value` CLEARS the attribute.\n\n**What may be changed is DECLARED and not DERIVED.** Configuration — what this application is allowed to do, which is what RFC 9700 mode reads — is editable. The counters, the sightings, the kinds and the protocols are what HAPPENED, and are refused with a list of what is not: a call that could rewrite them would make this registry lie about the service's own behaviour, in a way indistinguishable from the recording being broken. `ldapmodify` still reaches every attribute, which is a deliberate difference — refusing them HERE is the difference between offering an operation and merely not preventing it.\n\n**106 attributes are scoped to a PROTOCOL FAMILY and REFUSED on an application declared for none of them: `oauthNativeSso` (OpenID Connect), `oauthNativeSsoGroup` (OpenID Connect), `oauthBackchannelTokenDeliveryMode` (OpenID Connect), `oauthBackchannelClientNotificationEndpoint` (OpenID Connect), `oauthCommandEndpoint` (OpenID Connect), `oauthBackchannelAuthenticationRequestSigningAlg` (OpenID Connect), `oauthBackchannelUserCodeParameter` (OpenID Connect), `oauthSubjectType` (OpenID Connect), `oauthSectorIdentifierUri` (OpenID Connect), `oauthDidClaimWithPairwise` (OpenID Connect), `oauthTokenEndpointAuthSigningAlg` (OAuth 2.0, OpenID Connect), `oauthIntrospectionSignedResponseAlg` (OAuth 2.0, OpenID Connect), `oauthIntrospectionEncryptedResponseAlg` (OAuth 2.0, OpenID Connect), `oauthIntrospectionEncryptedResponseEnc` (OAuth 2.0, OpenID Connect), `oauthRequestUri` (OAuth 2.0, OpenID Connect), `oauthRequestObjectSigningAlg` (OAuth 2.0, OpenID Connect), `oauthRequestObjectEncryptionAlg` (OAuth 2.0, OpenID Connect), `oauthRequestObjectEncryptionEnc` (OAuth 2.0, OpenID Connect), `oauthRequireSignedRequestObject` (OAuth 2.0, OpenID Connect), `oauthRequirePushedAuthorizationRequests` (OAuth 2.0, OpenID Connect), `oauthHttpSignedRequests` (OAuth 2.0, OpenID Connect), `oauthAuthorizationDetailsType` (OAuth 2.0, OpenID Connect, GNAP), `oauthAuthorizationDetailsTypes` (OAuth 2.0, OpenID Connect), `authzenAttribute` (OAuth 2.0, OpenID Connect), `appAuthzenApplication` (OAuth 2.0, OpenID Connect), `appAuthzenCallbackUri` (OAuth 2.0, OpenID Connect), `oauthStepUpAcrValues` (OAuth 2.0, OpenID Connect), `oauthStepUpMaxAge` (OAuth 2.0, OpenID Connect), `oauthIdTokenSignedResponseAlg` (OpenID Connect), `oauthIdTokenEncryptedResponseAlg` (OpenID Connect), `oauthIdTokenEncryptedResponseEnc` (OpenID Connect), `oauthUserinfoSignedResponseAlg` (OpenID Connect), `oauthUserinfoEncryptedResponseAlg` (OpenID Connect), `oauthUserinfoEncryptedResponseEnc` (OpenID Connect), `oauthAuthorizationSignedResponseAlg` (OAuth 2.0, OpenID Connect), `oauthAuthorizationEncryptedResponseAlg` (OAuth 2.0, OpenID Connect), `oauthAuthorizationEncryptedResponseEnc` (OAuth 2.0, OpenID Connect), `oauthDefaultAcrValues` (OpenID Connect), `oauthDefaultMaxAge` (OpenID Connect), `oauthThirdPartyInitiatedLogin` (OAuth 2.0, OpenID Connect), `oauthSpInitiatedSso` (OAuth 2.0, OpenID Connect), `oauthInitiateLoginUri` (OAuth 2.0, OpenID Connect), `oauthLogoUri` (OAuth 2.0, OpenID Connect), `oauthPolicyUri` (OAuth 2.0, OpenID Connect), `oauthTosUri` (OAuth 2.0, OpenID Connect), `oauthTokenExchangeRefreshToken` (OAuth 2.0, OpenID Connect), `vcCredentialClaimAttributes` (OpenID4VCI), `wstrustJwtScope` (WS-Trust), `krb5S4uSelfRealm` (Kerberos v5), `krb5ForeignTgtDelegation` (Kerberos v5), `secretDestProvider` (Secret push destination), `secretDestPayload` (Secret push destination), `secretDestRegion` (Secret push destination), `secretDestProject` (Secret push destination), `secretDestEndpoint` (Secret push destination), `secretDestMount` (Secret push destination), `secretDestField` (Secret push destination), `secretDestDirectory` (Secret push destination), `secretDestCaCertificates` (Secret push destination), `secretDestCredential` (Secret push destination), `scimClientBaseUrl` (SCIM client (outbound provisioning)), `scimClientEnabled` (SCIM client (outbound provisioning)), `scimClientAuthMethod` (SCIM client (outbound provisioning)), `scimClientUsername` (SCIM client (outbound provisioning)), `scimClientPassword` (SCIM client (outbound provisioning)), `scimClientTokenEndpoint` (SCIM client (outbound provisioning)), `scimClientOAuthClientId` (SCIM client (outbound provisioning)), `scimClientOAuthClientSecret` (SCIM client (outbound provisioning)), `scimClientOAuthClientAuth` (SCIM client (outbound provisioning)), `scimClientOAuthScope` (SCIM client (outbound provisioning)), `scimClientOAuthResource` (SCIM client (outbound provisioning)), `scimClientTlsSource` (SCIM client (outbound provisioning)), `scimClientTlsCertificate` (SCIM client (outbound provisioning)), `scimClientTlsPrivateKey` (SCIM client (outbound provisioning)), `scimClientCaCertificates` (SCIM client (outbound provisioning)), `scimClientScopeMode` (SCIM client (outbound provisioning)), `scimClientScopeGroups` (SCIM client (outbound provisioning)), `scimClientScopeFilter` (SCIM client (outbound provisioning)), `scimClientGroupMode` (SCIM client (outbound provisioning)), `scimClientGroups` (SCIM client (outbound provisioning)), `scimClientDeprovision` (SCIM client (outbound provisioning)), `scimClientReconcileMinutes` (SCIM client (outbound provisioning)), `scimClientJurisdiction` (SCIM client (outbound provisioning)), `scimClientCells` (SCIM client (outbound provisioning)), `scimClientMaxRequestsPerSecond` (SCIM client (outbound provisioning)), `ssfAllowedEvents` (Shared Signals), `ssfCaepIncludeReasons` (Shared Signals), `ssfCaepReasonLanguage` (Shared Signals), `ssfCaepOmitEventTimestamp` (Shared Signals), `ssfRiscIncludeReasons` (Shared Signals), `ssfRiscReasonLanguage` (Shared Signals), `ssfRiscOmitEventTimestamp` (Shared Signals), `ssfSigningAlgorithm` (Shared Signals), `ssfMinVerificationInterval` (Shared Signals), `ssfInactivityTimeoutS` (Shared Signals), `ssfInactivityAction` (Shared Signals), `ssfVerificationEveryS` (Shared Signals), `ssfStreamStatusOnCreate` (Shared Signals), `ssfMaxStreams` (Shared Signals), `ssfMaxSubjectsPerStream` (Shared Signals), `ssfMaxQueuedEvents` (Shared Signals), `ssfPollMaxEvents` (Shared Signals), `ssfDeadLetterMaxPerStream` (Shared Signals), `ssfPushTimeoutMs` (Shared Signals), `ssfPushRetries` (Shared Signals), `ssfPushRetryDelayMs` (Shared Signals).** That is unlike every other attribute here, which is inert rather than wrong on an entry that never reaches the protocol it belongs to — these decide what an ENDPOINT does for an identifier, so on an entry no request could ever name they would read as a policy that was in force. Declare the family first (`protocols` on the create, or add to `appAllowedProtocol`). Clearing one is never refused, and `ldapmodify` reaches them like every other attribute.\n\nThis writes the same entry LDAP writes, through the same functions, so it takes effect on the very next authorization request.\n\nThe admin console, the user portal and the reports application keep `oauthMaxAuthAgeS`, `oauthRefreshTokenTtlS` and `oauthRefreshIdleSeconds` as their own session bound (#825). Clearing one of those, or storing 0, is refused. A different positive number is written only when `confirm` is true, \"true\", \"on\" or \"1\". The value in force is the shorter of that number and the matching realm limit (`authn.sessionLifetimeS` for the maximum authentication age, the setting itself for the other two).\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `description`:"For the attributes that hold ONE value — `appName`, `appHomePageUrl`, `appLaunchProtocol`, `description`, `oauthClientSecret`, `oauthFrontchannelLogoutUri`, `oauthFrontchannelLogoutSessionRequired`, `oauthBackchannelLogoutUri`, `oauthBackchannelLogoutSessionRequired`, `oauthPermissionBaseUri`, `oauthResourceMetadata`, `oauthResourceMetadataUrl`, `oauthNativeSso`, `oauthNativeSsoGroup`, `oauthBackchannelTokenDeliveryMode`, `oauthBackchannelClientNotificationEndpoint`, `oauthCommandEndpoint`, `oauthBackchannelAuthenticationRequestSigningAlg`, `oauthBackchannelUserCodeParameter`, `oauthSubjectType`, `oauthSectorIdentifierUri`, `oauthDidClaimWithPairwise`, `oauthTokenEndpointAuthSigningAlg`, `oauthJwks`, `oauthJwksUri`, `oauthIntrospectionSignedResponseAlg`, `oauthIntrospectionEncryptedResponseAlg`, `oauthIntrospectionEncryptedResponseEnc`, `oauthRequestObjectSigningAlg`, `oauthRequestObjectEncryptionAlg`, `oauthRequestObjectEncryptionEnc`, `oauthRequireSignedRequestObject`, `oauthRequirePushedAuthorizationRequests`, `oauthHttpSignedRequests`, `oauthStepUpAcrValues`, `oauthStepUpMaxAge`, `oauthIdTokenSignedResponseAlg`, `oauthIdTokenEncryptedResponseAlg`, `oauthIdTokenEncryptedResponseEnc`, `oauthUserinfoSignedResponseAlg`, `oauthUserinfoEncryptedResponseAlg`, `oauthUserinfoEncryptedResponseEnc`, `oauthAuthorizationSignedResponseAlg`, `oauthAuthorizationEncryptedResponseAlg`, `oauthAuthorizationEncryptedResponseEnc`, `oauthDefaultAcrValues`, `oauthDefaultMaxAge`, `oauthAssertionJwks`, `oauthAssertionCertificate`, `oauthAssertionCertificateChain`, `oauthAssertionPrivateKey`, `oauthAssertionKid`, `oauthAssertionExpiresAt`, `oauthAssertionKeySource`, `oauthSamlAssertionSigningCertificate`, `oauthSamlAssertionCertificate`, `oauthSamlAssertionCertificateChain`, `oauthSamlAssertionPrivateKey`, `oauthSamlAssertionThumbprint`, `oauthSamlAssertionExpiresAt`, `oauthSamlAssertionKeySource`, `oauthIssuedSoftwareStatement`, `oauthTlsClientAuthSubjectDn`, `oauthTlsClientAuthSanDns`, `oauthTlsClientAuthSanUri`, `oauthTlsClientAuthSanIp`, `oauthTlsClientAuthSanEmail`, `oauthTlsClientCertificateBoundAccessTokens`, `oauthTlsClientCertificateThumbprint`, `samlSpMetadataUrl`, `samlSpMetadata`, `samlEncryptionCertificate`, `samlSpMetadataSigningCertificate`, `saml2EncryptAssertion`, `saml2EncryptionAlgorithm`, `saml2KeyTransportAlgorithm`, `wstrustEncryptRequest`, `wstrustAcceptEncryptedElements`, `wstrustEncryptResponse`, `wstrustEncryptionAlgorithm`, `wstrustEncryptionCertificate`, `wstrustKeyTransportAlgorithm`, `wstrustResponseRecipientXPath`, `wstrustSignRequest`, `wstrustSignResponse`, `wstrustResponseProtectionOrder`, `wstrustEncryptSignature`, `wstrustRecipientIgnoresKeyUsage`, `saml2EncryptLogoutNameId`, `oauthAccessTokenTtlS`, `oauthIdTokenTtlS`, `oauthRefreshTokenTtlS`, `oauthRefreshIdleSeconds`, `oauthMaxAuthAgeS`, `oauthClaimsAccessToken`, `oauthClaimsIdToken`, `oauthClaimsUserinfo`, `oauthClaimAttributesAccessToken`, `oauthClaimAttributesIdToken`, `oauthClaimAttributesUserinfo`, `oauthClaimsCombineAccessToken`, `oauthClaimsCombineIdToken`, `oauthClaimsCombineUserinfo`, `oauthPermissionClaims`, `oauthAccessTokenClaimsCombine`, `oauthRevokeRefreshOnLogout`, `oauthThirdPartyInitiatedLogin`, `oauthSpInitiatedSso`, `oauthInitiateLoginUri`, `oauthLogoUri`, `oauthPolicyUri`, `oauthTosUri`, `oauthTokenExchangeRefreshToken`, `appDefaultDelegationSemantics`, `appNotDelegated`, `appMayAct`, `appGroupsClaim`, `appGroupsClaimName`, `appGroupsClaimValue`, `appGroupsClaimFromMemberOf`, `wsfedAssertionLifetimeMin`, `saml2CustomAttributes`, `saml11CustomAttributes`, `saml2ClaimAttributes`, `saml11ClaimAttributes`, `saml2ClaimsCombine`, `saml11ClaimsCombine`, `vcCredentialClaimAttributes`, `saml2AssertionLifetimeMin`, `saml2SignAssertion`, `saml2SignResponse`, `saml2NameIdFormat`, `saml2ArtifactTtlS`, `saml11AssertionLifetimeMin`, `saml11SignAssertion`, `saml11SignResponse`, `saml11NameIdFormat`, `saml11ArtifactTtlS`, `saml2IdpInitiatedSso`, `saml2SpInitiatedSso`, `saml11IdpInitiatedSso`, `saml11SpInitiatedSso`, `wsfedIdpInitiatedSso`, `wsfedSpInitiatedSso`, `krb5ClaimsPac`, `gnapClaimsAccessToken`, `krb5TrustedForDelegation`, `krb5ForeignTgtDelegation`, `appRegistrationAccessToken`, `acmeDefaultProfile`, `acmeCertificateLifetimeDays`, `estDefaultProfile`, `estCertificateLifetimeDays`, `scepDefaultProfile`, `scepCertificateLifetimeDays`, `estBasicAuthentication`, `estCertificateAuthentication`, `estServerKeyGeneration`, `enrollMaxCertificates`, `didPrivateKeys`, `secretDestProvider`, `secretDestPayload`, `secretDestRegion`, `secretDestProject`, `secretDestEndpoint`, `secretDestMount`, `secretDestField`, `secretDestDirectory`, `secretDestCaCertificates`, `secretDestCredential`, `scimClientBaseUrl`, `scimClientEnabled`, `scimClientAuthMethod`, `scimClientUsername`, `scimClientPassword`, `scimClientTokenEndpoint`, `scimClientOAuthClientId`, `scimClientOAuthClientSecret`, `scimClientOAuthClientAuth`, `scimClientOAuthScope`, `scimClientOAuthResource`, `scimClientTlsSource`, `scimClientTlsCertificate`, `scimClientTlsPrivateKey`, `scimClientCaCertificates`, `scimClientScopeMode`, `scimClientScopeFilter`, `scimClientGroupMode`, `scimClientDeprovision`, `scimClientReconcileMinutes`, `scimClientJurisdiction`, `scimClientMaxRequestsPerSecond`, `ssfCaepIncludeReasons`, `ssfCaepReasonLanguage`, `ssfCaepOmitEventTimestamp`, `ssfRiscIncludeReasons`, `ssfRiscReasonLanguage`, `ssfRiscOmitEventTimestamp`, `ssfSigningAlgorithm`, `ssfMinVerificationInterval`, `ssfInactivityTimeoutS`, `ssfInactivityAction`, `ssfVerificationEveryS`, `ssfStreamStatusOnCreate`, `ssfMaxStreams`, `ssfMaxSubjectsPerStream`, `ssfMaxQueuedEvents`, `ssfPollMaxEvents`, `ssfDeadLetterMaxPerStream`, `ssfPushTimeoutMs`, `ssfPushRetries`, `ssfPushRetryDelayMs`, `gnapInstanceId`, `gnapKey`, `gnapKeyReference`, `gnapKeyProof`, `gnapMtlsTrust`, `gnapSymmetricKey`, `gnapSymmetricAlg`, `gnapClassId`, `gnapDisplayUri`, `gnapLogoUri`, `gnapBearerTokens`, `gnapSkipInteraction`, `gnapAccessTokenFormat`, `gnapAccessTokenLifetimeS`, `gnapOwnerLookupUri`, `gnapJweKey`, `gnapScopedSignals`, `appFederationAutoRedirect`, `appAuthnPolicy`, `appPasskeyPolicy`, `appLocalePolicy`, `appPasswordPolicy`, `appPostLoginPolicy`, `umaOwnsResources`. An empty `value` CLEARS the attribute.\n\n**What may be changed is DECLARED and not DERIVED.** Configuration — what this application is allowed to do, which is what RFC 9700 mode reads — is editable. The counters, the sightings, the kinds and the protocols are what HAPPENED, and are refused with a list of what is not: a call that could rewrite them would make this registry lie about the service's own behaviour, in a way indistinguishable from the recording being broken. `ldapmodify` still reaches every attribute, which is a deliberate difference — refusing them HERE is the difference between offering an operation and merely not preventing it.\n\n**116 attributes are scoped to a PROTOCOL FAMILY and REFUSED on an application declared for none of them: `oauthNativeSso` (OpenID Connect), `oauthNativeSsoGroup` (OpenID Connect), `oauthBackchannelTokenDeliveryMode` (OpenID Connect), `oauthBackchannelClientNotificationEndpoint` (OpenID Connect), `oauthCommandEndpoint` (OpenID Connect), `oauthBackchannelAuthenticationRequestSigningAlg` (OpenID Connect), `oauthBackchannelUserCodeParameter` (OpenID Connect), `oauthSubjectType` (OpenID Connect), `oauthSectorIdentifierUri` (OpenID Connect), `oauthDidClaimWithPairwise` (OpenID Connect), `oauthTokenEndpointAuthSigningAlg` (OAuth 2.0, OpenID Connect), `oauthIntrospectionSignedResponseAlg` (OAuth 2.0, OpenID Connect), `oauthIntrospectionEncryptedResponseAlg` (OAuth 2.0, OpenID Connect), `oauthIntrospectionEncryptedResponseEnc` (OAuth 2.0, OpenID Connect), `oauthRequestUri` (OAuth 2.0, OpenID Connect), `oauthRequestObjectSigningAlg` (OAuth 2.0, OpenID Connect), `oauthRequestObjectEncryptionAlg` (OAuth 2.0, OpenID Connect), `oauthRequestObjectEncryptionEnc` (OAuth 2.0, OpenID Connect), `oauthRequireSignedRequestObject` (OAuth 2.0, OpenID Connect), `oauthRequirePushedAuthorizationRequests` (OAuth 2.0, OpenID Connect), `oauthHttpSignedRequests` (OAuth 2.0, OpenID Connect), `oauthAuthorizationDetailsType` (OAuth 2.0, OpenID Connect, GNAP), `oauthAuthorizationDetailsTypes` (OAuth 2.0, OpenID Connect), `authzenAttribute` (OAuth 2.0, OpenID Connect), `appAuthzenApplication` (OAuth 2.0, OpenID Connect), `appAuthzenCallbackUri` (OAuth 2.0, OpenID Connect), `oauthStepUpAcrValues` (OAuth 2.0, OpenID Connect), `oauthStepUpMaxAge` (OAuth 2.0, OpenID Connect), `oauthIdTokenSignedResponseAlg` (OpenID Connect), `oauthIdTokenEncryptedResponseAlg` (OpenID Connect), `oauthIdTokenEncryptedResponseEnc` (OpenID Connect), `oauthUserinfoSignedResponseAlg` (OpenID Connect), `oauthUserinfoEncryptedResponseAlg` (OpenID Connect), `oauthUserinfoEncryptedResponseEnc` (OpenID Connect), `oauthAuthorizationSignedResponseAlg` (OAuth 2.0, OpenID Connect), `oauthAuthorizationEncryptedResponseAlg` (OAuth 2.0, OpenID Connect), `oauthAuthorizationEncryptedResponseEnc` (OAuth 2.0, OpenID Connect), `oauthDefaultAcrValues` (OpenID Connect), `oauthDefaultMaxAge` (OpenID Connect), `oauthThirdPartyInitiatedLogin` (OAuth 2.0, OpenID Connect), `oauthSpInitiatedSso` (OAuth 2.0, OpenID Connect), `oauthInitiateLoginUri` (OAuth 2.0, OpenID Connect), `oauthLogoUri` (OAuth 2.0, OpenID Connect), `oauthPolicyUri` (OAuth 2.0, OpenID Connect), `oauthTosUri` (OAuth 2.0, OpenID Connect), `oauthLocalizedClientMetadata` (OAuth 2.0, OpenID Connect), `oauthLocalizedDescription` (OAuth 2.0, OpenID Connect, GNAP), `oauthTokenExchangeRefreshToken` (OAuth 2.0, OpenID Connect), `vcCredentialClaimAttributes` (OpenID4VCI), `wstrustJwtScope` (WS-Trust), `wstrustEncryptRequest`, `wstrustAcceptEncryptedElements` (WS-Trust), `wstrustEncryptRequestElements` (WS-Trust), `wstrustEncryptResponse` (WS-Trust), `wstrustEncryptResponseElements` (WS-Trust), `wstrustEncryptionAlgorithm` (WS-Trust), `wstrustEncryptionCertificate` (WS-Trust), `wstrustKeyTransportAlgorithm` (WS-Trust), `wstrustResponseRecipientXPath` (WS-Trust), `wstrustSignRequest` (WS-Trust), `wstrustSignRequestElements` (WS-Trust), `wstrustSignResponse` (WS-Trust), `wstrustSignResponseElements` (WS-Trust), `wstrustResponseProtectionOrder` (WS-Trust), `wstrustEncryptSignature` (WS-Trust), `wstrustRecipientIgnoresKeyUsage` (WS-Trust), `krb5S4uSelfRealm` (Kerberos v5), `krb5ForeignTgtDelegation` (Kerberos v5), `secretDestProvider` (Secret push destination), `secretDestPayload` (Secret push destination), `secretDestRegion` (Secret push destination), `secretDestProject` (Secret push destination), `secretDestEndpoint` (Secret push destination), `secretDestMount` (Secret push destination), `secretDestField` (Secret push destination), `secretDestDirectory` (Secret push destination), `secretDestCaCertificates` (Secret push destination), `secretDestCredential` (Secret push destination), `scimClientBaseUrl` (SCIM client (outbound provisioning)), `scimClientEnabled` (SCIM client (outbound provisioning)), `scimClientAuthMethod` (SCIM client (outbound provisioning)), `scimClientUsername` (SCIM client (outbound provisioning)), `scimClientPassword` (SCIM client (outbound provisioning)), `scimClientTokenEndpoint` (SCIM client (outbound provisioning)), `scimClientOAuthClientId` (SCIM client (outbound provisioning)), `scimClientOAuthClientSecret` (SCIM client (outbound provisioning)), `scimClientOAuthClientAuth` (SCIM client (outbound provisioning)), `scimClientOAuthScope` (SCIM client (outbound provisioning)), `scimClientOAuthResource` (SCIM client (outbound provisioning)), `scimClientTlsSource` (SCIM client (outbound provisioning)), `scimClientTlsCertificate` (SCIM client (outbound provisioning)), `scimClientTlsPrivateKey` (SCIM client (outbound provisioning)), `scimClientCaCertificates` (SCIM client (outbound provisioning)), `scimClientScopeMode` (SCIM client (outbound provisioning)), `scimClientScopeGroups` (SCIM client (outbound provisioning)), `scimClientScopeFilter` (SCIM client (outbound provisioning)), `scimClientGroupMode` (SCIM client (outbound provisioning)), `scimClientGroups` (SCIM client (outbound provisioning)), `scimClientDeprovision` (SCIM client (outbound provisioning)), `scimClientReconcileMinutes` (SCIM client (outbound provisioning)), `scimClientJurisdiction` (SCIM client (outbound provisioning)), `scimClientCells` (SCIM client (outbound provisioning)), `scimClientMaxRequestsPerSecond` (SCIM client (outbound provisioning)), `ssfAllowedEvents` (Shared Signals), `ssfCaepIncludeReasons` (Shared Signals), `ssfCaepReasonLanguage` (Shared Signals), `ssfCaepOmitEventTimestamp` (Shared Signals), `ssfRiscIncludeReasons` (Shared Signals), `ssfRiscReasonLanguage` (Shared Signals), `ssfRiscOmitEventTimestamp` (Shared Signals), `ssfSigningAlgorithm` (Shared Signals), `ssfMinVerificationInterval` (Shared Signals), `ssfInactivityTimeoutS` (Shared Signals), `ssfInactivityAction` (Shared Signals), `ssfVerificationEveryS` (Shared Signals), `ssfStreamStatusOnCreate` (Shared Signals), `ssfMaxStreams` (Shared Signals), `ssfMaxSubjectsPerStream` (Shared Signals), `ssfMaxQueuedEvents` (Shared Signals), `ssfPollMaxEvents` (Shared Signals), `ssfDeadLetterMaxPerStream` (Shared Signals), `ssfPushTimeoutMs` (Shared Signals), `ssfPushRetries` (Shared Signals), `ssfPushRetryDelayMs` (Shared Signals).** That is unlike every other attribute here, which is inert rather than wrong on an entry that never reaches the protocol it belongs to — these decide what an ENDPOINT does for an identifier, so on an entry no request could ever name they would read as a policy that was in force. Declare the family first (`protocols` on the create, or add to `appAllowedProtocol`). Clearing one is never refused, and `ldapmodify` reaches them like every other attribute.\n\nThis writes the same entry LDAP writes, through the same functions, so it takes effect on the very next authorization request.\n\nThe admin console, the user portal and the reports application keep `oauthMaxAuthAgeS`, `oauthRefreshTokenTtlS` and `oauthRefreshIdleSeconds` as their own session bound (#825). Clearing one of those, or storing 0, is refused. A different positive number is written only when `confirm` is true, \"true\", \"on\" or \"1\". The value in force is the shorter of that number and the matching realm limit (`authn.sessionLifetimeS` for the maximum authentication age, the setting itself for the other two).\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
     `tags`:#["Applications"],
     `responses`:#{
       `200`:#{
@@ -26242,7 +27747,7 @@ op `setApplicationAttribute`(@js(#{
     @js(#{`description`:"The identifier, exactly as the registry holds it."}) `application`: string;
     @js(#{
       `description`:"One of the editable single-valued attributes. GET /admin/ldap/applications publishes the schema with an `editable` member on every row."
-    }) `attribute`: "appName" | "appHomePageUrl" | "appLaunchProtocol" | "description" | "oauthClientSecret" | "oauthFrontchannelLogoutUri" | "oauthFrontchannelLogoutSessionRequired" | "oauthBackchannelLogoutUri" | "oauthBackchannelLogoutSessionRequired" | "oauthPermissionBaseUri" | "oauthResourceMetadata" | "oauthResourceMetadataUrl" | "oauthNativeSso" | "oauthNativeSsoGroup" | "oauthBackchannelTokenDeliveryMode" | "oauthBackchannelClientNotificationEndpoint" | "oauthCommandEndpoint" | "oauthBackchannelAuthenticationRequestSigningAlg" | "oauthBackchannelUserCodeParameter" | "oauthSubjectType" | "oauthSectorIdentifierUri" | "oauthDidClaimWithPairwise" | "oauthTokenEndpointAuthSigningAlg" | "oauthJwks" | "oauthJwksUri" | "oauthIntrospectionSignedResponseAlg" | "oauthIntrospectionEncryptedResponseAlg" | "oauthIntrospectionEncryptedResponseEnc" | "oauthRequestObjectSigningAlg" | "oauthRequestObjectEncryptionAlg" | "oauthRequestObjectEncryptionEnc" | "oauthRequireSignedRequestObject" | "oauthRequirePushedAuthorizationRequests" | "oauthHttpSignedRequests" | "oauthStepUpAcrValues" | "oauthStepUpMaxAge" | "oauthIdTokenSignedResponseAlg" | "oauthIdTokenEncryptedResponseAlg" | "oauthIdTokenEncryptedResponseEnc" | "oauthUserinfoSignedResponseAlg" | "oauthUserinfoEncryptedResponseAlg" | "oauthUserinfoEncryptedResponseEnc" | "oauthAuthorizationSignedResponseAlg" | "oauthAuthorizationEncryptedResponseAlg" | "oauthAuthorizationEncryptedResponseEnc" | "oauthDefaultAcrValues" | "oauthDefaultMaxAge" | "oauthAssertionJwks" | "oauthAssertionCertificate" | "oauthAssertionCertificateChain" | "oauthAssertionPrivateKey" | "oauthAssertionKid" | "oauthAssertionExpiresAt" | "oauthAssertionKeySource" | "oauthSamlAssertionSigningCertificate" | "oauthSamlAssertionCertificate" | "oauthSamlAssertionCertificateChain" | "oauthSamlAssertionPrivateKey" | "oauthSamlAssertionThumbprint" | "oauthSamlAssertionExpiresAt" | "oauthSamlAssertionKeySource" | "oauthIssuedSoftwareStatement" | "oauthTlsClientAuthSubjectDn" | "oauthTlsClientAuthSanDns" | "oauthTlsClientAuthSanUri" | "oauthTlsClientAuthSanIp" | "oauthTlsClientAuthSanEmail" | "oauthTlsClientCertificateBoundAccessTokens" | "oauthTlsClientCertificateThumbprint" | "samlSpMetadataUrl" | "samlSpMetadata" | "samlEncryptionCertificate" | "samlSpMetadataSigningCertificate" | "saml2EncryptAssertion" | "saml2EncryptionAlgorithm" | "saml2KeyTransportAlgorithm" | "saml2EncryptLogoutNameId" | "oauthAccessTokenTtlS" | "oauthIdTokenTtlS" | "oauthRefreshTokenTtlS" | "oauthRefreshIdleSeconds" | "oauthMaxAuthAgeS" | "oauthClaimsAccessToken" | "oauthClaimsIdToken" | "oauthClaimsUserinfo" | "oauthClaimAttributesAccessToken" | "oauthClaimAttributesIdToken" | "oauthClaimAttributesUserinfo" | "oauthClaimsCombineAccessToken" | "oauthClaimsCombineIdToken" | "oauthClaimsCombineUserinfo" | "oauthPermissionClaims" | "oauthAccessTokenClaimsCombine" | "oauthRevokeRefreshOnLogout" | "oauthThirdPartyInitiatedLogin" | "oauthSpInitiatedSso" | "oauthInitiateLoginUri" | "oauthLogoUri" | "oauthPolicyUri" | "oauthTosUri" | "oauthTokenExchangeRefreshToken" | "appDefaultDelegationSemantics" | "appNotDelegated" | "appMayAct" | "appGroupsClaim" | "appGroupsClaimName" | "appGroupsClaimValue" | "appGroupsClaimFromMemberOf" | "wsfedAssertionLifetimeMin" | "saml2CustomAttributes" | "saml11CustomAttributes" | "saml2ClaimAttributes" | "saml11ClaimAttributes" | "saml2ClaimsCombine" | "saml11ClaimsCombine" | "vcCredentialClaimAttributes" | "saml2AssertionLifetimeMin" | "saml2SignAssertion" | "saml2SignResponse" | "saml2NameIdFormat" | "saml2ArtifactTtlS" | "saml11AssertionLifetimeMin" | "saml11SignAssertion" | "saml11SignResponse" | "saml11NameIdFormat" | "saml11ArtifactTtlS" | "saml2IdpInitiatedSso" | "saml2SpInitiatedSso" | "saml11IdpInitiatedSso" | "saml11SpInitiatedSso" | "wsfedIdpInitiatedSso" | "wsfedSpInitiatedSso" | "krb5ClaimsPac" | "gnapClaimsAccessToken" | "krb5TrustedForDelegation" | "krb5ForeignTgtDelegation" | "appRegistrationAccessToken" | "acmeDefaultProfile" | "acmeCertificateLifetimeDays" | "estDefaultProfile" | "estCertificateLifetimeDays" | "scepDefaultProfile" | "scepCertificateLifetimeDays" | "estBasicAuthentication" | "estCertificateAuthentication" | "estServerKeyGeneration" | "enrollMaxCertificates" | "didPrivateKeys" | "secretDestProvider" | "secretDestPayload" | "secretDestRegion" | "secretDestProject" | "secretDestEndpoint" | "secretDestMount" | "secretDestField" | "secretDestDirectory" | "secretDestCaCertificates" | "secretDestCredential" | "scimClientBaseUrl" | "scimClientEnabled" | "scimClientAuthMethod" | "scimClientUsername" | "scimClientPassword" | "scimClientTokenEndpoint" | "scimClientOAuthClientId" | "scimClientOAuthClientSecret" | "scimClientOAuthClientAuth" | "scimClientOAuthScope" | "scimClientOAuthResource" | "scimClientTlsSource" | "scimClientTlsCertificate" | "scimClientTlsPrivateKey" | "scimClientCaCertificates" | "scimClientScopeMode" | "scimClientScopeFilter" | "scimClientGroupMode" | "scimClientDeprovision" | "scimClientReconcileMinutes" | "scimClientJurisdiction" | "scimClientMaxRequestsPerSecond" | "ssfCaepIncludeReasons" | "ssfCaepReasonLanguage" | "ssfCaepOmitEventTimestamp" | "ssfRiscIncludeReasons" | "ssfRiscReasonLanguage" | "ssfRiscOmitEventTimestamp" | "ssfSigningAlgorithm" | "ssfMinVerificationInterval" | "ssfInactivityTimeoutS" | "ssfInactivityAction" | "ssfVerificationEveryS" | "ssfStreamStatusOnCreate" | "ssfMaxStreams" | "ssfMaxSubjectsPerStream" | "ssfMaxQueuedEvents" | "ssfPollMaxEvents" | "ssfDeadLetterMaxPerStream" | "ssfPushTimeoutMs" | "ssfPushRetries" | "ssfPushRetryDelayMs" | "gnapInstanceId" | "gnapKey" | "gnapKeyReference" | "gnapKeyProof" | "gnapMtlsTrust" | "gnapSymmetricKey" | "gnapSymmetricAlg" | "gnapClassId" | "gnapDisplayUri" | "gnapLogoUri" | "gnapBearerTokens" | "gnapSkipInteraction" | "gnapAccessTokenFormat" | "gnapAccessTokenLifetimeS" | "gnapOwnerLookupUri" | "gnapJweKey" | "gnapScopedSignals" | "appFederationAutoRedirect" | "appAuthnPolicy" | "appPasskeyPolicy" | "appLocalePolicy" | "appPasswordPolicy" | "appPostLoginPolicy" | "umaOwnsResources";
+    }) `attribute`: "appName" | "appHomePageUrl" | "appLaunchProtocol" | "description" | "oauthClientSecret" | "oauthFrontchannelLogoutUri" | "oauthFrontchannelLogoutSessionRequired" | "oauthBackchannelLogoutUri" | "oauthBackchannelLogoutSessionRequired" | "oauthPermissionBaseUri" | "oauthResourceMetadata" | "oauthResourceMetadataUrl" | "oauthNativeSso" | "oauthNativeSsoGroup" | "oauthBackchannelTokenDeliveryMode" | "oauthBackchannelClientNotificationEndpoint" | "oauthCommandEndpoint" | "oauthBackchannelAuthenticationRequestSigningAlg" | "oauthBackchannelUserCodeParameter" | "oauthSubjectType" | "oauthSectorIdentifierUri" | "oauthDidClaimWithPairwise" | "oauthTokenEndpointAuthSigningAlg" | "oauthJwks" | "oauthJwksUri" | "oauthIntrospectionSignedResponseAlg" | "oauthIntrospectionEncryptedResponseAlg" | "oauthIntrospectionEncryptedResponseEnc" | "oauthRequestObjectSigningAlg" | "oauthRequestObjectEncryptionAlg" | "oauthRequestObjectEncryptionEnc" | "oauthRequireSignedRequestObject" | "oauthRequirePushedAuthorizationRequests" | "oauthHttpSignedRequests" | "oauthStepUpAcrValues" | "oauthStepUpMaxAge" | "oauthIdTokenSignedResponseAlg" | "oauthIdTokenEncryptedResponseAlg" | "oauthIdTokenEncryptedResponseEnc" | "oauthUserinfoSignedResponseAlg" | "oauthUserinfoEncryptedResponseAlg" | "oauthUserinfoEncryptedResponseEnc" | "oauthAuthorizationSignedResponseAlg" | "oauthAuthorizationEncryptedResponseAlg" | "oauthAuthorizationEncryptedResponseEnc" | "oauthDefaultAcrValues" | "oauthDefaultMaxAge" | "oauthAssertionJwks" | "oauthAssertionCertificate" | "oauthAssertionCertificateChain" | "oauthAssertionPrivateKey" | "oauthAssertionKid" | "oauthAssertionExpiresAt" | "oauthAssertionKeySource" | "oauthSamlAssertionSigningCertificate" | "oauthSamlAssertionCertificate" | "oauthSamlAssertionCertificateChain" | "oauthSamlAssertionPrivateKey" | "oauthSamlAssertionThumbprint" | "oauthSamlAssertionExpiresAt" | "oauthSamlAssertionKeySource" | "oauthIssuedSoftwareStatement" | "oauthTlsClientAuthSubjectDn" | "oauthTlsClientAuthSanDns" | "oauthTlsClientAuthSanUri" | "oauthTlsClientAuthSanIp" | "oauthTlsClientAuthSanEmail" | "oauthTlsClientCertificateBoundAccessTokens" | "oauthTlsClientCertificateThumbprint" | "samlSpMetadataUrl" | "samlSpMetadata" | "samlEncryptionCertificate" | "samlSpMetadataSigningCertificate" | "saml2EncryptAssertion" | "saml2EncryptionAlgorithm" | "saml2KeyTransportAlgorithm" | "wstrustEncryptRequest" | "wstrustAcceptEncryptedElements" | "wstrustEncryptResponse" | "wstrustEncryptionAlgorithm" | "wstrustEncryptionCertificate" | "wstrustKeyTransportAlgorithm" | "wstrustResponseRecipientXPath" | "wstrustSignRequest" | "wstrustSignResponse" | "wstrustResponseProtectionOrder" | "wstrustEncryptSignature" | "wstrustRecipientIgnoresKeyUsage" | "saml2EncryptLogoutNameId" | "oauthAccessTokenTtlS" | "oauthIdTokenTtlS" | "oauthRefreshTokenTtlS" | "oauthRefreshIdleSeconds" | "oauthMaxAuthAgeS" | "oauthClaimsAccessToken" | "oauthClaimsIdToken" | "oauthClaimsUserinfo" | "oauthClaimAttributesAccessToken" | "oauthClaimAttributesIdToken" | "oauthClaimAttributesUserinfo" | "oauthClaimsCombineAccessToken" | "oauthClaimsCombineIdToken" | "oauthClaimsCombineUserinfo" | "oauthPermissionClaims" | "oauthAccessTokenClaimsCombine" | "oauthRevokeRefreshOnLogout" | "oauthThirdPartyInitiatedLogin" | "oauthSpInitiatedSso" | "oauthInitiateLoginUri" | "oauthLogoUri" | "oauthPolicyUri" | "oauthTosUri" | "oauthTokenExchangeRefreshToken" | "appDefaultDelegationSemantics" | "appNotDelegated" | "appMayAct" | "appGroupsClaim" | "appGroupsClaimName" | "appGroupsClaimValue" | "appGroupsClaimFromMemberOf" | "wsfedAssertionLifetimeMin" | "saml2CustomAttributes" | "saml11CustomAttributes" | "saml2ClaimAttributes" | "saml11ClaimAttributes" | "saml2ClaimsCombine" | "saml11ClaimsCombine" | "vcCredentialClaimAttributes" | "saml2AssertionLifetimeMin" | "saml2SignAssertion" | "saml2SignResponse" | "saml2NameIdFormat" | "saml2ArtifactTtlS" | "saml11AssertionLifetimeMin" | "saml11SignAssertion" | "saml11SignResponse" | "saml11NameIdFormat" | "saml11ArtifactTtlS" | "saml2IdpInitiatedSso" | "saml2SpInitiatedSso" | "saml11IdpInitiatedSso" | "saml11SpInitiatedSso" | "wsfedIdpInitiatedSso" | "wsfedSpInitiatedSso" | "krb5ClaimsPac" | "gnapClaimsAccessToken" | "krb5TrustedForDelegation" | "krb5ForeignTgtDelegation" | "appRegistrationAccessToken" | "acmeDefaultProfile" | "acmeCertificateLifetimeDays" | "estDefaultProfile" | "estCertificateLifetimeDays" | "scepDefaultProfile" | "scepCertificateLifetimeDays" | "estBasicAuthentication" | "estCertificateAuthentication" | "estServerKeyGeneration" | "enrollMaxCertificates" | "didPrivateKeys" | "secretDestProvider" | "secretDestPayload" | "secretDestRegion" | "secretDestProject" | "secretDestEndpoint" | "secretDestMount" | "secretDestField" | "secretDestDirectory" | "secretDestCaCertificates" | "secretDestCredential" | "scimClientBaseUrl" | "scimClientEnabled" | "scimClientAuthMethod" | "scimClientUsername" | "scimClientPassword" | "scimClientTokenEndpoint" | "scimClientOAuthClientId" | "scimClientOAuthClientSecret" | "scimClientOAuthClientAuth" | "scimClientOAuthScope" | "scimClientOAuthResource" | "scimClientTlsSource" | "scimClientTlsCertificate" | "scimClientTlsPrivateKey" | "scimClientCaCertificates" | "scimClientScopeMode" | "scimClientScopeFilter" | "scimClientGroupMode" | "scimClientDeprovision" | "scimClientReconcileMinutes" | "scimClientJurisdiction" | "scimClientMaxRequestsPerSecond" | "ssfCaepIncludeReasons" | "ssfCaepReasonLanguage" | "ssfCaepOmitEventTimestamp" | "ssfRiscIncludeReasons" | "ssfRiscReasonLanguage" | "ssfRiscOmitEventTimestamp" | "ssfSigningAlgorithm" | "ssfMinVerificationInterval" | "ssfInactivityTimeoutS" | "ssfInactivityAction" | "ssfVerificationEveryS" | "ssfStreamStatusOnCreate" | "ssfMaxStreams" | "ssfMaxSubjectsPerStream" | "ssfMaxQueuedEvents" | "ssfPollMaxEvents" | "ssfDeadLetterMaxPerStream" | "ssfPushTimeoutMs" | "ssfPushRetries" | "ssfPushRetryDelayMs" | "gnapInstanceId" | "gnapKey" | "gnapKeyReference" | "gnapKeyProof" | "gnapMtlsTrust" | "gnapSymmetricKey" | "gnapSymmetricAlg" | "gnapClassId" | "gnapDisplayUri" | "gnapLogoUri" | "gnapBearerTokens" | "gnapSkipInteraction" | "gnapAccessTokenFormat" | "gnapAccessTokenLifetimeS" | "gnapOwnerLookupUri" | "gnapJweKey" | "gnapScopedSignals" | "appFederationAutoRedirect" | "appAuthnPolicy" | "appPasskeyPolicy" | "appLocalePolicy" | "appPasswordPolicy" | "appPostLoginPolicy" | "umaOwnsResources" | "appDynamicRoleSelection";
     @js(#{`description`:"The new value; empty clears the attribute. For the admin console, the user portal and the reports application, emptying oauthMaxAuthAgeS, oauthRefreshTokenTtlS or oauthRefreshIdleSeconds is refused."}) `value`?: string;
     @js(#{`description`:"Required when this write changes oauthMaxAuthAgeS, oauthRefreshTokenTtlS or oauthRefreshIdleSeconds on the admin console, the user portal or the reports application. true, \"true\", \"on\" or \"1\". An unchanged value does not need it (#825)."}) `confirm`?: string
   },
@@ -26256,7 +27761,7 @@ op `setApplicationAttribute`(@js(#{
   #{
     `operationId`:"addApplicationValue",
     `summary`:"Add a value to a multi-valued attribute",
-    `description`:"For the attributes that hold a LIST — `appCorsOrigin`, `appAllowedProtocol`, `oauthClientId`, `oauthAudience`, `oauthRedirectUri`, `oauthClaimsRedirectUri`, `oauthPostLogoutRedirectUri`, `oauthGrantType`, `oauthResponseType`, `oauthAllowedTokenResponseTypes`, `oauthScope`, `oauthAllowedScope`, `oauthPermission`, `oauthRoleGatedPermission`, `oauthDelegatedPermission`, `oauthGlobalConsent`, `oauthTokenEndpointAuthMethod`, `oauthRequestUri`, `oauthAuthorizationDetailsType`, `oauthAuthorizationDetailsTypes`, `authzenAttribute`, `appAuthzenApplication`, `appAuthzenCallbackUri`, `oauthAssertionIssuer`, `oauthSamlAssertionIssuer`, `oauthSoftwareStatementIssuer`, `samlEntityId`, `samlAssertionConsumerService`, `samlSingleLogoutService`, `samlSigningCertificate`, `oauthAccessTokenClaim`, `appRequiredRole`, `appAllowedToDelegateTo`, `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `appDelegationSemantics`, `wsfedRealm`, `wsfedReplyUrl`, `wsfedSignOutUri`, `wstrustAppliesTo`, `wstrustJwtScope`, `krb5ServicePrincipalName`, `krb5S4uSelfRealm`, `oid4vpClientId`, `federationPartnerId`, `ldapBindDn`, `scimClientId`, `acmeAllowedProfiles`, `estAllowedProfiles`, `scepAllowedProfiles`, `didPublicKeyJwk`, `didService`, `didAlsoKnownAs`, `scimClientScopeGroups`, `scimClientGroups`, `scimClientCells`, `ssfReceiverId`, `ssfDeliveryEndpoint`, `ssfAllowedEvents`, `gnapFinishUri`, `gnapInteractionStartModes`, `gnapAllowedAccess`, `gnapResourceServerUri`, `spiffeWorkloadId`, `appFederationRelationship`.\n\nThis is the one that matters most: a value added to `oauthRedirectUri` is a redirect URI RFC 9700 mode accepts by exact string match on the next authorization request. Note that it is the REGISTERED list — `appRedirectUriObserved`, which records what a client actually used, is not editable, because \"registered\" and \"used\" are different facts and section 2.1 is entirely about not confusing them.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `description`:"For the attributes that hold a LIST — `appCorsOrigin`, `appAllowedProtocol`, `oauthClientId`, `oauthAudience`, `oauthRedirectUri`, `oauthClaimsRedirectUri`, `oauthPostLogoutRedirectUri`, `oauthGrantType`, `oauthResponseType`, `oauthResponseMode`, `oauthAllowedTokenResponseTypes`, `oauthScope`, `oauthAllowedScope`, `oauthPermission`, `oauthLocalizedDescription`, `oauthLocalizedClientMetadata`, `oauthRoleGatedPermission`, `oauthDelegatedPermission`, `oauthGlobalConsent`, `oauthTokenEndpointAuthMethod`, `oauthRequestUri`, `oauthAuthorizationDetailsType`, `oauthAuthorizationDetailsTypes`, `authzenAttribute`, `appAuthzenApplication`, `appAuthzenCallbackUri`, `oauthAssertionIssuer`, `oauthSamlAssertionIssuer`, `oauthSoftwareStatementIssuer`, `samlEntityId`, `samlAssertionConsumerService`, `samlSingleLogoutService`, `samlSigningCertificate`, `oauthAccessTokenClaim`, `appRequiredRole`, `appAllowedToDelegateTo`, `appAllowedToActOnBehalfOf`, `appDelegationSubjectGroup`, `appDelegationSemantics`, `wsfedRealm`, `wsfedReplyUrl`, `wsfedSignOutUri`, `wstrustAppliesTo`, `wstrustJwtScope`, `wstrustEncryptRequestElements`, `wstrustEncryptResponseElements`, `wstrustSignRequestElements`, `wstrustSignResponseElements`, `krb5ServicePrincipalName`, `krb5S4uSelfRealm`, `oid4vpClientId`, `federationPartnerId`, `ldapBindDn`, `scimClientId`, `acmeAllowedProfiles`, `estAllowedProfiles`, `scepAllowedProfiles`, `didPublicKeyJwk`, `didService`, `didAlsoKnownAs`, `scimClientScopeGroups`, `scimClientGroups`, `scimClientCells`, `ssfReceiverId`, `ssfDeliveryEndpoint`, `ssfAllowedEvents`, `gnapFinishUri`, `gnapInteractionStartModes`, `gnapAllowedAccess`, `gnapResourceServerUri`, `spiffeWorkloadId`, `appFederationRelationship`.\n\nThis is the one that matters most: a value added to `oauthRedirectUri` is a redirect URI RFC 9700 mode accepts by exact string match on the next authorization request. Note that it is the REGISTERED list — `appRedirectUriObserved`, which records what a client actually used, is not editable, because \"registered\" and \"used\" are different facts and section 2.1 is entirely about not confusing them.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
     `tags`:#["Applications"],
     `responses`:#{
       `200`:#{
@@ -26356,7 +27861,7 @@ op `removeApplicationValue`(@js(#{
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `updateApplicationFields`(@js(#{
+op `updateApplicationFields`(@js(#{`description`:"Name at least one thing to change: a member of `fields` (or a `field.<attribute>` member), `present`, `protocols` or `protocolsPresent`. A body with none of them is refused.",
     `patternProperties`:#{
       `^field\\.`:#{
         `type`:#["string","array"],
@@ -26374,7 +27879,7 @@ op `updateApplicationFields`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    `application`: string;
+    @js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string;
     @js(#{`$noProps`:true,`$open`:true}) `fields`?: {};
     `protocols`?: (string)[];
     `protocolsPresent`?: post_admin_api_applications_update_fields_b_application_json_protocolsPresent_h2728;
@@ -26461,7 +27966,7 @@ op `discardApplicationReturnAddress`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    `application`: string;
+    @js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string;
     `attribute`: "oauthRedirectUri" | "samlAssertionConsumerService" | "wsfedReplyUrl" | "gnapFinishUri";
     `value`: string
   },
@@ -26540,6 +28045,13 @@ op `removeApplicationOwner`(@js(#{
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/applications/regenerate-secret",
   "post",
   #{
@@ -26570,6 +28082,13 @@ op `regenerateApplicationClientSecret`(@js(#{`examples`:#[#{`application`:"my-we
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/applications/rotate-secret",
   "post",
   #{
@@ -26600,6 +28119,13 @@ op `rotateApplicationClientSecret`(@js(#{`examples`:#[#{`application`:"my-web-ap
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/applications/add-secret",
   "post",
   #{
@@ -26642,6 +28168,13 @@ op `addApplicationClientSecret`(@js(#{
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/applications/remove-secret",
   "post",
   #{
@@ -26672,6 +28205,13 @@ op `removeApplicationClientSecret`(@js(#{`examples`:#[#{`application`:"my-web-ap
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/applications/reveal-secret",
   "post",
   #{
@@ -26707,7 +28247,7 @@ op `revealApplicationSecret`(@js(#{`examples`:#[#{`application`:"my-web-app",`se
   #{
     `operationId`:"generateApplicationDidKey",
     `summary`:"Generate a key pair for an application's DID, publishing the public half",
-    `description`:"For an application declared for the `did` family: generates an ES256 (default), ES384 or EdDSA key pair, adds the public JWK to `didPublicKeyJwk` — with `replace`, after taking the keys already there off — and answers the private key, as a JWK and as PKCS#8 PEM. **THIS REPLY IS THE ONLY PLACE THE PRIVATE KEY IS SHOWN**: this service publishes the public half in the DID document it advertises at `<base>/applications/<identifier>/did.json`, and keeps the private half SEALED in `didPrivateKeys` to sign the application's Domain Linkage Credentials (`sign-domain-linkage`). The application's DID is `did:web:<host>[:realm:<id>]:applications:<identifier>`. Refused (`STS-ADMIN-0837`) for an unknown application, one not declared for `did`, or another algorithm.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `description`:"For an application declared for the `did` family: generates an ES256 (default), ES384 or EdDSA key pair — or, while `keys.postQuantumSigning` is on, an ML-DSA-44, ML-DSA-65 or ML-DSA-87 key or one of the seven JOSE composites (#2714), an AKP key (RFC 9964) whose private JWK's `priv` is the seed and whose PEM is the seed form — adds the public JWK to `didPublicKeyJwk` — with `replace`, after taking the keys already there off — and answers the private key, as a JWK and as PKCS#8 PEM. **THIS REPLY IS THE ONLY PLACE THE PRIVATE KEY IS SHOWN**: this service publishes the public half in the DID document it advertises at `<base>/applications/<identifier>/did.json`, and keeps the private half SEALED in `didPrivateKeys` to sign the application's Domain Linkage Credentials (`sign-domain-linkage`). The application's DID is `did:web:<host>[:realm:<id>]:applications:<identifier>`. Refused (`STS-ADMIN-0837`) for an unknown application, one not declared for `did`, another algorithm, a post-quantum one while `keys.postQuantumSigning` is off, or when another request changed the application's DID keys on every attempt to keep this one (the write is the store's compare-and-swap, retried; nothing of a refused pair is kept).\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
     `tags`:#["Applications"],
     `responses`:#{
       `200`:#{
@@ -26728,7 +28268,7 @@ op `revealApplicationSecret`(@js(#{`examples`:#[#{`application`:"my-web-app",`se
   })
 op `generateApplicationDidKey`(@js(#{`examples`:#[#{`application`:"my-web-app",`algorithm`:"ES256"}]}) `requestBody/content/application~1json/schema`: {
     `application`: string;
-    `algorithm`?: "ES256" | "ES384" | "EdDSA";
+    `algorithm`?: "ES256" | "ES384" | "EdDSA" | "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87" | "ML-DSA-44-ES256" | "ML-DSA-65-ES256" | "ML-DSA-65-ES384" | "ML-DSA-87-ES384" | "ML-DSA-44-Ed25519" | "ML-DSA-65-Ed25519" | "ML-DSA-87-Ed448";
     `replace`?: boolean
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors90`,
@@ -26741,7 +28281,7 @@ op `generateApplicationDidKey`(@js(#{`examples`:#[#{`application`:"my-web-app",`
   #{
     `operationId`:"signApplicationDomainLinkage",
     `summary`:"Sign the DID Configuration resource for one of an application's LinkedDomains origins",
-    `description`:"The DIF Well-Known DID Configuration: one Domain Linkage Credential (JWT form), self-issued by the application's DID with credentialSubject `{ id, origin }`, signed with a key its DID document publishes whose private half this service kept (one `generate-did-key` made). Host `didConfiguration` at `https://<origin>/.well-known/did-configuration.json`. `origin` must be a `LinkedDomains` service in `didService`. Writes nothing. Refused (`STS-VC-0115`) for an application with no DID document, an origin it does not list, or no kept key.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `description`:"The DIF Well-Known DID Configuration: one Domain Linkage Credential (JWT form), self-issued by the application's DID with credentialSubject `{ id, origin }`, signed with a key its DID document publishes whose private half this service kept (one `generate-did-key` made). Host `didConfiguration` at `https://<origin>/.well-known/did-configuration.json`. `origin` must be a `LinkedDomains` service in `didService`. Writes nothing. A kept post-quantum key (#2714) signs with its own `alg`, an ML-DSA set or a JOSE composite. Refused (`STS-VC-0115`) for an application with no DID document, an origin it does not list, or no kept key — or only post-quantum kept keys while `keys.postQuantumSigning` is off.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
     `tags`:#["Applications"],
     `responses`:#{
       `200`:#{
@@ -26762,7 +28302,7 @@ op `generateApplicationDidKey`(@js(#{`examples`:#[#{`application`:"my-web-app",`
   })
 op `signApplicationDomainLinkage`(@js(#{
     `examples`:#[#{`application`:"my-web-app",`origin`:"https://app.example.com"}]
-  }) `requestBody/content/application~1json/schema`: {`application`: string; `origin`: string},
+  }) `requestBody/content/application~1json/schema`: {@js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string; `origin`: string},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors91`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors91`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -26809,7 +28349,7 @@ op `setApplicationCustomClaim`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    `application`: string;
+    @js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string;
     `set`: "access_token" | "id_token" | "userinfo" | "saml2" | "saml11" | "kerberos-pac" | "gnap_access_token";
     `name`: string;
     `value`?: string;
@@ -26943,7 +28483,7 @@ op `setApplicationClaimSelections`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    `application`: string;
+    @js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string;
     `access_token`?: (string)[];
     `id_token`?: (string)[];
     `userinfo`?: (string)[]
@@ -27018,7 +28558,7 @@ op `setApplicationPermissionClaims`(@js(#{
         `attributes`:#["departmentNumber","employeeNumber","mail"]
       }
     ]
-  }) `requestBody/content/application~1json/schema`: {`application`: string; `permission`: string; `attributes`: (string)[]},
+  }) `requestBody/content/application~1json/schema`: {@js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string; `permission`: string; `attributes`: (string)[]},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors96`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors96`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -27048,7 +28588,7 @@ op `setApplicationPermissionClaims`(@js(#{
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `clearApplicationPermissionClaims`(@js(#{`examples`:#[#{`application`:"hr-api",`permission`:"hr.read"}]}) `requestBody/content/application~1json/schema`: {`application`: string; `permission`: string},
+op `clearApplicationPermissionClaims`(@js(#{`examples`:#[#{`application`:"hr-api",`permission`:"hr.read"}]}) `requestBody/content/application~1json/schema`: {@js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string; `permission`: string},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors96`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors96`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -27150,7 +28690,7 @@ op `setApplicationAccessType`(@js(#{
   })
 op `removeApplicationAccessType`(@js(#{
     `examples`:#[#{`application`:"payments-api",`type`:"payment_initiation"}]
-  }) `requestBody/content/application~1json/schema`: {`application`: string; `type`: string},
+  }) `requestBody/content/application~1json/schema`: {@js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string; `type`: string},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors97`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors97`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -27191,7 +28731,7 @@ op `setApplicationAccessTypeRow`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    `application`: string;
+    @js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string;
     `type`: string;
     `path`: string;
     `attributeId`: string;
@@ -27237,7 +28777,7 @@ op `removeApplicationAccessTypeRow`(@js(#{
         `path`:"instructedAmount.amount"
       }
     ]
-  }) `requestBody/content/application~1json/schema`: {`application`: string; `type`: string; `path`: string},
+  }) `requestBody/content/application~1json/schema`: {@js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string; `type`: string; `path`: string},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors97`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors97`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -27276,7 +28816,7 @@ op `setApplicationAccessTypeNotForPolicy`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    `application`: string;
+    @js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string;
     `type`: string;
     `notForPolicy`?: Shape18
   },
@@ -27309,7 +28849,7 @@ op `setApplicationAccessTypeNotForPolicy`(@js(#{
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `enableApplicationFga`(@js(#{`examples`:#[#{`application`:"payments-api"}]}) `requestBody/content/application~1json/schema`: {`application`: string},
+op `enableApplicationFga`(@js(#{`examples`:#[#{`application`:"payments-api"}]}) `requestBody/content/application~1json/schema`: {@js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors98`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors98`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -27339,7 +28879,7 @@ op `enableApplicationFga`(@js(#{`examples`:#[#{`application`:"payments-api"}]}) 
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `disableApplicationFga`(@js(#{`examples`:#[#{`application`:"payments-api"}]}) `requestBody/content/application~1json/schema`: {`application`: string},
+op `disableApplicationFga`(@js(#{`examples`:#[#{`application`:"payments-api"}]}) `requestBody/content/application~1json/schema`: {@js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors98`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors98`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -27369,7 +28909,7 @@ op `disableApplicationFga`(@js(#{`examples`:#[#{`application`:"payments-api"}]})
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `createApplicationFgaPolicy`(@js(#{`examples`:#[#{`application`:"payments-api"}]}) `requestBody/content/application~1json/schema`: {`application`: string},
+op `createApplicationFgaPolicy`(@js(#{`examples`:#[#{`application`:"payments-api"}]}) `requestBody/content/application~1json/schema`: {@js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors98`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors98`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -27402,7 +28942,7 @@ op `createApplicationFgaPolicy`(@js(#{`examples`:#[#{`application`:"payments-api
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `resetApplicationFgaPolicy`(@js(#{`examples`:#[#{`application`:"payments-api",`confirm`:true}]}) `requestBody/content/application~1json/schema`: {
-    `application`: string;
+    @js(#{`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `application`: string;
     `confirm`?: post_admin_api_applications_fga_reset_policy_b_application_json_confirm_h2746
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors98`,
@@ -27492,7 +29032,7 @@ op `revokeApplicationTlsClientCertificate`(@js(#{
   #{
     `operationId`:"issueApplicationSigningCertificate",
     `summary`:"Issue an application a message-signing certificate from this realm's CA",
-    `description`:"Generates a key pair and certifies it from the realm's `message-signing` Issuing CA with `digitalSignature` only and `urn:sts:application:<identifier>` as its subjectAltName. A WS-Trust request whose WS-Security signature over the SOAP Body and Timestamp verifies under it authenticates the application as its requester; it signs nobody in over TLS (#521).\n\n**THIS REPLY IS THE ONLY COPY OF THE PRIVATE KEY.** `files` holds a PKCS#12 (base64), an encrypted PKCS#8 PEM key and the PEM chain, all protected by `password`, which is neither stored nor audited. Refused past `pki.messageSigningCertificateMax` valid certificates (`STS-PKI-0220`), for a key algorithm outside `rsa-2048`, `rsa-3072`, `ec-p256`, `ec-p384`, for an application the registry does not hold (`STS-ADMIN-0904`), and in a realm with no certificate authority.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `description`:"Generates a key pair and certifies it from the realm's `message-signing` Issuing CA with `digitalSignature` only and `urn:sts:application:<identifier>` as its subjectAltName. A WS-Trust request whose WS-Security signature over the SOAP Body and Timestamp verifies under it authenticates the application as its requester; it signs nobody in over TLS (#521).\n\n**THIS REPLY IS THE ONLY COPY OF THE PRIVATE KEY.** `files` holds a PKCS#12 (base64), an encrypted PKCS#8 PEM key and the PEM chain, all protected by `password`, which is neither stored nor audited. Refused past `pki.messageSigningCertificateMax` valid certificates (`STS-PKI-0220`), for a key algorithm outside `rsa-2048`, `rsa-3072`, `ec-p256`, `ec-p384`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87` (ML-DSA since #2601), for an application the registry does not hold (`STS-ADMIN-0904`), and in a realm with no certificate authority.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
     `tags`:#["Applications"],
     `responses`:#{
       `200`:#{
@@ -27520,7 +29060,15 @@ op `issueApplicationSigningCertificate`(@js(#{
         `label`:"signer 1"
       }
     ]
-  }) `requestBody/content/application~1json/schema`: WithApplicationMinLengthMaxLengthEtc10,
+  }) `requestBody/content/application~1json/schema`: {
+    `application`: string;
+    @js(#{`minLength`:8,`maxLength`:256}) `password`: string;
+    `confirm`?: string;
+    `keyAlg`?: "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384" | "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87" | "mldsa65-ecdsa-p384-sha512" | "mldsa87-ecdsa-p384-sha512";
+    @js(#{`maxLength`:40}) `label`?: string;
+    @js(#{`minimum`:1}) `days`?: integer;
+    @js(#{`minItems`:1,`maxItems`:16,`description`:"The serials of this holder's valid certificates of the same kind that this one replaces (#2373). Each is revoked as superseded in the same act, after the new one is issued and under the holder's issuance lock, and stops counting toward the cap at once; one that is not a valid certificate of the holder's refuses the issue before anything is made (STS-PKI-0320). A certificate revoked on its own counts until it expires."}) `replaces`?: (string)[]
+  },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors99`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors99`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -27639,12 +29187,139 @@ op `removeApplicationCertificate`(@js(#{
     ]
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"The application's identifier, exactly as this registry holds it."
+      `description`:"The application's identifier, exactly as this registry holds it.",`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]
     }) `application`: string;
     @js(#{`description`:"The SHA-256 of the certificate's DER, hex."}) `sha256`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors101`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors101`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/applications/issue-wstrust-decryption-key",
+  "post",
+  #{
+    `operationId`:"issueApplicationWsTrustDecryptionKey",
+    `summary`:"Issue an application its own WS-Trust decryption key pair from this realm's CA",
+    `description`:"Generates a key pair and certifies it from the realm's certificate authority with the `key-encipherment` profile (keyUsage keyEncipherment for RSA and ML-KEM, keyAgreement for EC, never digitalSignature), subject `CN=<application>-encrypt` with the realm's organisation and country, subjectAltName `urn:sts:application:<application>` (#1668). It replaces the pair the application held. The private key is sealed where keys persist and is in no answer, page or directory read; the certificate is in the answer and in `credentials.wstrustDecryption` of GET /admin-api/applications?application=, which is how a requester gets it. From then on a WS-Trust request for this application is decrypted with this key (chosen by the recipient its EncryptedKey names), and a request for it encrypted to the realm's key is refused (STS-WSTRUST-0083). Refused when the realm has no certificate authority or the key type is not rsa-3072, ec-p256, ec-p384 (#2660), ml-kem-512, ml-kem-768, ml-kem-1024 or, since #2696, ml-kem-768-x25519, ml-kem-768-p256 or ml-kem-1024-p384 (STS-ADMIN-0945). An ML-KEM key (#2601) opens a request whose EncryptedKey is encapsulated with draft-eastlake-rfc9231bis-xmlsec-uris's ML-KEM method and an HKDF KeyDerivationMethod, and for an application the registry does not hold (STS-ADMIN-0950).\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `tags`:#["Applications"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The key pair issued, as it now stands.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `issueApplicationWsTrustDecryptionKey`(@js(#{
+    `examples`:#[
+      #{
+        `application`:"urn:example:esb",
+        `keyAlg`:"rsa-3072"
+      }
+    ]
+  }) `requestBody/content/application~1json/schema`: {
+    @js(#{
+      `description`:"The application's identifier, exactly as this registry holds it."
+    }) `application`: string;
+    @js(#{`description`:"The key type: `rsa-3072` (the default), `ec-p256`, `ec-p384` (#2660, ECDH on P-384 for CNSA), or `ml-kem-512`, `ml-kem-768`, `ml-kem-1024` (#2601), or the composites `ml-kem-768-x25519`, `ml-kem-768-p256`, `ml-kem-1024-p384` (#2696; WS-Trust encrypts to one only where `wstrust.xmlComposites` lists it, under a provisional identifier)."}) `keyAlg`?: "rsa-3072" | "ec-p256" | "ec-p384" | "ml-kem-512" | "ml-kem-768" | "ml-kem-1024" | "ml-kem-768-x25519" | "ml-kem-768-p256" | "ml-kem-1024-p384";
+    @js(#{`description`:"The certificate's lifetime in days; pki.leafLifetimeDays when absent. Clamped to the Issuing CA's own expiry."}) `days`?: integer
+  },
+  `responses/200/content/application~1json/schema`: WsTrustDecryptionKeyAnswer,
+  `responses/400/content/application~1json/schema`: WsTrustDecryptionKeyAnswer,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/applications/upload-wstrust-decryption-key",
+  "post",
+  #{
+    `operationId`:"uploadApplicationWsTrustDecryptionKey",
+    `summary`:"Store a certificate and private key as an application's WS-Trust decryption key pair",
+    `description`:"Stores an uploaded certificate and its private key as the application's WS-Trust decryption key pair, in place of the one it held (#1668). Both are PEM; PKCS#12 is not taken. Refused when the certificate is not exactly one certificate or the key is not an unencrypted PEM private key (STS-ADMIN-0946), when the key is not the certificate's private half (STS-ADMIN-0947), when the key is not RSA of at least 2048 bits, EC on P-256, P-384 or P-521, or ML-KEM-512, -768 or -1024 (#2601) — what XML Encryption here unwraps, agrees or decapsulates a content key with (STS-ADMIN-0948) — when the certificate's keyUsage leaves out keyEncipherment (RSA, ML-KEM) or keyAgreement (EC) or it has expired (STS-ADMIN-0949), and when the certificate is already another application's or the registry holds no such application (STS-ADMIN-0950). The private key is sealed where keys persist and is in no answer.\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `tags`:#["Applications"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The key pair stored, as it now stands.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `uploadApplicationWsTrustDecryptionKey`(@js(#{
+    `examples`:#[
+      #{
+        `application`:"urn:example:esb",
+        `certificate`:"-----BEGIN CERTIFICATE-----\nMIIC...\n-----END CERTIFICATE-----",
+        `privateKey`:"-----BEGIN PRIVATE KEY-----\nMIIE...\n-----END PRIVATE KEY-----"
+      }
+    ]
+  }) `requestBody/content/application~1json/schema`: {
+    @js(#{
+      `description`:"The application's identifier, exactly as this registry holds it.",`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]
+    }) `application`: string;
+    @js(#{`description`:"The certificate, one PEM block."}) `certificate`: string;
+    @js(#{`description`:"Its private key, an unencrypted PEM private key (PKCS#8, PKCS#1 or SEC 1)."}) `privateKey`: string
+  },
+  `responses/200/content/application~1json/schema`: WsTrustDecryptionKeyAnswer,
+  `responses/400/content/application~1json/schema`: WsTrustDecryptionKeyAnswer,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/applications/remove-wstrust-decryption-key",
+  "post",
+  #{
+    `operationId`:"removeApplicationWsTrustDecryptionKey",
+    `summary`:"Take an application's WS-Trust decryption key pair off its entry",
+    `description`:"Removes the application's WS-Trust decryption key pair: the certificate, its chain, the private key and its source (#1668). A request for the application is decrypted with the realm's key again. This is not revocation: a certificate issued here stays valid and is on no revocation list. Refused when the application holds none or the registry holds no such application (STS-ADMIN-0950).\n\n**Mirrors** `POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners` on the admin console.",
+    `tags`:#["Applications"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The application, with no key pair.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `removeApplicationWsTrustDecryptionKey`(@js(#{
+    `examples`:#[
+      #{
+        `application`:"urn:example:esb"
+      }
+    ]
+  }) `requestBody/content/application~1json/schema`: {
+    @js(#{
+      `description`:"The application's identifier, exactly as this registry holds it."
+    }) `application`: string
+  },
+  `responses/200/content/application~1json/schema`: WsTrustDecryptionKeyAnswer,
+  `responses/400/content/application~1json/schema`: WsTrustDecryptionKeyAnswer,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
@@ -27805,7 +29480,7 @@ op `refreshApplicationMetadata`(@js(#{
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `loadProtectedResourceMetadata`(@js(#{
+op `loadProtectedResourceMetadata`(@js(#{`description`:"Give the document exactly one way: `document`, `file` (its `text`) or `url`. The text must be a JSON object (RFC 9728 section 3.2).",
     `examples`:#[
       #{
         `document`:#{
@@ -27892,7 +29567,7 @@ op `exportApplicationLdif`(@js(#{`examples`:#[#{`application`:"my-web-app"}]}) `
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `importApplicationLdif`(@js(#{
+op `importApplicationLdif`(@js(#{`description`:"Send `ldif`, or an uploaded `file` whose `text` is used when `ldif` is blank. The text must hold exactly one LDIF record, as an export writes it: a dn of the form `cn=<name>,ou=applications,...` and an `appIdentifier`.",
     `examples`:#[
       #{
         `ldif`:"version: 1\n\ndn: cn=imported-app,ou=applications,dc=example,dc=com\nappIdentifier: imported-app\nappName: imported-app\nappAllowedProtocol: oauth2\noauthClientId: imported-app\n"
@@ -27907,6 +29582,13 @@ op `importApplicationLdif`(@js(#{
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/applications/forget",
   "post",
   #{
@@ -27987,13 +29669,52 @@ op `getXacml`(`responses/200/content/application~1json/schema`: {
         `content`:#{`application/json`:#{`schema`:null}}
       }
     },
+    `parameters`:#[
+      #{
+        `name`:"q",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"A search (#1760, the reverse-proxy route forms' policy chooser): a substring of a policy's name, PolicyId or description, without case. With q, per, page or routable the answer is that page of the matching policies, with matched, page and pages; with none of them, the whole repository."
+      },
+      #{
+        `name`:"per",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"Policies per page of a search; 50 by default, capped at 300."
+      },
+      #{
+        `name`:"page",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"Which page of a search. CLAMPED rather than refused: a page past the end returns the last one."
+      },
+      #{
+        `name`:"routable",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"true keeps only the policies a reverse-proxy route may choose: enabled, and sent to a remote PEP (not one of this service's own access, issuance, risk-response or signal-response policies, not an application's)."
+      }
+    ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
-op `getXacmlPolicies`(`responses/200/content/application~1json/schema`: {
+op `getXacmlPolicies`(@js(#{`maxLength`:256,`examples`:#["pep-demo"]}) `parameters/0/schema`: string,
+  @js(#{`minimum`:1,`maximum`:300,`examples`:#[5]}) `parameters/1/schema`: integer,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/2/schema`: integer,
+  @js(#{`enum`:#["true","false"]}) `parameters/3/schema`: string,
+  `responses/200/content/application~1json/schema`: {
     `xacml`?: boolean;
     `message`?: string;
     `root`?: NullableString;
+    @js(#{`description`:"The policy repository's revision (#2352): the highest revision assigned to a change of this realm's policies."}) `revision`?: integer;
     `policies`?: (WithNamePolicyIdKindEtc11)[];
+    @js(#{`description`:"A search's: how many policies matched."}) `matched`?: integer;
+    @js(#{`description`:"A search's: the page these rows are, clamped."}) `page`?: integer;
+    @js(#{`description`:"A search's: how many pages the match has."}) `pages`?: integer;
+    @js(#{`description`:"A search's: what was asked."}) `query`?: { `q`?: string; `routable`?: boolean };
     `applicationPolicies`?: (WithApplicationKnownEnforcedEtc4)[];
     `templates`?: (WithIdLabelBlurbEtc5)[];
     `serviceOwn`?: `WithKindTypeLexical`;
@@ -28290,6 +30011,13 @@ op `getGnapMonitor`(@js(#{`minimum`:1}) `parameters/0/schema`: integer,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/gnap/revoke-grant",
   "post",
   #{
@@ -28387,7 +30115,7 @@ op `getXacmlMonitor`(`responses/200/content/application~1json/schema`: `XacmlMon
   #{
     `operationId`:"getXacmlPeps",
     `summary`:"The REMOTE Policy Enforcement Points that pull this repository, and whether they are deciding with the same policy this service holds",
-    `description`:"Everything the Remote PEPs tab on /admin/xacml draws.\n\nA REMOTE PEP runs in another process, holds its own copy of the engine and PULLS the enabled policies from GET /xacml/pep/policies. The pull is the contract; the nudge this service sends to `notifyUrl` when the repository changes is an optimisation over the polling interval and never a replacement for it, so a PEP that is never nudged still converges.\n\nREGISTERING IS NOT A PERMISSION. An unregistered PEP can pull and enforce exactly as well — GET /xacml/pep/policies requires no credential, because a policy is a rule and a rule nobody can read is a rule nobody can check. What a row buys is this listing and an address for the nudge.\n\n`current` is a COMPARISON this service performs between `syncToken` on the row and the repository's own, not a claim the PEP makes; `stale` is how long since it was last heard from against xacml.pepStaleAfterS and changes nothing this service does. The decision counts are the PEP's own, cumulative in its process — this service saw none of those decisions, which is what a remote PEP is — so a PEP that restarts makes them go down.\n\n**Mirrors** `GET /admin/xacml` on the admin console.\n\nThe reply also carries `protocolEndpoints`: every endpoint of this family in the realm the call arrived in, as `{ name, methods, url }` (plus `route` for an HTTP endpoint, `transport` for a socket, and `registered: false` for a route the router no longer has).",
+    `description`:"Everything the Remote PEPs tab on /admin/xacml draws.\n\nA REMOTE PEP runs in another process, holds its own copy of the engine and PULLS the enabled policies from GET /xacml/pep/policies. The pull is the contract; the nudge this service sends to `notifyUrl` when the repository changes is an optimisation over the polling interval and never a replacement for it, so a PEP that is never nudged still converges.\n\nREGISTERING IS NOT A PERMISSION. An unregistered PEP can pull and enforce exactly as well — GET /xacml/pep/policies requires no credential, because a policy is a rule and a rule nobody can read is a rule nobody can check. What a row buys is this listing and an address for the nudge.\n\n`current` is a COMPARISON this service performs between `syncToken` on the row and the repository's own, not a claim the PEP makes; `stale` is how long since it was last heard from against xacml.pepStaleAfterS and changes nothing this service does. The decision counts are the PEP's own, cumulative in its process — this service saw none of those decisions, which is what a remote PEP is — so a PEP that restarts makes them go down.\n\nWith `pep`, the answer is ONE PEP's page (#1760, `/admin/xacml/pep?pep=<name>`): `peps` holds that row alone and `found` says whether it is registered. Every answer carries `settingsCatalogue`: each setting an administrator may set for a remote PEP (its member name, the environment variable it replaces at the PEP, its type, bounds and closed set, its default, when a change takes effect, and whether this realm's mode refuses `true`), the environment variables that stay the PEP's own with why, and the precedence — the service's value, then the environment's, then the default. Each row carries `settings` (what is set here, null for none), `settingsProblem`, `settingsInUse` (what the PEP last reported having in force, by source) and `settingsCurrent` (whether that was applied from what would be sent now), and `effectiveNotifyUrl`, the address the nudge dials.\n\n**Mirrors** `GET /admin/xacml, GET /admin/xacml/pep, GET /admin/xacml/pep/route and GET /admin/xacml/pep/monitor` on the admin console.\n\nThe reply also carries `protocolEndpoints`: every endpoint of this family in the realm the call arrived in, as `{ name, methods, url }` (plus `route` for an HTTP endpoint, `transport` for a socket, and `registered: false` for a route the router no longer has).",
     `tags`:#["XACML"],
     `responses`:#{
       `200`:#{
@@ -28399,22 +30127,103 @@ op `getXacmlMonitor`(`responses/200/content/application~1json/schema`: `XacmlMon
         `content`:#{`application/json`:#{`schema`:null}}
       }
     },
+    `parameters`:#[
+      #{
+        `name`:"pep",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"One registered PEP, by its name exactly. The answer then lists that row alone and says `found`; a name with no row answers 200 with `found: false`."
+      },
+      #{
+        `name`:"route",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"With `pep`: one route of that PEP's reverse proxy, by its id. The answer then carries `routeDetail`: the route, where it stands, whether its application resolves and which proxy listeners serve it; `found: false` there when the PEP has no such route."
+      }
+    ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
-op `getXacmlPeps`(`responses/200/content/application~1json/schema`: {
+op `getXacmlPeps`(@js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:64,`examples`:#["orders"]}) `parameters/1/schema`: string,
+  `responses/200/content/application~1json/schema`: {
     `xacml`?: boolean;
     `message`?: string;
     `enabled`?: boolean;
     `syncToken`?: NullableString;
+    @js(#{`description`:"The policy repository's revision (#2352): the highest revision assigned to a change of this realm's policies."}) `revision`?: integer;
     `staleAfterS`?: numeric;
     `requiresCertificate`?: boolean;
+    `pepAuthentication`?: "certificate" | "token" | "either";
     `notify`?: WithOnAllowedHostsTimeoutMsEtc4;
     `peps`?: (WithNameDnIdentityEtc25)[];
     `elsewhere`?: (WithIdNameCount)[];
     `listenerCertificates`?: WithUseCaseKeyAlgorithmsDefaultKeyAlg;
     `current`?: integer;
     `stale`?: integer;
+    `settingsCatalogue`?: XacmlPepSettingsCatalogue;
+    `listenersCatalogue`?: XacmlPepListenersCatalogue;
+    `applicationChoices`?: (WithIdentifierName)[];
+    `pep`?: string;
+    `found`?: boolean;
+    `route`?: string;
+    `routeDetail`?: XacmlPepRouteDetail;
     `protocolEndpoints`?: `WithParamsDescriptionParams`
+  },
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/xacml/pep-clusters",
+  "get",
+  #{
+    `operationId`:"getXacmlPepClusters",
+    `summary`:"The realm's remote PEP clusters: each one's shared configuration and its members",
+    `description`:"Everything the PEP clusters tab on /admin/xacml and a cluster's own pages draw (#1760). A cluster's reverse proxy, managed settings and listener definitions are held once and every member pulls them as its own, differing only in its name and addresses. Each cluster carries its documents as the pull reads them, its routes' resolution and policy state, and each member's addresses, whether it is registered, and why a write would refuse it now (`code`, `why`). `peps` lists every registered PEP and its cluster, for the Members tab's chooser. With `cluster`, one cluster and `found`; with `route` as well, `routeDetail`.\n\n**Mirrors** `GET /admin/xacml, GET /admin/xacml/pep-cluster and GET /admin/xacml/pep-cluster/route` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The clusters and their members.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{
+        `name`:"cluster",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"One cluster, by its name exactly. The answer then lists that cluster alone and says `found`."
+      },
+      #{
+        `name`:"route",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"With `cluster`: one route of the cluster's reverse proxy, by its id. The answer then carries `routeDetail`."
+      }
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getXacmlPepClusters`(@js(#{`maxLength`:64,`examples`:#["orders"]}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:64,`examples`:#["health"]}) `parameters/1/schema`: string,
+  `responses/200/content/application~1json/schema`: {
+    `xacml`?: boolean;
+    `message`?: string;
+    `enabled`?: boolean;
+    `clusters`?: (XacmlPepClusterView)[];
+    `peps`?: (XacmlPepClusterPep)[];
+    `settingsCatalogue`?: XacmlPepSettingsCatalogue;
+    `listenersCatalogue`?: XacmlPepListenersCatalogue;
+    `applicationChoices`?: (WithIdentifierName)[];
+    `cluster`?: string;
+    `found`?: boolean;
+    `route`?: string;
+    `routeDetail`?: XacmlPepRouteDetail
   },
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -28451,7 +30260,7 @@ op `createXacmlPolicy`(@js(#{
       `description`:"Which template. GET /admin-api/xacml/policies lists them with the parameters each takes."
     }) `template`: string;
     @js(#{
-      `description`:"Names the DIRECTORY ENTRY. The PolicyId inside the document is a separate identifier and may be any URI."
+      `description`:"Names the DIRECTORY ENTRY. The PolicyId inside the document is a separate identifier and may be any URI.",`pattern`:"^[A-Za-z0-9._-]{0,128}$",`maxLength`:128,`x-handler-refuses`:#["pattern","maxLength"]
     }) `name`?: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors107`,
@@ -28492,9 +30301,9 @@ op `importXacmlAlfa`(@js(#{
     ]
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"The ALFA source. Parsed, converted and stored as XACML XML — the repository holds ONE representation."
+      `description`:"The ALFA source. Parsed, converted and stored as XACML XML — the repository holds ONE representation.",`minLength`:1,`x-handler-refuses`:#["minLength"]
     }) `alfa`: string;
-    @js(#{`description`:"Names the directory entry."}) `name`: string
+    @js(#{`description`:"Names the directory entry.",`pattern`:"^[A-Za-z0-9._-]{0,128}$",`maxLength`:128,`x-handler-refuses`:#["pattern","maxLength"]}) `name`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors107`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors107`,
@@ -30168,7 +31977,8 @@ op `disableXacmlPep`(@js(#{`examples`:#[#{`name`:"pep-1"}]}) `requestBody/conten
 op `enableXacmlPep`(@js(#{`examples`:#[#{`name`:"pep-1"}]}) `requestBody/content/application~1json/schema`: {
     @js(#{
       `description`:"The registered PEP's name, which is the one its client certificate gave it."
-    }) `name`: string
+    }) `name`?: string;
+    @js(#{`description`:"The registered PEP's name under the member GET /admin-api/xacml/peps calls it, ?pep= (2026-11-14). Send `pep` or `name`; both, they must name the same PEP."}) `pep`?: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors107`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors107`,
@@ -30205,6 +32015,36 @@ op `forgetXacmlPep`(@js(#{`examples`:#[#{`name`:"pep-1"}]}) `requestBody/content
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@endpoint("/admin-api/xacml/sync-pep",
+  "post",
+  #{
+    `operationId`:"syncXacmlPep",
+    `summary`:"Tell one remote PEP to pull everything again now",
+    `description`:"Nudges ONE registered PEP at the address the change nudge dials (its managed notify URL, or a cluster member's own) and waits for the answer. This service pushes nothing: the PEP answers a nudge by pulling a whole round — its settings and listeners, the policies, the AuthZEN catalogue and callers, and its reverse proxy — and a member of a remote PEP cluster pulls its cluster's documents, so the cluster's configuration travels with it. The nudge carries `full: true`, so the PEP asks for each document without its token and loads it again whole; a PEP honours that at most once a poll interval and otherwise pulls as usual. A PEP whose change nudges are stopped (disable-pep) is dialled all the same.\n\nRefused before anything is dialled when remote PEPs or nudging are off (STS-XACML-0282), or when it has no usable notify URL (STS-XACML-0284); a nudge that was not delivered is STS-XACML-0285 and is recorded on the PEP's row as every nudge is. The PEP converges on its own poll in every one of those cases.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The nudge was delivered; the PEP is pulling.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `syncXacmlPep`(@js(#{`examples`:#[#{`name`:"pep-1"}]}) `requestBody/content/application~1json/schema`: WithDescriptionName,
+  `responses/200/content/application~1json/schema`: `XacmlPepSyncAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepSyncAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
 @js(#{
     `description`:"DNS names to ADD to the two derived from the registration. An array, or one string separated by commas or whitespace. A `*.` wildcard is accepted in the first label.",
     `$comb`:"oneOf"
@@ -30220,7 +32060,7 @@ op `forgetXacmlPep`(@js(#{`examples`:#[#{`name`:"pep-1"}]}) `requestBody/content
   #{
     `operationId`:"issueXacmlPepCertificate",
     `summary`:"Issue a remote PEP the certificate and private key for its HTTPS listener",
-    `description`:"Generates a key pair and certifies it from the Remote PEP listeners (`pep-tls`) Issuing CA of THE REALM THE PEP REGISTERED TO — the realm this call is made in, because ou=peps is per realm — so a client that installed this service's Root CA verifies the PEP, and the chain says which realm vouched for it. A realm whose branch was built before that Issuing CA existed gets it added under its existing Intermediate; nothing already issued is replaced.\n\nThe PEP must be REGISTERED: its row is the one record that it exists in this realm. That is not a permission check on the PEP — registering is still not what lets it pull or enforce.\n\nTHE CERTIFICATE NAMES the PEP's registered name (where that is a DNS name) and the host of its notify URL, plus any `dnsNames` and `ipAddresses` sent. It certifies `serverAuth` and nothing else.\n\n**THE PRIVATE KEY IS IN THIS REPLY AND NOWHERE ELSE.** This service records the certificate — its issuer's CRL and OCSP responder answer for it — and keeps no copy of the key, so nothing can read it back. To put the pair in the container, write `fullChainPem` (the leaf followed by its Issuing CA, the realm Intermediate and, since #1064, the service Root) and `privateKeyPem` to the files `PEP_HTTPS_CERT` and `PEP_HTTPS_KEY` name; the PEP picks up a pair written after it started. `anchorPem` is the service Root a client of that listener installs.\n\nIssuing again REPLACES: the certificate it replaces goes on its issuer's revocation list as `superseded` (`replacedSerialHex`).\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `description`:"Generates a key pair and certifies it from the Remote PEP listeners (`pep-tls`) Issuing CA of THE REALM THE PEP REGISTERED TO — the realm this call is made in, because ou=peps is per realm — so a client that installed this service's Root CA verifies the PEP, and the chain says which realm vouched for it. A realm whose branch was built before that Issuing CA existed gets it added under its existing Intermediate; nothing already issued is replaced.\n\nThe PEP must be REGISTERED: its row is the one record that it exists in this realm. That is not a permission check on the PEP — registering is still not what lets it pull or enforce.\n\nTHE CERTIFICATE NAMES the PEP's registered name (where that is a DNS name), the hostname it reported on its registration or heartbeat (#1760; the name its derived notify URL looks for, so the nudge works on a fresh install), and the host of its notify URL, plus any `dnsNames` and `ipAddresses` sent. It certifies `serverAuth` and nothing else.\n\n**THE PRIVATE KEY IS IN THIS REPLY AND NOWHERE ELSE.** This service records the certificate — its issuer's CRL and OCSP responder answer for it — and keeps no copy of the key, so nothing can read it back. To put the pair in the container, write `fullChainPem` (the leaf followed by its Issuing CA, the realm Intermediate and, since #1064, the service Root) and `privateKeyPem` to the files `PEP_HTTPS_CERT` and `PEP_HTTPS_KEY` name; the PEP picks up a pair written after it started. `anchorPem` is the service Root a client of that listener installs.\n\nIssuing again REPLACES: the certificate it replaces goes on its issuer's revocation list as `superseded` (`replacedSerialHex`).\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
     `tags`:#["XACML"],
     `responses`:#{
       `200`:#{
@@ -30250,7 +32090,8 @@ op `issueXacmlPepCertificate`(@js(#{
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
       `description`:"The registered PEP's name, as GET /admin-api/xacml/peps lists it."
-    }) `name`: string;
+    }) `name`?: string;
+    @js(#{`description`:"The registered PEP's name under the member GET /admin-api/xacml/peps calls it, ?pep= (2026-11-14). Send `pep` or `name`; both, they must name the same PEP."}) `pep`?: string;
     `dnsNames`?: post_admin_api_xacml_issue_pep_certificate_b_application_json_dnsNames_h2783;
     `ipAddresses`?: post_admin_api_xacml_issue_pep_certificate_b_application_json_ipAddresses_h2784;
     @js(#{
@@ -30265,6 +32106,1093 @@ op `issueXacmlPepCertificate`(@js(#{
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors108`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
+
+@endpoint("/admin-api/xacml/issue-pep-credential",
+  "post",
+  #{
+    `operationId`:"issueXacmlPepCredential",
+    `summary`:"Certify a remote PEP's own key as its RFC 7523 assertion key",
+    `description`:"Certifies the public key in a remote PEP's own PKCS #10 certificate request (`csr`) from THIS REALM's Issuing CA and registers the leaf as the RFC 7523 (purpose=jwt) key of the PEP's entry, which is what lets the PEP sign its self-assertion for a DPoP-bound access token from `sts-remote-pep` (#1827's follow-up, phase 3). **This service never generates, sees or keeps the private key**: the PEP, or `tests/tools/pep-credential.js --assertion`, generates the key pair and sends only the request; no private value is written to the entry (`source` `issued-from-csr`).\n\nThe request's signature must verify with the key it carries (proof of possession, the PKCS #10 reader ACME, EST and SCEP use), and the key must be EC P-256 (ES256, preferred) or RSA of 2048 bits or more; anything else is refused naming the two. **The request's subject and names are ignored**: the leaf names the ENTRY, `urn:sts:sa:<name>`. Like any issued leaf it is in its Issuing CA's register, so its CRL and OCSP responder answer for it and revoking it on /admin/users refuses the grant.\n\n`name` (or `pep`) is the USERNAME of the PEP's entry under this realm's ou=users — no registered ou=peps row is needed, because this is how a PEP is provisioned before it ever registers. The entry must exist (STS-XACML-0298), be a service account (STS-XACML-0299) and hold REMOTE_PEPS through the group roles.remotePepGroup names (STS-XACML-0301).\n\nA new key is ADDED beside any the entry holds, up to pki.personSigningKeyMax valid ones, so a running PEP keeps working until it is moved onto the new key. `revokePrevious: true` revokes every other valid RFC 7523 key of the entry (cessationOfOperation) after the new one is written — before it, where the entry is at the cap; a revocation that fails is STS-XACML-0302 with the new key registered.\n\nThe answer carries the certificate, its chain, `fullChainPem` (through the Root), the `kid`, the `urn` and the `environment` the PEP is started with: `PEP_NAME`, `PEP_CLIENT_ID` and `PEP_ASSERTION_KEY` (the key file the caller kept). Audited as `xacml.pep.credential`, with no key material.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The key was certified and registered.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing was certified (except STS-XACML-0302, which says which other key is still valid).",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `issueXacmlPepCredential`(@js(#{
+    `examples`:#[
+      #{
+        `name`:"remote-pep-1",
+        `csr`:"-----BEGIN CERTIFICATE REQUEST-----\n...\n-----END CERTIFICATE REQUEST-----\n"
+      }
+    ]
+  }) `requestBody/content/application~1json/schema`: {
+    @js(#{
+      `description`:"The username of the remote PEP's entry under this realm's ou=users: a service account in the remote PEPs group."
+    }) `name`?: string;
+    @js(#{`description`:"The same, under the member GET /admin-api/xacml/peps calls it. Send `pep` or `name`; both, they must name the same PEP."}) `pep`?: string;
+    @js(#{
+      `description`:"The PEP's PKCS #10 certificate request, PEM or base64 DER, signed with the key to be certified (EC P-256 or RSA of 2048 bits or more). Its subject and names are ignored."
+    }) `csr`?: string;
+    @js(#{
+      `description`:"A short name for the key on the entry's key list. Defaults to `remote PEP`."
+    }) `label`?: string;
+    @js(#{
+      `minimum`:1,
+      `description`:"The lifetime. Defaults to `pki.leafLifetimeDays`, and is shortened to the Issuing CA's own expiry."
+    }) `days`?: integer;
+    @js(#{
+      `description`:"Revoke every other valid RFC 7523 key of the entry once this one is registered. Default false: a running PEP keeps its old key until it is moved onto this one."
+    }) `revokePrevious`?: boolean;
+    @js(#{
+      `description`:"An embedded PEP's application (#2025): its identifier in this realm's registry. The PEP is bound to it once the key is certified, as set-pep-application binds it; the binding is checked before anything is certified (STS-XACML-0334 to 0336)."
+    }) `application`?: string
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepCredentialAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepCredentialAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/xacml/set-pep-proxy",
+  "post",
+  #{
+    `operationId`:"setXacmlPepProxy",
+    `summary`:"Configure a registered remote PEP as a reverse proxy in front of an application",
+    `description`:"Sets the configuration a registered remote PEP pulls from GET /xacml/pep/proxy (#1760) and enforces as a reverse proxy in front of one application: `enabled`, the `upstream` it forwards to (absolute http or https, no user name, query or fragment — fixed per PEP, so no request can choose where it is forwarded), the `publicBaseUrl` a browser reaches the proxy at (an origin; required when a route uses the session mechanism, https in product mode), `upstreamTimeoutMs` (1 to 120000, default 10000), `maxBodyBytes` (0 to 104857600, default 1048576) and the ORDERED `routes`, first match wins, at most 64. A route has a unique `id`, a `path` (starting with /, no . or .. segment, no //, %, backslash, ? or #), `match` (`prefix` at a segment boundary, or `exact`), `methods` (required: all seven for any, empty for deny-all, STS-XACML-0262), its `authorization` (required, STS-XACML-0263: kind `policy` naming an existing policy, `simple` with a resource, an action model and roles per action, or `public`, anyone and no credential; simple and public generate the policy pep-<pep>-<route>; every request on the route is decided by that policy, never by the root), at least one of `mechanisms` unless it is public: `session`, `oauth2`, `saml2` and `basic`, the `application` it fronts (an identifier in this realm's registry; refused on a public route), how the identity reaches the application, `identity` (`mode` `headers` with up to 16 `headers` of { `name`, `claim` } and a one-character `separator`, `saml` for a signed SAML Response to the application's registered assertion consumer service, or `jwt` for an access token addressed to it; refused on a public route; the proxy strips a client's own identity headers), `forwardCredentials` (false by default: the Authorization header and the proxy's cookie are stripped) and `signals` (true by default: a session route's sign-out reaches the proxy through CAEP/RISC, else through POST /xacml/pep/session).\n\nTHE DOCUMENT IS VALIDATED WHOLE AND IS CLOSED: a member the grammar does not name is refused by name, and nothing is written unless all of it is right. What is stored is the document normalised, every member present, which is what the pull sends.\n\nEACH ROUTE NAMES AN APPLICATION AND NOTHING IS COPIED FROM IT: the pull reads what each mechanism needs off the application's entry — the audiences of its access tokens (`oauthAudience`, `oauthPermissionBaseUri`), its SAML entity ID, its confidential OIDC client — so a save is refused, by code, for an unknown application, an oauth2 route whose application has no audience, a saml2 route whose application has no entity ID, and a session route whose application is not a confidential client (client_secret_basic or client_secret_post), does not allow authorization_code, does not register `<publicBaseUrl>/.iya-pep/callback`, or holds no unexpired secret. A session route needs an https publicBaseUrl.\n\nThe PEP must be REGISTERED in this realm (its row is where the configuration lives); the proxy picks a change up on its next pull — there is no nudge.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setXacmlPepProxy`(@js(#{`examples`:#[#{`name`:"pep-1",`proxy`:#{`enabled`:true,`upstream`:"http://companion:8090/pep-app",`upstreamTimeoutMs`:10000,`maxBodyBytes`:1048576,`routes`:#[#{`id`:"public",`path`:"/public",`match`:"prefix",`methods`:#["GET","HEAD"],`authorization`:#{`kind`:"public"}},#{`id`:"api",`path`:"/api",`match`:"prefix",`methods`:#["GET","POST"],`mechanisms`:#["oauth2","basic"],`application`:"my-api",`authorization`:#{`kind`:"simple",`actionModel`:"read-write",`roles`:#{`read`:#["my-api-users"],`write`:#["my-api-admins"]}},`identity`:#{`mode`:"headers",`headers`:#[#{`name`:"X-Remote-User",`claim`:"username"},#{`name`:"X-Remote-Groups",`claim`:"groups"}],`separator`:","},`forwardCredentials`:false}]}}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{
+      `description`:"The registered PEP's name, as GET /admin-api/xacml/peps lists it."
+    }) `name`?: string;
+    @js(#{`description`:"The registered PEP's name under the member GET /admin-api/xacml/peps calls it, ?pep= (2026-11-14). Send `pep` or `name`; both, they must name the same PEP."}) `pep`?: string;
+    @js(#{
+      `description`:"The configuration document. Validated whole by the handler, which refuses a member it does not name, so this schema leaves its shape to that refusal."
+    }) `proxy`: Record<unknown>
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepProxyAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepProxyAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/xacml/clear-pep-proxy",
+  "post",
+  #{
+    `operationId`:"clearXacmlPepProxy",
+    `summary`:"Remove a remote PEP's reverse-proxy configuration",
+    `description`:"Removes a registered remote PEP's reverse-proxy configuration (#1760). From its next pull the PEP's proxy answers 404 to everything. The applications its routes named are untouched.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `clearXacmlPepProxy`(@js(#{`examples`:#[#{`name`:"pep-1"}]}) `requestBody/content/application~1json/schema`: WithDescriptionName,
+  `responses/200/content/application~1json/schema`: `XacmlPepProxyAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepProxyAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/set-pep-route-identity",
+  "post",
+  #{
+    `operationId`:"setXacmlPepRouteIdentity",
+    `summary`:"Set how one reverse-proxy route forwards the identity to its application",
+    `description`:"Replaces one route's `identity` in a registered remote PEP's reverse-proxy configuration (#1760, D11) and saves the document through the same checks as set-pep-proxy. `mode` is `headers` (the claims in `headerName` and `headerClaim`, row by row; a row with no name is unused; at most 16; each name an RFC 9110 token that is not hop-by-hop, framing, Authorization, Cookie, Host, Forwarded or X-Forwarded-*, each claim one of sub, username, email, name, given_name, family_name, groups, mechanism, acr and amr; `separator` one printable ASCII character that is not a letter or a digit, `,` by default), `saml` (a signed SAML Response to the application's registered assertion consumer service; its entity ID and ACS are required) or `jwt` (an access token addressed to the application; an audience is required). A public route forwards nobody.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setXacmlPepRouteIdentity`(@js(#{`examples`:#[#{`name`:"pep-1",`route`:"api",`mode`:"headers",`headerName`:#["X-Remote-User","X-Remote-Groups"],`headerClaim`:#["username","groups"],`separator`:","}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{
+      `description`:"The registered PEP's name, as GET /admin-api/xacml/peps lists it."
+    }) `name`?: string;
+    @js(#{`description`:"The registered PEP's name under the member GET /admin-api/xacml/peps calls it, ?pep= (2026-11-14). Send `pep` or `name`; both, they must name the same PEP."}) `pep`?: string;
+    @js(#{
+      `description`:"The route's `id` in that PEP's configuration."
+    }) `route`: string;
+    @js(#{
+      `description`:"How the identity reaches the application.",
+      `enum`:#["headers", "saml", "jwt"]
+    }) `mode`: string;
+    @js(#{
+      `description`:"Mode headers: the header names, one per row of the console's table."
+    }) `headerName`?: string[];
+    @js(#{
+      `description`:"Mode headers: the claim each row's header carries, by position."
+    }) `headerClaim`?: string[];
+    @js(#{
+      `description`:"Mode headers: the one character a list claim (groups, amr) is joined with."
+    }) `separator`?: string
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepProxyAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepProxyAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/xacml/set-pep-settings",
+  "post",
+  #{
+    `operationId`:"setXacmlPepSettings",
+    `summary`:"Set a remote PEP's managed settings, over its environment",
+    `description`:"Sets the settings a registered remote PEP pulls from GET /xacml/pep/settings and applies while it runs (#1760), REPLACING what was set: the settings are sent as `settings`, an object of them, or as members of the body itself (the console's form), and a setting absent, null or empty is NOT SET, so the PEP uses its environment variable for it, or its default — THE PRECEDENCE IS THE SERVICE'S VALUE, THEN THE ENVIRONMENT'S, THEN THE DEFAULT. GET /admin-api/xacml/peps' `settingsCatalogue` lists every setting with its variable, type, bounds, default and when a change takes effect. Validated whole: a member of `settings` that is not a setting is refused by name (STS-XACML-0236), a wrong type or a value outside a closed set (bias, logLevel) STS-XACML-0237, an integer out of bounds STS-XACML-0238, text too long or with a control character, a notifyUrl that is not an absolute http(s) URL and an authzenPdpIdentifier that is not an https origin STS-XACML-0239, and in product mode proxyUpstreamInsecure or proxyRpAllowInsecure true STS-XACML-0240. THE MINIMUM THE PEP NEEDS TO CONNECT THE FIRST TIME IS NOT HERE AND CANNOT BE: the service's URL, the PEP's name, its client certificate, key and anchors, the ports it binds and the files its TLS stacks read stay in its environment (`settingsCatalogue.bootstrap`). The PEP must be registered in this realm; it applies a change on its next pull — there is no nudge — and an older PEP, which never asks, goes on using its environment.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setXacmlPepSettings`(@js(#{`examples`:#[#{`name`:"pep-1",`bias`:"deny-biased",`pollIntervalMs`:10000,`logLevel`:"info",`proxySessionRecheckMs`:2000},#{`name`:"pep-1",`settings`:#{`description`:"In front of the orders API",`timeoutMs`:4000}}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{
+      `description`:"The registered PEP's name, as GET /admin-api/xacml/peps lists it."
+    }) `name`?: string;
+    @js(#{`description`:"The registered PEP's name under the member GET /admin-api/xacml/peps calls it, ?pep= (2026-11-14). Send `pep` or `name`; both, they must name the same PEP."}) `pep`?: string;
+    @js(#{
+      `description`:"The settings as one object, in place of the members below. Validated whole by the handler, which refuses a member that is not a setting by name."
+    }) `settings`?: Record<unknown>;
+    @js(#{`maxLength`:1024,`description`:"Sets `description` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `description`?: string;
+    @js(#{`maxLength`:2048,`description`:"Sets `resource` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `resource`?: string;
+    @js(#{`maxLength`:2048,`description`:"Sets `notifyUrl` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `notifyUrl`?: string;
+    @js(#{`enum`:#["deny-biased","permit-biased"],`minLength`:1,`description`:"Sets `bias` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `bias`?: string;
+    @js(#{`description`:"Sets `pip` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `pip`?: boolean;
+    @js(#{`minimum`:1000,`maximum`:86400000,`description`:"Sets `pollIntervalMs` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `pollIntervalMs`?: integer;
+    @js(#{`minimum`:1000,`maximum`:86400000,`description`:"Sets `heartbeatIntervalMs` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `heartbeatIntervalMs`?: integer;
+    @js(#{`minimum`:1000,`maximum`:86400000,`description`:"Sets `backoffMaxMs` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `backoffMaxMs`?: integer;
+    @js(#{`minimum`:100,`maximum`:120000,`description`:"Sets `timeoutMs` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `timeoutMs`?: integer;
+    @js(#{`minimum`:1024,`maximum`:104857600,`description`:"Sets `maxBodyBytes` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `maxBodyBytes`?: integer;
+    @js(#{`minimum`:1000,`maximum`:3600000,`description`:"Sets `httpsReloadIntervalMs` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `httpsReloadIntervalMs`?: integer;
+    @js(#{`enum`:#["trace","debug","info","warn","error","fatal"],`minLength`:1,`description`:"Sets `logLevel` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `logLevel`?: string;
+    @js(#{`description`:"Sets `authzen` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `authzen`?: boolean;
+    @js(#{`maxLength`:2048,`description`:"Sets `authzenPdpIdentifier` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `authzenPdpIdentifier`?: string;
+    @js(#{`minimum`:1,`maximum`:120000,`description`:"Sets `authzenForwardTimeoutMs` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `authzenForwardTimeoutMs`?: integer;
+    @js(#{`minimum`:0,`maximum`:3600000,`description`:"Sets `proxySessionRecheckMs` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `proxySessionRecheckMs`?: integer;
+    @js(#{`minimum`:1000,`maximum`:2592000000,`description`:"Sets `proxySessionTtlMs` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `proxySessionTtlMs`?: integer;
+    @js(#{`minimum`:1,`maximum`:1000000,`description`:"Sets `proxyMaxSessions` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `proxyMaxSessions`?: integer;
+    @js(#{`minimum`:1,`maximum`:32,`description`:"Sets `proxyMaxAccounts` at the PEP: the most accounts one browser holds on a route with `multipleAccounts`; absent, null or empty is not set, so the PEP uses PEP_PROXY_MAX_ACCOUNTS or its default, 5."}) `proxyMaxAccounts`?: integer;
+    @js(#{`minimum`:0,`maximum`:86400000,`description`:"Sets `proxyJwksTtlMs` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `proxyJwksTtlMs`?: integer;
+    @js(#{`description`:"Sets `proxyUpstreamInsecure` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `proxyUpstreamInsecure`?: boolean;
+    @js(#{`description`:"Sets `proxyRpAllowInsecure` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `proxyRpAllowInsecure`?: boolean;
+    @js(#{`minimum`:100,`maximum`:3600000,`description`:"Sets `proxySignalsPollMs` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `proxySignalsPollMs`?: integer;
+    @js(#{`minimum`:1,`maximum`:86400000,`description`:"Sets `proxySignalsStaleMs` at the PEP; absent, null or empty is not set, so the PEP uses its environment variable or its default."}) `proxySignalsStaleMs`?: integer;
+    @js(#{`maxLength`:1024,`description`:"Sets `proxyStripCookies` at the PEP: more cookie names the reverse proxy never forwards upstream, beside this service's own, separated by commas, a trailing `*` a prefix; absent, null or empty is not set, so the PEP uses PEP_PROXY_STRIP_COOKIES or its default, none."}) `proxyStripCookies`?: string;
+    @js(#{`description`:"Sets `auditEnabled` at the PEP: whether it sends its decision records to this service's audit log (#1827); absent, null or empty is not set, so the PEP uses PEP_AUDIT or its default, true."}) `auditEnabled`?: boolean;
+    @js(#{`minimum`:1000,`maximum`:86400000,`description`:"Sets `auditIntervalMs` at the PEP: how often its queued decision records are sent; absent, null or empty is not set, so the PEP uses PEP_AUDIT_INTERVAL_MS or its default, 5000."}) `auditIntervalMs`?: integer;
+    @js(#{`minimum`:1,`maximum`:500,`description`:"Sets `auditBatch` at the PEP: the most decision records in one request; absent, null or empty is not set, so the PEP uses PEP_AUDIT_BATCH or its default, 200."}) `auditBatch`?: integer;
+    @js(#{`minimum`:1,`maximum`:1000000,`description`:"Sets `auditBuffer` at the PEP: the most decision records queued, a lower value applying to new records; absent, null or empty is not set, so the PEP uses PEP_AUDIT_BUFFER or its default, 10000."}) `auditBuffer`?: integer;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepSettingsAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepSettingsAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/clear-pep-settings",
+  "post",
+  #{
+    `operationId`:"clearXacmlPepSettings",
+    `summary`:"Remove a remote PEP's managed settings",
+    `description`:"Removes every setting set for a registered remote PEP (#1760). From its next pull of GET /xacml/pep/settings every setting is the PEP's environment variable or its default.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `clearXacmlPepSettings`(@js(#{`examples`:#[#{`name`:"pep-1"}]}) `requestBody/content/application~1json/schema`: WithDescriptionName,
+  `responses/200/content/application~1json/schema`: `XacmlPepSettingsAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepSettingsAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/set-pep-application",
+  "post",
+  #{
+    `operationId`:"setXacmlPepApplication",
+    `summary`:"Bind an embedded remote PEP to the application it is embedded in",
+    `description`:"Writes `stsPepApplication` on the PEP's entry (#2025): the one application, by its identifier in this realm's registry, that the PEP is embedded in through an authentication library. A registration as an embedded PEP is checked against it. `name` (or `pep`) is the USERNAME of the PEP's entry under this realm's ou=users; no registered ou=peps row is needed, because a PEP is bound before it ever registers. The entry must exist (STS-XACML-0334), be a service account holding REMOTE_PEPS (STS-XACML-0335), and the application must be in the registry (STS-XACML-0336). One application per PEP: a binding replaces the one held. Audited as `xacml.pep.binding`. Deleting the application removes the binding.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The PEP is bound.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setXacmlPepApplication`(@js(#{`examples`:#[#{`name`:"pep-1",`application`:"orders-app"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{
+      `description`:"The username of the PEP's entry under this realm's ou=users: a service account in the remote PEPs group."
+    }) `name`?: string;
+    @js(#{`description`:"The same, under the member GET /admin-api/xacml/peps calls it. Send `pep` or `name`; both, they must name the same PEP."}) `pep`?: string;
+    @js(#{
+      `description`:"The application the PEP is embedded in: its identifier in this realm's registry."
+    }) `application`?: string
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepBindingAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepBindingAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/clear-pep-application",
+  "post",
+  #{
+    `operationId`:"clearXacmlPepApplication",
+    `summary`:"Remove an embedded remote PEP's binding to its application",
+    `description`:"Removes `stsPepApplication` from the PEP's entry (#2025). Idempotent: removing a binding that is not there answers ok and changes nothing. `name` (or `pep`) is the PEP's username; nobody by that name is STS-XACML-0334. Audited as `xacml.pep.binding` when a binding was removed.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The binding is removed, or there was none.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `clearXacmlPepApplication`(@js(#{`examples`:#[#{`name`:"pep-1"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{
+      `description`:"The username of the PEP's entry under this realm's ou=users: a service account in the remote PEPs group."
+    }) `name`?: string;
+    @js(#{`description`:"The same, under the member GET /admin-api/xacml/peps calls it. Send `pep` or `name`; both, they must name the same PEP."}) `pep`?: string
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepBindingAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepBindingAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/set-pep-listener",
+  "post",
+  #{
+    `operationId`:"setXacmlPepListener",
+    `summary`:"Define or replace one of a remote PEP's listeners",
+    `description`:"Adds a listener to a registered remote PEP, or replaces the one with its id, beyond the four its environment binds (#1760). The PEP pulls the definitions from GET /xacml/pep/settings and binds a new one, unbinds a removed one and rebinds a changed one while it runs, with no restart; it reports each on its heartbeat (listenerRows on GET /admin-api/xacml/peps). An HTTPS listener's key is generated by the PEP, which asks POST /xacml/pep/listener-certificate for its certificate from the realm's pep-tls Issuing CA, so no private key is in this call or its answer. Validated whole: STS-XACML-0243 (not an object, a stray member, more than 32), 0244 (the id), 0245 (protocol, purpose), 0246 (address, port), 0247 (an address and port another listener holds, the environment's as the PEP last reported them), 0248 (certificate names or key), and in product mode a plain-HTTP proxy listener 0249 unless xacml.pepPlainHttpProxyListeners is on. The listener's TLS, session cache, HTTP pooling, HTTP/2, client certificates and thread pool (`threadPoolMin`, `threadPoolMax`) are the same knobs Server Settings' listeners expose, and the reverse proxy's pool is the largest by default. A value that does not fit is refused (STS-XACML-0281).\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setXacmlPepListener`(@js(#{`examples`:#[#{`name`:"pep-1",`id`:"public-https",`protocol`:"https",`purpose`:"proxy",`address`:"0.0.0.0",`port`:8443,`dnsNames`:#["app.example.test"]},#{`name`:"pep-1",`listener`:#{`id`:"internal-api",`protocol`:"http",`purpose`:"api",`port`:9091}}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The registered PEP's name, as GET /admin-api/xacml/peps lists it."}) `name`?: string;
+    @js(#{`description`:"The registered PEP's name under the member GET /admin-api/xacml/peps calls it, ?pep= (2026-11-14). Send `pep` or `name`; both, they must name the same PEP."}) `pep`?: string;
+    @js(#{`description`:"The listener as one object (id, protocol, purpose, address, port, dnsNames, ipAddresses, keyAlg), in place of the members below. Validated whole by the handler."}) `listener`?: Record<unknown>;
+    @js(#{`maxLength`:64,`description`:"The listener's id: 1 to 64 letters, digits, dots, dashes or underscores, not one of the environment's four (api-http, api-https, proxy-http, proxy-https). An id already defined is replaced."}) `id`?: string;
+    @js(#{`enum`:#["http","https"],`description`:"http or https."}) `protocol`?: string;
+    @js(#{`enum`:#["api","proxy"],`description`:"api (the PEP's decision API: /protected, GET / and the AuthZEN endpoints) or proxy (the reverse proxy)."}) `purpose`?: string;
+    @js(#{`maxLength`:64,`description`:"The IPv4 or IPv6 address to bind; 0.0.0.0 (the default) or :: for every one."}) `address`?: string;
+    @js(#{`minimum`:1,`maximum`:65535,`description`:"The port, 1 to 65535."}) `port`?: integer;
+    @js(#{`description`:"HTTPS only: DNS names the certificate carries beside the PEP's own name and its notify host; at most 16. A string is one per line or separated by commas."}) `dnsNames`?: string[] | string;
+    @js(#{`description`:"HTTPS only: IP addresses the certificate carries; at most 16."}) `ipAddresses`?: string[] | string;
+    @js(#{`enum`:#["ec-p256","ec-p384","rsa-2048","rsa-3072"],`description`:"HTTPS only: the key the PEP generates, ec-p256 by default."}) `keyAlg`?: string;
+    ...XacmlPepListenerTuningFields;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepListenersAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepListenersAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/set-pep-environment-tuning",
+  "post",
+  #{
+    `operationId`:"setXacmlPepEnvironmentTuning",
+    `summary`:"Set the TLS, HTTP and thread-pool tuning of one environment listener",
+    `description`:"Sets the tuning of one of a registered remote PEP's four environment listeners (api-http, api-https, proxy-http, proxy-https) (#1760). The address, port and protocol stay the environment's. The PEP applies the tuning on its next pull. The same knobs as set-pep-listener: TLS, the session cache, HTTP pooling, HTTP/2, client certificates and the thread pool. The reverse proxy's pool is the largest by default. A value that does not fit is refused (STS-XACML-0281). A cluster has no single process, so this act is a PEP's, not a cluster's.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setXacmlPepEnvironmentTuning`(@js(#{`examples`:#[#{`name`:"pep-1",`listener`:"api-http"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The registered PEP's name, as GET /admin-api/xacml/peps lists it."}) `name`?: string;
+    @js(#{`description`:"The registered PEP's name under the member GET /admin-api/xacml/peps calls it, ?pep=. Send `pep` or `name`; both, they must name the same PEP."}) `pep`?: string;
+    @js(#{`maxLength`:64,`description`:"One of the environment's four: api-http, api-https, proxy-http or proxy-https."}) `listener`: string;
+    ...XacmlPepListenerTuningFields;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepListenersAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepListenersAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/remove-pep-listener",
+  "post",
+  #{
+    `operationId`:"removeXacmlPepListener",
+    `summary`:"Remove one of a remote PEP's defined listeners",
+    `description`:"Removes a listener defined for a registered remote PEP (#1760); the PEP unbinds it on its next pull. The environment's four cannot be removed here (STS-XACML-0250).\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `removeXacmlPepListener`(@js(#{`examples`:#[#{`name`:"pep-1",`listener`:"public-https"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The registered PEP's name, as GET /admin-api/xacml/peps lists it."}) `name`?: string;
+    @js(#{`description`:"The registered PEP's name under the member GET /admin-api/xacml/peps calls it, ?pep= (2026-11-14). Send `pep` or `name`; both, they must name the same PEP."}) `pep`?: string;
+    @js(#{`maxLength`:64,`description`:"The listener's id."}) `listener`: string;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepListenersAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepListenersAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/renew-pep-listener-certificate",
+  "post",
+  #{
+    `operationId`:"renewXacmlPepListenerCertificate",
+    `summary`:"Have a remote PEP renew a defined HTTPS listener's certificate",
+    `description`:"Moves the renewal counter of an HTTPS listener defined for a registered remote PEP (#1760): on its next pull the PEP generates a new key and asks POST /xacml/pep/listener-certificate for a new certificate, which supersedes the old one. A plain-HTTP listener or an unknown id is refused (STS-XACML-0250). The environment's HTTPS pair is issued with issue-pep-certificate.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `renewXacmlPepListenerCertificate`(@js(#{`examples`:#[#{`name`:"pep-1",`listener`:"public-https"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The registered PEP's name, as GET /admin-api/xacml/peps lists it."}) `name`?: string;
+    @js(#{`description`:"The registered PEP's name under the member GET /admin-api/xacml/peps calls it, ?pep= (2026-11-14). Send `pep` or `name`; both, they must name the same PEP."}) `pep`?: string;
+    @js(#{`maxLength`:64,`description`:"The listener's id."}) `listener`: string;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepListenersAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepListenersAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/set-pep-route",
+  "post",
+  #{
+    `operationId`:"setXacmlPepRoute",
+    `summary`:"Add or replace one route of a remote PEP's reverse proxy",
+    `description`:"Adds a route to a registered remote PEP's reverse-proxy configuration, or replaces the one with its id (#1760), and saves the WHOLE document through the same checks as set-pep-proxy — the grammar (STS-XACML-0184 to 0199, 0224 to 0228) and every route's application resolved in the registry (0217 to 0223) — so a route this saves is one the document editor could hold. An edit keeps the route's identity, which set-pep-route-identity sets, unless the form members carry `mode`, as the route's own page sends them, and its authorization unless they carry `authzKind`; `from` renames the route it names to `id`, and a simple or public route's generated policy with it; `part` reads one tab of the route's page and keeps the rest of the route. Every route states `methods` (STS-XACML-0262; empty is deny-all) and one authorization choice (STS-XACML-0263): see set-pep-route-authorization. The PEP must already hold a configuration (STS-XACML-0201); a missing route or a position outside the list is STS-XACML-0256.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setXacmlPepRoute`(@js(#{`examples`:#[#{`name`:"pep-1",`id`:"orders",`path`:"/orders",`match`:"prefix",`methods`:#["GET","POST"],`mechanisms`:#["session"],`application`:"orders-app",`authzKind`:"simple",`authzActionModel`:"read-write",`authzActions`:#["read","write"],`authzRole.read`:#["orders-users"],`authzRole.write`:#["orders-admins"]},#{`name`:"pep-1",`from`:"orders",`id`:"orders-api",`path`:"/orders",`match`:"prefix",`methods`:#["GET","POST"],`methodsGiven`:"true",`mechanisms`:#["session","oauth2"],`application`:"orders-app",`authzKind`:"policy",`authzPolicy`:"orders-policy",`authzPolicyActionModel`:"crud",`authzResource`:"https://orders.example.test",`forwardCredentials`:"false",`signals`:"true",`mode`:"headers",`headerName`:#["X-Remote-User","X-Remote-Groups"],`headerClaim`:#["username","groups"],`separator`:",",`position`:1},#{`name`:"pep-1",`route`:#{`id`:"health",`path`:"/health",`match`:"exact",`methods`:#["GET","HEAD"],`authorization`:#{`kind`:"public"}},`position`:0}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The registered PEP's name, as GET /admin-api/xacml/peps lists it."}) `name`?: string;
+    @js(#{`description`:"The registered PEP's name under the member GET /admin-api/xacml/peps calls it, ?pep= (2026-11-14). Send `pep` or `name`; both, they must name the same PEP."}) `pep`?: string;
+    @js(#{`description`:"The route as one object (id, path, match, methods, mechanisms, application, authorization, identity, forwardCredentials, signals, multipleAccounts), or its JSON, in place of the members below. `methods` and `authorization` are required (STS-XACML-0262, 0263)."}) `route`?: Record<unknown> | string;
+    @js(#{`maxLength`:64,`description`:"The route's id; one already in the list is replaced where it stands, keeping its identity."}) `id`?: string;
+    @js(#{`maxLength`:2048,`description`:"The path the route matches."}) `path`?: string;
+    @js(#{`enum`:#["prefix","exact"],`description`:"prefix (the default) or exact."}) `match`?: string;
+    @js(#{`description`:"The methods it allows, from GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS: all seven for any, none for deny-all (every request on it is refused). Absent with no `methodsGiven` is not stated, which is refused (STS-XACML-0262)."}) `methods`?: string[] | string;
+    @js(#{`description`:"\"true\" when the form drew the method boxes, so that no `methods` is the empty list (deny-all) rather than not stated."}) `methodsGiven`?: boolean | string;
+    @js(#{`description`:"The route's authorization as one object, { kind: policy | simple | public, policy, resource, actionModel: method | crud | read-write, roles: { action: [role] } }, in place of the authz members below. On an edit, absent keeps the route's own."}) `authorization`?: Record<unknown> | string;
+    @js(#{`enum`:#["policy","simple","public"],`description`:"The form's authorization choice: an existing policy, a simple generated policy, or Public (anyone, a generated policy too). Empty is no choice, refused on a new route (STS-XACML-0263)."}) `authzKind`?: string;
+    @js(#{`maxLength`:128,`description`:"kind policy: the existing policy's name in this realm's repository."}) `authzPolicy`?: string;
+    @js(#{`enum`:#["method","crud","read-write"],`description`:"kind policy: what the PEP sends as the action-id; the method by default."}) `authzPolicyActionModel`?: string;
+    @js(#{`maxLength`:1024,`description`:"The resource-id sent, an absolute URI. Empty: for a simple or public route the proxy's base URL and the path; for an existing policy the request's path."}) `authzResource`?: string;
+    @js(#{`enum`:#["crud","read-write"],`description`:"kind simple: the action model."}) `authzActionModel`?: string;
+    @js(#{`description`:"kind simple: the actions permitted, each of the model's: create, read, update, delete, or read, write."}) `authzActions`?: string[] | string;
+    @js(#{`description`:"kind simple: the configured roles that may take `read` (any of them), one to eight; the same for `authzRole.create`, `.update`, `.delete` and `.write`."}) `authzRole.read`?: string[] | string;
+    @js(#{`description`:"kind simple: the roles that may create."}) `authzRole.create`?: string[] | string;
+    @js(#{`description`:"kind simple: the roles that may update."}) `authzRole.update`?: string[] | string;
+    @js(#{`description`:"kind simple: the roles that may delete."}) `authzRole.delete`?: string[] | string;
+    @js(#{`description`:"kind simple: the roles that may write."}) `authzRole.write`?: string[] | string;
+    @js(#{`description`:"How a caller is authenticated: session, oauth2, saml2, basic."}) `mechanisms`?: string[] | string;
+    @js(#{`maxLength`:256,`description`:"The identifier of the application in this realm's registry the route fronts."}) `application`?: string;
+    @js(#{`description`:"Whether the caller's own credential is forwarded upstream."}) `forwardCredentials`?: boolean | string;
+    @js(#{`description`:"Whether a session route's sign-out reaches the proxy by CAEP/RISC (true, the default) or by POST /xacml/pep/session."}) `signals`?: boolean | string;
+    @js(#{`description`:"true lets one browser hold several signed-in accounts on this session route and switch the active one at /.iya-pep/accounts; false (the default) is one sign-in per browser. Only on a route whose mechanisms include session (STS-XACML-0257)."}) `multipleAccounts`?: boolean | string;
+    @js(#{`minimum`:0,`description`:"Where the route goes in the list, from 0; the first route that matches wins. A replaced route keeps its place unless this is given."}) `position`?: integer;
+    @js(#{`enum`:#["settings","authentication","authorization","identity"],`description`:"With the form members and an existing route: the route page's tab the form is (2026-11-15). Only that part's members are read — settings: id, path, match, application and position; authentication: mechanisms, signals, multipleAccounts; authorization: methods and the authz members; identity: forwardCredentials and the identity members — and every other member keeps the stored route's value. A route that does not exist is STS-XACML-0230, another value STS-XACML-0256. Empty or absent: the members are the whole route."}) `part`?: string;
+    @js(#{`maxLength`:64,`description`:"The route being edited, when it is not `id`: the route's own page renames a route by sending its current id here and the new one as `id`. An unknown route is STS-XACML-0230, and a new id another route holds is STS-XACML-0192."}) `from`?: string;
+    @js(#{`enum`:#["headers","saml","jwt"],`description`:"With the form members: the route's identity mode, which then replaces its identity (headers with `headerName`, `headerClaim` and `separator`). Without it, an edit keeps the identity."}) `mode`?: string;
+    @js(#{`description`:"mode headers: the header names, paired by position with `headerClaim`; a row with no name is left out."}) `headerName`?: string[] | string;
+    @js(#{`description`:"mode headers: the claim each header carries: sub, username, email, name, given_name, family_name, groups, mechanism, acr or amr."}) `headerClaim`?: string[] | string;
+    @js(#{`maxLength`:1,`description`:"mode headers: the one character that joins a claim's several values; , when empty."}) `separator`?: string;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepProxyAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepProxyAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/remove-pep-route",
+  "post",
+  #{
+    `operationId`:"removeXacmlPepRoute",
+    `summary`:"Remove one route of a remote PEP's reverse proxy",
+    `description`:"Removes a route from a registered remote PEP's reverse-proxy configuration (#1760) and saves the document through set-pep-proxy's checks. An unknown route is STS-XACML-0230. A route with a policy generated for it (its authorization simple or public) is removed only with `removePolicy: true`, and the policy goes with it (STS-XACML-0268 otherwise).\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `removeXacmlPepRoute`(@js(#{`examples`:#[#{`name`:"pep-1",`route`:"orders",`removePolicy`:true}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The registered PEP's name, as GET /admin-api/xacml/peps lists it."}) `name`?: string;
+    @js(#{`description`:"The registered PEP's name under the member GET /admin-api/xacml/peps calls it, ?pep= (2026-11-14). Send `pep` or `name`; both, they must name the same PEP."}) `pep`?: string;
+    @js(#{`maxLength`:64,`description`:"The route's id."}) `route`: string;
+    @js(#{`description`:"true confirms that the policy generated for the route (a simple or public choice) is removed with it; without it such a route is refused (STS-XACML-0268)."}) `removePolicy`?: boolean | string;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepProxyAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepProxyAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/set-pep-route-application",
+  "post",
+  #{
+    `operationId`:"setXacmlPepRouteApplication",
+    `summary`:"Map an application to one route of a remote PEP's reverse proxy",
+    `description`:"Binds a route of a registered remote PEP's reverse-proxy configuration to an application in this realm's registry (#1760, D10): the route's `application`, from which the pull reads what each mechanism needs. Saved through set-pep-proxy's checks, so an application that does not qualify for the route's mechanisms is refused by its code (STS-XACML-0217 to 0223) and a public route, which names none, by STS-XACML-0197. An unknown route is STS-XACML-0230 and a missing application STS-XACML-0256. Kept for compatibility: the console no longer has a form for it, and edits a route's application on the route's own page (`/admin/xacml/pep/route?pep=<name>&route=<id>`) through set-pep-route.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setXacmlPepRouteApplication`(@js(#{`examples`:#[#{`name`:"pep-1",`route`:"orders",`application`:"orders-app"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The registered PEP's name, as GET /admin-api/xacml/peps lists it."}) `name`?: string;
+    @js(#{`description`:"The registered PEP's name under the member GET /admin-api/xacml/peps calls it, ?pep= (2026-11-14). Send `pep` or `name`; both, they must name the same PEP."}) `pep`?: string;
+    @js(#{`maxLength`:64,`description`:"The route's id."}) `route`: string;
+    @js(#{`maxLength`:256,`description`:"The application's identifier in this realm's registry."}) `application`: string;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepProxyAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepProxyAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/set-pep-route-authorization",
+  "post",
+  #{
+    `operationId`:"setXacmlPepRouteAuthorization",
+    `summary`:"Set one route's authorization: an existing policy, a simple generated policy, or Public",
+    `description`:"Replaces the authorization of one route of a registered remote PEP's reverse proxy (#1760) and saves the WHOLE document through set-pep-proxy's checks. Every route makes exactly one choice and every request on it is decided by that policy in XACML, never by the realm's root: kind policy names an existing policy of this realm's repository, enabled and sent to a remote PEP (STS-XACML-0265); kind simple names a resource, an action model (crud or read-write) and, for each action permitted, one to eight configured roles (STS-XACML-0266), and generates the policy pep-<pep>-<route>; kind public lets anyone take the route's methods and generates that policy too, and clears the route's mechanisms, application and identity. An empty resource on a simple or public route is filled with the proxy's base URL and the path. A grammar refusal is STS-XACML-0263 or 0264, a generated name held by a hand-written policy STS-XACML-0267, an unknown route STS-XACML-0230. Switching a route to an existing policy leaves its generated policy in the repository, unreferenced, and the answer's `policies.unreferenced` says so.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setXacmlPepRouteAuthorization`(@js(#{`examples`:#[#{`name`:"pep-1",`route`:"orders",`authorization`:#{`kind`:"simple",`actionModel`:"crud",`roles`:#{`read`:#["orders-users"],`update`:#["orders-admins"],`delete`:#["orders-admins"]}}},#{`name`:"pep-1",`route`:"health",`authorization`:#{`kind`:"public"}},#{`name`:"pep-1",`route`:"orders",`authorization`:#{`kind`:"policy",`policy`:"orders-policy",`actionModel`:"method"}}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The registered PEP's name, as GET /admin-api/xacml/peps lists it."}) `name`?: string;
+    @js(#{`description`:"The registered PEP's name under the member GET /admin-api/xacml/peps calls it, ?pep= (2026-11-14). Send `pep` or `name`; both, they must name the same PEP."}) `pep`?: string;
+    @js(#{`maxLength`:64,`description`:"The route's id."}) `route`: string;
+    @js(#{`description`:"{ kind: policy | simple | public, policy, resource, actionModel: method | crud | read-write, roles: { action: [role] } }, or its JSON. The console's form members (authzKind, authzPolicy, authzPolicyActionModel, authzResource, authzActionModel, authzActions, authzRole.<action>) are read in its place."}) `authorization`?: Record<unknown> | string;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepProxyAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepProxyAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/generate-pep-route-policy",
+  "post",
+  #{
+    `operationId`:"generateXacmlPepRoutePolicy",
+    `summary`:"Generate a route's simple or public policy again",
+    `description`:"Writes the policy a simple or public route of a registered remote PEP's reverse proxy generates (#1760), pep-<pep>-<route>, again from the route as stored: after it was edited in the policy editor or deleted. It is written as ALFA and stored through the repository's validating write, marked xacmlPepRoute = <pep>/<route>, never the root. A route choosing an existing policy has nothing to generate (STS-XACML-0264); a name held by a policy not generated for the route is STS-XACML-0267; an unknown route STS-XACML-0230. The answer's `written` is false when the policy already says what the route chooses.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `generateXacmlPepRoutePolicy`(@js(#{`examples`:#[#{`name`:"pep-1",`route`:"orders"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The registered PEP's name, as GET /admin-api/xacml/peps lists it."}) `name`?: string;
+    @js(#{`description`:"The registered PEP's name under the member GET /admin-api/xacml/peps calls it, ?pep= (2026-11-14). Send `pep` or `name`; both, they must name the same PEP."}) `pep`?: string;
+    @js(#{`maxLength`:64,`description`:"The route's id."}) `route`: string;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepProxyAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepProxyAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/create-pep-cluster",
+  "post",
+  #{
+    `operationId`:"createXacmlPepCluster",
+    `summary`:"Create a remote PEP cluster, empty or from a registered PEP",
+    `description`:"Creates a logical cluster of remote PEPs that share one configuration (#1760). With `from`, the PEP's reverse proxy, managed settings and listener definitions are copied to the cluster, the PEP becomes its first member (its publicBaseUrl and notify URL kept as its own addresses), its own documents are cleared, and the routes' generated policies are written again as pepc-<cluster>-<route>, marked @<cluster>/<route>; the PEP's old pep-<pep>-<route> policies are left in the repository, unreferenced. A name that is not 1 to 64 letters, digits, dots, dashes or underscores, or one already taken, is STS-XACML-0270; a PEP not registered STS-XACML-0038, one already a member STS-XACML-0271.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `createXacmlPepCluster`(@js(#{`examples`:#[#{`cluster`:"orders",`from`:"pep-1",`description`:"The orders proxies"},#{`cluster`:"empty-cluster"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`maxLength`:64,`description`:"The cluster's name."}) `cluster`: string;
+    @js(#{`maxLength`:128,`description`:"The registered PEP whose configuration the cluster starts from; omitted for an empty cluster."}) `from`?: string;
+    @js(#{`maxLength`:1024}) `description`?: string;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/delete-pep-cluster",
+  "post",
+  #{
+    `operationId`:"deleteXacmlPepCluster",
+    `summary`:"Delete a remote PEP cluster",
+    `description`:"Deletes a cluster and the policies generated for its routes (#1760). A cluster that still has members is refused unless `release` says what they keep: keep, and each registered member keeps a copy of the configuration as its own (its routes' policies generated again as pep-<pep>-<route>), or empty, and each is left with none (STS-XACML-0273). Every member is nudged.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `deleteXacmlPepCluster`(@js(#{`examples`:#[#{`cluster`:"orders",`release`:"keep"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`maxLength`:64,`description`:"The cluster's name."}) `cluster`: string;
+    @js(#{`description`:"keep or empty; required while the cluster has members."}) `release`?: "keep" | "empty";
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/add-pep-cluster-member",
+  "post",
+  #{
+    `operationId`:"addXacmlPepClusterMember",
+    `summary`:"Add a member to a remote PEP cluster",
+    `description`:"Adds a PEP to a cluster (#1760): from its next poll it pulls the cluster's configuration with its own addresses. A name not yet registered may be listed. A PEP is a member of one cluster at most (STS-XACML-0271). A PEP holding a configuration of its own is refused unless `discard` is true (STS-XACML-0272); its own documents are then cleared and the answer's `discarded` carries them. Each member polls its own CAEP/RISC stream: it sends its registered name in the X-Iya-Pep-Name header, and a sign-out on that stream reaches that member. The member's routes must resolve with its own callback, <publicBaseUrl>/.iya-pep/callback registered on each session route's client, and its listeners must not clash with what it reported; a refusal names the member and keeps its code.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `addXacmlPepClusterMember`(@js(#{`examples`:#[#{`cluster`:"orders",`pep`:"pep-2",`publicBaseUrl`:"https://pep-2.example.test:9543",`discard`:true}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`maxLength`:64,`description`:"The cluster's name."}) `cluster`: string;
+    @js(#{`maxLength`:128,`description`:"The member's name: a registered PEP's, or one not registered yet."}) `pep`: string;
+    @js(#{`maxLength`:2048,`description`:"The member's own public base URL, the origin a browser reaches it at; empty for the cluster's."}) `publicBaseUrl`?: string;
+    @js(#{`maxLength`:2048,`description`:"The member's own notify URL, which the nudge dials; empty for the one it registered with."}) `notifyUrl`?: string;
+    @js(#{`description`:"The member's own listener addresses: { <listener id>: { address, port, names } }, its JSON, or the console's lines of `<id> <address>:<port> <name> ...`."}) `listeners`?: Record<unknown> | string;
+    @js(#{`description`:"true confirms that the PEP's own configuration is replaced by the cluster's."}) `discard`?: boolean | string;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/remove-pep-cluster-member",
+  "post",
+  #{
+    `operationId`:"removeXacmlPepClusterMember",
+    `summary`:"Remove a member from a remote PEP cluster",
+    `description`:"Removes a member (#1760). By default (`keep` true) a registered member keeps a copy of the configuration it pulled as its own, its routes' policies generated again as pep-<pep>-<route>, and goes on enforcing it; with `keep` false it is left with none. Not a member is STS-XACML-0269.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `removeXacmlPepClusterMember`(@js(#{`examples`:#[#{`cluster`:"orders",`pep`:"pep-2",`keep`:true}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`maxLength`:64,`description`:"The cluster's name."}) `cluster`: string;
+    @js(#{`maxLength`:128,`description`:"The member's name: a registered PEP's, or one not registered yet."}) `pep`: string;
+    @js(#{`description`:"Whether the member keeps a copy; true by default."}) `keep`?: boolean | string;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/set-pep-cluster-member",
+  "post",
+  #{
+    `operationId`:"setXacmlPepClusterMember",
+    `summary`:"Set a member's own addresses",
+    `description`:"Replaces a member's own addresses (#1760): its publicBaseUrl, notify URL and listener addresses, each member given replacing the stored one. Checked as a cluster write is, for this member (STS-XACML-0277 for a shape, the grammar's and the resolution's own codes otherwise).\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setXacmlPepClusterMember`(@js(#{`examples`:#[#{`cluster`:"orders",`pep`:"pep-2",`publicBaseUrl`:"https://pep-2.example.test:9543",`listeners`:#{`proxy-alt`:#{`port`:9544,`names`:#["pep-2.example.test"]}}}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`maxLength`:64,`description`:"The cluster's name."}) `cluster`: string;
+    @js(#{`maxLength`:128,`description`:"The member's name: a registered PEP's, or one not registered yet."}) `pep`: string;
+    @js(#{`maxLength`:2048,`description`:"The member's own public base URL, the origin a browser reaches it at; empty for the cluster's."}) `publicBaseUrl`?: string;
+    @js(#{`maxLength`:2048,`description`:"The member's own notify URL, which the nudge dials; empty for the one it registered with."}) `notifyUrl`?: string;
+    @js(#{`description`:"The member's own listener addresses: { <listener id>: { address, port, names } }, its JSON, or the console's lines of `<id> <address>:<port> <name> ...`."}) `listeners`?: Record<unknown> | string;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/set-pep-cluster-proxy",
+  "post",
+  #{
+    `operationId`:"setXacmlPepClusterProxy",
+    `summary`:"Set a remote PEP cluster's reverse-proxy configuration",
+    `description`:"The cluster's set-pep-proxy (#1760): the same document and grammar, its simple and public routes' policies generated as pepc-<cluster>-<route>. Its publicBaseUrl is the cluster's logical base URL: a simple or public route with no resource needs one (STS-XACML-0274). Every member's routes must resolve with its own callback; a session route with signals on is polled by each member on a stream of its own (X-Iya-Pep-Name). Every member is nudged.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setXacmlPepClusterProxy`(@js(#{`examples`:#[#{`cluster`:"orders",`proxy`:#{`upstream`:"http://orders.internal:8080",`publicBaseUrl`:"https://orders.example.test",`routes`:#[#{`id`:"health",`path`:"/health",`match`:"exact",`methods`:#["GET"],`authorization`:#{`kind`:"public"}}]}}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`maxLength`:64,`description`:"The cluster's name."}) `cluster`: string;
+    @js(#{`description`:"The configuration document, or its JSON: set-pep-proxy's."}) `proxy`: Record<unknown> | string;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/set-pep-cluster-settings",
+  "post",
+  #{
+    `operationId`:"setXacmlPepClusterSettings",
+    `summary`:"Set a remote PEP cluster's managed settings",
+    `description`:"The cluster's set-pep-settings (#1760): the same table, replacing what is set; every member pulls them. The notify URL is a member's address and is refused here (STS-XACML-0278).\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setXacmlPepClusterSettings`(@js(#{`examples`:#[#{`cluster`:"orders",`settings`:#{`bias`:"deny-biased",`pollIntervalMs`:30000}}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`maxLength`:64,`description`:"The cluster's name."}) `cluster`: string;
+    @js(#{`description`:"The settings, as set-pep-settings takes them."}) `settings`?: Record<unknown> | string;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/set-pep-cluster-route",
+  "post",
+  #{
+    `operationId`:"setXacmlPepClusterRoute",
+    `summary`:"Add or replace one route of a remote PEP cluster's reverse proxy",
+    `description`:"The cluster's set-pep-route (#1760): `route` or the form's members, `from` for a rename, `part` for one tab of the route's page. Saved through set-pep-cluster-proxy's checks.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setXacmlPepClusterRoute`(@js(#{`examples`:#[#{`cluster`:"orders",`route`:#{`id`:"health",`path`:"/health",`match`:"exact",`methods`:#["GET","HEAD"],`authorization`:#{`kind`:"public"}},`position`:0}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`maxLength`:64,`description`:"The cluster's name."}) `cluster`: string;
+    @js(#{`description`:"One route object, or its JSON; or the console form's members."}) `route`?: Record<unknown> | string;
+    @js(#{`maxLength`:64}) `from`?: string;
+    `part`?: string;
+    `position`?: integer | string;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/remove-pep-cluster-route",
+  "post",
+  #{
+    `operationId`:"removeXacmlPepClusterRoute",
+    `summary`:"Remove one route of a remote PEP cluster's reverse proxy",
+    `description`:"The cluster's remove-pep-route (#1760): a route with a generated policy needs `removePolicy` true (STS-XACML-0268).\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `removeXacmlPepClusterRoute`(@js(#{`examples`:#[#{`cluster`:"orders",`route`:"health",`removePolicy`:true}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`maxLength`:64,`description`:"The cluster's name."}) `cluster`: string;
+    @js(#{`maxLength`:64}) `route`: string;
+    `removePolicy`?: boolean | string;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/generate-pep-cluster-route-policy",
+  "post",
+  #{
+    `operationId`:"generateXacmlPepClusterRoutePolicy",
+    `summary`:"Generate a cluster route's simple or public policy again",
+    `description`:"The cluster's generate-pep-route-policy (#1760): pepc-<cluster>-<route> written again from the route as stored.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `generateXacmlPepClusterRoutePolicy`(@js(#{`examples`:#[#{`cluster`:"orders",`route`:"health"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`maxLength`:64,`description`:"The cluster's name."}) `cluster`: string;
+    @js(#{`maxLength`:64}) `route`: string;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/set-pep-cluster-listener",
+  "post",
+  #{
+    `operationId`:"setXacmlPepClusterListener",
+    `summary`:"Define or replace one listener of a remote PEP cluster",
+    `description`:"The cluster's set-pep-listener (#1760): the same grammar; each member's copy, with its own address, port and names, is checked against what that member reported (STS-XACML-0247 names the member).\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setXacmlPepClusterListener`(@js(#{`examples`:#[#{`cluster`:"orders",`listener`:#{`id`:"proxy-alt",`protocol`:"https",`purpose`:"proxy",`port`:9544,`dnsNames`:#["orders.example.test"]}}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`maxLength`:64,`description`:"The cluster's name."}) `cluster`: string;
+    @js(#{`description`:"One listener object, or its JSON; or the console form's members."}) `listener`?: Record<unknown> | string;
+    @js(#{`maxLength`:64,`description`:"The listener's id: 1 to 64 letters, digits, dots, dashes or underscores, not one of the environment's four. An id already defined is replaced."}) `id`?: string;
+    @js(#{`enum`:#["http","https"],`description`:"http or https."}) `protocol`?: string;
+    @js(#{`enum`:#["api","proxy"],`description`:"api or proxy."}) `purpose`?: string;
+    @js(#{`maxLength`:64,`description`:"The IPv4 or IPv6 address to bind; 0.0.0.0 or :: for every one."}) `address`?: string;
+    @js(#{`minimum`:1,`maximum`:65535,`description`:"The port, 1 to 65535."}) `port`?: integer;
+    @js(#{`description`:"HTTPS only: DNS names the certificate carries; at most 16."}) `dnsNames`?: string[] | string;
+    @js(#{`description`:"HTTPS only: IP addresses the certificate carries; at most 16."}) `ipAddresses`?: string[] | string;
+    @js(#{`enum`:#["ec-p256","ec-p384","rsa-2048","rsa-3072"],`description`:"HTTPS only: the key the PEP generates, ec-p256 by default."}) `keyAlg`?: string;
+    ...XacmlPepListenerTuningFields;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/xacml/remove-pep-cluster-listener",
+  "post",
+  #{
+    `operationId`:"removeXacmlPepClusterListener",
+    `summary`:"Remove one listener of a remote PEP cluster",
+    `description`:"The cluster's remove-pep-listener (#1760).\n\n**Mirrors** `POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps` on the admin console.",
+    `tags`:#["XACML"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The operation was applied.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `removeXacmlPepClusterListener`(@js(#{`examples`:#[#{`cluster`:"orders",`listener`:"proxy-alt"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`maxLength`:64,`description`:"The cluster's name."}) `cluster`: string;
+    @js(#{`maxLength`:64}) `listener`: string;
+  },
+  `responses/200/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/400/content/application~1json/schema`: `XacmlPepClusterAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
 @endpoint("/admin-api/ssf",
   "get",
@@ -31070,7 +33998,7 @@ op `getRiscAccounts`(`parameters/0/schema`: string,
   #{
     `operationId`:"emitRiscEvent",
     `summary`:"Send one RISC event about one account",
-    `description`:"Builds the payload, composes the SUBJECT from the account in the format `risc.subjectFormat` names, and transmits it on every stream that both delivers the type and covers that subject.\n\nELEVEN OF THE FOURTEEN CARRY NO PAYLOAD MEMBERS AT ALL, so for those the subject is the entire message and `payload` is left empty. Only `credential-compromise` has a REQUIRED member, `credential_type`, which RISC defines by reference to CAEP's `credential-change` — the two lists are the same list.\n\nEVERY ONE OF THE FOURTEEN HAS SOMETHING HERE THAT SENDS IT when it happens (`docs/shared-signals.md` lists each, #164), where `risc.autoEmit` is on and `risc.autoEmitTypes` names it, which by default is all but the deprecated `sessions-revoked`. This sends any of them by hand, whatever that is.\n\nFOUR OF THEM CHANGE REAL STATE WHEN THEY GO. RISC section 2.8 defines each opt-out event as \"the account is in this state\" rather than as a report that it moved, so emitting `opt-out-effective` here IS the transition — and the next event about that account is suppressed while `risc.honourOptOut` is on.\n\nAN ACCOUNT THIS SERVICE HAS NEVER HELD IS ACCEPTED, which is the opposite of what emitCaepEvent does with an unknown session. A session identifier this service never minted is one it can compose no subject from; an account is a person, and RISC is aimed ACROSS providers, so the account a receiver is warned about is usually one it has never seen.\n\nA TYPE NO STREAM TAKES IS NOT AN ERROR. The account's state is still updated and the reply says nothing was sent.\n\n**Mirrors** `POST /admin/risc` on the admin console.",
+    `description`:"Builds the payload, composes the SUBJECT from the account in the format `risc.subjectFormat` names, and transmits it on every stream that both delivers the type and covers that subject.\n\nELEVEN OF THE FOURTEEN CARRY NO PAYLOAD MEMBERS AT ALL, so for those the subject is the entire message and `payload` is left empty. Only `credential-compromise` has a REQUIRED member, `credential_type`, which RISC defines by reference to CAEP's `credential-change` — the two lists are the same list.\n\nEVERY ONE OF THE FOURTEEN HAS SOMETHING HERE THAT SENDS IT when it happens (`docs/v1.2.x/shared-signals.md` lists each, #164), where `risc.autoEmit` is on and `risc.autoEmitTypes` names it, which by default is all but the deprecated `sessions-revoked`. This sends any of them by hand, whatever that is.\n\nFOUR OF THEM CHANGE REAL STATE WHEN THEY GO. RISC section 2.8 defines each opt-out event as \"the account is in this state\" rather than as a report that it moved, so emitting `opt-out-effective` here IS the transition — and the next event about that account is suppressed while `risc.honourOptOut` is on.\n\nAN ACCOUNT THIS SERVICE HAS NEVER HELD IS ACCEPTED, which is the opposite of what emitCaepEvent does with an unknown session. A session identifier this service never minted is one it can compose no subject from; an account is a person, and RISC is aimed ACROSS providers, so the account a receiver is warned about is usually one it has never seen.\n\nA TYPE NO STREAM TAKES IS NOT AN ERROR. The account's state is still updated and the reply says nothing was sent.\n\n**Mirrors** `POST /admin/risc` on the admin console.",
     `tags`:#["RISC"],
     `responses`:#{
       `200`:#{
@@ -31089,7 +34017,7 @@ op `getRiscAccounts`(`parameters/0/schema`: string,
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `emitRiscEvent`(@js(#{
+op `emitRiscEvent`(@js(#{`description`:"In product mode `identifier-changed` and `identifier-recycled` need an account whose directory entry holds a mail address or a phone number to compose their subject from; none is invented, and the event is refused (STS-SSF-0028).",
     `examples`:#[
       #{
         `account_id`:"alice",
@@ -31113,10 +34041,10 @@ op `emitRiscEvent`(@js(#{
       `description`:"The account it is about, from GET /admin-api/risc. A name no row carries is accepted and opens one."
     }) `account_id`: string;
     @js(#{
-      `description`:"The event type: a short name such as `account-disabled`, or the whole URI."
+      `description`:"The event type: a short name such as `account-disabled`, or the whole URI. One of RISC's fourteen event types, by short name or full URI."
     }) `type`: string;
     @js(#{
-      `description`:"The event-specific members, as JSON. Empty for a conforming specimen of the type, which is what eleven of the fourteen always are. Note the HYPHEN in `identifier-changed`'s `new-value`: it is the only hyphenated member name in any of the three vocabularies, and `new_value` is carried and silently ignored by a receiver."
+      `description`:"The event-specific members, as JSON. Empty for a conforming specimen of the type, which is what eleven of the fourteen always are. Note the HYPHEN in `identifier-changed`'s `new-value`: it is the only hyphenated member name in any of the three vocabularies, and `new_value` is carried and silently ignored by a receiver. When non-blank it must be JSON text."
     }) `payload`?: string;
     @js(#{
       `description`:"Why, for a log. Sent as an object keyed by `risc.reasonLanguage`. It reaches the wire for ONE of the fourteen types — RISC gives the reason members to `credential-compromise` and to nothing else — and is dropped by the catalogue on any other, rather than being sent as a member the specification does not define."
@@ -31314,6 +34242,15 @@ op `getScim`(@js(#{`maxLength`:512,`examples`:#["no-such-client"]}) `parameters/
         `required`:false,
         `schema`:null,
         `description`:"Narrows the People table before it is paged: a case-insensitive substring of the username, either key handle or an issuer either profile asserts as. `personsPaging.total` is then the count that matched, and `personsSearch` echoes it."
+      },
+      #{
+        `name`:"revocationLists",
+        `in`:"query",
+        `required`:false,
+        `style`:"form",
+        `explode`:true,
+        `schema`:null,
+        `description`:"Each authority's two revocation lists, paged and searched by names of their own: `ca-<scope segment>-<ca>-issuedPage` and `…-orphansPage` (which page, five rows a page), and `ca-<scope segment>-<ca>-issuedq` and `…-orphansq` (a case-insensitive substring of the serial, the subject, the name or the reason, applied before the paging). The list's name is each authority's `listName`. This parameter's own name is never sent: its members are the query's names."
       }
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
@@ -31324,6 +34261,7 @@ op `getPki`(@js(#{`minimum`:1,`maximum`:5}) `parameters/0/schema`: integer,
   @js(#{`maxLength`:200}) `parameters/3/schema`: string,
   `parameters/4/schema`: "all" | "shown",
   @js(#{`maxLength`:200}) `parameters/5/schema`: string,
+  @js(#{`$raw`:#{`type`:"object",`patternProperties`:#{`^ca-[a-z0-9_-]{1,120}-(issued|orphans)Page$`:#{`type`:"integer",`minimum`:1},`^ca-[a-z0-9_-]{1,120}-(issued|orphans)q$`:#{`type`:"string",`maxLength`:200,`pattern`:"^[^\\u0000-\\u001F\\u007F]*$"}},`additionalProperties`:false}}) `parameters/6/schema`: unknown,
   `responses/200/content/application~1json/schema`: {
     `realm`?: string;
     `chain`?: `ChainValue`;
@@ -31493,7 +34431,40 @@ op `getPki`(@js(#{`minimum`:1,`maximum`:5}) `parameters/0/schema`: integer,
             `pqc`?: NullableObject38
           })[]
         })[]
-      })[]
+      })[];
+      @js(#{
+        `description`:"Where each certificate authority's key lives (ASVS 5.0.0 13.3.3): `pki.caKeysInHsm` as set (`setting`) and as it resolves in this process (`inHsm`, with the token and why), and each CA's key `hsm` or `software`, its alternative (post-quantum) key's too."
+      }) `caKeys`?: {
+        `setting`?: "auto" | "on" | "off";
+        `inHsm`?: boolean;
+        `token`?: string;
+        `why`?: string;
+        `tiers`?: ({
+          `scope`?: string;
+          `tier`?: string;
+          `useCase`?: NullableString;
+          `label`?: string;
+          `location`?: "hsm" | "software";
+          `altLocation`?: "hsm" | "software" | null;
+          `imported`?: boolean
+        })[];
+        @js(#{
+          `description`:"`pki.hsmKeyDestroyGraceDays` (#2354): how long a CA key in the HSM that no CA holds any more waits before the daily `pki.hsm-key-destroy` job destroys it in the token; 0 destroys nothing."
+        }) `destroyGraceDays`?: integer;
+        @js(#{
+          `description`:"The CA keys in the HSM that no CA holds any more and that are still in the token (#2354), each with when the job first found it superseded (`supersededAt`), the expiry of the last certificate over it (`notAfter`), when it may be destroyed (`destroyAfter`, the later of the grace's end and `notAfter`), its object label in the token, and the last error a destruction met. The Root's and the scopes asked for; a removed realm's only where every realm was asked for."
+        }) `pendingDestruction`?: ({
+          `scope`?: string;
+          `tier`?: string;
+          `useCase`?: NullableString;
+          `label`?: string;
+          `objectLabel`?: string;
+          `supersededAt`?: string;
+          `notAfter`?: string;
+          `destroyAfter`?: string;
+          `lastError`?: string
+        })[]
+      }
     };
     `workbench`?: `WithFieldsProfilesPqModes2`;
     `settings`?: `SettingsValue2`;
@@ -31734,6 +34705,10 @@ op `getPkiTrust`(@js(#{`minimum`:1}) `parameters/0/schema`: integer,
         `description`:"What was added, what was already held and each refusal by name.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `400`:#{
         `description`:"The operation was refused; `errors` says why and nothing changed.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -31753,13 +34728,14 @@ op `addSignerTrustAnchors`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    `certificates`: post_admin_api_pki_trust_add_b_application_json_certificates_h2856;
+    @js(#{`description`:"Each PEM block must hold a parseable X.509 certificate; a block that does not is refused by name (STS-PKI-0238) and the rest are still tried."}) `certificates`: post_admin_api_pki_trust_add_b_application_json_certificates_h2856;
     @js(#{
       `description`:"Omitted: a self-issued certificate is an anchor, any other an intermediate. `accepted`: one leaf a server presents, trusted as itself for outbound TLS and for nothing else."
     }) `kind`?: "anchor" | "intermediate" | "accepted";
     `purposes`?: post_admin_api_pki_trust_add_b_application_json_purposes_h2857
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors113`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors113`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -31774,6 +34750,10 @@ op `addSignerTrustAnchors`(@js(#{
     `responses`:#{
       `200`:#{
         `description`:"Whether it was removed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `400`:#{
@@ -31796,6 +34776,7 @@ op `removeSignerTrustAnchor`(@js(#{
     ]
   }) `requestBody/content/application~1json/schema`: {`fingerprint`: string},
   `responses/200/content/application~1json/schema`: WithOkMessageErrors,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: WithOkMessageErrors,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -31858,12 +34839,447 @@ op `recheckPinnedCertificates`(@js(#{`examples`:#[#{}]}) `requestBody/content/ap
   })
 op `setParanoidPkiRow`(@js(#{`examples`:#[#{`setting`:"pki.paranoidFidoMds",`value`:true}]}) `requestBody/content/application~1json/schema`: {
     `setting`: string;
-    `value`: post_admin_api_pki_trust_set_row_b_application_json_value_h2858
+    @js(#{`description`:"For `pki.paranoid` the value is `auto`, `on` or `off`; for a `pki.paranoid<UseCase>` row it is a boolean, or one of the strings true, false, yes, no, on, off, 1, 0 (case-insensitive)."}) `value`: post_admin_api_pki_trust_set_row_b_application_json_value_h2858
   },
   `responses/200/content/application~1json/schema`: WithOkMessageErrorsEtc46,
   `responses/400/content/application~1json/schema`: WithOkMessageErrorsEtc46,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
+
+// #2118 PHASE 4: NAMED TRUSTSTORES (`common/truststores.ts`) AND THE USE
+// CASES THAT TRUST THEM (`common/truststore_use_cases.ts`), drawn on
+// Protocols → PKI trust's Truststores, Use cases and System truststore tabs.
+// Certificates and sentences only; a refusal's code is recorded, never sent.
+@hoisted model TruststoreAdminRow {
+  @js(#{`description`:"Unique in its realm. A built-in (`system`, `service-root`, …), a view (`signers`, `client-certificates`), a legacy setting (`setting:<key>`), a SPIFFE bundle (`spiffe:<trust domain>`) or a named truststore."}) `name`: string;
+  @js(#{`description`:"`built-in`, `view`, `setting`, `spiffe` or `named`."}) `kind`: string;
+  @js(#{`description`:"`service` (the default realm's, nameable by a handshake or outbound use case) or `realm`."}) `scope`: string;
+  @js(#{`description`:"Whether this realm may change it here: built-ins, views and settings are changed where they are kept, and a service-wide named truststore only from the default realm."}) `readOnly`: boolean;
+  `description`: string;
+  @js(#{`description`:"The self-issued certificates it holds."}) `anchors`: integer;
+  @js(#{`description`:"The certificates it holds that are steps on a path, not anchors."}) `intermediates`: integer;
+  @js(#{`description`:"Why what it names could not be read (an unreadable legacy file), in English; empty where nothing is wrong."}) `problem`: string;
+  @js(#{`description`:"Who created a named truststore, by name."}) `addedBy`?: string;
+  @js(#{`description`:"A SPIFFE bundle truststore's trust domain."}) `trustDomain`?: string;
+  @js(#{`description`:"A SPIFFE bundle truststore's JWT-SVID keys, counted."}) `jwtKeys`?: integer;
+  @js(#{`description`:"What it holds where that is not certificates: `jwks`, a key set (#2149), `ssh`, SSH certificate authority keys (#2151), or `cosign`, `sigstore-root` or `tuf-root`, Sigstore trust material held as a document (#2152)."}) `storeKind`?: string;
+  @js(#{`description`:"A key-set truststore's party, the one whose JSON Web Tokens its keys may verify: `client:<client_id>`, `federation:<relationship id>`, `claims-provider:<provider id>`, `oidfed-anchor:<entity id>` or `actor-issuer:<iss>`."}) `party`?: string;
+  @js(#{`description`:"A key-set truststore's pasted keys, counted, 0 for one that is fetched; an SSH CA truststore's keys, counted; or a document truststore's documents (a setting's files), counted."}) `keys`?: integer;
+  @js(#{`description`:"A key-set truststore's jwks_uri, where its keys are fetched rather than pasted."}) `jwksUri`?: string;
+  @js(#{`description`:"The use cases that trust it in this realm, assigned or by default."}) `usedBy`: (string)[];
+  @js(#{`description`:"A named truststore's certificates, without PEM; absent for any other kind (`showTruststore` answers any truststore whole)."}) `certificates`?: (TruststoreAdminCertificate)[]
+}
+
+@hoisted model TruststoreAdminCertificate {
+  @js(#{`description`:"`anchor` or `intermediate`."}) `kind`: string;
+  `subject`: string;
+  `issuer`: string;
+  @js(#{`description`:"Milliseconds since the epoch."}) `notBefore`: numeric;
+  @js(#{`description`:"Milliseconds since the epoch."}) `notAfter`: numeric;
+  @js(#{`description`:"SHA-256, upper-case hex without colons: what `removeTruststoreCertificate` names."}) `fingerprint256`: string;
+  @js(#{`description`:"The certificate as PEM; left out where the caller asked for none."}) `pem`?: string;
+  @js(#{`description`:"Why a block is no certificate, in English."}) `unadmittable`?: string
+}
+
+@js(#{`description`:"One JWT-SVID key of a SPIFFE bundle, as a JWK (RFC 7517): its public members only."}) @hoisted model TruststoreAdminJwk {
+  `kty`: string;
+  `use`?: string;
+  `kid`?: string;
+  `alg`?: string;
+  `crv`?: string;
+  `x`?: string;
+  `y`?: string;
+  `n`?: string;
+  `e`?: string;
+  `x5c`?: (string)[];
+  `x5t`?: string;
+  `x5t#S256`?: string
+}
+
+@hoisted model TruststoreAdminDetail {
+  `name`: string;
+  `kind`: string;
+  `scope`: string;
+  `readOnly`: boolean;
+  `description`: string;
+  `anchors`: integer;
+  `intermediates`: integer;
+  `problem`: string;
+  `addedBy`?: string;
+  `trustDomain`?: string;
+  `jwtKeys`?: integer;
+  `usedBy`: (string)[];
+  `certificates`: (TruststoreAdminCertificate)[];
+  @js(#{`description`:"A SPIFFE bundle truststore's JWT-SVID keys, as JWKs; empty for any other."}) `jwks`: (TruststoreAdminJwk)[]
+}
+
+@hoisted model TruststoreUseCaseAdminRow {
+  `id`: string;
+  `title`: string;
+  @js(#{`description`:"`service` (decided with no realm in hand, so it names only the default realm's truststores) or `realm`."}) `scope`: string;
+  @js(#{`description`:"`x509`, `spiffe` (names SPIFFE bundles only), `pins` (trusts what each entry registers), `fixed` (this service's own hierarchy) or `admission`."}) `kind`: string;
+  @js(#{`description`:"`inbound` (a certificate presented to this service) or `outbound` (the server this service dials)."}) `direction`: string;
+  @js(#{`description`:"What it trusts now, in order: its assignment, or its default."}) `names`: (string)[];
+  `defaults`: (string)[];
+  @js(#{`description`:"What it falls back to when its default list yields no anchor; never used for an assignment."}) `fallback`: (string)[];
+  @js(#{`description`:"Whether `names` is an assignment rather than the default."}) `assigned`: boolean;
+  @js(#{`description`:"Whether it may be assigned truststores at all."}) `assignable`: boolean;
+  @js(#{`description`:"Whether a realm other than the default may give it a list of its own, for that realm's own outbound connections (#2148)."}) `overridable`: boolean;
+  @js(#{`description`:"Whether this realm has given it a list of its own; false in the default realm."}) `realmOverride`: boolean;
+  @js(#{`description`:"Where it is decided, by source file."}) `sites`: (string)[]
+}
+
+@endpoint("/admin-api/truststores",
+  "get",
+  #{
+    `operationId`:"getTruststores",
+    `summary`:"Named truststores and the use cases that trust them (#2118)",
+    `description`:"Everything the Truststores, Use cases and System truststore tabs of /admin/pki/trust draw: every truststore this realm can name with what it holds counted and the use cases that trust it, every use case with what it trusts now and its default, the limits, and node's default store (`system`) certificate by certificate without PEM.\n\n**Mirrors** `GET /admin/pki/trust` on the admin console.",
+    `tags`:#["PKI"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The truststores of this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getTruststores`(`responses/200/content/application~1json/schema`: {
+    `realm`: string;
+    `stores`: (TruststoreAdminRow)[];
+    `useCases`: (TruststoreUseCaseAdminRow)[];
+    `limits`: {
+      @js(#{`description`:"Named truststores per realm."}) `maxStores`: integer;
+      @js(#{`description`:"Anchors per named truststore."}) `maxAnchors`: integer;
+      @js(#{`description`:"Intermediates per named truststore."}) `maxIntermediates`: integer;
+      @js(#{`description`:"Whether the directory that keeps named truststores is installed in this process."}) `installed`: boolean
+    };
+    @js(#{`description`:"Node's default store, what the built-in `system` holds: the roots bundled with node plus NODE_EXTRA_CA_CERTS, sorted by subject, without PEM."}) `system`: {`count`: integer; `certificates`: (TruststoreAdminCertificate)[]};
+    `actions`: (string)[]
+  },
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@js(#{
+    `description`:"One or more PEM blocks, as one string or a list.",
+    `$comb`:"oneOf"
+  }) @hoisted union post_admin_api_truststores_add_b_application_json_certificates_h3301 {string, (string)[]}
+
+@js(#{
+    `description`:"The truststores, in order: a list, or one string separated by commas or spaces.",
+    `$comb`:"oneOf"
+  }) @hoisted union post_admin_api_truststores_assign_b_application_json_truststores_h3302 {string, (string)[]}
+
+@endpoint("/admin-api/truststores/show",
+  "post",
+  #{
+    `operationId`:"showTruststore",
+    `summary`:"One truststore, with what it holds (#2118)",
+    `description`:"Any truststore this realm can name, each certificate described: subject, issuer, validity and SHA-256 fingerprint, with its PEM unless `withPem` is false; a SPIFFE bundle truststore with its JWT-SVID keys. Writes nothing.\n\n**Mirrors** `POST /admin/pki/trust#pki-trust-tab-truststores and POST /admin/pki/trust#pki-trust-tab-usecases` on the admin console.",
+    `tags`:#["PKI"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The truststore.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `showTruststore`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The truststore's name.",`maxLength`:200}) `name`: string;
+    @js(#{`description`:"False leaves each certificate's PEM out, for a large store such as `system`."}) `withPem`?: boolean
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`?: string;
+    `truststore`: TruststoreAdminDetail
+  },
+  `responses/400/content/application~1json/schema`: WithOkMessageErrors,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/truststores/create",
+  "post",
+  #{
+    `operationId`:"createTruststore",
+    `summary`:"Create a named truststore (#2118)",
+    `description`:"An empty truststore in this realm; the default realm's are service-wide. A name is 1 to 63 lower-case letters, digits and hyphens and is none of the built-in names; a realm holds at most 64.\n\n**Mirrors** `POST /admin/pki/trust#pki-trust-tab-truststores and POST /admin/pki/trust#pki-trust-tab-usecases` on the admin console.",
+    `tags`:#["PKI"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The truststore was created.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `createTruststore`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The truststore's name: once trimmed, 1 to 63 lower-case letters, digits and hyphens, starting with a letter or digit, and not one of the built-in names. A name this realm already holds is refused.",`maxLength`:200,`pattern`:"^\\s*[a-z0-9][a-z0-9-]{0,62}\\s*$",`x-handler-refuses`:#["pattern"]}) `name`: string;
+    @js(#{`description`:"What it is for, for a reader."}) `description`?: string;
+    @js(#{`description`:"`x509` (the default: certificates), `jwks`: a key set bound to one party (#2149), `ssh`: SSH certificate authority keys (#2151), or `cosign`, `sigstore-root` or `tuf-root`: a document of Sigstore trust material (#2152).",`enum`:#["x509","jwks","ssh","cosign","sigstore-root","tuf-root"],`x-refused-by-handler`:true}) `kind`?: string;
+    @js(#{`description`:"A key set's party: `client:<client_id>`, `federation:<relationship id>`, `claims-provider:<provider id>`, `oidfed-anchor:<entity id>` or `actor-issuer:<iss>`. Fixed once created."}) `party`?: string;
+    @js(#{`description`:"A key set's public keys, as a JSON Web Key Set (JSON text or the object); not with `jwksUri`."}) `jwks`?: Record<unknown> | string;
+    @js(#{`description`:"A key set's jwks_uri, fetched under the outbound policy; not with `jwks`."}) `jwksUri`?: string;
+    @js(#{`description`:"An `ssh` truststore's SSH CA public keys, in authorized_keys form, one per line (#2151)."}) `sshKeys`?: string;
+    @js(#{`description`:"A document truststore's document: PEM public keys (`cosign`), a trusted_root.json (`sigstore-root`) or a TUF root.json (`tuf-root`), as text (#2152)."}) `document`?: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `name`: string
+  },
+  `responses/400/content/application~1json/schema`: WithOkMessageErrors,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/admin-api/truststores/delete",
+  "post",
+  #{
+    `operationId`:"deleteTruststore",
+    `summary`:"Delete a named truststore (#2118)",
+    `description`:"A named truststore of this realm and every certificate in it. Refused while any use case in the realm trusts it, by assignment or by default; a built-in, a view, a setting or a SPIFFE bundle is changed where it is kept.\n\n**Mirrors** `POST /admin/pki/trust#pki-trust-tab-truststores and POST /admin/pki/trust#pki-trust-tab-usecases` on the admin console.",
+    `tags`:#["PKI"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The truststore was deleted.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `deleteTruststore`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The truststore's name.",`maxLength`:200}) `name`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `name`: string
+  },
+  `responses/400/content/application~1json/schema`: WithOkMessageErrors,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/truststores/add",
+  "post",
+  #{
+    `operationId`:"addTruststoreCertificates",
+    `summary`:"Add certificates to a named truststore (#2118)",
+    `description`:"One or more PEM certificates, each through the admission rule in every mode: a self-signed CA is an anchor, any other CA an intermediate that must chain to an anchor the truststore holds, and a leaf is refused by name. A bundle's refusals are named one by one and do not stop its other blocks; it is refused whole only when nothing in it was admitted or already held.\n\n**Mirrors** `POST /admin/pki/trust#pki-trust-tab-truststores and POST /admin/pki/trust#pki-trust-tab-usecases` on the admin console.",
+    `tags`:#["PKI"],
+    `responses`:#{
+      `200`:#{
+        `description`:"What was added, what was already held and each refusal by name.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `addTruststoreCertificates`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The truststore's name.",`maxLength`:200}) `name`: string;
+    @js(#{`description`:"One or more PEM blocks, as one string or a list."}) `certificates`: post_admin_api_truststores_add_b_application_json_certificates_h3301
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `name`: string;
+    `added`: (TruststoreAdminCertificate)[];
+    `duplicates`: integer;
+    `refused`: ({`subject`: string; `why`: string})[]
+  },
+  `responses/400/content/application~1json/schema`: WithOkMessageErrors,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/truststores/remove",
+  "post",
+  #{
+    `operationId`:"removeTruststoreCertificate",
+    `summary`:"Remove a certificate from a named truststore (#2118)",
+    `description`:"By its SHA-256 fingerprint, in either spelling.\n\n**Mirrors** `POST /admin/pki/trust#pki-trust-tab-truststores and POST /admin/pki/trust#pki-trust-tab-usecases` on the admin console.",
+    `tags`:#["PKI"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The certificate was removed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `removeTruststoreCertificate`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The truststore's name.",`maxLength`:200}) `name`: string;
+    @js(#{`description`:"The SHA-256 fingerprint, with or without colons."}) `fingerprint`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `name`: string;
+    `fingerprint`: string
+  },
+  `responses/400/content/application~1json/schema`: WithOkMessageErrors,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/truststores/assign",
+  "post",
+  #{
+    `operationId`:"assignTruststores",
+    `summary`:"Assign a use case its truststores (#2118)",
+    `description`:"The ordered list of truststores a use case trusts in this realm, in every mode; a service-wide use case is assigned in the default realm, whichever realm asks. Every name must exist; a service-wide use case may name only the default realm's truststores; a SPIFFE use case names SPIFFE bundles only and only it may; a fixed or pinned use case is not assigned.\n\n**Mirrors** `POST /admin/pki/trust#pki-trust-tab-truststores and POST /admin/pki/trust#pki-trust-tab-usecases` on the admin console.",
+    `tags`:#["PKI"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The use case and what it trusts now.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `assignTruststores`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The use case, by id."}) `useCase`: string;
+    @js(#{`description`:"The truststores, in order: a list, or one string separated by commas or spaces."}) `truststores`: post_admin_api_truststores_assign_b_application_json_truststores_h3302
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `useCase`: string;
+    `names`: (string)[]
+  },
+  `responses/400/content/application~1json/schema`: WithOkMessageErrors,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/truststores/unassign",
+  "post",
+  #{
+    `operationId`:"unassignTruststores",
+    `summary`:"Return a use case to its default truststores (#2118)",
+    `description`:"Clears the use case's assignment in this realm (or, for a service-wide one, in the default realm), so it trusts its default list again.\n\n**Mirrors** `POST /admin/pki/trust#pki-trust-tab-truststores and POST /admin/pki/trust#pki-trust-tab-usecases` on the admin console.",
+    `tags`:#["PKI"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The use case and what it trusts now.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `unassignTruststores`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The use case, by id."}) `useCase`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `useCase`: string;
+    `names`: (string)[]
+  },
+  `responses/400/content/application~1json/schema`: WithOkMessageErrors,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/truststores/set-keys",
+  "post",
+  #{
+    `operationId`:"setTruststoreKeys",
+    `summary`:"Replace a key-set truststore's keys (#2149)",
+    `description`:"Gives a key-set truststore of this realm new keys: a pasted JSON Web Key Set of public keys or a jwks_uri, never both; its party does not change. Or gives an SSH CA truststore new SSH CA keys (#2151).\n\n**Mirrors** `POST /admin/pki/trust#pki-trust-tab-truststores and POST /admin/pki/trust#pki-trust-tab-usecases` on the admin console.",
+    `tags`:#["PKI"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The key set was given new keys.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setTruststoreKeys`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The key-set truststore's name.",`maxLength`:200}) `name`: string;
+    @js(#{`description`:"The public keys, as a JSON Web Key Set (JSON text or the object); not with `jwksUri`."}) `jwks`?: Record<unknown> | string;
+    @js(#{`description`:"A jwks_uri, fetched under the outbound policy; not with `jwks`."}) `jwksUri`?: string;
+    @js(#{`description`:"For an `ssh` truststore: its SSH CA public keys, in authorized_keys form, one per line (#2151)."}) `sshKeys`?: string;
+    @js(#{`description`:"For a document truststore: its new document, as text (#2152)."}) `document`?: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `name`: string
+  },
+  `responses/400/content/application~1json/schema`: WithOkMessageErrors,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
 @endpoint("/admin-api/pki/build",
   "post",
@@ -31894,13 +35310,13 @@ op `buildPkiChain`(@js(#{
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
       `description`:"One of the ids in `keyAlgorithms` on GET /admin-api/pki: rsa-2048, rsa-3072, rsa-4096, ec-p256, ec-p384, ec-p521 or ed25519. One algorithm for all three tiers — the LEAF's signature algorithm is decided by the Issuing CA's key, and that is what a client library has to be able to verify. Defaults to `pki.keyAlgorithm`."
-    }) `keyAlg`?: "rsa-2048" | "rsa-3072" | "rsa-4096" | "ec-p256" | "ec-p384" | "ec-p521" | "ed25519" | "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87" | "slh-dsa-sha2-128s" | "slh-dsa-sha2-128f" | "slh-dsa-sha2-192s" | "slh-dsa-sha2-192f" | "slh-dsa-sha2-256s" | "slh-dsa-sha2-256f" | "slh-dsa-shake-128s" | "slh-dsa-shake-128f" | "slh-dsa-shake-192s" | "slh-dsa-shake-192f" | "slh-dsa-shake-256s" | "slh-dsa-shake-256f" | "mldsa44-rsa2048-pss-sha256" | "mldsa44-rsa2048-pkcs15-sha256" | "mldsa44-ed25519-sha512" | "mldsa44-ecdsa-p256-sha256" | "mldsa65-rsa3072-pss-sha512" | "mldsa65-rsa3072-pkcs15-sha512" | "mldsa65-rsa4096-pss-sha512" | "mldsa65-rsa4096-pkcs15-sha512" | "mldsa65-ecdsa-p256-sha512" | "mldsa65-ecdsa-p384-sha512" | "mldsa65-ed25519-sha512" | "mldsa87-ecdsa-p384-sha512" | "mldsa87-ed448-shake256" | "mldsa87-rsa3072-pss-sha512" | "mldsa87-rsa4096-pss-sha512" | "mldsa87-ecdsa-p521-sha512" | "ml-kem-512" | "ml-kem-768" | "ml-kem-1024";
+    }) `keyAlg`?: "rsa-2048" | "rsa-3072" | "rsa-4096" | "ec-p256" | "ec-p384" | "ec-p521" | "ed25519" | "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87" | "slh-dsa-sha2-128s" | "slh-dsa-sha2-128f" | "slh-dsa-sha2-192s" | "slh-dsa-sha2-192f" | "slh-dsa-sha2-256s" | "slh-dsa-sha2-256f" | "slh-dsa-shake-128s" | "slh-dsa-shake-128f" | "slh-dsa-shake-192s" | "slh-dsa-shake-192f" | "slh-dsa-shake-256s" | "slh-dsa-shake-256f" | "mldsa44-rsa2048-pss-sha256" | "mldsa44-rsa2048-pkcs15-sha256" | "mldsa44-ed25519-sha512" | "mldsa44-ecdsa-p256-sha256" | "mldsa65-rsa3072-pss-sha512" | "mldsa65-rsa3072-pkcs15-sha512" | "mldsa65-rsa4096-pss-sha512" | "mldsa65-rsa4096-pkcs15-sha512" | "mldsa65-ecdsa-p256-sha512" | "mldsa65-ecdsa-p384-sha512" | "mldsa65-ecdsa-brainpoolp256r1-sha512" | "mldsa65-ed25519-sha512" | "mldsa87-ecdsa-p384-sha512" | "mldsa87-ecdsa-brainpoolp384r1-sha512" | "mldsa87-ed448-shake256" | "mldsa87-rsa3072-pss-sha512" | "mldsa87-rsa4096-pss-sha512" | "mldsa87-ecdsa-p521-sha512" | "ml-kem-512" | "ml-kem-768" | "ml-kem-1024" | "ml-kem-768-x25519" | "ml-kem-768-p256" | "ml-kem-1024-p384";
     @js(#{
       `description`:"The post-quantum key every authority built here holds beside its classical one (ITU-T X.509 clause 9.8, #68): one of `alternativeKeyAlgorithms` on GET /admin-api/pki, or `none` for a classical-only authority. Defaults to `pki.alternativeKeyAlgorithm`."
     }) `altKeyAlg`?: "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87" | "slh-dsa-sha2-128s" | "slh-dsa-sha2-128f" | "slh-dsa-sha2-192s" | "slh-dsa-sha2-192f" | "slh-dsa-sha2-256s" | "slh-dsa-sha2-256f" | "slh-dsa-shake-128s" | "slh-dsa-shake-128f" | "slh-dsa-shake-192s" | "slh-dsa-shake-192f" | "slh-dsa-shake-256s" | "slh-dsa-shake-256f" | "none";
     @js(#{
       `description`:"One of the ids in `signatureAlgorithms`. OMIT IT for \"the right one for the key algorithm\", which is almost always what is wanted: an EC key's digest is decided by its CURVE, so naming one here can hand a P-521 key SHA-256 — legal, verifying, and nobody's intention. A pair whose families disagree is refused with the list beside it."
-    }) `signatureAlg`?: "sha256-rsa" | "sha384-rsa" | "sha512-rsa" | "sha256-rsapss" | "sha384-rsapss" | "sha512-rsapss" | "sha1-rsa" | "sha256-ecdsa" | "sha384-ecdsa" | "sha512-ecdsa" | "sha1-ecdsa" | "ed25519" | "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87" | "slh-dsa-sha2-128s" | "slh-dsa-sha2-128f" | "slh-dsa-sha2-192s" | "slh-dsa-sha2-192f" | "slh-dsa-sha2-256s" | "slh-dsa-sha2-256f" | "slh-dsa-shake-128s" | "slh-dsa-shake-128f" | "slh-dsa-shake-192s" | "slh-dsa-shake-192f" | "slh-dsa-shake-256s" | "slh-dsa-shake-256f" | "mldsa44-rsa2048-pss-sha256" | "mldsa44-rsa2048-pkcs15-sha256" | "mldsa44-ed25519-sha512" | "mldsa44-ecdsa-p256-sha256" | "mldsa65-rsa3072-pss-sha512" | "mldsa65-rsa3072-pkcs15-sha512" | "mldsa65-rsa4096-pss-sha512" | "mldsa65-rsa4096-pkcs15-sha512" | "mldsa65-ecdsa-p256-sha512" | "mldsa65-ecdsa-p384-sha512" | "mldsa65-ed25519-sha512" | "mldsa87-ecdsa-p384-sha512" | "mldsa87-ed448-shake256" | "mldsa87-rsa3072-pss-sha512" | "mldsa87-rsa4096-pss-sha512" | "mldsa87-ecdsa-p521-sha512";
+    }) `signatureAlg`?: "sha256-rsa" | "sha384-rsa" | "sha512-rsa" | "sha256-rsapss" | "sha384-rsapss" | "sha512-rsapss" | "sha1-rsa" | "sha256-ecdsa" | "sha384-ecdsa" | "sha512-ecdsa" | "sha1-ecdsa" | "ed25519" | "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87" | "slh-dsa-sha2-128s" | "slh-dsa-sha2-128f" | "slh-dsa-sha2-192s" | "slh-dsa-sha2-192f" | "slh-dsa-sha2-256s" | "slh-dsa-sha2-256f" | "slh-dsa-shake-128s" | "slh-dsa-shake-128f" | "slh-dsa-shake-192s" | "slh-dsa-shake-192f" | "slh-dsa-shake-256s" | "slh-dsa-shake-256f" | "mldsa44-rsa2048-pss-sha256" | "mldsa44-rsa2048-pkcs15-sha256" | "mldsa44-ed25519-sha512" | "mldsa44-ecdsa-p256-sha256" | "mldsa65-rsa3072-pss-sha512" | "mldsa65-rsa3072-pkcs15-sha512" | "mldsa65-rsa4096-pss-sha512" | "mldsa65-rsa4096-pkcs15-sha512" | "mldsa65-ecdsa-p256-sha512" | "mldsa65-ecdsa-p384-sha512" | "mldsa65-ecdsa-brainpoolp256r1-sha512" | "mldsa65-ed25519-sha512" | "mldsa87-ecdsa-p384-sha512" | "mldsa87-ecdsa-brainpoolp384r1-sha512" | "mldsa87-ed448-shake256" | "mldsa87-rsa3072-pss-sha512" | "mldsa87-rsa4096-pss-sha512" | "mldsa87-ecdsa-p521-sha512";
     @js(#{
       `description`:"The O= every tier carries, and what the tiers are named after when no common name is given. Defaults to `pki.organisation`."
     }) `organisation`?: string;
@@ -31926,7 +35342,7 @@ op `buildPkiChain`(@js(#{
   #{
     `operationId`:"issuePkiKeyPair",
     `summary`:"Issue a signing key pair to an application — or, with target=person, to somebody in ou=users — from the Issuing CA",
-    `description`:"Generates a key pair, signs a leaf certificate for it with this realm's Issuing CA, and writes the whole lot onto that application's directory entry.\n\n**WHICH ATTRIBUTES DEPENDS ON `purpose`, AND THE TWO SETS SHARE NONE.** `jwt` (the default, RFC 7523) writes seven — `oauthAssertionPrivateKey`, `oauthAssertionCertificate`, `oauthAssertionCertificateChain`, `oauthAssertionJwks` (with `x5c` and `x5t#S256` on the key), `oauthAssertionKid`, `oauthAssertionExpiresAt` and `oauthAssertionKeySource` (`issued`). `saml` (RFC 7522) writes six under `oauthSamlAssertion*`, with no JWKS among them because SAML has none — what a party registers for that profile IS a certificate — and with a `oauthSamlAssertionThumbprint` where the other has a `kid`, because those are the handles the two formats actually carry.\n\n**AN APPLICATION MAY HOLD BOTH KEY PAIRS AND NEITHER CAN SIGN FOR THE OTHER'S PROFILE.** No verifier reads the other set, so issuing one leaves the other untouched and taking one off leaves the other working. The SAML leaf also carries the RFC 7522 grant-type URI as a second URI subjectAltName, so a certificate read out of context says which profile it was issued for.\n\n**THIS SERVICE KEEPS NO SECOND COPY OF THE PRIVATE KEY.** `common/pki.js` hands it over once and forgets it, so the entry is where it lives.\n\n**AND IT IS SEALED THERE.** AES-256-GCM under the key-encryption key, through `common/keystore.js` — the same mechanism and the same key that seal this service's own signing keys and the CA hierarchy this leaf was issued from — wherever that key outlives the process, which is product mode. So an ldapsearch on TCP 389 where every bind succeeds, an ldif file, a database row and a backup of either hold `$aesgcm$…`. `GET /admin-api/applications` opens it for you, because it comes through `common/applications.js` and you are holding an `admin:read` token; in development mode it is in the clear, where the key-encryption key is ephemeral and would not survive the restart the entry does. Issuing again replaces.\n\n**THE LEAF IS A `digital-signature` CERTIFICATE and deliberately carries no extended key usage.** What it signs is a JWT, not a TLS handshake; giving it `clientAuth` would make it usable for RFC 8705 as well, which is a DIFFERENT credential with a different registration attribute, and one certificate quietly doing both is how a deployment ends up unable to revoke either.\n\n**A KEY PAIR IS NOT A TRUST DECISION.** It lets the application SIGN, which is all RFC 7523 section 2.2 (client authentication) needs. For section 2.1 — the authorization grant — the `iss` it will use must also be declared on `oauthAssertionIssuer`, through POST /admin-api/applications/add. RFC 7522 is the same two acts with its own declaration, `oauthSamlAssertionIssuer`.\n\n**THE LIFETIME IS CLAMPED to the Issuing CA's own expiry** rather than refused where it would overshoot: the ordinary cause is a five-year Issuing CA in its fifth year.\n\n**AND SINCE 2026-09-11 THE SUBJECT MAY BE A PERSON.** `target=person` issues to somebody in `ou=users` instead: the same hierarchy, the same profile, the same certificate, ADDED to the key pairs on their own entry — a `stsAssertionKeyPair` record and a SEALED `stsAssertionPrivateKey` value per key pair, several per profile since #1290, up to `pki.personSigningKeyMax` valid ones (STS-PKI-0223 past it), each named by an optional `label` — an attribute set that shares no name with the application's and is read by nothing else, which is the same rule the two profiles above follow. RFC 7523 section 3 asks only that `iss` be a unique identifier for the issuer and says the `sub` of an authorization grant typically identifies a resource owner, so a person signing for themselves is the profile read literally.\n\n**A PERSON MAY ONLY ASSERT ABOUT THEMSELVES**, and the grant refuses anything else: a key issued to one resource owner is that person's credential rather than permission to speak for the others, and the certificate carries `urn:sts:person:<name>` as a URI subjectAltName so that the rule holds for an assertion presented on its `x5c` alone. A party that may assert about OTHER people is an application with `oauthAssertionIssuer` declared on it.\n\n**AND THIS REPLY CARRIES THE PRIVATE KEY, WHICH THE APPLICATION'S DOES NOT.** An application's is readable through `GET /admin-api/applications`, which opens the seal for an `admin:read` token; a person's entry is not drawn through any module that would open it, so the alternatives were a page that prints somebody's private key on every visit or a key nobody can ever obtain. `privateKeyPem` is in the reply to `target=person` and in no other answer this API gives, and it is not shown again.\n\n**AND SINCE 2026-09-13 A PERSON MAY HOLD AN RFC 7522 KEY PAIR TOO**: `target=person` with `purpose=saml` adds a `stsSamlAssertionKeyPair` record (the certificate, its chain, its thumbprint, expiry and provenance) and a sealed `stsSamlAssertionPrivateKey` value — a fourth attribute set sharing no name with the others. The SAML 2.0 bearer grant reads it under the same rule: the `<Subject>` must be that person.\n\n**Mirrors** `POST /admin/pki, POST /admin/pki/certificate and POST /admin/pki/person` on the admin console.",
+    `description`:"Generates a key pair, signs a leaf certificate for it with this realm's Issuing CA, and writes the whole lot onto that application's directory entry.\n\n**WHICH ATTRIBUTES DEPENDS ON `purpose`, AND THE TWO SETS SHARE NONE.** `jwt` (the default, RFC 7523) writes seven — `oauthAssertionPrivateKey`, `oauthAssertionCertificate`, `oauthAssertionCertificateChain`, `oauthAssertionJwks` (with `x5c` and `x5t#S256` on the key), `oauthAssertionKid`, `oauthAssertionExpiresAt` and `oauthAssertionKeySource` (`issued`). `saml` (RFC 7522) writes six under `oauthSamlAssertion*`, with no JWKS among them because SAML has none — what a party registers for that profile IS a certificate — and with a `oauthSamlAssertionThumbprint` where the other has a `kid`, because those are the handles the two formats actually carry.\n\n**AN APPLICATION MAY HOLD BOTH KEY PAIRS AND NEITHER CAN SIGN FOR THE OTHER'S PROFILE.** No verifier reads the other set, so issuing one leaves the other untouched and taking one off leaves the other working. The SAML leaf also carries the RFC 7522 grant-type URI as a second URI subjectAltName, so a certificate read out of context says which profile it was issued for.\n\n**THIS SERVICE KEEPS NO SECOND COPY OF THE PRIVATE KEY.** `common/pki.js` hands it over once and forgets it, so the entry is where it lives.\n\n**AND IT IS SEALED THERE.** AES-256-GCM under the key-encryption key, through `common/keystore.js` — the same mechanism and the same key that seal this service's own signing keys and the CA hierarchy this leaf was issued from — wherever that key outlives the process, which is product mode. So an ldapsearch on TCP 389 where every bind succeeds, an ldif file, a database row and a backup of either hold `$aesgcm$…`. `GET /admin-api/applications` opens it for you, because it comes through `common/applications.js` and you are holding an `admin:read` token; in development mode it is in the clear, where the key-encryption key is ephemeral and would not survive the restart the entry does. Issuing again replaces.\n\n**THE LEAF IS A `digital-signature` CERTIFICATE and deliberately carries no extended key usage.** What it signs is a JWT, not a TLS handshake; giving it `clientAuth` would make it usable for RFC 8705 as well, which is a DIFFERENT credential with a different registration attribute, and one certificate quietly doing both is how a deployment ends up unable to revoke either.\n\n**A KEY PAIR IS NOT A TRUST DECISION.** It lets the application SIGN, which is all RFC 7523 section 2.2 (client authentication) needs. For section 2.1 — the authorization grant — the `iss` it will use must also be declared on `oauthAssertionIssuer`, through POST /admin-api/applications/add. RFC 7522 is the same two acts with its own declaration, `oauthSamlAssertionIssuer`.\n\n**THE LIFETIME IS CLAMPED to the Issuing CA's own expiry** rather than refused where it would overshoot: the ordinary cause is a five-year Issuing CA in its fifth year.\n\n**AND SINCE 2026-09-11 THE SUBJECT MAY BE A PERSON.** `target=person` issues to somebody in `ou=users` instead: the same hierarchy, the same profile, the same certificate, ADDED to the key pairs on their own entry — a `stsAssertionKeyPair` record per key pair, its private half returned in this answer and NOT kept (#3036), several per profile since #1290, up to `pki.personSigningKeyMax` valid ones (STS-PKI-0223 past it), each named by an optional `label` — an attribute set that shares no name with the application's and is read by nothing else, which is the same rule the two profiles above follow. RFC 7523 section 3 asks only that `iss` be a unique identifier for the issuer and says the `sub` of an authorization grant typically identifies a resource owner, so a person signing for themselves is the profile read literally.\n\n**A PERSON MAY ONLY ASSERT ABOUT THEMSELVES**, and the grant refuses anything else: a key issued to one resource owner is that person's credential rather than permission to speak for the others, and the certificate carries `urn:sts:person:<name>` (a service account's `urn:sts:sa:<name>`, #1827) as a URI subjectAltName so that the rule holds for an assertion presented on its `x5c` alone. A party that may assert about OTHER people is an application with `oauthAssertionIssuer` declared on it.\n\n**AND THIS REPLY CARRIES THE PRIVATE KEY, WHICH THE APPLICATION'S DOES NOT.** An application's is readable through `GET /admin-api/applications`, which opens the seal for an `admin:read` token; a person's entry is not drawn through any module that would open it, so the alternatives were a page that prints somebody's private key on every visit or a key nobody can ever obtain. `privateKeyPem` is in the reply to `target=person` and in no other answer this API gives, and it is not shown again.\n\n**AND SINCE 2026-09-13 A PERSON MAY HOLD AN RFC 7522 KEY PAIR TOO**: `target=person` with `purpose=saml` adds a `stsSamlAssertionKeyPair` record (the certificate, its chain, its thumbprint, expiry and provenance) and a sealed `stsSamlAssertionPrivateKey` value — a fourth attribute set sharing no name with the others. The SAML 2.0 bearer grant reads it under the same rule: the `<Subject>` must be that person.\n\n**Mirrors** `POST /admin/pki, POST /admin/pki/certificate and POST /admin/pki/person` on the admin console.",
     `tags`:#["PKI"],
     `responses`:#{
       `200`:#{
@@ -31971,7 +35387,7 @@ op `issuePkiKeyPair`(@js(#{
     }) `commonName`?: string;
     @js(#{
       `description`:"The LEAF's key algorithm. Defaults to the Issuing CA's, which is the chain a client library is least likely to be surprised by."
-    }) `keyAlg`?: "rsa-2048" | "rsa-3072" | "rsa-4096" | "ec-p256" | "ec-p384" | "ec-p521" | "ed25519" | "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87" | "slh-dsa-sha2-128s" | "slh-dsa-sha2-128f" | "slh-dsa-sha2-192s" | "slh-dsa-sha2-192f" | "slh-dsa-sha2-256s" | "slh-dsa-sha2-256f" | "slh-dsa-shake-128s" | "slh-dsa-shake-128f" | "slh-dsa-shake-192s" | "slh-dsa-shake-192f" | "slh-dsa-shake-256s" | "slh-dsa-shake-256f" | "mldsa44-rsa2048-pss-sha256" | "mldsa44-rsa2048-pkcs15-sha256" | "mldsa44-ed25519-sha512" | "mldsa44-ecdsa-p256-sha256" | "mldsa65-rsa3072-pss-sha512" | "mldsa65-rsa3072-pkcs15-sha512" | "mldsa65-rsa4096-pss-sha512" | "mldsa65-rsa4096-pkcs15-sha512" | "mldsa65-ecdsa-p256-sha512" | "mldsa65-ecdsa-p384-sha512" | "mldsa65-ed25519-sha512" | "mldsa87-ecdsa-p384-sha512" | "mldsa87-ed448-shake256" | "mldsa87-rsa3072-pss-sha512" | "mldsa87-rsa4096-pss-sha512" | "mldsa87-ecdsa-p521-sha512" | "ml-kem-512" | "ml-kem-768" | "ml-kem-1024";
+    }) `keyAlg`?: "rsa-2048" | "rsa-3072" | "rsa-4096" | "ec-p256" | "ec-p384" | "ec-p521" | "ed25519" | "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87" | "slh-dsa-sha2-128s" | "slh-dsa-sha2-128f" | "slh-dsa-sha2-192s" | "slh-dsa-sha2-192f" | "slh-dsa-sha2-256s" | "slh-dsa-sha2-256f" | "slh-dsa-shake-128s" | "slh-dsa-shake-128f" | "slh-dsa-shake-192s" | "slh-dsa-shake-192f" | "slh-dsa-shake-256s" | "slh-dsa-shake-256f" | "mldsa44-rsa2048-pss-sha256" | "mldsa44-rsa2048-pkcs15-sha256" | "mldsa44-ed25519-sha512" | "mldsa44-ecdsa-p256-sha256" | "mldsa65-rsa3072-pss-sha512" | "mldsa65-rsa3072-pkcs15-sha512" | "mldsa65-rsa4096-pss-sha512" | "mldsa65-rsa4096-pkcs15-sha512" | "mldsa65-ecdsa-p256-sha512" | "mldsa65-ecdsa-p384-sha512" | "mldsa65-ecdsa-brainpoolp256r1-sha512" | "mldsa65-ed25519-sha512" | "mldsa87-ecdsa-p384-sha512" | "mldsa87-ecdsa-brainpoolp384r1-sha512" | "mldsa87-ed448-shake256" | "mldsa87-rsa3072-pss-sha512" | "mldsa87-rsa4096-pss-sha512" | "mldsa87-ecdsa-p521-sha512" | "ml-kem-512" | "ml-kem-768" | "ml-kem-1024" | "ml-kem-768-x25519" | "ml-kem-768-p256" | "ml-kem-1024-p384";
     @js(#{
       `description`:"How long the certificate is valid. Defaults to `pki.leafLifetimeDays`."
     }) `days`?: integer
@@ -32050,7 +35466,7 @@ op `revokePkiKeyPair`(@js(#{
   #{
     `operationId`:"uploadPkiCertificate",
     `summary`:"Replace an application's or a person's key pair with a certificate it already holds — issued by this realm's CA, or by another with its full chain",
-    `description`:"The application generated its own key pair and brings the CERTIFICATE; this writes it over the key pair this service manages for one profile, onto the same attributes an `issue` writes — seven for `jwt`, six for `saml` — with the private key attribute CLEARED and `oauthAssertionKeySource` / `oauthSamlAssertionKeySource` saying where it came from. **No private key is taken**: an upload carrying one is refused and nothing is stored.\n\n**WHAT THE CHAIN MUST BE DEPENDS ON WHO ISSUED IT.** A certificate from THIS REALM's own certificate authority may be sent alone — the service holds every tier above it — and is held to the path check an `x5c` is: it must pass through this realm's own Intermediate and nothing on it may be revoked (`uploaded-realm-ca`). A certificate from ANY OTHER authority must arrive with its WHOLE chain, every intermediate and a SELF-SIGNED root, in either field and in any order (`uploaded-external-ca`). Every link is verified — signature, issuer name, validity — every issuer must be a CA permitted keyCertSign within its path length constraint, the leaf must not be a CA and must permit digitalSignature, and its revocation is checked the way a registered certificate is when it is used. An incomplete chain, an unrelated extra certificate, a self-signed leaf, and a chain to this SERVICE's Root through ANOTHER realm's Intermediate are each refused by name. The external root need not be trusted by anything here: the application is registering a KEY and the chain is the evidence for it.\n\n**THE KEY MUST BE ONE THE PROFILE's VERIFIER CAN USE**: RSA of at least 2048 bits, ECDSA on P-256, P-384 or P-521 — and for `jwt` also secp256k1 or Ed25519. The chain is stored WITH its root for an external authority, because revocation checking needs every issuer; the JWKS written for `jwt` carries it in `x5c`.\n\nLike `issue`, a key pair is not a trust decision: the issuer the application will assert as still has to be declared for section 2.1.\n\n**`target=person` (2026-09-13) ADDS A KEY PAIR TO A PERSON's** (since #1290; it replaced the one held until then) — `stsAssertion*` or `stsSamlAssertion*` on their `ou=users` entry, with an optional `label`, under `pki.personSigningKeyMax` — under the same chain rules, with one more: a certificate this realm issued must name THAT person (`urn:sts:person:<name>`), so an application's leaf or another person's is refused. For an application, a leaf this realm issued to a PERSON is refused. A self-signed certificate is refused for a person with no by-value alternative, and the grant still holds an uploaded key to assertions about the person alone.\n\n**Mirrors** `POST /admin/pki, POST /admin/pki/certificate and POST /admin/pki/person` on the admin console.",
+    `description`:"The application generated its own key pair and brings the CERTIFICATE; this writes it over the key pair this service manages for one profile, onto the same attributes an `issue` writes — seven for `jwt`, six for `saml` — with the private key attribute CLEARED and `oauthAssertionKeySource` / `oauthSamlAssertionKeySource` saying where it came from. **No private key is taken**: an upload carrying one is refused and nothing is stored.\n\n**WHAT THE CHAIN MUST BE DEPENDS ON WHO ISSUED IT.** A certificate from THIS REALM's own certificate authority may be sent alone — the service holds every tier above it — and is held to the path check an `x5c` is: it must pass through this realm's own Intermediate and nothing on it may be revoked (`uploaded-realm-ca`). A certificate from ANY OTHER authority must arrive with its WHOLE chain, every intermediate and a SELF-SIGNED root, in either field and in any order (`uploaded-external-ca`). Every link is verified — signature, issuer name, validity — every issuer must be a CA permitted keyCertSign within its path length constraint, the leaf must not be a CA and must permit digitalSignature, and its revocation is checked the way a registered certificate is when it is used. An incomplete chain, an unrelated extra certificate, a self-signed leaf, and a chain to this SERVICE's Root through ANOTHER realm's Intermediate are each refused by name. The external root need not be trusted by anything here: the application is registering a KEY and the chain is the evidence for it.\n\n**THE KEY MUST BE ONE THE PROFILE's VERIFIER CAN USE**: RSA of at least 2048 bits, ECDSA on P-256, P-384 or P-521 — and for `jwt` also secp256k1 or Ed25519. The chain is stored WITH its root for an external authority, because revocation checking needs every issuer; the JWKS written for `jwt` carries it in `x5c`.\n\nLike `issue`, a key pair is not a trust decision: the issuer the application will assert as still has to be declared for section 2.1.\n\n**`target=person` (2026-09-13) ADDS A KEY PAIR TO A PERSON's** (since #1290; it replaced the one held until then) — `stsAssertion*` or `stsSamlAssertion*` on their `ou=users` entry, with an optional `label`, under `pki.personSigningKeyMax` — under the same chain rules, with one more: a certificate this realm issued must name THAT person (`urn:sts:person:<name>`, or `urn:sts:sa:<name>` for a service account, #1827), so an application's leaf or another person's is refused. For an application, a leaf this realm issued to a PERSON is refused. A self-signed certificate is refused for a person with no by-value alternative, and the grant still holds an uploaded key to assertions about the person alone.\n\n**Mirrors** `POST /admin/pki, POST /admin/pki/certificate and POST /admin/pki/person` on the admin console.",
     `tags`:#["PKI"],
     `responses`:#{
       `200`:#{
@@ -32160,7 +35576,7 @@ op `clearPkiChain`(@js(#{`examples`:#[#{}]}) `requestBody/content/application~1j
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `issuePkiCertificate`(@js(#{
+op `issuePkiCertificate`(@js(#{`description`:"At least one subject attribute is required: a `pki_dn_cn` (or another `pki_dn_*` field: `pki_dn_o`, `pki_dn_ou`, `pki_dn_l`, `pki_dn_st`, `pki_dn_c`, `pki_dn_email`, `pki_dn_dc`, `pki_dn_uid`, `pki_dn_serialnumber`) or a `pki_dn_extra` line.",
     `examples`:#[
       #{
         `pki_profile`:"tls-server",
@@ -32302,6 +35718,10 @@ op `exportPkiKeyPair`(@js(#{
         `description`:"The new Root, and how many branches were re-issued under it.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `400`:#{
         `description`:"The operation was refused; `errors` says why and nothing changed.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -32317,7 +35737,7 @@ op `exportPkiKeyPair`(@js(#{
 op `buildPkiRoot`(@js(#{`examples`:#[#{`keyAlg`:"ec-p384",`years`:30}]}) `requestBody/content/application~1json/schema`: {
     @js(#{
       `description`:"One of the ids in `keyAlgorithms`. Defaults to `pki.keyAlgorithm`."
-    }) `keyAlg`?: "rsa-2048" | "rsa-3072" | "rsa-4096" | "ec-p256" | "ec-p384" | "ec-p521" | "ed25519" | "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87" | "slh-dsa-sha2-128s" | "slh-dsa-sha2-128f" | "slh-dsa-sha2-192s" | "slh-dsa-sha2-192f" | "slh-dsa-sha2-256s" | "slh-dsa-sha2-256f" | "slh-dsa-shake-128s" | "slh-dsa-shake-128f" | "slh-dsa-shake-192s" | "slh-dsa-shake-192f" | "slh-dsa-shake-256s" | "slh-dsa-shake-256f" | "mldsa44-rsa2048-pss-sha256" | "mldsa44-rsa2048-pkcs15-sha256" | "mldsa44-ed25519-sha512" | "mldsa44-ecdsa-p256-sha256" | "mldsa65-rsa3072-pss-sha512" | "mldsa65-rsa3072-pkcs15-sha512" | "mldsa65-rsa4096-pss-sha512" | "mldsa65-rsa4096-pkcs15-sha512" | "mldsa65-ecdsa-p256-sha512" | "mldsa65-ecdsa-p384-sha512" | "mldsa65-ed25519-sha512" | "mldsa87-ecdsa-p384-sha512" | "mldsa87-ed448-shake256" | "mldsa87-rsa3072-pss-sha512" | "mldsa87-rsa4096-pss-sha512" | "mldsa87-ecdsa-p521-sha512" | "ml-kem-512" | "ml-kem-768" | "ml-kem-1024";
+    }) `keyAlg`?: "rsa-2048" | "rsa-3072" | "rsa-4096" | "ec-p256" | "ec-p384" | "ec-p521" | "ed25519" | "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87" | "slh-dsa-sha2-128s" | "slh-dsa-sha2-128f" | "slh-dsa-sha2-192s" | "slh-dsa-sha2-192f" | "slh-dsa-sha2-256s" | "slh-dsa-sha2-256f" | "slh-dsa-shake-128s" | "slh-dsa-shake-128f" | "slh-dsa-shake-192s" | "slh-dsa-shake-192f" | "slh-dsa-shake-256s" | "slh-dsa-shake-256f" | "mldsa44-rsa2048-pss-sha256" | "mldsa44-rsa2048-pkcs15-sha256" | "mldsa44-ed25519-sha512" | "mldsa44-ecdsa-p256-sha256" | "mldsa65-rsa3072-pss-sha512" | "mldsa65-rsa3072-pkcs15-sha512" | "mldsa65-rsa4096-pss-sha512" | "mldsa65-rsa4096-pkcs15-sha512" | "mldsa65-ecdsa-p256-sha512" | "mldsa65-ecdsa-p384-sha512" | "mldsa65-ecdsa-brainpoolp256r1-sha512" | "mldsa65-ed25519-sha512" | "mldsa87-ecdsa-p384-sha512" | "mldsa87-ecdsa-brainpoolp384r1-sha512" | "mldsa87-ed448-shake256" | "mldsa87-rsa3072-pss-sha512" | "mldsa87-rsa4096-pss-sha512" | "mldsa87-ecdsa-p521-sha512" | "ml-kem-512" | "ml-kem-768" | "ml-kem-1024" | "ml-kem-768-x25519" | "ml-kem-768-p256" | "ml-kem-1024-p384";
     @js(#{
       `description`:"The post-quantum key every authority built here holds beside its classical one (ITU-T X.509 clause 9.8, #68): one of `alternativeKeyAlgorithms` on GET /admin-api/pki, or `none` for a classical-only authority. Defaults to `pki.alternativeKeyAlgorithm`."
     }) `altKeyAlg`?: "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87" | "slh-dsa-sha2-128s" | "slh-dsa-sha2-128f" | "slh-dsa-sha2-192s" | "slh-dsa-sha2-192f" | "slh-dsa-sha2-256s" | "slh-dsa-sha2-256f" | "slh-dsa-shake-128s" | "slh-dsa-shake-128f" | "slh-dsa-shake-192s" | "slh-dsa-shake-192f" | "slh-dsa-shake-256s" | "slh-dsa-shake-256f" | "none";
@@ -32329,6 +35749,7 @@ op `buildPkiRoot`(@js(#{`examples`:#[#{`keyAlg`:"ec-p384",`years`:30}]}) `reques
     }) `years`?: integer
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors122`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors122`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -32345,6 +35766,10 @@ op `buildPkiRoot`(@js(#{`examples`:#[#{`keyAlg`:"ec-p384",`years`:30}]}) `reques
         `description`:"The branch, and how many certificates were re-minted under it.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `400`:#{
         `description`:"The operation was refused; `errors` says why and nothing changed.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -32359,17 +35784,18 @@ op `buildPkiRoot`(@js(#{`examples`:#[#{`keyAlg`:"ec-p384",`years`:30}]}) `reques
   })
 op `buildPkiScope`(@js(#{`examples`:#[#{`scope`:"*process",`keyAlg`:"ec-p256"}]}) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"A realm id, `*process`, or omitted for the realm this request arrived in."
+      `description`:"A realm id, `*process`, or omitted for the realm this request arrived in. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."
     }) `scope`?: string;
     @js(#{
       `description`:"The key algorithm every CA in this branch is generated with."
-    }) `keyAlg`?: "rsa-2048" | "rsa-3072" | "rsa-4096" | "ec-p256" | "ec-p384" | "ec-p521" | "ed25519" | "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87" | "slh-dsa-sha2-128s" | "slh-dsa-sha2-128f" | "slh-dsa-sha2-192s" | "slh-dsa-sha2-192f" | "slh-dsa-sha2-256s" | "slh-dsa-sha2-256f" | "slh-dsa-shake-128s" | "slh-dsa-shake-128f" | "slh-dsa-shake-192s" | "slh-dsa-shake-192f" | "slh-dsa-shake-256s" | "slh-dsa-shake-256f" | "mldsa44-rsa2048-pss-sha256" | "mldsa44-rsa2048-pkcs15-sha256" | "mldsa44-ed25519-sha512" | "mldsa44-ecdsa-p256-sha256" | "mldsa65-rsa3072-pss-sha512" | "mldsa65-rsa3072-pkcs15-sha512" | "mldsa65-rsa4096-pss-sha512" | "mldsa65-rsa4096-pkcs15-sha512" | "mldsa65-ecdsa-p256-sha512" | "mldsa65-ecdsa-p384-sha512" | "mldsa65-ed25519-sha512" | "mldsa87-ecdsa-p384-sha512" | "mldsa87-ed448-shake256" | "mldsa87-rsa3072-pss-sha512" | "mldsa87-rsa4096-pss-sha512" | "mldsa87-ecdsa-p521-sha512" | "ml-kem-512" | "ml-kem-768" | "ml-kem-1024";
+    }) `keyAlg`?: "rsa-2048" | "rsa-3072" | "rsa-4096" | "ec-p256" | "ec-p384" | "ec-p521" | "ed25519" | "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87" | "slh-dsa-sha2-128s" | "slh-dsa-sha2-128f" | "slh-dsa-sha2-192s" | "slh-dsa-sha2-192f" | "slh-dsa-sha2-256s" | "slh-dsa-sha2-256f" | "slh-dsa-shake-128s" | "slh-dsa-shake-128f" | "slh-dsa-shake-192s" | "slh-dsa-shake-192f" | "slh-dsa-shake-256s" | "slh-dsa-shake-256f" | "mldsa44-rsa2048-pss-sha256" | "mldsa44-rsa2048-pkcs15-sha256" | "mldsa44-ed25519-sha512" | "mldsa44-ecdsa-p256-sha256" | "mldsa65-rsa3072-pss-sha512" | "mldsa65-rsa3072-pkcs15-sha512" | "mldsa65-rsa4096-pss-sha512" | "mldsa65-rsa4096-pkcs15-sha512" | "mldsa65-ecdsa-p256-sha512" | "mldsa65-ecdsa-p384-sha512" | "mldsa65-ecdsa-brainpoolp256r1-sha512" | "mldsa65-ed25519-sha512" | "mldsa87-ecdsa-p384-sha512" | "mldsa87-ecdsa-brainpoolp384r1-sha512" | "mldsa87-ed448-shake256" | "mldsa87-rsa3072-pss-sha512" | "mldsa87-rsa4096-pss-sha512" | "mldsa87-ecdsa-p521-sha512" | "ml-kem-512" | "ml-kem-768" | "ml-kem-1024" | "ml-kem-768-x25519" | "ml-kem-768-p256" | "ml-kem-1024-p384";
     @js(#{
       `description`:"The post-quantum key every authority built here holds beside its classical one (ITU-T X.509 clause 9.8, #68): one of `alternativeKeyAlgorithms` on GET /admin-api/pki, or `none` for a classical-only authority. Defaults to `pki.alternativeKeyAlgorithm`."
     }) `altKeyAlg`?: "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87" | "slh-dsa-sha2-128s" | "slh-dsa-sha2-128f" | "slh-dsa-sha2-192s" | "slh-dsa-sha2-192f" | "slh-dsa-sha2-256s" | "slh-dsa-sha2-256f" | "slh-dsa-shake-128s" | "slh-dsa-shake-128f" | "slh-dsa-shake-192s" | "slh-dsa-shake-192f" | "slh-dsa-shake-256s" | "slh-dsa-shake-256f" | "none";
     @js(#{`description`:"Replace an imported authority too. Default false."}) `replaceImported`?: boolean
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors119`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors119`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -32386,6 +35812,10 @@ op `buildPkiScope`(@js(#{`examples`:#[#{`scope`:"*process",`keyAlg`:"ec-p256"}]}
         `description`:"How many certificates were re-minted under the new authority.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `400`:#{
         `description`:"The operation was refused; `errors` says why and nothing changed.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -32399,12 +35829,13 @@ op `buildPkiScope`(@js(#{`examples`:#[#{`scope`:"*process",`keyAlg`:"ec-p256"}]}
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `reissuePkiUseCase`(@js(#{`examples`:#[#{`scope`:"",`useCase`:"jose"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"A realm id or `*process`."}) `scope`?: string;
+    @js(#{`description`:"A realm id or `*process`. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."}) `scope`?: string;
     @js(#{
       `description`:"One of `jose`, `xml`, `assertions`, `spiffe`, `pep-tls` (a realm) or `tls` (the process). Asking for one in the wrong scope is refused and the refusal says which scope it belongs to."
     }) `useCase`: "jose" | "xml" | "assertions" | "tls" | "cell" | "spiffe" | "pep-tls" | "realm-tls" | "kdc" | "acme" | "est" | "scep" | "tls-client" | "message-signing"
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors119`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors119`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -32434,7 +35865,7 @@ op `reissuePkiUseCase`(@js(#{`examples`:#[#{`scope`:"",`useCase`:"jose"}]}) `req
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `recertifyPkiUseCase`(@js(#{`examples`:#[#{`scope`:"",`useCase`:"jose"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"A realm id or `*process`."}) `scope`?: string;
+    @js(#{`description`:"A realm id or `*process`. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."}) `scope`?: string;
     @js(#{`description`:"The use case to renew."}) `useCase`: "jose" | "xml" | "assertions" | "tls" | "cell" | "spiffe" | "pep-tls" | "realm-tls" | "kdc" | "acme" | "est" | "scep" | "tls-client" | "message-signing"
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors119`,
@@ -32452,6 +35883,10 @@ op `recertifyPkiUseCase`(@js(#{`examples`:#[#{`scope`:"",`useCase`:"jose"}]}) `r
     `responses`:#{
       `200`:#{
         `description`:"The authority as it was read, and what has to happen next.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `400`:#{
@@ -32477,13 +35912,14 @@ op `importPkiCa`(@js(#{
     ]
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"`*service` for the Root, otherwise a realm id or `*process`."
+      `description`:"`*service` for the Root, otherwise a realm id or `*process`. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."
     }) `scope`?: string;
     @js(#{`description`:"`root`, or one of the use cases."}) `useCase`: "root" | "jose" | "xml" | "assertions" | "tls" | "cell" | "spiffe" | "pep-tls" | "realm-tls" | "kdc" | "acme" | "est" | "scep" | "tls-client" | "message-signing";
-    @js(#{`description`:"The CA certificate."}) `certificatePem`: string;
+    @js(#{`description`:"The CA certificate. A PEM CA certificate whose private key is `privateKeyPem`; unparseable text is refused."}) `certificatePem`: string;
     @js(#{`description`:"Its private key."}) `privateKeyPem`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors119`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors119`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -32498,6 +35934,10 @@ op `importPkiCa`(@js(#{
     `responses`:#{
       `200`:#{
         `description`:"What this service will now use for that slot, and whether it chains to this service’s Root or to yours.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `400`:#{
@@ -32522,12 +35962,12 @@ op `pinPkiKeyPair`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"A realm id or `*process`."}) `scope`?: string;
+    @js(#{`description`:"A realm id or `*process`. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."}) `scope`?: string;
     @js(#{`description`:"The use case."}) `useCase`: "jose" | "xml" | "assertions" | "tls" | "cell" | "spiffe" | "pep-tls" | "realm-tls" | "kdc" | "acme" | "est" | "scep" | "tls-client" | "message-signing";
     @js(#{
       `description`:"The algorithm, as it appears in that use case’s certified list — `RS256`, `ES256:P-256`, `EdDSA:Ed25519`."
     }) `slot`: string;
-    @js(#{`description`:"Your private key."}) `privateKeyPem`: string;
+    @js(#{`description`:"Your private key.",`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `privateKeyPem`: string;
     @js(#{
       `description`:"Optional. Omit it and this service issues one from its own authority."
     }) `certificatePem`?: string;
@@ -32536,6 +35976,7 @@ op `pinPkiKeyPair`(@js(#{
     }) `chainPem`?: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors123`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors123`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -32552,6 +35993,10 @@ op `pinPkiKeyPair`(@js(#{
         `description`:"Which pinned key stopped signing, and until when it goes on verifying.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `400`:#{
         `description`:"The operation was refused; `errors` says why and nothing changed.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -32565,25 +36010,71 @@ op `pinPkiKeyPair`(@js(#{
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `unpinPkiKeyPair`(@js(#{`examples`:#[#{`scope`:"",`useCase`:"jose",`slot`:"ES256:P-256"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"A realm id; empty for this realm."}) `scope`?: string;
+    @js(#{`description`:"A realm id; empty for this realm. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."}) `scope`?: string;
     @js(#{`description`:"The use case."}) `useCase`: "jose" | "xml" | "assertions" | "tls" | "cell" | "spiffe" | "pep-tls" | "realm-tls" | "kdc" | "acme" | "est" | "scep" | "tls-client" | "message-signing";
     @js(#{`description`:"The slot the key was pinned in."}) `slot`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors124`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors124`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
+
+@endpoint("/admin-api/pki/rekey-ca-into-hsm",
+  "post",
+  #{
+    `operationId`:"rekeyPkiCaIntoHsm",
+    `summary`:"Re-key one certificate authority so its new key is in the HSM",
+    `description`:"ASVS 5.0.0 13.3.3. `pki.caKeysInHsm` decides where a NEW CA key is made; a CA key already held is never moved by it, and this is the deliberate act that moves one. It is the existing re-key of that tier — `reissue-use-case` for an Issuing CA, `build-scope` for an Intermediate (its branch rebuilt), `build-root` for the Root (every branch rebuilt under it) — run only once `pki.caKeysInHsm` resolves on in this process, so the new key is made in the token: sensitive, not extractable, sign only. The old key is not copied into the HSM; the old CA is superseded as that re-key always supersedes it, and what it signed still verifies against its certificate.\n\nRefused, with nothing replaced, where a new key would be made in software (STS-PKI-0315: no HSM configured, a keystore that does not persist, or the setting off), and where the CA is not built, was imported, is already in the HSM or has a post-quantum or composite key (STS-PKI-0316). The Root is a service administrator's act. `tree.caKeys` on GET /admin-api/pki says where each CA's key lives.\n\n**Mirrors** `POST /admin/pki, POST /admin/pki/certificate and POST /admin/pki/person` on the admin console.",
+    `tags`:#["PKI"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The CA was re-keyed and its new key is in the HSM; `why` says what the re-key re-issued.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `rekeyPkiCaIntoHsm`(@js(#{`examples`:#[#{`scope`:"",`tier`:"issuing",`useCase`:"jose"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{
+      `description`:"A realm id or `*process`; empty for this realm. Ignored for the Root. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."
+    }) `scope`?: string;
+    @js(#{`description`:"Which certificate authority: the service Root, the scope's Intermediate, or one of its Issuing CAs."}) `tier`: "root" | "intermediate" | "issuing";
+    @js(#{`description`:"The Issuing CA's use case, for `issuing`."}) `useCase`?: "jose" | "xml" | "assertions" | "tls" | "cell" | "spiffe" | "pep-tls" | "realm-tls" | "kdc" | "acme" | "est" | "scep" | "tls-client" | "message-signing"
+  },
+  `responses/200/content/application~1json/schema`: `WithOkMessageErrors119`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
+  `responses/400/content/application~1json/schema`: `WithOkMessageErrors119`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
 
 @endpoint("/admin-api/pki/revoke-certificate",
   "post",
   #{
     `operationId`:"revokePkiCertificate",
     `summary`:"Put a serial on one certificate authority's revocation list — which is NOT `revoke`",
-    `description`:"RFC 5280 revocation: the serial goes on the named authority's CRL and its OCSP responder answers `revoked` for it from that moment. The list is rebuilt and signed on demand at `/pki/crl/{scope}/{ca}`, so the next fetch there already carries the entry, and the copy published into the directory under `ou=crl` is rewritten too — the `ldap://` and `ldaps://` addresses in every certificate this authority signed point at a DOCUMENT, and a document goes on saying what it said before unless somebody rewrites it.\n\n**THIS IS NOT `revoke`, WHICH IS A DIFFERENT ACT WITH THE SAME WORD IN IT.** That one takes an issued key pair off an application's directory entry and puts nothing on any list. This one puts a serial on a list and takes nothing off anybody. The names are deliberately not `revoke` and `revoke-key`: this action list is published and a machine chooses from it, so renaming the older one to make room would have broken every caller that already had it.\n\n**IT IS IDEMPOTENT AND THE EARLIER ENTRY WINS** — revoking twice answers 200 with `already: true` and does not move the date, because a validator is entitled to act on the first moment it was told about.\n\n**AND THIS SERVICE DOES NOT CONSULT ITS OWN LISTS.** A client certificate revoked here still authenticates on the main port and LDAPS 636, because those check the truststore's anchors and fetch nothing. What this operation buys is that a relying party which DOES check can now find out.\n\n**Mirrors** `POST /admin/pki, POST /admin/pki/certificate and POST /admin/pki/person` on the admin console.",
+    `description`:"RFC 5280 revocation: the serial goes on the named authority's CRL and its OCSP responder answers `revoked` for it from that moment. The list is rebuilt and signed on demand at `/pki/crl/{scope}/{ca}`, so the next fetch there already carries the entry, and the copy published into the directory under `ou=crl` is rewritten too — the `ldap://` and `ldaps://` addresses in every certificate this authority signed point at a DOCUMENT, and a document goes on saying what it said before unless somebody rewrites it.\n\n**THIS IS NOT `revoke`, WHICH IS A DIFFERENT ACT WITH THE SAME WORD IN IT.** That one takes an issued key pair off an application's directory entry and puts nothing on any list. This one puts a serial on a list and takes nothing off anybody. The names are deliberately not `revoke` and `revoke-key`: this action list is published and a machine chooses from it, so renaming the older one to make room would have broken every caller that already had it.\n\n**IT IS IDEMPOTENT AND THE EARLIER ENTRY WINS** — revoking twice answers 200 with `already: true` and does not move the date, because a validator is entitled to act on the first moment it was told about.\n\n**AND THIS SERVICE DOES NOT CONSULT ITS OWN LISTS.** A client certificate revoked here still authenticates on the main port and LDAPS 636, because those check the truststore's anchors and fetch nothing. What this operation buys is that a relying party which DOES check can now find out.\n\n**A LIVE SIGNING CERTIFICATE ALSO ROTATES (#1392).** Revoking the certificate of a realm's current signing key queues `signing.rotate-now`: the published next key signs from the moment that run finishes if its own certificate is not revoked (a revoked next key is replaced too), and a new next key is minted. Revoked for keyCompromise, the old key leaves the JWKS and the metadata at once, the tokens it signed are refused and the sessions holding them are ended. Revoked for any other reason, it stays published for at most `signing.revokedKeyGraceLimitHours`. Revoking the next key's certificate replaces that next key and does not change the current signer. A pinned certificate is not rotated.\n\n**Mirrors** `POST /admin/pki, POST /admin/pki/certificate and POST /admin/pki/person` on the admin console.",
     `tags`:#["PKI"],
     `responses`:#{
       `200`:#{
         `description`:"The entry as it now stands, `already` when it was on the list before, and the sentence saying what this did and did not change.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `400`:#{
@@ -32611,7 +36102,7 @@ op `revokePkiCertificate`(@js(#{
     ]
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"Which branch the issuer is in: a realm id, `*service` for the one Root, `*process` for the process branch, or omitted for the realm this request arrived in."
+      `description`:"Which branch the issuer is in: a realm id, `*service` for the one Root, `*process` for the process branch, or omitted for the realm this request arrived in. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."
     }) `scope`?: string;
     @js(#{
       `description`:"The issuing authority, as `GET /admin-api/pki` names it in `revocation`: `root`, `intermediate`, or a use case id for an Issuing CA. **A revocation is made BY AN ISSUER** — a serial is only unique within one, which is why there is a list per CA and not one per realm."
@@ -32628,6 +36119,7 @@ op `revokePkiCertificate`(@js(#{
     @js(#{`description`:"Optional. Why, in your own words, for the same reader."}) `note`?: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors125`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors125`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -32658,7 +36150,7 @@ op `revokePkiCertificate`(@js(#{
   })
 op `releasePkiCertificateHold`(@js(#{`examples`:#[#{`ca`:"intermediate",`serialHex`:"0a1b2c3d"}]}) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"As on `revoke-certificate`: a realm id, `*service`, `*process`, or omitted for the realm this request arrived in."
+      `description`:"As on `revoke-certificate`: a realm id, `*service`, `*process`, or omitted for the realm this request arrived in. **Only this realm's own id is accepted** (empty or `default` also means this realm): another realm's branch is refused, because this realm's console does not draw it and a change to it there could not be seen. Change it through that realm's own API, under `/realm/{id}`. `*service` and `*process` belong to no realm and are accepted from any."
     }) `scope`?: string;
     @js(#{
       `description`:"The issuing authority the hold is on. It has to be the same one that took it — a serial is only unique within an issuer."
@@ -32785,7 +36277,7 @@ op `clearSignalsInbox`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `re
   #{
     `operationId`:"getTruststore",
     `summary`:"Every client-certificate trust anchor, and where each came from",
-    `description`:"The anchors LDAPS 636 and the main HTTPS port verify a CLIENT certificate against. A certificate that chains to one of these is verified, and a verified certificate is an identity here — it starts a sign-on session and it is what admits a remote XACML PEP to `/xacml/pep/*` — so this list is whose certificates this service believes.\n\nEach row carries the subject, issuer, serial, validity, SHA-256 fingerprint (the colon form `openssl x509 -fingerprint -sha256` prints), whether it is a CA, the PEM, and `source`: `file` for one read from `tls.trustAnchorsFile` at startup, `runtime` for one added while the process was running, with `persisted` saying whether it was written down.\n\n**A RUNTIME ANCHOR IS PERSISTED** in `ou=trustAnchors` in the default realm's directory, so it survives a restart wherever the directory does (`persistence.mode` ldif or postgres) and reaches every other process against the same store. A `file` anchor is not stored there and comes back at the next start however it was removed.\n\n**ONE TRUSTSTORE FOR THE PROCESS, NOT PER REALM.** The sockets that verify a client certificate are shared by every trust realm, so this answers the same list under every realm prefix.\n\n**NO PRIVATE KEY IS IN THIS REPLY** — the truststore holds certificates and nothing else.\n\n**Mirrors** `GET /admin/tls/trust` on the admin console.\n\nThe reply also carries `protocolEndpoints`: every endpoint of this family in the realm the call arrived in, as `{ name, methods, url }` (plus `route` for an HTTP endpoint, `transport` for a socket, and `registered: false` for a route the router no longer has).",
+    `description`:"The anchors LDAPS 636 and the main HTTPS port verify a CLIENT certificate against. A certificate that chains to one of these is verified, and a verified certificate is an identity here — it starts a sign-on session and it is what admits a remote XACML PEP to `/xacml/pep/*` — so this list is whose certificates this service believes.\n\nEach row carries the subject, issuer, serial, validity, SHA-256 fingerprint (the colon form `openssl x509 -fingerprint -sha256` prints), whether it is a CA, the PEM, and `source`: `file` for one read from `tls.trustAnchorsFile` at startup, `runtime` for one added while the process was running, with `persisted` saying whether it was written down. `shadowedBy`, when present, is the fingerprint of another anchor that shares this row's subject and that OpenSSL's issuer lookup by name cannot tell from it — the lowest such fingerprint when several do, on both rows, because which of them OpenSSL finds first is not promised (#1242).\n\n**A RUNTIME ANCHOR IS PERSISTED** in `ou=trustAnchors` in the default realm's directory, so it survives a restart wherever the directory does (`persistence.mode` ldif or postgres) and reaches every other process against the same store. A `file` anchor is not stored there and comes back at the next start however it was removed.\n\n**ONE TRUSTSTORE FOR THE PROCESS, NOT PER REALM.** The sockets that verify a client certificate are shared by every trust realm, so this answers the same list under every realm prefix.\n\n**NO PRIVATE KEY IS IN THIS REPLY** — the truststore holds certificates and nothing else.\n\n**Mirrors** `GET /admin/tls/trust` on the admin console.\n\nThe reply also carries `protocolEndpoints`: every endpoint of this family in the realm the call arrived in, as `{ name, methods, url }` (plus `route` for an HTTP endpoint, `transport` for a socket, and `registered: false` for a route the router no longer has).",
     `tags`:#["TLS"],
     `responses`:#{
       `200`:#{
@@ -32869,11 +36361,15 @@ op `getTruststore`(@js(#{`minimum`:1,`examples`:#[1]}) `parameters/0/schema`: in
   #{
     `operationId`:"addTrustAnchors",
     `summary`:"Trust client certificates issued by one or more CAs",
-    `description`:"Adds every `-----BEGIN CERTIFICATE-----` block in `certificates` — the root, or the whole chain above the leaf — and applies the new truststore to every listener with `setSecureContext()`. The next handshake is judged against it; connections already open keep the truststore they were made under.\n\n**ALL OR NOTHING ON A BLOCK OPENSSL CANNOT READ.** If any block does not parse, none is added: an anchor the listener cannot parse makes the next truststore change throw on every listener. A certificate already held is counted in `duplicates` and not added twice. The truststore holds at most 32 anchors; an add that fills it keeps what went in and says why the rest did not in `warning`.\n\n**PERSISTED** in `ou=trustAnchors` wherever the directory is; `persisted` in the reply says whether every anchor this call added was written down.\n\n**THIS IS THE ONE WAY TO ADD AN ANCHOR AT RUNTIME**, beside the console page that mirrors it, in both modes: the open `POST /tls/trust` was deleted. The reply names what was added and carries no private key, because none is involved.\n\n**Mirrors** `POST /admin/tls/trust` on the admin console.",
+    `description`:"Adds every `-----BEGIN CERTIFICATE-----` block in `certificates` — the root, or the whole chain above the leaf — and applies the new truststore to every listener with `setSecureContext()`. The next handshake is judged against it; connections already open keep the truststore they were made under.\n\n**ALL OR NOTHING ON A BLOCK OPENSSL CANNOT READ.** If any block does not parse, none is added: an anchor the listener cannot parse makes the next truststore change throw on every listener. A certificate already held is counted in `duplicates` and not added twice. The truststore holds at most 32 anchors; an add that fills it keeps what went in and says why the rest did not in `warning`. Two anchors with the same subject and different keys are both added. When their subject key identifiers do not tell them apart, so that OpenSSL may check a certificate one of them issued against the other, `warning` names both fingerprints. Presenting either self-signed certificate itself still verifies, when its own purpose allows a client certificate.\n\n**PERSISTED** in `ou=trustAnchors` wherever the directory is; `persisted` in the reply says whether every anchor this call added was written down.\n\n**THIS IS THE ONE WAY TO ADD AN ANCHOR AT RUNTIME**, beside the console page that mirrors it, in both modes: the open `POST /tls/trust` was deleted. The reply names what was added and carries no private key, because none is involved.\n\n**Mirrors** `POST /admin/tls/trust` on the admin console.",
     `tags`:#["TLS"],
     `responses`:#{
       `200`:#{
         `description`:"How many anchors were added, how many were already held, the new total, and the subject and fingerprint of each one added.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `400`:#{
@@ -32900,6 +36396,7 @@ op `addTrustAnchors`(@js(#{
     }) `certificates`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors127`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors127`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -32914,6 +36411,10 @@ op `addTrustAnchors`(@js(#{
     `responses`:#{
       `200`:#{
         `description`:"The anchor that was removed, where it came from, and the new total.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `400`:#{
@@ -32940,6 +36441,7 @@ op `removeTrustAnchor`(@js(#{
     }) `fingerprint`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors128`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors128`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -33080,12 +36582,70 @@ op `removeTrustAnchor`(@js(#{
     `$types`:#["object","null"]
   }) @hoisted model get_admin_api_tls_connection_r200_application_json_clientCertificate_revocationStatus {}
 
+@endpoint("/admin-api/tls/key-exchange",
+  "get",
+  #{
+    `operationId`:"getTlsKeyExchange",
+    `summary`:"Which key exchange the TLS connections to this node negotiated, and how many were post-quantum",
+    `description`:"Every completed TLS handshake on this node's listeners since its front process started (#2220), read from the session the server holds: `connections` in all, `postQuantum` (an ML-KEM group, alone or in a hybrid such as X25519MLKEM768), `classical` and `unknown`; and per listener (`main`, `ldaps`, `debugger`, `custom:<id>`) its `groups`, each with its `group` name, its IANA `codePoint`, whether it is `postQuantum` and a `hybrid`, its `connections` and when it was last seen (`lastAt`). At most 32 groups a listener, the rest counted as `other`. A TLS 1.2 connection with RSA key transport is counted as `none`. The counts are this node's, answered by its front process, and are not kept across a restart. It changes nothing.\n\n**Mirrors** the Post-quantum tab of `GET /admin/crypto-metadata` on the admin console.",
+    `tags`:#["TLS"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The key exchange counts.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getTlsKeyExchange`(`responses/200/content/application~1json/schema`: {
+    `since`: string;
+    `connections`: integer;
+    `postQuantum`: integer;
+    `classical`: integer;
+    `unknown`: integer;
+    `listeners`: ({
+      `listener`: string;
+      `label`: string;
+      `connections`: integer;
+      `postQuantum`: integer;
+      `groups`: ({
+        `group`: string;
+        `codePoint`: NullableNumber;
+        `postQuantum`: boolean;
+        `hybrid`: boolean;
+        `connections`: integer;
+        `lastAt`: string
+      })[]
+    })[];
+    `droppedListeners`: integer;
+    `note`: string
+  },
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+// The key exchange one TLS connection negotiated (#2220), as
+// `tls/key_exchange.ts`'s `negotiatedOn()` answers it; null over plain HTTP.
+@js(#{
+    `additionalProperties`:false,
+    `properties`:#{
+      `group`:#{`type`:"string"},
+      `codePoint`:#{`type`:#["integer","null"]},
+      `postQuantum`:#{`type`:"boolean"},
+      `hybrid`:#{`type`:"boolean"},
+      `protocol`:#{`type`:#["string","null"]}
+    },
+    `$types`:#["object","null"]
+  }) @hoisted model TlsKeyExchangeNegotiated {}
+
 @endpoint("/admin-api/tls-connection",
   "get",
   #{
     `operationId`:"getTlsConnection",
     `summary`:"What this service saw of THIS request: its TLS connection, its client certificate and its forwarding headers",
-    `description`:"Describes the request that asked — and only that one — as this service saw and believed it. `connection`: `https`, `encrypted`, the TLS `protocol` and `cipher` negotiated, the socket's `peerAddress` and the `clientAddress` this service believes. `clientCertificate`: whether one was `presented` on the connection, whether it `verified` against the client truststore (`GET /admin-api/tls/trust`) or the `authorizationError` OpenSSL gave, the `certificate` (subject, issuer, serial, validity, subjectAltName, key, SHA-256 fingerprint and PEM), its RFC 8705 `thumbprint`, what the identity gate made of it (`identity`: issued here, accepted, kind, username, realm, why not) and the `revocation` verdict `GET /tls/sign-in` would act on. `forwarded`: `global.trustProxy` and `global.trustedProxies`, whether the peer is a trusted proxy and whether the forwarding headers were `believed`, the `effectiveBaseUrl` every issuer and endpoint is built from, each forwarding header with its value, and the client-certificate headers a proxy might set — which this service READS NONE OF, in either mode.\n\n**IT CHANGES NOTHING**: no session is started (that is `GET /tls/sign-in`), no sighting recorded, no setting written.\n\n**THE CONSOLE'S PAGE DESCRIBES ITS OWN CALL TO THIS OPERATION**, not the request that loaded the page: the console is a static application, so the view is a second request, on whatever connection the browser chose for it. Answered by the front process, which holds the client's socket. Development only as `GET /tls` and `GET /tls/forwarded` until #597.\n\n**Mirrors** `GET /admin/tls-connection` on the admin console.",
+    `description`:"Describes the request that asked — and only that one — as this service saw and believed it. `connection`: `https`, `encrypted`, the TLS `protocol` and `cipher` negotiated, the `keyExchange` group it negotiated and whether that was post-quantum (an ML-KEM group, alone or in a hybrid; #2220), the socket's `peerAddress` and the `clientAddress` this service believes. `clientCertificate`: whether one was `presented` on the connection, whether it `verified` against the client truststore (`GET /admin-api/tls/trust`) or the `authorizationError` OpenSSL gave, the `certificate` (subject, issuer, serial, validity, subjectAltName, key, SHA-256 fingerprint and PEM), its RFC 8705 `thumbprint`, what the identity gate made of it (`identity`: issued here, accepted, kind, username, realm, why not) and the `revocation` verdict `GET /tls/sign-in` would act on. `forwarded`: `global.trustProxy` and `global.trustedProxies`, whether the peer is a trusted proxy and whether the forwarding headers were `believed`, the `effectiveBaseUrl` every issuer and endpoint is built from, each forwarding header with its value, and the client-certificate headers a proxy might set — which this service READS NONE OF, in either mode.\n\n**IT CHANGES NOTHING**: no session is started (that is `GET /tls/sign-in`), no sighting recorded, no setting written.\n\n**THE CONSOLE'S PAGE DESCRIBES ITS OWN CALL TO THIS OPERATION**, not the request that loaded the page: the console is a static application, so the view is a second request, on whatever connection the browser chose for it. Answered by the front process, which holds the client's socket. Development only as `GET /tls` and `GET /tls/forwarded` until #597.\n\n**Mirrors** `GET /admin/tls-connection` on the admin console.",
     `tags`:#["TLS"],
     `responses`:#{
       `200`:#{
@@ -33106,6 +36666,7 @@ op `getTlsConnection`(`responses/200/content/application~1json/schema`: {
       `encrypted`?: boolean;
       `protocol`?: NullableString;
       `cipher`?: NullableString;
+      `keyExchange`?: TlsKeyExchangeNegotiated;
       `peerAddress`?: NullableString;
       `clientAddress`?: NullableString
     };
@@ -33230,13 +36791,17 @@ op `getKerberosPrincipals`(@js(#{`minimum`:1,`maximum`:300,`examples`:#[10]}) `p
       `derivedAt`?: string;
       `derivedOn`?: string;
       `sealed`?: boolean;
-      `current`?: boolean
+      `current`?: boolean;
+      `iterationsCurrent`?: boolean
     })[];
     `peopleTotal`?: integer;
     `peoplePaging`?: `WithPagePagesPerPage2`;
     `services`?: ({
       `retained`?: `WithAdditionalPropertiesPropertiesPrincipal`;
       `principal`?: string;
+      @js(#{
+        `description`:"The identifier of the application entry that holds the key (#2668): the application that lists the SPN on `krb5ServicePrincipalName`, or the principal itself."
+      }) `application`?: string;
       `spn`?: string;
       `kvno`?: NullableNumber;
       `etypes`?: (WithEtypeName)[];
@@ -33281,7 +36846,7 @@ op `getKerberosPrincipals`(@js(#{`minimum`:1,`maximum`:300,`examples`:#[10]}) `p
   #{
     `operationId`:"createKerberosServicePrincipal",
     `summary`:"Create a service principal with a random key, and get its keytab once",
-    `description`:"Makes a RANDOM key for every enctype in `krb5.enctypes` (never rc4-hmac in product mode), at kvno `krb5.kvno`, for `spn` in this KDC's realm, stores them SEALED on the application entry for `<spn>@<realm>` (creating that entry if it is not there), and answers with an MIT keytab (format 0x502) in `keytab`, base64.\n\n**THE KEYTAB IS IN THIS REPLY AND NOWHERE ELSE**: it cannot be downloaded again. A lost one is replaced by `rotate-service`.\n\nThe KDC issues tickets for that SPN under the stored key from the next request, in both modes, and this service's own acceptor prefers it when the SPN is `krb5.servicePrincipal`. Refused for an SPN that already holds a stored key, for `krbtgt/*`, for another realm, and for anything that is not two or more `/`-separated components.\n\n**Mirrors** `POST /admin/kerberos#kerberos-tab-principals, POST /admin/kerberos/principals` on the admin console.",
+    `description`:"Makes a RANDOM key for every enctype in `krb5.enctypes` (never rc4-hmac in product mode), at kvno `krb5.kvno`, for `spn` in this KDC's realm, stores them SEALED on the application entry that IS that service (#2668): the one application that lists the SPN on `krb5ServicePrincipalName`, or else the entry `<spn>@<realm>` (created if it is not there). `application` in the answer names the entry. Refused when two entries claim the SPN (an entry `<spn>@<realm>` and an application listing it, or two applications listing it), and when the listing application already holds another SPN's key: one entry holds one service key. Answers with an MIT keytab (format 0x502) in `keytab`, base64.\n\n**THE KEYTAB IS IN THIS REPLY AND NOWHERE ELSE**: it cannot be downloaded again. A lost one is replaced by `rotate-service`.\n\nThe KDC issues tickets for that SPN under the stored key from the next request, in both modes, and this service's own acceptor prefers it when the SPN is `krb5.servicePrincipal`. Refused for an SPN that already holds a stored key, for `krbtgt/*`, for another realm, and for anything that is not two or more `/`-separated components.\n\n**Mirrors** `POST /admin/kerberos#kerberos-tab-principals, POST /admin/kerberos/principals` on the admin console.",
     `tags`:#["Kerberos"],
     `responses`:#{
       `200`:#{
@@ -33484,7 +37049,7 @@ op `dropKerberosPersonPreviousKeys`(@js(#{`examples`:#[#{`username`:"alice"}]}) 
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `resetKerberosPersonKeytab`(@js(#{
+op `resetKerberosPersonKeytab`(@js(#{`description`:"Exactly one of `password` (non-empty) or `random: true`.",
     `examples`:#[
       #{`username`:"alice",`password`:"A-New-Strong-Passw0rd!"},
       #{`username`:"batch-job",`random`:true}
@@ -33503,6 +37068,13 @@ op `resetKerberosPersonKeytab`(@js(#{
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/kerberos/principals/rotate-krbtgt",
   "post",
   #{
@@ -33533,6 +37105,13 @@ op `rotateKerberosKrbtgt`(@js(#{`examples`:#[#{}]}) `requestBody/content/applica
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/kerberos/principals/rotate-krbtgt-invalidate",
   "post",
   #{
@@ -34078,7 +37657,7 @@ op `pairKerberosTrust`(@js(#{
         `in`:"query",
         `required`:false,
         `schema`:null,
-        `description`:"The FRONT of an error code: a whole code is one failure condition and `STS-OAUTH` every failure in that subsystem. docs/error-codes.md lists them. Every refused or failed request carries a code; no code is ever sent to the client that made the request."
+        `description`:"The FRONT of an error code: a whole code is one failure condition and `STS-OAUTH` every failure in that subsystem. docs/v1.2.x/error-codes.md lists them. Every refused or failed request carries a code; no code is ever sent to the client that made the request."
       },
       #{
         `name`:"address",
@@ -34086,6 +37665,13 @@ op `pairKerberosTrust`(@js(#{
         `required`:false,
         `schema`:null,
         `description`:"The FRONT of the client's IP address, case-insensitive: a whole address is one client and `10.0.` every client in that range. A prefix rather than a substring, so `10.0.0.1` cannot match inside `110.0.0.12`."
+      },
+      #{
+        `name`:"session",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"The session's stable id, exactly: `detail.sessionId` on the row. It is the OpenID Connect `sid`, never the cookie handle. Empty matches every row. A value that names no session matches none, which is an empty list rather than an error."
       },
       #{
         `name`:"page",
@@ -34104,15 +37690,16 @@ op `pairKerberosTrust`(@js(#{
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
-op `getAudit`(`parameters/0/schema`: "authentication" | "session" | "directory" | "admin" | "api" | "application" | "protocol" | "spiffe" | "signals" | "authorization" | "service" | "mail",
-  `parameters/1/schema`: "authentication" | "authentication.refused" | "portal.activate" | "portal.activate.refused" | "portal.password.changed" | "authn.password.changed" | "portal.password.refused" | "portal.password.csrf" | "portal.signout" | "portal.signout.csrf" | "portal.key.enrolled" | "portal.key.removed" | "portal.key.renamed" | "portal.tls-client.issued" | "portal.tls-client.revoked" | "activation.issued" | "portal.password-reset" | "portal.password-reset.refused" | "authn.mfa.enrolment.required" | "authn.mfa.enrolment.started" | "authn.mfa.enrolment.offered" | "authn.mfa.enrolment.declined" | "authn.second-factor.skipped" | "authn.mfa.enrolment.at-risk" | "authn.mfa.enrolled" | "authn.recovery.refused" | "authn.recovery.limited" | "authn.recovery.completed" | "authn.sign-in.started-over" | "portal.mfa.started" | "portal.mfa.enrolled" | "portal.mfa.refused" | "portal.mfa.removed" | "portal.mfa.csrf" | "portal.activate.mfa.started" | "portal.activate.mfa.refused" | "portal.activate.key.started" | "portal.activate.key.enrolled" | "portal.activate.key.refused" | "session.start" | "session.end" | "session.renew" | "authn.session.bound" | "authn.session.refreshed" | "authn.session.binding-skipped" | "logout.global" | "logout.selective" | "logout.backchannel" | "mail.queued" | "mail.sent" | "mail.dead" | "mail.refused" | "mail.reset-requested" | "mail.retry" | "mail.template" | "branding.logo" | "mail.verified" | "mail.preferences" | "scheduler.run" | "scheduler.step-down" | "keys.rotate" | "keys.rotate.emergency" | "application.secret-expiring" | "application.secret-expired" | "keys.retire" | "keys.data-key-rotate" | "keys.data-key-reencrypt" | "keys.data-key-destroy" | "keys.kek-rotate" | "keys.pin" | "keys.unpin" | "oidfed.key-minted" | "oidfed.key-rotated" | "oidfed.key-revoked" | "oidfed.subordinate-set" | "oidfed.subordinate-removed" | "oidfed.anchor-set" | "oidfed.anchor-removed" | "oidfed.mark-type-set" | "oidfed.remove-mark-type" | "oidfed.mark-policy-set" | "oidfed.remove-mark-policy" | "oidfed.mark-issued" | "oidfed.mark-revoked" | "oidfed.held-mark-added" | "oidfed.held-mark-removed" | "oidfed.act-refused" | "oidfed.resolved" | "device.create" | "device.browser.remembered" | "device.update" | "device.delete" | "device.evict" | "device.attestation-revoked" | "webauthn.ceremony" | "webauthn.algorithm-mismatch" | "webauthn.client.learned" | "webauthn.attestation-revoked" | "device.key-add" | "device.key-remove" | "device.compliance" | "device.enrol.refused" | "user.create" | "user.delete" | "user.update" | "user.rename" | "user.export" | "user.import" | "cells.rehome" | "user.query" | "group.create" | "group.delete" | "group.update" | "group.rename" | "entry.create" | "entry.delete" | "entry.update" | "entry.rename" | "directory.search" | "directory.compare" | "directory.bind" | "application.create" | "application.secret-revealed" | "application.export" | "application.import" | "application.add-owner" | "application.remove-owner" | "application.update" | "consent.grant" | "consent.deny" | "consent.revoke" | "application.delete" | "oidfed.registered" | "oidfed.registration-refused" | "admin.view" | "admin.change" | "admin.config-dump" | "claims.change" | "admin.role.change" | "admin.console.bootstrap" | "admin.mail.set" | "admin.pseudonym.set" | "admin.mfa.totp.cleared" | "admin.mfa.key.cleared" | "admin.mfa.key.renamed" | "admin.password.reset" | "admin.password.reset-link" | "admin.mfa.primary-keys.removed" | "admin.mfa.disabled" | "admin.mfa.required" | "admin.mfa.unrequired" | "admin.delegation.not-delegated" | "admin.delegation.may-act" | "admin.delegation.semantics" | "portal.delegation.may-act" | "portal.delegation.search" | "admin.password-policy.change" | "admin.policies.export" | "admin.policies.import" | "admin.policies.trust-signer" | "admin.authn-policy.change" | "admin.locale-policy.change" | "admin.post-login-policy.change" | "authn.post-login.asked" | "authn.post-login.skipped" | "authn.post-login.done" | "authn.post-login.held" | "admin.post-login-activity.change" | "authn.post-login.activity-run" | "authn.post-login.unsupported" | "webauthn.key.possibly-replaced" | "authn.mail-factor.change" | "authn.mail-factor.sent" | "authn.mail-factor.accepted" | "authn.mail-factor.refused" | "admin.truststore.change" | "admin.pki.trust.change" | "krb5.keys.derived" | "krb5.trust.sid-filtered" | "admin.krb5.keys.cleared" | "admin.krb5.service.created" | "admin.krb5.service.rotated" | "admin.krb5.service.deleted" | "admin.krb5.previous.dropped" | "api.read" | "api.change" | "protocol.call" | "oauth.token.revoke" | "protocol.failure" | "service.failure" | "spiffe.svid.issue" | "spiffe.svid.validate" | "spiffe.entry.create" | "spiffe.entry.update" | "spiffe.entry.delete" | "spiffe.agent.create" | "spiffe.agent.attest" | "spiffe.agent.ban" | "spiffe.agent.unban" | "spiffe.agent.delete" | "spiffe.bundle.read" | "spiffe.bundle.change" | "spiffe.call.refuse" | "xacml.decision" | "xacml.enforcement" | "authzen.decision" | "authzen.search" | "fga.decision" | "admin.authzen.attribute.set" | "admin.authzen.attribute.removed" | "admin.authzen.scope.set" | "admin.authzen.pep.granted" | "admin.authzen.callbacks.set" | "authzen.access-request.submitted" | "authzen.access-request.approved" | "authzen.access-request.denied" | "authzen.access-request.expired" | "authzen.access-request.cancelled" | "authzen.access-request.revoked" | "authzen.access-request.approver-refused" | "authzen.access-request.callback" | "xacml.issuance.refused" | "xacml.access.refused" | "xacml.issuance.alarm" | "xacml.pep.register" | "xacml.pep.certificate" | "xacml.pip.query" | "saml2.request.signature" | "gnap.grant.request" | "gnap.grant.consent" | "gnap.grant.deny" | "gnap.grant.approve" | "gnap.grant.revoke" | "gnap.grant.owner-queued" | "gnap.grant.forward" | "uma.resource.register" | "uma.resource.update" | "uma.resource.delete" | "uma.permission.ticket" | "uma.decision" | "uma.grant" | "uma.pct.revoke" | "uma.approval.request" | "uma.approval.answer" | "uma.claims.gathered" | "uma.share.add" | "uma.share.remove" | "uma.policy.alfa" | "uma.resource-server.enable" | "uma.resource-server.disable" | "uma.owns-resources.set" | "uma.rpt.revoke" | "gnap.grant.finalize" | "gnap.token.issue" | "gnap.token.rotate" | "gnap.token.revoke" | "gnap.rs.introspect" | "gnap.rs.register" | "ssf.stream.create" | "ssf.stream.update" | "ssf.stream.delete" | "ssf.stream.status" | "ssf.subject.change" | "ssf.event.transmit" | "ssf.announcement.broadcast" | "ssf.event.refused" | "ssf.stream.dead" | "ssf.stream.revived" | "ssf.stream.delivery" | "ssf.deadletter.clear" | "ssf.event.receive" | "caep.event.auto" | "caep.event.emit" | "caep.session.reset" | "caep.session.clear" | "risc.event.auto" | "risc.event.emit" | "risc.account.reset" | "risc.account.clear" | "persistence.minted-drop" | "admin.aud-sub.set" | "admin.mfa.backup-codes.cleared" | "admin.password.reset-keytab" | "admin.user.attribute" | "admin.service-account.set" | "admin.service-account.cleared" | "admin.service-account.owner-added" | "admin.service-account.owner-removed" | "admin.service-account.destination-set" | "admin.service-account.rotate" | "admin.app-password.created" | "admin.app-password.revoked" | "admin.ciba.answered" | "admin.device.removed" | "admin.ida.recorded" | "admin.ida.removed" | "admin.siop.enrolled" | "admin.siop.removed" | "admin.siop.preferred" | "admin.passkey.enrolment-started" | "admin.passkey.enrolment-refused" | "admin.passkey.enrolled" | "admin.passkey.upgrade-started" | "admin.passkey.upgrade-refused" | "admin.passkey.upgrade-proved" | "admin.passkey.upgrade-cancelled" | "admin.passkey.upgraded" | "ssf.signals.discover" | "ssf.signals.stream" | "ssf.signals.unblock" | "ssf.signals.read-stream" | "ssf.signals.update-stream" | "ssf.signals.delete-stream" | "ssf.signals.set-status" | "ssf.signals.add-subject" | "ssf.signals.remove-subject" | "ssf.signals.verify" | "application.key-issued" | "enrollment.acme.account.create" | "enrollment.acme.account.deactivate" | "enrollment.acme.account.key-change" | "enrollment.eab.create" | "enrollment.eab.delete" | "enrollment.challenge.create" | "enrollment.challenge.delete" | "enrollment.issue" | "enrollment.issue.refused" | "enrollment.revoke" | "federation.signal-block" | "federation.signal-unblock" | "federation.signout" | "federation.signout-answered" | "federation.unlink" | "federation.connected" | "federation.provider-notification" | "federation.group-ignored" | "group.add-member" | "group.add-owner" | "group.remove-owner" | "group.owner-protected" | "group.set-mail" | "group.set-policy" | "krb5.keytab.person" | "logout.backchannel.retry" | "oauth.device-secret.revoke" | "oauth2.ciba.notify" | "oauth2.claim-source-linked" | "oauth2.claim-source-link-refused" | "oauth2.claims-providers.add-provider" | "oauth2.claims-providers.update-provider" | "oauth2.claims-providers.remove-provider" | "oauth2.claims-providers.revoke-link" | "oauth2.command" | "oauth2.command.tenant" | "oauth2.grant-revoked" | "oauth2.par.withdraw" | "password.set" | "service-account.rotated" | "service-account.rotation-failed" | "portal.app-password.created" | "portal.app-password.revoked" | "portal.app-password.csrf" | "portal.certificates.csrf" | "portal.device.remove" | "portal.device.remember-browser" | "portal.kerberos.keytab" | "portal.kerberos.refused" | "portal.kerberos.csrf" | "portal.key.started" | "portal.key.refused" | "portal.key.upgrade-started" | "portal.key.upgrade-refused" | "portal.key.upgraded" | "portal.mfa.backup-codes.generated" | "portal.mfa.backup-codes.confirmed" | "portal.mfa.backup-codes.discarded" | "portal.risc.optOutInitiated" | "portal.risc.optOutCancelled" | "portal.risc.optIn" | "portal.signing-key.issued" | "portal.signing-key.removed" | "portal.signing-key.csrf" | "portal.signing-key.revoked" | "did.person.published" | "did.person.version" | "did.person.authorized" | "did.person.deactivated" | "admin.did.deactivated" | "portal.siop.enrol" | "portal.siop.remove" | "portal.siop.prefer" | "portal.siop.view" | "portal.siop.did" | "siop.key.pinned" | "siop.key.refused" | "portal.vc.offer" | "portal.vc.remove" | "risk.feedback" | "risk.response" | "risk.terms.accept" | "attribute-sources.add" | "attribute-sources.update" | "attribute-sources.remove" | "attribute-sources.refresh" | "scim-client.change" | "scim-client.delivery" | "scim-client.reconcile" | "scim-client.queue" | "secret-destination.push" | "secret-destination.test-push" | "roles.add-owner" | "roles.remove-owner" | "roles.confer" | "roles.unconfer" | "roles.create" | "roles.delete" | "roles.describe" | "node-health.collect-garbage" | "saml2.authnrequest" | "saml2.artifact.resolve" | "saml2.attribute-query" | "saml2.metadata.mdq" | "saml2.metadata.refresh" | "account.add" | "account.select" | "account.switch" | "account.forget" | "account.ambiguous" | "session.reauthenticate" | "session.presented" | "session.refuse" | "session.refused" | "ssf.event.act" | "ssf.stream.swept" | "xacml.pep.enable" | "xacml.pep.disable" | "xacml.pep.forget" | "xacml.policy.write" | "xacml.policy.delete" | "report.definition.create" | "report.definition.update" | "report.definition.share" | "report.definition.delete" | "report.job.submit" | "report.job.start" | "report.job.complete" | "report.job.fail" | "report.job.cancel" | "report.notify" | "report.query" | "report.job.retrieve" | "admin.audit-export.add" | "admin.audit-export.update" | "admin.audit-export.remove" | "admin.audit-export.enable" | "admin.audit-export.disable" | "admin.audit-export.test" | "audit.export.test",
+op `getAudit`(`parameters/0/schema`: "authentication" | "session" | "directory" | "admin" | "api" | "application" | "protocol" | "spiffe" | "signals" | "authorization" | "service" | "mail" | "transaction",
+`parameters/1/schema`: "authentication" | "authentication.refused" | "portal.activate" | "portal.activate.refused" | "portal.password.changed" | "authn.password.changed" | "portal.password.refused" | "portal.password.csrf" | "portal.signout" | "portal.signout.csrf" | "portal.key.enrolled" | "portal.key.removed" | "portal.key.renamed" | "portal.tls-client.issued" | "portal.tls-client.revoked" | "activation.issued" | "portal.password-reset" | "portal.password-reset.refused" | "authn.mfa.enrolment.required" | "authn.mfa.enrolment.started" | "authn.mfa.enrolment.offered" | "authn.mfa.enrolment.declined" | "authn.second-factor.skipped" | "authn.mfa.enrolment.at-risk" | "authn.mfa.enrolled" | "authn.recovery.refused" | "authn.recovery.limited" | "authn.recovery.completed" | "authn.sign-in.started-over" | "portal.mfa.started" | "portal.mfa.enrolled" | "portal.mfa.refused" | "portal.mfa.removed" | "portal.mfa.csrf" | "portal.hotp.started" | "portal.hotp.enrolled" | "portal.hotp.refused" | "portal.hotp.removed" | "portal.hotp.resynced" | "portal.hotp.resync-refused" | "portal.yubiotp.started" | "portal.yubiotp.enrolled" | "portal.yubiotp.refused" | "portal.yubiotp.removed" | "portal.yubiotp.claimed" | "portal.yubiotp.claim-refused" | "portal.activate.mfa.started" | "portal.activate.mfa.refused" | "portal.activate.key.started" | "portal.activate.key.enrolled" | "portal.activate.key.refused" | "session.start" | "session.end" | "session.renew" | "authn.session.bound" | "authn.session.refreshed" | "authn.session.binding-skipped" | "logout.global" | "logout.selective" | "logout.backchannel" | "mail.queued" | "mail.sent" | "mail.dead" | "mail.refused" | "mail.reset-requested" | "mail.retry" | "mail.template" | "branding.logo" | "mail.verified" | "mail.preferences" | "scheduler.run" | "scheduler.step-down" | "keys.rotate" | "keys.rotate.emergency" | "keys.next-replaced" | "application.secret-expiring" | "application.secret-expired" | "keys.retire" | "pki.ca.renew" | "pki.ca.hsm-key-destroy" | "tls.server-certificate.renew" | "keys.credential-signer.rotate" | "keys.encryption.rotate" | "cluster.secret-rotated" | "application.secret-rotated" | "persistence.database-password-changed" | "keys.data-key-rotate" | "keys.data-key-reencrypt" | "keys.data-key-destroy" | "keys.kek-rotate" | "keys.pin" | "keys.unpin" | "oidfed.key-minted" | "oidfed.key-rotated" | "oidfed.key-revoked" | "oidfed.subordinate-set" | "oidfed.subordinate-removed" | "oidfed.anchor-set" | "oidfed.anchor-removed" | "oidfed.mark-type-set" | "oidfed.remove-mark-type" | "oidfed.mark-policy-set" | "oidfed.remove-mark-policy" | "oidfed.mark-issued" | "oidfed.mark-revoked" | "oidfed.held-mark-added" | "oidfed.held-mark-removed" | "oidfed.act-refused" | "oidfed.resolved" | "device.create" | "device.browser.remembered" | "device.update" | "device.delete" | "device.evict" | "device.attestation-revoked" | "webauthn.ceremony" | "webauthn.algorithm-mismatch" | "webauthn.client.learned" | "webauthn.attestation-revoked" | "hardware-token.create" | "hardware-token.credential-add" | "hardware-token.holder-change" | "hardware-token.lost" | "hardware-token.entry-removed" | "hardware-token.entry-refused" | "oath-token.import" | "oath-token.assign" | "oath-token.claim" | "oath-token.remove" | "oath-token.retire" | "yubiotp.import" | "yubiotp.assign" | "yubiotp.claim" | "yubiotp.remove" | "yubiotp.retire" | "yubiotp.client-add" | "yubiotp.client-remove" | "ykval.verify" | "piv-escrow.recover" | "openpgp.challenge" | "openpgp.key-registered" | "openpgp.key-refused" | "openpgp.key-removed" | "openpgp.publication" | "openpgp.mail-encryption" | "openpgp.smime-certificate" | "openpgp.smime-kem-challenge" | "openpgp.smime-kem-refused" | "openpgp.classical-kept" | "openpgp.classical-retired" | "piv.reissued" | "piv.superseded" | "device.key-add" | "device.key-remove" | "device.compliance" | "device.enrol.refused" | "user.create" | "user.delete" | "user.update" | "user.rename" | "user.export" | "user.import" | "registration.create" | "registration.collision" | "registration.refuse" | "registration.verify" | "registration.approve" | "registration.reject" | "registration.expire" | "registration.delete-request" | "registration.delete" | "registration.link" | "registration.unlink" | "registration.export" | "registration.consent" | "directory.value-revealed" | "cells.rehome" | "user.query" | "group.create" | "group.delete" | "group.update" | "group.rename" | "entry.create" | "entry.delete" | "entry.update" | "entry.rename" | "directory.search" | "directory.compare" | "directory.bind" | "directory.unbind" | "directory.disconnect" | "directory.memberof-dropped" | "application.create" | "application.secret-revealed" | "application.export" | "application.import" | "application.add-owner" | "application.remove-owner" | "application.update" | "consent.grant" | "consent.deny" | "consent.revoke" | "application.delete" | "oidfed.registered" | "oidfed.registration-refused" | "admin.view" | "admin.change" | "admin.config-dump" | "claims.change" | "admin.role.change" | "admin.console.bootstrap" | "admin.mail.set" | "admin.pseudonym.set" | "admin.localized-claims.set" | "admin.mfa.totp.cleared" | "admin.mfa.hotp.cleared" | "admin.mfa.yubiotp.cleared" | "admin.mfa.key.cleared" | "admin.mfa.key.renamed" | "admin.mfa.key.imported" | "admin.password.reset" | "admin.password.reset-link" | "admin.mfa.primary-keys.removed" | "admin.mfa.disabled" | "admin.mfa.required" | "admin.mfa.unrequired" | "admin.delegation.not-delegated" | "admin.delegation.may-act" | "admin.delegation.semantics" | "portal.delegation.may-act" | "portal.delegation.search" | "admin.password-policy.change" | "admin.policies.export" | "admin.policies.import" | "admin.policies.trust-signer" | "admin.authn-policy.change" | "admin.locale-policy.change" | "admin.post-login-policy.change" | "authn.post-login.asked" | "authn.post-login.skipped" | "authn.post-login.done" | "authn.post-login.held" | "admin.post-login-activity.change" | "authn.post-login.activity-run" | "authn.post-login.unsupported" | "webauthn.key.possibly-replaced" | "authn.mail-factor.change" | "authn.mail-factor.sent" | "authn.mail-factor.accepted" | "authn.mail-factor.refused" | "admin.truststore.change" | "admin.pki.trust.change" | "admin.pki.truststore.change" | "krb5.keys.derived" | "krb5.trust.sid-filtered" | "admin.krb5.keys.cleared" | "admin.krb5.service.created" | "admin.krb5.service.rotated" | "admin.krb5.service.deleted" | "admin.krb5.previous.dropped" | "api.read" | "api.change" | "protocol.call" | "oauth.token.revoke" | "protocol.failure" | "service.failure" | "spiffe.svid.issue" | "spiffe.svid.validate" | "spiffe.entry.create" | "spiffe.entry.update" | "spiffe.entry.delete" | "spiffe.agent.create" | "spiffe.agent.attest" | "spiffe.agent.ban" | "spiffe.agent.unban" | "spiffe.agent.delete" | "spiffe.bundle.read" | "spiffe.bundle.change" | "spiffe.call.refuse" | "conditional-access.decide" | "conditional-access.save" | "conditional-access.remove" | "conditional-access.import" | "conditional-access.simulate" | "conditional-access.clear" | "xacml.decision" | "xacml.enforcement" | "authzen.decision" | "xacml.remote.enforcement" | "authzen.remote.decision" | "xacml.remote.proxy" | "authzen.search" | "fga.decision" | "admin.authzen.attribute.set" | "admin.authzen.attribute.removed" | "admin.authzen.scope.set" | "admin.authzen.pep.granted" | "admin.authzen.callbacks.set" | "authzen.access-request.submitted" | "authzen.access-request.approved" | "authzen.access-request.denied" | "authzen.access-request.expired" | "authzen.access-request.cancelled" | "authzen.access-request.revoked" | "authzen.access-request.approver-refused" | "authzen.access-request.callback" | "authzen.access-request.failed" | "authzen.access-request.denials-full" | "admin.dual-control.held" | "admin.dual-control.approved" | "admin.dual-control.refused" | "admin.dual-control.withdrawn" | "admin.dual-control.expired" | "admin.dual-control.failed" | "admin.dual-control.decision-refused" | "admin.dual-control.proceeded" | "xacml.issuance.refused" | "xacml.access.refused" | "xacml.issuance.alarm" | "xacml.pep.register" | "xacml.pep.certificate" | "xacml.pep.credential" | "xacml.pep.binding" | "xacml.pep.scope" | "xacml.pip.query" | "saml2.request.signature" | "gnap.grant.request" | "gnap.grant.consent" | "gnap.grant.deny" | "gnap.grant.approve" | "gnap.grant.revoke" | "gnap.grant.owner-queued" | "gnap.grant.forward" | "uma.resource.register" | "uma.resource.update" | "uma.resource.delete" | "uma.permission.ticket" | "uma.decision" | "uma.grant" | "uma.pct.revoke" | "uma.approval.request" | "uma.approval.answer" | "uma.claims.gathered" | "uma.share.add" | "uma.share.remove" | "uma.policy.alfa" | "uma.resource-server.enable" | "uma.resource-server.disable" | "uma.owns-resources.set" | "uma.rpt.revoke" | "gnap.grant.finalize" | "gnap.token.issue" | "gnap.token.rotate" | "gnap.token.revoke" | "gnap.rs.introspect" | "gnap.rs.register" | "ssf.stream.create" | "ssf.stream.update" | "ssf.stream.delete" | "ssf.stream.status" | "ssf.subject.change" | "ssf.event.transmit" | "ssf.announcement.broadcast" | "ssf.event.refused" | "ssf.stream.dead" | "ssf.stream.revived" | "ssf.stream.delivery" | "ssf.deadletter.clear" | "ssf.event.receive" | "caep.event.auto" | "caep.event.emit" | "caep.session.reset" | "caep.session.clear" | "risc.event.auto" | "risc.event.emit" | "risc.account.reset" | "risc.account.clear" | "persistence.minted-drop" | "persistence.database-certificate-changed" | "persistence.unit-rolled-back" | "persistence.remote-compensation" | "admin.aud-sub.set" | "admin.mfa.backup-codes.cleared" | "admin.password.reset-keytab" | "admin.user.attribute" | "admin.service-account.set" | "admin.service-account.cleared" | "admin.service-account.owner-added" | "admin.service-account.owner-removed" | "admin.service-account.destination-set" | "admin.service-account.rotate" | "admin.app-password.created" | "admin.app-password.revoked" | "admin.ciba.answered" | "admin.device.removed" | "admin.ida.recorded" | "admin.ida.removed" | "admin.siop.enrolled" | "admin.siop.removed" | "admin.siop.preferred" | "admin.passkey.enrolment-started" | "admin.passkey.enrolment-refused" | "admin.passkey.enrolled" | "admin.passkey.upgrade-started" | "admin.passkey.upgrade-refused" | "admin.passkey.upgrade-proved" | "admin.passkey.upgrade-cancelled" | "admin.passkey.upgraded" | "ssf.signals.discover" | "ssf.signals.stream" | "ssf.signals.unblock" | "ssf.signals.read-stream" | "ssf.signals.update-stream" | "ssf.signals.delete-stream" | "ssf.signals.set-status" | "ssf.signals.add-subject" | "ssf.signals.remove-subject" | "ssf.signals.verify" | "application.key-issued" | "enrollment.acme.account.create" | "enrollment.acme.account.deactivate" | "enrollment.acme.account.key-change" | "enrollment.eab.create" | "enrollment.eab.delete" | "enrollment.challenge.create" | "enrollment.challenge.delete" | "enrollment.issue" | "enrollment.issue.refused" | "enrollment.revoke" | "federation.signal-block" | "federation.signal-unblock" | "federation.signout" | "federation.signout-answered" | "federation.unlink" | "federation.connected" | "federation.provider-notification" | "federation.group-ignored" | "group.add-member" | "group.add-owner" | "group.remove-owner" | "group.owner-protected" | "group.set-mail" | "group.set-policy" | "krb5.keytab.person" | "krb5.keytab.superseded" | "logout.backchannel.retry" | "oauth.device-secret.revoke" | "oauth2.ciba.notify" | "oauth2.claim-source-linked" | "oauth2.claim-source-link-refused" | "oauth2.claims-providers.add-provider" | "oauth2.claims-providers.update-provider" | "oauth2.claims-providers.remove-provider" | "oauth2.claims-providers.revoke-link" | "oauth2.command" | "oauth2.command.tenant" | "oauth2.grant-revoked" | "oauth2.authorization-change-revoked" | "oauth2.par.withdraw" | "password.set" | "service-account.rotated" | "service-account.rotation-failed" | "portal.app-password.created" | "portal.app-password.revoked" | "portal.app-password.csrf" | "portal.certificates.csrf" | "portal.device.remove" | "portal.device.remember-browser" | "portal.kerberos.keytab" | "portal.kerberos.refused" | "portal.kerberos.csrf" | "portal.key.started" | "portal.key.refused" | "portal.key.upgrade-started" | "portal.key.upgrade-refused" | "portal.key.upgraded" | "portal.mfa.backup-codes.generated" | "portal.mfa.backup-codes.confirmed" | "portal.mfa.backup-codes.discarded" | "portal.risc.optOutInitiated" | "portal.risc.optOutCancelled" | "portal.risc.optIn" | "portal.signing-key.issued" | "portal.signing-key.removed" | "portal.signing-key.csrf" | "portal.signing-key.revoked" | "ssh-user-ca.issue" | "ssh-user-ca.revoke" | "ssh-user-ca.entry-refused" | "did.person.published" | "did.person.version" | "did.person.authorized" | "did.person.deactivated" | "admin.did.deactivated" | "portal.siop.enrol" | "portal.siop.remove" | "portal.siop.prefer" | "portal.siop.view" | "portal.siop.did" | "siop.key.pinned" | "siop.key.refused" | "portal.vc.offer" | "portal.vc.remove" | "risk.feedback" | "risk.response" | "risk.terms.accept" | "attribute-sources.add" | "attribute-sources.update" | "attribute-sources.remove" | "attribute-sources.refresh" | "scim-client.change" | "scim-client.delivery" | "scim-client.reconcile" | "scim-client.queue" | "scim-client.kept-out" | "secret-destination.push" | "secret-destination.test-push" | "roles.add-owner" | "roles.remove-owner" | "roles.confer" | "roles.unconfer" | "roles.create" | "roles.delete" | "roles.describe" | "roles.set-mode" | "roles.set-selection" | "roles.eligibility" | "roles.selection.offered" | "roles.selection.chosen" | "roles.selection.refused" | "roles.selection.dropped" | "node-health.collect-garbage" | "saml2.authnrequest" | "saml2.artifact.resolve" | "saml2.attribute-query" | "saml2.metadata.mdq" | "saml2.metadata.refresh" | "account.add" | "account.select" | "account.switch" | "account.forget" | "account.ambiguous" | "session.reauthenticate" | "session.presented" | "session.refuse" | "session.refused" | "ssf.event.act" | "ssf.stream.swept" | "xacml.pep.enable" | "xacml.pep.disable" | "xacml.pep.forget" | "xacml.pep.proxy.set" | "xacml.pep.proxy.clear" | "xacml.pep.validate" | "xacml.pep.sync" | "xacml.pep.listener.certificate" | "xacml.pep.cluster.create" | "xacml.pep.cluster.delete" | "xacml.pep.cluster.member.add" | "xacml.pep.cluster.member.set" | "xacml.pep.cluster.member.remove" | "xacml.policy.write" | "xacml.policy.delete" | "report.definition.create" | "report.definition.update" | "report.definition.share" | "report.definition.delete" | "report.job.submit" | "report.job.start" | "report.job.complete" | "report.job.fail" | "report.job.cancel" | "report.notify" | "report.query" | "report.job.retrieve" | "admin.audit-export.add" | "admin.audit-export.update" | "admin.audit-export.remove" | "admin.audit-export.enable" | "admin.audit-export.disable" | "admin.audit-export.test" | "audit.export.test" | "certificate.stored" | "certificate.unstored" | "wstrust.decryption-key.issue" | "wstrust.decryption-key.upload" | "wstrust.decryption-key.remove" | "federation.link.add" | "federation.link.remove" | "roles.grant" | "roles.revoke" | "roles.authorize" | "roles.unauthorize" | "krb5.trust.add" | "krb5.trust.update" | "krb5.trust.enable" | "krb5.trust.disable" | "krb5.trust.rotate-key" | "krb5.trust.remove" | "krb5.trust.pair" | "admin.authn-policy.save-named" | "admin.authn-policy.delete-named" | "admin.service-account-policy.change" | "admin.passkey-policy.change" | "admin.passkey-client.clear" | "admin.attribute-policy.change" | "admin.attribute-policy.define" | "admin.attribute-policy.update" | "admin.attribute-policy.undefine" | "authn.session.registration.refused" | "authn.session.refresh.refused" | "account.disable" | "account.enable" | "account.dormant-delete" | "identity-assurance.evidence-expired" | "identity-assurance.evidence-retention" | "enrollment.hostname.add" | "enrollment.hostname.remove" | "device.risk" | "device.admin-requirement-armed" | "federation.create" | "federation.update" | "federation.delete" | "federation.encryption-key" | "federation.client-certificate" | "federation.refused" | "krb5.krbtgt.created" | "krb5.krbtgt.rotated" | "krb5.krbtgt.invalidated" | "admin.krb5.krbtgt.created" | "admin.krb5.krbtgt.rotated" | "admin.krb5.krbtgt.invalidated" | "ciba.approved" | "ciba.denied" | "oidfed.subordinate-suspended" | "oidfed.subordinate-reinstated" | "oidfed.collection-crawled" | "portal.device.approve" | "portal.device.deny" | "portal.device.prove" | "portal.device.link" | "portal.vc.view" | "risk.dataset.import" | "risk.dataset.activate" | "risk.dataset.delete" | "ssf.signals.replace-stream" | "ssf.signals.read-status" | "xacml.pep.listener.set" | "xacml.pep.listener.remove" | "xacml.pep.listener.renew" | "xacml.pep.listener.environment" | "xacml.pep.settings.set" | "xacml.pep.settings.clear" | "xacml.pep.cluster.listener.set" | "xacml.pep.cluster.listener.remove" | "xacml.pep.cluster.listener.renew" | "xacml.pep.cluster.listener.environment" | "xacml.pep.cluster.settings.set" | "xacml.pep.cluster.settings.clear" | "xacml.pep.cluster.proxy.set" | "xacml.pep.cluster.proxy.clear" | "transaction.created" | "transaction.redeemed" | "transaction.completed" | "transaction.failed" | "transaction.revoked" | "transaction.replay" | "transaction.context" | "transaction.unavailable" | "transaction.missing" | "transaction.unknown" | "transaction.expired" | "transaction.retired",
   `parameters/2/schema`: "success" | "refused" | "error",
   `parameters/3/schema`: string,
   `parameters/4/schema`: string,
   `parameters/5/schema`: string,
   `parameters/6/schema`: string,
-  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/7/schema`: integer,
-  @js(#{`minimum`:1,`maximum`:300,`examples`:#[10]}) `parameters/8/schema`: integer,
+  `parameters/7/schema`: string,
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/8/schema`: integer,
+  @js(#{`minimum`:1,`maximum`:300,`examples`:#[10]}) `parameters/9/schema`: integer,
   `responses/200/content/application~1json/schema`: `AuditList`,
   `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc52,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -34123,7 +37710,7 @@ op `getAudit`(`parameters/0/schema`: "authentication" | "session" | "directory" 
   #{
     `operationId`:"getErrorCodes",
     `summary`:"Every failure condition this service can produce, and how often each is on the held audit log",
-    `description`:"The central table of error codes, `STS-<SUBSYSTEM>-<NNNN>`, filtered and paged: each code with the subsystem it belongs to, what failed, and what the CLIENT is told in its protocol's own vocabulary (`spec`).\n\n**A CODE IS NEVER SENT TO A CLIENT.** It is recorded on the audit row (`errorCode` on GET /admin-api/audit, filterable there with `?code=`) and at the front of the service log line; every protocol response is exactly what it was.\n\n`seen` counts the rows the audit log holds IN THIS REALM right now, so it falls as the log's cap discards the oldest, and it is zero for a failure recorded only as a log line — a startup refusal, or anything the remote PEP container records. `unregisteredSeen` lists codes found on held rows that the table does not hold, each a failure site whose code was never registered.\n\nThe same table is published as docs/error-codes.md, generated from common/error_codes.js.\n\n**Mirrors** `GET /admin/error-codes` on the admin console.",
+    `description`:"The central table of error codes, `STS-<SUBSYSTEM>-<NNNN>`, filtered and paged: each code with the subsystem it belongs to, what failed, and what the CLIENT is told in its protocol's own vocabulary (`spec`).\n\n**A CODE IS NEVER SENT TO A CLIENT.** It is recorded on the audit row (`errorCode` on GET /admin-api/audit, filterable there with `?code=`) and at the front of the service log line; every protocol response is exactly what it was.\n\n`seen` counts the rows the audit log holds IN THIS REALM right now, so it falls as the log's cap discards the oldest, and it is zero for a failure recorded only as a log line — a startup refusal, or anything the remote PEP container records. `unregisteredSeen` lists codes found on held rows that the table does not hold, each a failure site whose code was never registered.\n\nThe same table is published as docs/v1.2.x/error-codes.md, generated from common/error_codes.js.\n\n**Mirrors** `GET /admin/error-codes` on the admin console.",
     `tags`:#["Audit log"],
     `responses`:#{
       `200`:#{
@@ -35377,7 +38964,7 @@ op `getPermissionGroups`(`parameters/0/schema`: string,
   })
 op `setPermissionBase`(@js(#{`examples`:#[#{`resource`:"api1",`baseUri`:"https://example.com/"}]}) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"The application that EXPOSES the API, by its identifier exactly as `ou=applications` holds it."
+      `description`:"The application that EXPOSES the API, by its identifier exactly as `ou=applications` holds it.",`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]
     }) `resource`: string;
     @js(#{`description`:"An absolute URI. Empty clears it."}) `baseUri`?: string
   },
@@ -35419,7 +39006,7 @@ op `definePermission`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The application that exposes it."}) `resource`: string;
+    @js(#{`description`:"The application that exposes it.",`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `resource`: string;
     @js(#{
       `description`:"The permission name — the word a client will send inside a `scope`."
     }) `name`: string;
@@ -35455,7 +39042,7 @@ op `definePermission`(@js(#{
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `removePermission`(@js(#{`examples`:#[#{`resource`:"api1",`name`:"write"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The application that exposes it."}) `resource`: string;
+    @js(#{`description`:"The application that exposes it.",`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `resource`: string;
     @js(#{`description`:"The permission name."}) `name`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors136`,
@@ -35491,7 +39078,7 @@ op `grantPermission`(@js(#{
     `examples`:#[#{`client`:"webapp1",`permission`:"https://example.com/write"}]
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"The application that WILL ASK — the one whose `client_id` appears on the token request. Not the one exposing the API."
+      `description`:"The application that WILL ASK — the one whose `client_id` appears on the token request. Not the one exposing the API.",`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]
     }) `client`: string;
     @js(#{
       `description`:"The whole permission identifier, base URI and name together."
@@ -35529,7 +39116,7 @@ op `grantPermission`(@js(#{
 op `revokePermission`(@js(#{
     `examples`:#[#{`client`:"webapp1",`permission`:"https://example.com/write"}]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The application holding it."}) `client`: string;
+    @js(#{`description`:"The application holding it.",`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `client`: string;
     @js(#{`description`:"The whole permission identifier."}) `permission`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors136`,
@@ -35706,6 +39293,10 @@ op `getRoles`(`parameters/0/schema`: string,
       `permissions`?: (string)[];
       `conferredBy`?: (string)[];
       `ownerProtected`?: boolean;
+      `membershipMode`?: "static" | "dynamic-selectable";
+      `eligibilityPolicy`?: string;
+      `selection`?: "optional" | "required";
+      `exclusiveGroup`?: string;
       `found`?: boolean;
       `what`?: string;
       `owners`?: get_admin_api_roles_r200_application_json_role_owners_h2928;
@@ -35849,9 +39440,15 @@ op `previewRoleIssuance`(`parameters/0/schema`: string,
     `required`?: (string)[];
     `policy`?: string;
     @js(#{
-      `x-free-form`:"The XACML response's `Status` element, which is the PDP's to word and can carry a status detail of any shape.",
-      `description`:"The XACML response's `Status` element, which is the PDP's to word and can carry a status detail of any shape."
-    }) `status`?: unknown;
+      `description`:"The XACML response's `Status` element as this service's PDP wrote it (XACML 3.0 section 5.57), on a refusal: its code, its message, and its detail."
+    }) `status`?: {
+      @js(#{`description`:"The status code (XACML 3.0 section B.8)."}) `code`?: "urn:oasis:names:tc:xacml:1.0:status:ok" | "urn:oasis:names:tc:xacml:1.0:status:missing-attribute" | "urn:oasis:names:tc:xacml:1.0:status:syntax-error" | "urn:oasis:names:tc:xacml:1.0:status:processing-error";
+      `message`?: string;
+      @js(#{
+        `x-free-form`:"An XACML StatusDetail (XACML 3.0 section 5.59) as the PDP attached it: what the failure that ended the evaluation carried, whose shape is that failure's.",
+        `description`:"An XACML StatusDetail (XACML 3.0 section 5.59) as the PDP attached it: what the failure that ended the evaluation carried, whose shape is that failure's."
+      }) `detail`?: unknown
+    } | null;
     `risk`?: get_admin_api_roles_preview_r200_application_json_risk_h2930;
     `device`?: get_admin_api_roles_preview_r200_application_json_device_h2931;
     `protocolRefused`?: get_admin_api_roles_preview_r200_application_json_protocolRefused_h2932;
@@ -35875,12 +39472,35 @@ op `previewRoleIssuance`(`parameters/0/schema`: string,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@endpoint("/admin-api/roles/new",
+  "get",
+  #{
+    `operationId`:"getNewRoleForm",
+    `summary`:"What a role may be created with, and which of it is required",
+    `description`:"The create's fields in `createFields`, each with `required` — `role`, the name, is the one the create refuses without; `description`, `application`, `displayName` and `memberTypes` are optional — plus the container roles are stored in (empty when this process has no directory to store one in, when `canWrite` is false too) and the applications a role may be for. **It creates nothing**: the create is `POST /admin-api/roles/create-role`.\n\n**Mirrors** `GET /admin/roles/new` on the admin console.",
+    `tags`:#["Roles"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The fields, which are required, the container and the application choices.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getNewRoleForm`(`responses/200/content/application~1json/schema`: `NewRoleForm`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
 @endpoint("/admin-api/roles/create-role",
   "post",
   #{
     `operationId`:"createRole",
     `summary`:"Make a role",
-    `description`:"Writes one entry under `ou=roles` with no members. Adding members is `add-member`; the two are separate because a role is worth creating before anybody holds it — an application can be narrowed to it first, and the register will then say so.\n\nThe name becomes an LDAP RDN and a value in a token claim, so it is up to 64 characters of letters, digits, and `. _ : @ -` or a space. **It may not be one of the six built-in roles**: those are computed and answered first, so a stored role of the same name could never be reached.\n\n**Mirrors** `POST /admin/roles and POST /admin/roles/owners` on the admin console.",
+    `description`:"Writes one entry under `ou=roles` with no members. Adding members is `add-member`; the two are separate because a role is worth creating before anybody holds it — an application can be narrowed to it first, and the register will then say so.\n\nThe name becomes an LDAP RDN and a value in a token claim, so it is up to 64 characters of letters, digits, and `. _ : @ -` or a space. **It may not be one of the six built-in roles**: those are computed and answered first, so a stored role of the same name could never be reached.\n\n**Mirrors** `POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners` on the admin console.",
     `tags`:#["Roles"],
     `responses`:#{
       `200`:#{
@@ -35921,19 +39541,35 @@ op `createRole`(@js(#{
     }) `displayName`?: string;
     @js(#{
       `description`:"Who may hold it (#93): `user` (people, directly or through a group) and `application` (an application as itself). Empty is both. A member of an excluded kind is refused, already held or added later; the two console roles cannot be restricted. Omitted, both."
-    }) `memberTypes`?: ("user" | "application")[]
+    }) `memberTypes`?: ("user" | "application")[];
+    @js(#{
+      `description`:"How the role is held (#1072): `static`, the default, is membership as roles always had it; `dynamic-selectable` is a role with no members, offered at sign-in to each person its eligibility policy permits and held for that sign-in only if chosen. A console or native role cannot be dynamic."
+    }) `membershipMode`?: "static" | "dynamic-selectable";
+    @js(#{
+      `description`:"For a dynamic role (#1072): `optional`, the default, or `required`: a required role a person is eligible for is offered even when the sign-in page's box is unticked, and one must be chosen."
+    }) `selection`?: "optional" | "required";
+    @js(#{
+      `description`:"For a dynamic role (#1072): a name shared by roles of which a sign-in may choose at most one. Omitted, none."
+    }) `exclusiveGroup`?: string
   },
   `responses/200/content/application~1json/schema`: WithOkMessageErrorsEtc44,
   `responses/400/content/application~1json/schema`: WithOkMessageErrorsEtc44,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/roles/delete-role",
   "post",
   #{
     `operationId`:"deleteRole",
     `summary`:"Remove a role",
-    `description`:"Deletes the entry. **Applications that still REQUIRE it are named in the reply and the delete still happens**, which is deliberate: refusing would mean a role could not be removed until every application naming it had been edited, and those entries are usually the thing somebody is in the middle of changing. Each of them now requires a role NOBODY holds and is therefore issued nothing at all — so the consequence is said at the moment it is created rather than discovered later as a service that stopped working.\n\nNothing already ISSUED is touched. A token minted while somebody held the role is still valid and still carries it in the roles claim.\n\n**Mirrors** `POST /admin/roles and POST /admin/roles/owners` on the admin console.",
+    `description`:"Deletes the entry. **Applications that still REQUIRE it are named in the reply and the delete still happens**, which is deliberate: refusing would mean a role could not be removed until every application naming it had been edited, and those entries are usually the thing somebody is in the middle of changing. Each of them now requires a role NOBODY holds and is therefore issued nothing at all — so the consequence is said at the moment it is created rather than discovered later as a service that stopped working.\n\nNothing already ISSUED is touched. A token minted while somebody held the role is still valid and still carries it in the roles claim.\n\n**Mirrors** `POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners` on the admin console.",
     `tags`:#["Roles"],
     `responses`:#{
       `200`:#{
@@ -35963,7 +39599,7 @@ op `deleteRole`(@js(#{`examples`:#[#{`role`:"staff"}]}) `requestBody/content/app
   #{
     `operationId`:"describeRole",
     `summary`:"Change what a role says it is for, and who may hold it",
-    `description`:"Replaces the `description` — and, where given, the `displayName` and `memberTypes` (#93) — and leaves the membership exactly as it was. It is an action of its own rather than a field on `create-role` because creating an existing role is refused: roles are edited in place.\n\n**Mirrors** `POST /admin/roles and POST /admin/roles/owners` on the admin console.",
+    `description`:"Replaces the `description` — and, where given, the `displayName` and `memberTypes` (#93) — and leaves the membership exactly as it was. It is an action of its own rather than a field on `create-role` because creating an existing role is refused: roles are edited in place.\n\n**Mirrors** `POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners` on the admin console.",
     `tags`:#["Roles"],
     `responses`:#{
       `200`:#{
@@ -35999,16 +39635,27 @@ op `describeRole`(@js(#{
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/roles/add-member",
   "post",
   #{
     `operationId`:"addRoleMember",
     `summary`:"Give somebody a role",
-    `description`:"Adds one value to the role entry. **Which of the three lists it goes in is `kind`, and the three are looked up in three different places**, so naming the wrong one succeeds and writes something that will never match:\n\n* `user` — a username. The person need not exist: this service creates a directory entry for any name on first sight, so a role can be granted before its holder has ever signed in.\n* `group` — a group in `ou=groups`. Every member holds the role, **resolved at DECISION TIME** rather than expanded on write, so an `ldapmodify` adding somebody to the group changes the very next token.\n* `application` — an application that holds the role AS ITSELF, which is what a `client_credentials` grant is decided on.\n\nIt is NOT the same relation as `appRequiredRole` on an application entry, which is what that application DEMANDS of others. An application appears in both and means opposite things in each.\n\nA BUILT-IN role is refused by name: those six are computed and have no membership to edit.\n\n**Mirrors** `POST /admin/roles and POST /admin/roles/owners` on the admin console.",
+    `description`:"Adds one value to the role entry. **Which of the three lists it goes in is `kind`, and the three are looked up in three different places**, so naming the wrong one succeeds and writes something that will never match:\n\n* `user` — a username. The person need not exist: this service creates a directory entry for any name on first sight, so a role can be granted before its holder has ever signed in.\n* `group` — a group in `ou=groups`. Every member holds the role, **resolved at DECISION TIME** rather than expanded on write, so an `ldapmodify` adding somebody to the group changes the very next token.\n* `application` — an application that holds the role AS ITSELF, which is what a `client_credentials` grant is decided on.\n\nIt is NOT the same relation as `appRequiredRole` on an application entry, which is what that application DEMANDS of others. An application appears in both and means opposite things in each.\n\nA BUILT-IN role is refused by name: those six are computed and have no membership to edit.\n\n**Mirrors** `POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners` on the admin console.",
     `tags`:#["Roles"],
     `responses`:#{
       `200`:#{
         `description`:"Who now holds what.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `400`:#{
@@ -36031,16 +39678,24 @@ op `addRoleMember`(@js(#{`examples`:#[#{`role`:"staff",`kind`:"user",`member`:"a
     }) `member`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors138`,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors138`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/roles/remove-member",
   "post",
   #{
     `operationId`:"removeRoleMember",
     `summary`:"Take a role away",
-    `description`:"Removes one value from the role entry. Matched case-insensitively, for the reason the register gives: a username here arrives from a login form, a SAML subject, a Kerberos principal and a `client_id`, and this service has always treated those as one identity however they were typed.\n\n**Nothing already ISSUED is touched**, exactly as revoking a delegated permission does not re-judge a grant already made. The next issuance is decided without the role; a token minted a minute ago still carries it.\n\n**Mirrors** `POST /admin/roles and POST /admin/roles/owners` on the admin console.",
+    `description`:"Removes one value from the role entry. Matched case-insensitively, for the reason the register gives: a username here arrives from a login form, a SAML subject, a Kerberos principal and a `client_id`, and this service has always treated those as one identity however they were typed.\n\n**Nothing already ISSUED is touched**, exactly as revoking a delegated permission does not re-judge a grant already made. The next issuance is decided without the role; a token minted a minute ago still carries it.\n\n**Mirrors** `POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners` on the admin console.",
     `tags`:#["Roles"],
     `responses`:#{
       `200`:#{
@@ -36062,7 +39717,7 @@ op `addRoleMember`(@js(#{`examples`:#[#{`role`:"staff",`kind`:"user",`member`:"a
 op `removeRoleMember`(@js(#{`examples`:#[#{`role`:"staff",`kind`:"user",`member`:"alice"}]}) `requestBody/content/application~1json/schema`: {
     @js(#{`description`:"The role being taken away."}) `role`: string;
     @js(#{`description`:"Which list to remove it from."}) `kind`: "user" | "group" | "application";
-    @js(#{`description`:"The person, group or application."}) `member`: string
+    @js(#{`description`:"The person, group or application.",`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `member`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors138`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors138`,
@@ -36074,7 +39729,7 @@ op `removeRoleMember`(@js(#{`examples`:#[#{`role`:"staff",`kind`:"user",`member`
   #{
     `operationId`:"addRolePermission",
     `summary`:"Let a role authorize a permission",
-    `description`:"Adds one value to the role's `rolePermission` (#303). **A scope is a request and a role is what authorizes it**: a permission its resource application GATES (`oauthRoleGatedPermission`) is issued only to a subject — a person, or an application on `client_credentials` — holding a role that names it, and left off the token otherwise.\n\n`permission` is the full identifier a client asks for: the resource's `oauthPermissionBaseUri` followed by the name. It must be DEFINED by an application in this realm first. `gated: false` in the reply means the resource does not gate it yet, so the role changes nothing until it does.\n\n**The native permissions `admin:read` and `admin:write` are refused**: they are authorized by the console roles ADMIN_READ and ADMIN_WRITE alone, whose permissions are fixed. Put an application in one of those with `add-member`.\n\n**Mirrors** `POST /admin/roles and POST /admin/roles/owners` on the admin console.",
+    `description`:"Adds one value to the role's `rolePermission` (#303). **A scope is a request and a role is what authorizes it**: a permission its resource application GATES (`oauthRoleGatedPermission`) is issued only to a subject — a person, or an application on `client_credentials` — holding a role that names it, and left off the token otherwise.\n\n`permission` is the full identifier a client asks for: the resource's `oauthPermissionBaseUri` followed by the name. It must be DEFINED by an application in this realm first. `gated: false` in the reply means the resource does not gate it yet, so the role changes nothing until it does.\n\n**The native permissions `admin:read` and `admin:write` are refused**: they are authorized by the console roles ADMIN_READ and ADMIN_WRITE alone, whose permissions are fixed. Put an application in one of those with `add-member`.\n\n**Mirrors** `POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners` on the admin console.",
     `tags`:#["Roles"],
     `responses`:#{
       `200`:#{
@@ -36109,7 +39764,7 @@ op `addRolePermission`(@js(#{
   #{
     `operationId`:"removeRolePermission",
     `summary`:"Stop a role authorizing a permission",
-    `description`:"Removes one value from the role's `rolePermission` (#303). The next issuance is decided without it; a token already issued keeps what it carries, except at `/admin-api`, whose gate asks the roles again on every call.\n\n**Mirrors** `POST /admin/roles and POST /admin/roles/owners` on the admin console.",
+    `description`:"Removes one value from the role's `rolePermission` (#303). The next issuance is decided without it; a token already issued keeps what it carries, except at `/admin-api`, whose gate asks the roles again on every call.\n\n**Mirrors** `POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners` on the admin console.",
     `tags`:#["Roles"],
     `responses`:#{
       `200`:#{
@@ -36144,11 +39799,15 @@ op `removeRolePermission`(@js(#{
   #{
     `operationId`:"addRoleConferringClient",
     `summary`:"Let a client confer a role on everybody signing in through it",
-    `description`:"Adds one value to the role's `roleConferredBy` (#454): every PERSON who signs in through that client holds the role on the access token the client is issued, beside the roles they hold themselves, and on no other token. It is how the console's client, `sts-admin-console`, gives everybody who signs in to the console ADMIN_CONSOLE. The client must be registered in this realm. A role only applications may hold, and the two console roles, cannot be conferred.\n\n**Mirrors** `POST /admin/roles and POST /admin/roles/owners` on the admin console.",
+    `description`:"Adds one value to the role's `roleConferredBy` (#454): every PERSON who signs in through that client holds the role on the access token the client is issued, beside the roles they hold themselves, and on no other token. It is how the console's client, `sts-admin-console`, gives everybody who signs in to the console ADMIN_CONSOLE. The client must be registered in this realm. A role only applications may hold, and the two console roles, cannot be conferred.\n\n**Mirrors** `POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners` on the admin console.",
     `tags`:#["Roles"],
     `responses`:#{
       `200`:#{
         `description`:"Which client now confers the role.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `202`:#{
+        `description`:"Two-person approval is on and this act is one it holds (#2166): nothing was done yet. `approval` is the held request — its `id`, and the time it expires — and `Location` names it at GET /admin-api/approvals. A second administrator approves or refuses it with POST /admin-api/approvals/{action}.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `400`:#{
@@ -36168,6 +39827,7 @@ op `addRoleConferringClient`(@js(#{`examples`:#[#{`role`:"ADMIN_CONSOLE",`client
     @js(#{`description`:"The client_id of the application that confers it."}) `client`: string
   },
   `responses/200/content/application~1json/schema`: WithOkMessageErrorsEtc52,
+  `responses/202/content/application~1json/schema`: `DualControlHeld`,
   `responses/400/content/application~1json/schema`: WithOkMessageErrorsEtc52,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -36177,7 +39837,7 @@ op `addRoleConferringClient`(@js(#{`examples`:#[#{`role`:"ADMIN_CONSOLE",`client
   #{
     `operationId`:"removeRoleConferringClient",
     `summary`:"Stop a client conferring a role",
-    `description`:"Removes one value from the role's `roleConferredBy` (#454). The client's tokens stop carrying the role at once at `/admin-api`, whose gate asks on every call, and at the next issuance everywhere else. Taking `sts-admin-console` off ADMIN_CONSOLE leaves the console unable to draw itself until it is put back.\n\n**Mirrors** `POST /admin/roles and POST /admin/roles/owners` on the admin console.",
+    `description`:"Removes one value from the role's `roleConferredBy` (#454). The client's tokens stop carrying the role at once at `/admin-api`, whose gate asks on every call, and at the next issuance everywhere else. Taking `sts-admin-console` off ADMIN_CONSOLE leaves the console unable to draw itself until it is put back.\n\n**Mirrors** `POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners` on the admin console.",
     `tags`:#["Roles"],
     `responses`:#{
       `200`:#{
@@ -36197,12 +39857,190 @@ op `addRoleConferringClient`(@js(#{`examples`:#[#{`role`:"ADMIN_CONSOLE",`client
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `removeRoleConferringClient`(@js(#{`examples`:#[#{`role`:"ADMIN_CONSOLE",`client`:"sts-admin-console"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The role."}) `role`: string;
-    @js(#{`description`:"The client_id to take off."}) `client`: string
+    @js(#{`description`:"The role. A role created in this realm, not one of the built-in roles (EVERYBODY, ALL_AUTHENTICATED_USERS, ALL_UNAUTHENTICATED_USERS, ALL_APPLICATIONS, ...), which no client can confer."}) `role`: string;
+    @js(#{`description`:"The client_id to take off.",`pattern`:"\\S",`minLength`:1,`x-handler-refuses`:#["pattern","minLength"]}) `client`: string
   },
   `responses/200/content/application~1json/schema`: WithOkMessageErrorsEtc52,
   `responses/400/content/application~1json/schema`: WithOkMessageErrorsEtc52,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/roles/set-membership-mode",
+  "post",
+  #{
+    `operationId`:"setRoleMembershipMode",
+    `summary`:"Make a role static or dynamic selectable",
+    `description`:"Sets how the role is held (#1072). `dynamic-selectable` makes it a role nobody holds, offered at sign-in to each person its eligibility policy permits; it is refused while the role has members or conferring clients, and for a console or native role. `static` makes it a role held by membership again; the eligibility policy it owns is kept, so switching back restores it. Neither direction adds or removes a member, a group or a permission.\n\n**Mirrors** `POST /admin/roles and POST /admin/roles/owners` on the admin console.",
+    `tags`:#["Roles"],
+    `responses`:#{
+      `200`:#{
+        `description`:"How the role is now held.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setRoleMembershipMode`(@js(#{`examples`:#[#{`role`:"oncall-operator",`mode`:"dynamic-selectable"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The role."}) `role`: string;
+    @js(#{`description`:"`static` or `dynamic-selectable`."}) `mode`: "static" | "dynamic-selectable"
+  },
+  `responses/200/content/application~1json/schema`: `RoleDynamicAnswer`,
+  `responses/400/content/application~1json/schema`: `RoleDynamicAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/roles/set-selection",
+  "post",
+  #{
+    `operationId`:"setRoleSelection",
+    `summary`:"Set how a dynamic role is chosen",
+    `description`:"Sets a dynamic role's selection (#1072): `optional` or `required`, and its exclusive group, of whose roles a sign-in may choose at most one. A member that is omitted keeps its value; an empty `exclusiveGroup` clears it. Refused for a static role.\n\n**Mirrors** `POST /admin/roles and POST /admin/roles/owners` on the admin console.",
+    `tags`:#["Roles"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The role's selection as it now stands.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setRoleSelection`(@js(#{`examples`:#[#{`role`:"oncall-operator",`selection`:"optional",`exclusiveGroup`:"operations"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The role."}) `role`: string;
+    @js(#{`description`:"`optional` or `required`. Omitted, kept."}) `selection`?: "optional" | "required";
+    @js(#{`description`:"The exclusive group's name; empty clears it. Omitted, kept."}) `exclusiveGroup`?: string
+  },
+  `responses/200/content/application~1json/schema`: `RoleDynamicAnswer`,
+  `responses/400/content/application~1json/schema`: `RoleDynamicAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/roles/set-eligibility-policy",
+  "post",
+  #{
+    `operationId`:"setRoleEligibilityPolicy",
+    `summary`:"Set a dynamic role's eligibility policy",
+    `description`:"Writes the XACML policy that decides who may be offered a dynamic selectable role at sign-in (#1072), from XACML 3.0 XML (`document`) or ALFA (`alfa`), exactly one. The policy is the role's own: it is stored in ou=policies with `xacmlRole`, decided ALONE by the PDP for one person, never the root, never referenced from it and never sent to a remote PEP. A role keeps one entry name across rewrites. Only Permit makes a person eligible; Deny, NotApplicable, Indeterminate and an obligation this PEP cannot discharge do not. Refused for a static role.\n\n**Mirrors** `POST /admin/roles and POST /admin/roles/owners` on the admin console.",
+    `tags`:#["Roles"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The policy entry that was written.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setRoleEligibilityPolicy`(@js(#{`examples`:#[#{`role`:"oncall-operator",`alfa`:"namespace oncall { policy eligible { apply firstApplicable rule { permit } } }"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The dynamic role."}) `role`: string;
+    @js(#{`description`:"The policy as XACML 3.0 XML."}) `document`?: string;
+    @js(#{`description`:"The policy as ALFA, compiled to XACML XML before it is stored."}) `alfa`?: string
+  },
+  `responses/200/content/application~1json/schema`: `RoleEligibilityPolicyAnswer`,
+  `responses/400/content/application~1json/schema`: `RoleEligibilityPolicyAnswer`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@component model `RoleEligibilityPolicyAnswer` {
+    `ok`: boolean;
+    `message`?: string;
+    `errors`?: (string)[];
+    `role`?: string;
+    `policy`?: string;
+    `created`?: boolean
+  }
+  
+
+@endpoint("/admin-api/roles/eligibility",
+  "get",
+  #{
+    `operationId`:"testRoleEligibility",
+    `summary`:"Is this person eligible for this dynamic role?",
+    `description`:"An administrator's dry run (#1072). **`role` and `user` are both needed and neither is declared required**: a read with no question in it answers 200 with `answered: false`, as the role preview does. The role's own eligibility policy decided by the PDP for one person, as a sign-in to `application` would ask it, without a sign-in. The answer says whether they are eligible, the code when they are not, the XACML decision and status (a missing attribute names itself there), and, where `xacml.returnPolicyIdList` allows, the policies that applied. It writes nothing but the `roles.eligibility` audit row every eligibility decision leaves; it never shows the policy's text or the person's attributes.\n\n**Mirrors** `GET /admin/roles` on the admin console.",
+    `tags`:#["Roles"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The eligibility decision.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"role",`in`:"query",`required`:false,`schema`:null,`description`:"The dynamic selectable role."},
+      #{`name`:"user",`in`:"query",`required`:false,`schema`:null,`description`:"The person, by username."},
+      #{`name`:"application",`in`:"query",`required`:false,`schema`:null,`description`:"The application a sign-in would be for. A role that belongs to an application is offered only on a sign-in to it."},
+      #{`name`:"acr",`in`:"query",`required`:false,`schema`:null,`description`:"The authentication context class the sign-in would have met, as `urn:sts:xacml:acr`."},
+      #{`name`:"amr",`in`:"query",`required`:false,`schema`:null,`description`:"The sign-in's authentication methods (RFC 8176), separated by spaces, as `urn:sts:xacml:amr`."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `testRoleEligibility`(@js(#{`examples`:#["oncall-operator"]}) `parameters/0/schema`: string,
+  @js(#{`examples`:#["alice"]}) `parameters/1/schema`: string,
+  @js(#{`examples`:#["payroll"]}) `parameters/2/schema`: string,
+  `parameters/3/schema`: string,
+  @js(#{`examples`:#["pwd otp"]}) `parameters/4/schema`: string,
+  `responses/200/content/application~1json/schema`: {
+    `ok`?: boolean;
+    `answered`?: boolean;
+    `role`?: string;
+    `username`?: string;
+    `application`?: NullableString;
+    `eligible`?: boolean;
+    `code`?: NullableString;
+    `why`?: string;
+    `decision`?: NullableString;
+    `policy`?: NullableString;
+    `policyId`?: NullableString;
+    @js(#{
+      `description`:"The XACML response's Status: its code and message, and the attribute a MustBePresent designator found missing, where there was one."
+    }) `status`?: {
+      `code`: string;
+      `message`: string;
+      `missing`: { `attributeId`: string; `category`: string } | null
+    } | null;
+    `applicable`?: (string)[];
+    `asked`?: { `stage`?: string; `acr`?: NullableString; `amr`?: (string)[] }
+  },
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@component model `RoleDynamicAnswer` {
+    `ok`: boolean;
+    `message`?: string;
+    `errors`?: (string)[];
+    `role`?: string;
+    `membershipMode`?: "static" | "dynamic-selectable";
+    `selection`?: "optional" | "required";
+    `exclusiveGroup`?: string
+  }
   
 
 @endpoint("/admin-api/roles/add-owner",
@@ -36210,7 +40048,7 @@ op `removeRoleConferringClient`(@js(#{`examples`:#[#{`role`:"ADMIN_CONSOLE",`cli
   #{
     `operationId`:"addRoleOwner",
     `summary`:"Add one owner to a role",
-    `description`:"Adds a person or a group of this realm to the role's `owner` values and writes at once, keeping the other owners and everything else on the role. `owner` is a username, a DN or a `urn:uuid:` subject for a person, a `cn` or DN for a group.\n\nAn owner must name somebody: one that names no person and no group here is refused. A role names at most 25 owners. An owner already listed is `ok` with `changed: false`.\n\n**AN OWNER GRANTS NOTHING**: nothing in this service reads `owner` to decide anything; the user portal lists what a person owns.\n\n**Mirrors** `POST /admin/roles and POST /admin/roles/owners` on the admin console.",
+    `description`:"Adds a person or a group of this realm to the role's `owner` values and writes at once, keeping the other owners and everything else on the role. `owner` is a username, a DN or a `urn:uuid:` subject for a person, a `cn` or DN for a group.\n\nAn owner must name somebody: one that names no person and no group here is refused. A role names at most 25 owners. An owner already listed is `ok` with `changed: false`.\n\n**AN OWNER GRANTS NOTHING**: nothing in this service reads `owner` to decide anything; the user portal lists what a person owns.\n\n**Mirrors** `POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners` on the admin console.",
     `tags`:#["Roles"],
     `responses`:#{
       `200`:#{
@@ -36243,7 +40081,7 @@ op `addRoleOwner`(@js(#{`examples`:#[#{`role`:"staff",`owner`:"alice"}]}) `reque
   #{
     `operationId`:"removeRoleOwner",
     `summary`:"Take one owner off a role",
-    `description`:"Takes one `owner` value off the role and writes at once (#604). `owner` is the DN the role lists; one it does not list is refused. The last owner may go: a role needs none.\n\n**Mirrors** `POST /admin/roles and POST /admin/roles/owners` on the admin console.",
+    `description`:"Takes one `owner` value off the role and writes at once (#604). `owner` is the DN the role lists; one it does not list is refused. The last owner may go: a role needs none.\n\n**Mirrors** `POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners` on the admin console.",
     `tags`:#["Roles"],
     `responses`:#{
       `200`:#{
@@ -36364,6 +40202,39 @@ op `setOwnerProtected`(@js(#{`examples`:#[#{`kind`:"role",`name`:"staff",`protec
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors141`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors141`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
+@endpoint("/admin-api/policies/new",
+  "get",
+  #{
+    `operationId`:"getNewPolicyForm",
+    `summary`:"The kinds a named policy may be made of, and which of a kind's fields a save requires",
+    `description`:"Every kind whose profiles may be named, in `kinds`, and — with `kind` — that kind's create fields in `createFields`, each with `required`: the name (`profile`, or `name` for the authentication policy) always, since a save with no name edits the DEFAULT policy; the precedence and the description never; and each of the kind's own fields the save refuses empty — one whose value is kept in force when it is left out, or that the save takes empty, is not required. **It saves nothing**: a named policy is made by the kind's save act with a name the realm does not hold yet, `POST /admin-api/policies/save-<kind>-policy` (`save-named-authn-policy` for the authentication policy).\n\n**Mirrors** `GET /admin/policies/new` on the admin console.",
+    `tags`:#["Policies"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The kinds, and the asked kind's fields with which are required.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{
+        `name`:"kind",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"The kind of policy to make, one of `kinds`. Without one, or with one no kind is, `createFields` is empty and `kind` null."
+      }
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getNewPolicyForm`(@js(#{`maxLength`:64,`examples`:#["passkey"]}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: `NewPolicyForm`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
@@ -36575,6 +40446,7 @@ op `getPolicies`(@js(#{`minimum`:1,`examples`:#[1]}) `parameters/0/schema`: inte
         `description`?: string;
         `portalVisible`?: boolean;
         `portalEditable`?: boolean;
+        `masked`?: boolean;
         `dn`?: string
       })[];
       `maxCustom`?: integer;
@@ -36637,12 +40509,12 @@ op `getPolicies`(@js(#{`minimum`:1,`examples`:#[1]}) `parameters/0/schema`: inte
 @js(#{
     `description`:"Always off. A policy that requires an uppercase letter is refused: ASVS 5.0.0 6.2.5 requires that a password of any composition be accepted. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_password_policy_b_application_json_requireUppercase_h2962 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_password_policy_b_application_json_requireUppercase_h2962 {boolean, SwitchText}
 
 @js(#{
     `description`:"Always off. A policy that requires a number is refused: ASVS 5.0.0 6.2.5 requires that a password of any composition be accepted. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_password_policy_b_application_json_requireDigit_h2963 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_password_policy_b_application_json_requireDigit_h2963 {boolean, SwitchText}
 
 @js(#{`minimum`:12,`maximum`:128}) @hoisted scalar post_admin_api_policies_save_password_policy_b_application_json_generatedLength_v0_h2964 extends integer;
   
@@ -36765,7 +40637,7 @@ op `savePasswordPolicy`(@js(#{
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
       `pattern`:"^(default|[a-z0-9][a-z0-9-]{0,63})$",
-      `description`:"Which profile: `default`, or a named profile (lower-case letters, digits and hyphens), which is created by its first save."
+      `description`:"Which profile: `default`, or a named profile (lower-case letters, digits and hyphens), which is created by its first save. Left out, the save edits the default profile; given empty, or null, it is refused."
     }) `profile`?: string;
     @js(#{`description`:"What the profile is for, for the next person. Optional."}) `description`?: string;
     `precedence`?: IntegerFrom1To1000OrString;
@@ -36823,37 +40695,62 @@ op `resetPasswordPolicy`(@js(#{`examples`:#[#{`profile`:"default"}]}) `requestBo
 @js(#{
     `description`:"Any passkey (WebAuthn credential) the person holds, signing them in with no password. A passkey has no role: this row says, at each sign-in, whether any of them may be a first factor in this realm, unless the first factors of the authentication policy an application names (appAuthnPolicy) say otherwise. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_passkeyPrimary_h2980 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_passkeyPrimary_h2980 {boolean, SwitchText}
 
 @js(#{
     `description`:"Any passkey (WebAuthn credential) the person holds, asked for after a first factor. A passkey has no role: this row says, at each sign-in, whether any of them may be a second factor in this realm, unless the second factors of the authentication policy an application names (appAuthnPolicy) say otherwise. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_securityKeySecondFactor_h2981 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_securityKeySecondFactor_h2981 {boolean, SwitchText}
 
 @js(#{
     `description`:"An RFC 6238 one-time code. Never a first factor: this service holds the same shared secret the app does. Off here, nobody may ENROL one; a person who already holds one is still asked for it, because an off switch that downgraded every enrolled account to a password alone would do something other than it says (this row replaced totp.enabled, and keeps its contract). (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_totpSecondFactor_h2982 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_totpSecondFactor_h2982 {boolean, SwitchText}
+
+@js(#{
+    `description`:"An RFC 4226 one-time code from a counter-based token (#1955): a YubiKey's OTP slot, or a vendor's token an administrator imported from a PSKC seed file. Never a first factor. OFF BY DEFAULT, and it must be turned on for this realm before anybody can enrol, claim or be assigned an HOTP token, so no HOTP token is used at sign-in until it is. Off here, nobody may ENROL or claim one; a person who already holds one is still asked for it, as an authenticator app's holder is. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false; a save that leaves it out keeps the profile's current value, so a client written before it is not refused and changes nothing.",
+    `$comb`:"oneOf"
+  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_hotpSecondFactor_p4 {boolean, string}
+
+@js(#{
+    `description`:"A YubiKey OTP (Yubico's published modhex one-time password, #1955). Never a first factor: this service holds the AES key. OFF BY DEFAULT, and it must be turned on for this realm (with yubiotp.offered) before anybody can enrol, claim or be assigned a YubiKey OTP, so none is used at sign-in until it is. Off here, nobody may ENROL, assign or claim one, even when yubiotp.offered is on; a person who already holds one is still asked for it. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false; a save that leaves it out keeps the profile's current value, so a client written before it is not refused and changes nothing.",
+    `$comb`:"oneOf"
+  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_yubicoOtpSecondFactor_p5 {boolean, string}
 
 @js(#{
     `description`:"A single-use code from a set the person generated. Off here, no new set may be generated; a set already held still works (this row replaced backupCodes.enabled, and keeps its contract). (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_recoveryCodeSecondFactor_h2983 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_recoveryCodeSecondFactor_h2983 {boolean, SwitchText}
 
 @js(#{
-    `description`:"A verified TLS client certificate: GET /tls/sign-in, or Continue with your certificate on the sign-in screen. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
+    `description`:"A verified TLS client certificate that is not a smart card: GET /tls/sign-in, or Continue with your certificate on the sign-in screen. A smart card certificate is `smartCardPrimary`'s, which follows this one while unset (#2031). (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_certificatePrimary_h2988 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_certificatePrimary_h2988 {boolean, SwitchText}
 
 @js(#{
-    `description`:"GET /authn/spnego with a Kerberos ticket. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
+    `description`:"A smart card (PIV/CAC) certificate: an attested PIV key, a certificate enrolled here under a PIV slot profile, an outside card mapped by its card UUID, or one under a certSignIn.profiles profile marked smartCard (#2031). `true`, `false`, or `follow`: while the profile stores no value it follows `certificatePrimary`, and `follow` keeps it so. Default `follow`; a save that leaves it out keeps what the profile has now, following included, so a client written before it is not refused and changes nothing.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_kerberosPrimary_h2989 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_smartCardPrimary_p2031 {boolean, string}
+
+@js(#{
+    `description`:"A PIV card authentication (slot 9e) certificate, whose key works without a PIN; a smart card too, so `smartCardPrimary` must also be on (#2031). `true`, `false`, or `follow`: while the profile stores no value it follows the piv.cardAuthSignIn setting (false by default). Default `follow`; a save that leaves it out keeps what the profile has now.",
+    `$comb`:"oneOf"
+  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_smartCardCardAuthPrimary_p2031 {boolean, string}
+
+@js(#{
+    `description`:"GET /authn/spnego with a Kerberos ticket that carries this realm's pkinit-smartcard indicator (#2031). `true`, `false`, or `follow`: while the profile stores no value it follows `kerberosPrimary`. Default `follow`; a save that leaves it out keeps what the profile has now.",
+    `$comb`:"oneOf"
+  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_pkinitSmartCardPrimary_p2031 {boolean, string}
+
+@js(#{
+    `description`:"GET /authn/spnego with a Kerberos ticket, other than PKINIT with a smart card, which is `pkinitSmartCardPrimary`'s and follows this one while unset (#2031). (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
+    `$comb`:"oneOf"
+  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_kerberosPrimary_h2989 {boolean, SwitchText}
 
 @js(#{
     `description`:"A sign-in asserted by a configured federation partner. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_federationPrimary_h2992 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_federationPrimary_h2992 {boolean, SwitchText}
 
 @js(#{`minimum`:60,`maximum`:600}) @hoisted scalar post_admin_api_policies_save_authn_policy_b_application_json_emailCodeTtlS_v0_h2993 extends integer;
   
@@ -36902,7 +40799,7 @@ op `resetPasswordPolicy`(@js(#{`examples`:#[#{`profile`:"default"}]}) `requestBo
 @js(#{
     `description`:"OFF BY DEFAULT. On, a person signing in on a browser they chose to remember is not asked for their second factor again within the period below of last giving it on that browser. NEVER at the admin console, the user portal or the protocol debugger; never for an administrator; never while the sign-in's risk is medium or higher; and the sign-in is then ONE factor to every relying party — amr [\"pwd\"] and acr \"1\", as a password alone — so an application asking for \"mfa\" is refused it. The browser is recognised by a bearer cookie: whoever copies the cookie skips the second factor too, until the copy is caught. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_rememberedBrowserSkipsSecondFactor_h3001 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_authn_policy_b_application_json_rememberedBrowserSkipsSecondFactor_h3001 {boolean, SwitchText}
 
 @js(#{`minimum`:1,`maximum`:400}) @hoisted scalar post_admin_api_policies_save_authn_policy_b_application_json_rememberedBrowserDays_v0_h3002 extends integer;
   
@@ -36945,18 +40842,24 @@ op `saveAuthnPolicy`(@js(#{
         `profile`:"default",
         `requireSecondFactor`:"if-held",
         `requireSecondFactorForAdministrators`:"offer",
+        `requireAttestedHardware`:"no",
         `passwordPrimary`:true,
         `passwordSecondFactor`:true,
         `passkeyPrimary`:true,
         `securityKeySecondFactor`:true,
         `totpSecondFactor`:true,
+        `hotpSecondFactor`:false,
+        `yubicoOtpSecondFactor`:false,
         `recoveryCodeSecondFactor`:true,
         `emailCodePrimary`:false,
         `emailCodeSecondFactor`:false,
         `emailLinkPrimary`:false,
         `emailLinkSecondFactor`:false,
         `certificatePrimary`:true,
+        `smartCardPrimary`:"follow",
+        `smartCardCardAuthPrimary`:"follow",
         `kerberosPrimary`:true,
+        `pkinitSmartCardPrimary`:"follow",
         `walletPrimary`:true,
         `walletSecondFactor`:true,
         `federationPrimary`:true,
@@ -36977,18 +40880,26 @@ op `saveAuthnPolicy`(@js(#{
     @js(#{
       `description`:"For anybody holding a console role (Admin Read or Admin Write) who holds no second factor. `offer`: they are shown the step that sets one up, with an Ignore button, at every sign-in. `always`: they must set one up before they are signed in — except the default realm's built-in administrator (admin.bootstrapUsername), who is only ever offered one, so a service is never left with nobody who can sign in. `if-held`: as everybody else, by the field above. WEAKER THAN `always`: an administrator on a password alone is an administrator anyone with the password is. Default `offer`."
     }) `requireSecondFactorForAdministrators`: "if-held" | "offer" | "always";
+    @js(#{
+      `description`:"#2031. `no`: no requirement beyond the mechanism rows. `always`: a session starts only where the credential that completed the sign-in (a passkey, a security key, a certificate or a smart card) is on an active hardware token whose attestation the register recorded; the default realm's built-in administrator is exempt. Default `no`; a save that leaves it out keeps the profile's current value."
+    }) `requireAttestedHardware`?: "no" | "always";
     `passwordPrimary`: BooleanOrString3;
     `passwordSecondFactor`: BooleanOrString3;
     `passkeyPrimary`: post_admin_api_policies_save_authn_policy_b_application_json_passkeyPrimary_h2980;
     `securityKeySecondFactor`: post_admin_api_policies_save_authn_policy_b_application_json_securityKeySecondFactor_h2981;
     `totpSecondFactor`: post_admin_api_policies_save_authn_policy_b_application_json_totpSecondFactor_h2982;
+    `hotpSecondFactor`?: post_admin_api_policies_save_authn_policy_b_application_json_hotpSecondFactor_p4;
+    `yubicoOtpSecondFactor`?: post_admin_api_policies_save_authn_policy_b_application_json_yubicoOtpSecondFactor_p5;
     `recoveryCodeSecondFactor`: post_admin_api_policies_save_authn_policy_b_application_json_recoveryCodeSecondFactor_h2983;
     `emailCodePrimary`: BooleanOrString4;
     `emailCodeSecondFactor`: BooleanOrString4;
     `emailLinkPrimary`: BooleanOrString5;
     `emailLinkSecondFactor`: BooleanOrString5;
     `certificatePrimary`: post_admin_api_policies_save_authn_policy_b_application_json_certificatePrimary_h2988;
+    `smartCardPrimary`?: post_admin_api_policies_save_authn_policy_b_application_json_smartCardPrimary_p2031;
+    `smartCardCardAuthPrimary`?: post_admin_api_policies_save_authn_policy_b_application_json_smartCardCardAuthPrimary_p2031;
     `kerberosPrimary`: post_admin_api_policies_save_authn_policy_b_application_json_kerberosPrimary_h2989;
+    `pkinitSmartCardPrimary`?: post_admin_api_policies_save_authn_policy_b_application_json_pkinitSmartCardPrimary_p2031;
     `walletPrimary`: BooleanOrString6;
     `walletSecondFactor`: BooleanOrString6;
     `federationPrimary`: post_admin_api_policies_save_authn_policy_b_application_json_federationPrimary_h2992;
@@ -37345,52 +41256,52 @@ op `importPolicies`(@js(#{`examples`:#[#{`document`:#{`protected`:"eyJ...",`payl
 @js(#{
     `description`:"OFF BY DEFAULT. On, the authentication policy's second-factor requirements do not apply to a service account in this realm, and nor does the refusal of a password alone at the password doors (#101). The account's amr still says pwd only, so a relying party asking for more is refused it. WEAKER: an account on a password alone is an account anyone with the password is. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_exemptFromSecondFactor_h3008 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_exemptFromSecondFactor_h3008 {boolean, SwitchText}
 
 @js(#{
     `description`:"OFF BY DEFAULT. Off, the sign-in screen, the user portal and the admin console refuse a service account, whichever first factor it presents, and turning a person into a service account ends their browser sessions. A service account is used by a program, and a program has no business at a sign-in screen. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_allowBrowserSignIn_h3009 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_allowBrowserSignIn_h3009 {boolean, SwitchText}
 
 @js(#{
     `description`:"A bind on 389 or 636 (RFC 4513). Off, a service account's right password is refused there as a wrong one is. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_allowLdapBind_h3010 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_allowLdapBind_h3010 {boolean, SwitchText}
 
 @js(#{
     `description`:"A WS-Security UsernameToken sent to the security token service. Off, a service account's right password is refused there as a wrong one is. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_allowWsTrust_h3011 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_allowWsTrust_h3011 {boolean, SwitchText}
 
 @js(#{
     `description`:"HTTP Basic at /scim/v2 (RFC 7617). Off, a service account's right password is refused there as a wrong one is. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_allowScim_h3012 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_allowScim_h3012 {boolean, SwitchText}
 
 @js(#{
     `description`:"HTTP Basic at the /ssf endpoints (RFC 7617). Off, a service account's right password is refused there as a wrong one is. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_allowSsf_h3013 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_allowSsf_h3013 {boolean, SwitchText}
 
 @js(#{
     `description`:"HTTP Basic at /.well-known/est (RFC 7030 section 3.2.3). Off, a service account's right password is refused there as a wrong one is. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_allowEst_h3014 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_allowEst_h3014 {boolean, SwitchText}
 
 @js(#{
     `description`:"An AS-REQ whose pre-authentication proves the password's key (RFC 4120), and MS-KKDCP. Off, a service account's right password is refused there as a wrong one is. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_allowKerberos_h3015 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_allowKerberos_h3015 {boolean, SwitchText}
 
 @js(#{
     `description`:"grant_type=password at the token endpoint (RFC 6749 section 4.3), where the realm allows the grant at all. Off, a service account's right password is refused there as a wrong one is. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_allowPasswordGrant_h3016 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_allowPasswordGrant_h3016 {boolean, SwitchText}
 
 @js(#{
-    `description`:"OFF BY DEFAULT. On, the service-accounts.rotate job gives every service account that names a push destination a new generated password each interval: pushed to the destination FIRST, its hash committed only after the push succeeds, the previous password kept for the overlap below. A failed push changes nothing. Cannot be turned on while this realm has no push destination. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false.",
+    `description`:"OFF BY DEFAULT, so a realm with nowhere to push does not claim that rotation is configured. The hourly service-accounts.rotate job still gives every service account that names a push destination a new generated password each interval, whether or not this is on: pushed to the destination FIRST, its hash committed only after the push succeeds, the previous password kept for the overlap below. A failed push changes nothing. This switch cannot be turned on while this realm has no push destination. Clear an account's destination to stop rotating it. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_rotationEnabled_h3017 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_rotationEnabled_h3017 {boolean, SwitchText}
 
 @js(#{`minimum`:1,`maximum`:3650}) @hoisted scalar post_admin_api_policies_save_serviceAccount_policy_b_application_json_rotationIntervalDays_v0_h3018 extends integer;
   
@@ -37428,7 +41339,7 @@ op `importPolicies`(@js(#{`examples`:#[#{`document`:#{`protected`:"eyJ...",`payl
 @js(#{
     `description`:"ON BY DEFAULT. The owner — a person or a group in this realm — is who answers for the account; a service account cannot be saved without one while this is on. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_requireOwner_h3024 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_serviceAccount_policy_b_application_json_requireOwner_h3024 {boolean, SwitchText}
 
 @js(#{`minimum`:1,`maximum`:100}) @hoisted scalar post_admin_api_policies_save_serviceAccount_policy_b_application_json_rotationAlarmFailures_v0_h3025 extends integer;
   
@@ -37446,7 +41357,7 @@ op `importPolicies`(@js(#{`examples`:#[#{`document`:#{`protected`:"eyJ...",`payl
   #{
     `operationId`:"saveServiceAccountPolicy",
     `summary`:"Set the service-account policy profile",
-    `description`:"Writes `cn=default,ou=serviceAccountPolicies` in this realm's directory, REPLACING what is there; a realm with no entry of its own follows the default realm's. Every default is the more secure one: no second-factor exemption, no browser sign-in, no rotation, an owner required. Two rules read other registers: `generatedLength` may not be below the password policy's `minLength`, and `rotationEnabled` is refused while the realm has no push destination. The seven `allow*` door fields say which password doors a service account may use. **A NAMED profile (#1240)** — `profile` of lower-case letters, digits and hyphens, with `precedence` — is this realm's own and governs every service account whose `stsServiceAccountPolicy` names it (set on the person's Policies tab or by `POST /admin-api/users/set-attribute`; only a service account may hold it, STS-SVCACCT-0048). A reference the realm does not hold gets `default` and is logged (STS-SVCACCT-0047), and a named profile an account still names is not deleted (STS-SVCACCT-0049).\n\n**Every field is required** and one left out is refused by name rather than reset to a default, because a save that quietly loosened a rule nobody mentioned is the mistake nobody sees.\n\n**Mirrors** `POST /admin/policies` on the admin console.",
+    `description`:"Writes `cn=default,ou=serviceAccountPolicies` in this realm's directory, REPLACING what is there; a realm with no entry of its own follows the default realm's. Every default is the more secure one: no second-factor exemption, no browser sign-in, the rotation switch off, an owner required. An account that names a push destination is still rotated on its profile's interval. Two rules read other registers: `generatedLength` may not be below the password policy's `minLength`, and `rotationEnabled` is refused while the realm has no push destination. The seven `allow*` door fields say which password doors a service account may use. **A NAMED profile (#1240)** — `profile` of lower-case letters, digits and hyphens, with `precedence` — is this realm's own and governs every service account whose `stsServiceAccountPolicy` names it (set on the person's Policies tab or by `POST /admin-api/users/set-attribute`; only a service account may hold it, STS-SVCACCT-0048). A reference the realm does not hold gets `default` and is logged (STS-SVCACCT-0047), and a named profile an account still names is not deleted (STS-SVCACCT-0049).\n\n**Every field is required** and one left out is refused by name rather than reset to a default, because a save that quietly loosened a rule nobody mentioned is the mistake nobody sees.\n\n**Mirrors** `POST /admin/policies` on the admin console.",
     `tags`:#["Policies"],
     `responses`:#{
       `200`:#{
@@ -37489,7 +41400,7 @@ op `saveServiceAccountPolicy`(@js(#{
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
       `pattern`:"^(default|[a-z0-9][a-z0-9-]{0,63})$",
-      `description`:"Which profile: `default`, or a named profile (lower-case letters, digits and hyphens), which is created by its first save."
+      `description`:"Which profile: `default`, or a named profile (lower-case letters, digits and hyphens), which is created by its first save. Left out, the save edits the default profile; given empty, or null, it is refused."
     }) `profile`?: string;
     @js(#{`description`:"What the profile is for, for the next person. Optional."}) `description`?: string;
     `precedence`?: IntegerFrom1To1000OrString;
@@ -37549,17 +41460,17 @@ op `resetServiceAccountPolicy`(@js(#{`examples`:#[#{`profile`:"default"}]}) `req
 @js(#{
     `description`:"ON BY DEFAULT. On, the sign-in screen offers *Sign in with a passkey* and the username field's autofill, which ask the browser for any discoverable credential of this realm (WebAuthn Level 3 section 5.4, `allowCredentials` empty) and sign in the account its user handle names, with user verification required and checked. Off, neither is offered and a sign-in always names the person first. Replaces the setting webauthn.usernameless. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_passkey_policy_b_application_json_allowUsernameless_h3029 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_passkey_policy_b_application_json_allowUsernameless_h3029 {boolean, SwitchText}
 
 @js(#{
     `description`:"OFF BY DEFAULT. On, an application whose authentication mechanism is a passkey and nothing else (the authentication policy it names, appAuthnPolicy, lists `webauthn` alone) gets a sign-in screen with no username field: *Sign in with a passkey* is the way in, and a sign-in that names a person is refused. It needs the row above. The realm's `default` profile does not apply it to the admin console, the debugger or the user portal; a named profile selecting that application does. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_passkey_policy_b_application_json_requireUsernameless_h3030 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_passkey_policy_b_application_json_requireUsernameless_h3030 {boolean, SwitchText}
 
 @js(#{
     `description`:"OFF BY DEFAULT. On, registration asks the authenticator for its minimum PIN length (CTAP 2.1 section 12.4, the minPinLength extension), records it on the key, and refuses a key whose minimum is below the next row, at registration and at every sign-in. A key answers only for relying parties it was configured to tell (CTAP 2.1 setMinPINLength with this RP ID); every other key, and every platform or synced passkey, does not report, and is refused unless the row after next is on. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_passkey_policy_b_application_json_enforcePinLength_h3031 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_passkey_policy_b_application_json_enforcePinLength_h3031 {boolean, SwitchText}
 
 @js(#{`minimum`:4,`maximum`:63}) @hoisted scalar post_admin_api_policies_save_passkey_policy_b_application_json_minPinLength_v0_h3032 extends integer;
   
@@ -37575,29 +41486,34 @@ op `resetServiceAccountPolicy`(@js(#{`examples`:#[#{`profile`:"default"}]}) `req
 @js(#{
     `description`:"OFF BY DEFAULT, which is the strict reading: while the PIN length is enforced, a key that does not report it is refused. On, such a key is accepted and only a reported minimum is held to the rule — so the rule then binds only keys configured to report to this relying party. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_passkey_policy_b_application_json_pinLengthOnlyIfSupported_h3034 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_passkey_policy_b_application_json_pinLengthOnlyIfSupported_h3034 {boolean, SwitchText}
 
 @js(#{
     `description`:"OFF BY DEFAULT. The attestation rules (the webauthn.attestation* settings: the policy, the AAGUID list, the certification level and FIPS) are checked when a passkey is registered. On, they are checked again at every sign-in against what was recorded then and the FIDO Metadata Service as it is now, so a key registered before a rule was tightened, or whose model was since reported compromised, stops signing anybody in. A key with no trusted attestation fails every rule that demands one. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_passkey_policy_b_application_json_enforceAttestationAtSignIn_h3035 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_passkey_policy_b_application_json_enforceAttestationAtSignIn_h3035 {boolean, SwitchText}
 
 @js(#{
     `description`:"ON BY DEFAULT: one \"Use passkey\" step whose request lists every one of the person's passkeys, and the browser offers whichever is present. Off, a person with more than one is shown a choice per passkey, by its name, and the request names only that one. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_passkey_policy_b_application_json_aggregateDevices_h3036 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_passkey_policy_b_application_json_aggregateDevices_h3036 {boolean, SwitchText}
 
 @js(#{
     `description`:"OFF BY DEFAULT. On, an issuance to an application this profile covers waits until the sign-on session is bound to the browser's key, and is refused when the browser skipped that registration or the wait elapsed without a binding. A session that was never offered registration is not refused by this row. Refused while authn.deviceBoundSessions is off. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_passkey_policy_b_application_json_deviceBoundRequired_h3037 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_passkey_policy_b_application_json_deviceBoundRequired_h3037 {boolean, SwitchText}
+
+@js(#{
+    `description`:"OFF BY DEFAULT. On, the browser is asked to enforce the row above (enforceCredentialProtectionPolicy), and a registration whose authenticator reports a lower level than the row above asks for is refused; a key that reports nothing is at level 1. Needs the row above set to a level other than none. Left out of a save, the built-in default is kept. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false.",
+    `$comb`:"oneOf"
+  }) @hoisted union post_admin_api_policies_save_passkey_policy_b_application_json_enforceCredProtect_h3038 {boolean, SwitchText}
 
 @endpoint("/admin-api/policies/save-passkey-policy",
   "post",
   #{
     `operationId`:"savePasskeyPolicy",
     `summary`:"Set the passkey policy profile",
-    `description`:"Writes `cn=default,ou=passkeyPolicies` in this realm's directory, REPLACING what is there; a realm with no entry of its own follows the default realm's. `allowUsernameless` (on by default) offers a passkey sign-in with no username. `requireUsernameless` (off, #608) makes it the only way in for an application whose named authentication policy (`appAuthnPolicy`) lists `webauthn` alone as its first factor: no username field, and a sign-in naming a person refused; it needs `allowUsernameless`, and the `default` profile never applies it to the admin console, the debugger or the user portal. While it is off, \"Use a security key\" asks the authenticator for a discoverable credential (`residentKey: required`), as \"Create a passkey\" always does; while it is on, it asks `securityKeyResidentKey` (`discouraged`, `preferred` or `required`, default `required`). `backupEligibility` (`allow` by default) set to `disallow` refuses a synced (backup-eligible) passkey at registration and at sign-in. `enforcePinLength` (off) asks a key for its minimum PIN length (CTAP 2.1 minPinLength) and holds it to `minPinLength` (4 to 63); `pinLengthOnlyIfSupported` (off) accepts a key that does not report. `enforceAttestationAtSignIn` (off) holds every passkey sign-in to the attestation rules in force. `passkeyHints`, `securityKeyHints` and `signInHints` are the WebAuthn hints each ceremony sends, in order, or `none`. `enterpriseSerialAttribute` (empty) names the attribute of a person's entry holding their security-key serials, which a registration's trusted enterprise attestation must name. `userDisplayName`, `rpNameExtras` and `credentialLabel` are the names a passkey prompt and a new key show. `aggregateDevices` (on) offers a person's passkeys as one sign-in choice; off, one per passkey. `postQuantumRequired` (`off`, #718) set to `sign-in` lets only a post-quantum (ML-DSA) passkey sign a person in, as the first credential or the second factor, and `registration-and-sign-in` refuses a classical one at registration too; refused while the realm offers no ML-DSA (STS-AUTHN-0357). `attestationAlgorithms` (`none`, #941, optional) lists the algorithms a passkey's ATTESTATION must be signed with, statement and every certificate leaf to anchor: `post-quantum`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, `slh-dsa`, `composite-ml-dsa`; set, it demands a trusted statement and refuses any other at registration (STS-AUTHN-0411), and at sign-in while `enforceAttestationAtSignIn` is on (STS-AUTHN-0412). `postQuantumAllowCredentials` (`realm`, #946; optional) chooses how the passkey step names the keys while one is required: `narrow` the post-quantum ones only, `list-and-refuse` every one, a classical assertion then refused after the ceremony with a page saying why, and `realm` the realm's webauthn.postQuantumAllowCredentials. `registrationAlgorithms` (`realm`, #940; optional) is the ordered list a registration offers this profile's people in place of the realm's webauthn.algorithms, and `registrationMode` (`realm`, #940; optional) is `pq-only` (ML-DSA only, no classical retry), `pq-first` (ML-DSA, then the classical algorithms, whatever the realm's pqcOnly), `classical-only` (no ML-DSA, no post-quantum lane) or `realm` (webauthn.pqcOnly and webauthn.pqcAlongsideClassical); a passkey outside what the profile offers is refused at registration (STS-AUTHN-0432). `clientRules` (empty, #1112; optional) names the clients — `<browser> on <system>`, each a family or `*` with an optional major-version range, `;` between rules — whose registrations offer the list less ML-DSA, where a classical passkey is allowed. Refused: `classical-only` with `postQuantumRequired` not `off` or with `attestationAlgorithms` set (STS-AUTHN-0430), and `pq-only` or `pq-first` where the list offered names no ML-DSA (STS-AUTHN-0431).\n\n**Every field is required** and one left out is refused by name rather than reset to a default, because a save that quietly loosened a rule nobody mentioned is the mistake nobody sees.\n\n**Mirrors** `POST /admin/policies` on the admin console.",
+    `description`:"Writes `cn=default,ou=passkeyPolicies` in this realm's directory, REPLACING what is there; a realm with no entry of its own follows the default realm's. `allowUsernameless` (on by default) offers a passkey sign-in with no username. `requireUsernameless` (off, #608) makes it the only way in for an application whose named authentication policy (`appAuthnPolicy`) lists `webauthn` alone as its first factor: no username field, and a sign-in naming a person refused; it needs `allowUsernameless`, and the `default` profile never applies it to the admin console, the debugger or the user portal. While it is off, \"Use a security key\" asks the authenticator for a discoverable credential (`residentKey: required`), as \"Create a passkey\" always does; while it is on, it asks `securityKeyResidentKey` (`discouraged`, `preferred` or `required`, default `required`). `backupEligibility` (`allow` by default) set to `disallow` refuses a synced (backup-eligible) passkey at registration and at sign-in. `enforcePinLength` (off) asks a key for its minimum PIN length (CTAP 2.1 minPinLength) and holds it to `minPinLength` (4 to 63); `pinLengthOnlyIfSupported` (off) accepts a key that does not report. `enforceAttestationAtSignIn` (off) holds every passkey sign-in to the attestation rules in force. `passkeyHints`, `securityKeyHints` and `signInHints` are the WebAuthn hints each ceremony sends, in order, or `none`. `enterpriseSerialAttribute` (empty) names the attribute of a person's entry holding their security-key serials, which a registration's trusted enterprise attestation must name. `userDisplayName`, `rpNameExtras` and `credentialLabel` are the names a passkey prompt and a new key show. `aggregateDevices` (on) offers a person's passkeys as one sign-in choice; off, one per passkey. `postQuantumRequired` (`off`, #718) set to `sign-in` lets only a post-quantum (ML-DSA) passkey sign a person in, as the first credential or the second factor, and `registration-and-sign-in` refuses a classical one at registration too; refused while the realm offers no ML-DSA (STS-AUTHN-0357). `attestationAlgorithms` (`none`, #941, optional) lists the algorithms a passkey's ATTESTATION must be signed with, statement and every certificate leaf to anchor: `post-quantum`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, `slh-dsa`, `composite-ml-dsa`; set, it demands a trusted statement and refuses any other at registration (STS-AUTHN-0411), and at sign-in while `enforceAttestationAtSignIn` is on (STS-AUTHN-0412). `postQuantumAllowCredentials` (`realm`, #946; optional) chooses how the passkey step names the keys while one is required: `narrow` the post-quantum ones only, `list-and-refuse` every one, a classical assertion then refused after the ceremony with a page saying why, and `realm` the realm's webauthn.postQuantumAllowCredentials. `registrationAlgorithms` (`realm`, #940; optional) is the ordered list a registration offers this profile's people in place of the realm's webauthn.algorithms, and `registrationMode` (`realm`, #940; optional) is `pq-only` (ML-DSA only, no classical retry), `pq-first` (ML-DSA, then the classical algorithms, whatever the realm's pqcOnly), `classical-only` (no ML-DSA, no post-quantum lane) or `realm` (webauthn.pqcOnly and webauthn.pqcAlongsideClassical); a passkey outside what the profile offers is refused at registration (STS-AUTHN-0432). `clientRules` (empty, #1112; optional) names the clients — `<browser> on <system>`, each a family or `*` with an optional major-version range, `;` between rules — whose registrations offer the list less ML-DSA, where a classical passkey is allowed. `credProtect` (`none`, #1955; optional) asks a registration's authenticator for CTAP 2.1 credential protection at `userVerificationOptional`, `userVerificationOptionalWithCredentialIDList` or `userVerificationRequired`, and records the level the key reports; `enforceCredProtect` (off; optional) asks the browser to enforce it and refuses a key reporting a lower level (STS-AUTHN-0559), and is refused on while `credProtect` is `none` (STS-AUTHN-0560). Refused: `classical-only` with `postQuantumRequired` not `off` or with `attestationAlgorithms` set (STS-AUTHN-0430), and `pq-only` or `pq-first` where the list offered names no ML-DSA (STS-AUTHN-0431).\n\n**Every field is required** and one left out is refused by name rather than reset to a default, because a save that quietly loosened a rule nobody mentioned is the mistake nobody sees.\n\n**Mirrors** `POST /admin/policies` on the admin console.",
     `tags`:#["Policies"],
     `responses`:#{
       `200`:#{
@@ -37645,13 +41561,15 @@ op `savePasskeyPolicy`(@js(#{
         `recoveryAssurance`:"any",
         `attestationAlgorithms`:"none",
         `adminEnrolment`:"off",
-        `deviceBoundRequired`:false
+        `deviceBoundRequired`:false,
+        `credProtect`:"none",
+        `enforceCredProtect`:false
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
       `pattern`:"^(default|[a-z0-9][a-z0-9-]{0,63})$",
-      `description`:"Which profile: `default`, or a named profile (lower-case letters, digits and hyphens), which is created by its first save."
+      `description`:"Which profile: `default`, or a named profile (lower-case letters, digits and hyphens), which is created by its first save. Left out, the save edits the default profile; given empty, or null, it is refused."
     }) `profile`?: string;
     @js(#{`description`:"What the profile is for, for the next person. Optional."}) `description`?: string;
     `precedence`?: IntegerFrom1To1000OrString;
@@ -37674,7 +41592,7 @@ op `savePasskeyPolicy`(@js(#{
       `description`:"`realm` (the default) follows the realm's webauthn.postQuantumAllowCredentials. Read only while postQuantumRequired requires a post-quantum passkey at sign-in. `narrow` names only the person's post-quantum (ML-DSA) passkeys in the passkey step's request, so a classical one is never offered, and a person whose device holds only their classical one sees the platform's own \"no passkey found\" message. `list-and-refuse` names every passkey they hold and refuses a classical one after the ceremony, with a page saying that this application requires a post-quantum passkey and where to add one; the person may then pick a passkey that will be refused. A person holding no post-quantum passkey is told before any ceremony either way. Left out of a save, `realm` is kept. Default `realm`."
     }) `postQuantumAllowCredentials`?: "realm" | "narrow" | "list-and-refuse";
     @js(#{
-      `description`:"`realm` (the default) offers the realm's webauthn.algorithms. Otherwise the signature algorithms a passkey registration offers to this profile's people, in order of preference (an authenticator makes the first it supports), from the algorithms webauthn.algorithms may name. The next row may narrow or reorder it, and a passkey whose algorithm is not one this profile offers is refused when it is registered. Left out of a save, `realm` is kept. An ordered, comma-separated list of ML-DSA-87, ML-DSA-65, ML-DSA-44, EdDSA, ES256, RS256, ESP256, Ed25519, ESP384, ES384, ESP512, ES512, Ed448, ES256K, PS256, PS384, PS512, RS384, RS512, or `none`. Default `realm`."
+      `description`:"`realm` (the default) offers the realm's webauthn.algorithms. Otherwise the signature algorithms a passkey registration offers to this profile's people, in order of preference (an authenticator makes the first it supports), from the algorithms webauthn.algorithms may name. The next row may narrow or reorder it, and a passkey whose algorithm is not one this profile offers is refused when it is registered. Left out of a save, `realm` is kept. An ordered, comma-separated list of ML-DSA-87, ML-DSA-65, ML-DSA-44, ES384, EdDSA, ES256, RS256, ESP256, Ed25519, ESP384, ESP512, ES512, Ed448, ES256K, PS256, PS384, PS512, RS384, RS512, ML-DSA-87-ES384, ML-DSA-65-ES384, or `none`. Default `realm`."
     }) `registrationAlgorithms`?: string;
     @js(#{
       `description`:"`realm` (the default) follows webauthn.pqcOnly and webauthn.pqcAlongsideClassical. `pq-only` offers only ML-DSA, and refuses a retry with the classical algorithms. `pq-first` offers ML-DSA first and the classical algorithms after it, even where the realm requests ML-DSA only. `classical-only` offers no ML-DSA and no post-quantum passkey beside a classical one, for people whose devices fail an ML-DSA registration. Refused with postQuantumRequired other than off or with attestationAlgorithms set (classical-only), and where the algorithms offered name no ML-DSA (pq-only, pq-first). Left out of a save, `realm` is kept. Default `realm`."
@@ -37695,7 +41613,7 @@ op `savePasskeyPolicy`(@js(#{
       `description`:"The hints a sign-in ceremony sends — the passkey step, the sign-in with no username and its autofill — in order, or none (the default: the browser offers every way it knows). An ordered, comma-separated list of security-key, client-device, hybrid, or `none`. Default `none`."
     }) `signInHints`: string;
     @js(#{
-      `description`:"EMPTY BY DEFAULT: no serial is checked. Set to an attribute of a person's entry (for example `serialNumber`, which may hold several values), a security key registers only with a TRUSTED enterprise attestation whose certificate names a device serial that is one of that person's values. Needs webauthn.attestation set to enterprise, and the vendor or platform configured to release enterprise attestation to this RP ID; without that the browser sends ordinary attestation and every registration is refused. A directory attribute name, or empty for none. Default empty."
+      `description`:"EMPTY BY DEFAULT: no serial is checked. Set to an attribute of a person's entry (for example `serialNumber`, which may hold several values), a security key registers only with a TRUSTED enterprise attestation whose certificate names a device serial that is one of that person's values. Needs webauthn.attestation set to enterprise, and the vendor or platform configured to release enterprise attestation to this RP ID; without that the browser sends ordinary attestation and every registration is refused. A directory attribute name, or empty for none. Default empty.",`pattern`:"^([A-Za-z][A-Za-z0-9-]{0,63})?$",`x-handler-refuses`:#["pattern"]
     }) `enterpriseSerialAttribute`: string;
     @js(#{
       `description`:"EMPTY BY DEFAULT: the name the sign-in knows, else the username. Otherwise up to six directory attributes in order, separated by commas; a group of attributes separated by spaces (givenName sn) joins their values. The first whose every attribute has a value becomes user.displayName (WebAuthn Level 3 section 5.4.3), with control and direction-changing characters removed and at most 64 characters. The username is always user.name. Default empty."
@@ -37716,7 +41634,11 @@ op `savePasskeyPolicy`(@js(#{
     @js(#{
       `description`:"`off` BY DEFAULT. `on` lets an administrator holding the Admin Write console role enrol a passkey for a person this profile applies to, from the person's page on the console or /admin-api: the registration ceremony runs in the administrator's own browser, against an authenticator they hold (a security key to be handed over, say), under the person's user handle, and is verified exactly as the person's own registration is — attestation, algorithms and this policy's registration rules. Nothing made elsewhere can be imported. The key records which administrator enrolled it and when, and the person is told. Left out of a save, the built-in default is kept. Default `off`."
     }) `adminEnrolment`?: "off" | "on";
-    `deviceBoundRequired`?: post_admin_api_policies_save_passkey_policy_b_application_json_deviceBoundRequired_h3037
+    `deviceBoundRequired`?: post_admin_api_policies_save_passkey_policy_b_application_json_deviceBoundRequired_h3037;
+    @js(#{
+      `description`:"`none` BY DEFAULT: a registration asks for no credential protection, and its options are what they always were. Otherwise a registration asks the authenticator (CTAP 2.1 section 12.1, the credProtect extension) to protect the new credential at that level: `userVerificationOptional` (level 1, what a credential has without the extension), `userVerificationOptionalWithCredentialIDList` (level 2: the key does not reveal or use the credential without user verification unless the relying party names it in allowCredentials, so nobody holding the key can find a discoverable credential on it) or `userVerificationRequired` (level 3: the key uses the credential only after a PIN or biometric). The level the key reports is recorded on the passkey. Most platform and synced passkeys report nothing. Left out of a save, the built-in default is kept. Default `none`."
+    }) `credProtect`?: "none" | "userVerificationOptional" | "userVerificationOptionalWithCredentialIDList" | "userVerificationRequired";
+    `enforceCredProtect`?: post_admin_api_policies_save_passkey_policy_b_application_json_enforceCredProtect_h3038
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors146`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors146`,
@@ -37820,7 +41742,7 @@ op `clearPasskeyClients`(@js(#{`examples`:#[#{}]}) `requestBody/content/applicat
 @js(#{
     `description`:"ON BY DEFAULT. A person entry created in this realm without a preferredLanguage (RFC 2798 section 2.7) is given the default language above as one — by the console, the management API, SCIM, a federated or self-service sign-up, or a bulk load. A named profile applies where the application that caused the creation names it, or one of the person's groups does. Existing entries are never rewritten. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_locale_policy_b_application_json_populatePreferredLanguage_h3040 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_locale_policy_b_application_json_populatePreferredLanguage_h3040 {boolean, SwitchText}
 
 @endpoint("/admin-api/policies/save-locale-policy",
   "post",
@@ -37857,10 +41779,10 @@ op `saveLocalePolicy`(@js(#{
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
       `pattern`:"^(default|[a-z0-9][a-z0-9-]{0,63})$",
-      `description`:"Which profile: `default`, or a named profile (lower-case letters, digits and hyphens), which is created by its first save."
+      `description`:"Which profile: `default`, or a named profile (lower-case letters, digits and hyphens), which is created by its first save. Left out, the save edits the default profile; given empty, or null, it is refused."
     }) `profile`?: string;
     @js(#{`description`:"What the profile is for, for the next person. Optional."}) `description`?: string;
-    `precedence`?: IntegerFrom1To1000OrString;
+    @js(#{`description`:"For a named profile (not `default`, where it is ignored) a whole number from 1 to 1000; as a string, digits only (at most four), and empty means 100."}) `precedence`?: IntegerFrom1To1000OrString;
     @js(#{
       `description`:"A BCP 47 language tag (RFC 5646), such as en, fr-CA or zh-TW. Pages are drawn in it when the request, the person's preferredLanguage, the language chooser and the browser name nothing a catalog answers; dates and numbers are formatted for it even where no catalog does. Mail to a person whose entry names no language is written in it. Replaces the setting mail.defaultLanguage. Default `en`."
     }) `defaultLocale`: string;
@@ -37937,7 +41859,7 @@ op `saveAttributesPolicy`(@js(#{
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
       `pattern`:"^(default|[a-z0-9][a-z0-9-]{0,63})$",
-      `description`:"Which profile: `default`, or a named profile (lower-case letters, digits and hyphens), which is created by its first save."
+      `description`:"Which profile: `default`, or a named profile (lower-case letters, digits and hyphens), which is created by its first save. Left out, the save edits the default profile; given empty, or null, it is refused."
     }) `profile`?: string;
     @js(#{`description`:"What the profile is for, for the next person. Optional."}) `description`?: string;
     `precedence`?: IntegerFrom1To1000OrString;
@@ -38030,7 +41952,10 @@ op `definePersonAttribute`(@js(#{
     }) `portalVisible`?: boolean;
     @js(#{
       `description`:"Whether a person may change their own values there (`POST /account-api/attributes`). Implies `portalVisible`, which is stored true with it. Default false."
-    }) `portalEditable`?: boolean
+    }) `portalEditable`?: boolean;
+    @js(#{
+      `description`:"Whether the console and the user portal draw its values masked, with a Show control (ASVS 5.0.0 14.2.6). Presentation only: every API answers the whole value. Default false."
+    }) `masked`?: boolean
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors150`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors150`,
@@ -38092,6 +42017,9 @@ op `updatePersonAttribute`(@js(#{
       `description`:"Whether a person may change their own values on the user portal. Kept when not sent; true turns `portalVisible` on."
     }) `portalEditable`?: boolean;
     @js(#{
+      `description`:"Whether the console and the user portal draw its values masked, with a Show control (ASVS 5.0.0 14.2.6). Kept when not sent."
+    }) `masked`?: boolean;
+    @js(#{
       `description`:"Accepted only as the definition's own syntax; any other is refused."
     }) `syntax`?: string;
     `multiValued`?: post_admin_api_policies_update_person_attribute_b_application_json_multiValued_h3045
@@ -38136,7 +42064,7 @@ op `removePersonAttribute`(@js(#{`examples`:#[#{`name`:"employeeBadge"}]}) `requ
 @js(#{
     `description`:"OFF BY DEFAULT. On, every person this profile reaches who is due the activity below is asked to do it after signing in, before they are sent back to the application. A named profile with this off EXCLUDES whoever it is selected for: the members of the groups naming it, and a sign-in to an application naming it. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false.",
     `$comb`:"oneOf"
-  }) @hoisted union post_admin_api_policies_save_postLogin_policy_b_application_json_enabled_h3048 {boolean, string}
+  }) @hoisted union post_admin_api_policies_save_postLogin_policy_b_application_json_enabled_h3048 {boolean, SwitchText}
 
 @js(#{`minimum`:1,`maximum`:90}) @hoisted scalar post_admin_api_policies_save_postLogin_policy_b_application_json_snoozeDays_v0_h3049 extends integer;
   
@@ -38165,7 +42093,7 @@ op `removePersonAttribute`(@js(#{`examples`:#[#{`name`:"employeeBadge"}]}) `requ
   #{
     `operationId`:"savePostLoginPolicy",
     `summary`:"Set the post-login activity policy profile",
-    `description`:"Writes `cn=<profile>,ou=postLoginPolicies` in this realm's directory, REPLACING what is there; a realm with no `default` of its own follows the default realm's, and named profiles are the realm's own. **Off by default** (`enabled`). On, a person the profile reaches who is due the `activity` is asked after signing in, before being sent back to the application: `pqc-passkey-migration` asks a person holding a classical passkey and no post-quantum one to register an ML-DSA passkey, and — per `noPasskey` — a person holding none to register one. A passkey has no role (#1135): `noPasskeyRole` is accepted and ignored. Skip puts it off `snoozeDays`; once `graceDays` (0 = never) have passed since the person's first invitation Skip is refused (STS-AUTHN-0474) and the sign-in is held until it is done, and a door that cannot ask for it refuses the sign-in (STS-AUTHN-0473). A named profile carries a `precedence` and nothing else: a group names it in `stsPostLoginPolicy` (`POST /admin-api/groups/set-policy`) and an application in `appPostLoginPolicy` (`POST /admin-api/applications/set`). Of the profile the application signed in to names and those the person's groups name the lowest `precedence` wins, so a named profile with `enabled` off excludes them; a started activity's mail and the progress report know no application and select by the groups alone. A profile something names is not deleted (STS-AUTHN-0543). `method` (#1100) is how a classical passkey is migrated: `upgrade` (proved once, then replaced in place on its authenticator), `alongside` (an ML-DSA passkey beside it) or `automatic` (the lanes decide). `attestation` (#1102): `post-quantum` counts an ML-DSA passkey as migrated only where its recorded attestation is post-quantum too. `noPasskeyFallback` (#1103): `classical` offers a person with no passkey a classical retry where their device cannot make ML-DSA.\n\n**Every field is required** and one left out is refused by name rather than reset to a default, because a save that quietly loosened a rule nobody mentioned is the mistake nobody sees.\n\n**Mirrors** `POST /admin/policies` on the admin console.",
+    `description`:"Writes `cn=<profile>,ou=postLoginPolicies` in this realm's directory, REPLACING what is there; a realm with no `default` of its own follows the default realm's, and named profiles are the realm's own. **Off by default** (`enabled`). On, a person the profile reaches who is due the `activity` is asked after signing in, before being sent back to the application: `pqc-passkey-migration` asks a person holding a classical passkey and no post-quantum one to register an ML-DSA passkey, and — per `noPasskey` — a person holding none to register one. A passkey has no role (#1135): `noPasskeyRole` is accepted and ignored. Skip puts it off `snoozeDays`; once `graceDays` (0 = never) have passed since the person's first invitation Skip is refused (STS-AUTHN-0474) and the sign-in is held until it is done, and a door that cannot ask for it refuses the sign-in (STS-AUTHN-0473). A named profile carries a `precedence` and nothing else: a group names it in `stsPostLoginPolicy` (`POST /admin-api/groups/set-policy`) and an application in `appPostLoginPolicy` (`POST /admin-api/applications/set`). Of the profile the application signed in to names and those the person's groups name the lowest `precedence` wins, so a named profile with `enabled` off excludes them; a started activity's mail and the progress report know no application and select by the groups alone. A profile something names is not deleted (STS-AUTHN-0543). `method` (#1100) is how a classical passkey is migrated: `upgrade` (proved once, then replaced in place on its authenticator), `alongside` (an ML-DSA passkey beside it) or `automatic` (the lanes decide). `attestation` (#1102): `post-quantum` counts an ML-DSA passkey as migrated only where its recorded attestation is post-quantum too. `noPasskeyFallback` (#1103): `classical` offers a person with no passkey a classical retry where their device cannot make ML-DSA.\n\n**The mail-encryption activity (#2009) is a block of its own**, off by default with its own switch, so a profile saved before reads it as off: `mailEnabled` asks a person whose mail is encrypted to a classical OpenPGP key or S/MIME certificate to register a post-quantum (ML-KEM) one after signing in; `mailNoKey` what a person whose mail is not encrypted is asked; `mailPrefer` what the step offers (an OpenPGP key, an uploaded S/MIME certificate, or either); `mailKeepClassical` how many days a replaced classical OpenPGP key stays on the entry and in the Web Key Directory beside the new one; and its own `mailSnoozeDays` and `mailGraceDays`.\n\n**The PIV re-issue (#2009) is a block of its own** too, off by default with its own switch: `pivEnabled` asks a person holding a PIV slot certificate this realm issued, in a slot `pivSlots` names, to enrol a new one after signing in when `pivTrigger` says it is due (`classical-issuer`: a classical CA signed it and the realm's EST Issuing CA is post-quantum; `expiring`: it expires within `pivRenewDays`); `pivTarget` `rekey` asks for a post-quantum subject key in a signature slot and does not ask for slot 9d; the old certificate is revoked when the new one is first used to sign in; and its own `pivSnoozeDays` and `pivGraceDays`.\n\n**Every field is required**, except the mail-encryption and PIV re-issue blocks, which a save may leave out to keep what the profile stored, and one left out is refused by name rather than reset to a default, because a save that quietly loosened a rule nobody mentioned is the mistake nobody sees.\n\n**Mirrors** `POST /admin/policies` on the admin console.",
     `tags`:#["Policies"],
     `responses`:#{
       `200`:#{
@@ -38201,7 +42129,7 @@ op `savePostLoginPolicy`(@js(#{
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
       `pattern`:"^(default|[a-z0-9][a-z0-9-]{0,63})$",
-      `description`:"Which profile: `default`, or a named profile (lower-case letters, digits and hyphens), which is created by its first save."
+      `description`:"Which profile: `default`, or a named profile (lower-case letters, digits and hyphens), which is created by its first save. Left out, the save edits the default profile; given empty, or null, it is refused."
     }) `profile`?: string;
     @js(#{`description`:"What the profile is for, for the next person. Optional."}) `description`?: string;
     `precedence`?: IntegerFrom1To1000OrString;
@@ -38223,6 +42151,19 @@ op `savePostLoginPolicy`(@js(#{
     @js(#{
       `description`:"none: ML-DSA only. classical: after an ML-DSA registration fails on the device, a retry with the classical algorithms is offered (where the passkey policy allows one) — a classical passkey is better than a password, and its holder is asked for the migration later like anyone else's. Default `none`."
     }) `noPasskeyFallback`: "none" | "classical";
+    @js(#{`description`:"OFF BY DEFAULT. The mail-encryption activity (#2009): a person whose mail is encrypted to a classical key is asked to register a post-quantum one. Left out, the profile's stored value stays."}) `mailEnabled`?: boolean | string;
+    @js(#{`description`:"How long Skip puts the mail-encryption activity off. Between 1 and 90. Left out, the stored value stays.",`minimum`:1,`maximum`:90,`x-handler-refuses`:#["minimum","maximum"]}) `mailSnoozeDays`?: integer | string;
+    @js(#{`description`:"The mail-encryption activity's allotted time from the first invitation; 0 is no deadline. Between 0 and 3650. Left out, the stored value stays.",`minimum`:0,`maximum`:3650,`x-handler-refuses`:#["minimum","maximum"]}) `mailGraceDays`?: integer | string;
+    @js(#{`description`:"A person whose mail is not encrypted: leave, invite or require. Left out, the stored value stays."}) `mailNoKey`?: "leave" | "invite" | "require";
+    @js(#{`description`:"What the step offers: either, openpgp or smime (uploaded). Left out, the stored value stays."}) `mailPrefer`?: "either" | "openpgp" | "smime";
+    @js(#{`description`:"Days a replaced classical OpenPGP key is kept beside the post-quantum one; 0 removes it at once. Between 0 and 3650. Left out, the stored value stays.",`minimum`:0,`maximum`:3650,`x-handler-refuses`:#["minimum","maximum"]}) `mailKeepClassical`?: integer | string;
+    @js(#{`description`:"OFF BY DEFAULT. The PIV re-issue (#2009): a person holding a PIV slot certificate this realm issued is asked to enrol a new one when it is due. Left out, the stored value stays."}) `pivEnabled`?: boolean | string;
+    @js(#{`description`:"How long Skip puts the PIV re-issue off. Between 1 and 90. Left out, the stored value stays.",`minimum`:1,`maximum`:90,`x-handler-refuses`:#["minimum","maximum"]}) `pivSnoozeDays`?: integer | string;
+    @js(#{`description`:"The PIV re-issue's allotted time from the first invitation; 0 is no deadline. Between 0 and 3650. Left out, the stored value stays.",`minimum`:0,`maximum`:3650,`x-handler-refuses`:#["minimum","maximum"]}) `pivGraceDays`?: integer | string;
+    @js(#{`description`:"The slots looked at, comma-separated: 9a, 9c, 9d, 9e. Left out, the stored value stays.",`pattern`:"^[\\s,]*9[aAcCdDeE]([\\s,]+9[aAcCdDeE])*[\\s,]*$",`x-handler-refuses`:#["pattern"]}) `pivSlots`?: string;
+    @js(#{`description`:"What makes a certificate due: classical-issuer, expiring or both. Left out, the stored value stays."}) `pivTrigger`?: "classical-issuer" | "expiring" | "both";
+    @js(#{`description`:"Days before expiry a certificate is due. Between 1 and 365. Left out, the stored value stays.",`minimum`:1,`maximum`:365,`x-handler-refuses`:#["minimum","maximum"]}) `pivRenewDays`?: integer | string;
+    @js(#{`description`:"reissue (a new certificate over a key the card makes again) or rekey (a post-quantum subject key in a signature slot; slot 9d is not asked, because a KEM cannot sign the certificate request). Left out, the stored value stays."}) `pivTarget`?: "reissue" | "rekey";
     @js(#{
       `description`:"Ignored since #1135: a passkey has no role, so a person with none registers a passkey and nothing else is asked. Accepted so that an older body is not refused; not stored, not answered."
     }) `noPasskeyRole`?: string
@@ -38802,7 +42743,7 @@ op `setSpiffeFederatedBundle`(@js(#{
     ]
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"The trust domain NAME — `other.example`, not `spiffe://other.example`. This service's own is refused: a trust domain does not federate with itself, and accepting it would give it two bundles that could disagree."
+      `description`:"The trust domain NAME — `other.example`, not `spiffe://other.example`. This service's own is refused: a trust domain does not federate with itself, and accepting it would give it two bundles that could disagree.",`pattern`:"^\\s*[A-Za-z0-9._-]{1,255}\\s*$",`x-handler-refuses`:#["pattern"]
     }) `trustDomain`: string;
     @js(#{
       `description`:"The bundle, as a JWK Set with `spiffe_sequence` and `spiffe_refresh_hint`. A JSON string is accepted too, which is what the console's textarea sends.",
@@ -38971,7 +42912,7 @@ op `getSpiffeEntries`(`parameters/0/schema`: string,
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `createSpiffeEntry`(@js(#{
+op `createSpiffeEntry`(@js(#{`description`:"`spiffeId` must be in this realm's own trust domain and not under /spire, and `parentId`, when given, in the same trust domain. In product mode an entry must also select something that identifies its workload (an attested unix:, docker: or k8s: selector, or peer:<address>).",
     `examples`:#[
       #{
         `spiffeId`:"spiffe://example.org/ns/prod/sa/api",
@@ -39031,7 +42972,7 @@ op `createSpiffeEntry`(@js(#{
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `updateSpiffeEntry`(@js(#{`examples`:#[#{`entry`:"0f5a…",`field`:"hint",`value`:"internal"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The entry id."}) `entry`: string;
+    @js(#{`description`:"The entry id.",`pattern`:"\\S",`x-handler-refuses`:#["pattern"]}) `entry`: string;
     @js(#{
       `x-refused-by-handler`:true,
       `description`:"Which field. Anything else is refused naming these."
@@ -39069,7 +43010,7 @@ op `updateSpiffeEntry`(@js(#{`examples`:#[#{`entry`:"0f5a…",`field`:"hint",`va
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `deleteSpiffeEntry`(@js(#{`examples`:#[#{`entry`:"0f5a…"}]}) `requestBody/content/application~1json/schema`: {@js(#{`description`:"The entry id."}) `entry`: string},
+op `deleteSpiffeEntry`(@js(#{`examples`:#[#{`entry`:"0f5a…"}]}) `requestBody/content/application~1json/schema`: {@js(#{`description`:"The entry id.",`pattern`:"\\S",`x-handler-refuses`:#["pattern"]}) `entry`: string},
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors153`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors153`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -39176,8 +43117,8 @@ op `setSpiffeBroker`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The broker's SPIFFE ID."}) `id`: string;
-    @js(#{`description`:"What it may reference: one or more of pid, k8s and *."}) `referenceTypes`: ("pid" | "k8s" | "*")[]
+    @js(#{`description`:"The broker's SPIFFE ID.",`pattern`:"^[sS][pP][iI][fF][fF][eE]://[a-z0-9._-]{1,255}(/(?!\\.{1,2}(/|$))[A-Za-z0-9._-]+)*$",`maxLength`:2048,`x-handler-refuses`:#["pattern","maxLength"]}) `id`: string;
+    @js(#{`description`:"What it may reference: one or more of pid, k8s and *.",`minItems`:1,`x-handler-refuses`:#["minItems"]}) `referenceTypes`: ("pid" | "k8s" | "*")[]
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors154`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors154`,
@@ -39411,10 +43352,12 @@ op `deleteSpiffeAgent`(@js(#{
   })
 op `createSpiffeJoinToken`(@js(#{`examples`:#[#{`ttl`:600}]}) `requestBody/content/application~1json/schema`: {
     @js(#{
-      `description`:"Lifetime in seconds. Omit it to use spiffe.joinTokenTtl."
+      `description`:"Lifetime in seconds. Omit it to use spiffe.joinTokenTtl. A whole number of at least 1; 0 does not mean the default, and an expiry past the latest date a JavaScript clock holds (year 275760) is refused.",
+      `minimum`:1,
+      `x-handler-refuses`:#["minimum"]
     }) `ttl`?: numeric;
     @js(#{
-      `description`:"Optional alias SPIFFE ID, registered as an entry parented on the agent this token attests."
+      `description`:"Optional alias SPIFFE ID, registered as an entry parented on the agent this token attests. Must be a SPIFFE ID in this realm's trust domain, not under /spire.",`maxLength`:2048,`x-handler-refuses`:#["maxLength"]
     }) `agentId`?: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors156`,
@@ -40115,8 +44058,8 @@ op `issueEstServerKey`(@js(#{
       `description`:"One of the nine profiles; `est.defaultProfile` when omitted."
     }) `profile`?: EnrollmentProfileId;
     @js(#{
-      `description`:"A key algorithm id from GET /admin-api/est `keyAlgorithms`; ec-p256 when omitted."
-    }) `keyAlg`?: "rsa-2048" | "rsa-3072" | "rsa-4096" | "ec-p256" | "ec-p384" | "ec-p521" | "ed25519" | "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87" | "slh-dsa-sha2-128s" | "slh-dsa-sha2-128f" | "slh-dsa-sha2-192s" | "slh-dsa-sha2-192f" | "slh-dsa-sha2-256s" | "slh-dsa-sha2-256f" | "slh-dsa-shake-128s" | "slh-dsa-shake-128f" | "slh-dsa-shake-192s" | "slh-dsa-shake-192f" | "slh-dsa-shake-256s" | "slh-dsa-shake-256f" | "mldsa44-rsa2048-pss-sha256" | "mldsa44-rsa2048-pkcs15-sha256" | "mldsa44-ed25519-sha512" | "mldsa44-ecdsa-p256-sha256" | "mldsa65-rsa3072-pss-sha512" | "mldsa65-rsa3072-pkcs15-sha512" | "mldsa65-rsa4096-pss-sha512" | "mldsa65-rsa4096-pkcs15-sha512" | "mldsa65-ecdsa-p256-sha512" | "mldsa65-ecdsa-p384-sha512" | "mldsa65-ed25519-sha512" | "mldsa87-ecdsa-p384-sha512" | "mldsa87-ed448-shake256" | "mldsa87-rsa3072-pss-sha512" | "mldsa87-rsa4096-pss-sha512" | "mldsa87-ecdsa-p521-sha512" | "ml-kem-512" | "ml-kem-768" | "ml-kem-1024"
+      `description`:"A key algorithm id from GET /admin-api/est `keyAlgorithms`; ec-p256 when omitted. ml-kem-512, ml-kem-768, ml-kem-1024, ml-kem-768-x25519, ml-kem-768-p256 and ml-kem-1024-p384 are key-encapsulation keys and are certified only for the `key-encipherment` profile; when `profile` is omitted this depends on `est.defaultProfile`."
+    }) `keyAlg`?: "rsa-2048" | "rsa-3072" | "rsa-4096" | "ec-p256" | "ec-p384" | "ec-p521" | "ed25519" | "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87" | "slh-dsa-sha2-128s" | "slh-dsa-sha2-128f" | "slh-dsa-sha2-192s" | "slh-dsa-sha2-192f" | "slh-dsa-sha2-256s" | "slh-dsa-sha2-256f" | "slh-dsa-shake-128s" | "slh-dsa-shake-128f" | "slh-dsa-shake-192s" | "slh-dsa-shake-192f" | "slh-dsa-shake-256s" | "slh-dsa-shake-256f" | "mldsa44-rsa2048-pss-sha256" | "mldsa44-rsa2048-pkcs15-sha256" | "mldsa44-ed25519-sha512" | "mldsa44-ecdsa-p256-sha256" | "mldsa65-rsa3072-pss-sha512" | "mldsa65-rsa3072-pkcs15-sha512" | "mldsa65-rsa4096-pss-sha512" | "mldsa65-rsa4096-pkcs15-sha512" | "mldsa65-ecdsa-p256-sha512" | "mldsa65-ecdsa-p384-sha512" | "mldsa65-ecdsa-brainpoolp256r1-sha512" | "mldsa65-ed25519-sha512" | "mldsa87-ecdsa-p384-sha512" | "mldsa87-ecdsa-brainpoolp384r1-sha512" | "mldsa87-ed448-shake256" | "mldsa87-rsa3072-pss-sha512" | "mldsa87-rsa4096-pss-sha512" | "mldsa87-ecdsa-p521-sha512" | "ml-kem-512" | "ml-kem-768" | "ml-kem-1024" | "ml-kem-768-x25519" | "ml-kem-768-p256" | "ml-kem-1024-p384"
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors162`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors162`,
@@ -40528,7 +44471,7 @@ op `createScepChallenge`(@js(#{
       `maxLength`:256,
       `description`:"The username or the application identifier, in this realm."
     }) `identifier`: string;
-    @js(#{`minLength`:1,`maxLength`:64,`pattern`:"^[a-z][a-z0-9-]{0,63}$",`description`:"One of the nine enrollment profiles."}) `profile`?: string;
+    @js(#{`minLength`:1,`maxLength`:64,`pattern`:"^[a-z][a-z0-9-]{0,63}$",`description`:"One of the nine enrollment profiles. One of the 13 profiles issued over SCEP - tls-server, tls-client, tls-server-client, digital-signature, key-encipherment, code-signing, email, timestamping, smartcard-logon, piv-auth, piv-sign, piv-key-management, piv-card-auth - or `device`; the five never issued (root-ca, intermediate-ca, issuing-ca, ocsp-responder, kdc) are refused with the reason, and the realm's `scep.allowedProfiles` narrows the set."}) `profile`?: string;
     @js(#{
       `minimum`:60,
       `maximum`:2592000,
@@ -40948,10 +44891,10 @@ op `getOidfed`(@js(#{`minimum`:1,`examples`:#[1]}) `parameters/0/schema`: intege
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `addOidfedSubordinate`(@js(#{`examples`:#[#{`entityId`:"https://rp.example.org",`fetchJwks`:true}]}) `requestBody/content/application~1json/schema`: {
+op `addOidfedSubordinate`(@js(#{`description`:"Give `jwks` (a JWK Set with at least one key, each with a unique `kid`, public keys only) or set `fetchJwks` to true; with `fetchJwks` true `jwks` is ignored.",`examples`:#[#{`entityId`:"https://rp.example.org",`fetchJwks`:true}]}) `requestBody/content/application~1json/schema`: {
     @js(#{
       `maxLength`:2048,
-      `description`:"An Entity Identifier: an https URL with no query or fragment."
+      `description`:"An Entity Identifier: an https URL with no query or fragment.",`pattern`:"^\\s*[hH][tT][tT][pP][sS]://[^\\s/?#@]+(/[^\\s?#]*)?\\s*$",`x-handler-refuses`:#["pattern"]
     }) `entityId`: string;
     @js(#{`description`:"Its JWK Set, as a JSON object or its text."}) `jwks`?: unknown;
     @js(#{`description`:"Read its keys from its Entity Configuration."}) `fetchJwks`?: boolean;
@@ -41131,7 +45074,7 @@ op `crawlOidfedCollection`(@js(#{`examples`:#[#{}],`required`:#[]}) `requestBody
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `addOidfedTrustAnchor`(@js(#{
+op `addOidfedTrustAnchor`(@js(#{`description`:"Give `jwks` (a JWK Set with at least one key, each with a unique `kid`, public keys only) or set `fetchJwks` to true; with `fetchJwks` true `jwks` is ignored.",
     `examples`:#[#{`entityId`:"https://anchor.example.org",`fetchJwks`:true}]
   }) `requestBody/content/application~1json/schema`: {
     @js(#{
@@ -41213,14 +45156,14 @@ op `addOidfedMarkType`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`maxLength`:2048,`description`:"The Trust Mark type identifier, a URL."}) `type`: string;
+    @js(#{`maxLength`:2048,`description`:"The Trust Mark type identifier, a URL.",`pattern`:"^\\s*https://",`x-handler-refuses`:#["pattern"]}) `type`: string;
     @js(#{
       `minimum`:60,
       `description`:"Seconds each mark lives; oidfed.trustMarkLifetimeS when absent."
     }) `lifetimeS`?: integer;
     @js(#{`maxLength`:2048}) `logoUri`?: string;
     @js(#{`maxLength`:2048}) `ref`?: string;
-    @js(#{`maxLength`:16384,`description`:"A trust-mark-delegation+jwt."}) `delegation`?: string
+    @js(#{`maxLength`:16384,`description`:"A trust-mark-delegation+jwt. When given it is a trust-mark-delegation+jwt whose `trust_mark_type` is `type` and whose `sub` is this realm's Entity Identifier (7.2.1)."}) `delegation`?: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors172`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors172`,
@@ -41281,7 +45224,7 @@ op `removeOidfedMarkType`(@js(#{`examples`:#[#{`type`:"https://federation.exampl
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `setOidfedMarkPolicy`(@js(#{
+op `setOidfedMarkPolicy`(@js(#{`description`:"`ownerSub` and `ownerJwks` go together: when either is given, `ownerSub` is an Entity Identifier and `ownerJwks` a JWK Set with at least one key (unique `kid`, public keys only).",
     `examples`:#[
       #{
         `type`:"https://federation.example.org/marks/audited",
@@ -41292,7 +45235,7 @@ op `setOidfedMarkPolicy`(@js(#{
     @js(#{`maxLength`:2048}) `type`: string;
     @js(#{
       `maxLength`:8192,
-      `description`:"Entity Identifiers, comma-separated; none means anybody."
+      `description`:"Entity Identifiers, comma-separated; none means anybody.",`pattern`:"^[\\s,]*(https://[^\\s,?#@]+(/[^\\s,?#]*)?[\\s,]*)*$",`x-handler-refuses`:#["pattern"]
     }) `issuers`?: string;
     @js(#{
       `maxLength`:2048,
@@ -41370,7 +45313,7 @@ op `issueOidfedTrustMark`(@js(#{
     @js(#{`maxLength`:2048}) `type`: string;
     @js(#{
       `maxLength`:2048,
-      `description`:"An Entity Identifier: an https URL with no query or fragment."
+      `description`:"An Entity Identifier: an https URL with no query or fragment.",`pattern`:"^\\s*[hH][tT][tT][pP][sS]://[^\\s/?#@]+(/[^\\s?#]*)?\\s*$",`x-handler-refuses`:#["pattern"]
     }) `sub`: string
   },
   `responses/200/content/application~1json/schema`: WithOkMessageErrorsEtc54,
@@ -41506,7 +45449,7 @@ op `removeOidfedHeldMark`(@js(#{`examples`:#[#{`id`:"hm-0123456789abcdef01234567
 op `resolveOidfedEntity`(@js(#{`examples`:#[#{`sub`:"https://rp.example.org"}]}) `requestBody/content/application~1json/schema`: {
     @js(#{
       `maxLength`:2048,
-      `description`:"An Entity Identifier: an https URL with no query or fragment."
+      `description`:"An Entity Identifier: an https URL with no query or fragment.",`pattern`:"^\\s*[hH][tT][tT][pP][sS]://[^\\s/?#@]+(/[^\\s?#]*)?\\s*$",`x-handler-refuses`:#["pattern"]
     }) `sub`: string;
     @js(#{
       `maxLength`:2048,
@@ -41542,7 +45485,7 @@ op `resolveOidfedEntity`(@js(#{`examples`:#[#{`sub`:"https://rp.example.org"}]})
     `requestBody`:#{`required`:false,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `rotateOidfedKey`(@js(#{`examples`:#[#{}],`required`:#[]}) `requestBody/content/application~1json/schema`: {`emergency`?: boolean; @js(#{`maxLength`:32}) `confirm`?: "compromised"},
+op `rotateOidfedKey`(@js(#{`description`:"`emergency: true` requires `confirm: \"compromised\"`.",`examples`:#[#{}],`required`:#[]}) `requestBody/content/application~1json/schema`: {`emergency`?: boolean; @js(#{`maxLength`:32}) `confirm`?: "compromised"},
   `responses/200/content/application~1json/schema`: WithOkMessageErrorsEtc410,
   `responses/400/content/application~1json/schema`: WithOkMessageErrorsEtc410,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -41888,6 +45831,13 @@ op `getGrants`(@js(#{`maxLength`:256,`examples`:#["no-such-client"]}) `parameter
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/admin-api/grants/revoke-grant",
   "post",
   #{
@@ -42316,12 +46266,35 @@ op `getAttributeSources`(@js(#{`minimum`:1,`examples`:#[1]}) `parameters/0/schem
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@endpoint("/admin-api/attribute-sources/new",
+  "get",
+  #{
+    `operationId`:"getNewAttributeSourceForm",
+    `summary`:"What an attribute source may be added with, and which of it is required",
+    `description`:"The create's fields in `createFields`, each with `required` — `id`, `host`, `database`, `user`, `table`, `keyColumn` and `columns` (at least one `column=attribute`) are refused when empty; every other field is optional, with the default the create applies when it is absent — plus the closed sets the form's choices come from and `attributeSources.hostPatterns`. **It adds nothing**: the create is `POST /admin-api/attribute-sources/add-source`.\n\n**Mirrors** `GET /admin/attribute-sources/new` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The fields, which are required, and the choices.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getNewAttributeSourceForm`(`responses/200/content/application~1json/schema`: `NewAttributeSourceForm`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
 @endpoint("/admin-api/attribute-sources/add-source",
   "post",
   #{
     `operationId`:"addAttributeSource",
     `summary`:"Add an attribute source",
-    `description`:"A database this realm reads people's attributes from. Refused for an attribute another source writes, one no outside source may write, a host attributeSources.hostPatterns does not allow, or a name that is not an identifier. Audited.\n\n**Mirrors** `POST /admin/attribute-sources` on the admin console.",
+    `description`:"A database this realm reads people's attributes from. Refused for an attribute another source writes, one no outside source may write, a host attributeSources.hostPatterns does not allow, or a name that is not an identifier. Audited.\n\n**Mirrors** `POST /admin/attribute-sources and POST /admin/attribute-sources/new` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -42362,7 +46335,7 @@ op `addAttributeSource`(@js(#{
       `pattern`:"^[a-z0-9][a-z0-9-]{0,62}$",
       `description`:"The source's id in this realm."
     }) `id`: string;
-    @js(#{`description`:"PostgreSQL, or MySQL / MariaDB."}) `dialect`: "postgres" | "mysql";
+    @js(#{`description`:"PostgreSQL, or MySQL / MariaDB: `postgres` when absent. Sent empty, it is refused."}) `dialect`?: "postgres" | "mysql";
     @js(#{
       `maxLength`:253,
       `description`:"The database host; attributeSources.hostPatterns may narrow it."
@@ -42426,7 +46399,7 @@ op `addAttributeSource`(@js(#{
   #{
     `operationId`:"updateAttributeSource",
     `summary`:"Change an attribute source",
-    `description`:"The members given replace the source's; the rest are kept. Checked as add-source is. Audited.\n\n**Mirrors** `POST /admin/attribute-sources` on the admin console.",
+    `description`:"The members given replace the source's; the rest are kept. Checked as add-source is. Audited.\n\n**Mirrors** `POST /admin/attribute-sources and POST /admin/attribute-sources/new` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -42514,7 +46487,7 @@ op `updateAttributeSource`(@js(#{`examples`:#[#{`id`:"hr-db",`onFailure`:"refuse
   #{
     `operationId`:"removeAttributeSource",
     `summary`:"Remove an attribute source",
-    `description`:"It leaves the register; what it wrote on people's entries stays. Audited.\n\n**Mirrors** `POST /admin/attribute-sources` on the admin console.",
+    `description`:"It leaves the register; what it wrote on people's entries stays. Audited.\n\n**Mirrors** `POST /admin/attribute-sources and POST /admin/attribute-sources/new` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -42544,7 +46517,7 @@ op `removeAttributeSource`(@js(#{`examples`:#[#{`id`:"hr-db"}]}) `requestBody/co
   #{
     `operationId`:"testAttributeSource",
     `summary`:"Connect to a source and read one row, writing nothing",
-    `description`:"Reads the row for a person (by `username`, whose key attribute is used) or for a `key` given outright, and returns it. Nothing is written.\n\n**Mirrors** `POST /admin/attribute-sources` on the admin console.",
+    `description`:"Reads the row for a person (by `username`, whose key attribute is used) or for a `key` given outright, and returns it. Nothing is written.\n\n**Mirrors** `POST /admin/attribute-sources and POST /admin/attribute-sources/new` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -42581,7 +46554,7 @@ op `testAttributeSource`(@js(#{`examples`:#[#{`id`:"hr-db",`username`:"alice"}]}
   #{
     `operationId`:"refreshAttributeSource",
     `summary`:"Read every person from a source now",
-    `description`:"Queues the scheduled refresh for this source, which reads the realm's people a page at a time. Audited.\n\n**Mirrors** `POST /admin/attribute-sources` on the admin console.",
+    `description`:"Queues the scheduled refresh for this source, which reads the realm's people a page at a time. Audited.\n\n**Mirrors** `POST /admin/attribute-sources and POST /admin/attribute-sources/new` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -42611,7 +46584,7 @@ op `refreshAttributeSource`(@js(#{`examples`:#[#{`id`:"hr-db"}]}) `requestBody/c
   #{
     `operationId`:"refreshAttributeSourcePerson",
     `summary`:"Read one person from the sources now",
-    `description`:"From every source that allows on-demand, or the one named by `id`. Audited.\n\n**Mirrors** `POST /admin/attribute-sources` on the admin console.",
+    `description`:"From every source that allows on-demand, or the one named by `id`. Audited.\n\n**Mirrors** `POST /admin/attribute-sources and POST /admin/attribute-sources/new` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -42711,12 +46684,35 @@ op `getSecretDestinations`(@js(#{`maxLength`:256,`examples`:#["vault"]}) `parame
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@endpoint("/admin-api/secret-destinations/new",
+  "get",
+  #{
+    `operationId`:"getNewSecretDestinationForm",
+    `summary`:"What a secret destination may be added with, and which of it is required",
+    `description`:"The create's fields in `createFields`, each with `required` — `identifier` and `provider` are refused when empty — and, for a field required for some providers only, `requiredWhen`: the write `credential` for every provider but `file`, AWS's `region`, Azure's and Vault's `endpoint`, the file provider's `directory`. Every other field is optional. Plus the closed sets the form's choices come from. **It adds nothing**: the create is `POST /admin-api/secret-destinations/add-destination`.\n\n**Mirrors** `GET /admin/secret-destinations/new` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The fields, which are required, and the choices.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getNewSecretDestinationForm`(`responses/200/content/application~1json/schema`: `NewSecretDestinationForm`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
 @endpoint("/admin-api/secret-destinations/add-destination",
   "post",
   #{
     `operationId`:"addSecretDestination",
     `summary`:"Add a secret push destination",
-    `description`:"Creates an application entry declared for the secret-destination family, with its location and its write credential (sealed, write-only). Refused for an unknown provider or payload, a missing location, a credential that is not its provider's shape, a plain http address, or a file in product mode. Audited, without the credential.\n\n**Mirrors** `POST /admin/secret-destinations` on the admin console.",
+    `description`:"Creates an application entry declared for the secret-destination family, with its location and its write credential (sealed, write-only). Refused for an unknown provider or payload, a missing location, a credential that is not its provider's shape, a plain http address, or a file in product mode. Audited, without the credential.\n\n**Mirrors** `POST /admin/secret-destinations and POST /admin/secret-destinations/new` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -42744,7 +46740,7 @@ op `addSecretDestination`(@js(#{
         `payload`:"json",
         `endpoint`:"https://vault.example.com:8200",
         `mount`:"secret",
-        `credential`:"<a token>"
+        `credential`:"hvs.example-token"
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
@@ -42760,14 +46756,14 @@ op `addSecretDestination`(@js(#{
     @js(#{
       `description`:"password (the bare password) or json ({username, password, realm, rotatedAt})."
     }) `payload`?: "password" | "json";
-    @js(#{`maxLength`:64,`description`:"aws: the region."}) `region`?: string;
+    @js(#{`maxLength`:64,`description`:"aws: the region. Required for aws."}) `region`?: string;
     @js(#{
       `maxLength`:128,
       `description`:"gcp: the project a short secret name is in."
     }) `project`?: string;
     @js(#{
       `maxLength`:2048,
-      `description`:"azure: the vault URL; vault: its address. https only."
+      `description`:"azure: the vault URL; vault: its address. https only. Required for azure and vault."
     }) `endpoint`?: string;
     @js(#{
       `maxLength`:256,
@@ -42779,7 +46775,7 @@ op `addSecretDestination`(@js(#{
     }) `field`?: string;
     @js(#{
       `maxLength`:1024,
-      `description`:"file: the absolute directory a secret name is a file in."
+      `description`:"file: the absolute directory a secret name is a file in. Required for file."
     }) `directory`?: string;
     @js(#{
       `maxLength`:65536,
@@ -42788,7 +46784,7 @@ op `addSecretDestination`(@js(#{
     @js(#{
       `maxLength`:16384,
       `writeOnly`:true,
-      `description`:"The WRITE credential, write-only: never returned, drawn or logged. aws: JSON {accessKeyId, secretAccessKey[, sessionToken]}; gcp: a service account key's JSON; azure: JSON {tenantId, clientId, clientSecret}; vault: a token. On a change, empty keeps the one set."
+      `description`:"The WRITE credential, write-only: never returned, drawn or logged. aws: JSON {accessKeyId, secretAccessKey[, sessionToken]}; gcp: a service account key's JSON; azure: JSON {tenantId, clientId, clientSecret}; vault: a token. Required for every provider but file. On a change, empty keeps the one set. vault: one word, with no white space."
     }) `credential`?: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors177`,
@@ -42801,7 +46797,7 @@ op `addSecretDestination`(@js(#{
   #{
     `operationId`:"updateSecretDestination",
     `summary`:"Change a secret push destination",
-    `description`:"The members given replace the destination's; the rest are kept, the credential included when none is given. Checked as add-destination is. Audited, without the credential.\n\n**Mirrors** `POST /admin/secret-destinations` on the admin console.",
+    `description`:"The members given replace the destination's; the rest are kept, the credential included when none is given. Checked as add-destination is. Audited, without the credential.\n\n**Mirrors** `POST /admin/secret-destinations and POST /admin/secret-destinations/new` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -42873,7 +46869,7 @@ op `updateSecretDestination`(@js(#{`examples`:#[#{`id`:"vault-prod",`payload`:"p
   #{
     `operationId`:"removeSecretDestination",
     `summary`:"Remove a secret push destination",
-    `description`:"Deletes its application entry, credential and all. Nothing at the secrets manager changes. Audited.\n\n**Mirrors** `POST /admin/secret-destinations` on the admin console.",
+    `description`:"Deletes its application entry, credential and all. Nothing at the secrets manager changes. Audited.\n\n**Mirrors** `POST /admin/secret-destinations and POST /admin/secret-destinations/new` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -42908,7 +46904,7 @@ op `removeSecretDestination`(@js(#{`examples`:#[#{`id`:"vault-prod"}]}) `request
   #{
     `operationId`:"testSecretDestination",
     `summary`:"Write a canary version to a test secret",
-    `description`:"Writes a random password nobody uses, as the destination's payload, to `secretName` — which must already exist and must be kept for testing: a secret a service account's rotation writes is refused. Proves the credential, the address and the secret. Audited.\n\n**Mirrors** `POST /admin/secret-destinations` on the admin console.",
+    `description`:"Writes a random password nobody uses, as the destination's payload, to `secretName` — which must already exist and must be kept for testing: a secret a service account's rotation writes is refused. Proves the credential, the address and the secret. Audited.\n\n**Mirrors** `POST /admin/secret-destinations and POST /admin/secret-destinations/new` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -42947,6 +46943,7 @@ op `testSecretDestination`(@js(#{`examples`:#[#{`id`:"vault-prod",`secretName`:"
       `kind`:#{`type`:"string"},
       `applications`:#{`type`:"array",`items`:#{`type`:"string"}},
       `callbacks`:#{`type`:"array",`items`:#{`type`:"string"}},
+      `callbackConfigs`:#{`type`:"array",`items`:#{`type`:"string"}},
       `member`:#{`type`:"boolean"}
     },
     `$types`:#["object","null"]
@@ -43053,7 +47050,7 @@ op `setAuthzenAttribute`(@js(#{
     @js(#{
       `minLength`:1,
       `maxLength`:400,
-      `description`:"The property's name, or a dotted path into a nested object (owner.country). For context, the member's name; context.application is reserved."
+      `description`:"The property's name, or a dotted path into a nested object (owner.country). For context, the member's name; context.application is reserved.",`pattern`:"^[A-Za-z0-9_$@:-]{1,64}(\\.[A-Za-z0-9_$@:-]{1,64}){0,5}$",`x-handler-refuses`:#["pattern"]
     }) `property`: string;
     @js(#{
       `minLength`:1,
@@ -43066,7 +47063,7 @@ op `setAuthzenAttribute`(@js(#{
     }) `category`?: string;
     @js(#{
       `maxLength`:128,
-      `description`:"string, boolean, integer, double, date, dateTime, time, anyURI, dayTimeDuration, yearMonthDuration, hexBinary, base64Binary, rfc822Name, x500Name, dnsName, ipAddress, or the type's URI; string when empty."
+      `description`:"string, boolean, integer, double, date, dateTime, time, anyURI, dayTimeDuration, yearMonthDuration, hexBinary, base64Binary, rfc822Name, x500Name, dnsName, ipAddress, or the type's URI; string when empty.",`enum`:#["","string","boolean","integer","double","time","date","dateTime","dayTimeDuration","yearMonthDuration","anyURI","hexBinary","base64Binary","rfc822Name","x500Name","dnsName","ipAddress","http://www.w3.org/2001/XMLSchema#string","http://www.w3.org/2001/XMLSchema#boolean","http://www.w3.org/2001/XMLSchema#integer","http://www.w3.org/2001/XMLSchema#double","http://www.w3.org/2001/XMLSchema#time","http://www.w3.org/2001/XMLSchema#date","http://www.w3.org/2001/XMLSchema#dateTime","http://www.w3.org/2001/XMLSchema#dayTimeDuration","http://www.w3.org/2001/XMLSchema#yearMonthDuration","http://www.w3.org/2001/XMLSchema#anyURI","http://www.w3.org/2001/XMLSchema#hexBinary","http://www.w3.org/2001/XMLSchema#base64Binary","urn:oasis:names:tc:xacml:1.0:data-type:rfc822Name","urn:oasis:names:tc:xacml:1.0:data-type:x500Name","urn:oasis:names:tc:xacml:2.0:data-type:dnsName","urn:oasis:names:tc:xacml:2.0:data-type:ipAddress"],`x-refused-by-handler`:true
     }) `dataType`?: string;
     @js(#{
       `description`:"single (one value) or bag (a JSON array); single when left out."
@@ -43159,7 +47156,7 @@ op `setAuthzenScope`(@js(#{`examples`:#[#{`caller`:"todo-pep",`applications`:#["
       `maxLength`:1024,
       `description`:"A username, an application identifier, or a DN."
     }) `caller`: string;
-    `applications`?: post_admin_api_xacml_authzen_set_scope_b_application_json_applications_h3172
+    @js(#{`description`:"Names are separated by white space or commas when sent as one string. At most 64 distinct names, each at most 256 characters with no control characters."}) `applications`?: post_admin_api_xacml_authzen_set_scope_b_application_json_applications_h3172
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors179`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors179`,
@@ -43170,11 +47167,11 @@ op `setAuthzenScope`(@js(#{`examples`:#[#{`caller`:"todo-pep",`applications`:#["
 
   
 
-@js(#{`maxItems`:8}) @hoisted model post_admin_api_xacml_authzen_set_callbacks_b_application_json_callbacks_v1_h3175 is (StringMax2048)[];
+@js(#{`maxItems`:8}) @hoisted model post_admin_api_xacml_authzen_set_callbacks_b_application_json_callbacks_v1_h3175 is (StringMax2200)[];
   
 
 @js(#{
-    `description`:"The URLs, as a list or as one string separated by commas or spaces.",
+    `description`:"The callbacks, as a list or as one string. One per line when the string contains a newline: an https URL, or that URL followed by attempts=N and backoff=S. A string with no override is separated by commas or spaces.",
     `$comb`:"oneOf"
   }) @hoisted union post_admin_api_xacml_authzen_set_callbacks_b_application_json_callbacks_h3176 {
     StringMax16384,
@@ -43186,7 +47183,7 @@ op `setAuthzenScope`(@js(#{`examples`:#[#{`caller`:"todo-pep",`applications`:#["
   #{
     `operationId`:"setAuthzenCallbacks",
     `summary`:"Set the access request callback URLs of an AuthZEN caller",
-    `description`:"Replaces the callback URLs registered for a caller (#1180): stsAuthzenCallbackUri on a person's or service account's entry, appAuthzenCallbackUri on an application. An access request's callback.endpoint must be one of them exactly; this service never dials a callback URL taken from a request alone. https only, at most eight. Empty clears them. Audited.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-authzen` on the admin console.",
+    `description`:"Replaces the callback URLs registered for a caller (#1180, #1202): an application's appAuthzenCallbackUri, and appAuthzenCallbackConfig where a URL overrides authzen.callbackAttempts or authzen.callbackBackoffS; a person's or service account's stsAuthzenCallbackUri, which takes no override. An access request's callback.endpoint must match a URL exactly; this service never dials a callback URL taken from a request alone. https only, at most eight. One per line, or a URL followed by attempts=N, backoff=S and subscribe (#2022: at most one URL, a standing subscription to every access request the application submits without a callback, while authzen.accessRequestStandingCallbacks is on). Empty clears them. Audited.\n\n**Mirrors** `POST /admin/xacml#xacml-tab-authzen` on the admin console.",
     `tags`:#["XACML"],
     `responses`:#{
       `200`:#{
@@ -43538,9 +47535,15 @@ op `getUma`(`parameters/0/schema`: string,
     `enabled`?: boolean;
     `specifications`?: (string)[];
     @js(#{
-      `x-free-form`:"The realm's RFC 8414 authorization server metadata with UMA's members added (`oauth2.asMetadata()`), or nothing when UMA is off. Its members are an IANA registry's and each is conditional on a setting, and GET /.well-known/uma2-configuration is where it is specified.",
-      `description`:"The realm's RFC 8414 authorization server metadata with UMA's members added (`oauth2.asMetadata()`), or nothing when UMA is off. Its members are an IANA registry's and each is conditional on a setting, and GET /.well-known/uma2-configuration is where it is specified."
-    }) `endpoints`?: unknown;
+      `description`:"The realm's RFC 8414 authorization server metadata as this service builds it, with UMA's members added (`oauth2.asMetadata()`), or nothing when UMA is off. An authorization server profile's overrides are not in it (#2671): they move no endpoint, and /admin-api/authorization-servers carries them. GET /.well-known/uma2-configuration is the document as published.",
+      `required`:#[]
+    }) `endpoints`?: {
+      ...IyaSts.OAuth.AuthorizationServerMetadata;
+      @js(#{`description`:"UMA 2.0 Grant section 2: where a client is sent to give claims."}) `claims_interaction_endpoint`?: string;
+      @js(#{`description`:"Federated Authorization for UMA 2.0 section 2: the permission endpoint."}) `permission_endpoint`?: string;
+      @js(#{`description`:"Federated Authorization for UMA 2.0 section 2: the resource registration endpoint."}) `resource_registration_endpoint`?: string;
+      @js(#{`description`:"UMA 2.0 Grant section 2: the UMA profiles supported; none."}) `uma_profiles_supported`?: (string)[]
+    };
     `resourceServers`?: `WithIdNameType`;
     `filter`?: {`resourceServer`?: string; `owner`?: string};
     `resources`?: {
@@ -44034,7 +48037,7 @@ op `refuseUmaRequest`(@js(#{`examples`:#[#{`owner`:"photos-api",`pending`:"no-su
         `in`:"query",
         `required`:false,
         `schema`:null,
-        `description`:"With `list=algorithm`: only keys made in this lane (#643)."
+        `description`:"With `list=algorithm`: only keys made in this lane (#643), `primary` or `pqc`. `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered."
       },
       #{
         `name`:"aaguid",
@@ -44072,7 +48075,7 @@ op `getPasskeyReport`(@js(#{`maxLength`:1024}) `parameters/0/schema`: string,
   @js(#{`maxLength`:512}) `parameters/2/schema`: string,
   @js(#{`examples`:#["both"]}) `parameters/3/schema`: "post-quantum-only" | "classical-only" | "both" | "none" | "holding" | "algorithm" | "model",
   @js(#{`maxLength`:64}) `parameters/4/schema`: string,
-  `parameters/5/schema`: "classical" | "pqc",
+  `parameters/5/schema`: "primary" | "pqc" | "classical",
   @js(#{`maxLength`:64}) `parameters/6/schema`: string,
   @js(#{`minimum`:1,`examples`:#[1]}) `parameters/7/schema`: integer,
   @js(#{`minimum`:1,`maximum`:500,`examples`:#[10]}) `parameters/8/schema`: integer,
@@ -44228,7 +48231,7 @@ op `getPasskeyReport`(@js(#{`maxLength`:1024}) `parameters/0/schema`: string,
         `in`:"query",
         `required`:false,
         `schema`:null,
-        `description`:"With `list=algorithm`: only keys made in this lane (#643)."
+        `description`:"With `list=algorithm`: only keys made in this lane (#643), `primary` or `pqc`. `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered."
       },
       #{
         `name`:"aaguid",
@@ -44252,7 +48255,7 @@ op `exportPasskeyReport`(@js(#{`maxLength`:1024}) `parameters/0/schema`: string,
   @js(#{`maxLength`:512}) `parameters/2/schema`: string,
   @js(#{`examples`:#["both"]}) `parameters/3/schema`: "post-quantum-only" | "classical-only" | "both" | "none" | "holding" | "algorithm" | "model",
   @js(#{`maxLength`:64}) `parameters/4/schema`: string,
-  `parameters/5/schema`: "classical" | "pqc",
+  `parameters/5/schema`: "primary" | "pqc" | "classical",
   @js(#{`maxLength`:64}) `parameters/6/schema`: string,
   @js(#{`examples`:#["json"]}) `parameters/7/schema`: "csv" | "json",
   `responses/200/content/text~1csv/schema`: string,
@@ -44348,12 +48351,1269 @@ op `recountPasskeyReport`(@js(#{`examples`:#[#{}]}) `requestBody/content/applica
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+// #1955 P1: DIRECTORY → HARDWARE TOKENS (`mgmt-api/hardware_tokens_api.ts`).
+@hoisted model HardwareTokenAdminCredential {
+  @js(#{`description`:"`fido`, `x509`, or since #1955 P4 `hotp` or `totp` (an imported OATH token), and since P5 `yubico-otp` (later `ssh`, `openpgp`)."}) `kind`: string;
+  @js(#{`description`:"The credential id, the certificate's serial in lower-case hex, or an imported OATH token's inventory key."}) `ref`: string;
+  `label`: string;
+  @js(#{`description`:"Who registered it, by username."}) `holder`: string;
+  `addedAt`: string;
+  @js(#{`description`:"The evidence source it was recorded from."}) `source`: string;
+  @js(#{`description`:"Whether the evidence says its key is on a smart card."}) `smartCard`: boolean;
+  @js(#{`description`:"Whether the lost-key act retired it."}) `retired`: boolean;
+  @js(#{`description`:"The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none."}) `algorithm`?: string
+}
+
+@hoisted model HardwareTokenAdminRow {
+  @js(#{`description`:"`<vendor>/<serial>`, what `reportHardwareTokenLost` names."}) `key`: string;
+  `vendor`: string;
+  `serial`: string;
+  `model`: string;
+  `firmware`: string;
+  `formFactor`: string;
+  @js(#{`description`:"Who holds it, by username; empty for an entry since deleted."}) `holder`: string;
+  `attested`: boolean;
+  @js(#{`description`:"Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`."}) `evidenceSources`: (string)[];
+  @js(#{`description`:"`active` or `lost`."}) `status`: string;
+  `lostAt`: string;
+  `lostBy`: string;
+  `registeredAt`: string;
+  `updatedAt`: string;
+  `credentials`: (HardwareTokenAdminCredential)[]
+}
+
+@hoisted model HardwareTokenRetired {
+  `kind`: string;
+  `ref`: string;
+  `label`?: string;
+  `ok`?: boolean;
+  @js(#{`description`:"Why it was not retired, in English; empty where it was."}) `why`: string;
+  `sessionsEnded`?: integer
+}
+
+@endpoint("/admin-api/hardware-tokens",
+  "get",
+  #{
+    `operationId`:"getHardwareTokens",
+    `summary`:"The realm's hardware tokens (#1955)",
+    `description`:"Everything Directory → Hardware tokens draws: `tokens`, one page of the physical security keys and smart cards this realm recorded from attestation — vendor, serial, model, holder, where the serial came from, status and the credentials on each — newest first, with `paging`. `capped` is true where the store is read on demand and the unsearched list is its newest thousand rows; search by serial or username (`q`) for any other.\n\n**Mirrors** `GET /admin/hardware-tokens` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The page of tokens.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"q",`in`:"query",`required`:false,`schema`:null,`description`:"A serial, matched exactly, or a username for that person's tokens; empty for every token."},
+      #{`name`:"status",`in`:"query",`required`:false,`schema`:null,`description`:"`active` or `lost`; empty for both."},
+      #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Which page; a page past the end answers the last one."},
+      #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page, 50 by default and at most 300."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getHardwareTokens`(@js(#{`maxLength`:256,`examples`:#["12345678"]}) `parameters/0/schema`: string,
+  `parameters/1/schema`: "" | "active" | "lost",
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/2/schema`: integer,
+  @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/3/schema`: integer,
+  `responses/200/content/application~1json/schema`: {
+    @js(#{`description`:"What the PIV enrolment form may issue here (#1955 P2)."}) `piv`: PivAdminRules;
+    @js(#{`description`:"The escrowed piv-key-management certificates of the person `q` names; empty for a serial, nobody, or no search."}) `escrowed`: (PivEscrowedAdminRow)[];
+    @js(#{`description`:"The SSH user certificates of the person `q` names that have not expired, revoked ones marked; empty for a serial, nobody, or no search."}) `sshCertificates`: (SshCertificateAdminRow)[];
+    `tokens`: (HardwareTokenAdminRow)[];
+    `paging`: WithPagePagesPerPageEtc8;
+    `capped`: boolean;
+    `q`: string;
+    `status`: string
+  },
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/hardware-tokens/lost",
+  "post",
+  #{
+    `operationId`:"reportHardwareTokenLost",
+    `summary`:"Report a hardware token lost (#1955)",
+    `description`:"Marks the token lost, then retires every credential on it by its kind: a passkey is removed from its holder's entry (passing the last-way-in guard) and the sessions it signed in end, a certificate is revoked for keyCompromise; a CAEP credential-change goes for each. `retired` and `notRetired` list them; a credential not retired is still live. The token is named by its `<vendor>/<serial>` or by a credential on it: an OATH token by the `key` the PSKC import answered. 404 for no such token, 409 for one already lost. Acting on a Security Administrator's token needs admin:security.\n\n**Mirrors** `POST /admin/hardware-tokens` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The token is lost, and what was retired.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such token in this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `409`:#{
+        `description`:"The token was already reported lost.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `reportHardwareTokenLost`(@js(#{`examples`:#[#{`key`:"yubico/12345678"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The token: its `<vendor>/<serial>`, or the `key` the PSKC import answered for an OATH token on it (`<vendor>/<serial>/<key id>`).",`maxLength`:200}) `key`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `token`: HardwareTokenAdminRow;
+    `retired`: (HardwareTokenRetired)[];
+    `notRetired`: (HardwareTokenRetired)[]
+  },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+// #1955 P4: THE IMPORTED OATH TOKEN INVENTORY (`common/oath_tokens.ts`),
+// Directory → Hardware tokens' second tab. Never a secret, never a seed
+// file's key or password.
+@hoisted model OathTokenAdminRow {
+  @js(#{`description`:"`<vendor>/<serial>/<key id>`, what `assignOathToken` and `removeOathToken` name."}) `key`: string;
+  @js(#{`description`:"`hotp` or `totp`."}) `kind`: string;
+  `vendor`: string;
+  @js(#{`description`:"The device serial the seed file's DeviceInfo names: what is printed on the token, and what a person claims it by."}) `serial`: string;
+  `model`: string;
+  @js(#{`description`:"The key's Id in the seed file."}) `keyId`: string;
+  `issuer`: string;
+  `digits`: integer;
+  @js(#{`description`:"The HMAC: `SHA1`, `SHA256` or `SHA512`."}) `algorithm`: string;
+  @js(#{`description`:"A TOTP token's time step in seconds; 0 for HOTP."}) `period`: integer;
+  @js(#{`description`:"`unassigned`, `assigned` or `retired` (its hardware token was reported lost)."}) `status`: string;
+  @js(#{`description`:"Who it is assigned to, by username; empty while unassigned."}) `holder`: string;
+  `importedAt`: string;
+  `importedBy`: string;
+  @js(#{`description`:"How the seed file protected it: `none`, `pre-shared` or `pbe`."}) `protection`: string;
+  `assignedAt`: string;
+  @js(#{`description`:"`api`, `console` or `claim` (the person took it on the portal)."}) `assignedVia`: string;
+  `retiredAt`: string
+}
+
+@hoisted model OathTokenSkipped {
+  @js(#{`description`:"The key package's place in the file, from 0."}) `index`: integer;
+  `serial`: string;
+  `keyId`: string;
+  @js(#{`description`:"Why it was not imported, in English."}) `why`: string
+}
+
+@endpoint("/admin-api/hardware-tokens/oath",
+  "get",
+  #{
+    `operationId`:"getOathTokens",
+    `summary`:"The realm's imported OATH tokens (#1955)",
+    `description`:"Directory → Hardware tokens' OATH tab: `tokens`, one page of the HOTP and TOTP tokens administrators imported from vendors' PSKC seed files (RFC 6030) — vendor, serial, key id, kind, digits, status (`unassigned`, `assigned`, `retired`) and who holds it — newest first, with `paging`. `capped` as `getHardwareTokens` has it. No secret is ever in this answer.\n\n**Mirrors** `GET /admin/hardware-tokens` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The page of tokens.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"q",`in`:"query",`required`:false,`schema`:null,`description`:"A serial, matched exactly, or a username for the tokens assigned to that person; empty for every token."},
+      #{`name`:"status",`in`:"query",`required`:false,`schema`:null,`description`:"`unassigned`, `assigned` or `retired`; empty for all three."},
+      #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Which page; a page past the end answers the last one."},
+      #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page, 50 by default and at most 300."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getOathTokens`(@js(#{`maxLength`:256,`examples`:#["987654321"]}) `parameters/0/schema`: string,
+  `parameters/1/schema`: "" | "unassigned" | "assigned" | "retired",
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/2/schema`: integer,
+  @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/3/schema`: integer,
+  `responses/200/content/application~1json/schema`: {
+    `tokens`: (OathTokenAdminRow)[];
+    `paging`: WithPagePagesPerPageEtc8;
+    `capped`: boolean;
+    `q`: string;
+    `status`: string
+  },
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/hardware-tokens/import-pskc",
+  "post",
+  #{
+    `operationId`:"importPskcSeedFile",
+    `summary`:"Import a vendor's PSKC seed file (#1955)",
+    `description`:"Reads an RFC 6030 KeyContainer and keeps every HOTP and TOTP key in it as an UNASSIGNED token, keyed by vendor, serial and key id, its secret sealed under the key-encryption key. A file encrypted under a pre-shared key (section 6.1, AES-CBC or AES Key Wrap) is opened with `preSharedKey`, in hexadecimal or base64; one protected by a password (section 6.2, PBKDF2) with `password`. Its MAC is checked first (section 6.1.1), so a wrong key or an altered file imports nothing. Neither the key nor the password is ever stored, logged or answered. A plaintext file is refused in product mode unless pskc.allowPlaintextImport is on. A key that cannot be imported (a PIN key, no serial, already in the inventory) is in `skipped` with the reason; the rest are imported.\n\n**Mirrors** `POST /admin/hardware-tokens` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"What was imported and what was skipped.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The file was refused whole; `errors` says why and nothing was imported.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `importPskcSeedFile`(@js(#{`examples`:#[#{`pskc`:"<KeyContainer Version=\"1.0\" xmlns=\"urn:ietf:params:xml:ns:keyprov:pskc\">...</KeyContainer>",`preSharedKey`:"12345678901234567890123456789012"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The seed file's XML text. Well-formed XML with no DOCTYPE or entity declarations: an RFC 6030 `KeyContainer` (version 1.0, namespace urn:ietf:params:xml:ns:keyprov:pskc) holding from 1 to 2000 `KeyPackage` elements.",`maxLength`:4194304,`pattern`:"\\S",`x-handler-refuses`:#["pattern"]}) `pskc`: string;
+    @js(#{`description`:"The pre-shared key (16, 24 or 32 octets), in hexadecimal or base64, for a file encrypted under one.",`maxLength`:128}) `preSharedKey`?: string;
+    @js(#{`description`:"The password, for a file protected by one.",`maxLength`:1024}) `password`?: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    @js(#{`description`:"`none`, `pre-shared` or `pbe`."}) `protection`: string;
+    `imported`: (OathTokenAdminRow)[];
+    `skipped`: (OathTokenSkipped)[]
+  },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/hardware-tokens/assign-oath",
+  "post",
+  #{
+    `operationId`:"assignOathToken",
+    `summary`:"Assign an imported OATH token to a person (#1955)",
+    `description`:"Gives an unassigned token to a named person: its secret becomes their credential of its kind (an HOTP token their one-time code token, a TOTP token their authenticator, replacing an app), the hardware token register records it with evidence `pskc-import`, so its codes earn amr `hwk` beside `otp` while the token is active, and the inventory drops its copy of the secret. 404 for no such token, 409 for one already assigned or retired, 400 for a name with no entry or a kind the authentication policy has off.\n\n**Mirrors** `POST /admin/hardware-tokens` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The token is assigned.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such token in this realm's inventory.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `409`:#{
+        `description`:"The token is already assigned or retired.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `assignOathToken`(@js(#{`examples`:#[#{`key`:"manufacturer/987654321/12345678",`username`:"alice"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The token, `<vendor>/<serial>/<key id>`.",`maxLength`:260}) `key`: string;
+    @js(#{`description`:"The person it is given to.",`maxLength`:256}) `username`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `token`: OathTokenAdminRow
+  },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/hardware-tokens/remove-oath",
+  "post",
+  #{
+    `operationId`:"removeOathToken",
+    `summary`:"Remove an unassigned OATH token from the inventory (#1955)",
+    `description`:"Removes a token imported by mistake, or a retired one. An assigned token is refused (409): it is retired by reporting its hardware token lost (`reportHardwareTokenLost`), which also takes the secret off its holder's entry. 404 for no such token.\n\n**Mirrors** `POST /admin/hardware-tokens` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The token is removed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such token in this realm's inventory.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `409`:#{
+        `description`:"The token is assigned.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `removeOathToken`(@js(#{`examples`:#[#{`key`:"manufacturer/987654321/12345678"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The token, `<vendor>/<serial>/<key id>`.",`maxLength`:260}) `key`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `key`: string
+  },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/hardware-tokens/import-yubiotp",
+  "post",
+  #{
+    `operationId`:"importYubiOtpCsv",
+    `summary`:"Import a YubiKey OTP CSV (#1955)",
+    `description`:"Reads a CSV of serial, modhex public id, hexadecimal private id and hexadecimal AES key, and keeps each row as an UNASSIGNED YubiKey OTP. A file in the clear is refused in product mode unless yubiotp.allowPlaintextImport is on. The secrets are sealed when the file is accepted, and the file is not kept. A row that cannot be imported is in `skipped` with the reason.\n\n**Mirrors** `POST /admin/hardware-tokens` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"What was imported and what was skipped.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The file was refused whole; `errors` says why and nothing was imported.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `importYubiOtpCsv`(@js(#{`examples`:#[#{`csv`:"serial,public_id,private_id,key"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The CSV text. Columns are serial, modhex public id, hexadecimal private id and hexadecimal AES key.",`maxLength`:4194304}) `csv`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `imported`: { `serial`: string; `publicId`: string }[];
+    `skipped`: { `serial`: string; `why`: string }[]
+  },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/hardware-tokens/assign-yubiotp",
+  "post",
+  #{
+    `operationId`:"assignYubiOtp",
+    `summary`:"Assign an imported YubiKey OTP to a person (#1955)",
+    `description`:"Gives an unassigned YubiKey OTP to a named person. `otp` is one password the key types, and it is spent, so the same touch cannot also sign in. The AES key stays on this service, so later sign-ins are amr `otp` and never `hwk`. The hardware token register records evidence `yubiotp-import`. 404 for no such serial, 409 for one already assigned, 400 when yubiotp.offered is off or the OTP does not match.\n\n**Mirrors** `POST /admin/hardware-tokens` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The token is assigned.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such serial in this realm's inventory.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `409`:#{
+        `description`:"The token is already assigned.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `assignYubiOtp`(@js(#{`examples`:#[#{`serial`:"12345678",`username`:"alice",`otp`:"cccccc"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The token's serial.",`maxLength`:64}) `serial`: string;
+    @js(#{`description`:"The person it is given to.",`maxLength`:256}) `username`: string;
+    @js(#{`description`:"One OTP the key types, which is spent.",`maxLength`:64}) `otp`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `token`: { `serial`: string; `publicId`: string; `holder`: string; `status`: string }
+  },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/hardware-tokens/remove-yubiotp",
+  "post",
+  #{
+    `operationId`:"removeYubiOtp",
+    `summary`:"Remove an unassigned YubiKey OTP from the inventory (#1955)",
+    `description`:"Removes a YubiKey OTP imported by mistake. An assigned one is refused (409): report the hardware token lost, which also takes the secret off its holder's entry. 404 for no such serial.\n\n**Mirrors** `POST /admin/hardware-tokens` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The token is removed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such serial in this realm's inventory.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `409`:#{
+        `description`:"The token is assigned.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `removeYubiOtp`(@js(#{`examples`:#[#{`serial`:"12345678"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The token's serial.",`maxLength`:64}) `serial`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `serial`: string
+  },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/hardware-tokens/ykval-client-add",
+  "post",
+  #{
+    `operationId`:"addYkvalClient",
+    `summary`:"Create a YK-VAL client (#1955)",
+    `description`:"Creates a client that may call GET and POST /wsapi/2.0/verify. `id` is 1 to 16 digits. The HMAC-SHA1 key is in `key` and is shown once; it is not logged. The endpoint itself stays off until yubiotp.ykval is on.\n\n**Mirrors** `POST /admin/hardware-tokens` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The client is created and its key is shown once.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The id was refused; `errors` says why.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `addYkvalClient`(@js(#{`examples`:#[#{`id`:"1"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The client id, 1 to 16 digits.",`maxLength`:16,`pattern`:"^[0-9]{1,16}$",`x-handler-refuses`:#["pattern"]}) `id`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `id`: string;
+    @js(#{`description`:"The HMAC-SHA1 key, base64, shown once."}) `key`: string
+  },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/hardware-tokens/ykval-client-remove",
+  "post",
+  #{
+    `operationId`:"removeYkvalClient",
+    `summary`:"Remove a YK-VAL client (#1955)",
+    `description`:"Removes a YK-VAL client. 404 for no such id.\n\n**Mirrors** `POST /admin/hardware-tokens` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The client is removed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such client.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `removeYkvalClient`(@js(#{`examples`:#[#{`id`:"1"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The client id.",`maxLength`:16}) `id`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `id`: string
+  },
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+// #1955 P6: DIRECTORY → OpenPGP KEYS (`mgmt-api/openpgp_api.ts`).
+@hoisted model OpenPgpAdminPerson {
+  `username`: string;
+  @js(#{`description`:"The address on the person's entry."}) `mail`: string;
+  `key`: OpenPgpKeyView | null;
+  `challenge`: OpenPgpChallengeView | null;
+  `wkd`: OpenPgpWkdView;
+  `mailEncryption`: OpenPgpMailView
+}
+
+@hoisted model OpenPgpAdminView {
+  @js(#{`description`:"The person asked about; empty for none."}) `user`: string;
+  @js(#{`description`:"Whether `user` names a person of this realm."}) `found`: boolean;
+  `person`: OpenPgpAdminPerson | null;
+  @js(#{`description`:"The realm's Web Key Directory: its switch and the domains it serves."}) `wkd`: { `enabled`: boolean; `domains`: (string)[] }
+}
+
+@hoisted model OpenPgpAdminAnswer {
+  `ok`: boolean;
+  `message`: string;
+  @js(#{`description`:"`challenge`: the text the person signs, and when it lapses; null for every other act."}) `challenge`: OpenPgpChallengeView | null;
+  `view`: OpenPgpAdminView
+}
+
+@endpoint("/admin-api/openpgp",
+  "get",
+  #{
+    `operationId`:"getOpenPgpKeys",
+    `summary`:"One person's OpenPGP key and mail encryption (#1955)",
+    `description`:"Everything Directory → OpenPGP keys draws: with `user`, that person's registered OpenPGP key, their outstanding registration challenge, their Web Key Directory publication, their S/MIME certificate and how mail to them is encrypted; and the realm's Web Key Directory switch and domains.\n\n**Mirrors** `GET /admin/openpgp` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The view.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"user",`in`:"query",`required`:false,`schema`:null,`description`:"The person whose OpenPGP key, publication and mail encryption to draw; empty for the realm's Web Key Directory alone."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getOpenPgpKeys`(@js(#{`maxLength`:256,`examples`:#["alice"]}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: OpenPgpAdminView,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/openpgp/challenge",
+  "post",
+  #{
+    `operationId`:"issueOpenPgpChallenge",
+    `summary`:"Issue a person an OpenPGP registration challenge (#1955)",
+    `description`:"A challenge for `user` to sign with `gpg --clearsign` (on a YubiKey OpenPGP card the card signs), replacing any earlier one, good for `openpgp.challengeLifetimeS`. Hand it to the person; their signature is what `registerOpenPgpKey` takes. Refused for a person with no mail address (STS-OPENPGP-0006).\n\n**Mirrors** `POST /admin/openpgp` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"Done: the sentence, and the person as they now are.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such person in this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `500`:#{
+        `description`:"The act verified but could not be written, or threw.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `issueOpenPgpChallenge`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person, by username.",`maxLength`:256}) `user`: string
+  },
+  `responses/200/content/application~1json/schema`: OpenPgpAdminAnswer,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/500/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/openpgp/register",
+  "post",
+  #{
+    `operationId`:"registerOpenPgpKey",
+    `summary`:"Register a person's OpenPGP key on their proof (#1955)",
+    `description`:"`publicKey` (one armored public key) and `signed` (the person's outstanding challenge signed with `gpg --clearsign`): the key must be neither revoked nor expired, use an algorithm `openpgp.algorithms` names (RFC 9980 composites ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ML-KEM-768+X25519 and ML-KEM-1024+X448, then Ed25519, Ed448, ECDSA and ECDH on P-256 to P-521, X25519, X448, and RSA of `openpgp.minRsaBits`), carry a valid user id with the entry's address, and have signed exactly the challenge since it was issued. `openpgp.pqcOnly` narrows a new registration to the composites. It replaces any key the person had.\n\n**Mirrors** `POST /admin/openpgp` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"Done: the sentence, and the person as they now are.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such person in this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `500`:#{
+        `description`:"The act verified but could not be written, or threw.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `registerOpenPgpKey`(@js(#{`examples`:#[#{`user`:"alice",`publicKey`:"-----BEGIN PGP PUBLIC KEY BLOCK-----",`signed`:"-----BEGIN PGP SIGNED MESSAGE-----"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person, by username.",`maxLength`:256}) `user`: string;
+    @js(#{`description`:"The armored OpenPGP public key.",`maxLength`:65536}) `publicKey`: string;
+    @js(#{`description`:"The person's challenge, signed with gpg --clearsign.",`maxLength`:16384}) `signed`: string
+  },
+  `responses/200/content/application~1json/schema`: OpenPgpAdminAnswer,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/500/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/openpgp/remove",
+  "post",
+  #{
+    `operationId`:"removeOpenPgpKey",
+    `summary`:"Remove a person's OpenPGP key (#1955)",
+    `description`:"Removes the key from `user`'s entry, and so from the Web Key Directory; a mail choice of `openpgp` becomes `none`.\n\n**Mirrors** `POST /admin/openpgp` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"Done: the sentence, and the person as they now are.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such person in this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `500`:#{
+        `description`:"The act verified but could not be written, or threw.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `removeOpenPgpKey`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person, by username.",`maxLength`:256}) `user`: string
+  },
+  `responses/200/content/application~1json/schema`: OpenPgpAdminAnswer,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/500/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/openpgp/publish",
+  "post",
+  #{
+    `operationId`:"publishOpenPgpKey",
+    `summary`:"Publish a person's OpenPGP key in the Web Key Directory (#1955)",
+    `description`:"The person's choice, made for them: the Web Key Directory answers their key for their address, where the realm turned it on (`openpgp.wkd`) and serves the address's domain.\n\n**Mirrors** `POST /admin/openpgp` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"Done: the sentence, and the person as they now are.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such person in this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `500`:#{
+        `description`:"The act verified but could not be written, or threw.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `publishOpenPgpKey`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person, by username.",`maxLength`:256}) `user`: string
+  },
+  `responses/200/content/application~1json/schema`: OpenPgpAdminAnswer,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/500/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/openpgp/withdraw",
+  "post",
+  #{
+    `operationId`:"withdrawOpenPgpKey",
+    `summary`:"Stop publishing a person's OpenPGP key (#1955)",
+    `description`:"The Web Key Directory answers nothing for the person's address.\n\n**Mirrors** `POST /admin/openpgp` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"Done: the sentence, and the person as they now are.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such person in this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `500`:#{
+        `description`:"The act verified but could not be written, or threw.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `withdrawOpenPgpKey`(@js(#{`examples`:#[#{`user`:"alice"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person, by username.",`maxLength`:256}) `user`: string
+  },
+  `responses/200/content/application~1json/schema`: OpenPgpAdminAnswer,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/500/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/openpgp/mail-encryption",
+  "post",
+  #{
+    `operationId`:"setMailEncryption",
+    `summary`:"Set how mail to a person is encrypted (#1955)",
+    `description`:"`choice`: `none`, `openpgp` (their key must have an encryption key valid now) or `smime` (their userSMIMECertificate must hold a certificate that can receive).\n\n**Mirrors** `POST /admin/openpgp` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"Done: the sentence, and the person as they now are.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such person in this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `500`:#{
+        `description`:"The act verified but could not be written, or threw.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setMailEncryption`(@js(#{`examples`:#[#{`user`:"alice",`choice`:"openpgp"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person, by username.",`maxLength`:256}) `user`: string;
+    @js(#{`description`:"`none`, `openpgp` or `smime`.",`maxLength`:16}) `choice`: string
+  },
+  `responses/200/content/application~1json/schema`: OpenPgpAdminAnswer,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/500/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/openpgp/smime",
+  "post",
+  #{
+    `operationId`:"setSmimeCertificate",
+    `summary`:"Set a person's S/MIME certificate (#1955)",
+    `description`:"`certificate`: one PEM or base64 DER certificate that can receive S/MIME now and names the entry's address; empty removes it (and a mail choice of `smime` becomes `none`).\n\n**Mirrors** `POST /admin/openpgp` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"Done: the sentence, and the person as they now are.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such person in this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `500`:#{
+        `description`:"The act verified but could not be written, or threw.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `setSmimeCertificate`(@js(#{`examples`:#[#{`user`:"alice",`certificate`:""}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person, by username.",`maxLength`:256}) `user`: string;
+    @js(#{`description`:"The certificate; empty removes it.",`maxLength`:16384}) `certificate`: string
+  },
+  `responses/200/content/application~1json/schema`: OpenPgpAdminAnswer,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/500/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+// #1955 P2: THE PIV ENROLMENT FORM AND ESCROWED KEYS (`mgmt-api/hardware_tokens_api.ts`,
+// `common/piv_enrolment.ts`).
+@hoisted model PivAdminRules {
+  @js(#{`description`:"The PIV slot profiles this realm's EST may issue (est.allowedProfiles)."}) `profiles`: (string)[];
+  @js(#{`description`:"Whether a PIV profile needs a YubiKey PIV attestation (piv.requireAttestation)."}) `requireAttestation`: boolean;
+  @js(#{`description`:"Whether piv-key-management keys may be escrowed (piv.keyEscrow)."}) `keyEscrow`: boolean
+}
+
+@hoisted model PivEscrowedAdminRow {
+  @js(#{`description`:"The certificate's serial, lower-case hex: what `recoverEscrowedPivKey` names."}) `serialHex`: string;
+  `profile`: string;
+  `subject`: string;
+  `notAfter`: string;
+  `issuedAt`: string;
+  @js(#{`description`:"Whether the certificate was revoked; its escrowed key is still recoverable."}) `revoked`: boolean
+}
+
+@endpoint("/admin-api/hardware-tokens/enrol-piv",
+  "post",
+  #{
+    `operationId`:"enrolPivCertificate",
+    `summary`:"Issue a PIV slot certificate to a person (#1955)",
+    `description`:"The console's PIV enrolment form, for a machine: issues `username` a certificate under one of the four PIV slot profiles (`piv-auth` 9a, `piv-sign` 9c, `piv-key-management` 9d, `piv-card-auth` 9e) from a PKCS#10 request (`csr`, PEM) over the EST Issuing CA, held to `est.allowedProfiles`. With the key's YubiKey PIV attestation — the slot's attestation certificate (`attestationCertificate`) and the f9 attestation certificate (`attestationIssuer`), PEM — the attestation is verified against the realm's PIV attestation anchors and its PIN and touch policy, the YubiKey is recorded among the realm's hardware tokens, and the certificate earns hwk and sc at sign-in. An attestation that does not verify is refused. `piv.requireAttestation` refuses a request without one.\n\n**Mirrors** `POST /admin/hardware-tokens` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The certificate issued.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request, the profile or the attestation was refused; `errors` says why and nothing was issued.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such person in this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `409`:#{
+        `description`:"The person already holds as many enrolled certificates as the realm allows.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The certificate could not be issued or recorded.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `enrolPivCertificate`(@js(#{`examples`:#[#{`username`:"alice",`profile`:"piv-auth",`csr`:"-----BEGIN CERTIFICATE REQUEST-----\n...\n-----END CERTIFICATE REQUEST-----"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person the certificate is for.",`maxLength`:256}) `username`: string;
+    @js(#{`description`:"piv-auth, piv-sign, piv-key-management or piv-card-auth.",`maxLength`:64,`enum`:#["piv-auth","piv-sign","piv-key-management","piv-card-auth"],`x-refused-by-handler`:true}) `profile`: string;
+    @js(#{`description`:"The PKCS#10 certificate request, PEM. A PEM `CERTIFICATE REQUEST` block (or base64 DER) holding a readable PKCS#10 request, as `ykman piv certificates request` writes it.",`maxLength`:32768}) `csr`: string;
+    @js(#{`description`:"The slot's attestation certificate, PEM (ykman piv keys attest).",`maxLength`:32768}) `attestationCertificate`?: string;
+    @js(#{`description`:"The f9 attestation certificate, PEM (ykman piv certificates export f9), and any intermediate after it.",`maxLength`:32768}) `attestationIssuer`?: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    @js(#{`description`:"The issued certificate's serial, lower-case hex."}) `serialHex`: string;
+    `profile`: string;
+    `certificatePem`: string;
+    `chainPem`: (string)[];
+    @js(#{`description`:"Whether a YubiKey PIV attestation of the key verified."}) `attested`: boolean;
+    @js(#{`description`:"The hardware token the certificate was recorded on, or empty."}) `token`: string
+  },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/hardware-tokens/recover-key",
+  "post",
+  #{
+    `operationId`:"recoverEscrowedPivKey",
+    `summary`:"Recover a person's escrowed PIV key-management key (#1955)",
+    `description`:"Answers the escrowed private key of `username`'s piv-key-management certificate `serial` (piv.keyEscrow), so mail encrypted to it can be decrypted after the card is lost. Admin Write is not enough: the access-control policy decides it (resource `piv-key-escrow`, action `recover-key`), and the built-in policy permits a caller holding PIV_KEY_RECOVERY, a member of the group roles.pivKeyRecoveryGroup names. Audited (`piv-escrow.recover`) and told to the person over CAEP. Sent with Cache-Control: no-store.\n\n**Mirrors** `POST /admin/hardware-tokens` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The escrowed key and its certificate.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request was refused.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"The caller signed in longer ago than account.recentAuthMinutes allows for a recovery (RFC 9470 `insufficient_user_authentication`, with `max_age`): sign in again and resend.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The access-control policy did not permit the recovery.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No escrowed key is held for that certificate of that person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The escrowed key could not be opened.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `recoverEscrowedPivKey`(@js(#{`examples`:#[#{`username`:"alice",`serial`:"1a2b3c"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person whose key it is.",`maxLength`:256}) `username`: string;
+    @js(#{`description`:"The escrowed certificate's serial, hex.",`maxLength`:64}) `serial`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `serialHex`: string;
+    @js(#{`description`:"The escrowed private key, PEM."}) `privateKeyPem`: string;
+    `certificatePem`: string;
+    `chainPem`: (string)[]
+  },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@hoisted model SshCertificateAdminRow {
+  @js(#{`description`:"The serial, lower-case hex: what `revokeUserSshCertificate` names."}) `serialHex`: string;
+  @js(#{`description`:"The certified key's OpenSSH type."}) `keyType`: string;
+  @js(#{`description`:"The certified key's SHA256 fingerprint."}) `keyFingerprint`: string;
+  `principals`: string[];
+  `issuedAt`: string;
+  `notAfter`: string;
+  @js(#{`description`:"Whether verified hardware evidence covered the key."}) `hardwareBound`: boolean;
+  @js(#{`description`:"`classical`, or `ssh-mldsa-65` for a certificate the ML-DSA authority signed."}) `authority`: string;
+  `revoked`: boolean;
+  @js(#{`description`:"When it was revoked; empty for one that was not."}) `revokedAt`: string
+}
+
+@endpoint("/admin-api/hardware-tokens/revoke-ssh",
+  "post",
+  #{
+    `operationId`:"revokeUserSshCertificate",
+    `summary`:"Revoke a person's SSH user certificate",
+    `description`:"Revokes the SSH user certificate `serial` of `username` and rebuilds the realm's OpenSSH KRL, which lists it until it expires. The serial must be that person's. 404 for nobody of that name or a serial that is not theirs. Acting on a Security Administrator's certificate needs admin:security.\n\n**Mirrors** `POST /admin/hardware-tokens` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The certificate is revoked.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request was refused.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"Nobody of that name, or no certificate of theirs with that serial.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The revocation could not be recorded.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `revokeUserSshCertificate`(@js(#{`examples`:#[#{`username`:"alice",`serial`:"1a2b3c"}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person whose certificate it is.",`maxLength`:256}) `username`: string;
+    @js(#{`description`:"The certificate's serial, hex.",`maxLength`:64}) `serial`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `serialHex`: string
+  },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/hardware-tokens/issue-ssh",
+  "post",
+  #{
+    `operationId`:"issueUserSshCertificate",
+    `summary`:"Issue an SSH user certificate to a person (#2071)",
+    `description`:"An administrator certifies one OpenSSH public key for the person `username` names, through the same core the person's own `POST /account-api/ssh/certificates` uses: the principals are that person's uid, or groups of theirs the realm offers as principals (pki.sshGroupPrincipals), each a separate decision of the access-control policy about THEM; none given is their uid. A security key's attestation, with the challenge ssh-keygen was given, earns the longer lifetime; any other key the shorter one (pki.sshSoftwareLifetimeSeconds). The certificate is written onto the person's entry (`stsSshUserCertificate`, the master copy) and recorded in the realm's register before it is answered, and the audit row names the administrator. The certificate is public; it is answered once here and listed, without the line, by `getUserSshCertificates`. 404 for nobody of that name, 403 for a principal the policy refuses or a group that cannot be one, 400 for a key or lifetime that is refused, 503 when the realm has no SSH user CA or the certificate could not be recorded. Acting on a Security Administrator's account needs admin:security.\n\n**Mirrors** `POST /admin/hardware-tokens` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The certificate, issued and written onto the person's entry.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The key, the principals or the lifetime was refused; nothing was issued.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"A principal the policy refused, or a group that cannot be one.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"Nobody of that name in this realm's directory.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The realm has no SSH user CA, or the certificate could not be recorded.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `issueUserSshCertificate`(@js(#{`examples`:#[#{`username`:"alice",`publicKey`:"ssh-ed25519 invalid",`principals`:#["alice"]}]}) `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The person the certificate is issued to.",`maxLength`:256}) `username`: string;
+    @js(#{`description`:"One OpenSSH public key line; certificate keys and authorized-key options are not accepted. Exactly one line of an OpenSSH public key of a supported type (`<type> <base64> [comment]`, the first word matching the key's own type); an OpenSSH certificate, or a key with authorized-keys options, is refused.",`maxLength`:8192}) `publicKey`: string;
+    @js(#{`description`:"The principals: a list, or the console's text separated by commas. Each must be the person's uid or a group of theirs that pki.sshGroupPrincipals names; none is their uid."}) `principals`?: string[] | string;
+    @js(#{`description`:"Certificate lifetime in seconds, or the console's text of one; empty or absent is pki.sshSoftwareLifetimeSeconds. At most that for an ordinary key, and pki.sshHardwareLifetimeSeconds with verified hardware evidence."}) `lifetimeS`?: integer | string;
+    @js(#{`description`:"Base64 of the OpenSSH security-key attestation file (`ssh-keygen -O write-attestation=`), for an `sk-*` key.",`maxLength`:87384}) `attestation`?: string;
+    @js(#{`description`:"Base64 of the challenge ssh-keygen was given (`-O challenge=`), which the attestation signed; required with `attestation`.",`maxLength`:2048}) `attestationChallenge`?: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    @js(#{`description`:"Who it was issued to."}) `username`: string;
+    @js(#{`description`:"The OpenSSH user certificate, in authorized-key format."}) `certificate`: string;
+    @js(#{`description`:"The serial, lower-case hex: what `revokeUserSshCertificate` names."}) `serialHex`: string;
+    @js(#{`description`:"Seconds since the epoch."}) `validAfter`: integer;
+    @js(#{`description`:"Seconds since the epoch."}) `validBefore`: integer;
+    @js(#{`description`:"Whether verified hardware evidence covered the key."}) `hardwareBound`: boolean;
+    @js(#{`description`:"The ML-DSA certificate issued beside the classical one, where pki.sshUserCaPqcAlongsideClassical is on."}) `pqcCertificate`?: string;
+    `pqcSerialHex`?: string
+  },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+// #2071: THE IMPORTED YUBIKEY OTP INVENTORY (`common/yubiotp_store.ts`),
+// Directory → Hardware tokens' YubiKey OTP tab. Never a key.
+@hoisted model YubiOtpTokenAdminRow {
+  @js(#{`description`:"The serial printed on the YubiKey: what `assignYubiOtp` and `removeYubiOtp` name."}) `serial`: string;
+  @js(#{`description`:"The modhex public identity the key types first."}) `publicId`: string;
+  @js(#{`description`:"`unassigned`, `assigned` or `retired` (its hardware token was reported lost, or its holder gave it up)."}) `status`: string;
+  @js(#{`description`:"Who it is assigned to, by username; empty while unassigned."}) `holder`: string;
+  `importedAt`: string;
+  `assignedAt`: string;
+  `retiredAt`: string
+}
+
+@endpoint("/admin-api/hardware-tokens/yubiotp",
+  "get",
+  #{
+    `operationId`:"getYubiOtpTokens",
+    `summary`:"The realm's imported YubiKey OTPs (#2071)",
+    `description`:"Directory → Hardware tokens' YubiKey OTP tab: `tokens`, one page of the YubiKey OTPs administrators imported from a CSV — serial, public identity, status (`unassigned`, `assigned`, `retired`) and who holds it — newest first, with `paging`. `q` naming a person answers the tokens on THEIR ENTRY (`stsYubiOtpToken`, the master copy), which is what a person's YubiKey OTP sub-tab lists; no search walks the directory. `capped` as `getHardwareTokens` has it. No key is ever in this answer.\n\n**Mirrors** `GET /admin/hardware-tokens` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The page of tokens.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"q",`in`:"query",`required`:false,`schema`:null,`description`:"A serial, matched exactly, or a username for the YubiKey OTPs on that person's entry; empty for every token."},
+      #{`name`:"status",`in`:"query",`required`:false,`schema`:null,`description`:"`unassigned`, `assigned` or `retired`; empty for all three."},
+      #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Which page; a page past the end answers the last one."},
+      #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page, 50 by default and at most 300."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getYubiOtpTokens`(@js(#{`maxLength`:256,`examples`:#["12345678"]}) `parameters/0/schema`: string,
+  `parameters/1/schema`: "" | "unassigned" | "assigned" | "retired",
+  @js(#{`minimum`:1,`examples`:#[1]}) `parameters/2/schema`: integer,
+  @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/3/schema`: integer,
+  `responses/200/content/application~1json/schema`: {
+    `tokens`: (YubiOtpTokenAdminRow)[];
+    `paging`: WithPagePagesPerPageEtc8;
+    `capped`: boolean;
+    `q`: string;
+    `status`: string
+  },
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/hardware-tokens/ssh-certificates",
+  "get",
+  #{
+    `operationId`:"getUserSshCertificates",
+    `summary`:"A person's SSH user certificates",
+    `description`:"The SSH user certificates issued to `username` that have not expired, newest first, revoked ones marked: serial, key type and fingerprint, principals, validity, whether hardware evidence covered the key, and which authority signed it. Never a key; revoking one is `revokeUserSshCertificate`.\n\n**Mirrors** `GET /admin/hardware-tokens` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The certificates.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"username",`in`:"query",`required`:true,`schema`:null,`description`:"The person whose SSH certificates to list."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getUserSshCertificates`(@js(#{`maxLength`:256,`examples`:#["alice"]}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: {
+    `username`: string;
+    `certificates`: (SshCertificateAdminRow)[]
+  },
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
+@endpoint("/admin-api/hardware-tokens/escrowed",
+  "get",
+  #{
+    `operationId`:"getEscrowedPivKeys",
+    `summary`:"A person's escrowed PIV key-management certificates (#1955)",
+    `description`:"The piv-key-management certificates of `username` whose keys this service generated and keeps in escrow (piv.keyEscrow): serial, subject, validity and whether each was revoked. Never a key; recovering one is `recoverEscrowedPivKey`.\n\n**Mirrors** `GET /admin/hardware-tokens` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The escrowed certificates.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"username",`in`:"query",`required`:true,`schema`:null,`description`:"The person whose escrowed certificates to list."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getEscrowedPivKeys`(@js(#{`maxLength`:256,`examples`:#["alice"]}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: {
+    `username`: string;
+    `escrowed`: (PivEscrowedAdminRow)[]
+  },
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+
 @endpoint("/admin-api/post-login-activities",
   "get",
   #{
     `operationId`:"getPostLoginActivities",
     `summary`:"Started post-login activities in this realm (#1111)",
-    `description`:"Everything Directory → Post-login activities draws: `started`, every post-login activity started in the realm, newest first — `id`, `activity`, `groups` (their DNs; empty for the whole realm), `intervalDays`, `maxMails`, `perRun`, `state` (`running`, `paused`, `ended`), who started and last changed it and when — each with `run`, what its scheduler job has done (`passes` over the population, `read`, `mailed`, `notDue`, `heldBack`, `refused`, `lastRunAt`, `lastSummary`); the `activities` an administrator may start, the `limits` of the numbers and of `groups`, whether a mail transport is `mailAvailable`, whether any post-login profile is `activityEnabled` (the POLICY asking anybody by itself; a running started activity asks its own people at sign-in whatever it says, #1126), the job and how often it runs; and `groupChooser`, the start form's group search (#1123): `chosen` (the `groups` asked, each resolved — `found` false for a name this realm does not have) and `pane`, one page of the groups whose cn or DN contains `groupq`, 20 from `groupfrom` (a stale offset is clamped to the first page), the chosen ones left out (`total`, `matched`, `from`, `shown`: each `dn` and `cn`). The search reads the directory's group index, never its people. Who was mailed and where each person stands is the reports application's postLoginProgress source, not this operation.\n\n**Mirrors** `GET /admin/post-login-activities` on the admin console.",
+    `description`:"Everything Directory → Post-login activities draws: `started`, every post-login activity started in the realm, newest first — `id`, `activity`, `groups` (their DNs; empty for the whole realm), `intervalDays`, `maxMails`, `perRun`, `state` (`running`, `paused`, `ended`), who started and last changed it and when — each with `run`, what its scheduler job has done (`passes` over the population, `read`, `mailed`, `notDue`, `heldBack`, `refused`, `lastRunAt`, `lastSummary`); the `activities` an administrator may start (`pqc-passkey-migration`, `pqc-mail-encryption`, `piv-reissue`; #2009), the `limits` of the numbers and of `groups`, whether a mail transport is `mailAvailable`, whether any post-login profile is `activityEnabled` for the passkey migration (the POLICY asking anybody by itself; a running started activity asks its own people at sign-in whatever it says, #1126) and `enabledActivities`, every activity some profile's own switch turns on, the job and how often it runs; and `groupChooser`, the start form's group search (#1123): `chosen` (the `groups` asked, each resolved — `found` false for a name this realm does not have) and `pane`, one page of the groups whose cn or DN contains `groupq`, 20 from `groupfrom` (a stale offset is clamped to the first page), the chosen ones left out (`total`, `matched`, `from`, `shown`: each `dn` and `cn`). The search reads the directory's group index, never its people. Who was mailed and where each person stands is the reports application's postLoginProgress source, not this operation.\n\n**Mirrors** `GET /admin/post-login-activities` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -44406,6 +49666,7 @@ op `getPostLoginActivities`(@js(#{`maxLength`:256,`examples`:#["staff"]}) `param
     };
     `mailAvailable`?: boolean;
     `activityEnabled`?: boolean;
+    `enabledActivities`?: (string)[];
     `groupChooser`?: {
       `search`?: string;
       `chosen`?: ({
@@ -44460,7 +49721,7 @@ op `getPostLoginActivities`(@js(#{`maxLength`:256,`examples`:#["staff"]}) `param
   #{
     `operationId`:"startPostLoginActivity",
     `summary`:"Start a post-login activity",
-    `description`:"Starts a post-login activity in this realm. AT SIGN-IN, from now, each person it reaches is asked to do it (#1126), under the rules of the post-login profile that reaches them — even where that profile is off, unless it is a NAMED profile that is off, which excludes them. BY MAIL, from the next run of the scheduler job `post-login.activity-mail` (every few minutes, or Run now on Monitoring → Scheduler) each person the activity is DUE for — it reaches them, the realm can make the passkey, they have not done it — is mailed at the address on their entry a reminder to sign in, at most `maxMails` times and never twice inside `intervalDays`. The mail's one link opens the sign-in page; it carries no credential, and the post-login activity does the registration. `groups` narrows the people to the members of those groups: their UNION, a person in two of them read and mailed once; none means everybody in the realm. A group this realm does not have is refused (STS-AUTHN-0530); a second started activity for the same activity and the same groups is refused (STS-AUTHN-0492); bad values are STS-AUTHN-0490.\n\n**Mirrors** `POST /admin/post-login-activities` on the admin console.",
+    `description`:"Starts a post-login activity in this realm. AT SIGN-IN, from now, each person it reaches is asked to do it (#1126), under the rules of the post-login profile that reaches them — even where that profile is off, unless it is a NAMED profile that is off, which excludes them. BY MAIL, from the next run of the scheduler job `post-login.activity-mail` (every few minutes, or Run now on Monitoring → Scheduler) each person the activity is DUE for — it reaches them, the realm can make what it asks for, they have not done it — is mailed at the address on their entry a reminder to sign in, at most `maxMails` times and never twice inside `intervalDays`. `activity` is which one (#2009): `pqc-passkey-migration` (an ML-DSA passkey, the default), `pqc-mail-encryption` (an ML-KEM OpenPGP key or S/MIME certificate) or `piv-reissue` (a new PIV slot certificate from a post-quantum issuer, or before one expires), each mailed with its own message and asked under its own block of the post-login profile's rules. The mail's one link opens the sign-in page; it carries no credential, and the post-login activity does the work. `groups` narrows the people to the members of those groups: their UNION, a person in two of them read and mailed once; none means everybody in the realm. A group this realm does not have is refused (STS-AUTHN-0530); a second started activity for the same activity and the same groups is refused (STS-AUTHN-0492); bad values are STS-AUTHN-0490.\n\n**Mirrors** `POST /admin/post-login-activities` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -44489,7 +49750,7 @@ op `startPostLoginActivity`(@js(#{
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The post-login activity."}) `activity`?: "pqc-passkey-migration";
+    @js(#{`description`:"The post-login activity: `pqc-passkey-migration` (a post-quantum passkey, the default), `pqc-mail-encryption` (a post-quantum mail-encryption key: OpenPGP or S/MIME) or `piv-reissue` (a new PIV slot certificate, #2009)."}) `activity`?: "pqc-passkey-migration" | "pqc-mail-encryption" | "piv-reissue";
     @js(#{
       `maxItems`:50,
       `description`:"Groups' cns or DNs, the people being the union of their members; empty or absent for everybody in the realm."
@@ -44610,7 +49871,7 @@ op `endPostLoginActivity`(@js(#{`examples`:#[#{`id`:"pla-AbCdEfGhIjKl"}]}) `requ
   #{
     `operationId`:"getAuditExport",
     `summary`:"Where this realm's audit events are delivered (#641)",
-    `description`:"Everything Monitoring → Audit export draws: each destination without its secrets, this process's queue and delivery counters, and the page's settings. Figures are this process. Each process delivers its own events.\n\n**Mirrors** `GET /admin/audit-export` on the admin console.",
+    `description`:"Everything Monitoring → Audit export draws: each destination without its secrets, this process's queue and delivery counters, and the page's settings. `withoutDestination` is true in product mode when this realm sends its audit log nowhere (export off, or no destination enabled; ASVS 5.0.0 16.4.3) and `auditExport.localDatabase` is off: a warning, not a refusal. `localDatabase` is true while the audit log this service keeps in its own store counts as a target (`auditExport.localDatabase`, the default), and `localDatabaseKept` whether this store keeps that log across a restart (postgres or MariaDB; ldif and memory hold it in memory). Figures are this process. Each process delivers its own events.\n\n**Mirrors** `GET /admin/audit-export` on the admin console.",
     `tags`:#["Monitoring"],
     `responses`:#{
       `200`:#{
@@ -44627,6 +49888,9 @@ op `endPostLoginActivity`(@js(#{`examples`:#[#{`id`:"pla-AbCdEfGhIjKl"}]}) `requ
 op `getAuditExport`(`responses/200/content/application~1json/schema`: {
     `thisProcess`?: boolean;
     `enabled`?: boolean;
+    `withoutDestination`?: boolean;
+    `localDatabase`?: boolean;
+    `localDatabaseKept`?: boolean;
     `job`?: {`id`?: string; `kind`?: string; `scope`?: string};
     `destinations`?: (`WithIdNameType3`)[];
     `stats`?: {
@@ -44677,7 +49941,7 @@ op `addAuditExportDestination`(@js(#{
       `pattern`:"^[a-z0-9][a-z0-9-]{0,62}$",
       `description`:"The destination id. A letter or a digit, then lower-case letters, digits and hyphens. It does not change."
     }) `id`: string;
-    @js(#{`maxLength`:128,`description`:"What to call it on the page."}) `name`?: string;
+    @js(#{`maxLength`:128,`description`:"What to call it on the page.",`pattern`:"\\S",`x-handler-refuses`:#["pattern"]}) `name`?: string;
     @js(#{
       `description`:"syslog, file, webhook, splunk, or logrhythm. LogRhythm is the syslog adapter."
     }) `type`: "syslog" | "file" | "webhook" | "splunk" | "logrhythm";
@@ -44997,7 +50261,7 @@ op `testAuditExportDestination`(@js(#{`examples`:#[#{`id`:"siem"}]}) `requestBod
   #{
     `operationId`:"getBranding",
     `summary`:"This realm's sign-in appearance (#717)",
-    `description`:"Everything Server configuration → Sign-in appearance draws: the layout and the layouts there are, the four colours and the tones derived from them, the contrast of the text, the links and the button text against WCAG 2.2 AA (4.5:1), the display name, the logo's alternative text and link, the stored logo (its type, sides, size and digest, never its bytes), and the page's settings. `previewUrl` and `logo.src` are in this realm.\n\n**Mirrors** `GET /admin/sign-in-appearance` on the admin console.",
+    `description`:"Everything Server configuration → Sign-in appearance draws: the layout and the layouts there are, the light palette and the dark palette (each its four colours, the tones derived from them, and the contrast of the text, the links and the button text against WCAG 2.2 AA (4.5:1)), the display name, the logo's alternative text and link, the stored logo (its type, sides, size and digest, never its bytes), and the page's settings. `previewUrl` and `logo.src` are in this realm. The dark palette is `dark`; `colours` stays the light one.\n\n**Mirrors** `GET /admin/sign-in-appearance` on the admin console.",
     `tags`:#["Configuration"],
     `responses`:#{
       `200`:#{
@@ -45028,6 +50292,23 @@ op `getBranding`(`responses/200/content/application~1json/schema`: {
       `accent`?: numeric;
       `buttonText`?: numeric;
       `required`?: numeric
+    };
+    `dark`?: {
+      `colours`?: {`accent`?: string; `page`?: string; `card`?: string; `text`?: string};
+      `derived`?: {
+        `onAccent`?: string;
+        `muted`?: string;
+        `faint`?: string;
+        `dim`?: string;
+        `border`?: string;
+        `rule`?: string
+      };
+      `contrast`?: {
+        `text`?: numeric;
+        `accent`?: numeric;
+        `buttonText`?: numeric;
+        `required`?: numeric
+      }
     };
     `displayName`?: string;
     `logoAlt`?: string;
@@ -45109,7 +50390,7 @@ op `uploadBrandingLogo`(@js(#{`maxLength`:160,`examples`:#["Our company logo"]})
   #{
     `operationId`:"saveBranding",
     `summary`:"Change this realm's sign-in appearance",
-    `description`:"Writes the `branding.*` settings named, in this realm: the default realm's are the process's overrides, a realm's are its own, as `POST /admin-api/config/set` would write them. They are judged TOGETHER, so a text colour and a card colour that pass only as a pair are taken as a pair, and nothing is written when any is refused: a colour that is not one, text or links below WCAG 2.2 AA (4.5:1) against the card, a link that is not https, an empty alternative text while a logo is set. A key that is not one of these eight is refused by name. branding.logoMaxBytes is the process's, set with `/config/set`.\n\n**Mirrors** `POST /admin/sign-in-appearance` on the admin console.",
+    `description`:"Writes the `branding.*` settings named, in this realm: the default realm's are the process's overrides, a realm's are its own, as `POST /admin-api/config/set` would write them. They are judged TOGETHER, so a text colour and a card colour that pass only as a pair are taken as a pair, and nothing is written when any is refused: a colour that is not one, text or links below WCAG 2.2 AA (4.5:1) against the card of the same palette, a link that is not https, an empty alternative text while a logo is set. The light palette is judged against the light card and the dark palette against the dark card. A key that is not one of these thirteen is refused by name. branding.logoMaxBytes is the process's, set with `/config/set`.\n\n**Mirrors** `POST /admin/sign-in-appearance` on the admin console.",
     `tags`:#["Configuration"],
     `responses`:#{
       `200`:#{
@@ -45157,6 +50438,22 @@ op `saveBranding`(@js(#{
       `description`:"The text on the card, `#rgb` or `#rrggbb`; stored as six lower-case digits."
     }) `branding.textColor`?: string;
     @js(#{
+      `maxLength`:7,
+      `description`:"Buttons, links and focus rings when the browser asks for a dark colour scheme, `#rgb` or `#rrggbb`; stored as six lower-case digits."
+    }) `branding.darkAccentColor`?: string;
+    @js(#{
+      `maxLength`:7,
+      `description`:"The page behind the card in a dark colour scheme, `#rgb` or `#rrggbb`; stored as six lower-case digits."
+    }) `branding.darkPageColor`?: string;
+    @js(#{
+      `maxLength`:7,
+      `description`:"The card in a dark colour scheme, `#rgb` or `#rrggbb`; stored as six lower-case digits."
+    }) `branding.darkCardColor`?: string;
+    @js(#{
+      `maxLength`:7,
+      `description`:"The text on the card in a dark colour scheme, `#rgb` or `#rrggbb`; stored as six lower-case digits."
+    }) `branding.darkTextColor`?: string;
+    @js(#{
       `maxLength`:80,
       `description`:"Shown beside the logo and in the document title. Text, never markup, and never translated. Empty for none."
     }) `branding.displayName`?: string;
@@ -45167,7 +50464,10 @@ op `saveBranding`(@js(#{
     @js(#{
       `maxLength`:2048,
       `description`:"An absolute https URL the logo links to, or empty for no link."
-    }) `branding.logoLinkUrl`?: string
+    }) `branding.logoLinkUrl`?: string;
+    @js(#{
+      `description`:"true: this realm's pages draw no footer and / is a blank page, so none names the product (#3010)."
+    }) `branding.hideProduct`?: boolean
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors190`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors190`,
@@ -45288,7 +50588,7 @@ op `getScimClients`(@js(#{`maxLength`:512,`examples`:#["no-such-client"]}) `para
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
-op `addScimClient`(@js(#{
+op `addScimClient`(@js(#{`description`:"`scopeMode` groups needs `scopeGroups`, `groupMode` selected needs `groups`, `scopeMode` filter needs a parseable `scopeFilter`, `authMethod` basic needs `username` and `password`, oauth2 needs `tokenEndpoint`, `oauthClientId` and `oauthClientSecret`, and `authMethod` none needs a TLS client certificate (`tlsSource` other than none).",
     `examples`:#[
       #{
         `identifier`:"partner-idp",
@@ -45379,7 +50679,7 @@ op `addScimClient`(@js(#{
       `maxLength`:32,
       `description`:"A service deployed as cells (#553): the jurisdiction the service provider is in, as the cell map spells one (us, eu, ca). Each person's home cell asks the issuance policy (release-attributes, purpose scim-provision) before pushing them there; a refusal leaves them out of scope. Empty is unknown, which the strict default never releases to. Ignored in a service that is one cell."
     }) `jurisdiction`?: string;
-    `cells`?: StringMax8192OrListOfStringMax20483
+    @js(#{`description`:"Each cell id is 1 to 64 characters from letters, digits, `.`, `_` and `-`, starting with a letter or digit; a string is split on commas and newlines."}) `cells`?: StringMax8192OrListOfStringMax20483
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors191`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors191`,
@@ -46265,6 +51565,120 @@ op `getPartnerSignals`(@js(#{`examples`:#["no-such-relationship"]}) `parameters/
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@endpoint("/admin-api/csp-reports",
+  "get",
+  #{
+    `operationId`:"getCspReports",
+    `summary`:"The Content Security Policy violations browsers reported for this realm",
+    `description`:"What browsers reported to this realm's `/web/csp-report` since this node's front process started (#2164): `total`, and `directives` — each with its `directive`, its `count` and when it was `lastAt` (at most 64 directives a realm, the rest counted as `other`). `path` is where this realm's pages report, `since` when counting began, `maxBodyBytes` and `perAddressPerMinute` the endpoint's limits, `forwarding` whether `cspReports.forwardUrl` is set and `notForwarded` how many reports were not forwarded because too many forwards were outstanding; and the settings the page draws. The counts are this node's and are not kept across a restart.",
+    `tags`:#["Service"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The CSP reports view.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getCspReports`(`responses/200/content/application~1json/schema`: {
+    `path`: string;
+    `since`: string;
+    `total`: integer;
+    `directives`: ({
+      `directive`: string;
+      `count`: integer;
+      `lastAt`: string
+    })[];
+    `maxBodyBytes`: integer;
+    `perAddressPerMinute`: integer;
+    `forwarding`: boolean;
+    `notForwarded`: integer;
+    `settings`?: `SettingsPageDrawsDescribedSame`
+  },
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/account-review",
+  "get",
+  #{
+    `operationId`:"getAccountReview",
+    `summary`:"The realm's dormant or disabled accounts, a page at a time",
+    `description`:"One page of Directory > Account review (ASVS 5.0.0 14.2.7): `list` is `dormant` (no activity — a sign-in, a refresh token redeemed, a sign-on session used again — for `account.dormantAfterDays`) or `disabled` (disabled for more than `account.disabledReviewAfterDays`). Each row names the person (`username`, `subject`), the day it is filed under, when they last signed in (`lastSignIn`) and what that time is (`basis`: an observed `sign-in`, a multi-factor sign-in recorded before 1.2.0 `mfa`, the account's creation `created`, or `backfill`), when tracking began (`tracked`), when the account was disabled (`disabledAt`), the days since (`idleDays`) and whether it is a service account. Read from an index kept by every activity and every write of a person's entry, never a walk of the directory: a page asks at most 400 index questions, each one shard of one day, and `complete: false` with `next` says the page stopped before the list's end. `next` is the cursor for `after`. Beside the rows: the settings in force, who the optional delete may also delete (`deleteIncludes`), whether it is on (`deleting`) and the settings the page draws. Listing deletes nobody.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The page.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"A list other than dormant or disabled, or a cursor no page handed back.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{
+        `name`:"list",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"Which list: `dormant` (the default) or `disabled`."
+      },
+      #{
+        `name`:"per",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"Rows per page, 50 by default."
+      },
+      #{
+        `name`:"after",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"Where the page starts: the `next` the page before answered."
+      }
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getAccountReview`(@js(#{`examples`:#["dormant"]}) `parameters/0/schema`: "dormant" | "disabled",
+  @js(#{`minimum`:1,`maximum`:500,`examples`:#[50]}) `parameters/1/schema`: integer,
+  @js(#{`maxLength`:256}) `parameters/2/schema`: string,
+  `responses/200/content/application~1json/schema`: {
+    `list`: "dormant" | "disabled";
+    `days`: integer;
+    `cutoff`: string;
+    `per`: integer;
+    `rows`: ({
+      `username`: string;
+      `subject`: string;
+      `day`: string;
+      `lastSignIn`: string | null;
+      `basis`: "sign-in" | "mfa" | "created" | "backfill";
+      `tracked`: string | null;
+      `disabledAt`: string | null;
+      `idleDays`: integer;
+      `service`: boolean
+    })[];
+    `next`: string;
+    `complete`: boolean;
+    `lookups`: integer;
+    `dormantAfterDays`: integer;
+    `disabledReviewAfterDays`: integer;
+    `deleteDormantAfterDays`: integer;
+    `deleteIncludes`: ("administrators" | "scim" | "federated")[];
+    `deleting`: boolean;
+    `settings`?: `SettingsPageDrawsDescribedSame`
+  },
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
 @endpoint("/admin-api/malware-scanning",
   "get",
   #{
@@ -46289,6 +51703,60 @@ op `getMalwareScanning`(`responses/200/content/application~1json/schema`: {
     `url`: string;
     `scanning`: boolean;
     `settings`?: `SettingsPageDrawsDescribedSame`
+  },
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@js(#{`description`:"One page of the user portal's column, in the sidebar's order."})
+@component
+model `PortalColumnPage` {
+  @js(#{`description`:"The offers.pages key. A setting portalPages.<key>, and any later portalPages.<key>.*, belongs to this page. The longest key wins, so accessRequest does not take accessRequests."})
+  `key`: string;
+  @js(#{`description`:"The page's path, /portal or under it."})
+  `path`: string;
+  @js(#{`description`:"The sidebar label, in the catalog's English."})
+  `label`: string;
+  @js(#{`description`:"The page heading, in the catalog's English."})
+  `heading`: string;
+  @js(#{`description`:"The catalog slug: the path after /portal, with / written as a dot, and overview for /portal."})
+  `slug`: string
+}
+
+@js(#{`description`:"One section of the user portal's column."})
+@component
+model `PortalColumnSection` {
+  @js(#{`description`:"The section's key in the portal catalog."})
+  `key`: string;
+  @js(#{`description`:"The section title, in the catalog's English."})
+  `title`: string;
+  @js(#{`description`:"What the section is, in the catalog's English."})
+  `what`: string;
+  @js(#{`description`:"The section's pages, in the sidebar's order."})
+  `pages`: (`PortalColumnPage`)[]
+}
+
+@endpoint("/admin-api/portal-pages",
+  "get",
+  #{
+    `operationId`:"getPortalPages",
+    `summary`:"Which pages of the user portal this realm shows",
+    `description`:"The Portal pages settings, grouped as the user portal's sidebar. Each one on, the default, lets the user portal show that page. Off leaves it out of the column, and a direct visit draws none of it, even when the person holds a credential that would otherwise keep the page. On does not bring back a page a protocol switch has turned off. tree is that sidebar, a section then its pages, and a setting portalPages.<key> or portalPages.<key>.* belongs to the page whose key is the longest match. The form posts to the configuration endpoint. It changes nothing by being read.",
+    `tags`:#["Service"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The portal pages view.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getPortalPages`(`responses/200/content/application~1json/schema`: {
+    `settings`?: `SettingsPageDrawsDescribedSame`;
+    @js(#{`description`:"The user portal's sidebar, in its order. A setting for a page is drawn under that page."})
+    `tree`: (`PortalColumnSection`)[]
   },
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
@@ -46376,5 +51844,906 @@ op `getAuditIntegrity`(`responses/200/content/application~1json/schema`: {
     })[];
     `head`: "intact" | "truncated" | "altered" | "none"
   },
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/mdoc-iaca",
+  "get",
+  #{
+    `operationId`:"getMdocIaca",
+    `summary`:"This realm's mdoc Issuing Authority CA",
+    `description`:"`certificatePem` is the Issuing Authority CA only. No private key is returned. The authority is minted on the first call, and the certificate is the one `GET /oid4vci/mdoc-iaca` publishes.\n\n**Mirrors** `GET /oid4vci/mdoc-iaca`.",
+    `tags`:#["PKI"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The Issuing Authority CA.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
+  })
+op `getMdocIaca`(`responses/200/content/application~1json/schema`: {
+    `certificatePem`: string;
+    `subject`: string;
+    `notBefore`: string;
+    `notAfter`: string
+  },
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+// TRANSACTION REPLAY PROTECTION (#2447). The index says which operations
+// redeem an identifier. Only the two probes do. Create, status and revoke
+// are the registry's own doors and are not themselves protected. The
+// operation ids are this document's own: the row stores the operation id
+// and not the document, so they must not repeat an account operation's.
+
+@endpoint("/admin-api/transactions",
+  "post",
+  #{
+    `operationId`:"postAdminTransactions",
+    `tags`:#["Transactions"],
+    `summary`:"Creates a transaction identifier",
+    `description`:"Issues one identifier for a protected operation of this API. The identifier and the status handle are returned once. The identifier is bound to the sign-on session of the token that created it, and it can be redeemed only for the operation named here. The gate requires admin:write. Nothing here is redeemed.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The identifier, returned once.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The request did not validate.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"That operation cannot be started, or the token does not allow it.",`content`:#{`application/json`:#{`schema`:null}}},
+      `429`:#{`description`:"Too many identifiers were created.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not store an identifier.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — the console calls POST /admin-api/transactions (#2447)",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+  })
+op `postAdminTransactions`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The protected operation the identifier is for.",`minLength`:1,`maxLength`:256}) `operation`: string;
+    @js(#{`description`:"The kind the operation declares."}) `type`: "api" | "navigation";
+    @js(#{`description`:"Named only when that operation binds a resource.",`maxLength`:256}) `resource`?: string;
+    @js(#{`description`:"How long the identifier stays usable, in seconds. A short ask is raised and a long ask is cut.",`minimum`:-9007199254740991,`maximum`:9007199254740991}) `ttlSeconds`?: integer
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `transactionId`: string;
+    `statusHandle`: string;
+    `type`: "api" | "navigation";
+    `operation`: string;
+    `expiresAt`: string
+  },
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/401/content/application~1json/schema`: `RefusalFailure`,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/429/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/transactions/status",
+  "post",
+  #{
+    `operationId`:"postAdminTransactionsStatus",
+    `tags`:#["Transactions"],
+    `summary`:"Reads a transaction by its status handle",
+    `description`:"The handle is not a bearer and is not echoed. A handle this caller cannot see is the same answer as one that was never issued. The question does not redeem the identifier. It is a read: admin:read is enough, and it is counted with the other reads.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The state of the identifier.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The request did not validate.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such transaction.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — the console calls POST /admin-api/transactions/status (#2447)",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+  })
+op `postAdminTransactionsStatus`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The status handle returned when the identifier was created.",`maxLength`:256}) `statusHandle`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `redemption`: string;
+    `outcome`: string | null;
+    `type`: string;
+    `operation`: string;
+    `expiresAt`: string;
+    `redeemedAt`: string | null;
+    `finishedAt`: string | null;
+    `redemptionId`: string | null
+  },
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/401/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/transactions/revoke",
+  "post",
+  #{
+    `operationId`:"postAdminTransactionsRevoke",
+    `tags`:#["Transactions"],
+    `summary`:"Revokes a transaction identifier before it is used",
+    `description`:"Revokes one issued identifier of this caller, named by the status handle. An identifier that was already used stays used. The gate requires admin:write.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The identifier was revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The identifier is expired or already revoked, or the request did not validate.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such transaction.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The identifier was already used.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — the console calls POST /admin-api/transactions/revoke (#2447)",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+  })
+op `postAdminTransactionsRevoke`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The status handle returned when the identifier was created.",`maxLength`:256}) `statusHandle`: string
+  },
+  `responses/200/content/application~1json/schema`: { `ok`: boolean },
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/401/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: `RefusalFailure`,
+  `responses/409/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/admin-api/transactions/probe",
+  "post",
+  #{
+    `operationId`:"postAdminTransactionsProbe",
+    `tags`:#["Transactions"],
+    `summary`:"Redeems a transaction identifier",
+    `description`:"A probe: it redeems an identifier and does nothing else, so a client can check how it handles one. The identifier is bound to the sign-on session that received it and to this one operation. It changes nothing else. Sending the same identifier again is refused.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The identifier was redeemed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The identifier is missing, malformed, expired or revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The identifier is for a different operation or a different session.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The identifier was already used.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — the console calls POST /admin-api/transactions/probe (#2447)"
+  })
+op `postAdminTransactionsProbe`(
+  `responses/200/content/application~1json/schema`: { `ok`: boolean },
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/401/content/application~1json/schema`: `RefusalFailure`,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/409/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@transactionProtection(#{
+  `type`: "navigation",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/admin-api/transactions/probe-navigation",
+  "post",
+  #{
+    `operationId`:"postAdminTransactionsProbeNavigation",
+    `tags`:#["Transactions"],
+    `summary`:"Redeems a transaction identifier bound to the sign-on session",
+    `description`:"A probe of the navigation kind. The identifier is bound to this sign-on session as well as to this caller and to this one operation. It changes nothing else. Sending the same identifier again is refused.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The identifier was redeemed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The identifier is missing, malformed, expired or revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The identifier is for a different operation or a different session.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The identifier was already used.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — the console calls POST /admin-api/transactions/probe-navigation (#2447)"
+  })
+op `postAdminTransactionsProbeNavigation`(
+  `responses/200/content/application~1json/schema`: { `ok`: boolean },
+  `responses/401/content/application~1json/schema`: `RefusalFailure`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/409/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@js(#{`description`:"Who a conditional access policy is limited to, or kept from. Every list is present, and an empty list adds no constraint."})
+@component
+model `ConditionalAccessNames` {
+  @js(#{`description`:"Directory names. An assignment matches one of them. An exclusion matches none of them."})
+  `subjects`: string[];
+  @js(#{`description`:"Directory groups, by name."})
+  `groups`: string[]
+}
+
+@js(#{`description`:"Who and what a conditional access policy is limited to. Every list is present."})
+@component
+model `ConditionalAccessAssignments` {
+  @js(#{`description`:"Directory names."})
+  `subjects`: string[];
+  @js(#{`description`:"Directory groups, by name."})
+  `groups`: string[];
+  @js(#{`description`:"Directory roles, by name."})
+  `roles`: string[];
+  @js(#{`description`:"Application ids."})
+  `applications`: string[];
+  @js(#{`description`:"Resource ids."})
+  `resources`: string[]
+}
+
+@js(#{`description`:"A time window, in the zone it names. Minutes are from midnight in that zone. Days are 0 for Sunday through 6 for Saturday, and an empty list is every day."})
+@component
+model `ConditionalAccessWindow` {
+  @js(#{`description`:"An IANA time zone. It is not filled from the server."})
+  `zone`: string;
+  @js(#{`description`:"Days the window applies, 0 for Sunday through 6 for Saturday."})
+  `days`: integer[];
+  @js(#{`description`:"The first minute, from midnight in the zone."})
+  `start`: integer;
+  @js(#{`description`:"The minute the window ends, from midnight in the zone. When this is not after start, the window crosses midnight."})
+  `end`: integer;
+  @js(#{`description`:"deny matches inside the window. allow matches outside it."})
+  `polarity`: "deny" | "allow";
+  @js(#{`description`:"YYYY-MM-DD dates in the zone."})
+  `holidays`: string[];
+  @js(#{`description`:"match treats a holiday as inside. skip treats it as outside."})
+  `onHoliday`: "match" | "skip";
+  @js(#{`description`:"The first YYYY-MM-DD the window is in force, or empty."})
+  `notBefore`: string;
+  @js(#{`description`:"The last YYYY-MM-DD the window is in force, or empty."})
+  `notAfter`: string
+}
+
+@js(#{`description`:"One condition of a conditional access policy. A time condition carries its window and an empty value list. Any other condition carries values and a null window."})
+@component
+model `ConditionalAccessCondition` {
+  @js(#{`description`:"The fact the condition reads, such as risk.score or network.cidr."})
+  `type`: string;
+  @js(#{`description`:"eq, gt, gte, lt, lte or in. Empty for a time window."})
+  `op`: string;
+  @js(#{`description`:"The values the fact is compared with. Numbers are stored as text. A network value is name=cidr."})
+  `values`: string[];
+  @js(#{`description`:"When true, a true comparison is false and a false comparison is true."})
+  `negate`: boolean;
+  @js(#{`description`:"What a missing fact means, before negate is applied."})
+  `onMissing`: "unknown" | "not-applicable" | "match" | "no-match" | "permit";
+  @js(#{`description`:"The time window, or null when the condition is not a window."})
+  `window`: ConditionalAccessWindow | null
+}
+
+@js(#{`description`:"A conditional access action that refuses the issuance. revoke-session also ends the person's sessions."})
+@component
+model `ConditionalAccessStopAction` {
+  @js(#{`description`:"deny or revoke-session."})
+  `type`: "deny" | "revoke-session"
+}
+
+@js(#{`description`:"A conditional access action that asks for another factor on a browser sign-in."})
+@component
+model `ConditionalAccessStepUpAction` {
+  @js(#{`description`:"step-up."})
+  `type`: "step-up";
+  @js(#{`description`:"mfa, phr or acr."})
+  `factor`: "mfa" | "phr" | "acr";
+  @js(#{`description`:"The acr to ask for, or empty when the factor is not acr."})
+  `acr`: string
+}
+
+@js(#{`description`:"A conditional access action that caps how old a session may be."})
+@component
+model `ConditionalAccessSessionAction` {
+  @js(#{`description`:"restrict-session."})
+  `type`: "restrict-session";
+  @js(#{`description`:"The greatest age, in seconds, a later issuance may have."})
+  `maxAgeSeconds`: integer
+}
+
+@js(#{`description`:"A conditional access action that caps a token. One of the two limits may be null. Both are not."})
+@component
+model `ConditionalAccessTokenAction` {
+  @js(#{`description`:"restrict-token."})
+  `type`: "restrict-token";
+  @js(#{`description`:"The greatest lifetime, in seconds, or null when only the scopes are capped."})
+  `maxLifetimeSeconds`: integer | null;
+  @js(#{`description`:"The scopes a token may still carry, or null when only the lifetime is capped."})
+  `scopes`: string[] | null
+}
+
+@js(#{`description`:"One conditional access policy, as this realm stored it."})
+@component
+model `ConditionalAccessPolicy` {
+  @js(#{`description`:"The id. Lower case letters, digits and hyphens, at most 64 characters, starting with a letter or a digit."})
+  `id`: string;
+  @js(#{`description`:"The name an administrator sees."})
+  `name`: string;
+  @js(#{`description`:"A disabled policy is stored and not evaluated."})
+  `enabled`: boolean;
+  @js(#{`description`:"enforce applies the decision. report-only and audit-only record it."})
+  `mode`: "enforce" | "report-only" | "audit-only";
+  @js(#{`description`:"deny refuses when the conditions match. permit never refuses."})
+  `effect`: "deny" | "permit";
+  @js(#{`description`:"Lower numbers are decided first."})
+  `priority`: integer;
+  @js(#{`description`:"The first UTC day the policy is in force, YYYY-MM-DD, or empty."})
+  `notBefore`: string;
+  @js(#{`description`:"The last UTC day the policy is in force, YYYY-MM-DD, or empty."})
+  `notAfter`: string;
+  @js(#{`description`:"The policy's IANA time zone, used only for its own dates. A window names its own zone."})
+  `zone`: string;
+  @js(#{`description`:"The policy matches only these. An empty list adds no constraint."})
+  `assignments`: ConditionalAccessAssignments;
+  @js(#{`description`:"The policy does not match these subjects or groups."})
+  `exclusions`: ConditionalAccessNames;
+  @js(#{`description`:"all requires every condition. any requires one."})
+  `combine`: "all" | "any";
+  @js(#{`description`:"What an indeterminate condition does. deny refuses. continue skips the policy. permit does not refuse."})
+  `onIndeterminate`: "deny" | "continue" | "permit";
+  @js(#{`description`:"The conditions. A policy with none matches everyone its assignments allow."})
+  `conditions`: ConditionalAccessCondition[];
+  @js(#{`description`:"What a match does. An empty list is a hard deny when the effect is deny."})
+  `actions`: (ConditionalAccessStopAction | ConditionalAccessStepUpAction | ConditionalAccessSessionAction | ConditionalAccessTokenAction)[];
+  @js(#{`description`:"This service's SHA-256 of the stored document, in lower-case hex. A session cap names the revision it came from, and a changed or removed policy takes its caps with it. An export leaves it out, and an import ignores it."})
+  `revision`?: string
+}
+
+@js(#{`description`:"How one condition came out while a decision was explained."})
+@component
+model `ConditionalAccessConditionState` {
+  @js(#{`description`:"The fact the condition read."})
+  `type`: string;
+  @js(#{`description`:"TRUE, FALSE, UNKNOWN or NOT_APPLICABLE."})
+  `state`: string;
+  @js(#{`description`:"The condition in words, with no error code."})
+  `label`: string;
+  @js(#{`description`:"True when the condition came from an assignment or an exclusion rather than the document's own list."})
+  `synthetic`: boolean
+}
+
+@js(#{`description`:"One policy's part in an explained decision."})
+@component
+model `ConditionalAccessDecisionPolicy` {
+  @js(#{`description`:"The policy id."})
+  `id`: string;
+  @js(#{`description`:"The policy name."})
+  `name`: string;
+  @js(#{`description`:"enforce, report-only or audit-only."})
+  `mode`: string;
+  @js(#{`description`:"deny or permit."})
+  `effect`: string;
+  @js(#{`description`:"Whether this policy contributed to the decision."})
+  `matched`: boolean;
+  @js(#{`description`:"What this policy would have done on its own."})
+  `decision`: string;
+  @js(#{`description`:"Whether the whole policy and the folded conditions agreed. Null when a condition was indeterminate."})
+  `pdpAgrees`: boolean | null;
+  @js(#{`description`:"Each condition's state."})
+  `conditions`: ConditionalAccessConditionState[]
+}
+
+@js(#{`description`:"One condition in the explanation, naming the policy it came from."})
+@component
+model `ConditionalAccessExplainedCondition` {
+  @js(#{`description`:"The policy id."})
+  `policy`: string;
+  @js(#{`description`:"The fact the condition read."})
+  `type`: string;
+  @js(#{`description`:"TRUE, FALSE, UNKNOWN or NOT_APPLICABLE."})
+  `state`: string;
+  @js(#{`description`:"The condition in words, with no error code."})
+  `label`: string
+}
+
+@js(#{`description`:"One recorded conditional access decision. It carries no error code."})
+@component
+model `ConditionalAccessHistoryRow` {
+  @js(#{`description`:"When it was recorded, as UTC."})
+  `at`: string;
+  @js(#{`description`:"The person the decision was about."})
+  `subject`: string;
+  @js(#{`description`:"deny, or the action when it was not a deny."})
+  `decision`: string;
+  @js(#{`description`:"The action that was taken."})
+  `action`: string;
+  @js(#{`description`:"The policies that matched."})
+  `policies`: string[]
+}
+
+@js(#{`description`:"This realm's conditional access documents, and whether the switch is on."})
+@component
+model `ConditionalAccessView` {
+  @js(#{`description`:"True. A refusal is a different model."})
+  `ok`: boolean;
+  @js(#{`description`:"Whether conditionalAccess.enabled is on in this realm."})
+  `enabled`: boolean;
+  @js(#{`description`:"The realm the documents belong to."})
+  `realm`: string;
+  @js(#{`description`:"The stored documents."})
+  `policies`: ConditionalAccessPolicy[];
+  @js(#{`description`:"The acts this resource accepts: save, remove, import, export, simulate, history and clear."})
+  `actions`: string[]
+}
+
+@js(#{`description`:"The document that was stored."})
+@component
+model `ConditionalAccessSaved` {
+  @js(#{`description`:"True."})
+  `ok`: boolean;
+  @js(#{`description`:"Whether conditionalAccess.enabled is on in this realm."})
+  `enabled`: boolean;
+  @js(#{`description`:"The realm the document was stored in."})
+  `realm`: string;
+  @js(#{`description`:"The stored document."})
+  `policy`: ConditionalAccessPolicy
+}
+
+@js(#{`description`:"The id that was removed."})
+@component
+model `ConditionalAccessRemoved` {
+  @js(#{`description`:"True."})
+  `ok`: boolean;
+  @js(#{`description`:"Whether conditionalAccess.enabled is on in this realm."})
+  `enabled`: boolean;
+  @js(#{`description`:"The realm the document was removed from."})
+  `realm`: string;
+  @js(#{`description`:"The id that was removed."})
+  `id`: string
+}
+
+@js(#{`description`:"The documents stored after an import."})
+@component
+model `ConditionalAccessImported` {
+  @js(#{`description`:"True."})
+  `ok`: boolean;
+  @js(#{`description`:"Whether conditionalAccess.enabled is on in this realm."})
+  `enabled`: boolean;
+  @js(#{`description`:"The realm the documents were stored in."})
+  `realm`: string;
+  @js(#{`description`:"The documents now stored."})
+  `policies`: ConditionalAccessPolicy[]
+}
+
+@js(#{`description`:"Version 1 of this realm's conditional access documents."})
+@component
+model `ConditionalAccessExported` {
+  @js(#{`description`:"True."})
+  `ok`: boolean;
+  @js(#{`description`:"Whether conditionalAccess.enabled is on in this realm."})
+  `enabled`: boolean;
+  @js(#{`description`:"The realm the documents belong to."})
+  `realm`: string;
+  @js(#{`description`:"The export version. This service writes 1."})
+  `version`: integer;
+  @js(#{`description`:"The stored documents."})
+  `policies`: ConditionalAccessPolicy[]
+}
+
+@js(#{`description`:"A hypothetical conditional access decision. It changed nothing."})
+@component
+model `ConditionalAccessSimulated` {
+  @js(#{`description`:"True."})
+  `ok`: boolean;
+  @js(#{`description`:"Whether conditionalAccess.enabled is on in this realm. The simulation runs either way."})
+  `enabled`: boolean;
+  @js(#{`description`:"The realm the policies were read from."})
+  `realm`: string;
+  @js(#{`description`:"deny, permit, report or not-applicable."})
+  `decision`: string;
+  @js(#{`description`:"The ids of the policies that matched."})
+  `matched`: string[];
+  @js(#{`description`:"Each condition that was considered."})
+  `conditions`: ConditionalAccessExplainedCondition[];
+  @js(#{`description`:"Every enabled policy that was in force, matched or not."})
+  `policies`: ConditionalAccessDecisionPolicy[];
+  @js(#{`description`:"The decision in words, with no error code."})
+  `explanation`: string;
+  @js(#{`description`:"True. A simulation is never an enforcement."})
+  `hypothetical`: boolean
+}
+
+@js(#{`description`:"What clearing one person's conditional access state lifted."})
+@component
+model `ConditionalAccessCleared` {
+  @js(#{`description`:"True."})
+  `ok`: boolean;
+  @js(#{`description`:"Whether conditionalAccess.enabled is on in this realm."})
+  `enabled`: boolean;
+  @js(#{`description`:"The realm the person belongs to."})
+  `realm`: string;
+  @js(#{`description`:"The username asked about."})
+  `username`: string;
+  @js(#{`description`:"How many stored session caps were lifted."})
+  `restrictions`: integer;
+  @js(#{`description`:"Whether any recorded shared signal was cleared."})
+  `signals`: boolean
+}
+
+@js(#{`description`:"Recent conditional access decisions, newest first."})
+@component
+model `ConditionalAccessHistory` {
+  @js(#{`description`:"True."})
+  `ok`: boolean;
+  @js(#{`description`:"Whether conditionalAccess.enabled is on in this realm."})
+  `enabled`: boolean;
+  @js(#{`description`:"The realm the rows belong to."})
+  `realm`: string;
+  @js(#{`description`:"The rows. None of them carries an error code."})
+  `history`: ConditionalAccessHistoryRow[]
+}
+
+@endpoint("/admin-api/conditional-access",
+  "get",
+  #{
+    `operationId`:"getConditionalAccess",
+    `tags`:#["XACML"],
+    `summary`:"This realm's conditional access policies",
+    `description`:"The documents and whether conditionalAccess.enabled is on. The switch is a setting of the XACML group, drawn on /admin/xacml. There is no conditional-access page. A refusal's sentences do not carry an error code.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The documents, the switch and the realm.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
+  })
+op `getConditionalAccess`(
+  `responses/200/content/application~1json/schema`: `ConditionalAccessView`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/conditional-access/save",
+  "post",
+  #{
+    `operationId`:"saveConditionalAccess",
+    `tags`:#["XACML"],
+    `summary`:"Save one conditional access policy",
+    `description`:"Checks the document and stores it in this realm, refused past conditionalAccess.maxPolicies. A changed document lifts the session caps its earlier revision stored. The actor is the access token's caller. A password, a token, a secret or an authorization, and a context that claims to be trusted, are refused. A refusal's sentences do not carry an error code.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The stored document.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The document was refused and nothing was stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:false,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
+  })
+op `saveConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
+  `responses/200/content/application~1json/schema`: `ConditionalAccessSaved`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/conditional-access/remove",
+  "post",
+  #{
+    `operationId`:"removeConditionalAccess",
+    `tags`:#["XACML"],
+    `summary`:"Remove one conditional access policy",
+    `description`:"Removes the document with that id, and lifts every session cap it stored. An unknown id is refused and nothing else is removed. A refusal's sentences do not carry an error code.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The id that was removed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"No policy has that id.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:false,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
+  })
+op `removeConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
+  `responses/200/content/application~1json/schema`: `ConditionalAccessRemoved`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/conditional-access/import",
+  "post",
+  #{
+    `operationId`:"importConditionalAccess",
+    `tags`:#["XACML"],
+    `summary`:"Import conditional access policies",
+    `description`:"Every document is checked, and conditionalAccess.maxPolicies asked, before replace clears anything; the writes are one unit, so a failure part of the way through leaves the documents that were there. An unknown export version is refused and does not clear. A refusal's sentences do not carry an error code.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The documents now stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The import was refused and the store was left as it was.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:false,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
+  })
+op `importConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
+  `responses/200/content/application~1json/schema`: `ConditionalAccessImported`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/conditional-access/export",
+  "post",
+  #{
+    `operationId`:"exportConditionalAccess",
+    `tags`:#["XACML"],
+    `summary`:"Export conditional access policies",
+    `description`:"Version 1 of this realm's documents, without this service's revisions. The body is ignored. Nothing is changed, so admin:read is enough.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The export.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The export was refused.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:false,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
+  })
+op `exportConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
+  `responses/200/content/application~1json/schema`: `ConditionalAccessExported`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/conditional-access/simulate",
+  "post",
+  #{
+    `operationId`:"simulateConditionalAccess",
+    `tags`:#["XACML"],
+    `summary`:"Simulate a conditional access decision",
+    `description`:"Explains a hypothetical context. It does not record a decision, end a session, challenge, issue a token, or change a stored restriction. It runs while the feature is off, and needs only admin:read. A password, a token, a secret or an authorization, and a context that claims to be trusted, are refused. A refusal's sentences do not carry an error code.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The explanation. hypothetical is true.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The context was refused.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:false,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
+  })
+op `simulateConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
+  `responses/200/content/application~1json/schema`: `ConditionalAccessSimulated`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/conditional-access/history",
+  "post",
+  #{
+    `operationId`:"historyConditionalAccess",
+    `tags`:#["XACML"],
+    `summary`:"Recent conditional access decisions",
+    `description`:"Newest first, at most the cap and none older than the retention. A row names the subject, the decision and the policies. It does not carry an error code. Nothing is changed, so admin:read is enough.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The rows.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The read was refused.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:false,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
+  })
+op `historyConditionalAccess`(@js(#{`examples`:#[#{}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
+  `responses/200/content/application~1json/schema`: `ConditionalAccessHistory`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/conditional-access/clear",
+  "post",
+  #{
+    `operationId`:"clearConditionalAccess",
+    `tags`:#["XACML"],
+    `summary`:"Clear one person's conditional access restrictions and signals",
+    `description`:"Lifts every session cap conditional access stored for the person this realm now holds under username, and clears every shared signal recorded for them. By the person's directory entry, so somebody who held the name before is not reached. A name this realm does not hold is refused. A refusal's sentences do not carry an error code.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"What was lifted.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"No person in this realm has that username.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:false,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)"
+  })
+op `clearConditionalAccess`(@js(#{`examples`:#[#{`username`:"alice"}],`additionalProperties`:true}) `requestBody/content/application~1json/schema`: {},
+  `responses/200/content/application~1json/schema`: `ConditionalAccessCleared`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+// DIRECTORY → REGISTRATION (#1395). Outside the self-service boolean
+// product: an administrator lists and acts after the master is off.
+model RegistrationPendingPerson {
+  `username`: string;
+  `status`: string;
+  `mail`: string;
+  `origin`: string;
+}
+
+model RegistrationPendingCounts {
+  `pending`: integer;
+  `pending-verification`: integer;
+  `pending-approval`: integer;
+  `inactive`: integer;
+}
+
+model RegistrationPendingBody {
+  `ok`: boolean;
+  `people`: RegistrationPendingPerson[];
+  `counts`: RegistrationPendingCounts;
+  @js(#{
+    `x-free-form`: "The console settings block for this page, as configSettingsJson draws it: groups and counts the page edits, not a second copy of the settings model."
+  })
+  `settings`?: unknown;
+}
+
+model RegistrationLinkRow {
+  `username`: string;
+  `relationship`: string;
+  `subject`: string;
+  `value`: string;
+}
+
+model RegistrationLinksBody {
+  `ok`: boolean;
+  `rows`: RegistrationLinkRow[];
+}
+
+model RegistrationActBody {
+  `ok`: boolean;
+  `message`: string;
+}
+
+model RegistrationPersonBody {
+  `username`: string;
+}
+
+model RegistrationRevokeBody {
+  `username`: string;
+  `value`: string;
+}
+
+@endpoint("/admin-api/registration/pending",
+  "get",
+  #{
+    `operationId`:"getRegistrationPending",
+    `tags`:#["Directory"],
+    `summary`:"Pending and inactive self-registrations",
+    `description`:"People whose registration status is pending, pending-verification, pending-approval or inactive, with how each was provisioned, and the Self-service settings block the console edits on this page. An administrator can list them after selfService.enabled is off, so a pending person is not stuck. settings is omitted when the block cannot be loaded.\n\n**Mirrors** `GET /admin/registration` on the admin console.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The people, the counts and the settings block.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:read.",`content`:#{`application/json`:#{`schema`:null}}},
+      `500`:#{`description`:"The directory could not be read.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/registration"
+  })
+op `getRegistrationPending`(
+  `responses/200/content/application~1json/schema`: `RegistrationPendingBody`,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/500/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/registration/approve",
+  "post",
+  #{
+    `operationId`:"postRegistrationApprove",
+    `tags`:#["Directory"],
+    `summary`:"Approve a self-registration",
+    `description`:"Approving pending whose mail is still unverified writes stsRegistrationApprovedAt and sets pending-verification. Approving pending whose mail is verified, pending-approval, or inactive sets active and writes the same stamp. Any other status is refused. A missing person is not that refusal.\n\n**Mirrors** `POST /admin/registration` on the admin console.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The registration was approved.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"The caller signed in longer ago than account.recentAuthMinutes allows (RFC 9470 `insufficient_user_authentication`, with `max_age`): sign in again and resend.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The person was not named.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"That person is not in the directory.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The person is not awaiting this act (their status changed meanwhile included), another change to the registration holds it, or the write was not stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/registration",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+  })
+op `postRegistrationApprove`(`requestBody/content/application~1json/schema`: `RegistrationPersonBody`,
+  `responses/200/content/application~1json/schema`: `RegistrationActBody`,
+  `responses/401/content/application~1json/schema`: `RefusalFailure`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: `RefusalFailure`,
+  `responses/409/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/registration/reject",
+  "post",
+  #{
+    `operationId`:"postRegistrationReject",
+    `tags`:#["Directory"],
+    `summary`:"Reject a self-registration",
+    `description`:"Rejecting pending, pending-verification, pending-approval or inactive sets rejected. It does not write pwdAccountLockedTime. An active person, a person already rejected, and a person with no registration status are refused. A missing person is not that refusal.\n\n**Mirrors** `POST /admin/registration` on the admin console.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The registration was rejected.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"The caller signed in longer ago than account.recentAuthMinutes allows (RFC 9470 `insufficient_user_authentication`, with `max_age`): sign in again and resend.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The person was not named.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"That person is not in the directory.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The person is not awaiting this act (their status changed meanwhile included), another change to the registration holds it, or the write was not stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/registration",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+  })
+op `postRegistrationReject`(`requestBody/content/application~1json/schema`: `RegistrationPersonBody`,
+  `responses/200/content/application~1json/schema`: `RegistrationActBody`,
+  `responses/401/content/application~1json/schema`: `RefusalFailure`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: `RefusalFailure`,
+  `responses/409/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/registration/links",
+  "get",
+  #{
+    `operationId`:"getRegistrationLinks",
+    `tags`:#["Directory"],
+    `summary`:"Federation links on directory entries",
+    `description`:"Up to 200 federation links recorded on people, each as the relationship, the subject and the stored value. An empty list is a directory that could not be asked, so the page can still be drawn.\n\n**Mirrors** `GET /admin/registration` on the admin console.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The links.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:read.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/registration"
+  })
+op `getRegistrationLinks`(
+  `responses/200/content/application~1json/schema`: `RegistrationLinksBody`,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/registration/links/revoke",
+  "post",
+  #{
+    `operationId`:"postRegistrationLinksRevoke",
+    `tags`:#["Directory"],
+    `summary`:"Revoke one federation link",
+    `description`:"Removes the stored federation link value from the named person. A link that is not on that person is refused. The audit action is registration.unlink with via admin.\n\n**Mirrors** `POST /admin/registration` on the admin console.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The link was revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The person or the link was not named.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"That person is not in the directory.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The link is not on this person, or the write was not stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/registration",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}}
+  })
+op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`: `RegistrationRevokeBody`,
+  `responses/200/content/application~1json/schema`: `RegistrationActBody`,
+  `responses/400/content/application~1json/schema`: `RefusalFailure`,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: `RefusalFailure`,
+  `responses/409/content/application~1json/schema`: `RefusalFailure`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 }

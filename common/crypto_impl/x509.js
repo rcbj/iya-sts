@@ -5,16 +5,19 @@
 // ---------------------------------------------------------------------------
 // X.509 certificates: authoring one, describing one, and checking a chain.
 //
-// This is the protocol half of the PKI workflow (client/public/pki.html) and it
-// has NO DOM in it, which is the point: the whole matrix — every key algorithm
-// against every signature algorithm, every extension, a four-deep chain — is
-// driven from node by tests/pki_x509.js and checked against OpenSSL, which is
-// the only way "every combination" can mean anything. A page that built its
-// certificates inside its own event handlers could only ever be tested one
-// click at a time.
+// This is the protocol half of the PKI workflow and it has NO DOM in it,
+// which is the point: the whole matrix — every key algorithm against every
+// signature algorithm, every extension, a four-deep chain — is driven from
+// node and checked against OpenSSL, which is the only way "every
+// combination" can mean anything. A page that built its certificates
+// inside its own event handlers could only ever be tested one click at a
+// time.
 //
-// Keys are client/src/key_material.js's job and stay there; this module takes
-// PEM in and gives DER/PEM out. The dependency runs one way only.
+// Keys are `./key_material.js`'s job and stay there; this module takes
+// PEM in and gives DER/PEM out. The dependency runs one way only. This
+// file is this service's own since #1280, previously a copy of the parent
+// project's (`client/public/pki.html` over `client/src/x509.js`), and it
+// is not re-synced.
 //
 // ---------------------------------------------------------------------------
 // THREE THINGS THAT ARE NOT OBVIOUS AND COST TIME IF REDISCOVERED
@@ -72,6 +75,45 @@ if (logLevelProblem) {
 
 var derToPem = jose.derToPem;
 var pemToDer = jose.pemToDer;
+
+// ---------------------------------------------------------------------------
+// A SIGNING KEY THIS FILE DOES NOT HOLD (ASVS 5.0.0 13.3.3, 2026-11-30): a
+// certificate authority key in an HSM, whose "PEM" is a reference
+// (`pkcs11-key:v1:…`) that Web Crypto cannot import. Every signature this
+// file makes — a certificate, an alternative signature, and the CRLs and
+// OCSP answers `pki_revocation.js` hands to `signBytes()` — asks the slot
+// first, and a key it holds is signed by it, off the event loop.
+//
+// A RULE 3e SLOT, both ways round: this file may require nothing of the
+// service outside this directory (its CLAUDE.md), so it cannot require
+// `../crypto` for the HSM; and `crypto.js`, the leaf under everything,
+// does not load this pkijs-heavy encoder, so it cannot reach in either.
+// `common/pki.js`, which owns the CA keys and requires both, fills it at
+// load with `crypto.isHsmKey()` and `crypto.hsmX509SignatureAsync()`.
+// Validated whole: a `holds` without a `sign` would route a key nowhere.
+// Empty, nothing is held, and every key is imported as before.
+// ---------------------------------------------------------------------------
+var externalSigner = null;
+
+function setExternalSigner(signer) {
+  log.debug("Entering setExternalSigner().");
+  if (signer && (typeof signer.holds !== 'function' ||
+                 typeof signer.sign !== 'function')) {
+    log.debug("Leaving setExternalSigner(). Not whole.");
+    throw new Error('An external signer needs both holds() and sign().');
+  }
+  externalSigner = signer || null;
+  log.debug("Leaving setExternalSigner().");
+}
+
+// Whether a private key is one the external signer holds.
+function heldExternally(privatePem) {
+  log.debug("Entering heldExternally().");
+  var out = !!(externalSigner && privatePem &&
+               externalSigner.holds(privatePem));
+  log.debug("Leaving heldExternally(). " + out);
+  return out;
+}
 
 // ---------------------------------------------------------------------------
 // Signature algorithms — the issuer's key type crossed with a digest.
@@ -209,18 +251,23 @@ function defaultSignatureAlgorithm(desc) {
 function signerDescriptor(sig, keyDesc) {
   log.debug("Entering signerDescriptor().");
   var out;
-  if (sig.kind === 'pqc') {
-    // Nothing is crossed here: the algorithm IS the key type, so the
-    // descriptor is the signature algorithm restated. It exists so that every
-    // caller can go on asking for one.
-    out = { kind: 'pqc', pqc: sig.pqc };
-  } else if (sig.kind === 'rsa') {
-    out = { kind: 'rsa', hash: sig.hash, pss: !!sig.pss };
-  } else if (sig.kind === 'okp') {
-    out = { kind: 'okp', name: sig.name || 'Ed25519' };
-  } else {
-    out = { kind: 'ec', curve: (keyDesc || {}).curve || 'P-256',
-            hash: sig.hash };
+  switch (sig.kind) {
+    case 'pqc':
+      // Nothing is crossed here: the algorithm IS the key type, so the
+      // descriptor is the signature algorithm restated. It exists so that every
+      // caller can go on asking for one.
+      out = { kind: 'pqc', pqc: sig.pqc };
+      break;
+    case 'rsa':
+      out = { kind: 'rsa', hash: sig.hash, pss: !!sig.pss };
+      break;
+    case 'okp':
+      out = { kind: 'okp', name: sig.name || 'Ed25519' };
+      break;
+    default:
+      out = { kind: 'ec', curve: (keyDesc || {}).curve || 'P-256',
+              hash: sig.hash };
+      break;
   }
   log.debug("Leaving signerDescriptor().");
   return out;
@@ -648,9 +695,15 @@ var EKU_OIDS = {
   anyExtendedKeyUsage: '2.5.29.37.0',
   msSmartcardLogon: '1.3.6.1.4.1.311.20.2.2',
   msDocumentSigning: '1.3.6.1.4.1.311.10.3.12',
+  // RFC 9336: what a credential-signing certificate carries (#1880), and
+  // what no TLS stack takes for serverAuth or clientAuth.
+  documentSigning: '1.3.6.1.5.5.7.3.36',
   msEncryptingFileSystem: '1.3.6.1.4.1.311.10.3.4',
   kdcAuthentication: '1.3.6.1.5.2.3.5',
-  pkinitClientAuth: '1.3.6.1.5.2.3.4'
+  pkinitClientAuth: '1.3.6.1.5.2.3.4',
+  // FIPS 201-3 / SP 800-73's id-PIV-cardAuth: the Card Authentication
+  // certificate's purpose (#1955 P2's piv-card-auth profile).
+  pivCardAuth: '2.16.840.1.101.3.6.8'
 };
 
 var EKU_BY_OID = (function buildEkuByOid() {
@@ -1211,6 +1264,40 @@ var PROFILES = {
     keyUsage: ['digitalSignature', 'keyEncipherment'],
     extKeyUsage: ['clientAuth', 'msSmartcardLogon']
   },
+  // THE FOUR PIV SLOT PROFILES (#1955 P2), after SP 800-73-4's slots and
+  // FIPS 201-3's certificate contents: what each slot's key is for, so the
+  // certificate a YubiKey slot holds says so.
+  'piv-auth': {
+    label: 'PIV Authentication (slot 9a)',
+    cn: 'PivAuthentication',
+    years: 2,
+    keyUsage: ['digitalSignature'],
+    extKeyUsage: ['clientAuth', 'pkinitClientAuth', 'msSmartcardLogon']
+  },
+  'piv-sign': {
+    label: 'PIV Digital Signature (slot 9c)',
+    cn: 'PivSignature',
+    years: 3,
+    keyUsage: ['digitalSignature', 'nonRepudiation'],
+    extKeyUsage: ['emailProtection']
+  },
+  // keyAgreement beside keyEncipherment: a 9d key is RSA (key transport) or
+  // EC (key agreement, RFC 5480 section 3), and the profile does not know
+  // which until the key arrives.
+  'piv-key-management': {
+    label: 'PIV Key Management (slot 9d)',
+    cn: 'PivKeyManagement',
+    years: 3,
+    keyUsage: ['keyEncipherment', 'keyAgreement'],
+    extKeyUsage: ['emailProtection']
+  },
+  'piv-card-auth': {
+    label: 'PIV Card Authentication (slot 9e)',
+    cn: 'PivCardAuthentication',
+    years: 2,
+    keyUsage: ['digitalSignature'],
+    extKeyUsage: ['pivCardAuth']
+  },
   'kdc': {
     label: 'Kerberos KDC (PKINIT)',
     cn: 'kdc',
@@ -1224,7 +1311,8 @@ var PROFILE_ORDER = ['root-ca', 'intermediate-ca', 'issuing-ca', 'tls-server',
                      'tls-client', 'tls-server-client', 'digital-signature',
                      'key-encipherment', 'code-signing', 'email',
                      'ocsp-responder', 'timestamping', 'smartcard-logon',
-                     'kdc'];
+                     'piv-auth', 'piv-sign', 'piv-key-management',
+                     'piv-card-auth', 'kdc'];
 
 function profileIds() {
   log.debug("Entering profileIds().");
@@ -1464,9 +1552,18 @@ async function issueCertificate(spec) {
     throw new Error('No issuer private key: nothing can sign this ' +
                     'certificate.');
   }
+  // THE ISSUER'S KEY IS DESCRIBED FROM THE ISSUER (#2529). With no keyAlg
+  // given it was described from the SUBJECT's key, which is only the
+  // issuer's when the certificate is self-signed: a P-384 Issuing CA
+  // signing a P-256 leaf imported its own key as P-256 ("Named curve
+  // mismatch"), and an EC CA over an RSA leaf as RSA. Nothing noticed
+  // while every CA and most leaves were RSA.
   var issuerKeyDesc = spec.issuer && spec.issuer.keyAlg
     ? keys.keyAlg(spec.issuer.keyAlg)
-    : await keys.describePublicPem(spec.subjectPublicKey);
+    : await keys.describePublicPem(issuerCert
+      ? derToPem(issuerCert.subjectPublicKeyInfo.toSchema().toBER(false),
+                 'PUBLIC KEY')
+      : spec.subjectPublicKey);
   // A self-signed certificate over a KEM key is the one combination that
   // cannot exist: ML-KEM establishes keys and signs nothing, so there is no
   // private key in the world that could sign this certificate — including its
@@ -1513,8 +1610,11 @@ async function issueCertificate(spec) {
   // descriptor, and the classical path imports it exactly as it always did.
   // Passing the pair for BOTH kinds is what keeps one signing function rather
   // than two that can drift.
-  var signer = sig.kind === 'pqc'
-    ? { pem: issuerPrivatePem, desc: signerDesc }
+  // A key held externally (an HSM) is never imported: the TBSCertificate
+  // is signed by the external signer through signBytes().
+  var external = heldExternally(issuerPrivatePem);
+  var signer = (sig.kind === 'pqc' || external)
+    ? { pem: issuerPrivatePem, desc: signerDesc, external: external }
     : await keys.importPrivateKey(issuerPrivatePem, signerDesc);
   if (spec.altSignature || spec.subjectAltPublicKey) {
     await addAlternativeSignature(cert, spec, signerDesc);
@@ -1744,8 +1844,8 @@ async function certificationRequest(spec) {
 //     ...asn1 encoding routines:ASN1_item_verify_ctx:EVP lib
 //
 // — a message that names neither the encoding nor the curve, on one certificate
-// in a few hundred. tests/pki_x509.js caught it as an intermittent failure of
-// one cell of its algorithm matrix.
+// in a few hundred. The parent project's tests/pki_x509.js caught it as
+// an intermittent failure of one cell of its algorithm matrix.
 // ---------------------------------------------------------------------------
 function minimalDerInteger(bytes) {
   log.debug("Entering minimalDerInteger().");
@@ -1870,8 +1970,19 @@ function ecdsaDerToRaw(der, fieldLen) {
 // ecdsa-with-SHA256 is legal over any of the three.
 async function signBytes(sig, privatePem, keyDesc, data) {
   log.debug("Entering signBytes(). alg=" + sig.id);
+  // A key in an HSM (the external signer, above): its own signature, and
+  // ECDSA's r||s written as the Ecdsa-Sig-Value X.509 carries.
+  if (heldExternally(privatePem)) {
+    var held = new Uint8Array(await externalSigner.sign(privatePem, sig,
+        new Uint8Array(data)));
+    log.debug("Leaving signBytes(). Held externally.");
+    return sig.kind === 'ec' ? ecdsaRawToDer(held) : held;
+  }
   if (sig.kind === 'pqc') {
-    var priv = pqx.decodePkcs8(new Uint8Array(pemToDer(privatePem)));
+    // A post-quantum CA key unsealed into its DER (#2361's follow-up) is
+    // read as it is, with no PEM and no copy; the caller zeroes it.
+    var priv = pqx.decodePkcs8(privatePem instanceof Uint8Array ? privatePem
+        : new Uint8Array(pemToDer(privatePem)));
     if (!priv) {
       log.debug("Leaving signBytes(). Not a post-quantum private key.");
       throw new Error('This private key is not a post-quantum key, and ' +
@@ -2323,8 +2434,38 @@ function pqcAlgorithmIdentifier(sig) {
   return out;
 }
 
+// The AlgorithmIdentifier of a classical signature made by a key held
+// externally, as pkijs holds one: what `signatureAlgorithmIdentifier()`
+// writes, and Ed25519's bare OID.
+function heldAlgorithmIdentifier(sig) {
+  log.debug("Entering heldAlgorithmIdentifier(). alg=" + sig.id);
+  var out = sig.kind === 'okp'
+    ? new pkijs.AlgorithmIdentifier({ algorithmId: ED25519_OID })
+    : new pkijs.AlgorithmIdentifier({
+        schema: signatureAlgorithmIdentifier(sig) });
+  log.debug("Leaving heldAlgorithmIdentifier().");
+  return out;
+}
+
 async function signCertificate(cert, privateKey, sig) {
   log.debug("Entering signCertificate(). alg=" + sig.id);
+  if (privateKey && privateKey.external && sig.kind !== 'pqc') {
+    // A KEY IN AN HSM: the same shape as the Ed25519 path below — the
+    // algorithm named in both places, the TBSCertificate encoded, its
+    // octets signed — with the identifier `signatureAlgorithmIdentifier()`
+    // writes for a classical algorithm (RSA's NULL parameters, PSS's
+    // RSASSA-PSS-params, ECDSA's none).
+    cert.signature = heldAlgorithmIdentifier(sig);
+    cert.signatureAlgorithm = heldAlgorithmIdentifier(sig);
+    var heldTbs = cert.encodeTBS().toBER(false);
+    var heldSignature = await signBytes(sig, privateKey.pem, privateKey.desc,
+        heldTbs);
+    cert.signatureValue = new asn1js.BitString({
+      valueHex: heldSignature.buffer.slice(heldSignature.byteOffset,
+          heldSignature.byteOffset + heldSignature.byteLength) });
+    log.debug("Leaving signCertificate(). Signed externally.");
+    return cert;
+  }
   if (sig.kind === 'pqc') {
     // The same shape as the Ed25519 path below, and for a stronger version of
     // the same reason: pkijs cannot import the key, cannot sign with it, and
@@ -2660,104 +2801,129 @@ function describeExtension(ext) {
   var parsed = asn1js.fromBER(ext.extnValue.valueBlock.valueHexView);
   var asn1 = parsed.offset === -1 ? null : parsed.result;
   try {
-    if (name === 'basicConstraints') {
-      var bc = new pkijs.BasicConstraints({ schema: asn1 });
-      out.value = { ca: !!bc.cA,
-                    pathLen: bc.pathLenConstraint === undefined
-                      ? null : bc.pathLenConstraint };
-    } else if (name === 'keyUsage') {
-      out.value = bitsSet(asn1, KEY_USAGE_BITS);
-    } else if (name === 'netscapeCertType') {
-      out.value = bitsSet(asn1, NS_CERT_TYPE_BITS);
-    } else if (name === 'extKeyUsage') {
-      out.value = new pkijs.ExtKeyUsage({ schema: asn1 }).keyPurposes
-        .map(function (oid) { return EKU_BY_OID[oid] || oid; });
-    } else if (name === 'subjectAltName' || name === 'issuerAltName') {
-      out.value = new pkijs.GeneralNames({ schema: asn1 }).names
-        .map(describeGeneralName);
-    } else if (name === 'subjectAltPublicKeyInfo') {
-      // The extension IS a SubjectPublicKeyInfo, so it is described the same
-      // way the certificate's own key is: the algorithm by name where one is
-      // known, and the size of what it holds.
-      var altOid = (asn1.valueBlock.value[0].valueBlock.value[0])
-          .valueBlock.toString();
-      var altBits = asn1.valueBlock.value[1].valueBlock.valueHexView.length;
-      out.value = {
-        algorithm: PUBKEY_OID_NAMES[altOid] || altOid,
-        oid: altOid,
-        bytes: altBits
-      };
-    } else if (name === 'altSignatureAlgorithm') {
-      var sigOid = asn1.valueBlock.value[0].valueBlock.toString();
-      out.value = { algorithm: SIG_OID_NAMES[sigOid] || sigOid, oid: sigOid };
-    } else if (name === 'altSignatureValue') {
-      // The signature itself, which is up to 50 kB for SLH-DSA — so its
-      // LENGTH and the first bytes, rather than a page of hex nobody reads.
-      var altSig = new Uint8Array(asn1.valueBlock.valueHexView);
-      out.value = { bytes: altSig.length,
-                    starts: bytesToHex(altSig.slice(0, 16)) };
-    } else if (name === 'subjectKeyIdentifier') {
-      out.value = bytesToHex(asn1.valueBlock.valueHexView);
-    } else if (name === 'authorityKeyIdentifier') {
-      var aki = new pkijs.AuthorityKeyIdentifier({ schema: asn1 });
-      out.value = {
-        keyIdentifier: aki.keyIdentifier
-          ? bytesToHex(aki.keyIdentifier.valueBlock.valueHexView) : null,
-        issuer: aki.authorityCertIssuer
-          ? aki.authorityCertIssuer.map(describeGeneralName) : null,
-        serial: aki.authorityCertSerialNumber
-          ? bytesToHex(aki.authorityCertSerialNumber.valueBlock.valueHexView)
-          : null
-      };
-    } else if (name === 'cRLDistributionPoints' || name === 'freshestCRL') {
-      out.value = new pkijs.CRLDistributionPoints({ schema: asn1 })
-        .distributionPoints.map(function (point) {
-          return (point.distributionPoint || []).map(describeGeneralName)
-              .join(', ');
+    switch (name) {
+      case 'basicConstraints':
+        var bc = new pkijs.BasicConstraints({ schema: asn1 });
+        out.value = { ca: !!bc.cA,
+                      pathLen: bc.pathLenConstraint === undefined
+                        ? null : bc.pathLenConstraint };
+        break;
+      case 'keyUsage':
+        out.value = bitsSet(asn1, KEY_USAGE_BITS);
+        break;
+      case 'netscapeCertType':
+        out.value = bitsSet(asn1, NS_CERT_TYPE_BITS);
+        break;
+      case 'extKeyUsage':
+        out.value = new pkijs.ExtKeyUsage({ schema: asn1 }).keyPurposes
+          .map(function (oid) { return EKU_BY_OID[oid] || oid; });
+        break;
+      case 'subjectAltName':
+      case 'issuerAltName':
+        out.value = new pkijs.GeneralNames({ schema: asn1 }).names
+          .map(describeGeneralName);
+        break;
+      case 'subjectAltPublicKeyInfo':
+        // The extension IS a SubjectPublicKeyInfo, so it is described the same
+        // way the certificate's own key is: the algorithm by name where one is
+        // known, and the size of what it holds.
+        var altOid = (asn1.valueBlock.value[0].valueBlock.value[0])
+            .valueBlock.toString();
+        var altBits = asn1.valueBlock.value[1].valueBlock.valueHexView.length;
+        out.value = {
+          algorithm: PUBKEY_OID_NAMES[altOid] || altOid,
+          oid: altOid,
+          bytes: altBits
+        };
+        break;
+      case 'altSignatureAlgorithm':
+        var sigOid = asn1.valueBlock.value[0].valueBlock.toString();
+        out.value = { algorithm: SIG_OID_NAMES[sigOid] || sigOid, oid: sigOid };
+        break;
+      case 'altSignatureValue':
+        // The signature itself, which is up to 50 kB for SLH-DSA — so its
+        // LENGTH and the first bytes, rather than a page of hex nobody reads.
+        var altSig = new Uint8Array(asn1.valueBlock.valueHexView);
+        out.value = { bytes: altSig.length,
+                      starts: bytesToHex(altSig.slice(0, 16)) };
+        break;
+      case 'subjectKeyIdentifier':
+        out.value = bytesToHex(asn1.valueBlock.valueHexView);
+        break;
+      case 'authorityKeyIdentifier':
+        var aki = new pkijs.AuthorityKeyIdentifier({ schema: asn1 });
+        out.value = {
+          keyIdentifier: aki.keyIdentifier
+            ? bytesToHex(aki.keyIdentifier.valueBlock.valueHexView) : null,
+          issuer: aki.authorityCertIssuer
+            ? aki.authorityCertIssuer.map(describeGeneralName) : null,
+          serial: aki.authorityCertSerialNumber
+            ? bytesToHex(aki.authorityCertSerialNumber.valueBlock.valueHexView)
+            : null
+        };
+        break;
+      case 'cRLDistributionPoints':
+      case 'freshestCRL':
+        out.value = new pkijs.CRLDistributionPoints({ schema: asn1 })
+          .distributionPoints.map(function (point) {
+            return (point.distributionPoint || []).map(describeGeneralName)
+                .join(', ');
+          });
+        break;
+      case 'authorityInfoAccess':
+      case 'subjectInfoAccess':
+        out.value = new pkijs.InfoAccess({ schema: asn1 }).accessDescriptions
+          .map(function (access) {
+            return (AIA_BY_OID[access.accessMethod] || access.accessMethod) +
+                ': ' + describeGeneralName(access.accessLocation);
+          });
+        break;
+      case 'certificatePolicies':
+        out.value = new pkijs.CertificatePolicies({ schema: asn1 })
+          .certificatePolicies.map(function (info) {
+            return { oid: info.policyIdentifier,
+                     qualifiers: (info.policyQualifiers || []).length };
+          });
+        break;
+      case 'policyMappings':
+        out.value = new pkijs.PolicyMappings({ schema: asn1 }).mappings
+          .map(function (m) {
+            return m.issuerDomainPolicy + ' -> ' + m.subjectDomainPolicy;
+          });
+        break;
+      case 'policyConstraints':
+        var pc = new pkijs.PolicyConstraints({ schema: asn1 });
+        out.value = { requireExplicitPolicy: pc.requireExplicitPolicy,
+                      inhibitPolicyMapping: pc.inhibitPolicyMapping };
+        break;
+      case 'nameConstraints':
+        var nc = new pkijs.NameConstraints({ schema: asn1 });
+        out.value = {
+          permitted: (nc.permittedSubtrees || []).map(function (t) {
+            return describeGeneralName(t.base);
+          }),
+          excluded: (nc.excludedSubtrees || []).map(function (t) {
+            return describeGeneralName(t.base);
+          })
+        };
+        break;
+      case 'inhibitAnyPolicy':
+        out.value = asn1.valueBlock.valueDec;
+        break;
+      case 'ocspNoCheck':
+        out.value = 'present';
+        break;
+      case 'netscapeComment':
+        out.value = asn1.valueBlock.value;
+        break;
+      case 'tlsFeature':
+        out.value = asn1.valueBlock.value.map(function (v) {
+          return v.valueBlock.valueDec;
         });
-    } else if (name === 'authorityInfoAccess' || name === 'subjectInfoAccess') {
-      out.value = new pkijs.InfoAccess({ schema: asn1 }).accessDescriptions
-        .map(function (access) {
-          return (AIA_BY_OID[access.accessMethod] || access.accessMethod) +
-              ': ' + describeGeneralName(access.accessLocation);
-        });
-    } else if (name === 'certificatePolicies') {
-      out.value = new pkijs.CertificatePolicies({ schema: asn1 })
-        .certificatePolicies.map(function (info) {
-          return { oid: info.policyIdentifier,
-                   qualifiers: (info.policyQualifiers || []).length };
-        });
-    } else if (name === 'policyMappings') {
-      out.value = new pkijs.PolicyMappings({ schema: asn1 }).mappings
-        .map(function (m) {
-          return m.issuerDomainPolicy + ' -> ' + m.subjectDomainPolicy;
-        });
-    } else if (name === 'policyConstraints') {
-      var pc = new pkijs.PolicyConstraints({ schema: asn1 });
-      out.value = { requireExplicitPolicy: pc.requireExplicitPolicy,
-                    inhibitPolicyMapping: pc.inhibitPolicyMapping };
-    } else if (name === 'nameConstraints') {
-      var nc = new pkijs.NameConstraints({ schema: asn1 });
-      out.value = {
-        permitted: (nc.permittedSubtrees || []).map(function (t) {
-          return describeGeneralName(t.base);
-        }),
-        excluded: (nc.excludedSubtrees || []).map(function (t) {
-          return describeGeneralName(t.base);
-        })
-      };
-    } else if (name === 'inhibitAnyPolicy') {
-      out.value = asn1.valueBlock.valueDec;
-    } else if (name === 'ocspNoCheck') {
-      out.value = 'present';
-    } else if (name === 'netscapeComment') {
-      out.value = asn1.valueBlock.value;
-    } else if (name === 'tlsFeature') {
-      out.value = asn1.valueBlock.value.map(function (v) {
-        return v.valueBlock.valueDec;
-      });
-    } else {
-      out.value = bytesToHex(ext.extnValue.valueBlock.valueHexView);
+        break;
+      default:
+        out.value = bytesToHex(ext.extnValue.valueBlock.valueHexView);
+        break;
     }
   } catch (e) {
     log.warn('describeExtension(' + ext.extnID + '): ' + e.message);
@@ -3045,12 +3211,15 @@ module.exports = {
   alternativeParts: alternativeParts,
   verifyAlternativeSignature: verifyAlternativeSignature,
   signBytes: signBytes,
+  setExternalSigner: setExternalSigner,
+  heldAlgorithmIdentifier: heldAlgorithmIdentifier,
+  heldExternally: heldExternally,
   verifyBytes: verifyBytes,
   ecdsaRawToDer: ecdsaRawToDer,
   ecdsaDerToRaw: ecdsaDerToRaw,
-  // Exported for tests/pki_x509.js: the case it guards against appears in
-  // roughly one P-521 signature in 256, so a check that waits for a real one
-  // is a check that reports green most of the time.
+  // Exported so a caller can re-encode a P-521 signature. The case it
+  // guards against appears in roughly one signature in 256, so a check
+  // that waits for a real one reports green most of the time.
   minimalEcdsaSignature: minimalEcdsaSignature,
   bytesToHex: bytesToHex,
   colonHex: colonHex

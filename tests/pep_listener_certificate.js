@@ -26,7 +26,16 @@
 //   C. THE REFUSALS: no slot, no name, a name that is not one, a key algorithm
 //      a TLS stack does not serve.
 //   D. A REISSUE SUPERSEDES, and the register keeps no private key.
-//   E. THE NAMES A REGISTRATION IMPLIES (`xacml/xacml_pep_tls.ts`).
+//   E. THE NAMES A REGISTRATION IMPLIES (`xacml/xacml_pep_tls.ts`), and
+//      (E2, #1760) the hostname a PEP reports, named in a fresh PEP's
+//      default certificate.
+//   F. THE NUDGE TRUSTS THIS CA WITH NOTHING SET (2026-11-14): an https
+//      nudge to a listener serving this realm's `pep-tls` leaf verifies with
+//      no `xacml.pepNotifyCaFile`; a foreign CA's leaf is refused (and
+//      accepted once that CA is the file); a leaf of this service's Root
+//      from ANOTHER Issuing CA — the realm's custom listeners', another
+//      realm's PEPs' — is refused by the pin; plain http is refused with
+//      the retired `xacml.pepNotifyAllowHttp` on.
 //
 // THE CONTAINER'S RELOAD RULES were section F, in a child requiring the
 // Node PEP. The PEP is a Rust binary since #444, and the same rules — a
@@ -40,6 +49,12 @@ delete process.env.CONFIG_FILE;
 
 const nodeCrypto = require('crypto');
 const tls = require('tls');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+// The run-time CA the HTTP jobs use, for a FOREIGN listener (section F).
+const testCa = require('./protocol/outbound_test_ca');
+const HttpStatus = require('../common/http_status');
 
 const REALM = 'peptls-a';
 
@@ -50,13 +65,20 @@ const log = require('bunyan').createLogger({ name: 'pep_listener_certificate',
 // `servername`, and sending a GET for `/healthcheck`. Answers what the client
 // saw: whether it was authorized, why not, the serial it was served, and the
 // HTTP status line.
+//
+// **VERIFIED (2026-11-20).** The client used to accept any chain and read
+// `socket.authorized` and `checkServerIdentity()` afterwards. It now
+// refuses a chain that does not reach `anchorPem` and a name the
+// certificate does not carry, as any client of a PEP does, so a refusal is
+// the handshake's own error: `authorized` false with the error's code, and
+// `identity` 'mismatch' when that code is the name check's.
 function handshake(port, anchorPem, servername) {
   log.debug("Entering handshake().");
   log.debug("Leaving handshake().");
   return new Promise(function (resolve) {
     const socket = tls.connect({ host: '127.0.0.1', port: port,
-                                 servername: servername, ca: [anchorPem],
-                                 rejectUnauthorized: false }, function () {
+                                 servername: servername, ca: [anchorPem] },
+                               function () {
       const peer = socket.getPeerCertificate(true);
       const issuer = peer && peer.issuerCertificate
         ? peer.issuerCertificate : null;
@@ -84,7 +106,11 @@ function handshake(port, anchorPem, servername) {
       });
     });
     socket.on('error', function (e) {
-      resolve({ authorized: false, error: e.message, serialHex: '' });
+      log.debug("Caught in handshake(): " + ((e && e.message) || e));
+      const code = String((e && e.code) || (e && e.message) || e);
+      resolve({ authorized: false, error: code, serialHex: '',
+                identity: code === 'ERR_TLS_CERT_ALTNAME_INVALID'
+                  ? 'mismatch' : '' });
     });
   });
 }
@@ -191,7 +217,7 @@ async function inProcess(t) {
       .join('\n'),
     key: first.issued.privateKeyPem
   }, function (req, res) {
-    res.writeHead(200);
+    res.writeHead(HttpStatus.OK);
     res.end('ok');
   });
   await new Promise(function (resolve) {
@@ -211,7 +237,8 @@ async function inProcess(t) {
     const wrong = await handshake(port, first.issued.anchorPem,
                                   'somebody-else.test');
     t.equal(wrong.identity, 'mismatch',
-            'a name the certificate does not carry does not match');
+            'a name the certificate does not carry does not match, and ' +
+            'the verifying client refuses the handshake for it');
     // The same handshake trusting the realm's INTERMEDIATE alone must not
     // verify: the chain is meant to end at the Root, and a pair that only
     // verified against the Intermediate would be a chain that stops short.
@@ -298,8 +325,391 @@ async function inProcess(t) {
   t.equal(pepTls.listFrom('a.test, b.test\nc.test').join('|'),
           'a.test|b.test|c.test', 'a typed list splits on commas and lines');
 
+  // -------------------------------------------------------------------------
+  t.log.info('=== E2. the hostname a PEP reports is named by default ===');
+  // -------------------------------------------------------------------------
+  // THE FRESH INSTALL (#1760): a PEP that derives its notify URL registers
+  // with none until it holds a certificate, so the defaults were the
+  // registered name alone and the derivation picked it. The reported
+  // hostname is the name the derivation looks for.
+  t.equal(pepTls.derivedNames({ name: 'remote-pep-1',
+                                hostname: 'xacml-pep' }).dnsNames.join(','),
+          'remote-pep-1,xacml-pep',
+          'a fresh row (no notify URL) names the reported hostname');
+  t.equal(pepTls.derivedNames({ name: 'remote-pep-1', hostname: 'xacml-pep',
+    notifyUrl: 'https://XACML-PEP:9443/notify' }).dnsNames.join(','),
+          'remote-pep-1,xacml-pep',
+          'a notify host that is the hostname is named once');
+  t.equal(pepTls.derivedNames({ name: 'remote-pep-1' }).dnsNames.join(','),
+          'remote-pep-1',
+          'an older PEP, reporting none, keeps the defaults it had');
+  t.equal(pepTls.derivedNames({ name: 'p', hostname: '10.0.0.1' })
+            .dnsNames.join(',') + '|' +
+          pepTls.derivedNames({ name: 'p', hostname: '10.0.0.1' })
+            .ipAddresses.join(','), 'p|',
+          'an IP literal is never turned into a name, of either kind');
+  const fresh = new pepTls.PepTls(Object.assign(pepTls.PepTls.defaultDeps(),
+    { peps: { read: function (name) {
+      log.debug("Entering read().");
+      log.debug("Leaving read().");
+      return name === 'remote-pep-1'
+        ? { name: 'remote-pep-1', hostname: 'xacml-pep', notifyUrl: '' }
+        : null;
+    } } }));
+  const freshIssued = await realms.run(realms.get(REALM), function () {
+    log.debug("Entering the fresh issue.");
+    log.debug("Leaving the fresh issue.");
+    return fresh.issue({ name: 'remote-pep-1' });
+  });
+  t.check(freshIssued.ok, 'a fresh PEP is issued its default certificate',
+          freshIssued.why || '');
+  const freshSan = freshIssued.ok
+    ? new nodeCrypto.X509Certificate(freshIssued.certificatePem)
+      .subjectAltName : '';
+  t.check(/DNS:xacml-pep(,|$)/.test(freshSan) &&
+          /DNS:remote-pep-1/.test(freshSan),
+          'and the certificate names the hostname it reported beside its ' +
+          'registered name, so the PEP derives https://xacml-pep:9443/' +
+          'notify (rust options.rs ' +
+          'a_reported_hostname_makes_the_default_certificate_derive_it)',
+          freshSan);
+
+  await theNudgeTrustsThisCa(t);
+
   log.debug("Leaving inProcess().");
   return { first: first.issued, second: second.issued };
+}
+
+// An https listener on 127.0.0.1 serving `cert` (a PEM chain) and `key`,
+// answering every request 204, as a PEP's POST /notify does, and keeping
+// each body it was sent in `bodies`.
+function notifyListener(cert, key) {
+  log.debug("Entering notifyListener().");
+  const bodies = [];
+  const server = require('https').createServer({ cert: cert, key: key },
+                                               function (req, res) {
+    const chunks = [];
+    req.on('data', function (chunk) {
+      chunks.push(chunk);
+    });
+    req.on('end', function () {
+      bodies.push(Buffer.concat(chunks).toString('utf8'));
+      res.writeHead(HttpStatus.NO_CONTENT);
+      res.end();
+    });
+  });
+  server.bodies = bodies;
+  log.debug("Leaving notifyListener().");
+  return new Promise(function (resolve) {
+    server.listen(0, '127.0.0.1', function () {
+      resolve(server);
+    });
+  });
+}
+
+// -------------------------------------------------------------------------
+// F. THE NUDGE TRUSTS THE REALM'S pep-tls CA, AND ONLY IT, WITH NOTHING SET.
+// -------------------------------------------------------------------------
+async function theNudgeTrustsThisCa(t) {
+  log.debug("Entering theNudgeTrustsThisCa().");
+  t.log.info('=== F. the nudge verifies the realm\'s pep-tls chain ===');
+  const pki = require('../common/pki');
+  const realms = require('../common/realms');
+  const config = require('../common/config');
+  const pepHttp = require('../xacml/xacml_pep_http');
+  const inRealm = function (fn) {
+    log.debug("Entering inRealm().");
+    log.debug("Leaving inRealm().");
+    return realms.run(realms.get(REALM), fn);
+  };
+  const set = function (key, value) {
+    log.debug("Entering set(). " + key);
+    const result = inRealm(function () {
+      return config.setOverride(key, value);
+    });
+    if (!result.ok) {
+      throw new Error('setting ' + key + ' was refused: ' +
+                      JSON.stringify(result.errors));
+    }
+    log.debug("Leaving set().");
+  };
+  const nudge = function (url, options) {
+    log.debug("Entering nudge().");
+    log.debug("Leaving nudge().");
+    return inRealm(function () {
+      return pepHttp.nudge(url, 'pdp', options);
+    });
+  };
+  const servers = [];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pep-notify-trust-'));
+  try {
+    set('xacml.pepNotify', true);
+    set('xacml.pepNotifyCaFile', '');
+    const made = await inRealm(function () {
+      return pki.issueTlsServerKeyPair('', 'pep-tls', {
+        slot: 'pep-notify', dnsNames: ['pep-notify.test'],
+        ipAddresses: ['127.0.0.1'] });
+    });
+    t.check(made.ok, 'a pep-tls listener certificate for the nudge is issued',
+            JSON.stringify(made.errors || ''));
+    const issued = made.issued;
+    // F1. THIS REALM'S pep-tls leaf, with NO CA file.
+    const own = await notifyListener(
+      [issued.certificatePem].concat(issued.chainPem).join('\n'),
+      issued.privateKeyPem);
+    servers.push(own);
+    const ownUrl = 'https://127.0.0.1:' + own.address().port + '/notify';
+    const delivered = await nudge(ownUrl);
+    t.check(delivered.ok && delivered.status === HttpStatus.NO_CONTENT,
+            'F1. an https nudge to a listener this realm\'s pep-tls CA ' +
+            'certified verifies with no xacml.pepNotifyCaFile',
+            JSON.stringify(delivered));
+    // F1b, F1c (2026-11-16): a change nudge carries no `full`, a Sync's
+    // nudge carries `full: true`.
+    const plainBody = JSON.parse(own.bodies[0] || '{}');
+    t.check(plainBody.event === 'policy-repository-changed' &&
+            !('full' in plainBody),
+            'F1b. a change nudge carries no full member', own.bodies[0]);
+    const synced = await nudge(ownUrl, { full: true });
+    const fullBody = JSON.parse(own.bodies[1] || '{}');
+    t.check(synced.ok && fullBody.full === true &&
+            fullBody.event === 'policy-repository-changed',
+            'F1c. a Sync\'s nudge carries full: true', own.bodies[1]);
+    // F1d (#1830): `pdp` is the realm's PDP when the dispatcher passes ''
+    // (as every caller does) — the base the change's request was answered
+    // under, the realm prefix included — where it was always empty.
+    const audit = require('../common/audit');
+    const changeRequest = {
+      protocol: 'https', headers: { host: 'pdp.test:8443' },
+      originalUrl: '/admin-api/xacml/policies',
+      get: function (name) {
+        log.debug("Entering get(). " + name);
+        log.debug("Leaving get().");
+        return String(name).toLowerCase() === 'host' ? 'pdp.test:8443'
+                                                     : undefined;
+      }
+    };
+    const fromRequest = await audit.withSource({ req: changeRequest },
+      function () {
+        return inRealm(function () {
+          return pepHttp.nudge(ownUrl, '');
+        });
+      });
+    const pdpBody = JSON.parse(own.bodies[2] || '{}');
+    const pinnedBase = require('../common/helpers').pinnedBaseUrl('xacml');
+    t.check(fromRequest.ok &&
+            pdpBody.pdp ===
+              (pinnedBase || 'https://pdp.test:8443') + '/realm/' + REALM,
+            'F1d. a nudge dispatched with no issuer names the realm\'s PDP ' +
+            'as pdp, from the request that made the change',
+            own.bodies[2]);
+    // F1e (#2397): THE NUDGE IS SIGNED. Its `jws` verifies with the realm's
+    // own key (crypto.js's verifier, the public half of the key signJwt()
+    // signs that algorithm with), is typed pep-nudge+jwt, names a kid, and
+    // carries the PEP's name as aud, the realm's PDP as iss, a sixty-second
+    // window, a jti and the Sync's full. With no request and nothing
+    // pinned, iss is the realm prefix — never empty.
+    const signed = await audit.withSource({ req: changeRequest },
+      function () {
+        return inRealm(function () {
+          return pepHttp.nudge(ownUrl, '', { full: true, pep: 'pep-f1e' });
+        });
+      });
+    const bare = await inRealm(function () {
+      return pepHttp.nudge(ownUrl, '', { pep: 'pep-f1e' });
+    });
+    const signedBody = JSON.parse(own.bodies[3] || '{}');
+    const bareBody = JSON.parse(own.bodies[4] || '{}');
+    const stsCrypto = require('../common/crypto');
+    const helpers = require('../common/helpers');
+    const verifyNudge = function (body) {
+      log.debug("Entering verifyNudge().");
+      try {
+        const header = JSON.parse(Buffer.from(
+          String(body.jws).split('.')[0], 'base64url').toString('utf8'));
+        const key = inRealm(function () {
+          return helpers.ownPublicKeyFor(header.alg);
+        });
+        // The key decides which algorithms count, never the token's own
+        // `alg` (#2402's follow-up).
+        const algorithms = stsCrypto.jwsAlgorithmsForKey(
+          nodeCrypto.createPublicKey(key.publicKeyPem));
+        const claims = stsCrypto.verifyJws(body.jws, key.publicKeyPem,
+                                           { algorithms: algorithms,
+                                             audience: 'pep-f1e' });
+        log.debug("Leaving verifyNudge().");
+        return { header: header, claims: claims };
+      } catch (e) {
+        log.debug("Caught in verifyNudge(): " + ((e && e.message) || e));
+        log.debug("Leaving verifyNudge(). Not verified.");
+        return { error: (e && e.message) || String(e) };
+      }
+    };
+    const one = verifyNudge(signedBody);
+    const c = one.claims || {};
+    t.check(signed.ok && !one.error && one.header.typ === 'pep-nudge+jwt' &&
+            typeof one.header.kid === 'string' && one.header.kid !== '' &&
+            /^(RS|PS|ES)(256|384|512)$/.test(one.header.alg),
+            'F1e. the nudge carries a jws signed with the realm\'s key, ' +
+            'typed pep-nudge+jwt, in an algorithm the PEP verifies',
+            JSON.stringify(one.error || one.header));
+    t.check(c.aud === 'pep-f1e' && c.iss === signedBody.pdp &&
+            c.event === 'policy-repository-changed' && c.full === true &&
+            c.exp - c.iat === 60 && typeof c.jti === 'string' &&
+            c.jti.length >= 20,
+            'F1f. its claims: the PEP\'s name as aud, the realm\'s PDP as ' +
+            'iss, sixty seconds, a jti and full', JSON.stringify(c));
+    const two = verifyNudge(bareBody);
+    const expectedIss = pinnedBase ? pinnedBase + '/realm/' + REALM
+                                   : '/realm/' + REALM;
+    t.check(bare.ok && !two.error && two.claims.iss === expectedIss &&
+            two.claims.jti !== c.jti && !('full' in two.claims),
+            'F1g. with no request and nothing pinned, iss is the realm ' +
+            'prefix; every nudge has a jti of its own',
+            JSON.stringify(two.error || two.claims));
+    // F1h (#2397's review): A NUDGE THE REALM CANNOT SIGN IS NOT SENT. The
+    // signer refuses — rejecting, or throwing — and nothing is dialled, an
+    // audit row is written under STS-XACML-0353, and the nudge resolves
+    // { ok: false, status: 0 }.
+    const unsignedRows = [];
+    let unsignedDials = 0;
+    const refusingSigner = function (how) {
+      log.debug("Entering refusingSigner(). " + how);
+      const deps = Object.assign({}, pepHttp.PepNotifier.defaultDeps(), {
+        signNudge: function () {
+          log.debug("Entering signNudge(). The test's refusal.");
+          log.debug("Leaving signNudge().");
+          if (how === 'throws') {
+            throw new Error('the test signer throws');
+          }
+          return Promise.reject(new Error('the test signer refuses'));
+        },
+        audit: {
+          failure: function (code, event) {
+            log.debug("Entering failure(). " + code);
+            unsignedRows.push({ code: code, event: event });
+            log.debug("Leaving failure().");
+          }
+        },
+        https: {
+          request: function () {
+            log.debug("Entering request(). Dialled, which it must not be.");
+            unsignedDials += 1;
+            log.debug("Leaving request().");
+            throw new Error('dialled');
+          }
+        }
+      });
+      log.debug("Leaving refusingSigner().");
+      return new pepHttp.PepNotifier(deps);
+    };
+    const notSigned = [];
+    for (const how of ['rejects', 'throws']) {
+      notSigned.push(await inRealm(function () {
+        return refusingSigner(how).nudge(ownUrl, '', { pep: 'pep-f1h' });
+      }));
+    }
+    t.check(unsignedDials === 0 && notSigned.every(function (r) {
+      return r.ok === false && r.status === 0 && /signed/.test(r.why);
+    }) && unsignedRows.length === 2 && unsignedRows.every(function (row) {
+      return row.code === 'STS-XACML-0353' &&
+        row.event.action === 'service.failure';
+    }),
+    'F1h. a nudge the realm cannot sign is not dialled, is recorded under ' +
+    'STS-XACML-0353 and resolves { ok: false, status: 0 }',
+    JSON.stringify({ dials: unsignedDials, results: notSigned,
+                     rows: unsignedRows }));
+
+    // F2. A FOREIGN CA: refused; accepted once that CA is the CA file.
+    const ca = await testCa.makeCa();
+    const foreignPair = await testCa.listenerCertificate(ca, '127.0.0.1');
+    const foreign = await notifyListener(foreignPair.cert, foreignPair.key);
+    servers.push(foreign);
+    const foreignUrl = 'https://127.0.0.1:' + foreign.address().port +
+      '/notify';
+    const refused = await nudge(foreignUrl);
+    t.check(!refused.ok && refused.status === 0,
+            'F2. a listener certified by a foreign CA is refused',
+            JSON.stringify(refused));
+    const caFile = path.join(dir, 'ca.crt');
+    fs.writeFileSync(caFile, ca.certPem);
+    set('xacml.pepNotifyCaFile', caFile);
+    const viaFile = await nudge(foreignUrl);
+    t.check(viaFile.ok && viaFile.status === HttpStatus.NO_CONTENT,
+            'F3. and accepted once xacml.pepNotifyCaFile names that CA — an ' +
+            'ADDITIONAL anchor', JSON.stringify(viaFile));
+    const stillOwn = await nudge(ownUrl);
+    t.check(stillOwn.ok,
+            'F4. with the CA file set, the realm\'s own pep-tls leaf still ' +
+            'verifies', JSON.stringify(stillOwn));
+    set('xacml.pepNotifyCaFile', '');
+
+    // F5. THE PIN: this service's Root, but another Issuing CA.
+    const custom = await inRealm(function () {
+      return pki.issueTlsServerKeyPair('', 'realm-tls', {
+        slot: 'pin-check', dnsNames: ['pin.test'],
+        ipAddresses: ['127.0.0.1'] });
+    });
+    t.check(custom.ok, 'a custom-listener (realm-tls) certificate is issued ' +
+            'under the same Root', JSON.stringify(custom.errors || ''));
+    const other = await notifyListener(
+      [custom.issued.certificatePem].concat(custom.issued.chainPem)
+        .join('\n'), custom.issued.privateKeyPem);
+    servers.push(other);
+    const pinned = await nudge('https://127.0.0.1:' + other.address().port +
+                               '/notify');
+    t.check(!pinned.ok && /pep-tls/.test(pinned.why),
+            'F5. a leaf of this service\'s Root from another Issuing CA is ' +
+            'refused by the pin, naming pep-tls', JSON.stringify(pinned));
+    const elsewhere = await pki.issueTlsServerKeyPair('', 'pep-tls', {
+      slot: 'default-realm-pep', dnsNames: ['pep.default.test'],
+      ipAddresses: ['127.0.0.1'] });
+    t.check(elsewhere.ok, 'the default realm issues a pep-tls leaf of its own',
+            JSON.stringify(elsewhere.errors || ''));
+    const another = await notifyListener(
+      [elsewhere.issued.certificatePem].concat(elsewhere.issued.chainPem)
+        .join('\n'), elsewhere.issued.privateKeyPem);
+    servers.push(another);
+    const otherRealm = await nudge('https://127.0.0.1:' +
+                                   another.address().port + '/notify');
+    t.check(!otherRealm.ok && /pep-tls/.test(otherRealm.why),
+            'F6. another realm\'s PEP certificate is refused here',
+            JSON.stringify(otherRealm));
+    t.equal(pepHttp.pinProblem({ fingerprint256: 'x' }, null), '',
+            'F7. pinProblem() with no realm chain pins nothing');
+
+    // F8. PLAIN HTTP, WITH THE RETIRED SETTING ON.
+    set('xacml.pepNotifyAllowHttp', true);
+    const plain = await nudge('http://127.0.0.1:' + own.address().port +
+                              '/notify');
+    const verdict = inRealm(function () {
+      return pepHttp.urlVerdict('http://pep.test/notify');
+    });
+    t.check(!plain.ok && /plain http/.test(plain.why) &&
+            verdict.errorCode === 'STS-XACML-0259',
+            'F8. an http:// notify URL is refused with the retired ' +
+            'xacml.pepNotifyAllowHttp on (STS-XACML-0259)',
+            JSON.stringify({ plain: plain, verdict: verdict }));
+    const transport = inRealm(function () {
+      return pepHttp.transportSettings();
+    });
+    t.check(transport.allowHttp === false &&
+            transport.skipTlsVerification === false,
+            'F9. notify.transport reports plain http and skipped ' +
+            'verification as never in force', JSON.stringify(transport));
+  } finally {
+    ['xacml.pepNotifyAllowHttp', 'xacml.pepNotifyCaFile',
+     'xacml.pepNotify'].forEach(function (key) {
+      inRealm(function () {
+        config.clearOverride(key);
+      });
+    });
+    servers.forEach(function (one) {
+      one.close();
+    });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  log.debug("Leaving theNudgeTrustsThisCa().");
 }
 
 // ---------------------------------------------------------------------------
@@ -357,6 +767,7 @@ module.exports = {
   describe: 'A remote PEP\'s HTTPS listener certificate: a branch topped up ' +
             'rather than rebuilt, a serverAuth leaf a Root-only client ' +
             'verifies through its realm\'s Intermediate, the refusals, a ' +
-            'reissue superseding',
+            'reissue superseding, and the nudge verifying the realm\'s ' +
+            'pep-tls chain with nothing set',
   run: run
 };

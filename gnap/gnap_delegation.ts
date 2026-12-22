@@ -129,6 +129,7 @@ import accessRights = require('./gnap_access');
 // extension point below. A library that requires nothing of `gnap/` but the
 // store, so it closes no cycle.
 import gnapRights = require('./gnap_rights');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -245,7 +246,7 @@ class GnapDelegation {
     const { log, errorCodes } = this.deps;
     log.debug("Entering GnapDelegation.refusal().");
     const out = { ok: false, errorCode: code, why: why,
-                  gnapError: 'request_denied', status: 403 };
+                  gnapError: 'request_denied', status: HttpStatus.FORBIDDEN };
     log.debug("Leaving GnapDelegation.refusal().");
     return errorCodes.mark(out, code);
   }

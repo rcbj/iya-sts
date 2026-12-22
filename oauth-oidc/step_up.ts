@@ -221,7 +221,8 @@ const ACR_VALUE = /^[\x21\x23-\x5B\x5D-\x7E]{1,256}$/;
 
 // OpenID Connect Core leaves max_age unbounded; this is ten years, which is
 // the authorization endpoint's schema bound too.
-const MAX_AGE_LIMIT = 315360000;
+import OauthOidcProperties = require('./properties');
+const MAX_AGE_LIMIT = OauthOidcProperties.MAX_AGE_LIMIT;
 
 /**
  * RFC 9470 step-up authentication: what a request or a resource requires of the

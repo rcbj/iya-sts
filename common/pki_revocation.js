@@ -58,8 +58,9 @@
 // second thing to seal, purge with the realm, and share with a request worker.
 //
 // A LIBRARY (rule 3): it registers no route. It requires `config`, `pki`,
-// `crypto`, `realms`, `error_codes` and the two vendored PKI modules plus
-// pkijs and asn1js; none of them requires it back.
+// `crypto`, `realms`, `error_codes`, `keystore`, pkijs and asn1js; none
+// of them requires it back. The X.509 engines are reached through
+// `crypto.js` (#2647 P3), not required here.
 // ===========================================================================
 
 const bunyan = require('bunyan');
@@ -84,8 +85,13 @@ const realms = require('./realms');
 // code non-enumerably, so an OCSP answer or a console reply serialised whole
 // never shows it; `pki/pki_service.ts` marks its response from `codeOf()`.
 const errorCodes = require('./error_codes');
-const keyMaterial = require('./crypto_impl/key_material');
-const x509 = require('./crypto_impl/x509');
+// No engine (#2647 P3): the key descriptions, the signature algorithms and
+// the X.509 encoder's signature are `crypto.js`'s `keyMaterial…` and `x509…`
+// functions, and pkijs's `sign()` and `verify()` are its `pkijsSignCrl()`,
+// `pkijsSignOcspResponse()` and `pkijsVerifyCrl()`.
+// A CA tier's key leased sealed-to-unsealed for one signature (#2361's
+// follow-up). `keystore.js` requires nothing of this file.
+const keystore = require('./keystore');
 
 // ---------------------------------------------------------------------------
 // THE RFC 5280 SECTION 5.3.1 REASON CODES.
@@ -403,6 +409,12 @@ function revoke(scopeId, caId, spec) {
     subject: String((spec || {}).subject || ''),
     note: String((spec || {}).note || '')
   };
+  // A LIVE SIGNING KEY'S CERTIFICATE, REVOKED SO THE KEY ROTATES (#1392).
+  // The kid it was over is kept on the entry, and `pki.js` never certifies
+  // that key again: it publishes this revoked certificate until it leaves.
+  if ((spec || {}).rotatesKid) {
+    entry.rotates = String(spec.rotatesKid);
+  }
   const row = rowFor(id);
   if (!row) {
     log.debug("Leaving revoke().");
@@ -419,7 +431,8 @@ function revoke(scopeId, caId, spec) {
   // is the ambiguity that field exists to remove.
   row.crlNumbers = Object.assign({}, row.crlNumbers || {});
   row.crlNumbers[String(caId)] = (row.crlNumbers[String(caId)] || 0) + 1;
-  pki.saveRow(id, row);
+  // Outside the caller's unit: a revocation stays through a rollback.
+  pki.recordOnRow(id, row);
   log.info('pki: certificate ' + serialHex + ' issued by the "' + caId +
            '" authority in "' + (id || 'default') + '" was REVOKED (' +
            chosen.id + '). It is on that authority\'s CRL and its OCSP ' +
@@ -427,6 +440,7 @@ function revoke(scopeId, caId, spec) {
            'A RELYING PARTY CHECK** — what changed is that one which does ' +
            'will see it.');
   publishSoon(id, caId);
+  statusChanged(id, caId, serialHex);
   log.debug('Leaving revoke(). Revoked.');
   return { ok: true, entry: describeEntry(entry),
            why: 'That certificate is revoked. It is on the ' + caId +
@@ -435,6 +449,97 @@ function revoke(scopeId, caId, spec) {
                 'service publishes the claim and cannot make anybody consult ' +
                 'it, which is true of every certificate authority and is the ' +
                 'whole reason a client author would point their stack here.' };
+}
+
+// ---------------------------------------------------------------------------
+// A REVOCATION MADE BEFORE THE KEY WAS KNOWN TO ROTATE (#1392): the entry
+// gains the kid it was over, and nothing else about it changes — not the
+// date, not the reason, not the CRL number, since the list a relying party
+// reads is the same. A revoke asked again of a live signing certificate
+// whose first revoke did not rotate it (a queue refusal, or a revoke from
+// before #1392) marks it so, and the rotation it queues then retires a key
+// whose revoked certificate is never replaced by a fresh one.
+// ---------------------------------------------------------------------------
+/**
+ * Records on an existing revocation entry the kid of the key that rotates
+ * because of it.
+ *
+ * @param scopeId - the scope holding the authority
+ * @param caId - the authority's CA id
+ * @param serialHex - the serial, in any spelling
+ * @param kid - the key the certificate was over
+ * @returns true when the entry now names that kid
+ */
+function markRotation(scopeId, caId, serialHex, kid) {
+  log.debug("Entering markRotation().");
+  const id = String(scopeId);
+  const wanted = normalSerial(serialHex);
+  const row = rowFor(id);
+  if (!row || !kid) {
+    log.debug("Leaving markRotation(). No row or no kid.");
+    return false;
+  }
+  const list = listFor(id, caId);
+  const at = list.findIndex(function (one) {
+    return normalSerial(one.serialHex) === wanted;
+  });
+  if (at < 0) {
+    log.debug("Leaving markRotation(). Not on the list.");
+    return false;
+  }
+  if (list[at].rotates === String(kid)) {
+    log.debug("Leaving markRotation(). Already marked.");
+    return true;
+  }
+  const next = list.slice();
+  next[at] = Object.assign({}, list[at], { rotates: String(kid) });
+  row.revoked = Object.assign({}, row.revoked || {});
+  row.revoked[String(caId)] = next;
+  pki.recordOnRow(id, row);
+  log.debug("Leaving markRotation(). Marked.");
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// A STATUS CHANGED IN THIS PROCESS, TOLD (#2254).
+//
+// The OCSP staple a listener sends (`tls/ocsp_stapling.ts`) is made from this
+// register and kept until shortly before its nextUpdate, so a revocation made
+// in the process holding the socket re-makes it at once rather than at the
+// next run of `tls.ocsp-staple-refresh`. An OBSERVER, not a rule-3e slot: the
+// stapling module requires this library in the ordinary direction. A
+// revocation made in another process (a request worker, another node) reaches
+// the staple at that job's next run, which reads the store's copy of the row.
+// ---------------------------------------------------------------------------
+const statusObservers = [];
+
+/**
+ * Registers a function told `(scopeId, caId, serialHex)` after a revocation
+ * or a released hold in this process. A function that throws is logged and
+ * the others are still told.
+ *
+ * @param fn - the observer
+ */
+function onStatusChange(fn) {
+  log.debug("Entering onStatusChange().");
+  if (typeof fn === 'function' && statusObservers.indexOf(fn) < 0) {
+    statusObservers.push(fn);
+  }
+  log.debug("Leaving onStatusChange().");
+}
+
+function statusChanged(scopeId, caId, serialHex) {
+  log.debug("Entering statusChanged().");
+  statusObservers.forEach(function (fn) {
+    try {
+      fn(scopeId, caId, serialHex);
+    } catch (e) {
+      // An observer's failure is its own: the revocation is recorded and
+      // published whatever it does.
+      log.debug("Caught in statusChanged(): " + ((e && e.message) || e));
+    }
+  });
+  log.debug("Leaving statusChanged().");
 }
 
 // Undo a hold. **ONLY a hold**, because `certificateHold` is the one reason
@@ -486,6 +591,7 @@ function release(scopeId, caId, serialHex) {
   log.info('pki: the hold on certificate ' + normalSerial(serialHex) +
            ' (' + caId + ', "' + (id || 'default') + '") was RELEASED.');
   publishSoon(id, caId);
+  statusChanged(id, caId, normalSerial(serialHex));
   log.debug('Leaving release(). Released.');
   return { ok: true,
            why: 'The hold is released and that certificate is no longer on ' +
@@ -870,6 +976,7 @@ module.exports = {
   authorityFor: authorityFor,
   listFor: listFor,
   isRevoked: isRevoked,
+  markRotation: markRotation,
   normalSerial: normalSerial,
   revoke: revoke,
   release: release,
@@ -900,6 +1007,8 @@ module.exports = {
   keepDirectoryCurrent: keepDirectoryCurrent,
   agreedCrlNumber: agreedCrlNumber,
   answerOcsp: answerOcsp,
+  stapleFor: stapleFor,
+  onStatusChange: onStatusChange,
   issuedHere: issuedHere,
   issuedList: issuedList
 };
@@ -960,8 +1069,8 @@ function derFromPem(pem) {
 // bad signature, naming neither.
 function signingParamsFor(tier) {
   log.debug("Entering signingParamsFor().");
-  const desc = keyMaterial.keyAlg(tier.keyAlg) || {};
-  const sig = x509.sigAlg(tier.signatureAlg) || {};
+  const desc = stsCrypto.keyMaterialKeyAlg(tier.keyAlg) || {};
+  const sig = stsCrypto.x509SigAlg(tier.signatureAlg) || {};
   if (desc.kind === 'ec') {
     log.debug("Leaving signingParamsFor().");
     return { name: 'ECDSA', hash: { name: sig.hash || 'SHA-256' } };
@@ -997,7 +1106,7 @@ const ED25519_OID = '1.3.101.112';
 
 function engineSigAlgOf(tier) {
   log.debug("Entering engineSigAlgOf().");
-  const sig = x509.sigAlg(tier && tier.keyAlg);
+  const sig = stsCrypto.x509SigAlg(tier && tier.keyAlg);
   if (!sig || (sig.kind !== 'pqc' && sig.kind !== 'okp')) {
     log.debug("Leaving engineSigAlgOf(). pkijs signs it.");
     return null;
@@ -1008,10 +1117,47 @@ function engineSigAlgOf(tier) {
   return named;
 }
 
-async function engineSignature(tier, tbs) {
+// THE KEY A TIER SIGNS WITH, UNSEALED ONCE PER SIGNATURE (#2361's review
+// and its follow-up). `keystore.js` holds a CA tier's key SEALED and leases
+// it for one use (`leaseTierKey()`): a KeyObject for a classical key, a
+// Buffer of its DER for a post-quantum or composite one, zeroed by
+// `release()` once the CRL or the OCSP answer is signed. An HSM key's
+// reference comes back as it is. No PEM is made: reading the getter two or
+// three times per OCSP answer — the HSM test, then the import — wrote the
+// key out as text that often per request, which is what this replaced.
+function signingKeyOf(tier) {
+  log.debug("Entering signingKeyOf().");
+  const lease = keystore.leaseTierKey(tier, 'privateKeyPem');
+  const value = lease.key;
+  const out = { object: null, der: null, pem: null, release: lease.release };
+  if (value && stsCrypto.isKeyObject(value)) {
+    out.object = value;
+  } else if (value instanceof Uint8Array) {
+    out.der = value;
+  } else {
+    out.pem = value || null;
+  }
+  log.debug("Leaving signingKeyOf(). " + lease.form + ".");
+  return out;
+}
+
+// Whether the key is an HSM's, asked without making a PEM of a KeyObject.
+function inHsm(key) {
+  log.debug("Entering inHsm().");
+  const out = !key.object && !key.der && stsCrypto.x509HeldExternally(key.pem);
+  log.debug("Leaving inHsm(). " + out);
+  return out;
+}
+
+async function engineSignature(tier, tbs, key) {
   log.debug("Entering engineSignature().");
   const sig = engineSigAlgOf(tier);
-  const value = await x509.signBytes(sig, tier.privateKeyPem, null, tbs);
+  // A post-quantum tier's key is unsealed into its DER, never a KeyObject
+  // (`keystore.js`'s `sealTierKey()`), so only an EdDSA one hands the
+  // object on.
+  const value = await stsCrypto.x509SignBytes(sig,
+    sig.kind !== 'pqc' && key.object ? key.object : (key.der || key.pem),
+    null, tbs);
   log.debug("Leaving engineSignature().");
   return { algorithm: new pkijs.AlgorithmIdentifier({
              algorithmId: sig.oid }),
@@ -1019,8 +1165,61 @@ async function engineSignature(tier, tbs) {
              .buffer }) };
 }
 
+// A CA KEY IN THE HSM (ASVS 5.0.0 13.3.3, 2026-11-30). Its "PEM" is a
+// reference Web Crypto cannot import, so a CRL or an OCSP answer it signs is
+// made the engine's way below — the algorithm named, the TBS encoded, its
+// octets signed — by `x509.signBytes()` (`crypto.js`'s `x509SignBytes()`),
+// which hands them to the HSM through x509.js's external signer
+// (`common/pki.js` fills it, through `crypto.js`). The algorithm is the
+// one pkijs would have used for this tier (`signingParamsFor()`), so moving
+// a key into the HSM changes no CRL's or OCSP answer's algorithm; an
+// Ed25519 or post-quantum tier already takes the engine's path.
+function heldSigAlgOf(tier) {
+  log.debug("Entering heldSigAlgOf().");
+  const params = signingParamsFor(tier);
+  const bits = String((params.hash && params.hash.name) || 'SHA-256')
+    .replace('SHA-', '');
+  const id = params.name === 'ECDSA' ? 'sha' + bits + '-ecdsa'
+    : params.name === 'RSA-PSS' ? 'sha' + bits + '-rsapss'
+    : 'sha' + bits + '-rsa';
+  log.debug("Leaving heldSigAlgOf(). " + id);
+  return stsCrypto.x509SigAlg(id);
+}
+
+async function heldSignature(tier, tbs, key) {
+  log.debug("Entering heldSignature().");
+  const sig = heldSigAlgOf(tier);
+  const value = await stsCrypto.x509SignBytes(sig, key.pem,
+    stsCrypto.keyMaterialKeyAlg(tier.keyAlg), tbs);
+  log.debug("Leaving heldSignature().");
+  return { algorithm: stsCrypto.x509HeldAlgorithmIdentifier(sig),
+           value: new asn1js.BitString({ valueHex: Uint8Array.from(value)
+             .buffer }) };
+}
+
 async function signCrl(crl, tier) {
   log.debug("Entering signCrl().");
+  const signer = signingKeyOf(tier);
+  try {
+    await signCrlUnder(crl, tier, signer);
+  } finally {
+    signer.release();
+  }
+  log.debug("Leaving signCrl().");
+}
+
+async function signCrlUnder(crl, tier, signer) {
+  log.debug("Entering signCrlUnder().");
+  if (!engineSigAlgOf(tier) && inHsm(signer)) {
+    const sig = heldSigAlgOf(tier);
+    crl.signature = stsCrypto.x509HeldAlgorithmIdentifier(sig);
+    crl.signatureAlgorithm = stsCrypto.x509HeldAlgorithmIdentifier(sig);
+    crl.tbsView = new Uint8Array(crl.encodeTBS().toBER());
+    crl.signatureValue = (await heldSignature(tier, crl.tbsView,
+                                              signer)).value;
+    log.debug("Leaving signCrlUnder(). In the HSM.");
+    return;
+  }
   const engine = engineSigAlgOf(tier);
   if (engine) {
     // The TBS names the algorithm, so it is named before the bytes are made.
@@ -1029,40 +1228,69 @@ async function signCrl(crl, tier) {
     crl.signature = algorithm;
     crl.signatureAlgorithm = algorithm;
     crl.tbsView = new Uint8Array(crl.encodeTBS().toBER());
-    crl.signatureValue = (await engineSignature(tier, crl.tbsView)).value;
-    log.debug("Leaving signCrl(). " + engine.id + ".");
+    crl.signatureValue = (await engineSignature(tier, crl.tbsView,
+                                                signer)).value;
+    log.debug("Leaving signCrlUnder(). " + engine.id + ".");
     return;
   }
-  const key = await importSigningKey(tier);
-  await crl.sign(key, signingParamsFor(tier).hash
+  const key = await importSigningKey(tier, signer);
+  await stsCrypto.pkijsSignCrl(crl, key, signingParamsFor(tier).hash
     ? signingParamsFor(tier).hash.name : undefined);
-  log.debug("Leaving signCrl().");
+  log.debug("Leaving signCrlUnder().");
 }
 
 async function signOcspResponse(basic, tier) {
   log.debug("Entering signOcspResponse().");
+  const signer = signingKeyOf(tier);
+  try {
+    await signOcspResponseUnder(basic, tier, signer);
+  } finally {
+    signer.release();
+  }
+  log.debug("Leaving signOcspResponse().");
+}
+
+async function signOcspResponseUnder(basic, tier, signer) {
+  log.debug("Entering signOcspResponseUnder().");
+  if (!engineSigAlgOf(tier) && inHsm(signer)) {
+    basic.tbsResponseData.tbsView = new Uint8Array(
+      basic.tbsResponseData.toSchema(true).toBER());
+    const held = await heldSignature(tier, basic.tbsResponseData.tbsView,
+                                     signer);
+    basic.signatureAlgorithm = held.algorithm;
+    basic.signature = held.value;
+    log.debug("Leaving signOcspResponseUnder(). In the HSM.");
+    return;
+  }
   const engine = engineSigAlgOf(tier);
   if (engine) {
     basic.tbsResponseData.tbsView = new Uint8Array(
       basic.tbsResponseData.toSchema(true).toBER());
     const signed = await engineSignature(tier,
-                                         basic.tbsResponseData.tbsView);
+                                         basic.tbsResponseData.tbsView,
+                                         signer);
     basic.signatureAlgorithm = signed.algorithm;
     basic.signature = signed.value;
-    log.debug("Leaving signOcspResponse(). " + engine.id + ".");
+    log.debug("Leaving signOcspResponseUnder(). " + engine.id + ".");
     return;
   }
-  const key = await importSigningKey(tier);
+  const key = await importSigningKey(tier, signer);
   const params = signingParamsFor(tier);
-  await basic.sign(key, params.hash ? params.hash.name : undefined);
-  log.debug("Leaving signOcspResponse().");
+  await stsCrypto.pkijsSignOcspResponse(basic, key,
+    params.hash ? params.hash.name : undefined);
+  log.debug("Leaving signOcspResponseUnder().");
 }
 
-async function importSigningKey(tier) {
+async function importSigningKey(tier, signer) {
   log.debug("Entering importSigningKey().");
-  const desc = keyMaterial.keyAlg(tier.keyAlg);
+  const desc = stsCrypto.keyMaterialKeyAlg(tier.keyAlg);
   const params = signingParamsFor(tier);
-  const pkcs8 = derFromPem(tier.privateKeyPem);
+  // The caller's lease (and its `release()`): this function is always
+  // handed one, so it never unseals a key it would not release.
+  const key = signer;
+  // The KeyObject itself where the tier holds one (no PEM, no DER), the
+  // leased DER otherwise; a PEM only for a key this process does not seal.
+  const pkcs8 = key.object || key.der || derFromPem(key.pem);
   const algorithm = desc && desc.kind === 'ec'
     ? { name: 'ECDSA', namedCurve: desc.curve }
     : (desc && desc.kind === 'okp'
@@ -1229,7 +1457,8 @@ function revokedEntryOf(one) {
 }
 
 /** Revocations made CRL entries between two turns of the loop (#704). */
-const CRL_BUILD_SLICE = 500;
+const CommonProperties = require('./properties');
+const CRL_BUILD_SLICE = CommonProperties.CRL_BUILD_SLICE;
 
 // ONE SIGNING AT A TIME PER AUTHORITY IN A PROCESS (2026-11-10). Callers that
 // ask for the same authority's list while one is being signed share it: the
@@ -1593,7 +1822,7 @@ async function stillCurrent(one, nowMs) {
     }
     const issuer = pkijs.Certificate.fromBER(
       derFromPem(one.tier.certificatePem));
-    const verified = await crl.verify({ issuerCertificate: issuer });
+    const verified = await stsCrypto.pkijsVerifyCrl(crl, issuer);
     log.debug("Leaving stillCurrent(). " + (verified === true));
     return verified === true;
   } catch (e) {
@@ -2207,6 +2436,91 @@ async function answerOcsp(scopeId, caId, requestDer) {
            nonce: !!nonce };
 }
 
+// ---------------------------------------------------------------------------
+// THE STAPLE: AN OCSP RESPONSE FOR THE CERTIFICATES A LISTENER PRESENTS
+// (#2254, ASVS 5.0.0 12.1.4).
+//
+// **IT IS THE RESPONDER'S OWN ANSWER, ASKED IN PROCESS.** A request is built
+// here for the listener's leaves — one CertID each, SHA-1 as RFC 5019 section
+// 2.1.1 has every client send and OpenSSL's `OCSP_cert_to_id()` defaults to —
+// and handed to `answerOcsp()`, the function `/pki/ocsp/{scope}/{ca}`
+// answers with. So the signer, the status, the register it is read from, the
+// store catch-up, thisUpdate and nextUpdate are the endpoint's, byte for
+// byte the answer a client fetching it would have got, and nothing dials.
+//
+// **SEVERAL LEAVES, ONE RESPONSE.** node's `OCSPRequest` event names the LAST
+// certificate of the secure context whichever one OpenSSL then selects
+// (`tls.certificateAlgorithms` = `rsa,ml-dsa-65` serves RSA or ML-DSA per
+// client), so the staple carries a SingleResponse for every leaf the caller
+// names, and a client finds the one about the certificate it got by CertID
+// (RFC 6960 section 4.2.1 allows any number). They must share the issuer:
+// one response has one signer.
+//
+// **AN ISSUER THAT IS NOT ONE OF THIS SERVICE'S AUTHORITIES ANSWERS null** —
+// an operator's certificate from an outside CA, which the caller does not
+// staple (`tls/ocsp_stapling.ts` argues why it does not fetch one).
+// ---------------------------------------------------------------------------
+/**
+ * Makes the OCSP response a listener staples for its certificates.
+ *
+ * @param leafPems - the leaf certificates (PEM), all issued by `issuerPem`
+ * @param issuerPem - the issuing CA's certificate (PEM or DER)
+ * @returns a promise of `answerOcsp()`'s result with `scope` and `ca` added,
+ *   or null when no authority of this service is that issuer
+ */
+async function stapleFor(leafPems, issuerPem) {
+  log.debug("Entering stapleFor().");
+  const issuer = stsCrypto.parseCertificate(issuerPem);
+  const issuerSpki = stsCrypto.exportSpkiDer(issuer.publicKey);
+  const authority = authorities(pki.knownScopes()).filter(function (one) {
+    if (!one.tier || !one.tier.certificatePem) {
+      return false;
+    }
+    let held = null;
+    try {
+      held = stsCrypto.parseCertificate(one.tier.certificatePem);
+    } catch (e) {
+      log.debug("Caught in a callback in stapleFor(): " +
+                ((e && e.message) || e));
+      return false;
+    }
+    // THE SAME SUBJECT AND THE SAME KEY, not the same bytes: a CA renewed
+    // over its key (#2220) signs with the key the leaf names, and the
+    // response is signed by that key whichever certificate is current.
+    return held.subject === issuer.subject &&
+           stsCrypto.exportSpkiDer(held.publicKey).equals(issuerSpki);
+  })[0];
+  if (!authority) {
+    log.debug("Leaving stapleFor(). Not an issuer of this service.");
+    return null;
+  }
+  const issuerCert = pkijs.Certificate.fromBER(derFromPem(issuer.toString()));
+  const nameHash = stsCrypto.ocspCertIdHash('SHA-1',
+    issuerCert.subject.toSchema().toBER(false));
+  const keyHash = stsCrypto.ocspCertIdHash('SHA-1',
+    issuerCert.subjectPublicKeyInfo.subjectPublicKey.valueBlock
+      .valueHexView);
+  const request = new pkijs.OCSPRequest();
+  request.tbsRequest.requestList = (leafPems || []).map(function (pem) {
+    const leaf = pkijs.Certificate.fromBER(derFromPem(
+      stsCrypto.parseCertificate(pem).toString()));
+    return new pkijs.Request({ reqCert: new pkijs.CertID({
+      hashAlgorithm: new pkijs.AlgorithmIdentifier({
+        algorithmId: '1.3.14.3.2.26', algorithmParams: new asn1js.Null() }),
+      issuerNameHash: new asn1js.OctetString({
+        valueHex: new Uint8Array(nameHash).buffer }),
+      issuerKeyHash: new asn1js.OctetString({
+        valueHex: new Uint8Array(keyHash).buffer }),
+      serialNumber: leaf.serialNumber
+    }) });
+  });
+  const der = Buffer.from(/** @type {any} */ (request).toSchema(true)
+    .toBER(false));
+  const made = await answerOcsp(authority.scope, authority.ca, der);
+  log.debug("Leaving stapleFor(). " + made.status + ".");
+  return Object.assign(made, { scope: authority.scope, ca: authority.ca });
+}
+
 // Did this authority issue that serial? The certificate register knows the
 // leaves, and `pki.js`'s own tiers know the authorities — so the two are asked
 // in turn, which is also why a certificate removed from the register reports
@@ -2276,8 +2590,15 @@ function issuedList(scopeId, caId) {
   if (id === 'intermediate' && row) {
     Object.keys(row.issuing || {}).forEach(function (useCaseId) {
       const tier = row.issuing[useCaseId];
-      add(tier.serialHex, tier.subject, tier.notAfter, 'issuing-ca',
-          ((pki.useCase(useCaseId) || {}).label || useCaseId) + ' Issuing CA');
+      const label = ((pki.useCase(useCaseId) || {}).label || useCaseId) +
+                    ' Issuing CA';
+      add(tier.serialHex, tier.subject, tier.notAfter, 'issuing-ca', label);
+      // AND EACH CERTIFICATE A RENEWAL REPLACED OVER THE SAME KEY (#2220):
+      // a client may still hold a chain carrying it, and a responder with
+      // no record of the serial would answer `unknown` about it.
+      (tier.previous || []).forEach(function (one) {
+        add(one.serialHex, one.subject, one.notAfter, 'issuing-ca', label);
+      });
     });
   }
 
@@ -2287,10 +2608,16 @@ function issuedList(scopeId, caId) {
     pki.knownScopes().concat([pki.PROCESS_SCOPE]).forEach(function (one) {
       const held = pki.rawRowFor(one);
       if (held && held.intermediate) {
+        const label = (one === pki.PROCESS_SCOPE ? 'process'
+                                                 : (one || 'default')) +
+                      ' Intermediate CA';
         add(held.intermediate.serialHex, held.intermediate.subject,
-            held.intermediate.notAfter, 'intermediate-ca',
-            (one === pki.PROCESS_SCOPE ? 'process' : (one || 'default')) +
-            ' Intermediate CA');
+            held.intermediate.notAfter, 'intermediate-ca', label);
+        // The renewed-away certificates of it too (#2220), as above.
+        (held.intermediate.previous || []).forEach(function (old) {
+          add(old.serialHex, old.subject, old.notAfter, 'intermediate-ca',
+              label);
+        });
       }
     });
   }

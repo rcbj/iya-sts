@@ -61,13 +61,21 @@
 import SpaClient = require('../common/web_spa_client');
 import WebSafeDom = require('../common/web_safe_dom');
 import WebMessages = require('../common/web_messages');
+// An answer's refusal in the page's language where it names a catalog
+// message (#2006; the write budget's, #2167), its English otherwise.
+import WebSaid = require('../common/web_said');
 import kit = require('./web_portal_kit');
 import PortalShell = require('./web_portal_shell');
 import PortalPages = require('./web_portal_pages');
 import PortalWebAuthn = require('./web_portal_webauthn');
 import DelegatePages = require('./web_delegate');
 import PhotoPicker = require('./web_photo');
+import PemFile = require('./web_pem_file');
+import PivCertificateDialog = require('./web_piv_certificate');
+import SshCertificateDialog = require('./web_ssh_certificate');
 import WebAccounts = require('../common/web_accounts');
+import WebClipboard = require('../common/web_clipboard');
+import WebPageState = require('../common/web_page_state');
 import DocLinks = require('../common/web_doc_links');
 import WebNavSections = require('../common/web_nav_sections');
 import WebAnnouncements = require('../common/web_announcements');
@@ -75,17 +83,30 @@ import WebAnnouncements = require('../common/web_announcements');
 // surfaces draw, read off the shell's `<html>` here as there.
 import WebSurface = require('../common/web_surface');
 import WebFooter = require('../common/web_footer');
+import WebLeaving = require('../common/web_leaving');
+import WebMask = require('../common/web_mask');
+import WebTransactions = require('../common/web_transactions');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
 // The portal's client: public, DPoP-bound (`sender_constraints.js`).
 const CLIENT_ID = 'sts-user-portal';
-// An ID Token for who signed in, the one scope the account API takes, and an
-// owner's two on the management API (#607) — issued only to a person who
-// owns something, so a token without them is the ordinary case.
-const SCOPE = 'openid account:manage owner:read owner:write';
+// An ID Token for who signed in, the account API's read scope, and an
+// owner's read scope on the management API (#607) — issued only to a person
+// who owns something, so a token without it is the ordinary case. READ
+// SCOPES ONLY SINCE #2168 (ASVS 5.0.0 10.2.3, rcbj's decision): the first
+// write either API refuses for want of `account:manage` or `owner:write`
+// asks for it by a second authorization (`SpaClient.stepUp()`), silently
+// while the sign-on session holds; reads keep the read tokens.
+const SCOPE = 'openid account:read owner:read';
+// What a second authorization may add (#2168).
+const WRITE_SCOPES = ['account:manage', 'owner:write'];
 // The key the sign-in's one-use values cross the redirect under.
 const SIGNIN_KEY = 'sts-portal-signin';
+// What a page held when a step had to leave it (#2220,
+// `common/web_page_state.ts`), the console's #508 arrangement.
+const RESTORE_KEY = 'sts-portal-restore';
 // How long before an access token's expiry it is refreshed, in seconds.
 const REFRESH_EARLY = 30;
 // The account API's base.
@@ -109,17 +130,36 @@ const OWN_EXTRAS = ['expect', 'another', 'login_hint'];
  * The user portal's runtime: sign-in, routing and forms.
  */
 class PortalRuntime extends SpaClient {
+  /**
+   * Addresses that used to be pages (#2308). A bookmark and a mail still
+   * name them; the column does not. Each value is the Tokens and keys
+   * tab that draws the same cards.
+   */
+  static readonly MOVED: Record<string, string> = {
+    [kit.BASE + '/tokens']:
+      kit.BASE + '/tokens-and-keys#tk-hardware-tokens',
+    [kit.BASE + '/openpgp']:
+      kit.BASE + '/tokens-and-keys#tk-openpgp'
+  };
+
   private me: Json;
   // `GET /account-api/locale`'s answer, for a page drawn for nobody: its
   // language data and the build.
   private nobody: Json;
   private t: Json;
   private formTable: Json;
+  // Which non-GET account operation redeems a transaction identifier
+  // (#2447), keyed `METHOD /account-api/...`. Null until the index has
+  // been read; an empty object means the index was read and none do.
+  private transactionByCall: Json;
   // Each GET operation's declared query names (#1483), read with the table
   // above: a page's address holds names only it means, and this API refuses
   // a query name its operation does not declare.
   private queryNames: Json;
   private view: Json;
+  // What a post on a page of tabs answered once, for the page asked again
+  // (#2053): `{ member, json }`, or null.
+  private keptAnswer: Json = null;
   // The announcement banner's poller (#1086), once the person is known.
   private announcements: WebAnnouncements | null = null;
   // What an act left to say on the next page drawn: `{ message, error }`.
@@ -153,7 +193,8 @@ class PortalRuntime extends SpaClient {
       clientId: CLIENT_ID, scope: SCOPE,
       elsewhere: { '/oauth2': 'data-sts-oauth', '/admin-api': 'data-sts-api',
                    '/logout': 'data-sts-authn' },
-      accountKey: ACCOUNT_KEY
+      accountKey: ACCOUNT_KEY,
+      writeScopes: WRITE_SCOPES
     });
     this.dirty = false;
     this.openSection = null;
@@ -165,6 +206,7 @@ class PortalRuntime extends SpaClient {
     this.t = WebMessages.WebTranslator.fromData(null);
     this.formTable = null;
     this.queryNames = null;
+    this.transactionByCall = null;
     this.view = null;
     this.flash = null;
     this.drawnAt = '';
@@ -241,6 +283,8 @@ class PortalRuntime extends SpaClient {
                      extra?: Json): Promise<string> {
     const params: Json = {
       response_type: 'code', client_id: CLIENT_ID,
+      // The read scopes; a second authorization's replace them below
+      // (#2168), as `extra` replaces anything it names.
       redirect_uri: this.url(kit.BASE + '/callback'), scope: SCOPE,
       state: state, code_challenge: await this.sha256(verifier),
       // BOTH RESOURCES (#607, RFC 8707): the account API's token is redeemed
@@ -304,11 +348,16 @@ class PortalRuntime extends SpaClient {
     // A JARM answer is opened and checked first (`SpaClient`).
     const query = await this.openAuthorizationResponse(
       this.callbackParameters());
+    // A SECOND AUTHORIZATION'S WINDOW (#2168) hands its answer back to the
+    // page whose write is waiting on it, and redeems nothing.
+    if (this.handBackStepUp(query, this.prefix + kit.BASE + '/callback')) {
+      return;
+    }
     let saved: Json = null;
     try {
       saved = JSON.parse(this.env.sessionStorage.getItem(SIGNIN_KEY) ||
                          'null');
-    } catch (e) {
+    } catch {
       // Not JSON: no sign-in this page started, which the check below says.
       saved = null;
     }
@@ -346,7 +395,7 @@ class PortalRuntime extends SpaClient {
       redirect_uri: this.url(kit.BASE + '/callback'), client_id: CLIENT_ID,
       code_verifier: saved.verifier, resource: this.resource()
     });
-    if (answer.status !== 200 || !answer.json.access_token) {
+    if (answer.status !== HttpStatus.OK || !answer.json.access_token) {
       this.drawProblem('Signing in failed',
         String(answer.json.error_description || answer.json.error ||
                'The token endpoint answered ' + answer.status + '.'));
@@ -376,6 +425,8 @@ class PortalRuntime extends SpaClient {
     this.env.history.replaceState(null, '',
       this.prefix + String(saved.returnTo || kit.BASE));
     await this.route();
+    // What the page held when a step had to leave it (#2220).
+    this.restorePageState();
     // AN ACCOUNT THIS TAB ADDED TO THE BROWSER is announced, so the other
     // tabs' menus are read again (#561); a reload as the same account is
     // not a change.
@@ -397,7 +448,7 @@ class PortalRuntime extends SpaClient {
       grant_type: 'refresh_token', refresh_token: this.refreshToken,
       client_id: CLIENT_ID, resource: this.resource()
     });
-    if (answer.status !== 200 || !answer.json.access_token) {
+    if (answer.status !== HttpStatus.OK || !answer.json.access_token) {
       this.refreshToken = '';
       return false;
     }
@@ -429,7 +480,7 @@ class PortalRuntime extends SpaClient {
       grant_type: 'refresh_token', refresh_token: this.refreshToken,
       client_id: CLIENT_ID, resource: this.ownerResource()
     });
-    if (answer.status !== 200 || !answer.json.access_token) {
+    if (answer.status !== HttpStatus.OK || !answer.json.access_token) {
       this.ownerToken = '';
       this.ownerScopes = [];
       // A REFUSED REFRESH spent nothing, unless the grant is gone — an
@@ -462,6 +513,7 @@ class PortalRuntime extends SpaClient {
     // THE IDENTITY IT IS SENT FOR (#561): a switch aborts it, and whatever
     // comes back after one is null, as a sign-in that began is.
     const identity = this.identity;
+    let stepped = false;
     for (let attempt = 0; attempt < 3; attempt++) {
       const access = await this.ownerAccess();
       if (identity !== this.identity) {
@@ -472,12 +524,17 @@ class PortalRuntime extends SpaClient {
           await this.beginSignIn(this.here());
           return null;
         }
-        return { status: 403, json: { ok: false, errors: [
+        return { status: HttpStatus.FORBIDDEN, json: { ok: false, errors: [
           this.t.text('portalOwned.edit.noToken')] } };
       }
+      // THE OWNER'S WRITE TOKEN FOR ANYTHING BUT A GET, while one is held
+      // (#2168); the owner token, refreshed from the read grant, otherwise.
+      const written = method !== 'GET'
+        ? this.writeTokenFor(this.ownerResource()) : '';
+      const token = written || access.token;
       const headers: Json = {
-        'Authorization': 'DPoP ' + access.token,
-        'DPoP': await this.proof(method, target, access.token),
+        'Authorization': 'DPoP ' + token,
+        'DPoP': await this.proof(method, target, token),
         'Accept': 'application/json',
         'Accept-Language': this.t.lang
       };
@@ -501,15 +558,34 @@ class PortalRuntime extends SpaClient {
         return null;
       }
       this.keepNonce(res);
-      if (res.status === 401) {
+      if (res.status === HttpStatus.UNAUTHORIZED) {
         const challenge = String((res.headers && res.headers.get &&
                                   res.headers.get('WWW-Authenticate')) || '');
         if (/use_dpop_nonce/.test(challenge) && attempt === 0) {
           continue;
         }
-        // A token that stopped being one: drop it, and refresh once.
-        this.ownerToken = '';
+        // A token that stopped being one: drop it, and refresh once. A
+        // write token is never refreshed (#2168): it is dropped, and the
+        // write goes again on the owner token.
+        if (written) {
+          this.dropWriteToken(this.ownerResource());
+        } else {
+          this.ownerToken = '';
+        }
         if (attempt < 2) {
+          continue;
+        }
+      }
+      // A WRITE THE OWNER'S READ TOKEN CANNOT MAKE (#2168): the API names
+      // `owner:write`, the second authorization gets it, and the write goes
+      // once more, from memory.
+      if (!stepped && SpaClient.insufficientScopeOf(res).length) {
+        stepped = true;
+        if (await this.stepUp(this.ownerResource(),
+                              SpaClient.insufficientScopeOf(res))) {
+          if (identity !== this.identity) {
+            return null;
+          }
           continue;
         }
       }
@@ -521,7 +597,7 @@ class PortalRuntime extends SpaClient {
       }
       return { status: res.status, json: json };
     }
-    return { status: 401, json: { ok: false, errors: [
+    return { status: HttpStatus.UNAUTHORIZED, json: { ok: false, errors: [
       this.t.text('portalOwned.edit.noToken')] } };
   }
 
@@ -544,9 +620,33 @@ class PortalRuntime extends SpaClient {
    * @param method - the method
    * @param target - the absolute URL
    * @param body - an object, sent as JSON, or nothing
+   * @param opts - `protect: false` sends the call as it is. The default
+   *   asks for an identifier when the index says this operation redeems
+   *   one (#2447). Until that index is loaded, and for every operation it
+   *   does not mark, the call is unchanged.
    * @returns the response, or NEEDS_SIGN_IN
    */
-  async sendOnce(method: string, target: string, body?: Json): Promise<Json> {
+  async sendOnce(method: string, target: string, body?: Json,
+                 opts?: Json): Promise<Json> {
+    const protect = !opts || opts.protect !== false;
+    if (protect && this.transactionSpec(method, target)) {
+      return this.sendProtected(method, target, body);
+    }
+    return this.dispatch(method, target, body);
+  }
+
+  /**
+   * Sends one request with the tokens in hand. A transaction identifier,
+   * when one is passed, goes on every attempt, including a nonce retry.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @param body - an object, sent as JSON, or nothing
+   * @param transactionId - the identifier, or nothing
+   * @returns the response, NEEDS_SIGN_IN or ABORTED
+   */
+  async dispatch(method: string, target: string, body?: Json,
+                 transactionId?: string): Promise<Json> {
     // THE IDENTITY IT IS SENT FOR (#561): a switch aborts it, and whatever
     // comes back after one is ABORTED, never drawn.
     const identity = this.identity;
@@ -561,13 +661,22 @@ class PortalRuntime extends SpaClient {
       return NEEDS_SIGN_IN;
     }
     for (let attempt = 0; attempt < 3; attempt++) {
+      // THE READ TOKEN FOR A GET, AND A WRITE TOKEN FOR ANYTHING ELSE WHILE
+      // ONE IS HELD (#2168).
+      const token = this.tokenFor(method, this.resource());
+      const writing = token !== this.accessToken;
       const headers: Json = {
-        'Authorization': 'DPoP ' + this.accessToken,
-        'DPoP': await this.proof(method, target, this.accessToken),
+        'Authorization': 'DPoP ' + token,
+        'DPoP': await this.proof(method, target, token),
         'Accept': 'application/json'
       };
       if (body !== undefined && body !== null) {
         headers['Content-Type'] = 'application/json';
+      }
+      // The same identifier on a nonce or refresh retry (#2447). A call
+      // with none sends exactly the headers it sent before.
+      if (transactionId) {
+        headers['Iya-Transaction-ID'] = transactionId;
       }
       let res: Json = null;
       try {
@@ -586,12 +695,18 @@ class PortalRuntime extends SpaClient {
         return ABORTED;
       }
       this.keepNonce(res);
-      if (res.status !== 401) {
+      if (res.status !== HttpStatus.UNAUTHORIZED) {
         return res;
       }
       const challenge = String((res.headers && res.headers.get &&
                                 res.headers.get('WWW-Authenticate')) || '');
       if (/use_dpop_nonce/.test(challenge) && attempt === 0) {
+        continue;
+      }
+      // A WRITE TOKEN IS NEVER REFRESHED (#2168): one refused is dropped,
+      // and the write goes again on the read token.
+      if (writing) {
+        this.dropWriteToken(this.resource());
         continue;
       }
       if (/invalid_token/.test(challenge) && await this.refresh()) {
@@ -601,6 +716,254 @@ class PortalRuntime extends SpaClient {
     }
     this.accessToken = '';
     return NEEDS_SIGN_IN;
+  }
+
+  /**
+   * The account path of an absolute URL: no scheme, host, query or hash,
+   * and without this realm's prefix.
+   *
+   * @param target - the absolute URL `sendOnce` was given
+   * @returns the path, or ''
+   */
+  accountPath(target: string): string {
+    let path = String(target || '');
+    const scheme = /^https?:\/\/[^/]+/i.exec(path);
+    if (scheme) {
+      path = path.slice(scheme[0].length);
+    }
+    const cut = path.search(/[?#]/);
+    if (cut >= 0) {
+      path = path.slice(0, cut);
+    }
+    if (this.prefix && path.indexOf(this.prefix) === 0) {
+      path = path.slice(this.prefix.length);
+    }
+    return path;
+  }
+
+  /**
+   * What the index says this call redeems, or null. A read never does, and
+   * neither does a call made before the index has been read. An empty map
+   * means the index was read and nothing is protected.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @returns `{ operationId, type }`, or null
+   */
+  transactionSpec(method: string, target: string): Json {
+    const verb = String(method || '').toUpperCase();
+    if (verb === 'GET' || verb === 'HEAD' || verb === 'OPTIONS') {
+      return null;
+    }
+    if (!this.transactionByCall) {
+      return null;
+    }
+    return this.transactionByCall[verb + ' ' + this.accountPath(target)] ||
+      null;
+  }
+
+  /**
+   * Asks what became of an identifier whose call did not come back as a
+   * body the page can use. A failure here is null: the caller says the
+   * outcome is unknown.
+   *
+   * @param handle - the status handle
+   * @returns the status view, or null
+   */
+  async askStatus(handle: string): Promise<Json> {
+    let res: Json = null;
+    try {
+      res = await this.dispatch('POST',
+        this.url(API + '/transactions/status'),
+        { statusHandle: handle });
+    } catch {
+      // The status ask is how a lost call is described. Its own failure
+      // is unknown, never another throw the page did not make.
+      return null;
+    }
+    if (!res || typeof res.status !== 'number' || res
+      .status !== HttpStatus.OK) {
+      return null;
+    }
+    let json: Json = null;
+    try {
+      json = await res.json();
+    } catch {
+      // A status answer that is not JSON is the same as none.
+      return null;
+    }
+    return json && json.ok === true ? json : null;
+  }
+
+  /**
+   * One protected account call (#2447). Creates an identifier, sends it
+   * on every attempt of that one call, and hands the page a body it can
+   * read when the call settled or never came back. Create's own
+   * insufficient-scope refusal is returned unread, so `apiJson` can step
+   * up and send the write again. The status view is never the operation's
+   * body.
+   *
+   * @param method - the method
+   * @param target - the absolute URL
+   * @param body - the operation's body, or nothing
+   * @returns the response, a replay, NEEDS_SIGN_IN or ABORTED
+   */
+  async sendProtected(method: string, target: string,
+                      body?: Json): Promise<Json> {
+    const spec = this.transactionSpec(method, target);
+    if (!spec) {
+      return this.dispatch(method, target, body);
+    }
+    const created = await this.dispatch('POST',
+      this.url(API + '/transactions'), {
+        operation: spec.operationId, type: spec.type
+      });
+    if (!created || typeof created.status !== 'number') {
+      return created;
+    }
+    if (created.status === HttpStatus.FORBIDDEN &&
+        SpaClient.insufficientScopeOf(created).length) {
+      return created;
+    }
+    let issued: Json = null;
+    try {
+      issued = await created.json();
+    } catch {
+      // Not JSON: replay an empty body so a later read does not throw.
+      return WebTransactions.replay(created.status, null, created.headers);
+    }
+    if (!issued || !issued.transactionId || !issued.statusHandle) {
+      return WebTransactions.replay(created.status, issued,
+        created.headers);
+    }
+    const transactionId = String(issued.transactionId);
+    const handle = String(issued.statusHandle);
+    const identity = this.identity;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let res: Json = null;
+      try {
+        res = await this.dispatch(method, target, body, transactionId);
+      } catch {
+        // The call never came back. Say what the registry still holds,
+        // and do not throw the network error past a held handle.
+        if (identity !== this.identity) {
+          return ABORTED;
+        }
+        return WebTransactions.lost(await this.askStatus(handle));
+      }
+      if (!res || typeof res.status !== 'number') {
+        return res;
+      }
+      if (res.status >= HttpStatus.OK && res
+        .status < HttpStatus.MULTIPLE_CHOICES) {
+        return res;
+      }
+      // A step-up refusal is returned unread. Redeem has not run, and
+      // the issued identifier waits out its expiry. It is not revoked.
+      if (res.status === HttpStatus.FORBIDDEN &&
+          SpaClient.insufficientScopeOf(res).length) {
+        return res;
+      }
+      let json: Json = null;
+      try {
+        json = await res.json();
+      } catch {
+        // A refusal that is not JSON is still the answer the page reads.
+        return WebTransactions.replay(res.status, null, res.headers);
+      }
+      const err = json && json.error ? String(json.error) : '';
+      if (err === 'transaction_unavailable' && attempt < 1) {
+        continue;
+      }
+      if (err === 'transaction_unavailable' ||
+          WebTransactions.settled(err)) {
+        // The same identifier is not sent again. Status is asked; the
+        // page still sees this refusal, never a synthetic success.
+        await this.askStatus(handle);
+      }
+      return WebTransactions.replay(res.status, json, res.headers);
+    }
+    return NEEDS_SIGN_IN;
+  }
+
+  // THE PORTAL'S HALF OF A SECOND AUTHORIZATION (#2168, `SpaClient`'s
+  // `stepUp()`): its callback, where it goes when no window can be opened,
+  // and the bar's words in the person's language.
+  /**
+   * The portal's callback, a second authorization's `redirect_uri`.
+   *
+   * @returns the URL
+   */
+  callbackUrl(): string {
+    return this.url(kit.BASE + '/callback');
+  }
+
+  /**
+   * Signs in on this page for a write scope. The change waiting is not
+   * sent: the person makes it again when the page is back, with the page's
+   * choices put back.
+   *
+   * @param scope - the scope to sign in with
+   * @param prompt - `login`, or '' for none
+   * @returns nothing
+   */
+  async leaveForStepUp(scope: string, prompt: string): Promise<void> {
+    // THE PAGE'S CHOICES GO FIRST (#2220), as the console's do (#508).
+    this.savePageState();
+    await this.beginSignIn(this.here() + String(this.env.location.hash || ''),
+      prompt ? { scope: scope, prompt: prompt, max_age: '0' }
+             : { scope: scope });
+  }
+
+  /**
+   * Keeps the page's choices across a sign-in that leaves it (#2220,
+   * `common/web_page_state.ts`).
+   *
+   * @returns nothing
+   */
+  savePageState(): void {
+    WebPageState.save(this.env, RESTORE_KEY, {
+      prefix: this.prefix, path: this.here(), subject: this.subject });
+  }
+
+  /**
+   * After a sign-in that left the page: puts its choices back for the same
+   * realm, page and person, and says nothing was sent.
+   *
+   * @returns nothing
+   */
+  restorePageState(): void {
+    const done = WebPageState.take(this.env, RESTORE_KEY, {
+      prefix: this.prefix, path: this.here(), subject: this.subject });
+    if (done.state === 'none') {
+      return;
+    }
+    const t = this.t;
+    const key = done.state === 'other' ? 'browser.stateOtherPerson'
+                                       : 'browser.stateRestored';
+    const doc = this.env.document;
+    const main = doc && doc.querySelector ? doc.querySelector('.main') : null;
+    if (main && t && t.has(key)) {
+      WebSafeDom.insert(main, 'afterbegin', '<div class="' +
+        (done.state === 'other' ? 'err' : 'ok') + '" role="status">' +
+        t.html(key) + '</div>');
+    }
+  }
+
+  /**
+   * The step's bar's words, from the portal's catalog where it has them.
+   *
+   * @returns `SpaClient.stepWords()`'s shape
+   */
+  stepWords(): Json {
+    const english = super.stepWords();
+    const t = this.t;
+    const out: Json = {};
+    Object.keys(english).forEach(function (name: string) {
+      const key = 'portal.step.' + name;
+      out[name] = t && t.has(key) ? t.text(key) : english[name];
+    });
+    return out;
   }
 
   /**
@@ -615,7 +978,19 @@ class PortalRuntime extends SpaClient {
    */
   async apiJson(method: string, path: string, body?: Json): Promise<Json> {
     const identity = this.identity;
-    const res = await this.sendOnce(method, this.url(path), body);
+    let res = await this.sendOnce(method, this.url(path), body);
+    // A WRITE THE READ TOKEN CANNOT MAKE (#2168): the account API names
+    // `account:manage`, the second authorization gets it, and the write is
+    // sent once more — the same closure, so it never leaves memory. A step
+    // that does not end with the scope answers the refusal as it was.
+    const named = res && res !== ABORTED && res !== NEEDS_SIGN_IN
+      ? SpaClient.insufficientScopeOf(res) : [];
+    if (named.length && await this.stepUp(this.resource(), named)) {
+      if (identity !== this.identity) {
+        return null;
+      }
+      res = await this.sendOnce(method, this.url(path), body);
+    }
     if (res === ABORTED) {
       return null;
     }
@@ -640,16 +1015,87 @@ class PortalRuntime extends SpaClient {
    *
    * @returns whether it is in hand
    */
+  // A FIELD THE OPERATION TAKES AS A LIST OR A NUMBER (#2053): a form
+  // field is text, and the account API refuses a string where its model
+  // has an array or an integer. A form names such fields in `data-array`
+  // (a list typed separated by commas or spaces) and `data-integer`; an
+  // empty number is left out, as an unset optional member.
+  //
+  // THREE MORE FOR `/portal/self-service` (#1395): `data-lines` is a list
+  // typed one value a line (a postal address holds commas, so the
+  // separators of `data-array` would cut it), `data-boolean` is a box the
+  // operation takes as `true` or `false`, and `data-object="attributes"`
+  // moves every field named `attributes.<name>` into one member,
+  // `attributes: { <name>: … }`, after the other two have typed it.
+  /**
+   * Turns a form's list and number fields into the types the operation
+   * takes, in place.
+   *
+   * @param form - the form
+   * @param fields - its fields, as `formFields()` read them
+   * @returns nothing
+   */
+  static typedFields(form: Json, fields: Json): void {
+    const names = function (attribute: string): string[] {
+      return String((form && form.getAttribute &&
+                     form.getAttribute(attribute)) || '')
+        .split(/\s+/).filter(Boolean);
+    };
+    names('data-array').forEach(function (name: string) {
+      if (fields[name] !== undefined) {
+        fields[name] = [].concat(fields[name]).join(',').split(/[\s,]+/)
+          .filter(Boolean);
+      }
+    });
+    names('data-integer').forEach(function (name: string) {
+      if (fields[name] === undefined) {
+        return;
+      }
+      const text = String(fields[name]).trim();
+      if (!text) {
+        delete fields[name];
+      } else if (/^-?\d+$/.test(text)) {
+        fields[name] = Number(text);
+      }
+    });
+    names('data-lines').forEach(function (name: string) {
+      if (fields[name] !== undefined) {
+        fields[name] = [].concat(fields[name]).join('\n').split(/\r?\n/)
+          .map(function (one: string): string {
+            return one.trim();
+          }).filter(Boolean);
+      }
+    });
+    names('data-boolean').forEach(function (name: string) {
+      const value = fields[name];
+      fields[name] = value === true || value === 'true' || value === 'on';
+    });
+    names('data-object').forEach(function (prefix: string) {
+      const lead = prefix + '.';
+      const member: Json = {};
+      Object.keys(fields).forEach(function (name: string) {
+        if (name.indexOf(lead) === 0 && name.length > lead.length) {
+          member[name.slice(lead.length)] = fields[name];
+          delete fields[name];
+        }
+      });
+      fields[prefix] = member;
+    });
+  }
+
   async ensureFormTable(): Promise<boolean> {
     if (this.formTable) {
       return true;
     }
     const index = await this.publicJson('GET', API);
-    if (index.status !== 200 || !index.json) {
+    if (index.status !== HttpStatus.OK || !index.json) {
       return false;
     }
     const table: Json = {};
     const queries: Json = {};
+    // Empty, not null: the index was read. A later non-GET whose row has
+    // no `transaction` stays the call it was (#2447).
+    const txns: Json = {};
     (index.json.operations || []).forEach(function (op: Json) {
       if (op.mirrors) {
         table[op.mirrors] = op;
@@ -657,9 +1103,17 @@ class PortalRuntime extends SpaClient {
       if (op.method === 'GET' && Array.isArray(op.query)) {
         queries[op.path] = op.query;
       }
+      const kind = op.transaction && op.transaction.type;
+      if (kind === 'api' || kind === 'navigation') {
+        txns[String(op.method || '').toUpperCase() + ' ' +
+          String(op.path || '')] = {
+            operationId: op.operationId, type: kind
+          };
+      }
     });
     this.formTable = table;
     this.queryNames = queries;
+    this.transactionByCall = txns;
     return true;
   }
 
@@ -745,12 +1199,14 @@ class PortalRuntime extends SpaClient {
    *
    * @param title - what went wrong
    * @param detail - the detail
+   * @param more - optional; markup drawn after the detail (#2220: the link
+   *   to what this service needs from a browser)
    * @returns nothing
    */
-  drawProblem(title: string, detail: string): void {
+  drawProblem(title: string, detail: string, more?: string): void {
     this.put(title, PortalShell.bare('<div class="card"><h1>' +
       kit.esc(title) + '</h1><div class="err">' + kit.esc(detail) +
-      '</div><p><a href="' + kit.BASE + '">' +
+      '</div>' + (more || '') + '<p><a href="' + kit.BASE + '">' +
       (this.t.has('portal.signIn') ? this.t.html('portal.signIn')
                                    : 'Sign in') +
       '</a></p></div>'));
@@ -801,12 +1257,49 @@ class PortalRuntime extends SpaClient {
   }
 
   /**
+   * Draws the shell with the note that this page is turned off, and none
+   * of the page's controls.
+   *
+   * @param page - the page the address names
+   * @returns nothing
+   */
+  drawTurnedOff(page: Json): void {
+    this.view = null;
+    this.openSection = WebNavSections.initial(this.openSection,
+      PortalShell.sectionKeyOf(page.path));
+    this.put(PortalShell.headingFor(page.path, this.t),
+      PortalShell.frame(this.me, { active: page.path, query: {},
+        message: '', error: '',
+        cards: PortalShell.turnedOff(this.t), prefix: this.prefix, t: this.t,
+        accounts: this.accounts, subject: this.subject,
+        openSection: this.openSection }));
+  }
+
+  /**
    * Draws the page the location names.
    *
    * @returns nothing
    */
   async route(): Promise<void> {
     const path = this.portalPath(this.env.location.pathname) || kit.BASE;
+    // THE TWO PAGES TOKENS AND KEYS REPEATED (#2308). The column no
+    // longer lists them. The shell answers every `/portal/*` path, so a
+    // bookmark would otherwise be "not a page". This runs before
+    // sign-in, so the return is the tab that is drawn. `replaceState`,
+    // so Back does not land on the old address. The destinations are
+    // not keys of `MOVED`. A `replaceState` that did not move the
+    // address must not call `route()` again.
+    const moved = PortalRuntime.MOVED[path];
+    if (moved) {
+      const next = this.prefix + moved;
+      this.env.history.replaceState(null, '', next);
+      const shown = String(this.env.location.pathname || '') +
+        String(this.env.location.hash || '');
+      if (shown === next) {
+        await this.route();
+      }
+      return;
+    }
     if (path === kit.BASE + '/callback') {
       await this.finishSignIn();
       return;
@@ -836,13 +1329,28 @@ class PortalRuntime extends SpaClient {
     // being fetched leaves it undrawn.
     const identity = this.identity;
     if (!forNobody && !this.accessToken) {
-      await this.beginSignIn(this.here() + String(this.env.location.hash ||
-                                                  ''));
+      // THE CONSOLE'S ACCOUNT. The account menu names the person that
+      // console is showing as `login_hint`. It wins over this tab's
+      // `sts-portal-account`, which can name an account with no live
+      // session (STS-AUTHN-0341) while the sign-on cookie is still this
+      // person's. An empty value means no hint. The marker leaves the
+      // address, the way `accounts=another` does.
+      let back = this.here() + String(this.env.location.hash || '');
+      if (Object.prototype.hasOwnProperty.call(query, 'login_hint')) {
+        const hinted = String(query.login_hint);
+        delete query.login_hint;
+        back = path + kit.queryOf(query) +
+          String(this.env.location.hash || '');
+        this.env.history.replaceState(null, '', this.prefix + back);
+        await this.beginSignIn(back, { login_hint: hinted });
+        return;
+      }
+      await this.beginSignIn(back);
       return;
     }
     if (forNobody && !this.me) {
       const locale = await this.publicJson('GET', API + '/locale');
-      if (locale.status === 200 && locale.json) {
+      if (locale.status === HttpStatus.OK && locale.json) {
         this.nobody = locale.json;
         this.applyLocale(locale.json.locale);
       }
@@ -852,7 +1360,7 @@ class PortalRuntime extends SpaClient {
       if (!me) {
         return;
       }
-      if (me.status !== 200 || !me.json) {
+      if (me.status !== HttpStatus.OK || !me.json) {
         this.drawProblem('The portal could not be drawn',
           (me.json && me.json.errors && me.json.errors.join(' ')) ||
           'The account API answered ' + me.status + '.');
@@ -860,6 +1368,9 @@ class PortalRuntime extends SpaClient {
       }
       this.me = me.json;
       this.applyLocale(this.me.locale);
+      // WHICH VALUES ARE DRAWN MASKED (ASVS 5.0.0 14.2.6), in this realm:
+      // the renderers ask `common/web_mask.ts`, which reads this.
+      WebMask.setPolicy(this.me.masking);
       // AN ADMINISTRATOR'S ANNOUNCEMENT (#1086): from now on, in this realm.
       this.startAnnouncements();
       // THE BROWSER'S ACCOUNTS (#561), for the account menu, and the tab's
@@ -880,6 +1391,14 @@ class PortalRuntime extends SpaClient {
         '</p><p><a href="' + kit.BASE + '">' + kit.BASE + '</a></p></div>'));
       return;
     }
+    // AN ADMINISTRATOR HID THE PAGE (#2452). The shell stays, and the
+    // account API is not asked. A page outside the column is never hidden.
+    // `answered()` keeps a posted view from drawing the controls either.
+    if (!forNobody && PortalShell.pageHidden(path,
+        this.me && this.me.offers)) {
+      this.drawTurnedOff(page);
+      return;
+    }
     // A PAGE DRAWN FROM THE MANAGEMENT API (#607): one object a person
     // owns, read with the owner token.
     const adminPath = page.admin ? page.admin(query) : null;
@@ -890,7 +1409,11 @@ class PortalRuntime extends SpaClient {
       }
       this.view = { page: page, query: query, json: { owned: {
         status: loaded.status, answer: loaded.json || {},
-        canWrite: this.ownerMay('owner:write'), query: query } } };
+        // OWNER_WRITE is held on OWNER_READ's condition (`roles.js`), so an
+        // owner's read token says the write scope is one second
+        // authorization away (#2168); the write asks for it.
+        canWrite: this.ownerMay('owner:write') ||
+          this.ownerMay('owner:read'), query: query } } };
       this.drawView();
       return;
     }
@@ -926,11 +1449,42 @@ class PortalRuntime extends SpaClient {
     // itself (`answered()`'s rule).
     const own = json.view && (json.view.refused || json.view.notOffered ||
                               json.view.tooMany);
-    if ((answer.status !== 200 || json.ok === false) && !own) {
-      this.flash = { error: (json.errors || []).join(' ') ||
+    if ((answer.status !== HttpStatus.OK || json.ok === false) && !own) {
+      this.flash = { error: WebSaid.saidWith(this.t, json) ||
                             'The account API answered ' + answer.status + '.' };
     }
-    this.view = { page: page, query: query, json: json.view || json };
+    let drawn = json.view || json;
+    // A PAGE OF TABS OVER OTHER PAGES' OPERATIONS (#2053): each composed
+    // member is that operation's view, asked with the same token; one that
+    // refuses is its refusal, which its tab draws.
+    if (page.compose) {
+      drawn = Object.assign({}, drawn);
+      const members = Object.keys(page.compose);
+      for (let i = 0; i < members.length; i++) {
+        // A composed list is paged on a parameter of its own (`sshPage`).
+        // operationQuery keeps a name only when that GET declares it, so
+        // paging one tab does not move another, and a member that takes
+        // no page is asked exactly as it was.
+        const memberPath = page.compose[members[i]];
+        const memberQuery = await this.operationQuery(memberPath, query);
+        const memberQs = new URLSearchParams(memberQuery).toString();
+        const got = await this.apiJson('GET', memberPath +
+          (memberQs ? '?' + memberQs : ''));
+        const body = (got && got.json) || {};
+        drawn[members[i]] = got && got.status === HttpStatus.OK
+          ? (body.view || body) : { ok: false, refused: true };
+      }
+      if (identity !== this.identity) {
+        return;
+      }
+      // What a post on one tab answered once (an issued SSH certificate),
+      // kept across the page being asked again.
+      if (this.keptAnswer) {
+        drawn[this.keptAnswer.member] = this.keptAnswer.json;
+        this.keptAnswer = null;
+      }
+    }
+    this.view = { page: page, query: query, json: drawn };
     this.drawView();
   }
 
@@ -976,6 +1530,7 @@ class PortalRuntime extends SpaClient {
     target.searchParams.forEach(function (value: string, name: string) {
       fields[name] = value;
     });
+    PortalRuntime.typedFields(form, fields);
     if (!await this.ensureFormTable()) {
       this.flash = { error: 'The account API could not be reached.' };
       this.drawView();
@@ -1031,7 +1586,7 @@ class PortalRuntime extends SpaClient {
     let target: Json = null;
     try {
       target = new URL(posted, this.env.location.href);
-    } catch (e) {
+    } catch {
       // A web_ module logs nothing. Drawing the bad address would replace
       // the guidance the ceremony has just shown (#961).
       return;
@@ -1048,7 +1603,7 @@ class PortalRuntime extends SpaClient {
     let ready = false;
     try {
       ready = await this.ensureFormTable();
-    } catch (e) {
+    } catch {
       // The guidance stays. Saying that the table could not be read would
       // redraw the page, and this bundle has no logger.
       return;
@@ -1071,7 +1626,7 @@ class PortalRuntime extends SpaClient {
       }
       // Not `answered()` (#961). The finish recorded the refusal. Drawing
       // it, or asking for the page again, replaces the classical retry.
-    } catch (e) {
+    } catch {
       // The post failed. The guidance is the page the person is looking at;
       // a web_ module cannot log, and must not draw over it.
       return;
@@ -1112,7 +1667,7 @@ class PortalRuntime extends SpaClient {
     const json = answer.json || {};
     const secret = json.clientSecret || json.client_secret ||
                    (json.secret && json.secret.value) || '';
-    this.flash = json.ok === false || answer.status >= 400
+    this.flash = json.ok === false || answer.status >= HttpStatus.BAD_REQUEST
       ? { error: (json.errors || []).join(' ') ||
                  this.t.text('portalOwned.edit.refused',
                              { status: answer.status }) }
@@ -1127,7 +1682,8 @@ class PortalRuntime extends SpaClient {
   // WHAT AN ACT ANSWERED, AND WHAT IS DRAWN FOR IT — the conventions every
   // operation of `/account-api` keeps (`account-api/CLAUDE.md`):
   //   * `files`: each saved, as the page's download did.
-  //   * `location`: another site (a claim source's sign-in) — the window goes.
+  //   * `location`: another site (a claim source's sign-in) — the window goes,
+  //     or, with `leaving`, the leaving notice asks first (#2588).
   //   * `stepUp`: sign in again with what it names, back to this page.
   //   * `view`: the page drawn from it, in place — a secret shown once never
   //     reaches a URL or the history.
@@ -1141,7 +1697,19 @@ class PortalRuntime extends SpaClient {
    * @returns nothing
    */
   async answered(path: string | null, answer: Json): Promise<void> {
-    const json = answer.json || { ok: answer.status < 400 };
+    const json = answer.json || { ok: answer.status < HttpStatus.BAD_REQUEST };
+    // A PAGE AN ADMINISTRATOR HAS HIDDEN (#2452) does not draw the view a
+    // post just answered. The shell says the page is turned off.
+    const hiddenPage = path ? PortalPages.find(path) : null;
+    const nobody = hiddenPage && (hiddenPage.access || 'person') !==
+      'person';
+    if (!nobody && path && PortalShell.pageHidden(path,
+        this.me && this.me.offers)) {
+      if (hiddenPage) {
+        this.drawTurnedOff(hiddenPage);
+      }
+      return;
+    }
     // A VIEW THAT DRAWS ITS OWN REFUSAL — a link page's one sentence, the
     // forgotten-password form when reset is not offered or the rate limit
     // was met — says so (`refused`, `notOffered`, `tooMany`), and the
@@ -1149,7 +1717,7 @@ class PortalRuntime extends SpaClient {
     const v = json.view || {};
     const ownRefusal = !!(v.refused || v.notOffered || v.tooMany);
     const said = json.ok === false
-      ? (ownRefusal ? {} : { error: (json.errors || []).join(' ') ||
+      ? (ownRefusal ? {} : { error: WebSaid.saidWith(this.t, json) ||
                                     'Refused (' + answer.status + ').' })
       : { message: String(json.message || '') };
     if (Array.isArray(json.files) && json.files.length) {
@@ -1158,6 +1726,16 @@ class PortalRuntime extends SpaClient {
         self.saveBase64(String(one.name), String(one.mime ||
                         'application/octet-stream'), String(one.base64));
       });
+    }
+    // A HOP THAT LEAVES, WHERE THE REALM ASKS FIRST (#2588, ASVS 5.0.0
+    // 3.7.3): a connected account's or a claim source's provider is
+    // outside this service, so the server marks the answer `leaving`
+    // while `security.protocolLeavingNotice` is on, and the page asks in
+    // the dialog its own outside links use instead of going. GNAP's page
+    // does the same (`common/web_surface.ts`, #2518).
+    if (json.location && json.leaving === true) {
+      WebLeaving.show(this.env, this.t, String(json.location), '');
+      return;
     }
     if (json.location) {
       this.env.location.assign(String(json.location));
@@ -1172,6 +1750,28 @@ class PortalRuntime extends SpaClient {
     }
     if (json.signedOut) {
       this.signOut();
+      return;
+    }
+    // A FORM ON A PAGE OF TABS (#2053) posts to the page whose operation
+    // its tab is drawn from, and its answer goes back into that tab's
+    // member: the page, its address and its fragment stay.
+    const holder = this.view && this.view.page && this.view.page.members;
+    if (holder && path && Object.prototype.hasOwnProperty.call(holder,
+                                                               path)) {
+      const member = holder[path];
+      this.flash = said;
+      if (json.view) {
+        this.view = { page: this.view.page, query: this.view.query,
+          json: member === ''
+            ? Object.assign({}, this.view.json, json.view)
+            : Object.assign({}, this.view.json, { [member]: json.view }) };
+        this.drawView();
+        this.showFresh();
+        return;
+      }
+      this.keptAnswer = json.ok === false ? null
+        : { member: member + 'Answer', json: json };
+      await this.route();
       return;
     }
     if (json.view) {
@@ -1231,6 +1831,11 @@ class PortalRuntime extends SpaClient {
   onClick(event: Json): void {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey ||
         event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    // THE MENU BUTTON (#2466): shown only on a phone, and it is not a link.
+    if (PortalShell.toggleMenu(event.target)) {
+      event.preventDefault();
       return;
     }
     // THE ACCOUNT MENU'S CONTROLS (#561), drawn only with several accounts
@@ -1327,7 +1932,7 @@ class PortalRuntime extends SpaClient {
           (since ? '?since=' + encodeURIComponent(String(since)) : '')))
           .then(function (res: Json) {
             return res && typeof res.json === 'function' &&
-                   res.status === 200 ? res.json() : null;
+                   res.status === HttpStatus.OK ? res.json() : null;
           });
       },
       heading: this.t.text('portal.announcement.heading'),
@@ -1351,7 +1956,7 @@ class PortalRuntime extends SpaClient {
     // sign-out that never answers still leaves nothing behind.
     try {
       this.env.sessionStorage.clear();
-    } catch (e) {
+    } catch {
       // Storage refused (a private window): there is nothing held in it.
     }
     // EXCEPT WHOSE TAB IT WAS (#561): a name and no credential. Without it
@@ -1402,6 +2007,7 @@ class PortalRuntime extends SpaClient {
     this.nobody = null;
     this.formTable = null;
     this.queryNames = null;
+    this.transactionByCall = null;
     this.view = null;
     this.flash = null;
     this.ownerToken = '';
@@ -1507,13 +2113,11 @@ class PortalRuntime extends SpaClient {
         const source = from ? doc.getElementById(from) : null;
         const text = source ? String(source.value || source.textContent || '')
                             : String(button.getAttribute('data-copy') || '');
-        if (nav && nav.clipboard && nav.clipboard.writeText) {
-          nav.clipboard.writeText(text).then(function () {
-            return undefined;
-          }, function () {
-            return undefined;
-          });
-        }
+        // THE CONSOLE'S FALLBACK, AND THEN WORDS (#2220): without
+        // `navigator.clipboard`, or refused by it, a selected text area and
+        // `execCommand('copy')`; the button says in the page's language
+        // whether it copied, so a failure is not silent.
+        WebClipboard.copyFrom(doc, nav, self.t, button, text);
       });
     }
     PortalWebAuthn.wire(doc, this.env.window || {}, function (form: Json) {
@@ -1530,10 +2134,21 @@ class PortalRuntime extends SpaClient {
           return undefined;
         });
       }
-    });
+    }, this.t);
     PortalRuntime.wireDependentSelects(doc);
     // The Overview's profile photo (#719): choosing a file draws the preview.
     PhotoPicker.wire(doc, this.env.window || {}, this.t);
+    // The PIV enrolment's PEM boxes (#2294): a chosen file is checked in
+    // the browser and put in its box only when it is the PEM it takes.
+    PemFile.wire(doc, this.t);
+    // The PIV tab's certificates (#2302) open the console's details dialog,
+    // asked through this runtime's own token.
+    PivCertificateDialog.wire(doc, function (path: string) {
+      return self.apiJson('GET', path);
+    }, this.t, String((this.env.location && this.env.location.pathname) ||
+                      '/portal/tokens-and-keys'));
+    // An SSH user certificate is not X.509. Its dialog reads the row.
+    SshCertificateDialog.wire(doc, this.t);
     // `/portal/delegate`'s search (2026-10-20): asked through this
     // runtime's own token, its answers drawn in place.
     DelegatePages.wire(doc, this.env.window || {}, function (path: string) {
@@ -1607,7 +2222,37 @@ class PortalRuntime extends SpaClient {
    * @returns nothing
    */
   async start(): Promise<void> {
+    // NO WEBCRYPTO, NO SIGN-IN (#2143): one sentence, and nothing else.
+    if (SpaClient.webCryptoMissing(this.env)) {
+      const words = await this.noWebCryptoWords('portal');
+      this.t = words.t;
+      this.drawProblem(words.title, words.text,
+                       SpaClient.browserSupportHtml(words.t));
+      return;
+    }
+    // NO SESSION STORAGE, NO SIGN-IN (#2220): the same, in its words.
+    if (SpaClient.sessionStorageMissing(this.env)) {
+      const words = await this.noStorageWords('portal');
+      this.t = words.t;
+      this.drawProblem(words.title, words.text,
+                       SpaClient.browserSupportHtml(words.t));
+      return;
+    }
     const self = this;
+    // THE LEAVING NOTICE (ASVS 5.0.0 3.7.3): a link to a site outside this
+    // service asks first (`common/web_leaving.ts`).
+    WebLeaving.install(this.env, function (): Json {
+      return self.t;
+    }, function (): string {
+      // WHOSE "DON'T ASK AGAIN" IT READS AND KEEPS (#2982): the ID Token's
+      // `sub` this page signed in with, '' before it has.
+      return self.subject;
+    });
+    // A MASKED VALUE'S SHOW (ASVS 5.0.0 14.2.6): the person's own data, so
+    // it is shown at once and nothing is recorded.
+    WebMask.install(this.env, function (): Json {
+      return self.t;
+    });
     this.env.document.addEventListener('click', function (event: Json) {
       self.onClick(event);
     });

@@ -64,10 +64,11 @@ const TEMPLATE = 'fga-default';
 // taken (by an orphan of an earlier application of the same identifier, or
 // by somebody's own policy). A bound, so a container full of collisions is a
 // refusal rather than a loop.
-const MAX_NAME_ATTEMPTS = 50;
+import XacmlProperties = require('./properties');
+const MAX_NAME_ATTEMPTS = XacmlProperties.MAX_NAME_ATTEMPTS;
 
 // The longest slug kept in an entry name, which the store bounds at 128.
-const MAX_SLUG = 80;
+const MAX_SLUG = XacmlProperties.MAX_SLUG;
 
 // One policy row, as `xacml_store.ts` answers it.
 interface PolicyRow {
@@ -471,6 +472,7 @@ class FgaPolicies {
     // grants a holder that joined the group since. Their failures are
     // answered and never fail the switch, which is already on.
     const peps = this.grantPeps(id, options);
+    FgaPolicies.notePeps('fine-grained authorization was enabled on ' + id);
     log.debug("Leaving FgaPolicies.enable().");
     return { ok: true, policy: ensured.policy, enforced: true,
              changed: !!set.changed, peps: peps };
@@ -566,8 +568,24 @@ class FgaPolicies {
                           (set.errors || []).join(' ') ||
                           'The application would not take the switch.');
     }
+    FgaPolicies.notePeps('fine-grained authorization was disabled on ' + id);
     log.debug("Leaving FgaPolicies.disable().");
     return { ok: true, enforced: false, changed: !!set.changed };
+  }
+
+  // AN EMBEDDED PEP IS TOLD (#2028): this change can move what a PEP bound
+  // to an application pulls, so the XACML surface checks, after the commit,
+  // and sends `pep-policies-changed` where it did. Lazily, and never thrown
+  // into the change: the event is a hint.
+  private static notePeps(what: string): void {
+    log.debug("Entering FgaPolicies.notePeps().");
+    try {
+      require('./xacml').notePepPolicies(what);
+    } catch (e) {
+      log.debug("Caught in FgaPolicies.notePeps(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving FgaPolicies.notePeps().");
   }
 
   // -------------------------------------------------------------------------
@@ -614,6 +632,61 @@ class FgaPolicies {
                           'orphaned since ' + when + ', until an ' +
                           'administrator removes it.' });
     log.debug("Leaving FgaPolicies.retire(). " + row.name);
+    return { ok: true, policy: row.name, changed: true };
+  }
+
+  // -------------------------------------------------------------------------
+  // DISCARD. The undo of a create that did not stand (ASVS 5.0.0 2.3.3,
+  // #1590's smaller option): an application imported and deleted again in
+  // the same act. Its policy was made a moment ago by `ensure()` and
+  // governs nothing, so it is REMOVED rather than retired — a retired one
+  // would count toward `xacml.maxApplicationPolicies` and make the next
+  // import of the same file name its policy afresh. Only the application's
+  // own, and only one not already orphaned. A successful removal is
+  // audited as the compensation of the `xacml.policy.write` that created
+  // it (#1590). A removal the store refuses falls back to `retire()`,
+  // which writes its own row; this method does not add a second one.
+  // -------------------------------------------------------------------------
+  /**
+   * Removes the policy an application that was created and undone owned.
+   * If the store will not remove it, retires it instead.
+   *
+   * @param identifier - the application's identifier
+   * @param options - `actor`, and `policy`: its appFgaPolicy
+   * @returns `{ ok, policy, changed }`, or `retire()`'s refusal
+   */
+  discard(identifier: string, options?: ActOptions): FgaResult {
+    const { log, store, audit } = this.deps;
+    const id = String(identifier);
+    const opts = options || {};
+    log.debug("Entering FgaPolicies.discard(). identifier=" + id);
+    const row = this.ownPolicy(id, String(opts.policy || '')) ||
+                store.fgaPolicyFor(id);
+    if (!row) {
+      log.debug("Leaving FgaPolicies.discard(). It had none.");
+      return { ok: true, changed: false };
+    }
+    const removed = store.remove(row.name);
+    if (!removed) {
+      log.warn('fga: the policy "' + row.name + '" of "' + id + '" could ' +
+               'not be removed when its create was undone, so it is ' +
+               'retired instead.');
+      log.debug("Leaving FgaPolicies.discard(). Removal failed; retiring.");
+      return this.retire(identifier, options);
+    }
+    audit.audit({
+      action: 'xacml.policy.write', actor: opts.actor || '',
+      protocol: 'XACML',
+      detail: {
+        compensation: true,
+        undoes: 'xacml.policy.write',
+        policy: row.name,
+        application: id,
+        why: 'the application\'s create was undone, so the policy made ' +
+             'for it was removed'
+      }
+    });
+    log.debug("Leaving FgaPolicies.discard(). " + row.name);
     return { ok: true, policy: row.name, changed: true };
   }
 
@@ -964,7 +1037,8 @@ class FgaPolicies {
 
   /**
    * Fills `applications.setFgaLifecycle()`: `created` ensures the new
-   * application's policy, `deleted` retires the deleted one's.
+   * application's policy, `deleted` retires the deleted one's, and
+   * `undone` discards the policy of a create that did not stand.
    */
   installLifecycle(): void {
     const self = this;
@@ -977,6 +1051,10 @@ class FgaPolicies {
       deleted: function (identifier: string, actor: string,
                          policy: string): FgaResult {
         return self.retire(identifier, { actor: actor, policy: policy });
+      },
+      undone: function (identifier: string, actor: string,
+                        policy: string): FgaResult {
+        return self.discard(identifier, { actor: actor, policy: policy });
       }
     });
     log.debug("Leaving FgaPolicies.installLifecycle().");

@@ -74,10 +74,12 @@ import ClosedSets = require('../common/closed_sets');
 import app = require('../common/app');
 import config = require('../common/config');
 import helpers = require('../common/helpers');
-// THE VENDORED BBS SUITE, REQUIRED AT FIRST USE (#348): it requires `jsonld`
-// at its top, and together they are resident memory in every request worker
-// that never issues or verifies a BBS credential. `common/lazy_module.ts`
-// argues it; `common/helpers.js` defers the same file by hand.
+import HttpStatus = require('../common/http_status');
+// THE BBS SUITE, THIS SERVICE'S OWN SINCE #663, REQUIRED AT FIRST USE
+// (#348): it requires `jsonld` at its top, and together they are resident
+// memory in every request worker that never issues or verifies a BBS
+// credential. `common/lazy_module.ts` argues it; `common/helpers.js` defers
+// the same file by hand.
 type Bbs2023 = typeof import('../common/crypto_impl/bbs2023.js');
 const bbs2023: Bbs2023 = stsCrypto.bbs;
 import InstanceSlot = require('../common/instance_slot');
@@ -124,6 +126,8 @@ import vcStatus = require('./vc_status');
 // names its holder by, and which key types a proof can be made with. A pure
 // library over `common/` leaves.
 import vcDataIntegrity = require('./vc_data_integrity');
+// bbs-2023, the W3C cryptosuite every ldp_vc is secured with (#1878).
+import vcBbs = require('./vc_bbs');
 // DID RESOLUTION (#199) for a proof whose `kid` names a did:jwk or did:key
 // (#693 phase 2b): the DID document, so the method is checked against its
 // `authentication`. A pure library over `vc_data_integrity` and `vc_did`,
@@ -134,6 +138,7 @@ import vcDidResolver = require('./vc_did_resolver');
 // requires persistence lazily, so it moves no route and closes no cycle.
 import clusterClaims = require('../cluster/cluster_claims');
 import capabilities = require('../cluster/cluster_capabilities');
+import truststores = require('../common/truststores');
 
 // THE HOLDER KEYS AN ldp_vc MAY BE BOUND TO (#38's follow-ups): the JOSE
 // algorithms whose keys a Data Integrity cryptosuite `vc_data_integrity.ts`
@@ -172,12 +177,14 @@ interface VcIssuerDeps {
   vciError: typeof helpers.vciError;
   signingKeyFor: typeof helpers.signingKeyFor;
   requestEncryptionKeyFor: typeof helpers.requestEncryptionKeyFor;
+  retiredEncryptionKeysFor: typeof helpers.retiredEncryptionKeysFor;
   certificateHeaderFor: typeof helpers.certificateHeaderFor;
   certificateHeaderForAsync: typeof helpers.certificateHeaderForAsync;
   publishedKidFor: typeof helpers.publishedKidFor;
   stsCrypto: typeof stsCrypto;
   config: typeof config;
   bbs2023: typeof bbs2023;
+  vcBbs: typeof vcBbs;
   dpop: typeof dpop;
   mode: typeof mode;
   errorCodes: typeof errorCodes;
@@ -237,7 +244,9 @@ interface VcIssuerDeps {
   lastCredentialRequestStore: typeof lastCredentialRequestStore;
   // `oauth2.js` itself, for its published-document signer. LAZY: see
   // `sendVciMetadata()`.
-  loadOauth2: () => { signPublishedDocument: (...args: any[]) => any };
+  loadOauth2: () => { signPublishedDocument: (...args: any[]) => any;
+                      signPublishedDocumentAsync:
+                        (...args: any[]) => Promise<any> };
 }
 
 // c_nonce values this issuer has handed out and not yet seen used. A nonce is
@@ -261,12 +270,16 @@ interface VcIssuerDeps {
  * seen used, per trust realm, each to its expiry; each is single-use.
  */
 const vciNonces = realms.map({ persist: 'vc_issuer.vciNonces', retain: 'age',
+                               // #1590 P2: issued and spent, never undone.
+                               independent: 'a c_nonce stands once issued ' +
+                                 'and is spent when a proof quotes it',
                                // #333: the value IS the expiry, ms.
                                expiresAt: realms.expiryField(null, 1) });
 
 // `oid4vci.cNonceTtlS` since 2026-09-12; the constant is its default and keeps
 // its exported name.
-const VCI_NONCE_TTL_MS = 5 * 60 * 1000;
+import Oid4vcProperties = require('./properties');
+const VCI_NONCE_TTL_MS = Oid4vcProperties.VCI_NONCE_TTL_MS;
 
 // Described to `/admin/caches` (#74, rule 3ap). The value IS the expiry, in
 // milliseconds.
@@ -314,7 +327,9 @@ const IMPLEMENTED_ENC_VALUES = ['A128GCM', 'A256GCM'];
 
 // How long a spent c_nonce's claim outlives the nonce: see
 // spendProofNonces().
-const CLAIM_SKEW_MS = 60 * 1000;
+const CLAIM_SKEW_MS = Oid4vcProperties.CLAIM_SKEW_MS;
+const DAY_MS = Oid4vcProperties.DAY_MS;
+const STATUS_SIGNING_SKEW_MS = Oid4vcProperties.STATUS_SIGNING_SKEW_MS;
 
 // ---------------------------------------------------------------------------
 // Notification ids (OID4VCI section 11).
@@ -435,8 +450,11 @@ const VCI_REQUEST_ENC_VALUES = IMPLEMENTED_ENC_VALUES;
 // type, a kid, an alg and an enc and never the request itself.
 const LAST_REQUEST_KEY = 'last';
 
+// `independent` (#1590): every credential request of the realm writes the one
+// row, and it is what was asked, whatever became of the request.
 const lastCredentialRequestStore = realms.map({
-  persist: 'vc_issuer.lastCredentialRequest', retain: 'age' });
+  persist: 'vc_issuer.lastCredentialRequest', retain: 'age',
+  independent: 'the last request is the last one asked' });
 
 // The three events the Notification Endpoint accepts (OID4VCI section 11).
 const NOTIFICATION_EVENTS = ['credential_accepted', 'credential_failure',
@@ -513,12 +531,14 @@ class VcIssuer {
       vciError: helpers.vciError,
       signingKeyFor: helpers.signingKeyFor,
       requestEncryptionKeyFor: helpers.requestEncryptionKeyFor,
+      retiredEncryptionKeysFor: helpers.retiredEncryptionKeysFor,
       certificateHeaderFor: helpers.certificateHeaderFor,
       certificateHeaderForAsync: helpers.certificateHeaderForAsync,
       publishedKidFor: helpers.publishedKidFor,
       stsCrypto: stsCrypto,
       config: config,
       bbs2023: bbs2023,
+      vcBbs: vcBbs,
       dpop: dpop,
       mode: mode,
       errorCodes: errorCodes,
@@ -668,11 +688,14 @@ class VcIssuer {
   //
   // `chosen` (2026-10-16): the algorithm the credential's offer chose on
   // `/portal/wallet`, or '' for the configured one.
-  private credentialSignerAsync(chosen?: string) {
+  //
+  // `issuer` (#1880): the credential's `iss`, which the credential signer's
+  // certificate is checked against (`common/credential_signer.js`).
+  private credentialSignerAsync(chosen?: string, issuer?: string) {
     const { log, vcStatus } = this.deps;
     log.debug("Entering VcIssuer.credentialSignerAsync().");
     log.debug("Leaving VcIssuer.credentialSignerAsync().");
-    return vcStatus.signerAsync(chosen || '');
+    return vcStatus.signerAsync(chosen || '', issuer || '');
   }
 
   private encValuesFrom(settingKey) {
@@ -824,7 +847,10 @@ class VcIssuer {
       // holder's Data Integrity proof at sign-in is verified against. It said
       // `did:key` while the credential carried a `did:jwk`.
       cryptographic_binding_methods_supported: ['did:jwk'],
-      credential_signing_alg_values_supported: ['bbs-2023'],
+      // `bbs-2023`, or `iya-bbs-2023-legacy` in a realm on the pre-1.1
+      // format (#1878) — never the old format under the W3C name.
+      credential_signing_alg_values_supported:
+        this.deps.vciSigningAlgsFor(VCI_LDP_CONFIG_ID),
       // Only the algorithms a Data Integrity cryptosuite exists for: a key of
       // any other kind could be bound and never proved at presentation, so
       // the credential would verify and never sign its holder in.
@@ -896,6 +922,34 @@ class VcIssuer {
     //                       which it varies, and computed from issuerDidFor() —
     //                       the same function the builders use — so the
     //                       advertisement and the credential cannot disagree.
+    // AN mdoc (#1862, OpenID4VCI 1.0 Appendix A.2). Written here, not as
+    // a clone: it has no sibling to copy, and its signing algorithms are
+    // COSE numbers. doctype stays on the configuration; display and
+    // claims move into credential_metadata with the others below.
+    const mdocIssue = require('./vc_mdoc_issue');
+    const mdocId = vcConfigs.VCI_MDOC_CONFIG_ID;
+    meta.credential_configurations_supported[mdocId] = {
+      format: 'mso_mdoc',
+      doctype: String(config.value('oid4vci.mdocDoctype') || ''),
+      scope: vcConfigs.VCI_MDOC_SCOPE,
+      cryptographic_binding_methods_supported: ['cose_key'],
+      credential_signing_alg_values_supported:
+        this.deps.vciSigningAlgsFor(mdocId).map(Number),
+      // ES256, and the post-quantum proof algorithms an mdoc device key may
+      // be (#2687) only once its MSO is itself post-quantum ("offer off"):
+      // the issuer ACCEPTS such a key wherever the verifier would
+      // (`vc_mdoc_issue.ts`), and says so here only when an administrator
+      // chose the post-quantum MSO.
+      proof_types_supported: this.proofTypesSupported(
+        this.mdocProofAlgs(mdocId)),
+      display: [{
+        name: 'Identity Credential',
+        locale: 'en-US',
+        background_color: '#12107c',
+        text_color: '#FFFFFF'
+      }],
+      claims: mdocIssue.claimPaths()
+    };
     meta.issuer_did = stsDid(req);
     vciConfigIds().forEach((id) => {
       const entry = meta.credential_configurations_supported[id];
@@ -991,7 +1045,7 @@ class VcIssuer {
   // -------------------------------------------------------------------------
   private inInsertedPathRealm(req: any, res: any, wellKnown: string,
                               issuerOf: (r: any) => string,
-                              send: () => void): void {
+                              send: () => any): any {
     const { log, errorCodes } = this.deps;
     log.debug("Entering VcIssuer.inInsertedPathRealm(). " + wellKnown);
     const asked = '/' + String((req.params || {})[0] || '')
@@ -1016,7 +1070,7 @@ class VcIssuer {
     })[0];
     if (!found) {
       errorCodes.mark(res, 'STS-VC-0095');
-      res.status(404).type('application/json')
+      res.status(HttpStatus.NOT_FOUND).type('application/json')
          .set('Cache-Control', 'no-store')
          .send(JSON.stringify({ error: 'not_found', error_description:
            // The path as ClosedSets.saidName() says a name (2026-11-10).
@@ -1028,8 +1082,10 @@ class VcIssuer {
       log.debug("Leaving VcIssuer.inInsertedPathRealm(). No such issuer.");
       return;
     }
-    realms.run(found, send);
+    // RETURNED (#1955 P8 follow-up): a document signed off the event loop
+    // answers a promise.
     log.debug("Leaving VcIssuer.inInsertedPathRealm().");
+    return realms.run(found, send);
   }
 
   // -------------------------------------------------------------------------
@@ -1058,6 +1114,39 @@ class VcIssuer {
                           hour) * hour;
     log.debug("Leaving VcIssuer.unlinkableTimes().");
     return { nbf: nbf, exp: exp };
+  }
+
+  // How long an mdoc is valid (`oid4vci.mdocValidityDays`).
+  private mdocValidityMs(): number {
+    const { log } = this.deps;
+    log.debug("Entering VcIssuer.mdocValidityMs().");
+    const days = Number(config.value('oid4vci.mdocValidityDays'));
+    const span = Number.isFinite(days) && days >= 1 ? Math.floor(days)
+                                                     : 365;
+    log.debug("Leaving VcIssuer.mdocValidityMs().");
+    return span * DAY_MS;
+  }
+
+  // The latest a credential of a format issued now can expire, and a minute
+  // more for the time between this and its signing.
+  /**
+   * Returns how long the status entry of a credential issued now must last.
+   *
+   * @param format - the credential format
+   * @returns the expiry, in milliseconds since the epoch
+   */
+  statusExpiryFor(format: string): number {
+    const { log } = this.deps;
+    log.debug("Entering VcIssuer.statusExpiryFor(). " + format);
+    const nowMs = Date.now();
+    let until = nowMs + this.credentialLifetimeSeconds() * 1000;
+    if (format === 'mso_mdoc') {
+      until = nowMs + this.mdocValidityMs();
+    } else if (format === 'dc+sd-jwt' || format === 'jwt_vc_json') {
+      until = this.unlinkableTimes(Math.floor(nowMs / 1000)).exp * 1000;
+    }
+    log.debug("Leaving VcIssuer.statusExpiryFor().");
+    return until + STATUS_SIGNING_SKEW_MS;
   }
 
   // An Error the credential endpoint answers with `invalid_nonce` rather
@@ -1110,16 +1199,19 @@ class VcIssuer {
     return stsCrypto.credentialDigest(String(nonce || ''));
   }
 
-  private sendVciMetadata(req, res) {
+  // `signed_metadata` is signed off the event loop for a realm key in the
+  // HSM (#1955 P8 follow-up), so the answer is a promise the route returns;
+  // a software key signs in place, as before.
+  private async sendVciMetadata(req, res) {
     const { log, logArtifact, errorCodes, loadOauth2 } = this.deps;
     log.debug("Entering VcIssuer.sendVciMetadata().");
     const meta = this.vciMetadata(req);
     const claims = Object.assign({}, meta, { sub: meta.credential_issuer });
     logArtifact('OID4VCI signed_metadata', 'before signing', claims);
     try {
-      meta.signed_metadata = loadOauth2()
-        .signPublishedDocument(claims, meta.credential_issuer, 3600,
-                               'vci-signed-metadata');
+      meta.signed_metadata = await loadOauth2()
+        .signPublishedDocumentAsync(claims, meta.credential_issuer, 3600,
+                                    'vci-signed-metadata');
       logArtifact('OID4VCI signed_metadata', 'after signing',
                   meta.signed_metadata);
     } catch (e) {
@@ -1128,7 +1220,7 @@ class VcIssuer {
       log.error(errorCodes.tag('STS-VC-0003') +
                 'OID4VCI signed_metadata: ' + e.message);
     }
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('application/json')
        .set('Cache-Control', 'no-store')
        .send(JSON.stringify(meta, null, 2));
@@ -1154,7 +1246,7 @@ class VcIssuer {
     const { log, baseUrlOf, stsDid } = this.deps;
     log.debug("Entering VcIssuer.sendJwtVcIssuerMetadata().");
     const base = baseUrlOf(req);
-    res.status(200)
+    res.status(HttpStatus.OK)
        .type('application/json')
        .set('Cache-Control', 'no-store')
        .send(JSON.stringify({
@@ -1186,6 +1278,22 @@ class VcIssuer {
   // (`key_attestations_required`) and a proof without one is refused. Off by
   // default, where an attestation is still verified and recorded if sent.
   // ---------------------------------------------------------------------------
+  // An mdoc's proof algorithms: ES256, then, where the configuration's
+  // first COSE algorithm is post-quantum (`vc_configs.ts`, which lists one
+  // only where `oid4vci.mdocSigningAlgorithm` names it and it may be
+  // offered), the ML-DSA and composite names its device key may take.
+  private mdocProofAlgs(configId: string): string[] {
+    const { log } = this.deps;
+    log.debug("Entering VcIssuer.mdocProofAlgs().");
+    const mdocIssue = require('./vc_mdoc_issue');
+    const first = this.deps.vciSigningAlgsFor(configId)[0];
+    const pq = Object.keys(mdocIssue.postQuantumAlgs());
+    const out = ['ES256'].concat(
+      pq.indexOf(mdocIssue.nameOf(first)) >= 0 ? pq : []);
+    log.debug("Leaving VcIssuer.mdocProofAlgs(). " + out.length);
+    return out;
+  }
+
   private proofTypesSupported(algs: string[]): any {
     const { log, config } = this.deps;
     log.debug("Entering VcIssuer.proofTypesSupported().");
@@ -1247,10 +1355,10 @@ class VcIssuer {
   }
 
   private attesterKeys(): any[] {
-    const { log, config, errorCodes } = this.deps;
+    const { log, errorCodes } = this.deps;
     log.debug("Entering VcIssuer.attesterKeys().");
-    const text = String(config.value(
-      'oid4vci.keyAttestationTrustedCertificates') || '');
+    const text = truststores.configuredPems('vc-key-attestation')
+      .join('\n');
     const blocks = text.match(
       /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) || [];
     const out: any[] = [];
@@ -1383,8 +1491,10 @@ class VcIssuer {
     let by = '';
     for (let i = 0; i < candidates.length && !claims; i++) {
       try {
+        // THE KEY DECIDES THE FAMILY, never the token's own `alg` (RFC 8725
+        // section 3.1; #2402's follow-up): the header only picks within it.
         claims = stsCrypto.verifyJws(String(token), candidates[i].key,
-                                     { algorithms: [header.alg] });
+          { algorithms: stsCrypto.jwsAlgorithmsForKey(candidates[i].key) });
         by = candidates[i].label;
       } catch (e) {
         log.debug("Caught in VcIssuer.verifyKeyAttestation(): " +
@@ -1741,7 +1851,7 @@ class VcIssuer {
                                .concat([decoy])
                                .sort();
 
-    const signer = await this.credentialSignerAsync(signingAlg);
+    const signer = await this.credentialSignerAsync(signingAlg, issuerId);
     const times = this.unlinkableTimes(now);
     const payload: Record<string, any> = {
       iss: issuerId,
@@ -1843,7 +1953,7 @@ class VcIssuer {
     const rounded = this.unlinkableTimes(Math.floor(Date.now() / 1000));
     const now = rounded.nbf;
     const exp = rounded.exp;
-    const signer = await this.credentialSignerAsync(signingAlg);
+    const signer = await this.credentialSignerAsync(signingAlg, issuerId);
     // BOUND TO THE PERSON'S DID (#693 phase 2b), the credential IS about the
     // DID: VCDM 1.1's JWT encoding has `sub` "represent the id property
     // contained in the credentialSubject", and a DID there is the VCDM's own
@@ -1991,7 +2101,46 @@ class VcIssuer {
     return members;
   }
 
-  // A W3C credential with an EMBEDDED bbs-2023 proof (OID4VCI format ldp_vc).
+  // ---------------------------------------------------------------------------
+  // THE MANDATORY JSON POINTERS of an ldp_vc credential configuration
+  // (#1878): `oid4vci.ldpVcDidMandatoryPointers` for the did:web one,
+  // `oid4vci.ldpVcMandatoryPointers` for the plain one. Each pointer is held
+  // to RFC 6901 here; one that names nothing in the credential is refused
+  // by the cryptosuite as it groups the statements. Either refusal is the
+  // configuration's fault and is STS-VC-0180.
+  // ---------------------------------------------------------------------------
+  private ldpMandatoryPointers(configId: string): string[] {
+    const { log, config, vcBbs, errorCodes } = this.deps;
+    log.debug("Entering VcIssuer.ldpMandatoryPointers(). " + configId);
+    const key = this.deps.VCI_CONFIGS[configId] &&
+      this.deps.VCI_CONFIGS[configId].issuerDid
+      ? 'oid4vci.ldpVcDidMandatoryPointers'
+      : 'oid4vci.ldpVcMandatoryPointers';
+    const raw = config.value(key);
+    const pointers = (Array.isArray(raw) ? raw : String(raw || '').split(','))
+      .map(function (p: any): string { return String(p).trim(); })
+      .filter(function (p: string): boolean { return p.length > 0; });
+    void vcBbs;
+    for (const pointer of pointers) {
+      if (pointer.charAt(0) !== '/') {
+        log.error(errorCodes.tag('STS-VC-0180') + key + ' holds "' +
+                  pointer + '", which is not a JSON pointer (RFC 6901: ' +
+                  'it starts with "/"); no ' + configId + ' credential ' +
+                  'is issued until it is corrected.');
+        log.debug("Leaving VcIssuer.ldpMandatoryPointers(). Not a pointer.");
+        throw errorCodes.mark(new Error(key + ' holds "' + pointer +
+                                        '", which is not a JSON pointer'),
+                              'STS-VC-0180');
+      }
+    }
+    log.debug("Leaving VcIssuer.ldpMandatoryPointers(). " +
+              pointers.length + " pointer(s) from " + key + ".");
+    return pointers;
+  }
+
+  // A W3C credential with an EMBEDDED bbs-2023 proof (OID4VCI format ldp_vc):
+  // W3C Data Integrity BBS Cryptosuites v1.0's base proof since #1878
+  // (`vc_bbs.ts`), the mandatory statements chosen per configuration.
   //
   // Async, unlike the other two, because canonicalization is — which is why
   // buildCredentialFor and the credential endpoint are async as well.
@@ -2003,9 +2152,10 @@ class VcIssuer {
   // (`vc_data_integrity.ts`, rule 3at). This comment said did:key and "no
   // separate signature by the holder" until 2026-09-21, both since changed.
   private async buildLdpVc(subjectClaims, holderJwk, credentialIssuer,
-                            issuerDid, status, holderKid?: string) {
-    const { log, logArtifact, b64u, bbsKeyPair, bbs2023, VCI_JWT_TYPES
-            } = this.deps;
+                            issuerDid, status, holderKid?: string,
+                            configId?: string) {
+    const { log, logArtifact, b64u, bbsKeyPair, bbs2023, vcBbs,
+            VCI_JWT_TYPES } = this.deps;
     // VC Data Model 2.0 is DID-native, so naming the issuer by DID here is
     // ordinary rather than an extension. The verification method moves with it:
     // a DID URL fragment into this issuer's DID document instead of a
@@ -2055,47 +2205,87 @@ class VcIssuer {
       log.debug("Leaving VcIssuer. bbs-2023 is not signed here.");
       throw errorCodes.mark(new Error(unsignable.message), unsignable.code);
     }
-    const issued = await bbs2023.issue(unsecured, {
-      verificationMethod: bbsVerificationMethod,
-      created: new Date(now * 1000).toISOString()
-    }, keys.secretKey, keys.publicKey);
+    // THE PRE-1.1 FORMAT, IN A REALM THAT ASKED FOR IT (#1878, rcbj's
+    // decision): `oid4vc.bbs2023LegacyFormat`, off by default. The
+    // credential is signed as iya-sts 1.0 signed it, under the label
+    // `iya-bbs-2023-legacy`, and each one is logged (STS-VC-0183).
+    if (this.deps.config.value('oid4vc.bbs2023LegacyFormat')) {
+      const old = await bbs2023.legacyIssue(unsecured, {
+        verificationMethod: bbsVerificationMethod,
+        created: new Date(now * 1000).toISOString()
+      }, keys.secretKey, keys.publicKey);
+      const oldCheck = await bbs2023.legacyVerifyBase(old.credential,
+                                                      keys.publicKey);
+      if (!oldCheck.ok) {
+        log.error(errorCodes.tag('STS-VC-0079') + 'vc_issuer: the ldp_vc ' +
+                  'credential this issuer just built in the pre-1.1 format ' +
+                  'does not verify under the key that signed it (' + bbsKid +
+                  ').');
+        log.debug("Leaving VcIssuer.buildLdpVc(). It does not verify.");
+        throw new Error('the ldp_vc credential this issuer just ' +
+                        'built does not verify');
+      }
+      log.warn(errorCodes.tag('STS-VC-0183') + 'an ldp_vc credential was ' +
+               'issued in the pre-1.1 bbs-2023 format (' +
+               bbs2023.LEGACY_CRYPTOSUITE + ') because ' +
+               'oid4vc.bbs2023LegacyFormat is on in this realm.');
+      logArtifact('ldp_vc credential', 'after signing (pre-1.1 format, ' +
+                  old.statements.length + ' statements)', old.credential);
+      log.debug("Leaving VcIssuer.buildLdpVc(). The pre-1.1 format.");
+      return { credential: old.credential, disclosures: [],
+               payload: old.credential,
+               validFrom: unsecured.validFrom,
+               validUntil: unsecured.validUntil };
+    }
+    const pointers = this.ldpMandatoryPointers(
+      String(configId || this.deps.VCI_LDP_CONFIG_ID));
+    let credential: any;
+    try {
+      credential = await vcBbs.createBaseProof(unsecured, {
+        secretKey: keys.secretKey, publicKey: keys.publicKey,
+        verificationMethod: bbsVerificationMethod,
+        mandatoryPointers: pointers, proofPurpose: 'assertionMethod'
+      });
+    } catch (e) {
+      log.debug("Caught in VcIssuer.buildLdpVc(): " +
+                ((e && e.message) || e));
+      // A pointer that names nothing in this credential is the only thing
+      // the cryptosuite refuses a well-formed document for.
+      const why = String((e && e.message) || e);
+      if (/the JSON pointer|is not a JSON pointer|invalid escape/
+            .test(why)) {
+        log.error(errorCodes.tag('STS-VC-0180') + 'the ldp_vc mandatory ' +
+                  'pointers ' + JSON.stringify(pointers) + ' do not fit ' +
+                  'this credential: ' + ((e && e.message) || e));
+        log.debug("Leaving VcIssuer.buildLdpVc(). A pointer refused.");
+        throw errorCodes.mark(new Error('an ldp_vc mandatory pointer does ' +
+                                        'not fit the credential'),
+                              'STS-VC-0180');
+      }
+      log.debug("Leaving VcIssuer.buildLdpVc(). Not signed.");
+      throw e;
+    }
 
     // Verified immediately, by this service, before it is handed out: the
     // requirement is that the STS validate every crypto operation, and an
     // issuer that cannot verify its own output has no business emitting it.
-    const check = await bbs2023.verifyBase(issued.credential, keys.publicKey);
+    // The check regroups the statements with the proof's own HMAC key and
+    // pointers, so it covers the canonical form as well as the signature.
+    const check = await vcBbs.verifyBaseProof(credential, keys.publicKey);
     if (!check.ok) {
-      // WHY IT DID NOT VERIFY, because the two causes need different fixes
-      // and the refusal alone names neither (2026-09-22). `verifyBase()`
-      // re-derives the canonical statements and the header from the SIGNED
-      // document and swallows the library's own error, so a failure is either
-      // the document canonicalising differently than it did at signing — the
-      // statements or the header differ — or the key: same statements, same
-      // header, and a signature that does not verify under this public key.
-      // Both halves are here rather than in bbs2023.js, which was a vendored
-      // copy when this was written and is kept a plain cryptosuite (#663).
-      const signedStatements = (issued.statements || []) as string[];
-      const checkedStatements = (check.statements || []) as string[];
-      const differing = signedStatements.filter(function (one, i) {
-        return checkedStatements[i] !== one;
-      });
-      const headerSame = Buffer.from(issued.header || []).equals(
-        Buffer.from(check.header || []));
+      // WHY IT DID NOT VERIFY, because the causes need different fixes and
+      // the refusal alone names none (2026-09-22): the document hashing to a
+      // different header (it canonicalizes differently than it did at
+      // signing), or the same header and a signature that does not verify
+      // under this public key — the signature or the KEY.
       log.error(errorCodes.tag('STS-VC-0079') +
                 'vc_issuer: the ldp_vc credential this issuer just built ' +
                 'does not verify under the key that signed it (' + bbsKid +
-                '). ' + signedStatements.length + ' statement(s) signed, ' +
-                checkedStatements.length + ' re-derived, ' + differing.length +
-                ' differing; the proof header is ' +
-                (headerSame ? 'the same' : 'DIFFERENT') + '. ' +
-                (differing.length || !headerSame
-                  ? 'The document does not canonicalise the way it did when ' +
-                    'it was signed: ' +
-                    JSON.stringify(differing.slice(0, 3))
-                  : 'The document canonicalises the same and the proof ' +
-                    'header is the same, so what is left is the SIGNATURE ' +
-                    'or the KEY — which need different fixes, so the pair ' +
-                    'was tried against a control document: ' +
+                '): ' + check.detail + ' ' +
+                (check.headerMatches === false
+                  ? 'The document does not canonicalise the way it did ' +
+                    'when it was signed.'
+                  : 'So the pair was tried against a control document: ' +
                     (await this.bbsPairWorks(keys)) + ' Secret ' +
                     (keys.secretKey ? keys.secretKey.length : 0) +
                     ' byte(s), public ' +
@@ -2108,16 +2298,58 @@ class VcIssuer {
     }
 
     logArtifact('ldp_vc credential',
-                'after signing (' + issued.statements.length + ' ' +
-                'statements)',
-                issued.credential);
-    log.debug("Leaving VcIssuer.buildLdpVc(). " + issued.statements.length +
-              " canonical statement(s).");
-    return { credential: issued.credential, disclosures: [],
-             payload: issued.credential,
-             statements: issued.statements,
+                'after signing (' + check.nonMandatory + ' message(s), ' +
+                check.mandatory + ' mandatory statement(s))',
+                credential);
+    log.debug("Leaving VcIssuer.buildLdpVc(). " + check.nonMandatory +
+              " message(s), " + check.mandatory + " mandatory.");
+    return { credential: credential, disclosures: [],
+             payload: credential,
              validFrom: unsecured.validFrom,
              validUntil: unsecured.validUntil };
+  }
+
+  // An ISO mdoc (#1862). The document signer is minted on this call.
+  // The status index is the one allocate() just took, and the list it
+  // names is the document signer's CWT, not the JOSE Token Status List.
+  private async buildMdoc(subjectClaims, holderJwk, credentialIssuer,
+                          status, chosen) {
+    const { log, config } = this.deps;
+    log.debug("Entering VcIssuer.buildMdoc().");
+    const mdocIssue = require('./vc_mdoc_issue');
+    const authority = require('./mdoc_authority');
+    const issuer = String(credentialIssuer || '').replace(/\/+$/, '');
+    const alg = Number(chosen);
+    const coseAlg = mdocIssue.nameOf(alg) ? alg : -7;
+    // The document signer for the MSO's algorithm (#2687): the P-256 pair
+    // for -7 and -9, otherwise the one holding that post-quantum key.
+    const ensured = await authority.ensure(helpers.stsKeysFor(), issuer,
+                                           mdocIssue.nameOf(coseAlg));
+    const validFromMs = Date.now();
+    const validUntilMs = validFromMs + this.mdocValidityMs();
+    const elements = mdocIssue.elementsOf(subjectClaims, validFromMs,
+                                          validUntilMs);
+    // THE STATUS LIST IS SIGNED IN THE MSO's ALGORITHM (#2687), as the JOSE
+    // list is in the credentials' (draft-ietf-oauth-status-list section
+    // 11.3): the same bitstring, its URI naming the algorithm for a
+    // post-quantum MSO (`vc_status.ts`'s `tslMdocUri()`).
+    const { vcStatus } = this.deps;
+    let statusRef = null;
+    if (status && status.key !== undefined && status.key !== null &&
+        String(status.key) !== '') {
+      statusRef = { idx: Number(status.key),
+                    uri: vcStatus.tslMdocUri(issuer, ensured.alg) };
+    }
+    const built = await mdocIssue.issue({
+      holderJwk: holderJwk, elements: elements,
+      doctype: String(config.value('oid4vci.mdocDoctype') || ''),
+      namespace: String(config.value('oid4vci.mdocNamespace') || ''),
+      validFromMs: validFromMs, validUntilMs: validUntilMs,
+      signedMs: validFromMs, dsKey: ensured.dsKey, dsDer: ensured.dsDer,
+      coseAlg: coseAlg, dsAlg: ensured.alg, status: statusRef
+    });
+    log.debug("Leaving VcIssuer.buildMdoc().");
+    return built;
   }
 
   // Mint whichever format the requested configuration names.
@@ -2147,11 +2379,11 @@ class VcIssuer {
                         type: ['VerifiableCredential'],
                         issuer: 'did:example:control',
                         credentialSubject: { id: 'did:example:subject' } };
-      const made = await bbs2023.issue(control,
+      const made = await this.deps.vcBbs.createBaseProof(control,
         { verificationMethod: 'did:example:control#bbs',
-          created: new Date().toISOString() },
-        keys.secretKey, keys.publicKey);
-      const ok = await bbs2023.verifyBase(made.credential, keys.publicKey);
+          secretKey: keys.secretKey, publicKey: keys.publicKey,
+          mandatoryPointers: ['/issuer'] });
+      const ok = await this.deps.vcBbs.verifyBaseProof(made, keys.publicKey);
       log.debug("Leaving VcIssuer.bbsPairWorks(). " + !!(ok && ok.ok));
       return (ok && ok.ok)
         ? 'the pair SIGNS AND VERIFIES a control document, so the halves ' +
@@ -2220,12 +2452,36 @@ class VcIssuer {
     // the one point every format and both endpoints meet: the portal
     // checked it when the offer was made, and the configured algorithm may
     // have changed since. A JOSE algorithm only — ldp_vc is bbs-2023.
-    const chosen = String(signingAlg || '');
+    let chosen = String(signingAlg || '');
+    // An mdoc is signed with the first of its configuration's COSE list
+    // unless the offer named another of it (#1862): -7, or since #2687 the
+    // post-quantum algorithm `oid4vci.mdocSigningAlgorithm` names. The JOSE
+    // compatibility check does not apply: those identifiers are not JWS
+    // algorithms. A post-quantum setting the realm cannot sign in now
+    // (`keys.postQuantumSigning` off, the wallet compatibility mode on, the
+    // signature policy) is REFUSED here, before a status index is taken, and
+    // nothing is signed classically in its place (#657's rule).
+    if (format === 'mso_mdoc') {
+      const mdocIssue = require('./vc_mdoc_issue');
+      const configured = String(this.deps.config.value(
+        'oid4vci.mdocSigningAlgorithm') || 'ES256');
+      const configuredId = mdocIssue.postQuantumAlgs()[configured];
+      if (!chosen) {
+        chosen = configuredId !== undefined ? String(configuredId) : '-7';
+      }
+      const refused = mdocIssue.signingRefusal(chosen);
+      if (refused) {
+        log.debug("Leaving VcIssuer.buildCredentialFor(). The mdoc's " +
+                  "algorithm is refused: " + refused.code);
+        throw refused;
+      }
+    }
     // THE WALLET COMPATIBILITY MODE (#657) refuses a post-quantum or
     // composite algorithm here, before a status index is allocated, and
     // signs nothing in its place (STS-VC-0152): the offer's choice, else the
-    // configured one. ldp_vc is bbs-2023 and not this mode's.
-    if (format !== 'ldp_vc') {
+    // configured one. ldp_vc is bbs-2023 and an mdoc is COSE, and neither
+    // is this mode's.
+    if (format !== 'ldp_vc' && format !== 'mso_mdoc') {
       const effective = chosen || String(this.deps.config.value(
         'oid4vci.credentialSigningAlgorithm') || 'RS256');
       const refused = VcAlgorithms.signingRefusal(effective, chosen ?
@@ -2235,31 +2491,57 @@ class VcIssuer {
                   "compatibility mode.");
         throw refused;
       }
+      // THE REALM'S SIGNING LIST (#2771), of both: the algorithm the offer
+      // chose, and the configured one whatever the offer chose, because it
+      // signs the status list this credential names and a verifier could
+      // not read the status of a credential whose list is refused.
+      const unlisted = (chosen ? VcAlgorithms.credentialRefusal(chosen,
+        'the offer\'s signingAlg') : null) ||
+        VcAlgorithms.credentialRefusal(VcAlgorithms.credentialAlg(),
+          'oid4vci.credentialSigningAlgorithm');
+      if (unlisted) {
+        log.debug("Leaving VcIssuer.buildCredentialFor(). Not a listed " +
+                  "algorithm.");
+        throw unlisted;
+      }
     }
     if (chosen && vciSigningAlgsFor(configId).indexOf(chosen) < 0) {
       throw new Error('the offer chose ' + chosen + ', which ' + configId +
                       ' credentials are not signed with: ' +
                       vciSigningAlgsFor(configId).join(', '));
     }
-    const jwsAlg = format === 'ldp_vc' ? '' : chosen;
+    const jwsAlg = format === 'ldp_vc' || format === 'mso_mdoc' ? ''
+      : chosen;
     // THE STATUS-LIST INDEX FIRST (vc_status.ts), because the reference is
     // signed into the credential.
+    // ITS ENTRY LASTS AS LONG AS THE CREDENTIAL (#1590): an mdoc's validity
+    // is its own setting, and a JWT's `exp` is rounded up to the hour, so an
+    // entry of the plain lifetime ended first, and a revoked credential read
+    // VALID once it had. `attach()` raises it to what was signed.
     const status = await vcStatus.allocate({
       base: credentialIssuer, format: format, configId: configId,
-      expiresAt: Date.now() + this.credentialLifetimeSeconds() * 1000 });
+      expiresAt: this.statusExpiryFor(format) });
     let built;
-    if (format === 'ldp_vc') {
-      built = await this.buildLdpVc(subjectClaims, holderJwk,
-                                    credentialIssuer, issuerDid, status,
-                                    holderKid || '');
-    } else if (format === 'jwt_vc_json') {
-      built = await this.buildJwtVcJson(subjectClaims, holderJwk,
+    switch (format) {
+      case 'mso_mdoc':
+        built = await this.buildMdoc(subjectClaims, holderJwk,
+                                     credentialIssuer, status, chosen);
+        break;
+      case 'ldp_vc':
+        built = await this.buildLdpVc(subjectClaims, holderJwk,
+                                      credentialIssuer, issuerDid, status,
+                                      holderKid || '', configId);
+        break;
+      case 'jwt_vc_json':
+        built = await this.buildJwtVcJson(subjectClaims, holderJwk,
+                                          credentialIssuer, issuerDid, status,
+                                          jwsAlg, holderKid || '');
+        break;
+      default:
+        built = await this.buildSdJwtVc(subjectClaims, holderJwk,
                                         credentialIssuer, issuerDid, status,
                                         jwsAlg, holderKid || '');
-    } else {
-      built = await this.buildSdJwtVc(subjectClaims, holderJwk,
-                                      credentialIssuer, issuerDid, status,
-                                      jwsAlg, holderKid || '');
+        break;
     }
     // Counted here, at the one point all three formats meet. The expiry is read
     // from whichever member the format uses to state it — `exp` in the two JWT
@@ -2281,7 +2563,7 @@ class VcIssuer {
       person: person && person !== subject ? person : '',
       expiresAt: expiresAt
     });
-    vcStatus.attach(status.key, artifact && artifact.key);
+    vcStatus.attach(status.key, artifact && artifact.key, expiresAt);
     built.artifactKey = (artifact && artifact.key) || '';
     built.statusKey = status.key;
     built.expiresAt = expiresAt;
@@ -2548,7 +2830,11 @@ class VcIssuer {
         const holderDid = boundTo || (format === 'ldp_vc' && holderJwks[i]
           ? String(didOf(holderJwks[i]) || '') : '');
         vcIssued.record({
-          credential: built && built.credential,
+          // An mdoc is registered by issuerAuth's payload, which is
+          // what a presentation's credentialJwt carries (#1862). The
+          // wallet is handed the IssuerSigned in `credential`.
+          credential: (built && built.recordCredential) ||
+                      (built && built.credential),
           format: format,
           configId: configId,
           subject: subject,
@@ -2619,6 +2905,77 @@ class VcIssuer {
     log.debug("Leaving VcIssuer.presentedIssuerToken(). verified=" +
               presented.verified);
     return presented;
+  }
+
+  // ---------------------------------------------------------------------------
+  // WHETHER THE ACCESS TOKEN AUTHORIZES THE CONFIGURATION IT IS SPENT ON
+  // (#2583, ASVS 5.0.0 10.3.2). OpenID4VCI 1.0 section 8.2: a
+  // `credential_configuration_id` names a configuration whose `scope` the
+  // wallet asked for (section 5.1.2), or one an `openid_credential` entry of
+  // its `authorization_details` named (section 5.1.1). Until #2583 only the
+  // configuration's EXISTENCE was asked, so any token addressed to this
+  // issuer — one a relying party got for `openid profile` — bought any
+  // credential about its subject.
+  //
+  // What each grant puts in the token, and so what this accepts:
+  //   * the authorization code (wallet- or issuer-initiated) and its refresh:
+  //     the scope the wallet asked for, narrowed by its client's declaration
+  //     in product (`common/scope_policy.ts`); or `authorization_details`,
+  //     which grant `credential_identifiers` and so never reach this check
+  //     (section 8.2: the identifier is then the only way to ask);
+  //   * the pre-authorized code: the OFFER's configurations' scopes
+  //     (`OAuth2Server.offerScopesOf()`, #2169) — kept for an anonymous
+  //     wallet, narrowed by its declaration for a wallet that names a
+  //     client — or the `authorization_details` its Token Request sent,
+  //     bounded by the offer (STS-OAUTH-0212).
+  // Both members are read off the token `presentedIssuerToken()` already
+  // accepted, which in product is one this realm signed and has not revoked,
+  // so a wallet cannot widen what it holds by editing anything. `scope` is
+  // RFC 9068's space-separated string; an array is read as the same list.
+  // Development answers "authorized" for everything
+  // (`mode.issuesUnauthorizedCredentialConfigurations()`, whose comment says
+  // why) and says in the log what product would have refused.
+  //
+  // Answers null when the token authorizes it, or the error description.
+  private configurationRefusal(presented: any, configId: string):
+      string | null {
+    const { log, mode, VCI_CONFIGS } = this.deps;
+    log.debug("Entering VcIssuer.configurationRefusal(). configId=" +
+              configId);
+    const claims = (presented && presented.claims) || {};
+    const wanted = String((VCI_CONFIGS[configId] || {}).scope || '');
+    const raw = claims.scope;
+    const scopes: string[] = Array.isArray(raw)
+      ? raw.map(String)
+      : String(raw == null ? '' : raw).split(/\s+/);
+    const byScope = !!wanted && scopes.indexOf(wanted) !== -1;
+    const details = Array.isArray(claims.authorization_details)
+      ? claims.authorization_details : [];
+    const byDetail = details.some(function (d: any): boolean {
+      return !!d && d.type === 'openid_credential' &&
+             d.credential_configuration_id === configId;
+    });
+    if (byScope || byDetail) {
+      log.debug("Leaving VcIssuer.configurationRefusal(). Authorized by " +
+                (byScope ? "the scope " + wanted : "authorization_details") +
+                ".");
+      return null;
+    }
+    const description = 'credential_configuration_id "' + configId +
+      '" is not authorized by this access token: its scope does not ' +
+      'carry "' + wanted + '" and its authorization_details name no ' +
+      'openid_credential entry for it. Ask for that scope, or for that ' +
+      'configuration in authorization_details, when the token is ' +
+      'requested (OpenID4VCI section 8.2).';
+    if (mode.issuesUnauthorizedCredentialConfigurations()) {
+      log.info('oid4vci: issuing "' + configId + '" on a token that does ' +
+               'not authorize it, as development does; product mode ' +
+               'refuses it (STS-VC-0188).');
+      log.debug("Leaving VcIssuer.configurationRefusal(). Development.");
+      return null;
+    }
+    log.debug("Leaving VcIssuer.configurationRefusal(). Not authorized.");
+    return description;
   }
 
   // The claims the credential asserts.
@@ -2774,7 +3131,7 @@ class VcIssuer {
   }
 
   private requestedClaimPaths(accessToken, configId) {
-    const { log, STS, stsCrypto } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering VcIssuer.requestedClaimPaths(). configId=" +
               (configId || '(none)'));
     let claims;
@@ -2915,7 +3272,7 @@ class VcIssuer {
   // award itself an identifier by editing anything.
   // ---------------------------------------------------------------------------
   private grantedIdentifiers(accessToken) {
-    const { log, STS, stsCrypto } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering VcIssuer.grantedIdentifiers().");
     let claims;
     try {
@@ -3062,6 +3419,31 @@ class VcIssuer {
   //
   // Throws with a reason a caller can hand back to the wallet; every failure
   // here is the wallet's request being unusable, not an issuer fault.
+  // The retired request-decryption key of `kind` the header's kid names, or
+  // null — the current key's kid is never one of them.
+  private retiredRequestKeys(kind: string, alg: string, kid: string) {
+    const { log, retiredEncryptionKeysFor } = this.deps;
+    log.debug("Entering VcIssuer.retiredRequestKeys(). " + kind);
+    if (!kid) {
+      log.debug("Leaving VcIssuer.retiredRequestKeys(). No kid.");
+      return null;
+    }
+    let found = null;
+    try {
+      found = (retiredEncryptionKeysFor(kind) || []).filter(function (one) {
+        return one && one.publicJwk && String(one.publicJwk.kid) === kid &&
+               (kind !== 'kem' || one.alg === alg);
+      })[0] || null;
+    } catch (e) {
+      log.debug("Caught in VcIssuer.retiredRequestKeys(): " +
+                ((e && e.message) || e));
+      found = null;
+    }
+    log.debug("Leaving VcIssuer.retiredRequestKeys(). " +
+              (found ? 'Retired.' : 'None.'));
+    return found;
+  }
+
   /**
    * Decrypts an encrypted credential request: RSA-OAEP-256 unwrap of the
    * content key, then AES-GCM.
@@ -3089,17 +3471,31 @@ class VcIssuer {
     // opens only with the realm's key for exactly that alg, and only where
     // one is published; everything else is the RSA key, as it always was.
     let headerAlg = '';
+    let headerKid = '';
     try {
-      headerAlg = String(JSON.parse(Buffer.from(String(compact || '')
-        .split('.')[0], 'base64url').toString('utf8')).alg || '');
+      const header = JSON.parse(Buffer.from(String(compact || '')
+        .split('.')[0], 'base64url').toString('utf8'));
+      headerAlg = String(header.alg || '');
+      headerKid = String(header.kid || '');
     } catch (e) {
       log.debug("Caught in VcIssuer.decryptJweRequest(): " +
                 ((e && e.message) || e));
       headerAlg = '';
     }
-    const kemKey = this.requestKemKeys().filter(function (one) {
+    let kemKey = this.requestKemKeys().filter(function (one) {
       return one.alg === headerAlg;
     })[0];
+    // A KEY A SCHEDULED ROTATION RETIRED (#2220), named by the header's
+    // kid: it still opens what a wallet encrypted to it before it read the
+    // issuer metadata again, until its overlap ends. The kid is still
+    // required to be one of this issuer's.
+    const retired = this.retiredRequestKeys(kemKey ? 'kem' : 'vci',
+                                            headerAlg, headerKid);
+    if (kemKey && retired) {
+      kemKey = retired;
+    }
+    const rsaKey = !kemKey && retired ? retired
+                                      : this.requestEncryptionKeys();
     const result = kemKey
       ? stsCrypto.decryptJweCompact(compact, {
           privateJwk: kemKey.privateJwk,
@@ -3108,9 +3504,9 @@ class VcIssuer {
           expectedKid: kemKey.publicJwk.kid
         })
       : stsCrypto.decryptJweCompact(compact, {
-          privateKey: this.requestEncryptionKeys().privateKey,
+          privateKey: rsaKey.privateKey,
           allowedEnc: this.requestEncValues(),
-          expectedKid: this.requestEncryptionKeys().publicJwk.kid
+          expectedKid: rsaKey.publicJwk.kid
         });
     logArtifact('OID4VCI Credential Request',
                 'JWE protected header as received', result.header);
@@ -3399,8 +3795,9 @@ class VcIssuer {
             this.sendVciMetadata.bind(this));
 
     app.get('/.well-known/openid-credential-issuer/*', (req, res) => {
-      this.inInsertedPathRealm(req, res, '/.well-known/openid-credential-' +
-        'issuer', (r: any): string => this.vciMetadata(r).credential_issuer,
+      return this.inInsertedPathRealm(req, res, '/.well-known/openid-' +
+        'credential-issuer',
+        (r: any): string => this.vciMetadata(r).credential_issuer,
         () => this.sendVciMetadata(req, res));
     });
 
@@ -3411,6 +3808,51 @@ class VcIssuer {
       this.inInsertedPathRealm(req, res, '/.well-known/jwt-vc-issuer',
         (r: any): string => this.deps.baseUrlOf(r),
         () => this.sendJwtVcIssuerMetadata(req, res));
+    });
+
+    // GET /oid4vci/mdoc-iaca (#1862). The Issuing Authority CA an mdoc's
+    // document signer chains to. Minted on the first read, the same
+    // certificate an issuance uses. Ungated: a wallet is configured with
+    // it before it will accept this realm's mdocs. `no-store`, the rule
+    // for every document that publishes key material.
+    app.get('/oid4vci/mdoc-iaca', async (req, res) => {
+      log.debug("Entering the mdoc IACA endpoint.");
+      res.set('Cache-Control', 'no-store');
+      try {
+        const authority = require('./mdoc_authority');
+        const issuer = String(baseUrlOf(req) || '').replace(/\/+$/, '');
+        const held = await authority.ensure(helpers.stsKeysFor(), issuer);
+        // AND THE POST-QUANTUM IACA AFTER IT (#2687): minted on this read
+        // where `oid4vci.mdocSigningAlgorithm` names a post-quantum
+        // algorithm this realm may sign with now, and published wherever
+        // one is held, so a wallet that kept such an mdoc still finds its
+        // anchor after the setting goes back. The P-256 IACA stays FIRST
+        // and alone by default: what every stock wallet reads.
+        const configured = String(config.value(
+          'oid4vci.mdocSigningAlgorithm') || 'ES256');
+        const mdocIssue = require('./vc_mdoc_issue');
+        let pqPem = String(authority.currentPqPem() || '');
+        if (authority.isPostQuantum(configured) &&
+            !mdocIssue.signingRefusal(
+              mdocIssue.postQuantumAlgs()[configured])) {
+          pqPem = (await authority.ensure(helpers.stsKeysFor(), issuer,
+                                          configured)).iacaPem;
+        }
+        res.status(HttpStatus.OK).type('application/pem-certificate-chain')
+           .send(String(held.iacaPem).replace(/\s*$/, '') + '\n' +
+                 (pqPem ? pqPem.replace(/\s*$/, '') + '\n' : ''));
+        log.debug("Leaving the mdoc IACA endpoint.");
+      } catch (e) {
+        log.debug("Caught in the mdoc IACA endpoint: " +
+                  ((e && e.message) || e));
+        const code = (e && e.code) || 'STS-PKI-0288';
+        log.error(errorCodes.tag(code) + 'the mdoc authority could not ' +
+                  'be minted: ' + ((e && e.message) || e));
+        errorCodes.mark(res, code);
+        res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
+           .send('The mdoc authority could not be minted.\n');
+        log.debug("Leaving the mdoc IACA endpoint. Not minted.");
+      }
     });
 
     // --- Nonce Endpoint ------------------------------------------------------
@@ -3455,7 +3897,7 @@ class VcIssuer {
         log.debug("...and a DPoP nonce alongside it (OID4VCI's Nonce " +
                   "Response, RFC 9449 8.2).");
       }
-      res.status(200).type('application/json').send(JSON.stringify({
+      res.status(HttpStatus.OK).type('application/json').send(JSON.stringify({
         c_nonce: nonce,
         c_nonce_expires_in: Math.round(this.cNonceTtlMs() / 1000)
       }));
@@ -3465,8 +3907,10 @@ class VcIssuer {
 
     // The BBS public key the ldp_vc proofs are made with. A BBS key is not a
     // JWK — there is no registered kty for BLS12-381 G2 in the JOSE registry —
-    // so it is published as its raw compressed bytes in multibase base64url,
-    // which is what the Data Integrity multikey encoding uses and what
+    // so it is published as a Multikey: since #1878 the encoding vc-di-bbs
+    // section 2.1.1 requires, `z` and the base58btc of the bls12_381-g2-pub
+    // multicodec (0xeb01) and the 96 compressed bytes (it was `u` and the
+    // raw bytes, which no other implementation reads). It is what the
     // verificationMethod above points at. Served no-store because the key is
     // regenerated on every start. Its CORS header is `common/cors.js`'s
     // decision like every other response's; the `*` this route used to set for
@@ -3486,19 +3930,21 @@ class VcIssuer {
       res.set('Cache-Control', 'no-store');
       if (!one) {
         errorCodes.mark(res, 'STS-VC-0087');
-        res.status(404).type('application/json').send(JSON.stringify({
+        res.status(HttpStatus.NOT_FOUND).type('application/json').send(JSON
+          .stringify({
           error: 'not_found',
           error_description: 'this realm holds no BBS key "' + asked + '"'
         }));
         log.debug("Leaving the BBS key endpoint. No such key.");
         return;
       }
-      res.status(200).type('application/json').send(JSON.stringify({
+      res.status(HttpStatus.OK).type('application/json').send(JSON.stringify({
+        '@context': 'https://w3id.org/security/multikey/v1',
         id: baseUrlOf(req) + '/bbs/keys/' + asked,
         type: 'Multikey',
         controller: baseUrlOf(req),
         cryptosuite: bbs2023.CRYPTOSUITE,
-        publicKeyMultibase: 'u' + bbs2023.bytesToB64u(one.publicKey),
+        publicKeyMultibase: bbs2023.publicKeyMultibase(one.publicKey),
         state: one.role
       }));
       log.debug("Leaving the BBS key endpoint.");
@@ -3581,6 +4027,20 @@ class VcIssuer {
             vciConfigIds().map((id) => {
               return '"' + id + '"';
             }).join(' and ') + '.');
+        }
+        // THE TOKEN MUST AUTHORIZE IT (#2583): its scope, or an
+        // openid_credential detail. OpenID4VCI 1.0 section 8.3.1.2's
+        // name for a configuration this request may not have, the
+        // counterpart of unknown_credential_identifier above.
+        const unauthorized = this.configurationRefusal(presented, configId);
+        if (unauthorized) {
+          log.info(errorCodes.tag('STS-VC-0188') + 'oid4vci: a credential ' +
+                   'request was refused. ' + unauthorized);
+          errorCodes.mark(res, 'STS-VC-0188');
+          log.debug("Leaving the OID4VCI credential endpoint. The token " +
+                    "does not authorize the configuration.");
+          return vciError(res, 400, 'unknown_credential_configuration',
+                          unauthorized);
         }
       } else {
         errorCodes.mark(res, 'STS-VC-0014');
@@ -3816,7 +4276,7 @@ class VcIssuer {
         logArtifact('OID4VCI Credential Response', 'deferred',
                     deferredResponse);
         res.set('Cache-Control', 'no-store');
-        res.status(202)
+        res.status(HttpStatus.ACCEPTED)
            .type('application/json')
            .send(JSON.stringify(deferredResponse));
         log.debug("Leaving the OID4VCI credential endpoint. Deferred as " +
@@ -3843,13 +4303,26 @@ class VcIssuer {
       } catch (e) {
         log.debug("Caught in the OID4VCI credential endpoint: " +
                   ((e && e.message) || e));
-        if (e && e.code === 'STS-VC-0152') {
-          // Wallet compatibility mode (#657): a refusal of the request,
-          // section 8.3.1.2, logged with its code where it was found.
-          errorCodes.mark(res, 'STS-VC-0152');
+        // Wallet compatibility mode (#657): a refusal of the request,
+        // section 8.3.1.2, logged with its code where it was found. And an
+        // mdoc's post-quantum algorithm this realm may not sign in now
+        // (#2687), under its own code.
+        if (e && (e.code === 'STS-VC-0152' || e.credentialRequestDenied)) {
+          errorCodes.mark(res, e.code);
           log.debug("Leaving the OID4VCI credential endpoint. Wallet " +
                     "compatibility mode.");
           return vciError(res, 400, 'credential_request_denied', e.message);
+        }
+        // An mdoc that cannot be built, or an authority that cannot be
+        // minted, already named its code (#1862). The answer stays
+        // server_error; the recorded code is the one that was found.
+        if (e && (e.code === 'STS-VC-0187' || e.code === 'STS-PKI-0288')) {
+          errorCodes.mark(res, e.code);
+          log.error(errorCodes.tag(e.code) + 'the credential could not ' +
+                    'be built: ' + e.message);
+          log.debug("Leaving the OID4VCI credential endpoint. " + e.code);
+          return vciError(res, 500, 'server_error',
+                          'The credential could not be built: ' + e.message);
         }
         log.error(errorCodes.tag('STS-VC-0079') + 'the credential could not ' +
                   'be built: ' + e.message);
@@ -3870,7 +4343,7 @@ class VcIssuer {
         notification_id: notificationId
       };
       logArtifact('OID4VCI Credential Response', 'as returned', response);
-      this.sendCredentialResponse(res, 200, response, encryption);
+      this.sendCredentialResponse(res, HttpStatus.OK, response, encryption);
       log.debug("Leaving the OID4VCI credential endpoint. Issued " +
                 issued.length + " " +
                 vciFormatOf(requestedConfigId) + " credential(s), " +
@@ -3932,7 +4405,7 @@ class VcIssuer {
         logArtifact('OID4VCI Deferred Credential Response', 'still pending',
                     pending);
         res.set('Cache-Control', 'no-store');
-        res.status(202).type('application/json')
+        res.status(HttpStatus.ACCEPTED).type('application/json')
            .send(JSON.stringify(pending));
         log.debug("Leaving the OID4VCI deferred credential endpoint. Still " +
                   (record.readyAt - Date.now()) + "ms to go.");
@@ -3984,12 +4457,21 @@ class VcIssuer {
       } catch (e) {
         log.debug("Caught in the OID4VCI deferred credential endpoint: " +
                   ((e && e.message) || e));
-        if (e && e.code === 'STS-VC-0152') {
-          // Wallet compatibility mode (#657), as at the credential endpoint.
-          errorCodes.mark(res, 'STS-VC-0152');
+        if (e && (e.code === 'STS-VC-0152' || e.credentialRequestDenied)) {
+          // Wallet compatibility mode (#657), and an mdoc's refused
+          // post-quantum algorithm (#2687), as at the credential endpoint.
+          errorCodes.mark(res, e.code);
           log.debug("Leaving the OID4VCI deferred credential endpoint. " +
                     "Wallet compatibility mode.");
           return vciError(res, 400, 'credential_request_denied', e.message);
+        }
+        if (e && (e.code === 'STS-VC-0187' || e.code === 'STS-PKI-0288')) {
+          errorCodes.mark(res, e.code);
+          log.error(errorCodes.tag(e.code) + 'the deferred credential ' +
+                    'could not be built: ' + e.message);
+          log.debug("Leaving deferred credential endpoint. " + e.code);
+          return vciError(res, 500, 'server_error',
+                          'The credential could not be built: ' + e.message);
         }
         log.error(errorCodes.tag('STS-VC-0079') + 'the deferred credential ' +
                   'could not be built: ' + e.message);
@@ -4010,7 +4492,8 @@ class VcIssuer {
       };
       logArtifact('OID4VCI Deferred Credential Response', 'as returned',
                   response);
-      this.sendCredentialResponse(res, 200, response, record.encryption);
+      this.sendCredentialResponse(res, HttpStatus.OK, response, record
+        .encryption);
       log.debug("Leaving the OID4VCI deferred credential endpoint. Issued " +
                 issued.length + " " +
                 vciFormatOf(deferredConfigId) + " credential(s).");
@@ -4092,7 +4575,7 @@ class VcIssuer {
         event_description: record.description
       });
       // Section 11.2: 204, no body.
-      res.status(204).end();
+      res.status(HttpStatus.NO_CONTENT).end();
       log.debug("Leaving the OID4VCI notification endpoint. Recorded " +
                 event + " for " + id + ".");
     });

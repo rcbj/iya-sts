@@ -52,13 +52,17 @@
 // consult it.
 // ---------------------------------------------------------------------------
 
-const { log, setJwtRecorder, userFor, nameForSubject, subjectForName,
+const { log, setJwtRecorder, nameForSubject, subjectForName,
         namesForSubjects, namesForSubjectsAsync, subjectsForNamesAsync,
+        namesFellBack,
         LEGACY_SUBJECT_PREFIX } = require('./helpers');
 // TRUST REALMS: the stores below are partitioned by realm. It requires
 // config.js and the error-code table and nothing else here, so it cannot join a
 // cycle and it registers no route, so its position is not a position at all.
 const realms = require('./realms');
+// A LEAF: the call counters are written outside a request's unit of work
+// (#1590 P1).
+const writeScope = require('../persistence/write_scope');
 // WHAT OTHER PROCESSES COUNTED, for the fan-in in snapshot(). A LIBRARY
 // (rule 3): it registers no route and requires only `config` and `realms`, so
 // requiring it here closes no cycle and moves nothing. With one process it
@@ -135,17 +139,20 @@ const STARTED_AT = Date.now();
  * The most token records the register keeps; beyond it the oldest are forgotten
  * and counted.
  */
-const MAX_TOKENS = 5000;
+const CommonProperties = require('./properties');
+const MAX_TOKENS = CommonProperties.MAX_TOKENS;
+const SIGNED_HEADER_MAX = CommonProperties.SIGNED_HEADER_MAX;
+const SIGNED_KID_MAX = CommonProperties.SIGNED_KID_MAX;
 /**
  * The most non-JWT artifact records (assertions, tickets, SVIDs, credentials)
  * the register keeps.
  */
-const MAX_ARTIFACTS = 5000;
-const MAX_CALL_PATHS = 500;
+const MAX_ARTIFACTS = CommonProperties.MAX_ARTIFACTS;
+const MAX_CALL_PATHS = CommonProperties.MAX_CALL_PATHS;
 /**
  * The most identities the user register keeps.
  */
-const MAX_USERS = 2000;
+const MAX_USERS = CommonProperties.MAX_USERS;
 
 // How many authentication events one user keeps. The users page shows a
 // person's history and a person signing in repeatedly is the normal case here —
@@ -157,7 +164,7 @@ const MAX_USERS = 2000;
  * How many authentication events one identity keeps; older ones are dropped and
  * counted.
  */
-const MAX_EVENTS_PER_USER = 50;
+const MAX_EVENTS_PER_USER = CommonProperties.MAX_EVENTS_PER_USER;
 
 // ---------------------------------------------------------------------------
 // Endpoint call statistics.
@@ -216,7 +223,13 @@ const nums = realms.obj(function () {
            // else — not in `callTotal`, not in the call table. See
            // recordCall().
            healthProbes: 0 };
-}, { persist: 'admin_stats.nums', merge: 'own' });
+// `independent`, as the calls, the artifact ring and the account counts below
+// are (#1590): one row every request of a realm writes, so counted in the
+// request's unit one that failed rolled back the others in flight. What is
+// counted or listed here happened, whatever became of the request.
+}, { persist: 'admin_stats.nums', merge: 'own',
+     independent: 'a count is of what was done, whatever became of the ' +
+                  'request' });
 
 
 
@@ -432,7 +445,7 @@ const tokenHolders = realms.map({
 // a row outlives its holder's last token by up to a day, which no reader
 // minds: the row's token COUNTS are the index's (`userRow()`), and
 // `lastExp` decides nothing but when the row expires.
-const HOLDER_HEADROOM_S = 86400;
+const HOLDER_HEADROOM_S = CommonProperties.HOLDER_HEADROOM_S;
 
 /**
  * Notes the holder of a token just recorded, when that holder is new or the
@@ -519,6 +532,13 @@ const tokens = realms.map({
     if (record && record.x5tSpki) {
       out.push('spki:' + String(record.x5tSpki));
     }
+    // THE SIGNING KEY THAT SIGNED IT (#1392, rcbj's D4): a revoked signer
+    // withdrawn — at once for keyCompromise, at its grace limit otherwise —
+    // finds the tokens it signed, and their sessions, by this key and not
+    // by a walk. A key id is not a secret, and no token is kept.
+    if (record && record.kid) {
+      out.push('k:' + String(record.kid));
+    }
     // THE REPLY IT CAME BACK IN (2026-10-22, #820): Monitoring → Tokens
     // opens one issuance by its `set:<id>`, and on demand the members of a
     // set are found by this key rather than by walking what is held. The
@@ -526,6 +546,42 @@ const tokens = realms.map({
     if (record && record.setId) {
       out.push('set:' + String(record.setId));
     }
+    // WHAT A CLIENT'S TOKEN CARRIES (ASVS 5.0.0 8.3.2, rcbj on #2372): a
+    // role taken from a conferring client or an application, and a
+    // permission or a scope taken from a client, find exactly the tokens of
+    // that client that carry it — `cr:<client> <role>`, `cs:<client>
+    // <scope value>` — and never every token the client was ever issued.
+    // At most `CARRIED_MAX` of each; a token carrying more is found by the
+    // first ones only. Neither changes on a record once written.
+    if (record && record.client_id) {
+      const client = String(record.client_id);
+      (Array.isArray(record.roles) ? record.roles : [])
+        .slice(0, CARRIED_MAX).forEach(function (role) {
+          out.push(carriedKey('role', client, role));
+        });
+      String(record.scope || '').split(/\s+/).filter(Boolean)
+        .slice(0, CARRIED_MAX).forEach(function (one) {
+          out.push(carriedKey('scope', client, one));
+        });
+    }
+    // WHAT A POLICY WRITE GOVERNS (ASVS 5.0.0 8.3.2, #2321's policy half):
+    // a role's eligibility policy finds the tokens carrying the role, an
+    // application's fine-grained policy the tokens carrying a detail of a
+    // type it declares — `r:<role>`, `ad:<type>`, at most CARRIED_MAX of
+    // each. Neither changes on a record once written.
+    (Array.isArray(record && record.roles) ? record.roles : [])
+      .slice(0, CARRIED_MAX).forEach(function (role) {
+        out.push(governedKey('role', role));
+      });
+    // Filed by the TYPES the token carries, which are kept whether or not
+    // the details themselves were (`detailTypes`), so an FGA policy write
+    // still finds a token whose details were too large to keep.
+    detailTypesOf(record).forEach(function (type) {
+      const key = governedKey('type', type);
+      if (out.indexOf(key) < 0) {
+        out.push(key);
+      }
+    });
     return out;
   },
   // NEWEST FIRST BY WHEN IT WAS ISSUED (2026-10-22, #820): Monitoring →
@@ -624,8 +680,281 @@ function claimText(value) {
     ? String(value) : '';
 }
 
+// THE ONE SPELLING OF A `cr:`/`cs:` INDEX KEY (#2372's review), used where a
+// record is filed and where `authorization_revocation.ts` looks one up, so
+// the two cannot disagree. A ROLE is compared without case everywhere in
+// this service (`roles.js`), so its key is lower-cased: the roles are upper
+// case (`REPORT_USE`) and the directory hands a name as it is stored. A
+// SCOPE value is case-sensitive (RFC 6749 section 3.3), so it is kept as
+// written. Called per index key of every token record, so no
+// Entering/Leaving pair, which would drown the log.
+function carriedKey(kind, client, value) {
+  const text = String(value == null ? '' : value).trim();
+  return kind === 'role'
+    ? 'cr:' + String(client) + ' ' + text.toLowerCase()
+    : 'cs:' + String(client) + ' ' + text;
+}
+
+// THE ONE SPELLING OF THE TWO KEYS A POLICY WRITE LOOKS TOKENS UP BY (ASVS
+// 5.0.0 8.3.2, #2321's policy half): `r:<role>`, every token carrying a role
+// whatever its client — what a role's eligibility policy governs — and
+// `ad:<type>`, every token carrying an RFC 9396 detail of a type — what the
+// fine-grained policy of the application declaring the type governs. A role
+// lower-cased as in `carriedKey()`; a type as written (RFC 9396 section 2
+// compares it exactly). Per index key of every token record: no
+// Entering/Leaving pair.
+function governedKey(kind, value) {
+  const text = String(value == null ? '' : value).trim();
+  return kind === 'role' ? 'r:' + text.toLowerCase() : 'ad:' + text;
+}
+
+// The largest `authorization_details` a record keeps for the re-decision,
+// as JSON: 2 KiB, so the register's 20 000 records hold at most about 40 MB
+// of details (8 KiB was about 160 MB; the merger's review of #2387). A token
+// carrying more keeps only its TYPES (`detailTypes`), the DIGEST of the
+// details (`detailsDigest`) and the mark `detailsUnknown`.
+// `token_redecision.ts` does NOT decide such a token in a walk or on an FGA
+// write (#2393: blind, it revoked a legitimately large grant on every
+// policy edit, and a revoked refresh token cannot recover): its next
+// REFRESH decides it, where the refresh token carries the whole details and
+// `tokenSet()` asks the current FGA policy of each.
+const DETAILS_MAX_BYTES = CommonProperties.DETAILS_MAX_BYTES;
+
+// The SHA-256 of a token's `authorization_details` as it was signed,
+// base64url: which grant a record is, whether or not the details were kept,
+// so two records of different large grants are never one question
+// (`token_redecision.ts`'s memo). Per token issued: no Entering/Leaving.
+function detailsDigestOf(value) {
+  if (!Array.isArray(value) || !value.length) {
+    return '';
+  }
+  try {
+    return stsCrypto.digest('sha256', JSON.stringify(value), 'base64url');
+  } catch {
+    // A value that will not serialise has no digest; the record says the
+    // details are unknown, and nothing reads a digest to grant anything.
+    // No logger line on this hot path.
+    return '';
+  }
+}
+
+// The `type` of each RFC 9396 detail a token carries, at most CARRIED_MAX,
+// each a string of at most 512 characters, kept whether or not the details
+// are. Per token issued and per index key: no Entering/Leaving pair.
+function detailTypesOf(record) {
+  if (record && Array.isArray(record.detailTypes)) {
+    return record.detailTypes;
+  }
+  const details = record && (Array.isArray(record.authorizationDetails)
+    ? record.authorizationDetails : record.authorization_details);
+  const out = [];
+  (Array.isArray(details) ? details : []).forEach(function (detail) {
+    const type = detail && detail.type;
+    if (typeof type === 'string' && type && type.length <= 512 &&
+        out.indexOf(type) < 0 && out.length < CARRIED_MAX) {
+      out.push(type);
+    }
+  });
+  return out;
+}
+
+// What a record keeps of a token's `authorization_details`: the array where
+// it is small enough to keep, else null. Per token issued: no
+// Entering/Leaving pair.
+function detailsKept(value) {
+  if (!Array.isArray(value) || !value.length) {
+    return null;
+  }
+  let text = '';
+  try {
+    text = JSON.stringify(value);
+  } catch {
+    // A value that will not serialise cannot be kept, and is said so by
+    // `detailsUnknown` on the record; no logger line on this hot path.
+    text = '';
+  }
+  return text && text.length <= DETAILS_MAX_BYTES ? JSON.parse(text) : null;
+}
+
+// A claim's values as a bounded list of strings, for `recordJwt()`: an
+// array, a space-separated string, or nothing. Called for every token this
+// service issues, so no Entering/Leaving pair.
+const CARRIED_MAX = CommonProperties.CARRIED_MAX;
+
+function claimNames(value) {
+  const list = Array.isArray(value) ? value
+    : (typeof value === 'string' ? value.split(/\s+/) : []);
+  return list.filter(function (one) {
+    return typeof one === 'string' && one.length > 0 && one.length <= 512;
+  }).slice(0, CARRIED_MAX);
+}
+
+// Whether a claim's names could not all be kept: more than CARRIED_MAX, or
+// moved to a distributed claim. Per token issued, so no Entering/Leaving.
+function claimOverflows(payload, name) {
+  const value = payload[name];
+  if (Array.isArray(value)) {
+    return value.length > CARRIED_MAX;
+  }
+  if (typeof value === 'string') {
+    return value.split(/\s+/).filter(Boolean).length > CARRIED_MAX;
+  }
+  const names = payload._claim_names;
+  return !!(names && typeof names === 'object' &&
+            Object.prototype.hasOwnProperty.call(names, name));
+}
+
+// The instant a token's claims were resolved, for `claimsAt`: its `iat`
+// (seconds, set before the claims were read), else now. Per token issued,
+// so no Entering/Leaving pair.
+function claimsInstantOf(payload) {
+  const iat = Number(payload.iat);
+  const now = Date.now();
+  return iat > 0 ? Math.min(iat * 1000, now) : now;
+}
+
+// A TOKEN RECORD AS A VIEW MAY SHOW IT: AN ALLOW-LIST, READ FROM THE MODEL
+// (#2372's follow-up, #2392; ASVS 5.0.0 8.3.2, #2321). The register keeps
+// members no page and no API answer draws: what a change is matched against
+// (`roles`, `groups`, their overflow flags, `claimsAt`) and what a policy is
+// decided again on (`authorizationDetails`, `detailsUnknown`, `acr`, `amr`).
+// The Management API's models of a token row hold no member for them, and
+// every answer is held to its model, so one copied into an answer made every
+// person's page and the issued list a 500 (STS-API-0139). A deny-list of
+// those members was the first fix; it would have leaked the next member the
+// register gained the same way, so the copy a view is handed is built from
+// what the MODEL says a row has, and nothing else:
+//
+//   * `issued` — `IssuedRecord`'s properties and pattern properties
+//     (`GET /admin-api/tokens`' `issued`, and a set's `members`);
+//   * `holding` — the item of `UserDetail`'s `tokensWithNoSession`, found by
+//     that path through its `$ref` (`/admin-api/users`' session tokens, and
+//     the sign-out inventory, which reads them through `IssuedToken`), so a
+//     renamed component is followed rather than guessed.
+//
+// Read once per process from `models/generated/openapi.management.json`
+// (`model_tables`, required lazily: a leaf, and only a view asks). Where that
+// file cannot be read (a process that is not a compiled tree) the FALLBACK
+// lists answer, and `tests/token_record_views.js` holds them equal to the
+// model's, so neither drifts from the other unnoticed.
+const TOKEN_VIEW_FALLBACK = {
+  issued: ['family', 'kind', 'state', 'jti', 'sub', 'username', 'typ',
+    'issuedAt', 'expiresAtMs', 'revocable', 'revoked', 'revokedAt',
+    'revokedVia', 'sessionId', 'setId', 'jkt', 'grant', 'client_id', 'scope',
+    'identifier', 'length', 'key', 'iat', 'nbf', 'exp', 'iss', 'audience',
+    'x5t', 'x5tSpki', 'sessionAuthenticated', 'grantId', 'grantRefresh',
+    'originGrant', 'order', 'revocationReach', 'expiresAt', 'subject', 'id',
+    'signed', 'realm', 'service', 'etype', 'claimSet', 'pacClaims', 'entryId',
+    'serial', 'hint', 'person', 'configId'],
+  holding: ['state', 'key', 'jti', 'kind', 'typ', 'revocable', 'sub', 'iss',
+    'username', 'client_id', 'audience', 'scope', 'jkt', 'x5t', 'x5tSpki',
+    'iat', 'nbf', 'exp', 'sessionId', 'sessionAuthenticated', 'setId',
+    'grant', 'grantId', 'grantRefresh', 'originGrant', 'issuedAt', 'revoked',
+    'revokedAt', 'revokedVia', 'length']
+};
+
+// The members each view may carry, once read: { issued, holding, source }.
+let tokenViewMembers = null;
+
+// A schema's member names: its properties and its pattern properties of the
+// form `^name$`, through one `$ref` into `components.schemas`.
+function schemaMemberNames(doc, schema) {
+  log.debug("Entering schemaMemberNames().");
+  let held = schema || {};
+  if (held.$ref) {
+    const name = String(held.$ref).split('/').pop();
+    held = ((doc.components || {}).schemas || {})[name] || {};
+  }
+  const out = Object.keys(held.properties || {});
+  Object.keys(held.patternProperties || {}).forEach(function (pattern) {
+    const one = /^\^([A-Za-z0-9_$]+)\$$/.exec(pattern);
+    if (one && out.indexOf(one[1]) < 0) {
+      out.push(one[1]);
+    }
+  });
+  log.debug("Leaving schemaMemberNames(). " + out.length);
+  return out;
+}
+
+/**
+ * The members a view of a token record may carry, read from the Management
+ * API's model once per process (the fallback lists where it cannot be read).
+ *
+ * @returns `{ issued, holding, source }`, `source` `model` or `fallback`
+ */
+function tokenViewAllowed() {
+  log.debug("Entering tokenViewAllowed().");
+  if (tokenViewMembers) {
+    log.debug("Leaving tokenViewAllowed(). Held.");
+    return tokenViewMembers;
+  }
+  let read = null;
+  try {
+    const doc = require('./model_tables').file('openapi.management.json');
+    const schemas = (doc.components || {}).schemas || {};
+    const user = schemas.UserDetail || {};
+    const holding = schemaMemberNames(doc, ((user.properties || {})
+      .tokensWithNoSession || {}).items);
+    const issued = schemaMemberNames(doc, schemas.IssuedRecord);
+    if (holding.length && issued.length) {
+      read = { issued: issued, holding: holding, source: 'model' };
+    }
+  } catch (e) {
+    log.debug("Caught in tokenViewAllowed(): " + ((e && e.message) || e));
+    // Not a compiled tree (a unit test loading this module alone): the
+    // fallback lists answer, held to the model by their own test.
+    read = null;
+  }
+  tokenViewMembers = read || { issued: TOKEN_VIEW_FALLBACK.issued.slice(),
+                               holding: TOKEN_VIEW_FALLBACK.holding.slice(),
+                               source: 'fallback' };
+  log.debug("Leaving tokenViewAllowed(). " + tokenViewMembers.source);
+  return tokenViewMembers;
+}
+
+// A token record as a view may show it: a copy holding only the members the
+// view's model names. Per row of a list, so no Entering/Leaving pair.
+function viewOfTokenRecord(record, view) {
+  const allowed = tokenViewAllowed()[view === 'holding' ? 'holding'
+                                                        : 'issued'];
+  const out = {};
+  allowed.forEach(function (name) {
+    if (record && Object.prototype.hasOwnProperty.call(record, name)) {
+      out[name] = record[name];
+    }
+  });
+  return out;
+}
+
+// The `kid` of a compact JWS's protected header, or '' for anything else: a
+// JWE (whose `kid` names an encryption key, not the signer), no header, or
+// one that does not parse. Read once per token issued. A HOT PATH (every
+// token issued): no Entering/Leaving pair, which would drown the log.
+function signingKidOf(signed) {
+  const text = String(signed || '');
+  const dot = text.indexOf('.');
+  if (dot <= 0 || dot > SIGNED_HEADER_MAX) {
+    return '';
+  }
+  let header = null;
+  try {
+    header = JSON.parse(Buffer.from(text.slice(0, dot), 'base64url')
+      .toString('utf8'));
+  } catch (e) {
+    log.debug("Caught in signingKidOf(): " + ((e && e.message) || e));
+    return '';
+  }
+  if (!header || typeof header !== 'object' || header.enc ||
+      typeof header.kid !== 'string') {
+    return '';
+  }
+  return header.kid.slice(0, SIGNED_KID_MAX);
+}
+
 function recordJwt(payload, signed, context) {
   log.debug("Entering recordJwt(). typ=" + (payload.typ || '(none)'));
+  const rolesClaim = String(config.value('roles.claimName') || 'roles');
+  const groupsClaim = String(config.value('groups.claimName') || 'groups');
   const issuedUnder = context || {};
   // THE ISSUER'S WORD FIRST, then `typ` (#118, 2026-09-22). An ID Token
   // carries no `typ` claim since that date — `typ: 'ID'` was defined by no
@@ -762,6 +1091,50 @@ function recordJwt(payload, signed, context) {
     // a revocation of it SAYS over CAEP is `oauth-oidc/oauth_grant_signals.ts`.
     grantId: issuedUnder.grantId || '',
     grantRefresh: issuedUnder.grantRefresh === true,
+    // THE ROLES AND GROUPS THE TOKEN CARRIES (ASVS 5.0.0 8.3.2, rcbj on
+    // #2372), off its own claims under the names configured when it was
+    // signed: what an authorization taken away is matched against, so only
+    // the tokens that carry it are revoked. A token whose claims name none
+    // (a refresh token, which mints its claims afresh at every refresh)
+    // records none.
+    roles: claimNames(payload[rolesClaim]),
+    groups: claimNames(payload[groupsClaim]),
+    // WHAT CANNOT BE MATCHED IS SAID (#2372's review): more names than
+    // `claimNames()` keeps (past CARRIED_MAX), or a groups claim moved to a
+    // distributed claim because it outgrew `groups.claimMaxBytes`
+    // (`_claim_names`, no `groups` member at all). Such a token is treated
+    // as carrying any role, or any group, by the person's own revocation —
+    // revoked rather than kept on a guess, since what it carries is
+    // unknown. (A client's `cr:` rows still name only the first CARRIED_MAX
+    // roles; that limit is in `authorization_revocation.ts`'s header.)
+    rolesUnknown: claimOverflows(payload, rolesClaim),
+    groupsUnknown: claimOverflows(payload, groupsClaim),
+    // WHEN THE CLAIMS WERE RESOLVED (#2372's review): the payload's `iat`,
+    // stamped when the token was built and BEFORE its claims were read and
+    // it was signed (possibly off the event loop), so it is never later
+    // than the claims; to the second, which errs early, which is the side
+    // a revocation should err on. `issuedAt` below is when it was RECORDED,
+    // after signing, and is not what a change is compared with.
+    claimsAt: claimsInstantOf(payload),
+    // WHAT A POLICY IS ASKED ABOUT AGAIN (ASVS 5.0.0 8.3.2, #2321's policy
+    // half): the RFC 9396 details the token carries, which an application's
+    // fine-grained policy decides, and the authentication its claims state,
+    // which a dynamic role's eligibility policy reads. `token_redecision.ts`
+    // re-decides the token on them when a policy or a person's attribute
+    // changes. Details too large to keep are said to be unknown, and are
+    // re-decided on nothing.
+    authorizationDetails: detailsKept(payload.authorization_details),
+    detailTypes: detailTypesOf(payload),
+    detailsDigest: detailsDigestOf(payload.authorization_details),
+    detailsUnknown: Array.isArray(payload.authorization_details) &&
+      payload.authorization_details.length > 0 &&
+      !detailsKept(payload.authorization_details),
+    acr: typeof payload.acr === 'string' ? payload.acr.slice(0, 512) : '',
+    amr: claimNames(payload.amr),
+    // THE KEY THAT SIGNED IT (#1392, rcbj's D4), off the JWS's own
+    // protected header: what a revoked signing key's withdrawal finds the
+    // token by (`recordsSignedBy()`). The key id, never the token.
+    kid: signingKidOf(signed),
     issuedAt: Date.now(),
     revoked: false,
     revokedAt: 0,
@@ -770,6 +1143,13 @@ function recordJwt(payload, signed, context) {
     // sessionsFromArtifacts().
     length: String(signed || '').length
   };
+  // WHERE A REFRESH CAME FROM (#1072): the grant the refreshed chain
+  // descends from, its refresh token's `grant_type`, stated by the issuer.
+  // Only on a refresh, so every other row is the shape it always was;
+  // `grantOfJti()` answers it in place of `refresh_token`.
+  if (issuedUnder.originGrant) {
+    record.originGrant = String(issuedUnder.originGrant);
+  }
   // On demand (#820 part 3) the bound is the cache's: every record stays in
   // the store until its own expiry, and `revokeWhere()` must still find it.
   if (!tokens.onDemandLive() && tokens.size >= MAX_TOKENS) {
@@ -801,9 +1181,9 @@ function recordJwt(payload, signed, context) {
 //     one whose record the register's cap (MAX_TOKENS, 5,000) has already
 //     forgotten is dropped at its expiry too — until then it was kept for
 //     ever, and nothing removed it. A revocation whose `exp` nobody stated
-//     and whose record is gone is still kept; the size cap at insert
-//     (`oauth2.maxRevokedJtis`, `makeRoomForRevocation()`) is what bounds
-//     those.
+//     and whose record is gone is still kept, and since #2372 the size cap
+//     at insert (`oauth2.maxRevokedJtis`, `makeRoomForRevocation()`) never
+//     forgets it either: it says the register is over its cap instead.
 //
 // **A CLUSTER JOB, NOT A PER-PROCESS ONE, AND THE REVOKED JTIS STAY IN IT
 // (#345).** The ticket asked for a per-process job, and the root rule says
@@ -829,7 +1209,7 @@ let tokenPurgeRegistered = false;
 // again in each slice (`realms.run()`), because a turn of the loop ends the
 // ambient realm.
 /** Entries of the token register walked between two turns of the loop. */
-const PURGE_SLICE = 500;
+const PURGE_SLICE = CommonProperties.PURGE_SLICE;
 
 // Walks a Map PURGE_SLICE entries at a time, each slice inside `realm`, a
 // turn of the event loop between slices.
@@ -1048,7 +1428,19 @@ setJwtRecorder(recordJwt);
 // business then, as the refresh tokens' cap is (`onDemandLive()`).
 const revokedJtis = realms.map({
   persist: 'admin_stats.revokedJtis',
+  // #1590 P2: a revocation stands whatever else the operation did.
+  independent: 'a revoked token stays revoked',
   onDemand: { maxEntries: 20000, keysResident: true },
+  // TWO NODES' REVOCATIONS OF ONE TOKEN ARE MERGED (#1590): a grant's
+  // revocation at one node and an administrator's at another, before either
+  // has heard of the other, would otherwise leave whichever flushed last, and
+  // the later plain one would take the grant's `byGrant` off the revocation
+  // every cell reads. Merged on apply as well, so a plain row arriving does
+  // not take it off the copy held here.
+  mergeRow: function (mine, theirs) {
+    return mergeRevocations(mine, theirs);
+  },
+  mergeOnApply: true,
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (value) {
     const exp = revokedExpOf(value);
@@ -1071,25 +1463,59 @@ function revokedExpOf(value) {
   return isFinite(exp) && exp > 0 ? exp : 0;
 }
 
+/**
+ * Merges two copies of one token's revocation: the later `exp`, and
+ * `byGrant` when either says it. Pure, and the same from either side.
+ *
+ * @param mine - this process's copy
+ * @param theirs - the stored copy
+ * @returns the revocation both make
+ */
+function mergeRevocations(mine, theirs) {
+  // A HOT PATH (every flush of a revocation): no Entering/Leaving pair.
+  const exp = Math.max(revokedExpOf(mine), revokedExpOf(theirs));
+  return revokedByGrantOf(mine) || revokedByGrantOf(theirs)
+    ? { exp: exp, byGrant: true } : { exp: exp };
+}
+
+/**
+ * Reads whether a revocation says its token's OAuth grant was revoked.
+ *
+ * @param value - a `revokedJtis` value
+ * @returns true when it does
+ */
+function revokedByGrantOf(value) {
+  // A HOT PATH beside revokedExpOf(): no Entering/Leaving pair.
+  return !!(value && typeof value === 'object' && value.byGrant === true);
+}
+
 // ---------------------------------------------------------------------------
 // THE SIZE CAP (#345), `oauth2.maxRevokedJtis`, checked AT INSERT because a
-// bound cannot wait for a timer (root CLAUDE.md, *Anything periodic*). At the
-// cap it first drops every revocation whose token has already expired — free,
-// since no verifier accepts that token — and only if that leaves no room
-// does it FORGET ONE THAT STILL MATTERS: the one whose token expires
-// SOONEST, which is the smallest window in which a revoked token is accepted
-// again. A
-// revocation with no stated `exp` sorts LAST, because forgetting it re-opens
-// a token for good; among those the oldest goes first (Map order).
+// bound cannot wait for a timer (root CLAUDE.md, *Anything periodic*).
 //
-// O(n) in the realm's revocations, and only when the register is full — the
-// ordinary insert costs nothing; a sort only when the cap was lowered below
-// the register's size. Logged under STS-OAUTH-0787 at most once a
-// minute per process, with the count since the last line, rather than once
-// per revocation (the no-per-event-log rule).
+// **AN UNEXPIRED REVOCATION IS NEVER FORGOTTEN (ASVS 5.0.0 8.3.2, rcbj on
+// #2372).** Until then the cap forgot the revocation whose token expired
+// soonest, so a mass revocation (a role taken from a large group) could
+// silently make earlier revoked tokens valid again. At the cap the
+// revocations whose tokens have EXPIRED are dropped — free, since no
+// verifier accepts those tokens — and if that leaves no room the register
+// grows past the cap and says so (`STS-OAUTH-1024`, at most once a minute
+// per process): a revocation is about a hundred bytes, and every one goes
+// at its token's expiry through the hourly `oauth2.expired-token-purge` —
+// except one whose expiry nobody stated, which that purge keeps too, so
+// nothing here may drop it either. `tests/revoked_jti_expiry.js` section C
+// holds it (mutants: the walk unthrottled, unexpired ones dropped).
+//
+// **THE WALK IS NOT PER REVOCATION.** Dropping the expired ones reads the
+// whole register, so at the cap it is done at most once a minute per realm
+// and process (`RECLAIM_EVERY_MS`); the inserts between cost nothing.
+// `revocationReclaims()` counts the walks. `STS-OAUTH-0787` (a revocation
+// forgotten) is retired with it.
 // ---------------------------------------------------------------------------
-let revocationsForgotten = 0;
-let revocationsForgottenLoggedAt = 0;
+const RECLAIM_EVERY_MS = CommonProperties.RECLAIM_EVERY_MS;
+const reclaimedAt = new Map();
+let revocationReclaimWalks = 0;
+let revocationsOverCapLoggedAt = 0;
 
 function makeRoomForRevocation() {
   log.debug("Entering makeRoomForRevocation().");
@@ -1100,73 +1526,54 @@ function makeRoomForRevocation() {
   }
   // ON DEMAND (#820 part 2) THERE IS NOTHING TO MAKE ROOM IN: a process
   // holds a digest per revocation and a bounded cache of rows, and every
-  // revocation stays in the store until its token's expiry. Forgetting one
-  // here would re-open a revoked token for nothing.
+  // revocation stays in the store until its token's expiry.
   if (revokedJtis.onDemandLive()) {
     log.debug("Leaving makeRoomForRevocation(). On demand.");
     return 0;
   }
-  const skewMs = Number(config.value('oauth2.clockSkewS')) * 1000;
   const now = Date.now();
-  const dead = [];
-  const live = [];
-  revokedJtis.forEach(function (value, jti) {
-    const exp = revokedExpOf(value);
-    if (exp && exp * 1000 + skewMs <= now) {
-      dead.push(jti);
-      return;
-    }
-    live.push([jti, exp || Infinity]);
-  });
-  dead.forEach(function (jti) {
-    revokedJtis.delete(jti);
-  });
-  // Room for ONE more; more than one over only when the cap was lowered, and
-  // then every revocation over it goes now rather than one per insert, which
-  // would never converge.
-  const over = revokedJtis.size - cap + 1;
-  if (over <= 0) {
-    log.debug("Leaving makeRoomForRevocation(). " + dead.length +
-              " expired dropped.");
-    return 0;
-  }
-  let forgotten = [];
-  if (over === 1) {
-    // The steady state at the cap: one linear pass, no sort. Strictly less,
-    // so a tie keeps the first — the oldest — in Map order.
-    let soonest = null;
-    live.forEach(function (pair) {
-      if (soonest === null || pair[1] < soonest[1]) {
-        soonest = pair;
+  const realmId = realms.currentId();
+  let dropped = 0;
+  if (now - (reclaimedAt.get(realmId) || 0) >= RECLAIM_EVERY_MS) {
+    reclaimedAt.set(realmId, now);
+    revocationReclaimWalks++;
+    const skewMs = Number(config.value('oauth2.clockSkewS')) * 1000;
+    const dead = [];
+    revokedJtis.forEach(function (value, jti) {
+      const exp = revokedExpOf(value);
+      if (exp && exp * 1000 + skewMs <= now) {
+        dead.push(jti);
       }
     });
-    forgotten = soonest ? [soonest[0]] : [];
-  } else {
-    // Array.prototype.sort is stable, so a tie keeps Map order here too.
-    live.sort(function (a, b) {
-      return a[1] === b[1] ? 0 : (a[1] < b[1] ? -1 : 1);
+    dead.forEach(function (jti) {
+      revokedJtis.delete(jti);
     });
-    forgotten = live.slice(0, over).map(function (pair) {
-      return pair[0];
-    });
+    dropped = dead.length;
   }
-  forgotten.forEach(function (jti) {
-    revokedJtis.delete(jti);
-  });
-  revocationsForgotten += forgotten.length;
-  if (now - revocationsForgottenLoggedAt >= 60000) {
-    log.warn(errorCodes.tag('STS-OAUTH-0787') + 'admin: the revoked-token ' +
-             'register reached oauth2.maxRevokedJtis (' + cap + ') with ' +
-             'nothing expired in it, so ' + revocationsForgotten + ' ' +
-             'revocation(s) of unexpired tokens were forgotten, the soonest ' +
-             'to expire first (the latest was ' +
-             forgotten[forgotten.length - 1] + '). Raise the setting.');
-    revocationsForgotten = 0;
-    revocationsForgottenLoggedAt = now;
+  if (revokedJtis.size >= cap &&
+      now - revocationsOverCapLoggedAt >= 60000) {
+    revocationsOverCapLoggedAt = now;
+    log.warn(errorCodes.tag('STS-OAUTH-1024') + 'admin: the revoked-token ' +
+             'register of realm "' + realmId + '" holds ' +
+             revokedJtis.size + ' revocations, over oauth2.maxRevokedJtis (' +
+             cap + '), with no expired one to drop. Nothing is forgotten: ' +
+             'each goes when its token expires. Raise the setting.');
   }
-  log.debug("Leaving makeRoomForRevocation(). Forgot " + forgotten.length +
-            ".");
-  return forgotten.length;
+  log.debug("Leaving makeRoomForRevocation(). " + dropped +
+            " expired dropped.");
+  return dropped;
+}
+
+/**
+ * How many times the cap has walked a register to drop expired
+ * revocations (for a test: at most once a minute per realm).
+ *
+ * @returns the count
+ */
+function revocationReclaims() {
+  log.debug("Entering revocationReclaims().");
+  log.debug("Leaving revocationReclaims().");
+  return revocationReclaimWalks;
 }
 
 // ---------------------------------------------------------------------------
@@ -1229,6 +1636,39 @@ function setStatusMarker(fn) {
             (statusMarker ? "Installed." : "Cleared."));
 }
 
+// ---------------------------------------------------------------------------
+// A TOKEN WHOSE GRANT WAS REVOKED (#1590), a slot (rule 3e) filled by
+// `oauth-oidc/grant_management.ts`, which requires this module. Asked by
+// `isRevoked()`, so every door that refuses a revoked token refuses every
+// token of a revoked grant, recorded as revoked itself or not. Called with
+// the jti, answering true only for a grant known to be revoked. UNFILLED, IT
+// WOULD ACCEPT THEM IN SILENCE, so the composition root does not start
+// without it (`hasEndedGrantCheck()`).
+// ---------------------------------------------------------------------------
+let endedGrantCheck = null;
+
+/**
+ * Installs the question whether a token's grant was revoked.
+ *
+ * @param fn - called with a jti; anything that is not a function clears it
+ */
+function setEndedGrantCheck(fn) {
+  log.debug("Entering setEndedGrantCheck().");
+  endedGrantCheck = typeof fn === 'function' ? fn : null;
+  log.debug("Leaving setEndedGrantCheck().");
+}
+
+/**
+ * Tells whether `setEndedGrantCheck()` has been called with a function.
+ *
+ * @returns true when it has
+ */
+function hasEndedGrantCheck() {
+  log.debug("Entering hasEndedGrantCheck().");
+  log.debug("Leaving hasEndedGrantCheck().");
+  return !!endedGrantCheck;
+}
+
 function tellStatusMarker(jti, revoked, record) {
   log.debug("Entering tellStatusMarker().");
   if (statusMarker) {
@@ -1276,10 +1716,13 @@ function tellRevocationObserver(jti, record, via, how) {
  * @param expSec - the token's `exp`, in epoch seconds, where the door has
  *   it; otherwise the register's record's, and 0 (kept until the cap) where
  *   neither knows (#345)
+ * @param byGrant - true when the token is revoked because its OAuth grant
+ *   was: recorded on the revocation itself, which every cell reads, so no
+ *   cell can restore it (`restore()`)
  * @returns true when the jti was newly revoked, false when it was already
  *   revoked or empty
  */
-function revoke(jti, via, how, expSec) {
+function revoke(jti, via, how, expSec, byGrant) {
   log.debug("Entering revoke(). jti=" + jti);
   if (!jti) {
     log.debug("Leaving revoke(). There was no jti to revoke.");
@@ -1293,10 +1736,16 @@ function revoke(jti, via, how, expSec) {
   // The latest of what anybody stated: one jti is one token with one `exp`,
   // and a later door that knows it dates a revocation an earlier one could
   // not.
+  const prior = first ? null : revokedJtis.get(jti);
   const exp = Math.max(revokedExpOf({ exp: expSec }),
                        revokedExpOf(record),
-                       revokedExpOf(revokedJtis.get(jti)));
-  revokedJtis.set(jti, { exp: exp });
+                       revokedExpOf(prior));
+  // WHY IT WAS REVOKED TRAVELS WITH THE REVOCATION (#1590): the revocation
+  // is global and the grant's mark is its cell's, so only this tells a
+  // restore in another cell that the grant was revoked. Once said it stays.
+  const fromGrant = !!byGrant || revokedByGrantOf(prior);
+  revokedJtis.set(jti, fromGrant ? { exp: exp, byGrant: true }
+                                 : { exp: exp });
   // A TOKEN SUPERSEDED BY ITS SUCCESSOR — a refresh token rotated on use —
   // is not written back to the register (2026-10-22, #820). It was one of a
   // refresh's 13.6 writes, every process applying it, for a fact
@@ -1348,6 +1797,14 @@ function revoke(jti, via, how, expSec) {
  */
 function restore(jti) {
   log.debug("Entering restore(). jti=" + jti);
+  // A token of a REVOKED GRANT stays refused while its grant's mark is kept
+  // (`revokedByGrant()`), so taking it off the list would change nothing in
+  // this cell and would let every other cell, which reads only the list,
+  // accept it again (#1590). The callers say why; this keeps it whoever asks.
+  if (revokedByGrant(jti)) {
+    log.debug("Leaving restore(). Its grant was revoked.");
+    return false;
+  }
   const was = revokedJtis.delete(jti);
   const record = tokens.get(jti);
   if (was) {
@@ -1368,6 +1825,36 @@ function restore(jti) {
 }
 
 /**
+ * Says whether a token was minted under an OAuth grant that was revoked:
+ * by the grant's mark, which only the grant's own cell holds, or by what the
+ * revocation itself recorded, which every cell reads (#1590).
+ *
+ * @param jti - the token's jti
+ * @returns true when its grant was revoked
+ */
+function revokedByGrant(jti) {
+  log.debug("Entering revokedByGrant().");
+  const out = !!jti &&
+    (!!(endedGrantCheck && endedGrantCheck(String(jti))) ||
+     revokedByGrantOf(revokedJtis.get(String(jti))));
+  log.debug("Leaving revokedByGrant(). " + out);
+  return out;
+}
+
+/**
+ * Says whether a jti is on the list of revoked tokens itself, which is what
+ * the status list and every other cell read: unlike `isRevoked()`, a token
+ * refused only because its grant was revoked is not.
+ *
+ * @param jti - the token's jti
+ * @returns true when listed
+ */
+// A hot path (every token row a sweep walks): no Entering/Leaving pair.
+function onRevokedList(jti) {
+  return !!jti && revokedJtis.has(String(jti));
+}
+
+/**
  * Says whether a jti is revoked.
  *
  * @param jti - the token's jti
@@ -1376,7 +1863,8 @@ function restore(jti) {
 function isRevoked(jti) {
   log.debug("Entering isRevoked().");
   log.debug("Leaving isRevoked().");
-  return !!jti && revokedJtis.has(jti);
+  return !!jti && (revokedJtis.has(jti) ||
+                   !!(endedGrantCheck && endedGrantCheck(String(jti))));
 }
 
 /**
@@ -1403,8 +1891,11 @@ function revokedCount() {
 // unchanged and every one of them is now realm-correct. In the default realm,
 // and in a service with no realms defined, there is exactly one partition and
 // this behaves as the plain array it replaced. See common/realms.js.
+// `independent` (#1590): see `nums`. A ring has no undo image in any case.
 const artifacts = realms.arr({ persist: 'admin_stats.artifacts',
-                               merge: 'own' });
+                               merge: 'own',
+                               independent: 'an artifact listed was made, ' +
+                                 'whatever became of the request' });
 
 // ---------------------------------------------------------------------------
 // THE ARTIFACT KEY CARRIES THE PROCESS THAT MINTED IT (2026-09-08).
@@ -1447,7 +1938,10 @@ const ARTIFACT_TAG = process.pid.toString(36) +
 // accumulator, so the later write winning is exactly right.
 // ---------------------------------------------------------------------------
 const revokedArtifacts =
-    realms.map({ persist: 'admin_stats.revokedArtifacts' });
+    realms.map({ persist: 'admin_stats.revokedArtifacts',
+                 // #1590 P2: a revocation stands, whatever else the
+                 // operation did.
+                 independent: 'a revoked artifact stays revoked' });
 
 // The mark on one artifact, wherever it was made. `null` when nothing has
 // revoked it.
@@ -2069,7 +2563,7 @@ const SCIM_RESOURCE_TYPES = ['User', 'Group', 'Bulk', 'ServiceProviderConfig',
 /**
  * How many SCIM requests the monitor remembers individually.
  */
-const SCIM_RECENT = 50;
+const SCIM_RECENT = CommonProperties.SCIM_RECENT;
 
 // HOW MANY DISTINCT CALLERS ARE REMEMBERED. A cap for the same reason and a
 // sharper one: the principal is whatever the caller typed — Basic here accepts
@@ -2080,7 +2574,7 @@ const SCIM_RECENT = 50;
 /**
  * How many distinct SCIM callers the monitor's per-client breakdown remembers.
  */
-const SCIM_MAX_CLIENTS = 200;
+const SCIM_MAX_CLIENTS = CommonProperties.SCIM_MAX_CLIENTS;
 
 function freshScimCounts() {
   log.debug("Entering freshScimCounts().");
@@ -2200,8 +2694,18 @@ function scimDetailRow(table, operation) {
  * @param detail - `operation`, `resourceType`, `status`, `ok`, `scimType`,
  *   `authScheme`, `ms`, `bytes`, `principal` and `isClient`
  */
+// A CALL IS A FACT (#1590 P1): the SCIM monitor's row is written outside
+// the request's unit of work, so a request rolled back keeps its count.
 function recordScim(detail) {
   log.debug("Entering recordScim().");
+  log.debug("Leaving recordScim().");
+  return writeScope.independent(function () {
+    return recordScimNow(detail);
+  });
+}
+
+function recordScimNow(detail) {
+  log.debug("Entering recordScimNow().");
   try {
     const info = detail || {};
     const now = Date.now();
@@ -2332,7 +2836,7 @@ function recordScim(detail) {
     log.warn(errorCodes.tag('STS-REG-0040') + 'scim: a request could not be ' +
                                               'counted: ' + e.message);
   }
-  log.debug("Leaving recordScim().");
+  log.debug("Leaving recordScimNow().");
 }
 
 // The counters, with the two vocabularies beside them so that a caller can draw
@@ -2429,7 +2933,9 @@ const accountCounts = realms.obj(function () {
     out[kind] = 0;
   });
   return out;
-}, { persist: 'admin_stats.accountCounts', merge: 'own' });
+}, { persist: 'admin_stats.accountCounts', merge: 'own',
+     independent: 'a count is of what was done, whatever became of the ' +
+                  'request' });
 
 /**
  * Counts one thing a browser's account set did (#561). Never throws.
@@ -2922,6 +3428,48 @@ function withSubjectsResolved(fn) {
 // the event loop; `fn` then runs synchronously against them, as it does
 // there. For the Users page, whose register on 8081 held ~228,000 subjects.
 // ---------------------------------------------------------------------------
+//
+// **AND WHAT WAS ASKED LAST TIME IS NOT ASKED AGAIN (#790, 2026-11-20).**
+// Every rebuild of the Users page's population asked the name of every held
+// subject — up to the 20,000 tokens a process holds on demand (#820), and
+// every artifact — to draw fifty rows. A subject is an `entryUUID`, so its
+// name changes only when the entry is renamed or deleted; the answers of the
+// last build are worth keeping. A caller that rebuilds (`admin_views.ts`'s
+// kept population) hands in `memo`, an object it owns, and this:
+//
+//   * reads a subject's name from `memo.names` when the memo is current, and
+//     asks the directory only for the subjects it does not hold;
+//   * leaves in `memo.names` exactly this walk's subjects, so the memo is
+//     never larger than one walk — a bound by structure, not by a cap;
+//   * treats the memo as current for SUBJECT_NAMES_KEPT_MS from the walk that
+//     asked every subject, and while `subjectNamesGeneration` has not moved.
+//
+// The page cannot be bounded to its fifty rows instead (rcbj's decision on
+// #790, 2026-11-20): it is sorted by name over every source, and a token
+// filed under a `urn:uuid:` subject has no name until it is resolved, so
+// every held subject has to be resolved before the fifty rows are known.
+//
+// WHAT IT COSTS: a rename or a delete applied by ANOTHER process is seen
+// here up to SUBJECT_NAMES_KEPT_MS late — the staleness an unfiltered Users
+// page already accepts (`USERS_POPULATION_STALE_MS`). One made by this
+// process moves the generation (`renameIdentity()`, `forgetIdentity()`) and
+// the next walk asks everything.
+//
+// **ONLY A NAME IS KEPT (#1952).** A subject that named nobody was
+// remembered as naming nobody, on the argument that an `entryUUID` is never
+// given to a second entry. But '' is also the answer for an entry this
+// process cannot see YET — made on another node a moment ago — and for every
+// subject of a walk whose asynchronous door threw, whose fallback answers
+// were given while the store was failing. Kept, either drew the person as a
+// bare `urn:uuid:` for two minutes. So '' is never kept, and nothing from a
+// fallback walk is: those subjects are asked again by the next walk, which
+// costs the tokens of deleted people one question a walk.
+// ---------------------------------------------------------------------------
+// How long a memo's answers are used from the walk that asked them all.
+const SUBJECT_NAMES_KEPT_MS = CommonProperties.SUBJECT_NAMES_KEPT_MS;
+// Moved by every rename and delete of a person this process makes.
+let subjectNamesGeneration = 0;
+
 /**
  * Runs `fn` with every subject of the register resolved, asked of the
  * directory asynchronously.
@@ -2930,9 +3478,12 @@ function withSubjectsResolved(fn) {
  * @param alsoSubjects - optional; subjects of records `fn` will meet that
  *   this process does not hold (#820: a shown row's tokens, read from the
  *   store's index)
+ * @param memo - optional; `{ names, at, generation }`, owned by a caller
+ *   that walks again: the names an earlier walk asked, read and refilled
+ *   here (#790)
  * @returns a promise of what `fn` returns
  */
-async function withSubjectsResolvedAsync(fn, alsoSubjects) {
+async function withSubjectsResolvedAsync(fn, alsoSubjects, memo) {
   log.debug("Entering withSubjectsResolvedAsync().");
   if (resolvedSubjects) {
     const inner = fn();
@@ -2958,7 +3509,7 @@ async function withSubjectsResolvedAsync(fn, alsoSubjects) {
   });
   (alsoSubjects || []).forEach(note);
   const resolved = subjects.size
-    ? await namesForSubjectsAsync(Array.from(subjects)) : null;
+    ? await resolveSubjectsAsync(Array.from(subjects), memo) : null;
   // Set only now, across a synchronous call: nothing else can run inside it.
   resolvedSubjects = resolved;
   let value;
@@ -2970,6 +3521,63 @@ async function withSubjectsResolvedAsync(fn, alsoSubjects) {
   log.debug("Leaving withSubjectsResolvedAsync(). " + subjects.size +
             " subject(s).");
   return value;
+}
+
+// `namesForSubjectsAsync()`, reading what `memo` holds and asking only the
+// rest (#790; see above). Without a memo, every subject is asked.
+async function resolveSubjectsAsync(list, memo) {
+  log.debug("Entering resolveSubjectsAsync(). " + list.length +
+            " subject(s).");
+  if (!memo) {
+    const all = await namesForSubjectsAsync(list);
+    log.debug("Leaving resolveSubjectsAsync(). No memo.");
+    return all;
+  }
+  const nowMs = Date.now();
+  const current = memo.names instanceof Map &&
+    memo.generation === subjectNamesGeneration &&
+    nowMs - Number(memo.at || 0) <= SUBJECT_NAMES_KEPT_MS;
+  const held = current ? memo.names : null;
+  // Read before the question: a rename made while it is asked moves it, and
+  // what that question answered is then not kept as current.
+  const generation = subjectNamesGeneration;
+  const out = new Map();
+  const ask = [];
+  list.forEach(function (subject) {
+    const key = String(subject).toLowerCase();
+    if (held && held.has(key)) {
+      out.set(key, held.get(key));
+    } else {
+      ask.push(subject);
+    }
+  });
+  // What the memo keeps: names, never '' and never a fallback's (#1952).
+  const keep = new Map();
+  out.forEach(function (name, key) {
+    if (name) {
+      keep.set(key, name);
+    }
+  });
+  if (ask.length) {
+    const named = await namesForSubjectsAsync(ask);
+    const fellBack = namesFellBack(named);
+    named.forEach(function (name, key) {
+      out.set(key, name);
+      if (name && !fellBack) {
+        keep.set(key, name);
+      }
+    });
+  }
+  // This walk's named subjects and nothing else; the clock restarts only
+  // when every one of them was asked.
+  memo.names = keep;
+  memo.generation = generation;
+  if (!current) {
+    memo.at = nowMs;
+  }
+  log.debug("Leaving resolveSubjectsAsync(). " + ask.length + " asked, " +
+            (list.length - ask.length) + " remembered.");
+  return out;
 }
 
 /**
@@ -3253,6 +3861,8 @@ function holderKeyOf(username, sub) {
  */
 function renameIdentity(from, to) {
   log.debug("Entering renameIdentity().");
+  // Whatever the register holds: the subject now names somebody else (#790).
+  subjectNamesGeneration++;
   const oldKey = identityKeyOf(from);
   const newKey = identityKeyOf(to);
   const moved = oldKey && newKey && oldKey !== newKey ? users.get(oldKey)
@@ -3274,6 +3884,43 @@ function renameIdentity(from, to) {
   users.set(newKey, existing);
   log.debug("Leaving renameIdentity(). Merged.");
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// A DELETED PERSON'S ROW GOES WITH THEM (2026-11-16, rcbj's rule on #1612: a
+// person deleted and made again under the same name inherits nothing). Both
+// stores are keyed by the NAME, so /admin/users drew the new person's row
+// with the deleted one's sign-ins, counts and first-seen time. Called by the
+// directory's one person delete (`removePersonEntry()`); never by a
+// re-homing, and a rename moves the row instead (renameIdentity()).
+//
+// One key each, blind: a delete of a key this process does not hold is
+// still written (`realms.map()`'s delete). WHAT IT CANNOT REACH: another
+// process's own row of `admin_stats.users` (`merge: 'own'`, one row per
+// origin, `persistence/CLAUDE.md`), which only that process writes. Those
+// rows are display only — what the console counts, never a decision — and
+// they are what an earlier start or another node saw of the deleted
+// person, until their own retention ends them.
+// ---------------------------------------------------------------------------
+/**
+ * Forgets a deleted person's register row and token-holder row.
+ *
+ * @param username - the deleted person's name
+ * @returns true when either was held
+ */
+function forgetIdentity(username) {
+  log.debug("Entering forgetIdentity().");
+  // The deleted person's subject now names nobody (#790).
+  subjectNamesGeneration++;
+  const key = identityKeyOf(username);
+  if (!key) {
+    log.debug("Leaving forgetIdentity(). Nobody named.");
+    return false;
+  }
+  const held = users.delete(key);
+  const holder = tokenHolders.delete(key);
+  log.debug("Leaving forgetIdentity(). " + (held || holder));
+  return !!(held || holder);
 }
 
 // ---------------------------------------------------------------------------
@@ -3644,6 +4291,24 @@ function noteKnownIdentity(name, how) {
   return record;
 }
 
+// A person's sign-in told to the account review index (ASVS 5.0.0 14.2.7),
+// when it is loaded: recordAuthentication() below, and the refresh grant and
+// a sign-on session used again (`noteActivityForReview`). Never throws.
+function noteSignInForReview(username, subject) {
+  log.debug("Entering noteSignInForReview().");
+  try {
+    const loaded = require.cache[require.resolve('./account_review')];
+    const review = loaded && loaded.exports;
+    if (review && typeof review.noteSignIn === 'function') {
+      review.noteActivity(username, subject);
+    }
+  } catch (e) {
+    log.debug("Caught in noteSignInForReview(): " +
+              ((e && e.message) || e));
+  }
+  log.debug("Leaving noteSignInForReview().");
+}
+
 // One successful authentication. `detail` says what happened in the vocabulary
 // the page prints:
 //
@@ -3672,17 +4337,35 @@ function noteKnownIdentity(name, how) {
  *   and `sub`
  * @returns the record, or null for an empty identity
  */
+// AN ACCEPTED CREDENTIAL IS A FACT (#1590 P1, full run 48882837985): its
+// record is written outside the request's unit of work, as the call log's
+// and the SCIM monitor's are. Every authenticated request writes this
+// person's row, the family's counters and the application's, so two
+// requests at once — the console's GET /admin-api/me beside GET
+// /admin-api/console on one token, a SCIM client's GET beside its PUT,
+// the internal SSF poll beside anybody's sign-in in its realm — each wrote
+// on top of the other between two awaits and closed a cycle: one of them
+// answered 503 (STS-STORE-0195) for a counter. A request rolled back
+// still had its credential accepted, and the row says so.
 function recordAuthentication(detail) {
   log.debug("Entering recordAuthentication().");
+  log.debug("Leaving recordAuthentication().");
+  return writeScope.independent(function () {
+    return recordAuthenticationNow(detail);
+  });
+}
+
+function recordAuthenticationNow(detail) {
+  log.debug("Entering recordAuthenticationNow().");
   const info = detail || {};
-  log.debug("Entering recordAuthentication(). protocol=" +
+  log.debug("Entering recordAuthenticationNow(). protocol=" +
             (info.protocol || '?') +
             ", presented=" + (info.presented || '?'));
   const identity = identityOf(info.presented);
   if (!identity.key) {
-    log.debug("Leaving recordAuthentication(). There was no identity to " +
+    log.debug("Leaving recordAuthenticationNow(). There was no identity to " +
               "record.");
-    log.debug("Leaving recordAuthentication().");
+    log.debug("Leaving recordAuthenticationNow().");
     return null;
   }
   // A NAMESPACED FEDERATED UID KEEPS ITS '@' (#358). identityOf() splits on
@@ -3731,7 +4414,7 @@ function recordAuthentication(detail) {
   } catch (e) {
     // The authentication stands on the fold. A directory that cannot be
     // asked is the same outcome as a name it does not hold.
-    log.debug('Caught in recordAuthentication(): ' +
+    log.debug('Caught in recordAuthenticationNow(): ' +
               ((e && e.message) || e));
   }
   const now = Date.now();
@@ -3781,11 +4464,13 @@ function recordAuthentication(detail) {
         // AS-REQ and a UsernameToken have no amr to state, and an entry with no
         // factors recorded is the honest answer for them rather than a default.
         amr: info.amr || [], acr: info.acr || '',
-        // Passed through untouched, and only `tls/tls_server.js` sets it: a
-        // client certificate's identity IS a DN, so the entry the directory
-        // seeds for it is not `uid=<name>` and the facts that go in it —
-        // issuer, serial, validity — are on the certificate rather than in
-        // anything this file holds. It rides on the observer rather than on a second hook because
+        // Passed through untouched, and only `tls/tls_server.js` sets it, and
+        // only for a leaf this realm issued. The actor is the mapped
+        // username; this object is the certificate facts the directory
+        // merges onto that person (`certificatePlan()` folds a CN it already
+        // holds). An outside certificate is not passed: its subject is a
+        // name another authority chose, and filing it seeded an entry.
+        // It rides on the observer rather than on a second hook because
         // this is already the funnel, and a second call at the certificate
         // sighting would be a second thing to keep right. Nothing here reads
         // it.
@@ -3842,6 +4527,14 @@ function recordAuthentication(detail) {
   // declined to create, and in a process with no directory.
   const subject = claimText(info.sub) ||
     (record.isClient ? '' : subjectForName(identity.key));
+  // THE LAST SIGN-IN, FOR THE DORMANT ACCOUNT LIST (ASVS 5.0.0 14.2.7):
+  // `common/account_review.ts` keeps it per person, at most a write a day.
+  // Read out of `require.cache` and never required — it is loaded with the
+  // stack, long after this file — so a process without it records nothing
+  // there. Never in the way of the authentication.
+  if (!record.isClient && subject) {
+    noteSignInForReview(identity.key, subject);
+  }
   family.count++;
   family.methods[method] = (family.methods[method] || 0) + 1;
   family.lastAt = now;
@@ -3958,9 +4651,9 @@ function recordAuthentication(detail) {
               'the application registry threw and was ignored; the ' +
               'authentication itself stands: ' + e.message);
   }
-  log.debug("Leaving recordAuthentication(). " + users.size +
+  log.debug("Leaving recordAuthenticationNow(). " + users.size +
             " user(s) known.");
-  log.debug("Leaving recordAuthentication().");
+  log.debug("Leaving recordAuthenticationNow().");
   return record;
 }
 
@@ -3983,7 +4676,7 @@ function recordAuthentication(detail) {
  * Records that a presented credential was refused. Increments nothing.
  *
  * @param detail - `presented`, `protocol`, `method`, `errorCode`, and
- *   optionally `client_id`, `application`, `amr`, `acr`, `sessionId`,
+ *   optionally `codedElsewhere`, `client_id`, `application`, `amr`, `acr`, `sessionId`,
  *   `isClient`, `sub`, `note`, `channel` and `address`
  * @returns the audit row, or null when there was no identity
  */
@@ -4008,7 +4701,13 @@ function recordRefusedAuthentication(detail) {
     action: 'authentication.refused',
     // error-code: none — the caller names the code; this row copies it
     outcome: 'refused',
-    errorCode: info.errorCode || '',
+    // ONE FAILURE, ONE CODED ROW (`tests/protocol/sts_service_accounts.js`'s
+    // refusedWith()). A door that already records its refusal's code on a
+    // row of its own — the token endpoint, WS-Trust, the KDC, the directory,
+    // SPNEGO, /tls/sign-in, each since 2026-11-16 — passes `codedElsewhere`,
+    // and this row carries the code in its detail only, so a count of the
+    // code's rows does not see one failure twice.
+    errorCode: info.codedElsewhere ? '' : (info.errorCode || ''),
     actor: identity.key,
     actorForm: identity.form,
     protocol: protocol,
@@ -4029,7 +4728,8 @@ function recordRefusedAuthentication(detail) {
       acr: info.acr || '',
       sessionId: info.sessionId || '',
       isClient: !!info.isClient,
-      note: info.note || ''
+      note: info.note || '',
+      code: info.codedElsewhere ? String(info.errorCode || '') : ''
     }
   });
   log.debug("Leaving recordRefusedAuthentication().");
@@ -4530,6 +5230,25 @@ function resolvedGroupClaims(id, context) {
   }
 }
 
+// The groups claim's cap (#2247), wrapped for the same reason: a resolver
+// that throws leaves the token as the layers built it.
+function groupOverage(id, context, out, fromGroups) {
+  log.debug("Entering groupOverage().");
+  if (!groupResolver || typeof groupResolver.overage !== 'function') {
+    log.debug("Leaving groupOverage().");
+    return;
+  }
+  try {
+    groupResolver.overage(id, context, out, fromGroups);
+  } catch (e) {
+    log.error(errorCodes.tag('STS-REG-0043') +
+              'the group-claim resolver threw while applying ' +
+              'groups.claimMaxBytes and was ignored; the token carries the ' +
+              'claim as the layers built it: ' + e.message);
+  }
+  log.debug("Leaving groupOverage().");
+}
+
 // The roles claim, wrapped for the reason every other directory read during an
 // issuance is wrapped: a register this service consults must never be able to
 // fail the issuance it was consulted during. `roles.js` already swallows its
@@ -4586,11 +5305,32 @@ function resolvedRoleClaims(context) {
   const username = String(ctx.username || ctx.subject || '');
   try {
     const forApplications = claimApplicationsOf(ctx);
+    // THE SESSION'S CHOSEN DYNAMIC ROLES (#1072) ARE FOR THE APPLICATION THE
+    // SIGN-IN WAS FOR, and only for it (rcbj's decision 4): the client an
+    // OAuth token is issued to — never the resource an access token is FOR,
+    // whose own sign-in may have chosen otherwise — and, with no client,
+    // the application the caller resolved or the service provider or
+    // relying party the assertion is for, which is where a SAML or
+    // WS-Federation sign-in signed in to. `role_permissions.ts`'s
+    // narrowScope() asks the same question the same way.
+    let client = null;
+    try {
+      client = ctx.client_id ? applications.forClientId(String(ctx.client_id))
+                             : null;
+    } catch (e) {
+      log.debug("Caught in resolvedRoleClaims(): " + ((e && e.message) || e));
+      client = null;
+    }
+    const chosenFor = ctx.client_id
+      ? [String((client && client.identifier) || ctx.client_id)]
+      : (ctx.application ? [String(ctx.application)] : forApplications);
     log.debug("Leaving resolvedRoleClaims().");
     return roles.claimFor(
       username
         ? { kind: 'user', name: username, authenticated: true,
-            applications: forApplications }
+            applications: forApplications,
+            sessionId: String(ctx.session_id || ctx.sessionId || ''),
+            selectionApplications: chosenFor }
         : { kind: 'application', name: String(ctx.client_id || ''),
             authenticated: true, applications: forApplications }) || {};
   } catch (e) {
@@ -4701,7 +5441,7 @@ function expandValue(value, context) {
 function typedValue(text) {
   log.debug("Entering typedValue().");
   const trimmed = String(text == null ? '' : text).trim();
-  if (!/^[{\[]|^(true|false|null)$|^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(
+  if (!/^[{[]|^(true|false|null)$|^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(
       trimmed)) {
     log.debug("Leaving typedValue().");
     return text;
@@ -4719,7 +5459,6 @@ function typedValue(text) {
     log.debug("Leaving typedValue().");
     return text;
   }
-  log.debug("Leaving typedValue().");
 }
 
 // ---------------------------------------------------------------------------
@@ -5415,7 +6154,8 @@ function jwtClaims(id, context) {
   // longer and a client already parsing it must not have its meaning changed by
   // a feature arriving underneath it.
   const out = resolvedRoleClaims(context);
-  Object.assign(out, resolvedGroupClaims(id, context));
+  const fromGroups = resolvedGroupClaims(id, context);
+  Object.assign(out, fromGroups);
   Object.assign(out, resolvedJwtClaims(id, context));
   // The configured rows over the three layers above, so a name somebody
   // typed still wins (configuredClaimObject(), #1250's extraction).
@@ -5441,6 +6181,11 @@ function jwtClaims(id, context) {
   // where the difference is the whole point.
   // ---------------------------------------------------------------------
   applyClaimRelease(out, context, 'custom claim(s)');
+  // AND THE GROUPS CLAIM'S CAP (#2247), after every layer and the release
+  // filter: only the value the groups layer produced, and only while it is
+  // still the one in `out`, is replaced by a distributed claim past
+  // `groups.claimMaxBytes`. `group_claims.ts` argues it.
+  groupOverage(id, context, out, fromGroups);
   const names = Object.keys(out);
   if (names.length) {
     log.debug("jwtClaims(): adding " + names.length + " custom claim(s) to a " +
@@ -6839,7 +7584,7 @@ function issuedList(onlyTokens, withArtifacts) {
   const artifactRows = withArtifacts !== undefined ? withArtifacts
     : (onlyTokens ? [] : allArtifacts());
   (onlyTokens || tokens).forEach(function (record) {
-    out.push(Object.assign({}, record, {
+    out.push(Object.assign(viewOfTokenRecord(record, 'issued'), {
       family: 'token',
       state: tokenStateOf(record, nowMs),
       expiresAtMs: record.exp ? record.exp * 1000 : 0,
@@ -7204,7 +7949,7 @@ function issuedSetByKey(setKey) {
 // would read as "nothing issued".
 // ---------------------------------------------------------------------------
 // How many of the newest records the store-backed list reads.
-const ISSUED_NEWEST = 500;
+const ISSUED_NEWEST = CommonProperties.ISSUED_NEWEST;
 
 /**
  * Lists the issued sets from the store: one session's, or the newest.
@@ -7667,10 +8412,20 @@ function buildUserRowsResolved(onlyKey) {
     }
     row.tokens.issued++;
     const state = tokenStateOf(record, nowMs);
-    if (state === 'valid') row.tokens.valid++;
-    else if (state === 'expired') row.tokens.expired++;
-    else if (state === 'revoked') row.tokens.revoked++;
-    else row.tokens.other++;
+    switch (state) {
+      case 'valid':
+        row.tokens.valid++;
+        break;
+      case 'expired':
+        row.tokens.expired++;
+        break;
+      case 'revoked':
+        row.tokens.revoked++;
+        break;
+      default:
+        row.tokens.other++;
+        break;
+    }
     if (record.issuedAt > row.lastActivityAt) row.lastActivityAt =
         record.issuedAt;
   });
@@ -7810,7 +8565,7 @@ function fileHoldings(out) {
     const held = out.get(holderKeyOf(record.username, record.sub));
     if (!held) return;
     held.tokens.push(Object.assign({ state: tokenStateOf(record, nowMs) },
-                                   record));
+                                   viewOfTokenRecord(record, 'holding')));
   };
   // ON DEMAND (#820 part 3), each person's records through the index: what
   // a sign-out ends and the person's page lists has to be everything.
@@ -7889,6 +8644,39 @@ function sessionAuthenticatedOfJti(jti) {
   return !record || record.sessionAuthenticated !== false;
 }
 
+// AND WHICH GRANT IT DESCENDS FROM, by the same jti (#1072): UserInfo reads
+// a session's chosen dynamic roles only for a token of a grant with a
+// browser in it, and a refresh is the grant it came from — a device or
+// CIBA token refreshed is still a device or CIBA token. '' for a jti this
+// register never saw, which reads as it always did.
+//
+// **A REFRESH WHOSE ORIGIN IS NOT RECORDED ANSWERS `refresh_token`** — a
+// row written before `originGrant` existed, or one whose refresh token
+// carried no `grant_type`. Its caller treats that as a grant with no
+// browser and carries no chosen role: such a token may descend from the
+// device grant or CIBA, and guessing "a browser" would widen what UserInfo
+// says. What it costs is a code-flow token refreshed before this change
+// answering UserInfo without its chosen role until its next refresh, and a
+// role left off is never a role granted. (The other reading — a browser
+// grant unless shown otherwise — was rejected for that reason.)
+/**
+ * Returns the grant a token descends from: the grant that issued it, or
+ * for a refresh the grant its chain began with, where that was recorded.
+ *
+ * @param jti - the token's jti
+ * @returns the grant's label, `refresh_token` for a refresh whose origin is
+ *   not recorded, or ''
+ */
+function grantOfJti(jti) {
+  log.debug("Entering grantOfJti().");
+  const record = jti ? tokens.get(jti) : null;
+  const grant = (record && record.grant) || '';
+  const out = grant === 'refresh_token' && record.originGrant
+    ? String(record.originGrant) : grant;
+  log.debug("Leaving grantOfJti(). " + (out || '(none)'));
+  return out;
+}
+
 // Revoke every token matching a predicate, and say how many. Used by the
 // console's "revoke every access token" and "revoke everything for this
 // subject" buttons, which exist because revoking one jti at a time is not how
@@ -7955,8 +8743,74 @@ function revokeWhere(predicate, via, how, candidates) {
   return count;
 }
 
+// ---------------------------------------------------------------------------
+// THE TOKENS A SIGNING KEY SIGNED (#1392, rcbj's D4). A revoked signer is
+// withdrawn — at once for keyCompromise, at its grace limit otherwise
+// (`signing_rotation.ts`, `withdrawSigner()`): the records still held for
+// tokens it signed are found through the register's `k:` index (or, held
+// whole, a walk), and their sessions are the ones ended. Records are kept
+// until their own expiry, so what is found is what can still be presented.
+// A record made before the key id was recorded carries none and is not
+// found; its token expires in its own time.
+// ---------------------------------------------------------------------------
+/**
+ * Lists the token records still held for tokens one signing key signed.
+ *
+ * @param kid - the signing key's id
+ * @returns the records
+ */
+function recordsSignedBy(kid) {
+  log.debug("Entering recordsSignedBy(). " + kid);
+  const wanted = String(kid || '');
+  const out = [];
+  if (!wanted) {
+    log.debug("Leaving recordsSignedBy(). No key named.");
+    return out;
+  }
+  if (!tokens.onDemandLive()) {
+    tokens.forEach(function (record) {
+      if (record && record.kid === wanted) {
+        out.push(record);
+      }
+    });
+  } else {
+    tokens.lookup('k:' + wanted).forEach(function (key) {
+      const record = tokens.get(key);
+      if (record && record.kid === wanted) {
+        out.push(record);
+      }
+    });
+  }
+  log.debug("Leaving recordsSignedBy(). " + out.length + " record(s).");
+  return out;
+}
+
+/**
+ * Revokes every token one signing key signed that is still held and not
+ * revoked, through the one revocation set introspection and every resource
+ * server here read.
+ *
+ * @param kid - the signing key's id
+ * @param via - which door revoked them
+ * @param how - the door's statement of the act, passed to `revoke()`
+ * @returns how many were newly revoked
+ */
+function revokeSignedBy(kid, via, how) {
+  log.debug("Entering revokeSignedBy(). " + kid);
+  const wanted = String(kid || '');
+  if (!wanted) {
+    log.debug("Leaving revokeSignedBy(). No key named.");
+    return 0;
+  }
+  const count = revokeWhere(function (record) {
+    return record.kid === wanted;
+  }, via, how, ['k:' + wanted]);
+  log.debug("Leaving revokeSignedBy(). " + count + " revoked.");
+  return count;
+}
+
 // How many revocations `revokeWhereAsync()` makes between yields.
-const REVOKE_BATCH = 500;
+const REVOKE_BATCH = CommonProperties.REVOKE_BATCH;
 
 /**
  * `revokeWhere()` with no candidates, for a request that may wait (#820):
@@ -8005,6 +8859,159 @@ async function revokeWhereAsync(predicate, via, how) {
   }
   log.debug("Leaving revokeWhereAsync(). Revoked " + count + " token(s).");
   return count;
+}
+
+// ---------------------------------------------------------------------------
+// A PERSON'S OWN TOKENS, REVOKED THROUGH THE INDEX (ASVS 5.0.0 8.3.2,
+// 2026-11-30). `oauth-oidc/authorization_revocation.ts` asks this when a role,
+// a role membership or a group membership is taken from somebody: their
+// outstanding tokens of the kinds named are revoked through `revoke()`, the
+// one revocation set `/oauth2/revoke`, introspection and every resource
+// server here read. The records are found as `recordsHeldBy()` finds them —
+// the register's `u:` and `s:` index rows, never a walk — so the cost is
+// the person's own tokens, whatever the register holds. An application's own
+// token (`client_credentials`, filed under its client_id) is not a person's
+// and is left alone; so is one already expired, which nothing will accept
+// and whose revocation would only take a row of `oauth2.maxRevokedJtis`.
+// **ONLY THE TOKENS THE CALLER'S TEST PICKS (rcbj on #2372)**: the ones that
+// carry what was taken away — a role or a group in the claims recorded at
+// issue (`roles`, `groups`), a permission in the scope — and were issued
+// before the change; a token that carries none of it is the person's still.
+// ---------------------------------------------------------------------------
+/**
+ * Revokes a person's own outstanding tokens of the given kinds that a
+ * predicate picks, found through the register's index.
+ *
+ * @param name - the person's name (or subject)
+ * @param kinds - the token kinds to revoke
+ * @param via - which door revoked them
+ * @param how - the door's statement of the act, passed to `revoke()`
+ * @param predicate - which of the person's records to revoke; all when
+ *   omitted
+ * @returns how many were newly revoked
+ */
+function revokeHeldBy(name, kinds, via, how, predicate) {
+  log.debug("Entering revokeHeldBy().");
+  const wanted = Array.isArray(kinds) ? kinds : [];
+  const picks = typeof predicate === 'function' ? predicate : function () {
+    return true;
+  };
+  const nowMs = Date.now();
+  let count = 0;
+  recordsHeldBy(name).forEach(function (record) {
+    if (!record || !record.revocable || record.revoked ||
+        wanted.indexOf(record.kind) < 0 || applicationOfToken(record) ||
+        !picks(record)) {
+      return;
+    }
+    const state = tokenStateOf(record, nowMs);
+    if (state !== 'valid' && state !== 'no expiry stated' &&
+        state !== 'not yet valid') {
+      return;
+    }
+    if (revoke(record.jti, via, how, record.exp)) {
+      count++;
+    }
+  });
+  log.debug("Leaving revokeHeldBy(). Revoked " + count + " token(s).");
+  return count;
+}
+
+// The same for the records filed under index keys a caller names — the
+// `cr:` and `cs:` rows of the authorization a client's tokens carry, for a
+// permission or a role taken from a client — asked
+// of the index whether or not the register is on demand (`revokeWhere()`
+// walks what this process holds when it is not), so the cost is the rows
+// filed under those keys and nothing else. Every record is still tested by
+// the predicate, so a key may be wider than what is revoked.
+/**
+ * Revokes the outstanding tokens filed under index keys that a predicate
+ * picks.
+ *
+ * @param indexKeys - the register's index keys ('cr:<client> <role>', …)
+ * @param predicate - chooses the token records to revoke
+ * @param via - which door revoked them
+ * @param how - the door's statement of the act, passed to `revoke()`
+ * @returns how many were newly revoked
+ */
+function revokeFiledUnder(indexKeys, predicate, via, how) {
+  log.debug("Entering revokeFiledUnder().");
+  const nowMs = Date.now();
+  const keys = new Set();
+  (Array.isArray(indexKeys) ? indexKeys : []).forEach(function (indexKey) {
+    tokens.lookup(String(indexKey)).forEach(function (key) {
+      keys.add(key);
+    });
+  });
+  let count = 0;
+  keys.forEach(function (key) {
+    const record = tokens.get(key);
+    if (!record || !record.revocable || record.revoked ||
+        !predicate(record)) {
+      return;
+    }
+    const state = tokenStateOf(record, nowMs);
+    if (state !== 'valid' && state !== 'no expiry stated' &&
+        state !== 'not yet valid') {
+      return;
+    }
+    if (revoke(record.jti, via, how, record.exp)) {
+      count++;
+    }
+  });
+  log.debug("Leaving revokeFiledUnder(). Revoked " + count + " token(s).");
+  return count;
+}
+
+// ---------------------------------------------------------------------------
+// ONE RECORD, AND ONE PAGE OF THE REGISTER (ASVS 5.0.0 8.3.2, #2321's policy
+// half). `oauth-oidc/token_redecision.ts` reads a token's record by its jti
+// at a door (introspection, UserInfo, the API gates) to decide it again
+// against the policy as it stands — one keyed read — and a realm-wide
+// policy write re-decides the whole register through the
+// `oauth2.authorization-revocation` job a PAGE at a time, with a cursor the
+// job keeps: never one walk.
+// ---------------------------------------------------------------------------
+/**
+ * Returns a token's record in the ambient realm, or null.
+ *
+ * @param jti - the token's jti
+ * @returns the record, or null
+ */
+function tokenRecordOf(jti) {
+  log.debug("Entering tokenRecordOf().");
+  const record = jti ? tokens.get(String(jti)) : null;
+  log.debug("Leaving tokenRecordOf(). " + (record ? 'Held.' : 'None.'));
+  return record || null;
+}
+
+/**
+ * Reads one page of the ambient realm's token register after a cursor.
+ *
+ * @param after - the cursor a previous page answered, or '' for the first
+ * @returns `{ rows: [{ key, value }], next }`, `next` '' after the last
+ */
+function tokensPage(after) {
+  log.debug("Entering tokensPage().");
+  const page = tokens.pageFrom(String(after || ''));
+  log.debug("Leaving tokensPage(). " + page.rows.length + " row(s).");
+  return page;
+}
+
+/**
+ * Whether a token record is still one a verifier would accept by its dates:
+ * valid, with no expiry, or not yet valid.
+ *
+ * @param record - the record
+ * @returns true when it is live
+ */
+function tokenLive(record) {
+  log.debug("Entering tokenLive().");
+  const state = tokenStateOf(record, Date.now());
+  const live = state === 'valid' || state === 'no expiry stated' ||
+    state === 'not yet valid';
+  log.debug("Leaving tokenLive(). " + live);
+  return live;
 }
 
 /**
@@ -8133,11 +9140,23 @@ function snapshot(opts) {
     row.issued++;
     if (record.jkt) row.bound++;
     const state = tokenStateOf(record, nowMs);
-    if (state === 'valid') row.valid++;
-    else if (state === 'expired') row.expired++;
-    else if (state === 'revoked') row.revoked++;
-    else if (state === 'not yet valid') row.notYetValid++;
-    else row.noExpiry++;
+    switch (state) {
+      case 'valid':
+        row.valid++;
+        break;
+      case 'expired':
+        row.expired++;
+        break;
+      case 'revoked':
+        row.revoked++;
+        break;
+      case 'not yet valid':
+        row.notYetValid++;
+        break;
+      default:
+        row.noExpiry++;
+        break;
+    }
   });
 
   const artifactKinds = new Map();
@@ -8419,6 +9438,7 @@ module.exports = {
   ISSUED_FAMILIES: ISSUED_FAMILIES,
   recordCall: recordCall,
   recordAuthentication: recordAuthentication,
+  noteActivityForReview: noteSignInForReview,
   recordRefusedAuthentication: recordRefusedAuthentication,
   // #561: the account sets' counters.
   recordAccountChoice: recordAccountChoice,
@@ -8432,6 +9452,7 @@ module.exports = {
   identityKeyOf: identityKeyOf,
   holderKeyOf: holderKeyOf,
   renameIdentity: renameIdentity,
+  forgetIdentity: forgetIdentity,
   userRows: userRows,
   userRowsAsync: userRowsAsync,
   userCountsAsync: userCountsAsync,
@@ -8467,6 +9488,7 @@ module.exports = {
   holdingsOf: holdingsOf,
   sessionIdOfJti: sessionIdOfJti,
   sessionAuthenticatedOfJti: sessionAuthenticatedOfJti,
+  grantOfJti: grantOfJti,
   recordAssertion: recordAssertion,
   recordTicket: recordTicket,
   recordCredential: recordCredential,
@@ -8490,9 +9512,25 @@ module.exports = {
   revoke: revoke,
   setRevocationObserver: setRevocationObserver,
   restore: restore,
+  revokedByGrant: revokedByGrant,
+  mergeRevocations: mergeRevocations,
+  onRevokedList: onRevokedList,
   purgeExpiredTokens: purgeExpiredTokens,
   ensureTokenPurgeJob: ensureTokenPurgeJob,
   revokeWhere: revokeWhere,
+  recordsSignedBy: recordsSignedBy,
+  revokeSignedBy: revokeSignedBy,
+  revokeHeldBy: revokeHeldBy,
+  revokeFiledUnder: revokeFiledUnder,
+  carriedKey: carriedKey,
+  governedKey: governedKey,
+  tokenRecordOf: tokenRecordOf,
+  viewOfTokenRecord: viewOfTokenRecord,
+  tokenViewAllowed: tokenViewAllowed,
+  TOKEN_VIEW_FALLBACK: TOKEN_VIEW_FALLBACK,
+  tokensPage: tokensPage,
+  tokenLive: tokenLive,
+  revocationReclaims: revocationReclaims,
   revokeArtifact: revokeArtifact,
   restoreArtifact: restoreArtifact,
   artifactByKey: artifactByKey,
@@ -8553,6 +9591,8 @@ module.exports = {
   issuedById: issuedById,
   snapshot: snapshot,
   setStatusMarker: setStatusMarker,
+  setEndedGrantCheck: setEndedGrantCheck,
+  hasEndedGrantCheck: hasEndedGrantCheck,
   revokeWhereAsync: revokeWhereAsync,
   tokensOnDemand: tokensOnDemand,
   usersOnDemand: usersOnDemand

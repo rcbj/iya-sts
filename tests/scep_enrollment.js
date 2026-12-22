@@ -54,6 +54,7 @@ const realms = require('../common/realms');
 const ldap = require('../ldap/ldap_server');
 const core = require('../common/cert_enrollment');
 const revocation = require('../common/pki_revocation');
+const HttpStatus = require('../common/http_status');
 require('../scep/scep');
 const cms = require('../scep/scep_cms');
 const ra = require('../scep/scep_ra');
@@ -498,7 +499,8 @@ async function checkConsole(t) {
           JSON.stringify(view).indexOf(made.challenge) < 0 &&
           JSON.stringify(view).indexOf('PRIVATE KEY') < 0,
           'the view lists it with no secret and no private key');
-  t.check(view.profiles.length === 10 && view.refusedProfiles.length === 5 &&
+  // Thirteen since #1955 P2's four PIV slot profiles, and the device's.
+  t.check(view.profiles.length === 14 && view.refusedProfiles.length === 5 &&
           view.endpoints.getCaCert === 'https://x.test/enroll/scep' +
           '?operation=GetCACert', 'nine profiles and the device profile, five ' +
           'refused, absolute URLs');
@@ -514,7 +516,8 @@ async function checkConsole(t) {
   t.equal(JSON.stringify(Object.keys(page).sort()),
           JSON.stringify(Object.keys(view).sort()),
           'GET /admin-api/scep answers the view the page is drawn from');
-  t.check(drawn.status === 200 && drawn.html.indexOf(made.challenge) < 0 &&
+  t.check(drawn.status === HttpStatus.OK && drawn.html.indexOf(made
+    .challenge) < 0 &&
           /SCEP/.test(drawn.html),
           'and the page drawn from it carries no challenge');
   const actionsRow = api.ROUTES.filter(function (one) {

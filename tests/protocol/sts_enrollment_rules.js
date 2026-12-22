@@ -58,6 +58,7 @@ const path = require("path");
 const nodeCrypto = require("crypto");
 const est = require("./est_client.js");
 const K = require("./oauth_wire_kit.js").kit("sts_enrollment_rules");
+const HttpStatus = require('../../common/http_status');
 const log = K.log;
 
 const REPO = process.env.MOCK_STS_DIR || path.join(__dirname, "..", "..");
@@ -262,7 +263,7 @@ async function core(realm, E, alice, bob, nomail) {
   });
   check("B9. with pki.enrollmentMaxCertificatesPerEntry 1 the first " +
         "certificate is issued", function () {
-    assert.strictEqual(firstCert.status, 200,
+    assert.strictEqual(firstCert.status, HttpStatus.OK,
                        String(firstCert.body).slice(0, 300));
   });
   refusal("B9. and the second is refused at the cap", capped,
@@ -281,7 +282,8 @@ async function admin(realm, alice) {
   });
   check("C1. a host name that is no DNS name or IP is refused " +
         "(STS-ENROLL-0057)", function () {
-    assert.strictEqual(bad.answer.status, 400, K.shown(bad.answer));
+    assert.strictEqual(bad.answer.status, HttpStatus.BAD_REQUEST, K.shown(bad
+      .answer));
     assert.ok(bad.rose >= 1, "rows: " + bad.rose);
   });
   const missing = await K.coded(realm, "STS-ENROLL-0058", function () {
@@ -290,7 +292,8 @@ async function admin(realm, alice) {
   });
   check("C2. removing a host name the entry lacks is refused " +
         "(STS-ENROLL-0058)", function () {
-    assert.ok(missing.answer.status >= 400, K.shown(missing.answer));
+    assert.ok(missing.answer.status >= HttpStatus.BAD_REQUEST, K.shown(missing
+      .answer));
     assert.ok(missing.rose >= 1, "rows: " + missing.rose);
   });
   const nobody = await K.coded(realm, "STS-ENROLL-0070", function () {
@@ -299,7 +302,8 @@ async function admin(realm, alice) {
   });
   check("C3. a revocation naming a serial nobody issued is refused " +
         "(STS-ENROLL-0070)", function () {
-    assert.ok(nobody.answer.status >= 400, K.shown(nobody.answer));
+    assert.ok(nobody.answer.status >= HttpStatus.BAD_REQUEST, K.shown(nobody
+      .answer));
     assert.ok(nobody.rose >= 1, "rows: " + nobody.rose);
   });
   const unknown = await K.coded(realm, "STS-EST-0032", function () {
@@ -307,8 +311,9 @@ async function admin(realm, alice) {
   });
   check("C4. an unknown /admin-api/est action is refused (STS-EST-0032)",
         function () {
-    assert.ok(unknown.answer.status === 400 ||
-              unknown.answer.status === 404, K.shown(unknown.answer));
+    assert.ok(unknown.answer.status === HttpStatus.BAD_REQUEST ||
+              unknown.answer.status === HttpStatus.NOT_FOUND, K.shown(unknown
+                .answer));
     assert.ok(unknown.rose >= 1, "rows: " + unknown.rose);
   });
   log.debug("Leaving admin().");
@@ -325,7 +330,8 @@ async function labelRealm() {
   const listed = await K.send(K.base + "/admin-api/realms?per=500");
   check("D. a realm named like an EST profile is refused " +
         "(STS-CORE-0107), and none is made", function () {
-    assert.strictEqual(r.answer.status, 400, K.shown(r.answer));
+    assert.strictEqual(r.answer.status, HttpStatus.BAD_REQUEST, K.shown(r
+      .answer));
     assert.ok(r.rose >= 1, "rows: " + r.rose);
     assert.ok(!((listed.json && listed.json.realms) || []).some(function (x) {
       return x.id === "tls-server";

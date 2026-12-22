@@ -37,6 +37,7 @@ import AuditExportPage = require('./web_audit_export');
 import SignInAppearancePage = require('./web_sign_in_appearance');
 import ServiceAccountsPage = require('./web_service_accounts');
 import AuthorizationServersPage = require('./web_authorization_servers');
+import HttpStatus = require('../common/http_status');
 import AttributeSourcesPage =
   require('../attribute-sources/web_attribute_sources');
 import CachesPage = require('./web_caches');
@@ -68,14 +69,21 @@ import LogoutPage = require('../logout/web_logout');
 import LdapPage = require('../ldap/web_ldap');
 import ListenersPage = require('./web_listeners');
 import MalwareScanPage = require('./web_malware_scan');
+import PortalPagesPage = require('./web_portal_pages');
+import CspReportsPage = require('./web_csp_reports');
+import AccountReviewPage = require('./web_account_review');
 import MailPage = require('./web_mail');
 import MailOutboxPage = require('./web_mail_outbox');
+import ApprovalsPage = require('./web_approvals');
 import MetricsPage = require('./web_metrics');
 import ModePage = require('./web_mode');
 import BroadcastPage = require('./web_broadcast');
 import NodeHealthPage = require('./web_node_health');
 import PasskeyReportPage = require('./web_passkey_report');
 import PostLoginActivitiesPage = require('./web_post_login_activities');
+import HardwareTokensPage = require('./web_hardware_tokens');
+import RegistrationAdmin = require('./web_registration');
+import OpenPgpPage = require('./web_openpgp');
 import PkiPage = require('./web_pki');
 import ProtocolSettingsPage = require('./web_protocol_settings');
 import PoliciesPage = require('./web_policies');
@@ -145,6 +153,11 @@ interface WebPage {
   // Members listed here are always composed, even when `composeWhen` names
   // query parameters that are absent. Those parameters are still forwarded.
   composeAlways?: string[];
+  // Members listed here are drawn from their answer even when the status is
+  // not 200, so a refusal is the page's to show. The certificate dialog is
+  // the one: `GET /admin-api/certificates` answers 400, 404 or 500 with the
+  // view the dialog draws as why it could not open.
+  composeKeep?: string[];
   // THE DRILL-DOWN AT THE SAME PATH (#446): `/admin/groups?group=<dn>` is
   // one group, answered by the same operation asked with the same query, so
   // a drill-down is not a page of its own but a second renderer chosen when
@@ -159,11 +172,35 @@ interface WebPage {
   // WHAT THE PAGE ALWAYS ASKS ITS OPERATION, beside its own query: the PKI
   // page's `rows=shown`, so the API reads only what the page draws.
   fixed?: Record<string, string>;
+  // A FAMILY OF NAMES THE OPERATION DECLARES AS ONE EXPLODED OBJECT
+  // (#3025): the PKI page's `ca-<scope>-<ca>-issuedPage` and the like, one
+  // per authority, which `GET /admin-api/pki` declares as `revocationLists`.
+  // A page name matching the pattern is forwarded under its own name when
+  // the operation declares the object.
+  exploded?: Record<string, RegExp>;
   drill?: {
     param: string;
     sample: (listView: Json) => string | null;
     render: (view: Json, ctx?: Json) => string;
   };
+  // A DRILL-DOWN AT A PATH OF ITS OWN WHOSE LIST IS A TAB OF ANOTHER PAGE
+  // (#1760): `/admin/xacml/pep?pep=` is one row of `/admin/xacml`'s Remote
+  // PEPs tab, so its trail's section crumb, and the nav it marks, are that
+  // page's. `fragment`, when given, lands the section crumb on a tab; the
+  // XACML pages name their tab as a crumb of its own instead (`upVia`).
+  upTo?: { path: string; fragment?: string };
+  // AND THE CRUMBS BETWEEN THAT SECTION AND THE LEAF (#1760): EVERY
+  // DRILL-DOWN'S TRAIL NAMES THE TAB IT WAS OPENED FROM (rcbj, 2026-11-14).
+  // A remote PEP's page is XACML › Remote PEPs › the PEP, and a route's
+  // XACML › Remote PEPs › the PEP › Reverse proxy › the route: each tab a
+  // link to that tab, the PEP a link to its page. Each is `{ label, href }`
+  // (`WebShell.trailBar()`), labelled in the reader's language by `t`.
+  upVia?: (query: Json, t: Json) => Array<{ label: string; href: string }>;
+  // NAMES THE PAGE READS ITSELF (`ctx.query`) AND NEVER ASKS ITS
+  // OPERATION: a drill-down drawn from its parent's answer, such as a
+  // remote PEP listener's page, whose `listener` the operation does not
+  // declare and would refuse (#1476).
+  ownParams?: string[];
   render: (view: Json, ctx?: Json) => string;
   // A PICTURE'S `?format=svg` (#444 phase 2b): the drawing as a document on
   // its own, with no links, drawn from the page's answer in the browser as
@@ -232,7 +269,12 @@ const MOVED: Record<string, string> = {
   // The Credential status tab of Protocols → Verifiable Credentials, and
   // the page it had been before the tabs (2026-10-12).
   '/admin/vc#vc-tab-status': '/admin/vc/monitor',
-  '/admin/vc-status': '/admin/vc/monitor'
+  '/admin/vc-status': '/admin/vc/monitor',
+  // The SAML attributes page, a tab of Protocols → SAML since the SAML pages
+  // were combined (#3013). Its links are rewritten where they are drawn
+  // (`samlTabLinks()`); this row is for an address typed, pasted or kept.
+  // A destination may name a tab: `movedAddress()` puts the query before it.
+  '/admin/saml-attributes': '/admin/saml2#saml-tab-attributes'
 };
 
 /**
@@ -307,22 +349,41 @@ const PROTOCOL_TABS: Record<string, string[]> = {
   '/admin/backup-codes': ['settings'],
   '/admin/webauthn': ['settings'],
   '/admin/device-registration': ['settings'],
+  // #2049: the hardware-token mechanisms and OpenPGP, Metadata then
+  // Settings like the second factors beside them.
+  '/admin/hardware-tokens-settings': ['settings'],
+  '/admin/piv': ['settings'],
+  '/admin/yubiotp': ['settings'],
+  '/admin/oath-tokens': ['settings'],
+  '/admin/ssh-user-ca': ['settings'],
+  '/admin/openpgp-settings': ['settings'],
   '/admin/ldap': ['settings'],
   '/admin/wstrust': ['settings'],
   '/admin/wsfed': ['settings'],
   '/admin/pki': ['hierarchy', 'pinned', 'edit', 'build', 'applications',
                  'people', 'revocation', 'workbench', 'settings'],
-  '/admin/pki/trust': ['paranoid', 'signers', 'pins', 'client'],
+  // #2118: the named truststores, the use cases, node's own store.
+  '/admin/pki/trust': ['paranoid', 'signers', 'pins', 'client', 'truststores',
+                       'usecases', 'system'],
   '/admin/tls': [],
   '/admin/tls/trust': ['anchors', 'add'],
   // DIRECTORY (rcbj, 2026-10-12): the pages with more than one section. A
-  // page with one (Users, Every entry, The directory service) is left as
-  // it is; Policies draws tabs of its own, Metadata first.
+  // page with one (Every entry, The directory service) is left as
+  // it is; Policies draws tabs of its own, Metadata first. Users is tabbed
+  // since #2070: the tiles, the people, the `Profile photos` settings.
+  '/admin/users': ['people', 'settings'],
   '/admin/groups': ['groups', 'create', 'settings'],
   '/admin/roles': ['roles', 'create', 'member', 'authorizes', 'requiring',
                    'preview', 'settings'],
   '/admin/applications': ['applications', 'add', 'settings'],
   '/admin/devices': ['devices', 'register'],
+  // #1955 P1: the register's list; P4: imported OATH tokens;
+  // P2: PIV enrolment and escrowed keys; the #1955 review: a person's SSH
+  // user certificates; #2071: imported YubiKey OTPs.
+  '/admin/hardware-tokens': ['tokens', 'oath', 'yubiotp', 'enrol', 'escrow',
+                             'ssh'],
+  // #1955 P6: the person, the registration, the directory.
+  '/admin/openpgp': ['person', 'register', 'directory'],
   '/admin/attribute-sources': ['sources', 'add', 'person', 'settings'],
   '/admin/secret-destinations': ['destinations', 'add'],
   // #1111, #1123: the started activities and their controls; the report
@@ -390,12 +451,14 @@ const PROTOCOL_TABS: Record<string, string[]> = {
   '/admin/error-codes': ['subsystems', 'codes'],
   '/admin/realms': ['realms', 'define', 'settings'],
   '/admin/config': ['index', 'settings'],
-  '/admin/mode': ['requirements', 'development', 'notyet'],
+  '/admin/mode': ['requirements', 'development', 'notyet', 'dualcontrol'],
   '/admin/persistence': ['settings'],
+  '/admin/cluster': ['settings'],
   '/admin/cells': ['cells', 'residents', 'rehome', 'settings'],
   '/admin/mail': ['test', 'verify', 'messages', 'settings'],
   '/admin/sign-in-appearance': ['colours', 'layout', 'preview', 'settings'],
   '/admin/rbac': ['holders', 'grant', 'settings'],
+  '/admin/approvals': ['held', 'table'],
   '/admin/debugger': ['settings'],
   '/admin/sts-metadata': ['protocols', 'servers', 'endpoints',
                           'specifications'],
@@ -462,6 +525,13 @@ const PAGES: WebPage[] = [
   { path: '/admin/attribute-sources', title: 'Attribute sources',
     operation: '/admin-api/attribute-sources',
     render: AttributeSourcesPage.render },
+  // DIRECTORY → ATTRIBUTE SOURCES → ADD A SOURCE (#1132), reached from the
+  // list's Add tab.
+  { path: '/admin/attribute-sources/new', title: 'Add an attribute source',
+    operation: '/admin-api/attribute-sources/new',
+    render: function (view: Json, ctx?: Json): string {
+      return AttributeSourcesPage.newBody(ctx || WebKit.context(), view);
+    } },
   { path: '/admin/authorization-servers', title: 'Authorization servers',
     operation: '/admin-api/authorization-servers',
     drill: {
@@ -544,8 +614,19 @@ const PAGES: WebPage[] = [
     render: function (view: Json, ctx?: Json): string {
       return ConsentPage.body(ctx || WebKit.context(), view);
     } },
+  // THE CERTIFICATE DIALOG, the same composition as `/admin/pki` below:
+  // View details adds `?certificate=` and the page asks
+  // `GET /admin-api/certificates` for `certificateDetails`. A refusal is
+  // still that view (`composeKeep`).
   { path: '/admin/crypto-metadata', title: 'Cryptography',
-    operation: '/admin-api/crypto', render: CryptoMetadataPage.render },
+    operation: '/admin-api/crypto',
+    // The key exchange clients negotiated (#2220), drawn on the
+    // Post-quantum tab; refused to a realm's token, and then not drawn.
+    compose: { certificateDetails: '/admin-api/certificates',
+               tlsKeyExchange: '/admin-api/tls/key-exchange' },
+    composeWhen: { certificateDetails: ['certificate'] },
+    composeKeep: ['certificateDetails'],
+    render: CryptoMetadataPage.render },
   { path: '/admin', title: 'Admin console',
     operation: '/admin-api/console/dashboard',
     render: function (view: Json, ctx?: Json): string {
@@ -659,6 +740,13 @@ const PAGES: WebPage[] = [
     } },
   { path: '/admin/devices', title: 'Devices',
     operation: '/admin-api/devices', render: DevicesPage.render },
+  // DIRECTORY → DEVICES → REGISTER A DEVICE (#1132), reached from the
+  // list's Register tab.
+  { path: '/admin/devices/new', title: 'Register a device',
+    operation: '/admin-api/devices/new',
+    render: function (view: Json, ctx?: Json): string {
+      return DevicesPage.newBody(view, ctx || WebKit.context());
+    } },
   { path: '/admin/devices/monitor', title: 'Devices (monitoring)',
     operation: '/admin-api/devices/monitor',
     render: function (view: Json, ctx?: Json): string {
@@ -728,6 +816,21 @@ const PAGES: WebPage[] = [
     render: function (view: Json, ctx?: Json): string {
       return GroupsPage.body(ctx || WebKit.context(), view);
     } },
+  // DIRECTORY → GROUPS → NEW GROUP (#1132): the one create form, reached
+  // from the list's Create tab, as New user is from Users.
+  { path: '/admin/groups/new', title: 'New group',
+    operation: '/admin-api/groups/new',
+    render: function (view: Json, ctx?: Json): string {
+      return GroupsPage.newGroupBody(ctx || WebKit.context(), view);
+    } },
+  // DIRECTORY → POLICIES → NEW POLICY (#1132): one kind's create form,
+  // reached from that kind's New policy tab, drawn from the policies view.
+  { path: '/admin/policies/new', title: 'New policy',
+    operation: '/admin-api/policies/new',
+    compose: { policies: '/admin-api/policies' },
+    render: function (view: Json, ctx?: Json): string {
+      return PoliciesPage.newPolicyBody(ctx || WebKit.context(), view);
+    } },
   { path: '/admin/keys', title: 'Key pairs', operation: '/admin-api/keys',
     render: function (view: Json, ctx?: Json): string {
       return CryptoMetadataPage.keysBody(ctx || WebKit.context(), view);
@@ -784,6 +887,13 @@ const PAGES: WebPage[] = [
     } },
   { path: '/admin/malware-scanning', title: 'Malware scanning',
     operation: '/admin-api/malware-scanning', render: MalwareScanPage.render },
+  { path: '/admin/portal-pages', title: 'Portal pages',
+    operation: '/admin-api/portal-pages', render: PortalPagesPage.render },
+  { path: '/admin/csp-reports', title: 'CSP reports',
+    operation: '/admin-api/csp-reports', render: CspReportsPage.render },
+  { path: '/admin/account-review', title: 'Account review',
+    operation: '/admin-api/account-review',
+    render: AccountReviewPage.render },
   { path: '/admin/listeners', title: 'Listeners',
     operation: '/admin-api/listeners', render: ListenersPage.render },
   { path: '/admin/logout', title: 'Sign-out',
@@ -804,6 +914,9 @@ const PAGES: WebPage[] = [
     render: MailPage.render },
   { path: '/admin/mail/outbox', title: 'Mail outbox',
     operation: '/admin-api/mail/outbox', render: MailOutboxPage.render },
+  // TWO-PERSON APPROVAL (#2166): the acts held for a second administrator.
+  { path: '/admin/approvals', title: 'Pending approvals',
+    operation: '/admin-api/approvals', render: ApprovalsPage.render },
   { path: '/admin/metrics', title: 'Metrics',
     operation: '/admin-api/metrics',
     render: function (view: Json, ctx?: Json): string {
@@ -834,10 +947,55 @@ const PAGES: WebPage[] = [
   { path: '/admin/post-login-activities', title: 'Post-login activities',
     operation: '/admin-api/post-login-activities',
     render: PostLoginActivitiesPage.render },
+  // #1395: Directory → Registration. Pending people, their links, and
+  // the Self-service settings. The links view is always asked.
+  { path: '/admin/registration', title: 'Registration',
+    operation: '/admin-api/registration/pending',
+    compose: { links: '/admin-api/registration/links' },
+    composeAlways: ['links'],
+    render: RegistrationAdmin.render },
+  // #1955 P1: Directory → Hardware tokens, the physical keys and cards the
+  // realm recorded from attestation, and the lost-key act.
+  { path: '/admin/hardware-tokens', title: 'Hardware tokens',
+    operation: '/admin-api/hardware-tokens',
+    // #1955 P4: the OATH tab, always asked, under names of its own so its
+    // filter and pager move its list and not the register's.
+    // #2071: the YubiKey OTP tab, the same way under `yq`, `ystatus` and
+    // `ypage`.
+    compose: { oath: '/admin-api/hardware-tokens/oath',
+               yubiotp: '/admin-api/hardware-tokens/yubiotp' },
+    composeWhen: { oath: ['oq', 'ostatus', 'opage', 'per'],
+                   yubiotp: ['yq', 'ystatus', 'ypage', 'per'] },
+    composeParams: { oath: { oq: 'q', ostatus: 'status', opage: 'page',
+                             per: 'per' },
+                     yubiotp: { yq: 'q', ystatus: 'status', ypage: 'page',
+                                per: 'per' } },
+    composeAlways: ['oath', 'yubiotp'],
+    render: HardwareTokensPage.render },
+  // #1955 P6: Directory → OpenPGP keys, one person's OpenPGP key, its Web
+  // Key Directory publication and their mail encryption.
+  { path: '/admin/openpgp', title: 'OpenPGP keys',
+    operation: '/admin-api/openpgp', render: OpenPgpPage.render },
+  // #2118: the Truststores, Use cases and System truststore tabs are
+  // `GET /admin-api/truststores`, always asked; `systemq` filters the System
+  // truststore tab and is the page's own, never asked of either operation.
   { path: '/admin/pki/trust', title: 'PKI trust',
-    operation: '/admin-api/pki/trust', render: PkiTrustPage.render },
+    operation: '/admin-api/pki/trust',
+    compose: { truststores: '/admin-api/truststores' },
+    ownParams: ['systemq'],
+    render: PkiTrustPage.render },
+  // THE CERTIFICATE DIALOG (#446). `GET /admin-api/pki` does not carry one
+  // certificate. View details adds `?certificate=` and the page composes
+  // `GET /admin-api/certificates` into `certificateDetails`; `composeKeep`
+  // draws a refusal too, so the dialog opens and says why. The link's
+  // fragment is the section, so the Hierarchy tab stays the one shown.
   { path: '/admin/pki', title: 'PKI', operation: '/admin-api/pki',
-    fixed: { rows: 'shown' }, render: PkiPage.render },
+    fixed: { rows: 'shown' },
+    exploded: { revocationLists: PkiPage.REVOCATION_LIST_PARAM },
+    compose: { certificateDetails: '/admin-api/certificates' },
+    composeWhen: { certificateDetails: ['certificate'] },
+    composeKeep: ['certificateDetails'],
+    render: PkiPage.render },
   { path: '/admin/policies', title: 'Policies',
     operation: '/admin-api/policies',
     // THE EXPORT AND IMPORT TAB'S READ (#1713): this realm's export signer
@@ -888,10 +1046,26 @@ const PAGES: WebPage[] = [
     render: function (view: Json, ctx?: Json): string {
       return RiskPage.metricsHtml(view, ctx);
     } },
+  // DIRECTORY → ROLES → NEW ROLE (#1132), reached from the list's Create
+  // tab.
+  { path: '/admin/roles/new', title: 'New role',
+    operation: '/admin-api/roles/new',
+    render: function (view: Json, ctx?: Json): string {
+      return RolesPage.newRoleBody(ctx || WebKit.context(), view);
+    } },
   { path: '/admin/roles', title: 'Roles',
     operation: '/admin-api/roles',
-    compose: { preview: '/admin-api/roles/preview' },
-    composeWhen: { preview: ['application', 'subject', 'subjectKind', 'kind'] },
+    compose: { preview: '/admin-api/roles/preview',
+               // A DYNAMIC ROLE'S ELIGIBILITY, TESTED (#1072), on its page:
+               // asked only by the test form, under names of its own so the
+               // drill-down's `role` never sets it off.
+               eligibility: '/admin-api/roles/eligibility' },
+    composeWhen: { preview: ['application', 'subject', 'subjectKind', 'kind'],
+                   eligibility: ['eligibilityRole', 'eligibilityUser',
+                                 'eligibilityApplication'] },
+    composeParams: { eligibility: { eligibilityRole: 'role',
+                                    eligibilityUser: 'user',
+                                    eligibilityApplication: 'application' } },
     // ONE ROLE'S PAGE (#604): the same operation, asked with `role`.
     drill: {
       param: 'role',
@@ -945,6 +1119,13 @@ const PAGES: WebPage[] = [
   { path: '/admin/secret-destinations', title: 'Secret destinations',
     operation: '/admin-api/secret-destinations',
     render: SecretDestinationsPage.render },
+  // DIRECTORY → SECRET DESTINATIONS → ADD A DESTINATION (#1132), reached
+  // from the list's Add tab.
+  { path: '/admin/secret-destinations/new', title: 'Add a secret destination',
+    operation: '/admin-api/secret-destinations/new',
+    render: function (view: Json, ctx?: Json): string {
+      return SecretDestinationsPage.newBody(view, ctx || WebKit.context());
+    } },
   { path: '/admin/oidfed', title: 'OpenID Federation',
     operation: '/admin-api/oidfed', render: OidfedPage.render },
   { path: '/admin/scim', title: 'SCIM',
@@ -1017,6 +1198,39 @@ const PAGES: WebPage[] = [
     render: function (view: Json, ctx?: Json): string {
       return SsfDeadLettersPage.body(ctx || WebKit.context(), view);
     } },
+  // MONITORING → SHARED SIGNALS → OVERVIEW (rcbj, 2026-12-19): the counters
+  // that were on the three tabs of Protocols → Shared Signals, read from the
+  // same three operations that page composes.
+  { path: '/admin/ssf/overview', title: 'Shared Signals overview',
+    operation: '/admin-api/ssf',
+    compose: {
+      caep: '/admin-api/caep',
+      risc: '/admin-api/risc'
+    },
+    composeAlways: ['caep', 'risc'],
+    render: function (view: Json, ctx?: Json): string {
+      return SsfPage.overviewBody(ctx || WebKit.context(), view);
+    } },
+  // ONE STREAM (rcbj, 2026-12-19), reached from a row of the Shared Signals
+  // tab's table: the same operation asked with `stream`, which narrows its
+  // streams to that one exactly. Its forms post to `/admin/ssf`'s acts, and
+  // the console draws this page again with the notice.
+  { path: '/admin/ssf/stream', title: 'Shared Signals stream',
+    operation: '/admin-api/ssf',
+    upTo: { path: '/admin/ssf', fragment: 'ssf-tab-ssf' },
+    drill: {
+      param: 'stream',
+      sample: function (list: Json): string | null {
+        const rows = list.streamDetail || [];
+        return rows[0] ? rows[0].stream_id : null;
+      },
+      render: function (view: Json, ctx?: Json): string {
+        return SsfPage.streamBody(ctx || WebKit.context(), view);
+      }
+    },
+    render: function (view: Json, ctx?: Json): string {
+      return SsfPage.streamBody(ctx || WebKit.context(), view);
+    } },
   { path: '/admin/ssf/transmitters', title: 'Signals from partners',
     operation: '/admin-api/ssf/transmitters',
     render: SsfTransmittersPage.render },
@@ -1064,6 +1278,32 @@ const PAGES: WebPage[] = [
       return ClaimsPage.userinfoClaimsBody(ctx || WebKit.context(), view);
     } },
   { path: '/admin/users', title: 'Users', operation: '/admin-api/users',
+    // A PERSON'S TOKENS AND KEYS (#2052): the central Directory pages'
+    // operations, asked with the person, for the drill's Credentials
+    // sub-tabs. Only when the query names a person, and each kept when it
+    // refuses, so a refusal is a note on its sub-tab and not a page that
+    // could not be drawn.
+    compose: {
+      personTokens: '/admin-api/hardware-tokens',
+      personOath: '/admin-api/hardware-tokens/oath',
+      // #2071: the YubiKey OTPs on the person's entry.
+      personYubi: '/admin-api/hardware-tokens/yubiotp',
+      personOpenpgp: '/admin-api/openpgp'
+    },
+    composeWhen: {
+      personTokens: ['user'],
+      personOath: ['user'],
+      personYubi: ['user'],
+      personOpenpgp: ['user']
+    },
+    composeParams: {
+      personTokens: { user: 'q' },
+      personOath: { user: 'q' },
+      personYubi: { user: 'q' },
+      personOpenpgp: { user: 'user' }
+    },
+    composeKeep: ['personTokens', 'personOath', 'personYubi',
+                  'personOpenpgp'],
     drill: {
       param: 'user',
       sample: function (list: Json): string | null {
@@ -1120,11 +1360,180 @@ const PAGES: WebPage[] = [
     render: function (view: Json, ctx?: Json): string {
       return ProtocolSettingsPage.render(view, ctx || WebKit.context());
     } },
+  // ONE REMOTE PEP (#1760), reached from a row of the Remote PEPs tab: the
+  // same operation asked with `pep`, as `/admin/applications` is with
+  // `application`.
+  { path: '/admin/xacml/pep', title: 'Remote PEP',
+    operation: '/admin-api/xacml/peps',
+    upTo: { path: '/admin/xacml' },
+    upVia: function (query: Json, t: Json): Array<{ label: string;
+                                                     href: string }> {
+      return [XacmlPage.pepsTabCrumb(t)];
+    },
+    drill: {
+      param: 'pep',
+      sample: function (list: Json): string | null {
+        const rows = list.peps || [];
+        return rows[0] ? rows[0].name : null;
+      },
+      render: function (view: Json, ctx?: Json): string {
+        return XacmlPage.pepDetail(ctx || WebKit.context(), view);
+      }
+    },
+    render: function (view: Json, ctx?: Json): string {
+      return XacmlPage.pepsBody(ctx || WebKit.context(), view);
+    } },
+  // MONITORING → REMOTE PEPS. The same answer as the Protocols page, read
+  // for traffic: listener stats, thread pools, per-path requests and
+  // memory. `pep` drills to one PEP. Not a Protocols page, so it has no
+  // protocol-endpoints row.
+  { path: '/admin/xacml/pep/monitor', title: 'Remote PEPs',
+    operation: '/admin-api/xacml/peps',
+    drill: {
+      param: 'pep',
+      sample: function (list: Json): string | null {
+        const rows = list.peps || [];
+        return rows[0] ? rows[0].name : null;
+      },
+      render: function (view: Json, ctx?: Json): string {
+        return XacmlPage.pepMonitorDetail(ctx || WebKit.context(), view);
+      }
+    },
+    render: function (view: Json, ctx?: Json): string {
+      return XacmlPage.pepMonitorIndex(ctx || WebKit.context(), view);
+    } },
+  // ONE ROUTE OF A REMOTE PEP'S REVERSE PROXY (#1760), reached from a route
+  // id on the PEP's Reverse proxy tab: the same operation asked with `pep`
+  // and `route`. Without `route` it lists every PEP's routes as links.
+  { path: '/admin/xacml/pep/route', title: 'Remote PEP route',
+    operation: '/admin-api/xacml/peps',
+    upTo: { path: '/admin/xacml' },
+    upVia: function (query: Json, t: Json): Array<{ label: string;
+                                                     href: string }> {
+      const pep = String((query && query.pep) || '');
+      return [XacmlPage.pepsTabCrumb(t)].concat(pep
+        ? [{ label: pep, href: XacmlPage.pepHref(pep) },
+           { label: t.text('consoleXacml.pepPage.tab.proxy'),
+             href: XacmlPage.proxyHref(pep) },
+           // THE SUB-TAB TOO (rcbj, 2026-11-15): the trail names every
+           // level the reader went down, Configured Routes the last link.
+           { label: t.text('consoleXacml.proxy.tab.routes'),
+             href: XacmlPage.proxyTabHref(pep) }]
+        : []);
+    },
+    drill: {
+      param: 'route',
+      sample: function (list: Json): string | null {
+        const held = (list.peps || []).filter(function (one: Json) {
+          return one.proxy && one.proxy.routes && one.proxy.routes.length;
+        })[0];
+        return held ? held.proxy.routes[0].id : null;
+      },
+      render: function (view: Json, ctx?: Json): string {
+        return XacmlPage.routeDetail(ctx || WebKit.context(), view);
+      }
+    },
+    render: function (view: Json, ctx?: Json): string {
+      return XacmlPage.routeIndex(ctx || WebKit.context(), view);
+    } },
+  // ONE LISTENER OF A REMOTE PEP (rcbj, 2026-11-15), reached from a
+  // listener id on the PEP's Configured Listeners: the PEP's own answer,
+  // the listener one row of its `listenerRows`, so `listener` is the
+  // page's own name and never asked of the operation (`ownParams`, rule 7:
+  // the operation is unchanged). Without `listener` it lists every PEP's
+  // listeners as links.
+  { path: '/admin/xacml/pep/listener', title: 'Remote PEP listener',
+    operation: '/admin-api/xacml/peps',
+    ownParams: ['listener'],
+    upTo: { path: '/admin/xacml' },
+    upVia: function (query: Json, t: Json): Array<{ label: string;
+                                                     href: string }> {
+      const pep = String((query && query.pep) || '');
+      return [XacmlPage.pepsTabCrumb(t)].concat(pep
+        ? [{ label: pep, href: XacmlPage.pepHref(pep) },
+           { label: t.text('consoleXacml.pepPage.tab.listener'),
+             href: XacmlPage.listenerTabHref(pep) },
+           { label: t.text('consoleXacml.listeners.tab.configured'),
+             href: XacmlPage.listenersHref(pep) }]
+        : []);
+    },
+    drill: {
+      param: 'listener',
+      sample: function (list: Json): string | null {
+        const held = (list.peps || []).filter(function (one: Json) {
+          return (one.listenerRows || []).length;
+        })[0];
+        return held ? held.listenerRows[0].id : null;
+      },
+      render: function (view: Json, ctx?: Json): string {
+        return XacmlPage.listenerDetail(ctx || WebKit.context(), view);
+      }
+    },
+    render: function (view: Json, ctx?: Json): string {
+      return XacmlPage.listenerIndex(ctx || WebKit.context(), view);
+    } },
+  // ONE REMOTE PEP CLUSTER (#1760), reached from a row of the PEP clusters
+  // tab: `/admin-api/xacml/pep-clusters` asked with `cluster`.
+  { path: '/admin/xacml/pep-cluster', title: 'Remote PEP cluster',
+    operation: '/admin-api/xacml/pep-clusters',
+    upTo: { path: '/admin/xacml' },
+    upVia: function (query: Json, t: Json): Array<{ label: string;
+                                                     href: string }> {
+      return [XacmlPage.clustersTabCrumb(t)];
+    },
+    drill: {
+      param: 'cluster',
+      sample: function (list: Json): string | null {
+        const rows = list.clusters || [];
+        return rows[0] ? rows[0].name : null;
+      },
+      render: function (view: Json, ctx?: Json): string {
+        return XacmlPage.clusterDetail(ctx || WebKit.context(), view);
+      }
+    },
+    render: function (view: Json, ctx?: Json): string {
+      return XacmlPage.clustersBody(ctx || WebKit.context(), view);
+    } },
+  // ONE ROUTE OF A CLUSTER'S REVERSE PROXY (#1760): the PEP route page's
+  // arrangement, its trail XACML › PEP clusters › the cluster › Reverse
+  // proxy › Configured Routes.
+  { path: '/admin/xacml/pep-cluster/route', title: 'Remote PEP cluster route',
+    operation: '/admin-api/xacml/pep-clusters',
+    upTo: { path: '/admin/xacml' },
+    upVia: function (query: Json, t: Json): Array<{ label: string;
+                                                     href: string }> {
+      const cluster = String((query && query.cluster) || '');
+      return [XacmlPage.clustersTabCrumb(t)].concat(cluster
+        ? [{ label: cluster, href: XacmlPage.clusterHref(cluster) },
+           { label: t.text('consoleXacml.pepPage.tab.proxy'),
+             href: XacmlPage.clusterHref(cluster) + '#' +
+                   XacmlPage.PROXY_TAB },
+           { label: t.text('consoleXacml.proxy.tab.routes'),
+             href: XacmlPage.clusterHref(cluster) + '#' +
+                   XacmlPage.PROXY_ROUTES_TAB }]
+        : []);
+    },
+    drill: {
+      param: 'route',
+      sample: function (list: Json): string | null {
+        const held = (list.clusters || []).filter(function (one: Json) {
+          return one.proxy && one.proxy.routes && one.proxy.routes.length;
+        })[0];
+        return held ? held.proxy.routes[0].id : null;
+      },
+      render: function (view: Json, ctx?: Json): string {
+        return XacmlPage.clusterRouteDetail(ctx || WebKit.context(), view);
+      }
+    },
+    render: function (view: Json, ctx?: Json): string {
+      return XacmlPage.clusterRouteIndex(ctx || WebKit.context(), view);
+    } },
   { path: '/admin/xacml', title: 'XACML', operation: '/admin-api/xacml',
     compose: {
       xacmlPolicies: '/admin-api/xacml/policies',
       xacmlEditor: '/admin-api/xacml/editor',
       xacmlPeps: '/admin-api/xacml/peps',
+      xacmlPepClusters: '/admin-api/xacml/pep-clusters',
       xacmlDecide: '/admin-api/xacml/decide',
       xacmlAuthzen: '/admin-api/xacml/authzen'
     },
@@ -1135,7 +1544,7 @@ const PAGES: WebPage[] = [
     },
     composeAlways: [
       'xacmlPolicies', 'xacmlEditor', 'xacmlPeps', 'xacmlDecide',
-      'xacmlAuthzen'
+      'xacmlAuthzen', 'xacmlPepClusters'
     ],
     render: XacmlPage.render },
   { path: '/admin/xacml/monitor', title: 'XACML decisions',
@@ -1151,11 +1560,37 @@ const PAGES: WebPage[] = [
   { path: '/admin/persistence', title: 'Persistence',
     operation: '/admin-api/persistence',
     render: ProtocolSettingsPage.render },
+  // THE CLUSTER PAGE WAS NEVER CONVERTED (#446), so Platform → Cluster
+  // answered "not a console page" and its settings were drawn nowhere;
+  // `tests/setting_homes_drawn.js` found it (#2049). Its settings and
+  // prose are drawn here, and since #2070 its status block (members,
+  // leases, other cells) too, by `web_cluster_status.ts`.
+  { path: '/admin/cluster', title: 'Cluster',
+    operation: '/admin-api/cluster',
+    render: ProtocolSettingsPage.render },
   { path: '/admin/totp', title: 'TOTP MFA',
     operation: '/admin-api/totp',
     render: ProtocolSettingsPage.render },
   { path: '/admin/webauthn', title: 'WebAuthn',
     operation: '/admin-api/webauthn',
+    render: ProtocolSettingsPage.render },
+  { path: '/admin/hardware-tokens-settings', title: 'Hardware tokens',
+    operation: '/admin-api/hardware-tokens-settings',
+    render: ProtocolSettingsPage.render },
+  { path: '/admin/piv', title: 'PIV',
+    operation: '/admin-api/piv',
+    render: ProtocolSettingsPage.render },
+  { path: '/admin/yubiotp', title: 'YubiKey OTP',
+    operation: '/admin-api/yubiotp',
+    render: ProtocolSettingsPage.render },
+  { path: '/admin/oath-tokens', title: 'OATH tokens',
+    operation: '/admin-api/oath-tokens',
+    render: ProtocolSettingsPage.render },
+  { path: '/admin/ssh-user-ca', title: 'SSH user certificates',
+    operation: '/admin-api/ssh-user-ca',
+    render: ProtocolSettingsPage.render },
+  { path: '/admin/openpgp-settings', title: 'OpenPGP',
+    operation: '/admin-api/openpgp-settings',
     render: ProtocolSettingsPage.render },
   { path: '/admin/oauth2', title: 'OAuth 2.0 / OIDC settings',
     operation: '/admin-api/oauth2',
@@ -1246,6 +1681,21 @@ class WebPages {
   }
 
   /**
+   * The address to go to for a moved one: the destination `movedTo()`
+   * gave, with the old address's query placed before the destination's
+   * fragment, where a query belongs (#3013).
+   *
+   * @param moved - what `movedTo()` answered
+   * @param search - the old address's query, with its `?`, or ''
+   * @returns the destination's path, query and fragment
+   */
+  static movedAddress(moved: string, search: string): string {
+    const at = moved.indexOf('#');
+    return at < 0 ? moved + (search || '')
+      : moved.slice(0, at) + (search || '') + moved.slice(at);
+  }
+
+  /**
    * Draws a page's picture as a standalone SVG document from its answer,
    * for the page's `?format=svg` link.
    *
@@ -1288,6 +1738,42 @@ class WebPages {
    *   who may not write when left out.
    * @returns the body as HTML, or null when the page is not converted
    */
+  // THE ASSERTION GROUPS' ROWS THE ASSERTION FORM DOES NOT CARRY (#2049).
+  // The form draws `SAML_ASSERTION_SETTINGS` (`admin-core/admin_actions.ts`),
+  // a fixed list that is also the narrow door's; `saml2.publishAlgorithmSupport`
+  // and `saml11.doNotCacheCondition` joined the two groups after it and were
+  // drawn nowhere until `tests/setting_homes_drawn.js` found them. Each is
+  // drawn here from the page's own settings block, as every other group is,
+  // and saved through `set-many`.
+  /**
+   * Draws, under the assertion form, the rows of the two SAML assertion
+   * groups that form does not carry.
+   *
+   * @param view - the SAML page's answer (`settings`, `assertions`)
+   * @param context - the render context
+   * @returns the HTML, empty when the form carries every row
+   */
+  static samlAssertionLeftovers(view: Json, context: Json): string {
+    const drawn = ((view.assertions && view.assertions.settings) || [])
+      .map(function (setting: Json): string { return setting.key; });
+    const block = view.settings || { groups: [] };
+    return (block.groups || []).filter(function (group: Json): boolean {
+      return group.group === 'SAML 2.0 assertions' ||
+             group.group === 'SAML 1.1 assertions';
+    }).map(function (group: Json): Json {
+      return Object.assign({}, group, {
+        settings: (group.settings || []).filter(function (setting: Json) {
+          return drawn.indexOf(setting.key) < 0;
+        })
+      });
+    }).filter(function (group: Json): boolean {
+      return group.settings.length > 0;
+    }).map(function (group: Json): string {
+      return WebKit.frame(SettingsForms.section(group, '/admin/saml2',
+                                                block.context, context.t));
+    }).join('');
+  }
+
   /**
    * Translates a page's query into its operation's, by the row's `params`.
    *
@@ -1301,10 +1787,19 @@ class WebPages {
                         declared?: string[]): Json {
     const page = WebPages.pageFor(path);
     const out: Json = {};
+    const own = (page && page.ownParams) || [];
     Object.keys(query || {}).forEach(function (name) {
+      if (own.indexOf(name) >= 0) {
+        return;
+      }
       const mapped = page && page.params && page.params[name];
       const asked = mapped || name;
-      if (!declared || declared.indexOf(asked) >= 0) {
+      const family = Object.keys((page && page.exploded) || {})
+        .filter(function (object) {
+          return page.exploded[object].test(asked);
+        })[0];
+      if (!declared || declared.indexOf(asked) >= 0 ||
+          (family && declared.indexOf(family) >= 0)) {
         out[asked] = query[name];
       }
     });
@@ -1348,6 +1843,41 @@ class WebPages {
       return { member: member, operation: page.compose[member],
                params: params };
     });
+  }
+
+  /**
+   * Whether a composed member's answer is drawn. A 200 whose body is an
+   * object is. A member named in `composeKeep` is too when that body is an
+   * object and not an array, because the page draws the refusal. Anything
+   * else, including no body, is a failure of the page. `answer` is the
+   * runtime's `{ status, json }` or a draw helper's `{ status, body }`.
+   *
+   * @param page - the page's row
+   * @param member - the composed member
+   * @param answer - `{ status, json }` or `{ status, body }`, or null
+   * @returns whether the page draws this answer
+   */
+  static composeKept(page: WebPage, member: string, answer: Json): boolean {
+    let body = null;
+    if (answer && answer.json !== undefined && answer.json !== null) {
+      body = answer.json;
+    } else if (answer && answer.body !== undefined &&
+               answer.body !== null) {
+      body = answer.body;
+    }
+    // A 200 of any object, an array included, is what the draw helpers
+    // already accepted. A refusal kept for the dialog is an object.
+    if (!answer || body === null || typeof body !== 'object') {
+      return false;
+    }
+    if (answer.status === HttpStatus.OK) {
+      return true;
+    }
+    if (Array.isArray(body)) {
+      return false;
+    }
+    const keep = (page && page.composeKeep) || [];
+    return keep.indexOf(member) >= 0;
   }
 
   /**
@@ -1603,7 +2133,8 @@ class WebPages {
       acme: '',
       est: EstPage.labelFormNote(view.est, t),
       scep: ScepPage.sectionCapabilities(view.scep, t),
-      spiffe: SpiffePage.listenersSection(t, view)
+      // A frame inside SPIFFE's (`secframe`, rcbj 2026-11-16).
+      spiffe: WebKit.frame(SpiffePage.listenersSection(t, view))
     };
     const sections = families.map(function (key) {
       const rows = endpoints.filter(function (row) {
@@ -1611,10 +2142,12 @@ class WebPages {
       });
       // The heading is the tab's own label; the key is built in a variable
       // for `titleOf()`'s reason.
+      // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): each
+      // protocol's section, its heading inside.
       const label = 'console.nav.' + key;
-      return '<h2 id="cert-metadata-' + key + '">' +
+      return WebKit.frame('<h2 id="cert-metadata-' + key + '">' +
         WebKit.esc(t.text(label)) + '</h2>' +
-        WebPages.endpointTable(rows, t) + extras[key];
+        WebPages.endpointTable(rows, t) + extras[key]);
     });
     // A row no family's prefix claims is still listed, under the section
     // every Protocols page has.
@@ -1684,7 +2217,7 @@ class WebPages {
         let plain = name;
         try {
           plain = decodeURIComponent(name);
-        } catch (e) {
+        } catch {
           return part;
         }
         return own(plain) === plain ? part
@@ -1735,7 +2268,46 @@ class WebPages {
       });
   }
 
+  // EVERY PAGE'S LINKS INTO THE XACML TABS GO THROUGH ONE REWRITE (rcbj,
+  // 2026-11-15). `/admin/xacml/policies`, `editor`, `peps`, `decide` and
+  // `authzen` are TABS of `/admin/xacml`, not pages, and the renderers still
+  // write them as paths — a policy's editor link, Remote PEPs, Try a
+  // decision. Rewritten only on `/admin/xacml` itself, so the Deciding
+  // policy link on a PEP route's page answered "/admin/xacml/editor is not a
+  // page of this console", and so did the Roles, Applications and Policies
+  // pages' links. Every page drawn is passed through `xacmlTabLinks()` now,
+  // in its navigation-only form: an `href` and a GET form move onto the tab,
+  // a POST form keeps its action, because the runtime resolves a POST by its
+  // page (`/admin/xacml/peps` is what a PEP's route forms are told apart by,
+  // `WebAnswers.PEP_ROUTES_PAGE`), and a POST is never a navigation.
+  /**
+   * Draws a console page's body, its links into the XACML tabs rewritten.
+   *
+   * @param path - the console path
+   * @param view - the page's answer
+   * @param ctx - optional; the rendering context
+   * @returns the HTML, or null for a path that is not a page
+   */
+  //
+  // THE SAME FOR THE SAML TABS (#3013): `/admin/saml-attributes`,
+  // `/admin/saml11` and `/admin/saml-assertions` are tabs of `/admin/saml2`,
+  // and the claims pages' "Custom SAML attributes" links answered "is not a
+  // page of this console" because only the SAML page moved them.
   static render(path: string, view: Json, ctx?: Json): string | null {
+    const html = WebPages.renderPage(path, view, ctx);
+    return html === null ? null
+      : WebPages.samlTabLinks(WebPages.xacmlTabLinks(html, false), false);
+  }
+
+  /**
+   * Draws a console page's body as its renderer writes it.
+   *
+   * @param path - the console path
+   * @param view - the page's answer
+   * @param ctx - optional; the rendering context
+   * @returns the HTML, or null for a path that is not a page
+   */
+  static renderPage(path: string, view: Json, ctx?: Json): string | null {
     const page = WebPages.pageFor(path);
     const context = ctx || WebKit.context();
     if (!page) {
@@ -1932,7 +2504,8 @@ class WebPages {
           html: SamlPage.idpInitiatedBody(context, view.idpInitiated) },
         { id: 'saml-tab-assertions',
           label: context.t.text('consolePages.title.saml-assertions'),
-          html: SamlAssertionsPage.body(context, assertionView) },
+          html: SamlAssertionsPage.body(context, assertionView) +
+            WebPages.samlAssertionLeftovers(view, context) },
         { id: 'saml-tab-attributes',
           label: context.t.text('consolePages.title.saml-attributes'),
           html: ClaimsPage.samlAttributesBody(context, view.attributes) }
@@ -1955,7 +2528,10 @@ class WebPages {
         view, context.t);
       const vciSettings = SettingsForms.forms(
         view.oid4vciSettings.settings,
-        '/admin/vc#vc-tab-oid4vci', ['OID4VCI', 'W3C VC API'], context.t);
+        // `Person DIDs` (#1291) is homed on this page and carried in the
+        // view, and was left out of this list until #2049's check found it.
+        '/admin/vc#vc-tab-oid4vci', ['OID4VCI', 'W3C VC API', 'Person DIDs'],
+        context.t);
       const vpSettings = SettingsForms.forms(
         view.oid4vpSettings.settings,
         '/admin/vc#vc-tab-oid4vp', ['OID4VP'], context.t);
@@ -1974,7 +2550,8 @@ class WebPages {
           html: vpSettings },
         { id: 'vc-tab-verifier-request',
           label: context.t.text('console.nav.vc-verifier-config'),
-          html: VcVerifierConfigPage.body(context, view.verifierRequest) }
+          html: VcVerifierConfigPage.body(context, view.verifierRequest,
+            view.state && view.state.verifierStart) }
       ];
       const rendered = panels.map(function (one) {
         return { id: one.id, label: one.label,
@@ -1987,34 +2564,24 @@ class WebPages {
           !view.xacmlDecide) {
         throw new Error('The XACML page is missing a tab view.');
       }
-      const panels = [
-        { id: 'xacml-tab-metadata',
-          label: context.t.text('consoleProtocolSettings.metadataHeading'),
-          html: WebPages.withEndpoints('', view, context.t) },
-        { id: 'xacml-tab-settings',
-          label: context.t.text('consoleProtocolSettings.globalSettings'),
-          html: XacmlPage.render(view, context) },
-        { id: 'xacml-tab-policies',
-          label: context.t.text('console.nav.xacml-policies'),
-          html: XacmlPage.policiesBody(context, view.xacmlPolicies) },
-        { id: 'xacml-tab-editor',
-          label: context.t.text('console.nav.xacml-editor'),
-          html: XacmlPage.editorBody(context, view.xacmlEditor) },
-        { id: 'xacml-tab-peps',
-          label: context.t.text('console.nav.xacml-peps'),
-          html: XacmlPage.pepsBody(context, view.xacmlPeps) },
-        { id: 'xacml-tab-decide',
-          label: context.t.text('console.nav.xacml-decide'),
-          html: XacmlPage.decideBody(context, view.xacmlDecide) },
-        // AUTHZEN (#563): the API decided by this page's engine, on a tab of
-        // its own beside the PEPs that pull the repository.
-        { id: 'xacml-tab-authzen',
-          label: context.t.text('consoleXacml.authzen.tab'),
-          html: XacmlPage.authzenBody(context, view.xacmlAuthzen) }
-      ];
-      const rendered = panels.map(function (one) {
+      // The tabs and their order are `XacmlPage.xacmlTabs()`'s, which a
+      // PEP's page and a route's draw as their first row (2026-11-15).
+      const bodies: { [id: string]: string } = {
+        'xacml-tab-metadata': WebPages.withEndpoints('', view, context.t),
+        'xacml-tab-settings': XacmlPage.render(view, context),
+        'xacml-tab-policies':
+          XacmlPage.policiesBody(context, view.xacmlPolicies),
+        'xacml-tab-editor': XacmlPage.editorBody(context, view.xacmlEditor),
+        'xacml-tab-peps': XacmlPage.pepsBody(context, view.xacmlPeps),
+        'xacml-tab-pep-clusters':
+          XacmlPage.clustersBody(context, view.xacmlPepClusters || {}),
+        'xacml-tab-decide': XacmlPage.decideBody(context, view.xacmlDecide),
+        'xacml-tab-authzen':
+          XacmlPage.authzenBody(context, view.xacmlAuthzen)
+      };
+      const rendered = XacmlPage.xacmlTabs(context.t).map(function (one) {
         return { id: one.id, label: one.label,
-          html: WebPages.xacmlTabLinks(one.html) };
+          html: WebPages.xacmlTabLinks(bodies[one.id]) };
       });
       return WebKit.tabbedPanels('xacml-pages', rendered);
     }
@@ -2024,7 +2591,10 @@ class WebPages {
       }
       return page.render(view, context);
     }
-    if (page.path === '/admin/ssf') {
+    // `/admin/ssf/overview` reads the same answer, whose
+    // `protocolEndpoints` are Protocols' to draw: a Monitoring page goes
+    // without them (rcbj, 2026-12-19).
+    if (page.path === '/admin/ssf' || page.path === '/admin/ssf/overview') {
       return page.render(view, context);
     }
     if (page.path === CERT_PAGE) {
@@ -2065,24 +2635,35 @@ class WebPages {
   }
 
   /**
-   * Keeps links and forms between the XACML views on their tabs.
+   * Keeps links and forms between the XACML views on their tabs: the ONE
+   * mapping of the old sub-paths to the tabs of `/admin/xacml`.
    *
-   * @param html - one XACML view's rendered HTML
-   * @returns the HTML with intra-page links and forms
+   * On `/admin/xacml` itself (`whole`, the default) a bare `/admin/xacml`
+   * link opens the Settings tab and a POST form moves onto its tab too, as
+   * the tabs' forms always did. On every other page (`whole` false,
+   * `WebPages.render()`) only the five sub-paths move, and only where they
+   * navigate — a link or a GET form — so a plain link to the section and a
+   * POST form's action are left as their page wrote them.
+   *
+   * @param html - one page's rendered HTML
+   * @param whole - optional; false for the navigation-only form
+   * @returns the HTML with links and forms onto the tabs
    */
-  static xacmlTabLinks(html: string): string {
-    const paths = {
+  static xacmlTabLinks(html: string, whole?: boolean): string {
+    const every = whole !== false;
+    const paths: { [path: string]: string } = {
       '/admin/xacml/policies': 'xacml-tab-policies',
       '/admin/xacml/editor': 'xacml-tab-editor',
       '/admin/xacml/peps': 'xacml-tab-peps',
+      '/admin/xacml/pep-clusters': 'xacml-tab-pep-clusters',
       '/admin/xacml/decide': 'xacml-tab-decide',
       // The AuthZEN tab's forms (#563) name it so, and are moved onto it.
-      '/admin/xacml/authzen': 'xacml-tab-authzen',
-      '/admin/xacml': 'xacml-tab-settings'
+      '/admin/xacml/authzen': 'xacml-tab-authzen'
     };
-    const route = '/admin/xacml/policies|/admin/xacml/editor|' +
-      '/admin/xacml/peps|/admin/xacml/decide|/admin/xacml/authzen|' +
-      '/admin/xacml';
+    if (every) {
+      paths['/admin/xacml'] = 'xacml-tab-settings';
+    }
+    const route = Object.keys(paths).join('|');
     html = html.replace(new RegExp('href="(' + route +
       ')(\\?[^"#]*)?(#[^"]*)?"', 'g'),
     function (_match: string, path: string, query: string,
@@ -2095,6 +2676,9 @@ class WebPages {
       function (match: string, attrs: string): string {
         const action = /action="([^"]*)"/i.exec(attrs);
         if (!action) {
+          return match;
+        }
+        if (!every && !/\bmethod="get"/i.test(attrs)) {
           return match;
         }
         const target = /^([^?#]*)(\?[^#]*)?(#.*)?$/.exec(action[1]);
@@ -2202,18 +2786,30 @@ class WebPages {
   }
 
   /**
-   * Keeps navigation between the SAML views inside their combined page.
+   * Keeps navigation between the SAML views inside their combined page: the
+   * ONE mapping of the old sub-paths to the tabs of `/admin/saml2`.
    *
-   * @param html - one SAML page's rendered HTML
+   * On `/admin/saml2` itself (`whole`, the default) every link and form
+   * moves onto its tab. On every other page (`whole` false,
+   * `WebPages.render()`, #3013) only the three sub-paths move, and only
+   * where they navigate — a link or a GET form — as `xacmlTabLinks()` does,
+   * so a plain link to the SAML page and a POST form's action are left as
+   * their page wrote them.
+   *
+   * @param html - one page's rendered HTML
+   * @param whole - optional; false for the navigation-only form
    * @returns the HTML with intra-page links
    */
-  static samlTabLinks(html: string): string {
-    const paths = {
-      '/admin/saml2': 'saml-tab-saml2',
+  static samlTabLinks(html: string, whole?: boolean): string {
+    const every = whole !== false;
+    const paths: { [path: string]: string } = {
       '/admin/saml11': 'saml-tab-saml11',
       '/admin/saml-assertions': 'saml-tab-assertions',
       '/admin/saml-attributes': 'saml-tab-attributes'
     };
+    if (every) {
+      paths['/admin/saml2'] = 'saml-tab-saml2';
+    }
     const tabHref = function (path: string, query: string): string {
       const tab = paths[path];
       return path === '/admin/saml2' && query
@@ -2229,8 +2825,9 @@ class WebPages {
     // and the path's own tab is what tells them apart. Putting that tab in
     // front of a fragment this rewrite did not consume is what sent the
     // IdP-Initiated SSO pager to SAML 2.0 (#749).
-    html = html.replace(
-      /href="(\/admin\/saml2|\/admin\/saml11|\/admin\/saml-assertions|\/admin\/saml-attributes)(\?[^"#]*)?(#[^"]*)?"/g,
+    const route = Object.keys(paths).join('|');
+    html = html.replace(new RegExp('href="(' + route +
+      ')(\\?[^"#]*)?(#[^"]*)?"', 'g'),
       function (_match: string, path: string, query: string,
                 fragment: string): string {
         const q = query || '';
@@ -2246,6 +2843,9 @@ class WebPages {
       function (match: string, attrs: string): string {
         const action = /action="([^"]*)"/i.exec(attrs);
         if (!action) {
+          return match;
+        }
+        if (!every && !/\bmethod="get"/i.test(attrs)) {
           return match;
         }
         const target = /^([^?#]*)(\?[^#]*)?(#.*)?$/.exec(action[1]);
@@ -2372,10 +2972,22 @@ class WebPages {
       return html;
     }
     t = t || WebKit.context().t;
-    const section = '<h2>' + t.html('consolePages.endpoints') + '</h2>' +
-                    WebPages.endpointTable(rows, t);
+    // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16), and marked for
+    // Metadata, where `protocolTabs()` kept it when its heading was at the
+    // top level. A first heading that opens a frame is gone before by its
+    // frame, so the section is not drawn inside another one.
+    const section = WebKit.metadataFrame('<h2>' +
+      t.html('consolePages.endpoints') + '</h2>' +
+      WebPages.endpointTable(rows, t));
     const text = String(html || '');
-    const at = text.indexOf('<h2');
+    let at = text.indexOf('<h2');
+    while (at > 0) {
+      const opens = /<section class="secframe"[^>]*>$/.exec(text.slice(0, at));
+      if (!opens) {
+        break;
+      }
+      at = opens.index;
+    }
     return at < 0 ? text + section
                   : text.slice(0, at) + section + text.slice(at);
   }

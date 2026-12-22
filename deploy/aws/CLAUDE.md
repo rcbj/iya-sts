@@ -11,11 +11,12 @@ Dockerfile removes this directory from the image.
 | `environment/` | per run | VPC, NLB (443, 636, the plain-HTTP CRL/OCSP port on 80, and TCP 88 for the KDC — the same in every environment since 2026-09-21), and with `public_hostname` a CNAME (`dns.tf`) — and the public certificate's ARN, READ from `certificate/`'s state, since 2026-10-01, RDS primary + replica, secrets, ECS cluster, task and execution roles, the ECS infrastructure role, with `mail_ses_domain` an SES identity and its DKIM records (`mail.tf`, #311), three services — each task with an EBS volume for risk dataset uploads (#214) | the deployer role |
 | `certificate/` | **kept across destroys** | **the public ACM certificate (2026-10-01, rcbj)**: the exportable certificate the nodes present, its DNS validation records — one state per environment (`environment/<env>/certificate.tfstate`) and per cell (`environment/<env>/<cell>/certificate.tfstate`). Applied before every environment apply, NEVER destroyed with the environment, and its first apply ADOPTS an existing certificate rather than requesting one (*The public certificate is kept*, below) | the deployer role, through `entrypoint.sh` |
 | `spiffe-realm/` | per realm | one additional realm's SPIRE Server API on an existing environment's NLB: one listener, one target group with the nodes registered BY ADDRESS, and the security-group rules. The Workload API is not published (#324). State at `environment/<env>/spiffe-realm/<realm>.tfstate` (*A realm's SPIFFE ports*, below) | the deployer role |
+| `pep-cluster/` | per PEP environment | **a remote XACML PEP cluster as an environment of its own (#1284)**: its own VPC, an ALB with a regional AWS WAF, a public ACM certificate and alias, a NAT gateway (the one egress address the identity service admits), an ECS cluster with a service per member (or one shared), an execution role; it reads no iya-sts state and reaches the service at `idp_url`. Keys come from Secrets Manager secrets `provision.sh` writes, never from this state. Values in `pep-cluster/envs/<env>.tfvars` (`testpep`); state at `environment/<env>/pep-cluster/<cluster>.tfstate` (*A remote PEP cluster*, below) | the deployer role (after `foundation/`); `provision.sh` by a person |
 | `environment/envs/<env>.tfvars` | per environment | what a named environment sets differently; `entrypoint.sh` passes it when it exists. `dev` and `ci` have none | the deployer role |
 | `environment/envs/<env>.cells.tfvars.json` | per environment | **a multi-cell environment's cells (#98)**: each cell's region, jurisdiction and VPC CIDR, which cell holds the global database's writer, and (since #367) each jurisdiction's pinned countries. Its presence is what makes an environment multi-cell; `testidpna` (two cells) and `globalidp` (six, the target test case) are the two there are | the deployer role |
 | `environment/envs/<env>.conversion.tfvars.json` | per conversion | **a single-region environment converted into this one's cells (#98)**: which old environment, each converted cell's source snapshot and the copy it restores from, and the carry-over secret. Laid over the cells file by `entrypoint.sh` ONLY with `TF_CONVERT=1` (*Converting a single-region environment into cells*, below); `testidpna`'s converts `testidp` | the deployer role |
 | `convert-to-cells.sh` | per conversion | the conversion's runbook: checks (read only, the default), `--carry-secrets`, `--copy-snapshot`, and the `terraform-local.sh` commands in order — never an apply or a destroy itself | a person |
-| `*/tests/render.tftest.hcl` | — | **offline renders (#367)** of `foundation/`, `global/`, `environment/` and `certificate/`, and (#695) `suite-callbacks/`: `terraform test` with nothing asked of AWS — the region rule, the mesh, the DNS tree (*What was checked*, below) | a person, after changing a stack |
+| `*/tests/render.tftest.hcl` | — | **offline renders (#367)** of `foundation/`, `global/`, `environment/` and `certificate/`, (#695) `suite-callbacks/` and (#1284) `pep-cluster/`: `terraform test` with nothing asked of AWS — the region rule, the mesh, the DNS tree (*What was checked*, below) | a person, after changing a stack |
 | `global/` | per multi-cell environment | the global tier of a multi-cell environment (#98): the global PostgreSQL writer and a cross-region read replica per other cell, the global secrets and their replicas, the peering mesh and the inter-cell name associations — state at `environment/<env>/global.tfstate` (*Cells*, below) | the deployer role, through `entrypoint.sh` |
 | `schema-init/` | per image | a `postgres:18` image that applies `postgres/schema.sql` as the RDS master user | built by CI |
 | `cert-init/` | per image | an `aws-cli` image that exports the public ACM certificate into the task before the node starts, so the NODE presents it (only where `public_hostname` is set) | built by CI |
@@ -97,8 +98,10 @@ in this order:
    The truststore is service-wide and holds 32 (`tls/CLAUDE.md`); removing a
    realm does not take an anchor with it. `isSuiteTrustAnchor()` names the
    subjects. The remote PEP's anchor this run posted is kept when
-   `XACML_PEP_CA_PEM` is set, because `pep-credential.sh` adds it before this
-   script runs.
+   `XACML_PEP_CA_PEM` is set, because `pep-credential.sh` added it before this
+   script ran — until phase 4 of #1827's follow-up (2026-11-16), since which
+   it mints no client certificate and posts no anchor, so the variable is
+   unset and nothing is spared.
 
 Only the suite's own names go; `node deploy/aws/reset-environment.js --dry-run
 <url>` lists what would. Until #344 nothing in the default realm was deleted, so
@@ -150,6 +153,32 @@ refusal, so with the two rows above the first product node built after #1360
 behaves as before #1360; the node logs `STS-PKI-0239` once and
 `/admin/pki/trust` draws it red. Setting it back in `extra_environment` needs
 a revocation check set back with it.
+
+**And the hosts a product node may fetch revocation from on a private
+address (#2403):** `STS_PKI_REVOCATION_INTERNAL_HOSTS` in the same
+`node_environment`, from `revocation_internal_hosts` (variables.tf). **Its
+default is `""`, none**, because this directory is what operators deploy to
+production too, and an entry widens what a certificate may make the nodes
+dial (ASVS 5.0.0 1.3.6). The value `vpc` is the region's private DNS domain
+(`locals.tf`: `.<region>.compute.internal`, `.ec2.internal` in us-east-1),
+and ONLY the test environments set it, in `envs/testidp.tfvars`,
+`envs/testidpna.tfvars` and `envs/ci.tfvars` (the environment
+`--target=aws-ephemeral` and `aws-cluster.yml` apply). A job's realm that
+turns revocation checking back on presents certificates whose CRL the JOB
+serves (`tests/protocol/test_crl_host.js`), and in the callback task that is
+the task's private address. Product dials a private revocation host and pins
+it. A host in `pki.revocationInternalHosts` is dialled although private, and
+is dialled even when `security.outboundAllowedHosts` does not admit it, unless it is
+or resolves to a cloud metadata address such as the ECS task credentials
+endpoint 169.254.170.2 (#2480)
+(`STS-PKI-0326`). The address is not known until the task starts, so
+`runner/run-in-task.sh` serves the lists at the task's private DNS NAME
+(`TEST_CRL_HOST`, from the metadata's `PrivateDNSName`, or built from the
+address and the region) and those environments list its domain. The cost
+there is that any host of the VPC with an AWS private name may be named as a
+revocation address; nothing else that dials (`security.outboundAllowedHosts`,
+federation, GNAP) reads the list. **A new test environment that runs the
+callback jobs owes the same line in its tfvars.**
 
 **636 PRESENTS WHATEVER 443 DOES, AND NO TERRAFORM MAKES THAT SO.**
 `ldap/ldap_server.js` builds its LDAPS listener from
@@ -433,6 +462,33 @@ re-applied); and **every node replaced on the first apply**, which is expected
 unconditional: the upload job runs against every environment the suite is
 pointed at.
 
+## Key material in memory on Fargate (ASVS 5.0.0 11.7.2, 2026-11-30)
+
+**The task definition sets `nofile` and no other ulimit.** The ECS
+documentation says Fargate uses the operating system's defaults for every
+limit except `nofile`, and says nothing of `memlock` or `core` being accepted
+or applied, so naming them risks `RegisterTaskDefinition` refusing the task
+for a limit that may be ignored (the review of #2350). Two consequences, both
+reported by the service itself:
+
+* **The secure heap runs `unlocked`**: the 64 MiB arena
+  (`keys.secureHeapBytes`) exists and keeps private keys apart, guard-paged,
+  out of a core dump and zeroed when freed, but Fargate's default
+  RLIMIT_MEMLOCK is below its size, so mlock is refused and its pages may be
+  swapped. The start logs `STS-KEYS-0252` and Monitoring → Encryption says
+  `unlocked`. That is the honest state, not a fault.
+* **Core dumps are still off for the service**: the front process restarts
+  itself through `/bin/sh -c 'ulimit -c 0 && exec …'`
+  (`common/memory_protection.ts`), and LOWERING a limit needs no privilege,
+  so it holds on Fargate as anywhere. The start logs `STS-KEYS-0251` if it
+  did not take.
+
+`tests/render.tftest.hcl` (`kek_default_is_the_kms_key`) holds the task
+definition to `nofile` alone. The GCP and Azure node units do pass
+`--ulimit core=0:0 --ulimit memlock=134217728:134217728`: there `docker run`
+starts the container on a VM whose daemon runs as root, which may raise a
+container's limits.
+
 ## A deployment replaces every task at once, and #820 needs it to (2026-10-21)
 
 The ECS services run with `deployment_minimum_healthy_percent = 0` and
@@ -442,7 +498,7 @@ by side. **Keep it that way across #820's status-list change**: from
 2026-10-21 a process leases blocks of access-token status indexes, and an
 older build claims single indexes that a block's owner cannot see — a mixed
 cluster could give two live tokens one index, and a revocation of one would
-then show the other INVALID in the status list. `docs/aws-cluster.md` tells
+then show the other INVALID in the status list. `docs/v1.2.x/aws-cluster.md` tells
 an operator the same.
 
 ## The key-encryption key: a key in KMS that never leaves it (#391, 2026-10-01)
@@ -466,7 +522,8 @@ and every call is in CloudTrail. The node calls `kms:DescribeKey` at start
 environment's plan checks the same, a postcondition on `data.aws_kms_key.kek`,
 so a missing or wrong key stops the plan rather than a node), `kms:Encrypt`
 and `kms:Decrypt` with the encryption context `{"sts-dek": "<id|scope|realm|class>"}`
-for each DEK, and `kms:GetKeyRotationStatus` for `/admin/secrets`. **The image
+for each DEK, `kms:GetKeyRotationStatus` for `/admin/secrets`, and
+`kms:RotateKeyOnDemand` when it rotates the key (below). **The image
 needs `@aws-sdk/client-kms`** in `STS_CLOUD_SDKS`; `aws-cluster.yml`,
 `testidp-deploy.yml` and `run-tests.sh`'s ephemeral build all pass it.
 
@@ -501,6 +558,79 @@ primary and the replicas and no other key, and the region fence holds the
 region; it keeps the boundary's size from growing with the regions. The
 deployer gets `kms:DescribeKey` on the same ARN, for the lookup, and nothing
 that uses the key.
+
+**AND ROTATION, SINCE 2026-11-30** (`environment/`'s `kek_rotation_grant`,
+default true; rcbj on PR #2347: "It also needs to be able to rotate the key
+when the major cloud provider KMS or equivalent is being used"). The
+service's daily `keys.kek-age` job (`keys.kekMaxAgeDays`, 365 by default
+since #2342) and the console's *Rotate the key-encryption key* call
+`keystore.rotateKek()`, which for `aws-kms` is ONE call, `RotateKeyOnDemand`
+(`common/secrets.js`); nothing is re-wrapped, because KMS keeps every
+backing key behind the ID. With use alone the job logged STS-KEYS-0219 every
+day once the key was due. The task role's `RotateTheKeyEncryptionKey` names
+`kms:RotateKeyOnDemand` on the **primary's ARN only**
+(`local.kek_primary_arn`), and the workload boundary the same on
+`aws_kms_key.kek.arn`: KMS rotates a multi-region key through its primary and
+copies the material to the replicas.
+
+**A NODE IN A REPLICA'S REGION ROTATES THROUGH THE PRIMARY.** The service
+describes its key, finds `MultiRegionKeyType: REPLICA`, and sends
+`RotateKeyOnDemand` to the ARN and region `MultiRegionConfiguration.PrimaryKey`
+names, with a KMS client for that region (`primaryOf()`). So every cell can
+rotate with the one statement, and the region fence holds because the home
+region is permitted.
+
+**AND ANY ROTATION RESTARTS EVERY CELL'S CLOCK.** Before rotating,
+`keys.kek-age` asks `ListKeyRotations` (through the primary) for the newest
+`RotationDate` — another cell's on-demand rotation, KMS's own yearly one
+(`enable_key_rotation`), an operator's — or the primary's `CreationDate`, and
+restarts its clock from that when it is younger than the age, rotating
+nothing and logging nothing. That is what stops a second cell rotating a key
+the first just rotated, and what stopped a non-home cell's job logging
+STS-KEYS-0219 for ever (the key ID, and so the fingerprint it watches, never
+changes). `ReadTheKeyEncryptionKeyRotations` grants `kms:ListKeyRotations`
+on the primary whatever `kek_rotation_grant` says: a read of dates, and with
+the grant off it still lets KMS's yearly rotation restart the clock. A
+failed read is STS-KEYS-0221 and the job rotates as due.
+
+**AND NO SECOND ROTATION (the review of #2347).** ListKeyRotations lists
+only FINISHED rotations, and an on-demand one is asynchronous, so a second
+cell due the same day saw nothing and rotated again, or met
+`ConflictException` and logged 0219, spending one of AWS's capped on-demand
+rotations. Three things stop that:
+
+* **`GetKeyRotationStatus`, asked of the primary.** An
+  `OnDemandRotationStartDate` means a rotation is running: the clock
+  restarts from it and nothing is rotated. A `RotateKeyOnDemand` answered
+  `ConflictException` is that same rotation, reported as in progress, never
+  as 0219.
+* **AWS's own schedule is left to run.** With `KeyRotationEnabled` and a
+  `RotationPeriodInDays` no longer than `keys.kekMaxAgeDays` — the
+  foundation's `enable_key_rotation` gives 365, the setting's default — the
+  job never rotates. It restarts its clock from the last rotation each
+  time it is due, and its summary says the key is left to KMS. The service's
+  own rotation is then for a longer `keys.kekMaxAgeDays`, a shorter AWS
+  period disabled, and the console's *Rotate*.
+* **A cell's due day is spread** by 0–72 hours, fixed by a hash of its
+  `cells.id` and realm, so cells sharing the key are not due together.
+
+`GetKeyRotationStatus` is already in `WrapAndUnwrapWithTheKeyEncryptionKey`
+(every ARN, the primary among them) and in the boundary, so this needed no
+new permission. A status that cannot be read is STS-KEYS-0222, and the job
+goes on as if there were no schedule.
+
+Rotation disables, deletes and re-policies nothing — old material still
+decrypts — so a compromised task can only spend the key's on-demand
+rotations, which AWS caps per key. `false` withdraws the rotate statement.
+
+**APPLY `foundation/` FIRST, THEN `environment/` — BOTH.** The boundary is
+the ceiling and the task role the grant; one without the other is an
+AccessDenied naming `kms:RotateKeyOnDemand` or `kms:ListKeyRotations`.
+**The job does not settle on that: its clock moves only on a rotation or
+a reset, so a stack that has re-applied one layer logs STS-KEYS-0221 (the
+read) and STS-KEYS-0219 (the rotation) every day until the other is
+applied.** An administrator re-applies `foundation/`, then the deployer
+applies each environment.
 
 **MIGRATING AN ENVIRONMENT THAT RAN WITH `secret`** — every environment
 built before #391, since the default changed under them — is two applies:
@@ -778,9 +908,13 @@ dialling its own public name never meets the WAF or an edge.
 
 **WHAT CHANGED FOR A CALLER.**
 * CloudFront ends TLS, so **no client certificate reaches a node through it**.
-  `GET /tls/sign-in` and RFC 8705 at the public name stop working until a client
-  can be sent to the direct name; the session cookie is host-only and
-  `mtls_endpoint_aliases` is not published (the follow-up on #1336).
+  The task definition sets `STS_MTLS_BASE_URL` to `https://<direct_host>`
+  when CloudFront is on (#1342). The token, revocation, introspection, PAR
+  and userinfo aliases move onto that origin; the issuer stays the public
+  name. The cookie domain is not widened (`authn.cookieDomain` is not set;
+  a `__Host-` cookie cannot carry a `Domain`), and Terraform does not turn
+  `certSignIn.handoff` on. `GET /tls/sign-in` and RFC 8705 at the public
+  name still do not see a client certificate.
 * **The revocation addresses in NEW certificates name the direct host**
   (`pki_public_url`, `PKI_DISTRIBUTION_LDAP_HOST`). A certificate issued before
   this names the public host, which now redirects port 80 to HTTPS. Revocation is
@@ -812,15 +946,19 @@ cookies are not logged. IPv6 is off, because the allowlist is IPv4.
 and `region_fence`'s second statement). A cache policy cannot be scoped, so the
 deployer may edit any custom cache policy in the account.
 
-**THE DISTRIBUTION WAS CREATED BY A LOCAL ADMINISTRATOR APPLY**, because the
-deployer is refused `InvalidViewerCertificate` for a certificate an administrator
-may use (#1343). `IMAGE_TAG=$(git rev-parse --short=12 HEAD)
-ALLOWED_CIDR=<all of them> deploy/aws/terraform-local.sh testidp apply` is that
-apply. **The tag is 12 characters**: a shorter one names no image, and because a
-deployment replaces every task at once, that took `testidp` down for about twenty
-minutes on 2026-11-05. A workflow deploy that changes only the allowlist touches
-the WAF IP set and not the distribution, so it should not meet this refusal; one
-that changes the distribution may. **Every other pattern is #1341**, below.
+**THE DEPLOYER COULD NOT CREATE A DISTRIBUTION UNTIL #1343 (2026-12-12)**:
+it was refused `InvalidViewerCertificate`, so `testidp`'s distribution was made
+by a local administrator apply. The cause was the region fence, which denied the
+`kms:DescribeKey` and `kms:CreateGrant` that ACM asks in the caller's name, in
+us-east-1, when CloudFront takes its certificate; CloudTrail records them under
+`kms.amazonaws.com`, invoked by ACM, not under CloudFront or ACM.
+`foundation/iam_deployer.tf`'s `region_fence` argues the fix. A workflow deploy
+can now create and change the distribution.
+`IMAGE_TAG=$(git rev-parse --short=12 HEAD)
+ALLOWED_CIDR=<all of them> deploy/aws/terraform-local.sh testidp apply` is the
+local apply. **The tag is 12 characters**: a shorter one names no image, and
+because a deployment replaces every task at once, that took `testidp` down for
+about twenty minutes on 2026-11-05. **Every other pattern is #1341**, below.
 
 ### CloudFront in front of the cells (#1341, rcbj 2026-11-13)
 
@@ -1475,6 +1613,22 @@ said loudly** — the NAT gateway bills until
 `TF_STACK=suite-callbacks deploy/aws/terraform-local.sh <env> destroy` runs.
 `STS_SUITE_CALLBACKS=0` skips that half.
 
+**THE PEP'S ASSERTION KEY (#1827's follow-up, phase 3) IS ITS ONE CREDENTIAL
+SINCE PHASE 4 (2026-11-16).** `pep-credential.sh` writes `pep-assertion.key`
+and `pep-assertion.csr` in `/shared/pep` (`pep-credential.js --assertion
+--csr-only`, `XACML_PEP_NAME` from the task definition), and the `xacml-pep`
+container reads the key as `PEP_ASSERTION_KEY`. The service never sees it:
+`sts_xacml_remote_pep` sends the request to `issue-pep-credential` once it
+has made the PEP's entry in `pep-e2e`, and the PEP's token fetches succeed
+from then on. **Phase 4 retired the client certificate**: the container no
+longer mints one or posts its anchor (so it no longer takes the management
+API's client secret, and the task definition's `STS_ADMIN_API_CLIENT_SECRET`,
+`XACML_PEP_SUBJECT`, `PEP_TLS_CERT`/`KEY` and `XACML_PEP_CA_PEM_FILE` are
+gone), and a key that is never registered leaves the PEP unauthenticated.
+**Applying it is a `suite-callbacks` apply** (the task definition changed).
+Nothing in `reset-environment.js` changes: the key is on an entry of the
+run's realm.
+
 It is the one suite for every environment since 2026-09-21: `run-suite-in-aws.sh`
 and `environment/runner.tf`, which `aws-cluster.yml` used for `dev` and `ci`,
 were deleted that day.
@@ -1616,10 +1770,13 @@ after that — the algorithm is that file's. The task role may do it only
 once an administrator has re-applied `foundation/`, because the workload
 boundary is the ceiling and a role policy cannot rise above it. An image
 built without `@aws-sdk/client-elastic-load-balancing-v2` and
-`@aws-sdk/client-ecs` records `STS-CLUSTER-0027` and leaves the groups as
-they were. rcbj chose address registration over a Lambda following ECS task
-events, which the deployer role cannot create. `environment/realm_listeners.tf`
-is the same apply-time registration and is not reconciled here.
+`@aws-sdk/client-ecs` leaves `spiffe.target-reconcile` off (#1334): the
+scheduler page names the missing clients, the log says so once, and the
+groups stay as the last apply left them. A reconcile that does run and
+fails still records `STS-CLUSTER-0027`. rcbj chose address registration
+over a Lambda following ECS task events, which the deployer role cannot
+create. `environment/realm_listeners.tf` is the same apply-time
+registration and is not reconciled here.
 
 **No PROXY protocol on these target groups**, unlike every other port:
 SPIFFE's gRPC listeners do not read the header, and a header in front of gRPC
@@ -1654,6 +1811,154 @@ which realms an environment was given, and a dependent that will not destroy
 stops the environment's destroy instead of being discovered afterwards. It
 runs while the environment still EXISTS, which this stack requires: it reads
 the environment's remote state and finds the load balancer by name.
+
+## A remote PEP cluster: `pep-cluster/` (#1284, 2026-11-23)
+
+**The remote XACML PEP as a plain scaled service, IN AN ENVIRONMENT OF ITS
+OWN, and nothing new in the service.** #676 concluded the PEP needs no
+clustering mechanism (instances share nothing and converge on the PDP on
+their own), so this is the PEP image on Fargate behind a load balancer. The
+service's *PEP cluster* (shared configuration, `create-pep-cluster`) is used
+as it is: `provision.sh` creates one of the stack's name and adds the
+members. `docs/v1.2.x/aws-cluster.md`, *A remote PEP cluster*, is the user's
+half.
+
+**IT WAS FIRST BUILT CHAINED TO THE iya-sts ENVIRONMENT, AND rcbj REVERSED
+THAT THE SAME DAY** ("No one would build something like this. Make the
+remote pep-cluster a separate environment. don't chain it to the iya-sts
+cluster's environment … I want the full aws waf in front of its load
+balancer"). The chained version read `environment/`'s state, put its
+listeners on testidp's NLB beside the service's and its rules on testidp's
+two groups, and reached the service at the name testidp's private zone
+resolved inside the VPC. What showed it was wrong: TLS passed through the
+NLB, so a browser saw EACH MEMBER'S OWN realm-issued certificate, and every
+redeploy moved a source-IP-sticky browser to the other member and the other
+certificate. Nothing of that version remains but this paragraph.
+
+**WHAT IT IS NOW.** Its own VPC (`vpc_cidr`, peered with nothing), two
+zones, an internet-facing ALB in the public subnets, the members in the
+private subnets with no public address, ONE NAT gateway, its own ECS
+cluster, its own execution role. It reads no remote state: the identity
+service is `idp_url`, its public base URL, dialled over the internet. A PEP
+environment is named by TF_ENV like any other (`testpep`), its values in
+`pep-cluster/envs/<env>.tfvars`, its state at
+`environment/<env>/pep-cluster/<cluster>.tfstate` (the one prefix the
+deployer may write). **It is not a dependent of any iya-sts environment**,
+so `destroy_dependent_stacks` does not know it, and `entrypoint.sh` refuses
+a PEP environment named like a multi-cell iya-sts one.
+
+**AN ALB, BECAUSE AWS WAF ATTACHES TO NOTHING ELSE A LOAD BALANCER CAN BE.**
+WAF goes on an ALB, CloudFront or API Gateway, never an NLB. So the ALB
+ENDS TLS with a public ACM certificate for `public_hostname` (made and
+DNS-validated here; not the iya-sts `certificate/` stack's exportable one,
+because nothing exports it) and re-encrypts to each member's realm-issued
+pair, which an ALB does not verify. A browser sees one certificate whatever
+member answers, and the proxy's affinity is the ALB's own cookie
+(`lb_cookie`, a day) rather than the client's address. The cost: no client
+certificate reaches a member, so an AuthZEN caller admitted by mutual TLS
+cannot use the published decision API (`publish_decision_api`).
+
+**THE WAF (`waf.tf`).** Regional, on the ALB: AWS's IP reputation list,
+known bad inputs and the common rule set (SizeRestrictions_BODY COUNTED:
+the proxy forwards an application's own POSTs), a per-address rate limit,
+then an ALLOW for `allowed_cidrs`, default BLOCK — testidp's allowlist
+posture. The managed groups come BEFORE the allow, because an allow ends
+evaluation and a group after it would see nothing. The ALB's security group
+admits `allowed_cidrs` as well; the WAF is the rule, the group the floor.
+
+**ONE EGRESS ADDRESS, AND THE IDENTITY SERVICE MUST ADMIT IT.** testidp's
+CloudFront WAF and NLB group admit only its `allowed_cidrs`, so the members'
+pulls are refused until `egress_ip` is added there (an apply of testidp with
+it in ALLOWED_CIDR). A member keeps retrying with its backoff in the
+meantime. One NAT gateway, not one per zone: one address to admit, one
+hourly charge, and a zone outage costs only pulls — a member keeps enforcing
+what it last pulled.
+
+**THE NUDGE IS OFF UNLESS THE IDENTITY SERVICE HAS FIXED ADDRESSES**
+(`notify_cidrs`). The service nudges a PEP by dialling it, which here means
+the ALB. With `notify_cidrs`, each member gets `notify_port_base + n` on the
+ALB, admitted only from those addresses (security group and WAF), and
+advertises `https://<public_hostname>:<port>/notify` — the ALB's public
+certificate names that host and the service's store trusts a public CA. An
+iya-sts environment's nodes leave from task addresses that change with every
+start, so testidp has none to give, and there is NO switch in the PEP to
+advertise nothing (it derives `https://<first cert name>:9443/notify`). So
+`provision.sh` calls `xacml/disable-pep` (*Stop nudging*) on each member's
+row instead, and the members converge on their 15-second poll. A nudge
+admitted from anywhere was refused: it is an unauthenticated request that
+makes a PEP pull.
+
+**NO PRIVATE KEY IN ANY STATE.** The issue's rule. Each member's secret,
+`iya-sts/<pep env>/pep/<cluster>/<member>`, is created and written by
+`provision.sh`; the stack reads it with `aws_secretsmanager_secret`, which
+returns metadata only, and the task definition carries `valueFrom`
+references to four of its JSON members. The container's own `sh -c` writes
+them to `/run/pep` and execs `xacml-pep`. No task role (the PEP calls no AWS
+API). `assertion_cert` is a fifth member the task never reads: it is what
+makes `register-remote-pep.js` idempotent across runs.
+
+**TWO PROVISIONING PASSES AROUND ONE APPLY**, because the realm issues a
+listener pair only to a PEP that has registered (`docs/v1.2.x/remote-pep.md`,
+*An HTTPS listener*). Until the second pass a member has no 9443, so: **no
+container health check** (the image's own reports a pairless PEP unhealthy,
+and ECS would replace an essential container on that), and
+**`health_check_grace_seconds`, 900**, keeps ECS from replacing it on the
+ALB's failing checks. The second pass forces a new deployment of each member
+it issued a pair to, and stops nudging the rows that now exist.
+
+**EVERY TARGET GROUP HEALTH-CHECKS THE MEMBER'S 9443 /healthcheck**: the
+proxy listener answers only once a route exists, and a member with no route
+is still live.
+
+**THE COMPANION IS A SIDECAR, NOT A SERVICE (`companion = true`, rcbj
+2026-11-23: "deploy the companion pep-app to the remote pep cluster").**
+`/pep-app/protected` and `/whoami` take the person from identity HEADERS the
+proxy sets, which is why the local cluster compose publishes no port for it
+(#1972). On Fargate the equivalent is a container in each member's task: the
+route's one upstream, `http://127.0.0.1:9700`, is each member's own
+companion, and no rule names 9700. It is `essential = false`, the task grows
+to 512/1024 for the second node process, and it is given no bootstrap
+secret, so it holds no management power. `provision.sh --pep-app` runs the
+utility's step 8 with the first member only and REDACTS the line where the
+utility prints the new client secret: the PEP receives it on its own pull.
+
+**A TEMPORARY PUBLIC ROUTE LEAVES ITS POLICY BEHIND.** Checking the
+proxy→companion hop without a sign-in (product mode needs a password and
+MFA) was done with a public `/pep-app/public` route saved IN FRONT of
+`/pep-app` (the first route that matches wins); removing it from the
+document did not remove its generated `pepc-<cluster>-<route>` policy,
+which took `POST /admin-api/xacml/delete` with its name.
+
+**`foundation/` owes two things for the deployer role** (the root account
+applies without them): the regional WAF and ALB association grant
+(`WafRegionalOnlyThisProjectsNames`, `AlbSetWebAcl`) and `test-pep.iyasec.io`
+in `public_dns`; and, for `autoscaling_max`, `EcsServiceAutoScaling` and the
+`ecs.application-autoscaling` service-linked role. Application Auto Scaling
+owns a shared service's desired count, so `ignore_changes = [desired_count]`.
+
+**What was checked, 2026-11-23** (testpep, two per-instance members and the
+companion, images `b63b1ef04719`, pulling from testidp): the apply built 46
+resources in two goes (a security-group description may not hold an
+apostrophe); both members registered with testidp through the NAT address
+once testidp admitted it, and pulled; both target groups healthy; the
+browser sees `CN = test-pep.iyasec.io` from Amazon's CA;
+`/pep-app/protected` answered a browser 302 to testidp's authorization
+endpoint with a PAR `request_uri`; `GET /` on 9443 round-robined. A request
+on an open connection from rcbj's machine took 0.28 s against a 0.21 s TCP
+connect: the time is the distance to us-west-2, not the stack. **A WHOLE
+SIGN-IN, in a real headless Chrome over CDP** (a throwaway person holding
+`pep-app`, deleted afterwards): the forced first password change, an
+authenticator app enrolled, consent, the member's callback, and
+`/pep-app/protected` answered by the companion with `X-Remote-User`,
+`X-Iya-Auth: session` and `X-Iya-Amr: pwd,otp`; a second page on the same
+proxy session; 14 s in all. **A script cannot stand in for that browser**:
+the same steps in node's `fetch` were rated HIGH (`automated-client`) by
+the risk engine and refused, which is the engine working. The members'
+CAEP/RISC receiver started only after the `pep-app` client was given
+`client_credentials`, `ssf.read`/`ssf.manage` AND the `SSF_READ`/
+`SSF_MANAGE` roles (`STS-XPEP-0094` until then); `register-remote-pep.js`
+now does all three. Not exercised: `shared` mode and autoscaling,
+`notify_cidrs`. `tests/render.tftest.hcl` holds the shapes offline.
 
 ## The deployer's permissions, and how to extend them
 

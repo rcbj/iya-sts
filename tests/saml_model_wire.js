@@ -64,6 +64,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'saml_model_wire',
   level: process.env.LOG_LEVEL || 'info' });
+const wireRandom = require('./protocol/wire_random.js');
 
 const ROOT = path.join(__dirname, '..');
 const SNAPSHOT = path.join(__dirname, 'saml_model_wire.snapshot.json');
@@ -147,7 +148,8 @@ function childMain() {
               .indexOf(name) >= 0 ? '<value>' : value;
         });
         out['location.path'] = url.origin + url.pathname;
-      } catch (e) {
+      } catch {
+        // Not a URL: the fallback below stands for it.
         out['location.unparsed'] = location;
       }
     }
@@ -514,7 +516,8 @@ function childMain() {
         try {
           return new URL(String(art.headers.location || ''))
             .searchParams.get('SAMLart') || '';
-        } catch (e) {
+        } catch {
+          // Not a URL: the fallback below stands for it.
           return '';
         }
       })();
@@ -643,7 +646,8 @@ function childMain() {
             xml = parsed.searchParams.get('SAMLRequest')
               ? decodeMessage(parsed.searchParams.get('SAMLRequest'), true)
               : '';
-          } catch (e) {
+          } catch {
+            // Not a URL: the fallback below stands for it.
             xml = '';
           }
           return { party: one && one.entityId, from: one && one.from,
@@ -704,7 +708,8 @@ function childMain() {
         try {
           return new URL(String(art11.headers.location || ''))
             .searchParams.get('SAMLart') || '';
-        } catch (e) {
+        } catch {
+          // Not a URL: the fallback below stands for it.
           return '';
         }
       })();
@@ -828,6 +833,11 @@ function normalise(record) {
   const opaque = new RegExp('(<(?:[A-Za-z0-9]+:)?(?:' + OPAQUE.join('|') +
                             ')(?:\\s[^>]*)?>)[^<]*(</)', 'g');
   const PATTERNS = [
+    // A PAGE'S SCRIPTS BY HASH AND NONCE (#2402): the nonce differs per
+    // response and the hash per build; tests/script_integrity.js checks
+    // both, so here each is a placeholder.
+    ['scripts', /'nonce-[A-Za-z0-9_-]+'( 'sha384-[A-Za-z0-9+/=]+')+/g],
+    ['sri', /integrity=\\"sha384-[A-Za-z0-9+/=]+\\" nonce=\\"[A-Za-z0-9_-]+\\"/g],
     // THE PAGE FOOTER (2026-11-14), on every shell and error page: its
     // version and build line differ per build, and what it holds is
     // `tests/page_footer.js`'s to check, so here it is one placeholder.
@@ -845,6 +855,12 @@ function normalise(record) {
     // A page's incident number, a held request's and a pending sign-in's
     // handle.
     ['incident', /(Incident ID<\/dt><dd><code>)\d+/g],
+    // AN ERROR PAGE'S SESSION, BY NAME: the session's sid is random, and
+    // `random` below needs a capital AND a digit, which a random sid
+    // sometimes lacks, and the page then differed from the snapshot (unit
+    // runs of #2640 and #2643, 2026-12-11). Written as `<random>`, which is
+    // what the snapshot recorded.
+    ['session', /(Session<\/dt><dd><code>)[^<]+/g],
     ['handle', /\b(authn|rid|fid)=[A-Za-z0-9_-]{12,}/g],
     // The step's text is JSON.stringify()'s, with no space after a colon:
     // until #1579 this read `": "` and never matched, so a handle with no
@@ -855,7 +871,17 @@ function normalise(record) {
     // its intermediate when the first document is signed (seen under
     // load). The chain is the PKI's, not SAML's, so it is one placeholder.
     ['chain', /(<ds:X509Certificate><opaque><\/ds:X509Certificate>)+/g],
+    // THE SIZE A POST-BINDING PAGE REPORTS of the message it posts: it
+    // carries the signer's chain, and since #2529 that chain is ECDSA-signed
+    // certificates, whose DER signatures differ in length by a byte or two
+    // from one build of the authority to the next.
+    ['size', /(<code>(?:SAMLResponse|SAMLRequest)<\/code>, )\d+( base64)/g],
     ['hex', /\b[0-9a-f]{24,}\b/g],
+    // The consent screen's handle, by name: `random` below needs a capital
+    // AND a digit, and a 24-character base64url handle has no digit about
+    // one time in sixty (PR #2030's unit run: `consent=VOOoXhVkDgo-oGiW…`).
+    // Written as `<random>`, which is what the snapshot recorded.
+    ['random', /\bconsent=[A-Za-z0-9_-]{16,}/g],
     ['random', /(?<![A-Za-z0-9_+/=-])(?=[A-Za-z0-9_+/=-]*[A-Z])(?=[A-Za-z0-9_+/=-]*[0-9])[A-Za-z0-9_+/=-]{24,}/g]
   ];
   const wire = record.wire.map(function (one) {
@@ -868,10 +894,14 @@ function normalise(record) {
         text = text.replace(pair[1], 'value=\\"<value>\\"');
       } else if (pair[0] === 'incident') {
         text = text.replace(pair[1], '$1<incident>');
+      } else if (pair[0] === 'session') {
+        text = text.replace(pair[1], '$1<random>');
       } else if (pair[0] === 'handle') {
         text = text.replace(pair[1], '$1=<handle>');
       } else if (pair[0] === 'handleParam') {
         text = text.replace(pair[1], '$1<handle>');
+      } else if (pair[0] === 'size') {
+        text = text.replace(pair[1], '$1<size>$2');
       } else if (pair[0] === 'chain') {
         text = text.replace(pair[1], '<chain>');
       } else if (pair[0] === 'nameid') {
@@ -927,6 +957,14 @@ function firstDifference(a, b, where) {
     log.debug("Leaving firstDifference(). Equal.");
     return null;
   }
+  // A RECORDED `<random>` ACCEPTS ANY RANDOM VALUE IN ITS PLACE (#2654):
+  // a value the `random` pattern missed this run is not a difference.
+  if (wireRandom.matches(a, b)) {
+    log.info("A recorded <random> at " + where + " held a value the " +
+             "`random` pattern did not mask; it wants a name in normalise().");
+    log.debug("Leaving firstDifference(). A recorded random value.");
+    return null;
+  }
   if (a && b && typeof a === 'object' && typeof b === 'object') {
     const keys = Array.from(new Set(Object.keys(a).concat(Object.keys(b))));
     for (let i = 0; i < keys.length; i++) {
@@ -937,10 +975,32 @@ function firstDifference(a, b, where) {
         return inner;
       }
     }
+    // Every member matched, some through a recorded `<random>`: equal,
+    // unless the members are in another order, which is still reported.
+    if (JSON.stringify(Object.keys(a)) === JSON.stringify(Object.keys(b))) {
+      log.debug("Leaving firstDifference(). Equal member by member.");
+      return null;
+    }
+  }
+  // TWO STRINGS ARE SHOWN AROUND THE FIRST CHARACTER THAT DIFFERS (#1590
+  // P1): a page differing past its first 400 characters printed two equal
+  // prefixes, and a difference seen once in CI could not be read.
+  if (typeof a === 'string' && typeof b === 'string') {
+    let at = 0;
+    while (at < a.length && at < b.length && a[at] === b[at]) {
+      at++;
+    }
+    const from = Math.max(0, at - 120);
+    log.debug("Leaving firstDifference(). Two strings.");
+    return where + ' differs at character ' + at + ': ' +
+      JSON.stringify(b.slice(from, at + 280)) + ' where ' +
+      JSON.stringify(a.slice(from, at + 280)) + ' was recorded';
   }
   log.debug("Leaving firstDifference().");
-  return where + ': ' + JSON.stringify(b).slice(0, 400) + ' where ' +
-    JSON.stringify(a).slice(0, 400) + ' was recorded';
+  // String(): JSON.stringify(undefined) is undefined, and a member present on
+  // one side only is exactly the difference this is asked to name.
+  return where + ': ' + String(JSON.stringify(b)).slice(0, 400) + ' where ' +
+    String(JSON.stringify(a)).slice(0, 400) + ' was recorded';
 }
 
 // The SAML messages of every recorded step, decoded: what

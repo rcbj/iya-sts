@@ -151,7 +151,6 @@
 // that has to be asked for is the better shape as well as the only one left.
 // ---------------------------------------------------------------------------
 
-const https = require('https');
 const tls = require('tls');
 const fs = require('fs');
 // The RSA keygen-and-self-sign skeleton this shares with `common/helpers.js`
@@ -165,6 +164,7 @@ const helpers = require('../common/helpers');
 // `GET /tls/sign-in`, which starts a session and must not answer before that
 // session has committed. A library; app.js has already loaded it.
 const clusterBarrier = require('../cluster/cluster_barrier');
+const HttpStatus = require('../common/http_status');
 
 // The input validator was required here for the two `/tls` pages' one
 // parameter; both pages were deleted by #597, and nothing else here takes a
@@ -196,6 +196,8 @@ const authn = require('../authn/authn');
 // ordinary routes and mark the response.
 const audit = require('../common/audit');
 const errorCodes = require('../common/error_codes');
+// The sign-in screen's certificate refusals as catalog sentences (#2006).
+const Sentence = require('../common/sentence');
 // #507: the master-secret digest a TLS 1.2 ticket's name is kept under is
 // `stsCrypto.sha256Hex()` (every digest goes through common/crypto.js,
 // tests/crypto_centralised.js), and this is the room-maker for its
@@ -231,7 +233,8 @@ const TLS_IPS = config.value('tls.ips');
 // A truststore is a list of anchors, not a certificate store dump. The cap is
 // generous for any private PKI and stops a caller handing over a body that
 // costs more to parse than the handshakes it will be used for.
-const MAX_ANCHORS = 32;
+const TlsProperties = require('./properties');
+const MAX_ANCHORS = TlsProperties.MAX_ANCHORS;
 // The anchors of each listener's own trustAnchorsFile (#429), by path.
 const listenerFileCache = new Map();
 
@@ -699,8 +702,35 @@ function policyWriteRule(key, parsed) {
   return null;
 }
 
+// `tls.certificateAlgorithms` NAMES AT MOST ONE OF EACH KEY TYPE (#2681):
+// OpenSSL keeps one certificate per key type in a context, so a second RSA
+// size or a second ECDSA curve would replace the first in silence. Refused
+// at every write door with STS-TLS-0103; the start refuses the same value
+// from the environment or a file (buildServerCertificates()).
+function certificateAlgorithmsWriteRule(key, parsed) {
+  log.debug("Entering certificateAlgorithmsWriteRule(). " + key);
+  if (key !== 'tls.certificateAlgorithms') {
+    log.debug("Leaving certificateAlgorithmsWriteRule(). Not this row.");
+    return null;
+  }
+  const values = (Array.isArray(parsed) ? parsed
+    : String(parsed || '').split(',')).map(function (one) {
+    return String(one || '').trim();
+  }).filter(Boolean);
+  const problem = values.length
+    ? stsCrypto.tlsCertificateAlgorithmsProblem(values) : '';
+  if (problem) {
+    log.debug("Leaving certificateAlgorithmsWriteRule(). Refused.");
+    return { problem: '"tls.certificateAlgorithms" cannot be served: ' +
+                      problem + '.', code: 'STS-TLS-0103' };
+  }
+  log.debug("Leaving certificateAlgorithmsWriteRule().");
+  return null;
+}
+
 if (typeof config.addWriteRule === 'function') {
   config.addWriteRule(policyWriteRule);
+  config.addWriteRule(certificateAlgorithmsWriteRule);
 }
 
 (function checkProtocolOptions() {
@@ -799,7 +829,6 @@ if (typeof config.addWriteRule === 'function') {
 // State every registered listener shares (the two this module owned until
 // 2026-09-16, and now the main port and the debugger's).
 let anchors = [];
-let listenError = null;
 
 // ---------------------------------------------------------------------------
 // The server certificate.
@@ -970,9 +999,13 @@ function selfSignedOrganization() {
   return String(config.value('tls.selfSignedOrganization') || 'iya-sts');
 }
 
-function makeServerCertificate() {
-  log.debug('Entering makeServerCertificate().');
-  const handed = handedInCertificate();
+// `bits` is an `rsa-N` entry's size (#2681); the bare `rsa` entry passes
+// none and takes `tls.selfSignedKeyBits`. `own` makes one even in a process
+// that was handed the front process's certificate: that one is the FIRST
+// entry's (buildServerCertificates()), whatever its key.
+function makeServerCertificate(bits, own) {
+  log.debug('Entering makeServerCertificate(). bits=' + (bits || 'setting'));
+  const handed = own ? null : handedInCertificate();
   if (handed) {
     log.debug('Leaving makeServerCertificate(). Handed in.');
     return handed;
@@ -992,7 +1025,7 @@ function makeServerCertificate() {
     // literals 2048, 2 and 'iya-sts' this call used to carry — the last of
     // which became 'sts' when the product name in every identifier this
     // service emits was renamed, the same day.
-    bits: config.value('tls.selfSignedKeyBits'),
+    bits: bits || config.value('tls.selfSignedKeyBits'),
     commonName: TLS_HOSTNAMES[0] || 'localhost',
     organizationName: selfSignedOrganization(),
     // The LEADING BYTE of a random serial; '02' is the signing key's. Two
@@ -1033,19 +1066,6 @@ function makeServerCertificate() {
     fingerprint256: fingerprintOf(pem),
     notAfter: keys.notAfter.toISOString()
   };
-}
-
-// The extra sentence a bootstrap instruction needs when there is no plain port
-// left to bootstrap from. Empty in the ordinary case, so it can be appended
-// unconditionally.
-function bootstrapNote() {
-  log.debug("Entering bootstrapNote().");
-  log.debug("Leaving bootstrapNote().");
-  return config.value('global.https')
-    ? ' That port is HTTPS too (global.https), so the first fetch has to be ' +
-      'made without verifying the certificate — curl -k, or its equivalent — ' +
-      'since this is where the certificate to verify with comes from.'
-    : '';
 }
 
 // WHAT THIS SERVICE'S CERTIFICATE IS, in a phrase another module can put in
@@ -1112,7 +1132,7 @@ function fingerprintOf(pem) {
 //
 // The ML-DSA certificate is built by common/crypto.js's own encoder over
 // node's OpenSSL, not by node-forge (which cannot represent the key) and not
-// by anything vendored from the debugger (which would make the two sides share
+// by the debugger's own PKI reading (which would make the two sides share
 // one reading of RFC 9881 — see the note on selfSignedMlDsaCertificate()).
 //
 // WHAT IT COSTS, and it is the reason the default is RSA alone: an ML-DSA
@@ -1121,15 +1141,23 @@ function fingerprintOf(pem) {
 // 22.04's) cannot even print one. A client that offers no ML-DSA signature
 // algorithm gets `no suitable signature algorithm` if there is no classical
 // certificate to fall back to.
+//
+// **AND SINCE #2681 (2026-12-12) THE ECDSA AND EdDSA ONES TOO**: P-256,
+// P-384, P-521, Ed25519 and Ed448 are made by the same builder over node's
+// OpenSSL (`selfSignedServerCertificate()`), self-signed only until
+// `pki.start()` certifies them under the TLS Issuing CA exactly as the ML-DSA
+// ones are. The function keeps its name because #264's notes and the tests
+// name it.
 function makeMlDsaServerCertificate(algorithm) {
   log.debug('Entering makeMlDsaServerCertificate(). algorithm=' + algorithm);
-  const built = stsCrypto.selfSignedMlDsaCertificate({
+  const built = stsCrypto.selfSignedServerCertificate({
     algorithm: algorithm,
     commonName: TLS_HOSTNAMES[0] || 'localhost',
     organizationName: selfSignedOrganization(),
-    // The leading byte of a random serial, for the reason above: '04' is this
-    // one, so a capture still says which certificate it is looking at.
-    serialPrefix: '04',
+    // The leading byte of a random serial, for the reason above: '04' is
+    // the ML-DSA one and '05' the ECDSA and EdDSA ones, so a capture still
+    // says which certificate it is looking at.
+    serialPrefix: stsCrypto.ML_DSA_OIDS[algorithm] ? '04' : '05',
     years: config.value('tls.selfSignedValidityYears'),
     dnsNames: TLS_HOSTNAMES,
     ipAddresses: TLS_IPS
@@ -1219,7 +1247,8 @@ function suppliedServerCertificate() {
   // surfaces as an OpenSSL message three layers down.
   let pair = false;
   try {
-    pair = leaf.checkPrivateKey(stsCrypto.privateKeyFrom(keyPem));
+    pair = stsCrypto.certificateHoldsPrivateKey(leaf,
+      stsCrypto.privateKeyFrom(keyPem));
   } catch (e) {
     throw new Error(errorCodes.tag('STS-TLS-0005') +
       'tls: ' + keyFile + ' is not a readable private key: ' +
@@ -1385,10 +1414,58 @@ const SERVER_CERTIFICATES = (function buildServerCertificates() {
     .filter(function (name) {
       return !!name;
     });
+  // **TWO OF ONE KEY TYPE STOP THE SERVICE (#2681, STS-TLS-0103).** OpenSSL
+  // keeps one certificate per key type in a context, so `rsa,rsa-4096` or
+  // `ec-p256,ec-p384` would serve one of the two in silence. The write rule
+  // below refuses it at every door; a value from the environment or a file
+  // reached here without one, and is refused here as checkProtocolOptions()
+  // refuses its own. An unknown spelling is still only warned about, below.
+  const known = wanted.filter(function (name) {
+    return !!stsCrypto.tlsCertificateAlgorithm(name);
+  });
+  const clash = known.length
+    ? stsCrypto.tlsCertificateAlgorithmsProblem(known) : '';
+  if (clash) {
+    log.fatal(errorCodes.tag('STS-TLS-0103') + 'tls: NOT STARTING. ' +
+              'tls.certificateAlgorithms (STS_TLS_CERT_ALGS) cannot be ' +
+              'served: ' + clash + '.');
+    process.exit(1);
+  }
   const built = [];
+  // A HANDED-IN PROCESS (a request worker) presents the front process's
+  // certificate as its FIRST, whatever its key (#2681): until then only an
+  // `rsa` entry took it, so a list whose first entry was ML-DSA had a worker
+  // make, and certify under a Root of its own, a first certificate nothing
+  // presents — the state *A WORKER IS HANDED THE CERTIFICATE* exists to end.
+  const handed = handedInCertificate();
   (wanted.length ? wanted : ['rsa']).forEach(function (name) {
-    if (name === 'rsa') {
-      built.push(Object.assign({ algorithm: 'rsa' }, makeServerCertificate()));
+    const row = stsCrypto.tlsCertificateAlgorithm(name);
+    // THE FIRST ENTRY THIS RUNTIME CAN BUILD, as the front process chose it
+    // (#2737): with `ml-dsa-65,rsa` on a runtime without ML-DSA the front
+    // skipped ML-DSA and handed over its RSA certificate, which a worker
+    // took at `ml-dsa-65` and labelled so, then built a second RSA one.
+    const buildable = !!row &&
+      !(row.family === 'ml-dsa' && !stsCrypto.mlDsaAvailable());
+    if (buildable && handed && !built.length) {
+      built.push(Object.assign({}, handed, { algorithm: name }));
+      return;
+    }
+    if (!row) {
+      // Named and ignored rather than fatal: this is a mock, and a typo in a
+      // certificate algorithm should not stop the whole service from starting
+      // — but it must be loud, because the alternative is a listener quietly
+      // presenting one fewer certificate than the operator asked for.
+      log.warn('tls: ignoring unknown certificate algorithm "' + name +
+               '". Known: ' + stsCrypto.tlsCertificateAlgorithmIds()
+                 .join(', ') + '.');
+      return;
+    }
+    if (row.family === 'rsa') {
+      // `rsa` takes tls.selfSignedKeyBits; `rsa-3072` and its siblings name
+      // their own size and override that setting for this leaf (#2681).
+      built.push(Object.assign({ algorithm: name },
+                               makeServerCertificate(row.bits || 0,
+                                                     built.length > 0)));
       return;
     }
     // THE RUNTIME BEFORE THE SPELLING. An ML-DSA certificate needs node's
@@ -1397,28 +1474,18 @@ const SERVER_CERTIFICATES = (function buildServerCertificates() {
     // `ml-dsa-65` used to throw out of a `require` and take the whole service
     // down before it bound anything, which is the failure the root CLAUDE.md's
     // rule about listeners exists to prevent. It is warned about and skipped
-    // for the same reason an unknown spelling below is: this is a mock, and a
+    // for the same reason an unknown spelling above is: this is a mock, and a
     // certificate algorithm the interpreter cannot produce must not stop the
     // other sixteen protocol families from starting. The fall-back to rsa is
     // the `if (!built.length)` below, so a service configured for ML-DSA alone
     // still listens.
-    if (stsCrypto.ML_DSA_OIDS[name] && !stsCrypto.mlDsaAvailable()) {
+    if (row.family === 'ml-dsa' && !stsCrypto.mlDsaAvailable()) {
       log.warn('tls: "' + name + '" was asked for and this runtime cannot ' +
                'build an ML-DSA certificate — node ' + process.versions.node +
                ' is linked against OpenSSL ' + process.versions.openssl +
                ' and ML-DSA needs 3.5, which is node 24. The listener will ' +
                'present the certificates it CAN build; /tls and ' +
                '/admin/crypto-metadata report what it is really serving.');
-      return;
-    }
-    if (!stsCrypto.ML_DSA_OIDS[name]) {
-      // Named and ignored rather than fatal: this is a mock, and a typo in a
-      // certificate algorithm should not stop the whole service from starting
-      // — but it must be loud, because the alternative is a listener quietly
-      // presenting one fewer certificate than the operator asked for.
-      log.warn('tls: ignoring unknown certificate algorithm "' + name +
-               '". Known: rsa, ' + Object.keys(stsCrypto.ML_DSA_OIDS)
-                 .join(', ') + '.');
       return;
     }
     built.push(makeMlDsaServerCertificate(name));
@@ -1559,16 +1626,38 @@ function storedKeyProblem(unit, held) {
     return 'the key will not parse (' + ((e && e.message) || e) + ')';
   }
   const type = String(key.asymmetricKeyType || '');
-  if (unit === 'rsa') {
+  const row = stsCrypto.tlsCertificateAlgorithm(unit);
+  if (row && row.family === 'rsa') {
     const bits = Number((key.asymmetricKeyDetails || {}).modulusLength || 0);
-    const wanted = Number(config.value('tls.selfSignedKeyBits'));
+    // `rsa` is tls.selfSignedKeyBits; `rsa-3072` and its siblings their own
+    // size (#2681).
+    const wanted = row.bits || Number(config.value('tls.selfSignedKeyBits'));
     if (type !== 'rsa') {
       log.debug("Leaving storedKeyProblem(). Not RSA.");
       return 'it is a ' + (type || 'unknown') + ' key, not RSA';
     }
     if (bits !== wanted) {
       log.debug("Leaving storedKeyProblem(). Another size.");
-      return 'it is ' + bits + ' bits and tls.selfSignedKeyBits is ' + wanted;
+      return 'it is ' + bits + ' bits and ' + (row.bits ? unit + ' is '
+        : 'tls.selfSignedKeyBits is ') + wanted;
+    }
+    log.debug("Leaving storedKeyProblem(). Fits.");
+    return '';
+  }
+  if (row && row.family === 'ec') {
+    // Node names a curve by OpenSSL's short name: prime256v1, secp384r1,
+    // secp521r1.
+    const curve = String((key.asymmetricKeyDetails || {}).namedCurve || '');
+    const wantedCurve = { 'P-256': 'prime256v1', 'P-384': 'secp384r1',
+                          'P-521': 'secp521r1' }[String(row.curve)];
+    if (type !== 'ec') {
+      log.debug("Leaving storedKeyProblem(). Not EC.");
+      return 'it is a ' + (type || 'unknown') + ' key, not ECDSA';
+    }
+    if (curve !== wantedCurve) {
+      log.debug("Leaving storedKeyProblem(). Another curve.");
+      return 'it is on the curve ' + (curve || 'unknown') + ', not ' +
+        row.curve;
     }
     log.debug("Leaving storedKeyProblem(). Fits.");
     return '';
@@ -1617,8 +1706,9 @@ function settleListenerKey(record) {
   const row = { unit: unit, node: listenerNodeName(),
                 privateKeyPem: record.nodeKeyPem,
                 createdAt: new Date().toISOString() };
-  if (unit === 'rsa') {
-    row.bits = Number(config.value('tls.selfSignedKeyBits'));
+  const algorithm = stsCrypto.tlsCertificateAlgorithm(unit);
+  if (algorithm && algorithm.family === 'rsa') {
+    row.bits = algorithm.bits || Number(config.value('tls.selfSignedKeyBits'));
   }
   listenerKeys.set(name, row);
   log.debug("Leaving settleListenerKey(). Made at this start.");
@@ -1631,15 +1721,17 @@ function settleListenerKey(record) {
 // a held certificate stale.
 function listenerIssuance(record) {
   log.debug("Entering listenerIssuance(). " + record.algorithm);
-  const mlDsa = !!stsCrypto.ML_DSA_OIDS[record.algorithm];
+  const row = stsCrypto.tlsCertificateAlgorithm(record.algorithm);
+  const rsa = !row || row.family === 'rsa';
   log.debug("Leaving listenerIssuance().");
   return {
     commonName: TLS_HOSTNAMES[0] || 'localhost',
-    // digitalSignature ALONE for ML-DSA: such a key cannot encipher anything,
-    // and TLS 1.3 — the only version that negotiates one — needs nothing else
-    // of a server certificate's key.
-    keyUsage: mlDsa ? ['digitalSignature']
-                    : ['digitalSignature', 'keyEncipherment'],
+    // digitalSignature ALONE for every key but RSA (#2681; ML-DSA alone
+    // until then): an ML-DSA, ECDSA or EdDSA key cannot encipher anything,
+    // and a server certificate's key needs nothing else of it — RSA's
+    // keyEncipherment is TLS 1.2's RSA key transport.
+    keyUsage: rsa ? ['digitalSignature', 'keyEncipherment']
+                  : ['digitalSignature'],
     extensions: serverCertificateExtensions()
   };
 }
@@ -1741,6 +1833,32 @@ function heldListenerKeys() {
 // re-issuing it under this mock's Root would be the opposite of what they
 // asked for.
 // ===========================================================================
+// The `alg` and `keyAlg` a listener certificate's registration records
+// (#2681): the JOSE name of what the key signs and the key-material id. The
+// bare `rsa` entry keeps what it always recorded (the mode's RSA size), so a
+// register written before this change reads the same.
+function registrationAlgs(record) {
+  log.debug("Entering registrationAlgs(). " + record.algorithm);
+  const row = stsCrypto.tlsCertificateAlgorithm(record.algorithm);
+  let out;
+  if (!row || row.id === 'rsa') {
+    out = { alg: 'RS256',
+            keyAlg: 'rsa-' + require('../common/mode').defaultRsaBits() };
+  } else if (row.family === 'rsa') {
+    out = { alg: 'RS256', keyAlg: row.id };
+  } else if (row.family === 'ec') {
+    out = { alg: { 'P-256': 'ES256', 'P-384': 'ES384',
+                   'P-521': 'ES512' }[String(row.curve)] || 'ES256',
+            keyAlg: row.id };
+  } else if (row.family === 'eddsa') {
+    out = { alg: 'EdDSA', keyAlg: row.id };
+  } else {
+    out = { alg: row.id.toUpperCase(), keyAlg: row.id };
+  }
+  log.debug("Leaving registrationAlgs(). " + out.alg + '/' + out.keyAlg);
+  return out;
+}
+
 // The extensions every certificate this listener presents is issued with —
 // the RSA one and every ML-DSA one — so the names cannot be carried over for
 // one algorithm and lost for the other.
@@ -2130,12 +2248,13 @@ function notifyCertificateObservers(algorithm) {
   // What it is issued for, in one place with the comparison that decides
   // whether a held certificate still fits (`listenerIssuance()`).
   const rsaIssuance = listenerIssuance(SERVER_CERTIFICATE);
+  const firstAlgs = registrationAlgs(SERVER_CERTIFICATE);
   pki.registerCertifiable({
     scope: pki.PROCESS_SCOPE,
     useCase: 'tls',
     slot: 'server',
-    alg: 'RS256',
-    keyAlg: 'rsa-' + require('../common/mode').defaultRsaBits(),
+    alg: firstAlgs.alg,
+    keyAlg: firstAlgs.keyAlg,
     label: 'TLS server certificate',
     commonName: rsaIssuance.commonName,
     profile: 'tls-server',
@@ -2147,8 +2266,8 @@ function notifyCertificateObservers(algorithm) {
     publicKeyPem: function () {
       log.debug("Entering publicKeyPem().");
       log.debug("Leaving publicKeyPem().");
-      return stsCrypto.publicKeyOf(settleListenerKey(SERVER_CERTIFICATE))
-        .export({ type: 'spki', format: 'pem' });
+      return stsCrypto.exportSpkiPem(
+        stsCrypto.publicKeyOf(settleListenerKey(SERVER_CERTIFICATE)));
     },
     heldCertificate: function () {
       log.debug("Entering heldCertificate().");
@@ -2173,26 +2292,31 @@ function notifyCertificateObservers(algorithm) {
   // `makeMlDsaServerCertificate()`, and what crosses to `common/pki.js`
   // is its public SubjectPublicKeyInfo, exported by that same OpenSSL —
   // so the certificate encoder is handed RFC 9881 octets it did not
-  // write. The ISSUING CA signs; nothing here asks the vendored module to
-  // sign with an ML-DSA key.
+  // write. The ISSUING CA signs; nothing here asks this service's own
+  // X.509 encoder (`x509.js`, since #1280) to sign with an ML-DSA key.
   //
   // A slot per algorithm (`server:ml-dsa-65`) and not a second `server`,
   // because the register's handle is (use case, slot) and two records in
   // one slot would be one overwriting the other at every start.
   // ---------------------------------------------------------------------
+  //
+  // **AND EVERY ECDSA, EdDSA AND SIZED RSA ONE (#2681)**, registered the same
+  // way under its own slot (`server:ec-p384`, `server:ed25519`, …): every
+  // entry of the setting but the first, whatever its key.
   SERVER_CERTIFICATES.filter(function (one) {
     return one !== SERVER_CERTIFICATE &&
-           !!stsCrypto.ML_DSA_OIDS[one.algorithm];
+           !!stsCrypto.tlsCertificateAlgorithm(one.algorithm);
   }).forEach(function (record) {
-    // digitalSignature ALONE, in `listenerIssuance()`: an ML-DSA key cannot
-    // encipher anything.
+    // digitalSignature ALONE, in `listenerIssuance()`, for every key but
+    // RSA: such a key cannot encipher anything.
     const issuance = listenerIssuance(record);
+    const algs = registrationAlgs(record);
     pki.registerCertifiable({
       scope: pki.PROCESS_SCOPE,
       useCase: 'tls',
       slot: 'server:' + record.algorithm,
-      alg: record.algorithm.toUpperCase(),
-      keyAlg: record.algorithm,
+      alg: algs.alg,
+      keyAlg: algs.keyAlg,
       label: 'TLS server certificate (' + record.algorithm + ')',
       commonName: issuance.commonName,
       profile: 'tls-server',
@@ -2202,8 +2326,8 @@ function notifyCertificateObservers(algorithm) {
       publicKeyPem: function () {
         log.debug("Entering publicKeyPem().");
         log.debug("Leaving publicKeyPem().");
-        return stsCrypto.publicKeyOf(settleListenerKey(record))
-          .export({ type: 'spki', format: 'pem' });
+        return stsCrypto.exportSpkiPem(
+          stsCrypto.publicKeyOf(settleListenerKey(record)));
       },
       heldCertificate: function () {
         log.debug("Entering heldCertificate().");
@@ -2278,8 +2402,14 @@ function describePem(pem) {
   // `readable` is the one fact the management door refuses on — see
   // `addAnchors()` — and it is recorded here so that a caller never has to
   // parse a certificate twice to learn whether the first parse worked.
+  // `spkiSha256` (#2080): the SHA-256 of the anchor's SubjectPublicKeyInfo,
+  // which is what a certificate sign-in profile names a CA by
+  // (`certSignIn.profiles`' `issuers`), so the profile editor on
+  // Protocols → PIV can offer the anchors by subject and write the value.
+  // Computed by `crypto.js`, as every digest is; '' where it cannot read the
+  // key.
   let details = { issuer: '', serial: '', notBefore: '', notAfter: '',
-                  ca: false, readable: false };
+                  ca: false, readable: false, spkiSha256: '' };
   try {
     const parsed = stsCrypto.parseCertificate(pem);
     details = {
@@ -2288,7 +2418,8 @@ function describePem(pem) {
       notBefore: new Date(parsed.validFrom).toISOString(),
       notAfter: new Date(parsed.validTo).toISOString(),
       ca: !!parsed.ca,
-      readable: true
+      readable: true,
+      spkiSha256: ''
     };
   } catch (e) {
     // OpenSSL cannot read it, so it is not an anchor OpenSSL will use either.
@@ -2297,6 +2428,17 @@ function describePem(pem) {
     // and `readable: false` says why the rest is blank.
     log.debug('describePem(): OpenSSL could not read the certificate: ' +
               e.message);
+  }
+  if (details.readable) {
+    try {
+      details.spkiSha256 = String(
+        stsCrypto.certificateFacts(pem).spkiSha256 || '');
+    } catch (e) {
+      // A key the facts reader cannot take (a composite, say) is still an
+      // anchor OpenSSL reads; the row says so by an empty digest.
+      log.debug('Caught in describePem(): ' + ((e && e.message) || e));
+      details.spkiSha256 = '';
+    }
   }
   log.debug('Leaving describePem(). subject=' + subject);
   return Object.assign({ pem: pem, subject: subject,
@@ -2326,36 +2468,38 @@ function describePem(pem) {
 // secure context is built, which can be before the certificate authority has
 // started, and a truststore must never be the thing that fails to build.
 // ---------------------------------------------------------------------------
+// The Root, and since #2292 every realm's Intermediate and client Issuing CAs
+// beneath it (`tls_client_certificates.issuerPems()`, which argues why that
+// trusts nothing more): node names each in the CertificateRequest, so a
+// client holding only its leaf finds its issuer there. An anchor somebody
+// added with the same PEM is not added twice.
 function issuedClientCertificateAnchor(trust) {
   log.debug("Entering issuedClientCertificateAnchor().");
-  let pem = '';
+  let pems = [];
   try {
-    pem = require('../common/tls_client_certificates').trustAnchorPem(trust);
+    const issued = require('../common/tls_client_certificates');
+    const root = issued.trustAnchorPem(trust);
+    pems = root ? [root].concat(issued.issuerPems(trust)) : [];
   } catch (e) {
     log.debug("Caught in issuedClientCertificateAnchor(): " +
               ((e && e.message) || e));
-    pem = '';
+    pems = [];
   }
-  const already = !!pem && anchors.some(function (anchor) {
-    return String(anchor.pem).trim() === String(pem).trim();
+  const out = pems.filter(function (pem) {
+    return !anchors.some(function (anchor) {
+      return String(anchor.pem).trim() === String(pem).trim();
+    });
   });
-  log.debug("Leaving issuedClientCertificateAnchor().");
-  return pem && !already ? [pem] : [];
+  log.debug("Leaving issuedClientCertificateAnchor(). " + out.length);
+  return out;
 }
 
-// What the truststore report says about the Root added above, or null in a
-// process with no certificate authority.
-function issuedClientCertificateReport() {
-  log.debug("Entering issuedClientCertificateReport().");
-  let out = null;
-  try {
-    out = require('../common/tls_client_certificates').report();
-  } catch (e) {
-    log.debug("Caught in issuedClientCertificateReport(): " +
-              ((e && e.message) || e));
-    out = null;
-  }
-  log.debug("Leaving issuedClientCertificateReport().");
+// What the issued anchors are now, as one string, so that a change of them
+// re-applies the listeners (#2292).
+function issuedAnchorsSignature() {
+  log.debug("Entering issuedAnchorsSignature().");
+  const out = issuedClientCertificateAnchor().join('');
+  log.debug("Leaving issuedAnchorsSignature().");
   return out;
 }
 
@@ -2432,6 +2576,38 @@ function listenerFileAnchors(file) {
   return listenerFileCache.get(file);
 }
 
+// ---------------------------------------------------------------------------
+// THE `tls-client` USE CASE, WHERE IT IS ASSIGNED (#2118).
+//
+// Unassigned, a listener trusts what it always did — the client truststore,
+// its own file where it names one, and the service Root where
+// `trustIssuedClientCertificates` says so — and `common/truststores.ts`'s
+// default list for `tls-client` describes exactly that. Assigned, it trusts
+// what the assignment resolves to, beside its own file where it names one: a
+// listener's file is that listener's, and stays its own override. Required
+// lazily and answered null on any failure, `issuedClientCertificateAnchor()`'s
+// reason: a truststore must never be the thing that fails to build.
+// ---------------------------------------------------------------------------
+function assignedClientCa(policy) {
+  log.debug("Entering assignedClientCa().");
+  let out = null;
+  try {
+    const truststores = require('../common/truststores');
+    if (truststores.namesFor('tls-client').assigned) {
+      const resolved = truststores.resolve('tls-client',
+        { expandSystem: true });
+      out = resolved.anchors.concat(resolved.intermediates)
+        .concat(policy && policy.trustAnchorsFile
+          ? listenerFileAnchors(policy.trustAnchorsFile) : []);
+    }
+  } catch (e) {
+    log.debug("Caught in assignedClientCa(): " + ((e && e.message) || e));
+    out = null;
+  }
+  log.debug("Leaving assignedClientCa(). " + (out ? out.length : 'default'));
+  return out;
+}
+
 function secureContextOptions(policy) {
   log.debug('Entering secureContextOptions(). anchors=' + anchors.length);
   log.debug('Leaving secureContextOptions().');
@@ -2452,7 +2628,7 @@ function secureContextOptions(policy) {
     // listener shares (/admin/tls/trust), the anchors of its OWN file where it
     // names one — replacing the service's file anchors for it — and the
     // service Root where its trustIssuedClientCertificates says so.
-    ca: anchors.filter(function (anchor) {
+    ca: assignedClientCa(policy) || anchors.filter(function (anchor) {
       return !(policy && policy.trustAnchorsFile) || anchor.source !== 'file';
     }).map(function (anchor) { return anchor.pem; })
       .concat(policy && policy.trustAnchorsFile
@@ -2956,6 +3132,85 @@ function listenerAwaitsBranch() {
   return !chains;
 }
 
+// ---------------------------------------------------------------------------
+// DOES THIS LISTENER PRESENT A CHAIN UNDER THAT ROOT? (#3102, 2026-12-20)
+//
+// `common/request_pool.js` holds a worker's answer that saved the service
+// Root or the process branch until this is true for the Root the answer
+// names — the Root this process holds now is that one, by its SHA-256
+// fingerprint, and every certificate this process serves is current against
+// it (`strandedListenerCertificates()`: the Root signs it and it travels with
+// the branch held here). A listener that is not this process's to make — an
+// operator's `tls.certificateFile`, a worker's handed-in copy — and a process
+// with no Root have nothing to wait for, and answer true.
+// ---------------------------------------------------------------------------
+/**
+ * The SHA-256 fingerprint of the service Root this process holds, upper
+ * case, as node spells it; empty when there is none or it will not parse.
+ *
+ * @returns the fingerprint, or ''
+ */
+function heldRootFingerprint() {
+  log.debug("Entering heldRootFingerprint().");
+  const rootPem = currentRootPem();
+  let held = '';
+  try {
+    held = rootPem
+      ? String(stsCrypto.parseCertificate(rootPem).fingerprint256 || '') : '';
+  } catch (e) {
+    // A Root that will not parse is not one anybody is waiting for.
+    log.debug("Caught in heldRootFingerprint(): " + ((e && e.message) || e));
+    held = '';
+  }
+  log.debug("Leaving heldRootFingerprint().");
+  return held.toUpperCase();
+}
+
+/**
+ * Says whether the service Root this process holds has this SHA-256
+ * fingerprint.
+ *
+ * @param fingerprint - as node spells it
+ * @returns true when it does
+ */
+function holdsRoot(fingerprint) {
+  log.debug("Entering holdsRoot().");
+  const held = heldRootFingerprint();
+  log.debug("Leaving holdsRoot().");
+  return !!held && held === String(fingerprint).toUpperCase();
+}
+
+/**
+ * Says whether every certificate this process's listeners present chains,
+ * through the branch held here, to the service Root with this fingerprint.
+ *
+ * @param fingerprint - the Root's SHA-256 fingerprint, as node spells it;
+ *   empty to accept whichever Root is held
+ * @returns true when it does, or when there is nothing to wait for
+ */
+function listenerChainsTo(fingerprint) {
+  log.debug("Entering listenerChainsTo().");
+  if (!SERVER_CERTIFICATE || SERVER_CERTIFICATE.algorithm === 'supplied' ||
+      SERVER_CERTIFICATE.handedIn) {
+    log.debug("Leaving listenerChainsTo(). Not this process's to make.");
+    return true;
+  }
+  const rootPem = currentRootPem();
+  if (!rootPem) {
+    log.debug("Leaving listenerChainsTo(). No Root.");
+    return true;
+  }
+  if (fingerprint) {
+    if (!holdsRoot(fingerprint)) {
+      log.debug("Leaving listenerChainsTo(). Another Root is held here.");
+      return false;
+    }
+  }
+  const current = !strandedListenerCertificates(rootPem).length;
+  log.debug("Leaving listenerChainsTo(). " + current);
+  return current;
+}
+
 // `options.buildBranch === false` (2026-09-13): a process branch that does not
 // chain to the Root is WAITED FOR rather than rebuilt here. The front process
 // of a dispatched service passes it on every hierarchy a worker publishes —
@@ -3047,6 +3302,271 @@ async function reconcileWithHierarchy(options) {
   log.debug('Leaving reconcileWithHierarchy(). Re-issued.');
   return true;
 }
+
+// ===========================================================================
+// THE LISTENER CERTIFICATE IS RENEWED WHILE THE PROCESS RUNS (#2220, ASVS
+// 5.0.0 L3, key-management.md's Known gaps).
+//
+// `pki.start()` re-issues the listener certificate over the same key when
+// less than a third of its validity is left, and the console's Renew does the
+// same — so a node that ran past that point without a restart presented a
+// certificate nobody renewed until a client saw it expire. The per-process job
+// `tls.server-certificate-renew` asks the same question every hour, of the
+// certificates THIS process's sockets present, and re-issues through the same
+// `pki.certifyRegistered()`, so `takeIssuedCertificate()` puts the new leaf on
+// every socket in the same act (main port, LDAPS, the debugger, the custom
+// listeners' truststores) WITHOUT A RESTART, and the key does not change.
+//
+// **PER PROCESS, AND ONLY THE FRONT PROCESS DOES ANYTHING**, for this file's
+// rule that a socket is held by one process: every node's front process
+// presents a leaf over its OWN listener key (*THE LISTENER KEY IS KEPT PER
+// NODE*), so a cluster job — one node — would renew one node's listener and
+// leave the others. A request worker owns no socket and certified nothing
+// (`certifyServerCertificateUnderPki()`); its run is off, and it is handed the
+// renewed bundle by the front process's pass (`request_pool.js`,
+// `reconcileTheListener({ renew: true })`), the path a rebuilt hierarchy
+// already takes. An operator's `tls.certificateFile` is the operator's to
+// renew, as before.
+//
+// **ON BY DEFAULT, IN BOTH MODES**: it does at the third of the validity what
+// every restart already did, over the same key, so a pin on the key
+// (SubjectPublicKeyInfo) holds across it. `tls.serverCertificateRenewal` off
+// is the way back to "at start and on the console's Renew";
+// `tls.serverCertificateRenewLeadDays` renews earlier than the third.
+// ===========================================================================
+const LISTENER_RENEW_JOB = 'tls.server-certificate-renew';
+const LISTENER_RENEW_EVERY_MS = TlsProperties.LISTENER_RENEW_EVERY_MS;
+let lastListenerRenewal = null;
+
+// The lead `tls.serverCertificateRenewLeadDays` asks for, in milliseconds; 0
+// leaves the third of the validity alone.
+function listenerRenewLeadMs() {
+  log.debug("Entering listenerRenewLeadMs().");
+  const days = Number(config.value('tls.serverCertificateRenewLeadDays'));
+  log.debug("Leaving listenerRenewLeadMs().");
+  return days > 0 ? days * 86400000 : 0;
+}
+
+/**
+ * The listener certificates this process presents that are due for renewal
+ * at `nowMs`: less than a third of the validity left, or inside
+ * `tls.serverCertificateRenewLeadDays`. Pure in its reading of each record.
+ *
+ * @param nowMs - the time, in epoch milliseconds; now when omitted
+ * @returns `{ algorithm, notAfter, why }` per certificate due
+ */
+function listenerCertificatesDue(nowMs) {
+  log.debug("Entering listenerCertificatesDue().");
+  const now = Number(nowMs) || Date.now();
+  const lead = listenerRenewLeadMs();
+  const out = [];
+  listenerCertificatesOwned().forEach(function (one) {
+    if (!one.certPem || one.selfSigned !== false) {
+      return;
+    }
+    let from = 0;
+    let to = 0;
+    try {
+      const read = stsCrypto.parseCertificate(one.certPem);
+      from = new Date(read.validFrom).getTime();
+      to = new Date(read.validTo).getTime();
+    } catch (e) {
+      // Unreadable is not "due": the hierarchy reconcile is what replaces a
+      // certificate this process cannot read back.
+      log.debug("Caught in listenerCertificatesDue(): " +
+                ((e && e.message) || e));
+      return;
+    }
+    const third = !(to - now > (to - from) / 3);
+    const inLead = lead > 0 && !(to - now > lead);
+    if (third || inLead) {
+      out.push({ algorithm: one.algorithm,
+                 notAfter: new Date(to).toISOString(),
+                 why: third ? 'less than a third of its validity remains'
+                            : 'it expires within ' +
+                              'tls.serverCertificateRenewLeadDays' });
+    }
+  });
+  log.debug("Leaving listenerCertificatesDue(). " + out.length + ".");
+  return out;
+}
+
+/**
+ * Why the listener renewal job is off in this process, or ''.
+ *
+ * @returns the reason
+ */
+function listenerRenewalOffReason() {
+  log.debug("Entering listenerRenewalOffReason().");
+  let why = '';
+  if (process.env.STS_REQUEST_WORKER) {
+    why = 'a request worker holds no listener; the front process renews ' +
+          'the certificate and hands it here';
+  } else if (config.value('tls.serverCertificateRenewal') === false) {
+    why = 'tls.serverCertificateRenewal is off';
+  } else if (!SERVER_CERTIFICATE ||
+             SERVER_CERTIFICATE.algorithm === 'supplied') {
+    why = 'the certificate is the operator\'s (tls.certificateFile), and ' +
+          'renewing it is theirs';
+  } else if (SERVER_CERTIFICATE.handedIn) {
+    why = 'this process was handed its certificate and holds no listener';
+  }
+  log.debug("Leaving listenerRenewalOffReason(). " + (why || 'on'));
+  return why;
+}
+
+/**
+ * Renews the listener certificates this process presents that are due,
+ * over the same keys, and puts them on every socket without a restart.
+ * Never rejects. The front process's `request_pool.reconcileTheListener()`
+ * calls it inside its one pass at a time, and hands the result to every
+ * request worker.
+ *
+ * @param nowMs - the time; now when omitted
+ * @returns a promise of `{ renewed, due, why }`
+ */
+async function renewListenerCertificate(nowMs) {
+  log.debug("Entering renewListenerCertificate().");
+  const off = listenerRenewalOffReason();
+  if (off) {
+    lastListenerRenewal = { renewed: false, due: [], why: off };
+    log.debug("Leaving renewListenerCertificate(). Off.");
+    return lastListenerRenewal;
+  }
+  const due = listenerCertificatesDue(nowMs);
+  if (!due.length) {
+    lastListenerRenewal = { renewed: false, due: [], why: 'not due' };
+    log.debug("Leaving renewListenerCertificate(). Not due.");
+    return lastListenerRenewal;
+  }
+  const mine = listenerCertificatesOwned();
+  const was = mine.map(function (one) {
+    return one.fingerprint256;
+  }).join(',');
+  try {
+    // NEVER BUILDS A BRANCH: one stale since this process adopted it is the
+    // hierarchy reconcile's to wait for (`buildBranch: false`'s rule).
+    await require('../common/pki').certifyRegistered({
+      repairBranch: false, renewWithinMs: listenerRenewLeadMs() });
+  } catch (e) {
+    log.error(errorCodes.tag('STS-TLS-0078') + 'tls: the listener ' +
+              'certificate could not be renewed: ' + e.message + '. It ' +
+              'goes on presenting the one it has, which expires ' +
+              due[0].notAfter + '.');
+    audit.record({ action: 'tls.server-certificate.renew',
+                   protocol: 'TLS', channel: 'scheduler',
+                   outcome: 'failure', errorCode: 'STS-TLS-0078',
+                   summary: 'The listener certificate could not be renewed',
+                   detail: { due: due, why: String(e.message || e) } });
+    lastListenerRenewal = { renewed: false, due: due,
+                            why: String(e.message || e) };
+    log.debug("Leaving renewListenerCertificate(). Failed.");
+    return lastListenerRenewal;
+  }
+  const now = mine.map(function (one) {
+    return one.fingerprint256;
+  }).join(',');
+  if (now === was) {
+    log.warn(errorCodes.tag('STS-TLS-0078') + 'tls: the listener ' +
+             'certificate is due for renewal (' + due[0].why + ') and was ' +
+             'not re-issued, so it goes on presenting the one that expires ' +
+             due[0].notAfter + '; see the pki lines above for why.');
+    audit.record({ action: 'tls.server-certificate.renew',
+                   protocol: 'TLS', channel: 'scheduler',
+                   outcome: 'failure', errorCode: 'STS-TLS-0078',
+                   summary: 'The listener certificate is due for renewal ' +
+                            'and was not re-issued',
+                   detail: { due: due } });
+    lastListenerRenewal = { renewed: false, due: due,
+                            why: 'not re-issued' };
+    log.debug("Leaving renewListenerCertificate(). Not re-issued.");
+    return lastListenerRenewal;
+  }
+  audit.record({ action: 'tls.server-certificate.renew',
+                 protocol: 'TLS', channel: 'scheduler', outcome: 'success',
+                 summary: due.length + ' listener certificate(s) renewed ' +
+                          'over the same key',
+                 detail: { due: due,
+                           notAfter: SERVER_CERTIFICATE.notAfter || '' } });
+  log.info('tls: the listener certificate was renewed over the same key (' +
+           due[0].why + ') and is on every socket of this process now; it ' +
+           'expires ' + (SERVER_CERTIFICATE.notAfter || 'later') + '.');
+  lastListenerRenewal = { renewed: true, due: due, why: '' };
+  log.debug("Leaving renewListenerCertificate(). Renewed.");
+  return lastListenerRenewal;
+}
+
+// The job, registered at this module's load in EVERY process
+// (cluster/CLAUDE.md: every process registers the same jobs) and off in a
+// request worker. Its run goes through the front process's one pass at a
+// time, so a renewal never races a hierarchy reconcile on the socket.
+function registerListenerRenewalJob() {
+  log.debug("Entering registerListenerRenewalJob().");
+  let scheduler = null;
+  try {
+    scheduler = require('../cluster/scheduler');
+  } catch (e) {
+    log.debug("Caught in registerListenerRenewalJob(): " +
+              ((e && e.message) || e));
+    scheduler = null;
+  }
+  if (!scheduler || typeof scheduler.register !== 'function' ||
+      scheduler.job(LISTENER_RENEW_JOB)) {
+    log.debug("Leaving registerListenerRenewalJob(). None, or already " +
+              "there.");
+    return false;
+  }
+  scheduler.register({
+    id: LISTENER_RENEW_JOB,
+    title: 'Listener certificate renewal',
+    describe: 'Renews the certificate this process\'s main port, LDAPS and ' +
+              'debugger listeners present, over the same key, once less ' +
+              'than a third of its validity is left or it is inside ' +
+              'tls.serverCertificateRenewLeadDays, and puts it on every ' +
+              'socket without a restart. Runs in every node\'s front ' +
+              'process, which hands the renewed certificate to its request ' +
+              'workers.',
+    owner: 'tls/tls_server.js',
+    kind: 'per-process',
+    everyMs: function () {
+      return LISTENER_RENEW_EVERY_MS;
+    },
+    off: function () {
+      return listenerRenewalOffReason();
+    },
+    manual: true,
+    run: function () {
+      let pass = null;
+      try {
+        pass = require('../common/request_pool')
+          .reconcileTheListener({ renew: true });
+      } catch (e) {
+        // No pool in this process: the renewal alone.
+        log.debug("Caught in a callback in registerListenerRenewalJob(): " +
+                  ((e && e.message) || e));
+        pass = renewListenerCertificate();
+      }
+      return Promise.resolve(pass).then(function () {
+        const done = lastListenerRenewal || { renewed: false, due: [],
+                                              why: 'not run' };
+        return { summary: done.renewed ? 'renewed'
+                                       : (done.due.length ? 'due, not renewed'
+                                                          : 'not due'),
+                 why: done.why || undefined };
+      });
+    }
+  });
+  log.debug("Leaving registerListenerRenewalJob().");
+  return true;
+}
+
+registerListenerRenewalJob();
+
+// THE OCSP STAPLE REFRESH (#2254) is registered by its module's load, here so
+// that every process that loads this one registers it (cluster/CLAUDE.md:
+// every process registers the same jobs). A library that requires nothing
+// of this module at load; it reaches back lazily, at a handshake.
+require('./ocsp_stapling');
 
 // ---------------------------------------------------------------------------
 // WHAT THE FRONT PROCESS HANDS A WORKER, AND WHAT A WORKER DOES WITH A SECOND
@@ -3220,36 +3740,93 @@ function refusedCurveKey(cert) {
 
 // The trust anchors a listener's context holds, parsed once per PEM.
 const parsedAnchors = new Map();
+
+function parsedAnchor(pem) {
+  log.debug("Entering parsedAnchor().");
+  const text = String(pem || '');
+  if (!parsedAnchors.has(text)) {
+    let parsed = null;
+    try {
+      parsed = text ? stsCrypto.parseCertificate(text) : null;
+    } catch (e) {
+      log.debug("Caught in parsedAnchor(): " + ((e && e.message) || e));
+      // An anchor node cannot parse completes no chain; it is skipped.
+      parsed = null;
+    }
+    parsedAnchors.set(text, parsed);
+  }
+  log.debug("Leaving parsedAnchor().");
+  return parsedAnchors.get(text);
+}
+
 function anchorCertificates() {
   log.debug("Entering anchorCertificates().");
   const out = [];
   (secureContextOptions().ca || []).forEach(function (pem) {
-    const text = String(pem);
-    if (!parsedAnchors.has(text)) {
-      let parsed = null;
-      try {
-        parsed = stsCrypto.parseCertificate(text);
-      } catch (e) {
-        log.debug("Caught in anchorCertificates(): " +
-                  ((e && e.message) || e));
-        // An anchor node cannot parse completes no chain; it is skipped.
-        parsed = null;
-      }
-      parsedAnchors.set(text, parsed);
-    }
-    if (parsedAnchors.get(text)) {
-      out.push(parsedAnchors.get(text));
+    const parsed = parsedAnchor(pem);
+    if (parsed) {
+      out.push(parsed);
     }
   });
   log.debug("Leaving anchorCertificates(). " + out.length);
   return out;
 }
 
+// The anchor PEM the leaf IS, by SHA-256 of the DER, or ''. OpenSSL's issuer
+// lookup is by subject name, so a fingerprint is the only comparison that
+// tells two same-subject anchors apart (#1242).
+function anchorPemOf(leaf, pems) {
+  log.debug("Entering anchorPemOf().");
+  const wanted = normalisedFingerprint(leaf && leaf.fingerprint256);
+  if (wanted.length !== 64) {
+    log.debug("Leaving anchorPemOf(). No fingerprint.");
+    return '';
+  }
+  const list = pems || secureContextOptions().ca || [];
+  const found = list.find(function (pem) {
+    const parsed = parsedAnchor(pem);
+    return !!parsed &&
+      normalisedFingerprint(parsed.fingerprint256) === wanted;
+  });
+  log.debug("Leaving anchorPemOf(). " + !!found);
+  return found ? String(found) : '';
+}
+
+// Whether an anchor is self-signed, by fingerprint, read once. Only an
+// installed anchor is ever asked, so the memo is bounded by what was ever
+// installed, as `parsedAnchors` is. `crypto.js`'s `certificateSelfSigned()`
+// and not node's `checkIssued(self)`, which refuses a self-signed end
+// entity whose keyUsage lacks keyCertSign — that function says why.
+const anchorSelfSigned = new Map();
+
+function selfSignedAnchor(leaf) {
+  log.debug("Entering selfSignedAnchor().");
+  const key = normalisedFingerprint(leaf && leaf.fingerprint256);
+  if (!anchorSelfSigned.has(key)) {
+    anchorSelfSigned.set(key, stsCrypto.certificateSelfSigned(leaf));
+  }
+  log.debug("Leaving selfSignedAnchor(). " + anchorSelfSigned.get(key));
+  return anchorSelfSigned.get(key) === true;
+}
+
 // The peer's chain as X509Certificate objects, leaf first: what the client
 // sent, then issuers from the anchors, stopping at a self-issued top.
 // `selfIssuedTop` says whether the last one issued itself.
-function peerChainOf(leaf) {
+// `pems` is that listener's `ca` list, when the caller has it.
+function peerChainOf(leaf, pems) {
   log.debug("Entering peerChainOf().");
+  // THE LEAF IS A SELF-SIGNED ANCHOR (#1242). OpenSSL can set
+  // issuerCertificate to the OTHER certificate of the same subject, and
+  // holdToPathRules then refuses that non-CA above the leaf. The chain of a
+  // self-signed anchor presented as itself is the certificate alone, its
+  // own issuer. Only self-signed: an anchor that is not — an Intermediate,
+  // an outside authority's end entity — has an issuer that is not itself,
+  // and calling it its own would mislead the path rules, the revocation
+  // check and the curve check below. It walks like any other leaf.
+  if (anchorPemOf(leaf, pems) && selfSignedAnchor(leaf)) {
+    log.debug("Leaving peerChainOf(). The leaf is a self-signed anchor.");
+    return { chain: [leaf], selfIssuedTop: true };
+  }
   const chain = [leaf];
   const seen = new Set([leaf.fingerprint256]);
   let next = leaf.issuerCertificate;
@@ -3260,9 +3837,11 @@ function peerChainOf(leaf) {
   }
   let top = chain[chain.length - 1];
   let selfIssuedTop = top.checkIssued(top);
-  const anchors = selfIssuedTop ? [] : anchorCertificates();
+  const held = selfIssuedTop ? [] : (pems
+    ? pems.map(parsedAnchor).filter(Boolean)
+    : anchorCertificates());
   while (!selfIssuedTop && chain.length < 16) {
-    const issuer = anchors.find(function (one) {
+    const issuer = held.find(function (one) {
       return !seen.has(one.fingerprint256) && top.checkIssued(one);
     });
     if (!issuer) {
@@ -3302,7 +3881,7 @@ function legacyPeerCertificate(read, detailed) {
 
 // The first certificate of the peer's chain on a refused curve, described,
 // or '' — and the chain, for the replacement reader.
-function readPeerChain(socket) {
+function readPeerChain(socket, pems) {
   log.debug("Entering readPeerChain().");
   const leaf = typeof socket.getPeerX509Certificate === 'function'
     ? socket.getPeerX509Certificate() : undefined;
@@ -3310,7 +3889,7 @@ function readPeerChain(socket) {
     log.debug("Leaving readPeerChain(). No certificate.");
     return null;
   }
-  const read = peerChainOf(leaf);
+  const read = peerChainOf(leaf, pems);
   read.problem = '';
   read.chain.some(function (cert, depth) {
     const why = refusedCurveKey(cert);
@@ -3323,6 +3902,123 @@ function readPeerChain(socket) {
   });
   log.debug("Leaving readPeerChain(). " + (read.problem || 'accepted'));
   return read;
+}
+
+// The `ca` list the listener verifies against. The process-wide list is what
+// a listener with no policy of its own uses, and what a policy that throws
+// falls back to so recognition is not skipped.
+function caPemsFor(server) {
+  log.debug("Entering caPemsFor().");
+  const entry = externalServers.find(function (one) {
+    return one.server === server;
+  });
+  let pems = [];
+  try {
+    const policy = entry ? policyFor(entry.kind, entry.realm) : undefined;
+    pems = secureContextOptions(policy).ca || [];
+  } catch (e) {
+    log.debug("Caught in caPemsFor(): " + ((e && e.message) || e));
+    pems = secureContextOptions().ca || [];
+  }
+  log.debug("Leaving caPemsFor(). " + pems.length);
+  return pems;
+}
+
+// What OpenSSL reports when it checked a self-signed certificate against the
+// wrong same-subject anchor. UNABLE_TO_VERIFY_LEAF_SIGNATURE is NOT this: it
+// is what a certificate with no issuer anywhere gets — an Intermediate
+// installed alone, an outside authority's end entity — and promoting it made
+// any such anchor an identity when its holder presented it (#1242's review).
+const ANCHOR_NAME_COLLISION = new Set([
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'CERT_SIGNATURE_FAILURE'
+]);
+
+// The purpose a client certificate is verified for. node's TLS server
+// verifies a peer for OpenSSL's sslclient purpose on every listener this
+// module configures, so every one needs it: keyUsage, when present, holding
+// digitalSignature or keyAgreement, and extendedKeyUsage, when present,
+// naming clientAuth (`check_purpose_ssl_client()`; anyExtendedKeyUsage does
+// not stand in for it there).
+const CLIENT_PURPOSE = Object.freeze({
+  keyUsage: ['digitalSignature', 'keyAgreement'],
+  eku: stsCrypto.EKU.clientAuth
+});
+
+// A presented certificate that IS an installed anchor, which OpenSSL refused
+// because another anchor holds its subject. The handshake then says verified,
+// and only when every one of these holds:
+//
+//   * OpenSSL's error is one a same-subject lookup produces (above);
+//   * the certificate is self-signed — its names equal and its signature
+//     verifies under its own key — because only a self-signed anchor is
+//     its own issuer, and an anchor that is not proves nothing by itself;
+//   * another anchor of this listener has the same subject, compared as
+//     OpenSSL compares it, and a different fingerprint, because without one
+//     the refusal is not the collision this exists for;
+//   * the certificate holds to the client purpose, its validity and its
+//     critical extensions: node reports ONE error of a chain OpenSSL
+//     continued through, so an INVALID_PURPOSE or an unhandled critical
+//     extension beside the signature failure is asked again here rather
+//     than trusted to be the one reported.
+//
+// A certificate that anchor issued is a different fingerprint and stays
+// refused (#1242). A resumed session with no peer certificate is left alone.
+function recogniseInstalledAnchor(socket, pems, label) {
+  log.debug("Entering recogniseInstalledAnchor().");
+  if (!socket || socket.authorized === true) {
+    log.debug("Leaving recogniseInstalledAnchor(). Already verified.");
+    return;
+  }
+  const raw = /** @type {any} */ (socket.authorizationError);
+  const error = String((raw && raw.code) || raw || '');
+  if (!ANCHOR_NAME_COLLISION.has(error)) {
+    log.debug("Leaving recogniseInstalledAnchor(). Not a name collision.");
+    return;
+  }
+  let leaf = null;
+  try {
+    leaf = typeof socket.getPeerX509Certificate === 'function'
+      ? socket.getPeerX509Certificate() : null;
+  } catch (e) {
+    log.debug("Caught in recogniseInstalledAnchor(): " +
+              ((e && e.message) || e));
+    // A peer certificate that cannot be read is not an anchor this listener
+    // installed. The handshake stays as OpenSSL left it.
+    leaf = null;
+  }
+  const pem = leaf ? anchorPemOf(leaf, pems) : '';
+  if (!pem) {
+    log.debug("Leaving recogniseInstalledAnchor(). Not an anchor.");
+    return;
+  }
+  const mine = lookupNamesOf(pem);
+  const rival = !!mine.subject && (pems || []).some(function (one) {
+    const other = lookupNamesOf(one);
+    return other.subject === mine.subject &&
+      other.fingerprint !== mine.fingerprint;
+  });
+  if (!rival) {
+    log.debug("Leaving recogniseInstalledAnchor(). No other anchor holds " +
+              "its subject.");
+    return;
+  }
+  const problem = stsCrypto.presentedAnchorProblem(leaf, CLIENT_PURPOSE);
+  if (problem) {
+    // OpenSSL's verdict stands. Per connection, so at debug: a client that
+    // retries is not a state change worth a line each time.
+    log.debug("Leaving recogniseInstalledAnchor(). Not promoted on " + label +
+              ": " + problem + ".");
+    return;
+  }
+  socket.authorized = true;
+  socket.authorizationError = null;
+  log.info(errorCodes.tag('STS-TLS-0064') + 'tls: a presented certificate ' +
+           'on ' + label + ' is an installed anchor whose subject another ' +
+           'anchor holds, so OpenSSL reported ' + error + '. It is verified ' +
+           'by its fingerprint (#1242).');
+  log.debug("Leaving recogniseInstalledAnchor(). Recognised.");
 }
 
 // Kept for callers that only want the verdict.
@@ -3340,6 +4036,251 @@ function nonNistCurvePeerCertificate(socket) {
   return read ? read.problem : '';
 }
 
+// ---------------------------------------------------------------------------
+// A CLIENT CHAIN SIGNED OVER A 224-BIT HASH IS NOT VERIFIED IN PRODUCT (#3070,
+// ASVS 5.0.0 11.4.3; #3037 made SHA-224 and SHA3-224 weak for XML).
+//
+// OpenSSL verifies the chain at the handshake at its default security level,
+// 1, which allows 112 bits — so a link signed sha224WithRSAEncryption or
+// ecdsa-with-SHA224 verifies, and `socket.authorized` is true. Level 2 also
+// allows 112 bits, and level 3 would refuse RSA-2048 and change this
+// listener's own handshake with it; `sigalgs` narrows the handshake's
+// signature schemes, not what OpenSSL accepts inside a chain. So the rule is
+// asked here, of the chain the guard above has already read once — what the
+// client sent, completed from the listener's anchors — on every listener
+// registered through `trustClientCertificatesOn()`: the main port, the
+// custom listeners, LDAPS and the debugger's.
+//
+// Every certificate but a self-issued top is asked: the top is an anchor,
+// whose own signature nothing relies on (`pathRuleProblem()` skips it for
+// the same reason). One signed over SHA-224 or SHA3-224 makes the
+// connection UNVERIFIED — `authorized` false, `authorizationError` naming
+// the link, `STS-TLS-0104` — and leaves it open, as `holdToPathRules()`
+// does: a certificate binds an RFC 8705 token whoever vouched for it.
+// Every reader of a client certificate reads `socket.authorized` after
+// this, the request pool's forwarded flag and LDAPS' `fromSocket()` among
+// them. Development is unchanged (`usesBrokenAlgorithms()`, the predicate
+// #3037's XML rule answers to). `tls.acceptSha224ClientCertificates`, off
+// by default, admits such a link in product with a warning (#3081,
+// `crypto.admit224BitClientSignature()`, STS-TLS-0105).
+//
+// A RESUMED SESSION hands over the leaf alone, with OpenSSL's verdict of the
+// full handshake, so an Intermediate's signature cannot be asked again. The
+// demotion is therefore written down on the replicated row of the leaf,
+// `revocation_status.rememberGuardVerdict(leaf, false)`, which other nodes
+// pull, and `holdChainGuardVerdict()` below is what a resumption of it
+// meets, on this node or another (#3082).
+//
+// Shared state: none of its own. The record is `revocation_status`'s map,
+// written from this process's one thread, last write wins, and replicated
+// the way that module replicates it.
+// ---------------------------------------------------------------------------
+/**
+ * Marks a connection whose verified client chain carries a SHA-224 or
+ * SHA3-224 signature as unverified, in product mode.
+ *
+ * @param socket - the TLS socket
+ * @param read - `readPeerChain()`'s answer for it
+ * @param label - the listener's name, for the log and the audit row
+ * @returns the problem described, or ''
+ */
+function demoteWeakHashChain(socket, read, label) {
+  log.debug("Entering demoteWeakHashChain().");
+  if (serviceMode.usesBrokenAlgorithms() || !read || !read.chain.length ||
+      socket.authorized !== true) {
+    log.debug("Leaving demoteWeakHashChain(). Not asked.");
+    return '';
+  }
+  const leafRaw = read.chain[0].raw;
+  const resumed = sessionResumed(socket);
+  const relied = read.selfIssuedTop ? read.chain.slice(0, -1) : read.chain;
+  let problem = '';
+  relied.some(function (cert, depth) {
+    const hash = stsCrypto.certificate224BitSignature(cert);
+    // `tls.acceptSha224ClientCertificates` (#3081) admits it, with a warning.
+    const refused = !!hash &&
+      !stsCrypto.admit224BitClientSignature(cert, hash, label);
+    if (refused) {
+      problem = (depth ? 'the certificate at depth ' + depth : 'the leaf') +
+        ' (' + String(cert.subject).replace(/\n/g, ', ') + ') is signed ' +
+        'over ' + hash;
+    }
+    return refused;
+  });
+  if (!problem) {
+    log.debug("Leaving demoteWeakHashChain(). Held.");
+    return '';
+  }
+  socket.authorized = false;
+  socket.authorizationError = 'ERR_STS_WEAK_SIGNATURE: ' + problem;
+  if (!resumed) {
+    revocationStatus.rememberGuardVerdict(leafRaw, false);
+  }
+  log.warn(errorCodes.tag('STS-TLS-0104') + 'tls: a client certificate ' +
+           'chain on ' + label + ' from ' + (socket.remoteAddress ||
+           'an unknown address') + ' verified with OpenSSL and is treated ' +
+           'as unverified: ' + problem + '. In product mode a signature ' +
+           'over a 224-bit hash is not relied on (#3070).');
+  audit.failure('STS-TLS-0104', {
+    protocol: 'TLS', channel: 'tls', target: label,
+    summary: 'a client certificate chain was treated as unverified: ' +
+             problem,
+    outcome: 'refused'
+  });
+  log.debug("Leaving demoteWeakHashChain(). Demoted.");
+  return problem;
+}
+
+// Whether a socket resumed a session. A hot path (every connection on every
+// guarded listener), so no Entering/Leaving pair.
+function sessionResumed(socket) {
+  try {
+    return typeof socket.isSessionReused === 'function' &&
+           socket.isSessionReused() === true;
+  } catch (e) {
+    log.debug("Caught in sessionResumed(): " + ((e && e.message) || e));
+    return false;
+  }
+}
+
+// Whether paranoid PKI mode's hold is in force for a client certificate,
+// as `holdToPathRules()` asks it. Required lazily: `certificate_trust` is
+// loaded after this module. A check that cannot be made answers false, and
+// that only ever ADDS this module's own record and wait (below).
+function paranoidHoldInForce() {
+  log.debug("Entering paranoidHoldInForce().");
+  let inForce = false;
+  try {
+    inForce = require('../common/certificate_trust')
+      .applies('tls-client', realms.DEFAULT_ID) === true;
+  } catch (e) {
+    log.debug("Caught in paranoidHoldInForce(): " + ((e && e.message) || e));
+    inForce = false;
+  }
+  log.debug("Leaving paranoidHoldInForce(). " + inForce);
+  return inForce;
+}
+
+// ---------------------------------------------------------------------------
+// WHAT A RESUMED SESSION MEETS: THE CHAIN GUARDS' VERDICT, ON ANY NODE
+// (#3082, rcbj 2026-12-20: "close the gap").
+//
+// A resumption hands this listener the leaf alone, so neither guard can ask
+// the Intermediates of the chain the session was made from: #3070's hash
+// guard demotes a chain with a SHA-224 link, and #212's curve guard closes a
+// connection whose chain has a key outside the NIST curves, but a session
+// resumed from either handshake presents only a leaf, which may hold. Under
+// paranoid PKI mode `resumedProblem()` and `awaitResumedChain()` already make
+// a resumption wait for its full handshake's verdict. Outside it, until this,
+// a demotion recorded on one node protected a resumption only on a node the
+// record had already reached; behind a balancer with the cluster's ticket
+// key (the main port and LDAPS) the next connection could resume first on
+// another, and its chain verified.
+//
+// THE SESSION CANNOT CARRY THE VERDICT, AND THE RESUMPTION CANNOT BE REFUSED.
+// Node exposes no session-ticket data of the server's own (OpenSSL's
+// `SSL_SESSION_set1_ticket_appdata()` has no node API), the one verdict a
+// session carries is OpenSSL's own `verify_result`, which these guards decide
+// after, and node resumes a ticket inside OpenSSL with no event, so by
+// `secureConnection` the resumption has happened. What remains is to make the
+// verdict a precondition:
+//
+//   * EVERY FULL HANDSHAKE WHOSE CHAIN OPENSSL VERIFIED RECORDS ITS VERDICT
+//     for its leaf on the replicated `tls.presentedChains` row
+//     (`rememberGuardVerdict()`): false where either guard refused (the hash
+//     guard writes it, the curve guard's handler below), true where both
+//     held — in product; development writes true only to clear a false. It
+//     is a field of its own, NOT paranoid PKI mode's `held`: that is the
+//     path rules' verdict, and a session whose full handshake paranoid mode
+//     never held (one made before it was turned on) must stay unknown to
+//     `resumedProblem()`, whatever the guards concluded.
+//   * A RESUMED SESSION WHOSE LEAF IS RECORDED false IS DEMOTED, in every
+//     mode (`STS-TLS-0058`): that covers a curve refused on an Intermediate
+//     on this very node, which nothing covered before.
+//   * IN PRODUCT (where the hash guard is in force, `usesBrokenAlgorithms()`
+//     false) A RESUMED SESSION WITH NO RECORD HERE IS NOT TRUSTED UNTIL ONE
+//     ARRIVES: the socket is marked `stsResumedGuardPending` and
+//     `revocation_status.awaitResumedChain()` settles it before any request
+//     is answered or dispatched (`common/app.js` on the main port and the
+//     custom listeners; `holdConnectionsOn()` on LDAPS and the debugger's),
+//     pulling the store for at most `tls.resumedChainWaitMs`; a `true`
+//     arriving leaves it verified, `false` or nothing demotes it
+//     (`STS-TLS-0058`). Under paranoid PKI mode its own mark
+//     (`stsResumedHoldPending`) is what waits: a `held` of true is only ever
+//     written for a handshake both guards passed, since a demoted one never
+//     reaches the hold and a refused one is closed.
+//
+// Concurrency: the shared state is the `tls.presentedChains` row, a
+// replicated shared map, last write wins, written by each process from its
+// one thread. A resumed connection keeps `authorized` only when THIS node
+// holds `true` for its leaf, and only a full handshake whose guards held
+// writes `true`, so replication timing decides how long a good session
+// waits, never whether a demoted chain is trusted. Two full handshakes of
+// one leaf over different chains race, last write wins, and either answer is
+// sound: a leaf whose exact bytes verified through a chain the guards hold is
+// authentic, and a forgery made through a SHA-224 collision is other bytes,
+// with no such chain. A row evicted or past its `until` reads as no record,
+// and fails closed. Only a chain OpenSSL verified writes, so a client without
+// a certificate from a trusted CA cannot churn the store, and
+// `rememberGuardVerdict()` rewrites a row only when its verdict changes or
+// half its life has gone.
+// ---------------------------------------------------------------------------
+/**
+ * Records the chain guards' verdict of a full handshake, and holds a resumed
+ * session to its full handshake's recorded verdict.
+ *
+ * @param socket - the TLS socket, after `demoteWeakHashChain()`
+ * @param read - `readPeerChain()`'s answer for it
+ * @param label - the listener's name, for the log and the audit row
+ * @returns whether the connection was demoted here
+ */
+function holdChainGuardVerdict(socket, read, label) {
+  log.debug("Entering holdChainGuardVerdict().");
+  if (!read || !read.chain.length || socket.authorized !== true) {
+    // Unverified, or demoted by the hash guard, which recorded it.
+    log.debug("Leaving holdChainGuardVerdict(). Nothing verified.");
+    return false;
+  }
+  const leafRaw = read.chain[0].raw;
+  const held = revocationStatus.rememberedGuardVerdict(leafRaw);
+  const product = !serviceMode.usesBrokenAlgorithms();
+  if (!sessionResumed(socket)) {
+    // Both guards held. In product this is the record a resumption anywhere
+    // will need; in development only an earlier demotion of the same leaf
+    // (an Intermediate re-issued) is cleared.
+    if (product || held === false) {
+      revocationStatus.rememberGuardVerdict(leafRaw, true);
+    }
+    log.debug("Leaving holdChainGuardVerdict(). Full handshake recorded.");
+    return false;
+  }
+  if (held === false) {
+    const problem = 'its full handshake was refused, and this session ' +
+                    'resumes it';
+    socket.authorized = false;
+    socket.authorizationError = 'ERR_STS_PATH_RULES: ' + problem;
+    log.warn(errorCodes.tag('STS-TLS-0058') + 'tls: a resumed client ' +
+             'certificate on ' + label + ' from ' + (socket.remoteAddress ||
+             'an unknown address') + ' is treated as unverified: ' +
+             problem + '.');
+    audit.failure('STS-TLS-0058', {
+      protocol: 'TLS', channel: 'tls', target: label,
+      summary: 'a resumed client certificate was treated as unverified: ' +
+               problem,
+      outcome: 'refused'
+    });
+    log.debug("Leaving holdChainGuardVerdict(). Demoted.");
+    return true;
+  }
+  if (held === null && product && !paranoidHoldInForce()) {
+    socket.stsResumedGuardPending = true;
+    log.debug("Leaving holdChainGuardVerdict(). Pending.");
+    return false;
+  }
+  log.debug("Leaving holdChainGuardVerdict(). " + held);
+  return false;
+}
+
 /**
  * Closes, on a TLS listener, every connection whose client certificate chain
  * uses a curve outside the NIST set, audited under `STS-TLS-0035`.
@@ -3352,7 +4293,13 @@ function refuseNonNistCurveCertificatesOn(server, label) {
   server.prependListener('secureConnection', function (socket) {
     let read = null;
     try {
-      read = readPeerChain(socket);
+      // BEFORE the curve is read (#1242). Two anchors with one subject make
+      // OpenSSL refuse the later certificate even though it is in `ca`.
+      // Matching the leaf to an anchor by fingerprint is what verifies it,
+      // and the chain read below must see that certificate as itself.
+      const pems = caPemsFor(server);
+      recogniseInstalledAnchor(socket, pems, label);
+      read = readPeerChain(socket, pems);
     } catch (e) {
       // A chain X509Certificate itself cannot walk is not one this guard
       // can judge; the socket is left exactly as node made it.
@@ -3374,7 +4321,18 @@ function refuseNonNistCurveCertificatesOn(server, label) {
         log.debug("Leaving getPeerCertificate() (read once).");
         return memo[key];
       };
+      demoteWeakHashChain(socket, read, label);
+      holdChainGuardVerdict(socket, read, label);
       return;
+    }
+    // A REFUSED CHAIN IS RECORDED (#3082), as the hash guard's demotion is:
+    // a session made from this handshake resumes with its leaf alone, which
+    // may be on a NIST curve where an Intermediate was not, so the record is
+    // what refuses it there. Only a chain OpenSSL verified, which is the
+    // only kind whose resumption would be trusted.
+    if (socket.authorized === true && !sessionResumed(socket) &&
+        read.chain.length) {
+      revocationStatus.rememberGuardVerdict(read.chain[0].raw, false);
     }
     socket.getPeerCertificate = function () {
       log.debug("Entering getPeerCertificate() (refused).");
@@ -3485,8 +4443,14 @@ function forgetListener(server) {
 // owns. Existing connections keep the context they were made under — node says
 // so and it is the behaviour worth having, since a connection judged under one
 // truststore should not silently change its mind halfway through.
+// What the listeners were last handed by `applyAnchors()` (#2292). A `var`,
+// because `applyAnchors()` may run while this module is still loading.
+// eslint-disable-next-line no-var
+var issuedAnchorsApplied = null;
+
 function applyAnchors() {
   log.debug('Entering applyAnchors(). anchors=' + anchors.length);
+  issuedAnchorsApplied = issuedAnchorsSignature();
   // EVERY listener is an external one since 2026-09-16: this module creates
   // none of its own any more, so the list that was "our two, plus theirs" is
   // now just theirs — the main HTTPS port and the debugger's.
@@ -3622,6 +4586,36 @@ realms.onChange(function () {
   reapplyPolicy();
 });
 
+// THE CLIENT CA NAMES FOLLOW THE HIERARCHIES (#2292). A realm's branch is
+// built, adopted from another process or node, reissued or dropped long
+// after the listeners were created, and `issuedClientCertificateAnchor()`
+// names its Intermediate and client Issuing CAs, so the keystore's held
+// hierarchies are observed. A build writes several of them in one turn, so
+// the re-application is put off to the next turn (a debounce, not periodic
+// work) and made only when what the listeners would be handed changed.
+let issuedAnchorsQueued = false;
+
+function reapplyIssuedAnchors() {
+  log.debug("Entering reapplyIssuedAnchors().");
+  issuedAnchorsQueued = false;
+  const now = issuedAnchorsSignature();
+  if (now !== issuedAnchorsApplied && externalServers.length) {
+    log.info('tls: this service\'s certificate authorities changed, so ' +
+             'the listeners name ' + issuedClientCertificateAnchor().length +
+             ' of them to clients and were re-applied.');
+    applyAnchors();
+  }
+  log.debug("Leaving reapplyIssuedAnchors().");
+}
+
+require('../common/keystore').onPkiChange(function () {
+  if (issuedAnchorsQueued) {
+    return;
+  }
+  issuedAnchorsQueued = true;
+  setImmediate(reapplyIssuedAnchors);
+});
+
 // ---------------------------------------------------------------------------
 // THE TLS SESSION CACHE, PER LISTENER (#429, 2026-10-02).
 //
@@ -3721,13 +4715,13 @@ const SESSION_NAME = Symbol('sts.sessionServerName');
 const SESSION_SEEN = Symbol('sts.sessionNameSeen');
 // The same bounds `tls/client_hello.ts` uses: past either, the bytes are
 // handed to the TLS engine unread and the session is not resumed by ID.
-const SESSION_HELLO_LIMIT = 64 * 1024;
-const SESSION_HELLO_WAIT_MS = 10 * 1000;
+const SESSION_HELLO_LIMIT = TlsProperties.SESSION_HELLO_LIMIT;
+const SESSION_HELLO_WAIT_MS = TlsProperties.SESSION_HELLO_WAIT_MS;
 // The TLS 1.2 ticket names a listener remembers (#507): one per full TLS
 // 1.2 handshake, the oldest forgotten past this. Its own bound rather than
 // sessionCacheSize, because a size of 0 means "resume by ticket only" and
 // must not become "close every resumed TLS 1.2 connection".
-const TICKET_NAME_ENTRIES = 4096;
+const TICKET_NAME_ENTRIES = TlsProperties.TICKET_NAME_ENTRIES;
 // The replicated half (#507): a row per full TLS 1.2 handshake, aged out
 // at the listener's session lifetime, so a node that did not make a ticket
 // still knows the name it was made under. `tls.presentedChains`'s shape.
@@ -3737,11 +4731,11 @@ const ticketNamesShared = realms.sharedMap({
   scope: 'shared',
   expiresAt: realms.expiryField('until', 1)
 });
-const TICKET_NAME_SHARED_ENTRIES = 4096;
+const TICKET_NAME_SHARED_ENTRIES = TlsProperties.TICKET_NAME_SHARED_ENTRIES;
 // How many read barriers a resumed session with no record here is given
 // before it is judged, and the pause between them (2026-10-27).
-const TICKET_NAME_BARRIERS = 4;
-const TICKET_NAME_BARRIER_PAUSE_MS = 250;
+const TICKET_NAME_BARRIERS = TlsProperties.TICKET_NAME_BARRIERS;
+const TICKET_NAME_BARRIER_PAUSE_MS = TlsProperties.TICKET_NAME_BARRIER_PAUSE_MS;
 // Rule 3ap: the replicated half describes itself to /admin/caches; each
 // listener's own record is reported beside its session cache.
 cacheRegistry.register({
@@ -4693,7 +5687,8 @@ function listenerPolicies() {
  * @param options - `source` (default `runtime`), `strict` (refuse the whole
  * bundle if any block cannot be read) and `addedBy`
  * @returns `{ added, duplicates, total }`, or with `error` and `errorCode` when
- * nothing was added
+ * nothing was added. `warning` names a same-subject collision that was kept
+ * (#1242); it is not a refusal
  */
 // Whether this process's truststore holds to the admission rule. The MODE IS
 // ASKED IN THE DEFAULT REALM, `truststoreOpenToAnybody()`'s reason: these are
@@ -4729,6 +5724,174 @@ function admissionProblemOf(row, rows) {
     .anchorProblemSync(row.pem, { heldAnchors: held });
   log.debug("Leaving admissionProblemOf(). " + (problem ? problem.code : 'ok'));
   return problem;
+}
+
+// ---------------------------------------------------------------------------
+// TWO ANCHORS, ONE SUBJECT (#1242).
+//
+// OpenSSL looks an issuer up by subject name — compared canonically, so case,
+// spacing and the string type do not tell two names apart — and narrows the
+// candidates by the authority key identifier only when the certificate BEING
+// VERIFIED carries one. A certificate whose issuer name two anchors hold, and
+// whose authority key identifier (if any) does not rule one of them out, may
+// be checked against either, and OpenSSL does not try the next one when the
+// signature does not match: it refuses with CERT_SIGNATURE_FAILURE.
+//
+// Which of the two it finds first is not something this service can promise.
+// The order of `ca` is the order of the rows today, and a restart rebuilds it
+// from the file, the directory and the Root in an order a store need not keep.
+// So nothing here says "earlier" or "later": an anchor SHARES A SUBJECT with
+// another, the question is symmetric, and when several share it the one named
+// is the lowest fingerprint, so the answer is the same after a restart.
+//
+// Two anchors that each carry a subject key identifier, and different ones,
+// are a CA key rollover: a certificate either issued names its issuer's key in
+// its authority key identifier, which rules the other out. Not a collision.
+//
+// The candidates are every anchor any listener verifies against: the runtime
+// and `tls.trustAnchorsFile` rows, each listener's own `trustAnchorsFile`
+// (#429) and the service Root where a listener trusts it — not only the rows
+// this page lists. The names and key ids are read by `common/crypto.js`
+// (`certificateLookupNames()`) and cached by PEM like `parsedAnchors`, so the
+// cache grows only with what was ever installed.
+// ---------------------------------------------------------------------------
+/** @type {Map<string, { subject: string, ski: string, fingerprint: string,
+ *   fingerprint256: string }>} */
+const anchorLookupNames = new Map();
+
+function lookupNamesOf(pem) {
+  log.debug("Entering lookupNamesOf().");
+  const text = String(pem || '');
+  const cached = anchorLookupNames.get(text);
+  if (cached) {
+    log.debug("Leaving lookupNamesOf(). Cached.");
+    return cached;
+  }
+  let read = { subject: '', ski: '', fingerprint: '', fingerprint256: '' };
+  try {
+    const parsed = stsCrypto.parseCertificate(text);
+    const names = stsCrypto.certificateLookupNames(parsed);
+    read = {
+      // An empty subject names nothing a lookup could collide on.
+      subject: names.subject.length ? JSON.stringify(names.subject) : '',
+      ski: names.subjectKeyIdentifier,
+      fingerprint: normalisedFingerprint(parsed.fingerprint256),
+      fingerprint256: String(parsed.fingerprint256 || '')
+    };
+  } catch (e) {
+    log.debug("Caught in lookupNamesOf(): " + ((e && e.message) || e));
+    // An unreadable name is not a collision: OpenSSL cannot have found the
+    // certificate by it either.
+    read = { subject: '', ski: '', fingerprint: '', fingerprint256: '' };
+  }
+  anchorLookupNames.set(text, read);
+  log.debug("Leaving lookupNamesOf().");
+  return read;
+}
+
+// True when a certificate one of the two issued could be checked against the
+// other. A certificate's authority key identifier is its issuer's subject key
+// identifier, so the test is on the two anchors' subject key identifiers:
+// absent on either, nothing rules the other out; present on both, they must
+// differ for a rollover.
+function keyIdsCollide(a, b) {
+  log.debug("Entering keyIdsCollide().");
+  const collide = !a.ski || !b.ski || a.ski === b.ski;
+  log.debug("Leaving keyIdsCollide(). " + collide);
+  return collide;
+}
+
+// Every anchor some listener verifies against, once each. `atLoad` is the
+// anchors file being read as this module loads: no listener is registered
+// yet, and the Root is asked of `common/pki.js`, which must not be loaded
+// from here at that moment — the rows alone are the candidates then, and
+// the page asks again with the rest when it is drawn.
+function collisionCandidates(atLoad) {
+  log.debug("Entering collisionCandidates().");
+  const lists = [anchors.map(function (one) {
+    return one.pem;
+  })];
+  if (!atLoad) {
+    lists.push(secureContextOptions().ca || []);
+    listenerPolicies().forEach(function (row) {
+      try {
+        lists.push(secureContextOptions(row.policy).ca || []);
+      } catch (e) {
+        log.debug("Caught in collisionCandidates(): " +
+                  ((e && e.message) || e));
+        // A listener whose policy cannot be built verifies with the
+        // process-wide list, which is already in `lists`.
+      }
+    });
+  }
+  const seen = new Set();
+  const out = [];
+  lists.forEach(function (list) {
+    list.forEach(function (pem) {
+      const read = lookupNamesOf(pem);
+      if (read.subject && read.fingerprint && !seen.has(read.fingerprint)) {
+        seen.add(read.fingerprint);
+        out.push(read);
+      }
+    });
+  });
+  log.debug("Leaving collisionCandidates(). " + out.length);
+  return out;
+}
+
+// The other anchor this one shares a subject with, or null: the lowest
+// fingerprint among those the key identifiers do not tell apart.
+function sameSubjectAnchor(described, candidates) {
+  log.debug("Entering sameSubjectAnchor().");
+  if (!described || described.readable === false || !described.pem) {
+    log.debug("Leaving sameSubjectAnchor(). Unreadable.");
+    return null;
+  }
+  const mine = lookupNamesOf(described.pem);
+  if (!mine.subject) {
+    log.debug("Leaving sameSubjectAnchor(). No name.");
+    return null;
+  }
+  const others = (candidates || collisionCandidates(false))
+    .filter(function (one) {
+      return one.subject === mine.subject &&
+        one.fingerprint !== mine.fingerprint && keyIdsCollide(mine, one);
+    }).sort(function (a, b) {
+      return a.fingerprint < b.fingerprint ? -1
+        : (a.fingerprint > b.fingerprint ? 1 : 0);
+    });
+  log.debug("Leaving sameSubjectAnchor()." +
+            (others.length ? " Shared." : ""));
+  return others[0] || null;
+}
+
+// The add's warning. It names the caller's own subject and fingerprints, so
+// it is not fixed help text and carries no error code: STS-TLS-0064 goes on
+// the log line `recordSubjectCollision()` writes (the root CLAUDE.md, *Every
+// failure has an error code*).
+function collisionWarning(described, other) {
+  log.debug("Entering collisionWarning().");
+  log.debug("Leaving collisionWarning().");
+  return 'The subject of ' + described.fingerprint256 + ' (' +
+    described.subject + ') is shared by ' + other.fingerprint256 +
+    '. OpenSSL looks an issuer up by that name and may check a ' +
+    'certificate against either, so a certificate one of them issued may ' +
+    'not verify while both are installed. Presenting either certificate ' +
+    'itself is recognised by its fingerprint.';
+}
+
+function recordSubjectCollision(anchor, where, atLoad) {
+  log.debug("Entering recordSubjectCollision().");
+  const other = sameSubjectAnchor(anchor, collisionCandidates(!!atLoad));
+  if (!other) {
+    log.debug("Leaving recordSubjectCollision(). None.");
+    return '';
+  }
+  const warning = collisionWarning(anchor, other);
+  log.warn(errorCodes.tag('STS-TLS-0064') + 'tls: ' + where + ': ' +
+           warning);
+  log.debug("Leaving recordSubjectCollision(). Shared.");
+  return warning;
 }
 
 function addAnchors(text, options) {
@@ -4778,6 +5941,7 @@ function addAnchors(text, options) {
   }
   let added = 0;
   let duplicates = 0;
+  const warnings = [];
   for (const one of described) {
     const already = anchors.some(function (anchor) {
       return anchor.fingerprint256 === one.fingerprint256;
@@ -4787,14 +5951,20 @@ function addAnchors(text, options) {
       continue;
     }
     if (anchors.length >= MAX_ANCHORS) {
-      if (added) applyAnchors();
+      if (added) {
+        applyAnchors();
+      }
       log.debug('Leaving addAnchors(). The truststore is full.');
-      return { added: added, duplicates: duplicates, total: anchors.length,
-        errorCode: 'STS-TLS-0014',
+      const full = { added: added, duplicates: duplicates,
+        total: anchors.length, errorCode: 'STS-TLS-0014',
         error: 'This truststore holds at most ' + MAX_ANCHORS + ' anchors; ' +
           added + ' were added before it filled up. Remove one first — ' +
           'POST /admin-api/tls/trust/remove, or the row button on ' +
           '/admin/tls/trust.' };
+      if (warnings.length) {
+        full.warning = warnings.join(' ');
+      }
+      return full;
     }
     const pushed = Object.assign(one, {
       source: opts.source === 'file' ? 'file' : 'runtime',
@@ -4810,13 +5980,24 @@ function addAnchors(text, options) {
     }
     anchors.push(pushed);
     added += 1;
+    const collision = recordSubjectCollision(pushed, 'a runtime add');
+    if (collision) {
+      warnings.push(collision);
+    }
     log.info('tls: trusting client certificates issued by ' +
              one.subject + ' (' + one.fingerprint256 + ')');
   }
-  if (added) applyAnchors();
+  if (added) {
+    applyAnchors();
+  }
   log.debug('Leaving addAnchors(). added=' + added + ' duplicates=' +
             duplicates);
-  return { added: added, duplicates: duplicates, total: anchors.length };
+  const result = { added: added, duplicates: duplicates,
+                   total: anchors.length };
+  if (warnings.length) {
+    result.warning = warnings.join(' ');
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -4887,14 +6068,18 @@ function removeAnchor(fingerprint) {
 // private key of anybody's — and the record is COPIED, because the array is
 // the listeners' and a caller that mutated a row it was handed would change
 // what a page says without changing what a handshake reads.
-function publicAnchor(anchor) {
+// `candidates` is `collisionCandidates()` when the caller lists every row
+// and has read it once; omitted, it is read here.
+function publicAnchor(anchor, candidates) {
   log.debug("Entering publicAnchor().");
-  log.debug("Leaving publicAnchor().");
-  return {
+  const row = {
     subject: anchor.subject, issuer: anchor.issuer, serial: anchor.serial,
     notBefore: anchor.notBefore, notAfter: anchor.notAfter,
     fingerprint256: anchor.fingerprint256, ca: !!anchor.ca,
     readable: !!anchor.readable,
+    // What a certificate sign-in profile names this CA by (#2080,
+    // `describePem()`).
+    spkiSha256: anchor.spkiSha256 || '',
     source: anchor.source === 'file' ? 'file' : 'runtime',
     // Admitted once and refused by the rule now (#1360): kept, and reported.
     unadmittable: anchor.unadmittable || '',
@@ -4905,13 +6090,28 @@ function publicAnchor(anchor) {
     persisted: anchor.source === 'file' ? true : !!anchor.stored,
     addedAt: anchor.addedAt || '', pem: anchor.pem
   };
+  // Another anchor that shares this subject, which OpenSSL's lookup by name
+  // cannot tell from this one (#1242): on BOTH rows, because which of the
+  // two it finds first is not promised. The name is kept for the API's
+  // sake; it means "shares a subject with". Omitted when no anchor does, or
+  // when the key identifiers tell the two apart.
+  const other = sameSubjectAnchor(anchor, candidates);
+  if (other) {
+    row.shadowedBy = other.fingerprint256;
+  }
+  log.debug("Leaving publicAnchor().");
+  return row;
 }
 
 function listAnchors() {
   log.debug("Entering listAnchors().");
+  // Read once for every row: the listeners' lists and the Root.
+  const candidates = collisionCandidates(false);
   log.debug("Leaving listAnchors().");
   return {
-    anchors: anchors.map(publicAnchor),
+    anchors: anchors.map(function (one) {
+      return publicAnchor(one, candidates);
+    }),
     max: MAX_ANCHORS,
     file: anchorsFileReport.file || '',
     loadedFromFile: anchorsFileReport.loaded,
@@ -5106,6 +6306,8 @@ function reloadStoredAnchors() {
                'is one the admission rule refuses, and it is kept: ' +
                refused.why);
     }
+    recordSubjectCollision(anchors[anchors.length - 1],
+                           'a stored anchor restored');
     added += 1;
   });
   if (added || removed) {
@@ -5364,6 +6566,33 @@ function certificateRefusal(socket, mode, revocation, identity) {
                   '(pki.revocationCheck is ' + revocation.policy + '): ' +
                   revocation.why } };
   }
+  // A VERIFIED STATUS, WHERE THE REALM ASKS FOR ONE (#2012,
+  // `certSignIn.requireRevocation`): `auto` in product mode, `on` in every
+  // mode. A status soft-fail let through — unknown, or not consulted at all —
+  // signs nobody in under it, and the refusal is reported as the revocation
+  // refusal above is, which is what it is: the screen's STS-AUTHN-0464.
+  let unverified = '';
+  try {
+    unverified = require('../common/certificate_binding')
+      .revocationRefusal(revocation);
+  } catch (e) {
+    log.debug('Caught in certificateRefusal(): ' + ((e && e.message) || e));
+    // FAIL CLOSED (the #2012 review): a check that could not answer is a
+    // status nobody verified.
+    unverified = 'the revocation requirement could not be asked (' +
+      String((e && e.message) || e) + ')';
+  }
+  if (unverified) {
+    log.info(errorCodes.tag('STS-TLS-0071') + 'tls: a verified client ' +
+             'certificate on the ' + mode + ' listener started no session: ' +
+             unverified + '.');
+    log.debug('Leaving certificateRefusal(). No verified status.');
+    return { gated: null, refusal: { started: false,
+                                     refusedOnRevocation: true,
+                                     revocationRequired: true,
+             why: 'the certificate verified and its revocation status was ' +
+                  'NOT VERIFIED: ' + unverified } };
+  }
   // NOT AN IDENTITY (2026-09-13): a chain through this service's own Root from
   // an authority that does not issue TLS client identities. See
   // `issuedClientCertificateAnchor()` for why that Root is trusted at all and
@@ -5495,6 +6724,14 @@ function startCertificateSessionIn(req, res, mode, revocation, gated) {
   const cert = peer.cert;
   const subject = peer.subject;
   const username = peer.username;
+  // A PIV CARD AUTHENTICATION CERTIFICATE (#1955 P2) works without a PIN
+  // and signs nobody in unless the realm says (`piv.cardAuthSignIn`).
+  const cardAuth = cardAuthRefusalOf(cert);
+  if (cardAuth) {
+    errorCodes.mark(res, 'STS-PIV-0013');
+    log.debug('Leaving startCertificateSessionIn(). A card-auth key.');
+    return { started: false, why: cardAuth };
+  }
   // A PERSON AT A BROWSER OWES THE SECOND FACTOR THE SCREEN WOULD ASK FOR
   // (#1516), so product mode starts no one-factor
   // session here for somebody who needs one; the sign-in screen's certificate
@@ -5514,16 +6751,38 @@ function startCertificateSessionIn(req, res, mode, revocation, gated) {
   // added.
   const held = several ? certificateAccountHeld(req, username) : null;
   let session = null;
+  // WHAT THE CERTIFICATE'S KEY EARNS (#1955 P1): `swk` as always, `hwk`
+  // where a hardware token's attestation covers the key, with `sc` where
+  // it says the key is on a smart card. Never inferred here.
+  const amr = certificateAmrOf(cert, username);
+  // A SMART CARD OR NOT (#2031), for the authentication policy's two rows.
+  const card = smartCardOf(cert, gated, amr);
   try {
-    session = authn.startSession(res, username, ['swk'], '1',
+    session = authn.startSession(res, username, amr, '1',
                                  'a client certificate on the ' + mode +
                                  '-client-certificate listener',
                                  // Which certificate, as a thumbprint the
                                  // event fingerprints again (#62 P0).
                                  { request: req,
-                                   credential: {
+                                   // The row on the person's
+                                   // Authentications tab: the protocol and
+                                   // the credential, not the listener's
+                                   // sentence and the sign-in screen's
+                                   // password (rcbj, 2026-11-16).
+                                   protocol: 'TLS',
+                                   method: 'client certificate (GET ' +
+                                           '/tls/sign-in)',
+                                   // And its serial, which the hardware
+                                   // token register files it by (#1955).
+                                   credential: Object.assign({
                                      kind: 'certificate',
-                                     id: cert.fingerprint256 || '' } });
+                                     id: cert.fingerprint256 || '',
+                                     serial: String(cert.serialNumber ||
+                                                    '') },
+                                     card.smartCard ? { smartCard: true }
+                                                    : {},
+                                     card.cardAuth ? { cardAuth: true }
+                                                   : {}) });
   } catch (e) {
     // Bookkeeping must never break a connection that has already been
     // accepted — the same rule recordClientCertificate() states.
@@ -5587,6 +6846,78 @@ function startCertificateSessionIn(req, res, mode, revocation, gated) {
     answer.account = held ? 'reauthenticated' : 'added';
   }
   return answer;
+}
+
+// WHETHER A CLIENT CERTIFICATE IS A SMART CARD (#2031), from evidence this
+// service holds and never from what the certificate claims of itself: the
+// hardware token register's attestation says its key is on a smart card
+// (`amr` carries `sc`, `certificateAmrOf()`); it was enrolled here under a
+// PIV slot profile (`piv_attestation.enrolledPivOf()`); it is an outside PIV
+// or CAC card mapped by its card UUID (the identity's `pivCard`, #1955 D8);
+// or it is covered by a `certSignIn.profiles` profile marked `smartCard`
+// (#2012). `cardAuth` is the PIV card authentication key, slot 9e. Asked by
+// both sign-in doors, which put the answer on the session's credential for
+// the authentication policy's `smartCard` row.
+function smartCardOf(cert, gated, amr) {
+  log.debug('Entering smartCardOf().');
+  let enrolled = null;
+  try {
+    enrolled = require('../common/piv_attestation').enrolledPivOf(
+      String((cert && cert.serialNumber) || ''),
+      String((cert && cert.fingerprint256) || ''));
+  } catch (e) {
+    log.debug('Caught in smartCardOf(): ' + ((e && e.message) || e));
+    // No register to ask: the other evidence still answers.
+    enrolled = null;
+  }
+  const smartCard = (Array.isArray(amr) && amr.indexOf('sc') >= 0) ||
+    !!enrolled ||
+    !!(gated && gated.accepted && (gated.pivCard === true ||
+                                   gated.smartCard === true));
+  const out = { smartCard: smartCard,
+                cardAuth: !!(enrolled && enrolled.cardAuth) };
+  log.debug('Leaving smartCardOf(). ' + JSON.stringify(out));
+  return out;
+}
+
+// Why a client certificate may not sign in for the PIV profile it was
+// enrolled under (#1955 P2: piv-card-auth, without `piv.cardAuthSignIn`),
+// or '' when it may. `common/piv_attestation.ts` argues it.
+function cardAuthRefusalOf(cert) {
+  log.debug('Entering cardAuthRefusalOf().');
+  let refusal = null;
+  try {
+    refusal = require('../common/piv_attestation').signInRefusal(
+      String((cert && cert.serialNumber) || ''),
+      String((cert && cert.fingerprint256) || ''));
+  } catch (e) {
+    log.debug('Caught in cardAuthRefusalOf(): ' + ((e && e.message) || e));
+    refusal = null;
+  }
+  log.debug('Leaving cardAuthRefusalOf().');
+  return refusal ? String(refusal.why || '') : '';
+}
+
+// The RFC 8176 amr a client certificate's sign-in earns (#1955 P1): what
+// the hardware token register's evidence says of its key, `swk` when it
+// says nothing or cannot be asked. `common/hardware_tokens.ts` argues it.
+// The certificate is named by its thumbprint and serial, and earns only
+// the person it signs in, when they are its holder (the #1955 review).
+function certificateAmrOf(cert, username) {
+  log.debug('Entering certificateAmrOf().');
+  let amr = ['swk'];
+  try {
+    amr = require('../common/hardware_tokens').certificateAmr({
+      der: cert && cert.raw ? cert.raw : undefined,
+      thumbprint: String((cert && cert.fingerprint256) || ''),
+      serial: String((cert && cert.serialNumber) || ''),
+      username: String(username || '') });
+  } catch (e) {
+    log.debug('Caught in certificateAmrOf(): ' + ((e && e.message) || e));
+    amr = ['swk'];
+  }
+  log.debug('Leaving certificateAmrOf(). ' + amr.join(','));
+  return amr;
 }
 
 // THE CERTIFICATE ON THE CONNECTION AND WHOM IT NAMES (#1051: moved out of
@@ -5753,10 +7084,7 @@ function screenCertificateHolder(req) {
   log.debug('Entering screenCertificateHolder().');
   const socket = req && req.socket;
   const none = { ok: false, code: 'STS-AUTHN-0463',
-                 why: 'No verified client certificate arrived on this ' +
-                      'connection, so there is nobody to continue as. ' +
-                      'Choose the certificate when your browser asks, or ' +
-                      'sign in another way.' };
+                 why: Sentence.say('refusals.authn.certificateNone') };
   if (!socket || socket.authorized !== true) {
     log.debug('Leaving screenCertificateHolder(). Nothing verified.');
     return Promise.resolve(none);
@@ -5784,22 +7112,16 @@ function screenCertificateHolder(req) {
                 'certificate, not stored on one entry.');
       return checked.error === 'STORED_TWICE'
         ? { ok: false, code: 'STS-AUTHN-0469',
-            why: 'Your certificate is stored on more than one account ' +
-                 'here, so it cannot say which one is yours. Ask an ' +
-                 'administrator to store it on yours alone.' }
+            why: Sentence.say('refusals.authn.certificateStoredTwice') }
         : { ok: false, code: 'STS-AUTHN-0468',
-            why: 'Your certificate is not stored on any account here, so ' +
-                 'it cannot sign you in. Ask an administrator to store it ' +
-                 'on your account (a renewed certificate is stored again), ' +
-                 'or sign in another way.' };
+            why: Sentence.say('refusals.authn.certificateNotStored') };
     }
     if (checked && !checked.ok && checked.error === 'OTHER_REALM') {
       log.info('tls: the sign-in screen refused a client certificate from ' +
                'another realm: ' + checked.why);
       log.debug('Leaving screenCertificateHolder(). Another realm\'s.');
       return { ok: false, code: 'STS-AUTHN-0465',
-               why: 'Your certificate was issued in another realm, so it ' +
-                    'cannot sign you in here.' };
+               why: Sentence.say('refusals.authn.certificateOtherRealm') };
     }
     const pre = certificateRefusal(socket, 'optional', revocation,
                                    checked ? checked.identity : undefined);
@@ -5810,18 +7132,16 @@ function screenCertificateHolder(req) {
       log.debug('Leaving screenCertificateHolder(). Refused.');
       if (r.refusedOnRevocation) {
         return { ok: false, code: 'STS-AUTHN-0464',
-                 why: 'Your certificate has been revoked, or its revocation ' +
-                      'could not be confirmed, so it cannot sign you in.' };
+                 why: Sentence.say('refusals.authn.certificateRevoked') };
       }
       if (r.refusedAsIdentity) {
         return { ok: false, code: 'STS-AUTHN-0465',
-                 why: 'This certificate is not a TLS client certificate ' +
-                      'for a person here, so it cannot sign you in.' };
+                 why: Sentence.say('refusals.authn.certificateNotAPerson') };
       }
       if (r.application) {
         return { ok: false, code: 'STS-AUTHN-0466',
-                 why: 'This certificate was issued to an application, and ' +
-                      'an application\'s certificate signs nobody in.' };
+                 why: Sentence.say(
+                   'refusals.authn.certificateOfApplication') };
       }
       return none;
     }
@@ -5832,16 +7152,40 @@ function screenCertificateHolder(req) {
       log.debug('Leaving screenCertificateHolder(). ' + peer.why);
       return none;
     }
+    // A PIV CARD AUTHENTICATION CERTIFICATE (#1955 P2): see
+    // `startCertificateSessionIn()`.
+    const cardAuth = cardAuthRefusalOf(peer.cert);
+    if (cardAuth) {
+      log.info('tls: the sign-in screen refused a PIV card authentication ' +
+               'certificate: ' + cardAuth);
+      log.debug('Leaving screenCertificateHolder(). A card-auth key.');
+      return { ok: false, code: 'STS-PIV-0013', why: cardAuth };
+    }
     const revocationSaid = revocation && revocation.checked
       ? 'its revocation was consulted (' + revocation.policy + '): ' +
         revocation.why
       : 'NO REVOCATION WAS CHECKED (pki.revocationCheck is off)';
+    const amr = certificateAmrOf(peer.cert, peer.username);
+    // A SMART CARD OR NOT (#2031): the screen's act asks the policy's row
+    // for the kind it is.
+    const card = smartCardOf(peer.cert, pre.gated, amr);
     log.debug('Leaving screenCertificateHolder(). ' + peer.username);
     return {
       ok: true,
       username: peer.username,
+      smartCard: card.smartCard,
+      cardAuth: card.cardAuth,
       credentialId: String(peer.cert.fingerprint256 || ''),
+      // Its serial, which the hardware token register files it by (#1955).
+      serial: String(peer.cert.serialNumber || ''),
+      // What the certificate's key earns (#1955 P1), for the screen's
+      // session: `GET /tls/sign-in`'s answer, from the same evidence.
+      amr: amr,
       revocationSaid: revocationSaid,
+      // What the certificate says of its holder (#127's facts), kept by the
+      // certificate sign-in handoff (#2012), which rebuilds the
+      // verification below from them once the sign-in completes.
+      verificationFacts: certificateFacts(peer.cert),
       // THE IDENTITY VERIFICATION (#127) `GET /tls/sign-in` records once
       // its session has started, recorded by the screen at the same point.
       recordVerification: function recordVerification() {
@@ -5878,9 +7222,11 @@ function screenCertificateHolder(req) {
 // What it now also does is get WRITTEN DOWN. `/admin/users` answers "who has
 // this service seen, in an interaction that succeeded", and a mutual-TLS client
 // that verified is exactly that — leaving it out made the console's answer
-// wrong by omission, and it is the one family whose identity the embedded
-// directory can seed an entry for verbatim, because a certificate subject is
-// already a DN. So this calls `stats.recordAuthentication()`, the same funnel
+// wrong by omission. The actor is the mapped person (`urn:sts:person:`, or a
+// service account's `urn:sts:sa:` (#1827), on a leaf this realm issued, or
+// the one entry storing an outside leaf). Filing
+// the subject DN instead put the row on a name the person's page does not
+// ask for. So this calls `stats.recordAuthentication()`, the same funnel
 // the other thirteen families pass through, and the LDAP entry follows from the
 // observer that is already on it rather than from a second call here.
 //
@@ -5911,6 +7257,22 @@ function recordClientCertificate(socket, mode, revocation) {
   // one — the console lists identities that got somewhere. It IS a refusal,
   // and gets the audit row a refusal gets, with its code.
   if (revocation && revocation.refused) {
+    // The holder's refused attempt (rcbj, 2026-11-16), where the
+    // certificate names a person: the row below names no one.
+    let named = null;
+    try {
+      named = issuedIdentityOf(socket, { stored: true });
+    } catch (e) {
+      log.debug('Caught in recordClientCertificate(): ' +
+                ((e && e.message) || e));
+      named = null;
+    }
+    if (named && named.accepted && named.kind === 'person' &&
+        named.username) {
+      recordRefusedCertificate(named, 'client certificate on the main ' +
+        'port (' + MAIN_PORT + ')', revocation.status === 'revoked'
+        ? 'STS-PKI-0118' : 'STS-PKI-0119', 'revoked', true);
+    }
     audit.failure(revocation.status === 'revoked' ? 'STS-PKI-0118' :
                   'STS-PKI-0119', {
       protocol: 'TLS', channel: 'tls',
@@ -5938,21 +7300,34 @@ function recordClientCertificate(socket, mode, revocation) {
   }
   // An application's certificate is not a person's authentication, for
   // `startCertificateSession()`'s reason; filing it on /admin/users would put
-  // an application in the register of people.
+  // an application in the register of people. A stored application's
+  // certificate is the same refusal, once the lookup below has named it.
   if (gated.issuedHere && gated.accepted && gated.kind === 'application') {
     log.debug('Leaving recordClientCertificate(). An application.');
     return null;
   }
-  // AN OUTSIDE AUTHORITY'S CERTIFICATE IS NOT RECORDED HERE (#1061). Until
-  // rcbj's decision it was recorded under its subject, and the observer
-  // SEEDED a directory entry for it (`certificatePlan()`) — an entry created
-  // out of a name somebody else's authority chose. It is an identity now
-  // only as the one entry storing it, in a realm, and a handshake has no
-  // realm: `GET /tls/sign-in` and every other door resolve it where the
-  // request names one, and the sign-in they start is the authentication.
+  // THE ACTOR IS THE MAPPED PERSON, NOT THE SUBJECT. Recording the RFC 4514
+  // subject made `identityOf()` keep that DN whole, so the Authentication
+  // attempts tab for the username never listed the row. A remote PEP's
+  // mutual TLS is this handshake and no later sign-in, which is why that
+  // tab stayed empty while the info line said the certificate authenticated.
+  //
+  // AN OUTSIDE CERTIFICATE IS THE ONE ENTRY STORING IT (#1061). Recording
+  // its SUBJECT seeded `cn=<CN>,ou=users` through `certificatePlan()`.
+  // Recording the mapped username does not: `namePlan()` files the person.
+  // The lookup is the ambient realm, which at a handshake is the default
+  // realm — a handshake still has no request — so a certificate stored only
+  // in another realm stays the door's to record. Nothing stored, or stored
+  // twice, or stored on an application, is still not an authentication here.
+  let holder = gated;
   if (!gated.issuedHere) {
-    log.debug('Leaving recordClientCertificate(). An outside certificate; ' +
-              'its doors resolve it.');
+    holder = issuedIdentityOf(socket, { stored: true });
+  }
+  if (!(holder && holder.accepted && holder.kind === 'person' &&
+        holder.username)) {
+    log.debug('Leaving recordClientCertificate(). ' +
+              (gated.issuedHere ? 'Not a person.'
+                : 'An outside certificate stored on no one person.'));
     return null;
   }
   let cert = null;
@@ -5984,15 +7359,14 @@ function recordClientCertificate(socket, mode, revocation) {
     : '';
   try {
     // IN THE CERTIFICATE'S REALM, so the directory entry the observer seeds is
-    // in the subtree of the realm whose authority issued it.
-    // `holder` (#33): a person's certificate issued here is filed on the
+    // in the subtree of the realm whose authority issued it. A stored
+    // certificate's realm is the ambient one the lookup just asked.
+    // `username` (#33): a person's certificate issued here is filed on the
     // entry its holder subject names NOW, so a rename does not make the CN
     // a new person (see certificatePlan() in ldap_server.js).
-    const holder = gated.issuedHere && gated.accepted &&
-      gated.kind === 'person' ? String(gated.username || '') : '';
-    inCertificateRealm(gated, function () {
-      recordCertificateAuthentication(subject, common, cert, mode, revocation,
-                                      holder);
+    inCertificateRealm(holder, function () {
+      recordCertificateAuthentication(holder.username, subject, common, cert,
+                                      mode, revocation, holder.issuedHere);
     });
   } catch (e) {
     // Same reason as the read above, and one more: the console and the
@@ -6004,42 +7378,74 @@ function recordClientCertificate(socket, mode, revocation) {
     log.debug('Leaving recordClientCertificate(). The recording threw.');
     return null;
   }
-  log.info('tls: ' + subject + ' presented a client certificate that ' +
-           'verified on ' +
-           'the ' + mode + ' listener. It is recorded in the admin ' +
-           'console and the directory has an entry for it. The SIGN-IN is a ' +
+  log.info('tls: ' + holder.username + ' presented a client certificate ' +
+           'that verified on the ' + mode + ' listener (subject ' + subject +
+           '). It is recorded against that person. The SIGN-IN is a ' +
            'separate act and startCertificateSession() performs it on the ' +
            'request, because a cookie needs a response to be written on.');
   log.debug('Leaving recordClientCertificate(). Recorded.');
   return subject;
 }
 
+// A PERSON'S CERTIFICATE REFUSED (rcbj, 2026-11-16): the
+// `authentication.refused` row their Authentications tab lists, in the
+// certificate's realm. It counts nothing and creates nobody, and it never
+// throws: bookkeeping must not break a connection.
+function recordRefusedCertificate(identity, method, code, reason,
+                                  codedElsewhere) {
+  log.debug('Entering recordRefusedCertificate().');
+  try {
+    inCertificateRealm(identity, function () {
+      stats.recordRefusedAuthentication({ presented: identity.username,
+        protocol: 'TLS', method: method, errorCode: code,
+        codedElsewhere: !!codedElsewhere, channel: 'tls',
+        note: reason });
+    });
+  } catch (e) {
+    log.debug('Caught in recordRefusedCertificate(): ' +
+              ((e && e.message) || e));
+    // Logged and dropped, for the reason above.
+  }
+  log.debug('Leaving recordRefusedCertificate().');
+}
+
 // The authentication itself, split out of `recordClientCertificate()` so it
 // can run inside the certificate's realm. It may throw; its caller catches.
-function recordCertificateAuthentication(subject, common, cert, mode,
-                                         revocation, holder) {
+// `username` is the mapped person, and the holder name `certificatePlan()`
+// files on (#33). `subject` is the RFC 4514 DN, kept in the note and — for a
+// leaf this realm issued — on the certificate the directory merges onto that
+// person. An outside leaf passes no certificate object: `autoCreateUser()`
+// treats one as "the identity is this subject" and `certificatePlan()` would
+// file the outside CN.
+function recordCertificateAuthentication(username, subject, common, cert,
+                                         mode, revocation, issuedHere) {
   log.debug('Entering recordCertificateAuthentication().');
-  stats.recordAuthentication({
-    presented: subject,
+  const detail = {
+    presented: username,
     protocol: 'TLS',
     method: 'client certificate on the main port (' + MAIN_PORT + ')',
     // The certificate subject, RFC 4514, which is what an application's
-    // oauthTlsClientAuthSubjectDn holds. The attempts tab matches that.
-    // Not client_id: this sighting is the certificate, and the token
-    // endpoint records its own client_id when one authenticated there.
+    // oauthTlsClientAuthSubjectDn holds. That application's attempts tab
+    // matches this field. Not client_id: the token endpoint records its
+    // own client_id when a client authenticated there. The person's tab
+    // matches `presented`, which is the username.
     application: subject,
-    note: 'the chain verified against one of the ' + anchors.length +
+    note: 'subject ' + subject +
+      (common ? ' (CN ' + common + ')' : '') +
+      '. The chain verified against one of the ' + anchors.length +
       ' anchor(s) in this service\'s truststore, and ' +
       (revocation && revocation.checked
         ? 'its revocation was consulted (' + revocation.policy + ', ' +
           revocation.status + ')'
         : 'NO REVOCATION WAS CHECKED (pki.revocationCheck is off)') +
-      '. Since 2026-09-05 a sign-on session is started for the holder, so ' +
-      'a global sign-out can end it; no token is issued.',
+      '. A sign-on session, where one is started, is a separate act; no ' +
+      'token is issued here.'
+  };
+  if (issuedHere) {
     // Both DNs in RFC 4514 form, which is not the form dnToString() renders
-    // for a reader — see dnRfc4514(). These two go into a DIRECTORY, and
-    // that is the only form a directory takes.
-    certificate: {
+    // for a reader — see dnRfc4514(). The directory merges these onto the
+    // person the CN already names.
+    detail.certificate = {
       subject: subject,
       commonName: common,
       issuer: dnRfc4514(cert.issuer),
@@ -6048,11 +7454,13 @@ function recordCertificateAuthentication(subject, common, cert, mode,
       validTo: cert.valid_to || '',
       fingerprint256: cert.fingerprint256 || '',
       email: emailOf(cert),
-      // The entry this certificate's holder has now, by name (#33); empty
-      // for anything but a person's certificate issued here.
-      holder: String(holder || '')
-    }
-  });
+      // The entry this certificate's holder has now, by name (#33). The
+      // actor above is that same username. An outside leaf sends no
+      // certificate object, so this field is not how one is filed.
+      holder: String(username || '')
+    };
+  }
+  stats.recordAuthentication(detail);
   log.debug('Leaving recordCertificateAuthentication().');
 }
 
@@ -6120,6 +7528,8 @@ let anchorsFileReport = { file: '', loaded: 0 };
       // row from here comes back at the next start however it is removed.
       anchors.push(Object.assign(described, {
         source: 'file', addedAt: new Date().toISOString() }));
+      recordSubjectCollision(anchors[anchors.length - 1],
+                             'tls.trustAnchorsFile', true);
     }
   });
   if (found.length > MAX_ANCHORS) {
@@ -6292,7 +7702,9 @@ function resumedProblem(socket, peer) {
 // and the channel between cells. In force it asks the rules, the leaf's fields
 // and revocation of every certificate presented, and leaves the record of
 // `observeConnectionsOn()` to the listeners it has always served. Not in force
-// it does nothing at all, which is what these listeners did.
+// it does nothing at all, which is what these listeners did, except make a
+// resumed session wait for the chain guards' verdict (#3082,
+// `holdChainGuardVerdict()`) when that is still on its way.
 //
 // **A REVOCATION ANSWER IS A FETCH**, so the connection waits: paused until the
 // verdict for a stream reader, and with `certificateTrustSettled` for a server
@@ -6316,6 +7728,28 @@ function holdConnectionsOn(server, label) {
       log.debug("Caught in the paranoid hold: " + ((e && e.message) || e));
     }
     if (!inForce) {
+      // A RESUMED SESSION WHOSE CHAIN GUARDS' VERDICT IS STILL ON ITS WAY
+      // (#3082, `holdChainGuardVerdict()`) waits for it here as under
+      // paranoid PKI mode, paused, and the debugger's requests through
+      // `settledRequest()`: settled, it is demoted unless the verdict held.
+      if (socket.stsResumedGuardPending) {
+        socket.pause();
+        socket.certificateTrustSettled = revocationStatus
+          .awaitResumedChain(socket, { verdictOnly: true })
+          .then(function () {
+            return null;
+          }, function (e) {
+            log.debug("Caught in the guards' wait: " +
+                      ((e && e.message) || e));
+            socket.authorized = false;
+            socket.authorizationError = 'ERR_STS_PATH_RULES: not established';
+          }).then(function () {
+            socket.resume();
+          });
+        log.debug("Leaving the paranoid hold. Not in force; waiting for " +
+                  "the chain guards' verdict.");
+        return;
+      }
       log.debug("Leaving the paranoid hold. Not in force.");
       return;
     }
@@ -6537,6 +7971,139 @@ function observeConnectionsOn(server, label) {
 // a top-level navigation, typed by the person (`none`) or from this origin; a
 // link from another site, an iframe or an image starts nothing. A program sends
 // no Sec-Fetch-* and holds the certificate itself, and is unaffected.
+// A top-level document navigation, as Sec-Fetch-Dest and Sec-Fetch-Mode
+// name it. A program that sends neither is not one.
+function documentNavigation(req) {
+  log.debug('Entering documentNavigation().');
+  const dest = String((req.headers && req.headers['sec-fetch-dest']) || '')
+    .toLowerCase();
+  const mode = String((req.headers && req.headers['sec-fetch-mode']) || '')
+    .toLowerCase();
+  const nav = dest === 'document' && mode === 'navigate';
+  log.debug('Leaving documentNavigation(). ' + nav);
+  return nav;
+}
+
+// The mutual-TLS base with no trailing slash, or ''.
+function mtlsDirectBase() {
+  log.debug('Entering mtlsDirectBase().');
+  const base = String(config.value('global.mtlsBaseUrl') || '')
+    .trim().replace(/\/+$/, '');
+  log.debug('Leaving mtlsDirectBase(). ' + (base ? 'Set.' : 'Empty.'));
+  return base;
+}
+
+// Whether the socket is presenting a certificate. An edge peer's empty view
+// answers no.
+function certificatePresented(req) {
+  log.debug('Entering certificatePresented().');
+  let presented = false;
+  try {
+    const cert = req.socket && req.socket.getPeerCertificate &&
+      req.socket.getPeerCertificate();
+    presented = !!(cert && cert.raw && cert.raw.length);
+  } catch (e) {
+    // A socket that cannot be read is no certificate, which is the
+    // navigation this door sends to the public sign-in screen.
+    log.debug('Caught in certificatePresented(): ' +
+              ((e && e.message) || e));
+    presented = false;
+  }
+  log.debug('Leaving certificatePresented(). ' + presented);
+  return presented;
+}
+
+// 303 to the pinned public sign-in screen. The fragment is empty for a
+// navigation that presented no certificate. False when nothing is pinned.
+function redirectToPublicLogin(res, fragment) {
+  log.debug('Entering redirectToPublicLogin().');
+  const loc = helpers.pinnedPublicUrl('/authn/login', fragment || '');
+  if (!loc) {
+    errorCodes.mark(res, 'STS-TLS-0091');
+    res.set('Cache-Control', 'no-store');
+    res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
+       .send('This name has no pinned public issuer.\n');
+    log.debug('Leaving redirectToPublicLogin(). No pin.');
+    return false;
+  }
+  res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  res.redirect(HttpStatus.SEE_OTHER, loc);
+  log.debug('Leaving redirectToPublicLogin().');
+  return true;
+}
+
+// A session that started on the direct name goes back as certxfer, never
+// as a navigation token on this response.
+//
+// ONLY ONE BOUND TO THE BROWSER THAT ASKED (#2478). A certxfer link is a
+// bearer of the direct-name session, and one nothing bound could be sent
+// to somebody else, whose one click on "Continue" would sign them in as the
+// sender — a login CSRF. The navigation token carries a keyed digest of the
+// arrival session that fetched it (`certificate_handoff.ts`,
+// `issueNavigationToken()`), and the transfer row keeps it for the accept
+// to compare. A navigation with no token (a person who typed the direct
+// name) has no arrival browser to bind to, so no transfer is minted: the
+// browser goes to the public screen with an empty fragment, where the
+// certificate control starts a bound one. The direct-name session it
+// started is left as it is.
+function redirectCertificateTransfer(req, res, session) {
+  log.debug('Entering redirectCertificateTransfer().');
+  const arrival = String((req && req.stsNavArrival) || '');
+  if (!arrival) {
+    log.info(errorCodes.tag('STS-TLS-0098') + 'tls: a certificate sign-in ' +
+             'on the direct name carried no navigation token, so it names ' +
+             'no arrival browser and no transfer to the public name was ' +
+             'minted.');
+    redirectToPublicLogin(res, '');
+    log.debug('Leaving redirectCertificateTransfer(). Unbound.');
+    return;
+  }
+  let minted = null;
+  try {
+    minted = require('./certificate_handoff').beginDirectTransfer(
+      session.id, session.username, arrival);
+  } catch (e) {
+    log.debug('Caught in redirectCertificateTransfer(): ' +
+              ((e && e.message) || e));
+    minted = null;
+  }
+  if (!minted) {
+    errorCodes.mark(res, 'STS-TLS-0095');
+    res.set('Cache-Control', 'no-store');
+    res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('text/plain')
+       .send('This certificate sign-in could not be completed.\n');
+    log.debug('Leaving redirectCertificateTransfer(). None.');
+    return;
+  }
+  const fragment = 'certxfer=' + encodeURIComponent(minted.continuation) +
+    '&h=' + encodeURIComponent(minted.id);
+  redirectToPublicLogin(res, fragment);
+  log.debug('Leaving redirectCertificateTransfer().');
+}
+
+// The navigation token is single-use on the cell that answers. A session
+// that did not start releases the claim.
+function finishNavigationClaim(req, started) {
+  log.debug('Entering finishNavigationClaim().');
+  if (!req.stsNavToken || !req.stsNavClaim) {
+    log.debug('Leaving finishNavigationClaim(). None.');
+    return;
+  }
+  const handoff = require('./certificate_handoff');
+  if (started) {
+    const done = handoff.completeNavigation(req.stsNavToken,
+                                            req.stsNavClaim);
+    if (!done) {
+      log.info('tls: a navigation token was claimed and the session ' +
+               'started, and the claim was no longer this request\'s.');
+    }
+    log.debug('Leaving finishNavigationClaim(). Used.');
+    return;
+  }
+  handoff.releaseNavigation(req.stsNavToken, req.stsNavClaim);
+  log.debug('Leaving finishNavigationClaim(). Released.');
+}
+
 function foreignCertificateSignIn(req) {
   log.debug('Entering foreignCertificateSignIn().');
   const site = String(req.headers['sec-fetch-site'] || '').toLowerCase();
@@ -6555,10 +8122,22 @@ app.get('/tls/sign-in', function (req, res) {
   if (foreignCertificateSignIn(req)) {
     errorCodes.mark(res, 'STS-TLS-0059');
     res.set('Cache-Control', 'no-store');
-    res.status(403).json({ signedIn: false, error: 'access_denied',
+    res.status(HttpStatus.FORBIDDEN).json({ signedIn: false, error:
+                                          'access_denied',
       error_description: 'Open this address directly to sign in with a ' +
                          'certificate.' });
     log.debug('Leaving GET /tls/sign-in. Not a navigation from here.');
+    return;
+  }
+  // A document navigation that brought no certificate, while a direct name
+  // is configured, goes to the pinned sign-in screen with an empty query
+  // and an empty fragment (#1342). No session starts. A presented
+  // certificate, verified or not, keeps today's answer.
+  if (documentNavigation(req) && !certificatePresented(req) &&
+      mtlsDirectBase()) {
+    redirectToPublicLogin(res, '');
+    log.debug('Leaving GET /tls/sign-in. No certificate, the public ' +
+              'screen.');
     return;
   }
   // WHICH CELL SIGNS THE HOLDER IN (#98 D10), BEFORE the revocation check,
@@ -6572,6 +8151,91 @@ app.get('/tls/sign-in', function (req, res) {
     }
     answerCertificateSignIn(req, res);
     log.debug('Leaving GET /tls/sign-in.');
+  }).catch(function (e) {
+    certificateSignInFailed(res, 'GET', e);
+  });
+});
+
+// A THROW INSIDE THE PLACEMENT'S CALLBACK, OR A PLACEMENT THAT REJECTED
+// (#2478). Both sign-in routes chained `.then()` with no rejection handler,
+// so either left the request unanswered until the client gave up and the
+// rejection unhandled (the fault boundary logs it, and answers nobody).
+// Logged under its code and answered 500 with the routes' own JSON shape,
+// never cached, unless something was already sent; a navigation claim
+// taken before the throw is released so the same token can be tried again.
+function certificateSignInFailed(res, method, e) {
+  log.debug('Entering certificateSignInFailed(). ' + method);
+  log.error(errorCodes.tag('STS-TLS-0101') + 'tls: ' + method +
+            ' /tls/sign-in failed: ' + ((e && e.message) || e));
+  try {
+    const req = res.req;
+    if (req && req.stsNavToken && req.stsNavClaim && !res.headersSent) {
+      require('./certificate_handoff').releaseNavigation(req.stsNavToken,
+                                                         req.stsNavClaim);
+    }
+  } catch (released) {
+    log.debug('Caught in certificateSignInFailed(): ' +
+              ((released && released.message) || released));
+  }
+  if (res.headersSent) {
+    log.debug('Leaving certificateSignInFailed(). Already answered.');
+    return;
+  }
+  errorCodes.mark(res, 'STS-TLS-0101');
+  res.set('Cache-Control', 'no-store');
+  res.status(HttpStatus.INTERNAL_SERVER_ERROR).json({ signedIn: false, error:
+                                                    'server_error' });
+  log.debug('Leaving certificateSignInFailed().');
+}
+
+// THE NAVIGATION TOKEN (#1342). HMAC in the body, single-use on the cell
+// that answers, refused from an edge peer. Sec-Fetch is not consulted: a
+// form post is the ceremony. The handler placement row is unchanged.
+app.post('/tls/sign-in', function (req, res) {
+  log.debug('Entering POST /tls/sign-in.');
+  if (clientAddress.peerInEdgeProxies(req)) {
+    errorCodes.mark(res, 'STS-TLS-0094');
+    res.set('Cache-Control', 'no-store');
+    res.status(HttpStatus.FORBIDDEN).json({ signedIn: false, error:
+                                          'access_denied' });
+    log.debug('Leaving POST /tls/sign-in. An edge.');
+    return;
+  }
+  // Decoded here: the body arrives as text, a form or JSON (#1342).
+  const token = String(helpers.parseBody(req).navigationToken || '');
+  const handoff = require('./certificate_handoff');
+  if (!handoff.navigationLive(token)) {
+    errorCodes.mark(res, 'STS-TLS-0095');
+    res.set('Cache-Control', 'no-store');
+    res.status(HttpStatus.BAD_REQUEST).json({ signedIn: false, error:
+                                            'access_denied' });
+    log.debug('Leaving POST /tls/sign-in. A dead token.');
+    return;
+  }
+  placeCertificateSignIn(req, res).then(function (relayed) {
+    if (relayed) {
+      log.debug('Leaving POST /tls/sign-in. Relayed to the home cell.');
+      return;
+    }
+    const claimId = handoff.claimNavigation(token);
+    if (!claimId) {
+      errorCodes.mark(res, 'STS-TLS-0095');
+      res.set('Cache-Control', 'no-store');
+      res.status(HttpStatus.BAD_REQUEST).json({ signedIn: false, error:
+                                              'access_denied' });
+      log.debug('Leaving POST /tls/sign-in. Already claimed.');
+      return;
+    }
+    req.stsMtlsPosted = true;
+    req.stsNavToken = token;
+    req.stsNavClaim = claimId;
+    // The arrival browser the token was minted for (#2478), which the
+    // transfer row keeps for the accept to compare.
+    req.stsNavArrival = handoff.navigationArrival(token);
+    answerCertificateSignIn(req, res);
+    log.debug('Leaving POST /tls/sign-in.');
+  }).catch(function (e) {
+    certificateSignInFailed(res, 'POST', e);
   });
 });
 
@@ -6674,10 +8338,27 @@ function answerCertificateSignIn(req, res) {
       // writes the refusal's row in the realm this request named, as it
       // does for STS-TLS-0054 above. The answer is unchanged: 200,
       // `session.refusedOnRevocation`.
-      if (session.refusedOnRevocation) {
+      if (session.revocationRequired) {
+        // #2012: no verified status where the realm requires one.
+        errorCodes.mark(res, 'STS-TLS-0071');
+      } else if (session.refusedOnRevocation) {
         errorCodes.mark(res, errorCodes.codeOf(revocation) ||
           (revocation && revocation.status === 'revoked' ? 'STS-PKI-0118'
                                                          : 'STS-PKI-0119'));
+      }
+      // THE REFUSED ATTEMPT ON THE HOLDER'S PAGE (rcbj, 2026-11-16): a
+      // verified certificate naming a person that started no session — a
+      // revocation, a second factor owed, the issuance policy — is that
+      // person's refused attempt. A browser already signed in (`id`) is not
+      // refused, and a certificate naming nobody is nobody's attempt.
+      if (!session.started && !session.id && identity &&
+          identity.kind === 'person' && identity.username) {
+        recordRefusedCertificate(identity, 'client certificate (GET ' +
+          '/tls/sign-in)', errorCodes.codeOf(res) || 'STS-TLS-0060',
+          session.refusedOnRevocation ? 'revoked' : 'no-session',
+          // The request's own row carries a code only when one was marked;
+          // otherwise this row is the one that does.
+          !!errorCodes.codeOf(res));
       }
       const presented = !!(req.socket && req.socket.getPeerCertificate &&
                            req.socket.getPeerCertificate().raw &&
@@ -6715,14 +8396,28 @@ function answerCertificateSignIn(req, res) {
       // the sign-in screen with a session in its cookie
       // (`sts_console_bootstrap_product` in single-node). With nothing started
       // there is nothing to wait for.
+      const direct = mtlsDirectBase();
+      if (direct) {
+        answer.mtls_sign_in = direct + realms.currentPrefix() +
+          '/tls/sign-in';
+      }
       const send = function () {
-        res.status(200).type('application/json').send(JSON.stringify(answer));
+        if (session.started &&
+            (documentNavigation(req) || req.stsMtlsPosted)) {
+          redirectCertificateTransfer(req, res, session);
+          log.debug('Leaving GET /tls/sign-in. The public screen.');
+          return;
+        }
+        res.status(HttpStatus.OK).type('application/json').send(JSON
+          .stringify(answer));
         log.debug('Leaving GET /tls/sign-in. signedIn=' + answer.signedIn);
       };
       if (!session.started) {
+        finishNavigationClaim(req, false);
         send();
         return;
       }
+      finishNavigationClaim(req, true);
       const persistence = require('../persistence/persistence');
       const flushAndSend = function () {
         Promise.all([persistence.flush(), persistence.flushMinted()])
@@ -6745,7 +8440,7 @@ function answerCertificateSignIn(req, res) {
           answer.signedIn = false;
           answer.session = { started: false, why: why };
           // error-code: none — afterSignIn() marked STS-ATTR-0012 on `res`
-          res.status(403).type('application/json')
+          res.status(HttpStatus.FORBIDDEN).type('application/json')
              .send(JSON.stringify(answer));
           log.debug('Leaving GET /tls/sign-in. An attribute source refused.');
         });
@@ -6758,6 +8453,39 @@ function answerCertificateSignIn(req, res) {
     });
   });
   log.debug('Leaving answerCertificateSignIn().');
+}
+
+// THE LISTENER'S CHAIN AS ONE PEM BUNDLE: every leaf the main port presents,
+// their issuers, and the anchors a client installs (the argument is inside
+// `GET /tls/server-certificate`, which answers it). A remote PEP's reverse
+// proxy pulls the same bundle (#1760, `realm.tlsCaChain`), so the two cannot
+// disagree.
+/**
+ * The PEM bundle `GET /tls/server-certificate` publishes: leaves, chain,
+ * anchors.
+ *
+ * @returns the PEM text
+ */
+function listenerChainPem() {
+  log.debug("Entering listenerChainPem().");
+  const chain = [];
+  SERVER_CERTIFICATES.forEach(function (one) {
+    (one.chainPem || []).forEach(function (pemText) {
+      if (chain.indexOf(pemText) < 0) {
+        chain.push(pemText);
+      }
+    });
+  });
+  const pem = SERVER_CERTIFICATES.map(function (one) {
+    return one.certPem;
+  }).concat(chain).concat(trustAnchorPems().filter(function (anchorPem) {
+    // The self-signed case answers the leaf here, and it is already above.
+    return SERVER_CERTIFICATES.every(function (one) {
+      return one.certPem !== anchorPem;
+    });
+  })).join('');
+  log.debug("Leaving listenerChainPem().");
+  return pem;
 }
 
 app.get('/tls/server-certificate', function (req, res) {
@@ -6788,23 +8516,8 @@ app.get('/tls/server-certificate', function (req, res) {
   // THE LEAVES STAY FIRST. `tests/tools/trust.js` reads the first certificate
   // in this document to compute the SPKI pin the browser job uses, and a
   // reader looking for "the server certificate" should find it at the top.
-  const chain = [];
-  SERVER_CERTIFICATES.forEach(function (one) {
-    (one.chainPem || []).forEach(function (pemText) {
-      if (chain.indexOf(pemText) < 0) {
-        chain.push(pemText);
-      }
-    });
-  });
-  const pem = SERVER_CERTIFICATES.map(function (one) {
-    return one.certPem;
-  }).concat(chain).concat(trustAnchorPems().filter(function (anchorPem) {
-    // The self-signed case answers the leaf here, and it is already above.
-    return SERVER_CERTIFICATES.every(function (one) {
-      return one.certPem !== anchorPem;
-    });
-  })).join('');
-  res.status(200).type('text/plain').set('Cache-Control', 'no-store')
+  const pem = listenerChainPem();
+  res.status(HttpStatus.OK).type('text/plain').set('Cache-Control', 'no-store')
      .send(pem);
   log.debug('Leaving GET /tls/server-certificate. ' +
            SERVER_CERTIFICATES.length + ' certificate(s).');
@@ -7036,6 +8749,11 @@ function connectionView(req) {
       encrypted: !!socket.encrypted,
       protocol: tlsFact('protocol'),
       cipher: tlsFact('cipher'),
+      // THE KEY EXCHANGE THIS CONNECTION NEGOTIATED (#2220), read off the
+      // session the server holds — tls/key_exchange.ts. Lazily: a library
+      // that requires nothing of this module.
+      keyExchange: socket.encrypted
+        ? require('./key_exchange').negotiatedOn(socket) : null,
       peerAddress: clientAddress.normalise(socket.remoteAddress) || null,
       clientAddress: clientAddress.clientAddressOf(req)
     },
@@ -7274,6 +8992,9 @@ module.exports = {
   // (ou=trustAnchors) and calls the reload when another process changes it.
   setTrustAnchorStore: setTrustAnchorStore,
   reloadStoredAnchors: reloadStoredAnchors,
+  // Re-applies every listener's truststore (#2118): a named truststore or
+  // an assignment `tls-client` resolves through changed.
+  applyTruststores: applyAnchors,
   // The main HTTPS listener is created in server.js and registers here so that
   // a truststore change reaches it too — see the block above
   // trustClientCertificatesOn().
@@ -7297,6 +9018,8 @@ module.exports = {
   // leaf, chain and the Root that signs it (#1064). Every listener that
   // builds its own context takes its bundle from here.
   presentedBundlePem: presentedBundlePem,
+  // `tls.certificateAlgorithms`' write rule (#2681), for the tests.
+  certificateAlgorithmsWriteRule: certificateAlgorithmsWriteRule,
   // `tls.minVersion` / `tls.ciphers` / `tls.groups` /
   // `tls.signatureAlgorithms` for a TLS listener this module does not
   // create — LDAPS, which ldapjs builds, and the main port at creation.
@@ -7398,6 +9121,8 @@ module.exports = {
   // leaf of the same TLS Issuing CA now, and this is where that is visible.
   // Every leaf the main port presents, as the socket presents it (#248).
   presentedCertificatePems: presentedCertificatePems,
+  // The listener's chain as one PEM bundle (#1760).
+  listenerChainPem: listenerChainPem,
   /**
    * Returns every certificate the TLS sockets present, with its chain and
    * nothing private.
@@ -7423,9 +9148,17 @@ module.exports = {
   // The three the request-worker pool uses. See their headers: the hierarchy
   // can be rebuilt in a process that does not own this socket.
   reconcileWithHierarchy: reconcileWithHierarchy,
+  // The listener certificate's renewal while the process runs (#2220).
+  renewListenerCertificate: renewListenerCertificate,
+  listenerCertificatesDue: listenerCertificatesDue,
+  listenerRenewalOffReason: listenerRenewalOffReason,
+  LISTENER_RENEW_JOB: LISTENER_RENEW_JOB,
   // Whether the listener is waiting for a process branch another process is
   // building (2026-09-13) — `common/request_pool.js` arms its fallback on it.
   listenerAwaitsBranch: listenerAwaitsBranch,
+  listenerChainsTo: listenerChainsTo,
+  holdsRoot: holdsRoot,
+  heldRootFingerprint: heldRootFingerprint,
   serverCertificateBundle: serverCertificateBundle,
   adoptServerCertificate: adoptServerCertificate,
   /**
@@ -7460,10 +9193,20 @@ module.exports = {
   connectionView: connectionView,
   // Exported for tests/tls_handshake_alerts.js (#225).
   handshakeFailureOf: handshakeFailureOf,
+  // #1242: the fingerprint recognition of a same-subject anchor, exported
+  // for tests/tls_same_subject_anchors.js, which hands it the errors this
+  // OpenSSL does not produce for the shapes it can mint (a purpose hidden
+  // behind a later signature failure) on a socket of its own making.
+  recogniseInstalledAnchor: recogniseInstalledAnchor,
   // #201: the path rules asked of a chain OpenSSL verified; exported for
   // tests/x509_limbo.js, which holds the main port's posture to x509-limbo.
   holdToPathRules: holdToPathRules,
   anchorCertificates: anchorCertificates,
+  // #2012: a certificate a TLS-terminating proxy forwarded is held to what the
+  // listener the proxy reached holds a handshake's to — its own `ca` list and
+  // #212's curve guard (common/forwarded_client_certificate.ts).
+  caPemsFor: caPemsFor,
+  refusedCurveKey: refusedCurveKey,
   holdConnectionsOn: holdConnectionsOn,
   settledRequest: settledRequest
 };

@@ -42,6 +42,15 @@
 //     answered with a weaker one: section 6's "the OP MUST NOT return
 //     verified_claims that do not fulfil the requirements".
 //
+// **A RELYING PARTY IS NOT GIVEN A DOCUMENT NUMBER** (ASVS 5.0.0 14.2.6).
+// `document_number`, `serial_number` and `reference_number` stay on the
+// stored record and on an administrator's read. `respond()` drops them from
+// the verification it releases. A request that marks one of them `essential`
+// cannot be fulfilled, so that element is omitted, the same way section 6
+// omits an element no record satisfies. `trust_framework` is still set on
+// every answer. Names, mail and telephone are ordinary claims and are not
+// masked here.
+//
 // **A VERIFIED VALUE IS RELEASED ONLY WHILE THE ENTRY STILL HOLDS IT.** The
 // record keeps what was verified; the entry holds what is current. Where the
 // two differ — a name changed after the passport was checked — the claim is
@@ -105,6 +114,15 @@ type Json = any;
  */
 const EVIDENCE_TYPES = Object.freeze(['document', 'electronic_record', 'vouch',
   'electronic_signature']);
+
+// Members a relying party is not given, however it asks (ASVS 5.0.0 14.2.6).
+// The stored record and an administrator's read keep them. A request that
+// marks one essential cannot be fulfilled, so that element is omitted.
+/**
+ * Evidence members withheld from a relying party's `verified_claims`.
+ */
+const WITHHELD_EVIDENCE = Object.freeze(['document_number', 'serial_number',
+  'reference_number']);
 
 // The framework development's invented verification is recorded under. A URN
 // in this service's own namespace so that nothing mistakes it for a real one.
@@ -189,13 +207,14 @@ const LEAF_KEYS = Object.freeze(['essential', 'purpose', 'value', 'values',
 /**
  * How many verifications one entry keeps; the oldest go first.
  */
-const MAX_RECORDS = 16;
-const MAX_RECORD_BYTES = 8192;
+import CommonProperties = require('./properties');
+const MAX_RECORDS = CommonProperties.MAX_RECORDS;
+const MAX_RECORD_BYTES = CommonProperties.MAX_RECORD_BYTES;
 
 // How deep and how wide a `verified_claims` request may be. It rides inside
 // the access token with the rest of the claims request.
-const MAX_REQUEST_DEPTH = 8;
-const MAX_REQUEST_NODES = 256;
+const MAX_REQUEST_DEPTH = CommonProperties.MAX_REQUEST_DEPTH;
+const MAX_REQUEST_NODES = CommonProperties.MAX_REQUEST_NODES;
 
 // THE IDENTITY ASSURANCE LEVEL AS CAEP assurance-level-change SAYS IT (#243).
 // This service's own namespace, carrying the verification's own
@@ -219,8 +238,8 @@ const NIST_IAL_FRAMEWORKS = Object.freeze(['nist_800_63a']);
 const NIST_IAL_LEVEL = /^ial([123])$/i;
 
 // Section 6's bounds on `purpose`.
-const PURPOSE_MIN = 3;
-const PURPOSE_MAX = 300;
+const PURPOSE_MIN = CommonProperties.PURPOSE_MIN;
+const PURPOSE_MAX = CommonProperties.PURPOSE_MAX;
 
 
 interface IdentityAssuranceDeps {
@@ -536,7 +555,10 @@ class IdentityAssurance {
              IdentityAssurance.isObject(one.claims);
     }).map(function (one: Json) {
       const kept: Json = { verification: one.verification, claims: one.claims };
-      ['id', 'recorded', 'source', 'by'].forEach(function (name: string) {
+      // `evidenceRemoved` (ASVS 5.0.0 14.2.7): when the evidence was taken
+      // off by the retention job, kept on the record so the gap says why.
+      ['id', 'recorded', 'source', 'by', 'evidenceRemoved']
+        .forEach(function (name: string) {
         if (typeof one[name] === 'string') {
           kept[name] = one[name];
         }
@@ -558,9 +580,139 @@ class IdentityAssurance {
       records.length ? JSON.stringify(records) : '');
     if (written) {
       this.announce(username, before, records, how || 'admin');
+      this.tellRetention(username, records);
     }
     log.debug("Leaving IdentityAssurance.store(). " + written);
     return written;
+  }
+
+  // THE EVIDENCE RETENTION INDEX IS TOLD OF EVERY WRITE (ASVS 5.0.0 14.2.7).
+  // `writeIdaVerifications()` is a credential hook that does not reach
+  // `ldap_server.js`'s `noteAccountChange()`, so the entry observer's
+  // watcher never hears of this door; this is the one write, so it is told
+  // here. Read out of `require.cache` and never required: that module
+  // requires this one, and a process that never loaded it (an in-process
+  // test) has no index to keep. Never throws.
+  private tellRetention(username: string, records: Json[]): void {
+    const { log } = this.deps;
+    log.debug("Entering IdentityAssurance.tellRetention().");
+    try {
+      const loaded = require.cache[require.resolve('./ida_evidence_retention')];
+      const retention = loaded && loaded.exports;
+      if (retention && typeof retention.noteRecords === 'function') {
+        retention.noteRecords(username, records);
+      }
+    } catch (e) {
+      log.debug("Caught in IdentityAssurance.tellRetention(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving IdentityAssurance.tellRetention().");
+  }
+
+  // -------------------------------------------------------------------------
+  // EVIDENCE RETENTION (ASVS 5.0.0 14.2.7; rcbj, 2026-11-30: "Evidence
+  // expires, accounts flagged").
+  //
+  // **WHAT GOES IS `evidence`, AND ONLY IT.** Identity Assurance section 5.1
+  // makes `evidence` OPTIONAL on a `verification` element: an OP may answer
+  // `verified_claims` without it, and every member that describes the
+  // document, record, voucher or signature looked at (a document number,
+  // an issuer and a serial, a check's `txn`) lives inside it. So the
+  // element is taken off whole: what is left is still a verification the
+  // specification describes, and nothing half-described is kept.
+  //
+  // **WHAT STAYS IS WHAT A RELEASED CLAIM STANDS ON**: `trust_framework`
+  // (REQUIRED by section 5.1), `assurance_level`, `assurance_process`,
+  // `time` and `verification_process` — the reference to the OP's own
+  // record of the process, which is how a later inquiry finds it — and the
+  // `claims` with the values that were verified, which are what the
+  // staleness rule compares with the entry and which the entry holds
+  // anyway. So `assuranceOf()` and `releasable()` answer exactly what they
+  // answered before: the person's identity assurance level does not move,
+  // no CAEP event is due (`announce()` compares framework, level and
+  // claims), and an ordinary `verified_claims` request is answered as it
+  // was. A request that ASKS for evidence is no longer satisfied by the
+  // record, and section 6 has that element omitted rather than answered
+  // with less, which is the honest answer once the evidence is gone.
+  //
+  // **NOT SILENT**: the record carries `evidenceRemoved` (when), and the
+  // retention job writes an audit row per entry (the record ids and how
+  // many, never a value) and one per run.
+  // -------------------------------------------------------------------------
+  /**
+   * When a record was verified: its `verification.time`, else when it was
+   * recorded; 0 when neither reads.
+   *
+   * @param record - a record as `list()` answers it
+   * @returns milliseconds since the epoch, or 0
+   */
+  static verifiedAt(record: Json): number {
+    helpers.log.debug("Entering IdentityAssurance.verifiedAt().");
+    const v = record && record.verification;
+    const at = Date.parse(String((v && v.time) || ''));
+    const recorded = Date.parse(String((record && record.recorded) || ''));
+    helpers.log.debug("Leaving IdentityAssurance.verifiedAt().");
+    return at > 0 ? at : (recorded > 0 ? recorded : 0);
+  }
+
+  /**
+   * Whether a record still holds evidence.
+   *
+   * @param record - a record as `list()` answers it
+   * @returns true when its verification carries a non-empty `evidence`
+   */
+  static holdsEvidence(record: Json): boolean {
+    helpers.log.debug("Entering IdentityAssurance.holdsEvidence().");
+    const v = record && record.verification;
+    helpers.log.debug("Leaving IdentityAssurance.holdsEvidence().");
+    return !!(v && Array.isArray(v.evidence) && v.evidence.length);
+  }
+
+  /**
+   * Takes the evidence off every record of a person verified at or before
+   * `cutoffMs` (header). The rest of each record stays, with
+   * `evidenceRemoved` set to now.
+   *
+   * @param username - the person
+   * @param cutoffMs - the newest verification time that is removed
+   * @returns `{ ok, removed: [record ids], records }`, or `{ ok: false,
+   *   error }` when the write failed
+   */
+  expireEvidence(username: Json, cutoffMs: number): Json {
+    const { log } = this.deps;
+    log.debug("Entering IdentityAssurance.expireEvidence(). user=" +
+              username);
+    const name = String(username || '').trim();
+    const records = this.list(name);
+    const removed: string[] = [];
+    const stamp = new Date(this.deps.now()).toISOString()
+      .replace(/\.\d+Z$/, 'Z');
+    const out = records.map(function (one: Json): Json {
+      if (!IdentityAssurance.holdsEvidence(one)) {
+        return one;
+      }
+      const at = IdentityAssurance.verifiedAt(one);
+      if (!(at > 0) || at > cutoffMs) {
+        return one;
+      }
+      const verification = Object.assign({}, one.verification);
+      delete verification.evidence;
+      removed.push(String(one.id || ''));
+      return Object.assign({}, one, { verification: verification,
+                                      evidenceRemoved: stamp });
+    });
+    if (!removed.length) {
+      log.debug("Leaving IdentityAssurance.expireEvidence(). Nothing due.");
+      return { ok: true, removed: [], records: records };
+    }
+    if (!this.store(name, out, 'policy')) {
+      log.debug("Leaving IdentityAssurance.expireEvidence(). Not stored.");
+      return { ok: false, removed: [], records: records,
+               error: 'the directory did not store the change.' };
+    }
+    log.debug("Leaving IdentityAssurance.expireEvidence(). " +
+              removed.length);
+    return { ok: true, removed: removed, records: out };
   }
 
   // -------------------------------------------------------------------------
@@ -930,30 +1082,36 @@ class IdentityAssurance {
       return null;
     };
     let problem: Json = null;
-    if (raw.type === 'document') {
-      problem = details('document_details', DOCUMENT_TYPES, true);
-    } else if (raw.type === 'electronic_record') {
-      problem = details('record', ELECTRONIC_RECORD_TYPES, true);
-    } else if (raw.type === 'vouch') {
-      problem = details('attestation', ATTESTATION_TYPES, true);
-    } else {
-      // electronic_signature: three REQUIRED strings and a date-time.
-      const names = ['signature_type', 'issuer', 'serial_number'];
-      for (let i = 0; i < names.length; i++) {
-        const value = raw[names[i]];
-        if (typeof value !== 'string' || !value || value.length > 512) {
-          problem = names[i] + ' is required, as a string of at most 512 ' +
-                    'characters.';
-          break;
+    switch (raw.type) {
+      case 'document':
+        problem = details('document_details', DOCUMENT_TYPES, true);
+        break;
+      case 'electronic_record':
+        problem = details('record', ELECTRONIC_RECORD_TYPES, true);
+        break;
+      case 'vouch':
+        problem = details('attestation', ATTESTATION_TYPES, true);
+        break;
+      default: {
+        // electronic_signature: three REQUIRED strings and a date-time.
+        const names = ['signature_type', 'issuer', 'serial_number'];
+        for (let i = 0; i < names.length; i++) {
+          const value = raw[names[i]];
+          if (typeof value !== 'string' || !value || value.length > 512) {
+            problem = names[i] + ' is required, as a string of at most 512 ' +
+                      'characters.';
+            break;
+          }
+          out[names[i]] = value;
         }
-        out[names[i]] = value;
-      }
-      if (!problem && raw.created_at !== undefined) {
-        if (!IdentityAssurance.isDateTime(raw.created_at)) {
-          problem = 'created_at must be an ISO 8601 date-time.';
-        } else {
-          out.created_at = raw.created_at;
+        if (!problem && raw.created_at !== undefined) {
+          if (!IdentityAssurance.isDateTime(raw.created_at)) {
+            problem = 'created_at must be an ISO 8601 date-time.';
+          } else {
+            out.created_at = raw.created_at;
+          }
         }
+        break;
       }
     }
     if (problem) {
@@ -1113,33 +1271,39 @@ class IdentityAssurance {
             target[name] = text(field);
           }
         };
-        if (type === 'document') {
-          const details: Json = { type: text('document_type') };
-          put(details, 'document_number', 'document_number');
-          put(details, 'date_of_issuance', 'date_of_issuance');
-          put(details, 'date_of_expiry', 'date_of_expiry');
-          if (text('issuer_name') || text('issuer_country')) {
-            details.issuer = {};
-            put(details.issuer, 'name', 'issuer_name');
-            put(details.issuer, 'country_code', 'issuer_country');
+        switch (type) {
+          case 'document': {
+            const details: Json = { type: text('document_type') };
+            put(details, 'document_number', 'document_number');
+            put(details, 'date_of_issuance', 'date_of_issuance');
+            put(details, 'date_of_expiry', 'date_of_expiry');
+            if (text('issuer_name') || text('issuer_country')) {
+              details.issuer = {};
+              put(details.issuer, 'name', 'issuer_name');
+              put(details.issuer, 'country_code', 'issuer_country');
+            }
+            evidence.document_details = details;
+            break;
           }
-          evidence.document_details = details;
-        } else if (type === 'electronic_record') {
-          evidence.record = { type: text('record_type') };
-          if (text('source_name')) {
-            evidence.record.source = { name: text('source_name') };
-          }
-        } else if (type === 'vouch') {
-          evidence.attestation = { type: text('attestation_type') };
-          put(evidence.attestation, 'reference_number', 'reference_number');
-          if (text('voucher_name')) {
-            evidence.attestation.voucher = { name: text('voucher_name') };
-          }
-        } else if (type === 'electronic_signature') {
-          put(evidence, 'signature_type', 'signature_type');
-          put(evidence, 'issuer', 'signature_issuer');
-          put(evidence, 'serial_number', 'serial_number');
-          put(evidence, 'created_at', 'created_at');
+          case 'electronic_record':
+            evidence.record = { type: text('record_type') };
+            if (text('source_name')) {
+              evidence.record.source = { name: text('source_name') };
+            }
+            break;
+          case 'vouch':
+            evidence.attestation = { type: text('attestation_type') };
+            put(evidence.attestation, 'reference_number', 'reference_number');
+            if (text('voucher_name')) {
+              evidence.attestation.voucher = { name: text('voucher_name') };
+            }
+            break;
+          case 'electronic_signature':
+            put(evidence, 'signature_type', 'signature_type');
+            put(evidence, 'issuer', 'signature_issuer');
+            put(evidence, 'serial_number', 'serial_number');
+            put(evidence, 'created_at', 'created_at');
+            break;
         }
         verification.evidence = [evidence];
       }
@@ -1556,6 +1720,70 @@ class IdentityAssurance {
     return Object.keys(out).length ? out : undefined;
   }
 
+  /**
+   * Names withheld evidence members a request marks essential.
+   *
+   * @param node - the request's verification
+   * @returns the member names, possibly empty
+   */
+  static withheldEssential(node: Json): string[] {
+    helpers.log.debug("Entering IdentityAssurance.withheldEssential().");
+    const found: string[] = [];
+    const walk = function (one: Json): void {
+      if (!one || typeof one !== 'object') {
+        return;
+      }
+      if (Array.isArray(one)) {
+        one.forEach(walk);
+        return;
+      }
+      Object.keys(one).forEach(function (key) {
+        const child = one[key];
+        if (WITHHELD_EVIDENCE.indexOf(key) >= 0 && child &&
+            typeof child === 'object' && !Array.isArray(child) &&
+            child.essential === true && found.indexOf(key) < 0) {
+          found.push(key);
+        }
+        walk(child);
+      });
+    };
+    walk(node);
+    helpers.log.debug("Leaving IdentityAssurance.withheldEssential(). " +
+                      found.length + ".");
+    return found;
+  }
+
+  /**
+   * Drops document numbers from a verification released to a relying party.
+   * A string that is itself a number is left: the caller drops the key.
+   *
+   * @param value - the projected verification
+   * @returns the same shape without the withheld members
+   */
+  minimizeEvidence(value: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering IdentityAssurance.minimizeEvidence().");
+    const walk = function (node: Json): Json {
+      if (Array.isArray(node)) {
+        return node.map(walk);
+      }
+      if (!node || typeof node !== 'object') {
+        return node;
+      }
+      const out: Json = {};
+      Object.keys(node).forEach(function (key) {
+        if (WITHHELD_EVIDENCE.indexOf(key) >= 0) {
+          return;
+        }
+        out[key] = walk(node[key]);
+      });
+      return out;
+    };
+    const out = walk(value);
+    log.debug("Leaving IdentityAssurance.minimizeEvidence().");
+    return out;
+  }
+
   // The invented verification development answers with (see the header). It
   // covers what was asked for, at this moment, through a check that names
   // itself for what it is.
@@ -1687,8 +1915,16 @@ class IdentityAssurance {
                     'satisfies it; omitted (Identity Assurance section 6)');
         return;
       }
-      const verification = self.project(element.verification,
-                                        chosen.verification) || {};
+      const withheld = IdentityAssurance.withheldEssential(
+        element.verification);
+      if (withheld.length) {
+        report.push('element ' + index + ': ' + withheld.join(', ') +
+                    ' was asked for as essential and is not released to a ' +
+                    'relying party; omitted');
+        return;
+      }
+      const verification = self.minimizeEvidence(self.project(
+        element.verification, chosen.verification) || {});
       // `trust_framework` is REQUIRED in every answer, asked for or not.
       verification.trust_framework = chosen.verification.trust_framework;
       answers.push({ verification: verification, claims: released });
@@ -1758,6 +1994,9 @@ export = {
   record: slot.forward('record'),
   remove: slot.forward('remove'),
   recordAutomatic: slot.forward('recordAutomatic'),
+  expireEvidence: slot.forward('expireEvidence'),
+  verifiedAt: IdentityAssurance.verifiedAt,
+  holdsEvidence: IdentityAssurance.holdsEvidence,
   parseRequest: slot.forward('parseRequest'),
   respond: slot.forward('respond')
 };

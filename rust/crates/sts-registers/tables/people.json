@@ -797,6 +797,18 @@
    "choices": [
     "default"
    ]
+  },
+  {
+   "name": "stsPivCardUuid",
+   "multi": true,
+   "format": "",
+   "choices": null
+  },
+  {
+   "name": "stsCertificateBinding",
+   "multi": true,
+   "format": "",
+   "choices": null
   }
  ],
  "formatHints": {

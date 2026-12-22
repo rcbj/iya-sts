@@ -183,6 +183,7 @@ import mode = require('../common/mode');
 // rests on: what a value may BE is refused here in both modes, and whether the
 // person NAMED exists stays with `mode.js`.
 import validation = require('../common/validation');
+import HttpStatus = require('../common/http_status');
 const vt = validation.types;
 const vz = validation.z;
 // For one decision: whether ending a session should revoke the refresh tokens
@@ -212,6 +213,10 @@ import deviceRecognition = require('../common/device_recognition');
 // it requires `persistence.js` lazily and registers nothing. See
 // sessionEndOnce() below.
 import clusterClaims = require('../cluster/cluster_claims');
+// WHAT THE CLUSTER BARRIER DID FOR A REQUEST (#2101), said on
+// STS-AUTHN-0346's line. A LIBRARY (rule 3) that `common/app.js` has
+// already loaded at #2; it requires persistence lazily and nothing here.
+import clusterBarrier = require('../cluster/cluster_barrier');
 // THE SCHEDULER (#49), for the session-expiry job registered at the foot of
 // this file. A LIBRARY (rule 3) that requires nothing of this one.
 import scheduler = require('../cluster/scheduler');
@@ -226,6 +231,7 @@ import errorCodes = require('../common/error_codes');
 // signs somebody in — and by sessionOf(), so a session that was live when the
 // account was disabled is not honoured again.
 import accountState = require('../common/account_state');
+import RegistrationGate = require('../common/registration_gate');
 // A SERVICE DEPLOYED AS CELLS (#98): which cell this is, where a person is
 // homed, and the browser's pin — all LIBRARIES with no route, so a require
 // here moves nothing. The sign-in screen is where D9's restart happens.
@@ -233,6 +239,7 @@ import cells = require('../common/cells');
 import cellRouting = require('../common/cell_routing');
 import cellPlacement = require('../common/cell_placement');
 import sessionWindow = require('./session_window');
+import writeScope = require('../persistence/write_scope');
 // A BROWSER'S ACCOUNT SET (#561): the list of sign-on sessions one browser
 // holds while `authn.multipleAccounts` is on, and the selection tickets. A
 // LIBRARY that requires only `common/` leaves and nothing of this file, so
@@ -243,6 +250,11 @@ import AccountSets = require('./account_sets');
 // project a session onto a page, an answer or a decision read it through
 // `Session.fromRecord()` rather than off the raw record.
 import DomainClasses = require('../common/domain_classes');
+// The protocol hops' leaving notice (#2982): its Continue route is
+// registered here, and a session's remembered origins merge here. A
+// library that requires only leaves at load, so the require moves no
+// route and closes no cycle (it reaches this module lazily).
+import RedirectNotice = require('../common/redirect_notice');
 
 // The path a caller sends the browser to. Exported, because the two callers
 // build a URL out of it and a string spelled twice is a string that drifts.
@@ -289,6 +301,8 @@ const PASSWORD_CHANGE_PATH = '/authn/password-change';
  * The path every page's language chooser posts to.
  */
 const LANGUAGE_PATH = '/authn/language';
+// A held protocol hop's Continue (#2982): `RedirectNotice.CONTINUE_PATH`.
+const LEAVING_PATH = RedirectNotice.CONTINUE_PATH;
 // A SECOND FACTOR ENROLLED BECAUSE ONE IS REQUIRED (2026-09-13) — see the
 // block above `enrolmentOffered()` for why a sign-in may now enrol an
 // authenticator app where it never used to.
@@ -304,6 +318,10 @@ const MFA_SETUP_PATH = '/authn/mfa-setup';
  * The path where a sign-in asks for a post-login activity.
  */
 const POST_LOGIN_PATH = '/authn/post-login';
+// The role step (#1072): the dynamic roles a sign-in may choose.
+const ROLES_PATH = '/authn/roles';
+// The terms step (#1395): new terms or a new privacy notice to accept.
+const TERMS_PATH = '/authn/terms';
 // ---------------------------------------------------------------------------
 // THE SIGN-IN SCREEN AS A STATIC SURFACE (#571, 2026-10-12).
 //
@@ -446,7 +464,8 @@ const SESSION_COOKIE = 'sts_session';
 // by `sessionEnded()` — the ONE place the question *is this session over* is
 // answered — every time a session is looked up and on every sweep.
 // ---------------------------------------------------------------------------
-const SESSION_TTL_MS = 60 * 60 * 1000;
+import AuthnProperties = require('./properties');
+const SESSION_TTL_MS = AuthnProperties.SESSION_TTL_MS;
 
 // ---------------------------------------------------------------------------
 // THE ONE NAME AN UNAUTHENTICATED SESSION EVER CARRIES (2026-09-05).
@@ -475,7 +494,7 @@ const ANONYMOUS_USERNAME = 'anonymous';
 // started again. `authn.pendingTtlS` since 2026-09-12 — this is its default,
 // and `common/oidc_rp.ts`'s flow reads the same setting, because the two were
 // "deliberately the same" as two literals.
-const AUTHN_TTL_MS = 10 * 60 * 1000;
+const AUTHN_TTL_MS = AuthnProperties.AUTHN_TTL_MS;
 
 // PER TRUST REALM. `realms.map()` is a Map that holds a separate one for each
 // realm and hands out the ambient realm's — so every reader below is
@@ -582,6 +601,14 @@ function sessionIndexOf(value: any) {
  * Handed out rather than copied because the console reports on the live store.
  */
 const sessions = realms.map({ persist: 'authn.sessions', tombstone: true,
+                              // Every door edits the held row and then
+                              // notes it (`noteSessionChanged()`), and the
+                              // window holds rows the map does not: what a
+                              // rolled-back request puts back (#1590).
+                              editedInPlace: true,
+                              beside: function (realmId, sid) {
+                                return sessionWindow.beside(realmId, sid);
+                              },
                               // Not expiresAt: that column stays NULL so the
                               // generic purge cannot end a session (#350).
                               indexOf: sessionIndexOf,
@@ -600,7 +627,14 @@ const sessions = realms.map({ persist: 'authn.sessions', tombstone: true,
                               mergeRow: function (mine, theirs) {
                                 return slot.get().mergeSessionRows(mine,
                                                                    theirs);
-                              } });
+                              },
+                              // Another process's row is merged into the
+                              // copy held here (`realms.map()`'s
+                              // `mergeOnApply`): with the session window
+                              // off — several cells — a row read before a
+                              // sign-in here committed put the arrival back
+                              // over it (STS-AUTHN-0346).
+                              mergeOnApply: true });
 
 // A coalesced touch writes back through the facade, in the realm the
 // touch belongs to. Registered once: clearing it would drop later touches.
@@ -676,10 +710,14 @@ import passkeyPolicy = require('../common/passkey_policy');
 import postLogin = require('../common/post_login');
 // The language a page is drawn in, and the chooser (#539). Libraries.
 import i18n = require('../common/i18n');
+// A refusal's sentence as a catalog message (#2006): English to every
+// reader that treats it as text, its key beside it in an answer.
+import Sentence = require('../common/sentence');
 import PageLocale = require('../common/page_locale');
 // THE SIGN-IN SURFACE'S SHELL AND BUNDLE (#571, 3cl). A LIBRARY (rule 3):
 // `helpers` and node's modules; it takes the express app as an argument.
 import ShellDocument = require('../common/shell_document');
+import ScriptIntegrity = require('../common/script_integrity');
 import WebCardCss = require('../common/web_card_css');
 // THE ATTESTATION STATEMENT, VERIFIED (#105). Rule 3 as well: a library that
 // requires the policy above, `crypto`, `pki` and `error_codes`, and reaches
@@ -751,9 +789,34 @@ import totp = require('../common/totp');
 // unchanged and every one of them is now realm-correct. In the default realm,
 // and in a service with no realms defined, there is exactly one partition and
 // this behaves as the plain Map it replaced. See common/realms.js.
+// `editedInPlace` (#1590): the handlers edit the step they read and set it.
+// What they write is where the sign-in has got to: the factor, the lane, the
+// page's options, what a post-login activity has made, and all of that goes
+// back with a request that fails. THE ONE THING ON A STEP THAT LIMITS A
+// GUESS is `emailState.attempts`, and `email_factor.ts` writes it outside
+// the request's unit. The other limits are not here: attempts are
+// `security.rateLimitBuckets`, and a ceremony's challenge and a code's
+// single use are cluster claims.
 const pendingMfa = realms.map({ persist: 'authn.pendingMfa', retain: 'age',
+                                editedInPlace: true,
                                 // #333: the step's `expires`, ms.
                                 expiresAt: realms.expiryField('expires', 1) });
+// THE DECOY PASSKEYS (ASVS 5.0.0 6.3.8, `decoyPasskeys()`): the credential id
+// lengths a decoy takes — what platform credential managers (16, 20, 32
+// bytes) and security keys holding a non-resident credential (64) produce —
+// and the HMAC key used only where no keyed-digest key is held, drawn once
+// per process.
+//
+// THE DRAW IS A KEYED DIGEST, NOT A RANDOM VALUE: a decoy must be the same
+// for one name every time it is asked (a decoy that changed per attempt
+// would tell a name holding no passkey from one that does), so node's
+// CSPRNG cannot be used for it. The index is the digest byte MASKED by the
+// list's length less one, which is uniform because the length is a power of
+// two that divides 256: a member added here must keep it one (2, 4, 8 ...).
+const DECOY_ID_LENGTHS = [16, 20, 32, 64];
+let decoyProcessKey: Buffer | null = null;
+// A hash of a recovery code nobody holds, for `recoveryCodeCost()`.
+let decoyRecoveryHash = '';
 // change id -> { authn, username, secondFactor, expires }. A password that must
 // be changed before the sign-in it opened goes any further (2026-09-13). A
 // store of its own rather than a `factor` on the one above: that register is
@@ -761,11 +824,12 @@ const pendingMfa = realms.map({ persist: 'authn.pendingMfa', retain: 'age',
 // person has presented one factor and is being asked to replace it.
 const pendingPasswordChange = realms.map({
   persist: 'authn.pendingPasswordChange', retain: 'age',
+  editedInPlace: true,
   // #333: the step's `expires`, ms.
   expiresAt: realms.expiryField('expires', 1) });
 // How long a second-factor step waits. `authn.mfaStepTtlS` since 2026-09-12;
 // this is its default.
-const MFA_TTL_MS = 5 * 60 * 1000;
+const MFA_TTL_MS = AuthnProperties.MFA_TTL_MS;
 
 // ---------------------------------------------------------------------------
 // WHERE AN ARRIVAL SESSION IS ACTUALLY STARTED: a middleware over the protocol
@@ -809,6 +873,9 @@ const ARRIVAL_PATHS = [
   '/authn/login',
   '/authn/select-idp',
   '/authn/password-change',
+  // AND SELF-REGISTRATION (#1395). The shell and the mailed link are
+  // bound to this cookie. `/authn/register` covers `/authn/register/verify`.
+  '/authn/register',
   // AND THE ACCOUNT PICKER (#561), whose acts are bound to the same cookie.
   '/authn/accounts',
   // AND THE STEPS AFTER IT (#572, #573), for the same reason: each is a
@@ -817,6 +884,10 @@ const ARRIVAL_PATHS = [
   '/authn/mfa-setup',
   // AND THE POST-LOGIN ACTIVITY'S (#1096), for the same reason.
   '/authn/post-login',
+  // AND THE ROLE STEP'S (#1072), for the same reason.
+  '/authn/roles',
+  // AND THE TERMS STEP'S (#1395), for the same reason.
+  '/authn/terms',
   '/authn/webauthn',
   '/authn/totp',
   '/authn/backup-code',
@@ -994,7 +1065,7 @@ const SESSION_EXPIRY_JOB = 'authn.session-expiry';
 const SESSION_SWEEP_SETTING = 'authn.sessionSweepS';
 // Sessions walked, read through the window, or ended between two turns of
 // the event loop in the sliced sweep (#704; sweepExpiredSessionsInSlices()).
-const SESSION_SWEEP_SLICE = 500;
+const SESSION_SWEEP_SLICE = AuthnProperties.SESSION_SWEEP_SLICE;
 // The account sets' clean-up job (#561).
 const ACCOUNT_SET_EXPIRY_JOB = 'authn.account-set-expiry';
 
@@ -1031,13 +1102,13 @@ const ACCOUNT_SET_EXPIRY_JOB = 'authn.account-set-expiry';
 // be LOST. A duplicate `session-revoked` costs a receiver an idempotent
 // repeat; a missing one leaves a receiver trusting a session that ended.
 // ---------------------------------------------------------------------------
-const SESSION_END_CLAIM_TTL_MS = 60 * 60 * 1000;
+const SESSION_END_CLAIM_TTL_MS = AuthnProperties.SESSION_END_CLAIM_TTL_MS;
 
 // A claim that REJECTS (rather than answering) is asked again this many times
 // in all, the pause growing by this much each time (#242). See
 // sessionEndOnce().
-const SESSION_END_CLAIM_ATTEMPTS = 3;
-const SESSION_END_CLAIM_RETRY_MS = 250;
+const SESSION_END_CLAIM_ATTEMPTS = AuthnProperties.SESSION_END_CLAIM_ATTEMPTS;
+const SESSION_END_CLAIM_RETRY_MS = AuthnProperties.SESSION_END_CLAIM_RETRY_MS;
 
 // Session ends waiting on that claim in this process (#232).
 let endReportsPending = 0;
@@ -1054,7 +1125,16 @@ const INITIATING_ENTITIES = ['admin', 'user', 'policy', 'system'];
  * How many authentication events a session keeps: the first, and the most
  * recent after it.
  */
-const MAX_SESSION_EVENTS = 20;
+const MAX_SESSION_EVENTS = AuthnProperties.MAX_SESSION_EVENTS;
+// HOW MANY OF A BATCH'S SESSION READS ARE OUT AT ONCE (#1951, #780's
+// follow-up). `accountSessionsKeptAsync()` read every session a batch of
+// account sets lists with one Promise.all, so a batch of sets listing a few
+// thousand sessions put a few thousand reads on the store's read pool at
+// once — and that pool also serves every request beside the job. Four, as
+// the directory window asks a long list's pages (`PAGES_AT_ONCE`): enough
+// to overlap round trips, and a bound that leaves the pool to the requests.
+const ACCOUNT_SESSION_READS_AT_ONCE =
+  AuthnProperties.ACCOUNT_SESSION_READS_AT_ONCE;
 
 // The screen itself. Unchanged from the one that used to be rendered inside the
 // authorization endpoint, in everything a person or a test can see: the same
@@ -1082,11 +1162,6 @@ const MAX_SESSION_EVENTS = 20;
 // module, so the static public surfaces of #569 are drawn with the same card
 // a server-drawn page here carries inline — served once, as
 // `/web/card.css` (`common/public_assets.ts`), rather than copied.
-/**
- * The language chooser's stylesheet (#539): `WebCardCss.CHOOSER_CSS`.
- */
-const CHOOSER_CSS = WebCardCss.CHOOSER_CSS;
-
 /**
  * The stylesheet of the sign-in screen and the federation chooser, shared with
  * the consent screen: `WebCardCss.CARD_CSS`.
@@ -1172,7 +1247,9 @@ const STEP_PAGES: Record<string, string> = {
   'backup-code': BACKUP_CODE_PATH,
   password: PASSWORD_FACTOR_PATH,
   setup: MFA_SETUP_PATH,
-  'post-login': POST_LOGIN_PATH
+  'post-login': POST_LOGIN_PATH,
+  roles: ROLES_PATH,
+  terms: TERMS_PATH
 };
 
 const MFA_STEP_QUERY = vz.object({
@@ -1201,6 +1278,9 @@ interface AuthnDeps {
   // The sign-in screen's certificate door (#1051): `tls/tls_server.js`
   // where it is loaded already, or null. See `certificateDoor()`.
   certificateDoor: () => any;
+  // The certificate sign-in handoff (#2012), `tls/certificate_handoff.ts`,
+  // found the same way and for the same reason; null where not loaded.
+  certificateHandoff: () => any;
   stsCrypto: typeof stsCrypto;
   realms: typeof realms;
   app: typeof app;
@@ -1226,6 +1306,7 @@ interface AuthnDeps {
   bcp: typeof bcp;
   audit: typeof audit;
   clusterClaims: typeof clusterClaims;
+  clusterBarrier: typeof clusterBarrier;
   errorCodes: typeof errorCodes;
   accountState: typeof accountState;
   webauthnVerifier: typeof webauthnVerifier;
@@ -1313,6 +1394,22 @@ class Authn {
         return door &&
           typeof door.screenCertificateHolder === 'function' ? door : null;
       },
+      certificateHandoff: function certificateHandoff() {
+        helpers.log.debug("Entering certificateHandoff().");
+        let handoff: any = null;
+        try {
+          const file = require.resolve('../tls/certificate_handoff');
+          handoff = require.cache[file] ? require.cache[file].exports : null;
+        } catch (e) {
+          helpers.log.debug("Caught in certificateHandoff(): " +
+                            ((e && e.message) || e));
+          handoff = null;
+        }
+        helpers.log.debug("Leaving certificateHandoff(). " +
+                          (handoff ? 'Loaded.' : 'Not loaded.'));
+        return handoff && typeof handoff.offer === 'function' ? handoff
+                                                             : null;
+      },
       stsCrypto: stsCrypto,
       realms: realms,
       app: app,
@@ -1338,6 +1435,7 @@ class Authn {
       bcp: bcp,
       audit: audit,
       clusterClaims: clusterClaims,
+      clusterBarrier: clusterBarrier,
       errorCodes: errorCodes,
       accountState: accountState,
       webauthnVerifier: webauthnVerifier,
@@ -1364,8 +1462,9 @@ class Authn {
   static wire(instance: Authn): void {
     helpers.log.debug("Entering Authn.wire().");
     audit.setActorResolver(instance.auditActorOf.bind(instance));
-    // AND THE SESSION THE ACTOR ACTED AS (#561): with several accounts in
-    // one browser the name alone does not say which session a row was.
+    // AND THE SESSION THE ACTOR ACTED AS (#561, #1332): the stable sid,
+    // whatever authn.multipleAccounts says. With several accounts the
+    // name alone does not say which session a row was.
     audit.setActorSessionResolver(
       instance.auditActorSessionOf.bind(instance));
     helpers.log.debug("Leaving Authn.wire().");
@@ -1461,13 +1560,31 @@ class Authn {
     return '';
   }
 
+  // A SIGN-ON SESSION USED AGAIN IS THE PERSON STILL ACTIVE (ASVS 5.0.0
+  // 14.2.7): the dormant account list counts it, as it counts a sign-in.
+  // Asked on every honoured session, so the account review module keeps a
+  // memo of who it was told about today and writes at most once a person a
+  // day; this reads `admin_stats.js`'s funnel, which finds that module in
+  // `require.cache`. Never throws.
+  private noteSessionActivity(session) {
+    const { log } = this.deps;
+    log.debug("Entering Authn.noteSessionActivity().");
+    const user = session && session.user;
+    if (user && user.username && session.authenticated !== false &&
+        session.chosen !== false) {
+      stats.noteActivityForReview(String(user.username),
+                                  String(user.sub || ''));
+    }
+    log.debug("Leaving Authn.noteSessionActivity().");
+  }
+
   // A session was USED. Only matters with an idle timeout in force, and only
   // then is anything written — with none, nothing a session carries changes on
   // a read, which is what this service has always done and what keeps a read
   // from being a write to a persisted store. Written back through the store at
   // most once a second, because `sessionOf()` is called several times per
   // request and the store's journal sees `set()` rather than a stamped field.
-  private noteSessionUsed(store, id, session) {
+  private noteSessionUsed(store, id, session, realmId?) {
     const { log } = this.deps;
     log.debug("Entering Authn.noteSessionUsed().");
     if (!session || !this.sessionIdleTimeoutMs()) {
@@ -1480,8 +1597,21 @@ class Authn {
       return;
     }
     session.lastSeenAt = now;
-    store.set(id, session);
+    this.touchStored(id, function () {
+      store.set(id, session);
+    }, realmId);
     log.debug("Leaving Authn.noteSessionUsed().");
+  }
+
+  // A session written because it was USED, and for nothing else (#1590): every
+  // request of one browser, SCIM client or agent writes that row, so it is no
+  // request's change. Starting, raising and ending a session are, and do not
+  // come here. `writeScope.touch()` says when it is the request's after all.
+  // Hot path: every honoured session. No Entering/Leaving pair.
+  private touchStored(id, write, realmId?): boolean {
+    return writeScope.touch('m', ['authn.sessions',
+                                  realmId || this.deps.realms.currentId(), id]
+      .join('\u0000'), write);
   }
 
   // ---------------------------------------------------------------------------
@@ -1720,6 +1850,14 @@ class Authn {
       });
       out.oidcClients = clients;
     }
+    // THE ORIGINS A PERSON SAID NOT TO ASK ABOUT AGAIN (#2982) are a union,
+    // as the relying-party lists are: a Continue remembered at either node
+    // stays remembered (`RedirectNotice.mergeRemembered()`, which bounds it).
+    if (Array.isArray(base.leavingRemembered) ||
+        Array.isArray(other.leavingRemembered)) {
+      out.leavingRemembered = RedirectNotice.mergeRemembered(
+        base.leavingRemembered, other.leavingRemembered);
+    }
     // THE DEVICE BINDING (#725) is made once and never replaced, so a copy
     // that has one is ahead of a copy that has none whichever is the base,
     // and two copies of one binding keep the larger refresh count.
@@ -1793,6 +1931,59 @@ class Authn {
     // row while `authn.multipleAccounts` is off — nothing is written.
     if (!out.accountSetId && other.accountSetId) {
       out.accountSetId = other.accountSetId;
+    }
+    // THE HELD PRESENTATION (2026-11-17): the copy whose flag changed last
+    // wins it, by `presentationHeldAt` — see markPresentationHeld(). A tie
+    // between two stamped copies (two nodes changing it in one millisecond
+    // from the same starting stamp) is SPENT, so the answer does not depend
+    // on which node merges: a reported presentation the consent trip should
+    // have held is the cheaper mistake than a real one swallowed. Two
+    // copies with no stamp — rows from before it — keep the base's.
+    const mineHeldAt = Number(mine.presentationHeldAt) || 0;
+    const theirsHeldAt = Number(theirs.presentationHeldAt) || 0;
+    if (mineHeldAt || theirsHeldAt) {
+      if (mineHeldAt === theirsHeldAt) {
+        out.firstPresentationIsTheSignIn =
+          !!(mine.firstPresentationIsTheSignIn &&
+             theirs.firstPresentationIsTheSignIn);
+      } else {
+        out.firstPresentationIsTheSignIn = !!(mineHeldAt > theirsHeldAt
+          ? mine.firstPresentationIsTheSignIn
+          : theirs.firstPresentationIsTheSignIn);
+      }
+      out.presentationHeldAt = Math.max(mineHeldAt, theirsHeldAt);
+    }
+    // THE OPENID CONNECT LAUNCHES (#426, #713; run 43936849276). `/launch/
+    // {app}` records `launches[clientId]` on the session and the
+    // authorization request answers a client whose own start is off only
+    // within the window of one (`common/launch_links.ts`). The merge took
+    // the base copy's map whole, so in the cluster mode a launch recorded on
+    // node B was lost on node A when A merged B's row into the copy it held
+    // (same sign-in, so A's copy was the base) — and A refused the client's
+    // request a second later, STS-OAUTH-0959 (`sts_idp_initiated_launch`).
+    // Each client keeps the later launch and the later take
+    // (`launchesTaken`, written by `takeLaunch()`), and a launch no later
+    // than its take is spent, so a stale copy can neither lose a launch nor
+    // bring a spent one back. Both maps converge in either merge order.
+    if (mine.launches || theirs.launches ||
+        mine.launchesTaken || theirs.launchesTaken) {
+      const latest = function (x, y) {
+        const both = Object.assign({}, x || {});
+        Object.keys(y || {}).forEach(function (clientId) {
+          both[clientId] = Math.max(Number(both[clientId]) || 0,
+                                    Number(y[clientId]) || 0);
+        });
+        return both;
+      };
+      const taken = latest(mine.launchesTaken, theirs.launchesTaken);
+      const launches = latest(mine.launches, theirs.launches);
+      Object.keys(launches).forEach(function (clientId) {
+        if (launches[clientId] <= (Number(taken[clientId]) || 0)) {
+          delete launches[clientId];
+        }
+      });
+      out.launches = launches;
+      out.launchesTaken = taken;
     }
     log.debug("Leaving Authn.mergeSessionRows(). " +
               (mineAhead ? "Mine is ahead." : "The stored copy is ahead."));
@@ -1955,7 +2146,7 @@ class Authn {
       errorCodes.mark(res, 'STS-AUTHN-0338');
       res.setHeader('Retry-After', '5');
       res.setHeader('Cache-Control', 'no-store');
-      res.status(503).json({
+      res.status(HttpStatus.SERVICE_UNAVAILABLE).json({
         error: 'unavailable',
         error_description: 'The session store could not be read. Try again.'
       });
@@ -2041,9 +2232,11 @@ class Authn {
    * @param ignoreBinding - true to hand out a device-bound session without
    *   its bound cookie, which only `device_bound_sessions.ts`'s two endpoints
    *   pass (#725)
+   * @param toEnd - true when the caller is a sign-out, which is handed a
+   *   session whose account's disabled state could not be read (#2865)
    * @returns the session row, or null
    */
-  sessionOf(req, ignoreBinding?) {
+  sessionOf(req, ignoreBinding?, toEnd?) {
     const { log } = this.deps;
     log.debug("Entering Authn.sessionOf().");
     // -----------------------------------------------------------------------
@@ -2076,7 +2269,7 @@ class Authn {
         const chosen = this.honouredSession(req, resolved.sid,
                                             this.accountSessionRead(
                                               resolved.sid).session,
-                                            ignoreBinding);
+                                            ignoreBinding, toEnd);
         log.debug("Leaving Authn.sessionOf(). The account set's choice (" +
                   resolved.how + ").");
         return chosen;
@@ -2089,7 +2282,7 @@ class Authn {
       return null;
     }
     const session = this.honouredSession(req, found.id, found.session,
-                                         ignoreBinding);
+                                         ignoreBinding, toEnd);
     log.debug("Leaving Authn.sessionOf().");
     return session;
   }
@@ -2100,8 +2293,9 @@ class Authn {
   // out for #561 so that the cookie's session and the account set's choice
   // meet exactly the same rules; the body is `sessionOf()`'s as it was —
   // `ignoreBinding` included (#725), which the merge with #561 has to carry
-  // into here, because the binding gate is one of those rules.
-  private honouredSession(req, id, session, ignoreBinding?) {
+  // into here, because the binding gate is one of those rules. `toEnd`
+  // (#2865) is a sign-out's: see the disabled-state branch below.
+  private honouredSession(req, id, session, ignoreBinding?, toEnd?) {
     const { log } = this.deps;
     log.debug("Entering Authn.honouredSession(). sid=" + id);
     if (!session) {
@@ -2162,7 +2356,17 @@ class Authn {
     // written where nothing was listening, another node's copy — and it ends
     // the session through dropSession(), so its consequences (the audit row,
     // CAEP, the back-channel Logout Tokens) are the ones a sign-out has.
-    if (this.sessionAccountDisabled(session)) {
+    const disabledState = this.sessionDisabledState(session);
+    // A SIGN-OUT IS HANDED THE SESSION ANYWAY: refusing to find it would
+    // leave the session alive after the person asked to end it, which is the
+    // opposite of failing closed.
+    if (disabledState === 'unknown' && !toEnd) {
+      log.debug("Leaving Authn.honouredSession(). Whether the account is " +
+                "disabled could not be read; the session is not honoured " +
+                "now and is kept.");
+      return null;
+    }
+    if (disabledState === 'disabled') {
       this.dropSession(id, 'an administrator disabling the account',
                        false, req, 'admin');
       log.debug("Leaving Authn.honouredSession(). The account is " +
@@ -2204,6 +2408,7 @@ class Authn {
       return null;
     }
     this.noteSessionUsed(sessions.realmMap(), id, session);
+    this.noteSessionActivity(session);
     this.noticeRiskDrift(session, req);
     log.debug("Leaving Authn.honouredSession(). Signed in as " +
               session.user.username + ".");
@@ -2284,6 +2489,30 @@ class Authn {
     return live;
   }
 
+  // WHICH HALF OF "NO LONGER LIVE" (2026-11-17, `sts_jar_admin_client` in the
+  // cells mode on GitHub, three runs in a row): STS-AUTHN-0346 said only
+  // that, and the two causes — the set this process holds does not list the
+  // session, or it lists one this process reads as an arrival, ended or not
+  // at all — are different defects. Said on the line, never decided on.
+  private unlivedReason(set, sid) {
+    const { log } = this.deps;
+    log.debug("Entering Authn.unlivedReason().");
+    if (!set || !set.sessions || !set.sessions[sid]) {
+      log.debug("Leaving Authn.unlivedReason(). Not listed.");
+      return 'the set held here does not list it';
+    }
+    const read = this.accountSessionRead(sid);
+    const session = read.session;
+    const why = read.error ? 'its read failed'
+      : !session ? 'no row for it is held or stored'
+      : this.sessionEnded(session) ? 'it has ended'
+      : 'it is not an account session here (chosen=' +
+        String(session.chosen) + ', authenticated=' +
+        String(session.authenticated) + ')';
+    log.debug("Leaving Authn.unlivedReason().");
+    return why;
+  }
+
   // ---------------------------------------------------------------------------
   // THE SESSION A SET LISTS, READ THE WAY #350'S READERS READ ONE. With
   // `authn.sessionWindow` on (and `auto` turns it on whenever minted
@@ -2332,6 +2561,71 @@ class Authn {
                  !!this.accountSessionRead(sid).error;
     log.debug("Leaving Authn.accountSessionKept(). " + kept);
     return kept;
+  }
+
+  // ---------------------------------------------------------------------------
+  // `accountSessionKept()` FOR A BATCH, ITS READS OFF THE EVENT LOOP (#780,
+  // reopened by rcbj 2026-11-13). The account-set expiry job asks this of
+  // the sessions a batch of sets lists, so a session the window does not
+  // hold is read on the store's read pool (`SessionWindow.readAsync()`,
+  // which admits nothing) rather than by a synchronous round trip on the
+  // request worker that runs the job. The answer for each is the one
+  // `accountSessionKept()` gives: live (held, eligible, neither clock run
+  // out), or a read that FAILED, which is kept (#350). With the window off
+  // the realm map holds every session and is read as before.
+  // ---------------------------------------------------------------------------
+  /**
+   * Whether a set should keep listing each of `sids`, reading the sessions
+   * the window does not hold asynchronously (#780).
+   *
+   * @param sids - the session ids a batch of account sets lists
+   * @returns a promise of `sid -> keep`
+   */
+  async accountSessionsKeptAsync(sids: string[]):
+      Promise<Map<string, boolean>> {
+    const { log, realms } = this.deps;
+    const self = this;
+    log.debug("Entering Authn.accountSessionsKeptAsync(). " +
+              (sids || []).length);
+    const out = new Map<string, boolean>();
+    const unique = Array.from(new Set((sids || []).map(String)))
+      .filter(function (sid) {
+        return !!sid;
+      });
+    if (!this.windowOn()) {
+      unique.forEach(function (sid) {
+        out.set(sid, self.accountSessionKept(sid));
+      });
+      log.debug("Leaving Authn.accountSessionsKeptAsync(). The map.");
+      return out;
+    }
+    const realmId = realms.currentId();
+    const reads: any[] = new Array(unique.length);
+    const indexed = unique.map(function (sid, i) {
+      return { sid: sid, i: i };
+    });
+    await helpers.inParallel(indexed, ACCOUNT_SESSION_READS_AT_ONCE,
+      async function (one) {
+        reads[one.i] = await sessionWindow.readAsync(realmId, one.sid)
+          .catch(function (e) {
+            // A read that threw is a read that failed: kept, never ended.
+            log.debug("Caught in Authn.accountSessionsKeptAsync(): " +
+                      ((e && e.message) || e));
+            return { ok: false, error: true };
+          });
+      });
+    unique.forEach(function (sid, i) {
+      const read: any = reads[i] || { ok: false, error: true };
+      if (read.error) {
+        out.set(sid, true);
+        return;
+      }
+      const session = read.ok ? read.session : null;
+      out.set(sid, !!(session && self.accountEligible(session) &&
+                      !self.sessionEnded(session)));
+    });
+    log.debug("Leaving Authn.accountSessionsKeptAsync(). " + out.size);
+    return out;
   }
 
   // What a set remembers of a session's account: its subject, its name and
@@ -2648,6 +2942,35 @@ class Authn {
   }
 
   // ---------------------------------------------------------------------------
+  // WHAT THE CLUSTER BARRIER HAD DONE FOR THIS REQUEST WHEN A SELECTION
+  // TICKET WAS IGNORED (#2101). Seen once in the cluster mode: a sign-in
+  // on node A, and 36 ms later node B still held the arrival copy of the
+  // session. The line names the session only by a digest
+  // (`clusterBarrier.keyTag()`, the same one a replication row's debug
+  // line uses), and says the node, the pool's ticket, the request's pass
+  // through rule 1 or that it had none, and where this process's change
+  // log stands now. Never decides anything.
+  // ---------------------------------------------------------------------------
+  private barrierEvidence(req, row) {
+    const { log, clusterBarrier } = this.deps;
+    log.debug("Entering Authn.barrierEvidence().");
+    let out = '';
+    try {
+      out = 'Session ' + (row && row.sid
+        ? clusterBarrier.keyTag(row.sid) : '(none)') + '; ' +
+        clusterBarrier.describePass(req);
+    } catch (e) {
+      // Evidence for a log line must not fail the request it describes.
+      log.debug("Caught in Authn.barrierEvidence(): " +
+                ((e && e.message) || e));
+      out = 'cluster barrier: not described (' +
+        ((e && e.message) || e) + ')';
+    }
+    log.debug("Leaving Authn.barrierEvidence().");
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
   // A SELECTION TICKET ON THIS REQUEST (the plan's section 2, step 1),
   // taken off before any route reads the query and spent at once: a later
   // request carrying it finds nothing. It counts only where it was minted
@@ -2704,7 +3027,8 @@ class Authn {
       : !set || set.id !== row.setId ? 'it was issued to another browser'
       : row.path !== path ? 'it was issued for another address'
       : !set.sessions[row.sid] || !this.accountSessionLive(row.sid)
-        ? 'the session it names is no longer live in this browser'
+        ? 'the session it names is no longer live in this browser (' +
+          this.unlivedReason(set, row.sid) + ')'
         : '';
     if (why) {
       // A CHOICE WHOSE SESSION ENDED IN FLIGHT CHOOSES NOBODY (#731). The
@@ -2738,7 +3062,8 @@ class Authn {
       log.info(errorCodes.tag('STS-AUTHN-0346') + 'authn: an account ' +
                'selection ticket on ' + path + ' was ignored: ' + why +
                (ended ? '; the request acts as nobody, and the flow signs ' +
-                        'in again as that account' : '') + '.');
+                        'in again as that account' : '') + '. ' +
+               this.barrierEvidence(req, row) + '.');
       log.debug("Leaving Authn.spendAccountTicket(). Ignored.");
       return;
     }
@@ -3150,9 +3475,18 @@ class Authn {
   }
 
   /**
-   * The session id an audit row's actor acted as, resolved the way
-   * `sessionOf()` resolves it, with no side effects (#561). '' with
-   * `authn.multipleAccounts` off, so a row is then unchanged.
+   * The stable session id an audit row's actor acted as (#561, #1332).
+   *
+   * No side effects: `cookieSession()` reads the handle and does not
+   * expire the session, which `sessionOf()` would. What is returned is
+   * the sid, never the cookie handle. An arrival session is named too:
+   * its sid is assigned when the cookie is minted and is the same
+   * identifier after the person signs in.
+   *
+   * With several accounts in one browser, the account the request
+   * named wins. Otherwise — the setting off, or the request naming
+   * none — the session cookie's sid is used. A missing cookie, a
+   * handle that does not verify, or a store read that failed is ''.
    *
    * @param req - the request
    * @returns the sid, or ''
@@ -3160,18 +3494,24 @@ class Authn {
   auditActorSessionOf(req) {
     const { log } = this.deps;
     log.debug("Entering Authn.auditActorSessionOf().");
-    if (!AccountSets.enabled() || !req) {
-      log.debug("Leaving Authn.auditActorSessionOf(). Off.");
+    if (!req) {
+      log.debug("Leaving Authn.auditActorSessionOf(). No request.");
       return '';
     }
-    const resolved = this.resolveAccount(req, false);
-    if (!resolved.fallback) {
-      log.debug("Leaving Authn.auditActorSessionOf(). The set's.");
-      return String(resolved.sid || '');
+    if (AccountSets.enabled()) {
+      const resolved = this.resolveAccount(req, false);
+      if (!resolved.fallback) {
+        log.debug("Leaving Authn.auditActorSessionOf(). The set's.");
+        return String(resolved.sid || '');
+      }
     }
     const found = this.cookieSession(req, SESSION_COOKIE);
+    if (!found || found.error) {
+      log.debug("Leaving Authn.auditActorSessionOf(). No session.");
+      return '';
+    }
     log.debug("Leaving Authn.auditActorSessionOf(). The cookie's.");
-    return found ? String(found.id) : '';
+    return String(found.id || '');
   }
 
   /**
@@ -3236,6 +3576,8 @@ class Authn {
     log.debug("Leaving Authn.sweepAccountSetsBudgeted().");
     return AccountSets.sweepBudgeted(function (sid) {
       return self.accountSessionKept(sid);
+    }, 0, function (sids) {
+      return self.accountSessionsKeptAsync(sids);
     }).then(function (done) {
       if (done.expired) {
         stats.recordAccountChoice('expired', done.expired);
@@ -3266,7 +3608,11 @@ class Authn {
   }
 
   // Whether a signed-in session's person is disabled. The anonymous principal
-  // and an unauthenticated session are nobody's account.
+  // and an unauthenticated session are nobody's account. `unknown` (#2865) is
+  // a directory that could not be read: the session is not honoured for this
+  // request and is NOT ended, because ending it is a sign-out with CAEP and
+  // the back-channel Logout Tokens behind it, and a directory that failed for
+  // a second must not sign out everybody it was asked about.
   /**
    * Says whether a signed-in session's person is disabled.
    *
@@ -3274,20 +3620,25 @@ class Authn {
    * account.
    *
    * @param session - the session row
-   * @returns true when the account is disabled
+   * @returns `disabled`, `enabled`, or `unknown` when the directory could
+   *   not be read
    */
-  sessionAccountDisabled(session) {
+  sessionDisabledState(session): 'disabled' | 'enabled' | 'unknown' {
     const { log, accountState } = this.deps;
-    log.debug("Entering Authn.sessionAccountDisabled().");
+    log.debug("Entering Authn.sessionDisabledState().");
     if (!session || !session.user || session.authenticated === false ||
         session.chosen === false || session.credentialKey) {
-      log.debug("Leaving Authn.sessionAccountDisabled(). Not a person's.");
-      return false;
+      log.debug("Leaving Authn.sessionDisabledState(). Not a person's.");
+      return 'enabled';
     }
-    const disabled = accountState.isDisabled(session.user.sub ||
-                                             session.user.username);
-    log.debug("Leaving Authn.sessionAccountDisabled(). " + disabled);
-    return disabled;
+    const who = session.user.sub || session.user.username;
+    const state = accountState.disabledState(who);
+    // A registration not yet approved or verified (#1395) blocks the
+    // session like a disabled account.
+    const out = state === 'enabled' && RegistrationGate.blocks(who)
+      ? 'disabled' : state;
+    log.debug("Leaving Authn.sessionDisabledState(). " + out);
+    return out;
   }
 
   // Whether a signed-in session's person has no directory entry any more
@@ -3548,7 +3899,9 @@ class Authn {
       log.debug("Leaving Authn.touchArrivalSession().");
       return;
     }
-    sessions.set(id, session);
+    this.touchStored(id, function () {
+      sessions.set(id, session);
+    });
     log.debug("Leaving Authn.touchArrivalSession().");
   }
 
@@ -3898,7 +4251,8 @@ class Authn {
     // session too. Inert with no idle timeout, which is the default.
     this.noteSessionUsed(store, id, session);
     if (session.derivedFrom && parent) {
-      this.noteSessionUsed(parentStore, session.derivedFrom, parent);
+      this.noteSessionUsed(parentStore, session.derivedFrom, parent,
+                           parentRealm);
     }
     log.debug("Leaving Authn.relyingPartySessionOf(). Signed in as " +
               session.user.username + ".");
@@ -4101,7 +4455,7 @@ class Authn {
               (session.derivedFrom || 'the sign-on session') + '.'
       }
     });
-    session.firstPresentationIsTheSignIn = true;
+    this.markPresentationHeld(session, true);
     this.notifySession('established', session,
                        { via: 'OAuth 2.0 / OIDC',
                          req: (spec.res && spec.res.req) || null });
@@ -4261,7 +4615,7 @@ class Authn {
               source.id + ', and this session ends when that one does.'
       }
     });
-    session.firstPresentationIsTheSignIn = true;
+    this.markPresentationHeld(session, true);
     this.notifySession('established', session,
                        { via: spec.label || spec.surface,
                          req: spec.req || null });
@@ -4622,6 +4976,13 @@ class Authn {
       log.debug("Leaving Authn.methodPhraseFor().");
       return 'a wallet (a verifiable presentation, proof of possession of ' +
              'the holder key)';
+    }
+    // A CODE FROM AN IMPORTED HARDWARE TOKEN (#1955 P4) is `otp` with `hwk`
+    // beside it: a one-time code, not a security key's ceremony.
+    if (key && code && password) {
+      log.debug("Leaving Authn.methodPhraseFor().");
+      return 'sign-in screen (password and a one-time code from a hardware ' +
+             'token)';
     }
     if (key && password) {
       log.debug("Leaving Authn.methodPhraseFor().");
@@ -5884,7 +6245,7 @@ class Authn {
       return false;
     }
     if (session.firstPresentationIsTheSignIn) {
-      session.firstPresentationIsTheSignIn = false;
+      this.markPresentationHeld(session, false);
       // SPENT IN THE STORE TOO (2026-09-14, #46), or a node whose copy still
       // says true swallows the next real presentation's event as well.
       this.noteSessionChanged(session);
@@ -5923,6 +6284,47 @@ class Authn {
   }
 
   // ---------------------------------------------------------------------------
+  // THE HELD PRESENTATION CARRIES ITS OWN ORDERING STAMP (2026-11-17, from the
+  // cluster mode's `sts_caep_oauth_grants`, runs #412 and 44025839154).
+  //
+  // `firstPresentationIsTheSignIn` moves BOTH ways — startSession() and
+  // holdPresentation() arm it, notePresented() spends it — so neither "true
+  // wins" nor "false wins" is a merge rule for it. Until this stamp the merge
+  // took it from whichever copy was the base, and two copies of one sign-in
+  // rank equal, so the base was the merging node's own: node A spent the flag
+  // on the sign-in's return trip, node B still held its copy from before
+  // that, and B's merge of A's row put `true` back. B then swallowed the next
+  // REAL presentation — the CIBA approval's — and its CAEP
+  // `session-presented` event was never sent.
+  //
+  // Every write of the flag now goes through here and stamps
+  // `presentationHeldAt`, a per-row Lamport clock: the wall clock, but always
+  // past the stamp the copy being changed already carried, so a change made
+  // on a copy that SAW another change is ordered after it whatever the two
+  // nodes' clocks say. mergeSessionRows() takes the flag from the copy with
+  // the later stamp. A row written before the stamp existed has none (0),
+  // and loses to any copy that has one, which was written later by
+  // definition; two copies with none keep the base's, the rule they always
+  // had.
+  // ---------------------------------------------------------------------------
+  /**
+   * Arms or spends a session's free presentation, stamping the change so a
+   * merge of two nodes' copies keeps the later one.
+   *
+   * @param session - the session
+   * @param held - true to arm (the next presentation is the sign-in's own
+   *   return trip), false to spend
+   */
+  markPresentationHeld(session, held) {
+    const { log } = this.deps;
+    log.debug("Entering Authn.markPresentationHeld().");
+    session.firstPresentationIsTheSignIn = !!held;
+    session.presentationHeldAt = Math.max(Date.now(),
+        (Number(session.presentationHeldAt) || 0) + 1);
+    log.debug("Leaving Authn.markPresentationHeld().");
+  }
+
+  // ---------------------------------------------------------------------------
   // A PRESENTATION CONTINUED THROUGH THE CONSENT SCREEN (2026-10-26).
   //
   // An authorization request that needs consent reaches the endpoint twice:
@@ -5955,7 +6357,7 @@ class Authn {
       log.debug("Leaving Authn.holdPresentation(). No session.");
       return;
     }
-    session.firstPresentationIsTheSignIn = true;
+    this.markPresentationHeld(session, true);
     // In the store as well, for notePresented()'s reason (#46).
     this.noteSessionChanged(session);
     log.debug("Leaving Authn.holdPresentation().");
@@ -6100,7 +6502,7 @@ class Authn {
       authenticated: detail.authenticated !== false,
       authority: authority,
       evidence: detail.key ? String(detail.key) : '',
-      context: this.eventContext(detail),
+      context: this.eventContext(detail, username),
       registeredDevice: this.registeredDeviceFor(detail, username)
     };
   }
@@ -6208,7 +6610,7 @@ class Authn {
         policy: answer.policy || ''
       }) });
     detail.refusedWith = code;
-    detail.refusedWhy = answer.why;
+    detail.refusedWhy = answer.said || answer.why;
     log.info('authn: a session for "' + username + '" was REFUSED on its ' +
              'device (' + answer.device.refusal + ').');
     log.debug("Leaving Authn.refusedOnDevice(). Refused.");
@@ -6251,6 +6653,9 @@ class Authn {
   //     WebAuthn one with that id's fingerprint (`eventContext()` keeps the
   //     fingerprint, never the id) — as the first factor (a passkey) or as a
   //     step after a password, at a sign-in or a re-authentication;
+  //   * `certificate` with `certificateId` (since the #1955 review): an
+  //     event a client certificate with that `fingerprint256` completed —
+  //     a lost PIV card's sessions;
   //   * `totp`: an event the authenticator app's code completed;
   //   * `backup-code`: an event a recovery code completed;
   //   * `email`: an event the emailed code or link completed AS A SECOND
@@ -6281,10 +6686,15 @@ class Authn {
     const kind = String((factor && factor.kind) || '');
     const events = session && Array.isArray(session.events)
       ? session.events : [];
+    // A CERTIFICATE (the #1955 review: a lost PIV card's) by the
+    // `fingerprint256` its sign-in door recorded as the credential id.
     const print = kind === 'webauthn'
       ? stsCrypto.credentialFingerprint(String(factor.credentialId || ''))
-      : '';
-    if (!kind || (kind === 'webauthn' && !print)) {
+      : (kind === 'certificate' && factor.certificateId
+        ? stsCrypto.credentialFingerprint(String(factor.certificateId))
+        : '');
+    if (!kind || ((kind === 'webauthn' || kind === 'certificate') &&
+                  !print)) {
       log.debug("Leaving Authn.sessionNamesFactor(). No factor named.");
       return false;
     }
@@ -6292,8 +6702,8 @@ class Authn {
       const given = (event && event.context && event.context.credential) ||
                     {};
       const was = String(given.kind || '');
-      if (kind === 'webauthn') {
-        return was === 'webauthn' && String(given.fingerprint || '') === print;
+      if (kind === 'webauthn' || kind === 'certificate') {
+        return was === kind && String(given.fingerprint || '') === print;
       }
       if (kind === 'email') {
         return was.indexOf('email-') === 0 &&
@@ -6321,7 +6731,7 @@ class Authn {
   // kept as a fingerprint only (`stsCrypto.credentialFingerprint()`); the
   // AAGUID is a model number, not an identifier, and is kept as it is.
   // ---------------------------------------------------------------------------
-  private eventContext(detail) {
+  private eventContext(detail, username?) {
     const { log, audit, stsCrypto, clientHello } = this.deps;
     log.debug("Entering Authn.eventContext().");
     const req = detail.request || audit.currentRequest();
@@ -6357,9 +6767,11 @@ class Authn {
     if (typeof given.coseAlg === 'number') {
       credential.coseAlg = given.coseAlg;
     }
-    // And the passkey's lane (#643).
-    if (given.lane === 'classical' || given.lane === 'pqc') {
-      credential.lane = String(given.lane);
+    // And the passkey's lane (#643): `primary` or `pqc`, and `classical`,
+    // the primary lane's name until #2444, recorded as `primary`.
+    const givenLane = webauthnPolicy.laneOf(given.lane);
+    if (givenLane === 'primary' || givenLane === 'pqc') {
+      credential.lane = givenLane;
     }
     // WHICH WEBAUTHN CEREMONY, AND WHETHER THE KEY'S ATTESTATION IS TRUSTED
     // (#723): the evidence `common/phishing_resistance.ts` reads for OpenID
@@ -6370,6 +6782,19 @@ class Authn {
     }
     if (typeof given.attestationTrusted === 'boolean') {
       credential.attestationTrusted = given.attestationTrusted;
+    }
+    // THE HARDWARE TOKEN THE CREDENTIAL IS ON (#1955 P1, design X4): a
+    // snapshot of what the register's attestation evidence said at this
+    // sign-in — the token's key, vendor, model, the evidence source and
+    // whether the key is on a smart card — so the authentication policy's
+    // `attested-hardware` mechanism (`authn_mechanisms.ts`) and the
+    // issuance policy's hardware-token attributes read what this sign-in
+    // proved. A passkey by its credential id, a certificate by its serial.
+    // Nothing for a credential no active token lists, or a register that
+    // cannot be asked.
+    const token = Authn.hardwareTokenOf(given, username);
+    if (token) {
+      credential.hardwareToken = token;
     }
     // THE BROWSER FINGERPRINT (#62 P6), where the realm asked for one and
     // the sign-in form carried it — as a digest, like the User-Agent: the
@@ -6395,6 +6820,91 @@ class Authn {
       device: fp ? stsCrypto.credentialFingerprint('device:' + fp) : '',
       credential: credential
     };
+  }
+
+  // The hardware token snapshot `eventContext()` records (#1955 P1), or
+  // null. The register is reached at the moment of use: it reaches the
+  // credential store, which this file's chain loads first.
+  /**
+   * What the hardware token register's evidence says of a sign-in's
+   * credential.
+   *
+   * @param given - the credential detail a door passed
+   * @param username - the person signing in: a certificate earns only its
+   *   holder anything (the #1955 review)
+   * @returns `{ key, vendor, model, source, smartCard }`, or null
+   */
+  static hardwareTokenOf(given: any, username?: string): any {
+    helpers.log.debug("Entering Authn.hardwareTokenOf().");
+    const kind = String((given && given.kind) || '');
+    const ref = kind === 'webauthn' ? String(given.id || '')
+      : (kind === 'certificate' ? String(given.serial || '') : '');
+    if (!ref) {
+      helpers.log.debug("Leaving Authn.hardwareTokenOf(). No reference.");
+      return null;
+    }
+    let out: any = null;
+    try {
+      const tokens = require('../common/hardware_tokens');
+      // A certificate by its thumbprint (the door's `id`, Node's
+      // `fingerprint256`) and its serial, for its holder only.
+      const ev = kind === 'webauthn' ? tokens.evidenceFor('fido', ref)
+        : tokens.certificateEvidence({ serial: ref,
+            thumbprint: String(given.id || ''),
+            username: String(username || '') });
+      const view = ev && ev.hardware ? tokens.byKey(ev.token) : null;
+      out = view ? { key: String(view.key), vendor: String(view.vendor),
+                     model: String(view.model), source: String(ev.source),
+                     smartCard: !!ev.smartCard } : null;
+      // WHAT THE ATTESTATION SAID OF THE KEY (#1955 P2, X4), where it said
+      // it: a PIV key's PIN and touch policies, the token's firmware, form
+      // factor and FIPS mark. Absent, never empty, where it did not.
+      if (out) {
+        ['pinPolicy', 'touchPolicy', 'firmware', 'formFactor']
+          .forEach(function (name: string): void {
+            if (ev[name]) {
+              out[name] = String(ev[name]);
+            }
+          });
+        if (ev.fips === true) {
+          out.fips = true;
+        }
+      }
+    } catch (e) {
+      helpers.log.debug("Caught in Authn.hardwareTokenOf(): " +
+                        ((e && e.message) || e));
+      // No register to ask: the event records no token, so nothing is
+      // claimed for it.
+      out = null;
+    }
+    helpers.log.debug("Leaving Authn.hardwareTokenOf(). " +
+                      (out ? out.key : 'none'));
+    return out;
+  }
+
+  // The RFC 8176 key value a WebAuthn assertion earns (#1955 X3): the
+  // hardware token register's answer, `hwk` where it cannot be asked, the
+  // behaviour before #1955.
+  /**
+   * The amr value of a passkey's assertion, `hwk` or `swk`.
+   *
+   * @param username - the person
+   * @param credentialId - the credential that answered
+   * @returns `hwk` or `swk`
+   */
+  static fidoKeyAmr(username: any, credentialId: any): string {
+    helpers.log.debug("Entering Authn.fidoKeyAmr().");
+    let out = 'hwk';
+    try {
+      out = String(require('../common/hardware_tokens').fidoAmr(
+        String(username || ''), String(credentialId || '')) || 'hwk');
+    } catch (e) {
+      helpers.log.debug("Caught in Authn.fidoKeyAmr(): " +
+                        ((e && e.message) || e));
+      out = 'hwk';
+    }
+    helpers.log.debug("Leaving Authn.fidoKeyAmr(). " + out);
+    return out;
   }
 
   // When a session BEGAN, in milliseconds: its first authentication event.
@@ -6584,7 +7094,28 @@ class Authn {
     session.authTime = event.at;
     session.via = event.via;
     session.lastSeenAt = Date.now();
-    session.firstPresentationIsTheSignIn = true;
+    // A ROLE CHOICE MADE ON THIS SIGN-IN (#1072) REPLACES the session's for
+    // its application, and only for it: the portal's "Sign in again" is how
+    // a person chooses for a second application without losing the first's
+    // choice. A sign-in whose role step did not run changes nothing here;
+    // what it still carries is asked of each policy at every issuance.
+    if (extra.rolesDone === true && extra.application) {
+      // By the registry identifier the step recorded its rows under, and a
+      // row an older build recorded under the protocol's name with it.
+      const eligibility = require('../xacml/role_eligibility');
+      const forApp = eligibility.applicationOf(String(extra.application));
+      session.selectedRoles = (Array.isArray(session.selectedRoles)
+        ? session.selectedRoles : []).filter(function (one: any) {
+        return one && eligibility.applicationOf(
+          String(one.application || '')) !== forApp;
+      }).concat((Array.isArray(extra.selectedRoles) ? extra.selectedRoles
+                                                     : [])
+        .map(function (one: any) {
+          return { role: String(one.role), application: forApp,
+                   at: Number(one.at) || 0 };
+        }));
+    }
+    this.markPresentationHeld(session, true);
     this.bindPartnerSession(session, extra);
     const cookieValue = this.mintSessionHandle(session);
     sessions.set(session.id, session);
@@ -6606,12 +7137,18 @@ class Authn {
     // relationship through `federation` already.
     delete statsExtra.fedPartnerSession;
     delete statsExtra.sessionNotOnOrAfter;
-    stats.recordAuthentication(Object.assign({
-      presented: username, protocol: event.via,
-      method: this.methodPhraseFor(event.amr),
-      sub: session.user.sub, amr: event.amr, acr: event.acr,
-      note: 'A re-authentication on a session this person already held.'
-    }, statsExtra, { sessionId: session.id }));
+    // `recorded`: the door wrote this authentication's row itself (see
+    // startSessionHere()).
+    const recordedByDoor = statsExtra.recorded === true;
+    delete statsExtra.recorded;
+    if (!recordedByDoor) {
+      stats.recordAuthentication(Object.assign({
+        presented: username, protocol: event.via,
+        method: this.methodPhraseFor(event.amr),
+        sub: session.user.sub, amr: event.amr, acr: event.acr,
+        note: 'A re-authentication on a session this person already held.'
+      }, statsExtra, { sessionId: session.id }));
+    }
     audit.audit({
       action: 'session.reauthenticate',
       actor: username,
@@ -7150,7 +7687,7 @@ class Authn {
       realm: realms.currentId(), subject: subject,
       username: String(username), sessionId: '',
       door: String(via || ''), clientId: String(d.application || ''),
-      context: this.eventContext(d),
+      context: this.eventContext(d, username),
       // THE REGISTERED DEVICE, recognised NOW (#164 phase 5) — before the
       // session and its event exist, because the risk engine scores it; the
       // event asks again for the same request and gets this same answer.
@@ -7191,7 +7728,8 @@ class Authn {
   // ---------------------------------------------------------------------------
   // Which mechanism, in which role, the authentication policy refuses for
   // this session — its code — or ''. See the paragraph in startSession().
-  private authnPolicyRefusal(amr: any, credential: any): string {
+  private authnPolicyRefusal(amr: any, credential: any,
+                             username?: string): string {
     const { log, authnPolicy } = this.deps;
     log.debug("Entering Authn.authnPolicyRefusal().");
     const kind = String((credential && credential.kind) || '');
@@ -7206,6 +7744,16 @@ class Authn {
     if (ONLY_FIRST[kind]) {
       mechanism = ONLY_FIRST[kind];
       role = 'primary';
+      // THE SMART-CARD ROWS (#2031): a certificate the door found to be a
+      // smart card (`tls_server.js`'s `smartCardOf()`), and a Kerberos
+      // ticket that carries this realm's pkinit-smartcard indicator, which
+      // is what earns `sc` there (`krb5_tokens.factorsFor()`). Each row
+      // follows the generic one while the policy stores no value for it.
+      if (kind === 'certificate' && credential.smartCard === true) {
+        mechanism = 'smartCard';
+      } else if (kind === 'kerberos' && factors.indexOf('sc') >= 0) {
+        mechanism = 'pkinitSmartCard';
+      }
     } else if (kind === 'password') {
       mechanism = 'password';
     } else if (kind === 'wallet') {
@@ -7225,9 +7773,256 @@ class Authn {
     // A held second factor is never refused here (see the caller).
     const refused = mechanism && !authnPolicy.allows(mechanism, role);
     const code = !refused ? ''
-      : (role === 'primary' ? 'STS-AUTHN-0268' : 'STS-AUTHN-0269');
-    log.debug("Leaving Authn.authnPolicyRefusal(). " + (code || 'allowed'));
-    return code;
+      : (mechanism === 'smartCard' ? 'STS-AUTHN-0590'
+      : (mechanism === 'pkinitSmartCard' ? 'STS-AUTHN-0591'
+      : (role === 'primary' ? 'STS-AUTHN-0268' : 'STS-AUTHN-0269')));
+    if (code) {
+      log.debug("Leaving Authn.authnPolicyRefusal(). " + code);
+      return code;
+    }
+    // ATTESTED HARDWARE FOR EVERYBODY (#2031): with the policy's
+    // `requireAttestedHardware` at `always`, the credential that completed
+    // the sign-in must be on an active hardware token in the register — the
+    // test an application's `attested-hardware` mechanism makes
+    // (`authn_mechanisms.ts`). A door that names no credential is not
+    // asked, as above. The default realm's built-in administrator is exempt,
+    // as from `requireSecondFactorForAdministrators: always`, so a service is
+    // never left with nobody who can sign in.
+    const attested = kind &&
+      authnPolicy.requireAttestedHardware() === 'always' &&
+      !this.builtInAdministrator(username) &&
+      !Authn.attestedHardwareHeld(credential, username)
+      ? 'STS-AUTHN-0592' : '';
+    log.debug("Leaving Authn.authnPolicyRefusal(). " +
+              (attested || 'allowed'));
+    return attested;
+  }
+
+  // Whether a name is the default realm's built-in administrator
+  // (`admin.bootstrapUsername`, #2031's exemption).
+  private builtInAdministrator(username: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Authn.builtInAdministrator().");
+    let out = false;
+    try {
+      out = realms.currentId() === 'default' && !!username &&
+        String(username) === require('../common/bootstrap_name').current();
+    } catch (e) {
+      log.debug("Caught in Authn.builtInAdministrator(): " +
+                ((e && e.message) || e));
+      // Nothing to compare with: nobody is exempt.
+      out = false;
+    }
+    log.debug("Leaving Authn.builtInAdministrator(). " + out);
+    return out;
+  }
+
+  // Whether a sign-in's credential is on an ACTIVE hardware token the
+  // register holds (#2031): `hardwareTokenOf()`'s snapshot, asked again for
+  // the token's status now, as `authn_mechanisms.ts` asks it.
+  /**
+   * Whether the credential that completed a sign-in is on an active,
+   * attested hardware token.
+   *
+   * @param given - the credential detail a door passed
+   * @param username - the person signing in
+   * @returns true where it is
+   */
+  static attestedHardwareHeld(given: any, username?: string): boolean {
+    helpers.log.debug("Entering Authn.attestedHardwareHeld().");
+    const token = Authn.hardwareTokenOf(given, username);
+    let out = false;
+    try {
+      const now = token ? require('../common/hardware_tokens')
+        .byKey(String(token.key || '')) : null;
+      out = !!now && String(now.status || '') === 'active';
+    } catch (e) {
+      helpers.log.debug("Caught in Authn.attestedHardwareHeld(): " +
+                        ((e && e.message) || e));
+      // A register that cannot be asked proves nothing.
+      out = false;
+    }
+    helpers.log.debug("Leaving Authn.attestedHardwareHeld(). " + out);
+    return out;
+  }
+
+  // A PHISHING-RESISTANT HARDWARE FACTOR (#2547, ASVS 5.0.0 6.3.3 Level 3).
+  // A WebAuthn ceremony counts, whether the key was asserted or registered
+  // in this act: the registration is the button press the requirement
+  // names, and counting it is what keeps enrolment from looping. It does
+  // not earn `phr`. An active attested token, a smart card, and Kerberos
+  // PKINIT that carries `sc` count too. A passkey given earlier in the
+  // same sign-in still counts when a later factor completes it, unless
+  // that factor is a wallet (a wallet sets `hwk` and `pop`). A password, a
+  // one-time code, email, a recovery code, a plain Kerberos ticket and a
+  // certificate that is not a smart card do not.
+  /**
+   * Whether this sign-in already includes a phishing-resistant hardware
+   * factor the person acted on.
+   *
+   * @param amr - the authentication methods so far
+   * @param credential - the credential that completed the sign-in
+   * @param username - the person, for the hardware-token register
+   * @returns true where one was given
+   */
+  static hardwareFactorSatisfied(amr: any, credential: any,
+                                 username?: string): boolean {
+    helpers.log.debug("Entering Authn.hardwareFactorSatisfied().");
+    const kind = String((credential && credential.kind) || '');
+    const factors = Array.isArray(amr) ? amr.map(String) : [];
+    const earlier = kind !== 'wallet' && kind !== 'certificate' &&
+      kind !== 'kerberos' && kind !== 'federation' &&
+      factors.indexOf('hwk') >= 0 && factors.indexOf('pop') < 0;
+    const out = kind === 'webauthn' ||
+      (kind === 'certificate' && credential.smartCard === true) ||
+      (kind === 'kerberos' && factors.indexOf('sc') >= 0) ||
+      Authn.attestedHardwareHeld(credential, username) || earlier;
+    helpers.log.debug("Leaving Authn.hardwareFactorSatisfied(). " + out);
+    return out;
+  }
+
+  // Product mode's overlay on the stored `no` (#2547). '' when this
+  // sign-in is not asked, `hold` when the sign-in screen can draw the
+  // step, and STS-AUTHN-0594 when the door cannot. The stored `always`
+  // stays the register test in `authnPolicyRefusal()` and is not asked
+  // again here. A missing credentials answer is not an exemption.
+  /**
+   * Whether product mode still needs a phishing-resistant hardware factor
+   * from this sign-in.
+   *
+   * @param amr - the authentication methods so far
+   * @param extra - the detail the door passed; a hold is written on it
+   * @param username - the person
+   * @param acr - the context class the step holds
+   * @param via - the door, held with the step
+   * @returns '' , `hold` or `STS-AUTHN-0594`
+   */
+  private productHardwareUnmet(amr: any, extra: any, username: string,
+                              acr?: string, via?: string): string {
+    const { log } = this.deps;
+    log.debug("Entering Authn.productHardwareUnmet().");
+    const given = extra || {};
+    const credential = given.credential || null;
+    const kind = String((credential && credential.kind) || '');
+    const asked = this.deps.mode.requiresAttestedHardwareOfEveryone() &&
+      this.deps.authnPolicy.requireAttestedHardware() !== 'always' &&
+      given.authenticated !== false && !given.key && !!kind &&
+      kind !== 'federation' && !this.builtInAdministrator(username) &&
+      !Authn.hardwareFactorSatisfied(amr, credential, username);
+    if (!asked) {
+      log.debug("Leaving Authn.productHardwareUnmet(). Not asked.");
+      return '';
+    }
+    let exempt = false;
+    try {
+      const requirement = this.deps.credentials
+        .mfaRequirementFor(username);
+      exempt = !!(requirement && requirement.exemptServiceAccount);
+    } catch (e) {
+      log.debug("Caught in Authn.productHardwareUnmet(): " +
+                ((e && e.message) || e));
+      // A directory that cannot be asked proves no exemption.
+      exempt = false;
+    }
+    if (exempt) {
+      log.debug("Leaving Authn.productHardwareUnmet(). An exempt " +
+                "service account.");
+      return '';
+    }
+    given.refusedWith = 'STS-AUTHN-0594';
+    let out = 'STS-AUTHN-0594';
+    if (given.postLoginHold === true && given.request) {
+      const held = Array.isArray(amr) ? amr.map(String) : [];
+      given.hardwareFactor = { amr: held, acr: String(acr || ''),
+                               via: String(via || '') };
+      out = 'hold';
+    }
+    log.debug("Leaving Authn.productHardwareUnmet(). " + out);
+    return out;
+  }
+
+  // THE STEP THE HOLD DRAWS. An mfa-role key is asserted. A person who
+  // holds only a primary passkey enrols a security key: the assertion page
+  // lists mfa-role keys. `proved` is set on the enrolment, because
+  // `mfaSetupAct()` refuses a person who already holds a second factor
+  // unless the step says the password was the proof. Neither TOTP nor a
+  // recovery code is offered. False where nothing can be asked, and the
+  // caller audits the refusal.
+  /**
+   * Draws the security-key step a product sign-in was held for.
+   *
+   * @param res - the response
+   * @param record - the pending sign-in
+   * @param username - the person
+   * @param said - the detail `startSessionHere()` wrote the hold on
+   * @returns true where a step was drawn
+   */
+  private hardwareFactorStep(res: any, record: any, username: string,
+                             said: any): boolean {
+    const { log, randomId, stsCrypto, audit, credentials } = this.deps;
+    log.debug("Entering Authn.hardwareFactorStep().");
+    if (!record || !record.id) {
+      log.debug("Leaving Authn.hardwareFactorStep(). No pending sign-in.");
+      return false;
+    }
+    const held = (said && said.hardwareFactor) || {};
+    const first = Array.isArray(held.amr) && held.amr.length
+      ? held.amr.map(String) : ['pwd'];
+    let enrolled: any = { mfaKeys: 0 };
+    try {
+      enrolled = credentials.mechanismsFor(username) || enrolled;
+    } catch (e) {
+      log.debug("Caught in Authn.hardwareFactorStep(): " +
+                ((e && e.message) || e));
+      enrolled = { mfaKeys: 0 };
+    }
+    const assertKey = Number(enrolled.mfaKeys) > 0;
+    const offered = assertKey ? null
+      : this.enrolmentOfferedFor(['securityKey']);
+    if (!assertKey && !(offered && offered.webauthn)) {
+      log.debug("Leaving Authn.hardwareFactorStep(). Nothing to ask.");
+      return false;
+    }
+    pending.delete(record.id);
+    const stepId = randomId(24);
+    const step: any = {
+      authn: record, username: username,
+      challenge: stsCrypto.randomBytes(32).toString('base64url'),
+      factor: assertKey ? 'webauthn' : 'enrol',
+      alternate: '', email: '', backup: false, passwordless: false,
+      mfaAllowed: ['securityKey'], firstAmr: first, hardwareFactor: true,
+      risk: said && said.risk, riskDecision: said && said.riskDecision,
+      expires: Date.now() + this.mfaStepTtlMs()
+    };
+    if (assertKey) {
+      step.atSignIn = true;
+    } else {
+      step.requiredBy = 'realm';
+      step.proved = true;
+    }
+    pendingMfa.set(stepId, step);
+    if (assertKey) {
+      log.info('authn: "' + username + '" is asked for a security key: ' +
+               'product mode requires a phishing-resistant hardware ' +
+               'factor.');
+    } else {
+      audit.audit({
+        action: 'authn.mfa.enrolment.required', outcome: 'success',
+        actor: username, target: username, channel: 'http',
+        protocol: record.protocol,
+        summary: username + ' holds no security key and product mode ' +
+                 'requires a phishing-resistant hardware factor; asked ' +
+                 'to set one up before signing in',
+        detail: { requiredBy: 'realm' }
+      });
+      log.info('authn: "' + username + '" holds no security key and a ' +
+               'phishing-resistant hardware factor is required; asking ' +
+               'them to set one up.');
+    }
+    this.stepAnswer(res, 'mfa', assertKey ? 'webauthn' : 'enrol', stepId,
+                    assertKey ? WEBAUTHN_PATH : MFA_SETUP_PATH, 'mfa');
+    log.debug("Leaving Authn.hardwareFactorStep().");
+    return true;
   }
 
   // THE PASSKEY QUESTION AT SIGN-IN (#536): whether the passkey that
@@ -7241,7 +8036,7 @@ class Authn {
   // post-quantum is the question's to say. Null for anything but a
   // WebAuthn credential, or where the policy allows it.
   private passkeySignInRefusal(username: string, credential: any):
-      { code: string; why: string; reason: string } | null {
+      { code: string; why: string | Sentence; reason: string } | null {
     const { log, passkeyPolicy, credentials } = this.deps;
     log.debug("Entering Authn.passkeySignInRefusal().");
     if (!credential || String(credential.kind || '') !== 'webauthn') {
@@ -7265,7 +8060,7 @@ class Authn {
       facts.lane = algorithm.lane;
     } else if (credential.algorithm) {
       facts.algorithm = String(credential.algorithm);
-      facts.lane = String(credential.lane || 'classical');
+      facts.lane = webauthnPolicy.laneOf(credential.lane) || 'primary';
     }
     const out = passkeyPolicy.refusalFor('sign-in', facts);
     log.debug("Leaving Authn.passkeySignInRefusal(). " +
@@ -7320,7 +8115,7 @@ class Authn {
     try {
       const registration = String((body && body.mode) || '') === 'create';
       const role = step.passwordless ? 'primary' : 'mfa';
-      const lane = String(step.lane || 'classical');
+      const lane = webauthnPolicy.laneOf(step.lane) || 'primary';
       const v = verdict || {};
       const posted = (body && body.posted) || {};
       const keys = credentials.keysOf(step.username);
@@ -7413,7 +8208,7 @@ class Authn {
   // #530. Never throws: a signal that cannot be sent leaves the refusal as
   // it is.
   private notePasskeyStanding(username: string, credential: any,
-                              refusal: { code: string; why: string;
+                              refusal: { code: string; why: string | Sentence;
                                          reason: string }): void {
     const { log, credentials, accountSignals } = this.deps;
     log.debug("Entering Authn.notePasskeyStanding(). " + refusal.reason);
@@ -7464,7 +8259,7 @@ class Authn {
   // evaluation. Null where the policy allows it.
   // ---------------------------------------------------------------------------
   private recoveryRefusalAtSession(username: string, credential: any):
-      { code: string; why: string; reason: string } | null {
+      { code: string; why: string | Sentence; reason: string } | null {
     const { log, passkeyPolicy, credentials } = this.deps;
     log.debug("Entering Authn.recoveryRefusalAtSession().");
     // A key REGISTERED in the act is not a passkey that signed them in
@@ -7488,6 +8283,45 @@ class Authn {
     log.debug("Leaving Authn.recoveryRefusalAtSession(). " +
               (out ? out.code : 'allowed'));
     return out;
+  }
+
+  // A SESSION STARTED ON A CERTIFICATE (#2009 P3, rcbj's D5): where the
+  // certificate is one a post-login PIV re-issue enrolled, the certificate
+  // it replaces is revoked (superseded) now, at its first use, and not when
+  // it was issued — an import that failed must not leave a card that signs
+  // nobody in. `common/post_login_piv.ts` decides; this only tells it, and
+  // nothing it does can touch the sign-in: it is not awaited, and a module
+  // that is not loaded (a process with no composition root) is not asked.
+  private pivCertificateUsed(username: string, extra: any): void {
+    const { log } = this.deps;
+    log.debug("Entering Authn.pivCertificateUsed().");
+    const credential = extra && extra.credential;
+    if (!credential || String(credential.kind || '') !== 'certificate' ||
+        !String(credential.serial || '')) {
+      log.debug("Leaving Authn.pivCertificateUsed(). Not a certificate.");
+      return;
+    }
+    let piv: any = null;
+    try {
+      piv = require('../common/post_login_piv');
+    } catch (e) {
+      log.debug("Caught in Authn.pivCertificateUsed(): " +
+                ((e && e.message) || e));
+      piv = null;
+    }
+    if (!piv || typeof piv.certificateUsed !== 'function') {
+      log.debug("Leaving Authn.pivCertificateUsed(). No module.");
+      return;
+    }
+    Promise.resolve()
+      .then(function () {
+        return piv.certificateUsed(username, String(credential.serial));
+      })
+      .catch(function (e: any) {
+        log.debug("Caught in Authn.pivCertificateUsed(): " +
+                  ((e && e.message) || e));
+      });
+    log.debug("Leaving Authn.pivCertificateUsed().");
   }
 
   // A PASSKEY SIGNED THEM IN AFTER A RECOVERY (#724): the pending recovery
@@ -7621,7 +8455,7 @@ class Authn {
   // metadata is a store lookup; never rejects.
   private async attestationAtSignIn(username: string, key: any,
       application?: string):
-      Promise<{ code: string; why: string } | null> {
+      Promise<{ code: string; why: string | Sentence } | null> {
     // `audit` and `stsCrypto` from the deps too (#912), so a recording
     // audit dependency sees the refusal rows this writes.
     const { log, passkeyPolicy, webauthnAttestation, credentials,
@@ -7678,15 +8512,17 @@ class Authn {
                       'service\'s rules and cannot sign you in.' });
       }
       log.debug("Leaving Authn.attestationAtSignIn(). Refused.");
-      return { code: code, why: why };
+      // The policy's own sentence where it is one, so the screen draws it
+      // in its language (#2006); the text above is for the log and rows.
+      return { code: code,
+               why: Sentence.is(verdict.why) ? verdict.why : why };
     } catch (e) {
       log.error(errorCodes.tag('STS-AUTHN-0317') + 'authn: holding a ' +
                 'passkey of "' + username + '" to the attestation rules ' +
                 'threw: ' + ((e && e.stack) || e));
       log.debug("Leaving Authn.attestationAtSignIn(). Threw.");
       return { code: 'STS-AUTHN-0317',
-               why: 'This passkey could not be checked against this ' +
-                    'realm\'s rules. Try again.' };
+               why: Sentence.say('refusals.authn.passkeyRulesUnchecked') };
     }
   }
 
@@ -7781,8 +8617,42 @@ class Authn {
       })
     });
     extra.refusedWith = code;
-    extra.refusedWhy = answer.why;
+    extra.refusedWhy = answer.said || answer.why;
     log.debug("Leaving Authn.refuseOnMechanism().");
+    return null;
+  }
+
+  // CONDITIONAL ACCESS REFUSED THE SESSION (#1396). The screen says the
+  // catalog sentence. A step-up a browser door can ask for is named on
+  // `conditionalAccessStepUp`; the code is the finding's, so a missing
+  // signal and an indeterminate decision stay distinct from a plain deny.
+  private refuseOnConditionalAccess(extra, username, via, answer, method) {
+    const { log, audit } = this.deps;
+    log.debug("Entering Authn.refuseOnConditionalAccess().");
+    const ca = answer.conditionalAccess || {};
+    const code = ca.action === 'step-up' ? 'STS-CA-0004'
+      : (ca.action === 'unsupported-step-up' ? 'STS-CA-0005'
+        : (ca.code || 'STS-CA-0003'));
+    log.info('authn: a session for "' + username + '" was REFUSED by ' +
+             'conditional access at the ' + (via || 'sign-in') + ' door (' +
+             (ca.action || 'deny') + ').');
+    audit.audit({
+      action: 'session.refuse', actor: username, errorCode: code,
+      protocol: via || 'OAuth 2.0 / OIDC', channel: 'http', target: '',
+      summary: 'a session for ' + username + ' was refused by conditional ' +
+               'access at the ' + (via || 'sign-in') + ' door',
+      detail: Object.assign(this.attemptFacts(extra.application, method), {
+        action: ca.action || '',
+        factor: ca.factor || '',
+        policy: (ca.policies && ca.policies[0] && ca.policies[0].id) || ''
+      })
+    });
+    extra.refusedWith = code;
+    extra.refusedWhy = answer.said || answer.why;
+    if (ca.action === 'step-up') {
+      extra.conditionalAccessStepUp = ca.factor || 'mfa';
+    }
+    log.debug("Leaving Authn.refuseOnConditionalAccess().");
     return null;
   }
 
@@ -7824,7 +8694,7 @@ class Authn {
           attemptMethod), { why: retiring.why })
       });
       extra.refusedWith = 'STS-CORE-0121';
-      extra.refusedWhy = retiring.why;
+      extra.refusedWhy = retiring.said || retiring.why;
       log.debug("Leaving Authn.startSessionHere(). The realm is being removed.");
       return null;
     }
@@ -7857,6 +8727,29 @@ class Authn {
       });
       extra.refusedWith = 'STS-AUTHN-0201';
       log.debug("Leaving Authn.startSessionHere(). The account is disabled.");
+      return null;
+    }
+    // A REGISTRATION STATUS (#1395), beside the disability test. The
+    // caller already turns null into "Authentication failed."
+    if (extra.authenticated !== false &&
+        RegistrationGate.blocks(username)) {
+      log.info(errorCodes.tag('STS-SREG-0014') + 'authn: a session for "' +
+               username + '" was REFUSED at the ' + (via || 'sign-in') +
+               ' door: the registration status blocks authentication.');
+      audit.audit({
+        action: 'session.refuse', actor: String(username || ''),
+        errorCode: 'STS-SREG-0014',
+        protocol: via || 'OAuth 2.0 / OIDC', channel: 'http', target: '',
+        summary: 'a session for ' + username + ' was refused at the ' +
+                 (via || 'sign-in') + ' door: the registration status ' +
+                 'blocks authentication',
+        detail: Object.assign(this.attemptFacts(extra.application,
+          attemptMethod), {
+          why: 'stsRegistrationStatus blocks authentication'
+        })
+      });
+      extra.refusedWith = 'STS-SREG-0014';
+      log.debug("Leaving Authn.startSessionHere(). Registration status.");
       return null;
     }
     // -------------------------------------------------------------------------
@@ -7904,7 +8797,7 @@ class Authn {
     // draws as the policy's refusal.
     // -------------------------------------------------------------------------
     const policyCode = extra.authenticated === false ? ''
-      : this.authnPolicyRefusal(amr, extra.credential);
+      : this.authnPolicyRefusal(amr, extra.credential, username);
     if (policyCode) {
       log.info('authn: a session for "' + username + '" was REFUSED at the ' +
                (via || 'sign-in') + ' door: this realm\'s authentication ' +
@@ -7925,6 +8818,50 @@ class Authn {
       });
       extra.refusedWith = policyCode;
       log.debug("Leaving Authn.startSessionHere(). The policy refused.");
+      return null;
+    }
+    // -------------------------------------------------------------------------
+    // A PHISHING-RESISTANT HARDWARE FACTOR IN PRODUCT (#2547, ASVS 5.0.0
+    // 6.3.3 Level 3), asked on the line above's reason: every door reaches
+    // it. The stored policy stays `no`. Product asks only where an operator
+    // turned `authn.allowOptionalAttestedHardware` off; it is on by default
+    // since #2573, so the factors accepted before #2547 still are. A browser sign-in
+    // (`postLoginHold`, with a request) is HELD, not refused, and
+    // `refusedSession()` draws a security-key assertion or enrolment. A
+    // door that cannot draw it is refused (STS-AUTHN-0594). Federation, the
+    // built-in administrator, an exempt service account, a keyed program
+    // session and a door that names no credential are not asked. The stored
+    // `always` already ran above and is not asked again.
+    // -------------------------------------------------------------------------
+    const hardware = this.productHardwareUnmet(amr, extra, username, acr,
+                                               via);
+    if (hardware === 'hold') {
+      log.info('authn: the session for "' + username + '" is HELD at the ' +
+               (via || 'sign-in') + ' door: a phishing-resistant hardware ' +
+               'factor is required.');
+      log.debug("Leaving Authn.startSessionHere(). Held for a hardware " +
+                "factor.");
+      return null;
+    }
+    if (hardware) {
+      log.info(errorCodes.tag('STS-AUTHN-0594') + 'authn: a session for "' +
+               username + '" was REFUSED at the ' + (via || 'sign-in') +
+               ' door: a phishing-resistant hardware factor is required ' +
+               'and this door cannot ask for one.');
+      audit.audit({
+        action: 'session.refuse', actor: String(username || ''),
+        errorCode: 'STS-AUTHN-0594',
+        protocol: via || 'OAuth 2.0 / OIDC', channel: 'http', target: '',
+        summary: 'a session for ' + username + ' was refused at the ' +
+                 (via || 'sign-in') + ' door: a phishing-resistant ' +
+                 'hardware factor is required and this door cannot ask',
+        detail: Object.assign(this.attemptFacts(extra.application,
+          attemptMethod), {
+          credential: String(extra.credential && extra.credential.kind)
+        })
+      });
+      log.debug("Leaving Authn.startSessionHere(). A hardware factor this " +
+                "door cannot ask for.");
       return null;
     }
     // -------------------------------------------------------------------------
@@ -8146,8 +9083,8 @@ class Authn {
     if (multiAccount && !reauthenticating) {
       const held = this.liveAccountCount(accountSet, defaultFound);
       if (held >= AccountSets.maxAccounts()) {
-        const why = 'This browser is already signed in to ' + held +
-          ' accounts, the most it may hold. Sign out of one of them first.';
+        const why = Sentence.say('refusals.authn.accountsFull',
+                                 { count: held });
         log.info(errorCodes.tag('STS-AUTHN-0340') + 'authn: a session for "' +
                  username + '" was REFUSED at the ' + (via || 'sign-in') +
                  ' door: its browser\'s account set is full (' + held +
@@ -8304,6 +9241,13 @@ class Authn {
         return this.refuseOnMechanism(extra, username, via, mechanismAnswer,
                                       attemptMethod);
       }
+      if (!mechanismAnswer.allowed && mechanismAnswer.conditionalAccess &&
+          mechanismAnswer.conditionalAccess.enforced) {
+        log.debug("Leaving Authn.startSessionHere(). Refused by " +
+                  "conditional access.");
+        return this.refuseOnConditionalAccess(extra, username, via,
+          mechanismAnswer, attemptMethod);
+      }
     }
     if (extra.gated !== true) {
       // THE APPLICATION IS THE CALLER'S TO NAME, and every screen's finisher
@@ -8325,7 +9269,11 @@ class Authn {
               kinds: extra.credential && extra.credential.kind
                 ? [String(extra.credential.kind)] : [] },
         // The authentication as an event (#457), built above.
-        authenticationEvent: mechanismEvent
+        authenticationEvent: mechanismEvent,
+        // WHETHER THIS DOOR CAN ANSWER A CONDITIONAL ACCESS STEP-UP (#1396):
+        // only one that sends the browser back for the factor and asks
+        // again says so. Every other door is answered `unsupported-step-up`.
+        caStepUp: extra.conditionalAccessCanStepUp === true
       }, extra.key
         // A KEYED API CALLER (SCIM, SPIRE, the management API) is asked no
         // device question here (#164 phase 6): its credential is presented
@@ -8350,7 +9298,10 @@ class Authn {
           !sessionAnswer.risk.observed) {
         // REFUSED ON RISK — HIGH, or a step-up this door did not ask for. The
         // caller reads `refusedWith`; one that can ask for the factor reads
-        // `riskStepUp` as well. The screen says "Authentication failed".
+        // `riskStepUp` as well. The screen says the credential was accepted
+        // and the sign-in was then refused by policy (#1389). The level and
+        // the signals stay on the audit row. A protocol client keeps the
+        // generic refusal.
         const code = sessionAnswer.risk.action === 'step-up'
           ? 'STS-RISK-0017' : 'STS-RISK-0016';
         log.info('authn: a session for "' + username + '" was REFUSED on ' +
@@ -8384,6 +9335,18 @@ class Authn {
         return this.refuseOnMechanism(extra, username, via, sessionAnswer,
                                       attemptMethod);
       }
+      // AFTER THE MECHANISM BRANCH (#1396 review): a mechanism the
+      // application does not allow is a sign-in again with one it does, and
+      // must not be reported as a conditional access refusal because a
+      // policy also matched. The finding is `enforced` only when
+      // conditional access itself refused (`issuance_gate.js`).
+      if (!sessionAnswer.allowed && sessionAnswer.conditionalAccess &&
+          sessionAnswer.conditionalAccess.enforced) {
+        log.debug("Leaving Authn.startSessionHere(). Refused by " +
+                  "conditional access.");
+        return this.refuseOnConditionalAccess(extra, username, via,
+          sessionAnswer, attemptMethod);
+      }
       if (!sessionAnswer.allowed) {
         log.info('authn: a session for "' + username + '" was REFUSED by the ' +
                  'issuance policy at the ' + (via || 'sign-in') + ' door. ' +
@@ -8404,7 +9367,7 @@ class Authn {
           ? (sessionAnswer.device.refusal === 'compromised'
             ? 'STS-DEVICE-0038' : 'STS-DEVICE-0037')
           : 'STS-AUTHN-0010';
-        extra.refusedWhy = sessionAnswer.why;
+        extra.refusedWhy = sessionAnswer.said || sessionAnswer.why;
         log.debug("Leaving Authn.startSessionHere(). The issuance policy refused " +
                   "it.");
         return null;
@@ -8419,6 +9382,120 @@ class Authn {
       // stands on, about the device alone.
       log.debug("Leaving Authn.startSessionHere(). Refused on the device.");
       return null;
+    }
+
+    // -------------------------------------------------------------------------
+    // THE DYNAMIC ROLES THIS SIGN-IN MAY CHOOSE (#1072), asked once every
+    // rule above has said yes and before a post-login activity, which is
+    // asked on the session the role step then starts. HELD like a
+    // post-login activity, for its reason: a session started first would be
+    // one the person could take to the application without choosing, and a
+    // REQUIRED role (rcbj's decision 3) would be one click from skipped.
+    //
+    // The door that can draw the step — the screen's own, `postLoginHold` —
+    // gets `extra.roleSelection`, and `refusedSession()` decides with the
+    // pending sign-in in hand: the step where the person ticked the box or a
+    // role is required, and the session at once, with no role, otherwise.
+    // A DOOR THAT CANNOT DRAW IT is refused where a role is required
+    // (STS-XACML-0329) and otherwise starts with no dynamic role (rcbj's
+    // decision 5): it never assumes a choice.
+    //
+    // Never for a keyed caller, an unauthenticated session, a call with no
+    // request or application, the session the step itself starts
+    // (`rolesDone`), or the session a post-login step held, whose roles were
+    // settled before it was asked (`rolesSettled`, #2009).
+    // -------------------------------------------------------------------------
+    const roleAsked = !(extra.authenticated === false || extra.key ||
+      extra.rolesDone === true || extra.rolesSettled === true ||
+      !extra.request || !username);
+    const roleOffer = roleAsked && extra.application
+      ? this.roleOfferFor(String(username), String(extra.application),
+                          amr, String(acr || ''))
+      : null;
+    // A DOOR THAT NAMES NO APPLICATION AND CANNOT DRAW THE STEP — the
+    // certificate's `/tls/sign-in`, which has none to name — is asked
+    // about the realm-wide required roles (#1072's follow-ups): a required
+    // realm-wide role is asked of every sign-in, and this one cannot ask.
+    const roleRequiredHere = !!(roleOffer && roleOffer.required) ||
+      (roleAsked && !extra.application && extra.postLoginHold !== true &&
+       require('../xacml/role_eligibility').requiredFor({
+         username: String(username),
+         amr: Array.isArray(amr) ? amr.map(String) : [],
+         acr: String(acr || '') }).required);
+    if (roleOffer && extra.postLoginHold === true) {
+      extra.roleSelection = { offer: roleOffer, amr: (amr || []).slice(),
+                              acr: String(acr || ''), via: String(via || '') };
+      extra.refusedWith = 'STS-XACML-0330';
+      extra.refusedWhy = Sentence.say('refusals.authn.rolesAfterSignIn');
+      log.info('authn: the session for "' + username + '" is HELD at the ' +
+               (via || 'sign-in') + ' door: ' + roleOffer.offered.length +
+               ' dynamic role(s) may be chosen' +
+               (roleOffer.required ? ', one required' : '') + '.');
+      log.debug("Leaving Authn.startSessionHere(). Held for the role step.");
+      return null;
+    }
+    if (roleRequiredHere) {
+      log.info(errorCodes.tag('STS-XACML-0329') + 'authn: a session for "' +
+               username + '" was REFUSED at the ' + (via || 'sign-in') +
+               ' door: a required dynamic role cannot be chosen there.');
+      audit.audit({
+        action: 'roles.selection.refused', actor: String(username),
+        errorCode: 'STS-XACML-0329', outcome: 'failure',
+        protocol: via || 'OAuth 2.0 / OIDC', channel: 'http', target: '',
+        summary: 'a session for ' + username + ' was refused at the ' +
+                 (via || 'sign-in') + ' door: a required dynamic role ' +
+                 'cannot be chosen there',
+        detail: { application: String(extra.application || '') } });
+      extra.refusedWith = 'STS-XACML-0329';
+      extra.refusedWhy = Sentence.say('refusals.authn.roleNotChoosableHere');
+      log.debug("Leaving Authn.startSessionHere(). A required dynamic role " +
+                "this door cannot ask for.");
+      return null;
+    }
+
+    // -------------------------------------------------------------------------
+    // NEW TERMS OR A NEW PRIVACY NOTICE TO ACCEPT (#1395, rcbj 2026-12-19),
+    // asked after the roles are settled and before a post-login activity,
+    // on the role step's pattern and for its reason: HELD, so a person
+    // cannot take a session to the application without answering, and a
+    // decline starts nothing. `terms_reacceptance.ts` decides who is due
+    // (`selfService.reacceptance`, off by default).
+    //
+    // A DOOR THAT CANNOT DRAW THE STEP (federation, a wallet, SPNEGO, a
+    // certificate) is NOT refused: the person is asked at their next
+    // sign-in at the screen (STS-SREG-0046, logged). Refusing there would
+    // shut out, for as long as the versions differ, a person who only ever
+    // signs in through a partner and so never reaches the screen.
+    //
+    // Never for a keyed caller, an unauthenticated session, a call with no
+    // request, or the session the step itself starts (`termsSettled`).
+    // -------------------------------------------------------------------------
+    const termsAsked = !(extra.authenticated === false || extra.key ||
+      extra.termsSettled === true || !extra.request || !username);
+    const termsDue = termsAsked
+      ? require('./terms_reacceptance').dueFor(String(username))
+      : null;
+    if (termsDue && extra.postLoginHold === true) {
+      extra.termsAcceptance = { due: termsDue, amr: (amr || []).slice(),
+                                acr: String(acr || ''),
+                                via: String(via || '') };
+      extra.refusedWith = 'STS-SREG-0042';
+      extra.refusedWhy = Sentence.say('refusals.authn.termsAfterSignIn');
+      log.info('authn: the session for "' + username + '" is HELD at the ' +
+               (via || 'sign-in') + ' door: ' +
+               (termsDue.terms ? 'terms ' + termsDue.terms.version : '') +
+               (termsDue.terms && termsDue.privacy ? ' and ' : '') +
+               (termsDue.privacy ? 'privacy notice ' +
+                                   termsDue.privacy.version : '') +
+               ' to accept.');
+      log.debug("Leaving Authn.startSessionHere(). Held for the terms step.");
+      return null;
+    }
+    if (termsDue) {
+      log.info(errorCodes.tag('STS-SREG-0046') + 'authn: "' + username +
+               '" has new terms to accept, and the ' + (via || 'sign-in') +
+               ' door cannot ask; the session starts and they are asked at ' +
+               'their next sign-in at the screen.');
     }
 
     // -------------------------------------------------------------------------
@@ -8445,21 +9522,30 @@ class Authn {
     //
     // Asked of a person, interactively: never of a keyed caller (SCIM, the
     // SPIRE Server API), an unauthenticated session, a call with no request,
-    // or the session the step itself starts (`postLoginDone`).
+    // or a session marked `postLoginDone`.
+    //
+    // SEVERAL ACTIVITIES MAY BE DUE (#2009 P1, design X3). The step's own
+    // session carries the activities already asked at this sign-in
+    // (`postLoginAsked`) and whether one of them could be skipped
+    // (`postLoginSkippableAsked`); `nextDue()` answers the next — every
+    // required one, at most one that may be skipped (rcbj's decision D2 on
+    // #2009, 2026-11-23) — so the person is asked them one after another
+    // and the session starts after the last.
     // -------------------------------------------------------------------------
     const postLoginDue = extra.authenticated === false || extra.key ||
       extra.postLoginDone === true || !extra.request || !username
       ? null
-      : this.deps.postLogin.dueFor(String(username),
-                                   String(extra.application || ''));
+      : this.deps.postLogin.nextDue(String(username),
+          String(extra.application || ''),
+          Array.isArray(extra.postLoginAsked) ? extra.postLoginAsked : [],
+          extra.postLoginSkippableAsked === true);
     if (postLoginDue && extra.postLoginHold === true) {
       extra.postLogin = { due: postLoginDue, amr: (amr || []).slice(),
                           acr: String(acr || ''), via: String(via || '') };
       // What `refusedSession()` answers if no step can be drawn after all
       // (no pending sign-in to hold it on): the hold's own refusal.
       extra.refusedWith = 'STS-AUTHN-0473';
-      extra.refusedWhy = 'You have to complete a step after signing in. ' +
-        'Start the request again from the application that sent you here.';
+      extra.refusedWhy = Sentence.say('refusals.authn.postLoginStepHeld');
       log.info('authn: the session for "' + username + '" is HELD at the ' +
                (via || 'sign-in') + ' door for a post-login activity (' +
                postLoginDue.activity + ', ' +
@@ -8469,10 +9555,7 @@ class Authn {
       return null;
     }
     if (postLoginDue && postLoginDue.required) {
-      const why = 'Before you can sign in this way you have to register a ' +
-        'post-quantum passkey, and the time allowed for it has passed. ' +
-        'Sign in at this service\'s sign-in screen, where you will be ' +
-        'asked to register it.';
+      const why = Sentence.say('refusals.authn.postLoginOverdueHere');
       log.info(errorCodes.tag('STS-AUTHN-0473') + 'authn: a session for "' +
                username + '" was REFUSED at the ' + (via || 'sign-in') +
                ' door: a required post-login activity (' +
@@ -8571,15 +9654,27 @@ class Authn {
         // SCIM client or SPIRE agent was actively using.
         // `touchArrivalSession()` records the same lesson one function up.
         // While the window is on, touches inside one second stay pinned.
+        let apart = true;
         if (!(this.windowOn() && sessionWindow.holdTouch(
             this.deps.realms.currentId(), found.id, found))) {
-          sessions.set(found.id, found);
+          apart = this.touchStored(found.id, function () {
+            sessions.set(found.id, found);
+          });
         }
         // The name may sharpen between calls — a scheme that authenticated
         // anonymously first and by name later — and the creation instant
         // deliberately does not move.
-        this.notifySession('presented', found, { via: via || found.via,
-                                                 req: null });
+        // The CAEP register's row is this session's too, so it is written as
+        // the touch was.
+        const tell = function () {
+          self.notifySession('presented', found, { via: via || found.via,
+                                                   req: null });
+        };
+        if (apart) {
+          writeScope.independent(tell);
+        } else {
+          tell();
+        }
         log.debug("Leaving Authn.startSessionHere(). The credential was " +
                   "presented " +
                   "again; session " + found.id +
@@ -8597,12 +9692,16 @@ class Authn {
                                                amr,
                                                acr, via, extra);
       this.recoveryCompleted(username, extra);
+      this.pivCertificateUsed(username, extra);
       if (multiAccount) {
         this.enrolInAccountSet(extra.request, res, again, defaultFound);
       }
+      // `assessment` and `username` (#2162): the sign-in succeeded, and
+      // the engine tells the person if it looked unusual.
       this.settleRisk(risk, { decision: riskDecision, sessionId: again.id,
                               context: extra.risk &&
-                                       extra.risk.sessionContext });
+                                       extra.risk.sessionContext,
+                              assessment: extra.risk, username: username });
       log.debug("Leaving Authn.startSessionHere(). " + username +
                 " re-authenticated on " +
                 "session " + again.id + ".");
@@ -8662,15 +9761,26 @@ class Authn {
     // relationship through `federation` already.
     delete statsExtra.fedPartnerSession;
     delete statsExtra.sessionNotOnOrAfter;
-    stats.recordAuthentication(Object.assign({
-      presented: username, protocol: via || 'OAuth 2.0 / OIDC',
-      method: authenticatedNow ? this.methodPhraseFor(amr) : 'declined',
-      amr: amr, acr: acr, sessionId: sessionId,
-      note: authenticatedNow
-        ? this.defaultSignInNote()
-        : 'Nobody authenticated: this is the anonymous principal, from ' +
-          '"Continue without signing in" at the sign-in screen.'
-    }, statsExtra, { sessionId: sessionId }));
+    // `recorded` (rcbj, 2026-11-16): the DOOR has already recorded this
+    // authentication through the funnel, with its own protocol and method —
+    // WS-Trust's UsernameToken, whose exchange also starts a session — so a
+    // second row here would be the same sign-in twice on the person's
+    // Authentications tab, the second one mislabelled "sign-in screen
+    // (password)". The entry already exists, which is what this call is
+    // also for.
+    const recordedByDoor = statsExtra.recorded === true;
+    delete statsExtra.recorded;
+    if (!recordedByDoor) {
+      stats.recordAuthentication(Object.assign({
+        presented: username, protocol: via || 'OAuth 2.0 / OIDC',
+        method: authenticatedNow ? this.methodPhraseFor(amr) : 'declined',
+        amr: amr, acr: acr, sessionId: sessionId,
+        note: authenticatedNow
+          ? this.defaultSignInNote()
+          : 'Nobody authenticated: this is the anonymous principal, from ' +
+            '"Continue without signing in" at the sign-in screen.'
+      }, statsExtra, { sessionId: sessionId }));
+    }
     // ---------------------------------------------------------------------
     // NO SIGNED-IN SESSION WITHOUT A DIRECTORY ENTRY (2026-09-14).
     //
@@ -8805,7 +9915,18 @@ class Authn {
       // the issuance policy reads — level, score, signals, the assessment's
       // id — so every token issued on this session is decided on it. Null
       // where the door assessed nothing. P4's re-scoring replaces it.
-      risk: risk
+      risk: risk,
+      // THE DYNAMIC ROLES THIS SIGN-IN CHOSE (#1072): `{ role, application,
+      // at }` rows, each for the application the sign-in was for, read at
+      // every issuance by `authn/role_selection.ts` and asked of each role's
+      // policy again there. The ONLY place a choice is kept: nothing is
+      // written to the directory, so it ends with the session.
+      selectedRoles: Array.isArray(extra.selectedRoles)
+        ? extra.selectedRoles.map(function (one: any) {
+          return { role: String(one.role),
+                   application: String(one.application || ''),
+                   at: Number(one.at) || 0 };
+        }) : []
     };
     this.bindPartnerSession(session, extra);
     // Room before the handle, so a refused row is not stored and has no
@@ -8962,7 +10083,7 @@ class Authn {
             (extra.credential.coseAlg ? ' (' + extra.credential.coseAlg + ')'
                                       : '')
           : undefined,
-        // AND ITS LANE (#643): `classical` or `pqc`.
+        // AND ITS LANE (#643): `primary` or `pqc` (#2444).
         credentialLane: extra.credential && extra.credential.lane
           ? String(extra.credential.lane) : undefined,
         // The caller's own sentence where it has one. A federated sign-in's
@@ -8978,15 +10099,17 @@ class Authn {
     // cookie are this service's own record of the sign-in and must not depend
     // on a transmitter, and the observer is handed a session that is already
     // complete.
-    session.firstPresentationIsTheSignIn = true;
+    this.markPresentationHeld(session, true);
     this.notifySession('established', session, { via: via || 'OAuth 2.0 / OIDC',
       // `res.req` is express's own back-reference and is the only request this
       // function is given. See the note in dropSession() for why the observer
       // needs one at all.
       req: (res && res.req) || null });
+    // `assessment` and `username` (#2162), as for a re-authentication.
     this.settleRisk(risk, { decision: riskDecision, sessionId: sessionId,
                             context: extra.risk &&
-                                     extra.risk.sessionContext });
+                                     extra.risk.sessionContext,
+                            assessment: extra.risk, username: username });
     this.assessRisk(session, firstEvent, via, extra);
     // THE SESSION THIS RESPONSE STARTED (#94), for afterSignIn(): the
     // attribute sources read at sign-in are read between here and the
@@ -8999,6 +10122,8 @@ class Authn {
     }
     // A PASSKEY AFTER A RECOVERY (#724) completes it.
     this.recoveryCompleted(username, extra);
+    // A RE-ISSUED PIV CERTIFICATE'S FIRST USE (#2009 P3, D5).
+    this.pivCertificateUsed(username, extra);
     log.debug("Leaving Authn.startSessionHere(). " + username +
               " is signed in (amr " +
               (amr || []).join(',') + ").");
@@ -11364,6 +12489,10 @@ class Authn {
     const forceMfa = !!opts.forceMfa || chosen.mechanism === 'password-mfa' ||
       (several && allows('password-mfa') && !allows('password') &&
        !allows('webauthn'));
+    // `attested-hardware` (#1955) forces nothing: the screen offers a
+    // passkey and, where the policy takes one, a certificate — the two
+    // credentials a hardware token holds — and no password (`offers()`),
+    // and the issuance policy holds the session to a proven token.
     let forcePasswordless = chosen.mechanism === 'webauthn' ||
       (several && allows('webauthn') && !allows('password') &&
        !allows('password-mfa'));
@@ -11601,9 +12730,11 @@ class Authn {
     log.info('authn: ' + what + ' was offered for "' + step.username + '" ' +
              'where the sign-in demands a security key; refused.');
     log.debug("Leaving Authn.keyDemandProblem(). Refused.");
+    // A catalog sentence (#2006): `what` is one of two phrases, chosen in
+    // the catalog rather than passed in as English.
     return { code: 'STS-AUTHN-0204',
-             why: 'This sign-in demands a passkey, and ' + what + ' does not ' +
-                  'answer that. Use your passkey on the previous screen.' };
+             why: Sentence.say('refusals.authn.keyDemanded', {
+               what: what === 'a recovery code' ? 'recovery' : 'code' }) };
   }
 
   // A SESSION REFUSED AT THE END OF A SCREEN'S CEREMONY (2026-09-17; every
@@ -11664,6 +12795,20 @@ class Authn {
   // application and the risk the door assessed. The first invitation is
   // recorded here, which is when the allotted time starts.
   // ---------------------------------------------------------------------------
+  // WHAT AN ACTIVITY ASKS, in the audit row's words (#2009 P2): the rows
+  // keep their actions and `activity` (design X7), and the summary names
+  // what was asked rather than always a passkey.
+  private postLoginWhat(activity: string): string {
+    const { log } = this.deps;
+    log.debug("Entering Authn.postLoginWhat(). " + activity);
+    log.debug("Leaving Authn.postLoginWhat().");
+    return activity === 'pqc-mail-encryption'
+      ? 'move their mail encryption to a post-quantum key'
+      : (activity === 'piv-reissue'
+        ? 'enrol new PIV slot certificates'
+        : 'register a post-quantum passkey');
+  }
+
   private postLoginStep(res: any, record: any, username: string,
                         said: any): boolean {
     const { log, randomId, stsCrypto, audit, postLogin } = this.deps;
@@ -11700,13 +12845,44 @@ class Authn {
         profile: String(due.profile || ''),
         // Who asked (#1126): the policy, or a started activity's id;
         // written on the progress row at Skip and at done as at the ask.
-        askedBy: String(due.askedBy || '') },
+        askedBy: String(due.askedBy || ''),
+        // THE MAIL-ENCRYPTION ACTIVITY'S FACTS (#2009 P2): what the step
+        // offers, what the person's mail is encrypted to now, and how
+        // long a replaced classical OpenPGP key is kept (D3). Empty for
+        // the passkey migration.
+        offers: Array.isArray(due.offers) ? due.offers.map(String) : [],
+        current: due.current
+          ? { kind: String(due.current.kind || ''),
+              algorithm: String(due.current.algorithm || '') } : null,
+        keepClassicalDays: Number(due.keepClassicalDays) || 0,
+        // THE PIV RE-ISSUE'S FACTS (#2009 P3): each due slot, its
+        // certificate and why; `issued` fills as the step enrols. Empty for
+        // the other activities.
+        slots: Array.isArray(due.slots) ? due.slots.map(function (one: any) {
+          return { slot: String(one.slot || ''),
+                   profile: String(one.profile || ''),
+                   serialHex: String(one.serialHex || ''),
+                   notAfter: String(one.notAfter || ''),
+                   reason: String(one.reason || '') };
+        }) : [],
+        issued: [] },
       held: {
         amr: Array.isArray(hold.amr) ? hold.amr : [],
         acr: String(hold.acr || ''), via: String(hold.via || ''),
         application: String(said.application || ''),
         credential: said.credential || null, gated: said.gated === true,
-        method: said.method ? String(said.method) : '' },
+        method: said.method ? String(said.method) : '',
+        // The role step's choice (#1072), made before this step was asked.
+        rolesDone: said.rolesDone === true,
+        selectedRoles: Array.isArray(said.selectedRoles)
+          ? said.selectedRoles : [],
+        // The activities asked at this sign-in before this one (#2009),
+        // and whether one of them could be skipped.
+        postLoginAsked: Array.isArray(said.postLoginAsked)
+          ? said.postLoginAsked.map(String) : [],
+        postLoginSkippableAsked: said.postLoginSkippableAsked === true,
+        // The terms step's answer (#1395), given before this step.
+        termsSettled: said.termsSettled === true },
       risk: said.risk, riskDecision: said.riskDecision,
       expires: Date.now() + this.mfaStepTtlMs()
     });
@@ -11714,8 +12890,8 @@ class Authn {
       action: 'authn.post-login.asked', outcome: 'success',
       actor: username, target: username, channel: 'http',
       protocol: record && record.protocol,
-      summary: username + ' was asked, after signing in, to register a ' +
-               'post-quantum passkey' +
+      summary: username + ' was asked, after signing in, to ' +
+               this.postLoginWhat(String(due.activity)) +
                (due.required ? '; it is required' : ''),
       detail: { activity: String(due.activity),
                 reason: String(due.reason), required: due.required === true,
@@ -11735,19 +12911,56 @@ class Authn {
 
   // THE SESSION THE POST-LOGIN STEP HELD, STARTED (#1096): as the door would
   // have started it — its amr and acr, its credential, its application and
-  // its risk — and marked `postLoginDone` so it is not held again. The
-  // passkey registered in the step is NOT an authentication of this
-  // sign-in: it is what the person was asked to do after one.
+  // its risk. The passkey registered in the step is NOT an authentication of
+  // this sign-in: it is what the person was asked to do after one.
+  //
+  // SINCE #2009 (P1, design X3) IT MAY BE HELD AGAIN, for the NEXT activity
+  // due: the session is started with `postLoginHold` and the activities
+  // asked so far (this one added), so `startSessionHere()` asks
+  // `nextDue()`, which never answers one already asked at this sign-in, and
+  // a second skippable one only where none was (rcbj's D2) — and
+  // `refusedSession()` draws its step as it drew this one. With nothing
+  // more due it starts.
+  //
+  // AND THE ROLES ARE SETTLED (`rolesSettled`), because the role step is
+  // asked BEFORE any post-login step: this sign-in's roles were decided
+  // when this step was held — chosen at the role step, or none offered.
+  // Until #2009 the session after the step was started without
+  // `postLoginHold` and without `rolesDone`, so the role question was asked
+  // a SECOND time after the activity: a sign-in naming no application ran
+  // `role_eligibility.requiredFor()` again and could be refused
+  // (STS-XACML-0329) after the person had done what they were asked, and
+  // an offer that appeared during the step refused a required role or was
+  // silently dropped. Asked once now, at the place #1072 put it; the
+  // choice already made (`selectedRoles`) is kept as before. NOT
+  // `rolesDone`, which also REPLACES the session's choice for the
+  // application (`startSessionHere()`'s #1072 block): a sign-in whose role
+  // step did not run must leave an earlier choice alone.
   private finishPostLogin(req: any, res: any, base: string,
                           step: any): void {
     const { log } = this.deps;
     log.debug("Entering Authn.finishPostLogin().");
     const held = step.held || {};
-    const said: any = { request: req, postLoginDone: true,
+    const due = step.postLogin || {};
+    const asked = (Array.isArray(held.postLoginAsked)
+      ? held.postLoginAsked.map(String) : [])
+      .concat(due.activity ? [String(due.activity)] : []);
+    const said: any = { request: req, postLoginHold: true,
+                        rolesSettled: true,
+                        // The terms step (#1395) is asked before this one.
+                        termsSettled: held.termsSettled === true,
+                        postLoginAsked: asked,
+                        postLoginSkippableAsked:
+                          held.postLoginSkippableAsked === true ||
+                          (!!due.activity && due.required !== true),
                         gated: held.gated === true,
                         application: String(held.application || ''),
                         credential: held.credential || { kind: 'password' },
-                        risk: step.risk, riskDecision: step.riskDecision };
+                        risk: step.risk, riskDecision: step.riskDecision,
+                        // The role step's choice (#1072), kept.
+                        rolesDone: held.rolesDone === true,
+                        selectedRoles: Array.isArray(held.selectedRoles)
+                          ? held.selectedRoles : [] };
     if (held.method) {
       said.method = String(held.method);
     }
@@ -11761,6 +12974,492 @@ class Authn {
     }
     this.returnToCaller(res, step.authn, null, null);
     log.debug("Leaving Authn.finishPostLogin(). Signed in.");
+  }
+
+  // ---------------------------------------------------------------------------
+  // DYNAMIC SELECTABLE ROLES (#1072). Whether the realm and the application
+  // offer them, what this person may be offered, the step that asks, and the
+  // session it held, started with the choice on it.
+  // ---------------------------------------------------------------------------
+  // `roles.dynamicSelection`, with the application's `appDynamicRoleSelection`
+  // overriding it (rcbj's decision 2). Hot path: asked by the sign-in screen
+  // and every held sign-in, so no Entering/Leaving pair would drown the log.
+  // By the application's registry identifier, whatever the protocol called
+  // it (`role_eligibility.ts`'s `selectionOn()`, #1072's follow-ups).
+  private roleSelectionOn(application: string): boolean {
+    try {
+      return !!application &&
+        require('../xacml/role_eligibility').selectionOn(String(application));
+    } catch (e) {
+      this.deps.log.debug("Caught in Authn.roleSelectionOn(): " +
+                          ((e && e.message) || e));
+      return false;
+    }
+  }
+
+  /**
+   * Whether the sign-in screen draws "Choose roles for this sign-in" for an
+   * application: the feature on for it, and a dynamic role in the realm.
+   * Says nothing about any person (the ticket's 11.2).
+   *
+   * @param application - the application the sign-in is for
+   * @returns true to draw the box
+   */
+  roleBoxOffered(application: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Authn.roleBoxOffered().");
+    const on = this.roleSelectionOn(String(application || '')) &&
+      require('../common/roles').dynamicRoles().length > 0;
+    log.debug("Leaving Authn.roleBoxOffered(). " + on);
+    return on;
+  }
+
+  /**
+   * Whether single sign-on into an application must send the person to
+   * sign in again first (#1072's follow-ups): the application would require
+   * a dynamic role of them and the session chose nothing for it — a
+   * sign-in for another application, or at a door that names none. A
+   * browser flow treats it as its force-login; a passive one refuses
+   * (`authn/role_selection.ts`'s `owedFor()`).
+   *
+   * @param session - the sign-on session
+   * @param application - the application, in its protocol's own name
+   * @returns true when a role choice is owed
+   */
+  roleChoiceOwed(session: any, application: string): boolean {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering Authn.roleChoiceOwed().");
+    let owed = false;
+    try {
+      owed = !!session && !!String(application || '') &&
+        require('./role_selection').owedFor(session, String(application));
+    } catch (e) {
+      // A decision that cannot be made is not a sign-on to refuse: the
+      // issuance reads what the session holds, and holds no role for it.
+      log.error(errorCodes.tag('STS-XACML-0318') + 'authn: whether a role ' +
+                'choice is owed for "' + String(application) + '" could ' +
+                'not be decided: ' + ((e && e.message) || e));
+      owed = false;
+    }
+    if (owed) {
+      log.info(errorCodes.tag('STS-XACML-0333') + 'authn: the session of "' +
+               String(((session || {}).user || {}).username || '') + '" ' +
+               'chose no dynamic role for "' + String(application) + '", ' +
+               'which requires one; the person signs in again to choose.');
+    }
+    log.debug("Leaving Authn.roleChoiceOwed(). " + owed);
+    return owed;
+  }
+
+  // What this person may be offered at a sign-in to `application`, now:
+  // `{ offered, required }`, or null when nothing is.
+  private roleOfferFor(username: string, application: string, amr: any,
+                       acr: string): any {
+    const { log } = this.deps;
+    log.debug("Entering Authn.roleOfferFor().");
+    if (!this.roleSelectionOn(application) ||
+        !require('../common/roles').dynamicRoles().length) {
+      log.debug("Leaving Authn.roleOfferFor(). Not offered here.");
+      return null;
+    }
+    const offered = require('../xacml/role_eligibility').offer({
+      username: username, application: application,
+      amr: Array.isArray(amr) ? amr.map(String) : [], acr: acr });
+    if (!offered.length) {
+      log.debug("Leaving Authn.roleOfferFor(). Nothing eligible.");
+      return null;
+    }
+    const required = offered.some(function (one: any) {
+      return one.selection === 'required';
+    });
+    log.debug("Leaving Authn.roleOfferFor(). " + offered.length +
+              " role(s).");
+    return { offered: offered, required: required };
+  }
+
+  // What the session the role step held is started with: the door's amr,
+  // acr and credential, as postLoginStep() keeps them.
+  private roleHeldOf(said: any): any {
+    const { log } = this.deps;
+    log.debug("Entering Authn.roleHeldOf().");
+    const hold = said.roleSelection || {};
+    log.debug("Leaving Authn.roleHeldOf().");
+    return {
+      amr: Array.isArray(hold.amr) ? hold.amr : [],
+      acr: String(hold.acr || ''), via: String(hold.via || ''),
+      application: String(said.application || ''),
+      credential: said.credential || null, gated: said.gated === true,
+      method: said.method ? String(said.method) : '',
+      // The post-login activities asked at this sign-in so far (#2009), so
+      // a session the role step holds never asks one of them again.
+      postLoginAsked: Array.isArray(said.postLoginAsked)
+        ? said.postLoginAsked.map(String) : [],
+      postLoginSkippableAsked: said.postLoginSkippableAsked === true };
+  }
+
+  // THE ROLE STEP, OR THE SESSION AT ONCE: the step where the person ticked
+  // "Choose roles for this sign-in" or a role offered is required (rcbj's
+  // decision 3); otherwise nothing is drawn and the held session starts
+  // with no dynamic role. The step holds the OFFER — the server's own
+  // record of what this sign-in may choose (the ticket's 6.4).
+  private roleStep(res: any, base: string, record: any, username: string,
+                   said: any): boolean {
+    const { log, randomId, stsCrypto, audit } = this.deps;
+    log.debug("Entering Authn.roleStep().");
+    const hold = said.roleSelection || {};
+    const offer = hold.offer;
+    if (!offer || !Array.isArray(offer.offered)) {
+      log.debug("Leaving Authn.roleStep(). Nothing held.");
+      return false;
+    }
+    const held = this.roleHeldOf(said);
+    if (!record.chooseRoles && !offer.required) {
+      this.finishRoles(said.request, res, base,
+                       { username: username, authn: record, held: held,
+                         risk: said.risk, riskDecision: said.riskDecision },
+                       []);
+      log.debug("Leaving Authn.roleStep(). Not asked for: no role.");
+      return true;
+    }
+    const stepId = randomId(24);
+    pendingMfa.set(stepId, {
+      authn: record, username: username,
+      challenge: stsCrypto.randomBytes(32).toString('base64url'),
+      factor: 'roles', alternate: '', backup: false,
+      passwordless: false, proved: true,
+      roles: { offered: offer.offered.map(function (one: any) {
+        return { name: String(one.name),
+                 localName: String(one.localName || one.name),
+                 displayName: String(one.displayName || ''),
+                 description: String(one.description || ''),
+                 selection: one.selection === 'required' ? 'required'
+                                                         : 'optional',
+                 exclusiveGroup: String(one.exclusiveGroup || '') };
+      }), required: offer.required === true },
+      held: held,
+      risk: said.risk, riskDecision: said.riskDecision,
+      expires: Date.now() + this.mfaStepTtlMs()
+    });
+    audit.audit({
+      action: 'roles.selection.offered', outcome: 'success',
+      actor: username, target: username, channel: 'http',
+      protocol: record && record.protocol,
+      summary: username + ' was offered ' + offer.offered.length +
+               ' dynamic role(s) at sign-in' +
+               (offer.required ? ', one required' : ''),
+      detail: { application: String(held.application || ''),
+                offered: offer.offered.map(function (one: any) {
+                  return String(one.name);
+                }) } });
+    this.stepAnswer(res, 'mfa', 'roles', stepId, ROLES_PATH, 'mfa');
+    log.debug("Leaving Authn.roleStep(). To the step.");
+    return true;
+  }
+
+  // THE SESSION THE ROLE STEP HELD, STARTED with the choice stamped on it
+  // (`selectedRoles`) and marked `rolesDone` so it is not held again. Still
+  // `postLoginHold`: a post-login activity due is asked on it next.
+  private finishRoles(req: any, res: any, base: string, step: any,
+                      rows: any[]): void {
+    const { log } = this.deps;
+    log.debug("Entering Authn.finishRoles(). " + rows.length + " role(s).");
+    const held = step.held || {};
+    const said: any = { request: req, rolesDone: true, postLoginHold: true,
+                        postLoginAsked: Array.isArray(held.postLoginAsked)
+                          ? held.postLoginAsked : [],
+                        postLoginSkippableAsked:
+                          held.postLoginSkippableAsked === true,
+                        selectedRoles: rows, gated: held.gated === true,
+                        application: String(held.application || ''),
+                        credential: held.credential || { kind: 'password' },
+                        risk: step.risk, riskDecision: step.riskDecision };
+    if (held.method) {
+      said.method = String(held.method);
+    }
+    const started = this.startSession(res, step.username,
+      Array.isArray(held.amr) ? held.amr : [], String(held.acr || '1'),
+      String(held.via || (step.authn && step.authn.protocol) || ''), said);
+    if (this.refusedSession(res, base, step.authn, step.username, started,
+                            said)) {
+      log.debug("Leaving Authn.finishRoles(). Refused or held again.");
+      return;
+    }
+    this.returnToCaller(res, step.authn, null, null);
+    log.debug("Leaving Authn.finishRoles(). Signed in.");
+  }
+
+  /**
+   * `POST /authn-api/mfa/{id}/roles`: the role step's choice. Held against
+   * the step's own offer and the policy now (`authn/role_selection.ts`);
+   * a refusal draws the step again with why, and a role no longer eligible
+   * draws it with the offer asked again.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param stepId - the step's id
+   * @param chosen - the role names ticked
+   * @returns nothing; the answer is sent
+   */
+  rolesAct(req: any, res: IyaApi.AuthnAnswering<'chooseRoles'>,
+           stepId: string, chosen: string[]): void {
+    const { log, baseUrlOf, audit, errorCodes } = this.deps;
+    log.debug("Entering Authn.rolesAct().");
+    const base = baseUrlOf(req);
+    const found = this.stepProblem('roles', stepId);
+    if (found.problem) {
+      errorCodes.mark(res, found.problem.code);
+      this.stepRefused(res, found.problem.why);
+      log.debug("Leaving Authn.rolesAct(). No step.");
+      return;
+    }
+    const step = found.step;
+    const held = step.held || {};
+    const checked = require('./role_selection').validateChoice({
+      username: String(step.username),
+      application: String(held.application || ''),
+      offered: step.roles.offered, chosen: Array.isArray(chosen) ? chosen : [],
+      acr: String(held.acr || ''),
+      amr: Array.isArray(held.amr) ? held.amr : [] });
+    if (!checked.ok) {
+      audit.audit({
+        action: 'roles.selection.refused', outcome: 'failure',
+        actor: step.username, target: step.username, channel: 'http',
+        errorCode: checked.code,
+        protocol: step.authn && step.authn.protocol,
+        summary: step.username + '\'s choice of dynamic roles was refused',
+        detail: { application: String(held.application || ''),
+                  chosen: (chosen || []).map(String).slice(0, 20) } });
+      if (checked.code === 'STS-XACML-0328') {
+        // ASKED AGAIN, so the page draws what may be chosen now.
+        const again = this.roleOfferFor(String(step.username),
+          String(held.application || ''), held.amr, String(held.acr || ''));
+        step.roles.offered = again ? again.offered : [];
+        step.roles.required = !!(again && again.required);
+        pendingMfa.set(String(stepId), step);
+      }
+      errorCodes.mark(res, String(checked.code));
+      this.stepRefused(res, checked.why);
+      log.debug("Leaving Authn.rolesAct(). Refused: " + checked.code);
+      return;
+    }
+    pendingMfa.delete(String(stepId));
+    audit.audit({
+      action: 'roles.selection.chosen', outcome: 'success',
+      actor: step.username, target: step.username, channel: 'http',
+      protocol: step.authn && step.authn.protocol,
+      summary: step.username + ' chose ' + checked.rows.length +
+               ' dynamic role(s) at sign-in',
+      detail: { application: String(held.application || ''),
+                chosen: checked.rows.map(function (one: any) {
+                  return one.role;
+                }) } });
+    this.finishRoles(req, res, base, step, checked.rows);
+    log.debug("Leaving Authn.rolesAct(). Chosen.");
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE TERMS STEP (#1395, rcbj 2026-12-19): new terms or a new privacy
+  // notice to accept, asked after the roles and before a post-login
+  // activity. The step holds the VERSIONS it shows, so an acceptance is
+  // never of a version the person did not see (`terms_reacceptance.ts`).
+  // ---------------------------------------------------------------------------
+  /**
+   * Draws the terms step for a session `startSessionHere()` held.
+   *
+   * @param res - the response
+   * @param record - the pending sign-in
+   * @param username - the person
+   * @param said - what the door handed `startSessionHere()`
+   * @returns whether the step was drawn
+   */
+  private termsStep(res: any, record: any, username: string,
+                    said: any): boolean {
+    const { log, randomId, stsCrypto } = this.deps;
+    log.debug("Entering Authn.termsStep().");
+    const hold = said.termsAcceptance || {};
+    const due = hold.due;
+    if (!due || (!due.terms && !due.privacy)) {
+      log.debug("Leaving Authn.termsStep(). Nothing held.");
+      return false;
+    }
+    const stepId = randomId(24);
+    pendingMfa.set(stepId, {
+      authn: record, username: username,
+      challenge: stsCrypto.randomBytes(32).toString('base64url'),
+      factor: 'terms', alternate: '', backup: false,
+      passwordless: false, proved: true,
+      terms: Authn.termsShown(due),
+      held: {
+        amr: Array.isArray(hold.amr) ? hold.amr : [],
+        acr: String(hold.acr || ''), via: String(hold.via || ''),
+        application: String(said.application || ''),
+        credential: said.credential || null, gated: said.gated === true,
+        method: said.method ? String(said.method) : '',
+        // The role step's choice (#1072), made before this step was asked.
+        rolesDone: said.rolesDone === true,
+        selectedRoles: Array.isArray(said.selectedRoles)
+          ? said.selectedRoles : [],
+        postLoginAsked: Array.isArray(said.postLoginAsked)
+          ? said.postLoginAsked.map(String) : [],
+        postLoginSkippableAsked: said.postLoginSkippableAsked === true },
+      risk: said.risk, riskDecision: said.riskDecision,
+      expires: Date.now() + this.mfaStepTtlMs()
+    });
+    this.stepAnswer(res, 'mfa', 'terms', stepId, TERMS_PATH, 'mfa');
+    log.debug("Leaving Authn.termsStep(). To the step.");
+    return true;
+  }
+
+  /**
+   * What a terms step holds: each document's version and address.
+   *
+   * @param due - what `terms_reacceptance.ts` answered
+   * @returns `{ terms, privacy }`, each `{ version, url }` or null
+   */
+  static termsShown(due: any): any {
+    helpers.log.debug("Entering Authn.termsShown().");
+    const one = function (doc: any): any {
+      return doc ? { version: String(doc.version || ''),
+                     url: String(doc.url || '') } : null;
+    };
+    const out = { terms: one(due && due.terms),
+                  privacy: one(due && due.privacy) };
+    helpers.log.debug("Leaving Authn.termsShown().");
+    return out;
+  }
+
+  // THE SESSION THE TERMS STEP HELD, STARTED, marked `termsSettled` so it is
+  // not held again, and `rolesSettled` because the roles were settled before
+  // the step was asked. Still `postLoginHold`: a post-login activity due is
+  // asked on it next.
+  private finishTerms(req: any, res: any, base: string, step: any): void {
+    const { log } = this.deps;
+    log.debug("Entering Authn.finishTerms().");
+    const held = step.held || {};
+    const said: any = { request: req, termsSettled: true,
+                        rolesSettled: true, postLoginHold: true,
+                        postLoginAsked: Array.isArray(held.postLoginAsked)
+                          ? held.postLoginAsked : [],
+                        postLoginSkippableAsked:
+                          held.postLoginSkippableAsked === true,
+                        rolesDone: held.rolesDone === true,
+                        selectedRoles: Array.isArray(held.selectedRoles)
+                          ? held.selectedRoles : [],
+                        gated: held.gated === true,
+                        application: String(held.application || ''),
+                        credential: held.credential || { kind: 'password' },
+                        risk: step.risk, riskDecision: step.riskDecision };
+    if (held.method) {
+      said.method = String(held.method);
+    }
+    const started = this.startSession(res, step.username,
+      Array.isArray(held.amr) ? held.amr : [], String(held.acr || '1'),
+      String(held.via || (step.authn && step.authn.protocol) || ''), said);
+    if (this.refusedSession(res, base, step.authn, step.username, started,
+                            said)) {
+      log.debug("Leaving Authn.finishTerms(). Refused or held again.");
+      return;
+    }
+    this.returnToCaller(res, step.authn, null, null);
+    log.debug("Leaving Authn.finishTerms(). Signed in.");
+  }
+
+  /**
+   * `POST /authn-api/mfa/{id}/terms`: the terms step's answer. Accepted,
+   * the versions shown are recorded — when they are still the versions due
+   * (a version raised meanwhile draws the step again with it) — and the
+   * held session starts. Declined, nothing is recorded, no session starts,
+   * and the sign-in screen says why.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param stepId - the step's id
+   * @param accept - whether the person accepted
+   * @returns nothing; the answer is sent
+   */
+  async termsAct(req: any, res: IyaApi.AuthnAnswering<'answerTerms'>,
+                 stepId: string, accept: boolean): Promise<void> {
+    const { log, baseUrlOf, audit, errorCodes } = this.deps;
+    log.debug("Entering Authn.termsAct(). " + accept);
+    const base = baseUrlOf(req);
+    const found = this.stepProblem('terms', stepId);
+    if (found.problem) {
+      errorCodes.mark(res, found.problem.code);
+      this.stepRefused(res, found.problem.why);
+      log.debug("Leaving Authn.termsAct(). No step.");
+      return;
+    }
+    const step = found.step;
+    const username = String(step.username);
+    const shown = step.terms || {};
+    const versions = { terms: shown.terms ? shown.terms.version : '',
+                       privacy: shown.privacy ? shown.privacy.version : '' };
+    if (!accept) {
+      pendingMfa.delete(String(stepId));
+      audit.audit({
+        action: 'registration.refuse', outcome: 'refused',
+        actor: username, target: username, channel: 'http',
+        errorCode: 'STS-SREG-0043',
+        protocol: step.authn && step.authn.protocol,
+        summary: username + ' declined the new terms after signing in; ' +
+                 'no session was started',
+        detail: versions });
+      log.info(errorCodes.tag('STS-SREG-0043') + 'authn: "' + username +
+               '" declined the new terms; no session was started.');
+      const record = step.authn;
+      if (record && record.id) {
+        record.expires = Date.now() + this.pendingTtlMs();
+      }
+      errorCodes.mark(res, 'STS-SREG-0043');
+      this.screenRefused(res, record,
+                         Sentence.say('refusals.authn.termsDeclined'));
+      log.debug("Leaving Authn.termsAct(). Declined.");
+      return;
+    }
+    let written: any = null;
+    try {
+      written = await require('./terms_reacceptance').record(username,
+                                                             shown);
+    } catch (e) {
+      log.debug("Caught in Authn.termsAct(): " + ((e && e.message) || e));
+      written = { ok: false, stored: false };
+    }
+    if (written && written.changed) {
+      // A VERSION RAISED WHILE THE PAGE WAS OPEN: nothing written, and the
+      // step drawn again with what is due now.
+      step.terms = Authn.termsShown(written.due);
+      pendingMfa.set(String(stepId), step);
+      errorCodes.mark(res, 'STS-SREG-0044');
+      log.info(errorCodes.tag('STS-SREG-0044') + 'authn: the terms "' +
+               username + '" accepted were replaced while the page was ' +
+               'open; asked again.');
+      this.stepRefused(res, Sentence.say('refusals.authn.termsChanged'));
+      log.debug("Leaving Authn.termsAct(). Changed.");
+      return;
+    }
+    if (!written || written.ok !== true) {
+      // Not taken (the lock) or not stored: the step stays, to try again.
+      errorCodes.mark(res, 'STS-SREG-0045');
+      log.warn(errorCodes.tag('STS-SREG-0045') + 'authn: the acceptance ' +
+               'of new terms by "' + username + '" was not recorded (' +
+               (written && written.locked ? 'busy: ' + written.locked
+                                          : 'not stored') + ').');
+      this.stepRefused(res, Sentence.say('refusals.authn.termsNotStored'),
+                       HttpStatus.CONFLICT);
+      log.debug("Leaving Authn.termsAct(). Not recorded.");
+      return;
+    }
+    pendingMfa.delete(String(stepId));
+    audit.audit({
+      action: 'registration.consent', outcome: 'success',
+      actor: username, target: username, channel: 'http',
+      protocol: step.authn && step.authn.protocol,
+      summary: username + ' accepted the new terms after signing in',
+      detail: Object.assign({ kind: 'reaccepted',
+                              recorded: Number(written.wrote) || 0 },
+                            versions) });
+    this.finishTerms(req, res, base, step);
+    log.debug("Leaving Authn.termsAct(). Accepted.");
   }
 
   // ---------------------------------------------------------------------------
@@ -11810,9 +13509,8 @@ class Authn {
         : postLogin.noteSkipped(step.username, due);
       if (!skipped.ok) {
         errorCodes.mark(res, 'STS-AUTHN-0474');
-        this.stepRefused(res, 'The time allowed for this has passed, so ' +
-          'it cannot be skipped any more. Register the passkey to finish ' +
-          'signing in.');
+        this.stepRefused(res,
+          Sentence.say('refusals.authn.postLoginNotSkippable'));
         log.debug("Leaving Authn.postLoginAct(). Required.");
         return;
       }
@@ -11821,8 +13519,9 @@ class Authn {
         action: 'authn.post-login.skipped', outcome: 'success',
         actor: step.username, target: step.username, channel: 'http',
         protocol: step.authn && step.authn.protocol,
-        summary: step.username + ' put off registering a post-quantum ' +
-                 'passkey for ' + due.snoozeDays + ' day(s)',
+        summary: step.username + ' put off a post-login activity (' +
+                 String(due.activity) + ') for ' + due.snoozeDays +
+                 ' day(s)',
         detail: { activity: String(due.activity),
                   snoozedUntil: new Date(Number(skipped.snoozedUntil))
                     .toISOString(),
@@ -11831,6 +13530,16 @@ class Authn {
       });
       this.finishPostLogin(req, res, base, step);
       log.debug("Leaving Authn.postLoginAct(). Skipped.");
+      return;
+    }
+    // REGISTER IS THE PASSKEY MIGRATION'S ACT (#2009 P2): another
+    // activity's step has acts of its own (`postLoginMailAct()`).
+    if (String(due.activity || postLogin.PQC_MIGRATION) !==
+        postLogin.PQC_MIGRATION) {
+      errorCodes.mark(res, 'STS-AUTHN-0602');
+      this.stepRefused(res,
+        Sentence.say('refusals.authn.postLoginOtherActivityPasskey'));
+      log.debug("Leaving Authn.postLoginAct(). Another activity's step.");
       return;
     }
     if (!postLogin.canRegister(String(due.method || ''))) {
@@ -11857,12 +13566,12 @@ class Authn {
         ? credentials.beginKeyUpgrade(String(step.username),
                                       String(key.credentialId),
                                       { mode: 'replace' })
-        : errorCodes.mark({ ok: false, errors: ['There is no classical ' +
-            'passkey to upgrade any more.'] }, 'STS-AUTHN-0451');
+        : errorCodes.mark({ ok: false, errors: [Sentence.say(
+            'refusals.authn.noClassicalPasskeyLeft')] }, 'STS-AUTHN-0451');
       if (!begun.ok) {
         errorCodes.mark(res, errorCodes.codeOf(begun) || 'STS-AUTHN-0450');
-        this.stepRefused(res, String((begun.errors || [])[0] ||
-                                     'The passkey could not be upgraded.'));
+        this.stepRefused(res, (begun.errors || [])[0] ||
+          Sentence.say('refusals.authn.passkeyNotUpgradable'));
         log.debug("Leaving Authn.postLoginAct(). The upgrade was refused.");
         return;
       }
@@ -11886,8 +13595,246 @@ class Authn {
     log.debug("Leaving Authn.postLoginAct(). To the registration.");
   }
 
+  // ---------------------------------------------------------------------------
+  // `POST /authn-api/mfa/{id}/post-login/mail` — THE MAIL-ENCRYPTION
+  // ACTIVITY'S ACTS (#2009 P2, design X4), each through
+  // `common/post_login_mail.ts` and so through `common/openpgp_keys.ts`'s
+  // own doors and refusals:
+  //
+  //   * `openpgp-challenge` — the registration challenge, kept on the step
+  //     and drawn by the page, which the person signs with their OpenPGP
+  //     tool;
+  //   * `openpgp-register` — the signed challenge and the public key, which
+  //     must be post-quantum (STS-OPENPGP-0033); the classical key it
+  //     replaces is kept for the profile's days (D3);
+  //   * `smime-register` — an ML-KEM certificate, uploaded (D4;
+  //     STS-AUTHN-0600 for any other).
+  //
+  // A registration done, the activity is done and the held session starts
+  // as the door would have started it. Where the realm can no longer take
+  // anything the step offered, the held session starts without it
+  // (STS-AUTHN-0603): a sign-in is never held for what cannot be done.
+  // ---------------------------------------------------------------------------
+  /**
+   * Answers an act at the post-login mail-encryption step.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param stepId - the step's id
+   * @param body - `{ act, publicKey?, signed?, certificate? }`
+   * @returns a promise settled when the answer is sent
+   */
+  async postLoginMailAct(req: any,
+                         res: IyaApi.AuthnAnswering<'answerPostLoginMail'>,
+                         stepId: string, body: any): Promise<void> {
+    const { log, baseUrlOf, audit, errorCodes, postLogin } = this.deps;
+    log.debug("Entering Authn.postLoginMailAct(). " +
+              String((body && body.act) || ''));
+    const base = baseUrlOf(req);
+    const found = this.stepProblem('post-login', stepId);
+    if (found.problem) {
+      errorCodes.mark(res, found.problem.code);
+      this.stepRefused(res, found.problem.why);
+      log.debug("Leaving Authn.postLoginMailAct(). No step.");
+      return;
+    }
+    const step = found.step;
+    const due = step.postLogin;
+    if (String(due.activity || '') !== 'pqc-mail-encryption') {
+      errorCodes.mark(res, 'STS-AUTHN-0602');
+      this.stepRefused(res,
+        Sentence.say('refusals.authn.postLoginOtherActivityMail'));
+      log.debug("Leaving Authn.postLoginMailAct(). Another activity.");
+      return;
+    }
+    const mail = require('../common/post_login_mail');
+    const still = [].concat(due.offers || []).filter(function (k: string) {
+      return k === 'openpgp' ? mail.canOpenpgp() : mail.canSmime();
+    });
+    if (!still.length) {
+      pendingMfa.delete(String(stepId));
+      log.info(errorCodes.tag('STS-AUTHN-0603') + 'authn: the post-login ' +
+               'mail-encryption activity of "' + step.username + '" ' +
+               'cannot be done here any more; the held session is started ' +
+               'without it.');
+      errorCodes.mark(res, 'STS-AUTHN-0603');
+      this.finishPostLogin(req, res, base, step);
+      log.debug("Leaving Authn.postLoginMailAct(). Cannot be done here.");
+      return;
+    }
+    const act = String((body && body.act) || '');
+    const username = String(step.username);
+    let answer: any = null;
+    if (act === 'openpgp-challenge') {
+      answer = mail.challenge(username, due);
+      if (answer && answer.ok) {
+        step.postLogin.challenge = answer.challenge;
+        pendingMfa.set(String(stepId), step);
+        this.stepAnswer(res, 'mfa', 'post-login', String(stepId),
+                        POST_LOGIN_PATH, 'mfa');
+        log.debug("Leaving Authn.postLoginMailAct(). A challenge.");
+        return;
+      }
+    } else if (act === 'openpgp-register') {
+      answer = await mail.registerOpenPgp(username, due, body || {});
+    } else {
+      answer = mail.registerSmime(username, due, body || {});
+    }
+    if (!answer || !answer.ok) {
+      errorCodes.mark(res, errorCodes.codeOf(answer) || 'STS-AUTHN-0601');
+      this.stepRefused(res, String(((answer && answer.errors) || [])[0] ||
+        (answer && answer.error) || 'The key was not registered.'));
+      log.debug("Leaving Authn.postLoginMailAct(). Refused.");
+      return;
+    }
+    pendingMfa.delete(String(stepId));
+    postLogin.noteDone(username, due);
+    audit.audit({
+      action: 'authn.post-login.done', outcome: 'success',
+      actor: username, target: username, channel: 'http',
+      protocol: step.authn && step.authn.protocol,
+      summary: username + ' moved their mail encryption to a ' +
+               'post-quantum ' + (answer.kind === 'smime'
+                 ? 'S/MIME certificate' : 'OpenPGP key') +
+               ' after signing in',
+      detail: { activity: String(due.activity), kind: String(answer.kind),
+                fingerprint: String(answer.fingerprint || ''),
+                serial: String(answer.serial || ''),
+                classicalKeptUntil: String(answer.keptUntil || ''),
+                profile: String(due.profile || ''),
+                askedBy: String(due.askedBy || '') }
+    });
+    this.finishPostLogin(req, res, base, step);
+    log.debug("Leaving Authn.postLoginMailAct(). Done.");
+  }
+
+  // ---------------------------------------------------------------------------
+  // `POST /authn-api/mfa/{id}/post-login/piv` — THE PIV RE-ISSUE'S ACTS
+  // (#2009 P3, design X5), through `common/post_login_piv.ts` and so through
+  // the PIV enrolment form (`common/piv_enrolment.ts`) with the step's person
+  // as the caller:
+  //
+  //   * `piv-enrol` — one due slot's certificate request, its attestation and
+  //     the f9 certificate; the new certificate, its chain and the `ykman`
+  //     command that writes it to the card are kept on the step and drawn by
+  //     the page, which stays (a person writes it to the card before going
+  //     on). What it replaces is revoked when it is first used (D5);
+  //   * `piv-continue` — once every due slot has a new certificate, the
+  //     activity is done and the held session starts (STS-AUTHN-0622 before).
+  //
+  // Where the realm no longer enrols any profile the step asked for, the
+  // held session starts without it (STS-AUTHN-0623).
+  // ---------------------------------------------------------------------------
+  /**
+   * Answers an act at the post-login PIV re-issue step.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param stepId - the step's id
+   * @param body - `{ act, slot?, csr?, slotPem?, attestationPem? }`
+   * @returns a promise settled when the answer is sent
+   */
+  async postLoginPivAct(req: any,
+                        res: IyaApi.AuthnAnswering<'answerPostLoginPiv'>,
+                        stepId: string, body: any): Promise<void> {
+    const { log, baseUrlOf, audit, errorCodes, postLogin } = this.deps;
+    log.debug("Entering Authn.postLoginPivAct(). " +
+              String((body && body.act) || ''));
+    const base = baseUrlOf(req);
+    const found = this.stepProblem('post-login', stepId);
+    if (found.problem) {
+      errorCodes.mark(res, found.problem.code);
+      this.stepRefused(res, found.problem.why);
+      log.debug("Leaving Authn.postLoginPivAct(). No step.");
+      return;
+    }
+    const step = found.step;
+    const due = step.postLogin;
+    if (String(due.activity || '') !== 'piv-reissue') {
+      errorCodes.mark(res, 'STS-AUTHN-0602');
+      this.stepRefused(res,
+        Sentence.say('refusals.authn.postLoginOtherActivityPiv'));
+      log.debug("Leaving Authn.postLoginPivAct(). Another activity.");
+      return;
+    }
+    const piv = require('../common/post_login_piv');
+    const slots: any[] = [].concat(due.slots || []);
+    const issued: any[] = [].concat(due.issued || []);
+    const open = slots.filter(function (one: any) {
+      return !issued.some(function (i: any) {
+        return i.slot === one.slot;
+      });
+    });
+    if (open.length && !open.some(function (one: any) {
+      return piv.canIssue(String(one.profile));
+    })) {
+      pendingMfa.delete(String(stepId));
+      log.info(errorCodes.tag('STS-AUTHN-0623') + 'authn: the post-login ' +
+               'PIV re-issue of "' + step.username + '" cannot be done ' +
+               'here any more; the held session is started without it.');
+      errorCodes.mark(res, 'STS-AUTHN-0623');
+      this.finishPostLogin(req, res, base, step);
+      log.debug("Leaving Authn.postLoginPivAct(). Cannot be done here.");
+      return;
+    }
+    const act = String((body && body.act) || '');
+    const username = String(step.username);
+    if (act === 'piv-enrol') {
+      const answer: any = await piv.enrol(username, due, body || {});
+      if (!answer || !answer.ok) {
+        errorCodes.mark(res, errorCodes.codeOf(answer) || 'STS-AUTHN-0620');
+        this.stepRefused(res, String(((answer && answer.errors) || [])[0] ||
+          (answer && answer.error) || 'No certificate was issued.'));
+        log.debug("Leaving Authn.postLoginPivAct(). Refused.");
+        return;
+      }
+      step.postLogin.issued = issued.filter(function (i: any) {
+        return i.slot !== answer.slot;
+      }).concat([{ slot: answer.slot, profile: answer.profile,
+                   serialHex: answer.serialHex,
+                   certificatePem: answer.certificatePem,
+                   chainPem: answer.chainPem,
+                   command: answer.command }]);
+      pendingMfa.set(String(stepId), step);
+      this.stepAnswer(res, 'mfa', 'post-login', String(stepId),
+                      POST_LOGIN_PATH, 'mfa');
+      log.debug("Leaving Authn.postLoginPivAct(). Issued " + answer.slot);
+      return;
+    }
+    if (open.length) {
+      errorCodes.mark(res, 'STS-AUTHN-0622');
+      this.stepRefused(res,
+        Sentence.say('refusals.authn.postLoginPivSlotsOpen', {
+          slots: open.map(function (one: any) {
+            return one.slot;
+          }).join(', ') }));
+      log.debug("Leaving Authn.postLoginPivAct(). Slots still open.");
+      return;
+    }
+    pendingMfa.delete(String(stepId));
+    postLogin.noteDone(username, due);
+    audit.audit({
+      action: 'authn.post-login.done', outcome: 'success',
+      actor: username, target: username, channel: 'http',
+      protocol: step.authn && step.authn.protocol,
+      summary: username + ' enrolled new PIV slot certificates (' +
+               issued.map(function (i: any) {
+                 return i.slot;
+               }).join(', ') + ') after signing in',
+      detail: { activity: String(due.activity),
+                certificates: issued.map(function (i: any) {
+                  return { slot: String(i.slot),
+                           serialHex: String(i.serialHex) };
+                }),
+                profile: String(due.profile || ''),
+                askedBy: String(due.askedBy || '') }
+    });
+    this.finishPostLogin(req, res, base, step);
+    log.debug("Leaving Authn.postLoginPivAct(). Done.");
+  }
+
   private refusedSession(res, base, record, username, started, detail) {
-    const { log, accountState, errorCodes } = this.deps;
+    const { log, accountState, errorCodes, audit } = this.deps;
     log.debug("Entering Authn.refusedSession().");
     if (started) {
       this.afterBrowserSignIn(res, record, username, started, detail);
@@ -11913,12 +13860,51 @@ class Authn {
                 "enrolment.");
       return true;
     }
+    // A SESSION HELD FOR THE ROLE STEP (#1072): its step, or at once the
+    // session with no dynamic role, in place of the refusal.
+    if (said.roleSelection && record &&
+        this.roleStep(res, base, record, username, said)) {
+      log.debug("Leaving Authn.refusedSession(). To the role step.");
+      return true;
+    }
+    // A SESSION HELD FOR NEW TERMS (#1395): their step, in place of the
+    // refusal.
+    if (said.termsAcceptance && record &&
+        this.termsStep(res, record, username, said)) {
+      log.debug("Leaving Authn.refusedSession(). To the terms step.");
+      return true;
+    }
     // A SESSION HELD FOR A POST-LOGIN ACTIVITY (#1096): its step, in place
     // of the refusal.
     if (said.postLogin && record &&
         this.postLoginStep(res, record, username, said)) {
       log.debug("Leaving Authn.refusedSession(). To the post-login step.");
       return true;
+    }
+    // A SESSION HELD FOR A HARDWARE FACTOR (#2547). The step, in place of
+    // the refusal. Where none can be drawn, the refusal is recorded here:
+    // the hold in `startSessionHere()` was not a failure.
+    if (said.hardwareFactor && record &&
+        this.hardwareFactorStep(res, record, username, said)) {
+      log.debug("Leaving Authn.refusedSession(). To the hardware factor.");
+      return true;
+    }
+    if (said.hardwareFactor) {
+      audit.audit({
+        action: 'session.refuse', actor: String(username || ''),
+        errorCode: 'STS-AUTHN-0594',
+        protocol: (said.hardwareFactor && said.hardwareFactor.via) ||
+                  'OAuth 2.0 / OIDC',
+        channel: 'http', target: '',
+        summary: 'a session for ' + username + ' was refused: a ' +
+                 'phishing-resistant hardware factor is required and ' +
+                 'cannot be asked here',
+        detail: { credential: String(said.credential &&
+                                     said.credential.kind) }
+      });
+      log.info(errorCodes.tag('STS-AUTHN-0594') + 'authn: the session for "' +
+               username + '" was refused: a phishing-resistant hardware ' +
+               'factor cannot be asked at this screen.');
     }
     // A REMEMBERED BROWSER'S COOKIE THAT CAUSED OR SHARED THE REFUSAL (#265)
     // — a copy, somebody else's, or a device since marked compromised — is
@@ -11939,7 +13925,21 @@ class Authn {
     const code = said.refusedWith ||
       (accountState.isDisabled(username) ? 'STS-AUTHN-0201'
                                          : 'STS-AUTHN-0010');
-    const message = (code === 'STS-AUTHN-0010' ||
+    // A RISK REFUSAL OF A CREDENTIAL THIS SERVICE ALREADY ACCEPTED (#1389).
+    // The password screen, and a sign-in whose credential kind was never
+    // recorded, says the password was accepted. A wallet or a partner that
+    // reaches this screen says the sign-in was verified. Neither sentence
+    // names the level or a signal. The codes stay on the audit row.
+    const riskRefusal = code === 'STS-RISK-0016' || code === 'STS-RISK-0017' ||
+      code === 'STS-RISK-0018';
+    const credentialKind = said.credential && said.credential.kind
+      ? String(said.credential.kind) : '';
+    const riskSentence = (!credentialKind || credentialKind === 'password')
+      ? 'refusals.authn.policyRefusedPassword'
+      : 'refusals.authn.policyRefused';
+    const message = riskRefusal
+      ? Sentence.say(riskSentence, { username: username })
+      : ((code === 'STS-AUTHN-0010' ||
                      code === 'STS-AUTHN-0298' ||
                      code === 'STS-AUTHN-0305' ||
                      code === 'STS-AUTHN-0313' ||
@@ -11954,8 +13954,9 @@ class Authn {
                      code === 'STS-AUTHN-0381' ||
                      // A required post-login activity (#1096).
                      code === 'STS-AUTHN-0473') && said.refusedWhy
-      ? String(said.refusedWhy)
-      : 'Authentication failed for ' + username + '.';
+      ? (Sentence.is(said.refusedWhy) ? said.refusedWhy
+                                        : String(said.refusedWhy))
+      : Sentence.say('refusals.authn.failedFor', { username: username }));
     log.info('authn: the session for "' + username + '" was refused at the ' +
              'end of the sign-in screen (' + code + '); drawing the screen ' +
              'again.');
@@ -12114,6 +14115,60 @@ class Authn {
     log.debug("Leaving Authn.noteRefusedAuthentication().");
   }
 
+  // A SECOND FACTOR REFUSED AFTER A FIRST ONE WAS ACCEPTED (ASVS 5.0.0
+  // 6.3.5, rcbj 2026-11-30: "notify on a failed second factor"). Every
+  // second-factor door calls this where it refuses the factor itself — a
+  // one-time code, a recovery code, a passkey assertion, a password after
+  // a wallet, a wallet after a password, an emailed code or link — never
+  // for a rate limit, an expired step or a first factor. The person is
+  // mailed by `common/mail_uses.ts`, at most once in
+  // `mail.secondFactorAlertWindowS`, and only where sign-in alerts can be
+  // sent at all. The requester is told nothing it did not know: the answer
+  // is the refusal it was already getting, whether a message went or not.
+  // Required LAZILY, as `offersPasswordReset()` does. Never throws.
+  /**
+   * Tells the person a step's first factor named that its second factor
+   * was refused.
+   *
+   * @param step - the second-factor step
+   * @param method - the refused factor: `totp`, `webauthn`, `backup-code`,
+   *   `password`, `email` or `wallet`
+   * @returns nothing
+   */
+  noteSecondFactorRefused(step: any, method: string): void {
+    const { log, errorCodes, mode } = this.deps;
+    log.debug("Entering Authn.noteSecondFactorRefused(). " + method);
+    const username = String((step && step.username) || '');
+    // A passwordless step is the FIRST factor, and a decoy names nobody.
+    if (!username || step.passwordless || step.primary || step.decoy) {
+      log.debug("Leaving Authn.noteSecondFactorRefused(). Not a second " +
+                "factor.");
+      return;
+    }
+    // IN DEVELOPMENT NO FIRST FACTOR WAS CHECKED: anybody may type any
+    // name and any password and reach this step, so a refusal here says
+    // nothing about who holds the person's credentials, and mailing them
+    // would let anybody alarm anybody. Product verifies the first factor.
+    if (!mode.verifiesCredentials()) {
+      log.debug("Leaving Authn.noteSecondFactorRefused(). The first " +
+                "factor was not checked (development).");
+      return;
+    }
+    const first = this.firstAmrOf(step);
+    try {
+      require('../common/mail_uses').secondFactorRefused(username,
+        { method: method,
+          firstFactor: first.indexOf('pwd') >= 0 ? 'password' : 'other' });
+    } catch (e) {
+      log.debug("Caught in Authn.noteSecondFactorRefused(): " +
+                ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-MAIL-0031') + 'authn: the refused ' +
+               'second factor notice for "' + username + '" could not be ' +
+               'queued: ' + ((e && e.message) || e));
+    }
+    log.debug("Leaving Authn.noteSecondFactorRefused().");
+  }
+
   // THE SCREEN AGAIN, WITH A SENTENCE: what every refusal at the screen was.
   // The record is put back while it has time left (`refusedSession()`'s
   // argument: the next act must find it). `extra` carries what a refused
@@ -12131,7 +14186,7 @@ class Authn {
    *   a classical passkey refused where a post-quantum one is required
    * @returns nothing
    */
-  screenRefused(res: AnyAuthnAnswering, record, message: string,
+  screenRefused(res: AnyAuthnAnswering, record, message: string | Sentence,
     extra?: { status?: number, unknownCredential?: string,
     noAutofill?: boolean, postQuantumRequired?: boolean }): void {
     const { log } = this.deps;
@@ -12147,6 +14202,11 @@ class Authn {
     const live = !!(record && record.id && !(record.expires < Date.now()));
     if (live) {
       record.screenError = json && !fromStep ? '' : String(message || '');
+      // ITS KEY BESIDE IT (#2006): the record is stored as JSON, where a
+      // sentence is its English, so the screen's view could not draw it in
+      // the page's language from `screenError` alone.
+      record.screenErrorMessage = record.screenError
+        ? Sentence.stored(message) : null;
       // THE PANEL (#946) is the record's, like the sentence, so the screen's
       // view draws it whichever way the refusal reached the screen; every
       // refusal sets it afresh, so the next one without it clears it.
@@ -12156,6 +14216,10 @@ class Authn {
     if (json) {
       const body: any = { ok: false, next: 'refused',
                           errors: [String(message || 'Refused.')] };
+      const messages = Sentence.messagesOf([message]);
+      if (messages) {
+        body.messages = messages;
+      }
       if (fromStep && live) {
         body.location = this.locationOf(res, realms.currentPrefix() +
           LOGIN_PATH + '?authn=' + encodeURIComponent(String(record.id)));
@@ -12164,12 +14228,13 @@ class Authn {
         body.passkey = { unknownCredential: asked.unknownCredential || '',
                          autofill: !asked.noAutofill };
       }
-      this.answerJson(res, asked.status || 400, body);
+      this.answerJson(res, asked.status || HttpStatus.BAD_REQUEST, body);
       log.debug("Leaving Authn.screenRefused(). JSON.");
       return;
     }
     res.set('Cache-Control', 'no-store');
-    res.redirect(303, realms.currentPrefix() + LOGIN_PATH + '?authn=' +
+    res.redirect(HttpStatus.SEE_OTHER, realms.currentPrefix() + LOGIN_PATH +
+      '?authn=' +
                       encodeURIComponent(String((record && record.id) || '')));
     log.debug("Leaving Authn.screenRefused(). Back to the screen.");
   }
@@ -12195,13 +14260,14 @@ class Authn {
     const location = realms.currentPrefix() + path + '?' + query + '=' +
                      encodeURIComponent(id);
     if (this.answersJson(res)) {
-      this.answerJson(res, 200, { ok: true, next: next, step: step, id: id,
+      this.answerJson(res, HttpStatus.OK, { ok: true, next: next, step: step,
+                      id: id,
                                   location: this.locationOf(res, location) });
       log.debug("Leaving Authn.stepAnswer(). JSON.");
       return;
     }
     res.set('Cache-Control', 'no-store');
-    res.redirect(303, location);
+    res.redirect(HttpStatus.SEE_OTHER, location);
     log.debug("Leaving Authn.stepAnswer(). A redirect.");
   }
 
@@ -12256,7 +14322,7 @@ class Authn {
         log.debug("Leaving leave(). JSON.");
         return;
       }
-      res.redirect(303, target);
+      res.redirect(HttpStatus.SEE_OTHER, target);
       log.debug("Leaving leave().");
     };
     // THE FLOW RESUMES AS THE SESSION THIS SIGN-IN STARTED (#561): a
@@ -12275,8 +14341,10 @@ class Authn {
         self.returnToCaller(res, record, 'access_denied', why);
       });
     }
+    // The target is a resumed request's URL; in product its credentials are
+    // not written (#2403, audit.loggedPath()).
     log.debug("Leaving Authn.returnToCaller(). Sending the browser to " +
-              target + " with a 303.");
+              audit.loggedPath(String(target || '')) + " with a 303.");
   }
 
   // ---------------------------------------------------------------------------
@@ -12416,6 +14484,21 @@ class Authn {
     // one. It is answered only to its own page (`post-login`), to the
     // passkey page once Register has made it that ceremony, and to the acts
     // that end any step (`any`: Start over, the API's page lookup).
+    // A ROLE STEP (#1072) likewise: the person is authenticated, and only
+    // the role step's own act ends it — a code posted to its id would start
+    // the held session without the choice (a required role skipped).
+    if (step.roles && accepts !== 'any' && accepts !== 'roles') {
+      log.debug("Leaving Authn.mfaStepFor(). A role step, not answered to " +
+                (accepts || 'this act') + ".");
+      return null;
+    }
+    // A TERMS STEP (#1395) likewise: only its own answer ends it, or a code
+    // posted to its id would start the held session with nothing accepted.
+    if (step.terms && accepts !== 'any' && accepts !== 'terms') {
+      log.debug("Leaving Authn.mfaStepFor(). A terms step, not answered " +
+                "to " + (accepts || 'this act') + ".");
+      return null;
+    }
     if (step.postLogin && accepts !== 'any' && accepts !== 'post-login' &&
         !(accepts === 'webauthn' && step.factor === 'webauthn')) {
       log.debug("Leaving Authn.mfaStepFor(). A post-login step, not " +
@@ -12455,24 +14538,37 @@ class Authn {
     const step = this.mfaStepFor(mfaId);
     if (!step) {
       log.debug("Leaving Authn.finishWithWallet(). No step.");
-      return { refused: 'expired', why: 'This second-factor step has ' +
-               'expired. Start the request again from the application.' };
+      return { refused: 'expired',
+               why: Sentence.say('refusals.authn.walletStepExpired') };
+    }
+    // A WALLET IS NEVER WHAT FOLLOWS A PASSWORDLESS STEP (ASVS 5.0.0
+    // 6.3.8): as a one-time code is not (STS-AUTHN-0638) — it would be a
+    // session claiming the password nobody typed and two factors where the
+    // wallet was the only one — and a decoy step never signs anybody in.
+    // Asked first, so a holder's step and a decoy's are refused alike.
+    if (step.passwordless || step.decoy) {
+      log.info(this.deps.errorCodes.tag('STS-AUTHN-0640') + 'authn: a ' +
+               'wallet answered the passwordless step of "' + step.username +
+               '"; refused.');
+      this.noteRefusedAuthentication(step, step.username, 'wallet',
+        'STS-AUTHN-0640', step.decoy ? 'no-passkey-held' : 'passwordless');
+      log.debug("Leaving Authn.finishWithWallet(). A passwordless step.");
+      return { refused: 'passwordless',
+               why: Sentence.say('refusals.authn.passkeyNotAccepted') };
     }
     const first = this.firstAmrOf(step);
     if (first.indexOf('pop') >= 0) {
       log.debug("Leaving Authn.finishWithWallet(). A wallet twice.");
-      return { refused: 'same-factor', why: 'The first factor of this ' +
-               'sign-in was already a wallet, and one key proved twice is ' +
-               'one factor. Use your authenticator app, your passkey or your ' +
-               'password.' };
+      return { refused: 'same-factor',
+               why: Sentence.say('refusals.authn.walletTwice') };
     }
     const stepSub = String((userFor(step.username) || {}).sub || '');
     if (outcome.username !== step.username ||
         (stepSub && outcome.subject && stepSub !== outcome.subject)) {
+      this.noteSecondFactorRefused(step, 'wallet');
       log.debug("Leaving Authn.finishWithWallet(). A different person.");
-      return { refused: 'other-person', why: 'The credential your wallet ' +
-               'presented was issued to somebody other than the person whose ' +
-               'password was entered, so neither is signed in.' };
+      return { refused: 'other-person',
+               why: Sentence.say('refusals.authn.walletOtherPerson') };
     }
     pendingMfa.delete(String(mfaId));
     const amr = first.concat((outcome.amr || ['pop']).filter(function (one) {
@@ -12502,8 +14598,8 @@ class Authn {
       });
     if (!session) {
       log.debug("Leaving Authn.finishWithWallet(). The policy refused.");
-      return { refused: 'policy', why: 'The issuance policy refused this ' +
-               'session.' };
+      return { refused: 'policy',
+               why: Sentence.say('refusals.authn.policyRefusedSession') };
     }
     this.returnToCaller(res, step.authn, null, null);
     log.debug("Leaving Authn.finishWithWallet(). Signed in.");
@@ -12593,7 +14689,7 @@ class Authn {
     if (!record) {
       log.debug("Leaving Authn.beginSecondFactorAfterFederation(). No " +
                 "pending record.");
-      return { handled: false, refused: 'Authentication failed.',
+      return { handled: false, refused: Sentence.say('refusals.authn.failed'),
                errorCode: 'STS-RISK-0018' };
     }
     log.debug("Leaving Authn.beginSecondFactorAfterFederation().");
@@ -12647,7 +14743,9 @@ class Authn {
                                   policy: riskAnswer.policy });
           log.debug("Leaving Authn.beginSecondFactorAfterWallet(). Refused " +
                     "on risk.");
-          return { handled: false, refused: 'Authentication failed.',
+          return { handled: false,
+                   refused: Sentence.say('refusals.authn.policyRefused',
+                                         { username: username }),
                    onRisk: true, errorCode: code };
         }
         riskFactor = riskAnswer.risk.factor;
@@ -12659,12 +14757,15 @@ class Authn {
     // have and which would prove nothing about the partner's sign-in.
     // Holding neither is a refusal, never an enrolment.
     if (firstIsFederation && riskFactor &&
-        !(enrolled.totp || enrolled.mfaKeys + enrolled.primaryKeys > 0)) {
+        !(enrolled.oneTimeCode ||
+          enrolled.mfaKeys + enrolled.primaryKeys > 0)) {
       this.settleRisk(risk, { decision: 'step-up', errorCode: 'STS-RISK-0018',
                               policy: '' });
       log.debug("Leaving Authn.beginSecondFactorAfterWallet(). After a " +
                 "partner, nothing held answers the step-up.");
-      return { handled: false, refused: 'Authentication failed.',
+      return { handled: false,
+               refused: Sentence.say('refusals.authn.policyRefused',
+                                     { username: username }),
                onRisk: true, errorCode: 'STS-RISK-0018' };
     }
     const needed = !!riskFactor ||
@@ -12686,7 +14787,8 @@ class Authn {
     });
     if (!roleAnswer.allowed) {
       log.debug("Leaving Authn.beginSecondFactorAfterWallet(). Refused.");
-      return { handled: false, refused: roleAnswer.why };
+      return { handled: false,
+               refused: roleAnswer.said || roleAnswer.why };
     }
     const base = this.deps.baseUrlOf(req);
     const firstAmr = [].concat(outcome.amr || ['pop']).map(String);
@@ -12769,8 +14871,8 @@ class Authn {
                'policy does not accept a password as one; refused.');
       log.debug("Leaving Authn.beginSecondFactorAfterWallet(). Nothing to " +
                 "ask for.");
-      return { handled: false, refused: 'A second factor is needed and none ' +
-               'that this realm accepts is available for this account.',
+      return { handled: false, refused: Sentence.say(
+                 'refusals.authn.secondFactorNoneAvailable'),
                errorCode: 'STS-AUTHN-0256' };
     }
     const mfaId = randomId(24);
@@ -12779,7 +14881,7 @@ class Authn {
       challenge: stsCrypto.randomBytes(32).toString('base64url'),
       factor: factor,
       alternate: riskFactor === 'security-key' ? ''
-        : ((factor === 'webauthn' && enrolled.totp) ? 'totp'
+        : ((factor === 'webauthn' && enrolled.oneTimeCode) ? 'totp'
           : ((factor === 'totp' && enrolled.mfaKeys > 0) ? 'webauthn' : '')),
       backup: riskFactor !== 'security-key' && enrolled.backupCodes
         ? enrolled.backupCodes.remaining > 0 : false,
@@ -12819,32 +14921,41 @@ class Authn {
     // An emailed factor's first message is sent first, as it always was,
     // and a message that could not be sent is said on its page.
     const self = this;
-    if (factor === 'email-code' || factor === 'email-link') {
-      const path = factor === 'email-code' ? EMAIL_CODE_PATH : EMAIL_LINK_PATH;
-      Promise.resolve(this.emailDoor().armSecondFactor(req, res, mfaId))
-        .catch(function (e) {
-          log.debug("Caught in Authn.beginSecondFactorAfterWallet(): " +
-                    ((e && e.message) || e));
-          // The page says nothing was sent, and offers the other factors.
-          return null;
-        })
-        .then(function () {
-          self.stepAnswer(res, 'mfa', factor, mfaId, path, 'mfa');
-        });
-    } else if (factor === 'totp') {
-      this.stepAnswer(res, 'mfa', 'totp', mfaId, TOTP_PATH, 'mfa');
-    } else if (factor === 'webauthn') {
-      // THE CEREMONY THIS STEP WAS MINTED FOR (#574): drawn by the passkey
-      // page, as the sign-in screen's is (#571).
-      const minted = pendingMfa.get(mfaId);
-      if (minted) {
-        minted.atSignIn = true;
-        pendingMfa.set(mfaId, minted);
+    switch (factor) {
+      case 'email-code':
+      case 'email-link': {
+        const path = factor === 'email-code' ? EMAIL_CODE_PATH :
+          EMAIL_LINK_PATH;
+        Promise.resolve(this.emailDoor().armSecondFactor(req, res, mfaId))
+          .catch(function (e) {
+            log.debug("Caught in Authn.beginSecondFactorAfterWallet(): " +
+                      ((e && e.message) || e));
+            // The page says nothing was sent, and offers the other factors.
+            return null;
+          })
+          .then(function () {
+            self.stepAnswer(res, 'mfa', factor, mfaId, path, 'mfa');
+          });
+        break;
       }
-      this.stepAnswer(res, 'mfa', 'webauthn', mfaId, WEBAUTHN_PATH, 'mfa');
-    } else {
-      this.stepAnswer(res, 'mfa', 'password', mfaId, PASSWORD_FACTOR_PATH,
-                      'mfa');
+      case 'totp':
+        this.stepAnswer(res, 'mfa', 'totp', mfaId, TOTP_PATH, 'mfa');
+        break;
+      case 'webauthn': {
+        // THE CEREMONY THIS STEP WAS MINTED FOR (#574): drawn by the passkey
+        // page, as the sign-in screen's is (#571).
+        const minted = pendingMfa.get(mfaId);
+        if (minted) {
+          minted.atSignIn = true;
+          pendingMfa.set(mfaId, minted);
+        }
+        this.stepAnswer(res, 'mfa', 'webauthn', mfaId, WEBAUTHN_PATH, 'mfa');
+        break;
+      }
+      default:
+        this.stepAnswer(res, 'mfa', 'password', mfaId, PASSWORD_FACTOR_PATH,
+                        'mfa');
+        break;
     }
     void base;
     log.debug("Leaving Authn.beginSecondFactorAfterWallet(). " + factor + ".");
@@ -12901,8 +15012,8 @@ class Authn {
   stepProblem(page: string, mfaId: string): any {
     const { log, credentials } = this.deps;
     log.debug("Entering Authn.stepProblem(). " + page);
-    const restart = ' Start the request again from the application that ' +
-                    'sent you here.';
+    // Each refusal is a catalog sentence (#2006), the restart advice part
+    // of its English.
     if (page === 'setup') {
       const setup = pendingMfa.get(mfaId);
       if (!setup || setup.expires < Date.now() ||
@@ -12912,19 +15023,35 @@ class Authn {
         }
         log.debug("Leaving Authn.stepProblem(). No set-up step.");
         return { problem: { code: 'STS-AUTHN-0173',
-          why: 'This second-factor set-up has expired or does not exist.' +
-               restart } };
+          why: Sentence.say('refusals.authn.setUpGone') } };
       }
       log.debug("Leaving Authn.stepProblem(). The set-up step.");
       return { step: setup };
     }
     const step = this.mfaStepFor(mfaId, page);
+    if (page === 'roles') {
+      if (!step || step.factor !== 'roles' || !step.roles) {
+        log.debug("Leaving Authn.stepProblem(). No role step.");
+        return { problem: { code: 'STS-AUTHN-0019',
+          why: Sentence.say('refusals.authn.afterStepGone') } };
+      }
+      log.debug("Leaving Authn.stepProblem(). The role step.");
+      return { step: step };
+    }
+    if (page === 'terms') {
+      if (!step || step.factor !== 'terms' || !step.terms) {
+        log.debug("Leaving Authn.stepProblem(). No terms step.");
+        return { problem: { code: 'STS-AUTHN-0019',
+          why: Sentence.say('refusals.authn.afterStepGone') } };
+      }
+      log.debug("Leaving Authn.stepProblem(). The terms step.");
+      return { step: step };
+    }
     if (page === 'post-login') {
       if (!step || step.factor !== 'post-login' || !step.postLogin) {
         log.debug("Leaving Authn.stepProblem(). No post-login step.");
         return { problem: { code: 'STS-AUTHN-0019',
-          why: 'This step after signing in has expired or does not ' +
-               'exist.' + restart } };
+          why: Sentence.say('refusals.authn.afterStepGone') } };
       }
       log.debug("Leaving Authn.stepProblem(). The post-login step.");
       return { step: step };
@@ -12933,8 +15060,7 @@ class Authn {
       if (!step || this.firstAmrOf(step).indexOf('pwd') >= 0) {
         log.debug("Leaving Authn.stepProblem(). No password step.");
         return { problem: { code: 'STS-AUTHN-0019',
-          why: 'There is no sign-in waiting for a password as its second ' +
-               'factor.' + restart } };
+          why: Sentence.say('refusals.authn.noPasswordStep') } };
       }
       log.debug("Leaving Authn.stepProblem(). The password step.");
       return { step: step };
@@ -12942,70 +15068,98 @@ class Authn {
     if (!step) {
       log.debug("Leaving Authn.stepProblem(). The step had expired.");
       return { problem: { code: 'STS-AUTHN-0019',
-        why: 'This second-factor step has expired.' + restart } };
+        why: Sentence.say('refusals.authn.stepExpired') } };
     }
-    if (page === 'totp') {
-      const demanded = this.keyDemandProblem(step, 'a one-time code');
+    // A ONE-TIME CODE IS NEVER WHAT FOLLOWS A PASSWORDLESS STEP
+    // (2026-11-30): the step draws no link to one (`finishPasswordSignIn()`),
+    // and a link that is not drawn is still a URL — a code posted against a
+    // passkey's step signed the person in on the code alone, with an `amr`
+    // claiming the password nobody typed. A RECOVERY CODE is the one way
+    // round a passkey used alone (rcbj on #2331), for a person who holds no
+    // password; its page is drawn for every passwordless step alike, whoever
+    // holds what, and `mfaBackupCodeAct()` decides.
+    if (page === 'backup-code' && step.passwordless) {
+      // A demand for a key is the record's, the same for every name, so it
+      // is asked here as it is for any recovery-code page.
+      const demanded = this.keyDemandProblem(step, 'a recovery code');
       if (demanded) {
         log.debug("Leaving Authn.stepProblem(). A key was demanded.");
         return { problem: demanded };
       }
-      if (!credentials.mechanismsFor(step.username).totp) {
-        log.info('authn: a one-time code screen was asked for "' +
-                 step.username + '", who has no authenticator enrolled. ' +
-                 'Refused.');
-        log.debug("Leaving Authn.stepProblem(). Nothing is enrolled.");
-        return { problem: { code: 'STS-AUTHN-0076',
-          why: 'No authenticator app is enrolled for that account, so ' +
-               'there is no code to ask for.' } };
+      log.debug("Leaving Authn.stepProblem(). The recovery-code page of a " +
+                "passwordless step.");
+      return { step: step };
+    }
+    if (page === 'totp' && step.passwordless) {
+      log.info('authn: a ' + page + ' screen was asked for a passwordless ' +
+               'step of "' + step.username + '". Refused.');
+      log.debug("Leaving Authn.stepProblem(). A code after a passkey alone.");
+      return { problem: { code: 'STS-AUTHN-0638',
+        why: Sentence.say('refusals.authn.codeNotAfterPasskey') } };
+    }
+    switch (page) {
+      case 'totp': {
+        const demanded = this.keyDemandProblem(step, 'a one-time code');
+        if (demanded) {
+          log.debug("Leaving Authn.stepProblem(). A key was demanded.");
+          return { problem: demanded };
+        }
+        // Either kind of one-time code answers this step (#1955 P4).
+        if (!credentials.mechanismsFor(step.username).oneTimeCode) {
+          log.info('authn: a one-time code screen was asked for "' +
+                   step.username + '", who has no authenticator enrolled. ' +
+                   'Refused.');
+          log.debug("Leaving Authn.stepProblem(). Nothing is enrolled.");
+          return { problem: { code: 'STS-AUTHN-0076',
+            why: Sentence.say('refusals.authn.noAuthenticatorApp') } };
+        }
+        break;
       }
-    } else if (page === 'backup-code') {
-      const held = credentials.mechanismsFor(step.username).backupCodes;
-      if (!held || !held.remaining) {
-        log.info('authn: a recovery code screen was asked for "' +
-                 step.username + '", who has ' + ((held && held.total)
-                   ? 'spent every code in their set' : 'no recovery codes') +
-                 '. Refused.');
-        log.debug("Leaving Authn.stepProblem(). Nothing left to present.");
-        return { problem: (held && held.total)
-          ? { code: 'STS-AUTHN-0088',
-              why: 'Every recovery code on that account has been used. A ' +
-                   'set is issued once and is never topped up, so an ' +
-                   'administrator has to clear it before a new one can be ' +
-                   'issued.' }
-          : { code: 'STS-AUTHN-0087',
-              why: 'No recovery codes have been issued for that account, ' +
-                   'so there is nothing to ask for.' } };
+      case 'backup-code': {
+        const held = credentials.mechanismsFor(step.username).backupCodes;
+        if (!held || !held.remaining) {
+          log.info('authn: a recovery code screen was asked for "' +
+                   step.username + '", who has ' + ((held && held.total)
+                     ? 'spent every code in their set' : 'no recovery codes') +
+                   '. Refused.');
+          log.debug("Leaving Authn.stepProblem(). Nothing left to present.");
+          return { problem: (held && held.total)
+            ? { code: 'STS-AUTHN-0088',
+                why: Sentence.say('refusals.authn.recoveryCodesSpent') }
+            : { code: 'STS-AUTHN-0087',
+                why: Sentence.say('refusals.authn.noRecoveryCodes') } };
+        }
+        break;
       }
-    } else if (page === 'webauthn') {
-      // THE KEYS OF THE STEP'S ROLE (#534): a passwordless step is drawn for
-      // somebody holding a PRIMARY key, a second-factor step for somebody
-      // holding an mfa key — EXCEPT THE ENROLMENT CEREMONY THE SCREEN (or
-      // the set-up step) MINTED THIS STEP FOR (#571, `step.atSignIn`). A
-      // hand-made address must not draw an enrolment for somebody whose
-      // account is configured for another factor: register a fresh key,
-      // skip the configured factor — the bypass `/authn/mfa-setup` refuses.
-      const held = step.passwordless
-        ? credentials.mechanismsFor(step.username).primaryKeys
-        : credentials.mechanismsFor(step.username).mfaKeys;
-      // A POST-LOGIN UPGRADE (#1100) WHOSE PENDING UPGRADE IS GONE — it
-      // expired, or another tab began one — has no ceremony to draw.
-      const upgrade = step.upgradeId
-        ? credentials.pendingKeyUpgradeFor(step.username) : null;
-      if (step.upgradeId && !(upgrade && upgrade.id === step.upgradeId)) {
-        log.debug("Leaving Authn.stepProblem(). The upgrade is gone.");
-        return { problem: { code: 'STS-AUTHN-0454',
-          why: 'This passkey upgrade has expired. Start over to sign in ' +
-               'again; you will be asked again.' } };
-      }
-      if (held < 1 && !(step.atSignIn && step.factor === 'webauthn')) {
-        log.info('authn: a security-key screen was asked for "' +
-                 step.username + '", who holds no key marked as a second ' +
-                 'factor. Refused.');
-        log.debug("Leaving Authn.stepProblem(). No key is enrolled.");
-        return { problem: { code: 'STS-AUTHN-0025',
-          why: 'No passkey is registered as a second factor for that ' +
-               'account.' } };
+      case 'webauthn': {
+        // THE KEYS OF THE STEP'S ROLE (#534): a passwordless step is drawn for
+        // somebody holding a PRIMARY key, a second-factor step for somebody
+        // holding an mfa key — EXCEPT THE ENROLMENT CEREMONY THE SCREEN (or
+        // the set-up step) MINTED THIS STEP FOR (#571, `step.atSignIn`). A
+        // hand-made address must not draw an enrolment for somebody whose
+        // account is configured for another factor: register a fresh key,
+        // skip the configured factor — the bypass `/authn/mfa-setup` refuses.
+        const held = step.passwordless
+          ? credentials.mechanismsFor(step.username).primaryKeys
+          : credentials.mechanismsFor(step.username).mfaKeys;
+        // A POST-LOGIN UPGRADE (#1100) WHOSE PENDING UPGRADE IS GONE — it
+        // expired, or another tab began one — has no ceremony to draw.
+        const upgrade = step.upgradeId
+          ? credentials.pendingKeyUpgradeFor(step.username) : null;
+        if (step.upgradeId && !(upgrade && upgrade.id === step.upgradeId)) {
+          log.debug("Leaving Authn.stepProblem(). The upgrade is gone.");
+          return { problem: { code: 'STS-AUTHN-0454',
+            why: Sentence.say('refusals.authn.upgradeExpired') } };
+        }
+        if (held < 1 && !(step.atSignIn && step.factor === 'webauthn')) {
+          log.info('authn: a security-key screen was asked for "' +
+                   step.username + '", who holds no key marked as a second ' +
+                   'factor. Refused.');
+          log.debug("Leaving Authn.stepProblem(). No key is enrolled.");
+          return { problem: { code: 'STS-AUTHN-0025',
+            why: Sentence.say('refusals.authn.noSecondFactorPasskey') } };
+        }
+        break;
       }
     }
     log.debug("Leaving Authn.stepProblem(). Drawn for " + step.username +
@@ -13074,57 +15228,141 @@ class Authn {
                         // WHO IS ASKING (#1300), as on the screen.
                         clientDisplay: this.clientDisplay(step.authn &&
                                                    step.authn.application) };
-    if (page === 'totp') {
-      // What the AUTHENTICATOR was told, off the person's own enrolment, so
-      // the field asks for the right number of digits.
-      const detail = credentials.mechanismsFor(step.username).totpDetail;
-      view.totp = { digits: (detail && detail.digits) || 6,
-                    period: (detail && detail.period) || 30 };
-    } else if (page === 'password') {
-      view.amr = this.firstAmrOf(step).concat(['pwd']);
-    } else if (page === 'backup-code') {
-      // The COUNT and never the codes, off the store rather than the step:
-      // a code may have been spent since the step was minted. WHICH
-      // MECHANISM it stands in for, as a kind (#539: a phrase dropped into a
-      // sentence does not decline in most of the page's languages).
-      const status = credentials.mechanismsFor(step.username).backupCodes ||
-                     { remaining: 0, total: 0 };
-      const factor = String(step.factor || '');
-      view.backup = {
-        factor: factor === 'webauthn' ? 'passkey'
-          : (factor.indexOf('email-') === 0
-            ? (factor === 'email-code' ? 'code' : 'link') : 'app'),
-        back: ['webauthn', 'email-code', 'email-link'].indexOf(factor) >= 0
-          ? factor : 'totp',
-        remaining: Number(status.remaining) || 0,
-        total: Number(status.total) || 0,
-        low: status.remaining > 0 && status.remaining <= 3 };
-    } else if (page === 'webauthn') {
-      const facts = this.webauthnFacts(base, String(mfaId), step, key);
-      delete facts.ceremony;
-      view.webauthn = facts;
-    } else if (page === 'setup') {
-      view.setup = this.mfaSetupFacts(base, step);
-    } else if (page === 'post-login') {
-      // WHAT IS ASKED (#1096), as facts: the activity, why, and
-      // whether Skip is offered and for how long.
-      const due = step.postLogin || {};
-      view.postLogin = {
-        activity: String(due.activity || ''),
-        reason: String(due.reason || ''), required: due.required === true,
-        canSkip: due.required !== true,
-        // HOW (#1100): `upgrade`, `alongside` or `register`; `separate`
-        // where an alongside passkey has to be made on another
-        // authenticator (one lane: the one holding the classical passkey is
-        // excluded, so it cannot make a second under the same handle).
-        method: String(due.method || ''),
-        // THE LAST CEREMONY THAT DID NOT COMPLETE (#1105): its error name.
-        failed: due.failed ? String(due.failed.error || 'Error') : '',
-        separate: due.method === 'alongside' &&
-                  this.deps.postLogin.lane('alongside') === 'classical',
-        snoozeDays: Number(due.snoozeDays) || 0,
-        deadline: Number(due.deadline) > 0
-          ? new Date(Number(due.deadline)).toISOString() : '' };
+    switch (page) {
+      case 'totp': {
+        // What the AUTHENTICATOR was told, off the person's own enrolment, so
+        // the field asks for the right number of digits.
+        const held = credentials.mechanismsFor(step.username);
+        const detail = held.totpDetail;
+        // An HOTP token's digits where it is the only kind held; where both
+        // are, the field takes the longer of the two (#1955 P4).
+        const token = held.hotpDetail;
+        const digits = Math.max((detail && detail.digits) || 0,
+                                (token && token.digits) || 0) || 6;
+        view.totp = { digits: digits,
+                      period: (detail && detail.period) || 30,
+                      // An HOTP token is held, so the page offers its
+                      // two-code resynchronisation (the #1955 review).
+                      hotp: !!token };
+        break;
+      }
+      case 'password':
+        view.amr = this.firstAmrOf(step).concat(['pwd']);
+        break;
+      case 'backup-code': {
+        // The COUNT and never the codes, off the store rather than the step:
+        // a code may have been spent since the step was minted. WHICH
+        // MECHANISM it stands in for, as a kind (#539: a phrase dropped into a
+        // sentence does not decline in most of the page's languages).
+        // NO COUNTS ON A PASSWORDLESS STEP (ASVS 5.0.0 6.3.8): they would
+        // tell whoever typed a name whether its person holds codes.
+        const status = (!step.passwordless &&
+                        credentials.mechanismsFor(step.username).backupCodes) ||
+                       { remaining: 0, total: 0 };
+        const factor = String(step.factor || '');
+        view.backup = {
+          factor: factor === 'webauthn' ? 'passkey'
+            : (factor.indexOf('email-') === 0
+              ? (factor === 'email-code' ? 'code' : 'link') : 'app'),
+          back: ['webauthn', 'email-code', 'email-link'].indexOf(factor) >= 0
+            ? factor : 'totp',
+          remaining: Number(status.remaining) || 0,
+          total: Number(status.total) || 0,
+          low: status.remaining > 0 && status.remaining <= 3 };
+        break;
+      }
+      case 'webauthn': {
+        const facts = this.webauthnFacts(base, String(mfaId), step, key);
+        delete facts.ceremony;
+        view.webauthn = facts;
+        break;
+      }
+      case 'setup':
+        view.setup = this.mfaSetupFacts(base, step);
+        break;
+      case 'roles': {
+        // WHAT MAY BE CHOSEN (#1072): the step's own offer — each role's
+        // name, the label people read, its description and how it is chosen;
+        // never its policy, and never a role that was not offered.
+        const r = step.roles || {};
+        view.roles = {
+          required: r.required === true,
+          offered: (r.offered || []).map(function (one: any) {
+            return { name: String(one.name),
+                     label: String(one.displayName || one.localName ||
+                                   one.name),
+                     description: String(one.description || ''),
+                     required: one.selection === 'required',
+                     exclusiveGroup: String(one.exclusiveGroup || '') };
+          }) };
+        break;
+      }
+      case 'terms': {
+        // WHAT IS ASKED (#1395): each document's version and address, as
+        // the step holds them — what an acceptance records.
+        const shown = step.terms || {};
+        view.terms = { terms: shown.terms || null,
+                       privacy: shown.privacy || null };
+        break;
+      }
+      case 'post-login': {
+        // WHAT IS ASKED (#1096), as facts: the activity, why, and
+        // whether Skip is offered and for how long.
+        const due = step.postLogin || {};
+        view.postLogin = {
+          activity: String(due.activity || ''),
+          reason: String(due.reason || ''), required: due.required === true,
+          canSkip: due.required !== true,
+          // HOW (#1100): `upgrade`, `alongside` or `register`; `separate`
+          // where an alongside passkey has to be made on another
+          // authenticator (one lane: the one holding the classical passkey is
+          // excluded, so it cannot make a second under the same handle).
+          method: String(due.method || ''),
+          // THE LAST CEREMONY THAT DID NOT COMPLETE (#1105): its error name.
+          failed: due.failed ? String(due.failed.error || 'Error') : '',
+          separate: due.method === 'alongside' &&
+                    this.deps.postLogin.lane('alongside') === 'primary',
+          snoozeDays: Number(due.snoozeDays) || 0,
+          deadline: Number(due.deadline) > 0
+            ? new Date(Number(due.deadline)).toISOString() : '' };
+        // THE MAIL-ENCRYPTION ACTIVITY (#2009 P2): what the step offers,
+        // what the person's mail is encrypted to now, the OpenPGP challenge
+        // the step issued (none until asked), and how long a replaced
+        // classical key is kept.
+        if (String(due.activity || '') === 'pqc-mail-encryption') {
+          view.postLogin.mail = {
+            offers: Array.isArray(due.offers) ? due.offers.map(String) : [],
+            current: { kind: String((due.current && due.current.kind) || ''),
+                       algorithm: String((due.current &&
+                                          due.current.algorithm) || '') },
+            challenge: due.challenge
+              ? { text: String(due.challenge.text || ''),
+                  expiresAt: String(due.challenge.expiresAt || '') }
+              : null,
+            keepClassicalDays: Number(due.keepClassicalDays) || 0 };
+        }
+        // THE PIV RE-ISSUE (#2009 P3): each due slot, and what the step has
+        // issued so far with the command that writes it to the card.
+        if (String(due.activity || '') === 'piv-reissue') {
+          view.postLogin.piv = {
+            slots: [].concat(due.slots || []).map(function (one: any) {
+              return { slot: String(one.slot || ''),
+                       profile: String(one.profile || ''),
+                       serialHex: String(one.serialHex || ''),
+                       notAfter: String(one.notAfter || ''),
+                       reason: String(one.reason || '') };
+            }),
+            issued: [].concat(due.issued || []).map(function (one: any) {
+              return { slot: String(one.slot || ''),
+                       profile: String(one.profile || ''),
+                       serialHex: String(one.serialHex || ''),
+                       certificatePem: String(one.certificatePem || ''),
+                       chainPem: [].concat(one.chainPem || []).map(String),
+                       command: String(one.command || '') };
+            }) };
+        }
+        break;
+      }
     }
     const own = this.preferredLanguageOf(String(step.username));
     log.debug("Leaving Authn.mfaView().");
@@ -13137,6 +15375,50 @@ class Authn {
   // step: a wrong code, a ceremony that did not verify, a rate limit. The
   // sentence is English (#539) and carries no code.
   /**
+   * A refusal's answer: `{ ok: false, next: 'refused', errors }`, and the
+   * sentences' catalog messages beside them where any is a `Sentence`
+   * (#2006), which the page draws in its own language.
+   *
+   * @param list - the sentences, `Sentence`s or English text
+   * @returns the answer
+   */
+  refusalBody(list: unknown[]): any {
+    const { log } = this.deps;
+    log.debug("Entering Authn.refusalBody().");
+    const items = (Array.isArray(list) ? list : []).filter(function (one) {
+      return one !== undefined && one !== null && one !== '';
+    });
+    const body: any = { ok: false, next: 'refused',
+                        errors: items.map(function (one) {
+                          return String(one);
+                        }) };
+    const messages = Sentence.messagesOf(items);
+    if (messages) {
+      body.messages = messages;
+    }
+    log.debug("Leaving Authn.refusalBody().");
+    return body;
+  }
+
+  /**
+   * A view's own refusal as an answer carries it (#2006): `{ errors,
+   * messages }` where the sentence is a catalog message, so the page draws
+   * it in its language; null for text, which the page draws as it is.
+   *
+   * @param value - the sentence, a `Sentence` or text
+   * @returns the refusal, or null
+   */
+  viewRefusal(value: unknown): any {
+    const { log } = this.deps;
+    log.debug("Entering Authn.viewRefusal().");
+    const out = Sentence.is(value)
+      ? { errors: [String(value)], messages: Sentence.messagesOf([value]) }
+      : null;
+    log.debug("Leaving Authn.viewRefusal().");
+    return out;
+  }
+
+  /**
    * Refuses an act at a second-factor step; the page draws it.
    *
    * @param res - the response
@@ -13144,11 +15426,12 @@ class Authn {
    * @param status - the HTTP status, 400 where left out
    * @returns nothing
    */
-  stepRefused(res: AnyAuthnAnswering, why: string, status?: number): void {
+  stepRefused(res: AnyAuthnAnswering, why: string | Sentence,
+              status?: number): void {
     const { log } = this.deps;
     log.debug("Entering Authn.stepRefused(). " + (status || 400));
-    this.answerJson(res, status || 400, { ok: false, next: 'refused',
-                                          errors: [String(why)] });
+    this.answerJson(res, status || HttpStatus.BAD_REQUEST, this
+      .refusalBody([why]));
     log.debug("Leaving Authn.stepRefused().");
   }
 
@@ -13281,6 +15564,7 @@ class Authn {
     const back = !!(record && record.id);
     if (back) {
       record.screenError = '';
+      delete record.screenErrorMessage;
       delete record.postQuantumRequired;
       delete record.passkeyChallenge;
       record.rememberBrowser = false;
@@ -13300,7 +15584,7 @@ class Authn {
       ? realms.currentPrefix() + LOGIN_PATH + '?authn=' +
         encodeURIComponent(String(record.id))
       : realms.currentPrefix() + '/';
-    this.answerJson(res, 200, { ok: true, next: 'redirect',
+    this.answerJson(res, HttpStatus.OK, { ok: true, next: 'redirect',
                                 location: this.locationOf(res, target) });
     log.debug("Leaving Authn.restartFrom(). " +
               (back ? 'Back to the screen.' : 'To the front door.'));
@@ -13323,9 +15607,8 @@ class Authn {
     const step = this.mfaStepFor(mfaId, 'any');
     if (!step) {
       errorCodes.mark(res, 'STS-AUTHN-0331');
-      this.answerJson(res, 400, { ok: false, next: 'refused', errors: [
-        'This sign-in step has already ended. Start the request again ' +
-        'from the application that sent you here.'] });
+      this.answerJson(res, HttpStatus.BAD_REQUEST, this.refusalBody([
+        Sentence.say('refusals.authn.stepEnded')]));
       log.debug("Leaving Authn.mfaStartOver(). No step.");
       return;
     }
@@ -13353,9 +15636,8 @@ class Authn {
     if (!step || step.expires < Date.now()) {
       pendingPasswordChange.delete(String(changeId || ''));
       errorCodes.mark(res, 'STS-AUTHN-0331');
-      this.answerJson(res, 400, { ok: false, next: 'refused', errors: [
-        'This sign-in step has already ended. Start the request again ' +
-        'from the application that sent you here.'] });
+      this.answerJson(res, HttpStatus.BAD_REQUEST, this.refusalBody([
+        Sentence.say('refusals.authn.stepEnded')]));
       log.debug("Leaving Authn.passwordChangeStartOver(). No step.");
       return;
     }
@@ -13403,11 +15685,12 @@ class Authn {
    * @param status - the HTTP status, 400 where left out
    * @returns nothing
    */
-  refuseAtScreen(res: any, record: any, error: string,
+  refuseAtScreen(res: any, record: any, error: string | Sentence,
                  status?: number): void {
     const { log } = this.deps;
     log.debug("Entering Authn.refuseAtScreen().");
-    this.screenRefused(res, record, error, { status: status || 400 });
+    this.screenRefused(res, record, error, { status: status ||
+                       HttpStatus.BAD_REQUEST });
     log.debug("Leaving Authn.refuseAtScreen().");
   }
 
@@ -13520,8 +15803,8 @@ class Authn {
       username, { amr: ['otp'], acr: '1' }, assessed, { first: 'email' });
     if (second.refused) {
       log.debug("Leaving Authn.finishEmailFirstFactor(). Refused.");
-      return { refused: true, why: second.onRisk ? 'Authentication failed.'
-                                                 : second.refused,
+      return { refused: true, why: second.onRisk
+                 ? Sentence.say('refusals.authn.failed') : second.refused,
                errorCode: second.errorCode || 'STS-AUTHN-0009' };
     }
     if (second.handled) {
@@ -13889,12 +16172,18 @@ class Authn {
     log.debug("Entering Authn.certificateNotHere().");
     const restricted: string[] = Array.isArray(record.allowedMechanisms)
       ? record.allowedMechanisms : [];
-    const why = !authnPolicy.allows('certificate', 'primary')
+    // EITHER KIND (#2031): which this certificate is — a smart card or not —
+    // is known only once it is read, so the offer is drawn while the policy
+    // takes either, and the act asks the one it is.
+    const why = !authnPolicy.allows('certificate', 'primary') &&
+                !authnPolicy.allows('smartCard', 'primary')
       ? 'the authentication policy does not take a certificate as a first ' +
         'factor'
       : (record.lockedUsername ? 'a linking sign-in rests on the password'
-      : (restricted.length ? 'the application names the mechanisms it ' +
-                             'allows'
+      // A list naming `attested-hardware` (#1955) takes a smart-card
+      // certificate: that is the one kind a list may name it by.
+      : (restricted.length && restricted.indexOf('attested-hardware') < 0
+        ? 'the application names the mechanisms it allows'
       : (record.forceKey || record.forcePasswordless
         ? 'a security key or a passkey is demanded'
       : (this.usernamelessRequired(record)
@@ -13905,6 +16194,12 @@ class Authn {
 
   /**
    * The screen's certificate offer: `{ name, mfaNote }`, or null.
+   *
+   * A CERTIFICATE HANDED OFF (#2012, `tls/certificate_handoff.ts`): where
+   * `certSignIn.handoff` is on, the offer also carries `handoff`, the link
+   * to the listener that asks for a certificate, with an empty `name` until
+   * a certificate arrives there; the name is then the holder the listener
+   * found, for this sign-in and this browser, and the act continues as them.
    *
    * @param req - the request for the view, whose connection is read
    * @param record - the pending sign-in
@@ -13917,14 +16212,43 @@ class Authn {
       log.debug("Leaving Authn.certificateOption(). Not taken here.");
       return null;
     }
+    const handoff = this.deps.certificateHandoff();
+    const handed = handoff && record.certificateHandoff
+      ? handoff.resultFor(req, record.id, record.certificateHandoff, false)
+      : null;
+    if (handed && handed.ok) {
+      log.debug("Leaving Authn.certificateOption(). Handed off.");
+      return { name: String(handed.username), mfaNote: !!record.forceMfa };
+    }
     const door = this.deps.certificateDoor();
     const offer = door ? door.screenCertificateOffer(req) : null;
-    if (!offer || !offer.username) {
+    if (offer && offer.username) {
+      log.debug("Leaving Authn.certificateOption(). Offered.");
+      return { name: String(offer.username), mfaNote: !!record.forceMfa };
+    }
+    const link = handoff
+      ? handoff.offer(req, record.id, String(record.certificateHandoff || ''))
+      : null;
+    if (!link) {
       log.debug("Leaving Authn.certificateOption(). No certificate.");
       return null;
     }
-    log.debug("Leaving Authn.certificateOption(). Offered.");
-    return { name: String(offer.username), mfaNote: !!record.forceMfa };
+    if (link.id !== record.certificateHandoff) {
+      record.certificateHandoff = link.id;
+      pending.set(record.id, record);
+    }
+    const refused = handed && !handed.ok ? String(handed.why) : '';
+    // A cross-host door posts the proof; the same-host door stays a link.
+    // The proof is not logged.
+    if (link.proof) {
+      log.debug("Leaving Authn.certificateOption(). A cross-host handoff.");
+      return { name: '', mfaNote: !!record.forceMfa,
+               handoffAction: String(link.handoffAction || ''),
+               proof: String(link.proof), refused: refused };
+    }
+    log.debug("Leaving Authn.certificateOption(). The handoff is offered.");
+    return { name: '', mfaNote: !!record.forceMfa, handoff: link.href,
+             refused: refused };
   }
 
   // THE ACT (#1051): the first factor the screen offered, checked again in
@@ -13944,17 +16268,24 @@ class Authn {
       log.debug("Leaving Authn.certificateSignIn(). Not taken here.");
       errorCodes.mark(res, 'STS-AUTHN-0467');
       return this.screenRefused(res, record,
-        'Signing in with a certificate is not offered for this sign-in.');
+               Sentence.say('refusals.authn.certificateNotOffered'));
     }
+    // A CERTIFICATE HANDED OFF (#2012): the listener's answer for this
+    // sign-in and this browser, once, in place of the connection's.
+    const handoff = this.deps.certificateHandoff();
+    const handed = handoff && record.certificateHandoff
+      ? handoff.resultFor(req, record.id, record.certificateHandoff, true)
+      : null;
     const door = this.deps.certificateDoor();
-    const holder = door ? await door.screenCertificateHolder(req)
-      : { ok: false, code: 'STS-AUTHN-0463',
-          why: 'Signing in with a certificate is not available here.' };
+    const holder = handed ? handed
+      : (door ? await door.screenCertificateHolder(req)
+        : { ok: false, code: 'STS-AUTHN-0463',
+            why: Sentence.say('refusals.authn.certificateUnavailable') });
     if (!holder.ok) {
       log.debug("Leaving Authn.certificateSignIn(). The certificate was " +
                 "refused.");
       errorCodes.mark(res, holder.code || 'STS-AUTHN-0463');
-      return this.screenRefused(res, record, String(holder.why));
+      return this.screenRefused(res, record, holder.why);
     }
     const username = String(holder.username);
     // A PERSON HOMED IN ANOTHER CELL (#98 D9), as the password door does,
@@ -13976,20 +16307,48 @@ class Authn {
       }
     }
     const application = String(record.application || '');
-    const credential = { kind: 'certificate',
-                         id: String(holder.credentialId || '') };
+    // A SMART CARD, OR ANOTHER CERTIFICATE (#2031): the authentication
+    // policy has a row for each, and the offer was drawn while either was
+    // on, before the certificate was read. The act asks the one this
+    // certificate is, from what `tls_server.js` found (`smartCardOf()`).
+    const smartCard = holder.smartCard === true;
+    if (!this.deps.authnPolicy.allows(smartCard ? 'smartCard'
+                                                : 'certificate', 'primary')) {
+      log.info('authn: a certificate sign-in was refused at the screen: ' +
+               'the authentication policy does not take ' +
+               (smartCard ? 'a smart card' : 'a certificate that is not a ' +
+                'smart card') + ' as a first factor.');
+      log.debug("Leaving Authn.certificateSignIn(). Not this kind.");
+      errorCodes.mark(res, 'STS-AUTHN-0593');
+      return this.screenRefused(res, record,
+               Sentence.say('refusals.authn.certificateNotOffered'));
+    }
+    const credential: any = { kind: 'certificate',
+                              id: String(holder.credentialId || ''),
+                              serial: String(holder.serial || '') };
+    if (smartCard) {
+      credential.smartCard = true;
+    }
+    if (holder.cardAuth === true) {
+      credential.cardAuth = true;
+    }
     const assessed = await this.assessSignIn(req, username, record.protocol,
       { application: application, credential: credential,
         // A key may answer as the second factor (#259).
         deviceAwaited: true });
+    // `swk`, or `hwk` (with `sc` for a smart card) where a hardware token's
+    // attestation evidence covers the certificate's key (#1955 P1): the
+    // door's answer, `GET /tls/sign-in`'s rule.
+    const certificateAmr: string[] = Array.isArray(holder.amr) &&
+      holder.amr.length ? holder.amr.map(String) : ['swk'];
     const second = this.beginSecondFactorAfterWallet(req, res, record,
-      username, { amr: ['swk'], acr: '1' }, assessed,
+      username, { amr: certificateAmr, acr: '1' }, assessed,
       { first: 'certificate' });
     if (second.refused) {
       log.debug("Leaving Authn.certificateSignIn(). Refused.");
       errorCodes.mark(res, second.errorCode || 'STS-AUTHN-0009');
-      return this.screenRefused(res, record,
-        second.onRisk ? 'Authentication failed.' : String(second.refused));
+      return this.screenRefused(res, record, second.onRisk
+               ? Sentence.say('refusals.authn.failed') : second.refused);
     }
     if (second.handled) {
       holder.recordVerification();
@@ -14003,7 +16362,7 @@ class Authn {
                    risk: assessed || undefined, credential: credential,
                    method: 'a TLS client certificate on the connection' };
     pending.delete(record.id);
-    const started = this.startSession(res, username, ['swk'], '1',
+    const started = this.startSession(res, username, certificateAmr, '1',
                                       record.protocol, said);
     if (this.refusedSession(res, base, record, username, started, said)) {
       log.debug("Leaving Authn.certificateSignIn(). The session was " +
@@ -14015,6 +16374,126 @@ class Authn {
     log.debug("Leaving Authn.certificateSignIn(). " + username +
               " continued with a certificate.");
     return undefined;
+  }
+
+  /**
+   * The CSRF token of the arrival session, for the certificate continuation
+   * on the public host (#1342). Empty when this browser holds no session.
+   *
+   * @param req - the request
+   * @returns the token, or ''
+   */
+  sessionCsrf(req): string {
+    const { log, websecurity } = this.deps;
+    log.debug("Entering Authn.sessionCsrf().");
+    const found = this.cookieSession(req, SESSION_COOKIE);
+    const token = found && found.id ? websecurity.tokenFor(found.id) : '';
+    log.debug("Leaving Authn.sessionCsrf(). " +
+              (token ? 'A session.' : 'None.'));
+    return token;
+  }
+
+  /**
+   * Replaces `sts_session` with a new handle for a session that already
+   * exists — the direct-name session a certificate sign-in started (#1342).
+   * Does not call `startSession()`.
+   *
+   * @param req - the request, unread
+   * @param res - the response the cookie is written on
+   * @param sid - that session's id
+   * @returns whether the cookie was written
+   */
+  adoptDirectNameSession(req, res, sid): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Authn.adoptDirectNameSession().");
+    void req;
+    // THROUGH THE SESSION WINDOW WHERE IT IS ON (develop run 48407862533,
+    // sts_mtls_direct_name G3 in single-node): `sessionById()` reads as
+    // `cookieSession()` does. A bare `sessions.get()` found nothing there
+    // for the session the direct name had just started, so every accept
+    // was refused (STS-TLS-0074) and the transfer handed back. The write
+    // is still `sessions.set()`, as `noteSessionChanged()` writes.
+    const session = this.sessionById(String(sid || ''));
+    if (!session || !session.id) {
+      log.debug("Leaving Authn.adoptDirectNameSession(). None.");
+      return false;
+    }
+    const value = this.mintSessionHandle(session);
+    sessions.set(session.id, session);
+    this.setCookieHeader(res, this.sessionCookieLine(SESSION_COOKIE, value));
+    log.debug("Leaving Authn.adoptDirectNameSession(). " + session.id);
+    return true;
+  }
+
+  /**
+   * Completes a pending sign-in from a presented certificate handoff
+   * (#1342). The accept door has already checked the continuation and the
+   * browser; this is `certificateSignIn()`, which consumes the handoff.
+   *
+   * **IT ANSWERS, BUT NOT ALWAYS BY THE TIME ITS PROMISE SETTLES.** A
+   * success leaves through `returnToCaller()`, which answers from
+   * `afterSignIn()`'s callback once the attribute sources are read, so
+   * `res.headersSent` can still be false here. The accept door asked
+   * exactly that, sent its own 400 first, and the sign-in's answer met
+   * ERR_HTTP_HEADERS_SENT (develop run 48407862533, sts_mtls_direct_name
+   * F3). So this says whether the answer is this function's to give.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param pendingId - the pending sign-in
+   * @returns true where the sign-in took the answer over (it is sent now
+   *   or will be); false where nothing was pending and the caller answers
+   */
+  async completeCertificateHandoff(req, res, pendingId): Promise<boolean> {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering Authn.completeCertificateHandoff().");
+    const record = this.pendingFor(String(pendingId || ''));
+    if (!record) {
+      errorCodes.mark(res, 'STS-AUTHN-0003');
+      log.debug("Leaving Authn.completeCertificateHandoff(). " +
+                "Nothing pending.");
+      return false;
+    }
+    await this.certificateSignIn(req, res, '', record);
+    log.debug("Leaving Authn.completeCertificateHandoff().");
+    return true;
+  }
+
+  /**
+   * What `GET /authn-api/pending` adds when the mutual-TLS base is set and
+   * `certSignIn.handoff` is on (#1342): a navigation token and the form
+   * action on the direct name. Either condition alone adds nothing. The
+   * token is not a view member. It is bound to this browser's arrival
+   * session (#2478), so the transfer it starts can be accepted only here;
+   * a browser holding no session is offered none.
+   *
+   * @param req - the shell's request, whose `sts_session` the token binds
+   * @returns `{ view }` and, when offered, `navigationToken` and
+   *   `signInAction`
+   */
+  certificateNavigation(req): any {
+    const { log } = this.deps;
+    log.debug("Entering Authn.certificateNavigation().");
+    const base = String(config.value('global.mtlsBaseUrl') || '')
+      .trim().replace(/\/+$/, '');
+    const handoff = this.deps.certificateHandoff();
+    const on = !!(handoff && handoff.enabled && handoff.enabled());
+    const view: any = { screen: false };
+    if (!base || !on) {
+      log.debug("Leaving Authn.certificateNavigation(). No control.");
+      return { view: view };
+    }
+    const arrival = this.cookieSession(req, SESSION_COOKIE);
+    const token = String(handoff.issueNavigationToken(
+      String((arrival && arrival.id) || '')) || '');
+    if (!token) {
+      log.debug("Leaving Authn.certificateNavigation(). No token.");
+      return { view: view };
+    }
+    const action = base + realms.currentPrefix() + '/tls/sign-in';
+    view.certificate = { name: '', signInAction: action };
+    log.debug("Leaving Authn.certificateNavigation(). Offered.");
+    return { view: view, navigationToken: token, signInAction: action };
   }
 
   // Is a self-service password reset offered in this realm (#63)? Asked of
@@ -14136,7 +16615,7 @@ class Authn {
       return !restricted.length || restricted.indexOf(id) >= 0;
     };
     const screenOffered = offers('password') || offers('password-mfa') ||
-      offers('webauthn');
+      offers('webauthn') || offers('attested-hardware');
     const passwordFirst = policy.allows('password', 'primary') &&
       (offers('password') || offers('password-mfa'));
     // A PASSKEY AND NO USERNAME (#474), where `passkeyOffered()` says so and
@@ -14154,12 +16633,23 @@ class Authn {
     // page's refusal, `screenRefused()`). English, as every refusal (#539).
     const error = [String(problem || ''), String(record.screenError || '')]
       .filter(Boolean).join(' ');
+    // THE SAME SENTENCES AS AN ANSWER CARRIES THEM (#2006), where the
+    // refusal left a catalog message on the record: the browser draws
+    // `error` from these in the page's language, and the configuration's
+    // problem, which is the operator's text, as it is.
+    const said = record.screenErrorMessage && record.screenError
+      ? { errors: [String(problem || ''), String(record.screenError)]
+            .filter(Boolean),
+          messages: (problem ? [null] : [])
+            .concat([record.screenErrorMessage]) }
+      : null;
     const view = {
       id: String(record.id),
       base: baseUrlOf(req),
       protocol: String(record.protocol || ''),
       application: String(record.application || ''),
       error: error,
+      refusal: said,
       locked: locked,
       hint: String(record.hint || ''),
       // The form: drawn at all, and with a password field.
@@ -14178,6 +16668,12 @@ class Authn {
                  via: String(record.mechanismVia || '') },
       // "REMEMBER THIS BROWSER" (#265), where the realm offers it.
       remember: !!this.deps.browserDevices().enabled() && !locked,
+      // THE ROLE BOX (#1072, rcbj's decision 2): drawn on every sign-in to
+      // an application where the realm defines a dynamic role and neither
+      // `roles.dynamicSelection` nor the application turns it off. It says
+      // nothing about this person: whether they are eligible for anything
+      // is asked only once they have signed in.
+      chooseRoles: !locked && this.roleBoxOffered(record.application),
       // THE THIRD BUTTON, "Continue without signing in" (2026-09-05), only
       // while `authn.unauthenticatedSessions` is on.
       anonymous: !!config.value('authn.unauthenticatedSessions') &&
@@ -14506,7 +17002,7 @@ class Authn {
     // there, as it followed the 303.
     if (this.answersJson(res)) {
       const post = !!(origin && origin.method === 'POST' && origin.form);
-      this.answerJson(res, 200, { ok: true, next: 'home-cell', form: {
+      this.answerJson(res, HttpStatus.OK, { ok: true, next: 'home-cell', form: {
         method: post ? 'POST' : 'GET',
         action: origin ? String(origin.url) : realms.currentPrefix() + '/',
         fields: post ? origin.form : {} } });
@@ -14515,7 +17011,8 @@ class Authn {
     }
     if (!origin || origin.method !== 'POST' || !origin.form) {
       log.debug("Leaving Authn.sendHome(). A redirect.");
-      res.redirect(303, origin ? origin.url : realms.currentPrefix() + '/');
+      res.redirect(HttpStatus.SEE_OTHER, origin ? origin.url : realms
+        .currentPrefix() + '/');
       return;
     }
     // A POST START IS RE-POSTED FROM A PAGE WITH A REAL BUTTON, the way a
@@ -14536,7 +17033,7 @@ class Authn {
       application: record ? record.application : '',
       uiLocales: record ? record.uiLocales : '' });
     log.debug("Leaving Authn.sendHome(). A re-post.");
-    res.status(200).type('html').send(
+    res.status(HttpStatus.OK).type('html').send(
       '<!DOCTYPE html><html' + PageLocale.htmlAttributes(t) +
       '><head><meta charset="utf-8">' +
       '<title>' + esc(t.text('authn.home.title')) + '</title></head><body>' +
@@ -14554,11 +17051,13 @@ class Authn {
   //
   // SCRIPT IS REQUIRED (rcbj on #569 and #571): no form is drawn here for a
   // browser without it — the `<noscript>` says so — and no submit button
-  // stands in for the script. The policy is the shell's: `script-src
-  // 'self'` (the bundle, and `/authn/fingerprint.js` where the realm turns
-  // the fingerprint on), `connect-src 'self'` (the API, `/web` and the
-  // language chooser are this service's own paths on this listener: `/authn`
-  // and `/authn-api` are one application, #472), `style-src 'self'` (the
+  // stands in for the script. The policy is the shell's: `script-src`
+  // the bundle's hash and this response's nonce (ASVS 5.0.0 3.4.3, #2402;
+  // the nonce also admits `/authn/fingerprint.js`, which the bundle loads
+  // where the realm turns the fingerprint on), `connect-src 'self'` (the
+  // API, `/web` and the language chooser are this service's own paths on
+  // this listener: `/authn` and `/authn-api` are one application, #472),
+  // `style-src 'self'` (the
   // card from `/web/card.css`, nothing inline), `frame-ancestors` re-added by
   // `app.contentSecurityPolicy()` whatever is asked. A WebAuthn ceremony
   // needs nothing more.
@@ -14583,13 +17082,21 @@ class Authn {
   signInShell(req, res, application: string, person?: string): void {
     const { log, app } = this.deps;
     log.debug("Entering Authn.signInShell().");
-    // THE CLIENT'S LOGO (#1300) is loaded by the browser from the client's
-    // own address, so this page's `img-src` names exactly that origin —
-    // the shell is drawn per request, for one pending sign-in's
-    // application, which is why the policy can say so here rather than
-    // allowing every https image on every sign-in page.
+    // THE CLIENT'S LOGO (#1300, #1329) is loaded by the browser from the
+    // client's own address. This page's `img-src` names every https origin
+    // of the untagged logo and of every language-tagged one: the shell is
+    // drawn per request, and the document is not reloaded when the page's
+    // language changes, so every origin is named here rather than allowing
+    // every https image on every sign-in page.
     const shown = this.clientDisplay(application);
+    // THE NOTICE IN THE REQUEST'S LANGUAGE (#2220): the sign-in's own
+    // negotiation — `ui_locales`, the person, the chooser, Accept-Language,
+    // the application's locale policy — from the `browser` catalog.
+    const t = ShellDocument.translator({ application: application || '',
+                                         username: person || '' });
+    const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
+      scripts: shellScripts,
       title: 'Sign in — IYA STS',
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
                     ['data-sts-step-fragment',
@@ -14601,16 +17108,19 @@ class Authn {
       script: SIGNIN_SCRIPT_PATH,
       open: '<div class="card">',
       close: '</div>',
-      noscript: '<h1>Sign in</h1><div class="err">This sign-in page is a ' +
+      noscript: '<h1>' + ShellDocument.said(t, 'browser.noscript.signin.title',
+        'Sign in') + '</h1><div class="err">' + ShellDocument.said(t,
+        'browser.noscript.signin', 'This sign-in page is a ' +
         'script that runs in your browser, and with scripts blocked there ' +
-        'is nothing it can show. Allow scripts for this page to sign in.' +
+        'is nothing it can show. Allow scripts for this page to sign in.') +
         '</div>',
+      translator: t,
       loading: '<p class="sub">Loading&hellip;</p>'
     });
-    ShellDocument.serve(app, req, res, html,
+    ShellDocument.serve(app, req, res, html, shellScripts,
                         { csp: { 'style-src': "'self'" },
-                          images: shown && shown.logoOrigin
-                            ? [shown.logoOrigin] : [] });
+                          images: this.deps.applications
+                            .clientDisplayImageOrigins(shown) });
     log.debug("Leaving Authn.signInShell().");
   }
 
@@ -14618,16 +17128,18 @@ class Authn {
   // WHO IS ASKING (#1300): what the sign-in pages and the consent screen show
   // about the OAuth client a sign-in is for — OpenID Connect Registration
   // section 2's `logo_uri`, `policy_uri` and `tos_uri`, read by
-  // `applications.clientDisplayOf()`, which holds each to https again. Null
-  // for a sign-in with no application, one that is not an OAuth client (a
-  // SAML service provider's entity ID answers to no client_id) and a client
-  // that registered none of the three, and the pages then draw nothing.
+  // `applications.clientDisplayOf()`, which holds each to https again, and
+  // the language-tagged members as lists the browser picks from (#1329).
+  // Null for a sign-in with no application, one that is not an OAuth client
+  // (a SAML service provider's entity ID answers to no client_id) and a
+  // client that registered none of the three and no translation, and the
+  // pages then draw nothing.
   // ===========================================================================
   /**
    * What the sign-in pages show about the client a sign-in is for.
    *
    * @param application - the pending sign-in's application, or ''
-   * @returns `{ name, logo, logoOrigin, policy, tos }`, or null
+   * @returns the display `clientDisplayOf()` answers, or null
    */
   clientDisplay(application: unknown): any {
     const { log, applications } = this.deps;
@@ -14783,12 +17295,12 @@ class Authn {
     if (!res.headersSent && typeof res.status === 'function') {
       errorCodes.mark(res, code);
       res.set('Retry-After', '5');
-      this.answerJson(res, 503, {
+      const said = Sentence.say('refusals.authn.accountsUnread');
+      this.answerJson(res, HttpStatus.SERVICE_UNAVAILABLE, {
         ok: false, error: 'unavailable',
         error_description: 'This browser\'s accounts could not be read. ' +
                            'Try again.',
-        errors: ['This browser\'s accounts could not be read just now. ' +
-                 'Try again in a moment.'] });
+        errors: [String(said)], messages: Sentence.messagesOf([said]) });
     } else {
       errorCodes.mark(res, code);
     }
@@ -14840,8 +17352,7 @@ class Authn {
     const { log, errorCodes } = this.deps;
     log.debug("Entering Authn.accountsRefused(). " + code);
     errorCodes.mark(res, code);
-    this.answerJson(res, status, { ok: false, next: 'refused',
-                                   errors: [String(why)] });
+    this.answerJson(res, status, this.refusalBody([why]));
     log.debug("Leaving Authn.accountsRefused().");
   }
 
@@ -14856,7 +17367,7 @@ class Authn {
                                             .split('?')[0],
                                           record.id);
     const target = AccountSets.withTicket(record.returnTo, ticket);
-    this.answerJson(res, 200, { ok: true, next: 'redirect',
+    this.answerJson(res, HttpStatus.OK, { ok: true, next: 'redirect',
                                 location: this.locationOf(res, target) });
     log.debug("Leaving Authn.resumeAs().");
   }
@@ -14877,7 +17388,7 @@ class Authn {
       record.hint = String(hint || '');
       pending.set(record.id, record);
     }
-    this.answerJson(res, 200, { ok: true, next: 'redirect',
+    this.answerJson(res, HttpStatus.OK, { ok: true, next: 'redirect',
                                 location: this.locationOf(res, after) });
     log.debug("Leaving Authn.onToSignIn().");
   }
@@ -14919,9 +17430,8 @@ class Authn {
       log.info(errorCodes.tag('STS-AUTHN-0348') + 'authn: an act at the ' +
                'account picker carried an account set cookie that opens ' +
                'no set — another selection rotated it — and was refused.');
-      this.accountsRefused(res, 409, 'STS-AUTHN-0348',
-        'The accounts in this browser changed in another tab. Choose ' +
-        'again.');
+      this.accountsRefused(res, HttpStatus.CONFLICT, 'STS-AUTHN-0348',
+        Sentence.say('refusals.authn.accountsChanged'));
       log.debug("Leaving Authn.accountsAct(). A stale set cookie.");
       return;
     }
@@ -14936,9 +17446,8 @@ class Authn {
     if (body.action === 'another') {
       const live = row ? this.liveAccountCount(row, null) : 0;
       if (live >= AccountSets.maxAccounts()) {
-        this.accountsRefused(res, 409, 'STS-AUTHN-0340',
-          'This browser is already signed in to ' + live + ' accounts, the ' +
-          'most it may hold. Sign out of one of them first.');
+        this.accountsRefused(res, HttpStatus.CONFLICT, 'STS-AUTHN-0340',
+          Sentence.say('refusals.authn.accountsFull', { count: live }));
         log.debug("Leaving Authn.accountsAct(). Full.");
         return;
       }
@@ -14948,16 +17457,15 @@ class Authn {
     }
     if (body.action === 'forget') {
       if (liveSid) {
-        this.accountsRefused(res, 409, 'STS-AUTHN-0347',
-          'That account is still signed in. Sign it out first; only a ' +
-          'signed-out account can be forgotten.');
+        this.accountsRefused(res, HttpStatus.CONFLICT, 'STS-AUTHN-0347',
+          Sentence.say('refusals.authn.accountStillSignedIn'));
         log.debug("Leaving Authn.accountsAct(). Live.");
         return;
       }
       const entry = row && row.remembered ? row.remembered[key] : null;
       if (!row || !AccountSets.forget(row, key)) {
-        this.accountsRefused(res, 409, 'STS-AUTHN-0345',
-          'That account is not one this browser remembers.');
+        this.accountsRefused(res, HttpStatus.CONFLICT, 'STS-AUTHN-0345',
+          Sentence.say('refusals.authn.accountNotRemembered'));
         log.debug("Leaving Authn.accountsAct(). Not remembered.");
         return;
       }
@@ -14972,7 +17480,7 @@ class Authn {
         detail: { accountSet: row.id, sub: String((entry && entry.sub) || ''),
                   sessionId: '' }
       });
-      this.answerJson(res, 200, { ok: true, next: 'stay' });
+      this.answerJson(res, HttpStatus.OK, { ok: true, next: 'stay' });
       log.debug("Leaving Authn.accountsAct(). Forgotten.");
       return;
     }
@@ -14985,9 +17493,8 @@ class Authn {
         return;
       }
       stats.recordAccountChoice('selectFailed');
-      this.accountsRefused(res, 409, 'STS-AUTHN-0345',
-        'That account is no longer signed in here. Choose it again to sign ' +
-        'in, or choose another.');
+      this.accountsRefused(res, HttpStatus.CONFLICT, 'STS-AUTHN-0345',
+        Sentence.say('refusals.authn.accountNoLongerSignedIn'));
       log.debug("Leaving Authn.accountsAct(). Not live.");
       return;
     }
@@ -14998,9 +17505,8 @@ class Authn {
                                          this.accountSessionRead(liveSid).session);
     if (!session) {
       stats.recordAccountChoice('selectFailed');
-      this.accountsRefused(res, 409, 'STS-AUTHN-0345',
-        'That account\'s session has just ended. Choose it again to sign ' +
-        'in, or choose another.');
+      this.accountsRefused(res, HttpStatus.CONFLICT, 'STS-AUTHN-0345',
+        Sentence.say('refusals.authn.accountSessionEnded'));
       log.debug("Leaving Authn.accountsAct(). Ended meanwhile.");
       return;
     }
@@ -15168,7 +17674,19 @@ class Authn {
       errorCodes.mark(res, 'STS-AUTHN-0201');
       log.debug("Leaving Authn.finishPasswordSignIn(). Disabled.");
       return this.screenRefused(res, record,
-        'Authentication failed for ' + username + '.');
+        Sentence.say('refusals.authn.failedFor', { username: username }));
+    }
+    // A REGISTRATION STATUS THAT BLOCKS (#1395's review), asked for the
+    // same reason and with the same sentence: a pending person is not
+    // walked through a ceremony whose session would be refused.
+    if (RegistrationGate.blocks(username)) {
+      log.info(errorCodes.tag('STS-SREG-0014') + 'authn: a sign-in for "' +
+               username + '" was refused: the registration status blocks ' +
+               'authentication.');
+      errorCodes.mark(res, 'STS-SREG-0014');
+      log.debug("Leaving Authn.finishPasswordSignIn(). Registration.");
+      return this.screenRefused(res, record,
+        Sentence.say('refusals.authn.failedFor', { username: username }));
     }
 
     // THE ROLE GATE, AND IT IS ASKED BEFORE THE SECOND FACTOR RATHER THAN AFTER
@@ -15224,8 +17742,9 @@ class Authn {
     //     below, as it asks for a second factor anybody is configured for.
     //     The assessment rides on the step, and the finisher's session is
     //     decided on it again with both factors, which the policy permits.
-    //   * REFUSE: "Authentication failed", and nothing else — the level and
-    //     the signals are for the audit row, never for the screen.
+    //   * REFUSE: the password was accepted and the sign-in was refused by
+    //     policy (#1389). The level and the signals stay on the audit row.
+    //     A protocol client is told the generic refusal.
     // -----------------------------------------------------------------------
     const assessment = await this.assessSignIn(req, username,
       record.protocol, { application: String(record.application || ''),
@@ -15263,7 +17782,8 @@ class Authn {
       errorCodes.mark(res, 'STS-RISK-0016');
       log.debug("Leaving Authn.finishPasswordSignIn(). Refused on risk.");
       return this.screenRefused(res, record,
-        'Authentication failed for ' + username + '.');
+        Sentence.say('refusals.authn.policyRefusedPassword',
+                     { username: username }));
     }
     if (!roleAnswer.allowed && roleAnswer.risk && !roleAnswer.risk.observed) {
       riskFactor = roleAnswer.risk.factor;
@@ -15277,7 +17797,7 @@ class Authn {
                                                : 'STS-AUTHN-0009');
       log.debug("Leaving Authn.finishPasswordSignIn().");
       return this.screenRefused(res, record,
-        roleAnswer.why);
+        roleAnswer.said || roleAnswer.why);
     }
 
     // The security key, in whichever role. On the second-factor path the
@@ -15335,7 +17855,8 @@ class Authn {
     // configured factor: somebody who knows the password — which is what an
     // elevated risk suspects — must not be handed a ceremony that registers
     // their own authenticator. So a person holding nothing that answers the
-    // demand is refused, and told nothing more than any refusal says.
+    // demand is refused. The screen says the password was accepted and the
+    // sign-in was then refused by policy (#1389).
     // -----------------------------------------------------------------------
     // Only an mfa-role key answers (#898): the step minted below offers only
     // those, so a primary passkey counted here handed its holder the
@@ -15343,7 +17864,7 @@ class Authn {
     const holdsKey = enrolled.mfaKeys > 0;
     if (riskFactor && ((riskFactor === 'security-key' && !holdsKey) ||
                        (riskFactor !== 'security-key' && !holdsKey &&
-                        !enrolled.totp))) {
+                        !enrolled.oneTimeCode))) {
       log.info('authn: the issuance policy asks "' + username + '" for a ' +
                riskFactor + ' on risk, and they hold none; refused.');
       this.settleRisk(risk, { decision: riskDecision,
@@ -15353,7 +17874,8 @@ class Authn {
       log.debug("Leaving Authn.finishPasswordSignIn(). No factor to step " +
                 "up with.");
       return this.screenRefused(res, record,
-        'Authentication failed for ' + username + '.');
+        Sentence.say('refusals.authn.policyRefusedPassword',
+                     { username: username }));
     }
     const riskChoice = riskFactor === 'security-key' ? 'webauthn'
       : (riskFactor ? (enrolled.secondFactor ||
@@ -15376,8 +17898,7 @@ class Authn {
       errorCodes.mark(res, 'STS-AUTHN-0204');
       log.debug("Leaving Authn.finishPasswordSignIn(). No key to present.");
       return this.screenRefused(res, record,
-        'This request needs a passkey, and this account holds none. Add ' +
-        'one at /portal/keys and sign in again.');
+               Sentence.say('refusals.authn.passkeyNeededNoneHeld'));
     }
     let factor = passwordless || record.forceKey ||
                  riskFactor === 'security-key'
@@ -15472,11 +17993,9 @@ class Authn {
       errorCodes.mark(res, 'STS-AUTHN-0171');
       log.debug("Leaving Authn.finishPasswordSignIn(). Passwordless under a " +
                 "requirement.");
-      return this.screenRefused(res, record,
-        'A second factor is required ' + (requirement.byUser
-          ? 'for this account' : 'in this realm') + ', and a security key on ' +
-        'its own is one factor. Sign in with your password; you will be ' +
-        'asked for your second factor, or to set one up.');
+      return this.screenRefused(res, record, requirement.byUser
+               ? Sentence.say('refusals.authn.keyAloneAccountNeedsTwo')
+               : Sentence.say('refusals.authn.keyAloneRealmNeedsTwo'));
     }
     if (requirement.required && !factor && !skippedSecondFactor) {
       // Only the ones the application allows (#475).
@@ -15491,8 +18010,7 @@ class Authn {
         log.debug("Leaving Authn.finishPasswordSignIn(). Nothing the " +
                   "application allows can be enrolled.");
         return this.screenRefused(res, record,
-          'A second factor is required, and none that this application ' +
-          'accepts can be set up here. Ask an administrator.');
+                 Sentence.say('refusals.authn.secondFactorNoneForApplication'));
       }
       if (!offered.totp && !offered.webauthn) {
         log.warn(errorCodes.tag('STS-AUTHN-0172') +
@@ -15506,9 +18024,7 @@ class Authn {
         log.debug("Leaving Authn.finishPasswordSignIn(). Nothing can be " +
                   "enrolled.");
         return this.screenRefused(res, record,
-          'A second factor is required for this account and none can be set ' +
-          'up here: authenticator apps and security keys are both switched ' +
-          'off in this realm. Ask an administrator.');
+                 Sentence.say('refusals.authn.secondFactorNoneInRealm'));
       }
       pending.delete(record.id);
       const setupId = randomId(24);
@@ -15606,14 +18122,23 @@ class Authn {
         // rather than at the page so that the link cannot offer a factor the
         // person does not have.
         // Under a demand for a key there is no other mechanism to offer.
-        alternate: record.forceKey || riskFactor === 'security-key' ? ''
-          : (factor === 'webauthn' && enrolled.totp) ? 'totp'
+        // NOR ON A PASSWORDLESS STEP (ASVS 5.0.0 6.3.8, 2026-11-30), here and
+        // in `email` below: a one-time code and an emailed factor are never
+        // a first factor (their finishers build `amr` on a `pwd` nobody
+        // typed), so a link to one from a passkey used in place of a
+        // password was a sign-in on that code alone claiming two factors —
+        // and, drawn only for a person who holds one, it told a stranger who
+        // holds a passkey and what else. The recovery code is the exception
+        // (rcbj on #2331), set for every passwordless step alike below.
+        alternate: passwordless || record.forceKey ||
+                   riskFactor === 'security-key' ? ''
+          : (factor === 'webauthn' && enrolled.oneTimeCode) ? 'totp'
           : ((factor === 'totp' && enrolled.mfaKeys > 0) ? 'webauthn' : ''),
         // THE EMAILED FACTOR AS A WAY ROUND THE ONE ASKED FOR (#64): `code`
         // or `link` where the person holds it and it is not already the
         // factor asked for. Never under a demand for a key, and never on
         // risk — an email answers neither (D1).
-        email: record.forceKey || riskFactor ||
+        email: passwordless || record.forceKey || riskFactor ||
                String(factor).indexOf('email-') === 0
           ? '' : (enrolled.mailFactor ? enrolled.mailFactor.held : ''),
         // THE WAY OUT WHEN NEITHER MECHANISM IS TO HAND (2026-09-10). Resolved
@@ -15629,8 +18154,8 @@ class Authn {
         // One field carrying both would make *what is this person's second
         // factor* a question with a wrong answer.
         // And no recovery code, which is not a key either.
-        backup: !record.forceKey && riskFactor !== 'security-key' &&
-                enrolled.backupCodes
+        backup: !passwordless && !record.forceKey &&
+                riskFactor !== 'security-key' && enrolled.backupCodes
           ? enrolled.backupCodes.remaining > 0 : false,
         // Which role, carried on the pending record rather than re-read from
         // the POST at the other end: that POST is the browser's ceremony result
@@ -15653,6 +18178,15 @@ class Authn {
         expires: Date.now() + this.mfaStepTtlMs()
       });
       this.narrowStep(pendingMfa.get(mfaId));
+      // THE RECOVERY CODE ON A PASSWORDLESS STEP (rcbj on #2331): offered
+      // on every such step alike, after the narrowing, which reads this
+      // person's policies and codes and so would draw it for some holders
+      // and not others — what a decoy step could not copy.
+      if (passwordless) {
+        const minted = pendingMfa.get(mfaId);
+        minted.backup = this.passwordlessRecoveryOffered();
+        pendingMfa.set(mfaId, minted);
+      }
       pendingMfa.forEach(function (v, k) {
         if (v.expires < Date.now()) pendingMfa.delete(k);
       });
@@ -15768,8 +18302,15 @@ class Authn {
   passwordChangeView(changeId, step): any {
     const { log } = this.deps;
     log.debug("Entering Authn.passwordChangeView().");
-    const view = { id: String(changeId), username: String(step.username),
-                   notice: String(step.notice || '') };
+    const view: any = { id: String(changeId),
+                        username: String(step.username),
+                        notice: String(step.notice || '') };
+    // The notice as an answer carries it (#2006), drawn in the page's
+    // language.
+    if (step.notice && step.noticeMessage) {
+      view.noticeRefusal = { errors: [String(step.notice)],
+                             messages: [step.noticeMessage] };
+    }
     log.debug("Leaving Authn.passwordChangeView().");
     return view;
   }
@@ -15895,7 +18436,9 @@ class Authn {
     if (enrolled && enrolled.mfaKeys > 0 &&
         allowed.indexOf('securityKey') >= 0) {
       out = 'webauthn';
-    } else if (enrolled && enrolled.totp && allowed.indexOf('totp') >= 0) {
+    } else if (enrolled && enrolled.oneTimeCode &&
+               ((enrolled.totp && allowed.indexOf('totp') >= 0) ||
+                (enrolled.hotp && allowed.indexOf('hotp') >= 0))) {
       out = 'totp';
     } else if (mail === 'code' && allowed.indexOf('emailCode') >= 0 &&
                authnPolicy.active('emailCode', 'second-factor')) {
@@ -15913,7 +18456,9 @@ class Authn {
                              demand: string) {
     const { log, errorCodes } = this.deps;
     log.debug('Entering Authn.narrowSecondFactor(). ' + factor);
-    const answer = { factor: factor, thenEnrol: false, refused: '', why: '' };
+    const answer: { factor: string; thenEnrol: boolean; refused: string;
+                    why: string | Sentence } = {
+      factor: factor, thenEnrol: false, refused: '', why: '' };
     if (mfaLib.allowsStepFactor(allowed, factor)) {
       log.debug('Leaving Authn.narrowSecondFactor(). Allowed as it is.');
       return answer;
@@ -15932,9 +18477,7 @@ class Authn {
                'allows only ' + allowed.join(', ') + ', none of which they ' +
                'hold to answer it; refused.');
       answer.refused = 'STS-AUTHN-0307';
-      answer.why = 'This sign-in needs a second factor that this ' +
-        'application does not accept, or one you have not set up. Ask an ' +
-        'administrator.';
+      answer.why = Sentence.say('refusals.authn.secondFactorDemandUnmet');
       log.debug('Leaving Authn.narrowSecondFactor(). A demand it cannot ' +
                 'meet.');
       return answer;
@@ -15951,9 +18494,7 @@ class Authn {
                allowed.join(', ') + '), and none of those can be set up at ' +
                'sign-in; refused.');
       answer.refused = 'STS-AUTHN-0306';
-      answer.why = 'This application accepts a second factor you have not ' +
-        'set up, and none that it accepts can be set up here. Ask an ' +
-        'administrator.';
+      answer.why = Sentence.say('refusals.authn.secondFactorNoneToEnrol');
       log.debug('Leaving Authn.narrowSecondFactor(). Nothing to enrol.');
       return answer;
     }
@@ -16030,12 +18571,10 @@ class Authn {
     if (!offered.totp && !offered.webauthn) {
       // The realm switched both off since the step was minted.
       log.debug('Leaving Authn.enrolAfterProof(). Nothing to enrol now.');
-      const why = 'This application accepts a second factor you have not ' +
-        'set up, and none that it accepts can be set up here. Ask an ' +
-        'administrator.';
+      const why = Sentence.say('refusals.authn.secondFactorNoneToEnrol');
       errorCodes.mark(res, 'STS-AUTHN-0306');
       if (this.answersJson(res)) {
-        this.stepRefused(res, why, 400);
+        this.stepRefused(res, why, HttpStatus.BAD_REQUEST);
       } else {
         errorCodes.mark(res, 'STS-AUTHN-0306');
         oauthError(res, 400, 'access_denied', why);
@@ -16214,6 +18753,218 @@ class Authn {
   }
 
   // ---------------------------------------------------------------------------
+  // THE DECOY PASSKEYS OF A NAME THAT HOLDS NONE (ASVS 5.0.0 6.3.8,
+  // 2026-11-30).
+  //
+  // In product the named passwordless sign-in refused a name holding no
+  // passkey BEFORE any ceremony (STS-AUTHN-0206) and drew the assertion for
+  // anybody holding one, so typing a name told a stranger whether that
+  // person signs in with a passkey. The refusal itself stays — it is what
+  // stops enrol-on-first-use handing the account to whoever named it — but
+  // what the browser is shown is now an ASSERTION for every name: the real
+  // `allowCredentials` for a holder, and for anybody else (a name nobody
+  // has, or a person with no passkey) the credential ids below, which
+  // WebAuthn Level 3 section 14.6.2 recommends.
+  //
+  // **DETERMINISTIC**, so asking twice for one name shows the same list:
+  // random ids would differ between two requests where a holder's never do.
+  // An HMAC under the service's keyed-digest key (`keystore.keyedDigest()`,
+  // the blind-index key that is never rotated, so the list does not change
+  // under a KEK rotation either), over the realm and the name as the
+  // directory compares it. Where no digest key is held (a run with no KEK),
+  // an HMAC through `common/crypto.js` under a key this process drew, which
+  // is stable for as long as the process is — a restart is not something a
+  // caller can tell from a holder's key being replaced.
+  //
+  // **SHAPED LIKE REAL ONES**: one passkey, or two (one in four names) as a
+  // person holding a classical and a post-quantum one does; each id 16, 20,
+  // 32 or 64 bytes, the lengths platform credential managers and security
+  // keys produce. Where the passkey policy offers one choice per passkey
+  // (`aggregateDevices` off) the list is always one, because two would have
+  // to be drawn as a choice by NAME, and a name cannot be invented that
+  // looks like one a person gave their key.
+  //
+  // **NONE OF THEM CAN SIGN ANYBODY IN**: a step minted with them is a
+  // `decoy`, and `mfaWebauthnAct()` refuses whatever comes back for it with
+  // the sentence a holder's failed assertion gets, recording STS-AUTHN-0206.
+  // ---------------------------------------------------------------------------
+  /**
+   * The decoy passkeys shown for a name that holds none (ASVS 5.0.0 6.3.8).
+   *
+   * @param username - the name typed
+   * @returns `[{ credentialId }]`, one or two, stable for the name
+   */
+  decoyPasskeys(username: string): Array<{ credentialId: string }> {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering Authn.decoyPasskeys().");
+    const name = String(username || '').trim().normalize('NFC')
+      .toLowerCase();
+    const base = String(realms.currentId() || '') + '\n' + name;
+    const block = function (text: string): Buffer {
+      log.debug("Entering block().");
+      const keyed = keystore.keyedDigest('passkey-decoy', text);
+      if (keyed) {
+        log.debug("Leaving block(). The digest key.");
+        return Buffer.from(String(keyed), 'base64url');
+      }
+      if (!decoyProcessKey) {
+        decoyProcessKey = stsCrypto.randomBytes(32);
+      }
+      log.debug("Leaving block(). The process's key.");
+      return Buffer.from(String(stsCrypto.hmac('sha256', decoyProcessKey,
+                                                text, 'base64url')),
+                         'base64url');
+    };
+    const seed = block(base);
+    const count = this.deps.passkeyPolicy.aggregatesDevices() &&
+                  seed[0] % 4 === 0 ? 2 : 1;
+    const out: Array<{ credentialId: string }> = [];
+    for (let i = 0; i < count; i += 1) {
+      const length = DECOY_ID_LENGTHS[seed[1 + i] &
+                                      (DECOY_ID_LENGTHS.length - 1)];
+      const parts: Buffer[] = [];
+      let have = 0;
+      for (let j = 0; have < length; j += 1) {
+        const part = block(base + '\n' + i + '\n' + j);
+        parts.push(part);
+        have += part.length;
+      }
+      out.push({ credentialId: Buffer.concat(parts).subarray(0, length)
+        .toString('base64url') });
+    }
+    log.debug("Leaving Authn.decoyPasskeys(). " + out.length);
+    return out;
+  }
+
+  // THE DECOY STEP ITSELF: the passwordless step `finishPasswordSignIn()`
+  // mints for a holder, in the same register and with the same members —
+  // nothing a holder's step offers beside the ceremony (no other factor, no
+  // recovery code, no emailed factor: a passwordless step offers none of
+  // them, below) — and answered with the same `next: mfa` to the same page.
+  // `decoy` is what `webauthnFacts()` draws the decoy keys from and what
+  // `mfaWebauthnAct()` refuses. THE SAME DIRECTORY READS AS A HOLDER'S PATH
+  // are made and their answers dropped (the account state, the requirement
+  // for two factors, the second factors the application allows), so the
+  // two paths cost the same lookups; the holder's risk assessment and
+  // issuance policy are not asked for a name that will not sign in, and
+  // that difference is the one left.
+  private beginDecoyPasskeyStep(res: any, record: any,
+                                username: string): void {
+    const { log, stsCrypto, randomId, credentials } = this.deps;
+    log.debug("Entering Authn.beginDecoyPasskeyStep().");
+    void this.deps.accountState.isDisabled(username);
+    void credentials.mfaRequirementFor(username);
+    void this.mfaAllowedFor(String(record.application || ''), username);
+    pending.delete(record.id);
+    const mfaId = randomId(24);
+    pendingMfa.set(mfaId, {
+      authn: record, username: username,
+      challenge: stsCrypto.randomBytes(32).toString('base64url'),
+      factor: 'webauthn', alternate: '', email: '',
+      backup: this.passwordlessRecoveryOffered(),
+      passwordless: true, risk: undefined, riskKey: false,
+      mfaAllowed: [], thenEnrol: false, atSignIn: true, decoy: true,
+      expires: Date.now() + this.mfaStepTtlMs()
+    });
+    pendingMfa.forEach(function (v, k) {
+      if (v.expires < Date.now()) {
+        pendingMfa.delete(k);
+      }
+    });
+    this.stepAnswer(res, 'mfa', 'webauthn', mfaId, WEBAUTHN_PATH, 'mfa');
+    log.debug("Leaving Authn.beginDecoyPasskeyStep().");
+  }
+
+  // THE ONE ANSWER (ASVS 5.0.0 6.3.8): what a decoy step's assertion and a
+  // holder's that did not verify are both told at the named passwordless
+  // sign-in in product — one sentence, the step's page again (400), the
+  // step kept, so a person whose authenticator misfired may try again.
+  private genericPasskeyRefusal(res: any): void {
+    const { log } = this.deps;
+    log.debug("Entering Authn.genericPasskeyRefusal().");
+    this.stepRefused(res, Sentence.say('refusals.authn.passkeyNotAccepted'));
+    log.debug("Leaving Authn.genericPasskeyRefusal().");
+  }
+
+  // THE NAME A RECOVERY CODE'S ATTEMPTS ARE COUNTED UNDER: the person's, as
+  // ever, after a first factor; at a passwordless step, which anybody can
+  // mint for any name, a name of its own, so a stranger's attempts there do
+  // not lock the person's codes after their password.
+  /**
+   * The identity the `mfa-code` budget counts a recovery code under.
+   *
+   * @param step - the step
+   * @returns the bucket's identity
+   */
+  static recoveryBucketOf(step: any): string {
+    helpers.log.debug("Entering Authn.recoveryBucketOf().");
+    helpers.log.debug("Leaving Authn.recoveryBucketOf().");
+    return step && step.passwordless
+      ? 'passwordless-recovery\n' + String(step.username || '')
+      : String((step && step.username) || '');
+  }
+
+  // WHETHER A PASSWORDLESS STEP OFFERS A RECOVERY CODE (rcbj on #2331):
+  // the realm's answer alone — recovery codes offered at all — so every
+  // passwordless step, a holder's or a decoy's, draws the same link.
+  private passwordlessRecoveryOffered(): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Authn.passwordlessRecoveryOffered().");
+    const out = !!require('../common/backup_codes').offered();
+    log.debug("Leaving Authn.passwordlessRecoveryOffered(). " + out);
+    return out;
+  }
+
+  // THE COST OF COMPARING A CODE AGAINST A SET, PAID WHERE NONE IS COMPARED
+  // (a recovery code refused at a passwordless step before any is read): one
+  // scrypt comparison per code of a set this realm issues, against a hash of
+  // a code nobody holds, made once per process. What comes out is ignored.
+  private async recoveryCodeCost(): Promise<void> {
+    const { log } = this.deps;
+    log.debug("Entering Authn.recoveryCodeCost().");
+    // A well-formed code of the realm's length, so every comparison is
+    // the full scrypt whatever was typed.
+    const presented = String(require('../common/backup_codes')
+      .generateCode());
+    const codes = require('../common/backup_codes');
+    try {
+      if (!decoyRecoveryHash) {
+        decoyRecoveryHash = String(await codes.hashAsync(
+          codes.generateCode()));
+      }
+      const count = Number((codes.settings() || {}).count) || 10;
+      const all: Array<Promise<boolean>> = [];
+      for (let i = 0; i < count; i += 1) {
+        all.push(codes.matchesHashAsync(presented, decoyRecoveryHash));
+      }
+      await Promise.all(all);
+    } catch (e) {
+      // The cost is a courtesy to the timing; failing to pay it refuses
+      // nothing and changes no answer.
+      log.debug("Caught in Authn.recoveryCodeCost(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving Authn.recoveryCodeCost().");
+  }
+
+  // WHETHER A FAILED PASSKEY ASSERTION AT THIS STEP IS ANSWERED WITH ONE
+  // SENTENCE (ASVS 5.0.0 6.3.8): the named passwordless sign-in in product,
+  // where a decoy step (`decoyPasskeys()`) must be refused exactly as a
+  // holder's step whose assertion did not verify. The checks that failed go
+  // to the log, the ceremony's row and the code; the browser is told the
+  // passkey did not sign it in. Development, which enrols on first use and
+  // so has nothing to hide, keeps naming the check.
+  private passkeyFailureIsGeneric(step: any): boolean {
+    const { log, mode } = this.deps;
+    log.debug("Entering Authn.passkeyFailureIsGeneric().");
+    const out = !!step && !!step.passwordless && !step.postLogin &&
+                !step.upgradeId && !step.recovery &&
+                !!mode.hidesPasskeyHolders();
+    log.debug("Leaving Authn.passkeyFailureIsGeneric(). " + out);
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
   // TWO SMALL READERS OF WHAT THE BROWSER SAID (2026-09-10).
   //
   // Both are about `clientExtensionResults` and `authenticatorAttachment`,
@@ -16303,7 +19054,33 @@ class Authn {
     // ceremony's options read it.
     this.deps.passkeyPolicy.select(username,
                                    step.authn && step.authn.application);
-    const held = credentials.keysOf(username);
+    // Read ONCE: rpIdOf() logs when it refuses a configured value.
+    const rpId = this.rpIdOf(base);
+    // A LEGACY U2F KEY (#1955 P7) IS OFFERED ONLY WHERE IT CAN ANSWER: a
+    // second-factor step, while the realm still permits its AppID at this
+    // RP ID (`webauthn.u2fAppIds`). It cannot verify the person, so a
+    // passwordless step never names it; with its AppID no longer permitted
+    // it could not be asserted at all. Left out, it decides nothing here —
+    // a person holding only such keys is offered a registration, as a
+    // person holding none is.
+    // A DECOY STEP'S KEYS ARE `decoyPasskeys()`'s (ASVS 5.0.0 6.3.8), read
+    // after the same lookup a holder's step makes; they are offered as a
+    // holder's would be, and are never post-quantum- or hardware-refused,
+    // since a holder whose keys could not answer is told before the
+    // ceremony and a decoy must not be told less often than a holder.
+    const stored = credentials.keysOf(username).filter(function (one) {
+      const appid = credentials.appIdOf(one);
+      return !appid || (!passwordless &&
+                        webauthnPolicy.legacyAppIdPermitted(appid, rpId));
+    });
+    // AND A PASSWORDLESS STEP IN PRODUCT THAT WOULD OTHERWISE BE A
+    // REGISTRATION — a holder none of whose keys can answer it, a legacy
+    // U2F key alone — is offered decoy ids too: the screen enrols nothing
+    // there, and an enrolment ceremony drawn for a holder would tell them
+    // apart from a name with no passkey.
+    const decoy = !!step.decoy ||
+      (!stored.length && this.passkeyFailureIsGeneric(step));
+    const held: any[] = decoy ? this.decoyPasskeys(username) : stored;
     // ONLY THE POST-QUANTUM KEYS WHILE THE PROFILE REQUIRES ONE AT SIGN-IN
     // (#718, rcbj's decision 3), by the question's own reading of each
     // key's algorithm (`postQuantumRefusal()`), so `allowCredentials` never
@@ -16313,7 +19090,7 @@ class Authn {
     // below, refused at `mfaWebauthnOptions()`) — and is NOT offered an
     // enrolment instead: the mode is decided on what they hold.
     const pqRequired = this.deps.passkeyPolicy.requiresPostQuantum('sign-in');
-    const pqHeld = pqRequired ? held.filter((one) => {
+    const pqHeld = pqRequired && !decoy ? held.filter((one) => {
       return !this.deps.passkeyPolicy.postQuantumRefusal(
         credentials.keyAlgorithm(one), 'sign-in');
     }) : held;
@@ -16357,9 +19134,10 @@ class Authn {
     // no list to narrow and is not this step; it is refused after, as
     // STS-OAUTH-0971. `phr` beside `phrh` is either, and is not narrowed.
     const phrhAsked = String((step.authn || {}).phishingClass || '') ===
-                      'phrh' && mode === 'get' && !pqRefusal;
+                      'phrh' && mode === 'get' && !pqRefusal && !decoy;
     let hardwareKnown = known;
-    let hardwareRefusal: { code: string, why: string } | null = null;
+    let hardwareRefusal: { code: string, why: string | Sentence } | null =
+      null;
     if (phrhAsked) {
       const leaf = require('../common/phishing_resistance');
       hardwareKnown = known.filter(function (one) {
@@ -16367,10 +19145,7 @@ class Authn {
       });
       if (known.length && !hardwareKnown.length) {
         hardwareRefusal = { code: 'STS-AUTHN-0459',
-          why: 'This sign-in asks for a hardware-protected ' +
-               'phishing-resistant passkey, and none of the passkeys held ' +
-               'for this step can earn it. A synced passkey, or one whose ' +
-               'attestation is not trusted, is not enough.' };
+          why: Sentence.say('refusals.authn.hardwarePasskeyNone') };
       }
     }
     const offered = hardwareRefusal ? [] : hardwareKnown;
@@ -16397,17 +19172,18 @@ class Authn {
     // A post-login step's lane is the activity's, never the page's (#1096).
     const chosenLane = mode === 'create' && lane && !step.postLogin
       ? webauthnPolicy.enrolmentLane(String(lane)) : '';
-    if (chosenLane && chosenLane !== String(step.lane || 'classical')) {
+    if (chosenLane &&
+        chosenLane !== (webauthnPolicy.laneOf(step.lane) || 'primary')) {
       step.lane = chosenLane;
       step.userHandle = '';
       pendingMfa.set(mfaId, step);
     } else if (mode === 'create' && !step.lane &&
-               webauthnPolicy.enrolmentLane('') !== 'classical') {
+               webauthnPolicy.enrolmentLane('') !== 'primary') {
       step.lane = webauthnPolicy.enrolmentLane('');
       step.userHandle = '';
       pendingMfa.set(mfaId, step);
     }
-    const stepLane = String(step.lane || 'classical');
+    const stepLane = webauthnPolicy.laneOf(step.lane) || 'primary';
     // THE USER HANDLE THE CREDENTIAL IS CREATED UNDER (#474), on the step
     // so the registration branch records the one the browser was given —
     // the lane's (#643).
@@ -16418,8 +19194,6 @@ class Authn {
                         credentials.newUserHandle();
       pendingMfa.set(mfaId, step);
     }
-    // Read ONCE: rpIdOf() logs when it refuses a configured value.
-    const rpId = this.rpIdOf(base);
     const options = webauthnPolicy.settings();
     // THE CLASSICAL RETRY (#944), where a registration is drawn: whether
     // the ceremony asks for ML-DSA at all (`asksPostQuantum`, so the page
@@ -16456,6 +19230,11 @@ class Authn {
       // retry's words to say, and nothing to offer after a failure.
       retrying: !!step.classicalOnly &&
         !(step.clientRule && step.clientRule.narrowed) } : null;
+    // The page's own refusal, and the same sentence as an answer carries
+    // it (#2006), so the page draws it in its language.
+    const problem = this.rpIdProblem(base) ||
+                    (pqRefusal ? pqRefusal.why : '') ||
+                    (hardwareRefusal ? hardwareRefusal.why : '') || '';
     const out = {
       mode: mode, passwordless: passwordless,
       choices: choosing ? offered.map(function (one) {
@@ -16467,9 +19246,8 @@ class Authn {
       // In product mode an RP ID that does not fit is said on the page as
       // well as refused at the act: a ceremony drawn under a refusal would
       // be a browser prompt whose answer is thrown away.
-      problem: String(this.rpIdProblem(base) ||
-                      (pqRefusal ? pqRefusal.why : '') ||
-                      (hardwareRefusal ? hardwareRefusal.why : '') || ''),
+      problem: String(problem),
+      problemRefusal: this.viewRefusal(problem),
       // NO POST-QUANTUM KEY WHERE ONE IS REQUIRED (#718): the refusal the
       // ceremony would end in, said before it runs.
       // These facts are an answer of `/authn-api`, so each refusal's code is
@@ -16521,9 +19299,15 @@ class Authn {
         // bytes, never the username.
         // THE POST-QUANTUM LANE'S NAME (#643): `<username>+ml-dsa`, which a
         // credential manager shows and nobody signs in with.
+        // A PASSWORDLESS ASSERTION NAMES NOBODY BUT THE NAME TYPED (ASVS
+        // 5.0.0 6.3.8): an assertion's options take no user, and a display
+        // name read off the entry would be told to whoever typed the name,
+        // and would tell them the name exists where a decoy's could not.
         user: Object.assign(credentials.laneUser(username,
-          String(this.deps.passkeyPolicy.displayNameFor(username, username)),
-          mode === 'create' ? stepLane : 'classical'),
+          passwordless && mode === 'get' ? username
+            : String(this.deps.passkeyPolicy.displayNameFor(username,
+                                                            username)),
+          mode === 'create' ? stepLane : 'primary'),
           { id: String(step.userHandle || '') }),
         // EVERY key of this role, because a person may hold several and the
         // authenticator picks; empty on the enrolment path.
@@ -16534,11 +19318,15 @@ class Authn {
         // authenticator already registered here cannot be registered again
         // on the enrolment path — and one holding their classical passkey
         // can take the post-quantum one. Every key while the switch is off.
-        exclude: credentials.keysOf(username).filter(function (one) {
-          return credentials.keyLane(one) === stepLane;
-        }).map(function (one) {
-          return String(one.credentialId);
-        }),
+        // None on a passwordless assertion (ASVS 5.0.0 6.3.8): an assertion
+        // excludes nothing, and the list would name a holder's keys beside
+        // a decoy's empty one.
+        exclude: passwordless && mode === 'get' ? []
+          : credentials.keysOf(username).filter(function (one) {
+            return credentials.keyLane(one) === stepLane;
+          }).map(function (one) {
+            return String(one.credentialId);
+          }),
         options: postLoginAlgs && postLoginRetrying
           ? webauthnPolicy.creationOptions(rpId, undefined, stepLane, true)
           : postLoginAlgs
@@ -16548,7 +19336,9 @@ class Authn {
           : mode === 'create'
           ? webauthnPolicy.creationOptions(rpId, undefined, stepLane,
                                            !!step.classicalOnly)
-          : webauthnPolicy.requestOptions(rpId),
+          // THE ONE BUILDER OF AN ASSERTION'S OPTIONS (#1955 P7): `appid`
+          // where a key it names is a permitted legacy U2F key.
+          : webauthnPolicy.assertionOptions(rpId, allowed),
         // The retry's facts (#944), for the script — and any caller of the
         // API that runs the ceremony itself.
         fallback: fallback } };
@@ -16578,7 +19368,7 @@ class Authn {
     const key = credentials.keysOf(username).filter(function (one) {
       return String(one.credentialId) === String(step.upgradeKey || '');
     })[0] || null;
-    const lane = String(held.lane || 'classical');
+    const lane = webauthnPolicy.laneOf(held.lane) || 'primary';
     const fallback = proof ? null : { asksPostQuantum: true,
                                       classical: false, retrying: false,
                                       upgrade: true };
@@ -16588,6 +19378,7 @@ class Authn {
     const out = {
       mode: mode, passwordless: !!step.passwordless, choices: [],
       chosen: null, problem: String(this.rpIdProblem(base) || ''),
+      problemRefusal: this.viewRefusal(this.rpIdProblem(base)),
       postQuantumRefused: null, hardwareRefused: null,
       postQuantumHelp: null, postQuantumAllowCredentials: '',
       fallback: fallback, rpId: rpId, widened: !!options.rpId,
@@ -16613,7 +19404,9 @@ class Authn {
         user: user,
         allow: proof ? [String(pending.credentialId || '')] : [],
         exclude: proof ? [] : (held.exclude || []).map(String),
-        options: proof ? webauthnPolicy.requestOptions(rpId)
+        // The proof names one key, through the one builder (#1955 P7).
+        options: proof ? webauthnPolicy.assertionOptions(rpId,
+                                                         key ? [key] : [])
           : webauthnPolicy.upgradeCreationOptions(rpId, held.kind),
         fallback: fallback } };
     log.debug("Leaving Authn.upgradeStepFacts(). " + mode);
@@ -16677,9 +19470,8 @@ class Authn {
     } catch (e) {
       log.debug("Caught in Authn.postLoginUpgradeAct(): " +
                 ((e && e.message) || e));
-      answer = errorCodes.mark({ ok: false, errors: ['The passkey could ' +
-        'not be checked. Your passkey is unchanged; try again.'] },
-                               'STS-AUTHN-0027');
+      answer = errorCodes.mark({ ok: false, errors: [Sentence.say(
+        'refusals.authn.passkeyUncheckedUnchanged')] }, 'STS-AUTHN-0027');
     }
     if (!answer.ok) {
       if (!credentials.pendingKeyUpgradeFor(name)) {
@@ -16694,8 +19486,8 @@ class Authn {
         pendingMfa.set(String(mfaId), step);
       }
       errorCodes.mark(res, errorCodes.codeOf(answer) || 'STS-AUTHN-0458');
-      this.stepRefused(res, String((answer.errors || [])[0] ||
-                                   'The passkey was not upgraded.'));
+      this.stepRefused(res, (answer.errors || [])[0] ||
+        Sentence.say('refusals.authn.passkeyNotUpgraded'));
       log.debug("Leaving Authn.postLoginUpgradeAct(). Refused.");
       return;
     }
@@ -16835,7 +19627,7 @@ class Authn {
    * @param base - the base URL
    * @returns the problem, or '' when there is none
    */
-  rpIdProblem(base) {
+  rpIdProblem(base): '' | Sentence {
     const { log, mode, webauthnPolicy } = this.deps;
     log.debug("Entering Authn.rpIdProblem().");
     const wanted = webauthnPolicy.settings().rpId;
@@ -16858,12 +19650,8 @@ class Authn {
       return '';
     }
     log.debug("Leaving Authn.rpIdProblem().");
-    return 'webauthn.rpId is "' + wanted + '", which is neither the host ' +
-           'this request reached ("' + host + '") nor a registrable domain ' +
-           'suffix of it, and in product mode a security-key ceremony is not ' +
-           'run against an address the configuration did not name. Reach ' +
-           'this service at a host under ' +
-           '"' + wanted + '", or set global.publicBaseUrl to one.';
+    return Sentence.say('refusals.authn.rpIdMismatch',
+                        { rpId: String(wanted), host: String(host) });
   }
 
   // ---------------------------------------------------------------------------
@@ -17067,13 +19855,11 @@ class Authn {
     const restricted: string[] = Array.isArray(record.allowedMechanisms)
       ? record.allowedMechanisms : [];
     const why = record.lockedUsername
-      ? 'Linking an account signs in with its password, so a passkey on ' +
-        'its own is not offered here.'
+      ? Sentence.say('refusals.authn.linkNoPasskeyAlone')
       : (!this.deps.authnPolicy.allows('passkey', 'primary')
-        ? 'This realm\'s authentication policy does not accept a passkey ' +
-          'as a first factor.'
+        ? Sentence.say('refusals.policy.passkeyNotFirstFactorShort')
         : (restricted.length && restricted.indexOf('webauthn') < 0
-          ? 'This application does not allow a passkey sign-in.' : ''));
+          ? Sentence.say('refusals.authn.applicationNoPasskey') : ''));
     log.debug("Leaving Authn.passkeyOffered(). " + (why ? 'No.' : 'Yes.'));
     return why ? errorCodes.mark({ ok: false, why: why }, 'STS-AUTHN-0301')
                : { ok: true };
@@ -17228,7 +20014,7 @@ class Authn {
     const { log, credentials, webauthnPolicy, errorCodes,
       webauthnVerifier } = this.deps;
     log.debug("Entering Authn.passkeySignIn().");
-    const SAID = 'That passkey could not sign you in.';
+    const SAID = Sentence.say('refusals.authn.passkeyCouldNotSignIn');
     // The application's passkey policy until the account is known (#535).
     this.deps.passkeyPolicy.select('', record.application);
     const offered = this.passkeyOffered(record);
@@ -17254,8 +20040,8 @@ class Authn {
                 ((e && e.message) || e));
       log.debug("Leaving Authn.passkeySignIn(). Not JSON.");
       return this.passkeyRefused(res, base, record, 'STS-AUTHN-0021',
-        'the posted credential was not JSON',
-        'The browser returned something this server could not read.');
+               'the posted credential was not JSON',
+               Sentence.say('refusals.authn.browserAnswerUnreadable'));
     }
     // THE CEREMONY IN HAND (#943), for its row: what was posted, and below
     // whose it is, which key, and what it signed with.
@@ -17269,20 +20055,18 @@ class Authn {
       // blocked it posts no credential, and is told why.
       log.debug("Leaving Authn.passkeySignIn(). No ceremony ran.");
       return this.passkeyRefused(res, base, record, 'STS-AUTHN-0022',
-        credential.error ? 'the browser refused: ' + credential.error
-                         : 'the browser ran no ceremony',
-        credential.error
-          ? 'Your browser did not use a passkey (' + credential.error + ').'
-          : 'Your browser did not run the ceremony. Signing in with a ' +
-            'passkey needs JavaScript — a passkey is used by the browser and ' +
-            'no form can do it. Allow scripts for this page, or type your ' +
-            'username.');
+               credential.error ? 'the browser refused: ' + credential.error
+                 : 'the browser ran no ceremony',
+               credential.error
+                 ? Sentence.say('refusals.authn.browserNoPasskey',
+                                { error: String(credential.error) })
+                 : Sentence.say('refusals.authn.browserNoCeremonySignIn'));
     }
     if (!challenge) {
       log.debug("Leaving Authn.passkeySignIn(). No challenge was armed.");
       return this.passkeyRefused(res, base, record, 'STS-AUTHN-0019',
-        'the screen armed no challenge, or it was spent',
-        'That passkey request has expired. Try again.');
+               'the screen armed no challenge, or it was spent',
+               Sentence.say('refusals.authn.passkeyRequestExpired'));
     }
     const rpRefusal = this.rpIdProblem(base);
     if (rpRefusal) {
@@ -17313,10 +20097,8 @@ class Authn {
       if (legacy) {
         log.debug("Leaving Authn.passkeySignIn(). A key from before #474.");
         return this.passkeyRefused(res, base, record, 'STS-AUTHN-0304',
-          'a key registered before #474 under the username',
-          'This passkey was registered before passkeys could sign in ' +
-          'without a username. Type your username to use it, or register ' +
-          'it again at /portal/keys.');
+                 'a key registered before #474 under the username',
+                 Sentence.say('refusals.authn.passkeyBeforeUsernameless'));
       }
       log.debug("Leaving Authn.passkeySignIn(). The handle names nobody.");
       return this.passkeyRefused(res, base, record, 'STS-AUTHN-0302',
@@ -17336,12 +20118,10 @@ class Authn {
     if (!handled.ok) {
       log.debug("Leaving Authn.passkeySignIn(). Section 7.2 step 6.");
       return this.passkeyRefused(res, base, record,
-        errorCodes.codeOf(handled) || 'STS-AUTHN-0303', handled.why,
-        errorCodes.codeOf(handled) === 'STS-AUTHN-0304'
-          ? 'This passkey was registered before passkeys could sign in ' +
-            'without a username. Type your username to use it, or ' +
-            'register it again at /portal/keys.'
-          : SAID);
+               errorCodes.codeOf(handled) || 'STS-AUTHN-0303', handled.why,
+               errorCodes.codeOf(handled) === 'STS-AUTHN-0304'
+                 ? Sentence.say('refusals.authn.passkeyBeforeUsernameless')
+                 : SAID);
     }
     let verdict;
     try {
@@ -17430,8 +20210,11 @@ class Authn {
     pending.delete(record.id);
     // `hwk` the key and `user` the authenticator's verification of the
     // person (RFC 8176), and acr `mfa`, because those are two factors.
-    const started = this.startSession(res, owner, ['hwk', 'user'], 'mfa',
-                                      record.protocol, said);
+    // `swk` instead where the realm earns `hwk` only from evidence and the
+    // key's attestation is not trusted (#1955 X3, `fidoAmr()`).
+    const started = this.startSession(res, owner,
+      [Authn.fidoKeyAmr(owner, known.credentialId), 'user'], 'mfa',
+      record.protocol, said);
     if (this.refusedSession(res, base, record, owner, started, said)) {
       log.debug("Leaving Authn.passkeySignIn(). The session was refused.");
       return;
@@ -17467,16 +20250,34 @@ class Authn {
       // `why` and no `failed`. Reading `failed.join()` off one answered 500
       // until 2026-09-21, which hid both refusals behind an error page.
       const failed = Array.isArray(verdict.failed) && verdict.failed.length
-        ? verdict.failed : [String(verdict.why || 'refused')];
+        ? verdict.failed : [verdict.why || 'refused'];
       this.noteRefusedAuthentication(step, step.username, 'webauthn',
         errorCodes.codeOf(verdict) ||
         webauthnPolicy.failureCodeFor(verdict),
         'assertion-did-not-verify');
+      // A REGISTRATION that failed proves nothing about who holds the
+      // first factor; an ASSERTION refused is a second factor refused.
+      if (String(body.mode) !== 'create') {
+        this.noteSecondFactorRefused(step, 'webauthn');
+      }
       log.debug("Leaving Authn.finishWebauthn(). Refused: " +
                 failed.join('; '));
-      return this.stepRefused(res, 'The second factor did not verify; ' +
-                              'this check failed: ' + failed.join('; ') +
-                              '.');
+      // THE NAMED PASSWORDLESS SIGN-IN IN PRODUCT (ASVS 5.0.0 6.3.8): an
+      // assertion that did not verify is told what a decoy step is told.
+      if (verdict.generic) {
+        log.info('authn: the passkey assertion for "' + step.username +
+                 '" did not verify: ' + failed.join('; '));
+        return this.genericPasskeyRefusal(res);
+      }
+      // ONE SENTENCE THAT IS A CATALOG MESSAGE (a policy's refusal, the
+      // attestation's, a counter that did not increase) is placed as itself,
+      // so the page translates it too (#2006); a verifier's list of checks
+      // is joined as data.
+      return this.stepRefused(res,
+               Sentence.say('refusals.authn.secondFactorCheckFailed',
+                            { checks: failed.length === 1 &&
+                                Sentence.is(failed[0])
+                              ? failed[0] : failed.join('; ') }));
     }
 
     pendingMfa.delete(String(body.mfa_id));
@@ -17492,11 +20293,14 @@ class Authn {
     // "mfa" because it is phishing-resistant would be the fake this profile
     // refuses everywhere else — a relying party that asked for two factors
     // would be told it got them.
-    // `hwk` once: a step after a proof (#475) may already carry it.
-    const amr = step.passwordless ? ['hwk'] :
+    // `hwk` once: a step after a proof (#475) may already carry it. `swk`
+    // in its place where the realm earns `hwk` only from evidence and this
+    // key's attestation is not trusted (#1955 X3, `fidoAmr()`).
+    const keyAmr = Authn.fidoKeyAmr(step.username, verdict.credentialId);
+    const amr = step.passwordless ? [keyAmr] :
                 this.firstAmrOf(step).filter(function (one) {
-                  return one !== 'hwk';
-                }).concat(['hwk']);
+                  return one !== 'hwk' && one !== 'swk';
+                }).concat([keyAmr]);
     const acr = step.passwordless ? '1' : 'mfa';
     // A POST-QUANTUM PASSKEY REGISTERED AT A POST-LOGIN STEP (#1096): the
     // activity is done, and the session the step held starts as the door
@@ -17512,7 +20316,7 @@ class Authn {
                  'after signing in',
         detail: { activity: String(step.postLogin.activity),
                   algorithm: String(verdict.algorithm || ''),
-                  lane: String(step.lane || 'classical'),
+                  lane: webauthnPolicy.laneOf(step.lane) || 'primary',
                   profile: String(step.postLogin.profile || '') }
       });
       this.finishPostLogin(req, res, base, step);
@@ -17590,7 +20394,8 @@ class Authn {
         coseAlg: Number(verdict.coseAlg) || undefined,
         // AND ITS LANE (#643): the stored key's, or the step's for a key
         // just registered.
-        lane: String(answered.lane || step.lane || 'classical'),
+        lane: webauthnPolicy.laneOf(answered.lane || step.lane) ||
+              'primary',
         ceremony: registered ? 'registration' : 'assertion',
         attestationTrusted: !registered && answered.attestationTrusted ===
                             true } };
@@ -17659,6 +20464,7 @@ class Authn {
       this.noteRefusedAuthentication(step, step.username, 'totp',
         errorCodes.codeOf(verdict) || 'STS-AUTHN-0105',
         String(verdict.reason || 'refused'));
+      this.noteSecondFactorRefused(step, 'totp');
       log.debug('Leaving Authn.finishTotp(). Refused: ' + verdict.reason + '.');
       return this.stepRefused(res, verdict.detail);
     }
@@ -17667,7 +20473,11 @@ class Authn {
     websecurity.succeededShared('mfa-code', req, step.username);
     pendingMfa.delete(mfaId);
 
-    logArtifact('RFC 6238 one-time code', 'as verified by this server',
+    const hotp = verdict.kind === 'hotp';
+    const yubi = verdict.kind === 'yubiotp';
+    const label = yubi ? 'YubiKey OTP'
+      : (hotp ? 'RFC 4226 one-time code' : 'RFC 6238 one-time code');
+    logArtifact(label, 'as verified by this server',
                 { username: step.username, step: verdict.counter,
                   drift: verdict.drift });
 
@@ -17683,7 +20493,18 @@ class Authn {
     // for a wallet presentation (firstAmrOf()).
     // is never a first factor (see common/totp.ts), so `pwd` is always in the
     // list.
-    const amr = this.firstAmrOf(step).concat(['otp']);
+    //
+    // `hwk` BESIDE `otp` ONLY WITH EVIDENCE (#1955 P4, design X3): a code
+    // from a token an administrator imported from its vendor's PSKC file,
+    // still active in the hardware token register, whose secret never
+    // existed outside the token and the vendor's file. An app's secret, or a
+    // token's programmed from the portal's QR code, never earns it. Never
+    // `phr`: a typed code is phishable whatever produced it.
+    // A YubiKey OTP never earns hwk: this service holds the AES key
+    // (#1955 P5). The verifier also reports hardware false.
+    const hardware = yubi ? false : !!verdict.hardware;
+    const amr = this.firstAmrOf(step).concat(
+      hardware ? ['otp', 'hwk'] : ['otp']);
     // A PROOF BEFORE AN ENROLMENT (#475): no session yet; the set-up
     // screen, offering what the application allows.
     if (step.thenEnrol) {
@@ -17694,7 +20515,10 @@ class Authn {
     const said = { postLoginHold: true,
                    request: req, risk: step.risk,
                    application: String(step.authn.application || ''),
-                   credential: { kind: 'totp' } };
+                   // The kind that answered (#1955 P4): `hotp` is its own
+                   // mechanism to an application's named policy.
+                   credential: { kind: hotp ? 'hotp'
+                     : (yubi ? 'yubiotp' : 'totp') } };
     const started = this.startSession(res, step.username, amr, 'mfa',
                                       step.authn.protocol, said);
     if (this.refusedSession(res, base, step.authn, step.username, started,
@@ -17759,13 +20583,21 @@ class Authn {
       this.noteRefusedAuthentication(step, step.username, 'backup-code',
         errorCodes.codeOf(verdict) || 'STS-AUTHN-0092',
         String(verdict.reason || 'refused'));
+      this.noteSecondFactorRefused(step, 'backup-code');
       log.debug('Leaving the recovery code endpoint. Refused: ' +
                 verdict.reason + '.');
       log.debug("Leaving Authn.finishBackupCode().");
+      // AT A PASSWORDLESS STEP the reason is not shown: the step is one a
+      // stranger can mint by typing a name, so "you hold no codes" and
+      // "that one is used" would describe somebody else's account.
+      if (step.passwordless) {
+        return this.genericPasskeyRefusal(res);
+      }
       return this.stepRefused(res, verdict.detail);
     }
     // Not awaited, for finishTotp()'s reason.
-    websecurity.succeededShared('mfa-code', req, step.username);
+    websecurity.succeededShared('mfa-code', req,
+                                Authn.recoveryBucketOf(step));
     pendingMfa.delete(mfaId);
 
     logArtifact('recovery code', 'as verified and spent by this server',
@@ -17809,10 +20641,16 @@ class Authn {
     // value, and downgrading to `1` would claim ONE factor when two were
     // checked. The audit row and `/admin/sessions` say which mechanism it was.
     //
-    // There is no passwordless branch and there cannot be: a recovery code is
-    // never a first factor, so the first factor's `amr` is always in the list.
-    // never a first factor, so `pwd` is always in the list.
-    const amr = this.firstAmrOf(step).concat(['otp']);
+    // **THE PASSWORDLESS BRANCH (rcbj on #2331)**: a person who holds no
+    // password, at the step their passkey would have answered, signs in on
+    // the recovery code ALONE — `amr ["otp"]` and `acr "1"`, one factor,
+    // never a `pwd` nobody typed and never `mfa`. It is still a recovery
+    // door: the recovery question `startSessionHere()` asks (#724) decides
+    // what that session may be. Otherwise a recovery code follows a first
+    // factor, whose `amr` is always in the list.
+    const amr = step.passwordless ? ['otp']
+      : this.firstAmrOf(step).concat(['otp']);
+    const acr = step.passwordless ? '1' : 'mfa';
     // A RECOVERY CODE IS A RECOVERY DOOR, AND IT IS RECORDED ON THE ENTRY
     // (2026-11-14, found by #444's D12) — see noteRecoveryDoor().
     this.noteRecoveryDoor(step.username, 'recovery-code');
@@ -17827,7 +20665,7 @@ class Authn {
                    request: req, risk: step.risk,
                    application: String(step.authn.application || ''),
                    credential: { kind: 'backup-code' } };
-    const started = this.startSession(res, step.username, amr, 'mfa',
+    const started = this.startSession(res, step.username, amr, acr,
                                       step.authn.protocol, said);
     if (this.refusedSession(res, base, step.authn, step.username, started,
                             said)) {
@@ -17941,6 +20779,7 @@ class Authn {
     // A sentence the screen was showing belongs to the act before this one,
     // and so does #946's panel.
     delete record.screenError;
+    delete record.screenErrorMessage;
     delete record.postQuantumRequired;
 
     if (String(body.action || '') === 'cancel') {
@@ -18049,6 +20888,9 @@ class Authn {
     // record so that whichever step finishes the sign-in — this one or a
     // second factor's — registers the browser (refusedSession()).
     record.rememberBrowser = String(body.remember_browser || '') === '1';
+    // AND "CHOOSE ROLES FOR THIS SIGN-IN" (#1072), carried the same way, so
+    // whichever step finishes the sign-in knows to draw the role step.
+    record.chooseRoles = String(body.choose_roles || '') === '1';
     // THE CERTIFICATE ON THE CONNECTION (#1051): the certificate names the
     // account, so no username is read. See certificateSignIn().
     if (String(body.action || '') === 'certificate') {
@@ -18073,8 +20915,7 @@ class Authn {
                 "asked for.");
       errorCodes.mark(res, 'STS-AUTHN-0333');
       return this.screenRefused(res, record,
-        'This application signs in with a passkey and no username. Use ' +
-        'Sign in with a passkey.');
+               Sentence.say('refusals.authn.usernamelessOnly'));
     }
     // A LOCKED RECORD'S NAME IS THE RECORD'S (#109): see
     // beginAuthentication(). Whatever was typed is not read.
@@ -18087,8 +20928,7 @@ class Authn {
                 "entered, so the form is shown again.");
       errorCodes.mark(res, 'STS-AUTHN-0006');
       return this.screenRefused(res, record,
-        'Enter a username. It does not have to exist — it is the identity ' +
-        'the issued tokens will describe.');
+               Sentence.say('refusals.authn.enterUsername'));
     }
     // A POST-QUANTUM PASSKEY'S NAME IS NOT A SIGN-IN NAME (#643, rcbj): a
     // credential manager lists a person's post-quantum passkey as
@@ -18105,9 +20945,7 @@ class Authn {
       log.debug("Leaving Authn.screenAct(). A passkey lane's name.");
       errorCodes.mark(res, 'STS-AUTHN-0354');
       return this.screenRefused(res, record,
-        'That is the name your password manager shows for a post-quantum ' +
-        'passkey, not a username. Type your username without the part ' +
-        'after the "+".');
+               Sentence.say('refusals.authn.passkeyNameNotUsername'));
     }
     // A PERSON HOMED IN ANOTHER CELL (#98 D9), before anything is verified,
     // counted or spent here: see restartAtHome(). A name nobody knows is
@@ -18179,9 +21017,7 @@ class Authn {
                 "linking sign-in.");
       errorCodes.mark(res, 'STS-AUTHN-0212');
       return this.screenRefused(res, record,
-        'Linking an account signs in with its password — and its second ' +
-        'factor, where it has one — so a security key on its own is not ' +
-        'offered here.');
+               Sentence.say('refusals.authn.linkNeedsPassword'));
     }
 
     // ---------------------------------------------------------------------
@@ -18227,9 +21063,7 @@ class Authn {
                 "is shown again.");
       errorCodes.mark(res, 'STS-AUTHN-0007');
       return this.screenRefused(res, record,
-        'This request asked for a second factor, so a passkey on its own ' +
-        'cannot answer it — one factor is one factor. Sign in with a ' +
-        'password and the passkey together.');
+               Sentence.say('refusals.authn.passkeyAloneNotTwo'));
     }
 
     // ---------------------------------------------------------------------
@@ -18244,23 +21078,32 @@ class Authn {
     // entry until somebody notices it. Development keeps "the first person
     // to claim a name gets it", which the screen says.
     //
-    // Refused HERE, before a step is minted, so the ceremony is never drawn;
-    // the registration branch below asks the same question as well, because
-    // a step minted on one side of a mode change is still a step. **The
-    // sentence is the same whether the name exists or not**, so this is not
-    // a way to find out which usernames do.
+    // Refused HERE, before an enrolment could be drawn; the registration
+    // branch below asks the same question as well, because a step minted on
+    // one side of a mode change is still a step.
+    //
+    // **AND REFUSED WITHOUT SAYING SO (ASVS 5.0.0 6.3.8, 2026-11-30).** Until
+    // then the refusal was a sentence before any ceremony, while a passkey
+    // holder got the assertion — so the screen told a stranger which names
+    // sign in with a passkey. Now every name gets an ASSERTION ceremony: this
+    // one a DECOY step (`decoyPasskeys()`: credential ids derived from the
+    // name, stable and shaped like real ones, that no authenticator holds),
+    // minted where a holder's is minted and drawn by the same page and the
+    // same options builder. Whatever comes back for it is refused with the
+    // sentence a holder's failed assertion gets, and STS-AUTHN-0206 is
+    // recorded there, for the operator; never an enrolment, never a
+    // session. The screen says, for everybody, "No passkey? Sign in with
+    // your password."
     if (passwordless && !mode.enrolsKeysOnFirstUse() &&
         credentials.mechanismsFor(username).primaryKeys < 1) {
-      log.info('authn: product mode, so a passwordless sign-in for "' +
-               username + '", who holds no passkey, was ' +
-               'refused rather than enrolling one at the sign-in screen.');
-      log.debug("Leaving Authn.screenAct(). No passkey to " +
-                "sign in with, and product mode enrols none here.");
-      errorCodes.mark(res, 'STS-AUTHN-0206');
-      return this.screenRefused(res, record,
-        'There is no passkey registered for signing in to this account. ' +
-        'Sign in with your password, then add a passkey at ' +
-        '/portal/keys.');
+      log.info(errorCodes.tag('STS-AUTHN-0206') + 'authn: product mode, ' +
+               'so a passwordless sign-in for "' + username + '", who ' +
+               'holds no passkey, is answered with a decoy assertion ' +
+               'ceremony rather than an enrolment or a refusal that would ' +
+               'say so.');
+      this.beginDecoyPasskeyStep(res, record, username);
+      log.debug("Leaving Authn.screenAct(). A decoy passkey step.");
+      return undefined;
     }
 
     // ---------------------------------------------------------------------
@@ -18299,8 +21142,7 @@ class Authn {
       this.noteRefusedAuthentication(record, username, 'password',
         'STS-AUTHN-0255', 'password-not-a-first-factor');
       return this.screenRefused(res, record,
-        'This realm does not accept a password as a first factor. Use one ' +
-        'of the other ways of signing in below.');
+               Sentence.say('refusals.authn.passwordNotFirstFactor'));
     }
 
     // Set when the password just verified is known from a breach (#62 P6).
@@ -18344,8 +21186,9 @@ class Authn {
         errorCodes.mark(res, 'STS-AUTHN-0008');
         this.noteRefusedAuthentication(record, username, 'password',
           'STS-AUTHN-0008', String(allowed.kind || 'rate-limit'));
-        return this.screenRefused(res, record, allowed.detail,
-                                  { status: 429 });
+        return this.screenRefused(res, record,
+          allowed.said || allowed.detail,
+                                  { status: HttpStatus.TOO_MANY_REQUESTS });
       }
       // `allowPasswordReset`: this is the one door that can ask for a new
       // password, so a password flagged `pwdReset` is accepted HERE and the
@@ -18364,7 +21207,7 @@ class Authn {
         { via: 'the sign-in screen', allowPasswordReset: true,
           secondFactor: 'asked-next' });
       if (!credential.ok) {
-        websecurity.noteFailure(username);
+        await websecurity.noteFailure(username);
         log.info('authn: the sign-in for "' + username + '" was refused (' +
                  credential.reason + '): ' + credential.detail);
         log.debug("Leaving Authn.screenAct(). The credential was " +
@@ -18376,13 +21219,13 @@ class Authn {
           errorCodes.codeOf(credential) || 'STS-AUTHN-0054',
           String(credential.reason || 'refused'));
         return this.screenRefused(res, record,
-          'Authentication failed for ' + username + '.');
+        Sentence.say('refusals.authn.failedFor', { username: username }));
       }
       // A SUCCESSFUL SIGN-IN FORGETS THE COUNTERS, so somebody who mistyped
       // their password four times is not one attempt from a lockout the
       // moment they get it right.
       await websecurity.succeededShared('sign-in', req, username);
-      websecurity.forgetFailures(username);
+      await websecurity.forgetFailures(username);
       // A PASSWORD KNOWN FROM A DATA BREACH MUST BE CHANGED BEFORE THIS
       // SIGN-IN FINISHES (#62 P6, `risk.breachCheckAtSignIn`). It verified,
       // so it is this person's — and it is on a list people guess from.
@@ -18441,11 +21284,14 @@ class Authn {
       pendingPasswordChange.set(changeId, {
         authn: record, username: username, secondFactor: secondFactor,
         // WHY, where the screen has a reason to give (#62 P6): the page the
-        // step is drawn on says it — English, as every refusal (#539).
+        // step is drawn on says it, in its own language (#2006) — the
+        // English, and its catalog message kept beside it, as a stored
+        // record keeps only the English (`screenErrorMessage`'s reason).
         notice: breachedAtSignIn
-          ? 'The password you signed in with has appeared in a data ' +
-            'breach, so it has to be changed now. Choose one you have ' +
-            'not used anywhere else.' : '',
+          ? String(Sentence.say('refusals.password.breachedAtSignIn')) : '',
+        noticeMessage: breachedAtSignIn
+          ? Sentence.say('refusals.password.breachedAtSignIn').message()
+          : null,
         expires: Date.now() + this.mfaStepTtlMs()
       });
       pendingPasswordChange.forEach(function (v, k) {
@@ -18488,14 +21334,13 @@ class Authn {
     const base = baseUrlOf(req);
     const chosen = String(body.new_password || '');
     const again = String(body.confirm_password || '');
-    let problem = '';
+    let problem: Sentence = null;
     if (!chosen) {
-      problem = 'Enter a new password.';
+      problem = Sentence.say('refusals.authn.enterNewPassword');
     } else if (chosen !== again) {
-      problem = 'The two passwords are not the same.';
+      problem = Sentence.say('refusals.authn.passwordsDiffer');
     } else if (chosen === credentials.RESERVED_REFUSAL) {
-      problem = 'That password is reserved and is refused at every ' +
-                'sign-in, so it cannot be yours.';
+      problem = Sentence.say('refusals.authn.passwordReserved');
     }
     if (problem) {
       errorCodes.mark(res, 'STS-AUTHN-0146');
@@ -18510,6 +21355,8 @@ class Authn {
     const written = credentials.setPassword(step.username, chosen,
                                             { via: 'the forced password ' +
                                                 'change',
+                                              // #2236: the person's own.
+                                              initiatingEntity: 'user',
                                               application: String(
                                                 (step.authn &&
                                                  step.authn.application) ||
@@ -18518,9 +21365,9 @@ class Authn {
       errorCodes.mark(res, errorCodes.codeOf(written) || 'STS-AUTHN-0146');
       log.debug('Leaving Authn.passwordChangeAct(). The store refused ' +
                 'it.');
-      return this.passwordChangeRefused(res,
-        (written.errors || []).join(' ') ||
-        'The new password was not accepted.');
+      return this.passwordChangeRefused(res, (written.errors || []).length
+               ? written.errors
+               : [Sentence.say('refusals.authn.newPasswordNotAccepted')]);
     }
     if (!credentials.setPasswordResetRequired(step.username, false)) {
       // The password IS changed. Carrying on would leave pwdReset on the
@@ -18564,11 +21411,15 @@ class Authn {
    * @param why - the sentence
    * @returns nothing
    */
-  passwordChangeRefused(res: AnyAuthnAnswering, why: string): void {
+  passwordChangeRefused(res: AnyAuthnAnswering,
+                        why: string | Sentence | unknown[]): void {
     const { log } = this.deps;
     log.debug('Entering Authn.passwordChangeRefused().');
-    this.answerJson(res, 400, { ok: false, next: 'refused',
-                                errors: [String(why)] });
+    // A list is the password policy's, every sentence of it (#2006): its
+    // English joined in `errors` as one sentence was, each one's message
+    // beside it.
+    this.answerJson(res, HttpStatus.BAD_REQUEST, Array.isArray(why)
+      ? this.refusalBody(why) : this.refusalBody([why]));
     log.debug('Leaving Authn.passwordChangeRefused().');
   }
 
@@ -18600,8 +21451,8 @@ class Authn {
     const step = this.mfaStepFor(mfaId);
     if (!step) {
       errorCodes.mark(res, 'STS-AUTHN-0019');
-      this.stepRefused(res, 'This second-factor step has expired. Start the ' +
-        'request again from the application that sent you here.');
+      this.stepRefused(res,
+        Sentence.say('refusals.authn.stepExpired'));
       log.debug("Leaving Authn.codeStepOf(). The step had expired.");
       return null;
     }
@@ -18610,6 +21461,18 @@ class Authn {
       errorCodes.mark(res, demanded.code);
       this.stepRefused(res, demanded.why);
       log.debug("Leaving Authn.codeStepOf(). A key was demanded.");
+      return null;
+    }
+    // A one-time code never follows a passkey used alone: `stepProblem()`'s
+    // refusal (STS-AUTHN-0638), at the act as well as at the page. A
+    // recovery code may (`mfaBackupCodeAct()`).
+    if (step.passwordless && what !== 'a recovery code') {
+      log.info('authn: ' + what + ' was posted against a passwordless ' +
+               'step of "' + step.username + '". Refused.');
+      errorCodes.mark(res, 'STS-AUTHN-0638');
+      this.stepRefused(res,
+        Sentence.say('refusals.authn.codeNotAfterPasskey'));
+      log.debug("Leaving Authn.codeStepOf(). A passwordless step.");
       return null;
     }
     log.debug("Leaving Authn.codeStepOf().");
@@ -18661,21 +21524,32 @@ class Authn {
                step.username + '" (' + allowed.kind + ' bucket). Refusing ' +
                'for ' + allowed.retryAfterS + 's.');
       errorCodes.mark(res, 'STS-AUTHN-0040');
-      this.stepRefused(res, allowed.detail, 429);
+      this.stepRefused(res, allowed.said || allowed.detail,
+                       HttpStatus.TOO_MANY_REQUESTS);
       log.debug('Leaving Authn.mfaTotpAct(). Rate limited.');
       return;
     }
     let verdict: any = null;
     try {
-      verdict = await credentials.verifyTotpAsync(step.username,
-                                                  String(body.code || ''));
+      // TWO CODES ARE A RESYNCHRONISATION (the #1955 review), RFC 4226
+      // section 7.4: an HOTP token pressed past the look-ahead window is
+      // found again from two consecutive codes over the resync window, both
+      // spent, behind the same code budget as one code. Offered here as
+      // well as on the portal, because somebody whose only second factor is
+      // that token cannot reach the portal to resynchronise it.
+      verdict = body && body.code2
+        ? await credentials.resyncHotpAsync(step.username,
+                                            String(body.code || ''),
+                                            String(body.code2 || ''))
+        : await credentials.verifyTotpAsync(step.username,
+                                            String(body.code || ''));
     } catch (e) {
       log.error(errorCodes.tag('STS-AUTHN-0182') + 'authn: checking a ' +
                 'one-time code for "' + step.username + '" threw: ' +
                 (e && e.stack ? e.stack : e));
       errorCodes.mark(res, 'STS-AUTHN-0182');
-      this.stepRefused(res, 'That code could not be checked. Try the next ' +
-                            'one.');
+      this.stepRefused(res,
+        Sentence.say('refusals.authn.codeUncheckedTryNext'));
       log.debug('Leaving Authn.mfaTotpAct(). It threw.');
       return;
     }
@@ -18716,16 +21590,74 @@ class Authn {
       log.debug('Leaving Authn.mfaBackupCodeAct(). Refused.');
       return;
     }
-    const allowed = await websecurity.attemptShared('mfa-code', req,
-                                                    step.username);
+    // A PASSWORDLESS STEP'S OWN BUDGET (ASVS 5.0.0 6.3.8): anybody can mint
+    // one for any name, so its attempts are counted under a name of their
+    // own — spending it locks no person's codes after their password — and
+    // the person's own browser goes on past a full identity bucket, as at
+    // the sign-in screen (#1448). The bucket is the same for every name,
+    // holder or not.
+    const bucket = Authn.recoveryBucketOf(step);
+    let allowed = await websecurity.attemptShared('mfa-code', req, bucket);
+    if (!allowed.ok && step.passwordless && allowed.kind === 'identity' &&
+        this.isOwnersBrowser(req, String(step.username)) &&
+        !websecurity.blocked('mfa-code', req, '')) {
+      allowed = Object.assign({}, allowed, { ok: true });
+    }
     if (!allowed.ok) {
       log.warn('authn: too many recovery code attempts for "' +
                step.username + '" (' + allowed.kind + ' bucket). Refusing ' +
                'for ' + allowed.retryAfterS + 's.');
       errorCodes.mark(res, 'STS-AUTHN-0042');
-      this.stepRefused(res, allowed.detail, 429);
+      this.stepRefused(res, allowed.said || allowed.detail,
+                       HttpStatus.TOO_MANY_REQUESTS);
       log.debug('Leaving Authn.mfaBackupCodeAct(). Rate limited.');
       return;
+    }
+    // A RECOVERY CODE IN PLACE OF A PASSKEY USED ALONE (rcbj on #2331):
+    // only for a person who holds no password, and refused for anybody
+    // else exactly as a passkey that did not verify is — a decoy step (the
+    // name holds no passkey), a person with a password (they give the code
+    // after it, as always) — with what it was on the audit row only. No
+    // code is compared, so none is spent; the comparisons a set costs are
+    // made anyway, so the answer does not come back sooner.
+    if (step.passwordless) {
+      // And where the passkey policy refuses this person the recovery-code
+      // door (#724's `operator-only`), refused here too, before a code is
+      // spent on a session that would then be refused.
+      const door = step.decoy ? null : this.deps.passkeyPolicy
+        .recoveryRefusal({ username: String(step.username),
+                           door: 'recovery-code', at: 'door',
+                           covered: true });
+      const notHere = step.decoy ? 'STS-AUTHN-0206'
+        : (credentials.hasPassword(step.username) ? 'STS-AUTHN-0639'
+          : (door ? door.code : ''));
+      if (notHere) {
+        await this.recoveryCodeCost();
+        log.info(errorCodes.tag(notHere) + 'authn: a recovery code was ' +
+                 'posted against the passwordless step of "' +
+                 step.username + '", ' + (step.decoy
+                   ? 'who holds no passkey'
+                   : (door && notHere === door.code
+                     ? 'whose passkey policy refuses that door'
+                     : 'who holds a password')) + '; refused.');
+        errorCodes.mark(res, notHere);
+        this.noteRefusedAuthentication(step, step.username, 'backup-code',
+          notHere, step.decoy ? 'no-passkey-held'
+            : (door && notHere === door.code ? 'recovery-door-refused'
+                                             : 'holds-a-password'));
+        this.genericPasskeyRefusal(res);
+        log.debug('Leaving Authn.mfaBackupCodeAct(). Not here.');
+        return;
+      }
+      // THE SAME WORK WHATEVER IS TYPED: a code of the wrong shape, or a
+      // person with no set, is refused by the check before any comparison
+      // — at once, where a decoy step's refusal above pays a set's — so the
+      // set's cost is paid here for those, and the check then refuses.
+      const set = credentials.mechanismsFor(step.username).backupCodes;
+      if (!require('../common/backup_codes').wellFormed(
+            String(body.code || '')) || !set || !Number(set.total)) {
+        await this.recoveryCodeCost();
+      }
     }
     let verdict: any = null;
     try {
@@ -18736,7 +21668,12 @@ class Authn {
                 'recovery code for "' + step.username + '" threw: ' +
                 (e && e.stack ? e.stack : e));
       errorCodes.mark(res, 'STS-AUTHN-0043');
-      this.stepRefused(res, 'That code could not be checked. Try again.');
+      if (step.passwordless) {
+        this.genericPasskeyRefusal(res);
+      } else {
+        this.stepRefused(res,
+          Sentence.say('refusals.authn.codeUncheckedTryAgain'));
+      }
       log.debug('Leaving Authn.mfaBackupCodeAct(). It threw.');
       return;
     }
@@ -18779,7 +21716,8 @@ class Authn {
                                                     step.username);
     if (!allowed.ok) {
       errorCodes.mark(res, 'STS-AUTHN-0008');
-      this.stepRefused(res, allowed.detail, 429);
+      this.stepRefused(res, allowed.said || allowed.detail,
+                       HttpStatus.TOO_MANY_REQUESTS);
       log.debug('Leaving Authn.mfaPasswordAct(). Rate limited.');
       return;
     }
@@ -18789,17 +21727,19 @@ class Authn {
       String(body.password || ''),
       { via: 'the password-factor screen', secondFactor: 'asked-next' });
     if (!credential.ok) {
-      websecurity.noteFailure(step.username);
+      await websecurity.noteFailure(step.username);
       log.info('authn: the password second factor for "' + step.username +
                '" was refused (' + credential.reason + ').');
+      this.noteSecondFactorRefused(step, 'password');
       errorCodes.mark(res, errorCodes.codeOf(credential) ||
                            'STS-AUTHN-0196');
-      this.stepRefused(res, 'That password is not right.');
+      this.stepRefused(res,
+        Sentence.say('refusals.authn.passwordWrong'));
       log.debug('Leaving Authn.mfaPasswordAct(). Refused.');
       return;
     }
     await websecurity.succeededShared('sign-in', req, step.username);
-    websecurity.forgetFailures(step.username);
+    await websecurity.forgetFailures(step.username);
     pendingMfa.delete(mfaId);
     const amr = this.firstAmrOf(step).concat(['pwd']);
     // A PROOF BEFORE AN ENROLMENT (#475): no session yet; the set-up step.
@@ -18870,8 +21810,8 @@ class Authn {
                                           'classical' &&
                                           !postLoginRetryAllowed))) {
       errorCodes.mark(res, 'STS-AUTHN-0420');
-      this.stepRefused(res, 'This step registers a post-quantum passkey ' +
-                            'only; a classical one cannot be made here.');
+      this.stepRefused(res,
+        Sentence.say('refusals.authn.postQuantumOnlyStep'));
       log.debug('Leaving Authn.mfaWebauthnOptions(). Not on a post-login ' +
                 'step.');
       return;
@@ -18893,10 +21833,11 @@ class Authn {
     // passkey is refused here, before any challenge is armed. Allowed, it is
     // carried on the step like the lane — `classicalOnly`, read back by the
     // registration branch for section 7.1's offered-algorithm check — and
-    // the lane is the classical one while both lanes are on. An ordinary
+    // the lane is the primary one while both lanes are on. An ordinary
     // request after a retry puts the step back on the realm's own list.
     const retry = String(algorithms || '') === 'classical';
-    let stepLane = String(lane || '');
+    // `classical` in a body is the primary lane's old name (#2444).
+    let stepLane = webauthnPolicy.laneOf(lane);
     if (retry) {
       this.deps.passkeyPolicy.select(String(found.step.username || ''),
         found.step.authn && found.step.authn.application);
@@ -18992,7 +21933,8 @@ class Authn {
     }
     if (facts.choices.length) {
       errorCodes.mark(res, 'STS-AUTHN-0329');
-      this.stepRefused(res, 'Choose one of your passkeys first.');
+      this.stepRefused(res,
+        Sentence.say('refusals.authn.choosePasskeyFirst'));
       log.debug('Leaving Authn.mfaWebauthnOptions(). Not chosen.');
       return;
     }
@@ -19011,7 +21953,8 @@ class Authn {
     // browser runs the options it was given last.
     found.step.optionsAt = Date.now();
     pendingMfa.set(mfaId, found.step);
-    this.answerJson(res, 200, Object.assign({ ok: true }, facts.ceremony));
+    this.answerJson(res, HttpStatus.OK, Object.assign({ ok: true }, facts
+      .ceremony));
     log.debug('Leaving Authn.mfaWebauthnOptions(). ' + facts.mode);
   }
 
@@ -19067,9 +22010,8 @@ class Authn {
         credentials.mechanismsFor(step.username).mfaRequired) {
       pendingMfa.delete(setupId);
       errorCodes.mark(res, 'STS-AUTHN-0175');
-      this.stepRefused(res, 'A second factor is already set up for this ' +
-        'account. Start the request again from the application that sent ' +
-        'you here and sign in with it.');
+      this.stepRefused(res,
+        Sentence.say('refusals.authn.secondFactorAlreadySetUp'));
       log.debug('Leaving Authn.mfaSetupAct(). They hold one now.');
       return;
     }
@@ -19079,8 +22021,8 @@ class Authn {
     if (action === 'skip') {
       if (!step.optional) {
         errorCodes.mark(res, 'STS-AUTHN-0270');
-        this.stepRefused(res, 'A second factor is required for this ' +
-                              'account; it cannot be ignored.');
+        this.stepRefused(res,
+          Sentence.say('refusals.authn.secondFactorNotOptional'));
         log.debug('Leaving Authn.mfaSetupAct(). Ignore on a required step.');
         return;
       }
@@ -19117,8 +22059,8 @@ class Authn {
     if (action === 'webauthn') {
       if (!offered.webauthn) {
         errorCodes.mark(res, 'STS-AUTHN-0175');
-        this.stepRefused(res, 'Security keys cannot be set up in this ' +
-                              'realm.');
+        this.stepRefused(res,
+          Sentence.say('refusals.authn.securityKeysOff'));
         log.debug('Leaving Authn.mfaSetupAct(). Keys are off.');
         return;
       }
@@ -19138,8 +22080,8 @@ class Authn {
     if (action === 'totp') {
       if (!offered.totp) {
         errorCodes.mark(res, 'STS-AUTHN-0175');
-        this.stepRefused(res, 'Authenticator apps cannot be set up in this ' +
-                              'realm.');
+        this.stepRefused(res,
+          Sentence.say('refusals.authn.authenticatorAppsOff'));
         log.debug('Leaving Authn.mfaSetupAct(). TOTP is off.');
         return;
       }
@@ -19148,7 +22090,7 @@ class Authn {
       if (!begun.ok || !credentials.pendingTotpFor(step.username)) {
         errorCodes.mark(res, errorCodes.codeOf(begun) || 'STS-AUTHN-0176');
         this.stepRefused(res, ((begun.errors || [])[0]) ||
-                              'The authenticator app could not be set up.');
+          Sentence.say('refusals.authn.authenticatorAppNotSetUp'));
         log.debug('Leaving Authn.mfaSetupAct(). Not started.');
         return;
       }
@@ -19171,7 +22113,8 @@ class Authn {
     // confirm
     if (step.factor !== 'enrol-totp') {
       errorCodes.mark(res, 'STS-AUTHN-0174');
-      this.stepRefused(res, 'Choose a second factor to set up first.');
+      this.stepRefused(res,
+        Sentence.say('refusals.authn.chooseSecondFactorFirst'));
       log.debug('Leaving Authn.mfaSetupAct(). Nothing to confirm.');
       return;
     }
@@ -19179,7 +22122,8 @@ class Authn {
                                                     step.username);
     if (!allowed.ok) {
       errorCodes.mark(res, 'STS-AUTHN-0040');
-      this.stepRefused(res, allowed.detail, 429);
+      this.stepRefused(res, allowed.said || allowed.detail,
+                       HttpStatus.TOO_MANY_REQUESTS);
       log.debug('Leaving Authn.mfaSetupAct(). Rate limited.');
       return;
     }
@@ -19193,11 +22137,11 @@ class Authn {
       if (!credentials.pendingTotpFor(step.username)) {
         step.factor = 'enrol';
         pendingMfa.set(setupId, step);
-        this.stepRefused(res, 'That set-up expired before it was ' +
-                              'confirmed. Start it again.');
+        this.stepRefused(res,
+          Sentence.say('refusals.authn.setUpExpired'));
       } else {
         this.stepRefused(res, (confirmed.errors ||
-                               ['That code is not right.'])[0]);
+          [Sentence.say('refusals.authn.codeWrong')])[0]);
       }
       log.debug('Leaving Authn.mfaSetupAct(). Not confirmed.');
       return;
@@ -19290,8 +22234,8 @@ class Authn {
       log.debug("Leaving Authn.mfaWebauthnAct(). The posted credential was " +
                 "not JSON.");
       errorCodes.mark(res, 'STS-AUTHN-0021');
-      return this.stepRefused(res, 'The browser returned something this ' +
-                                   'server could not read.');
+      return this.stepRefused(res,
+               Sentence.say('refusals.authn.browserAnswerUnreadable'));
     }
     // What was posted, for the ceremony's row (#943): its transports,
     // attachment and the browser's error name, nothing else.
@@ -19303,9 +22247,8 @@ class Authn {
       // be checked".
       log.debug("Leaving Authn.mfaWebauthnAct(). No ceremony ran.");
       errorCodes.mark(res, 'STS-AUTHN-0022');
-      return this.stepRefused(res, 'Your browser did not run the ceremony. ' +
-        'This step needs JavaScript — a passkey is used by the browser and ' +
-        'no form can do it. Allow scripts for this page and try again.');
+      return this.stepRefused(res,
+               Sentence.say('refusals.authn.browserNoCeremonyStep'));
     }
     if (credential.error) {
       // The browser refused the ceremony. Its error is deliberately ambiguous
@@ -19313,10 +22256,15 @@ class Authn {
       // as given rather than guessing which happened.
       log.debug("Leaving Authn.mfaWebauthnAct(). The browser refused: " +
                 credential.error);
-      errorCodes.mark(res, 'STS-AUTHN-0022');
+      // A DECOY STEP (ASVS 5.0.0 6.3.8) ends here as a rule — no
+      // authenticator holds its ids, so the browser answers that it found
+      // none — and is answered exactly as a holder's declined ceremony is;
+      // only the code recorded says it was a name holding no passkey.
+      const declined = step.decoy ? 'STS-AUTHN-0206' : 'STS-AUTHN-0022';
+      errorCodes.mark(res, declined);
       // THE BROWSER'S ERROR NAME ON THE CEREMONY'S ROW (#943), as the
       // page's script reported it; never its message.
-      this.noteStepCeremony(req, body, step, 'STS-AUTHN-0022');
+      this.noteStepCeremony(req, body, step, declined);
       // A POST-LOGIN STEP'S CEREMONY THAT DID NOT COMPLETE (#1105): recorded
       // with the platform, and — unless #1103's classical retry is the next
       // thing the page offers — the person goes back to the step's own page,
@@ -19338,9 +22286,9 @@ class Authn {
           return undefined;
         }
       }
-      return this.stepRefused(res, credential.error +
-        ' (WebAuthn reports one error for ' +
-        'several situations, so this does not say which.)');
+      return this.stepRefused(res,
+               Sentence.say('refusals.authn.webauthnError',
+                            { error: String(credential.error) }));
     }
 
     // THE RP ID MUST FIT, IN PRODUCT MODE, BEFORE ANYTHING IS VERIFIED. See
@@ -19360,6 +22308,37 @@ class Authn {
     // `webauthn.allowedOrigins` where it is set — see expectedOriginFor().
     const expectedOrigin = this.expectedOriginFor(base, credential);
     const expectedRpId = this.rpIdOf(base);
+    // AN ASSERTION AGAINST A DECOY STEP (ASVS 5.0.0 6.3.8,
+    // `decoyPasskeys()`): the name holds no passkey, so nothing it could
+    // carry signs anybody in. Refused with the sentence and status a
+    // holder's assertion that did not verify gets (`genericPasskeyRefusal()`),
+    // and recorded — on the ceremony's row, as a refused authentication and
+    // on the response — as STS-AUTHN-0206.
+    // A REGISTRATION AT A PASSWORDLESS STEP IN PRODUCT is refused here,
+    // before any verifier runs, in the same words: the step's mode is
+    // `webauthnFacts()`'s and is never `create` there, so this is a step
+    // minted on the other side of a mode change, or a hand-made answer.
+    if (String(body.mode || '') === 'create' &&
+        this.passkeyFailureIsGeneric(step)) {
+      log.info(errorCodes.tag('STS-AUTHN-0206') + 'authn: a registration ' +
+               'answered the passwordless step of "' + step.username +
+               '" in product; refused.');
+      errorCodes.mark(res, 'STS-AUTHN-0206');
+      this.noteStepCeremony(req, body, step, 'STS-AUTHN-0206');
+      log.debug("Leaving Authn.mfaWebauthnAct(). No registration here.");
+      return this.genericPasskeyRefusal(res);
+    }
+    if (step.decoy) {
+      log.info(errorCodes.tag('STS-AUTHN-0206') + 'authn: an assertion ' +
+               'answered the decoy passkey step of "' + step.username +
+               '", who holds no passkey; refused.');
+      errorCodes.mark(res, 'STS-AUTHN-0206');
+      this.noteStepCeremony(req, body, step, 'STS-AUTHN-0206');
+      this.noteRefusedAuthentication(step, step.username, 'webauthn',
+        'STS-AUTHN-0206', 'no-passkey-held');
+      log.debug("Leaving Authn.mfaWebauthnAct(). A decoy step.");
+      return this.genericPasskeyRefusal(res);
+    }
     // A POST-LOGIN UPGRADE (#1100): its two ceremonies are the upgrade's.
     if (step.upgradeId) {
       log.debug("Leaving Authn.mfaWebauthnAct(). To the upgrade.");
@@ -19391,9 +22370,8 @@ class Authn {
                     "off.");
           errorCodes.mark(res, 'STS-AUTHN-0044');
           this.noteStepCeremony(req, body, step, 'STS-AUTHN-0044');
-          return this.stepRefused(res, 'Passkeys are switched off in this ' +
-            'realm (webauthn.enabled), so a new one cannot be registered ' +
-            'here. A passkey already registered goes on working.');
+          return this.stepRefused(res,
+                   Sentence.say('refusals.authn.passkeysOffNoRegistration'));
         }
         verdict = webauthnVerifier.verifyRegistration({
           attestationObject: credential.response.attestationObject,
@@ -19419,7 +22397,8 @@ class Authn {
           // And no wider than what the options offered under the step's
           // passkey profile (#940), recorded when they were armed.
           expectedAlgorithms: webauthnPolicy.heldToOffer(
-            webauthnPolicy.algorithmIds(step.lane || 'classical',
+            webauthnPolicy.algorithmIds(
+              webauthnPolicy.laneOf(step.lane) || 'primary',
                                         !!step.classicalOnly),
             step.offered)
         });
@@ -19461,10 +22440,8 @@ class Authn {
                      'NOT enrolled for "' + step.username + '" at the ' +
                      'sign-in screen.');
             verdict = errorCodes.mark({ ok: false,
-                        why: 'This service is in product mode, where a ' +
-                             'passkey that signs in on its own is added ' +
-                             'at /portal/keys after signing in, never at ' +
-                             'the sign-in screen.' },
+                        why: Sentence.say(
+                          'refusals.authn.productNoPrimaryKey') },
                         'STS-AUTHN-0206');
           } else if (!mode.autoCreates() &&
                      !this.knownPerson(step.username)) {
@@ -19473,10 +22450,9 @@ class Authn {
                      'directory entry for them and enrolling would create ' +
                      'one.');
             verdict = errorCodes.mark({ ok: false,
-                        why: 'This service is in product mode, where a ' +
-                             'passkey can only be registered for ' +
-                             'somebody who already exists. Create the ' +
-                             'person first.' }, 'STS-AUTHN-0024');
+                        why: Sentence.say(
+                          'refusals.authn.productNoSuchPerson') },
+                        'STS-AUTHN-0024');
           } else {
             // THE ENTRY FIRST, AND THE ORDER IS NOW LOAD-BEARING RATHER THAN
             // TIDY. `credentials.addKey()` writes an ATTRIBUTE ON THE
@@ -19530,10 +22506,13 @@ class Authn {
               // CTAP 2.1's minPinLength, as the key reported it (#529).
               minPinLength: credentials.Credentials.reportedMinPinLength(
                 verdict),
+              // And its credProtect level (#1955 P7), null for none.
+              credProtect: credentials.Credentials.reportedCredProtect(
+                verdict),
               // The handle the page created it under (#474), and the lane
               // the step was armed in (#643).
               userHandle: step.userHandle || undefined,
-              lane: String(step.lane || 'classical'),
+              lane: webauthnPolicy.laneOf(step.lane) || 'primary',
               userVerified: !!(verdict.flags && verdict.flags.uv),
               aaguid: verdict.aaguid || null,
               algorithm: verdict.algorithm || null,
@@ -19595,6 +22574,17 @@ class Authn {
           throw errorCodes.mark(new Error(handled.why),
                                 errorCodes.codeOf(handled));
         }
+        // A LEGACY U2F KEY (#1955 P7) answers only a second-factor step, and
+        // only while the realm permits its AppID at this RP ID — what the
+        // options offered; `allowCredentials` is a hint, and this is the
+        // enforcement. The one set of expectations every assertion door
+        // uses (`assertionExpectations()`).
+        const legacy = webauthnPolicy.assertionExpectations(known,
+          expectedRpId, credential, !!step.passwordless);
+        if (legacy.refusal) {
+          throw errorCodes.mark(new Error(legacy.refusal.why),
+                                legacy.refusal.code);
+        }
         verdict = webauthnVerifier.verifyAssertion({
           authenticatorData: credential.response.authenticatorData,
           clientDataJSON: credential.response.clientDataJSON,
@@ -19607,12 +22597,25 @@ class Authn {
           // reason. Both halves of the ceremony or neither: a service that
           // demanded user verification to enrol and not to sign in would be
           // demanding it exactly once, at the moment it matters least.
-          requireUserVerification: webauthnPolicy.requireUserVerification(),
+          // NOT OF A LEGACY U2F KEY (#1955 P7), which has no user
+          // verification to give; it answers a second-factor step only.
+          requireUserVerification: legacy.requireUserVerification,
           previousSignCount: known.signCount,
           // RS1 only where `webauthn.insecureAlgorithms` allows it
           // (2026-10-01).
-          allowInsecure: webauthnPolicy.insecureAlgorithmsAllowed()
+          allowInsecure: webauthnPolicy.insecureAlgorithmsAllowed(),
+          // ITS APPID (#1955 P7): the rpIdHash is SHA-256 of it only where
+          // the client reports it used the appid extension.
+          expectedAppId: legacy.expectedAppId,
+          appidUsed: legacy.appidUsed
         });
+        // ONE SENTENCE FOR AN ASSERTION THAT DID NOT VERIFY at a named
+        // passwordless step in product (ASVS 5.0.0 6.3.8): a decoy step's is
+        // refused in it, so a holder's must be too. `finishWebauthn()` reads
+        // the flag; the checks still go to the log and the ceremony's row.
+        if (!verdict.ok && this.passkeyFailureIsGeneric(step)) {
+          verdict.generic = true;
+        }
         // A CLONE, BY THE ENTRY'S COUNTER (#231): everything else verified
         // and the counter did not go up. Refused below like any failed
         // check; `noteKeyCloned()` tells RISC and risk scoring.
@@ -19659,8 +22662,22 @@ class Authn {
       errorCodes.mark(res, errorCodes.codeOf(e) || 'STS-AUTHN-0027');
       this.noteStepCeremony(req, body, step,
                             errorCodes.codeOf(e) || 'STS-AUTHN-0027');
-      return this.stepRefused(res, 'The second factor could not be ' +
-                                   'checked: ' + e.message);
+      // The named passwordless sign-in in product (ASVS 5.0.0 6.3.8): a
+      // key that is not one of theirs ("not one of the 2 passkeys enrolled")
+      // or a refused user handle says what a decoy's refusal cannot, so
+      // both are answered in the one sentence; the reason is logged above.
+      if (String(body.mode || '') !== 'create' &&
+          this.passkeyFailureIsGeneric(step)) {
+        log.info('authn: the passkey assertion for "' + step.username +
+                 '" was refused: ' + String(e.message));
+        this.noteRefusedAuthentication(step, step.username, 'webauthn',
+          errorCodes.codeOf(e) || 'STS-AUTHN-0027',
+          'assertion-did-not-verify');
+        return this.genericPasskeyRefusal(res);
+      }
+      return this.stepRefused(res,
+               Sentence.say('refusals.authn.secondFactorUnchecked',
+                            { detail: String(e.message) }));
     }
 
     if (toRegister) {
@@ -19740,7 +22757,8 @@ class Authn {
                   'security key "' + step.username + '" registered threw: ' +
                   (e && e.stack ? e.stack : e));
         errorCodes.mark(res, 'STS-AUTHN-0068');
-        self.stepRefused(res, 'The passkey could not be recorded. Try again.');
+        self.stepRefused(res,
+          Sentence.say('refusals.authn.passkeyNotRecorded'));
       });
       log.debug("Leaving Authn.mfaWebauthnAct(). Writing the registration.");
       return undefined;
@@ -19798,8 +22816,8 @@ class Authn {
                 'security-key assertion for "' + step.username + '" threw: ' +
                 (e && e.stack ? e.stack : e));
       errorCodes.mark(res, 'STS-AUTHN-0182');
-      self.stepRefused(res, 'The second factor could not be checked. Try ' +
-                            'again.');
+      self.stepRefused(res,
+        Sentence.say('refusals.authn.secondFactorUncheckedAgain'));
     });
     log.debug("Leaving Authn.mfaWebauthnAct(). Spending the assertion.");
     return undefined;
@@ -19813,9 +22831,8 @@ class Authn {
    * @param app - the express app
    */
   registerRoutes(app: AppModule) {
-    const { log, baseUrlOf, randomId, parseBody, oauthError, stats, config,
-      gate, credentials, websecurity, mode, validation, audit, errorCodes,
-      webauthnVerifier, webauthnPolicy } = this.deps;
+    const { log, baseUrlOf, parseBody, oauthError, config,
+      validation, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering Authn.registerRoutes().");
 
@@ -19957,7 +22974,7 @@ class Authn {
                  'is drawn instead, and it offers whatever is left.');
         log.debug("Leaving the federation chooser. Nothing left to choose " +
                   "between.");
-        return res.redirect(303,
+        return res.redirect(HttpStatus.SEE_OTHER,
                             LOGIN_PATH + '?authn=' +
                             encodeURIComponent(record.id));
       }
@@ -19999,6 +23016,18 @@ class Authn {
     // interrupted waits.
     app.get(LOGIN_PATH, (req, res) => {
       log.debug("Entering the authentication screen.");
+      // A mutual-TLS base means the sign-in shell is the page a direct-name
+      // navigation returns to, including in development, where a missing
+      // `authn` would otherwise be refused (#1342). An `authn` query keeps
+      // today's pending-id path. An empty base keeps it too.
+      const mtlsBase = String(config.value('global.mtlsBaseUrl') || '')
+        .trim();
+      if (mtlsBase && !(req.query && req.query.authn)) {
+        this.signInShell(req, res, '', '');
+        log.debug("Leaving the authentication screen. The mutual-TLS " +
+                  "shell.");
+        return;
+      }
       const asked = validation.check(req, 'query', PENDING_ID_QUERY);
       if (!asked.ok) {
         errorCodes.mark(res, 'STS-AUTHN-0001');
@@ -20060,7 +23089,8 @@ class Authn {
       if (require('../common/cors').crossSiteBrowserRequest(req)) {
         errorCodes.mark(res, 'STS-I18N-0015');
         log.debug('Leaving the language chooser endpoint. Another site.');
-        return res.status(403).type('text/plain').send('The language is ' +
+        return res.status(HttpStatus.FORBIDDEN).type('text/plain')
+          .send('The language is ' +
           'chosen from a page of this service.');
       }
       const posted = validation.checkParsed(parseBody(req), 'body',
@@ -20074,7 +23104,7 @@ class Authn {
       if (!tag || !i18n.answers(tag)) {
         errorCodes.mark(res, 'STS-I18N-0008');
         log.debug('Leaving the language chooser endpoint. Not offered.');
-        return res.status(400).type('text/plain').send('"' +
+        return res.status(HttpStatus.BAD_REQUEST).type('text/plain').send('"' +
           String(posted.value.lang || '').slice(0, 64) + '" is not a ' +
           'language this service has a catalog for.');
       }
@@ -20104,7 +23134,21 @@ class Authn {
         }
       }
       log.debug('Leaving the language chooser endpoint. ' + tag);
-      return res.redirect(303, PageLocale.safeReturn(posted.value.return));
+      return res.redirect(HttpStatus.SEE_OTHER, PageLocale.safeReturn(posted
+        .value.return));
+    });
+
+    // A HELD HOP'S CONTINUE (#2982, ASVS 5.0.0 3.7.3). The notice a
+    // protocol hop stops on posts here, with a ticket only this process
+    // mints for this session and address, and a box that keeps the
+    // destination's origin on the session so this session is not asked
+    // about it again. `common/redirect_notice.ts` argues it and answers
+    // it; it is registered here because the session it writes is this
+    // module's.
+    app.post(LEAVING_PATH, (req, res) => {
+      log.debug('Entering the leaving notice continue endpoint.');
+      RedirectNotice.answerContinue(req, res, parseBody);
+      log.debug('Leaving the leaving notice continue endpoint.');
     });
 
 
@@ -20155,7 +23199,7 @@ class Authn {
       log.debug('Entering the fingerprint script endpoint.');
       if (!this.fingerprinting()) {
         errorCodes.mark(res, 'STS-AUTHN-0225');
-        res.status(404).type('text/plain').send('Not found');
+        res.status(HttpStatus.NOT_FOUND).type('text/plain').send('Not found');
         log.debug('Leaving the fingerprint script endpoint. Off.');
         return;
       }
@@ -20170,7 +23214,7 @@ class Authn {
         // does nothing, so the form is sent without a fingerprint.
         library = '';
       }
-      res.status(200).type('application/javascript')
+      res.status(HttpStatus.OK).type('application/javascript')
         .set('Cache-Control', 'public, max-age=3600')
         .send(library + '\n' + FINGERPRINT_GLUE + '\n');
       log.debug('Leaving the fingerprint script endpoint.');
@@ -20178,6 +23222,11 @@ class Authn {
 
     // THE SIGN-IN SURFACE'S SCRIPT (#571): brotli, gzip or neither, by the
     // request's Accept-Encoding, from the build's precompressed files.
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register(SIGNIN_SCRIPT_PATH, () => {
+      return this.signInBundle().raw;
+    });
     app.get(SIGNIN_SCRIPT_PATH, (req, res) => {
       log.debug("Entering the sign-in surface's script.");
       ShellDocument.sendFile(req, res, this.signInBundle(),
@@ -20269,7 +23318,8 @@ scheduler.register({
   owner: 'authn/authn.ts',
   scope: 'realm',
   // EVERY MINUTE, A SECOND'S WORK EACH (#784): a pass over every set still
-  // takes about an hour, spread over it. See AccountSets.sweepBudgeted().
+  // takes about an hour, spread over it, and its session reads are off the
+  // event loop (#780). See AccountSets.sweepBudgeted().
   everyMs: function (): number {
     return 60 * 1000;
   },
@@ -20326,10 +23376,13 @@ export = {
   // the store is reached through the persistence layer, so the rule itself is
   // asserted here directly.
   mergeSessionRows: slot.forward('mergeSessionRows'),
+  markPresentationHeld: slot.forward('markPresentationHeld'),
   noteSessionChanged: slot.forward('noteSessionChanged'),
   LOGIN_PATH: LOGIN_PATH,
   MFA_SETUP_PATH: MFA_SETUP_PATH,
   POST_LOGIN_PATH: POST_LOGIN_PATH,
+  ROLES_PATH: ROLES_PATH,
+  TERMS_PATH: TERMS_PATH,
   // WHICH ENROLLED KEY AN ASSERTION IS CHECKED AGAINST, exported for
   // `tests/webauthn_policy.js` and for no caller. The state that makes it
   // worth asserting — one person, two keys — cannot be built through any door
@@ -20393,6 +23446,10 @@ export = {
   deviceBindingOf: deviceBound.bindingOf,
   registeredDeviceOf: slot.forward('registeredDeviceOf'),
   cookieSession: slot.forward('cookieSession'),
+  sessionCsrf: slot.forward('sessionCsrf'),
+  adoptDirectNameSession: slot.forward('adoptDirectNameSession'),
+  completeCertificateHandoff: slot.forward('completeCertificateHandoff'),
+  certificateNavigation: slot.forward('certificateNavigation'),
   MAX_SESSION_EVENTS: MAX_SESSION_EVENTS,
   startArrivalSession: slot.forward('startArrivalSession'),
   ANONYMOUS_USERNAME: ANONYMOUS_USERNAME,
@@ -20573,6 +23630,7 @@ export = {
   mintMfaStep: slot.forward('mintMfaStep'),
   saveMfaStep: slot.forward('saveMfaStep'),
   dropMfaStep: slot.forward('dropMfaStep'),
+  noteSecondFactorRefused: slot.forward('noteSecondFactorRefused'),
   takePending: slot.forward('takePending'),
   firstAmrFor: slot.forward('firstAmrFor'),
   refuseAtScreen: slot.forward('refuseAtScreen'),
@@ -20583,6 +23641,12 @@ export = {
   SELECT_IDP_PATH: SELECT_IDP_PATH,
   PASSWORD_CHANGE_PATH: PASSWORD_CHANGE_PATH,
   screenView: slot.forward('screenView'),
+  // Dynamic selectable roles (#1072): the role step's act, and whether the
+  // sign-in screen draws its box.
+  rolesAct: slot.forward('rolesAct'),
+  termsAct: slot.forward('termsAct'),
+  roleBoxOffered: slot.forward('roleBoxOffered'),
+  roleChoiceOwed: slot.forward('roleChoiceOwed'),
   screenProblem: slot.forward('screenProblem'),
   screenAct: slot.forward('screenAct'),
   // Whether a sign-in must be a passkey with no username (#608).
@@ -20611,6 +23675,8 @@ export = {
   mfaWebauthnAct: slot.forward('mfaWebauthnAct'),
   mfaSetupAct: slot.forward('mfaSetupAct'),
   postLoginAct: slot.forward('postLoginAct'),
+  postLoginMailAct: slot.forward('postLoginMailAct'),
+  postLoginPivAct: slot.forward('postLoginPivAct'),
   mfaStartOver: slot.forward('mfaStartOver'),
   passwordChangeStartOver: slot.forward('passwordChangeStartOver'),
   finishEmailSecondFactor: slot.forward('finishEmailSecondFactor'),

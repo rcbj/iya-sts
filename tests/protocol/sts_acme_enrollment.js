@@ -59,6 +59,7 @@ const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const { usernameFor } = require("./random_username.js");
 const C = require("./acme_client.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -66,7 +67,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -146,7 +147,7 @@ async function post(url, body) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await post(url, body);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + JSON.stringify((r.body && (r.body.errors || r.body.why)) || r.body)
       .slice(0, 500));
@@ -190,7 +191,7 @@ async function rootCertificate() {
   log.debug("Entering rootCertificate().");
   const r = await fetch(base + "/pki/ca/service/root.cer");
   const bytes = Buffer.from(await r.arrayBuffer());
-  assert.strictEqual(r.status, 200, "the service Root is published");
+  assert.strictEqual(r.status, HttpStatus.OK, "the service Root is published");
   log.debug("Leaving rootCertificate().");
   return x509Of(bytes);
 }
@@ -199,7 +200,8 @@ async function realmIntermediate(realm) {
   log.debug("Entering realmIntermediate().");
   const r = await fetch(base + "/pki/ca/" + realm + "/intermediate.cer");
   const bytes = Buffer.from(await r.arrayBuffer());
-  assert.strictEqual(r.status, 200, "the realm Intermediate is published");
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "the realm Intermediate is published");
   log.debug("Leaving realmIntermediate().");
   return x509Of(bytes);
 }
@@ -250,7 +252,7 @@ async function ocspStatus(realm, leafDer, issuerDer) {
     method: "POST", headers: { "Content-Type": "application/ocsp-request" },
     body: ocspRequestFor(leafDer, issuerDer) });
   const bytes = Buffer.from(await r.arrayBuffer());
-  assert.strictEqual(r.status, 200, "the OCSP responder answered");
+  assert.strictEqual(r.status, HttpStatus.OK, "the OCSP responder answered");
   const response = new pkijs.OCSPResponse({ schema: asn1js.fromBER(
     bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
     .result });
@@ -269,7 +271,7 @@ async function crlSerials(realm) {
   log.debug("Entering crlSerials().");
   const r = await fetch(base + "/pki/crl/" + realm + "/acme.crl");
   const bytes = Buffer.from(await r.arrayBuffer());
-  assert.strictEqual(r.status, 200, "the ACME CRL is published");
+  assert.strictEqual(r.status, HttpStatus.OK, "the ACME CRL is published");
   const crl = new pkijs.CertificateRevocationList({ schema: asn1js.fromBER(
     bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
     .result });
@@ -293,15 +295,18 @@ async function issue(client, key, kid, identifiers, profile, csrSpec) {
   log.debug("Entering issue(). profile=" + profile);
   const order = await client.newOrder(key, kid, identifiers,
                                       { profile: profile });
-  assert.strictEqual(order.status, 201, profile + " order: " + order.text);
+  assert.strictEqual(order.status, HttpStatus.CREATED, profile + " order: " +
+                     order.text);
   assert.strictEqual(order.body.status, "ready");
   assert.strictEqual(order.body.profile, profile);
   const csr = await C.buildCsr(csrSpec);
   const done = await client.finalize(key, kid, order.body.finalize, csr.der);
-  assert.strictEqual(done.status, 200, profile + " finalize: " + done.text);
+  assert.strictEqual(done.status, HttpStatus.OK, profile + " finalize: " + done
+    .text);
   assert.strictEqual(done.body.status, "valid");
   const cert = await client.postAsGet(done.body.certificate, key, kid);
-  assert.strictEqual(cert.status, 200, profile + " download: " + cert.text);
+  assert.strictEqual(cert.status, HttpStatus.OK, profile + " download: " + cert
+    .text);
   const chain = C.splitPemChain(cert.text);
   log.debug("Leaving issue().");
   return { order: order, done: done, csr: csr, chain: chain,
@@ -378,7 +383,7 @@ async function test() {
   const dir = await client.directory();
   check("the directory is absolute in the realm, requires EAB and lists nine " +
         "profiles", function () {
-    assert.strictEqual(dir.status, 200);
+    assert.strictEqual(dir.status, HttpStatus.OK);
     assert.strictEqual(dir.body.newOrder, base + "/realm/" + REALM +
                                           "/enroll/acme/new-order");
     assert.strictEqual(dir.body.meta.externalAccountRequired, true);
@@ -410,7 +415,8 @@ async function test() {
     { kid: aliceEab.kid, hmacKey: aliceEab.hmacKey });
   const aliceKid = aliceAccount.location;
   check("alice's account is created and bound (201)", function () {
-    assert.strictEqual(aliceAccount.status, 201, aliceAccount.text);
+    assert.strictEqual(aliceAccount.status, HttpStatus.CREATED, aliceAccount
+      .text);
     assert.strictEqual(aliceAccount.body.status, "valid");
   });
   const reused = await client.newAccount(C.generateAccountKey("RS256"),
@@ -446,25 +452,28 @@ async function test() {
   const bobKid = bobAccount.location;
   check("an application (RS256) and a second person (EdDSA) register too",
         function () {
-    assert.strictEqual(appAccount.status, 201, appAccount.text);
-    assert.strictEqual(bobAccount.status, 201, bobAccount.text);
+    assert.strictEqual(appAccount.status, HttpStatus.CREATED, appAccount.text);
+    assert.strictEqual(bobAccount.status, HttpStatus.CREATED, bobAccount.text);
   });
 
   // -------------------------------------------------------------------------
   log.info("=== 3. the nine profiles ===");
   const aliceUri = "urn:sts:person:" + ALICE;
   const perm = [{ type: "permanent-identifier", value: ALICE }];
+  // RSA-3072 below: a certificate's own key signs a revokeCert (RFC 8555
+  // section 7.6), and product holds that peer key to keys.peerRsaMinBits
+  // (3072, #2479).
   const permCsr = function (keyAlg) {
     return { keyAlg: keyAlg, cn: ALICE, sans: [{ kind: "uri",
                                                  value: aliceUri }] };
   };
   const issued = {};
   const plan = [
-    ["tls-client", perm, permCsr("rsa-2048"), [EKU.clientAuth]],
-    ["digital-signature", perm, permCsr("rsa-2048"), []],
-    ["code-signing", perm, permCsr("rsa-2048"), [EKU.codeSigning]],
-    ["timestamping", perm, permCsr("rsa-2048"), [EKU.timeStamping]],
-    ["key-encipherment", perm, permCsr("rsa-2048"), []],
+    ["tls-client", perm, permCsr("rsa-3072"), [EKU.clientAuth]],
+    ["digital-signature", perm, permCsr("rsa-3072"), []],
+    ["code-signing", perm, permCsr("rsa-3072"), [EKU.codeSigning]],
+    ["timestamping", perm, permCsr("rsa-3072"), [EKU.timeStamping]],
+    ["key-encipherment", perm, permCsr("rsa-3072"), []],
     ["tls-server", [{ type: "dns", value: "www." + ALICE + ".test" }],
      { keyAlg: "ec-p256", cn: "www." + ALICE + ".test",
        sans: [{ kind: "dns", value: "www." + ALICE + ".test" }] },
@@ -479,7 +488,7 @@ async function test() {
      { keyAlg: "ec-p256", cn: ALICE + "@example.test",
        sans: [{ kind: "email", value: ALICE + "@example.test" }] },
      [EKU.email]],
-    ["smartcard-logon", perm, permCsr("rsa-2048"),
+    ["smartcard-logon", perm, permCsr("rsa-3072"),
      [EKU.smartcard, EKU.clientAuth]]
   ];
   for (const row of plan) {
@@ -522,7 +531,7 @@ async function test() {
   const view = await send(realmApi(REALM) + "/acme?per=100");
   check("GET /admin-api/acme lists the certificates against their entries " +
         "and carries no private key or HMAC key", function () {
-    assert.strictEqual(view.status, 200);
+    assert.strictEqual(view.status, HttpStatus.OK);
     const rows = view.body.certificates.rows;
     const serial = serialOf(issued["tls-client"].leaf);
     assert.ok(rows.some(function (row) {
@@ -627,7 +636,7 @@ async function test() {
     csrOrder.body.finalize, goodCsr.der);
   check("after all that the order still finalizes, and a second finalize " +
         "is orderNotReady", function () {
-    assert.strictEqual(finalized.status, 200, finalized.text);
+    assert.strictEqual(finalized.status, HttpStatus.OK, finalized.text);
     problem(again, "orderNotReady", "finalize twice");
   });
 
@@ -646,8 +655,9 @@ async function test() {
     } });
   check("a body over acme.maxRequestBytes is 413 and the wrong media type 415",
         function () {
-    assert.strictEqual(big.status, 413, big.text);
-    assert.strictEqual(wrongType.status, 415, wrongType.text);
+    assert.strictEqual(big.status, HttpStatus.CONTENT_TOO_LARGE, big.text);
+    assert.strictEqual(wrongType.status, HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                       wrongType.text);
   });
   check("malformed JSON and malformed base64url are malformed", function () {
     problem(badJson, "malformed", "JSON");
@@ -701,7 +711,7 @@ async function test() {
     target.csr.privatePem), null, leafDer, 1);
   check("the certificate presented at realm B is not one issued there",
         function () {
-    assert.strictEqual(atB.status, 404, atB.text);
+    assert.strictEqual(atB.status, HttpStatus.NOT_FOUND, atB.text);
   });
   const reason = await client.revoke(aliceKey, aliceKid, leafDer, 7);
   check("reason code 7 is badRevocationReason", function () {
@@ -713,7 +723,7 @@ async function test() {
   const serials = await crlSerials(REALM);
   check("revokeCert by the account revokes it: OCSP revoked, on the CRL, " +
         "and a second revokeCert is alreadyRevoked", function () {
-    assert.strictEqual(revoked.status, 200, revoked.text);
+    assert.strictEqual(revoked.status, HttpStatus.OK, revoked.text);
     assert.strictEqual(after, "revoked");
     assert.ok(serials.indexOf(serialOf(target.leaf)) >= 0, serials.join(","));
     problem(already, "alreadyRevoked", "twice");
@@ -722,7 +732,7 @@ async function test() {
     issued["code-signing"].csr.privatePem), null,
     C.pemToDer(issued["code-signing"].chain[0]), 4);
   check("the certificate's own key revokes it (jwk)", function () {
-    assert.strictEqual(byKey.status, 200, byKey.text);
+    assert.strictEqual(byKey.status, HttpStatus.OK, byKey.text);
   });
   const consoleTarget = issued["digital-signature"];
   await ok(realmApi(REALM) + "/acme/revoke-certificate",
@@ -736,7 +746,7 @@ async function test() {
                          C.certIdOf(issued.email.chain[0]));
   check("renewalInfo answers a suggested window for a certificate",
         function () {
-    assert.strictEqual(ari.status, 200, ari.raw);
+    assert.strictEqual(ari.status, HttpStatus.OK, ari.raw);
     assert.ok(ari.body.suggestedWindow.start < ari.body.suggestedWindow.end);
     assert.ok(ari.headers.get("retry-after"));
   });
@@ -745,7 +755,7 @@ async function test() {
   log.info("=== 8. key change ===");
   const clash = await client.keyChange(aliceKey, aliceKid, bobKey);
   check("a key change to another account's key is 409", function () {
-    assert.strictEqual(clash.status, 409, clash.text);
+    assert.strictEqual(clash.status, HttpStatus.CONFLICT, clash.text);
     assert.strictEqual(clash.location, bobKid);
   });
   const newKey = C.generateAccountKey("ES384");
@@ -754,9 +764,9 @@ async function test() {
   const newUse = await client.postAsGet(aliceKid, newKey, aliceKid);
   check("a key change rolls the account over: the old key no longer signs " +
         "for it and the new one does", function () {
-    assert.strictEqual(rolled.status, 200, rolled.text);
-    assert.strictEqual(oldUse.status, 400, oldUse.text);
-    assert.strictEqual(newUse.status, 200, newUse.text);
+    assert.strictEqual(rolled.status, HttpStatus.OK, rolled.text);
+    assert.strictEqual(oldUse.status, HttpStatus.BAD_REQUEST, oldUse.text);
+    assert.strictEqual(newUse.status, HttpStatus.OK, newUse.text);
   });
 
   // -------------------------------------------------------------------------
@@ -766,8 +776,8 @@ async function test() {
   await reset(REALM, "acme.enabled");
   const on = await send(dir.body.newNonce);
   check("acme.enabled off answers 503, and on again answers", function () {
-    assert.strictEqual(off.status, 503);
-    assert.strictEqual(on.status, 204);
+    assert.strictEqual(off.status, HttpStatus.SERVICE_UNAVAILABLE);
+    assert.strictEqual(on.status, HttpStatus.NO_CONTENT);
   });
   await setting(REALM, "acme.attemptsPerIdentity", 3);
   const statuses = [];
@@ -818,7 +828,7 @@ async function test() {
                                    "/enroll/acme/directory");
   const dirP = await clientP.directory();
   check("a product-mode realm answers ACME over this TLS port", function () {
-    assert.strictEqual(dirP.status, 200, JSON.stringify(dirP.body));
+    assert.strictEqual(dirP.status, HttpStatus.OK, JSON.stringify(dirP.body));
   });
   if (/^https:/.test(base)) {
     log.info("  (skipped) the product-mode refusal of plain HTTP needs a " +

@@ -79,6 +79,10 @@
     "en": "22bf6b719bdeefc5",
     "text": "partial：每張票證都攜帶已簽署的 PAC——登入資訊（KERB_VALIDATION_INFO，NDR）、用戶端資訊、UPN/DNS 資訊、屬性與請求者 SID。依第 2.8.2／2.8.3 節，TGT 有兩個簽章，服務票證有四個。krb5.pacClaims 開啟時（#493）會產生「用戶端宣告」（PAC_CLIENT_CLAIMS_INFO，2.11），從不壓縮；在其他領域的 PAC 中抵達的宣告緩衝區會被解碼（包括 XPRESS Huffman）並攜帶。不產生裝置資訊與「裝置」宣告。跨信任抵達的 PAC 在重新簽署前依第 4.1.2.2 節針對該信任邊界的規定進行 SID 篩選——捨棄裝置資訊，除非信任允許，否則捨棄宣告集——轉介的 PAC 以領域間金鑰簽署。"
   },
+  "stsmetadata.specs.rfc4121.coverage": {
+    "en": "6bcf5543ff158544",
+    "text": "partial：情境建立。InitialContextToken 封裝（Kerberos 機制 OID 與兩位元組權杖 ID）可讀可寫；AP-REQ 的 0x8003 驗證器總和檢查碼由接受端讀取（其旗標、相互驗證與委派），並由用戶端寫入；在要求相互驗證時回傳 AP-REP。MIC 權杖（第 4.2.6.1 節）對 SPNEGO 的 mechListMIC 進行簽章與驗證，存在接受端子金鑰時使用該子金鑰。缺少：通道繫結僅被回報，不與 TLS 通道比對；情境建立後，沒有任何介面交換 Wrap 權杖。"
+  },
   "stsmetadata.specs.rfc4178.coverage": {
     "en": "4c1e4c4761e68531",
     "text": "full——就單一機制而言：NegTokenInit（附樂觀的 mechToken）與 NegTokenResp 的全部四種 negState、雙向的 mechListMIC 及第 5 節關於何時必須使用它的規則，並能解碼 [MS-SPNG] 的 NegTokenInit2。實際上只提供 Kerberos——NTLM 能在用戶端的 mechTypes 清單中被辨識但從不被選擇，因為提供本服務無法執行的機制是一種用戶端會據以行動的謊言。無法驗證的 mechListMIC 會被「拒絕」，而不是警告：它就是防範降級的全部。"
@@ -100,16 +104,32 @@
     "text": "partial：存取評估 API（第 6 節），由 XACML 引擎依據領域根原則、透過每個領域的屬性目錄作出決定，支援 X-Request-ID 與第 11.3 節的挑戰；存取批次評估 API（第 7 節）及其三種語意；PDP 中繼資料（第 9 節）的兩種形式，包括 signed_metadata；供宣告類型之 PEP 使用的 Obligations Profile 草案；以及針對本服務自有的人員、應用程式、API、委派關係與原則動作的三個搜尋 API（第 8 節），分頁且不具傳遞性。尚缺：搜尋中逐結果的 obligations，以及仍為草案的 OAuth 設定檔。"
   },
   "stsmetadata.specs.authzen-arap.coverage": {
-    "en": "e785acbe5ead52ad",
-    "text": "partial：可請求的拒絕（context.access_request、evaluation_id、evaluated_at、reason），即領域原則以 access-request advice 標記的 Deny，依值繫結，使用本領域簽署的 binding_token（內嵌宣告）；帶 Idempotency-Key 的提交，201 或 202 以及 Task Handle；帶 Retry-After 的工作狀態端點；透過 POST 或 DELETE 取消；六種狀態；reevaluate 完成模式，approval.id 在可信狀態中解析，核准作為可信事實到達原則；next_action 及五種 reason；每種 problem 類型；中繼資料成員、jwks_uri 與能力。尚缺：以參照方式繫結的 evaluation_id、approval.state、雜湊繫結形式、機器可讀形式（form_url、request_schema_url）、display，以及 BULK、ACTOR 與 CATALOG 配套規範。"
+    "en": "196f261782bb4038",
+    "text": "partial：可申請的拒絕（context.access_request、evaluation_id、evaluated_at、reason），即領域政策以 access-request 建議標記的 Deny，透過本領域簽署的 binding_token 依值綁定（內嵌宣告與 binding_hash），並透過拒絕記錄依參照綁定；帶 Idempotency-Key 的提交、201 或 202 及 Task Handle；帶 Retry-After 的任務狀態端點；以 POST 或 DELETE 取消；六種狀態；reevaluate 完成模式、在受信任狀態中解析的 approval.id、簽發並驗證的 approval.state（仍須查找），以及以受信任事實送達政策的核准；next_action 與五種原因；每種問題類型；中繼資料成員、jwks_uri 與能力；可申請拒絕上的 request_schema_url，即同源的提交選用補充內容的 JSON Schema；在 authzen.accessRequestDisplay 開啟時，可申請拒絕與 Task Handle 上的 display，使用 advice 自己的措辭或服務以所請求語言給出的措辭。在 authzen.accessRequestForm 開啟時，提供 form_url（拒絕的主體在其中提交申請的入口網站託管表單）與 links.ticket。缺少：基礎設定檔無缺；各配套規範自己的說明寫明其所缺。"
   },
   "stsmetadata.specs.authzen-arap-callback.coverage": {
-    "en": "3a25215ba9e17fe4",
-    "text": "partial：提交的回呼（endpoint、state、events），endpoint 限於管理員為請求端 PEP 註冊的 URL，為每個請求的終態事件傳送僅通知的回呼，由本領域簽署的短 JWT 驗證，並受對外政策約束。尚缺：partial 事件（BULK）與部署層級的事件訂閱；傳遞失敗不會重試。"
+    "en": "41cc18fb891ea1aa",
+    "text": "partial：提交的回呼（endpoint、state、events），endpoint 限於管理員為請求端 PEP 註冊的 URL，為每個請求的終態事件傳送僅通知的回呼，由本領域簽署的短 JWT 驗證，並受對外政策約束。網路錯誤、逾時或 HTTP 5xx 會重試至嘗試上限；HTTP 4xx 或對外政策拒絕的 URL 不會重試。在 authzen.accessRequestBulkCallbacks 開啟時，批次申請的回呼針對該批的彙總狀態傳送一次，附帶 partial 事件及其 items。在草案推出之前，以本服務自己的兩種形式提供部署層級事件訂閱：應用程式標記為 subscribe 的回呼 URL（authzen.accessRequestStandingCallbacks），以及透過 Shared Signals 傳送的 access-request-finished 事件（authzen.accessRequestSignals）。尚缺：草案自身的訂閱格式，目前尚無草案定義。"
+  },
+  "stsmetadata.specs.authzen-arap-catalog.coverage": {
+    "en": "0e0afd23cf4520fe",
+    "text": "partial：在 authzen.accessRequestCatalogs 開啟時，政策 advice 列出權限的已記錄可申請拒絕上的 request_catalogs_url；只有一個欄位 requested_access.entitlement 的 Catalogs Document；帶 q、cursor 與 limit 的 Catalog Endpoint，只回應該拒絕所回應的呼叫端；在提交時驗證、並作為核准的可信事實帶給政策的值；在 authzen.accessRequestCatalogItemFields 開啟時，取自 advice 的 risk_level 與 owner，以及取自主體有效核准的 granted；在 authzen.accessRequestCatalogScopes 開啟時，從屬欄位 requested_access.entitlement_scope 上的 scope_params，依權限限定並在提交時驗證。缺少：透過代理協定提供的目錄。"
+  },
+  "stsmetadata.specs.authzen-arap-actor.coverage": {
+    "en": "47c9b2477fcb285e",
+    "text": "partial：在 authzen.accessRequestActor 開啟時，client.actor（其 id、issuer、type 及巢狀的 act 鏈）依據呼叫端自己的憑證驗證（呼叫端本身這一環，或其自身存取權杖的 act 鏈，逐環比對），否則拒絕；client.source 作為稽核中繼資料記錄；兩者都顯示給核准人，且從不作為政策事實；在 authzen.accessRequestActorRouting 開啟且 advice 要求時，核准路由給鏈所指明的應用程式與服務帳戶的擁有者；在 authzen.accessRequestActorAssertions 開啟時，以簽署斷言 client.actor.assertion 證明鏈（在草案推出之前為本服務自己的形式），依據繫結到其簽發者的金鑰集驗證，且只能使用一次。缺少：以部署政策證明鏈。"
+  },
+  "stsmetadata.specs.authzen-arap-bulk.coverage": {
+    "en": "dc5c384a26444e28",
+    "text": "partial：在 authzen.accessRequestBulk 開啟時，items（每一項都帶自己的拒絕，像單一提交一樣檢查，來自同一呼叫端、關於同一應用程式）；Task Handle 的 items，每項有自己的狀態與結果，彙總狀態含 partial，沒有頂層結果；取消待處理的項，所有項都結束後回應 409；每一項單獨核准、單獨重新評估；Idempotency-Key 涵蓋整個請求本文。缺少：捆綁拒絕與批次 binding_hash（本服務只簽發逐項拒絕）。在 authzen.accessRequestBulkCallbacks 開啟時，批次申請上帶 partial 事件的回呼。"
   },
   "stsmetadata.specs.xacmljson.coverage": {
     "en": "033abdbeee1f8a7f",
     "text": "full——就請求與回應而言：簡寫類別名稱、簡短資料類型名稱、從 JSON 類型推斷資料類型（包括整數／雙精度的區別，這是從原始文字讀取的，因為 JSON.parse 已經把它丟棄了）、以陣列表示 bag、義務、建議與 PolicyIdentifierList。此設定檔未定義原則語法，因此原則仍為 XML。"
+  },
+  "stsmetadata.specs.alfa.coverage": {
+    "en": "3edd89a9430e9e67",
+    "text": "partial：原則集、原則與規則，連同其目標、條件、義務與建議，以與 XACML XML 相同的模型讀寫，因此無論原則以何種形式傳入，其決策結果皆相同。其他資料型別的常值寫為型別轉換（cast），屬性在使用前宣告，mustbepresent 與 issuer 依每次使用分別指定，高階函式以簡短名稱接收函式。可於 /admin/xacml 匯入，亦可透過 /admin-api/xacml 上的 import-alfa 匯入，且每個原則皆可以 ALFA 形式顯示。產生器寫出的內容，剖析器皆可讀取並作出相同的決策。缺少：巨集、命名空間範圍的建議以及跨檔案匯入會依名稱拒絕。ALFA 沒有一致性測試套件。"
   },
   "stsmetadata.specs.ssf.coverage": {
     "en": "f6086ea1ba40a4c3",
@@ -232,8 +252,8 @@
     "text": "full——就 @ldapjs/filter 所實作的部分而言：presence、equality、substrings、greater-or-equal、less-or-equal、approximate，以及 and/or/not 複合條件。屬性描述與值的比對都不區分大小寫，因為沒有結構描述可以從中選擇比對規則。可延伸比對不會被評估；這樣的嘗試會被記錄，而不是默默視為不符，因為從用戶端看來，不支援的篩選條件與空的目錄看起來一模一樣。"
   },
   "stsmetadata.specs.rfc4519.coverage": {
-    "en": "de15f5a667667bdb",
-    "text": "minimal：此目錄所使用的「名稱」來自這份文件——cn、sn、uid、mail、givenName、member、uniqueMember，以及用來建構預先植入之樹狀結構的 groupOfNames 與 organizationalUnit 類別。「其中沒有任何內容被強制執行」，這與 RFC 4512 所記錄的缺漏相同：在此處 member 是 groupOfNames 上的 MUST，但空群組會被接受，項目可以攜帶這些屬性中的任何一個而不需要定義它們的 objectClass，且不檢查任何語法或比對規則。memberOf「不是」出自這份文件或任何其他文件——它是 Microsoft 與 OpenLDAP 的，在具備它的目錄中由伺服器維護，在此處則沒有任何東西維護它，因此用戶端可以將它寫到項目上，並與群組不一致。/admin/groups 會回報這種不一致，而不是加以隱藏。其 applicationProcess 類別是 ou=applications 下的應用程式項目所攜帶的唯一「已註冊」類別：它帶來 cn 與 description，而任何地方都沒有用於 client_id、一組重新導向 URI 或服務主體名稱的標準，因此該結構描述的其餘部分是在此自行發明的，並公布於 /admin/ldap/applications，而不是隱而不宣。"
+    "en": "09e686e5f37bd1e3",
+    "text": "minimal：此目錄所使用的「名稱」來自這份文件——cn、sn、uid、mail、givenName、member、uniqueMember，以及用來建構預先植入之樹狀結構的 groupOfNames 與 organizationalUnit 類別。「其中沒有任何內容被強制執行」，這與 RFC 4512 所記錄的缺漏相同：在此處 member 是 groupOfNames 上的 MUST，但空群組會被接受，項目可以攜帶這些屬性中的任何一個而不需要定義它們的 objectClass，且不檢查任何語法或比對規則。memberOf「不是」出自這份文件或任何其他文件——它是 Microsoft 與 OpenLDAP 的，在具備它的目錄中由伺服器維護，自 #1622 起此處亦然：它是列出某項目之群組的反向連結，任何用戶端都不得寫入，它本身也不授予任何權限。其 applicationProcess 類別是 ou=applications 下的應用程式項目所攜帶的唯一「已註冊」類別：它帶來 cn 與 description，而任何地方都沒有用於 client_id、一組重新導向 URI 或服務主體名稱的標準，因此該結構描述的其餘部分是在此自行發明的，並公布於 /admin/ldap/applications，而不是隱而不宣。"
   },
   "stsmetadata.specs.rfc8446.coverage": {
     "en": "07ba142c1f4dccd1",
@@ -296,12 +316,12 @@
     "text": "partial：「兩種」瀏覽器設定檔——Browser/Artifact（第 4.1 節）與 Browser/POST（4.2）——各自使用其章節所要求的確認方法，兩者是不同的值，不可互換。「SAML 1.1 中沒有請求訊息」，因此兩者都由身分識別提供者發起：流程在瀏覽器攜帶 TARGET 抵達時開始，依賴方從不在協定中表明自己的身分，而失敗時是一個「頁面」而不是 Response，因為沒有東西可以回應。Shibboleth 的非標準 AuthnRequest 設定檔（urn:mace:shibboleth:1.0:profiles:AuthnRequest）會被接受並公告，因為每個真實的 SAML 1.1 服務提供者送出的都是它。`shire` 在開發模式下照原樣使用，在「產品」模式下必須註冊在依賴方的項目上（2026-09-12）。Browser/POST Response 依第 4.1.2.4 節的要求簽署，連同其斷言；關閉任一簽章是開發用的測試案例，產品模式會忽略（#181）。"
   },
   "stsmetadata.specs.ws-federation.coverage": {
-    "en": "df4a48ab6e7784a2",
-    "text": "partial：第 13 節的 Web（被動）請求者設定檔——帶有 wtrealm、wreply、wctx、wct、wfresh、wauth、whr 與 wreq 的 wsignin1.0、以表單 POST 傳送的登入回應，以及帶有前端通道清除請求的 wsignout1.0/wsignoutcleanup1.0；作為聯盟依賴方（#167）時，夥伴的清除請求（依規格未簽署）只有在該人於具備真正按鈕的頁面上確認後才會結束工作階段，而此處的登出會向夥伴送出 wsignout1.0。已簽署的聯盟中繼資料（第 3.1 節）位於 AD FS 路徑。「未」實作的部分，每一項都明確指名而非保持沉默：超出 /sts 已回應範圍的主動（SOAP）請求者設定檔、wresultptr、都回應 501 的屬性服務（wattr1.0）與假名服務（wpseudo1.0）、wreqptr（拒絕——從查詢參數解參照 URL 即是伺服器端請求偽造）、此設定檔中的權杖加密（被動請求不攜帶接收者憑證），以及任何授權或原則強制執行。wreply 在開發模式下照原樣使用，在「產品」模式下必須是已註冊的 wsfedReplyUrl（2026-09-12）。超出規格（規格沒有這種請求）的部分：位於 /wsfed/initiate/{rp} 的由身分識別提供者發起的登入（#712），在依賴方選擇加入之前為關閉，且只 POST 至其已註冊的 wsfedReplyUrl。"
+    "en": "a7b808cc0d9cb8e4",
+    "text": "partial：第 13 節的 Web（被動）請求者設定檔——帶有 wtrealm、wreply、wctx、wct、wfresh、wauth、whr 與 wreq 的 wsignin1.0、以表單 POST 傳送的登入回應，以及帶有前端通道清除請求的 wsignout1.0/wsignoutcleanup1.0；作為聯盟依賴方（#167）時，夥伴的清除請求（依規格未簽署）只有在該人於具備真正按鈕的頁面上確認後才會結束工作階段，而此處的登出會向夥伴送出 wsignout1.0。已簽署的聯盟中繼資料（第 3.1 節）位於 AD FS 路徑。「未」實作的部分，每一項都明確指名而非保持沉默：超出 /sts 已回應範圍的主動（SOAP）請求者設定檔、wresultptr、都回應 501 的屬性服務（wattr1.0）與假名服務（wpseudo1.0）、wreqptr（拒絕——從查詢參數解參照 URL 即是伺服器端請求偽造），以及任何授權或原則強制執行。對於已註冊 samlEncryptionCertificate 的依賴方（#2981），權杖先簽署再加密：SAML 2.0 權杖作為 EncryptedAssertion，SAML 1.1 權杖作為 xenc:EncryptedData，使用 AES-256-GCM 以及 RSA-OAEP 或 ECDH-ES。wreply 在開發模式下照原樣使用，在「產品」模式下必須是已註冊的 wsfedReplyUrl（2026-09-12）。超出規格（規格沒有這種請求）的部分：位於 /wsfed/initiate/{rp} 的由身分識別提供者發起的登入（#712），在依賴方選擇加入之前為關閉，且只 POST 至其已註冊的 wsfedReplyUrl。"
   },
   "stsmetadata.specs.xmldsig.coverage": {
-    "en": "668af5821905c8e5",
-    "text": "full——就其發出的內容而言：封裝簽章、互斥正規化，預設為 RSA-SHA256，可依 saml.signatureAlgorithm 使用 RSA-SHA384/512 或已遭破解的 RSA-SHA1（2026-09-12；自 #181 起僅限開發模式）；AES-GCM 或 AES-CBC 內容加密，搭配 RSA-OAEP（rsa-oaep-mgf1p，或 XML Encryption 1.1 使用 SHA-256 與 MGF1-SHA-256 的 rsa-oaep，#168），或僅限開發模式的 RSA-1_5 包裝金鑰——產品模式既不以 RSA-1_5 包裝也不解除包裝（XML Encryption 1.1 第 6.1.2 節）——而對 EC 接收者則使用搭配 ConcatKDF 與 AES 金鑰包裝的 ECDH-ES 金鑰協商（第 5.6.4 節；#168）。聯盟關係會以其所發布的演算法、且僅以這些演算法「解密」夥伴的 EncryptedAssertion、EncryptedID 與 EncryptedAttribute，並在每種模式下拒絕 AES-CBC 與 rsa-1_5。XML Encryption 沒有註冊任何 ML-KEM 方法。「驗證」（自 2026-09-17 起）node 的 OpenSSL 所實作的 RFC 9231 與 XMLDSig 1.1 每種 SignatureMethod——RSA PKCS#1 v1.5 與 RSASSA-PSS（有或沒有 RSAPSSParams）、ECDSA、EdDSA Ed25519/Ed448、DSA——以及草案 draft-eastlake-rfc9231bis-xmlsec-uris 的 ML-DSA 與 SLH-DSA 識別碼；SHA-224、SHA-2、SHA-3 與 RIPEMD-160 摘要；SHA-1 只在 saml.allowSha1Signatures 下、於開發模式中可用。「不」驗證且會被指名拒絕的：MD5、各種 MAC、Whirlpool、ESIGN、預先雜湊的 EdDSA，以及有狀態的 HSS/LMS 與 XMSS。"
+    "en": "4d1df88881812198",
+    "text": "full——就其發出的內容而言：封裝簽章、互斥正規化，預設為 RSA-SHA256，可依 saml.signatureAlgorithm 使用 RSA-SHA384/512 或已遭破解的 RSA-SHA1（2026-09-12；自 #181 起僅限開發模式）；AES-GCM 或 AES-CBC 內容加密，搭配 RSA-OAEP（rsa-oaep-mgf1p，或 XML Encryption 1.1 使用 SHA-256 與 MGF1-SHA-256 的 rsa-oaep，#168），或僅限開發模式的 RSA-1_5 包裝金鑰——產品模式既不以 RSA-1_5 包裝也不解除包裝（XML Encryption 1.1 第 6.1.2 節）——而對 EC 接收者則使用搭配 ConcatKDF 與 AES 金鑰包裝的 ECDH-ES 金鑰協商（第 5.6.4 節；#168）。聯盟關係會以其所發布的演算法、且僅以這些演算法「解密」夥伴的 EncryptedAssertion、EncryptedID 與 EncryptedAttribute，並在每種模式下拒絕 AES-CBC 與 rsa-1_5。XML Encryption 沒有註冊任何 ML-KEM 方法。「驗證」（自 2026-09-17 起）node 的 OpenSSL 所實作的 RFC 9231 與 XMLDSig 1.1 每種 SignatureMethod——RSA PKCS#1 v1.5 與 RSASSA-PSS（有或沒有 RSAPSSParams）、ECDSA、EdDSA Ed25519/Ed448、DSA——以及草案 draft-eastlake-rfc9231bis-xmlsec-uris 的 ML-DSA 與 SLH-DSA 識別碼；SHA-224、SHA-2、SHA-3 與 RIPEMD-160 摘要；SHA-1 只在 saml.allowSha1Signatures 下、於開發模式中可用。「不」驗證且會被指名拒絕的：MD5、各種 MAC、Whirlpool、ESIGN、預先雜湊的 EdDSA，以及有狀態的 HSS/LMS 與 XMSS。RIPEMD-160、SHA-224、SHA3-224（作為摘要或方法）在產品模式下僅在接受清單列出它時才被接受。"
   },
   "stsmetadata.specs.rfc6749.coverage": {
     "en": "77e091b183d9dd7b",
@@ -403,6 +423,14 @@
     "en": "3d511b2739f70ee2",
     "text": "partial：授權類型在權杖端點被接受，主體權杖成為所簽發權杖中的身分。簽發原則決定誰可以代表誰、以何種身分行事（#186）：依優先順序決定的語意（本服務的 exchange_semantics 參數、行為者與主體的預設值、delegation.defaultSemantics）、各方允許的語意、主體對該應用程式的權限、S 與 R 之間的 appAllowedToDelegateTo／appAllowedToActOnBehalfOf、受保護主體、may_act，以及恰好一個已註冊的對象——在產品模式下為 invalid_request 或 invalid_target（第 2.2.2 節），在開發模式下則記錄。`act` 可巢狀（第 4.1 節）；`may_act`（第 4.4 節）由該人自己的 stsMayAct 簽發，並在每種模式下遵循；產品模式會拒絕擴大 subject_token 範圍的交換。「自 #130 起會讀取權杖類型」（第 2.1 節）：subject_token_type 為必要，actor_token_type 在且僅在送出 actor_token 時必要，每一個都必須是 access_token、refresh_token、id_token 或 jwt，而此領域驗證過的權杖必須「就是」其宣告的類型——否則各自以 invalid_request 拒絕；OpenID Connect Native SSO 的裝置秘密行為者則是其自己的設定檔。尚缺：存取權杖與重新整理權杖以外的 requested_token_type 會以存取權杖回應，且不交換 SAML 斷言。"
   },
+  "stsmetadata.specs.ena-oauth2-chaining.coverage": {
+    "en": "e3126a1d1bca57e5",
+    "text": "partial：第 2 節，同一網域內的鏈結——交換以傳入的存取權杖作為 subject_token，只為一個已註冊的目標簽發（否則回傳 invalid_target），保留主體，並寫入第 2.4.1 節的 act 鏈：執行交換的一方在最外層，先前的每個參與者依序巢狀，鏈以最初的用戶端應用程式開始，取自 subject_token 的 client_id（#443）。依設定檔的要求，act 鏈不決定任何事情。每個項目也帶有 iss（#471），這是設定檔允許的。偏離之處：當 requested_token_type 要求重新整理權杖時會簽發一個，受 oauth2.tokenExchangeRefreshToken 控制（設為 never 即為設定檔的預設行為）；may_act 來自該人員自己的 stsMayAct，而非提出要求的用戶端。缺少：第 3 節，跨網域鏈結——要求 requested_token_type jwt 的交換得到的是存取權杖，而不是發給另一個授權伺服器的 JWT 授權許可；目標一側，即來自已宣告簽發者的 RFC 7523 許可，尚未依第 3.4 節核對。"
+  },
+  "stsmetadata.specs.mitre-token-chaining.coverage": {
+    "en": "bae529d09ceced68",
+    "text": "partial：PR 21-1421 第 2.4.1 節與 PR 21-1422 第 3.1.1.1 節的 act 宣告——act 以 sub 及識別本授權伺服器的 iss 指明出示權杖的一方，先前的 act 以巢狀方式複製進來；若沒有，則將最初的用戶端（subject_token 的 client_id）連同其自己的 iss 巢狀加入（#443、#471）。GNAP 衍生寫入同樣的鏈（#526）。缺少：兩個設定檔的其餘部分，包括它們所擴充的 Enterprise Mission Tailored OAuth 2.0 Profile，尚未與本服務核對；PR 21-1422 中不同 ICAM 生態系統的授權伺服器之間的交換尚未實作。"
+  },
   "stsmetadata.specs.oidc-ciba.coverage": {
     "en": "ee7bac4a90cad065",
     "text": "full（#131，2026-09-23），在 oauth2.ciba 開啟時（預設關閉）：後端通道驗證端點，在每種模式下都進行用戶端驗證，已簽署的請求（第 7.1.1 節，jti 只用一次），login_hint、id_token_hint 或 login_hint_token 中恰好一個被解析為某個人——兩種模式下皆為 unknown_user_id——binding_message、user_code（由該人在 /portal/ciba 上設定）、requested_expiry 以及第 13 節的錯誤；驗證裝置是該人的 /portal/ciba 頁面，核准的強度與 acr_values 要求的一樣；poll、ping 與 push，附第 11 節的錯誤，slow_down 會加長間隔，每次核准一個權杖回應，ping 與 push 透過對外原則傳遞，具備重試與無法投遞佇列（oauth2.ciba-sweep 工作）；push 的 ID Token 攜帶 urn:openid:params:jwt:claim:auth_req_id 與 rt_hash；探索與註冊中的第 4 節中繼資料。推送到裝置屬於 #164。"
@@ -428,8 +456,12 @@
     "text": "full：每個授權回應都攜帶 iss，包括錯誤回應，且兩份探索文件都公告 authorization_response_iss_parameter_supported，讓用戶端知道可以要求它。"
   },
   "stsmetadata.specs.rfc8705.coverage": {
-    "en": "924a15881d40c04d",
-    "text": "full——第 2 至 5 節。「第 5 節」（#139）：在主連接埠會索取用戶端憑證的情況下，每個讀取憑證的端點都是自己的別名，因此 mtls_endpoint_aliases 以其自己的位址指名權杖、撤銷、內省、PAR 與 UserInfo 端點。「第 2 節」：tls_client_auth 驗證憑證鏈已驗證通過的憑證，該憑證須由此領域簽發給該應用程式（urn:sts:application:），或攜帶五個已註冊主體參數之一（subject_dn 以名稱比較、san_dns、san_uri、san_ip、san_email）；self_signed_tls_client_auth 比對 jwks 的 x5c 或指紋；宣告的方法在每種模式下、於權杖與 PAR 端點都會被遵守。「第 3 節」：任何攜帶憑證的請求，其存取權杖與重新整理權杖上都有 cnf[\"x5t#S256\"]，在每個受保護端點與 /admin-api 檢查，並在內省時回報；註冊 tls_client_certificate_bound_access_tokens 的用戶端若沒有憑證會被拒絕。「第 4 與 7.1 節」：公開用戶端的重新整理權杖與憑證繫結，以憑證驗證的用戶端可使用新憑證重新整理。「未經驗證」的憑證仍會繫結，如第 3 節所允許。僅在主連接埠為 TLS 時（global.https），也只在那裡公告 tls_client_certificate_bound_access_tokens。從不從代理標頭讀取憑證。"
+    "en": "b53effdbb54d526a",
+    "text": "full——第 2 至 5 節。「第 5 節」（#139）：在主連接埠會索取用戶端憑證的情況下，每個讀取憑證的端點都是自己的別名，因此 mtls_endpoint_aliases 以其自己的位址指名權杖、撤銷、內省、PAR 與 UserInfo 端點。「第 2 節」：tls_client_auth 驗證憑證鏈已驗證通過的憑證，該憑證須由此領域簽發給該應用程式（urn:sts:application:），或攜帶五個已註冊主體參數之一（subject_dn 以名稱比較、san_dns、san_uri、san_ip、san_email）；self_signed_tls_client_auth 比對 jwks 的 x5c 或指紋；宣告的方法在每種模式下、於權杖與 PAR 端點都會被遵守。「第 3 節」：任何攜帶憑證的請求，其存取權杖與重新整理權杖上都有 cnf[\"x5t#S256\"]，在每個受保護端點與 /admin-api 檢查，並在內省時回報；註冊 tls_client_certificate_bound_access_tokens 的用戶端若沒有憑證會被拒絕。「第 4 與 7.1 節」：公開用戶端的重新整理權杖與憑證繫結，以憑證驗證的用戶端可使用新憑證重新整理。「未經驗證」的憑證仍會繫結，如第 3 節所允許。僅在主連接埠為 TLS 時（global.https），也只在那裡公告 tls_client_certificate_bound_access_tokens。只有作為 RFC 9440 的憑證時，才會從標頭讀取憑證，且只來自依其憑證與位址指出的終止 TLS 之代理（#2012）。"
+  },
+  "stsmetadata.specs.rfc9440.coverage": {
+    "en": "b761bd646855719e",
+    "text": "partial: 來源伺服器的那一半，預設為關閉（#2012）。Client-Cert 與 Client-Cert-Chain 只從管理員「同時」依其連線所用的用戶端憑證與其位址指出的終止 TLS 之代理讀取（tls.trustedProxyCertificates、tls.trustedProxyAddresses）；轉送的憑證鏈在此處驗證至用戶端信任存放區，然後在每道門上代替交握中的憑證。來自任何其他傳送者時，這兩個標頭會被移除並記錄。此服務從不充當代理。"
   },
   "stsmetadata.specs.rfc8707.coverage": {
     "en": "bc07e530c0abe862",
@@ -452,8 +484,8 @@
     "text": "full。它是一個沒有自己傳輸格式的「框架」——它定義了兩個請求參數（`assertion`，以及附帶其類型的 `client_assertion`）、錯誤詞彙與檢查清單——因此它所要求的一切都是「透過」RFC 7523 實作的，那是任何人唯一會使用的設定檔，而沒有它，此處沒有任何東西可以測試。第 4.1 節：兩個參數，以及 `scope`——它會依斷言所攜帶的內容「縮小」，絕不擴大。第 4.2 節：每次拒絕都附 error_description，這佔了 oauth-oidc/assertion_grant.js 的大部分。第 5.2 節：簽發者必須是此授權伺服器所信任的，斷言必須將它指名為對象（允許陣列，任何成員相符即可），簽章必須通過驗證，到期時間依可設定的偏差強制執行，重放會被拒絕——「一次，永遠」：兩種用途與兩種設定檔共用一份已使用斷言歷程，在每個具備存放區的模式中持久保存，在 postgres 上以不可分割的方式領取，只在簽發權杖時用盡，並列於 /admin/used-assertions。第 5.2 (6) 節建議拒絕不合理存留期的提議被採納，見 oauth2.jwtBearerMaxLifetimeS。第 6.2 節：在斷言已識別該方的情況下可省略 `client_id`。第 6.3 節：`cnf` 會被「攜帶並回報」，但從不強制執行——此授權類型沒有任何參數可讓出示者證明持有所指名的金鑰，因此要求證明會拒絕每個符合規範的用戶端。"
   },
   "stsmetadata.specs.rfc7523.coverage": {
-    "en": "9a2afbe6ea7fa617",
-    "text": "full——自 2026-09-10 起「兩節」皆涵蓋。第 2.2 節與第 3 節是以斷言進行的「用戶端驗證」：private_key_jwt 會依用戶端註冊的 JWKS、本服務以其自己的憑證授權單位「簽發」給它的 JWKS，或能建立至此領域自己 Root CA 路徑的 x5c 鏈驗證——client_secret_jwt 則依其密碼驗證，iss 與 sub 都必須是該用戶端，對象可以是權杖端點或簽發者（RFC 7523 與 OpenID Connect Core 第 9 節指名的不同，各部署也不同），到期時間採可設定的偏差，jti 會記住直到斷言到期，因此重放會被拒絕——記錄在授權類型也會用來扣抵的同一份已使用斷言歷程中，因此驗證過用戶端的 JWT 不能同時作為授權。為 private_key_jwt 指名 HMAC alg 的斷言會被「拒絕」，而不是把公開金鑰當作密碼來驗證——這是經典的偽造手法，而且因為金鑰是公開的，任何人都能做到。第 2.1 節是「JWT 授權」——取得權杖的方式，而不是驗證用戶端的方式——第 3 節的每個宣告都會檢查，包括五個「選用」宣告：`nbf` 與 `iat` 依相同偏差檢查，`iat` 也限制「存留期」，`jti` 依同一份歷程檢查，且在此處為「必要」（照字面解讀第 3 節本身的最後一段：沒有 jti 的斷言無法被記住，因此接受它就等於接受一個本服務無法用盡的 bearer 認證資料），其他宣告會帶到所簽發的權杖上，還有宣告 10——斷言可以「加密」，作為使用十六種金鑰管理演算法與六種內容加密演算法中任一種的巢狀 JWT。兩節都接受本服務能驗證的每種 JWS 演算法，包括十一種後量子演算法。「不寬鬆的部分」：斷言的「簽發者」必須在應用程式項目上宣告（oauthAssertionIssuer），因為斷言「就是」該授權類型的全部授權——沒有瀏覽器、沒有密碼、沒有同意步驟——所以接受任何人的斷言，就意味著任何能到達此連接埠的人都能以任何人的身分取得權杖。這項拒絕與聯盟的拒絕，是此處唯二預設「開啟」的拒絕。"
+    "en": "937dbedd7a004ef4",
+    "text": "full——自 2026-09-10 起「兩節」皆涵蓋。第 2.2 節與第 3 節是以斷言進行的「用戶端驗證」：private_key_jwt 會依用戶端註冊的 JWKS、本服務以其自己的憑證授權單位「簽發」給它的 JWKS，或能建立至此領域自己 Root CA 路徑的 x5c 鏈驗證——client_secret_jwt 則依其密碼驗證，iss 與 sub 都必須是該用戶端，對象可以是權杖端點或簽發者（RFC 7523 與 OpenID Connect Core 第 9 節指名的不同，各部署也不同），到期時間採可設定的偏差，jti 會記住直到斷言到期，因此重放會被拒絕——記錄在授權類型也會用來扣抵的同一份已使用斷言歷程中，因此驗證過用戶端的 JWT 不能同時作為授權。為 private_key_jwt 指名 HMAC alg 的斷言會被「拒絕」，而不是把公開金鑰當作密碼來驗證——這是經典的偽造手法，而且因為金鑰是公開的，任何人都能做到。第 2.1 節是「JWT 授權」——取得權杖的方式，而不是驗證用戶端的方式——第 3 節的每個宣告都會檢查，包括五個「選用」宣告：`nbf` 與 `iat` 依相同偏差檢查，`iat` 也限制「存留期」，`jti` 依同一份歷程檢查，且在此處為「必要」（照字面解讀第 3 節本身的最後一段：沒有 jti 的斷言無法被記住，因此接受它就等於接受一個本服務無法用盡的 bearer 認證資料），其他宣告會帶到所簽發的權杖上，還有宣告 10——斷言可以「加密」，作為使用十六種金鑰管理演算法與六種內容加密演算法中任一種的巢狀 JWT。兩節都接受本服務能驗證的每種 JWS 演算法，包括後量子演算法。「不寬鬆的部分」：斷言的「簽發者」必須在應用程式項目上宣告（oauthAssertionIssuer），因為斷言「就是」該授權類型的全部授權——沒有瀏覽器、沒有密碼、沒有同意步驟——所以接受任何人的斷言，就意味著任何能到達此連接埠的人都能以任何人的身分取得權杖。這項拒絕與聯盟的拒絕，是此處唯二預設「開啟」的拒絕。"
   },
   "stsmetadata.specs.rfc7522.coverage": {
     "en": "3520431eb1402a72",
@@ -480,12 +512,12 @@
     "text": "full——就授權伺服器而言，「而且預設關閉」——「設定檔」oauth2.fapi=1-advanced（依領域設定，或具名授權伺服器的 fapi 成員），即 Baseline 再加上更多（#139）：以值或以參照傳遞的 JWS 簽署請求物件（第 1 項），exp 與 nbf 在 60 分鐘內，aud 為簽發者（第 13、15、17 項）；response_type 為 code id_token，或 code 搭配 JARM（第 2 項）；ID Token 作為帶有 s_hash 的分離式簽章（5.2.2.1）；僅限受發送者約束的存取權杖——mTLS，或 DPoP（除非 oauth2.fapiRequireMtls）——並發布 mtls_endpoint_aliases（第 5、6 項）；tls_client_auth、self_signed_tls_client_auth 或 private_key_jwt，且沒有公開用戶端（第 14、16 項）；推送的請求使用 PKCE S256（第 18 項，並依該節所述放寬 Baseline 第 7 項）；雙向的每個簽章都使用 PS256 或 ES256，絕不使用 RSA1_5（8.6），此伺服器預設以 PS256 簽署。主控台、入口網站與偵錯工具皆符合：推送至 PAR 的已簽署請求物件、JARM，以及已繫結的權杖。「未」涵蓋：一致性測試套件（#176）。"
   },
   "stsmetadata.specs.fapi2-security.coverage": {
-    "en": "f8972d88b2277611",
-    "text": "full——就授權伺服器而言，「而且預設關閉」——「設定檔」oauth2.fapi=2-security（依領域設定，或具名授權伺服器的 fapi 成員），一個獨立的設定檔（#140）：開啟 RFC 9700 模式；僅限機密用戶端，透過 mTLS 或 private_key_jwt，斷言的 aud 為字串形式的簽發者（5.3.2.1 第 3、6、8 項）；僅限受發送者約束的權杖，透過 mTLS 或 DPoP（第 4-5 項）；不輪替重新整理權杖，除非 oauth2.refreshTokenRotation 強制輪替（第 9 項）；60 秒的授權碼（第 11 項）；超前 60 秒以上的 iat 或 nbf 會被拒絕（第 13 項）；僅限 code，必須使用 PAR 且需驗證用戶端，PKCE S256，redirect_uri 須推送，request_uri 少於 600 秒（5.3.2.2）；PS256、ES256 或 EdDSA，RSA 2048 與 EC 224 位元（5.4.1）。TLS（5.2）：BCP 195 的加密套件是每個接聽程式的預設值，偏好 TLS 1.3。DPoP nonce 仍為選用，同意則遵循一般規則。Attacker Model 沒有規範性要求；docs/oauth-security.md 將每種攻擊者類別對應到阻止它的機制。主控台、入口網站與偵錯工具皆符合。「未」涵蓋：一致性測試套件（#176）。"
+    "en": "d59c9f30859b5840",
+    "text": "full——就授權伺服器而言，「而且預設關閉」——「設定檔」oauth2.fapi=2-security（依領域設定，或具名授權伺服器的 fapi 成員），一個獨立的設定檔（#140）：開啟 RFC 9700 模式；僅限機密用戶端，透過 mTLS 或 private_key_jwt，斷言的 aud 為字串形式的簽發者（5.3.2.1 第 3、6、8 項）；僅限受發送者約束的權杖，透過 mTLS 或 DPoP（第 4-5 項）；不輪替重新整理權杖，除非 oauth2.refreshTokenRotation 強制輪替（第 9 項）；60 秒的授權碼（第 11 項）；超前 60 秒以上的 iat 或 nbf 會被拒絕（第 13 項）；僅限 code，必須使用 PAR 且需驗證用戶端，PKCE S256，redirect_uri 須推送，request_uri 少於 600 秒（5.3.2.2）；PS256、ES256 或 EdDSA，RSA 2048 與 EC 224 位元（5.4.1）。TLS（5.2）：BCP 195 的加密套件是每個接聽程式的預設值，偏好 TLS 1.3。DPoP nonce 仍為選用，同意則遵循一般規則。Attacker Model 沒有規範性要求；docs/v1.2.x/oauth-security.md 將每種攻擊者類別對應到阻止它的機制。主控台、入口網站與偵錯工具皆符合。「未」涵蓋：一致性測試套件（#176）。"
   },
   "stsmetadata.specs.fapi2-message-signing.coverage": {
-    "en": "455b8d25419e467e",
-    "text": "full——就授權伺服器而言，「而且預設關閉」——「設定檔」oauth2.fapi=2-message-signing，即 Security Profile 加上全部三個元件（#141，rcbj 的決定）：PAR 上必須使用 JAR 簽署的請求物件，aud 為簽發者，exp 與 nbf 在 60 分鐘內（5.3）；必須使用 JARM，iss 位於 JWT 內（5.4）；RFC 9701 內省回應須簽署（5.5）。第 5.2 節的不可否認性屬於指引，於 docs/oauth-security.md 中回應。主控台、入口網站與偵錯工具皆符合。RFC 9421 HTTP 簽章「不」屬於最終規格：它們是 FAPI 2.0 Http Signatures，即下一個項目（#178）。"
+    "en": "0b67a7a2617b2ea1",
+    "text": "full——就授權伺服器而言，「而且預設關閉」——「設定檔」oauth2.fapi=2-message-signing，即 Security Profile 加上全部三個元件（#141，rcbj 的決定）：PAR 上必須使用 JAR 簽署的請求物件，aud 為簽發者，exp 與 nbf 在 60 分鐘內（5.3）；必須使用 JARM，iss 位於 JWT 內（5.4）；RFC 9701 內省回應須簽署（5.5）。第 5.2 節的不可否認性屬於指引，於 docs/v1.2.x/oauth-security.md 中回應。主控台、入口網站與偵錯工具皆符合。RFC 9421 HTTP 簽章「不」屬於最終規格：它們是 FAPI 2.0 Http Signatures，即下一個項目（#178）。"
   },
   "stsmetadata.specs.fapi2-http-signatures.coverage": {
     "en": "84f23a449916fdc1",
@@ -520,16 +552,36 @@
     "text": "full，在每種模式下（#143，於 #139 中建置）：response_mode query.jwt、fragment.jwt、form_post.jwt 與 jwt（code 使用 query，其他使用 fragment）；回應參數附 iss、aud 與 exp（oauth2.jarmResponseLifetimeS），以用戶端的 authorization_signed_response_alg 簽署（RS256，或 FAPI 1.0 Advanced 下的 PS256），並在其註冊了 authorization_encrypted_response_alg 時加密；錯誤以相同方式回應；含明文權杖的 query.jwt 會被拒絕（2.3.1）；第 3 與 4 節的中繼資料與註冊成員。"
   },
   "stsmetadata.specs.webauthn.coverage": {
-    "en": "84ea7cdfbe803962",
-    "text": "partial，依賴方端：註冊（第 7.1 節）與斷言（第 7.2 節）都會驗證——挑戰、來源、RP ID 雜湊、使用者在場與使用者驗證旗標、BE/BS、認證的 alg 是否符合 pubKeyCredParams、1023 位元組的認證 id、簽章計數器，以及對 authenticatorData || SHA-256(clientDataJSON) 的簽章，支援 ES256/384/512、RS256/384/512、PS256/384/512、EdDSA 與 ML-DSA-44/65/87（RFC 9964）金鑰。自 #105 起，「證明陳述」會以第 8 節全部八種格式（packed、tpm、android-key、android-safetynet、fido-u2f、none、apple、compound）在 webauthn.attestationPolicy 下驗證——by-mode 在產品模式下為 verify-if-present，在開發模式下為 off——其憑證鏈依已設定的錨點與 FIDO Metadata Service 的根憑證驗證，查詢其撤銷狀態，並拒絕 MDS 回報為遭入侵的型號。自 #643 起，可同時持有傳統密碼金鑰與後量子（ML-DSA）密碼金鑰（webauthn.pqcAlongsideClassical）：每個通道都有自己的使用者識別碼（第 5.4.3 節）、演算法清單與 excludeCredentials，Signal API（第 5.1.10 節）依通道各傳送一次。尚缺：企業證明（第 5.4.7 節）沒有 RP ID 允許清單，且不處理驗證延伸。與偵錯工具自己的解碼器獨立撰寫，讓兩者可以相互核對（tests/webauthn_cross_impl.js）。"
+    "en": "0c8caf7255247a81",
+    "text": "partial，依賴方端：註冊（第 7.1 節）與斷言（第 7.2 節）都會驗證——挑戰、來源、RP ID 雜湊、使用者在場與使用者驗證旗標、BE/BS、認證的 alg 是否符合 pubKeyCredParams、1023 位元組的認證 id、簽章計數器，以及對 authenticatorData || SHA-256(clientDataJSON) 的簽章，支援 ES256/384/512、RS256/384/512、PS256/384/512、EdDSA 與 ML-DSA-44/65/87（RFC 9964）金鑰，以及自 #2630 起的混合 ML-DSA-87-ES384 與 ML-DSA-65-ES384、自 #2686 起的 ML-DSA-65-ES256、ML-DSA-44-ES256 與 ML-DSA-44-Ed25519（draft-ietf-jose-pq-composite-sigs-07，其 COSE 識別碼尚未指派；預設關閉）。自 #105 起，「證明陳述」會以第 8 節全部八種格式（packed、tpm、android-key、android-safetynet、fido-u2f、none、apple、compound）在 webauthn.attestationPolicy 下驗證——by-mode 在產品模式下為 verify-if-present，在開發模式下為 off——其憑證鏈依已設定的錨點與 FIDO Metadata Service 的根憑證驗證，查詢其撤銷狀態，並拒絕 MDS 回報為遭入侵的型號。自 #643 起，可同時持有傳統密碼金鑰與後量子（ML-DSA）密碼金鑰（webauthn.pqcAlongsideClassical）：每個通道都有自己的使用者識別碼（第 5.4.3 節）、演算法清單與 excludeCredentials，Signal API（第 5.1.10 節）依通道各傳送一次。企業證明（第 5.4.7 節）只針對 webauthn.attestationEnterpriseRpIds 列出的 RP ID 請求。hints 成員（第 5.4.8 節）依通行金鑰原則傳送。延伸（第 10 節）：請求 credProps（10.1.3）並記錄其 rk；依通行金鑰原則請求 CTAP 2.1 的 credProtect 與 minPinLength，並從驗證器資料中讀取其輸出（見 CTAP 2.1）；appid（10.1.1）與 appidExclude（10.1.2）服務於管理員匯入到某人項目上的舊版 FIDO U2F 憑證，在 webauthn.u2fAppIds 列出其 AppID 之前處於關閉狀態：只有當用戶端傳回 appid true 時，判斷提示的 rpIdHash 才以 AppID 的 SHA-256 為準，這樣的金鑰只能用於第二因素步驟，註冊時會請求 appidExclude，以免同一金鑰被註冊兩次。尚缺：其他已註冊的延伸（largeBlob、prf 等）既不請求也不處理；AppID 只在其主機相同或互為尾碼的 RP ID 上使用——這裡既不取得也不提供 FIDO AppID and Facet Specification 的 TrustedFacets 清單。與偵錯工具自己的解碼器獨立撰寫，讓兩者可以相互核對（tests/webauthn_cross_impl.js）。"
+  },
+  "stsmetadata.specs.ctap21.coverage": {
+    "en": "4cc6ee6c2a81e46e",
+    "text": "minimal：兩個延伸中信賴方的那一半，因為本服務既不是用戶端也不是驗證器：credProtect（第 12.1 節）——通行金鑰原則的 credProtect 以 credentialProtectionPolicy 請求一個等級，enforceCredProtect 傳送 enforceCredentialProtectionPolicy，並拒絕驗證器資料回報較低等級的註冊（未回報即等級 1），該等級記錄在通行金鑰上；以及 minPinLength（第 12.4 節），在通行金鑰原則強制 PIN 長度時請求，並在註冊與登入時以其最小值約束。CTAP 的其餘部分一概不涉及：驗證器 API、PIN 協定、大型 blob 與憑證管理都屬於平台。"
+  },
+  "stsmetadata.specs.fido-u2f.coverage": {
+    "en": "83b7b87c52618414",
+    "text": "partial，透過 WebAuthn 實作，而非作為獨立協定：於註冊時驗證 fido-u2f 證明格式（WebAuthn 第 8.6 節）；由管理員匯入至某人項目中的舊版 U2F 認證資訊（其金鑰控制代碼、P-256 公開金鑰與計數器），在 webauthn.u2fAppIds 指定該 AppID 之後，透過 appid 擴充功能於其 AppID 下使用，且僅用於第二因素步驟。缺少：U2F JavaScript API 以及原始 U2F 註冊與驗證訊息（這些由瀏覽器與金鑰互動，而非本服務），以及 AppID 與 Facet 的受信任 facet 清單。"
   },
   "stsmetadata.specs.dbsc.coverage": {
     "en": "5eac46b3be2eaa5f",
     "text": "partial，每次登入一個限定於來源的工作階段的伺服器端：Secure-Session-Registration 提供 ES256 與 RS256，註冊時的 dbsc+jwt 證明（檢查其 jwk、typ、alg 與 jti 並驗證簽章）與重新整理時的證明（以綁定金鑰驗證），帶有一個綁定 cookie 的 JSON 工作階段指示，403 與 Secure-Session-Challenge 的交換，以及 Sec-Secure-Session-Id。每個挑戰在整個叢集中只消耗一次。缺少：聯合工作階段（provider_key、well-known 文件）、限定於網站的工作階段與範圍規則、authorization 參數，以及讀取 Secure-Session-Skipped。預設關閉（authn.deviceBoundSessions）。"
   },
   "stsmetadata.specs.rfc4226.coverage": {
-    "en": "ffd9d22cf4ecfd57",
-    "text": "full——就 RFC 6238 對它的需求而言：第 5.3 節基於 HMAC-SHA-1、SHA-256 或 SHA-512 的動態截斷，六至八位數，計數器為八位元組 big-endian 值。依規格自己的附錄 D 測試向量驗證（tests/totp.js），這正是自行實作而不採用函式庫的意義所在：該截斷的四個步驟每一個都曾有人做錯，而公布的測試向量是唯一能抓出錯誤的檢查。「未」涵蓋：以計數器為基礎的 HOTP 作為驗證機制——此處沒有任何東西持有會隨使用而遞增的計數器，因為唯一的呼叫端是下方以時間為基礎的建構方式。"
+    "en": "5ab7b9d048e74e7e",
+    "text": "full，驗證者端，「僅作為第二因素」（#1955 P4）：第 5.3 節以 HMAC-SHA-1、SHA-256 或 SHA-512 進行的動態截斷，六到八位數字，計數器為八位元組大端值，已對照附錄 D 本身的測試向量驗證（tests/totp.js、tests/hotp.js）；每個憑證一個計數器，具第 7.4 節的前瞻（hotp.window，預設 10，0 合法）以及由兩個連續驗證碼重新同步（hotp.resyncWindow）；第 7.2 節的重送拒絕，計數器在儲存區以 compare-and-set 推進，因此兩個節點或 worker 絕不會接受同一個驗證碼；透過登入的驗證碼額度實現第 7.3 節的節流。YubiKey OTP 插槽由入口網站的 otpauth://hotp 碼或 ykman 指令編程；供應商的權杖則以匯入方式取得（RFC 6030）。它取得 amr otp，僅匯入的權杖取得 hwk。未涵蓋：第 7.3 節的延遲機制本身（改由額度拒絕），以及 OCRA（RFC 6287）。"
+  },
+  "stsmetadata.specs.yubico-otp.coverage": {
+    "en": "57c44d60416042fb",
+    "text": "partial，驗證方（#1955 P5）：已發布的 OTP，一段 modhex 公開身分後接一個無填充的 AES-128-ECB 區塊，CRC-16 餘數 0xf0b8，使用計數器與工作階段計數器透過 compare-and-set 推進，使一個 OTP 只被接受一次。不檢查時間戳。註冊預設關閉（yubiotp.offered）。amr otp，從不為 hwk，因為本服務持有 AES 金鑰。未涵蓋：YubiCloud，以及對時間戳的任何檢查。"
+  },
+  "stsmetadata.specs.yk-val.coverage": {
+    "en": "0adaef8d27031f8f",
+    "text": "partial，作為驗證伺服器（#1955 P5）：帶有 id、otp、nonce 和 h 的 GET 與 POST /wsapi/2.0/verify，對排序後的參數做 HMAC-SHA1，以及狀態 OK、BAD_OTP、BAD_SIGNATURE、MISSING_PARAMETER、NO_SUCH_CLIENT、OPERATION_NOT_ALLOWED、BACKEND_ERROR、REPLAYED_OTP 和 REPLAYED_REQUEST。預設關閉（yubiotp.ykval）。開啟後，在每種模式下核對用戶端 id 與 HMAC。回應攜帶 sl=100。未涵蓋：YubiCloud 用戶端，以及不是 100 的同步百分比。"
+  },
+  "stsmetadata.specs.rfc6030.coverage": {
+    "en": "35ef81e9394eb5f5",
+    "text": "partial，作為接收方（#1955 P4）：版本 1.0 的 KeyContainer，含 HOTP 與 TOTP 金鑰，DeviceInfo 的 Manufacturer、SerialNo 與 Model，ResponseFormat（6 到 8 位十進位數字），一般 Counter、Time（僅 0）與 TimeInterval；明文（產品模式下拒絕，除非啟用 pskc.allowPlaintextImport）、預先共用金鑰（第 6.1 節：AES-128/192/256-CBC 與 KW-AES）與通關密語（第 6.2 節：PBKDF2），並先核對第 6.1.1 節的 ValueMAC（HMAC-SHA1 與 SHA-2 MAC）。已對照 RFC 本身的 Figures 2 到 7 驗證（tests/pskc.js）。未涵蓋：為憑證加密（6.3）、以參照提供的 MAC 金鑰、Triple DES 與 Camellia、加密的計數器或時間、PIN 金鑰與原則（略過）、容器上的簽章（第 7 節），以及產生此類檔案。"
   },
   "stsmetadata.specs.bcp47.coverage": {
     "en": "d682d3dd451a019d",
@@ -548,7 +600,7 @@
     "text": "partial（#127，2026-09-23）：透過宣告請求，在 ID Token 與 UserInfo 中提供 verified_claims，依該人項目上所記錄的驗證紀錄回應——由管理員（主控台與 /admin-api）記錄，或由錢包登入（electronic_record、vcrypt）與用戶端憑證登入（electronic_signature）自動記錄。全部四種證據類型，附結構描述的文件、檢查方法與電子紀錄詞彙。第 6 節的請求規則會被強制執行：verification 與非空的 claims 為必要，purpose 為 3 至 300 個字元，value/values 與 time.max_age 會套用於 verification 及每個所請求的證據元素篩選，未滿足的元素會被省略，且只傳回所要求的成員。只有在項目仍持有當初被驗證的值時，宣告才會以已驗證的形式發布。第 7 節的探索成員已發布。「尚缺」：彙總與分散式的已驗證宣告（#147）、附件（attachments_supported 為空），以及 verified_claims 內宣告上的 value/values——如同其他每個宣告一樣，會回報但不強制執行。開發模式對沒有紀錄的人會以 urn:sts:demo 下捏造的驗證紀錄回應；產品模式只發布已記錄的驗證紀錄。"
   },
   "stsmetadata.specs.oidc.coverage": {
-    "en": "232638dc6ea0831f",
+    "en": "3d2035ca4f3f263c",
     "text": "partial：在接受 GET 與 POST 的授權端點上提供三種流程（code、implicit、hybrid）；ID Token 帶有 nonce、僅在已知時才有的 auth_time、amr、acr、sid，以及以 ID Token 自身 alg 的雜湊計算的 at_hash 與 c_hash（RS384 使用 SHA-384，依此類推；規格未指名雜湊者——EdDSA、ML-DSA、SLH-DSA、各種複合演算法——則使用相同安全等級的雜湊，記載於 common/crypto.js）。任何傳回 ID Token 的回應都必須有 openid；prompt 的 none、login、consent 與 select_account（none 只能單獨使用）；id_token_hint 會經過驗證並予遵循；max_age、acr_values 與 essential acr 宣告請求作為要求（RFC 9470）；implicit 流程在每種模式下都「必須」有 nonce；implicit 與 hybrid 請求的錯誤在片段中傳回。第 5.4 節的四個範圍（profile、email、address、phone）在 UserInfo 端點提供（該端點也接受表單本文中的存取權杖），僅在 response_type id_token 時才放入 ID Token。第 5.5 節的宣告請求，附第 5.2 節的語言標籤；接受 claims_locales 與 ui_locales，以英文回應。第 8 節的成對主體識別碼，附經驗證的 sector_identifier_uri。第 9 節的用戶端驗證，強制執行 token_endpoint_auth_signing_alg；在每種模式下，授權碼都繫結至其用戶端與 redirect_uri，且已註冊用戶端的 redirect_uri 採精確比對。第 10.2 節的加密 ID Token。第 11 節的 offline_access：沒有授權碼、且沒有 prompt=consent 或已記錄的同意時會被忽略，沒有它的重新整理權杖會隨單一登入工作階段結束。第 12 節的重新整理會保留 auth_time、amr 與 acr。第 6 節的請求物件見 RFC 9101 那一列。第 5.6.2 節的彙總與分散式宣告見 oidc-claims-aggregation 那一列（#147）。「未」涵蓋：Self-Issued OP（第 7 節，#129）、acr 以外的宣告請求上的 `value`/`values`，以及在開發模式下未註冊任何重新導向 URI 的用戶端不受其限制。"
   },
   "stsmetadata.specs.oidc-session.coverage": {
@@ -560,8 +612,8 @@
     "text": "full——就一份大部分屬於依賴方之規格中的提供者端而言（#122，2026-09-22）。探索發布第 3 節的 frontchannel_logout_supported 與 frontchannel_logout_session_supported，且 sid 列於 claims_supported。兩個依用戶端的註冊成員會被儲存，而第 2 節要求 URI 的配置、主機與連接埠必須屬於某個已註冊重新導向 URI 的規則，會在註冊時、主控台上與 /admin-api 上檢查，並在登出讀取儲存值時再檢查一次。登出頁面會在隱藏的 iframe 中載入每個 frontchannel_logout_uri，在用戶端要求時附上 iss 與 sid——iss 是該用戶端的 ID Token 所指名的簽發者，對具名授權伺服器或領域的用戶端而言，那並不是登出本身的簽發者——並使用恰好指名這些來源的 frame-src。第 4 節返回 post_logout_redirect_uri 的方式，是在 oauth2.frontchannelLogoutWaitS 秒後以 <meta> 重新整理，旁邊附一個連結，因為這些頁面不執行任何指令碼。有三種登出會呈現它——/oauth2/logout、/logout 以及全域登出的 OIDC 部分——都透過同一個函式，因此它們不會通知不同的集合。第 5 節表示提供者無法得知通知是否成功，因此每個 URL 都會以連結形式印在其 iframe 旁邊，而不是回報為已送出。oauth2.frontchannelLogout 會關閉這一切，包括公告；只要同樣需要 sid 宣告的後端通道登出仍開啟，sid 宣告就會保留。作為「依賴方」（#167）：/federation/frontchannel-logout/{id} 要求 iss 與 sid（session_required），只能被夥伴的來源嵌入框架，不執行指令碼。"
   },
   "stsmetadata.specs.oidc-bclogout.coverage": {
-    "en": "5699ac28ccb2b2fd",
-    "text": "full——就提供者而言（2026-09-17）：兩個探索成員、兩個依用戶端的註冊成員（https，不含片段；只有機密用戶端且只在對外原則允許透過 http 傳送時才可用 http——federation.outboundAllowHttp，開發模式——第 2.2 節，#123；於註冊時、主控台、/admin-api 以及讀取時再次檢查；backchannel_logout_session_required 會被儲存並一律滿足，因為每個權杖都攜帶 sid）、sid 宣告、第 2.7 節在每種模式下於登出時撤銷在該工作階段上簽發且沒有 offline_access 的重新整理權杖（oauth2.revokeRefreshOnLogout，#123），以及 Logout Token——typ logout+jwt、iss、aud、iat、兩分鐘後的 exp、jti、events 成員、sub 與 sid，不含 nonce，以與用戶端 ID Token 相同的方式簽署（表中的任何演算法，包括後量子演算法）且絕不使用 none，並在用戶端註冊了 id_token_encrypted_response_alg 時同樣「加密」——以表單編碼 POST 給工作階段上的每個依賴方，無論該工作階段是因「任何」登出（/oauth2/logout、/logout、wsignout1.0、SAML Single Logout、主控台、/admin-api、帳戶被停用）或因「到期」（oauth2.backchannelLogoutOnExpiry）而結束。每次傳遞都是一個持久保存、可複寫之存放區中的一列：在整個叢集中只送出一次（工作階段結束的領取，以及每次嘗試領取的租約，其時間可阻擋延遲的寫入者），由任何節點在重新啟動後以退避方式重試（逾時、連線失敗、5xx、408 與 429；200 與 204 為成功；400 為最終結果，第 2.8 節），送出它的節點失效時會被接手，最終失敗時送入無法投遞佇列——可在 /admin/logout 與 /admin-api/logout 列出、分頁與重試。經由對外原則（https 並驗證憑證，產品模式下不得為內部位址）；每個結果一列稽核紀錄，以及定期的摘要行。前端通道登出無法跟隨到期：它需要瀏覽器。oauth2.backchannelLogout 會一併關閉這些成員、宣告的提供與擴散。至於「依賴方」，作為聯盟服務提供者（#167）：/federation/backchannel-logout/{id} 完整執行第 2.6 節——簽章、iss、aud、iat、events 成員、不含 nonce、sub 或 sid，以及 jti 永遠只用一次——依 sid 或 sub 結束相符的工作階段（第 2.7 節），並依第 2.8 節回應。「加密」的 Logout Token（#168）會以該關係自己的金鑰、依其所發布的 alg 與 enc 解密，而內部必須是已簽署的權杖。"
+    "en": "dd997512eece10bc",
+    "text": "full——就提供者而言（2026-09-17）：兩個探索成員、兩個依用戶端的註冊成員（https，不含片段；只有機密用戶端且只在對外原則允許透過 http 傳送時才可用 http——federation.outboundAllowHttp，開發模式——第 2.2 節，#123；於註冊時、主控台、/admin-api 以及讀取時再次檢查；backchannel_logout_session_required 會被儲存並一律滿足，因為每個權杖都攜帶 sid）、sid 宣告、第 2.7 節在每種模式下於登出時撤銷在該工作階段上簽發且沒有 offline_access 的重新整理權杖（oauth2.revokeRefreshOnLogout，#123），以及 Logout Token——typ logout+jwt、iss、aud、iat、兩分鐘後的 exp、jti、events 成員、sub 與 sid，不含 nonce，以與用戶端 ID Token 相同的方式簽署（表中的任何演算法，包括後量子演算法）且絕不使用 none，並在用戶端註冊了 id_token_encrypted_response_alg 時同樣「加密」——以表單編碼 POST 給工作階段上的每個依賴方，無論該工作階段是因「任何」登出（/oauth2/logout、/logout、wsignout1.0、SAML Single Logout、主控台、/admin-api、帳戶被停用）或因「到期」（oauth2.backchannelLogoutOnExpiry）而結束。每次傳遞都是一個持久保存、可複寫之存放區中的一列：在整個叢集中只送出一次（工作階段結束的領取，以及每次嘗試領取的租約，其時間可阻擋延遲的寫入者），由任何節點在重新啟動後以退避方式重試（逾時、連線失敗、5xx、408 與 429；200 與 204 為成功；400 為最終結果，第 2.8 節），送出它的節點失效時會被接手，最終失敗時送入無法投遞佇列——可在 /admin/logout 與 /admin-api/logout 列出、分頁與重試。經由對外原則（https 並驗證憑證，產品模式下在 security.outboundAllowedHosts 允許時撥打並固定私有位址，並拒絕字面公共 IP 與雲中繼資料位址）；每個結果一列稽核紀錄，以及定期的摘要行。前端通道登出無法跟隨到期：它需要瀏覽器。oauth2.backchannelLogout 會一併關閉這些成員、宣告的提供與擴散。至於「依賴方」，作為聯盟服務提供者（#167）：/federation/backchannel-logout/{id} 完整執行第 2.6 節——簽章、iss、aud、iat、events 成員、不含 nonce、sub 或 sid，以及 jti 永遠只用一次——依 sid 或 sub 結束相符的工作階段（第 2.7 節），並依第 2.8 節回應。「加密」的 Logout Token（#168）會以該關係自己的金鑰、依其所發布的 alg 與 enc 解密，而內部必須是已簽署的權杖。"
   },
   "stsmetadata.specs.oidc-discovery.coverage": {
     "en": "7ce10ef18f37dbd1",
@@ -576,12 +628,12 @@
     "text": "full（#124，併入了 #115，2026-09-23）：end_session_endpoint 回應 GET 與 POST；請求在工作階段結束前驗證；id_token_hint 會被驗證為此授權伺服器所簽發的 ID Token（如第 2 節所允許，接受已過期者），其對象為該用戶端，指名不是它所簽發對象的 client_id 會被拒絕；會請終端使用者確認——一個具備真正按鈕且不含指令碼的頁面——除非提示指名的是此工作階段，且任何 logout_hint 也指名該使用者；post_logout_redirect_uri 只有在與用戶端已註冊清單精確相符時才會跟隨，在每種模式下皆然（開發模式對未註冊任何 URI 的用戶端仍會跟隨；產品模式與 OAuth 2.1 模式則不會），並傳回 state。接受 ui_locales，而每個頁面都是英文，這是本服務唯一的語言。前端通道與後端通道登出各有其專屬列。作為「依賴方」（#167）：/logout 的登出會提供聯盟夥伴的 end_session_endpoint，附 id_token_hint、client_id、post_logout_redirect_uri 與 state，返回則在 /federation/slo/{id} 比對。"
   },
   "stsmetadata.specs.oid4vci.coverage": {
-    "en": "9ec03ba02c69a7ce",
-    "text": "partial 但範圍廣泛：簽發者中繼資料、nonce、持有證明、批次簽發、延遲簽發、Credential Offer（附錄 H.1/H.2/H.3）、帶有 tx_code 的預先授權碼授權類型、credential_identifiers、請求與回應加密（第 10 節），以及通知端點（第 11 節）。jwt 證明標頭中的金鑰證明（附錄 D），以及作為 attestation 證明類型的金鑰證明，依已設定的憑證驗證；每個認證都有狀態清單；以後量子演算法簽署的認證。沒有錢包證明（附錄 E）。"
+    "en": "15b70cea7ecdd4a7",
+    "text": "partial 但範圍廣泛：簽發者中繼資料、nonce、持有證明、批次簽發、延遲簽發、Credential Offer（附錄 H.1/H.2/H.3）、帶有 tx_code 的預先授權碼授權類型、credential_identifiers、請求與回應加密（第 10 節），以及通知端點（第 11 節）。jwt 證明標頭中的金鑰證明（附錄 D），以及作為 attestation 證明類型的金鑰證明，依已設定的憑證驗證；每個認證都有狀態清單；以後量子演算法簽署的認證。簽發 mso_mdoc（IdentityCredentialMdoc，#1862）：COSE ES256（-7）或 ESP256（-9），或於 oid4vci.mdocSigningAlgorithm 指定時使用 ML-DSA 或 COSE 複合演算法（#2687），ISO/IEC 18013-5 未列出這些演算法；證明仍為 jwt，使用 ES256 或後量子金鑰。沒有錢包證明（附錄 E）。"
   },
   "stsmetadata.specs.oid4vp.coverage": {
-    "en": "7b2694beee176000",
-    "text": "partial：以值傳遞以及以參照傳遞之已簽署請求物件形式的授權請求、response_mode=direct_post、DCQL 查詢（包括 credential_sets），以及對傳回內容在全部四種格式下的完整驗證——Key Binding JWT、帶有 nonce、aud 與 iat 的 VP JWT、帶有 Data Integrity 證明的 VerifiablePresentation（B.1.3.2.5），以及自 #935 起的 ISO mdoc（B.2：文件簽署者鏈結至 oid4vp.mdocTrustAnchors、MSO、每個元素的摘要、裝置對 B.2.6.1 工作階段紀錄的簽章；拒絕 deviceMac）——以及每個認證的狀態，每個出示的認證都必須指名狀態（oid4vp.requireStatusReference，預設為全部；ldp_vc 查詢會要求 credentialStatus，而保留不給的會被拒絕）。自 2026-09-17 起，呈現可以在 /authn/wallet「讓某人登入」——透過 Digital Credentials API（附錄 A：openid4vp-v1-signed、expected_origins、dc_api.jwt 或 dc_api、origin: 對象）、同裝置搭配第 8.2 節的 response_code，以及只在 oid4vp.signInCrossDevice 開啟時以單純 QR 碼——但只限此領域所簽發、與持有者繫結的認證，三種格式皆可，且只能以其簽發對象的目錄項目身分登入；其他任何東西都會通過驗證但不讓任何人登入。沒有 presentation_definition（DIF PE）——僅限 DCQL；沒有未簽署或多重簽署的 DC API 請求；不透過 DC API 或為登入接受 mdoc；沒有錢包證明；沒有 transaction_data。「自 #129 起」，已簽署的請求會以 oid4vp.clientIdPrefix 所選擇的前綴指名其 Client Identifier（第 5.9 節）：pre-registered、decentralized_identifier（領域的 did:web，DID URL kid）、verifier_attestation（`jwt` 標頭中的 Verifier Attestation JWT，已設定或自我證明），或 openid_federation（領域的 Entity Configuration），自 #230 起還有 x509_san_dns 與 x509_hash（第 5.9.3 節：x5c 中來自領域 JOSE Issuing CA 的驗證者自有憑證、作為 Response URI 主機的 dNSName，或葉憑證的 SHA-256），可依領域或依請求選擇；未簽署者使用 redirect_uri。不提供 origin 前綴（那是 Digital Credentials API 自己的，由瀏覽器設定）。"
+    "en": "65e427209cdba492",
+    "text": "partial：以值傳遞以及以參照傳遞之已簽署請求物件形式的授權請求、response_mode=direct_post、DCQL 查詢（包括 credential_sets），以及對傳回內容在全部四種格式下的完整驗證——Key Binding JWT、帶有 nonce、aud 與 iat 的 VP JWT、帶有 Data Integrity 證明的 VerifiablePresentation（B.1.3.2.5），以及自 #935 起的 ISO mdoc（B.2：文件簽署者鏈結至 oid4vp.mdocTrustAnchors、MSO、每個元素的摘要、裝置對 B.2.6.1 工作階段紀錄的簽章；拒絕 deviceMac）——以及每個認證的狀態，每個出示的認證都必須指名狀態（oid4vp.requireStatusReference，預設為全部；ldp_vc 查詢會要求 credentialStatus，而保留不給的會被拒絕）。自 2026-09-17 起，呈現可以在 /authn/wallet「讓某人登入」——透過 Digital Credentials API（附錄 A：openid4vp-v1-signed、expected_origins、dc_api.jwt 或 dc_api、origin: 對象）、同裝置搭配第 8.2 節的 response_code，以及只在 oid4vp.signInCrossDevice 開啟時以單純 QR 碼——但只限此領域所簽發、與持有者繫結的認證，四種格式皆可，且只能以其簽發對象的目錄項目身分登入；其他任何東西都會通過驗證但不讓任何人登入。沒有 presentation_definition（DIF PE）——僅限 DCQL；沒有未簽署或多重簽署的 DC API 請求；不透過 DC API 接受 mdoc（附錄 A）；只有此領域簽發的 mso_mdoc 才能讓人登入（#1862）；沒有錢包證明；沒有 transaction_data。「自 #129 起」，已簽署的請求會以 oid4vp.clientIdPrefix 所選擇的前綴指名其 Client Identifier（第 5.9 節）：pre-registered、decentralized_identifier（領域的 did:web，DID URL kid）、verifier_attestation（`jwt` 標頭中的 Verifier Attestation JWT，已設定或自我證明），或 openid_federation（領域的 Entity Configuration），自 #230 起還有 x509_san_dns 與 x509_hash（第 5.9.3 節：x5c 中來自領域 JOSE Issuing CA 的驗證者自有憑證、作為 Response URI 主機的 dNSName，或葉憑證的 SHA-256），可依領域或依請求選擇；未簽署者使用 redirect_uri。不提供 origin 前綴（那是 Digital Credentials API 自己的，由瀏覽器設定）。"
   },
   "stsmetadata.specs.siopv2.coverage": {
     "en": "7b5596036282fc19",
@@ -640,8 +692,8 @@
     "text": "partial: 簽發者（issue）、持有者（prove、derive）、驗證者（憑證與出示）與狀態服務，基於本服務自己的密碼套件、狀態清單與 VC API 專用金鑰；在領域開啟之前處於關閉狀態（vcApi.enabled），在所有模式下都需要帶有 vc-api:issue 或 vc-api:verify 的 OAuth 2.0 存取權杖，依用戶端限速，不理解的選項會被拒絕。尚未建置：zcap 授權、工作流程與交換、挑戰、憑證與出示的儲存（/credentials/{id} 的 GET 與 DELETE）、VCALM 的 operation:path 範圍，以及依領域設定的簽發者執行個體（執行個體是固定的，每種加固機制與曲線各一個）。"
   },
   "stsmetadata.specs.token-status-list.coverage": {
-    "en": "b7932392e5841ca6",
-    "text": "partial：每個領域一份清單，每個憑證兩個位元（VALID、INVALID、SUSPENDED），依 Accept 以 JWT 與 CWT 形式的 Status List Token 提供，含 ttl 與 exp、一個彙總端點，以及每個 SD-JWT VC 與 jwt_vc_json 憑證中的 status 宣告；Verifier 會解析受信任外部簽發者的清單，無法做出陳述時即拒絕。另外每個領域還有第二份針對存取權杖的清單（#432）：每個權杖一個位元，每個 OAuth RFC 9068 存取權杖以及每個 GNAP jwt-signed 與 jwt-encrypted 權杖都攜帶其 status 宣告，並在授權伺服器中繼資料中以 status_list_aggregation_endpoint（第 9.1 節）公告。不支援歷史解析（501）、不追隨重新導向。未簽發任何 mdoc；Verifier 會解析出示之 mdoc 的 Mobile Security Object 所指名的 CWT 清單，該清單由其 x5chain 中鏈結至 oid4vp.mdocTrustAnchors 的憑證簽署（#935）。"
+    "en": "540c19df6a2b9b6d",
+    "text": "partial：每個領域一份清單，每個憑證兩個位元（VALID、INVALID、SUSPENDED），依 Accept 以 JWT 與 CWT 形式的 Status List Token 提供，含 ttl 與 exp、一個彙總端點，以及每個 SD-JWT VC 與 jwt_vc_json 憑證中的 status 宣告；Verifier 會解析受信任外部簽發者的清單，無法做出陳述時即拒絕。另外每個領域還有第二份針對存取權杖的清單（#432）：每個權杖一個位元，每個 OAuth RFC 9068 存取權杖以及每個 GNAP jwt-signed 與 jwt-encrypted 權杖都攜帶其 status 宣告，並在授權伺服器中繼資料中以 status_list_aggregation_endpoint（第 9.1 節）公告。不支援歷史解析（501）、不追隨重新導向。已簽發的 mdoc 指名位於 /oid4vci/status-lists/mdoc 的 CWT，由文件簽署者以 x5chain 簽署（#1862），對後量子 MSO 則於 ?alg= 下以 MSO 的演算法簽署（#2687）。Verifier 依據 oid4vp.mdocTrustAnchors 以及此領域已產生的 IACA 解析出示之 mdoc 的 CWT（#935）。"
   },
   "stsmetadata.specs.etsi-ts-119-602.coverage": {
     "en": "d648e3ad690b8900",
@@ -696,8 +748,16 @@
     "text": "minimal：僅 permanent-identifier 識別碼類型，在此指名帳戶自己的目錄項目，並成為其 urn:sts: subjectAltName。未實作 device-attest-01 挑戰與 WebAuthn 證明聲明。"
   },
   "stsmetadata.specs.lamps-csr-attestation.coverage": {
-    "en": "727a26e021b5f20f",
-    "text": "partial：透過 EST 與 SCEP 的裝置設定檔，PKCS#10 請求的 id-aa-attestation 屬性（至多一個，恰好一個 AttestationBundle，僅限憑證與其他選項）；唯一會驗證的聲明類型是 TCG 的 tcg-attest-tpm-certify，採用第 20 版附錄 A.2.3 的語法，此語法未被任何後續版本或 TCG 文件取代（#257）。不讀取 CRMF 擴充（此處沒有 CMP），其他聲明類型只記錄、不驗證。新鮮度（第 6.2 節）透過 EST 上的 draft-ietf-lamps-attestation-freshness 提供。"
+    "en": "59b1734815ece664",
+    "text": "partial：PKCS#10 要求的 id-aa-attestation 屬性（最多一個，恰好一個 AttestationBundle，僅限 certificate 及其他選項），透過 EST、SCEP 與 ACME 提供。驗證兩種聲明類型：TCG 的 tcg-attest-tpm-certify（採用修訂版 20 附錄 A.2.3 的語法），用於裝置設定檔（#257）；以及適用於每個設定檔的 YubiKey PIV 證明（#1955），位於 1.3.6.1.4.1.41482.3.2 之下，以插槽憑證為 stmt、f9 憑證放在 certs 中——這是本服務選定的類型，因為草案未定義任何類型。不讀取 CRMF 延伸（此處沒有 CMP），其他聲明類型只記錄、不驗證。新鮮度（第 6.2 節）透過 EST 上的 draft-ietf-lamps-attestation-freshness 實現，僅適用於 TPM 聲明：PIV 證明不攜帶 nonce。"
+  },
+  "stsmetadata.specs.yubico-piv-attestation.coverage": {
+    "en": "244659759ede3102",
+    "text": "partial：插槽證明憑證透過 f9 證明憑證驗證至 Yubico 的 PIV 根憑證（Serial 263751，以及適用於韌體 5.7.4 及更新版本、帶有其 PIV 中繼憑證的 Attestation Root 1，皆隨附並釘選）或某個領域自己的根憑證；其金鑰與要求中的金鑰比對；讀取韌體、序號、PIN 與觸碰原則以及外型規格延伸，並將這些原則與領域的原則比對。卡片本身從不受管理：不寫入 PIN、PUK 或插槽。"
+  },
+  "stsmetadata.specs.fips201.coverage": {
+    "en": "d223f1239342ae1c",
+    "text": "partial: 四個金鑰插槽作為憑證設定檔（PIV Authentication 9a、Digital Signature 9c、Key Management 9d、Card Authentication 9e，後者預設不讓任何人登入）；外部 PIV 或 CAC 卡片在宣告 PIV Authentication 原則時依其 urn:uuid subjectAltName 中的卡片 UUID 對應（預設為關閉）；第 6.2.3.1 節的 PKI-AUTH 作為憑證登入設定檔（#2012）：簽發者、keyUsage、extendedKeyUsage 以及 RFC 5280 原則處理沿路徑帶過的原則（包括對應），以及依簽發者與序號、簽發者與 SKI、金鑰、憑證或卡片 UUID 繫結至一個帳戶，在領域要求時附帶經驗證的撤銷狀態，如有需要可位於獨立的接聽程式上。不支援 FASC-N、CHUID、卡片管理或生物辨識。"
   },
   "stsmetadata.specs.lamps-attestation-freshness.coverage": {
     "en": "555e31da7393d476",
@@ -743,6 +803,62 @@
     "en": "95d0cca14dac35d3",
     "text": "partial：簽署，relaxed/relaxed，使用至少 2048 位元金鑰的 rsa-sha256（RFC 8301），位於 common/crypto.js，在設定了網域時套用於 SMTP 傳輸所送出的內容。未實作：simple 正規化、l= 以及驗證他人寄出的郵件——本服務不接收任何郵件。DKIM 尚未登錄任何後量子演算法。"
   },
+  "stsmetadata.specs.rfc9580.coverage": {
+    "en": "f57c7f0a01defe54",
+    "text": "partial：讀取 v6 與（RFC 4880）v4 可傳輸公開金鑰，驗證由其簽署金鑰作出的明文簽章，並將訊息加密至其加密金鑰，經典演算法透過 openpgp.js 完成。RFC 9980 複合金鑰和獨立 SLH-DSA（演算法識別碼 32、33 和 34）在此讀取（見 rfc9980）。接受 Ed25519、Ed448、NIST 曲線上的 ECDSA 與 ECDH、X25519、X448 以及長度為 openpgp.minRsaBits 的 RSA；拒絕 DSA、ElGamal 與 Brainpool。缺少：簽署、解密、金鑰環、金鑰伺服器。"
+  },
+  "stsmetadata.specs.rfc4880.coverage": {
+    "en": "1ade09553537cdba",
+    "text": "partial，適用於 v4 金鑰（RFC 9580 已將其廢止，v6 金鑰遵循 rfc9580）：透過 openpgp.js 讀取附帶自我簽章的可傳輸公開金鑰，驗證由其簽章金鑰產生的明文簽章，並將訊息加密給其加密金鑰。簽章金鑰可為 Ed25519 上的 EdDSA，P-256、P-384 與 P-521 上的 ECDSA，或位元數達 openpgp.minRsaBits 的 RSA；加密金鑰可為 Curve25519 與 NIST 曲線上的 ECDH，或 RSA。DSA、ElGamal 與 Brainpool 會被拒絕。缺少：簽章、解密、金鑰環、金鑰伺服器。"
+  },
+  "stsmetadata.specs.rfc9980.coverage": {
+    "en": "23c8460eb847b986",
+    "text": "partial：登記時以及使用已儲存金鑰時的 ML-DSA-65+Ed25519 與 ML-DSA-87+Ed448 簽章，獨立的 SLH-DSA-SHAKE-128s、SLH-DSA-SHAKE-128f 和 SLH-DSA-SHAKE-256s（演算法識別碼 32、33 和 34，RFC 9980 第 7 節，僅 v6 金鑰），以及 ML-KEM-768+X25519 與 ML-KEM-1024+X448 加密。複合演算法和 SLH-DSA 金鑰計為後量子。openpgp.pqcOnly 只收窄登記。複合簽章的兩個部分由 common/crypto_impl/openpgp_pqc.js 核驗，SLH-DSA 簽章在至少 256 位元的摘要上核驗（拒絕 SHA-1 和 SHA2-224），經由 node 的 OpenSSL。v4 的 SLH-DSA 金鑰被拒絕。沒有 SLH-DSA 的執行環境讓金鑰保持未核驗且不接受。缺少：本服務不產生 RFC 9980 金鑰，也不簽署 OpenPGP 訊息。openpgp.js 不解析這些金鑰。"
+  },
+  "stsmetadata.specs.rfc3156.coverage": {
+    "en": "aa799b14a54ace0f",
+    "text": "partial：multipart/encrypted，包含 application/pgp-encrypted 版本部分與封裝後的訊息，真正的郵件標頭受保護地置於其中。缺少：multipart/signed——本服務以 DKIM 而非 OpenPGP 簽署郵件。"
+  },
+  "stsmetadata.specs.rfc8551.coverage": {
+    "en": "fb188e09728021ab",
+    "text": "partial：僅傳送。application/pkcs7-mime，smime-type 為 authEnveloped-data，即 CMS AuthEnvelopedData（RFC 5083），內容加密為 AES-256-GCM（RFC 5084，id-aes256-GCM），此為預設（mail.smimeContentEncryption aes256-gcm）：12 位元組 nonce 與 16 位元組 ICV，且無已驗證屬性。內容由 node 的 aes-256-gcm 密封，因為 pkijs 沒有 AuthEnvelopedData。經典憑證使用 RSAES-OAEP（SHA-256）或帶 AES-256 金鑰包裝的 ECDH。ML-KEM 憑證（RFC 9935）使用 KEMRecipientInfo（RFC 9629）。mail.smimeContentEncryption aes256-cbc 仍送出採用 AES-256-CBC（RFC 3565）的 CMS EnvelopedData，沒有完整性保護。無法封裝的執行環境不會改用經典演算法向 ML-KEM 收件者送出。缺少：signed-data，以及解密（本服務從不接收加密郵件）。"
+  },
+  "stsmetadata.specs.rfc5083.coverage": {
+    "en": "06d0057987004aa8",
+    "text": "partial，僅限傳送：id-ct-authEnvelopedData 作為 S/MIME 內容（rfc8551），內容加密為 AES-256-GCM（rfc5084），無已驗證屬性，內容由 node 的 aes-256-gcm 密封，因為 pkijs 沒有 AuthEnvelopedData。收件者資訊為 RSAES-OAEP（SHA-256）、帶 AES-256 金鑰包裝的 ECDH，或 KEMRecipientInfo（rfc9629）。mail.smimeContentEncryption aes256-cbc 改為送出 EnvelopedData。缺少：接收並解密 AuthEnvelopedData，以及已驗證屬性。"
+  },
+  "stsmetadata.specs.rfc5084.coverage": {
+    "en": "38cf78607ffc02c0",
+    "text": "partial，僅限傳送：id-aes256-GCM 作為 AuthEnvelopedData（rfc5083）的內容加密演算法，12 位元組 nonce 與 16 位元組 ICV，附加驗證資料為空。缺少：AES-128-GCM、AES-192-GCM、AES-CCM，以及解密。"
+  },
+  "stsmetadata.specs.rfc9629.coverage": {
+    "en": "483e5a172a46c6c4",
+    "text": "partial，僅限傳送：寄往 ML-KEM 憑證（rfc9935）的 S/MIME 訊息在 KEMRecipientInfo（id-ori-kem 其他收件者資訊）中攜帶其內容加密金鑰：ML-KEM-512、ML-KEM-768 或 ML-KEM-1024，以 CMSORIforKEMOtherInfo 為輸入、使用 SHA-256 且不加鹽的 HKDF，以及 AES-128 或 AES-256 金鑰包裝，置於 AuthEnvelopedData（預設）或 EnvelopedData 中。缺少：解密 KEMRecipientInfo（本服務從不接收加密郵件）、ukm，以及任何其他 KEM 或金鑰衍生函式。"
+  },
+  "stsmetadata.specs.rfc9935.coverage": {
+    "en": "7d364b23fc952168",
+    "text": "partial：透過 id-alg-ml-kem 識別碼從 SubjectPublicKeyInfo 或憑證中讀取 ML-KEM-512、ML-KEM-768 或 ML-KEM-1024 公開金鑰，並要求參數省略、金鑰長度符合 FIPS 203 的規定。個人的金鑰由領域（realm）的 EST Issuing CA 簽發憑證，keyEncipherment 為其唯一的金鑰用途，簽發前須透過封裝完成只有私密金鑰才能回應的持有證明；該憑證作為 S/MIME 收件者憑證（rfc9629）。缺少：私密金鑰格式（本服務從不持有 ML-KEM 私密金鑰），以及用於本服務自身金鑰的 ML-KEM 憑證。"
+  },
+  "stsmetadata.specs.wkd.coverage": {
+    "en": "e1c6b9651ff1e58c",
+    "text": "partial：進階與直接兩種查詢方式（對轉為小寫的本機部分計算 SHA-1 並以 z-base-32 編碼，l 參數）以及政策檔案，僅為選擇發布者回應，依領域設定且預設關閉。缺少：Web Key Service（submission-address、提交協定）；CORS 採用本服務的允許清單，而非草案的 *。"
+  },
+  "stsmetadata.specs.pkcs11.coverage": {
+    "en": "81f248a40d5e180c",
+    "text": "partial，作為呼叫模組的應用程式（任何 PKCS #11 v2.40 或更新版本；已試用 YubiHSM 2 與 SoftHSM2）：一把不可匯出的 AES-256 金鑰加密金鑰，在權杖內部包裝與解除包裝每把資料金鑰（CKM_AES_GCM、CKM_AES_KEY_WRAP_PAD 或 CKM_YUBICO_AES_CCM_WRAP）；以及在權杖中產生並使用的領域簽章金鑰：RSA PKCS #1 v1.5 與 PSS，P-256、P-384、P-521 與 secp256k1 上的 ECDSA，以及 EdDSA，同一組金鑰亦用於 RSA-OAEP 解密與 ECDH 衍生。3.2 版的 CKM_ML_DSA 與 CKM_SLH_DSA 僅在權杖列出它們時使用；否則這些簽章仍在軟體中完成。工作階段依執行緒劃分，模組在中斷後會重新初始化一次。缺少：本服務本身並非模組，不會將任何金鑰匯入權杖，也不會從權杖匯出任何金鑰。"
+  },
+  "stsmetadata.specs.rfc7512.coverage": {
+    "en": "48b018ced913d384",
+    "text": "partial：URI 指定權杖與金鑰加密金鑰，或簽章金鑰所在的權杖。支援 token、object、id（百分比編碼的位元組）、serial 與 slot-id 路徑屬性，第 2.3 節的其他屬性會被接受但忽略，module-path 查詢屬性僅為該金鑰選擇模組。pin-value 與 pin-source 會被拒絕：PIN 由 keys.pkcs11PinProvider 提供，絕不放在 URI 中。缺少：type、manufacturer、model 與程式庫屬性不會縮小比對範圍，且不讀取 module-name。"
+  },
+  "stsmetadata.specs.openssh-certkeys.coverage": {
+    "en": "ee4e28514e80dc78",
+    "text": "partial：每個領域的使用者 CA 為 ssh-ed25519、ECDSA、RSA 以及兩種 sk- 安全金鑰類型簽發 -cert-v01@openssh.com 使用者憑證，依 pki.sshUserCaAlgorithms 指定的順序使用 ssh-ed25519、ecdsa-sha2-nistp256/384/521 或 rsa-sha2-256/512 簽章，主體名稱（principals）取自個人自己的項目，附帶領域的擴充且不含關鍵選項，僅在硬體證據經過驗證時才給予較長的有效期限。CA 金鑰發布於 /pki/ssh-user-ca/{scope}。主機憑證僅被讀取與檢查，不予簽發。ssh-mldsa-65 是本服務定義的金鑰類型，因為 OpenSSH 沒有此類類型，標準 OpenSSH 無法驗證它。缺少：主機憑證，以及 DSA 金鑰的憑證。"
+  },
+  "stsmetadata.specs.openssh-krl.coverage": {
+    "en": "89e94fab7d04def7",
+    "text": "partial：每個領域位於 /pki/ssh-user-krl/{scope} 的 KRL 在憑證遭撤銷或硬體權杖被回報遺失時由排程工作重建，其中為每把 CA 金鑰包含一個附序號清單的憑證區段，以及已撤銷金鑰的 SHA-256 指紋。它既會被寫入，也會被讀回。缺少：簽章區段（KRL 未經簽章，因此僅在主要連接埠上提供），以及 key-id 清單、序號範圍與點陣圖、明確金鑰與 SHA-1 指紋。"
+  },
   "stsmetadata.specs.rfc8463.coverage": {
     "en": "d4ee4ea51927a6f7",
     "text": "full：就簽署而言：ed25519-sha256，即對正規化標頭資料的 SHA-256 進行 Ed25519 簽署。"
@@ -768,8 +884,8 @@
     "text": "PDP 所見的每一項原則，包含文件本身，以及每項原則的靜態型別檢查問題。文件是刻意顯示的，不同於 /admin/ldap/* 所隱藏的機密：原則是規則而不是認證資訊，沒有人能讀的規則就是沒有人能檢查的規則。誰可以讀取，與是否遮蔽是不同的問題，而此端點需要 XACML_USER：自從內嵌了存取與簽發 PEP，這些文件就是本服務用來決定自身准入的文件，把它讓人進入的確切條件交給匿名呼叫端，與發布一份示範原則並不是同一回事。存放位置是內嵌目錄中的 ou=policies——該容器「就是」存放庫。"
   },
   "stsmetadata.endpoints./xacml/pep/register.what": {
-    "en": "2d66266ac296ab90",
-    "text": "位於「另一個程序」中的原則強制執行點（PEP）透過同一連接埠上的相互 TLS 宣告自己存在——server.js 已設定 requestCert: true，因此不需要新的接聽程式。這是此系列中唯一要求認證資訊的端點，而它問的問題與 /xacml/pdp 不同：不是決策針對誰，而是這是「哪一個」PEP——因為註冊會寫入一個項目，並提供一個本服務稍後會連線的位址。它和此處其他每道閘門一樣只是一道旋轉門（憑證不必鏈結至任何對象，即 RFC 8705 第 3 節的論點），而且它並不是讓 PEP 能夠強制執行的條件：未註冊的 PEP 一樣能拉取並做決策。xacml.pepRequireCertificate 可將其關閉。"
+    "en": "f25896a0df078725",
+    "text": "位於「另一個程序」中的原則強制執行點（PEP）透過同一連接埠上的相互 TLS 宣告自己存在——server.js 已設定 requestCert: true，因此不需要新的接聽程式。這是此系列中唯一要求認證資訊的端點，而它問的問題與 /xacml/pdp 不同：不是決策針對誰，而是這是「哪一個」PEP——因為註冊會寫入一個項目，並提供一個本服務稍後會連線的位址。它和此處其他每道閘門一樣只是一道旋轉門（憑證不必鏈結至任何對象，即 RFC 8705 第 3 節的論點），而且它並不是讓 PEP 能夠強制執行的條件：未註冊的 PEP 一樣能拉取並做決策。xacml.pepRequireCertificate 可將其關閉。 由 sts-remote-pep 簽發、受眾為 /xacml/pep 並帶有 xacml:pep 的 DPoP 繫結存取權杖，可在此處以及每個 /xacml/pep 端點與 /xacml/pip 上取代憑證，視 xacml.pepAuthentication 的設定而定；此時 PEP 以其項目的使用者名稱命名。"
   },
   "stsmetadata.endpoints./xacml/pep/policies.what": {
     "en": "f21e16beea449f7d",
@@ -782,6 +898,38 @@
   "stsmetadata.endpoints./xacml/pep/authzen-callers.what": {
     "en": "59db273e0a0989c3",
     "text": "此領域現在准許誰存取其 AuthZEN API，供 xacml-pep 容器的邊緣 PDP 據此准入：存取控制原則准許存取 /access/v1/* 的每個呼叫方（AUTHZEN_PEPS，由原則決定），以原則在 urn:sts:xacml:authzen:caller 中看到的名稱命名，附上本服務會解析到該名稱的每個憑證的 DER 的 SHA-256、其應用程式範圍以及其被准許存取的端點，另有自己的同步權杖；?since=<token> 回應 304。成員、憑證、範圍或原則的答覆有所變更時權杖隨之改變，邊緣在下一次輪詢時趨於一致。需要 REMOTE_PEPS，與原則拉取相同，因此持有該角色的任何人都能讀到誰可以詢問 PDP（rcbj 於 #1189）。為新增內容：/xacml/pep/policies 與 /xacml/pep/authzen-catalogue 維持不變。"
+  },
+  "stsmetadata.endpoints./xacml/pep/proxy.what": {
+    "en": "dbd48be2ca7bfe7b",
+    "text": "xacml-pep 容器位於應用程式之前時執行的內容（#1760）：它轉送到的上游、有序的路由及每條路由接受的機制和對應的 XACML 資源與動作、從登錄解析的每條路由的應用程式、它在本機驗證所用的領域資訊（簽發者、JWKS、登入端點、SAML 簽署憑證、監聽器的憑證鏈、工作階段路由的用戶端）以及下面四個驗證 URL，帶有自己的同步權杖；?since=<token> 回答 304。未設定的 PEP 為 configured: false，其代理拒絕一切。與原則拉取一樣需要 REMOTE_PEPS；不傳送提示。"
+  },
+  "stsmetadata.endpoints./xacml/pep/settings.what": {
+    "en": "1d0f3cc8f4e76c25",
+    "text": "管理員在此 PEP 的主控台頁面上為其設定的設定（#1760）——其描述和資源、推送通知 URL、偏向、PIP 開關、輪詢、活動訊號和退避間隔、逾時和要求本文上限、記錄層級、AuthZEN 邊緣 PDP 的開關、識別碼和轉送逾時，以及反向代理的上限——帶有自己的同步權杖；?since=<token> 回應 304。只傳送已設定的內容：其餘由 PEP 使用其環境，而其首次連線所需的最低設定從不在此。與原則拉取一樣需要 REMOTE_PEPS；沒有推送通知。"
+  },
+  "stsmetadata.endpoints./xacml/pep/listener-certificate.what": {
+    "en": "2e12c8c3ee45d622",
+    "text": "管理員在本 PEP 的控制台頁面上為其定義的 HTTPS 監聽器的證書（#1760）：PEP 生成密鑰並 POST { listener, csr }，即一個以簽名證明其持有該密鑰的 PKCS #10 請求，並收到由領域的 pep-tls 簽發 CA 簽發的證書及直到根證書的證書鏈，no-store 且不含任何密鑰。名稱來自 PEP 和定義，從不來自請求；同一密鑰再次請求時，只要證書還剩三分之一的有效期，就返回已持有的證書。需要 REMOTE_PEPS，與心跳相同。"
+  },
+  "stsmetadata.endpoints./xacml/pep/introspect.what": {
+    "en": "b3f9e293393b2e8a",
+    "text": "授權伺服器本身依 RFC 7662 對代理無法自行驗證的 OAuth 2.0 存取權杖（不透明權杖，或金鑰不在 JWKS 中）的讀取，透過 PEP 的雙向 TLS，而不是其自己的用戶端註冊。需要 REMOTE_PEPS。"
+  },
+  "stsmetadata.endpoints./xacml/pep/basic.what": {
+    "en": "96fe8e90091c87a2",
+    "text": "一個人的使用者名稱和密碼，在此處驗證，從不在 PEP 中驗證，受登入本身限制保護（429，附 retryAfterS）；拒絕為 { valid: false }，不再說明其他。需要 REMOTE_PEPS。"
+  },
+  "stsmetadata.endpoints./xacml/pep/saml.what": {
+    "en": "360f706d92daab1b",
+    "text": "此領域簽發的判斷提示，在代理無法自行檢查時於此處檢查：根判斷提示上的封裝簽章對照領域的 XML 簽署憑證、簽發者、條件以及路由的對象。EncryptedAssertion 會被拒絕。需要 REMOTE_PEPS。"
+  },
+  "stsmetadata.endpoints./xacml/pep/session.what": {
+    "en": "da3c9a2559ab1433",
+    "text": "ID Token 的 sid 指明的登入工作階段是否仍然有效，因此在此處登出會在代理下次檢查時結束代理自己的工作階段。需要 REMOTE_PEPS。"
+  },
+  "stsmetadata.endpoints./xacml/pep/identity.what": {
+    "en": "5a190f936df62f6b",
+    "text": "對於發出請求的 PEP 的一條路由，其憑證（存取權杖、SAML 判斷提示或 Basic 票證，均再次驗證）所指明的身分，依路由的模式給出：其請求標頭的宣告、用於該應用程式的存取權杖，或送往其判斷提示取用者服務的已簽署 SAML 回應。需要 REMOTE_PEPS。"
   },
   "stsmetadata.endpoints./xacml/pep/heartbeat.what": {
     "en": "d05c08b4b281db67",
@@ -814,6 +962,22 @@
   "stsmetadata.endpoints./access/v1/access-requests.what": {
     "en": "15c0d860d27c7cbe",
     "text": "提交一個被拒絕的評估的主體、資源、動作與內容，並附上其收到的拒絕（其 binding_token 與 expires_at，原樣回傳）；得到 202 與 Task Handle，或在立即作出決定時（原則允許的緊急存取）得到 201 及結果。只有被領域原則以 advice urn:sts:xacml:advice:access-request 標記的 Deny 才可請求。與評估相同的呼叫端入口與 AUTHZEN_PEPS；依呼叫端遵守 Idempotency-Key；回呼僅發往為該呼叫端註冊的 URL。每次拒絕都是 problem+json。"
+  },
+  "stsmetadata.endpoints./access/v1/access-requests/schema.what": {
+    "en": "fb06abe45104accd",
+    "text": "GET 提交可加入的補充內容的 JSON Schema（draft 2020-12）：context.business_justification，以及 requested_access.requested_until 和 emergency，後者須附理由。公開，與 access_request_endpoint 同源；可申請拒絕的 request_schema_url 指向它。在 authzen.accessRequestForm 開啟時，拒絕還會指明 form_url，即一個入口網站頁面。API 或該設定檔關閉時回應 501。在任務狀態路徑之前註冊，否則後者會把「schema」當作 id。"
+  },
+  "stsmetadata.endpoints./access/v1/access-requests/catalogs/:evaluation.what": {
+    "en": "85bf86a2b7ad419f",
+    "text": "GET 可申請拒絕以 request_catalogs_url 指明的 Catalogs Document：唯一由目錄支撐的欄位 requested_access.entitlement 及其 Catalog Endpoint。僅針對政策 advice 列出權限的已記錄拒絕，並且只回應該拒絕所回應、仍限定於該應用程式的呼叫端。與提交相同的門與 AUTHZEN_PEPS。authzen.accessRequestCatalogs 關閉時回應 501。"
+  },
+  "stsmetadata.endpoints./access/v1/access-requests/catalogs/:evaluation/entitlements.what": {
+    "en": "307d85d64e66c5d4",
+    "text": "GET 拒絕的政策 advice 所列的權限，作為 Catalog Item（value 與 label）：q 符合其中任一，cursor 繼續同一搜尋，limit 上限為 50。與 Catalogs Document 相同的呼叫端。提交的 requested_access.entitlement 必須是其中之一。"
+  },
+  "stsmetadata.endpoints./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.what": {
+    "en": "bf0cbb5ef20dc910",
+    "text": "GET 某一權限下從屬欄位 requested_access.entitlement_scope 的項目，範圍參數為 entitlement（#2022，scope_params）：q、cursor 與 limit 與權限目錄相同。沒有拒絕所列的權限時回傳 400；authzen.accessRequestCatalogScopes 關閉時回傳 403。與 Catalogs Document 相同的呼叫端。"
   },
   "stsmetadata.endpoints./access/v1/access-requests/:id.what": {
     "en": "264083b977756230",
@@ -878,6 +1042,26 @@
   "stsmetadata.endpoints./gnap-api/approve/:id.what": {
     "en": "61d43afe09b1ef72",
     "text": "NON-SPEC，第 4 節的入口（#578）。GET 以事實形式回傳核准頁面向已登入的資源擁有者詢問的內容，或在必須先登入或提升驗證時將瀏覽器送回該頁面；POST 是回答——仍勾選的權利、調低後的限制，以及是否說明其身分——如同每個動作一樣受到繫結，並回傳要前往的結束 URI 或要顯示的內容。"
+  },
+  "stsmetadata.endpoints./gnap-api/transactions.what": {
+    "en": "e4c331b4a2274b3c",
+    "text": "NON-SPEC (#2447)。在 CSRF 繫結之後，為一項受保護的 GNAP 互動操作簽發一個識別碼，並將其繫結到瀏覽器的登入工作階段 (#2491)。這裡不核銷任何識別碼。"
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/status.what": {
+    "en": "967dc2ba47b5a953",
+    "text": "NON-SPEC (#2447)。在 CSRF 繫結之後，由狀態句柄指名的一個識別碼的狀態。這次查詢不核銷它。"
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/revoke.what": {
+    "en": "f43b7bd0f54d39f2",
+    "text": "NON-SPEC (#2447)。在 CSRF 繫結之後，撤銷此呼叫方的一個已簽發識別碼，由狀態句柄指名。"
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/probe.what": {
+    "en": "dc165ca25cd04e3d",
+    "text": "NON-SPEC (#2447)。api 探測，在 CSRF 繫結之後。僅一次，用於此操作和此登入工作階段。互動頁面不呼叫它。"
+  },
+  "stsmetadata.endpoints./gnap-api/transactions/probe-navigation.what": {
+    "en": "8d2d2261a3cae6d6",
+    "text": "NON-SPEC (#2447)。導覽探測，在 CSRF 繫結之後。僅一次，用於此操作和此登入工作階段。互動頁面不呼叫它。"
   },
   "stsmetadata.endpoints./.well-known/gnap-as-rs.what": {
     "en": "d35042f6613e289c",
@@ -1011,6 +1195,14 @@
     "en": "6e82cd30ac736775",
     "text": "非規格端點，但仍刻意放在這裡：將用戶端指向這些端點的人需要知道這些位址「是」什麼，而用 `openssl x509 -text` 從憑證中讀出它們並不是好的第一步。每個授權單位一列，含其主體、已撤銷的憑證數量，以及兩種協定（http、ldap）的 CRL，旁邊是其 OCSP 與 caIssuers 位址。其中「沒有」序號——已撤銷清單就是 CRL，旁邊再放一份 JSON 複本就成了同一問題的第二個答案：會過時的那個，也是沒有人簽署的那個。它明白地說明本服務「發布」撤銷資訊，但無法讓任何人去查詢它，這對每個憑證授權單位都成立，也正是用戶端作者會將其堆疊指向這裡的原因。不設閘門，因為其中的一切早已包含在本服務發出的每張憑證中。"
   },
+  "stsmetadata.endpoints./pki/ssh-user-ca/:scope.what": {
+    "en": "c6a8759e4a5e40c9",
+    "text": "NON-SPEC（#1955 P3）：領域範圍的 OpenSSH 使用者 CA 金鑰，以 authorized-key 行發布，供 SSH 伺服器信任。帶 `?algorithm=ssh-mldsa-65` 時改為回傳該領域的 ML-DSA 簽發機構，標準 OpenSSH 目前尚無法驗證它。無閘控且 `no-store`，僅在主連接埠提供：明文 HTTP 撤銷監聽器拒絕它，因為該金鑰是信任錨。對應的 CA 私密金鑰從不離開本服務。"
+  },
+  "stsmetadata.endpoints./pki/ssh-user-krl/:scope.what": {
+    "en": "2e4cdead67408937",
+    "text": "NON-SPEC（#1955 P3）：領域範圍的 OpenSSH KRL，在呼叫者撤銷憑證或回報硬體權杖遺失時更新。無閘控且 `no-store`，僅在主連接埠提供：KRL 未簽署，因此明文 HTTP 撤銷監聽器拒絕它。SSH 伺服器必須設定為查閱它，因為本服務無法讓依賴方這樣做。"
+  },
   "stsmetadata.endpoints./admin-api/xacml.what": {
     "en": "2efd1b442d450758",
     "text": "GET /admin/xacml 所繪製的內容，以資料形式提供。與 /admin-api 其他部分一樣不設閘門。"
@@ -1030,6 +1222,10 @@
   "stsmetadata.endpoints./admin-api/xacml/peps.what": {
     "en": "102e5302d8a29ce7",
     "text": "登錄，以及每個 PEP 最後回報的內容：是否持有目前的存放庫、最後一次收到其訊息的時間、它所稱正在使用的偏向，以及最後一次推送通知的結果——這是唯一記錄失敗推送通知的地方，因為依定義，從接收端是看不到它的。"
+  },
+  "stsmetadata.endpoints./admin-api/xacml/pep-clusters.what": {
+    "en": "456664ae403ea3f3",
+    "text": "每個共用同一組態的遠端 PEP 叢集：每個成員拉取的反向代理、設定和接聽程式定義，以及每個成員自己的位址和儲存現在會拒絕它的原因。"
   },
   "stsmetadata.endpoints./admin-api/xacml/monitor.what": {
     "en": "a0f18506f38d22b3",
@@ -1124,8 +1320,8 @@
     "text": "第 3.4.3 節——以 POST 本文傳送相同的查詢，適用於太長而無法放入 URL 的篩選條件。本文必須攜帶 SearchRequest 結構描述 URN，否則以 400 invalidSyntax 拒絕：對 .search 的 POST 若攜帶資源，表示用戶端原本是想建立某個東西，將其當作空搜尋回應會是最令人困惑的回覆。"
   },
   "stsmetadata.endpoints./scim/v2/Users/:id.what": {
-    "en": "07d41328f8a13fa5",
-    "text": "id 是項目的 entryUUID（2026-09-14 之前為 DN）——RFC 7643 第 3.1 節要求一個永不重新指派的識別碼，而重新命名會重新指派 DN；以 DN 作為 id 出示仍可解析。PUT「只取代已對應的屬性」，項目的其餘部分保持不變：若嚴格解讀，SCIM PUT 會在用戶端更新電話號碼的那一刻刪除 schacDateOfBirth、authnMethod 以及每個 x509 屬性，而這些是 SCIM 從不知道、也無法還原的事實。PATCH 完整實作第 3.5.2 節，包括值篩選路徑。DELETE 會在每個列出該成員的群組中留下該成員，因為此目錄刻意不做參照完整性。"
+    "en": "e6bdfef91fe46033",
+    "text": "id 是項目的 entryUUID（2026-09-14 之前為 DN）——RFC 7643 第 3.1 節要求一個永不重新指派的識別碼，而重新命名會重新指派 DN；以 DN 作為 id 出示仍可解析。PUT「只取代已對應的屬性」，項目的其餘部分保持不變：若嚴格解讀，SCIM PUT 會在用戶端更新電話號碼的那一刻刪除 schacDateOfBirth、authnMethod 以及每個 x509 屬性，而這些是 SCIM 從不知道、也無法還原的事實。PATCH 完整實作第 3.5.2 節，包括值篩選路徑。DELETE 會把該成員從每個列出它的群組中移除，因為目錄把群組成員限於存在的項目。"
   },
   "stsmetadata.endpoints./scim/v2/Users/:id.effect": {
     "en": "5813492e6a6adf8d",
@@ -1171,13 +1367,41 @@
     "en": "8899a7fad6b6b50c",
     "text": "第 3.11 節中對請求驗證所得主體的別名。GET、PUT、PATCH 與 DELETE 會將認證資訊解析為目錄項目，並委派給 /Users/{id} 使用的「同一組」User 處理常式，因此不會有第二條需要保持同步的讀寫路徑。過去它對每個方法都回應 501，因為這裡沒有任何驗證，而其中「兩個 501 至今仍然正確」並予以保留：「匿名」呼叫端沒有可作為別名的主體（別名無法使用，這與資源不存在不同），而 POST 會建立一個依定義早已存在的主體。指名某個沒有項目者的認證資訊——client_credentials 權杖、用戶端憑證——則改為得到 404。"
   },
+  "stsmetadata.endpoints./.well-known/openpgpkey/:domain/hu/:hash.what": {
+    "en": "0955037976aef471",
+    "text": "draft-koch-openpgp-webkey-service 第 3.1 節，進階方式，向 openpgpkey.<domain> 請求：回傳地址雜湊為 :hash（轉為小寫的本機部分之 SHA-1 的 z-base-32 編碼，l= 為本機部分）者的二進位 OpenPGP 公開金鑰，類型為 application/octet-stream，並帶 Cache-Control: no-store。只回應在 /portal/openpgp 上選擇發布者，且僅限領域已開啟 openpgp.wkd 並服務 :domain 時；其他情況一律為 404。不含領域區段的路徑由服務該網域的領域回應。"
+  },
+  "stsmetadata.endpoints./.well-known/openpgpkey/:domain/policy.what": {
+    "en": "12d81a251721ac64",
+    "text": "進階方式的政策檔案：內容為空，text/plain，領域服務 :domain 時回傳 200，否則回傳 404。它的存在即告知用戶端該目錄存在；不提供 Web Key Service，因此沒有 submission-address。"
+  },
+  "stsmetadata.endpoints./.well-known/openpgpkey/hu/:hash.what": {
+    "en": "ea1444452ebedcb6",
+    "text": "直接方式：與進階方式相同，網域為請求所送往的主機。"
+  },
+  "stsmetadata.endpoints./.well-known/openpgpkey/policy.what": {
+    "en": "701adaefad112fb7",
+    "text": "直接方式的政策檔案，針對請求所送往的主機。"
+  },
   "stsmetadata.endpoints./.well-known/hoba/register.what": {
     "en": "ea46481cdbde5a44",
     "text": "RFC 7486 第 7 節。以表單編碼的 POST 攜帶 pub=<PEM public key> 以及（本服務自己的參數）username=<who it is for>，以 201 與 Hobareg: regok 標頭回應。刻意「不需驗證」：這是呼叫端「取得」認證資訊的方式，若要求先有認證資訊才能存取，則沒有其他認證資訊的人將無法使用此機制。任何人都可以為任何名稱註冊任何金鑰——之後「簽章」會被真正驗證，這正是讓此機制值得實作的那一半。金鑰會以 hobaPublicKey 存放在該人位於 ou=users 下自己的項目上，因此 ldapsearch 與 /admin/users 都看得到。GET 會描述此端點，因為對瀏覽器回應 404 的 well-known 路徑，與沒有人實作的路徑無從區分。"
   },
   "stsmetadata.endpoints./tls/sign-in.what": {
-    "en": "b9f18166e17e9c9d",
-    "text": "經驗證的用戶端憑證會成為工作階段（2026-09-05），自 2026-09-16 起位於此連接埠——過去這是連上任一已刪除 TLS 接聽程式的副作用，意味著載入一個診斷頁面就會讓你登入。它會回答收到了什麼、是否驗證通過、權杖端點會將權杖繫結至的指紋、撤銷檢查的結果，以及是否已開始工作階段。它在交握時不拒絕任何人，也無法拒絕：無法驗證的憑證、本服務簽發但不是 TLS 用戶端身分的憑證、未儲存在本領域恰好一個項目之 userCertificate 中的外部憑證授權單位憑證（從不依一般名稱比對），以及應用程式的憑證（RFC 8705 認證資訊，而非人）都會得到 200，不建立工作階段並附上原因。"
+    "en": "268023929d9dcffb",
+    "text": "經驗證的用戶端憑證會成為工作階段（2026-09-05），自 2026-09-16 起位於此連接埠——過去這是連上任一已刪除 TLS 接聽程式的副作用，意味著載入一個診斷頁面就會讓你登入。它會回答收到了什麼、是否驗證通過、權杖端點會將權杖繫結至的指紋、撤銷檢查的結果，以及是否已開始工作階段。它在交握時不拒絕任何人，也無法拒絕：無法驗證的憑證、本服務簽發但不是 TLS 用戶端身分的憑證、未儲存在本領域恰好一個項目之 userCertificate 中的外部憑證授權單位憑證（從不依一般名稱比對），以及應用程式的憑證（RFC 8705 認證資訊，而非人）都會得到 200，不建立工作階段並附上原因。在管理員指定的 TLS 終止代理伺服器之後（tls.trustedProxyCertificates 與 tls.trustedProxyAddresses，預設關閉），憑證為 RFC 9440 的 Client-Cert 與 Client-Cert-Chain，在此以交握時的方式驗證；來自其他任何來源的這些標頭都會被移除。當設定了 global.mtlsBaseUrl（#1342）時，未出示憑證的文件導覽會被送到釘選的公開登入畫面，在文件導覽上啟動工作階段的已驗證憑證以 certxfer 返回，不傳送 Sec-Fetch 標頭的程式仍如以往回應，帶有 mtls_sign_in 且沒有導覽權杖。POST 在本文中攜帶導覽權杖，且在歸屬單元上只能使用一次；邊緣對等端與失效權杖為 access_denied。"
+  },
+  "stsmetadata.endpoints./authn/certificate/continue.what": {
+    "en": "3d9ee03272d7f6fd",
+    "text": "「憑證登入交接」（#2012，預設為關閉：certSignIn.handoff）。登入畫面連結到此處，位於 certificate-sign-in 應用程式所對應的接聽程式上——其 clientAuth 會要求憑證——因此只在這一個請求上要求智慧卡及其 PIN。憑證依畫面自身之憑證入口的要求檢查，繫結至待處理的登入與瀏覽器的登入工作階段（兩個請求都攜帶它），然後瀏覽器被送回畫面，畫面以其持有者的身分繼續。未知、已使用或已過期的交接以 400 回應，未攜帶發起瀏覽器之工作階段而到達的交接以 403 回應。跨主機交接（#1342）是本文攜帶證明的 POST；瀏覽器被送到釘選的公開簽發者，片段中帶有 certcont 與 h。對該交接的 GET 不寫入任何內容。"
+  },
+  "stsmetadata.endpoints./authn/certificate/accept.what": {
+    "en": "901e866f61c51145",
+    "text": "POST。公開主機消費一次跨主機憑證延續（#1342）。流程 A 仍要求 cookie 工作階段與待處理識別碼。流程 B（certxfer）以直接名稱工作階段的新控制代碼取代 sts_session，並且不在到達列上呼叫 startSession()。Origin 與到達工作階段的 CSRF 權杖在失敗時關閉。"
+  },
+  "stsmetadata.endpoints./authn/certificate/holder.what": {
+    "en": "2b95722be86d2bb6",
+    "text": "POST。傳回一次仍然有效的憑證延續的持有者姓名（#1342），並且不寫入任何內容。Origin 與到達工作階段的 CSRF 權杖在失敗時關閉。"
   },
   "stsmetadata.endpoints./tls/server-certificate.what": {
     "en": "54631edee4eb2352",
@@ -1215,6 +1439,10 @@
     "en": "18aea3253b0f21a8",
     "text": "NON-SPEC。瀏覽器在每個頁面上自行請求的圖示：標誌的方形標記（common/favicon.ico）。在每個接聽程式上提供；快取一天。"
   },
+  "stsmetadata.endpoints./web/csp-report.what": {
+    "en": "2928ff0435e47393",
+    "text": "NON-SPEC (#2164). 接收 CSP Level 3 和 Reporting API 規定瀏覽器傳送的內容:每個頁面的政策在 report-uri 和 report-to 中指向它,並附帶 Reporting-Endpoints 標頭。僅限 POST,無需憑證,每個位址每分鐘最多 60 份報告、每份最多 16 KiB;它記錄指令、不含查詢的頁面路徑和被封鎖的來源,記錄 STS-HTTP-0027 日誌,並以無本文的 204 回應。由前端處理程序回應(common/csp_reports.ts)。"
+  },
   "stsmetadata.endpoints./web/card.css.what": {
     "en": "cda1eca2f0c4392c",
     "text": "NON-SPEC（#570）。登入畫面卡片與語言選擇器的規則，合為一個樣式表，供靜態公開介面的外殼連結（common/web_card_css.ts）。在每個接聽程式上提供；帶有此組建 ?v= 的位址會被永久快取。"
@@ -1222,6 +1450,10 @@
   "stsmetadata.endpoints./web/footer.css.what": {
     "en": "32bce90003b1f15c",
     "text": "NON-SPEC（2026-11-14）。每個靜態介面的外殼所繪製的頁尾規則——文件、聯絡和關於連結、社群媒體圖示、版權和版本（common/web_footer.ts）。在每個監聽器上提供；帶有本建置 ?v= 的位址會被永久快取。"
+  },
+  "stsmetadata.endpoints./web/browser-check.js.what": {
+    "en": "c1a6e867c116f217",
+    "text": "NON-SPEC (#2220)。一個 ECMAScript 5 指令碼，在靜態介面的 bundle 之前執行，檢查瀏覽器是否具備 fetch、TextEncoder、URL 和 ECMAScript 2022；若不具備，則以讀者的語言顯示外殼隱藏繪製的提示（common/web_browser_check.ts）。在每個監聽器上回應，no-cache。"
   },
   "stsmetadata.endpoints./web/theme.css.what": {
     "en": "3f3b19caa8978c23",
@@ -1439,6 +1671,26 @@
     "en": "3b97b9774547de8c",
     "text": "NON-SPEC。已完成工作所儲存的位元組，在 report.artifactRetentionS 尚未過期時可取得。之後結果即消失。"
   },
+  "stsmetadata.endpoints./report-api/transactions.what": {
+    "en": "3cd57a5f933057b2",
+    "text": "NON-SPEC (#2447)。為一項受保護的報告操作簽發一個識別碼。它繫結到建立它的權杖的登入工作階段，並繫結到那一項操作。這裡不核銷任何識別碼。report:use 或 report:admin。"
+  },
+  "stsmetadata.endpoints./report-api/transactions/status.what": {
+    "en": "bad3107f5efd376d",
+    "text": "NON-SPEC (#2447)。由狀態句柄指名的一個識別碼的狀態。這次查詢不核銷它。report:read。"
+  },
+  "stsmetadata.endpoints./report-api/transactions/revoke.what": {
+    "en": "456b92e213b38450",
+    "text": "NON-SPEC (#2447)。撤銷此呼叫方的一個已簽發識別碼，由狀態句柄指名。report:use 或 report:admin。"
+  },
+  "stsmetadata.endpoints./report-api/transactions/probe.what": {
+    "en": "0326d91bdbf5f383",
+    "text": "NON-SPEC (#2447)。api 探測。僅一次，用於此操作和此登入工作階段。除此之外不做任何變更。"
+  },
+  "stsmetadata.endpoints./report-api/transactions/probe-navigation.what": {
+    "en": "ac6a3ed83627c8b0",
+    "text": "NON-SPEC (#2447)。導覽探測。僅一次，用於此操作和此登入工作階段。除此之外不做任何變更。"
+  },
   "stsmetadata.endpoints./portal/signals/receive.what": {
     "en": "b5f30a87646c3fed",
     "text": "RFC 8935 第 2.1 節的推送傳遞，本服務同時位於兩端（2026-09-10）——適用於自 #771 起被改回推送的串流：#771 使入口網站植入的串流成為 RFC 8936 輪詢串流，由入口網站從 /ssf/poll 收取；在它是輪詢串流期間，推送到這裡會被拒絕。改回推送後，該串流將此路徑指名為其 `delivery.endpoint_url`，位於本服務自己的 loopback 位址上，而 `ssf/ssf_http.ts` 會以 application/secevent+jwt 並攜帶串流的 `authorization_header` 將每個 SET POST 到這裡。它刻意是一個真實的 HTTP 請求：在程序內直接把事件交給頁面，會略過本文、媒體類型、授權標頭與簽章，而這就是接收者所做的一切——這是 `common/oidc_rp.ts` 關於在程序內兌換授權碼所提出的論點，在另一個協定上再次提出。不以工作階段驗證，但並非毫無防護：它檢查的是自己串流上的持有人權杖，每個串流、每次啟動各產生一個，只交給本服務自己的傳輸器，並以常數時間比較；接著是 `aud`，對寄給其他對象的 SET 以 `invalid_audience` 拒絕；然後是簽章。格式錯誤或位址錯誤的權杖會被「記錄並拒絕」而非丟棄，因為收到了什麼正是被問的問題。刻意「不」限制速率，而該檔案中每個認證資訊端點都有限制：限速器在負載下會悄悄丟棄某人的帳戶停用通知。"
@@ -1462,6 +1714,14 @@
   "stsmetadata.endpoints./admin-api.what": {
     "en": "273221f7f1d098a8",
     "text": "非規格端點。說明此 API 是什麼以及其中的每個操作，每個操作都指名它所對應的 /admin 控制項。這裡不會變更任何東西。「不受保護」——本服務中沒有任何東西會檢查認證資訊。"
+  },
+  "stsmetadata.endpoints./admin-api/transactions.what": {
+    "en": "39c4a0bf840a5437",
+    "text": "NON-SPEC (#2447)。為一項受保護的管理操作簽發一個識別碼。它繫結到建立它的權杖的登入工作階段，並繫結到那一項操作。這裡不核銷任何識別碼。admin:write。沒有主控台頁面與之對應。"
+  },
+  "stsmetadata.endpoints./admin-api/transactions/:action.what": {
+    "en": "571d4497b97554ef",
+    "text": "NON-SPEC (#2447)。status 讀取由狀態控制代碼指定的一個識別碼的狀態，但不兌換它（admin:read）。revoke 撤銷此呼叫者已簽發的一個識別碼；已使用的識別碼仍為已使用。probe 和 probe-navigation 為此操作和此登入工作階段兌換一個識別碼，不變更其他任何內容。後三者需要 admin:write。"
   },
   "stsmetadata.endpoints./admin-api/logout.what": {
     "en": "79158ec7e014384c",
@@ -1567,6 +1827,14 @@
     "en": "2aecb981d7ca88ee",
     "text": "非規格端點。主控台自己的操作（#454）：apply-profile、generate-keys、generate-alt-keys 與 use-key 以設定檔、全新金鑰組或已儲存的金鑰組填入憑證表單，不寫入任何東西。它們所導向的簽發是 POST /admin-api/pki/issue-certificate。"
   },
+  "stsmetadata.endpoints./admin-api/console/certificates/:action.what": {
+    "en": "2956cd8c671bb4fe",
+    "text": "非規格端點。主控台自己的操作（#2080）：inspect 讀取提交的 PEM 憑證——主體、SHA-256、SubjectPublicKeyInfo 的 SHA-256——供憑證登入設定檔編輯器、PIV 的 PEM 清單與人員的綁定編輯器使用；帶 bindings 時還給出用來找到第一張憑證的 stsCertificateBinding 值。它不寫入也不保留任何東西；它所導向的是 POST /admin-api/config/set 或 /admin-api/users/add-attribute。"
+  },
+  "stsmetadata.endpoints./admin-api/console/directory/:action.what": {
+    "en": "e10cc6a452dde383",
+    "text": "NON-SPEC。主控台自己的作業（ASVS 5.0.0 14.2.6）：reveal-value 記錄管理員在主控台遮蔽顯示的值（電話號碼、出生日期、標記為遮蔽的自訂屬性）上按下了「顯示」——誰、哪個項目、哪個屬性，從不記錄值——且不傳回任何值。Admin Read 即可；管理員自己的項目不記錄。"
+  },
   "stsmetadata.endpoints./admin-api/console/applications/:action.what": {
     "en": "4c43b5b63d2a5381",
     "text": "非規格端點。主控台自己的操作（#454）：generate-secret 為即將送出的表單產生用戶端密碼，不寫入任何東西。建立則是 POST /admin-api/applications/create。"
@@ -1587,6 +1855,10 @@
     "en": "959c608dca54eb96",
     "text": "非規格端點。`rotate` 與 `emergency`（#48）是 /admin/keys/rotate 的兩種表單：`{ \"units\": [...] }`（空值或「all」表示所有單元），緊急輪替時還需 `\"confirm\": \"compromised\"`；兩者都以 202 回應排入佇列之 signing.rotate-now 執行的 runId，可在 /admin-api/scheduler?run= 追蹤。`export`：此操作會傳回私密金鑰資料，以 base64 放在 JSON 回覆中，因為此 API 在其他地方都以 JSON 回應。接收金鑰 id、格式（pem、der、jwk、pkcs12）與密碼——pkcs12 必填，其他格式選填，用於加密私密部分。此 API 完全沒有閘門，這是此處每個操作都有的誠實後果，對這個操作值得再說一次。對應 POST /admin/keys/export。"
   },
+  "stsmetadata.endpoints./admin-api/mdoc-iaca.what": {
+    "en": "371ef1954001d46d",
+    "text": "NON-SPEC (#1862)。GET /oid4vci/mdoc-iaca 發布的憑證，以 JSON 形式：PEM、其主體、notBefore 與 notAfter。於首次呼叫時產生，方式與該公開讀取相同。沒有私密金鑰。產生失敗時以純文字回應 500。"
+  },
   "stsmetadata.endpoints./admin-api/pki.what": {
     "en": "83b11af065a98038",
     "text": "非規格端點。/admin/pki 所繪製的一切，以 JSON 提供：三層 CA 及其主體、序號、有效期、演算法、指紋與「憑證」；建置可要求的詞彙；以及針對持有已簽發金鑰組的每一方，「每個應用程式每個設定檔一列」，因為這種資料列上的每項事實——控制代碼、到期時間、宣告的簽發者——都是依設定檔而定，而一個應用程式可能同時持有 RFC 7523 與 RFC 7522 的金鑰組。**此回覆中絕不含私密金鑰**：common/pki.js 會在輸出時將其捨棄，因此此處的呼叫端不會因為疏忽而洩漏 Root 的金鑰。憑證則完整提供，因為憑證本來就是金鑰組中用來分發的那一半。與階層本身一樣依領域區分。自 2026-09-11 起，`revocation` 就是登錄——每個憑證授權單位一個項目，含其簽發的內容、清單上的內容，以及透過 http 與 ldap 的 CRL 與 OCSP 位址——旁邊的 `revocationNote` 則是持久的「說明句」：此處的撤銷是「發布」的而從不被「查詢」，因此在此頁面撤銷的憑證仍可向本服務進行驗證。它們是兩個成員，因為空清單與完全沒有清單是不同的答案，一個欄位只能攜帶其中一種。`residency` 是另一個限制：在開發模式下，階層會隨程序一起消失。對應 GET /admin/pki。"
@@ -1598,6 +1870,14 @@
   "stsmetadata.endpoints./admin-api/pki/trust/:action.what": {
     "en": "977d61c6037e8400",
     "text": "add | remove | recheck | set-row — /admin/pki/trust 上的控制項。add 接受 `certificates`（一個或多個 PEM 區塊，各自經過收納規則，並點名每項拒絕），並以 `purposes` 加以限制；remove 接受單一 `fingerprint`；recheck 立即執行稽核；set-row 接受 `pki.paranoid*` 的 `setting` 及其 `value`，透過一般的設定寫入。需要 admin:write。寫入 ou=signerTrustAnchors，因此變更在重新啟動後依然存在。"
+  },
+  "stsmetadata.endpoints./admin-api/truststores.what": {
+    "en": "e674af016d258a79",
+    "text": "以 JSON 形式提供的 /admin/pki/trust 的「信任庫」「使用情境」和「系統信任庫」分頁（#2118）：此領域可以指名的每個信任庫（內建、檢視、設定、SPIFFE 套件或具名），附帶其內容計數和信任它的使用情境；每個使用情境目前信任的內容及其預設值；各項限制；以及逐一憑證描述（不含 PEM）的 node 預設儲存區。"
+  },
+  "stsmetadata.endpoints./admin-api/truststores/:action.what": {
+    "en": "dc9effe7fa9246a8",
+    "text": "show | create | delete | add | remove | assign | unassign——/admin/pki/trust 的「信任庫」和「使用情境」分頁上的控制項（#2118）。show 接受一個 `name`（及 `withPem`），不寫入任何內容；create 接受一個 `name` 和一個 `description`；只要有使用情境信任該信任庫，delete 就會被拒絕；add 接受 `certificates`，每個都經過准入規則，每次拒絕都會指明；remove 接受一個 `fingerprint`；assign 接受一個 `useCase` 及其有序的 `truststores`，unassign 將使用情境恢復為預設值。適用於整個服務的使用情境只能從預設領域指派。需要 admin:write。寫入 ou=truststores，因此變更在重新啟動後依然存在。"
   },
   "stsmetadata.endpoints./admin-api/pki/:action.what": {
     "en": "42a6f7a0abbc65c4",
@@ -1683,6 +1963,18 @@
     "en": "bcf806336009d1f4",
     "text": "將測試訊息排入佇列，或儲存或重設領域的措辭"
   },
+  "stsmetadata.endpoints./admin-api/openpgp.what": {
+    "en": "5d484bf76979cdee",
+    "text": "NON-SPEC（#1955）。「目錄 → OpenPGP 金鑰」頁面所顯示的內容：帶 ?user= 時，回傳該人員的 OpenPGP 金鑰、其尚未完成的註冊挑戰、其 Web 金鑰目錄發布狀態、其 S/MIME 憑證及其郵件的加密方式；以及領域的 Web 金鑰目錄開關與網域。對應 GET /admin/openpgp。"
+  },
+  "stsmetadata.endpoints./admin-api/openpgp/:action.what": {
+    "en": "b428c51bc9fdc3f1",
+    "text": "NON-SPEC（#1955）。challenge、register（publicKey、signed：本人以 gpg --clearsign 簽署的挑戰）、remove、publish、withdraw、mail-encryption（choice）與 smime（certificate），每項皆帶 { user }：即 /portal/openpgp 為本人提供的功能，由管理員代為操作。金鑰只有在本人提出證明後才會註冊。"
+  },
+  "stsmetadata.endpoints./admin-api/openpgp/:action.effect": {
+    "en": "a4485fe850562aab",
+    "text": "發出挑戰、註冊或移除 OpenPGP 金鑰、發布金鑰，或設定某人的郵件加密方式或 S/MIME 憑證"
+  },
   "stsmetadata.endpoints./admin-api/mail/outbox.what": {
     "en": "01316f4579428510",
     "text": "非規格端點（#63）。GET /admin/mail/outbox 所繪製的內容：此領域排入佇列的每則訊息、寄給誰以及結果如何，可依狀態與搜尋分頁及篩選——絕不含本文，唯一例外是透過 ?message= 取得的已擷取訊息（開發模式）。對應 GET /admin/mail/outbox。"
@@ -1744,8 +2036,8 @@
     "text": "非規格端點。內嵌 LDAP 目錄中的每個群組；?group=<dn> 為深入檢視。沒有目錄的程序回應 200 並附 directory:false，不存在的群組則附 found:false，因為兩者都是回答而非錯誤。此處的群組不授予任何東西，但有兩個例外：沒有任何端點依群組做決策，唯一會這麼做的兩個是 admin.readGroup 與 admin.writeGroup，它們決定誰可以使用主控台。權杖「可以」攜帶群組——groups.claim 預設開啟——而攜帶一項事實並不等於依該事實行事。對應 GET /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
-    "en": "f33a89c807b5522b",
-    "text": "作用於內嵌目錄的非規格路徑，於 2026-09-06 新增——在此之前，此 API 能將「人」放入目錄，卻無法將其放入「群組」，因此此處通往群組的入口只有原始通訊端上的 ldapadd 與 POST /scim/v2/Groups。此模式背後有「兩個」URL。create 在 cn=<name>,ou=groups 放置一個 groupOfNames，因此依 /admin/groups 所套用的「兩種」規則都會被算作群組；名稱同時成為 cn「與」RDN，因此含有 RFC 4514 第 2.4 節在 DN 中保留之字元的名稱會被「拒絕」而非跳脫，與使用者名稱完全相同。可提供成員，每個成員可以是使用者名稱或任何 DN，因為群組可以包含另一個群組。add-member 在既有群組上寫入「一個」值，且具「冪等性」——已列出的人會回應 ok 並附 changed:false 而非錯誤——而且它不會順帶建立群組，否則名稱打錯就會變成一個新群組。未指向任何對象的成員會被寫入而不被拒絕：此目錄在兩個方向都不做參照完整性，若在此拒絕，就無法從這個入口產生 /admin/groups 存在的目的所要回報的懸空狀態。不會在「人」的項目上寫入任何東西：memberOf 在這裡沒有任何東西維護，寫入其中的值是其他任何入口都無法移除的。「移除」成員不在這裡——那是 ldapmodify、SCIM PATCH，或針對授予主控台權限的兩個群組使用 POST /admin-api/rbac。對應 POST /admin/groups。"
+    "en": "5e7c0af16b4ed7e2",
+    "text": "作用於內嵌目錄的非規格路徑，於 2026-09-06 新增——在此之前，此 API 能將「人」放入目錄，卻無法將其放入「群組」，因此此處通往群組的入口只有原始通訊端上的 ldapadd 與 POST /scim/v2/Groups。此模式背後有「兩個」URL。create 在 cn=<name>,ou=groups 放置一個 groupOfNames，因此依 /admin/groups 所套用的「兩種」規則都會被算作群組；名稱同時成為 cn「與」RDN，因此含有 RFC 4514 第 2.4 節在 DN 中保留之字元的名稱會被「拒絕」而非跳脫，與使用者名稱完全相同。可提供成員，每個成員可以是使用者名稱或任何 DN，因為群組可以包含另一個群組。add-member 在既有群組上寫入「一個」值，且具「冪等性」——已列出的人會回應 ok 並附 changed:false 而非錯誤——而且它不會順帶建立群組，否則名稱打錯就會變成一個新群組。未指向任何對象的成員會被拒絕：目錄在兩個方向都把群組成員限於存在的項目，因此刪除會把 DN 從每個群組移除，寫入也不能加入未指向任何對象的成員。「人」的 memberOf 會自行跟隨：它是目錄為列出此人的群組維護的反向連結（#1622），任何用戶端都不得寫入，它本身也不授予任何權限。「移除」成員不在這裡——那是 ldapmodify、SCIM PATCH，或針對授予主控台權限的兩個群組使用 POST /admin-api/rbac。對應 POST /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.effect": {
     "en": "0275120b31981f84",
@@ -1762,6 +2054,30 @@
   "stsmetadata.endpoints./admin-api/webauthn.what": {
     "en": "b48aa4041763958e",
     "text": "非規格端點。各項 `webauthn.*` 設定，分為四類——「儀式」（RP 名稱、RP ID 覆寫、演算法、使用者驗證、證明傳遞、逾時）、CTAP2（驗證器附接方式、credProps）以及「原則」（金鑰是否可作為主要因素、是否可作為第二因素、每人可有幾把）——旁邊附上 COSE 演算法表，從 authn/webauthn.js（檢查簽章的模組）讀出。**只有一項會被強制執行，其餘都是請求**：userVerification 會依驗證器所簽署位元組中的 UV 旗標檢查。證明原則（#105）與目前生效的 FIDO 中繼資料一併回報。旁邊沒有 POST：表單以 set-many POST 至 /admin/config。對應 GET /admin/webauthn。"
+  },
+  "stsmetadata.endpoints./admin-api/hardware-tokens-settings.what": {
+    "en": "0052f035e7838d3d",
+    "text": "非規格端點（#2049）。Hardware tokens 群組：hardwareTokens.hardwareClaims，決定 PKINIT 推論與沒有可信證明的通行金鑰是否仍取得 hwk，旁邊說明權杖登錄冊是什麼，以及遺失的權杖會撤銷什麼。旁邊沒有 POST：表單以 set-many POST 至 /admin/config。對應 GET /admin/hardware-tokens-settings。"
+  },
+  "stsmetadata.endpoints./admin-api/piv.what": {
+    "en": "24ea31c5f2d6423c",
+    "text": "非規格端點（#2049）。每個 piv.* 設定：證明根、PIV 設定檔是否要求證明、PIN 與觸碰原則、卡片驗證登入、金鑰託管，以及依卡片 UUID 對應的外部簽發者。旁邊沒有 POST：表單以 set-many POST 至 /admin/config。對應 GET /admin/piv。"
+  },
+  "stsmetadata.endpoints./admin-api/yubiotp.what": {
+    "en": "00d89a7aca51d6c1",
+    "text": "非規格端點（#2049）。每個 yubiotp.* 設定：註冊、YK-VAL 2.0 驗證端點與明文匯入。旁邊沒有 POST：表單以 set-many POST 至 /admin/config。對應 GET /admin/yubiotp。"
+  },
+  "stsmetadata.endpoints./admin-api/oath-tokens.what": {
+    "en": "5cf49220b4238eee",
+    "text": "非規格端點（#2049）。hotp.* 設定與 pskc.allowPlaintextImport：代碼長度、兩個視窗，以及產品模式是否接受明文 PSKC 種子檔。旁邊沒有 POST：表單以 set-many POST 至 /admin/config。對應 GET /admin/oath-tokens。"
+  },
+  "stsmetadata.endpoints./admin-api/ssh-user-ca.what": {
+    "en": "d469684ddad7dfa3",
+    "text": "非規格端點（#2049）。領域 OpenSSH 使用者 CA 的每個 pki.ssh* 設定：其演算法、後量子規則、有與沒有硬體證據時最長的憑證、擴充與主體。旁邊沒有 POST：表單以 set-many POST 至 /admin/config。對應 GET /admin/ssh-user-ca。"
+  },
+  "stsmetadata.endpoints./admin-api/openpgp-settings.what": {
+    "en": "392792b504230c16",
+    "text": "非規格端點（#2049）。每個 openpgp.* 設定：Web Key Directory、接受的演算法、最小的 RSA 金鑰、後量子規則、挑戰的有效期與簽章的時鐘偏差。旁邊沒有 POST：表單以 set-many POST 至 /admin/config。對應 GET /admin/openpgp-settings。"
   },
   "stsmetadata.endpoints./admin-api/mfa.what": {
     "en": "22620e663bd803a3",
@@ -1786,6 +2102,18 @@
   "stsmetadata.endpoints./admin-api/rbac/:action.effect": {
     "en": "d4fe53d89f2efabd",
     "text": "授予或撤銷管理主控台的存取權"
+  },
+  "stsmetadata.endpoints./admin-api/approvals.what": {
+    "en": "05bc5b064dc1cb51",
+    "text": "NON-SPEC (#2166, ASVS 5.0.0 2.3.5)。GET /admin/approvals 繪製的內容：此領域中雙人審批（admin.dualControl，預設關閉）是否開啟並生效、它暫緩的操作表，以及每項為第二位管理員而暫緩的管理員操作，待決的在前；?id= 指定其中一項。對應 GET /admin/approvals。"
+  },
+  "stsmetadata.endpoints./admin-api/approvals/:action.what": {
+    "en": "75553c5b96c9b91a",
+    "text": "NON-SPEC (#2166)。approve、refuse 和 withdraw，帶 { id, reason }。核准和拒絕由另一位持有該操作所需權限的不同人員進行；核准要求近期登入，並透過該操作自身的處理程式以提出者的操作身分執行所儲存的操作。撤回由提出者進行。對應 POST /admin/approvals。"
+  },
+  "stsmetadata.endpoints./admin-api/approvals/:action.effect": {
+    "en": "5b4de3044247c233",
+    "text": "執行、拒絕或撤回一項被暫緩的管理員操作"
   },
   "stsmetadata.endpoints./admin-api/sessions.what": {
     "en": "2976ee13b64681f9",
@@ -1859,6 +2187,14 @@
     "en": "3ca2a7e72576096b",
     "text": "設定一個或一批裝置的合規性"
   },
+  "stsmetadata.endpoints./admin-api/pep-audit.what": {
+    "en": "0b396bb699707086",
+    "text": "NON-SPEC (#1827)。遠端 XACML PEP 推送它在自身行程中所作決定的紀錄——/protected 的執行、它自己決定的 AuthZEN 評估（從不包括它轉發的）以及其反向代理對某條路由的請求——至少一次且依序，每批最多 500 筆，每筆以其 seq 確認。權杖攜帶受保護的 xacml:pep-audit 範圍，此處沒有其他操作接受它：PEP 自己的 RFC 7523 自我斷言，經由預置的公開用戶端 sts-remote-pep，綁定至其憑證，僅在其項目屬於遠端 PEP 群組（REMOTE_PEPS）時簽發並接受。PEP 必須已在該領域註冊。/admin/audit 上的列為 xacml.remote.enforcement、authzen.remote.decision，以及反向代理請求的 xacml.remote.proxy。"
+  },
+  "stsmetadata.endpoints./admin-api/pep-audit.effect": {
+    "en": "6d8bfdfca2b19127",
+    "text": "將遠端 PEP 作出的一批決定記錄為稽核列"
+  },
   "stsmetadata.endpoints./admin-api/device-registration.what": {
     "en": "4050dc9d2959597e",
     "text": "非規格端點（#218）。以 JSON 提供的 GET /admin/device-registration：註冊方式及其中哪些已建置、辨識類型、詞彙以及裝置設定。"
@@ -1894,6 +2230,30 @@
   "stsmetadata.endpoints./admin-api/users/new.what": {
     "en": "ee45e233f511ee47",
     "text": "非規格端點。建立操作所接受的封閉屬性目錄，以 JSON 提供：此目錄中的人可被賦予的每個屬性，各自指名其在簽發的權杖或憑證中對應的宣告，以及其名稱的出處文件——這很重要，因為此目錄「沒有結構描述」，在任何地方都不會拒絕其中任何一個——加上新人員會放入的 ou=users 容器（「此領域的」容器，因為目錄是依領域區分的），以及可賦予他們進入方式的四種途徑。uid 不在清單上，因為它「就是」使用者名稱；userPassword 也不在，因為密碼要經由認證資訊選項處理，才會被雜湊而不是直接寫下。它不會建立任何人：建立是 POST /admin-api/users/create，而這是該呼叫據以驗證的清單——不在清單上的屬性名稱會被拒絕，整個建立都會失敗，因此先讀取此清單的呼叫端不會在事後才被告知它送出的內容有一半被忽略了。對應 GET /admin/users/new。"
+  },
+  "stsmetadata.endpoints./admin-api/groups/new.what": {
+    "en": "4ed04fc8ef1be664",
+    "text": "非規範。以 JSON 說明建立群組可以使用什麼：建立的每個欄位，以及缺少它時建立是否會被拒絕——cn 為必填，描述、地址和成員不是——以及新群組將落入的 ou=groups 容器，即本領域的容器。它不建立任何內容：建立是 POST /admin-api/groups/create。對應 GET /admin/groups/new。"
+  },
+  "stsmetadata.endpoints./admin-api/roles/new.what": {
+    "en": "3bf6af72cb520499",
+    "text": "非規範。以 JSON 說明建立角色可以使用什麼：建立的每個欄位，以及缺少它時建立是否會被拒絕——名稱為必填，其餘不是——以及儲存角色的容器和角色可以適用的應用程式。它不建立任何內容：建立是 POST /admin-api/roles/create-role。對應 GET /admin/roles/new。"
+  },
+  "stsmetadata.endpoints./admin-api/devices/new.what": {
+    "en": "97ebfb0c1410c335",
+    "text": "非規範。以 JSON 說明註冊裝置可以使用什麼：建立的每個欄位，以及缺少它時建立是否會被拒絕——擁有者為必填，其餘不是——以及其選項所來自的封閉集合。它不註冊任何內容：建立是 POST /admin-api/devices/create。對應 GET /admin/devices/new。"
+  },
+  "stsmetadata.endpoints./admin-api/attribute-sources/new.what": {
+    "en": "a0e98374461ed268",
+    "text": "非規範。以 JSON 說明新增屬性來源可以使用什麼：建立的每個欄位，以及缺少它時建立是否會被拒絕——id、主機、資料庫、使用者、資料表、其鍵欄以及至少一個欄位對應為必填，其餘有預設值——以及其選項所來自的封閉集合。它不新增任何內容：建立是 POST /admin-api/attribute-sources/add-source。對應 GET /admin/attribute-sources/new。"
+  },
+  "stsmetadata.endpoints./admin-api/secret-destinations/new.what": {
+    "en": "efff1aa20f1b29a1",
+    "text": "非規範。以 JSON 說明新增密鑰推送目標可以使用什麼：建立的每個欄位，以及缺少它時建立是否會被拒絕——識別碼和提供者一律必填，有些僅對某些提供者必填（requiredWhen）：除 file 外均需寫入憑證，aws 需區域，azure 和 vault 需端點，file 需目錄。它不新增任何內容：建立是 POST /admin-api/secret-destinations/add-destination。對應 GET /admin/secret-destinations/new。"
+  },
+  "stsmetadata.endpoints./admin-api/policies/new.what": {
+    "en": "76e1013ae3d82e5b",
+    "text": "非規範。可以建立具名原則的類型，以及對於所請求的類型，其儲存的每個欄位以及缺少它時儲存是否會被拒絕——名稱一律必填，因為沒有名稱的儲存會變更預設原則；以及儲存時不接受空值的每個欄位。它不儲存任何內容：具名原則是該類型在本領域尚未使用的名稱下的儲存操作。對應 GET /admin/policies/new。"
   },
   "stsmetadata.endpoints./admin-api/applications/new.what": {
     "en": "25bf3526e817e678",
@@ -2079,6 +2439,58 @@
     "en": "0550e836ba364102",
     "text": "啟動、暫停、繼續或結束登入後活動"
   },
+  "stsmetadata.endpoints./admin-api/registration/pending.what": {
+    "en": "5934d9ed9e923411",
+    "text": "NON-SPEC (#1395). What Directory → Registration draws: people whose registration is pending, awaiting verification, awaiting approval, or inactive, with the Self-service settings. An administrator can list them after the master switch is off. Mirrors GET /admin/registration."
+  },
+  "stsmetadata.endpoints./admin-api/registration/:action.what": {
+    "en": "b4c796e8b3ee1283",
+    "text": "NON-SPEC (#1395). approve and reject, with { username }. approve sets the person active when their mail is already verified or they were awaiting approval or inactive, and pending-verification when mail is still unverified. reject sets the registration status to rejected and does not set pwdAccountLockedTime. Mirrors POST /admin/registration."
+  },
+  "stsmetadata.endpoints./admin-api/registration/:action.effect": {
+    "en": "b537ccbac207df52",
+    "text": "approves or rejects a pending or inactive registration"
+  },
+  "stsmetadata.endpoints./admin-api/registration/links.what": {
+    "en": "0a089bed8f7f00e1",
+    "text": "NON-SPEC (#1395). Federation links recorded on directory entries, for Directory → Registration. Mirrors GET /admin/registration."
+  },
+  "stsmetadata.endpoints./admin-api/registration/links/:action.what": {
+    "en": "e31fd3766413d5c3",
+    "text": "NON-SPEC (#1395). Removes the link the body names. Mirrors POST /admin/registration."
+  },
+  "stsmetadata.endpoints./admin-api/registration/links/:action.effect": {
+    "en": "591a233f0369370a",
+    "text": "removes one federation link from a person"
+  },
+  "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
+    "en": "fe8d3ba310ad762b",
+    "text": "NON-SPEC (#1955)。目錄 → 硬體權杖所顯示的內容：本領域記錄的實體安全金鑰與智慧卡，每個都依其本身的證明記錄，可分頁並依序號或人員搜尋，並列出每個權杖上的密碼金鑰與憑證。對應 GET /admin/hardware-tokens。"
+  },
+  "stsmetadata.endpoints./admin-api/hardware-tokens/oath.what": {
+    "en": "f149352fa2ac36d0",
+    "text": "NON-SPEC (#1955 P4)。管理員從供應商 PSKC 種子檔案匯入的 HOTP 與 TOTP 權杖，包括未指派、已指派或已停用者，可分頁並依序號或人員搜尋。絕不包含密鑰。對應 GET /admin/hardware-tokens（其 OATH 分頁）。"
+  },
+  "stsmetadata.endpoints./admin-api/hardware-tokens/yubiotp.what": {
+    "en": "6c6508ca58d1ea8d",
+    "text": "NON-SPEC (#2071)。管理員從 CSV 匯入的 YubiKey OTP，未指派、已指派或已停用，分頁並可依序號或人員搜尋；某人的權杖從其項目（主副本）讀取。從不包含金鑰。對應 GET /admin/hardware-tokens（其 YubiKey OTP 分頁）。"
+  },
+  "stsmetadata.endpoints./admin-api/hardware-tokens/:action.what": {
+    "en": "ecf18182e65d8f0a",
+    "text": "NON-SPEC（#1955）。lost，帶 { key }：權杖被標記為遺失，其上的每個通行金鑰被移除，其上的每張憑證因 keyCompromise 被撤銷，為每項傳送 CAEP credential-change，並結束它們登入的工作階段。enrol-piv，帶 { username, profile, csr, attestationCertificate?, attestationIssuer? }：透過 EST 簽發 CA 為此人簽發 PIV 槽憑證，驗證其 YubiKey PIV 證明並記錄該 YubiKey。recover-key，帶 { username, serial }：此人託管的 piv-key-management 金鑰，存取控制原則只允許 PIV_KEY_RECOVERY 在近期登入後取得。revoke-ssh，帶 { username, serial }：撤銷此人的 SSH 使用者憑證並將其列入領域的 KRL。issue-ssh，帶 { username, publicKey, principals?, lifetimeS? }：為此人簽發 SSH 使用者憑證，先寫入其項目（#2071）。該頁面上主控台的五個動作。"
+  },
+  "stsmetadata.endpoints./admin-api/hardware-tokens/:action.effect": {
+    "en": "38d7254e0ab72a00",
+    "text": "回報硬體權杖遺失並撤回其憑證資料、簽發 PIV 槽憑證、交出託管金鑰，或簽發或撤銷某人的 SSH 憑證"
+  },
+  "stsmetadata.endpoints./admin-api/hardware-tokens/ssh-certificates.what": {
+    "en": "84ce6fea3694d4c0",
+    "text": "NON-SPEC（#1955 審查）。簽發給某人且尚未到期的 OpenSSH 使用者憑證，已撤銷的有標記：序號、金鑰類型與指紋、主體、有效期以及是否有硬體證據涵蓋該金鑰。從不包含金鑰。對應 GET /admin/hardware-tokens（其 SSH 憑證分頁）。"
+  },
+  "stsmetadata.endpoints./admin-api/hardware-tokens/escrowed.what": {
+    "en": "1716521c9c5e119d",
+    "text": "NON-SPEC (#1955)。某人的託管 piv-key-management 憑證（piv.keyEscrow）：序號、主體、有效期間以及每張憑證是否已被撤銷。絕不包含金鑰。與 GET /admin/hardware-tokens 對應。"
+  },
   "stsmetadata.endpoints./admin-api/scim/clients.what": {
     "en": "3b0cd4362d8cf5fd",
     "text": "非規格端點（#552）。協定 → SCIM → 用戶端所繪製的內容：宣告為 scim-client 的應用程式項目——此領域將其人員與群組推送至的服務提供者——各附其佇列計數與退避暫停，指定 ?client= 時則為單一用戶端的重試與無法投遞佇列以及探索資訊。絕不含認證資訊。"
@@ -2094,6 +2506,10 @@
   "stsmetadata.endpoints./admin-api/roles/preview.what": {
     "en": "efc872210c98747b",
     "text": "非規格端點。做出一個簽發決策然後丟棄：不簽發任何東西，也不記錄任何東西。它經過九個簽發位置所使用的「同一個」呼叫——issuance_gate.check()、內嵌 PEP，以及依 xacml.issuancePolicy 所指名原則運作的 PDP——因此不可能出現只是碰巧與強制執行一致的預覽，這也是它存在的唯一理由。它「不是」POST /xacml/pdp，後者是針對存放庫「根」詢問同一個引擎：那份文件回答的是關於「他人」邊界的問題，而這個回答的是關於本服務的問題。`application` 與 `subject` 都是必要的，因為兩者皆未指名的簽發依定義（而非依原則）就是允許的。`kind` 會成為 XACML 的 action-id，因此原則可以允許存取權杖而拒絕重新整理權杖。`available: false` 表示此處未載入引擎。對應 /admin/roles 上的試運行。"
+  },
+  "stsmetadata.endpoints./admin-api/roles/eligibility.what": {
+    "en": "8d1e213c972caef4",
+    "text": "非規範（#1072）。一個可動態選擇角色自身的 XACML 資格政策，由 PDP 針對一個人依照登入 `application` 時的方式判定，而無需登入：是否具備資格、不具備時的代碼、決定和狀態（缺少的屬性會在其中註明）。只有 Permit 才具備資格。除 roles.eligibility 稽核列外不寫入任何內容，也從不顯示政策或此人的屬性。`role` 和 `user` 都是必需的；缺少任一項時回傳 `answered: false`。對應動態角色在 /admin/roles 頁面上的測試。"
   },
   "stsmetadata.endpoints./admin-api/roles/:action.what": {
     "en": "824b769ad7e2e401",
@@ -2128,8 +2544,8 @@
     "text": "規格行為之上的非規格介面。以 JSON 提供的已使用斷言歷史：此領域接受過且尚未到期的每個 RFC 7523 與 RFC 7522 斷言，附歷史保存位置（持久、跨程序不可分割）、相對於 oauth2.assertionReplayCacheSize 的即時計數，可依文字、格式、用途與狀態篩選，並以 ?page= 與 ?per= 分頁。任何資料列中都不含斷言與認證資訊。唯讀。對應 GET /admin/used-assertions。"
   },
   "stsmetadata.endpoints./admin-api/error-codes.what": {
-    "en": "853d31fe2e7b16e4",
-    "text": "非規格端點。本服務可能產生之每種失敗狀況的中央表格，STS-<SUBSYSTEM>-<NNNN>，以 JSON 提供：每個代碼及其子系統、失敗的是什麼、以其協定自身詞彙告知「用戶端」的內容，以及此領域保存的稽核記錄中有多少資料列帶有它——可依子系統、文字與 ?seen=1 篩選，並以 ?page= 與 ?per= 分頁。代碼絕不會傳送給用戶端：它只出現在稽核資料列與記錄行中。唯讀——此表格就是原始碼。對應 GET /admin/error-codes；相同的表格即 docs/error-codes.md。"
+    "en": "5ae23deae618391b",
+    "text": "非規格端點。本服務可能產生之每種失敗狀況的中央表格，STS-<SUBSYSTEM>-<NNNN>，以 JSON 提供：每個代碼及其子系統、失敗的是什麼、以其協定自身詞彙告知「用戶端」的內容，以及此領域保存的稽核記錄中有多少資料列帶有它——可依子系統、文字與 ?seen=1 篩選，並以 ?page= 與 ?per= 分頁。代碼絕不會傳送給用戶端：它只出現在稽核資料列與記錄行中。唯讀——此表格就是原始碼。對應 GET /admin/error-codes；相同的表格即 docs/v1.2.x/error-codes.md。"
   },
   "stsmetadata.endpoints./admin-api/audit-export.what": {
     "en": "c975b83632fa12f4",
@@ -2150,6 +2566,14 @@
   "stsmetadata.endpoints./admin-api/branding/:action.what": {
     "en": "6c8c19ee983ea097",
     "text": "NON-SPEC (#717)。save 一起寫入領域的 branding 設定，拒絕相對於卡片低於 4.5:1 的文字或連結；remove-logo 移除標誌並予以稽核。"
+  },
+  "stsmetadata.endpoints./admin-api/conditional-access.what": {
+    "en": "4f9d2ae46f822f4e",
+    "text": "非規格端點（#1396）。此領域的條件式存取文件，以及 conditionalAccess.enabled 是否開啟。該開關是 XACML 群組的一項設定，顯示在 /admin/xacml 上。沒有條件式存取頁面。"
+  },
+  "stsmetadata.endpoints./admin-api/conditional-access/:action.what": {
+    "en": "c2ac0c68147287a7",
+    "text": "非規格端點（#1396）。save、remove、import、export、simulate、history 和 clear。export、simulate 和 history 只讀取，需要 admin:read。模擬會說明一個假設的情境，不做任何變更。clear 解除某人已儲存的上限與訊號。拒絕的語句不帶錯誤代碼。不接受也不傳回任何權杖、機密或密碼。"
   },
   "stsmetadata.endpoints./admin-api/audit/integrity.what": {
     "en": "80d0dc13ebf1f23b",
@@ -2183,9 +2607,21 @@
     "en": "dc30d3b633728d57",
     "text": "非規格端點（#98 D11）。另一個儲存格居民的一頁清單，僅在該儲存格的釋出原則允許時由該儲存格回應。"
   },
+  "stsmetadata.endpoints./admin-api/csp-reports.what": {
+    "en": "f7253840480f3165",
+    "text": "NON-SPEC (#2164). 以 JSON 形式提供 GET /admin/csp-reports:瀏覽器為本領域回報的內容安全政策違規,由本節點的前端處理程序依指令計數,以及轉送設定。不做任何變更。"
+  },
+  "stsmetadata.endpoints./admin-api/account-review.what": {
+    "en": "13d1d0c73fbc0a9c",
+    "text": "NON-SPEC（ASVS 5.0.0 14.2.7）。以 JSON 形式提供 GET /admin/account-review：領域中休眠或已停用帳戶的一頁，從索引而非目錄讀取，以及決定它們的設定。不變更任何內容。"
+  },
   "stsmetadata.endpoints./admin-api/malware-scanning.what": {
     "en": "14ed85bab8488344",
     "text": "NON-SPEC (#1501). 以 JSON 形式提供 GET /admin/malware-scanning：是否掃描上傳的檔案以及執行掃描的 ICAP 服務。不做任何變更。"
+  },
+  "stsmetadata.endpoints./admin-api/portal-pages.what": {
+    "en": "46c2f9213445929c",
+    "text": "NON-SPEC (#2452). 以 JSON 形式提供 GET /admin/portal-pages：此領域的使用者入口網站顯示哪些頁面，依該入口網站的側欄分組，每個區段在開啟前保持摺疊。總覽也可以允許編輯目錄屬性。不做任何變更。"
   },
   "stsmetadata.endpoints./admin-api/malware-scanning/:action.what": {
     "en": "1bf7c4937a9313c4",
@@ -2291,9 +2727,21 @@
     "en": "e3cd97b55f4c752c",
     "text": "以 JSON 提供的 GET /admin/wsfed：唯一的 wsfed.* 設定、wauth 如何被回應（工作階段無法滿足時進行升級驗證），以及 wreqptr 絕不會被解參照。唯讀。"
   },
+  "stsmetadata.endpoints./admin-api/wsfed/:action.what": {
+    "en": "df3764117bcb6a80",
+    "text": "非規範。一個操作，upload-metadata（#2993）：依賴方的 WS-Federation 1.2 中繼資料，貼上或上傳而從不擷取，被取用到其應用程式上。fed:ApplicationServiceType 角色的加密金鑰成為 samlEncryptionCertificate，其 PassiveRequestorEndpoint 在項目沒有回覆位址時成為回覆位址。對應 POST /admin/wsfed。"
+  },
+  "stsmetadata.endpoints./admin-api/wsfed/:action.effect": {
+    "en": "fc6248851fc66682",
+    "text": "寫入 LDAP 目錄——應用程式項目，一次儲存"
+  },
   "stsmetadata.endpoints./admin-api/tls.what": {
     "en": "019419feb342ad45",
     "text": "以 JSON 提供的 GET /admin/tls：tls.* 設定，全部僅能在重新啟動時生效，因為憑證是在任何東西開始接聽之前產生、通訊端也在那時繫結。「主」連接埠是否使用 HTTPS 由 global.https 決定，它與程序本身的設定一起位於 /admin-api/config。唯讀。"
+  },
+  "stsmetadata.endpoints./admin-api/tls/key-exchange.what": {
+    "en": "bb28de7f1a4fcff2",
+    "text": "NON-SPEC (#2220)。自本節點前端程序啟動以來，其監聽器上每次完成的 TLS 交握協商出的金鑰交換群組，依監聽器與群組計數，以及其中有多少是後量子的（ML-KEM 群組）。顯示於 /admin/crypto-metadata。它不變更任何內容。"
   },
   "stsmetadata.endpoints./admin-api/tls/trust.what": {
     "en": "9a4194c66c51573f",
@@ -2476,8 +2924,8 @@
     "text": "非規範（#594）。使用 ?id= 時，錢包就該 notification_id 所指明的憑證告訴 Notification Endpoint 的內容：事件、其描述以及時間（對於此簽發者未簽發的 id 回傳 404）。Admin Read；在 #594 之前是僅限開發的 /oid4vci/notification/:id。"
   },
   "stsmetadata.endpoints./sts.what": {
-    "en": "66812a407152a91b",
-    "text": "POST 一個 SOAP RequestSecurityToken；依 wst:RequestType（Issue、Renew、Validate、Cancel）分派並回傳 RSTR。GET 描述此端點。加上 ?encrypt=1 可讓簽發的判斷提示以 EncryptedAssertion 回傳。"
+    "en": "dd027a41936ae3af",
+    "text": "POST 一個 SOAP RequestSecurityToken；依 wst:RequestType（Issue、Renew、Validate、Cancel）分派並回傳 RSTR。GET 描述此端點。應用程式可以要求請求和回應中被點名的元素是 XML Encryption（xenc:EncryptedData）。與該對應不匹配的訊息是故障，處理立即停止。"
   },
   "stsmetadata.endpoints./sts/metadata.what": {
     "en": "8ffa0771ab14417f",
@@ -2508,8 +2956,8 @@
     "text": "沒有 wa 時描述自己；wa=wsignin1.0 顯示登入畫面，若工作階段已存在則將權杖 POST 至 wreply"
   },
   "stsmetadata.endpoints./wsfed/autopost.js.what": {
-    "en": "776bf1ff104621c7",
-    "text": "提交 section 13.2.2 的表單。它是獨立資源而非內嵌指令碼，理由與 WebAuthn 那一個相同：本服務在每個回應上設定 script-src 'none'，而該頁面將其放寬為 'self'。關閉指令碼時，頁面的提交按鈕就是整個機制，這也是它為人而標示、而不是隱藏起來的原因。"
+    "en": "d62fbcdabfad466a",
+    "text": "提交 section 13.2.2 的表單。它是獨立資源而非內嵌指令碼，理由與 WebAuthn 那一個相同：本服務在每個回應上設定 script-src 'none'，而該頁面只允許這一個指令碼，憑其雜湊值與每個回應都重新產生的 nonce，絕不使用 'self'。關閉指令碼時，頁面的提交按鈕就是整個機制，這也是它為人而標示、而不是隱藏起來的原因。"
   },
   "stsmetadata.endpoints./FederationMetadata/2007-06/FederationMetadata.xml.what": {
     "en": "085498b0e1009886",
@@ -2612,8 +3060,8 @@
     "text": "相同，而且它就是同一個端點"
   },
   "stsmetadata.endpoints./saml2/autopost.js.what": {
-    "en": "c76db63cae4e6994",
-    "text": "本服務中「第五個」帶有指令碼的頁面，其論證在 saml2_sso.js 中重新提出，而非類比：HTTP POST 繫結「就是」自動提交的表單，因此不存在沒有指令碼的版本。script-src 被放寬為指名此單一資源的 'self'，絕不使用 'unsafe-inline'，而且頁面帶有「真正的提交按鈕」——關閉指令碼時，按鈕就是整個機制。"
+    "en": "8e1155bda1905f89",
+    "text": "本服務中「第五個」帶有指令碼的頁面，其論證在 saml2_sso.js 中重新提出，而非類比：HTTP POST 繫結「就是」自動提交的表單，因此不存在沒有指令碼的版本。script-src 只允許此單一資源，憑其雜湊值與每個回應都重新產生的 nonce，絕不使用 'self' 或 'unsafe-inline'，而且頁面帶有「真正的提交按鈕」——關閉指令碼時，按鈕就是整個機制。"
   },
   "stsmetadata.endpoints./saml11.what": {
     "en": "0958618bfca15378",
@@ -2656,8 +3104,8 @@
     "text": "在產品模式下，無人註冊的名稱會得到 404（#112）。這是各應用程式中繼資料所公開的位址，也是同一個服務：成品依其自身的值尋找，而不是依解析時所用的路徑。範圍決定回答中的 Recipient，以及查詢未指名 Resource 時查詢判斷提示的對象。"
   },
   "stsmetadata.endpoints./saml11/autopost.js.what": {
-    "en": "e23713a2ecba90f0",
-    "text": "本服務中「第六個」帶有指令碼的頁面，其論證在 saml11_sso.js 中重新提出，而非類比——這一點在這裡格外重要，正因為第五個是 /saml2/autopost.js，而「與隔壁相同」是最沒有用處的說法。Browser/POST 設定檔在其較舊的規格中「就是」自動提交的表單，是獨立得出的結論。script-src 被放寬為指名此單一資源的 'self'，絕不使用 'unsafe-inline'，而且頁面帶有「真正的提交按鈕」——關閉指令碼時，按鈕就是整個機制。"
+    "en": "51c186ca7b0a94d4",
+    "text": "本服務中「第六個」帶有指令碼的頁面，其論證在 saml11_sso.js 中重新提出，而非類比——這一點在這裡格外重要，正因為第五個是 /saml2/autopost.js，而「與隔壁相同」是最沒有用處的說法。Browser/POST 設定檔在其較舊的規格中「就是」自動提交的表單，是獨立得出的結論。script-src 只允許此單一資源，憑其雜湊值與每個回應都重新產生的 nonce，絕不使用 'self' 或 'unsafe-inline'，而且頁面帶有「真正的提交按鈕」——關閉指令碼時，按鈕就是整個機制。"
   },
   "stsmetadata.endpoints./federation.what": {
     "en": "890f59f522646882",
@@ -2688,8 +3136,8 @@
     "text": "OpenID Connect Core 1.0 第 6.2 節（#930）：授權請求的 request_uri 所指的請求物件，適用於 fedRequestObject 為 request_uri 的關係——application/oauth-authz-req+jwt，以本領域的金鑰依 fedRequestObjectSigningAlg 簽署（或不簽署，none）。只回應一次：夥伴的取得會消耗該控制代碼，指向空的位址回傳 404。"
   },
   "stsmetadata.endpoints./federation/webfinger/:id.what": {
-    "en": "0c9410e62fd9d162",
-    "text": "OpenID Connect Discovery 1.0 第 2 節（#930），適用於開啟了 fedWebFinger 與 fedDiscovery 的關係：一個輸入識別碼（acct:user@host 或 URL）的表單及其結果——在外送政策下向該主機發起 WebFinger（產品模式下不存取內部位址、不跟隨重新導向、有上限），一個必須以 fedPeer 開頭的簽發者及其探索文件，以及此人必須點選才能前往登入的連結。關閉時回傳 403。"
+    "en": "63555bfe30ec94b2",
+    "text": "OpenID Connect Discovery 1.0 第 2 節（#930），適用於開啟了 fedWebFinger 與 fedDiscovery 的關係：一個輸入識別碼（acct:user@host 或 URL）的表單及其結果——在外送政策下向該主機發起 WebFinger（產品模式下在 security.outboundAllowedHosts 允許時撥打並固定私有位址，並拒絕字面公共 IP 與雲中繼資料位址、不跟隨重新導向、有上限），一個必須以 fedPeer 開頭的簽發者及其探索文件，以及此人必須點選才能前往登入的連結。關閉時回傳 403。"
   },
   "stsmetadata.endpoints./federation/webfinger/:id.effect": {
     "en": "f47b0d4c3244e2de",
@@ -2955,6 +3403,14 @@
     "en": "6d34f6729c97ac89",
     "text": "設定選擇器 Cookie，寫入已登入者的 preferredLanguage，並以 303 返回頁面"
   },
+  "stsmetadata.endpoints./authn/leaving.what": {
+    "en": "f82211518e08eda1",
+    "text": "被攔下的協定跳轉的繼續 (#2982, ASVS 5.0.0 3.7.3)。在 security.protocolLeavingNotice 開啟時跳轉停留的頁面會向此處提交一張票據，本服務已對 realm、工作階段和位址計算 MAC；勾選「不再詢問」核取方塊會記住該位址的來源，使本次工作階段不再就此詢問 (security.leavingNoticeRemember)。來自其他網站的請求 (STS-AUTHN-0643)、沒有已登入工作階段的請求 (STS-AUTHN-0644) 以及票據不屬於本工作階段的請求 (STS-AUTHN-0645) 會被拒絕。它不接受呼叫方指定的任何位址，因此不是重新導向器。"
+  },
+  "stsmetadata.endpoints./authn/leaving.effect": {
+    "en": "40497e1eaed15dbb",
+    "text": "核取方塊已勾選時在登入工作階段上記住目標來源，並以 303（對合作夥伴的表單則為 307）將瀏覽器送過去"
+  },
   "stsmetadata.endpoints./authn/password-change.what": {
     "en": "23a22fe7e56b9cc7",
     "text": "強制變更密碼（2026-09-13）。對於項目帶有 pwdReset TRUE 的人——這是 draft-behera 屬性，設定於本服務在預設領域中建立的啟動管理員上——成功的密碼步驟會來到這裡而不是登入，此端點會要求輸入新密碼兩次。新密碼經由 credentials.setPassword() 處理，因此在產品模式下會套用密碼原則及其歷程；成功時會清除 pwdReset，寫入一筆 authn.password.changed 稽核列，登入則完全如密碼步驟原本那樣繼續，包括第二要素。需要由該步驟產生的 ?change= id，因此直接開啟會回應 400。在產品模式下，每個其他驗證密碼的入口都會拒絕此類帳戶（STS-AUTHN-0142），直到在這裡完成變更。自 #571 起為靜態頁面，依據 /authn-api/password-change/{id} 繪製，該端點也接收新密碼。"
@@ -2979,6 +3435,30 @@
     "en": "9547cda6898c37a6",
     "text": "在登入後要求一個後量子密碼金鑰，然後建立其暫扣的單一登入工作階段"
   },
+  "stsmetadata.endpoints./wsapi/2.0/verify.what": {
+    "en": "ff0550a4318594c6",
+    "text": "YUBICO 驗證協定 2.0（#1955 P5）。id、otp、nonce 和 h 的 GET 或 POST。預設關閉：路由回應 OPERATION_NOT_ALLOWED 且不簽章。開啟後，在包括開發模式在內的每種模式下核對用戶端 id 與 HMAC-SHA1；nonce 保留五分鐘；相符的 OTP 被消耗。Cache-Control: no-store。不向 YubiCloud 傳送任何內容。"
+  },
+  "stsmetadata.endpoints./wsapi/2.0/verify.effect": {
+    "en": "bb2bc4011c8240ac",
+    "text": "為簽署了要求的用戶端核對 YubiKey OTP，或在 yubiotp.ykval 關閉時回應 OPERATION_NOT_ALLOWED"
+  },
+  "stsmetadata.endpoints./authn/roles.what": {
+    "en": "88814e89f81f8d86",
+    "text": "可動態選擇的角色（#1072）。完成所有驗證因素後，對於其領域定義了動態角色的應用程式（除非 roles.dynamicSelection 或應用程式的 appDynamicRoleSelection 將其關閉），登入會被暫停，同時為此人判定每個動態角色自身的 XACML 資格政策；只有 Permit 才會提供角色。如果此人勾選了「為此次登入選擇角色」，或者提供了必選角色，此頁面會列出可選的角色；「繼續」（/authn-api/mfa/{id}/roles）會將選擇與該步驟的提供內容以及政策再次核對，然後啟動工作階段，並將選擇記錄在工作階段記錄中，絕不寫入目錄。之後該應用程式的權杖會攜帶所選角色，每次簽發時都會再次依其政策判定。需要由被暫停的登入產生的 ?mfa= 識別碼；直接造訪會回傳 400。"
+  },
+  "stsmetadata.endpoints./authn/roles.effect": {
+    "en": "fc2116e31d3ead37",
+    "text": "詢問此次登入要使用哪些可動態選擇的角色，然後以該選擇啟動被暫停的工作階段"
+  },
+  "stsmetadata.endpoints./authn/terms.what": {
+    "en": "28bc9f1c0fd9f965",
+    "text": "條款變更時再次詢問（#1395）。開啟 selfService.reacceptance（預設關閉）後，如果某人已記錄的接受所對應的條款或隱私聲明版本早於現在要求的版本，則其在登入畫面上的登入會在角色步驟之後、任何登入後活動之前被暫停，本頁面列出每個新版本及其連結。接受（/authn-api/mfa/{id}/terms）會記錄所顯示的版本並啟動工作階段；拒絕不記錄任何內容、不啟動工作階段，並返回登入畫面。沒有已記錄接受的人不會被詢問；無法顯示本頁面的入口（聯合、錢包、SPNEGO、憑證）不會被拒絕：此人會在下次於登入畫面登入時被詢問。需要由被暫停的登入產生的 ?mfa= 識別碼，因此直接存取會回應 400。"
+  },
+  "stsmetadata.endpoints./authn/terms.effect": {
+    "en": "f931528facb5c749",
+    "text": "請某人接受新條款或新的隱私聲明，然後建立其暫停的登入工作階段"
+  },
   "stsmetadata.endpoints./authn/totp.what": {
     "en": "b62d7bad9442ea5c",
     "text": "「第二種第二要素」（2026-09-10）。對於已註冊驗證器應用程式的人，成功的密碼步驟會來到這裡，此端點會要求輸入其應用程式所顯示的六位數字。成功時工作階段記錄 amr [\"pwd\",\"otp\"]——RFC 8176 的值，其登錄項目指名 RFC 4226 與 RFC 6238——以及 acr \"mfa\"，這是本服務能誠實宣稱兩個要素的唯一情況。**代碼在兩種模式下都會真正檢查**，與其前面的密碼不同：一個接受任意六位數字的一次性密碼驗證器不是寬鬆，而是故障，這是 SPNEGO 論證的再次應用。依身分「以及」依位址進行速率限制，因為六位數字只有一百萬個值，是本服務中最小的搜尋空間。「GET 是安全金鑰畫面上的 *use a code instead* 連結」，不會建立任何東西——它為已存在的步驟繪製頁面，並對沒有註冊的人拒絕。**它不為任何人註冊**，這正是它與旁邊的 /authn/webauthn 的全部差異：註冊意味著會看到共用密鑰，因此它發生在 /portal/mfa 或使用啟用連結時，絕不在登入畫面上。自 #572 起是登入介面的一個頁面：代碼傳送至 /authn-api/mfa/{id}/totp。"
@@ -2998,6 +3478,42 @@
   "stsmetadata.endpoints./authn-api/openapi.json.what": {
     "en": "fc5ff96a29d2920c",
     "text": "NON-SPEC（#571）。依據操作表及其主體結構描述產生。"
+  },
+  "stsmetadata.endpoints./authn/register.what": {
+    "en": "07cae144667658a5",
+    "text": "NON-SPEC (#1395). The sign-in shell for self-registration. The script is /authn/signin.js. An arrival cookie is minted here. The page does not create a person."
+  },
+  "stsmetadata.endpoints./authn-api/register/discovery.what": {
+    "en": "74ea4615d24e39c9",
+    "text": "NON-SPEC (#1395). The closed discovery document. Public. It names no client, secret, role or rate limit."
+  },
+  "stsmetadata.endpoints./authn-api/register/start.what": {
+    "en": "ddbdac364ce8e201",
+    "text": "NON-SPEC (#1395). Step 1 of email-first native registration: mails a single-use link to a free address, or a notice to a held one's holders. Anonymous. Always the same 202."
+  },
+  "stsmetadata.endpoints./authn-api/register/native.what": {
+    "en": "a6523221e161e976",
+    "text": "NON-SPEC (#1395). Step 2 of email-first native registration: spends the sign-up link and creates one person, its address verified. Anonymous. Does not start a session."
+  },
+  "stsmetadata.endpoints./authn-api/register/social/start.what": {
+    "en": "fdb629f2bad9694a",
+    "text": "NON-SPEC (#1395). Returns the provider authorization URL when social registration is on. Anonymous."
+  },
+  "stsmetadata.endpoints./authn/register/verify.what": {
+    "en": "f7b5438b23d68b04",
+    "text": "NON-SPEC (#1395). Spends the same mail token the portal uses. Anonymous. Does not start a session."
+  },
+  "stsmetadata.endpoints./authn-api/register/resend.what": {
+    "en": "1906fef190b6b477",
+    "text": "NON-SPEC (#1395). Mails a new link to a registration waiting for verification that holds the address. Anonymous. Always the same 202."
+  },
+  "stsmetadata.endpoints./authn-api/register/status.what": {
+    "en": "5ce62e2682af52cd",
+    "text": "NON-SPEC (#1395). The status of the person this arrival session just created. No username query."
+  },
+  "stsmetadata.endpoints./authn-api/pending.what": {
+    "en": "54b168a200abd4ba",
+    "text": "NON-SPEC（#1342）。僅當設定了 global.mtlsBaseUrl 時才回應。需要到達工作階段。僅當 certSignIn.handoff 也開啟時才出現 navigationToken 與 signInAction。空的基底仍是缺少的識別碼。具名登入的畫面檢視仍是 /authn-api/pending/{id}。"
   },
   "stsmetadata.endpoints./authn-api/pending/:id.what": {
     "en": "6e1b11acf74c82d5",
@@ -3159,6 +3675,22 @@
     "en": "b1be682232332278",
     "text": "NON-SPEC（#1096）。依設定檔的 snoozeDays 延後；給定期限已過即遭拒絕。遭暫扣的工作階段隨即開始。"
   },
+  "stsmetadata.endpoints./authn-api/mfa/:id/post-login/mail.what": {
+    "en": "5d4392dc0f98e868",
+    "text": "NON-SPEC（#2009 P2）。pqc-mail-encryption 活動：一個 OpenPGP 挑戰與金鑰，或一個 S/MIME 憑證，其加密金鑰為 ML-KEM；註冊後被暫扣的工作階段隨即開始。"
+  },
+  "stsmetadata.endpoints./authn-api/mfa/:id/post-login/piv.what": {
+    "en": "5f17fc65239bfbc0",
+    "text": "NON-SPEC（#2009 P3）。piv-reissue 活動：某個插槽的憑證請求及其證明，以重新簽發的憑證作答；寫入後被暫扣的工作階段隨即開始。"
+  },
+  "stsmetadata.endpoints./authn-api/mfa/:id/roles.what": {
+    "en": "26fc9f7a66659a20",
+    "text": "非規範（#1072）。角色步驟的選擇，依該步驟的提供內容和每個角色的資格政策核對；被暫停的工作階段隨之啟動。"
+  },
+  "stsmetadata.endpoints./authn-api/mfa/:id/terms.what": {
+    "en": "e283856042711402",
+    "text": "非規範（#1395）。條款步驟的回應：接受時，該步驟顯示的版本在此人的註冊鎖下被記錄（期間版本若已提高，則重新顯示該步驟），被暫停的工作階段隨即啟動；拒絕時，不記錄任何內容，也不啟動工作階段。"
+  },
   "stsmetadata.endpoints./authn-api/mfa/:id/email/send.what": {
     "en": "7b9faf3a24fd710d",
     "text": "NON-SPEC（#573）。僅寄往已驗證地址；重新寄送會取代上一次。"
@@ -3174,6 +3706,26 @@
   "stsmetadata.endpoints./authn-api/mfa/:id/start-over.what": {
     "en": "612dc63d4e654629",
     "text": "NON-SPEC (2026-10-12)。每個步驟頁面的「重新開始」：結束該步驟及其持有的一切，不啟動工作階段，並將其承載的待處理登入放回登入畫面，因此原始請求仍會完成。"
+  },
+  "stsmetadata.endpoints./authn-api/transactions.what": {
+    "en": "71bbbab036cda7a3",
+    "text": "NON-SPEC (#2447)。在 CSRF 繫結之後，為一項受保護的登入操作簽發一個識別碼，並將其繫結到瀏覽器的登入工作階段 (#2491)。這裡不核銷任何識別碼。"
+  },
+  "stsmetadata.endpoints./authn-api/transactions/status.what": {
+    "en": "967dc2ba47b5a953",
+    "text": "NON-SPEC (#2447)。在 CSRF 繫結之後，由狀態句柄指名的一個識別碼的狀態。這次查詢不核銷它。"
+  },
+  "stsmetadata.endpoints./authn-api/transactions/revoke.what": {
+    "en": "f43b7bd0f54d39f2",
+    "text": "NON-SPEC (#2447)。在 CSRF 繫結之後，撤銷此呼叫方的一個已簽發識別碼，由狀態句柄指名。"
+  },
+  "stsmetadata.endpoints./authn-api/transactions/probe.what": {
+    "en": "a0597d4de510596f",
+    "text": "NON-SPEC (#2447)。api 探測，在 CSRF 繫結之後。僅一次，用於此操作和此登入工作階段。登入畫面不呼叫它。"
+  },
+  "stsmetadata.endpoints./authn-api/transactions/probe-navigation.what": {
+    "en": "f2d3c86c9f88e49e",
+    "text": "NON-SPEC (#2447)。導覽探測，在 CSRF 繫結之後。僅一次，用於此操作和此登入工作階段。登入畫面不呼叫它。"
   },
   "stsmetadata.endpoints./authn/fingerprint.js.what": {
     "en": "ac75feb49bdcac8d",
@@ -3208,8 +3760,8 @@
     "text": "NON-SPEC (#576)。登入介面的打包指令碼——與 /authn/signin.js 是同一個檔案——位於同意畫面自己的位址，讓頁面所在的監聽器能提供其指令碼。公開：其中沒有任何機密。"
   },
   "stsmetadata.endpoints./oauth2/autopost.js.what": {
-    "en": "71dadd973cb86ea8",
-    "text": "在 response_mode=form_post 授權回應上提交表單的指令碼。它是「獨立資源」，因為本服務在每個回應上設定 script-src 'none'，而那一個頁面將其放寬為 'self'——內嵌指令碼根本不會執行，按鈕會是唯一能運作的東西。關閉指令碼時，按鈕「就是」機制，這也是它是帶有標籤的真正按鈕、而非隱藏備援的原因。與 /wsfed/autopost.js 的安排相同，理由也相同。"
+    "en": "4689ff9a009deb22",
+    "text": "在 response_mode=form_post 授權回應上提交表單的指令碼。它是「獨立資源」，因為本服務在每個回應上設定 script-src 'none'，而那一個頁面只允許這一個指令碼，憑其雜湊值與每個回應都重新產生的 nonce，絕不使用 'self'。關閉指令碼時，按鈕「就是」機制，這也是它是帶有標籤的真正按鈕、而非隱藏備援的原因。與 /wsfed/autopost.js 的安排相同，理由也相同。"
   },
   "stsmetadata.endpoints./:as/oauth2/authorize.what": {
     "en": "e2b1f83c175bd805",
@@ -3278,6 +3830,14 @@
   "stsmetadata.endpoints./oauth2/userinfo.effect": {
     "en": "20eeca53c18916c1",
     "text": "直接開啟時以 WWW-Authenticate 挑戰回應 401——它是受保護資源，需要來自 OIDC 流程的存取權杖"
+  },
+  "stsmetadata.endpoints./oauth2/groups.what": {
+    "en": "8b530084c5ca07b6",
+    "text": "超出上限的 groups 宣告的分散式來源（#2247）。groups 宣告會超過 groups.claimMaxBytes 的存取權杖或 ID Token 改為攜帶 OpenID Connect Core 第 5.6.2 節的 _claim_names 與 _claim_sources，指向這裡，此端點針對所出示存取權杖的主體以簽章的 application/jwt（iss、sub、aud、iat、exp 與該宣告）回傳清單，正如該節對分散式來源的要求。權杖的檢查方式與 UserInfo 相同 —— 簽章、簽發者、傳送者約束、typ、撤銷 —— 但不檢查其對象與 openid 範圍，因為資源伺服器的權杖正是其宣告指向這裡的那一個。只有自身攜帶該參照的權杖才能兌現它，得到的正是它在上限以下本會攜帶的內容，經過其自身用戶端的群組設定與發布篩選，僅此而已。client_credentials 權杖背後沒有人，會被拒絕。"
+  },
+  "stsmetadata.endpoints./oauth2/groups.effect": {
+    "en": "490723e4d089f6b2",
+    "text": "直接存取時以 401 與 WWW-Authenticate 挑戰回應 —— 它需要本服務簽發的存取權杖"
   },
   "stsmetadata.endpoints./oauth2/introspect.what": {
     "en": "a2d3e5f8766239a6",
@@ -3384,12 +3944,20 @@
     "text": "供持有證明使用的新 c_nonce。一次性。"
   },
   "stsmetadata.endpoints./oid4vci/credential.what": {
-    "en": "183d47a992f2e527",
-    "text": "依所要求的組態產生 dc+sd-jwt、jwt_vc_json 或 ldp_vc，每個都帶有其狀態清單參照。驗證錢包的證明——jwt 證明（在傳送或要求金鑰證明時，其標頭中附有金鑰證明），或 attestation 證明類型——支援批次簽發，並接受加密請求及/或傳回加密回應。"
+    "en": "691a18d16548af3b",
+    "text": "依所要求的組態產生 dc+sd-jwt、jwt_vc_json、ldp_vc 或 mso_mdoc，每個都帶有其狀態清單參照。驗證錢包的證明——jwt 證明（在傳送或要求金鑰證明時，其標頭中附有金鑰證明），或 attestation 證明類型——支援批次簽發，並接受加密請求及/或傳回加密回應。"
   },
   "stsmetadata.endpoints./oid4vci/status-lists/1.what": {
     "en": "0f0ea3feaea47fa8",
     "text": "此領域的 Status List Token：application/statuslist+jwt，或在 Accept 要求時為 application/statuslist+cwt（COSE_Sign1，未加 CWT 標記）。每個認證兩個位元；ttl 為 oid4vci.statusListTtlS，exp 為 oid4vci.statusListLifetimeS，以認證金鑰簽署。?time= 回應 501：不保留任何歷史清單。"
+  },
+  "stsmetadata.endpoints./oid4vci/status-lists/mdoc.what": {
+    "en": "d2f1a421e29ada3d",
+    "text": "與 /oid4vci/status-lists/1 相同的位元串，以 application/statuslist+cwt 形式，由此領域的 mdoc 文件簽署者簽署。x5chain 即該憑證。Cache-Control 為清單 ttl 的 max-age，Vary 為 Accept。?time= 回應 501。?alg= 指定 MSO 的後量子演算法（ML-DSA 或 COSE 複合演算法，#2687）：由該演算法之文件簽署者簽署的清單，僅限已持有簽署者或 oid4vci.mdocSigningAlgorithm 指定的演算法，否則為 404。"
+  },
+  "stsmetadata.endpoints./oid4vci/mdoc-iaca.what": {
+    "en": "79d1bc488395faa0",
+    "text": "此領域的 mdoc 簽發機構 CA，PEM，application/pem-certificate-chain，Cache-Control no-store。於首次呼叫時產生。沒有私密金鑰。一旦持有後量子文件簽署者或 oid4vci.mdocSigningAlgorithm 指定後量子演算法，其 ML-DSA-87 IACA 隨後附上（#2687）。"
   },
   "stsmetadata.endpoints./oid4vci/status-lists.what": {
     "en": "76f52e390d2c1987",
@@ -3827,6 +4395,10 @@
     "en": "835d40e9ff6eaabb",
     "text": "「不是協定」，它之所以有一張卡片，是因為此頁面會回報沒有任何卡片認領的端點群組——這條規則讓新的系列無法悄悄出現，在這裡付出代價比讓規則附帶條件更值得。「本服務中第一個屬於正在看它的那個人的介面」：此處每個其他瀏覽器頁面都是為別人準備的——登入畫面是另一個協定流程中的一個步驟，同意畫面問一個問題就離開，/admin 是給營運者的，並以兩個角色管控。這裡是一個人查看此身分識別提供者對其所知、並變更其驗證方式的地方：其密碼、其安全金鑰，以及每把金鑰是主要認證還是第二要素。它是與管理主控台「分開的應用程式」，兩者除了本服務授權伺服器上的單一登入工作階段之外不共用任何東西：各自都是公開 OAuth 用戶端（此處為 sts-user-portal），在記憶體中持有自己的 DPoP 繫結權杖。/portal/activate 是其不需驗證的那一半，透過 /admin-api 或 SCIM 佈建的人在這裡使用一次性、有時效的啟用連結來設定認證——靜態時如密碼般雜湊保存、有速率限制、在設定完成時才用掉而非開啟連結時，且絕不讓任何人登入。「自 #568 起，它是建立在 /account-api 之上的靜態應用程式」，即下方的 Account API 群組：每個頁面與每個表單各一個作業，該人永遠是權杖的主體，並由其自己的 OpenAPI 文件描述。"
   },
+  "stsmetadata.protocols.OpenPGP.what": {
+    "en": "f2e7f0580b98e867",
+    "text": "個人的 OpenPGP 金鑰（#1955），在入口網站上或由管理員憑持有證明註冊——本人以 gpg --clearsign 簽署挑戰，在 YubiKey 的 OpenPGP 卡上由卡片簽署——並存放在其項目上；若本人選擇且領域已開啟，則在 Web 金鑰目錄中發布；它也是其郵件加密所用的金鑰（PGP/MIME），或依本人選擇使用其 S/MIME 憑證（S/MIME）。領域可以要求特定郵件必須加密（mail.encryptionRequired），這些郵件絕不以明文寄送。不會將任何金鑰記錄為綁定硬體：伺服器無法看到卡片。不支援以 OpenPGP 登入。"
+  },
   "stsmetadata.protocols.Reporting.what": {
     "en": "66663fd63a35a287",
     "text": "NOT A PROTOCOL。報表應用程式（#956）：位於 /report、建構在 /report-api 之上的靜態頁面，使用公用用戶端 sts-report，以及此領域自身記錄的目錄。它在瀏覽器中登入，持有繫結 DPoP 的權杖，且從不接受 SQL 字串。已儲存的定義屬於其擁有者；與目錄群組共用授予的是執行與讀取，而不是編輯。"
@@ -3956,8 +4528,12 @@
     "text": "此處每個協定都會將人送往的登入畫面上的第二要素：以真實安全金鑰進行的註冊與判斷提示儀式，證明與驗證器資料都會經過檢查，而不只是剖析。"
   },
   "stsmetadata.protocols.One-time passwords (TOTP).what": {
-    "en": "20b73dffc821e4a2",
-    "text": "此處每個協定都會將人送往的登入畫面上的另一種第二要素，也是除 Kerberos 票證外，本服務唯一真正「檢查」的認證：代碼由共用密鑰與時鐘計算並比較，在兩種模式下皆然，並強制執行 RFC 6238 section 5.2 的只接受一次規則。註冊是本伺服器繪製的 QR code，於 /portal/mfa 或使用啟用連結時進行；營運者在 /admin/users 上該人自己的列中清除註冊，而 /admin/totp 是設定此機制的地方。"
+    "en": "54893544268bf168",
+    "text": "此處每個協定都會把使用者送往的登入畫面上的另一種第二因素，也是除 Kerberos 票證外本服務唯一真正檢查的憑證：驗證碼由共用密鑰與時鐘計算並比較，兩種模式下都執行 RFC 6238 第 5.2 節的僅接受一次規則。註冊是本伺服器繪製的 QR 碼，在 /portal/mfa 或使用啟用連結時進行；操作員在 /admin/users 上此人自己的那一列清除它，/admin/totp 則是設定此機制之處。自 #1955 P4 起還包括其以計數器為基礎的同類：RFC 4226 HOTP 權杖（YubiKey OTP 插槽，在 /portal/mfa 註冊；或供應商的權杖，在 目錄 → 硬體權杖 從其 RFC 6030 種子檔案匯入，並依序號指派或認領），其計數器以 compare-and-set 推進，在每個接受驗證碼的入口都會被接受。"
+  },
+  "stsmetadata.protocols.Yubico OTP.what": {
+    "en": "462bb8049dda11d0",
+    "text": "在本服務上核對的 YubiKey OTP 槽位（#1955 P5）。AES-128 金鑰留在這裡，因此登入為 amr otp，從不為 hwk。在 yubiotp.offered 開啟之前，註冊、指派和認領保持關閉；已持有的憑證仍會在一次性驗證碼步驟被核對。GET 與 POST /wsapi/2.0/verify 是 YK-VAL 2.0，在 yubiotp.ykval 開啟之前保持 OPERATION_NOT_ALLOWED。不向 YubiCloud 傳送任何要求。"
   },
   "stsmetadata.protocols.Recovery codes.what": {
     "en": "b7c9347c7ac4a2b7",

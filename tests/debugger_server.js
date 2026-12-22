@@ -40,10 +40,14 @@
 
 delete process.env.CONFIG_FILE;
 
+// An address compared by parsing it, not searched for as text
+// (`protocol/url_match.js`).
+const urls = require('./protocol/url_match.js');
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-dbg-test-'));
 const uiDir = path.join(scratch, 'ui');
@@ -167,11 +171,12 @@ async function run(t) {
   const fakeApi = http.createServer(function (req, res) {
     seen.push({ method: req.method, url: req.url, headers: req.headers });
     if (req.url === '/samlacs') {
-      res.writeHead(303, { Location: 'http://child.invalid:1/saml.html' });
+      res.writeHead(HttpStatus.SEE_OTHER, { Location:
+                    'http://child.invalid:1/saml.html' });
       res.end();
       return;
     }
-    res.writeHead(200, { 'Content-Type': 'application/json',
+    res.writeHead(HttpStatus.OK, { 'Content-Type': 'application/json',
                          'Set-Cookie': 'child=1' });
     res.end(JSON.stringify({ ok: true }));
   });
@@ -179,7 +184,9 @@ async function run(t) {
     fakeApi.listen(socketFile, resolve);
   });
   const saved = { ready: apiProcess.ready, socketPath: apiProcess.socketPath,
-                  status: apiProcess.status };
+                  status: apiProcess.status, transient: apiProcess.transient,
+                  whenListening: apiProcess.whenListening,
+                  retryAfterS: apiProcess.retryAfterS };
   let granted = false;
   try {
     config.setOverride('admin.openWhenEmpty', 'false');
@@ -188,15 +195,19 @@ async function run(t) {
     const home = await request(port, { method: 'GET', path: '/somepage.html',
                                        headers: { host: host,
                                                   accept: 'text/html' } });
-    t.equal(home.status, 303, 'a browser with no session is redirected');
+    t.equal(home.status, HttpStatus.SEE_OTHER,
+            'a browser with no session is redirected');
     const to = String(home.headers.location || '');
-    t.check(to.indexOf(debuggerServer.authorizationBaseOf({
-              headers: { host: host } }) + '/oauth2/authorize?') === 0,
+    const atAuthorize = urls.isAt(to, debuggerServer.authorizationBaseOf({
+      headers: { host: host } }) + '/oauth2/authorize');
+    t.check(atAuthorize,
             'to THIS service\'s authorization endpoint on its main port',
             to.slice(0, 100));
     t.check(to.indexOf('client_id=' + access.UI_CLIENT_ID) > 0 &&
-            to.indexOf(encodeURIComponent('http://' + host +
-                                          '/_sts/callback')) > 0,
+            // The callback is the request's redirect_uri, as a parameter.
+            atAuthorize &&
+            new URL(to).searchParams.get('redirect_uri') ===
+              'http://' + host + '/_sts/callback',
             'as the debugger client, back to the debugger origin\'s ' +
             'callback', to);
     t.check(to.indexOf('debugger-api') < 0,
@@ -207,7 +218,8 @@ async function run(t) {
             'and every answer carries frame-ancestors \'none\'');
     const anon = await request(port, { method: 'GET', path: '/api/healthcheck',
                                        headers: { host: host } });
-    t.equal(anon.status, 401, 'an api call with no session is 401');
+    t.equal(anon.status, HttpStatus.UNAUTHORIZED,
+            'an api call with no session is 401');
     t.check(!anon.headers['www-authenticate'],
             'with NO challenge: there is no scheme a caller could answer',
             anon.headers['www-authenticate']);
@@ -225,7 +237,7 @@ async function run(t) {
       path: '/api/healthcheck',
       headers: { host: host, accept: 'application/json',
                  authorization: 'Bearer ' + retiredToken(port) } });
-    t.equal(viaHeader.status, 401,
+    t.equal(viaHeader.status, HttpStatus.UNAUTHORIZED,
             'an access token on Authorization opens nothing — even one an ' +
             'administrator was issued for the retired permission');
     const viaBasic = await request(port, { method: 'GET',
@@ -233,7 +245,7 @@ async function run(t) {
       headers: { host: host, accept: 'application/json',
                  authorization: 'Basic ' +
                    Buffer.from('client:secret').toString('base64') } });
-    t.equal(viaBasic.status, 401,
+    t.equal(viaBasic.status, HttpStatus.UNAUTHORIZED,
             'and a Basic header is not read either: 401 for want of a ' +
             'session, the same answer as no header at all');
 
@@ -246,19 +258,19 @@ async function run(t) {
       headers: { host: host,
                  'content-type': 'application/x-www-form-urlencoded' } },
       'SAMLResponse=abc');
-    t.equal(landing.status, 502,
+    t.equal(landing.status, HttpStatus.BAD_GATEWAY,
             'a SAML response POSTed to /api/samlacs with no credential is ' +
             'NOT refused by the gate — it reaches the forwarder, which says ' +
             'the api is not running');
     const stashed = await request(port, { method: 'GET',
                                           path: '/api/samlresponse?id=1',
                                           headers: { host: host } });
-    t.equal(stashed.status, 401,
+    t.equal(stashed.status, HttpStatus.UNAUTHORIZED,
             'while reading what was stashed IS gated');
     const cb = await request(port, { method: 'GET',
                                      path: '/callback?code=c1&state=s1',
                                      headers: { host: host } });
-    t.check(cb.status === 303 && cb.headers.location ===
+    t.check(cb.status === HttpStatus.SEE_OTHER && cb.headers.location ===
             'http://' + host + '/oauth2_oidc_2.html?code=c1&state=s1',
             'the OAuth landing forwards a GET to the results page on this ' +
             'origin', JSON.stringify(cb.headers.location));
@@ -294,7 +306,7 @@ async function run(t) {
     config.setOverride('admin.openWhenEmpty', 'true');
     try {
       const open = await asked(aliceCookie, 'empty roster');
-      t.equal(open.status, 403,
+      t.equal(open.status, HttpStatus.FORBIDDEN,
               'while neither console role group has a member the debugger ' +
               'refuses everybody, although the console is open to them');
     } finally {
@@ -306,14 +318,15 @@ async function run(t) {
     granted = !grant || grant.ok !== false;
     t.check(granted, 'alice is a console administrator', JSON.stringify(grant));
     const allowed = await asked(aliceCookie, 'alice');
-    t.equal(allowed.status, 200, 'and her session opens the debugger');
+    t.equal(allowed.status, HttpStatus.OK,
+            'and her session opens the debugger');
     const bobCookie = sessionCookieFor('bob');
     const bob = await asked(bobCookie, 'bob');
-    t.equal(bob.status, 403,
+    t.equal(bob.status, HttpStatus.FORBIDDEN,
             'a session for somebody holding no console role is refused');
     const bobPage = await request(port, { method: 'GET', path: '/index.html',
       headers: { host: host, cookie: bobCookie, accept: 'text/html' } });
-    t.check(bobPage.status === 403 &&
+    t.check(bobPage.status === HttpStatus.FORBIDDEN &&
             bobPage.body.indexOf('for administrators') >= 0 &&
             bobPage.body.indexOf('Sign out') >= 0,
             'drawn as a page that says so, with a way to sign out',
@@ -322,7 +335,7 @@ async function run(t) {
       adminRbac.revoke('alice', 'read', { via: 'test', actor: 'test' });
     });
     const revoked = await asked(aliceCookie, 'revoked');
-    t.equal(revoked.status, 403,
+    t.equal(revoked.status, HttpStatus.FORBIDDEN,
             'a role revoked from somebody ALREADY signed in stops working ' +
             'at their next request — the gate asks every time');
     const regrant = inDefault(function () {
@@ -334,24 +347,27 @@ async function run(t) {
     const page = await request(port, { method: 'GET', path: '/',
       headers: { host: host, cookie: aliceCookie } });
     const base = debuggerServer.authorizationBaseOf({ headers: { host: host } });
-    t.equal(page.status, 200, 'an administrator\'s session opens the site');
+    t.equal(page.status, HttpStatus.OK,
+            'an administrator\'s session opens the site');
     t.equal(page.body, '<html><body>STS=' + base + '</body></html>',
             'with this service\'s own base put where the placeholder was');
     const script = await request(port, { method: 'GET', path: '/app.js',
       headers: { host: host, cookie: aliceCookie } });
-    t.check(script.body.indexOf(base) > 0 &&
+    t.check(urls.namesAddress(script.body, base) &&
             script.body.indexOf('__STS_EMBED') < 0 &&
             /javascript/.test(String(script.headers['content-type'])),
             'in a bundle too', script.body);
     const outside = await request(port, { method: 'GET',
       path: '/%2e%2e/secret.txt',
       headers: { host: host, cookie: aliceCookie } });
-    t.check(outside.status === 404 && outside.body.indexOf('outside') < 0,
+    t.check(outside.status === HttpStatus.NOT_FOUND && outside.body
+      .indexOf('outside') < 0,
             'a path that climbs out of the site is not served',
             String(outside.status));
     const put = await request(port, { method: 'PUT', path: '/index.html',
       headers: { host: host, cookie: aliceCookie } });
-    t.equal(put.status, 405, 'and the site is read with GET only');
+    t.equal(put.status, HttpStatus.METHOD_NOT_ALLOWED,
+            'and the site is read with GET only');
 
     // -----------------------------------------------------------------------
     t.log.info('=== E. forwarding ===');
@@ -374,7 +390,7 @@ async function run(t) {
       headers: { host: host, authorization: idpBearer, dpop: proof,
                  cookie: aliceCookie + '; sts_mock_session=def' } });
     const last = seen[seen.length - 1] || { headers: {} };
-    t.equal(fwd.status, 200,
+    t.equal(fwd.status, HttpStatus.OK,
             'an administrator\'s api call is forwarded, whatever ' +
             'Authorization it carries');
     t.equal(last.url, '/ssf/limits?x=1', 'with the /api prefix stripped');
@@ -407,10 +423,93 @@ async function run(t) {
     t.equal(back.headers.location, 'http://' + host + '/saml.html',
             'a Location naming the child\'s configured origin is rewritten ' +
             'to the one the browser is using');
+    // The origin compared parsed (2026-11-20): a text prefix also took a
+    // port or a host that merely began the same way.
+    const moved = debuggerServer.DebuggerServer.rewrittenLocation;
+    t.equal(moved('http://child.invalid:1/a?b=c#d', 'http://child.invalid:1',
+                  'https://dbg.test'), 'https://dbg.test/a?b=c#d',
+            'the child\'s own origin is moved, path, query and fragment kept');
+    t.equal(moved('http://child.invalid:10/a', 'http://child.invalid:1',
+                  'https://dbg.test'), 'http://child.invalid:10/a',
+            'a port that only begins with the child\'s is left alone');
+    t.equal(moved('http://child.invalid.evil/a', 'http://child.invalid',
+                  'https://dbg.test'), 'http://child.invalid.evil/a',
+            'a host that only begins with the child\'s is left alone');
+    t.equal(moved('/saml.html', 'http://child.invalid:1', 'https://dbg.test'),
+            '/saml.html', 'a relative Location goes through unchanged');
+
+    // -----------------------------------------------------------------------
+    // CI run #510: the first /api call after a sign-in found the child being
+    // replaced for a new trust anchor and was answered 502, half a second
+    // before the successor listened.
+    t.log.info('=== F. a child on its way is waited for ===');
+    let up = false;
+    let waitedFor = 0;
+    apiProcess.ready = function () {
+      return up;
+    };
+    apiProcess.transient = function () {
+      return !up;
+    };
+    apiProcess.status = function () {
+      return { state: up ? 'running' : 'replacing',
+               uiUrl: 'http://child.invalid:1', allowList: false,
+               allowedRanges: [] };
+    };
+    apiProcess.whenListening = function (timeoutMs) {
+      waitedFor = timeoutMs;
+      return new Promise(function (resolve) {
+        setTimeout(function () {
+          up = true;
+          resolve(true);
+        }, 300);
+      });
+    };
+    const before = seen.length;
+    const waited = await request(port, { method: 'GET',
+      path: '/api/healthcheck', headers: { host: host, cookie: aliceCookie } });
+    t.equal(waited.status, HttpStatus.OK,
+            'a call that finds the child being replaced is held until the ' +
+            'successor listens, and then forwarded', waited.body.slice(0, 200));
+    t.equal(seen.length - before, 1, 'reaching the api exactly once');
+    t.equal(waitedFor,
+            Number(config.value('debugger.proxyTimeoutS')) * 1000,
+            'having waited within the call\'s own debugger.proxyTimeoutS');
+    up = false;
+    apiProcess.whenListening = function () {
+      return Promise.resolve(false);
+    };
+    apiProcess.retryAfterS = function () {
+      return 7;
+    };
+    const late = await request(port, { method: 'GET',
+      path: '/api/healthcheck', headers: { host: host, cookie: aliceCookie } });
+    t.equal(late.status, HttpStatus.SERVICE_UNAVAILABLE,
+            'one still on its way at the end of that bound is a handled 503',
+            late.body.slice(0, 200));
+    t.equal(late.headers['retry-after'], '7',
+            'with Retry-After from the api process');
+    t.check(late.body.indexOf('STS-DBG') < 0,
+            'and no error code in what the client reads');
+    apiProcess.transient = function () {
+      return false;
+    };
+    apiProcess.status = function () {
+      return { state: 'given-up', lastError: 'boom',
+               uiUrl: 'http://child.invalid:1', allowList: false,
+               allowedRanges: [] };
+    };
+    const gone = await request(port, { method: 'GET',
+      path: '/api/healthcheck', headers: { host: host, cookie: aliceCookie } });
+    t.equal(gone.status, HttpStatus.BAD_GATEWAY,
+            'while one that is not coming — given up — is still 502 at once');
   } finally {
     apiProcess.ready = saved.ready;
     apiProcess.socketPath = saved.socketPath;
     apiProcess.status = saved.status;
+    apiProcess.transient = saved.transient;
+    apiProcess.whenListening = saved.whenListening;
+    apiProcess.retryAfterS = saved.retryAfterS;
     config.clearOverride('admin.openWhenEmpty');
     if (granted) {
       inDefault(function () {

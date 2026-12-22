@@ -42,6 +42,7 @@
 const assert = require("assert");
 const https = require("https");
 const tls = require("tls");
+const serviceTrust = require("../tools/service_trust.js");
 const net = require("net");
 const fs = require("fs");
 const os = require("os");
@@ -49,6 +50,8 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 const credentials = require("../tools/pep-credential.js");
 const portal = require("./portal_signin.js");
+const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 // The root section 4 posts. Removed when the job finishes, pass or fail
 // (#335). The truststore is service-wide and holds 32. tests/CLAUDE.md.
 const addedAnchors = [];
@@ -154,7 +157,7 @@ async function settingValue(key) {
   log.debug("Entering settingValue(). " + key);
   const answer = await get("/admin-api/config",
                            { Authorization: "Bearer " + token() });
-  assert.strictEqual(answer.status, 200,
+  assert.strictEqual(answer.status, HttpStatus.OK,
     "GET /admin-api/config answered " + answer.status + " " +
     answer.body.slice(0, 200));
   const json = answer.json || {};
@@ -245,9 +248,9 @@ function pipelined(requests, options) {
       host: HOST, port: PORT, servername: net.isIP(HOST) ? undefined : HOST,
       cert: opts.certPem, key: opts.keyPem, session: opts.session,
       // What is asserted is the session and the client certificate; the
-      // server's certificate is not verified here, as in
-      // `sts_global_logout.js`.
-      rejectUnauthorized: false
+      // server's certificate is verified as well (tools/service_trust.js),
+      // as in `sts_global_logout.js`.
+      ca: serviceTrust.trustedCa()
     }, function () {
       reused = socket.isSessionReused();
       const text = requests.map(function (one, i) {
@@ -290,7 +293,7 @@ async function keepAlive() {
   const answer = await get("/.well-known/openid-configuration");
   check("the main port answers a kept-alive request with Keep-Alive: " +
         "timeout=" + want, function () {
-    assert.strictEqual(answer.status, 200);
+    assert.strictEqual(answer.status, HttpStatus.OK);
     const header = String(answer.headers["keep-alive"] || "");
     const seen = Number((header.match(/timeout=(\d+)/) || [])[1]);
     assert.strictEqual(seen, want,
@@ -316,7 +319,7 @@ async function pipelining() {
     assert.strictEqual(got.responses.length, 3,
       "answers read: " + got.responses.length);
     got.responses.forEach(function (r) {
-      assert.strictEqual(r.status, 200, "an answer was " + r.status);
+      assert.strictEqual(r.status, HttpStatus.OK, "an answer was " + r.status);
     });
     assert.ok(got.responses[0].json && got.responses[0].json.issuer &&
               got.responses[0].json.userinfo_endpoint,
@@ -387,7 +390,7 @@ async function resumption() {
                             attributes: {
                               givenName: "Pooling", sn: "pooling-" + STAMP,
                               mail: "pooling-" + STAMP + "@pooling.test" } });
-  assert.strictEqual(made.status, 200,
+  assert.strictEqual(made.status, HttpStatus.OK,
     "POST /admin-api/users/create answered " + made.status + " " +
     made.text.slice(0, 200));
   // AND THE CERTIFICATE STORED ON THAT ENTRY (#1061, rcbj 2026-10-27): an
@@ -396,7 +399,7 @@ async function resumption() {
   const stored = await post("/admin-api/users/add-certificate",
                             { user: "pooling-" + STAMP,
                               certificate: pki.leaf.pem });
-  assert.strictEqual(stored.status, 200,
+  assert.strictEqual(stored.status, HttpStatus.OK,
     "POST /admin-api/users/add-certificate answered " + stored.status + " " +
     stored.text.slice(0, 200));
   // Recorded before it is posted (#1307): an add applied but answered late
@@ -404,7 +407,7 @@ async function resumption() {
   credentials.recordAnchor(addedAnchors, pki.anchorPem);
   const added = await post("/admin-api/tls/trust/add",
                            { certificates: pki.anchorPem });
-  assert.strictEqual(added.status, 200,
+  assert.strictEqual(added.status, HttpStatus.OK,
     "adding the test Root through POST /admin-api/tls/trust/add answered " +
     added.status + " " + added.text.slice(0, 200));
   // Its add answered 2xx, so a later "not held" is a node behind (#1307).
@@ -536,15 +539,34 @@ async function revocationOutlivesNoSession() {
   const person = "pooling-revoked-" + STAMP;
   const password = "Pooling-Revoked-" + STAMP + "-1";
   const made = await post("/admin-api/users/create", {
-    username: person, invent: false, credential: "password", password: password,
+    username: person, invent: false, credential: "password",
+    password: ownPassword.temporaryFor(password),
     attributes: { givenName: "Pooling", sn: person,
                   mail: person + "@pooling.test" } });
-  assert.strictEqual(made.status, 200, made.text.slice(0, 300));
+  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 300));
+  // Temporary, then the person's own (#2160, `own_password.js`).
+  await ownPassword.ownPassword(base, person, password,
+    async function setOwn(who, value) {
+      log.debug("Entering setOwn(). " + who);
+      const r = await post("/admin-api/users/set-password",
+                           { user: who, password: value });
+      let json = null;
+      try {
+        json = JSON.parse(r.text);
+      } catch (e) {
+        log.debug("Caught in setOwn(): " + ((e && e.message) || e));
+        // Not JSON; the status carries the refusal.
+        json = null;
+      }
+      log.debug("Leaving setOwn(). " + r.status);
+      return { status: r.status, json: json };
+    });
   const browser = await portal.signInToThePortal(base, person, null,
                                                  { password: password });
   const issued = await browser.act("/portal/signing-key",
     { action: "generate-tls-client", label: "pooling", key_alg: "ec-p256" });
-  assert.strictEqual(issued.status, 200, String(issued.text).slice(0, 300));
+  assert.strictEqual(issued.status, HttpStatus.OK, String(issued.text).slice(0,
+    300));
   const fresh = issued.json.view.fresh;
   const fileText = function (file) {
     log.debug("Entering fileText().");
@@ -603,7 +625,8 @@ async function revocationOutlivesNoSession() {
   const revoked = await browser.act("/portal/signing-key",
     { action: "revoke-tls-client", serial: fresh.issued.serialHex,
       reason: "keyCompromise" });
-  assert.strictEqual(revoked.status, 200, String(revoked.text).slice(0, 300));
+  assert.strictEqual(revoked.status, HttpStatus.OK, String(revoked.text)
+    .slice(0, 300));
   const started = Date.now();
   const refusedOn = new Set();
   const stillSignedAfterRefusal = [];

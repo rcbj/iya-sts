@@ -36,6 +36,9 @@ model OAuthClient {
   @fromAttr(#{attr: "oauthResponseType"})
   responseTypes?: string[];
 
+  @fromAttr(#{attr: "oauthResponseMode"})
+  `responseModes`?: string[];
+
   @fromAttr(#{attr: "oauthTokenEndpointAuthMethod"})
   tokenEndpointAuthMethods?: string[];
 
@@ -360,6 +363,12 @@ model OAuthClient {
   @fromAttr(#{attr: "oauthTosUri"})
   `tosUri`?: string;
 
+  @fromAttr(#{attr: "oauthLocalizedClientMetadata"})
+  `localizedClientMetadata`?: string[];
+
+  @fromAttr(#{attr: "oauthLocalizedDescription"})
+  `localizedDescription`?: string[];
+
   @fromAttr(#{attr: "oauthTokenExchangeRefreshToken"})
   `tokenExchangeRefreshToken`?: string;
 }
@@ -662,6 +671,9 @@ model Application {
   @fromAttr(#{attr: "appAuthzenCallbackUri"})
   `authzenCallbackUri`?: string[];
 
+  @fromAttr(#{attr: "appAuthzenCallbackConfig"})
+  `authzenCallbackConfig`?: string[];
+
   @fromAttr(#{attr: "appSoftwareStatementIssuer"})
   `softwareStatementIssuer`?: string;
 
@@ -770,6 +782,9 @@ model Application {
   @fromAttr(#{attr: "umaOwnsResources"})
   `umaOwnsResources`?: string;
 
+  @fromAttr(#{attr: "appDynamicRoleSelection"})
+  `appDynamicRoleSelection`?: string;
+
   @embedded
   `verifiableCredentialPartner`?: VerifiableCredentialPartner;
 
@@ -831,6 +846,66 @@ model WsTrustRelyingParty {
 
   @fromAttr(#{attr: "wstrustJwtScope"})
   `jwtScope`?: string[];
+
+  @fromAttr(#{attr: "wstrustEncryptRequest"})
+  `encryptRequest`?: string;
+
+  @fromAttr(#{attr: "wstrustAcceptEncryptedElements"})
+  `acceptEncryptedElements`?: string;
+
+  @fromAttr(#{attr: "wstrustEncryptRequestElements"})
+  `requestElements`?: string[];
+
+  @fromAttr(#{attr: "wstrustEncryptResponse"})
+  `encryptResponse`?: string;
+
+  @fromAttr(#{attr: "wstrustEncryptResponseElements"})
+  `responseElements`?: string[];
+
+  @fromAttr(#{attr: "wstrustEncryptionAlgorithm"})
+  `encryptionAlgorithm`?: string;
+
+  @fromAttr(#{attr: "wstrustEncryptionCertificate"})
+  `encryptionCertificate`?: string;
+
+  @fromAttr(#{attr: "wstrustKeyTransportAlgorithm"})
+  `keyTransportAlgorithm`?: string;
+
+  @fromAttr(#{attr: "wstrustResponseRecipientXPath"})
+  `responseRecipientXPath`?: string;
+
+  @fromAttr(#{attr: "wstrustSignRequest"})
+  `signRequest`?: string;
+
+  @fromAttr(#{attr: "wstrustSignRequestElements"})
+  `signRequestElements`?: string[];
+
+  @fromAttr(#{attr: "wstrustSignResponse"})
+  `signResponse`?: string;
+
+  @fromAttr(#{attr: "wstrustSignResponseElements"})
+  `signResponseElements`?: string[];
+
+  @fromAttr(#{attr: "wstrustResponseProtectionOrder"})
+  `responseProtectionOrder`?: string;
+
+  @fromAttr(#{attr: "wstrustEncryptSignature"})
+  `encryptSignature`?: string;
+
+  @fromAttr(#{attr: "wstrustRecipientIgnoresKeyUsage"})
+  `recipientIgnoresKeyUsage`?: string;
+
+  @fromAttr(#{attr: "wstrustDecryptionCertificate"})
+  `decryptionCertificate`?: string;
+
+  @fromAttr(#{attr: "wstrustDecryptionCertificateChain"})
+  `decryptionCertificateChain`?: string;
+
+  @fromAttr(#{attr: "wstrustDecryptionPrivateKey", secret: true})
+  `decryptionPrivateKey`?: string;
+
+  @fromAttr(#{attr: "wstrustDecryptionKeySource"})
+  `decryptionKeySource`?: string;
 }
 
 @domain(#{

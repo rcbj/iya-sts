@@ -140,12 +140,14 @@
 // ---------------------------------------------------------------------------
 
 import helpers = require('./helpers');
+import CsvCell = require('./csv_cell');
 import errorCodes = require('./error_codes');
 import realms = require('./realms');
 import credentials = require('./credentials');
 import config = require('./config');
 import replication = require('../persistence/persistence_replication');
 import InstanceSlot = require('./instance_slot');
+import algorithmRegistry = require('./crypto_impl/algorithm_registry');
 
 type Json = any;
 
@@ -241,17 +243,18 @@ const KINDS = ['post-quantum-only', 'classical-only', 'both', 'none'];
 const LISTS = KINDS.concat(['holding', 'algorithm', 'model']);
 
 // How many holders the recount reads between two `stillOwner()` questions.
-const RECOUNT_SLICE = 5000;
+import CommonProperties = require('./properties');
+const RECOUNT_SLICE = CommonProperties.RECOUNT_SLICE;
 // How many entries one list request may read before it stops and says so.
-const LIST_SCAN = 20000;
+const LIST_SCAN = CommonProperties.LIST_SCAN;
 // How many members a group or profile filter reads.
-const POPULATION_LIMIT = 50000;
+const POPULATION_LIMIT = CommonProperties.POPULATION_LIMIT;
 // How many rows an export carries at most.
-const EXPORT_LIMIT = 100000;
+const EXPORT_LIMIT = CommonProperties.EXPORT_LIMIT;
 // THE MODEL TABLE IS BOUNDED. An AAGUID is what an authenticator says it
 // is, so a table keyed by it is a table a client can grow: past this many
 // distinct AAGUIDs a row folds the rest into `(other)`.
-const MAX_MODELS = 1000;
+const MAX_MODELS = CommonProperties.MAX_MODELS;
 // The page sizes a list offers, the first the default.
 const PER_DEFAULT = 50;
 const PER_MAX = 500;
@@ -261,9 +264,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // day; past this many profiles the rest are named in the row as skipped,
 // so a realm with hundreds of profiles does not turn the daily recount
 // into hundreds of population reads.
-const HISTORY_PROFILES = 25;
+const HISTORY_PROFILES = CommonProperties.HISTORY_PROFILES;
 // The retention when the setting cannot be read: `config.js`'s default.
-const HISTORY_DAYS_DEFAULT = 400;
+const HISTORY_DAYS_DEFAULT = CommonProperties.HISTORY_DAYS_DEFAULT;
 
 // The baseline is the latest count, whole: an ASSIGNMENT.
 const baselineStore = realms.map({ persist: BASELINE_HANDLE });
@@ -274,7 +277,12 @@ const baselineStore = realms.map({ persist: BASELINE_HANDLE });
 // by itself make a request one that wrote.
 const changesStore = realms.map({ persist: CHANGES_HANDLE, merge: 'own',
                                   contributionsOnRead: true,
-                                  observation: true });
+                                  observation: true,
+                                  // One row every enrolment writes (#1590);
+                                  // the daily recount corrects a count of
+                                  // one that was rolled back.
+                                  independent: 'a tally of what was done, ' +
+                                    'which the recount corrects' });
 // THE HISTORY (#1109): one row per UTC day, keyed `yyyy-mm-dd`, whole-valued
 // as the baseline is (a later recount the same day replaces the day's row).
 // The handle is written out rather than named by the constant above, so
@@ -459,9 +467,13 @@ class PasskeyReport {
     // A `|` would split the facet. No algorithm this service names has
     // one; one it does not is still one row.
     const name = String(leaf.algorithm).split('|').join('/');
+    // The hybrids (#2634) at their provisional identifiers, from the one
+    // table that holds them, so a renumbering reaches this facet too.
+    const hybrid = algorithmRegistry.provisionalCoseIds().ids[name];
     const coseAlg = name === 'ML-DSA-44' ? -48
       : (name === 'ML-DSA-65' ? -49
-         : (name === 'ML-DSA-87' ? -50 : null));
+         : (name === 'ML-DSA-87' ? -50
+            : (typeof hybrid === 'number' ? hybrid : null)));
     return { algorithm: name, coseAlg: coseAlg,
              postQuantum: leaf.postQuantum === true };
   }
@@ -534,13 +546,34 @@ class PasskeyReport {
   // code style allows, stated as it requires.
   // Adds `from` into `into`, times `sign`; a zero is dropped. A model past
   // MAX_MODELS distinct AAGUIDs is folded into `(other)`.
+  //
+  // A KEY FACET OF THE `classical` LANE IS ADDED AS `primary` (#2444). The
+  // person's own lane was called `classical` until then, so a baseline or a
+  // change row persisted before it carries `k|<alg>|<cose>|classical`, and a
+  // change noted after it the same key as `...|primary`: summed apart, the
+  // one key would be two rows and a removal would leave the old one counted.
   private static addCounts(into: Record<string, number>,
                            from: Record<string, number>, sign: number): void {
+    // The sum it adds to may be such a row too, so its old names are moved
+    // first: a row holding both spellings of one key is never written back.
+    Object.keys(into).forEach(function (facet) {
+      if (facet.indexOf('k|') === 0 && /\|classical$/.test(facet)) {
+        const key = facet.slice(0, -'classical'.length) + 'primary';
+        const n = (into[key] || 0) + Number(into[facet] || 0);
+        delete into[facet];
+        if (n === 0) {
+          delete into[key];
+        } else {
+          into[key] = n;
+        }
+      }
+    });
     let models = Object.keys(into).filter(function (k) {
       return k.indexOf('m|') === 0;
     }).length;
     Object.keys(from || {}).forEach(function (facet) {
-      let key = facet;
+      let key = facet.indexOf('k|') === 0 && /\|classical$/.test(facet)
+        ? facet.slice(0, -'classical'.length) + 'primary' : facet;
       if (facet.indexOf('m|') === 0 && into[facet] === undefined) {
         if (models >= MAX_MODELS) {
           const parts = facet.split('|');
@@ -690,6 +723,8 @@ class PasskeyReport {
                   Date.now() || ((rank[target] || 0) >
                     (rank[evidence.hashAlgorithm || 'sha256'] || 1)));
               } catch (e) {
+                log.debug("Caught in PasskeyReport.recountAsync(): " +
+                          ((e && e.message) || e));
                 return false;
               }
             })) {
@@ -1020,7 +1055,7 @@ class PasskeyReport {
     const attestation: Json[] = [];
     let keys = 0;
     let pqKeys = 0;
-    const lanes: Record<string, number> = { classical: 0, pqc: 0 };
+    const lanes: Record<string, number> = { primary: 0, pqc: 0 };
     Object.keys(counts).forEach(function (facet: string): void {
       const value = Math.max(0, Number(counts[facet] || 0));
       if (!value) {
@@ -1359,8 +1394,11 @@ class PasskeyReport {
     helpers.log.debug("Leaving PasskeyReport.listOf().");
     return { list: LISTS.indexOf(name) >= 0 ? name : 'holding',
              algorithm: String(q.algorithm || '').trim(),
-             lane: q.lane === 'pqc' || q.lane === 'classical'
-               ? String(q.lane) : '',
+             // `classical` is the primary lane's name before #2444, and a
+             // link drawn by an older page still names it.
+             lane: q.lane === 'pqc' ? 'pqc'
+               : (q.lane === 'primary' || q.lane === 'classical'
+                 ? 'primary' : ''),
              // `unreported` is the list of keys whose authenticator named
              // no model.
              aaguid: aaguid === 'unreported' ? '' : aaguid,
@@ -1547,23 +1585,13 @@ class PasskeyReport {
              body: body, rows: out.length, truncated: truncated };
   }
 
-  // Hot path (once per person a recount, a list or an export reads, which
-  // is every holder of a realm): no Entering/Leaving pair, the exception the
-  // code style allows, stated as it requires.
-  // A CSV cell. A value a spreadsheet would read as a formula (=, +, -, @,
-  // a tab or a carriage return first) is quoted with an apostrophe in front:
-  // a username is chosen by whoever registered it.
-  private static csvCell(value: unknown): string {
-    const text = String(value === null || value === undefined ? '' : value);
-    const safe = /^[=+\-@\t\r]/.test(text) ? '\'' + text : text;
-    return /[",\r\n]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"'
-                                 : safe;
-  }
-
   // The export as CSV: one row per person.
   private static csvOf(rows: Json[]): string {
     helpers.log.debug("Entering PasskeyReport.csvOf().");
-    const cell = PasskeyReport.csvCell;
+    // Every cell through the shared helper (#2138): a username is chosen by
+    // whoever registered it, so a leading =, +, -, @, tab, CR or NUL gets a
+    // single quote in front. The count is a number and is left alone.
+    const cell = CsvCell.of;
     const lines = ['username,dn,kind,passkeys,algorithms,lanes,aaguids,' +
                    'models'];
     rows.forEach(function (r: Json) {

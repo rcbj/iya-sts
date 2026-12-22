@@ -28,24 +28,39 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 
 const PINS = {
+  // #2524 adds every post-quantum JWS algorithm to both documents'
+  // dpop_signing_alg_values_supported, and changes no other list.
   'discovery': {
     'path': '/.well-known/openid-configuration',
     'lists': 16,
-    'pin': 'b10c8804b9157b28e888c7c97be8163d'
+    // #2545 (2026-12-08) adds ML-DSA-65-ES384 to every JWS list. It was
+    // '7ee1201af031b9c1d4930f86130fee30'.
+    'pin': '50d745f0ae0d8ff8df894b0459baf59a'
   },
   'authorizationServer': {
     'path': '/.well-known/oauth-authorization-server',
     'lists': 12,
-    'pin': 'b48c5bfdc4f95de7a137a15c3eab659d'
+    // #2545 (2026-12-08) adds ML-DSA-65-ES384 to every JWS list. It was
+    // 'fae34a5d870d32652e6b0985fc50bcdd'.
+    'pin': 'f7b5e73110bd9a2b72ed622d9a2e133c'
   },
+  // #1862 adds IdentityCredentialMdoc: the COSE signing list and the
+  // two proof-signing lists, three lists this pin did not count.
+  // #2529 moves oid4vci.credentialSigningAlgorithm's default from RS256 to
+  // ES384 (CNSA 1.0), which credential_signing_alg_values_supported names:
+  // re-pinned on purpose. The two documents above do not move.
   'credentialIssuer': {
     'path': '/.well-known/openid-credential-issuer',
-    'lists': 16,
-    'pin': '254bca2e4730829edb5445152b747a22'
+    'lists': 19,
+    // #2545 (2026-12-08) adds ML-DSA-65-ES384 to every JWS list. It was
+    // '5fc6614d45f038ddd50307949225380a' after #2529.
+    'pin': '28ba04af88281058879d3c3563034fc2'
   }
 };
 
-const JWKS_SHAPE = [
+// #1392 publishes a next key beside each current signer. The next signing
+// keys follow the current signing block and precede the encryption keys.
+const JWKS_SIGNING = [
   ['RSA', '', 'sig', ''],
   ['EC', 'ES256', 'sig', 'P-256'],
   ['EC', 'ES384', 'sig', 'P-384'],
@@ -58,13 +73,16 @@ const JWKS_SHAPE = [
   ['AKP', 'SLH-DSA-SHAKE-128s', 'sig', ''],
   ['AKP', 'ML-DSA-44-ES256', 'sig', ''],
   ['AKP', 'ML-DSA-65-ES256', 'sig', ''],
+  ['AKP', 'ML-DSA-65-ES384', 'sig', ''],
   ['AKP', 'ML-DSA-87-ES384', 'sig', ''],
   ['AKP', 'ML-DSA-44-Ed25519', 'sig', ''],
   ['AKP', 'ML-DSA-65-Ed25519', 'sig', ''],
-  ['AKP', 'ML-DSA-87-Ed448', 'sig', ''],
+  ['AKP', 'ML-DSA-87-Ed448', 'sig', '']
+];
+const JWKS_SHAPE = JWKS_SIGNING.concat(JWKS_SIGNING, [
   ['RSA', '', 'enc', ''],
   ['EC', '', 'enc', 'P-256']
-];
+]);
 
 function childMain() {
   const ROOT_DIR = process.env.SPM_ROOT;

@@ -73,22 +73,14 @@
 // ---------------------------------------------------------------------------
 // THE SECOND HALF: THE PROTOCOL JOBS, AGAINST THE WORKING TREE.
 //
-// These drive a RUNNING service over HTTP. Some are copies of the parent
-// project's — a protocol test is written in ../id-proto-debugger/tests/ by the
-// decision the root CLAUDE.md argues, and over there it drives the `sts/`
-// gitlink, which is pinned — and most are this repository's own (`local:
-// true`). So this runner drives THIS WORKING TREE instead: a container a
-// launcher built from it, or a throwaway copy it starts on ports of its own —
-// the same jobs, the code you just edited, no submodule bump.
+// These drive a RUNNING service over HTTP. They are maintained here since
+// #430 (2026-10-23); some began as copies of the parent project's. This
+// runner drives THIS WORKING TREE: a container a launcher built from it, or
+// a throwaway copy it starts on ports of its own.
 //
-// WHICH jobs is LISTED, in tests/protocol/MANIFEST.js. It was DERIVED from the
-// parent's own runner until the jobs were vendored on 2026-08-28; that
+// WHICH jobs is LISTED, in tests/protocol/MANIFEST.js. It was DERIVED from
+// the parent's own runner until the jobs were copied in on 2026-08-28; that
 // manifest's header says why a derivation stopped being possible.
-//
-// A copied job may be AHEAD of this tree — their suite is developed against
-// their own checkout — and it then fails here naming a feature this tree does
-// not have. That is information rather than a fault in this runner, and the
-// report says which side each job came from so it can be read that way.
 //
 // ---------------------------------------------------------------------------
 // THE DEFAULT IS THE WHOLE SET, SINCE 2026-08-28, AND THAT REVERSES WHAT THIS
@@ -108,11 +100,11 @@
 //
 // So the whole set runs unless it is turned off. What that costs is about a
 // minute instead of three seconds, and — until the same day — a parent
-// checkout beside this one. THAT SECOND COST IS GONE: the protocol jobs are
-// VENDORED into tests/protocol/ and are this repository's own files
-// now, so there is no checkout that can be missing and no job that can
-// silently not run. See tests/protocol/MANIFEST.js for what is copied, what is
-// this repository's own, and why the copies are not edited here.
+// checkout beside this one. THAT SECOND COST IS GONE: the protocol jobs
+// live in tests/protocol/ and are maintained here since #430 (2026-10-23),
+// so there is no checkout that can be missing and no job that can silently
+// not run. See tests/protocol/MANIFEST.js for what began as a copy and what
+// was written here.
 //
 // `--no-protocol` is the way back to the old default, and the report says so
 // in its own banner rather than leaving a green page to be read as more than
@@ -154,11 +146,11 @@
 //                          them out.
 //   --no-protocol          the same as --protocol=off.
 //   --parent=<dir>         ACCEPTED AND IGNORED. It named the checkout the
-//                          protocol jobs were read out of, and since they are
-//                          vendored into tests/protocol/ there is no such
-//                          checkout. It is still parsed so that a script or a
-//                          habit passing it does not die on an unknown option;
-//                          tools/vendor-check.js is what takes it now.
+//                          protocol jobs were read out of, and since #430
+//                          (2026-10-23) nothing syncs them: they are
+//                          maintained in tests/protocol/. It is still parsed
+//                          so that a script or a habit passing it does not
+//                          die on an unknown option.
 //   --service-url=<url>    DRIVE A SERVICE SOMEBODY ELSE STARTED, at this URL,
 //                          instead of starting a throwaway one. This is how
 //                          ./local-run-tests.sh handed over the CONTAINER it
@@ -233,9 +225,10 @@
 //   STS_TEST_CONFIG_FILE
 //                   the appconfig file that service reads (default
 //                   ./env/local.js, resolved by tests/tools/service.js). It is
-//                   the OTHER half of the log level: the vendored modules
-//                   under common/crypto_impl/ build their loggers from this file
-//                   and never see STS_LOG_LEVEL, so a quiet run needs both.
+//                   the OTHER half of the log level: the engines under
+//                   common/crypto_impl/ (this service's own since #1280)
+//                   build their loggers from this file and never see
+//                   STS_LOG_LEVEL, so a quiet run needs both.
 //                   ./run-coverage.sh sets it from the level.
 //   COVERAGE=true   collect V8 coverage from every job AND from the throwaway
 //                   service, then render it. `./run-coverage.sh` is the way in.
@@ -257,17 +250,25 @@ const bunyan = require('bunyan');
 
 const service = require('./service');
 const trust = require('./trust');
+const serviceTrust = require('./service_trust');
 const manifest = require('../protocol/MANIFEST.js');
 const coverage = require('./coverage-report');
+// Not common/http_status: this file also runs where only that module's
+// .ts exists (a checkout on the host or a CI runner, /repo inside a
+// container, or an image built from its own directory alone), and node
+// cannot load it there. The values are that class's.
+const HttpStatus = { OK: 200 };
 
 // A JOB THAT DECLINES TO RUN says so on a line of its own and exits with
 // this code: `tests/protocol/expectation.js`'s declineToRun(), whose two
-// constants these must match (it is a vendored helper, so it is read rather
-// than required here: a require would run nothing, but the rule for that
-// directory is to take nothing from it that a job does not).
+// constants these must match. They are copied here rather than required.
+// The jobs are maintained here since #430, and this runner does not load a
+// protocol helper just to read two constants.
 const SELF_SKIP_EXIT = 42;
 const SELF_SKIP_MARKER = '===== SELF-SKIP: ';
 const adminApiToken = require('./admin-api-token');
+const realmLedger = require('./realm-ledger');
+const clusterRestart = require('./cluster-restart');
 
 const { testFiles } = require('../run');
 
@@ -369,7 +370,7 @@ function parseArgs(argv) {
 
 // The environments of the OTHER services in the parent's stack. A job naming
 // any of them needs more than a lone mock, so it is not one of ours.
-const OTHER_SERVICE_ENV =
+const _OTHER_SERVICE_ENV =
   /process\.env\.(WALTID[A-Z_]*|KEYCLOAK[A-Z_]*|DEBUGGER_BASE_URL|API_[A-Z_]*|WSFED_[A-Z_]*|STS_TEST_POSTGRES_URL|MOCK_STS_DIR)/;
 // A job that drives a BROWSER, and — separately — one that drives the
 // DEBUGGER'S OWN SITE.
@@ -460,9 +461,9 @@ function stackDeploymentVariables() {
 
 const STACK_ENV = stackDeploymentVariables();
 
-const SELENIUM_REQUIRE = /require\(\s*["']selenium-webdriver/;
-const DEBUGGER_SITE = /localhost:3000|127\.0\.0\.1:3000/;
-const NEEDS_THE_MOCK = /WSTRUST_STS_URL|OID4VCI_ISSUER_URL/;
+const _SELENIUM_REQUIRE = /require\(\s*["']selenium-webdriver/;
+const _DEBUGGER_SITE = /localhost:3000|127\.0\.0\.1:3000/;
+const _NEEDS_THE_MOCK = /WSTRUST_STS_URL|OID4VCI_ISSUER_URL/;
 
 // ---------------------------------------------------------------------------
 // The protocol jobs, as tests/protocol/MANIFEST.js lists them — the copies of
@@ -528,13 +529,13 @@ function vendoredJobs(options) {
 // ---------------------------------------------------------------------------
 // THE TEST DEPENDENCIES, and why their absence is a FAILURE rather than a skip.
 //
-// The vendored jobs need `commander` and `selenium-webdriver`, which live in
+// The protocol jobs need `commander` and `selenium-webdriver`, which live in
 // tests/package.json rather than the root one — see that file for the .npmrc
 // reason. A checkout that has not run `npm install --prefix tests` therefore
 // has jobs that cannot LOAD, and node reports that as MODULE_NOT_FOUND at
 // startup: a non-zero exit, so the runner already calls it a failure.
 //
-// This check exists to make that failure READABLE. Every vendored job dying
+// This check exists to make that failure READABLE. Every protocol job dying
 // with a stack trace about `commander` is a wall of noise that names a package
 // and not a command; one line naming the command, before anything is spawned,
 // is the difference between a five-second fix and an afternoon.
@@ -627,7 +628,9 @@ const SAML_PEER_URLS = {
   keycloak: 'SAML_PEER_KEYCLOAK_URL'
 };
 
-async function refreshTrust(url, current) {
+// `options` is tools/trust.js's (the revocation listener's port, for a
+// service this runner started: trustOptions()).
+async function refreshTrust(url, current, options) {
   log.debug('Entering refreshTrust().');
   let pem = '';
   let read = null;
@@ -635,7 +638,7 @@ async function refreshTrust(url, current) {
     // readTrust() rather than fetchCertificate() since 2026-09-14: the same
     // one fetch in every mode but `cluster`, where it gathers every node's
     // leaf — see its header in tools/trust.js.
-    read = await trust.readTrust(url);
+    read = await trust.readTrust(url, 0, options);
     pem = read.pem;
   } catch (e) {
     // NOT fatal and named rather than swallowed: the service may be mid-restart
@@ -1097,10 +1100,9 @@ function writeHtml(runDir, results, meta) {
         ? 'a CONTAINER built from this tree by <code>docker-compose.yml</code>'
         : 'a throwaway in-process instance') +
       ' on <code>' +
-      escapeHtml(meta.serviceUrl || '?') + '</code>. They are byte-identical ' +
-      'copies of the parent project\'s jobs and are not edited here; ' +
-      '<code>node tests/tools/vendor-check.js</code> reports drift when ' +
-      'both checkouts are present.';
+      escapeHtml(meta.serviceUrl || '?') + '</code>. They began as copies ' +
+      'of the parent project\'s jobs and are maintained here since #430; ' +
+      'nothing syncs them.';
   } else if (meta.protocolWhy) {
     html += ' Protocol jobs were not run: ' + escapeHtml(meta.protocolWhy) +
       '.';
@@ -1265,14 +1267,14 @@ const USAGE = (function () {
 // caller cannot act on because the fix is the fetch this runner is about to
 // make.
 //
-// `rejectUnauthorized: false` is right HERE and nowhere else in this suite: the
-// question is whether the port answers, not whether it is trustworthy. The jobs
-// themselves get a real anchor — see tests/tools/trust.js — so an assertion
-// about a certificate is still made against one.
+// VERIFIED SINCE 2026-11-20, and the question is still whether the port
+// answers. The probe dials over the anchors tools/trust.js would try first —
+// the system's roots and the bundle this process holds, once it holds one —
+// and a handshake THIS client refused counts as an answer: a server that
+// sent a certificate is listening on that scheme, which is all this asks.
+// No request is sent over a connection that did not verify; the JOBS get a
+// real anchor (tools/trust.js), and so does this process once it has one.
 //
-// The status is what comes back rather than a boolean, because the caller
-// distinguishes "answered with something" from "nothing there" and 0 is how
-// the second says so.
 function probe(url) {
   log.debug("Entering probe().");
   log.debug("Leaving probe().");
@@ -1285,19 +1287,34 @@ function probe(url) {
       resolve(0);
       return;
     }
-    const mod = target.protocol === 'https:' ? require('https') :
-                require('http');
-    const req = mod.get({
+    const secure = target.protocol === 'https:';
+    const mod = secure ? require('https') : require('http');
+    const options = {
       host: target.hostname,
-      port: target.port || (target.protocol === 'https:' ? 443 : 80),
+      port: target.port || (secure ? 443 : 80),
       path: target.pathname + target.search,
-      rejectUnauthorized: false,
       timeout: 5000
-    }, function (res) {
+    };
+    if (secure) {
+      options.ca = probeAnchors();
+      // A fresh connection: the global agent pools by its options, and a
+      // probe is one request.
+      options.agent = false;
+    }
+    const req = mod.get(options, function (res) {
       res.resume();
       resolve(res.statusCode || 0);
     });
-    req.on('error', function () {
+    req.on('error', function (e) {
+      log.debug("Caught in a callback in probe(): " +
+                ((e && e.message) || e));
+      if (serviceTrust.isUntrusted(e)) {
+        // ANSWERED: the server completed its half of the handshake with a
+        // certificate this client does not trust yet. 1 rather than a
+        // status, since no request was sent.
+        resolve(1);
+        return;
+      }
       resolve(0);
     });
     req.on('timeout', function () {
@@ -1326,6 +1343,36 @@ function probe(url) {
 // service's ROOT and this asks for `/`, which any of the redirects and shells
 // this service serves may answer with. What is being distinguished here is a
 // socket that answers from one that does not.
+// The anchors probe() verifies against: the system's roots and, once this
+// process holds the run's bundle (useBundle()), the service's chain.
+function probeAnchors() {
+  log.debug("Entering probeAnchors().");
+  let held = [];
+  if (serviceTrust.bundlePath()) {
+    try {
+      held = serviceTrust.ca();
+    } catch (e) {
+      // Named and not yet written: the system's roots alone, and a refused
+      // handshake still counts as an answer.
+      log.debug("Caught in probeAnchors(): " + ((e && e.message) || e));
+      held = [];
+    }
+  }
+  log.debug("Leaving probeAnchors(). " + held.length + " held.");
+  return require('tls').rootCertificates.concat(held);
+}
+
+// What tools/trust.js is told about a service: the revocation listener's
+// port when this runner started it on a block of its own, so the service
+// Root is read from there. A launcher's service has its own default, or
+// the PKI_HTTP_PORT the launcher exported.
+function trustOptions(instance) {
+  log.debug("Entering trustOptions().");
+  const port = instance && instance.ports && instance.ports.PKI_HTTP_PORT;
+  log.debug("Leaving trustOptions(). " + (port || 'default'));
+  return port && !process.env.PKI_HTTP_PORT ? { pkiPort: port } : {};
+}
+
 async function waitForExternalService(url, log, timeoutMs) {
   log.debug('Entering waitForExternalService().');
   const deadline = Date.now() + (timeoutMs || 30000);
@@ -1350,9 +1397,9 @@ async function waitForExternalService(url, log, timeoutMs) {
   // would send them to look at the service.
   //
   // The probe above no longer collects an error MESSAGE, and that is not a
-  // loss: with `rejectUnauthorized: false` every remaining cause is "nothing
-  // is listening on that scheme, host and port", which is what the sentence
-  // now says instead of quoting an ECONNREFUSED.
+  // loss: a refused certificate counts as an answer, so every remaining cause
+  // is "nothing is listening on that scheme, host and port", which is what
+  // the sentence now says instead of quoting an ECONNREFUSED.
   const swapped = /^https:/i.test(url)
     ? url.replace(/^https:/i, 'http:')
     : url.replace(/^http:/i, 'https:');
@@ -1706,6 +1753,64 @@ function skippedLine(j) {
   return 'SKIPPED: ' + j.name + ' — ' + j.why;
 }
 
+// ---------------------------------------------------------------------------
+// A PASSING JOB REMOVES ITS REALMS; A FAILING ONE KEEPS THEM (rcbj,
+// 2026-11-18). The realms `tools/realm-ledger.js` noted for `job` are removed
+// once it PASSED, through the default realm's `/admin-api/realms/remove`, one
+// at a time; a failed, timed-out or declined job keeps every one, because its
+// realm is the record of what it did (tests/CLAUDE.md, *A passing job removes
+// its realms*). `STS_TEST_KEEP_REALM_IDS` and the remote PEP containers'
+// realms are never removed: those containers poll them for the rest of the
+// run. Never fails the job: a realm that could not be removed is said, and
+// stays. Answers the number removed.
+// ---------------------------------------------------------------------------
+async function removeRealmsOfPassedJob(job, result, instance) {
+  log.debug('Entering removeRealmsOfPassedJob(). ' + job.name);
+  if (result.status !== 'passed') {
+    const kept = realmLedger.readLedger(job.realmLedger);
+    if (kept.length) {
+      log.info('    ' + job.name + ' did not pass; its ' + kept.length +
+               ' realm(s) stay as evidence: ' + kept.map(function (row) {
+                 return row.id;
+               }).join(', '));
+    }
+    log.debug('Leaving removeRealmsOfPassedJob(). Kept.');
+    return 0;
+  }
+  const keep = new Set(String(process.env.STS_TEST_KEEP_REALM_IDS || '')
+    .split(',').concat([process.env.XACML_PEP_REALM || '',
+                        process.env.XACML_PEP_CLUSTER_REALM || ''])
+    .map(function (id) {
+      return id.trim();
+    }).filter(Boolean));
+  const done = await realmLedger.removeRecorded({
+    file: job.realmLedger,
+    keep: keep,
+    timeoutMs: 120000,
+    tokenFor: async function (base) {
+      log.debug('Entering tokenFor().');
+      // A token of its own: the job may have revoked every token the
+      // service held, its own and the run's among them.
+      const fresh = await adminApiToken.tokenFor(base ||
+                                                 (instance && instance.url) ||
+                                                 '');
+      log.debug('Leaving tokenFor().');
+      return fresh;
+    }
+  });
+  if (done.removed.length) {
+    log.info('    removed ' + done.removed.length + ' realm(s) ' + job.name +
+             ' created');
+  }
+  if (done.failed.length) {
+    log.warn('    ' + job.name + ' passed and ' + done.failed.length +
+             ' of its realm(s) could not be removed, so they stay: ' +
+             done.failed.join('; '));
+  }
+  log.debug('Leaving removeRealmsOfPassedJob().');
+  return done.removed.length;
+}
+
 async function runScheduled(jobs, runOne, opts) {
   log.debug('Entering runScheduled().');
   const results = new Array(jobs.length);
@@ -1778,6 +1883,23 @@ async function runScheduled(jobs, runOne, opts) {
     const deferred = indexed.filter(function (i) {
       return i.job.suite !== 'unit' && bulkLast && i.job.lane === 'bulk';
     });
+    // ------------------------------------------------------------------
+    // THE CLUSTER RESTARTED PART WAY THROUGH, WHERE THE MODE SAYS SO (rcbj,
+    // 2026-11-18: "Restart the cluster a couple of times during the test
+    // run"). STS_TEST_RESTART_POINTS (tools/modes.sh: the cluster modes
+    // only) splits this half into that many plus one stretches of equal
+    // job count; at each boundary the lanes drain, so no job is running,
+    // and opts.restart() has the launcher restart every node and waits for
+    // it. The bulk lane deferred above runs after the last stretch.
+    // ------------------------------------------------------------------
+    const points = typeof opts.restart === 'function'
+      ? Math.max(0, Math.floor(Number(opts.restartPoints) || 0)) : 0;
+    const marks = [];
+    for (let k = 1; k <= points; k++) {
+      marks.push(Math.floor(protocol.length * k / (points + 1)));
+    }
+    let dispatched = 0;
+    let nextMark = 0;
     let segment = [];
     async function runSegment() {
       log.debug('Entering runSegment(). ' + segment.length + ' job(s).');
@@ -1794,6 +1916,13 @@ async function runScheduled(jobs, runOne, opts) {
       log.debug('Leaving runSegment().');
     }
     for (const item of protocol) {
+      if (nextMark < marks.length && marks[nextMark] > 0 &&
+          dispatched >= marks[nextMark]) {
+        await runSegment();
+        await opts.restart(nextMark + 1, points);
+        nextMark += 1;
+      }
+      dispatched += 1;
       if (item.job.exclusive) {
         await runSegment();
         log.info('[' + item.n + '/' + jobs.length + '] ' + item.job.name +
@@ -1869,7 +1998,7 @@ async function startTestPeer(runDir, logsDir) {
     }
     try {
       const r = await fetch(url + '/health');
-      if (r.status === 200) {
+      if (r.status === HttpStatus.OK) {
         process.env.STS_TEST_PEER_URL = url;
         process.env.TEST_PEER_CA_FILE = path.join(caDir, 'ca.crt');
         log.info('a test peer for the protocol jobs at ' + url + ' (#586), ' +
@@ -1926,12 +2055,11 @@ async function main() {
                   optIn: unitOptIn(name) });
     });
   }
-  // THE PROTOCOL JOBS ARE VENDORED HERE SINCE 2026-08-28 and are no longer
-  // read out of a parent checkout, so there is no longer any way for them to
-  // be absent: the files are in this repository. What used to be a warning
-  // that thirteen jobs would be skipped is gone with the condition that
+  // THE PROTOCOL JOBS LIVE HERE SINCE 2026-08-28 (maintained here since
+  // #430) and are no longer read out of a parent checkout, so there is no
+  // longer any way for them to be absent. What used to be a warning that
+  // thirteen jobs would be skipped is gone with the condition that
   // produced it.
-  let missingDeps = [];
   if (wantProtocol) {
     let theirs = vendoredJobs(opts);
     if (opts.only.length) {
@@ -1955,7 +2083,7 @@ async function main() {
     }
     jobs.push.apply(jobs, theirs);
     if (theirs.length && !opts.list) {
-      missingDeps = checkTestDependencies();
+      checkTestDependencies();
     }
   }
   if (!jobs.length) {
@@ -2115,10 +2243,11 @@ async function main() {
         logFile: path.join(logsDir, '00-iya-sts-service.log'),
         logLevel: process.env.STS_LOG_LEVEL || '',
         // The appconfig file that service reads, when the caller named one.
-        // STS_LOG_LEVEL alone does NOT quieten a run: the eight vendored
-        // modules under common/crypto_impl/ each build their own bunyan logger at
-        // load from the CONFIG_FILE's logLevel, so a `debug` file goes on
-        // writing every canonicalization however low this level is.
+        // STS_LOG_LEVEL alone does NOT quieten a run: the engines under
+        // common/crypto_impl/ (this service's own since #1280) each build
+        // their own bunyan logger at load from the CONFIG_FILE's logLevel,
+        // so a `debug` file goes on writing every canonicalization however
+        // low this level is.
         // ./run-coverage.sh picks the file from the level and exports it
         // under this name.
         configFile: process.env.STS_TEST_CONFIG_FILE || '',
@@ -2166,7 +2295,13 @@ async function main() {
   let trusted = { variables: {} };
   if (instance) {
     try {
-      trusted = await trust.trustTheService(instance.url, runDir, log);
+      trusted = await trust.trustTheService(instance.url, runDir, log,
+                                            trustOptions(instance));
+      // AND THIS PROCESS VERIFIES AGAINST IT TOO (2026-11-20): its own calls
+      // to the service — a realm removed, a cluster restarted — carry a
+      // management-API token, and tools/service_trust.js reads the file at
+      // every call, so refreshTrust()'s rewrite reaches them as well.
+      serviceTrust.useBundle(trusted.pemPath || '');
     } catch (e) {
       log.warn('could not fetch IYA STS\'s certificate from ' +
                instance.url + trust.CERTIFICATE_PATH + ' (' + e.message +
@@ -2251,6 +2386,9 @@ async function main() {
   // ONE JOB, FROM THE DECISION WHETHER IT RUNS TO ITS RESULT. It was the body
   // of a `for` loop until 2026-09-26; runScheduled() decides when each is
   // called. A job that is not run answers its result without spawning.
+  // The realm removals of passed jobs, one after another (runOne()), held
+  // around an exclusive job and a cluster restart (realm-ledger.js).
+  const removals = new realmLedger.RemovalQueue();
   async function runOne(job, n) {
     log.debug('Entering runOne(). ' + job.name);
     // A DELIBERATE EXCLUSION, by an opt-in switch (rcbj, 2026-11-15): first,
@@ -2329,6 +2467,27 @@ async function main() {
                   'one the interoperability of the SAML profiles with ' +
                   job.samlPeer + ' is unchecked, and what stands is the ' +
                   'local SAML jobs and tests/saml_interop_findings.js.';
+      log.warn('[' + n + '/' + jobs.length + '] SKIPPING ' + job.name + ' — ' +
+               why);
+      log.debug('Leaving runOne(). Not run.');
+      return Object.assign({}, job, {
+        status: 'skipped', ms: 0, code: null, assertions: [],
+        failures: [], why: why
+      });
+    }
+    if (job.clientLab && !process.env.CLIENT_LAB_URL) {
+      // A DELIBERATE EXCLUSION, the test peer's (#2056): the client lab is
+      // the real client software and the virtual smart cards this job
+      // drives (tests/client-lab/), and ./run-tests.sh starts it in every
+      // local mode, handing the job CLIENT_LAB_URL. An AWS target, and a
+      // service this runner starts itself, have none.
+      const why = 'no CLIENT_LAB_URL: this run has no client lab ' +
+                  '(tests/client-lab/). ./run-tests.sh brings one up in ' +
+                  'every local mode; a service handed in with ' +
+                  '--service-url — an AWS target — and ./run-coverage.sh ' +
+                  'have none, so in this run the real clients and the ' +
+                  'virtual cards this job drives are unchecked, and what ' +
+                  'stands is the job\'s run in the local modes.';
       log.warn('[' + n + '/' + jobs.length + '] SKIPPING ' + job.name + ' — ' +
                why);
       log.debug('Leaving runOne(). Not run.');
@@ -2417,7 +2576,8 @@ async function main() {
       await serially(async function refreshForJob() {
         log.debug('Entering refreshForJob().');
         if (trusted.tls) {
-          const fresh = await refreshTrust(instance.url, trusted);
+          const fresh = await refreshTrust(instance.url, trusted,
+                                           trustOptions(instance));
           if (fresh) {
             trusted = fresh;
           }
@@ -2432,24 +2592,21 @@ async function main() {
       job.env = Object.assign({}, process.env, {
         // These jobs read an appconfig file of their own for a log level, and
         // `./env/local.js` resolves against the cwd above — which is
-        // tests/protocol/, where the vendored copy of that file sits.
+        // tests/protocol/, where that directory's env/local.js sits.
         CONFIG_FILE: process.env.PARENT_CONFIG_FILE || './env/local.js',
-        // THE MOCK UNDER TEST IS THIS REPOSITORY, WHICH IS THE ONE THING
-        // VENDORING CHANGED FOR THESE JOBS.
+        // THE MOCK UNDER TEST IS THIS REPOSITORY.
         //
         // Several of them load the service's own modules in process rather than
         // driving them over HTTP — vc_did.js and the two ldp_vc jobs read the
         // DID and credential modules, sts_jws_verification.js the crypto one.
         // `module_paths.js` finds those by looking for an `sts/` directory
         // BESIDE the tests, because over there this repository is a submodule
-        // at that path. Vendored here, there is no such directory: the modules
-        // are at the repository root, one level up from tests/.
+        // at that path. Here there is no such directory: the modules are at
+        // the repository root, one level up from tests/.
         //
         // `MOCK_STS_DIR` is that module's own documented override and takes
-        // precedence over the submodule search, so this needs no edit to a
-        // vendored file — which matters, because an edit here is overwritten
-        // by the next --vendor-sync and would come back as four jobs failing
-        // at load with a message about a gitlink.
+        // precedence over the submodule search. The jobs are maintained here
+        // since #430 (2026-10-23); nothing syncs an edit back out.
         //
         // It warns that a run with this set "reflects a working copy rather
         // than the commit the gitlink points at". That sentence is written for
@@ -2490,9 +2647,9 @@ async function main() {
         // THE DIRECTORY'S PORT UNDER THE NAME A JOB LOOKS IT UP BY, AND THAT
         // IS NOT THE NAME THE SERVICE READS IT FROM.
         //
-        // The service takes `LDAP_PORT` (docs/configuration.md's settings
-        // table is the authority, and `service.js`'s PORT_VARS uses those
-        // spellings);
+        // The service takes `LDAP_PORT` (docs/v1.2.x/configuration.md's
+        // settings table is the authority, and `service.js`'s PORT_VARS uses
+        // those spellings);
         // `sts_global_logout.js` reads **`STS_LDAP_PORT`**. Every other
         // listener in that block is spelt the same on both sides, so the loop
         // below covers it — this one has to be said, and saying it is what the
@@ -2569,6 +2726,22 @@ async function main() {
           ? job.env.NODE_OPTIONS + ' ' + preload : preload;
       }
       // ------------------------------------------------------------------
+      // THE REALMS THIS JOB CREATES, WRITTEN DOWN (rcbj, 2026-11-18: "Delete
+      // realms as we go"). `tools/realm-ledger.js` notes every create the
+      // service accepted in a file beside the job's log, and
+      // removeRealmsOfPassedJob() below removes them once the job PASSED; a
+      // failed job's realms stay as its evidence. Only where this runner can
+      // reach `/admin-api`, and never under STS_TEST_KEEP_REALMS=1.
+      // ------------------------------------------------------------------
+      if (process.env.STS_ADMIN_API_TOKEN &&
+          process.env.STS_TEST_KEEP_REALMS !== '1') {
+        job.realmLedger = job.logFile.replace(/\.log$/, '') + '.realms.jsonl';
+        job.env.STS_TEST_REALM_LEDGER = job.realmLedger;
+        const ledger = '--require ' + path.join(__dirname, 'realm-ledger.js');
+        job.env.NODE_OPTIONS = job.env.NODE_OPTIONS
+          ? job.env.NODE_OPTIONS + ' ' + ledger : ledger;
+      }
+      // ------------------------------------------------------------------
       // A NEW CONNECTION PER REQUEST, IN THE `cluster` MODE (2026-09-14).
       //
       // That mode's load balancer picks a node per CONNECTION, and a job
@@ -2638,7 +2811,17 @@ async function main() {
       delete job.env.NODE_V8_COVERAGE;
     }
     log.info('[' + n + '/' + jobs.length + '] ' + job.suite + ' — ' + job.name);
-    const result = await runJob(job, opts);
+    // AN EXCLUSIVE JOB HAS THE SERVICE TO ITSELF, realm removals included
+    // (run #493: sts_realm_count_limit saw the count move under it).
+    const release = job.exclusive ? await removals.hold() : null;
+    let result = null;
+    try {
+      result = await runJob(job, opts);
+    } finally {
+      if (release) {
+        release();
+      }
+    }
     // The name is on the result line because, with jobs running side by
     // side, the line above it is often another job's. A job that declined
     // to run is SKIPPED here as in the report: this line said FAILED for
@@ -2649,10 +2832,51 @@ async function main() {
              ' in ' + result.ms + 'ms' +
              (result.assertions.length ? ', ' + result.assertions.length +
               ' assertion(s)' : '') + ' — ' + job.name);
+    // QUEUED, NOT AWAITED: the removals run one at a time beside the jobs,
+    // so a lane does not wait out a realm's retirement (up to
+    // realms.removalDeliveryTimeoutS each) before its next job. Drained
+    // before a cluster restart and before the reports are written.
+    if (job.realmLedger) {
+      removals.enqueue(function () {
+        return removeRealmsOfPassedJob(job, result, instance)
+          .then(function (removed) {
+            result.realmsRemoved = removed;
+          }, function (e) {
+            log.warn('    the realms ' + job.name + ' created could not be ' +
+                     'removed: ' + ((e && e.message) || e));
+          });
+      });
+    }
     log.debug('Leaving runOne(). ' + job.name);
     return result;
   }
-  const results = await runScheduled(jobs, runOne, opts);
+  const restarts = [];
+  const results = await runScheduled(jobs, runOne, Object.assign({}, opts, {
+    restartPoints: Number(process.env.STS_TEST_RESTART_POINTS) || 0,
+    restart: async function (k, of) {
+      log.debug('Entering restart().');
+      // No realm removal may be in flight across a restart either.
+      const releaseRemovals = await removals.hold();
+      try {
+        restarts.push(await clusterRestart.restart({
+          k: k, of: of, dir: process.env.STS_TEST_RESTART_DIR || '',
+          url: (instance && instance.url) || '',
+          nodes: Number(process.env.STS_TEST_CLUSTER_NODES) || 1,
+          tokenFor: function (base) {
+            log.debug('Entering tokenFor().');
+            log.debug('Leaving tokenFor().');
+            return adminApiToken.tokenFor(base);
+          },
+          log: log
+        }));
+      } finally {
+        releaseRemovals();
+      }
+      log.debug('Leaving restart().');
+    }
+  }));
+  // Every queued realm removal has landed before anything is reported.
+  await removals.drain();
   const wallMs = Date.now() - started;
 
   // The service goes down BEFORE the coverage is rendered, because under
@@ -2706,8 +2930,8 @@ async function main() {
     schedule: opts.serial ? { serial: true }
       : { serial: false, unitConcurrency: opts.unitConcurrency },
     tree: describeTree(REPO_ROOT),
-    // The protocol jobs are VENDORED COPIES in tests/protocol/ since
-    // 2026-08-28, so they are at this tree's commit like everything else and
+    // The protocol jobs live in tests/protocol/ and are maintained here
+    // since #430, so they are at this tree's commit like everything else and
     // there is no second checkout to describe. `parentDir` and `parentTree`
     // are kept as empty strings rather than removed, so that an older
     // summary.json and this one have the same shape for anything reading both.
@@ -2721,6 +2945,9 @@ async function main() {
     serviceKind: instance ? (instance.external ? 'container' : 'in-process')
                           : '',
     protocolWhy: protocolWhy,
+    // The cluster restarts of this run (STS_TEST_RESTART_POINTS), each with
+    // every node's memory before and after; tools/cluster-restart.js.
+    restarts: restarts,
     coverage: coverageLink,
     commandLine: [path.basename(process.argv[0])].concat(
       process.argv.slice(1).map(function (a) {
@@ -2736,7 +2963,8 @@ async function main() {
                assertionsFailed: j.assertions.filter(function (a) {
                  return !a.ok;
                }).length,
-               failures: j.failures, why: j.why || '', log: j.logName };
+               failures: j.failures, why: j.why || '', log: j.logName,
+               realmsRemoved: j.realmsRemoved || 0 };
     }) }, null, 2) + '\n');
   pointLatestAt(opts.reportDir, runDir);
 
@@ -2758,9 +2986,18 @@ async function main() {
   skipped.forEach(function (j) {
     log.warn(skippedLine(j));
   });
+  // A RESTART THAT DID NOT COME BACK FAILS THE RUN: every job after it ran
+  // against a cluster that was not the one the mode describes.
+  const restartsFailed = restarts.filter(function (one) {
+    return !one.ok;
+  });
+  restartsFailed.forEach(function (one) {
+    log.error('FAILED: cluster restart ' + one.k + ' of ' + one.of + ' — ' +
+              one.why);
+  });
   log.info('report: ' + path.join(runDir, 'report.html'));
   log.debug('Leaving main().');
-  process.exit(failed.length ? 1 : 0);
+  process.exit(failed.length || restartsFailed.length ? 1 : 0);
   log.debug("Leaving main().");
 }
 
@@ -2790,4 +3027,7 @@ module.exports = { vendoredJobs: vendoredJobs, assertionOf: assertionOf,
                    optInSwitches: optInSwitches, unitOptIn: unitOptIn,
                    switchedOffWhy: switchedOffWhy,
                    switchedOffResult: switchedOffResult,
-                   skippedLine: skippedLine, UNIT_OPT_IN: UNIT_OPT_IN };
+                   skippedLine: skippedLine, UNIT_OPT_IN: UNIT_OPT_IN,
+                   // EXPORTED FOR tests/cluster_restart_points.js
+                   // (2026-11-18): where the cluster restarts fall.
+                   runScheduled: runScheduled };

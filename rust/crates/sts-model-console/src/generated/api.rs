@@ -445,6 +445,8 @@ pub mod get_console_new_application_form {
         pub application_count: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub realm: Option<Answer200Realm>,
+        #[serde(rename = "createFields", default, skip_serializing_if = "Option::is_none")]
+        pub create_fields: Option<Vec<sts_model_console_components_1::CreateFormField>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub kinds: Option<Vec<Answer200KindsItem>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -468,6 +470,34 @@ pub mod get_console_new_application_form {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub editable: Option<Vec<Answer200EditableItem>>,
     }
+}
+
+/// Read the certificates in a PEM text, for certificate sign-in's editors
+pub mod inspect_certificates {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/console/certificates/inspect";
+    pub const OPERATION_ID: &str = "inspectCertificates";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// One or more PEM certificates; text around them is ignored. The first is
+        /// the one `bindings` asks about, and the others are the candidates for its
+        /// issuer.
+        pub pem: String,
+        /// Also answer the first certificate's `stsCertificateBinding` values.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub bindings: Option<bool>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_console_components_1::InspectedCertificates;
 }
 
 /// What the console's front page draws
@@ -650,9 +680,9 @@ pub mod get_delegation_settings {
     #[serde(deny_unknown_fields)]
     pub struct Answer200AllowedPaging {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub permissions: Option<sts_model_console_components_3::WithPagePagesPerPage5>,
+        pub permissions: Option<sts_model_console_components_3::WithPagePagesPerPage2>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub grants: Option<sts_model_console_components_3::WithPagePagesPerPage5>,
+        pub grants: Option<sts_model_console_components_3::WithPagePagesPerPage2>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -661,9 +691,9 @@ pub mod get_delegation_settings {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub resources: Option<sts_model_console_components_3::WithResourcesPermissionsUnidentified>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub permissions: Option<sts_model_console_components_3::WithKeyMembersCounts>,
+        pub permissions: Option<sts_model_console_components_1::WithKeyMembersCounts>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub grants: Option<sts_model_console_components_3::WithPagePagesPerPage4>,
+        pub grants: Option<sts_model_console_components_1::WithPagePagesPerPage4>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub counts: Option<sts_model_console_components_3::WithResourcesPermissionsUnidentified2>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -914,7 +944,7 @@ pub mod get_delegation_allowed {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub drawing: Option<Answer200Drawing>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub looks: Option<sts_model_console_components_2::NodeSLookNodeId>,
+        pub looks: Option<sts_model_console_components_1::NodeSLookNodeId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -924,21 +954,21 @@ pub mod get_delegation_allowed {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub counts: Option<sts_model_console_components_3::WithResourcesPermissionsUnidentified2>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub grants: Option<sts_model_console_components_3::WithPagePagesPerPage4>,
+        pub grants: Option<sts_model_console_components_1::WithPagePagesPerPage4>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub groups: Option<sts_model_console_components_3::WithAtFamilyKind2>,
+        pub groups: Option<sts_model_console_components_1::WithAtFamilyKind2>,
         #[serde(rename = "groupCounts", default, skip_serializing_if = "Option::is_none")]
         pub group_counts: Option<Answer200GroupCounts>,
         #[serde(rename = "groupsPaging", default, skip_serializing_if = "Option::is_none")]
-        pub groups_paging: Option<sts_model_console_components_3::WithPagePagesPerPage5>,
+        pub groups_paging: Option<sts_model_console_components_3::WithPagePagesPerPage2>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub register: Option<sts_model_console_components_3::WithResourcesPermissionsGrants>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub clusters: Option<sts_model_console_components_3::WithClustersDescriptionMemberOf2>,
+        pub clusters: Option<sts_model_console_components_1::WithClustersDescriptionMemberOf2>,
         #[serde(rename = "shownGroups", default, skip_serializing_if = "Option::is_none")]
-        pub shown_groups: Option<sts_model_console_components_3::WithClustersDescriptionMemberOf>,
+        pub shown_groups: Option<sts_model_console_components_1::WithClustersDescriptionMemberOf>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub facts: Option<sts_model_console_components_3::WithDescriptionUsersDescription>,
+        pub facts: Option<sts_model_console_components_1::WithDescriptionUsersDescription>,
         /// Each name in the answer the registry holds.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub apps: Option<serde_json::Map<String, serde_json::Value>>,
@@ -1181,7 +1211,7 @@ pub mod get_console_delegation_application {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub drawing: Option<Answer200Drawing>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub looks: Option<sts_model_console_components_2::NodeSLookNodeId>,
+        pub looks: Option<sts_model_console_components_1::NodeSLookNodeId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1197,7 +1227,7 @@ pub mod get_console_delegation_application {
         #[serde(rename = "registeredName", default, skip_serializing_if = "Option::is_none")]
         pub registered_name: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub acts: Option<sts_model_console_components_3::WithIdLabelCa2>,
+        pub acts: Option<sts_model_console_components_2::WithIdLabelCa2>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub graph: Option<sts_model_console_components_3::WithRealmIssuerNodes4>,
         /// The roles played, by the act's `seq`.
@@ -1216,7 +1246,7 @@ pub mod get_console_delegation_application {
         #[serde(rename = "mapKey", default, skip_serializing_if = "Option::is_none")]
         pub map_key: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub facts: Option<sts_model_console_components_3::WithDescriptionUsersDescription>,
+        pub facts: Option<sts_model_console_components_1::WithDescriptionUsersDescription>,
     }
 }
 
@@ -1341,7 +1371,7 @@ pub mod get_delegation_chain {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub drawing: Option<Answer200Drawing>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub looks: Option<sts_model_console_components_2::NodeSLookNodeId>,
+        pub looks: Option<sts_model_console_components_1::NodeSLookNodeId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1353,7 +1383,7 @@ pub mod get_delegation_chain {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub found: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub acts: Option<sts_model_console_components_3::WithIdLabelCa2>,
+        pub acts: Option<sts_model_console_components_2::WithIdLabelCa2>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub graph: Option<sts_model_console_components_3::WithRealmIssuerNodes4>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1363,7 +1393,7 @@ pub mod get_delegation_chain {
         #[serde(rename = "mapKey", default, skip_serializing_if = "Option::is_none")]
         pub map_key: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub facts: Option<sts_model_console_components_3::WithDescriptionUsersDescription>,
+        pub facts: Option<sts_model_console_components_1::WithDescriptionUsersDescription>,
     }
 }
 
@@ -1510,7 +1540,7 @@ pub mod get_delegation_cluster {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub members: Option<Vec<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub counts: Option<sts_model_console_components_3::WithApplicationsGrantsLines3>,
+        pub counts: Option<sts_model_console_components_1::WithApplicationsGrantsLines2>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1536,20 +1566,20 @@ pub mod get_delegation_cluster {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub members: Option<Vec<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub grants: Option<sts_model_console_components_3::WithPagePagesPerPage4>,
+        pub grants: Option<sts_model_console_components_1::WithPagePagesPerPage4>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub permissions: Option<sts_model_console_components_3::WithKeyMembersCounts>,
+        pub permissions: Option<sts_model_console_components_1::WithKeyMembersCounts>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub counts: Option<sts_model_console_components_3::WithApplicationsGrantsLines3>,
+        pub counts: Option<sts_model_console_components_1::WithApplicationsGrantsLines2>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Answer200GroupPage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub shown: Option<sts_model_console_components_3::WithClustersDescriptionMemberOf>,
+        pub shown: Option<sts_model_console_components_1::WithClustersDescriptionMemberOf>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub paging: Option<sts_model_console_components_3::WithPagePagesPerPage5>,
+        pub paging: Option<sts_model_console_components_3::WithPagePagesPerPage2>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1558,7 +1588,7 @@ pub mod get_delegation_cluster {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub drawing: Option<Answer200Drawing>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub looks: Option<sts_model_console_components_2::NodeSLookNodeId>,
+        pub looks: Option<sts_model_console_components_1::NodeSLookNodeId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1568,19 +1598,19 @@ pub mod get_delegation_cluster {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub group: Option<Answer200Group>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub grants: Option<sts_model_console_components_3::WithPagePagesPerPage4>,
+        pub grants: Option<sts_model_console_components_1::WithPagePagesPerPage4>,
         #[serde(rename = "grantsPaging", default, skip_serializing_if = "Option::is_none")]
-        pub grants_paging: Option<sts_model_console_components_3::WithPagePagesPerPage5>,
+        pub grants_paging: Option<sts_model_console_components_3::WithPagePagesPerPage2>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub permissions: Option<sts_model_console_components_3::WithKeyMembersCounts>,
+        pub permissions: Option<sts_model_console_components_1::WithKeyMembersCounts>,
         #[serde(rename = "permissionsPaging", default, skip_serializing_if = "Option::is_none")]
-        pub permissions_paging: Option<sts_model_console_components_3::WithPagePagesPerPage5>,
+        pub permissions_paging: Option<sts_model_console_components_3::WithPagePagesPerPage2>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub groups: Option<sts_model_console_components_3::WithAtFamilyKind2>,
+        pub groups: Option<sts_model_console_components_1::WithAtFamilyKind2>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub counts: Option<Answer200Counts>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub paging: Option<sts_model_console_components_3::WithPagePagesPerPage5>,
+        pub paging: Option<sts_model_console_components_3::WithPagePagesPerPage2>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub asked: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1590,7 +1620,7 @@ pub mod get_delegation_cluster {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub register: Option<sts_model_console_components_3::WithResourcesPermissionsGrants>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub clusters: Option<sts_model_console_components_3::WithClustersDescriptionMemberOf2>,
+        pub clusters: Option<sts_model_console_components_1::WithClustersDescriptionMemberOf2>,
         #[serde(rename = "grantPage", default, skip_serializing_if = "Option::is_none")]
         pub grant_page: Option<sts_model_console_components_3::WithShownPagingShown>,
         #[serde(rename = "permissionPage", default, skip_serializing_if = "Option::is_none")]
@@ -1598,7 +1628,7 @@ pub mod get_delegation_cluster {
         #[serde(rename = "groupPage", default, skip_serializing_if = "Option::is_none")]
         pub group_page: Option<Answer200GroupPage>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub facts: Option<sts_model_console_components_3::WithDescriptionUsersDescription>,
+        pub facts: Option<sts_model_console_components_1::WithDescriptionUsersDescription>,
         /// Each name in the answer the registry holds.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub apps: Option<serde_json::Map<String, serde_json::Value>>,
@@ -1835,7 +1865,7 @@ pub mod get_delegation_map {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub drawing: Option<Answer200Drawing>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub looks: Option<sts_model_console_components_2::NodeSLookNodeId>,
+        pub looks: Option<sts_model_console_components_1::NodeSLookNodeId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1883,7 +1913,7 @@ pub mod get_delegation_map {
         #[serde(rename = "directoryLoaded", default, skip_serializing_if = "Option::is_none")]
         pub directory_loaded: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub facts: Option<sts_model_console_components_3::WithDescriptionUsersDescription>,
+        pub facts: Option<sts_model_console_components_1::WithDescriptionUsersDescription>,
     }
 }
 
@@ -2194,7 +2224,7 @@ pub mod get_console_delegation_user {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub drawing: Option<Answer200Drawing>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub looks: Option<sts_model_console_components_2::NodeSLookNodeId>,
+        pub looks: Option<sts_model_console_components_1::NodeSLookNodeId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2212,7 +2242,7 @@ pub mod get_console_delegation_user {
         #[serde(rename = "onDelegationLines", default, skip_serializing_if = "Option::is_none")]
         pub on_delegation_lines: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub acts: Option<sts_model_console_components_3::WithIdLabelCa2>,
+        pub acts: Option<sts_model_console_components_2::WithIdLabelCa2>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub graph: Option<sts_model_console_components_3::WithRealmIssuerNodes4>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2226,8 +2256,34 @@ pub mod get_console_delegation_user {
         #[serde(rename = "mapKey", default, skip_serializing_if = "Option::is_none")]
         pub map_key: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub facts: Option<sts_model_console_components_3::WithDescriptionUsersDescription>,
+        pub facts: Option<sts_model_console_components_1::WithDescriptionUsersDescription>,
     }
+}
+
+/// Record that an administrator showed a masked value
+pub mod reveal_masked_value {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/admin-api/console/directory/reveal-value";
+    pub const OPERATION_ID: &str = "revealMaskedValue";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The entry whose value was shown: its DN, a username or a `urn:uuid:`
+        /// subject.
+        pub entry: String,
+        /// The attribute whose value was shown.
+        pub attribute: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Query {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub cell: Option<String>,
+    }
+
+    pub type Answer200 = sts_model_console_components_1::MaskedValueRevealed;
 }
 
 /// This realm's federation relationships, drawn
@@ -2509,7 +2565,7 @@ pub mod get_federation_map {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub drawing: Option<Answer200Drawing>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub looks: Option<sts_model_console_components_2::FederationBoxLinks>,
+        pub looks: Option<sts_model_console_components_1::FederationBoxLinks>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2610,9 +2666,9 @@ pub mod get_console_open_api {
         pub tags: Option<Vec<Answer200TagsItem>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub security: Option<Vec<serde_json::Map<String, serde_json::Value>>>,
-        pub paths: sts_model_console_components_2::InsideOpenApiDocumentPathsComponents,
+        pub paths: sts_model_console_components_1::InsideOpenApiDocumentPathsComponents,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub components: Option<sts_model_console_components_2::InsideOpenApiDocumentPathsComponents>,
+        pub components: Option<sts_model_console_components_1::InsideOpenApiDocumentPathsComponents>,
     }
 }
 
@@ -2627,6 +2683,24 @@ pub mod get_console_operations {
     pub struct Query {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub cell: Option<String>,
+    }
+
+    /// api names the caller. navigation also names the sign-on session.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200OperationsItemTransactionType {
+        #[serde(rename = "api")]
+        Api,
+        #[serde(rename = "navigation")]
+        Navigation,
+    }
+
+    /// How a protected operation redeems a transaction identifier.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200OperationsItemTransaction {
+        /// api names the caller. navigation also names the sign-on session.
+        #[serde(rename = "type")]
+        pub type_: Answer200OperationsItemTransactionType,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2648,6 +2722,9 @@ pub mod get_console_operations {
         pub drawn_on: Option<Vec<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub query: Option<Vec<String>>,
+        /// The transaction this operation redeems, or null when it redeems none.
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub transaction: Option<Option<Answer200OperationsItemTransaction>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2759,6 +2836,8 @@ pub fn read_body(operation_id: &str, value: &serde_json::Value)
     -> Option<Result<(), serde_json::Error>> {
     match operation_id {
         "generateClientSecret" => Some(serde_json::from_value::<generate_client_secret::Body>(value.clone()).map(|_| ())),
+        "inspectCertificates" => Some(serde_json::from_value::<inspect_certificates::Body>(value.clone()).map(|_| ())),
+        "revealMaskedValue" => Some(serde_json::from_value::<reveal_masked_value::Body>(value.clone()).map(|_| ())),
         "setConsoleLanguage" => Some(serde_json::from_value::<set_console_language::Body>(value.clone()).map(|_| ())),
         "applyPkiProfile" => Some(serde_json::from_value::<apply_pki_profile::Body>(value.clone()).map(|_| ())),
         "generatePkiAltKeyPair" => Some(serde_json::from_value::<generate_pki_alt_key_pair::Body>(value.clone()).map(|_| ())),
@@ -2777,6 +2856,7 @@ pub fn read_answer(operation_id: &str, status: u16, value: &serde_json::Value)
         ("getApiExplorer", 200) => Some(serde_json::from_value::<get_api_explorer::Answer200>(value.clone()).map(|_| ())),
         ("generateClientSecret", 200) => Some(serde_json::from_value::<generate_client_secret::Answer200>(value.clone()).map(|_| ())),
         ("getConsoleNewApplicationForm", 200) => Some(serde_json::from_value::<get_console_new_application_form::Answer200>(value.clone()).map(|_| ())),
+        ("inspectCertificates", 200) => Some(serde_json::from_value::<inspect_certificates::Answer200>(value.clone()).map(|_| ())),
         ("getConsoleDashboard", 200) => Some(serde_json::from_value::<get_console_dashboard::Answer200>(value.clone()).map(|_| ())),
         ("getDelegationSettings", 200) => Some(serde_json::from_value::<get_delegation_settings::Answer200>(value.clone()).map(|_| ())),
         ("getDelegationAllowed", 200) => Some(serde_json::from_value::<get_delegation_allowed::Answer200>(value.clone()).map(|_| ())),
@@ -2785,6 +2865,7 @@ pub fn read_answer(operation_id: &str, status: u16, value: &serde_json::Value)
         ("getDelegationCluster", 200) => Some(serde_json::from_value::<get_delegation_cluster::Answer200>(value.clone()).map(|_| ())),
         ("getDelegationMap", 200) => Some(serde_json::from_value::<get_delegation_map::Answer200>(value.clone()).map(|_| ())),
         ("getConsoleDelegationUser", 200) => Some(serde_json::from_value::<get_console_delegation_user::Answer200>(value.clone()).map(|_| ())),
+        ("revealMaskedValue", 200) => Some(serde_json::from_value::<reveal_masked_value::Answer200>(value.clone()).map(|_| ())),
         ("getFederationMap", 200) => Some(serde_json::from_value::<get_federation_map::Answer200>(value.clone()).map(|_| ())),
         ("setConsoleLanguage", 200) => Some(serde_json::from_value::<set_console_language::Answer200>(value.clone()).map(|_| ())),
         ("getConsoleOpenApi", 200) => Some(serde_json::from_value::<get_console_open_api::Answer200>(value.clone()).map(|_| ())),

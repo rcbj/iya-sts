@@ -44,6 +44,7 @@ delete process.env.CONFIG_FILE;
 const kit = require('./wallet_kit');
 const log = require('bunyan').createLogger({ name: 'vc_store_digests',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function childMain() {
   /* eslint-disable no-console */
@@ -136,8 +137,10 @@ function childMain() {
       form: Object.assign({ grant_type: PRE_AUTH,
         'pre-authorized_code': built.preAuthorizedCode,
         tx_code: built.txCode }, w.client) });
-    note(wrong.status === 400 && /not correct/.test(wrong.text) &&
-         right.status === 200 && right.json && right.json.access_token,
+    note(wrong.status === HttpStatus.BAD_REQUEST && /not correct/.test(wrong
+      .text) &&
+         right.status === HttpStatus.OK && right.json && right.json
+           .access_token,
          '1c. the token endpoint still finds the code by the digest of the ' +
          'one presented, refuses a wrong tx_code and redeems the right one',
          wrong.status + ' ' + wrong.text.slice(0, 160) + ' | ' +
@@ -182,7 +185,7 @@ function childMain() {
          offerId);
     const fetched = offerUri ? await w.request('GET', w.pathOf(offerUri))
                              : { status: 0, text: '' };
-    note(fetched.status === 200 && fetched.json &&
+    note(fetched.status === HttpStatus.OK && fetched.json &&
          fetched.json.grants && fetched.json.grants.authorization_code &&
          fetched.json.grants.authorization_code.issuer_state === issuerState,
          '2c. and is still served at its credential_offer_uri, whole — the ' +
@@ -247,7 +250,7 @@ function childMain() {
     const txRow = txRows.filter(function (one) {
       return one.key === digest(transactionId);
     })[0];
-    note(answered.status === 202 && transactionId && txRow &&
+    note(answered.status === HttpStatus.ACCEPTED && transactionId && txRow &&
          !holds(txRows, transactionId),
          '5a. a deferred transaction is stored under the digest of its ' +
          'transaction_id, and the id is nowhere in the store',
@@ -261,7 +264,7 @@ function childMain() {
       '/oid4vci/deferred_credential', {
         headers: { authorization: 'Bearer ' + token },
         json: { transaction_id: transactionId } }) : { status: 0, text: '' };
-    note(collected.status === 200 && collected.json &&
+    note(collected.status === HttpStatus.OK && collected.json &&
          Array.isArray(collected.json.credentials),
          '5c. and the credential is collected by the transaction_id the ' +
          'wallet presents', collected.status + ' ' +
@@ -301,7 +304,7 @@ function childMain() {
     }) : null;
     const verdict = (outcome && outcome.verdict) || {};
     const kbJwt = presentation.split('~').pop();
-    note(answer.status === 200 && verdict.ok === true &&
+    note(answer.status === HttpStatus.OK && verdict.ok === true &&
          verdict.presentation === undefined &&
          verdict.presentationDigest === digest(presentation),
          '6a. an accepted presentation\'s verdict names it by ' +
@@ -346,7 +349,7 @@ function childMain() {
     const entry = inbox.filter(function (one) {
       return one && one.tokenDigest === digest(set);
     })[0];
-    note(pushed.status === 202 && set && entry &&
+    note(pushed.status === HttpStatus.ACCEPTED && set && entry &&
          entry.token === undefined && entry.claims && entry.header &&
          JSON.stringify(inbox).indexOf(set) < 0,
          '7a. a received SET is kept as its tokenDigest, header and claims, ' +

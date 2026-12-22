@@ -22,8 +22,6 @@
 import kit = require('./web_kit');
 import SettingsForms = require('./web_settings');
 
-type Json = any;
-
 /**
  * Draws the Audit log from the answer of `GET /admin-api/audit`: what was
  * done, by whom, from where and with what outcome, filtered and paged, and the
@@ -59,6 +57,7 @@ class AuditPage {
                            q: (json.filter.q || ''),
                              code: (json.filter.code || ''),
                            address: (json.filter.address || ''),
+                           session: (json.filter.session || ''),
                            per: ctx.query.per ? paging.perPage : '' };
     const nav = kit.pageNavPair('/admin/audit', filterParams, paging);
 
@@ -119,7 +118,7 @@ class AuditPage {
 
     const f = json.filter;
     const filtering = f.category || f.action || f.outcome || f.actor ||
-                      f.q || f.code || f.address || '';
+                      f.q || f.code || f.address || f.session || '';
 
     const inner = '<div class="tiles">' +
         kit.tile(summary.held, t.text('consoleAudit.tileHeld')) +
@@ -143,6 +142,8 @@ class AuditPage {
 
       // TWO TABS (2026-10-12; `WebPages.protocolTabs()`): what happened and
       // the settings; the notes above and the legend below are Metadata.
+      // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the tab's
+      // heading stays at the top level, its content one frame.
       '<h2 data-tab="events">' + t.html('consoleAudit.whatHappened') +
       '</h2>' +
       // No `page` input in this form, deliberately: changing a filter or the
@@ -150,7 +151,10 @@ class AuditPage {
       // land somebody on page 6 of a two-page result and the clamp in
       // pagingOf() would then move them again, which reads as the form
       // ignoring them.
-      '<form method="get" action="/admin/audit"><div ' +
+      // The fragment is the events tab. A GET with none reloads onto
+      // Metadata, and the filtered log stays on this panel.
+      kit.frame('<form method="get" action="/admin/audit#audit-tab-events">' +
+        '<div ' +
         'class="formrow"><label for="category">' +
         t.html('consoleAudit.category') + '</label><select ' +
         'id="category" name="category">' +
@@ -184,9 +188,16 @@ class AuditPage {
         '<input type="text" id="address" name="address" size="16" ' +
           'value="' + kit.esc((json.filter.address || '')) +
           '" placeholder="10.0.0.">' +
+        '<label for="session">' + t.html('consoleAudit.session') +
+        '</label>' +
+        '<input type="text" id="session" name="session" size="20" value="' +
+          kit.esc(json.filter.session || '') + '" title="' +
+          kit.esc(t.text('consoleAudit.sessionTitle')) +
+          '" placeholder="' +
+          kit.esc(t.text('consoleAudit.sessionPlaceholder')) + '">' +
         '<button class="secondary">' + t.html('consoleAudit.filter') +
         '</button>' +
-        (filtering ? ' <a href="/admin/audit">' +
+        (filtering ? ' <a href="/admin/audit#audit-tab-events">' +
           t.html('consoleAudit.clear') + '</a>' : '') +
       '</div></form>' +
       // The link to Error codes is markup, so it sits between two messages.
@@ -228,10 +239,10 @@ class AuditPage {
         : t.html('consoleAudit.noneDropped',
                  { max: String(summary.maxEvents) }))) +
 
-      kit.note(t.html('consoleAudit.seqNote')) +
+      kit.note(t.html('consoleAudit.seqNote'))) +
 
       '<div data-metadata>' +
-      '<h3>' + t.html('consoleAudit.whereRowsComeFrom') + '</h3>' +
+      kit.frame('<h3>' + t.html('consoleAudit.whereRowsComeFrom') + '</h3>' +
       kit.note(t.html('consoleAudit.sixCategories')) +
       '<ul>' + json.categories.map(function (entry) {
         // The label, the category and the count stay on the row and the
@@ -250,7 +261,7 @@ class AuditPage {
       // whether a password behind its rows was checked.
       kit.note(t.html(!json.verifiesCredentials ? 'consoleAudit.inMemory'
         : json.persisted ? 'consoleAudit.persistedProduct'
-          : 'consoleAudit.inMemoryProduct')) + '</div>' +
+          : 'consoleAudit.inMemoryProduct'))) + '</div>' +
 
       // THE TWO SETTINGS ARE ON THIS PAGE NOW rather than being described
       // here and typed in somewhere else. `audit.protocolCalls` is the reason
@@ -295,7 +306,8 @@ class AuditPage {
       '<td><code>' + kit.esc(row.action) + '</code></td>' +
       '<td>' + AuditPage.outcomeCell(row.outcome) +
         (row.errorCode ? '<br><a href="/admin/audit?code=' +
-                         encodeURIComponent(row.errorCode) + '"><code>' +
+                         encodeURIComponent(row.errorCode) +
+                         '#audit-tab-events"><code>' +
                          kit.esc(row.errorCode) + '</code></a>' : '') +
                              '</td>' +
       '<td class="who">' + AuditPage.auditActorCell(row, known, t) + '</td>' +
@@ -368,7 +380,8 @@ class AuditPage {
         kit.esc(t.text('consoleAudit.noAddressTitle')) + '">—</span>';
     }
     return '<a href="/admin/audit?address=' +
-           encodeURIComponent(row.address) + '"><code>' +
+           encodeURIComponent(row.address) +
+           '#audit-tab-events"><code>' +
            kit.esc(row.address) + '</code></a>';
   }
 

@@ -252,7 +252,8 @@ op `getIndex`(`responses/200/content/application~1json/schema`: {
       `access`?: string;
       `mirrors`?: NullableString;
       `action`?: NullableString;
-      `summary`?: string
+      `summary`?: string;
+      @js(#{`description`:"The transaction this operation redeems, or null when it redeems none."}) `transaction`?: TransactionIndexMark | null
     })[]
   },
   @js(#{
@@ -296,10 +297,12 @@ op `getOpenApi`(`responses/200/content/application~1json/schema`: {
     `tags`?: ({`name`?: string})[];
     @js(#{
       `x-free-form`:"The operations and components of an OpenAPI document are that specification's vocabulary, not this API's, and this document describes itself with them.",
+      `x-free-form-kind`:"openapi",
       `description`:"The operations and components of an OpenAPI document are that specification's vocabulary, not this API's, and this document describes itself with them."
     }) `paths`?: unknown;
     @js(#{
       `x-free-form`:"The operations and components of an OpenAPI document are that specification's vocabulary, not this API's, and this document describes itself with them.",
+      `x-free-form-kind`:"openapi",
       `description`:"The operations and components of an OpenAPI document are that specification's vocabulary, not this API's, and this document describes itself with them."
     }) `components`?: unknown
   },
@@ -313,7 +316,7 @@ op `getOpenApi`(`responses/200/content/application~1json/schema`: {
 
 @js(#{
     `additionalProperties`:false,
-    `properties`:#{`name`:#{`type`:"string"},`mfaNote`:#{`type`:"boolean"}},
+    `properties`:#{`name`:#{`type`:"string"},`mfaNote`:#{`type`:"boolean"},`handoff`:#{`type`:"string",`description`:"Where `certSignIn.handoff` is on and no certificate has arrived yet (#2012): the link to the listener that asks for a smart card or certificate, `/authn/certificate/continue?h=…`, with `name` empty."},`handoffAction`:#{`type`:"string",`description`:"Where the certificate listener is another host (#1342): the POST action on that host. The proof is the body, not the URL."},`proof`:#{`type`:"string",`description`:"The cross-host handoff proof, posted to `handoffAction` (#1342). Absent on the same-host link."},`signInAction`:#{`type`:"string",`description`:"Where the sign-in shell has no pending id and `certSignIn.handoff` is on (#1342): the direct name's `POST /tls/sign-in`. The navigation token is not a member of this object."},`refused`:#{`type`:"string",`description`:"What that listener refused last, in English, or empty (#2012)."}},
     `$types`:#["object","null"]
   }) @hoisted model get_authn_api_pending__id__r200_application_json_view_certificate_h4 {}
 
@@ -361,6 +364,55 @@ op `getOpenApi`(`responses/200/content/application~1json/schema`: {
     `$types`:#["object","null"]
   }) @hoisted model get_authn_api_pending__id__r200_application_json_view_wallet_h8 {}
 
+@endpoint("/authn-api/pending",
+  "get",
+  #{
+    `operationId`:"getNoStep",
+    `tags`:#["Sign-in"],
+    `summary`:"The sign-in shell when no pending sign-in is named",
+    `description`:"Answered only when `global.mtlsBaseUrl` is set (#1342). The arrival session is required. `navigationToken` and `signInAction` are present only when that base is set and `certSignIn.handoff` is on; otherwise the answer is `ok`, `csrf` and `view`, and neither field. `navigationToken` is not a member of `view`.\n\nThe door of `GET /authn/login` with no `authn` query.",
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"Refused: the mutual-TLS base is empty, so a missing id is still a missing id.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"Refused: no arrival session.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[]
+  })
+op `getNoStep`(
+  `responses/200/content/application~1json/schema`: {
+    `ok`?: boolean;
+    `csrf`?: string;
+    `navigationToken`?: string;
+    `signInAction`?: string;
+    `view`?: {
+      `screen`?: boolean;
+      `certificate`?: get_authn_api_pending__id__r200_application_json_view_certificate_h4;
+    }
+  },
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkNextErrorsEtc5,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkNextErrorsEtc5,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
+
+
 @endpoint("/authn-api/pending/{id}",
   "get",
   #{
@@ -407,6 +459,7 @@ op `getScreen`(`parameters/0/schema`: SignInId,
       `protocol`?: string;
       `application`?: string;
       `error`?: string;
+      `refusal`?: NullableRefusal;
       `locked`?: string;
       `hint`?: string;
       `screen`?: boolean;
@@ -423,6 +476,7 @@ op `getScreen`(`parameters/0/schema`: SignInId,
         `via`?: string
       };
       `remember`?: boolean;
+      `chooseRoles`?: boolean;
       `anonymous`?: boolean;
       `passkey`?: boolean;
       `usernameless`?: boolean;
@@ -525,6 +579,13 @@ op `getPartners`(`parameters/0/schema`: SignInId,
 
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/pending/{id}/password",
   "post",
   #{
@@ -587,6 +648,7 @@ op `signInWithPassword`(`parameters/0/schema`: SignInId,
     `use_webauthn`?: EmptyTextOr01TrueFalseOnOffYesNo;
     `webauthn_only`?: EmptyTextOr01TrueFalseOnOffYesNo;
     `remember_browser`?: EmptyTextOr01TrueFalseOnOffYesNo;
+    `choose_roles`?: EmptyTextOr01TrueFalseOnOffYesNo;
     @js(#{`maxLength`:64,`pattern`:"^[A-Za-z0-9]*$"}) `device_fp`?: string
   },
   @js(#{
@@ -914,6 +976,7 @@ op `signInByEmail`(`parameters/0/schema`: SignInId,
     `username`?: EmptyTextOrStringMin1Max256;
     `kind`: "code" | "link";
     `remember_browser`?: EmptyTextOr01TrueFalseOnOffYesNo;
+    `choose_roles`?: EmptyTextOr01TrueFalseOnOffYesNo;
     @js(#{`maxLength`:64,`pattern`:"^[A-Za-z0-9]*$"}) `device_fp`?: string
   },
   @js(#{
@@ -1006,6 +1069,13 @@ op `passkeyOptions`(`parameters/0/schema`: SignInId,
 
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/pending/{id}/passkey",
   "post",
   #{
@@ -1065,6 +1135,7 @@ op `signInWithPasskey`(`parameters/0/schema`: SignInId,
   `requestBody/content/application~1json/schema`: {
     @js(#{`maxLength`:65536}) `credential`?: string;
     `remember_browser`?: EmptyTextOr01TrueFalseOnOffYesNo;
+    `choose_roles`?: EmptyTextOr01TrueFalseOnOffYesNo;
     @js(#{`maxLength`:64,`pattern`:"^[A-Za-z0-9]*$"}) `device_fp`?: string
   },
   @js(#{
@@ -1128,7 +1199,8 @@ op `getPasswordChange`(`parameters/0/schema`: SignInId,
     `csrf`?: string;
     `uiLocales`?: string;
     `preferredLanguage`?: WithValuePopulated;
-    `view`?: {`id`?: string; `username`?: string; `notice`?: string}
+    `view`?: {`id`?: string; `username`?: string; `notice`?: string;
+              `noticeRefusal`?: NullableRefusal}
   },
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
@@ -1138,6 +1210,13 @@ op `getPasswordChange`(`parameters/0/schema`: SignInId,
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/password-change/{id}",
   "post",
   #{
@@ -1342,10 +1421,10 @@ op `startOverFromPasswordChange`(`parameters/0/schema`: SignInId,
       }
     },
     `security`:#[],
-    `x-mirrors`:"GET /authn/totp, /authn/webauthn, /authn/backup-code, /authn/password-factor, /authn/mfa-setup, /authn/email-code, /authn/email-link, /authn/email-link/open, /authn/post-login"
+    `x-mirrors`:"GET /authn/totp, /authn/webauthn, /authn/backup-code, /authn/password-factor, /authn/mfa-setup, /authn/email-code, /authn/email-link, /authn/email-link/open, /authn/post-login, /authn/roles, /authn/terms"
   })
 op `getStep`(`parameters/0/schema`: SignInId,
-  @js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:"string",`enum`:#["totp","webauthn","backup-code","password","setup","email-code","email-link","email-link-open","post-login"]}]}}) `parameters/1/schema`: unknown,
+  @js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:"string",`enum`:#["totp","webauthn","backup-code","password","setup","email-code","email-link","email-link-open","post-login","roles","terms"]}]}}) `parameters/1/schema`: unknown,
   @js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:"string",`minLength`:1,`maxLength`:4096,`pattern`:"^[A-Za-z0-9_-]+$"}]}}) `parameters/2/schema`: unknown,
   `responses/200/content/application~1json/schema`: WithOkCsrfUiLocalesEtc82,
   `responses/400/content/application~1json/schema`: WithOkCsrfUiLocalesEtc82,
@@ -1354,13 +1433,20 @@ op `getStep`(`parameters/0/schema`: SignInId,
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/mfa/{id}/totp",
   "post",
   #{
     `operationId`:"checkCode",
     `tags`:#["Sign-in"],
     `summary`:"Checks a one-time code from an authenticator app",
-    `description`:"RFC 6238, checked in every mode and rate limited by identity and address; a refused code keeps the step.\n\nThe door of the sign-in surface's `POST /authn/totp`.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+    `description`:"RFC 6238, checked in every mode and rate limited by identity and address; a refused code keeps the step. With `code2` as well, the two are consecutive codes of the person's HOTP token, which resynchronise it (RFC 4226 section 7.4) and finish the step, behind the same budget.\n\nThe door of the sign-in surface's `POST /authn/totp`.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
     `parameters`:#[
       #{
         `name`:"id",
@@ -1410,7 +1496,7 @@ op `getStep`(`parameters/0/schema`: SignInId,
   })
 op `checkCode`(`parameters/0/schema`: SignInId,
   `parameters/1/schema`: string,
-  `requestBody/content/application~1json/schema`: WithMaxLengthCode,
+  `requestBody/content/application~1json/schema`: WithMaxLengthCodeCode2,
   @js(#{
     `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
   }) `responses/200/content/application~1json/schema`: WithOkErrorsErrorEtc13,
@@ -1431,6 +1517,13 @@ op `checkCode`(`parameters/0/schema`: SignInId,
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/mfa/{id}/backup-code",
   "post",
   #{
@@ -1508,6 +1601,13 @@ op `spendRecoveryCode`(`parameters/0/schema`: SignInId,
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/mfa/{id}/password",
   "post",
   #{
@@ -1591,9 +1691,11 @@ op `checkFactorPassword`(`parameters/0/schema`: SignInId,
 
   
 
-@hoisted union post_authn_api_mfa__id__webauthn_options_b_application_json_lane_h49 {
+@js(#{
+    `description`:"The lane (#643): `primary` (the person's own user handle) or `pqc` (the second handle). `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered."
+  }) @hoisted union post_authn_api_mfa__id__webauthn_options_b_application_json_lane_h49 {
     EmptyText,
-    "classical" | "pqc"
+    "primary" | "pqc" | "classical"
   }
 
   
@@ -1609,7 +1711,7 @@ op `checkFactorPassword`(`parameters/0/schema`: SignInId,
     `operationId`:"passkeyStepOptions",
     `tags`:#["Sign-in"],
     `summary`:"Arms the passkey step's ceremony",
-    `description`:"The step's challenge, the RP ID, the user (its handle and display name), the keys allowed and excluded and the passkey policy's options, for `navigator.credentials.create()` or `.get()` as `mode` says. `lane` (`classical` or `pqc`) chooses the lane a registration is made in where the realm offers both (#643): its handle, its algorithms and its exclude list. `algorithms: classical` (#944) arms a registration with the classical algorithms only, the retry `fallback.classical` says may be offered after an ML-DSA-first registration failed on the device; refused (400) where the realm forbids a classical passkey.\n\nThe door of the sign-in surface's `POST /authn/webauthn`.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+    `description`:"The step's challenge, the RP ID, the user (its handle and display name), the keys allowed and excluded and the passkey policy's options, for `navigator.credentials.create()` or `.get()` as `mode` says. `lane` (`primary` or `pqc`; `classical`, `primary`'s name until #2444, is still accepted) chooses the lane a registration is made in where the realm offers both (#643): its handle, its algorithms and its exclude list. `algorithms: classical` (#944) arms a registration with the classical algorithms only, the retry `fallback.classical` says may be offered after an ML-DSA-first registration failed on the device; refused (400) where the realm forbids a classical passkey.\n\nThe door of the sign-in surface's `POST /authn/webauthn`.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
     `parameters`:#[
       #{
         `name`:"id",
@@ -1654,7 +1756,7 @@ op `checkFactorPassword`(`parameters/0/schema`: SignInId,
       }
     },
     `security`:#[],
-    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`lane`:"classical"}}}},
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`lane`:"primary"}}}},
     `x-mirrors`:"POST /authn/webauthn"
   })
 op `passkeyStepOptions`(`parameters/0/schema`: SignInId,
@@ -1674,6 +1776,13 @@ op `passkeyStepOptions`(`parameters/0/schema`: SignInId,
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/mfa/{id}/webauthn",
   "post",
   #{
@@ -1828,6 +1937,13 @@ op `beginAppEnrolment`(`parameters/0/schema`: SignInId,
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/mfa/{id}/setup/confirm",
   "post",
   #{
@@ -2134,6 +2250,353 @@ op `registerPostLoginPasskey`(`parameters/0/schema`: SignInId,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
+
+
+// #2009 P2: THE POST-LOGIN MAIL-ENCRYPTION ACTIVITY'S ACTS
+// (`authn.ts`'s `postLoginMailAct()`).
+@endpoint("/authn-api/mfa/{id}/post-login/mail",
+  "post",
+  #{
+    `operationId`:"answerPostLoginMail",
+    `tags`:#["Sign-in"],
+    `summary`:"Moves the person's mail encryption to a post-quantum key, as a post-login activity asks",
+    `description`:"The mail-encryption activity (#2009). `openpgp-challenge` issues the OpenPGP registration challenge, kept on the step and drawn by its page (`postLogin.mail.challenge`), and the next step is the page again. `openpgp-register` takes the signed challenge (`signed`, from `gpg --clearsign`) and the public key (`publicKey`): the proof of possession and every rule are the OpenPGP registration's, and the key's encryption key must be one of RFC 9980's ML-KEM composites (STS-OPENPGP-0033); the classical key it replaces is kept beside it, and published with it, for the profile's `mailKeepClassical` days. `smime-register` takes an uploaded certificate (`certificate`, PEM or base64 DER) whose key must be ML-KEM (STS-AUTHN-0600) and which names the entry's address. A kind the step does not offer is refused (STS-AUTHN-0601), and so is this act at another activity's step (STS-AUTHN-0602). Done, mail to the person is encrypted with the new key and the session the sign-in was held for starts; where the realm can take nothing the step offered any more, it starts without it (STS-AUTHN-0603).\n\nThe door of the sign-in surface's `POST /authn/post-login`.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+    `parameters`:#[
+      #{
+        `name`:"id",
+        `in`:"path",
+        `required`:true,
+        `description`:"The second-factor or emailed-factor step's id: a bearer capability, as the `mfa` its page was opened with.",
+        `schema`:null,
+        `example`:"noSuchStepExample"
+      },
+      #{
+        `name`:"X-CSRF-Token",
+        `in`:"header",
+        `required`:false,
+        `description`:"The `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+        `schema`:null
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"Refused: `{ ok: false, errors }` — the body, the id, or the act itself.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"No Origin of this service, or no CSRF token bound to this browser's session.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `415`:#{
+        `description`:"Not a JSON body.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `429`:#{
+        `description`:"Too many attempts.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[],
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`act`:"openpgp-challenge"}}}},
+    `x-mirrors`:"POST /authn/post-login"
+  })
+op `answerPostLoginMail`(`parameters/0/schema`: SignInId,
+  `parameters/1/schema`: string,
+  `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"What the person does: ask for the OpenPGP challenge, register an OpenPGP key, or upload an S/MIME certificate."}) `act`: "openpgp-challenge" | "openpgp-register" | "smime-register";
+    @js(#{`maxLength`:65536,`description`:"`openpgp-register`: the public key, ASCII-armored."}) `publicKey`?: string;
+    @js(#{`maxLength`:16384,`description`:"`openpgp-register`: the challenge as `gpg --clearsign` signed it."}) `signed`?: string;
+    @js(#{`maxLength`:65536,`description`:"`smime-register`: the ML-KEM certificate, PEM or base64 DER."}) `certificate`?: string
+  },
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/200/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
+
+// #2009 P3: THE POST-LOGIN PIV RE-ISSUE'S ACTS
+// (`authn.ts`'s `postLoginPivAct()`).
+@endpoint("/authn-api/mfa/{id}/post-login/piv",
+  "post",
+  #{
+    `operationId`:"answerPostLoginPiv",
+    `tags`:#["Sign-in"],
+    `summary`:"Enrols new PIV slot certificates, as a post-login activity asks",
+    `description`:"The PIV certificate re-issue (#2009). `piv-enrol` takes one due slot (`slot`: 9a, 9c, 9d or 9e) and the three texts of the PIV enrolment form: the certificate request the card signed (`csr`, from `ykman piv certificates request`), the slot's attestation certificate (`slotPem`, `ykman piv keys attest`) and the f9 certificate (`attestationPem`). The certificate is issued by this realm's EST Issuing CA with the step's person as the caller, every rule the form's (the profile in `est.allowedProfiles`, the attestation, the identity rule); it is kept on the step with its chain and the `ykman piv certificates import` command, drawn by its page (`postLogin.piv.issued`), and the next step is the page again. The certificate it replaces is revoked (`superseded`) when the new one is first used to sign in, not now. A slot the step does not ask for is refused (STS-AUTHN-0620), and one whose profile the realm no longer enrols (STS-AUTHN-0621). `piv-continue`, once every due slot has a new certificate, finishes the activity and starts the session the sign-in was held for (STS-AUTHN-0622 before). Where the realm enrols no profile the step asked for any more, the session starts without it (STS-AUTHN-0623); this act at another activity's step is refused (STS-AUTHN-0602).\n\nThe door of the sign-in surface's `POST /authn/post-login`.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+    `parameters`:#[
+      #{
+        `name`:"id",
+        `in`:"path",
+        `required`:true,
+        `description`:"The second-factor or emailed-factor step's id: a bearer capability, as the `mfa` its page was opened with.",
+        `schema`:null,
+        `example`:"noSuchStepExample"
+      },
+      #{
+        `name`:"X-CSRF-Token",
+        `in`:"header",
+        `required`:false,
+        `description`:"The `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+        `schema`:null
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"Refused: `{ ok: false, errors }` — the body, the id, or the act itself.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"No Origin of this service, or no CSRF token bound to this browser's session.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `415`:#{
+        `description`:"Not a JSON body.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `429`:#{
+        `description`:"Too many attempts.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[],
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`act`:"piv-continue"}}}},
+    `x-mirrors`:"POST /authn/post-login"
+  })
+op `answerPostLoginPiv`(`parameters/0/schema`: SignInId,
+  `parameters/1/schema`: string,
+  `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"What the person does: enrol one slot's certificate, or go on once every slot has one."}) `act`: "piv-enrol" | "piv-continue";
+    @js(#{`description`:"`piv-enrol`: the slot, 9a, 9c, 9d or 9e."}) `slot`?: "9a" | "9c" | "9d" | "9e";
+    @js(#{`maxLength`:32768,`description`:"`piv-enrol`: the certificate request the card signed, PEM."}) `csr`?: string;
+    @js(#{`maxLength`:32768,`description`:"`piv-enrol`: the slot's attestation certificate, PEM."}) `slotPem`?: string;
+    @js(#{`maxLength`:32768,`description`:"`piv-enrol`: the f9 attestation certificate, PEM."}) `attestationPem`?: string
+  },
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/200/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
+
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/authn-api/mfa/{id}/roles",
+  "post",
+  #{
+    `operationId`:"chooseRoles",
+    `tags`:#["Sign-in"],
+    `summary`:"Chooses the dynamic roles to use for this sign-in",
+    `description`:"The role step (#1072): the dynamic selectable roles ticked, by name, from those the step offered. The choice is held against the step's own offer — never what the browser says was offered — and against each role's eligibility policy now: a role not offered (STS-XACML-0325), two of one exclusive group (0326), a required role left out (0327) or a role no longer eligible (0328) is refused, and the step is drawn again. Accepted, the session the sign-in was held for starts with the choice on it, for the application this sign-in is for. An empty list chooses none, where no role offered is required.\n\nThe door of the sign-in surface's `POST /authn/roles`.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+    `parameters`:#[
+      #{
+        `name`:"id",
+        `in`:"path",
+        `required`:true,
+        `description`:"The second-factor or emailed-factor step's id: a bearer capability, as the `mfa` its page was opened with.",
+        `schema`:null,
+        `example`:"noSuchStepExample"
+      },
+      #{
+        `name`:"X-CSRF-Token",
+        `in`:"header",
+        `required`:false,
+        `description`:"The `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+        `schema`:null
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"Refused: `{ ok: false, errors }` — the body, the id, or the act itself.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"No Origin of this service, or no CSRF token bound to this browser's session.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `415`:#{
+        `description`:"Not a JSON body.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `429`:#{
+        `description`:"Too many attempts.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[],
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`roles`:#["oncall"]}}}},
+    `x-mirrors`:"POST /authn/roles"
+  })
+op `chooseRoles`(`parameters/0/schema`: SignInId,
+  `parameters/1/schema`: string,
+  `requestBody/content/application~1json/schema`: {
+    @js(#{`maxItems`:50}) `roles`?: (EmptyTextOrStringMin1Max256)[]
+  },
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/200/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
+
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/authn-api/mfa/{id}/terms",
+  "post",
+  #{
+    `operationId`:"answerTerms",
+    `tags`:#["Sign-in"],
+    `summary`:"Accepts or declines new terms after signing in",
+    `description`:"The terms step (#1395): a person whose recorded acceptance names an older terms or privacy-notice version than the one required now is asked, after signing in and before the session starts, to accept the new one (`selfService.reacceptance`, off by default). `accept` true records the versions the step showed, when they are still the versions required; a version raised while the page was open writes nothing and draws the step again with the new one. `accept` false records nothing, starts no session, and sends the person back to the sign-in screen with a sentence saying why. An acceptance that could not be recorded leaves the step to answer again (409).\n\nThe door of the sign-in surface's `POST /authn/terms`.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+    `parameters`:#[
+      #{
+        `name`:"id",
+        `in`:"path",
+        `required`:true,
+        `description`:"The second-factor or emailed-factor step's id: a bearer capability, as the `mfa` its page was opened with.",
+        `schema`:null,
+        `example`:"noSuchStepExample"
+      },
+      #{
+        `name`:"X-CSRF-Token",
+        `in`:"header",
+        `required`:false,
+        `description`:"The `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+        `schema`:null
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"Refused: `{ ok: false, errors }` — the body, the id, or the act itself.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"No Origin of this service, or no CSRF token bound to this browser's session.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `409`:#{
+        `description`:"The acceptance could not be recorded; the step stays, to answer again.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `415`:#{
+        `description`:"Not a JSON body.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `429`:#{
+        `description`:"Too many attempts.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[],
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`accept`:true}}}},
+    `x-mirrors`:"POST /authn/terms"
+  })
+op `answerTerms`(`parameters/0/schema`: SignInId,
+  `parameters/1/schema`: string,
+  `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"Whether the person accepts the versions the step showed."}) `accept`: boolean
+  },
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/200/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
 @endpoint("/authn-api/mfa/{id}/post-login/skip",
@@ -2290,6 +2753,13 @@ op `sendEmailedFactor`(`parameters/0/schema`: SignInId,
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/mfa/{id}/email/code",
   "post",
   #{
@@ -3164,6 +3634,13 @@ op `getSignOut`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:
 
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/logout",
   "post",
   #{
@@ -3194,7 +3671,7 @@ op `getSignOut`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `403`:#{
-        `description`:"No Origin of this service, or no CSRF token bound to this browser's session; or ending another session needs a recent sign-in (`account.recentAuthMinutes`), when the answer's view is `reauthenticate` and names where to sign in again.",
+        `description`:"No Origin of this service, or no CSRF token bound to this browser's session.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `409`:#{
@@ -3295,6 +3772,13 @@ op `getSignOutAccounts`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/logout/accounts",
   "post",
   #{
@@ -3751,7 +4235,8 @@ op `getAccounts`(`responses/200/content/application~1json/schema`: {
       `description`:#{`type`:"string"},
       `name`:#{`type`:"string"},
       `identifier`:#{`type`:"string"},
-      `baseUri`:#{`type`:"string"}
+      `baseUri`:#{`type`:"string"},
+      `descriptions`:#{`type`:"array", `items`:#{`type`:"object", `additionalProperties`:false, `properties`:#{`tag`:#{`type`:"string"}, `text`:#{`type`:"string"}}}}
     },
     `$types`:#["object","null"]
   }) @hoisted model get_authn_api_consent__id__r200_application_json_view_scopes_i_permission_h150 {}
@@ -3808,11 +4293,13 @@ op `getConsent`(`parameters/0/schema`: SignInId,
         `scope`?: string;
         `permission`?: get_authn_api_consent__id__r200_application_json_view_scopes_i_permission_h150;
         `releasesDid`?: boolean;
-        `signsIn`?: boolean
+        `signsIn`?: boolean;
+        `descriptions`?: (WithTagText)[]
       })[];
       `authorizationDetails`?: ({
         `type`?: string;
         `description`?: string;
+        `descriptions`?: (WithTagText)[];
         `resource`?: string;
         `audience`?: string;
         `members`?: ({`name`?: string; `value`?: string})[]
@@ -3840,6 +4327,13 @@ op `getConsent`(`parameters/0/schema`: SignInId,
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/consent/{id}",
   "post",
   #{
@@ -3925,5 +4419,829 @@ op `answerConsent`(`parameters/0/schema`: SignInId,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
-  
+
+// TRANSACTION REPLAY PROTECTION (#2447). The doors. A sign-in screen
+// presents no access token; an identifier is bound to the browser's
+// sign-on session, and is created and redeemed only after the CSRF binding
+// (#2491). The acts marked @transactionProtection above redeem one. The
+// operation ids are this document's own.
+
+@endpoint("/authn-api/transactions",
+  "post",
+  #{
+    `operationId`:"postAuthnTransactions",
+    `tags`:#["Sign-in"],
+    `summary`:"Creates a transaction identifier",
+    `description`:"Issues one identifier for a protected operation of this API. The identifier and the status handle are returned once. The identifier is bound to the browser's sign-on session, read from its `sts_session` cookie, and it can be redeemed only for the operation named here. Nothing here is redeemed.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+    `parameters`:#[
+      #{
+        `name`:"X-CSRF-Token",
+        `in`:"header",
+        `required`:false,
+        `description`:"The `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+        `schema`:null
+      }
+    ],
+    `responses`:#{
+      `200`:#{`description`:"The identifier, returned once.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The request did not validate.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No caller the registry can bind.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"That operation cannot be started, or the browser is not bound to this session.",`content`:#{`application/json`:#{`schema`:null}}},
+      `415`:#{`description`:"Not a JSON body.",`content`:#{`application/json`:#{`schema`:null}}},
+      `429`:#{`description`:"Too many identifiers were created.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not store an identifier.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[],
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`operation`:"postAuthnTransactionsProbe",`type`:"api"}}}}
+  })
+op `postAuthnTransactions`(`parameters/0/schema`: string,
+  `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The protected operation the identifier is for.",`minLength`:1,`maxLength`:256}) `operation`: string;
+    @js(#{`description`:"The kind the operation declares."}) `type`: "api" | "navigation";
+    @js(#{`description`:"Named only when that operation binds a resource.",`maxLength`:256}) `resource`?: string;
+    @js(#{`description`:"How long the identifier stays usable, in seconds. A short ask is raised and a long ask is cut.",`minimum`:-9007199254740991,`maximum`:9007199254740991}) `ttlSeconds`?: integer
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `transactionId`: string;
+    `statusHandle`: string;
+    `type`: "api" | "navigation";
+    `operation`: string;
+    `expiresAt`: string
+  },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+@endpoint("/authn-api/transactions/status",
+  "post",
+  #{
+    `operationId`:"postAuthnTransactionsStatus",
+    `tags`:#["Sign-in"],
+    `summary`:"Reads a transaction by its status handle",
+    `description`:"The handle is not a bearer and is not echoed. A handle this caller cannot see is the same answer as one that was never issued. The question does not redeem the identifier.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+    `parameters`:#[
+      #{
+        `name`:"X-CSRF-Token",
+        `in`:"header",
+        `required`:false,
+        `description`:"The `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+        `schema`:null
+      }
+    ],
+    `responses`:#{
+      `200`:#{`description`:"The state of the identifier.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The request did not validate.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No caller the registry can bind.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The browser is not bound to this session.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such transaction.",`content`:#{`application/json`:#{`schema`:null}}},
+      `415`:#{`description`:"Not a JSON body.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[],
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"no-such-handle"}}}}
+  })
+op `postAuthnTransactionsStatus`(`parameters/0/schema`: string,
+  `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The status handle returned when the identifier was created.",`maxLength`:256}) `statusHandle`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `redemption`: string;
+    `outcome`: string | null;
+    `type`: string;
+    `operation`: string;
+    `expiresAt`: string;
+    `redeemedAt`: string | null;
+    `finishedAt`: string | null;
+    `redemptionId`: string | null
+  },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+@endpoint("/authn-api/transactions/revoke",
+  "post",
+  #{
+    `operationId`:"postAuthnTransactionsRevoke",
+    `tags`:#["Sign-in"],
+    `summary`:"Revokes a transaction identifier before it is used",
+    `description`:"Revokes one issued identifier of this caller, named by the status handle. An identifier that was already used stays used.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+    `parameters`:#[
+      #{
+        `name`:"X-CSRF-Token",
+        `in`:"header",
+        `required`:false,
+        `description`:"The `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+        `schema`:null
+      }
+    ],
+    `responses`:#{
+      `200`:#{`description`:"The identifier was revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The identifier is expired or already revoked, or the request did not validate.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No caller the registry can bind.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The browser is not bound to this session.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such transaction.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The identifier was already used.",`content`:#{`application/json`:#{`schema`:null}}},
+      `415`:#{`description`:"Not a JSON body.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[],
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"no-such-handle"}}}}
+  })
+op `postAuthnTransactionsRevoke`(`parameters/0/schema`: string,
+  `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The status handle returned when the identifier was created.",`maxLength`:256}) `statusHandle`: string
+  },
+  `responses/200/content/application~1json/schema`: { `ok`: boolean },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/authn-api/transactions/probe",
+  "post",
+  #{
+    `operationId`:"postAuthnTransactionsProbe",
+    `tags`:#["Sign-in"],
+    `summary`:"Redeems a transaction identifier",
+    `description`:"A probe: it redeems an identifier and does nothing else, so a client can check how it handles one. The identifier is bound to the sign-on session that received it and to this one operation. It changes nothing else. Sending the same identifier again is refused. The sign-in screens do not call it.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+    `parameters`:#[
+      #{
+        `name`:"X-CSRF-Token",
+        `in`:"header",
+        `required`:false,
+        `description`:"The `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+        `schema`:null
+      }
+    ],
+    `responses`:#{
+      `200`:#{`description`:"The identifier was redeemed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The identifier is missing, malformed, expired or revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No caller the registry can bind.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The identifier is for a different operation or a different session, or the browser is not bound.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The identifier was already used.",`content`:#{`application/json`:#{`schema`:null}}},
+      `415`:#{`description`:"Not a JSON body.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[]
+  })
+op `postAuthnTransactionsProbe`(`parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: { `ok`: boolean },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "navigation",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/authn-api/transactions/probe-navigation",
+  "post",
+  #{
+    `operationId`:"postAuthnTransactionsProbeNavigation",
+    `tags`:#["Sign-in"],
+    `summary`:"Redeems a transaction identifier bound to the sign-on session",
+    `description`:"A probe of the navigation kind. The identifier is bound to this sign-on session as well as to this caller and to this one operation. It changes nothing else. Sending the same identifier again is refused. The sign-in screens do not call it.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+    `parameters`:#[
+      #{
+        `name`:"X-CSRF-Token",
+        `in`:"header",
+        `required`:false,
+        `description`:"The `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+        `schema`:null
+      }
+    ],
+    `responses`:#{
+      `200`:#{`description`:"The identifier was redeemed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The identifier is missing, malformed, expired or revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No caller the registry can bind.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The identifier is for a different operation or a different session, or the browser is not bound.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The identifier was already used.",`content`:#{`application/json`:#{`schema`:null}}},
+      `415`:#{`description`:"Not a JSON body.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[]
+  })
+op `postAuthnTransactionsProbeNavigation`(`parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: { `ok`: boolean },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+// SELF-REGISTRATION (#1395). Anonymous. A refusal is English and carries
+// no error code. The request stays open: the realm's creatable person
+// attributes are not a fixed list. Only the POSTs redeem a transaction.
+
+@js(#{
+  `additionalProperties`: true,
+  `description`: "Ceremony fields plus the person attributes this realm accepts. Administrative names are refused and are not stored."
+})
+model RegistrationBody {
+  `username`?: string;
+  `password`?: string;
+  `user`?: string;
+  `sn`?: string;
+  `cn`?: string;
+  `givenName`?: string;
+  `mail`?: string;
+  `email`?: string;
+  `termsVersion`?: string;
+  `privacyVersion`?: string;
+  `marketing`?: unknown;
+  `attributes`?: unknown;
+  `provider`?: string;
+  `id`?: string;
+  `binding`?: string;
+  `token`?: string;
+  `subject`?: string;
+  `emailVerified`?: boolean;
+  `email_verified`?: boolean;
+}
+
+model RegistrationNotice {
+  `required`: boolean;
+  `version`?: string;
+  `url`?: string;
+}
+
+model RegistrationProvider {
+  `id`?: string;
+  `name`?: string;
+  `protocol`?: string;
+}
+
+model RegistrationDiscovery {
+  `enabled`: boolean;
+  `nativeRegistration`: boolean;
+  `socialRegistration`: boolean;
+  `identityLinking`: boolean;
+  `emailVerificationRequired`: boolean;
+  `additionalSteps`: boolean;
+  `terms`: RegistrationNotice;
+  `privacy`: RegistrationNotice;
+  `marketingOffered`: boolean;
+  `requiredAttributes`: string[];
+  `allowedEmailDomains`: string[];
+  `providers`: RegistrationProvider[];
+}
+
+model RegistrationCreated {
+  `ok`: boolean;
+  `status`: string;
+  `verification`: "mailed" | "satisfied" | "not-required";
+}
+
+model RegistrationStatusBody {
+  `ok`: boolean;
+  `status`: string;
+  // The arrival session's CSRF token, so the hosted page can POST.
+  // Absent on a client that does not need it. Never an error code.
+  `csrf`?: string;
+}
+
+model RegistrationStartBody {
+  // The one address step 1 of a native registration names.
+  `mail`: string;
+}
+
+model RegistrationStarted {
+  `ok`: boolean;
+  `message`: string;
+}
+
+model RegistrationResendBody {
+  // The one address a new verification link is asked for.
+  `mail`: string;
+}
+
+model RegistrationResent {
+  `ok`: boolean;
+  `message`: string;
+}
+
+model RegistrationRedirect {
+  `ok`: boolean;
+  `location`: string;
+  `binding`: string;
+}
+
+@endpoint("/authn-api/register/discovery",
+  "get",
+  #{
+    `operationId`: "getAuthnRegisterDiscovery",
+    `tags`: #["Sign-in"],
+    `summary`: "What self-registration offers",
+    `description`: "The closed discovery document (#1395). Public. Each boolean is the master switch and that child. It names no client, secret, role, group or rate limit. It does not mint a session.",
+    `responses`: #{
+      `200`: #{
+        `description`: "The document.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `400`: #{
+        `description`: "A refusal, in English. No error code is in it.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `default`: #{
+        `description`: "A refusal or a failure.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      }
+    },
+    `security`: #[]
+  })
+op getAuthnRegisterDiscovery(
+  `responses/200/content/application~1json/schema`: RegistrationDiscovery,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@endpoint("/authn-api/register/status",
+  "get",
+  #{
+    `operationId`: "getAuthnRegisterStatus",
+    `tags`: #["Sign-in"],
+    `summary`: "The registration status of this ceremony",
+    `description`: "The status of the person this arrival session just created (#1395). No username query. An empty status is a ceremony that has not created anyone. It does not mint a session.",
+    `responses`: #{
+      `200`: #{
+        `description`: "The status, or empty.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `400`: #{
+        `description`: "A refusal, in English. No error code is in it.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `default`: #{
+        `description`: "A refusal or a failure.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      }
+    },
+    `security`: #[]
+  })
+op getAuthnRegisterStatus(
+  `responses/200/content/application~1json/schema`: RegistrationStatusBody,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/authn-api/register/start",
+  "post",
+  #{
+    `operationId`: "postAuthnRegisterStart",
+    `tags`: #["Sign-in"],
+    `summary`: "Start a native registration with an address",
+    `description`: "Step 1 of email-first native registration (#1395). Names one address and nothing else. The answer is the same 202 whatever the address: free, held, disabled or pending. A free address is mailed a single-use link to step 2; a held one's holders are mailed a notice instead. Nothing is written to the directory and no username is reserved. Refused, before the address is looked at, while the realm has no mail provider, or has admitted selfService.maxSignupsPerHour sign-ups in the last sixty minutes. Limited per client (selfService.maxSignupsPerHourPerClient in the same rolling hour) and per address.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token`.",
+    `parameters`: #[
+      #{
+        `name`: "X-CSRF-Token",
+        `in`: "header",
+        `required`: false,
+        `description`: "The csrf bound to the browser's sts_session cookie.",
+        `schema`: null
+      }
+    ],
+    `responses`: #{
+      `202`: #{
+        `description`: "Asked. What was mailed, and to whom, is not said.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `400`: #{
+        `description`: "The body is not one address, or its domain is not accepted.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `401`: #{
+        `description`: "No caller the registry can bind.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `403`: #{
+        `description`: "Native registration is not available (it is off, or the realm has no mail provider), or the browser is not bound.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `409`: #{
+        `description`: "Registration could not be completed.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `415`: #{
+        `description`: "Not a JSON body.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `429`: #{
+        `description`: "Too many registration attempts.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `503`: #{
+        `description`: "Too many registrations are waiting to be finished, or the registry could not be asked.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `default`: #{
+        `description`: "A refusal or a failure.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      }
+    },
+    `security`: #[],
+    `requestBody`: #{
+      `required`: true,
+      `content`: #{`application/json`: #{
+        `schema`: null,
+        `example`: #{`mail`: "person@example.com"}
+      }}
+    }
+  })
+op postAuthnRegisterStart(
+  `parameters/0/schema`: string,
+  `requestBody/content/application~1json/schema`: RegistrationStartBody,
+  `responses/202/content/application~1json/schema`: RegistrationStarted,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/authn-api/register/native",
+  "post",
+  #{
+    `operationId`: "postAuthnRegisterNative",
+    `tags`: #["Sign-in"],
+    `summary`: "Register with a password",
+    `description`: "Step 2 of email-first native registration (#1395): the sign-up link's token, and the username, password and profile. Creates one person, its address the link's and verified, when native registration is on and the realm has a mail provider. Anonymous, bound to the arrival session. Does not start a session. The link is held for the submit and spent only when the person is made; a refused submit can be tried again until the link expires. A taken or reserved name, or an address that now has an account, is said. A required bot with no verifier and a risk refusal share one sentence.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token`.",
+    `parameters`: #[
+      #{
+        `name`: "X-CSRF-Token",
+        `in`: "header",
+        `required`: false,
+        `description`: "The csrf bound to the browser's sts_session cookie.",
+        `schema`: null
+      }
+    ],
+    `responses`: #{
+      `201`: #{
+        `description`: "The person was created, its address verified.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `400`: #{
+        `description`: "The body, the terms, the password or the link was refused.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `401`: #{
+        `description`: "No caller the registry can bind.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `403`: #{
+        `description`: "Native registration is not available (it is off, or the realm has no mail provider), or the browser is not bound.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `409`: #{
+        `description`: "The username is taken or reserved, the address now has an account, another submit holds the link, or registration could not be completed.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `415`: #{
+        `description`: "Not a JSON body.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `429`: #{
+        `description`: "Too many registration attempts.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `503`: #{
+        `description`: "The registry could not be asked.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `default`: #{
+        `description`: "A refusal or a failure.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      }
+    },
+    `security`: #[],
+    `requestBody`: #{
+      `required`: true,
+      `content`: #{`application/json`: #{
+        `schema`: null,
+        `example`: #{
+          `token`: "no-such-token",
+          `username`: "ada",
+          `password`: "not-a-password",
+          `sn`: "Lovelace",
+          `cn`: "Ada Lovelace"
+        }
+      }}
+    }
+  })
+op postAuthnRegisterNative(
+  `parameters/0/schema`: string,
+  `requestBody/content/application~1json/schema`: RegistrationBody,
+  `responses/201/content/application~1json/schema`: RegistrationCreated,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/authn-api/register/social/start",
+  "post",
+  #{
+    `operationId`: "postAuthnRegisterSocialStart",
+    `tags`: #["Sign-in"],
+    `summary`: "Start registration at a provider",
+    `description`: "Returns the provider's authorization URL when social registration is on (#1395). Anonymous. Does not create a person and does not start a session.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token`.",
+    `parameters`: #[
+      #{
+        `name`: "X-CSRF-Token",
+        `in`: "header",
+        `required`: false,
+        `description`: "The csrf bound to the browser's sts_session cookie.",
+        `schema`: null
+      }
+    ],
+    `responses`: #{
+      `200`: #{
+        `description`: "The authorization URL and its binding.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `400`: #{
+        `description`: "The body was refused.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `401`: #{
+        `description`: "No caller the registry can bind.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `403`: #{
+        `description`: "Registration is not available, or the browser is not bound.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `409`: #{
+        `description`: "Registration could not be completed.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `415`: #{
+        `description`: "Not a JSON body.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `429`: #{
+        `description`: "Too many registration attempts.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `503`: #{
+        `description`: "The registry could not be asked.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `default`: #{
+        `description`: "A refusal or a failure.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      }
+    },
+    `security`: #[],
+    `requestBody`: #{
+      `required`: true,
+      `content`: #{`application/json`: #{
+        `schema`: null,
+        `example`: #{`provider`: "no-such-provider"}
+      }}
+    }
+  })
+op postAuthnRegisterSocialStart(
+  `parameters/0/schema`: string,
+  `requestBody/content/application~1json/schema`: RegistrationBody,
+  `responses/200/content/application~1json/schema`: RegistrationRedirect,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/authn/register/verify",
+  "post",
+  #{
+    `operationId`: "postAuthnRegisterVerify",
+    `tags`: #["Sign-in"],
+    `summary`: "Follow a registration verification link",
+    `description`: "Spends the same mail token the portal uses (#1395). Anonymous. Does not start a session. Allowed whenever the master switch is on.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token`.",
+    `parameters`: #[
+      #{
+        `name`: "X-CSRF-Token",
+        `in`: "header",
+        `required`: false,
+        `description`: "The csrf bound to the browser's sts_session cookie.",
+        `schema`: null
+      }
+    ],
+    `responses`: #{
+      `200`: #{
+        `description`: "The address was verified.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `400`: #{
+        `description`: "The link or the body was refused.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `401`: #{
+        `description`: "No caller the registry can bind.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `403`: #{
+        `description`: "Registration is not available, or the browser is not bound.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `409`: #{
+        `description`: "Registration could not be completed.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `415`: #{
+        `description`: "Not a JSON body.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `429`: #{
+        `description`: "Too many registration attempts.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `503`: #{
+        `description`: "The registry could not be asked.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `default`: #{
+        `description`: "A refusal or a failure.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      }
+    },
+    `security`: #[],
+    `requestBody`: #{
+      `required`: true,
+      `content`: #{`application/json`: #{
+        `schema`: null,
+        `example`: #{`token`: "no-such-token"}
+      }}
+    }
+  })
+op postAuthnRegisterVerify(
+  `parameters/0/schema`: string,
+  `requestBody/content/application~1json/schema`: RegistrationBody,
+  `responses/200/content/application~1json/schema`: RegistrationStatusBody,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/authn-api/register/resend",
+  "post",
+  #{
+    `operationId`: "postAuthnRegisterResend",
+    `tags`: #["Sign-in"],
+    `summary`: "Ask for a new registration verification link",
+    `description`: "Mails a new verification link to a registration waiting for verification that holds the address (#1395). Anonymous. The answer is the same 202 whether the address is unknown, held by an active person, or held by a pending registration. Limited per client and per address as registration is.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token`.",
+    `parameters`: #[
+      #{
+        `name`: "X-CSRF-Token",
+        `in`: "header",
+        `required`: false,
+        `description`: "The csrf bound to the browser's sts_session cookie.",
+        `schema`: null
+      }
+    ],
+    `responses`: #{
+      `202`: #{
+        `description`: "Asked. Whether a link was sent is not said.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `400`: #{
+        `description`: "The body is not one address.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `401`: #{
+        `description`: "No caller the registry can bind.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `403`: #{
+        `description`: "Registration is not available, or the browser is not bound.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `409`: #{
+        `description`: "Registration could not be completed.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `415`: #{
+        `description`: "Not a JSON body.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `429`: #{
+        `description`: "Too many registration attempts.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `503`: #{
+        `description`: "The registry could not be asked.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `default`: #{
+        `description`: "A refusal or a failure.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      }
+    },
+    `security`: #[],
+    `requestBody`: #{
+      `required`: true,
+      `content`: #{`application/json`: #{
+        `schema`: null,
+        `example`: #{`mail`: "person@example.com"}
+      }}
+    }
+  })
+op postAuthnRegisterResend(
+  `parameters/0/schema`: string,
+  `requestBody/content/application~1json/schema`: RegistrationResendBody,
+  `responses/202/content/application~1json/schema`: RegistrationResent,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
 }

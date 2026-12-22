@@ -42,6 +42,7 @@
 import bunyan = require('bunyan');
 import net = require('net');
 import config = require('../common/config');
+import realms = require('../common/realms');
 import InstanceSlot = require('../common/instance_slot');
 // This thread's identity (#364): a request worker is a thread of this
 // process, so the pid alone no longer tells two of them apart.
@@ -81,11 +82,12 @@ const RISK_GROUP = ['riskListDatasets', 'riskListVersions', 'riskBeginVersion',
                     'riskAmendAssessment'];
 
 // The most assessments one realm holds in memory, as for failures.
-const MAX_MEMORY_ASSESSMENTS = 50000;
+import RiskProperties = require('./properties');
+const MAX_MEMORY_ASSESSMENTS = RiskProperties.MAX_MEMORY_ASSESSMENTS;
 
 // The most failures one realm holds in memory; the oldest go first. A bound
 // on a process, not a retention policy — `risk.failureRetentionDays` is that.
-const MAX_MEMORY_FAILURES = 50000;
+const MAX_MEMORY_FAILURES = RiskProperties.MAX_MEMORY_FAILURES;
 
 // IPv6 sorts after IPv4, as `inet` does, by lifting it above every IPv4
 // value.
@@ -1708,6 +1710,12 @@ class RiskStore {
         held[i].signals = a.signals || [];
         held[i].score = Number(a.score);
         held[i].level = String(a.level || '');
+        // The memory row keeps the fact (#1389). The database amendment
+        // writes signals, score and level only; a standing reloaded from
+        // it works the fact out again from the score and the factors.
+        if (a.tlsOnly === true || a.tlsOnly === false) {
+          held[i].tlsOnly = a.tlsOnly === true;
+        }
         log.debug("Leaving RiskStore.amendAssessment(). Memory.");
         return Promise.resolve(true);
       }
@@ -1942,35 +1950,39 @@ class RiskStore {
                                                            limit));
     }
     let removed = 0;
-    if (table === 'assessments') {
-      this.assessments.forEach(function (held: Json[], realm: string,
-                                         all: Map<string, Json[]>): void {
-        const kept = held.filter(function (a: Json): boolean {
-          return a.at >= beforeMs;
+    switch (table) {
+      case 'assessments':
+        this.assessments.forEach(function (held: Json[], realm: string,
+                                           all: Map<string, Json[]>): void {
+          const kept = held.filter(function (a: Json): boolean {
+            return a.at >= beforeMs;
+          });
+          removed += held.length - kept.length;
+          all.set(realm, kept);
         });
-        removed += held.length - kept.length;
-        all.set(realm, kept);
-      });
-    } else if (table === 'counts') {
-      this.counts.forEach(function (bySubject): void {
-        bySubject.forEach(function (held): void {
+        break;
+      case 'counts':
+        this.counts.forEach(function (bySubject): void {
+          bySubject.forEach(function (held): void {
+            held.forEach(function (row: Json, k: string): void {
+              if (row.lastAt < beforeMs) {
+                held.delete(k);
+                removed += 1;
+              }
+            });
+          });
+        });
+        break;
+      case 'sessions':
+        this.sessionContexts.forEach(function (held): void {
           held.forEach(function (row: Json, k: string): void {
-            if (row.lastAt < beforeMs) {
+            if (row.updatedAt < beforeMs) {
               held.delete(k);
               removed += 1;
             }
           });
         });
-      });
-    } else if (table === 'sessions') {
-      this.sessionContexts.forEach(function (held): void {
-        held.forEach(function (row: Json, k: string): void {
-          if (row.updatedAt < beforeMs) {
-            held.delete(k);
-            removed += 1;
-          }
-        });
-      });
+        break;
     }
     log.debug("Leaving RiskStore.purgeHistory(). Memory, " + removed + ".");
     return Promise.resolve(removed);
@@ -2019,6 +2031,38 @@ class RiskStore {
     }));
   }
 
+  // -------------------------------------------------------------------------
+  // A REMOVED REALM'S HISTORY LEAVES THIS PROCESS WITH IT (2026-11-18). The
+  // five maps above that are keyed by realm hold a person's history only where
+  // there is no database; nothing ever deleted a realm's key, so every realm
+  // a development service had ever held kept its failures, counts,
+  // assessments, standings and session contexts after it was removed — up to
+  // the per-realm bounds each, in every process. Found by a heap snapshot of
+  // a development node after 81 realms were removed (common/CLAUDE.md,
+  // *Removing a realm takes its state with it*). The database's rows are the
+  // store's to purge and are not touched here.
+  // -------------------------------------------------------------------------
+  /**
+   * Forgets what this process holds in memory for one realm.
+   *
+   * @param realm - the removed realm's id
+   * @returns how many of the five maps held something for it
+   */
+  forgetRealm(realm: string): number {
+    const { log } = this.deps;
+    const id = String(realm || '');
+    log.debug("Entering RiskStore.forgetRealm(). " + id);
+    let forgotten = 0;
+    [this.failures, this.counts, this.assessments, this.subjectStates,
+     this.sessionContexts].forEach(function (m: Map<string, Json>): void {
+      if (m.delete(id)) {
+        forgotten += 1;
+      }
+    });
+    log.debug("Leaving RiskStore.forgetRealm(). " + forgotten);
+    return forgotten;
+  }
+
   // For tests: forget everything held in this process.
   /**
    * Forgets everything held in this process. Tests only.
@@ -2053,6 +2097,13 @@ const slot = new InstanceSlot<RiskStore>(
 
 slot.buildNowUnlessDeferred();
 
+// A removed realm's in-memory history goes with it (`forgetRealm()`), in
+// every process that applies the removal. A purge, so it runs inside
+// `realms.remove()` with every store's.
+realms.onRemove(function (id: string): void {
+  slot.get().forgetRealm(id);
+});
+
 /**
  * Where risk scoring keeps what it keeps: datasets by version, failures,
  * the model's history, assessments and standings.
@@ -2075,6 +2126,7 @@ export = {
    * @returns `root`, `default` or `none`
    */
   instanceOrigin: (): string => slot.origin(),
+  forgetRealm: slot.forward('forgetRealm'),
   RISK_GROUP: RiskStore.RISK_GROUP,
   addressNumber: RiskStore.addressNumber,
   addressText: RiskStore.addressText,

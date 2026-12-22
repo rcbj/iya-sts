@@ -92,9 +92,15 @@ const replication = require('../persistence/persistence_replication');
 // the service. See common/error_codes.js for why a code is recorded here and
 // never sent to the client whose request produced it.
 const errorCodes = require('./error_codes');
+// A LEAF: a row is written outside the caller's unit of work (#1590 P1).
+const writeScope = require('../persistence/write_scope');
 // WHO A REQUEST CAME FROM (2026-09-18). A LEAF (rule 3) that `helpers.js`
 // already requires, so it adds nothing to what this file loads.
 const clientAddress = require('./client_address');
+// THE ONE CRYPTO MODULE (rule 3r), for its constant-time compare of the
+// checksums below (ASVS 5.0.0 11.2.4). A LEAF that requires nothing here and
+// that `helpers.js` has already loaded, so this is a cache hit.
+const { constantTimeEquals } = require('./crypto');
 const { AsyncLocalStorage } = require('async_hooks');
 
 // ---------------------------------------------------------------------------
@@ -304,7 +310,15 @@ const CATEGORIES = [
     what: 'A message was queued, sent, captured, dead-lettered or refused ' +
           '(a rate ceiling, an opt-out, no address), and the mail ' +
           'channel\'s own acts: a retry, a test message, a template saved. ' +
-          'A row names the recipient and the category, never the body.' }
+          'A row names the recipient and the category, never the body.' },
+  // THE TRANSACTION REGISTRY (#2447). Its own category because the question
+  // is "was this identifier used, and by whom", and the row names the hash
+  // of the identifier. The identifier itself is a secret for one call.
+  { category: 'transaction', label: 'Transactions',
+    what: 'A transaction was created, redeemed, settled, revoked, retired, ' +
+          'or refused. The row names the hash of the id and, once one ' +
+          'exists, the redemption id. It does not carry the id or the ' +
+          'status handle.' }
 ];
 
 /**
@@ -433,6 +447,33 @@ const ACTIONS = [
     label: 'Somebody removed the authenticator app from their own account' },
   { action: 'portal.mfa.csrf', category: 'authentication',
     label: 'An authenticator-app change was refused for a bad CSRF token' },
+  // A ONE-TIME CODE TOKEN (#1955 P4), the same acts for an HOTP token, and
+  // its resynchronisation from two consecutive codes.
+  { action: 'portal.hotp.started', category: 'authentication',
+    label: 'Somebody was shown a new one-time code token secret' },
+  { action: 'portal.hotp.enrolled', category: 'authentication',
+    label: 'Somebody set up a one-time code token on their own account' },
+  { action: 'portal.hotp.refused', category: 'authentication',
+    label: 'A one-time code token setup was not confirmed' },
+  { action: 'portal.hotp.removed', category: 'authentication',
+    label: 'Somebody removed the one-time code token from their own account' },
+  { action: 'portal.hotp.resynced', category: 'authentication',
+    label: 'Somebody resynchronised their one-time code token' },
+  { action: 'portal.hotp.resync-refused', category: 'authentication',
+    label: 'A one-time code token was not resynchronised' },
+  // A YUBIKEY OTP (#1955 P5). The programming line is never on the row.
+  { action: 'portal.yubiotp.started', category: 'authentication',
+    label: 'Somebody was shown a YubiKey OTP programming line' },
+  { action: 'portal.yubiotp.enrolled', category: 'authentication',
+    label: 'Somebody set up a YubiKey OTP on their own account' },
+  { action: 'portal.yubiotp.refused', category: 'authentication',
+    label: 'A YubiKey OTP setup was not confirmed' },
+  { action: 'portal.yubiotp.removed', category: 'authentication',
+    label: 'Somebody removed the YubiKey OTP from their own account' },
+  { action: 'portal.yubiotp.claimed', category: 'authentication',
+    label: 'Somebody claimed an imported YubiKey OTP' },
+  { action: 'portal.yubiotp.claim-refused', category: 'authentication',
+    label: 'A YubiKey OTP was not claimed' },
   // The same two acts inside an ACTIVATION, which is a different situation and
   // therefore a different row: nobody is signed in, and what authorises it is a
   // single-use link rather than a session. A reader filtering for "who set up a
@@ -546,6 +587,11 @@ const ACTIONS = [
   { action: 'keys.rotate.emergency', category: 'service',
     label: 'A realm\'s signing keys were rotated in an EMERGENCY: ' +
            'certificates revoked for keyCompromise, sessions ended' },
+  // A next key whose certificate was revoked (#1392). It had signed nothing,
+  // so it is replaced rather than promoted.
+  { action: 'keys.next-replaced', category: 'service',
+    label: 'A realm\'s next signing key was replaced after its ' +
+           'certificate was revoked' },
   // CLIENT-SECRET EXPIRY (#49 P5): the daily sweep's two warnings.
   { action: 'application.secret-expiring', category: 'admin',
     label: 'An application\'s client secret expires soon' },
@@ -554,6 +600,28 @@ const ACTIONS = [
   { action: 'keys.retire', category: 'service',
     label: 'Retired signing keys past their grace were dropped' },
   // DATA ENCRYPTION KEYS (#391 P2): `common/data_key_rotation.ts`.
+  // THE ROTATIONS AND RENEWALS #2220 PUT ON THE SCHEDULER (D1, D2): each is
+  // written by its job, by the scheduler, never by a person.
+  { action: 'pki.ca.renew', category: 'service',
+    label: 'A certificate authority\'s certificate was renewed over its ' +
+           'own key' },
+  // #2354: a superseded CA key destroyed in its HSM token by its job.
+  { action: 'pki.ca.hsm-key-destroy', category: 'service',
+    label: 'A superseded certificate authority key was destroyed in the ' +
+           'HSM' },
+  { action: 'tls.server-certificate.renew', category: 'service',
+    label: 'The listener certificate was renewed' },
+  { action: 'keys.credential-signer.rotate', category: 'service',
+    label: 'The dedicated credential signer\'s keys were rotated' },
+  { action: 'keys.encryption.rotate', category: 'service',
+    label: 'The request-object, KEM and credential request encryption keys ' +
+           'were rotated' },
+  { action: 'cluster.secret-rotated', category: 'service',
+    label: 'A shared cluster secret was rotated' },
+  { action: 'application.secret-rotated', category: 'service',
+    label: 'An application\'s client secret was rotated automatically' },
+  { action: 'persistence.database-password-changed', category: 'service',
+    label: 'The database password was read again and changed' },
   { action: 'keys.data-key-rotate', category: 'service',
     label: 'Data encryption keys were rotated' },
   { action: 'keys.data-key-reencrypt', category: 'service',
@@ -655,6 +723,103 @@ const ACTIONS = [
   { action: 'webauthn.attestation-revoked', category: 'authentication',
     label: 'A security key\'s attestation is no longer trusted: Google\'s ' +
            'Android attestation status list revokes its chain' },
+  // THE HARDWARE TOKEN REGISTER (#1955): a token recorded from attestation,
+  // a credential added to it, a change of holder, and the lost-key act.
+  // `common/hardware_tokens.ts` writes all four.
+  { action: 'hardware-token.create', category: 'directory',
+    label: 'A hardware token was recorded from attestation' },
+  { action: 'hardware-token.credential-add', category: 'directory',
+    label: 'A credential was added to a hardware token' },
+  { action: 'hardware-token.holder-change', category: 'directory',
+    label: 'A hardware token was registered by another person than the ' +
+           'one who held it' },
+  { action: 'hardware-token.lost', category: 'directory',
+    label: 'A hardware token was reported lost and its credentials retired' },
+  { action: 'hardware-token.entry-removed', category: 'directory',
+    label: 'A hardware token was removed from a person\'s entry, ' +
+           'and their credentials on it left the register' },
+  { action: 'hardware-token.entry-refused', category: 'directory',
+    label: 'A token written onto a person\'s entry was refused and ' +
+           'put back as recorded' },
+  // THE OATH TOKEN INVENTORY (#1955 P4): a PSKC seed file imported (or
+  // refused), a token assigned or claimed, a claim refused, and an
+  // unassigned token removed. `common/oath_tokens.ts` writes all four.
+  { action: 'oath-token.import', category: 'directory',
+    label: 'A vendor\'s PSKC seed file was imported, or refused' },
+  { action: 'oath-token.assign', category: 'directory',
+    label: 'An imported OATH token was assigned to, or claimed by, a person' },
+  { action: 'oath-token.claim', category: 'directory',
+    label: 'A person\'s claim of an imported OATH token was refused' },
+  { action: 'oath-token.remove', category: 'directory',
+    label: 'An unassigned OATH token was removed from the inventory' },
+  { action: 'oath-token.retire', category: 'directory',
+    label: 'An assigned OATH token was retired because it was ' +
+           'removed from its holder\'s entry' },
+  // THE YUBIKEY OTP INVENTORY (#1955 P5). `common/yubiotp_store.ts` writes
+  // each of these.
+  { action: 'yubiotp.import', category: 'directory',
+    label: 'A YubiKey OTP CSV was imported, or refused' },
+  { action: 'yubiotp.assign', category: 'directory',
+    label: 'An imported YubiKey OTP was assigned to a person' },
+  { action: 'yubiotp.claim', category: 'directory',
+    label: 'A person claimed an imported YubiKey OTP, or the claim was ' +
+           'refused' },
+  { action: 'yubiotp.remove', category: 'directory',
+    label: 'An unassigned YubiKey OTP was removed from the inventory' },
+  { action: 'yubiotp.retire', category: 'directory',
+    label: 'An assigned YubiKey OTP was retired because it was ' +
+           'removed from its holder\'s entry' },
+  { action: 'yubiotp.client-add', category: 'directory',
+    label: 'A YK-VAL client was created' },
+  { action: 'yubiotp.client-remove', category: 'directory',
+    label: 'A YK-VAL client was removed' },
+  // EVERY YK-VAL VERIFY (the #1955 review), `authn/ykval.ts`: the client,
+  // the OTP's public identity and the status, with the code of a refusal.
+  { action: 'ykval.verify', category: 'authentication',
+    label: 'A YK-VAL client asked whether a YubiKey OTP is good' },
+  // AN ESCROWED PIV KEY RECOVERED (#1955 P2, D7), by its holder or by an
+  // administrator the access-control policy let; a refusal is the same row
+  // with its code. `common/piv_enrolment.ts` writes it.
+  { action: 'piv-escrow.recover', category: 'directory',
+    label: 'An escrowed PIV key-management key was recovered' },
+  // A PERSON'S OpenPGP KEY AND MAIL ENCRYPTION (#1955 P6), all seven
+  // written by `common/openpgp_keys.ts`.
+  { action: 'openpgp.challenge', category: 'directory',
+    label: 'An OpenPGP key registration challenge was issued' },
+  { action: 'openpgp.key-registered', category: 'directory',
+    label: 'An OpenPGP key was registered on a proof of possession' },
+  { action: 'openpgp.key-refused', category: 'directory',
+    label: 'An OpenPGP key was not registered' },
+  { action: 'openpgp.key-removed', category: 'directory',
+    label: 'An OpenPGP key was removed' },
+  { action: 'openpgp.publication', category: 'directory',
+    label: 'An OpenPGP key was published in, or withdrawn from, the Web Key ' +
+           'Directory' },
+  { action: 'openpgp.mail-encryption', category: 'directory',
+    label: 'How mail to a person is encrypted was changed' },
+  { action: 'openpgp.smime-certificate', category: 'directory',
+    label: 'A person\'s S/MIME certificate was set or removed' },
+  // AN ML-KEM S/MIME CERTIFICATE THIS REALM ISSUES (#2220), on a proof of
+  // possession `common/openpgp_keys.ts` asks for: the challenge, and an
+  // answer that did not match. The issuance itself is the enrollment's row
+  // and `openpgp.smime-certificate`'s.
+  { action: 'openpgp.smime-kem-challenge', category: 'directory',
+    label: 'An ML-KEM S/MIME proof-of-possession challenge was issued' },
+  { action: 'openpgp.smime-kem-refused', category: 'directory',
+    label: 'An ML-KEM S/MIME certificate was not issued' },
+  // THE CLASSICAL OpenPGP KEY KEPT BESIDE A POST-QUANTUM ONE (#2009 P2),
+  // written by `common/openpgp_keys.ts`.
+  { action: 'openpgp.classical-kept', category: 'directory',
+    label: 'A classical OpenPGP key was kept beside the post-quantum key ' +
+           'that replaced it' },
+  { action: 'openpgp.classical-retired', category: 'directory',
+    label: 'A kept classical OpenPGP key was removed' },
+  // THE PIV RE-ISSUE POST-LOGIN ACTIVITY (#2009 P3), written by
+  // `common/post_login_piv.ts`.
+  { action: 'piv.reissued', category: 'directory',
+    label: 'A PIV certificate was re-issued after signing in' },
+  { action: 'piv.superseded', category: 'directory',
+    label: 'A PIV certificate was revoked once its replacement signed in' },
   { action: 'device.key-add', category: 'directory',
     label: 'A key was added to a device' },
   { action: 'device.key-remove', category: 'directory',
@@ -674,6 +839,42 @@ const ACTIONS = [
     label: 'A user was exported to an LDIF file' },
   { action: 'user.import', category: 'directory',
     label: 'A user was imported from an LDIF file' },
+  // SELF-REGISTRATION (#1395). Beside user.create, which the directory
+  // still writes. The ceremony's own rows are these.
+  { action: 'registration.create', category: 'directory',
+    label: 'A person registered themselves' },
+  { action: 'registration.collision', category: 'directory',
+    label: 'A registration collided with an existing person' },
+  { action: 'registration.refuse', category: 'directory',
+    label: 'A registration was refused' },
+  { action: 'registration.verify', category: 'directory',
+    label: 'A registration\'s mail proof advanced its status' },
+  { action: 'registration.approve', category: 'directory',
+    label: 'An administrator approved a registration' },
+  { action: 'registration.reject', category: 'directory',
+    label: 'An administrator rejected a registration' },
+  { action: 'registration.expire', category: 'directory',
+    label: 'An incomplete registration expired' },
+  { action: 'registration.delete-request', category: 'directory',
+    label: 'A person asked for their account to be deleted' },
+  { action: 'registration.delete', category: 'directory',
+    label: 'A registration was deleted after its retention' },
+  { action: 'registration.link', category: 'directory',
+    label: 'A registration linked a provider subject' },
+  { action: 'registration.unlink', category: 'directory',
+    label: 'A registration link or mechanism was removed' },
+  { action: 'registration.export', category: 'directory',
+    label: 'A person exported their registration record' },
+  { action: 'registration.consent', category: 'directory',
+    label: 'A registration recorded consent' },
+  // A MASKED VALUE SHOWN ON THE CONSOLE (ASVS 5.0.0 14.2.6,
+  // `common/sensitive_values.ts`): who pressed Show, on which entry, for
+  // which attribute — never the value. Not written for the administrator's
+  // own entry, nor for anything the portal reveals: a person reading their
+  // own data is not an access to somebody else's.
+  { action: 'directory.value-revealed', category: 'directory',
+    label: 'Show was pressed on a masked value of somebody\'s entry in ' +
+           'the console' },
   // A PERSON'S HOME MOVED TO ANOTHER CELL (#98): an administrator's act, one
   // row at the cell that held them, naming the cell they went to.
   { action: 'cells.rehome', category: 'directory',
@@ -701,6 +902,23 @@ const ACTIONS = [
   { action: 'directory.compare', category: 'directory',
     label: 'An attribute value was compared' },
   { action: 'directory.bind', category: 'directory', label: 'A bind' },
+  // THE END OF A BOUND CONNECTION, LDAP's SESSION (#2603): the client's
+  // Unbind, or the connection closing without one, `detail.reason` saying
+  // how. Only a connection bound as somebody; ldap_server.js's
+  // `recordConnectionEnd()` argues both.
+  { action: 'directory.unbind', category: 'directory',
+    label: 'A bound connection ended with an Unbind' },
+  { action: 'directory.disconnect', category: 'directory',
+    label: 'A bound connection closed without an Unbind' },
+  // WHAT THE memberOf UPGRADE DROPPED (#1622, rcbj's decision of
+  // 2026-12-19): one row per value an entry wrote for itself in its own
+  // memberOf that the group's member list did not back, naming the entry
+  // (the target, and `detail.entry`) and the group (`detail.group`), so an
+  // administrator can add back a membership that was real. Written once per
+  // realm, by `ldap/back_links.ts`'s first repair.
+  { action: 'directory.memberof-dropped', category: 'directory',
+    label: 'The memberOf upgrade dropped a value an entry had written for ' +
+           'itself that its group did not list' },
 
   // Two rather than one, because "this application exists" and "this
   // application did something again" are different facts and a reader filtering
@@ -817,12 +1035,24 @@ const ACTIONS = [
   // Sign-in names (#644). The address is absent from the detail.
   { action: 'admin.pseudonym.set', category: 'admin',
     label: 'A person\'s sign-in names were changed by an administrator' },
+  // A language of a name, address, profile or website (#1328). The value
+  // is absent from the detail.
+  { action: 'admin.localized-claims.set', category: 'admin',
+    label: 'A person\'s language of a claim was changed by an ' +
+           'administrator' },
   { action: 'admin.mfa.totp.cleared', category: 'admin',
     label: 'An operator cleared somebody\'s authenticator app' },
+  { action: 'admin.mfa.hotp.cleared', category: 'admin',
+    label: 'An operator cleared somebody\'s one-time code token' },
+  { action: 'admin.mfa.yubiotp.cleared', category: 'admin',
+    label: 'An operator cleared somebody\'s YubiKey OTP' },
   { action: 'admin.mfa.key.cleared', category: 'admin',
     label: 'An operator removed somebody\'s security key' },
   { action: 'admin.mfa.key.renamed', category: 'admin',
     label: 'An operator renamed somebody\'s passkey' },
+  // #1955 P7: a legacy U2F credential imported by value.
+  { action: 'admin.mfa.key.imported', category: 'admin',
+    label: 'An operator imported a U2F security key for somebody' },
   // THE PASSWORD AND SECOND-FACTOR CONTROLS ON A PERSON'S PAGE (2026-09-13),
   // each one ACT with who performed it. The sessions a reset's sign-out ends
   // write their own `session.end` rows, so these do not count them again.
@@ -944,6 +1174,12 @@ const ACTIONS = [
   // paranoid row decides what it asks of a certificate, so both are recorded.
   { action: 'admin.pki.trust.change', category: 'admin',
     label: 'The signer truststore or a paranoid PKI setting was changed' },
+  // #2118. A named truststore decides whose certificates every use case that
+  // names it believes, and an assignment decides which stores a use case
+  // trusts; the row carries the names and fingerprints, never a certificate.
+  { action: 'admin.pki.truststore.change', category: 'admin',
+    label: 'A named truststore or a use case\'s truststore assignment was ' +
+      'changed' },
 
   // STORED KERBEROS KEYS (2026-09-12). A person's keys DERIVED from a password
   // that was just set or verified is an `authentication` row, for the portal
@@ -1048,6 +1284,22 @@ const ACTIONS = [
   // has: `ssf.event.transmit` and `ssf.event.refused` are the same push seen
   // from the two ends, and a receiver's refusal is a fact only the
   // transmitter can record.
+  // CONDITIONAL ACCESS (#1396). The decision is a protocol fact about an
+  // issuance. The administrator's acts are `admin`, with the token's
+  // caller as the actor, as every other management change is.
+  { action: 'conditional-access.decide', category: 'protocol',
+    label: 'Conditional access decided an issuance' },
+  { action: 'conditional-access.save', category: 'admin',
+    label: 'An administrator saved a conditional access policy' },
+  { action: 'conditional-access.remove', category: 'admin',
+    label: 'An administrator removed a conditional access policy' },
+  { action: 'conditional-access.import', category: 'admin',
+    label: 'An administrator imported conditional access policies' },
+  { action: 'conditional-access.simulate', category: 'admin',
+    label: 'An administrator simulated a conditional access decision' },
+  { action: 'conditional-access.clear', category: 'admin',
+    label: 'An administrator cleared a person\'s conditional access ' +
+           'restrictions and signals' },
   { action: 'xacml.decision', category: 'authorization',
     label: 'The PDP reached a decision' },
   { action: 'xacml.enforcement', category: 'authorization',
@@ -1055,6 +1307,20 @@ const ACTIONS = [
   // AUTHZEN (#563): one row per evaluation, a batch's each with the batch id.
   { action: 'authzen.decision', category: 'authorization',
     label: 'An AuthZEN access evaluation was decided' },
+  // A REMOTE PEP'S DECISIONS (#1827): the records a remote enforcement point
+  // pushed to `POST /admin-api/pep-audit`, one row per decision IT made in
+  // its own process. An action per kind, the first two mirroring the two
+  // this service records for itself (`xacml.enforcement` and
+  // `authzen.decision`), so a filter for either finds both halves; the third
+  // is the reverse proxy's (#1760), which has no twin here. The row's `at` is when this
+  // service RECEIVED it — the audit chain orders what this process wrote —
+  // and `decidedAt` in the detail is when the PEP decided.
+  { action: 'xacml.remote.enforcement', category: 'authorization',
+    label: 'A remote PEP enforced a decision' },
+  { action: 'authzen.remote.decision', category: 'authorization',
+    label: 'A remote PEP decided an AuthZEN access evaluation' },
+  { action: 'xacml.remote.proxy', category: 'authorization',
+    label: 'A remote PEP\'s reverse proxy decided a request' },
   { action: 'authzen.search', category: 'authorization',
     label: 'An AuthZEN search was answered' },
   // FINE-GRAINED AUTHORIZATION (#564): one row per authorization detail an
@@ -1096,6 +1362,35 @@ const ACTIONS = [
            'request' },
   { action: 'authzen.access-request.callback', category: 'authorization',
     label: 'An AuthZEN access request\'s callback was sent or failed' },
+  // A task that could not be completed (#1202): its approval could not be
+  // stored (STS-AUTHZEN-0142), or its approvers resolve to nobody but the
+  // subject (STS-AUTHZEN-0143). Built from the status, like the four above.
+  { action: 'authzen.access-request.failed', category: 'authorization',
+    label: 'An AuthZEN access request failed' },
+  // The requestable-denial store is full (STS-AUTHZEN-0144): written once,
+  // and nothing new is recorded until a sweep makes room.
+  { action: 'authzen.access-request.denials-full', category: 'authorization',
+    label: 'The AuthZEN requestable denial store was full' },
+  // TWO-PERSON APPROVAL (#2166, `admin-core/dual_control.ts`): one row per
+  // transition of a held administrator act, one per refused attempt to
+  // decide one, and one per act that ran because nobody else could decide it.
+  { action: 'admin.dual-control.held', category: 'admin',
+    label: 'An administrator act was held for a second administrator' },
+  { action: 'admin.dual-control.approved', category: 'admin',
+    label: 'A held administrator act was approved and run' },
+  { action: 'admin.dual-control.refused', category: 'admin',
+    label: 'A held administrator act was refused' },
+  { action: 'admin.dual-control.withdrawn', category: 'admin',
+    label: 'A held administrator act was withdrawn by its requester' },
+  { action: 'admin.dual-control.expired', category: 'admin',
+    label: 'A held administrator act expired undecided' },
+  { action: 'admin.dual-control.failed', category: 'admin',
+    label: 'A held administrator act was approved and not run' },
+  { action: 'admin.dual-control.decision-refused', category: 'admin',
+    label: 'Somebody was refused the decision of a held administrator act' },
+  { action: 'admin.dual-control.proceeded', category: 'admin',
+    label: 'A high-risk administrator act ran without a second ' +
+           'administrator' },
   // THE TWO REFUSALS, AND THEY WERE MISSING FROM THIS TABLE (2026-09-06).
   //
   // `xacml.issuance.refused` has been written by `xacml_role_pep.js` since
@@ -1135,6 +1430,21 @@ const ACTIONS = [
   // row names the serial, the names and the expiry, and never the key.
   { action: 'xacml.pep.certificate', category: 'authorization',
     label: 'A remote PEP was issued an HTTPS listener certificate' },
+  // A remote PEP's RFC 7523 assertion key was certified from its own
+  // request (#1827's follow-up, phase 3). The row names the urn, the kid,
+  // the serial and the expiry, and never the certificate or a key.
+  { action: 'xacml.pep.credential', category: 'authorization',
+    label: 'A remote PEP\'s assertion key was certified from its request' },
+  // An embedded remote PEP bound to the application it is embedded in, or
+  // unbound, by an administrator or because the application was deleted
+  // (#2025). The row names the PEP and the application.
+  { action: 'xacml.pep.binding', category: 'authorization',
+    label: 'An embedded remote PEP was bound to its application, or unbound' },
+  // A remote PEP pulled a policy scope other than the one it pulled before
+  // (#2027): `repository` or `bound-application`. Written on a change only,
+  // so a PEP polling every few seconds is one row, not one a poll.
+  { action: 'xacml.pep.scope', category: 'authorization',
+    label: 'A remote PEP began pulling another policy scope' },
   { action: 'xacml.pip.query', category: 'authorization',
     label: 'A remote PEP asked the PIP for a subject\'s attributes' },
 
@@ -1296,6 +1606,16 @@ const ACTIONS = [
   // operator looking for it must be able to name it in `?action=`.
   { action: 'persistence.minted-drop', category: 'service',
     label: 'A minted row that could never commit was dropped' },
+  // THE DATABASE CLIENT CERTIFICATE READ AGAIN (#2254), changed or refused.
+  { action: 'persistence.database-certificate-changed', category: 'service',
+    label: 'The database client certificate was read again and changed' },
+  // #1590 P6: an operation that had written was rolled back.
+  { action: 'persistence.unit-rolled-back', category: 'service',
+    label: 'An operation was rolled back and its writes undone' },
+  // #1590: what a partner did for this service and this service never
+  // recorded, undone there or given up.
+  { action: 'persistence.remote-compensation', category: 'service',
+    label: 'An unrecorded change at another party was undone or given up' },
   // ---------------------------------------------------------------------
   // ACTIONS RECORDED AND NEVER LISTED (2026-09-26). Each was written by its
   // module and had no row here, so the audit filter could not name it — and
@@ -1466,6 +1786,8 @@ const ACTIONS = [
     label: 'A group was given a named policy, or the name was cleared' },
   { action: 'krb5.keytab.person', category: 'authentication',
     label: 'A person\'s keytab was made from a password in hand' },
+  { action: 'krb5.keytab.superseded', category: 'authentication',
+    label: 'A person\'s exported keytab was superseded by new keys' },
   { action: 'logout.backchannel.retry', category: 'session',
     label: 'A dead back-channel Logout Token delivery was retried' },
   { action: 'oauth.device-secret.revoke', category: 'protocol',
@@ -1491,6 +1813,11 @@ const ACTIONS = [
     label: 'An OpenID Provider tenant command was carried out' },
   { action: 'oauth2.grant-revoked', category: 'protocol',
     label: 'A Grant Management grant was revoked' },
+  // ASVS 5.0.0 8.3.2: one row per change, with the count of tokens revoked
+  // (oauth-oidc/authorization_revocation.ts).
+  { action: 'oauth2.authorization-change-revoked', category: 'admin',
+    label: 'Tokens carrying an authorization that was taken away were ' +
+           'revoked' },
   { action: 'oauth2.par.withdraw', category: 'admin',
     label: 'A pushed authorization request was withdrawn' },
   { action: 'password.set', category: 'authentication',
@@ -1554,6 +1881,17 @@ const ACTIONS = [
   // #1290: a person's key pair is removed by REVOKING it, row by row.
   { action: 'portal.signing-key.revoked', category: 'authentication',
     label: 'A person revoked one of their signing key pairs' },
+  // An OpenSSH user certificate from the realm's user CA (#1955 P3):
+  // `common/ssh_user_ca.ts` writes the issue, `account-api/ssh_user_ca.ts`
+  // the holder's revocation.
+  { action: 'ssh-user-ca.issue', category: 'authentication',
+    label: 'A person was issued an SSH user certificate' },
+  { action: 'ssh-user-ca.revoke', category: 'authentication',
+    label: 'A person revoked one of their SSH user certificates' },
+  { action: 'ssh-user-ca.entry-refused', category: 'authentication',
+    label: 'An SSH user certificate written onto a person\'s entry ' +
+           'was refused: the CA did not issue it to them, or it is ' +
+           'revoked or expired' },
   // #1291: a person's own did:web, published from the user portal.
   { action: 'did.person.published', category: 'authentication',
     label: 'A person published a did:web of their own' },
@@ -1618,6 +1956,11 @@ const ACTIONS = [
     label: 'An outbound SCIM client reconciled its service provider' },
   { action: 'scim-client.queue', category: 'admin',
     label: 'A dead letter of an outbound SCIM client was retried or purged' },
+  // #2733: an administrator or a role group kept out of a client, and
+  // released again; one row per change of the decision.
+  { action: 'scim-client.kept-out', category: 'admin',
+    label: 'An outbound SCIM client kept an administrator or a role group ' +
+           'out, or stopped keeping one out' },
   { action: 'secret-destination.push', category: 'admin',
     label: 'A service account\'s password was pushed to a secret ' +
            'destination' },
@@ -1644,6 +1987,23 @@ const ACTIONS = [
     label: 'A role was deleted' },
   { action: 'roles.describe', category: 'admin',
     label: 'A role\'s description, display name or member types were set' },
+  // DYNAMIC SELECTABLE ROLES (#1072): how a role is held, how a dynamic one
+  // is chosen, and each eligibility decision (an offer at sign-in, an
+  // administrator's test).
+  { action: 'roles.set-mode', category: 'admin',
+    label: 'A role was made static or dynamic selectable' },
+  { action: 'roles.set-selection', category: 'admin',
+    label: 'How a dynamic role is chosen at sign-in was set' },
+  { action: 'roles.eligibility', category: 'authorization',
+    label: 'A person\'s eligibility for a dynamic role was decided' },
+  { action: 'roles.selection.offered', category: 'authentication',
+    label: 'Dynamic roles were offered at a sign-in' },
+  { action: 'roles.selection.chosen', category: 'authentication',
+    label: 'Dynamic roles were chosen at a sign-in' },
+  { action: 'roles.selection.refused', category: 'authentication',
+    label: 'A sign-in\'s choice of dynamic roles was refused' },
+  { action: 'roles.selection.dropped', category: 'authorization',
+    label: 'A chosen dynamic role was left off a token' },
   // MONITORING → NODE HEALTH'S COLLECT BUTTONS (#611): one row per press,
   // however many isolates it reached. `admin-ui/node_health_admin.ts`.
   { action: 'node-health.collect-garbage', category: 'admin',
@@ -1694,6 +2054,32 @@ const ACTIONS = [
     label: 'A remote PEP was disabled' },
   { action: 'xacml.pep.forget', category: 'authorization',
     label: 'A remote PEP was forgotten' },
+  // The remote PEP's reverse proxy (#1760).
+  { action: 'xacml.pep.proxy.set', category: 'authorization',
+    label: 'A remote PEP\'s reverse-proxy configuration was set' },
+  { action: 'xacml.pep.proxy.clear', category: 'authorization',
+    label: 'A remote PEP\'s reverse-proxy configuration was removed' },
+  { action: 'xacml.pep.validate', category: 'authorization',
+    label: 'A remote PEP\'s proxy asked for a credential to be validated' },
+  // The Sync button (`xacml/xacml_admin.ts`'s `syncPep()`): a full pull
+  // asked of one PEP, whether or not its nudges are stopped.
+  { action: 'xacml.pep.sync', category: 'authorization',
+    label: 'A remote PEP was asked to pull its whole configuration now' },
+  // A defined HTTPS listener's certificate, issued over the key the PEP
+  // generated (`xacml/xacml_pep_tls.ts`'s `issueForListener()`, #1760).
+  { action: 'xacml.pep.listener.certificate', category: 'authorization',
+    label: 'A remote PEP\'s HTTPS listener was issued a certificate' },
+  // Remote PEP clusters: one configuration shared by several PEPs.
+  { action: 'xacml.pep.cluster.create', category: 'authorization',
+    label: 'A remote PEP cluster was created' },
+  { action: 'xacml.pep.cluster.delete', category: 'authorization',
+    label: 'A remote PEP cluster was deleted' },
+  { action: 'xacml.pep.cluster.member.add', category: 'authorization',
+    label: 'A remote PEP was added to a cluster' },
+  { action: 'xacml.pep.cluster.member.set', category: 'authorization',
+    label: 'The addresses of a remote PEP cluster\'s member were set' },
+  { action: 'xacml.pep.cluster.member.remove', category: 'authorization',
+    label: 'A remote PEP was removed from a cluster' },
   { action: 'xacml.policy.write', category: 'authorization',
     label: 'An XACML policy was written' },
   { action: 'xacml.policy.delete', category: 'authorization',
@@ -1742,7 +2128,242 @@ const ACTIONS = [
   // destination RECEIVES when an administrator presses Test, and a SIEM
   // filtering on actions needs this one named like every other.
   { action: 'audit.export.test', category: 'service',
-    label: 'A test event an audit export destination was sent' }
+    label: 'A test event an audit export destination was sent' },
+
+  // ---------------------------------------------------------------------
+  // ACTIONS BUILT AT RUN TIME AND NEVER LISTED (2026-11-16). Each was
+  // written by its module with no row here: built from a prefix and a
+  // suffix, handed through a helper's parameter, chosen by a ternary, or
+  // read from a table, none of which tests/audit_vocabulary.js read until
+  // then. A row whose site names no category was recorded as `protocol`;
+  // the row now says what it is about.
+  // ---------------------------------------------------------------------
+  // admin-core/admin_actions.ts
+  { action: 'certificate.stored', category: 'authentication',
+    label: 'A certificate was stored on a person\'s or an application\'s ' +
+           'entry' },
+  { action: 'certificate.unstored', category: 'authentication',
+    label: 'A certificate was removed from a person\'s or an application\'s ' +
+           'entry' },
+  // ws-trust/ws_decryption_key.ts (#1668): an application's own WS-Trust
+  // decryption key pair, issued from the realm's CA, uploaded or removed.
+  { action: 'wstrust.decryption-key.issue', category: 'admin',
+    label: 'A WS-Trust decryption key pair was issued to an application' },
+  { action: 'wstrust.decryption-key.upload', category: 'admin',
+    label: 'A WS-Trust decryption key pair was uploaded for an application' },
+  { action: 'wstrust.decryption-key.remove', category: 'admin',
+    label: 'An application\'s WS-Trust decryption key pair was removed' },
+  { action: 'federation.link.add', category: 'admin',
+    label: 'An administrator linked a person to a partner\'s subject' },
+  { action: 'federation.link.remove', category: 'admin',
+    label: 'An administrator unlinked a person from a partner\'s subject' },
+  { action: 'roles.grant', category: 'admin',
+    label: 'A role was given to a person, a group or an application' },
+  { action: 'roles.revoke', category: 'admin',
+    label: 'A role was taken away from a person, a group or an application' },
+  { action: 'roles.authorize', category: 'admin',
+    label: 'A role was made to authorize a permission' },
+  { action: 'roles.unauthorize', category: 'admin',
+    label: 'A role no longer authorizes a permission' },
+  { action: 'krb5.trust.add', category: 'admin',
+    label: 'A Kerberos trust was added' },
+  { action: 'krb5.trust.update', category: 'admin',
+    label: 'A Kerberos trust was changed' },
+  { action: 'krb5.trust.enable', category: 'admin',
+    label: 'A Kerberos trust was enabled' },
+  { action: 'krb5.trust.disable', category: 'admin',
+    label: 'A Kerberos trust was disabled' },
+  { action: 'krb5.trust.rotate-key', category: 'admin',
+    label: 'A Kerberos trust\'s key was rotated' },
+  { action: 'krb5.trust.remove', category: 'admin',
+    label: 'A Kerberos trust was removed' },
+  { action: 'krb5.trust.pair', category: 'admin',
+    label: 'A Kerberos trust was paired with another trust realm' },
+  // admin-core/policy_kinds.ts' `auditAction`s, which /admin/policies and
+  // /admin-api write when a profile is saved or put back, or an act done.
+  { action: 'admin.authn-policy.save-named', category: 'admin',
+    label: 'A named authentication policy was created or replaced' },
+  { action: 'admin.authn-policy.delete-named', category: 'admin',
+    label: 'A named authentication policy was deleted' },
+  { action: 'admin.service-account-policy.change', category: 'admin',
+    label: 'A service account policy profile was changed' },
+  { action: 'admin.passkey-policy.change', category: 'admin',
+    label: 'A passkey policy profile was changed' },
+  { action: 'admin.passkey-client.clear', category: 'admin',
+    label: 'ML-DSA was offered again to one learned passkey client, or to ' +
+           'every one' },
+  { action: 'admin.attribute-policy.change', category: 'admin',
+    label: 'An attribute policy profile was changed' },
+  { action: 'admin.attribute-policy.define', category: 'admin',
+    label: 'A custom attribute was defined in a realm' },
+  { action: 'admin.attribute-policy.update', category: 'admin',
+    label: 'A realm\'s custom attribute was changed' },
+  { action: 'admin.attribute-policy.undefine', category: 'admin',
+    label: 'A realm\'s custom attribute was removed' },
+  // authn/device_bound_sessions.ts
+  { action: 'authn.session.registration.refused', category: 'session',
+    label: 'Binding a sign-on session to its browser\'s key was refused' },
+  { action: 'authn.session.refresh.refused', category: 'session',
+    label: 'Renewing a device-bound session\'s cookie was refused' },
+  // common/account_state.ts
+  { action: 'account.disable', category: 'directory',
+    label: 'A person\'s account was disabled' },
+  { action: 'account.enable', category: 'directory',
+    label: 'A person\'s account was enabled' },
+  // common/account_review.ts (ASVS 5.0.0 14.2.7): the optional delete job's
+  // run; each account it deletes is its own `user.delete` row.
+  { action: 'account.dormant-delete', category: 'directory',
+    label: 'Dormant and disabled accounts were deleted by the optional job' },
+  // common/ida_evidence_retention.ts (ASVS 5.0.0 14.2.7)
+  { action: 'identity-assurance.evidence-expired', category: 'directory',
+    label: 'A person\'s identity-verification evidence was removed after ' +
+           'its retention' },
+  { action: 'identity-assurance.evidence-retention', category: 'directory',
+    label: 'The identity-verification evidence retention job ran' },
+  // common/cert_enrollment.ts, whose site names `configuration`, which is
+  // not a category.
+  { action: 'enrollment.hostname.add', category: 'admin',
+    label: 'A host name was registered on an entry for certificate ' +
+           'enrollment' },
+  { action: 'enrollment.hostname.remove', category: 'admin',
+    label: 'A host name was removed from an entry for certificate ' +
+           'enrollment' },
+  // common/devices.ts
+  { action: 'device.risk', category: 'directory',
+    label: 'A registered device\'s risk level was set' },
+  // common/admin_device_requirement.ts (#2179): the realm's administrators
+  // now need a compliant registered device — armed on first proof.
+  { action: 'device.admin-requirement-armed', category: 'admin',
+    label: 'The realm\'s administrators now need a compliant registered ' +
+           'device' },
+  // federation/federation.js' recordChange()
+  { action: 'federation.create', category: 'admin',
+    label: 'A federation relationship was created' },
+  { action: 'federation.update', category: 'admin',
+    label: 'A federation relationship was changed' },
+  { action: 'federation.delete', category: 'admin',
+    label: 'A federation relationship was deleted' },
+  { action: 'federation.encryption-key', category: 'admin',
+    label: 'A federation relationship\'s encryption keys changed' },
+  { action: 'federation.client-certificate', category: 'admin',
+    label: 'A federation relationship was given a client certificate' },
+  { action: 'federation.refused', category: 'authentication',
+    label: 'A federated sign-in through a relationship was refused' },
+  // kerberos/krb5_person_keys.ts: the scheduler's, and an operator's.
+  { action: 'krb5.krbtgt.created', category: 'authentication',
+    label: 'A realm\'s krbtgt key was created' },
+  { action: 'krb5.krbtgt.rotated', category: 'authentication',
+    label: 'A realm\'s krbtgt key was rotated' },
+  { action: 'krb5.krbtgt.invalidated', category: 'authentication',
+    label: 'A realm\'s krbtgt key was replaced and every older one ' +
+           'invalidated' },
+  { action: 'admin.krb5.krbtgt.created', category: 'admin',
+    label: 'An operator created a realm\'s krbtgt key' },
+  { action: 'admin.krb5.krbtgt.rotated', category: 'admin',
+    label: 'An operator rotated a realm\'s krbtgt key' },
+  { action: 'admin.krb5.krbtgt.invalidated', category: 'admin',
+    label: 'An operator replaced a realm\'s krbtgt key and invalidated ' +
+           'every older one' },
+  // oauth-oidc/ciba.ts
+  { action: 'ciba.approved', category: 'authentication',
+    label: 'A person approved a backchannel sign-in request' },
+  { action: 'ciba.denied', category: 'authentication',
+    label: 'A person denied a backchannel sign-in request' },
+  // oidfed/oidfed.ts
+  { action: 'oidfed.subordinate-suspended', category: 'admin',
+    label: 'An OpenID Federation subordinate was suspended' },
+  { action: 'oidfed.subordinate-reinstated', category: 'admin',
+    label: 'An OpenID Federation subordinate was reinstated' },
+  { action: 'oidfed.collection-crawled', category: 'admin',
+    label: 'An OpenID Federation Entity Collection was crawled' },
+  // portal/
+  { action: 'portal.device.approve', category: 'authentication',
+    label: 'A person approved a device sign-in on the portal' },
+  { action: 'portal.device.deny', category: 'authentication',
+    label: 'A person denied a device sign-in on the portal' },
+  { action: 'portal.device.prove', category: 'authentication',
+    label: 'A person proved a device\'s key on the portal' },
+  { action: 'portal.device.link', category: 'authentication',
+    label: 'A person linked a device to a passkey on the portal' },
+  { action: 'portal.vc.view', category: 'protocol',
+    label: 'Viewing the credentials a person may be offered was refused' },
+  // risk/risk_datasets.ts
+  { action: 'risk.dataset.import', category: 'admin',
+    label: 'A risk dataset was imported' },
+  { action: 'risk.dataset.activate', category: 'admin',
+    label: 'A version of a risk dataset was made the active one' },
+  { action: 'risk.dataset.delete', category: 'admin',
+    label: 'A version of a risk dataset was deleted' },
+  // ssf/ssf_transmitters.ts' streamAct()
+  { action: 'ssf.signals.replace-stream', category: 'signals',
+    label: 'A partner\'s Shared Signals stream was replaced' },
+  { action: 'ssf.signals.read-status', category: 'signals',
+    label: 'A partner\'s Shared Signals stream status was read' },
+  // xacml/xacml_admin.ts, from `owner.audit`: a remote PEP's, and a remote
+  // PEP cluster's, whose configuration its members share.
+  { action: 'xacml.pep.listener.set', category: 'authorization',
+    label: 'A remote PEP\'s listener was defined' },
+  { action: 'xacml.pep.listener.remove', category: 'authorization',
+    label: 'A remote PEP\'s listener was removed' },
+  { action: 'xacml.pep.listener.renew', category: 'authorization',
+    label: 'A remote PEP was asked for a new certificate for a listener' },
+  { action: 'xacml.pep.listener.environment', category: 'authorization',
+    label: 'The tuning of a remote PEP\'s environment listener was set' },
+  { action: 'xacml.pep.settings.set', category: 'authorization',
+    label: 'A remote PEP\'s managed settings were set' },
+  { action: 'xacml.pep.settings.clear', category: 'authorization',
+    label: 'A remote PEP\'s managed settings were cleared' },
+  { action: 'xacml.pep.cluster.listener.set', category: 'authorization',
+    label: 'A remote PEP cluster\'s listener was defined' },
+  { action: 'xacml.pep.cluster.listener.remove', category: 'authorization',
+    label: 'A remote PEP cluster\'s listener was removed' },
+  { action: 'xacml.pep.cluster.listener.renew', category: 'authorization',
+    label: 'A remote PEP cluster was asked for a new certificate for a ' +
+           'listener' },
+  { action: 'xacml.pep.cluster.listener.environment',
+    category: 'authorization',
+    label: 'The tuning of a remote PEP cluster\'s environment listener was ' +
+           'set' },
+  { action: 'xacml.pep.cluster.settings.set', category: 'authorization',
+    label: 'A remote PEP cluster\'s managed settings were set' },
+  { action: 'xacml.pep.cluster.settings.clear', category: 'authorization',
+    label: 'A remote PEP cluster\'s managed settings were cleared' },
+  { action: 'xacml.pep.cluster.proxy.set', category: 'authorization',
+    label: 'A remote PEP cluster\'s reverse-proxy configuration was set' },
+  { action: 'xacml.pep.cluster.proxy.clear', category: 'authorization',
+    label: 'A remote PEP cluster\'s reverse-proxy configuration was removed' },
+
+  // TRANSACTION REPLAY PROTECTION (#2447). The target of a request row is
+  // the hash of the identifier. A sweep's target is the table, with the
+  // count in the detail. None of these rows carries the identifier.
+  { action: 'transaction.created', category: 'transaction',
+    label: 'A transaction identifier was created' },
+  { action: 'transaction.redeemed', category: 'transaction',
+    label: 'A transaction identifier was redeemed' },
+  { action: 'transaction.completed', category: 'transaction',
+    label: 'A redeemed transaction completed' },
+  { action: 'transaction.failed', category: 'transaction',
+    label: 'A redeemed transaction failed' },
+  { action: 'transaction.revoked', category: 'transaction',
+    label: 'A transaction identifier was revoked before it was used' },
+  { action: 'transaction.replay', category: 'transaction',
+    label: 'A transaction identifier was presented again after it was used' },
+  { action: 'transaction.context', category: 'transaction',
+    label: 'A transaction identifier was presented for a different ' +
+           'operation' },
+  { action: 'transaction.unavailable', category: 'transaction',
+    label: 'The transaction registry could not be asked' },
+  // #2482: an identifier the registry holds no row for. It was audited as
+  // `transaction.unavailable` until then, which an outage alarm reads.
+  { action: 'transaction.missing', category: 'transaction',
+    label: 'A marked operation ran without a transaction identifier' },
+  { action: 'transaction.unknown', category: 'transaction',
+    label: 'A transaction identifier the registry does not hold was ' +
+           'presented' },
+  { action: 'transaction.expired', category: 'transaction',
+    label: 'Issued transaction identifiers passed their lifetime' },
+  { action: 'transaction.retired', category: 'transaction',
+    label: 'Pending transaction redemptions were retired' }
 ];
 
 const CATEGORY_OF_ACTION = {};
@@ -1792,8 +2413,27 @@ const OUTCOMES = ['success', 'refused', 'error'];
 // sealed segment every other process read, opened and parsed — about 5,000
 // rows a minute in each of 8081's nine processes under a password load —
 // and the only reader of what they held is the audit page.
-const events = realms.arr({ persist: 'audit.events', merge: 'own',
-                            segment: 32, contributionsOnRead: true });
+// NOT PERSISTED HERE SINCE #1616 (ASVS 5.0.0 16.4.2). This is the ring of
+// the events THIS process recorded, in memory; where minted state persists
+// each event is ALSO one sealed row of `sts_audit`, the append-only table
+// (`persistence/audit_store.js`), and that table — every process's rows —
+// is what `fresh()` reads and `merged()` shows. The segments this ring was
+// written as until then are `legacyEvents` below, read once to be copied.
+const events = realms.arr();
+
+// THE OLD RING, READ ONCE (#1616). Declared under its old handle and its old
+// shape so that the minted restore still finds this process's segments and
+// the fan-in still reads the other processes', for `migrateLegacy()` to copy
+// into `sts_audit` and then remove. Nothing is pushed here any more.
+const legacyEvents = realms.arr({ persist: 'audit.events', merge: 'own',
+                                  segment: 32, contributionsOnRead: true });
+
+// THE STORED ROWS `fresh()` READ (#1616): a realm's newest `audit.maxEvents`
+// rows of `sts_audit`, every process's, opened, newest first as read. Not
+// persisted: it is a copy of the table, refreshed when a page is drawn.
+const stored = realms.obj(function () {
+  return { rows: null };
+});
 
 // ---------------------------------------------------------------------
 // PER TRUST REALM, like the ring above it. A sequence number shared between
@@ -1814,7 +2454,10 @@ const events = realms.arr({ persist: 'audit.events', merge: 'own',
 // chain on each row finds one deleted from the middle.
 const nums = realms.obj(function () {
   return { seq: 0, recorded: 0, head: '', headSeq: 0, headMac: '' };
-}, { persist: 'audit.nums', merge: 'own', contributionsOnRead: true });
+// `independent` (#1590): the log's numbers are no request's change, as its
+// rows are not.
+}, { persist: 'audit.nums', merge: 'own', contributionsOnRead: true,
+     independent: 'an audit row recorded was recorded' });
 
 
 let dropped = 0;
@@ -1960,7 +2603,8 @@ let actorSessionResolver = null;
 const sources = new AsyncLocalStorage();
 
 // Run `fn` with `source` ambient: `{ req }` for an HTTP request, or
-// `{ address }` for a raw socket. Returns what `fn` returns.
+// `{ address }` for a raw socket, or `{ actor }` for a scheduler job's body
+// (#2050, `currentActor()`). Returns what `fn` returns.
 /**
  * Runs a function with a source ambient, so every row written inside it carries
  * that source's address.
@@ -2039,6 +2683,20 @@ function ambientRequest() {
 }
 
 /**
+ * The stable session id of a request, or '' (#1332). The error page's
+ * diagnostics ask this of the ambient request. Never throws.
+ *
+ * @param req - the request, or null
+ * @returns the sid, or ''
+ */
+function sessionIdOf(req) {
+  log.debug("Entering sessionIdOf().");
+  const sid = req ? actorSessionOfRequest(req) : '';
+  log.debug("Leaving sessionIdOf().");
+  return sid;
+}
+
+/**
  * Installs the function that names the signed-in user of an HTTP request, for
  * `recordHttp()`.
  *
@@ -2053,8 +2711,9 @@ function setActorResolver(fn) {
 }
 
 /**
- * Installs the function that names the session an HTTP request acted as,
- * for `recordHttp()`'s `detail.sessionId` (#561).
+ * Installs the function that names the session an HTTP request acted as
+ * (#561, #1332). `record()` and `recordHttp()` put that sid in
+ * `detail.sessionId` whatever `authn.multipleAccounts` says.
  *
  * @param fn - a function from a request to a session id, '' for none
  */
@@ -2083,6 +2742,51 @@ function actorSessionOfRequest(req) {
     log.debug("Leaving actorSessionOfRequest(). Threw.");
     return '';
   }
+}
+
+// WHO IS DOING THE WORK THIS CODE RUNS INSIDE (#2050), for a row written
+// as a CONSEQUENCE of it — a certificate revoked because a write took it off
+// an entry — where the code that writes the row was handed no request. The
+// same answer `recordHttp()` gives the request's own row: the management
+// and account APIs' token subject (`res.locals.apiCaller`, which the
+// console's calls to `/admin-api` carry too), SCIM's authenticated client
+// (`req.scimAuth.principal`, the actor of SCIM's own rows), and otherwise
+// the resolver's signed-in user. A job's source names the job
+// (`cluster/scheduler.ts`, `job:<id>`). '' outside any source, or for a
+// request nobody authenticated.
+/**
+ * The actor of the ambient source; exported as `currentActor`.
+ *
+ * @returns the actor, or ''
+ */
+function ambientActor() {
+  log.debug("Entering ambientActor().");
+  const source = sources.getStore();
+  if (!source) {
+    log.debug("Leaving ambientActor(). No source.");
+    return '';
+  }
+  if (source.actor) {
+    log.debug("Leaving ambientActor(). The source names one.");
+    return String(source.actor);
+  }
+  const req = source.req;
+  if (!req) {
+    log.debug("Leaving ambientActor(). A socket's source.");
+    return '';
+  }
+  const res = req.res;
+  const caller = res && res.locals && res.locals.apiCaller;
+  if (caller && caller.name) {
+    log.debug("Leaving ambientActor(). The API's caller.");
+    return String(caller.name);
+  }
+  if (req.scimAuth && req.scimAuth.principal) {
+    log.debug("Leaving ambientActor(). The SCIM client.");
+    return String(req.scimAuth.principal);
+  }
+  log.debug("Leaving ambientActor(). The resolver's.");
+  return actorOfRequest(req);
 }
 
 function actorOfRequest(req) {
@@ -2119,11 +2823,12 @@ function actorOfRequest(req) {
 // number of events is the memory leak the cap above exists to prevent, arriving
 // through the side door.
 // ---------------------------------------------------------------------------
-const MAX_DETAIL_KEYS = 12;
+const CommonProperties = require('./properties');
+const MAX_DETAIL_KEYS = CommonProperties.MAX_DETAIL_KEYS;
 
-const MAX_DETAIL_LENGTH = 200;
+const MAX_DETAIL_LENGTH = CommonProperties.MAX_DETAIL_LENGTH;
 
-const MAX_SUMMARY_LENGTH = 400;
+const MAX_SUMMARY_LENGTH = CommonProperties.MAX_SUMMARY_LENGTH;
 
 function trimmed(value, limit) {
   log.debug("Entering trimmed().");
@@ -2159,6 +2864,71 @@ function detailOf(source) {
   return out;
 }
 
+// The detail a row stores, with the ambient browser's stable sid
+// attached when the caller did not name one and there is room (#1332).
+//
+// A string detail is the summary, or `note` beside a summary of its own;
+// the sid is added beside that and the sentence is not passed to
+// `detailOf()`, which would keep it as character keys. A caller-supplied
+// `sessionId` is kept, including an empty one: a sign-out names the
+// session that ended, not the browser that recorded the row. A detail
+// that already holds MAX_DETAIL_KEYS keys is left alone — the HTTP row
+// of the same request still carries the sid, and raising the cap would
+// move every other row's `(more)`.
+function sessionDetail(info) {
+  log.debug("Entering sessionDetail().");
+  const given = info ? info.detail : undefined;
+  const object = !!given && typeof given === 'object' &&
+                 !Array.isArray(given);
+  if (object &&
+      Object.prototype.hasOwnProperty.call(given, 'sessionId')) {
+    log.debug("Leaving sessionDetail(). Already named.");
+    return given;
+  }
+  const req = ambientRequest();
+  const sid = req ? actorSessionOfRequest(req) : '';
+  if (!sid) {
+    log.debug("Leaving sessionDetail(). No session.");
+    return given;
+  }
+  if (typeof given === 'string') {
+    const attached = info.summary
+      ? { note: given, sessionId: sid } : { sessionId: sid };
+    log.debug("Leaving sessionDetail(). On a sentence.");
+    return attached;
+  }
+  if (given != null && !object) {
+    log.debug("Leaving sessionDetail(). Not an object.");
+    return given;
+  }
+  const base = object ? given : {};
+  if (Object.keys(base).length >= MAX_DETAIL_KEYS) {
+    log.debug("Leaving sessionDetail(). Full.");
+    return given;
+  }
+  const copy = Object.assign({}, base);
+  copy.sessionId = sid;
+  log.debug("Leaving sessionDetail().");
+  return copy;
+}
+
+// What `record()` stores. A string the caller passed, and that
+// `sessionDetail()` did not turn into an object, stays today's reading:
+// the summary, or `note` beside one.
+function storedDetail(info) {
+  log.debug("Entering storedDetail().");
+  const given = info ? info.detail : undefined;
+  const attached = sessionDetail(info);
+  if (typeof given === 'string' && attached === given) {
+    const out = info.summary ? detailOf({ note: given }) : {};
+    log.debug("Leaving storedDetail(). A sentence.");
+    return out;
+  }
+  const out = detailOf(attached);
+  log.debug("Leaving storedDetail().");
+  return out;
+}
+
 // Drop as many of the oldest events as the cap now requires. A LOOP rather than
 // a single shift, because `audit.maxEvents` is a runtime setting: lowering it
 // from 5,000 to 100 has to take effect on the next event rather than one row
@@ -2173,8 +2943,46 @@ function trimToCap() {
   log.debug("Leaving trimToCap().");
 }
 
+// AN AUDIT ROW IS NEVER ROLLED BACK (ASVS 5.0.0 2.3.3 and 16, #1590 P1):
+// an attempt is a fact whether or not the operation that made it stands,
+// and the row's number and the chain's head are counters a rollback would
+// reuse. Written outside the caller's unit of work.
+// A ROLLED-BACK OPERATION IS RECORDED ONCE (ASVS 5.0.0 2.3.3, #1590 P6).
+// The rows its steps wrote stand, because each attempt is a fact, so a
+// reader who finds a `created` row must also be able to find that the
+// operation it belonged to was undone. One row per top-level unit that
+// had written, naming the operation and the reason.
+writeScope.onRolledBack(function auditRolledBack(info) {
+  log.debug("Entering auditRolledBack().");
+  record({
+    action: 'persistence.unit-rolled-back',
+    category: 'service',
+    outcome: 'error',
+    errorCode: info.code || 'STS-STORE-0201',
+    protocol: 'persistence',
+    channel: 'internal',
+    target: String(info.name || 'an operation'),
+    detail: 'The operation ' + String(info.name || '') + ' was rolled back ' +
+      'because ' + String(info.why || 'it failed') + '; ' +
+      (info.writes < 0 ? 'more writes than are counted'
+        : String(info.writes) + ' write(s)') + ' of it were undone, and ' +
+      'any row this log holds of its steps records an attempt that does ' +
+      'not stand. #1590.'
+  });
+  log.debug("Leaving auditRolledBack().");
+});
+
 function record(event) {
   log.debug("Entering record().");
+  const row = writeScope.independent(function () {
+    return recordRow(event);
+  });
+  log.debug("Leaving record().");
+  return row;
+}
+
+function recordRow(event) {
+  log.debug("Entering recordRow().");
   const info = event || {};
   const action = String(info.action || 'protocol.call');
   const category = CATEGORY_OF_ACTION[action] ||
@@ -2244,14 +3052,13 @@ function record(event) {
     // callers pass `detail: '<what happened>'`, and detailOf() reads its
     // argument's keys — so a string became {"0":"a","1":"d",…} and the row's
     // summary was empty. Without a summary of its own the sentence IS the
-    // summary; beside one it is kept as `note`.
+    // summary; beside one it is kept as `note`. The session id is attached
+    // in `storedDetail()` and does not replace that sentence.
     summary: trimmed((errorCode ? errorCodes.tag(errorCode) : '') +
                      (info.summary ||
                       (typeof info.detail === 'string' ? info.detail : '')),
                      MAX_SUMMARY_LENGTH),
-    detail: typeof info.detail === 'string'
-      ? (info.summary ? detailOf({ note: info.detail }) : {})
-      : detailOf(info.detail)
+    detail: storedDetail(info)
   };
   // THE CHAIN (ASVS 5.0.0 16.4.2): the checksum of the row this process wrote
   // before it in this realm, covered by this row's own checksum. A row taken
@@ -2269,6 +3076,15 @@ function record(event) {
   }
   events.push(row);
   trimToCap();
+  // AND TO THE APPEND-ONLY TABLE (#1616), where minted state persists: one
+  // sealed row, written with the rest of this burst. Lazily: the store is a
+  // persistence module, and this file is required by most of the service.
+  try {
+    require('../persistence/audit_store').append(realms.currentId(), row);
+  } catch (e) {
+    log.debug("Caught in record(): " + ((e && e.message) || e));
+    // The row stays in this process's ring; recording never fails an act.
+  }
   // `summarised: true` (2026-09-17, #36 follow-up): the caller logs a
   // PERIODIC SUMMARY of these rows by code instead — the standing rule that a
   // storm of one kind of failure (a relying party that is down, and every
@@ -2277,7 +3093,7 @@ function record(event) {
   if (errorCode && info.summarised !== true) {
     logFailure(row);
   }
-  log.debug("Leaving record().");
+  log.debug("Leaving recordRow().");
   return row;
 }
 
@@ -2427,7 +3243,7 @@ function verifyIntegrity(held) {
     }
     out.checked += 1;
     const again = rowMac(row);
-    if (again && again !== row.mac) {
+    if (again && !constantTimeEquals(again, row.mac)) {
       out.altered.push(row.seq);
     }
     const origin = String(row.origin || '');
@@ -2443,7 +3259,8 @@ function verifyIntegrity(held) {
       return (a.seq || 0) - (b.seq || 0);
     });
     for (let i = 1; i < rows.length; i++) {
-      if (rows[i].prev !== undefined && rows[i].prev !== rows[i - 1].mac) {
+      if (rows[i].prev !== undefined &&
+          !constantTimeEquals(rows[i].prev, rows[i - 1].mac)) {
         out.missing.push({ origin: origin, after: rows[i - 1].seq,
                            before: rows[i].seq });
       }
@@ -2452,9 +3269,12 @@ function verifyIntegrity(held) {
   if (nums.head) {
     const own = byOrigin.get(String(processOrigin())) || [];
     const newest = own.length ? own[own.length - 1] : null;
-    if (headMac(processOrigin(), nums.headSeq, nums.head) !== nums.headMac) {
+    // Every checksum here is compared in constant time (ASVS 5.0.0
+    // 11.2.4): a `!==` returns at the first differing character.
+    if (!constantTimeEquals(headMac(processOrigin(), nums.headSeq, nums.head),
+                            nums.headMac)) {
       out.head = 'altered';
-    } else if (!newest || newest.mac !== nums.head) {
+    } else if (!newest || !constantTimeEquals(newest.mac, nums.head)) {
       out.head = 'truncated';
     } else {
       out.head = 'intact';
@@ -2504,7 +3324,7 @@ function audit(event) {
 // would put a live bearer credential on a page and in a JSON reply. The value
 // is capped as well, because it is caller-supplied and reaches the console's
 // markup.
-const MAX_ACTION_LENGTH = 60;
+const MAX_ACTION_LENGTH = CommonProperties.MAX_ACTION_LENGTH;
 
 function actionOf(req) {
   log.debug("Entering actionOf().");
@@ -2531,7 +3351,6 @@ function actionOf(req) {
     log.debug("Leaving actionOf().");
     return '';
   }
-  log.debug("Leaving actionOf().");
 }
 
 // What a status code means as an outcome. See OUTCOMES above for why 4xx and
@@ -2648,7 +3467,8 @@ function isQuietProbe(req, res, path) {
  * @returns the row written, or null when nothing was recorded
  */
 function recordHttp(req, res, detail) {
-  log.debug("Entering recordHttp(). " + req.method + " " + req.originalUrl);
+  log.debug("Entering recordHttp(). " + req.method + " " +
+            loggedPath(String(req.originalUrl || "")));
   const info = detail || {};
   // The URL WITHOUT its query string. The query is on the row as a detail where
   // it is interesting, and a path that carried it would make every distinct
@@ -2688,14 +3508,15 @@ function recordHttp(req, res, detail) {
   }
   // THE MANAGEMENT API'S CALLER IS THE SUBJECT OF ITS TOKEN (#446,
   // 2026-10-05): `mgmt-api/admin_api.ts`'s gate leaves the subject it
-  // verified on `res.locals.apiCaller`, and that is who made this call —
-  // not whoever's sign-on cookie the request happened to carry, which is
-  // what the resolver reads. Only the token gates of the three APIs write it.
+  // verified on `res.locals.apiCaller`, and that is who made this call.
+  // Only the token gates of the three APIs write it.
+  // THE BROWSER SESSION IS A DIFFERENT FACT (#1332). A console call is
+  // made by the token's subject and by the browser that holds the
+  // sign-on cookie. The actor stays the token subject. The session id
+  // is the cookie's stable sid, recorded even when `apiCaller` is set.
   const caller = res.locals && res.locals.apiCaller;
   const actor = (caller && String(caller.name || '')) || actorOfRequest(req);
-  // WHICH SESSION (#561): named only where the resolver names one — with
-  // several accounts in one browser — so a row is unchanged otherwise.
-  const actorSession = caller ? '' : actorSessionOfRequest(req);
+  const actorSession = actorSessionOfRequest(req);
   const posted = (action === 'admin.change' || action === 'api.change')
     ? actionOf(req) : '';
   const statusOutcome = outcomeOfStatus(res.statusCode);
@@ -2795,10 +3616,83 @@ function redactedQuery(query) {
   return out;
 }
 
+// The query names whose value is a credential or a bearer of one. Since
+// #2403 the debug call log redacts them too, in product, so the rest
+// (each a credential some URL in a protocol this service speaks may carry)
+// were added beside the ten the audit row always redacted.
 const REDACTED_QUERY_KEYS = ['code', 'id_token_hint', 'access_token', 'token',
                              'assertion', 'client_secret', 'password',
-                             'credential', 'vp_token', 'response']
+                             'credential', 'vp_token', 'response',
+                             'id_token', 'refresh_token', 'client_assertion',
+                             'samlresponse', 'samlart', 'wresult',
+                             // YK-VAL's one-time password and signature,
+                             // OpenID4VCI's codes, RFC 8693's tokens, RFC
+                             // 8628's device code, PKCE's verifier and a
+                             // back-channel Logout Token (#2403's review).
+                             'otp', 'h', 'pre-authorized_code', 'tx_code',
+                             'subject_token', 'actor_token', 'device_code',
+                             'code_verifier', 'logout_token']
   .concat(REDACTED_CAPABILITIES);
+
+const CREDENTIAL_URL_VALUES = new RegExp('([?&#](?:' +
+  REDACTED_QUERY_KEYS.join('|') + ')=)[^&#]*', 'gi');
+
+// ---------------------------------------------------------------------------
+// WHAT THE DEBUG CALL LOG WRITES OF A URL (#2403, ASVS 5.0.0 16.2.5). The
+// capabilities are always replaced (`redactedPath()`, `redactedQuery()`); in
+// product (`mode.redactsRequestLog()`, the rule the headers and bodies of
+// the same lines already follow) so is every value `REDACTED_QUERY_KEYS`
+// names, in the query AND the fragment — an authorization code, a token, an
+// assertion — because raising the level must not write a credential.
+// Development keeps them: there the log is how an exchange is read.
+// Required lazily: `mode.js` reaches this module through `helpers.js`.
+// ---------------------------------------------------------------------------
+function redactsCredentials() {
+  log.debug("Entering redactsCredentials().");
+  log.debug("Leaving redactsCredentials().");
+  return require('./mode').redactsRequestLog();
+}
+
+/**
+ * A URL or path as the debug call log may write it: its capabilities
+ * replaced, and in product every credential in its query or fragment too.
+ *
+ * @param text - the URL, path or `Location` value
+ * @returns the text a log line may carry
+ */
+function loggedPath(text) {
+  log.debug("Entering loggedPath().");
+  const capabilitiesOut = redactedPath(text);
+  if (!redactsCredentials()) {
+    log.debug("Leaving loggedPath(). Development.");
+    return capabilitiesOut;
+  }
+  log.debug("Leaving loggedPath(). Credentials redacted.");
+  return capabilitiesOut.replace(CREDENTIAL_URL_VALUES, '$1(redacted)');
+}
+
+/**
+ * A parsed query as the debug call log may write it: `redactedQuery()`, and
+ * in product every credential `REDACTED_QUERY_KEYS` names too.
+ *
+ * @param query - the query, name → value
+ * @returns a copy a log line may carry
+ */
+function loggedQuery(query) {
+  log.debug("Entering loggedQuery().");
+  const out = redactedQuery(query);
+  if (!redactsCredentials()) {
+    log.debug("Leaving loggedQuery(). Development.");
+    return out;
+  }
+  Object.keys(out).forEach(function (key) {
+    if (REDACTED_QUERY_KEYS.indexOf(String(key).toLowerCase()) >= 0) {
+      out[key] = '(redacted)';
+    }
+  });
+  log.debug("Leaving loggedQuery(). Credentials redacted.");
+  return out;
+}
 
 function queryText(query) {
   log.debug("Entering queryText().");
@@ -3104,37 +3998,101 @@ function authenticationEventsForPerson(names, since) {
  */
 function fresh() {
   log.debug("Entering fresh().");
-  if (typeof replication.refreshContributions !== 'function') {
-    log.debug("Leaving fresh(). No fan-in.");
-    return Promise.resolve();
+  const counts = typeof replication.refreshContributions === 'function'
+    ? replication.refreshContributions(['audit.nums']) : Promise.resolve();
+  // THE TABLE, WHERE THERE IS ONE (#1616): this realm's newest rows, every
+  // process's, read once per page. This process's own rows not yet written
+  // are added by `merged()` from its ring.
+  let store = null;
+  try {
+    store = require('../persistence/audit_store');
+  } catch (e) {
+    log.debug("Caught in fresh(): " + ((e && e.message) || e));
+    store = null;
   }
-  log.debug("Leaving fresh().");
-  return replication.refreshContributions(['audit.events', 'audit.nums'])
-    .then(function () {
-      return undefined;
+  const cap = Math.max(1, parseInt(maxEvents(), 10) || 1);
+  const read = store && store.active()
+    ? store.newest(realms.currentId(), cap).then(function (rows) {
+      stored.rows = rows;
+    }, function (err) {
+      log.warn(errorCodes.tag('STS-AUDIT-0020') + 'audit: sts_audit could ' +
+               'not be read, so the page shows this process\'s own events: ' +
+               ((err && err.message) || err));
+      stored.rows = null;
+    })
+    : Promise.resolve().then(function () {
+      // No table (or no longer one): nothing read earlier is shown.
+      stored.rows = null;
     });
+  log.debug("Leaving fresh().");
+  return Promise.all([counts, read]).then(function () {
+    return undefined;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// A REALM'S ROWS ARE ITS OWN INSTANCE'S (#2403). The table keys a row by the
+// realm's ID, and an ID can be removed and defined again; the purge removes
+// only rows older than thirty days (`sts_audit_floor_age_ms()`), so a realm
+// re-created within that time would read the rows of the one that went —
+// rows its own administrators, confined to it (#32), have no business with
+// ("deleted objects inherit nothing", rcbj 2026-11-10). So a read keeps only
+// the rows recorded since THIS realm was defined. `createdAt` is the
+// registry's own name for which realm of an ID this is (#137's remove
+// carries it for the same question); the default realm has none and is
+// never removed, so it keeps everything. Reading rather than writing an
+// instance into each row keeps the row, its chain checksums and the API's
+// closed model as they are, and covers the rows already stored.
+// ---------------------------------------------------------------------------
+//
+// The instant is read once per read (`instanceSince()`) and the per-row test
+// is inlined in each filter: it runs once per row of the ring and of the
+// table's answer, and an Entering line there would be the log.
+//
+// TWO CLOCKS: `createdAt` is the defining node's clock and a row's `at` the
+// recording node's, so where nodes' clocks disagree, rows recorded within
+// that skew of the moment the realm was defined may be shown or hidden.
+/**
+ * The instant the ambient realm's present instance was defined, or 0 when
+ * every row is its own (the default realm, or a realm with no `createdAt`).
+ *
+ * @returns milliseconds since the epoch, or 0
+ */
+function instanceSince() {
+  log.debug("Entering instanceSince().");
+  const realm = realms.current() || {};
+  const since = Number(realm.createdAt);
+  log.debug("Leaving instanceSince().");
+  return realm.builtin || !(since > 0) ? 0 : since;
 }
 
 function merged() {
   log.debug("Entering merged().");
-  const mine = events.slice(0);
-  // Each other process's events, trimmed to the cap: a segmented store can
-  // hand back up to one segment that process has already dropped.
+  const since = instanceSince();
+  const mine = events.slice(0).filter(function (row) {
+    return !since || Number((row || {}).at) >= since;
+  });
   const cap = Math.max(1, parseInt(maxEvents(), 10) || 1);
-  const others = replication.remoteSegmentedRows('audit.events')
-    .map(function (rows) {
-      return rows.length > cap ? rows.slice(rows.length - cap) : rows;
-    });
-  if (!others.length) {
+  // THE TABLE'S ROWS (#1616), as `fresh()` last read them, with this
+  // process's own events beside them — those not yet written, and those
+  // written since — each event once, by its origin and seq.
+  const fromStore = Array.isArray(stored.rows)
+    ? stored.rows.filter(function (row) {
+      return !since || Number((row || {}).at) >= since;
+    }) : null;
+  if (!fromStore || !fromStore.length) {
     log.debug("Leaving merged().");
-    // THE OVERWHELMINGLY COMMON CASE — one process — and it costs one array
-    // copy and a length check rather than a sort of everything.
+    // ONE PROCESS AND NO TABLE — memory, an LDIF store, development — or a
+    // table not read yet: this process's ring, as it always was.
     return mine;
   }
-  let all = mine;
-  others.forEach(function (rows) {
-    if (Array.isArray(rows)) {
-      all = all.concat(rows);
+  const seen = new Set();
+  let all = [];
+  fromStore.concat(mine).forEach(function (row) {
+    const id = String(row.origin || '') + ':' + String(row.seq);
+    if (!seen.has(id)) {
+      seen.add(id);
+      all.push(row);
     }
   });
   // BY TIME, and stably by origin and sequence within one millisecond so that
@@ -3150,8 +4108,124 @@ function merged() {
     }
     return (a.seq || 0) - (b.seq || 0);
   });
+  // THE REALM'S NEWEST `audit.maxEvents` (#1616): retention is per realm
+  // now, and the table keeps at least 1000 between its runs.
+  if (all.length > cap) {
+    all = all.slice(all.length - cap);
+  }
   log.debug("Leaving merged().");
   return all;
+}
+
+// ---------------------------------------------------------------------------
+// AT A START, WITH THE STORE OPEN (#1616): this process's own newest events
+// back into its ring — what the segments restored until then, and what
+// `audit_export.ts`'s cursor walks (`localEvents()`) — and, in the front
+// process, the old segments copied into `sts_audit` once. Never rejects: a
+// failure is said (STS-AUDIT-0021) and the service starts.
+// ---------------------------------------------------------------------------
+/**
+ * Puts this process's own newest stored events back into its ring, and in
+ * the front process copies the old segments into `sts_audit` (#1616).
+ *
+ * @param opts - `{ migrate }`: copy the old segments (the front process)
+ * @returns a promise of `{ restored, copied }`
+ */
+function restoreFromStore(opts) {
+  log.debug("Entering restoreFromStore().");
+  let store = null;
+  try {
+    store = require('../persistence/audit_store');
+  } catch (e) {
+    log.debug("Caught in restoreFromStore(): " + ((e && e.message) || e));
+    store = null;
+  }
+  if (!store || !store.active()) {
+    log.debug("Leaving restoreFromStore(). No table.");
+    return Promise.resolve({ restored: 0, copied: 0 });
+  }
+  const out = { restored: 0, copied: 0 };
+  const origin = processOrigin();
+  const cap = Math.max(1, parseInt(maxEvents(), 10) || 1);
+  const copy = opts && opts.migrate ? migrateLegacy(store) : Promise.resolve(0);
+  log.debug("Leaving restoreFromStore().");
+  return copy.then(function (copied) {
+    out.copied = copied;
+    return Promise.all(realms.list().map(function (realm) {
+      return realms.run(realm, function () {
+        return store.newest(realm.id, cap, origin).then(function (rows) {
+          const have = new Set(events.map(function (row) {
+            return String(row.seq);
+          }));
+          const since = instanceSince();
+          const back = (rows || []).slice().reverse().filter(function (row) {
+            return !have.has(String(row.seq)) &&
+              (!since || Number((row || {}).at) >= since);
+          });
+          if (back.length) {
+            const now = events.splice(0, events.length);
+            back.concat(now).forEach(function (row) {
+              events.push(row);
+            });
+            trimToCap();
+            out.restored += back.length;
+          }
+        });
+      });
+    }));
+  }).then(function () {
+    return out;
+  }, function (err) {
+    log.warn(errorCodes.tag('STS-AUDIT-0021') + 'audit: the stored events ' +
+             'could not be read back at the start: ' +
+             ((err && err.message) || err));
+    return out;
+  });
+}
+
+// THE COPY OF THE OLD RING (#1616): every realm's segments — this process's,
+// restored into `legacyEvents`, and every other process's, through the
+// fan-in — written into `sts_audit` with their chain checksums, and only
+// when every realm's copy has been written, the segments removed. Running
+// it again — every start of the front process does — finds nothing, or a
+// straggler's segments (a node still on 1.1 during a rolling upgrade), and
+// copies those: an INSERT meeting its own row does nothing.
+function migrateLegacy(store) {
+  log.debug("Entering migrateLegacy().");
+  const refresh = typeof replication.refreshContributions === 'function'
+    ? replication.refreshContributions(['audit.events']) : Promise.resolve();
+  log.debug("Leaving migrateLegacy().");
+  return refresh.then(function () {
+    let total = 0;
+    return Promise.all(realms.list().map(function (realm) {
+      return realms.run(realm, function () {
+        const rows = legacyEvents.slice(0);
+        replication.remoteSegmentedRows('audit.events', realm.id)
+          .forEach(function (theirs) {
+            if (Array.isArray(theirs)) {
+              Array.prototype.push.apply(rows, theirs);
+            }
+          });
+        total += rows.length;
+        return rows.length ? store.insertRows(realm.id, rows) : 0;
+      });
+    })).then(function () {
+      if (!total) {
+        return 0;
+      }
+      return store.dropLegacy().then(function (gone) {
+        realms.list().forEach(function (realm) {
+          realms.run(realm, function () {
+            legacyEvents.splice(0, legacyEvents.length);
+          });
+        });
+        log.info('audit: ' + total + ' event(s) of the old ring were copied ' +
+                 'into sts_audit, the append-only table, and its ' + gone +
+                 ' segment row(s) removed (#1616).');
+        return total;
+      });
+    });
+  });
 }
 
 // The counts the page's tiles and the API's summary need, taken in one pass
@@ -3277,9 +4351,13 @@ function prose() {
  */
 module.exports = {
   verifyIntegrity: verifyIntegrity,
+  restoreFromStore: restoreFromStore,
   CATEGORIES: CATEGORIES,
   redactedPath: redactedPath,
   redactedQuery: redactedQuery,
+  loggedPath: loggedPath,
+  loggedQuery: loggedQuery,
+  REDACTED_QUERY_KEYS: REDACTED_QUERY_KEYS,
   ACTIONS: ACTIONS,
   OUTCOMES: OUTCOMES,
   audit: audit,
@@ -3296,8 +4374,11 @@ module.exports = {
   withSource: withSource,
   currentAddress: ambientAddress,
   currentRequest: ambientRequest,
+  sessionIdOf: sessionIdOf,
+  currentActor: ambientActor,
   list: list,
   localEvents: localEvents,
+  instanceSince: instanceSince,
   authenticationEventsFor: authenticationEventsFor,
   authenticationEventsForPerson: authenticationEventsForPerson,
   summary: summary,

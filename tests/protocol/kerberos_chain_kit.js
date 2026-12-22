@@ -127,7 +127,7 @@
 // other chain jobs), so the two never race on one password. The entries are
 // LEFT BEHIND, for the picture, and a rerun reconciles them.
 //
-// OWNED HERE (a LOCAL helper, tests/vendored/MANIFEST.js).
+// OWNED HERE (a LOCAL helper, tests/protocol/MANIFEST.js).
 // ---------------------------------------------------------------------------
 
 const assert = require("assert");
@@ -145,12 +145,13 @@ var log = bunyan.createLogger({
   level: (function () {
     try {
       return require(process.env.CONFIG_FILE).LOG_LEVEL || "info";
-    } catch (e) {
+    } catch {
       // A hand run without CONFIG_FILE still loads; the level falls back.
       return "info";
     }
   })()
 });
+const HttpStatus = require('../../common/http_status');
 
 // The service's own PAC codec, from the tree this file sits in — the reason
 // `krb5_wire.js` gives for loading the codec that way.
@@ -214,16 +215,25 @@ async function kdcContext() {
 // THE CAST, for one job's tag. `next` is the tier each one forwards to, and
 // the one table the entries' `appAllowedToDelegateTo` and the hops are both
 // read from, so the two cannot describe different chains.
+//
+// `options.applications` (#2668): each tier is an ORDINARY APPLICATION,
+// identified as `<stem>-<tag>`, that lists its SPN on
+// `krb5ServicePrincipalName` — one entry for the whole application across
+// protocols. `create-service` then keeps the keys on that entry, and every
+// act, rule and box names the application rather than `SPN@REALM`.
 // ---------------------------------------------------------------------------
-function castFor(K, tag) {
+function castFor(K, tag, options) {
   log.debug("Entering castFor(). tag=" + tag);
+  const asApplications = !!(options && options.applications);
   const named = function (stem, what) {
     log.debug("Entering named(). " + stem);
     const host = stem + "-" + tag + ".example.com";
     const spn = "HTTP/" + host;
     log.debug("Leaving named().");
     return { stem: stem, what: what, spn: spn,
-             identifier: spn + "@" + K.realm,
+             identifier: asApplications ? stem + "-" + tag
+                                        : spn + "@" + K.realm,
+             realm: K.realm, application: asApplications,
              // Filled in when provisioned: the keys, the TGT, the SPN as
              // the registry holds it.
              keys: null, tgt: null, registeredSpn: "" };
@@ -245,7 +255,9 @@ function castFor(K, tag) {
   };
   cast.principal = cast.user + "@" + K.realm;
   capture.set({ protocol: "Kerberos v5 ([MS-SFU] S4U2Self / S4U2Proxy)",
-                useCase: /imp$/.test(tag) ? "impersonation" : "delegation" });
+                useCase: /(imp|app)$/.test(tag) ? "impersonation"
+                                                : "delegation" });
+  cast.applications = asApplications;
   log.debug("Leaving castFor().");
   return cast;
 }
@@ -275,7 +287,7 @@ async function adminCall(K, method, where, body) {
 async function adminOk(K, where, body, what) {
   log.debug("Entering adminOk(). " + where);
   const r = await adminCall(K, "POST", where, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving adminOk().");
   return r.json;
@@ -308,16 +320,24 @@ async function servicePrincipal(K, tier) {
   let r = await adminCall(K, "POST", "/kerberos/principals/create-service",
                           { spn: tier.spn });
   let how = "created";
-  if (!(r.status === 200 && r.json && r.json.keytab)) {
+  if (!(r.status === HttpStatus.OK && r.json && r.json.keytab)) {
     log.info("[registry] " + tier.spn + " was not created (" + r.status +
              ": " + r.text.slice(0, 160) + "); rotating its key instead.");
     r = await adminCall(K, "POST", "/kerberos/principals/rotate-service",
                         { spn: tier.spn });
     how = "rotated";
   }
-  assert.ok(r.status === 200 && r.json && r.json.keytab, "neither " +
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.keytab, "neither " +
             "create-service nor rotate-service answered a keytab for " +
             tier.spn + ": " + r.status + " " + r.text.slice(0, 300));
+  // #2668: the answer names the entry that holds the key — the tier's own
+  // application where it lists the SPN. Asked only of an application tier,
+  // so the `SPN@REALM` jobs still run against a build that predates it.
+  if (tier.application) {
+    assert.strictEqual(r.json.application, tier.identifier, "the key of " +
+                       tier.spn + " is on " + r.json.application + " " +
+                       "rather than on " + tier.identifier);
+  }
   tier.keys = keysOf(r.json.keytab);
   log.info("[registry] " + tier.spn + " " + how + "; the job holds its " +
            "key(s) for enctype(s) " + Object.keys(tier.keys).join(", ") +
@@ -392,6 +412,18 @@ async function provisionCast(K, cast, plan) {
            "principals ===");
   await registry.ensurePerson(K.base, cast.user, cast.password);
   for (const tier of cast.tiers) {
+    if (tier.application) {
+      // THE APPLICATION FIRST, listing its SPN (#2668): create-service then
+      // keys that entry and makes no `SPN@REALM` entry beside it.
+      await registry.provision(K.base, {
+        identifier: tier.identifier, name: tier.stem + " (" + tier.what +
+          ")",
+        protocols: ["krb5"],
+        fields: { krb5ServicePrincipalName: [tier.spn + "@" + K.realm] },
+        why: "an ordinary application that IS the Kerberos service " +
+          tier.spn
+      });
+    }
     await servicePrincipal(K, tier);
     const wants = plan[tier.stem] || null;
     await settleList(K, tier.identifier, "appAllowedToDelegateTo",
@@ -457,7 +489,8 @@ async function personKeys(K, cast) {
   const r = await adminCall(K, "POST",
     "/kerberos/principals/reset-person-keytab",
     { username: cast.user, password: cast.password });
-  assert.ok(r.status === 200 && r.json && r.json.keytab, "a Kerberos key " +
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.keytab,
+            "a Kerberos key " +
             "for " + cast.user + ": " + r.status + " " + r.text.slice(0, 300));
   cast.userKeys = K.product ? null : keysOf(r.json.keytab);
   log.info("[registry] " + cast.user + "'s password reset; bob proves " +
@@ -858,7 +891,8 @@ function transitedName(tier) {
 function tierRealm(tier) {
   log.debug("Entering tierRealm().");
   log.debug("Leaving tierRealm().");
-  return tier.identifier.slice(tier.identifier.indexOf("@") + 1);
+  return tier.realm ||
+    tier.identifier.slice(tier.identifier.indexOf("@") + 1);
 }
 
 function assertDelegationInfo(accepted, tier, transited) {
@@ -916,7 +950,8 @@ async function registerSince(K, cast, baselineAt) {
   log.debug("Entering registerSince().");
   const after = await adminCall(K, "GET", "/delegation?q=" +
                                 encodeURIComponent(cast.user) + "&per=200");
-  assert.strictEqual(after.status, 200, "GET /admin-api/delegation: " +
+  assert.strictEqual(after.status, HttpStatus.OK,
+                     "GET /admin-api/delegation: " +
                      after.text.slice(0, 300));
   const mine = (after.json.acts || []).filter(function (row) {
     return Number(row.at || 0) > baselineAt;

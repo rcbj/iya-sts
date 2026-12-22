@@ -90,6 +90,8 @@
 const bunyan = require('bunyan');
 const tls = require('tls');
 const errorCodes = require('../common/error_codes');
+// What each operation asks of the store, counted at this door (#1590 P0).
+const storeMetrics = require('./store_metrics');
 
 const log = bunyan.createLogger({ name: 'sts-knex-store' });
 
@@ -116,12 +118,31 @@ const KNEX_LOG = {
 // How long a connection may take to be made, and a pool slot to be waited
 // for, where a caller says nothing: `pg-pool`'s `connectionTimeoutMillis`
 // as this service set it.
-const CONNECT_TIMEOUT_MS = 5000;
-const IDLE_TIMEOUT_MS = 30000;
+const PersistenceProperties = require('./properties');
+const CONNECT_TIMEOUT_MS = PersistenceProperties.CONNECT_TIMEOUT_MS;
+const IDLE_TIMEOUT_MS = PersistenceProperties.IDLE_TIMEOUT_MS;
 
 // The text of Knex's own "no pool slot came free in time" error
 // (`KnexTimeoutError`), which `timedOutWaiting()` recognises.
 const ACQUIRE_TIMEOUT_TEXT = /Timeout acquiring a connection/i;
+
+// A statement the server cancelled at a statement timeout: PostgreSQL's
+// 57014, MariaDB's 1969 (#2220). Logged under its code where the pool's
+// bound is in force, and passed on unchanged: the caller's own failure
+// path (its code, a 503, a retried flush) is what decides what happens.
+// No Entering/Leaving pair: once per failed statement.
+function noteCancelled(pool, err) {
+  if (!pool || !pool.statementMs || !err) {
+    return;
+  }
+  if (err.code === '57014' || err.errno === 1969 ||
+      err.code === 'ER_STATEMENT_TIMEOUT') {
+    log.warn(errorCodes.tag('STS-STORE-0178') + 'persistence: a statement ' +
+             'was cancelled at its statement timeout (' + pool.statementMs +
+             ' ms, persistence.statementTimeoutMs, unless it set its own): ' +
+             String(err.message || err).slice(0, 200));
+  }
+}
 
 // ---------------------------------------------------------------------------
 // TWO ENGINES, ONE SHAPE (#677). The store's second engine is MariaDB, dialled
@@ -313,12 +334,18 @@ class StoreClient {
   /**
    * @param pool - the StorePool it came from
    * @param connection - the dialect's connection Knex acquired
+   * @param [scope] - the operation it was asked for in
+   *   (`store_metrics.js`), or null
    */
-  constructor(pool, connection) {
+  constructor(pool, connection, scope) {
     log.debug("Entering StoreClient.constructor().");
     this.pool = pool;
     this.connection = connection;
     this.released = false;
+    // COUNTED AGAINST THE OPERATION THAT ASKED FOR IT (#1590 P0), not the
+    // one running when a statement is sent: another may run between awaits.
+    this.scope = scope || null;
+    this.lentAt = Date.now();
     log.debug("Leaving StoreClient.constructor().");
   }
 
@@ -331,8 +358,14 @@ class StoreClient {
    */
   query(text, values) {
     log.debug("Entering StoreClient.query().");
+    const pool = this.pool;
+    storeMetrics.statement(this.scope, text);
     log.debug("Leaving StoreClient.query().");
-    return runOn(this.pool.engine, this.connection, text, values);
+    return runOn(pool.engine, this.connection, text, values)
+      .catch(function (err) {
+        noteCancelled(pool, err);
+        throw err;
+      });
   }
 
   on(event, fn) {
@@ -340,6 +373,19 @@ class StoreClient {
     this.connection.on(event, fn);
     log.debug("Leaving StoreClient.on().");
     return this;
+  }
+
+  /**
+   * Says that the borrower reset the session (`RESET ALL`, or MariaDB's
+   * `max_statement_time` set back to 0), so the pool's statement bound
+   * (`StorePool.boundStatements()`) is set on it again before it is next
+   * lent (#2220).
+   */
+  sessionReset() {
+    log.debug("Entering StoreClient.sessionReset().");
+    // -1: no bound value, so the next lend sets the pool's again, 0 or not.
+    this.connection.__stsStatementMs = -1;
+    log.debug("Leaving StoreClient.sessionReset().");
   }
 
   removeListener(event, fn) {
@@ -361,6 +407,7 @@ class StoreClient {
       return;
     }
     this.released = true;
+    storeMetrics.returned(this.scope, Date.now() - this.lentAt);
     this.pool.giveBack(this.connection, err);
     log.debug("Leaving StoreClient.release().");
   }
@@ -416,7 +463,7 @@ class StoreConnection {
     log.debug("Entering StoreConnection.connect().");
     const self = this;
     log.debug("Leaving StoreConnection.connect().");
-    return Promise.resolve().then(function () {
+    return this.pool.withLoginRetry(function () {
       return self.pool.knex.client.acquireRawConnection();
     }).then(function (connection) {
       if (self.ended) {
@@ -505,7 +552,9 @@ class StorePool {
    * @param settings - `{ connectionString, ssl, connectionTimeoutMillis }`,
    *   what the dialect's `pg.Client` is given (`dialOptions()` decides the
    *   TLS, once, in `persistence_postgres.js`)
-   * @param options - `max` (connections), `idleTimeoutMillis`
+   * @param options - `max` (connections), `idleTimeoutMillis`,
+   *   `acquireTimeoutMillis` (the wait for a free connection, the connect
+   *   timeout where it is not given)
    */
   constructor(knex, settings, options) {
     log.debug("Entering StorePool.constructor().");
@@ -518,6 +567,16 @@ class StorePool {
     // borrower's (`guardClient()`), not the pool's idle report.
     this.held = new Set();
     this.max = Number(opts.max) > 0 ? Number(opts.max) : 4;
+    // WHAT A REFUSED LOGIN ASKS BEFORE ITS ONE RETRY (#2412): null until
+    // `setLoginRecovery()`.
+    this.loginRecovery = null;
+    // THE STATEMENT BOUND (#2220): 0, none, until `boundStatements()`.
+    this.statementMs = 0;
+    // How long a caller waits for a free connection (#2220,
+    // `persistence.poolWaitMs`): the connect timeout where it is not given,
+    // which is what it always was.
+    const waitMs = Number(opts.acquireTimeoutMillis) > 0
+      ? Number(opts.acquireTimeoutMillis) : connectMs;
     // Which engine (#677): `pg` for PostgreSQL, `mysql2` for MariaDB.
     this.engine = engineOf(Object.assign({}, settings,
                                          { engine: opts.engine ||
@@ -525,6 +584,10 @@ class StorePool {
     const mariadb = this.engine === 'mariadb';
     const pgSettings = Object.assign({}, settings);
     delete pgSettings.engine;
+    // What `setConnectionString()` rebuilds the dialect's settings from
+    // (#2220): the settings as given, and the connect timeout in force.
+    this.settings = Object.assign({}, settings);
+    this.connectMs = connectMs;
     try {
       this.knex = knex({
         client: mariadb ? 'mysql2' : 'pg',
@@ -543,7 +606,7 @@ class StorePool {
             ? Number(opts.idleTimeoutMillis) : IDLE_TIMEOUT_MS,
           // How long a caller waits for a slot: `pg-pool`'s
           // `connectionTimeoutMillis` bounded that wait too.
-          acquireTimeoutMillis: connectMs,
+          acquireTimeoutMillis: waitMs,
           // A connection the database does not answer fails with `pg`'s own
           // connect timeout, which is the error a caller should see; tarn's
           // create timeout is set past it so that it never fires first.
@@ -585,6 +648,135 @@ class StorePool {
     log.debug("Leaving StorePool.constructor().");
   }
 
+  // -------------------------------------------------------------------------
+  // A NEW PASSWORD FOR NEW CONNECTIONS (#2220). The database password is read
+  // again from its secret store while the service runs, and a changed one
+  // must reach the connections made AFTER it without a restart. Knex keeps
+  // the dialect's settings as `client.connectionSettings` and dials every
+  // new connection — pooled or dedicated (`StoreConnection`) — with what it
+  // holds then, so replacing that object is the whole change: a connection
+  // already open keeps its session (PostgreSQL and MariaDB do not end a
+  // session when its role's password changes), and the next one made logs
+  // in with the new password. It is the dialect's own settings object, as
+  // the constructor would build it, never a function: a function would make
+  // Knex resolve it lazily in the pool and not in `acquireRawConnection()`.
+  // -------------------------------------------------------------------------
+  /**
+   * Dials every connection made from now on with another connection string —
+   * the same database, a new password.
+   *
+   * @param connectionString - the string, already decided by `dialOptions()`
+   */
+  setConnectionString(connectionString) {
+    log.debug("Entering StorePool.setConnectionString().");
+    this.useSettings(Object.assign({}, this.settings,
+                                   { connectionString:
+                                       String(connectionString) }));
+    log.debug("Leaving StorePool.setConnectionString().");
+  }
+
+  // A RENEWED CLIENT CERTIFICATE FOR NEW CONNECTIONS (#2254): the TLS
+  // options replaced the way a connection string is, for the same reason
+  // and with the same effect — Knex dials every connection made from now
+  // on, pooled or dedicated, with the settings it holds then, and a
+  // connection already open keeps its session.
+  /**
+   * Dials every connection made from now on with other TLS options — the
+   * same database, a renewed client certificate.
+   *
+   * @param ssl - the `ssl` option, already decided by `dialOptions()`
+   */
+  setSsl(ssl) {
+    log.debug("Entering StorePool.setSsl().");
+    this.useSettings(Object.assign({}, this.settings, { ssl: ssl }));
+    log.debug("Leaving StorePool.setSsl().");
+  }
+
+  // The one place the dialect's settings are rebuilt and handed to Knex:
+  // `setConnectionString()` and `setSsl()` change one member each.
+  useSettings(next) {
+    log.debug("Entering StorePool.useSettings().");
+    this.settings = next;
+    const built = this.engine === 'mariadb'
+      ? mariadbConnection(Object.assign({}, next,
+                                        { connectionTimeoutMillis:
+                                            this.connectMs }))
+      : Object.assign({}, next, { connectionTimeoutMillis: this.connectMs });
+    delete built.engine;
+    this.knex.client.connectionSettings = built;
+    log.debug("Leaving StorePool.useSettings().");
+  }
+
+  // -------------------------------------------------------------------------
+  // A REFUSED LOGIN IS READ AGAIN AND TRIED ONCE MORE (#2412, ASVS 5.0.0
+  // 13.3.4). The service rotates its own database password: the new one is
+  // pushed to the secret store FIRST and the role changed after, so a
+  // process that has not read it yet is refused on its next NEW connection
+  // (open ones keep their sessions). `persistence.js` installs the recovery
+  // — read the password again, and hand a changed one to this pool through
+  // `setConnectionString()` — and a dial the database refused for its login
+  // asks it, then tries ONCE more if the connection string moved meanwhile.
+  // The caller never sees the window. A string that did not move is the
+  // refusal it was (a wrong password stays wrong), and the retry is never
+  // asked twice for one dial.
+  // -------------------------------------------------------------------------
+  /**
+   * Installs what a refused login asks before its one retry.
+   *
+   * @param fn - `fn(err)`, a promise that settles once the password has been
+   *   read again; null to remove it
+   */
+  setLoginRecovery(fn) {
+    log.debug("Entering StorePool.setLoginRecovery().");
+    this.loginRecovery = typeof fn === 'function' ? fn : null;
+    log.debug("Leaving StorePool.setLoginRecovery().");
+  }
+
+  // One dial, and where the database refused its login, the recovery and
+  // one more dial — only when the connection string moved.
+  withLoginRetry(dial) {
+    log.debug("Entering StorePool.withLoginRetry().");
+    const self = this;
+    const before = String(this.settings.connectionString || '');
+    log.debug("Leaving StorePool.withLoginRetry().");
+    return Promise.resolve().then(dial).catch(function (err) {
+      if (!self.loginRecovery || !isLoginRefusal(err)) {
+        throw err;
+      }
+      return Promise.resolve().then(function () {
+        return self.loginRecovery(err);
+      }).catch(function (e) {
+        log.debug("Caught in StorePool.withLoginRetry(): " +
+                  ((e && e.message) || e));
+      }).then(function () {
+        if (String(self.settings.connectionString || '') === before) {
+          throw err;
+        }
+        log.info('persistence: the database refused a login with the ' +
+                 'password held; it was read again and has changed, so the ' +
+                 'connection is made once more with the new one.');
+        return dial();
+      });
+    });
+  }
+
+  /**
+   * Calls `fn(err)` whenever making a pooled connection fails — the way a
+   * refused password shows itself (#2220).
+   *
+   * @param fn - the listener
+   */
+  onCreateFailure(fn) {
+    log.debug("Entering StorePool.onCreateFailure().");
+    const p = this.knex.client.pool;
+    if (p && typeof p.on === 'function') {
+      p.on('createFail', function (_eventId, err) {
+        fn(err);
+      });
+    }
+    log.debug("Leaving StorePool.onCreateFailure().");
+  }
+
   // An idle connection's error goes to the pool's listeners, as `pg-pool`
   // emitted it on the pool. Knex's own listener has already marked the
   // connection disposed, so the next acquire destroys it and makes another.
@@ -620,9 +812,72 @@ class StorePool {
     log.debug("Entering StorePool.acquire().");
     const self = this;
     log.debug("Leaving StorePool.acquire().");
-    return this.knex.client.acquireConnection().then(function (connection) {
+    return this.withLoginRetry(function () {
+      return self.knex.client.acquireConnection();
+    }).then(function (connection) {
       self.held.add(connection);
+      // A connection never bound is under no bound: nothing to set until
+      // `boundStatements()` asks for one.
+      if ((connection.__stsStatementMs || 0) === self.statementMs) {
+        return connection;
+      }
+      return self.applyBound(connection);
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // A STATEMENT TIMEOUT ON ORDINARY QUERIES (#2220, ASVS 5.0.0 13.1.3).
+  //
+  // Set as the SESSION's default on each pooled connection, once, the first
+  // time it is lent after the bound is set or changed — PostgreSQL's
+  // `statement_timeout`, MariaDB's `max_statement_time` (in seconds) — so it
+  // costs one statement per connection, not one per query. A statement past
+  // it is cancelled by the server, which hands the connection back: a
+  // timer here would abandon the promise and leave the statement running.
+  //
+  // THE HEAVY STATEMENTS ARE NOT UNDER IT, by where they run:
+  //   * opening the store — the schema, its migrations, and the restore of
+  //     every table into memory — runs before `persistence.start()` calls
+  //     `boundStatements()`, on connections that carry no bound;
+  //   * the online index builds and the LISTEN, liveness and bridge
+  //     connections are `dedicated()` ones, outside the pool and outside
+  //     the bound (and the liveness queries set their own, `SET LOCAL`);
+  //   * the backfills run in batches of a few thousand rows, each a
+  //     statement far inside a bound measured in minutes;
+  //   * `bulk_import.js` and the tools open pools that are never bound.
+  // A statement that sets its own (`SET LOCAL statement_timeout`, the
+  // metrics page's `SET`) overrides it for itself.
+  // -------------------------------------------------------------------------
+  /**
+   * Sets the statement bound every pooled connection is lent under.
+   *
+   * @param ms - milliseconds; 0 for none
+   */
+  boundStatements(ms) {
+    log.debug("Entering StorePool.boundStatements(). " + ms);
+    this.statementMs = Math.max(0, Math.floor(Number(ms) || 0));
+    log.debug("Leaving StorePool.boundStatements().");
+  }
+
+  // The bound set on one connection before it is lent. A connection that
+  // will not take it is given back broken and the acquire fails, as a
+  // connection whose session cannot be set up fails (afterCreate).
+  applyBound(connection) {
+    log.debug("Entering StorePool.applyBound().");
+    const self = this;
+    const ms = this.statementMs;
+    const sql = this.engine === 'mariadb'
+      ? 'SET SESSION max_statement_time = ' + (ms / 1000)
+      : 'SET statement_timeout = ' + ms;
+    log.debug("Leaving StorePool.applyBound().");
+    return runOn(this.engine, connection, sql, []).then(function () {
+      connection.__stsStatementMs = ms;
       return connection;
+    }, function (err) {
+      log.debug("Caught in StorePool.applyBound(): " +
+                ((err && err.message) || err));
+      self.giveBack(connection, err);
+      throw err;
     });
   }
 
@@ -654,9 +909,12 @@ class StorePool {
   connect() {
     log.debug("Entering StorePool.connect().");
     const self = this;
+    const scope = storeMetrics.current();
+    const askedAt = Date.now();
     log.debug("Leaving StorePool.connect().");
     return this.acquire().then(function (connection) {
-      return new StoreClient(self, connection);
+      storeMetrics.lent(scope, Date.now() - askedAt);
+      return new StoreClient(self, connection, scope);
     });
   }
 
@@ -671,14 +929,22 @@ class StorePool {
   query(text, values) {
     log.debug("Entering StorePool.query().");
     const self = this;
+    const scope = storeMetrics.current();
+    const askedAt = Date.now();
     log.debug("Leaving StorePool.query().");
     return this.acquire().then(function (connection) {
+      const lentAt = Date.now();
+      storeMetrics.lent(scope, lentAt - askedAt);
+      storeMetrics.autocommit(scope);
       return Promise.resolve().then(function () {
         return runOn(self.engine, connection, text, values);
       }).then(function (result) {
+        storeMetrics.returned(scope, Date.now() - lentAt);
         self.giveBack(connection);
         return result;
       }, function (err) {
+        noteCancelled(self, err);
+        storeMetrics.returned(scope, Date.now() - lentAt);
         self.giveBack(connection, err);
         throw err;
       });
@@ -729,6 +995,21 @@ class StorePool {
     log.debug("Leaving StorePool.end().");
     return this.knex.destroy();
   }
+}
+
+/**
+ * Says whether a connection error is the database refusing the login:
+ * PostgreSQL's 28P01 (password) or 28000 (authorization), MariaDB's 1045.
+ *
+ * @param err - the error
+ * @returns true for a refused login
+ */
+function isLoginRefusal(err) {
+  log.debug("Entering isLoginRefusal().");
+  const code = String((err && err.code) || '');
+  log.debug("Leaving isLoginRefusal().");
+  return code === '28P01' || code === '28000' ||
+         code === 'ER_ACCESS_DENIED_ERROR' || Number(err && err.errno) === 1045;
 }
 
 /**
@@ -839,6 +1120,11 @@ function postableSsl(ssl) {
   if (ssl.ca) {
     posted.ca = ssl.ca;
   }
+  // The client certificate and key (#2254) cross as the anchors do: text.
+  if (ssl.cert && ssl.key) {
+    posted.cert = ssl.cert;
+    posted.key = ssl.key;
+  }
   if (ssl.stsOutboundVariant) {
     posted.stsOutboundVariant = ssl.stsOutboundVariant;
   }
@@ -871,6 +1157,10 @@ function restoredSsl(posted) {
   if (posted.ca) {
     restored.ca = posted.ca;
   }
+  if (posted.cert && posted.key) {
+    restored.cert = posted.cert;
+    restored.key = posted.key;
+  }
   if (posted.stsOutboundVariant) {
     restored.stsOutboundVariant = posted.stsOutboundVariant;
   }
@@ -886,6 +1176,7 @@ module.exports = {
   postableSsl: postableSsl,
   restoredSsl: restoredSsl,
   timedOutWaiting: timedOutWaiting,
+  isLoginRefusal: isLoginRefusal,
   engineOf: engineOf,
   MARIADB_SESSION: MARIADB_SESSION
 };

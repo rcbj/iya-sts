@@ -38,8 +38,43 @@
 //      the scope is an administrator's: `stsAuthzenApplication` on a person's
 //      or service account's entry, `appAuthzenApplication` on an
 //      application's — and an OAuth caller's own application is always in
-//      it. `context.application` must be in the set (403 otherwise); with
-//      none named and exactly one in the set, that one.
+//      it. An mTLS application is still kind 'entry' (the certificate names
+//      a DN); scopeOf reads appAuthzenApplication when the entry has
+//      appIdentifier (#1202). `context.application` must be in the set
+//      (403 otherwise); with none named and exactly one in the set, that
+//      one.
+//
+// **AND A REMOTE PEP'S TOKEN UNDER EVERY DOOR (#1827's follow-up, rcbj's
+// decision 3 on the PEP token plan, 2026-11-16).** The edge PDP of a remote
+// PEP forwards a fine-grained evaluation here as itself (#564 P7). It did
+// that on its client certificate, which `mtls` admits; on the plan's token
+// it presents a DPoP-bound access token from `sts-remote-pep`, audienced to
+// this realm's /access/v1 and carrying `authzen:evaluate`, and that is
+// accepted whatever `authzen.callerAuthentication` says — `mtls` included —
+// because it is the same caller on a different credential. It is read by
+// `xacml/pep_token.ts`, the PEP door's own reading, and the caller it names
+// is the PEP's ENTRY, exactly the caller its certificate named: the
+// policy's AUTHZEN_PEPS and the entry's `stsAuthzenApplication` scope it
+// as before, and it must hold REMOTE_PEPS as well, so the token of the
+// client every PEP shares is no way for anybody else in AUTHZEN_PEPS to
+// arrive. `xacml.pepAuthentication` set to `certificate` refuses it here
+// as at the PEP door. AUTHZEN_PEPS is widened for nobody.
+//
+// **AND A BOUND EMBEDDED PEP IS SCOPED BY ITS BINDING (#2026, rcbj's D3 (a)
+// on #1206).** A PEP embedded in an application through an authentication
+// library, in `central` mode, asks this endpoint for every decision on its
+// own `authzen:evaluate` token. Its entry's `stsPepApplication` (#2025)
+// names the one application it is embedded in, and THE BINDING IMPLIES THE
+// SCOPE: such a caller is admitted as if it held AUTHZEN_PEPS (`rolesOf()`
+// adds the role, so the access-control policy still decides, and
+// `/admin/xacml/decide` reproduces it) with that application and no other as
+// its scope (`scopeOf()`), so a `context.application` naming another is
+// refused 403 STS-AUTHZEN-0025 as any scoped caller's is. No second group
+// or attribute to keep in step with the binding. Only on the PEP's token:
+// the binding is read for the entry `pep_token.ts` named, which holds
+// REMOTE_PEPS. A PEP that is bound and ALSO in AUTHZEN_PEPS with a wider
+// `stsAuthzenApplication` is narrowed to its binding: the binding says what
+// it is.
 //
 // **THE SELF-REGISTERED `ou=peps` ROW IS NOT CONSULTED.** A remote PEP's
 // registration is visibility and a nudge, never a permission
@@ -55,6 +90,7 @@
 import helpers = require('../common/helpers');
 import Classes = require('../common/domain_classes');
 import authzenModel = require('./authzen_model');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -67,6 +103,10 @@ const AUTHZEN_ROLE = 'AUTHZEN_PEPS';
 
 // The scope a token must carry. AuthZEN defines none.
 const AUTHZEN_SCOPE = 'authzen:evaluate';
+
+// The role a remote PEP's token must name an entry holding (#1827's
+// follow-up), `xacml.ts`'s REMOTE_PEP_ROLE.
+const REMOTE_PEP_ROLE = 'REMOTE_PEPS';
 
 // The three doors.
 const DOORS = Object.freeze(['mtls', 'bearer', 'mtls+bearer']);
@@ -83,6 +123,14 @@ interface Caller {
   identifier: string;
   clientId: string;
   roles: string[];
+  // The bearer door's verified access token's issuer and its RFC 8693
+  // `act` chain, when it has one (#1204, the ACTOR companion's section
+  // 3.2: what the caller's credential authorizes). Absent at mTLS.
+  iss?: string;
+  act?: any;
+  // The application a bound embedded PEP's entry names (#2026): its whole
+  // scope, and the reason it is admitted as an AUTHZEN_PEPS holder.
+  embeddedIn?: string;
 }
 
 // What `applicationOf()` answers.
@@ -115,9 +163,16 @@ interface CallerDeps {
   loadAdmin(): any;
   loadCertificates(): any;
   loadCodec(): any;
+  // `xacml/pep_token.ts`, a remote PEP's token (#1827's follow-up), built
+  // when a token arrives.
+  loadPepToken(): any;
   // The SHA-256 of a certificate's DER, lower-case hex: the spelling the
   // door's index keys a stored certificate by.
   sha256Hex(der: Buffer): string;
+  // The application a remote PEP's entry is bound to (#2026,
+  // `xacml/xacml_pep_binding.ts`), by username; '' for none. Optional, so a
+  // test's own deps that predate it answer none.
+  boundApplication?(username: string): string;
 }
 
 // What `admission()` answers.
@@ -130,8 +185,9 @@ interface Admission {
 // edge caller list reads (#1189). Bounds, because the list is built per
 // pull; past either the list is CUT and says so, which leaves an edge
 // narrower than the service and never wider.
-const EDGE_MAX_MEMBERS = 500;
-const EDGE_MAX_CERTIFICATES = 64;
+import AuthzenProperties = require('./properties');
+const EDGE_MAX_MEMBERS = AuthzenProperties.EDGE_MAX_MEMBERS;
+const EDGE_MAX_CERTIFICATES = AuthzenProperties.EDGE_MAX_CERTIFICATES;
 
 // The two endpoints an edge PDP serves, whose paths the access-control
 // policy is asked about for each caller — the path a request to the
@@ -210,11 +266,24 @@ class AuthzenCaller {
         log.debug("Leaving loadCodec().");
         return require('../persistence/directory_codec');
       },
+      loadPepToken: function (): any {
+        log.debug("Entering loadPepToken().");
+        const PepToken = require('../xacml/pep_token');
+        log.debug("Leaving loadPepToken().");
+        return new PepToken(PepToken.defaultDeps());
+      },
       sha256Hex: function (der: Buffer): string {
         log.debug("Entering sha256Hex().");
         log.debug("Leaving sha256Hex().");
         return String(require('../common/crypto').digest('sha256', der,
                                                          'hex'));
+      },
+      boundApplication: function (username: string): string {
+        log.debug("Entering boundApplication().");
+        const bound = String(require('../xacml/xacml_pep_binding').shared()
+          .of(username) || '');
+        log.debug("Leaving boundApplication(). " + bound);
+        return bound;
       }
     };
   }
@@ -280,7 +349,7 @@ class AuthzenCaller {
     }
     errorCodes.mark(res, code);
     // error-code: none — marked on the line above with the caller's code.
-    AuthzenCaller.send(res, 401, message);
+    AuthzenCaller.send(res, HttpStatus.UNAUTHORIZED, message);
     log.debug("Leaving AuthzenCaller.unauthenticated().");
     return null;
   }
@@ -291,7 +360,7 @@ class AuthzenCaller {
     log.debug("Entering AuthzenCaller.forbidden(). " + code);
     errorCodes.mark(res, code);
     // error-code: none — marked on the line above with the caller's code.
-    AuthzenCaller.send(res, 403, message);
+    AuthzenCaller.send(res, HttpStatus.FORBIDDEN, message);
     log.debug("Leaving AuthzenCaller.forbidden().");
     return null;
   }
@@ -310,6 +379,16 @@ class AuthzenCaller {
     log.debug("Entering AuthzenCaller.authenticate().");
     const door = self.door();
     let caller: Caller | null = null;
+    // A REMOTE PEP'S TOKEN, UNDER EVERY DOOR (#1827's follow-up): the
+    // header's paragraph. Asked first, because under `mtls` the token would
+    // otherwise never be read.
+    const pepToken = self.deps.loadPepToken();
+    if (pepToken.isPepToken(req)) {
+      caller = self.byPepToken(req, res, pepToken);
+      log.debug("Leaving AuthzenCaller.authenticate(). A remote PEP's " +
+                "token: " + (caller ? caller.name : 'refused.'));
+      return caller;
+    }
     if (door === 'mtls') {
       caller = self.byCertificate(req, res);
     } else {
@@ -327,6 +406,93 @@ class AuthzenCaller {
     log.debug("Leaving AuthzenCaller.authenticate(). " +
               (caller ? caller.kind + ' ' + caller.name : 'Refused.'));
     return caller;
+  }
+
+  // THE REMOTE PEP'S TOKEN (#1827's follow-up): `pep_token.ts`'s reading for
+  // /access/v1, then REMOTE_PEPS on the entry it names. A 401 carries RFC
+  // 9449's DPoP challenge, and a fresh nonce where the proof wanted one.
+  private byPepToken(req: Req, res: Res, pepToken: any): Caller | null {
+    const self = this;
+    const { log, config, roles } = this.deps;
+    log.debug("Entering AuthzenCaller.byPepToken().");
+    const challenge = function (error: string, nonce: boolean): void {
+      log.debug("Entering challenge().");
+      if (nonce) {
+        res.set('DPoP-Nonce', self.deps.loadOAuth().dpop.issueNonce());
+      }
+      res.set('WWW-Authenticate', 'DPoP error="' + error + '"' +
+              (error === 'insufficient_scope'
+                ? ', scope="' + AUTHZEN_SCOPE + '"' : '') +
+              ', algs="ES256 RS256"');
+      log.debug("Leaving challenge().");
+    };
+    if (String(config.value('xacml.pepAuthentication') || '') ===
+        'certificate') {
+      challenge('invalid_token', false);
+      log.debug("Leaving AuthzenCaller.byPepToken(). The setting refuses " +
+                "a token.");
+      return self.pepUnauthenticated(res, 'STS-AUTHZEN-0121',
+        'This realm accepts a remote PEP only by its client certificate ' +
+        '(xacml.pepAuthentication is certificate), and this request ' +
+        'carried a remote PEP\'s access token.');
+    }
+    const read = pepToken.verify(req, { path: '/access/v1',
+                                        scope: AUTHZEN_SCOPE });
+    if (!read.ok && read.reason === 'scope') {
+      challenge('insufficient_scope', false);
+      log.debug("Leaving AuthzenCaller.byPepToken(). No authzen:evaluate.");
+      return self.forbidden(res, 'STS-AUTHZEN-0119', read.description);
+    }
+    if (!read.ok && read.reason === 'subject') {
+      challenge('invalid_token', false);
+      log.debug("Leaving AuthzenCaller.byPepToken(). Names nobody.");
+      return self.pepUnauthenticated(res, 'STS-AUTHZEN-0120',
+                                  read.description);
+    }
+    if (!read.ok) {
+      challenge(read.needNonce ? 'use_dpop_nonce' : 'invalid_token',
+                !!read.needNonce);
+      log.info('authzen: a remote PEP\'s access token was refused (' +
+               read.reason + (read.proofCode ? ', ' + read.proofCode : '') +
+               '): ' + read.description);
+      log.debug("Leaving AuthzenCaller.byPepToken(). Refused.");
+      return self.pepUnauthenticated(res, 'STS-AUTHZEN-0118',
+                                  read.description);
+    }
+    const held = roles.rolesOf({ kind: 'user', name: read.dn,
+                                 authenticated: true }) || [];
+    if (held.indexOf(REMOTE_PEP_ROLE) < 0) {
+      log.debug("Leaving AuthzenCaller.byPepToken(). Not a remote PEP.");
+      return self.forbidden(res, 'STS-AUTHZEN-0120', 'That access token ' +
+        'was issued through sts-remote-pep to "' + read.username + '", ' +
+        'which is not a remote PEP: it is not in the group ' +
+        'roles.remotePepGroup names (REMOTE_PEPS).');
+    }
+    // A BOUND EMBEDDED PEP (#2026): the header's paragraph.
+    const bound = typeof self.deps.boundApplication === 'function'
+      ? String(self.deps.boundApplication(String(read.username || '')) || '')
+      : '';
+    log.debug("Leaving AuthzenCaller.byPepToken(). " + read.dn +
+              (bound ? ' (embedded in ' + bound + ')' : ''));
+    const caller: Caller = { kind: 'entry', name: String(read.dn),
+                             door: 'pep-token', identifier: '', clientId: '',
+                             roles: [] };
+    if (bound) {
+      caller.embeddedIn = bound;
+    }
+    return caller;
+  }
+
+  // A 401 for a remote PEP's token, whose DPoP challenge `byPepToken()`
+  // has already set: `unauthenticated()` would replace it with a Bearer one.
+  private pepUnauthenticated(res: Res, code: string, message: string): null {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering AuthzenCaller.pepUnauthenticated(). " + code);
+    errorCodes.mark(res, code);
+    // error-code: none — marked on the line above with the caller's code.
+    AuthzenCaller.send(res, HttpStatus.UNAUTHORIZED, message);
+    log.debug("Leaving AuthzenCaller.pepUnauthenticated().");
+    return null;
   }
 
   // THE CERTIFICATE DOOR: links 1 and 2, read by the XACML surface's own
@@ -400,7 +566,8 @@ class AuthzenCaller {
         if (limited) {
           res.set('Retry-After', String(limited.retryAfterS));
           self.deps.errorCodes.mark(res, 'STS-OAUTH-0983');
-          AuthzenCaller.send(res, 429, 'Too many attempts. Wait ' +
+          AuthzenCaller.send(res, HttpStatus.TOO_MANY_REQUESTS,
+                             'Too many attempts. Wait ' +
                              limited.retryAfterS + ' seconds and try again.');
           log.debug("Leaving AuthzenCaller.byToken(). Too many handles.");
           return null;
@@ -536,9 +703,15 @@ class AuthzenCaller {
     }
     const registered = applications.forClientId(clientId);
     log.debug("Leaving AuthzenCaller.byToken(). " + clientId);
-    return { kind: 'application', name: clientId, door: 'bearer',
-             identifier: registered ? String(registered.identifier) : '',
-             clientId: clientId, roles: [] };
+    const out: Caller = {
+      kind: 'application', name: clientId, door: 'bearer',
+      identifier: registered ? String(registered.identifier) : '',
+      clientId: clientId, roles: [], iss: String(claims.iss || '') };
+    if (claims.act && typeof claims.act === 'object' &&
+        !Array.isArray(claims.act)) {
+      out.act = claims.act;
+    }
+    return out;
   }
 
   /**
@@ -587,9 +760,15 @@ class AuthzenCaller {
     const { log, roles, applications } = this.deps;
     log.debug("Entering AuthzenCaller.rolesOf(). " + caller.kind);
     if (caller.kind === 'entry') {
+      const held: string[] = (roles.rolesOf({ kind: 'user', name: caller.name,
+                                              authenticated: true }) || [])
+        .slice();
+      // A BOUND EMBEDDED PEP HOLDS AUTHZEN_PEPS BY ITS BINDING (#2026).
+      if (caller.embeddedIn && held.indexOf(AUTHZEN_ROLE) < 0) {
+        held.push(AUTHZEN_ROLE);
+      }
       log.debug("Leaving AuthzenCaller.rolesOf(). An entry.");
-      return roles.rolesOf({ kind: 'user', name: caller.name,
-                             authenticated: true });
+      return held;
     }
     let groups: string[] = [];
     const entry = caller.identifier ? applications.get(caller.identifier)
@@ -677,8 +856,9 @@ class AuthzenCaller {
 
   /**
    * The applications a caller is scoped to: an entry's
-   * `stsAuthzenApplication`, an application's `appAuthzenApplication` and
-   * its own identifiers.
+   * `stsAuthzenApplication`, and, when that entry is an application,
+   * `appAuthzenApplication` and its own identifier. A bearer caller uses
+   * `appAuthzenApplication` and its own identifiers.
    *
    * @param caller - the caller
    * @returns the application names, in order, without repeats
@@ -695,12 +875,36 @@ class AuthzenCaller {
       }
       log.debug("Leaving add().");
     };
+    // A BOUND EMBEDDED PEP'S SCOPE IS ITS BINDING, AND ONLY IT (#2026).
+    if (caller.embeddedIn) {
+      log.debug("Leaving AuthzenCaller.scopeOf(). Embedded in " +
+                caller.embeddedIn);
+      return [caller.embeddedIn];
+    }
     if (caller.kind === 'entry') {
       const stored = pip.locateSubject(caller.name);
       const values = stored
         ? pip.rawAttribute(stored.attributes, 'stsAuthzenApplication') : null;
       (Array.isArray(values) ? values : (values ? [values] : []))
         .forEach(add);
+      // An mTLS caller is kind 'entry' with the directory DN, person or
+      // application (#1202). byCertificate does not say which. A person
+      // has no appIdentifier, so the rest adds nothing for them. An
+      // application is scoped by appAuthzenApplication and by its own
+      // identifier, the same set the bearer branch adds below.
+      const ident = stored
+        ? pip.rawAttribute(stored.attributes, 'appIdentifier') : null;
+      const appId = Array.isArray(ident) ? String(ident[0] || '').trim()
+                                         : String(ident || '').trim();
+      if (appId) {
+        add(appId);
+        const entry = applications.get(appId);
+        const scoped = entry && entry.fields
+          ? Classes.Application.fromEntry(entry.fields).authzenApplication
+          : null;
+        (Array.isArray(scoped) ? scoped : (scoped ? [scoped] : []))
+          .forEach(add);
+      }
     } else {
       add(caller.identifier);
       add(caller.clientId);
@@ -958,7 +1162,7 @@ class AuthzenCaller {
     if (asked) {
       if (scope.indexOf(asked) < 0) {
         log.debug("Leaving AuthzenCaller.applicationOf(). Out of scope.");
-        return { status: 403, code: 'STS-AUTHZEN-0025',
+        return { status: HttpStatus.FORBIDDEN, code: 'STS-AUTHZEN-0025',
                  message: 'context.application "' + asked.slice(0, 120) +
                           '" is not one this caller may ask about.' };
       }
@@ -971,13 +1175,13 @@ class AuthzenCaller {
     }
     if (!scope.length) {
       log.debug("Leaving AuthzenCaller.applicationOf(). None.");
-      return { status: 403, code: 'STS-AUTHZEN-0026',
+      return { status: HttpStatus.FORBIDDEN, code: 'STS-AUTHZEN-0026',
                message: 'This caller is scoped to no application. An ' +
                         'administrator names the applications a caller may ' +
                         'ask about on its entry.' };
     }
     log.debug("Leaving AuthzenCaller.applicationOf(). Several.");
-    return { status: 400, code: 'STS-AUTHZEN-0027',
+    return { status: HttpStatus.BAD_REQUEST, code: 'STS-AUTHZEN-0027',
              message: 'This caller may ask about ' + scope.length +
                       ' applications, so the request must name one in ' +
                       'context.application.' };

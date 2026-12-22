@@ -126,6 +126,20 @@ model MechanismRow {
   primary: boolean | null;
   secondFactor: boolean | null;
   email?: boolean;
+  /**
+   * A mechanism added after API clients were written (#1955's `hotp` and
+   * `yubico-otp`): a policy save that names no value keeps its built-in
+   * one, not refused.
+   */
+  optional?: boolean;
+  /**
+   * What the row answers while the policy stores no value for it (#2031):
+   * another row's field key (`certificatePrimary`), or `setting:<key>` for a
+   * setting (`setting:piv.cardAuthSignIn`). A save may say `follow` to keep
+   * it following. Its `primary` is then only the value drawn as the
+   * built-in one where nothing it follows can be read.
+   */
+  follows?: string;
 }
 
 /**
@@ -233,6 +247,9 @@ model SpellingOptions {
   standard: string[];
   own: string[];
   secret: string[];
+  // Drawn masked in a user interface until somebody asks to see it
+  // (ASVS 5.0.0 14.2.6). Optional, so a list written before it still reads.
+  masked?: string[];
 }
 
 /** One index on a table. */
@@ -251,6 +268,10 @@ model TableOptions {
   constraints?: PlacedText[];
   driver: unknown;
   indexes?: IndexOptions[];
+  /** MariaDB only (#1616): the verbs the application account is granted on
+   * this table by the per-table grants, where not the four it gets on every
+   * other table. */
+  grant?: string;
 }
 
 /** One column: its SQL type and the clauses after that type. */
@@ -267,6 +288,16 @@ model ColumnOptions {
   attributes?: string[];
 }
 
+/**
+ * A PROTECTED FIELD (#2971, rcbj 2026-12-19): an attribute whose UPDATE
+ * needs a principal holding ADMIN_WRITE in the realm, or a token carrying
+ * `admin:write`, in every mode. Creating an entry with it stays under the
+ * door's own create rule. `why` is the sentence the generated page draws.
+ */
+model ProtectedFieldOptions {
+  why: string;
+}
+
 /** What a schema holds beyond its tables. */
 model SchemaOptions {
   engine?: string;
@@ -280,3 +311,5 @@ extern dec table(target: Model, options: valueof TableOptions);
 extern dec column(target: ModelProperty, options: valueof ColumnOptions);
 extern dec schema(target: Model, options: valueof SchemaOptions);
 extern dec spellings(target: Model, options: valueof SpellingOptions);
+extern dec protectedField(target: ModelProperty,
+  options: valueof ProtectedFieldOptions);

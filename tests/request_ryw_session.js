@@ -75,6 +75,7 @@ const stsCrypto = require('../common/crypto');
 const log = require('bunyan').createLogger({
   name: 'request_ryw_session',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 // How long a held request is watched before it is released by hand: far
 // inside the 2,000 ms ticket bound, so "still waiting" means held.
@@ -472,7 +473,7 @@ async function checkTheCodeExchange(t, port, port2) {
     const other = arm(W, ['s:eee']);
     const sign = arm(W, ['s:ddd']);
     const redirect = await start(port, '/authorize-code?code=C9', C).promise;
-    t.check(redirect.status === 302 &&
+    t.check(redirect.status === HttpStatus.FOUND &&
             /\?code=C9&/.test(String(redirect.headers.location)) &&
             redirect.headers['x-worker'] === String(W.pid),
             'R9. the authorization code redirect is answered by the ' +
@@ -492,7 +493,7 @@ async function checkTheCodeExchange(t, port, port2) {
     pool.receiveCommitted(W, { wrote: true, tickets: [sign, minted] });
     const t0 = Date.now();
     const answered = await exchange.promise;
-    t.check(answered.status === 200 &&
+    t.check(answered.status === HttpStatus.OK &&
             answered.headers['x-worker'] === String(O.pid) &&
             (Date.now() - t0) < 1000,
             'R9. and is answered on O once those two are announced, while ' +
@@ -533,7 +534,7 @@ async function checkTheCodeExchange(t, port, port2) {
     const held = await Promise.all([unknown.promise, refresh.promise,
                                     oversized.promise, chunked.promise]);
     t.check(held.every(function (a) {
-      return a.status === 200;
+      return a.status === HttpStatus.OK;
     }), 'R10-R12. and each is answered once it is announced',
             held.map(function (a) {
               return a.status;
@@ -565,7 +566,7 @@ async function checkTheCodeExchange(t, port, port2) {
     const t1 = Date.now();
     const keyed = await postH2(session, '/realm/r1/oauth2/token', h2Body,
                                true).promise;
-    t.check(keyed.status === 200 && (Date.now() - t1) < 1000 &&
+    t.check(keyed.status === HttpStatus.OK && (Date.now() - t1) < 1000 &&
             keyed.headers['x-worker'] === String(O.pid) &&
             keyed.body.equals(Buffer.from(h2Body)),
             'R13. an HTTP/2 code exchange with a content-length, under a ' +
@@ -579,7 +580,8 @@ async function checkTheCodeExchange(t, port, port2) {
             'globally', JSON.stringify(unframed.answer));
     pool.receiveCommitted(W, { wrote: false, tickets: [other2] });
     const late = await unframed.promise;
-    t.check(late.status === 200 && late.body.equals(Buffer.from(h2Body)),
+    t.check(late.status === HttpStatus.OK && late.body.equals(Buffer
+      .from(h2Body)),
             'R13. and is answered once it is announced, its body whole',
             late.status + ' ' + late.body.length);
 
@@ -597,7 +599,7 @@ async function checkTheCodeExchange(t, port, port2) {
     const tIssue = Date.now();
     const issued = await post(port, '/oauth2/token?issue=RT1', 'n=1',
                               false, C).promise;
-    t.check(issued.status === 200 && (Date.now() - tIssue) < 1000 &&
+    t.check(issued.status === HttpStatus.OK && (Date.now() - tIssue) < 1000 &&
             issued.headers['x-worker'] === String(W.pid) &&
             issued.body.toString('utf8') === want,
             'R15. the token response is answered by the browser\'s worker ' +
@@ -631,7 +633,7 @@ async function checkTheCodeExchange(t, port, port2) {
     t.check(!refresh1.done, 'R15. a refresh of a token this process issued ' +
             'is held by that issuance, not by another browser',
             JSON.stringify(refresh1.answer));
-    t.check(refresh2.done && refresh2.answer.status === 200 &&
+    t.check(refresh2.done && refresh2.answer.status === HttpStatus.OK &&
             refresh2.answer.headers['x-worker'] === String(O.pid),
             'R15. an unknown refresh token does not wait for another ' +
             'browser or for another token',
@@ -639,7 +641,7 @@ async function checkTheCodeExchange(t, port, port2) {
     pool.receiveCommitted(W, { wrote: true, tickets: [signR, mintedR] });
     const tR = Date.now();
     const answeredR = await refresh1.promise;
-    t.check(answeredR.status === 200 && (Date.now() - tR) < 1000 &&
+    t.check(answeredR.status === HttpStatus.OK && (Date.now() - tR) < 1000 &&
             answeredR.headers['x-worker'] === String(O.pid),
             'R15. and is answered on O once the issuance is announced',
             (Date.now() - tR) + 'ms ' + JSON.stringify(answeredR.headers));
@@ -659,7 +661,8 @@ async function checkTheCodeExchange(t, port, port2) {
     announceAll([O]);
     const tReplay = Date.now();
     const replayed = await replay.promise;
-    t.check(replayed.status === 200 && (Date.now() - tReplay) < 1000 &&
+    t.check(replayed.status === HttpStatus.OK && (Date
+      .now() - tReplay) < 1000 &&
             replayed.headers['x-worker'] === String(W.pid),
             'R15. and is answered on W once that refresh is announced',
             (Date.now() - tReplay) + 'ms ' +
@@ -678,7 +681,7 @@ async function checkTheCodeExchange(t, port, port2) {
             'a keyless write', JSON.stringify(refresh3.answer));
     pool.receiveCommitted(W, { wrote: false, tickets: [keyless] });
     const answered3 = await refresh3.promise;
-    t.check(answered3.status === 200 &&
+    t.check(answered3.status === HttpStatus.OK &&
             answered3.headers['x-worker'] === String(O.pid),
             'R15. and is answered once that keyless write is announced, ' +
             'without the other browser\'s',
@@ -688,7 +691,8 @@ async function checkTheCodeExchange(t, port, port2) {
     // keyed. The next refresh waits for it.
     const bad = await post(port, '/oauth2/token?issue=BAD', 'n=1',
                            false, C).promise;
-    t.check(bad.status === 200 && bad.body.toString('utf8') === 'not-json' &&
+    t.check(bad.status === HttpStatus.OK && bad.body
+      .toString('utf8') === 'not-json' &&
             bad.headers['x-worker'] === String(W.pid),
             'R15. a token response that is not JSON is still answered',
             bad.status + ' ' + bad.body.toString('utf8'));
@@ -700,7 +704,8 @@ async function checkTheCodeExchange(t, port, port2) {
             'write', JSON.stringify(refresh9.answer));
     announceAll([W]);
     const answered9 = await refresh9.promise;
-    t.check(answered9.status === 200, 'R15. and is answered once that ' +
+    t.check(answered9.status === HttpStatus.OK,
+            'R15. and is answered once that ' +
             'response is announced', String(answered9.status));
     const endR = pool.stats().sessionBarrier;
     t.check(endR.refreshLearnt === beforeR.refreshLearnt + 1 &&
@@ -724,7 +729,7 @@ async function checkTheCodeExchange(t, port, port2) {
                              'grant_type=refresh_token&refresh_token=RTP',
                              false).promise;
     const sV = Number(probe.headers['x-syncs']);
-    t.check(probe.status === 200 &&
+    t.check(probe.status === HttpStatus.OK &&
             probe.headers['x-worker'] === String(O.pid),
             'R16. a refresh with no cookie is answered by O',
             JSON.stringify(probe.headers));
@@ -742,7 +747,7 @@ async function checkTheCodeExchange(t, port, port2) {
             JSON.stringify(afterOut.answer));
     commitAll(W);
     const refusedOut = await afterOut.promise;
-    t.check(refusedOut.status === 400 &&
+    t.check(refusedOut.status === HttpStatus.BAD_REQUEST &&
             refusedOut.headers['x-worker'] === String(O.pid) &&
             Number(refusedOut.headers['x-syncs']) === sV + 1,
             'R16. and once the sign-out is announced, is answered by a ' +
@@ -764,7 +769,7 @@ async function checkTheCodeExchange(t, port, port2) {
                             'grant_type=refresh_token&refresh_token=RTB',
                             false);
     await sleep(HELD_MS);
-    t.check(afterPlain.done && afterPlain.answer.status === 200 &&
+    t.check(afterPlain.done && afterPlain.answer.status === HttpStatus.OK &&
             afterPlain.answer.headers['x-worker'] === String(O.pid) &&
             (Date.now() - tPlain) < HELD_MS + 300,
             'R16. a refresh is not held by an unrelated browser write',
@@ -787,7 +792,7 @@ async function checkTheCodeExchange(t, port, port2) {
             'its answer is held by it', JSON.stringify(afterSaid.answer));
     commitAll(W);
     const refusedSaid = await afterSaid.promise;
-    t.check(refusedSaid.status === 400 &&
+    t.check(refusedSaid.status === HttpStatus.BAD_REQUEST &&
             refusedSaid.headers['x-worker'] === String(O.pid),
             'R16. and once it is announced, is refused by a worker that has ' +
             'applied it', refusedSaid.status + ' ' +
@@ -863,7 +868,7 @@ async function checkThePool(t) {
       const b2 = arm(Y, ['s:bbb']);
       const t0 = Date.now();
       const a2 = await start(port, '/oauth2/authorize', A).promise;
-      t.check(a2.status === 200 && (Date.now() - t0) < 1000 &&
+      t.check(a2.status === HttpStatus.OK && (Date.now() - t0) < 1000 &&
               a2.headers['x-worker'] === String(X.pid),
               'R2. A is not held by B\'s unannounced tickets',
               (Date.now() - t0) + 'ms ' + JSON.stringify(a2.headers));
@@ -878,7 +883,7 @@ async function checkThePool(t) {
       pool.receiveCommitted(X, { wrote: true, tickets: [b1] });
       pool.receiveCommitted(Y, { wrote: true, tickets: [b2] });
       const anonAnswer = await anon.promise;
-      t.equal(anonAnswer.status, 200,
+      t.equal(anonAnswer.status, HttpStatus.OK,
               'R3. and is answered once they are announced');
 
       // R4: B's writes moved the generation; A's next request asks X for
@@ -898,7 +903,7 @@ async function checkThePool(t) {
               'another worker', JSON.stringify(held.answer));
       pool.receiveCommitted(Y, { wrote: true, tickets: [own] });
       const heldAnswer = await held.promise;
-      t.check(heldAnswer.status === 200 &&
+      t.check(heldAnswer.status === HttpStatus.OK &&
               syncsOf(heldAnswer) === after + 1,
               'R4. and once it is announced, A\'s worker is synced to that ' +
               'write before answering',
@@ -954,7 +959,7 @@ async function checkThePool(t) {
               JSON.stringify(behind.answer));
       announceAll([X, Y]);
       const behindAnswer = await behind.promise;
-      t.equal(behindAnswer.status, 200,
+      t.equal(behindAnswer.status, HttpStatus.OK,
               'R14. and is answered once that write is announced');
 
       await checkTheCodeExchange(t, port, port2);

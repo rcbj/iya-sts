@@ -64,6 +64,7 @@ const revocation = require('../common/pki_revocation');
 
 const log = require('bunyan').createLogger({ name: 'cert_enrollment',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const RUN = nodeCrypto.randomBytes(3).toString('hex');
 const ALICE = 'ce-alice-' + RUN;
@@ -99,6 +100,37 @@ async function csrFor(alg, names, opts) {
   });
   log.debug("Leaving csrFor().");
   return { der: Buffer.from(csr.der), pair: pair };
+}
+
+// A P-256 request for CN=alice carrying one extensionRequest attribute
+// with the given value, signed by its own key, the shape ykman writes
+// (#2290). Built with asn1js and node's signer, because the vendored
+// encoder writes no empty attribute.
+function csrWithExtensionRequest(value) {
+  log.debug("Entering csrWithExtensionRequest().");
+  const pair = nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const spki = pair.publicKey.export({ type: 'spki', format: 'der' });
+  const name = new asn1js.Sequence({ value: [new asn1js.Set({ value: [
+    new asn1js.Sequence({ value: [
+      new asn1js.ObjectIdentifier({ value: '2.5.4.3' }),
+      new asn1js.Utf8String({ value: 'alice' })] })] })] });
+  const attributes = new asn1js.Constructed({
+    idBlock: { tagClass: 3, tagNumber: 0 },
+    value: [new asn1js.Sequence({ value: [
+      new asn1js.ObjectIdentifier({ value: '1.2.840.113549.1.9.14' }),
+      new asn1js.Set({ value: [value] })] })] });
+  const info = new asn1js.Sequence({ value: [
+    new asn1js.Integer({ value: 0 }), name,
+    asn1js.fromBER(new Uint8Array(spki)).result, attributes] });
+  const infoDer = Buffer.from(info.toBER(false));
+  const signature = nodeCrypto.sign('sha256', infoDer, pair.privateKey);
+  const request = new asn1js.Sequence({ value: [
+    asn1js.fromBER(new Uint8Array(infoDer)).result,
+    new asn1js.Sequence({ value: [
+      new asn1js.ObjectIdentifier({ value: '1.2.840.10045.4.3.2' })] }),
+    new asn1js.BitString({ valueHex: new Uint8Array(signature) })] });
+  log.debug("Leaving csrWithExtensionRequest().");
+  return Buffer.from(request.toBER(false));
 }
 
 // A leaf-first chain verified with node's own verifier. See the header.
@@ -186,7 +218,14 @@ function checkProfiles(t) {
     });
   t.equal(codeOf(core.checkProfile('acme', 'no-such-profile')),
           'STS-ENROLL-0001', 'an unknown profile is refused as unknown');
+  // The four PIV slot profiles (#1955 P2) are known to every family and in
+  // no default list: a realm issues them only once an operator adds them.
   core.PROFILE_IDS.forEach(function (id) {
+    if (id.indexOf('piv-') === 0) {
+      t.equal(codeOf(core.checkProfile('scep', id)), 'STS-ENROLL-0003',
+              '"' + id + '" is not issued until a realm lists it');
+      return;
+    }
     t.check(core.checkProfile('scep', id).ok,
             '"' + id + '" is issued by default');
   });
@@ -271,6 +310,20 @@ async function checkCsr(t) {
           'read as its first value');
   t.equal(codeOf(await core.parseCsr(Buffer.alloc(0))), 'STS-ENROLL-0030',
           'an empty body is refused');
+  // #2290: ykman's `piv certificates request` writes an extensionRequest
+  // whose Extensions SEQUENCE is empty. It requests nothing, and was
+  // refused as unreadable (STS-ENROLL-0034) until it was read that way.
+  const empty = csrWithExtensionRequest(new asn1js.Sequence());
+  const emptyParsed = await core.parseCsr(empty);
+  t.check(emptyParsed.ok, 'a request whose extensionRequest is an empty ' +
+          'SEQUENCE (ykman) is read', JSON.stringify(emptyParsed.errors));
+  t.equal(emptyParsed.commonName, 'alice', 'its subject is still read');
+  t.equal(JSON.stringify(emptyParsed.requested.dns), '[]',
+          'and it requests no name');
+  const notSequence = csrWithExtensionRequest(new asn1js.Integer({
+    value: 1 }));
+  t.equal(codeOf(await core.parseCsr(notSequence)), 'STS-ENROLL-0034',
+          'an extensionRequest that is not a SEQUENCE is still refused');
   // #35 (2026-11-15): an RSA key below 2048 bits is a key this authority
   // cannot certify, in every mode; ACME, EST and SCEP all read it here.
   for (const bits of [1024, 1536]) {
@@ -459,7 +512,11 @@ async function checkIssuance(t) {
   core.addHostName(entry, 'server.example.com', 'test');
   const root = pki.trustAnchorsFor(realms.currentId())[0];
   const issuedSerials = [];
-  for (const profile of core.PROFILE_IDS) {
+  // The four PIV slot profiles (#1955 P2) are in no family's default list,
+  // so they are issued in `tests/piv_attestation.js`, which lists them.
+  for (const profile of core.PROFILE_IDS.filter(function (one) {
+    return one.indexOf('piv-') !== 0;
+  })) {
     const family = core.FAMILIES[issuedSerials.length % 3];
     const requested = (profile === 'tls-server' ||
                        profile === 'tls-server-client')
@@ -659,6 +716,34 @@ function ldapWrite(entry, name, values) {
   stored.attributes[String(name).toLowerCase()] = values;
   log.debug("Leaving ldapWrite().");
   return true;
+}
+
+// AN EAB KEY IS CREATED UNDER ITS ENTRY'S ISSUANCE LOCK (#2373's
+// follow-up): two creates for one entry at once, and the second is refused
+// STS-PKI-0317 (429) rather than both counting the 50-key cap at once.
+async function checkEabLock(t) {
+  log.debug("Entering checkEabLock().");
+  t.log.info('=== 6b. an EAB key is created under the holder lock ===');
+  const entry = { kind: 'person', id: ALICE };
+  const both = await Promise.all([
+    core.createEabHeld({ target: entry, createdBy: 'test' }),
+    core.createEabHeld({ target: entry, createdBy: 'test' })]);
+  const codes = both.map(function (one) {
+    return one.ok ? 'ok' : codeOf(one);
+  }).sort().join(',');
+  t.check(codes === 'STS-PKI-0317,ok' && both.every(function (one) {
+    return one.ok || one.status === HttpStatus.TOO_MANY_REQUESTS;
+  }), 'two EAB creates for one entry at once: one is made and the other ' +
+      'refused STS-PKI-0317 (429)', codes);
+  const after = await core.createEabHeld({ target: entry, createdBy: 'test' });
+  t.check(after.ok, 'the lock is given back when the create ends',
+          JSON.stringify(after.errors || ''));
+  both.concat([after]).forEach(function (one) {
+    if (one.ok) {
+      core.deleteEab(one.kid, 'test');
+    }
+  });
+  log.debug("Leaving checkEabLock().");
 }
 
 function checkCredentials(t) {
@@ -924,10 +1009,11 @@ function checkMonitorAndSource(t) {
   t.log.info('=== 9. counters, and the directory withholds the secrets ===');
   monitor.resetForTests('est');
   monitor.record('est', { operation: 'simpleenroll', outcome: 'issued',
-                          status: 200, profile: 'tls-client',
+                          status: HttpStatus.OK, profile: 'tls-client',
                           principal: ALICE, serialHex: 'aa' });
   monitor.record('est', { operation: 'simpleenroll', outcome: 'refused',
-                          status: 403, errorCode: 'STS-ENROLL-0021',
+                          status: HttpStatus.FORBIDDEN, errorCode:
+                            'STS-ENROLL-0021',
                           principal: BOB });
   monitor.record('nonsense', { operation: 'x' });
   const snap = monitor.snapshot('est');
@@ -1028,6 +1114,7 @@ async function runBody(t) {
     checkNames(t);
     await checkIssuance(t);
     checkCredentials(t);
+    await checkEabLock(t);
     await checkRealmsAndModes(t);
     await checkAdmin(t);
     checkMonitorAndSource(t);

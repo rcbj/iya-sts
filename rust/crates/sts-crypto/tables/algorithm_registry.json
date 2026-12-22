@@ -29,9 +29,16 @@
    "cose": -50,
    "xml": "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87",
    "oid": "2.16.840.1.101.3.4.3.19",
+   "cms": "2.16.840.1.101.3.4.3.19",
    "tls": "mldsa87",
    "spec": "RFC 9964; FIPS 204",
    "engine": {
+    "cms": {
+     "key": "pq",
+     "digest": null,
+     "label": "ML-DSA-87",
+     "alg": "ML-DSA-87"
+    },
     "jose": {
      "family": "pq",
      "hash": null,
@@ -61,7 +68,6 @@
    "aliases": {},
    "x509": "ml-dsa-87",
    "httpsig": "ML-DSA-87",
-   "cms": null,
    "di": null,
    "dkim": null
   },
@@ -76,9 +82,16 @@
    "cose": -49,
    "xml": "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65",
    "oid": "2.16.840.1.101.3.4.3.18",
+   "cms": "2.16.840.1.101.3.4.3.18",
    "tls": "mldsa65",
    "spec": "RFC 9964; FIPS 204",
    "engine": {
+    "cms": {
+     "key": "pq",
+     "digest": null,
+     "label": "ML-DSA-65",
+     "alg": "ML-DSA-65"
+    },
     "jose": {
      "family": "pq",
      "hash": null,
@@ -108,7 +121,6 @@
    "aliases": {},
    "x509": "ml-dsa-65",
    "httpsig": "ML-DSA-65",
-   "cms": null,
    "di": null,
    "dkim": null
   },
@@ -123,9 +135,16 @@
    "cose": -48,
    "xml": "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44",
    "oid": "2.16.840.1.101.3.4.3.17",
+   "cms": "2.16.840.1.101.3.4.3.17",
    "tls": "mldsa44",
    "spec": "RFC 9964; FIPS 204",
    "engine": {
+    "cms": {
+     "key": "pq",
+     "digest": null,
+     "label": "ML-DSA-44",
+     "alg": "ML-DSA-44"
+    },
     "jose": {
      "family": "pq",
      "hash": null,
@@ -155,7 +174,6 @@
    "aliases": {},
    "x509": "ml-dsa-44",
    "httpsig": "ML-DSA-44",
-   "cms": null,
    "di": null,
    "dkim": null
   },
@@ -590,7 +608,7 @@
    "pqc": "composite",
    "jose": "ML-DSA-87-Ed448",
    "oid": "1.3.6.1.5.5.7.6.51",
-   "spec": "draft-ietf-jose-pq-composite-sigs; draft-ietf-lamps-pq-composite-sigs",
+   "spec": "draft-ietf-jose-pq-composite-sigs-03; RFC 10073",
    "engine": {
     "jose": {
      "family": "pq",
@@ -620,15 +638,45 @@
    "keyKind": "akp",
    "pqc": "composite",
    "jose": "ML-DSA-87-ES384",
+   "cose": -57,
+   "xml": "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384",
    "oid": "1.3.6.1.5.5.7.6.49",
-   "spec": "draft-ietf-jose-pq-composite-sigs; draft-ietf-lamps-pq-composite-sigs",
+   "cms": "1.3.6.1.5.5.7.6.49",
+   "spec": "draft-ietf-jose-pq-composite-sigs-07; RFC 10073",
    "engine": {
+    "cms": {
+     "key": "composite",
+     "digest": "sha512",
+     "label": "id-MLDSA87-ECDSA-P384-SHA512",
+     "alg": "ML-DSA-87-ES384",
+     "pki": "mldsa87-ecdsa-p384-sha512"
+    },
     "jose": {
      "family": "pq",
      "hash": null,
      "kty": "AKP",
      "alg": "ML-DSA-87-ES384",
      "ownSigner": true
+    },
+    "cose": {
+     "name": "ML-DSA-87-ES384",
+     "family": "pq",
+     "hash": null,
+     "kty": "AKP",
+     "composite": true,
+     "provisional": "draft-ietf-jose-pq-composite-sigs-07"
+    },
+    "xml": {
+     "family": "composite",
+     "hash": null,
+     "keyTypes": [
+      "ml-dsa-composite"
+     ],
+     "composite": "ML-DSA-87-ES384",
+     "provisional": "RFC 10073; draft-ietf-jose-pq-composite-sigs-07",
+     "label": "ML-DSA-87 + ECDSA P-384 (RFC 10073 composite, category 5 — provisional identifier)",
+     "weak": false,
+     "sha1": false
     }
    },
    "weak": false,
@@ -636,9 +684,64 @@
    "aliases": {},
    "x509": "mldsa87-ecdsa-p384-sha512",
    "httpsig": "ML-DSA-87-ES384",
-   "cose": null,
-   "xml": null,
-   "cms": null,
+   "di": null,
+   "tls": null,
+   "dkim": null
+  },
+  {
+   "id": "ML-DSA-65-ES384",
+   "family": "pq",
+   "kind": "composite",
+   "hash": null,
+   "keyKind": "akp",
+   "pqc": "composite",
+   "jose": "ML-DSA-65-ES384",
+   "cose": -56,
+   "xml": "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384",
+   "oid": "1.3.6.1.5.5.7.6.46",
+   "cms": "1.3.6.1.5.5.7.6.46",
+   "spec": "draft-ietf-jose-pq-composite-sigs-07; RFC 10073",
+   "engine": {
+    "cms": {
+     "key": "composite",
+     "digest": "sha512",
+     "label": "id-MLDSA65-ECDSA-P384-SHA512",
+     "alg": "ML-DSA-65-ES384",
+     "pki": "mldsa65-ecdsa-p384-sha512"
+    },
+    "jose": {
+     "family": "pq",
+     "hash": null,
+     "kty": "AKP",
+     "alg": "ML-DSA-65-ES384",
+     "ownSigner": true
+    },
+    "cose": {
+     "name": "ML-DSA-65-ES384",
+     "family": "pq",
+     "hash": null,
+     "kty": "AKP",
+     "composite": true,
+     "provisional": "draft-ietf-jose-pq-composite-sigs-07"
+    },
+    "xml": {
+     "family": "composite",
+     "hash": null,
+     "keyTypes": [
+      "ml-dsa-composite"
+     ],
+     "composite": "ML-DSA-65-ES384",
+     "provisional": "RFC 10073; draft-ietf-jose-pq-composite-sigs-07",
+     "label": "ML-DSA-65 + ECDSA P-384 (RFC 10073 composite, category 3 — provisional identifier)",
+     "weak": false,
+     "sha1": false
+    }
+   },
+   "weak": false,
+   "sha1": false,
+   "aliases": {},
+   "x509": "mldsa65-ecdsa-p384-sha512",
+   "httpsig": "ML-DSA-65-ES384",
    "di": null,
    "tls": null,
    "dkim": null
@@ -652,7 +755,7 @@
    "pqc": "composite",
    "jose": "ML-DSA-65-Ed25519",
    "oid": "1.3.6.1.5.5.7.6.48",
-   "spec": "draft-ietf-jose-pq-composite-sigs; draft-ietf-lamps-pq-composite-sigs",
+   "spec": "draft-ietf-jose-pq-composite-sigs-03; RFC 10073",
    "engine": {
     "jose": {
      "family": "pq",
@@ -682,15 +785,32 @@
    "keyKind": "akp",
    "pqc": "composite",
    "jose": "ML-DSA-65-ES256",
+   "cose": -55,
    "oid": "1.3.6.1.5.5.7.6.45",
-   "spec": "draft-ietf-jose-pq-composite-sigs; draft-ietf-lamps-pq-composite-sigs",
+   "cms": "1.3.6.1.5.5.7.6.45",
+   "spec": "draft-ietf-jose-pq-composite-sigs-07; RFC 10073",
    "engine": {
+    "cms": {
+     "key": "composite",
+     "digest": "sha512",
+     "label": "id-MLDSA65-ECDSA-P256-SHA512",
+     "alg": "ML-DSA-65-ES256",
+     "pki": "mldsa65-ecdsa-p256-sha512"
+    },
     "jose": {
      "family": "pq",
      "hash": null,
      "kty": "AKP",
      "alg": "ML-DSA-65-ES256",
      "ownSigner": true
+    },
+    "cose": {
+     "name": "ML-DSA-65-ES256",
+     "family": "pq",
+     "hash": null,
+     "kty": "AKP",
+     "composite": true,
+     "provisional": "draft-ietf-jose-pq-composite-sigs-07"
     }
    },
    "weak": false,
@@ -698,9 +818,7 @@
    "aliases": {},
    "x509": "mldsa65-ecdsa-p256-sha512",
    "httpsig": "ML-DSA-65-ES256",
-   "cose": null,
    "xml": null,
-   "cms": null,
    "di": null,
    "tls": null,
    "dkim": null
@@ -713,8 +831,9 @@
    "keyKind": "akp",
    "pqc": "composite",
    "jose": "ML-DSA-44-Ed25519",
+   "cose": -58,
    "oid": "1.3.6.1.5.5.7.6.39",
-   "spec": "draft-ietf-jose-pq-composite-sigs; draft-ietf-lamps-pq-composite-sigs",
+   "spec": "draft-ietf-jose-pq-composite-sigs-07; RFC 10073",
    "engine": {
     "jose": {
      "family": "pq",
@@ -722,6 +841,14 @@
      "kty": "AKP",
      "alg": "ML-DSA-44-Ed25519",
      "ownSigner": true
+    },
+    "cose": {
+     "name": "ML-DSA-44-Ed25519",
+     "family": "pq",
+     "hash": null,
+     "kty": "AKP",
+     "composite": true,
+     "provisional": "draft-ietf-jose-pq-composite-sigs-07"
     }
    },
    "weak": false,
@@ -729,7 +856,6 @@
    "aliases": {},
    "x509": "mldsa44-ed25519-sha512",
    "httpsig": "ML-DSA-44-Ed25519",
-   "cose": null,
    "xml": null,
    "cms": null,
    "di": null,
@@ -744,8 +870,9 @@
    "keyKind": "akp",
    "pqc": "composite",
    "jose": "ML-DSA-44-ES256",
+   "cose": -54,
    "oid": "1.3.6.1.5.5.7.6.40",
-   "spec": "draft-ietf-jose-pq-composite-sigs; draft-ietf-lamps-pq-composite-sigs",
+   "spec": "draft-ietf-jose-pq-composite-sigs-07; RFC 10073",
    "engine": {
     "jose": {
      "family": "pq",
@@ -753,6 +880,14 @@
      "kty": "AKP",
      "alg": "ML-DSA-44-ES256",
      "ownSigner": true
+    },
+    "cose": {
+     "name": "ML-DSA-44-ES256",
+     "family": "pq",
+     "hash": null,
+     "kty": "AKP",
+     "composite": true,
+     "provisional": "draft-ietf-jose-pq-composite-sigs-07"
     }
    },
    "weak": false,
@@ -760,7 +895,6 @@
    "aliases": {},
    "x509": "mldsa44-ecdsa-p256-sha256",
    "httpsig": "ML-DSA-44-ES256",
-   "cose": null,
    "xml": null,
    "cms": null,
    "di": null,
@@ -775,7 +909,7 @@
    "keyKind": "akp",
    "pqc": "composite",
    "oid": "1.3.6.1.5.5.7.6.37",
-   "spec": "draft-ietf-lamps-pq-composite-sigs",
+   "spec": "RFC 10073",
    "weak": false,
    "sha1": false,
    "aliases": {},
@@ -798,7 +932,7 @@
    "keyKind": "akp",
    "pqc": "composite",
    "oid": "1.3.6.1.5.5.7.6.38",
-   "spec": "draft-ietf-lamps-pq-composite-sigs",
+   "spec": "RFC 10073",
    "weak": false,
    "sha1": false,
    "aliases": {},
@@ -821,7 +955,7 @@
    "keyKind": "akp",
    "pqc": "composite",
    "oid": "1.3.6.1.5.5.7.6.41",
-   "spec": "draft-ietf-lamps-pq-composite-sigs",
+   "spec": "RFC 10073",
    "weak": false,
    "sha1": false,
    "aliases": {},
@@ -844,7 +978,7 @@
    "keyKind": "akp",
    "pqc": "composite",
    "oid": "1.3.6.1.5.5.7.6.42",
-   "spec": "draft-ietf-lamps-pq-composite-sigs",
+   "spec": "RFC 10073",
    "weak": false,
    "sha1": false,
    "aliases": {},
@@ -867,7 +1001,7 @@
    "keyKind": "akp",
    "pqc": "composite",
    "oid": "1.3.6.1.5.5.7.6.43",
-   "spec": "draft-ietf-lamps-pq-composite-sigs",
+   "spec": "RFC 10073",
    "weak": false,
    "sha1": false,
    "aliases": {},
@@ -890,7 +1024,7 @@
    "keyKind": "akp",
    "pqc": "composite",
    "oid": "1.3.6.1.5.5.7.6.44",
-   "spec": "draft-ietf-lamps-pq-composite-sigs",
+   "spec": "RFC 10073",
    "weak": false,
    "sha1": false,
    "aliases": {},
@@ -906,19 +1040,42 @@
    "dkim": null
   },
   {
-   "id": "ML-DSA-65-ECDSA-P384-SHA512",
+   "id": "ML-DSA-65-ECDSA-brainpoolP256r1-SHA512",
    "family": "pq",
    "kind": "composite",
    "hash": null,
    "keyKind": "akp",
    "pqc": "composite",
-   "oid": "1.3.6.1.5.5.7.6.46",
-   "spec": "draft-ietf-lamps-pq-composite-sigs",
+   "oid": "1.3.6.1.5.5.7.6.47",
+   "spec": "RFC 10073",
    "weak": false,
    "sha1": false,
    "aliases": {},
    "engine": {},
-   "x509": "mldsa65-ecdsa-p384-sha512",
+   "x509": "mldsa65-ecdsa-brainpoolp256r1-sha512",
+   "jose": null,
+   "cose": null,
+   "xml": null,
+   "cms": null,
+   "di": null,
+   "httpsig": null,
+   "tls": null,
+   "dkim": null
+  },
+  {
+   "id": "ML-DSA-87-ECDSA-brainpoolP384r1-SHA512",
+   "family": "pq",
+   "kind": "composite",
+   "hash": null,
+   "keyKind": "akp",
+   "pqc": "composite",
+   "oid": "1.3.6.1.5.5.7.6.50",
+   "spec": "RFC 10073",
+   "weak": false,
+   "sha1": false,
+   "aliases": {},
+   "engine": {},
+   "x509": "mldsa87-ecdsa-brainpoolp384r1-sha512",
    "jose": null,
    "cose": null,
    "xml": null,
@@ -936,7 +1093,7 @@
    "keyKind": "akp",
    "pqc": "composite",
    "oid": "1.3.6.1.5.5.7.6.52",
-   "spec": "draft-ietf-lamps-pq-composite-sigs",
+   "spec": "RFC 10073",
    "weak": false,
    "sha1": false,
    "aliases": {},
@@ -959,7 +1116,7 @@
    "keyKind": "akp",
    "pqc": "composite",
    "oid": "1.3.6.1.5.5.7.6.53",
-   "spec": "draft-ietf-lamps-pq-composite-sigs",
+   "spec": "RFC 10073",
    "weak": false,
    "sha1": false,
    "aliases": {},
@@ -982,7 +1139,7 @@
    "keyKind": "akp",
    "pqc": "composite",
    "oid": "1.3.6.1.5.5.7.6.54",
-   "spec": "draft-ietf-lamps-pq-composite-sigs",
+   "spec": "RFC 10073",
    "weak": false,
    "sha1": false,
    "aliases": {},
@@ -1023,7 +1180,8 @@
      "name": "ES512",
      "family": "ecdsa",
      "hash": "sha512",
-     "kty": "EC"
+     "kty": "EC",
+     "curve": "secp521r1"
     },
     "xml": {
      "family": "ecdsa",
@@ -1077,7 +1235,8 @@
      "name": "ES384",
      "family": "ecdsa",
      "hash": "sha384",
-     "kty": "EC"
+     "kty": "EC",
+     "curve": "secp384r1"
     },
     "xml": {
      "family": "ecdsa",
@@ -1142,7 +1301,8 @@
      "name": "ES256",
      "family": "ecdsa",
      "hash": "sha256",
-     "kty": "EC"
+     "kty": "EC",
+     "curve": "prime256v1"
     },
     "xml": {
      "family": "ecdsa",
@@ -1901,6 +2061,7 @@
    "kind": "rsa-pkcs1",
    "hash": "sha224",
    "keyKind": "rsa",
+   "weak": true,
    "xml": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha224",
    "aliases": {
     "xml": [
@@ -1916,12 +2077,11 @@
       "rsa"
      ],
      "label": "RSA-SHA224",
-     "weak": false,
+     "weak": true,
      "sha1": false
     }
    },
    "pqc": null,
-   "weak": false,
    "sha1": false,
    "x509": null,
    "oid": null,
@@ -2044,6 +2204,7 @@
    "kind": "rsa-pss",
    "hash": "sha3-224",
    "keyKind": "rsa",
+   "weak": true,
    "xml": "http://www.w3.org/2007/05/xmldsig-more#sha3-224-rsa-MGF1",
    "spec": "RFC 9231 section 2.3.10",
    "engine": {
@@ -2055,12 +2216,11 @@
       "rsa-pss"
      ],
      "label": "RSASSA-PSS SHA3-224 with MGF1",
-     "weak": false,
+     "weak": true,
      "sha1": false
     }
    },
    "pqc": null,
-   "weak": false,
    "sha1": false,
    "aliases": {},
    "x509": null,
@@ -2079,6 +2239,7 @@
    "kind": "rsa-pss",
    "hash": "sha224",
    "keyKind": "rsa",
+   "weak": true,
    "xml": "http://www.w3.org/2007/05/xmldsig-more#sha224-rsa-MGF1",
    "spec": "RFC 9231 section 2.3.10",
    "engine": {
@@ -2090,12 +2251,11 @@
       "rsa-pss"
      ],
      "label": "RSASSA-PSS SHA224 with MGF1",
-     "weak": false,
+     "weak": true,
      "sha1": false
     }
    },
    "pqc": null,
-   "weak": false,
    "sha1": false,
    "aliases": {},
    "x509": null,
@@ -2251,6 +2411,7 @@
    "kind": "ecdsa",
    "hash": "sha3-224",
    "keyKind": "ec",
+   "weak": true,
    "xml": "http://www.w3.org/2021/04/xmldsig-more#ecdsa-sha3-224",
    "spec": "RFC 9231 section 2.3.6",
    "engine": {
@@ -2261,12 +2422,11 @@
       "ec"
      ],
      "label": "ECDSA-SHA3-224",
-     "weak": false,
+     "weak": true,
      "sha1": false
     }
    },
    "pqc": null,
-   "weak": false,
    "sha1": false,
    "aliases": {},
    "x509": null,
@@ -2285,6 +2445,7 @@
    "kind": "ecdsa",
    "hash": "sha224",
    "keyKind": "ec",
+   "weak": true,
    "xml": "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha224",
    "spec": "RFC 9231 section 2.3.6",
    "engine": {
@@ -2295,12 +2456,11 @@
       "ec"
      ],
      "label": "ECDSA-SHA224",
-     "weak": false,
+     "weak": true,
      "sha1": false
     }
    },
    "pqc": null,
-   "weak": false,
    "sha1": false,
    "aliases": {},
    "x509": null,
@@ -2888,6 +3048,7 @@
    "SLH-DSA-SHAKE-128s",
    "ML-DSA-44-ES256",
    "ML-DSA-65-ES256",
+   "ML-DSA-65-ES384",
    "ML-DSA-87-ES384",
    "ML-DSA-44-Ed25519",
    "ML-DSA-65-Ed25519",
@@ -2913,7 +3074,12 @@
    -47,
    -19,
    -53,
-   -65535
+   -65535,
+   -57,
+   -56,
+   -55,
+   -54,
+   -58
   ],
   "cose.status": [
    -7,
@@ -2929,7 +3095,12 @@
    -259,
    -48,
    -49,
-   -50
+   -50,
+   -57,
+   -56,
+   -55,
+   -54,
+   -58
   ],
   "cose.mdoc": [
    -7,
@@ -2943,7 +3114,12 @@
    -53,
    -48,
    -49,
-   -50
+   -50,
+   -57,
+   -56,
+   -55,
+   -54,
+   -58
   ],
   "xml": [
    "http://www.w3.org/2000/09/xmldsig#rsa-sha1",
@@ -2996,7 +3172,9 @@
    "http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-192s",
    "http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-192f",
    "http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-256s",
-   "http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-256f"
+   "http://www.w3.org/2026/08/xmldsig-more#slh-dsa-shake-256f",
+   "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87-es384",
+   "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65-es384"
   ],
   "x509": [
    "sha256-rsa",
@@ -3036,8 +3214,10 @@
    "mldsa65-rsa4096-pkcs15-sha512",
    "mldsa65-ecdsa-p256-sha512",
    "mldsa65-ecdsa-p384-sha512",
+   "mldsa65-ecdsa-brainpoolp256r1-sha512",
    "mldsa65-ed25519-sha512",
    "mldsa87-ecdsa-p384-sha512",
+   "mldsa87-ecdsa-brainpoolp384r1-sha512",
    "mldsa87-ed448-shake256",
    "mldsa87-rsa3072-pss-sha512",
    "mldsa87-rsa4096-pss-sha512",
@@ -3058,7 +3238,13 @@
    "1.2.840.113549.1.1.13",
    "1.2.840.10045.4.3.2",
    "1.2.840.10045.4.3.3",
-   "1.2.840.10045.4.3.4"
+   "1.2.840.10045.4.3.4",
+   "2.16.840.1.101.3.4.3.19",
+   "2.16.840.1.101.3.4.3.18",
+   "2.16.840.1.101.3.4.3.17",
+   "1.3.6.1.5.5.7.6.49",
+   "1.3.6.1.5.5.7.6.46",
+   "1.3.6.1.5.5.7.6.45"
   ],
   "dkim": [
    "rsa-sha256",
@@ -3124,7 +3310,7 @@
   "http://www.w3.org/2001/04/xmldsig-more#sha224": {
    "hash": "sha224",
    "label": "SHA-224",
-   "weak": false,
+   "weak": true,
    "sha1": false
   },
   "http://www.w3.org/2001/04/xmlenc#sha256": {
@@ -3148,7 +3334,7 @@
   "http://www.w3.org/2007/05/xmldsig-more#sha3-224": {
    "hash": "sha3-224",
    "label": "SHA3-224",
-   "weak": false,
+   "weak": true,
    "sha1": false
   },
   "http://www.w3.org/2007/05/xmldsig-more#sha3-256": {
@@ -3213,14 +3399,19 @@
   "mldsa65-rsa4096-pkcs15-sha512",
   "mldsa65-ecdsa-p256-sha512",
   "mldsa65-ecdsa-p384-sha512",
+  "mldsa65-ecdsa-brainpoolp256r1-sha512",
   "mldsa65-ed25519-sha512",
   "mldsa87-ecdsa-p384-sha512",
+  "mldsa87-ecdsa-brainpoolp384r1-sha512",
   "mldsa87-ed448-shake256",
   "mldsa87-rsa3072-pss-sha512",
   "mldsa87-rsa4096-pss-sha512",
   "mldsa87-ecdsa-p521-sha512",
   "ml-kem-512",
   "ml-kem-768",
-  "ml-kem-1024"
+  "ml-kem-1024",
+  "ml-kem-768-x25519",
+  "ml-kem-768-p256",
+  "ml-kem-1024-p384"
  ]
 }

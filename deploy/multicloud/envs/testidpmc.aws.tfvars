@@ -24,6 +24,11 @@ public_zone_name = "iyasec.io"
 cloudfront_enabled = true
 
 extra_environment = {
+  # A TEST ENVIRONMENT SENDS ITS AUDIT LOG NOWHERE (#2510, ASVS 5.0.0
+  # 16.4.3): product does not start without an audit export destination,
+  # and a test deployment is waived, as run-tests.sh waives its stacks.
+  AUDIT_EXPORT_ALLOW_NONE = "true"
+
   STS_DOMAIN                       = "iyasec.io"
   KRB5_REALM                       = "IYASEC.IO"
   KRB5_SERVICE_PRINCIPAL           = "HTTP/test-idp.iyasec.io"
@@ -31,6 +36,11 @@ extra_environment = {
   STS_WORKERS_START_TIMEOUT_MS     = "300000"
   STS_WORKERS_HEAP_LIMIT_MB        = "-1"
   STS_PERSISTENCE_MINTED_RETENTION = "7200000"
+  # NO "YOU ARE LEAVING" PAGE (#2518, ASVS 5.0.0 3.7.3): product asks
+  # before a protocol redirect leaves, and the protocol jobs and the OpenID
+  # conformance runs follow the 302 as a browser would. Here rather than as
+  # a runtime override, which reset-environment.js clears before every run.
+  STS_SECURITY_PROTOCOL_LEAVING_NOTICE = "false"
 }
 
 # THE KEY-ENCRYPTION KEY IS THE SECRET, NOT THE KMS KEY (#391). The AWS

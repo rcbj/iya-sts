@@ -41,6 +41,7 @@ const childProcess = require('child_process');
 const https = require('https');
 const nodeCrypto = require('crypto');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_FGA_AUTHZEN_CHILD';
@@ -271,9 +272,8 @@ async function childBody() {
   CA_PEM.value = serverCa.certPem;
   const listener = https.createServer(Object.assign({
     cert: serverLeaf.cert, key: serverLeaf.key,
-    ca: tls.clientTruststoreOptions().ca,
-    requestCert: true, rejectUnauthorized: false
-  }, tls.protocolOptions()), app);
+    ca: tls.clientTruststoreOptions().ca
+  }, tls.clientAuthOptions('optional'), tls.protocolOptions()), app);
   tls.trustClientCertificatesOn(listener, 'the fga_authzen listener',
     function () {
       log.debug("Entering the listener's certificateOf().");
@@ -300,7 +300,7 @@ async function childBody() {
   const decided = function (r, expected) {
     log.debug("Entering decided().");
     log.debug("Leaving decided().");
-    return r.status === 200 && r.json && r.json.decision === expected;
+    return r.status === HttpStatus.OK && r.json && r.json.decision === expected;
   };
   const countOf = function (id) {
     log.debug("Entering countOf().");
@@ -393,7 +393,8 @@ async function childBody() {
   });
   let since = marks.length;
   r = await ask('fgaz-docs', 'read');
-  t.check(r.status === 500 && markedSince(since, 'STS-AUTHZEN-0046') &&
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && markedSince(since,
+    'STS-AUTHZEN-0046') &&
           !(r.json && r.json.decision === false),
           'E1. a DISABLED policy is 500 (STS-AUTHZEN-0046), never false ' +
           'and never the root instead', brief(r));
@@ -405,10 +406,10 @@ async function childBody() {
                   { action: { name: 'read' },
                     context: { application: 'fgaz-docs' } }] });
   const items = (r.json && r.json.evaluations) || [];
-  t.check(r.status === 200 && items.length === 2 &&
+  t.check(r.status === HttpStatus.OK && items.length === 2 &&
           items[0].decision === true && items[1].decision === false &&
           items[1].context && items[1].context.error &&
-          items[1].context.error.status === 500,
+          items[1].context.error.status === HttpStatus.INTERNAL_SERVER_ERROR,
           'E2. in a batch it is that item\'s context.error (500), the ' +
           'other item decided by the root as before', brief(r));
   inRealm(function () {
@@ -421,7 +422,8 @@ async function childBody() {
   });
   since = marks.length;
   r = await ask('fgaz-docs', 'read');
-  t.check(r.status === 500 && markedSince(since, 'STS-AUTHZEN-0046'),
+  t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR && markedSince(since,
+    'STS-AUTHZEN-0046'),
           'E3. an UNPARSEABLE policy is 500 (STS-AUTHZEN-0046)', brief(r));
   const codes = authzenRows().map(function (row) {
     return row.errorCode;
@@ -446,7 +448,8 @@ async function childBody() {
   // -------------------------------------------------------------------------
   since = marks.length;
   r = await ask('fgaz-secret', 'read');
-  t.check(r.status === 403 && markedSince(since, 'STS-AUTHZEN-0025'),
+  t.check(r.status === HttpStatus.FORBIDDEN && markedSince(since,
+                                                           'STS-AUTHZEN-0025'),
           'S1. a caller scoped away from an enforcing application cannot ' +
           'reach its policy by naming it (403, STS-AUTHZEN-0025)', brief(r));
 

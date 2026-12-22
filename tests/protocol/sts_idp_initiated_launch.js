@@ -88,13 +88,18 @@
 
 "use strict";
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urlMatch = require("./url_match.js");
 // The sign-in screen and the consent screen over `/authn-api` (#571, #576).
 const authnSignin = require("./authn_signin");
 // The static portal's sign-in and its `/account-api` calls (#568).
 const portalSignin = require("./portal_signin");
+const ownPassword = require("./own_password");
 const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -102,7 +107,7 @@ try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
   // The launchers always set CONFIG_FILE; a hand-run without one must still
-  // load, for the reason tests/vendored/wait_for.js gives.
+  // load, for the reason tests/protocol/wait_for.js gives.
   appconfigProblem = e;
   appconfig = {};
 }
@@ -303,7 +308,7 @@ async function api(method, p, payload) {
 async function apiOk(p, payload, what) {
   log.debug("Entering apiOk(). " + p);
   const r = await api("POST", p, payload);
-  must(r.status === 200 && r.body && r.body.ok !== false,
+  must(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
        what + " answered " + r.status + " " + r.text.slice(0, 300));
   log.debug("Leaving apiOk().");
   return r.body;
@@ -318,7 +323,7 @@ async function ensureRealm() {
     body: JSON.stringify({ id: REALM, domain: REALM + ".example.net",
                            name: "#715 identity-provider-initiated" }) });
   const text = await r.text();
-  must(r.status === 200 || /already/i.test(text),
+  must(r.status === HttpStatus.OK || /already/i.test(text),
        "creating the realm " + REALM + " answered " + r.status + " " +
        text.slice(0, 300));
   log.debug("Leaving ensureRealm().");
@@ -331,8 +336,14 @@ async function createPerson(username) {
     attributes: { cn: "Launch " + username, givenName: "Launch",
                   sn: username, displayName: "Launch " + username,
                   mail: username + "@" + REALM + ".example.net" },
-    credential: "password", password: PASSWORD },
+    credential: "password", password: ownPassword.temporaryFor(PASSWORD) },
   "creating " + username);
+  // Temporary, then the person's own (#2160, `own_password.js`).
+  await ownPassword.ownPassword(realmBase(), username, PASSWORD,
+    function (who, value) {
+      return api("POST", "/users/set-password",
+                 { user: who, password: value });
+    });
   log.debug("Leaving createPerson().");
 }
 
@@ -434,7 +445,7 @@ function launch(b, identifier, query) {
 function isRedirect(r) {
   log.debug("Entering isRedirect().");
   log.debug("Leaving isRedirect().");
-  return r.status === 302 || r.status === 303;
+  return r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER;
 }
 
 function sentToSignIn(r) {
@@ -519,7 +530,7 @@ async function doorChoices(anon) {
   let r = await launch(anon, "urn:launch:" + STAMP + ":nobody");
   await check("a1. an application this realm does not have is 404 " +
               "(STS-LAUNCH-0001)", async function () {
-    expect(r.status === 404, shown(r));
+    expect(r.status === HttpStatus.NOT_FOUND, shown(r));
     expect(await newRowWith("STS-LAUNCH-0001", before),
            "no audit row carries STS-LAUNCH-0001");
   });
@@ -527,7 +538,7 @@ async function doorChoices(anon) {
   r = await launch(anon, RP11, { protocol: "kerberos" });
   await check("a2. a protocol that is not one of the four is 400 (0002)",
               async function () {
-    expect(r.status === 400, shown(r));
+    expect(r.status === HttpStatus.BAD_REQUEST, shown(r));
     expect(await newRowWith("STS-LAUNCH-0002", before),
            "no audit row carries STS-LAUNCH-0002");
   });
@@ -535,7 +546,7 @@ async function doorChoices(anon) {
   r = await launch(anon, RP11, { protocol: "wsfed" });
   await check("a3. a protocol the application is not declared for is 404 " +
               "(0003)", async function () {
-    expect(r.status === 404, shown(r));
+    expect(r.status === HttpStatus.NOT_FOUND, shown(r));
     expect(await newRowWith("STS-LAUNCH-0003", before),
            "no audit row carries STS-LAUNCH-0003");
   });
@@ -546,7 +557,7 @@ async function doorChoices(anon) {
   await check("b1. an application with no override is refused 403: " +
               "identity-provider-initiated sign-in is off by default (0005)",
               async function () {
-    expect(r.status === 403, shown(r));
+    expect(r.status === HttpStatus.FORBIDDEN, shown(r));
     expect(await newRowWith("STS-LAUNCH-0005", before),
            "no audit row carries STS-LAUNCH-0005");
   });
@@ -560,7 +571,7 @@ async function doorChoices(anon) {
   await check("b2. turned on through /admin-api/applications/set, SAML 2.0 " +
               "goes to /saml2/unsolicited/{sp} with the target as " +
               "RelayState", async function () {
-    expect(r.status === 303 && pathOf(r.location) === toSaml2,
+    expect(r.status === HttpStatus.SEE_OTHER && pathOf(r.location) === toSaml2,
            shown(r) + " (wanted " + toSaml2 + ")");
   });
   const saml2Hop = r;
@@ -570,7 +581,7 @@ async function doorChoices(anon) {
     encodeURIComponent("https://rp/t");
   await check("b3. SAML 1.1 goes to /saml11/sso/{rp} with providerId and " +
               "TARGET", async function () {
-    expect(r.status === 303 && pathOf(r.location) === toSaml11,
+    expect(r.status === HttpStatus.SEE_OTHER && pathOf(r.location) === toSaml11,
            shown(r) + " (wanted " + toSaml11 + ")");
   });
   const saml11Hop = r;
@@ -579,7 +590,7 @@ async function doorChoices(anon) {
     encodeURIComponent(RP_WS) + "?wctx=ctx";
   await check("b4. WS-Federation goes to /wsfed/initiate/{rp} with the " +
               "target as wctx", async function () {
-    expect(r.status === 303 && pathOf(r.location) === toWsfed,
+    expect(r.status === HttpStatus.SEE_OTHER && pathOf(r.location) === toWsfed,
            shown(r) + " (wanted " + toWsfed + ")");
   });
   const wsfedHop = r;
@@ -606,7 +617,7 @@ async function doorChoices(anon) {
   await check("b8. and the endpoint itself refuses a switched-off service " +
               "provider (403), so it is no way round the door",
               async function () {
-    expect(r.status === 403, shown(r));
+    expect(r.status === HttpStatus.FORBIDDEN, shown(r));
   });
 
   log.info("=== c. nowhere to send it ===");
@@ -614,7 +625,7 @@ async function doorChoices(anon) {
   r = await launch(anon, SP2_NOACS);
   await check("c1. no registered assertion consumer service is 409 (0006)",
               async function () {
-    expect(r.status === 409, shown(r));
+    expect(r.status === HttpStatus.CONFLICT, shown(r));
     expect(await newRowWith("STS-LAUNCH-0006", before),
            "no audit row carries STS-LAUNCH-0006");
   });
@@ -624,20 +635,20 @@ async function doorChoices(anon) {
   r = await launch(anon, BOTH);
   await check("d1. two protocols switched on and no preference is 409 " +
               "(0004)", async function () {
-    expect(r.status === 409, shown(r));
+    expect(r.status === HttpStatus.CONFLICT, shown(r));
     expect(await newRowWith("STS-LAUNCH-0004", before),
            "no audit row carries STS-LAUNCH-0004");
   });
   r = await launch(anon, BOTH, { protocol: "wsfed" });
   await check("d2. ?protocol= picks one", async function () {
-    expect(r.status === 303 &&
+    expect(r.status === HttpStatus.SEE_OTHER &&
            pathOf(r.location).indexOf(realmPath() + "/wsfed/initiate/") === 0,
            shown(r));
   });
   r = await launch(anon, PREFERS);
   await check("d3. appLaunchProtocol picks when the link does not",
               async function () {
-    expect(r.status === 303 &&
+    expect(r.status === HttpStatus.SEE_OTHER &&
            pathOf(r.location).indexOf(realmPath() + "/wsfed/initiate/") === 0,
            shown(r));
   });
@@ -659,7 +670,7 @@ function isSection4(r) {
     // Not an absolute URL, so not the client's initiate_login_uri.
     to = null;
   }
-  const ok = r.status === 303 && !!to &&
+  const ok = r.status === HttpStatus.SEE_OTHER && !!to &&
     to.origin + to.pathname === INITIATE &&
     !!to.searchParams.get("iss") &&
     to.searchParams.get("login_hint") === USER &&
@@ -694,11 +705,12 @@ async function openIdLaunch(alice) {
   })();
   await check("e2. signed in with the password, the sign-in returns to the " +
               "launch link", async function () {
-    expect(sent.status === 303 && backLink === realmPath() + link(RP_CLIENT),
+    expect(sent.status === HttpStatus.SEE_OTHER && backLink === realmPath() +
+      link(RP_CLIENT),
            sent.status + " " + (sent.location ||
                                 String(sent.text || "").slice(0, 300)));
   });
-  must(sent.status === 303 && back,
+  must(sent.status === HttpStatus.SEE_OTHER && back,
        "the sign-in did not complete, so e3 and f cannot run: " +
        sent.status + " " + String(sent.text || "").slice(0, 300));
   const r = await alice.go("GET", new URL(back, realmBase() + "/")
@@ -736,8 +748,8 @@ async function signedInEndpoints(alice) {
     await check(one[0] + ". " + one[1] + ": the link, followed with the " +
                 "session, answers the self-submitting form carrying " +
                 one[4] + " to the registered address", async function () {
-      expect(door.status === 303, "the door: " + shown(door));
-      expect(r.status === 200 && form && form.action === one[5],
+      expect(door.status === HttpStatus.SEE_OTHER, "the door: " + shown(door));
+      expect(r.status === HttpStatus.OK && form && form.action === one[5],
              shown(r) + " — form " + JSON.stringify(form) + " (wanted " +
              one[5] + ")");
     });
@@ -781,7 +793,7 @@ async function authorize(alice, client) {
 
 function answeredWithCode(r) {
   log.debug("Entering answeredWithCode().");
-  const ok = isRedirect(r) && r.location.indexOf(REDIRECT) === 0 &&
+  const ok = isRedirect(r) && urlMatch.isAt(r.location, REDIRECT) &&
     /[?&]code=/.test(r.location) &&
     r.location.indexOf("error=") < 0;
   log.debug("Leaving answeredWithCode(). " + ok);
@@ -790,7 +802,7 @@ function answeredWithCode(r) {
 
 function refusedUnauthorized(r) {
   log.debug("Entering refusedUnauthorized().");
-  const ok = isRedirect(r) && r.location.indexOf(REDIRECT) === 0 &&
+  const ok = isRedirect(r) && urlMatch.isAt(r.location, REDIRECT) &&
     r.location.indexOf("error=unauthorized_client") > 0;
   log.debug("Leaving refusedUnauthorized(). " + ok);
   return ok;
@@ -842,7 +854,8 @@ async function clientsOwnStart(alice) {
     // `reset` RATHER THAN WRITING 300 BACK: a `set` leaves `source:
     // override` behind (tests/CLAUDE.md, *Restore a setting with `reset`*).
     const reset = await api("POST", "/config/reset", { key: WINDOW_KEY });
-    if (!(reset.status === 200 && reset.body && reset.body.ok !== false)) {
+    if (!(reset.status === HttpStatus.OK && reset.body && reset.body
+      .ok !== false)) {
       failures.push("resetting " + WINDOW_KEY + " in " + REALM +
                     " answered " + reset.status + " " +
                     reset.text.slice(0, 200));
@@ -880,7 +893,7 @@ async function consoleLinks() {
               "URL, the switch and what is missing, for the protocols the " +
               "application has", async function () {
     const one = got.urls && got.urls.saml2;
-    expect(got.status === 200 && one, got.status + " " +
+    expect(got.status === HttpStatus.OK && one, got.status + " " +
            JSON.stringify(got.urls || got.text.slice(0, 300)));
     expect(pathOf(one.url) === realmPath() + link(SP2_NOACS,
                                                   { protocol: "saml2" }) &&
@@ -927,7 +940,7 @@ async function portalRows(portal) {
                                page);
     status = r.status;
     const view = r.json && r.json.view ? r.json.view : r.json;
-    if (r.status !== 200 || !view) {
+    if (r.status !== HttpStatus.OK || !view) {
       break;
     }
     (view.rows || []).forEach(function (row) {
@@ -971,7 +984,7 @@ async function portalLinks() {
   await check("g4. /account-api/applications offers a Sign in link where " +
               "the switch is on and none where it is off",
               async function () {
-    expect(got.status === 200, "it answered " + got.status);
+    expect(got.status === HttpStatus.OK, "it answered " + got.status);
     expect(offered && offered.launches && offered.launches.length === 1 &&
            pathOf(offered.launches[0].url) === realmPath() +
              link(SP2, { protocol: "saml2" }) &&

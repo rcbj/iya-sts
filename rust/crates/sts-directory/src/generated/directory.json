@@ -195,7 +195,21 @@
    "stsActivationToken",
    "stsActivationExpires",
    "stsTotpCredential",
+   "stsHotpCredential",
+   "stsYubiOtpCredential",
    "stsAndroidAttestedCredential",
+   "stsPivCardUuid",
+   "stsCertificateBinding",
+   "stsOpenPgpKey",
+   "stsOpenPgpFingerprint",
+   "stsOpenPgpKeyInfo",
+   "stsOpenPgpClassicalKey",
+   "stsOpenPgpClassicalKeyInfo",
+   "stsMailEncryption",
+   "stsSshUserCertificate",
+   "stsHardwareToken",
+   "stsOathToken",
+   "stsYubiOtpToken",
    "stsWebauthnUserHandle",
    "stsWebauthnPqcUserHandle",
    "pwdReset",
@@ -213,12 +227,20 @@
    "stsMailVerifyToken",
    "stsMailVerifyExpires",
    "stsMailVerifyAddress",
+   "stsRegistrationStatus",
+   "stsRegistrationApprovedAt",
+   "stsRegistrationConsent",
+   "stsDeletionRequestedAt",
+   "stsMemberOfRole",
+   "stsBackLinkVersion",
    "stsPseudonym",
    "stsPseudonymVerifyToken",
    "stsPseudonymVerifyExpires",
    "stsPseudonymVerifyAddress",
+   "stsLocalizedClaims",
    "stsAuthzenApplication",
    "stsAuthzenCallbackUri",
+   "stsPepApplication",
    "stsTrustAnchor",
    "stsTrustAnchorCertificate",
    "stsTrustAnchorFingerprint",
@@ -226,6 +248,18 @@
    "stsSignerTrustAnchor",
    "stsSignerTrustAnchorKind",
    "stsSignerTrustAnchorPurpose",
+   "stsTruststore",
+   "stsTruststoreKind",
+   "stsTruststoreAssignments",
+   "stsTruststoreAssignment",
+   "stsTruststoreParty",
+   "stsTruststoreJwks",
+   "stsTruststoreJwksUri",
+   "stsTruststoreSshKeys",
+   "stsTruststoreDocument",
+   "xacmlPolicyRepository",
+   "xacmlRepositoryRevision",
+   "xacmlRepositoryDigest",
    "stsBackupCodes",
    "stsAssertionIssuer",
    "stsAssertionKeyPair",
@@ -301,6 +335,7 @@
    "scimclientpassword",
    "scimclientoauthclientsecret",
    "scimclienttlsprivatekey",
+   "wstrustdecryptionprivatekey",
    "stsassertionprivatekey",
    "stssamlassertionprivatekey",
    "ststotpcredential",
@@ -331,6 +366,21 @@
    "fedencryptionkey",
    "stsoidfedkeys",
    "stskrb5trustkeys"
+  ],
+  "masked": [
+   "telephonenumber",
+   "mobile",
+   "homephone",
+   "pager",
+   "facsimiletelephonenumber",
+   "internationalisdnnumber",
+   "telexnumber",
+   "homepostaladdress",
+   "schacdateofbirth",
+   "placeofbirthcountry",
+   "placeofbirthregion",
+   "placeofbirthlocality",
+   "stsidaverification"
   ]
  },
  "facts": {
@@ -357,7 +407,8 @@
    "lists": {
     "classicalKeyTypes": [
      "rsa-3072",
-     "ec-p256"
+     "ec-p256",
+     "ec-p384"
     ],
     "joseOnlyKeyTypes": [
      "x-wing",
@@ -396,6 +447,7 @@
      "webauthn",
      "federation",
      "spnego",
+     "attested-hardware",
      "wallet"
     ]
    },
@@ -449,6 +501,11 @@
       "what": "INTEGRATED AUTHENTICATION. The person is sent to /authn/spnego, which answers 401 with WWW-Authenticate: Negotiate and signs them in on the service ticket their client sends back (RFC 4559 over RFC 4178 over RFC 4121). Nothing is typed and no screen is drawn. Like a security key or a wallet, it rests on a credential this service verifies in every mode — the sign-in screen's password is verified only in product mode — and what the session then claims is read off the TICKET's own flags: amr [\"pwd\"] for pre-authent, [\"hwk\"] for hw-authent, both for both, and NOTHING at all for a ticket that claims neither. A client that cannot get a ticket meets a page with the sign-in screen linked from it, because a bare 401 Negotiate is a dead end in every browser that is not configured for this host."
      },
      {
+      "id": "attested-hardware",
+      "label": "Attested hardware key",
+      "what": "A passkey or a smart-card certificate on a hardware token this realm recorded from its own attestation (common/hardware_tokens.ts): an enterprise-attested security key, or a PIV card. The sign-in screen offers a passkey and, where the authentication policy takes one, a certificate, and no password. In an allowed list it is satisfied only by such a credential, so an application whose authentication policy names only attested-hardware is reached with a proven hardware key and nothing else."
+     },
+     {
       "id": "wallet",
       "label": "Wallet (OpenID4VP)",
       "what": "The person is sent to /authn/wallet, which asks their wallet — through the Digital Credentials API, or on this device by link — for a credential this realm issued them, and signs them in as the directory entry it was issued for once a fresh holder proof verifies. amr [\"pop\"] and acr \"1\" for one factor; a caller that demanded two is asked for a second factor afterwards (or has one already, where the credential's key attestation says so), so this mechanism does not lose to forceMfa the way spnego does."
@@ -472,6 +529,12 @@
        "RSA-OAEP"
       ],
       "ec-p256": [
+       "ecdh-es",
+       "ECDH-ES",
+       "ECDH-ES+A128KW",
+       "ECDH-ES+A256KW"
+      ],
+      "ec-p384": [
        "ecdh-es",
        "ECDH-ES",
        "ECDH-ES+A128KW",
@@ -514,6 +577,20 @@
      "secondFactor": true
     },
     {
+     "id": "hotp",
+     "label": "One-time code token (HOTP)",
+     "primary": null,
+     "secondFactor": false,
+     "optional": true
+    },
+    {
+     "id": "yubico-otp",
+     "label": "YubiKey OTP",
+     "primary": null,
+     "secondFactor": false,
+     "optional": true
+    },
+    {
      "id": "recoveryCode",
      "label": "Recovery code",
      "primary": null,
@@ -540,10 +617,34 @@
      "secondFactor": null
     },
     {
+     "id": "smartCard",
+     "label": "Smart card (PIV/CAC) certificate",
+     "primary": true,
+     "secondFactor": null,
+     "optional": true,
+     "follows": "certificatePrimary"
+    },
+    {
+     "id": "smartCardCardAuth",
+     "label": "PIV card authentication key (no PIN)",
+     "primary": false,
+     "secondFactor": null,
+     "optional": true,
+     "follows": "setting:piv.cardAuthSignIn"
+    },
+    {
      "id": "kerberos",
      "label": "Kerberos (SPNEGO)",
      "primary": true,
      "secondFactor": null
+    },
+    {
+     "id": "pkinitSmartCard",
+     "label": "Kerberos PKINIT with a smart card",
+     "primary": true,
+     "secondFactor": null,
+     "optional": true,
+     "follows": "kerberosPrimary"
     },
     {
      "id": "wallet",
@@ -751,6 +852,14 @@
    "cardinality": "single",
    "owns": false,
    "what": "RFC 2798 manager, a DN."
+  },
+  {
+   "from": "role",
+   "name": "roleEligibilityPolicy",
+   "to": "xacmlPolicy",
+   "cardinality": "single",
+   "owns": true,
+   "what": "The eligibility policy entry in ou=policies that it owns."
   }
  ],
  "schemas": {
@@ -1016,7 +1125,7 @@
      "name": "oauthBackchannelLogoutUri",
      "kind": "single",
      "from": "POST /oauth2/register, the console, or by hand",
-     "what": "WHERE THIS SERVICE POSTS A LOGOUT TOKEN WHEN THE USER SIGNS OUT — OpenID Connect Back-Channel Logout 1.0 section 2.2's backchannel_logout_uri. Every sign-out of a session this client was issued an authorization response on sends one, server-to-server, after the sign-out has answered, through the outbound policy (https with the certificate verified; no internal address in product mode). SINGLE-valued, like the front-channel URI: the specification defines one per client. https with no fragment; http only for a confidential client and only where the outbound policy sends over http (federation.outboundAllowHttp, development mode; section 2.2, #123).",
+     "what": "WHERE THIS SERVICE POSTS A LOGOUT TOKEN WHEN THE USER SIGNS OUT — OpenID Connect Back-Channel Logout 1.0 section 2.2's backchannel_logout_uri. Every sign-out of a session this client was issued an authorization response on sends one, server-to-server, after the sign-out has answered, through the outbound policy (https with the certificate verified; a private address dialled and pinned in product when security.outboundAllowedHosts admits it, and a literal public IP or cloud metadata address refused). SINGLE-valued, like the front-channel URI: the specification defines one per client. https with no fragment; http only for a confidential client and only where the outbound policy sends over http (federation.outboundAllowHttp, development mode; section 2.2, #123).",
      "editable": "set"
     },
     {
@@ -1038,6 +1147,13 @@
      "kind": "multi",
      "from": "OAuth 2.0 / OIDC",
      "what": "The response_type values this client may ask for — RFC 7591 section 2's response_types, from a registration or written by an administrator, each value one response type (\"code\", \"code id_token\"). The authorization endpoint refuses any other (unauthorized_client), in every mode; an empty list restricts nothing. What the client has actually asked for is oauthResponseTypeObserved.",
+     "editable": "multi"
+    },
+    {
+     "name": "oauthResponseMode",
+     "kind": "multi",
+     "from": "OAuth 2.0 / OIDC",
+     "what": "The response_mode values this client may ask for — query, fragment, form_post and JARM's jwt, query.jwt, fragment.jwt and form_post.jwt. A client registered, seeded or created with response types is given the modes they need: their default mode (query for code and none, fragment for the rest), form_post, and the JARM mode of each with jwt; an administrator may change the list. The authorization endpoint refuses any other (unauthorized_client), and a request that names none is held to its response type's default mode, in every mode; an empty list, which every client stored before that derivation keeps, is held in product mode to the modes its response types derive (code where it declares none) unless oauth2.emptyResponseModesMeanAny is on, and otherwise restricts nothing beyond the server's response_modes_supported.",
      "editable": "multi"
     },
     {
@@ -1072,7 +1188,7 @@
      "name": "oauthAllowedScope",
      "kind": "multi",
      "from": "POST /oauth2/register (its `scope`), the console, the management API, or by hand",
-     "what": "THE SCOPES THIS CLIENT MAY BE ISSUED — RFC 7591 section 2's `scope`, \"the list that the client can use when requesting access tokens\". One scope token per value. Three kinds of scope read it differently.\n\n**This service's own protected scopes** — admin:read and admin:write (/admin-api), report:use and report:admin (/report-api), the SCIM scopes (scim.scopeRead, scim.scopeWrite), the Shared Signals scopes (ssf.authScopeRead, ssf.authScopeWrite, and always ssf.read and ssf.manage) and the debugger permission — are issued ONLY to a client that lists them, IN BOTH MODES. For Shared Signals, write includes read: listing a write scope authorizes the read scope too, and listing only a read scope does not authorize a write scope. The resource server behind each asks again on every call, so removing a value here cuts off tokens already issued. An RFC 7591 registration may not declare them; an administrator does, here.\n\n**Every other scope**, in product mode, is issued only when listed here — or, when nothing is listed, when it is in the default set: openid, profile, email, address, phone, offline_access and this realm's OpenID4VCI credential scopes. In development any scope is issued.\n\n**A scope naming an application or a delegated permission** keeps its own rules (the audience, and oauthDelegatedPermission) and need not be listed.\n\nA scope outside the list is refused invalid_scope at the authorization and token endpoints (RFC 6749 section 3.3), and taken off a refresh or a token exchange. Distinct from oauthScope, which is only what the client has asked for.",
+     "what": "THE SCOPES THIS CLIENT MAY BE ISSUED — RFC 7591 section 2's `scope`, \"the list that the client can use when requesting access tokens\". One scope token per value. Three kinds of scope read it differently.\n\n**This service's own protected scopes** — the SCIM scopes (scim.scopeRead, scim.scopeWrite), the Shared Signals scopes (ssf.authScopeRead, ssf.authScopeWrite, and always ssf.read and ssf.manage) and the debugger permission — are issued ONLY to a client that lists them, IN BOTH MODES. For Shared Signals, write includes read: listing a write scope authorizes the read scope too, and listing only a read scope does not authorize a write scope. The resource server behind each asks again on every call, so removing a value here cuts off tokens already issued. An RFC 7591 registration may not declare them; an administrator does, here.\n\n**The scopes of /admin-api, /account-api and /report-api** — admin:read, admin:write, report:use, report:admin and the rest — are the exception: a client holds them ONLY through a delegated permission grant on that API's object (oauthDelegatedPermission), IN BOTH MODES, and listing one here no longer counts.\n\n**Every other scope**, in product mode, is issued only when listed here — or, when nothing is listed, when it is in the default set oauth2.undeclaredClientScopes chooses: openid alone by default since 1.2.0 (ASVS 5.0.0 10.4.11); identity adds profile, email, address and phone; legacy, what an upgraded store keeps, adds offline_access and this realm's OpenID4VCI credential scopes too. In development any scope is issued.\n\n**A scope naming an application or a delegated permission** keeps its own rules (the audience, and oauthDelegatedPermission) and need not be listed.\n\nA scope outside the list is refused invalid_scope at the authorization and token endpoints (RFC 6749 section 3.3), and taken off a refresh or a token exchange. Distinct from oauthScope, which is only what the client has asked for.",
      "editable": "multi"
     },
     {
@@ -1285,7 +1401,7 @@
      "name": "oauthJwksUri",
      "kind": "single",
      "from": "POST /oauth2/register",
-     "what": "RFC 7591 `jwks_uri`, https. FETCHED since #120, when a key is needed, under federation/federation_http.ts's outbound policy (https, no redirect, a size cap, internal addresses refused in product mode), cached for oauth2.clientJwksCacheS and fetched again for an unknown kid at most every oauth2.clientJwksRefetchS. Never beside `oauthJwks`: RFC 7591 section 2 allows one or the other.",
+     "what": "RFC 7591 `jwks_uri`, https. FETCHED since #120, when a key is needed, under federation/federation_http.ts's outbound policy (https, no redirect, a size cap, a private address dialled and pinned in product when security.outboundAllowedHosts admits it, and a literal public IP or cloud metadata address refused), cached for oauth2.clientJwksCacheS and fetched again for an unknown kid at most every oauth2.clientJwksRefetchS. Never beside `oauthJwks`: RFC 7591 section 2 allows one or the other.",
      "editable": "set"
     },
     {
@@ -1467,6 +1583,18 @@
      ],
      "familyWhy": "It is where /access/v1 tells this client an access request finished, and that API is an OAuth 2.0 resource; on an entry declared for no OAuth family it would read like a delivery in service.",
      "what": "AUTHZEN ACCESS REQUEST CALLBACK (#1180): an https URL this client, as an AuthZEN PEP, may name as an access request's callback.endpoint — one per value, matched exactly. A request naming any other is refused; this service never dials a callback URL taken from a request alone. Set by an administrator, never by the caller.",
+     "editable": "multi"
+    },
+    {
+     "name": "appAuthzenCallbackConfig",
+     "kind": "multi",
+     "from": "the console (the AuthZEN tab), the management API, or by hand",
+     "families": [
+      "oauth2",
+      "oidc"
+     ],
+     "familyWhy": "It is the retry bound of a callback URL registered for this client at /access/v1, and that API is an OAuth 2.0 resource; on an entry declared for no OAuth family it would read like a delivery in service.",
+     "what": "AUTHZEN CALLBACK RETRY (#1202): one registered callback URL and the attempts and backoff that override authzen.callbackAttempts and authzen.callbackBackoffS for it. The value is the URL, then attempts=N (1 to 20), backoff=S (60 to 86400) and subscribe, any of them; subscribe (#2022, at most one URL) makes the URL a standing subscription to every access request the application submits without a callback, while authzen.accessRequestStandingCallbacks is on. The URL must also be an appAuthzenCallbackUri value. Absent, that URL uses the realm's settings. Set by an administrator, never by the caller.",
      "editable": "multi"
     },
     {
@@ -1906,7 +2034,7 @@
      "name": "samlEncryptionCertificate",
      "kind": "single",
      "from": "metadata, or by hand",
-     "what": "THE CERTIFICATE AN ASSERTION IS ENCRYPTED TO, base64 DER or PEM. Written by the metadata fetch from the <md:KeyDescriptor use=\"encryption\"> — falling back to an unqualified KeyDescriptor, which the specification says serves both uses — and settable by hand for a service provider with no metadata at all.\n\nIt decides what goes out. With none here a registered samlSigningCertificate is used, then — in development only — the observed one, and with none of them the assertion is sent in clear (development) or refused (product), and the page says so.",
+     "what": "THE CERTIFICATE AN ASSERTION IS ENCRYPTED TO, base64 DER or PEM. Written by the metadata fetch from the <md:KeyDescriptor use=\"encryption\"> — falling back to an unqualified KeyDescriptor, which the specification says serves both uses — and settable by hand for a service provider with no metadata at all.\n\nIt decides what goes out. With none here a registered samlSigningCertificate is used, then — in development only — the observed one, and with none of them the assertion is sent in clear (development) or refused (product), and the page says so.\n\n**IT IS ALSO WHAT A WS-FEDERATION TOKEN IS ENCRYPTED TO** (#2981): a wtrealm whose entry carries it receives its SAML 2.0 token as an EncryptedAssertion and its SAML 1.1 token as an xenc:EncryptedData, whatever saml2.encryptAssertion says, and only this certificate is used — never a signing one. A certificate that cannot be used refuses the sign-in in product rather than sending the token in clear.",
      "editable": "set"
     },
     {
@@ -2219,6 +2347,29 @@
      "editable": "set"
     },
     {
+     "name": "oauthLocalizedClientMetadata",
+     "kind": "multi",
+     "from": "RFC 7591 client metadata with a language tag, the console, the management API, or by hand",
+     "families": [
+      "oauth2",
+      "oidc"
+     ],
+     "what": "A LANGUAGE-TAGGED FACT ABOUT THIS CLIENT, one value each, drawn on the sign-in and consent screens in the page's language (OpenID Connect Dynamic Client Registration section 2.1). The value is `member tag value`: member is client_name, logo_uri, policy_uri or tos_uri; tag is a BCP 47 language tag, stored in canonical form (fr-fr is kept as fr-FR); value is the rest. client_name may contain spaces and is at most 256 characters. The three URIs are one absolute https URL with no spaces, the same rule as oauthLogoUri (STS-REG-0365's rule, refused here as STS-REG-0377). The untagged name, logo, policy and terms stay the application's name and oauthLogoUri, oauthPolicyUri and oauthTosUri, and a page with no translation in its language uses those. Registration and an RFC 7592 update replace the whole set: a document that names none clears it. A value that does not parse, repeats one member in one language, or puts an operator error code in a client_name is refused (STS-REG-0377). An ldapmodify is not checked, and a reader skips a value it cannot parse. The browser loads each logo; this service never fetches one. Every https logo's origin, tagged and not, is named in that page's img-src when the shell is drawn.",
+     "editable": "multi"
+    },
+    {
+     "name": "oauthLocalizedDescription",
+     "kind": "multi",
+     "from": "the console, the management API, or by hand",
+     "families": [
+      "oauth2",
+      "oidc",
+      "gnap"
+     ],
+     "what": "A TRANSLATION OF A HUMAN-READABLE DESCRIPTION, one value each, drawn on the consent screen, the portal's consents page and GNAP's approval page in the page's language. The value is `kind key tag text`: kind is permission, scope or type; key is the permission's NAME (as oauthPermission holds it), the scope token, or the access type's name; tag is a BCP 47 language tag, stored canonical (fr-fr is kept as fr-FR); text is the remainder and may contain spaces. A permission's translation is read from the resource that defines it, and it is what a delegated permission shows too. A scope's translation is read from the client that asked, and for the six OpenID Connect scopes (openid, profile, email, address, phone, offline_access) it overrides the consent catalog's sentence for that tag. A type's translation is read from the application that declares the type. A value that does not parse, whose tag is not a language tag, or whose text contains an operator error code is refused here (STS-REG-0376); an ldapmodify is not checked and a reader skips it. The untagged description — oauthPermission's text after |, or the type definition's description — stays the fallback when no translation matches the page.",
+     "editable": "multi"
+    },
+    {
      "name": "oauthTokenExchangeRefreshToken",
      "kind": "single",
      "from": "the console, the management API, or by hand",
@@ -2315,7 +2466,7 @@
      "kind": "single",
      "from": "by hand",
      "overrides": "groups.claimFromMemberOf",
-     "what": "Where the groups are read from for this application, overriding groups.claimFromMemberOf — the person's memberOf attribute, or a search of the groups container. The two agree in this directory; they are worth telling apart because a real directory's memberOf can lag.",
+     "what": "Retired and ignored (#1622). It overrode groups.claimFromMemberOf, retired with it: a person's own memberOf is never believed, so the groups claim carries the groups that list them whatever this holds. An entry carrying it still loads; remove it.",
      "editable": "set"
     },
     {
@@ -2578,6 +2729,217 @@
      ],
      "what": "THE OAUTH 2.0 SCOPES A WS-TRUST JWT FOR THIS APPLICATION CARRIES, one scope value each (#485). A JWT WS-Trust issues with this application as the AppliesTo (wst:TokenType urn:ietf:params:oauth:token-type:jwt) carries them in its `scope` claim, space-delimited (RFC 9068 section 2.2.3); with none set it carries no `scope`. A SAML token is unaffected.\n\n**EACH IS JUDGED AS AN OAUTH ACCESS TOKEN'S IS**, with this application as the client: `oauthAllowedScope` declares what it may be issued (in product; this service's protected scopes in every mode), and the issuance policy's per-scope question decides. A value the policy drops is LEFT OFF the token and audited (STS-OAUTH-0579), never issued. A write naming an undeclared scope is accepted here, because the declaration may change and development grants undeclared scopes: declare it on oauthAllowedScope too. A value the policy will drop is WARNED about where it is set (#488): beside this field, in the Save reply, and as `warnings` on the /admin-api write replies and the application's view.",
      "editable": "multi"
+    },
+    {
+     "name": "wstrustEncryptRequest",
+     "kind": "single",
+     "from": "by hand",
+     "families": [
+      "wstrust"
+     ],
+     "overrides": "wstrust.encryptRequest",
+     "what": "TRUE or FALSE: require the elements this application's request map names to arrive encrypted, overriding wstrust.encryptRequest. On, a request whose AppliesTo is this application is a FailedCheck when the map is empty, an expression matches an element that arrived in the clear, or an expression matches nothing that was restored from ciphertext. Which ciphertext is opened at all is wstrustAcceptEncryptedElements; the AppliesTo is read from the opened request, and a ciphertext that will not open is a FailedCheck either way.",
+     "editable": "set"
+    },
+    {
+     "name": "wstrustAcceptEncryptedElements",
+     "kind": "single",
+     "from": "by hand",
+     "families": [
+      "wstrust"
+     ],
+     "overrides": "wstrust.acceptEncryptedElements",
+     "what": "TRUE or FALSE: accept XML Encryption anywhere in a request whose AppliesTo is this application, a header or the body, with no request map naming it, overriding wstrust.acceptEncryptedElements. Off, ciphertext is accepted only where wstrustEncryptRequestElements names it — each element restored from it must be one an expression selects, or inside one — and ciphertext with no map is an InvalidRequest. Either way a ciphertext must open with this realm's keys.",
+     "editable": "set"
+    },
+    {
+     "name": "wstrustEncryptRequestElements",
+     "kind": "multi",
+     "from": "by hand",
+     "families": [
+      "wstrust"
+     ],
+     "what": "THE ELEMENTS OF A WS-TRUST REQUEST THAT MUST ARRIVE ENCRYPTED, one XPath 1.0 expression each. The subset is `/`, `//`, `*`, an element name, `prefix:local`, a union with `|`, and predicates `local-name()`, `namespace-uri()` and `@attr`, joined by `and`. Each expression must select at least one element that was restored from ciphertext: an xenc:EncryptedData of type Element or Content, or a WS-Security 1.1 EncryptedHeader. An expression outside that subset is a RequestFailed. A SOAP header, the SOAP body, or any element may be named, for any token type.",
+     "editable": "multi"
+    },
+    {
+     "name": "wstrustEncryptResponse",
+     "kind": "single",
+     "from": "by hand",
+     "families": [
+      "wstrust"
+     ],
+     "overrides": "wstrust.encryptResponse",
+     "what": "TRUE or FALSE: replace the elements this application's response map names with xenc:EncryptedData, overriding wstrust.encryptResponse. The response is built in the clear and then those elements are replaced, for any token type. A fault stays in the clear. On, and the encryption cannot be completed — no recipient, a map that matches nothing, or a cipher the recipient's certificate will not take — the request is a fault in both modes.",
+     "editable": "set"
+    },
+    {
+     "name": "wstrustEncryptResponseElements",
+     "kind": "multi",
+     "from": "by hand",
+     "families": [
+      "wstrust"
+     ],
+     "what": "THE ELEMENTS OF A WS-TRUST RESPONSE THAT ARE ENCRYPTED, one XPath 1.0 expression each, the same subset as wstrustEncryptRequestElements. A SOAP header, the SOAP body, or any element may be named. An expression that matches nothing in the response that was built is a fault.",
+     "editable": "multi"
+    },
+    {
+     "name": "wstrustEncryptionAlgorithm",
+     "kind": "single",
+     "from": "by hand",
+     "families": [
+      "wstrust"
+     ],
+     "overrides": "wstrust.encryptionAlgorithm",
+     "what": "The block cipher used for this application's WS-Trust responses — aes256-gcm, aes128-gcm, aes256-cbc or aes128-cbc — overriding wstrust.encryptionAlgorithm. A wst:EncryptionAlgorithm element may name this cipher, by its short name or its XML Encryption URI, only while response encryption is on for this application.",
+     "editable": "set"
+    },
+    {
+     "name": "wstrustEncryptionCertificate",
+     "kind": "single",
+     "from": "by hand",
+     "families": [
+      "wstrust"
+     ],
+     "what": "THE CERTIFICATE A WS-TRUST RESPONSE IS ENCRYPTED TO, base64 DER or PEM. When it is set it is the recipient, and a certificate that cannot be read is a fault rather than a step down to the next source. When it is unset the recipient is the certificate element wstrustResponseRecipientXPath selects, or, when that expression is also unset, the first signer certificate element the request's WS-Security signature names.",
+     "editable": "set"
+    },
+    {
+     "name": "wstrustKeyTransportAlgorithm",
+     "kind": "single",
+     "from": "by hand",
+     "families": [
+      "wstrust"
+     ],
+     "overrides": "wstrust.keyTransportAlgorithm",
+     "what": "How the content key is wrapped for this application's WS-Trust responses — rsa-oaep-mgf1p, rsa-oaep (SHA-256, MGF1-SHA-256) or rsa-1_5 — overriding wstrust.keyTransportAlgorithm. A recipient whose certificate is EC is encrypted to by ECDH-ES whatever this says. A wst:EncryptWith element may name this algorithm, by its short name or its XML Encryption URI, only while response encryption is on for this application.",
+     "editable": "set"
+    },
+    {
+     "name": "wstrustResponseRecipientXPath",
+     "kind": "single",
+     "from": "by hand",
+     "families": [
+      "wstrust"
+     ],
+     "what": "AN XPATH EXPRESSION SELECTING THE CERTIFICATE ELEMENT A WS-TRUST RESPONSE IS ENCRYPTED TO: a ds:X509Certificate or a BinarySecurityToken whose ValueType ends in #X509v3. The same subset as the element maps. When it is set and it selects nothing, or it selects an element that is not one of those two, there is no recipient and the next source is not tried. A selected certificate element whose text is not a certificate is a completed-encryption fault, and the next source is not tried. When it is unset the recipient is the first signer certificate element the request's WS-Security signature names — the BinarySecurityToken that signature's reference points at, or a ds:X509Certificate in that signature's KeyInfo. A thumbprint, a Subject Key Identifier or an issuer and serial is not a certificate element.",
+     "editable": "set"
+    },
+    {
+     "name": "wstrustSignRequest",
+     "kind": "single",
+     "from": "by hand",
+     "families": [
+      "wstrust"
+     ],
+     "overrides": "wstrust.signRequest",
+     "what": "TRUE or FALSE: require a request whose AppliesTo is this application to carry a WS-Security message signature, overriding wstrust.signRequest. On, a request with no accepted signature is a FailedCheck, and every element wstrustSignRequestElements selects must be covered by that signature. Development believes a signature, as it always has, and still holds the map to what that signature references.",
+     "editable": "set"
+    },
+    {
+     "name": "wstrustSignRequestElements",
+     "kind": "multi",
+     "from": "by hand",
+     "families": [
+      "wstrust"
+     ],
+     "what": "THE ELEMENTS OF A WS-TRUST REQUEST THAT MUST BE SIGNED, one XPath 1.0 expression each, in the subset of wstrustEncryptRequestElements. Each expression must select at least one element, and every element it selects must be one the request's accepted WS-Security signature references, or inside one; otherwise the request is a FailedCheck. Empty, the SOAP Body, which a signature always covers. Read only while wstrustSignRequest (or wstrust.signRequest) is on.",
+     "editable": "multi"
+    },
+    {
+     "name": "wstrustSignResponse",
+     "kind": "single",
+     "from": "by hand",
+     "families": [
+      "wstrust"
+     ],
+     "overrides": "wstrust.signResponse",
+     "what": "TRUE or FALSE: sign a WS-Trust response for this application with a WS-Security message signature, overriding wstrust.signResponse. The response carries a wsu:Timestamp and a ds:Signature in its wsse:Security header, made with this realm's XML signing key and referencing its certificate through a BinarySecurityToken; the signature covers the Timestamp and the elements of wstrustSignResponseElements. A fault is sent unsigned. On, and the signature cannot be made, the request is a fault in both modes.",
+     "editable": "set"
+    },
+    {
+     "name": "wstrustSignResponseElements",
+     "kind": "multi",
+     "from": "by hand",
+     "families": [
+      "wstrust"
+     ],
+     "what": "THE ELEMENTS OF A WS-TRUST RESPONSE ITS SIGNATURE COVERS beside the wsu:Timestamp, one XPath 1.0 expression each, in the subset of wstrustEncryptResponseElements. Empty, the SOAP Body. An element with no wsu:Id is given one. An expression that matches nothing, or one that selects the wsse:Security header itself, is a fault.",
+     "editable": "multi"
+    },
+    {
+     "name": "wstrustResponseProtectionOrder",
+     "kind": "single",
+     "from": "by hand",
+     "families": [
+      "wstrust"
+     ],
+     "overrides": "wstrust.responseProtectionOrder",
+     "what": "The order a WS-Trust response for this application is signed and encrypted in while both are on, overriding wstrust.responseProtectionOrder: sign-then-encrypt (the signature's digests are of the plaintext, WS-SecurityPolicy's default) or encrypt-then-sign (they are of the ciphertext). The wsse:Security header is written in the order a receiver processes it.",
+     "editable": "set"
+    },
+    {
+     "name": "wstrustEncryptSignature",
+     "kind": "single",
+     "from": "by hand",
+     "families": [
+      "wstrust"
+     ],
+     "overrides": "wstrust.encryptSignature",
+     "what": "TRUE or FALSE: encrypt the ds:Signature of a WS-Trust response for this application as well (WS-SecurityPolicy's sp:EncryptSignature), overriding wstrust.encryptSignature. Read only while the response is both signed and encrypted, signed first; the signature is encrypted to the response's recipient.",
+     "editable": "set"
+    },
+    {
+     "name": "wstrustRecipientIgnoresKeyUsage",
+     "kind": "single",
+     "from": "by hand",
+     "families": [
+      "wstrust"
+     ],
+     "overrides": "wstrust.recipientIgnoresKeyUsage",
+     "what": "TRUE or FALSE: encrypt this application's WS-Trust responses to their recipient certificate whatever its keyUsage says, overriding wstrust.recipientIgnoresKeyUsage. The realm's message-signing certificates permit digitalSignature only, so an answer encrypted to the request's signing certificate is refused without it. Only the keyUsage check is waived: the certificate's validity, its path and its revocation are still checked where paranoid PKI mode checks them.",
+     "editable": "set"
+    },
+    {
+     "name": "wstrustDecryptionCertificate",
+     "kind": "single",
+     "from": "Directory → Applications → the application → Credentials, or POST /admin-api/applications/issue-wstrust-decryption-key and upload-wstrust-decryption-key",
+     "families": [
+      "wstrust"
+     ],
+     "what": "THE CERTIFICATE A WS-TRUST REQUEST FOR THIS APPLICATION IS ENCRYPTED TO, PEM. While it is set, a request for this application is decrypted with its private key and not the realm's, and a request for it encrypted to the realm's key is a FailedCheck. Public: the application page and GET /admin-api/applications give it out.",
+     "editable": false
+    },
+    {
+     "name": "wstrustDecryptionCertificateChain",
+     "kind": "single",
+     "from": "Directory → Applications → the application → Credentials",
+     "families": [
+      "wstrust"
+     ],
+     "what": "The certificates of the certificate authority that issued wstrustDecryptionCertificate, PEM, the Issuing CA first, for a key pair issued here. Empty for an uploaded one.",
+     "editable": false
+    },
+    {
+     "name": "wstrustDecryptionPrivateKey",
+     "kind": "single",
+     "from": "Directory → Applications → the application → Credentials",
+     "families": [
+      "wstrust"
+     ],
+     "secret": true,
+     "what": "The private key of wstrustDecryptionCertificate, PEM. Sealed where keys persist, withheld from every page, every /admin-api answer and every directory read, and never logged.",
+     "editable": false
+    },
+    {
+     "name": "wstrustDecryptionKeySource",
+     "kind": "single",
+     "from": "Directory → Applications → the application → Credentials",
+     "families": [
+      "wstrust"
+     ],
+     "what": "Where the decryption key pair came from: issued (generated here and certified by the realm's CA) or uploaded.",
+     "editable": false
     },
     {
      "name": "krb5ServicePrincipalName",
@@ -2845,7 +3207,7 @@
      "kind": "single",
      "sensitive": true,
      "from": "the console's Generate a key pair",
-     "what": "THE PRIVATE HALVES OF THE DID KEYS THIS SERVICE GENERATED, as a JSON array of private JWKs, SEALED at rest under the key-encryption key like an application's RFC 7523 key pair. Kept so this service can sign the application's Domain Linkage Credentials (the DIF Well-Known DID Configuration) on request; a key pasted into didPublicKeyJwk by hand has no private half here and cannot sign one. Written by Generate a key pair only.",
+     "what": "THE PRIVATE HALVES OF THE DID KEYS THIS SERVICE GENERATED, as a JSON array of private JWKs (EC or OKP, or AKP with the ML-DSA seed in priv for a post-quantum key, #2714), SEALED at rest under the key-encryption key like an application's RFC 7523 key pair. Kept so this service can sign the application's Domain Linkage Credentials (the DIF Well-Known DID Configuration) on request; a key pasted into didPublicKeyJwk by hand has no private half here and cannot sign one. Written by Generate a key pair only.",
      "editable": "set"
     },
     {
@@ -3747,12 +4109,20 @@
      "from": "the console, the management API, or by hand",
      "what": "TRUE when this UMA 2.0 resource server may register resources it OWNS ITSELF, through a protection API token obtained with client_credentials. Absent or FALSE, the default, means a PAT must be a person's (the code flow) and that person owns what it registers.",
      "editable": "set"
+    },
+    {
+     "name": "appDynamicRoleSelection",
+     "kind": "single",
+     "from": "the console, the management API, or by hand",
+     "overrides": "roles.dynamicSelection",
+     "what": "TRUE or FALSE: are dynamic selectable roles offered on sign-ins to this application (#1072), overriding roles.dynamicSelection. FALSE draws no \"Choose roles for this sign-in\" box, offers no role, and a token for this application carries no dynamically selected role.",
+     "editable": "set"
     }
    ]
   },
   "attributeSource": {
    "container": "ou=attributesources",
-   "section": "docs/ldap-schema.md Attribute sources",
+   "section": "docs/v1.2.x/ldap-schema.md Attribute sources",
    "note": "The source is one JSON value, stsAttributeSourceData.",
    "objectClasses": [
     {
@@ -3791,7 +4161,7 @@
   },
   "claimProvider": {
    "container": "ou=claimproviders",
-   "section": "docs/ldap-schema.md Claims providers",
+   "section": "docs/v1.2.x/ldap-schema.md Claims providers",
    "note": "The record is one JSON value, stsClaimProviderData.",
    "objectClasses": [
     {
@@ -4110,6 +4480,14 @@
      "editable": "set"
     },
     {
+     "name": "fedAccessTokenAudience",
+     "kind": "single",
+     "role": "service-provider",
+     "from": "this register",
+     "what": "PLAIN OAUTH 2.0 ONLY, AND REQUIRED WHERE fedJwks OR fedJwksUri IS SET (#2980). The identifier this relationship expects for itself in a JWT access token's aud claim: RFC 9068 section 4 makes the relying party the token's resource server, and a resource server MUST refuse a token whose aud does not contain its own identifier (STS-FED-0273), and one whose header typ is not at+jwt (STS-FED-0272). Without it a token the partner minted for any of its other APIs would sign a person in here, so a relationship that reads JWT access tokens is not ready until it is set. An absolute URI is also sent as RFC 8707's resource parameter in the authorization and token requests, the standard way to ask the partner for that audience; any other value (a partner that addresses tokens to an API's name, or to a scope) is checked and not sent, because RFC 8707 takes only an absolute URI. Opaque access tokens read through fedUserinfoUrl are not affected.",
+     "editable": "set"
+    },
+    {
      "name": "fedTrustAnchor",
      "kind": "single",
      "role": "service-provider",
@@ -4342,7 +4720,7 @@
      "kind": "single",
      "role": "service-provider",
      "from": "this register",
-     "what": "OPENID CONNECT ONLY, with fedDiscovery. TRUE answers /federation/webfinger/{id}, where a PERSON types an identifier (acct:user@host or a URL) and this service asks that host who the person's OpenID Provider is (OpenID Connect Discovery 1.0 section 2, RFC 7033). A WARNING: the host dialled is one a caller chose — this service's one argued exception of that kind among the federation requests, under the outbound policy (no internal address in product mode, no redirect, the cap). The issuer found must begin with fedPeer, which bounds it to the partner an administrator configured; the person is shown the issuer and continues only by pressing a button. FALSE, the default, refuses.",
+     "what": "OPENID CONNECT ONLY, with fedDiscovery. TRUE answers /federation/webfinger/{id}, where a PERSON types an identifier (acct:user@host or a URL) and this service asks that host who the person's OpenID Provider is (OpenID Connect Discovery 1.0 section 2, RFC 7033). A WARNING: the host dialled is one a caller chose — this service's one argued exception of that kind among the federation requests, under the outbound policy (a private address dialled and pinned in product when security.outboundAllowedHosts admits it, and a literal public IP or cloud metadata address refused, no redirect, the cap). The issuer found must begin with fedPeer, which bounds it to the partner an administrator configured; the person is shown the issuer and continues only by pressing a button. FALSE, the default, refuses.",
      "editable": "set"
     },
     {
@@ -4364,6 +4742,51 @@
       "2-message-signing"
      ],
      "what": "OPENID CONNECT ONLY. The FAPI client profile used when this service signs a person in at the partner (#931). Empty, the default, is today's OpenID Connect relying party. 1-advanced (FAPI 1.0 Advanced) forces response type code id_token, PKCE S256 and a PS256 request object by value, presents the relationship's TLS client certificate (fedClientCertificate) to the token and UserInfo endpoints so the partner can bind its access tokens to it (RFC 8705), authenticates with private_key_jwt or, where fedTokenAuth is tls_client_auth, with that certificate, and does not use DPoP. 2-security (FAPI 2.0 Security Profile) forces discovery, a pushed authorization request, response type code, PKCE S256, private_key_jwt and DPoP. 2-message-signing adds a PS256 request object inside that push and a signed authorization response (JARM). A 2.x profile forces private_key_jwt whatever fedTokenAuth says. This service does not act as a CIBA client, and only 1-advanced presents a client certificate.",
+     "editable": "set"
+    },
+    {
+     "name": "fedFapiSigningAlg",
+     "kind": "single",
+     "role": "service-provider",
+     "from": "this register",
+     "enum": [
+      "PS256",
+      "ES256",
+      "ML-DSA-44",
+      "ML-DSA-65",
+      "ML-DSA-87",
+      "ML-DSA-44-ES256",
+      "ML-DSA-65-ES256",
+      "ML-DSA-65-ES384",
+      "ML-DSA-87-ES384",
+      "ML-DSA-44-Ed25519",
+      "ML-DSA-65-Ed25519",
+      "ML-DSA-87-Ed448"
+     ],
+     "what": "OPENID CONNECT, fedFapi ONLY (#2694). The algorithm this service signs its private_key_jwt and its request object with, under this realm's key: PS256 (empty, the default) or ES256, the two FAPI 1.0 Advanced and FAPI 2.0 name; or ML-DSA-44, ML-DSA-65, ML-DSA-87 (RFC 9964) or one of the seven composite ML-DSA algorithms, which no FAPI profile names and which are for a partner that has said it takes them. The key registered at the partner (fedRegister) and token_endpoint_auth_signing_alg and request_object_signing_alg follow it. A post-quantum choice while keys.postQuantumSigning is off signs PS256, said once (STS-KEYS-0178).",
+     "editable": "set"
+    },
+    {
+     "name": "fedDpopAlg",
+     "kind": "single",
+     "role": "service-provider",
+     "from": "this register",
+     "enum": [
+      "ES256",
+      "ES384",
+      "EdDSA",
+      "ML-DSA-44",
+      "ML-DSA-65",
+      "ML-DSA-87",
+      "ML-DSA-44-ES256",
+      "ML-DSA-65-ES256",
+      "ML-DSA-65-ES384",
+      "ML-DSA-87-ES384",
+      "ML-DSA-44-Ed25519",
+      "ML-DSA-65-Ed25519",
+      "ML-DSA-87-Ed448"
+     ],
+     "what": "fedFapi 2-security AND 2-message-signing, AND A BLUESKY (atproto-oauth) RELATIONSHIP (#2694). The algorithm of the key made for each sign-in that its DPoP proofs (RFC 9449) are signed with: ES256 (empty, the default), ES384, EdDSA (Ed25519), ML-DSA-44, ML-DSA-65, ML-DSA-87 or one of the seven composite ML-DSA algorithms. A Bluesky server whose metadata lists dpop_signing_alg_values_supported without it refuses the sign-in by name (STS-FED-0270); the AT Protocol's servers list ES256 alone. A post-quantum choice while keys.postQuantumSigning is off makes an ES256 key, said once (STS-KEYS-0178).",
      "editable": "set"
     },
     {
@@ -4424,6 +4847,14 @@
      "role": "service-provider",
      "from": "this register",
      "what": "DYNAMIC PROVISIONING: create a directory entry the first time this partner signs somebody in. Written TRUE when a relationship is created in development and FALSE in product (mode.defaultsFederatedAutocreate()); a relationship that stores neither reads the same way. OFF means the person must ALREADY have an entry here — provisioned ahead of time, by SCIM or by hand — and a sign-in for somebody who does not is refused, because a session needs an entry to be the subject of. (Until 2026-09-14 OFF gave a session and no entry; a stable subject made that state impossible.)",
+     "editable": "set"
+    },
+    {
+     "name": "fedSelfRegistration",
+     "kind": "single",
+     "role": "service-provider",
+     "from": "this register",
+     "what": "SELF-REGISTRATION (#1395). Not the sign-in autocreate above. Empty means yes for a consumer relationship and no for any other, including enterprise. yes opts a relationship in. no opts a consumer out. The value is the word yes, no, or empty — not the TRUE/FALSE a sign-in switch stores. SAML and WS-Federation are not registration providers in this phase even when this says yes. An existing fedAutocreateUsers sign-in is unchanged.",
      "editable": "set"
     },
     {
@@ -4647,10 +5078,11 @@
      "kind": "single",
      "role": "service-provider",
      "from": "this register",
-     "what": "THE KIND OF KEY A PARTNER ENCRYPTS TO: rsa-3072 (the default for SAML 2.0 and WS-Federation) or ec-p256 (the default for OpenID Connect) — or, for OpenID Connect only, a post-quantum one (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) or ml-kem-768 (ML-KEM-768), an AKP key published in the relationship's JWKS with no certificate, from Internet-Drafts few partners implement yet. Changing it issues a new key of that kind at once and keeps the old one for federation.encryptionKeyGraceS, as a rotation does.",
+     "what": "THE KIND OF KEY A PARTNER ENCRYPTS TO: rsa-3072 (the default for SAML 2.0 and WS-Federation), ec-p256 (the default for OpenID Connect) or ec-p384 (#2660, ECDH on P-384 for a partner held to CNSA) — or, for OpenID Connect only, a post-quantum one (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) or ml-kem-768 (ML-KEM-768), an AKP key published in the relationship's JWKS with no certificate, from Internet-Drafts few partners implement yet. Changing it issues a new key of that kind at once and keeps the old one for federation.encryptionKeyGraceS, as a rotation does.",
      "enum": [
       "rsa-3072",
       "ec-p256",
+      "ec-p384",
       "x-wing",
       "ml-kem-768"
      ],
@@ -4736,13 +5168,14 @@
      "kind": "single",
      "role": "identity-provider",
      "from": "this register",
-     "what": "HOW THIS SERVICE AUTHENTICATES THE PERSON when this partner asks it to: password, password-mfa, webauthn, spnego — a Kerberos ticket the browser already holds, with no screen at all — wallet — a credential this realm issued, presented from the person's wallet — or federation, which sends them on to another relationship and is what makes this service an identity BRIDGE between two protocols. EMPTY MEANS THIS RELATIONSHIP SAYS NOTHING, which is not the same as password: it falls through to appFederationRelationship on the application entry and then to the sign-in screen, which is exactly what every relationship did before this attribute existed.",
+     "what": "HOW THIS SERVICE AUTHENTICATES THE PERSON when this partner asks it to: password, password-mfa, webauthn, attested-hardware — a passkey on a hardware token proven by attestation — spnego — a Kerberos ticket the browser already holds, with no screen at all — wallet — a credential this realm issued, presented from the person's wallet — or federation, which sends them on to another relationship and is what makes this service an identity BRIDGE between two protocols. EMPTY MEANS THIS RELATIONSHIP SAYS NOTHING, which is not the same as password: it falls through to appFederationRelationship on the application entry and then to the sign-in screen, which is exactly what every relationship did before this attribute existed.",
      "enum": [
       "password",
       "password-mfa",
       "webauthn",
       "federation",
       "spnego",
+      "attested-hardware",
       "wallet"
      ],
      "editable": "set"
@@ -4831,7 +5264,7 @@
   },
   "group": {
    "container": "ou=groups",
-   "section": "docs/ldap-schema.md Groups",
+   "section": "docs/v1.2.x/ldap-schema.md Groups",
    "note": "No SCHEMA export. A group grants nothing by being a group.",
    "objectClasses": [
     {
@@ -4866,7 +5299,7 @@
     },
     {
      "name": "member",
-     "what": "The group's members, one DN per value. Deleting a person leaves their DN here: the directory keeps no referential integrity."
+     "what": "The group's members, one DN per value. A member that names no entry is refused, and deleting an entry takes its DN out of every group."
     },
     {
      "name": "description",
@@ -4991,7 +5424,7 @@
   },
   "oidfed": {
    "container": "ou=oidfed",
-   "section": "docs/ldap-schema.md OpenID Federation",
+   "section": "docs/v1.2.x/ldap-schema.md OpenID Federation",
    "note": "One entry per federation key, subordinate, anchor or mark.",
    "objectClasses": [
     {
@@ -5035,7 +5468,7 @@
   },
   "operational": {
    "container": "",
-   "section": "docs/ldap-schema.md Operational attributes",
+   "section": "docs/v1.2.x/ldap-schema.md Operational attributes",
    "note": "Returned or computed for an entry. Not a container.",
    "objectClasses": [],
    "attributes": [
@@ -5063,13 +5496,23 @@
     {
      "name": "memberOf",
      "kind": "multi",
-     "what": "A person's groups, derived from member. Never stored."
+     "what": "The groups that list this entry (#1622): the DN of every group whose member, uniqueMember or memberUid names it, directly; nested groups are not expanded. Kept by the directory from the groups' own lists on every membership write, and read-only to clients: an LDAP add or modify naming it is refused in every mode."
+    },
+    {
+     "name": "stsMemberOfRole",
+     "kind": "multi",
+     "what": "The roles that name this entry (#1622): the DN of every role under ou=roles whose roleMemberUser names this person, whose roleMemberApplication names this application, or whose roleMemberGroup names this group. Direct only: a person holding a role through a group carries no value for it. Kept by the directory, read-only to clients."
+    },
+    {
+     "name": "stsBackLinkVersion",
+     "kind": "single",
+     "what": "On a realm's base entry: the back-link scheme its directory has been brought to (#1622). Absent is before #1622, when memberOf was written by clients; the realm's first back-link repair drops every such value no group's member list backs, records each in the audit log (directory.memberof-dropped), and sets 1."
     }
    ]
   },
   "person": {
    "container": "ou=users",
-   "section": "docs/ldap-schema.md People",
+   "section": "docs/v1.2.x/ldap-schema.md People",
    "note": "No SCHEMA export. One person is one entry, RDN uid.",
    "objectClasses": [
     {
@@ -5121,6 +5564,30 @@
     {
      "name": "userCertificate",
      "what": "Certificates stored on the person, as userCertificate;binary (base64 DER). A certificate from an outside certificate authority is an identity only as the one entry storing it, byte for byte. Written from the person's console page, /admin-api/users/add-certificate and remove-certificate, or an LDAP modify."
+    },
+    {
+     "name": "userSMIMECertificate",
+     "what": "The person's S/MIME certificates (RFC 2798), as userSMIMECertificate;binary: base64 DER, or a PKCS #7 bundle. Mail to the person is encrypted to the first that can receive it when they choose S/MIME (stsMailEncryption). Public. Written by /portal/openpgp, /admin-api/users/openpgp and an LDAP modify; never a sign-in credential."
+    },
+    {
+     "name": "stsSshUserCertificate",
+     "kind": "multi",
+     "what": "The OpenSSH user certificates the realm's SSH user CA issued the person that are live: one JSON value per certificate, its serial, the certificate itself in OpenSSH text form (absent for one issued before #2050, whose text was never kept), the key's type and fingerprint, its principals, when it expires and which authority signed it (#2050). Public. The master: ssh_user_ca.issued is its index. Written by issuance; removed at revocation, at the lost-key retirement of its key and when it expires. Removing a value revokes that certificate; a value the CA did not issue to this person, or one revoked or expired, written here is refused and taken off again."
+    },
+    {
+     "name": "stsHardwareToken",
+     "kind": "multi",
+     "what": "The hardware tokens the person holds or holds a credential on, one JSON value per token: its key (vendor/serial), vendor, serial, model, firmware, form factor, whether it is FIPS, its status and loss, the attestation evidence, whether this person is its holder, and their credentials on it (#2051). The master: hardware_tokens.register is its index. A serial comes only from attestation. Never a secret."
+    },
+    {
+     "name": "stsOathToken",
+     "kind": "multi",
+     "what": "The imported OATH tokens assigned to the person, one JSON value each: the inventory key, kind (hotp or totp), vendor, serial, model, key id, status and who assigned it when and how (#2051). The master: oath_tokens.inventory is its index. Never the secret, which is the person's HOTP or TOTP credential."
+    },
+    {
+     "name": "stsYubiOtpToken",
+     "kind": "multi",
+     "what": "The imported YubiKey OTP tokens assigned to the person, one JSON value each: serial, public identity, credential id, status, and when it was imported and assigned (#2051). The master: yubiotp.inventory and yubiotp.publicIds are its indexes. Never the AES key, which is stsYubiOtpCredential."
     },
     {
      "name": "title",
@@ -5286,6 +5753,16 @@
      "what": "The person's registered WebAuthn public keys, one JSON value per passkey or security key. Public by design. Written by registration on /portal and the sign-in steps."
     },
     {
+     "name": "stsPivCardUuid",
+     "kind": "multi",
+     "what": "The FIPS 201 card UUIDs of the person's outside PIV or CAC cards, one lower-case UUID per card (no urn:uuid: prefix). A card certificate from one of the realm's piv.externalIssuers that names one of these in its urn:uuid subjectAltName signs this person in (#1955). Written by an administrator; a reissued card has a new UUID."
+    },
+    {
+     "name": "stsCertificateBinding",
+     "kind": "multi",
+     "what": "The person's certificate sign-in bindings, one canonical value each: certificate-sha256:<sha256>, issuer-serial:<issuer spki sha256>:<serial>, issuer-ski:<issuer spki sha256>:<ski>, spki-sha256:<sha256>, issuer-subject:<issuer spki sha256>:<subject DN> or subject:<subject DN>. A client certificate that one of the realm's certSignIn.profiles covers and whose binding matches signs this person in (#2012). Written by an administrator; held unique."
+    },
+    {
      "name": "stsKrb5KeyInfo",
      "kind": "single",
      "what": "The public half of the person's Kerberos keys, one JSON value: the key version number, the encryption types and when they were derived."
@@ -5346,6 +5823,18 @@
      "name": "stsTotpCredential",
      "kind": "single",
      "what": "The person's RFC 6238 authenticator secret, one JSON value. Sealed under the key-encryption key in product mode, and withheld from every read.",
+     "sensitive": true
+    },
+    {
+     "name": "stsHotpCredential",
+     "kind": "single",
+     "what": "The person's RFC 4226 HOTP credential (#1955), one JSON value: the shared secret, the digits, the next counter the token is expected to show, and for a vendor-provisioned token an administrator imported (PSKC) the token it is. Sealed under the key-encryption key in product mode, and withheld from every read.",
+     "sensitive": true
+    },
+    {
+     "name": "stsYubiOtpCredential",
+     "kind": "single",
+     "what": "The person's YubiKey OTP credential (#1955 P5), one JSON value: the public identity in the clear, and the AES key and private identity sealed together. The server holds the key, so a sign-in is amr otp and never hwk. Withheld from every read.",
      "sensitive": true
     },
     {
@@ -5501,6 +5990,36 @@
      "kind": "multi"
     },
     {
+     "name": "stsOpenPgpKey",
+     "kind": "single",
+     "what": "The person's OpenPGP public key, armored: one transferable public key (v4 or v6) whose user id names the entry's mail and which signed a registration challenge (#1955). Public. Written by /portal/openpgp and /admin-api/users/openpgp only."
+    },
+    {
+     "name": "stsOpenPgpFingerprint",
+     "kind": "single",
+     "what": "The fingerprint of stsOpenPgpKey, lower-case hex: 40 characters for a v4 key, 64 for a v6 one (#1955). Written with the key."
+    },
+    {
+     "name": "stsOpenPgpKeyInfo",
+     "kind": "single",
+     "what": "What the portal and console draw about stsOpenPgpKey, one JSON value: its version, algorithms, the user ids that matched, when it was registered and by whom, and whether the person publishes it in the Web Key Directory (#1955). Written with the key and by the publication choice."
+    },
+    {
+     "name": "stsOpenPgpClassicalKey",
+     "kind": "single",
+     "what": "The person's CLASSICAL OpenPGP public key, armored, kept beside the post-quantum key that replaced it at the post-login mail-encryption activity (#2009 P2, rcbj's D3): published in the Web Key Directory with the new key until stsOpenPgpClassicalKeyInfo's keptUntil, then removed by the job post-login.mail-classical-retire. Mail from this service is never encrypted to it. Public. Written by common/openpgp_keys.ts only."
+    },
+    {
+     "name": "stsOpenPgpClassicalKeyInfo",
+     "kind": "single",
+     "what": "What is drawn about stsOpenPgpClassicalKey, one JSON value: its fingerprint, algorithms, when it was replaced and keptUntil, the instant it is removed (#2009 P2). Written and removed with the key."
+    },
+    {
+     "name": "stsMailEncryption",
+     "kind": "single",
+     "what": "How mail to the person is encrypted: none, openpgp (PGP/MIME to stsOpenPgpKey) or smime (S/MIME to userSMIMECertificate), chosen on /portal/openpgp (#1955). Absent is none."
+    },
+    {
      "name": "stsWebauthnUserHandle",
      "kind": "single"
     },
@@ -5541,6 +6060,26 @@
      "kind": "single"
     },
     {
+     "name": "stsRegistrationStatus",
+     "kind": "single",
+     "what": "Whether a self-registered person may authenticate: pending, pending-verification, pending-approval, inactive, active or rejected (#1395). Absent means they may. Written by setRegistrationFacts only."
+    },
+    {
+     "name": "stsRegistrationApprovedAt",
+     "kind": "single",
+     "what": "When an administrator approved a self-registration before mail was verified, or activated an inactive one (#1395). Generalized time. Written by setRegistrationFacts only."
+    },
+    {
+     "name": "stsRegistrationConsent",
+     "kind": "multi",
+     "what": "Terms, privacy and marketing lines a self-registration recorded, one versioned line each, the same shape as oauthConsent (#1395). A withdrawal appends; it does not delete the earlier line. Written by setRegistrationFacts only."
+    },
+    {
+     "name": "stsDeletionRequestedAt",
+     "kind": "single",
+     "what": "When the person asked for their account to be deleted (#1395). Generalized time. The HTTP request does not delete the entry. Written by setRegistrationFacts only."
+    },
+    {
      "name": "stsMailVerifyToken",
      "kind": "single"
     },
@@ -5575,6 +6114,10 @@
     {
      "name": "stsAuthzenCallbackUri",
      "kind": "multi"
+    },
+    {
+     "name": "stsPepApplication",
+     "kind": "single"
     },
     {
      "name": "stsAssertionIssuer",
@@ -5631,6 +6174,11 @@
     {
      "name": "stsClaimSourceTokens",
      "kind": "single"
+    },
+    {
+     "name": "stsLocalizedClaims",
+     "kind": "single",
+     "what": "Per-language values of the eight OpenID Connect claims that take a language (name, given_name, family_name, middle_name, nickname, address, profile, website), one JSON object (#1328, Core 5.2). Written only by the localized-claims door. Absent means the directory default, untagged."
     }
    ]
   },
@@ -5683,6 +6231,11 @@
      "what": "TRUE where a person may change their own values of a custom attribute on the user portal. Implies stsAttributePortalVisible. FALSE, or absent, by default."
     },
     {
+     "name": "stsAttributeMasked",
+     "kind": "single",
+     "what": "TRUE where the console and the user portal draw a value of a custom attribute masked, with a Show control, until somebody asks to see it (ASVS 5.0.0 14.2.6). Presentation only: every API answers the whole value. FALSE, or absent, by default."
+    },
+    {
      "name": "stsAttributePolicyPrecedence",
      "kind": "single",
      "what": "Which named attribute policy applies where the person and their groups name several: the lowest, from 1 to 1000."
@@ -5716,6 +6269,11 @@
      "what": "For anybody holding a console role (Admin Read or Admin Write) who holds no second factor. `offer`: they are shown the step that sets one up, with an Ignore button, at every sign-in. `always`: they must set one up before they are signed in — except the default realm's built-in administrator (admin.bootstrapUsername), who is only ever offered one, so a service is never left with nobody who can sign in. `if-held`: as everybody else, by the field above. WEAKER THAN `always`: an administrator on a password alone is an administrator anyone with the password is."
     },
     {
+     "name": "stsAuthnRequireAttestedHardware",
+     "kind": "single",
+     "what": "`no`: no requirement beyond the mechanism rows. `always`: a session starts only where the credential that completed the sign-in (a passkey, a security key, a certificate or a smart card) is on an active hardware token whose attestation the register recorded, the same test an application's `attested-hardware` mechanism makes. A password, an authenticator app, an emailed code, a wallet, a federation partner or a Kerberos ticket alone is refused. The default realm's built-in administrator (admin.bootstrapUsername) is exempt, so a service is never left with nobody who can sign in."
+    },
+    {
      "name": "stsAuthnPasswordPrimary",
      "kind": "single",
      "what": "A password on the sign-in screen. As a SECOND factor it is the password asked for after a wallet or other passwordless first factor."
@@ -5739,6 +6297,16 @@
      "name": "stsAuthnTotpSecondFactor",
      "kind": "single",
      "what": "An RFC 6238 one-time code. Never a first factor: this service holds the same shared secret the app does. Off here, nobody may ENROL one; a person who already holds one is still asked for it, because an off switch that downgraded every enrolled account to a password alone would do something other than it says (this row replaced totp.enabled, and keeps its contract)."
+    },
+    {
+     "name": "stsAuthnHotpSecondFactor",
+     "kind": "single",
+     "what": "An RFC 4226 one-time code from a counter-based token (#1955): a YubiKey's OTP slot, or a vendor's token an administrator imported from a PSKC seed file. Never a first factor. OFF BY DEFAULT, and it must be turned on for this realm before anybody can enrol, claim or be assigned an HOTP token, so no HOTP token is used at sign-in until it is. Off here, nobody may ENROL or claim one; a person who already holds one is still asked for it, as an authenticator app's holder is."
+    },
+    {
+     "name": "stsAuthnYubicoOtpSecondFactor",
+     "kind": "single",
+     "what": "A YubiKey OTP (Yubico's published modhex one-time password, #1955). Never a first factor: this service holds the AES key. OFF BY DEFAULT, and it must be turned on for this realm (with yubiotp.offered) before anybody can enrol, claim or be assigned a YubiKey OTP, so none is used at sign-in until it is. Off here, nobody may ENROL, assign or claim one, even when yubiotp.offered is on; a person who already holds one is still asked for it."
     },
     {
      "name": "stsAuthnRecoveryCodeSecondFactor",
@@ -5768,12 +6336,27 @@
     {
      "name": "stsAuthnCertificatePrimary",
      "kind": "single",
-     "what": "A verified TLS client certificate: GET /tls/sign-in, or Continue with your certificate on the sign-in screen."
+     "what": "A verified TLS client certificate that is not a smart card: GET /tls/sign-in, or Continue with your certificate on the sign-in screen. A smart card certificate is the smart card row's, which follows this one while unset (#2031)."
+    },
+    {
+     "name": "stsAuthnSmartCardPrimary",
+     "kind": "single",
+     "what": "A smart card (PIV/CAC) certificate, at GET /tls/sign-in or Continue with your certificate: an attested PIV key, a certificate enrolled here under a PIV slot profile, an outside card mapped by its card UUID (piv.externalIssuers, stsPivCardUuid), or one under a certSignIn.profiles profile marked smartCard. ABSENT, it follows stsAuthnCertificatePrimary, so a policy written before it keeps its meaning (#2031)."
+    },
+    {
+     "name": "stsAuthnSmartCardCardAuthPrimary",
+     "kind": "single",
+     "what": "A PIV card authentication (slot 9e) certificate, whose key works without a PIN. It is a smart card too, so the smart card row must also be on. ABSENT, it follows the piv.cardAuthSignIn setting (#2031)."
     },
     {
      "name": "stsAuthnKerberosPrimary",
      "kind": "single",
-     "what": "GET /authn/spnego with a Kerberos ticket."
+     "what": "GET /authn/spnego with a Kerberos ticket, other than PKINIT with a smart card, which is its own row and follows this one while unset (#2031)."
+    },
+    {
+     "name": "stsAuthnPkinitSmartCardPrimary",
+     "kind": "single",
+     "what": "GET /authn/spnego with a Kerberos ticket that carries this realm's pkinit-smartcard indicator: the KDC issued it on PKINIT from a smart card. ABSENT, it follows stsAuthnKerberosPrimary (#2031)."
     },
     {
      "name": "stsAuthnWalletPrimary",
@@ -5827,12 +6410,12 @@
     {
      "name": "stsAuthnPolicyMechanism",
      "kind": "multi",
-     "what": "On a NAMED authentication policy (#1148, #1237): a first-factor mechanism a sign-in it applies to allows — where the application (appAuthnPolicy) or one of the person's groups (stsAuthnPolicy) names it and its precedence is the lowest named — password, password-mfa, webauthn, spnego, wallet or federation, one value each. None allows every one the realm allows."
+     "what": "On a NAMED authentication policy (#1148, #1237): a first-factor mechanism a sign-in it applies to allows — where the application (appAuthnPolicy) or one of the person's groups (stsAuthnPolicy) names it and its precedence is the lowest named — password, password-mfa, webauthn, attested-hardware (a passkey or certificate on a hardware token proven by attestation, #1955), spnego, wallet or federation, one value each. None allows every one the realm allows."
     },
     {
      "name": "stsAuthnPolicySecondFactor",
      "kind": "multi",
-     "what": "On a NAMED authentication policy (#1148, #1237): a second factor a sign-in it applies to allows — where the application (appAuthnPolicy) or one of the person's groups (stsAuthnPolicy) names it and its precedence is the lowest named — password, securityKey, totp, recoveryCode, emailCode, emailLink or wallet, one value each. None leaves the realm's authentication policy as it is."
+     "what": "On a NAMED authentication policy (#1148, #1237): a second factor a sign-in it applies to allows — where the application (appAuthnPolicy) or one of the person's groups (stsAuthnPolicy) names it and its precedence is the lowest named — password, securityKey, totp, hotp, yubico-otp, recoveryCode, emailCode, emailLink or wallet, one value each. None leaves the realm's authentication policy as it is."
     },
     {
      "name": "stsAuthnPolicyPrecedence",
@@ -6030,6 +6613,16 @@
      "what": "OFF BY DEFAULT. On, an issuance to an application this profile covers waits until the sign-on session is bound to the browser's key, and is refused when the browser skipped that registration or the wait elapsed without a binding. A session that was never offered registration is not refused by this row. Refused while authn.deviceBoundSessions is off."
     },
     {
+     "name": "stsPasskeyCredProtect",
+     "kind": "single",
+     "what": "`none` BY DEFAULT: a registration asks for no credential protection, and its options are what they always were. Otherwise a registration asks the authenticator (CTAP 2.1 section 12.1, the credProtect extension) to protect the new credential at that level: `userVerificationOptional` (level 1, what a credential has without the extension), `userVerificationOptionalWithCredentialIDList` (level 2: the key does not reveal or use the credential without user verification unless the relying party names it in allowCredentials, so nobody holding the key can find a discoverable credential on it) or `userVerificationRequired` (level 3: the key uses the credential only after a PIN or biometric). The level the key reports is recorded on the passkey. Most platform and synced passkeys report nothing. Left out of a save, the built-in default is kept."
+    },
+    {
+     "name": "stsPasskeyEnforceCredProtect",
+     "kind": "single",
+     "what": "OFF BY DEFAULT. On, the browser is asked to enforce the row above (enforceCredentialProtectionPolicy), and a registration whose authenticator reports a lower level than the row above asks for is refused; a key that reports nothing is at level 1. Needs the row above set to a level other than none. Left out of a save, the built-in default is kept."
+    },
+    {
      "name": "stsPasskeyPrecedence",
      "kind": "single",
      "what": "Which named passkey policy wins where several match: the lowest, from 1 to 1000."
@@ -6205,6 +6798,71 @@
      "what": "none: ML-DSA only. classical: after an ML-DSA registration fails on the device, a retry with the classical algorithms is offered (where the passkey policy allows one) — a classical passkey is better than a password, and its holder is asked for the migration later like anyone else's."
     },
     {
+     "name": "stsPostLoginMailEnabled",
+     "kind": "single",
+     "what": "OFF BY DEFAULT. On, every person this profile reaches whose mail is encrypted to a classical key — an OpenPGP key whose encryption key is not ML-KEM, or an S/MIME certificate whose key is not ML-KEM — is asked after signing in to register a post-quantum one (pqc-mail-encryption): mail encrypted to a classical key today can be read once that key falls. A named profile with this off excludes whoever it is selected for from this activity."
+    },
+    {
+     "name": "stsPostLoginMailSnoozeDays",
+     "kind": "single",
+     "what": "How long Skip puts the mail-encryption activity off for that person."
+    },
+    {
+     "name": "stsPostLoginMailGraceDays",
+     "kind": "single",
+     "what": "Counted from the person's FIRST invitation to the mail-encryption activity. When it has passed, Skip is gone and the sign-in is held until a post-quantum key is registered. 0 is no deadline."
+    },
+    {
+     "name": "stsPostLoginMailNoKey",
+     "kind": "single",
+     "what": "A person whose mail is not encrypted at all (stsMailEncryption none or absent). leave: not asked. invite: asked to register a post-quantum key, and may always skip it. require: asked, and may skip it only until the allotted time has passed."
+    },
+    {
+     "name": "stsPostLoginMailPrefer",
+     "kind": "single",
+     "what": "What the step offers. either: an OpenPGP key and an S/MIME certificate, the kind the person uses now first. openpgp: an RFC 9980 OpenPGP key only. smime: an ML-KEM S/MIME certificate only, pasted at the step (the portal's OpenPGP and S/MIME tab can issue one). A kind the realm cannot take is never offered, and nobody is asked where neither can be."
+    },
+    {
+     "name": "stsPostLoginMailKeepClassical",
+     "kind": "single",
+     "what": "How many days a person's classical OpenPGP key stays on their entry and in the Web Key Directory beside the post-quantum key that replaced it, so a correspondent that cannot use the new key still finds the old one. New mail from this service goes to the post-quantum key at once. Afterwards a scheduler job removes the classical key from the entry and the Web Key Directory. 0 removes it at once."
+    },
+    {
+     "name": "stsPostLoginPivEnabled",
+     "kind": "single",
+     "what": "OFF BY DEFAULT. On, every person this profile reaches who holds a PIV slot certificate this realm issued, in a slot pivSlots names, is asked after signing in to enrol a new one (piv-reissue) when pivTrigger says it is due: its issuer signed it with a classical algorithm while this realm's EST Issuing CA is post-quantum, or it expires within pivRenewDays. The old certificate is revoked (superseded) when the new one is first used at a sign-in. A named profile with this off excludes whoever it is selected for from this activity."
+    },
+    {
+     "name": "stsPostLoginPivSnoozeDays",
+     "kind": "single",
+     "what": "How long Skip puts the PIV re-issue off for that person."
+    },
+    {
+     "name": "stsPostLoginPivGraceDays",
+     "kind": "single",
+     "what": "Counted from the person's FIRST invitation to the PIV re-issue. When it has passed, Skip is gone and the sign-in is held until every due slot has a new certificate. 0 is no deadline."
+    },
+    {
+     "name": "stsPostLoginPivSlots",
+     "kind": "single",
+     "what": "The PIV slots whose certificates the activity looks at, comma-separated: 9a (PIV authentication), 9c (digital signature), 9d (key management), 9e (card authentication). A slot whose profile est.allowedProfiles leaves out is never asked for."
+    },
+    {
+     "name": "stsPostLoginPivTrigger",
+     "kind": "single",
+     "what": "What makes a slot's certificate due. classical-issuer: its issuer signed it with a classical algorithm and this realm's EST Issuing CA is post-quantum (a certificate re-issued under a classical CA would be no better). expiring: it expires within pivRenewDays. both: either."
+    },
+    {
+     "name": "stsPostLoginPivRenewDays",
+     "kind": "single",
+     "what": "How many days before a PIV slot certificate expires it is due for renewal, where pivTrigger is expiring or both."
+    },
+    {
+     "name": "stsPostLoginPivTarget",
+     "kind": "single",
+     "what": "What the new certificate is over. reissue: a new certificate over a key the card makes again in the same slot, signed by the realm's EST Issuing CA. rekey: a post-quantum subject key (ML-DSA or SLH-DSA) in a signature slot (9a, 9c or 9e), attested by the card. A slot whose subject key is already post-quantum is not asked. Slot 9d is not asked: its key is a KEM, and a KEM cannot sign this enrolment's certificate request."
+    },
+    {
      "name": "stsPostLoginPrecedence",
      "kind": "single",
      "what": "Which named post-login profile wins where several are named for one sign-in — by the application and by the person's groups: the lowest, from 1 to 1000."
@@ -6277,7 +6935,7 @@
     {
      "name": "stsSvcAcctRotationEnabled",
      "kind": "single",
-     "what": "OFF BY DEFAULT. On, the service-accounts.rotate job gives every service account that names a push destination a new generated password each interval: pushed to the destination FIRST, its hash committed only after the push succeeds, the previous password kept for the overlap below. A failed push changes nothing. Cannot be turned on while this realm has no push destination."
+     "what": "OFF BY DEFAULT, so a realm with nowhere to push does not claim that rotation is configured. The hourly service-accounts.rotate job still gives every service account that names a push destination a new generated password each interval, whether or not this is on: pushed to the destination FIRST, its hash committed only after the push succeeds, the previous password kept for the overlap below. A failed push changes nothing. This switch cannot be turned on while this realm has no push destination. Clear an account's destination to stop rotating it."
     },
     {
      "name": "stsSvcAcctRotationIntervalDays",
@@ -6379,6 +7037,27 @@
      "name": "stsOwnerProtected",
      "kind": "single",
      "what": "TRUE: the role's owners may not administer it through /admin-api (#607), whatever they own — an administrator's mark, read by the access-control policy's owner rule as urn:sts:xacml:object-protected. Absent is FALSE."
+    },
+    {
+     "name": "roleMembershipMode",
+     "kind": "single",
+     "what": "How the role is held (#1072). `static`, and absent, is membership as it always was: the users, groups and applications listed. `dynamic-selectable` is a role with no members, OFFERED at sign-in to each person its eligibility policy permits, and held for that sign-in's application only when they choose it. The mode cannot change while the role has members."
+    },
+    {
+     "name": "roleEligibilityPolicy",
+     "kind": "single",
+     "from": "this registry, when the role's eligibility policy is first set",
+     "what": "The entry name in ou=policies of the XACML policy this dynamic role owns (#1072), decided alone by the PDP for each person at sign-in and again at every issuance. Only Permit makes the person eligible; Deny, NotApplicable, Indeterminate, a missing attribute and a missing policy do not."
+    },
+    {
+     "name": "roleSelection",
+     "kind": "single",
+     "what": "Whether choosing the dynamic role is `optional`, and absent, or `required` (#1072). A required role a person is eligible for shows the role step even when the sign-in page's box is unticked, and at least one required role must be chosen; a sign-in with no browser is refused for it."
+    },
+    {
+     "name": "roleSelectionExclusive",
+     "kind": "single",
+     "what": "A name shared by dynamic roles that may not be chosen together (#1072): of the roles carrying the same value, a sign-in may choose at most one. Absent, the role may be chosen alongside any other."
     }
    ]
   },
@@ -6449,12 +7128,17 @@
      "name": "stsServiceAccountPolicy",
      "kind": "single",
      "what": "The named service-account policy that governs this account (#1240): `default` or a policy in ou=serviceAccountPolicies of this realm. Absent is `default`. Only a service account may hold it, and it is cleared with stsServiceAccount."
+    },
+    {
+     "name": "stsRotationTarget",
+     "kind": "single",
+     "what": "What the account's rotation changes (#2412): `database-login`, the service's own database role, whose password is pushed to the location the service reads it from and then set at the database. Absent: the entry's own directory password. Written by common/database_login.ts's provisioning."
     }
    ]
   },
   "signerTrustAnchor": {
    "container": "ou=signerTrustAnchors",
-   "section": "docs/ldap-schema.md Trust anchors",
+   "section": "docs/v1.2.x/ldap-schema.md Trust anchors",
    "note": "One entry per signer truststore anchor.",
    "objectClasses": [
     {
@@ -6740,7 +7424,7 @@
   },
   "trustAnchor": {
    "container": "ou=trustAnchors",
-   "section": "docs/ldap-schema.md Trust anchors",
+   "section": "docs/v1.2.x/ldap-schema.md Trust anchors",
    "note": "One entry per client truststore anchor, in the default realm.",
    "objectClasses": [
     {
@@ -6769,6 +7453,83 @@
      "name": "stsTrustAnchorAddedBy",
      "kind": "single",
      "what": "Who added the anchor, from the console or the management API; empty where nobody is recorded."
+    }
+   ]
+  },
+  "truststore": {
+   "container": "ou=truststores",
+   "section": "docs/v1.2.x/ldap-schema.md Trust anchors",
+   "note": "One entry per named truststore; its certificates are stsSignerTrustAnchor entries beneath it.",
+   "objectClasses": [
+    {
+     "name": "top",
+     "standard": true,
+     "what": "The abstract class every entry carries."
+    },
+    {
+     "name": "stsTruststore",
+     "standard": false,
+     "what": "This service's class for a named truststore."
+    }
+   ],
+   "attributes": [
+    {
+     "name": "stsTruststoreKind",
+     "kind": "single",
+     "what": "What the truststore holds: x509 (certificate authorities) jwks (a key set bound to one party, #2149) ssh (SSH certificate authority keys, #2151), or cosign, sigstore-root or tuf-root (Sigstore trust material, #2152). Absent is x509."
+    },
+    {
+     "name": "stsTruststoreParty",
+     "kind": "single",
+     "what": "A jwks truststore's party, the one whose JSON Web Tokens its keys may verify: client:<client_id>, federation:<relationship id>, claims-provider:<provider id>, oidfed-anchor:<entity id> or actor-issuer:<iss> (#2149, #2150, #2022)."
+    },
+    {
+     "name": "stsTruststoreJwks",
+     "kind": "single",
+     "what": "A jwks truststore's key set as pasted: a JSON Web Key Set of public keys only."
+    },
+    {
+     "name": "stsTruststoreJwksUri",
+     "kind": "single",
+     "what": "A jwks truststore's jwks_uri, fetched under the outbound policy where no key set was pasted."
+    },
+    {
+     "name": "stsTruststoreSshKeys",
+     "kind": "single",
+     "what": "An ssh truststore's SSH certificate authority public keys, in authorized_keys form, one per line (#2151)."
+    },
+    {
+     "name": "stsTruststoreDocument",
+     "kind": "single",
+     "what": "A cosign, sigstore-root or tuf-root truststore's document: PEM public keys, a Sigstore trusted_root.json or a TUF root.json (#2152)."
+    },
+    {
+     "name": "stsTrustAnchorAddedBy",
+     "kind": "single",
+     "what": "Who created the truststore, from the console or the management API; empty where nobody is recorded."
+    }
+   ]
+  },
+  "truststoreAssignments": {
+   "section": "docs/v1.2.x/ldap-schema.md Trust anchors",
+   "note": "One entry, cn=assignments: the truststores each use case of this realm trusts.",
+   "objectClasses": [
+    {
+     "name": "top",
+     "standard": true,
+     "what": "The abstract class every entry carries."
+    },
+    {
+     "name": "stsTruststoreAssignments",
+     "standard": false,
+     "what": "This service's class for a realm's truststore assignments."
+    }
+   ],
+   "attributes": [
+    {
+     "name": "stsTruststoreAssignment",
+     "kind": "multi",
+     "what": "One use case and the truststores it trusts, as '<use case> <name>,<name>', in order. A use case with no value trusts its default list."
     }
    ]
   },
@@ -6828,7 +7589,7 @@
     {
      "name": "xacmlPepLastSeen",
      "kind": "single",
-     "what": "The last heartbeat or pull. xacml.pepStaleAfterS is how long since this before the console says \"stale\" — which changes nothing this service does, deliberately."
+     "what": "The last heartbeat or pull when this entry was last written. A heartbeat that changes nothing durable is not written here (#1882): it, the counters, the signal health and the last nudge are kept beside the entry, and the console shows the later of the two. xacml.pepStaleAfterS is how long since the last one before the console says \"stale\" — which changes nothing this service does, deliberately."
     },
     {
      "name": "xacmlPepSyncToken",
@@ -6839,6 +7600,11 @@
      "name": "xacmlPepPolicyCount",
      "kind": "single",
      "what": "How many policies the PEP says it loaded from that pull. A count that disagrees with this repository's is the signature of a PEP that pulled successfully and then refused a document."
+    },
+    {
+     "name": "xacmlPepPolicyRevision",
+     "kind": "single",
+     "what": "The policy repository revision the PEP last reported holding (#2352), from the revision of the set it installed. Optional: a PEP that never reports one is current by its sync token alone; one that does is current only while it also equals the repository's revision."
     },
     {
      "name": "xacmlPepDecisions",
@@ -6866,13 +7632,122 @@
      "what": "What the remote PEP says it is. Free text."
     },
     {
+     "name": "xacmlPepHostname",
+     "kind": "single",
+     "what": "The hostname the remote PEP reports on its registration and heartbeat (#1760): the HOSTNAME environment variable, else the kernel's, else /etc/hostname — the name the container is known by on its network, and the one it derives its notify URL from when its HTTPS listener certificate names it. Held to a DNS name of at most 253 characters, lower-cased, never an IP address; a registration or heartbeat carrying anything else is refused (STS-XACML-0261). The realm's default listener certificate names it beside the PEP's registered name and its notify host. A registration without it drops it, a heartbeat without it keeps it. Absent on a PEP older than this, whose certificate names are as before."
+    },
+    {
      "name": "xacmlPepLastNotify",
      "kind": "single",
-     "what": "What happened to the last nudge — the status, or the refusal sentence. THE ONLY PLACE A FAILED NUDGE IS RECORDED, for the reason ssf_streams.js gives about a refused push: it is invisible from the receiving end by definition."
+     "what": "What happened to the last nudge — the status, or the refusal sentence — when this entry was last written. A nudge's outcome is not written here (#1882): the newest is kept in the PEP's liveness record beside the entry (xacml_pep_registry.liveness), and the console shows the later of the two. This service is the only one that records a failed nudge, for the reason ssf_streams.js gives about a refused push: it is invisible from the receiving end by definition."
+    },
+    {
+     "name": "xacmlPepProxy",
+     "kind": "single",
+     "jsonBlob": true,
+     "what": "The reverse-proxy configuration the remote PEP pulls from GET /xacml/pep/proxy (#1760): one JSON document — enabled, the upstream application's base URL, the public base URL a browser reaches the proxy at, the timeouts and the ordered route table, each route with its path, methods, authentication mechanisms, the application in the realm's registry it fronts, and XACML resource and action. Written by the set-pep-proxy action of the console and the management API, validated whole there and again when the pull is built, so a value an ldapmodify wrote that does not validate is pulled as configured: false. Kept across a registration and a heartbeat; removed with the row."
+    },
+    {
+     "name": "xacmlPepSignals",
+     "kind": "single",
+     "jsonBlob": true,
+     "what": "The reverse proxy's CAEP/RISC signal-stream health as the remote PEP last reported it on a heartbeat (#1760): one JSON document of counts and ages only — the receivers, how many are healthy and stale, the stale threshold and poll interval, the oldest last-success age, the most failures in a row, the SETs accepted and refused, the sessions ended, and the library session stores' held, max, TTL, evicted and expired — with when it arrived, and, from a PEP that reports them, one row per stream: the OIDC client it serves and its stream id, each held to a charset, whether it runs and is healthy, when it started, last polled and last succeeded (computed here from the ages the PEP sent and the arrival, never a clock of the PEP's), and its counters. Every other member is dropped and every value that is not a non-negative integer is 0, so no URL or error text is ever held. A heartbeat without it keeps it, one with null clears it, and a registration drops it, since a registration is a new process. Absent on a PEP that never reported it, which the console draws as not reported."
+    },
+    {
+     "name": "xacmlPepSettings",
+     "kind": "single",
+     "jsonBlob": true,
+     "what": "The settings an administrator set for this remote PEP on its console page or with the set-pep-settings action of the management API (#1760): one JSON document holding only the settings that were set, each by its member name (description, resource, notifyUrl, bias, pip, the poll, heartbeat and back-off intervals, the timeout and body bound, the HTTPS reload interval, the log level, the AuthZEN switch, identifier and forward timeout, and the reverse proxy's session, JWKS, upstream, relying-party and signal-stream bounds), validated whole on write and again when the PEP pulls them from GET /xacml/pep/settings. A setting not in it is the PEP's environment variable, or its default. The minimum the PEP needs to connect the first time is never here. Kept across a registration and a heartbeat; removed with the row."
+    },
+    {
+     "name": "xacmlPepSettingsInUse",
+     "kind": "single",
+     "jsonBlob": true,
+     "what": "What the remote PEP last reported, on a heartbeat, having in force for each managed setting (#1760): one JSON document of { token, values: { setting: { value, source } } }, the source service, environment or default, with when it arrived. Every setting the table does not name, every value not of its setting's type and every other source is dropped. A heartbeat without it keeps it, one with null clears it, and a registration drops it. Absent on a PEP older than the settings, which the console draws as not reported."
+    },
+    {
+     "name": "xacmlPepListeners",
+     "kind": "single",
+     "jsonBlob": true,
+     "what": "The listeners an administrator defined for this remote PEP on its console page or with the set-pep-listener action of the management API (#1760), beyond the four its environment binds: one JSON array, each listener its id, protocol (http or https), purpose (api or proxy), address and port, and for an HTTPS one the DNS names and IP addresses its certificate carries, its key algorithm and a renewal counter. Validated whole on write and again when the PEP pulls them from GET /xacml/pep/settings, which binds and unbinds them while it runs. The PEP generates each HTTPS listener's key and asks POST /xacml/pep/listener-certificate for its certificate, so no private key is ever here. Kept across a registration and a heartbeat; removed with the row."
+    },
+    {
+     "name": "xacmlPepListenersInUse",
+     "kind": "single",
+     "jsonBlob": true,
+     "what": "What the remote PEP last reported, on a heartbeat, about every listener it has (#1760), its environment's four and the defined ones: one JSON document of { listeners: [ { id, source, protocol, purpose, address, port, state, reason, renew, certificate } ] }, with when it arrived. The state is one of listening, waiting, failed and off and the reason one of a closed set, never the operating system's text; the certificate is the subject, issuer, serial, subjectAltName, validity and fingerprint of the one it serves. Every other member is dropped. A heartbeat without it keeps it, one with null clears it, and a registration drops it. Absent on a PEP older than the listeners, which the console draws as not reported."
+    },
+    {
+     "name": "xacmlPepKind",
+     "kind": "single",
+     "what": "What kind of remote PEP registered (#2026, part of #1206): container, the xacml-pep image, or embedded, a PEP inside an authentication library through an iya-pep package. A registration that names none is container, so an older PEP is read as it always was. An embedded PEP has no reverse proxy, no listeners and no AuthZEN edge."
+    },
+    {
+     "name": "xacmlPepApplication",
+     "kind": "single",
+     "what": "The application an embedded remote PEP said it is embedded in when it registered (#2026). Accepted only when it is the application its entry is bound to (stsPepApplication, set by an administrator), so it can differ from the binding only until the PEP's next heartbeat, which is refused once they disagree. Empty for a container."
+    },
+    {
+     "name": "xacmlPepMode",
+     "kind": "single",
+     "what": "An embedded remote PEP's mode (#2026): central, where every decision is asked of this service's AuthZEN evaluation endpoint, or local, where it pulls its application's policies and decides in process. Empty for a container, which may not send one."
+    },
+    {
+     "name": "xacmlPepProtocolVersion",
+     "kind": "single",
+     "what": "The PEP protocol version the remote PEP's package speaks, as it said on its registration or last heartbeat (#2026). This service supports version 1 and refuses any other, so a library that falls behind is visible rather than silently wrong. Empty for a PEP that sends none (the container)."
+    },
+    {
+     "name": "xacmlPepPolicyEvents",
+     "kind": "single",
+     "what": "Whether the stream of the application an embedded remote PEP is embedded in can carry the pep-policies-changed event, as the PEP last reported on a heartbeat (#2026): none (the host has no signal stream, so the PEP polls), requested, excluded (the application's ssfEvents leaves it out) or down. Empty until reported."
+    },
+    {
+     "name": "xacmlPepPullScope",
+     "kind": "single",
+     "what": "What the remote PEP last pulled from GET /xacml/pep/policies (#2027): repository, every enabled policy but those withheld (the container's pull), or bound-application, a local embedded PEP's: its application's own policy, or the realm root, and the reference closure. Kept across a registration; a change is audited as xacml.pep.scope. Empty until it pulls."
     },
     {
      "name": "description",
      "what": "Whatever the PEP said about itself when it registered."
+    }
+   ]
+  },
+  "xacmlPepCluster": {
+   "objectClasses": [
+    {
+     "name": "xacmlPepCluster",
+     "what": "A logical cluster of remote Policy Enforcement Points that share one configuration (#1760): the reverse proxy, the managed settings and the listener definitions are held here once, and every member pulls them as its own. A member differs only in its name and its addresses. Membership is held here, so a PEP may be listed before it registers, and a PEP belongs to at most one cluster."
+    }
+   ],
+   "attributes": [
+    {
+     "name": "xacmlPepClusterProxy",
+     "kind": "single",
+     "jsonBlob": true,
+     "what": "The reverse-proxy configuration every member of the cluster pulls from GET /xacml/pep/proxy (#1760): the PEP's own document (xacmlPepProxy), validated by the same grammar, its routes' generated policies named pepc-<cluster>-<route> and marked @<cluster>/<route>. Its publicBaseUrl is the cluster's logical base URL, which a simple or public route's default resource is built from and which a member without a publicBaseUrl of its own is sent. Written by the set-pep-cluster-proxy and set-pep-cluster-route actions."
+    },
+    {
+     "name": "xacmlPepClusterSettings",
+     "kind": "single",
+     "jsonBlob": true,
+     "what": "The managed settings every member of the cluster pulls from GET /xacml/pep/settings (#1760): the PEP's own document (xacmlPepSettings), validated by the same table, except the notify URL, which is a member's address and is set on the member. Written by the set-pep-cluster-settings action."
+    },
+    {
+     "name": "xacmlPepClusterListeners",
+     "kind": "single",
+     "jsonBlob": true,
+     "what": "The listeners defined for every member of the cluster (#1760): the PEP's own array (xacmlPepListeners), validated by the same grammar. A member may override a listener's address and port and add DNS names to its certificate; each member's certificate is its own, issued for its own key. Written by the set-pep-cluster-listener and remove-pep-cluster-listener actions."
+    },
+    {
+     "name": "xacmlPepClusterMembers",
+     "kind": "single",
+     "jsonBlob": true,
+     "what": "The cluster's members (#1760): one JSON array of { pep, publicBaseUrl, notifyUrl, listeners: { <listener id>: { address, port, names } } }, each pep a registered PEP's name or one not yet registered, the rest the member's own addresses. A PEP is a member of at most one cluster. Written by the create-pep-cluster, add-pep-cluster-member, set-pep-cluster-member and remove-pep-cluster-member actions."
+    },
+    {
+     "name": "description",
+     "what": "What an administrator said about the cluster when creating it."
     }
    ]
   },
@@ -6932,6 +7807,49 @@
      "name": "xacmlOrphanedAt",
      "kind": "single",
      "what": "When the owning application was deleted. The policy is kept, disabled, for audit, until an administrator removes it."
+    },
+    {
+     "name": "xacmlPepRoute",
+     "kind": "single",
+     "what": "The remote PEP and route, as the PEP's name, a slash and the route's id, this policy was GENERATED for by the route's Authorization choice (simple or public) on the reverse-proxy route forms or by the generate-pep-route-policy action (#1760). Such a policy is rewritten when the route is saved, renamed with the route and removed with it; it is never the root. It may be edited in the policy editor, and the next save of the route's simple or public choice writes it again — choose an existing policy on the route to keep a hand-written one."
+    },
+    {
+     "name": "xacmlRole",
+     "kind": "single",
+     "what": "The role (by its name in ou=roles) that OWNS this policy as its eligibility policy (#1072): the PDP decides it alone, for one person, to say whether they may be offered that dynamic selectable role at sign-in. Such a policy is never the root, is never reached by a PolicyIdReference from the root, and is never sent to a remote PEP."
+    },
+    {
+     "name": "xacmlRevision",
+     "kind": "single",
+     "what": "The repository revision at which this policy last changed (#2352): a positive integer this service assigns from the realm's monotonic policy counter whenever the entry's document, its enabled or root flag, or its owner (application, route or role) changes, through any door; its description and orphan mark change no decision and are not changes. Never written by an author; an ldapmodify of it is overwritten at the next reconcile. A remote PEP keeps the highest revision of each document it holds."
+    },
+    {
+     "name": "xacmlRevisionDigest",
+     "kind": "single",
+     "what": "The digest of what xacmlRevision was assigned for (#2352): the name, the document, the enabled and root flags and the owner (application, route, role), not the description or the orphan mark. A change that leaves this digest behind — an ldapmodify, an LDIF restore, a write through the store — is given a new revision at the next reconcile."
+    }
+   ]
+  },
+  "xacmlPolicyRepository": {
+   "container": "ou=policies",
+   "section": "docs/v1.2.x/ldap-schema.md XACML: `ou=policies` and `ou=peps`",
+   "note": "The ou=policies container itself, which carries the repository's revision (#2352). Not a policy.",
+   "objectClasses": [
+    {
+     "name": "xacmlPolicyRepository",
+     "standard": false
+    }
+   ],
+   "attributes": [
+    {
+     "name": "xacmlRepositoryRevision",
+     "kind": "single",
+     "what": "The realm's policy repository revision (#2352): the highest revision this service has assigned to a change of ou=policies — an add, an edit, an enable or disable, a deletion, a change of root. Assigned from a counter every node and process shares, so it never goes backwards and is never reused. GET /xacml/pep/policies answers it as revision."
+    },
+    {
+     "name": "xacmlRepositoryDigest",
+     "kind": "single",
+     "what": "The digest of the repository xacmlRepositoryRevision was assigned for (#2352): every entry's name and revision digest. A deletion moves it with no entry left to say so, which is how a deletion raises the revision."
     }
    ]
   }
@@ -6982,6 +7900,19 @@
      "label": "Second factor for administrators",
      "attribute": "stsAuthnRequireSecondFactorForAdministrators",
      "what": "For anybody holding a console role (Admin Read or Admin Write) who holds no second factor. `offer`: they are shown the step that sets one up, with an Ignore button, at every sign-in. `always`: they must set one up before they are signed in — except the default realm's built-in administrator (admin.bootstrapUsername), who is only ever offered one, so a service is never left with nobody who can sign in. `if-held`: as everybody else, by the field above. WEAKER THAN `always`: an administrator on a password alone is an administrator anyone with the password is."
+    },
+    {
+     "key": "requireAttestedHardware",
+     "type": "enum",
+     "values": [
+      "no",
+      "always"
+     ],
+     "dflt": "no",
+     "label": "Attested hardware token required",
+     "optional": true,
+     "attribute": "stsAuthnRequireAttestedHardware",
+     "what": "`no`: no requirement beyond the mechanism rows. `always`: a session starts only where the credential that completed the sign-in (a passkey, a security key, a certificate or a smart card) is on an active hardware token whose attestation the register recorded, the same test an application's `attested-hardware` mechanism makes. A password, an authenticator app, an emailed code, a wallet, a federation partner or a Kerberos ticket alone is refused. The default realm's built-in administrator (admin.bootstrapUsername) is exempt, so a service is never left with nobody who can sign in."
     },
     {
      "key": "emailCodeTtlS",
@@ -7295,6 +8226,24 @@
      "label": "Require a device-bound session",
      "attribute": "stsPasskeyDeviceBoundRequired",
      "what": "OFF BY DEFAULT. On, an issuance to an application this profile covers waits until the sign-on session is bound to the browser's key, and is refused when the browser skipped that registration or the wait elapsed without a binding. A session that was never offered registration is not refused by this row. Refused while authn.deviceBoundSessions is off."
+    },
+    {
+     "key": "credProtect",
+     "type": "enum",
+     "dflt": "none",
+     "optional": true,
+     "label": "Credential protection a registration asks a security key for",
+     "attribute": "stsPasskeyCredProtect",
+     "what": "`none` BY DEFAULT: a registration asks for no credential protection, and its options are what they always were. Otherwise a registration asks the authenticator (CTAP 2.1 section 12.1, the credProtect extension) to protect the new credential at that level: `userVerificationOptional` (level 1, what a credential has without the extension), `userVerificationOptionalWithCredentialIDList` (level 2: the key does not reveal or use the credential without user verification unless the relying party names it in allowCredentials, so nobody holding the key can find a discoverable credential on it) or `userVerificationRequired` (level 3: the key uses the credential only after a PIN or biometric). The level the key reports is recorded on the passkey. Most platform and synced passkeys report nothing. Left out of a save, the built-in default is kept."
+    },
+    {
+     "key": "enforceCredProtect",
+     "type": "bool",
+     "dflt": false,
+     "optional": true,
+     "label": "Refuse a key that does not apply that protection",
+     "attribute": "stsPasskeyEnforceCredProtect",
+     "what": "OFF BY DEFAULT. On, the browser is asked to enforce the row above (enforceCredentialProtectionPolicy), and a registration whose authenticator reports a lower level than the row above asks for is refused; a key that reports nothing is at level 1. Needs the row above set to a level other than none. Left out of a save, the built-in default is kept."
     }
    ],
    "selectors": [
@@ -7311,7 +8260,7 @@
      "key": "minLength",
      "type": "int",
      "dflt": 12,
-     "min": 1,
+     "min": 8,
      "max": 1024,
      "label": "Minimum length",
      "unit": "characters",
@@ -7525,6 +8474,166 @@
      "label": "A person with no passkey whose device cannot make ML-DSA",
      "attribute": "stsPostLoginNoPasskeyFallback",
      "what": "none: ML-DSA only. classical: after an ML-DSA registration fails on the device, a retry with the classical algorithms is offered (where the passkey policy allows one) — a classical passkey is better than a password, and its holder is asked for the migration later like anyone else's."
+    },
+    {
+     "key": "mailEnabled",
+     "type": "bool",
+     "dflt": false,
+     "optional": true,
+     "label": "Ask for post-quantum mail encryption",
+     "attribute": "stsPostLoginMailEnabled",
+     "what": "OFF BY DEFAULT. On, every person this profile reaches whose mail is encrypted to a classical key — an OpenPGP key whose encryption key is not ML-KEM, or an S/MIME certificate whose key is not ML-KEM — is asked after signing in to register a post-quantum one (pqc-mail-encryption): mail encrypted to a classical key today can be read once that key falls. A named profile with this off excludes whoever it is selected for from this activity."
+    },
+    {
+     "key": "mailSnoozeDays",
+     "type": "int",
+     "dflt": 7,
+     "min": 1,
+     "max": 90,
+     "unit": "days",
+     "optional": true,
+     "label": "Mail encryption: Skip puts it off for",
+     "attribute": "stsPostLoginMailSnoozeDays",
+     "what": "How long Skip puts the mail-encryption activity off for that person."
+    },
+    {
+     "key": "mailGraceDays",
+     "type": "int",
+     "dflt": 0,
+     "min": 0,
+     "max": 3650,
+     "unit": "days",
+     "optional": true,
+     "label": "Mail encryption: allotted time",
+     "attribute": "stsPostLoginMailGraceDays",
+     "what": "Counted from the person's FIRST invitation to the mail-encryption activity. When it has passed, Skip is gone and the sign-in is held until a post-quantum key is registered. 0 is no deadline."
+    },
+    {
+     "key": "mailNoKey",
+     "type": "enum",
+     "dflt": "leave",
+     "values": [
+      "leave",
+      "invite",
+      "require"
+     ],
+     "optional": true,
+     "label": "Mail encryption: a person whose mail is not encrypted",
+     "attribute": "stsPostLoginMailNoKey",
+     "what": "A person whose mail is not encrypted at all (stsMailEncryption none or absent). leave: not asked. invite: asked to register a post-quantum key, and may always skip it. require: asked, and may skip it only until the allotted time has passed."
+    },
+    {
+     "key": "mailPrefer",
+     "type": "enum",
+     "dflt": "either",
+     "values": [
+      "either",
+      "openpgp",
+      "smime"
+     ],
+     "optional": true,
+     "label": "Mail encryption: what is offered",
+     "attribute": "stsPostLoginMailPrefer",
+     "what": "What the step offers. either: an OpenPGP key and an S/MIME certificate, the kind the person uses now first. openpgp: an RFC 9980 OpenPGP key only. smime: an ML-KEM S/MIME certificate only, pasted at the step (the portal's OpenPGP and S/MIME tab can issue one). A kind the realm cannot take is never offered, and nobody is asked where neither can be."
+    },
+    {
+     "key": "mailKeepClassical",
+     "type": "int",
+     "dflt": 90,
+     "min": 0,
+     "max": 3650,
+     "unit": "days",
+     "optional": true,
+     "label": "Mail encryption: keep the classical OpenPGP key for",
+     "attribute": "stsPostLoginMailKeepClassical",
+     "what": "How many days a person's classical OpenPGP key stays on their entry and in the Web Key Directory beside the post-quantum key that replaced it, so a correspondent that cannot use the new key still finds the old one. New mail from this service goes to the post-quantum key at once. Afterwards a scheduler job removes the classical key from the entry and the Web Key Directory. 0 removes it at once."
+    },
+    {
+     "key": "pivEnabled",
+     "type": "bool",
+     "dflt": false,
+     "optional": true,
+     "label": "Ask for PIV certificate re-issue",
+     "attribute": "stsPostLoginPivEnabled",
+     "what": "OFF BY DEFAULT. On, every person this profile reaches who holds a PIV slot certificate this realm issued, in a slot pivSlots names, is asked after signing in to enrol a new one (piv-reissue) when pivTrigger says it is due: its issuer signed it with a classical algorithm while this realm's EST Issuing CA is post-quantum, or it expires within pivRenewDays. The old certificate is revoked (superseded) when the new one is first used at a sign-in. A named profile with this off excludes whoever it is selected for from this activity."
+    },
+    {
+     "key": "pivSnoozeDays",
+     "type": "int",
+     "dflt": 7,
+     "min": 1,
+     "max": 90,
+     "unit": "days",
+     "optional": true,
+     "label": "PIV re-issue: Skip puts it off for",
+     "attribute": "stsPostLoginPivSnoozeDays",
+     "what": "How long Skip puts the PIV re-issue off for that person."
+    },
+    {
+     "key": "pivGraceDays",
+     "type": "int",
+     "dflt": 0,
+     "min": 0,
+     "max": 3650,
+     "unit": "days",
+     "optional": true,
+     "label": "PIV re-issue: allotted time",
+     "attribute": "stsPostLoginPivGraceDays",
+     "what": "Counted from the person's FIRST invitation to the PIV re-issue. When it has passed, Skip is gone and the sign-in is held until every due slot has a new certificate. 0 is no deadline."
+    },
+    {
+     "key": "pivSlots",
+     "type": "list",
+     "dflt": "9a,9c,9d,9e",
+     "values": [
+      "9a",
+      "9c",
+      "9d",
+      "9e"
+     ],
+     "optional": true,
+     "label": "PIV re-issue: slots",
+     "attribute": "stsPostLoginPivSlots",
+     "what": "The PIV slots whose certificates the activity looks at, comma-separated: 9a (PIV authentication), 9c (digital signature), 9d (key management), 9e (card authentication). A slot whose profile est.allowedProfiles leaves out is never asked for."
+    },
+    {
+     "key": "pivTrigger",
+     "type": "enum",
+     "dflt": "both",
+     "values": [
+      "classical-issuer",
+      "expiring",
+      "both"
+     ],
+     "optional": true,
+     "label": "PIV re-issue: what makes a certificate due",
+     "attribute": "stsPostLoginPivTrigger",
+     "what": "What makes a slot's certificate due. classical-issuer: its issuer signed it with a classical algorithm and this realm's EST Issuing CA is post-quantum (a certificate re-issued under a classical CA would be no better). expiring: it expires within pivRenewDays. both: either."
+    },
+    {
+     "key": "pivRenewDays",
+     "type": "int",
+     "dflt": 30,
+     "min": 1,
+     "max": 365,
+     "unit": "days",
+     "optional": true,
+     "label": "PIV re-issue: renew this long before expiry",
+     "attribute": "stsPostLoginPivRenewDays",
+     "what": "How many days before a PIV slot certificate expires it is due for renewal, where pivTrigger is expiring or both."
+    },
+    {
+     "key": "pivTarget",
+     "type": "enum",
+     "dflt": "reissue",
+     "values": [
+      "reissue",
+      "rekey"
+     ],
+     "optional": true,
+     "label": "PIV re-issue: what is issued",
+     "attribute": "stsPostLoginPivTarget",
+     "what": "What the new certificate is over. reissue: a new certificate over a key the card makes again in the same slot, signed by the realm's EST Issuing CA. rekey: a post-quantum subject key (ML-DSA or SLH-DSA) in a signature slot (9a, 9c or 9e), attested by the card. A slot whose subject key is already post-quantum is not asked. Slot 9d is not asked: its key is a KEM, and a KEM cannot sign this enrolment's certificate request."
     }
    ],
    "selectors": [
@@ -7559,7 +8668,7 @@
      "dflt": false,
      "label": "Rotate service-account passwords automatically",
      "attribute": "stsSvcAcctRotationEnabled",
-     "what": "OFF BY DEFAULT. On, the service-accounts.rotate job gives every service account that names a push destination a new generated password each interval: pushed to the destination FIRST, its hash committed only after the push succeeds, the previous password kept for the overlap below. A failed push changes nothing. Cannot be turned on while this realm has no push destination."
+     "what": "OFF BY DEFAULT, so a realm with nowhere to push does not claim that rotation is configured. The hourly service-accounts.rotate job still gives every service account that names a push destination a new generated password each interval, whether or not this is on: pushed to the destination FIRST, its hash committed only after the push succeeds, the previous password kept for the overlap below. A failed push changes nothing. This switch cannot be turned on while this realm has no push destination. Clear an account's destination to stop rotating it."
     },
     {
      "key": "rotationIntervalDays",
@@ -7909,6 +9018,15 @@
      }
     },
     {
+     "name": "authzenCallbackConfig",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "appAuthzenCallbackConfig"
+     }
+    },
+    {
      "name": "softwareStatementIssuer",
      "optional": true,
      "type": "string",
@@ -8215,6 +9333,14 @@
      }
     },
     {
+     "name": "appDynamicRoleSelection",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "appDynamicRoleSelection"
+     }
+    },
+    {
      "name": "verifiableCredentialPartner",
      "optional": true,
      "type": "concept",
@@ -8344,6 +9470,14 @@
      "type": "boolean",
      "from": {
       "attr": "stsAttributePortalEditable"
+     }
+    },
+    {
+     "name": "masked",
+     "optional": true,
+     "type": "boolean",
+     "from": {
+      "attr": "stsAttributeMasked"
      }
     },
     {
@@ -8664,6 +9798,22 @@
      }
     },
     {
+     "name": "hotpSecondFactor",
+     "optional": true,
+     "type": "boolean",
+     "from": {
+      "attr": "stsAuthnHotpSecondFactor"
+     }
+    },
+    {
+     "name": "yubicoOtpSecondFactor",
+     "optional": true,
+     "type": "boolean",
+     "from": {
+      "attr": "stsAuthnYubicoOtpSecondFactor"
+     }
+    },
+    {
      "name": "recoveryCodeSecondFactor",
      "optional": true,
      "type": "boolean",
@@ -8717,6 +9867,38 @@
      "type": "boolean",
      "from": {
       "attr": "stsAuthnKerberosPrimary"
+     }
+    },
+    {
+     "name": "smartCardPrimary",
+     "optional": true,
+     "type": "boolean",
+     "from": {
+      "attr": "stsAuthnSmartCardPrimary"
+     }
+    },
+    {
+     "name": "smartCardCardAuthPrimary",
+     "optional": true,
+     "type": "boolean",
+     "from": {
+      "attr": "stsAuthnSmartCardCardAuthPrimary"
+     }
+    },
+    {
+     "name": "pkinitSmartCardPrimary",
+     "optional": true,
+     "type": "boolean",
+     "from": {
+      "attr": "stsAuthnPkinitSmartCardPrimary"
+     }
+    },
+    {
+     "name": "requireAttestedHardware",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsAuthnRequireAttestedHardware"
      }
     },
     {
@@ -9005,6 +10187,24 @@
      }
     },
     {
+     "name": "hotpToken",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsHotpCredential",
+      "secret": true
+     }
+    },
+    {
+     "name": "yubiOtp",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsYubiOtpCredential",
+      "secret": true
+     }
+    },
+    {
      "name": "passkeys",
      "optional": true,
      "type": "string",
@@ -9069,11 +10269,96 @@
      }
     },
     {
+     "name": "smimeCertificate",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "userSMIMECertificate"
+     }
+    },
+    {
+     "name": "sshUserCertificate",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "stsSshUserCertificate"
+     }
+    },
+    {
+     "name": "hardwareTokens",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "stsHardwareToken"
+     }
+    },
+    {
+     "name": "oathTokens",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "stsOathToken"
+     }
+    },
+    {
+     "name": "yubiOtpTokens",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "stsYubiOtpToken"
+     }
+    },
+    {
      "name": "krb5KeyInfo",
      "optional": true,
      "type": "string",
      "from": {
       "attr": "stsKrb5KeyInfo"
+     }
+    },
+    {
+     "name": "openPgpKey",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsOpenPgpKey"
+     }
+    },
+    {
+     "name": "openPgpFingerprint",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsOpenPgpFingerprint"
+     }
+    },
+    {
+     "name": "openPgpKeyInfo",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsOpenPgpKeyInfo"
+     }
+    },
+    {
+     "name": "openPgpClassicalKey",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsOpenPgpClassicalKey"
+     }
+    },
+    {
+     "name": "openPgpClassicalKeyInfo",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsOpenPgpClassicalKeyInfo"
      }
     },
     {
@@ -9183,6 +10468,24 @@
      "array": true,
      "from": {
       "attr": "stsAndroidAttestedCredential"
+     }
+    },
+    {
+     "name": "pivCardUuid",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "stsPivCardUuid"
+     }
+    },
+    {
+     "name": "certificateBinding",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "stsCertificateBinding"
      }
     },
     {
@@ -9380,6 +10683,14 @@
      "from": {
       "attr": "stsClaimSourceTokens",
       "secret": true
+     }
+    },
+    {
+     "name": "localizedClaims",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsLocalizedClaims"
      }
     }
    ],
@@ -9658,6 +10969,23 @@
      "from": {
       "attr": "memberOf"
      }
+    },
+    {
+     "name": "memberOfRole",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "stsMemberOfRole"
+     }
+    },
+    {
+     "name": "backLinkVersion",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsBackLinkVersion"
+     }
     }
    ],
    "invariants": []
@@ -9818,6 +11146,14 @@
      "type": "string",
      "from": {
       "attr": "fedJwks"
+     }
+    },
+    {
+     "name": "accessTokenAudience",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "fedAccessTokenAudience"
      }
     },
     {
@@ -10008,6 +11344,22 @@
      }
     },
     {
+     "name": "fapiSigningAlg",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "fedFapiSigningAlg"
+     }
+    },
+    {
+     "name": "dpopAlg",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "fedDpopAlg"
+     }
+    },
+    {
      "name": "initiateLogin",
      "optional": true,
      "type": "string",
@@ -10062,6 +11414,14 @@
      "type": "string",
      "from": {
       "attr": "fedAutocreateUsers"
+     }
+    },
+    {
+     "name": "selfRegistration",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "fedSelfRegistration"
      }
     },
     {
@@ -11173,6 +12533,15 @@
      }
     },
     {
+     "name": "responseModes",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "oauthResponseMode"
+     }
+    },
+    {
      "name": "tokenEndpointAuthMethods",
      "optional": true,
      "type": "string",
@@ -12059,6 +13428,24 @@
      }
     },
     {
+     "name": "localizedClientMetadata",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "oauthLocalizedClientMetadata"
+     }
+    },
+    {
+     "name": "localizedDescription",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "oauthLocalizedDescription"
+     }
+    },
+    {
      "name": "tokenExchangeRefreshToken",
      "optional": true,
      "type": "string",
@@ -12333,6 +13720,22 @@
      "type": "string",
      "from": {
       "attr": "stsPasskeyDeviceBoundRequired"
+     }
+    },
+    {
+     "name": "credProtect",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsPasskeyCredProtect"
+     }
+    },
+    {
+     "name": "enforceCredProtect",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsPasskeyEnforceCredProtect"
      }
     },
     {
@@ -12850,11 +14253,60 @@
      }
     },
     {
+     "name": "pepApplication",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsPepApplication"
+     }
+    },
+    {
      "name": "mailVerified",
      "optional": true,
      "type": "string",
      "from": {
       "attr": "stsMailVerified"
+     }
+    },
+    {
+     "name": "registrationStatus",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsRegistrationStatus"
+     }
+    },
+    {
+     "name": "registrationApprovedAt",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsRegistrationApprovedAt"
+     }
+    },
+    {
+     "name": "registrationConsent",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "stsRegistrationConsent"
+     }
+    },
+    {
+     "name": "deletionRequestedAt",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsDeletionRequestedAt"
+     }
+    },
+    {
+     "name": "mailEncryption",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsMailEncryption"
      }
     },
     {
@@ -12937,6 +14389,110 @@
      "type": "string",
      "from": {
       "attr": "stsPostLoginNoPasskeyFallback"
+     }
+    },
+    {
+     "name": "mailEnabled",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsPostLoginMailEnabled"
+     }
+    },
+    {
+     "name": "mailSnoozeDays",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsPostLoginMailSnoozeDays"
+     }
+    },
+    {
+     "name": "mailGraceDays",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsPostLoginMailGraceDays"
+     }
+    },
+    {
+     "name": "mailNoKey",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsPostLoginMailNoKey"
+     }
+    },
+    {
+     "name": "mailPrefer",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsPostLoginMailPrefer"
+     }
+    },
+    {
+     "name": "mailKeepClassical",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsPostLoginMailKeepClassical"
+     }
+    },
+    {
+     "name": "pivEnabled",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsPostLoginPivEnabled"
+     }
+    },
+    {
+     "name": "pivSnoozeDays",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsPostLoginPivSnoozeDays"
+     }
+    },
+    {
+     "name": "pivGraceDays",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsPostLoginPivGraceDays"
+     }
+    },
+    {
+     "name": "pivSlots",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsPostLoginPivSlots"
+     }
+    },
+    {
+     "name": "pivTrigger",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsPostLoginPivTrigger"
+     }
+    },
+    {
+     "name": "pivRenewDays",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsPostLoginPivRenewDays"
+     }
+    },
+    {
+     "name": "pivTarget",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsPostLoginPivTarget"
      }
     },
     {
@@ -13083,6 +14639,38 @@
      "type": "boolean",
      "from": {
       "attr": "stsOwnerProtected"
+     }
+    },
+    {
+     "name": "roleMembershipMode",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "roleMembershipMode"
+     }
+    },
+    {
+     "name": "roleEligibilityPolicy",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "roleEligibilityPolicy"
+     }
+    },
+    {
+     "name": "roleSelection",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "roleSelection"
+     }
+    },
+    {
+     "name": "roleSelectionExclusive",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "roleSelectionExclusive"
      }
     }
    ],
@@ -13922,6 +15510,14 @@
      "type": "string",
      "from": {
       "attr": "stsServiceAccountPolicy"
+     }
+    },
+    {
+     "name": "rotationTarget",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsRotationTarget"
      }
     }
    ],
@@ -14828,6 +16424,108 @@
    "invariants": []
   },
   {
+   "name": "Truststore",
+   "area": "PKI",
+   "what": "A named truststore: certificate authorities a use case is assigned to trust (#2118), or a key set bound to one party (#2149).",
+   "entry": "truststore",
+   "fields": [
+    {
+     "name": "kind",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsTruststoreKind",
+      "transform": "first"
+     }
+    },
+    {
+     "name": "party",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsTruststoreParty",
+      "transform": "first"
+     }
+    },
+    {
+     "name": "jwks",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsTruststoreJwks",
+      "transform": "first"
+     }
+    },
+    {
+     "name": "jwksUri",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsTruststoreJwksUri",
+      "transform": "first"
+     }
+    },
+    {
+     "name": "sshKeys",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsTruststoreSshKeys",
+      "transform": "first"
+     }
+    },
+    {
+     "name": "document",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsTruststoreDocument",
+      "transform": "first"
+     }
+    },
+    {
+     "name": "addedBy",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "stsTrustAnchorAddedBy",
+      "transform": "first"
+     }
+    },
+    {
+     "name": "realm",
+     "optional": false,
+     "type": "string",
+     "derived": "The trust realm whose directory holds the entry; the default realm's are service-wide."
+    }
+   ],
+   "invariants": []
+  },
+  {
+   "name": "TruststoreAssignments",
+   "area": "PKI",
+   "what": "Which truststores each use case of a realm trusts (#2118).",
+   "entry": "truststoreAssignments",
+   "fields": [
+    {
+     "name": "assignments",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "stsTruststoreAssignment"
+     }
+    },
+    {
+     "name": "realm",
+     "optional": false,
+     "type": "string",
+     "derived": "The trust realm whose directory holds the entry."
+    }
+   ],
+   "invariants": []
+  },
+  {
    "name": "User",
    "area": "Identity",
    "what": "A person this service authenticates, as every protocol projects them.",
@@ -15369,6 +17067,171 @@
      "from": {
       "attr": "wstrustJwtScope"
      }
+    },
+    {
+     "name": "encryptRequest",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "wstrustEncryptRequest"
+     }
+    },
+    {
+     "name": "acceptEncryptedElements",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "wstrustAcceptEncryptedElements"
+     }
+    },
+    {
+     "name": "requestElements",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "wstrustEncryptRequestElements"
+     }
+    },
+    {
+     "name": "encryptResponse",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "wstrustEncryptResponse"
+     }
+    },
+    {
+     "name": "responseElements",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "wstrustEncryptResponseElements"
+     }
+    },
+    {
+     "name": "encryptionAlgorithm",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "wstrustEncryptionAlgorithm"
+     }
+    },
+    {
+     "name": "encryptionCertificate",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "wstrustEncryptionCertificate"
+     }
+    },
+    {
+     "name": "keyTransportAlgorithm",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "wstrustKeyTransportAlgorithm"
+     }
+    },
+    {
+     "name": "responseRecipientXPath",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "wstrustResponseRecipientXPath"
+     }
+    },
+    {
+     "name": "signRequest",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "wstrustSignRequest"
+     }
+    },
+    {
+     "name": "signRequestElements",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "wstrustSignRequestElements"
+     }
+    },
+    {
+     "name": "signResponse",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "wstrustSignResponse"
+     }
+    },
+    {
+     "name": "signResponseElements",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "wstrustSignResponseElements"
+     }
+    },
+    {
+     "name": "responseProtectionOrder",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "wstrustResponseProtectionOrder"
+     }
+    },
+    {
+     "name": "encryptSignature",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "wstrustEncryptSignature"
+     }
+    },
+    {
+     "name": "recipientIgnoresKeyUsage",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "wstrustRecipientIgnoresKeyUsage"
+     }
+    },
+    {
+     "name": "decryptionCertificate",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "wstrustDecryptionCertificate"
+     }
+    },
+    {
+     "name": "decryptionCertificateChain",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "wstrustDecryptionCertificateChain"
+     }
+    },
+    {
+     "name": "decryptionPrivateKey",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "wstrustDecryptionPrivateKey",
+      "secret": true
+     }
+    },
+    {
+     "name": "decryptionKeySource",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "wstrustDecryptionKeySource"
+     }
     }
    ],
    "invariants": []
@@ -15476,6 +17339,14 @@
      }
     },
     {
+     "name": "policyRevision",
+     "optional": true,
+     "type": "integer",
+     "from": {
+      "attr": "xacmlPepPolicyRevision"
+     }
+    },
+    {
      "name": "decisions",
      "optional": true,
      "type": "integer",
@@ -15516,11 +17387,165 @@
      }
     },
     {
+     "name": "hostname",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlPepHostname"
+     }
+    },
+    {
      "name": "lastNotify",
      "optional": true,
      "type": "string",
      "from": {
       "attr": "xacmlPepLastNotify"
+     }
+    },
+    {
+     "name": "proxy",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlPepProxy"
+     }
+    },
+    {
+     "name": "signals",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlPepSignals"
+     }
+    },
+    {
+     "name": "settings",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlPepSettings"
+     }
+    },
+    {
+     "name": "settingsInUse",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlPepSettingsInUse"
+     }
+    },
+    {
+     "name": "listeners",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlPepListeners"
+     }
+    },
+    {
+     "name": "listenersInUse",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlPepListenersInUse"
+     }
+    },
+    {
+     "name": "kind",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlPepKind"
+     }
+    },
+    {
+     "name": "application",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlPepApplication"
+     }
+    },
+    {
+     "name": "mode",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlPepMode"
+     }
+    },
+    {
+     "name": "protocolVersion",
+     "optional": true,
+     "type": "integer",
+     "from": {
+      "attr": "xacmlPepProtocolVersion"
+     }
+    },
+    {
+     "name": "policyEvents",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlPepPolicyEvents"
+     }
+    },
+    {
+     "name": "pullScope",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlPepPullScope"
+     }
+    },
+    {
+     "name": "description",
+     "optional": true,
+     "type": "string",
+     "array": true,
+     "from": {
+      "attr": "description"
+     }
+    }
+   ],
+   "invariants": []
+  },
+  {
+   "name": "XacmlPepCluster",
+   "area": "Authorization",
+   "what": "A logical cluster of remote policy enforcement points sharing one configuration.",
+   "entry": "xacmlPepCluster",
+   "fields": [
+    {
+     "name": "proxy",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlPepClusterProxy"
+     }
+    },
+    {
+     "name": "settings",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlPepClusterSettings"
+     }
+    },
+    {
+     "name": "listeners",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlPepClusterListeners"
+     }
+    },
+    {
+     "name": "members",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlPepClusterMembers"
      }
     },
     {
@@ -15633,6 +17658,67 @@
      "type": "string",
      "from": {
       "attr": "xacmlOrphanedAt"
+     }
+    },
+    {
+     "name": "pepRoute",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlPepRoute"
+     }
+    },
+    {
+     "name": "role",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlRole"
+     }
+    },
+    {
+     "name": "revision",
+     "optional": true,
+     "type": "integer",
+     "from": {
+      "attr": "xacmlRevision",
+      "transform": "first"
+     }
+    },
+    {
+     "name": "revisionDigest",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlRevisionDigest",
+      "transform": "first"
+     }
+    }
+   ],
+   "invariants": []
+  },
+  {
+   "name": "XacmlPolicyRepository",
+   "area": "Authorization",
+   "what": "A realm's XACML policy repository as a whole: the revision its policies last reached (#2352).",
+   "entry": "xacmlPolicyRepository",
+   "fields": [
+    {
+     "name": "revision",
+     "optional": true,
+     "type": "integer",
+     "from": {
+      "attr": "xacmlRepositoryRevision",
+      "transform": "first"
+     }
+    },
+    {
+     "name": "digest",
+     "optional": true,
+     "type": "string",
+     "from": {
+      "attr": "xacmlRepositoryDigest",
+      "transform": "first"
      }
     }
    ],

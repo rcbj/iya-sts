@@ -148,6 +148,7 @@
 import app = require('../common/app');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
+import HttpStatus = require('../common/http_status');
 const { log, xmlEscape } = helpers;
 import config = require('../common/config');
 // THE SESSION. This is the dependency that decides where this file sits in the
@@ -163,6 +164,9 @@ import spnegoPage = require('./spnego.js');
 // ERROR CODES, a leaf. A negotiation's refusal is marked by
 // exchange.applyVerdict(); the ones marked here are this door's own.
 import errorCodes = require('../common/error_codes');
+// A library, loaded by `helpers` long before this file: the refused
+// ticket's row on the person's page (rcbj, 2026-11-16).
+import stats = require('../common/admin_stats');
 // The reading of a ticket's flags into `amr` / `acr` (#658): a library
 // that requires only `common/` modules at load, so it moves no route.
 import krb5Tokens = require('./krb5_tokens');
@@ -563,7 +567,9 @@ class SpnegoAuthn {
       record && record.uiLocales ? { uiLocales: String(record.uiLocales) }
                                  : {},
       own ? { preferredLanguage: own } : {});
+    const shellScripts = ShellDocument.scripts();
     const html = ShellDocument.document({
+      scripts: shellScripts,
       title: 'Sign in with Kerberos — IYA STS',
       attributes: ([['data-sts-prefix', realms.currentPrefix()],
                     ['data-sts-state', JSON.stringify(state)]] as
@@ -583,10 +589,14 @@ class SpnegoAuthn {
       // the 200 with or without the AP-REP — and a specification's response
       // is not converted (`common/page_footer.ts`). With none in the shell,
       // the runtime draws none either.
-      footer: false
+      footer: false,
+      // NOR THE BROWSER CHECK (#2220), for the same reason: its script and
+      // its notice would change those responses' bodies.
+      browserCheck: false
     });
     res.set('Content-Security-Policy',
-            ShellDocument.policy(app, { csp: { 'style-src': "'self'" } }));
+            ShellDocument.policy(app, { csp: { 'style-src': "'self'" } },
+                                 shellScripts));
     res.type('html').send(html);
     log.debug('Leaving SpnegoAuthn.sendShell().');
   }
@@ -623,7 +633,7 @@ class SpnegoAuthn {
     ErrorPage.send(res, {
       t: t,
       chooser: ErrorPage.chooser(t, req),
-      status: res.statusCode || 401,
+      status: res.statusCode || HttpStatus.UNAUTHORIZED,
       title: t.text('spnego.errorTitle.refused'),
       message: ErrorPage.sentence(t, [
         verdict.code ? 'spnego.refusal.' + String(verdict.code) : '',
@@ -730,7 +740,7 @@ class SpnegoAuthn {
       // THE STATUS AND THE HEADERS ARE THE REFUSAL'S, AS THEY WERE (#575):
       // 403 and `no-store`. The body is the sign-in surface's shell, whose
       // page names the setting — and so does the state it carries.
-      res.status(403).set('Cache-Control', 'no-store');
+      res.status(HttpStatus.FORBIDDEN).set('Cache-Control', 'no-store');
       this.sendShell(req, res, record, {
         door: 'spnego', kind: 'off',
         setting: 'krb5.spnegoAuthentication',
@@ -754,7 +764,7 @@ class SpnegoAuthn {
       log.info('krb5-spnego-authn: refused ?mutual=off because the test ' +
         'controls are closed.');
       errorCodes.mark(res, 'STS-KRB-0258');
-      res.status(403).set('Cache-Control', 'no-store');
+      res.status(HttpStatus.FORBIDDEN).set('Cache-Control', 'no-store');
       this.sendShell(req, res, record, {
         door: 'spnego', kind: 'mutual-closed',
         pending: this.pendingView(record)
@@ -823,6 +833,24 @@ class SpnegoAuthn {
       // diagnostics. `applyVerdict()` set the status, the
       // `WWW-Authenticate` and `no-store`; they are sent as set.
       if (!waiting) {
+        // THE PERSON'S REFUSED ATTEMPT (rcbj, 2026-11-16), where the ticket
+        // named one: a terminal refusal of their ticket is listed on their
+        // Authentications tab. A refusal before any principal was read is
+        // nobody's attempt.
+        if (verdict.client) {
+          try {
+            stats.recordRefusedAuthentication({
+              presented: String(verdict.client), protocol: 'Kerberos v5',
+              method: 'service ticket over SPNEGO',
+              errorCode: errorCodes.codeOf(res) || '',
+              codedElsewhere: true,
+              note: String(verdict.code || 'refused') });
+          } catch (e) {
+            log.debug('Caught in SpnegoAuthn.handleSignIn(): ' +
+                      ((e && e.message) || e));
+            // Bookkeeping: the refusal page goes out whatever this did.
+          }
+        }
         this.sendRefusal(req, res, record, verdict);
         log.debug('Leaving SpnegoAuthn.handleSignIn(). ' + verdict.code +
                   ', refused.');
@@ -934,7 +962,7 @@ class SpnegoAuthn {
       ErrorPage.send(res, {
         t: t,
         chooser: ErrorPage.chooser(t, req),
-        status: 403,
+        status: HttpStatus.FORBIDDEN,
         title: t.text('spnego.errorTitle.policy'),
         message: t.html('spnego.refusal.policy'),
         background: t.html('spnego.background.policy'),
@@ -1019,7 +1047,7 @@ class SpnegoAuthn {
           ErrorPage.send(res, {
             t: t,
             chooser: ErrorPage.chooser(t, req),
-            status: 500,
+            status: HttpStatus.INTERNAL_SERVER_ERROR,
             title: t.text('spnego.errorTitle.failed'),
             message: t.html('spnego.refusal.failed'),
             background: t.html('spnego.background.failed'),

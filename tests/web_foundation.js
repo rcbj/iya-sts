@@ -46,6 +46,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const bunyan = require('bunyan');
+const HttpStatus = require('../common/http_status');
 
 const log = bunyan.createLogger({ name: 'web_foundation',
   level: process.env.STS_LOG_LEVEL || 'info' });
@@ -88,6 +89,13 @@ function childMain() {
     // end of the body. Everything else is the bytes it always was.
     const footer = require(ROOT_DIR + '/common/page_footer').html();
     const FOOTER_CSS = '<link rel="stylesheet" href="/web/footer.css">';
+    // AND THE BROWSER CHECK (#2220): `/web/browser-check.js` before the
+    // surface's script, its notice hidden after the opening markup, and the
+    // link to what this service needs from a browser at the end of the
+    // `<noscript>` — all three the shell writer's, in English here.
+    const CHECK = '<script src="/web/browser-check.js" defer></script>';
+    const NOTICE = ShellDocument.unsupportedNotice(null, {});
+    const SUPPORT = ShellDocument.supportLink(null);
     // THE CONSOLE'S SHELL AS `AdminConsole.shellDocument()` DREW IT BY HAND
     // BEFORE #570, copied as it was.
     const adminBefore = function (registered, elsewhere) {
@@ -106,9 +114,10 @@ function childMain() {
         'charset="utf-8"><meta name="viewport" content="width=device-width, ' +
         'initial-scale=1"><title>IYA STS admin</title>' +
         '<link rel="stylesheet" href="/admin/console.css">' + FOOTER_CSS +
-        (refused ? '' : '<script src="/admin/console.js" defer></script>') +
+        (refused ? '' : CHECK +
+                        '<script src="/admin/console.js" defer></script>') +
         '</head><body><div class="shell"><div class="main"><div ' +
-        'class="card"><h1>IYA STS admin</h1>' +
+        'class="card"><h1>IYA STS admin</h1>' + (refused ? '' : NOTICE) +
         (refused
           ? admin.warn(esc(registered.why || 'This console cannot sign ' +
                            'in at this address.'),
@@ -116,7 +125,8 @@ function childMain() {
           : '<noscript>' + admin.warn('This console is a script that runs ' +
               'in your browser and draws every page from <code>/admin-api' +
               '</code>; with scripts blocked there is nothing it can show.',
-              'Scripts are blocked') + '</noscript><p class="lede">' +
+              'Scripts are blocked') + SUPPORT +
+            '</noscript><p class="lede">' +
             'Signing in&hellip;</p>') +
         '</div></div></div>' + footer + '</body></html>\n';
     };
@@ -139,17 +149,18 @@ function childMain() {
         'content="width=device-width,initial-scale=1"><title>Your account — ' +
         'IYA STS</title><link rel="stylesheet" href="' + BASE +
         '/portal.css">' + FOOTER_CSS +
-        (refused ? '' : '<script src="' + BASE +
+        (refused ? '' : CHECK + '<script src="' + BASE +
                         '/portal.js" defer></script>') +
         '</head><body><div class="wrap"><div class="card">' +
-        '<h1>Your account</h1>' +
+        '<h1>Your account</h1>' + (refused ? '' : NOTICE) +
         (refused
           ? '<div class="err">' + kit.esc(registered.why ||
               'The portal cannot sign in at this address.') + '</div>'
           : '<noscript><div class="err">This portal is a script that runs ' +
             'in your browser and draws every page from <code>/account-api' +
             '</code>; with scripts blocked there is nothing it can show.' +
-            '</div></noscript><p class="sub">Loading&hellip;</p>') +
+            '</div>' + SUPPORT + '</noscript><p class="sub">Loading&hellip;' +
+            '</p>') +
         '</div></div>' + footer + '</body></html>\n';
     };
     const odd = 'https://h.example:8443/realm/a?x=1&y="q"\'<b>';
@@ -162,14 +173,22 @@ function childMain() {
       [{ ok: false }, { oauth: odd }]
     ];
     const shellDiffers = [];
+    // EACH TAG'S INTEGRITY AND NONCE (#2402) are one change since: a
+    // nonce differs per document, so both are taken out before comparing.
+    // THE LEAVING NOTICE'S REMEMBER SWITCH (#2982) is the other: on by
+    // default, so every shell that asks for the notice carries it.
+    const unmarked = function (html) {
+      return html.replace(/ integrity="sha384-[^"]+" nonce="[^"]+"/g, '')
+        .replace(' data-sts-leaving-remember="on"', '');
+    };
     shellCases.forEach(function (one, at) {
-      const a = admin.shellDocument(one[0], one[1]);
+      const a = unmarked(admin.shellDocument(one[0], one[1]));
       const b = adminBefore(one[0], one[1]);
       if (a !== b) {
         shellDiffers.push('console case ' + at + ': ' +
                           JSON.stringify([a.length, b.length]));
       }
-      const c = portal.shellDocument(one[0], one[1]);
+      const c = unmarked(portal.shellDocument(one[0], one[1]));
       const d = portalBefore(one[0], one[1]);
       if (c !== d) {
         shellDiffers.push('portal case ' + at + ': ' +
@@ -180,27 +199,35 @@ function childMain() {
          'A1. the console\'s and the portal\'s shells, drawn through ' +
          'ShellDocument, are to the byte what each drew by hand (' +
          shellCases.length + ' cases each)', shellDiffers.join('; '));
+    // The script-src is the set the shell was drawn with, which the route
+    // hands the policy too (#2402).
+    const drawnSet = ShellDocument.scripts();
+    admin.shellDocument({ ok: true }, {}, drawnSet);
+    const drawnSources = drawnSet.sources();
     const consoleBefore = app.contentSecurityPolicy({
-      'script-src': "'self'",
+      'script-src': drawnSources,
       'connect-src': "'self' https://as.example",
       // No 'unsafe-inline' since 2026-11-10 (shell_document.ts).
       'style-src': "'self'" });
     const portalPolicy = app.contentSecurityPolicy({
-      'script-src': "'self'",
+      'script-src': drawnSources,
       'connect-src': "'self' https://as.example",
       'style-src': "'self'",
       'img-src': "'self' data:" });
     const tried = ShellDocument.policy(app, {
       connect: ShellDocument.originsOf(['https://as.example/realm/a',
                                         '', 'https://as.example:443/x']),
-      csp: { 'frame-ancestors': '*', 'base-uri': '*' } });
+      csp: { 'frame-ancestors': '*', 'base-uri': '*' } }, drawnSet);
     note(ShellDocument.policy(app, {
            connect: ShellDocument.originsOf(['https://as.example/realm/a',
-                                             'https://as.example/b']) }) ===
+                                             'https://as.example/b']) },
+           drawnSet) ===
            consoleBefore &&
          ShellDocument.policy(app, {
            connect: ['https://as.example'],
-           csp: { 'img-src': "'self' data:" } }) === portalPolicy &&
+           csp: { 'img-src': "'self' data:" } }, drawnSet) ===
+           portalPolicy && /'nonce-/.test(drawnSources) &&
+           !/'self'/.test(drawnSources) &&
          /frame-ancestors 'none'/.test(tried) &&
          /base-uri 'none'/.test(tried) && !/frame-ancestors \*/.test(tried),
          'A2. a shell\'s policy is the one the hand code set, through ' +
@@ -365,7 +392,7 @@ function childMain() {
         iconSizes.push(icon[6 + i * 16] || 256);
       }
     }
-    note(iconRes.status === 200 &&
+    note(iconRes.status === HttpStatus.OK &&
          /^image\/x-icon/.test(iconRes.headers.get('content-type') || '') &&
          /max-age=86400/.test(iconRes.headers.get('cache-control') || '') &&
          iconSizes.indexOf(16) >= 0 && iconSizes.indexOf(32) >= 0,
@@ -383,10 +410,11 @@ function childMain() {
     let idxJson = null;
     try {
       idxJson = JSON.parse(idx.text);
-    } catch (e) {
+    } catch {
+      // Not JSON: the fallback below is what is read.
       idxJson = null;
     }
-    note(idx.status === 200 && /json/.test(idx.type) && !!idxJson &&
+    note(idx.status === HttpStatus.OK && /json/.test(idx.type) && !!idxJson &&
          idxJson.catalogs.length === i18n.catalogs().length &&
          idxJson.offered.length === i18n.offered().length &&
          idx.cache === 'no-cache' && idxOld.cache === 'no-cache' &&
@@ -400,9 +428,9 @@ function childMain() {
     const en = await get('/web/locales/authn/en.json?v=' + v,
                          { 'accept-encoding': 'gzip' });
     const overlay = await get('/web/locales/consoleKit/fr-CA.json');
-    note(en.status === 200 && en.encoding === 'gzip' &&
+    note(en.status === HttpStatus.OK && en.encoding === 'gzip' &&
          en.text === JSON.stringify(i18n.messagesOf('authn', 'en')) &&
-         overlay.status === 200 &&
+         overlay.status === HttpStatus.OK &&
          overlay.text === JSON.stringify(i18n.messagesOf('consoleKit',
                                                          'fr-CA')),
          'C2. a catalog file is what i18n loaded, compressed where asked, ' +
@@ -415,7 +443,7 @@ function childMain() {
                      '/web/locales/authn/..%2Fcatalogs.json',
                      '/web/locales/..%2F..%2Fpackage/en.json']) {
       const one = await get(p);
-      if (one.status !== 404 || one.cache !== 'no-store') {
+      if (one.status !== HttpStatus.NOT_FOUND || one.cache !== 'no-store') {
         refused.push(p + ' ' + one.status);
       }
     }
@@ -423,7 +451,7 @@ function childMain() {
          'C3. an unknown namespace, catalog or file name is a 404, and ' +
          'nothing is read by a requested name', refused.join(', '));
     const card = await get('/web/card.css', { 'accept-encoding': 'br' });
-    note(card.status === 200 && /text\/css/.test(card.type) &&
+    note(card.status === HttpStatus.OK && /text\/css/.test(card.type) &&
          card.encoding === 'br' && card.text === WebCardCss.CARD_CSS,
          'C4. /web/card.css is the card', JSON.stringify([card.status,
                                                          card.type]));
@@ -602,8 +630,14 @@ function childMain() {
         return n === 'action' ? '/demo/other' : null;
       }
     }, null);
-    note(one.env.document.body.innerHTML.indexOf('has no API operation') >= 0,
-         'E3. a form no operation mirrors is refused, not guessed');
+    // In the page's language since #2006: this page is drawn in French
+    // (`ui_locales=fr`), and so is the runtime's own refusal, which still
+    // names the control it refused.
+    note(one.env.document.body.innerHTML.indexOf(
+           'aucune opération d’API (/demo/other)') >= 0,
+         'E3. a form no operation mirrors is refused, not guessed, in the ' +
+         'page\'s language',
+         one.env.document.body.innerHTML.slice(0, 400));
     const two = await drive('/realm/acme/demo',
                             { 'data-sts-prefix': '/realm/acme' });
     const body2 = two.env.document.body.innerHTML;
@@ -655,7 +689,10 @@ async function run(t) {
   // by default since 2026-10-20, and A1 compares the shells with the ones
   // drawn by hand before #561, which carry no `data-sts-accounts`.
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   WF_ROOT: ROOT, WF_OUT: out,
                                   STS_AUTHN_MULTIPLE_ACCOUNTS: 'false' }),

@@ -20,7 +20,6 @@ serde.workspace = true
 serde_json.workspace = true
 sts-model-base = { path = "../sts-model-base" }
 sts-model-management-components-1 = { path = "../sts-model-management-components-1" }
-sts-model-management-components-2 = { path = "../sts-model-management-components-2" }
 sts-model-management-components-3 = { path = "../sts-model-management-components-3" }
 sts-model-management-components-4 = { path = "../sts-model-management-components-4" }
 

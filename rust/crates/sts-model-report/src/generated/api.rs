@@ -143,6 +143,18 @@ pub mod components {
         pub deleted: Option<String>,
     }
 
+    /// A refusal's sentence as a catalog message (#2006): its key in the `refusals`
+    /// catalogs and its parameters, a parameter that is words carried the same way.
+    /// The page draws it in its own language and falls back to the English in
+    /// `errors`.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct ErrorMessagesItem {
+        pub key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub params: Option<serde_json::Map<String, serde_json::Value>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Error {
@@ -150,6 +162,10 @@ pub mod components {
         pub error: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error_description: Option<String>,
+        /// One entry per sentence of `errors`, null where a sentence has no catalog
+        /// message (#2006).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub messages: Option<Vec<Option<ErrorMessagesItem>>>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -356,6 +372,38 @@ pub mod components {
         pub build_info: Option<String>,
     }
 
+    /// api names the caller. navigation also names the sign-on session.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum IndexOperationsItemTransactionType {
+        #[serde(rename = "api")]
+        Api,
+        #[serde(rename = "navigation")]
+        Navigation,
+    }
+
+    /// How a protected operation redeems a transaction identifier.
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct IndexOperationsItemTransaction {
+        /// api names the caller. navigation also names the sign-on session.
+        #[serde(rename = "type")]
+        pub type_: IndexOperationsItemTransactionType,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct IndexOperationsItem {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub method: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub path: Option<String>,
+        #[serde(rename = "operationId", default, skip_serializing_if = "Option::is_none")]
+        pub operation_id: Option<String>,
+        /// The transaction this operation redeems, or null when it redeems none.
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+        pub transaction: Option<Option<IndexOperationsItemTransaction>>,
+    }
+
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Index {
@@ -367,6 +415,10 @@ pub mod components {
         pub realms: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub version: Option<IndexVersion>,
+        /// Every operation, and the transaction it redeems, or null when it redeems
+        /// none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub operations: Option<Vec<IndexOperationsItem>>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -743,6 +795,17 @@ pub mod components {
         /// invalid_query; the other fields narrow an indexed read.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub anchored: Option<bool>,
+        /// True for a source only a report administrator may query (#2126):
+        /// auditEvents, authActivity and credentialHolders. A caller without
+        /// REPORT_ADMIN is refused a query, a job, a definition saved or run, and a
+        /// result downloaded over it, as forbidden (HTTP 403).
+        #[serde(rename = "adminOnly", default, skip_serializing_if = "Option::is_none")]
+        pub admin_only: Option<bool>,
+        /// Whether this caller may query the source: false where a query of it
+        /// would be refused for its source (#2126), so the page disables it. Absent
+        /// where the answer is not about a caller.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub usable: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub bounded: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1050,6 +1113,143 @@ pub mod get_signals {
     pub type Answer200 = crate::components::SignalPage;
 }
 
+/// Creates a transaction identifier
+pub mod post_report_transactions {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/report-api/transactions";
+    pub const OPERATION_ID: &str = "postReportTransactions";
+
+    /// The kind the operation declares.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum BodyType {
+        #[serde(rename = "api")]
+        Api,
+        #[serde(rename = "navigation")]
+        Navigation,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The protected operation the identifier is for.
+        pub operation: String,
+        /// The kind the operation declares.
+        #[serde(rename = "type")]
+        pub type_: BodyType,
+        /// Named only when that operation binds a resource.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub resource: Option<String>,
+        /// How long the identifier stays usable, in seconds. A short ask is raised
+        /// and a long ask is cut.
+        #[serde(rename = "ttlSeconds", default, skip_serializing_if = "Option::is_none")]
+        pub ttl_seconds: Option<i64>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+    pub enum Answer200Type {
+        #[serde(rename = "api")]
+        Api,
+        #[serde(rename = "navigation")]
+        Navigation,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        #[serde(rename = "transactionId")]
+        pub transaction_id: String,
+        #[serde(rename = "statusHandle")]
+        pub status_handle: String,
+        #[serde(rename = "type")]
+        pub type_: Answer200Type,
+        pub operation: String,
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+    }
+}
+
+/// Redeems a transaction identifier
+pub mod post_report_transactions_probe {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/report-api/transactions/probe";
+    pub const OPERATION_ID: &str = "postReportTransactionsProbe";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+    }
+}
+
+/// Redeems a transaction identifier bound to the sign-on session
+pub mod post_report_transactions_probe_navigation {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/report-api/transactions/probe-navigation";
+    pub const OPERATION_ID: &str = "postReportTransactionsProbeNavigation";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+    }
+}
+
+/// Revokes a transaction identifier before it is used
+pub mod post_report_transactions_revoke {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/report-api/transactions/revoke";
+    pub const OPERATION_ID: &str = "postReportTransactionsRevoke";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The status handle returned when the identifier was created.
+        #[serde(rename = "statusHandle")]
+        pub status_handle: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+    }
+}
+
+/// Reads a transaction by its status handle
+pub mod post_report_transactions_status {
+    pub const METHOD: &str = "POST";
+    pub const PATH: &str = "/report-api/transactions/status";
+    pub const OPERATION_ID: &str = "postReportTransactionsStatus";
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Body {
+        /// The status handle returned when the identifier was created.
+        #[serde(rename = "statusHandle")]
+        pub status_handle: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Answer200 {
+        pub ok: bool,
+        pub redemption: String,
+        pub outcome: Option<String>,
+        #[serde(rename = "type")]
+        pub type_: String,
+        pub operation: String,
+        #[serde(rename = "expiresAt")]
+        pub expires_at: String,
+        #[serde(rename = "redeemedAt")]
+        pub redeemed_at: Option<String>,
+        #[serde(rename = "finishedAt")]
+        pub finished_at: Option<String>,
+        #[serde(rename = "redemptionId")]
+        pub redemption_id: Option<String>,
+    }
+}
+
 /// Reads `value` as the JSON body of `operation_id`; `None` when the
 /// operation takes no JSON body.
 pub fn read_body(operation_id: &str, value: &serde_json::Value)
@@ -1061,6 +1261,9 @@ pub fn read_body(operation_id: &str, value: &serde_json::Value)
         "shareDefinition" => Some(serde_json::from_value::<share_definition::Body>(value.clone()).map(|_| ())),
         "queueJob" => Some(serde_json::from_value::<queue_job::Body>(value.clone()).map(|_| ())),
         "runQuery" => Some(serde_json::from_value::<run_query::Body>(value.clone()).map(|_| ())),
+        "postReportTransactions" => Some(serde_json::from_value::<post_report_transactions::Body>(value.clone()).map(|_| ())),
+        "postReportTransactionsRevoke" => Some(serde_json::from_value::<post_report_transactions_revoke::Body>(value.clone()).map(|_| ())),
+        "postReportTransactionsStatus" => Some(serde_json::from_value::<post_report_transactions_status::Body>(value.clone()).map(|_| ())),
         _ => None,
     }
 }
@@ -1094,6 +1297,11 @@ pub fn read_answer(operation_id: &str, status: u16, value: &serde_json::Value)
         ("getRealms", 200) => Some(serde_json::from_value::<get_realms::Answer200>(value.clone()).map(|_| ())),
         ("getSchedules", 200) => Some(serde_json::from_value::<get_schedules::Answer200>(value.clone()).map(|_| ())),
         ("getSignals", 200) => Some(serde_json::from_value::<get_signals::Answer200>(value.clone()).map(|_| ())),
+        ("postReportTransactions", 200) => Some(serde_json::from_value::<post_report_transactions::Answer200>(value.clone()).map(|_| ())),
+        ("postReportTransactionsProbe", 200) => Some(serde_json::from_value::<post_report_transactions_probe::Answer200>(value.clone()).map(|_| ())),
+        ("postReportTransactionsProbeNavigation", 200) => Some(serde_json::from_value::<post_report_transactions_probe_navigation::Answer200>(value.clone()).map(|_| ())),
+        ("postReportTransactionsRevoke", 200) => Some(serde_json::from_value::<post_report_transactions_revoke::Answer200>(value.clone()).map(|_| ())),
+        ("postReportTransactionsStatus", 200) => Some(serde_json::from_value::<post_report_transactions_status::Answer200>(value.clone()).map(|_| ())),
         _ => None,
     }
 }

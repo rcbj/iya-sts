@@ -60,6 +60,7 @@ const nodeCrypto = require("crypto");
 const xmldsig = require("./saml_xmldsig.js");
 const K = require("./oauth_wire_kit.js").kit(
   "sts_federation_encryption_codes");
+const HttpStatus = require('../../common/http_status');
 const S = require("./saml_wire_kit.js").samlKit(K);
 
 const log = K.log;
@@ -304,7 +305,8 @@ async function samlPost(w, inner, code) {
 function startsSession(r) {
   log.debug("Entering startsSession().");
   log.debug("Leaving startsSession().");
-  return (r.status === 302 || r.status === 303 || r.status === 200) &&
+  return (r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER ||
+          r.status === HttpStatus.OK) &&
     (r.headers.getSetCookie ? r.headers.getSetCookie() : []).some(
       function (c) {
         // `__Host-sts_session` in product, `sts_session` in development.
@@ -345,7 +347,8 @@ async function plaintext(w) {
     ? "REFUSED in product (401, STS-FED-0140)" : "accepted in development")),
   function () {
     if (w.product) {
-      assert.strictEqual(got.answer.status, 401, K.shown(got.answer));
+      assert.strictEqual(got.answer.status, HttpStatus.UNAUTHORIZED, K.shown(got
+        .answer));
       assert.ok(got.rose >= 1);
     } else {
       assert.ok(startsSession(got.answer), K.shown(got.answer));
@@ -358,10 +361,12 @@ async function plaintext(w) {
     ? "REFUSED in product (401, STS-FED-0140)" : "accepted in development")),
   function () {
     if (w.product) {
-      assert.strictEqual(got.answer.status, 401, K.shown(got.answer));
+      assert.strictEqual(got.answer.status, HttpStatus.UNAUTHORIZED, K.shown(got
+        .answer));
       assert.ok(got.rose >= 1);
     } else {
-      assert.ok(got.answer.status < 400, K.shown(got.answer));
+      assert.ok(got.answer.status < HttpStatus.BAD_REQUEST, K.shown(got
+        .answer));
     }
   });
   await relationship(w, "fec-bare", "saml2", "urn:test:fec-bare:" + K.STAMP,
@@ -408,7 +413,8 @@ async function fields(w) {
     K.check(tag(w, "3a. " + one[1] + "=" + one[2] + " on " + one[0] +
             " is refused (" + one[3] + "), no code in the answer"),
     function () {
-      assert.strictEqual(got.answer.status, 400, got.answer.text.slice(0,
+      assert.strictEqual(got.answer.status, HttpStatus.BAD_REQUEST, got.answer
+        .text.slice(0,
                                                                        200));
       assert.ok(got.rose >= 1, "no " + one[3] + " row");
       assert.ok(got.answer.text.indexOf(one[3]) < 0);
@@ -421,7 +427,7 @@ async function fields(w) {
   K.check(tag(w, "3b. a new key type issues a key of that type at once, " +
           "takes its default key management, and keeps the old key in its " +
           "grace"), function () {
-    assert.strictEqual(typed.status, 200, typed.text.slice(0, 200));
+    assert.strictEqual(typed.status, HttpStatus.OK, typed.text.slice(0, 200));
     assert.strictEqual((enc.keys || []).length, 2, JSON.stringify(enc)
       .slice(0, 400));
     assert.ok(/ec-p256/.test(JSON.stringify(enc.keys[0]) +
@@ -451,7 +457,8 @@ async function decryption(w) {
     K.check(tag(w, "4b. " + cipher + " / " + transport + " on a real " +
             "ciphertext is refused 401 (STS-FED-0139), no session"),
     function () {
-      assert.strictEqual(got.answer.status, 401, K.shown(got.answer));
+      assert.strictEqual(got.answer.status, HttpStatus.UNAUTHORIZED, K.shown(got
+        .answer));
       assert.ok(got.rose >= 1);
       assert.ok(!startsSession(got.answer));
     });
@@ -470,8 +477,10 @@ async function decryption(w) {
   };
   K.check(tag(w, "4c. a wrong key and an altered ciphertext are each " +
           "refused 401 (STS-FED-0138) and read the same"), function () {
-    assert.strictEqual(wrong.answer.status, 401, K.shown(wrong.answer));
-    assert.strictEqual(altered.answer.status, 401, K.shown(altered.answer));
+    assert.strictEqual(wrong.answer.status, HttpStatus.UNAUTHORIZED, K
+      .shown(wrong.answer));
+    assert.strictEqual(altered.answer.status, HttpStatus.UNAUTHORIZED, K
+      .shown(altered.answer));
     assert.ok(wrong.rose >= 1 && altered.rose >= 1);
     assert.strictEqual(strip(wrong.answer.text).length > 0, true);
     assert.ok(/could not be decrypted/.test(wrong.answer.text) &&
@@ -491,7 +500,7 @@ async function jwe(w) {
           "to the published key signs in"), function () {
     assert.ok(w.encJwk.kid && w.encJwk.kty === "EC" && !w.encJwk.d,
               JSON.stringify(w.encJwk));
-    assert.ok(got.answer.status < 400, K.shown(got.answer));
+    assert.ok(got.answer.status < HttpStatus.BAD_REQUEST, K.shown(got.answer));
   });
   for (const extra of [{ enc: "A128CBC-HS256" }, { alg: "RSA1_5" }]) {
     got = await oidcPost(w, function (s) {
@@ -499,7 +508,8 @@ async function jwe(w) {
     }, "STS-FED-0139");
     K.check(tag(w, "5b. " + (extra.enc || extra.alg) + " is refused 401 " +
             "(STS-FED-0139)"), function () {
-      assert.strictEqual(got.answer.status, 401, K.shown(got.answer));
+      assert.strictEqual(got.answer.status, HttpStatus.UNAUTHORIZED, K.shown(got
+        .answer));
       assert.ok(got.rose >= 1);
     });
   }
@@ -510,7 +520,8 @@ async function jwe(w) {
   }, "STS-FED-0138");
   K.check(tag(w, "5c. a JWE to another key under our kid is refused 401 " +
           "(STS-FED-0138)"), function () {
-    assert.strictEqual(got.answer.status, 401, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.UNAUTHORIZED, K.shown(got
+      .answer));
     assert.ok(got.rose >= 1);
   });
   got = await oidcPost(w, function (s) {
@@ -518,7 +529,8 @@ async function jwe(w) {
   }, "STS-FED-0137");
   K.check(tag(w, "5d. a kid naming no key held is STS-FED-0137"),
           function () {
-            assert.ok(got.answer.status >= 400, K.shown(got.answer));
+            assert.ok(got.answer.status >= HttpStatus.BAD_REQUEST, K.shown(got
+              .answer));
             assert.ok(got.rose >= 1);
           });
   got = await oidcPost(w, function () {
@@ -526,7 +538,8 @@ async function jwe(w) {
   }, "STS-FED-0141");
   K.check(tag(w, "5e. a JWE with nothing signed inside is refused 401 " +
           "(STS-FED-0141)"), function () {
-    assert.strictEqual(got.answer.status, 401, K.shown(got.answer));
+    assert.strictEqual(got.answer.status, HttpStatus.UNAUTHORIZED, K.shown(got
+      .answer));
     assert.ok(got.rose >= 1);
   });
   log.debug("Leaving jwe().");
@@ -549,7 +562,8 @@ async function rotation(w) {
   const fresh = await toKey(second);
   K.check(tag(w, "6a. a rotation publishes a new key, which decrypts, and " +
           "the key it replaced still decrypts in its grace"), function () {
-    assert.strictEqual(rotated.status, 200, rotated.text.slice(0, 200));
+    assert.strictEqual(rotated.status, HttpStatus.OK, rotated.text.slice(0,
+      200));
     assert.notStrictEqual(second, first);
     assert.ok(startsSession(fresh.answer), K.shown(fresh.answer));
     assert.ok(startsSession(inGrace.answer), K.shown(inGrace.answer));
@@ -559,14 +573,16 @@ async function rotation(w) {
   const old = await toKey(first, "STS-FED-0138");
   K.check(tag(w, "6b. a key two rotations old decrypts nothing (401, " +
           "STS-FED-0138)"), function () {
-    assert.strictEqual(old.answer.status, 401, K.shown(old.answer));
+    assert.strictEqual(old.answer.status, HttpStatus.UNAUTHORIZED, K.shown(old
+      .answer));
     assert.ok(old.rose >= 1);
   });
   await K.sleep(3000);
   const past = await toKey(second);
   K.check(tag(w, "6c. past its grace the replaced key decrypts nothing, " +
           "before any job has run"), function () {
-    assert.strictEqual(past.answer.status >= 400, true, K.shown(past.answer));
+    assert.strictEqual(past.answer.status >= HttpStatus.BAD_REQUEST, true, K
+      .shown(past.answer));
     assert.ok(!startsSession(past.answer));
   });
   await K.unset(w.SP, "federation.encryptionKeyGraceS");
@@ -575,7 +591,7 @@ async function rotation(w) {
   });
   K.check(tag(w, "6d. SAML 1.1 has no key to rotate (400, STS-FED-0144)"),
           function () {
-            assert.strictEqual(refused.answer.status, 400,
+            assert.strictEqual(refused.answer.status, HttpStatus.BAD_REQUEST,
                                refused.answer.text.slice(0, 200));
             assert.ok(refused.rose >= 1);
           });

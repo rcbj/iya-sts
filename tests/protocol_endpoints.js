@@ -39,6 +39,7 @@ const fs = require('fs');
 const childProcess = require('child_process');
 const log = require('bunyan').createLogger({ name: 'protocol_endpoints',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -49,6 +50,9 @@ const ROOT = path.join(__dirname, '..');
 function childMain() {
   /* eslint-disable no-console */
   const ROOT_DIR = process.env.PE_ROOT;
+  // An address compared by parsing it (`protocol/url_match.js`),
+  // required here: this function runs in a child of its own.
+  const urls = require(ROOT_DIR + '/tests/protocol/url_match.js');
   const OUT = process.env.PE_OUT;
   const http = require('http');
   const findings = [];
@@ -126,7 +130,7 @@ function childMain() {
         if (row.name === row.route) {
           undescribed.push(page + ' ' + row.route);
         }
-        if (row.url.indexOf(base + '/') !== 0 || /\/:/.test(row.url)) {
+        if (!urls.isUnder(row.url, base + '/') || /\/:/.test(row.url)) {
           notConcrete.push(page + ' ' + row.url);
         }
       });
@@ -175,7 +179,7 @@ function childMain() {
       const outside = [];
       table.pages().forEach(function (page) {
         table.forPage(fakeReq(page), page).forEach(function (row) {
-          if (row.route && row.url.indexOf(prefix) !== 0) {
+          if (row.route && !urls.isUnder(row.url, prefix)) {
             outside.push(page + ' ' + row.url);
           }
         });
@@ -320,7 +324,7 @@ function childMain() {
       protocol: 'http', headers: {}, get: function () {
         return '127.0.0.1:' + port;
       } }, '/admin/saml2');
-    note(mirrored.status === 200 && mirrored.json &&
+    note(mirrored.status === HttpStatus.OK && mirrored.json &&
          JSON.stringify(mirrored.json.protocolEndpoints) ===
          JSON.stringify(expected),
          'GET /admin-api/saml2, which mirrors the page, answers the same ' +
@@ -331,14 +335,14 @@ function childMain() {
       protocol: 'http', headers: {}, get: function () {
         return '127.0.0.1:' + port;
       } }, '/admin/vc');
-    note(vcMirror.status === 200 && vcMirror.json &&
+    note(vcMirror.status === HttpStatus.OK && vcMirror.json &&
          JSON.stringify(vcMirror.json.protocolEndpoints) ===
          JSON.stringify(vcExpected),
          'GET /admin-api/credential-claims mirrors the combined VC page and ' +
          'answers its endpoint list', 'status ' + vcMirror.status + ' ' +
          (vcMirror.parseError || ''));
     const plain = await fetchJson(port, '/admin-api/users');
-    note(plain.status === 200 && plain.json &&
+    note(plain.status === HttpStatus.OK && plain.json &&
          !('protocolEndpoints' in plain.json),
          'and an operation mirroring a page outside Protocols does not',
          'status ' + plain.status);
@@ -352,7 +356,8 @@ function childMain() {
     const drawn = await require(ROOT_DIR + '/tests/tools/console_page.js')
       .consolePage(ROOT_DIR).draw('/admin/saml2', {});
     const endpointsAt = drawn.html.indexOf('<h2>Endpoints</h2>');
-    note(drawn.status === 200 && Array.isArray(drawn.json.protocolEndpoints) &&
+    note(drawn.status === HttpStatus.OK && Array.isArray(drawn.json
+      .protocolEndpoints) &&
          drawn.json.protocolEndpoints.length > 0 && endpointsAt >= 0 &&
          endpointsAt <= drawn.html.indexOf('<h2') &&
          drawn.json.protocolEndpoints.every(function (row) {
@@ -372,7 +377,8 @@ function childMain() {
         }).on('error', reject);
     });
     const csp = String(shell.headers['content-security-policy'] || '');
-    note(shell.statusCode === 200 && /script-src 'self'/.test(csp) &&
+    note(shell.statusCode === HttpStatus.OK &&
+         /script-src 'nonce-[\w-]+'( 'sha384-[\w+/=]+')+/.test(csp) &&
          !/unsafe-inline/.test(csp.replace(/style-src[^;]*/, '')) &&
          /frame-ancestors 'none'/.test(csp) && /base-uri 'none'/.test(csp),
          'F1. the console\'s document is served script-src \'self\', never ' +
@@ -401,7 +407,10 @@ function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   ADMIN_API_AUTH_REQUIRED: 'false',
                                   PE_ROOT: ROOT, PE_OUT: out }),

@@ -128,9 +128,16 @@ async function inProcess(t) {
   t.equal(new Date(tbs.validity.notAfter.iso).getTime(),
           new Date(node.validTo).getTime(),
           'notAfter is the date OpenSSL reads');
-  t.equal(tbs.subjectPublicKeyInfo.key.modulusBits,
-          node.publicKey.asymmetricKeyDetails.modulusLength,
-          'the RSA modulus size is the one OpenSSL reads');
+  // Whichever the key is (EC P-384 by default since #2529): an RSA key's
+  // modulus size or an EC key's curve, as OpenSSL reads it. Not both
+  // undefined, which would compare equal and check nothing.
+  const keyFacts = tbs.subjectPublicKeyInfo.key;
+  const nodeFacts = node.publicKey.asymmetricKeyDetails;
+  t.check(nodeFacts.modulusLength
+    ? keyFacts.modulusBits === nodeFacts.modulusLength
+    : (!!nodeFacts.namedCurve && keyFacts.namedCurve === nodeFacts.namedCurve),
+          'the RSA modulus size, or the EC curve, is the one OpenSSL reads',
+          JSON.stringify(keyFacts) + ' vs ' + JSON.stringify(nodeFacts));
   t.check(tbs.version.value === 3 && tbs.version.encoded === 2,
           'a v3 certificate, encoded as the integer 2');
   t.check(tbs.subject.attributes.some(function (one) {
@@ -141,9 +148,16 @@ async function inProcess(t) {
           tbs.signature.oid === described.fields.signatureAlgorithm.oid,
           'the signature algorithm inside tbsCertificate and outside it are ' +
           'both reported, and agree');
-  t.check(described.fields.signatureValue.octets === 256 &&
-          described.fields.signatureValue.hex.length === 512,
-          'the signature value is carried whole — 256 octets for RSA-2048');
+  // The length pkijs reads from the DER, not a constant: the JOSE CA is
+  // signed by an EC P-384 Intermediate on a new install since #2529, whose
+  // DER ECDSA signature varies in length by a byte or two.
+  const pkijs = require('pkijs');
+  const derSignature = pkijs.Certificate.fromBER(new Uint8Array(
+    node.raw)).signatureValue.valueBlock.valueHexView.length;
+  t.check(described.fields.signatureValue.octets === derSignature &&
+          described.fields.signatureValue.hex.length === 2 * derSignature,
+          'the signature value is carried whole — every octet the DER holds',
+          described.fields.signatureValue.octets + ' vs ' + derSignature);
   t.check(tbs.validity.notBefore.type === 'UTCTime',
           'each validity bound says which ASN.1 time type it is written in');
   const ski = tbs.extensions.filter(function (one) {
@@ -294,7 +308,83 @@ async function inProcess(t) {
   t.check(JSON.stringify(list).indexOf('PRIVATE KEY') < 0 &&
           JSON.stringify(rootView).indexOf('PRIVATE KEY') < 0,
           'no private key is anywhere in the list or the details');
+  await otherNodesListener(t, views, details, errorCodes);
   log.debug("Leaving inProcess().");
+}
+
+// ---------------------------------------------------------------------------
+// C2. ANOTHER CLUSTER NODE'S LISTENER LEAF (2026-11-24, GitHub Actions run
+// 45326782254's `cluster` mode): `/admin/crypto-metadata` drawn by node A
+// linked A's own listener certificate, the details view was answered by node
+// B, and B refused it STS-ADMIN-0641 — B holds only its own listener row.
+// The other node's leaf comes off the membership (#248's
+// `listenerCertificatesOfLiveNodes()`), and a miss reads the membership once
+// more before it is a refusal, because a request worker's last read may
+// predate the other node's re-issued leaf. A stand-in cluster module hands
+// the leaf over only once `refreshState()` has run, which is that case.
+// ---------------------------------------------------------------------------
+async function otherNodesListener(t, views, details, errorCodes) {
+  log.debug("Entering otherNodesListener().");
+  t.log.info('=== C2. another cluster node\'s listener certificate ===');
+  const leaf = await selfSigned([{ name: 'CN', value: 'sts-lb' },
+                                 { name: 'O', value: 'node-a' }]);
+  const leafFp = details.fingerprintOf(leaf);
+  const b64 = leaf.replace(/-----(BEGIN|END) CERTIFICATE-----/g, '')
+    .replace(/\s+/g, '');
+  const membership = { enabled: true, read: false, reads: 0 };
+  const cluster = {
+    enabled: function () {
+      log.debug("Entering enabled().");
+      log.debug("Leaving enabled().");
+      return membership.enabled;
+    },
+    refreshState: function () {
+      log.debug("Entering refreshState().");
+      membership.read = true;
+      membership.reads += 1;
+      log.debug("Leaving refreshState().");
+      return Promise.resolve({ nodes: [] });
+    },
+    listenerCertificatesOfLiveNodes: function () {
+      log.debug("Entering listenerCertificatesOfLiveNodes().");
+      log.debug("Leaving listenerCertificatesOfLiveNodes().");
+      return membership.read ? [b64] : [];
+    }
+  };
+  const nodeB = new views.CertificateViews(Object.assign(
+    views.CertificateViews.defaultDeps(), {
+      loadCluster: function () {
+        return cluster;
+      }
+    }));
+  const seen = await nodeB.detailsView(null, leafFp);
+  t.check(seen.ok && membership.reads === 1 &&
+          seen.appearances.some(function (one) {
+            return one.where === 'tls' && /another cluster node/.test(
+              one.label);
+          }),
+          'ANOTHER NODE\'S LISTENER LEAF OPENS HERE: not in the state this ' +
+          'process last read, found once the membership was read again, and ' +
+          'said to be another cluster node\'s',
+          JSON.stringify(seen.appearances || seen.errors || seen));
+  const listed = nodeB.listView({ query: { per: '500' } });
+  t.check(listed.certificates.some(function (one) {
+    return one.fingerprint === leafFp;
+  }), 'and the list holds it, from the state already read');
+  const before = membership.reads;
+  const unknown = await nodeB.detailsView(null, 'f'.repeat(64));
+  t.check(!unknown.ok && errorCodes.codeOf(unknown) === 'STS-ADMIN-0641' &&
+          membership.reads === before + 1,
+          'a fingerprint no node presents is still refused, after one ' +
+          'more read of the membership');
+  membership.enabled = false;
+  membership.read = false;
+  const alone = await nodeB.detailsView(null, leafFp);
+  t.check(!alone.ok && errorCodes.codeOf(alone) === 'STS-ADMIN-0641' &&
+          membership.reads === before + 1,
+          'with no cluster nothing is read, and nothing but this ' +
+          'process\'s own certificates opens');
+  log.debug("Leaving otherNodesListener().");
 }
 
 // ---------------------------------------------------------------------------
@@ -379,10 +469,12 @@ function theRenderer(t, got) {
           /Subject unique ID/.test(html) && /BEGIN CERTIFICATE/.test(html),
           'the trust chain, the tbsCertificate fields, the extensions and ' +
           'the PEM are all in it');
-  t.check(/href="\/admin\/pki\?certificate=[0-9a-f]{64}&amp;from=pki-tree"/
-            .test(got.link) && got.badLink === '',
-          'the opening link carries the fingerprint and the section, and a ' +
-          'value that is not a fingerprint draws no link at all');
+  const openLink = /href="\/admin\/pki\?certificate=[0-9a-f]{64}/
+    .test(got.link) && /&amp;from=pki-tree#pki-tree"/.test(got.link);
+  t.check(openLink && got.badLink === '',
+          'the opening link carries the fingerprint, the section and that ' +
+          'section\'s fragment, and a value that is not a fingerprint draws ' +
+          'no link at all');
   t.check(/Certificate not available/.test(got.refused) &&
           /Not held here\./.test(got.refused) &&
           /href="\/admin\/crypto-metadata"/.test(got.refused) &&

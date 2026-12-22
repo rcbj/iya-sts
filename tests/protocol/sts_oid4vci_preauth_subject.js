@@ -31,13 +31,18 @@
 // OWNED HERE (local: true): this repository's credential issuer.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 // The sign-in screen over `/authn-api` (#571).
 const authnSignin = require("./authn_signin");
+const ownPassword = require("./own_password");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
 const portal = require("./portal_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -133,7 +138,7 @@ function postForm(url, fields) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -194,20 +199,20 @@ async function follow(b, path, stopAt) {
   log.debug("Entering follow(). " + path);
   let r = await b.go("GET", path);
   for (let n = 0; n < 16; n += 1) {
-    if (stopAt && r.location.indexOf(stopAt) === 0) {
+    if (stopAt && urls.isAt(r.location, stopAt)) {
       break;
     }
     // THE SIGN-IN SCREEN IS A STATIC PAGE OVER `/authn-api` SINCE #571:
     // signed in through the one helper, with this browser's jar, where the
     // flow is sent to it; the answer is read as the form's 303 was.
-    if ((r.status === 302 || r.status === 303) &&
+    if ((r.status === HttpStatus.FOUND || r.status === HttpStatus.SEE_OTHER) &&
         /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/.test(r.location)) {
       r = await authnSignin.signInWithJar(base, r.location,
         { action: "login", username: HOLDER, password: PASSWORD }, b.jar,
         { headers: { "User-Agent": AGENT } });
       continue;
     }
-    if (r.status !== 302 && r.status !== 303) {
+    if (r.status !== HttpStatus.FOUND && r.status !== HttpStatus.SEE_OTHER) {
       break;
     }
     r = await b.go("GET", r.location);
@@ -234,14 +239,15 @@ async function idTokenOf(b) {
       .digest("base64url"), code_challenge_method: "S256" };
   const r = await follow(b, R + "/oauth2/authorize?" + form(params),
                          REDIRECT);
-  const code = r.location.indexOf(REDIRECT) === 0
+  const code = urls.isAt(r.location, REDIRECT)
     ? new URL(r.location).searchParams.get("code") : "";
   assert.ok(code, "the code flow reaches the client: " + r.status + " " +
             r.location + " " + r.text.slice(0, 300));
   const redeemed = await postForm(base + "/oauth2/token", {
     grant_type: "authorization_code", code: code, redirect_uri: REDIRECT,
     client_id: CLIENT, client_secret: SECRET, code_verifier: verifier });
-  assert.strictEqual(redeemed.status, 200, redeemed.raw.slice(0, 300));
+  assert.strictEqual(redeemed.status, HttpStatus.OK, redeemed.raw.slice(0,
+    300));
   assert.ok(redeemed.body.id_token, "an ID Token: " +
             redeemed.raw.slice(0, 300));
   log.debug("Leaving idTokenOf().");
@@ -258,7 +264,7 @@ async function portalOffer() {
                                                 { password: PASSWORD });
   const made = await client.act("/portal/wallet",
     { configuration: "IdentityCredential", mode: "cross-device" });
-  assert.ok(made.status === 200 && made.json && made.json.offer,
+  assert.ok(made.status === HttpStatus.OK && made.json && made.json.offer,
             "the portal's offer: " + made.status + " " +
             made.text.slice(0, 300));
   const offer = made.json.offer;
@@ -293,9 +299,17 @@ async function test() {
   log.info("=== 1. " + HOLDER + " signs in, then makes the offer on " +
            "/portal/wallet ===");
   await ok(api + "/users/create", { username: HOLDER, invent: false,
-    credential: "password", password: PASSWORD,
+    credential: "password", password: ownPassword.temporaryFor(PASSWORD),
     attributes: { cn: "VCI " + HOLDER, givenName: "VCI", sn: "Holder",
                   mail: HOLDER + "@vci158.test" } }, "created " + HOLDER);
+  // THE PASSWORD IS THE PERSON'S OWN (#2160): a typed one is temporary in
+  // product, so the holder chooses PASSWORD at the sign-in screen
+  // (`own_password.js`; in development it is simply set).
+  await ownPassword.ownPassword(base, HOLDER, PASSWORD,
+    function (who, value) {
+      return postJson(api + "/users/set-password",
+                      { user: who, password: value });
+    });
   let idToken = await idTokenOf(b);
   const offer = await portalOffer();
 
@@ -304,7 +318,8 @@ async function test() {
     grant_type: PRE_AUTH, "pre-authorized_code": offer.code,
     tx_code: offer.txCode });
   check("the pre-authorized code is redeemed with no client_id", function () {
-    assert.strictEqual(redeemed.status, 200, redeemed.raw.slice(0, 400));
+    assert.strictEqual(redeemed.status, HttpStatus.OK, redeemed.raw.slice(0,
+      400));
     assert.ok(redeemed.body && redeemed.body.access_token,
               redeemed.raw.slice(0, 400));
   });

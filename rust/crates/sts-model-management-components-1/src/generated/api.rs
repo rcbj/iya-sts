@@ -37,6 +37,24 @@ pub enum ApiIndexOperationsItemKind {
     Console,
 }
 
+/// api names the caller. navigation also names the sign-on session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ApiIndexOperationsItemTransactionType {
+    #[serde(rename = "api")]
+    Api,
+    #[serde(rename = "navigation")]
+    Navigation,
+}
+
+/// How a protected operation redeems a transaction identifier.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApiIndexOperationsItemTransaction {
+    /// api names the caller. navigation also names the sign-on session.
+    #[serde(rename = "type")]
+    pub type_: ApiIndexOperationsItemTransactionType,
+}
+
 /// One operation.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -59,6 +77,9 @@ pub struct ApiIndexOperationsItem {
     /// console's own operations (#454); present only where there are any.
     #[serde(rename = "drawnOn", default, skip_serializing_if = "Option::is_none")]
     pub drawn_on: Option<Vec<String>>,
+    /// The transaction this operation redeems, or null when it redeems none.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub transaction: Option<Option<ApiIndexOperationsItemTransaction>>,
 }
 
 /// What this API is, where its document is, and every operation it offers.
@@ -744,6 +765,38 @@ pub struct ApplicationListPageV1ConfigObservedOauthAllowedTokenResponseTypes {
     pub waived: Option<bool>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ApplicationListPageV1ConfigObservedUndeclaredClientScopesSetting {
+    #[serde(rename = "openid")]
+    Openid,
+    #[serde(rename = "identity")]
+    Identity,
+    #[serde(rename = "legacy")]
+    Legacy,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplicationListPageV1ConfigObservedUndeclaredClientScopes {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setting: Option<ApplicationListPageV1ConfigObservedUndeclaredClientScopesSetting>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scopes: Option<Vec<String>>,
+    #[serde(rename = "credentialScopes", default, skip_serializing_if = "Option::is_none")]
+    pub credential_scopes: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enforced: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplicationListPageV1ConfigObservedEmptyResponseModes {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub derived: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modes: Option<Vec<String>>,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApplicationListPageV1ConfigObserved {
@@ -767,6 +820,10 @@ pub struct ApplicationListPageV1ConfigObserved {
     pub saml_observed_signing_certificate: Option<ApplicationListPageV1ConfigObservedSamlObservedSigningCertificate>,
     #[serde(rename = "oauthAllowedTokenResponseTypes", default, skip_serializing_if = "Option::is_none")]
     pub oauth_allowed_token_response_types: Option<ApplicationListPageV1ConfigObservedOauthAllowedTokenResponseTypes>,
+    #[serde(rename = "undeclaredClientScopes", default, skip_serializing_if = "Option::is_none")]
+    pub undeclared_client_scopes: Option<ApplicationListPageV1ConfigObservedUndeclaredClientScopes>,
+    #[serde(rename = "emptyResponseModes", default, skip_serializing_if = "Option::is_none")]
+    pub empty_response_modes: Option<ApplicationListPageV1ConfigObservedEmptyResponseModes>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -889,6 +946,11 @@ pub struct ApplicationListPageV1AccessTypesItem {
     pub validate: Option<()>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
+    /// What a write would refuse of this stored definition today (#2220): a
+    /// schema outside the keyword subset, or a pattern of the exponential
+    /// shape. Empty when a write accepts it; the definition is used either way.
+    #[serde(rename = "schemaProblem", default, skip_serializing_if = "Option::is_none")]
+    pub schema_problem: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub actions: Option<Option<Vec<serde_json::Value>>>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
@@ -1177,6 +1239,11 @@ pub struct ApplicationListPageV1Did {
     pub methods: Option<Vec<ApplicationListPageV1DidMethodsItem>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origins: Option<Vec<String>>,
+    /// The algorithms *Generate a key pair* offers now (#2714): ES256, ES384
+    /// and EdDSA, and the ML-DSA sets and JOSE composites while
+    /// keys.postQuantumSigning is on.
+    #[serde(rename = "keyAlgorithms", default, skip_serializing_if = "Option::is_none")]
+    pub key_algorithms: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1608,6 +1675,130 @@ pub struct ApplicationListPageV1CredentialsStored {
     pub rule: Option<String>,
 }
 
+/// A certificate as the WS-Trust decryption key pair section draws it (#1668):
+/// subject, issuer, serial, validity, key type and size, keyUsage (null where
+/// the extension is absent), the SHA-256 thumbprint (base64url) and the X.509
+/// Token Profile `#ThumbprintSHA1` (base64) a requester's EncryptedKey may name
+/// it by; `unreadable` instead when it does not parse.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplicationListPageV1CredentialsWstrustDecryptionCertificate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer: Option<String>,
+    #[serde(rename = "serialHex", default, skip_serializing_if = "Option::is_none")]
+    pub serial_hex: Option<String>,
+    #[serde(rename = "notBefore", default, skip_serializing_if = "Option::is_none")]
+    pub not_before: Option<String>,
+    #[serde(rename = "notAfter", default, skip_serializing_if = "Option::is_none")]
+    pub not_after: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expired: Option<bool>,
+    #[serde(rename = "selfSigned", default, skip_serializing_if = "Option::is_none")]
+    pub self_signed: Option<bool>,
+    #[serde(rename = "keyType", default, skip_serializing_if = "Option::is_none")]
+    pub key_type: Option<String>,
+    #[serde(rename = "keyDetail", default, skip_serializing_if = "Option::is_none")]
+    pub key_detail: Option<String>,
+    #[serde(rename = "keyUsage", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub key_usage: Option<Option<Vec<String>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbprint: Option<String>,
+    #[serde(rename = "thumbprintSha1", default, skip_serializing_if = "Option::is_none")]
+    pub thumbprint_sha1: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreadable: Option<String>,
+}
+
+/// A certificate as the WS-Trust decryption key pair section draws it (#1668):
+/// subject, issuer, serial, validity, key type and size, keyUsage (null where
+/// the extension is absent), the SHA-256 thumbprint (base64url) and the X.509
+/// Token Profile `#ThumbprintSHA1` (base64) a requester's EncryptedKey may name
+/// it by; `unreadable` instead when it does not parse.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplicationListPageV1CredentialsWstrustDecryptionChainItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer: Option<String>,
+    #[serde(rename = "serialHex", default, skip_serializing_if = "Option::is_none")]
+    pub serial_hex: Option<String>,
+    #[serde(rename = "notBefore", default, skip_serializing_if = "Option::is_none")]
+    pub not_before: Option<String>,
+    #[serde(rename = "notAfter", default, skip_serializing_if = "Option::is_none")]
+    pub not_after: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expired: Option<bool>,
+    #[serde(rename = "selfSigned", default, skip_serializing_if = "Option::is_none")]
+    pub self_signed: Option<bool>,
+    #[serde(rename = "keyType", default, skip_serializing_if = "Option::is_none")]
+    pub key_type: Option<String>,
+    #[serde(rename = "keyDetail", default, skip_serializing_if = "Option::is_none")]
+    pub key_detail: Option<String>,
+    #[serde(rename = "keyUsage", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub key_usage: Option<Option<Vec<String>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbprint: Option<String>,
+    #[serde(rename = "thumbprintSha1", default, skip_serializing_if = "Option::is_none")]
+    pub thumbprint_sha1: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreadable: Option<String>,
+}
+
+/// The four attributes that hold the key pair.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplicationListPageV1CredentialsWstrustDecryptionAttributes {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<String>,
+    #[serde(rename = "privateKey", default, skip_serializing_if = "Option::is_none")]
+    pub private_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+/// An application's own WS-Trust decryption key pair (#1668): whether it holds
+/// one, where it came from (`issued` or `uploaded`), the certificate (PEM, to
+/// give a requester) and its chain, whether the private key is held and sealed
+/// at rest — never the key — and what an issue would make: whether the realm
+/// has a certificate authority, the key types, the default, and the common
+/// name.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplicationListPageV1CredentialsWstrustDecryption {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<bool>,
+    #[serde(rename = "wstrustDeclared", default, skip_serializing_if = "Option::is_none")]
+    pub wstrust_declared: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub certificate: Option<Option<ApplicationListPageV1CredentialsWstrustDecryptionCertificate>>,
+    #[serde(rename = "certificatePem", default, skip_serializing_if = "Option::is_none")]
+    pub certificate_pem: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<Vec<ApplicationListPageV1CredentialsWstrustDecryptionChainItem>>,
+    #[serde(rename = "privateKeyHeld", default, skip_serializing_if = "Option::is_none")]
+    pub private_key_held: Option<bool>,
+    #[serde(rename = "sealedAtRest", default, skip_serializing_if = "Option::is_none")]
+    pub sealed_at_rest: Option<bool>,
+    #[serde(rename = "caAvailable", default, skip_serializing_if = "Option::is_none")]
+    pub ca_available: Option<bool>,
+    #[serde(rename = "keyAlgorithms", default, skip_serializing_if = "Option::is_none")]
+    pub key_algorithms: Option<Vec<String>>,
+    #[serde(rename = "defaultKeyAlg", default, skip_serializing_if = "Option::is_none")]
+    pub default_key_alg: Option<String>,
+    #[serde(rename = "commonName", default, skip_serializing_if = "Option::is_none")]
+    pub common_name: Option<String>,
+    /// The four attributes that hold the key pair.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attributes: Option<ApplicationListPageV1CredentialsWstrustDecryptionAttributes>,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApplicationListPageV1Credentials {
@@ -1627,6 +1818,14 @@ pub struct ApplicationListPageV1Credentials {
     pub signing: Option<ApplicationListPageV1CredentialsSigning>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stored: Option<ApplicationListPageV1CredentialsStored>,
+    /// An application's own WS-Trust decryption key pair (#1668): whether it
+    /// holds one, where it came from (`issued` or `uploaded`), the certificate
+    /// (PEM, to give a requester) and its chain, whether the private key is
+    /// held and sealed at rest — never the key — and what an issue would make:
+    /// whether the realm has a certificate authority, the key types, the
+    /// default, and the common name.
+    #[serde(rename = "wstrustDecryption", default, skip_serializing_if = "Option::is_none")]
+    pub wstrust_decryption: Option<ApplicationListPageV1CredentialsWstrustDecryption>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3905,6 +4104,19 @@ pub struct ApplicationListPageV1Krb5Across {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ApplicationListPageV1PepRoutesItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pep: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mechanisms: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ApplicationListPageV1 {
     /// What each attribute of the entry is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3964,6 +4176,21 @@ pub struct ApplicationListPageV1 {
     pub ownership: Option<ApplicationListPageV1Ownership>,
     #[serde(rename = "krb5Across", default, skip_serializing_if = "Option::is_none")]
     pub krb5_across: Option<ApplicationListPageV1Krb5Across>,
+    /// The routes of this realm's remote PEPs that front this application
+    /// (#1760): which PEP, which route, its path and mechanisms — the reference
+    /// only.
+    #[serde(rename = "pepRoutes", default, skip_serializing_if = "Option::is_none")]
+    pub pep_routes: Option<Vec<ApplicationListPageV1PepRoutesItem>>,
+    /// The embedded remote PEPs in local mode bound to this application that
+    /// will not hear of a policy change over Shared Signals (#2028): its
+    /// ssfAllowedEvents leaves pep-policies-changed out, or the PEP reported
+    /// its stream excludes it. The page warns; they converge on their fallback
+    /// poll.
+    #[serde(rename = "pepEventsExcluded", default, skip_serializing_if = "Option::is_none")]
+    pub pep_events_excluded: Option<Vec<String>>,
+    /// The embedded remote PEPs bound to this application (#2025), by username.
+    #[serde(rename = "embeddedPeps", default, skip_serializing_if = "Option::is_none")]
+    pub embedded_peps: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -4547,6 +4774,130 @@ pub struct ApplicationListCredentialsStored {
     pub rule: Option<String>,
 }
 
+/// A certificate as the WS-Trust decryption key pair section draws it (#1668):
+/// subject, issuer, serial, validity, key type and size, keyUsage (null where
+/// the extension is absent), the SHA-256 thumbprint (base64url) and the X.509
+/// Token Profile `#ThumbprintSHA1` (base64) a requester's EncryptedKey may name
+/// it by; `unreadable` instead when it does not parse.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplicationListCredentialsWstrustDecryptionCertificate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer: Option<String>,
+    #[serde(rename = "serialHex", default, skip_serializing_if = "Option::is_none")]
+    pub serial_hex: Option<String>,
+    #[serde(rename = "notBefore", default, skip_serializing_if = "Option::is_none")]
+    pub not_before: Option<String>,
+    #[serde(rename = "notAfter", default, skip_serializing_if = "Option::is_none")]
+    pub not_after: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expired: Option<bool>,
+    #[serde(rename = "selfSigned", default, skip_serializing_if = "Option::is_none")]
+    pub self_signed: Option<bool>,
+    #[serde(rename = "keyType", default, skip_serializing_if = "Option::is_none")]
+    pub key_type: Option<String>,
+    #[serde(rename = "keyDetail", default, skip_serializing_if = "Option::is_none")]
+    pub key_detail: Option<String>,
+    #[serde(rename = "keyUsage", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub key_usage: Option<Option<Vec<String>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbprint: Option<String>,
+    #[serde(rename = "thumbprintSha1", default, skip_serializing_if = "Option::is_none")]
+    pub thumbprint_sha1: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreadable: Option<String>,
+}
+
+/// A certificate as the WS-Trust decryption key pair section draws it (#1668):
+/// subject, issuer, serial, validity, key type and size, keyUsage (null where
+/// the extension is absent), the SHA-256 thumbprint (base64url) and the X.509
+/// Token Profile `#ThumbprintSHA1` (base64) a requester's EncryptedKey may name
+/// it by; `unreadable` instead when it does not parse.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplicationListCredentialsWstrustDecryptionChainItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer: Option<String>,
+    #[serde(rename = "serialHex", default, skip_serializing_if = "Option::is_none")]
+    pub serial_hex: Option<String>,
+    #[serde(rename = "notBefore", default, skip_serializing_if = "Option::is_none")]
+    pub not_before: Option<String>,
+    #[serde(rename = "notAfter", default, skip_serializing_if = "Option::is_none")]
+    pub not_after: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expired: Option<bool>,
+    #[serde(rename = "selfSigned", default, skip_serializing_if = "Option::is_none")]
+    pub self_signed: Option<bool>,
+    #[serde(rename = "keyType", default, skip_serializing_if = "Option::is_none")]
+    pub key_type: Option<String>,
+    #[serde(rename = "keyDetail", default, skip_serializing_if = "Option::is_none")]
+    pub key_detail: Option<String>,
+    #[serde(rename = "keyUsage", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub key_usage: Option<Option<Vec<String>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbprint: Option<String>,
+    #[serde(rename = "thumbprintSha1", default, skip_serializing_if = "Option::is_none")]
+    pub thumbprint_sha1: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreadable: Option<String>,
+}
+
+/// The four attributes that hold the key pair.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplicationListCredentialsWstrustDecryptionAttributes {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<String>,
+    #[serde(rename = "privateKey", default, skip_serializing_if = "Option::is_none")]
+    pub private_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+/// An application's own WS-Trust decryption key pair (#1668): whether it holds
+/// one, where it came from (`issued` or `uploaded`), the certificate (PEM, to
+/// give a requester) and its chain, whether the private key is held and sealed
+/// at rest — never the key — and what an issue would make: whether the realm
+/// has a certificate authority, the key types, the default, and the common
+/// name.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplicationListCredentialsWstrustDecryption {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<bool>,
+    #[serde(rename = "wstrustDeclared", default, skip_serializing_if = "Option::is_none")]
+    pub wstrust_declared: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub certificate: Option<Option<ApplicationListCredentialsWstrustDecryptionCertificate>>,
+    #[serde(rename = "certificatePem", default, skip_serializing_if = "Option::is_none")]
+    pub certificate_pem: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<Vec<ApplicationListCredentialsWstrustDecryptionChainItem>>,
+    #[serde(rename = "privateKeyHeld", default, skip_serializing_if = "Option::is_none")]
+    pub private_key_held: Option<bool>,
+    #[serde(rename = "sealedAtRest", default, skip_serializing_if = "Option::is_none")]
+    pub sealed_at_rest: Option<bool>,
+    #[serde(rename = "caAvailable", default, skip_serializing_if = "Option::is_none")]
+    pub ca_available: Option<bool>,
+    #[serde(rename = "keyAlgorithms", default, skip_serializing_if = "Option::is_none")]
+    pub key_algorithms: Option<Vec<String>>,
+    #[serde(rename = "defaultKeyAlg", default, skip_serializing_if = "Option::is_none")]
+    pub default_key_alg: Option<String>,
+    #[serde(rename = "commonName", default, skip_serializing_if = "Option::is_none")]
+    pub common_name: Option<String>,
+    /// The four attributes that hold the key pair.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attributes: Option<ApplicationListCredentialsWstrustDecryptionAttributes>,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApplicationListCredentials {
@@ -4566,6 +4917,14 @@ pub struct ApplicationListCredentials {
     pub signing: Option<ApplicationListCredentialsSigning>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stored: Option<ApplicationListCredentialsStored>,
+    /// An application's own WS-Trust decryption key pair (#1668): whether it
+    /// holds one, where it came from (`issued` or `uploaded`), the certificate
+    /// (PEM, to give a requester) and its chain, whether the private key is
+    /// held and sealed at rest — never the key — and what an issue would make:
+    /// whether the realm has a certificate authority, the key types, the
+    /// default, and the common name.
+    #[serde(rename = "wstrustDecryption", default, skip_serializing_if = "Option::is_none")]
+    pub wstrust_decryption: Option<ApplicationListCredentialsWstrustDecryption>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -5444,6 +5803,19 @@ pub struct ApplicationListOwnersItem {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ApplicationListPepRoutesItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pep: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mechanisms: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ApplicationList {
     #[serde(rename = "applicationCount", default, skip_serializing_if = "Option::is_none")]
     pub application_count: Option<i64>,
@@ -5571,6 +5943,20 @@ pub struct ApplicationList {
     pub owners: Option<Vec<ApplicationListOwnersItem>>,
     #[serde(rename = "maxOwners", default, skip_serializing_if = "Option::is_none")]
     pub max_owners: Option<f64>,
+    /// The routes of this realm's remote PEPs that front this application
+    /// (#1760): the reference only.
+    #[serde(rename = "pepRoutes", default, skip_serializing_if = "Option::is_none")]
+    pub pep_routes: Option<Vec<ApplicationListPepRoutesItem>>,
+    /// The embedded remote PEPs in local mode bound to this application that
+    /// will not hear of a policy change over Shared Signals (#2028): its
+    /// ssfAllowedEvents leaves pep-policies-changed out, or the PEP reported
+    /// its stream excludes it. The page warns; they converge on their fallback
+    /// poll.
+    #[serde(rename = "pepEventsExcluded", default, skip_serializing_if = "Option::is_none")]
+    pub pep_events_excluded: Option<Vec<String>>,
+    /// The embedded remote PEPs bound to this application (#2025), by username.
+    #[serde(rename = "embeddedPeps", default, skip_serializing_if = "Option::is_none")]
+    pub embedded_peps: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -5900,7 +6286,7 @@ pub struct AuditEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<AuditEventOutcome>,
     /// Which failure condition this row is about — `STS-<SUBSYSTEM>-<NNNN>`,
-    /// listed in docs/error-codes.md — or empty for a row that is not a
+    /// listed in docs/v1.2.x/error-codes.md — or empty for a row that is not a
     /// failure. Every refused or failed request carries one. It is an
     /// operator's name for the condition and is never sent to the client whose
     /// request produced it.
@@ -5987,6 +6373,8 @@ pub struct AuditListFilter {
     pub code: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub address: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub session: Option<Option<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -6127,9 +6515,12 @@ pub enum AuditListSettingsGroupsItemSettingsItemValue {
 /// value; a runtime override set through this API or the console; the setting's
 /// own environment variable; a legacy variable (no row has one since #523); the
 /// appconfig file CONFIG_FILE names; `env/defaults.js`, the DEFAULT appconfig
-/// file that one is unioned on top of. `default` is reachable only for the
-/// DERIVED settings, whose value is a function of a neighbouring setting: for
-/// every other setting, no value anywhere stops this service from STARTING.
+/// file that one is unioned on top of. `default` is the row's own built-in
+/// default, the floor beneath both files: for a DERIVED setting it is a
+/// function of a neighbouring setting; for any other it means `env/defaults.js`
+/// lacks the setting (an env/ directory older than the image, which the start
+/// warns of as STS-CORE-0177). Only a setting with no default and no value
+/// anywhere stops this service from STARTING.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum AuditListSettingsGroupsItemSettingsItemSource {
     #[serde(rename = "realm")]
@@ -6227,9 +6618,12 @@ pub struct AuditListSettingsGroupsItemSettingsItem {
     /// setting's own environment variable; a legacy variable (no row has one
     /// since #523); the appconfig file CONFIG_FILE names; `env/defaults.js`,
     /// the DEFAULT appconfig file that one is unioned on top of. `default` is
-    /// reachable only for the DERIVED settings, whose value is a function of a
-    /// neighbouring setting: for every other setting, no value anywhere stops
-    /// this service from STARTING.
+    /// the row's own built-in default, the floor beneath both files: for a
+    /// DERIVED setting it is a function of a neighbouring setting; for any
+    /// other it means `env/defaults.js` lacks the setting (an env/ directory
+    /// older than the image, which the start warns of as STS-CORE-0177). Only a
+    /// setting with no default and no value anywhere stops this service from
+    /// STARTING.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<AuditListSettingsGroupsItemSettingsItemSource>,
     /// Whether POST /config/set will take it from the realm this answer was
@@ -6415,6 +6809,15 @@ pub enum AuthenticationPolicyRowRequireSecondFactorForAdministrators {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
+pub enum AuthenticationPolicyRowRequireAttestedHardware {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
 pub enum AuthenticationPolicyRowRememberedBrowserDays {
     V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
     Bool(bool),
@@ -6514,6 +6917,24 @@ pub enum AuthenticationPolicyRowTotpSecondFactor {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
+pub enum AuthenticationPolicyRowHotpSecondFactor {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum AuthenticationPolicyRowYubicoOtpSecondFactor {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
 pub enum AuthenticationPolicyRowRecoveryCodeSecondFactor {
     V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
     Bool(bool),
@@ -6568,7 +6989,34 @@ pub enum AuthenticationPolicyRowCertificatePrimary {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
+pub enum AuthenticationPolicyRowSmartCardPrimary {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum AuthenticationPolicyRowSmartCardCardAuthPrimary {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
 pub enum AuthenticationPolicyRowKerberosPrimary {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum AuthenticationPolicyRowPkinitSmartCardPrimary {
     V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
     Bool(bool),
     Number(f64),
@@ -6629,6 +7077,8 @@ pub struct AuthenticationPolicyRow {
     pub require_second_factor: Option<Option<AuthenticationPolicyRowRequireSecondFactor>>,
     #[serde(rename = "requireSecondFactorForAdministrators", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub require_second_factor_for_administrators: Option<Option<AuthenticationPolicyRowRequireSecondFactorForAdministrators>>,
+    #[serde(rename = "requireAttestedHardware", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub require_attested_hardware: Option<Option<AuthenticationPolicyRowRequireAttestedHardware>>,
     #[serde(rename = "rememberedBrowserDays", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub remembered_browser_days: Option<Option<AuthenticationPolicyRowRememberedBrowserDays>>,
     #[serde(rename = "rememberedBrowserSkipsSecondFactor", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
@@ -6651,6 +7101,10 @@ pub struct AuthenticationPolicyRow {
     pub security_key_second_factor: Option<Option<AuthenticationPolicyRowSecurityKeySecondFactor>>,
     #[serde(rename = "totpSecondFactor", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub totp_second_factor: Option<Option<AuthenticationPolicyRowTotpSecondFactor>>,
+    #[serde(rename = "hotpSecondFactor", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub hotp_second_factor: Option<Option<AuthenticationPolicyRowHotpSecondFactor>>,
+    #[serde(rename = "yubicoOtpSecondFactor", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub yubico_otp_second_factor: Option<Option<AuthenticationPolicyRowYubicoOtpSecondFactor>>,
     #[serde(rename = "recoveryCodeSecondFactor", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub recovery_code_second_factor: Option<Option<AuthenticationPolicyRowRecoveryCodeSecondFactor>>,
     #[serde(rename = "emailCodePrimary", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
@@ -6663,8 +7117,14 @@ pub struct AuthenticationPolicyRow {
     pub email_link_second_factor: Option<Option<AuthenticationPolicyRowEmailLinkSecondFactor>>,
     #[serde(rename = "certificatePrimary", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub certificate_primary: Option<Option<AuthenticationPolicyRowCertificatePrimary>>,
+    #[serde(rename = "smartCardPrimary", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub smart_card_primary: Option<Option<AuthenticationPolicyRowSmartCardPrimary>>,
+    #[serde(rename = "smartCardCardAuthPrimary", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub smart_card_card_auth_primary: Option<Option<AuthenticationPolicyRowSmartCardCardAuthPrimary>>,
     #[serde(rename = "kerberosPrimary", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub kerberos_primary: Option<Option<AuthenticationPolicyRowKerberosPrimary>>,
+    #[serde(rename = "pkinitSmartCardPrimary", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub pkinit_smart_card_primary: Option<Option<AuthenticationPolicyRowPkinitSmartCardPrimary>>,
     #[serde(rename = "walletPrimary", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub wallet_primary: Option<Option<AuthenticationPolicyRowWalletPrimary>>,
     #[serde(rename = "walletSecondFactor", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
@@ -6807,6 +7267,134 @@ pub struct AuthorizationServerListDriftItem {
     pub what: Option<String>,
 }
 
+/// What this service builds of the RFC 8414 document this server publishes,
+/// held to RFC 8414's members as this service emits them, with a removed member
+/// taken out and an overridden one left to `overrides` (#2671): the published
+/// document is this with `overrides` over it, which is what the server's
+/// endpoints enforce.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthorizationServerListCapabilities {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acr_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assertion_encryption_alg_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assertion_encryption_enc_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assertion_signing_alg_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authorization_details_types_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authorization_encryption_alg_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authorization_encryption_enc_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authorization_endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authorization_response_iss_parameter_supported: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authorization_signing_alg_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub challenge_endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_attestation_pop_methods_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_attestation_pop_signing_alg_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_attestation_signing_alg_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_challenge_methods_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crypto_metadata_uri: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_authorization_endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dpop_signing_alg_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant_management_actions_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant_management_endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant_types_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub introspection_encryption_alg_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub introspection_encryption_enc_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub introspection_endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub introspection_endpoint_auth_methods_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub introspection_endpoint_auth_signing_alg_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub introspection_signing_alg_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jwks_uri: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mtls_endpoint_aliases: Option<serde_json::Map<String, serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub op_policy_uri: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub op_tos_uri: Option<String>,
+    #[serde(rename = "pre-authorized_grant_anonymous_access_supported", default, skip_serializing_if = "Option::is_none")]
+    pub pre_authorized_grant_anonymous_access_supported: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pushed_authorization_request_endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registration_endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_object_encryption_alg_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_object_encryption_enc_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_object_signing_alg_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_parameter_supported: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_uri_parameter_supported: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_pushed_authorization_requests: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_request_uri_registration: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_signed_request_object: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response_modes_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response_types_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revocation_endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revocation_endpoint_auth_methods_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revocation_endpoint_auth_signing_alg_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scopes_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_documentation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signed_metadata: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_list_aggregation_endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_client_certificate_bound_access_tokens: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_endpoint_auth_methods_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_endpoint_auth_signing_alg_values_supported: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui_locales_supported: Option<Vec<String>>,
+    #[serde(rename = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer_supported", default, skip_serializing_if = "Option::is_none")]
+    pub urn_ietf_params_oauth_client_assertion_type_jwt_bearer_supported: Option<bool>,
+    #[serde(rename = "urn:ietf:params:oauth:client-assertion-type:saml2-bearer_supported", default, skip_serializing_if = "Option::is_none")]
+    pub urn_ietf_params_oauth_client_assertion_type_saml2_bearer_supported: Option<bool>,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuthorizationServerList {
@@ -6863,10 +7451,13 @@ pub struct AuthorizationServerList {
     pub found: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drift: Option<Vec<AuthorizationServerListDriftItem>>,
-    /// The RFC 8414 document this server would publish: what this service
-    /// builds, with the operator's overrides, whose values are any JSON.
+    /// What this service builds of the RFC 8414 document this server publishes,
+    /// held to RFC 8414's members as this service emits them, with a removed
+    /// member taken out and an overridden one left to `overrides` (#2671): the
+    /// published document is this with `overrides` over it, which is what the
+    /// server's endpoints enforce.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capabilities: Option<serde_json::Value>,
+    pub capabilities: Option<AuthorizationServerListCapabilities>,
     #[serde(rename = "memberGroups", default, skip_serializing_if = "Option::is_none")]
     pub member_groups: Option<Vec<String>>,
 }
@@ -8018,6 +8609,23 @@ pub struct ChoiceOf32 {
     pub note: Option<Option<String>>,
 }
 
+/// The realm's custom attributes at this service provider (#2732): whether its
+/// User type lists the custom-attribute extension, which attributes are sent,
+/// which are not (not defined in its /Schemas, or single-valued there and
+/// multi-valued here), and why /Schemas could not be read.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChoiceOf330CustomAttributes {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offered: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent: Option<Vec<String>>,
+    #[serde(rename = "notDefined", default, skip_serializing_if = "Option::is_none")]
+    pub not_defined: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChoiceOf330 {
@@ -8040,6 +8648,12 @@ pub struct ChoiceOf330 {
     pub bulk: Option<bool>,
     #[serde(rename = "authenticationSchemes", default, skip_serializing_if = "Option::is_none")]
     pub authentication_schemes: Option<Vec<String>>,
+    /// The realm's custom attributes at this service provider (#2732): whether
+    /// its User type lists the custom-attribute extension, which attributes are
+    /// sent, which are not (not defined in its /Schemas, or single-valued there
+    /// and multi-valued here), and why /Schemas could not be read.
+    #[serde(rename = "customAttributes", default, skip_serializing_if = "Option::is_none")]
+    pub custom_attributes: Option<ChoiceOf330CustomAttributes>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<String>,
 }
@@ -8047,7 +8661,10 @@ pub struct ChoiceOf330 {
 /// An attribute claim in a JWT or UserInfo set: the JSON type each value
 /// becomes (string, number, boolean, json). A value that is not one is left
 /// out. Ignored by the SAML sets. In the Kerberos PAC set (#493) EVERY row has
-/// one, of string, int64, uint64 and boolean — the PAC claim type.
+/// one, of string, int64, uint64 and boolean — the PAC claim type. With
+/// `attribute` set, `type` is one of string, number, boolean or json in the JWT
+/// and UserInfo sets (int64 and uint64 are for the Kerberos PAC set only); a
+/// typed row (no `attribute`) is not checked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ClaimEntryType {
     #[serde(rename = "string")]
@@ -8092,7 +8709,10 @@ pub struct ClaimEntry {
     /// An attribute claim in a JWT or UserInfo set: the JSON type each value
     /// becomes (string, number, boolean, json). A value that is not one is left
     /// out. Ignored by the SAML sets. In the Kerberos PAC set (#493) EVERY row
-    /// has one, of string, int64, uint64 and boolean — the PAC claim type.
+    /// has one, of string, int64, uint64 and boolean — the PAC claim type. With
+    /// `attribute` set, `type` is one of string, number, boolean or json in the
+    /// JWT and UserInfo sets (int64 and uint64 are for the Kerberos PAC set
+    /// only); a typed row (no `attribute`) is not checked.
     #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
     pub type_: Option<ClaimEntryType>,
 }
@@ -8234,8 +8854,6 @@ pub struct ClaimSetsGroupsPreviewGroupsItem {
     pub rule: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via: Option<Vec<String>>,
-    #[serde(rename = "viaMemberOf", default, skip_serializing_if = "Option::is_none")]
-    pub via_member_of: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -8255,8 +8873,6 @@ pub struct ClaimSetsGroupsPreview {
     pub claim: Option<Option<String>>,
     #[serde(rename = "valueForm", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub value_form: Option<Option<String>>,
-    #[serde(rename = "memberOfCounts", default, skip_serializing_if = "Option::is_none")]
-    pub member_of_counts: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
@@ -8280,8 +8896,8 @@ pub struct ClaimSetsGroups {
     pub claim: Option<Option<String>>,
     #[serde(rename = "valueForm", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub value_form: Option<Option<String>>,
-    #[serde(rename = "memberOfCounts", default, skip_serializing_if = "Option::is_none")]
-    pub member_of_counts: Option<bool>,
+    #[serde(rename = "maxBytes", default, skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sets: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -8356,6 +8972,23 @@ pub struct ClientValueCounts {
     pub dead: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClientValueKeptOutItem {
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub type_: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uuid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roles: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -8441,6 +9074,14 @@ pub struct ClientValue {
     pub queues: Option<crate::WithQueuedRetryingDead>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linked: Option<f64>,
+    /// What this client keeps out of its service provider (#2733): each
+    /// administrator of the realm (a console role, or its bootstrap
+    /// administrator) and each group conferring one of this service's roles
+    /// that its scope would otherwise push, with `reason` (`console-role`,
+    /// `bootstrap-administrator`, `role-group` or `not-known`), the roles, and
+    /// since when.
+    #[serde(rename = "keptOut", default, skip_serializing_if = "Option::is_none")]
+    pub kept_out: Option<Vec<ClientValueKeptOutItem>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discovery: Option<crate::ChoiceOf330>,
 }
@@ -8575,6 +9216,496 @@ pub struct ComplianceChangeValue {
     pub reason: Option<String>,
 }
 
+/// Who and what a conditional access policy is limited to. Every list is
+/// present.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessAssignments {
+    /// Directory names.
+    pub subjects: Vec<String>,
+    /// Directory groups, by name.
+    pub groups: Vec<String>,
+    /// Directory roles, by name.
+    pub roles: Vec<String>,
+    /// Application ids.
+    pub applications: Vec<String>,
+    /// Resource ids.
+    pub resources: Vec<String>,
+}
+
+/// What clearing one person's conditional access state lifted.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessCleared {
+    /// True.
+    pub ok: bool,
+    /// Whether conditionalAccess.enabled is on in this realm.
+    pub enabled: bool,
+    /// The realm the person belongs to.
+    pub realm: String,
+    /// The username asked about.
+    pub username: String,
+    /// How many stored session caps were lifted.
+    pub restrictions: i64,
+    /// Whether any recorded shared signal was cleared.
+    pub signals: bool,
+}
+
+/// What a missing fact means, before negate is applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ConditionalAccessConditionOnMissing {
+    #[serde(rename = "unknown")]
+    Unknown,
+    #[serde(rename = "not-applicable")]
+    NotApplicable,
+    #[serde(rename = "match")]
+    Match,
+    #[serde(rename = "no-match")]
+    NoMatch,
+    #[serde(rename = "permit")]
+    Permit,
+}
+
+/// One condition of a conditional access policy. A time condition carries its
+/// window and an empty value list. Any other condition carries values and a
+/// null window.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessCondition {
+    /// The fact the condition reads, such as risk.score or network.cidr.
+    #[serde(rename = "type")]
+    pub type_: String,
+    /// eq, gt, gte, lt, lte or in. Empty for a time window.
+    pub op: String,
+    /// The values the fact is compared with. Numbers are stored as text. A
+    /// network value is name=cidr.
+    pub values: Vec<String>,
+    /// When true, a true comparison is false and a false comparison is true.
+    pub negate: bool,
+    /// What a missing fact means, before negate is applied.
+    #[serde(rename = "onMissing")]
+    pub on_missing: ConditionalAccessConditionOnMissing,
+    /// The time window, or null when the condition is not a window.
+    pub window: Option<crate::ConditionalAccessWindow>,
+}
+
+/// How one condition came out while a decision was explained.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessConditionState {
+    /// The fact the condition read.
+    #[serde(rename = "type")]
+    pub type_: String,
+    /// TRUE, FALSE, UNKNOWN or NOT_APPLICABLE.
+    pub state: String,
+    /// The condition in words, with no error code.
+    pub label: String,
+    /// True when the condition came from an assignment or an exclusion rather
+    /// than the document's own list.
+    pub synthetic: bool,
+}
+
+/// One policy's part in an explained decision.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessDecisionPolicy {
+    /// The policy id.
+    pub id: String,
+    /// The policy name.
+    pub name: String,
+    /// enforce, report-only or audit-only.
+    pub mode: String,
+    /// deny or permit.
+    pub effect: String,
+    /// Whether this policy contributed to the decision.
+    pub matched: bool,
+    /// What this policy would have done on its own.
+    pub decision: String,
+    /// Whether the whole policy and the folded conditions agreed. Null when a
+    /// condition was indeterminate.
+    #[serde(rename = "pdpAgrees")]
+    pub pdp_agrees: Option<bool>,
+    /// Each condition's state.
+    pub conditions: Vec<crate::ConditionalAccessConditionState>,
+}
+
+/// One condition in the explanation, naming the policy it came from.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessExplainedCondition {
+    /// The policy id.
+    pub policy: String,
+    /// The fact the condition read.
+    #[serde(rename = "type")]
+    pub type_: String,
+    /// TRUE, FALSE, UNKNOWN or NOT_APPLICABLE.
+    pub state: String,
+    /// The condition in words, with no error code.
+    pub label: String,
+}
+
+/// Version 1 of this realm's conditional access documents.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessExported {
+    /// True.
+    pub ok: bool,
+    /// Whether conditionalAccess.enabled is on in this realm.
+    pub enabled: bool,
+    /// The realm the documents belong to.
+    pub realm: String,
+    /// The export version. This service writes 1.
+    pub version: i64,
+    /// The stored documents.
+    pub policies: Vec<crate::ConditionalAccessPolicy>,
+}
+
+/// Recent conditional access decisions, newest first.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessHistory {
+    /// True.
+    pub ok: bool,
+    /// Whether conditionalAccess.enabled is on in this realm.
+    pub enabled: bool,
+    /// The realm the rows belong to.
+    pub realm: String,
+    /// The rows. None of them carries an error code.
+    pub history: Vec<crate::ConditionalAccessHistoryRow>,
+}
+
+/// One recorded conditional access decision. It carries no error code.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessHistoryRow {
+    /// When it was recorded, as UTC.
+    pub at: String,
+    /// The person the decision was about.
+    pub subject: String,
+    /// deny, or the action when it was not a deny.
+    pub decision: String,
+    /// The action that was taken.
+    pub action: String,
+    /// The policies that matched.
+    pub policies: Vec<String>,
+}
+
+/// The documents stored after an import.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessImported {
+    /// True.
+    pub ok: bool,
+    /// Whether conditionalAccess.enabled is on in this realm.
+    pub enabled: bool,
+    /// The realm the documents were stored in.
+    pub realm: String,
+    /// The documents now stored.
+    pub policies: Vec<crate::ConditionalAccessPolicy>,
+}
+
+/// Who a conditional access policy is limited to, or kept from. Every list is
+/// present, and an empty list adds no constraint.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessNames {
+    /// Directory names. An assignment matches one of them. An exclusion matches
+    /// none of them.
+    pub subjects: Vec<String>,
+    /// Directory groups, by name.
+    pub groups: Vec<String>,
+}
+
+/// enforce applies the decision. report-only and audit-only record it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ConditionalAccessPolicyMode {
+    #[serde(rename = "enforce")]
+    Enforce,
+    #[serde(rename = "report-only")]
+    ReportOnly,
+    #[serde(rename = "audit-only")]
+    AuditOnly,
+}
+
+/// deny refuses when the conditions match. permit never refuses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ConditionalAccessPolicyEffect {
+    #[serde(rename = "deny")]
+    Deny,
+    #[serde(rename = "permit")]
+    Permit,
+}
+
+/// all requires every condition. any requires one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ConditionalAccessPolicyCombine {
+    #[serde(rename = "all")]
+    All,
+    #[serde(rename = "any")]
+    Any,
+}
+
+/// What an indeterminate condition does. deny refuses. continue skips the
+/// policy. permit does not refuse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ConditionalAccessPolicyOnIndeterminate {
+    #[serde(rename = "deny")]
+    Deny,
+    #[serde(rename = "continue")]
+    Continue,
+    #[serde(rename = "permit")]
+    Permit,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum ConditionalAccessPolicyActionsItem {
+    ConditionalAccessStopAction(crate::ConditionalAccessStopAction),
+    ConditionalAccessStepUpAction(crate::ConditionalAccessStepUpAction),
+    ConditionalAccessSessionAction(crate::ConditionalAccessSessionAction),
+    ConditionalAccessTokenAction(crate::ConditionalAccessTokenAction),
+}
+
+/// One conditional access policy, as this realm stored it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessPolicy {
+    /// The id. Lower case letters, digits and hyphens, at most 64 characters,
+    /// starting with a letter or a digit.
+    pub id: String,
+    /// The name an administrator sees.
+    pub name: String,
+    /// A disabled policy is stored and not evaluated.
+    pub enabled: bool,
+    /// enforce applies the decision. report-only and audit-only record it.
+    pub mode: ConditionalAccessPolicyMode,
+    /// deny refuses when the conditions match. permit never refuses.
+    pub effect: ConditionalAccessPolicyEffect,
+    /// Lower numbers are decided first.
+    pub priority: i64,
+    /// The first UTC day the policy is in force, YYYY-MM-DD, or empty.
+    #[serde(rename = "notBefore")]
+    pub not_before: String,
+    /// The last UTC day the policy is in force, YYYY-MM-DD, or empty.
+    #[serde(rename = "notAfter")]
+    pub not_after: String,
+    /// The policy's IANA time zone, used only for its own dates. A window names
+    /// its own zone.
+    pub zone: String,
+    /// The policy matches only these. An empty list adds no constraint.
+    pub assignments: crate::ConditionalAccessAssignments,
+    /// The policy does not match these subjects or groups.
+    pub exclusions: crate::ConditionalAccessNames,
+    /// all requires every condition. any requires one.
+    pub combine: ConditionalAccessPolicyCombine,
+    /// What an indeterminate condition does. deny refuses. continue skips the
+    /// policy. permit does not refuse.
+    #[serde(rename = "onIndeterminate")]
+    pub on_indeterminate: ConditionalAccessPolicyOnIndeterminate,
+    /// The conditions. A policy with none matches everyone its assignments
+    /// allow.
+    pub conditions: Vec<crate::ConditionalAccessCondition>,
+    /// What a match does. An empty list is a hard deny when the effect is deny.
+    pub actions: Vec<ConditionalAccessPolicyActionsItem>,
+    /// This service's SHA-256 of the stored document, in lower-case hex. A
+    /// session cap names the revision it came from, and a changed or removed
+    /// policy takes its caps with it. An export leaves it out, and an import
+    /// ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+}
+
+/// The id that was removed.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessRemoved {
+    /// True.
+    pub ok: bool,
+    /// Whether conditionalAccess.enabled is on in this realm.
+    pub enabled: bool,
+    /// The realm the document was removed from.
+    pub realm: String,
+    /// The id that was removed.
+    pub id: String,
+}
+
+/// The document that was stored.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessSaved {
+    /// True.
+    pub ok: bool,
+    /// Whether conditionalAccess.enabled is on in this realm.
+    pub enabled: bool,
+    /// The realm the document was stored in.
+    pub realm: String,
+    /// The stored document.
+    pub policy: crate::ConditionalAccessPolicy,
+}
+
+/// A conditional access action that caps how old a session may be.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessSessionAction {
+    /// restrict-session.
+    #[serde(rename = "type")]
+    pub type_: String,
+    /// The greatest age, in seconds, a later issuance may have.
+    #[serde(rename = "maxAgeSeconds")]
+    pub max_age_seconds: i64,
+}
+
+/// A hypothetical conditional access decision. It changed nothing.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessSimulated {
+    /// True.
+    pub ok: bool,
+    /// Whether conditionalAccess.enabled is on in this realm. The simulation
+    /// runs either way.
+    pub enabled: bool,
+    /// The realm the policies were read from.
+    pub realm: String,
+    /// deny, permit, report or not-applicable.
+    pub decision: String,
+    /// The ids of the policies that matched.
+    pub matched: Vec<String>,
+    /// Each condition that was considered.
+    pub conditions: Vec<crate::ConditionalAccessExplainedCondition>,
+    /// Every enabled policy that was in force, matched or not.
+    pub policies: Vec<crate::ConditionalAccessDecisionPolicy>,
+    /// The decision in words, with no error code.
+    pub explanation: String,
+    /// True. A simulation is never an enforcement.
+    pub hypothetical: bool,
+}
+
+/// mfa, phr or acr.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ConditionalAccessStepUpActionFactor {
+    #[serde(rename = "mfa")]
+    Mfa,
+    #[serde(rename = "phr")]
+    Phr,
+    #[serde(rename = "acr")]
+    Acr,
+}
+
+/// A conditional access action that asks for another factor on a browser
+/// sign-in.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessStepUpAction {
+    /// step-up.
+    #[serde(rename = "type")]
+    pub type_: String,
+    /// mfa, phr or acr.
+    pub factor: ConditionalAccessStepUpActionFactor,
+    /// The acr to ask for, or empty when the factor is not acr.
+    pub acr: String,
+}
+
+/// deny or revoke-session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ConditionalAccessStopActionType {
+    #[serde(rename = "deny")]
+    Deny,
+    #[serde(rename = "revoke-session")]
+    RevokeSession,
+}
+
+/// A conditional access action that refuses the issuance. revoke-session also
+/// ends the person's sessions.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessStopAction {
+    /// deny or revoke-session.
+    #[serde(rename = "type")]
+    pub type_: ConditionalAccessStopActionType,
+}
+
+/// A conditional access action that caps a token. One of the two limits may be
+/// null. Both are not.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessTokenAction {
+    /// restrict-token.
+    #[serde(rename = "type")]
+    pub type_: String,
+    /// The greatest lifetime, in seconds, or null when only the scopes are
+    /// capped.
+    #[serde(rename = "maxLifetimeSeconds")]
+    pub max_lifetime_seconds: Option<i64>,
+    /// The scopes a token may still carry, or null when only the lifetime is
+    /// capped.
+    pub scopes: Option<Vec<String>>,
+}
+
+/// This realm's conditional access documents, and whether the switch is on.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessView {
+    /// True. A refusal is a different model.
+    pub ok: bool,
+    /// Whether conditionalAccess.enabled is on in this realm.
+    pub enabled: bool,
+    /// The realm the documents belong to.
+    pub realm: String,
+    /// The stored documents.
+    pub policies: Vec<crate::ConditionalAccessPolicy>,
+    /// The acts this resource accepts: save, remove, import, export, simulate,
+    /// history and clear.
+    pub actions: Vec<String>,
+}
+
+/// deny matches inside the window. allow matches outside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ConditionalAccessWindowPolarity {
+    #[serde(rename = "deny")]
+    Deny,
+    #[serde(rename = "allow")]
+    Allow,
+}
+
+/// match treats a holiday as inside. skip treats it as outside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ConditionalAccessWindowOnHoliday {
+    #[serde(rename = "match")]
+    Match,
+    #[serde(rename = "skip")]
+    Skip,
+}
+
+/// A time window, in the zone it names. Minutes are from midnight in that zone.
+/// Days are 0 for Sunday through 6 for Saturday, and an empty list is every
+/// day.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalAccessWindow {
+    /// An IANA time zone. It is not filled from the server.
+    pub zone: String,
+    /// Days the window applies, 0 for Sunday through 6 for Saturday.
+    pub days: Vec<i64>,
+    /// The first minute, from midnight in the zone.
+    pub start: i64,
+    /// The minute the window ends, from midnight in the zone. When this is not
+    /// after start, the window crosses midnight.
+    pub end: i64,
+    /// deny matches inside the window. allow matches outside it.
+    pub polarity: ConditionalAccessWindowPolarity,
+    /// YYYY-MM-DD dates in the zone.
+    pub holidays: Vec<String>,
+    /// match treats a holiday as inside. skip treats it as outside.
+    #[serde(rename = "onHoliday")]
+    pub on_holiday: ConditionalAccessWindowOnHoliday,
+    /// The first YYYY-MM-DD the window is in force, or empty.
+    #[serde(rename = "notBefore")]
+    pub not_before: String,
+    /// The last YYYY-MM-DD the window is in force, or empty.
+    #[serde(rename = "notAfter")]
+    pub not_after: String,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigGroupsItemSettingsItemSelectAllOnlyWhileOnItem {
@@ -8627,9 +9758,12 @@ pub enum ConfigGroupsItemSettingsItemValue {
 /// value; a runtime override set through this API or the console; the setting's
 /// own environment variable; a legacy variable (no row has one since #523); the
 /// appconfig file CONFIG_FILE names; `env/defaults.js`, the DEFAULT appconfig
-/// file that one is unioned on top of. `default` is reachable only for the
-/// DERIVED settings, whose value is a function of a neighbouring setting: for
-/// every other setting, no value anywhere stops this service from STARTING.
+/// file that one is unioned on top of. `default` is the row's own built-in
+/// default, the floor beneath both files: for a DERIVED setting it is a
+/// function of a neighbouring setting; for any other it means `env/defaults.js`
+/// lacks the setting (an env/ directory older than the image, which the start
+/// warns of as STS-CORE-0177). Only a setting with no default and no value
+/// anywhere stops this service from STARTING.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ConfigGroupsItemSettingsItemSource {
     #[serde(rename = "realm")]
@@ -8727,9 +9861,12 @@ pub struct ConfigGroupsItemSettingsItem {
     /// setting's own environment variable; a legacy variable (no row has one
     /// since #523); the appconfig file CONFIG_FILE names; `env/defaults.js`,
     /// the DEFAULT appconfig file that one is unioned on top of. `default` is
-    /// reachable only for the DERIVED settings, whose value is a function of a
-    /// neighbouring setting: for every other setting, no value anywhere stops
-    /// this service from STARTING.
+    /// the row's own built-in default, the floor beneath both files: for a
+    /// DERIVED setting it is a function of a neighbouring setting; for any
+    /// other it means `env/defaults.js` lacks the setting (an env/ directory
+    /// older than the image, which the start warns of as STS-CORE-0177). Only a
+    /// setting with no default and no value anywhere stops this service from
+    /// STARTING.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<ConfigGroupsItemSettingsItemSource>,
     /// Whether POST /config/set will take it from the realm this answer was
@@ -8841,9 +9978,12 @@ pub enum ConfigSettingsGroupsItemSettingsItemValue {
 /// value; a runtime override set through this API or the console; the setting's
 /// own environment variable; a legacy variable (no row has one since #523); the
 /// appconfig file CONFIG_FILE names; `env/defaults.js`, the DEFAULT appconfig
-/// file that one is unioned on top of. `default` is reachable only for the
-/// DERIVED settings, whose value is a function of a neighbouring setting: for
-/// every other setting, no value anywhere stops this service from STARTING.
+/// file that one is unioned on top of. `default` is the row's own built-in
+/// default, the floor beneath both files: for a DERIVED setting it is a
+/// function of a neighbouring setting; for any other it means `env/defaults.js`
+/// lacks the setting (an env/ directory older than the image, which the start
+/// warns of as STS-CORE-0177). Only a setting with no default and no value
+/// anywhere stops this service from STARTING.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ConfigSettingsGroupsItemSettingsItemSource {
     #[serde(rename = "realm")]
@@ -8941,9 +10081,12 @@ pub struct ConfigSettingsGroupsItemSettingsItem {
     /// setting's own environment variable; a legacy variable (no row has one
     /// since #523); the appconfig file CONFIG_FILE names; `env/defaults.js`,
     /// the DEFAULT appconfig file that one is unioned on top of. `default` is
-    /// reachable only for the DERIVED settings, whose value is a function of a
-    /// neighbouring setting: for every other setting, no value anywhere stops
-    /// this service from STARTING.
+    /// the row's own built-in default, the floor beneath both files: for a
+    /// DERIVED setting it is a function of a neighbouring setting; for any
+    /// other it means `env/defaults.js` lacks the setting (an env/ directory
+    /// older than the image, which the start warns of as STS-CORE-0177). Only a
+    /// setting with no default and no value anywhere stops this service from
+    /// STARTING.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<ConfigSettingsGroupsItemSettingsItemSource>,
     /// Whether POST /config/set will take it from the realm this answer was
@@ -9123,6 +10266,34 @@ pub struct CrawlValue {
     pub truncated: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problems: Option<Vec<String>>,
+}
+
+/// A field required for some choices only: the create refuses without it when
+/// `field` holds one of `values` — `*` meaning any value at all, so two fields
+/// that go together each name the other — and is otherwise indifferent.
+/// `required` is false for such a field.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateFormFieldRequiredWhen {
+    pub field: String,
+    pub values: Vec<String>,
+}
+
+/// One field of a directory object's create (#1132): the name the create takes
+/// it under and whether the create refuses without it. A field is required
+/// exactly when the create refuses an empty or absent value; every other field
+/// is optional.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateFormField {
+    pub name: String,
+    pub required: bool,
+    /// A field required for some choices only: the create refuses without it
+    /// when `field` holds one of `values` — `*` meaning any value at all, so
+    /// two fields that go together each name the other — and is otherwise
+    /// indifferent. `required` is false for such a field.
+    #[serde(rename = "requiredWhen", default, skip_serializing_if = "Option::is_none")]
+    pub required_when: Option<CreateFormFieldRequiredWhen>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -10060,13 +11231,44 @@ pub struct CryptoMetadataPostQuantumAlgorithms {
     pub independence: Option<String>,
 }
 
+/// Read from the realm's signature policy and the choices in force (#2755):
+/// in-force (the realm signs with a post-quantum or composite algorithm on this
+/// surface now), available (one is available or accepted, but nothing in force
+/// uses it, or the other party chooses) or classical (none).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum CryptoMetadataPostQuantumSignaturesItemState {
+    #[serde(rename = "in-force")]
+    InForce,
+    #[serde(rename = "available")]
+    Available,
+    #[serde(rename = "classical")]
+    Classical,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CryptoMetadataPostQuantumSignaturesItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub surface: Option<String>,
+    pub key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub state: Option<String>,
+    pub surface: Option<String>,
+    /// Read from the realm's signature policy and the choices in force (#2755):
+    /// in-force (the realm signs with a post-quantum or composite algorithm on
+    /// this surface now), available (one is available or accepted, but nothing
+    /// in force uses it, or the other party chooses) or classical (none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<CryptoMetadataPostQuantumSignaturesItemState>,
+    /// What the realm signs with on this surface now; empty where the other
+    /// party chooses.
+    #[serde(rename = "inForce", default, skip_serializing_if = "Option::is_none")]
+    pub in_force: Option<Vec<String>>,
+    /// The post-quantum and composite algorithms the surface signs with or
+    /// accepts now.
+    #[serde(rename = "postQuantum", default, skip_serializing_if = "Option::is_none")]
+    pub post_quantum: Option<Vec<String>>,
+    /// The settings that decide it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub how: Option<String>,
 }
@@ -10216,6 +11418,8 @@ pub struct CustomAttributeDefinition {
     pub portal_visible: Option<bool>,
     #[serde(rename = "portalEditable", default, skip_serializing_if = "Option::is_none")]
     pub portal_editable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub masked: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dn: Option<String>,
 }

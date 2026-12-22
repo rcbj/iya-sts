@@ -42,6 +42,7 @@ delete process.env.CONFIG_FILE;
 const nodeCrypto = require('crypto');
 const config = require('../common/config');
 const applications = require('../common/applications');
+const HttpStatus = require('../common/http_status');
 // Fills the directory slots the application register and the roles write
 // through.
 require('../ldap/ldap_server');
@@ -175,7 +176,7 @@ function accepted(t) {
   t.check(gate.authenticate(request(application(READ)), 'read').ok,
           '2c. a read application reads');
   const readWrite = gate.authenticate(request(application(READ)), 'write');
-  t.check(!readWrite.ok && readWrite.status === 403 &&
+  t.check(!readWrite.ok && readWrite.status === HttpStatus.FORBIDDEN &&
           readWrite.errorCode === 'STS-SSF-0149' &&
           /ssf\.manage/.test(readWrite.description),
           '2d. and is refused a write, 403 STS-SSF-0149 naming ssf.manage',
@@ -226,7 +227,7 @@ function refused(t) {
   const person = { ok: true, identity: { issuedHere: true, accepted: true,
     kind: 'person', username: 'somebody', serialHex: '01' } };
   const asPerson = gate.authenticate(request(person), 'read');
-  t.check(!asPerson.ok && asPerson.status === 401 &&
+  t.check(!asPerson.ok && asPerson.status === HttpStatus.UNAUTHORIZED &&
           asPerson.errorCode === 'STS-SSF-0147' &&
           /person "somebody"/.test(asPerson.description),
           '4a. a person\'s certificate is STS-SSF-0147',
@@ -297,7 +298,7 @@ function outside(t) {
       identity: { issuedHere: false, outside: true, accepted: false,
                   error: 'NOT_STORED' } };
     const asNone = gate.authenticate(request(none), 'read');
-    t.check(!asNone.ok && asNone.status === 401 &&
+    t.check(!asNone.ok && asNone.status === HttpStatus.UNAUTHORIZED &&
             asNone.errorCode === 'STS-SSF-0151' &&
             /not stored on any entry/.test(asNone.description),
             '5c. one stored on no entry is STS-SSF-0151 — never matched by ' +

@@ -31,6 +31,7 @@ const nodeCrypto = require('crypto');
 
 const log = require('bunyan').createLogger({ name: 'cell_saml_federation',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const HERE = 'cac1';
 const THERE = 'usw2';
@@ -142,7 +143,7 @@ async function artifacts(t, cells, cellLocator, samlCells) {
     relay: function (req, res, cellId, opts) {
       log.debug("Entering relay().");
       relays.push({ cell: cellId, opts: opts || {} });
-      res.status(200).send('relayed');
+      res.status(HttpStatus.OK).send('relayed');
       log.debug("Leaving relay().");
       return Promise.resolve();
     }
@@ -250,6 +251,30 @@ async function holders(t, cells, samlCells) {
   t.equal(await samlCells.sessionHolder({ stsCellRelay: true }, 'saml2',
                                         'https://sp.test', 'nid-1'), '',
           'a relayed query is not placed again');
+  // A session HERE that gave the value under another Format does not keep
+  // the query from the cell that can answer it (#2767).
+  const authn = require('../authn/authn');
+  const FORMAT = 'urn:oasis:names:tc:SAML:1.1:nameid-format:';
+  const restoreSessions = stub(authn, {
+    sessionsMatching: function (matches) {
+      return [{ saml2ServiceProviders: { 'https://sp.test': {
+        nameId: 'nid-1', nameIdFormat: FORMAT + 'emailAddress' } } }]
+        .filter(matches);
+    },
+    sessionEnded: function () {
+      return false;
+    }
+  });
+  t.equal(await samlCells.sessionHolder({}, 'saml2', 'https://sp.test',
+            'nid-1', 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent'),
+          THERE, 'the same value under another Format here asks the peers');
+  t.equal(await samlCells.sessionHolder({}, 'saml2', 'https://sp.test',
+            'nid-1', FORMAT + 'emailAddress'), '',
+          'and under the Format given here it is answered here');
+  t.equal(await samlCells.sessionHolder({}, 'saml2', 'https://sp.test',
+            'nid-1', FORMAT + 'unspecified'), '',
+          'as it is under unspecified');
+  restoreSessions();
   restoreChannel();
   restoreChannel = stub(channel, {
     call: function () {
@@ -468,7 +493,7 @@ async function inboundFederation(t, cells) {
   const res1 = kit.fakeRes();
   await authn.restartPendingAtHome(kit.fakeReq('GET', '/x'), res1, '',
                                    '/oauth2/authorize?client_id=c', THERE);
-  t.check(res1.statusCode === 303 &&
+  t.check(res1.statusCode === HttpStatus.SEE_OTHER &&
           res1.location === '/oauth2/authorize?client_id=c' &&
           /sts_cell=/.test(String(res1.headers['set-cookie'] || '')),
           'the browser is pinned home and sent to the start of its flow',
@@ -614,7 +639,8 @@ async function fetchAttributes(t, cells) {
     { headers: { host: 'idp.test',
                  'content-type': 'application/soap+xml' } }),
                              res, 'bob-' + Date.now(), doc);
-  t.check(res.statusCode === 503 && /Fault/.test(res.body),
+  t.check(res.statusCode === HttpStatus.SERVICE_UNAVAILABLE && /Fault/.test(res
+    .body),
           'a delegated subject whose home cannot be reached is refused, ' +
           'not described from nothing', res.statusCode + ' ' + res.body);
   restoreRouting();

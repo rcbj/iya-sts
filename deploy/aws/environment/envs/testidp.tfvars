@@ -93,6 +93,11 @@ waf_report_only = false
 # name the directory copy of each CRL by DN) were all written under them — so
 # the first apply carrying them REPLACED THE DATABASE (deploy/aws/CLAUDE.md).
 extra_environment = {
+  # A TEST ENVIRONMENT SENDS ITS AUDIT LOG NOWHERE (#2510, ASVS 5.0.0
+  # 16.4.3): product does not start without an audit export destination,
+  # and a test deployment is waived, as run-tests.sh waives its stacks.
+  AUDIT_EXPORT_ALLOW_NONE = "true"
+
   STS_DOMAIN              = "iyasec.io"
   KRB5_REALM              = "IYASEC.IO"
   KRB5_SERVICE_PRINCIPAL  = "HTTP/test-idp.iyasec.io"
@@ -116,6 +121,11 @@ extra_environment = {
   # the rest from PostgreSQL; the front process still holds all of it. Off
   # (`memory`) by default; this is what lets testidp run the surface worker.
   LDAP_WORKER_DIRECTORY = "postgres-lru"
+  # NO "YOU ARE LEAVING" PAGE (#2518, ASVS 5.0.0 3.7.3): product asks
+  # before a protocol redirect leaves, and the protocol jobs and the OpenID
+  # conformance runs follow the 302 as a browser would. Here rather than as
+  # a runtime override, which reset-environment.js clears before every run.
+  STS_SECURITY_PROTOCOL_LEAVING_NOTICE = "false"
 }
 
 # ONE NODE WITH TWO WORKER THREADS (rcbj, 2026-11-03, #1293): the OpenID
@@ -153,3 +163,9 @@ mail_ses_domain = "test-idp.iyasec.io"
 # (`@suite.example.test` and the like), and each is sent security notices.
 # IAM refuses those before SES counts or delivers them.
 mail_allowed_recipients = ["*@iyasec.io"]
+
+# THE SUITE'S CALLBACK TASK SERVES ITS JOBS' CRLs AT ITS PRIVATE DNS NAME
+# (#2403, runner/run-in-task.sh's TEST_CRL_HOST), and a product node fetches
+# revocation from a private address only for a host it is told about. A test
+# environment only: a production install leaves this at its default, none.
+revocation_internal_hosts = "vpc"

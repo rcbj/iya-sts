@@ -22,7 +22,8 @@
 //      rotation a jwks_update, its deletion its revocation — answered under
 //      the identifier it had; suspending it breaks the chain through it;
 //   4. the Extended Subordinate Listing (#135): paging with an opaque
-//      pointer, the claims, the audit timestamps, the filters, the refusals;
+//      pointer, the claims, the audit timestamps, the filters, the refusals,
+//      and a realm of this service described only when a caller needs it;
 //   5. the Entity Collection (#136): in process only (the realm's own
 //      realms), the filters and claims and refusals; then a CRAWL through a
 //      foreign Intermediate to its leaf — every entity resolved to the realm
@@ -34,10 +35,14 @@
 
 delete process.env.CONFIG_FILE;
 
+// An address compared by parsing it, not searched for as text
+// (`protocol/url_match.js`).
+const urls = require('./protocol/url_match.js');
 const nodeCrypto = require('crypto');
 const config = require('../common/config');
 const realms = require('../common/realms');
 const stsCrypto = require('../common/crypto');
+const HttpStatus = require('../common/http_status');
 require('../ldap/ldap_server');
 require('../oauth-oidc/oauth2');
 const oidfed = require('../oidfed/oidfed');
@@ -134,7 +139,7 @@ function foreign(anchorId) {
       fetched.push(url);
       if (url === ids.int + '/list') {
         log.debug("Leaving stub fetchPublished(). The list.");
-        return Promise.resolve({ ok: true, status: 200,
+        return Promise.resolve({ ok: true, status: HttpStatus.OK,
           contentType: 'application/json',
           body: Buffer.from(JSON.stringify([ids.leaf,
                                             'https://gone-' + RUN + '.test',
@@ -143,9 +148,10 @@ function foreign(anchorId) {
       const doc = docs[url];
       log.debug("Leaving stub fetchPublished(). " + !!doc);
       return Promise.resolve(doc
-        ? { ok: true, status: 200, body: Buffer.from(doc),
+        ? { ok: true, status: HttpStatus.OK, body: Buffer.from(doc),
             contentType: 'application/entity-statement+jwt' }
-        : { ok: false, status: 404, body: Buffer.from(''), contentType: '',
+        : { ok: false, status: HttpStatus.NOT_FOUND, body: Buffer.from(''),
+          contentType: '',
             why: 'not here: ' + url + ' (' + String(options.accept) + ')' });
     }
   };
@@ -248,7 +254,7 @@ async function body(t) {
   t.check(suspended.ok && !twice.ok && twice.errors &&
           noStatement.ok === false && noStatement.code === 'STS-OIDFED-0057' &&
           noStatement.error === 'not_found' &&
-          listed.list.indexOf(rpId) < 0,
+          !urls.holds(listed.list, rpId),
           '2b. suspended: no statement (not_found), not listed, and not ' +
           'suspended twice', JSON.stringify(noStatement));
   const reinstated = await oidfed.act({ action: 'reinstate-subordinate',
@@ -290,8 +296,10 @@ async function body(t) {
           JSON.stringify(served));
   const stranger = await oidfed.eventsResponse(req, 'https://never.test');
   const noSub = await oidfed.eventsResponse(req, '');
-  t.check(stranger.code === 'STS-OIDFED-0064' && stranger.status === 404 &&
-          noSub.code === 'STS-OIDFED-0063' && noSub.status === 400,
+  t.check(stranger.code === 'STS-OIDFED-0064' && stranger
+    .status === HttpStatus.NOT_FOUND &&
+          noSub.code === 'STS-OIDFED-0063' && noSub
+            .status === HttpStatus.BAD_REQUEST,
           '2e. never a subordinate is not_found; no sub is invalid_request');
 
   t.log.info('=== 3. a realm of this service ===');
@@ -371,7 +379,7 @@ async function body(t) {
   }) && JSON.stringify(all) === JSON.stringify(sorted) &&
           ids.every(function (id) {
             return all.indexOf(id) >= 0;
-          }) && all.indexOf(leafId) >= 0 && all.indexOf(rpId) < 0 &&
+          }) && urls.holds(all, leafId) && !urls.holds(all, rpId) &&
           pages[0].body.immediate_subordinate_entities.every(function (e) {
             return Object.keys(e).join() === 'id';
           }),
@@ -423,11 +431,98 @@ async function body(t) {
     await listing.answer(entity, req, { audit_timestamps: 'maybe' }),
     await listing.answer(entity, req, { from: flipped })];
   t.check(refusals.slice(0, 4).every(function (r) {
-    return !r.ok && r.status === 400 && r.error === 'invalid_request' &&
+    return !r.ok && r.status === HttpStatus.BAD_REQUEST && r
+      .error === 'invalid_request' &&
            r.code === 'STS-OIDFED-0060';
-  }) && refusals[4].status === 404 && refusals[4].error === 'page_not_found',
+  }) && refusals[4].status === HttpStatus.NOT_FOUND &&
+    refusals[4].error === 'page_not_found',
           '4d. a bad limit, time or boolean is invalid_request; a pointer ' +
           'not ours is page_not_found', JSON.stringify(refusals));
+
+  // 4e. A REALM OF THIS SERVICE IS DESCRIBED ONLY WHEN A CALLER NEEDS IT
+  // (GitHub Actions run 43735265596, cluster mode): describing one signs its
+  // whole Entity Configuration, and an unfiltered page cost one per realm the
+  // service holds, whatever its limit — sts_oidfed_extensions' walk two at a
+  // time ran out of its five minutes. Counted by the Entity Configurations
+  // signed (iss === sub, the statement typ) while each answer is built.
+  const extra = ['1', '2', '3'].map(function (n) {
+    return 'oidfedd' + n + '-' + RUN;
+  });
+  extra.forEach(function (id) {
+    realms.create({ id: id, name: 'OpenID Federation describe test ' + id });
+  });
+  const extraIds = extra.map(function (id) {
+    return inRealm(id, function () {
+      return oidfed.entityId(req);
+    });
+  });
+  const sign = EntityStatement.sign;
+  let configurations = 0;
+  EntityStatement.sign = function (payload, typ, _signer) {
+    if (payload && payload.iss === payload.sub && typ === ES) {
+      configurations += 1;
+    }
+    return sign.apply(this, arguments);
+  };
+  const counted = async function (fn) {
+    log.debug("Entering counted().");
+    configurations = 0;
+    const answer = await fn();
+    log.debug("Leaving counted(). " + configurations);
+    return { answer: answer, signed: configurations };
+  };
+  let walk;
+  let plain;
+  let typed;
+  let marks;
+  let idsOnly;
+  try {
+    walk = await counted(async function () {
+      let one = await listing.answer(entity, req, { limit: '2' });
+      let n = 1;
+      while (one.ok && one.body.next) {
+        one = await listing.answer(entity, req, { limit: '2',
+                                                  from: one.body.next });
+        n += 1;
+      }
+      return { ok: one.ok, pages: n };
+    });
+    plain = await counted(function () {
+      return entity.listing(req, {});
+    });
+    typed = await counted(function () {
+      return listing.answer(entity, req, { entity_type: 'openid_provider' });
+    });
+    marks = await counted(function () {
+      return listing.answer(entity, req, { limit: '1',
+                                           claims: 'trust_marks' });
+    });
+    idsOnly = await counted(function () {
+      return entity.subordinateFacts(req, false);
+    });
+  } finally {
+    EntityStatement.sign = sign;
+    extra.forEach(function (id) {
+      if (realms.get(id)) {
+        realms.remove(id);
+      }
+    });
+  }
+  t.check(walk.answer.ok && walk.answer.pages >= 3 && walk.signed === 0 &&
+          plain.answer.ok && plain.signed === 0 &&
+          plain.answer.list.indexOf(leafId) >= 0 &&
+          typed.answer.ok && typed.signed >= extra.length + 1 &&
+          extraIds.every(function (id) {
+            return idsOf(typed.answer).indexOf(id) >= 0;
+          }) &&
+          marks.answer.ok && marks.signed <= 1 &&
+          idsOnly.signed === 0 && idsOnly.answer.length >= extra.length + 1,
+          '4e. an unfiltered walk, the plain list and the collection\'s ' +
+          'identifiers describe no realm; a filter on entity type describes ' +
+          'every one, and a trust_marks claim only the page\'s',
+          JSON.stringify({ walk: walk.signed, pages: walk.answer.pages,
+                           plain: plain.signed, typed: typed.signed,
+                           marks: marks.signed, idsOnly: idsOnly.signed }));
 
   t.log.info('=== 5. the Entity Collection ===');
   config.setOverride('oidfed.collectionCacheS', 0);
@@ -465,8 +560,10 @@ async function body(t) {
                   });
               });
           }) &&
-          other.status === 404 && other.error === 'invalid_trust_anchor' &&
-          bogus.status === 400 && bogus.error === 'unsupported_claim' &&
+          other.status === HttpStatus.NOT_FOUND && other
+            .error === 'invalid_trust_anchor' &&
+          bogus.status === HttpStatus.BAD_REQUEST && bogus
+            .error === 'unsupported_claim' &&
           badUi.error === 'unsupported_claim',
           '5b. filtered and shaped as asked; another anchor and an unknown ' +
           'claim refused', JSON.stringify({ narrow: narrow.body, other: other,

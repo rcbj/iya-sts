@@ -206,6 +206,9 @@ import faultBoundary = require('./fault_boundary');
 // Requires only node's `v8` and `vm`: Monitoring → Node Health's Collect
 // buttons run a full garbage collection of this thread's isolate (#611).
 import HeapCollector = require('./heap_collector');
+import HttpStatus = require('./http_status');
+// Header contributors and error handlers. bunyan and config are loaded above.
+import ResponseHandler = require('./response_handler');
 
 let logLevelProblem = null;
 const log = bunyan.createLogger({
@@ -272,7 +275,8 @@ const START_TIMEOUT_MS = Math.max(5000,
 // is one that will not come up, and is reported as failed — ended and
 // replaced, as before.
 // ---------------------------------------------------------------------------
-const START_GIVE_UP_FACTOR = 4;
+import CommonProperties = require('./properties');
+const START_GIVE_UP_FACTOR = CommonProperties.START_GIVE_UP_FACTOR;
 
 // ---------------------------------------------------------------------------
 // THE RESPONSE THIS WORKER IS CURRENTLY WRITING (2026-09-09), AND THE ONE
@@ -310,7 +314,11 @@ const LDAP_DROP_HEADER = 'x-sts-ldap-drop';
 // anyway (#617): well inside the front process's 8 s drain
 // (`request_pool.js`, `stop()`), and a claim left behind only costs the
 // successor the wait it always had.
-const RELEASE_WAIT_MS = 2000;
+const RELEASE_WAIT_MS = CommonProperties.RELEASE_WAIT_MS;
+
+// How long a new key generation waits for the front process to decide it
+// (#1392's review) before it is refused and nothing changes.
+const KEY_PROPOSAL_WAIT_MS = CommonProperties.KEY_PROPOSAL_WAIT_MS;
 
 // The header the front process TELLS a hosted-surface worker on, at module
 // scope rather than beside the three in start() so that it can be exported and
@@ -326,6 +334,21 @@ const PROTOCOL_WORKER_HEADER = 'x-sts-pool-protocol-worker';
 // `common/revoking_writes.ts` names it and `request_pool.js` spells it too;
 // `tests/revoking_writes.js` compares the three.
 const REVOKING_HEADER = 'x-sts-pool-revoking';
+// The header a worker marks an answer with when a realm row or a setting
+// changed while it was being answered, so the front process catches up on
+// its own copy before forwarding it (persistence.js, THE SETTINGS
+// GENERATION). `request_pool.js` spells it too, and
+// `tests/front_settings_catch_up.js` compares the two.
+const SETTINGS_HEADER = 'x-sts-pool-settings';
+// The header a worker marks an answer with when this worker saved the
+// service Root's or the process branch's hierarchy row while answering it,
+// carrying the SHA-256 fingerprint of the Root it holds then, so the front
+// process forwards it only once its own listener presents a chain under that
+// Root (#3102; `request_pool.js`, `holdForListener()`). `request_pool.js`
+// spells it too, and `tests/front_listener_hold.js` compares the two.
+const LISTENER_ROOT_HEADER = 'x-sts-pool-listener-root';
+// The property an answer carries when its request saved a new service Root.
+const LISTENER_ROOT_FLAG = Symbol('stsListenerRoot');
 // How many revocations came after their answer's headers had gone.
 let lateRevocations = 0;
 
@@ -491,38 +514,46 @@ class RequestWorker {
   static directoryUnavailable(err: any, req: http.IncomingMessage,
                               res: any, next: (e?: any) => void): void {
     log.debug("Entering RequestWorker.directoryUnavailable().");
-    const code = errorCodes.codeOf(err);
-    if (code !== 'STS-LDAP-0130' && code !== 'STS-LDAP-0131' &&
-        code !== 'STS-LDAP-0175') {
-      log.debug("Leaving RequestWorker.directoryUnavailable(). Not ours.");
-      next(err);
-      return;
-    }
-    // ONE LINE A MINUTE, with how many were refused since the last one: a
-    // database outage refuses every request that misses, and a line per
-    // request is the flood the no-per-event-failure-logs rule forbids.
-    RequestWorker.refusedSinceLine += 1;
-    const now = Date.now();
-    if (now - RequestWorker.lastRefusalLine >= 60000) {
-      log.warn(errorCodes.tag(code) + 'request_worker: ' +
-               RequestWorker.refusedSinceLine + ' request(s) refused because ' +
-               'the directory could not be read, the latest ' + req.method +
-               ' ' + String(req.url || '').split('?')[0] + ': ' +
-               ((err && err.message) || err));
-      RequestWorker.lastRefusalLine = now;
-      RequestWorker.refusedSinceLine = 0;
-    }
     if (res.headersSent) {
       log.debug("Leaving RequestWorker.directoryUnavailable(). Too late.");
       next(err);
       return;
     }
-    errorCodes.mark(res, code);
-    res.statusCode = 503;
-    res.setHeader('Retry-After', '5');
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.end('The directory could not be read. Try again shortly.\n');
-    log.debug("Leaving RequestWorker.directoryUnavailable().");
+    // Plug-ins registered for `route` run first. The function below is the
+    // built-in 503, and only for the three directory codes.
+    if (ResponseHandler.offer('route', err, req, res, function () {
+      const code = errorCodes.codeOf(err);
+      if (code !== 'STS-LDAP-0130' && code !== 'STS-LDAP-0131' &&
+          code !== 'STS-LDAP-0175') {
+        return false;
+      }
+      // ONE LINE A MINUTE, with how many were refused since the last one: a
+      // database outage refuses every request that misses, and a line per
+      // request is the flood the no-per-event-failure-logs rule forbids.
+      RequestWorker.refusedSinceLine += 1;
+      const now = Date.now();
+      if (now - RequestWorker.lastRefusalLine >= 60000) {
+        log.warn(errorCodes.tag(code) + 'request_worker: ' +
+                 RequestWorker.refusedSinceLine +
+                 ' request(s) refused because the directory could not be ' +
+                 'read, the latest ' + req.method + ' ' +
+                 String(req.url || '').split('?')[0] + ': ' +
+                 ((err && err.message) || err));
+        RequestWorker.lastRefusalLine = now;
+        RequestWorker.refusedSinceLine = 0;
+      }
+      errorCodes.mark(res, code);
+      res.statusCode = HttpStatus.SERVICE_UNAVAILABLE;
+      res.setHeader('Retry-After', '5');
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.end('The directory could not be read. Try again shortly.\n');
+      return true;
+    })) {
+      log.debug("Leaving RequestWorker.directoryUnavailable().");
+      return;
+    }
+    log.debug("Leaving RequestWorker.directoryUnavailable(). Not ours.");
+    next(err);
   }
 
   // What the bottom of this file passes, from the real modules.
@@ -592,6 +623,207 @@ class RequestWorker {
     res.setHeader(REVOKING_HEADER, '1');
     log.debug('Leaving RequestWorker.markRevokingAnswer(). Marked.');
     return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE FRONT PROCESS'S DECISION ON A KEY GENERATION THIS WORKER OFFERED
+  // (#1392's review). A decision for an offer still waiting settles it, and
+  // the keystore adopts the set it names (`proposeToFront()`). A decision
+  // that arrives AFTER the wait gave up is not dropped: the front process
+  // has already taken that set and told every other worker, and told this
+  // one only through this answer, so this worker adopts it here or goes on
+  // signing with a set no other process holds until the next publish.
+  // ---------------------------------------------------------------------------
+  /**
+   * Settles a key proposal with the front process's decision, or adopts the
+   * set it names when the proposal has already given up waiting.
+   *
+   * @param proposals - the offers waiting, by id
+   * @param decision - `{ id, realm, won, blob, why }` from the front process
+   * @param keys - the keystore (`adoptShared()`)
+   * @returns 'settled', 'adopted' (a late decision) or 'ignored'
+   */
+  static settleKeysDecision(proposals: Map<number, (answer: any) => void>,
+                            decision: any, keys: any): string {
+    log.debug('Entering RequestWorker.settleKeysDecision().');
+    const id = Number(decision && decision.id);
+    const settle = proposals.get(id);
+    if (settle) {
+      proposals.delete(id);
+      settle(decision);
+      log.debug('Leaving RequestWorker.settleKeysDecision(). Settled.');
+      return 'settled';
+    }
+    // Never behind what this worker holds now: a set it adopted since, from
+    // a broadcast or a publish of its own, is not rolled back.
+    const offered = decision && decision.blob;
+    const held = offered && decision.realm !== undefined &&
+                 decision.realm !== null
+      ? keys.sharedBlobFor(String(decision.realm)) : null;
+    const offeredGeneration = Number(offered && offered.generations &&
+                                     offered.generations.generation) || 0;
+    const heldGeneration = Number(held && held.generations &&
+                                  held.generations.generation) || 0;
+    if (offered && decision.realm !== undefined && decision.realm !== null &&
+        offeredGeneration > heldGeneration) {
+      log.warn('request_worker: the front process decided key proposal ' +
+               id + ' for the "' + String(decision.realm) + '" realm ' +
+               'after this worker had stopped waiting; adopting the set ' +
+               'it holds.');
+      keys.adoptShared(String(decision.realm), decision.blob);
+      log.debug('Leaving RequestWorker.settleKeysDecision(). Adopted late.');
+      return 'adopted';
+    }
+    log.debug('Leaving RequestWorker.settleKeysDecision(). Nothing to do.');
+    return 'ignored';
+  }
+
+  // ---------------------------------------------------------------------------
+  // A SETTINGS WRITE, SAID ON ITS ANSWER (found in #2019; rcbj, 2026-11-23:
+  // "catch up on change"). The settings generation is read as the request
+  // arrives and again as the answer's headers are written — `writeHead()`,
+  // which `res.end()` calls too, and which on a database store runs after
+  // the commit (`cluster/cluster_barrier.js` rule 2) — and an answer during
+  // which it moved is marked SETTINGS_HEADER. The front process catches up
+  // on the realm and settings logs before it forwards a byte of it, so the
+  // client's next request is decided in the front on the value it just
+  // wrote. The generation is process-wide, so an answer that overlapped
+  // another request's settings write is marked too: one more catch-up,
+  // never a wrong one. persistence.js, THE SETTINGS GENERATION, argues it.
+  // A HOT PATH (every dispatched request): no Entering/Leaving pair in
+  // markSettingsAnswer() or its writeHead() wrapper, which would drown the
+  // log.
+  // ---------------------------------------------------------------------------
+  /**
+   * Wraps one answer's `writeHead()` so that it carries SETTINGS_HEADER when
+   * a realm row or a setting changed while it was being answered.
+   *
+   * @param res - the answer
+   * @param store - `persistence/persistence` (its `settingsGeneration()`)
+   */
+  static markSettingsAnswer(res: http.ServerResponse, store: any): void {
+    if (!store || typeof store.settingsGeneration !== 'function') {
+      return;
+    }
+    const at = store.settingsGeneration();
+    const writeHead = res.writeHead;
+    (res as any).writeHead = function (this: any, ...args: any[]): any {
+      if (store.settingsGeneration() !== at && !res.headersSent) {
+        res.setHeader(SETTINGS_HEADER, '1');
+      }
+      return (writeHead as any).apply(res, args);
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // A NEW SERVICE ROOT, SAID ON THE ANSWER OF THE REQUEST THAT MADE IT
+  // (#3102, 2026-12-20). The act that replaces the Root and rebuilds the
+  // process branch under it (`pki_admin.ts`, `rebuildEveryScope()`) tells
+  // `installListenerRootMarker()`'s observer, inside that request's own
+  // context; the observer flags THAT answer (`currentResponse`, the revoking
+  // marker's arrangement), and its `writeHead()` carries
+  // LISTENER_ROOT_HEADER with the fingerprint of the Root this worker holds
+  // then. The front process owns the socket and re-issues its certificate
+  // when the branch reaches it, which on MariaDB took nine seconds after
+  // `build-root` had answered (run 50660909304); it holds the answer until
+  // its listener chains to that Root. A request in flight beside it carries
+  // no flag, a rollback of the service row clears it, and an error answer
+  // is never marked (the two reviews of #3103).
+  // A HOT PATH (every dispatched request): no Entering/Leaving pair in
+  // markListenerAnswer() or its writeHead() wrapper, which would drown the
+  // log.
+  // ---------------------------------------------------------------------------
+  /**
+   * Wraps one answer's `writeHead()` so that it carries LISTENER_ROOT_HEADER
+   * when the request it answers saved a new service Root
+   * (`flagListenerRoot()`).
+   *
+   * @param res - the answer
+   * @param rootFingerprint - answers the fingerprint of the service Root this
+   *   process holds, or '' when it holds none
+   */
+  static markListenerAnswer(res: http.ServerResponse,
+                            rootFingerprint: () => string): void {
+    const writeHead = res.writeHead;
+    (res as any).writeHead = function (this: any, ...args: any[]): any {
+      // A FAILED ACT IS ANSWERED AT ONCE (the second review of #3103): an
+      // error answer replaced nothing a client needs to verify.
+      const status = Number(args[0]) || res.statusCode;
+      if ((res as any)[LISTENER_ROOT_FLAG] && !res.headersSent &&
+          status < HttpStatus.BAD_REQUEST) {
+        const fingerprint = rootFingerprint();
+        if (fingerprint) {
+          res.setHeader(LISTENER_ROOT_HEADER, fingerprint);
+        }
+      }
+      return (writeHead as any).apply(res, args);
+    };
+  }
+
+  /**
+   * Flags the answer in flight in this context, if there is one, as the
+   * answer of a request whose act replaced the service Root and rebuilt the
+   * process branch, or clears that flag after a rollback. Outside a request
+   * (a job's body) there is no answer, and nothing is flagged.
+   *
+   * @param res - the answer in flight; `currentResponse`'s when omitted
+   * @param replaced - false to clear the flag (a rollback); true otherwise
+   * @returns whether an answer was flagged
+   */
+  static flagListenerRoot(res?: http.ServerResponse,
+                          replaced?: boolean): boolean {
+    log.debug('Entering RequestWorker.flagListenerRoot().');
+    const answer = res || currentResponse.getStore();
+    if (!answer || answer.headersSent) {
+      log.debug('Leaving RequestWorker.flagListenerRoot(). No answer to ' +
+                'flag.');
+      return false;
+    }
+    // `replaced === false` is a rollback of the service row: the mark goes.
+    (answer as any)[LISTENER_ROOT_FLAG] = replaced !== false;
+    log.debug('Leaving RequestWorker.flagListenerRoot(). ' +
+              (replaced !== false ? 'Flagged.' : 'Cleared.'));
+    return true;
+  }
+
+  /**
+   * Installs the keystore's observer of a new service Root in this worker.
+   * Called once, after the protocol stack is loaded.
+   */
+  installListenerRootMarker(): void {
+    const { log } = this.deps;
+    log.debug('Entering RequestWorker.installListenerRootMarker().');
+    require('./keystore').onListenerRootSaved(function (
+      replaced: boolean): void {
+      RequestWorker.flagListenerRoot(undefined, replaced);
+    });
+    log.debug('Leaving RequestWorker.installListenerRootMarker().');
+  }
+
+  /**
+   * The SHA-256 fingerprint of the service Root this process holds, or ''.
+   *
+   * @returns the fingerprint, colon-separated hex as node spells it
+   */
+  static heldRootFingerprint(): string {
+    log.debug('Entering RequestWorker.heldRootFingerprint().');
+    let fingerprint = '';
+    try {
+      const root = require('./pki').serviceRoot();
+      if (root && root.certificatePem) {
+        // Through the one crypto door (#2647), as every certificate read is.
+        fingerprint = String(require('./crypto')
+          .parseCertificate(root.certificatePem).fingerprint256 || '');
+      }
+    } catch (e) {
+      // No Root, or one that will not parse: the answer goes unmarked and is
+      // forwarded at once, as every answer was before #3102.
+      log.debug('Caught in RequestWorker.heldRootFingerprint(): ' +
+                ((e && (e as Error).message) || e));
+      fingerprint = '';
+    }
+    log.debug('Leaving RequestWorker.heldRootFingerprint().');
+    return fingerprint;
   }
 
   /**
@@ -928,6 +1160,9 @@ class RequestWorker {
       // IN THE RESPONSE'S OWN CONTEXT. Everything the handler does — including
       // a sign-out reaching `ldap_server.js` several modules down — can find
       // the answer it is going to ride out on. See currentResponse.
+      RequestWorker.markSettingsAnswer(res, persistence);
+      RequestWorker.markListenerAnswer(res,
+                                       RequestWorker.heldRootFingerprint);
       currentResponse.run(res, function () {
         app(req, res);
       });
@@ -1196,9 +1431,33 @@ class RequestWorker {
       log.debug("Leaving exit().");
       process.exit(0);
     };
-    const timer = setTimeout(exit, RELEASE_WAIT_MS);
+    // ITS OWN FLUSH SETTLES FIRST (#1934's follow-up). A worker retired
+    // because that flush was stuck, or stopped while one was out, would
+    // otherwise be gone RELEASE_WAIT_MS later with the statement still in
+    // flight and the writes in it — a revocation among them — nowhere but
+    // in this thread's memory. `settleOwnFlush()` waits for it to land or
+    // fail, bounded by the instant persistence gives it up on, which is the
+    // same instant the front process's retirement waits for; a flush that
+    // fails leaves its writes dirty for releaseOrigin()'s own flush below.
+    let timer: any = null;
+    const persistence = require('../persistence/persistence');
     Promise.resolve().then(function (): any {
-      return require('../persistence/persistence').releaseOrigin();
+      return typeof persistence.settleOwnFlush === 'function'
+        ? persistence.settleOwnFlush() : true;
+    }).then(function (settled: any): void {
+      if (!settled) {
+        log.error(errorCodes.tag('STS-WORKER-0057') + 'request_worker ' +
+                  WorkerChannel.id() + ': its own flush did not settle ' +
+                  'within the bound persistence gives it, so it exits with ' +
+                  'that flush still out; the writes in it may not have ' +
+                  'reached the store.');
+      }
+    }, function (e: any): void {
+      log.debug("Caught in RequestWorker.releaseThenExit(): " +
+                ((e && e.message) || e));
+    }).then(function (): any {
+      timer = setTimeout(exit, RELEASE_WAIT_MS);
+      return persistence.releaseOrigin();
     }).then(function (): void {
       clearTimeout(timer);
       exit();
@@ -1556,8 +1815,25 @@ class RequestWorker {
     // and the channel's message is not delivered inside one today; said
     // here so that a later change to how messages arrive cannot hand a job
     // a console request's spent budget (`common/sync_query.ts`).
-    const started: Promise<any> = require('./sync_query').outsideBudget(
-      () => scheduler.runDelegated(message));
+    //
+    // **THIS WORKER CATCHES UP FIRST** (GitHub Actions run 43913216604,
+    // mariadb mode). The run was queued after writes other workers made — an
+    // administrator's setting, then "run now" — and nothing held this worker
+    // to them: a request waits at the pool's read barrier, a body handed over
+    // the channel did not. `sts_post_login_activities` turned a realm's mail
+    // transport off, ran the reminder job 300 ms later, and the body here
+    // still read the transport on and held two people back instead of saying
+    // STS-AUTHN-0495. syncNow() resolves rather than rejects and gives up at
+    // its own deadline, which counts against the job's time limit; a body is
+    // background work and can spend it.
+    const started: Promise<any> = Promise.resolve()
+      .then(() => persistence.syncNow())
+      .then(null, (e: any) => {
+        log.debug("Caught in RequestWorker.runSchedulerJob(): " +
+                  ((e && e.message) || e));
+      })
+      .then(() => require('./sync_query').outsideBudget(
+        () => scheduler.runDelegated(message)));
     started.then((answer: any) => {
       if (answer && (answer.unknownJob || answer.unknownRealm)) {
         report(answer);
@@ -1786,6 +2062,9 @@ class RequestWorker {
       if (one && one.realm) {
         keystore.adoptPki(one.realm, one.chain);
       }
+      // Held (sealed) or refused: the bytes the message carried are zeroed
+      // either way (#2361's follow-up).
+      keystore.wipePkiPlain(one && one.chain);
     });
     keystore.setKeyPublisher(function (realmId: string, blob: unknown,
                                        options: any) {
@@ -1801,6 +2080,41 @@ class RequestWorker {
         log.debug("Caught in a callback in RequestWorker.begin(): " +
                   ((e && e.message) || e));
       }
+    });
+    // A NEW GENERATION IS ASKED OF THE FRONT PROCESS FIRST (#1392's review),
+    // where no store arbitrates: two workers minting one set's next key at
+    // once must not both publish it. The answer arrives on the listener
+    // below, as `keysDecision`, after any correction the front sent. A front
+    // that does not answer within the wait is a refusal (a per-request
+    // timeout, not periodic work).
+    const proposals = new Map<number, (answer: any) => void>();
+    let proposalSeq = 0;
+    keystore.setKeyProposer(function (realmId: string, blob: unknown) {
+      return new Promise(function (resolve: (answer: any) => void) {
+        proposalSeq += 1;
+        const id = proposalSeq;
+        const timer = setTimeout(function () {
+          if (proposals.delete(id)) {
+            resolve({ won: false, blob: null,
+                      why: 'the front process did not answer' });
+          }
+        }, KEY_PROPOSAL_WAIT_MS);
+        proposals.set(id, function (answer: any) {
+          clearTimeout(timer);
+          resolve(answer);
+        });
+        try {
+          WorkerChannel.send({ proposeKeys: { id: id, realm: realmId,
+                                              blob: blob } });
+        } catch (e) {
+          // The parent has gone: nothing can decide, so nothing changes.
+          log.debug("Caught in a callback in RequestWorker.begin(): " +
+                    ((e && e.message) || e));
+          proposals.delete(id);
+          clearTimeout(timer);
+          resolve({ won: false, blob: null, why: 'no front process' });
+        }
+      });
     });
     keystore.setPkiPublisher(function (realmId: string, chain: unknown) {
       try {
@@ -1824,12 +2138,17 @@ class RequestWorker {
       if (later && later.adoptKeys && later.adoptKeys.realm) {
         keystore.adoptShared(later.adoptKeys.realm, later.adoptKeys.blob);
       }
+      if (later && later.keysDecision) {
+        RequestWorker.settleKeysDecision(proposals, later.keysDecision,
+                                         keystore);
+      }
       // A hierarchy built, rebuilt or thrown away somewhere else. `chain` is
       // null for the last of those, and adoptPki() reads that as a removal —
       // a worker still holding a CA the operator deleted would go on issuing
       // from it.
       if (later && later.adoptPki && later.adoptPki.realm !== undefined) {
         keystore.adoptPki(later.adoptPki.realm, later.adoptPki.chain);
+        keystore.wipePkiPlain(later.adoptPki.chain);
       }
       // THE FRONT PROCESS RE-ISSUED THE LISTENER CERTIFICATE (2026-09-12).
       //
@@ -1870,6 +2189,7 @@ class RequestWorker {
       // And the marker a revocation is said with (the review of #879), for
       // the same reason: the funnels that call it are loaded now.
       this.installRevokingMarker();
+      this.installListenerRootMarker();
       // And the SPIFFE listeners as they were at fork (#337); every later
       // reconcile arrives on the listener above.
       if (message.spiffeBindings) {
@@ -1914,8 +2234,23 @@ export = {
   PROTOCOL_WORKER_HEADER: PROTOCOL_WORKER_HEADER,
   // And the revoking answer's (the review of #879).
   REVOKING_HEADER: REVOKING_HEADER,
+  SETTINGS_HEADER: SETTINGS_HEADER,
+  LISTENER_ROOT_HEADER: LISTENER_ROOT_HEADER,
+  markListenerAnswer: RequestWorker.markListenerAnswer,
+  flagListenerRoot: RequestWorker.flagListenerRoot,
+  // Runs `fn` as the request answered by `res` would run (#3102's test).
+  runInResponse: function (res: http.ServerResponse, fn: () => any): any {
+    log.debug('Entering runInResponse().');
+    log.debug('Leaving runInResponse().');
+    return currentResponse.run(res, fn);
+  },
+  installListenerRootMarker:
+    worker.installListenerRootMarker.bind(worker) as
+      RequestWorker['installListenerRootMarker'],
   // The marker's one decision, for a test with a response of its own.
   markRevokingAnswer: RequestWorker.markRevokingAnswer,
+  // A key proposal's decision, early or late (#1392's review), for a test.
+  settleKeysDecision: RequestWorker.settleKeysDecision,
   // Installing the directory mirror, exported so that a test can put this
   // process in the state a worker is in without forking one.
   installDirectoryMirror:

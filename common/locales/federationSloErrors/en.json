@@ -29,6 +29,7 @@
   "refusal.STS-FED-0138": "An encrypted part of the sign-out message (its EncryptedID) could not be decrypted, or did not hold a NameID.",
   "refusal.STS-FED-0139": "Part of the sign-out message is encrypted with an algorithm this relationship does not accept.",
   "refusal.STS-AUTHN-0338": "This service could not read the sign-on sessions just now, so it could not tell what to sign out. Try again in a moment.",
+  "refusal.STS-CORE-0173": "This request gave the same parameter more than once — in its address, in its form, or in both — and each parameter may be given only once.",
   "outcome.partnerRefused.title": "Signed out here",
   "outcome.partnerRefused.heading": "Signed out here, and not at the partner",
   "outcome.partnerRefused.lead": "The session here had already ended. {partner} answered <code>{status}</code>, so you may still be signed in there.",

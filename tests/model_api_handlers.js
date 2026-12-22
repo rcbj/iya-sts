@@ -126,10 +126,10 @@ const CASES = [
     code: 'TS2339', word: 'modelHasNoSuchField' },
   { api: 'Authentication', file: 'authn/authn.ts',
     what: 'an answer member, in the step answer the sign-in acts share',
-    anchor: 'this.answerJson(res, 200, { ok: true, next: next, step: step, ' +
-            'id: id,',
-    edit: 'this.answerJson(res, 200, { ok: true, next: next, step: step, ' +
-          'id: id, modelHasNoSuchMember: 1,',
+    anchor: 'this.answerJson(res, HttpStatus.OK, { ok: true, next: next, ' +
+            'step: step,',
+    edit: 'this.answerJson(res, HttpStatus.OK, { ok: true, next: next, ' +
+          'step: step, modelHasNoSuchMember: 1,',
     code: 'TS2353', word: 'modelHasNoSuchMember' },
   { api: 'Authentication', file: 'authn/email_factor.ts',
     what: 'an answer member, in an emailed factor\'s act',
@@ -153,8 +153,9 @@ const CASES = [
     code: 'TS2353', word: 'modelHasNoSuchMember' },
   { api: 'Reports', file: 'report/report_api.ts',
     what: 'an answer member the operation does not declare',
-    anchor: "reportJson(res, 200, { photo: who && who.kind === 'user'",
-    edit: 'reportJson(res, 200, { modelHasNoSuchMember: 1, ' +
+    anchor: "reportJson(res, HttpStatus.OK, { photo: who && who.kind " +
+            "=== 'user'",
+    edit: 'reportJson(res, HttpStatus.OK, { modelHasNoSuchMember: 1, ' +
           "photo: who && who.kind === 'user'",
     code: 'TS2353', word: 'modelHasNoSuchMember' }
 ];
@@ -329,6 +330,13 @@ function everyHandlerBound(t) {
   });
   delete served.reportShapeRefused;
   delete served.reportMissingJob;
+  // A gate before any operation, as the shape check is (#2167): it answers
+  // only the per-subject budget's 429, which every operation's model holds.
+  delete served.reportOverActBudget;
+  // The transaction gate (#2447): before the operation, it answers only the
+  // registry's refusals, through the door's own shape, and only for an
+  // operation the model marks with @transactionProtection.
+  delete served.reportRedeem;
   const unserved = Object.keys(served).filter(function (name) {
     return !new RegExp('function ' + name + '\\([^)]*res: ReportAnswering<')
       .test(report);

@@ -209,11 +209,13 @@ using IyaSts.Api.Common;
     #{`name`:"Devices"},
     #{`name`:"Sign-in requests"},
     #{`name`:"Access requests"},
+    #{`name`:"Request access"},
     #{`name`:"Sign in a device"},
     #{`name`:"Claim sources"},
     #{`name`:"Connected accounts"},
     #{`name`:"Activation"},
-    #{`name`:"Password reset link"}
+    #{`name`:"Password reset link"},
+    #{`name`:"Transactions"}
   ],
   `components`:#{
     `securitySchemes`:#{
@@ -224,7 +226,7 @@ using IyaSts.Api.Common;
           `authorizationCode`:#{
             `authorizationUrl`:"/oauth2/authorize",
             `tokenUrl`:"/oauth2/token",
-            `scopes`:#{`account:manage`:"Read and manage your own account."}
+            `scopes`:#{`account:manage`:"Read and manage your own account.",`account:read`:"Read your own account and change nothing: what the portal signs in with, taken by every GET (#2168).",`ssh:certificate`:"List, issue and revoke your own SSH user certificates, and nothing else of your account."}
           }
         }
       }
@@ -273,7 +275,8 @@ op `getIndex`(`responses/200/content/application~1json/schema`: {
       `access`?: string;
       `mirrors`?: NullableString;
       `summary`?: string;
-      `query`?: (string)[]
+      `query`?: (string)[];
+      @js(#{`description`:"The transaction this operation redeems, or null when it redeems none. api names the caller. navigation also names the sign-on session."}) `transaction`?: AccountTransactionIndex | null
     })[]
   },
   @js(#{
@@ -318,10 +321,12 @@ op `getOpenApi`(`responses/200/content/application~1json/schema`: {
     `tags`?: ({`name`?: string})[];
     @js(#{
       `x-free-form`:"The inside of an OpenAPI document (its paths and components): a statement about this API in OpenAPI's own vocabulary, whose every model is stated at the operation it describes.",
+      `x-free-form-kind`:"openapi",
       `description`:"The inside of an OpenAPI document (its paths and components): a statement about this API in OpenAPI's own vocabulary, whose every model is stated at the operation it describes."
     }) `paths`?: unknown;
     @js(#{
       `x-free-form`:"The inside of an OpenAPI document (its paths and components): a statement about this API in OpenAPI's own vocabulary, whose every model is stated at the operation it describes.",
+      `x-free-form-kind`:"openapi",
       `description`:"The inside of an OpenAPI document (its paths and components): a statement about this API in OpenAPI's own vocabulary, whose every model is stated at the operation it describes."
     }) `components`?: unknown
   },
@@ -383,7 +388,82 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
     `expiresAt`?: NullableNumber;
     `mode`?: string;
     `locale`?: WithNegotiatedDescriptionCatalogsEtc4;
-    `version`?: WithVersionBuildInfo
+    `version`?: WithVersionBuildInfo;
+    @js(#{
+      `description`:"Which directory values the portal draws masked in this realm (ASVS 5.0.0 14.2.6): `on` is `security.maskSensitiveValues`, and `attributes` the lower-cased names — the model's defaults and the custom attributes marked masked. Presentation only: every answer of this API carries the whole value, and Show reveals it with no audit row, since it is the person's own."
+    }) `masking`?: {`on`: boolean; `attributes`: (string)[]};
+    @js(#{
+      `description`:"Which portal pages, Tokens and keys tabs, and cards this realm offers this person (#2446, #2452). Each member is present. False drops that page, tab or card. A page or tab that is how a credential already held is removed stays true while they hold one, unless an administrator has turned that page off (portalPages): off hides it even then. On does not bring back a page a protocol switch has turned off. Absent, the portal draws the whole column."
+    }) `offers`?: {
+      `pages`?: {
+        `overview`?: boolean;
+        `applications`?: boolean;
+        `signals`?: boolean;
+        `signIns`?: boolean;
+        `consents`?: boolean;
+        `gnap`?: boolean;
+        `email`?: boolean;
+        `pseudonyms`?: boolean;
+        `claimLanguages`?: boolean;
+        `selfService`?: boolean;
+        `ownedRoles`?: boolean;
+        `ownedGroups`?: boolean;
+        `ownedServiceAccounts`?: boolean;
+        `ownedApplications`?: boolean;
+        `shared`?: boolean;
+        `sharedWithMe`?: boolean;
+        `password`?: boolean;
+        `keys`?: boolean;
+        `tokensAndKeys`?: boolean;
+        `mfa`?: boolean;
+        `signingKey`?: boolean;
+        `certificates`?: boolean;
+        `appPasswords`?: boolean;
+        `kerberos`?: boolean;
+        `delegate`?: boolean;
+        `selfIssued`?: boolean;
+        `wallet`?: boolean;
+        `devices`?: boolean;
+        `ciba`?: boolean;
+        `accessRequests`?: boolean;
+        `accessRequest`?: boolean;
+        `device`?: boolean;
+        `claimSources`?: boolean;
+        `connectedAccounts`?: boolean
+      };
+      `tabs`?: {
+        `hardware`?: boolean;
+        `oath`?: boolean;
+        `yubiotp`?: boolean;
+        `piv`?: boolean;
+        `ssh`?: boolean;
+        `openpgp`?: boolean
+      };
+      `cards`?: {
+        `deviceBound`?: boolean;
+        `risc`?: boolean;
+        `caep`?: boolean;
+        `alfa`?: boolean;
+        `acme`?: boolean;
+        `est`?: boolean;
+        `scep`?: boolean;
+        `ciba`?: boolean;
+        `gnap`?: boolean;
+        `rememberBrowser`?: boolean;
+        `photoUpload`?: boolean;
+        `passkeyEnrol`?: boolean;
+        `totpEnrol`?: boolean;
+        `recoveryEnrol`?: boolean;
+        `hotp`?: boolean;
+        `yubiotpEnrol`?: boolean;
+        `emailFactor`?: boolean;
+        `appPasswordCreate`?: boolean;
+        `signingKeyGenerate`?: boolean;
+        `smime`?: boolean;
+        `openpgpEnrol`?: boolean;
+        `pivEnrol`?: boolean
+      }
+    }
   },
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
@@ -533,7 +613,10 @@ op `getLocale`(`responses/200/content/application~1json/schema`: {
                   `present`:#{`type`:"boolean"},
                   `count`:#{`type`:"integer"},
                   `values`:#{`type`:"array",`items`:#{`type`:"string"}},
-                  `bytes`:#{`type`:"integer"}
+                  `bytes`:#{`type`:"integer"},
+                  `editable`:#{`type`:"boolean"},
+                  `multi`:#{`type`:"boolean"},
+                  `seen`:#{`type`:"string"}
                 }
               }
             },
@@ -575,7 +658,7 @@ op `getLocale`(`responses/200/content/application~1json/schema`: {
     `operationId`:"getOverview",
     `tags`:#["Overview"],
     `summary`:"Who you are, this session, and how you sign in",
-    `description`:"Your username, subject and directory entry's DN; when the sign-on session began, how it authenticated (amr, acr) and when it ends; every standard inetOrgPerson attribute your entry holds, from a fixed list (`directory`, null with no directory or no entry — then `session` carries what the sign-in said); a summary of your credentials (`mechanisms`); the language your entry holds with those offered (`language`); and the realm's custom attributes whose definition shows them on the portal, with your values and whether you may change them (`customAttributes`, empty with no entry).\n\nThe door of the portal's `GET /portal`.",
+    `description`:"Your username, subject and directory entry's DN; when the sign-on session began, how it authenticated (amr, acr) and when it ends; every standard inetOrgPerson attribute your entry holds, from a fixed list (`directory`, null with no directory or no entry — then `session` carries what the sign-in said). A row you may change carries `editable`, `multi` and `seen` (a token of the values shown, which a change sends back), and only while portalPages.overview.updateCore or updateExtended allows that attribute; both are off by default, and uid, dn, cn and what an access policy or a verification relies on are never among them. A summary of your credentials (`mechanisms`); the language your entry holds with those offered (`language`); and the realm's custom attributes whose definition shows them on the portal, with your values and whether you may change them (`customAttributes`, empty with no entry).\n\nThe door of the portal's `GET /portal`.",
     `parameters`:#[
       #{
         `name`:"done",
@@ -931,6 +1014,76 @@ op `setCustomAttribute`(`requestBody/content/application~1json/schema`: {
 
   
 
+@endpoint("/account-api/directory-attribute",
+  "post",
+  #{
+    `operationId`:"setDirectoryAttribute",
+    `tags`:#["Overview"],
+    `summary`:"Replaces your own values of one directory attribute Overview shows",
+    `description`:"Writes `values` as every value the directory attribute `attribute` holds on your own entry. The attribute is one Overview shows and offers as editable: a required attribute of the account while portalPages.overview.updateCore is on, or another attribute that page shows while portalPages.overview.updateExtended is on. Both are off by default. uid, dn and cn are never accepted, nor a password, a binary value or mail, nor an attribute an access policy, identity assurance or the attribute policy relies on (employeeType, departmentNumber, ou, o, employeeNumber, title, manager and the birth details among them). The values are replaced in one write. `seen`, optional, is the row's `seen` from the Overview: when it is sent the write happens only while the attribute still holds what the page showed, and otherwise the answer is 409 and nothing is written; without it the last write wins, as in 1.1. The portal always sends it. No values clears it. A value the realm's attribute policy requires may not be emptied in product mode.\n\nThe door of the portal's `POST /portal/directory-attribute`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `409`:#{
+        `description`:"The attribute changed after the Overview showed it, so nothing was written; draw the page again.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"POST /portal/directory-attribute",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`attribute`:"telephoneNumber",`values`:#["+44 20 7946 0000"],`seen`:"T1zm1yWx2a8vYb6dB7m9p0Xc3kHq9Lw2nR5sJ4tU6vE"}}}}
+  })
+op `setDirectoryAttribute`(`requestBody/content/application~1json/schema`: {
+    @js(#{
+      `maxLength`:64,
+      `description`:"The directory attribute's name, one Overview shows and the matching switch allows."
+    }) `attribute`: string;
+    `values`?: post_account_api_attributes_b_application_json_values_h12;
+    @js(#{
+      `maxLength`:64,
+      `description`:"Optional. The `seen` the Overview carried on this attribute's row: a token of the values it showed. Sent, a write is made only while the attribute still holds those values (409 otherwise); left out, the last write wins."
+    }) `seen`?: string
+  },
+  `responses/200/content/application~1json/schema`: WithOkMessageGo,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+
 @endpoint("/account-api/applications",
   "get",
   #{
@@ -952,6 +1105,13 @@ op `setCustomAttribute`(`requestBody/content/application~1json/schema`: {
         `schema`:null,
         `description`:"The page of the list, 1 for the first.",
         `example`:1
+      },
+      #{
+        `name`:"reauthenticate",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"`1`: each launch link asks for a fresh sign-in (#1072) — `forceAuthn=true` for SAML, `wfresh=0` for WS-Federation, `prompt=login` passed to an OpenID Connect client — so the person may choose dynamic roles for that application. The portal's *Sign in again*."
       }
     ],
     `responses`:#{
@@ -982,6 +1142,7 @@ op `setCustomAttribute`(`requestBody/content/application~1json/schema`: {
   })
 op `getApplications`(@js(#{`maxLength`:200}) `parameters/0/schema`: string,
   @js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:"integer",`minimum`:1,`maximum`:100000}]}}) `parameters/1/schema`: unknown,
+  `parameters/2/schema`: "1" | "",
   `responses/200/content/application~1json/schema`: {
     `rows`?: ({
       `identifier`?: string;
@@ -1001,7 +1162,9 @@ op `getApplications`(@js(#{`maxLength`:200}) `parameters/0/schema`: string,
     `scanned`?: integer;
     `total`?: integer;
     `truncated`?: boolean;
-    `limit`?: numeric
+    `limit`?: numeric;
+    `reauthenticate`?: boolean;
+    `rolesOffered`?: boolean
   },
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
@@ -1257,6 +1420,13 @@ op `getSignIns`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/sign-ins",
   "post",
   #{
@@ -1389,6 +1559,13 @@ op `getConsents`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`
 
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/consents",
   "post",
   #{
@@ -1522,6 +1699,13 @@ op `getGnapGrants`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`typ
 
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/gnap",
   "post",
   #{
@@ -1678,6 +1862,13 @@ op `getEmail`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:"i
     "0" | "1" | "true" | "false" | "on" | "off" | "yes" | "no"
   }
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/email",
   "post",
   #{
@@ -2213,6 +2404,132 @@ op `verifyPseudonym`(`requestBody/content/application~1json/schema`: WithUserTok
 
   
 
+  
+
+@endpoint("/account-api/localized-claims",
+  "get",
+  #{
+    `operationId`:"getLocalizedClaims",
+    `tags`:#["Claim languages"],
+    `summary`:"The names and addresses stored in another language",
+    `description`:"The signed-in person's `stsLocalizedClaims` (#1328): a language of name, given_name, family_name, middle_name, nickname, address, profile and website. `offered` is the languages this realm publishes. The person is the access token's subject.\n\nThe door of the portal's `GET /portal/claim-languages`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"GET /portal/claim-languages"
+  })
+op `getLocalizedClaims`(`responses/200/content/application~1json/schema`: {
+    `claims`?: LocalizedClaimsDocument;
+    `offered`?: (string)[]
+  },
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc5,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+  
+
+@endpoint("/account-api/localized-claims",
+  "post",
+  #{
+    `operationId`:"postLocalizedClaims",
+    `tags`:#["Claim languages"],
+    `summary`:"Stores or removes one language of your name, address, profile or website",
+    `description`:"One cell of the signed-in person's language document (#1328). `claim` is one of name, given_name, family_name, middle_name, nickname, address, profile or website. For address, the six address fields are the value and `value` is ignored. An empty value, or `remove`, deletes that language. A tag that is not well-formed is refused and nothing is written. The person is the access token's subject.\n\nThe door of the portal's `POST /portal/claim-languages`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"POST /portal/claim-languages",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`claim`:"name",`locale`:"fr",`value`:"Alice"}}}}
+  })
+op `postLocalizedClaims`(`requestBody/content/application~1json/schema`: {
+    @js(#{`maxLength`:64,`description`:"name, given_name, family_name, middle_name, nickname, address, profile or website."}) `claim`?: string;
+    @js(#{`maxLength`:64,`description`:"A BCP 47 language tag."}) `locale`?: string;
+    @js(#{`maxLength`:8000,`description`:"The value, for a claim other than address. Empty removes that language."}) `value`?: string;
+    @js(#{`maxLength`:8000,`description`:"The formatted address, when `claim` is address."}) `formatted`?: string;
+    @js(#{`maxLength`:8000}) `street_address`?: string;
+    @js(#{`maxLength`:8000}) `locality`?: string;
+    @js(#{`maxLength`:8000}) `region`?: string;
+    @js(#{`maxLength`:8000}) `postal_code`?: string;
+    @js(#{`maxLength`:8000}) `country`?: string;
+    `remove`?: LocalizedClaimsRemove
+  },
+  `responses/200/content/application~1json/schema`: WithOkMessageGo,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc43,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc43,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
   
 
 @endpoint("/account-api/owned/roles",
@@ -2840,6 +3157,13 @@ op `getPassword`(`responses/200/content/application~1json/schema`: WithHasPasswo
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/password",
   "post",
   #{
@@ -2980,10 +3304,10 @@ op `getKeys`(`responses/200/content/application~1json/schema`: WithPasswordMfaRe
   
 
 @js(#{
-    `description`:"`begin`: `classical` (the default) or `pqc`, where the realm offers a post-quantum passkey beside a classical one."
+    `description`:"`begin`: `primary` (the default, the person's own user handle) or `pqc` (the second handle), where the realm offers a post-quantum passkey beside a classical one. `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered."
   }) @hoisted union post_account_api_keys_b_application_json_lane_h204 {
     EmptyText,
-    "classical" | "pqc"
+    "primary" | "pqc" | "classical"
   }
 
   
@@ -3004,6 +3328,13 @@ op `getKeys`(`responses/200/content/application~1json/schema`: WithPasswordMfaRe
     StringMin1Max4096Matchinga5aa8a
   }
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/keys",
   "post",
   #{
@@ -3075,6 +3406,13 @@ op `enrolKey`(`requestBody/content/application~1json/schema`: {
 
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/keys/remove",
   "post",
   #{
@@ -3137,6 +3475,13 @@ op `removeKey`(`requestBody/content/application~1json/schema`: {
 
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/keys/rename",
   "post",
   #{
@@ -3248,10 +3593,10 @@ op `getMfa`(`responses/200/content/application~1json/schema`: WithUsernameVerifi
   
 
 @js(#{
-    `description`:"The step: `start` an authenticator app, `confirm` it with a code, `remove` it; `generate-codes`, `confirm-codes` or `discard-codes` a set of recovery codes; `email-factor-on` or `email-factor-off`."
+    `description`:"The step: `start` an authenticator app, `confirm` it with a code, `remove` it; `hotp-start`, `hotp-confirm`, `hotp-resync` (two consecutive codes) or `hotp-remove` a one-time code token (RFC 4226); `yubiotp-start`, `yubiotp-confirm` or `yubiotp-remove` a YubiKey OTP, or `yubiotp-claim` one an administrator imported (`serial` and `code`); `generate-codes`, `confirm-codes` or `discard-codes` a set of recovery codes; `email-factor-on` or `email-factor-off`."
   }) @hoisted union post_account_api_mfa_b_application_json_action_h255 {
     EmptyText,
-    "start" | "confirm" | "remove" | "generate-codes" | "confirm-codes" | "discard-codes" | "email-factor-on" | "email-factor-off"
+    "start" | "confirm" | "remove" | "hotp-start" | "hotp-confirm" | "hotp-resync" | "hotp-remove" | "yubiotp-start" | "yubiotp-confirm" | "yubiotp-remove" | "yubiotp-claim" | "generate-codes" | "confirm-codes" | "discard-codes" | "email-factor-on" | "email-factor-off"
   }
 
   
@@ -3260,13 +3605,20 @@ op `getMfa`(`responses/200/content/application~1json/schema`: WithUsernameVerifi
     `description`:"For `email-factor-on`: a mailed `code` or a sign-in `link`."
   }) @hoisted union post_account_api_mfa_b_application_json_kind_h257 {EmptyText, "code" | "link"}
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/mfa",
   "post",
   #{
     `operationId`:"changeMfa",
     `tags`:#["Authenticator app"],
     `summary`:"Sets up, confirms or removes your second factors",
-    `description`:"`start` mints a secret and holds it (ask the view for the QR code); `confirm` checks a code from the app (rate limited) and enrols it; `remove` takes it off, and ends every session its codes signed in (`sessionsEnded`, #722). `generate-codes` answers a set of recovery codes ONCE, in `view.fresh`, and stores nothing; `confirm-codes` stores their hashes; `discard-codes` throws the pending set away. `email-factor-on` (with `kind`) and `email-factor-off` opt in and out of the emailed second factor. A refusal carries the page's `view`.\n\nThe door of the portal's `POST /portal/mfa`.",
+    `description`:"`start` mints a secret and holds it (ask the view for the QR code); `confirm` checks a code from the app (rate limited) and enrols it; `remove` takes it off, and ends every session its codes signed in (`sessionsEnded`, #722). `hotp-start`, `hotp-confirm` and `hotp-remove` do the same for a counter-based one-time code token (RFC 4226, #1955) — the view's `hotp.setup` carries its otpauth://hotp QR code and the `ykman` command that programs a YubiKey's OTP slot — and `hotp-resync` brings back a token pressed too often from two consecutive codes (`code`, `code2`; rate limited). `yubiotp-start` and `yubiotp-confirm` do the same for a YubiKey OTP slot (Yubico's published OTP, #1955 P5): the view's `yubiotp.setup` carries the `ykman` command, shown once and not logged, and `code` is the OTP the key types (up to 48 modhex characters). `yubiotp-claim` takes `serial` and `code` for a token an administrator imported. `yubiotp-remove` takes it off. `generate-codes` answers a set of recovery codes ONCE, in `view.fresh`, and stores nothing; `confirm-codes` stores their hashes; `discard-codes` throws the pending set away. `email-factor-on` (with `kind`) and `email-factor-off` opt in and out of the emailed second factor. A refusal carries the page's `view`.\n\nThe door of the portal's `POST /portal/mfa`.",
     `parameters`:#[
 
     ],
@@ -3304,7 +3656,9 @@ op `getMfa`(`responses/200/content/application~1json/schema`: WithUsernameVerifi
 op `changeMfa`(`requestBody/content/application~1json/schema`: {
     `action`?: post_account_api_mfa_b_application_json_action_h255;
     `kind`?: post_account_api_mfa_b_application_json_kind_h257;
-    @js(#{`description`:"For `confirm`: the code the app shows.",`maxLength`:32}) `code`?: string;
+    @js(#{`description`:"For `confirm` and `hotp-confirm`: the code the app or token shows; for `hotp-resync`, the first of two consecutive codes; for `yubiotp-confirm` and `yubiotp-claim`, the OTP the YubiKey types (32 to 48 modhex characters).",`maxLength`:64}) `code`?: string;
+    @js(#{`description`:"For `hotp-resync`: the code the token showed next.",`maxLength`:32}) `code2`?: string;
+    @js(#{`description`:"For `yubiotp-claim`: the serial of a YubiKey OTP an administrator imported.",`maxLength`:64}) `serial`?: string;
     @js(#{
       `description`:"For `confirm-codes` and `discard-codes`: the pending set's handle, from `generate-codes`'s answer.",
       `maxLength`:128
@@ -3392,9 +3746,17 @@ op `getSigningKeys`(`responses/200/content/application~1json/schema`: WithUserna
 
   
 
-@js(#{`description`:"For `generate-tls-client`: the key algorithm."}) @hoisted union post_account_api_signing_key_b_application_json_key_alg_h293 {
+// The key algorithms are the PKI's, written at build time (#2694): a
+// signing key pair (`generate`) may be any the realm's floors admit, which
+// `GET /account-api/signing-key` lists per profile as `keyAlgs`, post-quantum
+// ones among them; a TLS client certificate is held to its own four.
+@js(#{
+    `$enumFrom`:#{`module`:"common/crypto_impl/algorithm_registry.js",`export`:"PKI_KEY_ALGORITHMS"}
+  }) @hoisted scalar PkiKeyAlgorithmId extends string;
+
+@js(#{`description`:"For `generate-tls-client` (rsa-2048, rsa-3072, ec-p256 or ec-p384) and `generate` (one of the profile's `keyAlgs`; empty is the certificate authority's): the key algorithm."}) @hoisted union post_account_api_signing_key_b_application_json_key_alg_h293 {
     EmptyText,
-    "rsa-2048" | "rsa-3072" | "ec-p256" | "ec-p384"
+    PkiKeyAlgorithmId
   }
 
   
@@ -3413,6 +3775,13 @@ op `getSigningKeys`(`responses/200/content/application~1json/schema`: WithUserna
     "jwt" | "saml"
   }
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/signing-key",
   "post",
   #{
@@ -3476,7 +3845,8 @@ op `changeSigningKeys`(`requestBody/content/application~1json/schema`: {
       `pattern`:"^[0-9A-Fa-f:]*$"
     }) `serial`?: string;
     `reason`?: post_account_api_signing_key_b_application_json_reason_h295;
-    `purpose`?: post_account_api_signing_key_b_application_json_purpose_h297
+    `purpose`?: post_account_api_signing_key_b_application_json_purpose_h297;
+    @js(#{`minItems`:1,`maxItems`:16,`description`:"For `generate-tls-client`: the serials of your valid TLS client certificates this one replaces. Each is revoked in the same act and stops counting toward your cap at once (#2373)."}) `replaces`?: (string)[]
   },
   `responses/200/content/application~1json/schema`: {`stepUp`?: WithAcrValuesPromptMaxAge; 
     `ok`?: boolean;
@@ -3574,6 +3944,13 @@ op `getCertificates`(`responses/200/content/application~1json/schema`: WithNameR
     "unspecified" | "keyCompromise" | "affiliationChanged" | "superseded" | "cessationOfOperation"
   }
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/certificates",
   "post",
   #{
@@ -3738,6 +4115,13 @@ op `getAppPasswords`(`responses/200/content/application~1json/schema`: WithUsern
 
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/app-passwords",
   "post",
   #{
@@ -3885,6 +4269,13 @@ op `getKerberos`(`responses/200/content/application~1json/schema`: WithKdcPerson
 
 @js(#{`description`:"`keytab`, the one thing this page does."}) @hoisted union post_account_api_kerberos_b_application_json_action_h399 {EmptyText, "keytab"}
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/kerberos",
   "post",
   #{
@@ -4010,6 +4401,13 @@ op `getDelegate`(`responses/200/content/application~1json/schema`: WithMayActDel
     "set" | "clear"
   }
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/delegate",
   "post",
   #{
@@ -4405,6 +4803,13 @@ op `getSelfIssuedDidDocument`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`
     StringMatchinga3848a
   }
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/self-issued/dids",
   "post",
   #{
@@ -4611,6 +5016,13 @@ op `createCredentialOffer`(`requestBody/content/application~1json/schema`: {
 
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/credentials/remove",
   "post",
   #{
@@ -4739,6 +5151,13 @@ op `getDevices`(`responses/200/content/application~1json/schema`: WithDevicesPla
     "remove" | "challenge" | "prove" | "cancel-proof" | "link-begin" | "link-finish" | "link-cancel" | "remember-browser"
   }
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/devices",
   "post",
   #{
@@ -4830,6 +5249,894 @@ op `actOnDevices`(`requestBody/content/application~1json/schema`: {
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
   
+
+// #1955 P1: THE PERSON'S HARDWARE TOKENS (`portal/account_tokens.ts`).
+@hoisted model HardwareTokenPortalCredential {
+  @js(#{`description`:"The credential's kind: `fido`, `x509`, or since #1955 P4 `hotp` or `totp` (an imported OATH token), and since P5 `yubico-otp` (later `ssh`, `openpgp`)."}) `kind`: string;
+  @js(#{`description`:"Its name, where it has one."}) `label`: string;
+  @js(#{`description`:"When it was recorded on the token, ISO 8601."}) `addedAt`: string;
+  @js(#{`description`:"Whether the lost-key act retired it."}) `retired`: boolean;
+  @js(#{`description`:"The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none."}) `algorithm`?: string
+}
+
+@hoisted model HardwareTokenPortalRow {
+  @js(#{`description`:"The token's register key, `<vendor>/<serial>`: what `actOnTokens` names."}) `key`: string;
+  `vendor`: string;
+  @js(#{`description`:"The serial its attestation named."}) `serial`: string;
+  `model`: string;
+  @js(#{`description`:"How it is made, where its evidence says; empty where it does not."}) `formFactor`: string;
+  @js(#{`description`:"Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation)."}) `attested`: boolean;
+  @js(#{`description`:"`active` or `lost`."}) `status`: string;
+  @js(#{`description`:"When it was reported lost, or empty."}) `lostAt`: string;
+  `registeredAt`: string;
+  @js(#{`description`:"The caller's own credentials on it."}) `credentials`: (HardwareTokenPortalCredential)[]
+}
+
+// #1955 P2: an escrowed piv-key-management certificate of the caller's, and
+// the realm's PIV rules the enrolment form draws.
+@hoisted model PivEscrowedPortalRow {
+  @js(#{`description`:"The certificate's serial, lower-case hex: what `recover-key` and `attach-key` name."}) `serialHex`: string;
+  `profile`: string;
+  `subject`: string;
+  `notAfter`: string;
+  `issuedAt`: string;
+  @js(#{`description`:"Whether the certificate was revoked; its escrowed key is still recoverable."}) `revoked`: boolean
+}
+
+@hoisted model PivPortalRules {
+  @js(#{`description`:"The PIV slot profiles this realm's EST may issue (est.allowedProfiles)."}) `profiles`: (string)[];
+  @js(#{`description`:"Whether a PIV profile needs a YubiKey PIV attestation (piv.requireAttestation)."}) `requireAttestation`: boolean;
+  @js(#{`description`:"Whether piv-key-management keys may be escrowed (piv.keyEscrow)."}) `keyEscrow`: boolean
+}
+
+// The escrow attach menu's option. The menu is drawn whole (#313): a
+// `<select>` is chosen from, so it is not the paged table.
+@hoisted model HardwareTokenChoice {
+  @js(#{`description`:"The token's register key, `<vendor>/<serial>`."}) `key`: string;
+  `vendor`: string;
+  @js(#{`description`:"The serial its attestation named."}) `serial`: string;
+  `model`: string
+}
+
+@hoisted model HardwareTokensPortalView {
+  @js(#{`description`:"One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`)."}) `tokens`: (HardwareTokenPortalRow)[];
+  @js(#{`description`:"Which page of `tokens` this is."}) `tokensPaging`: WithPagePagesPerEtc4;
+  @js(#{`description`:"Every token that is not lost, for the escrow attach menu, which is drawn whole. Only what an option shows."}) `tokenChoices`: (HardwareTokenChoice)[];
+  @js(#{`description`:"The caller's escrowed piv-key-management certificates (#1955 P2), newest first; never a key."}) `escrowed`: (PivEscrowedPortalRow)[];
+  @js(#{`description`:"The certificates issued to the caller under a PIV profile (#2299), newest first; never a key."}) `pivCertificates`: (PivCertificatePortalRow)[];
+  @js(#{`description`:"What the PIV enrolment form may issue here."}) `piv`: PivPortalRules;
+  @js(#{`description`:"`enrol-piv`'s answer only: the certificate issued, drawn once."}) `issued`?: PivIssuedPortal;
+  @js(#{`description`:"`recover-key`'s answer only: the escrowed key and its certificate, drawn once."}) `recovered`?: PivRecoveredPortal
+}
+
+@hoisted model PivCertificatePortalRow {
+  @js(#{`description`:"The certificate's serial, lower-case hex."}) `serialHex`: string;
+  @js(#{`description`:"The PIV profile it was issued under: piv-auth, piv-sign, piv-key-management or piv-card-auth."}) `profile`: string;
+  @js(#{`description`:"Its subject, RFC 4514."}) `subject`: string;
+  @js(#{`description`:"The key's algorithm, as the request named it; empty where it was not recorded."}) `keyAlg`: string;
+  @js(#{`description`:"When it expires, ISO 8601."}) `notAfter`: string;
+  @js(#{`description`:"When it was issued, ISO 8601."}) `issuedAt`: string;
+  @js(#{`description`:"valid, revoked or expired."}) `status`: string
+}
+
+// One of the person's PIV certificates, as the console's certificate details
+// dialog draws one (#2302): `CertificateViews.ownDetailsView()`.
+@hoisted model PivCertificateDetails {
+  `ok`: boolean;
+  `realm`: string;
+  `appearances`: (WithLabelWhere)[];
+  `pqc`?: NullableObject38;
+  `fingerprint`?: string;
+  `certificate`?: `WithFingerprintPemSummary`;
+  `chain`?: ({
+    `position`?: integer;
+    `fingerprint`?: string;
+    `subject`?: string;
+    `issuer`?: string;
+    `role`?: string;
+    `signatureValid`?: NullableBoolean;
+    `signedBy`?: NullableString;
+    `expired`?: boolean;
+    `notYetValid`?: boolean;
+    `issuerMayCertify`?: NullableBoolean;
+    `anchor`?: NullableString;
+    `certificate`?: `WithFingerprintPemSummary`
+  })[];
+  `chainStatus`?: string;
+  `chainReason`?: NullableString;
+  `chainTrusted`?: boolean
+}
+
+@hoisted model PivIssuedPortal {
+  @js(#{`description`:"The issued certificate's serial, lower-case hex."}) `serialHex`: string;
+  `profile`: string;
+  @js(#{`description`:"The certificate, PEM: import it with ykman piv certificates import."}) `certificatePem`: string;
+  @js(#{`description`:"The issuing chain, PEM, nearest first."}) `chainPem`: (string)[];
+  @js(#{`description`:"Whether a YubiKey PIV attestation of the key verified."}) `attested`: boolean;
+  @js(#{`description`:"The hardware token it was recorded on, `<vendor>/<serial>`, or empty."}) `token`: string
+}
+
+@hoisted model PivRecoveredPortal {
+  `serialHex`: string;
+  @js(#{`description`:"The escrowed private key, PEM. Sent with Cache-Control: no-store; keep it as you would the card."}) `privateKeyPem`: string;
+  `certificatePem`: string;
+  `chainPem`: (string)[]
+}
+
+@endpoint("/account-api/tokens",
+  "get",
+  #{
+    `operationId`:"getTokens",
+    `tags`:#["Devices"],
+    `summary`:"Your hardware tokens",
+    `description`:"Each physical security key or smart card this realm recorded you as holding, from its attestation: its vendor, serial, model and form factor, whether it is active or was reported lost, and your credentials on it. `tokens` is one page of twenty, newest first, moved by `tokensPage` and described by `tokensPaging`. `tokenChoices` is every token that is not lost, for the escrow attach menu.\n\nThe door of the portal's `GET /portal/tokens`.",
+    `parameters`:#[
+      #{
+        `name`:"tokensPage",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"Which page of `tokens`, newest first. Clamped to the last.",
+        `example`:1
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"GET /portal/tokens"
+  })
+op `getTokens`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:"integer",`minimum`:1,`maximum`:100000}]}}) `parameters/0/schema`: unknown,
+  `responses/200/content/application~1json/schema`: HardwareTokensPortalView,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+  
+
+@endpoint("/account-api/tokens-and-keys",
+  "get",
+  #{
+    `operationId`:"getTokensAndKeys",
+    `tags`:#["Devices"],
+    `summary`:"Your tokens and keys",
+    `description`:"The view of `GET /account-api/tokens` (one page of your hardware tokens, the PIV profiles and your escrowed keys), for the portal's Tokens and keys page (#2053), whose tabs also draw `GET /account-api/mfa`, `GET /account-api/openpgp` and `GET /account-api/ssh/certificates`. `tokensPage` moves the hardware-token table.",
+    `parameters`:#[
+      #{
+        `name`:"tokensPage",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"Which page of `tokens`, newest first. Clamped to the last.",
+        `example`:1
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"GET /portal/tokens-and-keys"
+  })
+op `getTokensAndKeys`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:"integer",`minimum`:1,`maximum`:100000}]}}) `parameters/0/schema`: unknown,
+  `responses/200/content/application~1json/schema`: HardwareTokensPortalView,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+
+@js(#{`description`:"What to do; `lost` where none is named. `claim` (#1955 P4) takes an imported one-time code token by its serial and a code it shows now."}) @hoisted union post_account_api_tokens_b_application_json_action {
+    EmptyText,
+    "lost",
+    "claim",
+    "enrol-piv",
+    "recover-key",
+    "attach-key"
+  }
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/tokens",
+  "post",
+  #{
+    `operationId`:"actOnTokens",
+    `tags`:#["Devices"],
+`summary`:"Reports one of your hardware tokens lost, claims an imported token, enrols a PIV certificate, or recovers an escrowed key",
+    `description`:"`claim` (#1955 P4) takes a one-time code token an administrator imported from its vendor's PSKC file: give the `serial` printed on it and a `code` it shows now (rate limited, one refusal for a wrong serial and a wrong code alike), and it becomes your second factor with that code spent. `lost` marks the token lost and retires every credential of yours on it: its passkeys are removed, its certificates revoked (keyCompromise), a CAEP credential-change is sent for each, and the sign-on sessions they signed in end. `enrol-piv` issues you a PIV slot certificate (`profile`) from a certificate request (`csr`) and, optionally, its YubiKey PIV attestation: the slot's attestation certificate (`attestationCertificate`) and the f9 attestation certificate (`attestationIssuer`). `recover-key` answers your escrowed piv-key-management key for certificate `serial`. `attach-key` notes which of your tokens (`key`) the escrowed key of certificate `serial` was loaded on, so reporting the token lost revokes it. Each asks for a recent sign-in. A refusal carries the page's `view`.\n\nThe door of the portal's `POST /portal/tokens`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such token is held by you.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `409`:#{
+        `description`:"The token was already reported lost, or the person already holds as many certificates as the realm allows.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The certificate could not be issued or recorded, or an escrowed key could not be opened.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"POST /portal/tokens",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`action`:"lost",`key`:"yubico/no-such-serial"}}}}
+  })
+op `actOnTokens`(`requestBody/content/application~1json/schema`: {
+    `action`?: post_account_api_tokens_b_application_json_action;
+    @js(#{`description`:"`lost` and `attach-key`: the token's key, `<vendor>/<serial>`. `lost` also takes the key its OATH import was given, `<vendor>/<serial>/<key id>`.",`maxLength`:200}) `key`?: string;
+    @js(#{`description`:"`claim`: the serial printed on the token. `recover-key` and `attach-key`: the escrowed certificate's serial, hex.",`maxLength`:64}) `serial`?: string;
+    @js(#{`description`:"`claim`: a code the token shows now.",`maxLength`:32}) `code`?: string;
+    @js(#{`description`:"`enrol-piv`: piv-auth, piv-sign, piv-key-management or piv-card-auth.",`maxLength`:64}) `profile`?: string;
+    @js(#{`description`:"`enrol-piv`: the PKCS#10 certificate request, PEM.",`maxLength`:32768}) `csr`?: string;
+    @js(#{`description`:"`enrol-piv`: the slot's attestation certificate, PEM (ykman piv keys attest).",`maxLength`:32768}) `attestationCertificate`?: string;
+    @js(#{`description`:"`enrol-piv`: the f9 attestation certificate, PEM (ykman piv certificates export f9), and any intermediate after it.",`maxLength`:32768}) `attestationIssuer`?: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `view`: HardwareTokensPortalView
+  } | AccountStepUpAnswer,
+  `responses/400/content/application~1json/schema`: {
+    `ok`: boolean;
+    `errors`: (string)[];
+    `error`?: string;
+    `view`?: HardwareTokensPortalView
+  },
+  `responses/404/content/application~1json/schema`: {
+    `ok`: boolean;
+    `errors`: (string)[];
+    `error`?: string;
+    `view`?: HardwareTokensPortalView
+  },
+  `responses/409/content/application~1json/schema`: {
+    `ok`: boolean;
+    `errors`: (string)[];
+    `error`?: string;
+    `view`?: HardwareTokensPortalView
+  },
+  `responses/503/content/application~1json/schema`: {
+    `ok`: boolean;
+    `errors`: (string)[];
+    `error`?: string;
+    `view`?: HardwareTokensPortalView
+  },
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+@endpoint("/account-api/tokens/certificate",
+  "get",
+  #{
+    `operationId`:"getPivCertificate",
+    `tags`:#["Devices"],
+    `summary`:"The details of one of your PIV certificates",
+    `description`:"The certificate details view the console draws (every field of the certificate, decoded, and the chain built over this realm's certificate authorities), for the PIV certificate on your own entry whose serial is `serial`. Nobody else's certificate is described.\n\nThe door of the PIV tab's certificate links on `GET /portal/tokens-and-keys` (#2302).",
+    `parameters`:#[
+      #{
+        `name`:"serial",
+        `in`:"query",
+        `required`:true,
+        `schema`:null,
+        `example`:"602f8306692a853b64ffeaf6658ffb5d"
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No PIV certificate on your entry has that serial.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `500`:#{
+        `description`:"The certificate could not be described.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person"
+  })
+op `getPivCertificate`(@js(#{`pattern`:"^[0-9a-fA-F:]{1,128}$"}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: PivCertificateDetails,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/500/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+// #1955 P3: SSH user certificates are Account API operations, not a portal
+// page. The caller's token subject owns every issued serial.
+@hoisted model SshUserCertificateAnswer {
+  `ok`: boolean;
+  `certificate`: string;
+  `serialHex`: string;
+  `validAfter`: integer;
+  `validBefore`: integer;
+  `hardwareBound`: boolean;
+  @js(#{`description`:"The ML-DSA certificate issued beside the classical one (pki.sshUserCaPqcAlongsideClassical), in authorized-key format under ssh-mldsa-65; absent when none was."}) `pqcCertificate`?: string;
+  @js(#{`description`:"Its serial, lower-case hex; revoked by `revokeSshCertificate` like the classical one's."}) `pqcSerialHex`?: string
+}
+
+@hoisted model SshUserCertificateRow {
+  @js(#{`description`:"The serial, lower-case hex: what `revokeSshCertificate` names."}) `serialHex`: string;
+  @js(#{`description`:"The certified key's OpenSSH type, `ssh-ed25519` or `sk-ssh-ed25519@openssh.com` for example."}) `keyType`: string;
+  @js(#{`description`:"The certified key's SHA256 fingerprint, as `ssh-keygen -l` prints it."}) `keyFingerprint`: string;
+  `principals`: string[];
+  `issuedAt`: string;
+  `notAfter`: string;
+  @js(#{`description`:"Whether verified hardware evidence covered the key."}) `hardwareBound`: boolean;
+  @js(#{`description`:"`classical`, or `ssh-mldsa-65` for a certificate the ML-DSA authority signed."}) `authority`: string;
+  `revoked`: boolean;
+  @js(#{`description`:"When it was revoked; empty for one that was not."}) `revokedAt`: string
+}
+
+@endpoint("/account-api/ssh/certificates",
+  "get",
+  #{
+    `operationId`:"listSshCertificates",
+    `tags`:#[ "SSH" ],
+    `summary`:"Lists the caller's SSH user certificates",
+    `description`:"One page of the OpenSSH user certificates issued to the caller's token subject that have not expired, newest first, twenty a page (`sshPage`, `paging`), revoked ones included and marked, and the two lifetimes this realm issues (`lifetimes`). Never a key.",
+    `parameters`:#[
+      #{
+        `name`:"sshPage",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"Which page of `certificates`, newest first. Clamped to the last.",
+        `example`:1
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The certificates.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No valid DPoP-bound account access token.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token carries neither `account:manage` nor `ssh:certificate`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The certificates could not be read.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]},#{`portal`:#["ssh:certificate"]}],
+    `x-access`:"person"
+  })
+op `listSshCertificates`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:"integer",`minimum`:1,`maximum`:100000}]}}) `parameters/0/schema`: unknown,
+  `responses/200/content/application~1json/schema`: {
+    `certificates`: (SshUserCertificateRow)[];
+    @js(#{`description`:"Which page of `certificates` this is."}) `paging`: WithPagePagesPerEtc4;
+    @js(#{`description`:"The longest lifetimes, in seconds, without and with hardware evidence (pki.sshSoftwareLifetimeSeconds, pki.sshHardwareLifetimeSeconds)."}) `lifetimes`: { `softwareSeconds`: integer; `hardwareSeconds`: integer }
+  },
+  @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
+    `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
+    `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
+    `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
+    `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/ssh/certificates",
+  "post",
+  #{
+    `operationId`:"issueSshCertificate",
+    `tags`:#[ "SSH" ],
+    `summary`:"Issues an SSH user certificate",
+    `description`:"Certifies one authorized public key for principals belonging to the caller — their uid, and the groups of theirs the realm offers as principals (pki.sshGroupPrincipals, none by default) — with a separate authorization decision for every principal. A security key's attestation is verified, with the challenge ssh-keygen was given, by the WebAuthn attestation verifier before it can produce a hardware-bound certificate; an `sk-` key without one is issued the shorter lifetime. The certificate carries the realm's extensions (pki.sshUserCertificateExtensions). The caller may revoke only certificates issued to their own token subject.",
+    `parameters`:#[ ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The OpenSSH user certificate, in authorized-key format.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate or the key could not be issued.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No valid DPoP-bound account access token.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"A requested principal or hardware evidence was refused.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `429`:#{
+        `description`:"The caller exceeded the certificate issuance rate limit, or already holds pki.personSshCertificateMax unexpired SSH certificates (#2321).",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The SSH user CA is not available.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]},#{`portal`:#["ssh:certificate"]}],
+    `x-access`:"person",
+    `x-mirrors`:"POST /portal/ssh",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`publicKey`:"ssh-ed25519 invalid",`principals`:#["alice"]}}}}
+  })
+op `issueSshCertificate`(
+  `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"One OpenSSH public key line; certificate keys and authorized-key options are not accepted.",`maxLength`:8192}) `publicKey`: string;
+    @js(#{`description`:"The requested principals. Each must be the caller's uid or a group of theirs that pki.sshGroupPrincipals names; a group named like a person's uid or a system account is refused.",`maxItems`:32}) `principals`: string[];
+    @js(#{`description`:"Certificate lifetime in seconds. Defaults to pki.sshSoftwareLifetimeSeconds (300); at most that for ordinary keys, and pki.sshHardwareLifetimeSeconds (3600) with verified hardware evidence.",`minimum`:60,`maximum`:3600}) `lifetimeS`?: integer;
+    @js(#{`description`:"Base64 of the OpenSSH security-key attestation file (`ssh-keygen -O write-attestation=`), for an `sk-*` key; without it the key is issued the shorter lifetime.",`maxLength`:87384}) `attestation`?: string;
+    @js(#{`description`:"Base64 of the challenge ssh-keygen was given (`-O challenge=`), which the attestation signed; required with `attestation`.",`maxLength`:2048}) `attestationChallenge`?: string
+  },
+  `responses/200/content/application~1json/schema`: SshUserCertificateAnswer | AccountStepUpAnswer,
+  @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
+    `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
+    `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
+    `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
+    `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
+    `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
+    `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/ssh/certificates/revoke",
+  "post",
+  #{
+    `operationId`:"revokeSshCertificate",
+    `tags`:#[ "SSH" ],
+    `summary`:"Revokes an SSH user certificate",
+    `description`:"Revokes a certificate issued to the caller's token subject and updates the realm's OpenSSH KRL. A certificate belonging to another subject is not disclosed.",
+    `parameters`:#[ ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The certificate was revoked.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The serial is invalid.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No valid DPoP-bound account access token.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The revocation was refused.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No certificate with this serial belongs to the caller.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The SSH user CA is not available.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]},#{`portal`:#["ssh:certificate"]}],
+    `x-access`:"person",
+    `x-mirrors`:"POST /portal/ssh/revoke",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`serialHex`:"ffffffffffffffff"}}}}
+  })
+op `revokeSshCertificate`(
+  `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The serial from a certificate previously issued to this caller, in hexadecimal.",`maxLength`:16}) `serialHex`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `revoked`: boolean
+  } | AccountStepUpAnswer,
+  @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
+    `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
+    `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
+    `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
+    `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
+    `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{`description`:"A refusal or a failure, in English. No error code is ever in it."})
+    `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+// #1955 P6: THE PERSON'S OpenPGP KEY AND MAIL ENCRYPTION (`portal/account_openpgp.ts`).
+@hoisted model OpenPgpPortalView {
+  @js(#{`description`:"The address on the caller's entry, which a key's user id must carry."}) `mail`: string;
+  @js(#{`description`:"The registered key, or null."}) `key`: OpenPgpKeyView | null;
+  @js(#{`description`:"The outstanding registration challenge, or null."}) `challenge`: OpenPgpChallengeView | null;
+  `wkd`: OpenPgpWkdView;
+  `mailEncryption`: OpenPgpMailView;
+  @js(#{`description`:"The outstanding ML-KEM S/MIME proof-of-possession challenge (#2220), or null."}) `smimeKemChallenge`: OpenPgpKemChallengeView | null;
+  @js(#{`description`:"In the answer of `smime-kem-issue` only: the certificate just issued, drawn once."}) `smimeKemIssued`?: OpenPgpKemIssuedView
+}
+
+// #2220: AN ML-KEM S/MIME CERTIFICATE THIS REALM ISSUES, on a proof of
+// possession (RFC 9810 section 5.2.8.3.3's challenge-response protocol;
+// `KEMKPOPChallengeResp` in its section 5.2.8.4).
+@js(#{`description`:"An ML-KEM S/MIME proof-of-possession challenge (#2220): the ciphertext this service encapsulated to your ML-KEM key, which only its private key decapsulates."}) @hoisted model OpenPgpKemChallengeView {
+  @js(#{`description`:"`ML-KEM-512`, `ML-KEM-768` or `ML-KEM-1024`."}) `algorithm`: string;
+  @js(#{`description`:"The ML-KEM ciphertext, base64."}) `cipherText`: string;
+  @js(#{`description`:"When it lapses, ISO 8601."}) `expiresAt`: string
+}
+
+@js(#{`description`:"The ML-KEM S/MIME certificate just issued (#2220), now your S/MIME certificate."}) @hoisted model OpenPgpKemIssuedView {
+  @js(#{`description`:"The certificate, PEM."}) `certificate`: string;
+  @js(#{`description`:"The certificate and the chain above it, PEM, leaf first; the Root excluded."}) `chain`: (string)[];
+  `serial`: string;
+  `algorithm`: string
+}
+
+@endpoint("/account-api/openpgp",
+  "get",
+  #{
+    `operationId`:"getOpenPgp",
+    `tags`:#["Devices"],
+    `summary`:"Your OpenPGP key and mail encryption",
+    `description`:"Your registered OpenPGP public key, the registration challenge you were issued, whether your key is published in the Web Key Directory, your S/MIME certificate and how mail to you is encrypted.\n\nThe door of the portal's `GET /portal/openpgp`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"GET /portal/openpgp"
+  })
+op `getOpenPgp`(`responses/200/content/application~1json/schema`: OpenPgpPortalView,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+@endpoint("/account-api/openpgp/certificate",
+  "get",
+  #{
+    `operationId`:"getSmimeCertificate",
+    `tags`:#["Devices"],
+    `summary`:"The details of your S/MIME certificate",
+    `description`:"The certificate details view the console draws (every field of the certificate, decoded, and the chain built over this realm's certificate authorities), for the S/MIME certificate on your own entry that can receive mail now. Nobody else's certificate is described.\n\nThe door of the S/MIME certificate link on the OpenPGP tab of `GET /portal/tokens-and-keys`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"Your entry has no S/MIME certificate that can receive mail now.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `500`:#{
+        `description`:"The certificate could not be described.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person"
+  })
+op `getSmimeCertificate`(`responses/200/content/application~1json/schema`: PivCertificateDetails,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/500/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+
+@js(#{`description`:"What to do."}) @hoisted union post_account_api_openpgp_b_application_json_action {
+    "challenge",
+    "register",
+    "remove",
+    "publish",
+    "withdraw",
+    "mail-encryption",
+    "smime",
+    "smime-kem-challenge",
+    "smime-kem-issue"
+  }
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/openpgp",
+  "post",
+  #{
+    `operationId`:"actOnOpenPgp",
+    `tags`:#["Devices"],
+    `summary`:"Registers, removes or publishes your OpenPGP key, or sets your mail encryption",
+    `description`:"`challenge` issues a registration challenge (one at a time, for `openpgp.challengeLifetimeS`). `register` takes `publicKey` (one armored public key) and `signed` (the challenge signed with `gpg --clearsign`; on a YubiKey OpenPGP card the card signs): the key must be neither revoked nor expired, use an algorithm `openpgp.algorithms` names (including an RFC 9980 composite), carry a valid user id with your entry's address, and have signed exactly the challenge since it was issued. `openpgp.pqcOnly` narrows a new registration to a post-quantum composite. `remove` removes it. `publish` and `withdraw` set whether the Web Key Directory answers it. `mail-encryption` takes `choice` (`none`, `openpgp`, `smime`). `smime` takes `certificate` (a PEM certificate naming your address; empty removes it). `smime-kem-challenge` takes `publicKey`, an ML-KEM public key (RFC 9935; the PEM `openssl pkey -pubout` writes), and answers in the view's `smimeKemChallenge` a ciphertext encapsulated to it (#2220). `smime-kem-issue` takes `secret`, the 32-octet shared secret `openssl pkeyutl -decap` recovers from it with the private key, hex or base64: on a match the realm's EST Issuing CA issues an ML-KEM S/MIME certificate naming your address (the `email` profile, `keyEncipherment` only), it becomes your S/MIME certificate, and the answer's `view.smimeKemIssued` carries it with its chain. The challenge is spent whatever the answer. It asks for a recent sign-in. A refusal carries the page's `view`.\n\nThe door of the portal's `POST /portal/openpgp`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"There is no entry for you in this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `500`:#{
+        `description`:"The act verified but could not be written, or threw.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"POST /portal/openpgp",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`action`:"challenge"}}}}
+  })
+op `actOnOpenPgp`(`requestBody/content/application~1json/schema`: {
+    `action`: post_account_api_openpgp_b_application_json_action;
+    @js(#{`description`:"`register`: the armored OpenPGP public key. `smime-kem-challenge`: the ML-KEM public key, PEM.",`maxLength`:65536}) `publicKey`?: string;
+    @js(#{`description`:"`register`: the challenge signed with `gpg --clearsign`.",`maxLength`:16384}) `signed`?: string;
+    @js(#{`description`:"`mail-encryption`: `none`, `openpgp` or `smime`.",`maxLength`:16}) `choice`?: string;
+    @js(#{`description`:"`smime`: a PEM or base64 DER certificate; empty removes it.",`maxLength`:16384}) `certificate`?: string;
+    @js(#{`description`:"`smime-kem-issue`: the shared secret decapsulated from the challenge, hex or base64.",`maxLength`:256}) `secret`?: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `message`: string;
+    `view`: OpenPgpPortalView
+  } | AccountStepUpAnswer,
+  `responses/400/content/application~1json/schema`: {
+    `ok`: boolean;
+    `errors`: (string)[];
+    `error`?: string;
+    `view`?: OpenPgpPortalView
+  },
+  `responses/404/content/application~1json/schema`: {
+    `ok`: boolean;
+    `errors`: (string)[];
+    `error`?: string;
+    `view`?: OpenPgpPortalView
+  },
+  `responses/500/content/application~1json/schema`: {
+    `ok`: boolean;
+    `errors`: (string)[];
+    `error`?: string;
+    `view`?: OpenPgpPortalView
+  },
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
 
 @endpoint("/account-api/devices/challenge",
   "post",
@@ -5053,11 +6360,13 @@ op `getSignInRequests`(@js(#{`maxLength`:256}) `parameters/0/schema`: string,
       `expiresAt`?: Shape;
       `rights`?: ({
         `field`?: string;
+        `bearer`?: boolean;
         `limitsHtml`?: string;
         `reference`?: string;
         `type`?: string;
         `parts`?: string
-      })[]
+      })[];
+      `shown`?: string
     })[];
     `stepUp`?: WithAcrValuesPromptMaxAge
   },
@@ -5077,13 +6386,20 @@ op `getSignInRequests`(@js(#{`maxLength`:256}) `parameters/0/schema`: string,
 
 @js(#{`description`:"The GNAP rights ticked.",`$comb`:"oneOf"}) @hoisted union post_account_api_ciba_b_application_json_right_h536 {StringMin1Max4096Matchingfb79a8, (StringMin1Max4096Matchingfb79a8)[]}
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/ciba",
   "post",
   #{
     `operationId`:"answerSignInRequest",
     `tags`:#["Sign-in requests"],
     `summary`:"Sets your user code, or answers a request",
-    `description`:"A JSON body: `action` — `set-code` (with `code`), `clear-code`, `approve` / `deny` (with the CIBA request's `id`), or `gnap-approve` / `gnap-deny` (with the GNAP request's `id`, the ticked `right` values, `subject: \"yes\"`, and any `lim_t<k>r<r>_<member>` limit controls lowered). An approval stronger than the sign-on session proved is refused 403 with `stepUp`.\n\nThe door of the portal's `POST /portal/ciba`.",
+    `description`:"A JSON body: `action` — `set-code` (with `code`), `clear-code`, `approve` / `deny` (with the CIBA request's `id`), or `gnap-approve` / `gnap-deny` (with the GNAP request's `id`, its `shown` value, the ticked `right` values, `subject: \"yes\"`, and any `lim_t<k>r<r>_<member>` limit controls lowered). An approval stronger than the sign-on session proved is refused 403 with `stepUp`.\n\nThe door of the portal's `POST /portal/ciba`.",
     `parameters`:#[
 
     ],
@@ -5102,6 +6418,10 @@ op `getSignInRequests`(@js(#{`maxLength`:256}) `parameters/0/schema`: string,
       },
       `403`:#{
         `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"Whether the request had already been answered could not be asked of the store every node shares, so nothing was recorded. Try again after `Retry-After`.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `default`:#{
@@ -5124,7 +6444,8 @@ op `answerSignInRequest`(@js(#{
     @js(#{`description`:"The request's id.",`maxLength`:256}) `id`?: string;
     @js(#{`description`:"Your user code.",`maxLength`:64}) `code`?: string;
     `right`?: post_account_api_ciba_b_application_json_right_h536;
-    @js(#{`description`:"Release your identity (GNAP)."}) `subject`?: EmptyText | "yes"
+    @js(#{`description`:"Release your identity (GNAP)."}) `subject`?: EmptyText | "yes";
+    @js(#{`description`:"The GNAP request's `shown` value, from the view; `gnap-approve` needs it.",`maxLength`:64}) `shown`?: string
   },
   `responses/200/content/application~1json/schema`: WithOkMessageGo,
   @js(#{
@@ -5139,6 +6460,7 @@ op `answerSignInRequest`(@js(#{
     `error`?: string;
     `stepUp`?: WithAcrValuesPromptMaxAge
   },
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
@@ -5149,8 +6471,8 @@ op `answerSignInRequest`(@js(#{
   #{
     `operationId`:"getAccessRequests",
     `tags`:#["Access requests"],
-    `summary`:"The AuthZEN access requests waiting for you to decide",
-    `description`:"The pending access requests (#1180) whose denying policy named you an approver — its approver role, its approver group, or the application's owners — and that the access-control policy lets you decide: each with who it is about, what it asks to do to what, through which PEP and application, and until when it waits. `enabled` is false where the realm has the profile off.\n\nThe door of the portal's `GET /portal/access-requests`.",
+    `summary`:"The AuthZEN access requests waiting for you, and the approvals you can revoke",
+    `description`:"The pending access requests (#1180) whose denying policy named you an approver — its approver role, its approver group, or the application's owners — and that the access-control policy lets you decide: each with who it is about, what it asks to do to what, through which PEP and application, and until when it waits. `granted` is the live approvals you gave that you may still revoke (#1203). `enabled` is false where the realm has the profile off.\n\nThe door of the portal's `GET /portal/access-requests`.",
     `parameters`:#[
 
     ],
@@ -5195,13 +6517,20 @@ op `getAccessRequests`(`responses/200/content/application~1json/schema`: WithEna
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/access-requests",
   "post",
   #{
     `operationId`:"decideAccessRequest",
     `tags`:#["Access requests"],
-    `summary`:"Approves or denies an AuthZEN access request",
-    `description`:"Decides one request as you, after the access-control policy (action approve-access-request on resource authzen-access-request) said you may: an approval is handed to the PEP to carry on its next evaluation, which the realm's policy decides afresh; a denial ends the request. Refused for a request you may not decide, your own included where the policy forbids self-approval, and for one no longer pending.\n\nThe door of the portal's `POST /portal/access-requests`.",
+    `summary`:"Approves, denies or revokes an AuthZEN access request",
+    `description`:"Decides one request as you, after the access-control policy said you may (action approve-access-request on resource authzen-access-request for an approval or a denial, revoke-access-request for a revocation). An approval is handed to the PEP to carry on its next evaluation, which the realm's policy decides afresh. A denial ends the request. A revocation withdraws an approval you gave: the task stays approved, a later evaluation that carries it is not approved, and the requester is mailed when the channel can address them (#1203). Refused when you may not decide, your own request included where the policy forbids self-approval, when a request is no longer pending, when there is no live approval to revoke, and when the approval is one somebody else gave.\n\nThe door of the portal's `POST /portal/access-requests`.",
     `parameters`:#[
 
     ],
@@ -5239,7 +6568,7 @@ op `decideAccessRequest`(`requestBody/content/application~1json/schema`: {
       `pattern`:"^[A-Za-z0-9_-]+$",
       `description`:"The access request, from the list."
     }) `request`: string;
-    @js(#{`description`:"approve or deny."}) `action`: "approve" | "deny"
+    @js(#{`description`:"approve, deny or revoke."}) `action`: "approve" | "deny" | "revoke"
   },
   `responses/200/content/application~1json/schema`: WithOkMessageGo,
   `responses/400/content/application~1json/schema`: {
@@ -5258,6 +6587,215 @@ op `decideAccessRequest`(`requestBody/content/application~1json/schema`: {
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
   
+
+@endpoint("/account-api/access-request",
+  "get",
+  #{
+    `operationId`:"getAccessRequestForm",
+    `tags`:#["Request access"],
+    `summary`:"An AuthZEN requestable denial's hosted form, a request's ticket, or your own requests",
+    `description`:"The hosted form of the AuthZEN Access Request and Approval Profile (section 16, #1204). With `evaluation_id`, the requestable denial a PEP was given, when you are its subject: what it asks, for which application, until when it can be made, and whether emergency access is allowed (`mode: denial`); or the request already made from it (`mode: task`). With `request`, that request's status, when you are its subject (`mode: task`): the Task Handle's `links.ticket`. With neither, the requests about you (`mode: mine`). Never who may approve. `enabled` is false where the realm has `authzen.accessRequestForm` off.\n\nThe door of the portal's `GET /portal/access-request`.",
+    `parameters`:#[
+      #{
+        `name`:"evaluation_id",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"The requestable denial's `evaluation_id`, from its `form_url`.",
+        `example`:"eval_EXAMPLE"
+      },
+      #{
+        `name`:"request",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"An access request's id, from its `links.ticket`.",
+        `example`:"arq_EXAMPLE"
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such denial or request about you.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `410`:#{
+        `description`:"The denial's window has passed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"GET /portal/access-request"
+  })
+op `getAccessRequestForm`(@js(#{`maxLength`:128,`pattern`:"^[A-Za-z0-9_-]*$"}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:128,`pattern`:"^[A-Za-z0-9_-]*$"}) `parameters/1/schema`: string,
+  `responses/200/content/application~1json/schema`: AccessRequestFormView,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorAccessRequestFormView,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorAccessRequestFormView,
+  `responses/410/content/application~1json/schema`: WithOkErrorsErrorAccessRequestFormView,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+  
+
+@endpoint("/account-api/access-request",
+  "post",
+  #{
+    `operationId`:"submitAccessRequestForm",
+    `tags`:#["Request access"],
+    `summary`:"Makes the access request a requestable denial allows, as its subject",
+    `description`:"Submits the denial's access request on the hosted form (#1204), when you are the denial's subject and its window is open. The request is the same one the PEP that was denied would make, for that PEP: it reads it, and gets it back when it submits the same denial. `business_justification` goes to the approvers; `duration` asks for an approval that lasts that many seconds at most; `emergency` asks for emergency access where the policy allows it, and needs a justification. Refused when the form is off, when the denial is not one this realm recorded or not about you, when its window has passed, and when the request was already made.\n\nThe door of the portal's `POST /portal/access-request`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify, has expired, was revoked, outlived its sign-on session, or came without its DPoP proof. `WWW-Authenticate` says which.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person, or the hosted form is off.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such denial or request about you.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `409`:#{
+        `description`:"The access request was already made.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The realm holds as many pending access requests as it may.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `410`:#{
+        `description`:"The denial's window has passed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"POST /portal/access-request",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`evaluation_id`:"eval_EXAMPLE",`business_justification`:"Preparing the quarterly report."}}}}
+  })
+op `submitAccessRequestForm`(`requestBody/content/application~1json/schema`: {
+    @js(#{
+      `minLength`:1,
+      `maxLength`:128,
+      `pattern`:"^[A-Za-z0-9_-]+$",
+      `description`:"The requestable denial's `evaluation_id`."
+    }) `evaluation_id`: string;
+    @js(#{
+      `maxLength`:1024,
+      `description`:"Why you need the access, for the approvers."
+    }) `business_justification`?: string;
+    @js(#{
+      `maxLength`:12,
+      `pattern`:"^[0-9]*$",
+      `description`:"The longest the approval should last, in seconds; empty for as long as the policy allows."
+    }) `duration`?: string;
+    @js(#{`description`:"`true` asks for emergency access, where the policy allows it."}) `emergency`?: "true" | "false";
+    @js(#{
+      `maxLength`:128,
+      `description`:"One of the entitlements the denial's catalog lists, when it lists any (#1204)."
+    }) `entitlement`?: string
+  },
+  `responses/200/content/application~1json/schema`: WithOkMessageGo,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorAccessRequestFormView,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorAccessRequestFormView,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorAccessRequestFormView,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorAccessRequestFormView,
+  `responses/410/content/application~1json/schema`: WithOkErrorsErrorAccessRequestFormView,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorAccessRequestFormView,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+  
+
+/** `/portal/access-request`'s view (#1204). */
+@hoisted model AccessRequestFormView {
+  `enabled`: boolean;
+  @js(#{`description`:"`denial`: the form; `task`: a request already made, or the ticket; `mine`: the requests about you; `none`: nothing to show."}) `mode`: "denial" | "task" | "mine" | "none";
+  `request`?: AccessRequestFormRequest;
+  `task`?: AccessRequestFormTask;
+  `mine`?: (AccessRequestFormTask)[]
+}
+
+/** The denial the form is for: what it asks, never who approves. */
+@hoisted model AccessRequestFormRequest {
+  `evaluationId`: string;
+  @js(#{ `x-free-form`:"An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` are the caller's to define.", `description`:"An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` are the caller's to define." }) `subject`: unknown;
+  @js(#{ `x-free-form`:"An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` are the caller's to define.", `description`:"An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` are the caller's to define." }) `action`: unknown;
+  @js(#{ `x-free-form`:"An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` are the caller's to define.", `description`:"An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` are the caller's to define." }) `resource`: unknown;
+  `application`: string;
+  @js(#{`description`:"Until when it can be made, epoch seconds."}) `expiresAt`: numeric;
+  `emergency`: boolean;
+  @js(#{`description`:"The longest an approval lasts, in seconds."}) `maxApprovalS`: numeric;
+  @js(#{`description`:"The entitlements the denial's catalog lists (#1204), one of which the request must choose; empty when it lists none or the catalogs are off."}) `entitlements`?: ({ `value`: string; `label`: string })[];
+  `display`?: { `title`?: string; `description`?: string }
+}
+
+/** A request about you: its status and what it asks. */
+@hoisted model AccessRequestFormTask {
+  `id`: string;
+  `status`: "pending" | "approved" | "denied" | "expired" | "cancelled" | "failed";
+  @js(#{`description`:"`form`: made here; `pep`: made by the application."}) `origin`: "form" | "pep";
+  @js(#{ `x-free-form`:"An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` are the caller's to define.", `description`:"An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` are the caller's to define." }) `subject`: unknown;
+  @js(#{ `x-free-form`:"An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` are the caller's to define.", `description`:"An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` are the caller's to define." }) `action`: unknown;
+  @js(#{ `x-free-form`:"An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` are the caller's to define.", `description`:"An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` are the caller's to define." }) `resource`: unknown;
+  `application`: string;
+  `createdAt`: numeric;
+  `expiresAt`: numeric;
+  `approvedUntil`?: numeric;
+  @js(#{`description`:"The entitlement the request chose from the denial's catalog (#1204)."}) `entitlement`?: string;
+  @js(#{`description`:"Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params)."}) `entitlementScope`?: string
+}
+
+/** A refusal that draws the page. */
+@hoisted model WithOkErrorsErrorAccessRequestFormView { `ok`: boolean; `errors`: (string)[]; `error`?: string; `view`?: AccessRequestFormView }
+
 
 @endpoint("/account-api/device",
   "get",
@@ -5328,6 +6866,13 @@ op `getDeviceRequest`(@js(#{`maxLength`:32}) `parameters/0/schema`: string,
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/device",
   "post",
   #{
@@ -5359,6 +6904,10 @@ op `getDeviceRequest`(@js(#{`maxLength`:32}) `parameters/0/schema`: string,
         `description`:"Too many codes that matched nothing.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `503`:#{
+        `description`:"Whether the request had already been answered could not be asked of the store every node shares, so nothing was recorded. Try again after `Retry-After`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `default`:#{
         `description`:"A refusal or a failure.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -5388,6 +6937,7 @@ op `answerDeviceRequest`(`requestBody/content/application~1json/schema`: {
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc42,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc42,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
@@ -5472,13 +7022,20 @@ op `getClaimSources`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`t
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/claim-sources",
   "post",
   #{
     `operationId`:"linkClaimSource",
     `tags`:#["Claim sources"],
     `summary`:"Links or unlinks a Claims Provider",
-    `description`:"`link` answers `location`, the provider's authorization endpoint (code flow with PKCE): send the browser there. The answer sets the `sts_claim_link` cookie, scoped to /portal/claim-sources/callback, which finishes the link only in the browser holding it, while the sign-on session this token was issued on is live. `unlink` removes the link.\n\nThe door of the portal's `POST /portal/claim-sources`.",
+    `description`:"`link` answers `location`, the provider's authorization endpoint (code flow with PKCE): send the browser there. With `leaving`, show the leaving notice first. The answer sets the `sts_claim_link` cookie, scoped to /portal/claim-sources/callback, which finishes the link only in the browser holding it, while the sign-on session this token was issued on is live. `unlink` removes the link.\n\nThe door of the portal's `POST /portal/claim-sources`.",
     `parameters`:#[
 
     ],
@@ -5515,7 +7072,7 @@ op `linkClaimSource`(`requestBody/content/application~1json/schema`: {
     }) `action`: "link" | "unlink";
     @js(#{`maxLength`:64,`description`:"The Claims Provider's id."}) `id`: string
   },
-  `responses/200/content/application~1json/schema`: {`ok`?: boolean; `message`?: string; `go`?: string; `location`?: string},
+  `responses/200/content/application~1json/schema`: {`ok`?: boolean; `message`?: string; `go`?: string; `location`?: string; @js(#{`description`:"Present and true when the address is outside this service and the realm asks before a protocol hop leaves it (security.protocolLeavingNotice, ASVS 5.0.0 3.7.3): show the leaving notice, and go only on Continue."}) `leaving`?: boolean},
   `responses/400/content/application~1json/schema`: {
     `ok`: boolean;
     `errors`: (string)[];
@@ -5600,13 +7157,20 @@ op `getConnectedAccounts`(@js(#{`maxLength`:200}) `parameters/0/schema`: string,
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
   
 
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/account-api/connected-accounts",
   "post",
   #{
     `operationId`:"connectAccount",
     `tags`:#["Connected accounts"],
     `summary`:"Connects or disconnects a consumer provider",
-    `description`:"`connect` answers `location`, the provider's authorization address: send the browser there. It needs a sign-on session whose risk is LOW or unscored, and an authentication within federation.connectRecentAuthMinutes — otherwise the answer is `stepUp`, a sign-in again. The answer sets the `sts_fed_link` cookie, which finishes the connect only in the browser holding it. `disconnect` removes your connection and ends the sessions it started; it is refused (409) while the connection is your only way to sign in — no password, passkey or other connection.\n\nThe door of the portal's `POST /portal/connected-accounts`.",
+    `description`:"`connect` answers `location`, the provider's authorization address: send the browser there. With `leaving`, show the leaving notice first. It needs a sign-on session whose risk is LOW or unscored, and an authentication within federation.connectRecentAuthMinutes — otherwise the answer is `stepUp`, a sign-in again. The answer sets the `sts_fed_link` cookie, which finishes the connect only in the browser holding it. `disconnect` removes your connection and ends the sessions it started; it is refused (409) while the connection is your only way to sign in — no password, passkey or other connection.\n\nThe door of the portal's `POST /portal/connected-accounts`.",
     `parameters`:#[
 
     ],
@@ -5652,6 +7216,7 @@ op `connectAccount`(`requestBody/content/application~1json/schema`: {
     `message`?: string;
     `go`?: string;
     `location`?: string;
+    @js(#{`description`:"Present and true when the address is outside this service and the realm asks before a protocol hop leaves it (security.protocolLeavingNotice, ASVS 5.0.0 3.7.3): show the leaving notice, and go only on Continue."}) `leaving`?: boolean;
     `stepUp`?: WithAcrValuesPromptMaxAge
   },
   `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc410,
@@ -5778,10 +7343,10 @@ op `getActivation`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`typ
   
 
 @js(#{
-    `description`:"`setup`: `classical` (the default) or `pqc`, where the realm offers a post-quantum passkey beside a classical one."
+    `description`:"`setup`: `primary` (the default, the person's own user handle) or `pqc` (the second handle), where the realm offers a post-quantum passkey beside a classical one. `classical` is the deprecated name of `primary` (#2444): still accepted, read as `primary`, and never answered."
   }) @hoisted union post_account_api_activation_b_application_json_lane_h599 {
     EmptyText,
-    "classical" | "pqc"
+    "primary" | "pqc" | "classical"
   }
 
   
@@ -5993,6 +7558,762 @@ op `spendPasswordReset`(`requestBody/content/application~1json/schema`: {
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+// SELF-SERVICE (#1395). The person is the account:manage token's subject.
+// A switch that is off is 403. The body never carries an error code.
+
+model SelfServiceMessage {
+  `ok`: boolean;
+  `message`: string;
+}
+
+model SelfServiceLink {
+  `relationship`: string;
+  `subject`: string;
+}
+
+model SelfServiceKey {
+  `id`: string;
+  `name`: string;
+}
+
+model SelfServiceMechanisms {
+  `ok`: boolean;
+  `password`: boolean;
+  `keys`: SelfServiceKey[];
+  `totp`: boolean;
+  `links`: SelfServiceLink[];
+}
+
+model SelfServiceRedirect {
+  `ok`: boolean;
+  `location`: string;
+  `leaving`?: boolean;
+}
+
+model SelfServiceExport {
+  `ok`: boolean;
+  `attributes`: Record<string[]>;
+  `status`: string;
+  `provenance`: {
+    `provisionedBy`: string;
+    `origin`: string;
+  };
+  `consent`: string[];
+  `links`: SelfServiceLink[];
+}
+
+model SelfServiceSession {
+  `id`: string;
+  `started`: integer;
+  `lastSeen`: integer;
+  `current`: boolean;
+}
+
+model SelfServiceSessions {
+  `ok`: boolean;
+  `sessions`: SelfServiceSession[];
+}
+
+// The hosted page's view (`GET /account-api/self-service`). Every section
+// is present; one its switch leaves off says `offered: false` and carries
+// nothing it would have read.
+model SelfServiceProvider {
+  `id`: string;
+  `name`: string;
+}
+
+model SelfServiceView {
+  `ok`: boolean;
+  `enabled`: boolean;
+  `profile`: {
+    `offered`: boolean;
+    `names`: string[];
+    `values`: Record<string[]>;
+  };
+  `mechanisms`: {
+    `offered`: boolean;
+    `readable`: boolean;
+    `password`: boolean;
+    `keys`: SelfServiceKey[];
+    `totp`: boolean;
+  };
+  `links`: {
+    `offered`: boolean;
+    `unlink`: boolean;
+    `linked`: SelfServiceLink[];
+    `providers`: SelfServiceProvider[];
+  };
+  `sessions`: {
+    `offered`: boolean;
+    `readable`: boolean;
+    `rows`: SelfServiceSession[];
+  };
+  `deletion`: {
+    `offered`: boolean;
+  };
+  `exportOffered`: boolean;
+  `marketing`: {
+    `offered`: boolean;
+    `accepted`: boolean;
+    `canAccept`: boolean;
+  };
+}
+
+// A file saved once by the portal, never on a URL.
+model SelfServiceFile {
+  `name`: string;
+  `mime`: string;
+  `base64`: string;
+}
+
+model SelfServiceDownload {
+  `ok`: boolean;
+  `message`: string;
+  `files`: SelfServiceFile[];
+}
+
+// A deletion request: the account is disabled, so the portal signs out.
+model SelfServiceDeleted {
+  `ok`: boolean;
+  `message`: string;
+  `signedOut`?: boolean;
+}
+
+@endpoint("/account-api/self-service",
+  "get",
+  #{
+    `operationId`: "getSelfService",
+    `tags`: #["Self-service"],
+    `summary`: "What self-service offers you, for the hosted page",
+    `description`: "Which self-service sections this realm's switches offer the signed-in person, and what each draws: the profile attributes they may change with their values, their mechanisms, their linked providers and the providers they may connect, their sessions, and whether deletion, export, a marketing withdrawal and a marketing opt-in are offered (#1395). With the master switch off every section is off and the answer is still 200. Nothing a section that is off would read is read.\n\nThe door of the portal's `GET /portal/self-service`.",
+    `responses`: #{
+      `200`: #{`description`: "The view, or a step-up when the sign-in is not recent enough.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "The token is for another audience, or the access policy refused the person.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `x-mirrors`: "GET /portal/self-service"
+  })
+op `getSelfService`(
+  `responses/200/content/application~1json/schema`: SelfServiceView | AccountStepUpAnswer,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/self-service/profile",
+  "post",
+  #{
+    `operationId`: "postSelfServiceProfile",
+    `tags`: #["Self-service"],
+    `summary`: "Change your own profile attributes",
+    `description`: "Writes only names on the registration allowlist (#1395). A name outside it is refused and nothing is written. The person is the token's subject.",
+    `responses`: #{
+      `200`: #{`description`: "The profile was updated.", `content`: #{`application/json`: #{`schema`: null}}},
+      `400`: #{`description`: "A name was refused or the body was empty.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Profile management is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The directory did not store the change.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `x-mirrors`: "POST /portal/self-service/profile",
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`attributes`: #{`givenName`: "Ada"}}}}}
+  })
+op `postSelfServiceProfile`(
+  `requestBody/content/application~1json/schema`: {
+    @js(#{
+      `additionalProperties`: #{
+        `anyOf`: #[
+          #{`type`: "string"},
+          #{`type`: "array", `items`: #{`type`: "string"}}
+        ]
+      }
+    })
+    `attributes`: {};
+  },
+  `responses/200/content/application~1json/schema`: SelfServiceMessage | AccountStepUpAnswer,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@endpoint("/account-api/self-service/mechanisms",
+  "get",
+  #{
+    `operationId`: "getSelfServiceMechanisms",
+    `tags`: #["Self-service"],
+    `summary`: "Your sign-in mechanisms",
+    `description`: "Passwords, passkeys, an authenticator app and federation links, without secrets (#1395).",
+    `responses`: #{
+      `200`: #{`description`: "The mechanisms.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Authentication management is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The directory could not be read.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person"
+  })
+op `getSelfServiceMechanisms`(
+  `responses/200/content/application~1json/schema`: SelfServiceMechanisms | AccountStepUpAnswer,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/self-service/mechanisms/remove",
+  "post",
+  #{
+    `operationId`: "postSelfServiceMechanismsRemove",
+    `tags`: #["Self-service"],
+    `summary`: "Remove one of your local mechanisms",
+    `description`: "Removes a password, a passkey or an authenticator app (#1395). The last way in is refused.",
+    `responses`: #{
+      `200`: #{`description`: "The mechanism was removed.", `content`: #{`application/json`: #{`schema`: null}}},
+      `400`: #{`description`: "The kind was not named.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Authentication management is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "It was the last way in, or it was not stored.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `x-mirrors`: "POST /portal/self-service/mechanisms/remove",
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`kind`: "password"}}}}
+  })
+op `postSelfServiceMechanismsRemove`(
+  `requestBody/content/application~1json/schema`: {
+    `kind`: string;
+    `id`?: string;
+  },
+  `responses/200/content/application~1json/schema`: SelfServiceMessage | AccountStepUpAnswer,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/self-service/links/unlink",
+  "post",
+  #{
+    `operationId`: "postSelfServiceLinksUnlink",
+    `tags`: #["Self-service"],
+    `summary`: "Disconnect one provider",
+    `description`: "Removes a federation link when another way in remains (#1395). Requires authentication management and identity linking.",
+    `responses`: #{
+      `200`: #{`description`: "The provider was disconnected.", `content`: #{`application/json`: #{`schema`: null}}},
+      `400`: #{`description`: "The provider was not named.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Linking or authentication management is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "It was the last way in, or it is not connected.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `x-mirrors`: "POST /portal/self-service/links/unlink",
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`relationship`: "no-such"}}}}
+  })
+op `postSelfServiceLinksUnlink`(
+  `requestBody/content/application~1json/schema`: {
+    `relationship`: string;
+    `subject`?: string;
+  },
+  `responses/200/content/application~1json/schema`: SelfServiceMessage | AccountStepUpAnswer,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/self-service/links/start",
+  "post",
+  #{
+    `operationId`: "postSelfServiceLinksStart",
+    `tags`: #["Self-service"],
+    `summary`: "Start connecting a provider",
+    `description`: "Starts an authenticated link (#1395). It asks what connecting a provider on the portal asks: a sign-on session, a session risk scoring does not doubt (MEDIUM or HIGH is refused), and a sign-in within federation.connectRecentAuthMinutes (a step-up answer otherwise). The per-provider limit is applied when the provider answers, because the subject is not known yet.",
+    `responses`: #{
+      `200`: #{`description`: "Where to send the browser, or a step-up when the sign-in is not recent enough.", `content`: #{`application/json`: #{`schema`: null}}},
+      `400`: #{`description`: "The provider or the return address was refused, or the token names no sign-on session.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Identity linking is off, the provider cannot be connected, or risk scoring doubts the session.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `x-mirrors`: "POST /portal/self-service/links/start",
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`relationship`: "no-such"}}}}
+  })
+op `postSelfServiceLinksStart`(
+  `requestBody/content/application~1json/schema`: {
+    `relationship`: string;
+    `back`?: string;
+  },
+  `responses/200/content/application~1json/schema`: SelfServiceRedirect | AccountStepUpAnswer,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/self-service/deletion",
+  "post",
+  #{
+    `operationId`: "postSelfServiceDeletion",
+    `tags`: #["Self-service"],
+    `summary`: "Ask for your account to be deleted",
+    `description`: "Disables the account and records the request (#1395). The HTTP request does not delete the entry. Retention does, later.",
+    `responses`: #{
+      `200`: #{`description`: "Deletion was requested.", `content`: #{`application/json`: #{`schema`: null}}},
+      `400`: #{`description`: "confirm was not true.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Account deletion is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The directory did not store the request.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `x-mirrors`: "POST /portal/self-service/deletion",
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`confirm`: true}}}}
+  })
+op `postSelfServiceDeletion`(
+  `requestBody/content/application~1json/schema`: {
+    `confirm`: boolean;
+  },
+  `responses/200/content/application~1json/schema`: SelfServiceDeleted | AccountStepUpAnswer,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/self-service/marketing/withdraw",
+  "post",
+  #{
+    `operationId`: "postSelfServiceMarketingWithdraw",
+    `tags`: #["Self-service"],
+    `summary`: "Withdraw marketing consent",
+    `description`: "Appends a marketing-withdrawn line (#1395). It does not delete the earlier acceptance. Allowed when the master is on. Under the person's registration lock: withdrawing what is already withdrawn appends nothing and answers the same success; a lock that cannot be taken is 409.",
+    `responses`: #{
+      `200`: #{`description`: "The withdrawal was recorded.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Self-service is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The directory did not store the line, or another change to the account held its lock.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `x-mirrors`: "POST /portal/self-service/marketing/withdraw",
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`version`: "2026-01"}}}}
+  })
+op `postSelfServiceMarketingWithdraw`(
+  `requestBody/content/application~1json/schema`: {
+    `version`?: string;
+  },
+  `responses/200/content/application~1json/schema`: SelfServiceMessage | AccountStepUpAnswer,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/self-service/marketing/accept",
+  "post",
+  #{
+    `operationId`: "postSelfServiceMarketingAccept",
+    `tags`: #["Self-service"],
+    `summary`: "Give marketing consent",
+    `description`: "Appends a marketing line naming `version` (`1` where none is named), the opt-in a person who did not accept at registration, or withdrew since, gives later (#1395). It does not delete an earlier withdrawal. Allowed while the master switch and `selfService.marketingConsent` are on. Under the person's registration lock: accepting what is already accepted appends nothing and answers the same success, so two tabs at once write one line; a lock that cannot be taken is 409.",
+    `responses`: #{
+      `200`: #{`description`: "The consent was recorded.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Self-service or marketing consent is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The directory did not store the line, or another change to the account held its lock.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `x-mirrors`: "POST /portal/self-service/marketing/accept",
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`version`: "2026-01"}}}}
+  })
+op `postSelfServiceMarketingAccept`(
+  `requestBody/content/application~1json/schema`: {
+    `version`?: string;
+  },
+  `responses/200/content/application~1json/schema`: SelfServiceMessage | AccountStepUpAnswer,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@endpoint("/account-api/self-service/export",
+  "get",
+  #{
+    `operationId`: "getSelfServiceExport",
+    `tags`: #["Self-service"],
+    `summary`: "Export your registration record",
+    `description`: "Non-secret attributes, status, provenance, consent and links (#1395). Secrets and the raw federation link are omitted.",
+    `responses`: #{
+      `200`: #{`description`: "The record.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Self-service is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The directory could not be read.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person"
+  })
+op `getSelfServiceExport`(
+  `responses/200/content/application~1json/schema`: SelfServiceExport | AccountStepUpAnswer,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@endpoint("/account-api/self-service/export",
+  "post",
+  #{
+    `operationId`: "postSelfServiceExport",
+    `tags`: #["Self-service"],
+    `summary`: "Download your registration record",
+    `description`: "The same record as `GET /account-api/self-service/export`, as a JSON file in `files` that the portal saves (#1395). It changes nothing and records the same audit row. It takes no body.",
+    `responses`: #{
+      `200`: #{`description`: "The file, or a step-up when the sign-in is not recent enough.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Self-service is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The directory could not be read.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `x-mirrors`: "POST /portal/self-service/export"
+  })
+op `postSelfServiceExport`(
+  `responses/200/content/application~1json/schema`: SelfServiceDownload | AccountStepUpAnswer,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@endpoint("/account-api/self-service/sessions",
+  "get",
+  #{
+    `operationId`: "getSelfServiceSessions",
+    `tags`: #["Self-service"],
+    `summary`: "Your sign-on sessions",
+    `description`: "The caller's own sessions: id, started, last seen, and whether it is the current one (#1395).",
+    `responses`: #{
+      `200`: #{`description`: "The sessions.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Session management is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The sessions could not be read.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person"
+  })
+op `getSelfServiceSessions`(
+  `responses/200/content/application~1json/schema`: SelfServiceSessions | AccountStepUpAnswer,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/self-service/sessions/end",
+  "post",
+  #{
+    `operationId`: "postSelfServiceSessionsEnd",
+    `tags`: #["Self-service"],
+    `summary`: "End one of your sessions",
+    `description`: "Ends one id from the caller's own list (#1395). Ending the current session is allowed. It does not clear the caller's cookie by itself.",
+    `responses`: #{
+      `200`: #{`description`: "The session was ended.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Session management is off, or the id is not one of yours.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The sessions could not be read.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `x-mirrors`: "POST /portal/self-service/sessions/end",
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`id`: "no-such-session"}}}}
+  })
+op `postSelfServiceSessionsEnd`(
+  `requestBody/content/application~1json/schema`: {
+    `id`: string;
+  },
+  `responses/200/content/application~1json/schema`: SelfServiceMessage | AccountStepUpAnswer,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+// TRANSACTION REPLAY PROTECTION (#2447). The index says which operations
+// redeem an identifier. Only the two probes do, until a later change
+// decorates a real account operation. Create, status and revoke are the
+// registry's own doors and are not themselves protected.
+
+@js(#{`description`:"How a protected account operation redeems a transaction identifier."}) model AccountTransactionIndex {
+  @js(#{`description`:"api names the caller. navigation also names the sign-on session."}) `type`: "api" | "navigation";
+}
+
+@endpoint("/account-api/transactions",
+  "post",
+  #{
+    `operationId`:"postTransactions",
+    `tags`:#["Transactions"],
+    `summary`:"Creates a transaction identifier",
+    `description`:"Issues one identifier for a protected operation of this API. The identifier and the status handle are returned once. A token that can read the account may create one, and is then challenged for the scope the named operation takes. Nothing here is redeemed.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The identifier, returned once.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The request did not validate.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"That operation cannot be started, or the token does not allow it.",`content`:#{`application/json`:#{`schema`:null}}},
+      `429`:#{`description`:"Too many identifiers were created.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not store an identifier.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`operation`:"postTransactionsProbe",`type`:"api"}}}}
+  })
+op `postTransactions`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The protected operation the identifier is for.",`minLength`:1,`maxLength`:256}) `operation`: string;
+    @js(#{`description`:"The kind the operation declares."}) `type`: "api" | "navigation";
+    @js(#{`description`:"Named only when that operation binds a resource.",`maxLength`:256}) `resource`?: string;
+    @js(#{`description`:"How long the identifier stays usable, in seconds. A short ask is raised and a long ask is cut.",`minimum`:-9007199254740991,`maximum`:9007199254740991}) `ttlSeconds`?: integer
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `transactionId`: string;
+    `statusHandle`: string;
+    `type`: "api" | "navigation";
+    `operation`: string;
+    `expiresAt`: string
+  },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+@endpoint("/account-api/transactions/status",
+  "post",
+  #{
+    `operationId`:"postTransactionsStatus",
+    `tags`:#["Transactions"],
+    `summary`:"Reads a transaction by its status handle",
+    `description`:"The handle is not a bearer and is not echoed. A handle this caller cannot see is the same answer as one that was never issued. The question does not redeem the identifier and does not count as an account write.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The state of the identifier.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The request did not validate.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such transaction.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"no-such-handle"}}}}
+  })
+op `postTransactionsStatus`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The status handle returned when the identifier was created.",`maxLength`:256}) `statusHandle`: string
+  },
+  `responses/200/content/application~1json/schema`: {
+    `ok`: boolean;
+    `redemption`: string;
+    `outcome`: string | null;
+    `type`: string;
+    `operation`: string;
+    `expiresAt`: string;
+    `redeemedAt`: string | null;
+    `finishedAt`: string | null;
+    `redemptionId`: string | null
+  },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+@endpoint("/account-api/transactions/revoke",
+  "post",
+  #{
+    `operationId`:"postTransactionsRevoke",
+    `tags`:#["Transactions"],
+    `summary`:"Revokes a transaction identifier before it is used",
+    `description`:"Revokes one issued identifier of this caller, named by the status handle. An identifier that was already used stays used.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The identifier was revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The identifier is expired or already revoked, or the request did not validate.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such transaction.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The identifier was already used.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`statusHandle`:"no-such-handle"}}}}
+  })
+op `postTransactionsRevoke`(`requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The status handle returned when the identifier was created.",`maxLength`:256}) `statusHandle`: string
+  },
+  `responses/200/content/application~1json/schema`: { `ok`: boolean },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/transactions/probe",
+  "post",
+  #{
+    `operationId`:"postTransactionsProbe",
+    `tags`:#["Transactions"],
+    `summary`:"Redeems a transaction identifier bound to the sign-on session",
+    `description`:"A probe: it redeems an identifier and does nothing else, so a client can check how it handles one. The identifier is bound to the sign-on session that received it. It changes nothing else. Sending the same identifier again is refused.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The identifier was redeemed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The identifier is missing, malformed, expired or revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The identifier is for a different operation or a different session.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The identifier was already used.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person"
+  })
+op `postTransactionsProbe`(
+  `responses/200/content/application~1json/schema`: { `ok`: boolean },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "navigation",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/transactions/probe-navigation",
+  "post",
+  #{
+    `operationId`:"postTransactionsProbeNavigation",
+    `tags`:#["Transactions"],
+    `summary`:"Redeems a transaction identifier bound to the sign-on session",
+    `description`:"A probe of the navigation kind. The identifier is bound to this sign-on session as well as to this caller. It changes nothing else.",
+    `parameters`:#[],
+    `responses`:#{
+      `200`:#{`description`:"The identifier was redeemed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The identifier is missing, malformed, expired or revoked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"No access token, or one that does not verify.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The identifier is for a different operation or a different session.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The identifier was already used.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The registry could not be asked.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person"
+  })
+op `postTransactionsProbeNavigation`(
+  `responses/200/content/application~1json/schema`: { `ok`: boolean },
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
   
 }
 

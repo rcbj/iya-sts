@@ -1051,7 +1051,7 @@ impl Settings {
     }
 
     /// The defaults that are functions: a `strongerInProduct()` pair, read
-    /// in the ambient realm's mode, or one of the four of other settings.
+    /// in the ambient realm's mode, or one of the five of other settings.
     fn derived(&self, key: &str) -> Json {
         if let Some(pair) = Settings::row_of(key).by_mode {
             // `value('global.mode') === 'product' ? product : development`:
@@ -1084,6 +1084,13 @@ impl Settings {
                 "{},localhost,sts,127.0.0.1",
                 self.value(keys::KRB5_REALM).as_str().to_lowercase()
             )),
+            // The non-XML half of #2461's waiver follows the SAML setting it
+            // hung on before it had a name of its own (#2479), so an
+            // operator who turned that one off keeps it off here too.
+            "keys.peerRsaHonourGrandfathered" => Json::from(
+                self.value(keys::SAML_XML_SIGNATURE_RSA_HONOUR_GRANDFATHERED)
+                    .as_bool(),
+            ),
             _ => Json::Null,
         }
     }
@@ -1628,6 +1635,7 @@ mod tests {
             "adminApi.audience",
             "oid4vp.walletUrl",
             "krb5.serviceDomains",
+            "keys.peerRsaHonourGrandfathered",
         ];
         let derived: Vec<&SettingRow> = rows()
             .iter()

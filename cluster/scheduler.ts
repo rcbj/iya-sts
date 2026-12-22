@@ -130,7 +130,11 @@ import usedAssertions = require('../common/used_assertions');
 // This thread's identity (#364): a request worker is a thread of this
 // process, so the pid alone no longer tells two of them apart.
 import WorkerChannel = require('../common/worker_channel');
+// A LEAF (#2614): this thread's name for the run lines, and the activity
+// register every job body is entered in (`asJob()`).
+import ThreadActivity = require('../common/thread_activity');
 import WebKit = require('../admin-ui/web_kit');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -159,13 +163,14 @@ const FINAL = ['succeeded', 'failed', 'abandoned'];
 // How many (job, realm) pairs `tickOnce()` asks about before it lets the
 // event loop run (2026-09-29): each costs the job's own `off()`, a hash and a
 // store read, so fifty is a few milliseconds.
-const TICK_YIELD_EVERY = 50;
+import ClusterProperties = require('./properties');
+const TICK_YIELD_EVERY = ClusterProperties.TICK_YIELD_EVERY;
 
 // A job's patience with a busy worker when its registration names none
 // (#408): the middle of 0 to 19, the scale `nice(1)` uses. See
 // `holdForLoad()`.
-const DEFAULT_NICE = 10;
-const MAX_NICE = 19;
+const DEFAULT_NICE = ClusterProperties.DEFAULT_NICE;
+const MAX_NICE = ClusterProperties.MAX_NICE;
 
 // A job id: lower-case words joined by dots and hyphens, as the ones in the
 // plan are (`authn.session-expiry`, `signing.rotate`).
@@ -173,7 +178,7 @@ const JOB_ID = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)+$/;
 
 // How long past its slot a due job may wait before the page calls it overdue:
 // never less than this, and never less than three ticks.
-const OVERDUE_FLOOR_MS = 60 * 1000;
+const OVERDUE_FLOOR_MS = ClusterProperties.OVERDUE_FLOOR_MS;
 
 // A BODY'S GRANT (#1305): how often the leader looks at a run in flight —
 // a switch-off, and for a body on a request worker whether it still owns
@@ -181,8 +186,8 @@ const OVERDUE_FLOOR_MS = 60 * 1000;
 // Four renewals missed is a front thread that has not run a timer for
 // twenty seconds, where the leader cannot stand behind anything it handed
 // out; the body stops at its next step instead. `watchRun()` argues it.
-const RUN_CHECK_MS = 5 * 1000;
-const DELEGATED_GRANT_MS = 20 * 1000;
+const RUN_CHECK_MS = ClusterProperties.RUN_CHECK_MS;
+const DELEGATED_GRANT_MS = ClusterProperties.DELEGATED_GRANT_MS;
 
 // ---------------------------------------------------------------------------
 // THE SENTENCES THE REPORT MAKES (#543 phase 2c), as templates, so that
@@ -288,6 +293,11 @@ interface JobSpec {
   // held, 19 the most patient, 10 by default. See `holdForLoad()`. An
   // on-demand job is an operator's act and is 0 whatever it says.
   nice?: number;
+  // JOBS THAT MUST NOT RUN AT ONCE IN ONE REALM (#1392), or absent: the
+  // job's own id. Every job naming the same group shares the hold a run
+  // takes on its job in its realm (#1757), so a run of one waits while a
+  // run of another is going, on this node or any other.
+  exclusiveGroup?: string;
   // Runs the job. Resolves a small JSON summary, which the run row keeps.
   run: (ctx: RunContext) => Promise<Json> | Json;
 }
@@ -306,6 +316,8 @@ interface WorkerLoad {
   // Its event loop's recent delay in milliseconds, or null when it has not
   // reported one lately.
   lagMs: number | null;
+  // Its name for a log line (#2614): `protocol worker 3 (thread 9)`.
+  name?: string;
 }
 
 interface RunRunner {
@@ -546,7 +558,32 @@ const runStore = realms.map({
 });
 
 // A quiet job's run is recorded at most this often while its outcome holds.
-const QUIET_RECORD_MS = 60000;
+const QUIET_RECORD_MS = ClusterProperties.QUIET_RECORD_MS;
+
+// ---------------------------------------------------------------------------
+// EVERY RUN'S START AND END, LOGGED WITH WHERE IT RAN (#2614, 2026-12-10).
+//
+// A node-b request worker's loop blocked for 6–26 s at a time in CI, and
+// nothing could say whether a job body was running on it then: the run row
+// says `ranIn: 'worker'`, not which worker, and no line said when a body
+// started or ended. Now each run — a cluster run where the leader hands it
+// out (`runClaimed()`), a per-process run where it runs
+// (`runInThisProcess()`) — logs its start and its end, naming the job, the
+// realm, the node and the thread (`front`, or `protocol worker 3 (thread
+// 9)`), and the end its start instant, outcome and duration.
+//
+// AT INFO ONLY FOR A RUN OF AT LEAST RUN_LOG_INFO_MS, AND AT DEBUG
+// OTHERWISE. Both lines at info for every run would be a line per run of
+// `oauth2.claim-sources-refresh` every minute in every realm (135 realms on
+// testidp), and of every per-process job in every thread every few seconds
+// — the per-event noise this service does not log. A body that could have
+// blocked a loop for seconds is a run of at least that long, and its END
+// line carries its start, so it lines up with an STS-STORE-0068 window
+// without the start line. One still running when its thread blocked is
+// named by the block report (STS-STORE-0192). A constant, as LAG_WARN_MS
+// is: a diagnostic threshold on a log line that decides nothing.
+// ---------------------------------------------------------------------------
+const RUN_LOG_INFO_MS = ClusterProperties.RUN_LOG_INFO_MS;
 
 // ---------------------------------------------------------------------------
 // THE RUN HISTORY'S BOUND (#338). Measured on testidp on 2026-09-29: 126,160
@@ -559,28 +596,28 @@ const QUIET_RECORD_MS = 60000;
 // constants below are its bounds and the margins of the restore's expiry.
 // ---------------------------------------------------------------------------
 // The history job's interval.
-const HISTORY_PURGE_MS = 10 * 60 * 1000;
+const HISTORY_PURGE_MS = ClusterProperties.HISTORY_PURGE_MS;
 // Deletes per batch, and batches per run: a backlog larger than a run is the
 // next run's, and a start skips most of it meanwhile (the expiry below).
-const HISTORY_BATCH = 2000;
-const HISTORY_MAX_BATCHES = 25;
+const HISTORY_BATCH = ClusterProperties.HISTORY_BATCH;
+const HISTORY_MAX_BATCHES = ClusterProperties.HISTORY_MAX_BATCHES;
 // The expiry a row is written with is this far past the instant the purge
 // would first be free to delete it, so a job that runs on every slot never
 // has a kept row near its expiry — see `expiryOf()`.
-const EXPIRY_SLACK_MS = 2 * 60 * 60 * 1000;
+const EXPIRY_SLACK_MS = ClusterProperties.EXPIRY_SLACK_MS;
 // A KEPT row whose expiry is closer than this is PINNED: rewritten with
 // `keepUntil` PIN_FOR_MS ahead, so a start does not skip a row the purge
 // would keep — the latest run of a job that stopped running, a setting
 // raised after the row was written.
-const PIN_AHEAD_MS = 60 * 60 * 1000;
-const PIN_FOR_MS = 24 * 60 * 60 * 1000;
+const PIN_AHEAD_MS = ClusterProperties.PIN_AHEAD_MS;
+const PIN_FOR_MS = ClusterProperties.PIN_FOR_MS;
 // The page's newest window (#883): a few rows per realm, and the list the
 // page actually draws. Filters apply to that window, and a job filter adds
 // the job's own last JOB_SLOTS_PER_REALM slots, read by id (2026-11-14,
 // `jobSlotRuns()`).
-const NEWEST_PER_REALM = 20;
-const NEWEST_WINDOW = 200;
-const JOB_SLOTS_PER_REALM = 20;
+const NEWEST_PER_REALM = ClusterProperties.NEWEST_PER_REALM;
+const NEWEST_WINDOW = ClusterProperties.NEWEST_WINDOW;
+const JOB_SLOTS_PER_REALM = ClusterProperties.JOB_SLOTS_PER_REALM;
 
 /**
  * The one scheduler for every periodic job (#49): a cluster job runs once for
@@ -589,10 +626,10 @@ const JOB_SLOTS_PER_REALM = 20;
  * the store, so any process reports the same figures.
  */
 // How far a node's clock may drift from the database's before it is said.
-const MAX_CLOCK_SKEW_MS = 5000;
+const MAX_CLOCK_SKEW_MS = ClusterProperties.MAX_CLOCK_SKEW_MS;
 
 // The fewest runs the default cap allows at once (maxConcurrentRuns()).
-const MIN_DEFAULT_RUNS = 2;
+const MIN_DEFAULT_RUNS = ClusterProperties.MIN_DEFAULT_RUNS;
 
 class Scheduler {
   /**
@@ -679,7 +716,6 @@ class Scheduler {
   private leaderRowAt = 0;
   // The database clock's offset from this process's, at the last reading.
   private clockOffset = 0;
-  private lastClockAt = 0;
   // -------------------------------------------------------------------------
   // THE ROWS A TICK HAS TO SEE, INDEXED (#623): every queued or running
   // MANUAL run and every queued COMMAND, `realm\nrunId` -> `{ realm, runId }`.
@@ -873,7 +909,7 @@ class Scheduler {
           require('../common/process_memory').requestWorkers() +
           Math.max(0, Number(config.value('workers.surfaceCount')) || 0);
         return Number(require('../persistence/persistence_postgres')
-          .poolMax(workers)) || 0;
+          .poolMax(workers, config.value('persistence.poolSize'))) || 0;
       },
       requestWorkers: function (): number {
         // LAZILY, for storeConnections()'s reason. Only the PROTOCOL pool:
@@ -1101,6 +1137,12 @@ class Scheduler {
       problems.push('no onFront: a per-process job always runs in the ' +
                     'process whose state it cleans');
     }
+    if (s.exclusiveGroup !== undefined &&
+        (!JOB_ID.test(String(s.exclusiveGroup)) ||
+         s.kind === 'per-process')) {
+      problems.push('an exclusiveGroup of dot- or hyphen-separated ' +
+                    'lower-case words, on a cluster job');
+    }
     if (s.nice !== undefined && !(Number.isInteger(s.nice) && s.nice >= 0 &&
                                   s.nice <= 19)) {
       problems.push('a nice of a whole number from 0 to 19');
@@ -1183,7 +1225,6 @@ class Scheduler {
     return dbNow().then(function (db: number): number {
       const local = now();
       self.clockOffset = Number(db) - local;
-      self.lastClockAt = local;
       return Number(db);
     });
   }
@@ -2659,7 +2700,7 @@ class Scheduler {
     // running; the claim decides between nodes. It lapses with the run's
     // own claim, so a crashed node's hold ends when its run can be taken
     // over.
-    const exclusiveKey = String(job.id) + '|' + String(realmId);
+    const exclusiveKey = this.exclusiveKeyOf(job, realmId);
     const holder = this.exclusiveHolders.get(exclusiveKey);
     if (holder && holder !== row.runId) {
       this.noteExclusiveWait(job, realmId, row, holder);
@@ -2737,6 +2778,23 @@ class Scheduler {
     log.debug("Leaving Scheduler.attempt().");
   }
 
+  // THE HOLD A RUN TAKES IN ITS REALM (#1757): its job's id, or the
+  // `exclusiveGroup` it shares with other jobs (#1392). For a job with no
+  // group the key is what it always was, so a node of an earlier build sees
+  // the hold. A grouped job's key is the group's, which an earlier build
+  // never takes or asks about: while a cluster runs both builds, a grouped
+  // job here and the same job on an older node do not exclude each other
+  // (the signing jobs' merges still decide every key set; `proposeKeySet()`
+  // keeps a next-key race to one winner).
+  private exclusiveKeyOf(job: JobSpec, realmId: string): string {
+    const { log } = this.deps;
+    log.debug("Entering Scheduler.exclusiveKeyOf().");
+    const group = job.exclusiveGroup ? 'group:' + job.exclusiveGroup
+      : String(job.id);
+    log.debug("Leaving Scheduler.exclusiveKeyOf().");
+    return group + '|' + String(realmId);
+  }
+
   // A RUN THAT WAITS FOR ANOTHER RUN OF ITS JOB IN ITS REALM (#1757),
   // recorded once per run: one info line with STS-SCHED-0024, and on a
   // manual run's queued row the code and the reason, which the page and the
@@ -2749,7 +2807,8 @@ class Scheduler {
     const { log, errorCodes, realms } = this.deps;
     log.debug("Entering Scheduler.noteExclusiveWait(). " + row.runId);
     this.waiting = true;
-    const why = 'Another run of ' + job.id +
+    const why = 'Another run of ' + (job.exclusiveGroup
+      ? 'the ' + job.exclusiveGroup + ' jobs' : job.id) +
       (realmId !== realms.DEFAULT_ID ? ' in "' + realmId + '"' : '') +
       (holder ? ' (' + holder + ')' : ' on another node') +
       ' was still running; this run waits until it ends.';
@@ -2777,7 +2836,7 @@ class Scheduler {
     log.debug("Entering Scheduler.runClaimed(). " + row.runId);
     // The run's hold on its job in its realm (#1757), given back however
     // the run ends, so the run that waited for it starts at the next tick.
-    const exclusiveKey = String(job.id) + '|' + String(realmId);
+    const exclusiveKey = this.exclusiveKeyOf(job, realmId);
     const giveBackExclusive = function (): void {
       if (self.exclusiveHolders.get(exclusiveKey) === row.runId) {
         self.exclusiveHolders.delete(exclusiveKey);
@@ -2830,7 +2889,13 @@ class Scheduler {
     // WHERE THE BODY RUNS (#408), decided now rather than at the tick, so
     // the load it is decided on is the load the run meets.
     const runner = this.runnerFor(job);
-    const target = runner ? Scheduler.leastLoaded(runner.workers()) : null;
+    const loads = runner ? runner.workers() : [];
+    const target = runner ? Scheduler.leastLoaded(loads) : null;
+    // ITS NAME FOR THE RUN LINES (#2614): which worker, not just "worker".
+    const targetName = target === null ? 'front'
+      : String((loads.filter(function (one: WorkerLoad): boolean {
+          return one.id === target;
+        })[0] || {}).name || 'request worker (thread ' + target + ')');
     const heldMs = Number(this.deferredMs.get(row.runId)) || 0;
     this.deferredMs.delete(row.runId);
     const running = Object.assign({}, stored, {
@@ -2852,6 +2917,10 @@ class Scheduler {
     // The instant, on this process's clock, the time limit falls at: a body
     // on a worker stops owning the run there by itself (#1305).
     flight.deadline = startedLocal + timeoutMs;
+    const runWords = Scheduler.runWords(row.runId, job.id, realmId);
+    const startedIso = new Date(running.startedAt).toISOString();
+    Scheduler.logRun(log, 'scheduler: ' + runWords + ' started on node ' +
+                     me.nodeName + ', in ' + targetName + '.', -1);
     const ctx: RunContext = {
       realm: realmId, runId: row.runId, trigger: running.trigger,
       params: running.params || null,
@@ -2881,9 +2950,9 @@ class Scheduler {
     const inline = function (): Json {
       return realms.run(realm, function (): Json {
         // Routine info from the body is debug (common/job_log.ts).
-        return JobLog.during(function (): Json {
+        return Scheduler.asJob(job, function (): Json {
           return job.run(ctx);
-        });
+        }, realmId);
       });
     };
     const work = Promise.resolve().then(function (): Json {
@@ -2915,6 +2984,16 @@ class Scheduler {
         self.tick();
       }
       const endedAt = self.nowMs();
+      // THE END LINE (#2614), before any outcome is written or refused: a
+      // body sent back by its worker ran here after all.
+      const tookMs = self.deps.now() - startedLocal;
+      Scheduler.logRun(log, 'scheduler: ' + runWords + ' ' +
+                       (outcome.timedOut ? 'timed out' : outcome.ok
+                         ? 'succeeded' : 'failed') + ' on node ' +
+                       me.nodeName + ', in ' +
+                       (target !== null && !flight.runner ? 'front'
+                         : targetName) + ': started ' + startedIso +
+                       ', ran ' + tookMs + ' ms.', tookMs);
       if (flight.realmGone || !self.realmDefined(realmId)) {
         log.info(errorCodes.tag('STS-SCHED-0018') + 'scheduler: the ' +
                  'outcome of run ' + row.runId + ' of ' + job.id + ' is not ' +
@@ -3465,9 +3544,9 @@ class Scheduler {
     return Promise.resolve().then(function (): Json {
       return realms.run(realm, function (): Json {
         // Routine info from the body is debug (common/job_log.ts).
-        return JobLog.during(function (): Json {
+        return Scheduler.asJob(job, function (): Json {
           return job.run(ctx);
-        });
+        }, realm.id || String(r.realm));
       });
     }).then(function (result: Json): Json {
       // The leader keeps a summary of at most 500 characters; the same
@@ -3567,6 +3646,64 @@ class Scheduler {
    * @param result - what the body resolved to
    * @returns the text, or ''
    */
+  /**
+   * Runs a job's body with its log lines at debug (`common/job_log.ts`) and
+   * the job AMBIENT as the audit source's actor (`job:<id>`, #2050): a
+   * directory write a job makes names the job on the audit row its
+   * consequences write, as a request's names its caller.
+   *
+   * @param job - the job
+   * @param fn - its body
+   * @returns what the body returns
+   */
+  static asJob(job: Json, fn: () => Json, realmId?: string): Json {
+    helpers.log.debug("Entering Scheduler.asJob().");
+    const id = String((job && job.id) || '');
+    helpers.log.debug("Leaving Scheduler.asJob().");
+    return JobLog.during(function (): Json {
+      return audit.withSource({ actor: 'job:' + id }, function (): Json {
+        // AN ACTIVITY OF THIS THREAD while it runs (#2614), so a blocked
+        // loop's report names the body.
+        return ThreadActivity.during(id, String(realmId || ''), fn);
+      });
+    });
+  }
+
+  /**
+   * A run's start or end as a log line: at info for a run of at least
+   * RUN_LOG_INFO_MS, at debug otherwise (see RUN_LOG_INFO_MS).
+   *
+   * @param log - the logger
+   * @param text - the line
+   * @param durationMs - the run's duration, or -1 for a start
+   */
+  static logRun(log: Json, text: string, durationMs: number): void {
+    log.debug("Entering Scheduler.logRun().");
+    if (durationMs >= RUN_LOG_INFO_MS) {
+      log.info(text);
+    } else {
+      log.debug(text);
+    }
+    log.debug("Leaving Scheduler.logRun().");
+  }
+
+  /**
+   * The words naming a run for its start and end lines.
+   *
+   * @param runId - the run, or '' for a per-process run (whose key names
+   *   the process, which the line names anyway)
+   * @param jobId - its job
+   * @param realmId - its realm
+   * @returns e.g. `run 12 of pki.crl in realm acme`
+   */
+  static runWords(runId: string, jobId: string, realmId: string): string {
+    helpers.log.debug("Entering Scheduler.runWords().");
+    helpers.log.debug("Leaving Scheduler.runWords().");
+    return 'run ' + (runId ? runId + ' ' : '') + 'of ' + jobId +
+      (realmId && realmId !== realms.DEFAULT_ID ? ' in realm ' + realmId
+        : '');
+  }
+
   static whyOf(result: Json): string {
     helpers.log.debug("Entering Scheduler.whyOf().");
     if (!result || typeof result !== 'object' ||
@@ -3679,10 +3816,16 @@ class Scheduler {
     const startedLocal = this.deps.now();
     const realm = realms.get(realmId) || realms.get(realms.DEFAULT_ID);
     let outcome: Json;
+    // THE START AND END LINES (#2614): a per-process run runs here, so this
+    // thread is where.
+    const runWords = Scheduler.runWords('', job.id, realmId);
+    const where = 'on node ' + me.nodeName + ', in ' + ThreadActivity.label();
+    Scheduler.logRun(log, 'scheduler: per-process ' + runWords +
+                     ' started ' + where + '.', -1);
     try {
       const result = await realms.run(realm, function (): Json {
         // Routine info from the body is debug (common/job_log.ts).
-        return JobLog.during(function (): Json {
+        return Scheduler.asJob(job, function (): Json {
           return job.run({
             realm: realmId, runId: key, trigger: 'schedule', params: null,
             stillOwner: function (): boolean {
@@ -3693,7 +3836,7 @@ class Scheduler {
             },
             log: log
           });
-        });
+        }, realmId);
       });
       outcome = { state: 'succeeded', errorCode: '',
                   why: Scheduler.whyOf(result),
@@ -3705,6 +3848,11 @@ class Scheduler {
       outcome = { state: 'failed', errorCode: 'STS-SCHED-0015',
                   why: String((e && e.message) || e), result: null };
     }
+    const tookMs = this.deps.now() - startedLocal;
+    Scheduler.logRun(log, 'scheduler: per-process ' + runWords + ' ' +
+                     outcome.state + ' ' + where + ': started ' +
+                     new Date(startedAt).toISOString() + ', ran ' + tookMs +
+                     ' ms.', tookMs);
     if (job.quiet) {
       const recordKey = job.id + '|' + realmId;
       const last = this.quietRecorded.get(recordKey);
@@ -3754,13 +3902,15 @@ class Scheduler {
     const job = this.job(jobId);
     if (!job) {
       log.debug("Leaving Scheduler.requestRun(). Unknown job.");
-      return { ok: false, errorCode: 'STS-SCHED-0004', status: 404,
+      return { ok: false, errorCode: 'STS-SCHED-0004', status:
+        HttpStatus.NOT_FOUND,
                why: 'No job "' + String(jobId) + '" is registered. The ' +
                     'jobs are ' + this.jobIds().join(', ') + '.' };
     }
     if (job.manual === false || job.kind === 'per-process') {
       log.debug("Leaving Scheduler.requestRun(). Not by hand.");
-      return { ok: false, errorCode: 'STS-SCHED-0005', status: 400,
+      return { ok: false, errorCode: 'STS-SCHED-0005', status:
+        HttpStatus.BAD_REQUEST,
                why: job.id + ' runs on its schedule only' +
                     (job.kind === 'per-process'
                       ? ': it is a per-process job, which every process ' +
@@ -3770,13 +3920,15 @@ class Scheduler {
       ? String(o.realm || realms.DEFAULT_ID) : realms.DEFAULT_ID;
     if (job.scope === 'realm' && !realms.get(realmId)) {
       log.debug("Leaving Scheduler.requestRun(). Unknown realm.");
-      return { ok: false, errorCode: 'STS-SCHED-0012', status: 400,
+      return { ok: false, errorCode: 'STS-SCHED-0012', status:
+        HttpStatus.BAD_REQUEST,
                why: 'There is no realm "' + realmId + '".' };
     }
     const off = this.offReason(job, realmId);
     if (off) {
       log.debug("Leaving Scheduler.requestRun(). Off.");
-      return { ok: false, errorCode: 'STS-SCHED-0006', status: 400,
+      return { ok: false, errorCode: 'STS-SCHED-0006', status:
+        HttpStatus.BAD_REQUEST,
                why: job.id + ' is off: ' + off + '.' };
     }
     const params = o.params && typeof o.params === 'object' ? o.params : null;
@@ -3810,8 +3962,12 @@ class Scheduler {
       action: 'scheduler.run', protocol: 'scheduler',
       channel: o.channel || 'console', actor: String(o.requestedBy || ''),
       target: job.id,
-      summary: 'A run of ' + job.id + ' was queued by hand' +
-               (o.via ? ' at ' + o.via : '') + '.',
+      // `automatic`: a run the service asked for itself (a data key's
+      // encryptions reaching the rotation point, ASVS 5.0.0 11.3.4), which
+      // nobody queued by hand.
+      summary: 'A run of ' + job.id + ' was ' +
+               (o.automatic ? 'requested automatically' : 'queued by hand') +
+               (o.via ? (o.automatic ? ' by ' : ' at ') + o.via : '') + '.',
       detail: { runId: row.runId, realm: realmId }
     });
     log.debug("Leaving Scheduler.requestRun(). Queued " + row.runId + ".");
@@ -3836,7 +3992,8 @@ class Scheduler {
     const o = opts || {};
     if (!this.clustered()) {
       log.debug("Leaving Scheduler.requestStepDown(). Not clustered.");
-      return { ok: false, errorCode: 'STS-SCHED-0010', status: 400,
+      return { ok: false, errorCode: 'STS-SCHED-0010', status:
+        HttpStatus.BAD_REQUEST,
                why: 'This service is not clustered, so there is no other ' +
                     'node to hand the scheduler to.' };
     }
@@ -5016,6 +5173,29 @@ realms.onRemove(function (id: string): void {
 clusterClaims.ensurePurgeJob(scheduler);
 clusterCounters.ensureWindowPurgeJob(scheduler);
 usedAssertions.ensurePurgeJob(scheduler);
+// #2373's review: the replaced key pairs whose CRL listing failed, drained
+// by a realm job. `person_assertions.js` does not require this module, so
+// the require closes no cycle; should a load order ever reach here while it
+// is half built, the module registers the job itself as it finishes.
+const personAssertionsModule = require('../common/person_assertions');
+if (typeof personAssertionsModule.ensureListingJob === 'function') {
+  personAssertionsModule.ensureListingJob(scheduler);
+}
+// #2373's follow-up: the TLS certificate revocations owed, made by a realm
+// job. NOT required from here: that module loads `pki.js` and its
+// neighbours, whose load-time effects belong to the require order, so it is
+// registered here only if it is loaded already, and otherwise by the module
+// itself as it finishes loading.
+const tlsClientCached = require.cache[
+  require.resolve('../common/tls_client_certificates')];
+if (tlsClientCached && tlsClientCached.loaded &&
+    typeof tlsClientCached.exports.ensureOwedJob === 'function') {
+  tlsClientCached.exports.ensureOwedJob(scheduler);
+}
+// #2220: the shared secrets' rotation and refresh, for the same reason —
+// required here, because `cluster_secrets.ts` does not require this module
+// and so the require closes no cycle.
+require('./cluster_secrets').ensureJobs(scheduler);
 
 /**
  * One scheduler for every periodic job in this service (#49), each job run on

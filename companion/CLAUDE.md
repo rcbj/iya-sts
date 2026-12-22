@@ -10,7 +10,7 @@ directory from its copy of the tree (`rm -rf … ./companion`), and the
 companion is built from this directory alone (`context: ./companion`), so
 nothing crosses in either direction.
 
-`docs/docker-compose.md` (*The companion*) is how a user starts it; this file
+`docs/v1.2.x/docker-compose.md` (*The companion*) is how a user starts it; this file
 is why it is shaped the way it is.
 
 ## What it is
@@ -24,8 +24,13 @@ is why it is shaped the way it is.
 | `demo_kerberos.js` | The Kerberos and SPNEGO demonstration (#595): `/spnego`, `/spnego/protected`, `/krb5/service`, and the protected TCP service on `COMPANION_KRB5_SERVICE_PORT` (8888) |
 | `krb5_error.js` | The one Kerberos message the companion writes itself: the KRB-ERROR its TCP service answers a refusal with |
 | `social_idps.js` | A dummy of each of the 39 named social providers (#1689), at `/social/{id}` |
+| `pep_app.js` | The application the remote XACML PEP protects as a reverse proxy (#1760), at `/pep-app`: every page echoes what reached it as JSON |
+| `pep_app_identity.js` | What `/pep-app` reads of the identity the proxy forwards (#1760, D11): a Bearer JWT decoded and checked, and the application's SAML ACS |
+| `payroll.js` | Payroll (#2441), a dummy application people sign in to with the service: `/payroll`, `POST /payroll/login`, `/payroll/callback`, `POST /payroll/logout` |
 
-Node built-ins, `bunyan`, `qrcode` and `kerberos`, pinned and installed from
+Node built-ins, `bunyan`, `qrcode`, `kerberos`, and since #1760 `xml-crypto`
+and `@xmldom/xmldom` (the ACS's XML signature check, at the versions the
+service uses, required lazily), pinned and installed from
 the committed lockfile. Plain JavaScript and no build of its own: the
 service's TypeScript conversion (#50) is about the service. `kerberos` is a
 native module, built from source in the image's first stage against Debian's
@@ -73,7 +78,14 @@ from the request (`helpers.baseUrlOf()`), and the wallet has to reach them.
 **TLS.** Verified against `COMPANION_STS_CA_FILE` when it is given. A
 development stack makes its service Root when it starts, so no image can hold
 the anchor: `COMPANION_STS_TLS_INSECURE=true` turns the check off, as the
-remote PEP's `PEP_TLS_INSECURE` does, and the start logs a warning. The test
+remote PEP's `PEP_TLS_INSECURE` does, and the start logs a warning.
+**`/pep-app` never follows that switch (2026-11-20, CodeQL):** what it dials
+for a realm's metadata and JWKS is always verified, against
+`COMPANION_STS_CA_FILE` or else the `caPem` its `_setup` was handed (the
+job sends this run's anchor), and only at the exact origin of
+`COMPANION_STS_URL` or `COMPANION_STS_PUBLIC_URL` — a URL at any other
+origin, the token's own `iss` included, is refused before a socket opens
+(`pep_app_identity.js`'s header). The test
 peer has no such switch because a job that proves TLS must not dial
 anything; a person clicking through a demonstration on a laptop is the other
 case.
@@ -179,7 +191,7 @@ customer's**:
 * **TWO SERVICES, ONE HOST NAME, IS THE ONE THING TO WATCH.** A browser on the
   laptop reaches both the service and the companion at `localhost`, and
   Kerberos names a service by host, not port: both would be
-  `HTTP/localhost`. `docs/docker-compose.md` tells a user to give the
+  `HTTP/localhost`. `docs/v1.2.x/docker-compose.md` tells a user to give the
   companion a host of its own.
 
 ## Dummy social identity providers (#1689)
@@ -191,7 +203,7 @@ and none is kept. `social_idps.js` serves a dummy of each named one at
 that profile asks for. Steam's OpenID 2.0 check, DiscourseConnect and
 Bluesky's DPoP push are the three that are not a code grant. The two
 generic profiles are not served. The document each dummy follows is
-`docs/federation-consumer-providers.md` (*The companion dummy of each
+`docs/v1.2.x/federation-consumer-providers.md` (*The companion dummy of each
 provider*): the profile's recorded document, and the extra protocol
 page where that document is not the whole answer.
 
@@ -219,9 +231,103 @@ keeps it, so the right check after it still confirms.
 No timer. The code, token, push and Steam-nonce maps are capped on insert
 and nothing is swept.
 
+## The application the remote PEP protects (#1760)
+
+The remote PEP container can be a reverse proxy in front of one upstream
+application (`xacml-pep/CLAUDE.md`). rcbj's direction on #1760: the dummy
+application its protocol job drives is built INTO the companion, not into
+the job or the test peer (`tests/peer/`). `pep_app.js` serves it at
+`/pep-app`:
+
+| Path | Page | What it is for |
+|---|---|---|
+| `GET /pep-app/_hits` | — | `{ total, byPath }`: how many requests reached each path. Not counted itself. The job reads it DIRECTLY, never through the proxy, to prove a refused or unrouted request never reached the application |
+| `/pep-app/public[/…]` | `public` | the public route |
+| `GET /pep-app/public/hop` | `hop` | answers `Connection: x-upstream-secret`, `X-Upstream-Secret` and `Keep-Alive` beside an end-to-end `X-Upstream-Visible`, so the job can assert the proxy drops a response's hop-by-hop headers (RFC 9110 section 7.6.1) |
+| `/pep-app/protected[/…]` | `protected` | the session route |
+| `GET /pep-app/api/items` | `items` | the OAuth 2.0 and Basic route's read |
+| `GET /pep-app/whoami[/…]` | `whoami` | beside the echo, `whoami`: the identity headers the proxy forwarded and the listener the request came through (`via`: host, port and scheme of `X-Forwarded-Host` and `X-Forwarded-Proto`), for `sts_xacml_pep_proxy_cluster.js`'s route on a listener of its own (2026-11-16) |
+| `POST /pep-app/api/items` | `item-created` (201) | the write: allowed and refused methods |
+| `GET /pep-app/slow?ms=` | `slow` | answered after `ms`, at most 30 s: the proxy's upstream timeout (504) |
+| `POST /pep-app/saml/acs` | `saml-acs` | the application's own SAML ACS, where the proxy POSTs the assertion in D11's `saml` mode |
+| `POST /pep-app/saml/_setup` | — | `{ audience, metadataUrl?, certificates?, jwksUrl? }`: what the ACS and the JWT check trust. Not counted |
+| anything else under `/pep-app` | `other` | e.g. the SAML route's pages |
+
+Every page answers one JSON shape: `{ app: "pep-app", page, method, path,
+query, headers, hit }`, plus `body: { length, sha256 }` when a body was
+sent (always for POST, PUT and PATCH). **`path` is the RAW request
+target**, dot segments as sent, so a traversal the proxy forwarded would
+show; `headers` is every header node received, names lower-cased, so the
+job reads the identity headers the proxy added and the `Authorization` and
+proxy cookie it must have stripped. A body over 8 MiB is the application's
+own 413, well past any `maxBodyBytes` the job sets.
+
+**THE IDENTITY THE PROXY FORWARDS IS READ, NOT ONLY ECHOED (D11).** A
+route sends it as headers it names, as a JWT access token the service
+issued for the application, or as a SAML assertion the service issued for
+it, which the proxy POSTs to this ACS server-side before forwarding the
+request with the cookie it set. So every echo also carries `jwt` — the
+header and payload of a `Bearer` JWT as sent, `verified` against the
+realm's JWKS (`_setup`'s `jwksUrl`, else the token's `iss` +
+`/oauth2/jwks`; RS, PS, ES and EdDSA with node's crypto) and `expired` —
+and `saml` (`{ nameId, attributes, issuer, sessionIndex }`) when the
+request's `pep_app_saml` cookie names a live ACS session. **The ACS reads
+the assertion from what the signature COVERS** (xml-crypto's signed
+references), never from the document around it, so a wrapped assertion is
+not read; it checks the signature under the realm's certificate (from the
+IdP metadata `_setup` named, or the certificates it was handed), the
+audience against the configured SP entity, and the conditions' window.
+**`_setup` is unauthenticated**, like everything in this container: the job
+calls it once its realm exists, which no environment variable could name
+when the stack started. Mutation-tested: the audience check removed fails
+10f; ignoring `checkSignature()`'s answer is equivalent, because xml-crypto
+6 throws on a signature that does not verify.
+
+**DISPATCHED BEFORE THE SESSION AND THE CSRF CHECK**, by the raw path. The
+proxy, not a browser, sends these requests, with no companion session; a
+`companion_sid` set on every answer would be one more header for the job to
+explain, and a write bound to a form token could not be proxied at all.
+**Nothing here is authorization**: it trusts every header, because deciding
+is the proxy's job and echoing is this one's. The counter is capped on
+insert (2000 paths); the slow page's delay is one request's. It needs
+nothing of the service, so the test stack's companion runs with no
+bootstrap secret and its Kerberos TCP service off.
+
+## Payroll: an application people sign in to (#2441)
+
+The PQC passkey demonstrations needed an application that is not the
+service, for a passkey policy to select: video 6 requires a post-quantum
+passkey for payroll alone. Until then a demonstration sent the browser back
+to the service's front door with the code in the address bar. rcbj's
+direction (2026-12-05): a real dummy payroll application, in the companion,
+for any later demonstration to use too.
+
+* **A PUBLIC CLIENT AN OPERATOR REGISTERS.** `COMPANION_PAYROLL_CLIENT_ID`
+  (`payroll` by default) names an application created in the realm with
+  `<COMPANION_PUBLIC_URL>/payroll/callback` as its redirect URI and `none`
+  as its token endpoint authentication, declaring `openid` and `profile`
+  (product mode issues only declared scopes); PKCE S256 is the proof, and
+  no secret is held. It does NOT register itself as the companion's own
+  `/admin-api` client does: the registration is the operator's act the
+  demonstrations are about (its passkey policy, its consent).
+* **THE ID TOKEN IS CHECKED, NOT ONLY READ**: the signature against the
+  realm's JWKS by `pep_app_identity.js`'s verifier (so the same rule: only
+  the service's two configured origins, always over verified TLS, which
+  needs `COMPANION_STS_CA_FILE`), and `iss`, `aud`, `nonce` and `exp` in
+  `payroll.js`. A failed check signs nobody in and the page names it. The
+  name comes from UserInfo, where the service puts `profile`'s claims, and
+  only when UserInfo answers for the ID Token's `sub`.
+* **A STATE IS SPENT BEFORE ITS CODE IS EXCHANGED**, so a reload or a replay
+  of the callback exchanges at most one code. A session holds at most five
+  authorization requests, each for ten minutes; the person is kept in the
+  companion session, so payroll's own sign-out is forgetting it, and the
+  page links the service's `/logout` for the rest.
+* The payslip is invented and the same for everybody: what a demonstration
+  shows is who got in and how (the ID Token's `amr` and `acr`).
+
 ## The pages carry no script
 
-The service's static-surface rule (root `CLAUDE.md`, *Pages with a script*)
+The service's static-surface rule (`common/CLAUDE.md` 3cl, *The scripted pages, page by page*)
 binds the service, not this. Nothing here needs a script: links, one form, an
 SVG QR code drawn on the server, and a `<meta>` refresh. So the policy is
 `default-src 'none'; style-src 'self'; img-src 'self' data:; frame-ancestors
@@ -261,9 +367,36 @@ headers; the TCP framing; the KRB-ERROR, read back by the service's vendored
 codec). `tests/social_idp_signins.js` signs in through each dummy social
 provider as its own assertion, against this module on a loopback port, and
 `tests/companion.js` holds that a token POST under `/social` is that dummy
-and not the CSRF page. No protocol job needs the companion — every job uses
-the service's own doors (`/admin-api`, `/account-api`, the protocol
-endpoints) — so it is not on the test stack. End to end the OpenID4VC half was driven over CDP
+and not the CSRF page; section 9 holds `/pep-app`'s echo, its raw path, the
+write's digest, the hop-by-hop page, the slow page and the counter, and
+section 10 the identity half: `_setup`, a JWT verified and a changed one
+not, the ACS accepting a signed response for its audience and setting
+`pep_app_saml`, the next echo carrying the session, and a tampered,
+foreign-audience or unsigned response refused with no cookie. Section 11 holds
+payroll: the authorization request a bound Sign in sends, the code exchanged
+with its challenge's verifier, a state that exchanges once, and an ID Token
+that fails its signature or its nonce signing nobody in.
+
+**ONE PROTOCOL JOB NEEDS THE COMPANION SINCE #1760**, and so it is on the
+test stack: `docker-compose-run-tests.yml`'s `companion`, in every local
+mode, pinned at `.49`, with `XACML_PEP_UPSTREAM_URL=http://companion:9700`
+handed to the runner. `tests/protocol/sts_xacml_remote_pep.js` section 10
+puts the remote PEP's proxy in front of `/pep-app`; when that job starts
+its own PEP (no launcher) it builds this image and starts it beside the
+PEP. Every other job still uses the service's own doors. The companion
+remains development-only on that stack too: the service image never
+carries this directory. End to end the OpenID4VC half was driven over CDP
 against a private stack, and the Kerberos half with MIT `kinit` and
 `curl --negotiate` from a throwaway container against the companion and the
 service's KDC.
+
+## properties.js: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`CompanionProperties` (`properties.js`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

@@ -54,6 +54,7 @@ import realms = require('../common/realms');
 import errorCodes = require('../common/error_codes');
 import stsCrypto = require('../common/crypto');
 import InstanceSlot = require('../common/instance_slot');
+import HttpStatus = require('../common/http_status');
 
 type Req = any;
 type Res = any;
@@ -94,6 +95,10 @@ interface CryptoMetadataDeps {
   // published document (D9). Lazy for the same reason.
   signPublishedDocument: (claims: Json, issuer: string, lifetimeS: number,
                           useCase: string) => string;
+  // Its off-the-loop twin (#1955 P8 follow-up), which the route awaits.
+  signPublishedDocumentAsync: (claims: Json, issuer: string,
+                               lifetimeS: number,
+                               useCase: string) => Promise<string>;
   now: () => number;
 }
 
@@ -149,6 +154,14 @@ class CryptoMetadataDocument {
         // caller's, and signedJson() names 'oauth-signed-metadata'.
         return require('../oauth-oidc/oauth2')
           .signPublishedDocument(claims, issuer, lifetimeS, useCase);
+      },
+      signPublishedDocumentAsync: function (claims: Json, issuer: string,
+                                            lifetimeS: number,
+                                            useCase: string):
+                                            Promise<string> {
+        // certificate-header: none — a pass-through, as above.
+        return require('../oauth-oidc/oauth2')
+          .signPublishedDocumentAsync(claims, issuer, lifetimeS, useCase);
       },
       now: function (): number {
         return Date.now();
@@ -217,20 +230,26 @@ class CryptoMetadataDocument {
     const scope = String(keys.realm || realmId);
     const xml = helpers.xmlKeyFor(keys);
     const now = this.deps.now();
+    // Read here, not inside the map's `function` below, where `this` is
+    // undefined: #1878's Multikey line read `this.deps` there and every
+    // realm with a BBS key answered 500 (STS-PKI-0187, run #478).
+    const bbsCrypto = this.deps.stsCrypto.bbs;
     const out = helpers.signingUnitsOf(keys).map(function (row: Json): Json {
       const current: Json = { kid: row.kid, state: 'current' };
       let currentPem = '';
       if (row.unit === 'jose:RS256') {
         currentPem = keys.selfSignedCertPem || keys.certPem;
-        current.jwk = Object.assign(stsCrypto.publicKeyOf(currentPem)
-          .export({ format: 'jwk' }), { kid: row.kid, use: 'sig' });
+        current.jwk = Object.assign(stsCrypto.exportJwk(
+          stsCrypto.publicKeyOf(currentPem)), { kid: row.kid, use: 'sig' });
       } else if (row.unit === 'xml:RS256') {
         currentPem = xml.selfSignedCertPem;
       } else if (row.kind === 'bbs') {
-        // A BBS key has no JWK; it is published as a Multikey (#49 P5).
+        // A BBS key has no JWK; it is published as a Multikey (#49 P5), in
+        // vc-di-bbs 2.1.1's encoding since #1878: `z`, base58btc of 0xeb01
+        // and the 96-byte key (it was `u` and the raw bytes).
         current.jwk = null;
-        current.publicKeyMultibase = 'u' + Buffer.from(keys.bbsKey.publicKey)
-          .toString('base64url');
+        current.publicKeyMultibase =
+          bbsCrypto.publicKeyMultibase(keys.bbsKey.publicKey);
       } else if (row.kind === 'group') {
         // A SIGNER-GROUP CERTIFICATE (#68): its primary key and — rcbj's D5,
         // stated here because the JWKS publishes the partner bare — the
@@ -341,8 +360,9 @@ class CryptoMetadataDocument {
         signing: helpers.listedSigningAlgs(
           helpers.offeredJwsAlgs(stsCrypto.JWS_ASYMMETRIC_ALGS)),
         default: 'RS256',
-        signedMetadata: String(config.value('oauth2.signedMetadataAlgorithm') ||
-                               'RS256'),
+        // What it is SIGNED with, which keys.pqcOnly may change (#2531).
+        signedMetadata: helpers.usableSigningAlg(String(
+          config.value('oauth2.signedMetadataAlgorithm') || 'RS256')),
         encryption: {
           alg: stsCrypto.JWE_ALGS.slice(),
           enc: Object.keys(stsCrypto.JWE_ENCS)
@@ -671,14 +691,42 @@ class CryptoMetadataDocument {
    * @returns the signed XML
    */
   signedXml(m: Json): string {
-    const { log, stsCrypto, helpers } = this.deps;
+    const { log, stsCrypto } = this.deps;
     log.debug("Entering CryptoMetadataDocument.signedXml().");
     const xml = this.toXml(m);
+    const signed = stsCrypto.signXml(xml, this.xmlSignatureOptions(xml));
+    log.debug("Leaving CryptoMetadataDocument.signedXml().");
+    return signed;
+  }
+
+  /**
+   * `signedXml()`, with a realm XML key in the HSM signing off the event
+   * loop (`stsCrypto.signXmlOffLoop()`, #1955 P8 follow-up); a software key
+   * signs the same bytes, in place.
+   *
+   * @param m - the model
+   * @returns a promise of the signed XML
+   */
+  async signedXmlAsync(m: Json): Promise<string> {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering CryptoMetadataDocument.signedXmlAsync().");
+    const xml = this.toXml(m);
+    const signed = await stsCrypto.signXmlOffLoop(xml,
+      this.xmlSignatureOptions(xml));
+    log.debug("Leaving CryptoMetadataDocument.signedXmlAsync().");
+    return signed;
+  }
+
+  // What both XML signers hand `signXml()`.
+  private xmlSignatureOptions(xml: string): Json {
+    const { log, stsCrypto, helpers } = this.deps;
+    log.debug("Entering CryptoMetadataDocument.xmlSignatureOptions().");
     const how = require('../saml/document_settings').signatureOptions();
     // The key for the configured algorithm (#68): `STS.xmlSigner`.
     const signer = helpers.STS.xmlSigner;
     const id = (/ID="([^"]+)"/.exec(xml) || [])[1];
-    const signed = stsCrypto.signXml(xml, {
+    log.debug("Leaving CryptoMetadataDocument.xmlSignatureOptions().");
+    return {
       privateKeyPem: signer.privateKeyPem,
       privateKey: signer.privateKey,
       certPem: signer.certPem,
@@ -687,9 +735,7 @@ class CryptoMetadataDocument {
       sigAlg: how.sigAlg, c14nAlg: how.c14nAlg,
       placement: stsCrypto.PLACEMENT.FIRST,
       id: id
-    });
-    log.debug("Leaving CryptoMetadataDocument.signedXml().");
-    return signed;
+    };
   }
 
   // THE JSON, SIGNED — a JWS by the realm's current `jose` signer, through
@@ -709,6 +755,23 @@ class CryptoMetadataDocument {
                                       m.issuer, 3600, 'oauth-signed-metadata');
     log.debug("Leaving CryptoMetadataDocument.signedJson().");
     return out;
+  }
+
+  /**
+   * `signedJson()`, signed off the event loop for a realm key in the HSM
+   * (#1955 P8 follow-up).
+   *
+   * @param m - the model
+   * @returns a promise of the compact JWS
+   */
+  signedJsonAsync(m: Json): Promise<string> {
+    const { log, signPublishedDocumentAsync } = this.deps;
+    log.debug("Entering CryptoMetadataDocument.signedJsonAsync().");
+    log.debug("Leaving CryptoMetadataDocument.signedJsonAsync().");
+    return signPublishedDocumentAsync(Object.assign({}, m,
+                                                    { sub: m.issuer }),
+                                      m.issuer, 3600,
+                                      'oauth-signed-metadata');
   }
 
   // Which of the forms a request asked for, by suffix, then `Accept`.
@@ -745,13 +808,14 @@ class CryptoMetadataDocument {
    * @param req - the express request
    * @param res - the express response
    * @param suffix - the path's suffix, or empty
+   * @returns nothing, or for a signed form a promise the route returns
    */
-  answer(req: Req, res: Res, suffix: string): void {
+  answer(req: Req, res: Res, suffix: string): any {
     const { log, errorCodes } = this.deps;
     log.debug("Entering CryptoMetadataDocument.answer(). " + suffix);
     res.set('Cache-Control', 'no-store');
     if (suffix === 'xsd') {
-      res.status(200).type('application/xml')
+      res.status(HttpStatus.OK).type('application/xml')
          .send(CryptoMetadataDocument.schema());
       log.debug("Leaving CryptoMetadataDocument.answer(). The schema.");
       return;
@@ -763,20 +827,30 @@ class CryptoMetadataDocument {
       log.error(errorCodes.tag('STS-PKI-0187') + 'crypto metadata: the ' +
                 'document could not be built: ' + ((e && e.message) || e));
       errorCodes.mark(res, 'STS-PKI-0187');
-      res.status(500).type('application/json')
+      res.status(HttpStatus.INTERNAL_SERVER_ERROR).type('application/json')
          .send(JSON.stringify({ error: 'server_error' }));
       log.debug("Leaving CryptoMetadataDocument.answer(). Failed.");
       return;
     }
     const form = this.formOf(req, suffix);
+    // THE SIGNED FORMS ARE SIGNED OFF THE EVENT LOOP for a realm key in the
+    // HSM (#1955 P8 follow-up), so their answer is a promise the route
+    // returns; a software key signs in place, as before.
+    if (form === 'signed.xml' || form === 'jwt') {
+      const signing = form === 'jwt' ? this.signedJsonAsync(m)
+                                     : this.signedXmlAsync(m);
+      log.debug("Leaving CryptoMetadataDocument.answer(). " + form +
+                ", being signed.");
+      return signing.then(function (signed: string): void {
+        res.status(HttpStatus.OK)
+           .type(form === 'jwt' ? 'application/jwt' : 'application/xml')
+           .send(signed);
+      });
+    }
     if (form === 'xml') {
-      res.status(200).type('application/xml').send(this.toXml(m));
-    } else if (form === 'signed.xml') {
-      res.status(200).type('application/xml').send(this.signedXml(m));
-    } else if (form === 'jwt') {
-      res.status(200).type('application/jwt').send(this.signedJson(m));
+      res.status(HttpStatus.OK).type('application/xml').send(this.toXml(m));
     } else {
-      res.status(200).type('application/json')
+      res.status(HttpStatus.OK).type('application/json')
          .send(JSON.stringify(m, null, 2));
     }
     log.debug("Leaving CryptoMetadataDocument.answer(). " + form);
@@ -795,10 +869,11 @@ class CryptoMetadataDocument {
     [['', ''], ['.json', 'json'], ['.xml', 'xml'], ['.jwt', 'jwt'],
      ['.signed.xml', 'signed.xml'], ['.xsd', 'xsd']].forEach(
       function (pair: string[]): void {
-        app.get(BASE + pair[0], function (req: Req, res: Res): void {
+        app.get(BASE + pair[0], function (req: Req, res: Res): any {
           log.debug('Entering GET ' + BASE + pair[0] + '.');
-          self.answer(req, res, pair[1]);
+          const answered = self.answer(req, res, pair[1]);
           log.debug('Leaving GET ' + BASE + pair[0] + '.');
+          return answered;
         });
       });
     log.debug("Leaving CryptoMetadataDocument.registerRoutes().");

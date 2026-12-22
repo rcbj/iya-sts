@@ -19,8 +19,9 @@ family here and the first one that TALKS BACK.
 | `ssf_cluster.ts` | Several nodes (2026-09-14, #46): one report per stream health transition, one prober, and the GNAP key-proof spend as route middleware. A LIBRARY. |
 | `account_signals.ts` | What a credential change on the admin and portal doors says over CAEP and RISC (2026-09-13), read out of `require.cache`. A LIBRARY. |
 | `ssf_model.ts` | **The model, as the family reads it** (#1579): the tables `models/generated/ssf.json` holds, and the holding of what is answered and sent. A LEAF. |
+| `application_sessions.ts` | **An application's stream is about the people signed in to it** (#2234): the subject scope `ssf.ts` registers, the ended-session record, and what Add Subject asks. A LIBRARY. |
 
-Twelve of the thirteen register nothing (rule 3), so their position in the
+Thirteen of the fourteen register nothing (rule 3), so their position in the
 route order is not a position. `ssf.ts` is required at **23b in
 `common/protocol_stack.ts`** — after `admin-ui/admin.ts`, whose slots
 (`setSignalsReporter`, `setCaepReporter`, `setRiscReporter`) it fills, and
@@ -85,6 +86,9 @@ recorded before the switch, byte for byte, in four realms.
   receiver's own checks (issuer, `jwks_uri`, `configuration_endpoint`, `typ`,
   `iss`, `aud`, `jti`, `events`) still decide. This service's own receivers
   poll this service's own transmitter, whose answer is held at the route.
+  The keys a received SET is verified with are the `ssf-set` use case's
+  (#2149): by default the discovered `jwks_uri`, plus any key set bound to
+  `federation:<fedId>` (`common/CLAUDE.md`, *Named truststores*).
 
 ## Internal delivery is not applied in every process (2026-10-21, #820)
 
@@ -443,6 +447,86 @@ each fall out of that and none of them is a preference:
   credential standing, moving independently: an account can be opted out and
   perfectly healthy, or compromised and still enabled. A CAEP row has one
   `state` because a session is alive or it is not.
+* **The holder's opt-out stands against another node's event (#1590).** Every
+  event rewrites the account's whole row from the copy a node holds, so an
+  account event at one node and an opt-out at another, a moment apart, kept
+  one of the two: the opt-out was answered and came undone. The rows are
+  merged at the save and at the apply (`RiscRegister.mergeRows()`). The opt
+  state comes from the copy with more counted opt moves (`optGen`). **Only
+  the holder's own moves and the job that makes an opt-out effective
+  count**, and each is counted ONCE, at the act (`countOptMove()`, called by
+  `ssf.ts` before any SET of it is built; `applyDue()` where no stream takes
+  it). Its payload is marked under a symbol, and the SETs that come back
+  through `noteTransmitted()` — once per stream, after signing — leave the
+  opt state alone: applying them would re-date a move the merge had already
+  decided against, and a holder's cancel at another node was lost to the
+  job's own SET that way. A SET that reports the state already held changes
+  nothing. Only one an administrator sent by hand that changes the state
+  moves it, uncounted, so it does not undo at another node an opt-out the
+  holder made there.
+* **So the register follows the ACT for the holder's moves and the job's,
+  and what was SENT only for a SET sent by hand.** A holder's or the job's
+  move is recorded whether or not any SET of it is signed or sent: a signing
+  failure or a refused push leaves the move recorded (and the portal answers
+  200), exactly as when no stream takes the type (`applyDue()`). Until this
+  change a signing failure on every stream left the state where it was. A
+  hand-sent SET moves the state only once it is signed, or at once when no
+  stream takes it (`riscEmit()` applies it to the register itself). A unit
+  of work that is rolled back undoes the move with the rest of its writes:
+  the register is `editedInPlace`, because every write edits the held row. At the same
+  count, the holder's move stands over the job's (`optBy: 'job'`), so a
+  cancel the holder was told had worked is not lost to an opt-out-effective
+  the job made from the same state; then an opt-out the job has taken stays
+  taken; then the later move (`optAt`). **Neither state is preferred.** A
+  node of an older build changes `optOut` without touching the stamp, so a
+  row whose state is not its `optMark` is dated by its `updatedAt`: its
+  opt-out or opt-in, one after another, stands as it did before. Everything
+  else comes from the copy changed last. Every tie compares a key-sorted
+  form, so the merge is the same whatever order a row's members were
+  written in. A row from before counts no move.
+* **What a merge cannot do.** Two opt moves at two nodes at the same count
+  are decided by time, so the earlier is lost: two such moves need two nodes
+  of an older build, or a hand-sent event racing the holder. When the
+  holder's cancel stands over the job's opt-out-effective, the receivers
+  were sent both, in whichever order they arrived. An opt-in sent by hand
+  after the holder's opt-out has reached that node does undo it, as it
+  does on one node: for a hand-sent SET the register follows what the
+  receivers were told. A
+  move made at a node of an older build is dated by that node's clock, so
+  skew between the two can lose it — finish upgrading first.
+* **A dropped row is a MARKER, not a delete (#2841, 2026-12-17).** A delete
+  removed the row in the store whatever another node had written there, so
+  `clear()`, the cap's `trim()`, a rename and `retireNamesake()` at one node
+  removed an opt-out another node had just recorded. `dropRow()` writes a
+  marker (the row's identity, `dropped`, and for a reset or the cap the opt
+  state this node holds), and `mergeRows()` decides its opt state against
+  the stored row like any other copy. Every reader goes through `register`,
+  a facade over the map: an opted-in marker is no row, and one carrying an
+  opt-out reads as the blank row with the holder's choice (its mark taken
+  off the held copy, so an in-place move to opt-in leaves a row).
+  **Markers count against `risc.maxAccountsTracked`**: `trim()` compares
+  everything the store holds (`registerRows.size`, O(1)) with the cap, and
+  over it deletes the opted-in markers past `RISC_MARKER_SETTLE_MS` (ten
+  minutes), oldest first, before it evicts a row; an evicted row becomes a
+  marker that leaves at a later trim, so the store holds the cap and at most
+  the markers of the last few minutes. An opted-in marker a day old
+  (`RISC_MARKER_KEEP_MS`) is deleted by `purgeMarkers()`, which the
+  `risc.opt-out-effective` job runs every five minutes.
+  **What it cannot do**:
+  - A rename's or a namesake's marker carries no opt state. An opt move the
+    OLD account makes under the old name at another node before the rename
+    or the move reaches it is merged onto the old name's marker: after a
+    rename it stays there and does not follow the row to the new name; after
+    a namesake's move it lands on the name, where the next holder reads it.
+    Carrying it over needs the marker's `movedTo` to survive a merge with the
+    later copy, which a rename back to the old name then breaks, so it was
+    left out (the review of #2860).
+  - The day-old delete, and the cap's delete of a settled marker, are still
+    deletes.
+  - **A node on an older build during a rolling upgrade** reads a marker as
+    a blank row; an in-place edit it writes back merges as a newer row, and
+    can hide activity the new nodes recorded meanwhile. It never loses an
+    opt-out: the opt state is merged by its own rank.
 
 ---
 
@@ -487,9 +571,32 @@ process sees something waiting on, so a realm nobody uses costs a walk of an
 empty queue and no request. `/ssf/poll` answers an internal stream to its own
 receiver's credential only (`authorizesPoll()`, `STS-SSF-0145`), since no
 remote caller owns one; a stream seeded as push before #771 is moved to poll by
-the next seeding, and a push stream an operator pointed elsewhere is left
+the next seeding, **and since #793 by every run of `pollAll()` as well**
+(the `ssf.internal-poll` job, `moveToPoll()`): seeding runs as the module
+loads, before a persisted store's push record arrives and wins, so on 8081
+the move made there never stuck. The move clears the dead-stream fields and
+lifts a `pausedForHealth` pause, since that pause was about pushes a poll
+stream never receives (the console's stream was paused with 356,000 SETs
+queued); an operator's pause is kept. A push stream an operator pointed
+elsewhere is left
 alone. The receive endpoints stay, and refuse a push while the stream is poll
 (`STS-SSF-0146`). `tests/internal_signals_poll.js` holds it.
+
+**A RUN THAT HOLDS ITS THREAD FOR A SECOND SAYS WHERE (#2614, 2026-12-19).**
+In cluster mode this job's body was the one activity in flight in 215 of 222
+STS-STORE-0192 reports, runs of 50–520 s on a request worker blocked about
+10 s per window, mostly during and after `sts_directory_bulk_load_scim` and
+`sts_admin_console`. What inside it held the loop was not logged, so each
+run adds up its SYNCHRONOUS steps (`pollFigures`, this thread's, reset per
+run): finding what is waiting (`streamFor()`, `queueOf()` — an on-demand
+`minted.byIndex` read per stream), and per SET taken: reading and verifying,
+`actOn()`, `record_()` with `keepAnnouncement()`, the audit row. A run whose
+steps held the thread for `SsfProperties.POLL_REPORT_MS` (1 s) or more logs
+them at info, with the longest SET and the time awaited (the loopback polls,
+the catch-ups), which leaves the loop free. Figures only, never a SET or
+who it named. With the store-read figures STS-STORE-0192 now carries
+(`persistence/CLAUDE.md`), the next cluster run that blocks says which step
+and whether it was the database. `tests/internal_signals_poll.js` P3, P6b.
 
 **2. TWO OF `ssf_http.ts`'s FOUR BOUNDS DO NOT APPLY TO THAT ONE ADDRESS, AND A
 THIRD DELIBERATELY DOES.** `ssf.pushAllowedHosts` exists to stop this service
@@ -720,10 +827,15 @@ rules read for a token:
   before any SET of it is built, and `actOn()` skips a RISC SET whose `txn`
   that row names (`ownAct()`). Only this service's own receivers share the
   register, so a partner or a remote receiver is told exactly what it was.
-  A detector's compromise, an administrator's, and a SET whose row the
-  receiving process has not yet applied still act — the last is a race the
-  change-log's latency bounds (the row is written before the SET is
-  queued), and it errs towards acting. H1 to H4.
+  A detector's compromise and an administrator's still act. **A SET whose
+  row the receiving process has not yet applied** was a third, a race the
+  change-log's latency bounded: the internal poll runs on whichever request
+  worker the scheduler picks, and in run 45236493306's mariadb mode (three
+  workers) it acted on the person's own report and revoked their portal
+  token. Since then `pollSurface()` pulls the change log
+  (`catchUpBeforeTaking()`, `persistence.syncNow()`) before it takes a
+  batch: the SET it was answered was committed, and the row was written
+  before it. A pull that fails still errs towards acting. H1 to H4.
 
 **FOUND THROUGH THE INDEX, NEVER A WALK** (`tokenKeysNamed()`): the token
 register's `u:` and `s:` keys for every identifier the SET spells, and for
@@ -886,6 +998,19 @@ somebody had merely left.
 **AN ABSENT ENTRY IS NOT AN ACTIVE ONE.** `activeIn()` answers `null` for a
 create's `before` and a delete's `after`, so creating a person is not an
 `account-enabled` and deleting a disabled one is not either.
+
+**A NAME TAKEN AGAIN STARTS FRESH (2026-11-16, #1612's rule).** The register
+is keyed by the name and keeps a `purged` row on purpose, so a person made
+again under a deleted person's name found it — the holder's opt-out (which
+`gate()` honours by suppressing every event), the credential standing, the
+counts. `retireNamesake()` runs on every person's write (from
+`riscAutoEmit()` before SSF's switch is read, and from `observe()`): when the
+write's entry has a `urn:uuid:` other than the one the row recorded, the row
+is MOVED to that recorded subject — still on `/admin/risc-accounts`, still
+matched by `matchAccount()` — and the name starts with no row. A row with no
+recorded subject is moved when it is `purged`, under `<name>#<updatedAt>`. A
+rename keeps the subject, and its row. `ldap/CLAUDE.md` has the rest of what
+a delete forgets.
 
 **`identifier-recycled` IS READ FROM THE REGISTER'S OWN HISTORY.**
 - Each row keeps `releasedIdentifiers`: an address it moved off, or everything
@@ -1060,11 +1185,12 @@ this service sends, and on nothing else: CAEP and SSF's own events keep
 
 ---
 
-## WHY THE SUBJECT GRAMMAR IS WRITTEN OUT HERE AND NOT VENDORED
+## WHY THE SUBJECT GRAMMAR IS WRITTEN OUT HERE
 
-`common/crypto_impl/` holds byte-identical copies of the parent project's files,
-and `kerberos/`'s eight codec modules are vendored for a reason this file's
-`ssf_subjects.js` deliberately does not follow: **one wire codec must not exist
+`common/crypto_impl/` and `kerberos/`'s eight codec modules began as copies of
+the parent project's files, so one wire codec would not exist twice. Both are
+this service's own since #1280 and are not re-synced. `ssf_subjects.js`
+deliberately does not follow that copy: **one wire codec must not exist
 twice.**
 
 A subject identifier is not a wire codec. It is JSON, and the defect that
@@ -1271,7 +1397,8 @@ HTTP status, event type, time and stream — and the letters searched
 for it as a new section of Monitoring → SSF; Monitoring had no such group, so
 the three Shared Signals pages already there became one (`admin-ui/CLAUDE.md`).
 rcbj chose: the group, all four sets of numbers, read-only with the controls a
-link away on each stream's card, and the ambient realm only.
+link away on each stream's card (its own page since 2026-12-19,
+`/admin/ssf/stream`), and the ambient realm only.
 
 **`ssf_dead_letter_report.ts` IS THE ONE PLACE THE NUMBERS ARE COMPUTED**, a
 library registering nothing, reached through a `deadLetters` member of
@@ -1357,6 +1484,20 @@ stream IDs and aud values"; nothing here did.
   alone would not do: they are created as `internal`, and in development any
   Basic username authenticates, including that one. They are managed on
   `/admin/ssf` and through `/admin-api` only.
+* **A cluster member is a stream of its own** (#1760 phase 3). Members of
+  one application client authenticate as that one principal, so
+  `streamsOwnedBy` cannot tell them apart. A caller may send
+  `X-Iya-Pep-Name`, its registered PEP name. `GET /ssf/stream` with no
+  `stream_id` then returns only the streams whose `pepMember` is that
+  name, and an empty list when there are none, so the caller creates one.
+  `POST /ssf/stream` records `pepMember` from the header, through
+  `contextOf()`, and never from the body. A header that is present and
+  not a PEP name is 400 (`STS-SSF-0163`) on that GET and that POST; it is
+  not read as no header. Absent, the list is every stream of the
+  principal, which is what a receiver that is not a cluster member has
+  always seen. `pepMember` is bookkeeping, like `subjects` and the queue:
+  `streamConfiguration()` does not put it on the wire. Poll, PUT, PATCH
+  and DELETE stay by `stream_id`.
 * **`ssf.maxStreams` is per owner**, and a create past it is a 403 (section
   8.1.1.1's "not allowed to create a stream"). It was per realm, so one
   receiver could use up everyone's allowance.
@@ -1461,6 +1602,134 @@ removed; the pairwise forward match removed; the ephemeral mapping removed; a
 complex subject judged whole rather than by `user`; every Basic name treated as
 a person; the internal streams recorded as a person's. The Add Subject 403 in
 `ssf.ts` is not covered by it; a vendored job with a person's token would be.
+
+---
+
+## AN APPLICATION'S STREAM IS ABOUT THE PEOPLE SIGNED IN TO IT (#2234, 2026-11-25)
+
+**rcbj's rule: "By default, a subscribing app should only receive CAEP &
+RISC events about users that have active sessions on their app."** Until
+then an application's own stream, under `default_subjects: ALL`, was sent
+every person's events in the realm: on 8081 `gnap-demo-user`'s CAEP events
+reached the OIDC demo's stream although that person never signed in to it.
+SSF 1.0 section 7.1 leaves "appropriate for the stream" to the transmitter,
+section 9.2 says it SHOULD validate it is permitted to share an event, and
+10.1 that it SHOULD NOT leak information about subjects. #336 answered that
+for a person's stream; this answers it for an application's.
+`application_sessions.ts`'s header carries the argument; what a reader of
+this directory needs:
+
+* **A REGISTERED SUBJECT SCOPE, NOT BUILT IN** — the opposite of #336's
+  choice, for #336's own reason read the other way: who OWNS a stream is the
+  store's fact, but whether a person has a session on an application is
+  `authn/`'s and GNAP's. `ssf.ts`'s `installHooks()` registers
+  `scope()` with `setSubjectScope('application-sessions', …)`, so it can only
+  take events away, and `POST /ssf/subjects/add` asks the same function:
+  `403 access_denied`, STS-SSF-0164, after #336's check and after a
+  malformed subject's 400.
+* **"An active session on this application" is read off the ONE model of a
+  live session** (`logout/CLAUDE.md`), never a register of its own: a live
+  sign-on session (not expired, not an arrival session) whose relying-party
+  lists name the application — `oidcClients`, `saml2ServiceProviders`,
+  `saml11RelyingParties` (and their `providerId`), `wsfedRealms` — matched
+  against the application's registry identifier and every identifier
+  attribute its entry carries (`applications.ssfAllowedEventsFor()`'s cached
+  answer now holds `names` and `kinds`); or, for a GNAP client, a live grant
+  the person approved to it (`gnap_store.ts`'s new `indexBy` on the grants
+  and `grantsApprovedTo()`). The sessions come from `sessionsHeldUnder()`,
+  two indexed columns (#774), asked once per person per turn of the event
+  loop however many streams a candidate filter offers the event to (a memo
+  emptied on a microtask — a per-operation cache, not a timer).
+* **THE ENDING EVENT, AND WHY THERE IS A SHORT-LIVED RECORD.** A sign-out's
+  `session-revoked` is built after the session is gone, and a RISC
+  `account-disabled` / `account-purged` may be sent after the sessions its act
+  ended. So `caepAutoEmit()` calls `noteEnded()` on every `revoked` notice
+  BEFORE the event is built, and `logout.ts`'s `terminate()` calls it for
+  every session it is about to end BEFORE its `wsfed-rp` and `saml2-sp` rows
+  strip those parties off the session (the `oidc-rp` row leaves a client on
+  a session that ends in the same act; those two did not). The record,
+  `ssf_application_sessions.ended` (cell-local, persisted with expiry, indexed
+  by username and subject), keeps the parties two minutes; two notes of one
+  session are a union. An event naming the session (`session` member) is
+  covered for every party on it; an event about the person within the
+  grace is covered for those parties too — which is what makes the RISC
+  event arrive whichever order its door sends it in, and an account-purged
+  arrive after the entry is gone (an `iss_sub`'s `urn:uuid:` is the key).
+  GNAP's `session-revoked` names `gnap-grant:` / `gnap-token:`, which outlive
+  their end in the GNAP store and are read there.
+* **NO OPINION** (undefined) on: an event with no subject; **a subject naming
+  no PERSON** — only `iss_sub`, `email`, `phone_number`, `account`, `aliases`
+  of those, and a complex subject's `user` name one, so an application's
+  own credential changes, a device's or workload's events, GNAP's
+  user-less token subject and #2028's `pep-policies-changed` (the
+  application's complex subject, on its own stream — the four Rust client
+  libraries' local PEPs refresh policy on it) all pass untouched; a stream no
+  application owns (a person's, #336; `internalSurface`; a made-up Basic
+  name; a pre-#336 person's `urn:uuid:` `createdBy`); a GNAP resource
+  server's stream (#432's `rsCovers()` is its rule); and everything while
+  `ssf.applicationStreamScope` is `all`.
+* **AN EVENT ABOUT THE STREAM'S OWN APPLICATION IS COVERED WHATEVER THE
+  SUBJECT LIST SAYS** — `ssf_streams.ts`'s `namesOwnApplication()`, BUILT IN
+  this time, because it ADDS an event a list would take away, which no scope
+  can. Found by a live run of the WS-Federation library: a receiver that
+  adds its signed-in people narrows its stream to them, and stopped hearing
+  `pep-policies-changed` (subject: the application). A subject naming no
+  person — a complex subject's `application` member with no `user`, or a bare
+  `opaque` — whose id is the stream's `createdBy` or one of its registry
+  entry's names goes to the stream, after #336's check and the scopes, ahead
+  of the list and `ssf.defaultSubjects`. The libraries also Add Subject
+  `{ "format": "opaque", "id": <the application> }` when the receiver starts
+  and never remove it: that names no person, so the scope has no opinion and
+  the add is ACCEPTED. A person's session on the application (`user` and
+  `application`) is still the person's to judge; another application's
+  events still follow the list.
+* **FAILS CLOSED**: a session store that cannot be read (`sessionsHeldUnder()`
+  answers null) or a scope that throws withholds the event from that stream
+  and logs STS-SSF-0165.
+* **`default_subjects` stays `ALL`**, now meaning every subject with an
+  active session on the receiver's application. An added subject stays on
+  the list; its events stop when the session ends (the list is not pruned).
+* **What it costs that was not asked for.** `session-established` reaches no
+  application stream: the session records its first relying party at the
+  authorization response, after the event. A first `session-presented` to a
+  second application is the same. Neither is a session ON the application
+  yet. An OAuth grant or token held without a browser session (the password
+  grant, client credentials for a person, a refresh token outliving its
+  session) is not an active session here.
+
+`tests/ssf_application_sessions.js` holds the scope through the real
+`streamCoversSubject()` in a child (36 assertions). Ten mutants, each run
+against the compiled module, all caught: the SAML 2.0 list not read (3 red),
+the ended record not consulted for the person (2), the session-id check
+removed (1), a complex subject with no `user` read as a person — the
+pep-policies-changed case (2), the setting ignored (1), the per-turn memo
+never emptied (2), the GNAP grant ignored (1), an expired session counted
+live (2), the two notes of one session not merged (1), and an arrival
+session's id counted (1); and three on `ssf_streams.ts`'s own-application
+rule, all caught: the rule removed (1), a subject with a `user` taken as the
+application (1), any application taken as the owner (1). `tests/protocol/sts_ssf_application_sessions.js`
+is the wire: two applications and three people, Add Subject's 200 and 403,
+A's own credential change reaching it with alice on its list, its own
+opaque id added (200) and the change still reaching it,
+a verification event, a sign-out's session-revoked reaching only its
+application, a disable's session-revoked AND account-disabled reaching only
+alice's application, a person signed in nowhere reaching neither, `all` in
+its realm, and the application's own credential-change unfiltered.
+`pep-policies-changed` itself is #2028's and not on develop when this
+landed: the in-process file holds its subject's shape, and the wire job an
+application's own credential change, which has the same subject.
+
+**Fourteen older jobs set `all` in their throwaway realms** — their
+receivers hear about people never signed in to them, which is what they
+test, not the scope: `sts_ssf_allowed_events`, `sts_ssf_subject_issuer`,
+`sts_ssf_conformance`, `sts_caep_credential_changes`, `sts_risc_acts`,
+`sts_risc_register_recovery`, `sts_credential_signals`, `sts_devices`,
+`sts_ca_hierarchy_signals`, `sts_second_factor_doors`, `sts_native_sso`,
+`sts_email_verification`, `sts_ssf_foreign_receiver` (its people are linked,
+not signed in), `sts_gnap_signals` (its unscoped control stream); and
+`sts_ssf_oidf_conformance` in its plan realms. `tests/ssf_model_wire.js`
+replays answers recorded before #2234, so its child runs with
+`STS_SSF_APPLICATION_STREAM_SCOPE=all`.
 
 ---
 
@@ -1740,6 +2009,13 @@ nothing" sentence now names it as one of two exceptions.
   limit by having created its stream first.
 * **SSF's own two events are always allowed**, because a receiver refused its
   verification event cannot learn that its stream works.
+* **This service's own events that name NOBODY are always allowed too**
+  (`allowedEventsFor()`), being about the transmitter. **One that names a
+  subject is not** (#2028): `pep-policies-changed`, about the application an
+  embedded PEP is in, is withheld unless the list names its URI, as a CAEP or
+  RISC type is. The catalogue row's `subject` decides (`none` or not), so no
+  type is named in the code (`xacml/CLAUDE.md`, *An embedded PEP hears of a
+  change over Shared Signals*).
 
 `tests/protocol/sts_ssf_allowed_events.js` holds all of it against an
 unrestricted control stream; six mutants, all caught, two only after the job
@@ -1985,7 +2261,7 @@ different bugs for whoever is being tested.
 `ssf_events.js` has no signer of its own, which is what gives this family every
 algorithm the rest of the service has for no code at all: RS256, the PS and ES
 families, EdDSA, and the **post-quantum** ones — ML-DSA at three sizes, SLH-DSA
-at two, and the six composite ML-DSA + traditional algorithms.
+at two, and the seven composite ML-DSA + traditional algorithms.
 `ssf.signingAlgorithm` picks one.
 
 **A SET is the document in this service most worth signing that way.** It
@@ -2310,7 +2586,7 @@ regex is gone: every door STATES `admin`, `user`, `policy` or `system` —
 entity)`, `endEverySessionIn()`, `endRelyingPartySessions()` — and the words
 reach `reason_admin` only. A derived session ends with its parent's entity; a
 door that says nothing is `system` with `STS-AUTHN-0290`. The table of doors
-and their entities is `docs/caep-events.md`'s `session-revoked` section.
+and their entities is `docs/v1.2.x/caep-events.md`'s `session-revoked` section.
 `caep.ts`'s own fallback (`byAdmin`, then `user`) is kept for a notice from
 elsewhere that states nothing; `authn` always states one.
 
@@ -2627,6 +2903,50 @@ nobody in** — an MDM, an EDR, an HR feed — as a sixth relationship protocol,
 `ssf`. `federation/CLAUDE.md` carries the relationship half; what a reader
 of this directory needs:
 
+* **A stream's state is changed at any node and MERGED FIELD BY FIELD
+  (#1590, 2026-12-17).** It was written whole by `save()`, from a stream act
+  that had awaited the partner and from every push and poll, so a node that
+  had not yet heard of a rotated push secret (`signals-replace-stream`) or a
+  deleted stream wrote its older copy back, the later flush stood, and the
+  old secret was accepted again. Now `stateOf()` hands out a deep copy and
+  keeps what it read; `save()` applies only the fields the caller changed
+  since, onto the row as held NOW, all under ONE stamp in `at` later than
+  any the row holds, and the counts as the increments they are, of the
+  standing epoch only (an older epoch's are never kept, so the row does not
+  grow with each deletion). `mergeStreams()` (`mergeRow`, `mergeOnApply`) is
+  associative: each field, a REMOVED one included (its stamp stays in
+  `at`), from the copy that stamped it later, a tie by its text; each
+  the standing epoch's counts the larger. **`save()` and `purgeMarkers()` are the only
+  writers of the store**, so a new act cannot write a field unstamped;
+  `tests/ssf_stream_state.js` F scans for it, and H fuzzes the merge.
+  **A forgotten relationship (`forget()`) leaves a MARKER**, not a delete:
+  every field cleared and stamped, `deleted`, and a new `epoch`. It reads
+  as itself, so a count bumped on it writes the count and never its
+  identity; **a save whose caller read the state BEFORE the forget writes
+  nothing** (its epoch is not the row's) and answers false, so a poll in
+  flight across the forget is dropped, and a `createStream()` or stream act
+  whose partner answered meanwhile is refused (STS-SSF-0113), the stream at
+  the partner left for an administrator to delete there. **A discovery
+  whose state was read before the forget is refused the same way**
+  (#2890), unaudited, rather than answered as having worked. Discovery makes
+  the relationship anew and ends the marker, writing EVERY field fresh
+  under a new epoch in that one save, because a node that had not heard of
+  the forget may have merged a stream, a delivery or a push secret into the
+  marker under a later stamp, and a deleted relationship passes nothing on.
+  That write reads nothing, so `save()` cannot tell it is stale: discovery
+  checks itself that the row still holds the marker's epoch it read, and a
+  relationship forgotten AGAIN while the keys were fetched is refused
+  STS-SSF-0113 too, its second marker left as it was (#2890). A view shows a marker as
+  `new`. The `ssf.foreign-poll` job deletes markers a day old
+  (`SsfProperties.STREAM_MARKER_KEEP_MS`); the store has no cap for them to
+  count against. **Limits**: two nodes changing the SAME field at once keep
+  the later stamp, so their clocks order it; counts from two nodes merge by
+  the larger, so a few can be lost; a save read before a marker was purged
+  (a day) would write a fresh row; and a node on an OLDER build during a
+  rolling upgrade reads a marker as a relationship with no stream (`state`
+  `forgotten`), and writes rows with no stamps, whose fields lose to every
+  stamped one, so an act it makes may not stand until every node runs this
+  build.
 * **Only a relationship an administrator configured, enabled, with its
   signals on.** The issuer is `fedSignalsIssuer`, else `fedPeer` — so a
   partner's SSF issuer is checked against the partner, which #153's register
@@ -2651,6 +2971,21 @@ of this directory needs:
   `ssf.foreign-poll` cluster job, per realm, over every relationship
   streaming by poll; what was received is acknowledged (`ack`) or refused
   (`setErrs`) on the next request.
+  **One poll of a stream at a time (2026-11-18, GitHub Actions run #493).**
+  The job and an administrator's `signals-poll-now` used to reach the
+  partner side by side, and the conformance suite's CAEP interoperability
+  module (release v5.3.1, poll) loses what it generates when a second poll
+  arrives during its one-second wait inside the acknowledgement of its
+  verification: reproduced against the suite's own image with a second
+  poller 30, 300 and 900 ms behind the first (six SETs made and handed to
+  nobody, the module WAITING until it timed out), and at 0 and 5 ms the
+  module died of a NullPointerException. Run #493's `rx-caep-poll` was the
+  job's tick landing in that second. Now `pollOnce()` chains the polls of
+  one `<realm>|<relationship>` in a process, and across processes a poll
+  marks the shared stream row (`pollingBy`, `pollingUntil`, bounded by what
+  one poll may take): the job skips a stream another process is polling,
+  and a poll-now waits for the mark to clear or expire.
+  `tests/ssf_transmitters.js` N1 and N2.
 * **Verification** is done here, against the configuration's `jwks_uri` —
   not the sign-in relationship's keys, which may be another set — reusing
   `oauth-oidc/client_jwks.js`'s cache. Then `typ`, `iss` (the discovered
@@ -2727,6 +3062,28 @@ of this directory needs:
 one realm's transmitter as the partner.
 
 ### WHAT THE CONFORMANCE SUITE'S RECEIVER PLANS FOUND (#932, 2026-11-02)
+
+**CREATING, CHANGING AND DELETING A STREAM AT A PARTNER IS DONE BETWEEN TWO
+UNITS (#1590, 2026-12-16)**, through `persistence/remote_intents.js`, one
+act at a time per relationship. What recovers an act nobody recorded is
+`recoverStream()`:
+
+* **A creation is deleted at the partner.** Its id is in the intent once the
+  partner answers. A process that stopped before that leaves no id, so the
+  stream's `description`, which section 8.1.1.1 makes the receiver's free
+  text, ends with the intent's id in brackets, and recovery finds the stream
+  by it in the partner's list.
+* **An update or a replacement is put again** from what this realm holds, so
+  the partner is brought back to the recorded stream. The authorization
+  header a push replacement sent is sealed in the row, as the held one is.
+* **A deletion is finished**, not undone.
+
+A second act on a relationship while one is unsettled is refused,
+STS-SSF-0167. Verification, status and subject calls change nothing that
+has to be undone, and are made with `outside()`: the unit is committed
+first and none is open during the call. `pushEntry()` is too, for an
+operator's own push (`now: true`). `ssf_http.ts`'s `pushSet()` refuses a
+push with a unit open. `tests/unit_remote_acts.js` section B holds it.
 
 `tests/protocol/sts_ssf_receiver_conformance.js` runs the OpenID
 Foundation's `openid-ssf-receiver-test-plan` and its CAEP interop twin, push
@@ -2813,6 +3170,21 @@ is sent from the one function that writes the credential (#145's rule):
 | a HOBA key | `urn:iya:sts:credential-type:hoba-key` | `scim_auth.registerHobaKey()` | create; update (the same kid) |
 | a person's Kerberos keys | `urn:iya:sts:credential-type:kerberos-key` | `krb5_person_keys` `derive()`, `clearPersonKeys()`, `dropPreviousPersonKeys()` | create (first key); update (a new password's kvno); revoke (previous versions dropped); delete (cleared) |
 | a device's JWK key, a Native SSO secret (#164) | `...:device-key`, `...:device-secret` | `devices.ts` | above |
+
+**A person's Kerberos keys carry their password act's initiating entity and
+instant (#2236).** `derive()` runs after the password is written, on a
+queue, so its own `system` and its own clock said "somebody else changed
+this person's credential, after the sign-in" — and the console, the portal
+and the reports application, which act on every `credential-change` not the
+person's own (`ssf_receivers.ts`, `actOn()`), revoked the token issued on
+the sign-in at which the person had just chosen that password (STS-API-0122,
+then STS-OAUTH-0214, in every product mode). `credentials.notifyPassword()`
+now hands the observer `initiatingEntity` (`user` for a verification, the
+caller's `setPassword(…, { initiatingEntity })` for a set, nothing
+otherwise) and `atMs`, and the event carries both (`eventTimestamp` on
+`credentialChanged()`). The doors that set a password the person chose say
+`user`: the forced change at the sign-in screen, and the portal's change,
+reset and activation. A set that names nobody is still `system`.
 
 A SCEP challenge IS a password; the friendly name keeps it apart from the
 account's own, for a receiver and for the person's "password changed" mail
@@ -3083,3 +3455,68 @@ application and rotates its secret over the wire.
 `GET /ssf` is this service's own documentation, at a path no specification defines, so #584 made it the description pages' shell (`common/description_pages.ts`, `common/CLAUDE.md` 3cl): the view in `data-sts-state`, drawn in the browser by `ssf/web_ssf_description.ts` from the `describeSsf` catalogs, with `/ssf/description.js` — the one bundle the six description pages share — served on this family's own path. `?format=json`, or an `Accept` preferring JSON where the query names no format, answers the JSON form. The JSON form is the description document, to the byte as before; the shell's view adds each stream's delivery method by name. The protocol endpoints beneath are not converted (#569's rule). `tests/description_pages.js` holds it.
 
 **HTTP Basic needs Admin Write in product (#1473, ASVS 5.0.0 8.2.1)**: it grants both scopes and a password carries neither. `STS-SSF-0157`.
+
+## A stream's record: configuration and bookkeeping (#1590, 2026-12-16)
+
+One row holds both what a receiver or an operator ASKED FOR (status,
+delivery, event types, subjects) and what HAPPENED on the stream (counts,
+the log, how its pushes fare). The two are written by different people, so:
+
+* **A change is the operation's, and a rollback puts it back.** The record is
+  edited in place, so until this date a rolled-back pause stayed in force
+  though its answer said it had failed. The store is `editedInPlace`
+  (`common/realms.js`).
+* **Bookkeeping is no operation's** (`touchAside()`), and is not written at
+  all while an open operation has written the record: apart, it would carry
+  that operation's pause into the store, and in the caller's unit it would
+  make a sign-in wait for an operator. The operation's own write carries it.
+* **Two nodes' copies merge** (`ssf_stream_rows.ts`, the store's `mergeRow`).
+  **Every change of the configuration MARKS what it changed** (`revised()`):
+  the status, the delivery, the event types, the format, the description, and
+  each subject by itself. Each is taken from the copy with the later mark;
+  counts, the log and push health merge by member. One counter for the whole
+  configuration did not do: a pause answered 200 at one node was dropped when
+  another changed the description or added a subject at the same moment. And
+  `askForAnnouncements()` raised none, so an older copy took the event type
+  away again. A NEW PLACE THAT EDITS THE CONFIGURATION CALLS `revised()`;
+  `tests/ssf_stream_rows.js` D makes every change there is.
+* **A mark is the time, or one more than the mark it replaces**, so a change
+  made knowing of another is the later whatever the two clocks say. Two
+  changes of the SAME thing made at once end as the later of them, and both
+  were answered 200: what two requests in a row would have done.
+* **A removed subject is remembered for an hour** (`removedSubjects`, its key
+  and its mark, at most a thousand), or a copy that still names it would put
+  it back.
+* **Rows and nodes from before the marks.** A row stored without any counts
+  as changed, whole, at its `updatedAt`; one never changed since it was made
+  gives way. A node on the older build carries a row's marks along and raises
+  none, but it does set `updatedAt`, so a row whose `updatedAt` is not the
+  one its marks were made with counts as changed, whole, at that time. The
+  older node still writes the row whole and can undo another's change, as it
+  always did, and a subject removed there can come back. So this holds once
+  every node runs it.
+* **A deleted stream stays deleted**: its key leaves a tombstone, so an older
+  copy cannot bring it back. Not for `ssf-internal-…`, this service's own
+  receivers, which are made again under the id they had. One of those deleted
+  on one node can still be brought back by another: A KNOWN LIMIT.
+* **A row that ARRIVES is merged too** (`mergeOnApply`). The first run on two
+  real nodes (2026-12-16) answered an enable 200 and then went back to paused:
+  the other node's older row replaced the copy in memory before the change was
+  saved, and was saved in its place. And a stream deleted at a node came back
+  at that node, from a row read before the delete: `persistence/CLAUDE.md`,
+  *A key ended here*.
+
+`tests/ssf_stream_rows.js` and `tests/cluster_lww_stores.js` E hold it over a
+database double, and `tests/protocol/sts_ssf_cluster_streams.js` over real
+nodes in the `cluster` mode.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`SsfProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

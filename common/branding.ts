@@ -11,9 +11,11 @@
 // rcbj's ticket asked for colour, layout and a company logo on the sign-in
 // screen, set per realm; his decisions on it (D1–D6) are what this file is:
 //
-//   * COLOURS are four settings (`branding.accentColor`, `pageColor`,
-//     `cardColor`, `textColor`, of `config.js`'s `color` type), set per
-//     realm like any setting. They reach a page in ONE way: a stylesheet of
+//   * COLOURS are eight settings of `config.js`'s `color` type, set per
+//     realm like any setting: the light four (`branding.accentColor`,
+//     `pageColor`, `cardColor`, `textColor`) and the dark four
+//     (`darkAccentColor`, `darkPageColor`, `darkCardColor`,
+//     `darkTextColor`, #1324). They reach a page in ONE way: a stylesheet of
 //     this origin, `/web/theme.css`, answering the ambient realm's CSS
 //     custom properties. The sign-in pages are sent with `style-src 'self'`,
 //     so no inline style and no `style=""` could carry them, and the
@@ -29,13 +31,24 @@
 //     the old literals exactly.
 //   * CONTRAST BELOW AA IS REFUSED (D3): a write rule (`config.addWriteRule()`,
 //     so every door — the console, the API, a restored value) refuses a
-//     text or accent colour below 4.5:1 against the card (STS-AUTHN-0544).
+//     text or accent colour below 4.5:1 against the card of the SAME palette
+//     (STS-AUTHN-0544). The dark four are judged against the dark card only.
+//   * DARK MODE (#1324) is a second palette under `prefers-color-scheme:
+//     dark`. A realm that set nothing still darkens, from the frozen block
+//     in `web_dark_palette.ts` (this file cannot require a `web_` module).
+//     `/web/theme.css` restates, inside that media query, every property its
+//     light `:root` set, valued from the dark palette — a light `:root` rule
+//     would otherwise win over the stylesheet's dark rule, because a media
+//     query adds no specificity. A preview may force one scheme.
 //   * THE LAYOUT is a closed set (`centered`, `split`, `banner`), drawn by
 //     CSS keyed on `<html data-sts-layout>` and one header the static
 //     runtime draws before the card (`web_surface.ts`). The form is never
 //     touched: every element id and its order are what they were.
 //   * THE LOGO (D1, D2) is UPLOADED — PNG, JPEG or WebP, decided by its
-//     bytes — kept in the realm's own persisted store (`branding.assets`),
+//     bytes; never SVG, a document that can carry script — REWRITTEN
+//     without its metadata (EXIF, XMP, text chunks, anything after the
+//     image's end: `image_metadata.ts`, the photo's writers, #2140), kept in
+//     the realm's own persisted store (`branding.assets`),
 //     and served from this origin at `/web/branding/logo`, so the sign-in
 //     page's `img-src 'self'` already admits it and no third party learns
 //     who is signing in. It needs alternative text (`branding.logoAlt`).
@@ -51,8 +64,9 @@
 // A LIBRARY THAT ALSO REGISTERS THREE ROUTES, none colliding with anything:
 // `GET /web/theme.css`, `GET /web/branding/logo` and `GET /web/branding/preview`
 // (D5: the console opens it in a new tab with pending values, to see them
-// before saving). It requires `config`, `realms`, `crypto`, `error_codes`
-// and `helpers` for the logger, and `audit` lazily, at an upload.
+// before saving). It requires `config`, `realms`, `crypto`, `error_codes`,
+// `image_metadata` (a library, #2140) and `helpers` for the logger, and
+// `audit` lazily, at an upload.
 // ===========================================================================
 
 import helpers = require('./helpers');
@@ -61,6 +75,8 @@ import realms = require('./realms');
 import stsCrypto = require('./crypto');
 import errorCodes = require('./error_codes');
 import ShellDocument = require('./shell_document');
+import ImageMetadata = require('./image_metadata');
+import HttpStatus = require('./http_status');
 
 const { log } = helpers;
 
@@ -70,12 +86,30 @@ type Json = any;
 const LAYOUTS = ['centered', 'split', 'banner'];
 
 /** The colours a realm sets, by setting key, and their defaults. */
-const COLOUR_KEYS = {
+const COLOUR_KEYS: Record<string, string> = {
   accent: 'branding.accentColor',
   page: 'branding.pageColor',
   card: 'branding.cardColor',
   text: 'branding.textColor'
 };
+
+/** The dark palette's settings (#1324), the same four roles. */
+const DARK_COLOUR_KEYS: Record<string, string> = {
+  accent: 'branding.darkAccentColor',
+  page: 'branding.darkPageColor',
+  card: 'branding.darkCardColor',
+  text: 'branding.darkTextColor'
+};
+
+/** Which setting a contrast sentence names, per palette. */
+const LIGHT_NAMES = Object.freeze({
+  text: 'branding.textColor', accent: 'branding.accentColor',
+  card: 'branding.cardColor'
+});
+const DARK_NAMES = Object.freeze({
+  text: 'branding.darkTextColor', accent: 'branding.darkAccentColor',
+  card: 'branding.darkCardColor'
+});
 
 /**
  * The defaults: the look the service always had, which `web_card_css.ts`
@@ -88,6 +122,20 @@ const DEFAULTS = Object.freeze({
   onAccent: '#ffffff', muted: '#666666', faint: '#777777', dim: '#555555',
   border: '#d5d5dd', rule: '#eeeeee', tint: '#fafafd', tint2: '#f0f0f5',
   bad: '#b00020', good: '#0b6b4f'
+});
+
+/**
+ * The dark defaults (#1324): today's colours' dark counterparts. The derived
+ * tones are what `palette()` produces for these four when text and card are
+ * these two, frozen so a realm that set nothing keeps them exactly, as the
+ * light palette keeps `#666666`. `web_dark_palette.ts` carries the same
+ * bytes; `darkDefaultBlock()` is how a test holds the two to one derivation.
+ */
+const DARK_DEFAULTS = Object.freeze({
+  accent: '#8b93e6', page: '#121218', card: '#1e1e2a', text: '#e8e8f2',
+  onAccent: '#000000', muted: '#a9a9b4', faint: '#9b9ba6', dim: '#b8b8c2',
+  border: '#444450', rule: '#2c2c38', tint: '#242430', tint2: '#2c2c38',
+  bad: '#ff8a80', good: '#69f0ae'
 });
 
 // The custom properties as a realm that set nothing would have them: what
@@ -103,12 +151,43 @@ const DEFAULT_PROPERTIES: Record<string, string> = {
   'tint-2': DEFAULTS.tint2, bad: DEFAULTS.bad, good: DEFAULTS.good
 };
 
+// The dark palette's counterpart: what a dark block leaves out, so a property
+// the realm did not change keeps the frozen default in `web_dark_palette.ts`.
+const DARK_DEFAULT_PROPERTIES: Record<string, string> = {
+  accent: DARK_DEFAULTS.accent, 'on-accent': DARK_DEFAULTS.onAccent,
+  page: DARK_DEFAULTS.page, card: DARK_DEFAULTS.card, text: DARK_DEFAULTS.text,
+  muted: DARK_DEFAULTS.muted, faint: DARK_DEFAULTS.faint,
+  dim: DARK_DEFAULTS.dim,
+  border: DARK_DEFAULTS.border, rule: DARK_DEFAULTS.rule,
+  tint: DARK_DEFAULTS.tint, 'tint-2': DARK_DEFAULTS.tint2,
+  bad: DARK_DEFAULTS.bad, good: DARK_DEFAULTS.good
+};
+
 /** WCAG 2.2 AA's contrast for normal text (success criterion 1.4.3). */
-const AA_CONTRAST = 4.5;
+import CommonProperties = require('./properties');
+const AA_CONTRAST = CommonProperties.AA_CONTRAST;
+
+/** One palette's defaults, light or dark: the four set and the ten derived. */
+interface FrozenPalette {
+  accent: string;
+  page: string;
+  card: string;
+  text: string;
+  onAccent: string;
+  muted: string;
+  faint: string;
+  dim: string;
+  border: string;
+  rule: string;
+  tint: string;
+  tint2: string;
+  bad: string;
+  good: string;
+}
 
 /** The logo's bounds in pixels, each side (STS-AUTHN-0547). */
-const LOGO_MIN_SIDE = 16;
-const LOGO_MAX_SIDE = 2048;
+const LOGO_MIN_SIDE = CommonProperties.LOGO_MIN_SIDE;
+const LOGO_MAX_SIDE = CommonProperties.LOGO_MAX_SIDE;
 
 /** The paths this module answers. */
 const PATHS = Object.freeze({
@@ -156,6 +235,7 @@ interface Theme {
 class Branding {
   static readonly LAYOUTS = LAYOUTS;
   static readonly DEFAULTS = DEFAULTS;
+  static readonly DARK_DEFAULTS = DARK_DEFAULTS;
   static readonly PATHS = PATHS;
   static readonly AA_CONTRAST = AA_CONTRAST;
 
@@ -254,34 +334,40 @@ class Branding {
    * Every colour a page reads, the four set and the ten derived.
    *
    * @param set - `accent`, `page`, `card` and `text`
+   * @param basis - the palette whose frozen tones to keep when its text and
+   *   card are unchanged; the light defaults when omitted (#1324 passes the
+   *   dark defaults). Button text is never frozen: it follows the accent.
    * @returns the fourteen, by custom property name without its `--sts-` prefix
    */
-  static palette(set: Record<string, string>): Record<string, string> {
+  static palette(set: Record<string, string>,
+                 basis?: FrozenPalette): Record<string, string> {
     log.debug("Entering Branding.palette().");
     const accent = set.accent;
     const card = set.card;
     const text = set.text;
+    const frozen = basis || DEFAULTS;
     const onAccent = Branding.contrast('#ffffff', accent) >=
       Branding.contrast('#000000', accent) ? '#ffffff' : '#000000';
-    // The old literals where the text and card are the defaults, so a realm
-    // that changed only its accent or its page keeps every other tone.
-    const asBefore = text === DEFAULTS.text && card === DEFAULTS.card;
+    // The old literals where the text and card are this palette's defaults,
+    // so a realm that changed only its accent or its page keeps every other
+    // tone. The dark palette freezes its own literals the same way.
+    const asBefore = text === frozen.text && card === frozen.card;
     const out = {
       accent: accent, 'on-accent': onAccent, page: set.page, card: card,
       text: text,
-      muted: asBefore ? DEFAULTS.muted : Branding.quieter(text, card, 0.31),
-      faint: asBefore ? DEFAULTS.faint : Branding.quieter(text, card, 0.38),
-      dim: asBefore ? DEFAULTS.dim : Branding.quieter(text, card, 0.24),
-      border: asBefore ? DEFAULTS.border : Branding.mix(text, card, 0.81),
-      rule: asBefore ? DEFAULTS.rule : Branding.mix(text, card, 0.93),
+      muted: asBefore ? frozen.muted : Branding.quieter(text, card, 0.31),
+      faint: asBefore ? frozen.faint : Branding.quieter(text, card, 0.38),
+      dim: asBefore ? frozen.dim : Branding.quieter(text, card, 0.24),
+      border: asBefore ? frozen.border : Branding.mix(text, card, 0.81),
+      rule: asBefore ? frozen.rule : Branding.mix(text, card, 0.93),
       // The pale boxes, a little toward the text from the card.
-      tint: asBefore ? DEFAULTS.tint : Branding.mix(card, text, 0.03),
-      'tint-2': asBefore ? DEFAULTS.tint2 : Branding.mix(card, text, 0.07),
+      tint: asBefore ? frozen.tint : Branding.mix(card, text, 0.03),
+      'tint-2': asBefore ? frozen.tint2 : Branding.mix(card, text, 0.07),
       // A failed and a passed check's word: the old colour where it reads on
       // this card, a light one where the card is dark.
-      bad: asBefore ? DEFAULTS.bad
+      bad: asBefore ? frozen.bad
         : Branding.readable(['#b00020', '#ff8a80'], card),
-      good: asBefore ? DEFAULTS.good
+      good: asBefore ? frozen.good
         : Branding.readable(['#0b6b4f', '#69f0ae'], card)
     };
     log.debug("Leaving Branding.palette().");
@@ -318,21 +404,27 @@ class Branding {
    * when it passes.
    *
    * @param set - `accent`, `card` and `text`
+   * @param names - the setting each sentence names; the light palette's when
+   *   omitted, so a light refusal reads as it always has (#1324 names the
+   *   dark settings for the dark palette)
    * @returns the problems
    */
-  static contrastProblems(set: Record<string, string>): string[] {
+  static contrastProblems(set: Record<string, string>,
+                          names?: { text: string, accent: string,
+                                    card: string }): string[] {
     log.debug("Entering Branding.contrastProblems().");
+    const named = names || LIGHT_NAMES;
     const out: string[] = [];
     const pairs: Array<[string, string, string]> = [
-      ['text', 'branding.textColor', 'the text'],
-      ['accent', 'branding.accentColor', 'the links and the accent']
+      ['text', named.text, 'the text'],
+      ['accent', named.accent, 'the links and the accent']
     ];
     pairs.forEach(function (one: [string, string, string]): void {
       const ratio = Branding.contrast(set[one[0]], set.card);
       if (ratio < AA_CONTRAST) {
         out.push(one[2] + ' (' + one[1] + ' ' + set[one[0]] + ') has a ' +
                  'contrast of ' + ratio.toFixed(2) + ':1 against the card ' +
-                 '(branding.cardColor ' + set.card + '); WCAG 2.2 AA asks ' +
+                 '(' + named.card + ' ' + set.card + '); WCAG 2.2 AA asks ' +
                  'at least ' + AA_CONTRAST + ':1');
       }
     });
@@ -362,14 +454,28 @@ class Branding {
       : function (other: string): unknown {
         return config.value(other);
       };
-    if (key === 'branding.textColor' || key === 'branding.accentColor' ||
-        key === 'branding.cardColor') {
+    // Each palette is judged against its own card. A light text colour is
+    // never held to the dark card, and a dark one never to the light card:
+    // the two are independent settings that a page applies under different
+    // colour schemes (#1324).
+    const palettes = [
+      { keys: COLOUR_KEYS, names: LIGHT_NAMES,
+        mine: ['branding.textColor', 'branding.accentColor',
+               'branding.cardColor'] },
+      { keys: DARK_COLOUR_KEYS, names: DARK_NAMES,
+        mine: ['branding.darkTextColor', 'branding.darkAccentColor',
+               'branding.darkCardColor'] }
+    ];
+    const which = palettes.filter(function (one) {
+      return one.mine.indexOf(key) >= 0;
+    })[0];
+    if (which) {
       const set: Record<string, string> = {};
-      Object.keys(COLOUR_KEYS).forEach(function (name: string): void {
-        const k = COLOUR_KEYS[name];
+      Object.keys(which.keys).forEach(function (name: string): void {
+        const k = which.keys[name];
         set[name] = String(k === key ? parsed : read(k));
       });
-      const problems = Branding.contrastProblems(set);
+      const problems = Branding.contrastProblems(set, which.names);
       log.debug("Leaving Branding.writeRule(). Contrast.");
       return problems.length
         ? { code: 'STS-AUTHN-0544',
@@ -421,6 +527,110 @@ class Branding {
   // THE AMBIENT REALM'S THEME.
   // -------------------------------------------------------------------------
   /**
+   * One palette's four colours: a pending value over the ambient setting.
+   *
+   * @param keys - each colour's setting
+   * @param defaults - that palette's defaults
+   * @param asked - pending values; the dark palette's are `darkAccent` and
+   *   the same shape
+   * @param prefix - `dark` or `''`
+   * @returns `accent`, `page`, `card` and `text`
+   */
+  static coloursOf(keys: Record<string, string>, defaults: FrozenPalette,
+                   asked: Record<string, string>,
+                   prefix: string): Record<string, string> {
+    log.debug("Entering Branding.coloursOf().");
+    const set: Record<string, string> = {};
+    Object.keys(keys).forEach(function (name: string): void {
+      const askedName = prefix === '' ? name
+        : prefix + name.charAt(0).toUpperCase() + name.slice(1);
+      const pending = asked[askedName];
+      set[name] = pending ? String(pending)
+        : String(Branding.setting(keys[name], defaults[name]));
+    });
+    log.debug("Leaving Branding.coloursOf().");
+    return set;
+  }
+
+  /**
+   * The custom properties of `palette`, in its own key order, as
+   * `--sts-name:value` joined by semicolons.
+   *
+   * @param palette - the fourteen colours
+   * @param keys - which of them to emit, in order
+   * @returns the declarations, or `''` when there are none
+   */
+  static declarations(palette: Record<string, string>,
+                      keys: string[]): string {
+    log.debug("Entering Branding.declarations().");
+    const out = keys.map(function (k: string): string {
+      return '--sts-' + k + ':' + palette[k];
+    }).join(';');
+    log.debug("Leaving Branding.declarations().");
+    return out;
+  }
+
+  /**
+   * `/web/theme.css`. No scheme: the light properties that differ from the
+   * light defaults, then a dark media block that restates those names from
+   * the dark palette and adds the dark properties that differ from the dark
+   * defaults. `light` or `dark`: that whole palette on `:root`, so the
+   * preview does not depend on the browser's scheme. Nothing differing is
+   * `:root{}` and no dark block — the stylesheets already carry the default
+   * dark palette.
+   *
+   * @param light - the light palette
+   * @param dark - the dark palette
+   * @param scheme - `light`, `dark` or `''`
+   * @returns the stylesheet
+   */
+  static stylesheet(light: Record<string, string>,
+                    dark: Record<string, string>, scheme: string): string {
+    log.debug("Entering Branding.stylesheet().");
+    const order = Object.keys(light);
+    let out = '';
+    if (scheme === 'dark' || scheme === 'light') {
+      const palette = scheme === 'dark' ? dark : light;
+      out = ':root{color-scheme:' + scheme + ';' +
+        Branding.declarations(palette, order) + '}';
+    } else {
+      const lightKeys = order.filter(function (k: string): boolean {
+        return light[k] !== DEFAULT_PROPERTIES[k];
+      });
+      const darkKeys = order.filter(function (k: string): boolean {
+        return dark[k] !== DARK_DEFAULT_PROPERTIES[k] ||
+          lightKeys.indexOf(k) >= 0;
+      });
+      out = ':root{' + Branding.declarations(light, lightKeys) + '}';
+      if (darkKeys.length) {
+        out += '@media (prefers-color-scheme: dark){:root{color-scheme:dark;' +
+          Branding.declarations(dark, darkKeys) + '}}';
+      }
+    }
+    log.debug("Leaving Branding.stylesheet().");
+    return out;
+  }
+
+  /**
+   * The frozen dark block `web_dark_palette.ts` carries, rebuilt from
+   * `DARK_DEFAULTS`. The two must be the same text.
+   *
+   * @returns the media query
+   */
+  static darkDefaultBlock(): string {
+    log.debug("Entering Branding.darkDefaultBlock().");
+    const set = {
+      accent: DARK_DEFAULTS.accent, page: DARK_DEFAULTS.page,
+      card: DARK_DEFAULTS.card, text: DARK_DEFAULTS.text
+    };
+    const palette = Branding.palette(set, DARK_DEFAULTS);
+    const out = '@media (prefers-color-scheme: dark){:root{color-scheme:dark;' +
+      Branding.declarations(palette, Object.keys(palette)) + '}}';
+    log.debug("Leaving Branding.darkDefaultBlock().");
+    return out;
+  }
+
+  /**
    * The ambient realm's appearance, or the one given by `pending` (a
    * preview's values, already checked) over it.
    *
@@ -430,11 +640,9 @@ class Branding {
   static theme(pending?: Record<string, string>): Theme {
     log.debug("Entering Branding.theme().");
     const asked = pending || {};
-    const set: Record<string, string> = {};
-    Object.keys(COLOUR_KEYS).forEach(function (name: string): void {
-      set[name] = String(asked[name] ||
-                         Branding.setting(COLOUR_KEYS[name], DEFAULTS[name]));
-    });
+    const set = Branding.coloursOf(COLOUR_KEYS, DEFAULTS, asked, '');
+    const darkSet = Branding.coloursOf(DARK_COLOUR_KEYS, DARK_DEFAULTS,
+                                        asked, 'dark');
     const layout = LAYOUTS.indexOf(asked.layout) >= 0 ? asked.layout
       : String(Branding.setting('branding.layout', 'centered'));
     const displayName = String(Branding.setting('branding.displayName', ''))
@@ -446,16 +654,20 @@ class Branding {
       url: PATHS.logo + '?v=' + String(record.sha256).slice(0, 16),
       alt: alt, link: Branding.httpsUrl(link) ? link : '' } : null;
     const palette = Branding.palette(set);
-    // Only what differs from a realm that set nothing (DEFAULT_PROPERTIES):
-    // every other property keeps the page's own fallback.
-    const css = ':root{' + Object.keys(palette).filter(function (k: string) {
-      return palette[k] !== DEFAULT_PROPERTIES[k];
-    }).map(function (k: string) {
-      return '--sts-' + k + ':' + palette[k];
-    }).join(';') + '}';
+    const darkPalette = Branding.palette(darkSet, DARK_DEFAULTS);
+    const scheme = asked.scheme === 'light' || asked.scheme === 'dark'
+      ? asked.scheme : '';
+    // Light properties that differ, and — inside the dark media query — the
+    // union of those names with the dark properties that differ. A light
+    // `:root` declaration would otherwise paint the dark scheme too
+    // (`web_dark_palette.ts`). A preview's `scheme` forces one whole palette
+    // onto `:root`, so a light-mode browser can be shown the dark one.
+    const css = Branding.stylesheet(palette, darkPalette, scheme);
     const active = layout !== 'centered' || !!displayName || !!logo ||
       !!pending || Object.keys(COLOUR_KEYS).some(function (name: string) {
         return set[name] !== DEFAULTS[name];
+      }) || Object.keys(DARK_COLOUR_KEYS).some(function (name: string) {
+        return darkSet[name] !== DARK_DEFAULTS[name];
       });
     const out = {
       active: active, layout: layout, colours: palette,
@@ -695,20 +907,38 @@ class Branding {
       const written = Branding.writeSetting('branding.logoAlt', alt);
       if (!written.ok) {
         log.debug("Leaving Branding.setLogo(). The text was refused.");
-        return Object.assign(written, { status: 400 });
+        return Object.assign(written, { status: HttpStatus.BAD_REQUEST });
       }
     }
+    // THE METADATA GOES BEFORE ANYTHING IS KEPT (#2140): the logo is served
+    // to everybody who opens a sign-in page, and an EXIF block says where a
+    // picture was taken and who took it. The digest, the sides and the size
+    // describe the CLEANED bytes, which are what is served; the sides are
+    // read again from them rather than assumed unchanged.
+    const cleaned = ImageMetadata.stripped(b, seen.type);
+    const kept = cleaned ? Branding.sniff(cleaned) : null;
+    if (!cleaned || !kept || kept.type !== seen.type ||
+        kept.width !== seen.width || kept.height !== seen.height) {
+      log.debug("Leaving Branding.setLogo(). Could not be cleaned.");
+      return refuse('STS-AUTHN-0624', 400,
+                    'The ' + seen.type + ' image could not be read to its ' +
+                    'end, so its metadata could not be removed. A logo is ' +
+                    'served to everybody, so it is kept only without it. ' +
+                    'Save the image again from an image editor and upload ' +
+                    'that.');
+    }
     const record = {
-      type: seen.type, data: b.toString('base64'),
-      sha256: stsCrypto.digest('sha256', b, 'hex'),
-      width: seen.width, height: seen.height, bytes: b.length,
+      type: kept.type, data: cleaned.toString('base64'),
+      sha256: stsCrypto.digest('sha256', cleaned, 'hex'),
+      width: kept.width, height: kept.height, bytes: cleaned.length,
       updatedAt: Date.now(), updatedBy: String(o.actor || '')
     };
     assets.set('logo', record);
-    Branding.audited('a ' + seen.type + ' logo of ' + seen.width + 'x' +
-                     seen.height + ' pixels and ' + b.length + ' bytes was ' +
-                     'uploaded (sha256 ' + record.sha256.slice(0, 16) + ')',
-                     o.actor);
+    Branding.audited('a ' + kept.type + ' logo of ' + kept.width + 'x' +
+                     kept.height + ' pixels and ' + cleaned.length +
+                     ' bytes (' + b.length + ' uploaded, its metadata ' +
+                     'removed) was uploaded (sha256 ' +
+                     record.sha256.slice(0, 16) + ')', o.actor);
     log.debug("Leaving Branding.setLogo(). Stored.");
     return { ok: true, errors: [], logo: Branding.describeLogo(record) };
   }
@@ -760,18 +990,37 @@ class Branding {
     log.debug("Entering Branding.describe().");
     const theme = Branding.theme();
     const c = theme.colours;
+    const darkSet = Branding.coloursOf(DARK_COLOUR_KEYS, DARK_DEFAULTS,
+                                        {}, 'dark');
+    const d = Branding.palette(darkSet, DARK_DEFAULTS);
+    const contrastOf = function (p: Record<string, string>): Json {
+      log.debug("Entering contrastOf().");
+      const out = {
+        text: Number(Branding.contrast(p.text, p.card).toFixed(2)),
+        accent: Number(Branding.contrast(p.accent, p.card).toFixed(2)),
+        buttonText: Number(Branding.contrast(p['on-accent'], p.accent)
+          .toFixed(2)),
+        required: AA_CONTRAST
+      };
+      log.debug("Leaving contrastOf().");
+      return out;
+    };
     const out = {
       layout: theme.layout,
       layouts: LAYOUTS.slice(),
       colours: { accent: c.accent, page: c.page, card: c.card, text: c.text },
       derived: { onAccent: c['on-accent'], muted: c.muted, faint: c.faint,
                  dim: c.dim, border: c.border, rule: c.rule },
-      contrast: {
-        text: Number(Branding.contrast(c.text, c.card).toFixed(2)),
-        accent: Number(Branding.contrast(c.accent, c.card).toFixed(2)),
-        buttonText: Number(Branding.contrast(c['on-accent'], c.accent)
-          .toFixed(2)),
-        required: AA_CONTRAST
+      contrast: contrastOf(c),
+      // The dark palette, the same shape, judged on its own card (#1324).
+      // `colours` stays the light palette: a caller that read it before
+      // dark mode still reads the light one.
+      dark: {
+        colours: { accent: d.accent, page: d.page, card: d.card,
+                   text: d.text },
+        derived: { onAccent: d['on-accent'], muted: d.muted, faint: d.faint,
+                   dim: d.dim, border: d.border, rule: d.rule },
+        contrast: contrastOf(d)
       },
       displayName: theme.displayName,
       logoAlt: String(Branding.setting('branding.logoAlt', '')),
@@ -863,8 +1112,9 @@ class Branding {
   /**
    * Checks a preview's values as the settings would, without writing them.
    *
-   * @param query - `accent`, `page`, `card`, `text` and `layout`, each
-   *   optional
+   * @param query - `accent`, `page`, `card`, `text`, the dark four
+   *   (`darkAccent`, `darkPage`, `darkCard`, `darkText`), `layout` and
+   *   `scheme` (`light` or `dark`), each optional
    * @returns `{ ok, errors, pending }`
    */
   static previewValues(query: Json): Json {
@@ -872,17 +1122,27 @@ class Branding {
     const q = query || {};
     const pending: Record<string, string> = {};
     const errors: string[] = [];
-    Object.keys(COLOUR_KEYS).forEach(function (name: string): void {
-      if (q[name] === undefined || q[name] === '') {
-        return;
-      }
-      const parsed = config.parseAs(COLOUR_KEYS[name], String(q[name]));
-      if (!parsed.ok) {
-        errors.push(String(parsed.problem));
-      } else {
-        pending[name] = String(parsed.value);
-      }
-    });
+    const take = function (keys: Record<string, string>,
+                           prefix: string): void {
+      log.debug("Entering take().");
+      Object.keys(keys).forEach(function (name: string): void {
+        const askedName = prefix === '' ? name
+          : prefix + name.charAt(0).toUpperCase() + name.slice(1);
+        if (q[askedName] === undefined || q[askedName] === '') {
+          return;
+        }
+        const parsed = config.parseAs(keys[name], String(q[askedName]));
+        if (!parsed.ok) {
+          errors.push(String(parsed.problem));
+        } else {
+          pending[askedName] = String(parsed.value);
+        }
+      });
+      log.debug("Leaving take().");
+    };
+    // Light first, then layout, then the dark four: a preview that names
+    // only the light colours keeps the query order it always had.
+    take(COLOUR_KEYS, '');
     if (q.layout !== undefined && q.layout !== '') {
       if (LAYOUTS.indexOf(String(q.layout)) < 0) {
         errors.push('layout must be one of ' + LAYOUTS.join(', '));
@@ -890,15 +1150,25 @@ class Branding {
         pending.layout = String(q.layout);
       }
     }
+    take(DARK_COLOUR_KEYS, 'dark');
+    if (q.scheme !== undefined && q.scheme !== '') {
+      if (q.scheme !== 'light' && q.scheme !== 'dark') {
+        errors.push('scheme must be one of light, dark');
+      } else {
+        pending.scheme = String(q.scheme);
+      }
+    }
     if (!errors.length) {
-      const set: Record<string, string> = {};
-      Object.keys(COLOUR_KEYS).forEach(function (name: string): void {
-        set[name] = pending[name] ||
-          String(Branding.setting(COLOUR_KEYS[name], DEFAULTS[name]));
-      });
+      const set = Branding.coloursOf(COLOUR_KEYS, DEFAULTS, pending, '');
+      const darkSet = Branding.coloursOf(DARK_COLOUR_KEYS, DARK_DEFAULTS,
+                                          pending, 'dark');
       Branding.contrastProblems(set).forEach(function (p: string): void {
         errors.push(p);
       });
+      Branding.contrastProblems(darkSet, DARK_NAMES).forEach(
+        function (p: string): void {
+          errors.push(p);
+        });
     }
     log.debug("Leaving Branding.previewValues(). " + errors.length);
     return { ok: !errors.length, errors: errors, pending: pending };
@@ -1033,7 +1303,8 @@ class Branding {
         const checked = Branding.previewValues(q);
         if (!checked.ok) {
           errorCodes.mark(res, 'STS-AUTHN-0550');
-          res.status(400).type('text/plain').set('Cache-Control', 'no-store')
+          res.status(HttpStatus.BAD_REQUEST).type('text/plain')
+            .set('Cache-Control', 'no-store')
              .send(checked.errors.join('\n'));
           log.debug("Leaving GET " + PATHS.theme + ". Refused preview.");
           return;
@@ -1045,7 +1316,7 @@ class Branding {
       // `/web/card.css` is with its build id; revalidated otherwise.
       const forGood = !pending && typeof q.v === 'string' &&
         q.v === theme.digest;
-      res.status(200).type('text/css')
+      res.status(HttpStatus.OK).type('text/css')
          .set('Cache-Control', pending ? 'no-store' : (forGood
            ? 'public, max-age=31536000, immutable' : 'no-cache'));
       ShellDocument.sendCompressed(req, res, theme.css, null, null);
@@ -1056,7 +1327,8 @@ class Branding {
       const record = Branding.logoRecord();
       if (!record) {
         errorCodes.mark(res, 'STS-AUTHN-0549');
-        res.status(404).type('text/plain').set('Cache-Control', 'no-store')
+        res.status(HttpStatus.NOT_FOUND).type('text/plain').set('Cache-Control',
+          'no-store')
            .send('This realm has no sign-in logo.');
         log.debug("Leaving GET " + PATHS.logo + ". None.");
         return;
@@ -1064,7 +1336,10 @@ class Branding {
       const etag = '"' + String(record.sha256).slice(0, 32) + '"';
       const asked = req.query && typeof req.query.v === 'string'
         ? req.query.v : '';
+      // `cross-origin` (#2181): a mail client and a relying party's own page
+      // show the realm's logo, and every other response is `same-site`.
       res.set('ETag', etag)
+         .set('Cross-Origin-Resource-Policy', 'cross-origin')
          .set('X-Content-Type-Options', 'nosniff')
          .set('Content-Security-Policy',
               app.contentSecurityPolicy(LOGO_POLICY))
@@ -1072,11 +1347,11 @@ class Branding {
            String(record.sha256).slice(0, 16)
            ? 'public, max-age=31536000, immutable' : 'no-cache');
       if (req.headers && req.headers['if-none-match'] === etag) {
-        res.status(304).end();
+        res.status(HttpStatus.NOT_MODIFIED).end();
         log.debug("Leaving GET " + PATHS.logo + ". Not modified.");
         return;
       }
-      res.status(200).type(record.type)
+      res.status(HttpStatus.OK).type(record.type)
          .set('Content-Disposition', 'inline; filename="logo"')
          .send(Buffer.from(String(record.data), 'base64'));
       log.debug("Leaving GET " + PATHS.logo + ".");
@@ -1086,7 +1361,8 @@ class Branding {
       const checked = Branding.previewValues(req.query || {});
       if (!checked.ok) {
         errorCodes.mark(res, 'STS-AUTHN-0550');
-        res.status(400).type('text/plain').set('Cache-Control', 'no-store')
+        res.status(HttpStatus.BAD_REQUEST).type('text/plain')
+          .set('Cache-Control', 'no-store')
            .send('This preview cannot be drawn: ' + checked.errors.join('; ') +
                  '.');
         log.debug("Leaving GET " + PATHS.preview + ". Refused.");
@@ -1094,7 +1370,8 @@ class Branding {
       }
       res.set('Content-Security-Policy', app.contentSecurityPolicy({
         'style-src': "'self'" }));
-      res.status(200).type('text/html').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.OK).type('text/html').set('Cache-Control',
+                                                      'no-store')
          .send(Branding.previewDocument(checked.pending));
       log.debug("Leaving GET " + PATHS.preview + ".");
     });

@@ -71,12 +71,16 @@
 // OWNED HERE (local: true): UMA exists in this repository and nowhere else.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const childProcess = require("child_process");
 const crypto = require("crypto");
 const fs = require("fs");
 const http = require("http");
 const https = require("https");
+const serviceTrust = require("../tools/service_trust.js");
 const os = require("os");
 const path = require("path");
 const { Command, Option } = require("commander");
@@ -86,6 +90,8 @@ const names = require("./random_username.js");
 const authnSignin = require("./authn_signin");
 const consentScreen = require("./consent_screen.js");
 const portalSignin = require("./portal_signin.js");
+const ownPassword = require("./own_password");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -113,7 +119,6 @@ const REALM = ("uma-" + STAMP).slice(0, 40);
 const PREFIX = "/realm/" + REALM;
 const REALM_BASE = base + PREFIX;
 const GRANT = "urn:ietf:params:oauth:grant-type:uma-ticket";
-const PROTECTION = "urn:sts:uma-protection-api:uma_protection";
 const OWNER = "uma-owner";
 const PARTY = "uma-party";
 const STRANGER = "uma-stranger";
@@ -178,7 +183,7 @@ async function must(path, payload, what) {
   const r = await fetchJson(api(path), { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + PREFIX + "/admin-api" + path + " should have " + what +
     "; it answered " + r.status + " " + String(r.text).slice(0, 400));
   log.debug("Leaving must().");
@@ -188,7 +193,7 @@ async function must(path, payload, what) {
 async function mustRead(path, what) {
   log.debug("Entering mustRead(). " + path);
   const r = await fetchJson(api(path));
-  assert.ok(r.status === 200 && r.body,
+  assert.ok(r.status === HttpStatus.OK && r.body,
     "GET " + PREFIX + "/admin-api" + path + " (" + what + ") answered " +
     r.status + " " + String(r.text).slice(0, 300));
   log.debug("Leaving mustRead().");
@@ -301,7 +306,8 @@ async function portalOf(who) {
 async function sharedView(who) {
   log.debug("Entering sharedView().");
   const r = await (await portalOf(who)).api("GET", "/account-api/shared");
-  assert.strictEqual(r.status, 200, "the owner's /account-api/shared: " +
+  assert.strictEqual(r.status, HttpStatus.OK,
+                     "the owner's /account-api/shared: " +
     r.status + " " + JSON.stringify(r.json).slice(0, 300));
   log.debug("Leaving sharedView().");
   return (r.json && r.json.view) || r.json || {};
@@ -310,7 +316,8 @@ async function sharedView(who) {
 async function onPortal(who, fields, what) {
   log.debug("Entering onPortal(). " + fields.action);
   const r = await (await portalOf(who)).act("/portal/shared", fields);
-  assert.ok(r.status === 200, what + ": the portal answered " + r.status +
+  assert.ok(r.status === HttpStatus.OK, what + ": the portal answered " + r
+    .status +
     " " + JSON.stringify(r.json).slice(0, 400));
   log.debug("Leaving onPortal().");
   return r.json;
@@ -334,7 +341,7 @@ async function ticketFor(pat, resource, scopes) {
   log.debug("Entering ticketFor().");
   const r = await withPat(pat, "POST", "/uma/perm",
                           [{ resource_id: resource, resource_scopes: scopes }]);
-  assert.ok(r.status === 201 && r.body && r.body.ticket,
+  assert.ok(r.status === HttpStatus.CREATED && r.body && r.body.ticket,
             "a permission ticket: " + brief(r));
   log.debug("Leaving ticketFor().");
   return r.body.ticket;
@@ -384,7 +391,7 @@ function withCertificate(method, urlPath, identity, payload) {
     const request = https.request({
       host: target.hostname, port: target.port || 443,
       path: target.pathname + target.search, method: method,
-      rejectUnauthorized: false,
+      ca: serviceTrust.trustedCa(),
       cert: identity ? identity.certPem : undefined,
       key: identity ? identity.keyPem : undefined,
       headers: data ? { "Content-Type": "application/json",
@@ -436,7 +443,7 @@ async function keycloakProxy() {
     const m = /^\/realms\/([^/]+)\/\.well-known\/uma2-configuration$/
       .exec(String(req.url || ""));
     if (!m || m[1] !== REALM) {
-      res.writeHead(404);
+      res.writeHead(HttpStatus.NOT_FOUND);
       res.end();
       return;
     }
@@ -446,7 +453,7 @@ async function keycloakProxy() {
         res.end(await r.text());
       }, function (e) {
         log.debug("Caught in keycloakProxy(): " + ((e && e.message) || e));
-        res.writeHead(502);
+        res.writeHead(HttpStatus.BAD_GATEWAY);
         res.end();
       });
   });
@@ -489,17 +496,28 @@ async function setUp() {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id: REALM, domain: REALM + ".example.net",
                            name: "UMA 2.0 protocol job" }) });
-  assert.ok(made.status === 200 && made.body && made.body.ok !== false,
+  assert.ok(made.status === HttpStatus.OK && made.body && made.body
+    .ok !== false,
             "created the realm: " + brief(made));
   await must("/config/set", { key: "uma.enabled", value: "true" },
              "turned UMA on");
+  // THE PASSWORD IS THE PERSON'S OWN (#2160): a typed one is temporary in
+  // product, so each person is made with a temporary one and chooses
+  // PASSWORD at the sign-in screen (`own_password.js`; in development it is
+  // simply set).
   for (const who of [OWNER, PARTY, STRANGER]) {
     await must("/users/create", { username: who, invent: false,
-      credential: "password", password: PASSWORD,
+      credential: "password", password: ownPassword.temporaryFor(PASSWORD),
       attributes: { cn: "UMA " + who, sn: who, givenName: "UMA",
                     displayName: "UMA " + who,
                     mail: who + "@" + REALM + ".example.net" } },
       "created " + who);
+    await ownPassword.ownPassword(REALM_BASE, who, PASSWORD,
+      function (one, value) {
+        return fetchJson(api("/users/set-password"), { method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user: one, password: value }) });
+      });
   }
   const apps = [
     { id: RS, protocols: ["oauth2"], fields: { oauthGrantType: [
@@ -576,7 +594,7 @@ async function discovery() {
   log.info("=== 2. discovery ===");
   const r = await fetchJson(REALM_BASE + "/.well-known/uma2-configuration");
   check("2a. the UMA discovery document is served", function () {
-    assert.strictEqual(r.status, 200, brief(r));
+    assert.strictEqual(r.status, HttpStatus.OK, brief(r));
     assert.ok(r.body.issuer && r.body.token_endpoint &&
               r.body.resource_registration_endpoint &&
               r.body.permission_endpoint, r.text);
@@ -643,7 +661,7 @@ async function patByCode(who) {
   const r = await token(RS, { grant_type: "authorization_code", code: code,
     redirect_uri: RS_REDIRECT, code_verifier: verifier,
     resource: REALM_BASE + "/uma" });
-  assert.ok(r.status === 200 && r.body.access_token,
+  assert.ok(r.status === HttpStatus.OK && r.body.access_token,
             "the PAT by the code flow: " + brief(r));
   log.debug("Leaving patByCode().");
   return r.body.access_token;
@@ -653,7 +671,7 @@ async function patByClient(id) {
   log.debug("Entering patByClient(). " + id);
   const r = await token(id, { grant_type: "client_credentials",
     scope: "uma_protection", resource: REALM_BASE + "/uma" });
-  assert.ok(r.status === 200 && r.body.access_token,
+  assert.ok(r.status === HttpStatus.OK && r.body.access_token,
             "the PAT by client_credentials: " + brief(r));
   log.debug("Leaving patByClient().");
   return r.body.access_token;
@@ -676,7 +694,7 @@ async function idTokenFor(who) {
                   location);
   const r = await token(CLIENT, { grant_type: "authorization_code",
     code: code, redirect_uri: CLIENT_REDIRECT, code_verifier: verifier });
-  assert.ok(r.status === 200 && r.body.id_token,
+  assert.ok(r.status === HttpStatus.OK && r.body.id_token,
             "the party's ID Token: " + brief(r));
   log.debug("Leaving idTokenFor().");
   return r.body.id_token;
@@ -713,7 +731,7 @@ async function viaKeycloak(appPat) {
     check("12b. the library's own PAT asks no uma_protection, and is " +
           "refused (the service stays strict)", function () {
       assert.strictEqual(k.ok, false, JSON.stringify(k));
-      assert.strictEqual(k.status, 401, JSON.stringify(k));
+      assert.strictEqual(k.status, HttpStatus.UNAUTHORIZED, JSON.stringify(k));
     });
     k = await keycloak("register", as(RS),
                        { pat: appPat, name: "Keycloak's form",
@@ -722,11 +740,12 @@ async function viaKeycloak(appPat) {
           "resource_scopes, and is refused 400 (the service stays strict)",
           function () {
       assert.strictEqual(k.ok, false, JSON.stringify(k));
-      assert.strictEqual(k.status, 400, JSON.stringify(k));
+      assert.strictEqual(k.status, HttpStatus.BAD_REQUEST, JSON.stringify(k));
     });
     const made = await withPat(appPat, "POST", "/uma/rreg",
       { name: "Keycloak document", resource_scopes: ["read"] });
-    assert.strictEqual(made.status, 201, "registered in the spec's form: " +
+    assert.strictEqual(made.status, HttpStatus.CREATED,
+                       "registered in the spec's form: " +
                        brief(made));
     const doc = made.body._id;
     await must("/uma/owner-share", { owner: RS, resource: doc,
@@ -789,11 +808,11 @@ async function acrossNodes(appPat, manual, pct) {
   check("14a. one ticket presented " + tries + " times at once issues " +
         "exactly one RPT; every other try is invalid_grant", function () {
     const issued = raced.filter(function (one) {
-      return one.status === 200;
+      return one.status === HttpStatus.OK;
     });
     assert.strictEqual(issued.length, 1, raced.map(brief).join(" | "));
     assert.ok(raced.every(function (one) {
-      return one.status === 200 || (one.body &&
+      return one.status === HttpStatus.OK || (one.body &&
         one.body.error === "invalid_grant");
     }), raced.map(brief).join(" | "));
   });
@@ -808,10 +827,11 @@ async function acrossNodes(appPat, manual, pct) {
   check("14b. the PCT is honoured for its client on every try, on " +
         "whichever node, and never for another client", function () {
     assert.ok(honoured.every(function (one) {
-      return one.status === 200 && one.body.access_token;
+      return one.status === HttpStatus.OK && one.body.access_token;
     }), honoured.map(brief).join(" | "));
     assert.ok(refused.every(function (one) {
-      return one.status !== 200 && !(one.body && one.body.access_token);
+      return one.status !== HttpStatus.OK && !(one.body && one.body
+        .access_token);
     }), refused.map(brief).join(" | "));
   });
   log.debug("Leaving acrossNodes().");
@@ -834,7 +854,7 @@ async function test() {
     { name: "Holiday photos", resource_scopes: ["view", "print"] });
   check("3a. the owner's PAT (code flow) registers the owner's resource",
         function () {
-    assert.strictEqual(r.status, 201, brief(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, brief(r));
     assert.ok(r.body._id, r.text);
   });
   const photos = r.body._id;
@@ -842,7 +862,7 @@ async function test() {
     { name: "Service manual", resource_scopes: ["read"] });
   check("3b. the application's PAT (client_credentials) registers its own " +
         "resource", function () {
-    assert.strictEqual(r.status, 201, brief(r));
+    assert.strictEqual(r.status, HttpStatus.CREATED, brief(r));
     assert.ok(r.body._id, r.text);
   });
   const manual = r.body._id;
@@ -850,11 +870,11 @@ async function test() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name: "x", resource_scopes: ["a"] }) });
   check("3c. no PAT, no registration: 401", function () {
-    assert.strictEqual(r.status, 401, brief(r));
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED, brief(r));
   });
   r = await withPat(ownerPat, "GET", "/uma/rreg");
   check("3d. the owner's PAT lists the owner's resource", function () {
-    assert.strictEqual(r.status, 200, brief(r));
+    assert.strictEqual(r.status, HttpStatus.OK, brief(r));
     assert.ok(Array.isArray(r.body) && r.body.indexOf(photos) >= 0, r.text);
   });
 
@@ -866,7 +886,7 @@ async function test() {
   r = await token(CLIENT, { grant_type: GRANT, ticket: ticket });
   check("4a. nobody known is need_info, with a rotated ticket and " +
         "redirect_user", function () {
-    assert.strictEqual(r.status, 403, brief(r));
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, brief(r));
     assert.strictEqual(r.body.error, "need_info", r.text);
     assert.ok(r.body.ticket && r.body.ticket !== ticket, r.text);
     assert.ok(r.body.redirect_user === true ||
@@ -879,12 +899,12 @@ async function test() {
                        walked.location);
     assert.ok(walked.ticket, walked.location);
     assert.strictEqual(walked.state, walked.sentState, walked.location);
-    assert.ok(walked.location.indexOf(CLAIMS_REDIRECT) === 0,
+    assert.ok(urls.isAt(walked.location, CLAIMS_REDIRECT),
               walked.location);
   });
   r = await token(CLIENT, { grant_type: GRANT, ticket: walked.ticket });
   check("4c. known, and nothing shared: request_denied", function () {
-    assert.strictEqual(r.status, 403, brief(r));
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, brief(r));
     assert.strictEqual(r.body.error, "request_denied", r.text);
   });
 
@@ -906,7 +926,7 @@ async function test() {
   r = await token(CLIENT, { grant_type: GRANT, ticket: walked.ticket });
   check("5b. shared, the party's client is issued an RPT and a PCT",
         function () {
-    assert.strictEqual(r.status, 200, brief(r));
+    assert.strictEqual(r.status, HttpStatus.OK, brief(r));
     assert.ok(r.body.access_token, r.text);
     assert.ok(r.body.pct, "a PCT with the claims gathered: " + r.text);
   });
@@ -915,7 +935,7 @@ async function test() {
   r = await introspect(ownerPat, rpt);
   check("5c. the resource server's PAT introspects the RPT: its " +
         "permissions, no scope", function () {
-    assert.strictEqual(r.status, 200, brief(r));
+    assert.strictEqual(r.status, HttpStatus.OK, brief(r));
     assert.strictEqual(r.body.active, true, r.text);
     assert.ok(Array.isArray(r.body.permissions) &&
               r.body.permissions.some(function (p) {
@@ -926,7 +946,7 @@ async function test() {
   });
   r = await introspect(otherPat, rpt);
   check("5d. another resource server's PAT sees it inactive", function () {
-    assert.strictEqual(r.status, 200, brief(r));
+    assert.strictEqual(r.status, HttpStatus.OK, brief(r));
     assert.strictEqual(r.body.active, false, r.text);
   });
 
@@ -942,7 +962,7 @@ async function test() {
                             rpt: rpt });
   check("6a. a share that asks the owner is request_submitted, with a " +
         "rotated ticket", function () {
-    assert.strictEqual(r.status, 403, brief(r));
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, brief(r));
     assert.strictEqual(r.body.error, "request_submitted", r.text);
     assert.ok(r.body.ticket && r.body.ticket !== ticket, r.text);
   });
@@ -959,7 +979,7 @@ async function test() {
   r = await token(CLIENT, { grant_type: GRANT, ticket: pollTicket, pct: pct,
                             rpt: rpt });
   check("6c. the next try is granted, upgrading the RPT", function () {
-    assert.strictEqual(r.status, 200, brief(r));
+    assert.strictEqual(r.status, HttpStatus.OK, brief(r));
     assert.ok(r.body.access_token && r.body.access_token !== rpt, r.text);
   });
   const upgraded = r.body.access_token;
@@ -986,7 +1006,7 @@ async function test() {
   const azStranger = await accessOf(STRANGER, "view", photos);
   check("13a. AuthZEN about the UMA resource answers the owner's share: " +
         "the party true, a stranger false", function () {
-    assert.strictEqual(az.status, 200, az.status + " " + az.text);
+    assert.strictEqual(az.status, HttpStatus.OK, az.status + " " + az.text);
     assert.strictEqual(az.body.decision, true, az.text);
     assert.strictEqual(azStranger.body && azStranger.body.decision, false,
                        azStranger.text);
@@ -996,13 +1016,13 @@ async function test() {
   r = await introspect(ownerPat, upgraded);
   check("7. removing the share ends the RPT that carried it: active false",
         function () {
-    assert.strictEqual(r.status, 200, brief(r));
+    assert.strictEqual(r.status, HttpStatus.OK, brief(r));
     assert.strictEqual(r.body.active, false, r.text);
   });
   az = await accessOf(PARTY, "view", photos);
   check("13b. and AuthZEN answers false at once: the resource server asking " +
         "at access time sees the revocation", function () {
-    assert.strictEqual(az.status, 200, az.status + " " + az.text);
+    assert.strictEqual(az.status, HttpStatus.OK, az.status + " " + az.text);
     assert.strictEqual(az.body.decision, false, az.text);
   });
 
@@ -1024,7 +1044,7 @@ async function test() {
   r = await token(CLIENT, { grant_type: GRANT, ticket: ticket, pct: pct });
   check("8b. the party's client, with its PCT, is issued an RPT over the " +
         "application's resource", function () {
-    assert.strictEqual(r.status, 200, brief(r));
+    assert.strictEqual(r.status, HttpStatus.OK, brief(r));
     assert.ok(r.body.access_token, r.text);
   });
 
@@ -1038,12 +1058,12 @@ async function test() {
   r = await token(CLIENT2, { grant_type: GRANT, ticket: rotated });
   check("9a. a ticket another client presented first is invalid_grant",
         function () {
-    assert.strictEqual(r.status, 400, brief(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, brief(r));
     assert.strictEqual(r.body.error, "invalid_grant", r.text);
   });
   r = await token(CLIENT, { grant_type: GRANT, ticket: ticket, pct: pct });
   check("9b. a spent ticket is invalid_grant", function () {
-    assert.strictEqual(r.status, 400, brief(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, brief(r));
     assert.strictEqual(r.body.error, "invalid_grant", r.text);
   });
   ticket = await ticketFor(appPat, manual, ["read"]);
@@ -1051,7 +1071,7 @@ async function test() {
                             scope: "delete" });
   check("9c. a scope the resource does not carry is invalid_scope",
         function () {
-    assert.strictEqual(r.status, 400, brief(r));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, brief(r));
     assert.strictEqual(r.body.error, "invalid_scope", r.text);
   });
   ticket = await ticketFor(ownerPat, photos, ["print"]);
@@ -1059,7 +1079,7 @@ async function test() {
   walked = await interact(r.body.ticket, STRANGER);
   r = await token(CLIENT, { grant_type: GRANT, ticket: walked.ticket });
   check("9d. a stranger, signed in, is request_denied", function () {
-    assert.strictEqual(r.status, 403, brief(r));
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, brief(r));
     assert.strictEqual(r.body.error, "request_denied", r.text);
   });
 

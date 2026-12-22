@@ -33,6 +33,7 @@ const SpiffeTargets = require('../cluster/spiffe_targets');
 const log = require('bunyan').createLogger({
   name: 'spiffe_targets',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -404,6 +405,9 @@ async function jobShape(t) {
   t.equal(spec.everyMs(), SpiffeTargets.INTERVAL_MS, 'every 15 seconds');
   t.equal(spec.off(), 'not an ECS task', 'off() outside ECS');
   process.env.ECS_CONTAINER_METADATA_URI_V4 = 'http://127.0.0.1:9';
+  // The address check is what this asserts. The client probe is the next
+  // test, and this machine may or may not have the optional peers.
+  SpiffeTargets.clientsInstalled = true;
   t.equal(spec.off(), '', 'off() is empty on an ECS task');
   t.equal(SpiffeTargets.whyOff(), '', 'whyOff agrees');
   delete process.env.ECS_CONTAINER_METADATA_URI_V4;
@@ -486,6 +490,57 @@ function noClients() {
   log.debug('Entering noClients().');
   log.debug('Leaving noClients().');
   return null;
+}
+
+function infoLines(text, needle) {
+  log.debug('Entering infoLines().');
+  const n = String(text || '').split('\n').filter(function (line) {
+    return line.indexOf(needle) >= 0;
+  }).length;
+  log.debug('Leaving infoLines().');
+  return n;
+}
+
+async function clientsStayOff(t) {
+  log.debug('Entering clientsStayOff().');
+  t.log.info('=== missing clients leave the job off (#1334) ===');
+  process.env.ECS_CONTAINER_METADATA_URI_V4 = 'http://127.0.0.1:9';
+  SpiffeTargets.clientsInstalled = false;
+  SpiffeTargets.clientsAnnounced = false;
+  const shot = await capture(function () {
+    return {
+      first: SpiffeTargets.whyOff(),
+      second: SpiffeTargets.whyOff()
+    };
+  });
+  const reason = SpiffeTargets.clientsOffReason();
+  t.equal(shot.value.first, reason,
+          'an ECS task without the clients is off');
+  t.equal(shot.value.second, reason, 'the reason does not change');
+  t.equal(infoLines(shot.text, 'stays off'), 1,
+          'the standing condition is logged once');
+  t.equal(codeLines(shot.text), 0,
+          'and that line is not STS-CLUSTER-0027');
+  let started = false;
+  try {
+    SpiffeTargets.onStart();
+    started = true;
+  } catch (e) {
+    log.debug('Caught in clientsStayOff(): ' + ((e && e.message) || e));
+  }
+  t.check(started, 'onStart returns without throwing when the job is off');
+  const again = await capture(function () {
+    return SpiffeTargets.whyOff();
+  });
+  t.equal(infoLines(again.text, 'stays off'), 0,
+          'a later check does not log it again');
+  SpiffeTargets.clientsInstalled = null;
+  const probed = SpiffeTargets.sdkInstalled();
+  t.equal(SpiffeTargets.sdkInstalled(), probed,
+          'the probe is cached');
+  t.check(probed === true || probed === false,
+          'and it answers whether both packages resolve');
+  log.debug('Leaving clientsStayOff().');
 }
 
 async function missingSdk(t) {
@@ -628,10 +683,19 @@ async function adapters(t) {
   sdkEcs.ECSClient = Client;
   const api = SpiffeTargets.clientsFromSdk(sdkElb, sdkEcs);
   t.equal(built.length, 2, 'both clients are constructed');
-  t.equal(JSON.stringify(built[0]), '{}',
-          'the load-balancing client takes the default chain');
-  t.equal(JSON.stringify(built[1]), '{}',
-          'the ecs client takes the default chain');
+  // The default credential chain (no credentials, no region) and, since
+  // #2481, the AWS agent that holds the connection to the outbound list.
+  const agents = require(ROOT + '/common/cloud_agent').forProvider('aws');
+  const onlyAgents = function (opts) {
+    return Object.keys(opts).join(',') === 'requestHandler' &&
+      opts.requestHandler.httpAgent === agents.http &&
+      opts.requestHandler.httpsAgent === agents.https;
+  };
+  t.check(onlyAgents(built[0]),
+          'the load-balancing client takes the default chain and the AWS ' +
+          'agent');
+  t.check(onlyAgents(built[1]),
+          'the ecs client takes the default chain and the AWS agent');
   t.check(typeof api.tasks === 'function' && !!api.elb,
           'the adapter exposes both');
   log.debug('Leaving adapters().');
@@ -642,14 +706,14 @@ async function metadata(t) {
   t.log.info('=== the task metadata ===');
   const server = await listen(function (req, res) {
     if (req.url === '/task') {
-      res.writeHead(200, { 'content-type': 'application/json' });
+      res.writeHead(HttpStatus.OK, { 'content-type': 'application/json' });
       res.end(JSON.stringify({
         Cluster: 'arn:aws:ecs:us-east-1:1:cluster/' + PREFIX,
         Containers: [{ Networks: [{ IPv4Addresses: [SELF] }] }]
       }));
       return;
     }
-    res.writeHead(503);
+    res.writeHead(HttpStatus.SERVICE_UNAVAILABLE);
     res.end('no');
   });
   try {
@@ -759,6 +823,7 @@ async function haltPath(t) {
   t.equal(SpiffeTargets.whyOff(), 'not an ECS task',
           'still off before the stop flag');
   process.env.ECS_CONTAINER_METADATA_URI_V4 = 'http://127.0.0.1:9';
+  SpiffeTargets.clientsInstalled = true;
   t.equal(SpiffeTargets.whyOff(), '', 'on, once the address is set');
   let sawHealth = false;
   const early = await SpiffeTargets.reconcileGroups({
@@ -917,6 +982,8 @@ function restore(saved) {
   log.debug('Entering restore().');
   SpiffeTargets.stopping = false;
   SpiffeTargets.failing = false;
+  SpiffeTargets.clientsInstalled = null;
+  SpiffeTargets.clientsAnnounced = false;
   if (saved === undefined) {
     delete process.env.ECS_CONTAINER_METADATA_URI_V4;
   } else {
@@ -936,6 +1003,7 @@ async function run(t) {
     await membership(t);
     await liveNoop(t);
     await jobShape(t);
+    await clientsStayOff(t);
     await logOnce(t);
     await missingSdk(t);
     await adapters(t);

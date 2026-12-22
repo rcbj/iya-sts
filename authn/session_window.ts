@@ -30,14 +30,15 @@ const log = bunyan.createLogger({ name: 'sts-session-window' });
 const HANDLE = 'authn.sessions';
 const NAME_LABEL = 'minted-key';
 const TOMBSTONE = '$tombstone$1';
-const NEGATIVE_CAP = 1024;
-const NEGATIVE_MS = 60000;
-const PAGE = 200;
+import AuthnProperties = require('./properties');
+const NEGATIVE_CAP = AuthnProperties.NEGATIVE_CAP;
+const NEGATIVE_MS = AuthnProperties.NEGATIVE_MS;
+const PAGE = AuthnProperties.PAGE;
 // How long a realm's count may answer an admission that is far from the cap
 // (#754), and how far "far" is: the larger of these two.
-const COUNT_FRESH_MS = 10000;
-const COUNT_MARGIN_MIN = 1000;
-const COUNT_MARGIN_SHARE = 0.01;
+const COUNT_FRESH_MS = AuthnProperties.COUNT_FRESH_MS;
+const COUNT_MARGIN_MIN = AuthnProperties.COUNT_MARGIN_MIN;
+const COUNT_MARGIN_SHARE = AuthnProperties.COUNT_MARGIN_SHARE;
 
 const NOT_ENABLED = 'authn.sessionWindow cannot be on: minted persistence ' +
   'is not enabled.';
@@ -427,6 +428,98 @@ class SessionWindow {
     return true;
   }
 
+  // -------------------------------------------------------------------------
+  // A SESSION READ FOR A JOB THAT CAN WAIT, AND ADMITTED NOWHERE (#780,
+  // reopened 2026-11-13). The account-set expiry asked `get()` of every
+  // session every browser's set lists, and each miss was a synchronous read
+  // of the store on the request worker that runs the job. This is `get()`'s
+  // answer — the session, its absence, or a read that FAILED, which is not
+  // absence — with the miss read on the driver's read pool, and the answer
+  // NOT admitted: a sweep over every set must not push the sessions people
+  // are using out of the cache (`openAsync()`'s rule). What memory holds is
+  // answered from memory without touching its recency. A session changed
+  // here while the read was out answers from memory where memory has it,
+  // and otherwise as a failed read: the older answer may be wrong, and a
+  // failed read decides nothing. With no asynchronous door (a test's
+  // answer, a store with no read pool) it is `get()`, as before.
+  // -------------------------------------------------------------------------
+  /**
+   * Reads a session as `get()` does, the miss off the event loop and the
+   * answer not admitted (#780).
+   *
+   * @param realmId - the realm
+   * @param sid - the session id
+   * @returns a promise of `{ ok, session }`, `{ absent: true }`, or
+   *   `{ error: true }`
+   */
+  async readAsync(realmId: string, sid: string): Promise<SessionRead> {
+    log.debug("Entering SessionWindow.readAsync().");
+    const realm = String(realmId || '');
+    const id = String(sid || '');
+    const key = this.cacheKey(realm, id);
+    const held = this.lru.peek(key);
+    if (held && held.session) {
+      log.debug("Leaving SessionWindow.readAsync(). Held.");
+      return { ok: true, session: held.session };
+    }
+    if (this.freshNegative(key)) {
+      log.debug("Leaving SessionWindow.readAsync(). Known absent.");
+      return { ok: false, absent: true };
+    }
+    const mapped = this.mapRead(realm, id);
+    if (mapped.present && mapped.value != null) {
+      log.debug("Leaving SessionWindow.readAsync(). Mapped.");
+      return { ok: true, session: mapped.value };
+    }
+    if (this.queryFn || !this.asyncQueryOf ||
+        this.journalledSafe(realm, id)) {
+      log.debug("Leaving SessionWindow.readAsync(). Synchronously.");
+      return this.get(realm, id);
+    }
+    if (Date.now() < this.cooldownUntil) {
+      log.debug("Leaving SessionWindow.readAsync(). Cooling.");
+      return { ok: false, error: true };
+    }
+    const digest = this.digestOf(realm, id);
+    if (!digest) {
+      log.debug("Leaving SessionWindow.readAsync(). No digest.");
+      return { ok: false, error: true };
+    }
+    const touched = new Set<string>();
+    this.warming.add(touched);
+    let row: any = null;
+    try {
+      row = await this.asyncQueryOf('session.read', [realm, digest]);
+    } catch (e) {
+      log.debug("Caught in SessionWindow.readAsync(): " +
+                ((e && (e as Error).message) || e));
+      this.noteReadFailure(e);
+      log.debug("Leaving SessionWindow.readAsync(). Unread.");
+      return { ok: false, error: true };
+    } finally {
+      this.warming.delete(touched);
+    }
+    if (touched.has(key) || this.lru.peek(key) ||
+        this.journalledSafe(realm, id)) {
+      const now = this.lru.peek(key);
+      log.debug("Leaving SessionWindow.readAsync(). Touched meanwhile.");
+      return now && now.session ? { ok: true, session: now.session }
+                                : { ok: false, error: true };
+    }
+    const session = this.sessionFrom(row);
+    if (session === null) {
+      log.debug("Leaving SessionWindow.readAsync(). Absent.");
+      return { ok: false, absent: true };
+    }
+    if (!session) {
+      this.failRead('the sealed session would not open');
+      log.debug("Leaving SessionWindow.readAsync(). Unopened.");
+      return { ok: false, error: true };
+    }
+    log.debug("Leaving SessionWindow.readAsync().");
+    return { ok: true, session: session };
+  }
+
   // Every warm-up in flight hears of a key changed here. Hot path (every
   // apply, local write and commit): no Entering/Leaving pair.
   private noteTouched(key: string): void {
@@ -545,6 +638,54 @@ class SessionWindow {
   }
 
   /**
+   * The session this process holds for an id, in the window or the map, and
+   * never a read of the store: what a write is about to replace (#1590).
+   *
+   * @param realmId - the realm
+   * @param sid - the session id
+   * @returns `partial` true while the window is on, and the session held
+   */
+  beside(realmId: string, sid: string): { partial: boolean; present: boolean;
+                                          value: any } {
+    log.debug("Entering SessionWindow.beside().");
+    if (!this.active()) {
+      log.debug("Leaving SessionWindow.beside(). The map is the store.");
+      return { partial: false, present: false, value: null };
+    }
+    const slot = this.lru.peek(this.cacheKey(String(realmId || ''),
+                                             String(sid || '')));
+    log.debug("Leaving SessionWindow.beside().");
+    return { partial: true, present: !!(slot && slot.session),
+             value: slot ? slot.session : null };
+  }
+
+  /**
+   * Forgets what is held of a session whose write was undone, so the next
+   * read asks the store. It is not an absence (#1590).
+   *
+   * @param realmId - the realm
+   * @param sid - the session id
+   */
+  forget(realmId: string, sid: string): void {
+    log.debug("Entering SessionWindow.forget().");
+    const key = this.cacheKey(String(realmId || ''), String(sid || ''));
+    this.noteTouched(key);
+    this.lru.delete(key);
+    this.negative.delete(key);
+    this.forgetDigest(String(realmId || ''), String(sid || ''));
+    log.debug("Leaving SessionWindow.forget().");
+  }
+
+  // The text a later undo reads, for a session that came from the store.
+  // Hot path: every miss. No Entering/Leaving pair.
+  private noteClean(session: any): void {
+    const store = realms.handleFor(HANDLE);
+    if (store && typeof store.noteClean === 'function') {
+      store.noteClean(session);
+    }
+  }
+
+  /**
    * Releases the pin on each upsert that committed and is not journalled
    * again. A coalesced touch is written first and stays pinned.
    *
@@ -608,6 +749,28 @@ class SessionWindow {
       return 'keep';
     }
     const inMap = this.mapRead(realm, id).present;
+    // A HELD COPY WITH NO WRITE PENDING IS MERGED TOO, NEVER REPLACED (run
+    // #325, `cells`, `sts_jar_admin_client`). Another process's row is READ
+    // when its change-log page is prepared and APPLIED later, serially, and
+    // a page of a bulk load is slow to apply. A sign-in this process
+    // committed in between left its slot clean, so the row read before it —
+    // the arrival — was admitted over it, and the very next request here
+    // found the session not live (STS-AUTHN-0346) and sent the person to
+    // sign in again. `mergeRow()` (`authn.ts`'s `mergeSessionRows()`) is
+    // what the store holds after every write: the copy further along, the
+    // latest clocks, the unions. Merging the arriving row into the held copy
+    // is therefore never behind either of them, and a real change still
+    // lands — a later sign-in or rotation outranks, and an end or sign-out
+    // is a tombstone, taken above.
+    // Only a slot's copy: a map read may be a copy, and a merge into a copy
+    // would drop the arriving row's real changes with nothing kept.
+    if (slot && slot.session && typeof slot.session === 'object' &&
+        value && typeof value === 'object' && this.storeMerges()) {
+      this.negative.delete(key);
+      this.mergeIntoHeld(realm, id, slot, value);
+      log.debug("Leaving SessionWindow.considerApply(). Held, merged.");
+      return 'keep';
+    }
     if (slot || inMap || this.freshNegative(key)) {
       this.negative.delete(key);
       this.admit(realm, id, value, false);
@@ -632,6 +795,20 @@ class SessionWindow {
    * @param slot - the window's slot, or undefined
    * @param value - the other process's opened row
    */
+  // Hot path: asked for every replicated session row. No Entering/Leaving
+  // pair, which would drown the log.
+  // Whether the sessions store merges two copies of a row (`mergeRow`).
+  private storeMerges(): boolean {
+    try {
+      const store = realms.handleFor(HANDLE);
+      return !!(store && typeof store.mergeRow === 'function');
+    } catch (e) {
+      log.debug("Caught in SessionWindow.storeMerges(): " +
+                ((e && (e as Error).message) || e));
+      return false;
+    }
+  }
+
   private mergeIntoHeld(realm: string, id: string, slot: Slot | undefined,
                         value: any): void {
     log.debug("Entering SessionWindow.mergeIntoHeld().");
@@ -660,6 +837,7 @@ class SessionWindow {
           }
         });
         Object.assign(mine, merged);
+        this.noteClean(mine);
       });
     } catch (e) {
       log.debug("Caught in SessionWindow.mergeIntoHeld(): " +
@@ -1171,6 +1349,9 @@ class SessionWindow {
     }
     this.negative.delete(key);
     this.rememberDigest(realmId, sid, slot.session);
+    if (!fromMap) {
+      this.noteClean(session);
+    }
     this.lru.set(key, slot);
   }
 
@@ -1415,6 +1596,10 @@ class SessionWindow {
     const self = this;
     this.bridge = new SyncQuery({
       connection: connection,
+      // A rotated database password (#2412), at the thread's next start.
+      connectionOf: function () {
+        return self.connectionOf ? self.connectionOf() : null;
+      },
       timeoutMs: function () {
         return self.readTimeout();
       },

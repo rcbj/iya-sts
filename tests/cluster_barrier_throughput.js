@@ -54,6 +54,7 @@ const childProcess = require('child_process');
 const log = require('bunyan').createLogger({
   name: 'cluster_barrier_throughput',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const CHILD_FLAG = 'STS_CLUSTER_BARRIER_THROUGHPUT_CHILD';
 
@@ -117,7 +118,7 @@ function recordingHarness() {
 // ---------------------------------------------------------------------------
 // 1. THE SEGMENTED RING.
 // ---------------------------------------------------------------------------
-function segmentedRing(t) {
+async function segmentedRing(t) {
   log.debug("Entering segmentedRing().");
   t.log.info('=== 1. a ring stored in segments ===');
   const realms = require('../common/realms');
@@ -208,9 +209,13 @@ function segmentedRing(t) {
   t.equal(notes.join(','), '5',
           'and the next push lands in the segment its position names');
 
-  // THE AUDIT RING: declared segmented, and trimmed to the cap on the way in.
+  // THE AUDIT LOG SINCE #1616: every process's events from `sts_audit`
+  // (here a stand-in for the store), this process's beside them, and the
+  // realm's newest `audit.maxEvents` shown — the table keeps at least 1000
+  // between retention runs, so the reader is what holds the page to the cap.
   const audit = require('../common/audit');
   const config = require('../common/config');
+  const store = require('../persistence/audit_store');
   config.setOverride('audit.maxEvents', 3);
   const rows = [];
   for (let i = 0; i < 6; i++) {
@@ -218,20 +223,33 @@ function segmentedRing(t) {
                 action: 'protocol.call', outcome: 'success',
                 origin: 'node-b', summary: 'from node b ' + i });
   }
-  replication.contribute('audit.events', DEFAULT, '0', 'node-b',
-                         { start: 0, rows: rows });
-  const listed = realms.run(realms.DEFAULT_REALM, function () {
-    return audit.list().filter(function (row) {
-      return String(row.summary || '').indexOf('from node b') === 0;
+  const realActive = store.active;
+  const realNewest = store.newest;
+  store.active = function () { return true; };
+  store.newest = function () {
+    return Promise.resolve(rows.slice().reverse());
+  };
+  let listed = [];
+  try {
+    await realms.run(realms.DEFAULT_REALM, function () {
+      return audit.fresh();
     });
-  });
+    listed = realms.run(realms.DEFAULT_REALM, function () {
+      return audit.list().filter(function (row) {
+        return String(row.summary || '').indexOf('from node b') === 0;
+      });
+    });
+  } finally {
+    store.active = realActive;
+    store.newest = realNewest;
+  }
   t.equal(listed.map(function (row) { return row.seq; }).join(','), '6,5,4',
-          'THE AUDIT LOG KEEPS THE NEWEST audit.maxEvents OF ANOTHER ' +
-          'PROCESS\'S EVENTS: a stored copy can carry one segment that ' +
-          'process already dropped');
+          'THE AUDIT LOG KEEPS THE NEWEST audit.maxEvents OF EVERY ' +
+          'PROCESS\'S EVENTS, read from sts_audit');
   t.check(realms.handleFor('audit.events') &&
           realms.handleFor('audit.events').read(DEFAULT, '').present === false,
-          'and audit.events is the segmented kind');
+          'and the old ring, audit.events, is still the segmented kind, ' +
+          'for the copy of what it holds');
   config.setOverride('audit.maxEvents', 5000);
   log.debug("Leaving segmentedRing().");
 }
@@ -490,6 +508,56 @@ async function mintedGenerations(t, dir) {
   await bounded(minted.flushThrough(g2));
   t.equal(calls.length, 2,
           'A GENERATION ALREADY COMMITTED IS ANSWERED WITHOUT A WRITE');
+
+  // 2b. ONE REQUEST'S WRITES SPLIT ACROSS TWO SAVES (#1923, run #532's
+  // mariadb mode). The token endpoint notes a token's `oauth2.grantIssued`
+  // row, awaits the refresh token and the ID Token, and only then writes the
+  // grant; another request answering in between flushes the first row. The
+  // grant's save covers the answer's position and committed first, so the
+  // answer — and its ticket — went out while the token row was still in the
+  // older save, and the worker that served the DELETE held the grant and
+  // none of its tokens.
+  t.log.info('=== 2b. and the older save that took its earlier writes ===');
+  const arrival = minted.generation();
+  sessions.set('token-row', { v: 1 });
+  state.hold = true;
+  const other = minted.flush();
+  await settle();
+  sessions.set('grant-row', { v: 1 });
+  const answeredAt = minted.generation();
+  let released = false;
+  const held = minted.flushThrough(answeredAt, arrival).then(function (a) {
+    released = true;
+    return a;
+  });
+  await settle();
+  await settle();
+  t.equal(calls.length, 4,
+          'the later key went out in a save of its own beside the held one');
+  t.check(!released,
+          'A RESPONSE IS NOT RELEASED BY ITS LATER SAVE while an older save ' +
+          'that took after it arrived — its earlier write — is still out');
+  calls[2].release();
+  const landed = await bounded(held);
+  t.check(released && landed !== 'timed out' && !landed.error,
+          'it is released once that older save has landed',
+          JSON.stringify(landed));
+  await bounded(other);
+  // And #877's gain kept: a save that took BEFORE the work arrived holds
+  // nothing it wrote, and is not waited for.
+  sessions.set('before-arrival', { v: 1 });
+  state.hold = true;
+  const unrelated = minted.flush();
+  await settle();
+  const lateArrival = minted.generation();
+  sessions.set('after-arrival', { v: 1 });
+  const own = await bounded(
+    minted.flushThrough(minted.generation(), lateArrival), 1000);
+  t.check(own !== 'timed out' && !own.error,
+          'a save taken before the work arrived is not waited for',
+          JSON.stringify(own));
+  calls[calls.length - 2].release();
+  await bounded(unrelated);
   sessions.clear();
   minted.reset();
   config.setOverride('global.mode', 'development');
@@ -512,7 +580,7 @@ function request(port, method, urlPath) {
       res.on('data', function (chunk) { text += chunk; });
       res.on('end', function () {
         resolve({ status: res.statusCode, text: text,
-                  ms: Date.now() - began });
+                  headers: res.headers, ms: Date.now() - began });
       });
     });
     req.on('error', function (e) {
@@ -631,6 +699,11 @@ async function theApp(t) {
     log.debug("Leaving the test write route.");
     res.json({ ok: true });
   });
+  // This child does not load the protocol stack, which is where the
+  // refusal is installed after every route. GET /healthcheck is
+  // registered by app.js itself, so without this line a POST there is
+  // still Express's 404. Idempotent when the stack was loaded first.
+  require('../common/method_refusal').install(app);
   const server = http.createServer(app);
   await new Promise(function (resolve) {
     server.listen(0, '127.0.0.1', resolve);
@@ -641,7 +714,7 @@ async function theApp(t) {
     const mintedBefore = position.minted;
     const read = await bounded(request(port, 'GET', '/test/throughput/read'),
                                3000);
-    t.equal(read.status, 200, 'a read answers');
+    t.equal(read.status, HttpStatus.OK, 'a read answers');
     t.check(position.minted > mintedBefore,
             'its call log wrote — a tally and an audit row — so "not held" ' +
             'below is a decision and not an absence',
@@ -665,9 +738,12 @@ async function theApp(t) {
             'node\'s next audit read lists it (the `admin_api` job)');
     commits[0].resolve([]);
     const refused = await bounded(refusing, 3000);
-    t.check(refused && refused.status === 404 &&
-            /Cannot POST \/healthcheck/.test(refused.text),
-            'then it is answered, with Express\'s own 404 body',
+    const allow = String((refused && refused.headers &&
+                          refused.headers.allow) || '');
+    t.check(refused && refused.status === HttpStatus.METHOD_NOT_ALLOWED &&
+            /The method is not allowed/.test(refused.text) &&
+            allow.indexOf('GET') >= 0 && allow.indexOf('HEAD') >= 0,
+            'then it is answered 405, with Allow naming GET and HEAD',
             JSON.stringify(refused));
     t.check(commits[0].target.minted >= mintedBefore,
             'the commit waited for covers the row recorded in end()',
@@ -679,7 +755,7 @@ async function theApp(t) {
     t.equal(commits.length, 2, 'A REQUEST THAT WROTE IS HELD, as ever');
     commits[1].resolve([]);
     const wrote = await bounded(writing, 3000);
-    t.equal(wrote.status, 200, 'and answered once its commit lands');
+    t.equal(wrote.status, HttpStatus.OK, 'and answered once its commit lands');
 
     // A REALM NOT YET HERE.
     autoCommit.value = true;
@@ -687,7 +763,7 @@ async function theApp(t) {
     let synced = sync.count;
     const control = await bounded(request(port, 'GET',
       '/realm/never-throughput/healthcheck'), 10000);
-    t.check(control.status === 404 &&
+    t.check(control.status === HttpStatus.NOT_FOUND &&
             /Cannot GET \/realm\/never-throughput\/healthcheck/
               .test(control.text),
             'a realm that does not exist anywhere is still Express\'s own ' +
@@ -703,7 +779,7 @@ async function theApp(t) {
     synced = sync.count;
     const inactive = await bounded(request(port, 'GET',
       '/realm/' + realmId + '/healthcheck'), 10000);
-    t.equal(inactive.status, 404,
+    t.equal(inactive.status, HttpStatus.NOT_FOUND,
             'THE CONTROL: with the node not active-active the realm ' +
             'middleware does not catch up, so a realm the catch-up would ' +
             'have brought is ' +
@@ -713,7 +789,7 @@ async function theApp(t) {
     synced = sync.count;
     const late = await bounded(request(port, 'GET',
       '/realm/' + realmId + '/healthcheck'), 20000);
-    t.equal(late.status, 200,
+    t.equal(late.status, HttpStatus.OK,
             'A REALM ANOTHER NODE HAS JUST CREATED ANSWERS THIS NODE\'S ' +
             'FIRST ' +
             'REQUEST: the realm middleware caught up before falling through',
@@ -723,7 +799,7 @@ async function theApp(t) {
     sync.onSync = null;
     synced = sync.count;
     const plain = await bounded(request(port, 'GET', '/healthcheck'), 3000);
-    t.equal(plain.status, 200, 'a path outside every realm answers');
+    t.equal(plain.status, HttpStatus.OK, 'a path outside every realm answers');
     t.equal(sync.count - synced, 1,
             'and catches up once, in the barrier, as before');
   } finally {
@@ -740,7 +816,7 @@ async function childMain() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-barrier-tp-'));
   let threw = '';
   try {
-    segmentedRing(t);
+    await segmentedRing(t);
     await barrierWithoutHead(t);
     await directoryPosition(t, path.join(dir, 'ldif'));
     await mintedGenerations(t, dir);

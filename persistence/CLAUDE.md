@@ -11,13 +11,15 @@ the driver, because a change of key is a step between two versions.
 | File | What it is |
 |---|---|
 | `persistence.js` | The driver interface, the mode selection, the diff, the flush scheduler, the restore, the appliers, and the status object three surfaces render. A LIBRARY — it registers no route. |
+| **`write_scope.js`** | **Which request wrote which key, and the previous value a refused request is put back to** (#1590, #2454): the per-request record the barrier runs work inside, the image taken before a write, and the drops it is asked about; since #1590 P1 a UNIT OF WORK with savepoints, dependencies and an after-commit queue. A LEAF. See *A DROPPED VALUE FAILS THE REQUEST THAT WROTE IT* and *ONE BUSINESS OPERATION IS ONE UNIT OF WORK*. |
 | `persistence_ldif.js` | The `ldif` driver, and the RFC 2849 codec under it. `tests/ldif_codec.js` guards the codec. It deliberately has NO `loadMinted`/`saveMinted`/`purgeMinted`, and the absence is the answer — see below. |
+| **`store_metrics.js`** | **What a write costs the store, counted** (#1590 P0): transactions, round trips, retries, connections, and connection-hold and pool-wait time, counted at `knex_store.js`'s pool against the operation that asked for the connection (`flush`, `mintedFlush`, `keyRow`, else `other`), and reported as `status().flush`. A LEAF. See *WHAT A WRITE COSTS THE STORE* below. |
 | **`knex_store.js`** | **The one door to PostgreSQL** (#326, 2026-10-19): every connection this service makes to its store — the driver's pools, its liveness and LISTEN connections, the directory bridge's thread, `bulk_import.js`, `cell_convert.js`, the tests that dial a database — is made by a Knex instance here, and nothing else requires `pg`. See *Knex is the one door* below. |
 | `persistence_postgres.js` | The `postgres` driver: seven tables, one transaction per flush, and a `pg_notify` that something listens to now. The seventh, `sts_used_assertions` (2026-09-13), is written by ATOMIC CLAIM rather than by the flush — see below. **`sts_keys` is written by `mergeKeys()` since 2026-09-14 (#46)** — the row locked, the caller's merge decides, a change row only when it moved — and `loadKey()` reads one row; `common/CLAUDE.md` argues it. |
 | **`persistence_minted.js`** | **What this process MINTS, written down — in product mode, and nowhere else** (2026-09-06). The registry of declared stores, the journal, the seal, the restore. A LIBRARY that is HANDED its driver, which is what lets `tests/minted_persistence.js` drive the whole of it against a stub. |
 | **`directory_merge.js`** | **One directory entry written by two nodes** (2026-09-14, #46 section 3): the three-way merge (base = the shadow, mine = live, theirs = the row under `FOR UPDATE`) the postgres driver writes a directory upsert through, and `persistence.js` applies again to a write that raced the flush or a replicated row. A LEAF with no requires. See *Several nodes writing one row* below. |
 | **`persistence_replication.js`** | **Several processes against one store** (2026-09-06). The change-log poller, the `LISTEN` client, and the fan-in for the counters. A LIBRARY, handed its driver and its appliers; `tests/replication.js` drives it against a stub. |
-| **`bulk_import.js`**, **`ldif_stream.js`** | **The bulk directory import** (#629, 2026-10-14): people from an LDIF file straight into `sts_ldap_entries`, offline, thousands a second. A TOOL — no route, nothing requires it. See *THE BULK IMPORT* below; `docs/bulk-import.md` is the operator's page. |
+| **`bulk_import.js`**, **`ldif_stream.js`** | **The bulk directory import** (#629, 2026-10-14): people from an LDIF file straight into `sts_ldap_entries`, offline, thousands a second. A TOOL — no route, nothing requires it. See *THE BULK IMPORT* below; `docs/v1.2.x/bulk-import.md` is the operator's page. |
 
 ## THE METRICS SURFACE, AND THE PROCESS EXIT IT EXPOSED (2026-09-11)
 
@@ -93,6 +95,36 @@ borrowed connection that dies always has one. `guardClient()` stays for the
 REPORT (STS-STORE-0031, naming who held it), and the rule above stands for
 the same reason. See *Knex is the one door*.
 
+
+## WHAT A WRITE COSTS THE STORE, COUNTED (#1590 P0, 2026-12-11)
+
+**#1590 moves a flush's writes into one transaction, and phase 4 is held to
+numbers taken before it.** `store_metrics.js` takes them, and its header says
+what is counted. Three rules here are easy to break by accident:
+
+* **THE COUNT IS TAKEN AT THE POOL, NOT AT THE STATEMENT SITES.** Every
+  statement either engine sends goes through `knex_store.js`'s `StorePool` and
+  `StoreClient`. So a new statement is counted without anyone remembering to,
+  and PostgreSQL and MariaDB are counted by the same lines. A test that
+  replaces the layer with `tests/tools/store_double.js` replaces the counting
+  too. `tests/persistence_status_shape.js` therefore counts through a Knex
+  double under the real layer.
+* **A CONNECTION IS COUNTED AGAINST THE OPERATION THAT ASKED FOR IT.** The
+  scope is read from AsyncLocalStorage once, at `connect()`, and kept on the
+  client, because another operation can run between a transaction's awaits. The
+  measures are `persistence.flush()`, whose steps each run in
+  `flushWork.within()`, and the driver's `saveKeys`, `mergeKeys`,
+  `deleteKeys` (`keyRow`) and `saveMinted` (`mintedFlush`), wrapped once by
+  `measureOperations()` at the end of `create()`. A step added to the flush
+  chain that sends a statement goes inside `within()`. Otherwise its work
+  counts as `other`.
+* **THE NUMBERS ARE THE ANSWERING PROCESS'S.** Every request worker has its
+  own pools. A baseline taken through `/admin-api/persistence` with request
+  workers running sees one process's share. The baseline on #1590
+  (2026-12-11) was taken with the work in one process: a product-mode
+  service started with `STS_WORKERS_REQUEST_COUNT=0` against a database of
+  its own, once on PostgreSQL and once on MariaDB, reading the counters
+  before and after each operation.
 
 ## KNEX IS THE ONE DOOR TO POSTGRESQL (#326, 2026-10-19)
 
@@ -252,8 +284,10 @@ EXPLAIN, D `risk/risk_store`'s RiskStore over the driver with `engine:
 from `schema_mariadb.js` (the application role may not, and is refused
 STS-STORE-0029 naming `mariadb/schema.sql`; MariaDB 11.8 refuses such a role
 even `CREATE … IF NOT EXISTS` on an object that exists, so existence is
-asked first), there is no transaction (MariaDB commits DDL on its own) and
-nothing older to bring forward, the change log's density is
+asked first), there is no transaction (MariaDB commits DDL on its own), the
+one older shape brought forward is a column the model marks `added` (the
+first, #1590 P5's `sts_changes.txn`, refused to that role in the same way),
+the change log's density is
 `auto_increment_increment = 1` with `innodb_autoinc_lock_mode` 0 or 1
 (STS-STORE-0091), and the version row is recorded. `metrics()` sends
 `metrics_mariadb.js`'s probes under `max_statement_time`, the same groups
@@ -386,7 +420,26 @@ connection comes from. What carried over, rule by rule:
   `KnexTimeoutError` ("Timeout acquiring a connection"), which
   `timedOutWaiting()` recognises for the maintenance retry — `pg-pool`'s was
   "timeout exceeded when trying to connect". `min` is 0: nothing is dialled
-  until something asks.
+  until something asks. **Since #2220 the three are settings**
+  (`persistence.connectTimeoutMs`, `persistence.poolWaitMs` — the wait for a
+  slot, passed as `acquireTimeoutMillis` — and `persistence.idleTimeoutMs`),
+  read by `persistence.js` when the store is opened and passed in, so the
+  driver still reads no setting; 5 s, 5 s and 30 s are their defaults.
+  `persistence.poolSize` replaces `poolMax()`'s automatic size when it is
+  not 0 (never below two), and the scheduler's cap reads the same.
+* **The statement bound (#2220).** `StorePool.boundStatements(ms)` sets
+  `statement_timeout` (MariaDB `max_statement_time`) as a pooled
+  connection's SESSION default, once, the first time it is lent after the
+  bound is set or changed (`__stsStatementMs` on the connection; one
+  statement per connection, not per query). `persistence.js` sets it from
+  `persistence.statementTimeoutMs` (5 minutes) in `coordinate()`, the last
+  step of the start, so the schema, its migrations and every restore read
+  run unbounded; `dedicated()` connections (online index builds, LISTEN,
+  liveness, the bridge) are never under it, and `bulk_import.js` never binds
+  its pools. A borrower that resets its session (the metrics page's `RESET
+  ALL`) calls `sessionReset()` so the bound is set again before the next
+  lend. A cancelled statement is logged STS-STORE-0178 and passed on to the
+  caller's own failure path.
 * **TLS decided in one place.** `dialOptions()` still decides it, and its
   `{ connectionString, ssl }` is what the pool's Knex instance is built from.
   **The hooks it installs are `knex_store.js`'s** (`hostCheck()`,
@@ -487,6 +540,63 @@ this statement, so a refresh there is still two synchronous commits.
 does not set it. What remains is one fsync per successful rotating
 refresh, the disk's fdatasync rate. 8081 was not re-measured after the
 spend stopped waiting. `tests/postgres_tally_commit.js` (T5).
+
+## THE SERVICE'S OWN DATABASE LOGIN, ROTATED (#2412, ASVS 5.0.0 13.3.4)
+
+`common/database_login.ts` rotates it as a service account (`common/CLAUDE.md`
+3cd); what it needs from here is the database, because only `persistence.js`
+holds the connection string and the driver:
+
+* **`changeDatabasePassword(password)`** hands the driver's
+  `changeOwnPassword()` the VERIFIER `common/crypto.js` makes for the engine —
+  `ALTER ROLE CURRENT_USER PASSWORD 'SCRAM-SHA-256$…'` on PostgreSQL (stored
+  as given), `SET PASSWORD = '*<hex>'` on MariaDB (`mysql_native_password`) —
+  so the password is in no statement or statement log. A utility statement
+  takes no bind parameter, so the verifier is spliced after a check of its
+  alphabet. Neither engine needs a grant for a role's own password; measured
+  on postgres:18.7 and mariadb:11.8.10 with a least-privilege role.
+* **`tryDatabasePassword()`** (one login, own connection, ended),
+  **`heldDatabasePassword()`** (the one the database accepted last, pushed back
+  when a change does not happen) and **`readDatabasePasswordAgain()`**.
+* **A REFUSED LOGIN IS READ AGAIN AND TRIED ONCE MORE**, in every process:
+  `recoverRefusedLogin()`, installed by `onLoginRefused()` on the writer's
+  pools, and `knex_store.js`'s `withLoginRetry()` around every acquire and
+  dedicated connect. The retry runs only when the connection string MOVED
+  during the read, never for another error, never twice; the read is bounded
+  by `PASSWORD_RECOVERY_MIN_MS` (5 s) and joins one in flight. Because the
+  password is pushed BEFORE the role changes, a node that has not read it
+  yet finds it on its first refusal: no window a caller sees, and no A/B pair
+  of roles. The #2220 read on a refusal (`onDatabaseConnectFailure()`, 30 s)
+  stays for the client certificate.
+* **THE BRIDGES' THREADS FOLLOW IT** (`common/sync_query.ts`): the directory,
+  minted and session bridges pass `connectionOf`, and a changed password
+  (`refreshDatabasePassword()`) calls `SyncQuery.connectionsChanged()`, so
+  each starts a new thread with the new password at its next question. The
+  thread's open connection would have kept working; the one it dials after a
+  drop would have been refused until a restart.
+* **THE CRASH WINDOW (the review of #2412).** The push carries the password
+  it replaces (`<field>Previous`). `chooseDatabaseUrl()` adopts a CHANGED
+  password only once `driver.tryLogin()` takes it; when it does not, or when
+  a login with the held one is refused (`recoverRefusedLogin()` passes
+  `refused`), it tries the previous value and adopts that if the database
+  takes it (STS-STORE-0186, said once per value). So a node that died
+  between the push and the change, or a failed push back, leaves every
+  process on the previous password, a restart included (the recovery is
+  installed before `driver.open()`), and the next rotation repairs the
+  store. A driver with no `tryLogin()` adopts unchecked, as before.
+* **A BRIDGE'S REFUSAL READS IT TOO**: `SyncQuery.onLoginRefused()` is set to
+  the same recovery in `openStore()`, so a process that never rotates and
+  holds only a bridge thread's connection learns the password from that
+  thread's refusal.
+* **`ownLoginPlugin()`** answers how MariaDB's account logs in (`SHOW CREATE
+  USER CURRENT_USER`); the rotation refuses anything but
+  `mysql_native_password`, which the hash it sets would otherwise switch to
+  (PARSEC is #2418).
+* **The schema scripts set the role's password only when one is given**
+  (`-v sts_app_password=`, `@sts_app_password`), so a re-run does not undo a
+  rotation.
+* Not with cells: one secret, several databases; refused in
+  `database_login.ts`.
 
 ## The sentence this directory reverses
 
@@ -746,6 +856,38 @@ before it ran. It walks what an empty journal already made it walk; nothing
 new is paid at start. `tests/directory_window.js` section M starts the real
 directory over an empty store double in both modes and compares the rows.
 
+### And the third, in the REALM shadow (GitHub Actions run #300, 2026-11-15)
+
+The realm registry's shadow is the same idea one table over, and it was
+advanced to the STORED row after every change-log apply, whatever the live
+realm had taken. A stored override the live realm does not hold then reads as
+one this process CLEARED, and the next flush that touched the realm deleted it
+from the store for everybody. Two ways in: a value `restorableOverrides()`
+leaves out (STS-CORE-0008, documented as "left in the store"), and a
+replicated `realms.update()` the registry refused — silently, until this —
+which run #300 hit when cfa8ca851 (#444's D12) re-judged a pair of signing
+settings the writer had taken one at a time (`sts_signature_policy` H, every
+mode with request workers; the reset of `oauth2.accessTokenSigningAlg`
+refused STS-CORE-0007 on the writer too). Now a replicated or restored
+realm's overrides are checked for what each value IS
+(`config.checkStoredOverride()`, no rule between settings); a refused update
+is STS-STORE-0174 and that realm keeps its old shadow; and every other
+shadow is the stored row less what the live realm left out
+(`heldShadowRowOf()`), bar what this process cleared and has not written.
+`tests/realm_replicated_overrides.js`.
+
+**The process-wide overrides took the same check on 2026-11-24** (GitHub
+Actions run 45454368120): `config.applyPersistedOverrides()`, at a start and
+at every change-log apply, ran `checkOverride()` with the rules between
+settings, one key at a time in the order the store answered, against what
+this process held before the set. MariaDB's one-second poll handed three
+request workers `listeners.custom` and `listeners.applications` in one
+change; the mapping was judged first, against a listener list without its
+listener, refused STS-CORE-0008 and never asked again, and those workers
+refused every request on the listener (STS-TLS-0047), so
+`sts_openpgp_card_mail`'s Web Key Directory answered gpg 404. It is
+`checkStoredOverride()` now. `tests/stored_override_order.js`.
+
 ## When the flush happens
 
 Both modes schedule; they differ only in the delay.
@@ -883,8 +1025,9 @@ acquiring one (STS-STORE-0002) and its requests were answered 503. The
 driver now runs at most `pool size - 2` key-row transactions at once in a
 process, never fewer than one (`withKeyWriteSlot()`); the rest wait in
 memory holding no connection, so two are always left for the flushes and
-the change-log pull. Whether a request's writes should share one
-transaction instead is #1590. `tests/postgres_key_write_slots.js`.
+the change-log pull. **Replaced on 2026-12-18 by one queue** (#1590 P4a
+part 2 (b), below): the cap had nothing left to cap once key rows stopped
+being a transaction each. `tests/key_rows_one_transaction.js`.
 
 **And a key-row write reads only the data-key rows first (2026-11-11).**
 `keystore.refreshDekRows()`, which runs before every key-set and hierarchy
@@ -908,6 +1051,35 @@ into `status().eventLoop` and warns STS-STORE-0068 past 5 s; a renewal that
 started or answered more than half the claim's lifetime late logs
 STS-STORE-0069 naming the loop's worst delay, so the next lost origin says
 whether the loop, the pool or the database was the cause.
+
+**And it says WHICH THREAD, and what that thread was running (#2614,
+2026-12-10).** Every thread logged as pid 1, `sts-persistence`, so a CI run's
+35 STS-STORE-0068 lines could not say whether the front or which request
+worker was blocked. The line now names the node and the thread
+(`common/thread_activity.ts`'s `label()`: `front`, or `protocol worker 3
+(thread 9)`). Past `persistence.blockReportMs` (5000; 0 is off) a second
+warning, STS-STORE-0192, lists the requests (method and path, no query
+string, long segments replaced by their length) and job bodies that thread
+had in flight and the five longest that finished in the window. **It is after
+the fact and has to be**: a blocked loop runs nothing, so the register keeps
+the longest finished rather than dropping them, and each report resets that
+list with the histogram's window. A block inside no request or job (a
+listener, a replicated change applied, garbage collection) shows as nothing
+of the block's length in either list, which is itself an answer.
+
+**And how long that thread sat in a synchronous store read (#2614's second
+part, 2026-12-19).** Thirteen cluster runs of the first part named one
+activity in 215 of 222 reports: the `ssf.internal-poll` job body, in flight
+for 50–520 s while its worker was blocked about 10 s in every window. Whether
+that was computation or `common/sync_query.ts`'s reads (each holds the loop
+for a database round trip, and the runner's postgres was at 50–120 % CPU)
+was not in the log. So `SyncQuery.query()` tells `thread_activity.ts`
+(`noteSyncWait()`) every wait, by the question's name and, for a
+`minted.*` question, the store it read — never an argument beyond that —
+and STS-STORE-0192 ends with the window's count, total and the five kinds
+that waited longest. Reads that add up to the block were the database;
+reads that do not leave computation, which `ssf/CLAUDE.md`'s per-run line
+of the poll then splits by step.
 
 ### IT BINDS NOTHING, AND IT STILL GOES FIRST — THE ORDERING IS A DEPENDENCY
 
@@ -1171,6 +1343,10 @@ REPORTED — `audit.js`'s `list()` and `summary()`, `admin_stats.js`'s
 `snapshot()`, `xacml_monitor.js`'s. The test for `own` is one question: **is a
 write to this store an ASSIGNMENT or an INCREMENT?**
 
+**SINCE #1616 (2026-11-24) THE AUDIT EVENTS ARE NOT A MINTED STORE AT
+ALL** — see *The audit log, append-only* below. `audit.nums` keeps what this
+paragraph says; `audit.events` is the OLD ring, read once to be copied.
+
 **THE AUDIT LOG'S FAN-IN IS READ WHEN A PAGE ASKS, NOT AT EACH CHANGE
 (2026-10-21, #820).** `audit.events` and `audit.nums` are declared
 `contributionsOnRead`. Every event rewrote a sealed segment of up to 32
@@ -1297,7 +1473,9 @@ poison gone and the rest committed or re-journalled, bounded by the batch size.
   slice, and the residual 40P01 is re-journalled.
 * **The result is `written: true` with `permanent: true`** and
   `poisonDropped` the LIST of dropped descriptors (one per poison row), so the
-  good-row requests are not answered 503. `expiryOf()`/`sortAtFor()` still cap
+  good-row requests are not answered 503 — and **the request that wrote the
+  poison is refused, permanently (#1590's smaller option, 2026-12-01)**: see *A DROPPED VALUE
+  FAILS THE REQUEST THAT WROTE IT*, below. `expiryOf()`/`sortAtFor()` still cap
   the one known bigint column to null before any engine sees it (*A FAILED WRITE
   IS LOGGED*, the expiry guard), so the bisect is the backstop for any other
   permanent error, not the first line.
@@ -1320,6 +1498,1118 @@ time**: `STS-STORE-0092` with a store name and a SQLSTATE, and the audit log's
 `persistence.minted-drop` row — a realm dropped a write it can never commit, and
 kept going.
 
+### A DROPPED VALUE FAILS THE REQUEST THAT WROTE IT (ASVS 5.0.0 2.3.3; #1590, #2454)
+
+**Until #1590 the bisect above, `isolateDirectory()` (#1391) and the realm and
+settings backstop below (#1463) dropped the value and the request that wrote
+it was answered 200**, partly applied by design. #1590's smaller option
+(rcbj, 2026-12-01) kept that isolation and refused the request, and #2454
+made one request's rows in a save stand or fall together. **That was the
+first step, and it is no longer the whole of it** (#1590 P8, 2026-12-18):
+the record below is a UNIT since P1, its rows are held out of the store
+until it ends (P4a), its realm, setting and directory rows go in one
+transaction with the rest of the flush (P4a part 2, #2904 and P4b, #2912;
+key rows and the minted batch join it only when they can, #2928), and a
+failed operation is rolled back whole, store included (*ONE BUSINESS OPERATION IS ONE UNIT OF WORK*, below). What this
+section keeps is how a value the store can never hold is found and who it
+refuses; `write_scope.js` is the mechanism and its header the argument:
+
+* **A REQUEST CARRIES A RECORD OF ITS OWN KEYS.** The barrier makes one per
+  held HTTP request, LDAP operation and KDC exchange and runs the work inside
+  it (an AsyncLocalStorage context). `persistence_minted.js`'s `note()` adds
+  the minted key (`demandId()`), `directoryChanged()` the DN (and a
+  windowed entry's in-place edit, through the proxy `directory_window.ts`
+  arms), `configChanged()` one process-wide setting by name and the realm
+  watcher each field (`id` + NUL + field). A write made by another request
+  or a job is in no record but its own, so a concurrent writer whose own
+  rows committed is never refused — the generation windows first tried
+  here did refuse it,
+  because the generation is per process. A put-back (`requeuing`) records
+  nothing.
+* **A DROP IS NOTED BY KEY**, with a sentence naming the store and realm and
+  never the key: the bisect's poison row (`recordPoisonDrop()`), a minted
+  value that will not serialise (`rowsFrom()`, which was dropped silently
+  before), a directory row (`isolateDirectory()`), a realm field or change
+  and a setting (`saveRealmsIsolated()`, `saveOverridesIsolated()`). Kept two
+  minutes and at most 10,000, deduplicated at the push, pruned when one is
+  added or read; a record answers only drops made after it began.
+* **`commitThrough(target, since, writes)` adds `{ written: true, lost }`**
+  once every wait has resolved; no `error`, so nothing arms the retry.
+  `cluster/cluster_barrier.js` answers it as a PERMANENT failure (rcbj's
+  decision of 2026-12-01), ahead of any transient one beside it, and never
+  with `Retry-After`: HTTP 500 `server_error`, LDAP `unwillingToPerform`
+  (53), the KDC `KRB_ERR_GENERIC` (60). The drop carries the flush's take
+  position, and only the request whose latest write of that key is the one
+  taken is refused. The dropped row is kept OUT of the shadow, so an
+  identical retry is sent again and refused again — a 500 is what a SCIM
+  provisioner retries, and telling it the value was stored would be the
+  lie. MIT's and Heimdal's clients loop on `KDC_ERR_SVC_UNAVAILABLE`, which
+  is why the permanent case is not 29. Logged and marked `STS-STORE-0183`.
+  A transient store failure is still 503 with `Retry-After`, LDAP 52
+  (`STS-STORE-0067`), KDC 29 (`STS-KRB-0259`).
+
+**A REQUEST'S ROWS IN ONE SAVE STAND OR FALL TOGETHER (#2454)**. That was
+written as one save, not the request; with `persistence.atomicUnits` on the
+request is one unit and its rows are not in any save before it ends, so the
+save IS the request's (P4a). With it off, the #2454 limits are back: a
+request that awaits between writes may be split across saves, and a crash
+or a worker's death leaves an earlier save's rows stored. In both, a
+transient failure is retried (503) and the audit ring is never undone;
+outbound side effects are sent after the commit since P6. The image is
+taken before the request's first write of a key (`remember`), and only while
+a record is active. A permanent data error on a key that record still owns
+writes none of that record's rows in the save and applies the image:
+
+* **Minted.** `rowsFrom()` condemns a request that journalled a NUL key or a
+  value that will not serialise, and withholds its other rows in the take.
+  `isolatePermanent()` saves one request as one group. A permanent failure
+  drops the group — a test may install `probeMinted`, which must not write,
+  to name the one poison row — and `rollback()` restores each key the
+  request still owns. Writer 0 stays the #1347 bisect (`isolateSlice`,
+  "every other row committed"), and its poison stays in memory.
+* **Directory.** The same split in `isolateDirectory()`. A request is one
+  `saveSlice`. A permanent failure notes every DN of it, so the shadow skips
+  the siblings, and restores each through `directory.restoreLocal`. The
+  snapshot kept for the next request becomes that restored value, so a
+  later failure does not put the failed write back. Writer 0 stays the
+  #1391 bisect.
+* **Realm and settings.** `saveRealmsGrouped()` and `saveOverridesGrouped()`
+  run only when a request owns a field of the delta. The owners are read
+  once, before any save: a rollback clears the live owner, and the next key
+  of the same request would otherwise be saved as nobody's. A permanent
+  failure, or a realm field `storableRealmChange()` already knows cannot be
+  stored, restores that request. A field no request owns is still dropped on
+  its own and left in memory. Writer 0 keeps the #1463 body, including the
+  object the driver is handed.
+* **A NUL key a request wrote** is refused with the rest of that request. A
+  NUL key no request owns stays the memory-only row, warned once
+  (`STS-STORE-0063`).
+
+**The image is not a serialisation of the value, and it is taken on the
+write.** An LDAP write and a KDC exchange run on the front process. That
+thread holds the sockets, the heartbeat and the origin claim, which is
+renewed every ten seconds and lost when the loop is held past the claim
+(`STS-STORE-0069`, the 2026-09-29 bulk). `JSON.stringify` of a directory
+entry, or `structuredClone` of a minted value, walks every byte of a
+certificate or a photo on that turn. `freezeEntry()` copies the entry's
+own keys and slices each attribute array; the bytes stay where they are.
+A minted map value is the object the map already held. An array and a
+counter object are copied one level by the caller (`slice`,
+`Object.assign`), because the next line mutates that container. A realm
+override and a setting are the same one-level copy (`snapValue()`). A
+later in-place change of a nested object that is still that reference can
+change the image; the containers the next line mutates are the ones
+copied. `rollback()` does not yield between keys. A yield would let the
+next turn of the same loop write the key before the old value was back,
+and the note of a directory or minted write runs only after the mutation,
+so the key cannot be locked in time. The shadow's JSON string is still
+parsed when a failed operation's before-image is that string. That string
+was made by the flush, not by the request. `restoreLocal` copies a frozen
+entry's attribute arrays again before adopting it, so the live entry does
+not share them with the image. A write made while a full directory walk
+is already pending still takes the snapshot. Until that walk commits, the
+shadow is behind the value the write left.
+
+**What a refusal still leaves.** A write no request waits for — a scheduler
+job's, a background sweep's — is isolated exactly as before and refuses
+nobody, which keeps *No lost revocations*: only the row that fails alone is
+lost. A key an earlier flush of the same request already released is not put
+back: with `persistence.atomicUnits` off, that is. With it on, an open
+unit's frames are not freed by a save (`releaseKey()`) and its rows are
+not in one (P4a), so there is no earlier flush to have released them. The audit ring is a segmented array (`realms.segmentedArr`,
+shape `'arr'`). Its restore rebuilds the ring from the restored map, so a
+numeric key is not snapshotted and a dropped append is not put back. An
+ordinary array is snapshotted whole before a mutation.
+`tests/minted_persistence.js` 5c-i (a guilty request of one poison row, and
+an innocent writer), 5c-i-b (a request's good row put back when a probe names
+the poison), 5c-v (an unserialisable value put back), 5c-vi (the barrier's
+500), the request-scoped NUL beside the writer-0 NUL, `tests/unstorable_text.js`
+(writer 0 unchanged, and `theOperation`), `tests/operation_atomicity.js` and
+`tests/answer_after_commit.js` B5.
+
+**WHAT THE SCOPE HOLDS, AND WHEN IT LETS GO (#2483).** #2454 shipped with
+every map unbounded and three of them freed only by a commit that, in some
+processes, never came: in development mode on a database the minted journal
+is discarded at every flush, unwritten, and every session, code and token key
+a request wrote stayed in `frames`, `owners` and `writers` with the value it
+replaced, for the life of the process; so did every realm and settings write
+(nothing released a whole save), every application sighting committed as a
+counter, and `directoryAfter`'s frozen copy of every DN ever written. Now:
+
+* **A write with no request keeps nothing** unless a frame is held for the
+  key, where it steals the owner (0) as before; and `writers` /
+  `directoryWriters` hold a stamp only for a request.
+* **A discarded key is released** wherever it leaves the minted journal
+  unwritten: `flush()`'s not-persisting and no-KEK branches, a removed realm,
+  a row ended elsewhere (`STS-STORE-0054`), `reset()` — `forgetJournal()`.
+* **A commit releases by POSITION** (`releaseKey(kind, id, takenAt)`): the
+  frames taken before the save read the key, and the owner if it was set
+  before then. A later write of the key keeps its frame and owner, so its own
+  refusal can still put it back — the whole stack used to go. Minted rows
+  carry `takenAt`; the directory flush and the counter-only path pass their
+  take; a realm or settings save that succeeded releases its whole kind
+  (`releaseKind()`, one walk per save a person makes). A store that keeps no
+  realm registry or no settings releases at the write. A committed DN that is
+  not dirty again also drops its writer stamp and its after-image.
+* **The backstop**: `MAX_FRAMES` (100,000 keys with an image) and
+  `MAX_OWNERS` (200,000). A request that would pass one is DEGRADED, never
+  silently: its frames and owner stamps go, `currentId()` and `writerOf()`
+  read 0 for it, so its rows take the #1590 one-by-one path, and its record
+  of keys stays, so a value the store drops still refuses it. Logged
+  `STS-STORE-0187` once a minute with the count; `minted.scope` on the
+  persistence status reports `frames`, `owners`, `writers`, `degraded`,
+  `overflows`, `skipped` and the two bounds.
+
+**A ROLLBACK DOES NOT RESTORE A KEY ANOTHER SAVE HAS SENT (#2483).** A
+directory failure rolling back a request whose minted key is in a minted save
+already sealed or sent would put memory back while the store commits the
+newer value and the shadow advances to it, and nothing would ever bring the
+three together again. `rollback(id, { kind, own })` asks each other kind's
+`setBusy()` predicate — minted `heldIds()`, the directory's `sentDirectory`
+(every row of the save out, deletes too), a realm or settings save out —
+skips such a key (`STS-STORE-0188`, counted as `skipped`) and leaves its frame
+for that save to release; the failing save's own keys (`own`) are always put
+back. The request is still refused.
+
+**A READ-MODIFY-WRITE IS UNDONE WHOLE, EXCEPT UNDER A JOB** (rewritten for
+#1590 P8; until P1 it read *only partly undone, and cannot be more*). A
+counter or a list appended to is put back to the image the refused
+operation took while it still owns the key. **A later OPERATION that writes
+the key is a dependency** (P1): it waits for the first, and when the first
+is rolled back it is rolled back with it, in the same pass, and answered
+503 (STS-STORE-0194), so nothing that read the refused result commits. **A
+later JOB's write (writer 0) pins the key**: the job read the refused
+result and its value stands (STS-STORE-0197). A counter that must not be
+taken back at all is declared independent (P2) and never had an image.
+With `persistence.atomicUnits` off the old rule is back: the refused frame
+is spliced out and its image handed to the next frame, so a later refusal
+restores the value before both, and a later write that stands keeps
+whatever it read. `docs/v1.2.x/persistence.md` says both.
+
+**A directory undo keeps the derived indexes.** `restoreLocal()` calls
+`touchDirectory()` (the group reverse index, the subtree clocks, the
+service-account, handle and certificate indexes, the console gate's names),
+and `applyDirectoryUndo()` holds `restoring` around it, as the change-log
+applier does, so the undo is not journalled as a new write.
+`tests/write_scope_bounds.js` holds all of #2483.
+
+**The per-operation compensations ask the unit first (#1590 P8).** An
+operation that REFUSES after it has written answers a 4xx, and a 4xx
+commits its unit, so the unit did not undo it unasked and each such
+operation undid its own earlier step by hand. Each now calls
+`writeScope.undoOperation(why, keys, tags)` first: when the open unit holds
+a before-image of every key named and still owns it, and holds every
+compensation named (`compensate(fn, tag)`; a realm's creation tags its
+removal with `realms.createdTag(id)`), the unit is doomed as `abort()`
+dooms it, the answer stands, and its end undoes EVERYTHING the operation
+wrote, telling no account observer (a restore to absent touches only the
+indexes), sending nothing queued for after the commit, and writing the
+`persistence.unit-rolled-back` row with the reason. The hand undo only
+ever put back the one thing it remembered. **Otherwise it answers false
+and changes nothing, and the hand undo below runs**: no unit, units off, a
+degraded unit, memory mode's directory (no image), a key a job has written
+since, and a unit marked as carrying several operations
+(`writeScope.carriesSeveral()`: a SCIM Bulk, whose every write runs as a
+savepoint of it, so a refused create undoes itself and not the creates
+answered 201 beside it; the review of #2933). The five that ask: SCIM's
+create (`undoCreate()`), a registration
+that did not finish (`Registration.compensate()`, whose hand delete still
+tells observers), a service account that cannot be flagged, the LDIF
+import, and a product realm whose administrator got no password.
+`tests/unit_retires_compensations.js` runs each refusal inside a unit on
+the ldif store (with `undoOperation()` answering false, the five sections'
+second checks go red); the hand path's tests call the actions with no unit
+and still pass through it. **What the operation writes AFTER asking is undone with it**, so a
+count that must stand is written as writer 0: a registration's failed
+attempt (`registration_signups.ts` `failed()`, `writeScope.independent()`),
+which otherwise went with the undo and let a link be tried for ever.
+**A new operation that refuses after writing
+asks the unit the same way**, and keeps a hand undo only for the cases the
+unit cannot cover.
+
+**The hand undos, the fallback** (an earlier step undone when a later one
+fails), beside the restore above: SCIM's create, the
+dynamic registration, a reused realm id, and the LDIF application import
+(`STS-REG-0352`: the entry deleted again, its fine-grained policy REMOVED
+rather than retired, `FgaPolicies.discard()`, and the delete row marked as
+the compensation), a service account's create (`STS-SVCACCT-0069`: deleted
+with `deletePerson(dn, { undo: true })`, which tells no account observer and
+ends nothing, so no RISC account-purged and no outbound SCIM delete for a
+person who never stood) and a product realm's create whose bootstrap
+administrator could not be made or given a password (`STS-ADMIN-0998`:
+`realms.remove()`, whose keystore purge deletes the realm's key rows with
+change rows every other node follows).
+
+### ONE BUSINESS OPERATION IS ONE UNIT OF WORK (ASVS 5.0.0 2.3.3; #1590 P1)
+
+**The record #2454 kept for a request is a UNIT since #1590 P1**, in every
+mode, memory and ldif included, and `persistence.atomicUnits` (rcbj's Q9,
+on by default) is the way back to #2454 for one release. `write_scope.js`
+holds the lifecycle — `begin()`, `end()`, `unit(name, fn)` (nested, a
+SAVEPOINT that merges into its parent on success and undoes only its own
+frames on a throw), `abort()`, `afterCommit(fn)` (run after the commit,
+dropped on an abort, at once with no unit), `independent(fn)` (a write no
+rollback takes back) — and `cluster/cluster_barrier.js` decides the outcome
+(rcbj's Q1): **an exception, a `next(err)`, any 5xx, an LDAP failure
+(operationsError, busy, unavailable, other) or a KDC `KRB_ERR_GENERIC`
+rolls it back; a 4xx commits.** Frames are held until the unit ends, not
+until the save that read them.
+
+**The shared state and how it is synchronised.** One thread's units live
+in one `live` map and one frame journal; every change to them is
+synchronous, so two units on one thread interleave only between awaits,
+and the graph below is the whole of their coordination. Another thread or
+node is the store's business, as before.
+
+* **A WRITE ON A KEY ANOTHER OPEN UNIT OWNS IS A DEPENDENCY** (rcbj's Q3:
+  the dirty read is accepted, no overlay). The writer's answer waits, at
+  most `persistence.unitDependencyWaitMs`, until that unit ends. If it was
+  rolled back, every unit that wrote on top of it is rolled back IN THE
+  SAME NON-YIELDING PASS, dependants first, and answered 503 with
+  `Retry-After` (STS-STORE-0194); past the wait, 503 too (STS-STORE-0196).
+* **A WRITE THAT WOULD CLOSE A CYCLE DOOMS THE OPERATION ON IT BEGUN LAST**
+  (wound-wait by age; STS-STORE-0195), whichever write closed it. CI's
+  `authorization_code_once` showed why not by write order: of two
+  presentations of one code, the first to arrive wrote the "redeemed"
+  marker after the second had written "presented", and was the one rolled
+  back, so nobody redeemed it. Its abort SPARES the others on the cycle:
+  their frames take its before-image, so they commit with the value they
+  wrote and, if they later fail, go back to the value before both.
+* **WRITER 0 (a job, a sweep, a write after the end) ON AN OPEN UNIT'S KEY
+  PINS IT**: the unit's abort leaves the job's value, counts it, and puts
+  the rest back (STS-STORE-0197, not 0188: the key was not in a save in
+  flight, a job read the value).
+* **A WRITE AFTER ITS UNIT ENDED** is writer 0's and said once per call
+  site (STS-STORE-0193); it is what `afterCommit()` is for. **Except after
+  a SAVEPOINT (#2934)**: a write's consequence runs in a promise job that
+  inherits the savepoint's context and often runs after it ended, so it is
+  given to the open unit around it (`writerRec()`, `lateHome()`) — kept or
+  undone with that unit when the savepoint committed, and undone in the
+  next turn (or at that unit's end, first) when the savepoint was rolled
+  back. Before it, an `account_review.activity` filing outlived a failed
+  SCIM request, which is why single SCIM writes were not savepoints until
+  then. A write after a TOP-LEVEL unit ended is still writer 0's, so an
+  observer that awaits I/O before it files can still outlive a rollback
+  (it can ask `writeScope.rolledBack()` first; not done yet).
+  **What it costs, and what goes with it** (the review of #2937):
+  * the doomed savepoint is not one of its operation's own: it is left out
+    of `children` (so `outside()` does not refuse the operation as inside a
+    savepoint, STS-STORE-0211) and out of `unitStats()`'s `begun` and
+    `rolledBack`; `lateKept` and `lateUndone` count the late WRITES;
+  * `compensate()` and `insideUnit()` ask `currentOrLate()`, the same walk,
+    so a late job's compensation is registered with the unit its writes go
+    to, and a direct send from it is refused as inside an operation;
+  * a savepoint that was an operation of its own — doomed by
+    `undoOperation()`, or one operation of a unit that `carriesSeveral()`
+    — is audited when rolled back (`persistence.unit-rolled-back`, named
+    `<operation> (<savepoint>)`), as a refused SCIM create was when it was
+    its request's whole unit;
+  * **a one-turn window of refusals**: an unrelated request that writes the
+    same non-independent row in the same turn as the doomed savepoint's
+    late write (`account_review`'s hint rows, a counter) depends on it, and
+    is refused 503 `STS-STORE-0194` when it is undone, where before it
+    would at most have waited. It is rare, and the refusal carries a
+    `Retry-After`.
+* **THE AUDIT ROW AND THE CALL METRICS ARE INDEPENDENT** (`audit.record()`,
+  `app.js`'s call log): an attempt is a fact, and its sequence number and
+  chain head would be reused by a rollback. **So are an accepted
+  credential's record** (`admin_stats.recordAuthentication()`: the
+  person's row, the family's and the application's counts — every
+  authenticated request wrote them, so two at once in one realm closed a
+  cycle and one answered 503 for a counter; full run 48882837985),
+  **the SCIM monitor's row and a federation relationship's `lastError`**.
+  A WS-Trust SOAP fault answered 500 for a refused request is marked a
+  refusal (`clusterBarrier.noteRefusal()`) and commits as a 4xx does.
+  **The barrier runs once per request**: a handler that calls it again
+  (the certificate sign-in) stays in the request's unit, where a second
+  unit waited on the first for ever. The rest of the inventory is the
+  next section's (#1590 P2).
+* **WHAT THE FAULT INJECTOR FOUND, AND WHAT CHANGED FOR IT.** A SCIM write
+  handler's exception was answered 404 by scimmy (a 4xx commits), and is a
+  500 now (`scim/CLAUDE.md`); SCIM's compensation for a failed create told
+  the account's observers, and is an `undo` now; and the mail channel's
+  first attempt ran inside the request, so a message queued by an operation
+  rolled back was still sent and its row written back — `Mail.dispatch()`
+  waits for `afterCommit()` now.
+* **AN ABORT RESTORES A KEY A SAVE IN FLIGHT HOLDS**, and re-journals it:
+  that save stores the unit's value and the next one the restored value.
+  STS-STORE-0188's "left as that save will store it" is #2454's drop only.
+* **AN ABORT DOES NOT PUT BACK WHAT ANOTHER PROCESS ENDED MEANWHILE.** The
+  image of a session was taken while it was live, so a sign-out that arrived
+  from another node during the operation was undone with it: this process
+  honoured the session until its next save was refused (STS-STORE-0054),
+  10 to 13 ms on two nodes over a healthy PostgreSQL, and 5 s with saves to
+  `sts_minted` blocked, when a request was answered with the session live. `applyLocally()` makes the image absent
+  (`endInImages()`), for a store whose keys leave a tombstone; another
+  store's key may be written again, and is left as it was. **Two ways past
+  it, closed after its review:** `applyChange()` reads no on-demand row this
+  process does not hold, and an operation that had deleted one, or whose row
+  the cache evicted, still held its image (`writeScope.hasImage()` asks
+  now); and a revocation kept as a VALUE was undone, so an arriving row is
+  merged into the image by the store's `mergeRow` (`mergeIntoImages()`),
+  which is what the next save would make of the two. A store that declares
+  no merge keeps its image: its rows have no order, and the arriving one may
+  be the older. `tests/cluster_lww_stores.js`, section E.
+* **A MINTED ROW IS A UNIT'S IN EVERY MODE.** With no store holding minted
+  rows (memory, ldif) nothing journalled a write, so a unit kept the image
+  and never owned the key, and its abort passed over it. `realms.js`'s
+  `noteWriteIn()` now notes and releases such a write itself while a unit
+  is open, and `realmMap()` wraps a persisted store in those modes too.
+* **A RESTORE CAN WRITE**: putting an entry back tells the directory's
+  observers, and one queued a notice inside the unit while its frames were
+  being undone. `abortUnit()` undoes the unit again until it holds no
+  frame, at most `MAX_UNDO_PASSES` (4) times.
+
+**WHAT P1 DOES NOT CLOSE, said where it matters.** An abort puts memory
+back and RE-JOURNALS the restore (the appliers' fourth argument), so a key
+an earlier save already committed converges at the next flush: the store
+is not yet in the unit (P4). **In memory mode the directory has no
+before-image** (`directoryChanged()` keeps none without a store), so a
+directory write is not put back there; ldif and the databases are. **A
+caller that answers as if a savepoint had undone a directory write must
+check**: the field-grid saves (`admin-core/admin_actions.ts`,
+`eachFieldAtomic()` and `updatePersonFields()`) read a refused attribute
+back after the rollback and write back by hand what still differs, which
+with a store is nothing. Until they did, a person's refused save answered
+"Nothing was saved" over a changed title in memory mode
+(`tests/asvs_all_or_nothing.js`). A
+realm's creation and `pki/build` entered the unit with P3, and the store
+holds an open unit's rows out since P4a (both below).
+`tests/unit_atomicity.js` holds the concurrency cases and the fault
+injector.
+
+### WHAT AN OPERATION SPENT STAYS SPENT (ASVS 5.0.0 2.3.3; #1590 P2)
+
+**A value an operation SPENT is not put back when the operation is rolled
+back**: a DPoP `jti`, a nonce, a replay-cache entry, a rate-limit count, a
+revocation. Putting one back hands a replayed credential a second go for
+the price of making its first attempt fail with a 5xx. **The store says so
+ONCE, at its declaration** — `realms.map({ persist, independent: '<what
+was spent>' })` — and every write of it is writer 0's in whatever unit it
+is made: no before-image, no owner, no stamp, no dependency, and a dropped
+row refuses nobody. A call site never has to remember to wrap it; a bare
+`independent: true` is refused (STS-STORE-0198), so the undo is not turned
+off by analogy. **A count on a person's entry is a declared ATTRIBUTE**
+(`writeScope.declareIndependent('d', name, why)`, today only
+`stsMailFactorFailures`): `applyDirectoryUndo()` hands the set to the
+directory's `restoreLocal()`, which keeps those attributes at their live
+value and puts the rest of the entry back, and re-journals the entry when
+that made it differ from the image.
+
+**A MONITOR'S COUNTER IS ONE TOO (2026-12-16), AND FOR A SECOND REASON.**
+Every token issued wrote its realm's one `xacml_monitor.counters` row, and
+every request of an OAuth client that client's one row. Inside the unit that
+made each request depend on every other in flight: its answer waited for
+them, and one that failed with a 5xx rolled the others back, answered 503.
+The counters behind the OAuth, GNAP, XACML and enrollment monitors and the
+certificate doors' are declared independent. **A row that requests which
+have nothing to do with each other all write has to be.**
+`tests/unit_shared_counters.js` drives the whole stack and fails on a key
+two of one client's requests both write.
+
+**THE REST OF THE SHARED ROWS, THE SAME DAY**, found by recording which keys
+two units of one test both wrote, over every protocol family's tests:
+
+* **declared `independent`**: `admin_stats.nums`, `.accountCounts` and
+  `.artifacts`, `audit.nums`, `delegation.acts`, `passkey_report.changes`,
+  `federation.unmapped` and `vc_issuer.lastCredentialRequest`. Each is a
+  count, or a record of what was done whatever became of the request;
+* **the AuthZEN index of pending access requests** is written through
+  `writeScope.independent()`: a reader takes each id's task and skips one
+  that is not there, and the sweep rebuilds the list from the tasks;
+* **A ROW THAT IS ONLY USED IS TOUCHED** — `writeScope.touch(kind, id, fn)`.
+  A SCIM client's session, a GNAP client instance and an application's
+  sign-in counts on its directory entry (an `observation`, #878) are
+  written by every request that uses them, while creating or raising one
+  belongs to its operation. So the write runs outside the unit UNLESS an
+  open operation has written the row, when it goes into the caller's unit
+  and falls with that operation;
+* **a certificate issued or revoked on a realm's `pki:` row** is touched too
+  (`pki.recordOnRow()`): `undoPkiRow()` keeps both through a rollback, so
+  the unit held them for nothing, and one enrollment that failed after the
+  signature rolled back every other of the realm. An issuance under a
+  hierarchy an open operation is changing still depends on it.
+
+**What two requests may still share** is what one person, one session or one
+record owns: an authorization request's pages, one stream's queue, one
+person's consents. `tests/unit_shared_counters.js` holds ten families to it
+for two people at one application.
+
+**Independent BY CONSTRUCTION, and so not declared**: a claim
+(`cluster_claims.js`) and a counter (`cluster_counters.js`) — a TOTP step,
+an HOTP counter, a WebAuthn signature counter and challenge, a recovery
+code — `used_assertions.js` and `transactions.ts` are statements on the
+store or a plain map, never a write the scope sees.
+
+**NOT independent, deliberately**: an authorization code's removal and its
+courtesy record `oauth2.redeemedCodes` (a code's single use is its removal,
+so a redemption answered 503 can be retried with the same code and one set
+of tokens is ever issued: rcbj's Q2), `gnap.spend` (a failed operation
+spent nothing of a budget), and `oauth2.authorizationRevocations` (the
+consequence of an administrator's change, undone with it). A new store is
+argued in `tests/unit_independent_writes.js`, which holds the inventory
+both ways round and the forty-unit race on one jti.
+
+### A CERTIFICATE AUTHORITY'S CHANGE, AND A REALM'S CREATION, ARE THEIR OPERATION'S (#1590 P3)
+
+**A `pki:<scope>` row is a unit's write, of kind `p`.**
+`keystore.holdAndWritePki()` keeps the row as the scope held it at its
+PREVIOUS save as the before-image, because callers edit the held row in
+place before they save it. The image is a structural copy, and a tier is
+shared with it by reference, since its private key is held non-enumerable
+(ASVS 11.7.2). `pki.js`'s applier puts the row back through
+`pki_merge.merge(current, image, current)`. Tiers, slots and registers come
+back. Every revocation and every issued serial stays, because both are
+unions: an OCSP responder must never answer `unknown` about a certificate
+that exists. The CRL number never goes down. **A tier that another row has
+revoked does not come back.** A rebuild that failed after superseding the
+Intermediate it replaced keeps the replacement, which is forward recovery:
+`adoptPki()` would refuse to bring back a superseded tier anywhere else.
+`keystore.restorePki()` writes the restored row as no unit's write.
+**`ensureRoot()` and `ensureScope()` run as writer 0**: other requests
+read and issue under a hierarchy built because something needed it from
+the moment it exists, so it belongs to no operation. **Key sets are not
+journalled, deliberately**: other requests sign with a new key without
+writing, and a rotation is one synchronous replace that never stops half
+way.
+
+**What no image can put back is COMPENSATED**:
+`writeScope.compensate(fn)` registers the step that undoes it. It runs
+outside every unit, after the frames are undone, newest first. A
+savepoint's commit hands it to the parent, and a commit drops it. A failure
+is STS-STORE-0199. `realms.create()` registers its own `remove()`, with
+every purge, so a realm created by an operation that is then rolled back is
+removed again. A realm that was restored or replicated is not, because no
+operation here made it. `tests/unit_pki_atomicity.js` covers each case,
+plus a cascaded issuer answered 503.
+
+### A ROW EDITED IN PLACE, AND A ROW NOT HELD HERE (#1590, 2026-12-16)
+
+**The image of a minted row is the object the map held, uncopied.** Two
+things broke it, and the store declares each at its `realms.map()`:
+
+* **`editedInPlace: true`** for a store whose callers edit the held object
+  and then `set()` it: `authn.sessions`, `authn.pendingMfa`,
+  `authn.pendingPasswordChange`, `authorization_servers.profiles`,
+  `gnap.grants`, `oauth2.cibaRequests`, `oauth2.deviceCodes`. They had
+  edited the image, so a rolled-back step-up kept its `acr`, `authTime` and
+  handle, and a rolled-back change of the signing algorithm stayed in force.
+  Such a store keeps each row's JSON as it was last set, restored or merged
+  (`noteClean()`), and the image is read from that. So an uncommitted edit is
+  no longer sent in place of the earlier operation's row either. **An edit
+  that is never `set()` is in no image** and is lost by a rollback.
+* **A key this process does not hold is not an absent key.** An on-demand
+  store's row may be in the store only, and so may a session with the
+  session window on (`beside()`, which answers from the window first). The
+  image said absent, so undoing the write journalled a DELETE: any request
+  that failed with a 5xx after touching a session read from the store ended
+  that session. Such an image is `unknown`, and its undo forgets the key
+  here and in the journal and lets the next read ask the store. Only a unit
+  that had handed its rows over still deletes it, since the row may be its
+  own.
+
+**What limits a guess or a reuse is not undone**, so it must not live in a
+row that is: a wrong emailed code is counted on the second-factor step, and
+`email_factor.ts` writes that count, and the end of a step that has used up
+its guesses, through `writeScope.independent()`. Before adding
+`editedInPlace` to a store, trace every field its callers edit for such a
+count. `tests/unit_undo_images.js`.
+
+### AN OPEN OPERATION'S ROWS ARE HELD OUT OF THE STORE (#1590 P4a)
+
+**No row of an operation that can still be rolled back reaches the
+store.** A minted key or a directory entry whose writer is an open unit
+stays on the journal and out of the take
+(`writeScope.heldBack(writer)`): `takeDisjoint()` keeps the key, and
+`withoutHeldRows()` takes the entry out of the diff and puts its DN back,
+without making the directory dirty. **It does not hold anybody else's
+wait.** A take that kept only held keys still COVERS its generation, so a
+request that wrote something else is answered. **The unit's own wait is
+the one that has to cover them**, so `writeScope.handOver(unit)` runs
+BEFORE the generation that wait targets is read. It is called at the
+barrier's three store waits (`answerHeld()`, the LDAP `answer()`,
+`commitAnswered()`) and at `persistence.flush()`, `flushMinted()` and
+`commitThrough()` when they are called from inside a unit. Each held key is
+noted again at a fresh generation, with its writer stamp kept, so a
+dropped row still refuses its unit. A unit that commits without handing
+over notes its keys again when it closes. A unit that is rolled back has
+its keys put back by its appliers, as no unit's write, and the store never
+held anything else.
+
+**Two bounds, and what they leave.** A unit held for longer than
+`MAX_HOLD_MS` (two minutes) without handing over is degraded
+(STS-STORE-0187), and its rows are then written as P1 wrote them. Realm
+fields, settings and `pki:` rows are not held: the first two are written
+whole and the third by the keystore's own queue. For those, an abort's
+restore is written back over what the store took, which is P1's
+convergence. A failure to note a held key again is STS-STORE-0200.
+`tests/unit_held_rows.js` covers the six cases and a twenty-unit race.
+
+**THREE WAYS ROUND IT WERE FOUND ON 2026-12-16 (#2767) AND CLOSED.** The
+test above covers minted stores only, so nothing held the directory to the
+rule.
+
+* **The window's rows were sent unfiltered.** On postgres every person and
+  device is `directory_window.ts`'s, and only the resident diff was asked
+  `heldBack()`. `collect()` takes the question now: a held key stays dirty
+  and pinned, and its DN goes back on the journal. **Its undo image was
+  wrong too**: `directory.entryAt()` answers null for a windowed key, on
+  purpose, so the image said every windowed entry was absent. It is read
+  through `liveEntryAt()`, or from the base the window kept (`baseAt()`),
+  and put back by `undo()`. `adopt()` cannot do that: it KEEPS a change
+  waiting for the flush, which is exactly the value being undone. An image
+  goes when its write commits or is found equal to the store's; kept, it
+  put back a value another node had since replaced.
+* **A create's claim went before its entry** (#628 again): a flush that did
+  not carry the held entry still covered its generation. The release now
+  waits for the unit's rows through `writeScope.whenReleased(fn)`, which
+  runs `fn` at the hand-over or at the unit's end, whichever is first. So
+  it must not be AWAITED inside the unit, and no door awaits it.
+  `cluster_claims.js` may not reach the write scope
+  (`tests/unit_independent_writes.js`), so a claim given back after a flush
+  asks `persistence.flushWhenReleased()` for it.
+* **A guarded write (#2503) was "held" with the store never asked.** Its
+  doors DO await the verdict inside the unit, so `guardDirectoryWrite()`
+  hands the unit over. From there the unit's rows are written before it
+  ends, and a rollback is written back over them, P1's convergence. A
+  guard on a key that another open unit has since written is decided with
+  the value under that unit's write (below).
+
+**A HAND-OVER RELEASES THE WHOLE UNIT, NOT ONE KEY.** `handOver()` is per
+top-level unit: from a guarded write on, everything the unit has written
+goes to the store with the next flush, and so does everything it writes
+AFTER that, to any key, before the unit has ended. Nothing is held for it
+again. So a unit that asks for a guard's verdict early has, for the rest of
+its life, P1's convergence and not P4a's hold: other nodes may read its
+values, and a process that stops before its end leaves them stored.
+
+**WHAT A ROLLBACK DOES AFTER ANOTHER NODE'S COMMIT (no. 4 of the #2767
+review).** It undoes only what the unit left, and never what another node
+committed since. Until 2026-12-16 the undo image was the entry as it was
+before BOTH, so the other node's values were written away, in attributes
+the unit never wrote as well. The worst case was a sign-in upgrading a
+password's hash, which is guarded and so stored early: an administrator
+resets the password at another node, the sign-in is rolled back, and the OLD
+hash came back. Now:
+
+* a change applied here goes into every undo image of its entry
+  (`rebaseDirectoryImages()`), merged as the live entry is but with the
+  sides exchanged: where both changed a single value, the COMMITTED one
+  stands;
+* a commit this node has not heard of yet is decided by the store: the
+  undo's write carries a guard for each single value it puts back
+  (`guardUndo()`), so a value replaced elsewhere is kept. A list is merged
+  by value and needs none;
+* **a rollback WHILE THE SAVE IS AT THE STORE** puts the entry back before
+  the store's answer is here, and that answer is merged with the live entry,
+  in which a difference reads as a newer change made here. So what was put
+  back is kept (`undoneSinceSent`) and brought up to the answer first
+  (`rebaseUndone()`). Until then a guarded write another node had beaten,
+  rolled back in that window, put the value from before BOTH over the
+  winner's: the old password hash, or the old service key;
+* a windowed entry is let go once it is stored, so its image remembers what
+  the unit stored (`left`) and is merged with the row as it is now.
+
+An entry the unit CREATED is still deleted by its rollback, with whatever
+another node added to it: a delete wins, as it does everywhere else. But
+only THAT entry: its undo's delete names the entryUUID (`onlyUuid`,
+`noteUndoDelete()`), and where another node has deleted it and made another
+entry at the same DN, the driver leaves the row and answers it as the
+outcome. An ordinary delete names none.
+
+**AN EARLIER WRITE IS NEVER HELD FOR A LATER UNIT'S SAKE (no. 5 of the same
+review).** A key a committed operation wrote, and a later unit still open
+wrote again, was held with that later unit, though the first operation's
+wait was answered as stored: a 200, and a crash would have lost it. The
+first cannot wait for the second, because `ready()` already has the second
+wait for the first to end. So the flush sends what the key held BEFORE the
+open unit's first write of it, which is that unit's undo image:
+`writeScope.underHeld()`, sent by `withoutHeldRows()` (resident),
+`collect()` (windowed) and `takeDisjoint()` (minted). The key stays
+journalled for the unit's own value.
+
+* A directory row is sent where that value differs from the store's. A
+  minted store has no shadow, so the frame records whether the value was
+  still owed when the unit wrote over it (`setOwed()`), and it is sent once.
+* A guard on such a write goes with the row, rather than waiting for the
+  later unit.
+* The ldif driver, which writes a realm whole, is given each held entry as
+  it was. Until this, an uncommitted value could be written to the file.
+* **A ring (`realms.arr()`) has no image and is as it was**: held with the
+  later unit.
+
+**AN IMAGE IS ONLY AS GOOD AS THE OBJECT IT KEEPS.** A map write replaces
+the value, so the object the map held is the image, uncopied. A caller that
+edits the object it read and then `set()`s it has changed its own undo
+image, and nothing is put back. `noteRefreshRotated()` did, so a refresh
+that was rolled back left its token marked as redeemed, and the retry was a
+detected replay. Set a new object. The other stores that still edit in
+place are listed on #1590.
+
+**TWO LIMITS, STATED (the review of 2026-12-16).** An UNGUARDED write that
+replaced another node's change this node had not heard of, rolled back
+during its save or after it, ends at the value before both: the store kept
+ours over theirs, last writer wins, and nothing then says theirs had been
+there. A write that must not lose another node's is guarded. And a COMMIT
+whose reply is lost though the database kept it, with the unit rolled back
+in that window, where reading it back does not decide it either (P5, in
+doubt): the store can hold the rolled-back value while memory holds the old
+one, and the retry finds nothing to send.
+
+`tests/unit_held_directory.js` and `unit_held_rows.js` cover all of it, each
+part with a race.
+
+### A PAGE OF THE CHANGE LOG ENDS WHERE ITS TRANSACTIONS END (#1590 P6, part 2)
+
+A unit's rows commit together (P4a) and become visible together. The
+applier read the log in pages of 500, though, and a page could stop
+inside one transaction. The other node then applied half of the unit and
+served requests before applying the rest a page later.
+
+* **A full page is extended** (`persistence_replication.js`,
+  `extendToGroupEnd()`) to the last row of every transaction it holds rows
+  of, using `sts_changes.txn` (P5). The rows in between are taken in seq
+  order, as the next page would take them. Concurrent transactions draw
+  interleaved sequence numbers, so a transaction brought in by the
+  extension can reach further still; it is followed too, until no new one
+  appears.
+* **The driver's `changesThroughGroups(after, groups, limit)`** answers
+  everything after `after` up to the highest seq of those
+  `(origin, txn)` pairs, searching at most `limit` past `after` by the
+  primary key. That is why `txn` needs no index. It is one Knex statement,
+  valid on both engines. A cell's log reaches the cell database through
+  the cells driver's default forwarding, as `changesSince()` does.
+* **The extension stops at GROUP_EXTEND_LIMIT** (ten pages). A page that
+  was not full is never extended, because a transaction is visible whole
+  or not at all. A row with no number is not part of any transaction
+  group. If the extension fails, the page is applied as read.
+* **Not done: applying a page in one synchronous turn.** Each applier
+  still reads its own row from the store asynchronously, so a request can
+  run between two rows of the same page. Doing it needs every applier
+  split into a read step and an install step, which is a separate change.
+  What this change guarantees is that every row of a transaction that had
+  COMMITTED when the page was read is in the same page and is applied in
+  one pass of it. **A transaction still committing when the page is read
+  is not covered** (review of #2907): its early row is a hole in that page
+  and its late row is in a later one, so it is applied in two passes, as
+  before. The hole re-check does not extend the group; doing so is a
+  separate change.
+* `replication.groupsExtended()` counts the extended pages. It is kept out
+  of `status()`, whose API answer is a closed model.
+  `tests/replication_txn_groups.js` covers the cut transaction,
+  interleaved transactions, a driver without the call, a page that was
+  not full, a failed extension, and 4,000 rows of interleaved
+  transactions from three origins. Against the old module, five of its
+  seven checks fail.
+
+### A COMMIT WHOSE ANSWER WAS LOST IS RESOLVED BY READING (#1590 P5)
+
+**A COMMIT can fail after the server has done it**: the connection drops,
+or the server shuts down, between the commit and its answer. Until P5 the
+driver took every failed COMMIT as rolled back. The operation then
+answered "failed" about writes that might be in the store, and #351's
+retry wrote them again. That is harmless for an upsert, but wrong for an
+operation that told its caller it had failed.
+
+* **Every transaction has a number**, written as `sts_changes.txn` (schema
+  version 35, nullable, on both engines) on each change row it records. It
+  is origin-local: a random epoch drawn at each start (`TXN_EPOCHS`, in
+  the high bits) and a count below it. A stable origin is taken back after
+  a restart, and a clock-based start could repeat a number still in the
+  log on a host whose clock went back, settling a lost COMMIT on the
+  earlier run's row (review of #2906). No engine transaction id is needed,
+  which is why MariaDB takes the same column. **A set
+  `persistence.changeLogRetentionS` is never under 60 s**
+  (`CHANGE_LOG_RETENTION_FLOOR_MS`), so the trim cannot remove the row
+  before it is read back.
+* **Only a failure with no rollback SQLSTATE is asked about**
+  (`commitOutcomeUnknown()`). That covers no SQLSTATE at all (the socket
+  failed), class 08, 57P01–57P03, 57014, MariaDB's 70100 and its `fatal`. A
+  serialization failure or a deferred constraint at COMMIT is the server
+  saying it rolled back, and goes on as before.
+* **`commitOutcome()` reads it back** on the pool, in TWO autocommit
+  statements: first whether the server process that ran it
+  (`pg_stat_activity`, `information_schema.PROCESSLIST`) is still there,
+  then the transaction's change row. One statement read the log in a
+  snapshot from its start and the process list later, so a COMMIT that
+  finished and whose process left in between read "not found, gone":
+  rolled back, for a transaction that committed (review of #2906,
+  `tests/commit_outcome.js` B2). Read after the process is seen gone, the
+  row's absence is the answer:
+  * Found means it committed (STS-STORE-0207). It is settled exactly as a
+    commit: counted, announced, and the save resolves. The broken
+    connection is discarded.
+  * Not found with the process gone means it rolled back. The original
+    error goes on.
+  * Not found with the process still there is asked again, five times
+    200 ms apart, because a COMMIT the server is still finishing must not
+    be read as rolled back.
+  * Unreadable, still undecided, or a transaction that recorded no change
+    row is **in doubt** (STS-STORE-0206). The error is marked `inDoubt`
+    and the flush keeps its rows and writes them again (#351), which is
+    rcbj's Q2 answer for this case. **A unit is not rolled back over it**:
+    the unit committed in memory, and only a permanent data error drops a
+    unit's writes; an in-doubt error is never one (`commit_outcome.js` D).
+* **A connection pooler or proxy between this service and the database
+  (PgBouncer, RDS Proxy, MaxScale) is not supported for this**: the
+  server process the driver names is the pooler's, so "still there" means
+  nothing, and a rolled-back COMMIT could read as in doubt or worse.
+* **A store at version 34 is brought to 35 BEFORE the first 35 node
+  starts** when the application role may not ALTER (the least-privileged
+  arrangement): the owner runs `upgrade-1.1.0.sql` (or `schema.sql` again)
+  first. A role that may ALTER adds the column at open; older nodes ignore
+  it, and their rows carry no number.
+* **Not yet covered**: the minted flush's single statement outside a
+  transaction writes its change rows with `txn` NULL (choice (b) brings
+  it inside), and the applier does not group by `txn` yet (P6 part 2).
+* **MariaDB gained its first added column.** `schema_mariadb.SCHEMA_COLUMNS`
+  comes from the model's `added`, as PostgreSQL's does, and
+  `open_mariadb.addColumns()` adds it, so a store built from the 1.2.0
+  develop schema needs neither script. Both `upgrade-1.1.0.sql` files add
+  it and record version 35.
+* `driver.commitOutcomes()` counts the questions and their three answers.
+  `tests/commit_outcome.js` covers the number on every row, committed,
+  rolled back, a live process then in doubt, an unreadable store, a
+  rollback SQLSTATE not asked, twenty lost answers at once (each resolved
+  by its own number) and the schema. Against the old driver, seven of its
+  twelve checks fail.
+
+### THE REALMS, THE SETTINGS AND THE DIRECTORY OF A FLUSH ARE ONE TRANSACTION (#1590 P4a, part 2)
+
+**rcbj's choice (a) of 2026-12-14.** A unit whose writes span the realm
+registry, the settings and the directory reached the store in up to three
+transactions. A failure between two of them left part of the unit committed
+and the rest waiting for a retry. The PostgreSQL driver's `saveTogether()`
+now sends all three in one `withTransaction()`. `saveDirectory()` takes a
+`before(client)` that runs the realm and settings rows first in its own
+transaction, in the order the steps commit them (realms before the
+directory, for the restore's reason above). A deadlock retry runs them
+again with it.
+
+* **`flush()` builds the directory's payload once** (`prepareDirectory()`)
+  and calls `sendTogether()` before the steps. When it commits, each step
+  only SETTLES: the shadows advance, the frames are released and the
+  outcomes are applied, in the steps' order and after the one COMMIT. A
+  flush that fails therefore settles nothing, and the next one sends all
+  three again.
+* **Only when two or more parts have rows.** One part alone is already one
+  transaction and goes as it always went.
+* **A permanent data error falls back to the steps** (STS-STORE-0205, a
+  warning). The steps isolate one poison row (#1391) or one request's rows
+  (#2454). **The merges of rows another node changed are OUTSIDE the one
+  transaction**: `mergeLostRows()` runs them after its COMMIT, each its own,
+  so an error there arrives after the rest committed, and the steps write
+  those rows again, which an upsert makes harmless.
+* **Sealed like the two saves** (`sealed_settings.wrap()` wraps
+  `saveTogether()` too, the realms' rows and the settings' map and delta):
+  without it a flush that held a secret setting and a directory write
+  wrote the secret in the clear (#222). `tests/sealed_settings.js` H.
+* **`persistence.atomicUnits` off turns it off**, the way back to the
+  separate steps (`tests/flush_one_transaction.js` G).
+* **The realm and settings rows are written in id and key order**, because
+  they stay locked for the whole directory write, and two nodes taking
+  them in opposite orders could deadlock.
+* **MariaDB has it since P4b** (next section). **The cells driver does not
+  offer it.** The cells driver deletes the copy it would forward to the
+  cell, which would put global rows into the cell database. Cross-tier
+  atomicity is rcbj's Q5, a compensating rollback.
+* **Choice (b) is done since 2026-12-18** (next section but one): the key
+  rows waiting in the process and the minted batch ride the same
+  transaction.
+* `persistence.togetherStats()` counts the flushes committed together and
+  those that fell back. `tests/flush_one_transaction.js` covers one
+  BEGIN/COMMIT, the single part, a failed COMMIT, the fallback, the driver
+  and ten flushes raced. Against the old flush, A, C and D fail. Its
+  database double ignores BEGIN and ROLLBACK, so C proves what the flush
+  settles and sends again, not what a server would roll back.
+
+### THE SAME ONE TRANSACTION ON MARIADB (#1590 P4b)
+
+**Until P4b a MariaDB flush was up to three transactions**: `saveTogether`
+was `undefined` wherever the portable statements run, so `sendTogether()`
+found nothing to call. The same was true of PostgreSQL under
+`persistence.sqlDialect=portable`. Both use it now, and nothing is copied:
+`saveTogether()`, `withTransaction()`, the fence, the change rows' number
+and `commitOutcome()` are the one driver's. `store_portable.js` offers
+`realmsOn(client, …)` and `overridesOn(client, …)`, which its `saveRealms()`
+and `saveOverrides()` also run, and `saveDirectory()` runs `before(client)`
+ahead of `directory_portable.js`'s `flushBody()`.
+
+* **The session is READ COMMITTED** (`knex_store.js`, `MARIADB_SESSION`), not
+  InnoDB's REPEATABLE READ, so the locking reads take no gap locks for an
+  ordinary search. A unique-key check still takes them.
+* **A deadlock (1213) or a lock wait timeout (1205) runs the whole body
+  again**, four tries in all, as the directory's flush always did. 1213 has
+  already rolled the transaction back on the server; 1205 has undone only its
+  statement, and the driver's ROLLBACK takes the rest. **No statement in the
+  body may catch either and go on**: after a 1213 its next statement would
+  commit on its own. Nothing outside the body changes before the COMMIT:
+  the claims are released in it, and `flush()` settles after it.
+* **THE REALMS ARE WRITTEN IN ID ORDER AND THE SETTINGS IN KEY ORDER, ON BOTH
+  ENGINES** (`realmUpserts()`, `overridesOn()`). A process's own order is its
+  registry's, so two nodes locked the same rows in opposite orders. In short
+  transactions that was rare. Held through the directory's writes, four
+  writers met 120 deadlocks in 320 flushes, and five flushes ran out of
+  tries. In one order the same load met none.
+* **A DN too long for MariaDB's key (STS-STORE-0140) falls back to the
+  steps** too. The driver refuses it before sending, on every try, so the
+  realms and settings beside it would never have been stored.
+* **SQLSTATE 70100** (a statement or connection killed) at COMMIT leaves the
+  outcome unknown, like PostgreSQL's 57014 and 57P01, and is asked about.
+  What the asking can tell depends on what was killed (the review of
+  #2912). A change row found is committed either way. Otherwise, after
+  `KILL CONNECTION` the server process is gone and the answer is rolled
+  back; after `KILL QUERY` (or `max_statement_time`) the connection is
+  still in the process list, so a COMMIT that did not land is **always in
+  doubt**, never rolled back, and its writes are written again. That is
+  the safe answer, and the one cost is the STS-STORE-0206 line. No test
+  kills a live MariaDB statement: the double answers the process list as
+  it is told to, which is what `commit_outcome.js` uses.
+
+**Measured on MariaDB 11.8 (2026-12-16)**: two, four and eight writers in
+processes of their own, three runs of 80 flushes a writer in each of four
+patterns, beside other work on one laptop. All 13,440 flushes of each kind
+committed. The one transaction met 19 deadlocks and the steps 105, with no
+1205, and no flush in one transaction needed more than two tries. Writers
+with realms of their own are faster than the steps (median p50 14, 16 and
+20 ms against 20, 22 and 27): one COMMIT, not three. **Writers on the SAME
+three realms are slower** (33, 53 and 82 ms against 28, 38 and 65), because
+the first realm's row is held through the directory's writes and the flushes
+queue behind it. That is the price of the one transaction.
+
+`tests/flush_one_transaction_mariadb.js` holds it over
+`tests/tools/mariadb_double.js`, which holds rows, locks and rollbacks.
+
+
+### THE KEY ROWS AND THE MINTED ROWS RIDE IT TOO (#1590 P4a part 2 (b), 2026-12-18)
+
+**rcbj's choice (b) of 2026-12-14, measured against P0 first as he asked.**
+Until this, a key row (`sts_keys`, through `mergeKeys()`) was a transaction of
+its own, about ten round trips (BEGIN, the fence, the locking read, the write,
+the change row, COMMIT) holding a pooled connection while the row lock was
+waited for, and the minted batch was a statement of its own after the
+flush's COMMIT. The pool running dry under a certificate-authority rebuild
+storm, which is what opened #1590, was these key rows.
+
+* **ONE QUEUE OF KEY ROWS PER PROCESS, ONE TRANSACTION AT A TIME**
+  (`persistence_postgres.js`, `queueKeyRow()`). A merge is queued and
+  answered after the COMMIT that carried it. What waits when the queue's
+  transaction starts goes in it, in realm order (the same order on every
+  node), and what arrives meanwhile waits for the next. Key rows never hold
+  more than one connection beside the flush's, so `withKeyWriteSlot()` (the
+  cap of 2026-11-10) is gone. Both engines: `store_portable.js`'s
+  `mergeKeysOn()` is the portable body.
+* **ONE ROW CANNOT FAIL THE OTHERS.** A merge that throws, or a row inserted
+  and removed under the merge twice (STS-STORE-0050), is that row's answer,
+  and the rest commit. A STATEMENT that fails aborts a PostgreSQL
+  transaction, so a group that fails is sent again one row per transaction,
+  which is what it was before.
+* **A FLUSH TAKES WHAT IS WAITING** into its own transaction, after the
+  realms and the settings and before the directory: the order of every
+  transaction that holds more than one of them is realms, settings, keys,
+  directory, minted. The waiting key rows count as a part, so a flush with
+  only a directory write and key rows waiting goes as one transaction. A
+  flush that fails gives its key rows back to the queue, whose own
+  transaction writes them — one whose COMMIT went through and whose
+  lost-insert merges after it failed included, so a key row can be written
+  twice (a merge: the same row), and a data-key row then reserves a second
+  block of its encryption count. **Key rows join a flush only when they are
+  waiting as it starts**: a unit's key rows are not promised its
+  transaction, so this is a cost measure, not a part of the unit's
+  atomicity.
+* **THE MINTED BATCH JOINS WHEN IT CAN BE HANDED STRAIGHT OVER**
+  (`minted.joinable()`, `minted.flush({ via })`): nothing else of it is in
+  flight or waiting in an open batch, so the take neither waits for a slot
+  nor joins a batch, and a flush never waits for another minted save. The
+  minted module sends nothing itself then; it is answered with the
+  transaction's answer or its failure, which it handles as the driver's: a
+  permanent data error isolates its poison rows in transactions of their
+  own, anything else journals the batch again. A batch that cannot join, and
+  a minted write with nothing else to send, go as they always went, the one
+  statement. `persistence.togetherStats().mintedJoined` counts the joins.
+* **What the old argument for a separate minted write said, and why it no
+  longer decides**: "a failed session write rolling back a directory change
+  that succeeded" is a unit's rows committing together, which is #1590's
+  point; and "the audit log inside the transaction" is not so, since the
+  audit log has its own store (#1616).
+* **The cost is the one the design named**: a realm's `sts_keys` row is held
+  for the whole flush transaction when the flush carries it. Measured, it
+  did not show (below).
+
+**THE MEASUREMENT** (`tests/tools/store_cost_bench.js`, which is P0's
+method as a tool): one product-mode service with every request in the front
+process, PostgreSQL 18 over TLS, a fresh database for each run, develop's
+four persistence files swapped in for the run before. Counts are
+`status().flush`'s, over the operation.
+
+| Operation | Key rows: transactions / round trips / hold ms (before → after) | Pool wait of everything else (before → after) |
+|---|---|---|
+| realm create ×3 | 67 / 670 / 2880 → 38 / 386 / 2790 | 448 → 319 ms |
+| pki/build, 3 realms at once | 23 / 230 / 724 → 18 / 192 / 413 | 276 → 10 ms |
+| storm: 10 rounds of 3 rebuilds + 20 tokens | 243 / 2430 / 8469 → 108 / 1224 / 4160 | 50.9 → 48.0 s |
+
+Deadlock retries 0 in both; no 503, no STS-STORE-0002 in either. The
+rebuild's latency was unchanged within noise (p50 895 → 915 ms, p95 1012 →
+994 ms), and so was a token's (p50 348 → 331 ms). **What still waits for the
+pool is not key rows**: the `other` statements (claims, counters, reads,
+the change-log pull) are most of the storm's pool wait, before and after,
+and are a sizing question of their own (#1590's item 5, `poolMax()`).
+
+`tests/key_rows_one_transaction.js` reproduces the storm in process (twelve
+key rows on a held lock, a pool of two, a short wait: the old arrangement
+fails with knex's own "Timeout acquiring a connection", this one lends the
+flush its connection) and holds the realm order, the per-row answers, the
+row-by-row resend, and the flush carrying key rows and minted rows.
+`tests/flush_carries_minted.js` holds `persistence.js`'s half: one BEGIN and
+COMMIT for an entry and a minted row, a minted row alone as before, a failed
+COMMIT journalling it again, and `persistence.atomicUnits` off.
+
+### WHAT AN OPERATION SENDS LEAVES ONCE IT COMMITS, AND A ROLLBACK IS RECORDED (#1590 P6)
+
+**An outside party hears of an operation only once the operation stands.**
+Every outbound path that a request queues starts its first attempt through
+`writeScope.afterCommit()`. A rolled-back operation's queued row goes with
+it, and its attempt never runs. Outside a unit, which covers a sweep, a
+retry timer and a job, the attempt starts at once.
+
+**Work that goes on after its operation's end follows the operation** (the
+#2767 review, no. 6). A signature can finish after the rollback. An
+`afterCommit()` asked for then is dropped, and after a commit it runs at
+once; a savepoint's answer is that of the unit around it.
+`writeScope.rolledBack()` is for a caller that does more than send. Past
+`MAX_HOLD_MS` an ended unit is nobody's, because a connection or a timer
+first opened in a request inherits its context for good.
+
+**An effect, a compensation and a release each run in the trust realm they
+were asked in** (no. 7), not in the one the unit happens to end in.
+
+* **Mail**: `Mail.dispatch()` (P1).
+* **Back-channel Logout Tokens, CIBA notifications and provider
+  commands**: `OutboundDelivery.dispatch()`, the queue all three share.
+* **Outbound SCIM**: `ScimClients.deliverSoon()`'s sweep.
+* **SET pushes**: `SharedSignals.transmitNow()`. The answer says the SET is
+  queued (`deferred: true`).
+
+**An operator's own SSF send pushes at once** (`now: true`), with its unit
+committed first and none open during the push (`outside()`, below). These are the
+verification event, a status change's `stream-updated`, the console's
+transmit, a CAEP or RISC event emitted by hand and an announcement. The send
+is the whole operation, and its answer reports whether it arrived. The last
+three were missed at first, and `caep/emit` to a push stream answered 500:
+`deferred` is no member of that answer's model (STS-API-0139), so the
+operation was rolled back and nothing was sent. `tests/unit_outbox.js` holds
+exactly those sites, so a new one has to be argued there, and
+`tests/ssf_operator_emit.js` sends them over HTTP. **A RISC event ANOTHER
+operation raises through the same door waits for it**: an emergency key
+rotation passes `riscAction()` `{ raised: true }`.
+
+**What became of a push is no operation's**: the stream's `push`, `held`,
+`failing` and `dead` lines and its run of failures are written by
+`touchAside()`. A push made inside an operation wrote the stream's row again
+afterwards, so of twenty emits at once to one stream some were answered 503
+for an event that had been delivered.
+
+**A rolled-back operation is recorded once.** The audit rows of its steps
+stand, because an attempt is a fact. So `abortUnit()` tells
+`onRolledBack()`'s listener about each top-level unit that had written.
+`audit.js` writes ONE `persistence.unit-rolled-back` row naming the
+operation and the reason, with the doom's code or STS-STORE-0201. A unit
+that wrote nothing writes no row.
+
+**Not yet here**: the replication applier's `txn` grouping (it needs P5's
+column), and the protocol job.
+
+### NO UNIT IS OPEN AROUND A CALL THAT CHANGES SOMETHING ELSEWHERE (#1590)
+
+**rcbj, 2026-12-16: "Our local database transaction shouldn't have a remote
+call wrapped up in it."** A request's unit is in memory and holds no
+database transaction: the row locks and advisory locks are inside the
+drivers' own flush, claim and merge transactions, and a merge callback runs
+synchronously under its row lock, so it can await nothing. What a unit
+around a remote WRITE does cost is the rollback: the partner keeps what
+this service has forgotten. So a write at another party takes one of three
+shapes, and `write_scope.js` offers one call for each.
+
+| Shape | When | Sites |
+|---|---|---|
+| `afterCommit(fn)` | the operation's own answer does not depend on the call | every queue above, the GNAP push finish, the AuthZEN callback, a forwarded CSP report, an `AUDIENCE` provider-command run, an XACML PEP nudge |
+| `outside(name, fn)` | the answer reports the call, and nothing has to be undone if what follows fails | an operator's SSF push, verification, status and subject calls, the console's test message, a secret pushed to a destination, the PEP sync |
+| `checkpoint()`, through `remote_intents.perform()` | the call MAKES, replaces or deletes something at a partner | federation registration, the three SSF stream acts, and at ANOTHER CELL (rcbj's Q5, 2026-12-17) GNAP's grant pull and PAR's hand-over |
+
+* **`outside()` commits what the unit has written, closes it, runs the call
+  with no unit, and opens the SAME unit object again** under a fresh id, so
+  the door that holds it needs no change. A commit that fails dooms the
+  operation, and the call is not made (STS-STORE-0210). It is refused inside
+  a savepoint, which cannot be committed before its parent
+  (STS-STORE-0211). With no unit, with atomic units off and in memory mode
+  the call simply runs. A unit that was degraded stays degraded. A unit its
+  door has already answered (`answered()`, called by every door in
+  `cluster_barrier.js`) is not opened again behind the answer.
+* **`insideUnit(what)` is the guard every funnel asks** before it sends a
+  write: with a unit open it logs STS-STORE-0212 and the call is not sent.
+  `federation_http.ts` refuses every method but GET and HEAD that way. A
+  POST that stores nothing anybody must undo (a token request, a PAR, a PDP
+  question) says so with `exchange: '<what it is>'`.
+* **`remote_intents.js` is the durable half.** It writes the intent, calls,
+  writes the handle that undoes it, and settles in a second unit that also
+  deletes the row, so a row left always means a result NOT recorded here
+  (#2919's review). Its header argues the order, the claim, the lease and what no
+  order can close. Recovery is the cluster job
+  `persistence.remote-compensate`, and one that cannot succeed ends as
+  STS-STORE-0213 with a `persistence.remote-compensation` audit row.
+
+**A new outbound call owes a row in `tests/outbound_calls.js`**, which
+scans the source for them and fails on one it does not list. A new call that
+makes something at a partner owes a `remoteIntents.define()` with a
+`recover()` that asks first whether the result stands here.
+`tests/unit_checkpoint.js` holds the primitive and the crash, and
+`tests/unit_remote_acts.js` the sites.
+
+**A secret pushed to a destination (#221) has no compensation.** The push
+goes before the commit because #2220 chose that order: the destination never
+lags a password that is in force here. If the commit after it fails, the
+destination holds a password this service did not keep, and the next
+rotation replaces it.
+
+
+### ONE ITEM OF A MULTI-STEP JOB IS A UNIT OF ITS OWN (#1590 P7)
+
+**A scheduler run stays writer 0** (rcbj's Q6). A sweep's rows are
+independent, and *No lost revocations* wants one poison row to lose only
+itself. But an item that takes several steps is `writeScope.item(name,
+fn)`: a unit of its own, undone when `fn` throws or answers `{ ok: false }`.
+A commit the store refuses, because the item wrote on top of a unit that
+was rolled back, answers `{ ok: false }` with the cascade's code and is not
+a rejection, so the job goes on to its next item.
+
+| Job | The item |
+|---|---|
+| krbtgt rotation | `rotateKrbtgt()`: an entry made and then a key it could not store |
+| Kerberos service keys | each `rotateServicePrincipal()` |
+| CA renewal | each `renewCaCertificate()`, tier by tier |
+
+**A ROTATION OF A REALM'S KEY SET IS NOT AN ITEM** (the #2766 review, no.
+2): the signing rotation, the credential signers and the request-decryption
+keys. `keystore.replaceKeySet()` puts a set in use, queues its row and
+publishes its keys at once, and none of it is a unit's write, so an item
+round it undid nothing while this file said it did. **None needs one since
+#2781**: each rotation makes every key first, builds the new set on one
+copy and offers it once (the credential signers join every family in one
+write), so a refusal at any step writes nothing at all and the realm keeps
+the set it had (`common/CLAUDE.md`, *One rotation is one generation*).
+
+**The service-account rotation is not an item.** It pushes the new password
+to its destination first and commits it second (3cd/3ce). Undoing the
+commit after the push would leave the destination holding a password the
+directory does not, and its own `failed()` records are what must stand.
+`tests/unit_job_items.js` holds the item semantics, these sites, and a real
+krbtgt and a real signing rotation refused; `unit_held_directory.js` (N)
+three service keys rotated as items with one beaten by another node.
+
+**Not yet here: cells across tiers** (rcbj's Q5, a compensating rollback of
+the cell half). It needs one transaction per tier's flush, which is P4a's
+second part.
+
 ### A REALM OR SETTINGS VALUE THE COLUMN CAN NEVER HOLD (#1463, 2026-11-09)
 
 **The realm and settings save runs ahead of the directory and the minted rows,
@@ -1332,10 +2622,14 @@ gate allows, so the outage passed as a clean cell.
 `checkOverride()` and `realmTextErrors()` refuse such text at the door
 (STS-CORE-0167). `saveRealmsIsolated()` and `saveOverridesIsolated()` are the
 backstop: each part its own transaction, the value that cannot commit dropped
-(STS-STORE-0169), the shadow advanced past it, and a non-permanent error thrown
-to the flush's retry. The fuzz kit now reads `/admin-api/persistence` when a
-cell ends, and a store still failing fails the cell.
-`tests/unstorable_text.js` holds it.
+(STS-STORE-0169) and kept out of the shadow, so the next flush sends it again,
+and a non-permanent error thrown to the flush's retry. A realm drop is per
+field and a settings drop per key. A request that owns a field of the delta
+is the exception in the section above: that request's fields are one save,
+and a permanent failure puts them back. The fuzz kit now reads
+`/admin-api/persistence` when a cell ends, and a store still failing fails
+the cell.
+`tests/unstorable_text.js` holds the writer-0 backstop and that exception.
 
 ### ONE MINTED FLUSH PER KEY, OR THE OLDER VALUE CAN WIN (2026-09-13; #877)
 
@@ -1392,11 +2686,99 @@ interaction reference the approval wrote (STS-GNAP-0135). A non-covering take
 now chains until its held keys have gone out, and a chain that finds the
 journal empty with saves still out (another caller's save took its key)
 waits for them, as does `flush()` with nothing journalled beside an unsent
-batch. Those are the rare paths; a covering take still waits only for its
-own save. `tests/minted_flush_order.js` section 3a. `stop()` still waits for every save already sent,
+batch. Those are the rare paths. `tests/minted_flush_order.js` section 3a. `stop()` still waits for every save already sent,
 including an older disjoint one a covering second batch did not.
+
+**AND A COVERING TAKE WAITS FOR THE OLDER SAVES THAT TOOK AFTER ITS CALLER
+ARRIVED (#1923, 2026-11-20).** A covering take emptied the journal at its own
+generation, so a key journalled at or below the target that is not in it is
+committed or in an OLDER save still out — and one request journals across
+several turns. The token endpoint notes the access token's
+`oauth2.grantIssued` row, awaits the refresh token and the ID Token, then
+writes the grant; another request on the worker answering in between flushed
+the token rows, the grant went out in a second save that covered the answer,
+that save committed first, and the answer and its ticket were released
+(`announceAnswered()` names the ticket at the answer). The worker that served
+the DELETE caught up to a store holding the grant and none of its tokens:
+"0 token(s) revoked with it", `sts_grant_management` in run #532's mariadb
+mode, where a minted flush is a locking, retryable transaction that outlasts
+a later one. `flushThrough(target, since)` now also waits for every save still
+out whose take (a non-covering one's read) is above `since` and below the
+chosen save's; `persistence.commitThrough(target, since)` passes the minted
+half of `since`, and `cluster/cluster_barrier.js` passes the request's
+arrival position, so a save taken before the work arrived — #877's case, the
+queue a sign-in paid — is still not waited for. A caller with no arrival
+waits for every older save still out, which is only slower.
+`tests/cluster_barrier_throughput.js` section 2b.
 **Two different processes writing one key is untouched** and is still
 last-writer-wins, as above.
+
+**A FLUSH THAT TAKES NOTHING, WITH NO SAVE OUT, ANSWERS AT ONCE (run #551).**
+The gate `flush()` hands a caller whose keys are all in a save
+(`deferUntilSlot()`) is woken only by a save finishing. The realm-removal
+handler dropped a removed realm's keys and left the handle's EMPTY map in the
+journal, so `dirty()` said there was work, the take found none, and with no
+save out the gate never woke. `persistence.js`'s flush awaits the minted one,
+so its `flushing` never cleared, and `applyDirectoryChange()`, which waits on
+that flush for a key it carried, held the change-log pull for ever: in run
+#551's cluster mode a request worker on node b stopped catching up at
+22:16:21Z, one second after `sts_worker_pools` removed its realm (the removal
+arriving from node a, so nothing else was journalled here), and every
+read-your-write request it was routed was refused (STS-WORKER-0053, its
+STS-STORE-0039 naming one directory row "for" ever-growing milliseconds) for
+44 minutes, until the suite restarted the cluster. The handler now deletes an
+emptied handle, and `flush()` answers "nothing journalled" when a take finds
+nothing and no save or batch is out. `tests/minted_removed_realm_flush.js`.
+
+**AND THE WAIT ON ONE'S OWN FLUSH IS BOUNDED, WHATEVER HOLDS THE FLUSH
+(#1934).** #1933 fixed that cause; any other flush that never settles would
+wedge the pull the same way, silently. `applyDirectoryChange()` now waits
+through `waitForOwnFlush()`:
+
+* **The bound is `workers.readBarrierTimeoutMs`**, read at each wait. No save
+  has a timeout of its own to borrow — the driver bounds a connection and a
+  pool slot, never a transaction — so the bound is the point past which the
+  wait has already cost every read-your-write request its whole wait: a
+  flush still out then is the wedge, not a slow save.
+* **Past it the apply rejects with `STS-STORE-0176`, and the PAGE fails, not
+  the row.** Every other applier failure is the row's (STS-STORE-0042) and
+  that row is never applied again; `persistence_replication.js` rethrows
+  this one, so `highest` does not move and the next pull reads the same rows
+  (a row held for its realm is held again). If the flush has settled by
+  then, they apply. One error line a flush, however many pulls wait it out;
+  the pull's own STS-STORE-0038 is debug for this code.
+* **A request worker asks to be replaced**, once, over the worker channel
+  (`{ replaceWorker }`, `reportLag()`'s arrangement); `common/CLAUDE.md` has
+  the front process's half. The replacement restores from the store and
+  follows the log from there, so the rows this worker could not apply reach
+  it. The front process has nobody to replace it: its pulls go on failing a
+  bound at a time, and the line says so.
+* **SLOW IS NOT STUCK (the #1934 follow-up, 2026-11-23).** The ask waited
+  for nothing but the first bound, and the front ended the worker 8 s after
+  it: a flush whose statement was only slow (a lock held for a minute, a
+  failover) was killed mid-commit, and this worker's unflushed writes — a
+  revocation among them, which rcbj's rule says is never lost — with it.
+  So the ask (STS-STORE-0177) waits until the flush has been out
+  `OWN_FLUSH_STUCK_FACTOR` (4) bounds since it began (`flushingSince`), and
+  carries `flushing: { since, giveUpAt }`, `giveUpAt` being
+  `OWN_FLUSH_HARD_FACTOR` (10) bounds after it began. The worker's drain
+  waits for that flush to land or fail before it exits
+  (`settleOwnFlush()`, called by `request_worker.ts`'s `releaseThenExit()`,
+  which until then exited 2 s after its listener closed whatever was in
+  flight), and the front does not end it before `giveUpAt` plus its own
+  8 s. Past that the flush has had no answer from the driver for 5 minutes
+  by default and is abandoned, said as STS-WORKER-0057. Factors of the
+  bound rather than settings, so a stack that shortens the bound shortens
+  them with it.
+* **The STS-STORE-0039 line says it**: the directory applier carries
+  `ownFlushWait()` beside itself (the `prepare` arrangement), and the line
+  names the entry, how long the apply has waited on this process's own flush
+  and the bound — or, between two pulls, that the latest apply ran out and
+  the flush is still out.
+
+`tests/own_flush_wait_bound.js` holds a flush open at its COMMIT over
+`cluster_lww_stores.js`'s double and asserts all four, then lets the flush go
+and shows the other node's row applied.
 
 **`stop()` WAITS TOO, AND THAT MOVED A TEST ORDERING.**
 `appconfig_persistence.js` calls `persistence.stop()` without awaiting it, and
@@ -1478,12 +2860,14 @@ sections 2 and 4.
 
 **AND AN OBSERVATION IS COUNTED APART (2026-09-15, #46).** A store declared
 `observation: true` at `realms.map()` (`common/realms.js`) holds tallies of what
-requests did — `xacml_monitor.counters` is the one — and `persistence_minted.js`'s
-`note()` counts its keys in `observedGeneration` as well as `generation`, cached
-per handle because `note()` is on every store write. `writeGeneration()` carries
-it as `observed`; the barrier subtracts it before asking whether a request WROTE
-(`cluster/CLAUDE.md`, *What the barrier cost*). The rows are journalled, flushed
-and replicated exactly like any other; only the barrier's question changes.
+requests did — `xacml_monitor.counters`, and since #1882 a remote PEP's
+last heartbeat, `xacml_pep_registry.liveness` (`xacml/CLAUDE.md`) — and
+`persistence_minted.js`'s `note()` counts its keys in `observedGeneration` as
+well as `generation`, cached per handle because `note()` is on every store
+write. `writeGeneration()` carries it as `observed`; the barrier subtracts it
+before asking whether a request WROTE (`cluster/CLAUDE.md`, *What the barrier
+cost*). The rows are journalled, flushed and replicated exactly like any
+other; only the barrier's question changes.
 `tests/cluster_observation_counters.js` section 2.
 
 **AND `syncNow()` NO LONGER READS THE LOG'S HEAD.** A pull that STARTED after the
@@ -1539,7 +2923,166 @@ line says whether it was a prepare or another task taking the loop at a
 turn, which the old line could not. `tests/read_barrier_slow_apply.js`
 holds the split.
 
-**`audit.events` IS STORED IN SEGMENTS OF 32** (`realms.arr({ segment })`,
+## The audit log, append-only (#1616, 2026-11-24; ASVS 5.0.0 16.4.2)
+
+**Every audit event is ONE sealed row of `sts_audit`, where the application
+role holds INSERT and SELECT and nothing else.** Until then the ring was the
+segments below, in `sts_minted`, which that role may UPDATE and DELETE like
+any minted row: the keyed chain on each row (`common/CLAUDE.md`, audit) said
+a row had changed, and nothing prevented it. rcbj's decisions are on the
+ticket; what a reader of this directory needs:
+
+* **`audit_store.js` is the store; `audit_portable.js` its MariaDB
+  statements.** `common/audit.js`'s ring is now this process's events in
+  memory (`realms.arr()` with no `persist`), each one also queued by
+  `audit_store.append()` and written a turn later with the rest of its
+  burst, `INSERT … ON CONFLICT DO NOTHING` (`INSERT IGNORE` on MariaDB): a
+  retried write or a second copy needs no UPDATE. A refused write is kept
+  for the next, to a bound (`STS-AUDIT-0018`). **So is a refused SEAL**
+  (ASVS 5.0.0 11.3.4, no encryptions held under the data key): a flush
+  reserves its burst's encryptions per realm first, seals in order, and
+  stops at the first refusal; that row and every one after it go back to
+  the head of the queue, and the flush is asked for again when the
+  reservation lands (`flushWhenEncryptionsArrive()`, a promise, not a
+  timer). A row's `seq` and chain checksums are set when it is recorded,
+  so the row written later is the same row, once. The first start's copy
+  of the old ring (`insertRows()`) is refused whole after a few rounds
+  rather than written in part, so the segments stay for the next start.
+  `tests/audit_append_only.js` H. `audit.fresh()` reads the
+  realm's newest `audit.maxEvents` rows, every process's, and `merged()`
+  shows them beside this process's own, each once by (origin, seq).
+* **ACTIVE EXACTLY WHERE MINTED STATE PERSISTS** (`persistence_minted`'s
+  `enabled()`), on a driver with the `audit*` methods. Memory and LDIF stores
+  have neither, and the ring is the process's own, as before.
+* **ROWS LEAVE THROUGH THE OWNER'S TWO SECURITY DEFINER FUNCTIONS** (MariaDB:
+  SQL SECURITY DEFINER procedures), never a DELETE of this role's:
+  `sts_audit_retain(realm, keep)`, which keeps at least 1000 whatever it is
+  asked because the caller is the role the table is protected from, and
+  `sts_audit_purge_realm(realm)`, which deletes only a realm gone from
+  `sts_realms` or retiring, and only once `sts_audit_realm_gone` says it
+  went more than thirty days ago (#2585, below), never the default one. The
+  `audit.retain` cluster
+  job (service scope, ten minutes) calls the first for every live realm and
+  the second for every realm the table holds and the service does not.
+* **NEITHER FUNCTION DELETES A ROW YOUNGER THAN THIRTY DAYS (#2403).** The
+  role they protect the table from holds UPDATE and DELETE on `sts_realms`,
+  so it could mark a live realm retiring, or delete its row, and have the
+  purge erase that realm's log; and it could pass any `p_keep` and cut a
+  live realm to its newest 1000. So both delete only rows whose `at` is
+  older than `sts_audit_floor_age_ms()` (2592000000 ms; MariaDB writes the
+  constant into both procedures, because a stored FUNCTION needs SUPER
+  there with binary logging on), measured on the database's clock. Realm
+  removal still works: a removed realm's rows go at the job's runs as they
+  pass the age. A column grant on `sts_realms` was not taken (the service
+  writes `retiring_at` itself, from the realm registry's flush); the purge
+  delay with a mark table this paragraph once declined is #2585's, below,
+  because the floor alone still let that role erase a live realm's rows
+  past thirty days at once. The cost: the
+  table holds at least thirty days of events whatever `audit.maxEvents`
+  says; the reader still shows only `audit.maxEvents`. An owner who wants
+  another age replaces the function (both procedures on MariaDB), again
+  after any run of `schema.sql`. `upgrade-1.1.0.sql` carries the same
+  statements, so a store already at version 33 takes it by running that
+  file again; no schema version moves. **A store that ran the earlier copy
+  is detected**: `auditPrivileges()` answers `floor` (PostgreSQL: the
+  function exists and both bodies name it; MariaDB: both procedures carry
+  the COMMENT `sts-audit-floor-ms=<ms>` the scripts write — a body is shown
+  only to its definer, so the application role, holding EXECUTE alone,
+  cannot read one, while every role that may call a procedure reads its
+  comment and none without ALTER ROUTINE can change it; a body the role
+  can read and that holds the constant counts too), the front process
+  logs `STS-AUDIT-0024` once, and `/admin/mode`'s `audit-append-only` row
+  carries `audit-retention-floor` as not met. MariaDB reads the clock with
+  `UNIX_TIMESTAMP()` and no argument, the epoch whatever the session's
+  time zone.
+* **A REALM'S ROWS GO ONLY AFTER A REMOVAL THE DATABASE RECORDED (#2585).**
+  The purge believed `sts_realms`, which this role writes, so the role
+  could mark a live realm retiring, or delete its row, and erase its log
+  past thirty days at once. Now `sts_audit_realm_gone` (realm, `gone_at`)
+  is written only by the owner's trigger on `sts_realms` (MariaDB: four
+  single-statement triggers), with the server's clock: a deletion or a
+  rename away stamps it, the first write with `retiring_at` set stamps it,
+  a later one keeps the earlier time, and a write with it NULL (a realm
+  defined again) clears it. The role may SELECT it, nothing more, and the
+  purge deletes nothing until `gone_at` is past the floor. **The table is
+  in the model marked `ownerOnly`**: both drivers' open() skip it, because
+  made by this role it would be this role's to write; a store without it
+  purges no realm, and the drift check and `auditPrivileges()` report it.
+  Two holes the floor had are closed with it: every SECURITY DEFINER audit
+  function's fixed path now ends `pg_temp` (the role keeps TEMPORARY, and
+  a temporary `sts_realms` of its own shadowed the real one inside the
+  purge), and MariaDB's procedures and triggers read `SYSDATE()`, because
+  `UNIX_TIMESTAMP()` reads the session's `timestamp`, which an account
+  holding SELECT and INSERT alone may SET (measured on 11.8). `floor` in
+  `auditPrivileges()` now also asks for all of it (PostgreSQL: the
+  table, the trigger enabled, no write on the table, `pg_temp` in each
+  function's `proconfig`, the purge naming the table; MariaDB: the
+  comments `sts-audit-clock=sysdate` and `sts-audit-realm-gone`, the table,
+  no write on it — the triggers are shown only to an account with TRIGGER
+  on `sts_realms`). What stays: a role that deletes a realm and leaves it
+  deleted for thirty days — which the service sees as a removal — then
+  purges it; a transaction held open across the thirty days stamps the
+  time its statement ran, not its commit; a realm removed before the
+  trigger existed is never purged (no backfill: 1.1.x has no `sts_audit`
+  rows to leave behind); and a cell's database (#98) is not the realm
+  registry, so its trigger never fires and a removed realm's rows stay
+  there until the owner deletes them. `tests/audit_realm_gone.js` runs it
+  against both engines.
+* **A REALM DEFINED AGAIN READS NONE OF ITS PREDECESSOR'S ROWS (#2403).**
+  The floor keeps a removed realm's last thirty days, and a realm removed
+  and defined again under the same id would read them. `audit.js` keeps
+  only the rows recorded since the realm's `createdAt` (the registry's own
+  name for which realm of an id this is; `instanceSince()`, the per-row
+  test inlined in `merged()` and `restoreFromStore()`), and the default
+  realm, never removed, keeps everything. **Two clocks**: `createdAt` is
+  the defining node's and a row's `at` the recording node's, so where nodes'
+  clocks disagree, rows recorded within that skew of the definition may be
+  shown or hidden. **And every node holds the same `createdAt`**: a node
+  that replicates a realm removed and defined again before it ever saw the
+  id missing reads a stored `createdAt` that differs from its own, and
+  `restoreRealms()` treats that as the removal and the creation
+  (`realmInstance()`): the predecessor is removed here `replicated` — its
+  partitions purged, nothing deleted from the store, whose rows under the id
+  are the new realm's (the keystore's and the used-assertion history's
+  purges skip the store for a replicated removal) — and the new realm is
+  created from the stored row. A stored `createdAt` this process lacks is
+  copied onto its realm. `tests/realm_recreated_across_nodes.js`. A read filter rather than an
+  instance written into each row, so the row, its chain checksums and the
+  API's closed model are unchanged and the rows already stored are covered.
+  rcbj approved keying by the realm instance. `tests/audit_realm_instance.js`.
+* **A ROW IS NEVER RE-SEALED.** `sts_audit` is in `EXTRA_SEALED` marked
+  `countOnly`: counted against its data key and skipped by the re-seal pass.
+  A key is destroyed only on a count of zero (`common/data_key_rotation.ts`),
+  so a retired key stays while an audit row names it, and goes when
+  retention has removed them.
+* **THE SERVICE CREATES THE TABLE LIKE ANY OTHER, WHICH ONLY A ROLE THAT
+  COULD ALSO ALTER IT CAN DO.** Every process asks `auditPrivileges()` at its
+  start (`has_table_privilege`, which an owner always has; on MariaDB
+  `information_schema`'s grants on the table, the database and globally);
+  where the role can change the table, the front process logs
+  `STS-AUDIT-0019` and `/admin/mode`'s `audit-append-only` row is reported
+  not met. The service runs (rcbj's decision 7). The ordinary case — a role
+  without CREATE — refuses to start without the table (`STS-STORE-0029`), so
+  `upgrade-1.1.0.sql` runs first.
+* **MARIADB'S GRANTS ARE PER TABLE SINCE SCHEMA 33** (`--@grant-tables` in
+  the template, one line per table of the model): MariaDB cannot take one
+  table out of a database grant. A new table is granted with the model.
+* **THE OLD RING IS COPIED AT EVERY START OF THE FRONT PROCESS**
+  (`audit.js`'s `migrateLegacy()`): `legacyEvents`, declared under the old
+  handle and shape so the minted restore and the fan-in still read it, is
+  written into `sts_audit` with its chain checksums, and only then are the
+  `audit.events` rows of `sts_minted` deleted (`auditDropLegacy()`). Asked
+  every start, so a node still on 1.1 during a rolling upgrade is caught.
+* **A PROCESS TAKES ITS OWN NEWEST ROWS BACK** into its ring at its start
+  (`restoreFromStore()`), because `audit_export.ts` walks `localEvents()`
+  with a cursor per origin, and the segments used to restore them.
+* Tests: `tests/audit_append_only.js` (the store against a stand-in
+  driver), `tests/postgres_schema.js` and `tests/mariadb_schema.js` (the
+  grants, the functions, the upgrade's statements). The role's refusals were
+  run against PostgreSQL 18 and MariaDB 11 when this was written.
+
+**`audit.events` IS STORED IN SEGMENTS OF 32 — UNTIL #1616, ABOVE**
+(`realms.arr({ segment })`,
 `common/CLAUDE.md`): a whole-array `merge: 'own'` row was 2.3 MB sealed and
 written per flush and read back by every other process. Another origin's
 segments are put back together by `persistence_replication.remoteSegmentedRows()`;
@@ -1616,6 +3159,35 @@ directory and everything it had minted. Now:
   erased a local change made a moment earlier and left the diff with nothing to
   write. And a realm another node REMOVED is removed here, which nothing did
   before — this process's next save used to write it straight back.
+  **A stored row equal to what this process holds is not applied at all
+  (2026-11-18).** `applyRealmsChange()` loads EVERY realm row whenever any
+  realm row changes and hands them all to `restoreRealms(…, true)`, which
+  called `realms.update()` on each — so one change to one realm was one
+  `realms.onChange()` round per realm in every process: SPIFFE's and the
+  listeners' reconciles, the TLS policy, Kerberos and this module's own
+  watcher, and one info line each. The cluster mode of GitHub Actions run
+  #468 logged 554,190 `realms: "<id>" updated.` lines on node A for 252
+  realms, about 2,200 per realm, and the cost grew with the square of the
+  realm count. `restoreRealms()` now compares the stored row with
+  `liveRealmRow()` through the same `realmChangeOf()` the flush uses, and an
+  unchanged row is counted and skipped (`tests/realm_replicated_overrides.js`
+  B5).
+  **A realm list read that this process's own realm write overtook is read
+  again (GitHub run 45732176952).** The list is read whole while this
+  process's flush may commit a realm row and advance `realmShadow`; the
+  answer then predates the write it is judged against, and a realm created
+  HERE a moment before was in the shadow and not in the answer — "removed by
+  another node". In `single-node` worker 5 created `p644-…`, its flush
+  landed while a pull it was late with had the list out, and the stale
+  answer removed the realm from worker 5 and, through the keystore's purge,
+  its signing keys and data keys from the store: `sts_pseudonyms` got
+  express's `Cannot POST` from worker 5, and every other process met
+  entries sealed under destroyed keys (STS-KEYS-0092). `advanceRealmShadow()`
+  counts its moves; `applyRealmsRead()` reads again while the count moved
+  under it (up to four reads), and past that applies the answer with no
+  realm removed whose shadow changed during the read (STS-STORE-0182).
+  `tests/realm_replicated_overrides.js` B6 holds a read open across a flush
+  here.
   **The directory applier's base is what a RUNNING flush sent for that key,
   not the shadow (2026-09-23)**: the shadow advances only when the flush
   settles, so a change made while it was out that UNDID the flush's own change
@@ -1669,13 +3241,81 @@ declares two things at `realms.map()` (`common/realms.js`):
   dropped from this process too (`STS-STORE-0054`). ONLY for random-handle keys
   that are never legitimately written again: `authn.sessions`,
   `oauth2.authzCodes`, `oauth2_bcp.refreshTokens`. A counter, a per-origin row
-  or anything keyed by a name must not.
+  or anything keyed by a name must not. **Two stores did until #2787**
+  (`openpgp.challenges`, `credential_expiry.due`), and the second write of a
+  key was dropped at the save with nothing failing. `tests/tombstone_keys.js`
+  now fails on a store with a tombstone until its `KEYS` says why its key
+  never comes back. A store where only SOME keys are random gives a function
+  of the key (`ssf_streams.streams`, #1590).
 * `mergeRow(mine, theirs)` — the driver reads the row `FOR UPDATE`, hands it to
   a closure `persistence_minted.js` builds (open, merge, seal: the driver never
   holds a key), writes the answer and reports it, and this process takes it
   unless a newer local write is already journalled. `authn/CLAUDE.md` carries
   the session rule; `oauth2_bcp.refreshTokens` keeps `rotated` moving forward
   only. A merge that cannot open the row writes this copy (`STS-STORE-0056`).
+* **A key ended here is not put back by a row read before it** (2026-12-16,
+  #1590). A tombstone refuses a key in the STORE and says nothing to memory:
+  another process's older row, read before a delete committed and applied
+  after it, was restored, and the process that had deleted the key alone went
+  on serving it. `endedHere()` skips such a row: the key is one of the last
+  20,000 ended here, or its delete is still in the journal. Every store with
+  a `tombstone` has it. Found by `sts_ssf_cluster_streams.js` on two nodes.
+* `mergeOnApply: true` (2026-11-17), beside `mergeRow` — another process's
+  row is MERGED into the copy this process holds when it is applied
+  (`applyLocally()`'s `mergedWithHeld()`), not put over it. **Until then
+  every applied row replaced the held copy whole**, and a row is read when
+  its change-log page is prepared and applied later, so it can be older than
+  a write this process committed in between, or than one still in its
+  journal — the first was gone from this process until the next change, the
+  second was then flushed as the older row. The session window had merged
+  into its own copies since 2026-11-14/16 (`authn/session_window.ts`,
+  `considerApply()`), but the window is off in a service of several cells
+  (or with `authn.sessionWindow: off`), and there an arrival could go back
+  over a sign-in and an account set lose the session that had just joined
+  it — the selection ticket then names a session not live here
+  (STS-AUTHN-0346). Found while chasing `sts_jar_admin_client` in the cells
+  mode, whose cells are one process each. Declared by `authn.sessions`,
+  `authn.accountSets`, `ssf_streams.streams`, `oauth2.cibaRequests` and
+  `oauth2.deviceCodes` (the last two since 2026-12-16,
+  `oauth-oidc/polled_request.ts`), `authzen.accessRequests` (2026-12-17,
+  `AccessRequests.mergeTasks()`, a decision kept by its claim),
+  `ssf.relationshipStreams` (2026-12-17, each field by its stamp,
+  `ssf/ssf_transmitters.ts`),
+  whose merges never keep an older state over a newer one (a state that only
+  moves forward, removals as tombstones). With the window on, the window's
+  own decision stands for sessions. The row is merged into an
+  open operation's undo image as well (#1590, `mergeIntoImages()`): put back
+  whole, a rollback took the other process's change out of this copy with its
+  own. A merge that throws takes the arriving
+  row (`STS-STORE-0175`). **The other `mergeRow` stores still take the
+  arriving row whole** — `oauth2_bcp.refreshTokens`, `admin_stats.tokenHolders`,
+  `oauth2.opaqueAccessTokens`, the delivery queues
+  (`oauth2.cibaDeliveries`, `oauth2.backchannelDeliveries`,
+  `oauth2.commandDeliveries`, `scimClient.deliveries`, `cells.deliveries`,
+  `mail.outbox`) and `scheduler.runs` — and a store that declares it owes a
+  merge that converges from an OLDER arriving row too.
+  `tests/session_window.js`, `windowOffMergeCase()`.
+
+**A DEVELOPMENT REALM IN A PRODUCT PROCESS PERSISTS, AND ITS FLUSH NO LONGER
+EMPTIES THE JOURNAL (2026-11-17).** `persistence_minted.js`'s `enabled()`
+asked `mode.isProduct()` — the AMBIENT realm's mode — so in a product
+process with no workers and no cluster (each cell of the `cells` mode, a
+single-process product service) a realm switched to development read "not
+persisting" inside its own requests. A flush scheduled from one of them took
+`flush()`'s "not persisting" branch and CLEARED THE WHOLE JOURNAL — every
+realm's pending writes, never written — and that is the root of
+`sts_jar_admin_client`'s STS-AUTHN-0346 in the cells mode (runs 43762819441,
+43996600299, 44025839154): the sign-in's own journal entry went with the
+rest while an older flight still held the arrival, and `settleDecided()`,
+finding the key no longer journalled, applied that flight's merged answer —
+the arrival — over the sign-in. Its on-demand stores read as held whole and
+the session window went off inside it as well. `enabled()` now also asks the
+PROCESS's mode (`processIsProduct()`); a product realm in a development
+process keeps the ambient arm. A process of several workers or nodes was
+never affected (`severalProcesses()`, `severalNodes()`).
+`tests/session_window.js`, `devRealmFlushCase()`; `mergeOnApply` above
+closes the second half (an applied answer older than the held copy) for the
+two stores that path reaches.
 
 Tombstones expire with `persistence.mintedRetention` (0 keeps them with
 everything else): `purgeTombstones()`, at most every ten minutes from a
@@ -1687,6 +3327,163 @@ service deployed as cells each tier has its own sweep since #1313 — see
 "nodes'" drivers share, and `persistence.js` itself over it; five mutants
 caught (the wholesale realm delete, `removedHere` ignored, the tombstone guard,
 the list merge, the session rank).
+
+### A GUARDED DIRECTORY WRITE: THE COMPARE DECIDED BY THE STORE (#2503, 2026-12-08)
+
+**A door that reads an entry, compares, and writes in one turn is a
+compare-and-set in ONE process, and the directory has as many processes as
+there are request workers and nodes.** Each process holds its own copy, so
+two workers could both find the hash they verified, or a `seen` token they
+were sent (#2484, #2492), still in place and both write. The flush's merge
+then kept the later write and the earlier one's caller had been told it
+succeeded. The two-step argument "nothing yields between the read and the
+write" was true and was not enough.
+
+**The fix uses the row lock the flush already takes, not a new claim.** The
+driver already reads the stored row `FOR UPDATE` and merges against it
+(`directoryMerge.mergeEntry(base, mine, theirs)`). A guarded write adds the
+question "is every attribute I compared still what my base says?" to that
+same merge:
+
+* **The door writes as before, then in the SAME synchronous turn calls
+  `persistence.guardDirectoryWrite(key, compared, written)`** (through
+  `ldap_server.js`'s `guardDirectoryWrite(dn, …)`, which every slot that
+  needs it is handed: `person_editor`'s `guard`, credentials' and
+  `krb5_person_keys`' `guardWrite`). The guard records the `dirGeneration`
+  its write moved, so the flush that carries the write also carries the
+  guard (`takeGuards(takenAt)`). It returns a promise of
+  `{ held, conflicts }`.
+* **The flush attaches `guard`, one clause per guarded write, to a COPY of
+  the upsert row**, and both drivers (`persistence_postgres.js`,
+  `directory_portable.js`, the two halves under `persistence_tiered.js`)
+  pass it to `mergeEntry`. A clause fails when a compared attribute in the
+  stored row is no longer what the base held. A failed clause's compared AND
+  written attributes take the stored values, the rest of the entry still
+  merges, and the outcome is `merged` with `conflicts` naming them, which
+  `applyDirectoryOutcomes()` writes back into this process's memory. A row
+  deleted or replaced by another entry fails every clause.
+* **The change-log applier asks the same question first.** A row from
+  another process applied here BEFORE this process's flush advances the base
+  to it, after which the flush could not see the change; so
+  `applyDirectoryChange()` hands the pending guards to its merge and breaks
+  the ones it overtook (`breakGuards()`).
+* **A store no other process writes decides at once**: memory and ldif
+  (one process) answer `held: true` without waiting, as does a write that
+  changed nothing.
+* **A failed flush returns its guards** to the pending list with its
+  journal; a row the poison-row bisect drops answers `held: false`; the
+  pending list is bounded at 10,000 (`GUARDS_MAX`) and refuses the next
+  guard at once (`STS-STORE-0190`). A guard that did not hold is an info line
+  (`STS-STORE-0189`); the door decides what the caller is told.
+
+**A write without a guard is last-writer-wins, exactly as in 1.1.** Nothing
+is changed for a caller that does not ask, there is no schema change and no
+upgrade script: the guard travels in the flush's payload, never in a
+column. The cost is one comparison per guarded attribute inside a merge the
+flush already does on a row it already holds; nothing is scanned.
+
+**Where it is used.** The password-hash upgrade on sign-in
+(`common/credentials.ts`, compared `userPassword`: the Kerberos re-stamp and
+its info line wait for `held`), the Kerberos key derivation and re-stamp
+(`kerberos/krb5_person_keys.ts`, compared `userPassword` and the two key
+attributes), the keytab mark and an administrator's "drop previous
+versions" of a person's, a service principal's or the krbtgt's keys
+(compared the key attributes, the service ones by the entry's DN; a drop
+overtaken elsewhere is refused `STS-ADMIN-0999`), and **the portal's `seen`
+token** (#2484, `PersonEditor.replaceValues()`): `directory.guard(person.dn,
+[attribute])` right after its `write()`, answering `STS-LDAP-0303` 409 when
+`held` is false, the audit row after the answer.
+
+**A guarded write to a person PROJECTED into a visiting cell is decided at
+their HOME cell** (rcbj, 2026-12-08). The entry is never written in the
+visiting cell, so its store cannot decide it. `persistence_tiered.js` keeps a
+guarded projected row out of the fire-and-forget `projection-write` and hands
+it to the `projectionGuardedWrite` hook (`common/cell_sessions.ts`). The hook
+sends `projection-write-guarded` home, with the changed values, the clauses
+(with their `yields`) and the values the compare READ (what was projected).
+Home compares those with the entry it holds, writes the rest, and has its OWN
+store decide the holding clauses (`ldap.guardDirectoryWrite()`, the same guard
+at home, under home's row lock). It then answers `{ held, conflicts, yielded,
+current }`. **The visiting flush WAITS for that answer**, and that is the one
+flush that waits on another region. Only guarded rows to projections do it,
+and the channel's own timeout bounds it. A row that did not hold becomes a
+`merged` outcome with `conflicts`, and the `yielded` names take home's
+`current` values. `settleGuards()` then tells the door as it would here.
+
+**Home that cannot decide is a REFUSAL, never an unguarded write**
+(`STS-CELL-0214`). Home may be unreachable, answer without a decision, or be
+an older version that does not know the operation (404, `STS-CELL-0035`
+there). The guarded attributes then go back to what was projected
+(`directoryMerge.refuseGuarded()`), and nothing is sent. This is why it is a
+NEW OPERATION and not a field on `projection-write`: an older home would
+ignore a field it did not know and write the change unguarded. A clause that
+did not hold at home is logged there as `STS-CELL-0215`. Today no caller
+writes a projected person under a guard: credentials are left out of a
+projection, and a sign-in restarts at home. The path is there for the first
+profile door that does.
+
+**An unguarded write keeps last-writer-wins even beside a failed guard.**
+There is one row per key per flush, so a guarded write and a later write of
+the same attribute in this process ride together. Each guard records what its
+write left in every attribute it names (`left`), and `guardOf()` gives the
+driver as a clause's `yields` only the attributes the row still holds as
+the guard left them: one a later write changed again keeps that later value
+when the clause fails, while the clause still fails and its door still
+hears `held: false`. An entry not found when the guard is made records
+nothing, and a failed clause takes back everything it names.
+
+`tests/directory_guarded_writes.js` holds the rule, two store clients racing
+(exactly one of four guarded writers holds, 60 rounds), this process against
+two others (one of three, 40 rounds), the applier path, an unguarded write
+winning last alone and beside an overtaken guard, the projected person at
+the visiting driver (section D: sent with its guard, home's answer, every way
+home cannot decide), and a visiting cell racing two processes of the home
+cell through `cell_sessions.ts`'s own operation (section E: two
+`CellSessions` built with their channel and directory as constructor
+dependencies, #50, the home's operations installed on an in-process channel;
+one of three holds, 40 rounds, a loser handed home's value).
+`tests/directory_portable.js` C22g races four guarded writers over two pools
+against a real MariaDB (`STS_TEST_MARIADB_URL`), and
+`tests/kerberos_person_keys.js` the refused drop.
+
+### The front process catches up on a settings write (#2019; rcbj, 2026-11-23)
+
+**A realm row or a setting a request worker wrote reached the front process
+only at its next change-log pull**, and the front decides some things before
+dispatch on its own copy (the RFC 9440 proxy's pins and ranges,
+`common/forwarded_client_certificate.ts`). On PostgreSQL that pull is the
+LISTEN/NOTIFY nudge, sent after the COMMIT and coalesced 25 ms; on MariaDB
+the one-second poll; so `tests/protocol/sts_cert_sign_in_profiles.js` E3,
+sending the proxy's request the moment `/admin-api/realms/set` answered, met
+the replaced range in single-node and mariadb. rcbj chose **catch up on
+change**, with no per-request store round trip. `persistence.js`'s header
+block *THE SETTINGS GENERATION* argues it; the facts:
+
+* **`settingsGeneration()`** moves in `realmsChanged()` and
+  `configChanged()`, where a realm row or a process-wide setting is marked
+  dirty — every create, update, removal and override, nothing else.
+* **The answer carries it.** A worker marks an answer during which it moved
+  (`x-sts-pool-settings`, set in `writeHead()`, which on every database store
+  runs after the commit, `cluster/cluster_barrier.js` rule 2), and the front
+  forwards none of it until `syncSettingsNow()` — this module's log and the
+  global tier's, where a realm's row lives in a service of cells — has
+  pulled. One catch-up in flight and at most one queued behind it, shared.
+* **The commit nudges.** After a worker's `saveRealms()` or
+  `saveOverrides()` commits, `announceSettingsCommitted()` posts
+  `{ settingsCommitted }` on the worker channel and the front wakes its
+  pulls (`nudgeSettingsPull()`, which `wake()` coalesces) — for a write
+  with no answer to ride on, a cluster job's body.
+* **Every store mode**: memory and ldif have no request workers (dispatch
+  without coordination is refused), so the front is the writer; postgres,
+  mariadb and each cell's front catch up as above.
+* **What it does not cover: another NODE.** In cluster mode a write on node
+  A reaches node B's front only by the log's own nudge (NOTIFY, or MariaDB's
+  poll), because no answer from A passes through B. That is why E1/E3's
+  retry stays: the balancer may send the proxy's request to B.
+* A catch-up that runs out (syncNow()'s own deadline) forwards the answer
+  anyway, logged once a minute under STS-WORKER-0058.
+* `tests/front_settings_catch_up.js`; it is not periodic work
+  (`tests/no_periodic_timers.js` sees no timer).
 
 ### What still does not coordinate
 
@@ -1855,6 +3652,33 @@ postgres driver writes and reads every entry through it.
   `readEntry()` and the flush's lock read THROW (STS-STORE-0072) rather than
   answer null — the change applier would remove it, a merge would write over
   it. The restore leaves it out and says how many.
+  **One exception, a merge into an entry of a realm this process saw
+  REMOVED (#2597, rcbj 2026-12-10):** the removal's purges destroy the
+  realm's `directory` key, so a flush already holding a change to one of its
+  entries could not open the row, and the throw rolled back the whole flush
+  and answered every realm's writes in it 503 (STS-STORE-0066; the cells
+  run where a `users/create` failed on another job's realm being removed).
+  Such a row is superseded instead (`removed_realm_rows.js`, STS-STORE-0191),
+  in both engines' flush and lost-row merge: only when it does not open AND
+  `realms.acceptsRows()` is false for its realm. A live realm's row, or one
+  of a realm defined again under the same id, still throws, so no live row
+  is dropped. `tests/directory_unopenable_rows.js` C–E.
+  **And a process the removal has not reached yet asks the STORE (#2621,
+  rcbj 2026-12-10).** On STS-STORE-0072 for a realm this process holds live,
+  the driver asks, on the transaction that holds the row's lock (a
+  SAVEPOINT on PostgreSQL), whether `sts_realms` has no row for it AND
+  `sts_audit_realm_gone` holds its tombstone (#2585's trigger: set by a
+  DELETE, cleared by the realm written again). Both, and the row is
+  superseded. An id the store never had (no tombstone), a live or retiring
+  realm (row present), a realm defined again (row present, tombstone
+  cleared) and a probe that fails all keep the throw. A realm's registry row
+  commits before any of its directory rows (`persistence.js`), so a change
+  cannot belong to an incarnation the store does not list yet.
+  **A cell never asks its own database**, whose `sts_realms` is the
+  conversion's snapshot: `persistence_tiered.js` sets the cell driver's
+  `setRegistryProbe()` to the global driver's `realmGoneInRegistry()`.
+  `removed_realm_rows.js`'s header argues the orders;
+  `tests/directory_removal_window.js` F–I (two drivers on one store).
 * **THE RE-ENCRYPTION JOB WALKS THE DIRECTORY.** A blob hides the values
   sealed inside it (a TOTP secret, Kerberos keys) from LIKE, and a key counted
   as unused is destroyed. `countSealed()`, `countAllSealed()` and
@@ -1913,6 +3737,14 @@ postgres driver writes and reads every entry through it.
 ### The `grantinggroup` keys of rows written before #1306 (#1311)
 
 `granting_index_backfill.js` argues it; this is what a maintainer looks for.
+
+* **AND A SECOND WALK SINCE #2012.** The candidates are the rows naming one of
+  `directory_codec.BACKFILL_ATTRIBUTES` — the six granting attributes and
+  `userPrincipalName` / `stsCertificateBinding`, which the `certificatebinding`
+  key is derived from — and each candidate's whole `valueKeys` is recomputed,
+  so one walk keys both. A store that finished #1311's walk runs again under
+  the new mark and cursor (`$index-complete-2$`, `$cursor-2$`, same handle);
+  the old two rows are left. Same job id, same budget.
 
 * **A CLUSTER SCHEDULER JOB, `persistence.granting-key-backfill`, NOT A STEP
   OF THE START.** The session index's backfill (#350) is a start step because
@@ -1984,6 +3816,30 @@ postgres driver writes and reads every entry through it.
 keep the table, and (K) the job off in a second process loaded afresh over
 the same store, and in cells only once both tiers are marked.
 
+### The second walk: `usernamefold` and `registrationpending` (#1395)
+
+**`persistence.username-fold-key-backfill` is the same walk** — made by
+`granting_index_backfill.js`'s `keyBackfill(spec)`, with the drivers'
+statements built per walk (`backfillOps(walker)` in both engines) — under a
+job, a handle (`ldap.usernamefold`), a mark (`$index-complete-1$`) and a
+cursor (`$cursor-1$`) of its own, and the drivers' own pair
+`indexFoldKeys()` / `foldKeysComplete()` (both tiers in cells). Its
+candidates are the rows whose clear names hold `uid` or
+`stsRegistrationStatus` (`directory_codec.FOLD_BACKFILL_ATTRIBUTES`) — every
+person, so most of the table, each opened once. Why it exists: a windowed
+process asks the store whether a name folds to a person's
+(`ldap_server.js`'s `personFoldTaken()`), and self-registration is new in
+1.2.0, so every person on an upgraded deployment was written without the
+key; the no-migration rule would have left the lookalike refusal blind to
+exactly them. Kept apart from the granting walk so that its new mark does
+not reset the granting one, which a low-affinity `upn` binding waits on
+(#2012). Its codes are `STS-STORE-0202` (a run stopped) and `STS-STORE-0203`
+(a blob skipped). `registrationpending` rides along: only #1395 writes the
+status, but an earlier build of it wrote rows without the key, and such a
+row holds a `uid` anyway. Until the mark is seen, `personFoldTaken()` says
+so in a debug line; the answer is unchanged. Section F of
+`tests/granting_index_backfill.js` holds it on both engines.
+
 ## A MINTED ROW'S NAME IS A DIGEST, AND THE NAME IS SEALED (#222, 2026-10-01)
 
 `sts_minted.key` held the name a store filed a record under, and that is
@@ -2035,6 +3891,21 @@ then is the key noted for the two-second skip. `prefetch()` notes nothing. `name
 not remember such a name as unopenable, or the second asking would hit the
 remembered null. STS-STORE-0014 keeps its meaning — a key not of the shape
 `recordChanges()` writes. `tests/minted_unheld_dek.js`.
+
+**THE BODY TOO, AND NOTHING FOR A REALM REMOVED HERE (run #532,
+2026-11-19).** The body is sealed under another class's key (`minted-rows`)
+than the name (`minted-key`), so a name that opens says nothing about the
+body; a body under a key not held yet was STS-STORE-0016 and dropped. It now
+takes the name's `waitForDek()` and is applied once more (U7). And a change
+whose realm this process REMOVED (`realms.acceptsRows()` false) is dropped at
+the top of `applyChange()` and left out of `prefetch()`, before its name is
+opened: the removal reaches the other processes before the flush deleting
+the realm's minted rows commits, and late flushes for it still land, so its
+rows were read under the data keys the removal destroyed — 4,140
+STS-STORE-0016 lines in run #532's mariadb mode (170 in single-node), every
+one within ten seconds of a removal, and a name under such a key cost the
+page five reads of the data-key rows first (U8). **STS-STORE-0016 now means
+what it says**: a body that will not open under the keys this process holds.
 
 ## SECRET SETTINGS ARE SEALED AT THE DRIVER'S DOOR (#222, 2026-10-01)
 
@@ -2148,7 +4019,7 @@ on #629 (the comment of 2026-10-14). What a maintainer needs:
   overlap. **Mixing builds is NOT safe**: an older import takes the table
   lock, does not take this one, and checks before it inserts, so it and a
   new one over overlapping files could both admit a name.
-  `docs/bulk-import.md` (*Several imports at once*) is the operator's half.
+  `docs/v1.2.x/bulk-import.md` (*Several imports at once*) is the operator's half.
 * **WHAT ELSE SEVERAL IMPORTS SHARE, AND WHY EACH IS SAFE** (read for #637):
   `sts_change_readers` — an import never reports there (only
   `persistence_replication.js` does, and the import does not start it), so
@@ -2443,7 +4314,9 @@ never earlier than the store would drop the row, holds. `cluster/CLAUDE.md`,
 *The scheduler*, argues it. Rows written before #338 carry NULL and are read
 until the history walk has deleted the ones it holds.
 
-**What is still read whole, and why.** The `merge: 'own'` accumulators —
+**What is still read whole, and why.** (Since #1616 `audit.events` is the
+old ring, emptied at the first start; what follows describes it before.)
+The `merge: 'own'` accumulators —
 `audit.events` above all — carry no expiry: a row is a process's share of a
 ring or a counter, not a record with a lifetime. `audit.events` is one row per
 32-event segment, per realm, per ORIGIN, up to `audit.maxEvents` (5000) events
@@ -3243,6 +5116,58 @@ rather than read there: that module takes its url and its logger as options and 
 nothing, which is what lets a test construct one against any database without
 this file's settings existing.
 
+### A CLIENT CERTIFICATE, PRESENTED BY EVERY DIALLER (#2254, ASVS 5.0.0 12.3.5)
+
+The server was authenticated (above) and this service was authenticated by a
+password only. `persistence.databaseTlsClientCertFile` and `…KeyFile` name a
+PEM certificate (leaf first) and its unencrypted key, and
+`databaseTlsClient()` reads them through `OutboundTls.readNamedFile()`
+(`security.fileRoots` in product, #2247) and checks them as a pair through
+`crypto.tlsClientKeyPairProblem()` (rule 3r). The pair is TEXT and goes where
+`tlsCa` goes: `dialOptions(url, verifyTls, ca, engine, client)` puts it on
+`ssl` as node's `cert` and `key`, which `pg` and `mysql2` both hand to TLS
+as they are; `create()`'s `tlsClient` reaches both tiers' pools (and so every
+dedicated connection, which is the pools' own), the read pool, the bridge's
+thread (`postableSsl()`/`restoredSsl()` carry it), and
+`databaseConnection()`/`globalDatabaseConnection()` hand it to the tools
+(risk loader, bulk import, cell conversion).
+
+* **Files, not a provider reference, and argued in `persistence.js`'s
+  header of `databaseTlsClient()`**: the CA beside it and the secret-store
+  client identity (`keys.vaultClient*`) are files, and a client certificate
+  is issued and renewed into files by an agent, cert-manager or a CSI
+  driver; the provider mechanism reads one string, and a pair renewed
+  together and checked against each other is not that shape.
+* **Nothing requires a password once a certificate is given**: the string
+  is dialled as written, and whether the certificate alone (`cert`,
+  `REQUIRE X509`) or the certificate and the password
+  (`clientcert=verify-full`) are asked for is the database's decision.
+  `refuseDefaultDatabasePassword()` never asks about an empty password.
+* **Unusable is FATAL at start**, `STS-STORE-0180`, inside `openStore()`'s
+  `try` like `STS-STORE-0079`: one setting without the other, unreadable,
+  no certificate, an encrypted or unparseable key, or not the certificate's
+  key. An EXPIRED certificate is a warning only: the database decides, and
+  a renewal may be on its way to the file.
+* **Read again by #2220's job** (`persistence.database-password-refresh`,
+  every `persistence.databasePasswordRefreshS`, and on a refused login),
+  not a job of its own: one credential, one interval, and the job's
+  translated title stays. `refreshDatabaseCertificate()` compares the PEM
+  text with what it last handed out and gives a changed pair to every
+  driver in `certificateDrivers` (this process's database and, in a cell,
+  the global tier's — whose password is still read only at start). The
+  driver's `useClientCertificate()` decides the options again and
+  `StorePool.setSsl()` replaces Knex's `connectionSettings` the way
+  `setConnectionString()` does: a NEW ssl object each time, which matters
+  for MariaDB — `mysql2` caches its secure context by the ssl object. A
+  failed re-read is `STS-STORE-0181` and keeps the pair held. The bridge's
+  thread keeps the pair it was started with.
+* **Said**: `describeDatabase()` answers `clientCertificate` and
+  `clientCertificateFile` and adds a sentence to `tls`;
+  `databaseCredential()` answers `/admin/mode`'s *Database credential*.
+* **Tested against a real PostgreSQL** by
+  `tests/database_client_certificate.js` F when `STS_TEST_PG_CLIENT_CERT_URL`
+  names one (`postgres/CLAUDE.md` says how to start one).
+
 ### The upgrade to 18, and the mount that changed with it
 
 `postgres:16-alpine` became `postgres:18` — Debian rather than alpine, because
@@ -3463,7 +5388,12 @@ writes to:
   `stsassertionkeypair` and `stssamlassertionkeypair` — a person's signing key
   pairs became one record each — and the advisory step
   `sts_ldap_entries_asked_names_v31` rebuilds an index whose definition lacks
-  the new name.
+  the new name. **Schema version 34 (#1328, 2026-12-01)** added
+  `stslocalizedclaims` to that list, and the same step rebuilds an index
+  whose definition lacks it. **`postgres/upgrade-1.1.0.sql` takes that step
+  too (#2662)**, gated on the same names, and records 34: the step is
+  advisory and the application role never takes it, so a 1.1.x store
+  upgraded with the script kept the old index until then.
 * **`userpassword` is not in the list**: nearly every person holds one. The
   two questions asked about it are the counters' — `countHolding()` already,
   and `anyWithAttribute()` (`anybodyHoldsACredential()`) now reads the
@@ -3949,7 +5879,7 @@ is underneath: LUKS or an encrypted ZFS dataset under `PGDATA`, a cloud disk
 with a customer-managed key, or one of the forks that has TDE — community
 PostgreSQL has none.
 
-`docs/encryption-at-rest.md` is the whole argument, including what column-level
+`docs/v1.2.x/encryption-at-rest.md` is the whole argument, including what column-level
 encryption misses that block-level does not (the WAL, spilled sorts, `pg_dump`
 output, replicas, query logs) and why a key-encryption key kept in a file
 must not sit on the same unencrypted disk as the database (the compose stack
@@ -4019,6 +5949,23 @@ calls this rather than copying the injection**, because the encoding above is
 exactly the kind of detail a copy gets wrong. Requiring this module does not
 open anything (only `start()` does), so a CLI may load it.
 
+
+**READ AGAIN WHILE RUNNING SINCE #2220.** A password rotated in the secret store
+used to need a restart of every node. Now each process reads it again every
+`persistence.databasePasswordRefreshS` (the per-process job
+`persistence.database-password-refresh`, registered by `start()`) and at once
+when the database refuses a login (28P01, 28000, MariaDB's 1045 — seen as
+tarn's `createFail` on the writer's pools, at most every 30 s), and a changed
+string is handed to the driver's `useConnectionString()`. **That replaces
+Knex's `client.connectionSettings` on the writer's pools** (`StorePool.
+setConnectionString()`), which Knex dials every new connection with — pooled
+and dedicated alike — and leaves open sessions alone. Not a connection
+FUNCTION: Knex resolves a function lazily in the pool only, and
+`acquireRawConnection()` (the LISTEN and liveness connections) would read an
+unset value. Rotating the password AT the database stays the operator's or the
+secret store's job (OpenBao's database engine), and the old one must outlive a
+refresh interval there. The global tier's password is still read at start
+only.
 ## THE `ldif` STORE HAD STOPPED WRITING THE DIRECTORY (fixed 2026-09-12)
 
 The journalled flush (2026-09-08) hands the driver `all: null` when it knows
@@ -4051,7 +5998,7 @@ maintainer of this directory has to know.
 
 | Tier | Where | What |
 |---|---|---|
-| GLOBAL | one writer for the service (`persistence.globalDatabaseUrl`), read from this cell's replica (`…ReadUrl`) | realms, settings, signing keys and the certificate authorities, the shared cluster secrets, the used-assertion history, the routing index, applications, policies and the other configuration entries, and the minted stores `tiers.js` lists as global |
+| GLOBAL | one writer for the service (`persistence.globalDatabaseUrl`), read from this cell's replica (`…ReadUrl`) | realms, settings, signing keys and the certificate authorities, the shared cluster secrets, the used-assertion history, the transaction registry (`sts_transactions`, #2447), the routing index, applications, policies and the other configuration entries, and the minted stores `tiers.js` lists as global |
 | CELL | this cell's own database (`persistence.databaseUrl`) | the people homed here and their devices, group membership of those people, and everything this cell mints — sessions, codes, tokens, deliveries, the audit log, risk history, the cluster's membership and leases |
 
 **`tiers.js` IS THE ONE PLACE A STORE'S TIER IS DECIDED, AND EVERY STORE IS
@@ -4301,3 +6248,14 @@ without a value of a required attribute is refused (STS-LDAP-0163) in
 editor cannot be loaded in this process the policy keeps every stored name
 rather than dropping one it cannot check (`offeredNames()`), so the import
 never requires LESS than the realm says.
+
+## properties.js: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`PersistenceProperties` (`properties.js`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

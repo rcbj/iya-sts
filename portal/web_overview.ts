@@ -19,6 +19,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_portal_kit');
+import WebMask = require('../common/web_mask');
 
 type Json = any;
 type PortalPage = import('../types/account-api').PortalPage;
@@ -99,9 +100,46 @@ class OverviewPages {
         : '') +
         '<p class="note">' + t.html('portal.directory.notShowing') + '</p>';
     }
+    const editForm = function (one: Json): string {
+      if (!one.editable) {
+        return '';
+      }
+      const values: string[] = (one.values || []).map(String);
+      const box = function (value: string, i: number): string {
+        const id = 'portal-dir-' + one.ldap + '-' + i;
+        const empty = value === '' && i > 0;
+        return '<div><input type="text" id="' + esc(id) +
+          '" name="values" maxlength="1024" value="' + esc(value) +
+          '" aria-label="' + esc(one.label) + '"' +
+          (empty
+            ? ' placeholder="' + esc(t.text('portal.custom.addValue')) +
+              '"'
+            : '') + '></div>';
+      };
+      const fields = one.multi
+        ? values.concat(['']).map(box).join('')
+        : box(values[0] || '', 0);
+      return '<form method="post" action="' + BASE +
+        '/directory-attribute"><input type="hidden" name="attribute" ' +
+        'value="' + esc(one.ldap) + '">' +
+        // THE TOKEN OF WHAT WAS DRAWN (#2484): the write is refused if the
+        // attribute changed after this page was.
+        '<input type="hidden" name="seen" value="' +
+        esc(String(one.seen || '')) + '">' +
+        WebMask.cell(one.ldap, values, fields, { t: t }) +
+        (one.multi
+          ? '<p class="note">' + t.html('portal.custom.multiNote') +
+            '</p>'
+          : '') +
+        '<button type="submit">' + t.html('portal.custom.save') +
+        '</button></form>';
+    };
     const row = function (one: Json): string {
+      const form = editForm(one);
       let value;
-      if (one.secret) {
+      if (form) {
+        value = form;
+      } else if (one.secret) {
         value = '<span class="set">' + t.html('portal.directory.set') +
                 '</span> <span class="sub">' +
                 t.html('portal.directory.secret') + '</span>';
@@ -120,6 +158,12 @@ class OverviewPages {
         }).join('') + '</ul>';
       } else {
         value = esc((one.values || [])[0] || '');
+      }
+      // MASKED WHERE THE REALM MASKS IT (ASVS 5.0.0 14.2.6): the person's
+      // own telephone number or date of birth is behind Show, which reveals
+      // it at once and records nothing.
+      if (!form && !one.secret && !one.binary) {
+        value = WebMask.cell(one.ldap, one.values || [], value, { t: t });
       }
       return '<tr><th title="' + esc(one.ldap + ' — ' + one.rfc +
                (one.note ? '. ' + String(one.note).replace(/\*\*/g, '')
@@ -153,23 +197,32 @@ class OverviewPages {
                ? '<details><summary>' +
                  t.html('portal.directory.others', { n: unset.length }) +
                  '</summary><table>' + unset.map(function (one: Json) {
+                   const form = editForm(one);
                    return '<tr><th title="' + esc(one.ldap + ' — ' + one.rfc) +
                      '">' + esc(one.label) +
                      (one.must ? ' <span class="must">' +
                        t.html('portal.directory.required') + '</span>' : '') +
                      '</th><td><span class="unset">' +
-                     t.html('portal.directory.notSet') + '</span>' +
+                     t.html('portal.directory.notSet') + '</span>' + form +
                      '<div class="attr"><code>' + esc(one.ldap) +
                      '</code> &middot; ' + esc(one.rfc) + '</div></td></tr>';
                  }).join('') + '</table></details>'
                : '');
     }).join('');
+    const anyEditable = (described.classes || []).some(
+      function (klass: Json): boolean {
+        return (klass.rows || []).some(function (one: Json): boolean {
+          return !!one.editable;
+        });
+      });
+    const noteKey = anyEditable ? 'portal.directory.canEdit'
+                                : 'portal.directory.notEditable';
     return '<h3 class="dirhead">' + t.html('portal.directory.heading') +
       '</h3><p class="note">' + t.html('portal.directory.every',
         { held: described.held, total: described.total }) +
       ' <code>' + esc('objectClass: top, person, organizationalPerson, ' +
                       'inetOrgPerson') + '</code></p>' + sections +
-      '<p class="note">' + t.html('portal.directory.notEditable') + '</p>';
+      '<p class="note">' + t.html(noteKey) + '</p>';
   }
 
   // THE PERSON'S PROFILE PHOTO (#719). The file input is not a field: the
@@ -304,11 +357,13 @@ class OverviewPages {
           : esc(values[0]))
         : '<span class="unset">' + t.html('portal.custom.none') +
           '</span>';
-      const boxes = one.multi
+      // MASKED WHERE THE REALM MARKED IT (ASVS 5.0.0 14.2.6): the boxes
+      // that hold a value are behind Show, and are still posted unchanged.
+      const boxes = WebMask.cell(one.name, values, one.multi
         ? values.concat(['']).map(function (v: string, i: number): string {
           return box(one, i, v);
         }).join('')
-        : box(one, 0, values.length ? values[0] : '');
+        : box(one, 0, values.length ? values[0] : ''), { t: t });
       const form = one.editable
         ? '<form method="post" action="' + BASE + '/attributes">' +
           '<input type="hidden" name="attribute" value="' + esc(one.name) +
@@ -318,7 +373,8 @@ class OverviewPages {
           '</button></form>'
         : '<div class="sub">' + t.html('portal.custom.readOnly') + '</div>';
       return '<tr><th title="' + esc(one.name) + '">' + esc(one.label) +
-        '</th><td>' + (one.editable ? '' : shownValues) + form +
+        '</th><td>' + (one.editable ? ''
+          : WebMask.cell(one.name, values, shownValues, { t: t })) + form +
         (one.description
           ? '<div class="attr">' + esc(one.description) + '</div>' : '') +
         '<div class="attr"><code>' + esc(one.name) + '</code> &middot; ' +
@@ -350,6 +406,36 @@ class OverviewPages {
         ? (m.totp ? t.html('portal.overview.requiredPasskeyOrCode')
                   : t.html('portal.overview.requiredPasskey'))
         : t.html('portal.overview.requiredCode'));
+    const offerPages = ctx && ctx.me && ctx.me.offers && ctx.me.offers.pages;
+    const offerCards = ctx && ctx.me && ctx.me.offers && ctx.me.offers.cards;
+    // A row or a link the realm does not offer is omitted (#2446, #2452).
+    // Absent offers draw them, so a caller with no `me` is unchanged.
+    const pageLink = function (key: string, href: string,
+                               text: string): string {
+      if (offerPages && offerPages[key] === false) {
+        return '';
+      }
+      return ' — <a href="' + esc(href) + '">' + text + '</a>';
+    };
+    const deviceBoundRow = (!offerCards ||
+                            offerCards.deviceBound !== false)
+      ? '<tr><th>' + t.html('portal.overview.deviceBound') + '</th><td>' +
+        (signOn.deviceBound && signOn.deviceBound.fact === 'skipped'
+          ? t.html('portal.overview.deviceBoundSkipped',
+                   { reasons: (signOn.deviceBound.reasons || []).join(', ') })
+          : (signOn.deviceBound && signOn.deviceBound.bound
+            ? t.html('portal.overview.deviceBoundYes',
+                     { alg: signOn.deviceBound.alg || '' })
+            : t.html('portal.overview.deviceBoundNo'))) + '</td></tr>'
+      : '';
+    const keysLink = pageLink('keys', BASE + '/keys',
+      t.html('portal.overview.seeThem'));
+    const passwordLink = pageLink('password', BASE + '/password',
+      t.html('portal.overview.changeIt'));
+    const mfaSetupLink = pageLink('mfa', BASE + '/mfa',
+      t.html('portal.overview.setItUp'));
+    const mfaSeeLink = pageLink('mfa', BASE + '/mfa',
+      t.html('portal.overview.seeThem'));
     return '<div class="card"><h2>' + t.html('portal.overview.you') +
       '</h2><p class="sub">' + t.html('portal.overview.youSub') +
       '</p><table><tr><th>' + t.html('portal.overview.username') +
@@ -374,16 +460,9 @@ class OverviewPages {
       ' (acr ' + esc(signOn.acr) + ')</td></tr>' +
       // Whether the sign-on session is bound to this browser's key (#725).
       // A skip (#743) names the reason tokens; pending, timedout and none
-      // stay "No".
-      '<tr><th>' + t.html('portal.overview.deviceBound') + '</th><td>' +
-      (signOn.deviceBound && signOn.deviceBound.fact === 'skipped'
-        ? t.html('portal.overview.deviceBoundSkipped',
-                 { reasons: (signOn.deviceBound.reasons || []).join(', ') })
-        : (signOn.deviceBound && signOn.deviceBound.bound
-          ? t.html('portal.overview.deviceBoundYes',
-                   { alg: signOn.deviceBound.alg || '' })
-          : t.html('portal.overview.deviceBoundNo'))) +
-      '</td></tr><tr><th>' +
+      // stay "No". The row is omitted where device-bound sessions are
+      // off (#2446).
+      deviceBoundRow + '<tr><th>' +
       t.html('portal.overview.sessionEnds') + '</th><td>' +
       esc(OverviewPages.iso(view.sessionEnds)) + '</td></tr>' +
       (view.timesSignedIn !== null && view.timesSignedIn !== undefined
@@ -397,20 +476,17 @@ class OverviewPages {
       '</th><td>' +
       (m.password ? t.html('portal.overview.set')
                   : '<em>' + t.html('portal.overview.noneSet') + '</em>') +
-      ' — <a href="' + esc(BASE + '/password') + '">' +
-      t.html('portal.overview.changeIt') + '</a></td></tr><tr><th>' +
+      passwordLink + '</td></tr><tr><th>' +
       t.html('portal.overview.passkeys') + '</th><td>' +
       (m.keys ? t.html('portal.overview.registered', { n: m.keys })
               : '<em>' + t.html('portal.overview.noneYet') + '</em>') +
-      ' — <a href="' + esc(BASE + '/keys') + '">' +
-      t.html('portal.overview.seeThem') + '</a></td></tr><tr><th>' +
+      keysLink + '</td></tr><tr><th>' +
       t.html('portal.overview.authenticatorApp') + '</th><td>' +
       (m.totp
         ? (m.totpUsable ? t.html('portal.overview.enrolled')
                         : t.html('portal.overview.unreadable'))
         : '<em>' + t.html('portal.overview.notSetUp') + '</em>') +
-      ' — <a href="' + esc(BASE + '/mfa') + '">' +
-      t.html('portal.overview.setItUp') + '</a></td></tr>' +
+      mfaSetupLink + '</td></tr>' +
       // THE WAY BACK, as a COUNT: a set is never topped up, so *3 of 10
       // left* is an instruction and *issued* is not.
       '<tr><th>' + t.html('portal.overview.recoveryCodes') + '</th><td>' +
@@ -420,8 +496,7 @@ class OverviewPages {
                      { remaining: backup.remaining, total: backup.total })
             : t.html('portal.overview.issuedUnreadable'))
         : '<em>' + t.html('portal.overview.noneIssued') + '</em>') +
-      ' — <a href="' + esc(BASE + '/mfa') + '">' +
-      t.html('portal.overview.seeThem') + '</a></td></tr><tr><th>' +
+      mfaSeeLink + '</td></tr><tr><th>' +
       t.html('portal.overview.secondFactor') + '</th><td>' + secondFactor +
       '</td></tr></table></div>' +
 
@@ -518,8 +593,22 @@ class OverviewPages {
             }).join(', ')) + '</td></tr>';
         }).join('') + '</table>'
       : '<p class="note">' + t.html('portal.apps.nothing') + '</p>';
+    // "SIGN IN AGAIN" (#1072, rcbj's decision 4): with it ticked, each Sign
+    // in link asks for a fresh sign-in, at which the person may choose
+    // dynamic roles for that application. A GET of this page, so the links
+    // the API builds carry it; drawn where the realm defines dynamic roles.
+    const again = view.rolesOffered
+      ? '<form method="get" action="' + BASE + '/applications" ' +
+        'class="inline"><label class="chk"><input type="checkbox" ' +
+        'id="reauthenticate" name="reauthenticate" value="1"' +
+        (view.reauthenticate ? ' checked' : '') + '> ' +
+        t.html('portal.apps.reauthenticate') + ' <span class="sub">' +
+        t.html('portal.apps.reauthenticateNote') + '</span></label> ' +
+        '<button type="submit">' + t.html('portal.apps.reauthenticateApply') +
+        '</button></form>'
+      : '';
     return '<div class="card"><p class="sub">' + t.html('portal.apps.sub') +
-      '</p>' + table +
+      '</p>' + again + table +
       OverviewPages.paging(BASE + '/applications', view.page, view.pages, t) +
       '</div><div class="card"><h2>' + t.html('portal.apps.notListed') +
       '</h2><table><tr><th>' + t.html('portal.apps.notPermitted') +

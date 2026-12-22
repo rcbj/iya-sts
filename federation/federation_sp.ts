@@ -91,10 +91,10 @@
 // 3. **THE REQUEST CONTEXT IS SERVER-SIDE AND THE PARTNER CARRIES ONLY A
 //    HANDLE.** `RelayState`, `wctx` and `state` all carry one opaque id, and
 //    everything about the flow — the `<AuthnRequest>` ID an assertion must
-//    answer, the OAuth `nonce`, the PKCE verifier, and WHERE THE PERSON WAS
-//    GOING — lives in a Map here. Putting the return URL in the parameter
-//    instead would be an open redirect operated by whoever can forge a
-//    RelayState, which is everybody.
+//    answer, the OAuth `nonce` (its digest, #2866), the PKCE verifier, and
+//    WHERE THE PERSON WAS GOING — lives in a Map here. Putting the return
+//    URL in the parameter instead would be an open redirect operated by
+//    whoever can forge a RelayState, which is everybody.
 //
 // 4. **THE RETURN IS ALWAYS A PATH ON THIS SERVICE.** `returnTo` is validated
 //    the way `authn.beginAuthentication()` validates its own — it must start
@@ -136,6 +136,9 @@
 // sign-in, which is what `startSession()`'s sixth argument exists to prevent.
 // That argument is unchanged by #50's R1: `ldap_server.js` is still
 // JavaScript, and still registers its routes when it is required.
+// `providerLinkLimit` requires it only after identity linking is on, and
+// only once the stack has already loaded the directory, so that require
+// is a cache hit and moves no route.
 // ===========================================================================
 
 // ---------------------------------------------------------------------------
@@ -156,12 +159,20 @@
 // ---------------------------------------------------------------------------
 
 import certificateTrust = require('../common/certificate_trust');
+import ScriptIntegrity = require('../common/script_integrity');
+import RedirectNotice = require('../common/redirect_notice');
 import zlib = require('zlib');
 import AtprotoClient = require('./atproto_client');
 import FapiClient = require('./fapi_client');
+// RFC 9068's header rule, read through the one library this service's own
+// resource servers use (#2980), so `at+jwt` has one spelling here. A leaf:
+// it requires only `common/` modules and `authorization_servers.ts`.
+import jwtAccessTokens = require('../oauth-oidc/jwt_access_token');
 import xmldom = require('../common/xml_parser');
 // One signer and one verifier for the whole service since 2026-08-27.
 import stsCrypto = require('../common/crypto');
+// The post-quantum JOSE names an AKP partner key may name (#2685). A leaf.
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 
 import app = require('./../common/app');
 import config = require('./../common/config');
@@ -195,12 +206,16 @@ import scheduler = require('./../cluster/scheduler');
 // registers nothing and reaches `persistence.js` lazily, so it closes no
 // cycle.
 import clusterClaims = require('./../cluster/cluster_claims');
+import remoteIntents = require('../persistence/remote_intents');
 // The configured XML signature algorithms, for a signed outbound AuthnRequest.
 // A leaf in saml/ that registers nothing — the same answer every SAML signer in
 // this service reads, so a partner verifying our request and our assertions is
 // told one algorithm. See saml/document_settings.ts.
 import documentSettings = require('./../saml/document_settings');
 import helpers = require('./../common/helpers');
+// One federation-link read, by the domain field, so the stored spelling
+// is not a second reader (#1395).
+import DomainMap = require('./../common/domain_map');
 import InstanceSlot = require('./../common/instance_slot');
 // THE LANGUAGE A PAGE IS DRAWN IN (#539): a library and a leaf, so it moves
 // no route and closes no cycle. Only the pages a PERSON passes through use it
@@ -212,6 +227,9 @@ import PageLocale = require('./../common/page_locale');
 // `common/error_page.ts`'s. A library: it requires `audit`, `realms`,
 // `helpers` and the page's language, none of which requires this module.
 import ErrorPage = require('./../common/error_page');
+// A parameter given more than once (#3041): a leaf over `helpers` and
+// `mode`, so it closes no cycle and moves no route.
+import ProtocolRepeats = require('./../common/protocol_repeats');
 // THE FEDERATION PAGES' SHELL (#580): the landing page, and what the login
 // and linking endpoints say, drawn in the browser.
 import FederationPages = require('./federation_pages');
@@ -247,6 +265,9 @@ import cellLocator = require('./../common/cell_locator');
 import cellPlacement = require('./../common/cell_placement');
 import cells = require('./../common/cells');
 import cellRouting = require('./../common/cell_routing');
+// A refusal as a catalog sentence (#2006): a leaf library.
+import Sentence = require('./../common/sentence');
+import HttpStatus = require('../common/http_status');
 
 const { DOMParser, XMLSerializer } = xmldom;
 
@@ -309,10 +330,11 @@ const ACS_PATH = federation.PATHS.acs;
 const OPENID2_NS = 'http://specs.openid.net/auth/2.0';
 const STEAM_CLAIMED_ID =
   /^https?:\/\/steamcommunity\.com\/openid\/id\/([0-9]{17})$/;
-const STEAM_NONCE_KEEP_MS = 24 * 60 * 60 * 1000;
+import FederationProperties = require('./properties');
+const STEAM_NONCE_KEEP_MS = FederationProperties.STEAM_NONCE_KEEP_MS;
 
 // The most a compressed profile may open to (`queryTokenProfile()`, #746).
-const PROFILE_OPENED_MAX = 1024 * 1024;
+const PROFILE_OPENED_MAX = FederationProperties.PROFILE_OPENED_MAX;
 const METADATA_PATH = federation.PATHS.metadata;
 const LINK_PATH = federation.PATHS.link;
 // The inter-cell operation that asks whether a resident carries a partner's
@@ -338,8 +360,8 @@ const STEPUP_VIA = 'Federation step-up';
 // is at most 256 characters, as `person_editor.ts` holds a create's values to
 // the attribute's own rules besides.
 const PROFILE_PATH = federation.PATHS.profile;
-const PROFILE_MAX_ATTEMPTS = 5;
-const PROFILE_VALUE_MAX = 256;
+const PROFILE_MAX_ATTEMPTS = FederationProperties.PROFILE_MAX_ATTEMPTS;
+const PROFILE_VALUE_MAX = FederationProperties.PROFILE_VALUE_MAX;
 // The shape of an address a person types (`ldap/person_editor.ts`'s).
 const PROFILE_EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // A control character, never in a value a person types.
@@ -347,7 +369,7 @@ const PROFILE_CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 // HOW OLD A PROVIDER NOTIFICATION WITH NO `exp` MAY BE (#565): its `iat`
 // bounds it instead, and the once-ever history keeps it that long. A day,
 // which covers a provider's own retries.
-const NOTIFICATION_MAX_AGE_S = 86400;
+const NOTIFICATION_MAX_AGE_S = FederationProperties.NOTIFICATION_MAX_AGE_S;
 // THE INTER-CELL OPERATION A PROVIDER'S NOTIFICATION IS FANNED OUT WITH
 // (#727): each peer removes the links it holds for the subject. See
 // applyNotification().
@@ -364,6 +386,42 @@ const UNLINKING_NOTIFICATIONS = ['consent-revoked', 'account-delete'];
 // URL, and the victim's own password links the attacker's partner account to
 // the victim's.
 const LINK_COOKIE = 'sts_fed_link';
+
+// THE NONCE A CONTEXT SHOWS AN OLDER NODE (#2866). This build keeps only
+// `nonceDigest`; a node of the build before reads `context.nonce`, and checks
+// the ID Token's nonce (and Discourse's echo) only when that member is set.
+// So every context this build writes carries this value as `nonce`: an older
+// node then expects a nonce and compares the partner's against this, which no
+// request has ever sent, so it refuses instead of skipping the check. This
+// build never sends it and never checks against it (`expectsNonce()`,
+// `nonceMatches()`). It is a fixed string, not a secret: it is a value no
+// sign-in can present, not one a sign-in must keep from anybody.
+const NONCE_DIGEST_ONLY = 'sts:nonce-kept-as-a-digest (#2866)';
+
+// THE PER-FLOW COOKIE OF #1497 (`bindFlowToBrowser()`), AND HOW MANY ONE
+// BROWSER MAY HOLD (#2139, ASVS 5.0.0 4.2.5). Each start sets a new cookie
+// that lives as long as the context; until #2139 none was ever cleared, so
+// repeated starts grew the Cookie header toward node's 16 KiB limit and the
+// browser was then answered 431 everywhere on this host until the cookies
+// expired. The cookie is now cleared when the flow's answer arrives
+// (`releaseFlowCookieAtAnswer()`), and a start that finds this many live in
+// the browser already clears the OLDEST as it sets the new one.
+//
+// CLEARING THE OLDEST, NOT REFUSING THE START, because the cookies still live
+// at a start are almost all ABANDONED flows — a tab closed at the partner, a
+// back button, a partner that never answered — and refusing would lock the
+// person out of federated sign-in for up to `federation.requestTtlMin`, which
+// is the failure #2139 is about. Eight is far more than anybody signs in
+// with at once (two tabs is two), so evicting the eighth-oldest breaks only
+// a flow seven newer starts have overtaken; its answer is then refused as
+// from another browser (STS-FED-0237) and the person starts again. Eight
+// cookies are about 600 bytes of header.
+const FLOW_COOKIE_PREFIX = 'sts_fed_flow_';
+const MAX_LIVE_FLOW_COOKIES = FederationProperties.MAX_LIVE_FLOW_COOKIES;
+// The width of the start time, base 36, at the front of a flow cookie's
+// name after the prefix: what orders the cookies by age. Nine digits hold
+// every millisecond until the year 5188.
+const FLOW_COOKIE_TIME_WIDTH = FederationProperties.FLOW_COOKIE_TIME_WIDTH;
 
 const NS_SAMLP = 'urn:oasis:names:tc:SAML:2.0:protocol';
 const NS_SAML = 'urn:oasis:names:tc:SAML:2.0:assertion';
@@ -419,12 +477,29 @@ const contexts = realms.map({ persist: 'federation_sp.contexts',
 // is gone is dropped by the job that reads it, so the token dies with the
 // session. Only a relationship with fedRefreshTokens on writes here.
 const partnerRefresh = realms.map({ persist: 'federation_sp.partnerRefresh' });
+
+// WHAT A SELF-REGISTRATION REGISTERED (#2737): keyed by relationship id,
+// the client_id and issuer it was made for and what the client's signing
+// depends on (`registeredSigning()`), so a sign-in after the relationship's
+// algorithm or key changed registers again. Per realm and persisted, as the
+// relationship is; `ensureRegistered()` argues why it is not an attribute.
+const registrations = realms.map({ persist: 'federation_sp.registrations' });
+// The kind of remote act a registration is (`persistence/remote_intents.js`).
+const REGISTRATION_INTENT = 'federation.registration';
+// How long a registration's claim is held (`ensureRegistered()`): longer
+// than a registration and the change log's window, so a second request or
+// node that read the old client finds the claim, not a second registration.
+const REGISTRATION_CLAIM_MS = FederationProperties.REGISTRATION_CLAIM_MS;
+// How long a request waits for the registration another one claimed, and
+// how often it looks.
+const REGISTRATION_WAIT_MS = FederationProperties.REGISTRATION_WAIT_MS;
+const REGISTRATION_POLL_MS = FederationProperties.REGISTRATION_POLL_MS;
 const PARTNER_REFRESH_JOB = 'federation.partner-refresh';
 // How long the claim on one held token's state is kept (refreshOnce()):
 // longer than a refresh can take — a token request, the partner's keys and
 // UserInfo, each under its own timeout — and short enough that a token a
 // dead run left unrefreshed is tried again within a few minutes.
-const REFRESH_CLAIM_MS = 5 * 60 * 1000;
+const REFRESH_CLAIM_MS = FederationProperties.REFRESH_CLAIM_MS;
 
 // ---------------------------------------------------------------------------
 // PAGES. This module draws two: a refusal and an index. Both are plain HTML
@@ -529,7 +604,7 @@ const PARTNER_KIND = 'federation-identity-provider';
  * configured with, in every mode.
  */
 // How much older than the request a partner's authentication may be.
-const FRESH_SIGN_IN_SKEW_S = 60;
+const FRESH_SIGN_IN_SKEW_S = FederationProperties.FRESH_SIGN_IN_SKEW_S;
 
 class FederationSp {
   /**
@@ -703,6 +778,11 @@ class FederationSp {
     // GET /federation/pages.js — the script of the three pages above that
     // are this service's own (#580): the landing page, and what the login
     // and linking endpoints say.
+    // ITS BYTES, FOR THE INTEGRITY VALUE THE SHELL'S TAG CARRIES (ASVS 5.0.0
+    // 3.4.3, #2402): the same file this route serves.
+    ScriptIntegrity.register(FederationPages.SCRIPT_PATH, () => {
+      return FederationPages.bundle().raw;
+    });
     app.get(FederationPages.SCRIPT_PATH, (req, res) => {
       return FederationPages.script(req, res);
     });
@@ -792,9 +872,10 @@ class FederationSp {
                  Object.assign({ startedAt: now,
                                  expires: now + this.contextTtlMs() },
                                record));
-    log.debug("Leaving FederationSp.putContext(). handle=" + handle + ', ' +
-              contexts.size + ' ' +
-              'in flight.');
+    // The handle is a one-time value: it is not written to the log, as it
+    // is not stored (#614; the owner's rule restated on #2754).
+    log.debug("Leaving FederationSp.putContext(). " + contexts.size +
+              ' in flight.');
     return handle;
   }
 
@@ -870,8 +951,8 @@ class FederationSp {
    */
   takeContext(handle) {
     const { log, stsCrypto } = this.deps;
-    log.debug("Entering FederationSp.takeContext(). handle=" +
-              (handle || '(none)'));
+    log.debug("Entering FederationSp.takeContext(). " +
+              (handle ? 'A handle.' : 'No handle.'));
     const key = stsCrypto.credentialDigest(String(handle || ''));
     const record = contexts.get(key);
     if (!record) {
@@ -912,6 +993,78 @@ class FederationSp {
     log.debug("Leaving FederationSp.rememberFapi(). " + !!held);
   }
 
+  // ---------------------------------------------------------------------------
+  // THE NONCE OF A SIGN-IN, KEPT AS A DIGEST (#2866, rcbj's standing rule of
+  // 2026-12-17: no token or one-time value is stored raw unless a
+  // specification requires it). OpenID Connect Core 1.0 section 3.1.3.7 step
+  // 11 asks only that the ID Token's nonce EQUAL the one sent, and section
+  // 15.5.2 itself suggests keeping a value derived from it; DiscourseConnect
+  // asks the same of its echo. So the nonce is made here, as the request
+  // that carries it is built, sent once, and the context keeps
+  // `credentialDigest()` of it and nothing else. A context written before
+  // this change carries `nonce` raw, and is still checked, by its digest.
+  //
+  // The digest is written back with `contexts.set()` rather than onto the
+  // object `get()` handed out, so that a store that persists the map
+  // records it. A context that is not held — nothing to keep the digest on —
+  // THROWS: a nonce that could not be checked must not be sent.
+  //
+  // ONE RAW COPY REMAINS, AND A SPECIFICATION REQUIRES IT: a Request Object
+  // by reference (RFC 9101 section 5.2) is a signed JWT carrying every
+  // parameter, the nonce among them, held until the partner fetches it once.
+  // ---------------------------------------------------------------------------
+  private issueNonce(context): string {
+    const { log, randomId, stsCrypto } = this.deps;
+    log.debug("Entering FederationSp.issueNonce().");
+    const key = stsCrypto.credentialDigest(String(
+      (context && context.handle) || ''));
+    const held = context && context.handle ? contexts.get(key) : null;
+    if (!held) {
+      log.debug("Leaving FederationSp.issueNonce(). No context.");
+      throw new Error('federation: a nonce was asked for a sign-in whose ' +
+                      'context is not held, so it could not be checked');
+    }
+    const nonce = 'n-' + randomId(16);
+    const nonceDigest = stsCrypto.credentialDigest(nonce);
+    contexts.set(key, Object.assign({}, held, { nonce: NONCE_DIGEST_ONLY,
+                                                nonceDigest: nonceDigest }));
+    context.nonce = NONCE_DIGEST_ONLY;
+    context.nonceDigest = nonceDigest;
+    log.debug("Leaving FederationSp.issueNonce().");
+    return nonce;
+  }
+
+  // Whether a context expects a nonce at all: one was sent for it. The
+  // value shown to older nodes is not one (`NONCE_DIGEST_ONLY`).
+  private expectsNonce(context): boolean {
+    const { log } = this.deps;
+    log.debug("Entering FederationSp.expectsNonce().");
+    const expects = !!(context && (context.nonceDigest ||
+      (context.nonce && context.nonce !== NONCE_DIGEST_ONLY)));
+    log.debug("Leaving FederationSp.expectsNonce(). " + expects);
+    return expects;
+  }
+
+  // Whether `presented` is the nonce this context's sign-in sent, by digest
+  // and in constant time. A context of an older build holds it raw, and is
+  // compared by its digest; the value shown to older nodes never matches,
+  // because a context carrying it without a digest expects nothing.
+  private nonceMatches(context, presented): boolean {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering FederationSp.nonceMatches().");
+    if (!this.expectsNonce(context) || typeof presented !== 'string' ||
+        !presented) {
+      log.debug("Leaving FederationSp.nonceMatches(). Nothing to match.");
+      return false;
+    }
+    const held = String(context.nonceDigest ||
+                        stsCrypto.credentialDigest(String(context.nonce)));
+    const same = stsCrypto.constantTimeEquals(
+      held, stsCrypto.credentialDigest(presented));
+    log.debug("Leaving FederationSp.nonceMatches(). " + same);
+    return same;
+  }
+
   private enabled() {
     const { config, log } = this.deps;
     log.debug("Entering FederationSp.enabled().");
@@ -943,7 +1096,11 @@ class FederationSp {
   // `data-sts-state` (`federation_pages.ts`), the status unchanged. On the
   // assertion consumer service — a specification's endpoint — it is drawn
   // here, since #1327 as `common/error_page.ts`'s page (`refusalPage()`).
-  // `what` and `why` are TEXT either way.
+  // `what` and `why` are TEXT either way — or, where the endpoint is a page
+  // of the surface, a catalog `Sentence` (#2006), which is English to every
+  // text reader here (`fedLastError`, the audit, the ACS page's
+  // diagnostics) and carries its key to the view, so the page draws it in
+  // its language.
   //
   // `extra` (#1327) is DATA for the page's diagnostics, never markup:
   // `{ error, rows }`, `error` a value the PARTNER sent (a SAML StatusCode,
@@ -956,14 +1113,14 @@ class FederationSp {
     if (id) federation.recordFailure(id, what + ': ' + why);
     // A SESSION A STEP-UP'S SECOND FACTOR STARTED does not outlive the
     // refusal of the sign-in it was for (rcbj's decision 3 on #729).
-    this.endStepUpSession(res, what);
+    this.endStepUpSession(res, String(what));
     if (FederationPages.onSurface(res)) {
       FederationPages.send(res, status,
                            FederationPages.refusedView(what, why, id));
       log.debug("Leaving FederationSp.refuse(). " + status + ', the shell.');
       return;
     }
-    this.refusalPage(res, record, status, what, why, extra);
+    this.refusalPage(res, record, status, String(what), String(why), extra);
     log.debug("Leaving FederationSp.refuse(). " + status + '.');
   }
 
@@ -1250,7 +1407,7 @@ class FederationSp {
                held.why);
       // error-code: none — the door's verdict names the code
       errorCodes.mark(res, held.code);
-      return Promise.resolve(this.refuse(res, record, 401,
+      return Promise.resolve(this.refuse(res, record, HttpStatus.UNAUTHORIZED,
         'The partner\'s signing certificate may no longer be used',
         held.why + ' The signature verified against it: replace ' +
         (jwk ? 'the key' : 'fedSigningCertificate') + ', or switch off the ' +
@@ -1262,7 +1419,8 @@ class FederationSp {
                  'certificate verified the response and is ' +
                  'refused: ' + verdict.why);
         errorCodes.mark(res, 'STS-PKI-0129');
-        return this.refuse(res, record, 401, 'The partner\'s signing ' +
+        return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                           'The partner\'s signing ' +
                                         'certificate may no longer be used',
           verdict.why + ' The signature verified against it, and a signature ' +
           'from a withdrawn key is worth nothing: ' +
@@ -1282,7 +1440,8 @@ class FederationSp {
           }
           // error-code: none — the code heldSigner()'s question answered with
           errorCodes.mark(res, problem.code);
-          return this.refuse(res, record, 401, 'The sign-in was refused',
+          return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                             'The sign-in was refused',
             problem.why + ' Start the federated sign-in again.');
         });
       }
@@ -1297,7 +1456,8 @@ class FederationSp {
         return undefined;
       }
       errorCodes.mark(res, 'STS-FED-0042');
-      return this.refuse(res, record, 500, 'This service failed while ' +
+      return this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+                         'This service failed while ' +
                                       'reading the response', e.message);
     });
   }
@@ -1349,6 +1509,90 @@ class FederationSp {
     }
     return kind === 'jwk' ? { kind: 'jwk', jwk: detail || null }
                           : { kind: kind === 'none' ? 'none' : 'certificate' };
+  }
+
+  /**
+   * The RFC 8707 resource indicator a plain OAuth 2.0 relationship asks its
+   * partner for (#2980): its `fedAccessTokenAudience` where that is an
+   * absolute URI with no fragment — RFC 8707 section 2 takes nothing else —
+   * and '' otherwise. A value that is not one (an API's name, a scope a
+   * partner addresses its tokens by) is still the audience the token is held
+   * to; it is only not SENT, because sending it would be a request the
+   * specification calls invalid.
+   *
+   * @param record - the federation relationship
+   * @returns the absolute URI to send as `resource`, or ''
+   */
+  static resourceIndicatorOf(record: any): string {
+    helpers.log.debug("Entering FederationSp.resourceIndicatorOf().");
+    const value = record && record.fedProtocol === 'oauth2'
+      ? String(record.fedAccessTokenAudience || '').trim() : '';
+    if (!value || value.indexOf('#') >= 0 ||
+        !/^[A-Za-z][A-Za-z0-9+.-]*:[^\s]+$/.test(value)) {
+      helpers.log.debug("Leaving FederationSp.resourceIndicatorOf(). None.");
+      return '';
+    }
+    helpers.log.debug("Leaving FederationSp.resourceIndicatorOf().");
+    return value;
+  }
+
+  /**
+   * Holds a plain OAuth 2.0 partner's VERIFIED JWT access token to RFC 9068
+   * section 4 steps 1 and 4 (#2980), the two its signature and issuer check
+   * do not cover: the header `typ` is `at+jwt` (RFC 7515 section 4.1.9's
+   * case-insensitive comparison, `application/` optional), and `aud` contains
+   * the relationship's `fedAccessTokenAudience`, compared whole. In every
+   * mode, as this service's own resource servers do (oauth-oidc/CLAUDE.md
+   * 3ah): the profile is what the token IS.
+   *
+   * @param token - the compact JWS, already verified
+   * @param payload - its verified claims
+   * @param record - the federation relationship
+   * @returns null, or `{ errorCode, title, why }`
+   */
+  static accessTokenRefusal(token: string, payload: any,
+                            record: any): any {
+    helpers.log.debug("Entering FederationSp.accessTokenRefusal().");
+    const typ = jwtAccessTokens.typOf(token);
+    if (!jwtAccessTokens.isAccessTokenType(typ)) {
+      helpers.log.debug("Leaving FederationSp.accessTokenRefusal(). " +
+                        'Not at+jwt.');
+      return { errorCode: 'STS-FED-0272',
+               title: 'The access token is not a JWT access token',
+               why: 'Its header says typ ' +
+                 (typ ? '"' + typ + '"' : 'nothing') + ', and RFC 9068 section 4 step 1 requires at+jwt (or ' +
+                 'application/at+jwt). A JWT of any other type — an ID Token ' +
+                 'signed by the same key among them — is not an access token ' +
+                 'and is refused.' };
+    }
+    const expected = String(record.fedAccessTokenAudience || '').trim();
+    if (!expected) {
+      helpers.log.debug("Leaving FederationSp.accessTokenRefusal(). No " +
+                        'audience configured.');
+      return { errorCode: 'STS-FED-0274',
+               title: 'This relationship names no audience for its ' +
+                 'access tokens',
+               why: 'fedAccessTokenAudience is empty, and RFC 9068 section 4 ' +
+                 'step 4 refuses a JWT access token whose aud does not ' +
+                 'contain the identifier this relationship expects for ' +
+                 'itself. Set it to the audience the partner addresses ' +
+                 'tokens for this relationship to.' };
+    }
+    const aud = [].concat(payload && payload.aud !== undefined
+      ? payload.aud : []).map((one) => String(one));
+    if (aud.indexOf(expected) < 0) {
+      helpers.log.debug("Leaving FederationSp.accessTokenRefusal(). " +
+                        'Another audience.');
+      return { errorCode: 'STS-FED-0273',
+               title: 'The access token is for another audience',
+               why: 'Its aud is ' + (aud.length ? JSON.stringify(aud)
+                 : 'absent') + ', and this relationship expects "' +
+                 expected + '" (fedAccessTokenAudience). RFC 9068 section 4 ' +
+                 'step 4: a token the partner minted for any other resource ' +
+                 'is refused.' };
+    }
+    helpers.log.debug("Leaving FederationSp.accessTokenRefusal().");
+    return null;
   }
 
   /**
@@ -1467,7 +1711,8 @@ class FederationSp {
               'it; the step is refused rather than finished unchecked.');
     errorCodes.mark(res, 'STS-FED-0194');
     log.debug("Leaving FederationSp.heldSigner(). No signer.");
-    return { refused: this.refuse(res, record, 500, 'This service failed ' +
+    return { refused: this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+                                  'This service failed ' +
                                   'while finishing the sign-in',
       'The partner\'s answer was held while you were asked for something ' +
       'here, and what verified it was not held with it, so whether that ' +
@@ -1497,8 +1742,8 @@ class FederationSp {
   // it brought — which is the difference between a signature check and a
   // decoration. That is the single most important line in this module.
   // ---------------------------------------------------------------------------
-  private verifyXmlSignature(xml, record, wanted) {
-    const { stsCrypto, log } = this.deps;
+  private verifyXmlSignature(xml, record, wanted): any {
+    const { stsCrypto, log, errorCodes } = this.deps;
     log.debug("Entering FederationSp.verifyXmlSignature(). wanted=" + wanted);
     const pem = this.certPemOf(record);
     if (!pem) {
@@ -1528,14 +1773,27 @@ class FederationSp {
     // sites is gone: SAML 1.1's `AssertionID` and SAML 2.0's `ID` are both
     // resolved from the document by the verifier, so a partner's version is no
     // longer something this file has to work out in advance and pass down.
-    const result = stsCrypto.verifyXmlSignature(xml, {
-      element: wanted,
-      certPem: pem
-    });
+    //
+    // **A DOM ELEMENT IS VERIFIED AS ITSELF (2026-11-30, ASVS 5.0.0 1.5.3).**
+    // `xml` may be the very <Assertion> node the caller goes on to read, and
+    // then that node — not the first signed element of its name anywhere in
+    // the Response — is what must carry the signature. A string is verified
+    // at its root (`common/crypto.js`).
+    const result = xml && typeof xml === 'object' && xml.nodeType === 1
+      ? stsCrypto.verifyXmlElementSignature(xml, { certPem: pem })
+      : stsCrypto.verifyXmlSignature(xml, {
+        element: wanted,
+        certPem: pem
+      });
     log.debug("Leaving FederationSp.verifyXmlSignature(). ok=" + result.ok);
+    // THE VERIFIER'S CODE RIDES ALONG where it names the reason (#2404): a
+    // signature by an RSA key under the realm's XML floor is STS-KEYS-0255,
+    // not a signature that did not verify, and the response is marked so.
+    const code = result.ok ? '' : String(errorCodes.codeOf(result) || '');
     return {
       ok: result.ok,
       present: result.present,
+      code: code,
       why: result.ok ? ''
         : (result.why || 'the signature did not verify against ' +
                          'fedSigningCertificate')
@@ -1859,9 +2117,17 @@ class FederationSp {
     if (this.partnerIgnoredFreshSignIn(res)) {
       errorCodes.mark(res, 'STS-FED-0242');
       log.debug("Leaving FederationSp.completeSignIn(). Not a fresh sign-in.");
-      return this.refuse(res, record, 401, 'The sign-in was refused',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'The sign-in was refused',
         'This sign-in had to be a fresh one, and the partner answered with ' +
         'an earlier authentication.');
+    }
+    // A registration connect is not a sign-in and not a portal link.
+    // purpose rides on the connect object fromContext already copies.
+    // finishConnect would refuse it: there is no sign-on session.
+    if (result.connect && result.connect.purpose === 'registration') {
+      log.debug("Leaving FederationSp.completeSignIn(). A registration.");
+      return this.finishRegistration(req, res, record, result);
     }
     // A CONNECT FROM THE PORTAL (#565) is not a sign-in: the partner's
     // verified subject is linked to the person who asked, and nothing else
@@ -1883,7 +2149,8 @@ class FederationSp {
       log.debug("Leaving FederationSp.completeSignIn(). There is no username.");
       errorCodes.mark(res, 'STS-FED-0043');
       log.debug("Leaving FederationSp.completeSignIn().");
-      return this.refuse(res, record, 400, 'The partner named nobody',
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                         'The partner named nobody',
                     'The assertion verified, but nothing in it could be read ' +
                     'as a username: ' +
                     (record.fedUsernameSource
@@ -2406,7 +2673,8 @@ class FederationSp {
     const { log } = this.deps;
     log.debug("Entering FederationSp.subjectRefusal(). " + code);
     log.debug("Leaving FederationSp.subjectRefusal().");
-    return { ok: false, code: code, status: 403, rule: rule, what: what,
+    return { ok: false, code: code, status: HttpStatus.FORBIDDEN, rule: rule,
+      what: what,
              why: why };
   }
 
@@ -2583,7 +2851,8 @@ class FederationSp {
     errorCodes.mark(res, decision.code);
     log.debug("Leaving FederationSp.refuseSubject().");
     // error-code: none — marked on the line above, from subjectDecision()
-    return this.refuse(res, record, decision.status || 403, decision.what,
+    return this.refuse(res, record, decision.status || HttpStatus.FORBIDDEN,
+                       decision.what,
                        decision.why);
   }
 
@@ -2648,7 +2917,8 @@ class FederationSp {
                 record.fedId + ' could not be started: ' + e.message);
       errorCodes.mark(res, 'STS-FED-0042');
       log.debug("Leaving FederationSp.beginLinking(). Threw.");
-      return this.refuse(res, record, 500, 'This service failed while ' +
+      return this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+                         'This service failed while ' +
                                            'starting the linking sign-in',
                          e.message);
     }
@@ -2660,7 +2930,7 @@ class FederationSp {
                Math.max(60, Math.floor(this.contextTtlMs() / 1000)) +
                (config.value('global.https') ? '; Secure' : ''));
     res.set('Cache-Control', 'no-store');
-    res.redirect(303, target);
+    res.redirect(HttpStatus.SEE_OTHER, target);
     log.debug("Leaving FederationSp.beginLinking(). Sent to " + target + ".");
   }
 
@@ -2693,7 +2963,8 @@ class FederationSp {
     FederationPages.mark(res);
     if (!this.enabled()) {
       errorCodes.mark(res, 'STS-FED-0001');
-      FederationPages.send(res, 404, FederationPages.notHereView('off'));
+      FederationPages.send(res, HttpStatus.NOT_FOUND, FederationPages
+        .notHereView('off'));
       log.debug("Leaving the federation linking endpoint. Federation is off.");
       return;
     }
@@ -2703,10 +2974,10 @@ class FederationSp {
     if (!context || context.kind !== 'link') {
       errorCodes.mark(res, 'STS-FED-0100');
       log.debug("Leaving the federation linking endpoint. No such link.");
-      return this.refuse(res, null, 400, 'There is no link waiting',
-        'The linking step "' + handle + '" is not one this service started, ' +
-        'it has already been used, or it expired (federation.requestTtlMin). ' +
-        'Start the federated sign-in again.');
+      return this.refuse(res, null, HttpStatus.BAD_REQUEST,
+        Sentence.say('refusals.federation.what.noLinkWaiting'),
+        Sentence.say('refusals.federation.noLinkWaiting',
+                     { handle: String(handle) }));
     }
     const record = federation.get(context.id);
     if (!record || record.fedRole !== 'service-provider' ||
@@ -2715,10 +2986,10 @@ class FederationSp {
         ? 'STS-FED-0006' : 'STS-FED-0005');
       log.debug("Leaving the federation linking endpoint. The relationship " +
                 "is not usable now.");
-      return this.refuse(res, record || null, 403, 'That relationship is ' +
-                                                   'not usable',
-        'The relationship "' + context.id + '" is disabled, ' +
-        'half-configured or gone since the partner answered.');
+      return this.refuse(res, record || null, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.relationshipNotUsable'),
+        Sentence.say('refusals.federation.relationshipGonePartner',
+                     { id: String(context.id) }));
     }
     // THE BROWSER THAT STARTED IT (see LINK_COOKIE), asked before anything
     // else about the person, and the cookie is spent whatever follows.
@@ -2729,10 +3000,9 @@ class FederationSp {
                                         String(context.bindingHash || ''))) {
       errorCodes.mark(res, 'STS-FED-0111');
       log.debug("Leaving the federation linking endpoint. Another browser.");
-      return this.refuse(res, record, 403, 'The account was not linked',
-        'This linking step was started in a different browser, or the ' +
-        'cookie that ties it to the one it began in is gone. Nothing was ' +
-        'linked. Start the federated sign-in again, in one browser.');
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.accountNotLinked'),
+        Sentence.say('refusals.federation.linkOtherBrowser'));
     }
     const asked = String((req.query || {}).authn_error || '');
     if (asked) {
@@ -2749,11 +3019,11 @@ class FederationSp {
       errorCodes.mark(res, 'STS-FED-0099');
       log.debug("Leaving the federation linking endpoint. The local sign-in " +
                 "did not happen.");
-      return this.refuse(res, record, 403, 'The account was not linked',
-        'Linking your account at the partner to ' + context.username + ' ' +
-        'needs you to sign in here as ' + context.username + ' first, and ' +
-        'that sign-in ended without one (' + asked + '). Nothing was linked ' +
-        'and nothing was written.');
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.accountNotLinked'),
+        Sentence.say('refusals.federation.linkSignInEnded',
+                     { username: String(context.username),
+                       asked: String(asked) }));
     }
     // THE PERSON THE LINK IS FOR, WHERE THE BROWSER HOLDS SEVERAL ACCOUNTS
     // (#561): the linking sign-in returns here with a selection ticket for
@@ -2780,11 +3050,11 @@ class FederationSp {
       errorCodes.mark(res, 'STS-FED-0101');
       log.debug("Leaving the federation linking endpoint. No fresh local " +
                 "sign-in as " + context.username + ".");
-      return this.refuse(res, record, 403, 'The account was not linked',
-        'This step needs a sign-in here as ' + context.username + ', made ' +
-        'through the linking screen just now, and this browser holds ' +
-        (session ? 'a different one' : 'none') + '. Nothing was linked. ' +
-        'Start the federated sign-in again.');
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.accountNotLinked'),
+        Sentence.say('refusals.federation.linkNeedsSignIn',
+                     { username: String(context.username),
+                       held: session ? 'different' : 'none' }));
     }
     const mapped = fedMap.mapIncoming(record, context.result.bag,
                                       context.result.subject);
@@ -2800,11 +3070,14 @@ class FederationSp {
       errorCodes.mark(res, 'STS-FED-0101');
       log.debug("Leaving the federation linking endpoint. The subject now " +
                 "names somebody else.");
-      return this.refuse(res, record, 403, 'The account was not linked',
-        'While you were signing in, the partner\'s subject came to name ' +
-        (decision.username || 'somebody else') + ' rather than ' +
-        context.username + '. Nothing was linked. Start the federated ' +
-        'sign-in again.');
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.accountNotLinked'),
+        decision.username
+          ? Sentence.say('refusals.federation.linkSubjectChanged',
+                         { named: String(decision.username),
+                           username: String(context.username) })
+          : Sentence.say('refusals.federation.linkSubjectChangedSomebody',
+                         { username: String(context.username) }));
     }
     // The signer, asked again: the answer was verified before the local
     // sign-in this step waited for (heldSigner()).
@@ -2895,7 +3168,7 @@ class FederationSp {
         !federation.isUsable(record)) {
       errorCodes.mark(res, 'STS-FED-0187');
       log.debug("Leaving the federation notifications endpoint. Not here.");
-      return res.status(404).json({ error: 'not_found' });
+      return res.status(HttpStatus.NOT_FOUND).json({ error: 'not_found' });
     }
     const body = parseBody(req) || {};
     const token = String(body.payload || '');
@@ -2924,7 +3197,8 @@ class FederationSp {
           summary: 'a notification for ' + record.fedId + ' was refused: ' +
                    why, outcome: 'refused' });
         log.debug("Leaving refused().");
-        return res.status(400).json({ error: 'invalid_request' });
+        return res.status(HttpStatus.BAD_REQUEST).json({ error:
+                                                       'invalid_request' });
       };
       const jti = String((verified.payload || {}).jti || '');
       if (!verified.ok || !event || !event.type || !event.sub || !jti) {
@@ -3016,12 +3290,13 @@ class FederationSp {
       if (peers.failed) {
         errorCodes.mark(res, 'STS-CELL-0211');
         log.debug("Leaving the notification's fan-out answer. Partial.");
-        return res.status(503).set('Retry-After', '60')
+        return res.status(HttpStatus.SERVICE_UNAVAILABLE).set('Retry-After',
+          '60')
                   .json({ error: 'temporarily_unavailable' });
       }
       void req;
       log.debug("Leaving the notification's fan-out answer. " + type + ".");
-      return res.status(200).json({ ok: true });
+      return res.status(HttpStatus.OK).json({ ok: true });
     });
   }
 
@@ -3166,9 +3441,201 @@ class FederationSp {
   // console, `/admin-api`, SCIM), and this is the person's door.
   // Answers `{ ok, location, binding }` or `{ ok: false, code, why }`.
   // ---------------------------------------------------------------------------
-  beginConnect(req, spec) {
+  // A registration provider (#1395). Not connectDraft: that method
+  // refuses every relationship that is not already a consumer, so an
+  // enterprise relationship with fedSelfRegistration=yes could never
+  // start. SAML and WS-Federation are refused here even when the
+  // attribute says yes. Empty means yes only for a consumer.
+  registrationProviderOk(record) {
+    const { federation, log } = this.deps;
+    log.debug("Entering FederationSp.registrationProviderOk().");
+    const protocol = record && record.fedProtocol;
+    const anchor = String(record && record.fedTrustAnchor || '').trim();
+    if (!record || record.fedRole !== 'service-provider' ||
+        !federation.signsIn(record) || !federation.isUsable(record) ||
+        (protocol !== 'oidc' && protocol !== 'oauth2') ||
+        consumerProviders.adapts(record, 'atproto-oauth') ||
+        anchor || FapiClient.profileOf(record) ||
+        !this.selfRegistrationFlag(record)) {
+      log.debug("Leaving FederationSp.registrationProviderOk(). No.");
+      return false;
+    }
+    log.debug("Leaving FederationSp.registrationProviderOk(). Yes.");
+    return true;
+  }
+
+  selfRegistrationFlag(record) {
+    const { federation, log } = this.deps;
+    log.debug("Entering FederationSp.selfRegistrationFlag().");
+    const flag = String(record && record.fedSelfRegistration || '')
+      .trim().toLowerCase();
+    let allowed = false;
+    if (flag === 'no' || flag === 'false') {
+      allowed = false;
+    } else if (flag === 'yes' || flag === 'true') {
+      allowed = true;
+    } else {
+      allowed = federation.categoryOf(record) === 'consumer';
+    }
+    log.debug("Leaving FederationSp.selfRegistrationFlag().");
+    return allowed;
+  }
+
+  registrationProviders() {
+    const { federation, log } = this.deps;
+    log.debug("Entering FederationSp.registrationProviders().");
+    let list = [];
+    try {
+      list = typeof federation.list === 'function' ? federation.list() : [];
+    } catch (e) {
+      // A register that cannot be listed advertises nobody.
+      log.debug("Caught in FederationSp.registrationProviders(): " +
+        ((e && e.message) || e));
+      list = [];
+    }
+    const rows = [];
+    (Array.isArray(list) ? list : []).forEach((record) => {
+      if (this.registrationProviderOk(record)) {
+        rows.push({
+          id: String(record.fedId || ''),
+          name: String(record.fedName || record.fedId || ''),
+          protocol: String(record.fedProtocol || '')
+        });
+      }
+    });
+    log.debug("Leaving FederationSp.registrationProviders().");
+    return rows;
+  }
+
+  /**
+   * Starts a social registration. purpose and the submitted username
+   * are fields of the connect object. session is empty. This does not
+   * call connectDraft, finishConnect or autoCreateUser.
+   *
+   * @param req - the request
+   * @param spec - provider (or relationship), username, and the profile
+   * @returns `{ ok, location, binding, cookie }` or `{ ok: false, code, why }`
+   */
+  beginRegistration(req, spec) {
     const { federation, randomId, baseUrlOf, log } = this.deps;
+    log.debug("Entering FederationSp.beginRegistration().");
+    const given = spec || {};
+    const id = String(given.provider || given.relationship || '');
+    const record = federation.get(id);
+    if (!this.registrationProviderOk(record)) {
+      log.debug("Leaving FederationSp.beginRegistration(). Not a provider.");
+      return { ok: false, code: 'STS-SREG-0016',
+               why: 'Registration is not available.' };
+    }
+    const binding = randomId(24);
+    const pkce = this.pkcePair();
+    const handle = this.putContext({
+      id: record.fedId, protocol: record.fedProtocol, returnTo: '',
+      authnPending: '', application: '',
+      nonce: 'n-' + randomId(16),
+      pkceVerifier: pkce.verifier, pkceChallenge: pkce.challenge,
+      connect: {
+        username: String(given.username || ''),
+        at: Date.now(),
+        session: '',
+        bindingHash: this.bindingHashOf(binding),
+        back: '/authn/register',
+        purpose: 'registration',
+        mail: String(given.mail || ''),
+        consent: Array.isArray(given.consent) ? given.consent : [],
+        attributes: given.attributes || {}
+      }
+    });
+    const location = this.authorizationRequestUrl(baseUrlOf(req),
+      record, this.heldContext(handle));
+    const answer = this.connectAnswer(record, binding, location);
+    log.debug("Leaving FederationSp.beginRegistration().");
+    return answer;
+  }
+
+  // The browser came back from a registration provider. The binding
+  // cookie is the same one a portal connect uses. The create is the
+  // registration module's, and it does not start a session.
+  finishRegistration(req, res, record, result) {
+    const { authn, errorCodes, log } = this.deps;
+    log.debug("Entering FederationSp.finishRegistration().");
+    const c = (result && result.connect) || {};
+    const presented = String((authn.cookiesOf(req) || {})[LINK_COOKIE] ||
+      '');
+    res.append('Set-Cookie', LINK_COOKIE + '=; Path=/; HttpOnly; ' +
+               'SameSite=Lax; Max-Age=0');
+    if (!presented || !this.sameBinding(this.bindingHashOf(presented),
+                                        String(c.bindingHash || ''))) {
+      errorCodes.mark(res, 'STS-FED-0111');
+      log.debug("Leaving FederationSp.finishRegistration(). " +
+                "Another browser.");
+      res.status(HttpStatus.SEE_OTHER).set('Cache-Control', 'no-store')
+        .set('Location', '/authn/register').end();
+      return undefined;
+    }
+    let registration = null;
+    try {
+      registration = require('../authn/registration');
+    } catch (e) {
+      // The registration module is the only create path. Without it
+      // this callback must not fall through into a sign-in.
+      log.debug("Caught in FederationSp.finishRegistration(): " +
+        ((e && e.message) || e));
+      registration = null;
+    }
+    if (!registration ||
+        typeof registration.finishFromProvider !== 'function') {
+      errorCodes.mark(res, 'STS-SREG-0016');
+      log.debug("Leaving FederationSp.finishRegistration(). No door.");
+      res.status(HttpStatus.SEE_OTHER).set('Cache-Control', 'no-store')
+        .set('Location', '/authn/register').end();
+      return undefined;
+    }
+    log.debug("Leaving FederationSp.finishRegistration().");
+    return registration.finishFromProvider(req, res, record, result);
+  }
+
+  beginConnect(req, spec) {
+    const { baseUrlOf, log } = this.deps;
     log.debug("Entering FederationSp.beginConnect(). " + spec.relationship);
+    const draft = this.connectDraft(req, spec);
+    if (!draft.ok) {
+      log.debug("Leaving FederationSp.beginConnect(). Not connectable.");
+      return draft;
+    }
+    const location = this.authorizationRequestUrl(baseUrlOf(req),
+      draft.record, this.heldContext(draft.handle));
+    log.debug("Leaving FederationSp.beginConnect(). To the provider.");
+    return this.connectAnswer(draft.record, draft.binding, location);
+  }
+
+  /**
+   * `beginConnect()`, with a Request Object signed off the event loop where
+   * the realm's key is in the HSM (#1955 P8 follow-up); a software key signs
+   * the same claims, in place. The portal's connect awaits this one.
+   *
+   * @param req - the request
+   * @param spec - as `beginConnect()`'s
+   * @returns a promise of `beginConnect()`'s answer
+   */
+  async beginConnectAsync(req, spec) {
+    const { baseUrlOf, log } = this.deps;
+    log.debug("Entering FederationSp.beginConnectAsync(). " +
+              spec.relationship);
+    const draft = this.connectDraft(req, spec);
+    if (!draft.ok) {
+      log.debug("Leaving FederationSp.beginConnectAsync(). Not connectable.");
+      return draft;
+    }
+    const location = await this.authorizationRequestUrlAsync(baseUrlOf(req),
+      draft.record, this.heldContext(draft.handle));
+    log.debug("Leaving FederationSp.beginConnectAsync(). To the provider.");
+    return this.connectAnswer(draft.record, draft.binding, location);
+  }
+
+  private connectDraft(req, spec) {
+    const { federation, randomId, log } = this.deps;
+    log.debug("Entering FederationSp.connectDraft(). " + spec.relationship);
     const record = federation.get(String(spec.relationship || ''));
     if (!record || record.fedRole !== 'service-provider' ||
         !federation.signsIn(record) || !federation.isUsable(record) ||
@@ -3181,25 +3648,45 @@ class FederationSp {
         consumerProviders.adapts(record, 'atproto-oauth') ||
         String(record.fedTrustAnchor || '').trim() ||
         FapiClient.profileOf(record)) {
-      log.debug("Leaving FederationSp.beginConnect(). Not connectable.");
+      log.debug("Leaving FederationSp.connectDraft(). Not connectable.");
       return { ok: false, code: 'STS-FED-0184',
                why: 'That provider cannot be connected here now.' };
     }
     const binding = randomId(24);
     const pkce = this.pkcePair();
+    // purpose rides ON the connect object. fromContext copies connect and
+    // drops a sibling field, so a self-service link would otherwise finish
+    // as an ordinary portal connect with no way to tell them apart later.
+    // Only that one purpose is stored. Registration builds its own object.
+    const connect: any = {
+      username: String(spec.username), at: Date.now(),
+      session: String(spec.sessionId || ''),
+      bindingHash: this.bindingHashOf(binding),
+      back: String(spec.back || '')
+    };
+    if (spec.purpose === 'self-service-link') {
+      connect.purpose = 'self-service-link';
+    }
     const handle = this.putContext({
       id: record.fedId, protocol: record.fedProtocol, returnTo: '',
       authnPending: '', application: '',
-      nonce: 'n-' + randomId(16),
+      // NO NONCE HERE (#2866): it is made where the authorization request
+      // is (`issueNonce()`) and only its digest is kept; `nonce` is the
+      // value an older node refuses on. The PKCE verifier stays raw because
+      // RFC 7636 section 4.5 sends it to the token endpoint; a digest of it
+      // could not be.
+      nonce: NONCE_DIGEST_ONLY,
       pkceVerifier: pkce.verifier, pkceChallenge: pkce.challenge,
-      connect: { username: String(spec.username), at: Date.now(),
-                 session: String(spec.sessionId || ''),
-                 bindingHash: this.bindingHashOf(binding),
-                 back: String(spec.back || '') }
+      connect: connect
     });
-    const location = this.authorizationRequestUrl(baseUrlOf(req), record,
-                                                  this.heldContext(handle));
-    log.debug("Leaving FederationSp.beginConnect(). To the provider.");
+    log.debug("Leaving FederationSp.connectDraft().");
+    return { ok: true, record: record, binding: binding, handle: handle };
+  }
+
+  // The answer of a connect, once its address is made.
+  private connectAnswer(record, binding, location) {
+    const { log } = this.deps;
+    log.debug("Entering FederationSp.connectAnswer().");
     // A PROVIDER THAT ANSWERS BY FORM POST (#565: Apple) posts across sites,
     // and a browser sends no SameSite=Lax cookie with that POST, so the
     // binding is SameSite=None there — which a browser takes only with
@@ -3207,6 +3694,7 @@ class FederationSp {
     // and fails closed (STS-FED-0111).
     const crossSite = String(record.fedResponseMode || '') === 'form_post' &&
       !!this.deps.config.value('global.https');
+    log.debug("Leaving FederationSp.connectAnswer().");
     return { ok: true, location: location, binding: binding,
              cookie: LINK_COOKIE + '=' + binding + '; Path=/; HttpOnly; ' +
                      'SameSite=' + (crossSite ? 'None' : 'Lax') +
@@ -3235,6 +3723,104 @@ class FederationSp {
   // browser goes back to the portal page. Nothing else is written: the
   // partner's attributes are not, because the person did not ask for that.
   // ---------------------------------------------------------------------------
+  // One subject per relationship per person (#1395), unless the realm
+  // raised selfService.identitiesPerProvider. The modules are required
+  // here, not at load: ldap_server registers its routes when it is first
+  // required, and this file must not pull them forward (rule 1). By the
+  // time a connect finishes, the stack has already required it, so this
+  // is a cache hit. A throw fails closed. While identity linking is off
+  // the method returns before that require, and finishConnect is unchanged.
+  private providerLinkLimit(username, fedId, subject) {
+    const { log } = this.deps;
+    log.debug("Entering FederationSp.providerLinkLimit().");
+    let policy = null;
+    try {
+      policy = require('../common/registration_policy');
+    } catch (e) {
+      // No policy means the limit cannot be read. A new subject is not
+      // stored.
+      log.debug("Caught in FederationSp.providerLinkLimit(): " +
+        ((e && e.message) || e));
+      log.debug("Leaving FederationSp.providerLinkLimit(). No policy.");
+      return { blocked: true, limit: 1 };
+    }
+    let on = false;
+    try {
+      on = policy.allowed(policy.switches(), 'linkFinish') === true;
+    } catch (e) {
+      log.debug("Caught in FederationSp.providerLinkLimit(): " +
+        ((e && e.message) || e));
+      log.debug("Leaving FederationSp.providerLinkLimit(). Unreadable.");
+      return { blocked: true, limit: 1 };
+    }
+    if (!on) {
+      log.debug("Leaving FederationSp.providerLinkLimit(). Not applied.");
+      return { blocked: false, limit: 0 };
+    }
+    let limit = 1;
+    try {
+      limit = policy.integer('selfService.identitiesPerProvider');
+    } catch (e) {
+      log.debug("Caught in FederationSp.providerLinkLimit(): " +
+        ((e && e.message) || e));
+      limit = 0;
+    }
+    if (!(limit >= 1)) {
+      limit = 1;
+    }
+    if (limit > 10) {
+      limit = 10;
+    }
+    let ldap = null;
+    let linkLib = null;
+    try {
+      ldap = require('../ldap/ldap_server');
+      linkLib = require('./federation_links');
+    } catch (e) {
+      // The limit applies and the directory cannot be asked. Fail closed.
+      log.debug("Caught in FederationSp.providerLinkLimit(): " +
+        ((e && e.message) || e));
+      log.debug("Leaving FederationSp.providerLinkLimit(). No directory.");
+      return { blocked: true, limit: limit };
+    }
+    let entry = null;
+    try {
+      entry = ldap.existingUserEntry(username);
+    } catch (e) {
+      log.debug("Caught in FederationSp.providerLinkLimit(): " +
+        ((e && e.message) || e));
+      log.debug("Leaving FederationSp.providerLinkLimit(). Unread.");
+      return { blocked: true, limit: limit };
+    }
+    if (!entry) {
+      log.debug("Leaving FederationSp.providerLinkLimit(). No entry.");
+      return { blocked: false, limit: limit };
+    }
+    const values = DomainMap.fieldOf('PersonRecord', 'federationLink',
+      (entry.attributes || {})) || [];
+    const wanted = String(subject || '');
+    const others: { [key: string]: boolean } = {};
+    let same = false;
+    for (let i = 0; i < values.length; i += 1) {
+      const parsed = linkLib.parse(values[i]);
+      if (!parsed || parsed.relationship !== fedId) {
+        continue;
+      }
+      if (String(parsed.subject || '') === wanted) {
+        same = true;
+      } else if (parsed.subject) {
+        others[String(parsed.subject)] = true;
+      }
+    }
+    if (same) {
+      log.debug("Leaving FederationSp.providerLinkLimit(). Same subject.");
+      return { blocked: false, limit: limit };
+    }
+    const blocked = Object.keys(others).length >= limit;
+    log.debug("Leaving FederationSp.providerLinkLimit(). " + blocked);
+    return { blocked: blocked, limit: limit };
+  }
+
   private finishConnect(req, res, record, result) {
     const { authn, federation, links, audit, errorCodes, log } = this.deps;
     log.debug("Entering FederationSp.finishConnect(). " + record.fedId);
@@ -3243,7 +3829,7 @@ class FederationSp {
       log.debug("Entering back().");
       const target = String(c.back || '/portal/connected-accounts');
       const joiner = target.indexOf('?') >= 0 ? '&' : '?';
-      res.status(303).set('Cache-Control', 'no-store')
+      res.status(HttpStatus.SEE_OTHER).set('Cache-Control', 'no-store')
         .set('Location', target + joiner + (problem
           ? 'problem=' + encodeURIComponent(problem)
           : 'done=' + encodeURIComponent(done))).end();
@@ -3295,6 +3881,31 @@ class FederationSp {
                   'account is disabled at its end.');
     }
     const stable = links.stableSubjectOf(record, result);
+    // The limit applies only once a stable subject exists. A partner that
+    // sent nothing stable keeps today's refusal from the write below.
+    if (stable.ok && String(stable.subject || '').trim()) {
+      const limit = this.providerLinkLimit(String(c.username),
+        String(record.fedId), String(stable.subject));
+      if (limit.blocked) {
+        const noun = limit.limit === 1 ? 'identity' : 'identities';
+        const sentence = 'This account may link at most ' + limit.limit +
+          ' ' + noun + ' from one provider.';
+        errorCodes.mark(res, 'STS-SREG-0019');
+        audit.audit({
+          action: 'registration.link',
+          actor: String(c.username),
+          errorCode: 'STS-SREG-0019',
+          outcome: 'refused',
+          protocol: 'Registration',
+          channel: 'https',
+          target: record.fedId,
+          summary: sentence,
+          detail: { relationship: record.fedId, limit: limit.limit }
+        });
+        log.debug("Leaving FederationSp.finishConnect(). Over the limit.");
+        return back(sentence);
+      }
+    }
     const value = links.linkValue(record.fedId, stable.issuer,
                                   stable.subject);
     const written = federation.writeFederationLink(String(c.username), value,
@@ -3423,7 +4034,8 @@ class FederationSp {
                'SameSite=Lax; Max-Age=0');
     errorCodes.mark(res, 'STS-RISK-0018');
     log.debug("Leaving FederationSp.beginStepUp(). Nothing answers it.");
-    return this.refuse(res, record, 403, 'Authentication failed',
+    return this.refuse(res, record, HttpStatus.FORBIDDEN,
+                       'Authentication failed',
       'The assertion verified, and this sign-in needs a second factor held ' +
       'here, which this account does not have.');
   }
@@ -3447,7 +4059,8 @@ class FederationSp {
     FederationPages.mark(res);
     if (!this.enabled()) {
       errorCodes.mark(res, 'STS-FED-0001');
-      FederationPages.send(res, 404, FederationPages.notHereView('off'));
+      FederationPages.send(res, HttpStatus.NOT_FOUND, FederationPages
+        .notHereView('off'));
       log.debug("Leaving the federation step-up endpoint. Federation is off.");
       return undefined;
     }
@@ -3457,10 +4070,10 @@ class FederationSp {
     if (!context || context.kind !== 'stepup') {
       errorCodes.mark(res, 'STS-FED-0100');
       log.debug("Leaving the federation step-up endpoint. No such step.");
-      return this.refuse(res, null, 400, 'There is no sign-in waiting',
-        'The step "' + handle + '" is not one this service started, it has ' +
-        'already been used, or it expired (federation.requestTtlMin). Start ' +
-        'the federated sign-in again.');
+      return this.refuse(res, null, HttpStatus.BAD_REQUEST,
+        Sentence.say('refusals.federation.what.noSignInWaiting'),
+        Sentence.say('refusals.federation.noStepFederated',
+                     { handle: String(handle) }));
     }
     // THE SESSION THIS STEP'S SECOND FACTOR STARTED, if it did (rcbj's
     // decision 3 on #729): held on the response, so a refusal of the
@@ -3472,10 +4085,10 @@ class FederationSp {
       errorCodes.mark(res, record && federation.isEnabled(record)
         ? 'STS-FED-0006' : 'STS-FED-0005');
       log.debug("Leaving the federation step-up endpoint. Not usable now.");
-      return this.refuse(res, record || null, 403, 'That relationship is ' +
-                                                   'not usable',
-        'The relationship "' + context.id + '" is disabled, ' +
-        'half-configured or gone since the partner answered.');
+      return this.refuse(res, record || null, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.relationshipNotUsable'),
+        Sentence.say('refusals.federation.relationshipGonePartner',
+                     { id: String(context.id) }));
     }
     const presented = String(authn.cookiesOf(req)[LINK_COOKIE] || '');
     res.append('Set-Cookie', LINK_COOKIE + '=; Path=/; HttpOnly; ' +
@@ -3484,10 +4097,9 @@ class FederationSp {
                                         String(context.bindingHash || ''))) {
       errorCodes.mark(res, 'STS-FED-0111');
       log.debug("Leaving the federation step-up endpoint. Another browser.");
-      return this.refuse(res, record, 403, 'Authentication failed',
-        'This step was started in a different browser, or the cookie that ' +
-        'ties it to the one it began in is gone. Start the federated ' +
-        'sign-in again, in one browser.');
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.authenticationFailed'),
+        Sentence.say('refusals.federation.stepOtherBrowserFederated'));
     }
     const session = authn.sessionOf(req);
     const events = session && Array.isArray(session.events)
@@ -3506,11 +4118,11 @@ class FederationSp {
       errorCodes.mark(res, 'STS-FED-0178');
       log.debug("Leaving the federation step-up endpoint. No fresh second " +
                 "factor as " + context.username + ".");
-      return this.refuse(res, record, 403, 'Authentication failed',
-        'This sign-in needed a second factor held here, as ' +
-        context.username + ', made just now, and this browser holds ' +
-        (session ? 'a different authentication' : 'none') + '. Start the ' +
-        'federated sign-in again.');
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.authenticationFailed'),
+        Sentence.say('refusals.federation.stepUpNeedsFactor',
+                     { username: String(context.username),
+                       held: session ? 'different' : 'none' }));
     }
     // The factor proved here, behind `federated`: the session's own record
     // of what happened, and what meets the step-up the policy asked for.
@@ -3587,7 +4199,7 @@ class FederationSp {
     if (typeof res.on === 'function') {
       res.on('finish', function (): void {
         log.debug("Entering the step-up session's finish check.");
-        if (!held.ended && Number(res.statusCode) >= 400) {
+        if (!held.ended && Number(res.statusCode) >= HttpStatus.BAD_REQUEST) {
           realms.run(held.realm, function (): void {
             self.endStepUpSession(res, 'answered ' + res.statusCode);
           });
@@ -3763,7 +4375,8 @@ class FederationSp {
              'this realm\'s attribute policy requires; asking them.');
     errorCodes.mark(res, 'STS-FED-0188');
     log.debug("Leaving FederationSp.beginProfile(). To the form.");
-    return res.redirect(303, realms.currentPrefix() + PROFILE_PATH + '/' +
+    return res.redirect(HttpStatus.SEE_OTHER, realms.currentPrefix() +
+      PROFILE_PATH + '/' +
                              encodeURIComponent(handle));
   }
 
@@ -3805,10 +4418,10 @@ class FederationSp {
     if (!context || context.kind !== 'profile') {
       errorCodes.mark(res, 'STS-FED-0100');
       log.debug("Leaving FederationSp.profileContext(). No such step.");
-      this.refuse(res, null, 400, 'There is no sign-in waiting',
-        'The step "' + handle + '" is not one this service started, it has ' +
-        'already been used, or it expired (federation.requestTtlMin). Start ' +
-        'the sign-in again.');
+      this.refuse(res, null, HttpStatus.BAD_REQUEST,
+        Sentence.say('refusals.federation.what.noSignInWaiting'),
+        Sentence.say('refusals.federation.noStep',
+                     { handle: String(handle) }));
       return null;
     }
     const presented = String(authn.cookiesOf(req)[LINK_COOKIE] || '');
@@ -3820,10 +4433,9 @@ class FederationSp {
       }
       errorCodes.mark(res, 'STS-FED-0111');
       log.debug("Leaving FederationSp.profileContext(). Another browser.");
-      this.refuse(res, null, 403, 'Authentication failed',
-        'This step was started in a different browser, or the cookie that ' +
-        'ties it to the one it began in is gone. Start the sign-in again, ' +
-        'in one browser.');
+      this.refuse(res, null, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.authenticationFailed'),
+        Sentence.say('refusals.federation.stepOtherBrowser'));
       return null;
     }
     const record = federation.get(context.id);
@@ -3832,9 +4444,10 @@ class FederationSp {
       errorCodes.mark(res, record && federation.isEnabled(record)
         ? 'STS-FED-0006' : 'STS-FED-0005');
       log.debug("Leaving FederationSp.profileContext(). Not usable now.");
-      this.refuse(res, record || null, 403, 'That relationship is not usable',
-        'The relationship "' + context.id + '" is disabled, ' +
-        'half-configured or gone since the provider answered.');
+      this.refuse(res, record || null, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.relationshipNotUsable'),
+        Sentence.say('refusals.federation.relationshipGoneProvider',
+                     { id: String(context.id) }));
       return null;
     }
     log.debug("Leaving FederationSp.profileContext().");
@@ -3852,7 +4465,8 @@ class FederationSp {
     FederationPages.mark(res);
     if (!this.enabled()) {
       errorCodes.mark(res, 'STS-FED-0001');
-      FederationPages.send(res, 404, FederationPages.notHereView('off'));
+      FederationPages.send(res, HttpStatus.NOT_FOUND, FederationPages
+        .notHereView('off'));
       log.debug("Leaving the federation profile endpoint. Federation is off.");
       return undefined;
     }
@@ -3861,7 +4475,7 @@ class FederationSp {
       log.debug("Leaving the federation profile endpoint. Refused.");
       return undefined;
     }
-    FederationPages.send(res, 200,
+    FederationPages.send(res, HttpStatus.OK,
       this.profileView(found.record, found.context, found.handle),
       { application: String((found.context.result || {}).application || '') });
     log.debug("Leaving the federation profile endpoint. The form.");
@@ -3881,7 +4495,8 @@ class FederationSp {
     FederationPages.mark(res);
     if (!this.enabled()) {
       errorCodes.mark(res, 'STS-FED-0001');
-      FederationPages.send(res, 404, FederationPages.notHereView('off'));
+      FederationPages.send(res, HttpStatus.NOT_FOUND, FederationPages
+        .notHereView('off'));
       log.debug("Leaving the federation profile submission. Federation is " +
                 "off.");
       return undefined;
@@ -3903,9 +4518,9 @@ class FederationSp {
                  'SameSite=Lax; Max-Age=0');
       errorCodes.mark(res, 'STS-FED-0189');
       log.debug("Leaving the federation profile submission. No token.");
-      return this.refuse(res, record, 403, 'Authentication failed',
-        'The form did not carry the token this step was given, so nothing ' +
-        'was created. Start the sign-in again.');
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.authenticationFailed'),
+        Sentence.say('refusals.federation.formNoToken'));
     }
     const values: Record<string, string> = {};
     const problems: string[] = [];
@@ -3959,10 +4574,10 @@ class FederationSp {
         errorCodes.mark(res, 'STS-FED-0191');
         log.debug("Leaving the federation profile submission. Too many " +
                   "tries.");
-        return this.refuse(res, record, 400, 'Authentication failed',
-          'The form was sent ' + attempts + ' times without the values ' +
-          'this service needs, so nothing was created. Start the sign-in ' +
-          'again.');
+        return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+          Sentence.say('refusals.federation.what.authenticationFailed'),
+          Sentence.say('refusals.federation.formIncomplete',
+                       { attempts: Number(attempts) }));
       }
       const again = Object.assign({}, context, {
         attempts: attempts, problem: problems.join(' ') });
@@ -3972,7 +4587,8 @@ class FederationSp {
       const next = this.putContext(again);
       errorCodes.mark(res, 'STS-FED-0190');
       log.debug("Leaving the federation profile submission. Asked again.");
-      FederationPages.send(res, 400, this.profileView(record, again, next),
+      FederationPages.send(res, HttpStatus.BAD_REQUEST, this.profileView(record,
+        again, next),
         { application: String((context.result || {}).application || '') });
       return undefined;
     }
@@ -4021,21 +4637,132 @@ class FederationSp {
   // per flow, so that two tabs do not undo each other. SameSite=None because a
   // SAML or form_post answer arrives as a cross-site POST, which a Lax cookie
   // would not ride.
-  private bindFlowToBrowser(res, contextRecord) {
+  //
+  // THE NAME CARRIES THE START TIME (#2139), base 36 and fixed width before
+  // the random part, so that `evictOldFlowCookies()` can tell the oldest
+  // without a store. A cookie named before #2139 has no time and counts as
+  // the oldest of all; its context still names it, so it binds as before.
+  private bindFlowToBrowser(req, res, contextRecord) {
     const { log, randomId } = this.deps;
     log.debug("Entering FederationSp.bindFlowToBrowser().");
     if (!require('../common/mode').bindsSignInSteps()) {
       log.debug("Leaving FederationSp.bindFlowToBrowser(). Not in this mode.");
       return;
     }
+    this.evictOldFlowCookies(req, res);
     const binding = randomId(24);
-    const name = 'sts_fed_flow_' + randomId(8);
+    const name = FLOW_COOKIE_PREFIX +
+      Date.now().toString(36).padStart(FLOW_COOKIE_TIME_WIDTH, '0') +
+      randomId(8);
     contextRecord.browserCookie = name;
     contextRecord.browserBinding = this.bindingHashOf(binding);
     res.append('Set-Cookie', name + '=' + binding + '; Path=/; HttpOnly; ' +
                'Secure; SameSite=None; Max-Age=' +
                Math.max(60, Math.floor(this.contextTtlMs() / 1000)));
     log.debug("Leaving FederationSp.bindFlowToBrowser().");
+  }
+
+  // A flow cookie's clearing line: the attributes it was set with, so the
+  // browser removes that cookie and not some other of the same name.
+  private static flowCookieClearLine(name: string): string {
+    helpers.log.debug("Entering FederationSp.flowCookieClearLine().");
+    helpers.log.debug("Leaving FederationSp.flowCookieClearLine().");
+    return name + '=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0';
+  }
+
+  // When a flow cookie's flow started, from its name; 0 for a name from
+  // before #2139, which carries none.
+  private static flowCookieStartedAt(name: string): number {
+    helpers.log.debug("Entering FederationSp.flowCookieStartedAt().");
+    const rest = name.slice(FLOW_COOKIE_PREFIX.length);
+    const time = rest.slice(0, FLOW_COOKIE_TIME_WIDTH);
+    if (rest.length <= FLOW_COOKIE_TIME_WIDTH || !/^[0-9a-z]+$/.test(time)) {
+      helpers.log.debug("Leaving FederationSp.flowCookieStartedAt(). No time.");
+      return 0;
+    }
+    const at = parseInt(time, 36);
+    helpers.log.debug("Leaving FederationSp.flowCookieStartedAt().");
+    return isFinite(at) ? at : 0;
+  }
+
+  // THE BOUND ON ACCUMULATION (#2139; FLOW_COOKIE_PREFIX argues it): the
+  // flow cookies this browser presents, and the oldest of them cleared
+  // until the one about to be set makes MAX_LIVE_FLOW_COOKIES. Their
+  // contexts are left to expire: nothing here knows their handles.
+  private evictOldFlowCookies(req, res) {
+    const { log, authn } = this.deps;
+    log.debug("Entering FederationSp.evictOldFlowCookies().");
+    const live = Object.keys(authn.cookiesOf(req) || {})
+      .filter(function (name: string): boolean {
+        return name.indexOf(FLOW_COOKIE_PREFIX) === 0;
+      });
+    const over = live.length - (MAX_LIVE_FLOW_COOKIES - 1);
+    if (over <= 0) {
+      log.debug("Leaving FederationSp.evictOldFlowCookies(). " + live.length +
+                " live.");
+      return;
+    }
+    live.sort(function (a: string, b: string): number {
+      return FederationSp.flowCookieStartedAt(a) -
+             FederationSp.flowCookieStartedAt(b);
+    });
+    live.slice(0, over).forEach(function (name: string): void {
+      res.append('Set-Cookie', FederationSp.flowCookieClearLine(name));
+    });
+    log.info('federation: this browser held ' + live.length + ' live sign-in ' +
+             'flow cookies; the oldest ' + over + ' cleared as another flow ' +
+             'starts (at most ' + MAX_LIVE_FLOW_COOKIES + ').');
+    log.debug("Leaving FederationSp.evictOldFlowCookies(). Cleared " + over +
+              ".");
+  }
+
+  // THE FLOW'S COOKIE CLEARED WITH ITS ANSWER (#2139). Every answer the
+  // assertion consumer service gives for a flow ENDS it in this browser: a
+  // success signs the person in (or moves on to a linking, profile or
+  // step-up step, each bound by LINK_COOKIE and a context of its own), and a
+  // refusal — the partner's error or status, an answer refused here, a
+  // context spent or expired — tells them to start again, which sets a new
+  // cookie. So the clear is not threaded through the five protocols' dozens
+  // of exits: it is put on the response here, once, for the flow the answer
+  // names, and only where this browser presents that cookie.
+  //
+  // AT THE FLUSH, NOT NOW, for `cell_placement.ts`'s `setAffinityOnAnswer()`
+  // reason: a successful sign-in ends in `authn.ts`'s `setCookieHeader()`,
+  // which REPLACES every Set-Cookie before it, so a line appended here would
+  // be thrown away on exactly the path that matters most. A flow that has
+  // EXPIRED is the browser's: the cookie's Max-Age is the context's lifetime.
+  private releaseFlowCookieAtAnswer(req, res, handle: string): void {
+    const { log, authn } = this.deps;
+    log.debug("Entering FederationSp.releaseFlowCookieAtAnswer().");
+    if (!handle || !res || typeof res.writeHead !== 'function' ||
+        (res.locals && res.locals.fedFlowCookieReleased)) {
+      log.debug("Leaving FederationSp.releaseFlowCookieAtAnswer(). Nothing " +
+                "to do.");
+      return;
+    }
+    const held = this.heldContext(handle);
+    const name = String((held && held.browserCookie) || '');
+    const presented = authn.cookiesOf(req) || {};
+    if (!name || !Object.prototype.hasOwnProperty.call(presented, name)) {
+      log.debug("Leaving FederationSp.releaseFlowCookieAtAnswer(). No flow " +
+                "cookie held.");
+      return;
+    }
+    if (res.locals) {
+      res.locals.fedFlowCookieReleased = true;
+    }
+    const line = FederationSp.flowCookieClearLine(name);
+    const original = res.writeHead;
+    res.writeHead = function flowCookieWriteHead(this: any, ...args: any[]) {
+      log.debug("Entering flowCookieWriteHead().");
+      res.writeHead = original;
+      const already = res.getHeader('Set-Cookie');
+      const lines = already === undefined ? [] : [].concat(already);
+      res.setHeader('Set-Cookie', lines.concat([line]));
+      log.debug("Leaving flowCookieWriteHead().");
+      return original.apply(this, args);
+    };
+    log.debug("Leaving FederationSp.releaseFlowCookieAtAnswer().");
   }
 
   // Whether this browser started the flow. A context with no binding is one
@@ -4081,8 +4808,7 @@ class FederationSp {
   // ---------------------------------------------------------------------------
   private finishSignIn(req, res, record, result, mapped, decision) {
     const {
-      applications, authn, federation, errorCodes, log, subjectForName,
-      hasSubjectResolver
+      applications, authn, federation, errorCodes, log
     } = this.deps;
     log.debug("Entering FederationSp.finishSignIn(). " + decision.username);
     const username = decision.username;
@@ -4265,7 +4991,7 @@ class FederationSp {
   private startFederatedSession(req, res, record, result, mapped, decision,
                                 amr, via, detail, protocolLabel, assessed) {
     const {
-      authn, federation, errorCodes, log, subjectForName, hasSubjectResolver
+      authn, errorCodes, log, subjectForName, hasSubjectResolver
     } = this.deps;
     log.debug("Entering FederationSp.startFederatedSession().");
     const username = decision.username;
@@ -4276,7 +5002,13 @@ class FederationSp {
       credential: { kind: 'federation', id: record.fedId,
                     relationship: record.fedId },
       application: record.fedApplication || '',
-      risk: assessed || undefined
+      risk: assessed || undefined,
+      // THIS DOOR CAN ANSWER A CONDITIONAL ACCESS STEP-UP (#1396) — the
+      // one trip `beginStepUp()` takes, below — for a person who exists
+      // and has not just taken it. A newcomer is created by this sign-in
+      // and has no factor here to step up with.
+      conditionalAccessCanStepUp: decision.create !== true &&
+        !result.steppedUp
     }, detail);
     // THE ACCOUNT THIS SIGN-IN WOULD CREATE IS ITS OWN QUESTION (#565), asked
     // before the session whose funnel creates it, so a refusal creates
@@ -4288,9 +5020,9 @@ class FederationSp {
         errorCodes.mark(res, 'STS-FED-0179');
         log.debug("Leaving FederationSp.startFederatedSession(). Creation " +
                   "refused.");
-        return this.refuse(res, record, 403, 'Authentication failed',
-          'The assertion verified, and this service will not create an ' +
-          'account from it.');
+        return this.refuse(res, record, HttpStatus.FORBIDDEN,
+          Sentence.say('refusals.federation.what.authenticationFailed'),
+          Sentence.say('refusals.federation.noAccountCreated'));
       }
       // WHAT THE ATTRIBUTE POLICY NEEDS AND THE PARTNER DID NOT SEND
       // (rcbj's decision 2 on #729, for every relationship since #701): the
@@ -4346,13 +5078,10 @@ class FederationSp {
       errorCodes.mark(res, 'STS-FED-0158');
       log.debug("Leaving FederationSp.startFederatedSession(). Attribute " +
                 "policy.");
-      return this.refuse(res, record, 403, 'This person has not been ' +
-                                           'provisioned',
-        'The assertion verified and the partner is configured, but this ' +
-        'realm\'s attribute policy requires ' + missing.join(', ') +
-        ' of every person and the partner supplied no value of it, so ' +
-        'nobody was created. Map the attribute on the relationship ' +
-        '(fedAttributeMap), or provision the person first.');
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.notProvisioned'),
+        Sentence.say('refusals.federation.attributePolicyMissing',
+                     { missing: missing.join(', ') }));
     }
     if (!session && hasSubjectResolver() &&
         !subjectForName(username)) {
@@ -4365,18 +5094,13 @@ class FederationSp {
                  : 'off on this relationship.'));
       errorCodes.mark(res, 'STS-FED-0090');
       log.debug("Leaving FederationSp.startFederatedSession().");
-      return this.refuse(res, record, 403, 'This person has not been ' +
-                                           'provisioned',
-        'The assertion verified and the partner is configured, but this ' +
-        'service holds no directory entry for ' + username + ', and ' +
-        (this.autocreateOn(record)
-          ? 'the directory would not create one (the subject policy ' +
-            'refused it, the relationship\'s fedProvisionCap is full, or ' +
-            'the directory is full).'
-          : 'dynamic provisioning (fedAutocreateUsers) is off on this ' +
-            'relationship, so the person has to be created here first — ' +
-            'through SCIM, /admin/users/new or the management API — and ' +
-            'linked to the partner\'s subject.'));
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.notProvisioned'),
+        this.autocreateOn(record)
+          ? Sentence.say('refusals.federation.noEntryNotCreated',
+                         { username: String(username) })
+          : Sentence.say('refusals.federation.noEntryAutocreateOff',
+                         { username: String(username) }));
     }
     // A STEP-UP THE POLICY ASKED FOR (#565, the risk design's decision 1):
     // answered here with a factor the person holds, for a person who already
@@ -4396,23 +5120,44 @@ class FederationSp {
       errorCodes.mark(res, said.refusedWith === 'STS-RISK-0017'
         ? 'STS-RISK-0017' : 'STS-RISK-0016');
       log.debug("Leaving FederationSp.startFederatedSession(). Risk.");
-      return this.refuse(res, record, 403, 'Authentication failed',
-        'The assertion verified, and this service will not start a session ' +
-        'from it.');
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.authenticationFailed'),
+        Sentence.say('refusals.federation.noSessionStarted'));
+    }
+    // A STEP-UP CONDITIONAL ACCESS ASKED FOR (#1396). The factor string is
+    // a note; the door always asks for a second factor held here.
+    if (!session && said.conditionalAccessStepUp &&
+        decision.create !== true && !result.steppedUp &&
+        said.refusedWith === 'STS-CA-0004') {
+      log.debug("Leaving FederationSp.startFederatedSession(). A " +
+                "conditional-access step-up.");
+      return this.beginStepUp(req, res, record, result, decision, assessed,
+                              'mfa');
+    }
+    // A hard denial keeps its own code. A step-up code that did not take
+    // the trip above is included, so neither falls through to 0044.
+    if (!session && String(said.refusedWith || '').indexOf('STS-CA-') === 0) {
+      log.info('federation: a session for ' + username + ' arriving ' +
+               'through ' + record.fedId + ' was refused by conditional ' +
+               'access.');
+      // The session already named the code (STS-CA-0003, or another
+      // denial from that family). This page records it unchanged.
+      errorCodes.mark(res, said.refusedWith);
+      log.debug("Leaving FederationSp.startFederatedSession(). Conditional " +
+                "access.");
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.authenticationFailed'),
+        Sentence.say('refusals.federation.noSessionStarted'));
     }
     if (!session) {
       log.info('federation: the issuance policy refused a session for ' +
                username + ' arriving through ' + record.fedId + '.');
       errorCodes.mark(res, 'STS-FED-0044');
       log.debug("Leaving FederationSp.startFederatedSession().");
-      return this.refuse(res, record, 403, 'The issuance policy refused the ' +
-                                           'session',
-        'The assertion verified and the partner is configured — this service ' +
-        'will not start a session for ' + username + ' because the ' +
-        'issuance policy said no. That is a POLICY decision rather than a ' +
-        'problem with the assertion or with the partner, so retrying will ' +
-        'not change it. The role an application requires is on /admin/roles ' +
-        'and the document that decides is on /admin/xacml.');
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.policyRefusedSession'),
+        Sentence.say('refusals.federation.policyRefusedSession',
+                     { username: String(username) }));
     }
     log.info('federation: ' + username + ' signed in through ' +
              record.fedId +
@@ -4485,7 +5230,8 @@ class FederationSp {
         // it, a browser holding several accounts would land on the account
         // picker after signing in. Unchanged with `authn.multipleAccounts`
         // off.
-        res.redirect(303, self.deps.authn.accountTicketFor(req, returnTo,
+        res.redirect(HttpStatus.SEE_OTHER, self.deps.authn.accountTicketFor(req,
+          returnTo,
                                                            { sid:
                                                              session.id }));
         return;
@@ -4494,7 +5240,7 @@ class FederationSp {
       // surface: its facts in the shell, drawn in the browser in the
       // person's language — the application's default, then their own.
       if (FederationPages.onSurface(res)) {
-        FederationPages.send(res, 200, self.signedInView(record,
+        FederationPages.send(res, HttpStatus.OK, self.signedInView(record,
           Object.assign({}, mapped, { username: username }), result,
           session), { application: result.application || '',
                       own: self.deps.authn.preferredLanguageOf(username),
@@ -4513,9 +5259,10 @@ class FederationSp {
                                     result, session, t), t));
     }, function (why: string): void {
       // error-code: none — afterSignIn() marked STS-ATTR-0012 on `res`
-      self.refuse(res, record, 403, 'An attribute source refused the sign-in',
-                  why + ' This realm\'s attribute source says a sign-in it ' +
-                  'cannot read is refused, and the session was ended.');
+      self.refuse(res, record, 403,
+        Sentence.say('refusals.federation.what.attributeSourceRefused'),
+        Sentence.say('refusals.federation.attributeSourceRefused',
+                     { why: why }));
     });
     log.debug("Leaving FederationSp.sendSignedIn(). " +
               (returnTo ? "Sending them on to " + returnTo + "."
@@ -4799,10 +5546,63 @@ class FederationSp {
   // the Redirect binding is DEFLATEd into a URL, and a signed assertion of a
   // few kilobytes does not reliably fit in one.
   // ---------------------------------------------------------------------------
-  private authnRequestXml(base, record, fresh?: boolean) {
+  // The SAML 2.0 AuthnRequest of the login endpoint, once it is built: on
+  // the POST binding as a form, on the Redirect binding DEFLATEd.
+  private sendSaml2AuthnRequest(res, record, contextRecord, built): void {
+    const { federation, log } = this.deps;
+    log.debug("Entering FederationSp.sendSaml2AuthnRequest().");
+    contextRecord.requestId = built.id;
+    const handle = this.putContext(contextRecord);
+    if (String(record.fedBinding || 'HTTP-Redirect') === 'HTTP-POST') {
+      const hold = RedirectNotice.holds(res.req,
+                                        String(record.fedSsoUrl || ''));
+      res.type('html').set('Cache-Control', 'no-store').send(
+        this.postBindingPage(record.fedSsoUrl,
+                        { SAMLRequest: Buffer.from(built.xml, 'utf8')
+                                             .toString('base64'),
+                          RelayState: handle },
+                        record, contextRecord.application, hold,
+                        res.req));
+      log.debug("Leaving FederationSp.sendSaml2AuthnRequest(). HTTP POST.");
+      return;
+    }
+    // HTTP Redirect: DEFLATE with no zlib header (saml-bindings section
+    // 3.4.4.1), then base64, then URL-encode. The request is NOT signed on
+    // this binding even when fedSignRequest is on, and that is stated rather
+    // than silently dropped: the Redirect binding signs the QUERY STRING with
+    // a `Signature` parameter rather than carrying an enveloped ds:Signature,
+    // which is a different construction — a partner wanting a signed request
+    // should be sent one on the POST binding.
+    if (federation.boolOf(record.fedSignRequest, false)) {
+      log.warn('federation: ' + record.fedId + ' asks for a signed ' +
+               'AuthnRequest and uses the HTTP Redirect binding, whose ' +
+               'signature is over the QUERY STRING rather than enveloped ' +
+               'in the XML. This service does not build that construction, ' +
+               'so the request goes UNSIGNED. Use HTTP-POST for a signed ' +
+               'request.');
+    }
+    const deflated = zlib.deflateRawSync(Buffer.from(built.xml, 'utf8'))
+                         .toString('base64');
+    const joiner = String(record.fedSsoUrl).indexOf('?') === -1 ? '?' : '&';
+    const url = record.fedSsoUrl + joiner + 'SAMLRequest=' +
+      encodeURIComponent(deflated) +
+      '&RelayState=' + encodeURIComponent(handle);
+    // ASVS 5.0.0 3.7.3 (#2518): a browser document navigation stops
+    // until Continue. Off, or not a browser, the 302 is the binding's
+    // hop (saml-bindings 3.4.4.1). The POST binding already waits.
+    if (!this.redirectAway(res, HttpStatus.FOUND, url)) {
+      res.redirect(HttpStatus.FOUND, url);
+    }
+    log.debug("Leaving FederationSp.sendSaml2AuthnRequest(). HTTP " +
+              "Redirect.");
+  }
+
+  // `unsignedOnly` (#1955 P8 follow-up): the request before its signature,
+  // for `authnRequestXmlAsync()`, which signs it off the event loop.
+  private authnRequestXml(base, record, fresh?: boolean,
+                          unsignedOnly?: boolean) {
     const {
-      federation, documentSettings, stsCrypto, log, logArtifact, STS,
-      xmlEscape, iso
+      federation, stsCrypto, log, logArtifact, xmlEscape, iso
     } = this.deps;
     log.debug("Entering FederationSp.authnRequestXml().");
     const id = '_' + stsCrypto.randomBytes(16).toString('hex');
@@ -4819,7 +5619,7 @@ class FederationSp {
         '</saml:Issuer><samlp:NameIDPolicy ' +
         'AllowCreate="true"/></samlp:AuthnRequest>';
     logArtifact('federated SAML 2.0 AuthnRequest', 'before signing', xml);
-    if (!federation.boolOf(record.fedSignRequest, false)) {
+    if (unsignedOnly || !federation.boolOf(record.fedSignRequest, false)) {
       log.debug("Leaving FederationSp.authnRequestXml(). Unsigned. id=" + id);
       return { id: id, xml: xml };
     }
@@ -4829,8 +5629,41 @@ class FederationSp {
     // several identity providers refuse without saying why.
     // The configured algorithms since 2026-09-12 — see
     // saml/document_settings.ts.
+    const signed = stsCrypto.signXml(xml, this.authnRequestSignature(id));
+    logArtifact('federated SAML 2.0 AuthnRequest', 'after signing', signed);
+    log.debug("Leaving FederationSp.authnRequestXml(). Signed. id=" + id);
+    return { id: id, xml: signed };
+  }
+
+  // `authnRequestXml()`, signed off the event loop where the realm's XML key
+  // is in the HSM (`stsCrypto.signXmlOffLoop()`, #1955 P8 follow-up): the
+  // same request, and a software key signs it in place.
+  private async authnRequestXmlAsync(base, record, fresh?: boolean) {
+    const { federation, stsCrypto, log, logArtifact } = this.deps;
+    log.debug("Entering FederationSp.authnRequestXmlAsync().");
+    const unsigned = this.authnRequestXml(base, record, fresh, true);
+    if (!federation.boolOf(record.fedSignRequest, false)) {
+      log.debug("Leaving FederationSp.authnRequestXmlAsync(). Unsigned.");
+      return unsigned;
+    }
+    const signed = await stsCrypto.signXmlOffLoop(unsigned.xml,
+      this.authnRequestSignature(unsigned.id));
+    logArtifact('federated SAML 2.0 AuthnRequest', 'after signing', signed);
+    log.debug("Leaving FederationSp.authnRequestXmlAsync(). Signed. id=" +
+              unsigned.id);
+    return { id: unsigned.id, xml: signed };
+  }
+
+  // What an AuthnRequest's signature is made with. AFTER the Issuer, which
+  // is where the schema puts a signature on a request and where a partner
+  // will look for it. The configured algorithms since 2026-09-12 — see
+  // saml/document_settings.ts.
+  private authnRequestSignature(id: string): any {
+    const { documentSettings, stsCrypto, log, STS } = this.deps;
+    log.debug("Entering FederationSp.authnRequestSignature().");
     const how = documentSettings.signatureOptions();
-    const signed = stsCrypto.signXml(xml, {
+    log.debug("Leaving FederationSp.authnRequestSignature().");
+    return {
       // The XML signing key (#42, D2): `STS.xml`, not the JOSE key — and
       // `STS.xmlSigner`, the one for the configured algorithm (#68).
       privateKeyPem: STS.xmlSigner.privateKeyPem,
@@ -4843,10 +5676,7 @@ class FederationSp {
       placement: stsCrypto.PLACEMENT.AFTER_ISSUER,
       refUri: '#' + id,
       what: 'federated SAML 2.0 AuthnRequest'
-    });
-    logArtifact('federated SAML 2.0 AuthnRequest', 'after signing', signed);
-    log.debug("Leaving FederationSp.authnRequestXml(). Signed. id=" + id);
-    return { id: id, xml: signed };
+    };
   }
 
   // The HTTP POST binding as a REAL FORM WITH A REAL BUTTON. See the note above
@@ -4861,7 +5691,11 @@ class FederationSp {
   // this page waits for a click: the GET that drew it draws it again, with a
   // fresh request and context — the one on the page it replaces is simply
   // never used, and expires.
-  private postBindingPage(action, fields, record, application) {
+  // A browser document navigation to a partner gets Cancel beside the
+  // button it already waits on (ASVS 5.0.0 3.7.3, #2518). Absent unless
+  // the notice holds, so the page a suite already reads stays the same.
+  private postBindingPage(action, fields, record, application, hold?,
+                          req?) {
     const { log, xmlEscape } = this.deps;
     log.debug("Entering FederationSp.postBindingPage().");
     const t = PageLocale.forPage({ application: application || '' });
@@ -4893,9 +5727,29 @@ class FederationSp {
                      { url: record.fedSsoUrl }) + ' ' + posts +
       '</p><p class="note">' + t.html('handoff.federation.continueTo.note') +
       '</p><form method="post" ' +
-      'action="' + xmlEscape(action) + '">' + inputs +
+      'action="' + xmlEscape(action) + '" id="federation-post-form">' +
+      inputs +
       '<button type="submit">' + t.html('handoff.federation.continueToIdp') +
-      '</button></form>', t);
+      '</button></form>' +
+      (hold ? RedirectNotice.rememberControl(req, t, String(action || ''),
+                                             'federation-post-form') +
+        RedirectNotice.cancelMarkup(t, realms.currentPrefix() +
+        federation.PATHS.base) : ''), t);
+  }
+
+  // A 302 to a partner, held when a browser document navigation would
+  // leave (ASVS 5.0.0 3.7.3, #2518). Returns whether the caller must not
+  // also redirect. Cancel stays on the federation index.
+  private redirectAway(res, status, url): boolean {
+    const { log } = this.deps;
+    log.debug("Entering FederationSp.redirectAway().");
+    const cancel = String(realms.currentPrefix() || '') +
+      federation.PATHS.base;
+    const held = RedirectNotice.redirect(res, status, String(url || ''),
+                                         cancel);
+    log.debug("Leaving FederationSp.redirectAway(). " +
+              (held ? "Held." : "Not held."));
+    return held;
   }
 
   // ---------------------------------------------------------------------------
@@ -4910,6 +5764,28 @@ class FederationSp {
   // that is the point: the one thing worse than not sending PKCE is a flag that
   // stops.
   // ---------------------------------------------------------------------------
+  // `authorizationRequestUrl()` with its Request Object signed off the
+  // event loop where the realm's key is in the HSM (#1955 P8 follow-up).
+  private async authorizationRequestUrlAsync(base, record, context) {
+    const { log } = this.deps;
+    log.debug("Entering FederationSp.authorizationRequestUrlAsync().");
+    if (consumerProviders.adapts(record, 'steam-openid2')) {
+      log.debug("Leaving FederationSp.authorizationRequestUrlAsync(). " +
+                "OpenID 2.0.");
+      return this.steamRequestUrl(base, record, context);
+    }
+    if (consumerProviders.adapts(record, 'discourse-connect')) {
+      log.debug("Leaving FederationSp.authorizationRequestUrlAsync(). " +
+                "Discourse.");
+      return this.discourseRequestUrl(base, record, context);
+    }
+    const params = await this.authorizationParamsAsync(base, record,
+                                                       context);
+    const joiner = String(record.fedSsoUrl).indexOf('?') === -1 ? '?' : '&';
+    log.debug("Leaving FederationSp.authorizationRequestUrlAsync().");
+    return String(record.fedSsoUrl) + joiner + params.toString();
+  }
+
   private authorizationRequestUrl(base, record, context) {
     const { log } = this.deps;
     log.debug("Entering FederationSp.authorizationRequestUrl().");
@@ -4955,19 +5831,22 @@ class FederationSp {
     // typed as possibly missing and refused the same way a throw is.
     let built: URLSearchParams | null = null;
     try {
-      built = this.authorizationParams(base, record, stored);
+      // Its Request Object off the event loop (#1955 P8 follow-up).
+      built = await this.authorizationParamsAsync(base, record, stored);
     } catch (e) {
       log.debug("Caught in FederationSp.fapiParRedirect(): " +
                 ((e && e.message) || e));
       errorCodes.mark(res, 'STS-FED-0245');
       log.debug("Leaving FederationSp.fapiParRedirect(). Not signed.");
-      return this.refuse(res, record, 500, 'The FAPI request could not be ' +
+      return this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+                         'The FAPI request could not be ' +
                          'signed', String((e && e.message) || e));
     }
     if (!built) {
       errorCodes.mark(res, 'STS-FED-0245');
       log.debug("Leaving FederationSp.fapiParRedirect(). Not signed.");
-      return this.refuse(res, record, 500, 'The FAPI request could not be ' +
+      return this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+                         'The FAPI request could not be ' +
                          'signed', 'the authorization parameters were not ' +
                          'built');
     }
@@ -4983,35 +5862,38 @@ class FederationSp {
     // request object again, and the suite refused both as replays: an
     // assertion's jti is single-use (RFC 7523 section 3), and the suite
     // holds a request object's jti to the same (ValidateRequestObjectJti).
-    const signedPush = (): any => {
+    // SIGNED OFF THE EVENT LOOP where the realm's key is in the HSM
+    // (#1955 P8 follow-up): the async twins sign a software key in place.
+    const signedPush = async (): Promise<any> => {
       const one: any = Object.assign({}, form);
       if (FapiClient.usesJarm(profile)) {
         // Signed from the parameters as they are now, before `request`
         // exists, so the object does not contain itself.
-        one.request = FapiClient.requestObject(record, params);
+        one.request = await FapiClient.requestObjectAsync(record, params);
       }
-      one.client_assertion = FapiClient.clientAssertion(record);
+      one.client_assertion = await FapiClient.clientAssertionAsync(record);
       return one;
     };
     let firstPush: any = null;
     try {
-      firstPush = signedPush();
+      firstPush = await signedPush();
     } catch (e) {
       log.debug("Caught in FederationSp.fapiParRedirect(): " +
                 ((e && e.message) || e));
       errorCodes.mark(res, 'STS-FED-0245');
       log.debug("Leaving FederationSp.fapiParRedirect(). Not signed.");
-      return this.refuse(res, record, 500, 'The FAPI request could not be ' +
+      return this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+                         'The FAPI request could not be ' +
                          'signed', String((e && e.message) || e));
     }
     const parUrl = String(record.fedParUrl || '');
     const key = stored && stored.fapiKey;
     let pushes = 0;
-    const send = (nonce) => {
+    const send = async (nonce) => {
       let body = firstPush;
       if (pushes > 0) {
         try {
-          body = signedPush();
+          body = await signedPush();
         } catch (e) {
           log.debug("Caught in FederationSp.fapiParRedirect(): " +
                     ((e && e.message) || e));
@@ -5025,7 +5907,7 @@ class FederationSp {
       pushes += 1;
       const headers: any = {};
       if (FapiClient.usesDpop(profile)) {
-        if (!key || !key.pem) {
+        if (!FapiClient.holdsKey(key)) {
           return Promise.resolve({ ok: false, status: 0, json: null,
                                    headers: {}, errorCode: 'STS-FED-0247',
                                    why: 'this sign-in holds no DPoP key' });
@@ -5043,6 +5925,8 @@ class FederationSp {
         }
       }
       return fedHttp.fetchPublished(parUrl, {
+        // RFC 9126: a request parked at the partner until it lapses.
+        exchange: 'a pushed authorization request (RFC 9126)',
         method: 'POST', accept: 'application/json',
         contentType: 'application/x-www-form-urlencoded',
         headers: headers, body: new URLSearchParams(body).toString()
@@ -5076,7 +5960,9 @@ class FederationSp {
         ? answer.errorCode : 'STS-FED-0244';
       errorCodes.mark(res, code);
       log.debug("Leaving FederationSp.fapiParRedirect(). Not pushed.");
-      return this.refuse(res, record, code === 'STS-FED-0244' ? 502 : 500,
+      return this.refuse(res, record, code === 'STS-FED-0244' ?
+                         HttpStatus.BAD_GATEWAY :
+                           HttpStatus.INTERNAL_SERVER_ERROR,
         code === 'STS-FED-0247' ? 'The DPoP proof could not be made'
           : code === 'STS-FED-0245' ? 'The FAPI request could not be signed'
             : 'The authorization request could not be pushed',
@@ -5087,7 +5973,9 @@ class FederationSp {
       client_id: String(record.fedClientId || ''),
       request_uri: String(requestUri)
     }).toString();
-    res.redirect(302, url);
+    if (!this.redirectAway(res, HttpStatus.FOUND, url)) {
+      res.redirect(HttpStatus.FOUND, url);
+    }
     log.debug("Leaving FederationSp.fapiParRedirect().");
     return undefined;
   }
@@ -5127,7 +6015,6 @@ class FederationSp {
                                clientCertificate): Promise<any> {
     const { fedHttp, log } = this.deps;
     log.debug("Entering FederationSp.fapiTokenRequestWith().");
-    const profile = FapiClient.profileOf(record);
     if (FapiClient.usesTlsClientAuth(record)) {
       form.client_id = String(record.fedClientId || '');
       log.debug("Leaving FederationSp.fapiTokenRequestWith(). " +
@@ -5147,26 +6034,37 @@ class FederationSp {
         why: 'the private_key_jwt could not be signed: ' +
              String((e && e.message) || e) };
     };
-    let assertion = '';
-    try {
-      assertion = FapiClient.clientAssertion(record);
-    } catch (e) {
+    // Off the event loop where the realm's key is in the HSM (#1955 P8
+    // follow-up); a software key signs in place, as before.
+    return FapiClient.clientAssertionAsync(record).then((assertion) => {
+      return this.fapiTokenRequestSigned(record, form, key, nonce,
+                                         clientCertificate, assertion,
+                                         notSigned);
+    }, (e) => {
       log.debug("Caught in FederationSp.fapiTokenRequestWith(): " +
                 ((e && e.message) || e));
       log.debug("Leaving FederationSp.fapiTokenRequestWith(). Not signed.");
-      return Promise.resolve(notSigned(e));
-    }
+      return notSigned(e);
+    });
+  }
+
+  // `fapiTokenRequestWith()` once its first assertion is signed.
+  private fapiTokenRequestSigned(record, form, key, nonce, clientCertificate,
+                                 assertion, notSigned): Promise<any> {
+    const { fedHttp, log } = this.deps;
+    log.debug("Entering FederationSp.fapiTokenRequestSigned().");
+    const profile = FapiClient.profileOf(record);
     form.client_id = String(record.fedClientId || '');
     form.client_assertion_type = FapiClient.CLIENT_ASSERTION_TYPE;
     form.client_assertion = assertion;
     if (!FapiClient.usesDpop(profile)) {
-      log.debug("Leaving FederationSp.fapiTokenRequestWith().");
+      log.debug("Leaving FederationSp.fapiTokenRequestSigned().");
       return fedHttp.fetchJson(record, 'fedTokenUrl',
         { method: 'POST', form: form,
           clientCertificate: clientCertificate || undefined });
     }
-    if (!key || !key.pem) {
-      log.debug("Leaving FederationSp.fapiTokenRequestWith(). No key.");
+    if (!FapiClient.holdsKey(key)) {
+      log.debug("Leaving FederationSp.fapiTokenRequestSigned(). No key.");
       return Promise.resolve({ ok: false, status: 0, json: null, text: '',
         url: String(record.fedTokenUrl || ''), headers: {},
         errorCode: 'STS-FED-0247',
@@ -5174,23 +6072,24 @@ class FederationSp {
     }
     const url = String(record.fedTokenUrl || '');
     let attempts = 0;
-    log.debug("Leaving FederationSp.fapiTokenRequestWith().");
-    return FapiClient.withNonce((n) => {
+    log.debug("Leaving FederationSp.fapiTokenRequestSigned().");
+    return FapiClient.withNonce(async (n) => {
       let proof = '';
       if (attempts > 0) {
         try {
-          form.client_assertion = FapiClient.clientAssertion(record);
+          form.client_assertion =
+            await FapiClient.clientAssertionAsync(record);
         } catch (e) {
-          log.debug("Caught in FederationSp.fapiTokenRequestWith(): " +
+          log.debug("Caught in FederationSp.fapiTokenRequestSigned(): " +
                     ((e && e.message) || e));
-          return Promise.resolve(notSigned(e));
+          return notSigned(e);
         }
       }
       attempts += 1;
       try {
         proof = FapiClient.proof(key, 'POST', url, String(n || ''));
       } catch (e) {
-        log.debug("Caught in FederationSp.fapiTokenRequestWith(): " +
+        log.debug("Caught in FederationSp.fapiTokenRequestSigned(): " +
                   ((e && e.message) || e));
         return Promise.resolve({ ok: false, status: 0, json: null, text: '',
           url: url, headers: {}, errorCode: 'STS-FED-0247',
@@ -5247,7 +6146,7 @@ class FederationSp {
         });
     }
     const url = String(record.fedUserinfoUrl || '');
-    if (!key || !key.pem) {
+    if (!FapiClient.holdsKey(key)) {
       log.debug("Leaving FederationSp.userinfoFetch(). No key.");
       return Promise.resolve({ nonce: String(nonce || ''), answer: {
         ok: false, status: 0, json: null, text: '', url: url, headers: {},
@@ -5329,7 +6228,8 @@ class FederationSp {
       if (!keySet.ok) {
         errorCodes.mark(res, 'STS-FED-0246');
         log.debug("Leaving FederationSp.openJarm(). No keys.");
-        return this.refuse(res, record, 401, 'The signed response could ' +
+        return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                           'The signed response could ' +
                            'not be checked', String(keySet.why || ''));
       }
       const peer = String((forKeys.fedPeer || record.fedPeer) || '').trim();
@@ -5341,14 +6241,16 @@ class FederationSp {
       if (!verified.ok) {
         errorCodes.mark(res, 'STS-FED-0246');
         log.debug("Leaving FederationSp.openJarm(). Not verified.");
-        return this.refuse(res, record, 401, 'The signed response did not ' +
+        return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                           'The signed response did not ' +
                            'verify', String(verified.why || ''));
       }
       const problem = FapiClient.jarmProblem(verified.payload);
       if (problem) {
         errorCodes.mark(res, 'STS-FED-0246');
         log.debug("Leaving FederationSp.openJarm(). " + problem);
-        return this.refuse(res, record, 401, 'The signed response cannot ' +
+        return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                           'The signed response cannot ' +
                            'be used', problem);
       }
       // JARM section 4.4: the client checks `exp`. jwt.verify() checks it
@@ -5359,7 +6261,8 @@ class FederationSp {
       if (lifetime) {
         errorCodes.mark(res, 'STS-FED-0250');
         log.debug("Leaving FederationSp.openJarm(). " + lifetime);
-        return this.refuse(res, record, 401, 'The signed response cannot ' +
+        return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                           'The signed response cannot ' +
                            'be used', lifetime);
       }
       const claims = verified.payload || {};
@@ -5382,7 +6285,8 @@ class FederationSp {
                 (e && e.stack ? e.stack : e));
       errorCodes.mark(res, 'STS-FED-0042');
       log.debug("Leaving FederationSp.openJarm(). Threw.");
-      return this.refuse(res, record, 500, 'This service failed while ' +
+      return this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+                         'This service failed while ' +
                          'reading the response',
                          String((e && e.message) || e));
     });
@@ -5400,7 +6304,7 @@ class FederationSp {
     const { federation, log } = this.deps;
     log.debug("Entering FederationSp.discourseRequestUrl().");
     const payload = Buffer.from(new URLSearchParams({
-      nonce: String(context.nonce),
+      nonce: this.issueNonce(context),
       return_sso_url: this.acsUrl(base, record) + '?state=' +
                       encodeURIComponent(String(context.handle))
     }).toString(), 'utf8').toString('base64');
@@ -5427,10 +6331,12 @@ class FederationSp {
       expected, String(params.sig || '').toLowerCase());
     const said: any = signed ? Object.fromEntries(new URLSearchParams(
       Buffer.from(payload, 'base64').toString('utf8')).entries()) : {};
-    if (!signed || said.nonce !== String(context.nonce) || !said.external_id) {
+    if (!signed || !this.nonceMatches(context, said.nonce) ||
+        !said.external_id) {
       errorCodes.mark(res, 'STS-FED-0229');
       log.debug("Leaving FederationSp.consumeDiscourseAnswer(). Refused.");
-      return this.refuse(res, record, 401, 'The answer was refused',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'The answer was refused',
                          'The answer from Discourse was not signed with the ' +
                          'shared secret, was for another sign-in, or names ' +
                          'nobody.');
@@ -5517,7 +6423,8 @@ class FederationSp {
     const refused = () => {
       errorCodes.mark(res, 'STS-FED-0230');
       log.debug("Leaving FederationSp.atprotoRedirect(). Refused.");
-      return this.refuse(res, record, 502, 'Bluesky would not start the ' +
+      return this.refuse(res, record, HttpStatus.BAD_GATEWAY,
+                         'Bluesky would not start the ' +
                          'sign-in', 'Its server metadata could not be read, ' +
                          'or it refused the pushed authorization request. Its ' +
                          'client metadata has to be reachable at this ' +
@@ -5526,6 +6433,19 @@ class FederationSp {
     const server = await AtprotoClient.serverMetadata(dial, issuer);
     if (!server) {
       return refused();
+    }
+    const dpopProblem = AtprotoClient.dpopAlgProblem(server, context.atproto);
+    if (dpopProblem) {
+      errorCodes.mark(res, 'STS-FED-0270');
+      log.warn(errorCodes.tag('STS-FED-0270') + 'federation: ' +
+               record.fedId + ': ' + dpopProblem + '.');
+      log.debug("Leaving FederationSp.atprotoRedirect(). The DPoP " +
+                "algorithm.");
+      return this.refuse(res, record, HttpStatus.BAD_GATEWAY,
+                         'Bluesky would not start the ' +
+                         'sign-in', 'Its server does not take DPoP proofs ' +
+                         'signed with the algorithm this relationship ' +
+                         'names (fedDpopAlg): ' + dpopProblem + '.');
     }
     const clientId = this.atprotoClientId(base, record);
     const pushed = await AtprotoClient.postWithDpop(dial,
@@ -5539,10 +6459,13 @@ class FederationSp {
     if (!pushed.ok || !pushed.json || !pushed.json.request_uri) {
       return refused();
     }
-    res.redirect(302, String(server.authorization_endpoint) + '?' +
+    const url = String(server.authorization_endpoint) + '?' +
       new URLSearchParams({ client_id: clientId,
                             request_uri: String(pushed.json.request_uri) })
-        .toString());
+        .toString();
+    if (!this.redirectAway(res, HttpStatus.FOUND, url)) {
+      res.redirect(HttpStatus.FOUND, url);
+    }
     log.debug("Leaving FederationSp.atprotoRedirect().");
     return undefined;
   }
@@ -5558,7 +6481,8 @@ class FederationSp {
       // error-code: none — the caller's own, one of the two named below
       errorCodes.mark(res, code);
       log.debug("Leaving FederationSp.consumeAtprotoAnswer(). " + why);
-      return this.refuse(res, record, 401, 'The sign-in was refused',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'The sign-in was refused',
                          'Bluesky\'s answer was refused: ' + why + '.');
     };
     // RFC 9207, which the profile requires: the answer names who gave it.
@@ -5621,13 +6545,14 @@ class FederationSp {
     if (!record || !consumerProviders.adapts(record, 'atproto-oauth') ||
         !federation.isUsable(record)) {
       errorCodes.mark(res, 'STS-FED-0233');
-      res.status(404).type('text/plain').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.NOT_FOUND).type('text/plain').set('Cache-Control',
+        'no-store')
          .send('There is no such client.');
       log.debug("Leaving FederationSp.atprotoClientEndpoint(). None.");
       return;
     }
     const base = baseUrlOf(req);
-    res.status(200).set('Cache-Control', 'no-store').json(
+    res.status(HttpStatus.OK).set('Cache-Control', 'no-store').json(
       AtprotoClient.clientMetadata(this.atprotoClientId(base, record),
                                    this.acsUrl(base, record),
                                    String(record.fedName || record.fedId)));
@@ -5740,7 +6665,8 @@ class FederationSp {
       errorCodes.mark(res, 'STS-FED-0224');
       log.debug("Leaving FederationSp.consumeSteamAssertion(). Not an " +
                 "assertion.");
-      return this.refuse(res, record, 400, 'The sign-in was not completed',
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                         'The sign-in was not completed',
         'Steam did not answer with an assertion. Somebody may have cancelled ' +
         'on its page.');
     }
@@ -5750,7 +6676,8 @@ class FederationSp {
     if (problem) {
       errorCodes.mark(res, 'STS-FED-0225');
       log.debug("Leaving FederationSp.consumeSteamAssertion(). " + problem);
-      return this.refuse(res, record, 401, 'The assertion was refused',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'The assertion was refused',
                          'The assertion was refused: ' + problem + '.');
     }
     // SECTION 11.4.2: the OP says whether it signed this. The same parameters,
@@ -5758,6 +6685,7 @@ class FederationSp {
     const body = new URLSearchParams(fields);
     body.set('openid.mode', 'check_authentication');
     const asked = await fedHttp.fetchPublished(String(record.fedTokenUrl), {
+      exchange: 'an OpenID 2.0 assertion checked at its provider',
       method: 'POST', body: body.toString(),
       contentType: 'application/x-www-form-urlencoded', accept: 'text/plain' });
     const valid = asked.ok && String(asked.body).split('\n')
@@ -5767,7 +6695,8 @@ class FederationSp {
     if (!valid) {
       errorCodes.mark(res, 'STS-FED-0226');
       log.debug("Leaving FederationSp.consumeSteamAssertion(). Not valid.");
-      return this.refuse(res, record, 401, 'The assertion did not verify',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'The assertion did not verify',
                          'Steam did not confirm that it signed this ' +
                          'assertion.');
     }
@@ -5780,7 +6709,8 @@ class FederationSp {
     if (!claimed.ok) {
       errorCodes.mark(res, 'STS-FED-0227');
       log.debug("Leaving FederationSp.consumeSteamAssertion(). Replay.");
-      return this.refuse(res, record, 401, 'The assertion was refused',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'The assertion was refused',
                          'This assertion was already used, or could not be ' +
                          'proved unused.');
     }
@@ -5842,7 +6772,11 @@ class FederationSp {
 
   // The authorization request's parameters, for the query or — for an OP
   // discovered through a federation (#134) — for a signed request object.
-  private authorizationParams(base, record, context) {
+  // `pending` (#1955 P8 follow-up): `authorizationParamsAsync()`'s list, to
+  // which a Request Object's signature is DEFERRED — a placeholder stands
+  // where the JWT goes, and that door signs it off the event loop over the
+  // parameters as they were here. Absent, it is signed here, as always.
+  private authorizationParams(base, record, context, pending?: any[]) {
     const { federation, log } = this.deps;
     log.debug("Entering FederationSp.authorizationParams().");
     // A FAPI PROFILE (#931) forces the response type, the mode and `openid`
@@ -5862,7 +6796,7 @@ class FederationSp {
     params.set('state', context.handle);
     if (shaped.fedScope) params.set('scope', String(shaped.fedScope));
     if (record.fedProtocol === 'oidc') {
-      params.set('nonce', context.nonce);
+      params.set('nonce', this.issueNonce(context));
       if (parts.idToken || parts.token) {
         // An ID Token cannot come back on a query string — it would be in the
         // browser's history, in the Referer of everything that page loads, and
@@ -5895,6 +6829,15 @@ class FederationSp {
     if (mode === 'jwt') {
       params.set('response_mode', 'jwt');
     }
+    // THE AUDIENCE THIS RELATIONSHIP HOLDS A JWT ACCESS TOKEN TO (#2980),
+    // asked for by RFC 8707's `resource` where it is an absolute URI, so
+    // a partner that implements resource indicators addresses the token to
+    // it. A partner that does not ignores the parameter (RFC 6749 section
+    // 3.1), and the check at the callback is what holds either way.
+    const resource = FederationSp.resourceIndicatorOf(record);
+    if (resource) {
+      params.set('resource', resource);
+    }
     // A LOGIN HINT FROM A PARTNER THAT STARTED THE SIGN-IN (#930, OpenID
     // Connect Core 1.0 section 4), passed back to it as it came.
     if (context.loginHint) {
@@ -5911,12 +6854,17 @@ class FederationSp {
     const by = String(record.fedRequestObject || '');
     if (!profile && record.fedProtocol === 'oidc' && (by === 'request' ||
         by === 'request_uri') && !String(record.fedTrustAnchor || '').trim()) {
-      const jwt = this.requestObjectJwt(record, params);
+      const jwt = pending
+        ? this.deferRequestObject(pending, 'own', record, params)
+        : this.requestObjectJwt(record, params);
       if (by === 'request') {
         params.set('request', jwt);
       } else {
         const handle = this.putContext({ kind: 'request-object',
                                          id: record.fedId, jwt: jwt });
+        if (pending) {
+          pending[pending.length - 1].handle = handle;
+        }
         params.set('request_uri', base + federation.PATHS.requestObject +
                    '/' + encodeURIComponent(record.fedId) + '/' + handle);
       }
@@ -5925,7 +6873,9 @@ class FederationSp {
       // 1-advanced signs here (#931). Message signing signs inside the
       // push, so that JWT never rides on the browser URL. The parameters
       // stay on the query as well (OpenID Connect Core 1.0 section 6.1).
-      params.set('request', FapiClient.requestObject(record, params));
+      params.set('request', pending
+        ? this.deferRequestObject(pending, 'fapi', record, params)
+        : FapiClient.requestObject(record, params));
     }
     // THE TIKTOK ADAPTER (#565): its authorization endpoint calls the client
     // id `client_key`, and reads nothing else.
@@ -5968,7 +6918,7 @@ class FederationSp {
   private loginEndpoint(req, res, initiated?: { returnTo: string;
                                                loginHint: string }) {
     const {
-      federation, errorCodes, log, xmlEscape, baseUrlOf, randomId
+      federation, errorCodes, log, baseUrlOf
     } = this.deps;
     log.debug("Entering the federation login endpoint. id=" + req.params.id);
     // A PAGE OF THE FEDERATION SURFACE (#580): what this endpoint SAYS — it
@@ -5978,7 +6928,8 @@ class FederationSp {
     FederationPages.mark(res);
     if (!this.enabled()) {
       errorCodes.mark(res, 'STS-FED-0001');
-      FederationPages.send(res, 404, FederationPages.notHereView('off'));
+      FederationPages.send(res, HttpStatus.NOT_FOUND, FederationPages
+        .notHereView('off'));
       log.debug("Leaving the federation login endpoint. Federation is off.");
       return;
     }
@@ -5986,56 +6937,51 @@ class FederationSp {
     const record = federation.get(id);
     if (!record) {
       errorCodes.mark(res, 'STS-FED-0002');
-      FederationPages.send(res, 404,
+      FederationPages.send(res, HttpStatus.NOT_FOUND,
                            FederationPages.notHereView('noRelationship', id));
       log.debug("Leaving the federation login endpoint. No such relationship.");
       return;
     }
     if (record.fedRole !== 'service-provider') {
       errorCodes.mark(res, 'STS-FED-0004');
-      return this.refuse(res, null, 400, 'That relationship goes the other way',
-        '"' + id + '" is an identity-provider-side relationship: this ' +
-        'service ASSERTS to that partner rather than consuming from it. ' +
-        'There is nothing to sign in to here. A partner this service both ' +
-        'consumes from and asserts to is two relationships — see ' +
-        'federation/CLAUDE.md.');
+      return this.refuse(res, null, HttpStatus.BAD_REQUEST,
+        Sentence.say('refusals.federation.what.otherWay'),
+        Sentence.say('refusals.federation.otherWay',
+                     { id: String(id) }));
     }
     // A PARTNER THAT ONLY SENDS SHARED SIGNALS (#374) has nowhere to send
     // anybody: it is a transmitter, and nothing more.
     if (!federation.signsIn(record)) {
       errorCodes.mark(res, 'STS-FED-0155');
       log.debug("Leaving the federation login endpoint. Signals only.");
-      return this.refuse(res, record, 400, 'That partner signs nobody in',
-        '"' + id + '" is an ssf relationship: the partner sends this ' +
-        'service Shared Signals, and signs nobody in.');
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+        Sentence.say('refusals.federation.what.signsNobodyIn'),
+        Sentence.say('refusals.federation.ssfSignsNobodyIn',
+                     { id: String(id) }));
     }
     if (!federation.isEnabled(record)) {
       errorCodes.mark(res, 'STS-FED-0005');
-      return this.refuse(res, record, 403, 'That relationship is disabled',
-        'It exists and is configured, and fedEnabled is FALSE. ' +
-        'Every relationship is created disabled deliberately: a partner that ' +
-        'half-exists and silently accepts assertions is the failure this ' +
-        'whole register is arranged to prevent. Enable it on ' +
-        '/admin/federation.');
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.disabled'),
+        Sentence.say('refusals.federation.disabled'));
     }
     // A CONSUMER PROVIDER IN A REALM THAT HAS THEM OFF (#565), named by its
     // own code rather than as a missing field.
     if (federation.categoryOf(record) === 'consumer' &&
         !federation.consumerProvidersOn()) {
       errorCodes.mark(res, 'STS-FED-0175');
-      return this.refuse(res, record, 403, 'Consumer providers are off here',
-        'This relationship is a consumer or social provider, and this ' +
-        'realm has federation.consumerProviders off.');
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.consumerProvidersOff'),
+        Sentence.say('refusals.federation.consumerProvidersOff'));
     }
     const readiness = federation.readinessOf(record);
     if (!readiness.ready) {
       errorCodes.mark(res, 'STS-FED-0006');
-      return this.refuse(res, record, 409, 'That relationship is not fully ' +
-                                           'configured',
-        'It is enabled, but ' + readiness.missing.join(', ') + ' ' +
-        (readiness.missing.length === 1 ? 'is' : 'are') + ' still empty. It ' +
-        'refuses rather than half-working — a federated sign-in that got ' +
-        'half way and produced a session would be the worst possible outcome.');
+      return this.refuse(res, record, HttpStatus.CONFLICT,
+        Sentence.say('refusals.federation.what.notConfigured'),
+        Sentence.say('refusals.federation.notConfigured',
+                     { missing: readiness.missing.join(', '),
+                       count: readiness.missing.length }));
     }
 
     const base = baseUrlOf(req);
@@ -6079,52 +7025,25 @@ class FederationSp {
         .slice(0, this.maxApplicationLength()),
       loginHint: initiated ? String(initiated.loginHint || '')
         .slice(0, 256) : '',
-      nonce: 'n-' + randomId(16),
+      // NO NONCE HERE (#2866), as in `connectDraft()`; the PKCE verifier
+      // stays raw because RFC 7636 section 4.5 sends it to the token
+      // endpoint.
+      nonce: NONCE_DIGEST_ONLY,
       pkceVerifier: pkce.verifier, pkceChallenge: pkce.challenge
     };
-    this.bindFlowToBrowser(res, contextRecord);
+    this.bindFlowToBrowser(req, res, contextRecord);
 
     if (record.fedProtocol === 'saml2') {
-      const built = this.authnRequestXml(base, record,
-                                         !!contextRecord.reauthAskedAt);
-      contextRecord.requestId = built.id;
-      const handle = this.putContext(contextRecord);
-      if (String(record.fedBinding || 'HTTP-Redirect') === 'HTTP-POST') {
-        res.type('html').set('Cache-Control', 'no-store').send(
-          this.postBindingPage(record.fedSsoUrl,
-                          { SAMLRequest: Buffer.from(built.xml, 'utf8')
-                                               .toString('base64'),
-                            RelayState: handle },
-                          record, contextRecord.application));
-        log.debug("Leaving the federation login endpoint. SAML 2.0 over HTTP " +
-                  'POST.');
-        return;
-      }
-      // HTTP Redirect: DEFLATE with no zlib header (saml-bindings section
-      // 3.4.4.1), then base64, then URL-encode. The request is NOT signed on
-      // this binding even when fedSignRequest is on, and that is stated rather
-      // than silently dropped: the Redirect binding signs the QUERY STRING with
-      // a `Signature` parameter rather than carrying an enveloped ds:Signature,
-      // which is a different construction — a partner wanting a signed request
-      // should be sent one on the POST binding.
-      if (federation.boolOf(record.fedSignRequest, false)) {
-        log.warn('federation: ' + record.fedId + ' asks for a signed ' +
-                 'AuthnRequest and uses the HTTP Redirect binding, whose ' +
-                 'signature is over the QUERY STRING rather than enveloped ' +
-                 'in the XML. This service does not build that construction, ' +
-                 'so the request goes UNSIGNED. Use HTTP-POST for a signed ' +
-                 'request.');
-      }
-      const deflated = zlib.deflateRawSync(Buffer.from(built.xml, 'utf8'))
-                           .toString('base64');
-      const joiner = String(record.fedSsoUrl).indexOf('?') === -1 ? '?' : '&';
-      const url = record.fedSsoUrl + joiner + 'SAMLRequest=' +
-        encodeURIComponent(deflated) +
-        '&RelayState=' + encodeURIComponent(handle);
-      res.redirect(302, url);
-      log.debug("Leaving the federation login endpoint. SAML 2.0 over HTTP " +
-                'Redirect.');
-      return;
+      // SIGNED OFF THE EVENT LOOP where the realm's XML key is in the HSM
+      // (#1955 P8 follow-up); the rest follows the request, and the promise
+      // is returned to the route.
+      log.debug("Leaving the federation login endpoint. A SAML 2.0 " +
+                "AuthnRequest.");
+      return this.authnRequestXmlAsync(base, record,
+                                       !!contextRecord.reauthAskedAt)
+        .then((built) => {
+          this.sendSaml2AuthnRequest(res, record, contextRecord, built);
+        });
     }
 
     if (record.fedProtocol === 'saml11') {
@@ -6136,18 +7055,28 @@ class FederationSp {
       // to match — which is why fedAllowUnsolicited is forced on for this
       // protocol.
       //
-      // AND `shire` BESIDE IT, WHICH IS NOT DECORATION. Shibboleth's parameter
-      // for the assertion consumer service — where the <Response> is POSTed, as
-      // distinct from where the person goes afterwards. Without it a partner
-      // decides the destination for itself, and one that has this service
-      // REGISTERED posts to the registered address: the same path with the
-      // `fedctx` query STRIPPED, because a registration holds a URL and not a
-      // per-flow handle. The assertion then verifies, the sign-in completes,
-      // and the person lands on this service's "signed in" page instead of
-      // going back to the application that started the flow — a federation that
-      // works perfectly and never returns. Sending both is what a real SAML 1.1
-      // service provider does, and it makes the flow independent of what is
-      // registered at the far end.
+      // AND `shire` BESIDE IT: THE PLAIN ASSERTION CONSUMER SERVICE URL
+      // (#2979). Shibboleth's parameter for where the <Response> is POSTed,
+      // as distinct from where the person goes afterwards; without it a
+      // partner decides the destination for itself. It is the ADDRESS and
+      // nothing else — the SAML 1.1 Browser/POST profile (sstc-saml-bindings
+      // -1.1 section 4.1.1) carries state in TARGET, which the identity
+      // provider returns unchanged beside the SAMLResponse. Until #2979 the
+      // shire carried the `?fedctx=` handle as well, so that a partner which
+      // ignored TARGET would still return it on the query; but a partner in
+      // product mode compares the shire EXACTLY against the address it has
+      // registered (this service's own SAML 1.1 identity provider does), and
+      // no registration can hold a per-flow handle, so every SP-initiated
+      // sign-in to such a partner was refused. The handle now travels only
+      // in TARGET, and saml11HandleOf() reads it back from the posted form.
+      //
+      // TARGET STAYS A URL: this relationship's own ACS address with the
+      // handle on its query. The profile calls TARGET the desired resource
+      // at the destination site, and a URL here is what a partner expects —
+      // one that names no providerId guesses the audience from TARGET's
+      // origin — and the ACS address is the one resource the flow resumes
+      // at. A TARGET that is not that address (an identity-provider-initiated
+      // response's resource, say) names no flow and is served unsolicited.
       //
       // AND `providerId` WHEN THE CONFIGURED URL DOES NOT ALREADY CARRY ONE
       // (2026-09-12). It is Shibboleth's parameter for the relying party naming
@@ -6166,10 +7095,12 @@ class FederationSp {
       const namesProvider = /[?&]providerId=/.test(String(record.fedSsoUrl));
       const url = record.fedSsoUrl + joiner + 'TARGET=' +
         encodeURIComponent(target) +
-        '&shire=' + encodeURIComponent(target) +
+        '&shire=' + encodeURIComponent(this.acsUrl(base, record)) +
         (namesProvider ? '' :
          '&providerId=' + encodeURIComponent(this.ourEntityId(base, record)));
-      res.redirect(302, url);
+      if (!this.redirectAway(res, HttpStatus.FOUND, url)) {
+        res.redirect(HttpStatus.FOUND, url);
+      }
       log.debug("Leaving the federation login endpoint. SAML 1.1 inter-site " +
                 'transfer.');
       return;
@@ -6189,7 +7120,10 @@ class FederationSp {
       // providers use to decide whether the request is fresh.
       params.set('wct', new Date().toISOString());
       const joiner = String(record.fedSsoUrl).indexOf('?') === -1 ? '?' : '&';
-      res.redirect(302, record.fedSsoUrl + joiner + params.toString());
+      const url = record.fedSsoUrl + joiner + params.toString();
+      if (!this.redirectAway(res, HttpStatus.FOUND, url)) {
+        res.redirect(HttpStatus.FOUND, url);
+      }
       log.debug("Leaving the federation login endpoint. WS-Federation " +
                 'wsignin1.0.');
       return;
@@ -6205,15 +7139,20 @@ class FederationSp {
           // error-code: none — the resolution's own code, in got.code
           errorCodes.mark(res, String(got.code || 'STS-FED-0148'));
           log.debug("Leaving the federation login endpoint. Not resolved.");
-          return this.refuse(res, record, 502, 'The OpenID Provider could ' +
-                             'not be trusted', String(got.why));
+          return this.refuse(res, record, HttpStatus.BAD_GATEWAY,
+            Sentence.say('refusals.federation.what.opNotTrusted'),
+            String(got.why));
         }
         const handle = this.putContext(contextRecord);
-        const params = this.authorizationParams(base, got.record,
-                                                this.heldContext(handle));
-        return rp.authorizationRequestUrl(got.record, params)
-          .then(function (url) {
-            res.redirect(302, url);
+        return this.authorizationParamsAsync(base, got.record,
+                                             this.heldContext(handle))
+          .then((params) => {
+            return rp.authorizationRequestUrl(got.record, params);
+          })
+          .then((url) => {
+            if (!this.redirectAway(res, HttpStatus.FOUND, url)) {
+              res.redirect(HttpStatus.FOUND, url);
+            }
             log.debug("Leaving the federation login endpoint. A signed " +
                       "request to an OP in the federation.");
           });
@@ -6222,8 +7161,9 @@ class FederationSp {
                   ' threw while starting a federated sign-in: ' +
                   (e && e.stack ? e.stack : e));
         errorCodes.mark(res, 'STS-FED-0042');
-        this.refuse(res, record, 500, 'This service failed while starting ' +
-                    'the sign-in', String((e && e.message) || e));
+        this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+          Sentence.say('refusals.federation.what.failedStarting'),
+          String((e && e.message) || e));
       });
       log.debug("Leaving the federation login endpoint. Resolving the OP.");
       return;
@@ -6239,12 +7179,10 @@ class FederationSp {
       errorCodes.mark(res, 'STS-FED-0243');
       log.debug("Leaving the federation login endpoint. FAPI without " +
                 "discovery.");
-      return this.refuse(res, record, 502, 'This FAPI profile needs the ' +
-                         'partner\'s discovery document',
-                         'fedFapi is ' + fapiProfile + ' and fedDiscovery ' +
-                         'is off. The pushed authorization request endpoint ' +
-                         'is read from that document, so the sign-in is not ' +
-                         'started.');
+      return this.refuse(res, record, HttpStatus.BAD_GATEWAY,
+        Sentence.say('refusals.federation.what.fapiNeedsDiscovery'),
+        Sentence.say('refusals.federation.fapiNeedsDiscovery',
+                     { profile: String(fapiProfile) }));
     }
 
     // A PARTNER READ FROM ITS DISCOVERY DOCUMENT (#930): the endpoints of
@@ -6259,8 +7197,9 @@ class FederationSp {
           errorCodes.mark(res, got.errorCode);
           log.debug("Leaving the federation login endpoint. Not discovered.");
           // error-code: none — discovered()'s own code, in got.errorCode
-          return this.refuse(res, record, 502, 'The OpenID Provider\'s ' +
-                             'configuration could not be used', got.why);
+          return this.refuse(res, record, HttpStatus.BAD_GATEWAY,
+            Sentence.say('refusals.federation.what.opConfigurationUnusable'),
+            got.why);
         }
         // SELF-REGISTRATION (#930), where the relationship holds no client
         // registered with this issuer.
@@ -6273,9 +7212,9 @@ class FederationSp {
             log.debug("Leaving the federation login endpoint. Not " +
                       "registered.");
             // error-code: none — ensureRegistered()'s own code
-            return this.refuse(res, record, 502, 'This service could not ' +
-                               'register at the OpenID Provider',
-                               registered.why);
+            return this.refuse(res, record, HttpStatus.BAD_GATEWAY,
+              Sentence.say('refusals.federation.what.notRegistered'),
+              registered.why);
           }
           current = registered.record;
         }
@@ -6286,14 +7225,15 @@ class FederationSp {
           errorCodes.mark(res, 'STS-FED-0243');
           log.debug("Leaving the federation login endpoint. No PAR " +
                     "endpoint.");
-          return this.refuse(res, record, 502, 'The partner publishes no ' +
-                             'pushed authorization request endpoint',
-                             'fedFapi is ' + profile + ' and the discovery ' +
-                             'document names no ' +
-                             'pushed_authorization_request_endpoint.');
+          return this.refuse(res, record, HttpStatus.BAD_GATEWAY,
+            Sentence.say('refusals.federation.what.noParEndpoint'),
+            Sentence.say('refusals.federation.noParEndpoint',
+                         { profile: String(profile) }));
         }
         if (FapiClient.usesDpop(profile)) {
-          contextRecord.fapiKey = FapiClient.newKey();
+          // In the relationship's `fedDpopAlg` (#2694), ES256 by default.
+          contextRecord.fapiKey = FapiClient.newKey(
+            FapiClient.dpopAlgOf(shaped));
         }
         contextRecord.discovered = got.endpoints;
         const handle = this.putContext(contextRecord);
@@ -6305,19 +7245,24 @@ class FederationSp {
         }
         let url = '';
         try {
-          url = this.authorizationRequestUrl(base, shaped,
-                                              this.heldContext(handle));
+          // Its Request Object off the event loop (#1955 P8 follow-up).
+          url = await this.authorizationRequestUrlAsync(base, shaped,
+                                                        this.heldContext(
+                                                          handle));
         } catch (e) {
           log.debug("Caught in the federation login endpoint: " +
                     ((e && e.message) || e));
           const code = profile ? 'STS-FED-0245' : 'STS-FED-0214';
           errorCodes.mark(res, code);
-          return this.refuse(res, record, 500, profile
-            ? 'The FAPI request could not be signed'
-            : 'The Request Object could not be signed',
+          return this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+            profile
+              ? Sentence.say('refusals.federation.what.fapiNotSigned')
+              : Sentence.say('refusals.federation.what.requestObjectNotSigned'),
             String((e && e.message) || e));
         }
-        res.redirect(302, url);
+        if (!this.redirectAway(res, HttpStatus.FOUND, url)) {
+          res.redirect(HttpStatus.FOUND, url);
+        }
         log.debug("Leaving the federation login endpoint. A discovered " +
                   "OP's authorization request.");
         return undefined;
@@ -6326,8 +7271,9 @@ class FederationSp {
                   ' threw while reading its OP\'s configuration: ' +
                   (e && e.stack ? e.stack : e));
         errorCodes.mark(res, 'STS-FED-0042');
-        this.refuse(res, record, 500, 'This service failed while starting ' +
-                    'the sign-in', String((e && e.message) || e));
+        this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+          Sentence.say('refusals.federation.what.failedStarting'),
+          String((e && e.message) || e));
       });
       log.debug("Leaving the federation login endpoint. Reading the OP's " +
                 "configuration.");
@@ -6336,7 +7282,9 @@ class FederationSp {
 
     // OIDC and OAuth 2.0.
     if (consumerProviders.adapts(record, 'atproto-oauth')) {
-      contextRecord.atproto = AtprotoClient.newKey();
+      // In the relationship's `fedDpopAlg` (#2694), ES256 by default.
+      contextRecord.atproto = AtprotoClient.newKey(
+        FapiClient.dpopAlgOf(record));
       const held = this.heldContext(this.putContext(contextRecord));
       log.debug("Leaving the federation login endpoint. A pushed request.");
       return this.atprotoRedirect(req, res, record, held).catch((e) => {
@@ -6344,30 +7292,35 @@ class FederationSp {
                   'sign-in through ' + record.fedId + ' threw: ' +
                   ((e && e.message) || e));
         errorCodes.mark(res, 'STS-FED-0042');
-        return this.refuse(res, record, 500, 'This service failed while ' +
-                           'starting the sign-in', 'The request could not be ' +
-                           'made.');
+        return this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+          Sentence.say('refusals.federation.what.failedStarting'),
+          Sentence.say('refusals.federation.requestNotMade'));
       });
     }
     const handle = this.putContext(contextRecord);
     const stored = this.heldContext(handle);
-    let url = '';
-    try {
-      url = this.authorizationRequestUrl(base, record, stored);
-    } catch (e) {
-      log.debug("Caught in the federation login endpoint: " +
-                ((e && e.message) || e));
-      const code = FapiClient.profileOf(record) ? 'STS-FED-0245'
-                                                : 'STS-FED-0214';
-      errorCodes.mark(res, code);
-      return this.refuse(res, record, 500, FapiClient.profileOf(record)
-        ? 'The FAPI request could not be signed'
-        : 'The Request Object could not be signed',
-        String((e && e.message) || e));
-    }
-    res.redirect(302, url);
+    // ITS REQUEST OBJECT IS SIGNED OFF THE EVENT LOOP where the realm's key
+    // is in the HSM (#1955 P8 follow-up), so the redirect follows a promise,
+    // returned to the route; a software key signs in place, as before.
     log.debug("Leaving the federation login endpoint. " + record.fedProtocol +
               ' authorization request.');
+    return this.authorizationRequestUrlAsync(base, record, stored)
+      .then((url) => {
+        if (!this.redirectAway(res, HttpStatus.FOUND, url)) {
+          res.redirect(HttpStatus.FOUND, url);
+        }
+      }, (e) => {
+        log.debug("Caught in the federation login endpoint: " +
+                  ((e && e.message) || e));
+        const code = FapiClient.profileOf(record) ? 'STS-FED-0245'
+                                                  : 'STS-FED-0214';
+        errorCodes.mark(res, code);
+        return this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+          FapiClient.profileOf(record)
+            ? Sentence.say('refusals.federation.what.fapiNotSigned')
+            : Sentence.say('refusals.federation.what.requestObjectNotSigned'),
+          String((e && e.message) || e));
+      });
   }
 
   // ---------------------------------------------------------------------------
@@ -6671,7 +7624,7 @@ class FederationSp {
           return this.endForRefresh(session, record, entry, 'STS-FED-0247',
             'the DPoP key held for this session is not a key');
         }
-        if (!dpopKey || !dpopKey.pem) {
+        if (!FapiClient.holdsKey(dpopKey)) {
           log.debug("Leaving FederationSp.refreshOne(). No DPoP key.");
           return this.endForRefresh(session, record, entry, 'STS-FED-0247',
             'the DPoP key held for this session has no private key');
@@ -6712,7 +7665,8 @@ class FederationSp {
       answer = await fedHttp.fetchJson(record, 'fedTokenUrl', options);
     }
     if (!answer.ok || !answer.json) {
-      if (answer.status >= 400 && answer.status < 500) {
+      if (answer.status >= HttpStatus.BAD_REQUEST && answer
+        .status < HttpStatus.INTERNAL_SERVER_ERROR) {
         // The partner's ANSWER: it will not refresh for this session.
         log.debug("Leaving FederationSp.refreshOne(). Refused.");
         return this.endForRefresh(session, record, entry, 'STS-FED-0210',
@@ -6896,10 +7850,82 @@ class FederationSp {
   // only by reference over https. Throws when the realm holds no key for
   // the algorithm; the login endpoint refuses (STS-FED-0214).
   // ---------------------------------------------------------------------------
-  private requestObjectJwt(record, params): string {
+  /**
+   * `authorizationParams()`, its Request Object signed off the event loop
+   * where the realm's key is in the HSM (#1955 P8 follow-up); a software key
+   * signs the same claims, in place.
+   *
+   * @param base - this service's base URL
+   * @param record - the relationship
+   * @param context - the flow's context
+   * @returns a promise of the parameters
+   */
+  private async authorizationParamsAsync(base, record, context) {
+    const { log } = this.deps;
+    log.debug("Entering FederationSp.authorizationParamsAsync().");
+    const pending: any[] = [];
+    const params = this.authorizationParams(base, record, context, pending);
+    for (let i = 0; i < pending.length; i++) {
+      const one = pending[i];
+      const jwt = one.kind === 'fapi'
+        ? await FapiClient.requestObjectAsync(one.record, one.snapshot)
+        : await this.requestObjectJwtAsync(one.record, one.snapshot);
+      if (one.handle) {
+        this.rewriteRequestObject(one.handle, jwt);
+      } else if (params.get('request') === one.placeholder) {
+        params.set('request', jwt);
+      }
+    }
+    log.debug("Leaving FederationSp.authorizationParamsAsync(). " +
+              pending.length + " signed.");
+    return params;
+  }
+
+  // A Request Object's signature deferred: the parameters it signs, as they
+  // are now, and the placeholder that stands for it until it is made.
+  private deferRequestObject(pending: any[], kind: string, record,
+                             params): string {
     const { log, randomId } = this.deps;
-    log.debug("Entering FederationSp.requestObjectJwt().");
+    log.debug("Entering FederationSp.deferRequestObject(). " + kind);
+    const placeholder = 'pending-request-object-' + randomId(16);
+    pending.push({ kind: kind, record: record, placeholder: placeholder,
+                   snapshot: new URLSearchParams(params), handle: '' });
+    log.debug("Leaving FederationSp.deferRequestObject().");
+    return placeholder;
+  }
+
+  // The request_uri's held object, its JWT now made.
+  private rewriteRequestObject(handle: string, jwt: string): void {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering FederationSp.rewriteRequestObject().");
+    const key = stsCrypto.credentialDigest(String(handle));
+    const held = contexts.get(key);
+    if (held) {
+      contexts.set(key, Object.assign({}, held, { jwt: jwt }));
+    }
+    log.debug("Leaving FederationSp.rewriteRequestObject().");
+  }
+
+  // `requestObjectJwt()` off the event loop (#1955 P8 follow-up).
+  private requestObjectJwtAsync(record, params): Promise<string> {
+    const { log } = this.deps;
+    log.debug("Entering FederationSp.requestObjectJwtAsync().");
     const alg = String(record.fedRequestObjectSigningAlg || 'RS256');
+    if (alg === 'none') {
+      log.debug("Leaving FederationSp.requestObjectJwtAsync(). Unsigned.");
+      return Promise.resolve(this.requestObjectJwt(record, params));
+    }
+    const claims = this.requestObjectClaims(record, params);
+    log.debug("Leaving FederationSp.requestObjectJwtAsync(). " + alg);
+    // certificate-header: none — as in requestObjectJwt().
+    return helpers.signJwtAsOffLoop(claims, alg, null,
+                                    { header: { typ: 'oauth-authz-req+jwt' } });
+  }
+
+  // A Request Object's claims: every parameter, and its own five.
+  private requestObjectClaims(record, params): any {
+    const { log, randomId } = this.deps;
+    log.debug("Entering FederationSp.requestObjectClaims().");
     const claims: any = {};
     params.forEach(function (value, name) {
       claims[name] = value;
@@ -6911,6 +7937,15 @@ class FederationSp {
     claims.nbf = now;
     claims.exp = now + 300;
     claims.jti = randomId(16);
+    log.debug("Leaving FederationSp.requestObjectClaims().");
+    return claims;
+  }
+
+  private requestObjectJwt(record, params): string {
+    const { log } = this.deps;
+    log.debug("Entering FederationSp.requestObjectJwt().");
+    const alg = String(record.fedRequestObjectSigningAlg || 'RS256');
+    const claims = this.requestObjectClaims(record, params);
     if (alg === 'none') {
       log.debug("Leaving FederationSp.requestObjectJwt(). Unsigned.");
       return Buffer.from(JSON.stringify({ alg: 'none', typ:
@@ -6950,13 +7985,14 @@ class FederationSp {
     if (!held || held.kind !== 'request-object' ||
         held.id !== String(req.params.id || '')) {
       errorCodes.mark(res, 'STS-FED-0218');
-      res.status(404).type('text/plain').set('Cache-Control', 'no-store')
+      res.status(HttpStatus.NOT_FOUND).type('text/plain').set('Cache-Control',
+        'no-store')
          .send('There is no Request Object at this address: it was never ' +
                'made, it was already fetched, or it expired.');
       log.debug("Leaving FederationSp.requestObjectEndpoint(). None.");
       return;
     }
-    res.status(200).type('application/oauth-authz-req+jwt')
+    res.status(HttpStatus.OK).type('application/oauth-authz-req+jwt')
        .set('Cache-Control', 'no-store').send(String(held.jwt));
     log.debug("Leaving FederationSp.requestObjectEndpoint().");
   }
@@ -6968,10 +8004,61 @@ class FederationSp {
   // this relationship is registered at the registration_endpoint the
   // partner's discovery document names — its assertion consumer service,
   // response type and grant types, client authentication, the algorithms it
-  // pins, its sign-out and login-initiation addresses, and for signed
+  // pins, its sign-out and login-initiation addresses, the scopes its
+  // authorization request asks for (`scope`, #2169: RFC 7591 section 2's
+  // declaration, without which an OP that issues a client only what it
+  // declared — this service's own in product, #1589 — refuses everything
+  // past `openid`), and for signed
   // Request Objects the one public key that signs them. The client_id and
   // secret the partner answers are written to the relationship (the secret
   // sealed as any `set` seals it), with the issuer they belong to.
+  //
+  // AND AGAIN WHEN WHAT ITS SIGNING DEPENDS ON CHANGED (#2737). A client
+  // registered under one key and algorithm signs every private_key_jwt and
+  // Request Object after it under whatever the relationship says NOW — its
+  // fedFapiSigningAlg, its fedRequestObjectSigningAlg, the algorithm
+  // keys.postQuantumSigning lets a post-quantum choice sign with, the
+  // realm's key under it — and a partner holding the old registration
+  // refuses every one. Until #2737 nothing noticed: a client registered with
+  // this issuer was never registered again, and every sign-in failed at the
+  // partner. So the registration records what it registered that the
+  // signing depends on (`registeredSigning()`: the client authentication
+  // method, both signing algorithms, the subject DN of tls_client_auth, and
+  // each registered key's kid and digest), and a sign-in that would register
+  // something else registers again — a fresh RFC 7591 registration, because
+  // this service keeps no registration_access_token and so has no RFC 7592
+  // client configuration endpoint to update. The partner answers a new
+  // client_id, which replaces the old one as the first registration's did.
+  //
+  // WHERE THE RECORD IS KEPT: `federation_sp.registrations`, a store per
+  // realm keyed by relationship, rather than an attribute of the
+  // relationship's entry — an attribute is a directory-model change (its OID,
+  // its concept, the API's closed answer models, every prose catalogue) for
+  // a value nobody edits. The row names the client_id and the issuer it was
+  // made for, so a row that no longer describes the relationship's client (a
+  // client written by hand, a relationship deleted and made again under the
+  // same id) describes nothing and is treated as no row.
+  //
+  // A CLIENT WITH NO ROW — registered before #2737, or by hand with
+  // fedRegisteredIssuer set — IS ADOPTED, NOT REGISTERED AGAIN: what the
+  // relationship would register now is recorded as what was registered, and
+  // only a change after that registers again. Registering every such client
+  // once at the upgrade would hand every partner a second client and change
+  // every client_id it knows this service by (its consents, its allow
+  // lists) for relationships that are working; the cost is that one whose
+  // algorithm was changed BEFORE the upgrade stays broken until an
+  // administrator's register-partner (or clearing fedClientId) registers
+  // it, which is what fixed it before.
+  //
+  // TWO SIGN-INS AT ONCE REGISTER ONCE. The registration is claimed through
+  // `cluster/cluster_claims` under the relationship, its issuer, the client
+  // it replaces and what it registers — the store's single-use claim, so two
+  // processes or two nodes cannot both win. The loser waits a bounded time
+  // for the winner's client to appear and signs in with it; a winner that
+  // fails gives the claim back, and one that succeeds keeps it for its
+  // lifetime, which covers the change log's window in which another node
+  // could still read the old client. An administrator's register-partner
+  // asks for a registration whatever is held and takes no claim.
   //
   // THE ENDPOINT IS DIALLED THROUGH fetchPublished(): its address is named
   // by the discovery document of an issuer an administrator configured (or
@@ -6979,22 +8066,56 @@ class FederationSp {
   // credential of this service's — what comes back is one.
   // ---------------------------------------------------------------------------
   /**
-   * Registers a relationship at its partner where it needs to be.
+   * Registers a relationship at its partner where it needs to be: when it
+   * holds no client registered with this issuer, or when what its signing
+   * depends on is no longer what was registered (#2737).
    *
    * @param base - this service's base URL, for its own addresses
    * @param record - the relationship
    * @param endpoints - the discovery document's, from discovered()
+   * @param options - `force`: register whatever is held, unclaimed (an
+   *   administrator's register-partner)
    * @returns a promise of `{ ok, record }` or `{ ok: false, errorCode, why }`
    */
-  async ensureRegistered(base, record, endpoints): Promise<any> {
-    const { federation, fedHttp, log } = this.deps;
+  async ensureRegistered(base, record, endpoints, options?): Promise<any> {
+    const { log } = this.deps;
     log.debug("Entering FederationSp.ensureRegistered(). id=" + record.fedId);
+    const force = !!(options && options.force);
     const issuer = String((endpoints && endpoints.fedPeer) ||
                           record.fedPeer || '');
-    if (String(record.fedClientId || '').trim() &&
-        String(record.fedRegisteredIssuer || '') === issuer) {
-      log.debug("Leaving FederationSp.ensureRegistered(). Registered.");
-      return { ok: true, record: record };
+    const heldClient = String(record.fedClientId || '').trim();
+    const heldHere = !force && !!heldClient &&
+      String(record.fedRegisteredIssuer || '') === issuer;
+    const built = await this.registrationMetadata(base, record);
+    if (heldHere) {
+      if (!built.ok) {
+        // What would be registered cannot be worked out (the realm holds no
+        // key for the algorithm, the client certificate will not open), so
+        // nothing can be compared: the client held is used, as it was before
+        // #2737, and the signing that needs the same key refuses on its own.
+        log.debug("Leaving FederationSp.ensureRegistered(). Registered; " +
+                  "not compared: " + built.why);
+        return { ok: true, record: record };
+      }
+      const signing = this.registeredSigning(built.metadata);
+      const row = registrations.get(String(record.fedId));
+      if (!row || row.clientId !== heldClient || row.issuer !== issuer) {
+        // ADOPTED (see above): no registration of this client was recorded.
+        registrations.set(String(record.fedId), {
+          clientId: heldClient, issuer: issuer, signing: signing,
+          at: new Date().toISOString(), adopted: true });
+        log.debug("Leaving FederationSp.ensureRegistered(). Registered; " +
+                  "adopted.");
+        return { ok: true, record: record };
+      }
+      if (row.signing === signing) {
+        log.debug("Leaving FederationSp.ensureRegistered(). Registered.");
+        return { ok: true, record: record };
+      }
+      log.info('federation: ' + record.fedId + ' registers again at ' +
+               issuer + ': what its signing depends on changed since ' +
+               heldClient + ' was registered (' + row.signing + ' -> ' +
+               signing + ').');
     }
     const url = String((endpoints && endpoints.fedRegistrationUrl) || '');
     if (!url) {
@@ -7005,6 +8126,285 @@ class FederationSp {
                     'itself there (fedRegister). Register it by hand and ' +
                     'set fedClientId, or turn fedRegister off.' };
     }
+    if (!built.ok) {
+      log.debug("Leaving FederationSp.ensureRegistered(). Not built.");
+      return built;
+    }
+    const signing = this.registeredSigning(built.metadata);
+    let claim: any = null;
+    if (!force) {
+      const claimed = await clusterClaims.claim({
+        scope: 'federation_sp.registration',
+        value: [String(record.fedId), issuer, heldHere ? heldClient : '',
+                signing].join('\n'),
+        ttlMs: REGISTRATION_CLAIM_MS
+      });
+      if (!claimed.ok) {
+        const made = claimed.reason === 'used'
+          ? await this.awaitRegistration(record, issuer, signing,
+                                         heldHere ? heldClient : '')
+          : null;
+        if (made) {
+          log.debug("Leaving FederationSp.ensureRegistered(). Registered " +
+                    "by another request.");
+          return { ok: true, record: made };
+        }
+        log.debug("Leaving FederationSp.ensureRegistered(). Not claimed.");
+        return { ok: false, errorCode: 'STS-FED-0271',
+                 why: claimed.reason === 'used'
+                   ? 'Another request is registering this relationship at ' +
+                     issuer + ', and its client did not appear within ' +
+                     Math.round(REGISTRATION_WAIT_MS / 1000) + ' seconds. ' +
+                     'Try again.'
+                   : 'Whether another request is registering this ' +
+                     'relationship could not be asked: ' +
+                     String(claimed.why || '') };
+      }
+      claim = claimed.handle;
+    }
+    const done = await this.registerAt(url, issuer, record, built.metadata,
+                                       signing);
+    if (!done.ok && claim) {
+      // Nothing was registered, or nothing written: the next sign-in tries.
+      await clusterClaims.release(claim);
+    }
+    log.debug("Leaving FederationSp.ensureRegistered(). " +
+              (done.ok ? 'Registered now.' : 'Refused.'));
+    return done;
+  }
+
+  // The registration itself: the metadata POSTed, the client written to the
+  // relationship, and what was registered recorded (#2737). `{ ok, record }`
+  // or `{ ok: false, errorCode, why }`.
+  //
+  // BETWEEN TWO UNITS (#1590; rcbj, 2026-12-16): the POST makes a client at
+  // the partner, which no rollback here takes back, so the request's unit is
+  // committed with an intent before it, the client is settled in a unit of
+  // its own after it, and a settle that fails — or a process that stops
+  // before it — has the client DELETED at the partner
+  // (`persistence/remote_intents.js`, `recoverRegistration()`).
+  private async registerAt(url, issuer, record, metadata,
+                           signing): Promise<any> {
+    const { federation, fedHttp, log } = this.deps;
+    log.debug("Entering FederationSp.registerAt(). id=" + record.fedId);
+    const fedId = String(record.fedId);
+    let refusal: any = null;
+    let done: any;
+    try {
+      done = await remoteIntents.perform({
+        kind: REGISTRATION_INTENT, target: fedId,
+        data: { issuer: issuer, url: url },
+        call: async () => {
+          const answer = await fedHttp.fetchPublished(url, {
+            method: 'POST', accept: 'application/json',
+            contentType: 'application/json', body: JSON.stringify(metadata) });
+          let registered: any = null;
+          try {
+            registered = answer.ok ? JSON.parse(answer.body.toString('utf8'))
+                                   : null;
+          } catch (e) {
+            log.debug("Caught in FederationSp.registerAt(): " +
+                      ((e && e.message) || e));
+            registered = null;
+          }
+          if (!registered || !registered.client_id) {
+            return { outcome: remoteIntents.outcomeOf(answer),
+                     why: 'The registration at ' + url + ' ' +
+                          (answer.ok ? 'answered no client_id'
+                                     : 'failed: ' + answer.why) };
+          }
+          return { outcome: 'done', registered: registered,
+            data: { clientId: String(registered.client_id),
+                    uri: String(registered.registration_client_uri || '') },
+            // Kept only until the registration is settled, sealed: this
+            // service holds no registration token afterwards, as before.
+            secret: String(registered.registration_access_token || '') };
+        },
+        settle: (answer) => {
+          if (answer.outcome !== 'done') {
+            refusal = { ok: false, errorCode: 'STS-FED-0212',
+                        why: answer.why };
+            return null;
+          }
+          return this.settleRegistration(record, issuer, signing,
+                                         answer.registered);
+        }
+      });
+    } catch (e) {
+      log.debug("Caught in FederationSp.registerAt(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving FederationSp.registerAt(). Not recorded.");
+      return { ok: false, errorCode: (e && e.errorCode) || 'STS-FED-0212',
+               why: String((e && e.message) || e) };
+    }
+    if (!done.ok) {
+      // An administrator's register-partner beside a sign-in's, or another
+      // administrator's: the one being made is the one to use.
+      const made = done.busy
+        ? await this.awaitRegistration(record, issuer, signing,
+                                       String(record.fedClientId || ''))
+        : null;
+      log.debug("Leaving FederationSp.registerAt(). Another's: " + !!made);
+      return made ? { ok: true, record: made }
+        : { ok: false, errorCode: 'STS-FED-0271',
+            why: 'This relationship could not be registered at ' + issuer +
+                 ' now: ' + done.why + '. Try again.' };
+    }
+    if (refusal) {
+      log.debug("Leaving FederationSp.registerAt(). Refused.");
+      return refusal;
+    }
+    log.info('federation: ' + record.fedId + ' registered itself at ' +
+             issuer + ' as ' + done.value + '.');
+    log.debug("Leaving FederationSp.registerAt().");
+    return { ok: true, record: federation.get(record.fedId) };
+  }
+
+  // The client the partner made, written to the relationship and recorded.
+  // All of it or none: it THROWS when a field could not be written, and its
+  // unit is rolled back. The fields already written are put back by hand
+  // too, because the directory keeps no before-image in memory mode.
+  private settleRegistration(record, issuer, signing, registered): string {
+    const { federation, log } = this.deps;
+    log.debug("Entering FederationSp.settleRegistration(). id=" +
+              record.fedId);
+    const client = String(registered.client_id);
+    const writes = [['fedClientId', client, String(record.fedClientId || '')],
+                    ['fedClientSecret',
+                     String(registered.client_secret || ''),
+                     String(record.fedClientSecret || '')],
+                    ['fedRegisteredIssuer', issuer,
+                     String(record.fedRegisteredIssuer || '')]];
+    for (let i = 0; i < writes.length; i++) {
+      const wrote = federation.update(record.fedId,
+        { field: writes[i][0], value: writes[i][1] });
+      if (!wrote || !wrote.ok) {
+        for (let back = i - 1; back >= 0; back--) {
+          federation.update(record.fedId,
+            { field: writes[back][0], value: writes[back][2] });
+        }
+        log.debug("Leaving FederationSp.settleRegistration(). Not written.");
+        throw Object.assign(new Error('The partner registered this service ' +
+          'as "' + client + '", and ' + writes[i][0] + ' could not be ' +
+          'written to the relationship.'), { errorCode: 'STS-FED-0212' });
+      }
+    }
+    registrations.set(String(record.fedId), {
+      clientId: client, issuer: issuer,
+      signing: signing, at: new Date().toISOString() });
+    log.debug("Leaving FederationSp.settleRegistration().");
+    return client;
+  }
+
+  // A registration whose result was never recorded here (#1590): kept when
+  // the relationship names the client after all, deleted at the partner with
+  // RFC 7592 section 2.3 otherwise. Section 2.3 answers 204; a 404 says it
+  // is gone, and so does a 401 to a token an earlier attempt used, since a
+  // token of a client that no longer exists is answered 401 (section 2.1).
+  async recoverRegistration(row, token: string): Promise<any> {
+    const { federation, fedHttp, log } = this.deps;
+    log.debug("Entering FederationSp.recoverRegistration(). id=" +
+              row.target);
+    const data = row.data || {};
+    if (!data.clientId) {
+      log.debug("Leaving FederationSp.recoverRegistration(). Unknown.");
+      return { abandon: 'whether ' + data.issuer + ' registered this ' +
+        'service is not known: the call was sent and no answer was ' +
+        'recorded. A client it made, with no use here, is the partner\'s ' +
+        'to remove' };
+    }
+    const held = federation.get(row.target);
+    if (held && String(held.fedClientId || '') === data.clientId) {
+      log.debug("Leaving FederationSp.recoverRegistration(). It stands.");
+      return { done: 'the relationship holds client ' + data.clientId };
+    }
+    if (!data.uri || !token) {
+      log.debug("Leaving FederationSp.recoverRegistration(). No way to.");
+      return { abandon: data.issuer + ' registered this service as ' +
+        data.clientId + ', which nothing here uses, and answered no ' +
+        'RFC 7592 configuration endpoint and token to delete it with' };
+    }
+    const answer = await fedHttp.fetchPublished(data.uri, {
+      method: 'DELETE', accept: 'application/json',
+      headers: { Authorization: 'Bearer ' + token } });
+    const status = Number(answer.status) || 0;
+    if (answer.ok || status === HttpStatus.NOT_FOUND ||
+        (status === HttpStatus.UNAUTHORIZED && row.attempts > 1)) {
+      log.debug("Leaving FederationSp.recoverRegistration(). Deleted.");
+      return { done: 'client ' + data.clientId + ' was deleted at ' +
+                     data.issuer };
+    }
+    const why = 'client ' + data.clientId + ', which nothing here uses, ' +
+      'could not be deleted at ' + data.issuer + ': ' +
+      String(answer.why || status);
+    // The partner's refusal is final; an outage is not.
+    const final = status >= HttpStatus.BAD_REQUEST &&
+      status < HttpStatus.INTERNAL_SERVER_ERROR &&
+      status !== HttpStatus.TOO_MANY_REQUESTS;
+    log.debug("Leaving FederationSp.recoverRegistration(). Not deleted.");
+    return final ? { abandon: why } : { retry: why };
+  }
+
+  // A registration another request claimed: its client, once it is written
+  // and recorded as registering `signing` at `issuer` in place of `replaced`
+  // ('' for a relationship that held none), or null when it has not
+  // appeared within REGISTRATION_WAIT_MS. A retry delay inside one
+  // operation, not a repeating timer (`tests/no_periodic_timers.js`).
+  private async awaitRegistration(record, issuer, signing,
+                                  replaced): Promise<any> {
+    const { federation, log } = this.deps;
+    log.debug("Entering FederationSp.awaitRegistration(). id=" +
+              record.fedId);
+    const until = Date.now() + REGISTRATION_WAIT_MS;
+    for (;;) {
+      const now = federation.get(record.fedId);
+      const row = registrations.get(String(record.fedId));
+      const client = String((now && now.fedClientId) || '').trim();
+      if (now && client && client !== replaced &&
+          String(now.fedRegisteredIssuer || '') === issuer && row &&
+          row.clientId === client && row.signing === signing) {
+        log.debug("Leaving FederationSp.awaitRegistration(). Registered.");
+        return now;
+      }
+      if (Date.now() >= until) {
+        log.debug("Leaving FederationSp.awaitRegistration(). Not in time.");
+        return null;
+      }
+      await new Promise(function (resolve) {
+        setTimeout(resolve, REGISTRATION_POLL_MS);
+      });
+    }
+  }
+
+  // What a registration's signing depends on, as one comparable string
+  // (#2737): the client authentication method and its signing algorithm,
+  // the Request Object's, tls_client_auth's subject DN, and each registered
+  // public key's kid, alg and digest — so a key the realm rotated counts as
+  // a change, as an algorithm does.
+  private registeredSigning(metadata): string {
+    const { log } = this.deps;
+    log.debug("Entering FederationSp.registeredSigning().");
+    const keys = ((metadata.jwks && metadata.jwks.keys) || [])
+      .map(function (key) {
+        return String(key.kid || '') + ':' + String(key.alg || '') + ':' +
+               stsCrypto.sha256Base64Url(JSON.stringify(key));
+      });
+    const signing = JSON.stringify({
+      method: String(metadata.token_endpoint_auth_method || ''),
+      authAlg: String(metadata.token_endpoint_auth_signing_alg || ''),
+      requestAlg: String(metadata.request_object_signing_alg || ''),
+      subjectDn: String(metadata.tls_client_auth_subject_dn || ''),
+      keys: keys });
+    log.debug("Leaving FederationSp.registeredSigning().");
+    return signing;
+  }
+
+  // The client metadata a registration of this relationship sends (RFC
+  // 7591 section 2): `{ ok, metadata }` or `{ ok: false, errorCode, why }`.
+  private async registrationMetadata(base, record): Promise<any> {
+    const { federation, log } = this.deps;
+    log.debug("Entering FederationSp.registrationMetadata(). id=" +
+              record.fedId);
     // A FAPI profile (#931) registers what it will actually send:
     // private_key_jwt under PS256, the response type the profile forces,
     // and PAR, DPoP or JARM where that profile uses them. The ordinary
@@ -7032,6 +8432,12 @@ class FederationSp {
                                '/' + id,
       frontchannel_logout_session_required: true
     };
+    // What authorizationParams() sends as `scope`, the profile's `openid`
+    // included; absent where it sends none.
+    const scope = String(shaped.fedScope || '').trim();
+    if (scope) {
+      metadata.scope = scope;
+    }
     if (String(record.fedIdTokenSignedResponseAlg || '')) {
       metadata.id_token_signed_response_alg =
         String(record.fedIdTokenSignedResponseAlg);
@@ -7045,21 +8451,29 @@ class FederationSp {
                                     '/' + id;
     }
     if (profile) {
-      metadata.token_endpoint_auth_signing_alg = 'PS256';
+      // The relationship's `fedFapiSigningAlg`, PS256 by default (#2694).
+      const signingAlg = FapiClient.signingAlgOf(record);
+      metadata.token_endpoint_auth_signing_alg = signingAlg;
       try {
-        // The same RSA key signs private_key_jwt for every profile, and
-        // the request object for the two that send one.
-        metadata.jwks = { keys: [this.requestObjectJwk('PS256')] };
+        // The same key signs private_key_jwt for every profile, and the
+        // request object for the two that send one. A post-quantum key is
+        // made off the event loop if the realm has not made it yet.
+        if (stsCrypto.isPqJwsAlg(signingAlg)) {
+          await helpers.signingKeyForAsync(signingAlg);
+        }
+        metadata.jwks = { keys: [this.requestObjectJwk(signingAlg)] };
       } catch (e) {
-        log.debug("Caught in FederationSp.ensureRegistered(): " +
+        log.debug("Caught in FederationSp.registrationMetadata(): " +
                   ((e && e.message) || e));
+        log.debug("Leaving FederationSp.registrationMetadata(). No key.");
         return { ok: false, errorCode: 'STS-FED-0245',
-                 why: 'This realm holds no PS256 key to authenticate to ' +
-                      'the partner with: ' + ((e && e.message) || e) };
+                 why: 'This realm holds no ' + signingAlg + ' key to ' +
+                      'authenticate to the partner with: ' +
+                      ((e && e.message) || e) };
       }
       if (FapiClient.sendsRequestByValue(profile) ||
           FapiClient.usesJarm(profile)) {
-        metadata.request_object_signing_alg = 'PS256';
+        metadata.request_object_signing_alg = signingAlg;
       }
       if (FapiClient.usesDpop(profile)) {
         metadata.dpop_bound_access_tokens = true;
@@ -7076,7 +8490,7 @@ class FederationSp {
             ? fedClientCert.currentOf(federation.get(record.fedId) || record)
             : null;
           if (!row) {
-            log.debug("Leaving FederationSp.ensureRegistered(). No " +
+            log.debug("Leaving FederationSp.registrationMetadata(). No " +
                       "client certificate.");
             return { ok: false, errorCode: 'STS-FED-0252',
                      why: material.why || 'the relationship holds no ' +
@@ -7102,8 +8516,10 @@ class FederationSp {
           try {
             metadata.jwks = { keys: [this.requestObjectJwk(alg)] };
           } catch (e) {
-            log.debug("Caught in FederationSp.ensureRegistered(): " +
+            log.debug("Caught in FederationSp.registrationMetadata(): " +
                       ((e && e.message) || e));
+            log.debug("Leaving FederationSp.registrationMetadata(). No " +
+                      "key.");
             return { ok: false, errorCode: 'STS-FED-0214',
                      why: 'This realm holds no key for ' + alg + ' to sign ' +
                           'Request Objects with: ' + ((e && e.message) || e) };
@@ -7111,44 +8527,8 @@ class FederationSp {
         }
       }
     }
-    const answer = await fedHttp.fetchPublished(url, {
-      method: 'POST', accept: 'application/json',
-      contentType: 'application/json', body: JSON.stringify(metadata) });
-    let registered: any = null;
-    try {
-      registered = answer.ok ? JSON.parse(answer.body.toString('utf8'))
-                             : null;
-    } catch (e) {
-      log.debug("Caught in FederationSp.ensureRegistered(): " +
-                ((e && e.message) || e));
-      registered = null;
-    }
-    if (!registered || !registered.client_id) {
-      log.debug("Leaving FederationSp.ensureRegistered(). Refused.");
-      return { ok: false, errorCode: 'STS-FED-0212',
-               why: 'The registration at ' + url + ' ' +
-                    (answer.ok ? 'answered no client_id'
-                               : 'failed: ' + answer.why) };
-    }
-    const writes = [['fedClientId', String(registered.client_id)],
-                    ['fedClientSecret',
-                     String(registered.client_secret || '')],
-                    ['fedRegisteredIssuer', issuer]];
-    for (let i = 0; i < writes.length; i++) {
-      const wrote = federation.update(record.fedId,
-        { field: writes[i][0], value: writes[i][1] });
-      if (!wrote || !wrote.ok) {
-        log.debug("Leaving FederationSp.ensureRegistered(). Not written.");
-        return { ok: false, errorCode: 'STS-FED-0212',
-                 why: 'The partner registered this service as "' +
-                      registered.client_id + '", and ' + writes[i][0] +
-                      ' could not be written to the relationship.' };
-      }
-    }
-    log.info('federation: ' + record.fedId + ' registered itself at ' +
-             issuer + ' as ' + registered.client_id + '.');
-    log.debug("Leaving FederationSp.ensureRegistered(). Registered now.");
-    return { ok: true, record: federation.get(record.fedId) };
+    log.debug("Leaving FederationSp.registrationMetadata().");
+    return { ok: true, metadata: metadata };
   }
 
   /**
@@ -7174,8 +8554,8 @@ class FederationSp {
       log.debug("Leaving FederationSp.registerPartner(). Not discovered.");
       return got;
     }
-    const done = await this.ensureRegistered(base,
-      Object.assign({}, record, { fedClientId: '' }), got.endpoints);
+    const done = await this.ensureRegistered(base, record, got.endpoints,
+                                             { force: true });
     log.debug("Leaving FederationSp.registerPartner().");
     return done.ok ? { ok: true, clientId: done.record.fedClientId,
                        issuer: done.record.fedRegisteredIssuer } : done;
@@ -7189,9 +8569,10 @@ class FederationSp {
   // identifier names it. What bounds it:
   //
   //   * off by default, per relationship;
-  //   * the outbound policy of fetchPublished() — https only, verified; no
-  //     internal address in product mode, the connection pinned to the
-  //     address checked; no redirect; the cap and the timeout;
+  //   * the outbound policy of fetchPublished() — https only, verified; in
+  //     product a private address dialled and pinned when
+  //     security.outboundAllowedHosts admits it, a literal public IP or cloud
+  //     metadata address refused; no redirect; the cap and the timeout;
   //   * the issuer found must BEGIN WITH fedPeer, so it can only select
   //     within the partner an administrator configured, and its discovery
   //     document must name it exactly (Discovery 4.3);
@@ -7206,7 +8587,8 @@ class FederationSp {
     FederationPages.mark(res);
     if (!this.enabled()) {
       errorCodes.mark(res, 'STS-FED-0001');
-      FederationPages.send(res, 404, FederationPages.notHereView('off'));
+      FederationPages.send(res, HttpStatus.NOT_FOUND, FederationPages
+        .notHereView('off'));
       log.debug("Leaving the WebFinger endpoint. Federation is off.");
       return undefined;
     }
@@ -7215,7 +8597,7 @@ class FederationSp {
     if (!record || record.fedRole !== 'service-provider' ||
         record.fedProtocol !== 'oidc') {
       errorCodes.mark(res, 'STS-FED-0002');
-      FederationPages.send(res, 404,
+      FederationPages.send(res, HttpStatus.NOT_FOUND,
                            FederationPages.notHereView('noRelationship', id));
       log.debug("Leaving the WebFinger endpoint. No such relationship.");
       return undefined;
@@ -7223,16 +8605,18 @@ class FederationSp {
     if (!federation.webFingers(record) || !federation.isUsable(record)) {
       errorCodes.mark(res, 'STS-FED-0215');
       log.debug("Leaving the WebFinger endpoint. Not answered here.");
-      return this.refuse(res, record, 403, 'That partner is not found by ' +
-                                           'WebFinger here',
-        'fedWebFinger and fedDiscovery must both be on, and the ' +
-        'relationship enabled and fully configured, before an identifier ' +
-        'is looked up for it.');
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.notFoundByWebFinger'),
+        Sentence.say('refusals.federation.notFoundByWebFinger'));
+    }
+    if (this.refusedRepeat(req, res, record)) {
+      log.debug("Leaving the WebFinger endpoint. A repeated parameter.");
+      return undefined;
     }
     const params: any = this.paramsOf(req);
     const typed = String(params.resource || '').trim().slice(0, 512);
     if (!typed) {
-      FederationPages.send(res, 200, { kind: 'webfinger', step: 'ask',
+      FederationPages.send(res, HttpStatus.OK, { kind: 'webfinger', step: 'ask',
         relationship: id, partner: String(record.fedName || id),
         action: federation.PATHS.webfinger + '/' + encodeURIComponent(id) });
       log.debug("Leaving the WebFinger endpoint. Asked.");
@@ -7242,9 +8626,9 @@ class FederationSp {
     if (!target) {
       errorCodes.mark(res, 'STS-FED-0216');
       log.debug("Leaving the WebFinger endpoint. Not an identifier.");
-      return this.refuse(res, record, 400, 'That is not an identifier ' +
-                                           'WebFinger can look up',
-        'Type an address such as user@example.com, or a URL.');
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+        Sentence.say('refusals.federation.what.notAnIdentifier'),
+        Sentence.say('refusals.federation.notAnIdentifier'));
     }
     log.debug("Leaving the WebFinger endpoint. Looking it up.");
     return fedHttp.fetchPublished(target.url, {
@@ -7264,32 +8648,36 @@ class FederationSp {
         })[0];
       if (!link) {
         errorCodes.mark(res, 'STS-FED-0216');
-        return this.refuse(res, record, 502, 'No OpenID Provider was found ' +
-                                             'for that identifier',
-          'WebFinger at ' + target.host + ' ' + (answer.ok
-            ? 'named no OpenID Connect issuer.'
-            : 'did not answer: ' + answer.why + '.'));
+        return this.refuse(res, record, HttpStatus.BAD_GATEWAY,
+          Sentence.say('refusals.federation.what.noProviderFound'),
+          answer.ok
+            ? Sentence.say('refusals.federation.webFingerNoIssuer',
+                           { host: String(target.host) })
+            : Sentence.say('refusals.federation.webFingerNoAnswer',
+                           { host: String(target.host),
+                             why: String(answer.why) }));
       }
       const issuer = String(link.href);
       const peer = String(record.fedPeer || '').trim();
       if (!FederationSp.issuerWithin(issuer, peer)) {
         errorCodes.mark(res, 'STS-FED-0217');
-        return this.refuse(res, record, 403, 'That OpenID Provider is not ' +
-                                             'this partner',
-          'WebFinger named the issuer "' + issuer + '", which does not ' +
-          'begin with this relationship\'s fedPeer "' + peer + '". Only an ' +
-          'issuer within the partner an administrator configured is used.');
+        return this.refuse(res, record, HttpStatus.FORBIDDEN,
+          Sentence.say('refusals.federation.what.providerNotThisPartner'),
+          Sentence.say('refusals.federation.providerNotThisPartner',
+                       { issuer: String(issuer), peer: String(peer) }));
       }
       return this.discovered(record, issuer).then((got) => {
         if (!got.ok) {
           errorCodes.mark(res, got.errorCode);
           // error-code: none — discovered()'s own code, in got.errorCode
-          return this.refuse(res, record, 502, 'The OpenID Provider\'s ' +
-                             'configuration could not be used', got.why);
+          return this.refuse(res, record, HttpStatus.BAD_GATEWAY,
+            Sentence.say('refusals.federation.what.opConfigurationUnusable'),
+            got.why);
         }
         const handle = this.putContext({ kind: 'webfinger', id: id,
                                          issuer: issuer });
-        FederationPages.send(res, 200, { kind: 'webfinger', step: 'found',
+        FederationPages.send(res, HttpStatus.OK, { kind: 'webfinger', step:
+                             'found',
           relationship: id, partner: String(record.fedName || id),
           identifier: typed, issuer: issuer,
           continueHref: federation.PATHS.login + '/' +
@@ -7302,8 +8690,9 @@ class FederationSp {
                 ' threw while looking up an identifier: ' +
                 (e && e.stack ? e.stack : e));
       errorCodes.mark(res, 'STS-FED-0042');
-      this.refuse(res, record, 500, 'This service failed while looking the ' +
-                  'identifier up', String((e && e.message) || e));
+      this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+        Sentence.say('refusals.federation.what.failedLookingUp'),
+        String((e && e.message) || e));
     });
   }
 
@@ -7445,7 +8834,7 @@ class FederationSp {
    *   errorCode }`
    */
   checkPartner(record): Promise<any> {
-    const { federation, fedHttp, stsCrypto, log } = this.deps;
+    const { federation, stsCrypto, log } = this.deps;
     log.debug("Entering FederationSp.checkPartner(). id=" + record.fedId);
     if (!record || record.fedRole !== 'service-provider' ||
         record.fedProtocol !== 'oidc') {
@@ -7493,18 +8882,93 @@ class FederationSp {
     });
   }
 
+  // THE FLOW HANDLE A SAML 1.1 RESPONSE CARRIES BACK IN TARGET (#2979).
+  // The sign-in request sends TARGET as this relationship's ACS address with
+  // `?fedctx=<handle>` and the shire as the plain address, and the Browser/
+  // POST profile has the identity provider return TARGET unchanged beside
+  // the SAMLResponse — so the handle is on the posted TARGET and no longer on
+  // the query of the address the form was posted to.
+  //
+  // ONLY A TARGET THAT IS THIS RELATIONSHIP'S OWN ACS PATH NAMES A FLOW. An
+  // identity-provider-initiated response's TARGET is whatever resource the
+  // partner was asked to send the person to; it is not parsed for a handle,
+  // and the response is served as the unsolicited one it is. The path, not
+  // the whole URL, is compared: the host the browser used at the start is
+  // the one it posts back to, and a cell relay or a proxy may present the
+  // same path under another base. The handle found is still only a name —
+  // takeContext() and flowIsThisBrowsers() decide whether it is a flow, and
+  // this browser's.
+  //
+  // `fedctx` on the query is still read after this (the callers' fallback):
+  // a sign-in started before #2979 sent it on the shire, and one in flight
+  // across the upgrade comes back that way.
+  private saml11HandleOf(base, record, params) {
+    const { log } = this.deps;
+    log.debug("Entering FederationSp.saml11HandleOf().");
+    if (!record || record.fedProtocol !== 'saml11' || !params ||
+        typeof params.TARGET !== 'string' || !params.TARGET) {
+      log.debug("Leaving FederationSp.saml11HandleOf(). No TARGET.");
+      return '';
+    }
+    let target;
+    let ours;
+    try {
+      target = new URL(params.TARGET);
+      ours = new URL(this.acsUrl(base, record));
+    } catch (e) {
+      // A TARGET that is not an absolute URL is a partner's opaque value,
+      // not one this service wrote; it names no flow here.
+      log.debug("Caught in FederationSp.saml11HandleOf(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving FederationSp.saml11HandleOf(). Not a URL.");
+      return '';
+    }
+    if (target.pathname !== ours.pathname) {
+      log.debug("Leaving FederationSp.saml11HandleOf(). Another resource.");
+      return '';
+    }
+    const handle = target.searchParams.get('fedctx') || '';
+    log.debug("Leaving FederationSp.saml11HandleOf(). " +
+              (handle ? 'A handle.' : 'No handle.'));
+    return handle;
+  }
+
+  // The query and the body, the body winning on a collision
+  // (`common/protocol_repeats.ts`'s merge). In product a parameter given twice
+  // never gets this far: `refusedRepeat()` answers it first (#3041).
   private paramsOf(req) {
     const { log, parseBody } = this.deps;
     log.debug("Entering FederationSp.paramsOf(). method=" + req.method);
-    const out = {};
-    Object.keys(req.query || {}).forEach((k) => { out[k] = req.query[k]; });
-    if (req.method === 'POST') {
-      const body = parseBody(req);
-      Object.keys(body).forEach((k) => { out[k] = body[k]; });
-    }
+    const out = ProtocolRepeats.merged(req.query,
+      req.method === 'POST' ? parseBody(req) : null);
     log.debug("Leaving FederationSp.paramsOf(). " + Object.keys(out).length +
               ' parameter(s).');
     return out;
+  }
+
+  // A PARAMETER GIVEN MORE THAN ONCE (ASVS 5.0.0 15.3.7, #3041). A partner's
+  // answer — a SAMLResponse, a wresult, an authorization response (RFC 6749
+  // section 3.1: "MUST NOT be included more than once") — and a sign-in the
+  // partner starts carry one value of each parameter, so product refuses a
+  // repeat as every other malformed answer here is refused: on the
+  // relationship, on the error page. Development keeps the merge. True when it
+  // answered.
+  private refusedRepeat(req, res, record): boolean {
+    const { errorCodes, log } = this.deps;
+    log.debug("Entering FederationSp.refusedRepeat().");
+    const name = ProtocolRepeats.refusedOf(req);
+    if (!name) {
+      log.debug("Leaving FederationSp.refusedRepeat(). No repeat to refuse.");
+      return false;
+    }
+    errorCodes.mark(res, 'STS-CORE-0173');
+    this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                'A parameter was given more than once',
+                'The request gives "' + name + '" more than once, in the ' +
+                'query string, in the body, or in both. The protocol defines ' +
+                'one value of each parameter.');
+    log.debug("Leaving FederationSp.refusedRepeat(). Refused.");
+    return true;
   }
 
   // Whether this bare GET is a fragment-encoded response arriving (#930): an
@@ -7549,9 +9013,14 @@ class FederationSp {
   private fragmentPage(req, res, record) {
     const { log, xmlEscape } = this.deps;
     log.debug("Entering FederationSp.fragmentPage(). id=" + record.fedId);
-    res.status(200).type('html').set('Cache-Control', 'no-store')
+    // ITS ONE SCRIPT BY ITS HASH AND THIS RESPONSE'S NONCE, never 'self'
+    // (ASVS 5.0.0 3.4.3, #2402); the policy is the set's, as drawn.
+    const scripts = ScriptIntegrity.scripts();
+    const tag = scripts.tag(federation.PATHS.fragmentScript,
+                            ScriptIntegrity.of(FRAGMENT_SCRIPT));
+    res.status(HttpStatus.OK).type('html').set('Cache-Control', 'no-store')
        .set('Content-Security-Policy',
-            app.contentSecurityPolicy({ 'script-src': "'self'" }))
+            app.contentSecurityPolicy({ 'script-src': scripts.sources() }))
        .send(this.page('Signing in',
          '<h1>Signing in</h1><p class="note">The answer from ' +
          xmlEscape(String(record.fedName || record.fedId)) + ' is in this ' +
@@ -7560,8 +9029,7 @@ class FederationSp {
          'class="bad">This step needs its script: the partner sent its ' +
          'answer in the URL fragment, which a browser never sends to a ' +
          'server, and no form can carry it without one.</p></noscript>' +
-         '<script src="' + federation.PATHS.fragmentScript +
-         '"></script>'));
+         tag));
     log.debug("Leaving FederationSp.fragmentPage().");
   }
 
@@ -7572,7 +9040,7 @@ class FederationSp {
     log.debug("Entering FederationSp.fragmentScript().");
     res.set('Content-Security-Policy',
             app.contentSecurityPolicy({ 'style-src': null, 'img-src': null }));
-    res.status(200).type('application/javascript')
+    res.status(HttpStatus.OK).type('application/javascript')
        .set('Cache-Control', 'no-store').send(FRAGMENT_SCRIPT);
     log.debug("Leaving FederationSp.fragmentScript().");
   }
@@ -7603,7 +9071,8 @@ class FederationSp {
     FederationPages.mark(res);
     if (!this.enabled()) {
       errorCodes.mark(res, 'STS-FED-0001');
-      FederationPages.send(res, 404, FederationPages.notHereView('off'));
+      FederationPages.send(res, HttpStatus.NOT_FOUND, FederationPages
+        .notHereView('off'));
       log.debug("Leaving the login initiation endpoint. Federation is off.");
       return undefined;
     }
@@ -7612,7 +9081,7 @@ class FederationSp {
     if (!record || record.fedRole !== 'service-provider' ||
         record.fedProtocol !== 'oidc') {
       errorCodes.mark(res, 'STS-FED-0002');
-      FederationPages.send(res, 404,
+      FederationPages.send(res, HttpStatus.NOT_FOUND,
                            FederationPages.notHereView('noRelationship', id));
       log.debug("Leaving the login initiation endpoint. No such " +
                 "relationship.");
@@ -7621,11 +9090,15 @@ class FederationSp {
     if (!federation.boolOf(record.fedInitiateLogin, false)) {
       errorCodes.mark(res, 'STS-FED-0205');
       log.debug("Leaving the login initiation endpoint. Not accepted.");
-      return this.refuse(res, record, 403, 'That partner may not start a ' +
-                                           'sign-in here',
-        'fedInitiateLogin is off on "' + id + '", so a sign-in its partner ' +
-        'starts (OpenID Connect Core 1.0 section 4) is refused. Turn it on ' +
-        'to accept one; until then a person signs in from this service.');
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.mayNotStart'),
+        Sentence.say('refusals.federation.initiateLoginOff',
+                     { id: String(id) }));
+    }
+    if (this.refusedRepeat(req, res, record)) {
+      log.debug("Leaving the login initiation endpoint. A repeated " +
+                "parameter.");
+      return undefined;
     }
     const params: any = this.paramsOf(req);
     const iss = String(params.iss || '');
@@ -7633,12 +9106,13 @@ class FederationSp {
     if (!iss || iss !== peer) {
       errorCodes.mark(res, 'STS-FED-0206');
       log.debug("Leaving the login initiation endpoint. Another issuer.");
-      return this.refuse(res, record, 400, 'That is not this partner',
-        (iss ? 'The request names the issuer "' + iss + '"'
-             : 'The request names no issuer') + ', and this relationship ' +
-        'is with "' + peer + '". OpenID Connect Core 1.0 section 4 makes ' +
-        'iss REQUIRED, and it is how this service knows which partner ' +
-        'started the sign-in.');
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+        Sentence.say('refusals.federation.what.notThisPartner'),
+        iss
+          ? Sentence.say('refusals.federation.issuerNotPeer',
+                         { iss: String(iss), peer: String(peer) })
+          : Sentence.say('refusals.federation.noIssuer',
+                         { peer: String(peer) }));
     }
     // `target_link_uri` on THIS service only, as a path; returnToOf() then
     // narrows it the way every return address here is narrowed.
@@ -7705,7 +9179,8 @@ class FederationSp {
     if (!children.length) {
       errorCodes.mark(res, 'STS-FED-0011');
       log.debug("Leaving FederationSp.openToken(). No assertion.");
-      this.refuse(res, record, 400, 'There is no assertion in it',
+      this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                  'There is no assertion in it',
         'The ' + what + ' carried no <Assertion> and no ' +
         '<EncryptedAssertion>. That is a partner answering success with ' +
         'nothing in it.');
@@ -7714,7 +9189,8 @@ class FederationSp {
     if (sealed.length && (children.length > 1)) {
       errorCodes.mark(res, 'STS-FED-0147');
       log.debug("Leaving FederationSp.openToken(). More than one token.");
-      this.refuse(res, record, 400, 'It carries more than one assertion',
+      this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                  'It carries more than one assertion',
         'The ' + what + ' carries ' + children.length + ' assertions, at ' +
         'least one of them encrypted. Which one a signature covered and ' +
         'which one was read must not be a choice, so a response carrying ' +
@@ -7727,7 +9203,8 @@ class FederationSp {
       if (federation.encryptionRequired(record)) {
         errorCodes.mark(res, 'STS-FED-0140');
         log.debug("Leaving FederationSp.openToken(). Plaintext, refused.");
-        this.refuse(res, record, 401, 'The assertion is not encrypted',
+        this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                    'The assertion is not encrypted',
           'This relationship requires the partner to ENCRYPT the assertion ' +
           'to its key, and this one arrived in clear — so the person\'s ' +
           'identifier and attributes crossed their browser readable. ' +
@@ -7743,7 +9220,8 @@ class FederationSp {
     if (!federation.encrypts(record)) {
       errorCodes.mark(res, 'STS-FED-0011');
       log.debug("Leaving FederationSp.openToken(). Encrypted, SAML 1.1.");
-      this.refuse(res, record, 400, 'There is no assertion in it',
+      this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                  'There is no assertion in it',
         'The ' + what + ' carries an encrypted assertion, and a SAML 1.1 ' +
         'relationship has no encryption construct to decrypt one with — ' +
         'SAML 1.1 defines none.');
@@ -7754,7 +9232,8 @@ class FederationSp {
     if (!opened.ok) {
       errorCodes.mark(res, opened.code);
       log.debug("Leaving FederationSp.openToken(). " + opened.code);
-      this.refuse(res, record, opened.code === 'STS-FED-0137' ? 500 : 401,
+      this.refuse(res, record, opened.code === 'STS-FED-0137' ?
+                  HttpStatus.INTERNAL_SERVER_ERROR : HttpStatus.UNAUTHORIZED,
         opened.code === 'STS-FED-0139'
           ? 'It is encrypted with an algorithm this relationship refuses'
           : (opened.code === 'STS-FED-0137'
@@ -7775,7 +9254,8 @@ class FederationSp {
     if (!assertion || assertion.localName !== 'Assertion') {
       errorCodes.mark(res, 'STS-FED-0011');
       log.debug("Leaving FederationSp.openToken(). No assertion inside.");
-      this.refuse(res, record, 400, 'There is no assertion in it',
+      this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                  'There is no assertion in it',
         'The encrypted element decrypted, and what was inside it is not a ' +
         'self-contained <Assertion>.');
       return { refused: true };
@@ -7821,7 +9301,8 @@ class FederationSp {
         const code = opened.ok ? 'STS-FED-0138' : opened.code;
         errorCodes.mark(res, code);
         log.debug("Leaving FederationSp.openEncryptedParts(). " + code);
-        this.refuse(res, record, code === 'STS-FED-0137' ? 500 : 401,
+        this.refuse(res, record, code === 'STS-FED-0137' ?
+                    HttpStatus.INTERNAL_SERVER_ERROR : HttpStatus.UNAUTHORIZED,
           'An encrypted ' + (el.localName === 'EncryptedID'
             ? 'identifier' : 'attribute') + ' could not be read',
           opened.ok ? 'It decrypted to something that is not a ' +
@@ -7883,7 +9364,7 @@ class FederationSp {
   // ---------------------------------------------------------------------------
   private consumeSamlResponse(req, res, record, params, version) {
     const {
-      config, federation, errorCodes, log, logArtifact, xmlEscape,
+      config, federation, errorCodes, log, logArtifact,
       firstByLocal, textByLocal, baseUrlOf
     } = this.deps;
     log.debug("Entering FederationSp.consumeSamlResponse(). version=" +
@@ -7896,7 +9377,8 @@ class FederationSp {
       errorCodes.mark(res, 'STS-FED-0024');
       log.debug("Leaving FederationSp.consumeSamlResponse(). A SAMLRequest " +
                 "at the ACS.");
-      return this.refuse(res, record, 400, 'That is a sign-out, and this is ' +
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                         'That is a sign-out, and this is ' +
                                            'the sign-in endpoint',
         'A SAMLRequest arrived at the assertion consumer service for "' +
         record.fedId + '". A partner\'s <LogoutRequest> is consumed at ' +
@@ -7908,7 +9390,7 @@ class FederationSp {
       log.debug("Leaving FederationSp.consumeSamlResponse(). No SAMLResponse.");
       errorCodes.mark(res, 'STS-FED-0007');
       log.debug("Leaving FederationSp.consumeSamlResponse().");
-      return this.refuse(res, record, 400, 'Nothing arrived',
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST, 'Nothing arrived',
         'This is the assertion consumer service for "' + record.fedId + '" ' +
         'and the request carried no SAMLResponse. A browser that reached it ' +
         'by hand will see this; so will a partner configured to send its ' +
@@ -7921,7 +9403,8 @@ class FederationSp {
       log.debug("Leaving FederationSp.consumeSamlResponse(). Not base64.");
       errorCodes.mark(res, 'STS-FED-0008');
       log.debug("Leaving FederationSp.consumeSamlResponse().");
-      return this.refuse(res, record, 400, 'The SAMLResponse is not base64',
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                         'The SAMLResponse is not base64',
                     'It could not be decoded: ' + e.message);
     }
     logArtifact('federated SAML ' + version + ' Response', 'as received', xml);
@@ -7933,14 +9416,16 @@ class FederationSp {
       log.debug("Leaving FederationSp.consumeSamlResponse(). Not XML.");
       errorCodes.mark(res, 'STS-FED-0009');
       log.debug("Leaving FederationSp.consumeSamlResponse().");
-      return this.refuse(res, record, 400, 'The SAMLResponse is not XML',
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                         'The SAMLResponse is not XML',
                          e.message);
     }
     const root = doc && doc.documentElement;
     if (!root) {
       errorCodes.mark(res, 'STS-FED-0009');
       log.debug("Leaving FederationSp.consumeSamlResponse().");
-      return this.refuse(res, record, 400, 'The SAMLResponse is empty',
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                         'The SAMLResponse is empty',
                     'It decoded to something with no document element.');
     }
 
@@ -7959,7 +9444,8 @@ class FederationSp {
                 'refused.');
       errorCodes.mark(res, 'STS-FED-0010');
       log.debug("Leaving FederationSp.consumeSamlResponse().");
-      return this.refuse(res, record, 400, 'The partner refused to ' +
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                         'The partner refused to ' +
                                            'authenticate them',
         'It answered ' + (status || '(no StatusCode)') +
         (statusMessage ? ' — "' + statusMessage + '"' : '') +
@@ -7987,17 +9473,24 @@ class FederationSp {
     // signs the response. What is NOT enough is neither. An ENCRYPTED
     // assertion's own signature is inside the ciphertext and is verified on
     // the plaintext; the Response's covers the ciphertext as it arrived.
-    const assertionSig = this.verifyXmlSignature(token.assertionXml, record,
+    // The ASSERTION NODE that is read below, not the first signed <Assertion>
+    // in the document: an unsigned one ahead of (or wrapping) a genuinely
+    // signed one must not be read on the strength of the other's signature.
+    const assertionSig = this.verifyXmlSignature(token.assertion, record,
                                                  'Assertion');
     const responseSig = this.verifyXmlSignature(xml, record, 'Response');
     if (!assertionSig.ok && !responseSig.ok) {
       log.debug("Leaving FederationSp.consumeSamlResponse(). The signature " +
                 'did not verify.');
+      const floorCode = [assertionSig, responseSig].some(function (one) {
+        return one.code === 'STS-KEYS-0255';
+      }) ? 'STS-KEYS-0255' : '';
       errorCodes.mark(res, !this.certPemOf(record) ? 'STS-FED-0014'
         : ((!assertionSig.present && !responseSig.present) ? 'STS-FED-0012' :
-            'STS-FED-0013'));
+            (floorCode || 'STS-FED-0013')));
       log.debug("Leaving FederationSp.consumeSamlResponse().");
-      return this.refuse(res, record, 401, 'The signature did not verify',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'The signature did not verify',
         (!assertionSig.present && !responseSig.present)
           ? 'Neither the <Response> nor the <Assertion> carries a ' +
             'ds:Signature at all. An unsigned assertion is an ' +
@@ -8042,7 +9535,8 @@ class FederationSp {
                 'unchecked issuer.');
       errorCodes.mark(res, expectedIssuer ? 'STS-FED-0015' : 'STS-FED-0016');
       log.debug("Leaving FederationSp.consumeSamlResponse().");
-      return this.refuse(res, record, 401, 'It was issued by somebody else',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'It was issued by somebody else',
         expectedIssuer
           ? 'The assertion names ' + (issuer || '(no issuer)') + ' as its ' +
             'issuer and this relationship ' +
@@ -8062,7 +9556,8 @@ class FederationSp {
                 'validity window.');
       errorCodes.mark(res, validity.errorCode || 'STS-FED-0018');
       log.debug("Leaving FederationSp.consumeSamlResponse().");
-      return this.refuse(res, record, 401, 'The assertion is not valid now',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'The assertion is not valid now',
                     validity.why);
     }
 
@@ -8075,7 +9570,8 @@ class FederationSp {
                 'somebody else.');
       errorCodes.mark(res, audience.errorCode || 'STS-FED-0020');
       log.debug("Leaving FederationSp.consumeSamlResponse().");
-      return this.refuse(res, record, 401, 'It was issued for somebody else',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'It was issued for somebody else',
                     audience.why);
     }
 
@@ -8091,12 +9587,15 @@ class FederationSp {
     // InResponseTo. SAML 2.0 only — 1.1 has no request for anything to be in
     // response to — and only where the relationship has not opted out.
     let context = null;
-    const handle = String(params.RelayState || params.fedctx || '');
+    const handle = String(params.RelayState ||
+      this.saml11HandleOf(baseUrlOf(req), record, params) ||
+      params.fedctx || '');
     if (handle) context = this.takeContext(handle);
     if (context && !this.flowIsThisBrowsers(req, context)) {
       log.debug("Leaving FederationSp.consumeSamlResponse(). Another browser.");
       errorCodes.mark(res, 'STS-FED-0237');
-      return this.refuse(res, record, 401, 'This sign-in was started in ' +
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'This sign-in was started in ' +
                          'another browser', 'Start the sign-in again here.');
     }
     if (version === '2.0' &&
@@ -8108,7 +9607,8 @@ class FederationSp {
         log.debug("Leaving FederationSp.consumeSamlResponse(). Unsolicited.");
         errorCodes.mark(res, handle ? 'STS-FED-0022' : 'STS-FED-0021');
         log.debug("Leaving FederationSp.consumeSamlResponse().");
-        return this.refuse(res, record, 401, 'This service did not ask for ' +
+        return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                           'This service did not ask for ' +
                                         'that assertion',
           handle
             ? 'The RelayState "' + handle + '" is not one this service ' +
@@ -8128,7 +9628,8 @@ class FederationSp {
                   'does not match.');
         errorCodes.mark(res, 'STS-FED-0023');
         log.debug("Leaving FederationSp.consumeSamlResponse().");
-        return this.refuse(res, record, 401, 'It answers a different request',
+        return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                           'It answers a different request',
           'The assertion says InResponseTo="' + inResponseTo + '" and the ' +
           'sign-in this RelayState belongs to sent ' +
           '"' + context.requestId + '".');
@@ -8149,13 +9650,15 @@ class FederationSp {
       errorCodes.mark(res, 'STS-FED-0131');
       log.debug("Leaving FederationSp.consumeSamlResponse(). The partner's " +
                 "session has already ended.");
-      return this.refuse(res, record, 401, 'The partner\'s session has ' +
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'The partner\'s session has ' +
                                            'already ended', bound.why);
     }
     if (this.partnerAuthStale(Date.parse(String(contents.authnInstant)) / 1000)) {
       errorCodes.mark(res, 'STS-FED-0240');
       log.debug("Leaving FederationSp.consumeSamlResponse(). Too old.");
-      return this.refuse(res, record, 401, 'The sign-in was refused',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'The sign-in was refused',
                          'The partner authenticated this person too long ago.');
     }
     // AN UNSOLICITED ASSERTION HAS NO CONTEXT TO SPEND (#1499, ASVS 5.0.0 6.8.3),
@@ -8212,7 +9715,8 @@ class FederationSp {
       if (!spent.ok) {
         log.debug("Leaving FederationSp.claimAssertionOnce(). Replayed.");
         errorCodes.mark(res, 'STS-FED-0239');
-        return this.refuse(res, record, 401, 'The sign-in was refused',
+        return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                           'The sign-in was refused',
                            'This assertion has already been used.');
       }
       return signIn();
@@ -8295,7 +9799,8 @@ class FederationSp {
                 'response.');
       errorCodes.mark(res, 'STS-FED-0024');
       log.debug("Leaving FederationSp.consumeWsFedResponse().");
-      return this.refuse(res, record, 400, 'That is not a sign-in response',
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                         'That is not a sign-in response',
         'wa=' + wa + '. This endpoint consumes wa=wsignin1.0. A ' +
         'wsignout1.0 or wsignoutcleanup1.0 arriving here is a partner ' +
         'configured to send its sign-out where its sign-in goes: a ' +
@@ -8307,7 +9812,7 @@ class FederationSp {
     if (!wresult) {
       errorCodes.mark(res, 'STS-FED-0007');
       log.debug("Leaving FederationSp.consumeWsFedResponse().");
-      return this.refuse(res, record, 400, 'Nothing arrived',
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST, 'Nothing arrived',
         'The request carried no wresult. That is what a wsignin1.0 response ' +
         'puts the token in.');
     }
@@ -8318,7 +9823,8 @@ class FederationSp {
     } catch (e) {
       errorCodes.mark(res, 'STS-FED-0009');
       log.debug("Leaving FederationSp.consumeWsFedResponse().");
-      return this.refuse(res, record, 400, 'The wresult is not XML', e.message);
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                         'The wresult is not XML', e.message);
     }
     const root = doc && doc.documentElement;
     // THE TOKEN, in the RequestedSecurityToken — an assertion, or one
@@ -8339,15 +9845,19 @@ class FederationSp {
     log.debug('consumeWsFedResponse(): the token is a SAML ' + version + ' ' +
         'assertion' + (token.encrypted ? ', decrypted.' : '.'));
 
-    const sig = this.verifyXmlSignature(token.assertionXml, record,
+    // The node that is read, as above (ASVS 5.0.0 1.5.3).
+    const sig = this.verifyXmlSignature(token.assertion, record,
                                         'Assertion');
     if (!sig.ok) {
       log.debug("Leaving FederationSp.consumeWsFedResponse(). The signature " +
                 'did not verify.');
       errorCodes.mark(res, !this.certPemOf(record) ? 'STS-FED-0014'
-        : (sig.present ? 'STS-FED-0013' : 'STS-FED-0012'));
+        : (sig.present ? (sig.code === 'STS-KEYS-0255' ? sig.code
+                                                      : 'STS-FED-0013')
+                       : 'STS-FED-0012'));
       log.debug("Leaving FederationSp.consumeWsFedResponse().");
-      return this.refuse(res, record, 401, 'The signature did not verify',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'The signature did not verify',
         sig.present
           ? sig.why + '. It is checked against fedSigningCertificate on this ' +
             'relationship and against nothing else.'
@@ -8364,7 +9874,8 @@ class FederationSp {
     if (!expectedIssuer || issuer !== expectedIssuer) {
       errorCodes.mark(res, expectedIssuer ? 'STS-FED-0015' : 'STS-FED-0016');
       log.debug("Leaving FederationSp.consumeWsFedResponse().");
-      return this.refuse(res, record, 401, 'It was issued by somebody else',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'It was issued by somebody else',
         expectedIssuer
           ? 'The assertion names ' + (issuer || '(no issuer)') + ' and this ' +
             'relationship expects ' + expectedIssuer + '.'
@@ -8375,7 +9886,8 @@ class FederationSp {
     if (!validity.ok) {
       errorCodes.mark(res, validity.errorCode || 'STS-FED-0018');
       log.debug("Leaving FederationSp.consumeWsFedResponse().");
-      return this.refuse(res, record, 401, 'The assertion is not valid now',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'The assertion is not valid now',
                     validity.why);
     }
     // THE AUDIENCE, which this branch never checked at all until 2026-09-12. A
@@ -8388,7 +9900,8 @@ class FederationSp {
     if (!audience.ok) {
       errorCodes.mark(res, audience.errorCode || 'STS-FED-0020');
       log.debug("Leaving FederationSp.consumeWsFedResponse().");
-      return this.refuse(res, record, 401, 'It was issued for somebody else',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'It was issued for somebody else',
                     audience.why);
     }
     if (!this.openEncryptedParts(res, record, assertion)) {
@@ -8402,7 +9915,8 @@ class FederationSp {
       log.debug("Leaving FederationSp.consumeWsFedResponse(). Unsolicited.");
       errorCodes.mark(res, params.wctx ? 'STS-FED-0022' : 'STS-FED-0021');
       log.debug("Leaving FederationSp.consumeWsFedResponse().");
-      return this.refuse(res, record, 401, 'This service did not ask for ' +
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'This service did not ask for ' +
                                            'that token',
         params.wctx
           ? 'The wctx "' + params.wctx + '" is not one this service minted, ' +
@@ -8420,7 +9934,8 @@ class FederationSp {
       errorCodes.mark(res, 'STS-FED-0131');
       log.debug("Leaving FederationSp.consumeWsFedResponse(). The partner's " +
                 "session has already ended.");
-      return this.refuse(res, record, 401, 'The partner\'s session has ' +
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'The partner\'s session has ' +
                                            'already ended', bound.why);
     }
     log.debug("Leaving FederationSp.consumeWsFedResponse(). Verified; " +
@@ -8471,46 +9986,107 @@ class FederationSp {
    * @returns a promise of `{ ok, keys, from }`, or `{ ok: false, keys: [],
    *   errorCode, why }`
    */
-  keysFor(record) {
+  // WHICH KEYS COUNT (#2149): the `federation-jwt` use case's list. By
+  // default the relationship's own fedJwks or fedJwksUri, exactly as
+  // `registeredKeysFor()` reads them; a key set bound to this relationship
+  // adds its keys, a bound jwks_uri fetched under THIS relationship's outbound
+  // policy; and a list without `registered-keys` leaves the relationship's
+  // own keys out.
+  keysFor(record): Promise<any> {
     const { fedHttp, log } = this.deps;
     log.debug("Entering FederationSp.keysFor(). id=" + record.fedId);
+    const sources = require('../common/truststores').keySources(
+      'federation-jwt', { kind: 'federation', id: String(record.fedId) });
+    if (sources.registered && !sources.sets.length) {
+      log.debug("Leaving FederationSp.keysFor(). The registration alone.");
+      return this.registeredKeysFor(record);
+    }
+    const own = sources.registered ? this.registeredKeysFor(record) :
+      Promise.resolve({ ok: false, keys: [], errorCode: 'STS-FED-0031',
+        why: 'the federation-jwt use case leaves this relationship\'s own ' +
+             'keys out, and no key set bound to it gave a key' });
+    const bound = Promise.all(sources.sets.map(function (set) {
+      if (!set.uri) {
+        return { ok: true, keys: set.keys || [], from: set.name };
+      }
+      return fedHttp.fetchJson(Object.assign({}, record,
+        { fedJwksUri: set.uri }), 'fedJwksUri', { method: 'GET' })
+        .then(function (answer) {
+          return answer.ok && answer.json && Array.isArray(answer.json.keys)
+            ? { ok: true, keys: answer.json.keys, from: set.name }
+            : { ok: false, keys: [], errorCode: answer.errorCode ||
+                'STS-FED-0056', why: 'the key set "' + set.name + '" at ' +
+                set.uri + ' could not be fetched: ' + answer.why };
+        });
+    }));
+    log.debug("Leaving FederationSp.keysFor(). With bound key sets.");
+    return Promise.all([own, bound]).then(function (got) {
+      const answers = [got[0]].concat(got[1]);
+      const keys = [];
+      const from = [];
+      answers.forEach(function (one) {
+        if (one.ok) {
+          one.keys.forEach(function (k) {
+            keys.push(k);
+          });
+          from.push(one.from);
+        }
+      });
+      if (!keys.length) {
+        const failed = answers.filter(function (one) {
+          return !one.ok;
+        })[0] || got[0];
+        return failed;
+      }
+      return { ok: true, keys: keys, from: from.join(', ') };
+    });
+  }
+
+  // The relationship's own key set: fedJwks as pasted, else fedJwksUri
+  // fetched. What `keysFor()` read alone before #2149.
+  registeredKeysFor(record): Promise<any> {
+    const { fedHttp, log } = this.deps;
+    log.debug("Entering FederationSp.registeredKeysFor(). id=" +
+              record.fedId);
     const pasted = String(record.fedJwks || '').trim();
     if (pasted) {
       try {
         const parsed = JSON.parse(pasted);
         const keys = Array.isArray(parsed.keys) ? parsed.keys :
                      (parsed.kty ? [parsed] : []);
-        log.debug("Leaving FederationSp.keysFor(). " + keys.length + ' ' +
-            'pasted key(s).');
+        log.debug("Leaving FederationSp.registeredKeysFor(). " +
+                  keys.length + ' pasted key(s).');
         return Promise.resolve({ ok: true, keys: keys, from: 'fedJwks' });
       } catch (e) {
-        log.debug("Leaving FederationSp.keysFor(). fedJwks will not parse.");
+        log.debug("Leaving FederationSp.registeredKeysFor(). " +
+                  "fedJwks will not parse.");
         return Promise.resolve({ ok: false, keys: [], errorCode: 'STS-FED-0030',
                                  why: 'fedJwks on this relationship is not ' +
                                       'JSON: ' + e.message });
       }
     }
     if (!String(record.fedJwksUri || '').trim()) {
-      log.debug("Leaving FederationSp.keysFor(). Neither is configured.");
+      log.debug("Leaving FederationSp.registeredKeysFor(). " +
+                "Neither is configured.");
       return Promise.resolve({ ok: false, keys: [], errorCode: 'STS-FED-0031',
                                why: 'neither fedJwks nor fedJwksUri is ' +
                                     'configured, so there is no key to ' +
                                     'verify the token with' });
     }
-    log.debug("Leaving FederationSp.keysFor().");
+    log.debug("Leaving FederationSp.registeredKeysFor().");
     return fedHttp.fetchJson(record, 'fedJwksUri', { method: 'GET' })
                   .then((answer) => {
       if (!answer.ok || !answer.json) {
-        log.debug("Leaving FederationSp.keysFor(). The JWKS could not be " +
-                  'fetched.');
+        log.debug("Leaving FederationSp.registeredKeysFor(). " +
+                  "The JWKS could not be fetched.");
         return { ok: false, keys: [],
                  errorCode: answer.errorCode || 'STS-FED-0056',
                  why: 'the JWKS at ' + answer.url + ' could not be fetched: ' +
                       answer.why };
       }
       const keys = Array.isArray(answer.json.keys) ? answer.json.keys : [];
-      log.debug("Leaving FederationSp.keysFor(). " + keys.length + ' fetched ' +
-          'key(s).');
+      log.debug("Leaving FederationSp.registeredKeysFor(). " +
+                keys.length + ' fetched key(s).');
       return { ok: true, keys: keys, from: 'fedJwksUri' };
     });
   }
@@ -8518,19 +10094,38 @@ class FederationSp {
   // The algorithms a partner key of this type may verify, as the family the key
   // admits intersected with `federation.jwtAlgorithms`. See the note at the
   // call.
+  //
+  // AN AKP KEY (RFC 9964) ADMITS ITS OWN `alg` AND NOTHING ELSE (#2685): ML-DSA,
+  // SLH-DSA or a composite of draft-ietf-jose-pq-composite-sigs, the one its
+  // JWK names (RFC 9964 section 3 makes `alg` required, and an AKP key with
+  // none admits nothing). Only while `keys.postQuantumSigning` is on, which is
+  // where this realm accepts a post-quantum signature anywhere. The check is
+  // made in place, as every partner signature is: an ML-DSA or composite
+  // verification is well under a millisecond, and an SLH-DSA-128s one a few,
+  // which is the cost of the RSA-4096 check beside it rather than of the
+  // signature SLH-DSA is slow to make.
   /**
    * Returns the algorithms a partner key of a type may verify: the key's family
    * intersected with `federation.jwtAlgorithms`.
    *
    * @param kty - the JWK key type
+   * @param alg - an AKP key's own `alg` (#2685); ignored for any other type
    * @returns the algorithm names
    */
-  familyAlgorithms(kty) {
-    const { config, log } = this.deps;
+  familyAlgorithms(kty, alg?) {
+    const { config, log, stsCrypto } = this.deps;
     log.debug("Entering FederationSp.familyAlgorithms().");
-    const family = kty === 'EC'
-      ? ['ES256', 'ES384', 'ES512']
-      : ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'];
+    let family: string[];
+    if (kty === 'AKP') {
+      family = stsCrypto.signaturePolicy.postQuantumOn() &&
+               algorithmRegistry.postQuantumJoseNames()
+                 .indexOf(String(alg || '')) >= 0
+        ? [String(alg)] : [];
+    } else {
+      family = kty === 'EC'
+        ? ['ES256', 'ES384', 'ES512']
+        : ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'];
+    }
     const allowed = config.value('federation.jwtAlgorithms');
     const list = Array.isArray(allowed) ? allowed :
                  String(allowed || '').split(',');
@@ -8612,14 +10207,18 @@ class FederationSp {
     for (let i = 0; i < candidates.length; i++) {
       let pem = null;
       try {
-        pem = stsCrypto.publicKeyFromJwk(candidates[i]);
+        // An AKP key travels WHOLE to the verifier (#2685), which routes it to
+        // `pq_jose.js` and holds its `alg` to the token's: node has no
+        // KeyObject for one, and `createPublicKey()` would throw.
+        pem = candidates[i] && candidates[i].kty === 'AKP' ? candidates[i]
+          : stsCrypto.publicKeyFromJwk(candidates[i]);
       } catch (e) {
         lastWhy = 'a key in the set could not be read: ' + e.message;
         lastCode = 'STS-FED-0036';
         continue;
       }
       try {
-        const payload = stsCrypto.verifyJws(String(token), pem, Object.assign({
+        const verifyOptions = Object.assign({
           // THE ALGORITHM FAMILY COMES FROM THE KEY, NOT FROM THE TOKEN. This
           // is `client_auth.js`'s rule and it is the classic JWT forgery:
           // without it, a token nominating HS256 would be verified using the
@@ -8628,9 +10227,30 @@ class FederationSp {
           // AND `federation.jwtAlgorithms` NARROWS THAT FAMILY (2026-09-12) —
           // it was a fixed list. The intersection, never the setting alone: a
           // setting naming HS256 must not be able to put the family rule back.
-          algorithms: this.familyAlgorithms(candidates[i].kty),
+          algorithms: this.familyAlgorithms(candidates[i].kty,
+                                            candidates[i].alg),
           clockTolerance: config.value('oauth2.clockSkewS')
-        }, opts));
+        }, opts);
+        let payload: any;
+        try {
+          payload = stsCrypto.verifyJws(String(token), pem, verifyOptions);
+        } catch (floorError) {
+          // A PARTNER THAT IS THIS PROCESS (#2479): realm to realm, this
+          // service's own OpenID Provider. keys.peerRsaMinBits refused the
+          // key (STS-KEYS-0274), and a key this process holds is held to
+          // 2048 instead (`rfcRsaFloor`, as `helpers.verifyOwnJws()` and the
+          // trust door's held certificate are). Asked only after that
+          // refusal, so a partner's own key never pays the scan, and a key
+          // this process does not hold is refused as it was.
+          if (errorCodes.codeOf(floorError) !== 'STS-KEYS-0274' ||
+              !helpers.holdsSigningKey(pem)) {
+            throw floorError;
+          }
+          log.debug("Caught in FederationSp.verifyForeignJwt(): " +
+                    'a key this process holds; held to 2048.');
+          payload = stsCrypto.verifyJws(String(token), pem,
+            Object.assign({}, verifyOptions, { rfcRsaFloor: true }));
+        }
         log.debug("Leaving FederationSp.verifyForeignJwt(). Verified.");
         return { ok: true, payload: payload, kid: candidates[i].kid || '',
                  jwk: candidates[i] };
@@ -8670,7 +10290,8 @@ class FederationSp {
                 'returned an error.');
       errorCodes.mark(res, 'STS-FED-0025');
       log.debug("Leaving FederationSp.consumeOauthResponse().");
-      return this.refuse(res, record, 400, 'The partner refused',
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                         'The partner refused',
         'It answered <code>' + xmlEscape(String(params.error)) + '</code>' +
         (params.error_description ?
          ' — "' + xmlEscape(String(params.error_description)) + '"' : '') +
@@ -8693,7 +10314,8 @@ class FederationSp {
       log.debug("Leaving FederationSp.consumeOauthResponse(). No state.");
       errorCodes.mark(res, params.state ? 'STS-FED-0022' : 'STS-FED-0021');
       log.debug("Leaving FederationSp.consumeOauthResponse().");
-      return this.refuse(res, record, 401, 'This service did not start that ' +
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'This service did not start that ' +
                                            'sign-in',
         params.state
           ? 'The state "' + xmlEscape(String(params.state)) + '" is not one ' +
@@ -8710,7 +10332,8 @@ class FederationSp {
     if (!this.flowIsThisBrowsers(req, context)) {
       log.debug("Leaving FederationSp.consumeOauthResponse(). Another browser.");
       errorCodes.mark(res, 'STS-FED-0237');
-      return this.refuse(res, record, 401, 'This sign-in was started in ' +
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'This sign-in was started in ' +
                          'another browser', 'Start the sign-in again here.');
     }
     // THE ANSWER IS THE PARTNER'S THE FLOW WAS STARTED FOR (#1498, ASVS 5.0.0
@@ -8719,7 +10342,8 @@ class FederationSp {
     if (context.id && String(context.id) !== String(record.fedId)) {
       log.debug("Leaving FederationSp.consumeOauthResponse(). Other partner.");
       errorCodes.mark(res, 'STS-FED-0238');
-      return this.refuse(res, record, 401, 'The sign-in was refused',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'The sign-in was refused',
                          'This answer belongs to another partner\'s sign-in.');
     }
 
@@ -8736,7 +10360,8 @@ class FederationSp {
                     'answer for ' + record.fedId + ' threw: ' +
                     ((e && e.message) || e));
           errorCodes.mark(res, 'STS-FED-0042');
-          return this.refuse(res, record, 500, 'This service failed while ' +
+          return this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+                             'This service failed while ' +
                              'finishing the sign-in', 'The answer could not ' +
                              'be checked.');
         });
@@ -8751,7 +10376,8 @@ class FederationSp {
                     'assertion for ' + record.fedId + ' threw: ' +
                     ((e && e.message) || e));
           errorCodes.mark(res, 'STS-FED-0042');
-          return this.refuse(res, record, 500, 'This service failed while ' +
+          return this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+                             'This service failed while ' +
                              'finishing the sign-in', 'The assertion could ' +
                              'not be checked.');
         });
@@ -8779,7 +10405,8 @@ class FederationSp {
         !String(params.iss || '')) {
       log.debug("Leaving FederationSp.consumeOauthResponse(). No iss.");
       errorCodes.mark(res, 'STS-FED-0249');
-      return this.refuse(res, record, 401, 'The sign-in was refused',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'The sign-in was refused',
                          'The answer names no issuer, and this ' +
                          'relationship\'s FAPI 2 profile requires it to ' +
                          '(RFC 9207).');
@@ -8791,7 +10418,8 @@ class FederationSp {
           .indexOf(String(params.iss)) < 0) {
       log.debug("Leaving FederationSp.consumeOauthResponse(). Wrong iss.");
       errorCodes.mark(res, 'STS-FED-0238');
-      return this.refuse(res, record, 401, 'The sign-in was refused',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'The sign-in was refused',
                          'The answer names an issuer this partner is not.');
     }
     const responseType = federation.responseTypeOf(record);
@@ -8817,7 +10445,8 @@ class FederationSp {
       if (parts.idToken && !frontToken) {
         errorCodes.mark(res, 'STS-FED-0026');
         log.debug("Leaving FederationSp.consumeOauthResponse(). No ID Token.");
-        return this.refuse(res, record, 400, 'No ID Token arrived',
+        return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                           'No ID Token arrived',
           'This relationship asks for response_type=' + responseType + ', ' +
           'so the answer should have carried an id_token here.');
       }
@@ -8825,14 +10454,16 @@ class FederationSp {
         errorCodes.mark(res, 'STS-FED-0207');
         log.debug("Leaving FederationSp.consumeOauthResponse(). No access " +
                   "token.");
-        return this.refuse(res, record, 400, 'No access token arrived',
+        return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                           'No access token arrived',
           'This relationship asks for response_type=' + responseType + ', ' +
           'so the answer should have carried an access_token here.');
       }
       if (parts.code && !frontCode) {
         errorCodes.mark(res, 'STS-FED-0027');
         log.debug("Leaving FederationSp.consumeOauthResponse(). No code.");
-        return this.refuse(res, record, 400, 'No authorization code arrived',
+        return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                           'No authorization code arrived',
           'This relationship asks for response_type=' + responseType + ', ' +
           'so the answer should have carried a code here.');
       }
@@ -8862,7 +10493,8 @@ class FederationSp {
                   'front-channel response for ' + record.fedId + ' threw: ' +
                   (e && e.stack ? e.stack : e));
         errorCodes.mark(res, 'STS-FED-0042');
-        return this.refuse(res, record, 500, 'This service failed while ' +
+        return this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+                           'This service failed while ' +
                            'finishing the sign-in',
                            String((e && e.message) || e));
       });
@@ -8872,7 +10504,8 @@ class FederationSp {
     if (!code) {
       errorCodes.mark(res, 'STS-FED-0027');
       log.debug("Leaving FederationSp.consumeOauthResponse().");
-      return this.refuse(res, record, 400, 'No authorization code arrived',
+      return this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                         'No authorization code arrived',
         'The partner redirected here with neither a code nor an error, which ' +
         'is not a response RFC 6749 section 4.1.2 describes.');
     }
@@ -8906,6 +10539,12 @@ class FederationSp {
       redirect_uri: this.acsUrl(baseUrlOf(req), record),
       code_verifier: context.pkceVerifier
     };
+    // RFC 8707 section 2.2 (#2980): the same resource indicator the
+    // authorization request carried, so the token is minted for it.
+    const resource = FederationSp.resourceIndicatorOf(record);
+    if (resource) {
+      form.resource = resource;
+    }
     const options: any = { method: 'POST', form: form };
     let authenticated: Promise<any> = Promise.resolve(null);
     // A FAPI profile (#931) authenticates with private_key_jwt, and a 2.x
@@ -8933,7 +10572,8 @@ class FederationSp {
         errorCodes.mark(res, 'STS-FED-0185');
         log.debug("Leaving FederationSp.redeemCode(). No Apple " +
                   "client secret.");
-        return this.refuse(res, record, 500, 'The client secret could not ' +
+        return this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+                           'The client secret could not ' +
                                              'be signed',
           'This relationship signs its client secret with fedClientSigningKey ' +
           '(the .p8 key), naming fedTeamId and fedKeyId, and one of them is ' +
@@ -8982,7 +10622,9 @@ class FederationSp {
                         failed === 'STS-FED-0247' ||
                         failed === 'STS-FED-0252';
         errorCodes.mark(res, failed);
-        return this.refuse(res, record, signing ? 500 : 502,
+        return this.refuse(res, record, signing ?
+                           HttpStatus.INTERNAL_SERVER_ERROR :
+                             HttpStatus.BAD_GATEWAY,
           signing ? (failed === 'STS-FED-0247'
             ? 'The DPoP proof could not be made'
             : failed === 'STS-FED-0252'
@@ -9014,7 +10656,8 @@ class FederationSp {
       if (unbound) {
         errorCodes.mark(res, 'STS-FED-0251');
         log.debug("Leaving FederationSp.redeemCode(). Not DPoP-bound.");
-        return this.refuse(res, record, 502, 'The code could not be ' +
+        return this.refuse(res, record, HttpStatus.BAD_GATEWAY,
+                           'The code could not be ' +
                                              'redeemed',
           'The partner\'s token response cannot be used: ' + unbound +
           ', and this relationship\'s FAPI 2 profile asks for a ' +
@@ -9023,7 +10666,8 @@ class FederationSp {
       if (record.fedProtocol === 'oidc') {
         if (!tokens.id_token) {
           errorCodes.mark(res, 'STS-FED-0028');
-          return this.refuse(res, record, 502, 'The partner returned no ID ' +
+          return this.refuse(res, record, HttpStatus.BAD_GATEWAY,
+                             'The partner returned no ID ' +
                                                'Token',
             'The code was redeemed and the response carried ' +
             Object.keys(tokens).join(', ') + ' but no <code>id_token</code>. ' +
@@ -9050,7 +10694,8 @@ class FederationSp {
           record.fedProtocol + ' ' +
           'callback threw: ' + e.stack);
       errorCodes.mark(res, 'STS-FED-0042');
-      return this.refuse(res, record, 500, 'This service failed while ' +
+      return this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+                         'This service failed while ' +
                                       'finishing the sign-in',
                     e.message);
     });
@@ -9077,7 +10722,8 @@ class FederationSp {
       if (frontChannel && federation.encryptionRequired(record)) {
         errorCodes.mark(res, 'STS-FED-0140');
         log.debug("Leaving FederationSp.openIdToken(). Plaintext, refused.");
-        this.refuse(res, record, 401, 'The ID Token is not encrypted',
+        this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                    'The ID Token is not encrypted',
           'This relationship requires the partner to ENCRYPT the ID Token ' +
           'it sends through the browser (response_type=id_token) to the key ' +
           'in this relationship\'s JWKS, and this one arrived signed only. ' +
@@ -9094,7 +10740,8 @@ class FederationSp {
     if (!opened.ok) {
       errorCodes.mark(res, opened.code);
       log.debug("Leaving FederationSp.openIdToken(). " + opened.code);
-      this.refuse(res, record, opened.code === 'STS-FED-0137' ? 500 : 401,
+      this.refuse(res, record, opened.code === 'STS-FED-0137' ?
+                  HttpStatus.INTERNAL_SERVER_ERROR : HttpStatus.UNAUTHORIZED,
         opened.code === 'STS-FED-0139'
           ? 'The ID Token is encrypted with an algorithm this relationship ' +
             'refuses'
@@ -9108,7 +10755,8 @@ class FederationSp {
     if (inner.split('.').length !== 3) {
       errorCodes.mark(res, 'STS-FED-0141');
       log.debug("Leaving FederationSp.openIdToken(). Nothing signed inside.");
-      this.refuse(res, record, 401, 'The encrypted ID Token is not signed',
+      this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                  'The encrypted ID Token is not signed',
         'It decrypted, and what was inside is not a signed JWT. OpenID ' +
         'Connect Core section 10.2 makes an encrypted ID Token a NESTED ' +
         'JWT — signed, then encrypted — and an ID Token that is only ' +
@@ -9144,7 +10792,8 @@ class FederationSp {
             (String(front.payload.iss) !== String(verified.payload.iss) ||
              String(front.payload.sub) !== String(verified.payload.sub))) {
           errorCodes.mark(res, 'STS-FED-0201');
-          return this.refuse(res, record, 401, 'The two ID Tokens name ' +
+          return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                             'The two ID Tokens name ' +
                                                'different people',
             'The ID Token the authorization endpoint sent names iss "' +
             String(front.payload.iss) + '" and sub "' +
@@ -9277,23 +10926,25 @@ class FederationSp {
             : 'It names ' + audiences.length + ' audiences and no azp ' +
               '(OpenID Connect Core 1.0 section 3.1.3.7 step 4).');
       }
-      if (context.nonce && payload.nonce === undefined) {
+      if (this.expectsNonce(context) && payload.nonce === undefined) {
         return refused(401, 'STS-FED-0198', 'The ID Token carries no nonce',
           'This sign-in sent a nonce, and OpenID Connect Core 1.0 section ' +
           '3.1.3.7 step 11 requires the ID Token to carry it back. Without ' +
           'it nothing ties the token to this request: a token issued for ' +
           'another one would be indistinguishable.');
       }
-      if (context.nonce && payload.nonce !== context.nonce) {
+      if (this.expectsNonce(context) &&
+          !this.nonceMatches(context, payload.nonce)) {
         // The nonce check. OpenID Connect Core section 3.1.3.7 step 11, and it
         // is the check `oauth2_bcp.js` records as `enforced: 'no'` on the
         // ISSUING side because nothing there can observe a client doing it.
-        // Here this service IS the client, so it does it.
+        // Here this service IS the client, so it does it. Neither nonce is
+        // quoted (#2866): the one sent is held only as a digest, and the
+        // one received is a value a log line has no use for.
         return refused(401, 'STS-FED-0039',
           'The ID Token answers a different request',
-          'Its nonce is "' + String(payload.nonce) + '" and this sign-in ' +
-          'sent "' + context.nonce + '". A replayed ID Token looks exactly ' +
-          'like this.');
+          'Its nonce is not the one this sign-in sent. A replayed ID Token ' +
+          'looks exactly like this.');
       }
       // ISSUED FOR THIS SIGN-IN, NOT BEFORE IT OR AFTER NOW (#931's first
       // run, 2026-11-13: the FAPI 1.0 Advanced plan's
@@ -9381,7 +11032,8 @@ class FederationSp {
       if (this.partnerAuthStale(Number(payload.auth_time))) {
         errorCodes.mark(res, 'STS-FED-0240');
         log.debug("Leaving FederationSp.verifyIdToken(). Too old.");
-        return { ok: false, answered: this.refuse(res, record, 401,
+        return { ok: false, answered: this.refuse(res, record,
+                                                  HttpStatus.UNAUTHORIZED,
           'The sign-in was refused',
           'The partner authenticated this person too long ago.') };
       }
@@ -9420,9 +11072,14 @@ class FederationSp {
     // sign-in's own UserInfo still uses the key on the context.
     if (partnerRefresh &&
         FapiClient.usesDpop(FapiClient.profileOf(record)) &&
-        context && context.fapiKey && context.fapiKey.pem) {
+        context && FapiClient.holdsKey(context.fapiKey)) {
+      // Its algorithm and, for a post-quantum key, its private bytes in
+      // place of a PEM (#2694); a key sealed before then holds a PEM and
+      // no `alg`, and `FapiClient.proofKeyOf()` reads it as ES256.
       const sealedKey = federation.sealPartnerToken(JSON.stringify({
-        pem: String(context.fapiKey.pem),
+        alg: String(context.fapiKey.alg || 'ES256'),
+        pem: String(context.fapiKey.pem || ''),
+        priv: String(context.fapiKey.priv || ''),
         jwk: context.fapiKey.jwk || {}
       }));
       if (sealedKey && sealedKey.ok) {
@@ -9594,7 +11251,8 @@ class FederationSp {
       if (String(answer.json.sub || '') !== String(payload.sub || '')) {
         log.debug("Leaving FederationSp.completeOidc(). Another subject.");
         errorCodes.mark(res, 'STS-FED-0202');
-        return this.refuse(res, record, 401, 'UserInfo answered for ' +
+        return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                           'UserInfo answered for ' +
                                              'somebody else',
           'The ID Token names sub "' + String(payload.sub || '') + '" and ' +
           'the partner\'s UserInfo endpoint answered for sub "' +
@@ -9643,7 +11301,8 @@ class FederationSp {
       log.debug("Leaving FederationSp.finishOauth2(). No access token.");
       errorCodes.mark(res, 'STS-FED-0029');
       log.debug("Leaving FederationSp.finishOauth2().");
-      return this.refuse(res, record, 502, 'The partner returned no access ' +
+      return this.refuse(res, record, HttpStatus.BAD_GATEWAY,
+                         'The partner returned no access ' +
                                            'token',
         'The token response carried ' + Object.keys(tokens).join(', ') + '.');
     }
@@ -9660,7 +11319,8 @@ class FederationSp {
     if (accessToken.split('.').length === 5) {
       errorCodes.mark(res, 'STS-FED-0141');
       log.debug("Leaving FederationSp.finishOauth2(). A JWE access token.");
-      return this.refuse(res, record, 401, 'The access token is encrypted',
+      return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                         'The access token is encrypted',
         'The partner returned a JWE where a plain OAuth 2.0 relationship ' +
         'reads a signed JWT or an opaque token. This relationship holds no ' +
         'decryption key — an OpenID Connect relationship does, for its ' +
@@ -9675,7 +11335,8 @@ class FederationSp {
       return this.keysFor(record).then((keySet) => {
         if (!keySet.ok) {
           errorCodes.mark(res, keySet.errorCode || 'STS-FED-0031');
-          return this.refuse(res, record, 500, 'There is no key to verify ' +
+          return this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+                             'There is no key to verify ' +
                                           'the access token with',
                         keySet.why);
         }
@@ -9685,11 +11346,24 @@ class FederationSp {
         });
         if (!verified.ok) {
           errorCodes.mark(res, verified.errorCode || 'STS-FED-0036');
-          return this.refuse(res, record, 401, 'The access token did not ' +
+          return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                             'The access token did not ' +
                                                'verify',
                         verified.why);
         }
         const payload = verified.payload;
+        // RFC 9068 SECTION 4 (#2980): the signature and the issuer are steps
+        // 2 and 3; step 1 (the header's type) and step 4 (an audience naming
+        // THIS relationship) were missing, so a token the partner minted for
+        // any of its other APIs signed a person in here.
+        const refusal = FederationSp.accessTokenRefusal(accessToken, payload,
+                                                        record);
+        if (refusal) {
+          // error-code: none — accessTokenRefusal()'s, one of 0272-0274
+          errorCodes.mark(res, refusal.errorCode);
+          return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                             refusal.title, refusal.why);
+        }
         const bag = {};
         Object.keys(payload).forEach((name) => {
           if (['iss', 'aud', 'exp', 'iat', 'nbf', 'jti', 'client_id', 'scope',
@@ -9704,7 +11378,8 @@ class FederationSp {
           String(payload.sub || ''), this.federatedAmr([]), '');
         if (!reading.subject) {
           errorCodes.mark(res, 'STS-FED-0177');
-          return this.refuse(res, record, 502, 'The partner named nobody',
+          return this.refuse(res, record, HttpStatus.BAD_GATEWAY,
+                             'The partner named nobody',
             'The access token verified, and the rule that names the person ' +
             'in it found nothing.');
         }
@@ -9731,7 +11406,8 @@ class FederationSp {
                 'userinfo endpoint.');
       errorCodes.mark(res, 'STS-FED-0041');
       log.debug("Leaving FederationSp.finishOauth2().");
-      return this.refuse(res, record, 500, 'There is no way to learn who ' +
+      return this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+                         'There is no way to learn who ' +
                                            'this is',
         'The partner returned an ' + (looksLikeJwt ? 'access token this ' +
         'relationship has no keys to ' +
@@ -9751,7 +11427,8 @@ class FederationSp {
         log.debug("Leaving FederationSp.finishOauth2(). The userinfo call " +
                   'failed.');
         errorCodes.mark(res, answer.errorCode || 'STS-FED-0056');
-        return this.refuse(res, record, 502, 'The partner would not say who ' +
+        return this.refuse(res, record, HttpStatus.BAD_GATEWAY,
+                           'The partner would not say who ' +
                                              'this is',
           'The request to ' + answer.url + ' failed: ' + answer.why + '. ' +
           'Unlike the OIDC case, this call is NOT optional here — it is the ' +
@@ -9785,7 +11462,8 @@ class FederationSp {
         if (!reading.subject) {
           errorCodes.mark(res, 'STS-FED-0177');
           log.debug("Leaving the profile answer's continuation. No subject.");
-          return this.refuse(res, record, 502, 'The partner named nobody',
+          return this.refuse(res, record, HttpStatus.BAD_GATEWAY,
+                             'The partner named nobody',
             'The profile endpoint answered, and ' +
             (claim ? 'fedSubjectClaim (' + xmlEscape(claim) + ')'
                    : record.fedProvider
@@ -9905,7 +11583,7 @@ class FederationSp {
   // the method.
   // ---------------------------------------------------------------------------
   private consume(req, res, opened?) {
-    const { federation, errorCodes, log, xmlEscape } = this.deps;
+    const { federation, errorCodes, log, xmlEscape, baseUrlOf } = this.deps;
     log.debug("Entering the federation assertion consumer service. id=" +
               req.params.id);
     if (!this.enabled()) {
@@ -9913,7 +11591,7 @@ class FederationSp {
       // The shared error page since #1327, with the 404 it always had; it
       // records nothing, as before.
       // error-code: none — marked on the line above
-      this.refusalPage(res, null, 404, 'Federation is off',
+      this.refusalPage(res, null, HttpStatus.NOT_FOUND, 'Federation is off',
                        'federation.enabled is off.');
       log.debug("Leaving the assertion consumer service. Federation is off.");
       return;
@@ -9927,7 +11605,7 @@ class FederationSp {
       // The relationship the address named is shown as data, though there
       // is none of that name to record the refusal on (#1327).
       // error-code: none — marked on the line above
-      this.refusalPage(res, { fedId: id }, 404,
+      this.refusalPage(res, { fedId: id }, HttpStatus.NOT_FOUND,
                        'No such assertion consumer service',
                        'There is no service-provider-side relationship ' +
                        'called "' + id + '".');
@@ -9939,7 +11617,8 @@ class FederationSp {
         !federation.consumerProvidersOn()) {
       errorCodes.mark(res, 'STS-FED-0175');
       log.debug("Leaving FederationSp.consume(). Consumer providers are off.");
-      return this.refuse(res, record, 403, 'Consumer providers are off here',
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+                         'Consumer providers are off here',
         'This relationship is a consumer or social provider, and this ' +
         'realm has federation.consumerProviders off. A response for it is ' +
         'refused without being looked at.');
@@ -9949,13 +11628,20 @@ class FederationSp {
                       federation.isEnabled(record) ? 'STS-FED-0006' :
                       'STS-FED-0005');
       log.debug("Leaving FederationSp.consume().");
-      return this.refuse(res, record, 403, 'That relationship is not usable',
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+                         'That relationship is not usable',
         federation.isEnabled(record)
           ? 'It is enabled but not fully configured: ' +
             federation.readinessOf(record).missing.join(', ') + ' still to set.'
           : 'It is disabled. A response arriving for a disabled relationship ' +
             'is refused without being looked at — which is what disabling is ' +
             'for.');
+    }
+    // A repeat is refused before anything reads a parameter; a JARM answer
+    // re-entering with its claims (`opened`) was counted when it arrived.
+    if (!opened && this.refusedRepeat(req, res, record)) {
+      log.debug("Leaving FederationSp.consume(). A repeated parameter.");
+      return undefined;
     }
     // A FRAGMENT-ENCODED RESPONSE (#930) reaches this server as a GET with
     // nothing on it: the browser keeps the fragment. A relationship that
@@ -9981,20 +11667,26 @@ class FederationSp {
     const params = opened || this.paramsOf(req);
     // THE FLOW'S CELL (#98 D10), before the response is verified or anything
     // in it spent: a partner's answer names the context this service stored
-    // when the flow began — RelayState, SAML 1.1's fedctx, wctx or state —
+    // when the flow began — RelayState, the fedctx on SAML 1.1's TARGET
+    // (#2979; on the query, from a flow begun before it), wctx or state —
     // and that context is held only by the cell that stamped it. A
     // browser pinned elsewhere was placed at the edge already; this is the
     // one that was not. An unsolicited response names nothing and is served
     // here.
     const named: any = params;
-    const flowHandle = String(named.RelayState || named.fedctx ||
-                              named.wctx || named.state || '');
+    const flowHandle = String(named.RelayState ||
+      this.saml11HandleOf(baseUrlOf(req), record, named) ||
+      named.fedctx || named.wctx || named.state || '');
     if (cellPlacement.relayIfElsewhere(req, res, flowHandle,
                                        'a federation partner\'s response')) {
       log.debug("Leaving FederationSp.consume(). Relayed to the cell that " +
                 "holds the flow.");
       return undefined;
     }
+    // THIS FLOW'S COOKIE GOES WITH WHATEVER IS ANSWERED NOW (#2139), success
+    // or refusal; here, after the relay, because only this cell holds the
+    // context that names it.
+    this.releaseFlowCookieAtAnswer(req, res, flowHandle);
     try {
       if (record.fedProtocol === 'saml2') {
         log.debug("Leaving FederationSp.consume().");
@@ -10018,7 +11710,8 @@ class FederationSp {
           if (!got.ok) {
             // error-code: none — the resolution's own code, in got.code
             errorCodes.mark(res, String(got.code || 'STS-FED-0148'));
-            return this.refuse(res, record, 502, 'The OpenID Provider could ' +
+            return this.refuse(res, record, HttpStatus.BAD_GATEWAY,
+                               'The OpenID Provider could ' +
                                'not be trusted', xmlEscape(String(got.why)));
           }
           return this.consumeOauthResponse(req, res, got.record, params);
@@ -10027,7 +11720,8 @@ class FederationSp {
                     ' threw while resolving its OP: ' +
                     (e && e.stack ? e.stack : e));
           errorCodes.mark(res, 'STS-FED-0042');
-          return this.refuse(res, record, 500, 'This service failed while ' +
+          return this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+                             'This service failed while ' +
                              'reading the response', xmlEscape(String(
                                (e && e.message) || e)));
         });
@@ -10044,7 +11738,8 @@ class FederationSp {
           'threw while consuming a response: ' + e.stack);
       errorCodes.mark(res, 'STS-FED-0042');
       log.debug("Leaving FederationSp.consume().");
-      return this.refuse(res, record, 500, 'This service failed while ' +
+      return this.refuse(res, record, HttpStatus.INTERNAL_SERVER_ERROR,
+                         'This service failed while ' +
                                       'reading the response',
                     e.message);
     }
@@ -10078,7 +11773,8 @@ class FederationSp {
         (record.fedProtocol !== 'saml2' && record.fedProtocol !== 'saml11' &&
          record.fedProtocol !== 'wsfed')) {
       errorCodes.mark(res, 'STS-FED-0003');
-      res.status(404).type('html').send(this.page('No such metadata',
+      res.status(HttpStatus.NOT_FOUND).type('html').send(this
+        .page('No such metadata',
         '<h1>No metadata here</h1><p>There is no SAML or WS-Federation ' +
         'service-provider-side relationship called ' +
         '<code>' + xmlEscape(id) + '</code>. An OpenID Connect ' +
@@ -10212,7 +11908,8 @@ class FederationSp {
     if (!record || record.fedRole !== 'service-provider' ||
         record.fedProtocol !== 'oidc') {
       errorCodes.mark(res, 'STS-FED-0146');
-      res.status(404).type('html').send(this.page('No such key set',
+      res.status(HttpStatus.NOT_FOUND).type('html').send(this
+        .page('No such key set',
         '<h1>No key set here</h1><p>There is no OpenID Connect ' +
         'service-provider-side relationship called <code>' + xmlEscape(id) +
         '</code>. A SAML 2.0 or WS-Federation relationship publishes its ' +
@@ -10221,7 +11918,7 @@ class FederationSp {
       return;
     }
     const jwk = fedEncryption.publicJwkOf(record);
-    res.status(200).type('application/jwk-set+json')
+    res.status(HttpStatus.OK).type('application/jwk-set+json')
        .set('Cache-Control', 'no-store')
        .send(JSON.stringify({ keys: jwk ? [jwk] : [] }));
     log.debug("Leaving the federation JWKS endpoint. " + (jwk ? jwk.kid :
@@ -10280,7 +11977,7 @@ class FederationSp {
                backchannel: federation.PATHS.backchannelLogout,
                frontchannel: federation.PATHS.frontchannelLogout }
     };
-    FederationPages.send(res, 200, view);
+    FederationPages.send(res, HttpStatus.OK, view);
     log.debug("Leaving the federation index. " + consuming.length +
               " consuming, " + asserting.length + " asserting.");
   }
@@ -10305,6 +12002,16 @@ const slot = new InstanceSlot<FederationSp>(
 // module no longer registers anything. `common/protocol_stack.ts` calls the
 // exported `registerRoutes(app)` at the point in the route order where
 // requiring this module used to register them.
+
+// WHAT RECOVERS A REGISTRATION NOBODY RECORDED (#1590), reached through the
+// slot so it is whichever instance this process runs. Its token is sealed as
+// a partner's refresh token is: a credential of the partner's, held a while.
+remoteIntents.define(REGISTRATION_INTENT, {
+  title: 'The registration of a federation relationship at its partner',
+  recover: slot.forward('recoverRegistration'),
+  seal: federation.sealPartnerToken,
+  open: federation.openPartnerToken
+});
 
 // Standalone, build the default now, as loading this module always did.
 slot.buildNowUnlessDeferred();
@@ -10403,6 +12110,19 @@ export = {
   // The portal's connect (#565), reached by `portal/portal_connected_accounts`
   // at request time.
   beginConnect: slot.forward('beginConnect'),
+  beginConnectAsync: slot.forward('beginConnectAsync'),
+  // Social registration (#1395). The registration module calls these
+  // at request time. purpose stays inside the connect object.
+  beginRegistration: slot.forward('beginRegistration'),
+  registrationProviders: slot.forward('registrationProviders'),
+  // TEST-ONLY, AND NEVER A ROUTE (#1395's review, rounds two and three).
+  // finishRegistration() takes `result` as already VERIFIED: each protocol
+  // branch calls it only after the provider's response was checked. This
+  // export hands it whatever result the caller made, so wiring it to a
+  // route would let anybody register under any provider subject. It exists
+  // for tests/registration_review.js, which has no provider to answer in
+  // process; nothing in the service may call it.
+  testOnlyFinishRegistration: slot.forward('finishRegistration'),
   // A peer cell's part of a provider's notification (#727): the inter-cell
   // operation's handler, and a test's way to call it.
   notificationForPeer: slot.forward('notificationForPeer'),
@@ -10449,5 +12169,9 @@ export = {
   /**
    * Forwards to `FederationSp.signerStillAccepted()`.
    */
-  signerStillAccepted: slot.forward('signerStillAccepted')
+  signerStillAccepted: slot.forward('signerStillAccepted'),
+  /**
+   * Forwards to `FederationSp.recoverRegistration()` (#1590).
+   */
+  recoverRegistration: slot.forward('recoverRegistration')
 };

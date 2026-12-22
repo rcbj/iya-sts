@@ -20,6 +20,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_kit');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 
@@ -186,13 +187,13 @@ class SecretsPage {
   // The explanation is this page's own prose and is translated (#539); the
   // probe's error itself, drawn above it, stays as the store wrote it.
   static whyNot(probe: Json, t: Json): string {
-    if (probe.status === 403) {
+    if (probe.status === HttpStatus.FORBIDDEN) {
       return t.html('consoleSecrets.why403');
     }
-    if (probe.status === 404) {
+    if (probe.status === HttpStatus.NOT_FOUND) {
       return t.html('consoleSecrets.why404');
     }
-    if (probe.status === 400) {
+    if (probe.status === HttpStatus.BAD_REQUEST) {
       return t.html('consoleSecrets.why400');
     }
     if (/ENOENT/.test(probe.error || '')) {
@@ -212,8 +213,10 @@ class SecretsPage {
 
   static probeRows(probes: Json, t: Json): string {
     const self = this;
+    // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): a probe is a
+    // frame inside its secret's or its store's.
     return probes.map(function (probe) {
-      return '<h4>' + kit.esc(probe.id) +
+      return kit.frame('<h4>' + kit.esc(probe.id) +
         ' <span class="muted">' +
         (probe.ok ? t.html('consoleSecrets.tookMs', { ms: probe.tookMs })
                   : t.html('consoleSecrets.unavailableTookMs',
@@ -227,7 +230,7 @@ class SecretsPage {
                        kit.esc(probe.error) + '</code></p>' +
                        (self.whyNot(probe, t)
                          ? '<p>' + self.whyNot(probe, t) + '</p>' : ''),
-                       t.html('consoleSecrets.didNotAnswer')));
+                       t.html('consoleSecrets.didNotAnswer'))));
     }).join('');
   }
 
@@ -300,11 +303,73 @@ class SecretsPage {
              // what the catalog test reads as a key (`tab.keys`,
              // `tab.database`, `tab.mail`).
              const label = 'consoleSecrets.tab.' + kind;
+             // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): the
+             // tab's heading stays at the top level, each secret one frame.
+             // THE DATABASE LOGIN'S ROTATION (#2412) is drawn with the
+             // database password it rotates.
+             const login = row.secret === 'database-password'
+               ? self.loginBlock(json.databaseLogin, t) : '';
              return '<h3 data-tab="' + kind + '">' + t.html(label) + '</h3>' +
-               self.secretBlock(row, json, t)
-                 .replace(/^<h3>/, '<h4>').replace('</h3>', '</h4>');
+               kit.frame(self.secretBlock(row, json, t)
+                 .replace(/^<h3>/, '<h4>').replace('</h3>', '</h4>') +
+                 login);
            }).join('') +
            self.storesBlock(json, t);
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE DATABASE LOGIN'S ROTATION (#2412, ASVS 5.0.0 13.3.4): whether this
+  // service rotates its own database password, and if not why, the service
+  // account and destination it is rotated through, the last rotation and the
+  // next due. `common/database_login.ts`'s `view()`, which
+  // `GET /admin-api/secrets` answers as `databaseLogin`. The reason it is off
+  // is the server's sentence, drawn as it came.
+  // ---------------------------------------------------------------------------
+  static loginBlock(login: Json, t: Json): string {
+    const self = this;
+    if (!login || typeof login !== 'object') {
+      return '';
+    }
+    const none = '<span class="muted">' + t.html('consoleSecrets.none') +
+                 '</span>';
+    const row = function (label: string, value: string): string {
+      return '<tr><th>' + label + '</th><td>' + value + '</td></tr>';
+    };
+    const text = function (value: Json): string {
+      return value === null || value === undefined || value === ''
+        ? none : self.cell(value, t);
+    };
+    const state = login.on ? t.html('consoleSecrets.login.on')
+                           : t.html('consoleSecrets.login.off');
+    return '<h4>' + t.html('consoleSecrets.login.title') + '</h4>' +
+      '<p class="muted">' + t.html('consoleSecrets.login.what') + '</p>' +
+      // THE REASON IN THE PAGE'S LANGUAGE (#2006): its catalog key where
+      // the answer names one, the English sentence otherwise.
+      (login.on ? '' : kit.warn('<p>' + (login.offReasonKey
+        ? t.html(String(login.offReasonKey))
+        : kit.esc(String(login.offReason || ''))) + '</p>',
+                                t.html('consoleSecrets.login.offTitle'))) +
+      '<table class="grid"><tbody>' +
+      row(t.html('consoleSecrets.login.state'), state) +
+      row(t.html('consoleSecrets.login.account'), login.account
+        ? '<a href="/admin/users?user=' +
+          encodeURIComponent(String(login.account)) + '">' +
+          kit.esc(String(login.account)) + '</a>' : none) +
+      row(t.html('consoleSecrets.login.destination'),
+          text(login.destination)) +
+      row(t.html('consoleSecrets.login.secretName'),
+          text(login.secretName)) +
+      row(t.html('consoleSecrets.login.engine'), text(login.engine)) +
+      row(t.html('consoleSecrets.login.interval'), login.intervalDays
+        ? t.html('consoleSecrets.days', { n: String(login.intervalDays) })
+        : none) +
+      row(t.html('consoleSecrets.login.rotatedAt'), text(login.rotatedAt)) +
+      row(t.html('consoleSecrets.login.nextDueAt'), text(login.nextDueAt)) +
+      row(t.html('consoleSecrets.login.failures'),
+          kit.esc(String(login.failures || 0)) +
+          (login.failures && login.lastAttemptAt
+            ? ' (' + kit.esc(String(login.lastAttemptAt)) + ')' : '')) +
+      '</tbody></table>';
   }
 
   /**
@@ -415,9 +480,9 @@ class SecretsPage {
                  t.html('consoleSecrets.whatItIsTitle')) +
       where + read +
       (row.probes.length
-        ? '<h4 class="muted">' + t.html('consoleSecrets.storeSays') +
-          '</h4>' +
-          self.probeRows(row.probes, t)
+        ? kit.frame('<h4 class="muted">' +
+          t.html('consoleSecrets.storeSays') + '</h4>' +
+          self.probeRows(row.probes, t))
         : '');
   }
 
@@ -432,13 +497,17 @@ class SecretsPage {
     if (!json.stores.length) {
       return '<h3 data-tab="stores">' + t.html('consoleSecrets.stores') +
         '</h3>' +
-        kit.note(t.html('consoleSecrets.noStores'));
+        kit.frame(kit.note(t.html('consoleSecrets.noStores')));
     }
+    // The tab's heading stays at the top level, its content one frame and
+    // each store a frame inside it.
     return '<h3 data-tab="stores">' + t.html('consoleSecrets.stores') +
       '</h3>' +
-      kit.note('<p>' + t.html('consoleSecrets.perStore') + '</p>') +
+      kit.frame(kit.note('<p>' + t.html('consoleSecrets.perStore') +
+                         '</p>') +
       json.stores.map(function (store) {
-        return '<h4>' + kit.esc(store.label) + ' <span class="muted">' +
+        return kit.frame('<h4>' + kit.esc(store.label) +
+          ' <span class="muted">' +
           kit.esc(store.where) + '</span></h4>' +
           '<p class="muted">' + t.html('consoleSecrets.holds') + ' ' +
           store.secrets.map(function (one) {
@@ -446,8 +515,8 @@ class SecretsPage {
           }).join(', ') + '</p>' +
           (store.probes.length
             ? self.probeRows(store.probes, t)
-            : kit.note(t.html('consoleSecrets.nothingPublished')));
-      }).join('');
+            : kit.note(t.html('consoleSecrets.nothingPublished'))));
+      }).join(''));
   }
 }
 

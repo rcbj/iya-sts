@@ -9,26 +9,28 @@
 // AN ACME CLIENT WRITTEN FROM RFC 8555, RFC 9773 AND RFC 7638, WITH NOTHING
 // FROM acme/ (2026-09-13).
 //
-// `tests/vendored/sts_acme_enrollment.js` and the in-process
+// `tests/protocol/sts_acme_enrollment.js` and the in-process
 // `tests/acme_protocol.js` drive the service's ACME server with this module,
 // and the worth of both rests on it being a SECOND READING of the RFCs rather
 // than the server's own envelope code called from a test: a JWS the server's
 // codec builds and the server's codec accepts proves only that one
 // implementation agrees with itself.
 //
-// So it requires nothing from `acme/`, `common/cert_enrollment.js` or any other
-// server module. The JWS (flattened JSON serialization, RS256 / PS256 / ES256 /
+// So it requires nothing from `acme/` or `common/cert_enrollment.js`. The JWS
+// (flattened JSON serialization, RS256 / PS256 / ES256 /
 // ES384 / EdDSA), the RFC 7638 thumbprint, the External Account Binding MAC,
 // nonce handling with the one badNonce retry section 6.5 invites, the key
 // change's nested JWS and RFC 9773's certificate identifier are written out
-// here over node's own `crypto`. The PKCS#10 requests are built with the parent
-// project's vendored `x509.js` and `key_material.js` — the independent PKI code
-// `sts_user_credentials.js` builds its certificates with — and certificates are
-// read with `pkijs`, a library, never the server's reader.
+// here over node's own `crypto`. The PKCS#10 requests are built with this
+// service's `common/crypto_impl/x509.js` and `key_material.js` (its own
+// since #1280, not a vendored parent copy) — the encoder
+// `sts_user_credentials.js` builds its certificates with — and certificates
+// are read with `pkijs`, a library, never the server's reader.
 // ===========================================================================
 
 const nodeCrypto = require("crypto");
 const path = require("path");
+const HttpStatus = require('../../common/http_status');
 
 let log = null;
 try {
@@ -84,8 +86,56 @@ function splitPemChain(text) {
 // ---------------------------------------------------------------------------
 // ACCOUNT KEYS AND RFC 7638.
 // ---------------------------------------------------------------------------
+// AKP (RFC 9964 section 3) since #2685: a post-quantum account key.
 const MEMBERS = { RSA: ["e", "kty", "n"], EC: ["crv", "kty", "x", "y"],
-                  OKP: ["crv", "kty", "x"] };
+                  OKP: ["crv", "kty", "x"], AKP: ["alg", "kty", "pub"] };
+
+// ---------------------------------------------------------------------------
+// POST-QUANTUM ACCOUNT KEYS (#2685), made and signed here with noble's ML-DSA
+// and node's ECDSA, never the service's signer. The composite is
+// draft-ietf-jose-pq-composite-sigs-07 sections 4 and 5:
+//   pub = the ML-DSA-65 public key || the uncompressed P-384 point
+//   M'  = "CompositeAlgorithmSignatures2025" || label || 0x00 || SHA-512(m)
+//   sig = ML-DSA.Sign(M', ctx = label) || a DER ECDSA P-384/SHA-384 over M'
+// ---------------------------------------------------------------------------
+const COMPOSITE_LABEL = "COMPSIG-MLDSA65-ECDSA-P384-SHA512";
+
+function generatePostQuantumKey(alg) {
+  log.debug("Entering generatePostQuantumKey(). alg=" + alg);
+  const mldsa = require("@noble/post-quantum/ml-dsa.js");
+  const ml = mldsa.ml_dsa65.keygen(nodeCrypto.randomBytes(32));
+  let pub = Buffer.from(ml.publicKey);
+  let ec = null;
+  if (alg === "ML-DSA-65-ES384") {
+    ec = nodeCrypto.generateKeyPairSync("ec", { namedCurve: "secp384r1" });
+    const point = ec.publicKey.export({ format: "jwk" });
+    pub = Buffer.concat([pub, Buffer.from([4]),
+                         Buffer.from(point.x, "base64url"),
+                         Buffer.from(point.y, "base64url")]);
+  }
+  const jwk = { alg: alg, kty: "AKP", pub: pub.toString("base64url") };
+  log.debug("Leaving generatePostQuantumKey().");
+  return { alg: alg, pq: { ml: ml, ec: ec, mldsa: mldsa }, jwk: jwk,
+           thumbprint: thumbprint(jwk) };
+}
+
+function signPostQuantum(key, input) {
+  log.debug("Entering signPostQuantum(). alg=" + key.alg);
+  const pq = key.pq;
+  if (!pq.ec) {
+    log.debug("Leaving signPostQuantum(). ML-DSA.");
+    return Buffer.from(pq.mldsa.ml_dsa65.sign(pq.ml.secretKey, input));
+  }
+  const label = Buffer.from(COMPOSITE_LABEL, "ascii");
+  const mPrime = Buffer.concat([
+    Buffer.from("CompositeAlgorithmSignatures2025", "ascii"), label,
+    Buffer.from([0]), nodeCrypto.createHash("sha512").update(input).digest()]);
+  log.debug("Leaving signPostQuantum(). The composite.");
+  return Buffer.concat([
+    Buffer.from(pq.mldsa.ml_dsa65.sign(pq.ml.secretKey, mPrime, label)),
+    nodeCrypto.sign("sha384", mPrime,
+                    { key: pq.ec.privateKey, dsaEncoding: "der" })]);
+}
 
 function publicJwkOf(publicKey) {
   log.debug("Entering publicJwkOf().");
@@ -115,14 +165,19 @@ function generateAccountKey(alg, options) {
   const opts = options || {};
   let pair = null;
   if (/^(RS|PS)/.test(alg)) {
+    // 3072 unless asked: product holds a new peer key, an account key among
+    // them, to keys.peerRsaMinBits (3072, #2479).
     pair = nodeCrypto.generateKeyPairSync("rsa",
-      { modulusLength: opts.bits || 2048 });
+      { modulusLength: opts.bits || 3072 });
   } else if (alg === "ES256") {
     pair = nodeCrypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   } else if (alg === "ES384") {
     pair = nodeCrypto.generateKeyPairSync("ec", { namedCurve: "secp384r1" });
   } else if (alg === "EdDSA") {
     pair = nodeCrypto.generateKeyPairSync("ed25519");
+  } else if (alg === "ML-DSA-65" || alg === "ML-DSA-65-ES384") {
+    log.debug("Leaving generateAccountKey(). Post-quantum.");
+    return generatePostQuantumKey(alg);
   } else {
     log.debug("Leaving generateAccountKey(). Unknown.");
     throw new Error("acme_client: no key generator for " + alg);
@@ -154,7 +209,9 @@ function signBytes(key, input) {
   log.debug("Entering signBytes(). alg=" + key.alg);
   const alg = key.alg;
   let signature = null;
-  if (alg === "EdDSA") {
+  if (key.pq) {
+    signature = signPostQuantum(key, input);
+  } else if (alg === "EdDSA") {
     signature = nodeCrypto.sign(null, input, key.privateKey);
   } else if (/^RS/.test(alg)) {
     signature = nodeCrypto.sign(HASH[alg.slice(2)], input, key.privateKey);
@@ -231,7 +288,7 @@ class AcmeClient {
       log.debug("Caught in AcmeClient.directory(): " + ((e && e.message) || e));
       body = null;
     }
-    if (r.status === 200) {
+    if (r.status === HttpStatus.OK) {
       this.dir = body;
     }
     log.debug("Leaving AcmeClient.directory().");
@@ -314,7 +371,7 @@ class AcmeClient {
     const out = { status: r.status, headers: r.headers, text: text,
                   body: parsed, location: r.headers.get("location"),
                   type: r.headers.get("content-type") || "" };
-    if (r.status === 400 && parsed &&
+    if (r.status === HttpStatus.BAD_REQUEST && parsed &&
         parsed.type === "urn:ietf:params:acme:error:badNonce" &&
         o.nonce === undefined && !o.noRetry) {
       // Section 6.5: the refusal carries a fresh nonce, and a client retries
@@ -467,7 +524,7 @@ function upnOf(pem) {
 }
 
 // ---------------------------------------------------------------------------
-// PKCS#10, WITH THE VENDORED ENCODER.
+// PKCS#10, WITH common/crypto_impl (this service's encoder since #1280).
 //   spec.keyAlg   a key_material id: rsa-2048, ec-p256, ed25519, …
 //   spec.cn       the subject common name
 //   spec.sans     [{ kind: 'dns'|'ip'|'email'|'uri'|'upn', value }]

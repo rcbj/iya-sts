@@ -39,6 +39,7 @@
 // ===========================================================================
 
 const adminApi = require('../mgmt-api/admin_api');
+const HttpStatus = require('../common/http_status');
 const AdminApi = adminApi.AdminApi;
 
 // A response that records only what `runClaimed()` sets.
@@ -91,7 +92,7 @@ function run(t) {
   // The fail-closed store failure: 503 WITH Retry-After.
   const store = drive({ ok: false, reason: 'store', code: 'STS-LDAP-0093' });
   return Promise.resolve(store.ran).then(function () {
-    t.equal(store.res.status, 503,
+    t.equal(store.res.status, HttpStatus.SERVICE_UNAVAILABLE,
             'a create whose claim store could not be asked answers 503');
     t.equal(store.res.headers['retry-after'], '5',
             'the fail-closed 503 carries Retry-After, so the #1299 gate does ' +
@@ -100,7 +101,7 @@ function run(t) {
     // A name another create holds: 409, and deliberately NO Retry-After.
     const taken = drive({ ok: false, reason: 'claimed', code: 'STS-LDAP-0092' });
     return Promise.resolve(taken.ran).then(function () {
-      t.equal(taken.res.status, 409,
+      t.equal(taken.res.status, HttpStatus.CONFLICT,
               'a name another create already holds answers 409');
       t.ok(taken.res.headers['retry-after'] === undefined,
            'the 409 sets no Retry-After — it is not a transient store ' +
@@ -111,7 +112,7 @@ function run(t) {
       const huge = drive({ ok: false, reason: 'name',
                            code: 'STS-LDAP-0210', what: long });
       return Promise.resolve(huge.ran).then(function () {
-        t.equal(huge.res.status, 400,
+        t.equal(huge.res.status, HttpStatus.BAD_REQUEST,
                 'a name longer than the coordinator holds answers 400');
         t.ok(huge.res.headers['retry-after'] === undefined,
              'the 400 sets no Retry-After — retrying the same name cannot ' +

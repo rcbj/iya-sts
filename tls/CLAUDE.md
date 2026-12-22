@@ -306,7 +306,12 @@ protected is how to avoid losing that.
   because that is the identity the certificate asserts.
 * **`amr` is `["swk"]`** — RFC 8176's software key — and `acr` is `"1"`. One
   factor, and a factor whose private key sits in a file: claiming `hwk` would
-  say a hardware key was used and this service cannot know that.
+  say a hardware key was used and this service cannot know that. **Unless
+  it can (#1955 P1)**: where an active hardware token's attestation evidence
+  covers the certificate, `certificateAmrOf()` answers `["hwk"]`, and
+  `["hwk","sc"]` where the evidence says the key is on a smart card. The
+  sign-in screen's certificate door takes the same answer from
+  `screenCertificateHolder()`. Never inferred: `common/hardware_tokens.ts`.
 * **One session per browser at most.** `startCertificateSessionIn()` reads an
   existing session rather than replacing it, so a second call to
   `/tls/sign-in` from a browser that already holds one starts nothing — which
@@ -393,7 +398,9 @@ restart-only, on by default. Four things are this directory's:
 * **THE SESSION IS STARTED IN THE CERTIFICATE'S REALM.** `inCertificateRealm()`
   wraps `startCertificateSessionIn()` and the authentication recording in
   `realms.run()` of the realm whose Issuing CA signed the leaf, and the session's
-  username is the leaf's `urn:sts:person:` name. A certificate from an anchor
+  username is the leaf's `urn:sts:person:` name (or a service account's
+  `urn:sts:sa:`, #1827 — refused, STS-TLS-0063, where the entry is not one;
+  `common/CLAUDE.md` 3df). A certificate from an anchor
   somebody installed signs in, since #1061, in the REQUEST's realm as the
   entry storing it (below); it was default realm and common name until then.
 * **THE CONTEXT IS RE-APPLIED WHEN THE CERTIFICATE IS CERTIFIED.** A listener
@@ -412,6 +419,38 @@ through `checkSocket()`, which also refuses a realm mismatch — they have an
 ambient realm. `/tls/sign-in` has one too, being a route like any other, and
 still does not use it: the session goes in the realm of the authority that
 signed the leaf, because that is the realm the certificate names.
+
+## AND THE ISSUERS BENEATH THE ROOT ARE NAMED TOO (#2292, 2026-11-27)
+
+**A YubiKey's piv-auth leaf, from a realm's EST Issuing CA, signed nobody in
+from Firefox.** The card holds the leaf alone; node builds the
+CertificateRequest's `certificate_authorities` from the subjects in `ca`,
+which held the Root alone; and Firefox (NSS's
+`FilterPotentialClientCertificatesByCANames`, its log: *no client
+certificates available after filtering by CA*) dropped the certificate and
+sent none. The listener could not have verified a leaf sent alone either.
+
+* **`issuedClientCertificateAnchor()` is the Root plus
+  `tls_client_certificates.issuerPems()`**: every built realm's Intermediate
+  and its `CLIENT_ISSUER_USE_CASES` Issuing CAs (`tls-client`, `est`, `acme`,
+  `scep`, `spiffe`), read per call, behind the same switch as the Root. A
+  client matches the leaf's ISSUER against the names, so it needs no path.
+* **IT TRUSTS NOTHING MORE.** OpenSSL ends a path only at a SELF-SIGNED
+  trusted certificate unless `X509_V_FLAG_PARTIAL_CHAIN` is set, and node
+  never sets it, so an Intermediate in `ca` is an issuer OpenSSL may use,
+  never an anchor: a leaf still verifies only through the Root.
+  `tests/client_ca_names.js` C holds an outside leaf refused.
+* **A BRANCH BUILT LATER REACHES THE LISTENERS.** `common/keystore.js`'s held
+  hierarchies are an `ObservedPkiMap` whose `set`/`delete` call
+  `onPkiChange()` observers (`STS-KEYS-0218` for one that throws), so a
+  branch built, adopted from another process or node, or dropped is seen
+  whichever of the ten write sites made it. This module coalesces a turn's
+  notifications (`setImmediate`, a debounce) and calls `applyAnchors()` only
+  when `issuedAnchorsSignature()` differs from what `applyAnchors()` last
+  applied.
+* **The cost is the request's size**: about seventy bytes per name, six names
+  per realm. A deployment with hundreds of realms sends a CertificateRequest
+  of tens of kilobytes; no client in reach has refused one.
 
 ## A PRESENTED CERTIFICATE'S REVOCATION IS CONSULTED (2026-09-12)
 
@@ -487,8 +526,43 @@ untouched by the deletion.
 
 `tls.certificateAlgorithms` (`STS_TLS_CERT_ALGS`) decides what this module makes
 and therefore what every socket presenting its certificate serves. It is `rsa`
-alone by default and takes any of `ml-dsa-44`, `ml-dsa-65` and `ml-dsa-87`
-beside it, comma separated.
+alone by default. Since #2681 it takes `rsa` (of `tls.selfSignedKeyBits`),
+`rsa-2048|3072|4096` (which override that size), `ec-p256|p384|p521`,
+`ed25519`, `ed448` and `ml-dsa-44|65|87`, comma separated. The one table of
+them is `common/crypto.js`'s `TLS_CERTIFICATE_ALGORITHMS` (family, slot, bits,
+curve); `config.js`'s closed list must equal its ids in order, which
+`tests/tls_certificate_algorithms.js` holds.
+
+**ONE PER KEY TYPE (#2681, STS-TLS-0103).** OpenSSL keeps one certificate per
+key type in a context (RSA, EC, Ed25519, Ed448, each ML-DSA level), and a
+second of one type REPLACES the first in silence. So the `slot` column decides:
+at most one RSA size and one curve. The row is restart-only, so the door that
+matters is `buildServerCertificates()`, which refuses the value with a fatal
+line and exits, as `checkProtocolOptions()` does;
+`certificateAlgorithmsWriteRule()` holds any write door that ever reaches the
+row to the same rule. A custom listener's `certificateAlgorithms` member is held to the same
+rule by `common/listener_map.js`.
+
+**Every non-ML-DSA leaf is built the same way as the ML-DSA one**:
+`selfSignedServerCertificate()` makes the key on node's OpenSSL and writes the
+DER; the leaf is then certified under the TLS Issuing CA like the others
+(serial prefix `04` for ML-DSA, `05` for EC and EdDSA). The key-fit check
+(`storedKeyProblem()`, STS-TLS-0048) compares the RSA size, the EC curve or the
+key type, so a stored key of the wrong kind is replaced. A worker handed the
+front's certificate presents it as its FIRST entry, whatever its key.
+
+**A custom listener issues one leaf per algorithm** (`tls/listeners.js`'s
+`certificateFor()`), each through `pki.issueTlsServerKeyPair()` in a slot of
+its own (`listener:<id>:<node>` for `ec-p256`, the slot it had before
+#2681, with `:<alg>` after it otherwise), renewed on its own, and handed to the
+factory as parallel `key`/`cert` arrays. Its default is `['ec-p256']`, what it
+always was. `presentedLeafPems()` gives OCSP stapling every issued leaf.
+`status()` still reports one certificate (the earliest expiry, the first
+serial); per-leaf status would need the model changed.
+
+**Not offered**, and the docs say so: SLH-DSA (no TLS signature scheme in
+OpenSSL 3.5), composite ML-DSA (no code point; STS-PKI-0273), Brainpool and
+DSA (#212's policy), and RSA-PSS-only keys (they would share the RSA slot).
 
 **More than one is the setting worth having.** node takes parallel `key`/`cert`
 arrays and OpenSSL serves whichever certificate matches the signature
@@ -991,6 +1065,107 @@ responder knows every node's listener. What a node presents again after a
 restart is therefore read from its OWN row of `tls.listenerKeys`, never off
 the slot (*THE LISTENER KEY IS KEPT PER NODE*, below).
 
+## AND `build-root` ANSWERS ONLY ONCE THE FRONT PROCESS'S LISTENER CHAINS TO IT (#3102, 2026-12-20)
+
+**Everything above re-issues the listener EVENTUALLY, and the answer did not
+wait for it.** Full Tests run 50660909304, `mode (mariadb)`:
+`sts_console_after_root`'s second `build-root` answered 200 at 18:31:18.4 on
+worker 4, the front process logged *the process branch under it has not
+arrived yet* several hundred times, and re-issued the listener at
+18:31:27.5. For those nine seconds `/pki/ca/service/root.cer` on the
+revocation listener published the new Root and the main port presented a
+chain under the old one, and the job, which fetched the anchor the moment
+the answer came, failed `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`.
+
+**Why it was late**: where the store merges a certificate authority's row,
+the worker's broadcast is only a nudge to read the row
+(`keystore.adoptPki()`), and the worker sends it when it HOLDS the row,
+before the row commits. The front's read found the old branch, and the new
+one waited for the front's change-log pull, which under that run's load took
+nine seconds. The docs promise more than that: *Every branch is re-issued
+under the new Root in the same act* (`docs/v1.2.x/pki.md`), so this was a
+defect and not a contract the job had to wait out.
+
+**The fix is the settings catch-up's shape (`request_pool.js`,
+`SETTINGS_HEADER`) for a different row.** The act that replaces the Root
+AND rebuilds the process branch under it in the same act —
+`admin-ui/pki_admin.ts`'s `rebuildEveryScope()`, which both build-root and
+the HSM re-key of the Root run — calls `pki.listenerRootReplaced()` once
+the process branch is rebuilt. That tells the keystore's observer
+(`keystore.onListenerRootSaved()`), which `request_worker.ts`'s
+`installListenerRootMarker()` installs: it flags the answer of THAT request,
+found through its own async context (`currentResponse`, the revoking
+marker's arrangement), and that answer's `writeHead()` carries
+`x-sts-pool-listener-root`, the SHA-256 fingerprint of the Root the worker
+holds then. The front holds it (`holdForListener()`): it reads both rows
+from the store, runs one listener pass, and asks
+`listenerChainsTo(fingerprint)` — the Root held here IS that one, and
+`strandedListenerCertificates()` is empty — looking again every
+`LISTENER_HOLD_RETRY_MS` until `LISTENER_HOLD_MS` (20 s, under the 30 s
+branch fallback) runs out, when it forwards the answer anyway under
+`STS-WORKER-0060`. It never builds a branch: the pass is the
+`buildBranch: false` one. `tests/front_listener_hold.js` holds both halves.
+The header is one of `common/request_headers.ts`'s internal names.
+
+**Three things the first version got wrong (the review of #3103).**
+* **It held answers that had nothing to do with it.** The mark was a
+  process-wide count of saves of the service and process rows, so a token
+  or a SCIM write merely in flight beside a build-root, or an answer during
+  which `adoptPki()` re-asserted a stale copy, waited with it. Now only the
+  saving request is marked, and only when the Root `/pki/ca/service/root.cer`
+  would serve has changed: a branch, a re-assert or a CRL number marks
+  nothing, and a job's save has no answer to mark.
+* **Every held answer ran its own loop.** Answers held for one Root now
+  share ONE wait (`sharedListenerWait()`), as `catchUpOnSettings()` shares
+  one catch-up; one that joins late shares its deadline.
+* **The budget was read only between looks.** A store read that stalled
+  (`applyStoredChange()`'s own-write rounds, an untimed `loadKey()`) held a
+  look, and the answer, without limit, and `STS-WORKER-0060` was never
+  logged. Each step of a look is now bounded by the time left
+  (`withinMs()`, a timeout cleared when the step settles).
+
+**And two more the second review found.**
+* **A Root moved without its branch was marked.** The mark fired on any
+  save that changed the Root, so `import-ca` with a Root (which leaves every
+  branch under the old one and asks for a Rebuild) and `ensureRoot()`
+  building a missing Root inside a sign-in each waited the whole budget for
+  a chain nobody was building, and logged a false `STS-WORKER-0060`. Now
+  only the act that rebuilt the branch says so: `rebuildEveryScope()`, which
+  only `build-root` and the HSM Root re-key call, through
+  `pki.listenerRootReplaced()`.
+* **A rollback stamped the failed act's answer.** `restorePki()` of the
+  service row now CLEARS the mark (`observer(false)`), and an error answer
+  is never marked, so a failed build-root is answered at once.
+
+**And the third review took one of those fixes back and found one more.**
+* **THERE IS NO EARLY EXIT FOR "THE ROOT IS HERE AND ITS BRANCH IS NOT".**
+  The second round added one (three seconds of this process holding the
+  new Root while the stored process branch did not hang from it). That is
+  exactly the state `listenerAwaitsBranch()` describes as a Root published
+  ahead of its branch, the window this hold exists to wait out: a
+  `*process` read that lagged, answered pending or threw sent the answer
+  after three seconds, at debug, with the port still on the old chain,
+  which is #3102 again. Now that only an act that rebuilt the branch is
+  marked, a branch is always coming, so the guard had no case left. A wait
+  that does not converge runs the whole `LISTENER_HOLD_MS` and logs
+  `STS-WORKER-0060`, which is the truth.
+* **An answer held for a Root replaced AGAIN waited the whole budget** (two
+  build-roots, or a build-root and an HSM re-key, answered by two workers),
+  and logged a false `STS-WORKER-0060`. The wait now ends as SUPERSEDED, at
+  debug, when the Root this process holds after a look is neither the one
+  asked for nor the one held when the wait began (recorded per wait, since
+  the wait is shared by fingerprint) AND the listener chains to it
+  (`tls.heldRootFingerprint()`, `tls.listenerChainsTo()`). So a superseded
+  answer never goes out while the port is on a stale chain. One limit: if
+  this process already held the later Root when the wait began, it cannot
+  tell it from the old one, and the wait runs out as before.
+
+**What it does not cover is another NODE.** Each node re-issues its own
+listener when the two rows reach it through the change log, and no answer of
+this node passes through another node's front, so a client behind a balancer
+can still meet a node that has not caught up. Closing that would need every
+node to acknowledge a hierarchy before the answer, which nothing here does.
+
 ## THE SOCKETS THIS MODULE DOES NOT HOLD ARE TOLD TOO (2026-09-21)
 
 **`build-root` re-keyed the main port and the debugger and left two sockets
@@ -1242,6 +1417,26 @@ node name gets a key of its own (and is announced as a restart, from the
 service's last announcement); a changed `tls.selfSignedKeyBits` makes a new
 key; a start with no store makes a key per start.
 
+## THE LISTENER CERTIFICATE IS RENEWED WHILE THE PROCESS RUNS (#2220, 2026-11-25)
+
+`pki.start()` and the console's Renew re-issued the listener certificate over
+the same key once less than a third of its validity was left, and nothing
+else did, so a node that ran past that point without a restart presented a
+certificate nobody renewed. **`tls.server-certificate-renew` is a PER-PROCESS
+job** (`tls_server.js`, *THE LISTENER CERTIFICATE IS RENEWED WHILE THE PROCESS
+RUNS*), for this file's rule that a socket is one process's: every node's
+front process holds a leaf over its own listener key, so a cluster job would
+renew one node. It is registered in every process and off in a request
+worker. Its run goes through `request_pool.js`'s `reconcileTheListener({ renew:
+true })`, the one listener pass at a time, so a renewal never races a
+hierarchy reconcile on the socket, and the renewed bundle reaches the workers
+by the IPC path a rebuilt hierarchy already takes. The renewal is
+`pki.certifyRegistered({ repairBranch: false, renewWithinMs })` — the call a
+start makes, with `tls.serverCertificateRenewLeadDays` as a lead on top of the
+third (`pki.heldCertificateCurrent()`'s `renewWithinMs`) — and never builds a
+branch. `tls.serverCertificateRenewal` off is the way back.
+`tests/key_renewal.js` B holds it.
+
 ## WHAT THE SOCKET PRESENTS, ASKED FROM ANY PROCESS (2026-09-26, #248)
 
 The SAML identity provider's metadata publishes the certificate its back
@@ -1360,6 +1555,49 @@ is worse than an operator reading a red row. **A BLOCK OF THE FILE IT REFUSES IS
 LEFT OUT, NOT FATAL** (`STS-TLS-0057`): an expired CA in the file must not stop the
 service, and an anchor left out trusts less rather than more. `common/CLAUDE.md`
 (3dd) argues the mode.
+
+**TWO ANCHORS WITH ONE SUBJECT (#1242).** OpenSSL looks an issuer up by subject
+name, compared canonically, and narrows by the authority key identifier only
+when the certificate being verified carries one; it does not try the next
+same-name anchor when the signature fails. Which one it finds first is NOT
+promised (it follows the order of `ca`, which a restart rebuilds from the
+file, the directory and the Root in an order the store need not keep), so
+nothing here says "earlier" or "later". Two anchors share a subject when their
+canonical names are equal and their subject key identifiers do not tell them
+apart (either has none, or both the same); the add keeps both and warns with
+both fingerprints, the log line carries `STS-TLS-0064` (the warning does not:
+it names the caller's subject, so it is not fixed help text), and EACH row's
+`shadowedBy` names the other (the lowest fingerprint, when several share it).
+The candidates are every anchor a listener verifies against: the rows, each
+listener's own `trustAnchorsFile` and the service Root. The names and key ids
+are read by `common/crypto.js`'s `certificateLookupNames()`, whose name
+reading (`certificateNameRdns()`) `pki.js`'s `rdnsOfName()` asks too; this
+file parses no ASN.1.
+
+**THE HANDSHAKE PROMOTES ONLY A SELF-SIGNED ANCHOR, AND RE-ASKS WHAT OPENSSL
+MAY NOT HAVE REPORTED** (`recogniseInstalledAnchor()`). A refused client certificate is taken as
+verified only when it IS an anchor of that listener by fingerprint, is
+self-signed (names equal, signature verified under its own key), another
+anchor of that listener has its subject with a different fingerprint, OpenSSL's
+error is `DEPTH_ZERO_SELF_SIGNED_CERT`, `CERT_SIGNATURE_FAILURE` or
+`SELF_SIGNED_CERT_IN_CHAIN`, and `crypto.js`'s `presentedAnchorProblem()` finds
+nothing: node reports ONE error of the chain, so the sslclient purpose
+(extendedKeyUsage naming `clientAuth` when present, keyUsage holding
+digitalSignature or keyAgreement when present), the validity and unhandled
+critical extensions are asked again. **`UNABLE_TO_VERIFY_LEAF_SIGNATURE` was in
+that list until the review of #1994 and must not come back**: it is what an
+Intermediate installed alone, or an outside authority's end entity installed
+alone, gets, and promoting it made any such anchor an identity for whoever held
+its key — certificate sign-in, `/xacml/pep/*`, RFC 8705. "Self-signed" is not
+node's `checkIssued(self)`, which refuses a self-signed end entity whose
+keyUsage lacks keyCertSign; `certificateSelfSigned()` says why.
+
+**`peerChainOf()` makes a leaf its own issuer only when it is a self-signed
+anchor.** Any other anchor presented as a leaf walks like any leaf, so the path
+rules, `holdPeer`, revocation and the curve check see its real issuer. A
+certificate a shadowed anchor issued stays refused while both are installed;
+two anchors whose subject key identifiers differ are a rollover: no warning,
+and both verify. `tests/tls_same_subject_anchors.js` holds all of it.
 
 ## THE PROTOCOL POLICY, AND THE BIND ADDRESS
 
@@ -1570,6 +1808,20 @@ Pooling settings on each HTTP/HTTPS listener tab."
   an environment variable, and `deploy/aws/` passes
   `STS_TLS_SESSION_TIMEOUT_S` instead.
 
+## AND WHAT THIS SERVICE OFFERS WHEN IT DIALS (#2406, 2026-12-01)
+
+The outbound side mirrors this section's names: an outbound TLS profile
+carries `minVersion`, `disableTls12`, `ciphers`, `tls13CipherSuites`,
+`pqcOnly`, `groups` and `signatureAlgorithms`, each held to the listener row
+of the same name, and the built-in `forward-secret` profile takes the
+DEFAULTS of `tls.ciphers` and `tls.signatureAlgorithms`, never their values.
+**A change to one of those rows' defaults therefore changes what every
+product process offers outbound too** — that is intended (one BCP 195 list),
+and the outbound guard's A6 holds the TLS 1.2 list to four ECDHE AES-GCM
+suites. A listener-only parameter in a profile is refused (`STS-TLS-0083`).
+The profiles, the rules and the gate are `common/CLAUDE.md`'s
+*`outbound_tls_profiles.ts`*; the tab is Listeners → Outbound TLS.
+
 ## THE LISTENERS' POLICY (#423, 2026-10-02)
 
 rcbj asked for:
@@ -1582,7 +1834,7 @@ rcbj asked for:
 
 The settings are drawn, all on Server configuration → Listeners
 (`admin-ui/listeners_admin.ts`), along with the TLS group that moved there
-from this page and, since #472, the Custom listeners group. `docs/tls.md` has
+from this page and, since #472, the Custom listeners group. `docs/v1.2.x/tls.md` has
 the table.
 
 * **A POLICY PER LISTENER, FROM ONE FUNCTION.** `policyFor(kind, realmId)`
@@ -1672,6 +1924,64 @@ things in this module's policy, all fixed here.
   TLS 1.3. Nothing in `spiffe/` walks the chain.
   `tests/tls_protocol_policy.js` C holds the guard in a child process: the
   leaf, the issuer, and a chain read whole.
+* **A CLIENT CHAIN SIGNED OVER A 224-BIT HASH (#3070, 2026-12-19, ASVS
+  5.0.0 11.4.3).** OpenSSL checks a client chain's signatures at its default
+  security level, 1, which allows SHA-224's 112 bits; level 2 does too, and
+  level 3 would refuse RSA-2048 and change every listener's own handshake.
+  `sigalgs` narrows what the handshake signs, not what OpenSSL accepts inside
+  a chain. So the curve guard's handler calls `demoteWeakHashChain()` on the
+  chain it has just read: in product (`mode.usesBrokenAlgorithms()` false),
+  a certificate of it but a self-issued top signed over SHA-224 or SHA3-224
+  (`crypto.certificate224BitSignature()`, read from the DER by hand) makes the
+  connection UNVERIFIED — `authorized` false, `ERR_STS_WEAK_SIGNATURE:`,
+  `STS-TLS-0104`, an audit row — and leaves it open, as `holdToPathRules()`
+  does. It runs first among the hold's readers, so the paranoid door
+  (`holdPeer()`) sees an unverified connection and asks nothing. That door
+  was not used because it runs on LDAPS and the debugger only under paranoid
+  PKI mode, and `pathRuleProblem()` also judges outbound and signer chains.
+  **A resumption hands over the leaf alone**, so the demotion is written as
+  `revocationStatus.rememberGuardVerdict(leaf, false)` and a resumed session
+  of it is demoted as `STS-TLS-0058`, on any node (#3082, next bullet).
+  `spiffe/spiffe_auth.ts` asks the leaf itself (`STS-SPIFFE-0160`) and
+  `common/forwarded_client_certificate.ts` the forwarded chain, because
+  neither passes this guard. `tests/tls_weak_hash_client_chain.js` holds all
+  of it.
+  **ONE SETTING ADMITS SUCH A CHAIN IN PRODUCT (#3081, rcbj 2026-12-20)**:
+  `tls.acceptSha224ClientCertificates`, off by default in every mode, for a
+  partner whose CA cannot re-issue yet. It is read in ONE place,
+  `crypto.admit224BitClientSignature()`, which all three doors ask before
+  they refuse a link, so it cannot open one door and leave another shut. A
+  link it admits is logged as weak (`STS-TLS-0105`) once per certificate
+  and process, keyed by the certificate's SHA-256 in a bounded per-process
+  set (`WEAK_HASH_ADMITTED_ENTRIES`): once, so a partner's every connection
+  is not a line, and never silently. Development never asks it.
+* **A RESUMED SESSION MEETS THE CHAIN GUARDS' VERDICT ON ANY NODE (#3082,
+  rcbj 2026-12-20).** Both guards above, the hash guard and #212's curve
+  guard, ask the whole chain at a full handshake and cannot at a resumption,
+  and the main port and LDAPS share the cluster's ticket key, so the next
+  connection may resume on a node the demotion's row has not reached.
+  `holdChainGuardVerdict()` makes the verdict a precondition, because
+  neither alternative exists in node: a session carries no data of the
+  server's own (no `SSL_SESSION_set1_ticket_appdata()`), and a ticket is
+  resumed inside OpenSSL with no event to refuse it in. Every full
+  handshake OpenSSL verified writes the guards' verdict on the leaf's
+  `tls.presentedChains` row (`rememberGuardVerdict()`: false on a demotion
+  or a curve refusal in every mode, true in product); a resumption recorded
+  false is demoted in every mode; and in product, outside paranoid PKI
+  mode, a resumption with NO record here is marked `stsResumedGuardPending`
+  and settled by `awaitResumedChain()` before any request is read
+  (`common/app.js` on the main port and the custom listeners,
+  `holdConnectionsOn()` on LDAPS and the debugger's, which does that much
+  even out of force), demoted unless `true` arrives within
+  `tls.resumedChainWaitMs`. **The verdict is a field of its own (`guards`),
+  never paranoid mode's `held`**: that is the path rules' verdict, and
+  writing it here let a session made before paranoid mode was turned on
+  resume as held. A `true` is written only for a chain OpenSSL verified,
+  last write wins between two chains of one leaf (either is an authentic
+  leaf), and eviction or expiry reads as no record, so the failure mode is
+  a demoted connection, never a trusted one.
+  `tests/tls_resumed_chain_guards.js` holds it with two listeners sharing a
+  ticket key and the row withheld.
 * **`tls.groups`**: the key-exchange groups, as OpenSSL tuples. The three
   post-quantum hybrids come first, then X25519 and P-256, then X448, P-384
   and P-521. Node's `auto` offered one hybrid of the three, plus ffdhe2048
@@ -2058,7 +2368,7 @@ refuses any other realm's path on a realm's listener (STS-TLS-0041), and its
 listener (STS-TLS-0047); `common/request_pool.js` carries the id to a worker
 in a header it strips from the client first. Which application is where, and
 where URLs are built, is `common/CLAUDE.md`'s (*Hosted applications and the
-listeners they are on*); `docs/listeners.md` is the operator's half.
+listeners they are on*); `docs/v1.2.x/listeners.md` is the operator's half.
 
 ## MONITORING → TLS CONNECTION, AND NO OPEN DOOR (#597, 2026-10-12)
 
@@ -2169,7 +2479,9 @@ functions `GET /tls/sign-in` runs:
   verdict, then those two functions, answering the holder (with
   `recordVerification()`, the #127 identity verification `GET /tls/sign-in`
   records once its session starts) or a refusal with its STS-AUTHN-0463..0466
-  code and an English sentence for the screen.
+  code and a sentence for the screen — a `refusals.authn.certificate*`
+  catalog sentence (#2006), English to every text reader, which the screen
+  draws in its own language (the PIV card-auth refusal is still text).
 * **TWO DIFFERENCES, BOTH FORCED.** The realm is the PENDING SIGN-IN'S, not
   the certificate's — the protocol that sent the person decided it — so
   `tls_client_certificates.checkSocket()` refuses a certificate from another
@@ -2202,18 +2514,255 @@ module's:
 * **`certificatePeer()` READS NO NAME OFF THE CERTIFICATE.** It answers only
   the gate's `username`; with no accepted identity it refuses, naming the CN in
   the sentence and nothing else. An outside issuer could write anybody's CN.
-* **THE HANDSHAKE NO LONGER RECORDS AN OUTSIDE CERTIFICATE.**
-  `recordClientCertificate()` returns before recording when `!issuedHere`: it
-  used to file the subject and the observer SEEDED `cn=<CN>,ou=users` through
-  `certificatePlan()` — an entry made out of a name somebody else's authority
-  chose. A handshake has no realm to look the stored entry up in, so the door
-  that signs the holder in records the authentication instead. The connection
-  page (`/admin/tls-connection`) still calls `issuedIdentityOf()` WITHOUT
-  `stored`: it describes what arrived, and reports an outside certificate as
-  `issuedHere: false` as before.
+* **THE HANDSHAKE RECORDS THE MAPPED PERSON.** `recordClientCertificate()`
+  passes `presented` as `gated.username`, and the RFC 4514 subject stays in
+  the note and in `detail.application` (an application's
+  `oauthTlsClientAuthSubjectDn`). Filing the subject made `identityOf()` keep
+  that DN whole, so Directory → Users → Authentication attempts for the
+  username listed nothing while the info line said the certificate
+  authenticated. An outside certificate is recorded only when
+  `issuedIdentityOf(socket, { stored: true })` names exactly one person, and
+  then under that username with no certificate object — passing the subject
+  still seeded `cn=<CN>,ou=users` through `certificatePlan()`. The lookup is
+  the ambient realm, the default realm at a handshake, which has no request;
+  a certificate stored only in another realm stays the door's. Nothing
+  stored, stored twice, or stored on an application is still not recorded
+  here. The connection page (`/admin/tls-connection`) still calls
+  `issuedIdentityOf()` WITHOUT `stored`: it describes what arrived, and
+  reports an outside certificate as `issuedHere: false` as before.
+* **AN OUTSIDE PIV OR CAC CARD (#1955 P2, D8)** reaches `storedIdentityOf()`
+  as any outside certificate does, and is answered by its card UUID when no
+  entry stores it (`common/CLAUDE.md` 3ag argues the mapping): this module
+  changes nothing for it, and its refusals are the same `NOT_STORED` /
+  `STORED_TWICE` with the same codes. **A `piv-card-auth` certificate is
+  refused at both sign-in doors** (`cardAuthRefusalOf()`, `STS-PIV-0013`) by
+  `startCertificateSessionIn()` and `screenCertificateHolder()` unless
+  `piv.cardAuthSignIn`: its key needs no PIN.
 * **WHAT HAS NO IN-PROCESS TEST**: a stored outside certificate over a real
   HTTP request to `/tls/sign-in` is held only by the protocol jobs that
   present one (`sts_tls_connection`, `sts_main_port_pooling`,
   `sts_global_logout`), which need a stack; they were not run in #1061's
   session.
 
+## A CERTIFICATE SIGN-IN ON A LISTENER OF ITS OWN, AND A PROXY'S CERTIFICATE (#2012, 2026-11-23)
+
+`common/CLAUDE.md` 3dh has the profiles, the bindings and the revocation
+requirement; what is this directory's:
+
+* **THE HANDOFF, `tls/certificate_handoff.ts` (rcbj: an option, OFF by
+  default, `certSignIn.handoff`).** The screen's certificate offer (#1051)
+  reads the certificate on the SCREEN's connection, so the listener the screen
+  is on must ask every connection for one, and a browser holding a smart card
+  then prompts whoever came to type a password. The handoff moves the ask to
+  one request: the view's `certificate.handoff` links to
+  `/authn/certificate/continue?h=<id>`, the new `certificate-sign-in` hosted
+  application (`common/hosted_applications.js`, prefix `/authn/certificate`,
+  longer than `/authn` and so found first), which an administrator maps to a
+  custom listener whose `clientAuth` asks for a certificate. With
+  `tls.mainPortDisableOptionalClientCertificate` on, the main port then asks
+  nobody.
+* **WHAT IT ASKS IS `screenCertificateHolder()`**, the screen's own door, in
+  the pending sign-in's realm (the link carries the realm prefix): revocation
+  and the realm's requirement, the identity gate, every profile, the
+  card-authentication refusal. Its answer is written on the handoff row, with
+  `verificationFacts` (the #127 facts the screen's `recordVerification()`
+  needs, which a closure cannot carry across processes), and the browser goes
+  back to `/authn/login?authn=<id>` — a Location `step_address.hide()` moves
+  into the fragment in product, as every redirect to the screen is.
+* **BOUND TO THE BROWSER ON BOTH LEGS.** The handoff row names the pending
+  sign-in AND the `sts_session` the view was drawn for. `continue` refuses
+  another session (403, STS-TLS-0075), so a link sent to somebody else cannot
+  attach their certificate to the sender's sign-in; the act takes the answer
+  only for its own pending sign-in and session, once (`resultFor(…, true)`).
+  The cookie must reach the listener, which is why the application is
+  `session: true`: `listener_map.js`'s D3 rule then refuses a mapping onto a
+  host the cookie does not reach. The rows are `tls.certificateHandoffs`, a
+  `realms.map()` kept and expiring like `authn.pending` (five minutes), cell
+  tier with it.
+* **A DIRECT NAME DOES NOT WIDEN THE COOKIE (#1342).** `global.mtlsBaseUrl`
+  is another host. The session cookie stays host-only: nothing here sets
+  `authn.cookieDomain`, and a `__Host-` cookie cannot carry a `Domain`.
+  The browser certificate control is offered only when `certSignIn.handoff`
+  is also on. The base alone publishes the aliases (`oauth-oidc/CLAUDE.md`,
+  3an) and does not show the control. The switch's default stays false.
+* **CROSS-HOST, TWO FLOWS, THE SAME STORE.** The store stays
+  `tls.certificateHandoffs`. No new timer. Cell placement gains artifact
+  rows for continue, accept and holder (query `h`, `browser` false). The
+  `POST /tls/sign-in` handler row is unchanged.
+* **FLOW A.** The pending view carries `handoffAction` and a proof
+  (`Cache-Control: no-store`). `POST /authn/certificate/continue?h=` takes
+  the proof in the body and no cookie. The claim is taken before any
+  await. The 303's fragment is `certcont` and `h` (product also `authn=`).
+  Never fragment keys `c` or `t`. A proof that does not match is HTTP 400
+  `STS-TLS-0093` and the row is not consumed. A continue from an address in
+  `global.edgeProxies` is HTTP 403 `STS-TLS-0094`. A lost handoff stays
+  `STS-TLS-0074`. Accept uses `resultFor` (the cookie's `sid` and the
+  pending id).
+* **FLOW B.** `navigationToken` is never on `GET /tls/sign-in`. It is on
+  `GET /authn-api/pending` with no id only when the base is set and
+  `certSignIn.handoff` is on. It is an HMAC, not cell-stamped. A
+  same-origin fetch of `GET /tls/sign-in` stays `STS-TLS-0059`. A client
+  that omits `Sec-Fetch-*` is answered `mtls_sign_in` and no token when
+  the base is set. A document navigation with no certificate, while the
+  base is set, answers 303 to the pinned `/authn/login` with an empty
+  query and an empty fragment. A document navigation with a verified
+  certificate starts the session on the direct host and answers 303 with
+  fragment `certxfer` and `h`. `POST /tls/sign-in` takes the navigation
+  token. A dead token is HTTP 400 `STS-TLS-0095` (the code is not in the
+  body). An edge peer is 403 `STS-TLS-0094`.
+* **THE TRANSFER IS THE ARRIVAL BROWSER'S (#2478).** Without a binding,
+  a `certxfer` link minted on the attacker's own certificate and sent to a
+  victim signed the victim in as the attacker: a login CSRF. So the
+  navigation token is minted only for a request carrying a session cookie
+  (`authn.certificateNavigation(req)`), and carries `a`, a keyed digest
+  (`keystore.keyedDigest('mtls-arrival', sid)`) of that session's id — not
+  the id. `POST /tls/sign-in` hands the digest to `beginDirectTransfer()`,
+  which stores it on the row as `arrival`; a navigation with no digest
+  mints no transfer, is logged as `STS-TLS-0098` and goes back to the
+  screen. Holder and accept compare the digest of the CALLER's session to
+  the row's in constant time and refuse a mismatch, or a row with none
+  (a row a build before #2478 minted), with 403 `STS-TLS-0098`, before any
+  claim, so a refusal burns nothing. A failure after the certificate was
+  placed is a 500 `STS-TLS-0101` and releases the token's claim, rather
+  than a promise with no rejection handler.
+* **HOLDER AND ACCEPT.** `POST /authn/certificate/holder?h=` returns
+  `{ name }` and does not consume the row. `POST /authn/certificate/accept?h=`
+  completes it. An Origin other than the pinned public issuer, or a CSRF
+  token that is not the arrival session's, is HTTP 403 `STS-TLS-0097`.
+  Flow B's `certxfer` row names the direct-name session in `sid`. Accept
+  refuses when that `sid` is the arrival session; otherwise it replaces
+  `sts_session` with a new handle for that session and calls
+  `setAffinityOnAnswer` on the same response. It does not call
+  `startSession()` on the arrival row. The script strips `certcont`,
+  `certxfer` and `h` with `replaceState` before `pageQuery`. Nothing is
+  redeemed on arrival. `certxfer` wins over `navigationToken`. The claim
+  is synchronous (`claimIssued`) and re-checked after every await
+  (`stillClaimed`): of N parallel accepts of one row exactly one wins and
+  the rest are `STS-TLS-0074` — `tests/mtls_direct_name.js` holds it,
+  forty barrier-started rounds of eight.
+* **AN EDGE PEER PRESENTS NO CERTIFICATE.** A request whose peer is in
+  `global.edgeProxies` gets an empty client-certificate view:
+  `req.socket.getPeerCertificate` answers empty. `common/app.js` installs
+  it after the RFC 9440 adopter and before the request pool, so the
+  snapshot a worker is handed is already empty. `global.trustedProxies`
+  alone does not. An edge is not an RFC 9440 adopter. A pin that would
+  have matched is logged once as `STS-TLS-0096`. No `Client-Cert` header
+  is trusted through CloudFront. A bound token presented at the public
+  name is still `STS-OAUTH-0091`.
+* **RFC 9440, `common/forwarded_client_certificate.ts`.** From a proxy named by
+  its certificate AND its address, the request's `req.socket` is a view of the
+  real one answering the forwarded certificate, so every door here —
+  `/tls/sign-in`, the screen, RFC 8705, SCIM, XACML — reads it without a line
+  changed, and none can read the PROXY's certificate as a person's. An
+  address in `global.edgeProxies` is never that proxy (#1342). Installed
+  in `common/app.js` above the request pool, so `request_pool.js`'s `peerOf()`
+  hands a worker the forwarded leaf and its built chain.
+* **THE REVOCATION REQUIREMENT** is in `certificateRefusal()`, after the
+  revoked refusal and before the identity gate, as `refusedOnRevocation` with
+  `revocationRequired` — `GET /tls/sign-in` marks STS-TLS-0071, the screen
+  answers its STS-AUTHN-0464.
+* **WHAT HAS NO TEST**: the handoff with a real browser (its certificate
+  chooser and PIN prompt; rcbj tests those with a physical card), and a
+  request through a real TLS-terminating proxy. The handoff over two real
+  listeners is `tests/protocol/sts_cert_handoff.js` (#2081): a realm's own
+  listener on 8099 asking for a certificate, `certificate-sign-in` mapped to
+  it, the screen's link, the 303 back, the act on the main port, and the
+  refusals.
+
+## A SMART CARD OR NOT (#2031, 2026-11-23)
+
+`smartCardOf(cert, gated, amr)` answers `{ smartCard, cardAuth }` from
+evidence only (`common/CLAUDE.md` 3bd, *The smart-card rows*). Both sign-in
+doors ask it: `startCertificateSessionIn()` puts it on the session's
+credential, `screenCertificateHolder()` on its answer (and the handoff row
+carries it), so the authentication policy's `smartCard` or `certificate` row
+is asked for the kind the certificate is. `cardAuthRefusalOf()` is unchanged;
+the rule it asks now reads the policy's `smartCardCardAuth` row.
+  `tests/certificate_binding.js` holds both in process over stubs; no protocol
+  job binds a second listener for it yet.
+
+## LDAPS PRESENTS EVERY CERTIFICATE, AND EVERY LISTENER COUNTS ITS KEY EXCHANGE (#2220, 2026-11-25)
+
+* **636 serves what the main port serves.** The ldapjs fork's constructor
+  refuses anything but a string or a Buffer for `certificate`, so LDAPS is
+  built with the first certificate and its context replaced at once with
+  `clientTruststoreOptions()`'s parallel `key`/`cert` arrays — through
+  `trustClientCertificatesOn()`'s callback (which until #2220 answered the
+  first certificate alone, so `applyAnchors()` put RSA back on every
+  truststore change) and `rekeyLdaps()`. No change to the fork.
+* **`tls/key_exchange.ts` counts the group each handshake negotiated**,
+  per listener (`main`, `ldaps`, `debugger`, `custom:<id>`), installed beside
+  `alert_close.ts` on each. The server side has no `getEphemeralKeyInfo()`
+  (null on a server socket), so the group is read from `getSession()`:
+  OpenSSL's SSL_SESSION DER carries `kex_group` under [19], the IANA code
+  point the ServerHello named. An encoding that is OpenSSL's, read
+  defensively: anything else is `unknown`, never a failure. The counts are
+  the front process's, so `GET /admin-api/tls/key-exchange` is in
+  `request_pool.js`'s NEVER_DISPATCHED, and under `/admin/tls` for
+  `admin_scope.ts` (a realm's token is refused it). `/admin/crypto-metadata`
+  composes it; `connectionView()` adds `connection.keyExchange`.
+  `tests/tls_pq_listeners.js` holds both halves.
+
+## OCSP STAPLING ON EVERY LISTENER (#2254, 2026-11-25)
+
+**Every listener this process holds answers `status_request` with a staple**
+— the main port and every custom listener (`server.js`), LDAPS
+(`ldap/ldap_server.js`) and the debugger (`debugger/debugger_server.ts`),
+each through `tls/ocsp_stapling.ts`'s `install()` beside `key_exchange.ts`'s.
+**A new listener owes that line**, as it owes `onServerCertificateChange()`.
+`tls.ocspStapling` decides (`auto` is `mode.staplesOcsp()`: product). The
+module's header argues it in full; what is easy to get wrong:
+
+* **The staple is the responder's own answer.** `pki_revocation.stapleFor()`
+  builds an OCSP request for the leaves and answers it with `answerOcsp()`,
+  the function `/pki/ocsp/{scope}/{ca}` uses — same signer through
+  `common/crypto.js`, same register and catch-up, same `nextUpdate`. No
+  second reading of "is this revoked" exists to drift.
+* **node names the context's LAST certificate**, not the one OpenSSL then
+  selects for the client (seen with `rsa,ml-dsa-65`, node 22 and 24), so a
+  staple carries one SingleResponse per leaf `presentedCertificatePems()`
+  lists under the same issuer. A staple for the event's certificate alone
+  would be the wrong answer to every client handed the other leaf.
+* **Per process, keyed by (certificate, issuer) fingerprints.** A renewed
+  certificate (#2220's job, a custom listener's `renewDue()`) is a new key and
+  is made at its first handshake; `onServerCertificateChange()` drops the lot;
+  a revocation in this process re-makes at once. Bounded at 64, LRU at the
+  insert.
+* **`tls.ocsp-staple-refresh` is per process** (this file's rule: the socket
+  is one process's), every quarter of `pki.crlLifetimeMinutes`, 30 s – 15
+  min, and RE-MAKES every staple each run rather than only near its
+  `nextUpdate`: it is one signature per distinct leaf set, and it is what
+  carries a revocation made in a worker or on another node to the staple.
+* **Never an error to node's callback** — node fails the handshake on one.
+  A making slower than three seconds (one `setTimeout`, not a chain) lets the
+  handshake go unstapled; a failure keeps a still-current staple, is logged
+  when it starts (`STS-TLS-0079`) and when it ends, and is retried by a
+  handshake at most once a minute. A staple saying `revoked` is logged once
+  (`STS-TLS-0080`).
+* **An outside authority's certificate is not stapled, by choice**: no AIA
+  fetch on the front process's listener path, and a supplied certificate is
+  left alone (*A SUPPLIED CERTIFICATE IS LEFT ALONE*, above). No TLS Feature
+  (must-staple) extension is issued either.
+
+`tests/tls_ocsp_stapling.js` holds it as handshakes verified by
+`openssl ocsp`: each listener kind, TLS 1.2 and 1.3, the ML-DSA leaf's
+answer, revoked after a refresh, the setting off, the job, and a responder
+that throws or never answers. **tlsfuzzer's `test-ocsp-stapling` follows the
+setting (#2265)**: `sts_tlsfuzzer` works out from `tls.ocspStapling`,
+`global.mode`, `tls.certificateFile` and whether the certificate is
+self-signed (no issuer, so never stapled) whether the main port and LDAPS
+staple (`tests/protocol/tlsfuzzer_kit.js` `staplesOcsp()`, held to
+`OcspStapling.enabled()` by `tests/tlsfuzzer_plan.js`), and passes
+`--no-status` only where they do not — so a change to what `auto` means
+owes the same change there.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`TlsProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

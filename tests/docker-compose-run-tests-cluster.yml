@@ -118,9 +118,32 @@ services:
       sts2:
         condition: service_healthy
 
+  # THE COMPANION'S PUBLIC ADDRESS OF THE SERVICE (2026-11-20, run #607): the
+  # balancer, as every node's STS_PUBLIC_BASE_URL is. `/pep-app` dials only
+  # the origins COMPANION_STS_URL and COMPANION_STS_PUBLIC_URL name
+  # (companion/pep_app_identity.js), and in this mode the PEP's PDP URL —
+  # what sts_xacml_remote_pep hands it — is `sts-lb`'s.
+  companion:
+    environment:
+      - COMPANION_STS_PUBLIC_URL=${STS_PUBLIC_BASE_URL:-https://sts-lb:8081}
+
   xacml-pep:
     environment:
       - PEP_PDP_URL=https://sts-lb:8081/realm/${XACML_PEP_REALM:-pep-e2e}
+    depends_on:
+      sts-lb:
+        condition: service_started
+
+  # THE REMOTE PEP CLUSTER'S TWO MEMBERS (2026-11-16), when the launcher
+  # turns their `pep-cluster` profile on: through the balancer like the PEP
+  # above. The launcher hands them XACML_PEP_CLUSTER_PDP_URL naming `sts-lb`
+  # in this mode; this adds the start order the base file has no line for.
+  pep-cluster-1:
+    depends_on:
+      sts-lb:
+        condition: service_started
+
+  pep-cluster-2:
     depends_on:
       sts-lb:
         condition: service_started
@@ -134,11 +157,19 @@ services:
     environment:
       # tools/fresh-connections.js, sts_cluster_alternation.js and
       # run-report.js's bulk lane — the mode names all three (modes.sh); the
-      # base file has no line to carry them.
+      # base file has no line to carry them. STS_TEST_NODE_URLS is each
+      # node's main port ALONE through the balancer (haproxy.cfg,
+      # node_a_https and node_b_https, #3019): a node refuses a connection
+      # that comes around the balancer while PROXY protocol v2 is on.
       - STS_TEST_FRESH_CONNECTIONS=${STS_TEST_FRESH_CONNECTIONS:-1}
       - STS_TEST_CLUSTER_NODES=${STS_TEST_CLUSTER_NODES:-2}
-      - STS_TEST_NODE_URLS=${STS_TEST_NODE_URLS:-https://sts:8081,https://sts2:8081}
+      - STS_TEST_NODE_URLS=${STS_TEST_NODE_URLS:-https://sts-lb:18081,https://sts-lb:28081}
       - STS_TEST_BULK_LAST=${STS_TEST_BULK_LAST:-1}
+      # The cluster restarted part way through the run (2026-11-18): how
+      # many times, and the directory the launcher's broker answers in
+      # (run-tests.sh, clusterRestartBroker(); tools/cluster-restart.js).
+      - STS_TEST_RESTART_POINTS=${STS_TEST_RESTART_POINTS:-0}
+      - STS_TEST_RESTART_DIR=${STS_TEST_RESTART_DIR:-}
       # THE DEFAULT REALM'S SPIFFE SOCKETS ARE NODE A'S (2026-09-21), for the
       # reason in this file's header — node B adds no SPIFFE address, so the
       # balancer carries neither port and sts_spiffe_grpc.js dialled

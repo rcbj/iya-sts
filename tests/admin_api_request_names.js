@@ -21,7 +21,12 @@
 //   C. The wrapper, through the route table: both refusals on a route with
 //      and without declared parameters, and a declared value still passing.
 //   D. Every `x-sts-` name in the service's source is accepted.
-//   E. The console asks an operation only what it declares.
+//   E. The console asks an operation only what it declares; C checks every
+//      operation a console page composes against the route table.
+//   F. A family of names declared as one exploded object (#3025): each
+//      authority's list on `GET /admin-api/pki` (`ca-<scope>-<ca>-issuedq`
+//      and the like) is accepted and typed by its pattern, a near miss is
+//      still refused, and the console forwards the family.
 // ===========================================================================
 
 const childProcess = require('child_process');
@@ -32,6 +37,7 @@ const path = require('path');
 const log = require('bunyan').createLogger({
   name: 'admin_api_request_names',
   level: process.env.STS_LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -76,7 +82,7 @@ function childMain() {
     const handlers = {};
     api.ROUTES.forEach(function (entry) {
       entry.handler = function (req, res) {
-        res.status(200).send('handled');
+        res.status(HttpStatus.OK).send('handled');
       };
     });
     api.registerRoutes({
@@ -91,7 +97,7 @@ function childMain() {
     const call = function (key, query, headers, action) {
       return new Promise(function (resolve) {
         const res = {
-          locals: {}, statusCode: 200,
+          locals: {}, statusCode: HttpStatus.OK,
           status: function (s) {
             this.statusCode = s;
             return this;
@@ -133,6 +139,20 @@ function childMain() {
     report.rows.internal = await call(noParameters, {},
       { 'x-sts-pool-protocol-worker': '1', 'x-sts-ldap-drop': 'a',
         'sec-ch-ua-new-hint': '?1', dpop: 'proof' });
+    // EACH AUTHORITY'S LISTS (#3025): names that are a pattern, declared
+    // as GET /admin-api/pki's exploded `revocationLists`.
+    const pki = 'GET /admin-api/pki';
+    report.rows.pkiSearch = await call(pki, {
+      'ca-default-assertions-issuedq': 'pki-revocation-x',
+      'ca-default-assertions-orphansq': 'superseded',
+      'ca-process-tls-issuedPage': '2',
+      'ca-default-assertions-orphansPage': '1', rows: 'shown' });
+    report.rows.pkiPageWord = await call(pki,
+      { 'ca-default-assertions-issuedPage': 'abcSECRET' });
+    report.rows.pkiNearMiss = await call(pki,
+      { 'ca-default-assertions-issuedx': '1' });
+    report.rows.pkiUpper = await call(pki,
+      { 'ca-DEFAULT-assertions-issuedq': 'x' });
     report.rows.postUnknown = await call('POST /admin-api/encryption/:action',
       { sts_garbage: '1' }, {}, 'rotate');
     report.rows.postHeader = await call('POST /admin-api/encryption/:action',
@@ -172,6 +192,48 @@ function childMain() {
       });
       return drift;
     })();
+    // WHAT A PAGE COMPOSES IS ASKED BY THE NAMES ITS OPERATION DECLARES
+    // (run 45371668724): the users drill asked
+    // `/admin-api/hardware-tokens/oath` for `oq`, the central page's own
+    // name, where the operation takes `q`. Every drill answered 400 on its
+    // OATH tokens sub-tab, and the crawl that saw it did so only when that
+    // answer happened to arrive last.
+    report.rows.composedNames = (function () {
+      const pages = require(ROOT_DIR + '/admin-ui/web_pages');
+      const WebPages = pages.WebPages || pages;
+      const problems = [];
+      WebPages.PAGES.forEach(function (page) {
+        if (!page.compose) {
+          return;
+        }
+        const query = {};
+        Object.keys(page.composeWhen || {}).forEach(function (member) {
+          page.composeWhen[member].forEach(function (name) {
+            query[name] = 'x';
+          });
+        });
+        WebPages.composeRequests(page, query).forEach(function (one) {
+          const bare = String(one.operation).split('?')[0];
+          const route = api.ROUTES.filter(function (entry) {
+            return entry.method === 'GET' && entry.path === bare;
+          })[0];
+          if (!route) {
+            problems.push(page.path + ' composes ' + bare +
+                          ', which is no GET row');
+            return;
+          }
+          Object.keys(one.params).forEach(function (name) {
+            const has = (route.parameters || []).some(function (p) {
+              return p.in === 'query' && p.name === name;
+            });
+            if (!has) {
+              problems.push(page.path + ' asks ' + bare + ' for ' + name);
+            }
+          });
+        });
+      });
+      return problems;
+    })();
     report.rows.queryNames = api.operationSummaries('all')
       .filter(function (row) {
         return row.method === 'GET';
@@ -201,7 +263,10 @@ function loadReport() {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
                                   RN_ROOT: ROOT, RN_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT
@@ -266,6 +331,29 @@ function queryRules(t) {
   t.check(!unknown.ok && unknown.problem === 'unknown',
           'a query name matches a parameter exactly, and only `in: query`',
           JSON.stringify(unknown));
+  // A FAMILY OF NAMES (#3025): one object parameter, exploded into the
+  // query, whose `patternProperties` say which names and what each holds.
+  const family = [{ name: 'lists', in: 'query', style: 'form',
+    explode: true, schema: { type: 'object', additionalProperties: false,
+      patternProperties: { '^ca-[a-z]+-page$': { type: 'integer' },
+                           '^ca-[a-z]+-q$': { type: 'string' } } } }];
+  const inFamily = function (query) {
+    return closedSets.checkQueryDeclared(family, query);
+  };
+  t.check(inFamily({ 'ca-one-page': '2', 'ca-two-q': 'text' }).ok,
+          'F. a name a pattern matches is declared', '');
+  const typed = inFamily({ 'ca-one-page': 'abc' });
+  t.check(!typed.ok && typed.problem === 'type' &&
+          typed.field === 'ca-one-page',
+          'F. and holds the type that pattern gives it', JSON.stringify(typed));
+  const missed = inFamily({ 'ca-one-pages': '2' });
+  t.check(!missed.ok && missed.problem === 'unknown',
+          'F. a name no pattern matches is not', JSON.stringify(missed));
+  const unexploded = closedSets.checkQueryDeclared([Object.assign({},
+    family[0], { explode: false })], { 'ca-one-page': '2' });
+  t.check(!unexploded.ok && unexploded.problem === 'unknown',
+          'F. an object that is not exploded declares no names of its own',
+          JSON.stringify(unexploded));
   log.debug("Leaving queryRules().");
 }
 
@@ -313,7 +401,7 @@ function wrapper(t) {
   }
   const r = report.rows;
   const refused = function (row, name, code) {
-    return row.status === 400 && row.code === code &&
+    return row.status === HttpStatus.BAD_REQUEST && row.code === code &&
            row.body.indexOf(name) >= 0 &&
            row.body.indexOf('STS-') < 0;
   };
@@ -329,16 +417,16 @@ function wrapper(t) {
           r.wrongType.body.indexOf('abcSECRET') < 0,
           'a wrong-typed value is refused, and not echoed',
           JSON.stringify(r.wrongType));
-  t.check(r.declared.status === 200 && r.declared.body === 'handled',
+  t.check(r.declared.status === HttpStatus.OK && r.declared.body === 'handled',
           'a declared value reaches the operation', JSON.stringify(r.declared));
-  t.check(r.emptyDeclared.status === 200,
+  t.check(r.emptyDeclared.status === HttpStatus.OK,
           'an empty value is absent, as at the other doors',
           JSON.stringify(r.emptyDeclared));
-  t.check(r.bareOk.status === 200, 'no query at all is fine',
+  t.check(r.bareOk.status === HttpStatus.OK, 'no query at all is fine',
           JSON.stringify(r.bareOk));
-  t.check(r.cell.status === 200, 'every operation takes `cell`',
+  t.check(r.cell.status === HttpStatus.OK, 'every operation takes `cell`',
           JSON.stringify(r.cell));
-  t.check(r.twinSvg.status === 400 &&
+  t.check(r.twinSvg.status === HttpStatus.BAD_REQUEST &&
           /the admin console's/.test(r.twinSvg.body),
           'format=svg at a management address is still told where the ' +
           'drawing is', JSON.stringify(r.twinSvg));
@@ -348,13 +436,28 @@ function wrapper(t) {
           JSON.stringify(r.header));
   t.check(refused(r.headerOnDeclared, 'x-sts-garbage', 'STS-API-0144'),
           'on a route with parameters too', JSON.stringify(r.headerOnDeclared));
-  t.check(r.internal.status === 200,
+  t.check(r.internal.status === HttpStatus.OK,
           'an internal pool header and a Sec-* hint still pass',
           JSON.stringify(r.internal));
   t.check(refused(r.postUnknown, 'sts_garbage', 'STS-API-0142') &&
           refused(r.postHeader, 'x-sts-garbage', 'STS-API-0144'),
           'a POST refuses both too', JSON.stringify([r.postUnknown,
                                                      r.postHeader]));
+  t.check(r.pkiSearch.status === HttpStatus.OK &&
+          r.pkiSearch.body === 'handled',
+          'F. each authority\'s search and page names reach GET ' +
+          '/admin-api/pki (#3025)', JSON.stringify(r.pkiSearch));
+  t.check(refused(r.pkiPageWord, 'ca-default-assertions-issuedPage',
+                  'STS-API-0143') &&
+          r.pkiPageWord.body.indexOf('abcSECRET') < 0,
+          'F. and a page that is not an integer is refused by the ' +
+          'pattern\'s type, not echoed', JSON.stringify(r.pkiPageWord));
+  t.check(refused(r.pkiNearMiss, 'ca-default-assertions-issuedx',
+                  'STS-API-0142') &&
+          refused(r.pkiUpper, 'ca-DEFAULT-assertions-issuedq',
+                  'STS-API-0142'),
+          'F. a name the pattern does not match is still undeclared',
+          JSON.stringify([r.pkiNearMiss, r.pkiUpper]));
   t.equal(JSON.stringify(r.modelParameters.slice(0, 5)), '[]',
           'every routing row declares the parameters the model states (' +
           r.modelParameters.length + ' drifted)');
@@ -362,6 +465,9 @@ function wrapper(t) {
           'every operation declares DPoP and cell');
   t.equal(JSON.stringify(r.queryNames), '[]',
           'every GET row of the console table names its query');
+  t.equal(JSON.stringify(r.composedNames), '[]',
+          'every operation a console page composes is asked only what ' +
+          'it declares');
   log.debug("Leaving wrapper().");
 }
 
@@ -407,6 +513,21 @@ function consoleForwarding(t) {
                                          { id: 'a', notice: 'b' }, ['session']);
   t.equal(JSON.stringify(mapped), JSON.stringify({ session: 'a' }),
           'a renamed parameter is checked under the operation\'s name');
+  // THE PKI PAGE'S AUTHORITY LISTS (#3025): forwarded under their own
+  // names because the operation declares `revocationLists`, which they are
+  // members of; until then the console dropped every one of them.
+  const pkiQuery = { 'ca-default-assertions-issuedq': 'leaf',
+                     'ca-default-jose-orphansPage': '2', notice: 'done' };
+  const pkiAsked = WebPages.operationQuery('/admin/pki', pkiQuery,
+    ['per', 'issuedq', 'rows', 'revocationLists']);
+  t.equal(JSON.stringify(pkiAsked), JSON.stringify({
+    'ca-default-assertions-issuedq': 'leaf',
+    'ca-default-jose-orphansPage': '2', rows: 'shown' }),
+          'F. the PKI page asks its operation for each authority\'s list');
+  const pkiUndeclared = WebPages.operationQuery('/admin/pki', pkiQuery,
+    ['per', 'issuedq', 'rows']);
+  t.equal(JSON.stringify(pkiUndeclared), JSON.stringify({ rows: 'shown' }),
+          'F. and only while the operation declares the family');
   log.debug("Leaving consoleForwarding().");
 }
 

@@ -45,7 +45,9 @@ const assert = require("assert");
 const crypto = require("crypto");
 const net = require("net");
 const tls = require("tls");
+const serviceTrust = require("../tools/service_trust.js");
 const { Duplex } = require("stream");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -123,7 +125,7 @@ function failAfterHandshake(alpn, version) {
     });
     raw.on("connect", function () {
       const s = tls.connect({ socket: pipe, servername: HOST,
-                              rejectUnauthorized: false,
+                              ca: serviceTrust.trustedCa(),
                               ALPNProtocols: [alpn],
                               minVersion: version, maxVersion: version },
       function () {
@@ -268,7 +270,7 @@ async function test() {
   });
   const set = await api("POST", "/admin-api/config/set",
                         { key: "tls.disableTls12", value: false });
-  assert.strictEqual(set.status, 200, set.raw.slice(0, 300));
+  assert.strictEqual(set.status, HttpStatus.OK, set.raw.slice(0, 300));
   let t12;
   try {
     await new Promise(function (resolve) {
@@ -278,7 +280,7 @@ async function test() {
   } finally {
     const reset = await api("POST", "/admin-api/config/reset",
                             { key: "tls.disableTls12" });
-    if (reset.status !== 200) {
+    if (reset.status !== HttpStatus.OK) {
       log.warn("tls.disableTls12 was not reset: " + reset.raw.slice(0, 200));
     }
   }
@@ -305,7 +307,7 @@ async function test() {
   const good = await api("GET", "/.well-known/openid-configuration");
   check("a good request on a connection of its own is answered 200",
         function () {
-    assert.strictEqual(good.status, 200, good.raw.slice(0, 200));
+    assert.strictEqual(good.status, HttpStatus.OK, good.raw.slice(0, 200));
   });
   log.info("sts_tls_alert_close: " + checks + " checks passed.");
   log.debug("Leaving test().");

@@ -70,6 +70,9 @@
 //     displaced record's SERIAL is kept, in `issuedKeyPairs` — the certificate
 //     exists, a relying party may hold it, and an OCSP responder with no record
 //     of its serial would answer `unknown` about it.
+//   * **A CA KEY IN THE HSM IS NEVER FORGOTTEN UNTIL IT IS DESTROYED**
+//     (#2354): `hsmCaKeys` is a union by CKA_ID, an entry dropped only once
+//     it records its destruction (`mergeHsmCaKeys()`).
 //   * **EVERYTHING ELSE IS A PLAIN THREE-WAY MERGE**: a member only `mine`
 //     changed is `mine`'s (a deletion included), one only `theirs` changed is
 //     `theirs`'s, and one both changed differently is `theirs`'s.
@@ -95,7 +98,7 @@ const log = bunyan.createLogger({ name: 'pki_merge' });
 config.registerLogger(log);
 
 // The members a row may hold that are one CA TIER each, and the map of them.
-const TIER_MEMBERS = ['root', 'intermediate'];
+const TIER_MEMBERS = ['root', 'intermediate', 'sshUserCa', 'sshUserCaPqc'];
 const TIER_MAP_MEMBERS = ['issuing'];
 
 // The use case whose displaced certificates stay published (#318).
@@ -157,6 +160,68 @@ function normalSerial(text) {
   const hex = String(text || '').toLowerCase().replace(/[^0-9a-f]/g, '');
   log.debug("Leaving normalSerial().");
   return hex.replace(/^0+/, '') || '0';
+}
+
+// ---------------------------------------------------------------------------
+// WHY A RECORDED CERTIFICATE MAY NOT BE CERTIFIED AGAIN (2026-11-16).
+//
+// Every door that re-mints a slot — `pki.js`'s `recertifyUseCase()` (a
+// renewal, a reissue, an import) and `recertifyOrphanedSlots()` (what a merge
+// below reports) — issues a NEW certificate, with a new serial, over the key
+// the old one was over. Re-minting a REVOKED one therefore undid the
+// revocation: the new serial is on no list, so a person's revoked TLS client
+// certificate came back valid from the renewed authority, and its holder's
+// `keyCompromise` meant nothing after the next rebuild. Re-minting an EXPIRED
+// one gave somebody a certificate they had let lapse, which RFC 5280 section
+// 3.3 lets the register forget.
+//
+// **THE ANSWER IS ONE PREDICATE, HERE, BECAUSE BOTH DOORS AND THE MERGE ASK
+// IT.** This module is the leaf all three reach. A revocation of ANY reason
+// counts, a `certificateHold` included: a hold is lifted by RELEASING it
+// (`pki_revocation.release()`), never by a rebuild minting a serial nobody
+// put on hold — and once a rebuild has passed it by, the held certificate
+// chains to a superseded authority, so releasing it later is releasing a
+// certificate that verifies nowhere; its holder issues again. The list asked
+// is the one under the record's own use case, which is where `revoke()` puts
+// a leaf's serial whatever authority now holds that use case.
+//
+// A record with no readable `notAfter` is answered as expired: a door that
+// cannot tell whether something is still good does not mint it again.
+// ---------------------------------------------------------------------------
+/**
+ * Says why a recorded certificate may not be certified again: revoked on its
+ * use case's list (any reason, a hold included), or expired.
+ *
+ * @param row - the PKI row holding the record and its revocation lists
+ * @param record - a certificate record from `row.certs`
+ * @param nowMs - optional; the clock in milliseconds
+ * @returns '' when it is still good; otherwise `revoked (<reason>)` or
+ *   `expired`
+ */
+function notReMintable(row, record, nowMs) {
+  log.debug("Entering notReMintable().");
+  if (!record) {
+    log.debug("Leaving notReMintable(). No record.");
+    return 'absent';
+  }
+  const lists = (row && row.revoked) || {};
+  const list = lists[String(record.useCase || '')] || [];
+  const wanted = record.serialHex ? normalSerial(record.serialHex) : '';
+  const entry = wanted ? list.filter(function (one) {
+    return !!one && normalSerial(one.serialHex) === wanted;
+  })[0] : null;
+  if (entry) {
+    log.debug("Leaving notReMintable(). Revoked.");
+    return 'revoked (' + String(entry.reason || 'unspecified') + ')';
+  }
+  const now = Number(nowMs || Date.now());
+  const ends = new Date(record.notAfter).getTime();
+  if (!(ends > now)) {
+    log.debug("Leaving notReMintable(). Expired.");
+    return 'expired';
+  }
+  log.debug("Leaving notReMintable(). Still good.");
+  return '';
 }
 
 // The three-way answer for one member, and whether it was a conflict.
@@ -250,7 +315,8 @@ function displacedRecord(slot, record) {
 // in the row for up to `pki.leafLifetimeDays`. The newest keep their PEMs; an
 // older one keeps its serial (OCSP still answers for it) and its `x5u`
 // answers 404 again, as every displaced certificate's did before #318.
-const PUBLISHED_PER_SLOT = 8;
+const CommonProperties = require('./properties');
+const PUBLISHED_PER_SLOT = CommonProperties.PUBLISHED_PER_SLOT;
 
 /**
  * Bounds the displaced JOSE certificates an issued register keeps PEMs for:
@@ -343,6 +409,90 @@ function mergeObjects(base, mine, theirs) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// THE REGISTER OF CA KEYS IN THE HSM (#2354; `pki.js`, *A superseded CA key
+// in the HSM is destroyed after a grace period*), the service row's
+// `hsmCaKeys`, keyed by CKA_ID. **A KEY THE REGISTER KNOWS IS NEVER
+// FORGOTTEN UNTIL IT IS DESTROYED**: an entry one side lacks is a stale copy
+// or a rolled-back row, not a decision, unless the side that has it says it
+// was destroyed — which is the one removal the register makes (it forgets
+// destroyed keys after a while). Losing an entry would leave a key in the
+// token for ever; keeping one too long costs nothing. Two copies of one
+// entry are combined: the later `notAfter` and `currentAt`, the earlier
+// `seenAt` and `destroyedAt`, and the job's notes (`supersededAt`,
+// `failures`, `lastError`) from the copy it checked last.
+// ---------------------------------------------------------------------------
+function laterOf(a, b) {
+  log.debug("Entering laterOf().");
+  const ta = a ? new Date(a).getTime() : NaN;
+  const tb = b ? new Date(b).getTime() : NaN;
+  let out = a;
+  if (!isFinite(ta)) {
+    out = isFinite(tb) ? b : (a || b || '');
+  } else if (isFinite(tb) && tb > ta) {
+    out = b;
+  }
+  log.debug("Leaving laterOf().");
+  return out;
+}
+
+function earlierStamp(a, b) {
+  log.debug("Entering earlierStamp().");
+  const na = Number(a) || 0;
+  const nb = Number(b) || 0;
+  const out = (!na || !nb) ? (na || nb) : Math.min(na, nb);
+  log.debug("Leaving earlierStamp().");
+  return out;
+}
+
+function combineHsmCaKey(mine, theirs) {
+  log.debug("Entering combineHsmCaKey().");
+  const notes = (Number(mine.checkedAt) || 0) > (Number(theirs.checkedAt) ||
+                                                 0) ? mine : theirs;
+  const out = Object.assign({}, mine, theirs, {
+    notAfter: laterOf(mine.notAfter, theirs.notAfter),
+    currentAt: Math.max(Number(mine.currentAt) || 0,
+                        Number(theirs.currentAt) || 0),
+    checkedAt: Math.max(Number(mine.checkedAt) || 0,
+                        Number(theirs.checkedAt) || 0),
+    seenAt: earlierStamp(mine.seenAt, theirs.seenAt),
+    destroyedAt: earlierStamp(mine.destroyedAt, theirs.destroyedAt),
+    supersededAt: Number(notes.supersededAt) || 0,
+    failures: Number(notes.failures) || 0,
+    lastError: String(notes.lastError || '')
+  });
+  log.debug("Leaving combineHsmCaKey().");
+  return out;
+}
+
+function mergeHsmCaKeys(base, mine, theirs) {
+  log.debug("Entering mergeHsmCaKeys().");
+  const b = base || {};
+  const m = mine || {};
+  const t = theirs || {};
+  const out = {};
+  keysOf(t, m, b).forEach(function (id) {
+    const ours = m[id];
+    const other = t[id];
+    if (ours && other) {
+      out[id] = same(ours, other) ? other : combineHsmCaKey(ours, other);
+      return;
+    }
+    const kept = ours || other;
+    if (!kept) {
+      return;
+    }
+    // One side lacks it. A removal counts only where the copy that still
+    // has it was already destroyed and the other side had seen it.
+    if (b[id] && Number(kept.destroyedAt) > 0) {
+      return;
+    }
+    out[id] = kept;
+  });
+  log.debug("Leaving mergeHsmCaKeys(). " + Object.keys(out).length + ".");
+  return out;
+}
+
 // THE ISSUED REGISTER: a union by serial, less what has expired.
 function mergeIssued(mine, theirs, extra, nowMs) {
   log.debug("Entering mergeIssued().");
@@ -372,6 +522,44 @@ function mergeIssued(mine, theirs, extra, nowMs) {
   });
   log.debug("Leaving mergeIssued(). " + out.length + " record(s).");
   return trimPublished(out);
+}
+
+// THE SSH USER-CA REGISTER: a union by serial, less expired certificates.
+// Revocation is monotonic; when either copy has a revocation time it survives.
+function mergeSshIssued(base, mine, theirs, nowMs) {
+  log.debug("Entering mergeSshIssued().");
+  const seen = Object.create(null);
+  const out = [];
+  [theirs || [], mine || [], base || []].forEach(function (list) {
+    list.forEach(function (one) {
+      if (!one || !one.serialHex) {
+        return;
+      }
+      if (one.notAfter && new Date(one.notAfter).getTime() <= nowMs) {
+        return;
+      }
+      const serial = normalSerial(one.serialHex);
+      if (seen[serial] === undefined) {
+        seen[serial] = out.length;
+        out.push(one);
+        return;
+      }
+      const index = seen[serial];
+      const held = out[index];
+      const dates = [held.revokedAt, one.revokedAt].filter(function (date) {
+        return !!date;
+      }).sort();
+      const merged = Object.assign({}, one, held);
+      if (dates.length) {
+        merged.revokedAt = dates[0];
+      } else {
+        delete merged.revokedAt;
+      }
+      out[index] = merged;
+    });
+  });
+  log.debug("Leaving mergeSshIssued(). " + out.length + " record(s).");
+  return out;
 }
 
 // ONE AUTHORITY'S REVOCATION LIST: a union, less a hold one side released.
@@ -413,9 +601,21 @@ function mergeRevokedList(base, mine, theirs) {
     candidates.sort(function (x, y) {
       return new Date(x.revokedAt).getTime() - new Date(y.revokedAt).getTime();
     });
-    out.push(inTheirs && inMine && !same(inTheirs, inMine)
+    const chosen = inTheirs && inMine && !same(inTheirs, inMine)
       ? candidates[0]
-      : (inTheirs || inMine || inBase));
+      : (inTheirs || inMine || inBase);
+    // THE MARK NAMING THE KEY THAT ROTATES SURVIVES WHICHEVER DATE WINS
+    // (#1392's review). It is added to an entry after the revocation, on
+    // one node, so the other node's copy of the same entry lacks it — and
+    // that copy can carry the earlier date (two clocks). Taken only on a
+    // tie, the mark was lost to the earlier unmarked copy, and the key it
+    // names would have been certified again.
+    const marked = candidates.filter(function (one) {
+      return !!one.rotates;
+    })[0];
+    out.push(marked && !chosen.rotates
+      ? Object.assign({}, chosen, { rotates: marked.rotates })
+      : chosen);
   });
   log.debug("Leaving mergeRevokedList(). " + out.length + " entry(ies).");
   return out;
@@ -605,17 +805,23 @@ function supersededLiveTiers(row, lists) {
 // `certifyStandbyKeys()`'s: the first certificate of a record's chain is the
 // Issuing CA that signed it. A record with no chain (none is written without
 // one) and a use case the row holds no Issuing CA for are left alone.
+//
+// **NOR IS A REVOKED OR EXPIRED SLOT AN ORPHAN (2026-11-16)**: certifying it
+// again would undo its revocation (`notReMintable()`). It stays as it is,
+// under the authority that signed it, on that use case's list.
 // ---------------------------------------------------------------------------
 /**
  * Lists the certificate slots of a row whose certificate was not signed by
  * the row's own Issuing CA for that use case.
  *
  * Reported, not dropped: the caller certifies each slot's key again.
- * Pinned signers with an operator-supplied chain are never listed.
+ * Pinned signers with an operator-supplied chain are never listed, and
+ * neither is a revoked or expired record (`notReMintable()`).
  * @param row - the PKI row
+ * @param nowMs - optional; the clock in milliseconds
  * @returns the slot names
  */
-function orphanedSlots(row) {
+function orphanedSlots(row, nowMs) {
   log.debug("Entering orphanedSlots().");
   const certs = (row && row.certs) || {};
   const issuing = (row && row.issuing) || {};
@@ -625,6 +831,9 @@ function orphanedSlots(row) {
     // is not an orphan for being signed by somebody else (#263).
     if (record && record.pinnedSigner &&
         record.pinnedSigner.operatorCertificate) {
+      return false;
+    }
+    if (notReMintable(row, record, nowMs)) {
       return false;
     }
     const ca = record && issuing[record.useCase];
@@ -685,8 +894,15 @@ function merge(base, mine, theirs, options) {
       // Filled after `certs`, which may add displaced serials to it.
       return;
     }
+    if (member === 'sshIssued') {
+      return;
+    }
     if (member === 'objects') {
       row.objects = mergeObjects(b.objects, m.objects, t.objects);
+      return;
+    }
+    if (member === 'hsmCaKeys') {
+      row.hsmCaKeys = mergeHsmCaKeys(b.hsmCaKeys, m.hsmCaKeys, t.hsmCaKeys);
       return;
     }
     if (member === 'issuedCount') {
@@ -731,8 +947,12 @@ function merge(base, mine, theirs, options) {
     row.issuedKeyPairs = mergeIssued(m.issuedKeyPairs, t.issuedKeyPairs,
                                      displaced, nowMs);
   }
+  if (m.sshIssued || t.sshIssued || b.sshIssued) {
+    row.sshIssued = mergeSshIssued(b.sshIssued, m.sshIssued, t.sshIssued,
+                                   nowMs);
+  }
   const published = liveAgain(row);
-  const orphaned = orphanedSlots(row);
+  const orphaned = orphanedSlots(row, nowMs);
   log.debug("Leaving merge(). " + lost.length + " member(s) lost, " +
             displaced.length + " displaced, " + published.length +
             " revocation(s) of a live tier dropped, " + orphaned.length +
@@ -758,6 +978,12 @@ module.exports = {
   dropRevocationsOfLiveTiers: liveAgain,
   supersededLiveTiers: supersededLiveTiers,
   orphanedSlots: orphanedSlots,
+  // Whether a recorded certificate may be certified again, for `pki.js`'s
+  // two re-mint doors: one predicate for them and the merge (2026-11-16).
+  notReMintable: notReMintable,
+  // The register of CA keys in the HSM's own rule (#2354), on its own for
+  // a test.
+  mergeHsmCaKeys: mergeHsmCaKeys,
   canonical: canonical,
   normalSerial: normalSerial,
   // The issued-register record for a certificate a slot no longer holds, for

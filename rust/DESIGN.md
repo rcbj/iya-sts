@@ -1,10 +1,11 @@
 # The Rust runtime — design (#444)
 
-**Status: re-planned 2026-11-05 (section 11). On `develop`, only the remote PEP
-runs on Rust. `feature/444` holds phases 1 and 2 and part of phase 3, and has not
-moved since 2026-10-05.** This is the design
-[#444](https://github.com/rcbj/iya-sts/issues/444) is held to. Every later phase
-updates this file in the same commit that changes the decision it records.
+**Status: re-planned 2026-12-22 (section 11), against `develop` after 1.2.0.
+On `develop`, only the remote PEP runs on Rust. `feature/444` holds phases 1 to
+6 in part and phase 7's SAML libraries, and nothing it serves is in production.**
+This is the design [#444](https://github.com/rcbj/iya-sts/issues/444) is held
+to. Every later phase updates this file in the same commit that changes the
+decision it records.
 
 ## 1. What is being converted, and what is not
 
@@ -29,22 +30,30 @@ updates this file in the same commit that changes the decision it records.
 
 ### Size
 
-Measured on `develop` at 2ba3b1b6d (2026-11-05), in code lines: no blanks, no
-comments, no Entering/Leaving lines. The branch point is 2835656a9 (2026-10-05).
+Measured 2026-12-22 by three read-only surveys of `develop` (8728ffb82) against
+the commit the port last followed (b16ab1b65, 2026-11-15), in code lines: no
+comments, no blanks, Entering/Leaving lines INCLUDED, so these are not
+comparable with the 2026-11-05 figures, which left those out.
 
-| Service code | At the branch point | Now |
-|---|---|---|
-| Server, to be Rust or data | 469,460 | 584,094 |
-| of which data tables (error codes, settings) | | 43,152 |
-| of which Node-only plumbing that goes away (worker pools, `server.js`, …) | | 8,319 |
-| of which the debugger's host, out of scope | | 1,960 |
-| **Server logic to port** | | **530,663** |
-| Browser (`web_*`), which stays TypeScript | 0 | 67,753 |
+| Area | Now | Ported and current | Ported, Node changed since | Left |
+|---|---|---|---|---|
+| Foundations (phases 2, 3) | 161,000 | 11,800 | 98,900 | 50,000 |
+| Directory, sign-in, OAuth, PKI (4 to 6) | 254,200 | 3,300 | 54,500 | about 143,000 |
+| Protocol families and APIs (7 to 9) | 335,900 | about 6,100 | about 5,900 | about 324,000 |
 
-The static surfaces took about 34,000 lines out of `admin-ui/`'s server code,
-but the service as a whole still grew 24%. The conversion cannot be one change.
-It is a sequence of phases, each of which leaves a service that passes the suite
-(section 10).
+* **The whole server went from 642,600 to 813,700 code lines in 37 days**, about
+  32,000 net a week. The freeze D13 assumed did not hold.
+* **Operations are the honest measure of the APIs**: 1,037 now (849 then), and
+  Rust routes about 160, some in part. Of the 826 in the management and Console
+  documents it routes 109; `not_yet_ported.rs` names the other 717.
+* "Left" for 4 to 6 is 85,000 lines nobody has started or that are new, and a
+  judgement of 58,000 inside files ported in part. All API lines are counted as
+  left in the last row, which overstates it by what the routed operations do.
+* `feature/444` is about 320,000 raw lines of hand-written Rust, tests and
+  comments included.
+
+The conversion is a sequence of phases, each of which leaves a tree that passes
+its tests (section 10).
 
 ## 2. The end state
 
@@ -132,8 +141,12 @@ It is a sequence of phases, each of which leaves a service that passes the suite
 * **The runtime re-checks `frame-ancestors` on every response**, as `app.js`
   does today when a response is flushed.
 * **The server-drawn pictures** (delegation map, federation diagram,
-  geography map) are drawn by the SPA from API data, or served by the API as
-  SVG, decided in the phase that moves each.
+  geography map) are drawn by the SPA from API data AND served by the API
+  as SVG (#1768: every `svg` member stays). The runtime carries a server
+  copy of the drawing code. That copy runs after the answer is translated,
+  so the document is the console's picture in the caller's language; with
+  no `Accept-Language` it is the English the model laid out. The keys
+  (`mapKey`) stay server-drawn. The PEP picture has no server copy.
 
 ## 3. Getting there: a replacement that upgrades a running install
 
@@ -433,7 +446,7 @@ declared through the one constructor.
 * **Error codes** (`sts-core::ErrorCode`). The same move for the 4,101 rows of
   `common/error_codes.js`, into a data file in `sts-core` from which `build.rs`
   generates a Rust `const` per code (so a code that is not in the table does
-  not compile) and `docs/error-codes.md` is generated.
+  not compile) and `docs/v1.2.x/error-codes.md` is generated.
   The rule is unchanged: a code is recorded, never sent.
 * **Mode** (`sts-core::Mode`). The ~80 predicates of `common/mode.js`, each a
   method named for its QUESTION, and the `REQUIREMENTS` table that describes
@@ -813,6 +826,31 @@ writes them into a gitignored directory or `STS_CRYPTO_VECTORS`).
 | QR codes | `qrcode` | Server-drawn SVG, as today |
 | Zip (risk datasets) | `zip` | |
 | User-agent, bot detection | `woothee`; the bot list decided in the risk phase | Today's `bowser` and `isbot` |
+| OpenID Connect relying party, CAEP/RISC receiver | `oidc-caep-risc` 0.3.0 (MIT, rcbj's; crates.io) | The remote PEP's reverse proxy (#1760): below |
+
+**`oidc-caep-risc` IS THE ONE CRATE ADDED FOR A PROTOCOL RATHER THAN A
+PRIMITIVE, AND IT WAS rcbj'S DECISION (#1760, D5 revised).** The reverse
+proxy's `session` mechanism is the OpenID Connect relying party of the
+application behind it, a confidential client, and a sign-out at the service
+has to end access through CAEP/RISC on a Shared Signals poll stream. The
+crate is rcbj's own confidential relying party and receiver
+(github.com/rcbj/oidc-caep-risc-rust), held to iya-sts by a nightly live
+run, and it does all of that: discovery, PKCE S256, `client_secret_basic`,
+`client_secret_post` or `private_key_jwt`, the ID Token's signature, `iss`,
+`aud`, nonce, `iat`, `typ` and `at_hash`, DPoP when the provider offers it,
+a session cache, RP-initiated logout, and a `SignalsReceiver` that removes
+the session a `session-revoked` names. Writing the same here would be a
+second relying party for one service to keep in step with the first.
+**Its costs, accepted:** it is BLOCKING (ureq), so `xacml-pep` calls it from
+`spawn_blocking` and its receiver polls on a thread it spawns; it brings
+RustCrypto's `rsa`, `p256`/`p384`/`p521`, `ed25519-dalek`, `ureq` and
+`tiny_http` (which only its demo binary uses, and which Cargo compiles
+all the same, being an ordinary dependency) into
+`Cargo.lock`; its TLS is `native-tls`, which Cargo unifies with the
+workspace's vendored OpenSSL (`openssl-sys` built from `openssl-src`), so
+the image still needs no system library; and it writes a failed poll to
+stderr, not through `sts-core::log`. It is not edited, forked or patched
+here; what the proxy needs from it and it lacks is in `xacml-pep/CLAUDE.md`.
 
 ## 8. What does not change
 
@@ -853,6 +891,11 @@ writes them into a gitignored directory or `STS_CRYPTO_VECTORS`).
 | **D13** | **New features during the conversion.** The server code grew by about 115,000 lines last month. Porting cannot catch up while that continues (section 11). | **DECIDED by the owner, 2026-11-05, as the planning assumption:** features freeze from the start of phase 3, except security fixes and what a release needs, and each fix lands in Node and in any Rust already ported. **OpenID certification fixes and post-quantum fixes across the subsystems continue through the freeze** (section 11) |
 | **D14** | **`feature/444`: keep or restart.** | **DECIDED by the owner, 2026-11-05: keep it**, and merge `develop` into it in phase 2b (5 files conflict). All 212 of its tests pass, run without the vector and database gates, and those gates run during the merge |
 | **D15** | **The abstract model as a source for Rust.** Since #1390 and #1579 (closed 2026-11-11), `models/` (about 94,000 lines of TypeSpec) is the source of the five OpenAPI documents, the directory schema and its name lists, both SQL schemas, and every protocol family's request shapes, answers, registers and error codes; the build writes `models/generated/*.json`, which the Node modules read. | **Proposed, 2026-11-14:** Rust reads the same generated files, through a crate (`sts-model`) that `build.rs` turns into types, validators and registers, as `sts-core` already does with the exported tables. The model is the contract both implementations are held to, so what Node reads from it is generated, never ported. The `tests/*_model_wire.js` jobs and the closed response models (#1353) are the oracle for it |
+| **D16** | **What the port follows: a fixed release or moving `develop`.** | **Proposed, 2026-12-22: the `v1.2.0` behaviour**, as it stands in the merge of that day, with `develop`'s later changes brought over in one listed catch-up before phase 10. Security fixes are the exception and are carried as they land. Following `develop` at 32,000 lines a week means never arriving |
+| **D17** | **Units of work (#1590) in a multi-threaded runtime.** Node's record, savepoints and wound-wait rest on one thread per worker; Rust shares one copy of the state between threads. | **Open, and the largest design question left.** Phase 3 writes the design (section 4.6) before any code: an operation commits whole or not at all, and no reader sees half of one |
+| **D18** | **Which stores the cutover opens.** 1.1.x is at schema 32 and 1.2.x at 35; 1.2.0's first start also migrates data. | **Proposed: 1.2.x only.** A 1.1.x installation goes through Node 1.2.x first. Rust refuses a store newer than it knows |
+| **D19** | **1.2.x is supported until 2028-12-21. Does it stay Node?** | **Open.** If it does, a security fix is written twice until then |
+| **D20** | **What a compiled binary does about the optional SDKs (`sdk/`, `STS_CLOUD_SDKS`), PKCS#11, OpenPGP and the native Biscuit engine.** | **Proposed:** cloud SDKs compiled in (they already are for the key providers); PKCS#11 loaded at run time inside `sts-crypto`; Biscuit's C engine linked; OpenPGP a phase 6 choice of crate |
 
 ## 10. How each phase is proved
 
@@ -860,7 +903,8 @@ writes them into a gitignored directory or `STS_CRYPTO_VECTORS`).
 
 A phase is finished when the suite jobs for the families it moved pass
 against the Rust image (section 3.1). After the cutover, `./run-tests.sh`'s
-protocol half passes in all four modes with the same job count as the Node
+protocol half passes in every mode (six today: memory, single-node, mariadb, cluster, cells,
+fuzz) with the same job count as the Node
 service had. The static surfaces are proved the same way: the suite's Selenium
 jobs drive the unchanged bundles against the Rust APIs.
 
@@ -885,87 +929,87 @@ show.
 
 ## 11. The phases
 
-Re-planned 2026-11-05. Each phase is one or more pull requests, sized to be
-reviewed. The order follows dependency: nothing is ported before what it calls.
+Re-planned 2026-12-22, replacing the plan of 2026-11-05. The work goes through
+the phases in order FROM THE FIRST, because the port stood still for five weeks
+while Node did not: a phase is brought back to parity before the next one is
+extended. The Rust already written is kept (D14).
 
-**What changed in the order, and why.** The directory and the registers now come
-before the first families, because the suite's setup operations write to them.
-Sessions and OAuth come next, because every static application signs in through
-them with a DPoP-bound token, so no UI can run on Rust until they exist. API
-operations land with the family they call rather than in a phase of their own.
+**What changed in the order, and why:**
 
-**A "week" below is a week at the rate `develop` actually sustained from
-2026-10-05 to 2026-11-05**: about 182,000 code lines in 31 days, or about 40,000
-a week, tested and merged. The low figure assumes that rate per Node line. The
-high figure assumes about 19,000 Node lines a week, allowing for Rust's expansion
-(`sts-crypto`, `sts-xml` and `sts-pki` run about 1.3 Rust lines per Node line) and
-slower parity debugging. `feature/444` did add about 39,000 lines of code in
-one nine-hour day, but it had vector tests to work against and no suite to pass,
-so it is not used as the rate.
+* **Security drift comes before anything new.** No security fix `develop` took
+  after 2026-11-15 had reached Rust.
+* **Units of work, the transaction registry and the sealed audit table move into
+  phase 3.** Every act in Node now runs inside a unit, so a writer ported before
+  them is ported twice.
+* **The policy decision moves from phase 8 to phase 4.** Sign-in and issuance ask
+  it (conditional access, dynamic roles, the administrators' device rule), and
+  until it is there Rust allows everything. The remote PEP's control plane,
+  AuthZEN, UMA and GNAP stay in phase 8.
+* **Truststores, certificate trust and foreign revocation move before sign-in**:
+  certificate sign-in, `tls_client_auth` and attestation read them.
+* **Phase 6b is new**: what 1.1 and 1.2 added that no phase owned.
 
-| Phase | What moves | Node code lines | Weeks |
-|---|---|---|---|
-| **0, 1** | Done. The design, the workspace, `sts-xacml`, the `xacml-pep` binary | | |
-| **2** | **Mostly done on `feature/444`:** `sts-core`, `sts-crypto`, `sts-xml`, `x509.js`. `common/pki.js` is not | (see 6) | |
-| **2b** | **Re-baseline.** ~~Merge `develop` into `feature/444`~~ **done 2026-11-14 (59abb3875; 5 files conflicted).** ~~Regenerate the tables~~ **done** (error codes 5,686; settings 1,449). Bring every ported crate back to parity with Node as it is now, against its vectors: `sts-core`'s settings and mode (23 derived defaults, 127 predicates), `sts-crypto` (Node's crypto grew 14,475 → 18,414 and gained #1368's signature policy), XML, `sts-pki` (with #1360's validation door), the store, cluster and HTTP crates (`persistence/` 11,066 → 25,376, schema 32, read as Node writes it: D2), and `sts-xacml`. ~~Snapshot the four OpenAPI documents and add the missing response schemas~~ **done on Node by #1353 and #1390** (five documents, 849 operations, closed models). Start `sts-model` (D15). Move the server-laid pictures into the browser (still server-side). ~~Triage the protocol files~~ **done (section 3.1): five change before phase 10**. Make D12's list | 19,000 to re-check | 1–2 |
-| **3** | **Runtime spine.** `sts-store` (memory, ldif, postgres, and now MariaDB, #677), reading a 1.x store as Node wrote it (D2), `sts-cluster`, `sts-cache`, `sts-http`, TLS, realms, and the static-surface host: shells, bundles, `/web`, one CSP builder. `persistence/` has more than doubled since `feature/444` began (11,066 → 25,376) | 58,000 | 1.5–3 |
-| **4** | **Directory, LDAP and registers.** Applications, roles, policies, ownership, audit export, mail, and the `/admin-api` operations every suite job sets itself up with. **Milestone: the suite can set itself up against Rust** | 56,000 | 1.5–3 |
-| **5** | **Sessions, sign-in, credentials, OAuth/OIDC, logout**, with `/authn-api`. **Milestone: the unchanged console, portal and reports bundles sign in against Rust** | 84,000 | 2–4.5 |
-| **6** | **PKI and enrollment:** `pki.js`, revocation, ACME, EST, SCEP | 29,000 | 0.7–1.5 |
-| **7** | **The XML families and federation:** SAML, WS-Trust, WS-Federation, federation, OpenID Federation | 34,000 | 1–2 |
-| **8** | **XACML's PDP side, AuthZEN, UMA, GNAP.** The engine crate exists; the rest is new or grown | 40,000 | 1–2 |
-| **9** | **OID4VC, SPIFFE, Kerberos (D1), SSF, SCIM, risk, cells** | 94,000 | 2.5–5 |
-| **3–9** | **The API layers, landing with their families:** `/admin-api` (680 operations, and the Admin Console API's 20), `/account-api` (80), `/report-api` (23). **`/report-api` finishes first and `/admin-api` last** | 100,000 | 2.5–5 |
-| **10** | **The cutover** (section 3.2): the upgrade test from a 1.x store (D11), images, compose, CI, Terraform, every mode, Selenium, the OpenID conformance suite, the Windows domain controller test bed, performance, docs. Node is deleted | | 2–4 |
-| | **Port subtotal** | **about 495,000** | **16–32** |
-| 3–10 | **OpenID certification fixes and post-quantum fixes, continuing through the freeze** | | 2–5 |
-| | **Total remaining** | | **18–37** |
+| Phase | What it does | Done when |
+|---|---|---|
+| **0, 1** | Done. The remote PEP is maintained on `develop` | |
+| **2a** | **Re-baseline.** Merge `develop`, regenerate every table and model crate, make the vector builders run on today's Node | The workspace compiles; every test failure is a listed drift |
+| **2b** | **Security drift in ported code**: the list below | Each has a test that failed before it |
+| **2c** | **The rest of the drift in `sts-core`, `sts-crypto`, `sts-pki`**: 21 predicates and waivers, RSA floors, composite signatures, ML-KEM XML encryption, hybrid passkeys, envelope v3, the signer interface an HSM needs | Vectors identical both ways |
+| **3** | **Spine**: the unit-of-work design (D17) and its code, schema 35 on both databases, the transaction registry, the sealed audit table, cluster and scheduler drift, the one outbound door, script integrity, TLS | Rust and Node read each other's 1.2.x store |
+| **4** | **Directory, LDAP on the wire, registers, policies in force**, truststores and certificate trust, the PDP gate, conditional access, mail | The suite sets itself up against Rust |
+| **5** | **Sessions, sign-in, credentials, OAuth/OIDC, logout, `launch/`** | The unchanged console, portal and reports sign in against Rust |
+| **6** | **PKI and enrollment** | Its protocol jobs pass |
+| **6b** | **The additions with no phase**: self-registration, devices, OATH and Yubico tokens, PIV, OpenPGP, SSH certificates, HSM keys, account review | Their protocol jobs pass |
+| **7** | **SAML, WS-Trust, WS-Federation, federation, OpenID Federation** | 61 jobs |
+| **8** | **The remote PEP control plane, AuthZEN, UMA, GNAP** | 50 jobs |
+| **9** | **OID4VC, SPIFFE, Kerberos, SSF, SCIM, risk, cells** | 89 jobs |
+| **APIs** | Operations land with the family they call; `not_yet_ported.rs` and `sts-authn-api`'s `NOT_YET_PORTED` count what is left | Both lists are empty |
+| **10** | **Catch-up (D16) and cutover** (section 3.2) | 520 jobs in six modes, and the upgrade test from 1.2.x on both databases |
 
-**That is 4 to 8.5 months; plan on about 6.5.** It should produce 500,000–650,000
-lines of Rust on top of the roughly 47,000 written so far. By this count about 7%
-of the server logic is ported, plus the data tables. The estimate has low to
-moderate confidence: no phase past 3 has been attempted, the rate is a Node rate,
-and the suite has never been run against a Rust runtime. **Re-estimate at the end
-of phase 4**, when the number of passing jobs gives a measured rate.
+Job counts are by file name in `MANIFEST.js` and approximate.
 
-**What changed on 2026-11-14, not yet in the figures.** D11's reversal adds
-reading a 1.x store exactly as Node writes it (phase 3) and the upgrade test
-(phase 10): roughly 2–4 weeks, a judgement rather than a measurement. D15 takes
-some away: the request and answer models of the five APIs and of the protocol
-families are generated, not ported, and `mgmt-api/` alone lost 21,800 code lines
-to the model. Neither is sized until phase 2b ends, when the estimate is made
-again. Meanwhile the server code outside `mgmt-api/` grew by about 19,600 lines
-in the nine days after the re-plan, about 15,000 a week.
+### 11.1 Phase 2b's list
 
-**The target moves.** The server code grew by about 115,000 lines last month, or
-about 26,000 a week, which is most of the throughput the estimate assumes. If the
-work were split evenly between features and porting, the remainder would shrink
-by only about 7,000 lines a week, and the port would take well over a year. So
-the estimate holds only with a freeze (D13).
+Read in the Rust source on 2026-12-22 unless marked. None of it runs in
+production. In this order:
 
-**What continues through the freeze.** Commits matching certification or
-post-quantum keywords added about 39,000 raw service lines in the last month, or
-about 5,000 code lines a week: about 13% of the assumed throughput, which is where
-the 2–5 weeks comes from. The keyword match is loose and these fixes have no tickets
-yet, so this is a rough figure from last month's rate, not a sized list. Size it
-again once the tickets exist.
+1. **A replicated realm change can erase a stored setting for every process**
+   (Node's STS-STORE-0174, #1824): `realm_lifecycle.rs` applies the write rules
+   to a replicated value, and `persistence.rs` then shadows the stored row.
+2. **A failed directory read lets a disabled account in** (#2865).
+3. **A person's own `memberOf` value grants groups and roles** (#1622).
+4. **SAML documents go out unsigned when signing fails** (#1865).
+5. **XML signature verification trusts the document's own certificate** when the
+   caller gives no key, and accepts a signature that is not on the element read.
+6. **A realm's accepted-algorithm lists are not enforced for JOSE and COSE**
+   (#1368).
+7. JOSE `crit` ignored; the PBES2 ceiling; COSE curves not pinned; a short GCM
+   tag accepted on a stored value; TUF thresholds count key ids, not keys; DKIM
+   not oversigned; a duplicate certificate extension; malformed name constraints.
+8. The passkey step says who holds a passkey, an unknown name answers faster
+   (#2136), and the failure delay is counted per process (#1590).
+9. An LDAP message has no size bound before a bind (#2220).
+10. PKCE compared with `!=`; UserInfo answers for a deleted person (#2247, #2402).
+11. The `/admin-api` gate's newer rules: recent sign-in, scope step-up, write
+    budgets, protected fields, two-person approval (found by search, not line by
+    line). The transaction half waits for phase 3.
 
-* **Every fix lands in Node first.** It also lands in Rust if that subsystem's
-  phase has started, with a job or a vector that holds both to it.
-* **OpenID certification fixes** mostly touch what phase 5 ports.
-  Fixes made before phase 5 starts are made once, so finish as many as possible
-  by then. A result earned on the Node service does not prove the Rust one, so
-  phase 10 runs the same plans against Rust.
-* **Post-quantum fixes** in `common/crypto.js` and `crypto_impl/` are the cheapest
-  to carry, because the Node-versus-Rust vectors fail when the two disagree. Those
-  in a subsystem's own code, such as `authn/` and `oid4vc/`, land only in Node
-  until that subsystem's phase starts.
+### 11.2 The estimate
 
-**The largest risks:** behaviour only the in-process tests pin down (D12);
-libraries for the less common options (FrodoKEM, BBS, JSON-LD, ZCAP); and the
-Node worker model's barrier and read-your-write guarantees, which must hold in a
-different concurrency model.
+**About 540,000 Node code lines are left, near 700,000 of Rust** at the 1.3 lines
+per line measured so far. The one measured rate is 2026-11-14 and 15: about
+250,000 raw lines in some 25 hours, with between three and twelve agents. That
+rate had vectors to work against and mostly not the suite, and at the end of it
+much of what was "ported" was in a crate and not in force. So lines per day is
+not progress. **Progress is counted by operations answered and by protocol jobs
+passing against Rust**, and the estimate is made again from those at the end of
+phase 4.
+
+**The largest risks:** D17; a library for each less common option (OpenPGP,
+Biscuit, BBS, FrodoKEM); behaviour only the in-process tests pin down (1,327 of
+them now, D12); and `develop` moving faster than the port.
 
 **Each phase is estimated again before it starts, against the credit available
 then, and is not started if it cannot be finished.** A half-ported family is
-worse than an unported one.
+worse than an unported one, and "ported" means a request to the running binary
+gets the answer, not that a crate can compute it.

@@ -35,7 +35,16 @@
 //     mirror-contexts.sh, which prints the whole list);
 //  6. build-container.yml names a context for every FROM of the root
 //     Dockerfile, each pointing at a listed path;
-//  7. what stack-images.sh hands between CI jobs is what run-tests.sh names.
+//  7. what stack-images.sh hands between CI jobs is what run-tests.sh names;
+//  8. the Maven drivers' deps image (#2264): its Dockerfile's FROMs are in
+//     the list (tests/tools/maven-deps.sh builds it with the Maven image's
+//     context), and `maven-deps` — the one named context that is not a copy
+//     of an upstream image — is under the mirror prefix at the tag the
+//     script computes. tests/maven_deps_image.js holds the rest of it.
+//     The `apt-*` contexts (2026-12-09) and `npm-*` contexts (#2854) are
+//     the same kind of thing for the apt and npm stages, and are exempt
+//     from check 2 the same way; tests/apt_images.js and
+//     tests/npm_images.js hold them.
 //
 // WHY IN PROCESS, which tests/CLAUDE.md asks first: every claim is a
 // comparison between FILES in this repository — readme_ports.js's shape. A
@@ -53,13 +62,18 @@ const log = bunyan.createLogger({ name: 'image_mirror_coverage',
 const ROOT = path.join(__dirname, '..');
 const MIRROR = 'ghcr.io/rcbj/iya-sts/mirror/';
 const MIRROR_PREFIX = '${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/';
-const REGISTRY = '${IMAGE_REGISTRY:-ghcr.io/rcbj/iya-sts}/';
+// The Maven drivers' deps image's named context (#2264).
+const MAVEN_DEPS_CONTEXT = 'maven-deps';
+// The apt and npm stages' images' named contexts (2026-12-09, #2854): built
+// here, not copies, and held by tests/apt_images.js and tests/npm_images.js.
+const DEPENDENCY_CONTEXT = /^(apt|npm|fetch)-[a-z0-9-]+$/;
 // Dockerfiles docker-compose-run-tests.yml builds.
 const COMPOSE_DOCKERFILES = ['Dockerfile', 'tests/Dockerfile',
   'xacml-pep/Dockerfile', 'tests/saml-peers/shibboleth/Dockerfile',
   'tests/saml-peers/simplesamlphp/Dockerfile',
   'tests/saml-peers/pysaml2/Dockerfile', 'tests/saml-peers/keycloak/Dockerfile',
-  'tests/peer/Dockerfile'];
+  'tests/peer/Dockerfile', 'companion/Dockerfile',
+  'tests/client-lab/Dockerfile'];
 
 function read(rel) {
   log.debug("Entering read(). " + rel);
@@ -220,10 +234,16 @@ function run(t) {
           'every image: in the test stack is the mirror or built here',
           images + ' image(s); ' + bad.join(', '));
 
-  // 2. the contexts point at listed paths.
+  // 2. the contexts point at listed paths. `maven-deps` is built here
+  // rather than copied, so it is in no list; check 8 holds it instead. The
+  // `apt-*` and `npm-*` contexts likewise, held by tests/apt_images.js and
+  // tests/npm_images.js.
   const contexts = composeContexts(compose.split('\n'));
   const names = Object.keys(contexts);
   const wrong = names.filter(function (name) {
+    if (name === MAVEN_DEPS_CONTEXT || DEPENDENCY_CONTEXT.test(name)) {
+      return false;
+    }
     const target = defaults(contexts[name]);
     return target.indexOf(MIRROR) !== 0 ||
            !paths.has(target.slice(MIRROR.length));
@@ -317,6 +337,20 @@ function run(t) {
           named.slice().sort().join(',') === listed.slice().sort().join(','),
           'stack-images.sh saves exactly the images run-tests.sh names',
           'named ' + named.join(',') + ' / saved ' + listed.join(','));
+
+  // 8. the Maven drivers' deps image (#2264).
+  const depsFroms = externalRefs(read('tests/tools/maven-deps/Dockerfile'));
+  const depsUnlisted = depsFroms.filter(function (ref) {
+    return !listKeys.has(contextKey(ref));
+  });
+  t.check(depsFroms.length > 0 && depsUnlisted.length === 0,
+          'the Maven deps image\'s FROMs are in the list',
+          depsFroms.join(', ') + '; unlisted: ' + depsUnlisted.join(', '));
+  t.check(contexts[MAVEN_DEPS_CONTEXT] ===
+          '${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/maven-deps:' +
+          '${STS_MAVEN_DEPS_TAG:-absent}',
+          'the maven-deps context is under the mirror prefix, at the tag ' +
+          'the launcher hands it', String(contexts[MAVEN_DEPS_CONTEXT]));
   log.debug("Leaving run().");
 }
 

@@ -44,6 +44,7 @@
 
 import admin = require('./admin');
 import adminViews = require('../admin-core/admin_views');
+import CreateForms = require('../admin-core/create_forms');
 import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
 import InstanceSlot = require('../common/instance_slot');
@@ -54,13 +55,13 @@ import deviceEnrolment = require('../common/device_enrolment');
 import deviceRecognition = require('../common/device_recognition');
 import pki = require('../common/pki');
 import config = require('../common/config');
+import adminDeviceRequirement = require('../common/admin_device_requirement');
 import mode = require('../common/mode');
 import oauth2 = require('../oauth-oidc/oauth2');
 // The SPKI thumbprint of a certificate an MDM names a device by (#164).
 import stsCrypto = require('../common/crypto');
 
 type Req = import('express').Request;
-type Res = import('express').Response;
 type Json = any;
 
 /**
@@ -355,6 +356,28 @@ class DevicesAdmin {
   // device's drill-down, with `found: false` rather than a 404 for an id the
   // realm does not hold (an answer, not a routing problem).
   // -------------------------------------------------------------------------
+  // DIRECTORY → DEVICES → REGISTER A DEVICE (#1132): what the create page
+  // draws — the closed sets its selects offer and the create's fields, the
+  // owner the one the create refuses without (`admin-core/create_forms.ts`).
+  /**
+   * Builds `GET /admin-api/devices/new`: the create's fields, which of them
+   * are required, and the vocabularies its choices are drawn from.
+   *
+   * @returns the JSON
+   */
+  newView(): Json {
+    const { log, devices } = this.deps;
+    log.debug("Entering DevicesAdmin.newView().");
+    const out = {
+      ownerKinds: devices.OWNER_KINDS.slice(0),
+      platforms: devices.PLATFORMS.slice(0),
+      keyKinds: ['x509', 'jwk', 'webauthn'],
+      createFields: CreateForms.fieldsOf('devices')
+    };
+    log.debug("Leaving DevicesAdmin.newView().");
+    return out;
+  }
+
   /**
    * Builds `/admin/devices`' view: the realm's devices, filtered and paged, or
    * one device's drill-down when the query names `device`.
@@ -571,40 +594,49 @@ class DevicesAdmin {
       return this.refuse('STS-DEVICE-0007', 'Name the device in `id`.');
     }
     let result: Json;
-    if (action === 'create') {
-      const keys: Json[] = Array.isArray(b.keys)
-        ? b.keys.map((k: Json) => this.keySpecOf(k || {}))
-        : (String(b.keyKind || '').trim() && b.key !== undefined &&
-           String(b.key).trim() !== '' ? [this.keySpecOf(b)] : []);
-      result = devices.create({
-        label: b.label, ownerKind: b.ownerKind, owner: b.owner,
-        platform: b.platform, model: b.model, os: b.os,
-        applications: b.applications, keys: keys, method: 'admin'
-      }, who);
-    } else if (action === 'update') {
-      result = devices.update(id, {
-        label: b.label, ownerKind: b.ownerKind, owner: b.owner,
-        platform: b.platform, model: b.model, os: b.os,
-        applications: b.applications
-      }, who);
-    } else if (action === 'remove') {
-      result = devices.remove(id, undefined, who);
-    } else if (action === 'add-key') {
-      result = devices.addKey(id, this.keySpecOf(b), who);
-    } else if (action === 'remove-key') {
-      result = devices.removeKey(id, b.key || b.keyId, who);
-    } else if (action === 'set-compliance') {
-      // AN ADMINISTRATOR'S VOUCH (#164 phase 3): compliant, not-compliant,
-      // or back to unknown. Recorded `source: admin`.
-      result = devices.setCompliance(id, String(b.status || b.compliance ||
-                                               '').trim(), 'admin', who,
-                                     String(b.reason || '').slice(0, 500));
-    } else {
-      // COMPROMISED, OR RESTORED (#164 phase 4): `devices.setStatus()` does
-      // what a compromise causes — its header argues it.
-      result = devices.setStatus(id, String(b.status || '').trim(), who,
-                                 String(b.reason || '').slice(0, 500),
-                                 { initiatingEntity: 'admin' });
+    switch (action) {
+      case 'create': {
+        const keys: Json[] = Array.isArray(b.keys)
+          ? b.keys.map((k: Json) => this.keySpecOf(k || {}))
+          : (String(b.keyKind || '').trim() && b.key !== undefined &&
+             String(b.key).trim() !== '' ? [this.keySpecOf(b)] : []);
+        result = devices.create({
+          label: b.label, ownerKind: b.ownerKind, owner: b.owner,
+          platform: b.platform, model: b.model, os: b.os,
+          applications: b.applications, keys: keys, method: 'admin'
+        }, who);
+        break;
+      }
+      case 'update':
+        result = devices.update(id, {
+          label: b.label, ownerKind: b.ownerKind, owner: b.owner,
+          platform: b.platform, model: b.model, os: b.os,
+          applications: b.applications
+        }, who);
+        break;
+      case 'remove':
+        result = devices.remove(id, undefined, who);
+        break;
+      case 'add-key':
+        result = devices.addKey(id, this.keySpecOf(b), who);
+        break;
+      case 'remove-key':
+        result = devices.removeKey(id, b.key || b.keyId, who);
+        break;
+      case 'set-compliance':
+        // AN ADMINISTRATOR'S VOUCH (#164 phase 3): compliant, not-compliant,
+        // or back to unknown. Recorded `source: admin`.
+        result = devices.setCompliance(id, String(b.status || b.compliance ||
+                                                 '').trim(), 'admin', who,
+                                       String(b.reason || '').slice(0, 500));
+        break;
+      default:
+        // COMPROMISED, OR RESTORED (#164 phase 4): `devices.setStatus()` does
+        // what a compromise causes — its header argues it.
+        result = devices.setStatus(id, String(b.status || '').trim(), who,
+                                   String(b.reason || '').slice(0, 500),
+                                   { initiatingEntity: 'admin' });
+        break;
     }
     if (!result.ok) {
       log.debug("Leaving DevicesAdmin.action(). Refused.");
@@ -703,7 +735,7 @@ class DevicesAdmin {
     return view;
   }
 
-  registrationView(req: Req): Json {
+  registrationView(_req: Req): Json {
     const { log, admin, devices } = this.deps;
     log.debug("Entering DevicesAdmin.registrationView().");
     log.debug("Leaving DevicesAdmin.registrationView().");
@@ -773,7 +805,11 @@ class DevicesAdmin {
           config.value('devices.requireCompliantDevice') === true,
         compliantDeviceAttested:
           config.value('devices.compliantDeviceAttested') === true,
-        policy: 'role-issuance: device-compromised and device-required, ' +
+        // #2179: the administrative surface's requirement — in force, and
+        // whether this realm is armed (`admin_device_requirement.ts`).
+        adminDevice: adminDeviceRequirement.view(),
+        policy: 'role-issuance: device-compromised, device-required and ' +
+                'device-required-admin, ' +
                 'reading urn:sts:xacml:device-* and ' +
                 'urn:sts:xacml:device-requirement',
         acr: 'urn:sts:acr:compliant-device',
@@ -886,18 +922,6 @@ class DevicesAdmin {
              complianceSources: devices.COMPLIANCE_SOURCES.slice(0) };
   }
 
-  // Where a console form goes back to: the device it acted on, or the list
-  // once it is gone.
-  private backTo(body: Json, result: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering DevicesAdmin.backTo().");
-    const action = String((body && body.action) || '');
-    const id = result.ok ? String(result.id || '')
-                         : String((body && (body.id || body.device)) || '');
-    log.debug("Leaving DevicesAdmin.backTo().");
-    return id && !(result.ok && action === 'remove')
-      ? LIST + '?device=' + encodeURIComponent(id) : LIST;
-  }
 }
 
 const slot = new InstanceSlot<DevicesAdmin>(
@@ -936,6 +960,7 @@ export = {
   // For `mgmt-api/admin_api.ts` (rule 7).
   actorOf: slot.forward('actorOf'),
   listView: slot.forward('listView'),
+  newView: slot.forward('newView'),
   action: slot.forward('action'),
   mdmFeed: slot.forward('mdmFeed'),
   registrationView: slot.forward('registrationView'),

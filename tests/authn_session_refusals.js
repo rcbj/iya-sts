@@ -42,12 +42,16 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'authn_session_refusals',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
 function childMain() {
   /* eslint-disable no-console */
   const ROOT = process.env.SR_ROOT;
+  // An address compared by parsing it (`protocol/url_match.js`),
+  // required here: this function runs in a child of its own.
+  const urls = require(ROOT + '/tests/protocol/url_match.js');
   const OUT = process.env.SR_OUT;
   const http = require('http');
   const findings = [];
@@ -182,7 +186,7 @@ function childMain() {
          'A2. and no session exists for them');
     const redrawn = await authnScreen.open({ port: port, jar: b.jar,
                                             userAgent: UA, at: screenAt });
-    note(redrawn.status === 200 && redrawn.view &&
+    note(redrawn.status === HttpStatus.OK && redrawn.view &&
          redrawn.view.id === refused.opened.id,
          'A3. the screen is drawn for the SAME pending sign-in',
          JSON.stringify(redrawn.json).slice(0, 200));
@@ -191,15 +195,16 @@ function childMain() {
     // finds the session and answers the relying party.
     let finished = after;
     const hops = [after.status + ' ' + String(after.headers.location || '')];
-    for (let i = 0; i < 3 && finished.status >= 300 && finished.status < 400 &&
-         String(finished.headers.location || '').indexOf(REDIRECT) !== 0;
+    for (let i = 0; i < 3 && finished.status >= HttpStatus.MULTIPLE_CHOICES &&
+         finished.status < HttpStatus.BAD_REQUEST &&
+         !urls.isAt(String(finished.headers.location || ''), REDIRECT);
          i++) {
       finished = await b.go('GET', String(finished.headers.location));
       hops.push(finished.status + ' ' +
                 String(finished.headers.location || ''));
     }
     const back = String(finished.headers.location || '');
-    note(back.indexOf(REDIRECT) === 0 && /[?&]code=/.test(back),
+    note(urls.isAt(back, REDIRECT) && /[?&]code=/.test(back),
          'A4. and a person can sign in from it — the pending sign-in was ' +
          'put back, so the redrawn form is not a dead end',
          hops.join(' -> '));
@@ -207,7 +212,7 @@ function childMain() {
 
     // --- C. what the event recorded about Bob's sign-in ----------------------
     let session = null;
-    if (back.indexOf(REDIRECT) === 0) {
+    if (urls.isAt(back, REDIRECT)) {
       const token = await redeem(b, back);
       const idToken = partOf((token.json && token.json.id_token) || '', 1);
       session = authn.sessionById(idToken.sid);
@@ -349,7 +354,10 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', SR_ROOT: ROOT, SR_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT

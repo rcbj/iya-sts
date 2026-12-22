@@ -53,6 +53,7 @@ const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'multi_account_protocols',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -66,6 +67,9 @@ const SCRIPT_BEFORE_561 =
 function childMain() {
   /* eslint-disable no-console */
   const ROOT_DIR = process.env.MAP_ROOT;
+  // An address compared by parsing it (`protocol/url_match.js`),
+  // required here: this function runs in a child of its own.
+  const urls = require(ROOT_DIR + '/tests/protocol/url_match.js');
   const OUT = process.env.MAP_OUT;
   const BEFORE = process.env.MAP_SCRIPT_SHA;
   const http = require('http');
@@ -180,12 +184,14 @@ function childMain() {
       let screenAt = '';
       for (let hop = 0; hop < 12; hop += 1) {
         const to = String((r.headers && r.headers.location) || '');
-        if (r.status >= 300 && r.status < 400 && /\/authn\/accounts\?/
+        if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST && /\/authn\/accounts\?/
             .test(to)) {
           picker = to;
           break;
         }
-        if (r.status >= 300 && r.status < 400 && /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/
+        if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST && /\/authn\/login(?:\?app=[^#]*)?[?#]authn=/
             .test(to)) {
           screens += 1;
           screenAt = to;
@@ -199,8 +205,9 @@ function childMain() {
                 text: answer.text };
           continue;
         }
-        if (r.status >= 300 && r.status < 400 && to) {
-          if (to.indexOf('http') === 0 && to.indexOf(ORIGIN) !== 0) {
+        if (r.status >= HttpStatus.MULTIPLE_CHOICES && r
+          .status < HttpStatus.BAD_REQUEST && to) {
+          if (to.indexOf('http') === 0 && !urls.isUnder(to, ORIGIN)) {
             break;
           }
           r = await get(jar, to);
@@ -281,7 +288,8 @@ function childMain() {
          JSON.stringify(f.saml));
     config.setOverride('oauth2.sessionManagement', 'true');
     let r = await iframeScript();
-    note(r.status === 200 && crypto.createHash('sha256').update(r.text)
+    note(r.status === HttpStatus.OK && crypto.createHash('sha256').update(r
+      .text)
            .digest('hex') === BEFORE && r.text === sm.IFRAME_SCRIPT,
          '3. off: the OP iframe\'s script is byte for byte the one before ' +
          '#561', crypto.createHash('sha256').update(r.text).digest('hex'));
@@ -303,7 +311,7 @@ function childMain() {
     };
     let drawn = await shells();
     note(drawn.every(function (one) {
-      return one.status === 200 && !one.any;
+      return one.status === HttpStatus.OK && !one.any;
     }), '3b. off: no static surface\'s shell carries data-sts-accounts, ' +
         'so no page asks for the account list', JSON.stringify(drawn));
 
@@ -313,7 +321,7 @@ function childMain() {
     on(true);
     drawn = await shells();
     note(drawn.every(function (one) {
-      return one.status === 200 && one.on;
+      return one.status === HttpStatus.OK && one.on;
     }), '3c. on: every static surface\'s shell says data-sts-accounts="on"',
         JSON.stringify(drawn));
     const jar = {};
@@ -420,7 +428,7 @@ function childMain() {
     const paramsOf = function (res) {
       const loc = String((res && res.headers && res.headers.location) || '');
       const at = loc.indexOf('?');
-      return loc.indexOf(REDIRECT) === 0 && at > 0
+      return urls.isAt(loc, REDIRECT) && at > 0
         ? new URLSearchParams(loc.slice(at + 1)) : new URLSearchParams();
     };
     f = await drive(jar, authorize({ login_hint: ALICE }), '');
@@ -518,7 +526,7 @@ function childMain() {
     const forAlice = grantFor(ALICE);
     r = await get(jar, forAlice.page);
     let v = await json(jar, 'GET', forAlice.api);
-    note(r.status === 200 && v.json && v.json.view &&
+    note(r.status === HttpStatus.OK && v.json && v.json.view &&
          v.json.view.username === ALICE,
          '8a. GNAP: a grant whose user is alice is approved as alice, the ' +
          'page\'s own API call included', JSON.stringify({ status: r.status,
@@ -531,7 +539,7 @@ function childMain() {
     r = await get(jar, gp.location);
     v = await json(jar, 'GET', anyone.api);
     const row = grantRow(anyone.id);
-    note(r.status === 200 && v.json && v.json.view &&
+    note(r.status === HttpStatus.OK && v.json && v.json.view &&
          v.json.view.username === BOB &&
          (!row || (row.interaction && row.interaction.accountSid ===
                    liveFor(BOB)[0])),
@@ -566,7 +574,10 @@ function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', MAP_ROOT: ROOT,
                                   MAP_OUT: out,
                                   MAP_SCRIPT_SHA: SCRIPT_BEFORE_561 }),

@@ -71,9 +71,22 @@ function partsOf(field: string, value: unknown): unknown[] {
   return parts.length ? parts : [value];
 }
 
+// THE PRIMARY PASSKEY LANE'S OLD NAME (#2444). The person's own lane was
+// `classical` until then, so a definition saved with `lane equals
+// classical` still means that lane, which every source now answers as
+// `primary` (a row recorded before is read under the new name too).
+function laneWanted(field: string, wanted: unknown): unknown {
+  log.debug("Entering laneWanted().");
+  const out = field === 'lane' && wanted === 'classical' ? 'primary'
+    : wanted;
+  log.debug("Leaving laneWanted().");
+  return out;
+}
+
 function anyPartSame(type: string, field: string, value: unknown,
-                     wanted: unknown): boolean {
+                     asked: unknown): boolean {
   log.debug("Entering anyPartSame().");
+  const wanted = laneWanted(field, asked);
   const held = partsOf(field, value).some(function (part: unknown): boolean {
     return same(type, part, wanted);
   });

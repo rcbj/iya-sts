@@ -4,7 +4,7 @@
 databases a realm reads people's attributes from. The values are written onto
 each person's directory entry, where an attribute claim (#94 part A,
 `common/CLAUDE.md` rule 3d) or the catalogue carries them into tokens and
-assertions. `docs/attribute-sources.md` is the user's guide; this file is why
+assertions. `docs/v1.2.x/attribute-sources.md` is the user's guide; this file is why
 the code is the way it is.
 
 | File | What it is |
@@ -120,8 +120,17 @@ assertion is minted on the next request:
 * **What one run does:** for each source whose interval is due, or whose Read
   everyone now asked, it reads the next `attributeSources.refreshBatch`
   people after the source's cursor.
-* **The cursor** is on the source's status row (`attribute_sources.status`,
-  persisted, `retain: 'age'`), and a pass ends when a page comes back short.
+* **The cursor** is on the source's RUN row, `<id>|run` in
+  `attribute_sources.status` (persisted, `retain: 'age'`), and a pass ends
+  when a page comes back short. **Only the job writes that row (#1590).**
+  The cursor was on the status row itself, which a lookup in any request at
+  any node writes whole after a failure, so a request's copy from before the
+  job's last page put the cursor back. A row an older build left still
+  answers until the job writes the run row; the view lays the run row over
+  the status row. `tests/attribute_sources.js` E2. **A page with failures
+  writes no status after them**: each failure wrote its own error, and a
+  final write of the held row would carry this node's copy over a later
+  error another node wrote; a clean page still clears (E3).
 * **A page is ONE store question since #615** — the directory's
   `peoplePage()`: a `page()` after the last entry KEY of the previous page
   (the normalised DN, opaque here; `cursorKind: 'key'`). It used to be
@@ -157,3 +166,14 @@ assertion is minted on the next request:
 * **SQL Server and Oracle** are still #356's second part: no dialect, no
   driver in the image, no container.
 * **The console page** has no browser test.
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`AttributeSourcesProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

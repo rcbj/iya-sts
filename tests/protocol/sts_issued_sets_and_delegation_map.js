@@ -50,6 +50,7 @@
 
 const assert = require("assert");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -115,7 +116,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -157,7 +158,7 @@ async function theIssuedSets() {
   const minted = await token({ grant_type: "password", client_id: "web",
     client_secret: "dev", username: "sets-" + STAMP, password: "dev",
     scope: "openid offline_access" });
-  assert.strictEqual(minted.status, 200, minted.raw.slice(0, 300));
+  assert.strictEqual(minted.status, HttpStatus.OK, minted.raw.slice(0, 300));
   const jti = jtiOf(minted.body.access_token);
   const listed = await send(RB + "/admin-api/tokens?per=200");
   const set = ((listed.body && listed.body.sets) || []).filter(function (s) {
@@ -206,7 +207,7 @@ async function theIssuedSets() {
                             encodeURIComponent(set.setKey));
   check("3. one member revoked makes the set MIXED, with the breakdown",
         function () {
-    assert.strictEqual(opened.status, 200, opened.raw.slice(0, 300));
+    assert.strictEqual(opened.status, HttpStatus.OK, opened.raw.slice(0, 300));
     assert.strictEqual(opened.body.found, true);
     assert.strictEqual(opened.body.set.state, "mixed");
     assert.deepStrictEqual(opened.body.set.states, { valid: 2, revoked: 1 });
@@ -233,7 +234,7 @@ async function theIssuedSets() {
     '</wst:RequestSecurityToken></soap:Body></soap:Envelope>';
   const issued = await send(RB + "/sts", { method: "POST",
     headers: { "Content-Type": "application/soap+xml" }, body: rst });
-  assert.strictEqual(issued.status, 200, issued.raw.slice(0, 300));
+  assert.strictEqual(issued.status, HttpStatus.OK, issued.raw.slice(0, 300));
   const after = await send(RB + "/admin-api/tokens?per=200");
   const assertion = ((after.body && after.body.sets) || []).filter(
     function (s) {
@@ -259,7 +260,7 @@ async function theIssuedSets() {
   const absent = await send(RB + "/admin-api/tokens/set?id=" +
                             encodeURIComponent("set:never-" + STAMP));
   check("5. a set key nothing holds answers found: false", function () {
-    assert.strictEqual(absent.status, 200, absent.raw.slice(0, 300));
+    assert.strictEqual(absent.status, HttpStatus.OK, absent.raw.slice(0, 300));
     assert.strictEqual(absent.body.found, false);
   });
   log.debug("Leaving theIssuedSets().");
@@ -271,7 +272,7 @@ async function theIssuedSets() {
 async function graph() {
   log.debug("Entering graph().");
   const r = await send(RB + "/admin-api/delegation?per=200");
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving graph().");
   return r.body.graph || { nodes: [], edges: [] };
 }
@@ -302,12 +303,13 @@ async function theBoxes() {
 
   const own = await token({ grant_type: "client_credentials",
     client_id: "front", client_secret: "dev" });
-  assert.strictEqual(own.status, 200, own.raw.slice(0, 300));
+  assert.strictEqual(own.status, HttpStatus.OK, own.raw.slice(0, 300));
   for (const name of [audience, "api1", "api1-client"]) {
     const ex = await token({ grant_type: TX, client_id: "front",
       client_secret: "dev", subject_token: own.body.access_token,
       subject_token_type: AT, audience: name });
-    assert.strictEqual(ex.status, 200, name + ": " + ex.raw.slice(0, 300));
+    assert.strictEqual(ex.status, HttpStatus.OK, name + ": " + ex.raw.slice(0,
+      300));
   }
   const stranger = await token({ grant_type: TX, client_id: "front",
     client_secret: "dev", subject_token: own.body.access_token,
@@ -315,7 +317,8 @@ async function theBoxes() {
     audience: "https://nobody-" + STAMP + ".example.com" });
   check("an audience no application registered is refused invalid_target, " +
         "so it never reaches the register", function () {
-    assert.strictEqual(stranger.status, 400, stranger.raw.slice(0, 300));
+    assert.strictEqual(stranger.status, HttpStatus.BAD_REQUEST, stranger.raw
+      .slice(0, 300));
     assert.strictEqual(stranger.body.error, "invalid_target");
   });
 
@@ -355,17 +358,19 @@ async function theBoxes() {
   const person = "dmc-" + STAMP;
   const signedIn = await token({ grant_type: "password", client_id: "front",
     client_secret: "dev", username: person, password: "dev" });
-  assert.strictEqual(signedIn.status, 200, signedIn.raw.slice(0, 300));
+  assert.strictEqual(signedIn.status, HttpStatus.OK, signedIn.raw.slice(0,
+    300));
   const svcOwn = await token({ grant_type: "client_credentials",
     client_id: "svc-client", client_secret: "dev" });
-  assert.strictEqual(svcOwn.status, 200, svcOwn.raw.slice(0, 300));
+  assert.strictEqual(svcOwn.status, HttpStatus.OK, svcOwn.raw.slice(0, 300));
   const foreign = await token({ grant_type: TX, client_id: "front",
     client_secret: "dev", subject_token: signedIn.body.access_token,
     subject_token_type: AT, actor_token: svcOwn.body.access_token,
     actor_token_type: AT, audience: audience });
   check("an actor_token issued to ANOTHER client is refused (RFC 8693 " +
         "section 2.1), so that act cannot be recorded", function () {
-    assert.strictEqual(foreign.status, 400, foreign.raw.slice(0, 300));
+    assert.strictEqual(foreign.status, HttpStatus.BAD_REQUEST, foreign.raw
+      .slice(0, 300));
     assert.strictEqual(foreign.body.error, "invalid_request");
     assert.ok(/not issued to this client/.test(
       foreign.body.error_description), foreign.raw.slice(0, 300));
@@ -374,7 +379,8 @@ async function theBoxes() {
     client_secret: "dev", subject_token: signedIn.body.access_token,
     subject_token_type: AT, actor_token: svcOwn.body.access_token,
     actor_token_type: AT, audience: audience });
-  assert.strictEqual(delegated.status, 200, delegated.raw.slice(0, 300));
+  assert.strictEqual(delegated.status, HttpStatus.OK, delegated.raw.slice(0,
+    300));
   g = await graph();
   const svcBoxes = g.nodes.filter(function (n) {
     return n.id === "svc";

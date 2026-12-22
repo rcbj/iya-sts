@@ -54,8 +54,10 @@ const assert = require("assert");
 const { Command, Option } = require("commander");
 const names = require("./random_username.js");
 const facts = require("./service_facts.js");
+const ownPassword = require("./own_password");
 const signin = require("./console_signin");
 const wire = require("./krb5_wire.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -139,7 +141,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -151,7 +153,7 @@ const realmApi = base + "/realm/" + RID + "/admin-api";
 async function krbtgtOf(apiBase) {
   log.debug("Entering krbtgtOf().");
   const r = await call("GET", apiBase + "/kerberos/principals");
-  assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   log.debug("Leaving krbtgtOf().");
   return (r.json && r.json.krbtgt) || null;
 }
@@ -237,11 +239,18 @@ async function test() {
              "password!");
   await ok(realmApi + "/users/create",
            { username: USER, invent: false, credential: "password",
-             password: PASSWORD,
+             password: ownPassword.temporaryFor(PASSWORD),
              attributes: { cn: "krbtgt " + USER, givenName: "krbtgt",
                            sn: USER, displayName: "krbtgt " + USER,
                            mail: USER + "@" + DOMAIN } },
            "created " + USER + " in " + RID);
+  // Temporary, then the person's own (#2160, `own_password.js`): the KDC
+  // refuses a password that has to be changed first (STS-KRB-0257).
+  await ownPassword.ownPassword(base + "/realm/" + RID, USER, PASSWORD,
+    function (one, value) {
+      return call("POST", realmApi + "/users/set-password",
+                  { user: one, password: value });
+    });
   const made = await ok(realmApi + "/kerberos/principals/create-service",
                         { spn: SPN }, "created " + SPN);
   check("the service principal " + SPN + " holds a key, and its keytab is " +
@@ -315,7 +324,8 @@ async function test() {
     "/kerberos/principals/rotate-krbtgt-invalidate", {});
   check("without confirm: \"invalidate\" it is refused (400) and nothing " +
         "is queued", function () {
-    assert.strictEqual(unconfirmed.status, 400, unconfirmed.text.slice(0,
+    assert.strictEqual(unconfirmed.status, HttpStatus.BAD_REQUEST, unconfirmed
+      .text.slice(0,
                                                                        300));
   });
   await ok(realmApi + "/kerberos/principals/rotate-krbtgt-invalidate",
@@ -353,7 +363,7 @@ async function test() {
   check("the scheduler lists krb5.krbtgt-rotate (" +
         (K.product ? "on" : "off in development") + ") and " +
         "krb5.krbtgt-rotate-now", function () {
-    assert.strictEqual(jobs.status, 200, jobs.text.slice(0, 300));
+    assert.strictEqual(jobs.status, HttpStatus.OK, jobs.text.slice(0, 300));
     const text = jobs.text;
     assert.ok(text.indexOf("krb5.krbtgt-rotate-now") >= 0,
               "krb5.krbtgt-rotate-now is not listed");
@@ -383,7 +393,7 @@ async function test() {
   const apiView = await krbtgtOf(api);
   check("the default realm's console page and the API report the same " +
         "krbtgt kvno", function () {
-    assert.strictEqual(page.status, 200, page.text.slice(0, 300));
+    assert.strictEqual(page.status, HttpStatus.OK, page.text.slice(0, 300));
     const drawn = page.json && page.json.kerberosPrincipals &&
       page.json.kerberosPrincipals.krbtgt;
     assert.ok(drawn && apiView, JSON.stringify([drawn, apiView]));

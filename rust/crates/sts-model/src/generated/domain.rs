@@ -82,6 +82,8 @@ pub struct Application {
     pub authzen_application: Option<Vec<String>>,
     #[serde(rename = "authzenCallbackUri", default, skip_serializing_if = "Option::is_none")]
     pub authzen_callback_uri: Option<Vec<String>>,
+    #[serde(rename = "authzenCallbackConfig", default, skip_serializing_if = "Option::is_none")]
+    pub authzen_callback_config: Option<Vec<String>>,
     #[serde(rename = "softwareStatementIssuer", default, skip_serializing_if = "Option::is_none")]
     pub software_statement_issuer: Option<String>,
     #[serde(rename = "softwareStatementTrusted", default, skip_serializing_if = "Option::is_none")]
@@ -154,6 +156,8 @@ pub struct Application {
     pub fga_enforced: Option<String>,
     #[serde(rename = "umaOwnsResources", default, skip_serializing_if = "Option::is_none")]
     pub uma_owns_resources: Option<String>,
+    #[serde(rename = "appDynamicRoleSelection", default, skip_serializing_if = "Option::is_none")]
+    pub app_dynamic_role_selection: Option<String>,
     #[serde(rename = "verifiableCredentialPartner", default, skip_serializing_if = "Option::is_none")]
     pub verifiable_credential_partner: Option<VerifiableCredentialPartner>,
     #[serde(rename = "wsTrustRelyingParty", default, skip_serializing_if = "Option::is_none")]
@@ -510,6 +514,16 @@ impl Application {
         FieldSource {
             name: "authzenCallbackUri",
             attribute: Some("appAuthzenCallbackUri"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "authzenCallbackConfig",
+            attribute: Some("appAuthzenCallbackConfig"),
             on: None,
             key: None,
             transform: None,
@@ -878,6 +892,16 @@ impl Application {
             embedded: false,
         },
         FieldSource {
+            name: "appDynamicRoleSelection",
+            attribute: Some("appDynamicRoleSelection"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
             name: "verifiableCredentialPartner",
             attribute: None,
             on: None,
@@ -978,6 +1002,8 @@ pub struct AttributePolicy {
     pub portal_visible: Option<bool>,
     #[serde(rename = "portalEditable", default, skip_serializing_if = "Option::is_none")]
     pub portal_editable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub masked: Option<bool>,
     #[serde(rename = "policyPrecedence", default, skip_serializing_if = "Option::is_none")]
     pub policy_precedence: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1052,6 +1078,16 @@ impl AttributePolicy {
         FieldSource {
             name: "portalEditable",
             attribute: Some("stsAttributePortalEditable"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "masked",
+            attribute: Some("stsAttributeMasked"),
             on: None,
             key: None,
             transform: None,
@@ -1433,6 +1469,10 @@ pub struct AuthenticationPolicy {
     pub security_key_second_factor: Option<bool>,
     #[serde(rename = "totpSecondFactor", default, skip_serializing_if = "Option::is_none")]
     pub totp_second_factor: Option<bool>,
+    #[serde(rename = "hotpSecondFactor", default, skip_serializing_if = "Option::is_none")]
+    pub hotp_second_factor: Option<bool>,
+    #[serde(rename = "yubicoOtpSecondFactor", default, skip_serializing_if = "Option::is_none")]
+    pub yubico_otp_second_factor: Option<bool>,
     #[serde(rename = "recoveryCodeSecondFactor", default, skip_serializing_if = "Option::is_none")]
     pub recovery_code_second_factor: Option<bool>,
     #[serde(rename = "emailCodePrimary", default, skip_serializing_if = "Option::is_none")]
@@ -1447,6 +1487,14 @@ pub struct AuthenticationPolicy {
     pub certificate_primary: Option<bool>,
     #[serde(rename = "kerberosPrimary", default, skip_serializing_if = "Option::is_none")]
     pub kerberos_primary: Option<bool>,
+    #[serde(rename = "smartCardPrimary", default, skip_serializing_if = "Option::is_none")]
+    pub smart_card_primary: Option<bool>,
+    #[serde(rename = "smartCardCardAuthPrimary", default, skip_serializing_if = "Option::is_none")]
+    pub smart_card_card_auth_primary: Option<bool>,
+    #[serde(rename = "pkinitSmartCardPrimary", default, skip_serializing_if = "Option::is_none")]
+    pub pkinit_smart_card_primary: Option<bool>,
+    #[serde(rename = "requireAttestedHardware", default, skip_serializing_if = "Option::is_none")]
+    pub require_attested_hardware: Option<String>,
     #[serde(rename = "walletPrimary", default, skip_serializing_if = "Option::is_none")]
     pub wallet_primary: Option<bool>,
     #[serde(rename = "walletSecondFactor", default, skip_serializing_if = "Option::is_none")]
@@ -1555,6 +1603,26 @@ impl AuthenticationPolicy {
             embedded: false,
         },
         FieldSource {
+            name: "hotpSecondFactor",
+            attribute: Some("stsAuthnHotpSecondFactor"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "yubicoOtpSecondFactor",
+            attribute: Some("stsAuthnYubicoOtpSecondFactor"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
             name: "recoveryCodeSecondFactor",
             attribute: Some("stsAuthnRecoveryCodeSecondFactor"),
             on: None,
@@ -1617,6 +1685,46 @@ impl AuthenticationPolicy {
         FieldSource {
             name: "kerberosPrimary",
             attribute: Some("stsAuthnKerberosPrimary"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "smartCardPrimary",
+            attribute: Some("stsAuthnSmartCardPrimary"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "smartCardCardAuthPrimary",
+            attribute: Some("stsAuthnSmartCardCardAuthPrimary"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "pkinitSmartCardPrimary",
+            attribute: Some("stsAuthnPkinitSmartCardPrimary"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "requireAttestedHardware",
+            attribute: Some("stsAuthnRequireAttestedHardware"),
             on: None,
             key: None,
             transform: None,
@@ -1982,6 +2090,10 @@ pub struct Credential {
     pub password_hash: Option<String>,
     #[serde(rename = "authenticatorApp", default, skip_serializing_if = "Option::is_none")]
     pub authenticator_app: Option<String>,
+    #[serde(rename = "hotpToken", default, skip_serializing_if = "Option::is_none")]
+    pub hotp_token: Option<String>,
+    #[serde(rename = "yubiOtp", default, skip_serializing_if = "Option::is_none")]
+    pub yubi_otp: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passkeys: Option<Vec<String>>,
     #[serde(rename = "recoveryCodes", default, skip_serializing_if = "Option::is_none")]
@@ -1996,8 +2108,28 @@ pub struct Credential {
     pub locked_since: Option<String>,
     #[serde(rename = "userCertificate", default, skip_serializing_if = "Option::is_none")]
     pub user_certificate: Option<Vec<String>>,
+    #[serde(rename = "smimeCertificate", default, skip_serializing_if = "Option::is_none")]
+    pub smime_certificate: Option<Vec<String>>,
+    #[serde(rename = "sshUserCertificate", default, skip_serializing_if = "Option::is_none")]
+    pub ssh_user_certificate: Option<Vec<String>>,
+    #[serde(rename = "hardwareTokens", default, skip_serializing_if = "Option::is_none")]
+    pub hardware_tokens: Option<Vec<String>>,
+    #[serde(rename = "oathTokens", default, skip_serializing_if = "Option::is_none")]
+    pub oath_tokens: Option<Vec<String>>,
+    #[serde(rename = "yubiOtpTokens", default, skip_serializing_if = "Option::is_none")]
+    pub yubi_otp_tokens: Option<Vec<String>>,
     #[serde(rename = "krb5KeyInfo", default, skip_serializing_if = "Option::is_none")]
     pub krb5_key_info: Option<String>,
+    #[serde(rename = "openPgpKey", default, skip_serializing_if = "Option::is_none")]
+    pub open_pgp_key: Option<String>,
+    #[serde(rename = "openPgpFingerprint", default, skip_serializing_if = "Option::is_none")]
+    pub open_pgp_fingerprint: Option<String>,
+    #[serde(rename = "openPgpKeyInfo", default, skip_serializing_if = "Option::is_none")]
+    pub open_pgp_key_info: Option<String>,
+    #[serde(rename = "openPgpClassicalKey", default, skip_serializing_if = "Option::is_none")]
+    pub open_pgp_classical_key: Option<String>,
+    #[serde(rename = "openPgpClassicalKeyInfo", default, skip_serializing_if = "Option::is_none")]
+    pub open_pgp_classical_key_info: Option<String>,
     #[serde(rename = "hobaPublicKey", default, skip_serializing_if = "Option::is_none")]
     pub hoba_public_key: Option<Vec<String>>,
     #[serde(rename = "activationExpires", default, skip_serializing_if = "Option::is_none")]
@@ -2022,6 +2154,10 @@ pub struct Credential {
     pub ciba_user_code: Option<String>,
     #[serde(rename = "androidAttestedCredential", default, skip_serializing_if = "Option::is_none")]
     pub android_attested_credential: Option<Vec<String>>,
+    #[serde(rename = "pivCardUuid", default, skip_serializing_if = "Option::is_none")]
+    pub piv_card_uuid: Option<Vec<String>>,
+    #[serde(rename = "certificateBinding", default, skip_serializing_if = "Option::is_none")]
+    pub certificate_binding: Option<Vec<String>>,
     #[serde(rename = "webauthnUserHandle", default, skip_serializing_if = "Option::is_none")]
     pub webauthn_user_handle: Option<String>,
     #[serde(rename = "webauthnPqcUserHandle", default, skip_serializing_if = "Option::is_none")]
@@ -2066,6 +2202,8 @@ pub struct Credential {
     pub ida_verification: Option<String>,
     #[serde(rename = "claimSourceTokens", default, skip_serializing_if = "Option::is_none")]
     pub claim_source_tokens: Option<String>,
+    #[serde(rename = "localizedClaims", default, skip_serializing_if = "Option::is_none")]
+    pub localized_claims: Option<String>,
 }
 
 impl Credential {
@@ -2086,6 +2224,26 @@ impl Credential {
         FieldSource {
             name: "authenticatorApp",
             attribute: Some("stsTotpCredential"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: true,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "hotpToken",
+            attribute: Some("stsHotpCredential"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: true,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "yubiOtp",
+            attribute: Some("stsYubiOtpCredential"),
             on: None,
             key: None,
             transform: None,
@@ -2164,8 +2322,108 @@ impl Credential {
             embedded: false,
         },
         FieldSource {
+            name: "smimeCertificate",
+            attribute: Some("userSMIMECertificate"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "sshUserCertificate",
+            attribute: Some("stsSshUserCertificate"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "hardwareTokens",
+            attribute: Some("stsHardwareToken"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "oathTokens",
+            attribute: Some("stsOathToken"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "yubiOtpTokens",
+            attribute: Some("stsYubiOtpToken"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
             name: "krb5KeyInfo",
             attribute: Some("stsKrb5KeyInfo"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "openPgpKey",
+            attribute: Some("stsOpenPgpKey"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "openPgpFingerprint",
+            attribute: Some("stsOpenPgpFingerprint"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "openPgpKeyInfo",
+            attribute: Some("stsOpenPgpKeyInfo"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "openPgpClassicalKey",
+            attribute: Some("stsOpenPgpClassicalKey"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "openPgpClassicalKeyInfo",
+            attribute: Some("stsOpenPgpClassicalKeyInfo"),
             on: None,
             key: None,
             transform: None,
@@ -2286,6 +2544,26 @@ impl Credential {
         FieldSource {
             name: "androidAttestedCredential",
             attribute: Some("stsAndroidAttestedCredential"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "pivCardUuid",
+            attribute: Some("stsPivCardUuid"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "certificateBinding",
+            attribute: Some("stsCertificateBinding"),
             on: None,
             key: None,
             transform: None,
@@ -2510,6 +2788,16 @@ impl Credential {
             key: None,
             transform: None,
             secret: true,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "localizedClaims",
+            attribute: Some("stsLocalizedClaims"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
             derived: false,
             embedded: false,
         },
@@ -2846,6 +3134,10 @@ pub struct DirectoryEntry {
     pub sts_entry_uuid_alias: Option<Vec<String>>,
     #[serde(rename = "memberOf", default, skip_serializing_if = "Option::is_none")]
     pub member_of: Option<Vec<String>>,
+    #[serde(rename = "memberOfRole", default, skip_serializing_if = "Option::is_none")]
+    pub member_of_role: Option<Vec<String>>,
+    #[serde(rename = "backLinkVersion", default, skip_serializing_if = "Option::is_none")]
+    pub back_link_version: Option<String>,
 }
 
 impl DirectoryEntry {
@@ -2913,6 +3205,26 @@ impl DirectoryEntry {
             derived: false,
             embedded: false,
         },
+        FieldSource {
+            name: "memberOfRole",
+            attribute: Some("stsMemberOfRole"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "backLinkVersion",
+            attribute: Some("stsBackLinkVersion"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
     ];
 }
 
@@ -2958,6 +3270,8 @@ pub struct FederationRelationship {
     pub emails_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jwks: Option<String>,
+    #[serde(rename = "accessTokenAudience", default, skip_serializing_if = "Option::is_none")]
+    pub access_token_audience: Option<String>,
     #[serde(rename = "trustAnchor", default, skip_serializing_if = "Option::is_none")]
     pub trust_anchor: Option<String>,
     #[serde(rename = "signingCertificate", default, skip_serializing_if = "Option::is_none")]
@@ -3004,6 +3318,10 @@ pub struct FederationRelationship {
     pub discovery: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fapi: Option<String>,
+    #[serde(rename = "fapiSigningAlg", default, skip_serializing_if = "Option::is_none")]
+    pub fapi_signing_alg: Option<String>,
+    #[serde(rename = "dpopAlg", default, skip_serializing_if = "Option::is_none")]
+    pub dpop_alg: Option<String>,
     #[serde(rename = "initiateLogin", default, skip_serializing_if = "Option::is_none")]
     pub initiate_login: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3018,6 +3336,8 @@ pub struct FederationRelationship {
     pub attribute_map: Option<Vec<String>>,
     #[serde(rename = "autocreateUsers", default, skip_serializing_if = "Option::is_none")]
     pub autocreate_users: Option<String>,
+    #[serde(rename = "selfRegistration", default, skip_serializing_if = "Option::is_none")]
+    pub self_registration: Option<String>,
     #[serde(rename = "updateUserAttributes", default, skip_serializing_if = "Option::is_none")]
     pub update_user_attributes: Option<String>,
     #[serde(rename = "provisionGroups", default, skip_serializing_if = "Option::is_none")]
@@ -3304,6 +3624,16 @@ impl FederationRelationship {
             embedded: false,
         },
         FieldSource {
+            name: "accessTokenAudience",
+            attribute: Some("fedAccessTokenAudience"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
             name: "trustAnchor",
             attribute: Some("fedTrustAnchor"),
             on: None,
@@ -3534,6 +3864,26 @@ impl FederationRelationship {
             embedded: false,
         },
         FieldSource {
+            name: "fapiSigningAlg",
+            attribute: Some("fedFapiSigningAlg"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "dpopAlg",
+            attribute: Some("fedDpopAlg"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
             name: "initiateLogin",
             attribute: Some("fedInitiateLogin"),
             on: None,
@@ -3596,6 +3946,16 @@ impl FederationRelationship {
         FieldSource {
             name: "autocreateUsers",
             attribute: Some("fedAutocreateUsers"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "selfRegistration",
+            attribute: Some("fedSelfRegistration"),
             on: None,
             key: None,
             transform: None,
@@ -5041,6 +5401,8 @@ pub struct OAuthClient {
     pub grant_types: Option<Vec<String>>,
     #[serde(rename = "responseTypes", default, skip_serializing_if = "Option::is_none")]
     pub response_types: Option<Vec<String>>,
+    #[serde(rename = "responseModes", default, skip_serializing_if = "Option::is_none")]
+    pub response_modes: Option<Vec<String>>,
     #[serde(rename = "tokenEndpointAuthMethods", default, skip_serializing_if = "Option::is_none")]
     pub token_endpoint_auth_methods: Option<Vec<String>>,
     #[serde(rename = "idTokenSigningAlgorithm", default, skip_serializing_if = "Option::is_none")]
@@ -5257,6 +5619,10 @@ pub struct OAuthClient {
     pub policy_uri: Option<String>,
     #[serde(rename = "tosUri", default, skip_serializing_if = "Option::is_none")]
     pub tos_uri: Option<String>,
+    #[serde(rename = "localizedClientMetadata", default, skip_serializing_if = "Option::is_none")]
+    pub localized_client_metadata: Option<Vec<String>>,
+    #[serde(rename = "localizedDescription", default, skip_serializing_if = "Option::is_none")]
+    pub localized_description: Option<Vec<String>>,
     #[serde(rename = "tokenExchangeRefreshToken", default, skip_serializing_if = "Option::is_none")]
     pub token_exchange_refresh_token: Option<String>,
 }
@@ -5319,6 +5685,16 @@ impl OAuthClient {
         FieldSource {
             name: "responseTypes",
             attribute: Some("oauthResponseType"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "responseModes",
+            attribute: Some("oauthResponseMode"),
             on: None,
             key: None,
             transform: None,
@@ -6407,6 +6783,26 @@ impl OAuthClient {
             embedded: false,
         },
         FieldSource {
+            name: "localizedClientMetadata",
+            attribute: Some("oauthLocalizedClientMetadata"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "localizedDescription",
+            attribute: Some("oauthLocalizedDescription"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
             name: "tokenExchangeRefreshToken",
             attribute: Some("oauthTokenExchangeRefreshToken"),
             on: None,
@@ -6549,6 +6945,10 @@ pub struct PasskeyPolicy {
     pub admin_enrolment: Option<String>,
     #[serde(rename = "deviceBoundRequired", default, skip_serializing_if = "Option::is_none")]
     pub device_bound_required: Option<String>,
+    #[serde(rename = "credProtect", default, skip_serializing_if = "Option::is_none")]
+    pub cred_protect: Option<String>,
+    #[serde(rename = "enforceCredProtect", default, skip_serializing_if = "Option::is_none")]
+    pub enforce_cred_protect: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub precedence: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -6817,6 +7217,26 @@ impl PasskeyPolicy {
         FieldSource {
             name: "deviceBoundRequired",
             attribute: Some("stsPasskeyDeviceBoundRequired"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "credProtect",
+            attribute: Some("stsPasskeyCredProtect"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "enforceCredProtect",
+            attribute: Some("stsPasskeyEnforceCredProtect"),
             on: None,
             key: None,
             transform: None,
@@ -7176,8 +7596,20 @@ pub struct PersonRecord {
     pub authzen_application: Option<Vec<String>>,
     #[serde(rename = "authzenCallbackUri", default, skip_serializing_if = "Option::is_none")]
     pub authzen_callback_uri: Option<Vec<String>>,
+    #[serde(rename = "pepApplication", default, skip_serializing_if = "Option::is_none")]
+    pub pep_application: Option<String>,
     #[serde(rename = "mailVerified", default, skip_serializing_if = "Option::is_none")]
     pub mail_verified: Option<String>,
+    #[serde(rename = "registrationStatus", default, skip_serializing_if = "Option::is_none")]
+    pub registration_status: Option<String>,
+    #[serde(rename = "registrationApprovedAt", default, skip_serializing_if = "Option::is_none")]
+    pub registration_approved_at: Option<String>,
+    #[serde(rename = "registrationConsent", default, skip_serializing_if = "Option::is_none")]
+    pub registration_consent: Option<Vec<String>>,
+    #[serde(rename = "deletionRequestedAt", default, skip_serializing_if = "Option::is_none")]
+    pub deletion_requested_at: Option<String>,
+    #[serde(rename = "mailEncryption", default, skip_serializing_if = "Option::is_none")]
+    pub mail_encryption: Option<String>,
     #[serde(rename = "audSub", default, skip_serializing_if = "Option::is_none")]
     pub aud_sub: Option<Vec<String>>,
 }
@@ -7558,8 +7990,68 @@ impl PersonRecord {
             embedded: false,
         },
         FieldSource {
+            name: "pepApplication",
+            attribute: Some("stsPepApplication"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
             name: "mailVerified",
             attribute: Some("stsMailVerified"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "registrationStatus",
+            attribute: Some("stsRegistrationStatus"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "registrationApprovedAt",
+            attribute: Some("stsRegistrationApprovedAt"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "registrationConsent",
+            attribute: Some("stsRegistrationConsent"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "deletionRequestedAt",
+            attribute: Some("stsDeletionRequestedAt"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "mailEncryption",
+            attribute: Some("stsMailEncryption"),
             on: None,
             key: None,
             transform: None,
@@ -7600,6 +8092,32 @@ pub struct PostLoginPolicy {
     pub attestation: Option<String>,
     #[serde(rename = "noPasskeyFallback", default, skip_serializing_if = "Option::is_none")]
     pub no_passkey_fallback: Option<String>,
+    #[serde(rename = "mailEnabled", default, skip_serializing_if = "Option::is_none")]
+    pub mail_enabled: Option<String>,
+    #[serde(rename = "mailSnoozeDays", default, skip_serializing_if = "Option::is_none")]
+    pub mail_snooze_days: Option<String>,
+    #[serde(rename = "mailGraceDays", default, skip_serializing_if = "Option::is_none")]
+    pub mail_grace_days: Option<String>,
+    #[serde(rename = "mailNoKey", default, skip_serializing_if = "Option::is_none")]
+    pub mail_no_key: Option<String>,
+    #[serde(rename = "mailPrefer", default, skip_serializing_if = "Option::is_none")]
+    pub mail_prefer: Option<String>,
+    #[serde(rename = "mailKeepClassical", default, skip_serializing_if = "Option::is_none")]
+    pub mail_keep_classical: Option<String>,
+    #[serde(rename = "pivEnabled", default, skip_serializing_if = "Option::is_none")]
+    pub piv_enabled: Option<String>,
+    #[serde(rename = "pivSnoozeDays", default, skip_serializing_if = "Option::is_none")]
+    pub piv_snooze_days: Option<String>,
+    #[serde(rename = "pivGraceDays", default, skip_serializing_if = "Option::is_none")]
+    pub piv_grace_days: Option<String>,
+    #[serde(rename = "pivSlots", default, skip_serializing_if = "Option::is_none")]
+    pub piv_slots: Option<String>,
+    #[serde(rename = "pivTrigger", default, skip_serializing_if = "Option::is_none")]
+    pub piv_trigger: Option<String>,
+    #[serde(rename = "pivRenewDays", default, skip_serializing_if = "Option::is_none")]
+    pub piv_renew_days: Option<String>,
+    #[serde(rename = "pivTarget", default, skip_serializing_if = "Option::is_none")]
+    pub piv_target: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub precedence: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -7694,6 +8212,136 @@ impl PostLoginPolicy {
             embedded: false,
         },
         FieldSource {
+            name: "mailEnabled",
+            attribute: Some("stsPostLoginMailEnabled"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "mailSnoozeDays",
+            attribute: Some("stsPostLoginMailSnoozeDays"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "mailGraceDays",
+            attribute: Some("stsPostLoginMailGraceDays"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "mailNoKey",
+            attribute: Some("stsPostLoginMailNoKey"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "mailPrefer",
+            attribute: Some("stsPostLoginMailPrefer"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "mailKeepClassical",
+            attribute: Some("stsPostLoginMailKeepClassical"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "pivEnabled",
+            attribute: Some("stsPostLoginPivEnabled"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "pivSnoozeDays",
+            attribute: Some("stsPostLoginPivSnoozeDays"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "pivGraceDays",
+            attribute: Some("stsPostLoginPivGraceDays"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "pivSlots",
+            attribute: Some("stsPostLoginPivSlots"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "pivTrigger",
+            attribute: Some("stsPostLoginPivTrigger"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "pivRenewDays",
+            attribute: Some("stsPostLoginPivRenewDays"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "pivTarget",
+            attribute: Some("stsPostLoginPivTarget"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
             name: "precedence",
             attribute: Some("stsPostLoginPrecedence"),
             on: None,
@@ -7756,6 +8404,14 @@ pub struct Role {
     pub owner: Option<Vec<String>>,
     #[serde(rename = "stsOwnerProtected", default, skip_serializing_if = "Option::is_none")]
     pub sts_owner_protected: Option<bool>,
+    #[serde(rename = "roleMembershipMode", default, skip_serializing_if = "Option::is_none")]
+    pub role_membership_mode: Option<String>,
+    #[serde(rename = "roleEligibilityPolicy", default, skip_serializing_if = "Option::is_none")]
+    pub role_eligibility_policy: Option<String>,
+    #[serde(rename = "roleSelection", default, skip_serializing_if = "Option::is_none")]
+    pub role_selection: Option<String>,
+    #[serde(rename = "roleSelectionExclusive", default, skip_serializing_if = "Option::is_none")]
+    pub role_selection_exclusive: Option<String>,
 }
 
 impl Role {
@@ -7886,6 +8542,46 @@ impl Role {
         FieldSource {
             name: "stsOwnerProtected",
             attribute: Some("stsOwnerProtected"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "roleMembershipMode",
+            attribute: Some("roleMembershipMode"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "roleEligibilityPolicy",
+            attribute: Some("roleEligibilityPolicy"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "roleSelection",
+            attribute: Some("roleSelection"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "roleSelectionExclusive",
+            attribute: Some("roleSelectionExclusive"),
             on: None,
             key: None,
             transform: None,
@@ -8989,6 +9685,8 @@ pub struct ServiceAccount {
     pub owner_protected: Option<bool>,
     #[serde(rename = "serviceAccountPolicy", default, skip_serializing_if = "Option::is_none")]
     pub service_account_policy: Option<String>,
+    #[serde(rename = "rotationTarget", default, skip_serializing_if = "Option::is_none")]
+    pub rotation_target: Option<String>,
 }
 
 impl ServiceAccount {
@@ -9119,6 +9817,16 @@ impl ServiceAccount {
         FieldSource {
             name: "serviceAccountPolicy",
             attribute: Some("stsServiceAccountPolicy"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "rotationTarget",
+            attribute: Some("stsRotationTarget"),
             on: None,
             key: None,
             transform: None,
@@ -10433,6 +11141,158 @@ impl TrustAnchor {
     ];
 }
 
+/// A named truststore: certificate authorities a use case is assigned to trust
+/// (#2118), or a key set bound to one party (#2149).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Truststore {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub party: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jwks: Option<String>,
+    #[serde(rename = "jwksUri", default, skip_serializing_if = "Option::is_none")]
+    pub jwks_uri: Option<String>,
+    #[serde(rename = "sshKeys", default, skip_serializing_if = "Option::is_none")]
+    pub ssh_keys: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<String>,
+    #[serde(rename = "addedBy", default, skip_serializing_if = "Option::is_none")]
+    pub added_by: Option<String>,
+    /// The trust realm whose directory holds the entry; the default realm's are
+    /// service-wide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub realm: Option<String>,
+}
+
+impl Truststore {
+    /// What the concept is made from: a directory entry or a record.
+    pub const MADE_FROM: MadeFrom = MadeFrom::Entry("truststore");
+    /// Where each field comes from, in the model's order.
+    pub const FIELDS: &'static [FieldSource] = &[
+        FieldSource {
+            name: "kind",
+            attribute: Some("stsTruststoreKind"),
+            on: None,
+            key: None,
+            transform: Some("first"),
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "party",
+            attribute: Some("stsTruststoreParty"),
+            on: None,
+            key: None,
+            transform: Some("first"),
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "jwks",
+            attribute: Some("stsTruststoreJwks"),
+            on: None,
+            key: None,
+            transform: Some("first"),
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "jwksUri",
+            attribute: Some("stsTruststoreJwksUri"),
+            on: None,
+            key: None,
+            transform: Some("first"),
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "sshKeys",
+            attribute: Some("stsTruststoreSshKeys"),
+            on: None,
+            key: None,
+            transform: Some("first"),
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "document",
+            attribute: Some("stsTruststoreDocument"),
+            on: None,
+            key: None,
+            transform: Some("first"),
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "addedBy",
+            attribute: Some("stsTrustAnchorAddedBy"),
+            on: None,
+            key: None,
+            transform: Some("first"),
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "realm",
+            attribute: None,
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: true,
+            embedded: false,
+        },
+    ];
+}
+
+/// Which truststores each use case of a realm trusts (#2118).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TruststoreAssignments {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignments: Option<Vec<String>>,
+    /// The trust realm whose directory holds the entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub realm: Option<String>,
+}
+
+impl TruststoreAssignments {
+    /// What the concept is made from: a directory entry or a record.
+    pub const MADE_FROM: MadeFrom = MadeFrom::Entry("truststoreAssignments");
+    /// Where each field comes from, in the model's order.
+    pub const FIELDS: &'static [FieldSource] = &[
+        FieldSource {
+            name: "assignments",
+            attribute: Some("stsTruststoreAssignment"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "realm",
+            attribute: None,
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: true,
+            embedded: false,
+        },
+    ];
+}
+
 /// A person this service authenticates, as every protocol projects them.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -11155,6 +12015,46 @@ pub struct WsTrustRelyingParty {
     pub applies_to: Option<Vec<String>>,
     #[serde(rename = "jwtScope", default, skip_serializing_if = "Option::is_none")]
     pub jwt_scope: Option<Vec<String>>,
+    #[serde(rename = "encryptRequest", default, skip_serializing_if = "Option::is_none")]
+    pub encrypt_request: Option<String>,
+    #[serde(rename = "acceptEncryptedElements", default, skip_serializing_if = "Option::is_none")]
+    pub accept_encrypted_elements: Option<String>,
+    #[serde(rename = "requestElements", default, skip_serializing_if = "Option::is_none")]
+    pub request_elements: Option<Vec<String>>,
+    #[serde(rename = "encryptResponse", default, skip_serializing_if = "Option::is_none")]
+    pub encrypt_response: Option<String>,
+    #[serde(rename = "responseElements", default, skip_serializing_if = "Option::is_none")]
+    pub response_elements: Option<Vec<String>>,
+    #[serde(rename = "encryptionAlgorithm", default, skip_serializing_if = "Option::is_none")]
+    pub encryption_algorithm: Option<String>,
+    #[serde(rename = "encryptionCertificate", default, skip_serializing_if = "Option::is_none")]
+    pub encryption_certificate: Option<String>,
+    #[serde(rename = "keyTransportAlgorithm", default, skip_serializing_if = "Option::is_none")]
+    pub key_transport_algorithm: Option<String>,
+    #[serde(rename = "responseRecipientXPath", default, skip_serializing_if = "Option::is_none")]
+    pub response_recipient_x_path: Option<String>,
+    #[serde(rename = "signRequest", default, skip_serializing_if = "Option::is_none")]
+    pub sign_request: Option<String>,
+    #[serde(rename = "signRequestElements", default, skip_serializing_if = "Option::is_none")]
+    pub sign_request_elements: Option<Vec<String>>,
+    #[serde(rename = "signResponse", default, skip_serializing_if = "Option::is_none")]
+    pub sign_response: Option<String>,
+    #[serde(rename = "signResponseElements", default, skip_serializing_if = "Option::is_none")]
+    pub sign_response_elements: Option<Vec<String>>,
+    #[serde(rename = "responseProtectionOrder", default, skip_serializing_if = "Option::is_none")]
+    pub response_protection_order: Option<String>,
+    #[serde(rename = "encryptSignature", default, skip_serializing_if = "Option::is_none")]
+    pub encrypt_signature: Option<String>,
+    #[serde(rename = "recipientIgnoresKeyUsage", default, skip_serializing_if = "Option::is_none")]
+    pub recipient_ignores_key_usage: Option<String>,
+    #[serde(rename = "decryptionCertificate", default, skip_serializing_if = "Option::is_none")]
+    pub decryption_certificate: Option<String>,
+    #[serde(rename = "decryptionCertificateChain", default, skip_serializing_if = "Option::is_none")]
+    pub decryption_certificate_chain: Option<String>,
+    #[serde(rename = "decryptionPrivateKey", default, skip_serializing_if = "Option::is_none")]
+    pub decryption_private_key: Option<String>,
+    #[serde(rename = "decryptionKeySource", default, skip_serializing_if = "Option::is_none")]
+    pub decryption_key_source: Option<String>,
 }
 
 impl WsTrustRelyingParty {
@@ -11175,6 +12075,206 @@ impl WsTrustRelyingParty {
         FieldSource {
             name: "jwtScope",
             attribute: Some("wstrustJwtScope"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "encryptRequest",
+            attribute: Some("wstrustEncryptRequest"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "acceptEncryptedElements",
+            attribute: Some("wstrustAcceptEncryptedElements"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "requestElements",
+            attribute: Some("wstrustEncryptRequestElements"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "encryptResponse",
+            attribute: Some("wstrustEncryptResponse"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "responseElements",
+            attribute: Some("wstrustEncryptResponseElements"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "encryptionAlgorithm",
+            attribute: Some("wstrustEncryptionAlgorithm"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "encryptionCertificate",
+            attribute: Some("wstrustEncryptionCertificate"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "keyTransportAlgorithm",
+            attribute: Some("wstrustKeyTransportAlgorithm"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "responseRecipientXPath",
+            attribute: Some("wstrustResponseRecipientXPath"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "signRequest",
+            attribute: Some("wstrustSignRequest"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "signRequestElements",
+            attribute: Some("wstrustSignRequestElements"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "signResponse",
+            attribute: Some("wstrustSignResponse"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "signResponseElements",
+            attribute: Some("wstrustSignResponseElements"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "responseProtectionOrder",
+            attribute: Some("wstrustResponseProtectionOrder"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "encryptSignature",
+            attribute: Some("wstrustEncryptSignature"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "recipientIgnoresKeyUsage",
+            attribute: Some("wstrustRecipientIgnoresKeyUsage"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "decryptionCertificate",
+            attribute: Some("wstrustDecryptionCertificate"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "decryptionCertificateChain",
+            attribute: Some("wstrustDecryptionCertificateChain"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "decryptionPrivateKey",
+            attribute: Some("wstrustDecryptionPrivateKey"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: true,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "decryptionKeySource",
+            attribute: Some("wstrustDecryptionKeySource"),
             on: None,
             key: None,
             transform: None,
@@ -11213,6 +12313,8 @@ pub struct XacmlPep {
     pub sync_token: Option<String>,
     #[serde(rename = "policyCount", default, skip_serializing_if = "Option::is_none")]
     pub policy_count: Option<i64>,
+    #[serde(rename = "policyRevision", default, skip_serializing_if = "Option::is_none")]
+    pub policy_revision: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decisions: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -11223,8 +12325,34 @@ pub struct XacmlPep {
     pub undischargeable: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hostname: Option<String>,
     #[serde(rename = "lastNotify", default, skip_serializing_if = "Option::is_none")]
     pub last_notify: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signals: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<String>,
+    #[serde(rename = "settingsInUse", default, skip_serializing_if = "Option::is_none")]
+    pub settings_in_use: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listeners: Option<String>,
+    #[serde(rename = "listenersInUse", default, skip_serializing_if = "Option::is_none")]
+    pub listeners_in_use: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub application: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(rename = "protocolVersion", default, skip_serializing_if = "Option::is_none")]
+    pub protocol_version: Option<i64>,
+    #[serde(rename = "policyEvents", default, skip_serializing_if = "Option::is_none")]
+    pub policy_events: Option<String>,
+    #[serde(rename = "pullScope", default, skip_serializing_if = "Option::is_none")]
+    pub pull_scope: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<Vec<String>>,
 }
@@ -11355,6 +12483,16 @@ impl XacmlPep {
             embedded: false,
         },
         FieldSource {
+            name: "policyRevision",
+            attribute: Some("xacmlPepPolicyRevision"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
             name: "decisions",
             attribute: Some("xacmlPepDecisions"),
             on: None,
@@ -11405,8 +12543,213 @@ impl XacmlPep {
             embedded: false,
         },
         FieldSource {
+            name: "hostname",
+            attribute: Some("xacmlPepHostname"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
             name: "lastNotify",
             attribute: Some("xacmlPepLastNotify"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "proxy",
+            attribute: Some("xacmlPepProxy"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "signals",
+            attribute: Some("xacmlPepSignals"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "settings",
+            attribute: Some("xacmlPepSettings"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "settingsInUse",
+            attribute: Some("xacmlPepSettingsInUse"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "listeners",
+            attribute: Some("xacmlPepListeners"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "listenersInUse",
+            attribute: Some("xacmlPepListenersInUse"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "kind",
+            attribute: Some("xacmlPepKind"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "application",
+            attribute: Some("xacmlPepApplication"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "mode",
+            attribute: Some("xacmlPepMode"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "protocolVersion",
+            attribute: Some("xacmlPepProtocolVersion"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "policyEvents",
+            attribute: Some("xacmlPepPolicyEvents"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "pullScope",
+            attribute: Some("xacmlPepPullScope"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "description",
+            attribute: Some("description"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+    ];
+}
+
+/// A logical cluster of remote policy enforcement points sharing one
+/// configuration.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct XacmlPepCluster {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listeners: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub members: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Vec<String>>,
+}
+
+impl XacmlPepCluster {
+    /// What the concept is made from: a directory entry or a record.
+    pub const MADE_FROM: MadeFrom = MadeFrom::Entry("xacmlPepCluster");
+    /// Where each field comes from, in the model's order.
+    pub const FIELDS: &'static [FieldSource] = &[
+        FieldSource {
+            name: "proxy",
+            attribute: Some("xacmlPepClusterProxy"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "settings",
+            attribute: Some("xacmlPepClusterSettings"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "listeners",
+            attribute: Some("xacmlPepClusterListeners"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "members",
+            attribute: Some("xacmlPepClusterMembers"),
             on: None,
             key: None,
             transform: None,
@@ -11453,6 +12796,14 @@ pub struct XacmlPolicy {
     pub application: Option<String>,
     #[serde(rename = "orphanedAt", default, skip_serializing_if = "Option::is_none")]
     pub orphaned_at: Option<String>,
+    #[serde(rename = "pepRoute", default, skip_serializing_if = "Option::is_none")]
+    pub pep_route: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<i64>,
+    #[serde(rename = "revisionDigest", default, skip_serializing_if = "Option::is_none")]
+    pub revision_digest: Option<String>,
 }
 
 impl XacmlPolicy {
@@ -11570,6 +12921,85 @@ impl XacmlPolicy {
             derived: false,
             embedded: false,
         },
+        FieldSource {
+            name: "pepRoute",
+            attribute: Some("xacmlPepRoute"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "role",
+            attribute: Some("xacmlRole"),
+            on: None,
+            key: None,
+            transform: None,
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "revision",
+            attribute: Some("xacmlRevision"),
+            on: None,
+            key: None,
+            transform: Some("first"),
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "revisionDigest",
+            attribute: Some("xacmlRevisionDigest"),
+            on: None,
+            key: None,
+            transform: Some("first"),
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+    ];
+}
+
+/// A realm's XACML policy repository as a whole: the revision its policies last
+/// reached (#2352).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct XacmlPolicyRepository {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
+}
+
+impl XacmlPolicyRepository {
+    /// What the concept is made from: a directory entry or a record.
+    pub const MADE_FROM: MadeFrom = MadeFrom::Entry("xacmlPolicyRepository");
+    /// Where each field comes from, in the model's order.
+    pub const FIELDS: &'static [FieldSource] = &[
+        FieldSource {
+            name: "revision",
+            attribute: Some("xacmlRepositoryRevision"),
+            on: None,
+            key: None,
+            transform: Some("first"),
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
+        FieldSource {
+            name: "digest",
+            attribute: Some("xacmlRepositoryDigest"),
+            on: None,
+            key: None,
+            transform: Some("first"),
+            secret: false,
+            derived: false,
+            embedded: false,
+        },
     ];
 }
 
@@ -11610,10 +13040,14 @@ pub const CONCEPTS: &[&str] = &[
     "SignerTrustAnchor",
     "SpiffeRegistration",
     "TrustAnchor",
+    "Truststore",
+    "TruststoreAssignments",
     "User",
     "VerifiableCredentialPartner",
     "WsFederationRelyingParty",
     "WsTrustRelyingParty",
     "XacmlPep",
+    "XacmlPepCluster",
     "XacmlPolicy",
+    "XacmlPolicyRepository",
 ];

@@ -70,6 +70,7 @@ const childProcess = require('child_process');
 
 const log = require('bunyan').createLogger({ name: 'passkey_dual_lane',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -204,9 +205,9 @@ function childMain() {
     const ON = 'webauthn.pqcAlongsideClassical';
     // The default `webauthn.algorithms`, as COSE identifiers: what a realm
     // that never turned the switch on has always been sent (the snapshot):
-    // ML-DSA-87, -65, -44, EdDSA, ES256, RS256 since #1166 (ES384 left
-    // #1150's seven).
-    const CONFIGURED = [-50, -49, -48, -8, -7, -257];
+    // ML-DSA-87, -65, -44, ES384, EdDSA, ES256, RS256: #1150's seven,
+    // which #1166 took ES384 out of and #2438 put back.
+    const CONFIGURED = [-50, -49, -48, -35, -8, -7, -257];
     config.setOverride('oauth2.consentRequired', false);
     passkeyPolicy.save('default', Object.assign({}, passkeyPolicy.DEFAULTS,
                                                 { allowUsernameless: true }));
@@ -252,7 +253,8 @@ function childMain() {
       });
     };
     const signedIn = function (posted) {
-      return posted.status === 302 || posted.status === 303;
+      return posted.status === HttpStatus.FOUND || posted
+        .status === HttpStatus.SEE_OTHER;
     };
     const refusedAct = function (posted) {
       return posted.apiStatus === 400 && posted.next === 'refused';
@@ -298,7 +300,7 @@ function childMain() {
     const plain = webauthnPolicy.creationOptions(RPID, 'passkey');
     const classicalOff = webauthnPolicy.creationOptions(RPID, 'passkey',
                                                         'classical');
-    note(JSON.stringify(webauthnPolicy.lanes()) === '["classical"]' &&
+    note(JSON.stringify(webauthnPolicy.lanes()) === '["primary"]' &&
          ids(plain) === JSON.stringify(CONFIGURED) &&
          JSON.stringify(classicalOff) === JSON.stringify(plain),
          '1a. off: one lane, and the options — with no lane or in the ' +
@@ -316,8 +318,8 @@ function childMain() {
       });
     const bobRow = credentials.keysOf('pkl-bob')[0] || {};
     note(bobEnrolled.done.ok && !('lane' in bobRow) &&
-         credentials.keyLane(bobRow) === 'classical' &&
-         JSON.stringify(view('pkl-bob').enrol.lanes) === '["classical"]',
+         credentials.keyLane(bobRow) === 'primary' &&
+         JSON.stringify(view('pkl-bob').enrol.lanes) === '["primary"]',
          '1c. off: a classical row records no lane — as every row before ' +
          'the lanes — and the portal offers no choice',
          JSON.stringify(bobEnrolled.done) + ' ' + JSON.stringify(bobRow)
@@ -343,17 +345,29 @@ function childMain() {
     const overlap = classicalOn.algorithms.filter(function (a) {
       return pqcOn.algorithms.indexOf(a) >= 0;
     });
-    note(JSON.stringify(webauthnPolicy.lanes()) === '["classical","pqc"]' &&
+    note(JSON.stringify(webauthnPolicy.lanes()) === '["primary","pqc"]' &&
          ids(pqcOn) === '[-50,-49,-48]' &&
          ids(classicalOn) === JSON.stringify(CONFIGURED.slice(3)) &&
          overlap.length === 0,
          '3a. on: two lanes, ML-DSA alone in the post-quantum one and the ' +
          'rest in the classical one, with no algorithm in both',
          ids(classicalOn) + ' / ' + ids(pqcOn));
+    // #2444: the person's own lane is `primary`, and `classical`, its name
+    // until then, is still accepted and read as it.
+    const primaryOn = webauthnPolicy.creationOptions(RPID, 'passkey',
+                                                     'primary');
+    const laneOf = webauthnPolicy.laneOf;
+    note(ids(primaryOn) === ids(classicalOn) &&
+         laneOf('classical') === 'primary' &&
+         laneOf('primary') === 'primary' && laneOf('pqc') === 'pqc' &&
+         laneOf('') === '' && laneOf(null) === '',
+         '3a-ii. `classical` is the primary lane\'s old name: the same ' +
+         'options, and laneOf() reads it as `primary` (#2444)',
+         ids(primaryOn) + ' / ' + ids(classicalOn));
     const aliceClassical = await makeAuthenticator(-7, RPID, ORIGIN);
     const alicePqc = await makeAuthenticator(-49, RPID, ORIGIN);
     const c1 = await enrol('pkl-alice', { kind: 'passkey',
-                                          lane: 'classical' },
+                                          lane: 'primary' },
       function (b) {
         return aliceClassical.register(b.challenge, b.userHandle);
       });
@@ -385,7 +399,7 @@ function childMain() {
     const cRow = rowOf(aliceClassical.credentialId);
     const pRow = rowOf(alicePqc.credentialId);
     note(c1.done.ok && p1.ok && rows.length === 2 &&
-         credentials.keyLane(cRow) === 'classical' && pRow.lane === 'pqc' &&
+         credentials.keyLane(cRow) === 'primary' && pRow.lane === 'pqc' &&
          cRow.userHandle === credentials.userHandleOf('pkl-alice') &&
          pRow.userHandle === credentials.userHandleOf('pkl-alice',
                                                       { lane: 'pqc' }) &&
@@ -397,10 +411,11 @@ function childMain() {
          'handle, which the entry holds', JSON.stringify([c1.done, p1]));
     const again = credentials.beginKeyEnrolment('pkl-alice',
       { kind: 'passkey', lane: 'classical' });
-    note(again.ok &&
+    note(again.ok && again.lane === 'primary' &&
          JSON.stringify(again.exclude) ===
            JSON.stringify([aliceClassical.credentialId]),
-         '4b. the classical lane excludes the classical key only',
+         '4b. the primary lane, asked by its old name `classical`, ' +
+         'excludes the classical key only',
          JSON.stringify(again.exclude));
     credentials.abandonKeyEnrolment('pkl-alice');
 
@@ -427,7 +442,7 @@ function childMain() {
     // 6. Either handle, one person.
     const holderC = credentials.userHandleHolder(cRow.userHandle) || {};
     const holderP = credentials.userHandleHolder(pRow.userHandle) || {};
-    note(holderC.username === 'pkl-alice' && holderC.lane === 'classical' &&
+    note(holderC.username === 'pkl-alice' && holderC.lane === 'primary' &&
          holderP.username === 'pkl-alice' && holderP.lane === 'pqc' &&
          credentials.ownerOfUserHandle(pRow.userHandle) === 'pkl-alice',
          '6a. either handle names the same person, and its lane',
@@ -438,7 +453,7 @@ function childMain() {
     });
     const startC = lastStart('pkl-alice');
     note(signedIn(posted) && startC &&
-         startC.detail.credentialLane === 'classical' &&
+         startC.detail.credentialLane === 'primary' &&
          /^ES256 /.test(String(startC.detail.credentialAlgorithm)),
          '6b. a usernameless sign-in with the classical key signs her in, ' +
          'the session row recording ES256 and the classical lane',
@@ -496,12 +511,12 @@ function childMain() {
       { lane: 'pqc' });
     credentials.abandonKeyEnrolment('pkl-legacy');
     note(!('lane' in legacyRow) && !legacyRow.userHandle &&
-         credentials.keyLane(legacyRow) === 'classical' &&
+         credentials.keyLane(legacyRow) === 'primary' &&
          legacyClassical.exclude.indexOf(legacy.credentialId) >= 0 &&
          legacyPqc.exclude.indexOf(legacy.credentialId) < 0 &&
-         credentials.keyLane(bobRow) === 'classical',
-         '9. a key with no lane on its row — from before #474 here — is ' +
-         'classical: the classical lane excludes it and the post-quantum ' +
+         credentials.keyLane(bobRow) === 'primary',
+         '9. a key with no lane on its row — from before #474 here — is in ' +
+         'the primary lane: that lane excludes it and the post-quantum ' +
          'lane does not', JSON.stringify([legacyClassical.exclude,
                                           legacyPqc.exclude]));
 
@@ -513,13 +528,13 @@ function childMain() {
       })[0] || {};
     };
     note(signals.length === 2 &&
-         sigOf('classical').userId === cRow.userHandle &&
+         sigOf('primary').userId === cRow.userHandle &&
          sigOf('pqc').userId === pRow.userHandle &&
-         JSON.stringify(sigOf('classical').accepted) ===
+         JSON.stringify(sigOf('primary').accepted) ===
            JSON.stringify([aliceClassical.credentialId]) &&
          JSON.stringify(sigOf('pqc').accepted) ===
            JSON.stringify([alicePqc.credentialId]) &&
-         sigOf('classical').name === 'pkl-alice' &&
+         sigOf('primary').name === 'pkl-alice' &&
          sigOf('pqc').name === 'pkl-alice+ml-dsa-65' &&
          sigOf('pqc').display === 'pkl-alice (ML-DSA-65)',
          '10a. one signal per lane, each with its own handle and ids; the ' +
@@ -551,7 +566,7 @@ function childMain() {
     // 11. The cap counts both lanes.
     config.setOverride('webauthn.maxKeysPerPerson', 3);
     const capped = credentials.beginKeyEnrolment('pkl-alice',
-      { lane: 'classical' });
+      { lane: 'primary' });
     config.clearOverride('webauthn.maxKeysPerPerson');
     note(!capped.ok && errorCodes.codeOf(capped) === 'STS-AUTHN-0067',
          '11. webauthn.maxKeysPerPerson counts both lanes: one classical ' +
@@ -575,7 +590,7 @@ function childMain() {
     config.setOverride(ON, true);
     const upOld = await makeAuthenticator(-7, RPID, ORIGIN);
     const upSeed = await enrol('pkl-upgrade',
-      { kind: 'passkey', lane: 'classical' },
+      { kind: 'passkey', lane: 'primary' },
       function (b) { return upOld.register(b.challenge, b.userHandle); });
     const beginUpgrade = credentials.beginKeyUpgrade('pkl-upgrade',
       upOld.credentialId);
@@ -711,15 +726,16 @@ function childMain() {
       replaceNew.register(replaceProof.challenge, replaceProof.userHandle),
       { origin: ORIGIN, rpId: RPID });
     const replaceRows = credentials.keysOf('pkl-bob');
-    // #643 stores the classical lane by leaving `lane` off the row.
-    // `keyLane()` is what reads that as classical. #939's replace write
-    // puts the ML-DSA key in that lane; it does not add a second row.
+    // #643 stores the primary lane by leaving `lane` off the row.
+    // `keyLane()` is what reads that as primary (#2444; `classical`
+    // before). #939's replace write puts the ML-DSA key in that lane; it
+    // does not add a second row.
     note(replaceBegin.ok && replaceProof.ok && replaceDone.ok &&
          replaceDone.mode === 'replace' &&
-         replaceDone.lane === 'classical' &&
+         replaceDone.lane === 'primary' &&
          replaceRows.length === 1 &&
          replaceRows[0].credentialId === replaceNew.credentialId &&
-         credentials.keyLane(replaceRows[0]) === 'classical' &&
+         credentials.keyLane(replaceRows[0]) === 'primary' &&
          replaceRows[0].lane !== 'pqc' &&
          (credentials.keyUpgradeHistory(replaceRows[0]) || {})
            .previousAlgorithm === 'ES256',
@@ -739,7 +755,7 @@ function childMain() {
       return at < 0 ? null
         : drawn.slice(at + 27, drawn.indexOf('</td>', at + 27));
     };
-    const replacedCell = cryptoCell({ lane: 'classical',
+    const replacedCell = cryptoCell({ lane: 'primary',
       algorithm: credentials.keyAlgorithm(replaceRows[0]) });
     const pqcLaneCell = cryptoCell({ lane: 'pqc',
       algorithm: { text: 'ML-DSA-65 (-49)', postQuantum: true } });
@@ -774,7 +790,10 @@ function run(t) {
     STS_HTTPS: 'false' });
   delete env.CONFIG_FILE;
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(require('path').join(__dirname, '..',
+        'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       cwd: ROOT, env: env, encoding: 'utf8', timeout: 180000,
       maxBuffer: 256 * 1024 * 1024 });
   let findings = null;

@@ -16,6 +16,9 @@
 
 delete process.env.CONFIG_FILE;
 
+// An address compared by parsing it, not searched for as text
+// (`protocol/url_match.js`).
+const urls = require('./protocol/url_match.js');
 const fs = require('fs');
 const path = require('path');
 
@@ -23,8 +26,13 @@ const log = require('bunyan').createLogger({ name: 'doc_links',
   level: process.env.LOG_LEVEL || 'info' });
 
 const ROOT = path.join(__dirname, '..');
-const DOCS = path.join(ROOT, 'docs');
-const ORIGIN = 'https://rcbj.github.io/iya-sts/';
+// The latest documentation version: its pages, and its sidebar in
+// docs/_data/navigation/. A frozen release is never checked (docs/CLAUDE.md,
+// *The versioned site*).
+const DOCS = path.join(ROOT, 'docs', 'v1.2.x');
+const NAVIGATION = path.join(ROOT, 'docs', '_data', 'navigation',
+                             'v1-2-x.yml');
+const ORIGIN = 'https://rcbj.github.io/iya-sts/v1.2.x/';
 
 const SKIP_IDS = { 'logout-signout': true, 'logout-details': true };
 
@@ -52,7 +60,10 @@ function kramdownIds(file) {
     if (!heading) {
       return;
     }
-    const id = heading[2].toLowerCase().replace(/[^a-z0-9 -]/g, '')
+    // GitHub Pages builds with kramdown's GFM input, whose ids KEEP an
+    // underscore (`sts_ldap_entries`, `form_post`); stripping it here
+    // passed fragments the published site does not have.
+    const id = heading[2].toLowerCase().replace(/[^a-z0-9 _-]/g, '')
       .replace(/ /g, '-');
     ids[id] = true;
   });
@@ -88,7 +99,7 @@ function quotedTargets(problems, cache) {
   log.debug("Entering quotedTargets().");
   const src = fs.readFileSync(path.join(ROOT, 'common',
                                          'web_doc_links.ts'), 'utf8');
-  const re = /'([a-z0-9.-]+\.html(?:#[a-z0-9-]+)?)'/g;
+  const re = /'([a-z0-9.-]+\.html(?:#[a-z0-9_-]+)?)'/g;
   const seen = {};
   let found;
   while ((found = re.exec(src)) !== null) {
@@ -109,20 +120,30 @@ function quotedTargets(problems, cache) {
 // output, not markdown, so neither is a target here.
 function navigationTargets(problems, cache) {
   log.debug("Entering navigationTargets().");
-  const nav = fs.readFileSync(path.join(DOCS, '_data', 'navigation.yml'),
-                              'utf8');
-  const re = /url:\s*"?([^"}\s]+)"?/g;
+  const nav = fs.readFileSync(NAVIGATION, 'utf8');
   let found;
-  while ((found = re.exec(nav)) !== null) {
-    const url = found[1];
+  nav.split('\n').forEach(function (line) {
+    const item = /url:\s*"?([^"},\s]+)"?/.exec(line);
+    if (!item) {
+      return;
+    }
+    const url = item[1];
+    // An item marked `root: true` names a page outside every version
+    // (the release notes, /release-notes/), which the sidebar does not
+    // prefix with the version's folder (_includes/sidebar.html).
+    if (/\broot:\s*true\b/.test(line)) {
+      checkTarget('../' + url.replace(/^\//, '').replace(/\/$/, '/index.html'),
+                  'sidebar ' + url, problems, cache);
+      return;
+    }
     if (url === '/' || url.indexOf('/api/') === 0) {
-      continue;
+      return;
     }
     checkTarget(url.replace(/^\//, ''), 'sidebar ' + url, problems, cache);
-  }
+  });
   const overview = fs.readFileSync(path.join(DOCS, 'authorization.md'),
                                    'utf8');
-  const link = /\]\(([a-z0-9.-]+\.md(?:#[a-z0-9-]+)?)\)/g;
+  const link = /\]\(([a-z0-9.-]+\.md(?:#[a-z0-9_-]+)?)\)/g;
   while ((found = link.exec(overview)) !== null) {
     checkTarget(found[1].replace(/\.md/, '.html'),
                 'authorization.md ' + found[1], problems, cache);
@@ -217,7 +238,7 @@ async function run(t) {
       problems.push('console page ' + row.path + ' has no documentation');
       return;
     }
-    if (url.indexOf(ORIGIN) !== 0) {
+    if (!urls.isUnder(url, ORIGIN)) {
       problems.push('console page ' + row.path + ' is not absolute');
     }
     checkTarget(url.slice(ORIGIN.length), row.path, problems, cache);
@@ -226,8 +247,7 @@ async function run(t) {
     problems.push('the cert-issuance page was not in the page table');
   }
   const cluster = DocLinks.forConsolePage('/admin/cluster');
-  if (!cluster || cluster.indexOf(ORIGIN + 'cluster-concepts.html')
-      !== 0) {
+  if (!cluster || !urls.isAt(cluster, ORIGIN + 'cluster-concepts.html')) {
     problems.push('/admin/cluster');
   }
 
@@ -261,7 +281,7 @@ async function run(t) {
       problems.push('portal page ' + row.path);
       return;
     }
-    if (url.indexOf(ORIGIN) !== 0) {
+    if (!urls.isUnder(url, ORIGIN)) {
       problems.push('portal page ' + row.path + ' is not absolute');
     }
     checkTarget(url.slice(ORIGIN.length), row.path, problems, cache);

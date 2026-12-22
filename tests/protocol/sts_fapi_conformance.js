@@ -48,7 +48,6 @@
 
 const assert = require("assert");
 const http = require("http");
-const https = require("https");
 const nodeCrypto = require("crypto");
 const os = require("os");
 const { Command, Option } = require("commander");
@@ -56,6 +55,7 @@ const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const oidf = require("./conformance_suite.js");
 const conformanceBrowser = require("./conformance_browser.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -197,7 +197,7 @@ async function ok(url, payload, what) {
   const r = await send(url, { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload || {}) });
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -376,7 +376,8 @@ async function prepare(plan) {
     const registered = await send(base + "/oauth2/register", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(metadata) });
-    assert.strictEqual(registered.status, 201, plan.key + " client " + n +
+    assert.strictEqual(registered.status, HttpStatus.CREATED, plan.key +
+                       " client " + n +
                        ": " + registered.raw.slice(0, 400));
     // Grant Management's two scopes are this service's protected scopes
     // (#110): a registration may not grant them to itself, and an
@@ -462,12 +463,13 @@ function startCibaApprover() {
       // level the request asked for, which the ID Token then carries.
       acr: url.searchParams.get("acr") || undefined
     }, "answered the CIBA request").then(function () {
-      res.writeHead(200, { "Content-Type": "application/json" });
+      res.writeHead(HttpStatus.OK, { "Content-Type": "application/json" });
       res.end("{}");
       log.debug("Leaving the CIBA approver.");
     }, function (e) {
       log.warn("The CIBA approver could not answer: " + e.message);
-      res.writeHead(500, { "Content-Type": "application/json" });
+      res.writeHead(HttpStatus.INTERNAL_SERVER_ERROR, { "Content-Type":
+                    "application/json" });
       res.end("{}");
       log.debug("Leaving the CIBA approver. Failed.");
     });
@@ -484,56 +486,19 @@ function startCibaApprover() {
 // ---------------------------------------------------------------------------
 // THE SUITE'S API.
 // ---------------------------------------------------------------------------
-// THE SUITE'S CERTIFICATE IS NOT VERIFIED, AND ONLY THE SUITE'S. Its nginx
-// serves a self-signed certificate made when its image was built, for a name
-// that is an alias on this network; there is nothing to anchor it to. So the
-// suite's API is called through `https` with verification off for that one
-// agent, and every call to THIS service still goes through `fetch`, verified
-// against the stack's trust as in every other job.
-const SUITE_AGENT = new https.Agent({ rejectUnauthorized: false,
-                                      keepAlive: true });
-
-function suite(method, path, body) {
-  log.debug("Entering suite(). " + method + " " + path);
-  const payload = body ? JSON.stringify(body) : "";
-  return new Promise(function (resolve, reject) {
-    const req = https.request(new URL(SUITE + path), {
-      method: method, agent: SUITE_AGENT,
-      headers: body ? { "Content-Type": "application/json",
-                        "Content-Length": Buffer.byteLength(payload) } : {}
-    }, function (res) {
-      let raw = "";
-      res.setEncoding("utf8");
-      res.on("data", function (chunk) {
-        raw += chunk;
-      });
-      res.on("end", function () {
-        let parsed = null;
-        try {
-          parsed = JSON.parse(raw);
-        } catch (e) {
-          log.debug("Caught in suite(): " + ((e && e.message) || e));
-          // Not JSON; the caller reads `raw`.
-          parsed = null;
-        }
-        log.debug("Leaving suite(). " + res.statusCode);
-        resolve({ status: res.statusCode, body: parsed, raw: raw });
-      });
-    });
-    req.on("error", function (e) {
-      log.debug("Leaving suite(). " + ((e && e.message) || e));
-      reject(e);
-    });
-    req.end(payload);
-  });
-}
+// THE SUITE'S API IS conformance_suite.js's, VERIFIED (2026-11-20). This
+// driver had an agent of its own with verification off, from before
+// conformance-tls minted the suite's certificate for the suite's own name
+// (#187); the helper's agent verifies against that file, and this job's
+// suite() is the helper's, which takes the same arguments.
+const suite = oidf.suite;
 
 async function waitForSuite() {
   log.debug("Entering waitForSuite().");
   for (let i = 0; i < 120; i++) {
     try {
       const r = await suite("GET", "api/plan?length=1");
-      if (r.status === 200) {
+      if (r.status === HttpStatus.OK) {
         log.debug("Leaving waitForSuite(). Up.");
         return;
       }
@@ -555,7 +520,8 @@ async function runModule(planId, module, person) {
             (module.variant ? "&variant=" +
              encodeURIComponent(JSON.stringify(module.variant)) : "");
   const created = await suite("POST", "api/runner?" + q);
-  assert.ok(created.status === 201 || created.status === 200,
+  assert.ok(created.status === HttpStatus.CREATED || created
+    .status === HttpStatus.OK,
             "creating " + module.testModule + ": " + created.raw.slice(0, 300));
   const id = created.body.id;
   let info = null;
@@ -606,7 +572,8 @@ async function runPlan(plan) {
     encodeURIComponent(plan.name) + "&variant=" +
     encodeURIComponent(JSON.stringify(plan.variant)),
     prepared.configuration);
-  assert.ok(created.status === 201 || created.status === 200,
+  assert.ok(created.status === HttpStatus.CREATED || created
+    .status === HttpStatus.OK,
             "creating " + plan.name + ": " + created.raw.slice(0, 400));
   const results = [];
   const modules = created.body.modules || [];

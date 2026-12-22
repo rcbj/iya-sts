@@ -45,13 +45,13 @@ const model = require('../xacml/xacml_model');
 const json = require('../xacml/xacml_json');
 const store = require('../xacml/xacml_store');
 const pip = require('../xacml/xacml_pip');
-const pdp = require('../xacml/xacml_pdp');
+require('../xacml/xacml_pdp');
 const xacml = require('../xacml/xacml');
 
 // Requiring the directory is what fills the store's and the PIP's slots and
 // seeds the repository. It registers routes, which is harmless here: nothing
 // in this file makes a request.
-const directory = require('../ldap/ldap_server');
+require('../ldap/ldap_server');
 
 // This file's own logger, for the Entering/Leaving lines and the handled
 // exceptions the code style asks for. Its level is LOG_LEVEL, which is also

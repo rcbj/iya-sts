@@ -9,17 +9,25 @@ more than one family needs it, not because it felt general.
 | `compiled_tree.js` | **IS THIS TREE COMPILED (#50, 2026-09-16)?** Lists every `dir/x.ts` with no `x.js` beside it; `server.js` and `tests/run.js` call `refuseUncompiledTree()` first, which exits with `STS-CORE-0093` and says to use the containers. Requires nothing of this service and has no logger, for `config_file.js`'s reason. |
 | `xml_model.ts` | **AN XML FAMILY'S MODEL, AS THE CODE READS IT (#1579).** The one reader of the facts `models/lib/saml_lib.mjs` writes — a vocabulary's terms, a message's attributes and children in their order, a parameter set — over one or more generated files merged (`saml.json`; `ws.json` with `saml.json`, so an RSTR's assertion is held to SAML's own model). `term()`, `terms()`, `read()`, the writers' order (`attributes()`, `children()`, which throw on a part the model does not name) and `hold()`, which logs a gap under the family's code and answers the document unchanged; a fragment whose prefixes its document declares is held with them (`declarations`). `saml/saml_model.ts` and `ws-trust/ws_model.ts` are its instances. A leaf. |
 | `xml_format.ts` | **A DOCUMENT THIS SERVICE BUILT, INDENTED FOR A PERSON (rcbj, 2026-11-13).** `XmlFormat.indent(xml, log)`: one element a line, two spaces deeper than its parent, an element holding only text kept on its line and the text untouched. For documents this service writes with `Html.esc()`'d values and no comments, CDATA or mixed content (the WSDL); a caller's XML is parsed with xmldom instead. A static utility class. |
+| `subject_urn.ts` | **THE NAMES A LEAF GIVES ITS HOLDER, DEFINED ONCE (#1827, 2026-11-16).** `SubjectUrn`: the one table of `urn:sts:<form>:` prefixes (person, sa, application, federation, cell, device), `forPerson()`, `forHolder()`, `parse()` (bare or `URI:`), `namesIn()`, `namesPerson()`, `isServiceAccountForm()`, `sameHolder()`. A static utility class and a leaf (`bunyan`, `config`). See *3df*. |
+| `csv_cell.ts` | **`CsvCell.of()`, EVERY CSV CELL THIS SERVICE WRITES (#2138).** A string whose first character is `=`, `+`, `-`, `@`, tab, CR or NUL gets a single quote in front (OWASP's CSV injection guidance, ASVS 5.0.0 1.2.10), then RFC 4180 quoting. A JavaScript number or bigint is never prefixed, so a negative count stays a number; the string `-5` is prefixed. Used by `report/formats.ts` and `passkey_report.ts`'s export; a new CSV writer uses it too. A static utility class. |
+| `pattern_safety.js` | **`PatternSafety.problem()`, THE BOUND ON A REGULAR EXPRESSION SOMEBODY ELSE WROTE (#2220, ASVS 5.0.0 1.3.12).** Too long (the caller's number), a backreference, or a quantifier on a group that is itself quantified or an alternation (`nestedQuantifier()`, the exponential shape on a backtracking engine) — read on the source text, erring towards refusing; compiling is the caller's question, in its dialect. Federation's `fedSubjectPattern`, XACML's regexp-match (save and evaluation), the two SPIFFE pattern settings (`config.js`'s `csvPatterns` rows) and an RFC 9396 type's schema patterns (`applications.js`'s `accessTypeWriteProblem()`). JavaScript, not TypeScript, because `config.js` reads it on the host. A static utility class with no logger. |
+| `image_metadata.ts` | **`ImageMetadata.stripped()`, A PUBLISHED IMAGE WITHOUT ITS METADATA (#2140).** The JPEG and PNG writers `profile_photo.ts` had (#719), moved here so the sign-in logo (`branding.ts`) uses them too, and a WebP writer for the logo. Each walks the container and keeps the listed segments or chunks; one it cannot walk answers null and the caller refuses. A JPEG ends at its FIRST end marker since #2140 (the last kept an appended MPF image and its EXIF), and an APP2 is kept only as an ICC profile. A library with no route, requiring only `helpers`, so 6a-brand and 6a-photo each require it without moving anything. A static utility class. |
+| `script_integrity.ts` | **A PAGE'S SCRIPTS BY HASH AND NONCE (ASVS 5.0.0 3.4.3, #2402).** `register(path, loader)` (each script route, called once, with the bytes it serves), `of()` (`sha384-` of bytes), `forPath()`, and `scripts()`, one response's `ScriptSet`: its nonce (128 bits), `tag()` (`src`, `defer`, `integrity`, `nonce`, recording the integrity value) and `sources()`, the `script-src` for what it DREW — its nonce and each hash, never `'self'` or `'strict-dynamic'`, and never read off a page, which carries a caller's values. No record of drawn documents is kept: a shell's caller makes the set (`ShellDocument.scripts()`) and hands the same object to `document()` (its spec's `scripts`) and to `policy()` or `serve()`; a policy asked without one admits no script (STS-CORE-0186). `registered()` says whether a path's bytes are registered. `shell_document.ts` draws every shell's tags through it, the four auto-post pages and the fragment page draw their one tag through a set of their own in the sender. A mixed-build deployment behind a balancer that does not keep a browser on one node, or a proxy that rewrites scripts, breaks a page through SRI: `docs/v1.2.x/browser-requirements.md`. A static utility class over `helpers`, `crypto` and `error_codes`. `tests/script_integrity.js`. |
 | `html.ts` | **`Html.esc()`, THE FIRST STATIC UTILITY CLASS (#50).** The HTML escaper converted modules use; unconverted ones keep their own until they are converted. |
+| `http_status.ts` | **`HttpStatus`, THE HTTP STATUS CODES BY THE NAMES RFC 9110 GIVES THEM.** One static field per code in section 15, plus 429 (RFC 6585), 507 (RFC 4918) and 508 (RFC 5842). Callers use the field: `res.status`, `writeHead`, `sendStatus`, `redirect`'s status argument, a comparison or assignment of `status` or `statusCode`, an object property of those names, an assertion of one, and the argument of a parameter named `status`. A range check that only asks whether a number is a three-digit status (`status < 100`, `status > 999`, `status <= 599`) stays numeric. A leaf with no require and no method, so a `web_*.ts` bundle may import it. `tests/http_status.js` fails when a number returns to one of those places. |
+| `response_handler.ts` | **`ResponseHandler`, THE DOOR EVERY RESPONSE LEAVES THROUGH.** `bind()` wraps `writeHead` from the first line of `enterRealm()` (nothing may sit above that middleware), from the debugger's first middleware, from the plain-HTTP revocation listener and from the inter-cell listener. The security-header flush calls `prepare()` before its own checks. `registerHeader(name, fn)` adds a header for a future feature through `set(name, value)`: a header the security doors own is ignored, a value that would split a line is stripped, and a header already set is left. With none registered the bytes are unchanged, including a parser refusal and a CONNECT. `offer(stage, err, req, res, builtin)` is what the body-parser error middleware (`parser`), `response_models.answerExceptions()` (`route`), the parser-refusal socket and the worker's directory refusal call. `registerErrorHandler(name, fn, { stage, place })` plugs a handler in `before` the built-in (the default) or `after` it. The built-in is the caller's own function, the same audit row and the same JSON shape and the same `next(err)`, and it runs whenever no plug-in returns true. A plug-in that throws is contained and the built-in still answers. `tests/response_handler.js`. |
+| `memory_protection.ts` | **KEY MATERIAL IN MEMORY (ASVS 5.0.0 11.7.2, 2026-11-30).** The flags `process_memory.ts`'s re-exec adds for OpenSSL's secure heap (`keys.secureHeapBytes`) and RLIMIT_CORE 0 (`/bin/sh -c 'ulimit -c 0 && exec …'`), the start's report of both, `status()` for `/admin-api/encryption`'s `memory`, and the per-process job `keys.memory-residency` (idle data keys dropped through `keystore.evictIdleDeks()`, the arena watched). A static utility class; `crypto` and `keystore` only lazily. See *THE KEYS IN MEMORY*. |
 | `heap_collector.ts` | **A FULL GARBAGE COLLECTION OF THE ISOLATE THAT ASKS (#611, 2026-10-13)** — `HeapCollector.collect(log)`, run by Monitoring → Node Health in the front process and, asked over the pool's channel, in each worker thread. `gc` is obtained WITHOUT `--expose-gc` (rcbj: the command line, `process_memory.ts`'s re-exec and the pool's `Worker` flags are untouched): the flag is set for the one `vm.runInNewContext('gc')` that hands it back and CLEARED at once, or every context and worker thread made later would carry a global `gc`; a process started with the flag keeps its own. The figures are `v8.getHeapStatistics()`'s, the isolate's own, and the pause is the call's time. A static utility class over node's `v8` and `vm` only, its logger an argument; it never throws. `tests/heap_collector.js`. |
 | `config_file.js` | The one place that decides what `CONFIG_FILE` means. Requires nothing at all. |
 | `config.js` | Every setting this service has, and the refusal to start without one. The only module `helpers.js` depends on. |
 | `helpers.js` | Log, keys, `signJwt()`, `userFor()`, the cross-protocol parsers. |
 | `job_log.ts` | A scheduler job's routine `info` is written at debug: `JobLog.during()` around each of `cluster/scheduler.ts`'s three `job.run()` calls. A warning, an error, and an info line that carries an `STS-` code stay at the level asked. `cluster/CLAUDE.md`, *A job's body logs only when something is wrong*. |
-| `crypto.js` | **EVERY SIGNATURE AND EVERY CIPHER IN THIS SERVICE, since 2026-08-27.** XML Signature and XML Encryption, JWS, JWE, key and certificate generation, thumbprints, constant-time comparison — and since 2026-09-21 (#40) signatures over raw bytes and TPM 2.0 KDFa / MakeCredential (section 8), and since 2026-09-22 (#173) the Kerberos PRF and KRB-FX-CF2 (section 9), and since 2026-09-23 (#105) WebAuthn's COSE signatures (`verifyCoseSignature()`, RFC 9053/8230/9964 — PS256/384/512 and ML-DSA-44/65/87 among them) and the attestation structures: a TPM's TPMT_PUBLIC, TPMS_ATTEST and TPMT_SIGNATURE, Android's KeyDescription, Apple's nonce and FIDO's AAGUID extension (section 10). **And since 2026-09-23 (#168) XML Encryption 1.1's `rsa-oaep` with a named digest and MGF1 (SHA-256 by default) and ECDH-ES key agreement (ConcatKDF, AES key wrap) in both directions, and a caller's allow-list on `decryptElement()` (`allowedCiphers`, `allowedKeyManagement`, `allowedOaepDigests`), asked before any key operation** — which is what a federation relationship decrypts a partner's assertion under (`federation/CLAUDE.md`). **And since 2026-09-22 (#63) DKIM signing (RFC 6376 relaxed/relaxed, rsa-sha256 and RFC 8463 ed25519-sha256) and a verifier for this service's own tests (section 12)**, so the mail channel's SMTP transport signs through here and never through nodemailer's own signer (3ba). **And since 2026-10-05 (#178) HTTP Message Signatures (RFC 9421, `;req` included, every JWS algorithm under section 3.3.7 with post-quantum ones among them) and Content-Digest (RFC 9530) (section 14), moved here out of `gnap/`, and `digest()`, `hkdf()`, `publicKeyFromJwk()`, `publicKeyOf()` and `spkiDerOf()` (section 15). rcbj's rule as restated that day covers EVERY cryptographic operation in every protocol, digests and key import included, not only signatures and ciphers**: a feature module calls this file and never node's `crypto`. **#453 (2026-10-07) moved the rest of the service onto it** — 130 files — with section 17: `sha1Digest(purpose, …)` (SHA-1 only for a closed list of purposes a specification fixes: SAML artifact SourceID, UUIDv5, key identifiers, OCSP CertID and ETag, a displayed fingerprint, SPIRE agent paths), `hmac()`, `parseCertificate()`, `privateKeyFrom()`, `generateKeyPairSync/Async()`, `signBytes()` / `signatureValid()`, `digestSupported()`, and each sweep group's own region (GNAP's macaroon, zcap and Biscuit libraries held here and nowhere else; OCSP CertID hashes and pkijs's engine; SCEP's content cipher and key transport; TPM name digests; RFC 7616 HTTP Digest; `bytesEqualConstantTime()` for bytes, where `constantTimeEquals()` compares text). `tests/crypto_centralised.js` fails on `require('crypto')` anywhere but here, `pq_native.js`, `pq_jose.js` and the vendored copies, and on a token-format library required outside this file; its PENDING list (`authn/webauthn.js`'s standalone path for the parent's cross-implementation test) may only shrink. Its RFC 8941 codec is `structured_fields.ts`, a static utility class, because a module `crypto.js` requires is loaded before the composition root and cannot hold an instance it builds. A LEAF — it sits UNDER `helpers.js` and may never require it back. See below. |
+| `crypto.js` | **EVERY SIGNATURE AND EVERY CIPHER IN THIS SERVICE, since 2026-08-27.** XML Signature and XML Encryption, JWS, JWE, key and certificate generation, thumbprints, constant-time comparison — and since 2026-09-21 (#40) signatures over raw bytes and TPM 2.0 KDFa / MakeCredential (section 8), and since 2026-09-22 (#173) the Kerberos PRF and KRB-FX-CF2 (section 9), and since 2026-09-23 (#105) WebAuthn's COSE signatures (`verifyCoseSignature()`, RFC 9053/8230/9964 — PS256/384/512 and ML-DSA-44/65/87 among them) and the attestation structures: a TPM's TPMT_PUBLIC, TPMS_ATTEST and TPMT_SIGNATURE, Android's KeyDescription, Apple's nonce and FIDO's AAGUID extension (section 10). **And since 2026-09-23 (#168) XML Encryption 1.1's `rsa-oaep` with a named digest and MGF1 (SHA-256 by default) and ECDH-ES key agreement (ConcatKDF, AES key wrap) in both directions, and a caller's allow-list on `decryptElement()` (`allowedCiphers`, `allowedKeyManagement`, `allowedOaepDigests`), asked before any key operation** — which is what a federation relationship decrypts a partner's assertion under (`federation/CLAUDE.md`). **And since 2026-09-22 (#63) DKIM signing (RFC 6376 relaxed/relaxed, rsa-sha256 and RFC 8463 ed25519-sha256) and a verifier for this service's own tests (section 12)**, so the mail channel's SMTP transport signs through here and never through nodemailer's own signer (3ba). **And since 2026-10-05 (#178) HTTP Message Signatures (RFC 9421, `;req` included, every JWS algorithm under section 3.3.7 with post-quantum ones among them) and Content-Digest (RFC 9530) (section 14), moved here out of `gnap/`, and `digest()`, `hkdf()`, `publicKeyFromJwk()`, `publicKeyOf()` and `spkiDerOf()` (section 15). rcbj's rule as restated that day covers EVERY cryptographic operation in every protocol, digests and key import included, not only signatures and ciphers**: a feature module calls this file and never node's `crypto`. **#453 (2026-10-07) moved the rest of the service onto it** — 130 files — with section 17: `sha1Digest(purpose, …)` (SHA-1 only for a closed list of purposes a specification fixes: SAML artifact SourceID, UUIDv5, key identifiers, OCSP CertID and ETag, a displayed fingerprint, SPIRE agent paths), `hmac()`, `parseCertificate()`, `privateKeyFrom()`, `generateKeyPairSync/Async()`, `signBytes()` / `signatureValid()`, `digestSupported()`, and each sweep group's own region (GNAP's zcap and Biscuit libraries held here and nowhere else, and the macaroon chain computed here on OpenSSL since #2414; OCSP CertID hashes and pkijs's engine; SCEP's content cipher and key transport; TPM name digests; RFC 7616 HTTP Digest; `bytesEqualConstantTime()` for bytes, where `constantTimeEquals()` compares text). `tests/crypto_centralised.js` fails on `require('crypto')` anywhere but here, `pq_native.js`, `pq_jose.js` and the vendored copies, and on a token-format library required outside this file. **Since #2647 (2026-12-11, rcbj: "Everything passes through the crypto module") it also fails on an ENGINE (`crypto_impl/*` but `algorithm_registry.js`, `pq_jose.js`, `pq_native.js`, `kerberos/krb5_crypto.js`, `krb5_primitives.js`) required outside the layer, on a library the inventory classes as computing cryptography (jsonld, pkcs11js, the KMS and Key Vault SDKs, node-vault, ...) loaded outside it, and on a pkijs cryptographic method (`sign`, `verify`, `getPublicKey`, a digest, the engine) called outside it**: a feature module needing an engine's table or call asks this file, whose `#2647` export blocks hand them out (P1's is `crypto_impl/door_keys.js`). Its PENDING list names each file a later #2647 phase moves (P2 Kerberos, P3 the PKI layer, P4 `secrets.js`), with its phase, and may only shrink; the inventory's `OUTSIDE` may hold no `outside` or `pki-layer` row but theirs. Its RFC 8941 codec is `structured_fields.ts`, a static utility class, because a module `crypto.js` requires is loaded before the composition root and cannot hold an instance it builds. A LEAF — it sits UNDER `helpers.js` and may never require it back. See below. |
 | `app.js` | The express app and every middleware. Requiring it is how a protocol module gets somewhere to register. |
 | `admin_stats.js` | The counters, the revocation set, and `recordAuthentication()` — the single authentication funnel. |
 | `audit.js` | What happened, when, and to whom, as discrete events. Sits BESIDE `admin_stats.js`, not under it. |
-| `error_codes.js` | **THE ONE TABLE OF EVERY FAILURE CONDITION (2026-09-12)** — `STS-<SUBSYSTEM>-<NNNN>`, by subsystem, with what the client sees beside each. `mark()`, `tag()`, and the generator for `docs/error-codes.md`. A LEAF that requires nothing. See below. |
+| `error_codes.js` | **THE ONE TABLE OF EVERY FAILURE CONDITION (2026-09-12)** — `STS-<SUBSYSTEM>-<NNNN>`, by subsystem, with what the client sees beside each. `mark()`, `tag()`, and the generator for `docs/v1.2.x/error-codes.md`. A LEAF that requires nothing. See below. |
 | `used_assertions.js` | **EVERY RFC 7523 JWT AND RFC 7522 SAML ASSERTION ACCEPTED, SO NONE IS ACCEPTED TWICE, EVER (2026-09-13).** One history for client authentication and the grant, both profiles, per realm; persisted in every store with one and in BOTH modes; claimed atomically on postgres; spent only when the token request issues tokens. A LIBRARY (rule 3ae) with its own logger, installed by `persistence.js`. |
 | `signing_history.ts` | **EVERY SIGNING KEY A REALM HAS EVER HELD (2026-09-22, #42's follow-up)** — the record that outlives the key. `signing.retire` drops a retired key past its grace and its private half is gone; this keeps the metadata and the CERTIFICATE, so a signature captured months ago can still be read back. Append-only, never swept, and DERIVED from the key set rather than from the rotation events — see below. A LIBRARY over `realms` and `error_codes`, with `helpers` and `pki` reached lazily. |
 | `applications.js` | Every application this service has been asked about, stored in the directory under `ou=applications`. |
@@ -30,30 +38,44 @@ more than one family needs it, not because it felt general.
 | `credential_graph.ts` | ONE CREDENTIAL, END TO END: where it came from — who held it, in whose name, to reach what — and every generation of exchange behind it, back to the issuance the line rests on. |
 | `claim_attributes.ts` | Which LDAP attributes a token or an assertion carries, per claim set. |
 | `group_claims.ts` | The groups claim, in all five claim sets at once. |
-| `pki_authoring.ts` | **THE CERTIFICATE & KEY CONFIGURATION PANE, AS A MODEL (2026-09-10)** — the parent project's *PKI / X.509* workflow: fourteen profiles, five cryptographic approaches, a subject DN, twenty-two X.509v3 extensions, PKCS#10 and four keystore formats, over the same vendored encoder. A LEAF (rule 3aa): it draws no HTML and holds no store. |
+| `pki_authoring.ts` | **THE CERTIFICATE & KEY CONFIGURATION PANE, AS A MODEL (2026-09-10)** — the parent project's *PKI / X.509* workflow: fourteen profiles, five cryptographic approaches, a subject DN, twenty-two X.509v3 extensions, PKCS#10 and four keystore formats, over the same vendored encoder (reached through `crypto.js` since #2647 P3). A LEAF (rule 3aa): it draws no HTML and holds no store. |
 | `pqc_support.ts` | **DOES THIS KEY PAIR USE A POST-QUANTUM ALGORITHM — ONE ANSWER (2026-09-13).** Behind the icon on `/admin/pki` and `/admin/keys`, the `pqc` member on those pages' JSON, and the mark in the certificate details dialog. It reads every spelling the two pages hold a key in — a JOSE `alg`, a key-material id, a node key type, an OID, a certificate's SubjectPublicKeyInfo — and answers one of FOUR kinds, because "PQC" is four claims: `pq` (ML-DSA, SLH-DSA), `composite` (one key with a post-quantum and a classical half), `kem` (ML-KEM, which signs nothing), and `hybrid` (a CLASSICAL key whose certificate carries an alternative post-quantum key under X.509 (2019) clause 9.8 — the key itself is not post-quantum). **The key decides, never the signature on its certificate**: an ML-DSA key under an RSA CA is marked and an EC key under an ML-DSA CA is not. A classical key is `null`. A LEAF over `pq_jose.js` and the vendored registry. |
 | `cell_transfer.ts` | **MAY A PERSON'S DATA GO WHERE THEY ARE — THE TRANSFER DECISION AS POLICY (#98 D4 and D11, 2026-09-28)** — `holdDecision()`, `serveDecision()` and `releaseDecision()`, three questions a cell puts to the ISSUANCE POLICY (`hold-session`, `serve-request`, `release-attributes`) with the facts as attributes; the built-in rule is the strict default, a realm's own policy may say otherwise, and single-cell mode asks nothing. Rule 3bu, below. |
 | `certificate_details.ts` | **ONE CERTIFICATE, EVERY FIELD, AND THE PATH IT BUILDS (2026-09-13)** — the model behind the certificate details dialog on `/admin/pki` and `/admin/crypto-metadata` and `GET /admin-api/certificates`: the tbsCertificate in RFC 5280 section 4.1's order (both signature algorithms, every RDN with its OID, each validity bound's ASN.1 time type, the key's parameters and bytes, both unique identifiers, every extension decoded) and a trust chain BUILT by matching each issuer's name AND verifying its signature, because a stored chain is a snapshot and a replaced Root has the same subject as the one it replaced. Built on the vendored inspector (`describeCertificate()`, `verifyChain()`); fingerprints are node's, and a post-quantum key is named from the PQC registry because the inspector summarises a composite by its classical half. A LEAF: it reads no caller's PEM and decides nothing about where a certificate came from — `admin-core/certificate_views.ts` does. |
 | `pki_merge.js` | **ONE CERTIFICATE AUTHORITY ROW WRITTEN BY SEVERAL NODES AT ONCE (2026-09-14, #46).** The three-way merge `keystore.js` applies under the row's lock: revocations and issued serials are unions, a CA tier or certificate slot is first writer wins, the register's CRL number adds. Pure JSON in, JSON out; a LEAF over config and bunyan. Its header argues why a merge and not a row per revocation. |
-| `pki.js` | **A CERTIFICATE AUTHORITY, since 2026-09-10 — ONE ROOT FOR THE SERVICE AND AN INTERMEDIATE PER TRUST REALM since 2026-09-11 (3w)** — Root, Intermediate, an Issuing CA per use case, and the leaves it issues (signing key pairs, TLS certificates, enrolled certificates, and since #168 a federation relationship's ENCRYPTION key pair — `issueEncryptionKeyPair()`, the signing door with keyEncipherment or keyAgreement and never digitalSignature, reached through a marker only this module can make). **And since 2026-09-11 the SPIFFE authority every X509-SVID is minted under**, which is the one Issuing CA here with room beneath it and the one door that issues WITHOUT recording (`issueUnder()`). **And since 2026-09-21 (#40) SOMEBODY ELSE'S certificates**: `verifyPathToAnchors()` — a path to a caller's trust anchors, Go's `x509.Certificate.Verify()` as SPIRE's node attestors use it, failing closed on an unhandled critical extension; since #201 a BACKTRACKING builder over the one set of RFC 5280 rules (`pathRuleProblem()`, name constraints EVALUATED — see *3w, CONTINUED: ONE SET OF PATH RULES*) — and OpenSSH certificates (`parseSshPublicKey()`, `parseSshAuthorizedKey()`, `checkSshHostCertificate()`), moved here from `spiffe/` the day they were written at rcbj's direction; their signatures are `crypto.js`'s section 8. **And since 2026-09-23 (#105) a WebAuthn attestation certificate's facts** — `attestationCertificateFacts()` (version, subject, basicConstraints, EKU, the SAN's directoryName types, the extensions' raw values, the key) and `attestationKeyIdentifier()`, the key identifier FIDO MDS lists a fido-u2f model under; a certificate with an EMPTY subject (a TPM AIK) is named by its SAN in `verifyPathToAnchors()`'s sentences, which read `x509.subject` unguarded until then. The AWS and Azure certificates SPIRE embeds for its cloud attestors are here too, GENERATED into `pki_cloud_anchors.json` (`awsIidCertificate()`, `azureImdsRoots()`). A LEAF (rule 3w): it holds no store, registers no route, and requires `config`, `crypto`, `keystore`, `realms`, `error_codes`, `cluster/cluster_capabilities`, `pkijs` and four vendored modules. |
+| `pki.js` | **A CERTIFICATE AUTHORITY, since 2026-09-10 — ONE ROOT FOR THE SERVICE AND AN INTERMEDIATE PER TRUST REALM since 2026-09-11 (3w)** — Root, Intermediate, an Issuing CA per use case, and the leaves it issues (signing key pairs, TLS certificates, enrolled certificates, and since #168 a federation relationship's ENCRYPTION key pair — `issueEncryptionKeyPair()`, the signing door with keyEncipherment or keyAgreement and never digitalSignature, reached through a marker only this module can make). **And since 2026-09-11 the SPIFFE authority every X509-SVID is minted under**, which is the one Issuing CA here with room beneath it and the one door that issues WITHOUT recording (`issueUnder()`). **And since 2026-09-21 (#40) SOMEBODY ELSE'S certificates**: `verifyPathToAnchors()` — a path to a caller's trust anchors, Go's `x509.Certificate.Verify()` as SPIRE's node attestors use it, failing closed on an unhandled critical extension; since #201 a BACKTRACKING builder over the one set of RFC 5280 rules (`pathRuleProblem()`, name constraints EVALUATED — see *3w, CONTINUED: ONE SET OF PATH RULES*) — and OpenSSH certificates (`parseSshPublicKey()`, `parseSshAuthorizedKey()`, `checkSshHostCertificate()`), moved here from `spiffe/` the day they were written at rcbj's direction; their signatures are `crypto.js`'s section 8. **And since 2026-09-23 (#105) a WebAuthn attestation certificate's facts** — `attestationCertificateFacts()` (version, subject, basicConstraints, EKU, the SAN's directoryName types, the extensions' raw values, the key) and `attestationKeyIdentifier()`, the key identifier FIDO MDS lists a fido-u2f model under; a certificate with an EMPTY subject (a TPM AIK) is named by its SAN in `verifyPathToAnchors()`'s sentences, which read `x509.subject` unguarded until then. The AWS and Azure certificates SPIRE embeds for its cloud attestors are here too, GENERATED into `pki_cloud_anchors.json` (`awsIidCertificate()`, `azureImdsRoots()`). A LEAF (rule 3w): it holds no store, registers no route, and requires `config`, `crypto`, `keystore`, `realms`, `error_codes`, `cluster/cluster_capabilities`, `pkijs` and the algorithm registry; the vendored PKI engines it reaches through `crypto.js` since #2647 P3. |
 | `cert_enrollment.ts` | **WHO MAY BE ISSUED A CERTIFICATE FOR WHOM, AND WHAT GOES IN IT (2026-09-13)** — the core ACME (`acme/`), EST (`est/`) and SCEP (`scep/`) issue through, so none of the three decides any of it: the identity rule (yourself, or any person or application in the realm for a holder of Admin Write), the nine issued `/admin/pki` profiles and the five refused by design, the PKCS#10 proof of possession for every key family, names built from the DIRECTORY ENTRY with an unowned name refusing the request, every certificate kept on the entry it names (and a private key only when this service made it), and the two entry-bound credentials — an ACME EAB key and a SCEP challenge. A LIBRARY (rule 3ag) whose store is the entry, through a slot `ldap/ldap_server.js` fills. |
 | `enrollment_monitor.ts` | **WHAT THE THREE ENROLLMENT PROTOCOLS HAVE DONE (2026-09-13)** — one vocabulary of counters for `/admin/{acme,est,scep}/monitor`, per realm, merged across processes in `gnap_monitor.js`'s shape, and unable to throw into the request it counts. |
 | `enrollment_model.ts` | **THE CERTIFICATE-ENROLLMENT MODEL, AS ACME, EST AND SCEP READ IT (#1579).** Builds every request document's zod validator from `models/generated/enrollment.json` (`body()`, with the hand-written schemas' bounds in their order, so a refusal's sentence is unchanged), answers the registers and operations the three families branch on (`rows()`, `names()`, `map()`, `operations()`), and holds an answer to its model (`undeclared()`, `unknownTerm()`) for the caller to record. A LEAF: `validation`, `model_tables` and bunyan. `acme/CLAUDE.md`, *THE REQUEST SHAPES ARE THE MODEL'S*, has the rest. |
+| `credential_signer.js` | **THE KEY CREDENTIALS ARE SIGNED WITH, AND THE CERTIFICATE THAT NAMES THEIR ISSUER (#1880)** — `keys.credentialSigner` (`dedicated` by default; `realm-key` is 1.0.0's general JOSE key). One key per key family (RSA, each curve, each post-quantum algorithm), made on first use under a cluster claim, a `credentialSigners` member of the key set joined BY SLOT (`keystore.decideKeys()`), carried over a rotation. Its certificate (`pki.certifyCredentialSigner()`, slot `vc-issuer:<family>` under `jose`) has URI subjectAltNames only — every issuer identifier the realm answers to and its `did:web` — `id-kp-documentSigning` alone and `digitalSignature` alone; it is checked before every credential and re-issued when the identifiers, the key or the branch change, the replaced one kept in the register and NOT revoked. A Host header never joins the names (`STS-PKI-0283` when `iss` is unnamed). **A revoked live certificate is never current or published**. `superseded`, `affiliationChanged` and `cessationOfOperation` re-certify the same key. Every other reason, `certificateHold` included, DISTRUSTS the key: the next credential is signed by a new generation (`<family>~<n>`, the highest signs, rows never mutated), and the distrusted key is neither published nor accepted (`STS-PKI-0287`, `trustOf()`). Signs the `vci-credential` use case — SD-JWT VC, `jwt_vc_json`, the Token Status List — through `vc_status.ts`'s `signerAsync()`; NOT the trusted list (its scheme operator's) or any token. Published in `/oauth2/jwks` and the DID document; accepted only by the OpenID4VP Verifier's issuer check, never by `allVerificationKeys()`. A LEAF below `helpers.js`: `pki` and `cluster_claims` lazily. **Owed**: no SCHEDULED rotation yet; a revocation is what replaces a key. |
 | `jose_certificate_header.js` | **WHICH `x5c` OR `x5u` A SIGNED TOKEN CARRIES (2026-09-13)** — twelve use cases, one setting each in its protocol's group (`none`/`x5c`/`x5u`/`both`, `x5u` by default, per realm), the chain of the certified key that signed (leaf to service Root), and the `x5u` resource behind `GET /pki/chain/{scope}/{sha256}.pem`. A LIBRARY over `config`, `realms` and `error_codes`; `pki` and `helpers` lazily. See *3af* below. **`awaitsCertificate()` (2026-11-04)** says a signature wants a header its key has no certificate for HERE; `helpers.certificateHeaderForAsync()` then reads the store and asks for one (`pki.certifyKeySetWhenBranched()`, which also lets `certifyLater()` certify keys made before their realm's branch — the cluster case where a credential went out without the `x5c` its setting asks for) and logs `STS-PKI-0227` if it still has none. |
 | `jose_kid.js` | **WHICH `kid` A SIGNED TOKEN CARRIES (2026-09-13)** — `keys.kidFormat`, per realm: `internal` (the default, `sts-…`) or `jwk-thumbprint-uri`, the signing key's RFC 9278 JWK Thumbprint URI. A TRANSLATION at the edges — the header a signer writes, the JWKS, a lookup of one of this service's own tokens — while the key set, the keystore, the certificate register and `certificateHeaderFor()` go on naming a key by its internal kid. A LIBRARY over `config`, `crypto` and `error_codes`. See *3af, continued* below. |
-| `tls_client_certificates.js` | **A PERSON'S — AND SINCE 2026-09-13 AN APPLICATION'S — TLS CLIENT CERTIFICATE, AND THE GATE THAT MAKES TRUSTING THE SERVICE ROOT SAFE (2026-09-13).** Issues a `clientAuth` leaf from the realm's `tls-client` Issuing CA through `pki.certify()` (so OCSP, the CRL and `/admin/pki`'s revocation pane know it), packages it as a password-protected PKCS#12 and PEM files through the vendored exporter, and revokes one only among the holder's own. **And `identityOf()`**, which every door that turns a verified client certificate into an identity asks — see *3ag* below. A LIBRARY: it registers nothing. |
+| `tls_client_certificates.js` | **A PERSON'S — AND SINCE 2026-09-13 AN APPLICATION'S — TLS CLIENT CERTIFICATE, AND THE GATE THAT MAKES TRUSTING THE SERVICE ROOT SAFE (2026-09-13).** Issues a `clientAuth` leaf from the realm's `tls-client` Issuing CA through `pki.certify()` (so OCSP, the CRL and `/admin/pki`'s revocation pane know it), packages it as a password-protected PKCS#12 and PEM files through the vendored exporter, and revokes one only among the holder's own. **And `identityOf()`**, which every door that turns a verified client certificate into an identity asks — see *3ag* below. **The cap counts every unexpired certificate a holder was issued, revoked ones included (#2373)**, from `tls_client_certificates.held` (a row per holder and purpose, filled from the register once per realm by a sliced walk off the request path, a cell filing only its own people; until it is filled a holder is counted from the register), and one issuance per holder runs at a time across nodes (`holder_lock.js`; a second is `STS-PKI-0317`). An issue naming in `replaces` valid certificates of the holder's revokes them in the same act and they leave the index (`STS-PKI-0320` for a serial that is not one); a `pending` mark on the row lets the next issuance revoke what a crashed one certified (`STS-PKI-0322`). **Since #2373's follow-up** no issuance walks the register (a register over 200 records not yet indexed refuses, `STS-PKI-0324`, 503, while a sliced walk fills it; a holder's rows keep each serial's expiry and register slot, so an issuance prunes the holder's expired certificates from the register through its own rows and checks `replaces` against them, reaching a replaced record by its slot), a replaced certificate's revocation carries `REPLACED_NOTE` so a walk made again skips it, and every revocation it owes (a rotation's replaced certificates, written in the turn the new one is noted; one made past the lock or by a crashed issuance) is written to `tls_client_certificates.owed` first and made by the job `pki.tls-owed-revocations` when it fails (`STS-PKI-0325`). A LIBRARY: it registers no route. |
+| `holder_lock.js` | **ONE ISSUANCE PER HOLDER AT A TIME, ON EVERY NODE (#2373).** The lock every door that adds a capped credential takes: TLS client and message-signing certificates, RFC 7523 / 7522 key pairs (issued, certified from a request, uploaded, rotated), SSH user certificates. A `cluster_claims` claim keyed by kind, purpose and the case-folded holder; a second issuance meanwhile is `STS-PKI-0317` (429), no store `STS-PKI-0318`. Given back only once everything the issuance wrote has COMMITTED (`persistence.commitThrough()`, minted rows included), and given back after a failed commit too (`STS-PKI-0323`). A write past `TTL_MS - SAFETY_MS` is refused and what it made revoked (`stillHeld()`, `STS-PKI-0319`). A library over `config` and `error_codes`; the claims and persistence lazily. `tests/holder_lock_cluster.js`. |
 | `certificate_subject.js` | **RFC 8705 SECTION 2.1.2's FIVE CERTIFICATE SUBJECT PARAMETERS, READ AND COMPARED (2026-09-13)** — an RFC 4514 DN compared as a name (types, OIDs, escapes, caseIgnoreMatch, a multi-valued RDN in any order), the four subjectAltName kinds off node's `X509Certificate` (a host name without case, an IP by value, an email's domain without case, a URI exactly), and the grammar a registration may hold. `applications.js` asks it what may be written and `oauth-oidc/client_auth.js` whether a certificate matches. A LEAF over `helpers.js`. |
 | `realm_chooser.ts` | **WHICH REALM TO SIGN IN THROUGH (2026-09-14, #32).** A GET of exactly `/admin` or `/portal`, in the default realm, with no session and realms defined, asks which realm first — a list of every realm, in both modes (2026-10-18), remembered on the `sts_realm` cookie — and `?realm=<id>` redirects to that realm's surface, BUILT from the registry and never echoed. A LIBRARY both surfaces call from their own gate, so they cannot ask differently; `admin-ui/CLAUDE.md` 8d. |
 | `access_limits.ts` | **WHAT A RIGHT'S LIMITS MEAN (#432 phase 5, 2026-10-03).** A catalogue type's `limits` schema says a limit's shape; this static utility class says what its six meaningful members mean — `amount` with its `currency`, `count`, `receiver`, an ISO 8601 repeating `interval`, a `window` — to the three parties that must agree: `authorization_details.conformance()` (RFC 9396 and GNAP alike), the GNAP approval page that lets a person LOWER a limit (`raised()`, member by member; a shorter period is a raise), and the resource server counting against it (`periodAt()`, amounts in millionths as BigInt). A leaf: no route, no store. `gnap/CLAUDE.md`, *Ownership and limits*. |
 | `limits_form.ts` | **A LIMIT AS A FORM A PERSON CAN LOWER (#432 phase 5).** The controls under each right or detail carrying `limits`, and the reading back that accepts only lower values and values still meeting the type: one static utility class for GNAP's approval page, `/portal/ciba`'s absent-owner approvals and OAuth's consent screen, so the three cannot draw or judge a limit differently. In `common/` because two protocol directories read it. |
 | `account_state.ts` | **A DISABLED ACCOUNT — THE ONE PLACE ONE IS DISABLED, ENABLED AND ASKED ABOUT (2026-09-17).** `pwdAccountLockedTime` on the person's entry, written by the console's Disable button, `POST /admin-api/users/disable` and SCIM's `active: false` alike; a disable ENDS everything the person holds through the same global logout. A LIBRARY (rule 3at) that finds `logout/logout.ts` in `require.cache` and never requires it. |
+| `registration_policy.ts` | **WHAT A REALM'S SELF-SERVICE SWITCHES ALLOW (#1395).** `decide()` and `admit()` are pure. The load-time `config.addWriteRule` refuses an administrative default. It does not require the directory. `creatableNames()` is `SELF_ASSERTED` (what a person asserts about themselves) within the catalogue, never the whole catalogue: a claim source (`title`, `employeeType`, ...) is an administrator's. `usernameProblem()` holds a username to ASCII and refuses reserved names folded by `usernameSkeleton()`. |
+| `registration_gate.ts` | **WHETHER `stsRegistrationStatus` BLOCKS AUTHENTICATION (#1395).** `blocks()` beside `accountDisabled` and `isDisabled`. It finds `ldap/ldap_server.js` in `require.cache` and never requires it. Absent status is not a block; **a lookup that throws IS** (fails closed). `clearDeletionRequest()` is what `account_state.ts`'s enable calls. |
+| `registration_lock.ts` | **ONE REGISTRATION ACT ON ONE PERSON AT A TIME, ON EVERY NODE (#1395's review).** A `registration.person` claim, `syncNow()` once held, given back after `commitThrough()`. The expiry and retention jobs and `/admin-api/registration` approve and reject take it and read the person again under it. |
+| `registration_jobs.ts` | **INCOMPLETE REGISTRATIONS EXPIRE, AND A REQUESTED DELETION WAITS (#1395).** Watcher `registration` on `stsMailVerified` advances `pending` and `pending-verification` when the address is newly verified, and does not start a session. Jobs `registration.expire` and `registration.deletion` delete through `usersAction` with `via: 'job'`, never `ldap.deletePerson`. A service account is skipped. `registrationExpiration` of 0 deletes nobody. The expiry job's interval is FIXED (five minutes) and each realm's setting is read inside the run; each candidate is deleted only under `registration_lock.ts` after `stillDue()` reads it again, and a deletion request on an account enabled again is cleared, not acted on. |
 | `outbound_tls.ts` | **WHETHER AN OUTBOUND REQUEST MAY BE PLAIN HTTP, AND WHETHER THE CERTIFICATE OF WHOEVER ANSWERS IS VERIFIED (#171, 2026-09-23)** — one policy for GNAP's push finish, SSF push, federation's back channels (and every requester that borrows them) and the XACML nudge, each handing in its three settings and two codes. A static utility class. See *`outbound_tls.ts`* below. |
+| `outbound_limits.ts` | **THE LIMITS EVERY OUTBOUND HTTP CALL SHARES (#2220)** — one keep-alive agent per scheme with `federation.outboundMaxSockets` per destination and `federation.outboundMaxTotalSockets` in all (`useAgent()`), an overall deadline (`federation.outboundDeadlineMs`, never shorter than the caller's own inactivity timeout) and a connect timeout (`federation.outboundConnectTimeoutMs`) (`guard()`, `guardSocket()` for the ICAP scanner). **The agent's pool key carries what node's does not**: the pinned address (`pinnedLookup()`'s `stsPinned`), the identity of any `checkServerIdentity`, the realm and the outbound gate's options, so a socket verified under one check is never lent to a request that asked for another. A static utility class; the timers are per request and cleared when it closes. **`guard()` also bounds what is SENT (#2247)**: a request-target over 8 KiB (`STS-HTTP-0035`) or header fields over 16 KiB (`STS-HTTP-0036`) is destroyed before it is sent, with an error the caller's own `error` path reports — not `onTimeout`, which would mislabel it. Constants, not settings: RFC 9110's 8000 octets and Node.js's own `maxHeaderSize`. |
+| `outbound_tls_profiles.ts` | **WHAT EVERY OUTBOUND TLS CONNECTION OFFERS (ASVS 5.0.0 12.1.2, #2406)** — named profiles in the listeners' parameter names (`outboundTls.profiles`), rules mapping a URL prefix, host, domain suffix or CIDR to one (`outboundTls.rules`, most specific first) and the default (`outboundTls.defaultProfile`, `auto`: `forward-secret` in product, `node-default` in development), applied by `outbound_tls.ts`'s gate at `tls.connect()`. A static utility class. See *`outbound_tls_profiles.ts`* below. |
+| `redirect_notice.ts` | **A PROTOCOL REDIRECT THAT LEAVES THIS SERVICE ASKS FIRST (ASVS 5.0.0 3.7.3, #2518).** `security.protocolLeavingNotice` (on in product, off in development) stops a browser document navigation to a registered relying party or a federation partner on a page that shows the address, with Continue and Cancel; the artifact is not delivered until Continue. Same-origin hops, and a client that sends no browser navigation headers, leave at once. **A Continue can be remembered (#2982)** while `security.leavingNoticeRemember` is on (default on in both modes): a box beside Continue, or a second button on a partner's form page, posts a ticket MACed under the CSRF key over the realm, the session and the address to `POST /authn/leaving` (registered by `authn.ts`, answered by `answerContinue()`), which keeps the ORIGIN on the sign-on session (`leavingRemembered`, at most 32, a union in `mergeSessionRows()`) and answers 303, or 307 so a partner's form reaches it unchanged; `holds()` then skips that origin for the session. Only a signed-in session is offered it; Cancel is never kept. The argument is the module's header. `tests/redirect_notice.js`. |
+| `web_leaving.ts`, `leaving_notice.ts` | **A LINK THAT LEAVES THIS SERVICE ASKS FIRST (ASVS 5.0.0 3.7.3, 2026-11-30).** `web_leaving.ts` puts one capture-phase click and auxclick listener on the document of the portal, the console, the reports application and the front page (`WebSurface`'s `leavingNotice` option; never wholly on the sign-in surfaces, whose wallet and partner links are a protocol's hand-off — there `WebSurface.start()` installs `installMarked()`, which holds only a link carrying `data-sts-leaving="ask"`: a client's `policy_uri` and `tos_uri` on the sign-in, step and consent screens (`authn/web_client_display.ts`) and the realm logo's `branding.logoLinkUrl` (`brandHeader()`), and asks for every outside site, the trusted hosts never read, so nothing is published there): a press on an http(s) link whose origin is not the page's, not in `data-sts-own-origins` and whose host is not in `data-sts-trusted-hosts` is held and a `<dialog>` shows the whole address as text, Cancel focused, Continue going where the link would (a new tab without an opener for `_blank`, a modified or middle click; a named target's window; an SVG link's `xlink:href` too). An Alt-click (save the link) and another scheme are left to the browser. No server route, so nothing on this origin redirects to a destination a request names. `leaving_notice.ts` draws the two attributes onto a shell whose spec says `leavingNotice: true` (the four surfaces above; never a sign-in screen, which would publish the trusted hosts to anonymous visitors for nothing), each only where it has a value: this service's other origins (`listener_map`, `global.publicBaseUrl`, `debugger.publicBaseUrl`), and THE OUTBOUND GATE'S LIST, `security.outboundAllowedHosts` (the one `federation_http.ts`'s `vetHost()` and `revocation_status.js`'s `hostAllowed()` hold), only while the realm's `security.leavingNoticeTrustsOutboundHosts` is on (off by default, so every outside site asks). **A Continue can be remembered (#2982)**: with `data-sts-leaving-remember="on"` (`security.leavingNoticeRemember`) the dialog has an unticked box that keeps the destination's ORIGIN in the tab's `sessionStorage`, one entry per realm, under the subject the runtime hands `install()` (anonymous where it knows nobody), at most 32, forgotten by the sign-out surface; a kept origin's link is left to the browser. Cancel is never kept, and only origins are stored. `tests/leaving_notice.js`. |
+| `sensitive_values.ts`, `web_mask.ts` | **SENSITIVE VALUES MASKED IN A USER INTERFACE UNTIL SOMEBODY ASKS (ASVS 5.0.0 14.2.6, 2026-11-30).** One mark, one carrier, one renderer, so no page masks by hand. **The mark** is on the data: `models/directory/names.tsp`'s `masked` list (beside `secret`; telephone numbers, `homePostalAddress`, the date and place of birth, `stsIdaVerification`), read through `ModelTables.names().masked`, plus a realm's custom attribute whose definition says `masked` (`attribute_policy.ts`, `stsAttributeMasked`). Names, usernames and addresses never. **The carrier** is `SensitiveValues.policy()`, answered as `masking` by `GET /admin-api/me` and `GET /account-api/me`; no page's answer changed and every API still carries the whole value. **The renderer** is `web_mask.ts`: `setPolicy()` once from `/me`, then `cell(name, values, drawn, { entry, t })` hides what the renderer drew behind a fixed-length mask (`•••• ••21`; a date or a short value wholly) and a Show button, and `install()` answers the button. The console's Show is asked first (`POST /admin-api/console/directory/reveal-value`, a form helper declared `writesNothing` and `readsOnly`, so reached with Admin Read and counted by the write budget in a bucket of its own, `SensitiveValues.reveal()`), which writes `directory.value-revealed` (who, entry, attribute, never the value) unless the entry is the caller's own; a refusal keeps it off the screen. **Masking keeps a value off the screen and does not withhold it from the browser**: the page, the APIs, the exports and the reports carry it, so the row records a Show pressed, not access to the data. The portal shows at once. `security.maskSensitiveValues` (per realm, on) turns it off. Exports are never masked. **A new renderer that draws a directory value by attribute name goes through `WebMask.cell()`** (or `WebKit.maskedValues()`, `fieldGridCell()`, `GroupsPage.attributeTable()`, which already do). `tests/sensitive_values.js`. |
 | `lingering_close.js` | **AN ANSWER SENT BEFORE AN UPLOAD HAS ALL ARRIVED, CLOSED WITHOUT A RESET (2026-09-26).** `arm(req, res)` in place of `res.set('Connection', 'close')`: after the answer is flushed the socket half-closes and discards what the client is still sending (until it closes, 5 s idle or 30 s), instead of node's immediate destroy — which, with unread data in the buffer, sends a TCP RESET that throws away the answer the peer had not read. The risk upload routes and `request_pool.js`'s early-answer path use it, and **since 2026-09-27 `request_worker.ts` arms it for every dispatched request**: the front asks each for `Connection: close` (#77), so any early answer — a refusal, a 404, a sign-out with no session — closed a socket the front was still writing, and the answer was lost to `write EPIPE` and a 502 (`STS-WORKER-0030`; 17 in 2000 races measured, none armed). A LEAF over `config`. |
 | `http2_express.ts` | **EXPRESS 4 ON AN HTTP/2 REQUEST, FOR THE TWO APPS THIS SERVICE BUILDS AND NO OTHER (#407, 2026-10-19).** `adapt(app)` gives one app an own `lazyrouter` — express 4's: the router, the query parser, then an `init` that is express's six lines with the request's and response's prototypes chosen by protocol (express's methods over `Http2ServerRequest`/`Http2ServerResponse` for HTTP/2; express's own for HTTP/1.1). `common/app.js` adapts the shared app and `debugger/debugger_server.ts` its own; **nothing on the express module changes**, which is why it replaced the `http2-express` package #703 first used: that replaced `express.application.lazyrouter` for every app in the process. The same `init` writes `host` from `:authority` and refuses 400, `STS-HTTP-0024`, a request whose two name different hosts (RFC 9113 section 8.3.1; default port and case are not a difference); `hostProblem()` is asked again by `request_pool.proxy()` and the debugger's API proxy. **And an HTTP/2 response's `write()` and `end()` hand a chunk over 64 KiB to the stream a slice at a time, each after `drain` (#1725)**: `res.send()` gave node's stream a 6.5 MB `/admin-api/openapi.json` whole, two of them passed the session's `maxSessionMemory` (10 MB), node refused every new stream on the connection ENHANCE_YOUR_CALM and then tore the session down, and a body whose headers had arrived never ended. `writableEnded` and `finished` read true from the `end()` call; a small body and HTTP/1.1 are node's and express's own. `tests/http2_large_body.js`. A static utility class over node, express and the error-code table, so the pool may require it. |
 | `http2_framing.ts` | **AN HTTP/2 BODY WITH NO `content-length` IS STILL A BODY (#407).** `markFramedBody()`, on each TLS HTTP listener's `request` event ahead of the app, adds `transfer-encoding: chunked` to an HTTP/2 request whose HEADERS did not end the stream and that sent no length, so body-parser's `hasBody()` reads it. **The header is SYNTHETIC and exists only on this service's side**: HTTP/2 forbids `transfer-encoding` (RFC 9113 section 8.2.2) and no client sent it — it is what the request pool forwards to a worker as the chunked body node's client sends there anyway, so it is real on that HTTP/1.1 hop and nowhere else. **It also appears in anything that captures `req.headers`** (the call log, the debugger's capture, a test echo) as though the client had sent it; read it there as "framed by HTTP/2", never as a client's request header. |
 | `connect_refusal.ts` | **CONNECT IS ANSWERED 501 ON EVERY HTTP LISTENER (#1304, 2026-11-04).** This service is an origin server, never a proxy, so it implements no CONNECT (RFC 9110 sections 9.1 and 9.3.6), and node never hands one to the application — its target is an authority, not a path. With no `connect` listener node answered on its own, wrongly over both protocols: a bare 405 with no `Allow` over HTTP/2 (RFC 9110 section 15.5.6 says a 405 MUST carry one), and over HTTP/1.1 nothing at all — the connection was destroyed. `install(server, label)` answers 501 over either, `no-store`, with `frame-ancestors 'none'`, marked `STS-HTTP-0025`; `server.js` installs it on the main port (TLS and plain) and every custom listener, `debugger_server.ts` on its own. **Logged sparingly** — the first, then a count at most once a minute, with no timer — because a CONNECT is what a scanner sends. `tests/main_port_http2.js` 13. |
+| `method_refusal.ts` | **A METHOD THE MATCHED ROUTE DOES NOT IMPLEMENT IS 405 (ASVS 5.0.0 4.1.4).** Installed last in `protocol_stack.ts`, after `response_models.answerExceptions()`, so a handler that already answered (PAR, EST, SCEP, ACME) is not replaced, and a path no route matches stays Express's 404 (`Cannot GET`, which `tests/protocol/sts_metadata.js` reads). TRACE on a matched route is 405; TRACE on an unknown path stays 404. `Allow` is the union of the matching routes' methods, HEAD wherever GET is, and TRACE and CONNECT are never listed. A `fast_star` route and a path of `*` or `/*` are skipped, or `app.options('*')` would make every unknown path 405. The body is one fixed sentence, `text/plain`, marked `STS-HTTP-0037` and not sent; the call log writes the audit from `res.end`. `cors.js` asks `methodsFor()` for the same list. The debugger installs it on its own app before the static fall-through. `tests/method_refusal.js`. |
 | `security_operations.ts` | **WHICH WRITES ARE THE SECURITY ADMINISTRATOR'S (#645, 2026-11-02).** One answer for the management API's gate, the LDAP socket and SCIM: a Directory → Policies save, reset or act (read off `admin-core/policy_kinds.ts`, so a new kind is covered), a policy REFERENCE that changes (each kind's `REFERENCES` and `PolicySelection`'s declarations; a grid posting it unchanged is not a change, `''` and `default` are one value), a grant of the role by any door (the roster, `SECURITY_ADMIN`, `cn=security-admin`, `admin.securityGroup`), and an act on a holder's account. XACML, FGA, AuthZEN, delegation policy and the `xacml.*` switches stay Admin Write's (rcbj's decision). It reads nothing itself: the caller hands it `SecurityHooks` (`admin_rbac.ts`'s `holdsSecurity()`, `personValues()`, `groupValues()`, `applications.get()`). A static utility class, `policy_kinds` required lazily. `tests/security_admin.js`. |
 | `secret_destinations.ts` | **WHERE A SERVICE ACCOUNT'S ROTATED PASSWORD IS PUSHED (#221 P3, 2026-10-06) — rule 3ce.** The register of secret push destinations, which is the realm's application entries declared for `secret-destination` and not a store of its own; `list()`, `get()`, `push()`, `testPush()`, `isDestination()`, the console's and the API's `act()`. The write path itself is `secrets.js`'s `pushSecret()`. |
+| `truststores.ts` | **NAMED TRUSTSTORES, AND WHICH ONES EACH USE CASE TRUSTS (#2118).** Built-ins (`system`, `service-root`, the shipped vendor roots), views of the two older stores (`signers`, `client-certificates`), `setting:<key>` views of every legacy anchor or CA setting, SPIFFE bundle truststores (`spiffe:<trust domain>`), the key-set view `registered-keys` and named truststores under `ou=truststores`, certificates, key sets bound to one party (#2149), SSH CA keys (#2151) or a Sigstore document (#2152); `resolve()`, `caFor()`, `configuredPems()`, `assign()`, `keySources()`, `boundKeySets()`, `sshAuthorities()`, `documentsFor()`, `setKeys()`. A library with a rule 3e slot. See *Named truststores*, below. |
+| `truststore_use_cases.ts` | **EVERY USE CASE THAT TRUSTS A CERTIFICATE OR A KEY SET (#2118)**: id, scope (service or realm), kind (`x509`, `spiffe`, `pins`, `fixed`, `admission`, `jwks`, `ssh`, `cosign`, `sigstore-root`, `tuf-root`), direction, the sites, the default list (which reproduces what the use case trusted before) and a fallback. A leaf. |
 | `revocation_status.js` | **REVOCATION, CONSULTED (2026-09-12)** — the one function that answers whether a PRESENTED certificate chain is revoked: from the register for one this service issued, from the OCSP responder and the CRL (delta and indirect included) it names for anybody else's. `pki_revocation.js` publishes; this checks. A LIBRARY (rule 3ad). |
 | `model_ir.ts` | **THE JSON THE MODEL'S IMPORTERS AND EMITTERS SHARE (#1390).** `stable()` sorts keys for the directory and persistence catalogues. An OpenAPI document is never passed through it. A library, no route. |
 | `directory_spellings.ts` | **`STANDARD_NAMES` AND `OWN_NAMES`, READ AS TEXT (#1390).** The directory server registers routes when it is required, so the lists are taken from the source. |
@@ -292,6 +314,24 @@ why `encryptElement()` takes the logger as an ORDINARY PARAMETER that
 require that would close a cycle or move a route, and a caller that already has
 the function can simply hand it over.
 
+**A METHOD OF A CRYPTOGRAPHIC OBJECT IS CRYPTOGRAPHY TOO (#2647 rule 4,
+P3, 2026-12-11).** A `KeyObject.export()`, an `X509Certificate.verify()` or
+`checkPrivateKey()`, and pkijs's `sign()`, `verify()`, `getPublicKey()` and
+`verifySignature()` on a CRL, an OCSP response, a PKCS#10 request, a
+certificate or a SignedData perform it as surely as a call of node's
+`crypto`, and the discovery walk cannot see them. A feature module asks this
+file instead: `exportSpkiPem()`, `exportSpkiDer()`, `exportJwk()`,
+`exportPkcs8Pem()`, `exportPem()`, `exportSecretKey()`,
+`certificateSignedWith()` (which was here first),
+`certificateHoldsPrivateKey()`, `pkijsSignCrl()`,
+`pkijsSignOcspResponse()`, `pkijsVerifyCrl()` and
+`pkijsVerifyCertificationRequest()` — each the same method on the caller's
+object, called here (`crypto_impl/door_pki.js`, which also carries the PKI's
+forwarders, 3w). `tests/crypto_object_methods.js` holds it, with a PENDING
+list of the files the other phases still owe that may only shrink.
+`checkIssued()` is not on the list: it compares names and key identifiers
+and verifies nothing.
+
 **THE VERIFIER TAKES THE ELEMENT'S NAME AND THAT IS NOT A CONVENIENCE.** A SAML
 Response carrying a signed assertion has two signatures. Three of the four
 implementations this replaced took the FIRST `<ds:Signature>` in the document,
@@ -357,8 +397,9 @@ will want to undo:
   any cryptography (`STS-KEYS-0062`) — so every XML signature path in the
   service gets one answer: SAML 2.0 requests and metadata, artifact
   resolution, federation, RFC 7522, WS-Trust, WS-Federation, SAML 1.1, GNAP.
-  With it on, SHA-1 verifies and the verdict still says `weak` (RIPEMD-160 is
-  `weak` too and no setting refuses it). A consequence worth knowing: setting
+  With it on, SHA-1 verifies and the verdict still says `weak`. RIPEMD-160 is
+  `weak` too, and since #2584 product refuses it (`STS-KEYS-0275`) unless an
+  accept list names it — 3de; SHA-224 and SHA3-224 since #3037. A consequence worth knowing: setting
   `saml.signatureAlgorithm` to `rsa-sha1` makes this service's own verifiers
   refuse what it signs unless the setting is on as well.
 
@@ -404,10 +445,13 @@ signature as something it is not. Everything else in `options.header` is merged.
 `helpers.signJwtAs()` and `signJwtAsAsync()` thread it through, which is how the
 one caller that needs it reaches it.
 
-**xml-crypto IS STILL A DEPENDENCY AND NOTHING IN THE SERVICE REQUIRES IT.** It
+**xml-crypto IS A TEST DEPENDENCY AND NOTHING IN THE SERVICE REQUIRES IT.** It
 is there for `tests/crypto_module.js`, which is the only independent reading of
 XMLDSIG in this repository — the thing that makes "our signature verifies"
-mean something. Removing it saves a package and costs that.
+mean something. Since #2220 (2026-11-25) it is in `tests/package.json`, so the
+service image no longer carries it; a service module that required it again
+would fail to load in the image. `tests/package.json` says why
+`@xmldom/xmldom` is a link there.
 
 ### Held to Wycheproof and ACVP (#202, #203, 2026-09-24)
 
@@ -461,8 +505,110 @@ octets, and no compact serialization can carry them. `aesKeyWrap()` and
 8. **A 1024-bit RSA key verified a JWS.** RFC 7518 section 3.3 and RFC 8230
    section 5 (COSE) say 2048 MUST; refused in PRODUCT
    (`mode.usesBrokenAlgorithms()`, REQUIREMENTS `jose-key-sizes`),
-   accepted in development so a client holding one can be exercised. XMLDSig
-   and the raw proofs have no floor and get none.
+   accepted in development so a client holding one can be exercised. The
+   raw proofs have no floor. **Since #2461 a new peer RSA key is held to
+   `keys.peerRsaMinBits`** (#2479; per realm, 3072 in product, 2048 in
+   development, never below 2048; ASVS 5.0.0 11.2.3, NIST SP 800-57's
+   about-128 size): `peerRsaFloorBits()` at the JOSE doors (`verifyBytes`,
+   `httpsigCheckKey`, and `verifyJws()`'s jsonwebtoken path, asked before
+   the library sees the key; both refusals `STS-KEYS-0274`) and in
+   `certificateKeyStrengthProblem()`. Callers verifying this realm's own
+   tokens pass `rfcRsaFloor` (`verifyOwnJws()`, `oidc_rp.ts`, a JWT-SVID of
+   the realm's own trust domain), and so does the GCP IIT attestor, whose
+   Google keys are 2048 and nobody's choice. It is read
+   from the setting, not from `mode.isProduct()`, because an upgraded 1.1.x
+   store is given 2048 by `upgrade-1.1.0.sql` (the #1589 precedent) and an
+   operator must be able to keep a partner whose key cannot be
+   grandfathered (a `jwks_uri`, an outside CA). **Three kinds of key are
+   held to `PEER_RSA_RFC_BITS` (2048) instead, by the internal option
+   `rfcRsaFloor`**, never read from a request: COSE
+   (`verifyCoseSignature()`, RFC 8230; Windows Hello and TPM keys are
+   RSA-2048), the `webauthn-attestation` purpose in `certificate_trust.ts`,
+   and this service's OWN keys (`helpers.verifyOwnJws()`,
+   `verifyOwnCompactJws()`, `verifyOwnXml()`, SSF's `verifySet()`, a
+   certificate `certificate_trust.ts` finds among the key sets, and a JWK
+   federation's `verifyForeignJwt()` finds there — a partner that is this
+   process's own OpenID Provider in another realm; both ask
+   `helpers.holdsSigningKey()`, and only after the peer floor refused) —
+   a key an earlier release made at 2048 must not stop verifying its own
+   tokens. A JWS that `verifyJws()` hands to jsonwebtoken (RS256 and the
+   other library algorithms) meets jsonwebtoken's own 2048 floor, not this
+   one. A recorded key of at least 2048 bits keeps verifying while
+   `keys.peerRsaHonourGrandfathered` is on (its default follows
+   `saml.xmlSignatureRsaHonourGrandfathered`), and **while the realm's
+   record is not yet made every key of at least 2048 bits is honoured**
+   (`recordPending()`; a registration is never helped); a key under 2048 is
+   never waived there. PKINIT drops each RFC 3526 group below the floor at
+   call time (`pkinitAcceptedGroups()`), and a client offering one is
+   answered `KDC_ERR_DH_KEY_PARAMETERS_NOT_ACCEPTED` with TD-DH-PARAMETERS
+   listing what it may retry with (`tests/kerberos_pkinit.js`).
+   Groups 15 to 18 and P-256, P-384 and P-521 stay.
+   **XMLDSig has had a floor since 2026-12-01** (the same requirement):
+   `saml.xmlSignatureMinRsaBits` (3072 in product, 0 in development, per
+   realm), asked by `xmlRsaFloorProblem()` where each XML verifier
+   resolves its key, so the refusal is its own code (`STS-KEYS-0255`,
+   logged once per key with the subject and the key digest) and never
+   "does not verify". One partner is let through by its key's SPKI SHA-256
+   in `saml.xmlSignatureRsaExemptKeys`, not by an attribute per entry
+   kind: a key is what every XML path (service provider, federation
+   relationship, WS-Trust, WS-Federation, RFC 7522) has in hand. That
+   list changes only XML. **A key already registered when a floor was
+   first recorded is grandfathered** (rcbj's decision on the review of
+   #2408, extended by #2461): `xml_rsa_grandfathered.js`'s one-time
+   per-realm job records two passes, keys under 2048 bits and then keys
+   under 3072 bits (the second also the `jwks` and `assertion_jwks` an
+   application stores), of the realm's SAML applications, federation
+   partners and stored certificates, in a per-realm minted store (not a
+   setting: the default realm's settings are every realm's defaults), and
+   hands `crypto.js` the question through `setXmlRsaGrandfathered()`
+   (this file is a leaf). `xmlRsaFloorVerdict()`
+   accepts a recorded key while `saml.xmlSignatureRsaHonourGrandfathered`
+   is on, logging `STS-SAML-0122` once per key per process; 1.3.0 turns it
+   off. A registration under the floor is refused at its door
+   (`STS-KEYS-0256`), and the exempt list's entries are held to 64 hex
+   characters (`STS-KEYS-0257`, also said at a start for a value from the
+   file or the environment). The review of #2408 settled six things:
+   **a registration asks only the exempt list, or the grandfather record
+   for that same entry** (`{ registration, partner }`, so a partner's
+   metadata consumed again keeps its key and the digest cannot go onto a
+   new partner, and nothing is logged); **the RFC 7522 issuer's
+   `oauthSamlAssertionSigningCertificate` and the SAML metadata trust
+   anchors are XML signers too** — recorded, and the first held to 0256 at
+   its door; an anchor under the floor that is not grandfathered is left
+   out of `trustAnchorsFor()` with `STS-SAML-0124`, never silently;
+   **the record is two stores** — configuration in the global tier,
+   people's keys in a cell-tier store with a mark per cell, so no username
+   enters the global tier and each cell scans its own people (paged, under
+   a budget, from a cursor); **a realm created on 1.2.0 is marked empty**
+   at its creation; **the record is made only where minted state persists**
+   (product on a database), since a mark lost at a restart would grandfather
+   keys registered since; and **the floor is not applied at
+   `add-certificate`**: a stored certificate is also the TLS sign-in binding
+   (#1061), so it is held to the floor only where it signs XML.
+   **Superseded by #2602** (rcbj, 2026-12-10): a new `add-certificate` is
+   held to both floors, behind `keys.storedCertificateRsaFloor` (on).
+   **A key this service ISSUES is held to the floor of every use it has
+   (#2543, #2595)**, since a certificate every use of which is refused is
+   no certificate: `pki.signingKeyFloorProblem()` refuses an RFC 7523 key
+   pair under `keys.peerRsaMinBits` (in product) and an RFC 7522 one under
+   `saml.xmlSignatureMinRsaBits` (in every mode, as the verifier) with
+   `STS-PKI-0328`; `tls_client_certificates.js`'s `keyAlgFloorProblem()`
+   refuses a TLS client certificate under the peer floor and a
+   message-signing one under the stricter of the two with `STS-PKI-0329`.
+   An unnamed size is raised, never refused; the console's and the
+   portal's pickers read `keyAlgorithmsFor()` and
+   `pki.signingKeyAlgorithms()`, so they offer nothing the issue would
+   refuse. **Since #2602 (rcbj, 2026-12-10) the registration and
+   enrollment doors are held too**: `add-certificate` refuses an RSA key
+   under the stricter of the two floors with `STS-ADMIN-1102` while
+   `keys.storedCertificateRsaFloor` is on (the default) — **superseding the
+   review of #2408's decision above**, which stored any size; a
+   certificate already stored or grandfathered is never re-judged. ACME,
+   EST and SCEP refuse a request under the profile's floor
+   (`cert_enrollment.ts`'s `rsaFloorFor()`, `keys.peerRsaMinBits` for
+   every profile, since every enrolled certificate is presented back to
+   the realm; no profile signs XML here) with `STS-ENROLL-0099`, and EST
+   /serverkeygen raises its default RSA size (`admittedKeyAlg()`).
 9. **An empty HMAC key verified, and so did one shorter than the hash
    output.** Empty is refused in both modes; shorter than the hash output
    (RFC 7518 section 3.2, MUST) in PRODUCT, by the same predicate and row as
@@ -509,7 +655,8 @@ through `jwsSignatureOver(alg, key, input, { deterministic: true })`, an
 internal parameter `tests/acvp_pqc.js` passes to compare with NIST's
 vectors — not a setting, and nothing in the service passes it. **The one
 exception is the vendored engine** (`vendored/pqc.js`, which `pki.js`
-signs post-quantum CERTIFICATES and CRLs with through `pqc_x509.sign()`): it
+signs post-quantum CERTIFICATES and CRLs with through `pqc_x509.sign()`,
+reached through `crypto.js` since #2647 P3): it
 still signs deterministically and may not be edited here; the parent project
 owns that change.
 
@@ -551,8 +698,10 @@ four changes:
 * **`installForgeRandom()`** points forge's default generator (and
   `createInstance()`) at node's when `crypto.js` loads. forge is one module
   instance, so this reaches the vendored callers that may not be edited here.
-  The parent project owes the real fix: `xmldsig.js` signing RSA with node's
-  `crypto.sign()` rather than forge's JavaScript RSA.
+  The real fix — `xmldsig.js` signing RSA with node's `crypto.sign()` rather
+  than forge's JavaScript RSA — was made HERE by #1615 (2026-11-24), the
+  file being this service's own since #1280: see `common/crypto_impl/CLAUDE.md`,
+  *XML on node's OpenSSL*.
 * **`rsa-oaep-mgf1p` and `rsa-1_5` wrap and unwrap through node's
   `publicEncrypt()` / `privateDecrypt()`**, and `transportOptions()` is gone.
   RSA-1_5 decryption needs OpenSSL's implicit rejection, which node 24 has
@@ -746,6 +895,57 @@ them by default would refuse conforming clients for nothing.
 
 `tests/oidcc_conformance_defaults.js` section E holds it.
 
+## ES384 IS THE DEFAULT CLASSICAL SIGNATURE (#2529, 2026-12-08)
+
+**rcbj: ES384 "in alignment with recent NSA announcements"** — CNSA 1.0's
+classical signature is ECDSA P-384. Nine single-algorithm settings default
+to ES384 (`krb5.pkinitKdcKeyAlgorithm` to `ec-p384`), and `pki.keyAlgorithm`
+(with `pki.js`'s `DEFAULT_KEY_ALG`, which must stay the same string) to
+`ec-p384`. Four decisions, each the one somebody will want to undo:
+
+* **New installs only** (rcbj). `postgres/upgrade-1.1.0.sql` and its MariaDB
+  twin store each of the ten at its 1.1.x value where no row exists, the
+  `keys.peerRsaMinBits` pattern; `tests/postgres_schema.js` and
+  `tests/mariadb_schema.js` hold the list. **`pki.keyAlgorithm` is not
+  stored**: it is read only at a build, and a stored value reads as an
+  operator's choice and switches off each use case's preference
+  (`algorithmsForUseCase()`).
+* **What a specification fixes stays.** An ID Token without a registered
+  `id_token_signed_response_alg` is RS256 (OpenID Connect Core 3.1.3.7, and
+  certification), so `SignaturePolicy.defaultJoseAlg()`, which `signJwt()`
+  falls back to, was NOT changed; `oid4vp.x509SigningAlgorithm` stays ES256
+  (HAIP), `oauth2.httpSignatureResponseAlg` ES256 (FAPI 2.0 Message Signing
+  has no ES384), `scep.raKeyAlgorithm` RSA (RFC 8894 key transport), DKIM
+  has no ECDSA, and **`ssf.signingAlgorithm` RS256**: the CAEP
+  Interoperability Profile 1.0 has a transmitter sign every SET with RS256,
+  and the OpenID SSF conformance suite refuses ES384
+  (`OIDSSFEnsureEventSignedWithRsa256`). Its upgrade pin stays, storing the
+  value that is now the default anyway; the ten-row list is unchanged.
+* **Two Issuing CAs keep an RSA PREFERENCE** (`algorithmsForUseCase()`,
+  the mechanism SPIFFE's EC one uses): **`tls`**, because OpenSSL offers a
+  server certificate only if the signature ON it is in the client's
+  `signature_algorithms`, and an RSA-only client (tlsfuzzer) got
+  handshake_failure from an RSA leaf an EC CA had signed; and **`scep`**,
+  because jscep's renewal checks its certificate against the CA and could
+  not read an EC key. Each moves with its own change, as the listener does
+  below.
+* **A leaf follows its Issuing CA when nobody names a key** — an issued key
+  pair, a portal signing key, a TLS client certificate — so a test or a job
+  that signs RS256 with one asks for `rsa-3072` by name. And an issuer's key
+  is described from the ISSUER now (`x509.issueCertificate()`): with no
+  `keyAlg` given it was described from the subject's key, which imported a
+  P-384 CA's key as P-256 when it signed a P-256 leaf.
+* **A list wins.** A realm whose `keys.signingAlgorithms` leaves ES384 out
+  signs each of these with its first usable algorithm (`usableSigningAlg()`,
+  `STS-KEYS-0178` once); FAPI 1.0 Advanced still replaces it with PS256.
+* **SAML and the TLS listener certificate are NOT in this change**: under
+  the default `per-algorithm` signer model `ecdsa-sha384` falls back to
+  rsa-sha256, and `tls.certificateAlgorithms` had no ECDSA value. Both need
+  key code of their own (the follow-up on #2529). **The TLS half is #2681**:
+  `tls.certificateAlgorithms` takes `ec-p256`, `ec-p384` and `ec-p521` (and
+  `ed25519`, `ed448`, `rsa-N`) since, but its default stays `rsa`
+  (`tls/CLAUDE.md`, *Post-quantum certificates*).
+
 ## A REALM'S SIGNING ALGORITHMS, NAMED ONE BY ONE (#1348, 2026-11-05)
 
 **`keys.signingAlgorithms`, EMPTY BY DEFAULT.** rcbj: the OpenID Connect
@@ -835,7 +1035,24 @@ introspection. OID4VCI's response checks it directly.
   check is made by `mlkemCheckEncapsulationKey()` here whatever the primitive
   does.
 * Curves, AES-GCM, ChaCha20-Poly1305, HKDF and SHA-3 are node's OpenSSL.
-  KMAC256 and TurboSHAKE are `@noble/hashes`.
+  KMAC256 is too, through `crypto.createMac('kmac256')` (#2459).
+  TurboSHAKE stays `@noble/hashes`: OpenSSL 3.5 has none.
+* **TURBOSHAKE IS DEVELOPMENT MODE'S (#2617, ASVS 5.0.0 11.2.1).** Not
+  broken, but on no industry-validated implementation, so its predicate is
+  `mode.usesUnvalidatedImplementations()`, NOT `usesBrokenAlgorithms()`
+  (REQUIREMENTS `unvalidated-implementations`). `HPKE_KDFS` marks 0x0012 and
+  0x0013 `unvalidated`, and `hpkeKeySchedule()` — the one door sender and
+  receiver both pass — refuses them in product before any secret reaches
+  the KDF (`STS-KEYS-0281`; `hpkeKdfUsable()`, exported as
+  `hpke.kdfUsable`). There was nothing to refuse at configuration time: no
+  JWE alg in section 4a's table names a TurboSHAKE KDF, and no setting, key
+  or peer names a KDF id, so only hpke-pq-05's vectors reach it. **A suite
+  added to the table later with a TurboSHAKE KDF is refused in product by
+  that door**; if one is ever offered, its alg value list owes an
+  `onlyWhile: 'usesUnvalidatedImplementations'` row too, so the write is
+  refused rather than the use. No opt-in setting: there is nothing to opt in
+  to. 1.1.0 shipped the KDFs in the same unreachable place, so no stored
+  value can name them and nothing has to keep starting.
 * **Not the worker pool, and that was measured.** One encrypt+decrypt costs
   RSA-OAEP-256 0.5 ms, ML-KEM-768 1.3 ms, X-Wing 3.4 ms, and
   ML-KEM-1024+P-384 7.4 ms. The pool is for SLH-DSA's seconds.
@@ -885,9 +1102,65 @@ whole set.
 rebuilds it from the draft's text. That makes it the construction most likely
 to disagree with another implementation.
 
-**XML Encryption stays classical**: no post-quantum key transport is defined
-for it. **TLS was already post-quantum** by #212's `tls.groups`.
-`/admin/crypto-metadata` says both, surface by surface.
+**Composite XML signatures and encryption, PER XML SURFACE (#2696, rcbj
+2026-12-12).** RFC 10073's ML-DSA-65-ES384 and ML-DSA-87-ES384 and
+draft-ietf-lamps-pq-composite-kem-24's three composite ML-KEMs, under XML
+URIs that are THIS SERVICE'S OWN and provisional: ONE constant,
+`algorithm_registry.js`'s PROVISIONAL_XML (`provisionalXmlIds()`), as
+PROVISIONAL_COSE is for #2630; change a URI there and nothing else, and add a
+legacy mode when a standard names one. `crypto.js` registers them into the
+engine's SIG_METHODS/KEM_METHODS (`provisional: true`). Things that are not
+obvious:
+
+* **The surface is AMBIENT** (`signature_policy.ts`, an AsyncLocalStorage):
+  each of WS-Trust, SAML 2.0, SAML 1.1 and WS-Federation puts its routes on
+  its surface with `xmlSurfaceMiddleware()` in its `registerRoutes()`, so a
+  SAML assertion built for an RSTR is the WS-Trust surface's. Code on no
+  surface (federation, the console, jobs) has no composite. A test calls
+  `withXmlSurface()`. Each surface reads `<surface>.xmlComposites` (sign,
+  accept, encrypt, decrypt; `STS-KEYS-0296`) and `<surface>.signatureAlgorithm`
+  (empty: `saml.signatureAlgorithm`); `helpers.xmlSignatureChoice()` reads
+  the surface's, so `STS.xmlSigner` and `signatureOptions()` follow. The
+  realm-wide `saml.signatureAlgorithms`/`acceptedSignatureAlgorithms` never
+  offer a composite.
+* **The realm's composite signing key is DERIVED** from its XML RSA key
+  (`helpers.xmlCompositeKeyFor()`, `vcApiCompositeKeyFor()`'s pattern), so
+  every worker and node has the same one without coordination, and
+  certified on first use under the classical XML Issuing CA
+  (`pki.certifyXmlComposite()`, slot `xml/<alg>`, one in flight per
+  process); until then the surface signs with the realm-wide algorithm
+  (`STS-CORE-0190`). An HSM key has no composite.
+* **The composite KEMs are `pqc_x509.js`'s, at -24, NOT `pqc.js`'s
+  COMPOSITE_KEMS (draft -08)**, which JWE keeps: the OIDs, labels and the
+  ECPrivateKey in the private key differ, and they must match the
+  debugger's engine (rcbj/id-proto-debugger#683) byte for byte.
+  `tests/xml_composite.js` holds both to the RFC 10073 and -24 Appendix G
+  vectors (`tests/fixtures/composite_xml/`, the debugger's copy).
+* Node cannot read either composite's certificate key;
+  `compositeCertificateKey()` reads the SPKI, and `recipientPublicKey()` is
+  the door every recipient read goes through.
+
+**XML Encryption with ML-KEM (#2601, 2026-12-10).** XML Encryption 1.1 has
+no KEM, so `crypto.js` takes draft-eastlake-rfc9231bis-xmlsec-uris' (an
+INDIVIDUAL draft) `xmldsig-more#ml-kem-512|768|1024` from the engine
+(`xmldsig.kemMethod`), with the content key derived by HKDF
+(`xmldsig-more#hkdf`, PRF hmac-sha256, empty salt, Info `kemUri|cipherUri`,
+KeyLength the cipher's in octets) in an `xenc11:KeyDerivationMethod`. **The
+wire form is the engine's, byte for byte, because the debugger uses the
+engine**: `tests/wstrust_saml_pqc.js` round trips both directions. It is
+chosen by the RECIPIENT's key: `encryptElement()` encapsulates when the
+certificate holds ML-KEM (`XML_KEMS`), and wraps or agrees as before
+otherwise, so nothing classical moved. `decryptElement()` refuses before
+decapsulating: a ciphertext of the wrong length (`STS-KEYS-0277`), a missing
+or wrong derivation (`0276`), a key of another parameter set (`0277`), an
+HMAC-SHA-1 PRF without legacy hashes (`0278`); the wrong key of the right
+type is implicit rejection and the GCM tag's `0022`. The ML-KEM name is the
+key-management name, so `allowedKeyManagement` lists apply.
+`decryptionKeyPairProblem()` accepts an ML-KEM pair (keyUsage
+`keyEncipherment`, RFC 9935). **Federation's XML encryption keys stay RSA and
+EC**, and KEM has no `signature_policy` surface. **TLS was already
+post-quantum** by #212's `tls.groups`. `/admin/crypto-metadata` says both,
+surface by surface.
 
 ## `applications.js` GREW A FOURTH ATTRIBUTE ROLE, AND THE NAME IS THE ARGUMENT
 
@@ -1002,6 +1275,37 @@ written" would refuse addresses operators really did register. That half stays
 a review by hand and every surface says so. `tests/return_address_provenance.js`
 pins it, seventeen mutants caught.
 
+## Localised descriptions and client metadata (#1329)
+
+Two multi-valued attributes, checked at a create and an add and skipped by
+a reader when they do not parse. `ldapmodify` stays unchecked. A remove
+names the stored string and is not checked.
+
+* **`oauthLocalizedDescription`** (OID 1329, STS-REG-0376) is
+  `kind key tag text`. `kind` is `permission`, `scope` or `type`; `key` is
+  the permission name, the scope token or the access-type name; `tag` is
+  stored canonical (`fr-fr` and `fr-FR` are one value). A permission's rows
+  are read from the resource that defines it, and a catalog sentence never
+  overrides that permission's own description. Any other scope is the
+  asking client's scope-kind rows, merged with the consent catalog's
+  `scope.oidc.<name>` for the six built-in scopes (an administrator's tag
+  wins over the same catalog tag). An RFC 9396 type's rows are the
+  type-kind rows of the application that was asked for, or the first
+  declaration in identifier order. The portal and GNAP do not load the
+  consent catalogs, so the server copies the six sentences onto the view.
+* **`oauthLocalizedClientMetadata`** (OID 1330, STS-REG-0377) is
+  `member tag value`, for `client_name`, `logo_uri`, `policy_uri` and
+  `tos_uri`. Registration parses `member#tag` and an RFC 7592 update
+  replaces the whole set. A tagged `client_name` does not replace the
+  application's name. `clientDisplayOf()` adds `names`, `logos`,
+  `policies` and `terms`, omitting an empty list, and the browser picks.
+  `img-src` names every https origin of the untagged logo and of every
+  tagged logo, because the shell is not reloaded when the language changes.
+* **A value whose text matches an operator error code is refused on the
+  write, and skipped by a reader**, and the refusal sentence does not quote
+  the code. `tests/localized_descriptions.js` and
+  `tests/protocol/sts_localized_metadata.js`.
+
 ## `applicationFields()`: THE CATALOGUE THE CONSOLE'S FIELD GRID DRAWS (2026-09-30)
 
 One row per editable attribute the grid shows: `{ attribute, type (array |
@@ -1096,8 +1400,9 @@ Export tab and at `/admin-api/applications/{action}` (rule 7). The file is
   ou=applications,…` with `appIdentifier` — so a file from another realm or
   deployment imports into the realm the console is in. The client secrets go
   through `writeClientSecretRecords()` after the create, so several records
-  keep their ids and expiries; a failure there leaves the entry made and says
-  so (`STS-REG-0352`).
+  keep their ids and expiries; a failure there deletes the entry again,
+  discards the policy its create made, and says nothing was imported
+  (`STS-REG-0352`).
 
 Both acts are audited (`application.export`, `application.import`) with the
 attribute NAMES and never a value. `tests/application_ldif.js` and
@@ -1107,7 +1412,10 @@ attribute NAMES and never a value. `tests/application_ldif.js` and
 
 Every application created gets a fine-grained authorization policy it owns
 in `ou=policies`, and every application deleted has that policy retired —
-disabled, marked orphaned, kept (rcbj's decisions 2 and 3 on #564). The
+disabled, marked orphaned, kept (rcbj's decisions 2 and 3 on #564). An
+import whose later step fails undoes the create: `deleteApplication()`
+calls `undone`, and `FgaPolicies.discard()` removes that policy instead of
+retiring it (#1590). The
 policy and the lifecycle are `xacml/fga_policies.ts`'s and argued in
 `xacml/CLAUDE.md` (*Application-scoped fine-grained authorization*); this
 module keeps two attributes and says WHEN.
@@ -1122,7 +1430,9 @@ module keeps two attributes and says WHEN.
   imported application gets a policy of its own.
 * **`createApplication()` calls the `created` hook and `deleteApplication()`
   the `deleted` one**, the second with the `appFgaPolicy` read before the
-  entry went. Not `seen()`, `register()` or `seedInternalApplication()`:
+  entry went. A delete that is an undone create (`opts.undo`) calls
+  `undone` instead, which discards the policy. Not `seen()`, `register()`
+  or `seedInternalApplication()`:
   each files an entry no administrator created, the first two at a possibly
   unauthenticated caller's request, and a policy per entry there would let
   such a caller fill `ou=policies` to its applications' ceiling
@@ -1144,8 +1454,10 @@ was in the parent project's Kerberos COPY closure through
 reached for a file their image did not carry. The slot adds no require at
 all, and stands. The other direction is the natural one, and is what
 `fga_policies.ts` does; its wire step at 23c fills the slot. VALIDATED WHOLE
-(`STS-FGA-0011`): `created` without `deleted` would make policies nothing
-retires. `fgaLifecycleInstalled()` is for a test that replaces it.
+(`STS-FGA-0011`): `created`, `deleted` and `undone`, or none. `created`
+without `deleted` would make policies nothing retires, and without `undone`
+an import's undo would retire a policy whose create did not stand.
+`fgaLifecycleInstalled()` is for a test that replaces it.
 
 **And the type's write door (#564, P3).** `updateApplication()` refuses an
 `oauthAuthorizationDetailsType` value written to an application whose
@@ -1334,7 +1646,14 @@ native threads, no second V8 heap, no process hop, no key or signature
 serialised across a channel. A 662 ms SLH-DSA signature let the event loop
 tick 65 times while it ran. libuv's pool has four threads unless
 `UV_THREADPOOL_SIZE` says otherwise, and it is shared with node's own file
-and DNS work.
+and DNS work. **The Biscuit engine (#2413) runs there too**, an
+authorization holding a thread for up to its 250 ms budget, so `crypto.js`
+caps its jobs per node thread at `floor((UV_THREADPOOL_SIZE - 1) /
+threads)` (at least one; threads are the front process and every request
+and surface worker) and queues the rest in order (`biscuitPoolStatus()`
+reports the cap, the queue and the peak). Nothing is refused: a waiting
+authorization waits, and the threads together leave a pool thread for
+scrypt and the rest.
 
 **Five things to know before touching it:**
 
@@ -1343,9 +1662,10 @@ and DNS work.
    `@noble/post-quantum` before it was removed: from the same 32-octet ML-DSA
    seed, 64-octet ML-KEM seed (d || z) or SLH-DSA secret key, OpenSSL derives
    the same public key, and each verifies the other's signatures and
-   decapsulates the other's ciphertexts. `secretKey` is the EXPANDED key for
-   ML-DSA and ML-KEM, exactly as noble returned it; the seeds stay the stored
-   form (RFC 9964 section 3.2, pqc-kem section 8).
+   decapsulates the other's ciphertexts. The seeds stay the stored form (RFC
+   9964 section 3.2, pqc-kem section 8), and since 2026-11-30 `keygen()`'s
+   `secretKey` is the seed (item 6), where it was the expanded key noble
+   returned.
 2. **HEDGED, ALWAYS.** OpenSSL signs FIPS 204/205's hedged variant — the one
    both standards recommend — and node has no switch. `pq_jose.js`'s
    `deterministic` option (#203), which existed only to reproduce NIST's
@@ -1367,18 +1687,27 @@ and DNS work.
    specifications — and since #363 its lattice primitive is OpenSSL where the
    debugger's is `@noble/post-quantum`, so the cross-check now covers ML-DSA
    itself too.
-6. **A SEED-ONLY EXPORT IS EXPANDED, NOT RETURNED.** Node 24.22.1 (OpenSSL
-   3.5.9) writes an ML-DSA or ML-KEM PKCS#8 as the seed alone (context tag
-   `0x80`). OpenSSL 3.5.6 wrote the expanded key or the "both" form, and
-   those two are still read. There is no node API for the expanded key, and
-   `OPENSSL_CONF` does not override the formats `InitCryptoOnce` sets
-   (`ml-dsa.output_formats` and `ml-kem.output_formats` are
-   `seed-only,priv-only`). `expandedFrom()` expands that seed with
-   `@noble/post-quantum` 0.4.1 `keygen` and returns the FIPS expanded key,
-   the same bytes noble and the older OpenSSL export agreed on. The library
-   is used for that expansion only; every signature, verification,
-   encapsulation and decapsulation stays on OpenSSL. SLH-DSA never takes
-   this path. Node still imports the expanded key as PKCS#8 tag `0x04`.
+6. **`secretKey` IS THE SEED, AND NOTHING ON A PATH EXPANDS ONE (ASVS
+   5.0.0 11.2.4, 2026-11-30).** Node 24.22.1 (OpenSSL 3.5.9) writes an
+   ML-DSA or ML-KEM PKCS#8 as the seed alone, has no call for the expanded
+   key, and `OPENSSL_CONF` cannot change that (`InitCryptoOnce` sets
+   `ml-dsa.output_formats` and `ml-kem.output_formats` to
+   `seed-only,priv-only`). Until that day `keygen()` filled `secretKey`
+   by expanding the seed with `@noble/post-quantum`, which is JavaScript
+   arithmetic on the secret. Now `keygen(seed)` answers the seed as
+   `secretKey` (`lengths.secretKey` is the seed's size since, and
+   `lengths.expandedSecretKey` the FIPS size; nothing in the service read
+   it, and `pqc.js`'s registry entries say the same), and
+   `sign()` and `decapsulate()` take either form: the seed as a seed-only
+   PKCS#8 (ML-DSA) or `raw-seed` (ML-KEM), a stored expanded key as PKCS#8
+   tag `0x04`. **Every caller in the service passes the seed**: `crypto.js`'s
+   `mlkemDecaps()`, X-Wing, the composite signers in `pqc.js` and
+   `pqc_x509.js`, `signWithPriv()`. **`expandSecretKey()` is the one call
+   of the library left**, for a document whose FORMAT is the expanded key
+   — `pqc_x509.js`'s `expandedKey` and `both` PKCS#8 arms (no service
+   caller names a form) and `pqc.js`'s composite ML-KEM layout (generated
+   only by tests). `tests/secret_ops_openssl.js` holds the bytes to
+   noble's and counts the library's references.
 
 ### scrypt is the other slow thing, and it is on libuv's thread pool too
 
@@ -1487,7 +1816,15 @@ value written through either door verifies through either door. In
 **everything decidable without computing scrypt is decided in the first** — the
 reserved refusal, development mode, a missing name, a missing store, a store
 that threw, nobody by that name, a stored form this service did not write — and
-those are the overwhelming majority of refusals, none of which costs 68ms. An
+those are the overwhelming majority of refusals, none of which NEEDS 68ms. **But
+since #2136 the ones that would name an account by their speed pay for a
+derivation anyway** (ASVS 5.0.0 6.3.8): nobody by that name, an unreadable
+stored form, a disabled account and a service account at a closed door are
+marked `decoy` in product, and both doors verify the presented password against
+`crypto.decoyPasswordHash()` — one hash per spec per process, at the policy's
+current parameters, matching no password — and discard the result, on the
+thread each door uses for a real comparison. The refusal and its code do not
+change. `tests/password_unknown_name_cost.js` counts the calls. An
 async door with its own copy of those seven refusals is exactly the shape that
 file exists to prevent: `verify()` is the one place a presented password is
 checked, and two copies of "when do we say no" would eventually say it in two
@@ -1504,10 +1841,12 @@ screen, per realm, and decided six questions on it (D1–D6, on the ticket).
 `branding.ts` is all of it but the console page and the API operations
 (`admin-ui/`, `mgmt-api/`), which call it.
 
-* **NINE SETTINGS, A NEW TYPE.** `branding.layout` (`centered`, `split`,
-  `banner`), four colours (`accentColor`, `pageColor`, `cardColor`,
-  `textColor`), `displayName`, `logoAlt`, `logoLinkUrl` and the per-process
-  `logoMaxBytes`, group *Sign-in appearance*, every one realm-settable.
+* **THIRTEEN SETTINGS, A NEW TYPE.** `branding.layout` (`centered`, `split`,
+  `banner`), four light colours (`accentColor`, `pageColor`, `cardColor`,
+  `textColor`), four dark colours (`darkAccentColor`, `darkPageColor`,
+  `darkCardColor`, `darkTextColor`, #1324), `displayName`, `logoAlt`,
+  `logoLinkUrl` and the per-process `logoMaxBytes`, group *Sign-in
+  appearance*, every one realm-settable.
   The colours are `config.js`'s `color` type (`#rgb` read as `#rrggbb`,
   anything else refused), and `string` gained an optional `maxLength`. Every
   default is the look the service always had.
@@ -1555,7 +1894,11 @@ screen, per realm, and decided six questions on it (D1–D6, on the ticket).
   2048 pixels), at most `branding.logoMaxBytes`, with alternative text. It
   is kept in `realms.map({ persist: 'branding.assets' })` — per realm at the
   declaration, replicated by the change log, a global store in cells
-  (`persistence/tiers.js`), not sealed because a logo is public — and served
+  (`persistence/tiers.js`), not sealed because a logo is public — **cleaned
+  of its metadata first** (#2140: `image_metadata.ts`, the photo's writers
+  plus WebP; the stored sha256, sides and size are the cleaned bytes', and a
+  file that cannot be walked is refused, STS-AUTHN-0624; logos stored
+  before it are served as stored, and nothing cleans them) — and served
   at `/web/branding/logo` with the type its bytes are, `nosniff`, a
   sandboxing CSP through `app.contentSecurityPolicy()` (#1337) and an ETag. **Under `/web` on purpose**: the sign-in pages,
   the front door and the portal draw it, and they may be on different
@@ -1565,15 +1908,27 @@ screen, per realm, and decided six questions on it (D1–D6, on the ticket).
   the card with pending colours and a layout in the query — checked as the
   settings would be (0550) — and no script and no live form. The console
   opens it in a new tab; nothing about framing changed.
-* **DARK MODE IS #1324**: a second palette under `prefers-color-scheme`,
-  which the custom properties make a small change.
+* **DARK MODE IS A SECOND PALETTE (#1324).** The four `branding.dark*`
+  colours are the same roles under `prefers-color-scheme: dark`, judged
+  only against the dark card (STS-AUTHN-0544); a light colour is never held
+  to a dark card. The defaults are the light palette's dark counterparts.
+  A realm that set nothing still darkens, because
+  `common/web_dark_palette.ts` carries the frozen default block and the
+  card, the portal and the sign-out stylesheets append it: those sheets are
+  already linked, and linking `theme.css` for a realm that set nothing
+  would change the shell. `theme.css` still emits only what differs, and
+  restates inside the dark media query every property the light `:root`
+  block set, because a media query does not outrank a later unconditional
+  rule. The preview's `scheme=light` or `scheme=dark` puts that whole
+  palette on `:root`, so a light browser can be shown the dark one. The
+  two palettes are saved and refused independently.
 
 ## `protocol_stack.ts`: THE REQUIRE ORDER MOVED OUT OF `server.js` (2026-09-07), AND BECAME THE COMPOSITION ROOT (2026-09-16)
 
 **This moved here from the root `CLAUDE.md` when that file was broken up.**
 
-**The order is unchanged and the root `CLAUDE.md`'s require-order table is
-still the index of it.** What changed first is where the sequence LIVES, and it
+**The order is unchanged and *The require order, row by row*, below, is
+still the index of it** (it was the root `CLAUDE.md`'s table until 2026-12-14). What changed first is where the sequence LIVES, and it
 moved for one reason: it acquired a second reader.
 
 **What changed second (#50's R1, 2026-09-16) is who registers the routes.** The
@@ -1640,6 +1995,298 @@ predates this change by a fortnight, made for a different reason (binding can
 fail and a `require` that throws takes the process down), and is what makes a
 request worker possible at all.
 
+### The require order, row by row
+
+**Moved here verbatim from the root `CLAUDE.md` on 2026-12-14**, when that file was broken up a third time. The root file keeps the two orders and why they are apart (*The require order and the route order*); this is the table. Every constraint in it is a DEPENDENCY, not a preference: the table says what the constraint is and the named file says why.
+
+| # | Required (then registered, if converted) | Constraint | Argument in |
+|---|---|---|---|
+| 0 | `common/compiled_tree` | Before everything (#50): refuses a tree whose TypeScript is not compiled, and requires nothing of this service. Called by `server.js` itself rather than listed in `protocol_stack.ts`. | `common/CLAUDE.md` |
+| 1 | `common/config_file` | First of all that configures anything; every reader of `CONFIG_FILE` is below it. | `common/CLAUDE.md` |
+| 1a | `common/process_memory` | Right after `config_file` (#341), called by `server.js` itself: it may re-execute the process with a heap limit before anything else is loaded. A leaf. | `common/CLAUDE.md` |
+| 2 | `common/app` | Before every protocol module and every `register()` call: routes are registered against it, and middleware applies only to routes added after it. Also installs the JWT recorder (rule 3e). | `common/CLAUDE.md` |
+| 2a | `common/realms` | No line of its own (loaded by `app` and `helpers`), but above every setting read and every store: requiring it fills `config.js`'s realm slot (rule 3m). | `common/CLAUDE.md` |
+| 3–4 | `common/helpers`, `common/config` | `config.js` is below `helpers.js` and requires nothing here. | `common/CLAUDE.md` |
+| 4a | `persistence/persistence` | Below `config`, above everything else: fills the override-store slot and subscribes to `realms.onChange()`. Opens nothing here — `persistence.start()` does, before any listener binds. | `persistence/CLAUDE.md` |
+| 4b | `common/crypto` | Loaded by `helpers`. A LEAF library that may never require `helpers` back. | `common/CLAUDE.md` |
+| 5 | `common/claim_attributes` | Ahead of everything that ISSUES: it fills `setAttributeResolver()`. | `common/CLAUDE.md` |
+| 6 | `common/group_claims` | Same reason, for `setGroupResolver()`. | `common/CLAUDE.md` |
+| 6a | `home/home` | No constraint; first among the route modules, and so the first `register()`. | `home/CLAUDE.md` |
+| 6a-web | `common/public_assets` | No constraint (#570): libraries only, and `/web/*` collides with nothing. | `common/CLAUDE.md` (3cl) |
+| 6a-csp | `common/csp_reports` | Just after 6a-web (#2164): `POST /web/csp-report`, a library whose one path collides with nothing; its body is read by `app.js`'s intake above the parsers. | `common/CLAUDE.md` (*CSP violation reports*) |
+| 6a-brand | `common/branding` | Beside 6a-web (#717): a library whose routes are all under `/web`. Its require adds the write rules that hold a realm's colours to WCAG 2.2 AA, so it is above every setting restored. | `common/CLAUDE.md` (*A realm's sign-in appearance*) |
+| 6a-photo | `common/profile_photo` | Beside 6a-brand (#719), a library whose one route is under `/web`. It reaches the directory, the account state and federation's dialer lazily. | `common/CLAUDE.md` (3db) |
+| 8 | `authn/authn` | Before `oauth2`: it owns the session that module reads. | `authn/CLAUDE.md` |
+| 8-api | `authn/authn_api` | Just after `authn` (#571), whose views and acts it reaches through that module's exports; `/authn-api/*` collides with nothing. | `authn/CLAUDE.md` |
+| 8-reg | `authn/registration` | Immediately after `authn_api` (#1395), so the CSRF binding and the response check on `/authn-api` are already installed. Anonymous routes. The directory, federation and risk are required lazily. | `authn/CLAUDE.md` |
+| 7 | `ws-trust/wstrust` | After `authn` since 2026-09-05 (it calls `startSession()`); the number predates the move. | `ws-trust/CLAUDE.md` |
+| 8-email | `authn/email_factor` (and `common/mail_factor`) | Just after `authn`, whose pending steps it reads through that module's exports (#64). | `authn/CLAUDE.md` |
+| 8-dbsc | `authn/device_bound_sessions` | Just after `authn` (#725), which requires it as a library; it reaches `authn` and `logout` lazily, and `/authn/dbsc/*` collides with nothing. | `authn/CLAUDE.md` |
+| 8a | `portal/portal` | After `authn`, whose session every portal route reads. | `portal/CLAUDE.md` |
+| 8a-mail | `common/mail`, `common/mail_uses`, `portal/portal_mail` | Built before the portal, whose `registerRoutes()` registers `portal_mail`'s pages. Libraries; the directory fills the channel's slot at 21. | `common/CLAUDE.md` |
+| 8a-acct | `portal/account_*` (seven), then `account-api/account_api` | Just after the portal (#568): the account API's `register()` gathers every portal page module's operations, so all must be built first. | `account-api/CLAUDE.md` |
+| 8b | `oauth-oidc/consent_screen` | After `authn`, before `oauth2`. | `oauth-oidc/CLAUDE.md` |
+| 9 | `oauth-oidc/oauth2` | Before `admin-ui/admin` (rule 5). | `oauth-oidc/CLAUDE.md` |
+| 9a | `oauth-oidc/access_token_status` | Just after `oauth2` and `grant_management` (#432); requires the status-list codec (11–14) only at request time. | `oauth-oidc/CLAUDE.md` |
+| 10 | `ws-federation/wsfed` | After `authn` (rule 4), whose session it signs people in to. | `ws-federation/CLAUDE.md` |
+| 10a | `saml/saml2_sso` | After `authn`; it has no sign-in screen of its own. | `saml/CLAUDE.md` |
+| 10b | `saml/saml11_sso` | After `authn` and after `saml2_sso` (`slugOf()`). | `saml/CLAUDE.md` |
+| 10c | `federation/federation_sp` | After `authn`; it calls `startSession()` directly. | `federation/CLAUDE.md` |
+| 10c-ii | `federation/federation_slo` | After `federation_sp` (its context store and key verifier) and `authn`. Requires `logout/logout` LAZILY: a require here would load `ldap_server.js` and drag its routes forward. | `federation/CLAUDE.md` |
+| 11–14 | `oid4vc/*` | `vc_offers` before `vc_issuer` (rule 2), and REGISTERED just before `oauth2`'s own routes, because `oauth2` requires it. `vc_issued`, `vc_status_codec`, `vc_data_integrity` and `vc_status` before `vc_issuer`, which allocates a status index as it builds a credential. | `oid4vc/CLAUDE.md` |
+| 14-vcapi | `oid4vc/vc_api` (and its libraries) | After `vc_verifier`, whose libraries it reads; requires no route module. | `oid4vc/CLAUDE.md` |
+| 14a | `oid4vc/vc_signin` | After `vc_verifier`, whose transactions it reads, and after `authn` (8), whose session it starts; `authn` requires nothing here — `spnego_authn`'s arrangement (#38). | `oid4vc/CLAUDE.md` |
+| 14b | `oidfed/federation_keys`, `oidfed/oidfed` | After `oauth2` and `vc_verifier`, whose metadata the Entity Configuration carries (read lazily). | `oidfed/CLAUDE.md` |
+| 14c | `kerberos/krb5_home` | Just BEFORE `krb5_kdc` (#98): its `POST /KdcProxy` must run first and call `next()` for a request homed here, so the KDC's handler stays unchanged; `install()` hands it the KDC just after `krb5_kdc` is required. | `kerberos/CLAUDE.md` |
+| 15–16 | `kerberos/krb5_kdc`, `krb5_service` | JavaScript: the KDC's routes register at this require. Listeners start from `listen()`, not here. | `kerberos/CLAUDE.md` |
+| 17 | `kerberos/spnego` | JavaScript: registers nothing since #595. After `krb5_service`, in the order `spnego_exchange.js` needs them. | `kerberos/CLAUDE.md` |
+| 17a | `kerberos/spnego_authn` | After `spnego` AND after `authn/authn`; it lives in `kerberos/` so that `authn` never requires it, which would load the JavaScript `spnego` early and drag its routes ahead of `oauth2`. | `kerberos/CLAUDE.md`, `authn/CLAUDE.md` |
+| 17b | `pki/pki_service` | No constraint: it requires only libraries. Here, ahead of the console, so `/admin/sts-metadata` groups the revocation endpoints with the protocols. | `common/protocol_stack.ts` (17b) |
+| 17c | `pki/crypto_metadata_document` | 17b's reason (#42): libraries only, each LAZILY, so it may sit beside the revocation endpoints. | `common/protocol_stack.ts` (17c) |
+| 18 | `admin-ui/admin` | After `oauth2` (rule 5), and before the families whose modules would otherwise have to be required from it — which is why it offers slots (rule 3e). | `admin-ui/CLAUDE.md` |
+| 18-core | `admin-core/*` | No line of its own. Requires `oauth2`, `saml2`, `saml11` and `federation`, so it may be required at 18 or later and nowhere earlier, or it runs their load-time code out of order. | `admin-core/CLAUDE.md` |
+| 18a | `admin-ui/pki_admin` | After `admin-ui/admin`, before `mgmt-api/admin_api`, so the API's require of it is a cache hit and it needs no slot. | `admin-ui/CLAUDE.md` |
+| 18b–d | `admin-ui/encryption_admin`, `database_admin`, `secrets_admin` | 18a's placement and 18a's reason. | `admin-ui/CLAUDE.md` |
+| 18e | `debugger/debugger_admin` | 18a's placement. Reads the listener's status LAZILY, because `debugger_server` requires `tls/tls_server` (20). | `debugger/CLAUDE.md` |
+| 18f | `oauth-oidc/oauth2_monitor_admin` | 18a's placement and reason; `oauth2.ts` (9) cannot require it without closing a cycle through the console. | `oauth-oidc/CLAUDE.md` |
+| 18g | `admin-ui/caches_admin` | 18a's placement and 18a's reason (#74). | `admin-ui/CLAUDE.md` |
+| 18h | `admin-ui/vc_status_admin` | 18a's placement and 18a's reason, after `oid4vc/vc_status`. | `admin-ui/CLAUDE.md` |
+| 18i | `admin-ui/scheduler_admin` | 18a's placement and 18a's reason (#49); the page asks the scheduler when drawn, so a job registered later still appears. | `cluster/CLAUDE.md` |
+| 18i-ii | `admin-core/dual_control` | After the scheduler, whose expiry job it registers when built (#2166); before `mgmt-api/admin_api` (19), which requires it in the ordinary direction. A library, no route; the roster and role permissions reached lazily. | `admin-core/CLAUDE.md` |
+| 18i-report | `report/report_app`, `report/report_api` | After the scheduler is in hand (the module registers its six jobs at load), and after `oauth2` and `authn` (the API's lazy dependencies). The two paths collide with nothing. | `report/CLAUDE.md` |
+| 18j | `risk/risk_store`, `risk_datasets`, `risk_failures`, `risk_upload`, `risk_engine`, then `admin-ui/risk_admin` | 18a's placement and reason (#62): libraries, then the page, after the scheduler. **Nothing requires the libraries earlier** — they are reached lazily. | `risk/CLAUDE.md` |
+| 18j-iii | `common/attestation_revocation` | Inside 18j, after `risk/risk_datasets` (#256). A library: registers scheduler jobs, no route; reached lazily. | `common/CLAUDE.md` (3cf) |
+| 18j-iv | `common/passkey_report` | After 18j-iii, before `ldap/ldap_server` (21), whose require fills its directory slot and whose key-writing doors note there (#942). A library: a scheduler job, no route. | `common/CLAUDE.md` (3cs) |
+| 18j-v | `common/passkey_clients` | After the report (18j-iv), for its reason (#1112): a library whose build registers a scheduler job. The ceremony module and the credential store require it at load and reach its facades only at a ceremony. | `common/CLAUDE.md` 3ch |
+| 18j-vi | `common/post_login_activities` | Beside the passkey report, after the scheduler (#1111): a library that registers its job when built, and no route. Reaches `ldap/ldap_server` (21), the mail uses and the post-login module LAZILY. | `common/CLAUDE.md` (3ct) |
+| 18j-vi-b | `common/post_login_mail` | After 18j-vi (#2009 P2): a library that registers its job (kept classical OpenPGP keys removed) when built, and no route. Requires `openpgp_keys`, built long before; `post_login.ts` reaches it lazily from the activities' table. | `common/CLAUDE.md` (3ct) |
+| 18j-vi-c | `common/post_login_piv` | After 18j-vi-b (#2009 P3): a library, no route or job, whose `piv.supersedes` store is declared before the minted rows are restored. Reads the certificate records, the PKI and the PIV form lazily; `post_login.ts` and `authn.ts` reach it lazily. | `common/CLAUDE.md` (3ct) |
+| 18j-vi-d | `common/credential_expiry` | After 18j-vi-c, with the scheduler in hand, before `ldap/ldap_server` (21) (#2247): a library that registers its job and its entry-observer watcher when built, and no route. Reaches the directory and the mail uses lazily. | `common/CLAUDE.md` (*Credential expiry reminders*) |
+| 18j-vi-e | `common/ida_evidence_retention`, `common/account_review` | 18j-vi-d's placement and reason (ASVS 5.0.0 14.2.7): libraries that register their scheduler jobs and entry-observer watchers when built, and no route. The directory, the console's actions and the audit log are reached lazily; `identity_assurance.ts` and `admin_stats.js` find them in `require.cache`. | `common/CLAUDE.md` (*Retention*) |
+| 18j-vii | `common/audit_export` | After the scheduler, before the directory (21): a library, no route, per-process job `audit.export`. Its own `AuditExport.defaultDeps`; `realms`, `audit`, `config`, `error_codes`, `version`, `keystore`, `mode`, `outbound_tls`. | `common/CLAUDE.md` (3da) |
+| 18j-vii-b | `common/transactions` | After the scheduler, before the directory (21): a library, no route, three cluster jobs. The account, management, report, authentication and GNAP APIs reach it lazily. | `common/CLAUDE.md` (*Transaction replay protection*) |
+| 18j-viii | `common/signer_truststore`, then `common/certificate_trust` | After the scheduler, whose one job the door registers, and before `ldap/ldap_server` (21), whose require fills the store's slot through its facades (#1360). Libraries, no route; a site that calls the door requires it wherever it stands, which moves nothing. | `common/CLAUDE.md` (3dd) |
+| 18j-ix | `common/certificate_pins` | Just after the door (#1360), which it hands its pin sources; a library, and every owner it reads is reached lazily, at the audit. | `common/CLAUDE.md` (3dd) |
+| 18j-ii | `admin-ui/geo_map`, then `admin-ui/geolocation_admin` | 18a's placement and reason (#255), after the risk libraries whose assessments it counts. | `admin-ui/CLAUDE.md` |
+| 18k | `admin-ui/mode_admin` | 18a's placement and 18a's reason (#181). | `admin-ui/CLAUDE.md` |
+| 18k-iii | `admin-ui/listeners_admin` | 18a's placement and reason (#423); `tls/tls_server` (20) and `tls/listeners` are reached lazily. Its paths are in `NEVER_DISPATCHED`. | `tls/CLAUDE.md` |
+| 18k-ii | `admin-ui/cells_admin` | 18a's placement and reason (#98); its `registerRoutes()` also registers two inter-cell operations. | `admin-ui/cells_admin.ts` |
+| 18l | `admin-ui/mail_admin` | 18a's placement and reason (#63), after the channel (8a-mail). | `admin-ui/CLAUDE.md`, `common/CLAUDE.md` |
+| 18m | `oauth-oidc/grant_management_admin` | 18a's placement and reason (#142); the grant register is built with `oauth2` (9), which registers `/oauth2/grants/{id}` just after its own routes. | `oauth-oidc/CLAUDE.md` (3bf) |
+| 18n | `oauth-oidc/claims_providers_admin` | 18a's placement and reason (#147); the register is built with `oauth2`'s libraries. | `oauth-oidc/CLAUDE.md` (3bh) |
+| 18q | `admin-ui/devices_admin` | 18a's placement and reason (#164, #218), after `oauth2` (9), whose `sessionIsLive()` it asks. | `admin-ui/CLAUDE.md` |
+| 18r | `attribute-sources/attribute_sources`, then `attribute_sources_admin` | 18a's placement and reason (#94); `ldap_server` fills its directory slot at 21 into a module-level holder, so that order cannot matter. | `attribute-sources/CLAUDE.md` |
+| 18r-ii | `common/secret_destinations` | 18r's placement (#221 P3): a library and no route, before `mgmt-api/admin_api`, which spreads its API's routes. | `common/CLAUDE.md` (3ce) |
+| 18s | `cluster/node_snapshots`, then `admin-ui/worker_pools_admin` | 18a's placement and reason (#327, #332); the pools are reached lazily. Its paths are in `NEVER_DISPATCHED`. | `admin-ui/CLAUDE.md` |
+| 18t | `admin-ui/node_health_admin` | 18s's placement and 18a's reason (#329). Its paths are in `NEVER_DISPATCHED`. | `admin-ui/CLAUDE.md` |
+| 19 | `mgmt-api/admin_api` | After `admin-ui/admin` (rule 7). | `mgmt-api/CLAUDE.md` |
+| 19a | `admin-ui/api_explorer` | After `admin-ui/admin` (the shell and gate) and `mgmt-api/admin_api` (the route table its OpenAPI document is built from); a file of its own so `admin.ts` never requires the API. | `mgmt-api/CLAUDE.md`, `admin-ui/CLAUDE.md` |
+| 20 | `tls/tls_server` | JavaScript: registers its `/tls*` views at this require. Before `ldap/ldap_server`, which serves its certificate on 636. | `tls/CLAUDE.md` |
+| 20a | `admin-ui/crypto_metadata` | After `tls/tls_server`: it reads algorithm tables out of eleven modules and must find each already loaded — two of them (`tls_server`, `krb5_kdc`) are JavaScript, whose require would register their routes wherever it first ran. | `admin-ui/CLAUDE.md` |
+| 21 | `ldap/ldap_server` | JavaScript: registers the `/admin/ldap/*` pages at this require. After `admin-ui/admin` and `tls/tls_server` (rule 6). Fills the directory's slots. | `ldap/CLAUDE.md` |
+| 22 | `scim/scim`, then `scim/scim_client` | After `ldap/ldap_server`, as a plain require; `scim_client` (#552) listens to the directory filled at 21. | `scim/CLAUDE.md` |
+| 23 | `spiffe/spiffe_server` | After `ldap/ldap_server` and `tls/tls_server`; its registry's store is the directory. | `spiffe/CLAUDE.md` |
+| 23b | `ssf/ssf` | After `admin-ui/admin`, whose slots it fills; also fills `authn.setSessionObserver()`. Starts nothing. | `ssf/CLAUDE.md`, `authn/CLAUDE.md` |
+| 23b-i | `ssf/application_sessions` | Built just before `ssf/ssf` (#2234), whose hooks register it as a subject scope through its facade. A library: no route, no job; everything it reads is reached lazily. | `ssf/CLAUDE.md` |
+| 23b-ii | `common/signing_rotation` | After `ssf/ssf`, whose `signingKeyRotated()` it calls (lazily, so the order is for a reader). A library: scheduler jobs, no route. | `common/signing_rotation.ts` (#42) |
+| 23b-vi | `oauth-oidc/oauth_grant_signals` | After `ssf/ssf` (23b), which it delivers through lazily, so the order is for a reader. Filling `admin_stats.setRevocationObserver()` is its whole installation (#239). | `oauth-oidc/CLAUDE.md` |
+| 23b-vi-b | `oauth-oidc/authorization_revocation` | Beside the grant signals, for a reader (ASVS 5.0.0 8.3.2): a library with no route whose wire step registers one cluster job (`oauth2.authorization-revocation`, the scheduler in hand since 18i); the directory (21) and the application registry call it lazily at a write that takes an authorization away. | `oauth-oidc/CLAUDE.md` |
+| 23b-vii | `common/cell_sessions` | After `ssf/ssf` and the grant signals, for a reader (#98); `app.js` loads it for its middleware at #2. | `common/cell_sessions.ts` |
+| 23b-ii-b | `common/service_account_rotation` | Beside the two rotations above (#221 P4), for a reader: a library, scheduler jobs, no route, everything reached lazily. | `common/CLAUDE.md` (3cd) |
+| 23b-ii-c | `common/key_renewal` | Beside the rotations above (#2220), for a reader: a library, three scheduler jobs (CA certificates, credential signers, request-decryption keys), no route, everything reached lazily. | `common/key_renewal.ts` |
+| 23b-iii | `kerberos/krb5_krbtgt_rotation` | After `ldap/ldap_server` (21), whose directory slot the krbtgt key is written through (#169). A library: scheduler jobs, no route. | `kerberos/CLAUDE.md` |
+| 23b-iii-b | `persistence/granting_index_backfill` | After `ldap/ldap_server` (21), whose entries it keys, for a reader (#1311): a library, one scheduler job, no route; the store, the scheduler and the keystore reached lazily. | `persistence/CLAUDE.md` |
+| 23b-iii-b2 | `persistence/fold_index_backfill` | Beside the granting walk, for the same reasons (#1395): the same walk under its own job, handle and mark, for self-registration's `usernamefold` and `registrationpending` keys. | `persistence/CLAUDE.md` |
+| 23b-iii-b3 | `persistence/remote_intents` | Beside 23b-iii-b, for a reader (#1590): a library, one scheduler job, no route. The kinds it recovers are declared by the modules that make the calls (`federation_sp`, `ssf_transmitters`), which require it. | `persistence/CLAUDE.md` |
+| 23b-iii-c | `common/xml_rsa_grandfathered` | FIRST LOADED at 18-core by `admin-core/admin_views.ts`, whose require fills `crypto.js`'s `setXmlRsaGrandfathered()` slot; its load also marks a realm created on 1.2.0 empty; here its install registers the one-time per-realm job, after `ldap/ldap_server` (21) and the federation register, read lazily (#2404). | `common/CLAUDE.md` |
+| 23b-iii-d | `kerberos/krb5_keytab_backfill` | Beside 23b-iii-c, for a reader: a library, one scheduler job, no route; the audit log and the person-key register reached lazily (#2404). | `kerberos/CLAUDE.md` |
+| 23b-iii-e | `kerberos/krb5_s2k_grace` | Beside 23b-iii-d, for a reader (#2618): a library, one scheduler job (the grace for old-count Kerberos keys, recorded once per realm), no route; the person-key register and the claims reached lazily. | `kerberos/CLAUDE.md` |
+| 23c | `xacml/xacml` | After `admin-ui/admin`, whose slots this family fills; one require, two `register()` calls — `xacml_admin`, then `xacml`. **This REQUIRE arms every issuance site** (a load-time effect): before it, `issuance_gate.js` answers "allowed". `xacml/fga_policies` is built here too, filling `applications.setFgaLifecycle()` (#564), and then `xacml/fga_pep`, filling `common/fga_gate.ts`'s decider: before it an enforcing application's every detail is refused (#564 P3). Then `xacml/role_eligibility` and `authn/role_selection`, whose wire step fills `roles.setSelectionReader()`: before it no token carries a dynamic role (#1072). Then `conditional-access/ca_service` is built, and its wire fills `issuance_gate.js`'s `setConditionalAccess`: before it a role answer is unchanged (#1396). | `xacml/CLAUDE.md`, `authn/CLAUDE.md`, `conditional-access/CLAUDE.md` |
+| 23c-ii | `authzen/authzen_access_request`, then `authzen/authzen` | The library first (#1180), whose install registers its scheduler job; then the surface after `xacml/xacml` (23c), whose surface's `decide()`, `enforce()` and `callerIdentity()` it calls lazily; requires no route module. `/access/v1/*` collides with nothing. | `authzen/CLAUDE.md` |
+| 23d | `gnap/gnap` | After `admin-ui/admin` and `ssf/ssf`; one require for the family, and three `register()` calls — `gnap`, `gnap_interact`, `gnap_admin`. | `gnap/CLAUDE.md` |
+| 23e–g | `acme/acme`, `est/est`, `scep/scep` | After `admin-ui/admin` (18), whose shell each `_admin.ts` draws with, and after `ldap/ldap_server` (21), whose slot `common/cert_enrollment.ts` reads entries through. Each one require, then two `register()` calls (the family, then its `_admin`). No constraint between the three. | `acme/CLAUDE.md`, `est/CLAUDE.md`, `scep/CLAUDE.md` |
+| 23g-ii | `oidfed/oidfed_admin` | After the console (18), whose shell it draws `/admin/oidfed` with; the family itself is 14b. | `oidfed/CLAUDE.md` |
+| 23h | `debugger/debugger_server` | A socket owner: builds its OWN express app and registers nothing on this one. After `authn`, `oauth2`, `tls/tls_server` and the console, all of which it reads. | `debugger/CLAUDE.md` |
+| 23a-launch | `launch/launch` | After every family it hands the browser to (9, 10, 10a, 10b) and `authn` (8); its one path collides with nothing. Its link builder `common/launch_links.ts` is a library the account API (8a-acct) and the management API (19) require earlier, which moves no route. | `launch/CLAUDE.md` |
+| 23a | `logout/logout` | Second to last: it reads nine modules' stores. | `logout/CLAUDE.md` |
+| 24 | `sts_metadata` | **Last, for everybody.** It reads the router to list what everything else registered; its `wire` step hands `PROTOCOLS` to the crypto page (20a). | the root `CLAUDE.md`, *Adding an endpoint* |
+
+### Where the numbered rules live
+
+**Moved here verbatim from the root `CLAUDE.md` on 2026-12-14**, when that file was broken up a third time.
+
+The prose throughout this repository cites rules by number, and the numbering is
+kept rather than renumbered — a renumber would silently invalidate every citation
+in every file, including the ones in the source comments. This is the index.
+
+| Rule | About | File |
+|---|---|---|
+| 1 | A composition root (`common/protocol_stack.ts`) registers every converted module's endpoints, in order; a JavaScript module still registers when required | the root `CLAUDE.md` |
+| 2 | `vc_configs.ts` / `vc_offers.ts` break require cycles | the root `CLAUDE.md`, `oid4vc/CLAUDE.md` |
+| 3 | A library registers nothing (`dpop.js`) | the root `CLAUDE.md` |
+| 3a, 3a-ii | `vc_claims.ts`, `vc_verifier_config.ts` | `oid4vc/CLAUDE.md` |
+| 3b, 3c, 3d, 3d-ii | `admin_stats.js`, `audit.js`, `claim_attributes.js`, `group_claims.js` | `common/CLAUDE.md` |
+| 3d-iii | `scim_map.ts` | `scim/CLAUDE.md` |
+| 3e | The inverted hooks, and the test for adding one | the root `CLAUDE.md` |
+| 3f, 3h, 3i, 3j | `oauth2_bcp.js`, `mtls.js`, `client_auth.js`, `authorization_servers.js` | `oauth-oidc/CLAUDE.md` |
+| 3ah | `oauth21.js`: OAuth 2.1 as a mode implying RFC 9700 mode | `oauth-oidc/CLAUDE.md` |
+| 3an | RFC 8705, both halves: `tls_client_auth`'s certificate mappings | `oauth-oidc/CLAUDE.md` |
+| 3g | `applications.js` | `common/CLAUDE.md` |
+| 3r | `crypto.js`: the one crypto module, and why it is a leaf | `common/CLAUDE.md` |
+| 4a | `saml2_sso.ts` after `authn.js`, with no screen | `saml/CLAUDE.md` |
+| 4b | `federation_sp.ts` after `authn.js`, with no screen | `federation/CLAUDE.md` |
+| 4b | `saml11_sso.ts` after `authn.js` and `saml2_sso.ts`; two separate profiles | `saml/CLAUDE.md` |
+| 3l | `delegation.js`, and why it has no funnel | `common/CLAUDE.md` |
+| 3az | `delegation_policy.ts` (#108, #186): who may act for whom | `common/CLAUDE.md`, `xacml/CLAUDE.md` |
+| 3s | `app_permissions.js`: the configured permission register | `common/CLAUDE.md` |
+| 3t | `consent.js`: an override is not a record | `common/CLAUDE.md` |
+| 4c | `consent_screen.js` after `authn.js`, before `oauth2.js` | `oauth-oidc/CLAUDE.md` |
+| 3u | `roles.js`: who holds a role, what requires one | `common/CLAUDE.md` |
+| 3v | `issuance_gate.js`: an empty decider means issue | `common/CLAUDE.md` |
+| 3br | `xacml/xacml_request.js` (#306): the one AuthorizationRequest builder | `xacml/CLAUDE.md`, `xacml-pep/CLAUDE.md` |
+| 3bt | The scope rules as issuance policy (#305) | `xacml/CLAUDE.md`, `common/CLAUDE.md`, `oauth-oidc/CLAUDE.md` |
+| 3bu | `cell_transfer.ts` (#98): where a person's data may go, as policy | `common/CLAUDE.md`, `xacml/CLAUDE.md` |
+| 3bs | The per-scope `issue-scope` verdict (#304) | `xacml/CLAUDE.md`, `common/CLAUDE.md` |
+| 3bq | `role_permissions.ts` (#302, #303): a scope requested, a role authorizing it | `common/CLAUDE.md`, `mgmt-api/CLAUDE.md`, `xacml/CLAUDE.md` |
+| 3w | `pki.js`: the CA hierarchy and path checks | `common/CLAUDE.md` |
+| 3aa | `pki_authoring.js`: the Certificate Workbench as a model | `common/CLAUDE.md` |
+| 3x | `assertion_grant.js`: RFC 7521 and RFC 7523 | `oauth-oidc/CLAUDE.md` |
+| 3ab | `person_assertions.js`: a person as an RFC 7523 issuer | `common/CLAUDE.md` |
+| 3ac | `password_policy.js`: the password policy and its generator | `common/CLAUDE.md` |
+| 3ad | `revocation_status.js`: revocation consulted for a presented certificate | `common/CLAUDE.md` |
+| 3ak | `request_object.js`: RFC 9101 (JAR) | `oauth-oidc/CLAUDE.md` |
+| 3am | `authorization_details.js`: RFC 9396 rich authorization requests | `oauth-oidc/CLAUDE.md` |
+| 3an | `step_up.js`: RFC 9470 step-up authentication | `oauth-oidc/CLAUDE.md` |
+| 3al | `par.js`: RFC 9126 pushed authorization requests | `oauth-oidc/CLAUDE.md` |
+| 3aj | `software_statement.js`: RFC 7591 section 2.3 | `oauth-oidc/CLAUDE.md` |
+| 3ai | `introspection_jwt.js`: RFC 9701 JWT introspection responses | `oauth-oidc/CLAUDE.md` |
+| 3ah | `jwt_access_token.js`: RFC 9068 access tokens in every mode | `oauth-oidc/CLAUDE.md` |
+| 3z | `saml_assertion_grant.js`: RFC 7522, a second implementation | `oauth-oidc/CLAUDE.md` |
+| 3y | `backup_codes.js`: recovery codes, hashed per code | `common/CLAUDE.md` |
+| 3z | `inetorgperson.js`: the account page's fixed attribute list | `common/CLAUDE.md` |
+| 3ac | `error_codes.js`: how a code is recorded, never sent | `common/CLAUDE.md` |
+| 3ae | `used_assertions.js`: an RFC 7523 / 7522 assertion accepted once ever | `common/CLAUDE.md` |
+| 3ag | `cert_enrollment.js`: the core ACME, EST and SCEP issue through | `common/CLAUDE.md` |
+| 3ar | `vc_issued.ts`: the register of credentials this realm issued | `oid4vc/CLAUDE.md` |
+| 3as | `vc_status.ts`, `vc_status_codec.ts`: the credential status lists | `oid4vc/CLAUDE.md` |
+| 3at | `vc_data_integrity.ts`: the holder's Data Integrity proof | `oid4vc/CLAUDE.md` |
+| 3ax | `app_passwords.ts`, `secondFactorRefusal()` (#101): app passwords | `common/CLAUDE.md`, `authn/CLAUDE.md` |
+| 3bb | Native SSO (#130) in `oauth2.ts` and `devices.ts` | `oauth-oidc/CLAUDE.md`, `common/CLAUDE.md`, `ldap/CLAUDE.md` |
+| 3bd | OpenID Federation 1.1 (#132, #133), `oidfed/` | `oidfed/CLAUDE.md` |
+| 3bf | `grant_management.ts` (#142): Grant Management, and FAPI-CIBA | `oauth-oidc/CLAUDE.md` |
+| 3bg | What the OpenID conformance suite found (#176) | `oauth-oidc/CLAUDE.md` |
+| 3bn | `vc_api.ts` and its libraries (#194-#199): the W3C VC API | `oid4vc/CLAUDE.md`, `tests/CLAUDE.md` |
+| 3bh | `claims_providers.ts` (#147): OpenID Connect Claims Aggregation | `oauth-oidc/CLAUDE.md` |
+| 3by | `exchange_assertions.ts` (#114): assertions as RFC 8693 tokens | `oauth-oidc/CLAUDE.md` |
+| 3bm | `client_attestation.ts` (#229): attestation-based client authentication | `oauth-oidc/CLAUDE.md` |
+| 3bi | OpenID Connect Enterprise Extensions (#148) | `oauth-oidc/CLAUDE.md` |
+| 3bj | `pairwise_subjects.ts` (#149): the Ephemeral Subject Identifier | `oauth-oidc/CLAUDE.md` |
+| 3bk | `device_authorization.ts` (#150): RFC 8628, and OpenID Connect Key Binding | `oauth-oidc/CLAUDE.md` |
+| 3bl | `provider_commands.ts`, `outbound_delivery.ts` (#151): OpenID Provider Commands | `oauth-oidc/CLAUDE.md` |
+| 3bo | `devices.ts`, `device_recognition.ts` (#164): the registered device in decisions | `common/CLAUDE.md`, `risk/CLAUDE.md`, `xacml/CLAUDE.md`, `oauth-oidc/CLAUDE.md` |
+| 3bp | What the rest of the OpenID conformance suite found (#187) | `oauth-oidc/CLAUDE.md` |
+| 3bc | `ciba.ts` and `/oauth2/bc-authorize` (#131): CIBA | `oauth-oidc/CLAUDE.md`, `portal/CLAUDE.md` |
+| 3ba | `siop.ts` (#129): SIOPv2 as the relying party | `oid4vc/CLAUDE.md` |
+| 3ay | `identity_assurance.ts` (#127): OpenID Connect for Identity Assurance | `common/CLAUDE.md` |
+| 3ba | `mail.ts` and its transports, templates and uses (#63): the mail channel | `common/CLAUDE.md` |
+| 3bd | `authn_policy.ts`, `admin-core/policy_kinds.ts` (#64): the authentication policy | `common/CLAUDE.md` |
+| 3be | `mail_factor.ts`, `authn/email_factor.ts` (#64): emailed codes and links | `common/CLAUDE.md`, `authn/CLAUDE.md` |
+| 3ap | `cache_registry.js`: every cache describing itself to `/admin/caches` | `common/CLAUDE.md` |
+| 3p | `user_graph.js`: the union of two registers as a library | `common/CLAUDE.md` |
+| 3o | `federation.js`: who may require it, and `PATHS` | `federation/CLAUDE.md` |
+| 3m | `realms.js`, the realm slot in `config.js`, the ambient realm | `common/CLAUDE.md` |
+| 3q | `persistence.js`: the override-store and directory slots | `persistence/CLAUDE.md` |
+| 3m | `logout/logout.ts` holds no state | `logout/CLAUDE.md` |
+| 3n | `frontchannel_logout.js` | `oauth-oidc/CLAUDE.md` |
+| 3aq | `backchannel_logout.ts`: OpenID Connect Back-Channel Logout 1.0 | `oauth-oidc/CLAUDE.md` |
+| 3as | `id_token_encryption.ts`: encrypted ID Tokens and Logout Tokens | `oauth-oidc/CLAUDE.md` |
+| 3at | `account_state.ts`: a disabled account | `common/CLAUDE.md`, `authn/CLAUDE.md` |
+| 3au | `scope_policy.ts`, `scopeRefusal()` (#110): a scope tied to its declaring client | `common/CLAUDE.md`, `oauth-oidc/CLAUDE.md` |
+| 3av | `fapi.js`: the FAPI 1.0 and 2.0 profiles (#138–#141) | `oauth-oidc/CLAUDE.md` |
+| 3aw | `jarm.ts` (#143): JARM in every mode | `oauth-oidc/CLAUDE.md` |
+| 3ax | `session_management.js` (#121): OpenID Connect Session Management 1.0 | `oauth-oidc/CLAUDE.md` |
+| 3bx | Cells (#98): `cells.ts` and the five `cell_*.ts` | `common/CLAUDE.md`, `persistence/CLAUDE.md` |
+| 3bz | The access-type catalogue and the per-right GNAP question (#432) | `gnap/CLAUDE.md`, `xacml/CLAUDE.md`, `oauth-oidc/CLAUDE.md` |
+| 3ca | `http_signatures.ts` (#178): FAPI 2.0 HTTP Signatures | `oauth-oidc/CLAUDE.md` |
+| 3cb | The admin console as a public client, DPoP mandatory (#446) | `oauth-oidc/CLAUDE.md` |
+| 3cc | The console's own operations, `/admin-api/console`, `admin:console` (#454) | `mgmt-api/CLAUDE.md`, `common/CLAUDE.md`, `xacml/CLAUDE.md` |
+| 3cd | Service accounts and the service-account policy (#221) | `common/CLAUDE.md` |
+| 3ce | `secret_destinations.ts`, `pushSecret()` (#221 P3): rotated passwords pushed | `common/CLAUDE.md` |
+| 3cf | `attestation_revocation.ts` (#256): Google's Android attestation status list | `common/CLAUDE.md` |
+| 3ch | `passkey_policy.ts` (#527): the passkey policy | `common/CLAUDE.md` |
+| 3ci | `i18n.ts`, `page_locale.ts`, `locale_policy.ts` (#539): locales | `common/CLAUDE.md` |
+| 3cj | `scope_claims.ts` (#395): scope claims and declared access-token claims | `common/CLAUDE.md`, `oauth-oidc/CLAUDE.md` |
+| 3ck | `server_prose.ts` (#543): console prose translated by `/admin-api` | `common/CLAUDE.md` |
+| 3cg | `hosted_applications.js`, `listener_map.js` (#472): hosted applications and listeners | `common/CLAUDE.md`, `tls/CLAUDE.md` |
+| 3ck | `account_api.ts` (#568): the user portal's only door | `account-api/CLAUDE.md`, `portal/CLAUDE.md` |
+| 3cl | `common/web_*.ts` and friends (#570): the static surfaces' foundation | `common/CLAUDE.md` |
+| 3cm | The mock relying parties (#581) — deleted by #592; number kept | `common/CLAUDE.md` |
+| 3cn | `ownership.ts` (#607): owners, and OWNER_READ / OWNER_WRITE | `common/CLAUDE.md`, `xacml/CLAUDE.md`, `mgmt-api/CLAUDE.md` |
+| 3cr | `device_bound_sessions.ts` (#725): the sign-on session bound to the browser's key (DBSC) | `authn/CLAUDE.md` |
+| 3co | `attribute_policy.ts` (#396): what every person must hold, and a realm's custom attributes | `common/CLAUDE.md`, `ldap/CLAUDE.md` |
+| 3cp | `phishing_resistance.ts` (#723): OpenID Connect EAP's `phr` and `phrh`, earned, requested and required | `common/CLAUDE.md`, `oauth-oidc/CLAUDE.md`, `xacml/CLAUDE.md` |
+| 3cq | `recoveryAssurance` (#724): account recovery no weaker than the passkey it replaces | `common/CLAUDE.md`, `authn/CLAUDE.md`, `xacml/CLAUDE.md` |
+| 3cs | `passkey_report.ts` (#942): who holds which passkey algorithm, kept rather than counted | `common/CLAUDE.md` |
+| 3ct | `post_login_policy.ts`, `post_login.ts` (#1096, #1100–#1105): post-login activities, the session held, the PQC migration's upgrade ceremony (#939's, which replaced the portal's Upgrade button); `post_login_activities.ts` (#1111, #1123): a post-login activity started for the realm or the union of groups chosen by search, and its reminder mail; their progress a `/report` source (#1110) | `common/CLAUDE.md`, `authn/CLAUDE.md`, `report/CLAUDE.md` |
+| 3cw | `opaque_access_token.ts` (#501): opaque OAuth access tokens, off by default | `oauth-oidc/CLAUDE.md` |
+| 3cy | `fga_map.ts`, `xacml_attribute_rows.ts` (#564): an RFC 9396 detail as its owning application's XACML request; the row grammar and value rules shared with AuthZEN | `xacml/CLAUDE.md`, `authzen/CLAUDE.md`, `oauth-oidc/CLAUDE.md` |
+| 3cx | `policy_selection.ts` (#1235): what a named policy covers names it — the application, the group, the person — and one ranking by precedence for every policy kind; the recipe a kind follows | `common/CLAUDE.md`, `ldap/CLAUDE.md`, `admin-core/CLAUDE.md` |
+| 3cz | `fga_gate.ts`, `fga_pep.ts` (#564 P3, P4): fine-grained authorization at the authorization, PAR and token endpoints, the token exchange's bound, and AuthZEN deciding against an enforcing application's own policy | `xacml/CLAUDE.md`, `oauth-oidc/CLAUDE.md`, `common/CLAUDE.md`, `authzen/CLAUDE.md` |
+| 3da | `audit_export.ts` (#641): this process delivers its own audit ring to operator-configured destinations, at-least-once | `common/CLAUDE.md`, `mgmt-api/CLAUDE.md`, `admin-ui/CLAUDE.md` |
+| 3dc | `response_models.ts`, `response_model_kit.ts` (#1353): every answer of a published API held to a closed model, always | `common/CLAUDE.md` |
+| 3dd | `certificate_trust.ts`, `signer_truststore.ts`, `crypto.js` section 18 (#1360): one validation door, paranoid PKI mode | `common/CLAUDE.md`, `tls/CLAUDE.md` |
+| 3de | `crypto_impl/algorithm_registry.js`, `signature_policy.ts` (#1368): every signature algorithm once, and which a realm signs with and accepts, per surface | `common/CLAUDE.md`, `common/crypto_impl/CLAUDE.md` |
+| 3dg | `roles.js` modes, `xacml/role_eligibility.ts`, `authn/role_selection.ts` (#1072): dynamic selectable roles, each role's own XACML eligibility policy, the role step at sign-in, the choice on the session | `common/CLAUDE.md`, `xacml/CLAUDE.md`, `authn/CLAUDE.md` |
+| 3dh | `certificate_binding.ts`, `forwarded_client_certificate.ts`, `tls/certificate_handoff.ts` (#2012): certificate sign-in profiles and their bindings, the revocation a sign-in requires, RFC 9440 from a named proxy, the certificate handoff | `common/CLAUDE.md`, `tls/CLAUDE.md`, `ldap/CLAUDE.md` |
+| 3db | `profile_photo.ts` (#719): a person's photo, kept off the entry, set on the portal or copied from a partner | `common/CLAUDE.md`, `federation/CLAUDE.md`, `ldap/CLAUDE.md`, `portal/CLAUDE.md` |
+| 3k | SPIFFE's six modules | `spiffe/CLAUDE.md` |
+| 4 | `wsfed.ts` after `authn.js` | `ws-federation/CLAUDE.md` |
+| 5 | `admin.js` after `oauth2.js` | `admin-ui/CLAUDE.md` |
+| 6 | `ldap_server.js` after `admin.js` and `tls_server.js` | `ldap/CLAUDE.md` |
+| 6a (SCIM), 6a-ii | `scim.ts`, `scim_auth.ts` | `scim/CLAUDE.md` |
+| 6a (SPIFFE) | `spiffe_server.js` | `spiffe/CLAUDE.md` |
+| 7, 7a | The console/API parity rule, the breadcrumb trail | `mgmt-api/CLAUDE.md`, `admin-ui/CLAUDE.md` |
+| 8, 8a, 8b | The console's gate, its two roles, and the claim they qualify | `admin-ui/CLAUDE.md` |
+
+Two rules share the number `6a` and always did — one for SCIM and one for
+SPIFFE. They are now in different files, which is the first thing that has ever
+made that collision harmless.
+
+### The slots that have passed rule 3e's test
+
+**Moved here verbatim from the root `CLAUDE.md` on 2026-12-14**, when that file was broken up a third time. Rule 3e itself (what a slot is, and the test for adding one) stays in the root file; this is the inventory.
+
+| Offered by | Slots | Argued in |
+|---|---|---|
+| `admin-ui/admin.ts` | `setLogoutReader`, `setCryptoReporter`, `setSignalsReporter`, `setCaepReporter`, `setRiscReporter`, `setDirectoryPages`, `setDirectoryReader`, `setDirectoryWriter`, `setGroupReader`, `setGroupWriter`, `setScimReader`, `setSpiffeReader`, `setXacmlPages`, `setRolePreviewer`, `setTruststore` | `admin-ui/CLAUDE.md`, and the filler's own file |
+| `admin-ui/crypto_metadata.ts` | `setProtocolFamilies`, filled by `sts_metadata.ts` | `admin-ui/CLAUDE.md` |
+| `portal/portal.ts` | `setDirectory`, filled by `ldap/ldap_server.js` | `portal/CLAUDE.md` |
+| `authn/authn.ts` | `setSessionObserver`, filled by `ssf/ssf.ts` | `authn/CLAUDE.md`, `ssf/CLAUDE.md` |
+| `common/admin_stats.js` | `setUserObserver` (three kinds of event, still one slot), `setAttributeResolver`, `setGroupResolver`, `setRevocationObserver` (#239, filled by `oauth-oidc/oauth_grant_signals.ts`), `setStatusMarker` (#820, filled by `oauth-oidc/access_token_status.ts`), `setEndedGrantCheck` (#1590, filled by `oauth-oidc/grant_management.ts`) | `common/CLAUDE.md` |
+| `common/helpers.js` | `setSubjectResolver` (a person's `sub` from their entry's `entryUUID`, and back), filled by `ldap/ldap_server.js` (2026-09-14) | `ldap/CLAUDE.md` |
+| `common/passkey_report.ts` | `setDirectory` (the holder scan, a group population, the people count), filled by `ldap/ldap_server.js` (#942) | `common/CLAUDE.md` (3cs) |
+| `common/applications.js` | `setFgaLifecycle` (an application's fine-grained policy created, retired, and discarded on an undone create), filled by `xacml/fga_policies.ts` at 23c (#564) | `common/CLAUDE.md` |
+| `common/fga_gate.ts` | `setDecider` (one RFC 9396 detail of an application that enforces fine-grained authorization; EMPTY REFUSES), filled by `xacml/fga_pep.ts` at 23c (#564 P3) | `common/CLAUDE.md`, `xacml/CLAUDE.md` |
+| `common/issuance_gate.js` | `setConditionalAccess` (asked on the three role shortcuts, a development PEP throw, and the PEP answer; EMPTY IS THE ROLE ANSWER UNCHANGED; a preview is not asked; it only narrows an allow), filled by `conditional-access/ca_service.ts`'s wire at 23c (#1396) | `conditional-access/CLAUDE.md` |
+| `common/signer_truststore.ts` | `setDirectory` (a realm's signer truststore entries listed, written and removed), filled by `ldap/ldap_server.js` (#1360) | `common/CLAUDE.md` (3dd) |
+| `common/truststores.ts` | `setDirectory` (a realm's named truststores, their certificates and its use-case assignments under `ou=truststores`), filled by `ldap/ldap_server.js` (#2118) | `common/CLAUDE.md` (*Named truststores*) |
+| `authzen/authzen_admin.ts` | `setDirectory` (an entry located, a group's members, a person's `stsAuthzenApplication` written), filled by `ldap/ldap_server.js` (#563) | `authzen/CLAUDE.md` |
+| `xacml/xacml_pep_binding.ts` | `setDirectory` (a PEP's entry located with its binding, `stsPepApplication` written and nothing else, its holders), filled by `ldap/ldap_server.js` (#2025) | `xacml/CLAUDE.md` |
+| `common/openpgp_keys.ts` | `setDirectory` (a person located with their S/MIME values, the five OpenPGP/mail-encryption attributes written, a person by `mail`), filled by `ldap/ldap_server.js` (#1955 P6) | `common/CLAUDE.md` (`openpgp_keys.ts`) |
+| `common/hardware_tokens.ts` | `registerRetirer(kind, …)` (a credential kind's lost-key retire action), filled by each later #1955 phase's module for the kind it adds; `fido` and `x509` are built in (#1955 P1) | `common/CLAUDE.md` |
+| `common/ssh_issued.ts` | `setDirectory` (a person's `stsSshUserCertificate` found by subject and replaced in place; the entry is the master, the SSH user CA's register its index), filled by `ldap/ldap_server.js` (#2050) | `common/CLAUDE.md`, the module's header |
+| `common/entry_observer.ts` | `register(attribute, …)` (each credential attribute's owner told of every write of a person's entry, from `noteAccountChange()`: the one change-driven mechanism that keeps every credential index in step with the entries, the master), filled by `ssh_issued.ts`, `openpgp_keys.ts` and (#2051) `token_entries.ts` | the module's header |
+| `common/claim_locales.ts` | `setDirectory` (a person's `stsLocalizedClaims` read, written and scanned; EMPTY publishes the configured offer and refuses a write), filled by `ldap/ldap_server.js` (#1328) | `common/CLAUDE.md` (`claim_locales.ts`) |
+| `common/token_entries.ts` | `setDirectory` (a person's `stsHardwareToken`, `stsOathToken` and `stsYubiOtpToken` found, replaced in place and their holders asked; the entry is the master the register and inventories index), filled by `ldap/ldap_server.js` (#2051) | `common/CLAUDE.md`, the module's header |
+| `common/roles.js` | `setSelectionReader` (the dynamic roles a session chose and is still eligible for; EMPTY IS NOBODY'S CHOICE), filled by `authn/role_selection.ts` at 23c (#1072) | `common/CLAUDE.md` (3dg) |
+| `common/crypto_impl/x509.js` | `setExternalSigner` (a certificate, CRL or OCSP answer signed by a key x509.js does not hold — a CA key in the HSM — through `crypto.js`'s `hsmX509SignatureAsync()`), filled by `common/pki.js` at load, through `crypto.js`'s `x509SetExternalSigner()` since #2647 P3: x509.js may require nothing outside its directory, and `crypto.js`, which loads it through `crypto_impl/door_pki.js`, leaves the fill to the PKI so it happens when it always did (ASVS 5.0.0 13.3.3) | `common/CLAUDE.md` (*Keys in a hardware security module*) |
+| `common/crypto.js` | `setPkcs11KeyResolver` (an HSM signing key's reference found on a token this thread holds, in place or, asked `{ async: true }`, off the event loop), filled by `common/secrets.js` at load, which requires `crypto.js` and so cannot be required back (#1955 P8) | `common/CLAUDE.md` (*Keys in a hardware security module*) |
+| `common/crypto.js` | `setXmlRsaGrandfathered` (whether an RSA key under the XML signature floor was registered before 1.2.0, and for which partner; EMPTY IS NOBODY GRANDFATHERED), filled by `common/xml_rsa_grandfathered.js` at load. Both ways round: `crypto.js` is a leaf (rule 3r), and requiring the record would pull `realms` minted stores, the directory and the federation register into every signature check's load; the record requires `crypto.js` for the key digest, so a require back is a cycle (#2404) | `common/CLAUDE.md` (item 8 of *Held to Wycheproof*) |
+
+**`setTruststore()` is the one slot not filled by the module that owns what
+it carries** — `common/protocol_stack.ts` fills it, because the owner is first
+loaded from inside `admin.js`'s own require (`tls/CLAUDE.md`).
+
 ### `lazy_module.ts`: A PACKAGE REQUIRED AT FIRST USE (#348, 2026-09-29)
 
 **Every process loads this whole stack, so a package required at a module's
@@ -1653,7 +2300,8 @@ mid-request.
 
 **Deferred, because a worker never needs them**: `@grpc/grpc-js` and
 `@grpc/proto-loader` in `spiffe/spiffe_grpc.ts` (the protos too — see
-`spiffe/CLAUDE.md`), `jsonld` in `oid4vc/vc_jsonld.ts`, and
+`spiffe/CLAUDE.md`), `jsonld` in `common/crypto_impl/door_keys.js` (for
+`oid4vc/vc_jsonld.ts`, which reaches it through `crypto.js` since #2647), and
 `common/crypto_impl/bbs2023.js`, which requires `jsonld` at its top, in `vc_issuer`, `vc_did`,
 `vc_verifier` and `admin-ui/crypto_metadata`. **`helpers.js` defers
 `bbs2023.js` BY HAND** (`bbs2023Suite()`), because it was in the parent
@@ -2055,6 +2703,25 @@ names each replacement and `stats().pools[].replaced` counts them.
 `tests/request_worker_replacement.js` drives the real `fork()` and `reap()`
 with a stub worker.
 
+**A WORKER THAT ASKS TO BE REPLACED IS RETIRED, THEN REPLACED (#1934).** A
+worker whose change-log pull waited on its own flush past
+`workers.readBarrierTimeoutMs` (`persistence/CLAUDE.md`, STS-STORE-0176)
+refuses every read-your-write request for as long as that flush stays out —
+44 minutes in run #551 — so it sends `{ replaceWorker }` once.
+`receiveReplaceWorker()` asks `replacementFor()` as for a death; if it would
+replace, the worker is marked `retiring` (out of `readyWorkers()`, so no
+request, session pin or scheduler run goes to it), sent `stop`, and ended
+past `RETIRE_DRAIN_MS` (8000, `stop()`'s default) if its drain waits on the
+commit that never comes (STS-WORKER-0056). **Not while its own flush is out**
+(the follow-up of 2026-11-23): the ask comes only once that flush has been
+out four bounds (STS-STORE-0177) and carries `flushing.giveUpAt`, ten bounds
+after it began; the worker's drain waits for the flush to settle
+(`persistence.settleOwnFlush()`), and the front ends it no sooner than
+`RETIRE_DRAIN_MS` past `giveUpAt` (STS-WORKER-0057), so a flush that is only
+slow keeps its writes. `reap()` then forks the
+replacement into its slot. STS-WORKER-0055 names each, or says why the worker
+is kept. Its exit counts as a stopped exit, not a crash.
+
 **WORKERS START ONE AT A TIME (#342, 2026-09-29).** Each worker's start
 restores the whole store into its own heap, and `start()` forked every worker
 in the same instant. On testidp's node-a on 2026-09-28, a new task's four
@@ -2328,6 +2995,23 @@ each mode guarantees, exactly:
   read. A sync round now stamps the worker with the generation at the round's
   START (`startSyncRound()`), which the sharing rule already allowed, so a
   keyed round leaves no worker looking behind. `tests/request_ryw_session.js`.
+
+**THE FRONT PROCESS CATCHES UP ON A SETTINGS ANSWER (found in #2019; rcbj,
+2026-11-23: "catch up on change").** The read barrier is a worker's: a
+request the front DISPATCHES runs none in the front, yet every middleware
+`app.js` installs above the pool — `forwarded_client_certificate.ts` first
+— decides on the front's copy of the realm. So a worker marks an answer
+during which a realm row or a setting changed (`x-sts-pool-settings`,
+`RequestWorker.markSettingsAnswer()`, wrapping `writeHead()`), and
+`request_pool.js`'s `holdForSettings()` forwards it only once
+`persistence.syncSettingsNow()` has caught up (both tiers' logs; one
+catch-up in flight and one queued, shared; STS-WORKER-0058 when it runs out,
+and the answer goes anyway). A worker's committed realm or settings save
+also posts `{ settingsCommitted }`, which wakes the front's pull
+(`receiveSettingsCommitted()`), for a write with no answer to ride on. No
+timer and no store round trip on an unmarked request.
+`persistence/CLAUDE.md` has what it covers and what it does not;
+`tests/front_settings_catch_up.js` holds it.
 
 **A RUN-OUT BARRIER IS A REFUSAL, NEVER A STALE ANSWER (2026-11-14).**
 The barrier gave up at a hard-coded 5,000 ms and SERVED the request "from what
@@ -2616,6 +3300,39 @@ a socket is not, so anything the front process holds needs a mechanism of its
 own — the LDAP connection needed a mirror and an ask, and everything the front
 process MINTS needed the barrier to know it had. Neither was found by reasoning
 about the design; both were found by one job in one mode.
+
+### A REFUSAL AHEAD OF EVERY ROUTE ANSWERS IN ITS API'S OWN SHAPE (2026-11-16)
+
+**`surface_refusals.ts` writes the answer to every refusal made before the
+router on a JSON API**, in that API's documented error shape, never one
+generic shape. Three middlewares make such refusals: the body parsers' error
+handler in `app.js` (413 `STS-HTTP-0004`, 415 `STS-HTTP-0012`, 400
+`STS-HTTP-0013`), `validation.js`'s guard (400 `STS-HTTP-0010`, `-0011`) and
+`request_budget.ts` (429 `STS-CORE-0172`, Retry-After 60). Until then the
+first was Express's HTML page and the other two `text/plain` on every path;
+the fuzzing of the PEP control plane (PR #1858) found both. The router has not
+chosen an endpoint, but the PATH has chosen an API, and each API documents one
+refusal shape for all its operations: `/admin-api` and `/account-api` `{ ok:
+false, errors }`; `/authn-api` `refuse()`'s four members; `/report-api` and
+`/xacml/pep/*` `{ error, error_description }` (the PEP's 429 adds
+`retryAfterS`); `POST /xacml/pip` a `PIPError` in XML; `/access/v1` AuthZEN's
+`{ error: { status, message } }`; `/scim/v2` RFC 7644 3.12's Error as
+`application/scim+json`; OAuth's and OpenID4VCI's JSON endpoints RFC 6749
+5.2's; GNAP's `{ error: { code, description } }`.
+
+**Everything else answers exactly as before**: the console and the static
+surfaces, `/oauth2/authorize` (a person's browser), SAML, WS-*, Kerberos, and
+ACME, whose problem documents need a fresh `Replay-Nonce` only `acme.ts` mints.
+**An unrouted path is untouched**: these are refusals, not 404s, and `Cannot
+GET /path` stays Express's. The code is marked and written on the row as it
+was; it is never in a body. An error of 500 or more is handed on, to
+`response_models.ts`'s `answerExceptions()` on the four published APIs.
+
+**A NEW JSON API OWES A ROW in `SURFACES` and in `tests/surface_refusals.js`**,
+or its refusals ahead of the routes answer in text. The four APIs' `default`
+models already hold these bodies (`openapi_response_models.js` holds every
+operation's model, status by status); the PEP control plane declares each at
+its status (`models/pep/pep_control_plane.tsp`).
 
 ### A BODY THE PARSERS DO NOT TAKE, AND A PROXY THAT MUST NOT HOLD IT (#215, 2026-09-24)
 
@@ -2907,6 +3624,26 @@ handed nine modules it did not ask for.
 `tests/account_disable.js` drives every door above that a single process can
 reach, with a control before each.
 
+**A DIRECTORY THAT CANNOT SAY ANSWERS DISABLED (#2865, 2026-12-17).** Until
+then `credentials.accountDisabled()` caught a throw from the directory's read
+and answered false, and `krb5_principals.personDisabled()` did the same with
+the KDC's `readPerson()`: while the read failed, every disabled person was
+let in at every door above. Both answer TRUE on a throw now, and log it
+(`STS-AUTHN-0642`, `STS-KRB-0272`); the door gives its own disabled refusal.
+**The cost is the point and is stated: while the directory cannot be read,
+everybody it is asked about is refused, until it answers.** "Could not tell"
+is kept apart for the callers to whom "disabled" is a reason to ACT rather
+than to refuse — `credentials.accountDisabledState()` and
+`accountState.disabledState()` answer `unknown` — and three use it: a session
+whose state is unknown is not honoured for that request and is NOT ended
+(ending it is a sign-out with CAEP and Logout Tokens behind it, and a blip
+must not sign out everybody it touched); a sign-out (`sessionOf(req, false,
+true)`) is still handed the session, so it can end it; and `setDisabled()`
+and SSF's disable reaction attempt a disable rather than answering "already
+disabled". A new caller that acts on "disabled" asks the state, never
+`isDisabled()`. `tests/account_disabled_read_failure.js` makes the
+directory's own reads throw and drives each door.
+
 **A DELETED PERSON ENDS THE SAME WAY (#241, 2026-09-26).** SCIM's `DELETE`
 and an LDAP delete reach the directory's `noteAccountChange()` with a
 `deleted:` kind, which hands the delete to `directoryDeleted()` here: every
@@ -3052,7 +3789,12 @@ left; anything that renumbers rewrites every segment. A stored copy can carry up
 to N-1 elements the owner already dropped, so the reader trims (`audit.js`'s
 `merged()` keeps `audit.maxEvents` per origin) — `realms.js`'s `segmentedArr()`
 argues it. `audit.events` is the one declared so (`segment: 32`); the measured
-reason is in `cluster/CLAUDE.md`.
+reason is in `cluster/CLAUDE.md`. **Since #1616 that declaration is the OLD
+audit ring, read once to be copied:** every audit event is a row of
+`sts_audit`, the append-only table the service's database role may add to
+and read and nothing else (ASVS 5.0.0 16.4.2), and `audit.js`'s ring is this
+process's events in memory. `persistence/CLAUDE.md`, *The audit log,
+append-only*, argues it.
 
 ### A store becomes per realm at its DECLARATION, and "everything it is made of" is the test
 
@@ -3586,6 +4328,77 @@ redirected into a prefix that stopped existing one instruction earlier.
 Everything else about the removal would have worked, which is what makes it worth
 refusing rather than special-casing.
 
+**AND A CACHE OR A MAP KEYED BY REALM THAT IS NOT A REALM STORE HAS TO BE
+TOLD (2026-11-18).** Measured on a development node: 81 realms the suite had
+made were removed and the heap fell by 86 of the 206 MB they had added. A
+heap snapshot then found what still named them, and two were genuine:
+`revocation_status.js`'s parse memo of CA certificates (keyed by PEM, bounded
+at 8192, never forgetting anything until full — every realm's dozen
+authorities stayed parsed, 664 `X509Certificate`s before the removals and 664
+after) now keeps only what is still held when a realm goes
+(`forgetUnheldTiers()`, on `realms.onChange(…, 'remove')`); and
+`risk/risk_store.ts`'s five in-memory maps of a person's history, keyed by
+realm where there is no database, are purged by `forgetRealm()`. The rest of
+what the snapshot found is bounded and ages out: the scheduler's per-process
+run rows of a removed realm (the history walk's orphans), cluster claims, the
+default realm's audit rows that NAME the removed realm. The test for a new
+module-level `Map` whose key carries a realm id is the same as for a store:
+what removes the entry when the realm goes.
+
+**AND A KEY ROW THAT LANDS AFTER THE PURGE IS NOBODY'S (2026-11-18, GitHub
+Actions run #496).** The keystore's purge deletes a realm's key-set, CA and
+data-key rows and destroys its data keys, but a process that has not yet
+heard of the removal can still finish a key-set write: the row came back,
+sealed under a destroyed key, and every later start refused with
+`STS-KEYS-0029` (the wrong-KEK refusal), so the cluster mode's restarts left
+node A down. Two doors close it, both `STS-KEYS-0199`: a process that removed
+the realm DELETES such a row when its change arrives
+(`keystore.applyStoredChange()`), and a start sets aside and deletes every
+row whose realm the store no longer holds (`storedRealmIds()`, read from
+`sts_realms` before anything is opened). A LIVE realm's row that will not
+open still refuses the start. `tests/removed_realm_key_rows.js`.
+**An INTERNAL SCOPE is never such a row** (the same day, a regression of
+that change): the keystore also holds `pki:` and `dek:` rows for `*service`
+(the Root) and `*process` (the process branch, whose TLS Issuing CA signs
+the listener certificate), which no `sts_realms` row will ever name. Only
+`*service` was exempt, so every start of a product instance deleted the
+process branch and built a new one — a new listener certificate per
+restart, and each node of a cluster deleting the other's. `realmOfRow()`
+answers '' for any id with a leading `*` (no realm id can carry one), and it
+is the one predicate both doors and `removedSince()`/`adoptShared()` ask.
+
+**AND WHAT A PROCESS ADOPTED FOR A REALM IT NEVER DEFINED IS FORGOTTEN WHEN
+THE STORE STOPS LISTING IT (2026-11-20, #1937, #1938, run #569).**
+`acceptsRows()` admits a realm that has not arrived, so a realm created and
+removed elsewhere between two of a process's realm reads leaves rows there
+that no `remove()` purges — that process never defined it. In run #569 one
+process held `cbc-mwoe2uxmho123`'s data keys and re-adopted and wrote back
+its signing-key set after every other process had removed it. The store is
+the judge, never a timer. The data keys go when their row does
+(`forgetUnlistedDeks()`, #1937); a key set when its row does
+(`applyStoredChange()`'s non-arbitrating branch; `adoptKeyRow()` always did
+where the store arbitrates); and everything — every per-realm store's
+partition (`keyed()` notes an id it builds one for while no such realm is
+defined) and the keystore's set, CA and data keys — when `sts_realms` no
+longer lists the realm: `persistence.js`'s realm applier takes
+`realms.heldUnarrivedIds()` BEFORE its read and hands both to
+`realms.forgetUnarrived()`, which runs each `onForget()` hook. A realm's
+rows reach a process only after its `sts_realms` row commits, so a realm
+still on its way is listed by any read begun after its rows arrived. A
+forget is memory only (no store row is deleted, nothing is retired, a
+refusal is `STS-CORE-0180`). **And nothing is written from a process for a
+realm not defined there** (`undefinedRealmOf()`): `adoptShared()` keeps such
+a set in `shared` — that is the guard against the multi-key-set race for a
+realm on its way, and `helpers.js` writes it down once the realm arrives —
+but does not hold or write it. The re-seal pass and `adoptPki()`'s
+re-assert still write what they hold whatever the realm (in-process tests
+and `pki.start({ realmIds })` hold rows for ids no `create()` made); a
+forgotten realm leaves them nothing to write. What is not closed: a set adopted
+after this process's realm read that saw the removal, followed directly by
+the realm being created again under the same id, is still held when the new
+one arrives (a realm's `createdAt` is local, so nothing tells the two
+apart). `tests/answer_after_commit.js` G5–G7.
+
 ### The HTML rewrite in `app.js`, and its one honest limitation
 
 Every root-relative `href`, `action` and `src` in a `text/html` response is
@@ -3679,8 +4492,10 @@ anything without restarting it, and no list anywhere of what could be changed at
 — the answer was a grep, and the grep only found the ones spelt the way you guessed.
 
 **A new setting is a row in `SETTINGS` and a regenerated `env/defaults.js`** —
-`node env/generate_defaults.js`, and the service tells you when you have forgotten
-by refusing to start and naming the row. The row carries the key
+`node env/generate_defaults.js`, and `tests/config_defaults_layer.js` tells you
+when you have forgotten, by failing and naming the row (until 2026-11-16 the
+service refused to start instead; *The image's floor*, below, says why it no
+longer does). The row carries the key
 (which is both the dot path in the appconfig file and the name every surface uses),
 the environment variable, the type, the default, the prose, and `runtime`. From that
 one row it appears in the admin console — on the page for the protocol it
@@ -3689,6 +4504,14 @@ configures, which since 2026-08-27 is where each group is drawn — in
 document's `Config` schema, and in the startup audit — none of which has a list of
 its own to update. A `process.env` read added anywhere else is invisible to all four,
 which is the state this file exists to end.
+
+**An `enum` row names its allowed set `enumValues`, and nothing else.**
+`TYPES.enum.check()` reads no other member, and `refuseMalformedSettings()`
+runs it over every layer that holds a value as `config.js` loads, the
+default in `env/defaults.js` included; so a row that calls the set
+`choices` throws a TypeError there and no process starts.
+`webauthn.attestationEvidenceHashAlgorithm` did exactly that until
+7b73cf98, and nothing but a start found it.
 
 **`runtime: false` is a claim you have to be able to defend.** It means the value was
 consumed before the service was listening, so changing it now would do nothing — and
@@ -3818,7 +4641,8 @@ module-level `const`s became functions — `vciBatchSize()`, `clockSkewSeconds()
 cannot change, and it fails in the direction that looks like the console is broken.
 
 **Resolution order is override, env var, LEGACY env var, the appconfig file
-`CONFIG_FILE` names, `env/defaults.js`.** Env beating the file is what keeps every
+`CONFIG_FILE` names, `env/defaults.js`, and the row's own `dflt`** (the sixth,
+since 2026-11-16 — below). Env beating the file is what keeps every
 existing container and test working: nothing in the parent project sets these
 variables in compose, but
 `tests/krb5_spnego_http.js` sets `KRB5_REALM`, `KRB5_KDC_PORT` and
@@ -3830,47 +4654,83 @@ name became the realm's OAuth issuer (`issuer_names.ts`). A start that still nam
 one is refused (`REPLACED_SETTINGS`, `STS-CORE-0105`). The level, and `legacyEnv`,
 stay for the next one.
 
-**AND THERE IS NO SIXTH LEVEL — `requireComplete()` REFUSES TO START INSTEAD.**
-A setting with no value in either appconfig file and no environment variable
-stops the process, by name, listing both places its value could go. That is the
-2026-08-24 change and it is the point of the table rather than a strictness bolted
-onto it: a value arriving from a constant buried in a module is a value nobody
-can find, change or see on a page, which is the state this file exists to end,
-and a silent fallback underneath it was one way back in. The `dflt` column is
-still there and is still where a default is WRITTEN DOWN — beside the paragraph
-saying why it is the default — but it is documentation and a generator input
-rather than a source the service leans on. `process.exit(1)` rather than a throw,
-because a throw out of a require lands as a stack trace whose top frame is node's
-module loader and the reason ends up three screens above where anybody looks.
+**THE IMAGE'S FLOOR: THE ROW'S OWN `dflt` IS THE SIXTH LEVEL (2026-11-16).**
+From 2026-08-24 until then there was no sixth level: a setting with no value in
+either appconfig file and no environment variable stopped the process
+(`requireComplete()`, `STS-CORE-0002`), on the argument that a value arriving
+from a constant buried in a module is a value nobody can find, change or see on
+a page, and that the refusal could only ever catch a MAINTAINER's mistake — a
+row added and `env/defaults.js` not regenerated — because an operator's file is
+unioned over `env/defaults.js` and so can never be incomplete, only smaller.
 
-**WHAT THAT REFUSAL CAN ACTUALLY CATCH IS A MAINTAINER'S MISTAKE, NOT AN
-OPERATOR'S**, and knowing which is the difference between the rule being useful
-and being a trap. **The appconfig layer is TWO FILES unioned**: `env/defaults.js`
-carries a default for every non-derived row, and the file `CONFIG_FILE` names is
-merged over it key by key with the operator's value winning. So an operator's
-file can never be incomplete — only smaller — and three things follow, each of
-which had to be true at once:
+**The second half of that argument was false, and an upgrade found it.** It
+assumed `env/defaults.js` is always the IMAGE's, and `env/` is the directory an
+operator customises: the port-8081 deployment mounts a host directory over
+`/usr/src/sts/env`, copied from an older checkout, so its `defaults.js` hid the
+image's own. An image adding `xacml.pepAuthentication` then had no value for it
+anywhere and crash-looped on `STS-CORE-0002` until the mount was moved. An
+upgrade that needs the operator to edit files first breaks rcbj's
+backwards-compatibility directive (2026-11-11).
 
-* a config file that is NOT this service's still loads every module here, which
-  is what the parent project's in-process Kerberos jobs need (`CONFIG_FILE`
-  pointing at the TEST suite's config, which carries `logLevel` and nothing else
-  of ours);
-* a row added to `SETTINGS` tomorrow does not break every config file in the
-  world on the day it is added;
-* so the refusal fires on the one case left — a row here with no row in
-  `env/defaults.js`, which is a setting somebody added and did not finish adding,
-  caught at the first start after the mistake.
+**Why the floor is the `dflt` and not a defaults file moved out of `env/`.** The
+other shape considered was to keep the image's generated defaults outside the
+mountable directory and make `env/defaults.js` an optional operator layer. It
+moves the problem rather than ending it — any file is replaceable by somebody's
+copy of it — and it would have changed the path the parent project's
+`tests/Dockerfile` copies and `snapshot()`'s `defaultsFile` reports. The `dflt`
+lives in `common/config.js`, which no supported customisation replaces, and it
+is not the "constant buried in a module" the refusal was written against: it is
+the same value `/admin/config`, `GET /admin-api/config`, the OpenAPI `default`
+property and `docs/v1.2.x/configuration.md`'s table already publish as the default, and
+a value taken from it says so (`source: 'default'`). So:
+
+* **a setting an older `env/defaults.js` lacks takes the `dflt`**, and the start
+  logs one WARNING, `STS-CORE-0177`, naming every such setting and the file
+  (`reportStaleDefaults()`); a MISSING `env/defaults.js` is the same case for
+  every setting, said in the same line;
+* **a value in `env/defaults.js` that is not the `dflt` is USED**, and the start
+  logs `STS-CORE-0178` naming each one. It is what the service ran on before the
+  upgrade and an operator may have meant it; but a stale copy pins every default
+  a later release changed, which nobody would otherwise see;
+* neither is said for a setting a layer ABOVE the file supplies.
+
+**What still refuses, and why each survives.** A row with NO `dflt` and no value
+anywhere still stops the start with `STS-CORE-0002` (`floorVerdict()` answers
+`refuse`) — a value that must be supplied, a required secret being the example;
+there is none today, and the rule keeps the door for one. A value somebody DID
+set that the console would refuse still stops the start with `STS-CORE-0108`,
+in every layer, the defaults file included: the floor is beneath the files, not
+a repair of them. An `env/defaults.js` that is PRESENT and does not load stops
+the start with `STS-CORE-0179`, for the reason an unloadable `CONFIG_FILE` does
+(`STS-CORE-0001`): whatever it meant to say is unknown. **And the maintainer's
+mistake the old refusal existed for is caught before an image is built**:
+`tests/config_defaults_layer.js` fails while `env/defaults.js` and the table
+disagree in either direction — a row missing, a value different, a derived row
+present, a key the table does not know. That is cheaper than the first start
+after the mistake, which is where it used to be caught.
+
+**`process.exit(1)` rather than a throw** in each refusal, because a throw out
+of a require lands as a stack trace whose top frame is node's module loader and
+the reason ends up three screens above where anybody looks.
+
+**The appconfig layer is TWO FILES unioned**: `env/defaults.js` carries a
+default for every non-derived row, and the file `CONFIG_FILE` names is merged
+over it key by key with the operator's value winning. So an operator's file
+can never be incomplete — only smaller — which is what lets a config file that
+is NOT this service's still load every module here (the parent project's
+in-process Kerberos jobs point `CONFIG_FILE` at the TEST suite's config, which
+carries `logLevel` and nothing else of ours).
 
 **`env/defaults.js` IS GENERATED AND MUST NOT BE HAND-EDITED.** `node
 env/generate_defaults.js` writes it from the `dflt` column. Two copies of a
 default is one copy that will be wrong, and wrong in the quietest way — the
 service running on one value while the console, the OpenAPI document's
-`default` property and `docs/configuration.md`'s table all report the other.
+`default` property and `docs/v1.2.x/configuration.md`'s table all report the other.
 That generator
 neutralises `process.exit` for the length of its own `require` of this module,
-because regenerating the file is the one moment when an incomplete
-`env/defaults.js` is EXPECTED; the bypass is in the build tool and deliberately
-not a flag here, since a flag in the service is a flag somebody can leave on.
+because a row being added may be half-written when it runs; the bypass is in the
+build tool and deliberately not a flag here, since a flag in the service is a
+flag somebody can leave on.
 
 **3q. THE RUNTIME OVERRIDE LAYER IS DURABLE SINCE 2026-08-27, AND IT IS STILL
 ONE LAYER.** `setOverrideStore()` is an inverted hook filled by
@@ -3892,7 +4752,7 @@ that is easy to miss: a store told only about writes would still hold a cleared
 override and would put it back on the next start, which is worse than no reset at
 all.
 
-**THERE IS STILL NO SIXTH LAYER**, and the reason is `applyPersistedOverrides()`:
+**THE STORE IS NOT A SEVENTH LAYER**, and the reason is `applyPersistedOverrides()`:
 saved values are put back through the same `setOverride()` path a caller uses, so
 what comes out of the store is a layer-1 runtime override and nothing else. The
 ordering above is untouched, and an environment variable still does NOT beat a
@@ -3964,7 +4824,7 @@ with `CONFIG_FILE` pointing at the TEST suite's config.
 `app.js` or `spnego.js` needs it; missing, the failure is `Cannot find module
 './config'` before any test has run. **IT NEEDS `env/` AS A WHOLE DIRECTORY
 TOO**, and that line is in place over there since the 2026-08-28 repair (see
-`docs/parent-project-migration.md`): this module requires `env/defaults.js` by
+`docs/v1.2.x/parent-project-migration.md`): this module requires `env/defaults.js` by
 absolute path off the package root whatever `CONFIG_FILE` says, so narrowing the
 copy to the one file a job names puts every in-process job back to dying at load
 with `Cannot find module` naming a file the operator never mentioned.
@@ -4023,6 +4883,16 @@ with `Cannot find module` naming a file the operator never mentioned.
    functions. A throw is logged (STS-OAUTH-0978) and never undoes the
    revocation; introspection still refuses the token.
 
+   **`setEndedGrantCheck()` (#1590, 2026-12-16) IS A FOURTH.** `isRevoked()`
+   asks it whether the grant a jti was minted under was revoked, so every door
+   of the cell that refuses a revoked token refuses every token of a revoked
+   grant. `oauth-oidc/grant_management.ts` fills it when it
+   loads, and requires this file, so a require from here closes a cycle; and
+   the two slots above are told of a revocation, where this one is a question
+   about a token nobody has revoked yet. It answers true only for a grant
+   known to be revoked, never for one that is absent. Unfilled it would fail
+   open, so `protocol_stack.ts` does not start without it.
+
    **ITS ONE OBSERVER SLOT NOW CARRIES THREE KINDS OF EVENT, AND THAT IS NOT A
    SIXTH HOOK.** `setUserObserver()` is still one slot filled by one module at
    its require time; what changed is that `ldap_server.js` is offered an `event`
@@ -4077,12 +4947,16 @@ with `Cannot find module` naming a file the operator never mentioned.
      the ticket asked for a per-process one: the store is replicated, so a
      delete on the leader reaches every process, and a per-process job would
      journal one delete per process (`cluster/CLAUDE.md`'s job table).
-   - **`oauth2.maxRevokedJtis` (100,000 per realm) bounds it at insert**
-     (`makeRoomForRevocation()`): the expired revocations go first, free;
-     only when there are none is the one whose token expires SOONEST
-     forgotten — the shortest window in which a revoked token works again —
-     with an undated one last, and `STS-OAUTH-0787` logged at most once a
-     minute. `tests/revoked_jti_expiry.js` holds all three.
+   - **`oauth2.maxRevokedJtis` (100,000 per realm) is checked at insert**
+     (`makeRoomForRevocation()`): the EXPIRED revocations are dropped, free,
+     at most once a minute per realm and process, so a mass revocation does
+     not walk the register per insert. **Since #2372 (ASVS 5.0.0 8.3.2) an
+     unexpired revocation is never forgotten**: until then the one whose
+     token expired soonest was, so a role taken from a large group could
+     make earlier revoked tokens valid again. With none expired the register
+     grows past the cap, `STS-OAUTH-1024` at most once a minute, and every
+     revocation goes at its token's expiry; `STS-OAUTH-0787` is retired.
+     `tests/revoked_jti_expiry.js` holds all of it.
    - **THE TOKEN REGISTER IS INDEXED BY PERSON (#766, 2026-10-20).**
      `holdsLiveIssuance()`, asked before every CAEP token-claims-change,
      walked every record of the realm (up to `MAX_TOKENS`) — 9% of a request
@@ -4141,7 +5015,22 @@ with `Cannot find module` naming a file the operator never mentioned.
    application on the session they held was on neither. Its `method` is
    `existing session`. `report/sources.ts`'s `authActivity` keeps its own
    four-action list and does not include it. The sign-in
-   screen calls the refusal line; it does not call `audit()` itself. A door
+   screen calls the refusal line; it does not call `audit()` itself.
+   **SO DOES EVERY OTHER DOOR THAT NAMES A PERSON (rcbj, 2026-11-16).**
+   Until then the sign-in screen was the refusal line's only caller, so a
+   person's Authentication attempts tab listed no refused password grant,
+   RFC 7523 or 7522 assertion, WS-Trust credential, Kerberos request, LDAP
+   bind or certificate — a remote PEP refused an RFC 7523 token for an hour
+   showed only its successes. Each now writes the row once, at one place:
+   `OAuth2Server.refusedAttempt()` at the token endpoint (an assertion's
+   claimed `sub`, read unverified, for the row only); `WsTrust.authenticate()`;
+   `krb5_kdc.js`'s `errorReply()` for every coded refusal naming a client
+   principal; `ldap_server.js`'s `auditLdap()` for a refused
+   `directory.bind`; `GET /tls/sign-in` and a handshake refused on
+   revocation, where the certificate names a person; SPNEGO's terminal
+   refusal where the ticket named one. A federation partner's assertion and
+   a wallet's presentation that were refused name nobody here and write
+   nothing. `tests/user_activity_every_mechanism.js` holds each. A door
    that knows its protocol's identifier passes it as `application` — a
    Kerberos service principal, an LDAP bind DN, a client-certificate
    subject, a WS-Trust AppliesTo, a SPIFFE ID, a SCIM bearer token's
@@ -4174,11 +5063,15 @@ with `Cannot find module` naming a file the operator never mentioned.
    deliberately NOT `sessionOf()`: that function deletes an expired session as
    it finds it, and an observer that quietly ended sessions while reporting on
    them would be changing the thing it describes.
-   **Its sibling `setActorSessionResolver()` (#561)** names the SESSION the
-   actor acted as, which `recordHttp()` puts in `detail.sessionId` — only
-   where it names one, which is where a browser holds several signed-in
-   accounts (`authn/CLAUDE.md`), so a row is otherwise unchanged. The same
-   contract: no side effects, never throws. `admin_stats.js`'s
+   **Its sibling `setActorSessionResolver()` (#561, #1332)** names the
+   stable sid the actor acted as, whatever `authn.multipleAccounts` says.
+   `record()` attaches `detail.sessionId` when the caller did not and
+   there is room under the twelve detail keys; a full detail is left
+   alone, and a caller-supplied `sessionId` is kept (a sign-out names the
+   ended session). `recordHttp()` records it even when `apiCaller` is
+   set: the token's subject and the browser's session are different
+   facts. The same contract: no side effects, never throws.
+   `admin_stats.js`'s
    `recordAccountChoice()` and `accountChoiceCounts()` are those account
    sets' counters (`merge: 'own'`, `scimCounts`' reason).
 
@@ -4256,7 +5149,7 @@ with `Cannot find module` naming a file the operator never mentioned.
    LDAP result code, a KRB-ERROR, a gRPC status, a SOAP fault, a failed outbound
    request, a store that cannot be written, a startup refusal — has a code
    `STS-<SUBSYSTEM>-<NNNN>` in the ONE table in `common/error_codes.js`,
-   organised by protocol subsystem or major component. `docs/error-codes.md` is
+   organised by protocol subsystem or major component. `docs/v1.2.x/error-codes.md` is
    generated from it. It goes on the audit row (`errorCode`, filterable at
    `/admin/audit?code=` and `GET /admin-api/audit?code=`) and at the front of a
    log line. It is never in a response body, header or redirect, and **it
@@ -4496,10 +5389,11 @@ with `Cannot find module` naming a file the operator never mentioned.
    `uniqueMember` and `memberUid` exactly as the console's member list does —
    `memberUid` holds a bare name and the other two hold a DN, and treating them
    alike is how every `posixGroup` membership silently stops reaching a token.
-   It reports BOTH directions (`via` for the group's own attributes,
-   `viaMemberOf` for the person's claim) and applies neither, because which one
-   a token believes is `groups.claimFromMemberOf` and that is a policy. Same
-   split as `oauth2_bcp.js` and `oauth2.js`. **An entry is not required**: a
+   It reports the groups that LIST the person, each with `via` naming the
+   attributes that did; the person's own `memberOf` is believed nowhere since
+   #1622 (rcbj, 2026-12-19), save a cell projection's, which its home wrote
+   (`ldap/CLAUDE.md`, *The back-links*, rule 7), and `groups.claimFromMemberOf`
+   is retired and ignored. **An entry is not required**: a
    group listing a DN nothing is stored at is a dangling member from the group's
    side and is still the group saying so.
 
@@ -4518,6 +5412,29 @@ with `Cannot find module` naming a file the operator never mentioned.
    with the same name is not a multi-valued attribute — it is a relying party
    reading the first and silently seeing one group where the person is in four,
    the exact defect `samlAttributes()`'s dedup filter exists to prevent.
+
+   **PAST `groups.claimMaxBytes` THE CLAIM IS REFERENCED, NEVER CUT (#2247,
+   ASVS 5.0.0 4.2.5).** A person in a few hundred groups got an access token
+   over the 8 KiB most servers accept in a header (16 KiB for Node.js), and
+   every API they called answered 431. The cap (4096 bytes of the values'
+   JSON by default, about 150 names; `0` is no cap) applies to the
+   `access_token` and `id_token` sets only, and past it the claim is replaced
+   by OpenID Connect Core section 5.6.2's `_claim_names` / `_claim_sources`
+   (source `sts-groups`, no `access_token` member) pointing at the realm's
+   `/oauth2/groups`, which `oauth2.ts` answers as a signed JWT for the
+   presented access token's subject. A shorter list was rejected because a
+   relying party would branch on somebody being in fewer groups than they
+   are. **UserInfo and both SAML assertions are not capped**: a response
+   body, a POST or SOAP body, never a header, and SAML has no reference to
+   attributes held elsewhere. **The cut is `overage()`, run by
+   `admin_stats.js`'s `jwtClaims()` AFTER every layer and the release
+   filter, and only on the array this layer produced** — the same object,
+   compared by identity — so a typed claim or ticked attribute of the same
+   name is never cut. A context with no `base_url` (the console's preview,
+   a WS-Trust JWT) is left whole, because there is nowhere to point; and
+   `oauth2.ts` MERGES a Claims Provider's `_claim_names` into the ID Token
+   rather than assigning it (`mergeClaimSources()`), which would drop this
+   reference.
 
    **CARRYING A GROUP IS NOT GRANTING ONE.** No endpoint here reads this claim
    and nothing decides anything on one, which is the same distinction this
@@ -4918,9 +5835,10 @@ with `Cannot find module` naming a file the operator never mentioned.
    `ldap_server.js` IMMEDIATELY AFTER `setDirectory()` — the earliest moment
    there is a container, and the reason it cannot live in that file's `seed()`,
    which builds the tree and does not know this schema. It is seeded ONLY WHERE
-   THE IDENTIFIER IS FREE (`spiffe_registry.js`'s rule: an operator who deleted
-   one meant it). And `applications.seedInternal` turns it off, restart-only
-   because this runs once at require time.
+   THE IDENTIFIER IS FREE, so an entry that is already there — an operator's
+   edit of its redirect URIs, secret or scopes — is left as it is. And
+   `applications.seedInternal` turns seeding off. It does not make the names
+   deletable. It is restart-only because this runs once at require time.
 
    **THERE ARE THREE OF THEM SINCE 2026-09-06, AND TWO OF THEM ARE NOW
    LOAD-BEARING RATHER THAN DESCRIPTIVE.** `sts-user-portal` joined the pair,
@@ -4936,10 +5854,15 @@ with `Cannot find module` naming a file the operator never mentioned.
 
    Four consequences worth knowing before editing one of these rows:
 
-   * **DELETING ONE TAKES ITS SURFACE OFFLINE UNTIL A RESTART**, with a refusal
-     that names the entry rather than a redirect into a flow that cannot
-     complete. That is the seeding rule (*an operator who deleted one meant
-     it*) finally having an observable consequence.
+   * **DELETING ONE IS REFUSED (STS-REG-0380, #1393).** Forgetting it through
+     the console or the management API, deleting or renaming its directory
+     entry, or taking `appIdentifier` off the entry, would take the surface
+     it names offline. Redirect URIs, the secret, scopes and the other
+     attributes can still be changed, and withdrawing its dynamic
+     registration leaves the entry. An entry that is not there — seeding
+     was off, or a directory restored from before it was seeded — is still
+     the absence the flow refuses. `sts-debugger-api` is not one of these;
+     a start still removes a seeded copy of that retired name.
    * **`realmScope` decides where each is seeded**, and each answer is argued
      on its own row. All three are in EVERY realm by now: the portal's because
      `/portal` reads the ambient realm's session; the console's since
@@ -5628,11 +6551,31 @@ reads.
   here: the first is an audience and not a privilege, the second has a grant of
   its own (`oauthDelegatedPermission`, rule 3s).
 * **Every other scope**, in PRODUCT only (`mode.grantsUndeclaredScopes()`): a
-  client with a list gets what it lists; a client with none gets the documented
-  default — OIDC Core's six and the caller's `defaults` (the authorization
-  server passes this realm's OpenID4VCI scopes; GNAP passes none). That is RFC
-  6749 section 3.3's pre-defined default, and the alternative ("nothing without
-  a list") breaks every plain OpenID Connect client.
+  client with a list gets what it lists; a client with none gets the default
+  `oauth2.undeclaredClientScopes` chooses — RFC 6749 section 3.3's
+  pre-defined default. **`openid` alone since 1.2.0 (#1589, rcbj
+  2026-11-24, option 1: ASVS 5.0.0 10.4.11's strict reading).** The old
+  default — OIDC Core's six, `offline_access` among them, and the caller's
+  `defaults` (the authorization server passes this realm's OpenID4VCI
+  scopes; GNAP passes none) — is `legacy`, and gave every self-registered
+  client that named no `scope` refresh tokens outliving the session.
+  `identity` sits between: the identity scopes and `bound_key`, never
+  `offline_access` nor the caller's. `openid` stays in every one, so a plain
+  OpenID Connect client still signs in without declaring it.
+
+  **THE COMPATIBILITY STEP IS AN UPGRADE SCRIPT, NOT A STARTUP MIGRATION.**
+  `postgres/upgrade-1.1.0.sql` and its MariaDB twin store `legacy` in the
+  default realm's `sts_appconfig` row (every realm's fallback) where the
+  store holds any application and no value — the `xacml.pepAuthentication`
+  step's pattern. The service itself cannot tell an upgraded store from a
+  fresh one without a marker, and a value written at every start would
+  either pin a fresh install or pin it after its first self-registered
+  client; a script runs exactly once, on an upgrade. Whether each client
+  declares scopes is not read: the attribute may be sealed. `/admin/mode`
+  reports `declared-scopes` with a `waived` row (ASVS 5.0.0 10.4.11) while
+  the value is not `openid`, and `admin_views.ts`'s
+  `applicationObservedState()` answers `undeclaredClientScopes` so a
+  client's OAuth tab names the set it gets.
 
 **`declares()` IS THE RESOURCE SERVERS' QUESTION.** `/admin-api`
 (`declaredAdminScopes()`, `STS-API-0123`), SCIM (`STS-SCIM-0079`) and Shared
@@ -6455,6 +7398,12 @@ never loaded the XACML family has no decider installed and every call answers
 Kerberos jobs and the remote PEP container a SMALLER service rather than a
 broken one.
 
+A second slot on the same leaf, `setConditionalAccess`, is filled by
+`conditional-access/ca_service.ts` at that same point (#1396). Empty, the
+role answer is unchanged. It is asked on the three role shortcuts, on a
+development-mode throw from the role PEP, and on the PEP's own answer. A
+preview is not asked. It only narrows an allow.
+
 ### It is the one register a USER, a GROUP and an APPLICATION are all in
 
 `delegation.js` records what an application DID; `app_permissions.ts` configures
@@ -6820,6 +7769,69 @@ The test asserts that rather than leaving the missing negative to be noticed: it
 checks the catalogue still describes `EVERYBODY` as the DEFAULT requirement, so
 that anybody who gives it a `holds()` that can answer false fails there.
 
+## 3dg. Dynamic selectable roles (#1072, rcbj's decisions of 2026-11-20)
+
+A role is held one of two ways (`roles.js`, DYNAMIC SELECTABLE ROLES):
+`static`, membership as it always was, or `dynamic-selectable`, a role
+NOBODY holds — offered at sign-in to each person its own XACML policy
+permits (`xacml/role_eligibility.ts`, `xacml/CLAUDE.md`) and held for that
+sign-in's application only when chosen (`authn/CLAUDE.md`, *THE ROLE STEP*).
+It is still a role: its permissions, application, display name and
+description are the ones every role has, so nothing about what a role DOES
+is duplicated.
+
+* **A dynamic role has no members** (decision 1): making one with members
+  dynamic, adding a member, a conferring client, a console or native role,
+  and one only applications hold are refused (STS-XACML-0303–0309).
+  `configuredRolesOf()` never counts a member on a dynamic role, so an
+  `ldapmodify` cannot make one held.
+* **The effective role set** is `configuredRolesOf()` plus the session's
+  choice, read through `setSelectionReader()` (rule 3e: `roles.js` is a leaf
+  and `authn/role_selection.ts` requires it, so a require from here closes a
+  cycle; and the answer needs the session and the PDP). **Empty is nobody's
+  choice.** The context carries `sessionId` and `selectionApplications`
+  — THE APPLICATION THE SIGN-IN WAS FOR, and nothing else (the review of
+  2026-11-23): the client an OAuth token is issued to, never the resource
+  an access token is for, whose own sign-in may have chosen otherwise; with
+  no client, the caller's application or the assertion's audience (the
+  service provider or relying party signed in to). `resolvedRoleClaims()`
+  and `narrowScope()` ask it the same way. `applications` still decides
+  where an application's own role is carried (#310). The callers that pass
+  a session: the roles claim (`admin_stats.js`'s `resolvedRoleClaims()`,
+  from `oauth2.ts`'s `customClaimContext()` and the two SAML builders'
+  SessionIndex), the role PEP (`asked.session`) and `narrowScope()`
+  (`context.sessionId`).
+* **A grant with no browser in it reads no session's choice** (decision 5):
+  `oauth2.ts`'s `NO_ROLE_SELECTION_GRANTS` — the password grant, token
+  exchange and Native SSO, the two assertion grants, the device grant, CIBA
+  — and a refresh descending from one (`origin_grant`), through
+  `selectionSessionOf()`; UserInfo asks the token register's
+  `grantOfJti()`, which answers a refresh by its `originGrant` (the
+  refresh token's `grant_type`, recorded since 2026-11-23), and reads a
+  refresh with none recorded as a grant with no browser — safe, since it
+  may descend from the device grant or CIBA. The session id still goes on those tokens for `sid` and
+  the sign-out's revocation. WS-Trust, Kerberos and LDAP pass none.
+* **A required role refuses a flow with no browser** (decision 5):
+  `authn/role_selection.ts`'s `noBrowserRefusal()` (STS-XACML-0332),
+  asked at the token endpoint's issuance check, the RST handler, the AS
+  and TGS exchanges and both LDAP binds. A flow naming no application (a
+  bind, a TGT, `/tls/sign-in`) is asked about the realm-wide required
+  roles; `role_eligibility.ts`'s `requiredFor()` is the one answer, the
+  same the role step's offer gives.
+* **Single sign-on owes a required role's choice**: `authn.roleChoiceOwed()`
+  (`role_selection.ts`'s `owedFor()`) is a force-login at the authorization
+  endpoint, both SAML 2.0 doors, SAML 1.1 and both WS-Federation doors, and
+  `interaction_required` / NoPassive where the request forbids asking
+  (STS-XACML-0333).
+* **Every name for an application is its registry identifier**
+  (`role_eligibility.ts`'s `applicationOf()`): the offer, the decision, the
+  rows the step records and every reader, so a client_id, entityID or
+  service principal that is not the identifier names the same choice.
+* **`roles.dynamicSelection`**, with `appDynamicRoleSelection` overriding it,
+  turns the box, the offer, the requirement and the carrying off together
+  (`role_eligibility.ts`'s `selectionOn()`; `selectedFor()` asks it per
+  application).
+
 ## `setId` IS THE THIRD THING THE TOKEN REGISTRY IS TOLD OUT OF BAND (2026-09-05)
 
 `recordJwt()` keeps three facts that are on no token as a claim, and all three
@@ -7065,6 +8077,125 @@ window the timer shortens anyway. **The same change fixed two sentences on that
 page that had been false since the keystore landed** — `regeneratedEveryStart`
 was the constant `true`, and the warning that makes handing a private key to a
 browser defensible said these keys die with the process. Both are computed now.
+
+### THE KEYS IN MEMORY (ASVS 5.0.0 11.7.2, 2026-11-30)
+
+rcbj approved four measures; `memory_protection.ts`'s header argues the
+first two and `keystore.js`'s blocks the rest. What a maintainer needs:
+
+* **THE SECURE HEAP IS A RESTART FLAG, RIDING ON `process_memory.ts`'S
+  RE-EXEC.** `reexecWithHeapLimit()` restarts the front process once with
+  whichever of the heap limit, `--secure-heap=<keys.secureHeapBytes>
+  --secure-heap-min=64` and RLIMIT_CORE 0 is due (the last through `/bin/sh
+  -c 'ulimit -c 0 && exec "$@"'`, the same pid); none due, no restart. A
+  worker thread inherits `execArgv` and shares the process's OpenSSL, so one
+  flag covers it (measured). **OpenSSL 3 does not fall back to the ordinary
+  heap when the arena is full: the next private key does not PARSE** (a 64
+  KiB arena refused its 72nd RSA-2048 key), which is why the default is 64
+  MiB, the per-process job warns at 80 % (`STS-KEYS-0250`) and the size is
+  an operator's setting. **mlock may be refused and node goes on** (it
+  prints only "Unable to memory map openssl secure heap."), so the state is
+  read from the KERNEL — `VmLck` in `/proc/self/status` at least the arena
+  (`heapState()`): `locked`, `unlocked` (`STS-KEYS-0252`, the fix named) or
+  `off`, never inferred from the limit. The compose files and the
+  deployments set memlock to 128 MiB. `server.js`'s `announce()` says what
+  the process has (`STS-KEYS-0249`, `STS-KEYS-0251`, `STS-KEYS-0252`);
+  nothing here stops a start.
+* **KeyObjects.** `kek`, `previousKek`, `cellKek` and `previousCellKek` are
+  secret KeyObjects from `heldKek()` (a KMS or HSM handle as it is); every
+  DEK record's `key` is one from `crypto.dekKeyObject()`, which zeroes the
+  bytes it was made from; `crypto.js` hands the KEK to HKDF without a copy,
+  and copies a key's bytes out only where an algorithm built in JavaScript
+  needs them (AES-SIV, the DEK as a wrap's plaintext, a KMS adapter's
+  `wrap()`), zeroing the copy at once. `ephemeralKek()` answers HEX made for
+  the one message to a worker. The keyed-digest cache compares a KeyObject
+  input BY IDENTITY and keeps no copy of the KEK's bytes.
+* **The signing material holds no PEM text.** `storedFor()` zeroes the
+  decrypted buffer and keeps NOTHING of the blob (it is the caller's for its
+  turn); `privateMaterialFor()` answers from `entry.parsed` first and parses
+  only on a miss; `privateKeyPem` on the parsed record, the XML key and an
+  RSA standby entry is a getter (`pemOnRead()`) that exports the KeyObject in
+  the stored PEM's own encoding, so node-forge gets the text it always got
+  and nothing keeps it. `purgeFor()` zeroes the raw bytes a library needs —
+  post-quantum private keys, the BBS secret key, the refresh-token secrets,
+  a signer group's post-quantum half, a raw standby key — every reader of
+  which copies them at its call (`wipeParsed()`). `keyHolding()` reports how
+  each key is held, for `tests/key_memory_protection.js`.
+* **A DEK unused for `keys.dataKeyIdleS` is dropped** (`evictIdleDeks()`:
+  `key` null, `evicted` true, the record kept) and unwrapped or derived again
+  synchronously at its next use (`dekFor()`, `currentDek()`,
+  `rehydrateDek()`). Every job's question "is it held" reads `dekHeld()`,
+  which counts a dropped key, and `currentDek(…, peek)` answers which key is
+  current without bringing one back, so eviction changes no rotation,
+  re-encryption or destruction decision. Never dropped: a KMS- or
+  HSM-wrapped DEK (a network call to unwrap, and seal and open are
+  synchronous), one awaiting its wrap or re-wrap, and the keyed digest key.
+  The per-process job `keys.memory-residency` and `noteDekUse()` at use run
+  the sweep.
+
+* **The certificate authority's tier keys hold no PEM text either (#2361).**
+  Every hierarchy this process holds passes `ObservedPkiMap.set()` in
+  `keystore.js`, which keeps a COPY whose tiers (the Root, each
+  Intermediate, each Issuing CA) carry `privateKeyPem` and
+  `altPrivateKeyPem` as non-enumerable getters over a KeyObject — or, where
+  exporting it would not give back the stored text exactly (an ML-DSA
+  alternative key OpenSSL writes in another form, every composite, which no
+  OpenSSL reads), over the DER bytes with everything around the base64 kept
+  verbatim — the final "\n" included, which the first cut lost so that no
+  such key rebuilt (#2369's review); an HSM reference (#2351) is kept as it
+  is. Every arm is checked against the stored text before it is trusted,
+  in `heldKeyText()`, which `pemOnRead()` uses too. A held tier carries its
+  KeyObject as non-enumerable `privateKeyObject`, and `pki_revocation.js`
+  signs a CRL or an OCSP answer from it without making a PEM. `pki.js`'s
+  `saveRow()` drops the composed `tiers` view before it stores a row (an old
+  row's `tiers` are held like the others until then).
+  **KeyObjects, not decryption per use**: every reader is a library taking
+  a PEM, so unsealing per certificate, CRL and OCSP answer would make MORE
+  strings, and development mode has nothing to seal under. **The cost is
+  that a copy of a held tier carries no key**: a copy that needs one names
+  the members (`pki.js`'s `withTierKeys()` for a renewed tier,
+  `lendTierKeys()` for `issuers()`), and the store's seal, the pki channel
+  and the fork-time seed are handed `keystore.pkiPlain()`, made for that
+  write. `pkiKeyHolding()` reports each tier key's holding for
+  `tests/ca_key_memory.js`. `keystore.deserialise()` and the sets
+  `helpers.plainKeySet()` and development mode's generation build hold their
+  main and XML keys the same way (`pemOnRead()`, exported).
+* **And since #2361's follow-up the tier keys are SEALED between uses.**
+  `keystore.js`'s `heldTier()` seals each key's DER (`crypto.sealInMemory()`,
+  AES-256-GCM under a per-process random key held as a secret KeyObject; each
+  worker thread makes its own) and keeps the PEM's shape so the getter still
+  answers the stored text byte for byte. **A signer takes a LEASE, never the
+  getter**: `leaseTierKey(tier, name)` answers a KeyObject (classical) or a
+  DER Buffer the caller zeroes with `release()` (post-quantum, composite),
+  or the value as it is (an HSM reference); `x509.js` and `key_material.js`
+  take either, `pki.js`'s `issueSigned()` leases for every certificate, and
+  `pki_revocation.js`'s `signingKeyOf()` for every CRL and OCSP answer. An
+  unsealed key is kept `keys.caKeyIdleS` (60 s, 0 = every use) and dropped at
+  use or by `keys.memory-residency` (`evictIdleCaKeys()`); a DER lease is
+  always a COPY, so an eviction never zeroes bytes a signature holds. Asking
+  whether a key is there is `tierKeyPresent()` / `tierKeySealed()`, which
+  unseal nothing; a renewed tier carries the sealed record
+  (`carryTierKey()`). **Where a PEM is still made**: the store row is built
+  as bytes (`pkiJsonBytes()`, zeroed once sealed) except on a merge with
+  another node's row, which reads it back as text; a channel message carries
+  PEM BYTES (`pkiPlain(row, { bytes: true })`) that both ends zero
+  (`wipePkiPlain()`); the getter itself (the Workbench, an export, an old
+  reader); and a row read from the store at start. `caKeyResidency()` and
+  `pkiKeyHolding()` (`sealed`, `unsealed`) report it.
+
+**What is NOT converted**: the workbench's authored objects, a pinned
+signer's key and the SSH certificate authorities in the same `pki.js` row
+(not tiers of the hierarchy), and the PEM text the channels carry for their
+one message — still strings, named in `key-management.md`.
+
+**What is still resident, and is said on every surface**: the KEK (unless
+it is in a KMS or an HSM — opt-in, so 11.7.2 is Partial for it, rcbj's
+decision), the KeyObjects' own bytes until they are collected (released, not
+wiped), a KMS-wrapped DEK, a secret KeyObject (node's allocation, not the
+secure heap), **and the key set `shared` holds for the request pool's key
+channel**, which is the plaintext blob in every mode — moving it to
+ciphertext is a change to the channel, not to this holder, and was left out
+of this change.
 
 ### A SHARED BLOB NAMES THE KEY, NOT WHAT THE KEY CURRENTLY PUBLISHES (2026-09-11)
 
@@ -7404,6 +8535,15 @@ them — so it would have carried all five while the comment claimed otherwise. 
 peer marked `optional: true` is not installed automatically, which is what the
 prose actually describes.
 
+**Since #2647 P4 the packages that PERFORM cryptography for this file are
+loaded by `crypto.js`'s door, not here** — the three KMS and Key Vault keys
+SDKs, node-vault (one client for the KV store, the login and Transit, built
+there and kept here) and `pkcs11js` — and every call on them is a `crypto.js`
+function (`crypto_impl/door_kek.js`; `common/crypto_impl/CLAUDE.md` has the
+split). The loading is as lazy and as optional as it was, `setSdkLoader()`
+reaches both halves, and a missing package is still this file's sentence
+(`STS-KEYS-0045`). The secret managers' SDKs compute nothing and stay here.
+
 **They are not hand-rolled over REST**, which was the first instinct and the
 wrong one: signing an AWS request is SigV4, and the failure mode of getting it
 subtly wrong is a service that cannot read its own signing key on a Tuesday. The
@@ -7570,7 +8710,7 @@ KEYS* block; what a caller needs:
   week. **A DEK of this process's own scope that will not unwrap at START is
   fatal** (`STS-KEYS-0091`), for the signing key's reason.
 
-`docs/encryption-at-rest.md` is the operator-facing half.
+`docs/v1.2.x/encryption-at-rest.md` is the operator-facing half.
 
 ### A START'S UNWRAPS GO TOGETHER, OVER KEPT CONNECTIONS (#639, 2026-10-15)
 
@@ -7641,15 +8781,21 @@ built at 23b-ii beside the signing rotation. What a maintainer needs:
   `secrets.PREVIOUS_KEK`, restart-only) is read at start beside the new key; a
   service DEK that unwraps only under it is re-wrapped and its row written
   (`rewrapRotated()`, `STS-KEYS-0096`). A start with only the new key over rows
-  wrapped under the old refuses (`STS-KEYS-0091`). **Cell keys are not covered**
-  — a rotated cell key has no previous-key descriptor yet.
+  wrapped under the old refuses (`STS-KEYS-0091`). **A cell key is rotated the
+  same way since #2220**: `keys.previousCellKek*` (`secrets.PREVIOUS_CELL_KEK`,
+  no fallback, refused without a cell key, `STS-CELL-0213`) is read beside the
+  new cell key, and `unwrapWithRotation()` tries each scope's OWN previous key
+  — the service key's for `service`, the cell key's for this cell's scope.
 * **THE DIGEST KEY.** `keyedDigest()` (the cell routing index, a cell locator's
   tag) was HKDF of the KEK, so a rotated KEK would have changed every digest.
   Where DEKs are stored it is one random key of its own, class `keyed-digest`
   in the service scope's default-realm row, FIRST WRITER WINS in the merge
   (`ensureDigestKey()` at start, `pruneDigestKeys()` for the loser), and never
   rotated, superseded or destroyed. Where DEKs are derived the KEK-derived key
-  is kept — nothing a digest names outlives the process there.
+  is kept — nothing a digest names outlives the process there. **Not rotating
+  it is a decision (#2220), not a gap**: it is a blind-index key, every digest
+  it makes is stored and looked up again, and a new key would orphan all of
+  them; the KEK it is wrapped under rotates instead (`keystore.js` argues it).
 * **THE HMAC KEY EACH LABEL DERIVES IS KEPT (#760, 2026-10-20)**, beside the
   input it came from (the digest key, or the KEK's bytes), which is compared
   on every call: HKDF ran per digest, and the minted store asks one for every
@@ -7689,6 +8835,51 @@ built at 23b-ii beside the signing rotation. What a maintainer needs:
     re-encryption job re-seals what the index finds and destroys nothing,
     and the count job records nothing.
 
+### Encryptions per data key (ASVS 5.0.0 11.3.4, #2321, 2026-11-30)
+
+**AES-GCM with a random 96-bit IV is bounded at 2^32 invocations per key
+(NIST SP 800-38D 8.3), and rcbj asked for the data keys to be rotated on use
+as well as age.** `keystore.js`'s *ENCRYPTIONS PER DATA KEY* block is the
+argument; what a maintainer needs:
+
+* **THE COUNT IS A MEMBER OF THE KEY'S OWN DATA-KEY ROW, `reserved`, ADDED TO
+  UNDER THE ROW'S LOCK.** No new table and no schema change: `writeDekRow()`'s
+  merge (`mergeKeys()`, `FOR UPDATE`) reads the stored total and writes it
+  plus what this process asks (`asksOf()`, `applyAsks()`), so blocks never
+  overlap and none is lost; the grant is the block `(stored, stored + ask]`
+  (`grantAsks()`). A store with no merge (`ldif`) has one process. The row's
+  change replicates as every data-key row does, and `adoptDekRow()` and
+  `unionDekRows()` only ever raise `reserved`. **A `cluster_counters` advance
+  was the obvious primitive and is not one**: it is a raise-to, not an add,
+  so two processes reserving from one reading would overlap and undercount.
+* **A SEAL TAKES ONE ENCRYPTION FROM WHAT THIS PROCESS HOLDS**
+  (`sealingDek()`, in `seal()`, `sealRow()` and `reseal()`): a block (the
+  creator of a key holds its first), else an advance of at most 64 (or a
+  sixty-fourth of the bound) charged to the next reservation; otherwise it is
+  refused, `STS-KEYS-0245`, and `seal()` answers null with
+  `sealWasRefused()` true. **A refusal must not lose a value**: the minted
+  flush puts the key back on the journal and asks for a flush once the
+  reservation lands (`deferredForEncryptions()`, a promise, never a timer);
+  `directory_codec.sealAttributes()` THROWS, so the directory write fails
+  whole and is retried. The directory flush, the bulk import, a cell
+  conversion and the re-encryption pass reserve what they are about to seal
+  first (`ensureDek()`'s `count`, `reserveEncryptions()`,
+  `reserveForSlots()`). A new bulk sealer owes the same.
+* **THE ROTATION IS THE SCHEDULER'S**: past three quarters of the bound the
+  reserving process queues `keys.data-key-usage-rotate` through
+  `requestRun()` (one queued run whatever asks, lazily required, because
+  `data_key_rotation.ts` requires `helpers`, which requires the keystore),
+  and the job also runs hourly. It is on wherever data keys are stored,
+  whatever `keys.dataKeyRotationDays` says.
+* **A DERIVED KEY** is counted in its process, which seals under the shared
+  one only its share (the bound over the processes that could derive it) and
+  then under one derived for it alone: the id's context gains a generation and
+  the process's tag, and `dekFor()` derives it from the id. `chooseActive()`
+  never picks a derived key; `derivedHere` is this process's.
+* **AES-SIV keys and the digest key are not bound** (`usageBounded()`).
+
+`tests/data_key_usage.js` holds it.
+
 ### WHAT THE CONSOLE AND THE API SHOW AND DO (#391 P5)
 
 rcbj's P5 list: the KEK provider (never the key), every DEK's id, scope,
@@ -7722,9 +8913,52 @@ forms go through one `dataKeysAction()` with FOUR acts (`ACTIONS`):
   version anyway. The job is `keys.kek-rotate-now` (manual only). A KEK READ
   into the process is refused (`STS-KEYS-0104`, with the previousKek* way to
   do it): its successor is bytes an operator supplies, and this service never
-  writes a KEK. A KMS that refuses (the deployments here grant use, not
-  rotation, and rotate on the KMS's own schedule) fails the run
-  (`STS-KEYS-0105`), audited `keys.kek-rotate`.
+  writes a KEK. A KMS that refuses (an identity granted use and not
+  rotation; the deployments here grant both since 2026-11-30 — `deploy/*`'s
+  `kek_rotation_grant`, and `openbao/read-only.hcl`'s `…/rotate` on a store
+  whose policy was declared since) fails the run
+  (`STS-KEYS-0105`), audited `keys.kek-rotate`. The daily `keys.kek-age` job
+  does that rotation once `keys.kekMaxAgeDays` has passed since this process
+  first saw the current key. The default is 365 (ASVS 5.0.0 13.3.4, rcbj
+  2026-11-30); 0 turns the job off and leaves the rotation to an operator. A key read into the process, and a PKCS#11
+  key, are not rotated: the run logs `STS-KEYS-0219` and leaves the key. The
+  first sight starts the clock, and a successful rotation starts it again.
+* **ANY ROTATION RESTARTS THE CLOCK, WHOEVER MADE IT (2026-11-30, rcbj on
+  PR #2347).** Before the age job rotates, it asks `keystore.kekLastRotated()`,
+  which asks the handle's `lastRotated()`: Transit's latest version's
+  creation time (`GET keys/<name>`), AWS's newest `RotationDate` from
+  `ListKeyRotations` or the key's `CreationDate`, Cloud KMS's primary
+  `createTime`, Key Vault's current `createdOn` — each normalised by
+  `secrets.instantOf()`. Younger than the age: the clock restarts from that
+  date, nothing is rotated and nothing logged — so another node or cell, the
+  KMS's own schedule or an operator is never followed by a second rotation,
+  and an AWS cell whose fingerprint never changes (the key ID is fixed) stops
+  logging `STS-KEYS-0219` once a sibling has rotated. A read that throws is
+  `STS-KEYS-0221` and the job rotates as due. **An AWS multi-region REPLICA
+  is rotated, and asked, through its PRIMARY** (`primaryOf()`: described
+  each time, because the primary can move; a client per primary region;
+  `STS-KEYS-0220` when the replica names no primary), and its creation date
+  is the primary's, not the replica's. The manual `keys.kek-rotate-now`
+  asks nothing: an operator asked for a rotation.
+* **AND NEVER A SECOND ROTATION (the review of #2347).** The job asks
+  `keystore.kekRotationFacts()` (the handle's `rotationFacts()`): the last
+  rotation as above, a rotation IN PROGRESS (AWS's `GetKeyRotationStatus`
+  `OnDemandRotationStartDate`; on-demand is asynchronous and
+  ListKeyRotations lists only finished ones), and the KMS's OWN schedule in
+  days (AWS `KeyRotationEnabled` + `RotationPeriodInDays`, Cloud KMS
+  `rotationPeriod` while `nextRotationTime` is set, Key Vault's rotation
+  policy `Rotate` action, Transit `auto_rotate_period`; `secrets.
+  periodDaysOf()` reads the four spellings). In progress: restart from its
+  start. A schedule no longer than `keys.kekMaxAgeDays`: never rotate,
+  restart from the last rotation, `leftToProvider` on the answer — the
+  default on every cloud deployment here, all yearly. A schedule that cannot
+  be read is `STS-KEYS-0222` and treated as none. AWS's `ConflictException`
+  on `RotateKeyOnDemand` comes back `inProgress` through `rotateKek()` and
+  restarts the clock, never 0219. And the due date is the age plus
+  `kekDueJitterMs()`, 0–72 h from a SHA-256 of `cells.id` and the realm,
+  so cells sharing one key are not due together. `STS-KEYS-0220` (a replica
+  naming no primary) is logged by `primaryOf()` itself, since the job's line
+  carries 0219/0221.
 * **`key.kmsKey`** is the KMS key's NAME (its handle's label). A KMS key has
   no bytes this process could show, which is why it is safe to print.
 
@@ -7825,6 +9059,278 @@ GCM is not. Its strength is still 256-bit AES; say so wherever it is offered.
 * **A derived (development) DEK is always GCM**: nothing persists there, so
   nothing would be gained.
 
+### KEYS IN A HARDWARE SECURITY MODULE: `pkcs11` (#1955 P8, 2026-11-20)
+
+**Two features on one engine, rcbj's D6 ("both").** `keys.kekProvider=pkcs11`
+is a fifth KMS-shaped provider; `keys.signingKeyStore=pkcs11` (per realm,
+off by default) makes a realm's classical signing keys in the token. The
+engine is `crypto_impl/pkcs11.js` (sessions, mechanisms, `C_Sign`), reached
+only through `crypto.js` section 19; `secrets.js` owns the provider, the PIN,
+the RFC 7512 URIs and the per-thread token cache, and since #2647 P4 asks
+`crypto.js`'s door to load the binding and to find, wrap, unwrap and close
+on a token (`crypto_impl/door_kek.js`); `helpers.js` decides where a
+realm's keys are made. An ML-DSA key is generated and used in the token only
+when the module offers `CKM_ML_DSA` and `CKM_ML_DSA_KEY_PAIR_GEN` (PKCS#11
+3.2). SoftHSM 2 and the YubiHSM 2 do not, so that signature stays in software,
+and the realm's published post-quantum set is made in software either way.
+SLH-DSA has no mechanism here. `docs/v1.2.x/hsm.md` is the operator half.
+
+* **THE KEK IS A HANDLE, LIKE TRANSIT'S.** `wrap()` / `unwrap()` in the HSM,
+  stored as `$dekkms$1$pkcs11$<b64url token=…;object=…>$<tag>.<…>`. The TAG
+  names the mechanism and its own version — `g1` CKM_AES_GCM with the DEK's
+  AAD, `k1` CKM_AES_KEY_WRAP_PAD through `C_WrapKey` (SoftHSM2 offers KWP for
+  wrap only, not `C_Encrypt` — measured), `y1` the YubiHSM's
+  CKM_YUBICO_AES_CCM_WRAP (its module offers neither of the others; Yubico's
+  `util_pkcs11.c`). `k1` and `y1` carry SHA-256 of the AAD inside what they
+  wrap, the Azure RSA rule. The unwrap reads the tag, never the setting, so
+  `keys.pkcs11Mechanism` changes only new wraps. **No `rotate()`**: a PKCS#11
+  key has no versions; a new key is `keys.previousKek*`.
+* **THE CELL KEY MAY BE ONE TOO**, alone of the KMS providers
+  (`servesCellKek`): `keystore.js`'s `readCellKey()` now takes a handle and
+  refuses one naming the service key's HSM key (`STS-CELL-0012`). The four
+  cloud KMS keys still may not — nothing asked, and it was not tested.
+* **THE PIN IS A SECRET** (`PKCS11_PIN`, read through `read()`), never a
+  setting; a JSON object of PINs by token label serves the previous key on
+  another HSM. A URI's `pin-value` / `pin-source` is refused.
+* **SESSIONS ARE PER THREAD, POOLED, AND RECONNECT ONCE.** A request worker
+  is a `worker_threads` Worker and loads the binding itself; C_Initialize is
+  process-wide, so ALREADY_INITIALIZED and USER_ALREADY_LOGGED_IN are
+  expected. One operation per session (Init and the call must not
+  interleave). A device-class error drops the pool and, for a lost device,
+  finalizes and initializes again; the operation runs once more, else
+  `STS-KEYS-0201`. **A key is held as the template that finds it**, not its
+  handle: SoftHSM2 answered CKR_OBJECT_HANDLE_INVALID after its last session
+  closed (the login went with it), so the handle is found again whenever the
+  token's `generation` moved. No timer anywhere. **A re-initialisation is the
+  MODULE's, not the token's** (the P8 follow-up): C_Finalize ends every
+  session of every token on it, so it is made once for all of them
+  (`reinitializeEntry()`), after the operations of this thread holding its
+  sessions drain, with the module's `epoch` moved so a session from before
+  is forgotten — never closed (its handle may name a new session) nor lent
+  again — and `open` never reset while sessions are lent.
+  CKR_CRYPTOKI_NOT_INITIALIZED skips C_Finalize: another thread did it, and
+  finalizing again would end the sessions that thread just opened. **And
+  the threads tell each other** (`outageChannel()`): a thread that
+  initialised the module again posts on a BroadcastChannel named for the
+  module's path — every thread hears it, no plumbing through the pool — and
+  the others move their epoch and do not finalize for an outage met on a
+  session opened before it (`tests/pkcs11_signing.js` N). **And the
+  reconnect is SINGLE-FLIGHT PER PROCESS** (rcbj, 2026-11-23: "fix it").
+  The message's flight time left two threads that met one outage in the
+  same instant each finalizing the module, the second after the first had
+  reconnected, so the first's retry failed (`STS-KEYS-0201`) — a spurious
+  failed signature or decryption during an outage. The race was between
+  JavaScript threads (the front and the request workers, each with its own
+  binding and pool), not libuv's pool. Now a SharedArrayBuffer made by the
+  first thread to load `crypto_impl/pkcs11.js` (the front, at `crypto.js`'s
+  require, before any worker starts) reaches every Worker through
+  `worker_threads.setEnvironmentData()`, which a new Worker inherits — no
+  plumbing through the pool. Per module path it holds a lock and a
+  GENERATION; a session remembers the generation it was opened under. A
+  thread that must re-initialise takes the lock (`Atomics.waitAsync`, a
+  ref'd message port holding its loop open for the wait); if the generation
+  moved since its session was opened another thread reconnected, and it
+  adopts that result instead of finalizing; otherwise it re-initialises and
+  moves the generation. A holder that never lets go is taken over after
+  30 s (`STS-KEYS-0213`); the blocking door waits at most 2 s
+  (`Atomics.wait`) and is refused `STS-KEYS-0212` past it.
+  `tests/pkcs11_reconnect.js` holds it: two worker threads meeting one
+  outage finalize once and both sign after it (fake module and SoftHSM2).
+* **A SIGNING KEY IN THE HSM TRAVELS WHERE A PEM TRAVELS.** Its "PEM" is a
+  reference, `pkcs11-key:v1:<b64url {token, id, kty, crv, bits}>` — what
+  `export()` answers and what `keystore.js` seals — and `privateKeyFrom()`
+  turns it back into the key object through the token this thread holds
+  (`setPkcs11KeyResolver()`, filled by `secrets.js` at load: `crypto.js` may
+  not require it back). The object answers `type`, `asymmetricKeyType` and
+  `asymmetricKeyDetails` like a KeyObject, so the key set, its generations,
+  the pool's key channel and the store needed no change, and **no schema
+  change** (none was needed; it was written while develop was 1.1.1, a
+  patch release). Every signing door asks `isHsmKey()`
+  first: `signJws()` (jsonwebtoken's framing kept exactly — through
+  `classicalSigningInput()`, or a throwaway key of the same kind whose
+  signature is discarded), `signJwsAsync()` (`C_SignAsync`), `signXml()` (the
+  general engine with a signer, RSA included), `signQueryString()`, a
+  self-signed certificate. **Anything else fails closed** — node refuses the
+  reference, a JWK export is `STS-KEYS-0206`.
+* **AND THEY DECRYPT, BECAUSE THE CODE MODELS NO KEY SEPARATION** (the P8
+  follow-up): `ownRsaDecryptionKeys()` IS the realm's RSA signing keys (XML
+  Encryption for a SAML EncryptedID, an RFC 7522 encrypted assertion, a
+  WS-Trust request; a JWE assertion's RSA-OAEP), and `assertion_grant.js`'s
+  ECDH-ES candidates ARE its curve keys. So an RSA pair is made with
+  CKA_DECRYPT and a NIST-curve pair with CKA_DERIVE, and every private-key
+  decryption in `crypto.js` goes through `rsaPrivateDecrypt()` and
+  `ecdhSecret()` (XML key transport and agreement, JWE `unwrapCek()`);
+  `decryptJweCompactAsync()` makes the HSM's part off the loop
+  (`hsmPrecomputed`). **PKCS#1 v1.5 is never asked of an HSM key**: OpenSSL's
+  implicit rejection is what makes it safe here, and a module has none.
+  SoftHSM2 2.6 does OAEP over SHA-1 only (measured): SHA-256 is
+  `STS-KEYS-0207`. A key made by the first cut (CKA_SIGN alone) answers
+  CKR_KEY_FUNCTION_NOT_PERMITTED, which is `STS-KEYS-0208` with the rotation
+  that replaces it; its attributes are not widened from here.
+* **WHERE THE KEYS ARE MADE IS `helpers.js`'s `hsmSigning()`**: refused
+  (`STS-KEYS-0206`), never quietly software, where the keystore does not
+  persist (each start would leave objects in the token) or no token is open
+  (`keys.signingKeyToken`, opened in every process by `keystore.start()`
+  before a set is read). The RS256, XML and curve keys the module makes; a
+  curve it answers "not supported" for (`STS-KEYS-0207`, Ed448 on SoftHSM2)
+  is made in software, logged, and `hsmKeyReport()` says so — as it does of
+  every post-quantum key it made in software (#2220 and #2637 put some in
+  the token, below). `prepareKeySet()` and
+  a rotation's `mintStandbyKey()` generate off the loop
+  (`C_GenerateKeyPairAsync`). Signer-group, pinned and credential-signer keys
+  stay software.
+* **A COMPOSITE IN THE TOKEN IS TWO KEYS UNDER ONE REFERENCE (#2637,
+  `keys.pkcs11CompositeKeys`, off by default).** ML-DSA-87-ES384 and
+  ML-DSA-65-ES384 only — the realm's published key (`helpers.js`'s
+  `pqCompositeInHsm()`) and a composite CA key (`pki.js`'s
+  `compositeCaKeyPair()`). No mechanism signs a composite, so `crypto.js`
+  (*Composite keys in the HSM*) signs the ML-DSA half over M' with the Label
+  as its context and the P-384 half over SHA-384(M') in the token, both at
+  once, and `pq_jose.compositeFromHalves()` assembles the draft's bytes; the
+  M' and Label are `pq_jose.js`'s, and the published key is
+  `pqc_x509.js`'s SPKI. **The reference is still `pkcs11-key:v1:`**, with
+  `alg` the composite's NAME, `id` both CKA_IDs and a `composite` member
+  `{ml, trad, pub}` — `pub` the SHA-256 of the composite public key, so a
+  resolution that finds two halves not made together refuses
+  (`STS-KEYS-0293`) instead of signing. **One string holds both halves, so
+  every write of it is atomic**: the keystore blob, a rotation's
+  `promoteGenerations()` (the row replaced whole) and the CA tier row — no
+  reader sees one new half and one old. A half missing is `STS-KEYS-0292`;
+  a second half that cannot be made destroys the first (`STS-KEYS-0294`,
+  `destroyById()`). **THE CONTEXT STRING IS THE GATE** (`STS-KEYS-0291`):
+  PKCS#11 3.2's `CK_SIGN_ADDITIONAL_CONTEXT` holds a pointer, pkcs11js 2.1.7
+  has no parameter type for it, and SoftHSM 2.6 has no ML-DSA, so with the
+  shipped binding a composite is made in software and an ML-DSA signature
+  with a context is refused before C_SignInit — never made without it. The
+  engine passes it only through a binding that declares
+  `CK_PARAMS_SIGN_ADDITIONAL_CONTEXT`; `tests/tools/fake-pkcs11.js` is the
+  one that does today (`tests/pkcs11_composite.js`).
+* **EVERY DOOR OFF THE EVENT LOOP (the P8 follow-up, 2026-11-23).** rcbj:
+  "I do not want this activity to block the main event loop." Until then the
+  synchronous doors either waited on the token there
+  (`keys.pkcs11SynchronousSign` on) or refused (`STS-KEYS-0209`, the
+  default) — so a realm with its keys in the HSM issued no access token
+  through `signJwt()`, and its SAML assertions went out UNSIGNED
+  (`buildSamlAssertion()` answers a failed signature with the assertion
+  unsigned, STS-SAML-0023). Now each synchronous door has a twin,
+  `crypto.js`'s `…OffLoop()` (section 19, *Every door off the event loop*),
+  and every service caller with a realm key awaits the twin:
+  - **for a software key the twin IS the synchronous door**, called and
+    resolved: the same bytes, in the same order, an await the only change.
+    Not `signJwsAsync()` / `signJwtAsync()`, which put a software RSA or
+    curve key on libuv — a different road their own callers chose;
+  - **a signature is deferred**: the door runs with `hsmDeferred`, which
+    records the octets C_Sign would get and answers a unique placeholder;
+    C_SignAsync signs them and the signature replaces the placeholder — an
+    XML SignatureValue (outside SignedInfo, so nothing signed changes), a
+    certificate's signature (re-encoded). The engine is our own
+    `xmldsig.signXml()`, never xml-crypto, so the `Id="_0"` trap does not
+    arise and the reference is the one `signXml()` already resolves;
+  - **a decryption is a pass**: the door runs with `hsmPass` set, the first
+    ask it has no answer for is recorded and the pass abandoned, the answer
+    is fetched off the loop, and the door runs again. Answers are keyed by
+    the ask (key, parameters, bytes), never by position. A door that cannot
+    run twice — `wstrust.handleRst()` records and consumes on its way — has
+    its decryption run ahead over an opened copy (`hsmAnswersFor()`), and
+    then runs once with the answers in hand (`withHsmAnswers()`);
+  - **a synchronous API tests read stays**, with an `…Async` twin the
+    service calls (`buildSamlAssertion()`, `metadataFor()`,
+    `signPublishedDocument()`, `buildToken()`); `handleRst()` takes the
+    twin only where `helpers.keysInHsm()`, so a software realm's RSTR is
+    built in the same tick as ever.
+  The setting keeps its meaning, the opt-in to BLOCKING calls, and now
+  covers C_Decrypt and C_DeriveKey as well as C_Sign: off, a blocking call
+  — a synchronous door, or a module with no asynchronous call — refuses
+  `STS-KEYS-0209`; no service door takes that road with a realm key. The
+  doors are listed in the PR of the follow-up and in `docs/v1.2.x/hsm.md`.
+  **AND THE CALLS PKCS11JS HAS NO ASYNCHRONOUS FORM FOR ARE A THREAD'S**
+  (`crypto_impl/pkcs11_thread.js`, one per loaded module per thread that
+  loaded it): C_OpenSession and C_Login, C_FindObjects*, C_GetAttributeValue,
+  every C_*Init, the `k1` wrap's session object, C_Finalize / C_Initialize.
+  PKCS#11 sessions and handles are the process's, so the session it opens is
+  the one C_SignAsync runs on here. Prewarming was the alternative and was
+  refused: the refresh after an outage is still made on some turn of the
+  loop, and eager sessions could exhaust a YubiHSM 2's sixteen at start. A
+  test's fake has no file to load in a thread and is called in place.
+  `tests/pkcs11_signing.js` K20 records every call the serving thread's
+  binding gets on SoftHSM2 and holds the list to the `…Async` ones,
+  including a thread's first use of a key: the resolver is synchronous by
+  design, so the references are resolved AHEAD through the control thread
+  (`crypto.resolveHsmKeysAsync()`, the same resolver slot asked with
+  `{ async: true }`) at the keystore's start, for every stored realm, and in
+  `helpers.prepareKeySet()` for a realm first met later (E2, K20). A
+  reference adopted after both — a rotation another node made — is still
+  resolved in place, once. What stays on the loop is the start
+  (`connect()`) and the blocking opt-in, which takes an idle session or the token's one blocking
+  session — never one past `maxSessions` + 1. Key GENERATION is asynchronous
+  through `prepareKeySet()` and a rotation; the synchronous `makeStsKeys()`
+  road still generates in place, for a set nobody prepared (`app.js`
+  prepares the request's realm first).
+* **THE CERTIFICATE AUTHORITY'S KEYS GO IN THE TOKEN BY DEFAULT (ASVS
+  5.0.0 13.3.3, 2026-11-30).** `pki.caKeysInHsm` (`auto` | `on` | `off`,
+  per process): `auto` makes every NEW Root, Intermediate and Issuing CA key
+  in `keys.signingKeyToken`'s token where this process holds it and the
+  keystore persists (`pki.js`'s `caKeysInHsm()`, `caKeyPair()`), and in
+  software otherwise, so an install with no HSM is unchanged; `on` refuses
+  a CA build without it (`STS-PKI-0313`, logged by `caKeyPair()` too);
+  a process with a token configured that still makes them in software says
+  so once (`STS-PKI-0314`). Made `signOnly` (`pkcs11.js`'s
+  `keyPairPlan()`: CKA_DECRYPT, CKA_UNWRAP, CKA_DERIVE and CKA_SIGN_RECOVER
+  written false — a CA key decrypts
+  nothing, unlike the realm's keys above). Post-quantum, composite and the
+  hybrid alternative keys, and a kind the module cannot make, stay in
+  software (`STS-PKI-0314`). The tier row holds the reference where the PEM
+  was, so the row seals, merges and travels unchanged. **Every CA signature
+  goes through one slot**: x509.js's `setExternalSigner()` (rule 3e, filled
+  by `pki.js` at load, through `crypto.js`'s `x509SetExternalSigner()` since
+  #2647 P3) catches a key it does not hold in `signBytes()` and
+  `issueCertificate()` and hands the TBS octets to
+  `crypto.hsmX509SignatureAsync()`, which resolves the reference off the
+  loop and signs with C_SignAsync; `pki_revocation.js`'s `signCrl()` and
+  `signOcspResponse()` take the same road for an HSM key, with the
+  algorithm `signingParamsFor()` would have picked. **A key already held
+  is never moved by the setting**: the operator's act is
+  `rekey-ca-into-hsm` (`admin-ui/pki_admin.ts`), the existing re-key of the
+  tier — reissue, rebuild the branch, replace the Root — run only when
+  `rekeyIntoHsmProblem()` finds the new key would be in the token
+  (`STS-PKI-0315`, `0316`), and **with each tier's own key and alternative
+  algorithm** (`none` where it has none; the merger's review of #2351):
+  left absent the alternative is `pki.alternativeKeyAlgorithm`'s, and a
+  classical branch would have gained a hybrid key nobody chose. **A
+  superseded CA key object is destroyed in the token by `pki.hsm-key-destroy`
+  (#2354)** once no CA holds it, `pki.hsmKeyDestroyGraceDays` (30) have passed
+  since the job first saw it so, and the last certificate over it has expired
+  — `pki.js`'s *A superseded CA key in the HSM is destroyed after a grace
+  period* argues each condition. The register is the SERVICE row's
+  `hsmCaKeys` by CKA_ID: a key is entered when `issueCaTier()` makes it,
+  outside the caller's unit (the object exists whether or not the build is
+  rolled back), and every run enters each key a CA holds; `pki_merge.js`'s
+  `mergeHsmCaKeys()` never forgets an entry until it records its
+  destruction. The act is `crypto.js`'s `destroyHsmKeyAsync()` (every object
+  under the CKA_ID, both pairs of a composite, off the loop; the resolver
+  slot asked `tokenOnly`). Realm signing keys are not touched. Importing a software key (C_CreateObject) is
+  deliberately not offered. A cluster needs the same token on every node.
+  `tests/pki_ca_keys_hsm.js` holds it to the fake module and SoftHSM2.
+* **LIBUV'S THREAD POOL.** The asynchronous pkcs11js calls run on libuv's
+  pool — one per process, shared by the front thread and every request
+  worker, and by scrypt and post-quantum signing (`pq_native.js`). A call
+  holds a pool thread as long as the token takes and its session as long as
+  the call, so at most `keys.pkcs11Sessions` × (1 + `workers.requestCount`
+  + `workers.surfaceCount`) run at once; where that reaches
+  `UV_THREADPOOL_SIZE` (node's 4, compose's 32) `secrets.js` warns at start
+  (`STS-KEYS-0210`, front process) with the size that leaves room. A
+  request worker's loop is no more held than the front's: the same doors,
+  the same pool.
+* **Measured on SoftHSM2** (2 CPUs): RS256 ~0.7–0.95 ms per signature in
+  place (0.47 ms in software), ES256 ~0.05 ms in place or 200 at once off the
+  loop, a SAML signature ~1.2 ms, an XML OAEP decryption ~0.2 ms; off the
+  loop, `docs/v1.2.x/hsm.md` gives the figures `tests/pkcs11_signing.js` H3
+  measures. `docs/v1.2.x/hsm.md` gives the YubiHSM's cost and the EC-key
+  advice. `tests/pkcs11_kek.js` and `tests/pkcs11_signing.js` hold both
+  features to a fake module and to SoftHSM2 — K holds every door to a fake
+  whose asynchronous calls settle late and whose blocking ones throw; no
+  real YubiHSM 2 has been run.
+
 ### `storeReport()`: THE SAME MODULE ANSWERING A MONITORING QUESTION (2026-09-12)
 
 `describe()` says where a secret is configured to come from. **`storeReport()`
@@ -7874,9 +9380,8 @@ by hand.** So this builds a hierarchy and issues from it.
 
 **IT IS A LEAF (rule 3).** It registers no route, so its position in the require
 order is not a position. It requires `config`, `crypto`, `keystore`, `realms`,
-`error_codes`, `cluster/cluster_capabilities`, `pkijs` and four vendored modules
-(`x509.js`, `key_material.js`, `pqc_x509.js`, `pqc.js`) — none of which requires it
-back — and it is read by `oauth-oidc/assertion_grant.js`,
+`error_codes`, `cluster/cluster_capabilities`, `pkijs` and the algorithm
+registry — none of which requires it back — and it is read by `oauth-oidc/assertion_grant.js`,
 `admin-ui/pki_admin.ts`, `admin-ui/crypto_metadata.ts` and `mgmt-api`. **It
 makes a logger of its own rather than requiring `helpers.js`**, for
 `keystore.js`'s reason one file along: it sits on the token endpoint's path
@@ -7893,6 +9398,27 @@ what is true of THIS service: which three tiers, which realm they belong to,
 where the private keys live, that a leaf is a SIGNING certificate, and what a
 path check must refuse.
 
+**SINCE #2647 P3 (2026-12-11) THE MECHANISM IS REACHED THROUGH `crypto.js`,
+AND THERE IS NO "PKI LAYER".** This module, `pki_revocation.js` and
+`pki_authoring.ts` used to require `x509.js`, `key_material.js`, `pqc.js` and
+`pqc_x509.js` themselves and call pkijs's `sign()` and `verify()` on their own
+CRLs, OCSP responses and PKCS#10 requests — the one place outside the crypto
+layer allowed to. They require no engine now but the algorithm registry (pure
+data): every engine function they use is `crypto.js`'s, named for its engine
+(`x509IssueCertificate()`, `x509VerifyChain()`, `x509SignBytes()`,
+`keyMaterialGenerateKeyPair()`, `pqcX509DecodeSpki()`, ...), every table too
+(`X509_EKU_OIDS`, `KEY_MATERIAL_KEY_ALGS`, `PQC_X509_COMPOSITE_ALGS`, ...),
+and pkijs's methods are `pkijsSignCrl()`, `pkijsSignOcspResponse()`,
+`pkijsVerifyCrl()` and `pkijsVerifyCertificationRequest()`. Each is a
+forwarder in `crypto_impl/door_pki.js` to the same engine function with the
+same arguments, so nothing an engine computes changed. **The external
+signer's slot is still filled by this module at load** — through
+`crypto.x509SetExternalSigner()` — rather than by `crypto.js`, which could
+fill it but would do so earlier and in every process; P3 changed no WHEN.
+pkijs is still required here, to build and read structures, which #2647's
+rule 3 allows; its cryptographic methods are not called here.
+`tests/crypto_object_methods.js` holds both halves.
+
 The three tiers are that module's own `root-ca`, `intermediate-ca` and
 `issuing-ca` **PROFILES** rather than a table here, so a change to what an
 Intermediate CA IS reaches this service and that project's page together.
@@ -7905,11 +9431,135 @@ reason.
 for the process, and an Issuing CA under each for every use case: `jose`,
 `xml`, `assertions`, `spiffe`, and (since 2026-09-13) `pep-tls`, `acme`, `est`,
 `scep` and `tls-client` under a realm, `tls` under the process. (This sentence put `spiffe` under the
-process for two days after the paragraph below moved it.) **Every key pair this
+process for two days after the paragraph below moved it.) **Every X.509 key pair this
 service generates is a leaf of it**, so an
 operator installs one anchor and it covers the main port, LDAPS 636, the
 debugger listener and every token, assertion and signed document this service
 issues.
+
+### OpenSSH user certificates are a separate CA (#1955 P3)
+
+The realm's OpenSSH user CA is not an X.509 tier and is not signed by the
+service Root. It has its own classical key in the realm's sealed PKI row
+(the first classical name in `pki.sshUserCaAlgorithms`, or `ssh-ed25519`),
+and `pki_merge.js` merges the CA first-writer-wins and its issued serials by
+union. `ssh-mldsa-65` is a second member, `sshUserCaPqc`, kept off the
+default `GET /pki/ssh-user-ca` line: OpenSSH defines no post-quantum
+signature, so that line stays classical. Its own line is published at the
+same path with `?algorithm=ssh-mldsa-65` (404 `STS-PKI-0298` when the realm
+has none), never concatenated onto the classical one, so a server built to
+verify ML-DSA has a key to trust. `pki.sshUserCaPqcOnly` signs a new
+certificate with the ML-DSA authority alone and REFUSES (`STS-PKI-0297`)
+when there is none, the way `openpgp.pqcOnly` and `webauthn.pqcOnly` refuse:
+until 2026-11-23 it fell back to a classical certificate without a word.
+`pki.sshUserCaPqcAlongsideClassical` issues both certificates. The two
+switches refuse together (`STS-PKI-0296`).
+`ssh_user_ca.ts` issues only for a caller's UID, or a group of theirs that
+`pki.sshGroupPrincipals` names (none by default, and never one named like a
+person's uid or a system account, STS-SSHCA-0002), asks XACML once per
+requested principal with its kind (`uid`/`group`), and records the token
+subject as owner of each serial. The Account API's issue operation requires
+recent authentication, honours `pki.personSelfService` and the existing
+per-person/address rate limits; revocation checks that same token subject
+and updates the KRL. The three SSH operations take `ssh:certificate` as
+well as `account:manage` (`AccountOperationRow.scopes`).
+
+**THE ISSUED SERIALS LEFT THE PKI ROW (the #1955 review):** a register of
+their own, `ssh_issued.ts` (`ssh_user_ca.issued`, per realm, on demand,
+global tier, a row expiring with its certificate), indexed by owner, key
+and revoked. Every issuance used to rewrite every serial the realm had
+issued. `pki.js` reads the register first and the row's `sshIssued` second
+for a serial, a key's certificates, a person's list and the KRL, so what was
+issued before is still listed and revocable; nothing new goes on the row. A
+revocation of a row-held serial refreshes the PKI row first.
+
+**HARDWARE TOKENS ON THE PERSON'S ENTRY, THE MASTER (#2051, rcbj
+2026-11-23).** `token_entries.ts` owns `stsHardwareToken`, `stsOathToken`
+and `stsYubiOtpToken` (OIDs 1001-1003), one JSON value per token, never a
+secret. `hardware_tokens.ts` (`put()`), `oath_tokens.ts` and
+`yubiotp_store.ts` (each `put()`) write the holder's entry FIRST and then
+their store, which is an index; a row whose entry write failed is marked
+`entrySync: 'pending'` (`e:pending`), and `hardware-tokens.entries` writes
+it again — its first run in a process the backfill of every row with a
+holder. **Change-driven, through `entry_observer.ts`, the mechanism the
+SSH and S/MIME kinds share**: a foreign write REMOVING a value updates that
+entry's index row (`entryRemoved()`: a hardware token's credentials of the
+person dropped, an OATH or YubiKey OTP token retired) and one ADDING or
+CHANGING a value is put back to what the index holds for the person
+(`entryValueFor()`), or taken off, and audited (STS-HWTOKEN-0017). The
+manual job `hardware-tokens.rebuild-index` rewrites the register, the
+inventories' assigned and retired rows and `yubiotp.publicIds` from the
+entries' holders (`holdersAsync()`, paged) — recovery after a restore,
+never the upkeep. An unassigned import
+has no person and keeps its sealed seed in the inventory until assigned or
+claimed. The directory is a rule 3e slot, `token_entries.setDirectory()`,
+filled by `ldap/ldap_server.js`, for the reason `ssh_issued.ts`'s is.
+STS-HWTOKEN-0014 (a partial slot), 0015 (an entry not written), 0016 (the
+jobs could not read).
+
+**AND ON THE HOLDER'S ENTRY (#2050, rcbj 2026-11-23: S/MIME and SSH user
+certificates are mapped to the person).** A person's live certificates are
+in `stsSshUserCertificate` (OID 1000), one JSON value each with the
+OpenSSH text, written at issuance once the register kept the row, taken
+off at revocation (a person's, an administrator's, a lost key's through
+`revokeSshUserKeyAsync()`) and at expiry. **The entry is the master and
+the register its index** (rcbj: "Be consistent. The user objects need to
+contain the master copy of the credential data."), kept right by
+`entry_observer.ts`: every write of a person's entry, through
+`noteAccountChange()`, hands the attribute's values before and after to
+`ssh_issued.entryChanged()`. A value removed by another door IS a
+revocation (the CA's path, audited with the writer); a value added or
+changed that is not exactly what the CA issued that person, live and
+unrevoked, is taken off again (STS-SSHCA-0009) — a revocation is
+permanent and only the CA issues. The entry first, then the index, as for
+every kind; the module's own writes are flagged and ignored by its
+handler. The `ssh-user-ca.entries` job (cluster, per realm, five minutes,
+in every cell) writes `pending` rows onto their entries and takes expired
+ones off. A row's `entry` marker (`held`/`pending`/`gone`) is the entry's
+state, and a `held` or `pending` row outlives its certificate by a day so
+the job sees it expire. Its first run in a process is the BACKFILL (from 1.0.0 on): rows
+written before #2050 and the PKI row's `sshIssued` members, copied into the
+register with their revocation, are marked and then projected; idempotent,
+and bounded because a certificate lives an hour at most. The directory is a
+rule 3e slot, `ssh_issued.setDirectory()`, filled by `ldap/ldap_server.js`:
+the register is built at the credential libraries, long before 21, and a
+require the other way would drag the `/admin/ldap/*` pages forward. A
+process that does not hold the person's entry (another cell's) answers
+`absent` and marks nothing `gone`. `userSMIMECertificate` is declared on
+the person by the same change and read through `Credential.smimeCertificate`
+(`openpgp_keys.ts`'s `person()`), and its observer handler takes off a
+value that holds no certificate (STS-OPENPGP-0034); `DomainMap.valuesOf()` reads an attribute
+under its RFC 4522 `;binary` spelling first and its plain one after. Both
+are listed beside the stored certificates in `GET /admin-api/users/
+certificates` (`smimeCertificates`, `sshCertificates`) and on the person's
+console page. STS-SSHCA-0006 (a partial slot), 0007 (an entry not brought
+in step), 0008 (the job could not read or record), 0009 (a value refused),
+0010 (a removal's revocation failed); STS-LDAP-0224/0225 (a handler
+refused, a handler threw).
+**WHO DID IT, FOR EVERY DOOR**: the observer's change carries the writer —
+an LDAP add, modify or delete's bound DN, else `audit.currentActor()`, the
+one actor model every audit row uses: the management and account APIs'
+token subject (`res.locals.apiCaller`, which the console's `/admin-api`
+calls carry), SCIM's client (`req.scimAuth.principal`), the signed-in user,
+or a scheduler job (`job:<id>`, the source `Scheduler.asJob()` enters
+around every body). A write outside all of them is named `unknown: <door>,
+outside any request or job` on the row, never left blank.
+
+The CA key and KRL are public, `no-store` documents at
+`/pki/ssh-user-ca/{scope}` and `/pki/ssh-user-krl/{scope}`, on the main port
+only: the plain-HTTP revocation listener refuses both (STS-SSHCA-0001),
+since neither is signed by anything a reader already trusts. A relying SSH
+server must configure the first as a trusted user CA and the second as its
+revocation list; publishing either cannot make a server consult it. A lost
+hardware token retires every SSH certificate associated with its key
+fingerprint through the hardware-token retirer. Security-key evidence is
+verified over `authData || SHA-256(challenge)` (the challenge the caller
+gave `ssh-keygen`) through `webauthn_attestation.ts`'s `packed` verifier,
+which decides trust; an `sk-` key without a trusted attestation gets the
+software lifetime. A token is recorded only from a device serial the trusted
+attestation names. A stored PIV-attested certificate earns the same
+hardware-bound lifetime. Lifetimes are `pki.sshSoftwareLifetimeSeconds` and
+`pki.sshHardwareLifetimeSeconds`; extensions `pki.sshUserCertificateExtensions`.
 
 **WHAT REVERSED IS THE SENTENCE BELOW, and what replaced it is not a weaker
 claim.** *IT IS PER REALM* used to be argued here as: a CA shared across realms
@@ -8017,6 +9667,83 @@ algorithm. Both sites go through `signatureForIssuer()` now, which answers the
 stored value when the key can produce it and the right default when it cannot.
 `tests/spiffe_pki.js` guards both, and it is the only place in the service where
 either can be asked.
+
+### A REBUILD RE-MINTS ONLY WHAT IS STILL GOOD (2026-11-16)
+
+**`recertifyUseCase()` re-minted EVERY slot of a register, revoked ones
+included, and that undid revocation.** A slot is a person's or an
+application's TLS client or message-signing certificate, a pinned pair, a
+remote PEP's listener, the realm's own signing-key certificates. A renewal
+(*Renew certificates*, `POST /admin-api/pki/recertify`), a reissue and an
+import each issue a NEW certificate over the key of every slot, and a new
+serial is on no list: a person's certificate revoked for `keyCompromise` came
+back valid from the renewed authority, and a `certificateHold` became a
+certificate nobody had put on hold. `recertifyOrphanedSlots()` — what a
+cluster merge calls for a slot left under an authority the row no longer
+holds (`keystore.onOrphanedCertificates()`) — did the same.
+
+**The rule: a revoked record (any reason, a hold included) and an expired one
+are LEFT AS THEY ARE** — in their slot, under the authority that signed them,
+their serial on the use case's list with its entry (reason and date)
+untouched. One predicate decides it, `pki_merge.js`'s `notReMintable()`,
+asked by `recertifyUseCase()` (through `reMintable()`, and again before each
+signature, since a holder may revoke while the others are signed),
+`recertifyOrphanedSlots()` and the merge's `orphanedSlots()`, so the three
+cannot disagree. A reissue asks BEFORE it supersedes every leaf, because
+after that a revoked certificate and a merely replaced one look alike. The
+answer carries `skipped` (`{ slot, serialHex, why }`), and the log names
+them.
+
+**What keeps the revocation answerable afterwards:**
+
+* **A renewal** keeps the authority and its key, so its CRL and OCSP responder
+  go on answering `revoked` for the serial, which is still in the register.
+* **A reissue** supersedes the old Issuing CA on its Intermediate's list, as it
+  always did; the old authority's own CRL is no longer signed by anybody, and
+  OCSP about a leaf it signed answers `unauthorized`, but the leaf chains to a
+  revoked authority, which every validator that checks refuses.
+* **An import (`importCa()`) now does the same.** It replaced the Issuing CA
+  WITHOUT superseding it, so the old authority stayed valid under the
+  Intermediate and the Root while its CRL address and OCSP responder came to
+  answer for the imported one — a leaf revoked under it was good to every
+  relying party that could no longer ask. The replaced authority now goes on
+  its Intermediate's list as `superseded` (not when the same certificate is
+  imported again).
+* **A branch rebuild** (`build`, `build-scope`) supersedes the old Intermediate
+  at the Root, which is unchanged, so the whole old branch is revoked where it
+  can be asked. It re-certifies only the realm's own keys and re-mints no
+  person's slot (`ssf/service_signals.ts`).
+* **Replacing the Root is the one act after which nothing is answerable for
+  the old tree**: the old Root is a trust anchor nobody can revoke, the new
+  Root signs the `root` list, and no key of the old tree signs anything any
+  more. A relying party still trusting the old Root and checking revocation
+  hard-fails on every old certificate (it cannot verify any list); one that
+  soft-fails accepts them all, a revoked one included. Keeping the replaced
+  authorities' keys to go on signing their lists is the fix, and it is not
+  built: the Root is replaced so that the old one is no longer trusted, and
+  `docs/v1.2.x/pki.md` tells the operator to remove it.
+
+**What is still re-certified whatever was revoked: the realm's own LIVE
+signing keys.** `certifyKeySet()` (a build, a rotation, a start) and
+`certifyPqKeys()` / `certifySignerGroups()` / `certifyStandbyKeys()` certify
+the keys the key set holds, not records — a key the realm still signs with is
+certified from the live authority whether or not an operator revoked an
+earlier certificate over it. Revoking that certificate does not stop the key
+signing; rotating the key (`signing.rotate-now`) does, and retires and revokes
+in the same act. **Except a key whose certificate an ADMINISTRATOR revoked
+(#1392's review):** the console's and `/admin-api`'s `revoke-certificate` of
+a live signer's certificate names the key on the entry (`rotates`,
+`pki_revocation.markRotation()`), and none of those four certifies that
+key again (`revokedForRotation()` in `pki.js`) — it signs, and then
+verifies through its grace, under the certificate that was revoked.
+
+**Unchanged by this, and checked:** a cluster merge never loses a revocation
+(`mergeRevokedList()`, a union, the earlier date winning; only a hold one side
+released goes); a PKI row moves between stores whole (`cell_convert.js`
+copies `sts_keys` byte for byte), so a person re-homed to another cell takes
+nothing and leaves nothing; there is no import of a PKI row from a backup —
+restoring a database from before a revocation is the one way to lose it, and
+that is the operator's restore. `tests/pki_rebuild_keeps_revocations.js`.
 
 ### THE OPENID4VP VERIFIER'S CERTIFICATE, AND A RENEWAL THAT KEEPS A NAME (2026-09-26, #230)
 
@@ -8198,6 +9925,11 @@ was WHEN a node reads it. Two halves close that:
   `unknown` for want of a record. Concurrent questions about one scope share
   the read in flight, because the responder is anonymous and every serial
   nobody issued takes this path. Where the row is not merged it reads nothing.
+* **The listeners' staple (#2254)**: `stapleFor()` builds a request for a
+  listener's leaves and answers it through `answerOcsp()`, so a staple is this
+  responder's answer byte for byte, and `onStatusChange()` tells
+  `tls/ocsp_stapling.ts` of a revocation or a released hold made in this
+  process. `tls/CLAUDE.md` (*OCSP STAPLING*) argues the rest.
 
 The `tls:server` slot itself still holds one node's record, first writer
 wins; the others' serials are `displaced` records in `issuedKeyPairs`. That
@@ -8517,7 +10249,8 @@ ML-DSA keyUsage RFC 9881 permits, and NAME CONSTRAINTS for dNSName, rfc822Name,
 URI, iPAddress and directoryName — a leaf's host-like CN counted as a dNSName when
 it has no SAN at all, a wildcard refused where it reaches into an excluded subtree
 (CVE-2025-61727), unevaluated forms refused where the certificate has a name of
-that form, a malformed constraint refusing the path, and 2^20 comparisons the most
+that form, a malformed constraint refusing the path (an empty dNSName,
+rfc822Name or URI base is not one: it is every name of its form), and 2^20 comparisons the most
 one path may cost. The validity instant is floored to whole seconds. **And
 CERTIFICATE POLICIES, whole (RFC 5280 sections 6.1.3(d)-(f), 6.1.4(a)-(j),
 6.1.5; `pathPolicyOutcome()`)**: the valid_policy_tree, explicit_policy,
@@ -8642,7 +10375,7 @@ Five decisions are in the code and worth knowing before changing it:
   a tier or row from before the field existed, reads the setting.
 
 The size is the cost: about 7 KB per CA certificate and 4.6 KB per leaf with
-ML-DSA-87. `docs/pki.md` says what that does to a TLS handshake and to an
+ML-DSA-87. `docs/v1.2.x/pki.md` says what that does to a TLS handshake and to an
 `x5c` header. CRLs and OCSP responses stay classical, rcbj's decision on
 #68 (2026-09-26): no published profile defines an alternative signature on
 either, so nothing could verify one. `tests/pki_hybrid.js` holds all of it,
@@ -8775,8 +10508,8 @@ The eight XML signers and both query-string signers take `STS.xmlSigner`.
 * **Post-quantum** goes through `signEnveloped()` with an injected
   `pq_jose.sign`, since the vendored file holds the identifiers.
 * **ECDSA** goes through the vendored GENERAL engine with node's `ieee-p1363`
-  r||s (rcbj's D8). `signEnveloped()`'s classical branch is RSA-only forge,
-  and the vendored file is not edited here.
+  r||s (rcbj's D8). `signEnveloped()`'s classical branch is RSA only (on
+  node's OpenSSL since #1615).
 
 `crypto.signQueryString()` gains the same two branches in our own code. The
 XML group's ML-DSA keys get plain certificates of their own (D7), because
@@ -8982,7 +10715,9 @@ the one that would have been missed: a key found on the person's entry, and a
 CERTIFICATE presented in the assertion's `x5c` that this service can see it
 issued. The chain path does not consult the registry at all — that is the point
 of it — so `common/pki.js` puts the answer IN the certificate, as a URI
-subjectAltName of `urn:sts:person:<name>`, and `assertion_grant.js` reads
+subjectAltName of `urn:sts:person:<name>` (a service account's
+`urn:sts:sa:<name>` since #1827, read as the person — *3df*), and
+`assertion_grant.js` reads
 it there. Before people could hold a key pair, *it chains here* and *it may
 assert about somebody* were one sentence; that SAN is what keeps them apart.
 **The name in the certificate stands on its own**, with no entry required: a
@@ -9061,14 +10796,26 @@ holder, to build a list that carries no private key. It asks the directory's
 optional `holdingAny(names)` instead — every person holding any of the two
 issuer declarations or the two `present` attributes, with those raw values, in
 the directory's own order, in one walk (#349's `withAttribute()` under
-`ou=users`, one statement) — and builds each record through `recordOf(...,
-openKeys false)`, which leaves the private keys out altogether rather than
-copying them sealed. The test that makes somebody a row is the old one, applied
-to the same record, so the rows and their order are unchanged; a directory
-without `holdingAny()` is walked the old way, still without an unseal.
-`recordFor()` itself still opens, because its callers — the grant, `clear()`,
-`write()` — need the key or its absence. `tests/certificate_listing_bounds.js`
-holds both.
+`ou=users`, one statement) — and builds each record through `recordOf()`,
+which leaves the private keys out altogether rather than copying them sealed.
+The test that makes somebody a row is the old one, applied to the same record,
+so the rows and their order are unchanged; a directory without `holdingAny()`
+is walked the old way, still without an unseal.
+`tests/certificate_listing_bounds.js` holds both.
+
+**AND NEITHER DOES `recordFor()` (#3038, 2026-12-19; ASVS 5.0.0 11.7.2).** It
+still opened every private key a person held after #352, on the claim that its
+callers needed the key or its absence; none did. The RFC 7523 grant (directly
+and through `issuerFor()`, which the RFC 7522 grant shares) reads the public
+keys and certificates, the person's credentials page reads `privateKeyHeld`,
+and `/admin-api`'s issue, revoke and upload doors only asked whether the person
+exists — they ask `entryExists()` now. So verifying an assertion a person
+signed unsealed every private key that person held, into a request worker, for
+nothing. `keysOf()` and `recordOf()` lost their `openKeys` flag: no reader of a
+person's record opens a seal, and the two places a sealed private value is
+still opened are `write()` and `revoke()`, to learn which key pair it belongs
+to.
+`tests/rfc7523_person_record_opens_nothing.js` holds it.
 
 
 ### THE REALM WATCHER ASKS AND DOES NOT TAKE (2026-09-12)
@@ -9144,7 +10891,18 @@ hand-over still holds; what changed is the storage and the lifecycle.
   and `withdrawnAt`/`withdrawnReason` when revoked here);
   `stsAssertionPrivateKey` / `stsSamlAssertionPrivateKey` hold one value per
   key pair issued here, `{ id, pem }` with the WHOLE VALUE sealed so that
-  `cell_rehome.ts` re-seals it like any other. The seven single-valued
+  `cell_rehome.ts` re-seals it like any other. **NO VERSION WRITES THEM SINCE
+  #3036 (2026-12-19; ASVS 5.0.0 11.1.1)**: a person's generated private half
+  is handed over once and NOT stored, which is what
+  `docs/v1.2.x/key-management.md`'s *Who may hold a key* always said —
+  nothing read the kept copy back for use. A value an earlier version stored STAYS until
+  its key pair is revoked, replaced or expires (rcbj's decision on #3036:
+  nothing deletes key material on upgrade), so `write()` and `revoke()` still
+  open a sealed value to learn whose it is, and a record written since
+  carries `privateKeyKept: false` so `keysOf()` does not count an earlier
+  version's sealed value as its. `holders()` strips the marker (its model is
+  closed); STS-OAUTH-0086 is retired. `tests/rfc7523_person_key_not_kept.js`
+  holds all three halves. The seven single-valued
   attributes per profile are gone (no back-compat, rcbj's standing rule).
 * **WHY NOT THE TLS CARD'S REGISTER.** `tls_client_certificates.js` keeps a
   person's certificates in `pki.certify()`'s register by slot. A signing key is
@@ -9175,6 +10933,87 @@ hand-over still holds; what changed is the storage and the lifecycle.
   (`atCap()`), and again in `write()` (`STS-PKI-0223`); a label is held to the
   TLS card's rule (`labelProblem()`, `STS-PKI-0225`); a handle the person holds
   nothing under is `STS-PKI-0224`.
+
+### 3ab, continued: A KEY THE PERSON GENERATED, CERTIFIED FROM THEIR REQUEST (#1827's follow-up, phase 3, 2026-11-16)
+
+rcbj: **the service never holds the PEP's private key.** A third way onto
+`stsAssertionKeyPair`, beside Generate (the key made here, a sealed copy
+kept) and upload (a certificate the holder already has): the holder sends a
+PKCS #10 request and the realm's Issuing CA certifies the key in it.
+
+* **ONE DOOR, `person_assertions.certifyRequest(username, csr, opts)`**: the
+  entry and the cap are asked first (a leaf certified only for `write()` to
+  refuse would sit in the authority's register with no entry holding it),
+  then `pki.certifySigningRequest()`, then `write()` exactly as an issue —
+  `kid`, the JWK with `x5c`, `serialHex` and `caId`, so `revoke()` puts it on
+  that authority's CRL — with `source` `issued-from-csr` and NO private
+  value. `keysOf()`'s `privateKeyHeld` reads false for it, because only
+  `issued` implies a sealed half.
+* **`pki.certifySigningRequest()`** reads the request with
+  `cert_enrollment.ts`'s `parseCsr()` (required lazily: that module requires
+  `pki.js`), the one PKCS #10 reader and its proof-of-possession check, and
+  accepts `CSR_SIGNING_KEY_ALGS` — EC P-256 and RSA 2048/3072/4096, the keys
+  the remote PEP signs with (`STS-PKI-0281` otherwise; no request,
+  `STS-PKI-0278`). **The request's names are ignored**: it calls
+  `issueSigningKeyPair()` with `publicKeyPem` (new: a supplied key is
+  certified and `privateKeyPem` answered empty), `subjectKind` person and
+  `serviceAccount` from the caller, so the leaf is the same leaf an issue
+  makes and names `SubjectUrn.forPerson()`.
+* **ONLY THE PEP ACT CALLS IT TODAY** (`xacml/xacml_pep_credential.ts`, which
+  asks for a service account holding REMOTE_PEPS first). The `/admin/pki`
+  person issue and the portal are unchanged; a CSR door for an ordinary
+  person would need its own argument about who may send one.
+
+`tests/pep_assertion_credential.js` holds it.
+
+## 3df. `subject_urn.ts`: A SERVICE ACCOUNT'S CERTIFICATES NAME IT `urn:sts:sa:` (#1827, 2026-11-16)
+
+rcbj: "Instead of urn:sts:person:remote-pep-N use the format urn:sts:sa:blah
+for service accounts, but underneath, it's a regular user object", and "Let's
+make these references more centrally defined and easy to change."
+
+* **ONE TABLE.** Every `urn:sts:<form>:` a leaf names its holder by is in
+  `SubjectUrn.FORMS`, and every writer and reader goes through it:
+  `pki.js` (`SUBJECT_KINDS`, the federation leaves, `registerCertificate()`'s
+  widening rule), `tls_client_certificates.js` (`holderUrn()`,
+  `identityOf()`), `cert_enrollment.ts` (`entryUri()`, `entryFromUri()`,
+  the device URN), `cell_channel.ts`, `assertion_grant.js`'s
+  `keyFromChain()`, `wstrust.ts`, `admin_actions.ts`.
+  `tests/subject_urn_literals.js` fails on a prefix spelt in executable code
+  anywhere else (a sentence that names one is prose and is allowed; the test
+  reads tokens, so a wrapped concatenation is still read as one).
+* **FORM AND KIND.** `sa` is a FORM whose KIND is `person`: the entry is a
+  person with `stsServiceAccount` (*3cd*), so every person rule holds for it
+  — "a person may assert only about themselves" (STS-OAUTH-0049),
+  `registerCertificate()`'s widening rule both ways round, LDAP's person-only
+  EXTERNAL bind — and it is never an application. Readers ask `kind`.
+* **DECIDED AT ISSUE, FROM THE ENTRY.** `holderUrn()`, `pki.js`'s
+  `subjectUriFor()` and `CertEnrollment.entryUri()` ask
+  `service_accounts.isServiceAccountName()` LAZILY, in the realm the leaf is
+  issued in; `pki.issueSigningKeyPair()` takes `serviceAccount` to say it
+  instead. `subject_urn.ts` never asks, so it stays a leaf.
+* **BOTH SPELLINGS ARE READ FOR EVER (rcbj's 1.0.0 rule).** A leaf issued
+  with `urn:sts:person:` to an entry that is, or has since become, a service
+  account keeps working everywhere it worked; an enrollment request asking
+  for that spelling is issued the entry's own, `urn:sts:sa:`.
+* **`urn:sts:sa:` IS A CLAIM, AND A FALSE ONE IS REFUSED** — this service
+  writes it only for a service account, and an entry never stops being one,
+  so naming somebody who is not one (or nobody) is a leaf it did not build or
+  an entry recreated at the name: STS-TLS-0063 at the TLS client gate (each
+  door then refuses under its own "not an identity" code), STS-PKI-0277 on an upload, STS-ENROLL-0097 in ACME, EST and
+  SCEP. Asked per call, never memoised. rcbj approved the one gate code over
+  a code per door (2026-11-16).
+* **EXCEPT IN WS-TRUST AND THE RFC 7523 GRANT** (rcbj, 2026-11-16: "any
+  user with valid credentials should be able to authenticate through
+  WS-Trust", and the grant follows it): WS-Trust asks the gate with
+  `anyHolderForm`, which skips the form check and nothing else, and the
+  grant's `x5c` path reads `sa` as the person without asking the directory,
+  so a valid leaf authenticates the person it names in either spelling (the
+  grant's self-only rule, STS-OAUTH-0049, still holds). STS-WSTRUST-0074 and
+  STS-OAUTH-1011, which refused it there, were retired before release.
+  Registering (STS-PKI-0277) and enrolling (STS-ENROLL-0097) still refuse a
+  mismatch, so this service never builds or records one.
+* `tests/service_account_certificate_names.js`.
 
 ## 3de. `signature_policy.ts`: which algorithm a realm signs with and accepts (#1368)
 
@@ -9207,6 +11046,55 @@ every door now asks `SignaturePolicy`, and each surface has one chokepoint:
 * **AN EMPTY LIST MEANS TODAY, NOT THE REGISTRY'S ORDER.** Post-quantum signing is on
   by default, so preference order as the default would move every signature to
   ML-DSA and reorder discovery. `crypto_impl/CLAUDE.md` has the two orders.
+
+**A WEAK ROW THAT IS NOT SHA-1 IS PRODUCT'S TO REFUSE (#2584, ASVS 5.0.0
+11.4.1, 11.4.3, 11.6.1).** RIPEMD-160 (three XML SignatureMethods and one
+DigestMethod, the only such rows today) used to be accepted with a `weak` flag
+while SHA-1, the same 160 bits, was refused. `refusesWeak()` now refuses one
+in `acceptCause()` and `acceptXmlDigestCause()` (`STS-KEYS-0275`) unless
+`mode.usesBrokenAlgorithms()` (development) or the surface's accept list names
+the row — the operator's explicit escape, which `xmlAlgorithmVerdict()` warns
+of once per process and label (`STS-KEYS-0276`) and which leaves the verdict
+`weak` for the console to draw. **SHA-1 is not admitted by a list**: it keeps
+`saml.allowSha1Signatures`, which product ignores, so naming RS1 still admits
+nothing there. Every other surface was audited: no `jose`, `httpsig`, `cose`,
+`di` or `x509` row is weak without being SHA-1, so nothing else was open.
+`acceptCause()` asks the rule for every surface it serves, so a new weak row on
+one is refused in product without more code; `acceptX509Cause()` reads OIDs
+and does not ask it, so `tests/weak_xml_algorithms.js` fails if a weak row that
+is not SHA-1 gains an `x509` or `oid` spelling.
+
+**SHA-224 AND SHA3-224 TOOK THE SAME RULE (#3037, ASVS 5.0.0 11.4.3,
+11.6.1).** Their 112 bits of collision resistance are under the 256-bit hash
+ASVS asks of a signature, yet their five XML SignatureMethods (RSA PKCS#1,
+RSASSA-PSS over both, ECDSA over both) and two DigestMethods were `weak: false`,
+so product accepted them and SAML metadata advertised them. They are `weak`
+now and nothing else changed: the rule above refuses them in product, an
+accept list admits them, development accepts them as before. Two consequences
+worth knowing. **`xmlAlgorithmSupport()` never publishes a weak row, in either
+mode and whatever a list names**, so they left the SAML algorithm-support
+metadata (and `/crypto/metadata`'s `xml.signing`, which filters the same
+flag) in development too, where they still verify; a list is an escape for
+a partner that already signs with one, not an invitation to others. **No other
+surface was touched, because none has a row over either hash**: JOSE and COSE
+register no SHA-224 algorithm, and the registry has no `x509`, `oid` or `cms`
+spelling for one, so `acceptX509Cause()` and the CMS paths are unchanged. What
+does meet SHA-224 elsewhere is outside the registry: a certificate's
+`sha224WithRSAEncryption` or `ecdsa-with-SHA224` is one pkijs has no
+algorithm for, so `x509.js`'s `verifyChain()` (and every pkijs CRL and OCSP
+check) reports it unverified; an OpenPGP signature over SHA2-224 is not
+believed (`tests/openpgp_pqc.js` 10g2); TLS offers no SHA-224 scheme for a
+handshake signature (`tls.signatureAlgorithms`); and PKINIT refuses a SHA-224
+`paChecksum2`. **The one path not settled is a TLS client certificate's chain
+as OpenSSL judges it at the handshake** (`socket.authorized`): OpenSSL, not
+the registry, checks those signatures, and its default security level admits
+112 bits, so a SHA-224 link under an anchor this service trusts was not shown
+refused by #3037. **#3070 settled it** (`tls/CLAUDE.md`, *A CLIENT CHAIN
+SIGNED OVER A 224-BIT HASH*): in product such a chain is demoted after the
+handshake, by `crypto.certificate224BitSignature()` and not through the
+registry, which still has no `x509` row for either hash. GNAP's interaction
+hash may still name `sha3-224` (RFC 9635 section 4.2.3, a hash over values
+the client holds, not a signature).
 
 **What is published reads the same answers**, through `helpers.narrowSigningAlgs()`
 and `narrowAcceptedLists()`. With nothing configured they leave a document alone,
@@ -9308,6 +11196,11 @@ What is not frozen at the full handshake: the leaf's fields, its window included
 are asked on every connection, and revocation by the request's own verdict (on
 LDAPS and the debugger, by the hold's) as before #1360. The cell channel needs
 none of this: it requires the issuer on the connection and asks the rules itself.
+**The chain guards' verdict rides on the same row, in a field of its own
+(#3082):** `guards`, written by `tls_server.js`'s `holdChainGuardVerdict()`,
+and in product a resumed session with none here waits for it the same way
+outside paranoid mode too. It is not `held`, so it can never stand in for the
+path rules' verdict; `tls/CLAUDE.md` argues it.
 
 **A HANDSHAKE'S HOLD READS THE DEFAULT REALM'S ROWS**: a handshake has no realm in it
 (the root file's *Trust realms*, item 5), so on the main port, custom listeners, LDAPS
@@ -9315,7 +11208,7 @@ and the debugger another realm's `pki.paranoid` and `pki.paranoidTlsClient` deci
 nothing, in either direction (`tls_server.js`'s `holdToPathRules()` and
 `holdConnectionsOn()`). The cell channel asks `cell-peer` with no realm. SPIFFE's
 sockets have no such hold (the next paragraph): the realm's row decides only whether
-the SPIRE Server API may bind plain. `docs/tls.md` says all of this.
+the SPIRE Server API may bind plain. `docs/v1.2.x/tls.md` says all of this.
 
 **SPIFFE's gRPC socket is `spiffe-svid`'s (Phase 5)**: it turns `rejectUnauthorized`
 off and `spiffe_auth.ts` verifies what arrived itself, so there is no OpenSSL verdict
@@ -9637,7 +11530,11 @@ the PAGE; this is the module.
 
 **IT IS A LIBRARY (rule 3)** — it registers no route, so its position in the
 require order is not a position. It requires `config`, `pki`, `error_codes`
-and the two vendored PKI modules; none of them requires it back.
+and `crypto`; none of them requires it back. The two vendored PKI modules,
+`x509.js` and `key_material.js`, it reaches through `crypto.js` since #2647
+P3 (`crypto.x509…()`, `crypto.keyMaterial…()` and the tables
+`X509_KEY_USAGE_BITS`, `X509_EKU_OIDS`, `KEY_MATERIAL_KEY_ALGS` and the
+rest), never by a require.
 
 ### It is not `pki.js` and it is not the renderer
 
@@ -9654,7 +11551,9 @@ one in the other would have made the security-critical file the place somebody
 edits to add a checkbox.
 
 **THE MECHANISM IS THE VENDORED MODULE'S AND THE POLICY IS HERE**, which is
-`crypto.js`'s split made a third time. `x509.issueCertificate()` takes the whole
+`crypto.js`'s split made a third time. (Since #2647 P3 the mechanism is
+reached through `crypto.js` too, as for `pki.js` (3w): `x509.js`'s
+`issueCertificate()` is `crypto.x509IssueCertificate()`.) `x509.issueCertificate()` takes the whole
 extension object; what this file owns is turning a POSTED FORM into one —
 the six line grammars, the subject's encoding order, the profile defaults, which
 algorithms an approach allows, and what an issue does with all of it.
@@ -9876,7 +11775,10 @@ back where the stored hash is another algorithm, or the same algorithm at a
 strictly lower cost (#847's decision 4, narrowed by #872: a same-algorithm
 hash already at least that cost is left). Compare and set: the entry's
 hash is read again with no await before the write, and a hash changed
-meanwhile is not overwritten. The hash alone is written — no `pwdHistory`, no
+meanwhile is not overwritten; and since #2503 the write is GUARDED on
+`userPassword` (`persistence/CLAUDE.md`, *A guarded directory write*), so a
+hash another worker or node changed first is not overwritten either, and the
+re-stamp and the info line wait until the store says the write held. The hash alone is written — no `pwdHistory`, no
 `pwdChangedTime`, no credential-change signal or mail — and the Kerberos
 password observer is told `rehash`, which re-stamps the stored keys at the
 SAME kvno (`kerberos/krb5_person_keys.ts`). A failure is logged
@@ -10190,6 +12092,26 @@ hourly `signing.retire` ran during it). The displaced serial is now kept in
 cluster merge already keeps: `good` until it expires, `revoked` once something
 revokes it, never unknown. `tests/signing_rotation.js` section J.
 
+### And a certificate that is still current is not replaced at all (2026-11-23)
+
+The paragraph above described `certifyKeySet()` re-issuing the RSA key's two
+certificates and every curve key's on EVERY call, over keys that had not
+changed. It is called for every new generation, and the hourly
+`signing.rotate` mints a `next` key for any unit that lacks one — the
+post-quantum units, made after its first run, lack one at the next hour. So
+at the first full hour of every product service those slots took new
+fingerprints, and the console's keys page, drawn before it, linked seven
+certificates `/admin/crypto-metadata` no longer held (`sts_admin_console`,
+GitHub Actions run 45189343764, every mode with a store; it had done the same
+at 10:00 in the run before, outside the crawl). Now
+`heldCertificateIsCurrent()` keeps a plain slot's record when it is over the
+same `kid` and SubjectPublicKeyInfo, signed by the Issuing CA the branch holds
+now on a branch that chains to the Root, unpinned, unexpired and not revoked —
+the question `certifyPqKeys()` always asked. A new key, a rebuilt branch, a
+reissued authority and a revoked certificate over a live key still re-certify.
+The verdict's `unchanged` and the closing log line count what was kept.
+`tests/signing_certificate_stability.js`.
+
 ### And its `x5u` keeps answering until it expires (2026-10-13, #318)
 
 #185 kept the serial and not the certificate, so `/pki/chain/{scope}/{sha256}.pem`
@@ -10468,6 +12390,231 @@ define them. The twenty-seven are defined across five documents, and the
 citation on each row is the document that DEFINES the attribute rather than the
 one whose MAY list it is met in — because the citation is there to be followed.
 
+## A revoked live signing certificate rotates (#1392)
+
+Revoking the certificate of a unit's current signing key queues
+`signing.rotate-now` for that unit. The published next key becomes the
+signer when the run finishes, and a new next key is minted. That is the
+ordinary promotion, with the retirement recorded as `revoked`. It is not
+the emergency form: the stored next is kept, only the sessions that hold
+the key's tokens can be ended, and the administrator's CRL reason is left
+as they set it.
+
+**What the CRL reason decides (rcbj's D4, 2026-12-17).** The run carries
+the reason (`crlReason`, from `pki_admin.ts`'s `rotationAfterRevoke()`).
+
+* **`keyCompromise`**: the promotion's grace is capped at 0 and the
+  retirement recorded as `compromised`, so `standbyLive()` drops the key from
+  the JWKS, the metadata and every verifier here at once, and `retireDue()`
+  drops it. A RETIRED key still in its grace is withdrawn the same way
+  (`helpers.endRetiredGrace()`, a new generation offered through
+  `replaceGenerationAgreed()`). Then `withdrawSigner()`: every token the
+  register holds that the key signed is revoked
+  (`admin_stats.revokeSignedBy()`, the one revocation set introspection,
+  UserInfo and the refresh grant read), every session one of them was
+  issued under is ended through `authn.endSessionById()` (audit, CAEP
+  `session-revoked`, back-channel logout: `logout/CLAUDE.md`'s one model),
+  and RISC `sessions-revoked` goes to each account (`tellRisc()`, shared
+  with the emergency rotation).
+* **Any other reason**: the grace is capped at
+  `signing.revokedKeyGraceLimitHours` (24 h by default, the setting row says
+  why). `signing.retire` drops the key at the limit, and for a retired entry
+  whose reason is `revoked` or `compromised` it runs `withdrawSigner()`
+  without RISC. The at-read `standbyLive()` check stops verification the
+  moment the limit passes; the job ends the sessions within the hour.
+* **A unit that signs only verifiable credentials is left alone**
+  (`signsCredentials()`): BBS, the credential signer group, or the
+  `oid4vci.credentialSigningAlgorithm` unit when no token setting shares it.
+  rcbj left credentials out of D4.
+
+**A clean next key is promoted; a revoked one is replaced too (rcbj's
+decision on #2750, 2026-12-17).** A next key whose certificate is on its
+CA's list is not clean, whatever the reason: `rotate()` drops it and
+promotes a fresh key in its place, in the rotation's one generation
+(`revokedNextUnits()`, `replaceNext`, #2781), so a compromise of both
+leaves a new current key and a new next key, neither old kid published,
+both serials on the CRL. A revoked next key alone is replaced and the
+current key keeps signing. **One compromise is one rotation**: the run asks
+the promotion FROM the revoked kid (`fromKids`, through `rotate()` to
+`rotateKeySet()`) and replaces a revoked next key BY kid (`replaceNext`
+inside a rotation, `onlyKids` in `replaceNextGenerations()` alone). Each is a generation agreed with the store, so
+a second run of the same revoke, on this node or another, rebuilt on the
+winner's set, finds the key no longer current and its next already gone,
+and changes nothing. `tests/signing_rotation.js` K18–K21b.
+
+**How the tokens are found.** `admin_stats.recordJwt()` records the `kid`
+of the signing key from the JWS protected header (`signingKidOf()`; a JWE
+records none) on each record, indexed as `k:<kid>`. A key id is not a
+secret; no token is kept. A record made before this carries no kid and its
+token expires in its own time. A failure to revoke or end is
+`STS-KEYS-0299`, a key that could not be withdrawn at once `STS-KEYS-0300`;
+neither undoes the revocation. The withdrawal is a generation every node
+adopts, and the revocations and session ends are rows of the shared store.
+`tests/signing_rotation.js` K13–K17, `tests/cluster_key_pki_agreement.js`
+section 5g.
+
+Revoking the next key's certificate replaces that next key. It has signed
+nothing, so it leaves publication at once, and the current signer does not
+change. A pinned certificate is not rotated. A retired certificate is
+already off the signer and is not rotated again.
+
+The next key of every unit a set holds is minted when the set is made, in
+every mode, including development, where the hourly `signing.rotate` stays
+off. A unit added lazily (post-quantum, BBS, a signer group) is given its
+next key when it is made. A unit whose signer is a pinned key is not given
+a generated next key, and one minted before the pin is dropped, by the pin
+and again by `signing.rotate`. `common/signing_rotation.ts` and
+`common/helpers.js` hold it. The act is `admin-ui/pki_admin.ts`'s
+`revoke-certificate`, after the CRL write. It is asked again when the
+certificate was already on the list, so revoking again queues a rotation the
+first revoke could not (`STS-KEYS-0297`); a certificate that has left the
+signing slot answers no slot, and a run still queued is the same run.
+
+**The run names the KEY, not the role it had when it was queued.** It
+carries the revoked key's kid, and `rotateForRevokedKey()` asks what that
+key is when the leader starts the run: current is rotated, next is
+replaced, anything else is left alone. Revoking the current certificate and
+then the next one before either run started had promoted the revoked next
+key. **And no rotation promotes a next key whose certificate is on its
+Issuing CA's list** (`revokedNextUnits()`): `rotate()` replaces it first and
+promotes the fresh key, and `signing.rotate` replaces it and does not
+promote that unit in the same run. `tests/signing_rotation.js` K5–K8.
+
+**Across processes and nodes (#1392).** The three signing jobs share one
+scheduler hold per realm (`exclusiveGroup`, `cluster/CLAUDE.md`), so no two
+of them write a realm's generation at once anywhere. **The next-key mint
+asks the store before any process uses it**: `ensureNextGenerationsNow()`
+offers its generation through `keystore.proposeKeySet()`, which merges it
+under the row's lock FIRST and installs whatever the row then holds. Two
+nodes minting one set's next key at once: one is taken, the other adopts it
+and asks again of the adopted set, and its own keys are never published,
+certified or written. `replaceKeySet()` had installed and published each
+node's own next key, and certified it, before the store chose, leaving a
+certificate over a key the loser then dropped. In one process a promotion
+and a next-key replace take the mint's queue (`afterNextMint()`), as the
+mint and the encryption-key rotation already did.
+`tests/cluster_key_pki_agreement.js` section 5c. The merge goes through
+`writeAfterDeks()` like every key-row write (#391): the data-key rows land
+and are read first, and a row sealed under a data key not held here yet is
+read again and retried once (section 5e).
+
+**Where no store arbitrates (one node), the FRONT PROCESS decides.** Each
+request worker's `replaceKeySet()` published its own next key marked
+confirmed, and the front adopted whichever came second, so two workers
+minting at once each certified a key and one was dropped; a worker minting
+from an older copy rolled the front's set back, revoked key included.
+`request_worker.ts` installs a proposer (`keystore.setKeyProposer()`), so a
+worker's `proposeKeySet()` sends `proposeKeys` and waits for
+`keysDecision`; the front's `arbitrateProposal()` takes the first offer of
+a generation (above the held one and a rotation of it), sends it to every
+other worker, and answers the loser with the winner's set, which it
+adopts. A confirmed publish lower than the held generation, or the same
+generation with other keys, is refused (`keystore.rollsBack()`).
+`tests/cluster_key_pki_agreement.js` section 5d, `tests/signing_rotation.js`
+K11. A decision that reaches a worker after its wait gave up is adopted
+when it is newer than the set the worker holds
+(`RequestWorker.settleKeysDecision()`): the front had already told every
+other worker, and that worker would have gone on alone.
+
+**Every generation a run writes is offered, not installed** (the second
+review of #1392): the promotion, a pinned unit's next-key drop, the
+request-decryption and refresh-token key rotations and the retirement go
+through `replaceGenerationAgreed()` like the mint, each on the mint's queue.
+A promotion installed in a worker and then published could reach the front
+after another worker's lazy mint had taken the same generation; the front
+refused it as a roll-back, and the run had already recorded `rotated`. One
+that lost is built again on the winner's set and offered again,
+`KEY_GENERATION_RETRIES` times; a unit whose current key the winner had
+already moved on is not rotated twice, and `rotated` names only what was
+taken. A promotion that never wins fails the run (`STS-KEYS-0063`), which
+writes no audit row. A retirement that lost is worked out again on the
+winner's set and supersedes only what was dropped there; a refresh-token
+rotation the winner already made is `skipped` and not reported.
+`tests/signing_rotation.js` K12–K12e.
+
+**ONE ROTATION IS ONE GENERATION (#2781, found in the review of #2766).** A
+signing rotation was several generations — a revoked next key's
+replacement, the refresh-token keys, one promotion per distinct grace —
+each offered and put in use by itself, so a refusal part way left the
+earlier keys moved. `helpers.rotateKeySet()` makes every key first (the
+fresh next keys, the refresh-token set), reads the set once, applies every
+step to one `plainCopyOf()` (`stagePromotion()` per grace group) and offers
+it ONCE; `promoteGenerations()` and `rotateRefreshTokenKeys()` are that
+function with one step. A refusal at any step offers nothing, so the realm
+keeps the set it had on every node. **The keys a rotation moves on FROM are
+fixed when it is asked** (`fromKids`, `refreshFrom`; `rotate()` reads them
+before it queues): a rotation built again on a set another process
+installed meanwhile, or a second rotation asked at once, moves only what
+has not moved, so each key moves once. The next-key mint after the
+generation is taken is a generation of its own and not the rotation: its
+failure is logged (`STS-KEYS-0298`) and the rotation stands. **An
+emergency's revocations and ended sessions stand when the set is refused**:
+the sessions end either way, and the refusal is recorded as a
+`keys.rotate.emergency` failure naming what was revoked. The
+request-decryption keys were already one offer; they now fix the keys they
+move on from as well, every KEM kid by kind (a map of one kid per kind
+retired only one of several KEM keys on a retry). The credential signers
+are not a generation: `credential_signer.js`'s `rotateFamiliesAsync()`
+makes every family's next key first, under its claim, and joins them in
+ONE `keystore.remember()`; a family that cannot be made joins nothing and
+gives its claims back. `tests/key_set_staged_rotation.js`.
+
+`replaceGeneration()` (install, then
+publish) had no caller left, and is gone; the lazy units
+(post-quantum, BBS, signer groups, request-decryption keys, a credential
+signer's member) add members to the SAME generation through
+`publishShared()`, which `keystore.enriches()` arbitrates.
+
+**A revoked next key and its replacement are one generation**:
+`replaceNextGenerations()` mints first and offers the drop and the new key
+together, so there is never a set with that unit's next key gone and no
+replacement.
+
+**A key whose certificate an administrator revoked is never certified
+again.** The revoke names the key on the CRL entry (`rotates`) before the
+run is queued; certification keeps that certificate for that key whatever
+happens in the window — the run's own next-key replace, a plain
+`certifyKeySet()`, a lazy unit, a restart — and the retired key publishes
+the REVOKED certificate through its grace. Before this, a key that became
+current without a generation slot of its own (the set's first, or an
+emergency's) was given a fresh certificate in the window, and promotion
+carried it into the retired key's slot. `tests/signing_rotation.js` K9 and
+K10, both orders of revoking the current and the next certificate. An
+emergency rotation marks the keys it revokes the same way. A cluster merge
+keeps the mark from either copy whichever date wins (`mergeRevokedList()`;
+the other node's copy lacks it and may carry the earlier date),
+`tests/cluster_key_pki_agreement.js` section 5f. A revoke made with `pki_revocation.revoke()` directly
+(a script, a test) marks nothing and keeps the older behaviour.
+
+**A credential signer rotates too (#1880).** Its rows are not signing
+units, so no run is queued: the admin revoke of a family's live
+certificate marks the key, `trustOf()` answers `rotated`, and the next
+credential is signed by a new generation, as for a distrust; the old key
+stays published (bare, as #1880 publishes every revoked certificate's key)
+and accepted. `tests/credential_signer_certificate.js` F6.
+
+**A `certificateHold` revoke rotates for good.** Releasing the hold takes
+the entry, and its mark, off the list, but the rotation has already run:
+the key is retired (or a credential family has moved on a generation) and
+is not made current again. **In an HSM**, a next key minted there and then
+dropped — a lost proposal, a revoked next key replaced — stays in the token
+unreferenced, as a prepared key set's does: listed by its `sts-<realm>-`
+label for an operator to delete.
+
+**The development start-up cost of the next keys**, measured on 2026-12-17
+in the tests image: a realm's set has 8 units, made in 145–350 ms, and
+minting and certifying its 8 next keys took a further 120–160 ms per realm
+(once per realm per start, off the request that made the set).
+
+A next-key replace copies each credential-signer row with its certificate,
+so an mdoc issuing authority and its document signer keep the certificate
+that chains them. Signer groups are joined onto the set the realm holds
+after any mint already in flight, and the next mint of those units is
+scheduled after that join. A keystore write clears the purge timer of the
+entry it replaces, so a key decrypted afterwards is not dropped on the old
+entry's clock. The default realm's mint is filed under `default`, and an
+empty id is that same realm.
+
 ## `signing_history.ts`: THE RECORD THAT OUTLIVES THE KEY (2026-09-22)
 
 #42 gave a realm's signing keys GENERATIONS and #42's `signing.retire` job
@@ -10691,6 +12838,31 @@ SSF and XACML not requiring the federation module for their transport).
   `…CaFile` is read on EVERY request (no cache — a handshake costs more, and a
   rotated file is in force at once) and added BESIDE `tls.rootCertificates`;
   a file that cannot be used refuses the request, `STS-CORE-0104`.
+* **`readNamedFile(file, seams?)` (#2247, ASVS 5.0.0 15.4.2) — EVERY READER
+  OF A FILE A SETTING OR AN ADMINISTRATOR NAMES GOES THROUGH IT.** In product
+  `namedFileAllowed()` (#1481) checks the PATH against `security.fileRoots`,
+  and until #2247 each caller then opened the path again, so a link swapped
+  in between was followed out of the roots. The helper checks the path, opens
+  it ONCE (`O_NONBLOCK`, so a FIFO cannot hold the open), and checks the
+  DESCRIPTOR: `fstat` a regular file, and its real path as the kernel holds
+  it (`readlink /proc/self/fd/<fd>`; without /proc, the path resolved again
+  and accepted only when its device and inode are the descriptor's) inside a
+  root; then reads through it and closes it. **No `O_NOFOLLOW`**: a link
+  inside the roots to a file inside them is what `/etc/ssl/certs` and a
+  Kubernetes secret volume (`..data`) are, and was always followed. A
+  refusal is `namedFileRefusal()`, the one sentence, marked
+  `namedFileRefused` so a caller tells it from an fs error and keeps its own
+  code and sentence (`caFilePems()`, the SCIM client, attribute sources,
+  AuthZEN's external PDP). Readers: `caFilePems()`, the truststores' setting
+  files (`readNamedFile` dep), the mail DKIM key, the revocation CA files,
+  the SCIM client's CA file, an attribute source's CA file, AuthZEN's PDP
+  PEMs, and SPIFFE's sigstore registry auth, PSAT CA and token, kubelet
+  files and Azure token file. **`assertNamedFile()` stays only for a path
+  handed to a library that opens it**: the GCP IIT key file is now read here
+  and handed over as `credentials` when it is JSON, and by name, after the
+  path check, only when it is not (a legacy P12). The seams (`fs`,
+  `beforeOpen`, `descriptorLink`) are what `tests/named_file_descriptor.js`
+  swaps a path through; a caller with an injected `fs` passes it.
 * **`describe(family)`** — the three as they are IN FORCE, for the console and
   `/admin-api` views, where a skip stored in a product realm reads false.
 * **`checkServerIdentity(host, cert)` (#201)** — returned on every verifying
@@ -10751,6 +12923,142 @@ deployment that set one would otherwise start and dial nothing; a stored
 override naming one is refused as an unknown key (`STS-CORE-0008`) with the
 replacement named. There is no mapping from old to new, because which half an
 operator meant is the question the split exists to make them answer.
+
+## `outbound_tls_profiles.ts`: WHAT AN OUTBOUND CONNECTION OFFERS (ASVS 5.0.0 12.1.2, #2406, 2026-12-01)
+
+rcbj: restrict outbound TLS to the recommended forward-secret suites, expose
+the standard parameters for outbound connections with the listeners as the
+guide, and map a named configuration to a target URL, domain or IP. Until
+then no outbound client set a cipher list, so each offered node's
+`DEFAULT_CIPHERS`, whose `HIGH` tail admits RSA key exchange and CBC.
+
+* **APPLIED AT `tls.connect()`, IN THE GATE.** `OutboundTls.installGate()`
+  hands every connection's options to `applyTo()` before node builds a
+  context, so https, undici and `fetch()`, http2, grpc-js, node-postgres,
+  mysql2, nodemailer and ldapjs are covered without knowing this module
+  exists. A context a dialer built itself (mysql2) is built again with the
+  profile, once per context and profile (`rememberContext()` from the
+  `createSecureContext` wrapper). `https.Agent.prototype.getName` appends
+  `poolKeyOf()`, so a socket made under one profile (a URL prefix's) is never
+  lent to a request another governs. `tests/outbound_tls_profile_guard.js`
+  reads the source for every way round it (a captured `tls.connect`, a client
+  `TLSSocket`, a connector of its own, a client's own suites) and keeps an
+  inventory of every module importing a TLS transport; a new one is listed
+  there with how it dials.
+* **THE GATE COPIES THE OPTIONS FIRST** and folds a positional
+  `tls.connect(port, host, options)` into the copy (http2, grpc-js and the
+  LDAPS revocation fetch dial so; their address rules missed them). ldapjs
+  hands the same `tlsOptions` object to every dial, and mutating it made the
+  floor ratchet, the anchors grow and a server name stick (the merger's
+  review of #2410).
+* **WHAT A DIALER SET IS KEPT WHERE IT IS STRICTER OR ITS OWN**: its
+  `minVersion` is a floor (the cell channel's TLS 1.3, mail's TLS 1.2), and
+  its `maxVersion` below the profile's floor is refused by name
+  (`STS-TLS-0090`); its `ciphers` are INTERSECTED with the profile's per
+  protocol, in the profile's order (none in common, `STS-TLS-0089`; a list
+  of OpenSSL keywords cannot be intersected and the profile's is used); its
+  ALPN list, SERVER NAME and client certificate stay — a profile's
+  `servername` fills in only a dial that named none, because a dialer's
+  server name is the identity it verifies and a suffix or CIDR rule would
+  otherwise retarget it for every host it covers; and a profile's
+  truststore is ADDED to its anchors, never in their place — for a dialer
+  with its own context (mysql2) to the anchors that context was built with
+  (`rememberContext()`), never node's store in their place.
+* **A CLIENT CERTIFICATE ONLY BEHIND RULES NAMING ONE SERVER** (exact host,
+  address, URL prefix), never the default or a suffix or CIDR rule
+  (`STS-TLS-0088`, at compile, so a stored value is held to it too): it is
+  sent to whoever asks.
+* **WHAT A PROFILE ADDS IS CACHED PER (profile, generation)** for a minute
+  (`materialFor()`), and the secure context built from it per everything it
+  was built from (`buildContext()`, `rebuildContext()`, bounded maps), so a
+  truststore of 150 certificates costs one context build and not one per
+  handshake. A failed stored value is cached against the table kept, so it
+  is compiled once.
+* **A REFUSED DIAL SENDS NOTHING**: the gate returns a client `TLSSocket`
+  over a socket that never connects (and closes a STARTTLS dialer's own),
+  destroyed on the next tick. The refusal and the recovery are each logged
+  once per profile (`noteState()`).
+* **AN AGENT'S IDLE SOCKETS UNDER AN OLDER GENERATION ARE CLOSED** at its
+  first `getName()` under a new one (`OutboundTls.sweepAgent()`), so the
+  generation in the pool key orphans nothing for long.
+* **TWO BUILT-INS, `auto` CHOOSING BETWEEN THEM** by
+  `mode.restrictsOutboundTlsSuites()`, which reads the PROCESS's mode (the
+  default realm's), because connections are pooled across realms: `forward-secret` (the listeners' DEFAULT `tls.ciphers` and signature
+  list — the row defaults, not their values, so a listener widened for an old
+  client widens nothing outbound — and the ML-KEM hybrids first with `*` key
+  shares, probed against this runtime's OpenSSL) and `node-default`, which
+  sets nothing and is byte for byte the old behaviour.
+* **PER PROCESS, NOT PER REALM**, and the rows say why: the dialers that
+  share connections (the database, the secret store, the pooled agents) are
+  the process's, so a per-realm profile would depend on which realm dialled
+  first.
+* **THE TABLE IS COMPILED WHOLE, FROZEN, AND SWAPPED**, keyed by the three
+  settings' text, so a connection made while they change sees the old table
+  or the new, never part of either. A stored value no write rule saw (the
+  environment) that does not compile keeps the previous table and is logged
+  once (`STS-TLS-0087`). Every write is judged with the whole state it would
+  leave, through `config.addWriteRule()` and `beside()` (`STS-TLS-0081` to
+  `0085`). Matching costs a map lookup per kind, a walk of the name's labels
+  and one lookup per configured CIDR length; names are A-labels, addresses
+  are bits (IPv4-mapped IPv6 as IPv4, zone dropped).
+* **A URL PREFIX IS MATCHED ON A SEGMENT BOUNDARY**, after the path is
+  normalised (`normalPath()`: dot segments, the query dropped, escapes in
+  one case). A host whose last label is all digits is no DNS name
+  (`asciiName()`), as the URL parser reads it.
+* **A URL PREFIX NEEDS A PATH AND A CIDR NEEDS AN ADDRESS**, and
+  `tls.connect()` has them only from node's https agents (the path) and from
+  an address host, federation's `pinnedLookup()` (`stsPinned`) or a STARTTLS
+  socket's peer. Others are matched by host and domain alone; the suites are
+  fixed before a name is resolved.
+* **A TRUSTSTORE OR A CLIENT CERTIFICATE THAT CANNOT BE USED** refuses the
+  profile's connections with `ERR_STS_TLS_PROFILE`, logged `STS-TLS-0086`
+  once per change of state. The files are read through
+  `OutboundTls.readNamedFile()` and the truststore through
+  `Truststores.pemsOf()`, the default realm's, once a minute per profile.
+
+`tests/outbound_tls_profiles.js` holds the wire behaviour, the precedence,
+the refusals and the concurrency. Console: Listeners → Outbound TLS
+(`web_listeners.ts`'s `outboundPanel()`); API: `GET /admin-api/listeners`'s
+`outboundTls`.
+
+## `cloud_metadata.ts`: EVERY CLOUD METADATA ADDRESS, ONCE (#2480, 2026-12-07)
+
+**The one list of cloud metadata names and addresses**, each with the
+provider documentation that names it in the module's header, and the one
+test of a host against it, `CloudMetadata.isMetadata()`.
+`federation/federation_http.ts`'s `metadataHost()` and `audit_export.ts`'s
+`isMetadata()` both read it; until #2480 each held its own copy of one
+address and four names. **A new provider's address goes in this module's
+list, with its source, and nowhere else**; an address a provider does not
+document as metadata or credentials (the Amazon DNS resolver, Time Sync) is
+named in the header as deliberately absent rather than added "to be safe".
+
+**Every spelling is one address**: brackets, a zone id, a trailing dot, case,
+the IPv4 address inside an IPv6 one (mapped in any spelling, SIIT,
+compatible, NAT64's well-known prefix, 6to4) and the IPv4 shorthands the
+WHATWG parser and the C resolver both accept. **It is half the defence**: the
+caller must also ask it of every address a name RESOLVES to and pin the
+connection to the address it checked (`federation/CLAUDE.md`, `vetHost()`
+and `vetExemptHost()`). A leaf and a static utility class: `net` and
+`bunyan`, no state.
+
+**`ecsTaskEndpoint()` is the one metadata address a reader may dial** (#2481):
+the three ECS task metadata readers accept only plain http to an IP literal
+that is the agent's own `169.254.170.2` or not link-local (`STS-CORE-0189`).
+
+## `cloud_agent.ts`: A CLOUD SDK'S CONNECTION ASKS THE OUTBOUND LIST (#2481, 2026-12-08)
+
+**Every cloud SDK that accepts a node agent is given
+`CloudAgent.forProvider()`'s** (AWS through `requestHandler`'s
+`httpAgent`/`httpsAgent`, Azure through the pipeline's `agent`, Gmail through
+gaxios's `agent` and the JWT's `transporterOptions`), whose
+`createConnection()` asks `vetHost()` before the socket opens and pins it.
+**A provider's own domains (`SUFFIXES`) pass unlisted for that provider's
+agent only**, through `vetHost()`'s `implicitSuffixes`; anything else, an
+endpoint override included, must be listed (`STS-CORE-0188`). Google's gRPC
+clients and the credential providers take no agent and are exempt: the
+header and `federation/CLAUDE.md` say why. A new SDK client is constructed
+with its provider's agent, or the exemption is argued there.
 
 ## ALL FIVE GATED SURFACES ASK THE POLICY, AND THEY ALL SIGN IN THROUGH ONE STORE (2026-09-06)
 
@@ -11131,52 +13439,129 @@ held M.N and the third component was the build instant or `BUILD_NUMBER`.
                       stamped   whether the record came off version.json
 ```
 
-**How to build a release**: `docker build --build-arg STS_RELEASE=true
---build-arg BUILD_NUMBER=0 .` (and the same two arguments to
+**How to build a release by hand** (outside CI): `docker build --build-arg
+STS_RELEASE=true --build-arg BUILD_NUMBER=0 .` (and the same two arguments to
 `-f xacml-pep/Dockerfile`, so the PEP is the same release build);
 `STS_RELEASE=true BUILD_NUMBER=0 docker compose build` passes both through
-`docker-compose.yml`; and `.github/workflows/build-container.yml`'s manual
-run takes `release` and `build_number`. Every build of main publishes
-`:<M.N.O.build>`, `:<M.N.O>` and `:latest`, the release being the patch
-worked out below.
+`docker-compose.yml`. **CI no longer does (#2806, 2026-12-17)**:
+`.github/workflows/build-container.yml` has no `release` or `build_number`
+input, and every image it builds, a release's included, is numbered by its
+UTC build instant with `release: false` in its stamp — as every release of
+main since 2026-11-11 already was.
 
-**EVERY BUILD OF `main` IS THE NEXT PATCH (rcbj, 2026-11-11).** 1.0.0 is
-followed by 1.0.1, 1.0.2 and so on, one per merge, worked out WHEN THE IMAGES
-ARE BUILT from the repository's git tags, and **nothing is committed back**:
-`VERSION` goes on saying what a person wrote in it, and the patch a build of
-main carries is in its image, its Docker tags and its git tags.
+**A RELEASE IS PREPARED, MERGED AND APPROVED ONCE (#2806, rcbj 2026-12-17:
+the only human act per release is approving the environment `release`).**
+`tests/CLAUDE.md`, *THE RELEASE APPROVAL GATE*, is the end-to-end recipe and
+the failure table; `docs/v1.2.x/branching.md` the contributor's. In short:
+
+* **`tests/tools/prepare-release.sh LINE`** (`main` or `M.N.x`) opens a pull
+  request into LINE that sets `VERSION` (a maintenance line's next patch;
+  `main`: develop's `VERSION`, develop merged in), runs `--sync-manifests`,
+  moves `tests/version.js`'s pin and writes the release's own page,
+  `docs/release-notes/vM.N.O.md` (`tests/tools/release-prepare-notes.js`).
+  It publishes nothing; `--dry-run` pushes nothing.
+* **Merging it starts the release**: `build-container.yml`'s `starts` job
+  (`tests/tools/release-start.js`, alone) starts one on a push to `main` or
+  `M.N.x` whose diff changes `VERSION` to a version with no `v` tag, or on a
+  dispatch there with no input (the fallback), and refuses on `main` a
+  `VERSION` below the newest release line any tag names (main never races
+  a maintenance branch for an older line). Every other push builds and
+  checks only. *Work out the release* then requires the release to be
+  `VERSION` as written (`release-number.js` must agree: no taken tag above
+  it, and on main `--main`, its rule 5, the same floor), a maintenance
+  line's M.N to be its branch's and below main's, and the `## M.N.O`
+  section to be text with entries. **Nothing works a release
+  number out any more**: "every build of main is the next patch" (below) is
+  history, and `STS_VERSION_RELEASE` is passed by no workflow.
+* **One job in the environment publishes all of it**, in order: the images
+  in both registries, Artifact Hub's metadata, the git tags `v<M.N.O>.<build>`
+  and `v<M.N.O>` (once), the GitHub release PUBLISHED with the `## M.N.O`
+  notes (`--latest=false`), `:<M.N>` and `:latest` (never lower, re-read
+  before each copy), and the GitHub release marked the latest when `:latest`
+  moved to it. `release-published.yml` is its dispatch-only repair path;
+  `point-latest.yml` the approved override of `:latest`.
+* **Release builds are one at a time per line**: only a run `starts` calls
+  a release has `build` in `release-<branch>`, never cancelled in progress;
+  every other run's group is its own, so an ordinary push neither waits
+  behind a release nor cancels one (GitHub keeps one pending run per
+  group). Two lines run at once.
+
+**A RELEASE CANDIDATE (rcbj, 2026-11-19)**, the parent project's arrangement
+(its `dockerimage.yml`, ad5d2f03): `gh workflow run build-container.yml --ref
+develop -f candidate=true` publishes that branch's two images, to both
+registries (below), as `:<M.N.O.build>` and `:<M.N.O>-candidate`, so the live-site
+suites have an image before the release exists. It never publishes the bare
+`:<M.N.O>` or `:latest`. Its release is `VERSION` as written, and the suffix
+is only in the tag: the image reports `M.N.O.<build>`, because no
+pre-release suffix reaches the version (below). It tags git
+`v<M.N.O>.<build>` and `v<M.N.O>-candidate`, moving the second to each new
+candidate. **Neither is counted by `release-number.js`**, which counts
+`vM.N.P` exactly, so the real release later finds no `v<M.N.O>`. No GitHub
+release is made, because a release is permanent; the notes it would carry,
+GitHub's generated list since the previous `vM.N.P` included, go to the
+run's summary. **Candidates are ghcr.io-only by decision** (rcbj,
+2026-12-17, relayed by the merger): never Docker Hub, and there will never
+be a repository-wide Docker Hub token for them. The job references no
+`DOCKERHUB_*` secret and pushes through `publish-images.sh push-candidate`,
+which names ghcr.io alone; `tests/release_gate.js` holds it (rule 4b). A
+release goes to both registries and fails without the Docker Hub secrets.
+
+**THE GITHUB RELEASE WAS A DRAFT (rcbj, 2026-11-20 until #2806):** "for each
+new release I want to review exactly what gets printed in the change log."
+That review moved earlier: the notes are the `## M.N.O` section the prepare
+pull request wrote, reviewed in that pull request and shown again in the
+run's summary the approver reads, so the release is published directly.
+`tests/tools/release-changelog.js` still rewrites GitHub's generated notes
+for a candidate's summary.
+
+**THE APPROVAL GATE (#2806, rcbj 2026-12-17: "since we can't undo a release
+on several platforms, let's have control gates").** The repository
+environment `release` has one required reviewer, **rcbjLevvel**, with
+`prevent_self_review` on (the person who started the run, i.e. who merged,
+cannot approve it), and admits the branches `main` and `*.x` only.
+`build-container.yml` is three jobs: `build` builds, smoke-tests and saves
+the two images as an artifact, pushing and tagging nothing; `release` runs
+in that environment and loads the saved images by the image IDs `build`
+checked before it pushes; `candidate` has no environment and never waits.
+`tests/release_gate.js` fails if a job outside `environment: release`
+publishes anything its allow-list does not name, if a job that could
+publish runs text it cannot judge or checks out another ref, or if the one
+approval's shape changes (`tests/CLAUDE.md`, *THE RELEASE APPROVAL GATE*) —
+a regression guard; the boundary is the environment and the tag rulesets.
+Before its first push `release` checks that `v<M.N.O>` and `v<M.N.O.build>`
+name no other commit and that neither registry holds another IMAGE under
+`:<M.N.O>` or `:<M.N.O.build>`, compared by config digest with the IDs
+`build` checked, so both are made once. Every registry read that decides a
+push fails closed.
+
+**SEVERAL RELEASE LINES (#2806, rcbj 2026-12-17).** An older line is patched
+on a maintenance branch `M.N.x` and released from it exactly as `main` is.
+`:<M.N>` is the line's newest published release and `:latest` the newest of
+all, and NEITHER EVER MOVES TO A LOWER M.N.O THAN THE IMAGE IT NAMES NOW,
+released or not, a build number ignored (`tests/tools/release-floats.js`,
+`tests/release_floats.js`); each move decides EVERY line from its newest
+published release. So with `:latest` on the 1.2.0 candidate, releasing
+1.1.1 moves `:1.1` only, and releasing 1.2.0 then moves `:1.2` and
+`:latest`.
+
+**EVERY BUILD OF `main` WAS THE NEXT PATCH (rcbj, 2026-11-11, until #2806).**
+1.0.0 was followed by 1.0.1, 1.0.2 and so on, one per merge, worked out when
+the images were built from the repository's git tags. Since #2806 a release
+is `VERSION` as written and a push that does not change `VERSION` releases
+nothing. What remains of it:
 
 * **The rule** (`tests/tools/release-number.js`, held by
   `tests/release_number.js`), with `VERSION`'s content `M.N.O`: only release
-  tags count, `vM.N.P` with exactly three numeric components (a build's own
-  `vM.N.O.<build>` and any other line's tags are ignored). If the commit being
-  built already carries one, that release is reused (a re-run). Otherwise, if
-  no `vM.N.*` tag exists, or `VERSION`'s `O` is above the highest `P`,
-  `VERSION` is used as written; otherwise it is `M.N.(highest P + 1)`.
-* **The override is editing `VERSION`**, and it is the only one (no labels,
-  no inputs): a change that sets it to `1.1.0` or `2.0.0` makes the first
-  build of it exactly that, and the builds after it `1.1.1`, `1.1.2`.
-* **`STS_VERSION_RELEASE`** carries it into the stamp. `--stamp` (here and
-  in `sts-core::version`, for the PEP) records it in place of `VERSION`'s
-  release, as `major`, `minor` and `patch` and in `version`; it must be
-  `M.N.O` exactly or the stamp is refused (`STS-CORE-0175`) and writes
-  nothing. **Unset or empty it changes nothing** — the release is `VERSION`'s,
-  exactly as before — and only `--stamp` reads it. It composes with a release
-  build: `STS_VERSION_RELEASE=1.0.1 STS_RELEASE=true BUILD_NUMBER=0` is
-  `1.0.1.0`.
-* **`.github/workflows/build-container.yml`** works the number out in *Work
-  out the release* before either image is built — from `git ls-remote`,
-  because its checkout is shallow and has no tags — and passes it to both
-  builds on `main` only (a run started by hand from `main` included); a
-  develop build passes nothing and stamps `VERSION`. Builds of `main` run one
-  at a time (its `concurrency` group), *Decide what to publish* works the
-  number out again and stops before any push if another build took it, and
-  *Tag the release in git* makes `v<M.N.P>` on the commit — never moving it,
-  since it is what the next build counts from — keeping it on a re-run of the
-  same commit and refusing one that names another, as for the full
-  `v<M.N.P>.<build>`. The published `:<M.N.P>` image tag therefore names one
-  merge. (From #1639 and #1647 until this, every build of main was `VERSION`'s
-  release, and `v1.0.0` and `:1.0.0` moved to the newest.)
+  tags count, `vM.N.P` with exactly three numeric components. If the commit
+  being built already carries one, that release is reused. Otherwise, if no
+  `vM.N.*` tag exists, or `VERSION`'s `O` is above the highest `P`, `VERSION`
+  is used as written; otherwise it is `M.N.(highest P + 1)`. *Work out the
+  release* and `prepare-release.sh` both require it to answer `VERSION`.
+* **`STS_VERSION_RELEASE`** still carries an override into the stamp for a
+  build by hand. `--stamp` (here and in `sts-core::version`, for the PEP)
+  records it in place of `VERSION`'s release; it must be `M.N.O` exactly or
+  the stamp is refused (`STS-CORE-0175`). **Unset or empty it changes
+  nothing**, and only `--stamp` reads it.
 
 The `VERSION` file must be exactly three non-negative integers with no leading zero; a
 `v1.0.0`, a `-rc.1`, the old two-component `0.1` or a fourth component is
@@ -11232,6 +13617,27 @@ the product token. Each of those reaches somebody else's server, and their
 access log is where an integration with a mock they did not install gets
 diagnosed.
 
+**IN PRODUCT, NOBODY BUT AN ADMINISTRATOR IS TOLD WHICH BUILD THIS IS (#2142,
+ASVS 5.0.0 13.4.6).** `mode.publishesBuildDetail()` — `security.publishBuildInfo`,
+`auto` following the mode — is asked where a build would reach anybody else,
+and false leaves it out: the page footer's facts (`page_footer.ts`, so every
+shell and the error page, the console's shell DOCUMENT included, since anybody
+can fetch it), the shell's `data-sts-version`, `/web/locales/catalogs.json`, the
+front page's view, `/account-api`'s `version` members and document, the reports
+index, `/authn-api/openapi.json` (OpenAPI requires `info.version`, so it is the
+API's own `1`, as the reports document's always was), and every outbound
+User-Agent, which becomes `sts (<component>)`. `userAgent(component,
+showBuild)` takes the answer from its caller because this module may not ask the
+mode; the requesters that built the header once at require time ask per request
+now (a `defaultDeps()` getter), since the mode is per realm and runtime-settable.
+The console keeps the build through its shell ANSWER, which only a token holder
+reads: `WebFooter.drawnIn()` draws the footer with it. `/admin-api` and
+`/admin/sts-metadata` never ask. The audit export's `source` and User-Agent stay
+whole: they go to the operator's own destination. A page's cached files are
+keyed by `buildKey()`, a random key the Dockerfile draws per build
+(`STS_BUILD_KEY`), where `buildId()` named the commit and the instant to every
+visitor; with no key (a checkout, the tests image) it is `buildId()`.
+
 **`package.json` carries VERSION's M.N.O exactly** since #1298 (it was `M.N.0`,
 semver's three parts with the build number not one of them), and never the
 build number (#1317). `node
@@ -11246,6 +13652,39 @@ after a parent sync the two say different things — which is correct: they answ
 *which release of the debugger is this submodule pinned into* and *which release
 of IYA STS is this*, and those are different questions. `--check-manifests`
 here checks this tree only, and `../id-proto-debugger/sts` is read-only forever.
+
+### The rest of the root file's *Versioning*
+
+**Moved here verbatim from the root `CLAUDE.md` on 2026-12-14**, when that file was broken up a third time.
+
+
+**`VERSION` at the repo root holds the release, `M.N.O` — `1.2.0` since
+PR #1966 on 2026-11-21 (it was `1.1.1` from 2026-11-20, when 1.1.0 shipped,
+`1.1.0` from 2026-11-13 and `1.0.0` from 2026-11-04, #1298)** — and
+`package.json` carries the same string. **A release that needs an upgrade
+script is never a patch release** (rcbj, 2026-11-13: a user must not have to
+run a script to go from 1.0.0 to 1.0.1). So the change that first adds a
+`postgres/upgrade-*.sql` or `mariadb/upgrade-*.sql` step since the last
+release also sets `VERSION` to the next minor (or major) release; develop
+moved to 1.1.0 for #876/#882's two `sts_sessions` indexes. Every
+surface reports `M.N.O.<build>` (#1317): **the build number is the UTC build
+instant, `YYYYMMDDHHMMSS`, unless the build is flagged as a RELEASE**
+(`STS_RELEASE=true`), when it is the `BUILD_NUMBER` the build names —
+`docker build --build-arg STS_RELEASE=true --build-arg BUILD_NUMBER=0 .` is
+`1.0.0.0`. A release flag with no valid number fails the image build
+(`STS-CORE-0164`); without the flag `BUILD_NUMBER` is ignored. The number, the
+commit and the build instant are stamped into `version.json` by the
+`Dockerfile`, so a restarted container reports the same build. **Every build
+of `main` is the next patch (rcbj, 2026-11-11)** — 1.0.0, 1.0.1, 1.0.2 —
+worked out at build from the `vM.N.P` git tags and committed nowhere
+(`STS_VERSION_RELEASE`, `STS-CORE-0175`); the override is editing `VERSION`,
+and that is also how a minor or major release is made. Bump a release
+by editing `VERSION` and running `node common/version.js --sync-manifests`.
+**There is one source**, `common/version.js`, and every surface that draws a
+version reads it — `tests/version.js` asserts the source each reads, not the
+string it renders. **A version may never be the thing that stops this service
+starting.** `common/CLAUDE.md` argues it; `xacml-pep/CLAUDE.md` carries the
+remote PEP's copy.
 
 ## 3w, CONTINUED: A CERTIFICATE UPLOADED IN PLACE OF AN ISSUED KEY PAIR (2026-09-13)
 
@@ -11524,7 +13963,8 @@ because a leaf failing two at once hid two deleted checks in the first round:
   `IDENTITY_USE_CASES`: `tls-client`, and `acme`, `est` and `scep`, whose enrolled
   leaves the enrollment session asked to count;
 * it carries `clientAuth`;
-* it names exactly ONE `urn:sts:person:` or `urn:sts:application:` subjectAltName,
+* it names exactly ONE `urn:sts:person:` (or a service account's `urn:sts:sa:`,
+  *3df*) or `urn:sts:application:` subjectAltName,
   which is the identity (an enrolled leaf's CN need not be the username);
 * for `tls-client`, that name is also the CN, which `issue()` writes from one
   username.
@@ -11583,6 +14023,25 @@ stored again. What carries it:
   identifier the registry does not hold, and the CAEP event under the
   application's own subject.
 
+**AND, SINCE #1955 P2 (D8, rcbj's decision of 2026-11-20), AN OUTSIDE PIV OR
+CAC CARD IS THE ONE PERSON HOLDING ITS CARD UUID.** #1061's rule had one
+mapping, and rcbj asked for a second for government cards, which nobody
+stores byte for byte: a card is reissued, and an agency's directory holds the
+card UUID, not the certificate. It is NOT a name match, which is what #1061
+forbade: `storedIdentityOf()` asks `piv_attestation.ts`'s `cardIdentityOf()`
+only when no entry stores the leaf, and that maps it only when one of the
+realm's `piv.externalIssuers` issued it DIRECTLY (the door's `piv-card` use
+case), it asserts one of `piv.externalPolicyOids` (FIPS 201-3's PIV
+Authentication policy by default), and it carries exactly ONE `urn:uuid:`
+subjectAltName (FIPS 201-3 section 4.2.1's card UUID), which exactly ONE
+person's `stsPivCardUuid` holds. Never the CN or subject (an issuing CA we do
+not run could write anybody's), no entry created, two holders or two UUIDs
+refused with #1061's `NOT_STORED` / `STORED_TWICE`, so every door's refusal
+and code stand. Off unless `piv.externalIssuers` holds a certificate; the
+issuer must still be in a client truststore for the handshake to admit the
+leaf at all. The directory half is `pivCardHolders()` on the same slot as
+`certificateHolders` (`ldap/CLAUDE.md`).
+
 **THE REALM IS THE ISSUING CA'S.** A socket has no path to carry a realm, so
 `identityOf()` answers the realm of the authority that signed the leaf, and
 `GET /tls/sign-in` starts the session and records the
@@ -11630,6 +14089,143 @@ which answers the entry's current name, `certifiedName` for the one the certific
 carries, or `HOLDER_GONE` when the subject names nobody. `stillHeld()` compares the slot
 with the certified name, and `cert_enrollment.findEnrolled()` resolves the subject too. A
 record written before the subject was kept is answered by its name, as before.
+
+**A DELETED HOLDER'S CERTIFICATES ARE REVOKED AND LEAVE ITS NAME (2026-11-16, #1612's
+rule).** The gate above refused a deleted person's certificate to a namesake, but the
+LISTING did not: `listFor()` read the holder off the slot, so a person deleted and made
+again under the name was listed every certificate the deleted one had — seen on
+`/admin-api/users`' `mfa.tls.certificates` after a revoked certificate's holder was
+deleted with `users/delete`. Three things now:
+
+* **`forgetDeletedHolder()`, from the directory's one delete** — `removePersonEntry()`
+  (SCIM, an LDAP delete, `/admin-api/users/delete` and the console) and
+  `noteApplicationRemoved()` (every application delete), through `ldap_server.js`'s
+  `forgetHolderCertificates()`. Every certificate the holder had that is still valid is
+  REVOKED `cessationOfOperation`: this module's two registers (`tls-client`,
+  `message-signing`), a person's RFC 7523 and RFC 7522 key pairs and an enrolled ACME,
+  EST or SCEP leaf (the last two read out of the deleted entry's attributes). An expired
+  or already revoked one is left: the earlier revocation wins. A failure is logged
+  `STS-PKI-0279` and the delete stands.
+* **`pki.detachCertificate()`** moves each register record OUT OF ITS SLOT into
+  `issuedKeyPairs`, as `subjectKind` `deleted-person` / `deleted-application`, keyed by
+  the deleted entry's `urn:uuid:` and naming no name. Not forgotten: `issuedList()` still
+  finds the serial, so OCSP does not answer `unknown`, and `revoked` keeps it on the CRL.
+  Not left in `certs` either, where `recertifyUseCase()` would re-mint it under a rebuilt
+  authority. `currentHolderOf()` looks in the issued register too, so a detached record
+  is `HOLDER_GONE` rather than "no subject recorded". `STS-PKI-0280` when it fails.
+* **`listFor()` matches a person's record by `holderSubject`** where it carries one, so a
+  record a delete before this left behind is not listed to the namesake either, and a
+  renamed person is listed their certificates under the new name.
+
+**A re-homing is not a delete**: `cell_rehome.ts` passes `moved`, and nothing is
+revoked. `tests/deleted_certificates.js` holds all of it.
+
+## 3dh. CERTIFICATE SIGN-IN PROFILES, RFC 9440 AND THE HANDOFF (#2012, 2026-11-23)
+
+Measured against a PIV sign-in requirements document (FIPS 201-3 section
+6.2.3.1's PKI-AUTH over client-authenticated TLS); rcbj's three decisions on
+#2012 are below. Every piece is OFF or EMPTY by default, and then the service
+is exactly what it was. The headers of the three files argue them in full.
+
+* **`certificate_binding.ts` — A PROFILE PER ISSUER, `certSignIn.profiles`.**
+  A JSON array per realm. A profile COVERS a client certificate when one of
+  its `issuers` (the SHA-256 of a CA's SubjectPublicKeyInfo, so a renewed CA
+  certificate under the same key is the same issuer) is in the VALIDATED
+  path above the leaf — OpenSSL's, which `revocation_status.fromSocket()`
+  hands down as `input.chain`. A covered leaf is held to the profile's
+  `keyUsage` (all), `extendedKeyUsage` (one of) and `policies`, the last
+  through `pki.pathPolicyOutcome()` — RFC 5280 section 6.1 with the profile's
+  policies as initial-policy-set and initial-explicit-policy — so a policy
+  MAPPED to `id-fpki-common-authentication` through a bridge counts, and the
+  one-hop `piv.externalIssuers` mapping is no longer the only way to accept a
+  Federal PKI card. SYNCHRONOUS ON PURPOSE: the doors that read an identity
+  (`checkSocket()`, SCIM, XACML, WS-Trust) are synchronous, and the path's
+  signatures were already verified by whoever validated it.
+* **THE METHODS, AND rcbj's DECISION 1 (2026-11-23).** High affinity:
+  `certificate-sha256` (#1061's `userCertificate`, or a stored value),
+  `issuer-serial`, `issuer-ski`, `spki-sha256`, `card-uuid`; the default is
+  `certificate-sha256` and `issuer-serial`. Low affinity — `upn` (SAN UPN to
+  `userPrincipalName`), `email` (SAN rfc822Name to `mail`), `issuer-subject`,
+  `subject` — **only on a profile with `"lowAffinity": true`**; the write rule
+  refuses a name method without it (STS-TLS-0065), so a failed high-affinity
+  match cannot fall back to a name: there is none to fall back to. This
+  reverses #1061's "never by its name" for that opted-in case alone.
+* **EVERY ENABLED METHOD IS ASKED, AND THEY MUST AGREE.** One naming two
+  people, or two naming different people, is `STORED_TWICE`; none is
+  `NOT_STORED`; outside the profile is `NOT_STORED` with STS-TLS-0066 in the
+  log. Those two errors were kept rather than new ones added because every
+  door already refuses both under its own codes (`tls/tls_server.js`, the
+  screen, SCIM, WS-Trust, XACML, SSF) and "names more than one account" /
+  "names nobody" is each one condition. A covered certificate never reaches
+  the older two mappings. **With no profile covering it**, #1061 and #1955 D8
+  answer as before, with one change: a certificate stored on one person whose
+  card UUID another holds is now `STORED_TWICE` (STS-TLS-0067), where it
+  signed in the first.
+* **`stsCertificateBinding`**, a person attribute (OID 950), holds the stored
+  values in the grammar `bindingValueOf()` canonicalises; `ldap/CLAUDE.md`
+  has the write guard and the `certificatebinding` index.
+* **`certSignIn.requireRevocation`, rcbj's decision 3.** `auto` (the default)
+  requires a verified status — verdict `good` — in product
+  (`mode.refusesUnknownRevocationStatus()`) and leaves development to
+  `pki.revocationCheck`; `on` requires it everywhere. Asked in
+  `tls_server.certificateRefusal()`, so `/tls/sign-in`, the screen and the
+  handoff all take it, and reported as a revocation refusal (`STS-TLS-0071` on
+  `/tls/sign-in`, the screen's STS-AUTHN-0464). Sign-ins only: RFC 8705 and the
+  other doors keep the revocation policy as it was.
+* **`forwarded_client_certificate.ts` — RFC 9440, rcbj's decision 2.** Believed
+  only from a proxy named by BOTH `tls.trustedProxyCertificates` (the SHA-256
+  of the client certificate it connects with, which must have verified) AND
+  `tls.trustedProxyAddresses`; one without the other trusts nobody
+  (STS-TLS-0076). **A pin may name the KEY** (#2012, rcbj 2026-11-23: "accept
+  both"): `spki:<hex>` is the SHA-256 of the certificate's SubjectPublicKeyInfo,
+  read off its DER through `crypto.certificateSpkiDer()`, so a proxy
+  certificate renewed under the same key keeps matching; a bare value is the
+  whole certificate's DER hash, as before, in the same hex form (colons, a
+  `sha256:` prefix). `pinOf()` is the one reading, shared with
+  `certificate_pins.ts`'s inventory row (an SPKI pin is listed `spki:<hex>`,
+  `(key)` after its place). A malformed entry is refused at the WRITE by the
+  module's write rule (`STS-TLS-0077`) and skipped, as always, where it was
+  already stored or came from the environment — a write rule, not a type
+  check, so a stored value that predates the rule is not re-judged. The forwarded chain is verified HERE to the client
+  truststore (`pki.verifyPathToAnchors()`), and the request's `req.socket` is
+  replaced, for that request, by a Proxy over the real socket whose
+  `authorized`, `getPeerCertificate()` and `getPeerX509Certificate()` answer
+  the forwarded certificate — or none: a request from the proxy never
+  presents the proxy's own certificate to a door. Every door reads a client
+  certificate through the socket, so none changed. It runs in `app.js` in the
+  front process before dispatch, so a worker gets the forwarded certificate
+  through `request_pool.js`'s `peerOf()` and never the headers; from any other
+  sender both headers are deleted and recorded (STS-TLS-0072, at most once a
+  minute). `oauth2_bcp.js`'s `no-certificate-header` note says the same.
+  **Its settings are the front's copy, CAUGHT UP ON CHANGE** (#2019's
+  finding; rcbj, 2026-11-23): a `/admin-api` write of the proxy settings is
+  answered by a request worker, and the front holds that answer until its
+  own realm and settings logs have the write — so the proxy's next request
+  meets the new pins and ranges on that node. `persistence/CLAUDE.md`, *The
+  front process catches up on a settings write*.
+* **THE HANDOFF** (`certSignIn.handoff`, rcbj: an option, off by default) is
+  `tls/CLAUDE.md`'s, with the `certificate-sign-in` hosted application.
+* **A PROFILE MAY SAY `smartCard: true`** (#2031): the certificates it
+  covers sign in under the authentication policy's smart card row
+  (`identityOf()` answers `smartCard`). Absent is false.
+* **A MULTI-VALUED RDN IS A SET** (#2081): `canonicalDn()` trims each
+  attribute and sorts an RDN's attributes, so `openssl -nameopt RFC2253`'s
+  `UID=12345+CN=SMITH.JANE` matches node's `CN=SMITH.JANE + UID=12345`. The
+  form before #2081, `legacyCanonicalDn()`, is asked as well by the two DN
+  methods wherever it differs, so a value stored then still matches.
+  `ldap/person_editor.ts`'s `comparable()` canonicalises a binding before an
+  edit compares it, so a value is removed by the text it was added with.
+* **WHAT HAS NO TEST**: a real TLS-terminating proxy, and a physical
+  YubiKey (rcbj's, by hand). `tests/certificate_binding.js` holds the logic
+  in process over certificates made at run time, section 9 every binding
+  method; `tests/protocol/sts_cert_sign_in_profiles.js` every stored method
+  over a real handshake (G), each with the account disabled, renewal (H)
+  and an expired leaf (I), the values worked out by openssl as
+  `docs/v1.2.x/configure-tls.md` says, and (#2089) revocation end to end
+  in development (J) and in a product-mode realm (K), a listed leaf and an
+  unfetchable CRL; `tests/protocol/sts_cert_handoff.js` the handoff over
+  two real listeners, and the main port asking for no certificate beside
+  it (D).
 
 ## 3ag. `cert_enrollment.ts`: ACME, EST AND SCEP ISSUE THROUGH ONE CORE (2026-09-13)
 
@@ -12219,6 +14815,356 @@ removals of `oauthDelegatedPermission`, `oauthPermission` and
 `oauthAllowedScope` call it or `claimsFanOut()` directly. Each lazily, after
 its write, never into it. `ssf/CLAUDE.md` has the fan-out.
 
+## `hardware_tokens.ts`: THE HARDWARE TOKEN REGISTER (#1955 P1, 2026-11-20)
+
+One record per physical token (a YubiKey, a smart card) per realm, keyed by
+`<vendor>/<serial>`, with its holder's entryUUID and the credentials on it
+as `{ kind, ref }`. The file's header is the argument; what a maintainer of
+this directory has to know beside it:
+
+* **The #1955 review**: a certificate is filed by `sha256:<thumbprint>` with
+  its serial beside it, and `certificateEvidence()` (the TLS doors, PKINIT,
+  the sign-in snapshot, the SSH PIV match) answers only for the
+  credential's holder; rows filed by serial are read when the enrolled
+  record of that serial is the certificate presented. A token's holder is
+  its first registrant; a credential's holder may report it lost. A slot 9e
+  credential is no evidence. The x509 retirer ends the certificate's
+  sessions (`endFactorSessions` kind `certificate`), and `attested-hardware`
+  asks the register again at issuance. Under `hardwareClaims: evidence` a
+  passkey earns `hwk` only from a trusted attestation (`fidoAmr()`).
+* **A serial is recorded only from attestation**: `recordAttested()` is the
+  one writer and takes an evidence source from a closed list
+  (`fido-enterprise-attestation`, `piv-attestation` since P2, `vendor-import`,
+  `pskc-import` since P4, `yubiotp-import` since P5, and `ssh-security-key-attestation`
+  since P3). No
+  door takes a serial from a body.
+  `attachCredential()` (P2, D7) adds a credential to a token that is
+  ALREADY in the register and held by the caller, with `hardware: false`
+  evidence; it records no serial.
+* **It is NOT the device register, and the header says why**: a roaming key
+  identifies no device (`device_enrolment.ts`, STS-DEVICE-0022), and filing
+  one there would make every sign-in with it "from a registered device" for
+  recognition, the compliant-device acr, risk scoring and Native SSO's
+  eviction.
+* **`credentials.addKey()` records the token at the one writer**
+  (`noteFidoKey()`, lazily), and `removeKey()` drops the credential unless
+  the lost-key act is the caller (`{ lost: true }`, which also passes the
+  last-way-in guard).
+* **The lost-key act is a dispatch by kind, and `registerRetirer()` is a
+  hook under rule 3e**: later phases' modules record their credentials here,
+  so this file requiring them back to retire them would close a cycle. A
+  kind with no retirer is reported as not retired (STS-HWTOKEN-0009), never
+  skipped. A FIDO credential is REMOVED rather than disabled, because no
+  sign-in door reads a disabled mark. **`markLost()` takes a credential's
+  `ref` as well as `<vendor>/<serial>`** (#2095, `tokenKeyOf()`): the PSKC
+  import answers its inventory key, which is the OATH credential's `ref`,
+  so the `c:` index finds the token. The register's key is asked first. A
+  refusal names the key the caller gave, never the token it resolved to.
+* **X4**: the authentication event records the credential's token
+  (`authn.ts`'s `hardwareTokenOf()`), which is the authentication policy's
+  `attested-hardware` mechanism (`authn_mechanisms.ts`) and the issuance
+  policy's hardware-token attributes (`issuance_gate.js`'s
+  `hardwareTokenFactsOf()`, `xacml/CLAUDE.md`). The lost-key act notes a
+  `lost-key` recovery (3cq) for a person it leaves with no passkey.
+* **X3**: `evidenceFor()` and `certificateAmr()` answer what recorded
+  evidence says of a credential's key; PKINIT keeps its old inference while
+  `hardwareTokens.hardwareClaims` is `inference` (the default).
+* **The store** is `hardware_tokens.register`, cell tier, on demand with an
+  index by holder (`h:`) and by credential (`c:<kind>:<ref>`). No table, so
+  no schema version or upgrade script; development does not keep it across
+  a restart, as it keeps no minted store.
+* **P4 added two kinds and one evidence source** (below): `hotp` and
+  `totp` credentials (an imported OATH token's, `ref` its inventory key)
+  and `pskc-import`, each retired by `oath_tokens.ts`'s retirers.
+
+## `hotp.ts`, `pskc.ts`, `oath_tokens.ts`: ONE-TIME CODE TOKENS (#1955 P4, 2026-11-20)
+
+RFC 4226 HOTP as a second factor beside TOTP, and vendor-provisioned tokens
+imported from RFC 6030 PSKC seed files. Each file's header is the argument;
+what a maintainer of this directory has to know beside them:
+
+* **`hotp.ts` is arithmetic and policy, with no store**, `totp.ts`'s split:
+  the look-ahead (`hotp.window`, 10, zero legal), two-code resync over
+  `hotp.resyncWindow`, every counter in the window computed even after a
+  match. `credentials.ts` keeps the credential (`stsHotpCredential`, one per
+  person, beside one authenticator app) and spends it.
+* **THE COUNTER IS SPENT BY COMPARE-AND-SET (design X5)**:
+  `cluster_counters.advance()` under `authn.hotp-counter`, keyed by the
+  credential's id (random for an enrolment, `pskc:<token>` for an import,
+  so a token handed on cannot replay its first holder's codes). The stored
+  value is the NEXT counter, never 0 after an acceptance, because
+  `advance()`'s 0-to-0 rule (a WebAuthn counter that is always zero) must
+  never apply to a code. No schema change: `sts_cluster_counters` exists.
+  `tests/hotp.js` 5 is the two-node race.
+* **`verifyTotpAsync()` IS "A ONE-TIME CODE" AT EVERY DOOR**, and dispatches
+  by kind: the app first, the token when the app's code did not match or
+  was the wrong length, never after a replay. The sign-in's code step, its
+  step-up and recent sign-in, and Kerberos FAST OTP all go through it, so
+  none had to learn the kind. The verdict says `kind` and `hardware`.
+  `mechanismsFor()` reports `hotp*` beside `totp*` and `oneTimeCode` (what
+  the code step asks for); `secondFactorDemand().totp` means "a code the
+  door can ask for", either kind.
+* **`hwk` ONLY WITH EVIDENCE (X3)**: an imported token's credential names
+  its token, and `credentials.oathHardware()` asks the register's
+  `evidenceFor()` at each sign-in; a QR-enrolled secret never earns it. An
+  OATH event carries no `hardwareToken` snapshot, so it never satisfies the
+  first-factor `attested-hardware` mechanism.
+* **`pskc.ts` parses with `xml_parser.js`** (no DTD, no entity) and checks
+  the MAC before it decrypts; the three primitives are `crypto.js`'s
+  `pskcDecrypt()`, `pskcMacVerifies()` and `pskcDeriveKeyAsync()` (PBKDF2
+  on libuv's pool, the iteration count bounded). The key or password given
+  with the upload is an argument and nothing else. Plaintext is refused in
+  product mode (`mode.refusesPlaintextSeedFiles()`, `pskc.
+  allowPlaintextImport`).
+* **`oath_tokens.ts` is the inventory**: `oath_tokens.inventory`, per realm,
+  cell tier, on demand, indexed by serial, holder and status; an unassigned
+  row's secret sealed again (`oath-token-secret`). Assignment (by an
+  administrator) and a claim (serial plus a current code, which is spent)
+  install the credential, record `pskc-import` in the register and drop the
+  row's secret. It registers the `hotp` and `totp` retirers when installed
+  (`wire`, rule 3e's hook); a retired token is never assigned again.
+* **The authentication policy's `hotp` row is `optional` and off by
+  default**: a save that does not name it keeps the profile's current
+  value (`authn_policy.ts`'s `save()`), so an API client written before
+  it is not refused. An operator turns the row on to allow new enrolments
+  and claims.
+* **Not indexed for the users page's tiles**: `credentialTallies()` counts
+  holders through `directory_queries.js`'s `ASKED_ATTRIBUTES`, and adding
+  `stshotpcredential` there is a new index expression, so a schema version.
+  A person's own rows and pages read it off the entry; the realm-wide tile
+  of second-factor holders does not count a person whose only one is an
+  HOTP token. That is owed to the next minor release.
+
+## `yubiotp.ts`, `yubiotp_store.ts`: YUBICO OTP (#1955 P5, 2026-11-22)
+
+Yubico's published OTP, checked locally, and YK-VAL 2.0 at
+`GET` and `POST /wsapi/2.0/verify`. Each file's header is the argument;
+what a maintainer of this directory has to know beside them:
+
+* **The AES key stays here**, so a sign-in is `amr` `otp` and never `hwk`.
+  `finishTotp` forces `hardware` false for kind `yubiotp`. No request is
+  sent to YubiCloud. The timestamp inside the block is not checked.
+* **One credential per person**, `stsYubiOtpCredential`, sealed as
+  `{k, p}` under purpose `yubiotp-secret`. The public identity stays
+  outside the seal and is indexed in `yubiotp.publicIds` (cell) only once
+  the credential is installed. An unassigned inventory row is not indexed.
+* **The counter is `use * 256 + session`**, spent by
+  `cluster_counters.advance()` under `authn.yubiotp-counter`. The stored
+  value is the accepted composite, not one past it. Composite 0 is refused
+  before `advance()`, because that store treats 0-to-0 as success and
+  writes nothing. A replay is strictly not greater.
+* **`verifyTotpAsync()` dispatches a modhex OTP of 32 to 48 characters to
+  the YubiKey when one is held**, and does not also try it as an
+  authenticator code. A person who holds only this credential still has
+  `oneTimeCode`, so the code step is offered. An LDAP simple bind splits
+  `password || otp` only when the suffix is that person's public identity
+  plus 32 modhex characters, checks the password first, and spends the OTP
+  only after the password succeeds.
+* **YK-VAL clients are global minted state** (`yubiotp.ykvalClients`).
+  **A nonce is spent by a cluster claim** (`yubiotp.ykval-nonce`, in
+  `GLOBAL_CLAIM_SCOPES`) since the #1955 review: it was a read-then-write of
+  a per-process map. `yubiotp.nonces` is no longer written;
+  `yubiotp.nonce-sweep`, a per-realm cluster job (it was never in
+  `GLOBAL_JOBS`, as this said), drains what older releases wrote. A disabled
+  account's OTP is `BAD_OTP` (STS-YUBIOTP-0032), and every verify is
+  audited (`ykval.verify`). The use counter is masked to fifteen bits. The inventory and the public-identity index stay
+  on the cell tier. While `yubiotp.ykval` is off the route answers
+  `OPERATION_NOT_ALLOWED` and signs nothing. On, the client id and the
+  HMAC-SHA1 are checked in every mode.
+* **The refusals are in the reference server's order (#2094)**, because
+  the protocol names none: no nonce, a malformed OTP (`BAD_OTP`,
+  STS-YUBIOTP-0033), no id, a malformed nonce (`MISSING_PARAMETER`,
+  0034), an unknown client, then `h`. `h` is optional in the protocol and
+  required here, and it is asked for after the lookup, so an unknown
+  client is `NO_SUCH_CLIENT` signed or not. `authn/ykval.ts` argues it.
+* **Enrolment is `yubiotp.offered` and the authentication policy's
+  `yubico-otp` row**, both (`YubiOtp.offered()`). The row is `optional`
+  and off by default, the same arrangement as HOTP's: a save that does
+  not name it keeps the current value. Verification of a credential
+  already held is not gated. The session records credential kind
+  `yubiotp`; `mfa_mechanisms.ts` maps that to the policy id `yubico-otp`.
+* **Not indexed for the users page's tiles**, for the HOTP reason above.
+  Do not add `stsyubiotpcredential` to `ASKED_ATTRIBUTES`.
+## `piv_attestation.ts` and `piv_enrolment.ts`: YUBIKEY PIV KEY ATTESTATION (#1955 P2, 2026-11-20)
+
+The two headers are the argument. What a maintainer of this directory has to
+know beside them:
+
+* **Two carriers, one verifier.** The request's id-aa-attestation attribute
+  (read by `parseCsr()` for every family, so EST, SCEP and ACME get it alike)
+  and the enrolment form's two PEM certificates both become a statement that
+  `verify()` holds to the request's key, the realm's PIV anchors (through the
+  door, use case `piv-attestation`), a serial, the profile's slot and
+  `piv.pinPolicy` / `piv.touchPolicy`. **The statement type
+  1.3.6.1.4.1.41482.3.2 is this service's choice**: draft-ietf-lamps-csr-
+  attestation-33 registers no statement type, and says so (section 4.2).
+* **`issue()` asks `evidenceForRequest()` once**, after the names and before
+  the authority signs. A statement that does not verify REFUSES the request;
+  none is `facts: null`, refused only under `piv.requireAttestation` for a PIV
+  profile. A verified one makes the row `keySource: 'attested-hardware'` with
+  `attestation`, and `recordToken()` records the YubiKey (`recordAttested()`,
+  source `piv-attestation`, smart card), which is all P1's `evidenceFor()`
+  needs for `hwk`/`sc` at the TLS doors and `pkinit-hardware` /
+  `pkinit-smartcard` at PKINIT.
+* **The anchors are SHIPPED** (`pki_piv_anchors.json`, pinned, STS-PIV-0001 on
+  a mismatch), as the device anchors are and for their reason: one vendor
+  whose format this verifies, whose roots everybody needs. The PIV
+  intermediates are offered to the path builder, never as anchors.
+* **The four PIV profiles are in no default `allowedProfiles`**: a realm
+  issues none until an operator lists one, so existing realms are unchanged.
+  `piv-card-auth` signs nobody in unless `piv.cardAuthSignIn`
+  (`signInRefusal()`, asked by the two TLS sign-in doors; PKINIT refuses it by
+  its EKU anyway).
+* **Escrow (D7)** is the existing server-key record with `escrowed: true`,
+  sealed by `sealEscrow()` under its own data-key class in EVERY mode — never
+  `sealText()`, which keeps a key in plain where nothing persists — and
+  refused before anything is generated where no key-encryption key is held.
+  An administrator's recovery asks the access gate (resource
+  `piv-key-escrow`, PIV_KEY_RECOVERY) and needs a POLICY PERMIT: the gate's
+  "allowed" with no decision (no decider, XACML off) recovers nothing.
+  `attach()` puts an escrowed certificate on a token with `hardware: false`
+  evidence (`hardware_tokens.attachCredential()`), so the lost-key act revokes
+  it; `revokeEnrolled()` never touches the sealed key, so the escrow outlives
+  the card.
+* **No store and no schema**: the token is P1's register, the attestation
+  rides on the certificate row, the escrowed key on the entry's existing
+  `privateKey` values, and `stsPivCardUuid` is an attribute.
+* **WHAT HAS NO TEST HERE**: a real YubiKey's output (the kit builds
+  Yubico-shaped chains from Yubico's text); the Bio series' match policies
+  and the CSPN flag beyond decoding; the 5.7.4 chain through the shipped
+  intermediates (they load and match their pins; nothing signed by them is
+  available without a key).
+## `openpgp_keys.ts`: A PERSON'S OpenPGP KEY, THE WEB KEY DIRECTORY, ENCRYPTED MAIL (#1955 P6, 2026-11-20)
+
+The file's header is the argument; what a maintainer needs beside it:
+
+* **The mechanism is openpgp.js (rcbj's D3), the policy is `crypto.js` section
+  19.** `crypto_impl/openpgp_engine.js` is the only requirer of `openpgp`;
+  RFC 9980 keys (ML-DSA-65+Ed25519, ML-DSA-87+Ed448, the three
+  standalone SLH-DSA parameter sets on a v6 key, ML-KEM-768+X25519
+  and ML-KEM-1024+X448) are read by `crypto_impl/openpgp_pqc.js`,
+  which openpgp.js cannot parse. The allow list is `openpgp.algorithms`
+  (those first, then Ed25519/Ed448, ECDSA and ECDH on the NIST curves,
+  X25519/X448, RSA of `openpgp.minRsaBits` ≥ 3072; never DSA, ElGamal or
+  Brainpool),
+  because #1368's registry has no OpenPGP surface. `openpgp.pqcOnly` and
+  `openpgp.pqcAlongsideClassical` narrow registration only, and a composite
+  name or an SLH-DSA key counts as post-quantum.
+  **S/MIME is RFC 5083 AuthEnvelopedData under
+  AES-256-GCM since #2124** (rcbj, 2026-11-24, ASVS 5.0.0 11.3.3;
+  `smime-type=authEnveloped-data`): pkijs has none, so `crypto.js` seals
+  with node's `aes-256-gcm` (12-octet nonce, 16-octet ICV, no authAttrs, so
+  no AAD) and writes the structure with asn1js. The RSA-OAEP and ECDH
+  RecipientInfos are still pkijs's, built by `smimeClassicalRecipients()`
+  handing `EnvelopedData.encrypt()` an engine whose `generateKey()` answers
+  our content key and whose AES-GCM `encrypt()` writes nothing — the one
+  trick here, and the reason the RFC 5753 KDF is not copied. An ML-KEM
+  certificate (RFC 9935) is a KEMRecipientInfo (RFC 9629) built with asn1js,
+  HKDF-SHA-256 and AES-Wrap, in the same AuthEnvelopedData (version 0
+  whatever the recipients). `mail.smimeContentEncryption` `aes256-cbc` is
+  the way back — the pre-1.2.0 EnvelopedData, byte for byte the old code
+  path — read by `mail.ts` at each ATTEMPT, so it reaches queued retries;
+  in product `mode.js` `smimeCbcWaivers()` puts ASVS 11.3.3 on the
+  `smime-authenticated-encryption` row. `crypto.smimeContentEncryption()`
+  reads anything but `aes256-cbc` as GCM, and `smimeTypeFor()` names the
+  MIME parameter from the same reading, so the label cannot disagree with
+  the content type. A runtime that cannot encapsulate records
+  `STS-OPENPGP-0028` and does not fall back to RSA or ECDH.
+* **Proof of possession, never a key on somebody's word.** A challenge per
+  person (keyed by entryUUID, `openpgp.challenges`, per realm, minted,
+  expiring, and with no tombstone, since the key is used again: #2787), signed with `gpg --clearsign`; the key's valid user id must carry
+  the entry's `mail`; the nonce is spent by a cluster claim before anything is
+  written. An administrator's registration takes the PERSON'S signature too.
+* **Nothing is recorded as hardware-bound**, and no `openpgp` credential is put
+  on a token record here: the server cannot see an OpenPGP card. The
+  `openpgp` retirer IS installed (`hardware_tokens.registerRetirer()`, from
+  this module's wire step), so a later phase that records an attested card
+  key gets the lost-key removal for free.
+* **The key is on the entry** (`stsOpenPgpKey`, `-Fingerprint`, `-KeyInfo`,
+  `stsMailEncryption`; OIDs 920–923, a jump clear of P2/P4/P7's numbers) and
+  written through `setDirectory()`'s narrow writer, filled by
+  `ldap/ldap_server.js` (rule 3e: `mail.ts` reaches this module at 8a). No
+  table, so no schema change.
+* **The Web Key Directory** register (`openpgp.wkd`) is a POINTER checked
+  against the entry at every lookup; in development, where minted stores do
+  not survive a restart, the draft's `l` parameter finds the person by
+  `mail`. A request with no realm segment is answered by the realm serving
+  the domain, default first. CORS is `cors.js`'s realm union, not the draft's
+  `*` (rcbj's allowlist decision); the route sets no CORS header.
+* **Mail** (`mail.ts` header point 9): decided at the queue — the person's
+  choice and `mail.encryptionRequired` — and composed at the attempt
+  (`mail_transports.ts` `composeEncrypted()`), never sent in the clear
+  against either (STS-MAIL-0240..0243). The refusal is the uses' existing
+  handling of an unsent message, so no use grew a second path.
+* **AEAD IS SHOWN, NOT FORCED (ASVS 5.0.0 11.3.5, rcbj 2026-11-30).**
+  `encryptTo()` keeps openpgp.js's choice: a v2 SEIPD only when the key's
+  primary self-signature advertises `seipdv2`, a v1 SEIPD otherwise. The
+  one reading of that fact is the engine's `advertisesSeipdV2()` (the
+  library's own `getPrimarySelfSignature()` and `enums.features.seipdv2`,
+  so the marker and the mail cannot disagree); `crypto.js`'s
+  `openpgpWritesAead()` asks it down `openpgpEncrypt()`'s own dispatch, an
+  RFC 9980 key answering true (`openpgp_pqc.js` writes only v2). `view()`
+  is ASYNCHRONOUS for it and answers `key.aead` from the STORED KEY, never
+  from `stsOpenPgpKeyInfo`, so a key registered before the member answers
+  as truly as a new one; a key that does not read answers false. The
+  portal's OpenPGP tab and the console's person view mark `aead: false`.
+  `tests/openpgp_keys.js` section 7 holds marker and SEIPD version
+  together.
+* **A key belongs to the addresses its user ids name** (2026-11-23):
+  `stsOpenPgpKeyInfo.addresses`, read back from `userIds` for a key stored
+  before. To the entry's `mail`, a key that does not name it is a choice
+  that cannot be kept (STS-MAIL-0241). To another address — `former` in
+  `mail.ts` `queueOne()`: the former address, a pending recovery address
+  or sign-in name — such a key is not used and the message goes
+  UNENCRYPTED, even under `mail.encryptionRequired`: refusing would make
+  an address change impossible to finish, and a message encrypted to a key
+  that address does not hold cannot be read there. A `mail` change is
+  observed in `ldap/ldap_server.js` `noteAccountChange()`, which calls
+  `addressChanged()`: a key that does not name the new address is RETIRED
+  (`removeKey()`, audited `openpgp.key-removed`, STS-OPENPGP-0030 when it
+  cannot be), and an S/MIME choice whose certificate does not name it goes
+  back to `none`.
+* **Tests**: `tests/openpgp_keys.js` (every key and certificate made at run
+  time; S/MIME opened by `openssl cms`), `tests/openpgp_pqc.js`,
+  `tests/smime_pqc.js`, `tests/smime_auth_enveloped.js` (#2124: the
+  AuthEnvelopedData parsed and opened with node alone, a tampered one
+  refused, the CBC setting, the mode row), `tests/protocol/sts_openpgp.js`.
+
+### An ML-KEM S/MIME certificate issued on a proof of possession (#2220, 2026-11-25)
+
+#2009's D4 made an ML-KEM certificate uploaded only, because a KEM key
+cannot sign a request. `openpgp_keys.ts`'s `issueSmimeKemChallenge()` and
+`issueSmimeKemCertificate()` are the later ticket's route, RFC 9810
+section 5.2.8.3.3's challenge-response (written for a decryption key; the
+KEM case is `KEMKPOPChallengeResp` in section 5.2.8.4): `crypto.js`'s
+`smimeKemPublicKeyOf()` holds the key to RFC 9935, `smimeKemChallenge()`
+encapsulates and answers the ciphertext and the SHA-256 of the secret
+(all that is kept, in the OpenPGP challenge store under `kem:<entryUUID>`),
+and `smimeKemAnswerMatches()` compares the person's decapsulated secret in
+constant time. The challenge is spent by the first answer (a cluster claim
+on its nonce). A match is issued by `cert_enrollment.ts`'s `issue()` —
+family `est`, profile `email`, the person as their own principal — so
+every enrollment rule applies, and `pki.js`'s `issueEnrolled()` certifies
+`keyEncipherment` alone for an ML-KEM key. The certificate is then set
+through `setSmimeCertificate()`, unchanged. `portal/account_openpgp.ts`
+carries the two acts; `tests/smime_kem_issuance.js` holds it.
+
+**OCB NEEDS AN OpenSSL THAT OFFERS IT, AND FIPS MODE DOES NOT (ASVS 5.0.0
+11.2.4, 2026-11-30).** Every OpenPGP message this service seals with
+AES-OCB is sealed on node's `aes-*-ocb`: a composite (RFC 9980) key's
+always, and a classical key's when openpgp.js chooses OCB for it
+(`crypto_impl/CLAUDE.md`). OCB is not in OpenSSL's FIPS provider, so on a
+node running with FIPS enabled `openpgp_pqc.js`'s `ocbCipher()` refuses:
+`STS-OPENPGP-0041`, logged and marked on the Error, and the mail send
+records `STS-MAIL-0243` with its sentence. There is no fall back to
+openpgp.js's JavaScript OCB (table-driven AES, the reason for the move),
+so in FIPS mode mail to such a key is not sent. A classical key whose
+suite is GCM, EAX or SEIPD v1 is unaffected. And the OCB path seals the
+literal data uncompressed, as openpgp.js does in its default
+configuration; a `preferredCompressionAlgorithm` set on the library is
+refused (`STS-OPENPGP-0040`) rather than answered with a message the
+library would not have written. `tests/secret_ops_openssl.js` J.
+
 ## `devices.ts`: THE DEVICE REGISTER (#130, 2026-09-23; #164 and #218, 2026-09-26)
 
 A device is an entry under `ou=devices` (`ldap/CLAUDE.md`) with ONE owner —
@@ -12248,6 +15194,14 @@ each argued there:
   both (phase 4). Built and tested now; the doors are phase 3.
 * **The device outlives its secret**; a new owner takes the device WITHOUT
   its Native SSO secret and WITH its keys.
+* **A deleted owner's devices are REMOVED, not detached** (2026-11-16,
+  #1612's rule): a person made again under the username has the same DN, so
+  the new entry owned them — the `device_id` claim, recognition, the risk
+  level. `forgetOwner()`, from the directory's person delete
+  (`ldap/CLAUDE.md`), removes each and revokes its certificates, finds them
+  by the owner index, and looks for no session (the delete ends them all)
+  and sends no signal about a holder already gone (`STS-DEVICE-0053`). A
+  re-homing moves them instead.
 * **Bounds**: `devices.maxPerPerson` (it was `oauth2.maxDevicesPerPerson`) —
   a Native SSO sign-in evicts at it, an administrator is refused;
   `devices.maxPerApplication`; `devices.maxKeysPerDevice`.
@@ -12337,6 +15291,45 @@ each argued there:
     `devices.compliantDeviceAttested`.
   * **The gate asks the policy past its two shortcuts** only where a
     device rule could refuse.
+  * **The administrative surface (#2179, ASVS 5.0.0 8.4.2)** adds
+    `compliant-admin` to the bag, only while
+    `devices.requireCompliantDeviceForAdmin` is in force (`auto`: on in
+    product, `mode.requiresCompliantDeviceForAdmin()`) AND the realm is
+    ARMED. The gate also sends `device-admin-surface`: a PERSON's token
+    to `sts-admin-console`, or one carrying an `admin:*` scope, at the
+    token endpoint only (access, refresh and ID token). Programs are never
+    asked, and neither is the session or the code. A token request's own
+    proof (DPoP `jkt`, a client certificate) may be the device.
+    `admin_device_requirement.ts` holds the definition and the LATCH. A
+    realm is armed (store `devices.adminRequirement`, global tier, `{ at }`
+    only, audited `device.admin-requirement-armed`) by the gate's first
+    ALLOWED administrative token from a compliant device owned by a member
+    of a console roster group — THAT REALM'S roster, asked by name
+    (`rolesOf(username, realms.currentId())`; #2236: unnamed, it read the
+    default realm's, and no trust realm ever armed — and so did
+    `credentials.ts`'s and `browser_devices.ts`'s `consoleRolesOf`). Until then every
+    administrator is admitted:
+    that is the no-lockout rule. It is a latch rather than a count, because
+    a person removes their own device on the exempt portal, so a count
+    could be emptied by a stolen password. Nothing disarms it. A program
+    setting compliance, or the setting `off`, is the way back in. The
+    refusal is STS-DEVICE-0054 and `refusals.policy.adminCompliantDevice-
+    Required`. `tests/admin_device_requirement.js`.
+    **The auto-arm window (ASVS 5.0.0 8.4.2, rcbj: "build it, but leave
+    off by default")**: `devices.adminRequirementArmAfterDays`, per realm,
+    0 = off (exactly the latch above). Above 0, `noteAllowed()` writes the
+    window's start (`window` row, `{ at }`, same store and tier) at the
+    first console administrator ADMITTED while in force and unarmed, from
+    any device or none; the deadline is evaluated at READ time
+    (`enforced()`, which `deviceRequirementOf()` asks every issuance, and
+    `view()`), so there is no timer and no scheduler job, and it arms
+    through `arm()`, the ONE writer both ways of arming go through
+    (audited `device.admin-requirement-armed`, actor `system`). Back to 0
+    before the deadline arms nothing; shortened, the kept start may arm at
+    once. `view()` carries `armAfterDays`, `windowStartedAt`, `armsAt`,
+    `armsInSeconds` (the console's countdown warning, and
+    `/admin-api/device-registration`). `setClockForTests()` is the tests'
+    clock.
   * **`deviceDeferred`** is how a caller asking before its credential is
     complete (the sign-in screen, ahead of WebAuthn) leaves the device
     question to the session's start. `authn.ts`'s `refusedOnDevice()`
@@ -12394,7 +15387,7 @@ each argued there:
 Registration that works in every browser. The mechanisms above need a key a
 browser will not give a web page. **A remembered browser is weaker, and every
 surface says so.** It is a device whose only credential is a BEARER cookie. The
-design, and the user-facing account, are in `docs/devices.md` under
+design, and the user-facing account, are in `docs/v1.2.x/devices.md` under
 *Remembered browsers*. rcbj's decisions:
 * an HttpOnly cookie;
 * an opt-in "Remember this browser" checkbox;
@@ -12510,7 +15503,19 @@ above the function named; what a maintainer needs before touching them:
   because a node whose seed committed after another node's password write
   replaced the entry with one holding none. The winner catches up, runs, waits
   for its commit and releases; a loser logs who holds it and prints nothing; a
-  store that cannot be asked runs nothing (`STS-AUTHN-0185`).
+  store that cannot be asked runs nothing (`STS-AUTHN-0185`). **The password
+  file is one per realm (#1969)**: the default realm's is
+  `persistence.dataDir/bootstrap-admin-password`, as it always was, and a trust
+  realm's is `bootstrap-admin-password-<realm id>` — one shared name let each
+  realm of a first start overwrite the last. A start that finds a credential
+  already held removes its realm's file **only once the password in it no
+  longer opens the account it names** (verified against the stored hash, not
+  by comparing an mtime with a node's clock): the winner releases the claim
+  as soon as it commits, so a node starting a moment later on a shared data
+  directory wins the claim and reaches the removal, and an age rule would
+  delete the only unread copy. A start that wrote the file itself does not
+  remove it, and a node that loses the claim never reaches the removal
+  (`STS-AUTHN-0567` when it fails; the service still starts).
 * **`cert_enrollment.ts`**: `bindEabOnce()` claims the key id before the binding
   is written (the same account retrying at a second node before replication is
   refused once — the claim cannot say which account holds it);
@@ -12555,6 +15560,30 @@ provided by `websecurity.ts` at require time. What a maintainer needs:
   (`cert_enrollment.ts`'s `throttledShared()`), GNAP's user code, `POST
   /xacml/pip` and the LDAP bind. Same buckets, window, limits, refusals and
   codes as the synchronous three, which stay for the tests that drive them.
+* **`attemptAndShare()` is the fourth form, for a door that cannot wait
+  (#2935)**: the resource doors' unknown opaque access tokens
+  (`opaque_access_token.ts`'s `noteMiss()`, under the synchronous
+  `presentedAccessToken()`). It answers from this process's bucket and
+  sends the same miss to `countInWindow()` beside it; a count back past the
+  limit raises the local bucket (never lowered, its window never
+  shortened). Its bound is per PROCESS (each request worker has its own gap until the replicated bucket reaches it), K of them: about the limit N plus K against a guesser one attempt at a time, and N plus K times min(N, the attempts each process answers before its first count past the limit comes back) against a burst, which sent to every process at once can still get K times N.
+  **What it asks of the store is bounded**, because the counts share the
+  few connections every other cluster-wide limit uses: no count for an
+  attempt already refused here, at most one in flight per bucket (the
+  misses meanwhile owe at most one more, so a burst is under-counted
+  there), and at most `SHARED_COUNTS_IN_FLIGHT` buckets at once
+  (`common/properties.ts`), past which a miss is counted here only.
+  `tests/counters_monitors_nodes.js` D4 and D5.
+* **`subjectActShared()` is a SIGNED-IN subject's budget (#2167)**, not a
+  guess limiter: `/account-api`'s writes and `/report-api`'s four expensive
+  acts, keyed by realm and token `sub`, the address bucket out of reach
+  (`IDENTITY_ONLY`'s rule). The object form of a limit may name its own
+  `windowS` (the caller's setting instead of `security.rateLimitWindowS`)
+  and the `code` and catalog `sentence` its identity refusal carries
+  (`refusalTerms()`), so an operator searching `STS-HTTP-0017` for a
+  sign-in lockout never finds somebody who saved their profile too often.
+  Every act counts, success or not. With no shared store each node counts
+  its own: up to N - 1 over across N nodes, accepted for a bound on work.
 * **On a shared store (postgres) the count is a row of
   `sts_cluster_windows`**, one conditional upsert per bucket that resets a
   passed window and increments a live one, returning the count THIS attempt
@@ -12747,7 +15776,7 @@ a descriptor. The page asks the registry when it is drawn. A store added
 tomorrow therefore appears the day it registers, and nothing has to remember
 to add a row.
 
-What `docs/caches.md` lists is what is registered, in its two kinds:
+What `docs/v1.2.x/caches.md` lists is what is registered, in its two kinds:
 - **`cache`**: something that could be rebuilt (a fetch, a parse, the
   directory, the key store).
 - **`replay`**: a store that makes a one-time value work once.
@@ -12824,7 +15853,7 @@ Five decisions:
     (`acme.maxSpentNonces`, 10,000)**: each store is whole in every process
     of every node, per realm (#339). The three replay stores REFUSE at the
     bound, so the lower number costs throughput (about 16 or 33 requests a
-    second, `docs/caches.md`) and never the replay window; the register
+    second, `docs/v1.2.x/caches.md`) and never the replay window; the register
     fails closed, so it costs a wallet its sign-in. VC status entries
     (131,072) were left alone: that bound is the status list's size.
   - **The Kerberos long-term keys are bounded by PRINCIPALS**: at most 4,096
@@ -12907,7 +15936,7 @@ cache registry when handed one, a row carrying the key as `rowOf` shows it and
 never the value. A leaf (rule 3): the registry arrives through the
 constructor. **Nothing in the service builds one yet** — the directory window
 is #349's next phase, behind its own setting — so it has no row in
-`docs/caches.md` until something does. `tests/bounded_lru.js`.
+`docs/v1.2.x/caches.md` until something does. `tests/bounded_lru.js`.
 
 
 ### `sync_query.ts` and `sync_query_thread.ts`: A SYNCHRONOUS QUESTION TO THE STORE (#349 phase 3, 2026-09-29)
@@ -12983,16 +16012,35 @@ Rcbj's three decisions (#63):
   realm on the INSTANCE, keyed by a fingerprint of its settings, so a changed
   setting rebuilds it and re-reads its secret.
 - **Development captures unless a transport is configured.** Product's
-  `default` is `off`.
+  `default` was `off` until 2026-11-30, when rcbj decided **mail is ON if
+  configured**: it is the one transport whose own settings are set
+  (`Mail.configuredTransports()`, the rule per transport above it), `off`
+  when none is, and `off` with STS-MAIL-0248 when more than one is — refused
+  rather than ranked, so no install starts sending through a provider
+  nobody chose. `resolveTransport()` answers the transport and its `basis`
+  (`named`, `development`, `configured`, `none`, `ambiguous`), which
+  `status()` carries as `resolved` for Monitoring → Mail and
+  `GET /admin-api/mail`.
 - **Both Google routes.** The Workspace SMTP relay is a preset of the SMTP
   transport, and the Gmail API has a transport of its own.
 
 **Capture never reaches product.** A captured message keeps its body, and a
 password reset link on the console is a credential shown to whoever may read
 it. So `capture` is refused on write (`config.js`'s `modeWriteProblem()`,
-STS-MAIL-0003) and at start. More generally, a product service whose configured
+STS-MAIL-0003) and at start. More generally, a product service whose NAMED
 transport cannot be built does not start (`startupProblem()`, awaited by
-`server.js` before the workers fork, STS-MAIL-0002).
+`server.js` before the workers fork, STS-MAIL-0002). **A transport `default`
+found configured is the exception**: it is logged (STS-MAIL-0249) and the
+service starts, because yesterday that install started with mail off and an
+upgrade must not turn half a relay into an outage; its messages are dead
+letters, visible and retryable, until it can be built. **And `available()`
+answers no for it while this process has recorded a build problem for the
+same settings fingerprint** (`configuredBuilds()`), so no flow offers a
+person mail that would dead-letter; unknown (no build tried here yet, a
+changed setting) is yes with a build started, and a problem older than a
+minute is tried again at the next question. STS-MAIL-0248 is once per
+cluster through a claim on (realm, candidates), given back when the realm
+stops being ambiguous.
 
 **The outbox is back-channel logout's arrangement, for its reason** (rule
 3aq): a persisted per-realm row per message, attempted at once by the process
@@ -13043,7 +16091,7 @@ that queued it and swept by a CLUSTER scheduler job. It differs in two ways:
   administrator's reset link, because a request anybody can make must not be
   able to lock somebody out. It mails only a VERIFIED address by default
   (`mail.resetRequiresVerifiedAddress` — most secure by default, with the
-  weaker setting warned about in docs/mail.md). **Since #64 it asks for
+  weaker setting warned about in docs/v1.2.x/mail.md). **Since #64 it asks for
   THREE things by default** (`mail.resetRequiresBackupCode`, rcbj's D4): the
   username, the verified address on the account, and one of the person's
   recovery codes, which is SPENT when all three are right — so one code cannot
@@ -13076,10 +16124,210 @@ that queued it and swept by a CLUSTER scheduler job. It differs in two ways:
   An app password (a `friendlyName`) is not "your password was changed". A
   recovery whose link was itself mailed (`mailed: true`) sends no second
   message.
+- **An unusual sign-in and a run of refused passwords (#2162)** are
+  `signInAlert()` and `refusedAttempts()`, asked by `risk/risk_engine.ts`
+  and `risk/risk_failures.ts` (`risk/CLAUDE.md` argues when). Each kind is
+  told at most once in `mail.signInAlertWindowS`, held by the outbox:
+  `send()`'s `dedupWindowS` replaces `mail.dedupWindowS` for that message,
+  `dedupAlso` names its other kinds, and `queuedWithin()` asks whether any
+  row of the window carries a key — so the window is the cluster's.
+- **A refused second factor (ASVS 5.0.0 6.3.5, 2026-11-30)** is
+  `secondFactorRefused()`, the `second-factor-refused` template, asked by
+  `authn/authn.ts`'s `noteSecondFactorRefused()` (`authn/CLAUDE.md`). One
+  key, `second-factor`, whatever the factor, at most once in
+  `mail.secondFactorAlertWindowS`: the anti-flood bound is the outbox's, as
+  above. Behind the same switches as the sign-in alerts. **A send the channel
+  REFUSED writes no outbox row**, so the use also holds the window itself
+  (`refusedSecondFactor`, per realm and person, expiry checked at the read,
+  10,000 entries at most, the oldest forgotten at the insert): otherwise every
+  later refusal would be refused and audited again.
+- **Every other credential added or removed (#2163, ASVS 5.0.0 6.3.7)** is
+  the `credential-changed` notice, `mail.credentialChangeNotices` (on). Two
+  funnels feed `MailUses.credentialChanged()`, and between them every door:
+  - `AccountSignals.credentialChanged()` (a passkey, an authenticator app,
+    an app password, an HOTP or YubiKey OTP token, a certificate), mapped by
+    `credentialChangeOf()` from the CAEP type; and
+    `recoveryInformationChanged()` with a `changeType` (a set generated or
+    removed; a code SPENT names none and is not mailed).
+  - `ldap_server.js`'s `noteCredentialAttributes()`, on every UPDATE of an
+    entry, for what lives only as an attribute: `stsCertificateBinding`,
+    `stsPivCardUuid`, `userSMIMECertificate`, `stsOpenPgpFingerprint`. No
+    CAEP event for those: none of them is a credential a receiver names.
+    **And the names a person signs in with (ASVS 5.0.0 6.3.7, 2026-11-30)**:
+    kind `username` for a `uid` replaced or removed, or any rename (the
+    modifyDN handler passes `{ renamed: true }`), labelled `old → new` and
+    sent under the new name, so to the entry's address after the rename;
+    and `sign-in-names` for `stsPseudonym` (`writePseudonyms()`, which the
+    portal and `set-pseudonyms` call), unlabelled. A `uid` only ADDED (a
+    sign-in folding a name onto an entry) is not told.
+    `tests/account_name_change_mail.js`.
+
+  A change with no `changeType`, or initiated by `system` or `policy`, is
+  not mailed: no person did it. **One act, one mail**: `MailUses.batch()`
+  (also `AccountSignals.batch()`) holds every change told inside it — an
+  `AsyncLocalStorage` slot, so awaits and nested doors join — and sends one
+  notice per person when it ends, a line each, repeats dropped. The
+  administrator's disable-mfa, remove-primary-keys and import-ldif, and
+  `hardware_tokens.markLost()`, run in one. The lines are `mailValues`
+  messages inside a `{ list }` value, which `Mail.resolveValues()` joins in
+  the recipient's language (`Intl.ListFormat`). The doors this ticket added
+  a CAEP call to: `/admin-api`'s `assign-oath` and `assign-yubiotp`, and the
+  OATH and YubiKey OTP lost-token retirers. `tests/credential_change_mail.js`.
+- **A certificate that expires soon (#2247, ASVS 5.0.0 6.4.5)** is the
+  `credential-expiring` notice, `mail.expiryReminders` (on), sent by
+  `credentialsExpiring()` for `credential_expiry.ts`'s job — see
+  *Credential expiry reminders* below.
+
+### Credential expiry reminders: `credential_expiry.ts` (#2247, 2026-11-25)
+
+Nothing reminded a person before a certificate they hold expired. The
+module's header argues the design; what a maintainer needs beside it:
+
+- **The index is `credential_expiry.due`**, one row per certificate a
+  person holds, on demand with `indexBy` in the existing
+  `sts_minted_index` — no schema version, no upgrade script. A row is filed
+  under the DAY ITS NEXT REMINDER IS DUE (`n:`) and its person (`p:`), so
+  the hourly job (`mail.credential-expiry`) makes at most 31 equality
+  lookups a run whatever the realm holds, and a row told at its step moves
+  on. It expires with its certificate.
+- **A certificate taken off leaves a mark, not a tombstone (#2787).** The
+  key is the person and the certificate, and a certificate put back uses it
+  again: with `tombstone: true` the save refused the new row, and the person
+  was never reminded. The mark is `{ gone, since, notAfter }`, filed under no
+  index, and `mergeDue()` keeps the later of a filing and a removal, so a job
+  on another node holding the old row does not bring it back.
+  `tests/tombstone_keys.js`.
+- **It is kept by the entries' writes, through `entry_observer.ts`'s
+  `watch()`**, a second kind of registration beside `register()`: a
+  watcher owns nothing, may share an attribute, and is told the whole
+  entry once. `ldap_server.js`'s two in-place certificate writers (the
+  enrollment slot's `write()`, `changeStoredCertificate()`) do not go
+  through `noteAccountChange()`, so they call `tellCredentialWatchers()`.
+  A new writer of `stsEnrolledCertificate`, `userSMIMECertificate` or
+  `userCertificate` that bypasses both is a certificate nobody is reminded
+  of. A person's TLS client certificate is not on the entry at all (the
+  realm's PKI register), so `tls_client_certificates.js`'s `issue()` and
+  `revoke()` tell the module themselves (`noteHeld()`, `noteGone()`), and a
+  deleted person's rows all go (`forget()`).
+- **Once per step is the row's `told`**, which outlives the outbox; the
+  outbox (`queuedWithin()`, `dedupKey`/`dedupAlso` per item and step) is
+  the cluster's record for a race. A refusal that will be the same next run
+  is told; a ceiling, a full outbox or the realm's own problem (no
+  transport, no link base) is not, and the last stops the run.
+- **The backfill** is the one walk: `passkeyScanAsync()` over every person,
+  5,000 a run after a cursor on the `$backfill$` row, until done; then the
+  realm's TLS client register once (`personCertificatesOf()`).
+- **SSH user certificates are not followed** (an hour at most), nor
+  anything that does not expire here. The PIV `piv-reissue` activity is
+  unchanged and off by default: it renews at a sign-in, and the reminder
+  names the PIV tab of Tokens and keys for every holder whether or not
+  it is on.
+
+`tests/credential_expiry_mail.js` holds it in process.
+
+### Retention: evidence expires, accounts flagged (ASVS 5.0.0 14.2.7, rcbj 2026-11-30)
+
+Two modules, each a library on `credential_expiry.ts`'s pattern — an index
+store per realm on demand in `sts_minted_index`, kept by `entry_observer.ts`'s
+`watch()` and the one write that bypasses it, and a cluster job that reads the
+index, never the directory, except a one-time backfill slice a run. Their
+headers argue the design; what a maintainer needs beside them:
+
+- **EVERY READ IS ONE SHARD OF ONE DAY (the merger's review of #2375).** The
+  store answers equality lookups and nothing else — no limit, no order — so
+  an index filed by month or year, or by a day a backfill put everybody on,
+  made a run or a page read and sort a whole bucket however small its work.
+  Both modules file a row under its day AND one of 32 shards chosen by the
+  subject's SHA-256, with hint rows saying which months and which days hold
+  anything; a run or a page asks hinted days a shard at a time, with a
+  cursor inside the day, under a lookup cap. A thirty-second of one day is
+  the read bound this store can give; a busier day than that needs a store
+  question with a limit, which `realms.map()` does not have.
+- **`ida_evidence_retention.ts`**: `identity_assurance.evidenceDue`, one row
+  per person whose verifications still hold evidence, filed under the day of
+  the OLDEST such verification (`v:<day>:<ss>`, never before `FLOOR_DAY`).
+  The job keeps a cursor (`$cursor$`) and a row is never filed behind it:
+  the writer floors the day at the cursor's and, while a retention is set,
+  at the cutoff, so a row written while a run reads its day is read by the
+  next. A person whose removal fails is filed again at the cutoff and asked
+  again. `IdentityAssurance.store()`
+  tells it of every write through `require.cache` (`tellRetention()`): the
+  credential hook it writes through does not reach `noteAccountChange()`.
+  **What is removed is `verification.evidence`, whole**, by
+  `IdentityAssurance.expireEvidence()`, which argues it from IDA section 5.1:
+  the record keeps its framework, level, time, process and claims and gains
+  `evidenceRemoved`, so `assuranceOf()`, `releasable()` and `announce()`
+  answer as before. `oauth2.idaEvidenceRetentionDays` (730; 0 keeps).
+- **`account_review.ts`**: `account_review.activity`, one row per person
+  keyed by subject — last activity with its `basis`, when tracking began,
+  when disabled, service account — filed by day and shard (`a:` or `x:`).
+  **ACTIVITY IS THREE THINGS**: a credential accepted
+  (`admin_stats.recordAuthentication()`), a refresh grant redeemed
+  (`oauth2.ts`), a sign-on session honoured again (`authn.ts`'s
+  `noteSessionActivity()`), a GNAP continuation answered for a person
+  (`gnap_grants.ts`) and a Kerberos ticket renewed (`krb5_kdc.js`), all
+  through `admin_stats.noteActivityForReview()`
+  (`require.cache`); at most one write a person a day, and a per-process
+  memo answers the repeats without the store. Everything else comes from
+  the watcher on `uid`, `pwdAccountLockedTime`, `stsServiceAccount`; a
+  person it meets for the first time (from before 1.2.0) is filed at their
+  `createTimestamp`. A failed index write is kept on a bounded per-process
+  repair list and made at the next backfill run. The backfill spreads a
+  time nothing states (a lock, a missing `createTimestamp`) over 28 days by
+  shard and completes a row left at 0.
+  **Two nodes' copies of a row are MERGED (#1590, `mergeActivity()`,
+  declared `mergeRow` and `mergeOnApply`)**: `last` the later with its
+  basis, `tracked` the earlier, and `username`, `disabledAt` and `service`
+  each from the copy that counted it more (`at`, a generation per field,
+  never a clock; a tie by its text, and for a lock the unlocked side). A
+  filing counts exactly the fields it carries, even one equal to what its
+  copy holds, because the watcher reports what the entry says now and a
+  lift must stand against a lock that copy has not heard of; a new row's
+  defaults are counted by nobody. A row was written whole after an await,
+  so the watcher filing a lock on a copy from before a sign-in at another
+  node wrote the old `last` back, and the person read as dormant early,
+  which with `account.deleteDormantAfterDays` could delete an active person
+  with no live session or token; the other order lost the lock. **The
+  delete job asks the ENTRY whether a "disabled" person is locked**
+  (`skipReason()`, `not locked`), not the row. The hint rows and the
+  backfill's cursor are taken as they arrive. A listed row's answer carries
+  no `at`. **The guarantee holds once every node runs this build**: an
+  older build's row has no counts and its flush no merge, so it writes the
+  whole row. `tests/account_activity_nodes.js`.
+  **The delete job counts a row not observed active from the later of its
+  `last` and `tracked`**, so the backfill cannot make anybody due on
+  upgrade. **IT NEVER DELETES BY THE ROW'S NAME**: it asks the store for the
+  subject's entry at that moment (`locateStoredAsync()`, asynchronous, so a
+  spent request budget or a resolver that threw is a REJECTION and not
+  "nobody"); only a definite nobody forgets the row, and a lookup that
+  fails, or an entry with no name, keeps it for the next run
+  (`unresolved`). The name passed is that entry's, and `expectSubject` to `usersAction({ action: 'delete' })`,
+  whose `deletePersonAction()` refuses (`STS-RETAIN-0009`, audited) when the
+  entry the name finds has another subject — a missed rename and a namesake
+  cannot be deleted in the right person's place. It skips a service
+  account and anybody holding a session or a token
+  (`logout.heldIdsFor()`, read once a run; unreadable, nobody is deleted),
+  and, unless `account.deleteIncludes` names them, console administrators,
+  SCIM-provisioned people (`origin: scim`) and partner-provisioned people
+  (`stsProvisionedBy`), read off the entry the run found (no entry, no
+  delete). They stay listed. **Two SCIM cases it cannot see**: an entry
+  re-homed to another cell is written there with origin `rehomed`, and a
+  person made by hand whom a SCIM client later manages keeps the origin
+  their creation gave them; both read as not SCIM. A realm that relies on
+  SCIM ownership of such people leaves the delete off. Two nodes running it at once each
+  delete through the same door, and the second meets the first's
+  `STS-LDAP-0013`.
+  `account.dormantAfterDays` (365), `account.disabledReviewAfterDays` (90),
+  `account.deleteDormantAfterDays` (0, off), `account.deleteIncludes`
+  (empty). Directory → Account review and `GET /admin-api/account-review`
+  (rule 7: no control but the settings).
+
+Codes `STS-RETAIN-0001..0009`. `tests/ida_evidence_retention.js` and
+`tests/account_review.js` hold them in process.
 
 `tests/mail.js` holds all of it in process, including SMTP against a real
 `smtp-server` with STARTTLS and DKIM. `tests/protocol/sts_mail.js` drives it
-over HTTP into the Mailpit the compose stack runs. docs/mail.md is the
+over HTTP into the Mailpit the compose stack runs. docs/v1.2.x/mail.md is the
 operator's guide.
 
 ## 3bd. `authn_policy.ts` and `admin-core/policy_kinds.ts`: THE AUTHENTICATION POLICY, AND ONE POLICIES PAGE FOR EVERY KIND (#64, 2026-09-23)
@@ -13226,6 +16474,46 @@ ways round, at the issuance gate), and `tests/authn_policy.js` the module,
 the inheritance, the mail guard, the retired settings and a kind registered
 later.
 
+### The smart-card rows and attested hardware (#2031, rcbj 2026-11-23)
+
+Three mechanism rows split a smart card out of the row that governed it:
+`smartCard` (out of `certificate`), `pkinitSmartCard` (out of `kerberos`)
+and `smartCardCardAuth` (out of the `piv.cardAuthSignIn` setting). Each is
+first-factor only and `optional`. Three rules a maintainer must keep:
+
+* **A ROW WITH `follows` IS A THIRD STATE, NOT A DEFAULT.** The model's
+  mechanism row names what it follows (a field key, or `setting:<key>`).
+  `read()` answers that value whenever the entry stores no value for the
+  row (`resolveFollowing()`, `sources` = `follows <what>`); a save may send
+  `follow`, which writes NO attribute; a save that omits the row keeps what
+  it is now, following included. So a policy stored before the rows keeps
+  its meaning. `following(profile, key)` is the one reader of the state; the
+  console draws a third radio (FOLLOW) from the view's `follows`,
+  `followsLabel` and `following`.
+* **WHAT IS A SMART CARD IS EVIDENCE, DECIDED IN `tls/tls_server.js`'s
+  `smartCardOf()`** — `sc` in the register's amr, a PIV slot profile in the
+  enrolment register (`piv_attestation.enrolledPivOf()`), an outside card's
+  `pivCard` identity, or a `certSignIn.profiles` profile with
+  `smartCard: true` — and carried on the session's credential
+  (`smartCard`, `cardAuth`). `authn.ts`'s `authnPolicyRefusal()` maps a
+  smart-card certificate to `smartCard` (STS-AUTHN-0590) and a Kerberos
+  session with `sc` to `pkinitSmartCard` (0591). The screen offers a
+  certificate while either certificate row is on and its act asks the one
+  the certificate is (0593). `piv_attestation.signInRefusal()` asks
+  `smartCardCardAuth` (still STS-PIV-0013); a card-auth key needs `smartCard`
+  too, which is what keeps the unset policy equal to the old two conditions.
+* **`requireAttestedHardware` (`no` | `always`) IS A REQUIREMENT FIELD, NOT
+  A MECHANISM ROW**: nothing is presented as attested hardware. At `always`
+  `authnPolicyRefusal()` refuses a session whose completing credential is on
+  no active token (`Authn.attestedHardwareHeld()`, STS-AUTHN-0592), the
+  default realm's built-in administrator exempt; a save with no
+  hardware-capable row on is refused (cross-field). The KDC's own AS
+  exchange is gated by neither Kerberos row, as before.
+
+**HOTP and YubiKey OTP say they are off by default** in their `what` (rcbj,
+2026-11-23), which the page and `/admin-api` draw. `tests/authn_policy_smart_card.js`
+holds all of it; `tests/piv_attestation.js` 4j-4m the card-auth row.
+
 ## 3cd. `service_accounts.ts`, `service_account_policy.ts`, `service_account_rotation.ts`: A SERVICE ACCOUNT IS A PERSON WITH A FLAG (#221, 2026-10-06)
 
 **rcbj's decisions on #221 are the design**, and the issue's comments of
@@ -13234,9 +16522,49 @@ later.
 by a THIRD policy kind on Directory → Policies, per realm and inherited from
 the default realm; browser sign-in is refused unless the realm allows it; and
 its password may ROTATE, pushed to a secrets manager first and committed only
-after, with the previous password kept for an overlap. `docs/service-accounts.md`
+after, with the previous password kept for an overlap. `docs/v1.2.x/service-accounts.md`
 is the operator's page; each file's header argues its part.
 
+* **FOR GOOD (rcbj, 2026-11-15): "Once a user is established as a service
+  account, do not allow this to be undone. Do not allow all owners to be
+  deleted. Do not allow an owner to delete themselves as an owner."** Three
+  rules, held by `set()` (so by `addOwner()`, `removeOwner()`, the console
+  and `/admin-api`) with the codes STS-SVCACCT-0060 to -0063 and by
+  `serviceAccountWriteRefusal()` on an LDAP modify with -0064 to -0067
+  (0051–0059 are the remote PEP's, #1760): `serviceAccount` false on a
+  service account, or a delete or replace of the flag, is refused; a change
+  that leaves an account that names an owner with none is refused, asked
+  BEFORE `check()`'s `requireOwner` so its -0023 does not stand in; and
+  `ownerChangeRefusal()` refuses the caller taking off their own DN, or the
+  group that was their ONLY way of owning the account — a group the caller
+  is in may go while they still own it another way, since they are not
+  removing themselves. The caller is the verified token's PERSON
+  (`callerPersonOf()`, passed as `ctx.admin`) or the LDAP bind DN, never a
+  request member; development's open API and a client's own token name
+  nobody, so only the last-owner rule applies to them. Three decisions
+  stand beside the rules: **deleting the entry is still allowed** (it ends
+  the account, it does not make it a person, and #1613's rule means a
+  person made again at the name inherits nothing); **`requireOwner` off
+  still lets an account be MADE, and edited, with no owner** — the rule is
+  about taking owners away, and refusing every edit of an ownerless account
+  would turn the setting off for existing accounts; and **deleting the
+  PERSON OR GROUP that is the last owner is not refused**, because a
+  leaver's deletion (often SCIM, from an HR system) cannot wait on an
+  ownership detail. **INSTEAD THE REALM'S ADMINISTRATOR INHERITS IT (rcbj,
+  2026-11-15: "if the last owner is deleted, then the realm admin account
+  should be added as the owner")**: `rewriteOwnerReferences()` — the one
+  cleanup a person's delete (`removePersonEntry()`: SCIM, an LDAP delete, a
+  re-homing) and a group's (`deleteGroupEntry()` and the LDAP delete
+  handler) reach — takes the DN off and, where that empties the list, names
+  `realmAdministratorOwner()` in the SAME write: the realm's
+  `admin.writeGroup` group, else its bootstrap administrator, never the
+  deleted entry or the account itself — the order #1760's remote-PEP
+  identity uses, so the two agree. An `admin.service-account.owner-added`
+  row, actor `system`, names both DNs. With neither, the account names no
+  owner and STS-SVCACCT-0068 is logged; an administrator's add-owner
+  repairs it, and nothing refuses that. The console and `/admin-api` have
+  no person or group delete of their own. An account that named no owner
+  before is never visited. `tests/service_account_orphan_owner.js`.
 * **ONE PREDICATE.** `ServiceAccounts.isServiceAccount(entry)` is asked by
   every door; `isServiceAccountName()` for a door holding a name. No door
   reads the attribute. The directory's only writer of the attributes is
@@ -13255,6 +16583,14 @@ is the operator's page; each file's header argues its part.
   asks. A browser session from ANY first factor is refused in
   `authn.startSession()`; a KEYED session (SCIM, SPIRE) is a program's and
   is not.
+* **BECOMING ONE CLEARS A PENDING `pwdReset`** (#2236, rcbj, 2026-11-25):
+  `set-service-account` (`AdminActions.serviceAccountAction()`) clears the
+  flag a typed password left on an ordinary person (#2160), because a
+  program has no sign-in screen to clear it at and every door it uses would
+  refuse its right password (STS-AUTHN-0142). The audit row carries
+  `passwordResetCleared`. `create` with `serviceAccount: true` sets the
+  flag before the password, so nothing is owed there; an LDAP write of the
+  flag does not go through the act and clears nothing.
 * **THE EXEMPTION** is `mfaRequirementFor()` answering nothing required and
   `secondFactorDemand()` answering nothing needed. A factor the account holds
   is still asked at the sign-in screen — the authentication policy's "there
@@ -13270,9 +16606,10 @@ is the operator's page; each file's header argues its part.
   then `credentials.setPassword(..., { rotation })`, which keeps the replaced
   hash. A failed push changes nothing. A commit that fails after a push that
   succeeded is the one state that is not "nothing" and is an alarm at once
-  (STS-SVCACCT-0045). While rotation is on and the account names a
-  destination, `preparePassword()` refuses a password set by hand at every
-  door (STS-SVCACCT-0013).
+  (STS-SVCACCT-0045). While the account names a destination,
+  `preparePassword()` refuses a password set by hand at every door
+  (STS-SVCACCT-0013). Naming a destination is what opts the account in
+  (#2556); the profile's rotation switch stays off by default.
 * **ITS STATE IS ON THE ENTRY** — rotated-at, the previous hash and its
   expiry, failures — because any node may run the job next (#49).
 * **NAMED PROFILES, NAMED BY THE ACCOUNT (#1240, rule 3cx).** Beside
@@ -13296,9 +16633,72 @@ is the operator's page; each file's header argues its part.
   the browser), `mfaRequirementFor()`, `rotatesThroughDestination()`,
   `service_accounts.check()` and the LDAP door's `requireOwner`, the
   console's sign-out on becoming one, and the rotation job, which resolves
-  each reference once per run and is off only where no profile of the
-  realm rotates. **Who names a profile is the service-account index**
+  each reference once per run and is off only where no account names a
+  push destination and no profile of the realm turns rotation on. An
+  account that names a destination rotates on its profile's interval
+  whether or not that switch is on (#2556). **Who names a profile is the
+  service-account index**
   (`service_accounts.names()`), not a walk: only a service account can.
+* **A REMOTE PEP'S IDENTITY IS ONE, AUTOMATICALLY (#1760).** A person who
+  joins the group `roles.remotePepGroup` names is made a service account by
+  `designateRemotePep()`, told from `ldap_server.js`'s
+  `noteMembershipChange()` — the one place every member write passes — in
+  the group's realm; a seed's write is not told (`seeding`, while `seed()` runs), and
+  `designateRemotePeps()` covers the seed and every entry already in the
+  group at startup (after the realm's bootstrap administrator, in the
+  bootstrap claim) and at a realm's create. The owner is the realm's
+  `admin.writeGroup` group, else its bootstrap administrator, written in
+  the SAME write as the flag; with neither it is DEFERRED (STS-SVCACCT-0051)
+  and nothing is written, whatever `requireOwner` says, because a service
+  account always keeps an owner and is never made a person again; a write the directory refuses is STS-SVCACCT-0052. An entry
+  already a service account keeps its owners. The write is audited
+  (`admin.service-account.set`, actor `system`) and, where the policy
+  refuses browsers, ends what the entry held (`account_state.endEverything()`),
+  as the console's own act does. No door is on the PEP's certificate path
+  (`xacml/CLAUDE.md`), and with no destination the rotation job skips it.
+* **THE SERVICE'S OWN DATABASE LOGIN IS ONE, WITH A ROTATION TARGET OF ITS
+  OWN (#2412, ASVS 5.0.0 13.3.4; rcbj, 2026-12-01: "use the service account
+  password rotation mechanism for the database password").**
+  `stsRotationTarget: database-login` on `sts-database-login` in the default
+  realm (`database_login.ts`, provisioned at start under the bootstrap claim
+  where `persistence.databasePasswordWriteCredential` is set): the same claim,
+  generation and push, and in place of `setPassword()` the database's role
+  changes its own password (`persistence.changeDatabasePassword()`, a
+  verifier from `crypto.js`, never the password). The review of #2412 made
+  four things load-bearing:
+  * **The password's OWN secret.** The push writes `<field>`,
+    `<field>Previous` and `<field>RotatedAt` and refuses a secret holding
+    anything else (`pushVault()`'s `ownSecret`, STS-SECDEST-0017); there is
+    no merge. The seeder moves the password to `secret/sts-database` and
+    leaves `databasePasswordRef` in `secret/sts`, which
+    `secrets.js`'s `followDatabasePointer()` follows at every read (a
+    pointer in the STORE, so a container restarted without the seeder still
+    reads where the rotation writes). AWS, GCP and Azure push the rotation's
+    JSON document, so their field must be `password`. A location shared with
+    the key-encryption key (borrowed, equal to the KEK's or previous KEK's,
+    or a secret whose last read held other members) is refused (0070).
+  * **`prepare()` before the push**: the verifier built, MariaDB's plugin
+    asked (`SHOW CREATE USER CURRENT_USER`, `mysql_native_password` only;
+    PARSEC is #2418), and the password the database accepts NOW found
+    by a login (store, previous, held; none is 0075). That one goes beside
+    the new password and is what is pushed back.
+  * **The crash window**: a changed password is adopted only after a login
+    with it, and a refused login tries the previous value, at start too
+    (`persistence/CLAUDE.md`, STS-STORE-0186).
+  * **Refused with cells** (`cells.id`) or where the global tier reads the
+    same secret: one secret, several databases.
+  A change that answered no is checked by a login with the new one (a lost
+  answer is a change), else the accepted password is PUSHED BACK
+  (STS-SVCACCT-0073; failing that, the alarm STS-SVCACCT-0074). A second
+  rotator that claims after another rotated is 0076. The hourly job renews
+  the destination's token (`SecretDestinations.renew()`, STS-SECDEST-0018 at
+  warn). No overlap, no CAEP. Refused before any claim outside the default
+  realm (0069), and with a destination that is not where the password is
+  read (0071). `view()` carries `offReasonKey`, a `consoleSecrets.login.why.*`
+  key naming the fix (#2006). Every other node finds the new value through
+  `knex_store.js`'s retry-once on a refused login, and a bridge thread's
+  refusal reads it too (`SyncQuery.onLoginRefused()`).
+  `tests/database_login_rotation.js`.
 
 ## 3be. `mail_factor.ts`: THE EMAILED FACTOR AS A FACT ABOUT A PERSON (#64, 2026-09-23)
 
@@ -13320,7 +16720,17 @@ credential store, the portal and the console must agree on is here:
 - **THE FAILURES** are counted on the entry (`stsMailFactorFailures`): a count
   on a step dies with the step and an attacker starts another. At the
   policy's `emailFailureLimit` (at most 100, section 3.2.2) the opt-in is
-  cleared and the person and their administrators are told.
+  cleared and the person and their administrators are told. **Where windows
+  are shared, each failure is also counted in `cluster_counters.js`'s
+  window** (`authn.mail-factor-failures`, thirty days, cleared with every
+  reset of the entry) and the entry takes the larger count (#2903): the
+  entry is read, added to and written back, so two nodes' wrong codes
+  inside the replication lag counted once. `noteFailureShared()`, which
+  `authn/email_factor.ts` awaits. **The window is keyed by the entry's
+  `entryUUID`, never the name**: a person deleted and made again under the
+  same name inherits none of the old one's failures (a deleted object
+  inherits nothing), and an entry with no `entryUUID` to read is counted
+  on the entry alone.
 
 An emailed factor is `amr ["otp"]` (RFC 8176 has no value for email, D2) and
 meets NO risk step-up (`risk_engine.satisfiedBy()`'s `kinds`, D1).
@@ -13403,7 +16813,7 @@ SCIM client across cells*):
 | `cell_locator.ts` | Twelve base64url characters appended to an artifact — 72 bits of an HMAC of the minting cell under the service key — and read back by trying each cell's tag (D10). No separator, so no validation pattern changes; nothing readable names a cell. |
 | `cell_routing.ts` | Where a person is homed: resident here (and not a projection), or the global routing index by keyed digest. `claimName()` is the creation's first step. |
 | `cell_placement.ts` | The placement table `ROWS` — a row per route prefix, `local`, `affinity`, `selector`, `artifact`, `bearer` or `handler`, each with its reason — the `sts_cell` affinity cookie that pins a browser (per realm, keyed tags), the edge middleware `app.js` runs above the request pool before any body is read, and the helpers a handler calls with the parsed body (`relayIfElsewhere()`, `relayToHome()`). On a browser row the pin wins over an artifact's tag. `tests/cell_placement.js` holds every route to a row and every handler row to a module that asks. |
-| `cell_sessions.ts` | A session held away from home (D4, D6): exported (copied) from home to the cell a relayed request came from when the transfer policy's `holdDecision()` permits, with a credential-free PROJECTION of the person (`memberOf` from home's groups) held sealed under the visiting cell's key and materialized into every process's directory without becoming a row; a write to it sent home (`projection-write`, credentials refused); home pushing `revoke-subject` / `refresh-projection` and the visiting cell asking `subject-state` before a refresh or exchange and after `cells.subjectCheckS`. A projection never counts as a resident. |
+| `cell_sessions.ts` | A session held away from home (D4, D6): exported (copied) from home to the cell a relayed request came from when the transfer policy's `holdDecision()` permits, with a credential-free PROJECTION of the person (`memberOf` from home's groups) held sealed under the visiting cell's key and materialized into every process's directory without becoming a row; a write to it sent home (`projection-write`, credentials refused), and a GUARDED write to it decided at home (`projection-write-guarded`, #2503: the visiting flush waits for home's answer, and a home that cannot decide refuses, `STS-CELL-0214`; `persistence/CLAUDE.md`, *A guarded directory write*); home pushing `revoke-subject` / `refresh-projection` and the visiting cell asking `subject-state` before a refresh or exchange and after `cells.subjectCheckS`. A projection never counts as a resident. |
 | `cell_attributes.ts` | `fetch-attributes` (#98 section 5): a cell serving a token ABOUT a person homed elsewhere — a WS-Trust OnBehalfOf / ActAs served at its requester's home — asks their home, which answers `cell_sessions.ts`'s credential-free projection only when `cell_transfer.ts`'s `releaseDecision()` (purpose `attributes`) permits; no decision available is a refusal. The projection is held in this process's directory for ONE synchronous call (`withPerson()`) and never stored. Home refusing (`STS-CELL-0124`) or unreachable (`STS-CELL-0125`) refuses the token (D6). |
 
 **D9, THE TRAVELLER'S SIGN-IN, IS `authn.ts`'s** (`restartAtHome()`): the
@@ -13620,7 +17030,14 @@ and what a maintainer must not undo is this:
   (`noteRegistration()`). A scheduled run skips a realm where neither moved;
   Run now and a list's activation (`requestRecheck()`, a manual trigger)
   always run; no list or a stale one rechecks nothing and forgets the
-  version, so the first current list rechecks everything.
+  version, so the first current list rechecks everything. **The mark is
+  moved TWICE (#2903)**: at once, and again once the registration's unit has
+  committed and the directory has committed what it held then
+  (`writeScope.afterCommit()`, `persistence.commitThrough()`). The mark is a
+  minted row and the key is on an entry, and a flush already out when the
+  key was written could publish the mark before the entry, so a recheck at
+  another node covered a mark whose key it had not read. No recheck can
+  cover the second mark without the key.
 * **THE BACKFILL** runs once per realm (`MARKER_BACKFILL`) before the first
   recheck, over the holders of the keys themselves, re-reading each person
   or device whose marker is wrong in the same tick as the rewrite, so a
@@ -13920,6 +17337,54 @@ which reads the RECORDED value off the key row — decided on the ticket, so a
 raised minimum stops a key enrolled under a lower one). `pinLengthRefusal()`
 is the one sentence; `/portal/keys` shows it on such a key.
 
+**#1955 P7 ADDED CTAP 2.1's credProtect (2026-11-20)**: `credProtect`
+(`none`) and `enforceCredProtect` (off), both OPTIONAL on a save.
+`credProtectRule()` resolves them; `creationOptions()` carries
+`credProtect: { credentialProtectionPolicy, enforceCredentialProtectionPolicy }`
+only while a level is asked, and `common/web_webauthn.ts`'s
+`creationExtensions()` makes the client extension inputs of it — **the one
+copy of the flat-options-to-`extensions` step**, which four runtimes had
+written by hand until then (`requestExtensions()` and `dropFlatExtensions()`
+beside it). `Credentials.reportedCredProtect()` records the level on the key
+row (`credProtect`, null where none). **REGISTRATION ONLY, unlike #528 and
+#529**: the authenticator enforces the level at every assertion and a
+credential's level never changes, so there is no sign-in funnel; the refusal
+is the issuance policy's `cred-protect` rule at `addKey()` (`STS-AUTHN-0559`),
+on the question's `cred-protect` group, whose level is 1 where the key reported
+none (CTAP's own level of a credential made without the extension) so silence
+never satisfies a higher one. A save enforcing with `none` is refused
+(`STS-AUTHN-0560`). The issue's `hints` half needed nothing: #531's
+`passkeyHints`/`securityKeyHints`/`signInHints` already send them per policy,
+and their defaults stay as they were for backwards compatibility.
+
+**#1955 P7 ALSO ADDED LEGACY U2F CREDENTIALS (rcbj's reversal of the issue's
+D5)**, off until `webauthn.u2fAppIds` lists an AppID (write rule
+`STS-AUTHN-0566`). `Credentials.importU2fKey()` checks the four values a U2F
+relying party kept and writes through `addKey()` — the one writer, so the
+profile's registration question, the duplicate check and the cap hold — a row
+with `appid`, `importedBy`, ES256, not discoverable, `userVerified` false
+(`Credentials.appIdOf()` reads it). Where an AppID is permitted at an RP ID
+(`webauthnPolicy.legacyAppIdPermitted()`: listed, and its host the RP ID or
+one a dot-suffix of the other — the conservative half of the FIDO AppID and
+Facet algorithm, since there is no public suffix list here), `creationOptions()`
+sends `appidExclude` and `authn.ts`'s passkey step sends `appid` and offers
+the key **at a second-factor step only** (a U2F key cannot verify the person;
+`userVerification` `required` becomes `preferred` in that step's options so a
+client offers the key, and the verifier still requires UV of every other key).
+`authn/webauthn.js` holds the rpIdHash to SHA-256 of the AppID only when the
+caller names the key's AppID AND the client's extension outputs say
+`appid: true`; anything else is held to the RP ID. **EVERY CEREMONY THAT
+ASSERTS A KEY GOES THROUGH ONE BUILDER AND ONE SET OF EXPECTATIONS**:
+`webauthn_policy.ts`'s `assertionOptions(rpId, keys)` and
+`assertionExpectations(key, rpId, posted, passwordless)`. Their callers are
+the sign-in step (which is also every re-authentication, step-up, consent and
+GNAP interaction, and the portal's and account API's, since all of them come
+back through `authn/`), the post-login upgrade's proof, the console's upgrade
+proof (`credentials.proveKeyUpgrade()` verifies both), and the portal's device
+link (`device_enrolment.ts`). A new door that asserts a person's key uses
+them, never `requestOptions()` alone. The usernameless sign-in is the one
+exception: it names no key, and a U2F key holds no user handle.
+
 **#530 ADDED `enforceAttestationAtSignIn` (2026-10-08)**, off: on, every
 passkey sign-in is held to the `webauthn.attestation*` rules in force by
 `webauthn_attestation.ts`'s `signInVerdict()`. It reads the key's RECORDED
@@ -14154,6 +17619,19 @@ decision: both halves, configured and learned.
   browser. A success that asked for ML-DSA removes the entry, which is how
   "none succeeded" holds and the way back. The entry is a new object at
   every write (#999).
+* **TWO NODES MERGE, AND A CLEAR IS A ROW (#2903).** The store's `mergeRow`
+  (`PasskeyClients.mergeEntry()`, `mergeOnApply`) takes the union of the
+  failures by person, so none is lost. A success or a clear writes a
+  CLEARED ROW (`clearedAt`, no failures) rather than deleting, because a
+  delete is not merged and a node holding the old entry wrote it back with
+  its next failure. The merge drops every failure at or before
+  `clearedAt`, and every learning made on a copy that had not seen that
+  clear (`learnedSince`, the `clearedAt` the learning knew of); `firstAt`
+  is the earliest failure kept. Each of those depends on the copies, never
+  on how they were grouped, so the merge is commutative and associative
+  (#2929's review: a learning compared with the failures a merge happened
+  to hold was kept or lost by the grouping). A cleared row is listed
+  nowhere, and the sweep removes it once the window has passed it.
 * **The periodic half is a scheduler job**, `passkeys.client-learning-sweep`
   (cluster, per realm, hourly), removing entries never learned whose
   failures aged out; the window is applied at every count as well, which is
@@ -14233,6 +17711,40 @@ reasons for the shape:
   `error_page.ts` below. What stays English is what a PROGRAM reads: an API's
   error answer, an `error_description`, a log line. A page shows those as
   data, in its diagnostics, never as its prose.
+* **AND FOR EVERY STATIC SURFACE'S REFUSALS BY #2006 (rcbj, 2026-11-23)**:
+  the sentence the sign-in screen and its steps, the wallet sign-in,
+  consent, sign-out, GNAP's interaction pages and federation's pages show
+  when an act is refused is drawn in the page's language. **The browser
+  translates** (#570's decision 3 holds): an answer keeps `errors:
+  [English]`, what a program reads, and carries `messages: [{ key, params
+  }]` beside it, one per sentence, `null` for text with no message. The
+  server's half is `sentence.ts`: `Sentence.say('refusals.<area>.<name>',
+  params)` is a value whose English, formatted from
+  `locales/refusals/en.json`, is what `String()`, concatenation,
+  `JSON.stringify()` and `join()` give, so a log line, an audit note and a
+  stored record read exactly what they read before, and only the lines that
+  ANSWER a refusal ask `Sentence.messagesOf()` (`authn.ts`'s
+  `refusalBody()`, `AuthnApi.refuse()`, `VcSignin.refuse()`, GNAP's
+  `apiRefusal()`, …). A sentence that must outlive the request in a store
+  keeps its message beside its English (`screenErrorMessage`, an outcome's
+  `reasonMessage`), because the store keeps only the English. The
+  browser's half is `web_said.ts` (`WebSurface.said()`, `refusal()` for a
+  sentence the runtime writes itself, its English inline because the
+  catalogs may be what failed to load); a key the catalogs lack is drawn in
+  the English it was sent with, never as its name. Every surface loads the
+  `refusals` namespace (`web_i18n.ts`), because the sentence is often a
+  shared library's. **A parameter that is words is a `Sentence` of its own**;
+  a fragment chosen in code is two keys or a `select`, never English passed
+  as a parameter. **Still English**: operator-written text (a policy's
+  advice, an application's configuration problem), technical detail
+  passed as a parameter, a validation shape refusal, the portal's and the
+  console's refusals — except the per-subject budget's (#2167,
+  `refusals.limits.tooManyActs`), which `/account-api` and `/report-api`
+  carry as `messages` and the portal and `/report` draw — and every
+  specification endpoint's answer.
+  `tests/refusal_sentences.js` holds the design and that no sign-in door is
+  handed an English literal; `tests/i18n_catalogs.js` test E scans
+  `Sentence.say('` and `.refusal('` as it scans `t.text('`.
 * **`error_page.ts` IS THE ONE ERROR PAGE (#1326).** The error in the yellow
   box (the protocol's `error` as a value, a sentence in the page's language),
   an action where the page has one, the background in a `<details>`, a note to
@@ -14647,7 +18159,7 @@ specification's endpoint is never converted**.
 | Module | What it is |
 |---|---|
 | `web_page.ts` (`WebPage`) | The base of every runtime, client or not: `basesOf()`/`attribute()` read the shell's `data-sts-*`; `prefixAt(pathname, base)` the realm prefix; `queryOf()`; `url(path)` — this origin and prefix, or the base of the listener that answers the path (#472); `publicJson(method, path, body)` → `{ status, json, res }` with `json` null for a body that is not JSON; `realmLinks(html, prefix)`, `app.js`'s `withRealmLinks()` in the browser; `formFields(form, submitter)` — a form as an operation's JSON, the pressed button included and `csrf_token` left out; `targetFragment()`; `saveBase64()`. The console's and the portal's copies of each were deleted and both inherit these. |
-| `web_spa_client.ts` (`SpaClient extends WebPage`) | The OAuth client half the console and the portal share (#568), moved from `admin-ui/` unchanged: PKCE, the non-extractable DPoP key and proofs, the token endpoint, PAR where the realm requires it — **the push carries no DPoP proof**, since one would bind the code to a key the callback's page load does not hold — and a JARM answer opened and checked **first** in both runtimes' `finishSignIn()`. A public surface does not use it. **Since #561** it also holds what one account per tab needs in both runtimes: the tab's `{ sub, username }` in sessionStorage under the runtime's `accountKey` (`storedAccount()`, `keepAccount()`, `readAccounts()`, which removes it when the list is off) and the `login_hint` a sign-in sends from it (`hintFor()`); the IDENTITY requests are sent for — `identitySignal()`, one AbortController per identity, passed to `tokenRequest()`'s fetch, and `endIdentity()`, which aborts it and moves `identity` on so an answer under the old one is not kept; `discardClient()` (tokens, subject, DPoP key, nonce, metadata); `answerIsFor()`, the one subject check the console's popup made and every switch makes; and the change signal (`listenForAccounts()`, `announceAccounts()`; a read on a message that answers off keeps the list in hand, since off is also what a dropped request reads as — #731). All inert with `authn.multipleAccounts` off: nothing is kept, so nothing is hinted. `admin-ui/CLAUDE.md` 8c-iv argues it. |
+| `web_spa_client.ts` (`SpaClient extends WebPage`) | The OAuth client half the console and the portal share (#568), moved from `admin-ui/` unchanged: PKCE, the non-extractable DPoP key and proofs, the token endpoint, PAR where the realm requires it — **the push carries no DPoP proof**, since one would bind the code to a key the callback's page load does not hold — and a JARM answer opened and checked **first** in both runtimes' `finishSignIn()`. A public surface does not use it. **Since #561** it also holds what one account per tab needs in both runtimes: the tab's `{ sub, username }` in sessionStorage under the runtime's `accountKey` (`storedAccount()`, `keepAccount()`, `readAccounts()`, which removes it when the list is off) and the `login_hint` a sign-in sends from it (`hintFor()`); the IDENTITY requests are sent for — `identitySignal()`, one AbortController per identity, passed to `tokenRequest()`'s fetch, and `endIdentity()`, which aborts it and moves `identity` on so an answer under the old one is not kept; `discardClient()` (tokens, subject, DPoP key, nonce, metadata); `answerIsFor()`, the one subject check the console's popup made and every switch makes; and the change signal (`listenForAccounts()`, `announceAccounts()`; a read on a message that answers off keeps the list in hand, since off is also what a dropped request reads as — #731). All inert with `authn.multipleAccounts` off: nothing is kept, so nothing is hinted. `admin-ui/CLAUDE.md` 8c-iv argues it. **Since #2143 it is also asked FIRST** (ASVS 5.0.0 3.7.5): each runtime's `start()` calls `SpaClient.webCryptoMissing(env)` — `crypto`, `getRandomValues` and every `crypto.subtle` call a sign-in makes (`WEBCRYPTO_CALLS`) — before it wires or draws anything, and where something is missing (a page on plain HTTP has no `crypto.subtle`) draws the namespace's `noWebCrypto.title`/`noWebCrypto.text` (`consoleRuntime`, `portal`, `report`) through its own problem drawing and starts no sign-in, where it used to throw at `generateKey()` and leave the page blank. `noWebCryptoWords()` loads the words with `WebI18n`, since no API locale is had before a sign-in, and falls back to English; `tests/spa_webcrypto_missing.js`. **Since #2168 (ASVS 5.0.0 10.2.3, rcbj's decision) it holds the SECOND AUTHORIZATION all three runtimes use**: each signs in with read scopes only (`options.scope`) and names the scopes a step may add (`writeScopes`) and those asked with a fresh sign-in (`freshScopes`: the console's `admin:security`). A 403 whose `WWW-Authenticate` is RFC 6750's `insufficient_scope` (`insufficientScopeOf()`) — the server says which scope, the client keeps no table — makes `stepUp(resource, named)` open the realm's own authorization request in a WINDOW (PKCE, a nonce, a `step.` state, `prompt=none`; for a fresh scope `prompt=none max_age=300` — silent only for a sign-in that recent — and `prompt=login max_age=0` when the session is older, or after RFC 9470's `insufficient_user_authentication`): `/oauth2/authorize` forbids framing on every answer, so no hidden iframe can carry it, and the window is opened straight after the refusal, inside the click's transient activation, with a bar (`drawStepBar()`, class `reauth`) offering Continue where the browser blocked it or a sign-in is needed, and Cancel. Each runtime's callback calls `handBackStepUp()` first, which posts the answer on `STEP_CHANNEL` and closes; the opener redeems it with its own verifier and DPoP key for the API's resource, holds the subject to the tab's, and keeps a per-resource WRITE TOKEN (`writeGrants`) — **never its refresh token**, so it ends at its own expiry or `WRITE_HOLD_MS` (ten minutes), whichever is first. `tokenFor(method, resource)` sends a GET with the read token always and anything else with a live write token. The write waiting is the caller's closure, so it never leaves memory; only a browser without `window.open` or BroadcastChannel goes to `leaveForStepUp()`, a top-level sign-in that loses it. A runtime supplies `authorizeUrl(state, verifier, extra)` honouring `extra.scope`/`prompt`/`max_age`, `callbackUrl()`, `leaveForStepUp()` and `stepWords()` (its catalog's `step.*`); `tests/spa_write_scope_step.js`. **The issuing realm (#2200)**: `issuerPrefix` is the prefix of the realm whose authorization server issued the tokens in hand (the reports application's #1038 field, moved here), and `issuerUrl(path)` is that realm's address for a path — the token, authorize, PAR, metadata and JWKS endpoints all go there, so a runtime whose realm switcher keeps the token (the console's, the reports application's) refreshes and steps up at the realm that signed it in, its `callbackUrl()`, `redirect_uri` and `resource()` that realm's too, while the pages and API calls name the realm on screen. Null — the realm on screen — until a runtime records one; the portal has no switcher. `tests/spa_write_scope_step.js` 9. **Since #2220 session storage is asked beside it** (ASVS 5.0.0 3.1.1): `sessionStorageMissing(env)` writes, reads and removes a probe key, and each `start()` asks it right after `webCryptoMissing()` and draws `noStorageWords()` (`browser.noStorage.*`) where a sign-in could not keep its PKCE record; each entry hands its runtime `storageOf(window)`, which never throws where a browser refuses the property itself. Both problems carry `browserSupportHtml(t)`, the link to `WebDocLinks.browserSupport()`. `tests/browser_support.js` D. |
 | `web_messages.ts` | The formatter and translator (#539 phase 5), moved from `admin-ui/`. |
 | `web_locale.ts` (`WebLocale`) | Pure language code: `canonical()`, `partsOf()`, `acceptLanguage()`, `uiLocales()`, `preferences(inputs)` (#539's order from `{ uiLocales, own, chooser, acceptLanguage }`), `chainFor()`/`negotiate(prefs, lastResort, parts)` against a list of catalog parts, `catalogParts(index.catalogs)`, `safeReturn()`, and `chooserHtml(t, offered, parts, returnTo)`. **`i18n.ts` and `page_locale.ts` hand their work to it** (keeping their names and log lines), so the server and a browser negotiate with one copy; `tests/web_foundation.js` B holds the browser's negotiation over the SERVED index to the server's, and the chooser to the one drawn by hand before. |
 | `web_i18n.ts` (`WebI18n`) | The browser's translator: `load({ uiLocales, own })` fetches `/web/locales/catalogs.json`, negotiates (the chooser's choice from `data-sts-lang` — the cookie is HttpOnly — the browser's from `navigator.languages`, the policy's default from `data-sts-locale-default`), fetches each namespace's catalog along the chain, builds a `WebTranslator`, sets it as the default, and marks `<html lang dir>`. `include(ns)` (#561) adds a namespace for the next `load()`, so the words of a control the service turns on are fetched only then. `chooser(t, returnTo)` draws the chooser; `choose(lang, returnTo)` and `onSubmit(event, then)` SEND it to `POST /authn/language` (unchanged; it sets the cookie and a signed-in person's `preferredLanguage`) with `redirect: 'manual'`, and the page is drawn again. |
@@ -14656,14 +18168,17 @@ specification's endpoint is never converted**.
 | `web_nav_sections.ts` (`WebNavSections`) | **The collapsible navigation column the console and the portal share (#750, #1229).** `section()` draws one section as a `<details class="navsec" name="<group>" data-section="<key>">` with a `<summary class="navhead">` heading and the caller's `<li>`s, `current` marking the section that holds the page whether open or not; `initial(chosen, holding)` is the first drawing's choice (the section holding the page) and leaves any later one alone; `toggled(doc, selector, target, chosen)` answers a `toggle` (caught in the capture phase, since it does not bubble) with the reader's choice after it, closing the other open sections for a browser that predates the shared `name`; `css(accent, muted, inset)` and `narrowCss(accent, minWidth)` are the heading's rules in the caller's colours, read by `admin-ui/admin.ts` and `portal/web_portal_kit.ts`. Each runtime holds the choice (`openSection`), never storage. What each column lists, and its labels, stay its own. |
 | `web_doc_links.ts` (`WebDocLinks`) | The documentation link on every admin-console and user-portal page and tab (#895). A new screen owes its row here in the same change; `tests/doc_links.js` fails without it. Where it is drawn is in `admin-ui/CLAUDE.md` and `portal/CLAUDE.md`. |
 | `web_footer.ts` (`WebFooter`), `page_footer.ts` (`PageFooter`, server) | **The footer on every human-facing page (rcbj, 2026-11-14)**, modelled on the parent project's: Documentation, Contact and About (this service's site, issues and repository), the LinkedIn and GitHub icons as inline `<svg>` with `fill="currentColor"`, the copyright and the version with its build line in the `title`. `WebFooter.html(t, facts)` is the ONE markup builder and `WebFooter.CSS` the one rule set, served as `/web/footer.css` (`public_assets.ts`) and inlined in the error page's `<style>`; words from the `footer` namespace, which `WebI18n` loads for every surface and `i18n.catalogData()` gives the console and the portal. `PageFooter.html(t?)` is the server's half: `version.load()` and `version.buildInfo()` (`tests/version.js`), the UTC year, the ambient page's translator. **Two writers draw it**: `ShellDocument.document()`, at the end of every shell's body with the stylesheet linked last (`footer: false` turns it off, which only the RFC 4559 exchange's shell says), and `ErrorPage.document()`, below the diagnostics. **Each runtime draws it again** from the facts the shell's `<footer>` carries (`data-sts-footer-*`, `drawnIn()`), so a shell with none gets none: `WebSurface.put()`, `PortalRuntime.put()`, the console's three body renders, and the reports application's `redraw()` (it draws only `<main>`). A specification's document — the auto-POST forms, the OP iframe, the fragment page — is drawn by neither writer and has none (`page_footer.ts`'s header lists them); `tests/page_footer.js` holds both directions. |
-| `web_webauthn.ts` (`WebWebAuthn`) | Base64url and a WebAuthn credential's JSON form (#571), shared by the portal's ceremonies (`portal/web_portal_webauthn.ts`) and the sign-in surface's — the screen's passkey and, since #572, the passkey step (`authn/web_authn.ts`). |
+| `web_webauthn.ts` (`WebWebAuthn`) | Base64url and a WebAuthn credential's JSON form (#571), shared by the portal's ceremonies (`portal/web_portal_webauthn.ts`) and the sign-in surface's — the screen's passkey and, since #572, the passkey step (`authn/web_authn.ts`). Since #2220 `missing(navigator, window, call?)` and `missingText(t)` (`browser.noPasskeys`), asked before the portal's ceremonies and the console's passkey upgrade. |
+| `web_browser_check.ts` (`BrowserCheck`) | **The first script every shell runs (#2220), and the one `web_` module in ECMAScript 5**: `var` and functions, no class (ES5 has no class syntax and esbuild lowers none to it), bundled by `build-typescript.sh` with `--target=es5` into `common/browser-check.js` and served by `public_assets.ts` at `/web/browser-check.js`. `missing(w)` names `fetch`, `Promise`, `TextEncoder`, `TextDecoder`, `URL`, `URLSearchParams`, `history.pushState` and ECMAScript 2022 (`Object.hasOwn`, `Array.prototype.at` stand in, since `eval` is refused); `run()` shows the shell's notice, names what is missing, and marks `<html data-sts-unsupported="1">`, which every entry asks through `WebPage.browserFellShort(document)` before it starts — and listens until `DOMContentLoaded` for a `SyntaxError`, a bundle this browser cannot parse. It draws no words: the server drew them. `tests/browser_support.js` A, B. |
+| `web_clipboard.ts` (`WebClipboard`) | A Copy button's one copy (#2220): `copy()` through `navigator.clipboard`, falling back to a selected hidden text area and `execCommand('copy')` (the console's since its start), and `copyFrom()`, which says on the button in the page's language whether it copied (`browser.copied`, `browser.copyFailed`, and `copyFailed.hint` as the title). The console's and the portal's buttons. |
+| `web_page_state.ts` (`WebPageState`) | A page's forms' CHOICES across a sign-in that leaves it (#508's three functions, moved from the console by #2220): `keepsField()` (checkboxes, radios and selects only — never typed text, a password, a file, a hidden field or anything named for a secret), `formSnapshot()`, `restoreForms()`, and `save(env, key, facts)` / `take(env, key, facts)` around them, `take()` answering `none`, `other` (another person) or `restored`. The console keeps its own statics as delegates; the portal and the reports application save in `leaveForStepUp()` and put back after their callback. |
 | `web_limits_form.ts` (`WebLimitsForm`) | A right's limits as controls a person may lower (#576): the markup `limits_form.ts`'s `controls()` drew for GNAP's approval page, the portal's absent-owner approvals and the consent screen, moved here so the consent screen's renderer draws it in the browser from the rows its view carries. `LimitsForm.controls()` hands its work to it with `AccessLimits.rows()`; `lowered()`, which reads the controls back, stays on the server. English, as it always was. |
 | `web_outcome.ts` (`WebOutcome`) | The one renderer of an error or outcome page (#580): a heading, what was refused (`.bad`), why (a paragraph, or the steps' `.err` box), notes (`.meta`, markup the caller built) and the ways on, the ids the caller's. Words are the caller's — a refusal's English (#539's decision 6), escaped here. The federation pages' refusals and 404s draw through it, and the emailed factor's `end` page (#573) does to the bytes it drew before. |
 | `web_description.ts` (`WebDescription`), `web_description_pages.ts`, `web_description_surface.ts`, `description_pages.ts` (server) | The protocol families' description pages (#584): `/saml2`, `/saml11`, `/xacml`, `/ssf`, `/scim`, `/spiffe`, each a path no specification defines. The kit draws what the six share — a table, a list, a note, a link, and `rich()`/`linked()`, a catalog message whose sentence holds a link or a run of `<code>` (a raw slot between `\uE010`/`\uE011`, which no catalog may carry) — and each family's renderer is beside its server module (`saml/web_saml_description.ts`, `xacml/`, `ssf/`, `scim/`, `spiffe/`), words from a namespace of its own (`describeSaml2` … `describeSpiffe`), the description document's values English. `DescriptionPages` answers the JSON form (`asksForJson()`: the family's `?format=` where the query names one, else an `Accept` preferring JSON — the four documents to the byte as before, SAML's view new), the shell carrying the view, and the script. **ONE bundle, SIX paths**: the renderers are the small part of a runtime the six share, so one surface and one bundle (#570's decision 2), served at `<family>/description.js` because each family is a hosted application a realm may put on its own listener (#472); `/xacml`'s copy is behind the XACML gate, as the page is. |
 | `web_embedded_surface.ts` (`WebEmbeddedSurface extends WebSurface`) | The runtime of a surface whose every page is the SHELL'S (#583): the view read off `data-sts-state` and never fetched, a link left to the browser, the page drawn again from the view in hand when a language is chosen, `drawInPlace(view)` for what an act answered, and every form refused unless the subclass's `submit()` says how. `match(pages, path)` reads a row's `/:id`. It is `federation/web_federation_surface.ts`'s runtime (#580) with the federation taken out; the TLS diagnostic pages and the SPNEGO demonstration pages stood on it until #597 and #595 took them out of the runtime, and the three older embedded runtimes (the sign-in screen's embedded pages, GNAP's refusals, the federation pages) may move onto it. |
 | `web_qr.ts` (`WebQr`) | A QR code drawn in the browser as inline SVG, ISO/IEC 18004 byte mode (#589) — the portal's Credential Offer, and since #572 the set-up step's authenticator app (`otpauth:`); moved here from `portal/` by #572. |
 | `web_card_css.ts` (`WebCardCss`) | `CARD_CSS` and `CHOOSER_CSS`, moved byte for byte from `authn/authn.ts` (which still exports `authn.CARD_CSS`); served as `/web/card.css`. `STEP_CSS` (#572, #573), appended to it, is what the sign-in surface's steps drew in their own stylesheets: a notice, a warning, a code's wide field, the ways round a factor, the technical fold, the QR code.`VC_DEMO_CSS` (#582), the OpenID4VC demonstration's, left with it on #594. `DIAG_CSS` (#583), last, is what the TLS diagnostic pages (and, until #595 moved them to the companion, the SPNEGO ones) drew in their own server-drawn shells: a verdict's band, the PEM box, a list's indent, scoped to `.diag`, and the TLS page's wider card to `.tls`. |
-| `shell_document.ts` (`ShellDocument`, server) | `document(spec)` — doctype, `<html lang dir data-sts-*>` (an empty attribute left out), viewport, title, stylesheets, the deferred script, and in the body the `<noscript>` notice and a loading line, or a refusal and no script; `policy(app, { connect, csp })` and `serve(app, req, res, html, { connect, csp, compress, prefix })` — `no-store`, the CSP through `app.contentSecurityPolicy()` only, compressed with the realm's links put on first where asked; `acceptedEncoding()`, `sendCompressed()` (`AdminConsole.sendConsoleFile()` until #570), `readFile(dir, name, placeholder)` and `sendFile(req, res, file, type)` for a surface's built bundle and its `.br`/`.gz`. The console's and the portal's shells go through it, held to the bytes they drew by hand (`tests/web_foundation.js` A). |
+| `shell_document.ts` (`ShellDocument`, server) | `document(spec)` — doctype, `<html lang dir data-sts-*>` (an empty attribute left out), viewport, title, stylesheets, the deferred script, and in the body the `<noscript>` notice and a loading line, or a refusal and no script; `policy(app, { connect, csp })` and `serve(app, req, res, html, { connect, csp, compress, prefix })` — `no-store`, the CSP through `app.contentSecurityPolicy()` only, compressed with the realm's links put on first where asked; `acceptedEncoding()`, `sendCompressed()` (`AdminConsole.sendConsoleFile()` until #570), `readFile(dir, name, placeholder)` and `sendFile(req, res, file, type)` for a surface's built bundle and its `.br`/`.gz`. **`compressDocument(req, res)` (run 44544256231) is the one API answer compressed**: the two `/admin-api` OpenAPI documents, about 7 MB of JSON the console fetches before it sends a form. Over HTTP/2, Chrome sometimes stopped handing that body to the page 4 to 5 MB in, after this service had written all of it and closed the stream, while every other request on the connection was answered — the form waited for ever, which is a person's press doing nothing. It wraps `end()`, so the answer's model check and the call log still read the JSON; it is the caller's choice and never a size rule, because a document with no secret in it is what keeps BREACH out (the header). `tests/http2_large_body.js` E. The console's and the portal's shells go through it, held to the bytes they drew by hand (`tests/web_foundation.js` A). **Since #2220** every shell also runs `/web/browser-check.js` (deferred, before its own script) and holds that check's notice HIDDEN after its opening markup (`#sts-browser-check`, `unsupportedNotice()`), and the `<noscript>` ends with `supportLink()`; all three in the request's language from the `browser` catalog, through `translator()` (`PageLocale.forPage()`) or the spec's `translator`, marked `lang`/`dir` where that is not the document's. A surface draws its `<noscript>` words with `said(t, key, english, params)`. `browserCheck: false` (the RFC 4559 exchange alone) draws none of it. `tests/browser_support.js` C, J. |
 | `public_assets.ts` (`PublicAssets`, server) | `/web/card.css`, `/web/locales/catalogs.json` and `/web/locales/<ns>/<catalog>.json`, from what `i18n.ts` loaded — **nothing read from disk by a requested name**, an unknown name a 404 (`STS-I18N-0012`), a known pair with no file `{}`. `?v=<build>` equal to this build's version is `immutable` for a year, anything else `no-cache`. `/web` is `EVERYWHERE` in `hosted_applications.js` and `local` in `cell_placement.ts`. Registered at 6a-web. |
 
 `PageLocale.shellAttributes(req, application)` answers the three language
@@ -14701,6 +18216,112 @@ attributes a translated surface's shell carries — `data-sts-version`,
 5. **The docs**: its row in the root `CLAUDE.md`'s static-surface table, and
    the server-drawn rows it replaces taken out.
 
+
+### The card surfaces on a smartphone (#2466, 2026-12-07)
+
+`WebCardCss.PHONE_CSS`, the last block inside `themed()`, holds every rule a
+card surface has for a phone, all inside `WebCardCss.PHONE`
+(`(max-width:40rem)`); `tests/portal_phone_layout.js` 4 holds that it is one
+block, so a desktop is drawn as it was. The 380-pixel card plus its padding
+was wider than a phone and was squeezed against both edges; there it is the
+screen's width from the top (`align-content`, because the footer wraps the
+body's lines and `web_footer.ts` centres them), the variants' widths named so
+the later rule wins, check-box sentences hanging beside the box, a wide
+card's tables scrolling inside it, and buttons 44 pixels tall in border-box.
+The portal's phone layout is `portal/CLAUDE.md`'s.
+
+### The scripted pages, page by page
+
+**Moved here verbatim from the root `CLAUDE.md` on 2026-12-14**, when that file was broken up a third time. The root file keeps the two CSP rules, the hash-and-nonce rule and the OP iframe exception (*Pages with a script*); this is the static surfaces' own rules and every page that carries a script.
+
+**A STATIC SURFACE** (#446, #568; the rule since #570) is an application drawn
+in the browser from its API: everything it shows comes from an API answer and
+everything it changes goes through an API call. **#569 converts every
+human-facing page outside `/admin` and `/portal` into one, surface by surface**
+(each switches when its own ticket merges), and every one keeps this rule:
+
+* **SCRIPT IS REQUIRED** (rcbj on #569). No server-drawn fallback and no submit
+  button stands in for the script; the shell's `<noscript>` says the page
+  needs its script and nothing else is drawn.
+* **ONE STATIC RUNTIME PER SURFACE**, built with the image by
+  `build-typescript.sh`'s `bundle_surface`, its `web_*.ts` modules requiring
+  nothing but other `web_*.ts` (a server module does not resolve, and the
+  image does not build). What the surfaces share is `common/web_*.ts`.
+* **ONE SHELL WRITER**: `common/shell_document.ts` draws the one document a
+  surface answers and sends it with its scripts' hashes and nonce in
+  `script-src` and `connect-src 'self'` plus the origins of the other
+  listeners its runtime calls, through `app.contentSecurityPolicy()` — so
+  `frame-ancestors` and `base-uri` cannot be dropped.
+* **THE BROWSER TRANSLATES** (rcbj's decision 3 on #570), in #539's order, from
+  the catalogs served as static JSON under `/web`; the APIs stay
+  language-free. **A refusal is drawn in the page's language too since
+  #2006**: an answer's `errors` stay English and its `messages` name each
+  sentence's catalog key (`common/CLAUDE.md` 3ci).
+* **A specification's endpoint is never converted** (#569's rule): its status,
+  headers, body and the documents it answers — the auto-POST forms, the OP
+  iframe, front-channel fan-out, the RFC 4559 exchange — stay as they are,
+  and so do their rows in the second table. **The one exception is the
+  "you are leaving" notice (#2518, ASVS 5.0.0 3.7.3; rcbj kept it on by
+  default in product, 2026-12-08)**: a browser's top-level navigation to a
+  hop that leaves gets a page with Continue and Cancel instead of the 302
+  or the auto-POST. `common/redirect_notice.ts` argues it.
+
+| Surface | Script, admitted by its hash and the response's nonce (and the other directives its policy adds) | Argued in |
+|---|---|---|
+| `/admin`, `/admin/*` — the console (#446) | `/admin/console.js`; `connect-src 'self'` | `admin-ui/CLAUDE.md`, `mgmt-api/CLAUDE.md` |
+| `/portal`, `/portal/*` — the portal (#568) | `/portal/portal.js`; `connect-src 'self'`, `img-src 'self' data:` | `portal/CLAUDE.md`, `account-api/CLAUDE.md` |
+| `/report`, `/report/*` — the reports application (#956) | `/report/report.js`; `connect-src` the sign-in origins, `style-src 'self'` | `report/CLAUDE.md` |
+| `/` — the front door (#579) | `/home.js`; `style-src`, `connect-src` (+ the sign-in origin) | `home/CLAUDE.md` |
+| `/authn/login`, `/authn/select-idp`, `/authn/password-change` (#571) | `/authn/signin.js`; `style-src`, `connect-src` | `authn/CLAUDE.md` |
+| the steps after the screen: `/authn/totp`, `/authn/webauthn`, `/authn/backup-code`, `/authn/password-factor`, `/authn/mfa-setup`, `/authn/email-*` (#572, #573) | `/authn/signin.js`; the same | `authn/CLAUDE.md` |
+| `/authn/wallet`, `/authn/wallet/wait` (#574) | `/authn/signin.js`; the same | `oid4vc/CLAUDE.md`, `authn/CLAUDE.md` |
+| `/logout` (#577) | `/logout/signout.js`; `style-src`, `connect-src` | `logout/CLAUDE.md` |
+| `/oauth2/consent` (#576) | `/oauth2/consent.js`; `style-src`, `connect-src` | `oauth-oidc/CLAUDE.md` (4c), `authn/CLAUDE.md` |
+| GNAP's interaction pages (#578) | `/gnap/interaction.js`; `style-src`, `connect-src` (+ the sign-in origin) | `gnap/CLAUDE.md` |
+| `/federation` and its login and link pages (#580) | `/federation/pages.js`; `style-src`, `connect-src` (+ the sign-in origin) | `federation/CLAUDE.md` |
+| `/saml2`, `/saml11`, `/xacml`, `/ssf`, `/scim`, `/spiffe` — description pages (#584) | `<family>/description.js`; `style-src`, `connect-src` (+ the sign-in origin) | `common/CLAUDE.md` (3cl), each family's file |
+| each public surface #569 converts | its own bundle over `common/web_surface.ts`; no token, the `sts_session` cookie | `common/CLAUDE.md` (3cl) |
+
+**A SERVER-DRAWN PAGE WITH ONE NAMED SCRIPT** is the older exception, and each
+but the OP iframe and the fragment page carries a REAL SUBMIT BUTTON as well,
+because with the script blocked the button is the whole mechanism; the OP
+iframe has no person in front of it and nothing to submit, and the fragment
+page has nothing a form could carry without the script. A row leaves this table when its
+surface is converted; the protocol documents never do.
+
+| Page | Script | Argued in |
+|---|---|---|
+| WS-Federation's sign-in response | `/wsfed/autopost.js` | `ws-federation/CLAUDE.md` |
+| `response_mode=form_post` | `/oauth2/autopost.js` | `oauth-oidc/CLAUDE.md` |
+| the SAML 2.0 HTTP POST binding | `/saml2/autopost.js` | `saml/CLAUDE.md` |
+| the SAML 1.1 Browser/POST profile | `/saml11/autopost.js` | `saml/CLAUDE.md` |
+| `/oauth2/check_session` (#121, off by default) | INLINE, under `script-src 'sha256-…'` of its exact text (#1297, the one named exception above: the suite's single 500 ms `postMessage`) — no submit button | `oauth-oidc/CLAUDE.md` (3ax) |
+| a federation relationship's fragment-encoded response at `/federation/acs/{id}` (#930, only where `fedResponseMode` is `fragment`) | `/federation/fragment.js` — no submit button: no markup can read a URL fragment | `federation/CLAUDE.md` |
+
+**The embedded debugger's pages are NOT on this list, because they are not on
+this origin** (2026-09-13): `debugger/debugger_server.ts` serves them on a
+listener of its own with a policy that allows their inline scripts THERE, which
+is the reason it is a separate origin — `debugger/CLAUDE.md` argues it.
+
+**For a server-drawn page, the test for a script is that the page CANNOT work
+without one**, and the refusals are what establish it. Each is argued in its
+own file:
+
+| Refused | Because | Argued in |
+|---|---|---|
+| federation's outbound HTTP-POST binding | a person LEAVING this service gets a real form and a real button | `federation/CLAUDE.md` |
+| the delegation and federation pictures | ~~laid out on the server~~ — since #444's phase 2b (2026-11-14) laid out by the console's own bundle, a static surface, so no argument is owed | `admin-ui/CLAUDE.md` |
+| the console's collapsible prose | a `<details>` needs no script | `admin-ui/CLAUDE.md` |
+| the console's account menu | `<details>`/`<summary>`; the cost (it does not close on an outside click) is stated on the page | `admin-ui/CLAUDE.md` |
+| the certificate details dialog | a link and a server-drawn overlay, a round trip per open | `admin-ui/CLAUDE.md` |
+
+**A new scripted server-drawn page needs the argument made again from scratch,
+and "the same as the page next door" is not one** — while a new static surface
+needs none of it, because the rule above is the argument: it follows the
+recipe in `common/CLAUDE.md` (3cl). The federation picture is the delegation
+picture in every respect a reader would cite and got its own argument anyway;
+the wallet's QR page sits beside a page that DOES relax the policy and still
+had to argue its own case.
 
 ## 3cm. THE MOCK RELYING PARTIES — DELETED (#592, 2026-10-12)
 
@@ -15060,6 +18681,11 @@ not refused, and the default stays.
   passkey registered at the step sends `credential-change` (create) where it
   is written, so the portal's Security activity shows both.
 * Codes `STS-AUTHN-0380` to `0383`. `tests/recovery_assurance.js` holds it.
+* **A LOST SECURITY KEY (#1955 P1)** is the eighth source of a pending
+  recovery, `lost-key`: the lost-key act writes it before it removes the
+  person's last passkeys, `holdsPasskey()` keeps such a person covered while
+  it is pending, and a later door's write keeps it. `authn/CLAUDE.md` and
+  `tests/hardware_tokens.js` 7a–7d.
 
 ## 3cs. `passkey_report.ts`: WHO HOLDS WHICH PASSKEY ALGORITHM, KEPT RATHER THAN COUNTED (#942, 2026-10-23)
 
@@ -15107,7 +18733,8 @@ what a maintainer must not undo:
   `paging.nextFrom`), at most `LIST_SCAN` entries a request, `complete:
   false` when that stopped a page short; `page` without `from` reads from the
   start. The export reads on to `EXPORT_LIMIT` rows and quotes a CSV cell a
-  spreadsheet would read as a formula.
+  spreadsheet would read as a formula (`csv_cell.ts` since #2138, which
+  added a leading NUL to the leads this export's own escape knew).
 * **#941's attestation certificate is counted** by `attestationFacetOf()`:
   the leaf of `attestation.algorithms` (a compound statement's members, and
   the anchor only when the statement carried no certificate), as
@@ -15323,7 +18950,7 @@ none) for its activity. What reaches outside `post_login.ts`'s header:
   `dueFor()`, which with the policy off answered null for everybody, so a
   started activity mailed nobody unless the policy was also on (the page's
   `noActivity` warning said so). It now mails its people; the warning and
-  its key are gone from the page and the seven catalogs, and the API's
+  its key are gone from the page and every base catalog, and the API's
   `activityEnabled` is described as the POLICY's own answer.
 * **No new code.** Nothing new refuses or fails: a started store that
   cannot be read asks nobody through it (`runningActivities()` answers
@@ -15357,6 +18984,162 @@ policy's to say; there is no second switch.
   because `credentials.ts` may not reach the audit log.
 * **`lanes`** on the passkey policy (#1104) feeds
   `webauthnPolicy.alongsideClassical()` through `registrationRows()`.
+
+### 3ct, continued: several activities, one table (#2009 P1, 2026-11-23)
+
+rcbj: post-login activities for the other credentials a token carries
+(#1955) — the mail-encryption key and the PIV certificates — designed on
+#2009 from the passkey activity. P1 is the framework and adds no activity;
+`post_login_kinds.ts`'s header argues it. What reaches outside it:
+
+* **`post_login_kinds.ts` is the ONE list.** The started activities'
+  `ACTIVITIES` and `forgetPerson()` read it; the policy's `activity` row
+  stays a one-value enum meaning the passkey migration (design X2: each new
+  activity gets a BLOCK of rows with its own switch, so a profile saved
+  before reads it as off — backwards compatibility, no migration). The
+  report's filter (`report/catalog.ts`) reads it too since P4, which made
+  the table a leaf on bunyan alone (below).
+* **A closed table read lazily, not a hook** (rule 3e, failed both ways
+  round in the header). A row names the module that answers for its
+  activity; one that is not whole is not asked, and the others are.
+* **`dueListFor()` answers every activity due**, required first, then by
+  exposure (`decrypt-later` — an encryption key, harvest now — before
+  `forgery`), then the table's order. `dueFor()` is its first, or the one
+  named (the started activities' mail asks for its own). `nextDue()` is the
+  sign-in's question: never one already asked at this sign-in, and at most
+  ONE that may be skipped, every required one asked (rcbj's decision D2 on
+  #2009). How the sign-in asks them in turn is `authn/CLAUDE.md`'s.
+* **A failure is never quiet.** A row whose module does not load is not
+  asked (STS-AUTHN-0581) and is tried again at the next question, only what
+  loaded being kept; an activity whose answer throws is not asked at that
+  sign-in (STS-AUTHN-0582). Each is an error line once per activity in a
+  process, debug after, because a line per sign-in would bury the log.
+* **What every activity shares is `dueOf()`**: who asks (the policy with
+  the activity on; a named profile with it off excludes; else the oldest
+  running started activity of it), then the snooze and the allotted time
+  from the activity's own `timing()`. The passkey migration is
+  `passkeyKind()`, its answers unchanged.
+
+### 3ct, continued: the mail-encryption activity (#2009 P2, 2026-11-23)
+
+`pqc-mail-encryption`, `post_login_mail.ts` (its header argues it; rcbj's
+D1, D3, D4). What reaches outside it:
+
+* **A BLOCK OF ROWS ON THE POLICY, `optional`** (`mailEnabled`,
+  `mailSnoozeDays`, `mailGraceDays`, `mailNoKey`, `mailPrefer`,
+  `mailKeepClassical`; `stsPostLoginMail*`). `post_login_policy.ts`'s
+  `validate()` skips an optional row left out and `save()` writes back what
+  the entry stored for it (the passkey policy's #907 rule), so a client
+  written before the block is neither refused nor switches it off. A
+  profile saved before reads it as off. The `activity` row stays one value.
+* **STARTABLE IS A COLUMN OF THE TABLE** (`post_login_kinds.ts`'s
+  `startable`, `startableIds()`): every activity since P4, which gave the
+  others their mail and report words (below).
+* **D3's SECOND SLOT IS `openpgp_keys.ts`'s**: `register()` takes
+  `requirePostQuantum` (STS-OPENPGP-0033, asked before the proof) and
+  `keepClassicalDays`; the replaced classical key goes to
+  `stsOpenPgpClassicalKey` / `stsOpenPgpClassicalKeyInfo` with a row in
+  `openpgp.classicalKept` (cell tier, on demand), which is what the job
+  `post-login.mail-classical-retire` walks — never the directory, for which
+  no index answers "holds a classical key". `classicalKept()` is the
+  read-time check: a key past `keptUntil` is neither drawn nor published by
+  the Web Key Directory, whether or not the job ran. `lookup()` answers the
+  two binary keys concatenated, the post-quantum one first. `encryptionFor()`
+  reads the first slot only, so new mail goes to the new key.
+* **S/MIME IS UPLOADED (D4)**: `crypto.smimeRecipientCertificate()` answers
+  `postQuantum` and `keyAlgorithm`; `crypto.smimeKemAvailable()` is the
+  realm's "can encrypt to ML-KEM" (tried once a process).
+* **THE STEP** is `authn.ts`'s `postLoginMailAct()`, `POST
+  /authn-api/mfa/{id}/post-login/mail` (`act`: `openpgp-challenge`,
+  `openpgp-register`, `smime-register`); the challenge is kept on the step.
+  The passkey `register` act at a mail step, and the reverse, is
+  STS-AUTHN-0602.
+
+### 3ct, continued: the PIV re-issue (#2009 P3, 2026-11-23)
+
+`piv-reissue`, `post_login_piv.ts` (its header argues it; rcbj's D5 and
+design X5). What reaches outside it:
+
+* **A THIRD OPTIONAL BLOCK** (`pivEnabled`, `pivSnoozeDays`,
+  `pivGraceDays`, `pivSlots`, `pivTrigger`, `pivRenewDays`, `pivTarget`;
+  `stsPostLoginPiv*`, OIDs 988–994), on the mail block's rule.
+  `pivSlots` is the policy's first `list` row: `parseField()` takes one or
+  more of the field's values and writes them comma-separated in the
+  field's order.
+* **DUE IS READ OFF THE ENTRY'S CERTIFICATE RECORDS**
+  (`cert_enrollment.enrolledOf()`), the newest valid one per slot profile.
+  `classical-issuer` asks the certificate's SIGNATURE, not its key
+  (`pqc_support.ofSignature()`, which reads the issuer, so a
+  post-quantum subject key under a classical issuer is still
+  classical-issuer), and
+  only where the realm's EST Issuing CA is post-quantum or composite
+  (`pki.describeIssuer(realm, 'est')`, else `pki.keyAlgorithm` for a CA not
+  built yet). `rekey` asks each signature slot whose subject key is still
+  classical and does not ask slot 9d, because a KEM cannot sign the
+  certificate request.
+* **THE STEP** is `authn.ts`'s `postLoginPivAct()`, `POST
+  /authn-api/mfa/{id}/post-login/piv` (`act`: `piv-enrol`, `piv-continue`),
+  through `piv_enrolment.enrol()` with the step's person as caller, so
+  every rule of the PIV form holds. Each issued certificate, its chain and
+  the `ykman` import command are kept on the step (`postLogin.issued`);
+  `piv-continue` is refused until every due slot has one (STS-AUTHN-0622).
+  It does NOT pass `replaces` to the core: that revokes at issue.
+* **D5: REVOKED AT FIRST USE.** `enrol()` writes `piv.supersedes` (cell
+  tier, on demand, keyed by the NEW serial, expiring with the old
+  certificate) and `authn.ts`'s `pivCertificateUsed()` — called from
+  `startSessionHere()` and the re-authentication path beside
+  `recoveryCompleted()`, for a credential of kind `certificate` with a
+  serial (both certificate doors pass one) — hands the serial to
+  `certificateUsed()`, not awaited. That one keyed read is the whole cost
+  at a sign-in; a hit revokes the old serial (`revokeEnrolled(…,
+  'superseded', …, { entry })`, so only the person's own) and deletes the
+  row, a failure keeps it for the next sign-in (STS-PIV-0038), and another
+  person using the serial revokes nothing (STS-PIV-0039).
+
+### 3ct, continued: started activities, mail and report per activity (#2009 P4, 2026-11-23)
+
+Design X6. Nothing new decides anything: the table grew three columns and
+three readers read them.
+
+* **THE TABLE IS A LEAF THAT REQUIRES NOTHING OF THE SERVICE.**
+  `post_login_kinds.ts` logs through bunyan directly (`model_tables.ts`'s
+  arrangement) where it required `helpers`, so `report/catalog.ts` — which
+  requires only bunyan — reads `PostLoginKinds.ids()` for the `activity`
+  enumeration instead of keeping a copy. A require of `helpers` from the
+  catalog would have loaded the configuration and the key set into every
+  reader of a field list; a generated list would have been a second copy.
+  `tests/post_login_started_kinds.js` A reads the source and fails on any
+  other require.
+* **`startable` is true for all three**, so `ACTIVITIES`, the console's
+  chooser and the model's enum (`startPostLoginActivity`'s `activity`,
+  `models/api/management.tsp`) are the three. A stored started activity
+  names its activity already and needed no migration; a start naming none
+  is the passkey migration (`ACTIVITIES[0]`), as before. The duplicate rule
+  (0492) is per activity, so two activities may run for one group.
+* **`template`: ONE MESSAGE PER ACTIVITY, NOT A SENTENCE IN ONE.** X6 said
+  `post-login-reminder` carries the activity's own sentence. A value
+  dropped into one template is not translated per language (a template's
+  values are data), and a realm's rewording of the passkey reminder would
+  then speak for the other two. So the passkey migration keeps
+  `post-login-reminder` (its id, every realm's rewording and every delivery
+  row naming it unchanged) and the others are
+  `post-login-reminder-mail-encryption` and
+  `post-login-reminder-piv-reissue`, notifications like it, in every
+  catalog and the three overlays. `mail_uses.ts`'s `postLoginReminder()`
+  picks by `facts.activity` (`templateOf()`), and the job passes it.
+* **`policySwitch`** names each activity's switch (`enabled`,
+  `mailEnabled`, `pivEnabled`), so the view answers `enabledActivities`
+  through `post_login_policy.anyEnabled()` without loading an activity's
+  module; `activityEnabled` keeps meaning the passkey migration's.
+* **THE REPORT'S FALLBACK DEADLINE IS THE ROW'S ACTIVITY'S.** A row with no
+  stamped profile took `graceDays` from `forPerson()`, which is the passkey
+  block's; `report/sources.ts` asks `post_login.timingOf(activity, rules)`
+  (the activity's own `timing()`) per person and activity. Two presets
+  (`progress-mail-encryption`, `progress-piv-reissue`) follow the first,
+  which keeps its id and its passkey filter.
+* **No new code, no schema step, no setting.** Nothing new refuses: an
+  activity outside the three is the schema's (STS-API-0009) over the API and
+  0490 in process, as an unknown one always was.
 
 ## 3cx. `policy_selection.ts`: WHAT A NAMED POLICY COVERS NAMES IT, AND ONE RANKING FOR EVERY KIND (#1235, 2026-10-30)
 
@@ -15481,7 +19264,7 @@ file's header is the argument; what a maintainer must not undo:
   first tick that visits it.
 * **A GAP IS A MISSING BOOKMARK, AND `seq` ARITHMETIC IS THE WRONG TEST.**
   `seq` is leased in blocks. A numeric gap is unused space in another
-  worker's block (`docs/admin-console.md`). The cursor keeps `nextSeq`, the
+  worker's block (`docs/v1.2.x/admin-console.md`). The cursor keeps `nextSeq`, the
   event this process meant to send next. On a later tick, already primed,
   when that event is gone and `cursor.seq` is still below it, the bookmark
   was trimmed. One episode increments `droppedGap` and writes one
@@ -15603,6 +19386,29 @@ file's header is the argument; what a maintainer must not undo:
   slot builds the default once `deferToRoot` has not run, and a later
   `installInstance` throws. `tests/audit_export.js` therefore requires it
   only inside a child.
+* **PRODUCT DOES NOT START WITH NOWHERE TO SEND THE LOG** (ASVS 5.0.0
+  16.4.3, #2510). `startupProblem()`, called from `server.js` `bind()`
+  after the listener check and before a socket is bound, refuses when a
+  product realm has audit export off or no enabled destination, unless
+  `auditExport.allowNone` is on (default off, read once). Development is
+  unchanged. With the waiver the #2403 warning stays (`STS-AUDIT-0017`,
+  the mode row, the console, `withoutDestination`). Any enabled
+  destination, including a file, clears the check. A realm created or
+  switched to product after start is only warned until the next start.
+  The suite's product modes set the waiver because they have no SIEM.
+* **THE LOCAL DATABASE IS A TARGET, AND THAT IS THE DEFAULT** (rcbj,
+  2026-12-09, #2572: "count audit export being the local database as a
+  target … nothing changes in terms of the original behavior").
+  `auditExport.localDatabase` (on, read once) makes `mode.js`'s
+  `warnsWithoutAuditDestination()` and `requiresAuditDestination()` both
+  false, so neither the start check, the tick's `STS-AUDIT-0017`, the mode
+  row nor `withoutDestination` fires; off, each is #2510's exactly. It is
+  NOT conditioned on a durable store, on purpose: on `ldif` or `memory`
+  the log is in memory and still counts, because the owner asked that
+  nothing change from the original behaviour. What says so is the view
+  (`localDatabase`, `localDatabaseKept` from `audit_store.active()`), the
+  console's note, the setting's description and `STS-STORE-0012`. A
+  proposal to make an in-memory log not count is a decision for rcbj.
 
 ## 3db. `profile_photo.ts`: A PERSON'S PHOTO, KEPT OFF THE ENTRY (#719, 2026-11-05)
 
@@ -15622,8 +19428,10 @@ to it could undo.
 * **THE SERVER STRIPS, EVEN THOUGH THE BROWSER ALREADY DID.** The browser's canvas
   drops metadata from what the portal sends. A partner's copy and a direct call
   to `/account-api/photo` have no browser in the way, and the address is public.
-  There is no image library here: `strippedJpeg()` and `strippedPng()` walk
-  segments and keep what is listed. WebP is refused rather than kept uncleaned.
+  There is no image library here: `image_metadata.ts`'s `strippedJpeg()` and
+  `strippedPng()` (this module's until #2140, shared with the logo since)
+  walk segments and keep what is listed. WebP is refused for a photo; that
+  module can clean one now (the logo's), but nobody asked for WebP photos.
   **So nothing here decodes pixels**, and an image that decodes badly is the
   viewer's to fail on. The `sandbox` policy and `nosniff` are what stand between
   that and anything else.
@@ -15660,7 +19468,8 @@ that threw.
 **rcbj's decision, 2026-11-05: every operation of the four published APIs
 (`/admin-api`, `/account-api`, `/authn-api`, `/report-api`) has a response model
 for every status, no model admits a member it does not declare, and every
-response is validated against it, always.** There is no setting, in either mode.
+response is validated against it, always.** There is no setting for the
+shape, in either mode (the credential check below has one).
 
 * **ONE DOOR.** Each API calls `install()` first under its prefix (the management
   API before its gate), which wraps `res.send`, so a gate's refusal meets the same
@@ -15678,7 +19487,34 @@ response is validated against it, always.** There is no setting, in either mode.
 * **THREE SHAPES AND ONLY THREE**: closed, a map where keys are data, and
   free-form with its reason (`x-free-form` in the model, `freeForm('why')` in
   `response_model_kit.ts` for a row still built in code), the argued exception,
-  printed by that test.
+  printed by that test. **The distinct reasons are HELD (#2669)** in
+  `tests/free_form_models.json`, and the test fails when the documents carry
+  a reason the list does not, or the list one they do not: a new exception
+  is a one-line diff argued in its pull request. The list is rebuilt from the
+  TypeSpec with `node tests/tools/free_form_models.js --write`, never by hand;
+  `--check` says what differs, on a checkout, with no image build.
+* **A FREE-FORM VALUE IS STILL READ FOR CREDENTIALS (#2670, rcbj's decisions
+  on #1367, 2026-12-12)**: `x-free-form` is an ajv keyword in
+  `response_models.ts`, compiled with the model, that reads the value for a
+  member named `password`, `client_secret`, `private_key` or `refresh_token`
+  (any spelling) holding a string that is not a mask, and for a JWK's private
+  members (AKP's `priv` among them) in an object with `kty`. **Blocking by default** (`STS-API-0149`,
+  a 500), `security.freeFormCredentials` = `log` sends and logs; a value
+  beyond the depth and size bounds is logged and sent (`STS-API-0150`). A
+  place marked `x-free-form-kind: openapi` (a piece of an OpenAPI document
+  generated from `models/api/*.tsp`) leaves `example` and `examples` unread.
+  The name list, and the false positives that shaped it (bare `secret` on
+  the `application.secret-revealed` audit row, dual control's
+  `(withheld)`), are argued at `CREDENTIAL_NAMES`. **And held to its
+  specification's schema, logged only (#2672)**: every JWK (an object with
+  a string `kty`) against `JWK_PUBLIC`, an RFC 7517 public key per type, and
+  an `openapi` place against the OpenAPI 3.1 meta-schema pinned in
+  `specification_schemas/` (Apache-2.0, in `REUSE.toml`), its
+  `$dynamicRef: "#meta"` compiled as a `$ref`, which ajv 8 otherwise gets
+  wrong. A mismatch is `STS-API-0151`, once per operation, status and place,
+  and the answer is sent. **A new free-form site
+  that relays a credential on purpose is a design problem, not a reason to
+  widen the exemptions.**
 * **NO MEMBER IS `required` UNLESS EVERY BRANCH SENDS IT**: the management API
   removes members after a view built them (an owner's projection, the console's
   own members).
@@ -15695,14 +19531,36 @@ response is validated against it, always.** There is no setting, in either mode.
 
 ## ASVS 5.0.0 Level 1 (#1438-#1460)
 
-Three modules exist for it. `docs/product-security.md` is the user's account.
+Three modules exist for it. `docs/v1.2.x/product-security.md` is the user's account.
 
-**`cookie_wire.ts` runs in the main thread only**, right after `enterRealm` and
+**`cookie_wire.ts` runs in the main thread**, right after `enterRealm` and
 before the request pool routes on a cookie's name: a worker is behind a unix
 socket and cannot see TLS. Inside the service a cookie keeps its plain name; on
 the wire, in product over TLS, it is `__Host-` or `__Secure-`. So a new cookie
 needs nothing, and a cookie whose NAME a document must state asks
 `CookieWire.wireName()` (DBSC does). HSTS is there for the same reason.
+
+**`preload` is withheld, never refused at write (#2165).** `security.hstsPreload`
+(off by default) adds it only while `includeSubDomains` is in force, because the
+preload list rejects a header without it and `security.hstsIncludeSubDomains`
+takes its default from the realm's mode — an env variable, an appconfig file or
+a mode switch can break the pair where no write is checked. So
+`strictTransportSecurity()` decides per response, logs STS-CORE-0181 when the
+pair breaks, and `mode.js`'s `hstsPreloadWaivers()` puts it on the
+`strict-transport-security` row. `max-age` is a constant year, so the list's
+other condition always holds.
+
+**A request a worker answers is named by THE WORKER'S view of the realm's mode**
+(2026-11-16, GitHub Actions run 43884417831). The names follow the realm's mode,
+a worker answers `config/set global.mode`, and the front learns of it from the
+change log up to a second later; translating by its own view it wrote a cookie
+unprefixed just after a realm went to product and dropped it as unprefixed on
+the next request. So the front translates for its own routing only, and the
+pool sends the worker the header as it arrived with `x-sts-wire-tls` (stripped
+from clients first); the worker translates (`CookieWire.inWorker()`) and says on
+`x-sts-wire-prefix` whether the front is to prefix its cookies. The read
+barrier already holds a browser's request behind an administrator's write, so
+the worker's view is the current one. A relayed request carries neither header.
 
 **`bootstrap_name.ts` derives a generated name and stores nothing**: an HMAC under
 the cluster's `csrf` key, so nodes and restarts agree. Read the name through
@@ -15710,6 +19568,20 @@ the cluster's `csrf` key, so nodes and restarts agree. Read the name through
 
 **`web_safe_dom.ts` is the one `.innerHTML =` in a browser runtime**
 (`tests/web_safe_dom.js`). It is a second layer behind escaping and the CSP.
+
+**And it is where a page in a trust realm gets the realm's prefix, on EVERY
+draw (#2098).** `WebPage.realmLinks()` ran only when the page was drawn, so
+markup drawn later — the WS-Trust protection lists' redraw, a delegate
+search's results, #2096's derived bindings — kept `/admin/...` and in a realm
+posted natively to the default realm, which refuses every non-GET. Now
+`WebPage`'s constructor names its prefix to the door (`realmFrom()`, read at
+each draw, so a realm switch is followed) and `render()`, `insert()` and
+`replace()` prefix every root-relative `href`, `action`, `formaction` and
+`src` not already in the realm (`WebSafeDom.realmLinks()`, which
+`WebPage.realmLinks()` now is; idempotent, as `withRealmLinks()` always was).
+**A late draw needs nothing of its own**: draw it as markup through the door.
+Setting a URL on an element directly is the bypass, and
+`tests/web_realm_links.js` E lists the sites that do, each with its reason.
 
 **`step_address.ts` keeps a sign-in step's id out of what a server is sent**, in
 product: a redirect's `?authn=`, `?mfa=`, `?change=` or `?consent=` moves to the
@@ -15723,3 +19595,343 @@ accepts an id in the path, for a program.
 `scep.allowInProduct`, `oauth2.allowUndeclaredGrants`,
 `admin.allowDefaultUsername`, `crypto.allowLegacyHashes`. So those defaults are held by in-process tests
 (`tests/asvs_product_limits.js`), not by a product run of the protocol half.
+
+## CSP violation reports (#2164, ASVS 5.0.0 3.4.7)
+
+rcbj's decision: a BUILT-IN endpoint, `POST /web/csp-report`
+(`csp_reports.ts`, 6a-csp in the require order). Four things to know:
+
+* **The directives are added at the flush, not by the doors.** `app.js`'s
+  `writeHead()` appends `report-uri <prefix>/web/csp-report; report-to
+  csp-endpoint` and sets `Reporting-Endpoints` on every response whose policy
+  names no `report-uri` and whose type is not `NOT_A_PAGE_TYPES`, after the
+  `frame-ancestors` put-back and the non-page narrowing. So the base policy,
+  `contentSecurityPolicy()`, `framedContentSecurityPolicy()` and a policy a
+  leaf writes out all carry it with nothing to remember, and the
+  `CONTENT_SECURITY_POLICY` constant and every equality test against it are
+  unchanged. The prefix is the request's realm's: a realm listener answers
+  nothing else (STS-TLS-0041).
+* **The body is read before the parsers**, by `cspReportIntake` in `app.js`
+  calling `intake()`: the per-address limit (60 a minute, a table of this
+  process's, not `websecurity.ts`'s, whose every count is a store write and
+  every refusal a log line), no `Content-Encoding`, 16 KiB. The general text
+  parser's 5 MB never applies to it.
+* **What is recorded is chosen, never copied**: the directive by shape, the
+  document's PATH, the blocked ORIGIN or keyword, the disposition. A query, a
+  fragment, `script-sample`, `source-file`, the referrer and the original
+  policy never reach the log, the counts or the forward.
+* **The front process answers it and its read** (`NEVER_DISPATCHED`), because
+  the counts (`realms.map()`, 64 directives a realm, then `other`) and the
+  limiter are in memory. The forward (`cspReports.forwardUrl`, per process,
+  off by default) dials through `federation_http.ts`'s `requestConfigured()`,
+  an administrator's URL, at most 8 outstanding, and logs STS-HTTP-0031 when
+  forwarding starts failing rather than per report.
+
+## Named truststores (#2118)
+
+rcbj's design on #2118 combined the signer truststore and the client-certificate
+truststore into one concept: a truststore has a NAME, and every place this
+service validates a signature or dials a TLS server trusts the truststores its
+USE CASE is assigned (`truststore_use_cases.ts`), or `system`. The design and
+the decisions (D1–D5) are on the issue; what a maintainer needs:
+
+* **NOTHING WAS COPIED.** The older stores and every legacy anchor or CA
+  setting are read-only VIEWS (`signers`, `client-certificates`,
+  `setting:<key>`), and each use case's default list names the views of what
+  it read before. An upgrade changes nothing a deployment trusts and needs no
+  script; the legacy keys, pages and APIs keep working because they write what
+  the views read. **A new anchor or CA setting is not added**: a new use case
+  gets a row whose default names `system` or a built-in, and an administrator
+  assigns it a truststore.
+* **A SITE ASKS `configuredPems(useCase)`** where it used to read its setting:
+  unassigned that is exactly the setting (so a page or metadata document that
+  asked "is it set?" keeps its answer), assigned it is the assignment. The
+  validation door (`certificate_trust.ts`) adds the use case's resolution
+  itself — `assignedAnchors()`, in the `caller` source and every baseline, and
+  `pki.namedAnchors()` for the `signer-truststore` source — so a site passes
+  only DYNAMIC anchors (an authenticator's MDS roots, this realm's IACA).
+* **EVERY MODE (D4)**: the door consults a use case's truststores whether or
+  not paranoid PKI mode applies; paranoid decides what is CHECKED.
+  `tests/certificate_trust.js` N holds it.
+* **OUTBOUND**: `outbound_tls.ts`'s `tlsVerdict()` resolves a family through
+  its use case, `optionsFor()` serves any other dialer, and `assignedCa()`
+  serves a dialer whose own CA replaces node's store. The paranoid addition of
+  the ambient realm's signer truststore is kept as it was, and no longer lost
+  when a family names a CA file (the defect the inventory found).
+* **FIXED, AND WHY**: the database and the secret store are dialled before
+  the directory that holds the truststores can be read, and the cloud SDKs
+  build their own TLS; their rows say so and are not assignable.
+  `enrollment-credential`, `cell-peer` and `outbound-loopback` are this
+  service's own hierarchy by definition.
+* **SCOPE (D2)**: a `service` use case resolves in the default realm and may
+  name only its truststores, the built-ins and the views
+  (`assignmentProblem()`, STS-PKI-0302). **EXCEPT AN OUTBOUND ONE (#2148,
+  rcbj 2026-11-24)**: `UseCases.overridable()` (service, outbound, x509) lets
+  a realm assign it a list of its own, its own truststores and the
+  service-wide ones, used for that realm's dials only; `resolvingRealm()`
+  takes the realm's override where it has one and the default realm's list
+  where not, and `assigningRealm()` writes a realm's assignment as its
+  override. A handshake (`tls-client`) has no realm, so it stays the default
+  realm's. Every dial resolves per request in the ambient realm, uncached. The listeners re-apply their
+  truststores when `ou=truststores` changes in the default realm, locally or
+  through replication (`ldap/ldap_server.js`'s `isNamedTruststoreKey()`).
+* **SPIFFE (D5)**: a trust domain's bundle is ONE truststore, both halves, read
+  from `spiffe_ca.ts`'s own storage; an assignment narrows which federated
+  domains `spiffe-svid` and `spiffe-jwt-svid` accept (`trustsSpiffeDomain()`).
+* **NOT CHANGED, DELIBERATELY**: a WS-Security certificate stored on exactly one
+  entry is pinned by name (#1061) and asks no path, as before.
+* **KEY SETS ARE BOUND TO ONE PARTY, NEVER POOLED (#2149, rcbj
+  2026-11-25)**: a JWK names no owner, so a pool would let one party's key
+  sign as another. A `jwks` truststore names its party
+  (`client:`, `federation:`, `claims-provider:` or `oidfed-anchor:<id>`,
+  fixed at creation) and holds pasted public keys or a `jwks_uri`.
+  `keySources(useCase, party)` answers whether the party's own registration
+  counts (`registered-keys` in the list, every key-set use case's default)
+  and which key sets bound to THAT party the list names; a set bound to
+  anybody else contributes nothing. The sites: `assertion_grant.js`'s
+  `keysForParty()` and `ensurePartyKeys()` (client authentication, RFC 7523,
+  request objects, HTTP signatures: `client-jws`), `federation_sp.ts`'s
+  `keysFor()` (`federation-jwt`), `ssf_transmitters.ts`'s SET check
+  (`ssf-set`), `claims_providers.ts`'s `keysOf()` (`claims-provider-jwt`).
+  A bound `jwks_uri` is fetched the way that party's own would be. A key set
+  and a certificate truststore never stand in for each other (STS-PKI-0309);
+  a refused key set is STS-PKI-0308.
+* **TRUST ANCHORS ARE KEY SETS TOO (#2150)**: `Oidfed.anchors()` reads the
+  `oidfed-anchor` use case through `boundKeySets()`, which enumerates every
+  key set the list names bound to an anchor; every resolution narrows from
+  that one function. An anchor's key set is pasted keys only (out-of-band
+  trust; `keySetProblem()` refuses a `jwks_uri` for it). Trust Mark issuers
+  are not a truststore: their keys come through their own chain (7.3).
+* **SSH CA KEYS POOL (#2151)**: an SSH CA vouches for many hosts and its
+  certificate names the principals, so an `ssh` truststore is shared like a
+  certificate one. `sshAuthorities('spiffe-sshpop')` is what the sshpop
+  attestor reads; the default is `setting:spiffe.sshpopCertAuthorities`
+  (format `ssh-lines` in `SETTING_FORMATS`).
+* **SIGSTORE TRUST MATERIAL IS THREE DOCUMENT KINDS (#2152)**: `cosign` (PEM
+  public keys, pooled), `sigstore-root` (trusted roots, unioned by
+  `trustMaterial()`) and `tuf-root` (ONE root: TUF bootstraps from the
+  first). `documentsFor()` reads a setting view's files through
+  `readNamedFile()`, which asks `security.fileRoots`
+  (`tests/asvs_product_limits.js` looks for the rule there) and, since
+  #2247, is `OutboundTls.readNamedFile()`: checked and read through one
+  descriptor. TUF's state
+  stays keyed on the repository and the root's BYTES, so a deployment that
+  keeps the setting keeps its refreshed state.
+* **THE KIND CHECK** (`assignmentProblem()`, STS-PKI-0309) compares what a
+  use case wants with what a truststore holds across every kind in
+  `NOT_X509`; nothing stands in for anything else.
+
+## `key_renewal.ts`: THE RENEWALS NOTHING DID ON ITS OWN (#2220, 2026-11-25)
+
+Three jobs, the module deciding WHEN and the key's owner what a renewal IS,
+`signing_rotation.ts`'s split:
+
+* **`pki.ca-renew`** (service, daily, both modes, no Run now) calls
+  `pki.js`'s `renewCaCertificate()`: the SAME key and subject, a fresh
+  certificate signed by the parent (the Root by itself), top down, and only
+  inside the lead (`pki.rootRenewalLeadDays`, `pki.caRenewalLeadDays`, at most
+  half the CA's life) and only where the parent's expiry lets it gain. The
+  replaced certificate goes into the tier's `previous`, public only:
+  `pki_revocation.js`'s `issuedList()` keeps its serial known to the parent's
+  responder (paranoid PKI mode asks OCSP, and `unknown` would refuse), and the
+  Root's is served at `/pki/ca/service/root-previous.cer` until it expires, so
+  a Root renewal is published rather than swapped in. A pin on the key holds.
+  A re-key stays an on-demand act, in `admin-core/dual_control.ts`'s table.
+* **`pki.hsm-key-destroy`** (service, daily, both modes, no Run now; #2354)
+  calls `pki.js`'s `sweepHsmCaKeys()` and then `destroySupersededHsmCaKey()`
+  for each key due, audited one by one (`pki.ca.hsm-key-destroy`); a key that
+  could not be destroyed fails the run with `STS-PKI-0331` after the others
+  were tried, and stays for the next. Off with `pki.hsmKeyDestroyGraceDays`
+  0, or with no token and an empty register. See *Keys in a hardware
+  security module*.
+* **`keys.credential-signer-rotate`** (realm, hourly, product) moves a
+  dedicated credential signer family to its next generation
+  (`credential_signer.js`'s `rotateFamiliesAsync()`: every family due made
+  first and joined in one write, #2781; the distrust path keeps
+  `memberForAsync()`);
+  the old generation stays in `trustedMembersOf()` and is never dropped.
+* **`keys.encryption-key-rotate`** (realm, hourly, product) calls
+  `helpers.rotateEncryptionKeys()`: a new generation of the key set whose
+  request object, OpenID4VCI and KEM keys are new, the old ones in
+  `generations.retiredEnc` (sealed with the set, `keystore.js`'s
+  `serialiseRetiredEncKeys()`) until `retiredUntil`, published nowhere and
+  tried by kid at the three decrypt sites (`request_object.ts`,
+  `assertion_grant.js`, `vc_issuer.ts`); `retireExpiredGenerations()` drops
+  them.
+
+**AGE IS COUNTED FROM FIRST SIGHT** (`keys.renewalClock`, a persisted global
+store of kid → instant), because neither kind of key records when it was
+made and a stored row is never changed. So the first run after an upgrade
+rotates nothing. `tests/key_renewal.js` A, D and E hold it.
+
+## `claim_locales.ts`: A STORED LANGUAGE OF EIGHT CLAIMS (#1328)
+
+OpenID Connect Core 1.0 section 5.2. `claims_locales` is a preference list
+of BCP 47 tags, parsed with `i18n.uiLocales` (the same syntax as
+`ui_locales`). An ill-formed or unstored tag is skipped, never an error.
+`ui_locales` stays the language of the sign-in and consent screens.
+
+The values are one single-valued JSON attribute, `stsLocalizedClaims`, on
+the person. The User concept names it (`localizedClaims`) because every
+directory attribute has a reader; issuance reads the attribute itself and
+does not release the field as a claim. The eight claims are `name`,
+`given_name`, `family_name`,
+`middle_name`, `nickname`, `address` (the whole object, Core 5.1.1),
+`profile` and `website`. LDAP `;lang-` options are not used. SCIM, claim
+mappers, attribute sources and `oid4vc/vc_claims.ts` keep the untagged
+attributes; the overlay is applied only when an ID Token or a UserInfo
+response is assembled, after the `did` claim and before the result is
+signed.
+
+One requested language that is stored replaces the untagged claim and adds
+no `#` member. Several set the untagged claim to the first stored
+preference and add `claim#tag` for each stored requested tag. A section 5.5
+request for `family_name#fr` is the marker `rowsForClaim` already puts back
+under that name; this module replaces it with the stored value or deletes
+it. The directory default is never labelled as the requested tag. With no
+`claims_locales`, nothing here adds a `#` member.
+
+The directory is a slot (`setDirectory`, filled by `ldap/ldap_server.js`).
+Empty, discovery publishes `oauth2.claimsLocales` (default `en-US`) and
+does not cache that miss, and a write is refused (`STS-LDAP-0302`). A
+stored document that cannot be read is treated as absent (`STS-LDAP-0300`).
+Discovery's `claims_locales_supported` is the offer, then tags actually
+stored. The stored set is a `realms.map()` (`tags`): missing means not
+scanned, null means dirty, an empty array is a finished scan. The entry
+observer marks it dirty on `noteAccountChange`. The scan uses
+`eachHolderOfAny`, already a walk barrier. Caps (tag, 4000 characters, 32
+languages, 64 KB, an http(s) URL for `profile` and `website`) are enforced
+on the write only. `tests/claim_locales.js` holds the selection;
+`tests/protocol/sts_claims_locales.js` holds it over HTTP.
+
+**The entry observer hears only this process's writes (#2596).** A request
+worker or another node applies a pulled change through the directory's
+persistence hooks (`applyEntry`, `removeEntry`, `restoreLocal`,
+`forgetEntry`, `replaceRealm`), which never call `noteAccountChange`. A
+worker that had answered discovery once therefore kept its first scan, and
+CI's mariadb mode read `["en-US"]` after storing `fr` through another
+worker. Each hook now calls `appliedElsewhere()` (`realmReplaced()` for a
+whole realm). The scan keeps the DN keys it read, so the set goes dirty
+when the applied entry holds the attribute before or after, or was a
+scanned holder (an attribute removed on an entry this process does not
+hold). Any other entry leaves the set alone. A failure to tell the module
+is `STS-LDAP-0304`, and the entry is still applied.
+`tests/tools/claim_locales_probe.js` holds the rule, and
+`tests/claim_locales.js` holds that each hook calls it.
+
+## Transaction replay protection (#2447)
+
+`transactions.ts` is the installation-wide registry. An identifier is
+redeemed once. ISSUED becomes REDEEMED in one conditional update, or in
+one compare-and-set on this process's map when the store has no
+`redeemTransaction`. The outcome is a separate column. A consumed
+identifier never returns to ISSUED, including when the handler throws or
+the response is lost. A second redeem is a refusal. This is not a stored
+response played again.
+
+Every identifier is bound to the sign-on session of the token that
+received it. Create stores `sessionIdOfJti(jti)` and writes nothing when
+that lookup is empty. Redeem requires the presenting token's `jti` to
+resolve to the same session. A later token of that session matches. The
+access token is not a column. A declaration cannot leave the session
+unbound: both kinds name `session`, and the library binds it either way.
+Both kinds name `operation` too. Create stores that operation, and a
+redeem on any other operation is refused and leaves the identifier
+issued. The operation it was created for can still redeem it, once,
+on that session.
+
+GET, HEAD and OPTIONS never redeem. There is no development-mode bypass.
+A request worker whose store cannot redeem fails closed and does not
+touch the map: the map is this process's, and a worker must not accept
+an identifier the front process could accept as well.
+
+The table is `sts_transactions`, one writer for the service
+(`persistence/CLAUDE.md`, the GLOBAL tier). The four sweeps are cluster
+jobs — `transactions.expire`, `transactions.purge-body`,
+`transactions.retire-pending` and `transactions.purge-tombstone` — and
+they are in `tiers.js`'s `GLOBAL_JOBS`. Off a database they no-op; a read
+still treats an expired row as expired.
+
+**What #2482 changed, and why.** A 1.1.x store gets the table from the
+1.1.0 upgrade scripts (they used to leave it out, and the MariaDB one
+granted on it without creating it). **The live cap is a realm's**:
+`transactions.maxLive` keeps its name and is one value applied to each
+realm, and a create counts only its own realm's ISSUED-unexpired and
+REDEEMED-PENDING rows through `sts_transactions_live` (realm, redemption,
+outcome, expires_at), stopping at the cap. It used to be two
+`SUM(CASE …)` over the whole table, tombstones and the day's settled rows
+included, so one busy realm or one day of traffic refused every create.
+Count-then-insert is not atomic, so a realm can hold the cap plus the
+creates in flight — a capacity bound, not the single-use property; the
+per-subject budget is the abuse bound. The map keeps `liveByRealm`, the
+same candidates, pruned as it counts. **Tombstones never refuse**: the
+daily sweep keeps the newest `transactions.maxTombstones`
+(`sts_transactions_tombstoned`), and an identifier whose tombstone went is
+refused as unknown rather than as a replay. **A response that closes
+before it finishes settles UNKNOWN** (`STS-TXN-0026`, audited as
+`transaction.retired`); a single `settled` flag keeps `close` after
+`finish` from settling twice, and the PENDING-only update is the guard
+across processes. What still stays PENDING — a process that died, a settle
+that could not be written — is moved to UNKNOWN by
+`transactions.retire-pending` after `transactions.pendingRetireS`. **An
+identifier with no row is `transaction.unknown`**, so
+`transaction.unavailable` means the registry could not be asked and
+nothing else. `tests/transaction_registry_sql.js` races sixteen redeems of
+one identifier on the real statements when `STS_TEST_POSTGRES_URL` or
+`STS_TEST_MARIADB_URL` names a server.
+
+The HTTP doors are the account API (`account-api/CLAUDE.md`), the
+management API (`mgmt-api/CLAUDE.md`), the report API
+(`report/CLAUDE.md`), the authentication API (`authn/CLAUDE.md`) and
+the GNAP interaction API (`gnap/CLAUDE.md`).
+Each document marks its sensitive operations as well as its probes
+(#2491), with `@transactionProtection` in `models/api/*.tsp`.
+**`transactions.enforce`** (per realm: `on`, `warn`, `off`) decides what
+a marked call WITHOUT an identifier does: `warn` runs it and audits
+`transaction.missing` (`STS-TXN-0027`), `on` refuses 400, `off` asks
+nothing. A sent identifier is held to every rule in every mode but `off`.
+An unreadable value is `on`. **The default is `on` in product and `warn`
+in development (`strongerInProduct`, rcbj 2026-12-08); an UPGRADED store
+keeps `warn` in either mode**: development is where scripts call marked
+operations bare and its store is always new; both
+`upgrade-1.1.0.sql` files write the default realm's `{"raw": "warn"}`
+where nothing is stored (#1589's mechanism), because no 1.1.x client
+sends the header and `on` would refuse each of their marked calls on the
+day of the upgrade. The documents keep the header `required: false` for
+that reason. The compose test stack runs `warn`
+(`docker-compose-run-tests.yml`), because its product modes call marked
+operations bare; `tests/protocol/transaction_protection.js` sets `on`
+itself. An in-process child that switches to product and drives a marked
+operation bare sets `STS_TRANSACTIONS_ENFORCE: 'warn'` in its environment,
+#751's *old default, set explicitly*; a development child needs nothing.
+**A registry refusal is held to the operation's `default` model**
+(`response_models.ts`): `Transactions.sendRefusal()` sets
+`res.locals.transactionRefusal`, because an operation's own closed model
+at 400 (`deleteUser`'s `UserDeleted`) has no `error` and the answer was a
+500. `/report-api`'s refusals are its own `{ error, error_description }`
+(`ReportTransactions.errorBody()`). `tests/transaction_enforce_refusals.js`
+calls every marked operation of the five documents bare under `on`.
+**A cookie surface's caller carries `sid`** (the sign-in API, sign-out,
+GNAP's interaction): `sessionOf()` takes it as the session without the
+`jti` lookup, and `chargeCreate()` counts the budget per `sid`.
+The helpers are `portal/CLAUDE.md`, `admin-ui/CLAUDE.md`,
+`report/CLAUDE.md`, `authn/CLAUDE.md`, `logout/CLAUDE.md` and
+`gnap/CLAUDE.md`. Sign-out adds no door: it reads the authentication
+index. The row stores the operation
+id and not the document, so each document's operation ids are its own.
+Audit outcomes stay `success`, `refused` and `error`; a failed settle
+is `error`. Refusals are English
+sentences, with `error` naming the class, because the portal helper
+branches on that class. Identifiers and status handles are left out of
+the request log in every mode (`helpers.js`).
+
+## properties.ts: the fixed bounds (2026-12-13)
+
+The numeric bounds this directory spells in source live on
+`CommonProperties` (`properties.ts`), a leaf class that requires
+nothing. A module that published a name keeps it, assigned from
+that class. It is not a setting and not an error code. The file
+header is the argument. `0`, `1`, `-1` and a numeric radix stay
+at the use. A name that means two different numbers in this
+directory stays in the module that holds it, and a literal a
+source scan quotes verbatim stays in that file.

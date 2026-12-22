@@ -88,12 +88,13 @@ const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 /**
  * The length of an app password's public id, its first characters.
  */
-const ID_LENGTH = 4;
+import CommonProperties = require('./properties');
+const ID_LENGTH = CommonProperties.ID_LENGTH;
 /**
  * The length of a whole app password, in characters.
  */
-const LENGTH = 24;
-const GROUP = 4;
+const LENGTH = CommonProperties.LENGTH;
+const GROUP = CommonProperties.GROUP;
 
 // THE FIVE DOORS, and the only five: `common/app_password_doors.js`, a data
 // leaf the model reads too (#1579), so the Account API's `door_<id>` members
@@ -108,7 +109,7 @@ const DOOR_IDS = appPasswordDoors.DOOR_IDS;
 /**
  * The longest name a person may give an app password.
  */
-const MAX_NAME = 64;
+const MAX_NAME = CommonProperties.MAX_NAME;
 
 interface AppPasswordSettings {
   enabled: boolean;

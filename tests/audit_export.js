@@ -23,12 +23,14 @@
 //   Y. one TCP syslog frame
 //   H. a webhook that is not followed, and Splunk's one acknowledgement
 //   P. private addresses, metadata, and product mode
+//   W. no destination in product: a warning, never a refusal (#2403)
 // ---------------------------------------------------------------------------
 
 delete process.env.CONFIG_FILE;
 
 const childProcess = require('child_process');
 const path = require('path');
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 const CHILD_FLAG = 'STS_AUDIT_EXPORT_CHILD';
@@ -157,7 +159,8 @@ function fakeTransport(script) {
           destroy: function () {},
           on: function (ev, fn) {
             if (ev === 'data' && answered.body != null &&
-                !(status >= 300 && status < 400)) {
+                !(status >= HttpStatus.MULTIPLE_CHOICES &&
+                  status < HttpStatus.BAD_REQUEST)) {
               const raw = typeof answered.body === 'string'
                 ? answered.body : JSON.stringify(answered.body);
               fn(Buffer.from(raw));
@@ -380,16 +383,19 @@ async function staticForms(AuditExport, base, t) {
           'S10. any other path gains /ack, and the query is dropped',
           AuditExport.ackUrl(other));
   const rejected = AuditExport.classifyHttp(
-    { status: 400, json: null, retryAfterMs: 0 }, false);
+    { status: HttpStatus.BAD_REQUEST, json: null, retryAfterMs: 0 }, false);
   const redirected = AuditExport.classifyHttp(
-    { status: 302, code: 'STS-AUDIT-0014', why: 'redirect',
+    { status: HttpStatus.FOUND, code: 'STS-AUDIT-0014', why: 'redirect',
       retryAfterMs: 0, json: null }, false);
   const collectorCode = AuditExport.classifyHttp(
-    { status: 200, json: { code: 4, ackId: 9 }, retryAfterMs: 0 }, true);
+    { status: HttpStatus.OK, json: { code: 4, ackId: 9 }, retryAfterMs: 0 },
+      true);
   const waiting = AuditExport.classifyHttp(
-    { status: 200, json: { code: 0, ackId: 9 }, retryAfterMs: 0 }, true);
+    { status: HttpStatus.OK, json: { code: 0, ackId: 9 }, retryAfterMs: 0 },
+      true);
   const limited = AuditExport.classifyHttp(
-    { status: 429, json: null, retryAfterMs: 2000, why: 'slow' }, false);
+    { status: HttpStatus.TOO_MANY_REQUESTS, json: null, retryAfterMs: 2000, why:
+      'slow' }, false);
   t.check(rejected.kind === 'permanent' &&
           rejected.code === 'STS-AUDIT-0015' &&
           redirected.kind === 'pause' &&
@@ -1058,10 +1064,13 @@ async function filesOnDisk(AuditExport, base, t) {
   const rotated = names.filter(function (name) {
     return name !== baseName;
   });
-  t.check(rotated.length === 1 && opened.length === 2 &&
-          opened[1].writes.length === 1,
-          'F2. a full file is renamed and the new line is its own write',
-          names.join(','));
+  t.check(rotated.length === 1 && opened.length === 3 &&
+          opened[1].flag === 'wx' && opened[2].writes.length === 1,
+          'F2. a full file claims its new name, then the new line is its ' +
+          'own write',
+          names.join(',') + ' flags=' + opened.map(function (row) {
+            return row.flag;
+          }).join(','));
   const climbed = await writer.sendFile({
     id: 'climb', path: dir + '/../etc/passwd', mode: '640', rotateBytes: 0
   }, { id: 'x' });
@@ -1308,7 +1317,7 @@ async function httpDelivery(AuditExport, base, codes, t) {
   log.debug("Entering httpDelivery().");
   const redirect = fakeTransport(function () {
     return {
-      status: 302,
+      status: HttpStatus.FOUND,
       headers: { location: 'https://evil.example/taken' }
     };
   });
@@ -1373,7 +1382,7 @@ async function httpDelivery(AuditExport, base, codes, t) {
           'H1b. the pinned lookup answers a list to { all: true } and the ' +
           'address otherwise, always the checked one', JSON.stringify(asked));
   const rejected = fakeTransport(function () {
-    return { status: 400, body: 'no' };
+    return { status: HttpStatus.BAD_REQUEST, body: 'no' };
   });
   const rejector = makeExporter(AuditExport, base, {
     dns: scriptedDns(dnsTable), https: rejected
@@ -1389,9 +1398,9 @@ async function httpDelivery(AuditExport, base, codes, t) {
   const hec = fakeTransport(function (one) {
     const target = String(one.options.path || '');
     if (target.indexOf('/ack') >= 0) {
-      return { status: 200, body: { acks: { '7': acked } } };
+      return { status: HttpStatus.OK, body: { acks: { '7': acked } } };
     }
-    return { status: 200, body: { code: 0, ackId: 7 } };
+    return { status: HttpStatus.OK, body: { code: 0, ackId: 7 } };
   });
   const rows = fakeAudit([auditRow(1), auditRow(2)]);
   const cursors = memoryMap();
@@ -1556,6 +1565,163 @@ async function addresses(AuditExport, base, t) {
   log.debug("Leaving addresses().");
 }
 
+// W. NO DESTINATION IN PRODUCT (#2403, #2510, ASVS 5.0.0 16.4.3): a warning
+// on the view, the mode report and the console page when the process is up,
+// and a refusal to start unless auditExport.allowNone is on. W0: while
+// auditExport.localDatabase is on, the default (#2572), the local database
+// is the target and none of that happens; W3 onwards turn it off, which
+// must be #2510's behaviour exactly.
+async function noDestination(AuditExport, base, t) {
+  log.debug("Entering noDestination().");
+  const exporter = makeExporter(AuditExport, base, {
+    dns: scriptedDns({})
+  });
+  t.check(exporter.withoutDestination() === false &&
+          exporter.view().withoutDestination === false,
+          'W1. development says nothing without a destination');
+  t.check(exporter.startupProblem() === '',
+          'W1b. development starts with no destination');
+  const serverJs = require('fs').readFileSync(
+    require('path').join(__dirname, '..', 'server.js'), 'utf8');
+  t.check(/audit_export'\)\.startupProblem\(\)[\s\S]{0,320}process\.exit\(1\)/
+            .test(serverJs) &&
+          serverJs.indexOf("require('./common/audit_export').startupProblem") <
+            serverJs.indexOf("require('./cluster/scheduler').start('front')"),
+          'W1c. server.js stops when startupProblem refuses, before the ' +
+          'scheduler starts');
+  const devRow = base.mode.report().requirements.filter(function (row) {
+    return row.id === 'audit-export-destination';
+  })[0];
+  t.check(!!devRow && !devRow.waived,
+          'W2. the mode row exists and is not marked in development',
+          JSON.stringify(devRow || {}).slice(0, 300));
+  if (!applyOverride(base.config, 'global.mode', 'product', t,
+                     'W3. product mode can be set')) {
+    log.debug("Leaving noDestination(). No product mode.");
+    return;
+  }
+  try {
+    const localView = exporter.view();
+    t.check(exporter.withoutDestination() === false &&
+            localView.withoutDestination === false &&
+            localView.localDatabase === true &&
+            exporter.startupProblem() === '',
+            'W0. by default the local database is the target: product ' +
+            'with no destination starts and is not warned about',
+            JSON.stringify({ without: localView.withoutDestination,
+                             local: localView.localDatabase }));
+    // No store is open in this child, so the log is not kept.
+    t.check(localView.localDatabaseKept === false &&
+            AuditExport.localDatabaseKept() === false,
+            'W0b. and the view says a store with no sts_audit does not ' +
+            'keep it across a restart');
+    const localRow = base.mode.report().requirements.filter(function (one) {
+      return one.id === 'audit-export-destination';
+    })[0];
+    t.check(!!localRow && !localRow.waived,
+            'W0c. the mode row is met while the local database counts',
+            JSON.stringify(localRow || {}).slice(0, 300));
+    let kept = '';
+    let memory = '';
+    try {
+      const LocalPage = require('../admin-ui/web_audit_export');
+      const localKit = require('../admin-ui/web_kit');
+      kept = LocalPage.render({ localDatabase: true,
+                                localDatabaseKept: true,
+                                destinations: [], stats: {} },
+                              localKit.context());
+      memory = LocalPage.render({ localDatabase: true,
+                                  localDatabaseKept: false,
+                                  destinations: [], stats: {} },
+                                localKit.context());
+    } catch (e) {
+      kept = 'render failed: ' + ((e && e.message) || e);
+    }
+    t.check(/body\.localDatabase(?!Memory)/.test(kept) &&
+            !/body\.localDatabaseMemory/.test(kept) &&
+            /body\.localDatabaseMemory/.test(memory) &&
+            !/<div class="warn">/.test(kept + memory),
+            'W0d. the console page names the local database as the ' +
+            'target, and says when the store holds it in memory',
+            kept.slice(0, 300));
+    // OFF, EVERYTHING BELOW IS #2510's (#2572): the local database no
+    // longer counts.
+    process.env.AUDIT_EXPORT_LOCAL_DATABASE = 'false';
+    t.check(exporter.view().localDatabase === false,
+            'W0e. auditExport.localDatabase off is on the view');
+    t.check(exporter.withoutDestination() === true &&
+            exporter.view().withoutDestination === true,
+            'W3. product with no destination says so on the view');
+    const refused = exporter.startupProblem();
+    t.check(typeof refused === 'string' &&
+            refused.indexOf('[STS-AUDIT-0025]') === 0,
+            'W3b. product with no destination does not start',
+            String(refused).slice(0, 180));
+    process.env.AUDIT_EXPORT_ALLOW_NONE = 'true';
+    t.check(exporter.startupProblem() === '',
+            'W3c. auditExport.allowNone lets that start proceed');
+    delete process.env.AUDIT_EXPORT_ALLOW_NONE;
+    const again = exporter.startupProblem();
+    t.check(typeof again === 'string' &&
+            again.indexOf('[STS-AUDIT-0025]') === 0,
+            'W3d. the refusal returns when the waiver is off',
+            String(again).slice(0, 120));
+    const row = base.mode.report().requirements.filter(function (one) {
+      return one.id === 'audit-export-destination';
+    })[0];
+    const waived = (row && row.waived) || [];
+    t.check(waived.length === 1 &&
+            waived[0].section === 'ASVS 5.0.0 16.4.3' &&
+            waived[0].setting === 'auditExport.enabled',
+            'W4. and the mode report marks the requirement not met',
+            JSON.stringify(waived));
+    let page = '';
+    let AuditExportPage = null;
+    let pageOff = '';
+    try {
+      AuditExportPage = require('../admin-ui/web_audit_export');
+      const kit = require('../admin-ui/web_kit');
+      page = AuditExportPage.render({ withoutDestination: true,
+                                      destinations: [], stats: {} },
+                                    kit.context());
+      pageOff = AuditExportPage.render({ withoutDestination: false,
+                                         destinations: [], stats: {} },
+                                       kit.context());
+    } catch (e) {
+      page = 'render failed: ' + ((e && e.message) || e);
+    }
+    // No catalog is loaded here, so the page draws the key itself.
+    t.check(/<div class="warn">[^<]*body\.noDestination/.test(page) &&
+            !/<div class="warn">/.test(pageOff),
+            'W5. the console page draws the warning, and only then',
+            page.slice(0, 300));
+    const added = await exporter.act({
+      action: 'add', id: 'siem', type: 'syslog', host: 'siem.example',
+      transport: 'tls'
+    });
+    t.check(added.ok === true && exporter.withoutDestination() === false &&
+            exporter.view().withoutDestination === false &&
+            exporter.startupProblem() === '',
+            'W6. an enabled destination clears it', JSON.stringify(added));
+    await exporter.act({ action: 'disable', id: 'siem' });
+    t.check(exporter.withoutDestination() === true &&
+            exporter.startupProblem().indexOf('[STS-AUDIT-0025]') === 0,
+            'W7. a disabled one does not');
+    if (applyOverride(base.config, 'auditExport.enabled', false, t,
+                      'W8. export can be switched off')) {
+      await exporter.act({ action: 'enable', id: 'siem' });
+      t.check(exporter.withoutDestination() === true &&
+              exporter.startupProblem().indexOf('[STS-AUDIT-0025]') === 0,
+              'W8. export switched off is nowhere too');
+    }
+  } finally {
+    delete process.env.AUDIT_EXPORT_ALLOW_NONE;
+    delete process.env.AUDIT_EXPORT_LOCAL_DATABASE;
+    clearKeys(base.config, ['global.mode', 'auditExport.enabled']);
+  }
+  log.debug("Leaving noDestination().");
+}
+
 async function childBody() {
   log.debug("Entering childBody().");
   const auditExport = require('../common/audit_export');
@@ -1609,6 +1775,7 @@ async function childBody() {
   await framedListeners(AuditExport, base, t);
   await httpDelivery(AuditExport, base, errorCodes, t);
   await addresses(AuditExport, base, t);
+  await noDestination(AuditExport, base, t);
   log.debug("Leaving childBody().");
   return t.rows;
 }

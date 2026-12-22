@@ -1,0 +1,20 @@
+{
+  "heading": "Namn och adresser på ett annat språk",
+  "intro": "Ett namn, smeknamn, en adress, en profil eller en webbplats kan sparas på ett annat språk. Ett begärt språk ersätter det vanliga värdet. Flera skickar varje språk bredvid det.",
+  "none": "Inga ännu.",
+  "claim": "Anspråk",
+  "locale": "Språk",
+  "value": "Värde",
+  "save": "Spara det här språket",
+  "remove": "Ta bort",
+  "addressNote": "För en adress fyller du i adressfälten. Värderutan används för varje annat anspråk.",
+  "formatted": "Formaterad adress",
+  "street_address": "Gatuadress",
+  "locality": "Ort",
+  "region": "Region",
+  "postal_code": "Postnummer",
+  "country": "Land",
+  "thClaim": "Anspråk",
+  "thLocale": "Språk",
+  "thValue": "Värde"
+}

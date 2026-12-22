@@ -26,9 +26,11 @@
 //      approval used for another tuple (0086), and revoked (0085), each
 //      answered as a plain denial.
 //
-// (d), with the reason: 0073's other case — a denial with no binding_token
-// — is refused by the request model's denial member first (WIRE: answered
-// not_requestable under the model's code).
+// (d), with the reason: a denial with neither binding_token nor
+// evaluation_id is the model's not_requestable (STS-AUTHZEN-0072), before
+// 0073. An evaluation_id this realm issued, with expires_at echoed, is a
+// submission (#1204). This job's 0073 is a binding_token this realm did
+// not issue.
 //
 // OWNED HERE (local: true): the AuthZEN API is ours. Posts an outside test
 // Root to the client truststore and removes it.
@@ -38,6 +40,8 @@ const assert = require("assert");
 const https = require("https");
 const K = require("./oauth_wire_kit.js").kit("sts_authzen_search_access");
 const credentials = require("../tools/pep-credential.js");
+const serviceTrust = require("../tools/service_trust.js");
+const HttpStatus = require('../../common/http_status');
 
 const log = K.log;
 const check = K.check;
@@ -147,7 +151,7 @@ function pep(method, path, payload) {
     const request = https.request({
       host: target.hostname, port: target.port || 443,
       path: target.pathname + target.search, method: method,
-      rejectUnauthorized: false, cert: pepCred.certPem,
+      ca: serviceTrust.trustedCa(), cert: pepCred.certPem,
       key: pepCred.keyPem,
       headers: data ? { "Content-Type": "application/json",
         "Content-Length": Buffer.byteLength(data) } : {}
@@ -265,7 +269,7 @@ async function search() {
               function () {
     return pep("POST", SEARCH, base);
   }, function (r) {
-    assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
     assert.ok(((r.json || {}).results || []).length <= 1, r.text);
   });
   await K.unset(realm, "authzen.searchMaxCandidates");
@@ -274,7 +278,10 @@ async function search() {
               "a search", function () {
     return pep("POST", SEARCH, base);
   }, function (r) {
-    assert.ok(r.status >= 400, r.status + " " + r.text.slice(0, 300));
+    // 403 since #2208: AuthZEN 1.0 prescribes no status for a switched-off
+    // API, so rcbj's fallback.
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.status + " " + r.text
+      .slice(0, 300));
   });
   await K.unset(realm, "authzen.searchEnabled");
   log.debug("Leaving search().");
@@ -310,21 +317,24 @@ async function accessRequests() {
       binding_token: one.denial.binding_token.replace(/\.[^.]*$/,
                                                       ".AAAA") } }));
   }, function (r) {
-    assert.strictEqual(r.status, 400, r.status + " " + r.text.slice(0, 300));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.status + " " + r.text
+      .slice(0, 300));
   });
   await coded("STS-AUTHZEN-0083", "R3. emergency access with no business " +
               "justification is refused", function () {
     return pep("POST", AR, Object.assign({}, one.asked, {
       denial: one.denial, requested_access: { emergency: true } }));
   }, function (r) {
-    assert.ok(r.status >= 400, r.status + " " + r.text.slice(0, 300));
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, r.status + " " + r.text
+      .slice(0, 300));
   });
   await K.set(realm, "authzen.accessRequestMaxPending", 1);
   const first = await pep("POST", AR, Object.assign({}, one.asked,
                                                     { denial: one.denial }));
   const task = (first.json || {}).task || {};
   check("R4. a submission is accepted, pending", function () {
-    assert.strictEqual(first.status, 202, first.text.slice(0, 300));
+    assert.strictEqual(first.status, HttpStatus.ACCEPTED, first.text.slice(0,
+      300));
   });
   const two = await denial("doc-3");
   await coded("STS-AUTHZEN-0078", "R5. past authzen.accessRequestMaxPending " +
@@ -332,7 +342,8 @@ async function accessRequests() {
     return pep("POST", AR, Object.assign({}, two.asked,
                                          { denial: two.denial }));
   }, function (r) {
-    assert.ok(r.status >= 400, r.status + " " + r.text.slice(0, 300));
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST, r.status + " " + r.text
+      .slice(0, 300));
   });
   await K.unset(realm, "authzen.accessRequestMaxPending");
   await K.ok(api("/xacml/authzen/approve-access-request"),

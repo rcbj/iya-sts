@@ -45,6 +45,7 @@
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -78,14 +79,6 @@ function check(what, fn) {
   log.debug("Leaving check().");
 }
 
-function sleep(ms) {
-  log.debug("Entering sleep().");
-  log.debug("Leaving sleep().");
-  return new Promise(function (resolve) {
-    setTimeout(resolve, ms);
-  });
-}
-
 async function send(url, options) {
   log.debug("Entering send(). url=" + url);
   const r = await fetch(url, Object.assign({ redirect: "manual" },
@@ -114,7 +107,7 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
@@ -136,30 +129,8 @@ function headerOf(token) {
   return h;
 }
 
-function pemsIn(text) {
-  log.debug("Entering pemsIn().");
-  const found = String(text).match(
-    /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) || [];
-  log.debug("Leaving pemsIn().");
-  return found;
-}
-
-function b64Of(pem) {
-  log.debug("Entering b64Of().");
-  log.debug("Leaving b64Of().");
-  return String(pem).replace(/-----[^-]+-----|\s/g, "");
-}
-
-function pemOfB64(b64) {
-  log.debug("Entering pemOfB64().");
-  log.debug("Leaving pemOfB64().");
-  return "-----BEGIN CERTIFICATE-----\n" +
-         String(b64).match(/.{1,64}/g).join("\n") +
-         "\n-----END CERTIFICATE-----\n";
-}
-
 // The JWS signature verified with node's crypto against a public key, for
-// RS256 and ES256 (the two this job asks for).
+// RS256, ES256 and ES384 (the access tokens' default since #2529).
 function jwsVerifies(token, publicKey) {
   log.debug("Entering jwsVerifies().");
   const parts = String(token).split(".");
@@ -169,8 +140,9 @@ function jwsVerifies(token, publicKey) {
   let good = false;
   if (alg === "RS256") {
     good = nodeCrypto.verify("sha256", input, publicKey, sig);
-  } else if (alg === "ES256") {
-    good = nodeCrypto.verify("sha256", input,
+  } else if (alg === "ES256" || alg === "ES384") {
+    // ES384 signs access tokens by default since iya-sts #2529.
+    good = nodeCrypto.verify(alg === "ES384" ? "sha384" : "sha256", input,
                              { key: publicKey, dsaEncoding: "ieee-p1363" },
                              sig);
   }
@@ -181,7 +153,7 @@ function jwsVerifies(token, publicKey) {
 async function configRow(realm, key) {
   log.debug("Entering configRow(). " + key);
   const r = await send(base + "/realm/" + realm + "/admin-api/config");
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   let found = null;
   const walk = function (node) {
     if (found || !node || typeof node !== "object") {
@@ -290,7 +262,7 @@ async function issue(realm, clientId) {
     body: new URLSearchParams({ grant_type: "password", username: PERSON,
       password: SECRET, scope: "openid", client_id: clientId || "jkid-rs",
       client_secret: SECRET }).toString() });
-  assert.strictEqual(r.status, 200, "the token endpoint in " + realm +
+  assert.strictEqual(r.status, HttpStatus.OK, "the token endpoint in " + realm +
                      " answered " + r.status + " " + r.raw.slice(0, 400));
   log.debug("Leaving issue().");
   return r.body;
@@ -299,7 +271,7 @@ async function issue(realm, clientId) {
 async function jwks(realm) {
   log.debug("Entering jwks(). " + realm);
   const r = await send(base + "/realm/" + realm + "/oauth2/jwks");
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving jwks().");
   return r.body.keys;
 }
@@ -325,7 +297,8 @@ async function test() {
   const bogus = await postJson(base + "/admin-api/realms/set", { id: REALM,
     key: "keys.kidFormat", value: "jwk-thumbprint" });
   check("A2. a format the library does not have is refused", function () {
-    assert.ok(bogus.status >= 400 || (bogus.body && bogus.body.ok === false),
+    assert.ok(bogus.status >= HttpStatus.BAD_REQUEST || (bogus.body && bogus
+      .body.ok === false),
               bogus.status + " " + bogus.raw.slice(0, 300));
   });
 
@@ -461,7 +434,7 @@ async function test() {
   const gnap = await send(base + "/realm/" + REALM + "/gnap/keys");
   check("C12. GNAP's key document names the kid its jwt-signed tokens carry",
         function () {
-    assert.strictEqual(gnap.status, 200, gnap.raw.slice(0, 300));
+    assert.strictEqual(gnap.status, HttpStatus.OK, gnap.raw.slice(0, 300));
     assert.strictEqual(gnap.body.jwt.kid, rsaUri, gnap.raw.slice(0, 300));
   });
 

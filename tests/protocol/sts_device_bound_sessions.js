@@ -75,11 +75,15 @@
 // OWNED HERE (local: true): this repository's sign-in service.
 // ---------------------------------------------------------------------------
 
+// An address compared by parsing it, not searched for as text
+// (`url_match.js`).
+const urls = require("./url_match.js");
 const assert = require("assert");
 const nodeCrypto = require("crypto");
 const names = require("./random_username.js");
 const registry = require("./sts_applications.js");
 const authnSignin = require("./authn_signin");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -161,7 +165,7 @@ async function call(method, url, body, headers) {
 async function ok(url, body, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, body);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
             what + ": " + r.status + " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
   return r.json;
@@ -366,7 +370,8 @@ async function follow(jar, url, headers) {
   log.debug("Entering follow().");
   let r = await go(jar, "GET", url, headers);
   for (let hops = 0; hops < 12; hops += 1) {
-    if (r.status < 300 || r.status >= 400 || !r.location) {
+    if (r.status < HttpStatus.MULTIPLE_CHOICES || r
+      .status >= HttpStatus.BAD_REQUEST || !r.location) {
       break;
     }
     if (/\/authn\/(login|accounts)\?/.test(r.location) ||
@@ -387,7 +392,7 @@ async function honoured(jar, hint, headers) {
     extra.login_hint = hint;
   }
   const r = await follow(jar, authorizeUrl(extra), headers);
-  const at = r.location && r.location.indexOf(REDIRECT) === 0
+  const at = r.location && urls.isAt(r.location, REDIRECT)
     ? new URL(r.location).searchParams : null;
   log.debug("Leaving honoured().");
   return { code: at ? at.get("code") || "" : "",
@@ -523,8 +528,10 @@ async function partsOneToEight() {
         "registration, and both endpoints answer 404", function () {
     assert.ok(s.sid, JSON.stringify(Object.keys(s.jar)));
     assert.strictEqual(s.offer, null, s.raw);
-    assert.strictEqual(off1.status, 404, off1.text.slice(0, 200));
-    assert.strictEqual(off2.status, 404, off2.text.slice(0, 200));
+    assert.strictEqual(off1.status, HttpStatus.NOT_FOUND, off1.text.slice(0,
+      200));
+    assert.strictEqual(off2.status, HttpStatus.NOT_FOUND, off2.text.slice(0,
+      200));
   });
 
   await setting("authn.deviceBoundSessions", true);
@@ -549,7 +556,7 @@ async function partsOneToEight() {
   const first = challengeOf(reg.header("secure-session-challenge"));
   check("3a. registration with an ES256 key answers the instructions, the " +
         "bound cookie and the next challenge, no-store", function () {
-    assert.strictEqual(reg.status, 200, reg.text.slice(0, 400));
+    assert.strictEqual(reg.status, HttpStatus.OK, reg.text.slice(0, 400));
     assert.ok(instr.session_identifier, reg.text.slice(0, 400));
     assert.ok(/\/authn\/dbsc\/refresh$/.test(instr.refresh_url),
               instr.refresh_url);
@@ -588,7 +595,8 @@ async function partsOneToEight() {
     "secure-session-response": quoted(proof(keyPair(), s.offer.challenge,
                                             true)) });
   check("3e. a second registration is refused (409)", function () {
-    assert.strictEqual(second.status, 409, second.text.slice(0, 200));
+    assert.strictEqual(second.status, HttpStatus.CONFLICT, second.text.slice(0,
+      200));
   });
 
   log.info("=== 4. the cookie lapses; refresh ===");
@@ -598,7 +606,8 @@ async function partsOneToEight() {
   const next = challengeOf(asked.header("secure-session-challenge"));
   check("4a. a refresh with no proof is a 403 carrying a challenge for " +
         "this session", function () {
-    assert.strictEqual(asked.status, 403, asked.text.slice(0, 200));
+    assert.strictEqual(asked.status, HttpStatus.FORBIDDEN, asked.text.slice(0,
+      200));
     assert.ok(next && next.id === dbscId && next.challenge,
               asked.header("secure-session-challenge"));
   });
@@ -611,7 +620,8 @@ async function partsOneToEight() {
   check("4b-c. the challenge signed with the bound key renews the bound " +
         "cookie; the session is honoured again and the refresh counted",
         function () {
-    assert.strictEqual(renewed.status, 200, renewed.text.slice(0, 300));
+    assert.strictEqual(renewed.status, HttpStatus.OK, renewed.text.slice(0,
+      300));
     assert.ok(s.jar[cred.name], "no bound cookie after the refresh");
     assert.strictEqual(renewed.json.session_identifier, dbscId);
     assert.ok(again.code, again.error);
@@ -626,7 +636,8 @@ async function partsOneToEight() {
   const afterReplay = await live(s.sid, who("ann"));
   check("5. the same proof again is refused (401), no code sent, and the " +
         "session ended", function () {
-    assert.strictEqual(replay.status, 401, replay.text.slice(0, 200));
+    assert.strictEqual(replay.status, HttpStatus.UNAUTHORIZED, replay.text
+      .slice(0, 200));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(replay.text), replay.text);
     assert.strictEqual(afterReplay, null);
   });
@@ -638,9 +649,9 @@ async function partsOneToEight() {
   const bobRow = await live(bob.s.sid, who("bob"));
   check("6. a refresh signed by another key is refused (401), the session " +
         "ended and both cookies cleared", function () {
-    assert.strictEqual(bob.r.status, 200, bob.r.text.slice(0, 200));
+    assert.strictEqual(bob.r.status, HttpStatus.OK, bob.r.text.slice(0, 200));
     assert.ok(stolen.answered, "no challenge to answer");
-    assert.strictEqual(stolen.answered.status, 401,
+    assert.strictEqual(stolen.answered.status, HttpStatus.UNAUTHORIZED,
                        stolen.answered.text.slice(0, 200));
     assert.strictEqual(bobRow, null);
     assert.ok(!bob.s.jar.sts_session && !bob.s.jar[bob.cookie],
@@ -655,7 +666,8 @@ async function partsOneToEight() {
   const cyRow = await live(cy.s.sid, who("cy"));
   check("7. a refresh naming another DBSC session is refused (401) and the " +
         "sign-on session is left as it was", function () {
-    assert.strictEqual(unknown.status, 401, unknown.text.slice(0, 200));
+    assert.strictEqual(unknown.status, HttpStatus.UNAUTHORIZED, unknown.text
+      .slice(0, 200));
     assert.ok(cyRow, "the session was ended");
   });
 
@@ -702,8 +714,9 @@ async function severalAccounts() {
   const bobbyRow = await live(bobby.sid, who("bobby"));
   check("9b-c. each account's challenge binds that account, under a bound " +
         "cookie named for its binding, both held at once", function () {
-    assert.strictEqual(bobReg.status, 200, bobReg.text.slice(0, 300));
-    assert.strictEqual(aliceReg.status, 200, aliceReg.text.slice(0, 300));
+    assert.strictEqual(bobReg.status, HttpStatus.OK, bobReg.text.slice(0, 300));
+    assert.strictEqual(aliceReg.status, HttpStatus.OK, aliceReg.text.slice(0,
+      300));
     assert.ok(new RegExp(bobInstr.session_identifier + "$").test(bobCookie),
               bobCookie + " " + bobInstr.session_identifier);
     assert.notStrictEqual(aliceCookie, bobCookie);
@@ -738,7 +751,8 @@ async function severalAccounts() {
   const bobbyStill = await live(bobby.sid, who("bobby"));
   check("10b. a refresh naming no account's binding is refused (401) and " +
         "ends nothing", function () {
-    assert.strictEqual(none.status, 401, none.text.slice(0, 200));
+    assert.strictEqual(none.status, HttpStatus.UNAUTHORIZED, none.text.slice(0,
+      200));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(none.text), none.text);
     assert.ok(aliceStill && bobbyStill);
   });
@@ -753,7 +767,7 @@ async function severalAccounts() {
         "account alone; its bound cookie is cleared, the other's and the " +
         "default cookie kept, and the other is still honoured", function () {
     assert.ok(stolen.answered, "no challenge to answer");
-    assert.strictEqual(stolen.answered.status, 401,
+    assert.strictEqual(stolen.answered.status, HttpStatus.UNAUTHORIZED,
                        stolen.answered.text.slice(0, 200));
     assert.strictEqual(aliceGone, null);
     assert.ok(!jar[aliceCookie] && jar[bobCookie],
@@ -800,7 +814,8 @@ async function skippedAndSite() {
       .attributes || "");
     check("14c. on, a host that is an address keeps include_site and adds " +
           "no Domain", function () {
-      assert.strictEqual(loop.r.status, 200, loop.r.text.slice(0, 200));
+      assert.strictEqual(loop.r.status, HttpStatus.OK, loop.r.text.slice(0,
+        200));
       assert.strictEqual(scope.include_site, true, JSON.stringify(scope));
       assert.ok(!/Domain=/.test(attrs), attrs);
     });
@@ -820,16 +835,19 @@ async function required() {
   const savedOff = await savePolicy(false);
   check("15a-b. deviceBoundRequired cannot be saved while the feature is " +
         "off (STS-AUTHN-0461); saving it off succeeds", function () {
-    assert.strictEqual(refusedOn.status, 400, refusedOn.text.slice(0, 300));
+    assert.strictEqual(refusedOn.status, HttpStatus.BAD_REQUEST, refusedOn.text
+      .slice(0, 300));
     assert.ok(after > before, before + " -> " + after + " " +
               refusedOn.text.slice(0, 300));
-    assert.strictEqual(savedOff.status, 200, savedOff.text.slice(0, 300));
+    assert.strictEqual(savedOff.status, HttpStatus.OK, savedOff.text.slice(0,
+      300));
   });
   await setting("authn.deviceBoundSessions", true);
   const savedOn = await savePolicy(true);
   check("15c. the requirement saves while device-bound sessions are on",
         function () {
-    assert.strictEqual(savedOn.status, 200, savedOn.text.slice(0, 300));
+    assert.strictEqual(savedOn.status, HttpStatus.OK, savedOn.text.slice(0,
+      300));
   });
 
   log.info("=== 16. issuance refuses a skipped session, allows a bound " +
@@ -854,7 +872,8 @@ async function required() {
   const open = await honoured(skipped.jar);
   check("16e. with the requirement off again, the skipped session is " +
         "issued", function () {
-    assert.strictEqual(offAgain.status, 200, offAgain.text.slice(0, 300));
+    assert.strictEqual(offAgain.status, HttpStatus.OK, offAgain.text.slice(0,
+      300));
     assert.ok(open.code, open.error);
   });
   await setting("authn.deviceBoundSessions", false);

@@ -22,9 +22,8 @@ import ApiRows = require('../common/api_rows');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
+import CreateForms = require('../admin-core/create_forms');
 
-type Req = any;
-type Res = any;
 type Json = any;
 
 interface SecretDestinationsApiDeps {
@@ -39,59 +38,6 @@ interface SecretDestinationsApiDeps {
 }
 
 const BASE = '/admin-api';
-
-// A destination's members, as `add-destination` and `update-destination`
-// take them. The enums are read off `common/secrets.js` when the table is
-// built, so the document cannot offer what the push refuses.
-function destinationProperties(): Json {
-  helpers.log.debug("Entering destinationProperties().");
-  const secrets = require('../common/secrets');
-  helpers.log.debug("Leaving destinationProperties().");
-  return {
-    identifier: { type: 'string', minLength: 1, maxLength: 512,
-                  description: 'The destination\'s application identifier ' +
-                               '(add only): the entry it is filed under in ' +
-                               'ou=applications.' },
-    id: { type: 'string', maxLength: 2048,
-          description: 'The destination: its entry\'s DN, as the register ' +
-                       'answers it, or its identifier.' },
-    name: { type: 'string', maxLength: 256,
-            description: 'What to call it on a page.' },
-    provider: { type: 'string', enum: secrets.DESTINATION_PROVIDERS.slice(),
-                description: 'aws, gcp, azure, vault, or file (development ' +
-                             'mode only).' },
-    payload: { type: 'string', enum: secrets.DESTINATION_PAYLOADS.slice(),
-               description: 'password (the bare password) or json ' +
-                            '({username, password, realm, rotatedAt}).' },
-    region: { type: 'string', maxLength: 64,
-              description: 'aws: the region.' },
-    project: { type: 'string', maxLength: 128,
-               description: 'gcp: the project a short secret name is in.' },
-    endpoint: { type: 'string', maxLength: 2048,
-                description: 'azure: the vault URL; vault: its address. ' +
-                             'https only.' },
-    mount: { type: 'string', maxLength: 256,
-             description: 'vault: the KV version 2 mount; secret when ' +
-                          'empty.' },
-    field: { type: 'string', maxLength: 128,
-             description: 'vault, password payload: the field written; ' +
-                          'value when empty.' },
-    directory: { type: 'string', maxLength: 1024,
-                 description: 'file: the absolute directory a secret name ' +
-                              'is a file in.' },
-    caCertificates: { type: 'string', maxLength: 65536,
-                      description: 'vault: PEM certificates of the CA its ' +
-                                   'listener chains to.' },
-    credential: { type: 'string', maxLength: 16384, writeOnly: true,
-                  description: 'The WRITE credential, write-only: never ' +
-                               'returned, drawn or logged. aws: JSON ' +
-                               '{accessKeyId, secretAccessKey[, ' +
-                               'sessionToken]}; gcp: a service account ' +
-                               'key\'s JSON; azure: JSON {tenantId, ' +
-                               'clientId, clientSecret}; vault: a token. ' +
-                               'On a change, empty keeps the one set.' }
-  };
-}
 
 /**
  * The `/admin-api/secret-destinations` operations: the register and its four
@@ -174,7 +120,6 @@ class SecretDestinationsApi {
             loadAdminViews } = this.deps;
     const self = this;
     log.debug("Entering SecretDestinationsApi.buildRoutes().");
-    const PROPS = destinationProperties();
     const ROUTES: IyaApi.AdminRow[] = [
       { method: 'GET', path: BASE + '/secret-destinations',
         tag: 'Directory', operationId: 'getSecretDestinations',
@@ -221,9 +166,35 @@ class SecretDestinationsApi {
                     "endpoint.");
         } },
 
+      // DIRECTORY → SECRET DESTINATIONS → ADD A DESTINATION (#1132): the
+      // create page's own view, rule 7's operation for it — the create's
+      // fields, which it refuses without (some only for some providers,
+      // `requiredWhen`; `admin-core/create_forms.ts`), and the closed sets
+      // its choices come from. No destination is listed: that is the list
+      // page's.
+      { method: 'GET', path: BASE + '/secret-destinations/new',
+        tag: 'Directory', operationId: 'getNewSecretDestinationForm',
+        mirrors: 'GET /admin/secret-destinations/new',
+        handler: function (req, res): void {
+          log.debug("Entering the management API new secret destination " +
+                    "endpoint.");
+          const view = loadDestinations().view();
+          self.sendJson(res, 200, {
+            providers: view.providers, payloads: view.payloads,
+            credentialShapes: view.credentialShapes,
+            fileAllowed: view.fileAllowed,
+            createFields: CreateForms.fieldsOf('secretDestinations') });
+          log.debug("Leaving the management API new secret destination " +
+                    "endpoint.");
+        } },
+
       ApiRows.actions({ method: 'POST',
         route: BASE + '/secret-destinations/:action',
-        tag: 'Directory', mirrors: 'POST /admin/secret-destinations',
+        // Add a destination posts its create to its own path (#1132), so a
+        // refusal redraws that page.
+        tag: 'Directory',
+        mirrors: 'POST /admin/secret-destinations and ' +
+                 'POST /admin/secret-destinations/new',
         handler: function (req, res): void {
           log.debug("Entering the management API secret destinations " +
                     "action.");

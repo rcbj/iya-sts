@@ -49,6 +49,7 @@ const kit = require('./wallet_kit');
 
 const log = require('bunyan').createLogger({ name: 'person_did',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 function childMain() {
   /* eslint-disable no-console */
@@ -142,7 +143,7 @@ function childMain() {
                                                       ro) }) });
       const done = await w.collect(who, s);
       return { started: s.started, answered: answered, done: done,
-               ok: done.status === 303, code: done.code,
+               ok: done.status === HttpStatus.SEE_OTHER, code: done.code,
                location: (done.headers && done.headers.location) || '' };
     }
     // A browser signed in as `name` with a did:jwk they proved.
@@ -227,14 +228,15 @@ function childMain() {
     // ==================================================================
     set('did.personCustody', 'realm');
     const off = portalAct(BOB, { action: 'publish' });
-    note(off.status === 400 && off.code === 'STS-VC-0167',
+    note(off.status === HttpStatus.BAD_REQUEST && off.code === 'STS-VC-0167',
          '1a. with did.personPublishing off (the default) nothing is ' +
          'published, STS-VC-0167', off.status + ' ' + off.code);
     set('did.personPublishing', true);
     set('global.mode', 'product');
     const unpinned = portalAct(BOB, { action: 'publish' });
     clear('global.mode');
-    note(unpinned.status === 400 && unpinned.code === 'STS-VC-0168' &&
+    note(unpinned.status === HttpStatus.BAD_REQUEST && unpinned
+      .code === 'STS-VC-0168' &&
          recordsOf(BOB).length === 0,
          '1b. in product mode with no public base URL pinned, publishing ' +
          'is refused, STS-VC-0168', unpinned.status + ' ' + unpinned.code);
@@ -243,7 +245,7 @@ function childMain() {
     const bobRecords = recordsOf(BOB);
     const ridA = bobRecords[0] ? bobRecords[0].rid : '';
     const ridB = bobRecords[1] ? bobRecords[1].rid : '';
-    note(first.status === 200 && second.status === 200 &&
+    note(first.status === HttpStatus.OK && second.status === HttpStatus.OK &&
          /^[A-Za-z0-9_-]{22}$/.test(ridA) && /^[A-Za-z0-9_-]{22}$/.test(ridB) &&
          ridA !== ridB && bobRecords[0].did.indexOf(BOB) < 0 &&
          new RegExp('^did:web:127\\.0\\.0\\.1%3A' + w.port + ':users:' +
@@ -255,12 +257,13 @@ function childMain() {
          })));
     set('did.personMaxPerPerson', 2);
     const capped = portalAct(BOB, { action: 'publish' });
-    note(capped.status === 400 && capped.code === 'STS-VC-0169',
+    note(capped.status === HttpStatus.BAD_REQUEST && capped
+      .code === 'STS-VC-0169',
          '1d. did.personMaxPerPerson caps the active DIDs, STS-VC-0169',
          capped.status + ' ' + capped.code);
     clear('did.personMaxPerPerson');
     const served = await w.request('GET', docPath(ridA));
-    note(served.status === 200 &&
+    note(served.status === HttpStatus.OK &&
          /application\/did\+json/.test(served.headers['content-type']) &&
          /no-store/.test(served.headers['cache-control']) &&
          served.json && served.json.id === bobRecords[0].did &&
@@ -273,7 +276,8 @@ function childMain() {
          served.status + ' ' + JSON.stringify(served.headers));
     const unknown = await w.request('GET',
       docPath('AAAAAAAAAAAAAAAAAAAAAA'));
-    note(unknown.status === 404 && unknown.code === 'STS-VC-0161',
+    note(unknown.status === HttpStatus.NOT_FOUND && unknown
+      .code === 'STS-VC-0161',
          '1f. an address never published answers 404, STS-VC-0161',
          unknown.status + ' ' + unknown.code);
 
@@ -492,8 +496,10 @@ function childMain() {
     note(methodIds(current) === thumb(k2) + ',' + thumb(k3) &&
          methodIds(atOne) === thumb(k1) && methodIds(atTwo) === thumb(k2) &&
          methodIds(byTime).indexOf(thumb(k2)) === 0 &&
-         tooFar.status === 404 && tooFar.code === 'STS-VC-0163' &&
-         badTime.status === 400 && badTime.code === 'STS-VC-0163',
+         tooFar.status === HttpStatus.NOT_FOUND && tooFar
+           .code === 'STS-VC-0163' &&
+         badTime.status === HttpStatus.BAD_REQUEST && badTime
+           .code === 'STS-VC-0163',
          '4a. the address answers the current version, ?versionId= and ' +
          '?versionTime= from the history, and refuses a version that does ' +
          'not exist or a malformed time, STS-VC-0163',
@@ -571,7 +577,8 @@ function childMain() {
       await w.respond(one, presentation, { format: format });
       const page = await w.collect(who, one);
       const session = w.sessionOf(who);
-      return { ok: page.status === 303 && !!session, code: page.code,
+      return { ok: page.status === HttpStatus.SEE_OTHER && !!session, code: page
+        .code,
                who: session ? session.user.username : '' };
     }
     if (sd.credential) {
@@ -640,7 +647,8 @@ function childMain() {
     const realmAdd = portalAct(BOB, { action: 'add-key', rid: B.rid });
     const realmRotate = portalAct(BOB, { action: 'rotate-key', rid: B.rid });
     const B3 = listOf(BOB)[0] || {};
-    note(realmAdd.status === 200 && realmRotate.status === 200 &&
+    note(realmAdd.status === HttpStatus.OK && realmRotate
+      .status === HttpStatus.OK &&
          B3.currentVersion === 3 && B3.versions[1].keys.length === 2 &&
          B3.versions[2].keys.length === 1 &&
          B3.versions[2].authorizedBy[0].kind === 'person' &&
@@ -656,7 +664,8 @@ function childMain() {
     const wrongDoor2 = portalAct(ALICE, { action: 'rotate-key',
                                           rid: A.rid });
     note(wrongDoor && wrongDoor.code === 'STS-VC-0173' &&
-         wrongDoor2.status === 400 && wrongDoor2.code === 'STS-VC-0173',
+         wrongDoor2.status === HttpStatus.BAD_REQUEST && wrongDoor2
+           .code === 'STS-VC-0173',
          '6f. a wallet act on a realm-custody DID, and a realm act on a ' +
          'wallet one, are refused, STS-VC-0173',
          JSON.stringify(wrongDoor) + ' ' + wrongDoor2.code);
@@ -673,7 +682,8 @@ function childMain() {
                                                       'base64').toString())
                              : {};
     const C = listOf(CAROL)[0] || {};
-    note(downloaded.status === 200 && fresh && fresh.kind === 'did-key' &&
+    note(downloaded.status === HttpStatus.OK && fresh && fresh
+      .kind === 'did-key' &&
          typeof privateJwk.d === 'string' && C.custody === 'download' &&
          C.proof === 'issued' && !recordsOf(CAROL)[0].privateKeys &&
          !portalView(CAROL).fresh,
@@ -729,13 +739,13 @@ function childMain() {
       return accountState.setDisabled(ALICE, false, { by: 'pd-admin' });
     });
     const reEnabled = await w.request('GET', docPath(A.rid));
-    note(whileDisabled.status === 410 && whileDisabled.json &&
+    note(whileDisabled.status === HttpStatus.GONE && whileDisabled.json &&
          whileDisabled.json.id === A.did &&
          whileDisabled.json.deactivated === true &&
          whileDisabled.code === 'STS-VC-0162' &&
          resolvedDisabled.didDocumentMetadata.deactivated === true &&
          resolvedDisabled.didDocument === null &&
-         reEnabled.status === 200,
+         reEnabled.status === HttpStatus.OK,
          '8a. while the account is disabled the address answers 410 ' +
          '{ id, deactivated: true } and the resolver says deactivated; ' +
          're-enabling restores it', whileDisabled.status + ' ' +
@@ -744,8 +754,9 @@ function childMain() {
     const goneDoc = await w.request('GET', docPath(B.rid));
     const goneVersion = await w.request('GET',
                                         docPath(B.rid, 'versionId=1'));
-    note(removed.status === 200 && goneDoc.status === 410 &&
-         goneVersion.status === 410 &&
+    note(removed.status === HttpStatus.OK && goneDoc
+      .status === HttpStatus.GONE &&
+         goneVersion.status === HttpStatus.GONE &&
          subjectRow(BOB, B.did) === null &&
          !recordsOf(BOB)[0].privateKeys &&
          w.inRealm(function () {
@@ -755,7 +766,8 @@ function childMain() {
          'subject (and the preferred mark) gone, its kept key dropped',
          removed.status + ' ' + goneDoc.status);
     const again = portalAct(BOB, { action: 'deactivate', rid: B.rid });
-    note(again.status === 400 && again.code === 'STS-VC-0172',
+    note(again.status === HttpStatus.BAD_REQUEST && again
+      .code === 'STS-VC-0172',
          '8c. a deactivated DID takes no further act, STS-VC-0172',
          again.code);
     const bobOther = listOf(BOB)[1] || {};
@@ -765,7 +777,7 @@ function childMain() {
                        { body: { action: 'remove', subject: bobOther.did } });
       return res;
     });
-    note(viaRemove.status === 200 &&
+    note(viaRemove.status === HttpStatus.OK &&
          listOf(BOB)[1].state === 'deactivated',
          '8d. removing a published DID from the self-issued list ' +
          'deactivates it', viaRemove.status);

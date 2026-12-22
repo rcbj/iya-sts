@@ -53,6 +53,7 @@
 const assert = require("assert");
 const ldapjs = require("ldapjs");
 const names = require("./random_username.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -131,18 +132,23 @@ function postJson(url, payload) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await postJson(url, payload);
-  assert.ok(r.status === 200 && r.body && r.body.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.body && r.body.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + String(r.raw).slice(0, 400));
   log.debug("Leaving ok().");
   return r.body;
 }
 
-async function newestSeq() {
-  log.debug("Entering newestSeq().");
+async function newestAt() {
+  log.debug("Entering newestAt().");
   const r = await send(api + "/audit?per=1");
-  log.debug("Leaving newestSeq().");
-  return (r.body && r.body.newestSeq) || 0;
+  log.debug("Leaving newestAt().");
+  // BY TIME (#465): `seq` is unique across processes and rises within
+  // each, but it is not one order across them, so a row a request worker
+  // numbered from a lower block than the newest row here would be missed.
+  // A reader resumes by `at`, as the audit API says.
+  const newest = (r.body && r.body.events && r.body.events[0]) || {};
+  return newest.at || 0;
 }
 
 // The codes recorded in this realm after `since`; a response carries none.
@@ -152,7 +158,7 @@ async function codesSince(since, wanted) {
   for (let i = 0; i < 20; i += 1) {
     const r = await send(api + "/audit?per=200");
     found = ((r.body && r.body.events) || []).filter(function (row) {
-      return row.seq > since && row.errorCode;
+      return row.at > since && row.errorCode;
     }).map(function (row) {
       return row.errorCode;
     });
@@ -167,11 +173,11 @@ async function codesSince(since, wanted) {
 
 async function refused(url, payload, code, what) {
   log.debug("Entering refused().");
-  const since = await newestSeq();
+  const since = await newestAt();
   const r = await postJson(url, payload);
   const codes = await codesSince(since, code);
   check(what + " (400, " + code + " on the audit row)", function () {
-    assert.strictEqual(r.status, 400, r.raw.slice(0, 400));
+    assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 400));
     assert.ok(r.body && r.body.ok === false, r.raw.slice(0, 400));
     assert.ok(codes.indexOf(code) >= 0, "recorded: " + codes.join(","));
     assert.ok(r.raw.indexOf(code) < 0, "the code was sent");
@@ -191,7 +197,7 @@ function person(username) {
 async function roleOf(role) {
   log.debug("Entering roleOf().");
   const r = await send(api + "/roles?role=" + encodeURIComponent(role));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving roleOf().");
   return r.body.role || {};
 }
@@ -307,7 +313,7 @@ async function roleOwners() {
   });
   const unknown = await postJson(roles + "no-such", {});
   check("the unknown-action sentence names both acts", function () {
-    assert.strictEqual(unknown.status, 400);
+    assert.strictEqual(unknown.status, HttpStatus.BAD_REQUEST);
     assert.ok(/add-owner, remove-owner/.test(
       (unknown.body.errors || []).join(" ")), unknown.raw.slice(0, 300));
   });
@@ -340,7 +346,8 @@ async function roleOwners() {
   const noApp = await postJson(apps + "add-owner",
                                { application: "ao-nothing", owner: "ro-ann" });
   check("an owner for no application is refused", function () {
-    assert.strictEqual(noApp.status, 400, noApp.raw.slice(0, 200));
+    assert.strictEqual(noApp.status, HttpStatus.BAD_REQUEST, noApp.raw.slice(0,
+      200));
   });
   const appOff = await ok(apps + "remove-owner", { application: "ao-app",
     owner: "uid=ro-ann,ou=users," + SUFFIX }, "took Ann off");
@@ -354,7 +361,7 @@ async function protectionOf(kind, name) {
   log.debug("Entering protectionOf().");
   const r = await send(api + "/ownership?kind=" + kind + "&name=" +
                        encodeURIComponent(name));
-  assert.strictEqual(r.status, 200, r.raw.slice(0, 300));
+  assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
   log.debug("Leaving protectionOf().");
   return r.body;
 }
@@ -445,7 +452,7 @@ async function ownMembers() {
       oauthTokenEndpointAuthMethod: "client_secret_post",
       oauthGrantType: ["client_credentials"] } }, "a client");
   for (const type of ["constructor", "toString", "__proto__"]) {
-    const since = await newestSeq();
+    const since = await newestAt();
     const r = await send(realmBase + "/oauth2/token", { method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ grant_type: "client_credentials",
@@ -455,7 +462,7 @@ async function ownMembers() {
     const codes = await codesSince(since, "STS-OAUTH-0453");
     check("a detail of type \"" + type + "\" is an unknown type (400 " +
           "invalid_authorization_details, STS-OAUTH-0453)", function () {
-      assert.strictEqual(r.status, 400, r.raw.slice(0, 300));
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST, r.raw.slice(0, 300));
       assert.strictEqual(r.body.error, "invalid_authorization_details");
       assert.ok(r.body.error_description.indexOf("'" + type + "'") >= 0,
                 r.body.error_description);

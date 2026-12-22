@@ -102,7 +102,6 @@ require('./common/delivered_secrets').load();
 
 const http = require('http');
 const http2 = require('http2');
-const https = require('https');
 const app = require('./common/app');
 // `warmPqKeys` joins the three destructured names for one call in announce()
 // below; `realms` for the id of the realm it warms. Both modules are already
@@ -259,11 +258,14 @@ function announce() {
   // process — the front process, and the scheduler's leader when it is one
   // (#355). Logged under STS-CORE-0141 / 0142 and carried on from.
   faultBoundary.installProcessHandlers('front process', log);
+  // THE SECURE HEAP AND THE CORE-DUMP LIMIT (ASVS 11.7.2), said once: on,
+  // and how large, or a warning with its code. Never stops the start.
+  require('./common/memory_protection').announce();
   // ---------------------------------------------------------------------
   // THE DEFAULT REALM'S POST-QUANTUM KEYS, WARMED ONCE THE PORT IS OPEN.
   //
   // `helpers.js` watches `realms.onChange(… 'create')` and warms a realm's
-  // eleven post-quantum keys as it is made — which was `5d9b51b`'s whole
+  // twelve post-quantum keys as it is made — which was `5d9b51b`'s whole
   // point, that a realm should not pay for its keys inside the first request
   // that needs them. **THE DEFAULT REALM IS NEVER CREATED**: it exists
   // implicitly, so it never fired that watcher and kept the lazy behaviour
@@ -280,7 +282,7 @@ function announce() {
   //
   // IT IS HERE AND NOT AT REQUIRE TIME, so that the parent project's
   // in-process Kerberos jobs, this repository's own `npm test` and
-  // `node env/generate_defaults.js` never pay for eleven key generations they
+  // `node env/generate_defaults.js` never pay for twelve key generations they
   // will not use. A process that has bound a socket is a SERVICE, and a
   // service is exactly the thing that will be asked for a JWKS.
   //
@@ -762,8 +764,9 @@ const credentials = require('./common/credentials');
 // that the protocol stack has already loaded, so this is a cache hit that
 // registers no route.
 const adminRbac = require('./admin-ui/admin_rbac');
-// The keystore, for the product-mode key material. A LEAF (rule 3).
-const keystore = require('./common/keystore');
+// The keystore. A LEAF (rule 3). Nothing here calls it by name any more;
+// the require stays so that the order modules load in does not change.
+require('./common/keystore');
 // The startup steps, shared with a request worker. See that file.
 const serviceState = require('./common/service_state');
 // The PROXY protocol v2 reader, a LIBRARY (rule 3): installed on the main
@@ -853,8 +856,10 @@ serviceState.start({
   // Before the listener binds, so that the service is reachable the moment it
   // answers rather than for however long it takes somebody to read the log.
   //
-  // It does nothing in development mode and nothing in a realm where somebody
-  // already holds a credential; see credentials.bootstrap().
+  // It does nothing in development mode. In a realm where somebody already
+  // holds a credential it removes the bootstrap password file a previous
+  // start left, unless this process wrote that file itself; see
+  // credentials.bootstrap().
   // THE BOOTSTRAP ADMINISTRATOR FIRST (2026-09-13): `admin.bootstrapUsername`
   // in the default realm, made if absent, in both console roles, and forced to
   // change its password at its first sign-in. `credentials.bootstrap()` below
@@ -870,6 +875,27 @@ serviceState.start({
   // does neither and says which node is. It is awaited below, before the
   // request workers start, so the listener still binds only after it ran.
   const bootstrapUsername = require('./common/bootstrap_name').current();
+  // A realm's remote PEP identities made service accounts (#1760). Never
+  // fatal: a failure leaves them as they were, and the next start asks again.
+  const designateRemotePeps = function (realmId) {
+    log.debug("Entering designateRemotePeps(). " + realmId);
+    try {
+      const done = require('./common/service_accounts')
+        .designateRemotePeps('startup');
+      if (done.flagged || done.deferred || done.failed) {
+        log.info('service accounts: the "' + (realmId || 'default') +
+                 '" realm\'s remote PEP identities: ' + done.flagged +
+                 ' made service accounts, ' + done.already + ' already, ' +
+                 done.deferred + ' deferred, ' + done.failed + ' failed.');
+      }
+    } catch (e) {
+      log.warn(errorCodes.tag('STS-SVCACCT-0052') + 'service accounts: the ' +
+               '"' + (realmId || 'default') + '" realm\'s remote PEP ' +
+               'identities were not made service accounts: ' +
+               ((e && e.message) || e));
+    }
+    log.debug("Leaving designateRemotePeps().");
+  };
   const otherRealms = realms.list().filter(function (realm) {
     return realm.id !== realms.DEFAULT_ID;
   });
@@ -898,12 +924,29 @@ serviceState.start({
     return realms.run(realms.DEFAULT_REALM, function () {
       return credentials.bootstrapOnce(realms.DEFAULT_ID, function () {
         adminRbac.seedBootstrapAdministrator();
+        // A REMOTE PEP'S IDENTITY IS A SERVICE ACCOUNT (#1760), owned by the
+        // realm's administrators — who exist from the line above. Every
+        // person in the REMOTE_PEPS group: the seeded `remote-pep-1` and any
+        // entry put there before this existed. Idempotent; a later member
+        // is made one as it joins (ldap_server.js's noteMembershipChange()).
+        designateRemotePeps(realms.DEFAULT_ID);
         // A CONSOLE NOBODY CAN ENTER IS SAID HERE, ONCE (#103): product mode
         // never opens it to whoever signs in, so a realm left with no
         // bootstrap administrator and an empty roster is logged under
         // STS-ADMIN-0798 rather than discovered by being refused.
         adminRbac.reportClosedConsole();
-        return credentials.bootstrap({ username: bootstrapUsername });
+        // THE SERVICE'S OWN DATABASE LOGIN, ROTATED AS A SERVICE ACCOUNT
+        // (#2412, ASVS 5.0.0 13.3.4): its destination, profile and account
+        // made or brought up to date, once for the cluster under this
+        // claim, after the administrators who own it exist. Never fatal:
+        // what cannot be done is logged and the console says why.
+        return Promise.resolve(credentials.bootstrap({
+          username: bootstrapUsername })).then(function (done) {
+          return require('./common/database_login').provision('startup')
+            .then(function () {
+              return done;
+            });
+        });
       });
     });
   }).then(function () {
@@ -919,6 +962,7 @@ serviceState.start({
           return realms.run(realm, function () {
             return credentials.bootstrapOnce(realm.id, function () {
               adminRbac.seedBootstrapAdministrator(realm.id);
+              designateRemotePeps(realm.id);
               adminRbac.reportClosedConsole(realm.id);
               // The REALM'S name (2026-11-14, #444's D12): asked here, in
               // the realm, because a realm in product mode in a development
@@ -1029,6 +1073,22 @@ serviceState.start({
     if (mailProblem) {
       // error-code: none — the problem's own STS-MAIL code leads the message
       log.fatal(mailProblem + ' The service is NOT STARTING.');
+      process.exit(1);
+    }
+    // A PRODUCT REALM WITH NOWHERE TO SEND ITS AUDIT LOG DOES NOT START
+    // (ASVS 5.0.0 16.4.3, #2510). Asked here, beside the mail channel's
+    // check: the destinations are minted rows, restored above, and nothing
+    // has taken the scheduler's lease, started a cluster job or bound a
+    // port yet, so a refused start leaves nothing held behind it. It was in
+    // bind(), after the scheduler had started. Development, a product realm
+    // with auditExport.allowNone, and every realm while the local database
+    // counts as the target (auditExport.localDatabase, the default, #2572)
+    // answer ''.
+    const auditProblem = require('./common/audit_export').startupProblem();
+    if (auditProblem) {
+      // error-code: none — the problem's own STS-AUDIT-0025 leads the
+      // message
+      log.fatal(auditProblem + ' The service is NOT STARTING.');
       process.exit(1);
     }
     const pooled = earlyPool
@@ -1168,6 +1228,14 @@ function customListener(label, certificate, certificateOf, listenerId) {
   // A connection that fails at the TLS layer keeps its alert, as on the
   // main port (2026-11-13).
   require('./tls/alert_close').install(server, label);
+  // The key exchange each handshake negotiated, counted (#2220).
+  require('./tls/key_exchange').install(server, 'custom:' + listenerId,
+                                        label);
+  // Its certificate's OCSP status stapled (#2254), when tls.ocspStapling
+  // says so: from this service's own responder, or none for an operator's
+  // certificate from an outside authority — tls/ocsp_stapling.ts.
+  require('./tls/ocsp_stapling').install(server, 'custom:' + listenerId,
+                                         label);
   tlsServer.trustClientCertificatesOn(server, label, certificateOf,
                                       { kind: 'custom', realm: listenerId });
   tlsServer.observeConnectionsOn(server, label);
@@ -1283,6 +1351,17 @@ if (useHttps) {
   // record-layer probe, one in seventy under load. Held for two seconds,
   // bounded — tls/alert_close.ts.
   require('./tls/alert_close').install(mainServer,
+    'the main port (' + PORT + ')');
+  // WHICH KEY EXCHANGE EACH HANDSHAKE NEGOTIATED (#2220): counted per group,
+  // so /admin/crypto-metadata can say how many clients came post-quantum —
+  // tls/key_exchange.ts.
+  require('./tls/key_exchange').install(mainServer, 'main',
+    'the main port (' + PORT + ')');
+  // OCSP STAPLING (#2254, ASVS 5.0.0 12.1.4): a client sending RFC 6066's
+  // status_request gets this service's own responder's answer for the
+  // certificate, made in this process and refreshed by a per-process job;
+  // a handshake is never failed for want of one — tls/ocsp_stapling.ts.
+  require('./tls/ocsp_stapling').install(mainServer, 'main',
     'the main port (' + PORT + ')');
   // REGISTERED SO THAT A LATER TRUSTSTORE CHANGE REACHES THIS LISTENER TOO.
   // `tls_server.js` owns the anchors and applies them to every listener it

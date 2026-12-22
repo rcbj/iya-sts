@@ -53,6 +53,7 @@
 const assert = require("assert");
 const names = require("./random_username.js");
 const consoleSignIn = require("./console_signin.js");
+const HttpStatus = require('../../common/http_status');
 
 var appconfig;
 let appconfigProblem = null;
@@ -149,7 +150,7 @@ function errorsOf(reply) {
 async function ok(url, payload, what) {
   log.debug("Entering ok().");
   const r = await call("POST", url, undefined, payload);
-  assert.ok(r.status === 200 && r.json && r.json.ok !== false,
+  assert.ok(r.status === HttpStatus.OK && r.json && r.json.ok !== false,
     "POST " + url + " should have " + what + "; it answered " + r.status +
     " " + r.text.slice(0, 400));
   log.debug("Leaving ok().");
@@ -160,7 +161,7 @@ async function rows(realmBase, query) {
   log.debug("Entering rows().");
   const r = await call("GET", realmBase + "/admin-api/audit?per=500&" +
                        new URLSearchParams(query).toString());
-  assert.strictEqual(r.status, 200, "GET audit answered " + r.status);
+  assert.strictEqual(r.status, HttpStatus.OK, "GET audit answered " + r.status);
   log.debug("Leaving rows().");
   return (r.json && r.json.events) || [];
 }
@@ -183,7 +184,7 @@ async function waitRows(realmBase, query, wanted) {
 async function settingRow(realmBase, key) {
   log.debug("Entering settingRow().");
   const r = await call("GET", realmBase + "/admin-api/config");
-  assert.strictEqual(r.status, 200, r.text.slice(0, 200));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 200));
   let found = null;
   (function walk(x) {
     if (found || !x || typeof x !== "object") {
@@ -214,11 +215,11 @@ async function sections(ctx) {
   const open = await call("GET", devBase + "/admin-api/config", null);
   const me = await call("GET", devBase + "/admin-api/me", null);
   check("1a. a caller with no credential is answered 200", function () {
-    assert.strictEqual(open.status, 200, open.text.slice(0, 300));
+    assert.strictEqual(open.status, HttpStatus.OK, open.text.slice(0, 300));
   });
   check("1b. /admin-api/me: no token required, no caller, read and write",
         function () {
-    assert.strictEqual(me.status, 200, me.text.slice(0, 300));
+    assert.strictEqual(me.status, HttpStatus.OK, me.text.slice(0, 300));
     assert.strictEqual(me.json.tokenRequired, false);
     assert.ok(!me.json.caller, JSON.stringify(me.json.caller));
     assert.strictEqual(me.json.read, true);
@@ -231,7 +232,7 @@ async function sections(ctx) {
   check("1d. with the gate off the published document's `security` is the " +
         "EMPTY array, no scheme is offered, no operation asks for one, and " +
         "the original paragraph is back", function () {
-    assert.strictEqual(doc.status, 200, doc.text.slice(0, 200));
+    assert.strictEqual(doc.status, HttpStatus.OK, doc.text.slice(0, 200));
     assert.ok(Array.isArray(doc.json.security) &&
               doc.json.security.length === 0,
               JSON.stringify(doc.json.security));
@@ -263,7 +264,7 @@ async function sections(ctx) {
     });
   check("1c. an act with no token names nobody, on the HTTP row or on the " +
         "action's own", function () {
-    assert.strictEqual(made.status, 200, made.text.slice(0, 300));
+    assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 300));
     assert.ok(groupRows.length && groupRows[0].actor === "",
               JSON.stringify(groupRows[0] || {}).slice(0, 300));
     assert.ok(httpRows.length && httpRows.every(function (row) {
@@ -281,7 +282,8 @@ async function sections(ctx) {
     });
   check("2. no credential is 401, recorded STS-API-0001 and never sent",
         function () {
-    assert.strictEqual(anonymous.status, 401, anonymous.text.slice(0, 300));
+    assert.strictEqual(anonymous.status, HttpStatus.UNAUTHORIZED, anonymous.text
+      .slice(0, 300));
     assert.ok(/requires an OAuth 2\.0 access token/.test(errorsOf(anonymous)),
               errorsOf(anonymous));
     assert.ok(anonymous.text.indexOf("STS-API-0001") < 0, "the code was sent");
@@ -304,10 +306,12 @@ async function sections(ctx) {
     "create", null, { group: group + "-c" }, writer.cookie);
   check("3. the Admin Write person's token reads; their sign-on session " +
         "alone is 401 for a read and for a write", function () {
-    assert.strictEqual(byToken.status, 200, byToken.text.slice(0, 300));
+    assert.strictEqual(byToken.status, HttpStatus.OK, byToken.text.slice(0,
+      300));
     assert.ok(/sts_session=/.test(writer.cookie), writer.cookie);
-    assert.strictEqual(cookieRead.status, 401, cookieRead.text.slice(0, 300));
-    assert.strictEqual(cookieWrite.status, 401,
+    assert.strictEqual(cookieRead.status, HttpStatus.UNAUTHORIZED, cookieRead
+      .text.slice(0, 300));
+    assert.strictEqual(cookieWrite.status, HttpStatus.UNAUTHORIZED,
                        cookieWrite.text.slice(0, 300));
   });
 
@@ -321,7 +325,7 @@ async function sections(ctx) {
         "management API requirement says product ignores it", function () {
     assert.ok(row && row.value === false && row.default === true,
               JSON.stringify(row));
-    assert.strictEqual(mode.status, 200, mode.text.slice(0, 200));
+    assert.strictEqual(mode.status, HttpStatus.OK, mode.text.slice(0, 200));
     assert.strictEqual(mode.json.isProduct, true);
     assert.ok(requirement && /ignored where it is stored/
       .test(requirement.inForce), JSON.stringify(requirement));
@@ -331,14 +335,15 @@ async function sections(ctx) {
     undefined, { key: "adminApi.authRequired", value: "false" });
   check("5a. storing `false` in the product realm is refused, in a " +
         "sentence naming product mode", function () {
-    assert.strictEqual(store.status, 400, store.text.slice(0, 300));
+    assert.strictEqual(store.status, HttpStatus.BAD_REQUEST, store.text.slice(0,
+      300));
     assert.ok(/cannot be turned off here: this realm is in product mode/
       .test(errorsOf(store)), errorsOf(store));
   });
   const dflt = await call("POST", base + "/admin-api/config/set", undefined,
     { key: "adminApi.authRequired", value: "true" });
   check("5b. the default may still be written", function () {
-    assert.ok(dflt.status === 200 && dflt.json.ok === true,
+    assert.ok(dflt.status === HttpStatus.OK && dflt.json.ok === true,
               dflt.text.slice(0, 300));
   });
   await ok(base + "/admin-api/config/set",
@@ -349,13 +354,14 @@ async function sections(ctx) {
   const again = await call("GET", devBase + "/admin-api/config", null);
   check("6. the stored `false` still opens a development realm's API",
         function () {
-    assert.strictEqual(again.status, 200, again.text.slice(0, 300));
+    assert.strictEqual(again.status, HttpStatus.OK, again.text.slice(0, 300));
   });
   await call("POST", base + "/admin-api/config/reset", undefined,
              { key: "adminApi.authRequired" });
   ctx.turnedOff = false;
   const closed = await call("GET", devBase + "/admin-api/config", null);
-  assert.strictEqual(closed.status, 401, "after the reset the API should " +
+  assert.strictEqual(closed.status, HttpStatus.UNAUTHORIZED,
+                     "after the reset the API should " +
                      "require a token again; it answered " + closed.status);
   log.debug("Leaving sections().");
 }
@@ -378,7 +384,7 @@ async function serviceTokenInRealm(ctx) {
   const there = await reader.api("GET", ctx.otherBase + "/admin-api/me");
   check("7b. under another realm's prefix it is still that person, the " +
         "service authority, reading", function () {
-    assert.strictEqual(there.status, 200, there.text.slice(0, 300));
+    assert.strictEqual(there.status, HttpStatus.OK, there.text.slice(0, 300));
     assert.strictEqual(there.json.caller.kind, "person");
     assert.strictEqual(there.json.caller.name, READER);
     assert.strictEqual(there.json.authority, "service");
@@ -446,7 +452,7 @@ async function test() {
     }
   }
   const mode = await call("GET", base + "/admin-api/mode");
-  assert.ok(mode.status === 200 && mode.json.isProduct === false,
+  assert.ok(mode.status === HttpStatus.OK && mode.json.isProduct === false,
             "the default realm should be back in development: " +
             mode.text.slice(0, 200));
   assert.ok(checks >= 12, "only " + checks + " checks ran");

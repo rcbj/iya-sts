@@ -87,6 +87,7 @@ import structuredFields = require('../common/structured_fields');
 import clusterClaims = require('../cluster/cluster_claims');
 import clusterSecrets = require('../cluster/cluster_secrets');
 import AccountSets = require('./account_sets');
+import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
 
@@ -131,7 +132,8 @@ const CLAIM_SCOPE = 'authn.dbsc-challenge';
 // browser caches the challenge on the answer that set the cookie and signs it
 // when the cookie runs out, so a challenge that died with the cookie would
 // send every refresh round the 403 first.
-const CHALLENGE_GRACE_S = 120;
+import AuthnProperties = require('./properties');
+const CHALLENGE_GRACE_S = AuthnProperties.CHALLENGE_GRACE_S;
 
 // The members of a JWK that are private key material, refused in a proof's
 // header for `oauth-oidc/dpop.ts`'s reason.
@@ -145,6 +147,9 @@ interface DeviceBoundDeps {
   audit: typeof audit;
   clusterClaims: typeof clusterClaims;
   secret(): Buffer;
+  // #2220: every key a verifier accepts, the current one first. Optional,
+  // so a test's dependencies without it verify under `secret()` alone.
+  secrets?: () => Buffer[];
   now(): number;
   // LAZY: `authn` requires this module, and `logout` is required 23rd.
   authn(): any;
@@ -201,6 +206,9 @@ class DeviceBoundSessions {
       audit: audit, clusterClaims: clusterClaims,
       secret: function (): Buffer {
         return clusterSecrets.get(SECRET);
+      },
+      secrets: function (): Buffer[] {
+        return clusterSecrets.keys(SECRET);
       },
       now: function (): number {
         return Date.now();
@@ -279,13 +287,27 @@ class DeviceBoundSessions {
 
   // --- the MACs -------------------------------------------------------------
 
-  private mac(parts: unknown[]): string {
+  private mac(parts: unknown[], key?: Buffer): string {
     const { log } = this.deps;
     log.debug("Entering DeviceBoundSessions.mac().");
-    const out = stsCrypto.hmac('sha256', this.deps.secret(),
+    const out = stsCrypto.hmac('sha256', key || this.deps.secret(),
                                parts.map(String).join('\n'), 'base64url');
     log.debug("Leaving DeviceBoundSessions.mac().");
     return out;
+  }
+
+  // Whether `presented` is the MAC over `parts` under any key a verifier
+  // accepts (#2220): the current one, a published next one, and the
+  // previous one while its overlap lasts.
+  private macMatches(parts: unknown[], presented: string): boolean {
+    const { log, secrets } = this.deps;
+    log.debug("Entering DeviceBoundSessions.macMatches().");
+    const keys = typeof secrets === 'function' ? secrets()
+                                               : [this.deps.secret()];
+    const ok = keys.some((key) =>
+      stsCrypto.constantTimeEquals(this.mac(parts, key), presented));
+    log.debug("Leaving DeviceBoundSessions.macMatches(). " + ok);
+    return ok;
   }
 
   // A challenge is `<expiry>.<nonce>.<mac>`: the expiry in epoch seconds, 16
@@ -332,9 +354,9 @@ class DeviceBoundSessions {
       log.debug("Leaving DeviceBoundSessions.checkChallenge(). Malformed.");
       return 'foreign';
     }
-    const expected = this.mac([CHALLENGE_LABEL, realms.currentId(), sid,
-                               dbscId || '', purpose, parts[0], parts[1]]);
-    if (!stsCrypto.constantTimeEquals(expected, parts[2])) {
+    if (!this.macMatches([CHALLENGE_LABEL, realms.currentId(), sid,
+                          dbscId || '', purpose, parts[0], parts[1]],
+                         parts[2])) {
       log.debug("Leaving DeviceBoundSessions.checkChallenge(). Not ours.");
       return 'foreign';
     }
@@ -351,13 +373,21 @@ class DeviceBoundSessions {
   // so a cookie minted for one binding is refused for any other, a re-bound
   // session included. It never outlives the session.
   private cookieValueFor(session: Json, expiresS: number): string {
-    const { log, realms } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering DeviceBoundSessions.cookieValueFor().");
-    const binding = session.dbsc || {};
-    const mac = this.mac([COOKIE_LABEL, realms.currentId(), session.id,
-                          binding.id, binding.jkt, expiresS]);
+    const mac = this.mac(this.cookieParts(session, expiresS));
     log.debug("Leaving DeviceBoundSessions.cookieValueFor().");
     return expiresS + '.' + mac;
+  }
+
+  // What a bound cookie's MAC is over (#2220: verified under every key).
+  private cookieParts(session: Json, expiresS: number): unknown[] {
+    const { log, realms } = this.deps;
+    log.debug("Entering DeviceBoundSessions.cookieParts().");
+    const binding = session.dbsc || {};
+    log.debug("Leaving DeviceBoundSessions.cookieParts().");
+    return [COOKIE_LABEL, realms.currentId(), session.id, binding.id,
+            binding.jkt, expiresS];
   }
 
   /**
@@ -488,11 +518,13 @@ class DeviceBoundSessions {
     const value = this.presentedCookie(req, this.cookieNameOf(session));
     const dot = value.indexOf('.');
     const expiresS = dot > 0 ? value.slice(0, dot) : '';
+    // `String(Number(…))`: the value as `cookieValueFor()` writes it, so a
+    // leading zero is refused as it was when the whole value was compared.
     const ok = /^\d{1,12}$/.test(expiresS) &&
+      String(Number(expiresS)) === expiresS &&
       Number(expiresS) * 1000 > this.deps.now() &&
-      stsCrypto.constantTimeEquals(this.cookieValueFor(session,
-                                                       Number(expiresS)),
-                                   value);
+      this.macMatches(this.cookieParts(session, Number(expiresS)),
+                      value.slice(dot + 1));
     // At debug: a copied cookie is presented on every request it is tried
     // on, and a line per request at info is the log the no-per-event rule
     // keeps out (the binding's own events are audit rows).
@@ -1098,7 +1130,8 @@ class DeviceBoundSessions {
     this.appendHeader(res, 'Set-Cookie', this.cookieNameOf(session) +
                       '=; Max-Age=0; ' + this.cookieAttributes());
     // error-code: none — `code` is the caller's literal (STS-AUTHN-0403, -0404)
-    this.refuse(res, 401, code, 'the refresh ' + why + '; the session was ' +
+    this.refuse(res, HttpStatus.UNAUTHORIZED, code, 'the refresh ' + why +
+                '; the session was ' +
                 'ended', session, 'refresh');
     log.debug("Leaving DeviceBoundSessions.endSession().");
   }
@@ -1164,7 +1197,8 @@ class DeviceBoundSessions {
     const { log, audit } = this.deps;
     log.debug("Entering DeviceBoundSessions.register().");
     if (!this.enabled()) {
-      this.refuse(res, 404, 'STS-AUTHN-0390', 'this realm does not bind ' +
+      this.refuse(res, HttpStatus.NOT_FOUND, 'STS-AUTHN-0390',
+                  'this realm does not bind ' +
                   'sessions to a browser key (authn.deviceBoundSessions)',
                   null, 'registration');
       log.debug("Leaving DeviceBoundSessions.register(). Off.");
@@ -1182,13 +1216,15 @@ class DeviceBoundSessions {
     const session = found.session;
     if (!session && found.others && early.code) {
       // error-code: none — readProof()'s literal (STS-AUTHN-0393, -0394)
-      this.refuse(res, 400, early.code, early.why, null, 'registration');
+      this.refuse(res, HttpStatus.BAD_REQUEST, early.code, early.why, null,
+                  'registration');
       log.debug("Leaving DeviceBoundSessions.register(). Unreadable proof, " +
                 "several accounts.");
       return;
     }
     if (!session && found.others) {
-      this.refuse(res, 400, 'STS-AUTHN-0397', 'the registration proof\'s ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-AUTHN-0397',
+                  'the registration proof\'s ' +
                   'challenge is not one this service offered any of this ' +
                   'browser\'s signed-in accounts', null, 'registration');
       log.debug("Leaving DeviceBoundSessions.register(). No account's " +
@@ -1196,13 +1232,15 @@ class DeviceBoundSessions {
       return;
     }
     if (!session) {
-      this.refuse(res, 401, 'STS-AUTHN-0391', 'no signed-in session is ' +
+      this.refuse(res, HttpStatus.UNAUTHORIZED, 'STS-AUTHN-0391',
+                  'no signed-in session is ' +
                   'behind this request', null, 'registration');
       log.debug("Leaving DeviceBoundSessions.register(). No session.");
       return;
     }
     if (this.isBound(session)) {
-      this.refuse(res, 409, 'STS-AUTHN-0392', 'the session is already ' +
+      this.refuse(res, HttpStatus.CONFLICT, 'STS-AUTHN-0392',
+                  'the session is already ' +
                   'bound to a key, and a second key is never accepted for ' +
                   'it', session, 'registration');
       log.debug("Leaving DeviceBoundSessions.register(). Already bound.");
@@ -1211,13 +1249,15 @@ class DeviceBoundSessions {
     const proof = this.readProof(req);
     if (proof.code) {
       // error-code: none — readProof()'s literal (STS-AUTHN-0393, -0394)
-      this.refuse(res, 400, proof.code, proof.why, session, 'registration');
+      this.refuse(res, HttpStatus.BAD_REQUEST, proof.code, proof.why, session,
+                  'registration');
       log.debug("Leaving DeviceBoundSessions.register(). Unreadable proof.");
       return;
     }
     const problem = this.keyProblem(proof.header);
     if (problem) {
-      this.refuse(res, 400, 'STS-AUTHN-0395', problem, session,
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-AUTHN-0395', problem,
+                  session,
                   'registration');
       log.debug("Leaving DeviceBoundSessions.register(). Bad key.");
       return;
@@ -1228,7 +1268,8 @@ class DeviceBoundSessions {
     } catch (e) {
       log.debug("Caught in DeviceBoundSessions.register(): " +
                 ((e && e.message) || e));
-      this.refuse(res, 400, 'STS-AUTHN-0396', 'the registration proof does ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-AUTHN-0396',
+                  'the registration proof does ' +
                   'not verify with the key in its own header', session,
                   'registration');
       log.debug("Leaving DeviceBoundSessions.register(). Bad signature.");
@@ -1237,7 +1278,8 @@ class DeviceBoundSessions {
     const fresh = this.checkChallenge(proof.claims.jti, 'register',
                                       session.id, '');
     if (fresh !== 'ok') {
-      this.refuse(res, 400, 'STS-AUTHN-0397', 'the registration proof\'s ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-AUTHN-0397',
+                  'the registration proof\'s ' +
                   'challenge is ' + (fresh === 'expired' ? 'expired'
                     : 'not one this service offered this session'),
                   session, 'registration');
@@ -1247,10 +1289,12 @@ class DeviceBoundSessions {
     const spent = await this.spend(proof.claims.jti);
     if (spent !== 'ok') {
       if (spent === 'used') {
-        this.refuse(res, 400, 'STS-AUTHN-0398', 'the registration ' +
+        this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-AUTHN-0398',
+                    'the registration ' +
                     'challenge was already used', session, 'registration');
       } else {
-        this.refuse(res, 503, 'STS-AUTHN-0399', 'the cluster store could ' +
+        this.refuse(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-AUTHN-0399',
+                    'the cluster store could ' +
                     'not record the challenge as spent', session,
                     'registration');
       }
@@ -1294,7 +1338,7 @@ class DeviceBoundSessions {
                             jkt: session.dbsc.jkt } });
     this.setBoundCookie(res, session, req);
     this.setChallengeHeader(res, session);
-    this.answer(res, 200, '', this.instructions(session, req));
+    this.answer(res, HttpStatus.OK, '', this.instructions(session, req));
     log.debug("Leaving DeviceBoundSessions.register(). Bound.");
   }
 
@@ -1312,7 +1356,8 @@ class DeviceBoundSessions {
     const { log, audit, errorCodes } = this.deps;
     log.debug("Entering DeviceBoundSessions.refresh().");
     if (!this.enabled()) {
-      this.refuse(res, 404, 'STS-AUTHN-0390', 'this realm does not bind ' +
+      this.refuse(res, HttpStatus.NOT_FOUND, 'STS-AUTHN-0390',
+                  'this realm does not bind ' +
                   'sessions to a browser key (authn.deviceBoundSessions)',
                   null, 'refresh');
       log.debug("Leaving DeviceBoundSessions.refresh(). Off.");
@@ -1321,7 +1366,8 @@ class DeviceBoundSessions {
     const dbscId = this.headerString(req, 'sec-secure-session-id',
                                      /^[A-Za-z0-9_-]{1,128}$/);
     if (!dbscId) {
-      this.refuse(res, 400, 'STS-AUTHN-0400', 'the refresh carries no ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-AUTHN-0400',
+                  'the refresh carries no ' +
                   'Sec-Secure-Session-Id', null, 'refresh');
       log.debug("Leaving DeviceBoundSessions.refresh(). No id.");
       return;
@@ -1333,7 +1379,8 @@ class DeviceBoundSessions {
     if (!found.session && found.others) {
       // Signed-in accounts, none of them this binding: the 401 below that
       // ends only the browser's stale registration (STS-AUTHN-0401).
-      this.refuse(res, 401, 'STS-AUTHN-0401', 'the refresh names a ' +
+      this.refuse(res, HttpStatus.UNAUTHORIZED, 'STS-AUTHN-0401',
+                  'the refresh names a ' +
                   'device-bound session none of this browser\'s signed-in ' +
                   'accounts is', null, 'refresh');
       log.debug("Leaving DeviceBoundSessions.refresh(). Unknown id, " +
@@ -1342,7 +1389,8 @@ class DeviceBoundSessions {
     }
     const session = found.session;
     if (!session) {
-      this.refuse(res, 401, 'STS-AUTHN-0391', 'no signed-in session is ' +
+      this.refuse(res, HttpStatus.UNAUTHORIZED, 'STS-AUTHN-0391',
+                  'no signed-in session is ' +
                   'behind this request', null, 'refresh');
       log.debug("Leaving DeviceBoundSessions.refresh(). No session.");
       return;
@@ -1354,7 +1402,8 @@ class DeviceBoundSessions {
     // session for that would sign the newer person out; the 401 ends only
     // the stale registration in the browser.
     if (!this.isBound(session) || session.dbsc.id !== dbscId) {
-      this.refuse(res, 401, 'STS-AUTHN-0401', 'the refresh names a ' +
+      this.refuse(res, HttpStatus.UNAUTHORIZED, 'STS-AUTHN-0401',
+                  'the refresh names a ' +
                   'device-bound session this sign-on session is not',
                   session, 'refresh');
       log.debug("Leaving DeviceBoundSessions.refresh(). Unknown id.");
@@ -1364,7 +1413,7 @@ class DeviceBoundSessions {
       log.debug(errorCodes.tag('STS-AUTHN-0402') + 'authn: a refresh of ' +
                 session.id + ' came without a proof; a challenge is sent.');
       this.setChallengeHeader(res, session);
-      this.answer(res, 403, 'STS-AUTHN-0402', {
+      this.answer(res, HttpStatus.FORBIDDEN, 'STS-AUTHN-0402', {
         error: 'invalid_request',
         error_description: 'Sign the challenge in Secure-Session-Challenge.' });
       log.debug("Leaving DeviceBoundSessions.refresh(). Challenged.");
@@ -1373,7 +1422,8 @@ class DeviceBoundSessions {
     const proof = this.readProof(req);
     if (proof.code) {
       // error-code: none — readProof()'s literal (STS-AUTHN-0393, -0394)
-      this.refuse(res, 400, proof.code, proof.why, session, 'refresh');
+      this.refuse(res, HttpStatus.BAD_REQUEST, proof.code, proof.why, session,
+                  'refresh');
       log.debug("Leaving DeviceBoundSessions.refresh(). Unreadable proof.");
       return;
     }
@@ -1397,7 +1447,8 @@ class DeviceBoundSessions {
       return;
     }
     if (proof.header.jwk !== undefined) {
-      this.refuse(res, 400, 'STS-AUTHN-0405', 'a refresh proof must not ' +
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-AUTHN-0405',
+                  'a refresh proof must not ' +
                   'carry a jwk (section 9.10)', session, 'refresh');
       log.debug("Leaving DeviceBoundSessions.refresh(). A jwk.");
       return;
@@ -1411,7 +1462,7 @@ class DeviceBoundSessions {
                 session.id + ' signed a challenge that is ' + fresh +
                 '; a new one is sent.');
       this.setChallengeHeader(res, session);
-      this.answer(res, 403, 'STS-AUTHN-0397', {
+      this.answer(res, HttpStatus.FORBIDDEN, 'STS-AUTHN-0397', {
         error: 'invalid_request',
         error_description: 'The challenge is ' + fresh + '; sign the one ' +
                            'in Secure-Session-Challenge.' });
@@ -1427,7 +1478,8 @@ class DeviceBoundSessions {
     }
     if (spent !== 'ok') {
       // A 5xx: the browser keeps its session and backs off (section 8.8).
-      this.refuse(res, 503, 'STS-AUTHN-0399', 'the cluster store could not ' +
+      this.refuse(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-AUTHN-0399',
+                  'the cluster store could not ' +
                   'record the challenge as spent', session, 'refresh');
       log.debug("Leaving DeviceBoundSessions.refresh(). Store.");
       return;
@@ -1446,7 +1498,7 @@ class DeviceBoundSessions {
                             refreshes: session.dbsc.refreshes } });
     this.setBoundCookie(res, session, req);
     this.setChallengeHeader(res, session);
-    this.answer(res, 200, '', this.instructions(session, req));
+    this.answer(res, HttpStatus.OK, '', this.instructions(session, req));
     log.debug("Leaving DeviceBoundSessions.refresh(). Renewed.");
   }
 

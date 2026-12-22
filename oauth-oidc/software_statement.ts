@@ -129,6 +129,8 @@ interface SoftwareStatementDeps {
   log: typeof helpers.log;
   STS: typeof helpers.STS;
   signJwtAs: typeof helpers.signJwtAs;
+  signJwtAsOffLoop: typeof helpers.signJwtAsOffLoop;
+  signJwtAsAsync: typeof helpers.signJwtAsAsync;
   nowSec: typeof helpers.nowSec;
   randomId: typeof helpers.randomId;
   assertionGrant: typeof assertionGrant;
@@ -210,6 +212,8 @@ class SoftwareStatement {
       log: helpers.log,
       STS: helpers.STS,
       signJwtAs: helpers.signJwtAs,
+      signJwtAsOffLoop: helpers.signJwtAsOffLoop,
+      signJwtAsAsync: helpers.signJwtAsAsync,
       nowSec: helpers.nowSec,
       randomId: helpers.randomId,
       assertionGrant: assertionGrant,
@@ -444,8 +448,8 @@ class SoftwareStatement {
    *   `errorCode`
    */
   async verify(statement: Json, opts: Json): Promise<Json> {
-    const { stsCrypto, pki, errorCodes, revocationStatus, validation, log, STS,
-            nowSec, assertionGrant, jwtAccessToken } = this.deps;
+    const { stsCrypto, errorCodes, revocationStatus, validation, log, nowSec,
+            assertionGrant, jwtAccessToken } = this.deps;
     const self = this;
     log.debug("Entering SoftwareStatement.verify().");
     const options = opts || {};
@@ -518,9 +522,18 @@ class SoftwareStatement {
       issuerKind = 'realm';
       publisher = String(unverified.sub || '');
       // EVERY LIVE GENERATION of the realm's key (#42): a statement issued
-      // before a rotation still verifies until that key's grace ends.
-      helpers.ownRsaCertificates('jose').forEach(function (own: any): void {
-        candidates.push({ kid: String(own.kid || ''), key: own.certPem,
+      // before a rotation still verifies until that key's grace ends. AND
+      // THE KEY OF THE ALGORITHM IT NAMES (#2694), since
+      // `oauth2.softwareStatementSigningAlg` may have chosen any: a curve or
+      // post-quantum key of this realm, found as `verifyOwnJws()` finds it
+      // (`helpers.ownCandidatesFor()`, which never makes a key). An RSA
+      // algorithm keeps the RSA certificates alone, as before.
+      const own = stsCrypto.JWS_ALGS[alg] &&
+        stsCrypto.JWS_ALGS[alg].family === 'rsa'
+        ? helpers.ownRsaCertificates('jose')
+        : helpers.ownCandidatesFor(alg);
+      own.forEach(function (one: any): void {
+        candidates.push({ kid: String(one.kid || ''), key: one.certPem,
                           source: 'realm' });
       });
     } else {
@@ -630,7 +643,10 @@ class SoftwareStatement {
         claims = await stsCrypto.verifyJwsAsync(statement, attempts[i].key, {
           algorithms: [alg],
           issuer: iss,
-          clockTolerance: self.skewSeconds()
+          clockTolerance: self.skewSeconds(),
+          // A statement this realm issued is signed by its own key, held to
+          // 2048; a publisher's key takes keys.peerRsaMinBits (#2479).
+          rfcRsaFloor: issuerKind === 'realm'
         });
         usedKey = attempts[i];
       } catch (e) {
@@ -877,6 +893,26 @@ class SoftwareStatement {
   // able to register a `client_credentials` client should be issued a statement
   // whose `grant_types` says so.
   // ---------------------------------------------------------------------------
+  // THE ALGORITHM A STATEMENT THIS REALM ISSUES IS SIGNED WITH (#2694):
+  // `oauth2.softwareStatementSigningAlg`, RS256 by default as it always was,
+  // through the access token's rule — a choice the realm may not sign with
+  // (RS256 under `keys.pqcOnly`, where no statement could be issued until
+  // now; a post-quantum one while keys.postQuantumSigning is off) is the
+  // realm's default instead, said once (STS-KEYS-0178).
+  /**
+   * The algorithm an issued statement is signed with.
+   *
+   * @returns the JWS algorithm
+   */
+  signingAlg(): string {
+    const { config, log } = this.deps;
+    log.debug("Entering SoftwareStatement.signingAlg().");
+    const alg = helpers.usableSigningAlg(String(
+      config.value('oauth2.softwareStatementSigningAlg') || 'RS256'));
+    log.debug("Leaving SoftwareStatement.signingAlg(). " + alg + ".");
+    return alg;
+  }
+
   /**
    * Issues a statement as this realm for a publisher and writes it onto the
    * publisher's entry.
@@ -887,15 +923,95 @@ class SoftwareStatement {
    *   ... }` carrying its code
    */
   issue(opts: Json): Json {
-    const { errorCodes, applications, validation, log, signJwtAs, nowSec,
+    const { log, signJwtAs } = this.deps;
+    log.debug("Entering SoftwareStatement.issue().");
+    const planned = this.draft(opts);
+    if (!planned.ok || !planned.claims) {
+      log.debug("Leaving SoftwareStatement.issue(). Refused.");
+      return planned;
+    }
+    const { identifier, claims, options } = planned;
+    let statement;
+    try {
+      // certificate-header: none — a software statement is verified only by
+      // this service, against its own key, so a certificate naming that key
+      // tells no verifier anything it needs.
+      statement = signJwtAs(claims, this.signingAlg(), null,
+                            { header: { typ: TYPE } });
+    } catch (e) {
+      log.debug("Caught in SoftwareStatement.issue(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving SoftwareStatement.issue(). Signing failed.");
+      return this.signingFailed(identifier, e);
+    }
+    log.debug("Leaving SoftwareStatement.issue().");
+    return this.finish(identifier, claims, statement, options);
+  }
+
+  /**
+   * `issue()`, with a realm key in the HSM signing off the event loop
+   * (`helpers.signJwtAsOffLoop()`, #1955 P8 follow-up); a software key signs
+   * the same bytes, in place. The console's action awaits this one.
+   *
+   * @param opts - as `issue()`'s
+   * @returns a promise of `issue()`'s answer
+   */
+  async issueAsync(opts: Json): Promise<Json> {
+    const { log, signJwtAsOffLoop, signJwtAsAsync, stsCrypto } = this.deps;
+    log.debug("Entering SoftwareStatement.issueAsync().");
+    const planned = this.draft(opts);
+    if (!planned.ok || !planned.claims) {
+      log.debug("Leaving SoftwareStatement.issueAsync(). Refused.");
+      return planned;
+    }
+    const { identifier, claims, options } = planned;
+    let statement;
+    try {
+      // A post-quantum algorithm on libuv's thread pool (#2694); any other
+      // off the event loop for an HSM key, as before.
+      const alg = this.signingAlg();
+      if (stsCrypto.isPqJwsAlg(alg)) {
+        // certificate-header: none — as in issue().
+        statement = await signJwtAsAsync(claims, alg, null,
+                                         { header: { typ: TYPE } });
+      } else {
+        // certificate-header: none — as in issue().
+        statement = await signJwtAsOffLoop(claims, alg, null,
+                                           { header: { typ: TYPE } });
+      }
+    } catch (e) {
+      log.debug("Caught in SoftwareStatement.issueAsync(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving SoftwareStatement.issueAsync(). Signing failed.");
+      return this.signingFailed(identifier, e);
+    }
+    log.debug("Leaving SoftwareStatement.issueAsync().");
+    return this.finish(identifier, claims, statement, options);
+  }
+
+  // A statement that could not be signed.
+  private signingFailed(identifier: string, e: any): Json {
+    const { errorCodes, log } = this.deps;
+    log.debug("Entering SoftwareStatement.signingFailed().");
+    log.error(errorCodes.tag('STS-ADMIN-0649') + 'software_statement: a ' +
+              'statement for "' + identifier + '" could not be signed: ' +
+              e.message);
+    log.debug("Leaving SoftwareStatement.signingFailed().");
+    return errorCodes.mark({ ok: false,
+             errors: ['The statement could not be signed: ' +
+                      e.message] }, 'STS-ADMIN-0649');
+  }
+
+  private draft(opts: Json): Json {
+    const { errorCodes, applications, validation, log, nowSec,
             randomId, jwtAccessToken } = this.deps;
     const self = this;
-    log.debug("Entering SoftwareStatement.issue().");
+    log.debug("Entering SoftwareStatement.draft().");
     const options = opts || {};
     const identifier = String(options.identifier || '').trim();
     const entry = identifier ? applications.get(identifier) : null;
     if (!entry) {
-      log.debug("Leaving SoftwareStatement.issue(). No such application.");
+      log.debug("Leaving SoftwareStatement.draft(). No such application.");
       return errorCodes.mark({ ok: false,
                errors: ['There is no application called "' + identifier +
                         '" here to issue a software statement for.'] },
@@ -907,9 +1023,9 @@ class SoftwareStatement {
       try {
         metadata = text ? JSON.parse(text) : {};
       } catch (e) {
-        log.debug("Caught in SoftwareStatement.issue(): " +
+        log.debug("Caught in SoftwareStatement.draft(): " +
                   "" + ((e && e.message) || e));
-        log.debug("Leaving SoftwareStatement.issue(). The metadata is not " +
+        log.debug("Leaving SoftwareStatement.draft(). The metadata is not " +
                   "JSON.");
         return errorCodes.mark({ ok: false,
                  errors: ['The client metadata is not JSON: ' +
@@ -920,7 +1036,7 @@ class SoftwareStatement {
       metadata = {};
     }
     if (typeof metadata !== 'object' || Array.isArray(metadata)) {
-      log.debug("Leaving SoftwareStatement.issue(). The metadata is not an " +
+      log.debug("Leaving SoftwareStatement.draft(). The metadata is not an " +
                 "object.");
       return errorCodes.mark({ ok: false,
                errors: ['The client metadata must be a JSON object of RFC ' +
@@ -929,7 +1045,7 @@ class SoftwareStatement {
     }
     const checked = validation.checkDocument(metadata, 'software statement');
     if (!checked.ok) {
-      log.debug("Leaving SoftwareStatement.issue(). The validator refused " +
+      log.debug("Leaving SoftwareStatement.draft(). The validator refused " +
                 "the metadata.");
       return errorCodes.mark({ ok: false,
                errors: [checked.detail] }, 'STS-ADMIN-0647');
@@ -938,7 +1054,7 @@ class SoftwareStatement {
       return JWT_CLAIMS.indexOf(name) >= 0 || SERVER_MEMBERS.indexOf(name) >= 0;
     });
     if (reserved.length) {
-      log.debug("Leaving SoftwareStatement.issue(). Reserved members.");
+      log.debug("Leaving SoftwareStatement.draft(). Reserved members.");
       return errorCodes.mark({ ok: false,
                errors: ['A software statement cannot fix ' +
                         reserved.join(', ') + ': ' +
@@ -951,7 +1067,7 @@ class SoftwareStatement {
     const problem = applications.registrationUriProblem(metadata) ||
                     applications.introspectionResponseProblem(metadata);
     if (problem) {
-      log.debug("Leaving SoftwareStatement.issue(). An unusable address or " +
+      log.debug("Leaving SoftwareStatement.draft(). An unusable address or " +
                 "algorithm.");
       return errorCodes.mark({ ok: false,
                errors: [problem.description] },
@@ -962,7 +1078,7 @@ class SoftwareStatement {
       // No request address and no `oauth2.issuer` pin: a caller that did not
       // come through either admin route. A statement with an empty `iss` would
       // be one section 2.3 forbids and no registration could ever match.
-      log.debug("Leaving SoftwareStatement.issue(). No issuer to name.");
+      log.debug("Leaving SoftwareStatement.draft(). No issuer to name.");
       return errorCodes.mark({ ok: false,
         errors: ['There is no issuer to put in the statement: the request ' +
                  'address was not passed and oauth2.issuer is not set.'] },
@@ -979,7 +1095,7 @@ class SoftwareStatement {
     // API's integer bound does not cover it.
     if (lifetime > 0 &&
         Number.isNaN(new Date((issuedAt + lifetime) * 1000).getTime())) {
-      log.debug("Leaving SoftwareStatement.issue(). Lifetime out of range.");
+      log.debug("Leaving SoftwareStatement.draft(). Lifetime out of range.");
       return errorCodes.mark({ ok: false,
         errors: ['lifetimeSeconds is too large: the statement would expire ' +
                  'after the last date this service can write.'] },
@@ -994,28 +1110,23 @@ class SoftwareStatement {
     if (lifetime > 0) {
       claims.exp = issuedAt + lifetime;
     }
-    let statement;
-    try {
-      // certificate-header: none — a software statement is verified only by
-      // this service, against its own key, so a certificate naming that key
-      // tells no verifier anything it needs.
-      statement = signJwtAs(claims, 'RS256', null,
-                            { header: { typ: TYPE } });
-    } catch (e) {
-      log.error(errorCodes.tag('STS-ADMIN-0649') + 'software_statement: a ' +
-                'statement for "' + identifier + '" could not be signed: ' +
-                e.message);
-      log.debug("Leaving SoftwareStatement.issue(). Signing failed.");
-      return errorCodes.mark({ ok: false,
-               errors: ['The statement could not be signed: ' +
-                        e.message] }, 'STS-ADMIN-0649');
-    }
+    log.debug("Leaving SoftwareStatement.draft().");
+    return { ok: true, identifier: identifier, claims: claims,
+             options: options };
+  }
+
+  // What `issue()` does once the statement is signed: it is written onto
+  // the entry, and the answer says so.
+  private finish(identifier: string, claims: Json, statement: string,
+                 options: Json): Json {
+    const { errorCodes, applications, log } = this.deps;
+    log.debug("Entering SoftwareStatement.finish().");
     const written = applications.updateApplication(identifier, {
       mode: 'set', attribute: 'oauthIssuedSoftwareStatement', value: statement,
       actor: options.actor || ''
     });
     if (written && written.ok === false) {
-      log.debug("Leaving SoftwareStatement.issue(). The entry refused it.");
+      log.debug("Leaving SoftwareStatement.finish(). The entry refused it.");
       return errorCodes.mark(written, errorCodes.codeOf(written) ||
                                        'STS-ADMIN-0649');
     }
@@ -1023,7 +1134,7 @@ class SoftwareStatement {
              identifier + '" as ' + claims.iss + (claims.exp
                ? ', valid until ' + new Date(claims.exp * 1000).toISOString()
                : ', with no expiry') + '.');
-    log.debug("Leaving SoftwareStatement.issue().");
+    log.debug("Leaving SoftwareStatement.finish().");
     return { ok: true, softwareStatement: statement, claims: claims,
              application: applications.get(identifier),
              message: 'A software statement for "' + identifier + '" is ' +
@@ -1049,7 +1160,7 @@ class SoftwareStatement {
    * @returns the description
    */
   describe(statement: Json): Json {
-    const { stsCrypto, log, STS } = this.deps;
+    const { stsCrypto, log } = this.deps;
     const self = this;
     log.debug("Entering SoftwareStatement.describe().");
     if (!statement) {
@@ -1064,8 +1175,10 @@ class SoftwareStatement {
     let verifies = false;
     let why = '';
     try {
+      // Whatever algorithm it names (#2694), against this realm's own keys.
       helpers.verifyOwnJws(String(statement),
-                           { algorithms: ['RS256'], clockTolerance: 0 });
+                           { algorithms: stsCrypto.JWS_ASYMMETRIC_ALGS,
+                             clockTolerance: 0 });
       verifies = true;
     } catch (e) {
       log.debug("Caught in SoftwareStatement.describe(): " +
@@ -1139,5 +1252,7 @@ export = {
   resolve: slot.forward('resolve'),
   updateProblem: slot.forward('updateProblem'),
   issue: slot.forward('issue'),
+  issueAsync: slot.forward('issueAsync'),
+  signingAlg: slot.forward('signingAlg'),
   describe: slot.forward('describe')
 };

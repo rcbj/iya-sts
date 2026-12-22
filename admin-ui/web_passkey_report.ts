@@ -77,20 +77,22 @@ class PasskeyReportPage {
       self.counted(v, t) +
       self.filterForm(v, context) +
       self.recountForm(context) +
+      // FRAMED AS KEY PAIRS IS (`secframe`, rcbj 2026-11-16): each tab's
+      // heading stays at the top level, its content one frame.
       '<h2 data-tab="people">' + t.html('consolePasskeyReport.people') +
-      '</h2>' + self.people(v, context) +
+      '</h2>' + kit.frame(self.people(v, context)) +
       '<h2 data-tab="algorithms">' +
       t.html('consolePasskeyReport.algorithms') + '</h2>' +
-      self.algorithms(v, context) +
+      kit.frame(self.algorithms(v, context)) +
       '<h2 data-tab="models">' + t.html('consolePasskeyReport.models') +
-      '</h2>' + self.models(v, context) +
+      '</h2>' + kit.frame(self.models(v, context)) +
       '<h2 data-tab="profiles">' + t.html('consolePasskeyReport.profiles') +
-      '</h2>' + self.profiles(v, context) +
+      '</h2>' + kit.frame(self.profiles(v, context)) +
       '<h2 data-tab="attestation">' +
       t.html('consolePasskeyReport.attestation') + '</h2>' +
-      self.attestation(v, t) +
+      kit.frame(self.attestation(v, t)) +
       (v.list ? '<h2 data-tab="list">' + t.html('consolePasskeyReport.list') +
-                '</h2>' + self.list(v, context) : '') +
+                '</h2>' + kit.frame(self.list(v, context)) : '') +
       '<div data-metadata>' + kit.note('<a href="' + API_PATH + '">' +
         t.html('consolePasskeyReport.linkApi') + '</a> &middot; ' +
         '<a href="/admin/policies#passkey">' +
@@ -115,8 +117,8 @@ class PasskeyReportPage {
 
   // A link to this page with the filter kept and `extra` added; `tab` the
   // fragment it lands on.
-  private static href(v: Json, extra: Record<string, string>,
-                      tab: string): string {
+  static href(v: Json, extra: Record<string, string>,
+              tab: string): string {
     const q = Object.assign(PasskeyReportPage.filterQuery(v), extra);
     const parts = Object.keys(q).filter(function (k) {
       return q[k] !== '' && q[k] !== undefined && q[k] !== null;
@@ -139,12 +141,12 @@ class PasskeyReportPage {
   }
 
   // `n()`, escaped, for a table cell.
-  private static cell(t: Json, value: Json): string {
+  static cell(t: Json, value: Json): string {
     return kit.esc(PasskeyReportPage.n(t, value));
   }
 
   // A share of a total, as a percentage; a dash for an unknown total.
-  private static share(t: Json, part: Json, total: Json): string {
+  static share(t: Json, part: Json, total: Json): string {
     const whole = Number(total);
     if (!whole || part === null || part === undefined) {
       return '—';
@@ -156,7 +158,7 @@ class PasskeyReportPage {
   }
 
   // Where the numbers came from, and what a filter read.
-  private static counted(v: Json, t: Json): string {
+  static counted(v: Json, t: Json): string {
     const self = PasskeyReportPage;
     const c = v.counted || null;
     let out = '';
@@ -207,7 +209,7 @@ class PasskeyReportPage {
 
   // The filter: one GET form, one box each; a GET form navigates to its
   // query in the static console.
-  private static filterForm(v: Json, ctx: Json): string {
+  static filterForm(v: Json, ctx: Json): string {
     const t = ctx.t;
     const f = v.filter || {};
     const box = function (name: string, word: string, value: string): string {
@@ -239,7 +241,7 @@ class PasskeyReportPage {
   }
 
   // Recount now, drawn only for a reader who may write.
-  private static recountForm(ctx: Json): string {
+  static recountForm(ctx: Json): string {
     if (!ctx.write) {
       return '';
     }
@@ -252,7 +254,7 @@ class PasskeyReportPage {
   }
 
   // The People tab: the tiles, and the four kinds with their lists.
-  private static people(v: Json, ctx: Json): string {
+  static people(v: Json, ctx: Json): string {
     const t = ctx.t;
     const self = PasskeyReportPage;
     const p = v.people || {};
@@ -285,13 +287,13 @@ class PasskeyReportPage {
   }
 
   // A lane in the reader's words.
-  private static laneWord(t: Json, lane: string): string {
+  static laneWord(t: Json, lane: string): string {
     return lane === 'pqc' ? t.html('consolePasskeyReport.lanePqc')
                           : t.html('consolePasskeyReport.laneClassical');
   }
 
   // The Algorithms tab: every algorithm in every lane, with its list.
-  private static algorithms(v: Json, ctx: Json): string {
+  static algorithms(v: Json, ctx: Json): string {
     const t = ctx.t;
     const self = PasskeyReportPage;
     const k = v.keys || {};
@@ -322,7 +324,7 @@ class PasskeyReportPage {
   }
 
   // The Models tab: each AAGUID and the algorithms its keys use.
-  private static models(v: Json, ctx: Json): string {
+  static models(v: Json, ctx: Json): string {
     const t = ctx.t;
     const self = PasskeyReportPage;
     const rows = (v.models || []).map(function (m: Json) {
@@ -353,7 +355,7 @@ class PasskeyReportPage {
   }
 
   // The Profiles tab: what each passkey profile asks, and its population.
-  private static profiles(v: Json, ctx: Json): string {
+  static profiles(v: Json, ctx: Json): string {
     const t = ctx.t;
     const self = PasskeyReportPage;
     const named = (v.profiles || []).filter(function (p: Json) {
@@ -386,7 +388,7 @@ class PasskeyReportPage {
   // The Attestation tab (#941): the leaf certificate's signature
   // algorithm. Empty when no counted passkey recorded one. A certificate
   // algorithm that is not a COSE name has no COSE identifier to show.
-  private static attestation(v: Json, t: Json): string {
+  static attestation(v: Json, t: Json): string {
     const self = PasskeyReportPage;
     const a = v.attestation || {};
     if (!a.recorded) {
@@ -408,7 +410,7 @@ class PasskeyReportPage {
   }
 
   // What the list is of, in the reader's words.
-  private static listName(l: Json, t: Json): string {
+  static listName(l: Json, t: Json): string {
     if (KIND_WORDS[l.list]) {
       return t.html('consolePasskeyReport.' + KIND_WORDS[l.list]);
     }
@@ -430,7 +432,7 @@ class PasskeyReportPage {
 
   // The List tab: one page of the people behind a count, its paging and
   // its export.
-  private static list(v: Json, ctx: Json): string {
+  static list(v: Json, ctx: Json): string {
     const t = ctx.t;
     const self = PasskeyReportPage;
     const l = v.list || {};

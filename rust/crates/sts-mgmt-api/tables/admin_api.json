@@ -9,6 +9,54 @@
    "tag": "Service"
   },
   {
+   "path": "/admin-api/transactions",
+   "operationId": "postAdminTransactions",
+   "mirrors": "no console page — the console calls POST /admin-api/transactions (#2447)",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Transactions"
+  },
+  {
+   "path": "/admin-api/transactions/status",
+   "operationId": "postAdminTransactionsStatus",
+   "mirrors": "no console page — the console calls POST /admin-api/transactions/{action} (#2447)",
+   "route": "/admin-api/transactions/:action",
+   "action": "status",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Transactions"
+  },
+  {
+   "path": "/admin-api/transactions/revoke",
+   "operationId": "postAdminTransactionsRevoke",
+   "mirrors": "no console page — the console calls POST /admin-api/transactions/{action} (#2447)",
+   "route": "/admin-api/transactions/:action",
+   "action": "revoke",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Transactions"
+  },
+  {
+   "path": "/admin-api/transactions/probe",
+   "operationId": "postAdminTransactionsProbe",
+   "mirrors": "no console page — the console calls POST /admin-api/transactions/{action} (#2447)",
+   "route": "/admin-api/transactions/:action",
+   "action": "probe",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Transactions"
+  },
+  {
+   "path": "/admin-api/transactions/probe-navigation",
+   "operationId": "postAdminTransactionsProbeNavigation",
+   "mirrors": "no console page — the console calls POST /admin-api/transactions/{action} (#2447)",
+   "route": "/admin-api/transactions/:action",
+   "action": "probe-navigation",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Transactions"
+  },
+  {
    "path": "/admin-api/sts-metadata",
    "operationId": "getStsMetadata",
    "mirrors": "GET /admin/sts-metadata",
@@ -152,9 +200,33 @@
    "tag": "Service"
   },
   {
+   "path": "/admin-api/csp-reports",
+   "operationId": "getCspReports",
+   "mirrors": "GET /admin/csp-reports",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Service"
+  },
+  {
+   "path": "/admin-api/account-review",
+   "operationId": "getAccountReview",
+   "mirrors": "GET /admin/account-review",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
    "path": "/admin-api/malware-scanning",
    "operationId": "getMalwareScanning",
    "mirrors": "GET /admin/malware-scanning",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Service"
+  },
+  {
+   "path": "/admin-api/portal-pages",
+   "operationId": "getPortalPages",
+   "mirrors": "GET /admin/portal-pages",
    "method": "GET",
    "kind": "management",
    "tag": "Service"
@@ -405,6 +477,14 @@
    "tag": "Service"
   },
   {
+   "path": "/admin-api/devices/new",
+   "operationId": "getNewDeviceForm",
+   "mirrors": "GET /admin/devices/new",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Devices"
+  },
+  {
    "path": "/admin-api/devices",
    "operationId": "getDevices",
    "mirrors": "GET /admin/devices",
@@ -415,7 +495,7 @@
   {
    "path": "/admin-api/devices/create",
    "operationId": "createDevice",
-   "mirrors": "POST /admin/devices",
+   "mirrors": "POST /admin/devices and POST /admin/devices/new",
    "route": "/admin-api/devices/:action",
    "action": "create",
    "method": "POST",
@@ -425,7 +505,7 @@
   {
    "path": "/admin-api/devices/update",
    "operationId": "updateDevice",
-   "mirrors": "POST /admin/devices",
+   "mirrors": "POST /admin/devices and POST /admin/devices/new",
    "route": "/admin-api/devices/:action",
    "action": "update",
    "method": "POST",
@@ -435,7 +515,7 @@
   {
    "path": "/admin-api/devices/remove",
    "operationId": "removeDevice",
-   "mirrors": "POST /admin/devices",
+   "mirrors": "POST /admin/devices and POST /admin/devices/new",
    "route": "/admin-api/devices/:action",
    "action": "remove",
    "method": "POST",
@@ -445,7 +525,7 @@
   {
    "path": "/admin-api/devices/add-key",
    "operationId": "addDeviceKey",
-   "mirrors": "POST /admin/devices",
+   "mirrors": "POST /admin/devices and POST /admin/devices/new",
    "route": "/admin-api/devices/:action",
    "action": "add-key",
    "method": "POST",
@@ -455,7 +535,7 @@
   {
    "path": "/admin-api/devices/remove-key",
    "operationId": "removeDeviceKey",
-   "mirrors": "POST /admin/devices",
+   "mirrors": "POST /admin/devices and POST /admin/devices/new",
    "route": "/admin-api/devices/:action",
    "action": "remove-key",
    "method": "POST",
@@ -465,7 +545,7 @@
   {
    "path": "/admin-api/devices/set-compliance",
    "operationId": "setDeviceCompliance",
-   "mirrors": "POST /admin/devices",
+   "mirrors": "POST /admin/devices and POST /admin/devices/new",
    "route": "/admin-api/devices/:action",
    "action": "set-compliance",
    "method": "POST",
@@ -475,7 +555,7 @@
   {
    "path": "/admin-api/devices/set-status",
    "operationId": "setDeviceStatus",
-   "mirrors": "POST /admin/devices",
+   "mirrors": "POST /admin/devices and POST /admin/devices/new",
    "route": "/admin-api/devices/:action",
    "action": "set-status",
    "method": "POST",
@@ -489,6 +569,14 @@
    "method": "POST",
    "kind": "management",
    "tag": "Devices"
+  },
+  {
+   "path": "/admin-api/pep-audit",
+   "operationId": "reportPepDecisions",
+   "mirrors": "no console form — a remote PEP pushing what it decided; the records are read on GET /admin/audit",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
   },
   {
    "path": "/admin-api/devices/monitor",
@@ -814,6 +902,26 @@
    "tag": "Users"
   },
   {
+   "path": "/admin-api/users/clear-hotp",
+   "operationId": "clearUserHotpToken",
+   "mirrors": "POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account",
+   "route": "/admin-api/users/:action",
+   "action": "clear-hotp",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Users"
+  },
+  {
+   "path": "/admin-api/users/clear-yubi",
+   "operationId": "clearUserYubiOtp",
+   "mirrors": "POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account",
+   "route": "/admin-api/users/:action",
+   "action": "clear-yubi",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Users"
+  },
+  {
    "path": "/admin-api/users/clear-backup-codes",
    "operationId": "clearUserBackupCodes",
    "mirrors": "POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account",
@@ -859,6 +967,16 @@
    "mirrors": "POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account",
    "route": "/admin-api/users/:action",
    "action": "set-pseudonyms",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Users"
+  },
+  {
+   "path": "/admin-api/users/set-localized-claims",
+   "operationId": "setUserLocalizedClaims",
+   "mirrors": "POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account",
+   "route": "/admin-api/users/:action",
+   "action": "set-localized-claims",
    "method": "POST",
    "kind": "management",
    "tag": "Users"
@@ -1084,6 +1202,16 @@
    "tag": "Users"
   },
   {
+   "path": "/admin-api/users/delete",
+   "operationId": "deleteUser",
+   "mirrors": "POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account",
+   "route": "/admin-api/users/:action",
+   "action": "delete",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Users"
+  },
+  {
    "path": "/admin-api/users/export-ldif",
    "operationId": "exportUserLdif",
    "mirrors": "POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account",
@@ -1119,6 +1247,26 @@
    "mirrors": "POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account",
    "route": "/admin-api/users/:action",
    "action": "revoke-signing-certificate",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Users"
+  },
+  {
+   "path": "/admin-api/users/issue-tls-client-certificate",
+   "operationId": "issueUserTlsClientCertificate",
+   "mirrors": "POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account",
+   "route": "/admin-api/users/:action",
+   "action": "issue-tls-client-certificate",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Users"
+  },
+  {
+   "path": "/admin-api/users/revoke-tls-client-certificate",
+   "operationId": "revokeUserTlsClientCertificate",
+   "mirrors": "POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account",
+   "route": "/admin-api/users/:action",
+   "action": "revoke-tls-client-certificate",
    "method": "POST",
    "kind": "management",
    "tag": "Users"
@@ -1304,6 +1452,16 @@
    "tag": "Users"
   },
   {
+   "path": "/admin-api/users/import-u2f-key",
+   "operationId": "importUserU2fKey",
+   "mirrors": "POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account",
+   "route": "/admin-api/users/:action",
+   "action": "import-u2f-key",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Users"
+  },
+  {
    "path": "/admin-api/users/begin-passkey-enrolment",
    "operationId": "beginUserPasskeyEnrolment",
    "mirrors": "POST /admin/users, POST /admin/users/new, POST /admin/users/edit and POST /admin/users/service-account",
@@ -1418,9 +1576,17 @@
    "tag": "Groups"
   },
   {
+   "path": "/admin-api/groups/new",
+   "operationId": "getNewGroupForm",
+   "mirrors": "GET /admin/groups/new",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Groups"
+  },
+  {
    "path": "/admin-api/groups/create",
    "operationId": "createGroup",
-   "mirrors": "POST /admin/groups and POST /admin/groups/owners",
+   "mirrors": "POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners",
    "route": "/admin-api/groups/:action",
    "action": "create",
    "method": "POST",
@@ -1430,7 +1596,7 @@
   {
    "path": "/admin-api/groups/add-member",
    "operationId": "addGroupMember",
-   "mirrors": "POST /admin/groups and POST /admin/groups/owners",
+   "mirrors": "POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners",
    "route": "/admin-api/groups/:action",
    "action": "add-member",
    "method": "POST",
@@ -1440,7 +1606,7 @@
   {
    "path": "/admin-api/groups/set-mail",
    "operationId": "setGroupMail",
-   "mirrors": "POST /admin/groups and POST /admin/groups/owners",
+   "mirrors": "POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners",
    "route": "/admin-api/groups/:action",
    "action": "set-mail",
    "method": "POST",
@@ -1450,7 +1616,7 @@
   {
    "path": "/admin-api/groups/set-policy",
    "operationId": "setGroupPolicy",
-   "mirrors": "POST /admin/groups and POST /admin/groups/owners",
+   "mirrors": "POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners",
    "route": "/admin-api/groups/:action",
    "action": "set-policy",
    "method": "POST",
@@ -1460,7 +1626,7 @@
   {
    "path": "/admin-api/groups/add-owner",
    "operationId": "addGroupOwner",
-   "mirrors": "POST /admin/groups and POST /admin/groups/owners",
+   "mirrors": "POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners",
    "route": "/admin-api/groups/:action",
    "action": "add-owner",
    "method": "POST",
@@ -1470,7 +1636,7 @@
   {
    "path": "/admin-api/groups/remove-owner",
    "operationId": "removeGroupOwner",
-   "mirrors": "POST /admin/groups and POST /admin/groups/owners",
+   "mirrors": "POST /admin/groups, POST /admin/groups/new and POST /admin/groups/owners",
    "route": "/admin-api/groups/:action",
    "action": "remove-owner",
    "method": "POST",
@@ -1578,6 +1744,44 @@
    "tag": "Admin roles"
   },
   {
+   "path": "/admin-api/approvals",
+   "operationId": "getApprovals",
+   "mirrors": "GET /admin/approvals",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Admin roles"
+  },
+  {
+   "path": "/admin-api/approvals/approve",
+   "operationId": "approveHeldAct",
+   "mirrors": "POST /admin/approvals",
+   "route": "/admin-api/approvals/:action",
+   "action": "approve",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Admin roles"
+  },
+  {
+   "path": "/admin-api/approvals/refuse",
+   "operationId": "refuseHeldAct",
+   "mirrors": "POST /admin/approvals",
+   "route": "/admin-api/approvals/:action",
+   "action": "refuse",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Admin roles"
+  },
+  {
+   "path": "/admin-api/approvals/withdraw",
+   "operationId": "withdrawHeldAct",
+   "mirrors": "POST /admin/approvals",
+   "route": "/admin-api/approvals/:action",
+   "action": "withdraw",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Admin roles"
+  },
+  {
    "path": "/admin-api/mfa",
    "operationId": "getMultiFactor",
    "mirrors": "GET /admin/users",
@@ -1611,6 +1815,26 @@
    "mirrors": "POST /admin/users",
    "route": "/admin-api/mfa/:action",
    "action": "clear-email-factor",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Multi-factor authentication"
+  },
+  {
+   "path": "/admin-api/mfa/clear-hotp",
+   "operationId": "clearHotpToken",
+   "mirrors": "POST /admin/users",
+   "route": "/admin-api/mfa/:action",
+   "action": "clear-hotp",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Multi-factor authentication"
+  },
+  {
+   "path": "/admin-api/mfa/clear-yubi",
+   "operationId": "clearYubiOtp",
+   "mirrors": "POST /admin/users",
+   "route": "/admin-api/mfa/:action",
+   "action": "clear-yubi",
    "method": "POST",
    "kind": "management",
    "tag": "Multi-factor authentication"
@@ -1900,6 +2124,54 @@
    "method": "GET",
    "kind": "management",
    "tag": "WebAuthn"
+  },
+  {
+   "path": "/admin-api/hardware-tokens-settings",
+   "operationId": "getHardwareTokensSettings",
+   "mirrors": "GET /admin/hardware-tokens-settings",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Hardware tokens"
+  },
+  {
+   "path": "/admin-api/piv",
+   "operationId": "getPivSettings",
+   "mirrors": "GET /admin/piv",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Hardware tokens"
+  },
+  {
+   "path": "/admin-api/yubiotp",
+   "operationId": "getYubiOtpSettings",
+   "mirrors": "GET /admin/yubiotp",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Hardware tokens"
+  },
+  {
+   "path": "/admin-api/oath-tokens",
+   "operationId": "getOathTokensSettings",
+   "mirrors": "GET /admin/oath-tokens",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Hardware tokens"
+  },
+  {
+   "path": "/admin-api/ssh-user-ca",
+   "operationId": "getSshUserCaSettings",
+   "mirrors": "GET /admin/ssh-user-ca",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Hardware tokens"
+  },
+  {
+   "path": "/admin-api/openpgp-settings",
+   "operationId": "getOpenPgpSettings",
+   "mirrors": "GET /admin/openpgp-settings",
+   "method": "GET",
+   "kind": "management",
+   "tag": "OpenPGP"
   },
   {
    "path": "/admin-api/kerberos",
@@ -2879,6 +3151,16 @@
    "tag": "SAML 2.0"
   },
   {
+   "path": "/admin-api/wsfed/upload-metadata",
+   "operationId": "uploadWsFedMetadata",
+   "mirrors": "POST /admin/wsfed",
+   "route": "/admin-api/wsfed/:action",
+   "action": "upload-metadata",
+   "method": "POST",
+   "kind": "management",
+   "tag": "WS-Federation"
+  },
+  {
    "path": "/admin-api/saml11",
    "operationId": "getSaml11RelyingParties",
    "mirrors": "GET /admin/saml2",
@@ -3367,6 +3649,36 @@
    "tag": "Applications"
   },
   {
+   "path": "/admin-api/applications/issue-wstrust-decryption-key",
+   "operationId": "issueApplicationWsTrustDecryptionKey",
+   "mirrors": "POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners",
+   "route": "/admin-api/applications/:action",
+   "action": "issue-wstrust-decryption-key",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Applications"
+  },
+  {
+   "path": "/admin-api/applications/upload-wstrust-decryption-key",
+   "operationId": "uploadApplicationWsTrustDecryptionKey",
+   "mirrors": "POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners",
+   "route": "/admin-api/applications/:action",
+   "action": "upload-wstrust-decryption-key",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Applications"
+  },
+  {
+   "path": "/admin-api/applications/remove-wstrust-decryption-key",
+   "operationId": "removeApplicationWsTrustDecryptionKey",
+   "mirrors": "POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners",
+   "route": "/admin-api/applications/:action",
+   "action": "remove-wstrust-decryption-key",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Applications"
+  },
+  {
    "path": "/admin-api/applications/issue-software-statement",
    "operationId": "issueApplicationSoftwareStatement",
    "mirrors": "POST /admin/applications, POST /admin/applications/new, POST /admin/applications/edit and POST /admin/applications/owners",
@@ -3515,7 +3827,18 @@
   {
    "path": "/admin-api/xacml/peps",
    "operationId": "getXacmlPeps",
-   "mirrors": "GET /admin/xacml",
+   "mirrors": "GET /admin/xacml, GET /admin/xacml/pep, GET /admin/xacml/pep/route and GET /admin/xacml/pep/monitor",
+   "method": "GET",
+   "kind": "management",
+   "tag": "XACML",
+   "drawnOn": [
+    "/admin/xacml/pep/monitor"
+   ]
+  },
+  {
+   "path": "/admin-api/xacml/pep-clusters",
+   "operationId": "getXacmlPepClusters",
+   "mirrors": "GET /admin/xacml, GET /admin/xacml/pep-cluster and GET /admin/xacml/pep-cluster/route",
    "method": "GET",
    "kind": "management",
    "tag": "XACML"
@@ -3961,6 +4284,16 @@
    "tag": "XACML"
   },
   {
+   "path": "/admin-api/xacml/sync-pep",
+   "operationId": "syncXacmlPep",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "sync-pep",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
    "path": "/admin-api/xacml/issue-pep-certificate",
    "operationId": "issueXacmlPepCertificate",
    "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
@@ -3971,12 +4304,305 @@
    "tag": "XACML"
   },
   {
+   "path": "/admin-api/xacml/issue-pep-credential",
+   "operationId": "issueXacmlPepCredential",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "issue-pep-credential",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/set-pep-application",
+   "operationId": "setXacmlPepApplication",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "set-pep-application",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/clear-pep-application",
+   "operationId": "clearXacmlPepApplication",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "clear-pep-application",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/set-pep-proxy",
+   "operationId": "setXacmlPepProxy",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "set-pep-proxy",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/clear-pep-proxy",
+   "operationId": "clearXacmlPepProxy",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "clear-pep-proxy",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/set-pep-route-identity",
+   "operationId": "setXacmlPepRouteIdentity",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "set-pep-route-identity",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/set-pep-settings",
+   "operationId": "setXacmlPepSettings",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "set-pep-settings",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/clear-pep-settings",
+   "operationId": "clearXacmlPepSettings",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "clear-pep-settings",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/set-pep-listener",
+   "operationId": "setXacmlPepListener",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "set-pep-listener",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/set-pep-environment-tuning",
+   "operationId": "setXacmlPepEnvironmentTuning",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "set-pep-environment-tuning",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/remove-pep-listener",
+   "operationId": "removeXacmlPepListener",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "remove-pep-listener",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/renew-pep-listener-certificate",
+   "operationId": "renewXacmlPepListenerCertificate",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "renew-pep-listener-certificate",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/set-pep-route",
+   "operationId": "setXacmlPepRoute",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "set-pep-route",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/remove-pep-route",
+   "operationId": "removeXacmlPepRoute",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "remove-pep-route",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/set-pep-route-application",
+   "operationId": "setXacmlPepRouteApplication",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "set-pep-route-application",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/set-pep-route-authorization",
+   "operationId": "setXacmlPepRouteAuthorization",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "set-pep-route-authorization",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/generate-pep-route-policy",
+   "operationId": "generateXacmlPepRoutePolicy",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "generate-pep-route-policy",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/create-pep-cluster",
+   "operationId": "createXacmlPepCluster",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "create-pep-cluster",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/delete-pep-cluster",
+   "operationId": "deleteXacmlPepCluster",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "delete-pep-cluster",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/add-pep-cluster-member",
+   "operationId": "addXacmlPepClusterMember",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "add-pep-cluster-member",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/remove-pep-cluster-member",
+   "operationId": "removeXacmlPepClusterMember",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "remove-pep-cluster-member",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/set-pep-cluster-member",
+   "operationId": "setXacmlPepClusterMember",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "set-pep-cluster-member",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/set-pep-cluster-proxy",
+   "operationId": "setXacmlPepClusterProxy",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "set-pep-cluster-proxy",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/set-pep-cluster-settings",
+   "operationId": "setXacmlPepClusterSettings",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "set-pep-cluster-settings",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/set-pep-cluster-route",
+   "operationId": "setXacmlPepClusterRoute",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "set-pep-cluster-route",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/remove-pep-cluster-route",
+   "operationId": "removeXacmlPepClusterRoute",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "remove-pep-cluster-route",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/generate-pep-cluster-route-policy",
+   "operationId": "generateXacmlPepClusterRoutePolicy",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "generate-pep-cluster-route-policy",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/set-pep-cluster-listener",
+   "operationId": "setXacmlPepClusterListener",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "set-pep-cluster-listener",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/xacml/remove-pep-cluster-listener",
+   "operationId": "removeXacmlPepClusterListener",
+   "mirrors": "POST /admin/xacml#xacml-tab-policies, POST /admin/xacml#xacml-tab-editor, POST /admin/xacml#xacml-tab-peps, POST /admin/xacml/policies, POST /admin/xacml/editor and POST /admin/xacml/peps",
+   "route": "/admin-api/xacml/:action",
+   "action": "remove-pep-cluster-listener",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
    "path": "/admin-api/ssf",
    "operationId": "getSsf",
    "mirrors": "GET /admin/ssf",
    "method": "GET",
    "kind": "management",
-   "tag": "Shared Signals"
+   "tag": "Shared Signals",
+   "drawnOn": [
+    "/admin/ssf/overview"
+   ]
   },
   {
    "path": "/admin-api/ssf/dead-letters",
@@ -4147,6 +4773,14 @@
    "tag": "SCIM"
   },
   {
+   "path": "/admin-api/mdoc-iaca",
+   "operationId": "getMdocIaca",
+   "mirrors": "GET /oid4vci/mdoc-iaca",
+   "method": "GET",
+   "kind": "management",
+   "tag": "PKI"
+  },
+  {
    "path": "/admin-api/pki",
    "operationId": "getPki",
    "mirrors": "GET /admin/pki",
@@ -4161,6 +4795,28 @@
    "method": "GET",
    "kind": "management",
    "tag": "PKI"
+  },
+  {
+   "path": "/admin-api/console/certificates/inspect",
+   "operationId": "inspectCertificates",
+   "mirrors": "GET /admin/piv",
+   "route": "/admin-api/console/certificates/:action",
+   "action": "inspect",
+   "method": "POST",
+   "kind": "console",
+   "tag": "PKI",
+   "writesNothing": true
+  },
+  {
+   "path": "/admin-api/console/directory/reveal-value",
+   "operationId": "revealMaskedValue",
+   "mirrors": "GET /admin/users",
+   "route": "/admin-api/console/directory/:action",
+   "action": "reveal-value",
+   "method": "POST",
+   "kind": "console",
+   "tag": "Directory",
+   "writesNothing": true
   },
   {
    "path": "/admin-api/pki/trust",
@@ -4206,6 +4862,94 @@
    "mirrors": "POST /admin/pki/trust",
    "route": "/admin-api/pki/trust/:action",
    "action": "set-row",
+   "method": "POST",
+   "kind": "management",
+   "tag": "PKI"
+  },
+  {
+   "path": "/admin-api/truststores",
+   "operationId": "getTruststores",
+   "mirrors": "GET /admin/pki/trust",
+   "method": "GET",
+   "kind": "management",
+   "tag": "PKI"
+  },
+  {
+   "path": "/admin-api/truststores/show",
+   "operationId": "showTruststore",
+   "mirrors": "POST /admin/pki/trust#pki-trust-tab-truststores and POST /admin/pki/trust#pki-trust-tab-usecases",
+   "route": "/admin-api/truststores/:action",
+   "action": "show",
+   "method": "POST",
+   "kind": "management",
+   "tag": "PKI"
+  },
+  {
+   "path": "/admin-api/truststores/create",
+   "operationId": "createTruststore",
+   "mirrors": "POST /admin/pki/trust#pki-trust-tab-truststores and POST /admin/pki/trust#pki-trust-tab-usecases",
+   "route": "/admin-api/truststores/:action",
+   "action": "create",
+   "method": "POST",
+   "kind": "management",
+   "tag": "PKI"
+  },
+  {
+   "path": "/admin-api/truststores/delete",
+   "operationId": "deleteTruststore",
+   "mirrors": "POST /admin/pki/trust#pki-trust-tab-truststores and POST /admin/pki/trust#pki-trust-tab-usecases",
+   "route": "/admin-api/truststores/:action",
+   "action": "delete",
+   "method": "POST",
+   "kind": "management",
+   "tag": "PKI"
+  },
+  {
+   "path": "/admin-api/truststores/add",
+   "operationId": "addTruststoreCertificates",
+   "mirrors": "POST /admin/pki/trust#pki-trust-tab-truststores and POST /admin/pki/trust#pki-trust-tab-usecases",
+   "route": "/admin-api/truststores/:action",
+   "action": "add",
+   "method": "POST",
+   "kind": "management",
+   "tag": "PKI"
+  },
+  {
+   "path": "/admin-api/truststores/remove",
+   "operationId": "removeTruststoreCertificate",
+   "mirrors": "POST /admin/pki/trust#pki-trust-tab-truststores and POST /admin/pki/trust#pki-trust-tab-usecases",
+   "route": "/admin-api/truststores/:action",
+   "action": "remove",
+   "method": "POST",
+   "kind": "management",
+   "tag": "PKI"
+  },
+  {
+   "path": "/admin-api/truststores/assign",
+   "operationId": "assignTruststores",
+   "mirrors": "POST /admin/pki/trust#pki-trust-tab-truststores and POST /admin/pki/trust#pki-trust-tab-usecases",
+   "route": "/admin-api/truststores/:action",
+   "action": "assign",
+   "method": "POST",
+   "kind": "management",
+   "tag": "PKI"
+  },
+  {
+   "path": "/admin-api/truststores/unassign",
+   "operationId": "unassignTruststores",
+   "mirrors": "POST /admin/pki/trust#pki-trust-tab-truststores and POST /admin/pki/trust#pki-trust-tab-usecases",
+   "route": "/admin-api/truststores/:action",
+   "action": "unassign",
+   "method": "POST",
+   "kind": "management",
+   "tag": "PKI"
+  },
+  {
+   "path": "/admin-api/truststores/set-keys",
+   "operationId": "setTruststoreKeys",
+   "mirrors": "POST /admin/pki/trust#pki-trust-tab-truststores and POST /admin/pki/trust#pki-trust-tab-usecases",
+   "route": "/admin-api/truststores/:action",
+   "action": "set-keys",
    "method": "POST",
    "kind": "management",
    "tag": "PKI"
@@ -4371,6 +5115,16 @@
    "tag": "PKI"
   },
   {
+   "path": "/admin-api/pki/rekey-ca-into-hsm",
+   "operationId": "rekeyPkiCaIntoHsm",
+   "mirrors": "POST /admin/pki, POST /admin/pki/certificate and POST /admin/pki/person",
+   "route": "/admin-api/pki/:action",
+   "action": "rekey-ca-into-hsm",
+   "method": "POST",
+   "kind": "management",
+   "tag": "PKI"
+  },
+  {
    "path": "/admin-api/pki/revoke-certificate",
    "operationId": "revokePkiCertificate",
    "mirrors": "POST /admin/pki, POST /admin/pki/certificate and POST /admin/pki/person",
@@ -4441,6 +5195,14 @@
    "route": "/admin-api/tls/trust/:action",
    "action": "remove",
    "method": "POST",
+   "kind": "management",
+   "tag": "TLS"
+  },
+  {
+   "path": "/admin-api/tls/key-exchange",
+   "operationId": "getTlsKeyExchange",
+   "mirrors": "GET /admin/crypto-metadata",
+   "method": "GET",
    "kind": "management",
    "tag": "TLS"
   },
@@ -4838,6 +5600,14 @@
    "tag": "Delegation"
   },
   {
+   "path": "/admin-api/roles/new",
+   "operationId": "getNewRoleForm",
+   "mirrors": "GET /admin/roles/new",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Roles"
+  },
+  {
    "path": "/admin-api/roles",
    "operationId": "getRoles",
    "mirrors": "GET /admin/roles",
@@ -4854,9 +5624,17 @@
    "tag": "Roles"
   },
   {
+   "path": "/admin-api/roles/eligibility",
+   "operationId": "testRoleEligibility",
+   "mirrors": "GET /admin/roles",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Roles"
+  },
+  {
    "path": "/admin-api/roles/create-role",
    "operationId": "createRole",
-   "mirrors": "POST /admin/roles and POST /admin/roles/owners",
+   "mirrors": "POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners",
    "route": "/admin-api/roles/:action",
    "action": "create-role",
    "method": "POST",
@@ -4866,7 +5644,7 @@
   {
    "path": "/admin-api/roles/delete-role",
    "operationId": "deleteRole",
-   "mirrors": "POST /admin/roles and POST /admin/roles/owners",
+   "mirrors": "POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners",
    "route": "/admin-api/roles/:action",
    "action": "delete-role",
    "method": "POST",
@@ -4876,7 +5654,7 @@
   {
    "path": "/admin-api/roles/describe-role",
    "operationId": "describeRole",
-   "mirrors": "POST /admin/roles and POST /admin/roles/owners",
+   "mirrors": "POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners",
    "route": "/admin-api/roles/:action",
    "action": "describe-role",
    "method": "POST",
@@ -4886,7 +5664,7 @@
   {
    "path": "/admin-api/roles/add-member",
    "operationId": "addRoleMember",
-   "mirrors": "POST /admin/roles and POST /admin/roles/owners",
+   "mirrors": "POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners",
    "route": "/admin-api/roles/:action",
    "action": "add-member",
    "method": "POST",
@@ -4896,7 +5674,7 @@
   {
    "path": "/admin-api/roles/remove-member",
    "operationId": "removeRoleMember",
-   "mirrors": "POST /admin/roles and POST /admin/roles/owners",
+   "mirrors": "POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners",
    "route": "/admin-api/roles/:action",
    "action": "remove-member",
    "method": "POST",
@@ -4906,7 +5684,7 @@
   {
    "path": "/admin-api/roles/add-permission",
    "operationId": "addRolePermission",
-   "mirrors": "POST /admin/roles and POST /admin/roles/owners",
+   "mirrors": "POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners",
    "route": "/admin-api/roles/:action",
    "action": "add-permission",
    "method": "POST",
@@ -4916,7 +5694,7 @@
   {
    "path": "/admin-api/roles/remove-permission",
    "operationId": "removeRolePermission",
-   "mirrors": "POST /admin/roles and POST /admin/roles/owners",
+   "mirrors": "POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners",
    "route": "/admin-api/roles/:action",
    "action": "remove-permission",
    "method": "POST",
@@ -4926,7 +5704,7 @@
   {
    "path": "/admin-api/roles/add-conferring-client",
    "operationId": "addRoleConferringClient",
-   "mirrors": "POST /admin/roles and POST /admin/roles/owners",
+   "mirrors": "POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners",
    "route": "/admin-api/roles/:action",
    "action": "add-conferring-client",
    "method": "POST",
@@ -4936,7 +5714,7 @@
   {
    "path": "/admin-api/roles/remove-conferring-client",
    "operationId": "removeRoleConferringClient",
-   "mirrors": "POST /admin/roles and POST /admin/roles/owners",
+   "mirrors": "POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners",
    "route": "/admin-api/roles/:action",
    "action": "remove-conferring-client",
    "method": "POST",
@@ -4946,7 +5724,7 @@
   {
    "path": "/admin-api/roles/add-owner",
    "operationId": "addRoleOwner",
-   "mirrors": "POST /admin/roles and POST /admin/roles/owners",
+   "mirrors": "POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners",
    "route": "/admin-api/roles/:action",
    "action": "add-owner",
    "method": "POST",
@@ -4956,9 +5734,39 @@
   {
    "path": "/admin-api/roles/remove-owner",
    "operationId": "removeRoleOwner",
-   "mirrors": "POST /admin/roles and POST /admin/roles/owners",
+   "mirrors": "POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners",
    "route": "/admin-api/roles/:action",
    "action": "remove-owner",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Roles"
+  },
+  {
+   "path": "/admin-api/roles/set-membership-mode",
+   "operationId": "setRoleMembershipMode",
+   "mirrors": "POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners",
+   "route": "/admin-api/roles/:action",
+   "action": "set-membership-mode",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Roles"
+  },
+  {
+   "path": "/admin-api/roles/set-selection",
+   "operationId": "setRoleSelection",
+   "mirrors": "POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners",
+   "route": "/admin-api/roles/:action",
+   "action": "set-selection",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Roles"
+  },
+  {
+   "path": "/admin-api/roles/set-eligibility-policy",
+   "operationId": "setRoleEligibilityPolicy",
+   "mirrors": "POST /admin/roles, POST /admin/roles/new and POST /admin/roles/owners",
+   "route": "/admin-api/roles/:action",
+   "action": "set-eligibility-policy",
    "method": "POST",
    "kind": "management",
    "tag": "Roles"
@@ -4980,6 +5788,14 @@
    "method": "POST",
    "kind": "management",
    "tag": "Ownership"
+  },
+  {
+   "path": "/admin-api/policies/new",
+   "operationId": "getNewPolicyForm",
+   "mirrors": "GET /admin/policies/new",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Policies"
   },
   {
    "path": "/admin-api/policies",
@@ -5936,9 +6752,17 @@
    "tag": "Directory"
   },
   {
+   "path": "/admin-api/attribute-sources/new",
+   "operationId": "getNewAttributeSourceForm",
+   "mirrors": "GET /admin/attribute-sources/new",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
    "path": "/admin-api/attribute-sources/add-source",
    "operationId": "addAttributeSource",
-   "mirrors": "POST /admin/attribute-sources",
+   "mirrors": "POST /admin/attribute-sources and POST /admin/attribute-sources/new",
    "route": "/admin-api/attribute-sources/:action",
    "action": "add-source",
    "method": "POST",
@@ -5948,7 +6772,7 @@
   {
    "path": "/admin-api/attribute-sources/update-source",
    "operationId": "updateAttributeSource",
-   "mirrors": "POST /admin/attribute-sources",
+   "mirrors": "POST /admin/attribute-sources and POST /admin/attribute-sources/new",
    "route": "/admin-api/attribute-sources/:action",
    "action": "update-source",
    "method": "POST",
@@ -5958,7 +6782,7 @@
   {
    "path": "/admin-api/attribute-sources/remove-source",
    "operationId": "removeAttributeSource",
-   "mirrors": "POST /admin/attribute-sources",
+   "mirrors": "POST /admin/attribute-sources and POST /admin/attribute-sources/new",
    "route": "/admin-api/attribute-sources/:action",
    "action": "remove-source",
    "method": "POST",
@@ -5968,7 +6792,7 @@
   {
    "path": "/admin-api/attribute-sources/test-source",
    "operationId": "testAttributeSource",
-   "mirrors": "POST /admin/attribute-sources",
+   "mirrors": "POST /admin/attribute-sources and POST /admin/attribute-sources/new",
    "route": "/admin-api/attribute-sources/:action",
    "action": "test-source",
    "method": "POST",
@@ -5978,7 +6802,7 @@
   {
    "path": "/admin-api/attribute-sources/refresh-source",
    "operationId": "refreshAttributeSource",
-   "mirrors": "POST /admin/attribute-sources",
+   "mirrors": "POST /admin/attribute-sources and POST /admin/attribute-sources/new",
    "route": "/admin-api/attribute-sources/:action",
    "action": "refresh-source",
    "method": "POST",
@@ -5988,7 +6812,7 @@
   {
    "path": "/admin-api/attribute-sources/refresh-person",
    "operationId": "refreshAttributeSourcePerson",
-   "mirrors": "POST /admin/attribute-sources",
+   "mirrors": "POST /admin/attribute-sources and POST /admin/attribute-sources/new",
    "route": "/admin-api/attribute-sources/:action",
    "action": "refresh-person",
    "method": "POST",
@@ -6004,9 +6828,17 @@
    "tag": "Directory"
   },
   {
+   "path": "/admin-api/secret-destinations/new",
+   "operationId": "getNewSecretDestinationForm",
+   "mirrors": "GET /admin/secret-destinations/new",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
    "path": "/admin-api/secret-destinations/add-destination",
    "operationId": "addSecretDestination",
-   "mirrors": "POST /admin/secret-destinations",
+   "mirrors": "POST /admin/secret-destinations and POST /admin/secret-destinations/new",
    "route": "/admin-api/secret-destinations/:action",
    "action": "add-destination",
    "method": "POST",
@@ -6016,7 +6848,7 @@
   {
    "path": "/admin-api/secret-destinations/update-destination",
    "operationId": "updateSecretDestination",
-   "mirrors": "POST /admin/secret-destinations",
+   "mirrors": "POST /admin/secret-destinations and POST /admin/secret-destinations/new",
    "route": "/admin-api/secret-destinations/:action",
    "action": "update-destination",
    "method": "POST",
@@ -6026,7 +6858,7 @@
   {
    "path": "/admin-api/secret-destinations/remove-destination",
    "operationId": "removeSecretDestination",
-   "mirrors": "POST /admin/secret-destinations",
+   "mirrors": "POST /admin/secret-destinations and POST /admin/secret-destinations/new",
    "route": "/admin-api/secret-destinations/:action",
    "action": "remove-destination",
    "method": "POST",
@@ -6036,7 +6868,7 @@
   {
    "path": "/admin-api/secret-destinations/test-push",
    "operationId": "testSecretDestination",
-   "mirrors": "POST /admin/secret-destinations",
+   "mirrors": "POST /admin/secret-destinations and POST /admin/secret-destinations/new",
    "route": "/admin-api/secret-destinations/:action",
    "action": "test-push",
    "method": "POST",
@@ -6320,6 +7152,300 @@
    "tag": "Directory"
   },
   {
+   "path": "/admin-api/hardware-tokens",
+   "operationId": "getHardwareTokens",
+   "mirrors": "GET /admin/hardware-tokens",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/oath",
+   "operationId": "getOathTokens",
+   "mirrors": "GET /admin/hardware-tokens",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/lost",
+   "operationId": "reportHardwareTokenLost",
+   "mirrors": "POST /admin/hardware-tokens",
+   "route": "/admin-api/hardware-tokens/:action",
+   "action": "lost",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/import-pskc",
+   "operationId": "importPskcSeedFile",
+   "mirrors": "POST /admin/hardware-tokens",
+   "route": "/admin-api/hardware-tokens/:action",
+   "action": "import-pskc",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/assign-oath",
+   "operationId": "assignOathToken",
+   "mirrors": "POST /admin/hardware-tokens",
+   "route": "/admin-api/hardware-tokens/:action",
+   "action": "assign-oath",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/remove-oath",
+   "operationId": "removeOathToken",
+   "mirrors": "POST /admin/hardware-tokens",
+   "route": "/admin-api/hardware-tokens/:action",
+   "action": "remove-oath",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/import-yubiotp",
+   "operationId": "importYubiOtpCsv",
+   "mirrors": "POST /admin/hardware-tokens",
+   "route": "/admin-api/hardware-tokens/:action",
+   "action": "import-yubiotp",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/assign-yubiotp",
+   "operationId": "assignYubiOtp",
+   "mirrors": "POST /admin/hardware-tokens",
+   "route": "/admin-api/hardware-tokens/:action",
+   "action": "assign-yubiotp",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/remove-yubiotp",
+   "operationId": "removeYubiOtp",
+   "mirrors": "POST /admin/hardware-tokens",
+   "route": "/admin-api/hardware-tokens/:action",
+   "action": "remove-yubiotp",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/ykval-client-add",
+   "operationId": "addYkvalClient",
+   "mirrors": "POST /admin/hardware-tokens",
+   "route": "/admin-api/hardware-tokens/:action",
+   "action": "ykval-client-add",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/ykval-client-remove",
+   "operationId": "removeYkvalClient",
+   "mirrors": "POST /admin/hardware-tokens",
+   "route": "/admin-api/hardware-tokens/:action",
+   "action": "ykval-client-remove",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/enrol-piv",
+   "operationId": "enrolPivCertificate",
+   "mirrors": "POST /admin/hardware-tokens",
+   "route": "/admin-api/hardware-tokens/:action",
+   "action": "enrol-piv",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/recover-key",
+   "operationId": "recoverEscrowedPivKey",
+   "mirrors": "POST /admin/hardware-tokens",
+   "route": "/admin-api/hardware-tokens/:action",
+   "action": "recover-key",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/revoke-ssh",
+   "operationId": "revokeUserSshCertificate",
+   "mirrors": "POST /admin/hardware-tokens",
+   "route": "/admin-api/hardware-tokens/:action",
+   "action": "revoke-ssh",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/issue-ssh",
+   "operationId": "issueUserSshCertificate",
+   "mirrors": "POST /admin/hardware-tokens",
+   "route": "/admin-api/hardware-tokens/:action",
+   "action": "issue-ssh",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/yubiotp",
+   "operationId": "getYubiOtpTokens",
+   "mirrors": "GET /admin/hardware-tokens",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/ssh-certificates",
+   "operationId": "getUserSshCertificates",
+   "mirrors": "GET /admin/hardware-tokens",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/hardware-tokens/escrowed",
+   "operationId": "getEscrowedPivKeys",
+   "mirrors": "GET /admin/hardware-tokens",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/registration/pending",
+   "operationId": "getRegistrationPending",
+   "mirrors": "GET /admin/registration",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/registration/approve",
+   "operationId": "postRegistrationApprove",
+   "mirrors": "POST /admin/registration",
+   "route": "/admin-api/registration/:action",
+   "action": "approve",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/registration/reject",
+   "operationId": "postRegistrationReject",
+   "mirrors": "POST /admin/registration",
+   "route": "/admin-api/registration/:action",
+   "action": "reject",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/registration/links",
+   "operationId": "getRegistrationLinks",
+   "mirrors": "GET /admin/registration",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/registration/links/revoke",
+   "operationId": "postRegistrationLinksRevoke",
+   "mirrors": "POST /admin/registration",
+   "route": "/admin-api/registration/links/:action",
+   "action": "revoke",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/openpgp",
+   "operationId": "getOpenPgpKeys",
+   "mirrors": "GET /admin/openpgp",
+   "method": "GET",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/openpgp/challenge",
+   "operationId": "issueOpenPgpChallenge",
+   "mirrors": "POST /admin/openpgp",
+   "route": "/admin-api/openpgp/:action",
+   "action": "challenge",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/openpgp/register",
+   "operationId": "registerOpenPgpKey",
+   "mirrors": "POST /admin/openpgp",
+   "route": "/admin-api/openpgp/:action",
+   "action": "register",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/openpgp/remove",
+   "operationId": "removeOpenPgpKey",
+   "mirrors": "POST /admin/openpgp",
+   "route": "/admin-api/openpgp/:action",
+   "action": "remove",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/openpgp/publish",
+   "operationId": "publishOpenPgpKey",
+   "mirrors": "POST /admin/openpgp",
+   "route": "/admin-api/openpgp/:action",
+   "action": "publish",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/openpgp/withdraw",
+   "operationId": "withdrawOpenPgpKey",
+   "mirrors": "POST /admin/openpgp",
+   "route": "/admin-api/openpgp/:action",
+   "action": "withdraw",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/openpgp/mail-encryption",
+   "operationId": "setMailEncryption",
+   "mirrors": "POST /admin/openpgp",
+   "route": "/admin-api/openpgp/:action",
+   "action": "mail-encryption",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
+   "path": "/admin-api/openpgp/smime",
+   "operationId": "setSmimeCertificate",
+   "mirrors": "POST /admin/openpgp",
+   "route": "/admin-api/openpgp/:action",
+   "action": "smime",
+   "method": "POST",
+   "kind": "management",
+   "tag": "Directory"
+  },
+  {
    "path": "/admin-api/audit-export",
    "operationId": "getAuditExport",
    "mirrors": "GET /admin/audit-export",
@@ -6423,6 +7549,84 @@
    "method": "POST",
    "kind": "management",
    "tag": "Configuration"
+  },
+  {
+   "path": "/admin-api/conditional-access",
+   "operationId": "getConditionalAccess",
+   "mirrors": "no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)",
+   "method": "GET",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/conditional-access/save",
+   "operationId": "saveConditionalAccess",
+   "mirrors": "no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)",
+   "route": "/admin-api/conditional-access/:action",
+   "action": "save",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/conditional-access/remove",
+   "operationId": "removeConditionalAccess",
+   "mirrors": "no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)",
+   "route": "/admin-api/conditional-access/:action",
+   "action": "remove",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/conditional-access/import",
+   "operationId": "importConditionalAccess",
+   "mirrors": "no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)",
+   "route": "/admin-api/conditional-access/:action",
+   "action": "import",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/conditional-access/export",
+   "operationId": "exportConditionalAccess",
+   "mirrors": "no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)",
+   "route": "/admin-api/conditional-access/:action",
+   "action": "export",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/conditional-access/simulate",
+   "operationId": "simulateConditionalAccess",
+   "mirrors": "no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)",
+   "route": "/admin-api/conditional-access/:action",
+   "action": "simulate",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/conditional-access/history",
+   "operationId": "historyConditionalAccess",
+   "mirrors": "no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)",
+   "route": "/admin-api/conditional-access/:action",
+   "action": "history",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
+  },
+  {
+   "path": "/admin-api/conditional-access/clear",
+   "operationId": "clearConditionalAccess",
+   "mirrors": "no console page — conditionalAccess.enabled is a setting of the XACML group on /admin/xacml (#1396)",
+   "route": "/admin-api/conditional-access/:action",
+   "action": "clear",
+   "method": "POST",
+   "kind": "management",
+   "tag": "XACML"
   },
   {
    "path": "/admin-api/scim/clients",
@@ -6703,6 +7907,17 @@
  "routes": [
   {
    "method": "POST",
+   "route": "/admin-api/transactions/:action",
+   "kind": "management",
+   "actions": [
+    "status",
+    "revoke",
+    "probe",
+    "probe-navigation"
+   ]
+  },
+  {
+   "method": "POST",
    "route": "/admin-api/encryption/:action",
    "kind": "management",
    "actions": [
@@ -6838,11 +8053,14 @@
     "create",
     "set-password",
     "clear-totp",
+    "clear-hotp",
+    "clear-yubi",
     "clear-backup-codes",
     "clear-email-factor",
     "set-aud-sub",
     "set-mail",
     "set-pseudonyms",
+    "set-localized-claims",
     "set-attribute",
     "add-attribute",
     "remove-attribute",
@@ -6865,10 +8083,13 @@
     "remove-device",
     "add-certificate",
     "remove-certificate",
+    "delete",
     "export-ldif",
     "import-ldif",
     "issue-signing-certificate",
     "revoke-signing-certificate",
+    "issue-tls-client-certificate",
+    "revoke-tls-client-certificate",
     "enrol-self-issued-subject",
     "remove-self-issued-subject",
     "set-preferred-self-issued-subject",
@@ -6887,6 +8108,7 @@
     "cancel-passkey-upgrade",
     "clear-key",
     "rename-key",
+    "import-u2f-key",
     "begin-passkey-enrolment",
     "finish-passkey-enrolment"
    ]
@@ -6936,12 +8158,24 @@
   },
   {
    "method": "POST",
+   "route": "/admin-api/approvals/:action",
+   "kind": "management",
+   "actions": [
+    "approve",
+    "refuse",
+    "withdraw"
+   ]
+  },
+  {
+   "method": "POST",
    "route": "/admin-api/mfa/:action",
    "kind": "management",
    "actions": [
     "clear-totp",
     "clear-key",
-    "clear-email-factor"
+    "clear-email-factor",
+    "clear-hotp",
+    "clear-yubi"
    ]
   },
   {
@@ -7144,6 +8378,14 @@
   },
   {
    "method": "POST",
+   "route": "/admin-api/wsfed/:action",
+   "kind": "management",
+   "actions": [
+    "upload-metadata"
+   ]
+  },
+  {
+   "method": "POST",
    "route": "/admin-api/saml11/:action",
    "kind": "management",
    "actions": [
@@ -7205,6 +8447,9 @@
     "revoke-signing-certificate",
     "add-certificate",
     "remove-certificate",
+    "issue-wstrust-decryption-key",
+    "upload-wstrust-decryption-key",
+    "remove-wstrust-decryption-key",
     "issue-software-statement",
     "revoke-registration",
     "refresh-metadata",
@@ -7275,7 +8520,37 @@
     "disable-pep",
     "enable-pep",
     "forget-pep",
-    "issue-pep-certificate"
+    "sync-pep",
+    "issue-pep-certificate",
+    "issue-pep-credential",
+    "set-pep-application",
+    "clear-pep-application",
+    "set-pep-proxy",
+    "clear-pep-proxy",
+    "set-pep-route-identity",
+    "set-pep-settings",
+    "clear-pep-settings",
+    "set-pep-listener",
+    "set-pep-environment-tuning",
+    "remove-pep-listener",
+    "renew-pep-listener-certificate",
+    "set-pep-route",
+    "remove-pep-route",
+    "set-pep-route-application",
+    "set-pep-route-authorization",
+    "generate-pep-route-policy",
+    "create-pep-cluster",
+    "delete-pep-cluster",
+    "add-pep-cluster-member",
+    "remove-pep-cluster-member",
+    "set-pep-cluster-member",
+    "set-pep-cluster-proxy",
+    "set-pep-cluster-settings",
+    "set-pep-cluster-route",
+    "remove-pep-cluster-route",
+    "generate-pep-cluster-route-policy",
+    "set-pep-cluster-listener",
+    "remove-pep-cluster-listener"
    ]
   },
   {
@@ -7313,6 +8588,22 @@
   },
   {
    "method": "POST",
+   "route": "/admin-api/console/certificates/:action",
+   "kind": "console",
+   "actions": [
+    "inspect"
+   ]
+  },
+  {
+   "method": "POST",
+   "route": "/admin-api/console/directory/:action",
+   "kind": "console",
+   "actions": [
+    "reveal-value"
+   ]
+  },
+  {
+   "method": "POST",
    "route": "/admin-api/pki/trust/:action",
    "kind": "management",
    "actions": [
@@ -7320,6 +8611,21 @@
     "remove",
     "recheck",
     "set-row"
+   ]
+  },
+  {
+   "method": "POST",
+   "route": "/admin-api/truststores/:action",
+   "kind": "management",
+   "actions": [
+    "show",
+    "create",
+    "delete",
+    "add",
+    "remove",
+    "assign",
+    "unassign",
+    "set-keys"
    ]
   },
   {
@@ -7343,6 +8649,7 @@
     "import-ca",
     "pin-key",
     "unpin-key",
+    "rekey-ca-into-hsm",
     "revoke-certificate",
     "release-hold"
    ],
@@ -7427,7 +8734,10 @@
     "add-conferring-client",
     "remove-conferring-client",
     "add-owner",
-    "remove-owner"
+    "remove-owner",
+    "set-membership-mode",
+    "set-selection",
+    "set-eligibility-policy"
    ]
   },
   {
@@ -7693,6 +9003,57 @@
   },
   {
    "method": "POST",
+   "route": "/admin-api/hardware-tokens/:action",
+   "kind": "management",
+   "actions": [
+    "lost",
+    "import-pskc",
+    "assign-oath",
+    "remove-oath",
+    "import-yubiotp",
+    "assign-yubiotp",
+    "remove-yubiotp",
+    "ykval-client-add",
+    "ykval-client-remove",
+    "enrol-piv",
+    "recover-key",
+    "revoke-ssh",
+    "issue-ssh"
+   ]
+  },
+  {
+   "method": "POST",
+   "route": "/admin-api/registration/:action",
+   "kind": "management",
+   "actions": [
+    "approve",
+    "reject"
+   ]
+  },
+  {
+   "method": "POST",
+   "route": "/admin-api/registration/links/:action",
+   "kind": "management",
+   "actions": [
+    "revoke"
+   ]
+  },
+  {
+   "method": "POST",
+   "route": "/admin-api/openpgp/:action",
+   "kind": "management",
+   "actions": [
+    "challenge",
+    "register",
+    "remove",
+    "publish",
+    "withdraw",
+    "mail-encryption",
+    "smime"
+   ]
+  },
+  {
+   "method": "POST",
    "route": "/admin-api/audit-export/:action",
    "kind": "management",
    "actions": [
@@ -7711,6 +9072,20 @@
    "actions": [
     "save",
     "remove-logo"
+   ]
+  },
+  {
+   "method": "POST",
+   "route": "/admin-api/conditional-access/:action",
+   "kind": "management",
+   "actions": [
+    "save",
+    "remove",
+    "import",
+    "export",
+    "simulate",
+    "history",
+    "clear"
    ]
   },
   {
@@ -7792,7 +9167,15 @@
       "description": "What this API is, its document, and the explorer that calls it."
      },
      {
+      "name": "Transactions",
+      "description": "Transaction identifiers: create one, read it, revoke it, and the two probes that redeem one."
+     },
+     {
       "name": "Shared Signals",
+      "description": ""
+     },
+     {
+      "name": "Directory",
       "description": ""
      },
      {
@@ -7805,6 +9188,10 @@
      },
      {
       "name": "Devices",
+      "description": ""
+     },
+     {
+      "name": "XACML",
       "description": ""
      },
      {
@@ -7874,6 +9261,14 @@
      {
       "name": "WebAuthn",
       "description": ""
+     },
+     {
+      "name": "Hardware tokens",
+      "description": "The settings of the hardware-token mechanisms (#2049): the token register's hardware claims, PIV, YubiKey OTP, OATH tokens and the SSH user CA, one page each. The registers themselves are under Directory."
+     },
+     {
+      "name": "OpenPGP",
+      "description": "The OpenPGP settings (#2049): the algorithms a registered key may use, the post-quantum rules, the registration challenge and the Web Key Directory. A person's key is under Directory."
      },
      {
       "name": "Kerberos",
@@ -7948,10 +9343,6 @@
       "description": ""
      },
      {
-      "name": "XACML",
-      "description": ""
-     },
-     {
       "name": "GNAP",
       "description": "The Grant Negotiation and Authorization Protocol (RFC 9635) and its resource server connections (RFC 9767): the authorization server of this realm, what the applications using it have done, and the two things an operator does to its state by hand."
      },
@@ -8012,10 +9403,6 @@
       "description": ""
      },
      {
-      "name": "Directory",
-      "description": ""
-     },
-     {
       "name": "UMA",
       "description": ""
      },
@@ -8041,6 +9428,36 @@
       "path": "/admin-api",
       "methods": [
        "get"
+      ]
+     },
+     {
+      "path": "/admin-api/transactions",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/transactions/status",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/transactions/revoke",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/transactions/probe",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/transactions/probe-navigation",
+      "methods": [
+       "post"
       ]
      },
      {
@@ -8140,7 +9557,25 @@
       ]
      },
      {
+      "path": "/admin-api/csp-reports",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/account-review",
+      "methods": [
+       "get"
+      ]
+     },
+     {
       "path": "/admin-api/malware-scanning",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/portal-pages",
       "methods": [
        "get"
       ]
@@ -8302,6 +9737,12 @@
       ]
      },
      {
+      "path": "/admin-api/devices/new",
+      "methods": [
+       "get"
+      ]
+     },
+     {
       "path": "/admin-api/devices",
       "methods": [
        "get"
@@ -8351,6 +9792,12 @@
      },
      {
       "path": "/admin-api/device-compliance",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/pep-audit",
       "methods": [
        "post"
       ]
@@ -8560,6 +10007,18 @@
       ]
      },
      {
+      "path": "/admin-api/users/clear-hotp",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/users/clear-yubi",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/users/clear-backup-codes",
       "methods": [
        "post"
@@ -8585,6 +10044,12 @@
      },
      {
       "path": "/admin-api/users/set-pseudonyms",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/users/set-localized-claims",
       "methods": [
        "post"
       ]
@@ -8722,6 +10187,12 @@
       ]
      },
      {
+      "path": "/admin-api/users/delete",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/users/export-ldif",
       "methods": [
        "post"
@@ -8741,6 +10212,18 @@
      },
      {
       "path": "/admin-api/users/revoke-signing-certificate",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/users/issue-tls-client-certificate",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/users/revoke-tls-client-certificate",
       "methods": [
        "post"
       ]
@@ -8854,6 +10337,12 @@
       ]
      },
      {
+      "path": "/admin-api/users/import-u2f-key",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/users/begin-passkey-enrolment",
       "methods": [
        "post"
@@ -8921,6 +10410,12 @@
      },
      {
       "path": "/admin-api/groups",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/groups/new",
       "methods": [
        "get"
       ]
@@ -9034,6 +10529,30 @@
       ]
      },
      {
+      "path": "/admin-api/approvals",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/approvals/approve",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/approvals/refuse",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/approvals/withdraw",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/mfa",
       "methods": [
        "get"
@@ -9053,6 +10572,18 @@
      },
      {
       "path": "/admin-api/mfa/clear-email-factor",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/mfa/clear-hotp",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/mfa/clear-yubi",
       "methods": [
        "post"
       ]
@@ -9239,6 +10770,42 @@
      },
      {
       "path": "/admin-api/webauthn",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens-settings",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/piv",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/yubiotp",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/oath-tokens",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/ssh-user-ca",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp-settings",
       "methods": [
        "get"
       ]
@@ -9850,6 +11417,12 @@
       ]
      },
      {
+      "path": "/admin-api/wsfed/upload-metadata",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/saml11",
       "methods": [
        "get"
@@ -10144,6 +11717,24 @@
       ]
      },
      {
+      "path": "/admin-api/applications/issue-wstrust-decryption-key",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/applications/upload-wstrust-decryption-key",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/applications/remove-wstrust-decryption-key",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/applications/issue-software-statement",
       "methods": [
        "post"
@@ -10241,6 +11832,12 @@
      },
      {
       "path": "/admin-api/xacml/peps",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/pep-clusters",
       "methods": [
        "get"
       ]
@@ -10510,7 +12107,187 @@
       ]
      },
      {
+      "path": "/admin-api/xacml/sync-pep",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/xacml/issue-pep-certificate",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/issue-pep-credential",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-application",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/clear-pep-application",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-proxy",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/clear-pep-proxy",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-route-identity",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-settings",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/clear-pep-settings",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-listener",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-environment-tuning",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/remove-pep-listener",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/renew-pep-listener-certificate",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-route",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/remove-pep-route",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-route-application",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-route-authorization",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/generate-pep-route-policy",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/create-pep-cluster",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/delete-pep-cluster",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/add-pep-cluster-member",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/remove-pep-cluster-member",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-cluster-member",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-cluster-proxy",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-cluster-settings",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-cluster-route",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/remove-pep-cluster-route",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/generate-pep-cluster-route-policy",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-cluster-listener",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/remove-pep-cluster-listener",
       "methods": [
        "post"
       ]
@@ -10630,6 +12407,12 @@
       ]
      },
      {
+      "path": "/admin-api/mdoc-iaca",
+      "methods": [
+       "get"
+      ]
+     },
+     {
       "path": "/admin-api/pki",
       "methods": [
        "get"
@@ -10667,6 +12450,60 @@
      },
      {
       "path": "/admin-api/pki/trust/set-row",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/truststores",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/truststores/show",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/truststores/create",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/truststores/delete",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/truststores/add",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/truststores/remove",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/truststores/assign",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/truststores/unassign",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/truststores/set-keys",
       "methods": [
        "post"
       ]
@@ -10768,6 +12605,12 @@
       ]
      },
      {
+      "path": "/admin-api/pki/rekey-ca-into-hsm",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/pki/revoke-certificate",
       "methods": [
        "post"
@@ -10813,6 +12656,12 @@
       "path": "/admin-api/tls/trust/remove",
       "methods": [
        "post"
+      ]
+     },
+     {
+      "path": "/admin-api/tls/key-exchange",
+      "methods": [
+       "get"
       ]
      },
      {
@@ -11020,6 +12869,12 @@
       ]
      },
      {
+      "path": "/admin-api/roles/new",
+      "methods": [
+       "get"
+      ]
+     },
+     {
       "path": "/admin-api/roles",
       "methods": [
        "get"
@@ -11027,6 +12882,12 @@
      },
      {
       "path": "/admin-api/roles/preview",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/roles/eligibility",
       "methods": [
        "get"
       ]
@@ -11098,6 +12959,24 @@
       ]
      },
      {
+      "path": "/admin-api/roles/set-membership-mode",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/roles/set-selection",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/roles/set-eligibility-policy",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/ownership",
       "methods": [
        "get"
@@ -11107,6 +12986,12 @@
       "path": "/admin-api/ownership/set-protected",
       "methods": [
        "post"
+      ]
+     },
+     {
+      "path": "/admin-api/policies/new",
+      "methods": [
+       "get"
       ]
      },
      {
@@ -11704,6 +13589,12 @@
       ]
      },
      {
+      "path": "/admin-api/attribute-sources/new",
+      "methods": [
+       "get"
+      ]
+     },
+     {
       "path": "/admin-api/attribute-sources/add-source",
       "methods": [
        "post"
@@ -11741,6 +13632,12 @@
      },
      {
       "path": "/admin-api/secret-destinations",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/secret-destinations/new",
       "methods": [
        "get"
       ]
@@ -11944,6 +13841,192 @@
       ]
      },
      {
+      "path": "/admin-api/hardware-tokens",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/oath",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/lost",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/import-pskc",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/assign-oath",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/remove-oath",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/import-yubiotp",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/assign-yubiotp",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/remove-yubiotp",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/ykval-client-add",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/ykval-client-remove",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/enrol-piv",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/recover-key",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/revoke-ssh",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/issue-ssh",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/yubiotp",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/ssh-certificates",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/escrowed",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/registration/pending",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/registration/approve",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/registration/reject",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/registration/links",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/registration/links/revoke",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp/challenge",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp/register",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp/remove",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp/publish",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp/withdraw",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp/mail-encryption",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp/smime",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/audit-export",
       "methods": [
        "get"
@@ -12005,6 +14088,54 @@
      },
      {
       "path": "/admin-api/branding/remove-logo",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/conditional-access",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/conditional-access/save",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/conditional-access/remove",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/conditional-access/import",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/conditional-access/export",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/conditional-access/simulate",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/conditional-access/history",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/conditional-access/clear",
       "methods": [
        "post"
       ]
@@ -12131,7 +14262,8 @@
           "admin:write": "Change anything this API can change (every other method), except a security change.",
           "admin:security": "A security change, in place of admin:write: a Directory → Policies policy saved, reset or acted on, a policy named on an application, group or person, the Security Administrator's role granted or revoked, and the account of a person who holds it. Issued only to a subject holding SECURITY_ADMIN.",
           "admin:console": "The admin console's own operations, under /admin-api/console (#454). Issued only to the console's client, sts-admin-console, through the ADMIN_CONSOLE role it confers.",
-          "device:compliance": "Report device compliance through POST /admin-api/device-compliance, and nothing else — the scope an MDM or posture feed holds (#164). Issued only to a client that declares it."
+          "device:compliance": "Report device compliance through POST /admin-api/device-compliance, and nothing else — the scope an MDM or posture feed holds (#164). Issued only to a client that declares it.",
+          "xacml:pep-audit": "Push a remote PEP's decision records through POST /admin-api/pep-audit, and nothing else. Issued to the PEP's own RFC 7523 self-assertion through sts-remote-pep, only while its entry is in the remote PEPs' group (REMOTE_PEPS)."
          }
         }
        }
@@ -12167,7 +14299,15 @@
       "description": "What this API is, its document, and the explorer that calls it."
      },
      {
+      "name": "Transactions",
+      "description": "Transaction identifiers: create one, read it, revoke it, and the two probes that redeem one."
+     },
+     {
       "name": "Shared Signals",
+      "description": ""
+     },
+     {
+      "name": "Directory",
       "description": ""
      },
      {
@@ -12180,6 +14320,10 @@
      },
      {
       "name": "Devices",
+      "description": ""
+     },
+     {
+      "name": "XACML",
       "description": ""
      },
      {
@@ -12249,6 +14393,14 @@
      {
       "name": "WebAuthn",
       "description": ""
+     },
+     {
+      "name": "Hardware tokens",
+      "description": "The settings of the hardware-token mechanisms (#2049): the token register's hardware claims, PIV, YubiKey OTP, OATH tokens and the SSH user CA, one page each. The registers themselves are under Directory."
+     },
+     {
+      "name": "OpenPGP",
+      "description": "The OpenPGP settings (#2049): the algorithms a registered key may use, the post-quantum rules, the registration challenge and the Web Key Directory. A person's key is under Directory."
      },
      {
       "name": "Kerberos",
@@ -12323,10 +14475,6 @@
       "description": ""
      },
      {
-      "name": "XACML",
-      "description": ""
-     },
-     {
       "name": "GNAP",
       "description": "The Grant Negotiation and Authorization Protocol (RFC 9635) and its resource server connections (RFC 9767): the authorization server of this realm, what the applications using it have done, and the two things an operator does to its state by hand."
      },
@@ -12387,10 +14535,6 @@
       "description": ""
      },
      {
-      "name": "Directory",
-      "description": ""
-     },
-     {
       "name": "UMA",
       "description": ""
      },
@@ -12405,6 +14549,36 @@
       "path": "/admin-api",
       "methods": [
        "get"
+      ]
+     },
+     {
+      "path": "/admin-api/transactions",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/transactions/status",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/transactions/revoke",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/transactions/probe",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/transactions/probe-navigation",
+      "methods": [
+       "post"
       ]
      },
      {
@@ -12504,7 +14678,25 @@
       ]
      },
      {
+      "path": "/admin-api/csp-reports",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/account-review",
+      "methods": [
+       "get"
+      ]
+     },
+     {
       "path": "/admin-api/malware-scanning",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/portal-pages",
       "methods": [
        "get"
       ]
@@ -12666,6 +14858,12 @@
       ]
      },
      {
+      "path": "/admin-api/devices/new",
+      "methods": [
+       "get"
+      ]
+     },
+     {
       "path": "/admin-api/devices",
       "methods": [
        "get"
@@ -12715,6 +14913,12 @@
      },
      {
       "path": "/admin-api/device-compliance",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/pep-audit",
       "methods": [
        "post"
       ]
@@ -12924,6 +15128,18 @@
       ]
      },
      {
+      "path": "/admin-api/users/clear-hotp",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/users/clear-yubi",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/users/clear-backup-codes",
       "methods": [
        "post"
@@ -12949,6 +15165,12 @@
      },
      {
       "path": "/admin-api/users/set-pseudonyms",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/users/set-localized-claims",
       "methods": [
        "post"
       ]
@@ -13086,6 +15308,12 @@
       ]
      },
      {
+      "path": "/admin-api/users/delete",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/users/export-ldif",
       "methods": [
        "post"
@@ -13105,6 +15333,18 @@
      },
      {
       "path": "/admin-api/users/revoke-signing-certificate",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/users/issue-tls-client-certificate",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/users/revoke-tls-client-certificate",
       "methods": [
        "post"
       ]
@@ -13218,6 +15458,12 @@
       ]
      },
      {
+      "path": "/admin-api/users/import-u2f-key",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/users/begin-passkey-enrolment",
       "methods": [
        "post"
@@ -13285,6 +15531,12 @@
      },
      {
       "path": "/admin-api/groups",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/groups/new",
       "methods": [
        "get"
       ]
@@ -13398,6 +15650,30 @@
       ]
      },
      {
+      "path": "/admin-api/approvals",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/approvals/approve",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/approvals/refuse",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/approvals/withdraw",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/mfa",
       "methods": [
        "get"
@@ -13417,6 +15693,18 @@
      },
      {
       "path": "/admin-api/mfa/clear-email-factor",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/mfa/clear-hotp",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/mfa/clear-yubi",
       "methods": [
        "post"
       ]
@@ -13603,6 +15891,42 @@
      },
      {
       "path": "/admin-api/webauthn",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens-settings",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/piv",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/yubiotp",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/oath-tokens",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/ssh-user-ca",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp-settings",
       "methods": [
        "get"
       ]
@@ -14214,6 +16538,12 @@
       ]
      },
      {
+      "path": "/admin-api/wsfed/upload-metadata",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/saml11",
       "methods": [
        "get"
@@ -14508,6 +16838,24 @@
       ]
      },
      {
+      "path": "/admin-api/applications/issue-wstrust-decryption-key",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/applications/upload-wstrust-decryption-key",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/applications/remove-wstrust-decryption-key",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/applications/issue-software-statement",
       "methods": [
        "post"
@@ -14605,6 +16953,12 @@
      },
      {
       "path": "/admin-api/xacml/peps",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/pep-clusters",
       "methods": [
        "get"
       ]
@@ -14874,7 +17228,187 @@
       ]
      },
      {
+      "path": "/admin-api/xacml/sync-pep",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/xacml/issue-pep-certificate",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/issue-pep-credential",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-application",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/clear-pep-application",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-proxy",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/clear-pep-proxy",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-route-identity",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-settings",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/clear-pep-settings",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-listener",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-environment-tuning",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/remove-pep-listener",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/renew-pep-listener-certificate",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-route",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/remove-pep-route",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-route-application",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-route-authorization",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/generate-pep-route-policy",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/create-pep-cluster",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/delete-pep-cluster",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/add-pep-cluster-member",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/remove-pep-cluster-member",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-cluster-member",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-cluster-proxy",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-cluster-settings",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-cluster-route",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/remove-pep-cluster-route",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/generate-pep-cluster-route-policy",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/set-pep-cluster-listener",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/xacml/remove-pep-cluster-listener",
       "methods": [
        "post"
       ]
@@ -14994,6 +17528,12 @@
       ]
      },
      {
+      "path": "/admin-api/mdoc-iaca",
+      "methods": [
+       "get"
+      ]
+     },
+     {
       "path": "/admin-api/pki",
       "methods": [
        "get"
@@ -15031,6 +17571,60 @@
      },
      {
       "path": "/admin-api/pki/trust/set-row",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/truststores",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/truststores/show",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/truststores/create",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/truststores/delete",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/truststores/add",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/truststores/remove",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/truststores/assign",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/truststores/unassign",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/truststores/set-keys",
       "methods": [
        "post"
       ]
@@ -15132,6 +17726,12 @@
       ]
      },
      {
+      "path": "/admin-api/pki/rekey-ca-into-hsm",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/pki/revoke-certificate",
       "methods": [
        "post"
@@ -15177,6 +17777,12 @@
       "path": "/admin-api/tls/trust/remove",
       "methods": [
        "post"
+      ]
+     },
+     {
+      "path": "/admin-api/tls/key-exchange",
+      "methods": [
+       "get"
       ]
      },
      {
@@ -15384,6 +17990,12 @@
       ]
      },
      {
+      "path": "/admin-api/roles/new",
+      "methods": [
+       "get"
+      ]
+     },
+     {
       "path": "/admin-api/roles",
       "methods": [
        "get"
@@ -15391,6 +18003,12 @@
      },
      {
       "path": "/admin-api/roles/preview",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/roles/eligibility",
       "methods": [
        "get"
       ]
@@ -15462,6 +18080,24 @@
       ]
      },
      {
+      "path": "/admin-api/roles/set-membership-mode",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/roles/set-selection",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/roles/set-eligibility-policy",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/ownership",
       "methods": [
        "get"
@@ -15471,6 +18107,12 @@
       "path": "/admin-api/ownership/set-protected",
       "methods": [
        "post"
+      ]
+     },
+     {
+      "path": "/admin-api/policies/new",
+      "methods": [
+       "get"
       ]
      },
      {
@@ -16068,6 +18710,12 @@
       ]
      },
      {
+      "path": "/admin-api/attribute-sources/new",
+      "methods": [
+       "get"
+      ]
+     },
+     {
       "path": "/admin-api/attribute-sources/add-source",
       "methods": [
        "post"
@@ -16105,6 +18753,12 @@
      },
      {
       "path": "/admin-api/secret-destinations",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/secret-destinations/new",
       "methods": [
        "get"
       ]
@@ -16308,6 +18962,192 @@
       ]
      },
      {
+      "path": "/admin-api/hardware-tokens",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/oath",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/lost",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/import-pskc",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/assign-oath",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/remove-oath",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/import-yubiotp",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/assign-yubiotp",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/remove-yubiotp",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/ykval-client-add",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/ykval-client-remove",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/enrol-piv",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/recover-key",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/revoke-ssh",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/issue-ssh",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/yubiotp",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/ssh-certificates",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/hardware-tokens/escrowed",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/registration/pending",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/registration/approve",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/registration/reject",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/registration/links",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/registration/links/revoke",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp/challenge",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp/register",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp/remove",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp/publish",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp/withdraw",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp/mail-encryption",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/openpgp/smime",
+      "methods": [
+       "post"
+      ]
+     },
+     {
       "path": "/admin-api/audit-export",
       "methods": [
        "get"
@@ -16369,6 +19209,54 @@
      },
      {
       "path": "/admin-api/branding/remove-logo",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/conditional-access",
+      "methods": [
+       "get"
+      ]
+     },
+     {
+      "path": "/admin-api/conditional-access/save",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/conditional-access/remove",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/conditional-access/import",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/conditional-access/export",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/conditional-access/simulate",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/conditional-access/history",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/conditional-access/clear",
       "methods": [
        "post"
       ]
@@ -16508,6 +19396,14 @@
       "description": "What this API is, its document, and the explorer that calls it."
      },
      {
+      "name": "PKI",
+      "description": ""
+     },
+     {
+      "name": "Directory",
+      "description": ""
+     },
+     {
       "name": "Delegation",
       "description": ""
      },
@@ -16517,10 +19413,6 @@
      },
      {
       "name": "Applications",
-      "description": ""
-     },
-     {
-      "name": "PKI",
       "description": ""
      }
     ],
@@ -16551,6 +19443,18 @@
      },
      {
       "path": "/admin-api/console/language",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/console/certificates/inspect",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/console/directory/reveal-value",
       "methods": [
        "post"
       ]
@@ -16671,7 +19575,8 @@
           "admin:write": "Change anything this API can change (every other method), except a security change.",
           "admin:security": "A security change, in place of admin:write: a Directory → Policies policy saved, reset or acted on, a policy named on an application, group or person, the Security Administrator's role granted or revoked, and the account of a person who holds it. Issued only to a subject holding SECURITY_ADMIN.",
           "admin:console": "The admin console's own operations, under /admin-api/console (#454). Issued only to the console's client, sts-admin-console, through the ADMIN_CONSOLE role it confers.",
-          "device:compliance": "Report device compliance through POST /admin-api/device-compliance, and nothing else — the scope an MDM or posture feed holds (#164). Issued only to a client that declares it."
+          "device:compliance": "Report device compliance through POST /admin-api/device-compliance, and nothing else — the scope an MDM or posture feed holds (#164). Issued only to a client that declares it.",
+          "xacml:pep-audit": "Push a remote PEP's decision records through POST /admin-api/pep-audit, and nothing else. Issued to the PEP's own RFC 7523 self-assertion through sts-remote-pep, only while its entry is in the remote PEPs' group (REMOTE_PEPS)."
          }
         }
        }
@@ -16707,6 +19612,14 @@
       "description": "What this API is, its document, and the explorer that calls it."
      },
      {
+      "name": "PKI",
+      "description": ""
+     },
+     {
+      "name": "Directory",
+      "description": ""
+     },
+     {
       "name": "Delegation",
       "description": ""
      },
@@ -16716,10 +19629,6 @@
      },
      {
       "name": "Applications",
-      "description": ""
-     },
-     {
-      "name": "PKI",
       "description": ""
      }
     ],
@@ -16739,6 +19648,18 @@
      },
      {
       "path": "/admin-api/console/language",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/console/certificates/inspect",
+      "methods": [
+       "post"
+      ]
+     },
+     {
+      "path": "/admin-api/console/directory/reveal-value",
       "methods": [
        "post"
       ]
@@ -16894,6 +19815,24 @@
    ],
    "labels": [
     "Configuration"
+   ]
+  },
+  {
+   "group": "Transactions",
+   "pages": [
+    "/admin/config"
+   ],
+   "labels": [
+    "Configuration"
+   ]
+  },
+  {
+   "group": "Self-service",
+   "pages": [
+    "/admin/registration"
+   ],
+   "labels": [
+    "Registration"
    ]
   },
   {
@@ -17104,6 +20043,33 @@
    ]
   },
   {
+   "group": "Portal pages",
+   "pages": [
+    "/admin/portal-pages"
+   ],
+   "labels": [
+    "Portal pages"
+   ]
+  },
+  {
+   "group": "CSP reports",
+   "pages": [
+    "/admin/csp-reports"
+   ],
+   "labels": [
+    "CSP reports"
+   ]
+  },
+  {
+   "group": "Account review",
+   "pages": [
+    "/admin/account-review"
+   ],
+   "labels": [
+    "Account review"
+   ]
+  },
+  {
    "group": "Listener: Main port",
    "pages": [
     "/admin/listeners"
@@ -17185,7 +20151,27 @@
    ]
   },
   {
+   "group": "Certificate sign-in",
+   "pages": [
+    "/admin/piv",
+    "/admin/listeners"
+   ],
+   "labels": [
+    "PIV",
+    "Listeners"
+   ]
+  },
+  {
    "group": "Custom listeners",
+   "pages": [
+    "/admin/listeners"
+   ],
+   "labels": [
+    "Listeners"
+   ]
+  },
+  {
+   "group": "Outbound TLS",
    "pages": [
     "/admin/listeners"
    ],
@@ -17502,6 +20488,60 @@
    ]
   },
   {
+   "group": "OpenPGP",
+   "pages": [
+    "/admin/openpgp-settings"
+   ],
+   "labels": [
+    "OpenPGP"
+   ]
+  },
+  {
+   "group": "Hardware tokens",
+   "pages": [
+    "/admin/hardware-tokens-settings"
+   ],
+   "labels": [
+    "Hardware tokens"
+   ]
+  },
+  {
+   "group": "PIV",
+   "pages": [
+    "/admin/piv"
+   ],
+   "labels": [
+    "PIV"
+   ]
+  },
+  {
+   "group": "YubiKey OTP",
+   "pages": [
+    "/admin/yubiotp"
+   ],
+   "labels": [
+    "YubiKey OTP"
+   ]
+  },
+  {
+   "group": "OATH tokens",
+   "pages": [
+    "/admin/oath-tokens"
+   ],
+   "labels": [
+    "OATH tokens"
+   ]
+  },
+  {
+   "group": "SSH user certificates",
+   "pages": [
+    "/admin/ssh-user-ca"
+   ],
+   "labels": [
+    "SSH user certificates"
+   ]
+  },
+  {
    "group": "Delegation",
    "pages": [
     "/admin/delegation-settings"
@@ -17537,7 +20577,8 @@
     "Web security",
     "Key material",
     "Signing algorithms",
-    "Reporting"
+    "Reporting",
+    "Transactions"
    ],
    "sharedWith": {}
   },
@@ -17624,6 +20665,50 @@
     ]
    }
   },
+  "/admin/hardware-tokens-settings": {
+   "groups": [
+    "Hardware tokens"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/piv": {
+   "groups": [
+    "PIV",
+    "Certificate sign-in"
+   ],
+   "sharedWith": {
+    "Certificate sign-in": [
+     {
+      "path": "/admin/listeners",
+      "label": "Listeners"
+     }
+    ]
+   }
+  },
+  "/admin/yubiotp": {
+   "groups": [
+    "YubiKey OTP"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/oath-tokens": {
+   "groups": [
+    "OATH tokens"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/ssh-user-ca": {
+   "groups": [
+    "SSH user certificates"
+   ],
+   "sharedWith": {}
+  },
+  "/admin/openpgp-settings": {
+   "groups": [
+    "OpenPGP"
+   ],
+   "sharedWith": {}
+  },
   "/admin/kerberos": {
    "groups": [
     "Kerberos"
@@ -17683,21 +20768,31 @@
   "/admin/totp",
   "/admin/backup-codes",
   "/admin/webauthn",
+  "/admin/hardware-tokens-settings",
+  "/admin/piv",
+  "/admin/yubiotp",
+  "/admin/oath-tokens",
   "/admin/device-registration",
   "/admin/kerberos",
   "/admin/ldap",
   "/admin/wstrust",
   "/admin/wsfed",
   "/admin/pki",
+  "/admin/ssh-user-ca",
+  "/admin/openpgp-settings",
   "/admin/cert-issuance",
   "/admin/tls",
   "/admin/pki/trust",
   "/admin/tls/trust",
   "/admin/users",
+  "/admin/registration",
   "/admin/groups",
   "/admin/roles",
   "/admin/applications",
   "/admin/devices",
+  "/admin/account-review",
+  "/admin/hardware-tokens",
+  "/admin/openpgp",
   "/admin/attribute-sources",
   "/admin/secret-destinations",
   "/admin/post-login-activities",
@@ -17716,6 +20811,7 @@
   "/admin/tokens",
   "/admin/used-assertions",
   "/admin/delegation",
+  "/admin/ssf/overview",
   "/admin/caep-sessions",
   "/admin/risc-accounts",
   "/admin/signals",
@@ -17725,6 +20821,7 @@
   "/admin/consent",
   "/admin/grants",
   "/admin/xacml/monitor",
+  "/admin/xacml/pep/monitor",
   "/admin/gnap/monitor",
   "/admin/acme/monitor",
   "/admin/est/monitor",
@@ -17741,6 +20838,7 @@
   "/admin/worker-pools",
   "/admin/node-health",
   "/admin/tls-connection",
+  "/admin/csp-reports",
   "/admin/scheduler",
   "/admin/devices/monitor",
   "/admin/service-accounts",
@@ -17754,6 +20852,7 @@
   "/admin/realms",
   "/admin/config-dump",
   "/admin/config",
+  "/admin/portal-pages",
   "/admin/mode",
   "/admin/persistence",
   "/admin/cluster",
@@ -17764,6 +20863,7 @@
   "/admin/broadcast",
   "/admin/sign-in-appearance",
   "/admin/rbac",
+  "/admin/approvals",
   "/admin/debugger",
   "/admin/sts-metadata",
   "/admin/api-explorer",
@@ -17788,6 +20888,7 @@
    "cards": [
     "WebAuthn / CTAP",
     "One-time passwords (TOTP)",
+    "Yubico OTP",
     "Recovery codes",
     "Email codes and links",
     "Device Bound Session Credentials"
@@ -17803,6 +20904,15 @@
     "SAML 1.1"
    ],
    "note": "Its own entityID and providerID (seeded distinct when the realm is created), its own signing key, request state, artifacts and per-service-provider metadata — whose URL therefore carries the realm as well as the SP digest. The SERVICE PROVIDER ENTRIES are per realm, for the reason the OAuth clients are: they are applications in the realm's own directory."
+  },
+  {
+   "family": "OpenPGP and the Web Key Directory",
+   "state": "full",
+   "by": "path",
+   "cards": [
+    "OpenPGP"
+   ],
+   "note": "A person's OpenPGP key is on their entry in the realm's own directory, its registration challenge is the realm's, and the Web Key Directory answers for the realm's own mail domains (openpgp.wkdDomains, or its DNS domain) with keys of its own people. A WKD client knows a domain and never a realm path, so a request with no realm segment is answered by the realm that serves its domain, the default realm first."
   },
   {
    "family": "WS-Trust",
@@ -18115,6 +21225,26 @@
      "blurb": "Security keys &mdash; W3C WebAuthn Level 3 over FIDO CTAP2 &mdash; as a second factor OR as the only credential on an account, the settings behind the ceremony, and what is done with an authenticator's attestation statement. <strong>There were none of these until 2026-09-10</strong>: the RP name, the algorithms offered, the user verification requirement, the attestation conveyance and the timeout were literals in a string, and this service said there was nothing an operator could usefully turn &mdash; which was true of the cryptography and false of the ceremony. One of them is ENFORCED and the rest are requests: user verification is checked against a flag inside the bytes the authenticator signed, and nothing signed says what the browser was asked about attestation, the resident key or the attachment. Who holds a key is on that person's row under <a href=\"/admin/users\">Users</a>."
     },
     {
+     "path": "/admin/hardware-tokens-settings",
+     "label": "Hardware tokens",
+     "blurb": "What a hardware-token register is and what a token proves: a serial recorded only from the token's own attestation (FIDO enterprise attestation, a YubiKey PIV attestation), the evidence that earns <code>amr hwk</code> and <code>pkinit-hardware</code>, the token facts XACML reads, and retiring a lost token's credentials. The <code>hardwareTokens.*</code> setting. The tokens themselves are Directory → Hardware tokens."
+    },
+    {
+     "path": "/admin/piv",
+     "label": "PIV",
+     "blurb": "PIV and CAC smart cards (FIPS 201, NIST SP 800-73): the YubiKey PIV attestation a slot certificate is issued against, the PIN and touch policies an attested key must hold, whether a card-authentication (9e) certificate signs in, key-management escrow, and outside issuers mapped by card UUID. Every <code>piv.*</code> setting."
+    },
+    {
+     "path": "/admin/yubiotp",
+     "label": "YubiKey OTP",
+     "blurb": "Yubico OTP, checked by this service with the AES key it holds: whether a slot may be enrolled, assigned or claimed, whether the YK-VAL 2.0 verify endpoint answers, and whether a plaintext seed file may be imported. Every <code>yubiotp.*</code> setting."
+    },
+    {
+     "path": "/admin/oath-tokens",
+     "label": "OATH tokens",
+     "blurb": "A vendor's HOTP and TOTP tokens, imported from its PSKC seed file (RFC 6030), assigned by serial or claimed by the person holding one, and checked at the one-time-code step (RFC 4226). The <code>hotp.*</code> and <code>pskc.*</code> settings; the imported tokens are Directory → Hardware tokens."
+    },
+    {
      "path": "/admin/device-registration",
      "label": "Device registration",
      "blurb": "How a phone, a computer or a host comes to be in this realm's device register and how it is recognised again: each enrolment method and whether it is built, the kinds of key a device is known by, what attestation means here, and every <code>devices.*</code> setting &mdash; how many devices a person or an application may own and how many keys one device may hold."
@@ -18143,6 +21273,16 @@
      "path": "/admin/pki",
      "label": "PKI",
      "blurb": "A <strong>certificate authority this service maintains for this trust realm</strong> — Root CA, Intermediate CA, Issuing CA — and the signing key pairs it issues from the bottom of it to applications. It exists for <strong>RFC 7521 and RFC 7523</strong>: an application authenticates at the token endpoint, or presents an authorization grant, with a signed assertion instead of a shared secret, and a signing key nobody vouched for is a key an operator has to move by hand. All three tiers are built in one act or none is — a half-built hierarchy is exactly the state in which somebody issues a certificate that verifies here and nowhere else. ONE ROOT CA FOR THE SERVICE, an Intermediate CA per realm and per the process, and an Issuing CA under each for every use case — so one anchor covers every key this service holds. It was a Root PER REALM until 2026-09-11, on the argument that a CA shared across realms would be one authority vouching for several identity services. Every authority on it signs a CRL and answers OCSP, and a certificate replaced or rotated goes on its issuer's list as superseded without anybody asking — but this service CONSULTS no list of its own or anybody else's, so a certificate revoked here still authenticates here. Taking a key pair off an application is a third thing again: it stops this service ACCEPTING what that key signs and puts nothing on any list. The encoder is the parent project's own PKI code, vendored byte-identical, so a certificate issued here and one issued on its PKI / X.509 page are built by one encoder."
+    },
+    {
+     "path": "/admin/ssh-user-ca",
+     "label": "SSH user certificates",
+     "blurb": "The realm's OpenSSH user certificate authority: the public key a server trusts (TrustedUserCAKeys), its revocation list, the algorithms it signs in, how long a certificate lives with and without hardware evidence, its extensions and principals: every <code>pki.ssh*</code> setting."
+    },
+    {
+     "path": "/admin/openpgp-settings",
+     "label": "OpenPGP",
+     "blurb": "OpenPGP keys (RFC 9580, and RFC 9980's post-quantum composites) registered by signing a challenge, published in the Web Key Directory, and used with S/MIME (RFC 8551) to encrypt a person's mail: the algorithms accepted, the post-quantum rules, the challenge, and the Web Key Directory's switch and domains. Every <code>openpgp.*</code> setting."
     },
     {
      "path": "/admin/cert-issuance",
@@ -18176,6 +21316,11 @@
      "blurb": "Every userid this service has been given as part of an interaction that SUCCEEDED, across all sixteen protocol families, with what each one holds. Click a name for the sessions they are signed in on, the tokens issued on each of those sessions, and the assertions, tickets and credentials issued to them. It also lists the subjects that were never here at all — an exchanged token names one, so does a WS-Trust <code>OnBehalfOf</code> and a Kerberos S4U request — and says so on the row. <strong>A person can be created here ahead of their first sign-in</strong>: the Create box on this page opens <em>New user</em>, where every attribute a person in this directory may carry is a field, only the username is required, a box left empty records NO VALUE, and somebody is given a way IN — a password you type, one generated and shown once, or a single-use activation link shown once at which they choose a password or a security key for themselves. The invented person this console used to create without asking is a button there rather than the default. Nobody is ever removed."
     },
     {
+     "path": "/admin/registration",
+     "label": "Registration",
+     "blurb": "People who registered themselves and are still pending or inactive, and the settings that decide whether anybody may. Approve or reject from here. A pending person is not a disabled account."
+    },
+    {
      "path": "/admin/groups",
      "label": "Groups",
      "blurb": "Every group in the embedded LDAP directory, with how many of its members name an entry that is actually there. Click one for every attribute it holds and everybody in it, each member linked back to their row on Users. It reports the DIRECTORY rather than what this service has issued, and the one thing to know about it is that <strong>a group here grants nothing</strong>: no endpoint reads one and nothing decides anything on one. A token can CARRY one — see <code>groups.claim</code> — which is a different sentence. The two named on <a href=\"/admin/rbac\">Admin roles</a> are the exception and grant exactly one thing: this console."
@@ -18194,6 +21339,21 @@
      "path": "/admin/devices",
      "label": "Devices",
      "blurb": "Every phone, computer and host this realm knows, each owned by ONE person or ONE application: the applications that used it, the keys it is recognised by (a certificate, a JWK or DPoP key, a linked WebAuthn credential, and the Native SSO secret), whether it is attested or self-asserted, its compliance, and when it was last used. Click one to edit it, add or remove a key, give it to another owner or remove it; register one by hand at the foot of the list."
+    },
+    {
+     "path": "/admin/account-review",
+     "label": "Account review",
+     "blurb": "The people of this realm who have not signed in for account.dormantAfterDays and the accounts disabled for more than account.disabledReviewAfterDays, a page at a time, each with when it was last seen. Listing deletes nobody; an optional job, off by default, deletes what has stayed listed for account.deleteDormantAfterDays more."
+    },
+    {
+     "path": "/admin/hardware-tokens",
+     "label": "Hardware tokens",
+     "blurb": "Every physical security key and smart card this realm has recorded, each from its own attestation (a self-declared serial is never recorded): its vendor, serial and model, who holds it, and the passkeys and certificates on it. Report one lost to retire every credential on it at once."
+    },
+    {
+     "path": "/admin/openpgp",
+     "label": "OpenPGP keys",
+     "blurb": "One person's OpenPGP key, registered by signing a challenge with it (gpg --clearsign; on a YubiKey the card signs), its publication in the Web Key Directory, their S/MIME certificate and how their mail is encrypted. Issue a challenge for them, register what they signed, or remove the key."
     },
     {
      "path": "/admin/attribute-sources",
@@ -18302,6 +21462,11 @@
      "what": "What this service has said about sessions and accounts, what its own console has been told, and what it could not deliver — in the realm being read.",
      "items": [
       {
+       "path": "/admin/ssf/overview",
+       "label": "Overview",
+       "blurb": "What this realm's Shared Signals transmitter has done, counted: its streams, how many are enabled, the events they delivered and the deliveries refused, what is waiting, the dead streams and dead letters &mdash; and for each vocabulary, CAEP and RISC, what it tracks, its event types, the events it sent and the acts that send one on their own. The streams themselves, their controls and the settings are at <a href=\"/admin/ssf\">Protocols &rarr; Shared Signals</a>."
+      },
+      {
        "path": "/admin/caep-sessions",
        "label": "CAEP sessions",
        "blurb": "One row per session this service has held, <strong>including the ones it no longer holds</strong>, with the CAEP state it is in &mdash; established, presented, revoked &mdash; its assurance level, its device compliance, its risk level, and a count of every CAEP event type sent about it. The register outliving the session is the point: the session store forgets one the moment it is signed out, so a row saying <code>revoked</code> is the only remaining evidence that it existed and was revoked. Beside it, which streams would take a CAEP event at all &mdash; because a count of zero almost always means nobody asked for that type, and SSF gives a receiver no other notice of that."
@@ -18347,6 +21512,11 @@
      "path": "/admin/xacml/monitor",
      "label": "XACML decisions",
      "blurb": "What authorization is actually DOING rather than how it is configured: how many decisions are being made, by which enforcement point, and how many of them are refusals. Every PEP is on it &mdash; the three EMBEDDED in this process and every REMOTE one that has registered &mdash; with its own figures. Two things it keeps apart on purpose: <strong>a decision is not an enforcement</strong>, because a deny-biased PEP refuses a NotApplicable that a permit-biased one allows and an undischargeable obligation turns a Permit into a refusal; and <strong>a remote PEP's numbers are reported by it</strong> rather than seen here, so the totals are given as here, remote and the sum. The counters are in memory and start with the process; the durable record of a refusal is the <a href=\"/admin/audit\">audit log</a>, and the policies these decisions are made with are under <a href=\"/admin/xacml\">Protocols</a>."
+    },
+    {
+     "path": "/admin/xacml/pep/monitor",
+     "label": "Remote PEPs",
+     "blurb": "What each remote PEP is serving rather than how it is configured: every listener's accepted, open and refused connections, its thread pool, the requests it has counted per path, and the process's memory. The figures are <strong>reported by the PEP</strong> on its heartbeat and are cumulative since that process started. A PEP that has not reported them yet says so. The listeners themselves are set under <a href=\"/admin/xacml\">Protocols</a>."
     },
     {
      "path": "/admin/gnap/monitor",
@@ -18435,6 +21605,11 @@
      "blurb": "What this service saw of the console's own request: the TLS version and cipher, the client certificate the connection presented &mdash; whether it verified against the truststore, what the identity gate makes of it and its revocation status &mdash; and every forwarding header with what was believed of it under <code>global.trustProxy</code> and <code>global.trustedProxies</code>, including the base URL every issuer is built from. It replaces the development pages <code>/tls</code> and <code>/tls/forwarded</code>, and answers in product mode. No control."
     },
     {
+     "path": "/admin/csp-reports",
+     "label": "CSP reports",
+     "blurb": "The Content Security Policy violations browsers reported for this realm's pages, counted by directive since this node's front process started, and where they are forwarded. <strong>The figures are this node's</strong>."
+    },
+    {
      "path": "/admin/scheduler",
      "label": "Scheduler",
      "blurb": "Every periodic job this service runs &mdash; the session-expiry sweep, the CRL directory refresh, and every job registered after them &mdash; with its schedule, its last run and how it ended, and the time to its next run as a duration and an absolute time in UTC by the database's clock. <strong>A cluster job runs once for the whole service</strong>, on the scheduler's leader, which the page names; a per-process job has a row per process. Admin Write may run a job now, and on a cluster may ask the leader to hand the scheduler to another node."
@@ -18506,6 +21681,11 @@
      "blurb": "Every setting this service has, grouped by the protocol it belongs to, with where each value came from: a runtime override set here, an environment variable, the appconfig file this process was started with, or the defaults that one is unioned on top of. Higher beats lower, and a setting with a value NOWHERE stops the service from starting rather than defaulting quietly. Like every writing page here, it writes the realm it is read IN."
     },
     {
+     "path": "/admin/portal-pages",
+     "label": "Portal pages",
+     "blurb": "Which pages of the user portal this realm shows. Off leaves a page out of the column, and a direct visit draws none of it, even when the person holds a credential that would otherwise keep the page. On does not bring back a page whose protocol is off."
+    },
+    {
      "path": "/admin/mode",
      "label": "Mode",
      "blurb": "What <code>global.mode</code> changes, and what is in force in this realm: every requirement with its development and product answers, every development-only setting with the value stored and the value in force — a product realm ignores a development-only value it still holds — and what product mode still does not check. Read from <code>common/mode.js</code>, the one place the two modes are told apart."
@@ -18556,6 +21736,11 @@
      "blurb": "Who holds the roles that grant this console — Admin Read, Admin Write and Security Administrator — granted and revoked here. They are ORDINARY GROUPS in the shared directory rather than a store of the console's own, so this page, <code>/admin-api</code>, an <code>ldapmodify</code> on 389 or 636 and a SCIM PATCH are four doors onto one membership — which is the point, since a role no test can grant is a role no test can exercise. Until the realm's bootstrap administrator first signs in, anybody who signs in holds the roles that account holds: all three in the default realm, and Admin Read and Admin Write in a trust realm."
     },
     {
+     "path": "/admin/approvals",
+     "label": "Pending approvals",
+     "blurb": "Administrator acts held for a second administrator while two-person approval (<code>admin.dualControl</code>, off by default) is on: deleting a realm, granting an administrator role, re-keying or revoking a CA, replacing a trust anchor, signing-key and key-encryption-key rotation. A second, different administrator holding the same authority approves or refuses each; its requester may withdraw it; it expires undecided."
+    },
+    {
      "path": "/admin/debugger",
      "label": "Protocol debugger",
      "blurb": "The identity protocol debugger this service can serve on a listener of its own: whether it is embedded, the port and origin it answers on, the api process it forwards /api to and what that process may dial, and its settings. It is signed in to through this service's own authorization server as <code>sts-debugger-ui</code>, one confidential client for the UI and its api, and the sign-in session admits console administrators and nobody else. There is no setting that opens it."
@@ -18583,7 +21768,7 @@
     {
      "path": "/admin/crypto-metadata",
      "label": "Cryptography",
-     "blurb": "What this service does when it SIGNS, VERIFIES, ENCRYPTS or DECRYPTS something — for every identity service it advertises, with the algorithms each really uses and the envelope each is wrapped in (JOSE, XMLDSIG and XML Encryption, WS-Security, COSE, X.509, Kerberos). Every algorithm table is READ FROM THE MODULE THAT PERFORMS THE ALGORITHM, the way Service metadata reads its endpoint list off the live router, so none of it can claim something this service does not do — and it reports drift against that page's own family list in both directions. It carries a POST-QUANTUM section whose headline is not the flattering one: the signatures are partly post-quantum and the key establishment is entirely classical. It publishes no private key and no secret."
+     "blurb": "What this service does when it SIGNS, VERIFIES, ENCRYPTS or DECRYPTS something — for every identity service it advertises, with the algorithms each really uses and the envelope each is wrapped in (JOSE, XMLDSIG and XML Encryption, WS-Security, COSE, X.509, Kerberos). Every algorithm table is READ FROM THE MODULE THAT PERFORMS THE ALGORITHM, the way Service metadata reads its endpoint list off the live router, so none of it can claim something this service does not do — and it reports drift against that page's own family list in both directions. It carries a POST-QUANTUM section whose headline is not the flattering one: the signatures are post-quantum where the realm's signature policy puts a post-quantum algorithm in force, read surface by surface, and the key establishment is post-quantum only where it is in force — TLS's ML-KEM hybrid groups by default, JWE and XML Encryption only where a party opts in — and classical elsewhere. It publishes no private key and no secret."
     }
    ]
   }
@@ -18607,21 +21792,31 @@
   "/admin/totp": "TOTP MFA",
   "/admin/backup-codes": "Recovery codes",
   "/admin/webauthn": "WebAuthn",
+  "/admin/hardware-tokens-settings": "Hardware tokens",
+  "/admin/piv": "PIV",
+  "/admin/yubiotp": "YubiKey OTP",
+  "/admin/oath-tokens": "OATH tokens",
   "/admin/device-registration": "Device registration",
   "/admin/kerberos": "Kerberos",
   "/admin/ldap": "LDAP / LDAPS",
   "/admin/wstrust": "WS-Trust",
   "/admin/wsfed": "WS-Federation",
   "/admin/pki": "PKI",
+  "/admin/ssh-user-ca": "SSH user certificates",
+  "/admin/openpgp-settings": "OpenPGP",
   "/admin/cert-issuance": "Cert issuance",
   "/admin/tls": "TLS / mutual TLS",
   "/admin/pki/trust": "PKI trust",
   "/admin/tls/trust": "Client-certificate truststore",
   "/admin/users": "Users",
+  "/admin/registration": "Registration",
   "/admin/groups": "Groups",
   "/admin/roles": "Roles",
   "/admin/applications": "Applications",
   "/admin/devices": "Devices",
+  "/admin/account-review": "Account review",
+  "/admin/hardware-tokens": "Hardware tokens",
+  "/admin/openpgp": "OpenPGP keys",
   "/admin/attribute-sources": "Attribute sources",
   "/admin/secret-destinations": "Secret destinations",
   "/admin/post-login-activities": "Post-login activities",
@@ -18640,6 +21835,7 @@
   "/admin/tokens": "Tokens",
   "/admin/used-assertions": "Used assertions",
   "/admin/delegation": "Delegation",
+  "/admin/ssf/overview": "Overview",
   "/admin/caep-sessions": "CAEP sessions",
   "/admin/risc-accounts": "RISC accounts",
   "/admin/signals": "Signals received",
@@ -18649,6 +21845,7 @@
   "/admin/consent": "Consent",
   "/admin/grants": "Grants",
   "/admin/xacml/monitor": "XACML decisions",
+  "/admin/xacml/pep/monitor": "Remote PEPs",
   "/admin/gnap/monitor": "GNAP grants",
   "/admin/acme/monitor": "ACME enrollments",
   "/admin/est/monitor": "EST enrollments",
@@ -18665,6 +21862,7 @@
   "/admin/worker-pools": "Worker pools",
   "/admin/node-health": "Node health",
   "/admin/tls-connection": "TLS connection",
+  "/admin/csp-reports": "CSP reports",
   "/admin/scheduler": "Scheduler",
   "/admin/devices/monitor": "Devices",
   "/admin/service-accounts": "Service accounts",
@@ -18678,6 +21876,7 @@
   "/admin/realms": "Trust realms",
   "/admin/config-dump": "Configuration dump",
   "/admin/config": "Configuration",
+  "/admin/portal-pages": "Portal pages",
   "/admin/mode": "Mode",
   "/admin/persistence": "Persistence",
   "/admin/cluster": "Cluster",
@@ -18688,6 +21887,7 @@
   "/admin/broadcast": "Broadcast Announcement",
   "/admin/sign-in-appearance": "Sign-in appearance",
   "/admin/rbac": "Admin roles",
+  "/admin/approvals": "Pending approvals",
   "/admin/debugger": "Protocol debugger",
   "/admin/sts-metadata": "Service metadata",
   "/admin/api-explorer": "API explorer",
@@ -18714,6 +21914,7 @@
   "global.mode",
   "global.trustProxy",
   "global.publicBaseUrl",
+  "global.mtlsBaseUrl",
   "pki.revocationCrlIssuersFile",
   "pki.revocationLdapCaFile",
   "pki.revocationHttpsCaFile",
@@ -19117,14 +22318,22 @@
    "code-signing",
    "email",
    "timestamping",
-   "smartcard-logon"
+   "smartcard-logon",
+   "piv-auth",
+   "piv-sign",
+   "piv-key-management",
+   "piv-card-auth"
   ],
   "deviceProfile": "device",
   "profileNeeds": {
    "tls-server": "at least one dNSName or iPAddress registered on the entry",
    "tls-server-client": "at least one dNSName or iPAddress registered on the entry",
    "email": "a person entry with a mail attribute (the rfc822Name)",
-   "smartcard-logon": "a person entry with userPrincipalName or mail (the UPN otherName)"
+   "smartcard-logon": "a person entry with userPrincipalName or mail (the UPN otherName)",
+   "piv-auth": "a person entry (the id-pkinit-san; the UPN otherName when it has a userPrincipalName)",
+   "piv-sign": "a person entry with a mail attribute (the rfc822Name)",
+   "piv-key-management": "a person entry with a mail attribute (the rfc822Name)",
+   "piv-card-auth": "a person entry"
   },
   "refusedProfiles": [
    {
@@ -19183,7 +22392,11 @@
     "code-signing": "A code-signing certificate (codeSigning) naming the entry.",
     "email": "An S/MIME certificate (emailProtection) for the person's own mail address.",
     "timestamping": "A time-stamping authority certificate (timeStamping).",
-    "smartcard-logon": "A smartcard logon certificate carrying the person's user principal name (userPrincipalName, else mail)."
+    "smartcard-logon": "A smartcard logon certificate carrying the person's user principal name (userPrincipalName, else mail).",
+    "piv-auth": "A PIV Authentication certificate for YubiKey slot 9a (clientAuth, id-pkinit-KPClientAuth, smart-card logon) naming the person's Kerberos principal.",
+    "piv-sign": "A PIV Digital Signature certificate for slot 9c (digitalSignature, nonRepudiation, emailProtection).",
+    "piv-key-management": "A PIV Key Management certificate for slot 9d (keyEncipherment, emailProtection) for the person's mail address.",
+    "piv-card-auth": "A PIV Card Authentication certificate for slot 9e, which works without a PIN and does not sign in by default."
    },
    "actions": [
     "create-eab",
@@ -19289,15 +22502,20 @@
     "mldsa65-rsa4096-pkcs15-sha512",
     "mldsa65-ecdsa-p256-sha512",
     "mldsa65-ecdsa-p384-sha512",
+    "mldsa65-ecdsa-brainpoolp256r1-sha512",
     "mldsa65-ed25519-sha512",
     "mldsa87-ecdsa-p384-sha512",
+    "mldsa87-ecdsa-brainpoolp384r1-sha512",
     "mldsa87-ed448-shake256",
     "mldsa87-rsa3072-pss-sha512",
     "mldsa87-rsa4096-pss-sha512",
     "mldsa87-ecdsa-p521-sha512",
     "ml-kem-512",
     "ml-kem-768",
-    "ml-kem-1024"
+    "ml-kem-1024",
+    "ml-kem-768-x25519",
+    "ml-kem-768-p256",
+    "ml-kem-1024-p384"
    ],
    "signatureAlgorithms": [
     {
@@ -19327,6 +22545,14 @@
     {
      "oid": "2.16.840.1.101.3.4.3.19",
      "name": "ML-DSA-87"
+    },
+    {
+     "oid": "1.3.6.1.5.5.7.6.49",
+     "name": "ML-DSA-87-ES384"
+    },
+    {
+     "oid": "1.3.6.1.5.5.7.6.46",
+     "name": "ML-DSA-65-ES384"
     }
    ]
   },
@@ -19568,97 +22794,109 @@
     },
     {
      "id": "mldsa44-rsa2048-pss-sha256",
-     "label": "MLDSA44-RSA2048-PSS-SHA256 (composite, draft)",
+     "label": "MLDSA44-RSA2048-PSS-SHA256 (composite)",
      "kind": "pqc",
      "tlsUsable": false
     },
     {
      "id": "mldsa44-rsa2048-pkcs15-sha256",
-     "label": "MLDSA44-RSA2048-PKCS15-SHA256 (composite, draft)",
+     "label": "MLDSA44-RSA2048-PKCS15-SHA256 (composite)",
      "kind": "pqc",
      "tlsUsable": false
     },
     {
      "id": "mldsa44-ed25519-sha512",
-     "label": "MLDSA44-Ed25519-SHA512 (composite, draft)",
+     "label": "MLDSA44-Ed25519-SHA512 (composite)",
      "kind": "pqc",
      "tlsUsable": false
     },
     {
      "id": "mldsa44-ecdsa-p256-sha256",
-     "label": "MLDSA44-ECDSA-P256-SHA256 (composite, draft)",
+     "label": "MLDSA44-ECDSA-P256-SHA256 (composite)",
      "kind": "pqc",
      "tlsUsable": false
     },
     {
      "id": "mldsa65-rsa3072-pss-sha512",
-     "label": "MLDSA65-RSA3072-PSS-SHA512 (composite, draft)",
+     "label": "MLDSA65-RSA3072-PSS-SHA512 (composite)",
      "kind": "pqc",
      "tlsUsable": false
     },
     {
      "id": "mldsa65-rsa3072-pkcs15-sha512",
-     "label": "MLDSA65-RSA3072-PKCS15-SHA512 (composite, draft)",
+     "label": "MLDSA65-RSA3072-PKCS15-SHA512 (composite)",
      "kind": "pqc",
      "tlsUsable": false
     },
     {
      "id": "mldsa65-rsa4096-pss-sha512",
-     "label": "MLDSA65-RSA4096-PSS-SHA512 (composite, draft)",
+     "label": "MLDSA65-RSA4096-PSS-SHA512 (composite)",
      "kind": "pqc",
      "tlsUsable": false
     },
     {
      "id": "mldsa65-rsa4096-pkcs15-sha512",
-     "label": "MLDSA65-RSA4096-PKCS15-SHA512 (composite, draft)",
+     "label": "MLDSA65-RSA4096-PKCS15-SHA512 (composite)",
      "kind": "pqc",
      "tlsUsable": false
     },
     {
      "id": "mldsa65-ecdsa-p256-sha512",
-     "label": "MLDSA65-ECDSA-P256-SHA512 (composite, draft)",
+     "label": "MLDSA65-ECDSA-P256-SHA512 (composite)",
      "kind": "pqc",
      "tlsUsable": false
     },
     {
      "id": "mldsa65-ecdsa-p384-sha512",
-     "label": "MLDSA65-ECDSA-P384-SHA512 (composite, draft)",
+     "label": "MLDSA65-ECDSA-P384-SHA512 (composite)",
+     "kind": "pqc",
+     "tlsUsable": false
+    },
+    {
+     "id": "mldsa65-ecdsa-brainpoolp256r1-sha512",
+     "label": "MLDSA65-ECDSA-brainpoolP256r1-SHA512 (composite)",
      "kind": "pqc",
      "tlsUsable": false
     },
     {
      "id": "mldsa65-ed25519-sha512",
-     "label": "MLDSA65-Ed25519-SHA512 (composite, draft)",
+     "label": "MLDSA65-Ed25519-SHA512 (composite)",
      "kind": "pqc",
      "tlsUsable": false
     },
     {
      "id": "mldsa87-ecdsa-p384-sha512",
-     "label": "MLDSA87-ECDSA-P384-SHA512 (composite, draft)",
+     "label": "MLDSA87-ECDSA-P384-SHA512 (composite)",
+     "kind": "pqc",
+     "tlsUsable": false
+    },
+    {
+     "id": "mldsa87-ecdsa-brainpoolp384r1-sha512",
+     "label": "MLDSA87-ECDSA-brainpoolP384r1-SHA512 (composite)",
      "kind": "pqc",
      "tlsUsable": false
     },
     {
      "id": "mldsa87-ed448-shake256",
-     "label": "MLDSA87-Ed448-SHAKE256 (composite, draft)",
+     "label": "MLDSA87-Ed448-SHAKE256 (composite)",
      "kind": "pqc",
      "tlsUsable": false
     },
     {
      "id": "mldsa87-rsa3072-pss-sha512",
-     "label": "MLDSA87-RSA3072-PSS-SHA512 (composite, draft)",
+     "label": "MLDSA87-RSA3072-PSS-SHA512 (composite)",
      "kind": "pqc",
      "tlsUsable": false
     },
     {
      "id": "mldsa87-rsa4096-pss-sha512",
-     "label": "MLDSA87-RSA4096-PSS-SHA512 (composite, draft)",
+     "label": "MLDSA87-RSA4096-PSS-SHA512 (composite)",
      "kind": "pqc",
      "tlsUsable": false
     },
     {
      "id": "mldsa87-ecdsa-p521-sha512",
-     "label": "MLDSA87-ECDSA-P521-SHA512 (composite, draft)",
+     "label": "MLDSA87-ECDSA-P521-SHA512 (composite)",
      "kind": "pqc",
      "tlsUsable": false
     },
@@ -19677,6 +22915,24 @@
     {
      "id": "ml-kem-1024",
      "label": "ML-KEM-1024 (key establishment)",
+     "kind": "pqc",
+     "tlsUsable": true
+    },
+    {
+     "id": "ml-kem-768-x25519",
+     "label": "MLKEM768-X25519 (composite key establishment — draft)",
+     "kind": "pqc",
+     "tlsUsable": true
+    },
+    {
+     "id": "ml-kem-768-p256",
+     "label": "MLKEM768-ECDH-P256 (composite key establishment — draft)",
+     "kind": "pqc",
+     "tlsUsable": true
+    },
+    {
+     "id": "ml-kem-1024-p384",
+     "label": "MLKEM1024-ECDH-P384 (composite key establishment — draft)",
      "kind": "pqc",
      "tlsUsable": true
     }
@@ -19821,6 +23077,7 @@
     "import-ca",
     "pin-key",
     "unpin-key",
+    "rekey-ca-into-hsm",
     "revoke-certificate",
     "release-hold"
    ],
@@ -21873,6 +25130,26 @@
     "simple": true,
     "takes": "text",
     "custom": false
+   },
+   {
+    "attribute": "stsPivCardUuid",
+    "label": "Outside PIV or CAC card UUIDs",
+    "group": "other",
+    "multi": true,
+    "example": "3f2b7c1e-9d4a-4e6b-8c2f-1a5d7e9b0c34",
+    "simple": false,
+    "takes": "text",
+    "custom": false
+   },
+   {
+    "attribute": "stsCertificateBinding",
+    "label": "Certificate sign-in bindings",
+    "group": "other",
+    "multi": true,
+    "example": "issuer-serial:5b0e8a1f3c9d2e7b4a6f1c8d3e9b2a7f5c1d8e3b9a2f7c4d1e8b3a9f2c7d4e1b:1a2b3c4d",
+    "simple": false,
+    "takes": "text",
+    "custom": false
    }
   ],
   "credentials": [
@@ -22548,6 +25825,28 @@
     "claim": "employee_status"
    },
    {
+    "name": "stsPivCardUuid",
+    "label": "Outside PIV or CAC card UUIDs",
+    "schema": "FIPS 201-3 card UUID (#1955)",
+    "multi": true,
+    "note": "",
+    "group": "other",
+    "example": "3f2b7c1e-9d4a-4e6b-8c2f-1a5d7e9b0c34",
+    "simple": false,
+    "claim": ""
+   },
+   {
+    "name": "stsCertificateBinding",
+    "label": "Certificate sign-in bindings",
+    "schema": "certificate binding (#2012)",
+    "multi": true,
+    "note": "",
+    "group": "other",
+    "example": "issuer-serial:5b0e8a1f3c9d2e7b4a6f1c8d3e9b2a7f5c1d8e3b9a2f7c4d1e8b3a9f2c7d4e1b:1a2b3c4d",
+    "simple": false,
+    "claim": ""
+   },
+   {
     "name": "mail",
     "label": "Email address",
     "schema": "RFC 4524 2.16",
@@ -22817,6 +26116,261 @@
    "settingsGroups": [
     "Second-factor requirement",
     "WebAuthn"
+   ]
+  },
+  "getHardwareTokensSettings": {
+   "page": "/admin/hardware-tokens-settings",
+   "title": "Hardware tokens",
+   "what": "A hardware-token register: the physical security keys and smart cards this realm recorded, and what a credential on one proves. A token is recorded only from its own attestation — a security key registered with FIDO enterprise attestation (W3C WebAuthn Level 3, CTAP 2.1), a certificate issued against a YubiKey PIV attestation, or a vendor's PSKC seed file (RFC 6030) when its token is assigned or claimed. A serial is never typed in: a self-declared serial would let anybody claim somebody else's key. The tokens themselves are Directory → Hardware tokens.",
+   "notes": [
+    "EVIDENCE AT SIGN-IN. RFC 8176's hwk and sc, and PKINIT's pkinit-hardware and pkinit-smartcard, are earned from recorded evidence. hardwareTokens.hardwareClaims below decides whether a PKINIT inference (a smart-card logon certificate whose key this service did not generate) and a passkey without trusted attestation still earn hwk: inference, the default, keeps the behaviour before #1955; evidence earns it from attestation only. A slot 9e (card authentication) key is never evidence.",
+    "XACML READS THE TOKEN. Every browser sign-in sends the token its credential is on as environment attributes — urn:sts:xacml:hardware-token-attested, -key, -vendor, -model, -evidence, -smart-card, -holder-matches, -status, the PIV PIN and touch policies, the firmware, the form factor and -fips — so a policy can require one, and the attested-hardware mechanism is asked again at every issuance.",
+    "A LOST TOKEN RETIRES EVERY CREDENTIAL ON IT AT ONCE. Reported lost by its holder on the portal or by an administrator, it stops counting as evidence; each passkey on it is removed, each certificate revoked for keyCompromise, each imported one-time-code secret taken off its holder, a CAEP credential-change sent and the sessions they started ended. A credential that could not be retired is named in the answer and stays live."
+   ],
+   "links": [
+    {
+     "href": "/admin/hardware-tokens",
+     "what": "the tokens, the OATH inventory, PIV enrolment, escrow and SSH certificates"
+    },
+    {
+     "href": "/admin/piv",
+     "what": "PIV"
+    },
+    {
+     "href": "/admin/yubiotp",
+     "what": "YubiKey OTP"
+    },
+    {
+     "href": "/admin/oath-tokens",
+     "what": "OATH tokens"
+    },
+    {
+     "href": "/admin/webauthn",
+     "what": "enterprise attestation"
+    },
+    {
+     "href": "/portal/tokens-and-keys#tk-hardware-tokens",
+     "what": "where a person sees their own"
+    }
+   ],
+   "leadHtml": "<strong>A hardware-token register: the physical security keys and smart cards this realm recorded, and what a credential on one proves.</strong> A token is recorded only from its own attestation — a security key registered with FIDO enterprise attestation (W3C WebAuthn Level 3, CTAP 2.1), a certificate issued against a YubiKey PIV attestation, or a vendor's PSKC seed file (RFC 6030) when its token is assigned or claimed. <strong>A serial is never typed in</strong>: a self-declared serial would let anybody claim somebody else's key. The tokens themselves are <a href=\"/admin/hardware-tokens\">Directory → Hardware tokens</a>.",
+   "alsoHtml": [
+    "<strong>EVIDENCE AT SIGN-IN.</strong> RFC 8176's <code>hwk</code> and <code>sc</code>, and PKINIT's <code>pkinit-hardware</code> and <code>pkinit-smartcard</code>, are earned from recorded evidence. <code>hardwareTokens.hardwareClaims</code> below decides whether a PKINIT inference (a smart-card logon certificate whose key this service did not generate) and a passkey without trusted attestation still earn <code>hwk</code>: <code>inference</code>, the default, keeps the behaviour before #1955; <code>evidence</code> earns it from attestation only. A slot 9e (card authentication) key is never evidence.",
+    "<strong>XACML READS THE TOKEN.</strong> Every browser sign-in sends the token its credential is on as environment attributes — <code>urn:sts:xacml:hardware-token-attested</code>, <code>-key</code>, <code>-vendor</code>, <code>-model</code>, <code>-evidence</code>, <code>-smart-card</code>, <code>-holder-matches</code>, <code>-status</code>, the PIV PIN and touch policies, the firmware, the form factor and <code>-fips</code> — so a policy can require one, and the <code>attested-hardware</code> mechanism is asked again at every issuance.",
+    "<strong>A LOST TOKEN RETIRES EVERY CREDENTIAL ON IT AT ONCE.</strong> Reported lost by its holder on the portal or by an administrator, it stops counting as evidence; each passkey on it is removed, each certificate revoked for <code>keyCompromise</code>, each imported one-time-code secret taken off its holder, a CAEP credential-change sent and the sessions they started ended. A credential that could not be retired is named in the answer and stays live."
+   ],
+   "settingsPage": "/admin/hardware-tokens-settings",
+   "settingsGroups": [
+    "Hardware tokens"
+   ]
+  },
+  "getPivSettings": {
+   "page": "/admin/piv",
+   "title": "PIV",
+   "what": "PIV and CAC smart cards — FIPS 201 and NIST SP 800-73 — and the YubiKey PIV attestation a slot certificate is issued against. A piv-auth (9a), piv-sign (9c), piv-key-management (9d) or piv-card-auth (9e) certificate carries the card's attestation as evidence when the request has one that verifies against Yubico's roots (or piv.attestationAnchors); the attested PIN and touch policies are held to the settings below. Issuing one is the PIV enrolment tab of Directory → Hardware tokens.",
+   "notes": [
+    "A card-authentication key works without a PIN, for physical access, so whether a piv-card-auth (9e) certificate signs anybody in — over TLS or at PKINIT — is the authentication policy's PIV card authentication key row (#2031), which follows piv.cardAuthSignIn only while the policy stores no value for it. It never earns hwk or sc.",
+    "Escrow is the one place this service keeps a card key. With piv.keyEscrow on, EST /serverkeygen for piv-key-management keeps the generated key sealed under the key-encryption key, so old mail can be decrypted after a card is lost; an escrowed key is never hardware evidence. Off, the default, that profile is refused there and the 9d key is generated on the card.",
+    "An outside PIV or CAC card is mapped by its FIPS 201 card UUID, never by a name. A client certificate an issuer in piv.externalIssuers issued, asserting a policy in piv.externalPolicyOids, signs in the one person whose stsPivCardUuid holds that UUID. No entry is created, and the CA must also be in a client truststore.",
+    "Setting up a smart-card sign-in. (1) Put the card's CA in the client truststore. (2) Add a certificate sign-in profile for it under Certificate sign-in below — the CA picked from the truststore, the purposes, the policy and how a card names its holder — and record each person's binding on their Credentials → Certificate sign-in tab (Directory → Users). (3) Decide revocation: certSignIn.requireRevocation below, and pki.revocationCheck on PKI. (4) To ask for the card on a listener of its own, turn on certSignIn.handoff, map the certificate-sign-in application to a custom listener whose clientAuth asks for a certificate, and stop the main port asking with tls.mainPortDisableOptionalClientCertificate (Listeners → Main port). (5) Allow the sign-in: the authentication policy's smart card row. The whole walk-through is Smart-card and certificate sign-in."
+   ],
+   "links": [
+    {
+     "href": "/admin/hardware-tokens",
+     "what": "PIV enrolment and escrowed keys"
+    },
+    {
+     "href": "/admin/hardware-tokens-settings",
+     "what": "hardware tokens"
+    },
+    {
+     "href": "/admin/tls/trust",
+     "what": "the client truststore"
+    },
+    {
+     "href": "/admin/pki",
+     "what": "revocation (pki.revocationCheck) and the certificate authority that issues them"
+    },
+    {
+     "href": "/admin/pki/trust",
+     "what": "paranoid PKI mode"
+    },
+    {
+     "href": "/admin/listeners#tab-custom",
+     "what": "custom listeners"
+    },
+    {
+     "href": "/admin/listeners#tab-main",
+     "what": "tls.mainPortDisableOptionalClientCertificate"
+    },
+    {
+     "href": "/admin/policies#authn",
+     "what": "the authentication policy's smart card row"
+    },
+    {
+     "href": "/admin/tls",
+     "what": "certificate sign-in"
+    }
+   ],
+   "leadHtml": "<strong>PIV and CAC smart cards — FIPS 201 and NIST SP 800-73 — and the YubiKey PIV attestation a slot certificate is issued against.</strong> A <code>piv-auth</code> (9a), <code>piv-sign</code> (9c), <code>piv-key-management</code> (9d) or <code>piv-card-auth</code> (9e) certificate carries the card's attestation as evidence when the request has one that verifies against Yubico's roots (or <code>piv.attestationAnchors</code>); the attested PIN and touch policies are held to the settings below. Issuing one is the PIV enrolment tab of <a href=\"/admin/hardware-tokens\">Directory → Hardware tokens</a>.",
+   "alsoHtml": [
+    "<strong>A card-authentication key works without a PIN</strong>, for physical access, so whether a <code>piv-card-auth</code> (9e) certificate signs anybody in — over TLS or at PKINIT — is the <a href=\"/admin/policies#authn\">authentication policy</a>'s PIV card authentication key row (#2031), which follows <code>piv.cardAuthSignIn</code> only while the policy stores no value for it. It never earns <code>hwk</code> or <code>sc</code>.",
+    "<strong>Escrow is the one place this service keeps a card key.</strong> With <code>piv.keyEscrow</code> on, EST <code>/serverkeygen</code> for <code>piv-key-management</code> keeps the generated key sealed under the key-encryption key, so old mail can be decrypted after a card is lost; an escrowed key is never hardware evidence. Off, the default, that profile is refused there and the 9d key is generated on the card.",
+    "<strong>An outside PIV or CAC card is mapped by its FIPS 201 card UUID, never by a name.</strong> A client certificate an issuer in <code>piv.externalIssuers</code> issued, asserting a policy in <code>piv.externalPolicyOids</code>, signs in the one person whose <code>stsPivCardUuid</code> holds that UUID. No entry is created, and the CA must also be in a client truststore.",
+    "<strong>Setting up a smart-card sign-in.</strong> (1) Put the card's CA in the <a href=\"/admin/tls/trust\">client truststore</a>. (2) Add a certificate sign-in profile for it under <em>Certificate sign-in</em> below — the CA picked from the truststore, the purposes, the policy and how a card names its holder — and record each person's binding on their Credentials → Certificate sign-in tab (<a href=\"/admin/users\">Directory → Users</a>). (3) Decide revocation: <code>certSignIn.requireRevocation</code> below, and <code>pki.revocationCheck</code> on <a href=\"/admin/pki\">PKI</a>. (4) To ask for the card on a listener of its own, turn on <code>certSignIn.handoff</code>, map the <code>certificate-sign-in</code> application to a <a href=\"/admin/listeners#tab-custom\">custom listener</a> whose <code>clientAuth</code> asks for a certificate, and stop the main port asking with <code>tls.mainPortDisableOptionalClientCertificate</code> (<a href=\"/admin/listeners#tab-main\">Listeners → Main port</a>). (5) Allow the sign-in: the <a href=\"/admin/policies#authn\">authentication policy</a>'s smart card row. The whole walk-through is <a href=\"https://rcbj.github.io/iya-sts/v1.2.x/configure-tls.html#smart-card-and-certificate-sign-in\">Smart-card and certificate sign-in</a>."
+   ],
+   "settingsPage": "/admin/piv",
+   "settingsGroups": [
+    "PIV",
+    "Certificate sign-in"
+   ]
+  },
+  "getYubiOtpSettings": {
+   "page": "/admin/yubiotp",
+   "title": "YubiKey OTP",
+   "what": "Yubico OTP, checked by this service itself: the 44 characters a YubiKey types are decrypted with the slot's AES-128 key, which this service holds, and the counters checked so a code is accepted once. Nothing is sent to YubiCloud. A person enrols a slot on /portal/mfa. An administrator imports a batch of YubiKeys from a CSV on the YubiKey OTP tab of Directory → Hardware tokens, which lists them and assigns one; a person's own YubiKey OTP sub-tab on Directory → Users lists theirs and assigns one by serial, or the person claims it on the portal.",
+   "notes": [
+    "THE AES KEY STAYS ON THIS SERVICE, SO THE SIGN-IN IS amr otp AND NEVER hwk. Holding the key that checks a code is what lets a copy of it make one; the code proves a secret, not where it lives.",
+    "THE YK-VAL 2.0 ENDPOINT IS A SECOND SWITCH. With yubiotp.ykval on, /wsapi/2.0/verify answers a client that signed its request with its id and HMAC-SHA1, checked in every mode including development. Off, the default, it answers OPERATION_NOT_ALLOWED.",
+    "A credential already held is still checked while yubiotp.offered is off: the switch decides enrolment, assignment and a claim, not whether a slot somebody has keeps working."
+   ],
+   "links": [
+    {
+     "href": "/admin/hardware-tokens",
+     "what": "imported YubiKeys and who holds one"
+    },
+    {
+     "href": "/admin/oath-tokens",
+     "what": "a YubiKey's OATH-HOTP slot"
+    },
+    {
+     "href": "/admin/totp",
+     "what": "the one-time-code step"
+    },
+    {
+     "href": "/portal/mfa",
+     "what": "where a person enrols one"
+    }
+   ],
+   "leadHtml": "<strong>Yubico OTP, checked by this service itself</strong>: the 44 characters a YubiKey types are decrypted with the slot's AES-128 key, which this service holds, and the counters checked so a code is accepted once. Nothing is sent to YubiCloud. A person enrols a slot on <code>/portal/mfa</code>. An administrator imports a batch of YubiKeys from a CSV on the YubiKey OTP tab of <a href=\"/admin/hardware-tokens#hardware-tokens-tab-yubiotp\">Directory → Hardware tokens</a>, which lists them and assigns one; a person's own YubiKey OTP sub-tab on Directory → Users lists theirs and assigns one by serial, or the person claims it on the portal.",
+   "alsoHtml": [
+    "<strong>THE AES KEY STAYS ON THIS SERVICE, SO THE SIGN-IN IS <code>amr otp</code> AND NEVER <code>hwk</code>.</strong> Holding the key that checks a code is what lets a copy of it make one; the code proves a secret, not where it lives.",
+    "<strong>THE YK-VAL 2.0 ENDPOINT IS A SECOND SWITCH.</strong> With <code>yubiotp.ykval</code> on, <code>/wsapi/2.0/verify</code> answers a client that signed its request with its id and HMAC-SHA1, checked in every mode including development. Off, the default, it answers <code>OPERATION_NOT_ALLOWED</code>.",
+    "<strong>A credential already held is still checked</strong> while <code>yubiotp.offered</code> is off: the switch decides enrolment, assignment and a claim, not whether a slot somebody has keeps working."
+   ],
+   "settingsPage": "/admin/yubiotp",
+   "settingsGroups": [
+    "YubiKey OTP"
+   ]
+  },
+  "getOathTokensSettings": {
+   "page": "/admin/oath-tokens",
+   "title": "OATH tokens",
+   "what": "Counter-based one-time codes — OATH HOTP, RFC 4226 — and the vendor tokens imported from their PSKC seed files (RFC 6030). A person programs a YubiKey's OATH-HOTP slot on /portal/mfa; an administrator imports a vendor's file and assigns a token by serial, or its holder claims it, on Directory → Hardware tokens. Either is accepted at every door that takes a code, its counter advanced by compare-and-set.",
+   "notes": [
+    "A PLAINTEXT SEED FILE IS A LIST OF WORKING SECOND FACTORS on every disk and mailbox it passed through. Product mode refuses one unless pskc.allowPlaintextImport is on; a vendor can encrypt it under a pre-shared key or a password (RFC 6030 sections 6.1 and 6.2). Development mode accepts one regardless.",
+    "The windows are policy and live; the digits are the token's. hotp.window and hotp.resyncWindow apply to every enrolment at once. hotp.digits is copied onto a new enrolment, and an imported token keeps the length its file names.",
+    "THE SECRET IS NEVER SHOWN. An imported token is recorded by the serial its file's DeviceInfo names, with evidence pskc-import; neither the inventory nor any answer carries the secret."
+   ],
+   "links": [
+    {
+     "href": "/admin/hardware-tokens",
+     "what": "the OATH inventory"
+    },
+    {
+     "href": "/admin/totp",
+     "what": "time-based codes"
+    },
+    {
+     "href": "/admin/yubiotp",
+     "what": "Yubico OTP"
+    },
+    {
+     "href": "/portal/mfa",
+     "what": "where a person programs one"
+    }
+   ],
+   "leadHtml": "<strong>Counter-based one-time codes — OATH HOTP, RFC 4226 — and the vendor tokens imported from their PSKC seed files (RFC 6030).</strong> A person programs a YubiKey's OATH-HOTP slot on <code>/portal/mfa</code>; an administrator imports a vendor's file and assigns a token by serial, or its holder claims it, on <a href=\"/admin/hardware-tokens\">Directory → Hardware tokens</a>. Either is accepted at every door that takes a code, its counter advanced by compare-and-set.",
+   "alsoHtml": [
+    "<strong>A PLAINTEXT SEED FILE IS A LIST OF WORKING SECOND FACTORS</strong> on every disk and mailbox it passed through. Product mode refuses one unless <code>pskc.allowPlaintextImport</code> is on; a vendor can encrypt it under a pre-shared key or a password (RFC 6030 sections 6.1 and 6.2). Development mode accepts one regardless.",
+    "<strong>The windows are policy and live; the digits are the token's.</strong> <code>hotp.window</code> and <code>hotp.resyncWindow</code> apply to every enrolment at once. <code>hotp.digits</code> is copied onto a new enrolment, and an imported token keeps the length its file names.",
+    "<strong>THE SECRET IS NEVER SHOWN.</strong> An imported token is recorded by the serial its file's <code>DeviceInfo</code> names, with evidence <code>pskc-import</code>; neither the inventory nor any answer carries the secret."
+   ],
+   "settingsPage": "/admin/oath-tokens",
+   "settingsGroups": [
+    "OATH tokens"
+   ]
+  },
+  "getSshUserCaSettings": {
+   "page": "/admin/ssh-user-ca",
+   "title": "SSH user certificates",
+   "what": "This realm's OpenSSH user certificate authority (OpenSSH's PROTOCOL.certkeys): it signs a person's SSH public key into a user certificate a server trusts through TrustedUserCAKeys. The public key is GET /pki/ssh-user-ca/{scope} and its key revocation list GET /pki/ssh-user-krl/{scope}. A person's certificates — issuing one for them, listing them and revoking one — are the SSH tab of Directory → Hardware tokens and the person's own SSH sub-tab on Directory → Users.",
+   "notes": [
+    "OPENSSH DEFINES NO POST-QUANTUM SIGNATURE. ssh-mldsa-65 is this service's own wire name, a second authority published at the same path with ?algorithm=ssh-mldsa-65 and never put on the TrustedUserCAKeys line, which is always the first classical name in pki.sshUserCaAlgorithms. Stock sshd cannot verify it yet.",
+    "Hardware evidence buys a longer certificate. A key whose security-key attestation was verified may hold a certificate up to pki.sshHardwareLifetimeSeconds; any other key, pki.sshSoftwareLifetimeSeconds.",
+    "These settings kept their pki. keys when they moved here from the PKI group (#2049), so an appconfig file or a variable that sets one still does."
+   ],
+   "links": [
+    {
+     "href": "/admin/hardware-tokens",
+     "what": "a person's SSH certificates"
+    },
+    {
+     "href": "/admin/pki",
+     "what": "the X.509 certificate authority"
+    },
+    {
+     "href": "/pki/ssh-user-ca/default",
+     "what": "the default realm's CA key"
+    }
+   ],
+   "leadHtml": "<strong>This realm's OpenSSH user certificate authority</strong> (OpenSSH's <code>PROTOCOL.certkeys</code>): it signs a person's SSH public key into a user certificate a server trusts through <code>TrustedUserCAKeys</code>. The public key is <code>GET /pki/ssh-user-ca/{scope}</code> and its key revocation list <code>GET /pki/ssh-user-krl/{scope}</code>. A person's certificates — issuing one for them, listing them and revoking one — are the SSH tab of <a href=\"/admin/hardware-tokens\">Directory → Hardware tokens</a> and the person's own SSH sub-tab on Directory → Users.",
+   "alsoHtml": [
+    "<strong>OPENSSH DEFINES NO POST-QUANTUM SIGNATURE.</strong> <code>ssh-mldsa-65</code> is this service's own wire name, a second authority published at the same path with <code>?algorithm=ssh-mldsa-65</code> and never put on the <code>TrustedUserCAKeys</code> line, which is always the first classical name in <code>pki.sshUserCaAlgorithms</code>. Stock <code>sshd</code> cannot verify it yet.",
+    "<strong>Hardware evidence buys a longer certificate.</strong> A key whose security-key attestation was verified may hold a certificate up to <code>pki.sshHardwareLifetimeSeconds</code>; any other key, <code>pki.sshSoftwareLifetimeSeconds</code>.",
+    "<strong>These settings kept their <code>pki.</code> keys</strong> when they moved here from the PKI group (#2049), so an appconfig file or a variable that sets one still does."
+   ],
+   "settingsPage": "/admin/ssh-user-ca",
+   "settingsGroups": [
+    "SSH user certificates"
+   ]
+  },
+  "getOpenPgpSettings": {
+   "page": "/admin/openpgp-settings",
+   "title": "OpenPGP",
+   "what": "OpenPGP keys — RFC 9580, and RFC 9980's post-quantum composites — registered by signing a challenge, published in the Web Key Directory, and used to encrypt a person's mail. A person registers a key on the OpenPGP and S/MIME tab of Tokens and keys (/portal/tokens-and-keys#tk-openpgp) by signing the challenge with gpg --clearsign (on a YubiKey the card signs). Mail this service sends them is encrypted to it (RFC 3156), or to their S/MIME certificate (RFC 8551). One person's key is Directory → OpenPGP keys.",
+   "notes": [
+    "THE WEB KEY DIRECTORY IS OFF BY DEFAULT (draft-koch-openpgp-webkey-service). With openpgp.wkd on, this realm answers /.well-known/openpgpkey/&lt;domain&gt;/hu/&lt;hash&gt; (the advanced method, on openpgpkey.&lt;domain&gt;) and /.well-known/openpgpkey/hu/&lt;hash&gt; (the direct method) for the domains in openpgp.wkdDomains — the realm's own DNS domain when that is empty — and only for a person who opted in. The endpoints of this realm are listed below.",
+    "THE POST-QUANTUM RULES NARROW REGISTRATION ONLY. openpgp.pqcOnly and openpgp.pqcAlongsideClassical cannot both be on; either applies to a key registered after it is set, and a classical key already registered still verifies and still receives mail.",
+    "Until #2049 these settings could not be changed here. They were homed on Directory → OpenPGP keys, which never drew a settings form."
+   ],
+   "links": [
+    {
+     "href": "/admin/openpgp",
+     "what": "one person's key"
+    },
+    {
+     "href": "/admin/mail",
+     "what": "the mail channel"
+    },
+    {
+     "href": "/admin/crypto-metadata",
+     "what": "every algorithm this service performs"
+    },
+    {
+     "href": "/portal/tokens-and-keys#tk-openpgp",
+     "what": "where a person registers one"
+    }
+   ],
+   "leadHtml": "<strong>OpenPGP keys — RFC 9580, and RFC 9980's post-quantum composites — registered by signing a challenge, published in the Web Key Directory, and used to encrypt a person's mail.</strong> A person registers a key on the OpenPGP and S/MIME tab of <strong>Tokens and keys</strong> (<code>/portal/tokens-and-keys#tk-openpgp</code>) by signing the challenge with <code>gpg --clearsign</code> (on a YubiKey the card signs). Mail this service sends them is encrypted to it (RFC 3156), or to their S/MIME certificate (RFC 8551). One person's key is <a href=\"/admin/openpgp\">Directory → OpenPGP keys</a>.",
+   "alsoHtml": [
+    "<strong>THE WEB KEY DIRECTORY IS OFF BY DEFAULT</strong> (draft-koch-openpgp-webkey-service). With <code>openpgp.wkd</code> on, this realm answers <code>/.well-known/openpgpkey/&lt;domain&gt;/hu/&lt;hash&gt;</code> (the advanced method, on <code>openpgpkey.&lt;domain&gt;</code>) and <code>/.well-known/openpgpkey/hu/&lt;hash&gt;</code> (the direct method) for the domains in <code>openpgp.wkdDomains</code> — the realm's own DNS domain when that is empty — and only for a person who opted in. The endpoints of this realm are listed below.",
+    "<strong>THE POST-QUANTUM RULES NARROW REGISTRATION ONLY.</strong> <code>openpgp.pqcOnly</code> and <code>openpgp.pqcAlongsideClassical</code> cannot both be on; either applies to a key registered after it is set, and a classical key already registered still verifies and still receives mail.",
+    "<strong>Until #2049 these settings could not be changed here.</strong> They were homed on Directory → OpenPGP keys, which never drew a settings form."
+   ],
+   "settingsPage": "/admin/openpgp-settings",
+   "settingsGroups": [
+    "OpenPGP"
    ]
   },
   "getKerberosSettings": {

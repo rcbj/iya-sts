@@ -361,9 +361,18 @@ async function rotationSection(t) {
   t.check(!!svc && svc.ok, 'C8. and ' + ALPHA + '\'s kvno-2 referral ' +
           'is still accepted, inside the grace of the version it replaced',
           JSON.stringify(errorOf(svc)));
-  const nosource = act(ALPHA, { action: 'rotate-key', partnerRealm: BETA });
-  t.check(!nosource.ok, 'C9. a rotation with no key source is refused ' +
-          '(STS-KRB-0241)', JSON.stringify(nosource.errors));
+  // #2618: a rotation with no key source takes a generated key; it was
+  // refused STS-KRB-0241 until then.
+  const outgoingBefore = view(ALPHA, { trust: BETA }).trust.outgoing.kvno;
+  const nosource = act(ALPHA, { action: 'rotate-key', partnerRealm: BETA,
+                                side: 'outgoing' });
+  t.check(nosource.ok && !!nosource.shown && !!nosource.shown.outgoing &&
+          view(ALPHA, { trust: BETA }).trust.outgoing.kvno ===
+            outgoingBefore + 1 &&
+          view(ALPHA, { trust: BETA }).trust.outgoing.source === 'generated',
+          'C9. a rotation with no key source takes a generated key, shown ' +
+          'once, at the next kvno', JSON.stringify(nosource.errors ||
+                                                     nosource.shown));
   log.debug("Leaving rotationSection().");
 }
 

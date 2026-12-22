@@ -2708,6 +2708,10 @@ pub struct DirectoryApplicationListSchemaAttributesItem {
     pub overrides: Option<String>,
     #[serde(rename = "strictOverride", default, skip_serializing_if = "Option::is_none")]
     pub strict_override: Option<bool>,
+    /// True when the attribute's value is one JSON document rather than a set
+    /// of separate fields.
+    #[serde(rename = "jsonBlob", default, skip_serializing_if = "Option::is_none")]
+    pub json_blob: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3035,6 +3039,10 @@ pub struct DirectoryFederationListSchemaAttributesItem {
     pub overrides: Option<String>,
     #[serde(rename = "strictOverride", default, skip_serializing_if = "Option::is_none")]
     pub strict_override: Option<bool>,
+    /// True when the attribute's value is one JSON document rather than a set
+    /// of separate fields.
+    #[serde(rename = "jsonBlob", default, skip_serializing_if = "Option::is_none")]
+    pub json_blob: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3098,6 +3106,8 @@ pub struct DirectoryFederationListRelationshipsItem {
     pub fed_emails_url: Option<String>,
     #[serde(rename = "fedJwks", default, skip_serializing_if = "Option::is_none")]
     pub fed_jwks: Option<String>,
+    #[serde(rename = "fedAccessTokenAudience", default, skip_serializing_if = "Option::is_none")]
+    pub fed_access_token_audience: Option<String>,
     #[serde(rename = "fedTrustAnchor", default, skip_serializing_if = "Option::is_none")]
     pub fed_trust_anchor: Option<String>,
     #[serde(rename = "fedSigningCertificate", default, skip_serializing_if = "Option::is_none")]
@@ -3144,6 +3154,10 @@ pub struct DirectoryFederationListRelationshipsItem {
     pub fed_discovery: Option<String>,
     #[serde(rename = "fedFapi", default, skip_serializing_if = "Option::is_none")]
     pub fed_fapi: Option<String>,
+    #[serde(rename = "fedFapiSigningAlg", default, skip_serializing_if = "Option::is_none")]
+    pub fed_fapi_signing_alg: Option<String>,
+    #[serde(rename = "fedDpopAlg", default, skip_serializing_if = "Option::is_none")]
+    pub fed_dpop_alg: Option<String>,
     #[serde(rename = "fedInitiateLogin", default, skip_serializing_if = "Option::is_none")]
     pub fed_initiate_login: Option<String>,
     #[serde(rename = "fedBinding", default, skip_serializing_if = "Option::is_none")]
@@ -3156,6 +3170,8 @@ pub struct DirectoryFederationListRelationshipsItem {
     pub fed_subject_claim: Option<String>,
     #[serde(rename = "fedAutocreateUsers", default, skip_serializing_if = "Option::is_none")]
     pub fed_autocreate_users: Option<String>,
+    #[serde(rename = "fedSelfRegistration", default, skip_serializing_if = "Option::is_none")]
+    pub fed_self_registration: Option<String>,
     #[serde(rename = "fedUpdateUserAttributes", default, skip_serializing_if = "Option::is_none")]
     pub fed_update_user_attributes: Option<String>,
     #[serde(rename = "fedProvisionGroups", default, skip_serializing_if = "Option::is_none")]
@@ -3377,6 +3393,10 @@ pub struct DirectoryPepListSchemaAttributesItem {
     pub overrides: Option<String>,
     #[serde(rename = "strictOverride", default, skip_serializing_if = "Option::is_none")]
     pub strict_override: Option<bool>,
+    /// True when the attribute's value is one JSON document rather than a set
+    /// of separate fields.
+    #[serde(rename = "jsonBlob", default, skip_serializing_if = "Option::is_none")]
+    pub json_blob: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3527,6 +3547,10 @@ pub struct DirectoryPolicyListSchemaAttributesItem {
     pub overrides: Option<String>,
     #[serde(rename = "strictOverride", default, skip_serializing_if = "Option::is_none")]
     pub strict_override: Option<bool>,
+    /// True when the attribute's value is one JSON document rather than a set
+    /// of separate fields.
+    #[serde(rename = "jsonBlob", default, skip_serializing_if = "Option::is_none")]
+    pub json_blob: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3683,6 +3707,10 @@ pub struct DirectoryRoleListSchemaAttributesItem {
     pub overrides: Option<String>,
     #[serde(rename = "strictOverride", default, skip_serializing_if = "Option::is_none")]
     pub strict_override: Option<bool>,
+    /// True when the attribute's value is one JSON document rather than a set
+    /// of separate fields.
+    #[serde(rename = "jsonBlob", default, skip_serializing_if = "Option::is_none")]
+    pub json_blob: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3867,6 +3895,10 @@ pub struct DirectoryServicePersistenceDatabase {
     pub verify_certificate: Option<bool>,
     #[serde(rename = "caFile", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub ca_file: Option<Option<String>>,
+    #[serde(rename = "clientCertificate", default, skip_serializing_if = "Option::is_none")]
+    pub client_certificate: Option<bool>,
+    #[serde(rename = "clientCertificateFile", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub client_certificate_file: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3910,6 +3942,27 @@ pub struct DirectoryServicePersistenceMintedPoisonDropsItem {
     pub handles: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub realms: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceMintedScope {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owners: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub degraded: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overflows: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skipped: Option<i64>,
+    #[serde(rename = "maxFrames", default, skip_serializing_if = "Option::is_none")]
+    pub max_frames: Option<i64>,
+    #[serde(rename = "maxOwners", default, skip_serializing_if = "Option::is_none")]
+    pub max_owners: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writers: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3961,6 +4014,8 @@ pub struct DirectoryServicePersistenceMinted {
     pub dropped_poison: Option<f64>,
     #[serde(rename = "poisonDrops", default, skip_serializing_if = "Option::is_none")]
     pub poison_drops: Option<Vec<DirectoryServicePersistenceMintedPoisonDropsItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<DirectoryServicePersistenceMintedScope>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -4241,6 +4296,578 @@ pub struct DirectoryServicePersistenceEventLoop {
     pub warn_above_ms: Option<f64>,
 }
 
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushFlushRecentTransactions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushFlushRecentRoundTrips {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushFlushRecentHoldMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushFlushRecentWaitMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushFlushRecentDurationMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// Per operation, over the latest `window` operations of one kind.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushFlushRecent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operations: Option<i64>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactions: Option<DirectoryServicePersistenceFlushFlushRecentTransactions>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
+    pub round_trips: Option<DirectoryServicePersistenceFlushFlushRecentRoundTrips>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "holdMs", default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<DirectoryServicePersistenceFlushFlushRecentHoldMs>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "waitMs", default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<DirectoryServicePersistenceFlushFlushRecentWaitMs>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "durationMs", default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<DirectoryServicePersistenceFlushFlushRecentDurationMs>,
+}
+
+/// What one kind of operation asked of the store since this process started:
+/// operations, transactions (BEGIN), autocommitted statements, round trips,
+/// transactions run again after a deadlock, connections lent, and the
+/// milliseconds connections were held, waited for and the operations took.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushFlush {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactions: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autocommits: Option<i64>,
+    #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
+    pub round_trips: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retries: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connections: Option<i64>,
+    #[serde(rename = "holdMs", default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<f64>,
+    #[serde(rename = "waitMs", default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<f64>,
+    #[serde(rename = "durationMs", default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<f64>,
+    /// Per operation, over the latest `window` operations of one kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recent: Option<DirectoryServicePersistenceFlushFlushRecent>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushMintedFlushRecentTransactions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushMintedFlushRecentRoundTrips {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushMintedFlushRecentHoldMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushMintedFlushRecentWaitMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushMintedFlushRecentDurationMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// Per operation, over the latest `window` operations of one kind.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushMintedFlushRecent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operations: Option<i64>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactions: Option<DirectoryServicePersistenceFlushMintedFlushRecentTransactions>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
+    pub round_trips: Option<DirectoryServicePersistenceFlushMintedFlushRecentRoundTrips>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "holdMs", default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<DirectoryServicePersistenceFlushMintedFlushRecentHoldMs>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "waitMs", default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<DirectoryServicePersistenceFlushMintedFlushRecentWaitMs>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "durationMs", default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<DirectoryServicePersistenceFlushMintedFlushRecentDurationMs>,
+}
+
+/// What one kind of operation asked of the store since this process started:
+/// operations, transactions (BEGIN), autocommitted statements, round trips,
+/// transactions run again after a deadlock, connections lent, and the
+/// milliseconds connections were held, waited for and the operations took.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushMintedFlush {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactions: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autocommits: Option<i64>,
+    #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
+    pub round_trips: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retries: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connections: Option<i64>,
+    #[serde(rename = "holdMs", default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<f64>,
+    #[serde(rename = "waitMs", default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<f64>,
+    #[serde(rename = "durationMs", default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<f64>,
+    /// Per operation, over the latest `window` operations of one kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recent: Option<DirectoryServicePersistenceFlushMintedFlushRecent>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushKeyRowRecentTransactions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushKeyRowRecentRoundTrips {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushKeyRowRecentHoldMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushKeyRowRecentWaitMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushKeyRowRecentDurationMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// Per operation, over the latest `window` operations of one kind.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushKeyRowRecent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operations: Option<i64>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactions: Option<DirectoryServicePersistenceFlushKeyRowRecentTransactions>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
+    pub round_trips: Option<DirectoryServicePersistenceFlushKeyRowRecentRoundTrips>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "holdMs", default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<DirectoryServicePersistenceFlushKeyRowRecentHoldMs>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "waitMs", default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<DirectoryServicePersistenceFlushKeyRowRecentWaitMs>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "durationMs", default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<DirectoryServicePersistenceFlushKeyRowRecentDurationMs>,
+}
+
+/// What one kind of operation asked of the store since this process started:
+/// operations, transactions (BEGIN), autocommitted statements, round trips,
+/// transactions run again after a deadlock, connections lent, and the
+/// milliseconds connections were held, waited for and the operations took.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushKeyRow {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactions: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autocommits: Option<i64>,
+    #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
+    pub round_trips: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retries: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connections: Option<i64>,
+    #[serde(rename = "holdMs", default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<f64>,
+    #[serde(rename = "waitMs", default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<f64>,
+    #[serde(rename = "durationMs", default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<f64>,
+    /// Per operation, over the latest `window` operations of one kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recent: Option<DirectoryServicePersistenceFlushKeyRowRecent>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushOtherRecentTransactions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushOtherRecentRoundTrips {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushOtherRecentHoldMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushOtherRecentWaitMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushOtherRecentDurationMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// Per operation, over the latest `window` operations of one kind.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushOtherRecent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operations: Option<i64>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactions: Option<DirectoryServicePersistenceFlushOtherRecentTransactions>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
+    pub round_trips: Option<DirectoryServicePersistenceFlushOtherRecentRoundTrips>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "holdMs", default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<DirectoryServicePersistenceFlushOtherRecentHoldMs>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "waitMs", default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<DirectoryServicePersistenceFlushOtherRecentWaitMs>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "durationMs", default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<DirectoryServicePersistenceFlushOtherRecentDurationMs>,
+}
+
+/// What one kind of operation asked of the store since this process started:
+/// operations, transactions (BEGIN), autocommitted statements, round trips,
+/// transactions run again after a deadlock, connections lent, and the
+/// milliseconds connections were held, waited for and the operations took.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlushOther {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactions: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autocommits: Option<i64>,
+    #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
+    pub round_trips: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retries: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connections: Option<i64>,
+    #[serde(rename = "holdMs", default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<f64>,
+    #[serde(rename = "waitMs", default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<f64>,
+    #[serde(rename = "durationMs", default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<f64>,
+    /// Per operation, over the latest `window` operations of one kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recent: Option<DirectoryServicePersistenceFlushOtherRecent>,
+}
+
+/// What the writes cost the store, in the process that answered (#1590): per
+/// flush, per minted write and per key row, and everything else as `other`. A
+/// minted write a flush makes is counted in both.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryServicePersistenceFlush {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<i64>,
+    /// What one kind of operation asked of the store since this process
+    /// started: operations, transactions (BEGIN), autocommitted statements,
+    /// round trips, transactions run again after a deadlock, connections lent,
+    /// and the milliseconds connections were held, waited for and the
+    /// operations took.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flush: Option<DirectoryServicePersistenceFlushFlush>,
+    /// What one kind of operation asked of the store since this process
+    /// started: operations, transactions (BEGIN), autocommitted statements,
+    /// round trips, transactions run again after a deadlock, connections lent,
+    /// and the milliseconds connections were held, waited for and the
+    /// operations took.
+    #[serde(rename = "mintedFlush", default, skip_serializing_if = "Option::is_none")]
+    pub minted_flush: Option<DirectoryServicePersistenceFlushMintedFlush>,
+    /// What one kind of operation asked of the store since this process
+    /// started: operations, transactions (BEGIN), autocommitted statements,
+    /// round trips, transactions run again after a deadlock, connections lent,
+    /// and the milliseconds connections were held, waited for and the
+    /// operations took.
+    #[serde(rename = "keyRow", default, skip_serializing_if = "Option::is_none")]
+    pub key_row: Option<DirectoryServicePersistenceFlushKeyRow>,
+    /// What one kind of operation asked of the store since this process
+    /// started: operations, transactions (BEGIN), autocommitted statements,
+    /// round trips, transactions run again after a deadlock, connections lent,
+    /// and the milliseconds connections were held, waited for and the
+    /// operations took.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other: Option<DirectoryServicePersistenceFlushOther>,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DirectoryServicePersistence {
@@ -4306,6 +4933,11 @@ pub struct DirectoryServicePersistence {
     pub liveness: Option<DirectoryServicePersistenceLiveness>,
     #[serde(rename = "eventLoop", default, skip_serializing_if = "Option::is_none")]
     pub event_loop: Option<DirectoryServicePersistenceEventLoop>,
+    /// What the writes cost the store, in the process that answered (#1590):
+    /// per flush, per minted write and per key row, and everything else as
+    /// `other`. A minted write a flush makes is counted in both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flush: Option<DirectoryServicePersistenceFlush>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
@@ -4487,6 +5119,10 @@ pub struct DirectorySpiffeSchemaAttributesItem {
     pub overrides: Option<String>,
     #[serde(rename = "strictOverride", default, skip_serializing_if = "Option::is_none")]
     pub strict_override: Option<bool>,
+    /// True when the attribute's value is one JSON document rather than a set
+    /// of separate fields.
+    #[serde(rename = "jsonBlob", default, skip_serializing_if = "Option::is_none")]
+    pub json_blob: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -4688,6 +5324,213 @@ pub struct DirectorySpiffe {
     pub directory: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+}
+
+/// A decision on a held act (#2166): the held act as it now stands, and for an
+/// approval the act's own answer.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DualControlDecision {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ok: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub errors: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<crate::DualControlRequest>,
+    /// The approved operation's own answer, held to that operation's answer
+    /// models (#2671): `approval.operationId` says which.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<serde_json::Value>,
+}
+
+/// Two-person approval is on and this act is one it holds (#2166): it was
+/// stored, not done.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DualControlHeld {
+    pub ok: bool,
+    /// Always true: the act waits for a second administrator.
+    pub pending: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    pub approval: crate::DualControlRequest,
+}
+
+/// `pending` until somebody decides it; then `done` (approved and run),
+/// `failed` (approved, and the act was refused when it ran, or its requester no
+/// longer held the authority), `refused`, `withdrawn` or `expired`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum DualControlRequestStatus {
+    #[serde(rename = "pending")]
+    Pending,
+    #[serde(rename = "approved")]
+    Approved,
+    #[serde(rename = "done")]
+    Done,
+    #[serde(rename = "failed")]
+    Failed,
+    #[serde(rename = "refused")]
+    Refused,
+    #[serde(rename = "withdrawn")]
+    Withdrawn,
+    #[serde(rename = "expired")]
+    Expired,
+}
+
+/// The /admin-api operation that was asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum DualControlRequestOperationId {
+    #[serde(rename = "removeRealm")]
+    RemoveRealm,
+    #[serde(rename = "grantAdminRole")]
+    GrantAdminRole,
+    #[serde(rename = "addRoleMember")]
+    AddRoleMember,
+    #[serde(rename = "addRoleConferringClient")]
+    AddRoleConferringClient,
+    #[serde(rename = "addGroupMember")]
+    AddGroupMember,
+    #[serde(rename = "revokeAdminRole")]
+    RevokeAdminRole,
+    #[serde(rename = "buildPkiRoot")]
+    BuildPkiRoot,
+    #[serde(rename = "buildPkiScope")]
+    BuildPkiScope,
+    #[serde(rename = "reissuePkiUseCase")]
+    ReissuePkiUseCase,
+    #[serde(rename = "rekeyPkiCaIntoHsm")]
+    RekeyPkiCaIntoHsm,
+    #[serde(rename = "revokePkiCertificate")]
+    RevokePkiCertificate,
+    #[serde(rename = "importPkiCa")]
+    ImportPkiCa,
+    #[serde(rename = "addTrustAnchors")]
+    AddTrustAnchors,
+    #[serde(rename = "removeTrustAnchor")]
+    RemoveTrustAnchor,
+    #[serde(rename = "addSignerTrustAnchors")]
+    AddSignerTrustAnchors,
+    #[serde(rename = "removeSignerTrustAnchor")]
+    RemoveSignerTrustAnchor,
+    #[serde(rename = "rotateSigningKeys")]
+    RotateSigningKeys,
+    #[serde(rename = "rotateSigningKeysEmergency")]
+    RotateSigningKeysEmergency,
+    #[serde(rename = "pinPkiKeyPair")]
+    PinPkiKeyPair,
+    #[serde(rename = "unpinPkiKeyPair")]
+    UnpinPkiKeyPair,
+    #[serde(rename = "rotateKek")]
+    RotateKek,
+    #[serde(rename = "setSetting")]
+    SetSetting,
+    #[serde(rename = "setSettings")]
+    SetSettings,
+    #[serde(rename = "resetSetting")]
+    ResetSetting,
+    #[serde(rename = "resetAllSettings")]
+    ResetAllSettings,
+    #[serde(rename = "setRealmSetting")]
+    SetRealmSetting,
+    #[serde(rename = "unsetRealmSetting")]
+    UnsetRealmSetting,
+}
+
+/// How the act answered when it ran.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DualControlRequestOutcome {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ok: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub errors: Option<Vec<String>>,
+}
+
+/// An administrator act held for a second administrator (#2166), as the console
+/// and the API show it. A body member that names a private key or a password is
+/// shown as `(withheld)`, and a string longer than 400 characters is cut there
+/// and ends `…`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DualControlRequest {
+    /// The held act's id, `dc_` and 22 characters.
+    pub id: String,
+    /// `pending` until somebody decides it; then `done` (approved and run),
+    /// `failed` (approved, and the act was refused when it ran, or its
+    /// requester no longer held the authority), `refused`, `withdrawn` or
+    /// `expired`.
+    pub status: DualControlRequestStatus,
+    /// The /admin-api operation that was asked for.
+    #[serde(rename = "operationId")]
+    pub operation_id: DualControlRequestOperationId,
+    /// What it does, in a sentence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub what: Option<String>,
+    /// The operation's action, the last segment of its path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    /// The held operation's own request body, as its schema passed it, held to
+    /// that operation's request model (#2671): `operationId` says which.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<serde_json::Value>,
+    /// Who asked for it.
+    pub requester: String,
+    /// The role the act needs, which whoever decides it must hold too:
+    /// `ADMIN_WRITE` or `SECURITY_ADMIN`.
+    pub authority: String,
+    #[serde(rename = "createdAt", default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(rename = "expiresAt", default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
+    /// Who decided it, or withdrew it.
+    #[serde(rename = "decidedBy", default, skip_serializing_if = "Option::is_none")]
+    pub decided_by: Option<String>,
+    #[serde(rename = "decidedAt", default, skip_serializing_if = "Option::is_none")]
+    pub decided_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// How the act answered when it ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<DualControlRequestOutcome>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DualControlStateAuthoritiesItem {
+    pub authority: String,
+    pub holders: i64,
+    #[serde(rename = "inForce")]
+    pub in_force: bool,
+}
+
+/// Whether two-person approval (#2166) is on in this realm and IN FORCE: when
+/// fewer than two people could decide an act needing an authority, that act
+/// runs at once (STS-ADMIN-0976) rather than lock the realm out, and `why` says
+/// so.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DualControlState {
+    pub on: bool,
+    #[serde(rename = "lifetimeHours", default, skip_serializing_if = "Option::is_none")]
+    pub lifetime_hours: Option<i64>,
+    /// Per authority, how many people could decide an act needing it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authorities: Option<Vec<DualControlStateAuthoritiesItem>>,
+    #[serde(rename = "inForce")]
+    pub in_force: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// How many acts are waiting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending: Option<i64>,
 }
 
 pub type EditableValue = bool;
@@ -5065,6 +5908,54 @@ pub struct FederationRelationshipListConsumerProviders {
     pub catalogue: Option<Vec<FederationRelationshipListConsumerProvidersCatalogueItem>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum FederationRelationshipListXmlRsaGrandfatheredKeysItemPartnersItemKind {
+    #[serde(rename = "application")]
+    Application,
+    #[serde(rename = "federation")]
+    Federation,
+    #[serde(rename = "anchor")]
+    Anchor,
+    #[serde(rename = "person")]
+    Person,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FederationRelationshipListXmlRsaGrandfatheredKeysItemPartnersItem {
+    pub kind: FederationRelationshipListXmlRsaGrandfatheredKeysItemPartnersItemKind,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FederationRelationshipListXmlRsaGrandfatheredKeysItem {
+    pub thumbprint: String,
+    pub bits: f64,
+    pub partners: Vec<FederationRelationshipListXmlRsaGrandfatheredKeysItemPartnersItem>,
+    #[serde(rename = "exemptValue")]
+    pub exempt_value: String,
+}
+
+/// The RSA keys under saml.xmlSignatureMinRsaBits that were registered in this
+/// realm before 1.2.0 and keep verifying XML signatures through 1.2.x (#2404):
+/// when they were recorded (empty until the upgrade step ran), whether
+/// saml.xmlSignatureRsaHonourGrandfathered is on, and each configured key (an
+/// application, a federation relationship or a SAML metadata trust anchor) with
+/// the partners that registered it and `exemptValue`, the entry to add to
+/// saml.xmlSignatureRsaExemptKeys to keep it after 1.2.x; `people` counts the
+/// people whose stored certificates were grandfathered in this cell, who are
+/// not named here.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FederationRelationshipListXmlRsaGrandfathered {
+    #[serde(rename = "recordedAt")]
+    pub recorded_at: String,
+    pub honoured: bool,
+    pub keys: Vec<FederationRelationshipListXmlRsaGrandfatheredKeysItem>,
+    pub people: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FederationRelationshipListRelationshipsItem {
@@ -5202,6 +6093,8 @@ pub struct FederationRelationshipListFields {
     pub fed_emails_url: Option<String>,
     #[serde(rename = "fedJwks", default, skip_serializing_if = "Option::is_none")]
     pub fed_jwks: Option<String>,
+    #[serde(rename = "fedAccessTokenAudience", default, skip_serializing_if = "Option::is_none")]
+    pub fed_access_token_audience: Option<String>,
     #[serde(rename = "fedTrustAnchor", default, skip_serializing_if = "Option::is_none")]
     pub fed_trust_anchor: Option<String>,
     #[serde(rename = "fedSigningCertificate", default, skip_serializing_if = "Option::is_none")]
@@ -5248,6 +6141,10 @@ pub struct FederationRelationshipListFields {
     pub fed_discovery: Option<String>,
     #[serde(rename = "fedFapi", default, skip_serializing_if = "Option::is_none")]
     pub fed_fapi: Option<String>,
+    #[serde(rename = "fedFapiSigningAlg", default, skip_serializing_if = "Option::is_none")]
+    pub fed_fapi_signing_alg: Option<String>,
+    #[serde(rename = "fedDpopAlg", default, skip_serializing_if = "Option::is_none")]
+    pub fed_dpop_alg: Option<String>,
     #[serde(rename = "fedInitiateLogin", default, skip_serializing_if = "Option::is_none")]
     pub fed_initiate_login: Option<String>,
     #[serde(rename = "fedBinding", default, skip_serializing_if = "Option::is_none")]
@@ -5260,6 +6157,8 @@ pub struct FederationRelationshipListFields {
     pub fed_subject_claim: Option<String>,
     #[serde(rename = "fedAutocreateUsers", default, skip_serializing_if = "Option::is_none")]
     pub fed_autocreate_users: Option<String>,
+    #[serde(rename = "fedSelfRegistration", default, skip_serializing_if = "Option::is_none")]
+    pub fed_self_registration: Option<String>,
     #[serde(rename = "fedUpdateUserAttributes", default, skip_serializing_if = "Option::is_none")]
     pub fed_update_user_attributes: Option<String>,
     #[serde(rename = "fedProvisionGroups", default, skip_serializing_if = "Option::is_none")]
@@ -6026,6 +6925,17 @@ pub struct FederationRelationshipList {
     pub enabled_not_configured: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authentications: Option<i64>,
+    /// The RSA keys under saml.xmlSignatureMinRsaBits that were registered in
+    /// this realm before 1.2.0 and keep verifying XML signatures through 1.2.x
+    /// (#2404): when they were recorded (empty until the upgrade step ran),
+    /// whether saml.xmlSignatureRsaHonourGrandfathered is on, and each
+    /// configured key (an application, a federation relationship or a SAML
+    /// metadata trust anchor) with the partners that registered it and
+    /// `exemptValue`, the entry to add to saml.xmlSignatureRsaExemptKeys to
+    /// keep it after 1.2.x; `people` counts the people whose stored
+    /// certificates were grandfathered in this cell, who are not named here.
+    #[serde(rename = "xmlRsaGrandfathered", default, skip_serializing_if = "Option::is_none")]
+    pub xml_rsa_grandfathered: Option<FederationRelationshipListXmlRsaGrandfathered>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relationships: Option<Vec<FederationRelationshipListRelationshipsItem>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -6968,31 +7878,6 @@ pub struct GroupDetailGroupMembersItem {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct GroupDetailGroupClaimedItem {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dn: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<String>,
-    #[serde(rename = "userKey", default, skip_serializing_if = "Option::is_none")]
-    pub user_key: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cn: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mail: Option<String>,
-    #[serde(rename = "displayName", default, skip_serializing_if = "Option::is_none")]
-    pub display_name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub attribute: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub holds: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub present: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct GroupDetailGroupOwnersItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dn: Option<String>,
@@ -7034,8 +7919,6 @@ pub struct GroupDetailGroup {
     #[serde(rename = "danglingCount", default, skip_serializing_if = "Option::is_none")]
     pub dangling_count: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub claimed: Option<Vec<GroupDetailGroupClaimedItem>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owners: Option<Vec<GroupDetailGroupOwnersItem>>,
     #[serde(rename = "maxOwners", default, skip_serializing_if = "Option::is_none")]
     pub max_owners: Option<f64>,
@@ -7066,8 +7949,6 @@ pub struct GroupDetailGroupsItem {
     pub present_count: Option<f64>,
     #[serde(rename = "danglingCount", default, skip_serializing_if = "Option::is_none")]
     pub dangling_count: Option<f64>,
-    #[serde(rename = "claimedCount", default, skip_serializing_if = "Option::is_none")]
-    pub claimed_count: Option<f64>,
     #[serde(rename = "ownerCount", default, skip_serializing_if = "Option::is_none")]
     pub owner_count: Option<f64>,
     #[serde(rename = "attributeCount", default, skip_serializing_if = "Option::is_none")]
@@ -7105,27 +7986,6 @@ pub struct GroupDetailOwnership {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GroupDetailMembersPaging {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub page: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pages: Option<i64>,
-    #[serde(rename = "perPage", default, skip_serializing_if = "Option::is_none")]
-    pub per_page: Option<i64>,
-    #[serde(rename = "firstRow", default, skip_serializing_if = "Option::is_none")]
-    pub first_row: Option<i64>,
-    #[serde(rename = "lastRow", default, skip_serializing_if = "Option::is_none")]
-    pub last_row: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub total: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub param: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub noun: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct GroupDetailClaimedPaging {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -7197,8 +8057,6 @@ pub struct GroupDetail {
     pub ownership: Option<GroupDetailOwnership>,
     #[serde(rename = "membersPaging", default, skip_serializing_if = "Option::is_none")]
     pub members_paging: Option<GroupDetailMembersPaging>,
-    #[serde(rename = "claimedPaging", default, skip_serializing_if = "Option::is_none")]
-    pub claimed_paging: Option<GroupDetailClaimedPaging>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub known: Option<serde_json::Map<String, serde_json::Value>>,
     #[serde(rename = "adminGroups", default, skip_serializing_if = "Option::is_none")]
@@ -7444,8 +8302,6 @@ pub struct GroupListGroupsItem {
     pub present_count: Option<f64>,
     #[serde(rename = "danglingCount", default, skip_serializing_if = "Option::is_none")]
     pub dangling_count: Option<f64>,
-    #[serde(rename = "claimedCount", default, skip_serializing_if = "Option::is_none")]
-    pub claimed_count: Option<f64>,
     #[serde(rename = "ownerCount", default, skip_serializing_if = "Option::is_none")]
     pub owner_count: Option<f64>,
     #[serde(rename = "attributeCount", default, skip_serializing_if = "Option::is_none")]
@@ -8214,9 +9070,12 @@ pub enum KeyListSettingsGroupsItemSettingsItemValue {
 /// value; a runtime override set through this API or the console; the setting's
 /// own environment variable; a legacy variable (no row has one since #523); the
 /// appconfig file CONFIG_FILE names; `env/defaults.js`, the DEFAULT appconfig
-/// file that one is unioned on top of. `default` is reachable only for the
-/// DERIVED settings, whose value is a function of a neighbouring setting: for
-/// every other setting, no value anywhere stops this service from STARTING.
+/// file that one is unioned on top of. `default` is the row's own built-in
+/// default, the floor beneath both files: for a DERIVED setting it is a
+/// function of a neighbouring setting; for any other it means `env/defaults.js`
+/// lacks the setting (an env/ directory older than the image, which the start
+/// warns of as STS-CORE-0177). Only a setting with no default and no value
+/// anywhere stops this service from STARTING.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum KeyListSettingsGroupsItemSettingsItemSource {
     #[serde(rename = "realm")]
@@ -8314,9 +9173,12 @@ pub struct KeyListSettingsGroupsItemSettingsItem {
     /// setting's own environment variable; a legacy variable (no row has one
     /// since #523); the appconfig file CONFIG_FILE names; `env/defaults.js`,
     /// the DEFAULT appconfig file that one is unioned on top of. `default` is
-    /// reachable only for the DERIVED settings, whose value is a function of a
-    /// neighbouring setting: for every other setting, no value anywhere stops
-    /// this service from STARTING.
+    /// the row's own built-in default, the floor beneath both files: for a
+    /// DERIVED setting it is a function of a neighbouring setting; for any
+    /// other it means `env/defaults.js` lacks the setting (an env/ directory
+    /// older than the image, which the start warns of as STS-CORE-0177). Only a
+    /// setting with no default and no value anywhere stops this service from
+    /// STARTING.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<KeyListSettingsGroupsItemSettingsItemSource>,
     /// Whether POST /config/set will take it from the realm this answer was
@@ -9599,6 +10461,8 @@ pub struct NewApplicationForm {
     pub application_count: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub realm: Option<NewApplicationFormRealm>,
+    #[serde(rename = "createFields", default, skip_serializing_if = "Option::is_none")]
+    pub create_fields: Option<Vec<sts_model_management_components_1::CreateFormField>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kinds: Option<Vec<NewApplicationFormKindsItem>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -9621,6 +10485,144 @@ pub struct NewApplicationForm {
     pub resource_metadata_import: Option<NewApplicationFormResourceMetadataImport>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub editable: Option<Vec<NewApplicationFormEditableItem>>,
+}
+
+/// What Directory → Attribute sources → Add a source draws (#1132): the
+/// create's fields, which of them are required, and the choices its selects
+/// offer.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewAttributeSourceForm {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialects: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modes: Option<Vec<String>>,
+    #[serde(rename = "onFailure", default, skip_serializing_if = "Option::is_none")]
+    pub on_failure: Option<Vec<String>>,
+    #[serde(rename = "passwordProviders", default, skip_serializing_if = "Option::is_none")]
+    pub password_providers: Option<Vec<String>>,
+    #[serde(rename = "hostPatterns", default, skip_serializing_if = "Option::is_none")]
+    pub host_patterns: Option<String>,
+    #[serde(rename = "createFields", default, skip_serializing_if = "Option::is_none")]
+    pub create_fields: Option<Vec<sts_model_management_components_1::CreateFormField>>,
+}
+
+/// What Directory → Devices → Register a device draws (#1132): the create's
+/// fields, which of them are required, and the choices its selects offer.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewDeviceForm {
+    #[serde(rename = "ownerKinds", default, skip_serializing_if = "Option::is_none")]
+    pub owner_kinds: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platforms: Option<Vec<String>>,
+    #[serde(rename = "keyKinds", default, skip_serializing_if = "Option::is_none")]
+    pub key_kinds: Option<Vec<String>>,
+    #[serde(rename = "createFields", default, skip_serializing_if = "Option::is_none")]
+    pub create_fields: Option<Vec<sts_model_management_components_1::CreateFormField>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewGroupFormRealm {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// What Directory → Groups → New group draws (#1132): the create's fields,
+/// which of them are required, and the container a group lands in.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewGroupForm {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directory: Option<bool>,
+    #[serde(rename = "canWrite", default, skip_serializing_if = "Option::is_none")]
+    pub can_write: Option<bool>,
+    #[serde(rename = "groupsDn", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub groups_dn: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub realm: Option<NewGroupFormRealm>,
+    #[serde(rename = "createFields", default, skip_serializing_if = "Option::is_none")]
+    pub create_fields: Option<Vec<sts_model_management_components_1::CreateFormField>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewPolicyFormKindsItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// What Directory → Policies → New policy draws (#1132): the kinds a named
+/// policy may be made of, and the asked kind's create fields with which of them
+/// are required.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewPolicyForm {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kinds: Option<Vec<NewPolicyFormKindsItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub kind: Option<Option<String>>,
+    #[serde(rename = "createFields", default, skip_serializing_if = "Option::is_none")]
+    pub create_fields: Option<Vec<sts_model_management_components_1::CreateFormField>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewRoleFormRealm {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewRoleFormApplicationChoicesItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identifier: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// What Directory → Roles → New role draws (#1132): the create's fields, which
+/// of them are required, the store's container and the applications a role may
+/// be for.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewRoleForm {
+    #[serde(rename = "canWrite", default, skip_serializing_if = "Option::is_none")]
+    pub can_write: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub realm: Option<NewRoleFormRealm>,
+    #[serde(rename = "applicationChoices", default, skip_serializing_if = "Option::is_none")]
+    pub application_choices: Option<Vec<NewRoleFormApplicationChoicesItem>>,
+    #[serde(rename = "createFields", default, skip_serializing_if = "Option::is_none")]
+    pub create_fields: Option<Vec<sts_model_management_components_1::CreateFormField>>,
+}
+
+/// What Directory → Secret destinations → Add a destination draws (#1132): the
+/// create's fields, which of them are required, and the choices its selects
+/// offer.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewSecretDestinationForm {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub providers: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payloads: Option<Vec<String>>,
+    #[serde(rename = "credentialShapes", default, skip_serializing_if = "Option::is_none")]
+    pub credential_shapes: Option<serde_json::Map<String, serde_json::Value>>,
+    #[serde(rename = "fileAllowed", default, skip_serializing_if = "Option::is_none")]
+    pub file_allowed: Option<bool>,
+    #[serde(rename = "createFields", default, skip_serializing_if = "Option::is_none")]
+    pub create_fields: Option<Vec<sts_model_management_components_1::CreateFormField>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -9772,6 +10774,8 @@ pub struct NewUserForm {
     pub field_groups: Option<Vec<NewUserFormFieldGroupsItem>>,
     #[serde(rename = "gridFields", default, skip_serializing_if = "Option::is_none")]
     pub grid_fields: Option<Vec<NewUserFormGridFieldsItem>>,
+    #[serde(rename = "createFields", default, skip_serializing_if = "Option::is_none")]
+    pub create_fields: Option<Vec<sts_model_management_components_1::CreateFormField>>,
     #[serde(rename = "requiredAttributes", default, skip_serializing_if = "Option::is_none")]
     pub required_attributes: Option<Vec<String>>,
     #[serde(rename = "requiredEnforced", default, skip_serializing_if = "Option::is_none")]
@@ -9912,9 +10916,12 @@ pub enum PageSettingsSettingsGroupsItemSettingsItemValue {
 /// value; a runtime override set through this API or the console; the setting's
 /// own environment variable; a legacy variable (no row has one since #523); the
 /// appconfig file CONFIG_FILE names; `env/defaults.js`, the DEFAULT appconfig
-/// file that one is unioned on top of. `default` is reachable only for the
-/// DERIVED settings, whose value is a function of a neighbouring setting: for
-/// every other setting, no value anywhere stops this service from STARTING.
+/// file that one is unioned on top of. `default` is the row's own built-in
+/// default, the floor beneath both files: for a DERIVED setting it is a
+/// function of a neighbouring setting; for any other it means `env/defaults.js`
+/// lacks the setting (an env/ directory older than the image, which the start
+/// warns of as STS-CORE-0177). Only a setting with no default and no value
+/// anywhere stops this service from STARTING.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PageSettingsSettingsGroupsItemSettingsItemSource {
     #[serde(rename = "realm")]
@@ -10012,9 +11019,12 @@ pub struct PageSettingsSettingsGroupsItemSettingsItem {
     /// setting's own environment variable; a legacy variable (no row has one
     /// since #523); the appconfig file CONFIG_FILE names; `env/defaults.js`,
     /// the DEFAULT appconfig file that one is unioned on top of. `default` is
-    /// reachable only for the DERIVED settings, whose value is a function of a
-    /// neighbouring setting: for every other setting, no value anywhere stops
-    /// this service from STARTING.
+    /// the row's own built-in default, the floor beneath both files: for a
+    /// DERIVED setting it is a function of a neighbouring setting; for any
+    /// other it means `env/defaults.js` lacks the setting (an env/ directory
+    /// older than the image, which the start warns of as STS-CORE-0177). Only a
+    /// setting with no default and no value anywhere stops this service from
+    /// STARTING.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<PageSettingsSettingsGroupsItemSettingsItemSource>,
     /// Whether POST /config/set will take it from the realm this answer was
@@ -10187,6 +11197,10 @@ pub struct PageSettingsStatusV1Database {
     pub verify_certificate: Option<bool>,
     #[serde(rename = "caFile", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub ca_file: Option<Option<String>>,
+    #[serde(rename = "clientCertificate", default, skip_serializing_if = "Option::is_none")]
+    pub client_certificate: Option<bool>,
+    #[serde(rename = "clientCertificateFile", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub client_certificate_file: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -10230,6 +11244,27 @@ pub struct PageSettingsStatusV1MintedPoisonDropsItem {
     pub handles: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub realms: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1MintedScope {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owners: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub degraded: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overflows: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skipped: Option<i64>,
+    #[serde(rename = "maxFrames", default, skip_serializing_if = "Option::is_none")]
+    pub max_frames: Option<i64>,
+    #[serde(rename = "maxOwners", default, skip_serializing_if = "Option::is_none")]
+    pub max_owners: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writers: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -10281,6 +11316,8 @@ pub struct PageSettingsStatusV1Minted {
     pub dropped_poison: Option<i64>,
     #[serde(rename = "poisonDrops", default, skip_serializing_if = "Option::is_none")]
     pub poison_drops: Option<Vec<PageSettingsStatusV1MintedPoisonDropsItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<PageSettingsStatusV1MintedScope>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -10561,6 +11598,578 @@ pub struct PageSettingsStatusV1EventLoop {
     pub warn_above_ms: Option<f64>,
 }
 
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushFlushRecentTransactions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushFlushRecentRoundTrips {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushFlushRecentHoldMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushFlushRecentWaitMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushFlushRecentDurationMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// Per operation, over the latest `window` operations of one kind.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushFlushRecent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operations: Option<i64>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactions: Option<PageSettingsStatusV1FlushFlushRecentTransactions>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
+    pub round_trips: Option<PageSettingsStatusV1FlushFlushRecentRoundTrips>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "holdMs", default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<PageSettingsStatusV1FlushFlushRecentHoldMs>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "waitMs", default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<PageSettingsStatusV1FlushFlushRecentWaitMs>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "durationMs", default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<PageSettingsStatusV1FlushFlushRecentDurationMs>,
+}
+
+/// What one kind of operation asked of the store since this process started:
+/// operations, transactions (BEGIN), autocommitted statements, round trips,
+/// transactions run again after a deadlock, connections lent, and the
+/// milliseconds connections were held, waited for and the operations took.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushFlush {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactions: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autocommits: Option<i64>,
+    #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
+    pub round_trips: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retries: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connections: Option<i64>,
+    #[serde(rename = "holdMs", default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<f64>,
+    #[serde(rename = "waitMs", default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<f64>,
+    #[serde(rename = "durationMs", default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<f64>,
+    /// Per operation, over the latest `window` operations of one kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recent: Option<PageSettingsStatusV1FlushFlushRecent>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushMintedFlushRecentTransactions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushMintedFlushRecentRoundTrips {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushMintedFlushRecentHoldMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushMintedFlushRecentWaitMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushMintedFlushRecentDurationMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// Per operation, over the latest `window` operations of one kind.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushMintedFlushRecent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operations: Option<i64>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactions: Option<PageSettingsStatusV1FlushMintedFlushRecentTransactions>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
+    pub round_trips: Option<PageSettingsStatusV1FlushMintedFlushRecentRoundTrips>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "holdMs", default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<PageSettingsStatusV1FlushMintedFlushRecentHoldMs>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "waitMs", default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<PageSettingsStatusV1FlushMintedFlushRecentWaitMs>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "durationMs", default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<PageSettingsStatusV1FlushMintedFlushRecentDurationMs>,
+}
+
+/// What one kind of operation asked of the store since this process started:
+/// operations, transactions (BEGIN), autocommitted statements, round trips,
+/// transactions run again after a deadlock, connections lent, and the
+/// milliseconds connections were held, waited for and the operations took.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushMintedFlush {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactions: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autocommits: Option<i64>,
+    #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
+    pub round_trips: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retries: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connections: Option<i64>,
+    #[serde(rename = "holdMs", default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<f64>,
+    #[serde(rename = "waitMs", default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<f64>,
+    #[serde(rename = "durationMs", default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<f64>,
+    /// Per operation, over the latest `window` operations of one kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recent: Option<PageSettingsStatusV1FlushMintedFlushRecent>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushKeyRowRecentTransactions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushKeyRowRecentRoundTrips {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushKeyRowRecentHoldMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushKeyRowRecentWaitMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushKeyRowRecentDurationMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// Per operation, over the latest `window` operations of one kind.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushKeyRowRecent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operations: Option<i64>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactions: Option<PageSettingsStatusV1FlushKeyRowRecentTransactions>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
+    pub round_trips: Option<PageSettingsStatusV1FlushKeyRowRecentRoundTrips>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "holdMs", default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<PageSettingsStatusV1FlushKeyRowRecentHoldMs>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "waitMs", default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<PageSettingsStatusV1FlushKeyRowRecentWaitMs>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "durationMs", default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<PageSettingsStatusV1FlushKeyRowRecentDurationMs>,
+}
+
+/// What one kind of operation asked of the store since this process started:
+/// operations, transactions (BEGIN), autocommitted statements, round trips,
+/// transactions run again after a deadlock, connections lent, and the
+/// milliseconds connections were held, waited for and the operations took.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushKeyRow {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactions: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autocommits: Option<i64>,
+    #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
+    pub round_trips: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retries: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connections: Option<i64>,
+    #[serde(rename = "holdMs", default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<f64>,
+    #[serde(rename = "waitMs", default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<f64>,
+    #[serde(rename = "durationMs", default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<f64>,
+    /// Per operation, over the latest `window` operations of one kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recent: Option<PageSettingsStatusV1FlushKeyRowRecent>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushOtherRecentTransactions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushOtherRecentRoundTrips {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushOtherRecentHoldMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushOtherRecentWaitMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The mean, median, 95th percentile and largest of one count over a kind's
+/// latest operations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushOtherRecentDurationMs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p95: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// Per operation, over the latest `window` operations of one kind.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushOtherRecent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operations: Option<i64>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactions: Option<PageSettingsStatusV1FlushOtherRecentTransactions>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
+    pub round_trips: Option<PageSettingsStatusV1FlushOtherRecentRoundTrips>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "holdMs", default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<PageSettingsStatusV1FlushOtherRecentHoldMs>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "waitMs", default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<PageSettingsStatusV1FlushOtherRecentWaitMs>,
+    /// The mean, median, 95th percentile and largest of one count over a kind's
+    /// latest operations.
+    #[serde(rename = "durationMs", default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<PageSettingsStatusV1FlushOtherRecentDurationMs>,
+}
+
+/// What one kind of operation asked of the store since this process started:
+/// operations, transactions (BEGIN), autocommitted statements, round trips,
+/// transactions run again after a deadlock, connections lent, and the
+/// milliseconds connections were held, waited for and the operations took.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1FlushOther {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactions: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autocommits: Option<i64>,
+    #[serde(rename = "roundTrips", default, skip_serializing_if = "Option::is_none")]
+    pub round_trips: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retries: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connections: Option<i64>,
+    #[serde(rename = "holdMs", default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<f64>,
+    #[serde(rename = "waitMs", default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<f64>,
+    #[serde(rename = "durationMs", default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<f64>,
+    /// Per operation, over the latest `window` operations of one kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recent: Option<PageSettingsStatusV1FlushOtherRecent>,
+}
+
+/// What the writes cost the store, in the process that answered (#1590): per
+/// flush, per minted write and per key row, and everything else as `other`. A
+/// minted write a flush makes is counted in both.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV1Flush {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<i64>,
+    /// What one kind of operation asked of the store since this process
+    /// started: operations, transactions (BEGIN), autocommitted statements,
+    /// round trips, transactions run again after a deadlock, connections lent,
+    /// and the milliseconds connections were held, waited for and the
+    /// operations took.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flush: Option<PageSettingsStatusV1FlushFlush>,
+    /// What one kind of operation asked of the store since this process
+    /// started: operations, transactions (BEGIN), autocommitted statements,
+    /// round trips, transactions run again after a deadlock, connections lent,
+    /// and the milliseconds connections were held, waited for and the
+    /// operations took.
+    #[serde(rename = "mintedFlush", default, skip_serializing_if = "Option::is_none")]
+    pub minted_flush: Option<PageSettingsStatusV1FlushMintedFlush>,
+    /// What one kind of operation asked of the store since this process
+    /// started: operations, transactions (BEGIN), autocommitted statements,
+    /// round trips, transactions run again after a deadlock, connections lent,
+    /// and the milliseconds connections were held, waited for and the
+    /// operations took.
+    #[serde(rename = "keyRow", default, skip_serializing_if = "Option::is_none")]
+    pub key_row: Option<PageSettingsStatusV1FlushKeyRow>,
+    /// What one kind of operation asked of the store since this process
+    /// started: operations, transactions (BEGIN), autocommitted statements,
+    /// round trips, transactions run again after a deadlock, connections lent,
+    /// and the milliseconds connections were held, waited for and the
+    /// operations took.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other: Option<PageSettingsStatusV1FlushOther>,
+}
+
 /// What the store is actually doing, which is a different fact from what
 /// `persistence.*` says it should.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -10629,6 +12238,11 @@ pub struct PageSettingsStatusV1 {
     pub liveness: Option<PageSettingsStatusV1Liveness>,
     #[serde(rename = "eventLoop", default, skip_serializing_if = "Option::is_none")]
     pub event_loop: Option<PageSettingsStatusV1EventLoop>,
+    /// What the writes cost the store, in the process that answered (#1590):
+    /// per flush, per minted write and per key row, and everything else as
+    /// `other`. A minted write a flush makes is counted in both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flush: Option<PageSettingsStatusV1Flush>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
@@ -10821,6 +12435,140 @@ pub struct PageSettingsStatusV2LeasesItem {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV2OtherCellsCellsItemSummaryMembersLiveItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(rename = "startedAt", default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<f64>,
+    #[serde(rename = "heartbeatAt", default, skip_serializing_if = "Option::is_none")]
+    pub heartbeat_at: Option<f64>,
+    #[serde(rename = "expiresAt", default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<f64>,
+    #[serde(rename = "uptimeMs", default, skip_serializing_if = "Option::is_none")]
+    pub uptime_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workers: Option<f64>,
+    #[serde(rename = "lastStallMs", default, skip_serializing_if = "Option::is_none")]
+    pub last_stall_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub agrees: Option<Option<bool>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leases: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum PageSettingsStatusV2OtherCellsCellsItemSummaryMembersGoneItemHow {
+    #[serde(rename = "left")]
+    Left,
+    #[serde(rename = "expired")]
+    Expired,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV2OtherCellsCellsItemSummaryMembersGoneItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(rename = "endedAt", default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub how: Option<PageSettingsStatusV2OtherCellsCellsItemSummaryMembersGoneItemHow>,
+    #[serde(rename = "earlierLives", default, skip_serializing_if = "Option::is_none")]
+    pub earlier_lives: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV2OtherCellsCellsItemSummaryMembers {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live: Option<Vec<PageSettingsStatusV2OtherCellsCellsItemSummaryMembersLiveItem>>,
+    /// By node name: how many earlier lives it had, and when the last ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restarts: Option<serde_json::Map<String, serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gone: Option<Vec<PageSettingsStatusV2OtherCellsCellsItemSummaryMembersGoneItem>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV2OtherCellsCellsItemSummaryLeasesItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder: Option<String>,
+    #[serde(rename = "expiresAt", default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV2OtherCellsCellsItemSummaryPoolsItemPoolsItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(rename = "currentWorkers", default, skip_serializing_if = "Option::is_none")]
+    pub current_workers: Option<f64>,
+    #[serde(rename = "busyWorkers", default, skip_serializing_if = "Option::is_none")]
+    pub busy_workers: Option<f64>,
+    #[serde(rename = "freeWorkers", default, skip_serializing_if = "Option::is_none")]
+    pub free_workers: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crashed: Option<f64>,
+    #[serde(rename = "failedStarts", default, skip_serializing_if = "Option::is_none")]
+    pub failed_starts: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV2OtherCellsCellsItemSummaryPoolsItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pools: Option<Vec<PageSettingsStatusV2OtherCellsCellsItemSummaryPoolsItemPoolsItem>>,
+}
+
+/// The other cell's own cluster summary (`cluster-summary`), relayed only when
+/// that cell runs this very build, so this build's model of it is that cell's
+/// too (#2671). Names, never addresses.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSettingsStatusV2OtherCellsCellsItemSummary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jurisdiction: Option<String>,
+    /// The other cell's build, `M.N.O.<build>`: the same as this one's, or the
+    /// summary would not be relayed.
+    pub build: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clustered: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub members: Option<PageSettingsStatusV2OtherCellsCellsItemSummaryMembers>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leases: Option<Vec<PageSettingsStatusV2OtherCellsCellsItemSummaryLeasesItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pools: Option<Vec<PageSettingsStatusV2OtherCellsCellsItemSummaryPoolsItem>>,
+    #[serde(rename = "poolsError", default, skip_serializing_if = "Option::is_none")]
+    pub pools_error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PageSettingsStatusV2OtherCellsCellsItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cell: Option<String>,
@@ -10830,10 +12578,16 @@ pub struct PageSettingsStatusV2OtherCellsCellsItem {
     pub reachable: Option<bool>,
     #[serde(rename = "answeredMs", default, skip_serializing_if = "Option::is_none")]
     pub answered_ms: Option<f64>,
-    /// Another cell's own cluster summary, relayed: that cell may run another
-    /// build, so this one does not narrow it.
+    /// The build the other cell answered with, `M.N.O.<build>`, or '' when it
+    /// named none. Where it is not this one's, `summary` is absent and the page
+    /// says why (#2671).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summary: Option<serde_json::Value>,
+    pub build: Option<String>,
+    /// The other cell's own cluster summary (`cluster-summary`), relayed only
+    /// when that cell runs this very build, so this build's model of it is that
+    /// cell's too (#2671). Names, never addresses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<PageSettingsStatusV2OtherCellsCellsItemSummary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -10925,6 +12679,9 @@ pub struct PageSettingsStatusV2 {
     pub members: Option<PageSettingsStatusV2Members>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leases: Option<Vec<PageSettingsStatusV2LeasesItem>>,
+    /// The lease whose holder serves in active-passive mode.
+    #[serde(rename = "serviceLease", default, skip_serializing_if = "Option::is_none")]
+    pub service_lease: Option<String>,
     #[serde(rename = "databaseNow", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub database_now: Option<Option<f64>>,
     #[serde(rename = "otherCells", default, skip_serializing_if = "Option::is_none")]
@@ -11284,6 +13041,24 @@ pub enum PasskeyPolicyRowDeviceBoundRequired {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PasskeyPolicyRowCredProtect {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PasskeyPolicyRowEnforceCredProtect {
+    V1(Vec<Option<sts_model_base::unions::BoolOrNumberOrString>>),
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PasskeyPolicyRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -11358,6 +13133,328 @@ pub struct PasskeyPolicyRow {
     pub admin_enrolment: Option<Option<PasskeyPolicyRowAdminEnrolment>>,
     #[serde(rename = "deviceBoundRequired", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub device_bound_required: Option<Option<PasskeyPolicyRowDeviceBoundRequired>>,
+    #[serde(rename = "credProtect", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub cred_protect: Option<Option<PasskeyPolicyRowCredProtect>>,
+    #[serde(rename = "enforceCredProtect", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub enforce_cred_protect: Option<Option<PasskeyPolicyRowEnforceCredProtect>>,
+}
+
+/// The service Root the chain ends at, which every realm of this service
+/// shares.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyExportIssuingCaRoot {
+    pub subject: String,
+    /// Its SHA-256 fingerprint, upper-case hex with no colons.
+    pub fingerprint256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyExportIssuingCa {
+    /// The Issuing CA's subject, as RFC 4514 writes it.
+    pub subject: String,
+    /// Its issuer: this realm's Intermediate.
+    pub issuer: String,
+    /// Its serial number, lower-case hex.
+    #[serde(rename = "serialHex")]
+    pub serial_hex: String,
+    /// Valid from, ISO 8601.
+    #[serde(rename = "notBefore")]
+    pub not_before: String,
+    /// Valid until, ISO 8601.
+    #[serde(rename = "notAfter")]
+    pub not_after: String,
+    /// The CA's own key algorithm.
+    #[serde(rename = "keyAlg")]
+    pub key_alg: String,
+    /// What the CA signs the export signer's certificate with.
+    #[serde(rename = "signatureAlg")]
+    pub signature_alg: String,
+    /// The SHA-256 fingerprint of the certificate's DER, upper-case hex with no
+    /// colons: what an administrator in another realm names in
+    /// `issuerFingerprint` to trust this realm's exports, and what an
+    /// inspection of an export answers as `issuerFingerprint`.
+    pub fingerprint256: String,
+    /// The same digest as RFC 7515 section 4.1.8's `x5t#S256`: base64url,
+    /// unpadded.
+    #[serde(rename = "x5t#S256")]
+    pub x5t_s256: String,
+    /// The Issuing CA's certificate, PEM. The second certificate of every
+    /// export's `x5c`.
+    #[serde(rename = "certificatePem")]
+    pub certificate_pem: String,
+    /// The chain up to but not including the service Root, PEM, the Issuing CA
+    /// first and then this realm's Intermediate.
+    #[serde(rename = "chainPem")]
+    pub chain_pem: Vec<String>,
+    /// The service Root the chain ends at, which every realm of this service
+    /// shares.
+    pub root: PolicyExportIssuingCaRoot,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyExportable {
+    /// The policy's kind.
+    pub kind: String,
+    /// Its name within its kind.
+    pub name: String,
+    /// True for one of the authentication policy's named policies.
+    pub named: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicySelection {
+    /// The policy's kind, an id of Directory → Policies: `password`, `authn`,
+    /// `passkey` and the others.
+    pub kind: String,
+    /// The policy's name within its kind: `default`, a named policy, or one of
+    /// the authentication policy's named policies.
+    pub name: String,
+}
+
+/// `own`: signed under this realm's own Policy Export Signing CA, trusted.
+/// `trusted`: another realm's, whose chain this realm's signer truststore holds
+/// for policy-signer. `foreign`: another realm's this realm has not trusted, so
+/// an import needs an administrator's yes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum PolicyTransferAnswerOrigin {
+    #[serde(rename = "own")]
+    Own,
+    #[serde(rename = "trusted")]
+    Trusted,
+    #[serde(rename = "foreign")]
+    Foreign,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyTransferAnswer {
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub errors: Option<Vec<String>>,
+    /// The signed export: a JWS in the flattened JSON serialization (RFC 7515
+    /// section 7.2.2), its protected header carrying `typ` policy-export+json
+    /// and the signer's whole chain in `x5c`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<crate::PolicyTransferValue>,
+    /// A name to save the export under.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filename: Option<String>,
+    /// The export as a file to save, `{ name, mime, base64 }`: the same
+    /// document, which the console saves where it was asked from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<crate::PolicyTransferValue>>,
+    /// The signing certificate: for an export its subject, algorithm, serial
+    /// and expiry; for an inspection or import its subject, issuer, validity
+    /// and SHA-256 fingerprint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signer: Option<crate::PolicyTransferValue>,
+    /// How many profiles of each kind the export carries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counts: Option<serde_json::Map<String, serde_json::Value>>,
+    /// `own`: signed under this realm's own Policy Export Signing CA, trusted.
+    /// `trusted`: another realm's, whose chain this realm's signer truststore
+    /// holds for policy-signer. `foreign`: another realm's this realm has not
+    /// trusted, so an import needs an administrator's yes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<PolicyTransferAnswerOrigin>,
+    /// Whether the signer is trusted without a question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trusted: Option<bool>,
+    /// The JWS algorithm the export was signed with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alg: Option<String>,
+    /// Each certificate of the signer's chain, leaf first, Root last: subject,
+    /// issuer, validity and SHA-256 fingerprint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<Vec<crate::PolicyTransferValue>>,
+    /// The SHA-256 fingerprint of the chain's Issuing CA, which an import of a
+    /// foreign export names in `issuerFingerprint` to say yes.
+    #[serde(rename = "issuerFingerprint", default, skip_serializing_if = "Option::is_none")]
+    pub issuer_fingerprint: Option<String>,
+    /// The realm the export says it came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub realm: Option<String>,
+    /// That realm's DNS domain.
+    #[serde(rename = "realmDomain", default, skip_serializing_if = "Option::is_none")]
+    pub realm_domain: Option<String>,
+    /// When it was exported.
+    #[serde(rename = "exportedAt", default, skip_serializing_if = "Option::is_none")]
+    pub exported_at: Option<String>,
+    /// Who exported it.
+    #[serde(rename = "exportedBy", default, skip_serializing_if = "Option::is_none")]
+    pub exported_by: Option<String>,
+    /// The kinds of policy the export carries, each with its profile names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kinds: Option<Vec<crate::PolicyTransferValue>>,
+    /// The validation door's verdict on the chain, purpose policy-signer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<crate::PolicyTransferValue>,
+    /// An import: the profiles written, by kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported: Option<Vec<crate::PolicyTransferValue>>,
+    /// An import: each profile its kind refused, with the kind's code and
+    /// sentences.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<Vec<crate::PolicyTransferValue>>,
+    /// An import: the certificates added to this realm's signer truststore by
+    /// the yes.
+    #[serde(rename = "trustAdded", default, skip_serializing_if = "Option::is_none")]
+    pub trust_added: Option<Vec<crate::PolicyTransferValue>>,
+    /// An import of another realm's export that was not confirmed: ask, then
+    /// post again with `trustSigner` and `issuerFingerprint`.
+    #[serde(rename = "needsTrust", default, skip_serializing_if = "Option::is_none")]
+    pub needs_trust: Option<bool>,
+    /// With `needsTrust`: what the question is about, as `inspect` answers it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inspection: Option<crate::PolicyTransferValue>,
+    /// An inspection: every profile the export carries, with whether this realm
+    /// already stores one by that name (`replaces`). What an import's
+    /// `policies` names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profiles: Option<Vec<crate::PolicyTransferProfile>>,
+    /// The policies a selection named: for an export or an import the
+    /// `policies` it was asked for, for an inspection the selection the
+    /// document records it was exported as. Absent for a whole export.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<Vec<crate::PolicySelection>>,
+    /// A refused selection: the policies it named that this realm does not
+    /// store (an export, STS-ADMIN-0937) or that the document does not carry
+    /// (an import, STS-ADMIN-0938).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing: Option<Vec<crate::PolicySelection>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyTransferProfile {
+    /// The policy's kind.
+    pub kind: String,
+    /// Its name within its kind.
+    pub name: String,
+    /// True for one of the authentication policy's named policies, which has an
+    /// act of its own; false for a kind's profile.
+    pub named: bool,
+    /// Whether this realm already stores a policy of that kind by that name, so
+    /// importing this one would replace it.
+    pub replaces: bool,
+}
+
+pub type PolicyTransferValue = serde_json::Value;
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyTransferView {
+    /// The realm this view is about.
+    pub realm: String,
+    /// `pki.policyExportAlgorithm` in force here: the JWS algorithm the next
+    /// export is signed with.
+    pub algorithm: String,
+    /// Every value that setting may take.
+    pub algorithms: Vec<String>,
+    /// Whether `pki.paranoidPolicySigner` is on here, which forces the full
+    /// paranoid checks on an export's signer in every mode.
+    #[serde(rename = "paranoidPolicySigner")]
+    pub paranoid_policy_signer: bool,
+    /// This realm's Policy Export Signing Issuing CA; null until the first
+    /// export builds it.
+    #[serde(rename = "issuingCa")]
+    pub issuing_ca: Option<crate::PolicyExportIssuingCa>,
+    /// The signer truststore's entries in this realm that serve policy-signer:
+    /// the chains of the other realms whose exports this realm has trusted.
+    #[serde(rename = "trustedSigners")]
+    pub trusted_signers: Vec<crate::PolicyTrustedSigner>,
+    /// Every policy this realm stores, in Directory → Policies' order: what an
+    /// export carries, and what its `policies` may name.
+    pub policies: Vec<crate::PolicyExportable>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyTrustedSigner {
+    pub subject: String,
+    pub issuer: String,
+    /// `anchor` for a Root, `intermediate` for a CA under one.
+    pub kind: String,
+    /// The use cases the entry serves; empty serves every one, policy-signer
+    /// included.
+    pub purposes: Vec<String>,
+    /// The SHA-256 fingerprint, upper-case hex with no colons.
+    pub fingerprint256: String,
+    /// Valid from, ISO 8601; empty where the certificate could not be read.
+    #[serde(rename = "notBefore")]
+    pub not_before: String,
+    /// Valid until, ISO 8601; empty where the certificate could not be read.
+    #[serde(rename = "notAfter")]
+    pub not_after: String,
+    /// `runtime` for an entry an administrator added (an import's yes among
+    /// them), `file` for one `pki.signerTrustAnchorsFile` named.
+    pub source: String,
+    /// Who added it.
+    #[serde(rename = "addedBy")]
+    pub added_by: String,
+    /// When it was added.
+    #[serde(rename = "addedAt")]
+    pub added_at: String,
+    /// Why the entry would no longer be admitted (it expired where it sits, for
+    /// one); absent while it would be.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unadmittable: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyValue {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dn: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub precedence: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mechanisms: Option<Vec<String>>,
+    #[serde(rename = "secondFactors", default, skip_serializing_if = "Option::is_none")]
+    pub second_factors: Option<Vec<String>>,
+}
+
+/// One page of the user portal's column, in the sidebar's order.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortalColumnPage {
+    /// The offers.pages key. A setting portalPages.<key>, and any later
+    /// portalPages.<key>.*, belongs to this page. The longest key wins, so
+    /// accessRequest does not take accessRequests.
+    pub key: String,
+    /// The page's path, /portal or under it.
+    pub path: String,
+    /// The sidebar label, in the catalog's English.
+    pub label: String,
+    /// The page heading, in the catalog's English.
+    pub heading: String,
+    /// The catalog slug: the path after /portal, with / written as a dot, and
+    /// overview for /portal.
+    pub slug: String,
+}
+
+/// One section of the user portal's column.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortalColumnSection {
+    /// The section's key in the portal catalog.
+    pub key: String,
+    /// The section title, in the catalog's English.
+    pub title: String,
+    /// What the section is, in the catalog's English.
+    pub what: String,
+    /// The section's pages, in the sidebar's order.
+    pub pages: Vec<crate::PortalColumnPage>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -11509,9 +13606,12 @@ pub struct SettingSetWhereCame {
 /// value; a runtime override set through this API or the console; the setting's
 /// own environment variable; a legacy variable (no row has one since #523); the
 /// appconfig file CONFIG_FILE names; `env/defaults.js`, the DEFAULT appconfig
-/// file that one is unioned on top of. `default` is reachable only for the
-/// DERIVED settings, whose value is a function of a neighbouring setting: for
-/// every other setting, no value anywhere stops this service from STARTING.
+/// file that one is unioned on top of. `default` is the row's own built-in
+/// default, the floor beneath both files: for a DERIVED setting it is a
+/// function of a neighbouring setting; for any other it means `env/defaults.js`
+/// lacks the setting (an env/ directory older than the image, which the start
+/// warns of as STS-CORE-0177). Only a setting with no default and no value
+/// anywhere stops this service from STARTING.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum SourceValue {
     #[serde(rename = "realm")]

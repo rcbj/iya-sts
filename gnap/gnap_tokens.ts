@@ -60,12 +60,18 @@
 //                  one key would let any of them mint for all of them. The
 //                  per-RS key is what the RS's application entry carries
 //                  (sealed) as `gnapMacaroonKey`.
+//
+//   Both secret-derived keys are verified under EVERY generation of the
+//   secret a signing rotation still keeps, current first, and minted under
+//   the current one only (#2212, `realmDerivedAll()` below); a resource
+//   server's `gnapMacaroonKey` is rewritten at the first macaroon minted for
+//   it after a rotation.
 //   biscuit, zcap  the realm's Ed25519 key from `allSigningKeys()` — selected
 //                  by CURVE, because a realm holds an Ed448 EdDSA key beside it
 //                  and biscuit is Ed25519-only. A zcap token is signed with it
 //                  under `eddsa-jcs-2022` (the default) and
 //                  `Ed25519Signature2020`, and with the realm's ML-DSA-44 or
-//                  SLH-DSA-SHA2-128s key — two of the eleven post-quantum keys
+//                  SLH-DSA-SHA2-128s key — two of the twelve post-quantum keys
 //                  it already holds — under the two post-quantum suites
 //                  `gnap.zcapCryptosuite` offers (#43).
 // ---------------------------------------------------------------------------
@@ -91,6 +97,7 @@ import macaroon = require('./token_macaroon');
 import biscuit = require('./token_biscuit');
 import zcap = require('./token_zcap');
 import access = require('./gnap_access');
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 
 interface GnapTokensDeps {
   // `helpers` itself: its members are read at call time, as they were.
@@ -111,6 +118,10 @@ interface GnapTokensDeps {
   // the cluster claims and the status-list codec, which a process that only
   // verifies GNAP tokens (an in-process format test) never needs.
   loadStatusList(): any;
+  // The resource server module (`gnap_rs.ts`), loaded LAZILY (#2212): it
+  // requires this module, and only a macaroon minted for a resource server
+  // needs it, to bring that server's stored root key up to date.
+  loadResourceServers(): any;
 }
 
 // What a refused verification answers.
@@ -122,6 +133,11 @@ interface Refusal {
 
 const FORMATS = ['jwt-signed', 'jwt-encrypted', 'macaroon', 'biscuit', 'zcap'];
 
+// The HKDF info strings of the two realm-derived keys. Never changed: a token
+// issued under either is verified by re-deriving with the same string.
+const JWE_INFO = 'iya-sts gnap jwt-encrypted A256GCM v1';
+const MACAROON_INFO = 'iya-sts gnap macaroon root v1|';
+
 // TWO MARKERS, and only one of them is the type (#157). The PAYLOAD's `typ`,
 // `GNAP`, is the private claim every token this service signs carries for the
 // token registry (`admin_stats.js` counts by it, as it does `Bearer`, `ID` and
@@ -131,12 +147,20 @@ const FORMATS = ['jwt-signed', 'jwt-encrypted', 'macaroon', 'biscuit', 'zcap'];
 // access token from being accepted as an ID Token, an RFC 9068 access token or
 // a logout token, and the reverse. RFC 9767 registers no media type for a JWT
 // access token, so `gnap-at+jwt` is a PRIVATE one, built the way RFC 9068
-// built `at+jwt`, and `docs/gnap.md` says it is unregistered. Until #157 the
-// header said `JWT`, the docs said it said `GNAP`, and verification read the
-// payload.
+// built `at+jwt`, and `docs/v1.2.x/gnap.md` says it is unregistered. Until #157
+// the header said `JWT`, the docs said it said `GNAP`, and verification read
+// the payload.
 const JWT_TYP = 'GNAP';
 const JWT_HEADER_TYP = 'gnap-at+jwt';
 const JWT_HEADER_MEDIA_TYPE = 'application/gnap-at+jwt';
+
+// The algorithms a JWT format token is VERIFIED under (#2694): every
+// asymmetric JWS algorithm, because `gnap.accessTokenSigningAlg` may name
+// any of them and a token signed before it changed must still verify. Only
+// this realm's own keys are tried (`helpers.verifyOwnJws()`), so the list
+// admits no key anybody else holds. It was RS256 alone, which refused the
+// realm's own token under `keys.pqcOnly`.
+const JWT_VERIFY_ALGS: string[] = algorithmRegistry.asymmetricJoseNames();
 
 /**
  * The five access token formats of RFC 9767 section 5.3 behind one mint and one
@@ -216,11 +240,68 @@ class GnapTokens {
                                     length || 32);
   }
 
+  // -------------------------------------------------------------------------
+  // EVERY GENERATION OF A DERIVED KEY THAT STILL VERIFIES (#2212). The realm
+  // secret both derived keys come from is the refresh-token secret, and
+  // `signing.rotate` replaces it (`helpers.rotateRefreshTokenKeys()`). Until
+  // #2212 only the CURRENT secret was read, so every macaroon and every
+  // `dir` jwt-encrypted token issued before a rotation was refused at it
+  // (STS-GNAP-0314, STS-GNAP-0341).
+  //
+  // WHY THE RETIRED SECRETS, AND NOT A GNAP SECRET OF ITS OWN. The rotation
+  // already keeps the secret it replaced, sealed and persisted in the realm
+  // key set, as `generations.retiredRefresh`, until its grace has passed,
+  // and `signing.retire` drops it then; `retiredRefreshTokenKeysFor()` is
+  // the read refresh tokens already use. So every token a rotation must not
+  // strand is covered by trying the current secret and then those, which is
+  // what biscuit and zcap already do with the Ed25519 generations. A
+  // dedicated secret would be a new key to generate, seal, persist, place
+  // in a cell tier and rotate on a job of its own, to do what this list
+  // already does — and the tokens issued before the upgrade are under the
+  // refresh-token secret, so it would still have to be read. What GNAP owes
+  // the retention is only its LENGTH: `refreshGraceMs()` in
+  // `common/signing_rotation.ts` counts `gnap.accessTokenLifetimeS` (and any
+  // client's own `gnapAccessTokenLifetimeS`) since #2212, and no GNAP token
+  // outlives that lifetime, nor its grant. An emergency rotation keeps
+  // nothing (grace 0), so after one every macaroon and `dir` token is
+  // refused, which is what an emergency is for.
+  //
+  // New tokens use the current secret only; the derivation itself is
+  // unchanged, so a token issued before the upgrade verifies as it did.
+  // -------------------------------------------------------------------------
+  private realmDerivedAll(info: string, length: number): Buffer[] {
+    const { log } = this;
+    const { helpers, stsCrypto } = this.deps;
+    log.debug("Entering GnapTokens.realmDerivedAll().");
+    const secrets = [helpers.refreshTokenKeysFor().secret];
+    const retired = typeof helpers.retiredRefreshTokenKeysFor === 'function'
+      ? helpers.retiredRefreshTokenKeysFor() : [];
+    retired.forEach(function (one: any): void {
+      if (one && one.secret) {
+        secrets.push(one.secret);
+      }
+    });
+    const out = secrets.map(function (secret: any): Buffer {
+      return stsCrypto.hkdf('sha256', secret, Buffer.alloc(0), info,
+                            length || 32);
+    });
+    log.debug("Leaving GnapTokens.realmDerivedAll(). " + out.length + ".");
+    return out;
+  }
+
   private jweSecret(): Buffer {
     const { log } = this;
     log.debug("Entering GnapTokens.jweSecret().");
     log.debug("Leaving GnapTokens.jweSecret().");
-    return this.realmDerived('iya-sts gnap jwt-encrypted A256GCM v1', 32);
+    return this.realmDerived(JWE_INFO, 32);
+  }
+
+  // The `dir` key of every live generation, current first (#2212).
+  private jweSecrets(): Buffer[] {
+    const { log } = this;
+    log.debug("Entering GnapTokens.jweSecrets().");
+    log.debug("Leaving GnapTokens.jweSecrets().");
+    return this.realmDerivedAll(JWE_INFO, 32);
   }
 
   // The macaroon root key a resource server verifies with. `rsIdentity` is the
@@ -238,8 +319,22 @@ class GnapTokens {
     const { log } = this;
     log.debug("Entering GnapTokens.macaroonKeyFor().");
     log.debug("Leaving GnapTokens.macaroonKeyFor().");
-    return this.realmDerived('iya-sts gnap macaroon root v1|' +
-                             String(rsIdentity || ''), 32);
+    return this.realmDerived(MACAROON_INFO + String(rsIdentity || ''), 32);
+  }
+
+  /**
+   * Returns the macaroon root key of every generation of the realm secret
+   * that still verifies, current first (#2212), so a macaroon minted before
+   * a signing rotation verifies until its secret's grace has passed.
+   *
+   * @param rsIdentity - the resource server application's identifier
+   * @returns the root keys, current first
+   */
+  macaroonKeysFor(rsIdentity?: unknown): Buffer[] {
+    const { log } = this;
+    log.debug("Entering GnapTokens.macaroonKeysFor().");
+    log.debug("Leaving GnapTokens.macaroonKeysFor().");
+    return this.realmDerivedAll(MACAROON_INFO + String(rsIdentity || ''), 32);
   }
 
   /**
@@ -616,15 +711,29 @@ class GnapTokens {
         expiresAt: valid.model.exp ? Number(valid.model.exp) * 1000 : 0 });
       // `gnap.accessTokenCertificateHeader` decides the `x5c` / `x5u`, on the
       // JWS in both JWT formats — never on the JWE around jwt-encrypted, which
-      // is encrypted to a resource server's key or to a secret.
-      const signed = helpers.signJwt(this.claimsOf(valid.model, statusRef,
-                                                   context),
-                                     { grant: 'gnap',
-                                       setId: context.setId || null,
-                                       sessionId: context.sessionId || null },
-                                     { certificateHeader:
-                                         'gnap-access-token',
-                                       header: { typ: JWT_HEADER_TYP } });
+      // is encrypted to a resource server's key or to a secret. Off the
+      // event loop for a realm key in the HSM (#1955 P8 follow-up); a
+      // software key signs in place, as `signJwt()` does.
+      // THE ALGORITHM IS `gnap.accessTokenSigningAlg`'s (#2694). `default`
+      // names none, which is the call this was before: the realm's default
+      // algorithm, off the event loop for an HSM key. A post-quantum choice
+      // is signed by `signJwtAsync()`, which makes the realm's post-quantum
+      // key on libuv's thread pool; any other by `signJwtOffLoop()`.
+      const alg = this.jwtSigningAlg();
+      // The use case is named at each call below, where
+      // tests/jose_certificate_header.js reads it.
+      const signOptions: any = { header: { typ: JWT_HEADER_TYP } };
+      if (alg) {
+        signOptions.algorithm = alg;
+      }
+      const recorded = { grant: 'gnap', setId: context.setId || null,
+                         sessionId: context.sessionId || null };
+      const claims = this.claimsOf(valid.model, statusRef, context);
+      const signed = alg && stsCrypto.isPqJwsAlg(alg)
+        ? await helpers.signJwtAsync(claims, recorded, Object.assign(
+          { certificateHeader: 'gnap-access-token' }, signOptions))
+        : await helpers.signJwtOffLoop(claims, recorded, Object.assign(
+          { certificateHeader: 'gnap-access-token' }, signOptions));
       if (typeof signed !== 'string' || signed.split('.').length !== 3) {
         log.debug("Leaving GnapTokens.mint(). The signer produced no JWS.");
         throw new Error('the ' + format + ' access token could not be ' +
@@ -661,8 +770,18 @@ class GnapTokens {
       const minted = await macaroon.mint(model, {
         rootKey: this.macaroonKeyFor(context.rs ? context.rs.identity : ''),
         location: model.iss });
+      const out = this.mintedOrThrow(format, minted);
+      // THE RESOURCE SERVER'S ENTRY BROUGHT UP TO DATE (#2212), at the
+      // first macaroon minted for it under a new secret: from then on its
+      // entry carries the key that macaroon was minted under, and before
+      // then no macaroon under that key exists. An RS verifying locally
+      // learns the new key where it learned the first — its own entry —
+      // and keeps the one it held for the macaroons issued before.
+      if (context.rs && context.rs.identity) {
+        this.refreshResourceServerKey(String(context.rs.identity));
+      }
       log.debug("Leaving GnapTokens.mint(). macaroon.");
-      return this.mintedOrThrow(format, minted);
+      return out;
     }
     if (format === 'biscuit') {
       const keys = this.ed25519Keys();
@@ -681,6 +800,57 @@ class GnapTokens {
     log.debug("Leaving GnapTokens.mint(). Unknown format.");
     throw new Error('there is no access token format called "' + format +
                     '".');
+  }
+
+  // A `dir` jwt-encrypted token opened under the first generation of the
+  // realm secret it decrypts under (#2212), current first. A wrong key fails
+  // A256GCM's tag, so trying the next one cannot accept a forgery. Throws the
+  // current key's error when none opens it, which the caller turns into
+  // STS-GNAP-0341.
+  private openDir(value: unknown): any {
+    const { log } = this;
+    const { stsCrypto } = this.deps;
+    log.debug("Entering GnapTokens.openDir().");
+    const secrets = this.jweSecrets();
+    let first: any = null;
+    for (let i = 0; i < secrets.length; i++) {
+      try {
+        const opened = stsCrypto.decryptJweCompact(value,
+                                                   { secret: secrets[i],
+                                                     allowedAlg: ['dir'],
+                                                     allowedEnc:
+                                                       ['A256GCM'] });
+        log.debug("Leaving GnapTokens.openDir(). Generation " + i + ".");
+        return opened;
+      } catch (e) {
+        log.debug("Caught in GnapTokens.openDir(): " +
+                  ((e && e.message) || e));
+        // Not this generation's; the next one is tried, and the first
+        // error is the one reported when none opens it.
+        first = first || e;
+      }
+    }
+    log.debug("Leaving GnapTokens.openDir(). No generation opens it.");
+    throw first || new Error('no realm secret is held to open it.');
+  }
+
+  // The resource server's stored root key made the current one (#2212).
+  // Best effort: a failure is logged by `gnap_rs.ts` under STS-GNAP-0655 and
+  // never refuses the token, which verifies at this AS either way.
+  private refreshResourceServerKey(identifier: string): void {
+    const { log } = this;
+    const { errorCodes } = this.deps;
+    log.debug("Entering GnapTokens.refreshResourceServerKey().");
+    try {
+      this.deps.loadResourceServers().ensureMacaroonKeyOf(identifier);
+    } catch (e) {
+      log.debug("Caught in GnapTokens.refreshResourceServerKey(): " +
+                ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-GNAP-0655') + 'gnap: the macaroon root ' +
+               'key of "' + identifier + '" could not be brought up to ' +
+               'date: ' + ((e && e.message) || e));
+    }
+    log.debug("Leaving GnapTokens.refreshResourceServerKey().");
   }
 
   // Which format a presented value is, read off its shape. For a resource
@@ -748,7 +918,7 @@ class GnapTokens {
    */
   async verify(format: string, value: any, ctx?: any): Promise<any> {
     const { log } = this;
-    const { STS, stsCrypto, macaroon, biscuit, zcap } = this.deps;
+    const { stsCrypto, macaroon, biscuit, zcap } = this.deps;
     log.debug("Entering GnapTokens.verify(). format=" + format);
     const context = ctx || {};
     if (format === 'jwt-signed' || format === 'jwt-encrypted') {
@@ -759,10 +929,7 @@ class GnapTokens {
                                                 'base64url')
                                           .toString('utf8'));
           const opened = header.alg === 'dir'
-            ? stsCrypto.decryptJweCompact(value,
-                                          { secret: this.jweSecret(),
-                                            allowedAlg: ['dir'],
-                                            allowedEnc: ['A256GCM'] })
+            ? this.openDir(value)
             : (context.rsPrivateKey
               ? stsCrypto.decryptJweCompact(value,
                                             { privateKey:
@@ -787,8 +954,12 @@ class GnapTokens {
       }
       let claims;
       try {
+        // Any asymmetric algorithm this realm signs with (#2694): a token
+        // is verified by the alg it names, against this realm's own keys
+        // only, so a token signed before `gnap.accessTokenSigningAlg`
+        // changed still verifies after.
         claims = helpers.verifyOwnJws(jws,
-                                     { algorithms: ['RS256'],
+                                     { algorithms: JWT_VERIFY_ALGS,
                                        clockTolerance: 0 });
       } catch (e) {
         log.debug("Caught in GnapTokens.verify(): " +
@@ -798,7 +969,7 @@ class GnapTokens {
         if (e && e.name === 'TokenExpiredError') {
           try {
             claims = helpers.verifyOwnCompactJws(jws,
-                                                { algorithms: ['RS256'] })
+                                                { algorithms: JWT_VERIFY_ALGS })
                               .claims;
           } catch (e2) {
             log.debug("Caught in GnapTokens.verify(): " +
@@ -810,7 +981,7 @@ class GnapTokens {
           }
         } else if (e && e.name === 'NotBeforeError') {
           claims = helpers.verifyOwnCompactJws(jws,
-                                              { algorithms: ['RS256'] })
+                                              { algorithms: JWT_VERIFY_ALGS })
                             .claims;
         } else {
           log.debug("Leaving GnapTokens.verify(). Signature refused: " +
@@ -845,13 +1016,27 @@ class GnapTokens {
       log.debug("Leaving GnapTokens.verify(). jwt ok=" + checked.ok);
       return checked;
     }
+    // Against every live generation of the realm secret (#2212), current
+    // first. Only a broken HMAC chain (STS-GNAP-0314) moves on to the next
+    // key: any other refusal was reached under the key that minted the
+    // macaroon, so it is the answer. None verifying answers the current
+    // key's refusal, which is the one every caller already reads.
     if (format === 'macaroon') {
-      const out = await macaroon.verify(value,
-                                        { rootKey: this.macaroonKeyFor(
-                                            context.rsIdentity || ''),
-                                          location: null }, context);
-      log.debug("Leaving GnapTokens.verify(). macaroon ok=" + out.ok);
-      return out;
+      const roots = this.macaroonKeysFor(context.rsIdentity || '');
+      let first: any = null;
+      for (let i = 0; i < roots.length; i++) {
+        const out = await macaroon.verify(value,
+                                          { rootKey: roots[i],
+                                            location: null }, context);
+        if (out.ok || out.errorCode !== 'STS-GNAP-0314') {
+          log.debug("Leaving GnapTokens.verify(). macaroon ok=" + out.ok +
+                    ", generation " + i + ".");
+          return out;
+        }
+        first = first || out;
+      }
+      log.debug("Leaving GnapTokens.verify(). macaroon refused.");
+      return first;
     }
     // Against EVERY live generation of the Ed25519 key (#49 P5): the first
     // that verifies answers, and the current key's answer is the one given
@@ -899,6 +1084,83 @@ class GnapTokens {
                         '".');
   }
 
+  // THE ALGORITHM OF THE TWO JWT FORMATS (#2694): '' for `default`, which
+  // names none and so signs with the realm's default as it always did;
+  // otherwise the setting through the access token's rule
+  // (`helpers.usableSigningAlg()`): a choice the realm may not sign with — a
+  // post-quantum one while keys.postQuantumSigning is off — is the realm's
+  // default instead, said once (STS-KEYS-0178).
+  /**
+   * The algorithm the JWT formats are signed with, or '' for the realm's
+   * default.
+   *
+   * @returns the algorithm, or ''
+   */
+  jwtSigningAlg(): string {
+    const { log } = this;
+    const { config, helpers } = this.deps;
+    log.debug("Entering GnapTokens.jwtSigningAlg().");
+    const set = String(config.value('gnap.accessTokenSigningAlg') ||
+                       'default');
+    const alg = set === 'default' ? '' : helpers.usableSigningAlg(set);
+    log.debug("Leaving GnapTokens.jwtSigningAlg(). " + (alg || 'default'));
+    return alg;
+  }
+
+  // The alg a JWT format token is signed with NOW, named: the setting's, or
+  // the realm's default where it says `default`.
+  private jwtAlgNamed(): string {
+    const { log } = this;
+    const { stsCrypto } = this.deps;
+    log.debug("Entering GnapTokens.jwtAlgNamed().");
+    const alg = this.jwtSigningAlg() ||
+                stsCrypto.signaturePolicy.defaultJoseAlg();
+    log.debug("Leaving GnapTokens.jwtAlgNamed(). " + alg);
+    return alg;
+  }
+
+  // THE JWT FORMATS' ENTRY IN `GET /gnap/keys`, for the key that signs
+  // them NOW (#2694). Until then it said `alg: RS256` and the realm RSA
+  // key's kid whatever signed — wrong under `keys.pqcOnly`, and wrong for
+  // any other choice. The signer is the one `helpers.signJwt*()` picks for
+  // that algorithm and the `gnap-access-token` use case: a pinned key, a
+  // signer-group key, or the realm's per-algorithm key.
+  private jwtMaterial(base: string, alg: string, signer: any): any {
+    const { log } = this;
+    const { helpers } = this.deps;
+    log.debug("Entering GnapTokens.jwtMaterial(). " + alg);
+    log.debug("Leaving GnapTokens.jwtMaterial().");
+    // The kid a jwt-signed token's header carries, which `keys.kidFormat`
+    // decides (common/jose_kid.js) — the one this document names has to be
+    // it.
+    return { jwks_uri: helpers.rebaseTo(base, 'oauth-oidc') + '/oauth2/jwks',
+             alg: alg,
+             kid: signer.kid ? helpers.publishedKidFor(signer.kid) : '',
+             typ: JWT_HEADER_TYP,
+             // Where a revoked JWT shows (#432): the realm's access-token
+             // status list, named in each token's `status.status_list`.
+             status_list_aggregation_endpoint:
+               this.deps.loadStatusList().aggregationUri(base) };
+  }
+
+  /**
+   * `publicMaterial()`, with the JWT formats' post-quantum signer made off
+   * the event loop where the realm has not made it yet: what
+   * `GET /gnap/keys` answers.
+   *
+   * @param base - the realm's base URL
+   * @returns a promise of the public verification material
+   */
+  async publicMaterialAsync(base: string): Promise<any> {
+    const { log } = this;
+    const { helpers } = this.deps;
+    log.debug("Entering GnapTokens.publicMaterialAsync().");
+    const alg = this.jwtAlgNamed();
+    const signer = await helpers.signingKeyForAsync(alg, 'gnap-access-token');
+    log.debug("Leaving GnapTokens.publicMaterialAsync(). " + alg);
+    return this.material(base, this.jwtMaterial(base, alg, signer));
+  }
+
   // What `GET /gnap/keys` publishes: the material an RS needs to verify the
   // self-contained formats without calling this AS. The macaroon root key is
   // NOT here — it is a secret, and per resource server.
@@ -912,22 +1174,33 @@ class GnapTokens {
    */
   publicMaterial(base: string) {
     const { log } = this;
-    const { helpers, STS } = this.deps;
+    const { helpers, stsCrypto } = this.deps;
     log.debug("Entering GnapTokens.publicMaterial().");
+    // The console's reading, on the request thread, which must never make
+    // the realm's post-quantum keys: the first one made makes all eleven,
+    // SLH-DSA among them, for seconds (`helpers.curveSigningKeys()`'s
+    // note). So a post-quantum signer is named only once the realm holds
+    // its post-quantum keys, and until then the entry carries no kid; the
+    // first token signed, or `GET /gnap/keys` (`publicMaterialAsync()`,
+    // which makes them off the event loop), makes them.
+    const alg = this.jwtAlgNamed();
+    const made = ((helpers.stsKeysFor() || {}).pqKeys || []).length > 0;
+    const signer = stsCrypto.isPqJwsAlg(alg) && !made
+      ? { kid: '' } : helpers.signingKeyFor(alg, 'gnap-access-token');
+    log.debug("Leaving GnapTokens.publicMaterial().");
+    return this.material(base, this.jwtMaterial(base, alg, signer));
+  }
+
+  // The rest of the document, beside the JWT formats' entry.
+  private material(base: string, jwt: any): any {
+    const { log } = this;
+    const { helpers } = this.deps;
+    log.debug("Entering GnapTokens.material().");
     const keys = this.ed25519Keys();
     const raw = Buffer.from(keys.publicJwk.x, 'base64url');
-    log.debug("Leaving GnapTokens.publicMaterial().");
+    log.debug("Leaving GnapTokens.material().");
     return {
-      // The kid a jwt-signed token's header carries, which `keys.kidFormat`
-      // decides (common/jose_kid.js) — the one this document names has to be
-      // it.
-      jwt: { jwks_uri: helpers.rebaseTo(base, 'oauth-oidc') +
-                       '/oauth2/jwks', alg: 'RS256',
-             kid: helpers.publishedKidFor(STS.kid), typ: JWT_HEADER_TYP,
-             // Where a revoked JWT shows (#432): the realm's access-token
-             // status list, named in each token's `status.status_list`.
-             status_list_aggregation_endpoint:
-               this.deps.loadStatusList().aggregationUri(base) },
+      jwt: jwt,
       biscuit: { algorithm: 'ed25519',
                  root_public_key: 'ed25519/' + raw.toString('hex'),
                  // The revoked biscuits' identifiers (#432). Non-standard,
@@ -973,7 +1246,8 @@ class GnapTokens {
     log.debug("Entering GnapTokens.describe().");
     log.debug("Leaving GnapTokens.describe().");
     return {
-      jwt: { signs: 'RS256 with the realm signing key',
+      jwt: { signs: this.jwtAlgNamed() + ' with the realm signing key ' +
+                    '(gnap.accessTokenSigningAlg)',
              encrypts: 'dir+A256GCM ' +
              '(realm-derived) or RSA-OAEP-256 / ECDH-ES+A256KW to the ' +
              'resource server\'s gnapJweKey' },
@@ -1023,6 +1297,11 @@ class GnapTokens {
         helpers.log.debug("Entering loadStatusList().");
         helpers.log.debug("Leaving loadStatusList().");
         return require('../oauth-oidc/access_token_status');
+      },
+      loadResourceServers: function loadResourceServers(): any {
+        helpers.log.debug("Entering loadResourceServers().");
+        helpers.log.debug("Leaving loadResourceServers().");
+        return require('./gnap_rs');
       }
     };
   }
@@ -1074,9 +1353,12 @@ export = {
   formatOf: slot.forward('formatOf'),
   checkModel: slot.forward('checkModel'),
   macaroonKeyFor: slot.forward('macaroonKeyFor'),
+  macaroonKeysFor: slot.forward('macaroonKeysFor'),
   zcapKeys: slot.forward('zcapKeys'),
   ed25519Keys: slot.forward('ed25519Keys'),
   publicMaterial: slot.forward('publicMaterial'),
+  publicMaterialAsync: slot.forward('publicMaterialAsync'),
+  jwtSigningAlg: slot.forward('jwtSigningAlg'),
   describe: slot.forward('describe'),
   isRevokedJti: slot.forward('isRevokedJti')
 };
